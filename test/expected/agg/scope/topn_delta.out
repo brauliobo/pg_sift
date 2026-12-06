@@ -68,7 +68,7 @@ SELECT * FROM probe();
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Stored Top-N
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -90,7 +90,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Stored Top-N
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -111,7 +111,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -132,7 +132,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -153,7 +153,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -174,7 +174,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -200,7 +200,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -221,7 +221,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -247,7 +247,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -268,7 +268,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read
@@ -289,7 +289,7 @@ SELECT * FROM probe()
  2 | latest 20, an output        | same    | Stored Top-N
  3 | by id, an output            | same    | Join
  4 | oldest 20, mixed directions | same    | no scope read
- 5 | two tenants                 | same    | no scope read
+ 5 | two tenants                 | same    | Stored Top-N
  6 | an offset                   | same    | Stored Top-N
  7 | a condition                 | same    | no scope read
  8 | a sort expression           | same    | no scope read

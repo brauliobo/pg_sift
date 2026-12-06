@@ -57,31 +57,31 @@ CREATE FUNCTION once_phase() RETURNS TABLE (n int, class text, same boolean, rou
 	ORDER BY s.n, c.class
 $$;
 SELECT * FROM once_phase();
- n | class  | same |    route    
----+--------+------+-------------
+ n | class  | same |    route     
+---+--------+------+--------------
  1 | count  | t    | none
  1 | groups | t    | Member scan
- 1 | top20  | t    | none
+ 1 | top20  | t    | Stored Top-N
  1 | window | t    | Member scan
  2 | count  | t    | Member scan
  2 | groups | t    | Member scan
- 2 | top20  | t    | none
+ 2 | top20  | t    | Stored Top-N
  2 | window | t    | Member scan
  3 | count  | t    | none
  3 | groups | t    | Member scan
- 3 | top20  | t    | none
+ 3 | top20  | t    | Stored Top-N
  3 | window | t    | Member scan
  4 | count  | t    | none
  4 | groups | t    | Member scan
- 4 | top20  | t    | none
+ 4 | top20  | t    | Join
  4 | window | t    | Member scan
  5 | count  | t    | none
  5 | groups | t    | Member scan
- 5 | top20  | t    | none
+ 5 | top20  | t    | Stored Top-N
  5 | window | t    | Member scan
  6 | count  | t    | none
  6 | groups | t    | Member scan
- 6 | top20  | t    | none
+ 6 | top20  | t    | Stored Top-N
  6 | window | t    | Member scan
  7 | count  | t    | empty keys
  7 | groups | t    | empty keys
@@ -138,20 +138,20 @@ SELECT sift.col_merge('events_col', true) >= 0 AS merged;
 (1 row)
 
 SELECT n, class, same, route FROM once_phase() WHERE class IN ('count', 'top20');
- n | class | same |    route    
----+-------+------+-------------
+ n | class | same |    route     
+---+-------+------+--------------
  1 | count | t    | none
- 1 | top20 | t    | none
+ 1 | top20 | t    | Stored Top-N
  2 | count | t    | Member scan
- 2 | top20 | t    | none
+ 2 | top20 | t    | Stored Top-N
  3 | count | t    | Member scan
- 3 | top20 | t    | none
+ 3 | top20 | t    | Stored Top-N
  4 | count | t    | none
- 4 | top20 | t    | none
+ 4 | top20 | t    | Join
  5 | count | t    | none
- 5 | top20 | t    | none
+ 5 | top20 | t    | Stored Top-N
  6 | count | t    | Member scan
- 6 | top20 | t    | none
+ 6 | top20 | t    | Stored Top-N
  7 | count | t    | empty keys
  7 | top20 | t    | empty keys
 (14 rows)

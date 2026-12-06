@@ -120,6 +120,42 @@ FROM (VALUES
 	('lag quarter empty', 'SELECT date_trunc(''quarter'', f.dt) q, sum(f.amount), lag(sum(f.amount)) OVER (ORDER BY date_trunc(''quarter'', f.dt)) FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 999 GROUP BY 1', true)
 ) v(label, q, expect_nosort), LATERAL pg_temp.check_q(v.q) c ORDER BY label;
 
+CREATE FUNCTION pg_temp.check_order(q text, OUT has_summary bool, OUT ordered_same bool, OUT has_merge bool) LANGUAGE plpgsql AS $$
+DECLARE l text; a text; b text;
+BEGIN
+	has_summary := false;
+	has_merge := false;
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+		has_summary := has_summary OR l ~ 'Scope Source: Stored summary';
+		has_merge := has_merge OR l ~ 'Merge Join';
+	END LOOP;
+	EXECUTE 'SELECT coalesce(string_agg(r::text, ''|''), ''<empty>'') FROM (' || q || ') r' INTO a;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'SELECT coalesce(string_agg(r::text, ''|''), ''<empty>'') FROM (' || q || ') r' INTO b;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	ordered_same := a IS NOT DISTINCT FROM b;
+END $$;
+
+SELECT label,
+	(CASE WHEN :'is_f1'::bool THEN true ELSE d.has_summary END) AS ok_summary,
+	(NOT expect_no_sort_bug OR NOT c.no_sort) AS has_sort,
+	d.ordered_same
+FROM (VALUES
+	('order day desc', 'SELECT date_trunc(''day'', f.dt) d, count(*), sum(f.amount) FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.dt >= DATE ''2025-01-01'' AND f.dt < DATE ''2025-02-01'' GROUP BY 1 ORDER BY 1 DESC', true),
+	('order month desc', 'SELECT date_trunc(''month'', f.dt) m, count(*), sum(f.amount) FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1 ORDER BY 1 DESC', true),
+	('order quarter desc', 'SELECT date_trunc(''quarter'', f.dt) q, count(*), sum(f.amount) FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1 ORDER BY 1 DESC', true),
+	('order year desc', 'SELECT date_trunc(''year'', f.dt) y, count(*), sum(f.amount) FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1 ORDER BY 1 DESC', true),
+	('lag quarter desc', 'SELECT date_trunc(''quarter'', f.dt) q, sum(f.amount) s, lag(sum(f.amount)) OVER (ORDER BY date_trunc(''quarter'', f.dt) DESC) prev FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1 ORDER BY 1 DESC', true)
+) v(label, q, expect_no_sort_bug), LATERAL pg_temp.check_q(v.q) c, LATERAL pg_temp.check_order(v.q) d ORDER BY label;
+
+BEGIN;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = off;
+SELECT (CASE WHEN :'is_f1'::bool THEN true ELSE d.has_summary END) AS ok_summary,
+	d.has_merge, d.ordered_same
+FROM pg_temp.check_order('SELECT a.q, a.s, b.s FROM (SELECT date_trunc(''quarter'', f.dt) q, sum(f.amount) s FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 GROUP BY 1 ORDER BY 1 DESC) a JOIN (SELECT date_trunc(''quarter'', f.dt) q, sum(f.amount) s FROM wf_facts f JOIN wf_pairs p ON p.member_id = f.member_id WHERE p.key_id = 2 GROUP BY 1 ORDER BY 1 DESC) b ON a.q = b.q ORDER BY 1 DESC') d;
+COMMIT;
+
 -- F3: Cold I/O page cost cap under seq_page_cost = 100, random_page_cost = 4 + SubqueryScan/Agg/Unique unwrapping
 BEGIN;
 SET LOCAL seq_page_cost = 100;

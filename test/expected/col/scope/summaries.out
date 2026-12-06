@@ -60,7 +60,7 @@ SELECT c.n, c.label, r.* FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
 ----+-----------------------------------+------+----------------
   1 | count by score, big key           | t    | Stored summary
   2 | count and sum by kind, big key    | t    | Stored summary
-  3 | min and max by score, big key     | t    | 
+  3 | min and max by score, big key     | t    | Stored summary
   4 | sum, no group, two keys           | t    | 
   5 | count in a date range, big key    | t    | Stored summary
   6 | count by kind, small key          | t    | Stored summary
@@ -81,7 +81,7 @@ SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
 ----+------+----------------
   1 | t    | Stored summary
   2 | t    | Stored summary
-  3 | t    | 
+  3 | t    | Stored summary
   4 | t    | 
   5 | t    | Stored summary
   6 | t    | Stored summary
@@ -104,7 +104,7 @@ SELECT c.n, r.same, r.route FROM cases c, LATERAL probe(c.stmt) r ORDER BY c.n;
 ----+------+----------------
   1 | t    | Stored summary
   2 | t    | Stored summary
-  3 | t    | 
+  3 | t    | Stored summary
   4 | t    | 
   5 | t    | Stored summary
   6 | t    | Stored summary

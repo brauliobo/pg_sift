@@ -17,6 +17,7 @@ typedef void (*SiftScopeEmit)(void *arg, Datum key, int32 month, const SiftScope
 extern SiftScopeMerge *sift_scope_merge_begin(const ScopeSpec *spec);
 extern void sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeSpec *spec, const SiftScopeCubeAcc *cube);
 extern void sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg);
+extern void sift_scope_merge_emit_counted(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg, int64 *nkeys_out);
 
 typedef struct SiftScopeMonthWindow
 {
@@ -53,14 +54,28 @@ typedef struct SiftScopeKeyArgs
 	PlanState  *rel;
 	SiftKeyMap *km;
 	ExprContext *ec;
+	int			n_group_cols;	/* key_rels: number of group columns after col 1 (0: none) */
 } SiftScopeKeyArgs;
 
 /* The next row of a child the node reads before the summary (the keys, a dimension): in the query's context, where the child keeps what it opens for every rescan */
 extern TupleTableSlot *sift_f2_scope_child_next(PlanState *child);
 /* The keys of the run, sorted, each once, palloc'd, and how many; false: the joined relations give more than SIFT_SCOPE_KEY_REL_MAX_KEYS */
-extern bool sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys, uint32 *nkeys);
+extern bool sift_f2_scope_key_list(const SiftScopeKeyArgs *a, int64 **keys, uint32 *nkeys,
+								   Datum ***group_vals_out, bool ***group_nulls_out);
 
-#define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 256
+typedef struct SiftScopeKrGroup
+{
+	Datum	   *vals;
+	bool	   *nulls;
+	int64	   *keys;
+	uint32		nkeys;
+} SiftScopeKrGroup;
+
+extern void sift_f2_scope_group_kr(const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
+								   Datum *const *kr_vals, bool *const *kr_nulls,
+								   SiftScopeKrGroup **groups_out, uint32 *ngroups_out);
+
+#define SIFT_SCOPE_DIM_JOIN_MAX_KEYS 4096
 #define SIFT_SCOPE_KEY_REL_MAX_KEYS 65536
 
 /* The values of an SDFLT_IN_SET array (dim_set.c): sorted, each once; missing: a text the dictionary does not hold; empty: the array has no element */

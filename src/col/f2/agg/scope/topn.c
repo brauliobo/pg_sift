@@ -12,6 +12,7 @@
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/scope.h"
 #include "core/cmp.h"
+#include "core/hash.h"
 
 typedef struct TopRow
 {
@@ -401,6 +402,31 @@ stream_better(const TopOrder *order, const TopStream *a, const TopStream *b)
 
 SIFT_DEFINE_HEAP(stream_heap, TopStream, const TopOrder *, stream_better)
 
+typedef struct TopSeenKey
+{
+	bool		used;
+	bool		added;
+	uint64		a;
+	uint32		b;
+} TopSeenKey;
+
+static bool
+top_seen_insert(TopSeenKey *seen, uint32 mask, const TopRow *w)
+{
+	const uint64 a = w->added ? (((uint64) w->add.src << 32) | w->add.g) : w->ring.gidx;
+	const uint32 b = w->added ? w->add.row : w->ring.row_ord;
+	uint32		h = (uint32) sift_fmix64(a ^ ((uint64) b << 1) ^ (w->added ? 1U : 0U)) & mask;
+
+	while (seen[h].used)
+	{
+		if (seen[h].added == w->added && seen[h].a == a && seen[h].b == b)
+			return false;
+		h = (h + 1) & mask;
+	}
+	seen[h] = (TopSeenKey) {.used = true,.added = w->added,.a = a,.b = b};
+	return true;
+}
+
 bool
 sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
 						  int tie_leaf, const int *leaves, int nleaves,
@@ -410,6 +436,8 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeM
 	TopOrder	order = {sp->tie_desc};
 	TopStream  *heap;
 	TopRow	   *merged;
+	TopSeenKey *seen = NULL;
+	uint32		seen_mask = 0;
 	int			nh = 0,
 				have = 0;
 
@@ -436,20 +464,33 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeM
 			heap[nh++] = (TopStream) {.rows = kr,.n = kn,.at = 0};
 	}
 	stream_heap_heapify(heap, (size_t) nh, &order);
+	if (sp->once && nh > 1)
+	{
+		uint32		cap = 32;
+
+		while (cap < (uint32) Max(sp->limit, 1) * 4)
+			cap *= 2;
+		seen = palloc0(cap * sizeof(TopSeenKey));
+		seen_mask = cap - 1;
+	}
 	merged = palloc(Max(sp->limit, 1) * sizeof(TopRow));
 	*keys_out = palloc(Max(sp->limit, 1) * sizeof(int64));
 	while (nh > 0 && have < sp->limit)
 	{
-		const TopRow *win = &heap[0].rows[heap[0].at++];
+		const TopRow win = heap[0].rows[heap[0].at++];
 
-		merged[have] = *win;
-		(*keys_out)[have] = win->key;
-		have++;
 		if (heap[0].at >= heap[0].n)
 			heap[0] = heap[--nh];
 		if (nh > 0)
 			stream_heap_sift_down(heap, 0, (size_t) nh, &order);
+		if (seen != NULL && !top_seen_insert(seen, seen_mask, &win))
+			continue;
+		merged[have] = win;
+		(*keys_out)[have] = win.key;
+		have++;
 	}
+	if (seen != NULL)
+		pfree(seen);
 	if (nleaves == 0)
 	{
 		*out = NULL;

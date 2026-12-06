@@ -111,7 +111,7 @@ SELECT name, label(f) AS plan FROM cforms f ORDER BY name COLLATE "C";
  IN, table of keys, a plan of its own     | star
  join, ANY ($1), a row for each pair      | scope read, Once per matching key and member
  join, table of keys, a row for each pair | scope read, Once per matching key and member
- latest 5, ANY ($1)                       | star
+ latest 5, ANY ($1)                       | scope read, Once per member
  top 5 ids, ANY ($1)                      | scope read, Once per member
 (6 rows)
 
@@ -145,12 +145,12 @@ ORDER BY f.name COLLATE "C", k.n, m.mode;
  join, table of keys, a row for each pair |   10 | force_generic_plan | scope read, Once per matching key and member | read | t
  join, table of keys, a row for each pair |   30 | force_custom_plan  | scope read, Once per matching key and member | read | t
  join, table of keys, a row for each pair |   30 | force_generic_plan | scope read, Once per matching key and member | read | t
- latest 5, ANY ($1)                       |    1 | force_custom_plan  | star                                         | read | t
- latest 5, ANY ($1)                       |    1 | force_generic_plan | star                                         | read | t
- latest 5, ANY ($1)                       |   10 | force_custom_plan  | star                                         | read | t
- latest 5, ANY ($1)                       |   10 | force_generic_plan | star                                         | read | t
- latest 5, ANY ($1)                       |   30 | force_custom_plan  | star                                         | read | t
- latest 5, ANY ($1)                       |   30 | force_generic_plan | star                                         | read | t
+ latest 5, ANY ($1)                       |    1 | force_custom_plan  | scope read, Once per member                  | read | t
+ latest 5, ANY ($1)                       |    1 | force_generic_plan | scope read, Once per member                  | read | t
+ latest 5, ANY ($1)                       |   10 | force_custom_plan  | scope read, Once per member                  | read | t
+ latest 5, ANY ($1)                       |   10 | force_generic_plan | scope read, Once per member                  | read | t
+ latest 5, ANY ($1)                       |   30 | force_custom_plan  | scope read, Once per member                  | read | t
+ latest 5, ANY ($1)                       |   30 | force_generic_plan | scope read, Once per member                  | read | t
  top 5 ids, ANY ($1)                      |    1 | force_custom_plan  | scope read, Once per member                  | read | t
  top 5 ids, ANY ($1)                      |    1 | force_generic_plan | scope read, Once per member                  | read | t
  top 5 ids, ANY ($1)                      |   10 | force_custom_plan  | scope read, Once per member                  | read | t
@@ -258,9 +258,9 @@ SELECT * FROM states('built');
  built | join, ANY ($1), a row for each pair | 1 (22)  | scope read, Once per matching key and member | read | t
  built | join, ANY ($1), a row for each pair | 4       | scope read, Once per matching key and member | read | t
  built | join, ANY ($1), a row for each pair | 30      | scope read, Once per matching key and member | read | t
- built | latest 5, ANY ($1)                  | 1 (22)  | star                                         | read | t
- built | latest 5, ANY ($1)                  | 4       | star                                         | read | t
- built | latest 5, ANY ($1)                  | 30      | star                                         | read | t
+ built | latest 5, ANY ($1)                  | 1 (22)  | scope read, Once per member                  | read | t
+ built | latest 5, ANY ($1)                  | 4       | scope read, Once per member                  | read | t
+ built | latest 5, ANY ($1)                  | 30      | scope read, Once per member                  | read | t
 (9 rows)
 
 SELECT churn(20, 22);
@@ -278,9 +278,9 @@ SELECT * FROM states('20 of 30 items of a tenant changed');
  20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 1 (22)  | scope read, Once per matching key and member | read | t
  20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 4       | scope read, Once per matching key and member | read | t
  20 of 30 items of a tenant changed | join, ANY ($1), a row for each pair | 30      | scope read, Once per matching key and member | read | t
- 20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 1 (22)  | star                                         | read | t
- 20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 4       | star                                         | read | t
- 20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 30      | star                                         | read | t
+ 20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 1 (22)  | scope read, Once per member                  | read | t
+ 20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 4       | scope read, Once per member                  | read | t
+ 20 of 30 items of a tenant changed | latest 5, ANY ($1)                  | 30      | scope read, Once per member                  | read | t
 (9 rows)
 
 SELECT churn(30);
@@ -298,24 +298,24 @@ SELECT * FROM states('every pair of every tenant changed');
  every pair of every tenant changed | join, ANY ($1), a row for each pair | 1 (22)  | scope read, Once per matching key and member                | read | t
  every pair of every tenant changed | join, ANY ($1), a row for each pair | 4       | scope read, Once per matching key and member                | read | t
  every pair of every tenant changed | join, ANY ($1), a row for each pair | 30      | scope read, join: the summary is not exact for the snapshot | read | t
- every pair of every tenant changed | latest 5, ANY ($1)                  | 1 (22)  | star                                                        | read | t
- every pair of every tenant changed | latest 5, ANY ($1)                  | 4       | star                                                        | read | t
- every pair of every tenant changed | latest 5, ANY ($1)                  | 30      | star                                                        | read | t
+ every pair of every tenant changed | latest 5, ANY ($1)                  | 1 (22)  | scope read, Once per member                                 | read | t
+ every pair of every tenant changed | latest 5, ANY ($1)                  | 4       | scope read, Once per member                                 | read | t
+ every pair of every tenant changed | latest 5, ANY ($1)                  | 30      | scope read, join: the summary is not exact for the snapshot | read | t
 (9 rows)
 
 INSERT INTO tenant_scope SELECT dim_a_id, 1 + tenant_id % 40 FROM tenant_scope WHERE dim_a_id % 3 = 0 ON CONFLICT DO NOTHING;
 SELECT * FROM states('items of two tenants');
-        state         |                form                 | tenants |                           chosen                            | why  | same_rows 
-----------------------+-------------------------------------+---------+-------------------------------------------------------------+------+-----------
- items of two tenants | IN, ANY ($1)                        | 1 (22)  | push                                                        | cost | t
- items of two tenants | IN, ANY ($1)                        | 4       | push                                                        | cost | t
- items of two tenants | IN, ANY ($1)                        | 30      | push                                                        | cost | t
- items of two tenants | join, ANY ($1), a row for each pair | 1 (22)  | scope read, Once per matching key and member                | read | t
- items of two tenants | join, ANY ($1), a row for each pair | 4       | scope read, Once per matching key and member                | read | t
- items of two tenants | join, ANY ($1), a row for each pair | 30      | scope read, join: the summary is not exact for the snapshot | read | t
- items of two tenants | latest 5, ANY ($1)                  | 1 (22)  | star                                                        | read | t
- items of two tenants | latest 5, ANY ($1)                  | 4       | star                                                        | read | t
- items of two tenants | latest 5, ANY ($1)                  | 30      | star                                                        | read | t
+        state         |                form                 | tenants |                                        chosen                                         | why  | same_rows 
+----------------------+-------------------------------------+---------+---------------------------------------------------------------------------------------+------+-----------
+ items of two tenants | IN, ANY ($1)                        | 1 (22)  | push                                                                                  | cost | t
+ items of two tenants | IN, ANY ($1)                        | 4       | push                                                                                  | cost | t
+ items of two tenants | IN, ANY ($1)                        | 30      | push                                                                                  | cost | t
+ items of two tenants | join, ANY ($1), a row for each pair | 1 (22)  | scope read, Once per matching key and member                                          | read | t
+ items of two tenants | join, ANY ($1), a row for each pair | 4       | scope read, Once per matching key and member                                          | read | t
+ items of two tenants | join, ANY ($1), a row for each pair | 30      | scope read, join: the summary is not exact for the snapshot                           | read | t
+ items of two tenants | latest 5, ANY ($1)                  | 1 (22)  | scope read, join: a member the key gained since the summary has rows among the newest | read | t
+ items of two tenants | latest 5, ANY ($1)                  | 4       | scope read, join: a member the key gained since the summary has rows among the newest | read | t
+ items of two tenants | latest 5, ANY ($1)                  | 30      | scope read, join: the summary is not exact for the snapshot                           | read | t
 (9 rows)
 
 RESET plan_cache_mode;

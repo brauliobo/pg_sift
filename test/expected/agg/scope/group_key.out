@@ -108,7 +108,7 @@ SELECT * FROM probe('2');
  n  |                             label                             |    planned    | same | col_type 
 ----+---------------------------------------------------------------+---------------+------+----------
   1 | count and sum by the key                                      | Group Key: k2 | t    | smallint
-  2 | the key and kind, min, max, avg                               | no scope read | t    | smallint
+  2 | the key and kind, min, max, avg                               | Group Key: k2 | t    | smallint
   3 | HAVING                                                        | Group Key: k2 | t    | smallint
   4 | ORDER BY the key                                              | Group Key: k2 | t    | smallint
   5 | top 3 groups by count                                         | Group Key: k2 | t    | smallint
@@ -128,7 +128,7 @@ SELECT * FROM probe('4');
  n  |                             label                             |    planned    | same | col_type 
 ----+---------------------------------------------------------------+---------------+------+----------
   1 | count and sum by the key                                      | Group Key: k4 | t    | integer
-  2 | the key and kind, min, max, avg                               | no scope read | t    | integer
+  2 | the key and kind, min, max, avg                               | Group Key: k4 | t    | integer
   3 | HAVING                                                        | Group Key: k4 | t    | integer
   4 | ORDER BY the key                                              | Group Key: k4 | t    | integer
   5 | top 3 groups by count                                         | Group Key: k4 | t    | integer
@@ -148,7 +148,7 @@ SELECT * FROM probe('8');
  n  |                             label                             |    planned    | same | col_type 
 ----+---------------------------------------------------------------+---------------+------+----------
   1 | count and sum by the key                                      | Group Key: k8 | t    | bigint
-  2 | the key and kind, min, max, avg                               | no scope read | t    | bigint
+  2 | the key and kind, min, max, avg                               | Group Key: k8 | t    | bigint
   3 | HAVING                                                        | Group Key: k8 | t    | bigint
   4 | ORDER BY the key                                              | Group Key: k8 | t    | bigint
   5 | top 3 groups by count                                         | Group Key: k8 | t    | bigint
@@ -169,7 +169,7 @@ SELECT * FROM probe('c');
  n  |                             label                             |    planned    | same | col_type 
 ----+---------------------------------------------------------------+---------------+------+----------
   1 | count and sum by the key                                      | Group Key: kc | t    | integer
-  2 | the key and kind, min, max, avg                               | no scope read | t    | integer
+  2 | the key and kind, min, max, avg                               | Group Key: kc | t    | integer
   3 | HAVING                                                        | Group Key: kc | t    | integer
   4 | ORDER BY the key                                              | Group Key: kc | t    | integer
   5 | top 3 groups by count                                         | Group Key: kc | t    | integer
@@ -211,10 +211,10 @@ INSERT INTO events SELECT 6000 + i, CASE WHEN i % 40 = 0 THEN NULL ELSE 1 + (i *
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           7 |        0
- 4 |   13 |           7 |        0
- 8 |   13 |           7 |        0
- c |   13 |           7 |        0
+ 2 |   13 |           8 |        0
+ 4 |   13 |           8 |        0
+ 8 |   13 |           8 |        0
+ c |   13 |           8 |        0
 (4 rows)
 
 SELECT 2 AS n, 'pairs inserted, ended and moved (every type), the events as they were' AS state
@@ -233,10 +233,10 @@ INSERT INTO pairs2 SELECT m, k2 FROM generate_series(1, 30) m, tenants WHERE n =
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           7 |        7
- 4 |   13 |           7 |        7
- 8 |   13 |           7 |        7
- c |   13 |           7 |        7
+ 2 |   13 |           8 |        8
+ 4 |   13 |           8 |        8
+ 8 |   13 |           8 |        8
+ c |   13 |           8 |        8
 (4 rows)
 
 SELECT 3 AS n, 'buffered events of dim_b whose pairs changed' AS state
@@ -249,10 +249,10 @@ INSERT INTO events SELECT 6200 + i, 1 + (i * 11) % 60, timestamptz '2026-02-02',
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           7 |        7
- 4 |   13 |           7 |        7
- 8 |   13 |           7 |        7
- c |   13 |           7 |        7
+ 2 |   13 |           8 |        8
+ 4 |   13 |           8 |        8
+ 8 |   13 |           8 |        8
+ c |   13 |           8 |        8
 (4 rows)
 
 SELECT 4 AS n, 'promoted' AS state
@@ -270,10 +270,10 @@ SELECT sift.col_promote('events_col')
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           7 |        0
- 4 |   13 |           7 |        0
- 8 |   13 |           7 |        0
- c |   13 |           7 |        0
+ 2 |   13 |           8 |        0
+ 4 |   13 |           8 |        0
+ 8 |   13 |           8 |        0
+ c |   13 |           8 |        0
 (4 rows)
 
 SELECT 5 AS n, 'rebuilt (nothing changed since the stamp)' AS state
@@ -286,10 +286,10 @@ REINDEX INDEX events_col
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           7 |        0
- 4 |   13 |           7 |        0
- 8 |   13 |           7 |        0
- c |   13 |           7 |        0
+ 2 |   13 |           8 |        0
+ 4 |   13 |           8 |        0
+ 8 |   13 |           8 |        0
+ c |   13 |           8 |        0
 (4 rows)
 
 SELECT sift.col_verify('events_col', true);

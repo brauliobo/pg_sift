@@ -30,36 +30,81 @@ typedef struct SiftScopeFetch
 	int			nleaves;
 	const List *tlist;
 	Snapshot	snap;
+	int			fk_leaf_pos[SCOPE_DIM_JOINS_MAX];
+	Datum	   *fk_vals[SCOPE_DIM_JOINS_MAX];
+	bool	   *fk_nulls[SCOPE_DIM_JOINS_MAX];
 } SiftScopeFetch;
 
 /* Each of the n rows fetched by its unique key, the one the ring names when its order values are the cells': its columns of the heap into vals and nulls; false: *why */
-extern bool sift_f2_scope_topk_fetch(const SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n, Datum **vals, bool **nulls, uint64 *fetches, const char **why);
+extern bool sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n, Datum **vals, bool **nulls, uint64 *fetches, const char **why);
+/* Post-ring dimension enrichment for Scope Top-K (topn_fetch.c): probes each dimension's unique index for the <= limit winning rows */
+extern bool sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation rel, const SiftF2ScopeCell *cells,
+									  const int *leaves, int nleaves, int n, const SiftScopeFetch *f,
+									  Datum **vals, bool **nulls, const char **why);
+/* Full Scope Top-K execution (topn_fetch.c) */
+extern bool sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp, const SiftAggSpec *scan_spec,
+								   Relation rel, SiftF2Scope *sc, SiftKeyMap *km, ExprState *limit_expr,
+								   const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
+								   Datum ***vals_out, bool ***nulls_out, int *nrows_out, int *cap_out,
+								   uint64 *heap_fetches, const char **fallback);
 
-/* Extended dim executor state: handles FILTER (WHERE dim ...), JOIN dims GROUP BY d.name, and F8/INT cast emit */
+/* Extended dim executor state: handles FILTER (WHERE dim ...), multi-col dim & LEFT JOIN, MIN/MAX, and F8/INT cast emit */
+#define SIFT_SCOPE_DIM_EXT_MAX_KEYS 4096
+
+static inline bool
+sift_f2_scope_sorted_has_i64(const int64 *a, int n, int64 key)
+{
+	int			lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		const int	mid = lo + (hi - lo) / 2;
+
+		if (a[mid] == key)
+			return true;
+		if (a[mid] < key)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return false;
+}
+
 typedef struct SiftScopeDimExt
 {
 	bool		use_ext;
-	int			out_join_idx;			/* index 0..ndim_joins-1 of the 2-col (pk, out_val) dim join, or -1 */
-	Oid			out_type;
-	int16		out_typlen;
-	bool		out_typbyval;
-	FmgrInfo   *out_eq;
-	FmgrInfo   *out_hash;
-	uint32		pk_mask;
-	int64	   *pk_keys;
-	uint8	   *pk_used;
-	Datum	   *pk_vals;
-	bool	   *pk_nulls;
+	bool		active_filter;
+	int64	   *active_fks[SCOPE_DIM_JOINS_MAX];
+	int			n_active_fks[SCOPE_DIM_JOINS_MAX];
+	int			n_out[SCOPE_DIM_JOINS_MAX];
+	Oid			out_types[SCOPE_DIM_GROUPS_MAX];
+	Oid			out_colls[SCOPE_DIM_GROUPS_MAX];
+	int16		out_typlens[SCOPE_DIM_GROUPS_MAX];
+	bool		out_typbyvals[SCOPE_DIM_GROUPS_MAX];
+	FmgrInfo   *out_eq[SCOPE_DIM_GROUPS_MAX];
+	FmgrInfo   *out_hash[SCOPE_DIM_GROUPS_MAX];
+	Datum		null_vals[SCOPE_DIM_GROUPS_MAX];
+	bool		null_nulls[SCOPE_DIM_GROUPS_MAX];
+	uint32		pk_mask[SCOPE_DIM_JOINS_MAX];
+	int64	   *pk_keys[SCOPE_DIM_JOINS_MAX];
+	uint8	   *pk_used[SCOPE_DIM_JOINS_MAX];
+	Datum	   *pk_vals[SCOPE_DIM_JOINS_MAX];
+	bool	   *pk_nulls[SCOPE_DIM_JOINS_MAX];
 	int64	   *fclause_code;			/* per-agg resolved dict code or int64 value for SCOPE_FCLAUSE_DIM_* */
 	bool	   *fclause_missing;		/* per-agg dict string not found in canonical dict */
 	int			njoin_flt[SCOPE_DIM_JOINS_MAX];
 	int64	  **join_flt_keys[SCOPE_DIM_JOINS_MAX];
 	int		   *join_flt_nkeys[SCOPE_DIM_JOINS_MAX];
+	bool	   *join_flt_null[SCOPE_DIM_JOINS_MAX];
+	Datum	   *cur_kr_vals;
+	bool	   *cur_kr_nulls;
 } SiftScopeDimExt;
 
 extern bool sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp);
-extern bool sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
-										  SiftScopeDimExec *dx, SiftScopeDimExt *ext);
+extern int	sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
+										  SiftScopeDimExec *dx, SiftScopeDimExt *ext, bool retry_active);
+extern bool sift_f2_scope_collect_active_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int ncubes, SiftScopeDimExt *ext);
 extern void sift_f2_scope_dim_ext_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 									   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
 									   Datum key, int32 bucket, ScopeTimeGrain grain,
@@ -85,6 +130,11 @@ extern bool sift_f2_scope_read_quarters(SiftF2Scope *sc, const ScopeSpec *sp, co
 extern bool sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
 									SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
 									SiftScopeEmitBucket emit, void *arg, bool *inexact);
+extern bool sift_f2_scope_window_month_cube(SiftF2Scope *sc, int64 key, SiftScopeQueryNeeds q,
+											const SiftScopeMonthWindow *w, int32 month, SiftScopeCubeAcc *out, bool *inexact);
+extern bool sift_f2_scope_read_cube(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
+									SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+									SiftScopeCubeAcc *out, bool *inexact);
 
 /* Emit one aggregate datum from a cube (handles F8<->numeric and INT<->float8 casts) */
 extern Datum sift_f2_scope_agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull);

@@ -9,6 +9,61 @@
 #include "agg/scope/scope.h"
 #include "core/host.h"
 
+static List *
+extra_pack(const ScopeSpec *s)
+{
+	List	   *ints;
+	List	   *quals = NIL;
+
+	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0)
+		return NIL;
+	ints = list_make3_int(s->nkey_rel_groups, s->nkey_rel_key_groups, s->ntopk_dims);
+	for (int i = 0; i < s->nkey_rel_groups; i++)
+		ints = list_concat(ints, list_make2_int((int) s->key_rel_group_types[i], (int) s->key_rel_group_colls[i]));
+	for (int k = 0; k < s->ntopk_dims; k++)
+	{
+		ints = list_concat(ints, list_make5_int(s->topk_dim_left[k], (int) s->topk_dim_pk_index[k], s->topk_dim_fk_col[k],
+												(int) s->topk_dim_fk_att[k], (int) s->topk_dim_fk_type[k]));
+		quals = lappend(quals, s->topk_dim_quals[k]);
+	}
+	return list_make3(ints, quals, s->topk_dim_exprs);
+}
+
+static void
+extra_unpack(const List *extra, ScopeSpec *s)
+{
+	const List *ints;
+	const List *quals;
+	int			at = 3;
+
+	if (extra == NIL)
+		return;
+	ints = linitial(extra);
+	quals = lsecond(extra);
+	s->topk_dim_exprs = lthird(extra);
+	s->nkey_rel_groups = list_nth_int(ints, 0);
+	s->nkey_rel_key_groups = list_nth_int(ints, 1);
+	s->ntopk_dims = list_nth_int(ints, 2);
+	SIFT_INVARIANT(s->nkey_rel_groups >= 0 && s->nkey_rel_groups <= SCOPE_DIM_GROUPS_MAX &&
+				   s->ntopk_dims >= 0 && s->ntopk_dims <= SCOPE_DIM_JOINS_MAX &&
+				   at + s->nkey_rel_groups * 2 + s->ntopk_dims * 5 <= list_length(ints),
+				   "corrupt packed scope spec extra");
+	for (int i = 0; i < s->nkey_rel_groups; i++, at += 2)
+	{
+		s->key_rel_group_types[i] = (Oid) list_nth_int(ints, at);
+		s->key_rel_group_colls[i] = (Oid) list_nth_int(ints, at + 1);
+	}
+	for (int k = 0; k < s->ntopk_dims; k++, at += 5)
+	{
+		s->topk_dim_left[k] = list_nth_int(ints, at) != 0;
+		s->topk_dim_pk_index[k] = (Oid) list_nth_int(ints, at + 1);
+		s->topk_dim_fk_col[k] = list_nth_int(ints, at + 2);
+		s->topk_dim_fk_att[k] = (AttrNumber) list_nth_int(ints, at + 3);
+		s->topk_dim_fk_type[k] = (Oid) list_nth_int(ints, at + 4);
+		s->topk_dim_quals[k] = list_nth(quals, k);
+	}
+}
+
 List *
 sift_agg_scope_spec_pack(const ScopeSpec *s)
 {
@@ -30,7 +85,7 @@ sift_agg_scope_spec_pack(const ScopeSpec *s)
 		ints = list_concat(ints, list_make5_int(s->agg[j].kind, s->agg[j].arg.attno, (int) s->agg[j].arg.typid, (int) s->agg[j].restype, s->agg[j].arg.scale));
 		ints = lappend_int(ints, s->agg[j].fclause);
 	}
-	return list_make4(ints, s->map_meas, sift_agg_scope_dim_pack(s), s->period_labels);
+	return list_make5(ints, s->map_meas, sift_agg_scope_dim_pack(s), s->period_labels, extra_pack(s));
 }
 
 ScopeSpec *
@@ -52,6 +107,8 @@ sift_agg_scope_spec_unpack(const List *packed)
 	s->key_rel = list_nth_int(ints, 29), s->nperiods = list_nth_int(ints, 30), s->nlabels = list_nth_int(ints, 31), s->fetch_index = (Oid) list_nth_int(ints, 32);
 	s->fetch_col = list_nth_int(ints, 33);
 	s->period_labels = lfourth(packed);
+	if (list_length(packed) >= 5)
+		extra_unpack(list_nth(packed, 4), s);
 	SIFT_INVARIANT(s->ncols >= 0 && s->nlo >= 0 && s->nhi >= 0 && s->naggs >= 0 &&
 				   (int64) at + s->ncols + s->nlo + s->nhi + (int64) s->naggs * 6 <= list_length(ints),
 				   "corrupt packed scope spec");

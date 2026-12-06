@@ -1088,7 +1088,7 @@ tabletuned	jsonb_shred_filter_agg	scan	0.0065	0.026
 tabletuned	jsonb_unnest_agg	scan	0.0045	0.018
 tabletuned	jsonpath_element	either	0.019	0.075
 tabletuned	lag_of_months	scan	0.022	0.087
-tabletuned	lateral_dim_limit_one	scan	0.13	0.52
+tabletuned	lateral_dim_limit_one	scan	0.025	0.10
 tabletuned	lateral_first_fact_per_parent	scan	0.25	0.99
 tabletuned	lateral_latest_fact	either	5.7	23
 tabletuned	lateral_recordset	scan	0.011	0.044

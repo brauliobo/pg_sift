@@ -89,7 +89,7 @@ INSERT INTO cases VALUES
 	('semi_and_join', $q$SELECT g.set_id, count(*), avg((f.metrics->>'score')::int) FROM facts f JOIN members g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.set_id IN (1, 2)
 		WHERE f.entity_id IN (SELECT entity_id FROM members WHERE deleted_at IS NULL AND set_id IN (1, 2)) GROUP BY g.set_id ORDER BY 1$q$),
 	('semi_narrower', $q$SELECT g.set_id, count(*) FROM facts f JOIN members g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.set_id IN (1, 2)
-		WHERE f.entity_id IN (SELECT entity_id FROM members WHERE deleted_at IS NULL AND set_id IN (1, 2) AND entity_id % 3 = 0) GROUP BY g.set_id ORDER BY 1$q$),
+		WHERE f.entity_id IN (SELECT entity_id FROM members WHERE deleted_at IS NULL AND set_id IN (1, 2) AND entity_id <= 50) GROUP BY g.set_id ORDER BY 1$q$),
 	('semi_wider', $q$SELECT g.set_id, count(*) FROM facts f JOIN members g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.set_id IN (1, 2)
 		WHERE f.entity_id IN (SELECT entity_id FROM members WHERE deleted_at IS NULL) GROUP BY g.set_id ORDER BY 1$q$),
 	('semi_exists_other_set', $q$SELECT g.set_id, count(*) FROM facts f JOIN members g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.set_id IN (1, 2)

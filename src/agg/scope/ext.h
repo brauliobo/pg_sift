@@ -36,10 +36,24 @@ typedef enum ScopeTimeGrain
 /* window.c */
 extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
 
+/* path.c */
+extern int	sift_agg_scope_measure_col(ScopePlan *p, const Expr *arg, bool *is_f8_leaf);
+
 /* plan_ext.c */
 extern int	sift_agg_scope_measure_json(ScopePlan *p, const Expr *arg, bool *is_f8_leaf);
-extern bool sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo *out, GroupPathExtraData *extra, bool *used_out);
+extern bool sift_agg_scope_check_dim_output_usage(PlannerInfo *root, Index relid, RelOptInfo *out, GroupPathExtraData *extra, AttrNumber pk_att, bool *used_out);
 extern bool sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fclause_out);
+extern bool sift_agg_scope_dim_rel_source_ok(PlannerInfo *root, RelOptInfo *drel, bool *is_union_all_out);
+extern bool sift_agg_scope_dim_join_edge(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *drel, bool *is_left_out, AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, Oid *pk_index_out, bool check_unique, bool need_fk);
+extern bool sift_agg_scope_facts_joininfo_ok(PlannerInfo *root, RelOptInfo *fact, Relids dim_relids);
+extern bool sift_agg_scope_expr_hashable_det(Node *g);
+extern Node *sift_agg_scope_strip_nullingrels(Node *n);
+extern Expr *sift_agg_scope_null_expr(PlannerInfo *root, Index relid, const Expr *e);
+extern int	sift_agg_scope_dim_out_slot(ScopePlan *p, Node *n);
+extern bool sift_agg_scope_add_dim_out_exprs(ScopePlan *p, RelOptInfo *out, GroupPathExtraData *extra);
+extern int	sift_agg_scope_topk_dim_expr(ScopePlan *p, const Expr *e, bool *dim_needed);
+extern void sift_agg_scope_topk_collect_quals(ScopePlan *p, const bool *dim_needed);
+extern bool sift_agg_scope_topk_find_dims(ScopePlan *p, Relids brels, const PathTarget *target);
 
 /*
  * dim_compose.c; sift_agg_scope_ec_equality: the class equates its members by the default btree equality of type under a deterministic collation, the bytes a key map compares;
@@ -47,11 +61,13 @@ extern bool sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *fil
  */
 extern bool sift_agg_scope_ec_equality(const EquivalenceClass *ec, Oid type);
 extern bool sift_agg_scope_unique_col(const RelOptInfo *rel, AttrNumber att, const EquivalenceClass *ec);
+extern Oid	sift_agg_scope_unique_op_index(const RelOptInfo *rel, AttrNumber att, Oid opno);
 extern bool sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause_out);
 extern bool sift_agg_scope_compile_dim_out_group(ScopePlan *p, Node *g);
 /* the layout dim a plain INT/BOOL/TEXT column or a shredded ->> TEXT leaf of the facts is (-1: none), and a filter on it */
 extern int	sift_agg_scope_scalar_dim(const ScopePlan *p, const Node *n, SiftScopeLayoutDimKind *kind_out);
 extern bool sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt);
+extern int	sift_agg_scope_find_layout_dim(const ScopePlan *p, int col, int path, SiftScopeLayoutDimKind kind);
 
 /* dim_set.c: dim = ANY(array) or dim <> ALL(array) of a value of the run, the array evaluated when the summary is read */
 extern bool sift_agg_scope_compile_dim_set(ScopePlan *p, const ScalarArrayOpExpr *sa);

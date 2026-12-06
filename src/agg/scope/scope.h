@@ -24,8 +24,38 @@
 #define SCOPE_COL_KEYS		(-4)	/* count(DISTINCT key): the keys of the tuple that hold a row */
 #define SCOPE_COL_HEAP		(-5)	/* topk: a column of the facts the row fetched by its unique key holds */
 #define SCOPE_COL_PERIOD	(-8)	/* the label j of the period of the tuple is SCOPE_COL_PERIOD - j */
+#define SCOPE_DIM_GROUPS_MAX 6
+#define SCOPE_COL_DIM_N(i)	((i) == 0 ? SCOPE_COL_DIM : (-16 - (i)))
+#define SCOPE_COL_KEY_REL_GROUP(i) (-32 - (i))
+#define SCOPE_COL_TOPK_DIM(i) (-48 - (i))
 #define SCOPE_PERIOD_LABELS_MAX 3
 #define SCOPE_PERIODS_MAX	16
+
+static inline int
+scope_col_dim_idx(int c)
+{
+	if (c == SCOPE_COL_DIM)
+		return 0;
+	if (c <= -16 && c > -16 - SCOPE_DIM_GROUPS_MAX)
+		return -16 - c;
+	return -1;
+}
+
+static inline int
+scope_col_key_rel_idx(int c)
+{
+	if (c <= -32 && c > -32 - SCOPE_DIM_GROUPS_MAX)
+		return -32 - c;
+	return -1;
+}
+
+static inline int
+scope_col_topk_dim_idx(int c)
+{
+	if (c <= -48 && c > -48 - SIFT_AGG_MAX_KEYS)
+		return -48 - c;
+	return -1;
+}
 
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_DIM_FILTERS_MAX 4
@@ -91,13 +121,35 @@ typedef struct ScopeSpec
 	SiftAggCall  *agg;
 	int			group_dim;		/* -1: none, else 0..SIFT_SCOPE_LAYOUT_DIMS-1 */
 	Oid			group_dim_type;
+	int			ngroup_dims;
+	int			ngroup_key_dims;
+	int			group_dims[SCOPE_DIM_GROUPS_MAX];
+	Oid			group_dim_types[SCOPE_DIM_GROUPS_MAX];
+	Oid			group_dim_colls[SCOPE_DIM_GROUPS_MAX];
+	int8		group_dim_joins[SCOPE_DIM_GROUPS_MAX];
+	int16		group_dim_attrs[SCOPE_DIM_GROUPS_MAX];
 	int			use_rollup;		/* -1: single dim, else 0..SIFT_SCOPE_LAYOUT_ROLLUPS-1 */
 	int			ndim_filters;
 	ScopeDimFilter dim_filters[SCOPE_DIM_FILTERS_MAX];
 	int			ndim_joins;
+	int			dim_join_nout[SCOPE_DIM_JOINS_MAX];
+	bool		dim_join_left[SCOPE_DIM_JOINS_MAX];
+	bool		dim_join_check_dup[SCOPE_DIM_JOINS_MAX];
 	uint32		dim_mask;
 	bool		has_dim_usage;
 	List	   *dim_strs;		/* List of String* for SDFLT_EQ_STR */
+	int			nkey_rel_groups;
+	int			nkey_rel_key_groups;
+	Oid			key_rel_group_types[SCOPE_DIM_GROUPS_MAX];
+	Oid			key_rel_group_colls[SCOPE_DIM_GROUPS_MAX];
+	int			ntopk_dims;
+	bool		topk_dim_left[SCOPE_DIM_JOINS_MAX];
+	Oid			topk_dim_pk_index[SCOPE_DIM_JOINS_MAX];
+	int			topk_dim_fk_col[SCOPE_DIM_JOINS_MAX];
+	AttrNumber	topk_dim_fk_att[SCOPE_DIM_JOINS_MAX];
+	Oid			topk_dim_fk_type[SCOPE_DIM_JOINS_MAX];
+	List	   *topk_dim_quals[SCOPE_DIM_JOINS_MAX];
+	List	   *topk_dim_exprs;
 	int			nperiods;		/* the windows are nperiods slices of nlo + nhi bounds, one read each (0: one window) */
 	int			nlabels;
 	List	   *period_labels;	/* the Consts of the labels of each period, a List each */
@@ -166,13 +218,21 @@ typedef struct ScopePlan
 	bool		route;			/* the pairs only route the facts a dimension of the join keeps by them: the join runs as written, so no proof of it is asked */
 	Index		folded;			/* the right side of a semi join the pairs make redundant (sift_agg_scope_folded_semi), 0: none */
 	Expr	   *dim_group_expr;
+	Expr	   *dim_group_exprs[SCOPE_DIM_GROUPS_MAX];
+	List	   *dim_out_exprs[SCOPE_DIM_JOINS_MAX];
+	List	   *dim_null_exprs;
+	List	   *dim_flt_null_exprs;
 	int			ndim_rels;
 	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];
 	AttrNumber	dim_pk_att[SCOPE_DIM_JOINS_MAX];
 	AttrNumber	dim_fk_att[SCOPE_DIM_JOINS_MAX];
 	Oid			dim_pk_type[SCOPE_DIM_JOINS_MAX];
+	Oid			dim_pk_index[SCOPE_DIM_JOINS_MAX];
+	bool		dim_join_left[SCOPE_DIM_JOINS_MAX];
+	bool		dim_join_check_dup[SCOPE_DIM_JOINS_MAX];
 	List	   *dim_filter_exprs[SCOPE_DIM_JOINS_MAX];
 	List	   *dim_set_exprs;	/* the arrays of SDFLT_IN_SET, in the plan's exprs after the window bounds */
+	List	   *key_rel_group_exprs;
 	Path	   *key_path;		/* the keys of the relations joined to the scope key, one column (NULL: none) */
 	RelOptInfo *period_rel;		/* the VALUES the facts are joined to by their time leaf: a period each row (periods.c) */
 	Expr	   *period_or;		/* the OR of windows of the time leaf: a period each arm */

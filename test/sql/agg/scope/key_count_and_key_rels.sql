@@ -55,10 +55,11 @@ INSERT INTO stmts VALUES
 	(14, 'refused: a key relation and the key bound to one constant', 'SELECT date_trunc(''month'', f.at), count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant WHERE t.tier = 1 AND s.tenant = 5 GROUP BY 1'),
 	(15, 'a key relation in a window', 'SELECT count(*), sum(f.v) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant WHERE t.tier = 0 AND f.at >= DATE ''2026-04-01'''),
 	(16, 'a key relation that keeps no key', 'SELECT count(*), sum(f.v), count(DISTINCT s.tenant) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant WHERE t.tier = 9'),
-	(17, 'refused: the output names the key relation', 'SELECT t.tier, count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant GROUP BY t.tier'),
-	(18, 'refused: joined on a column that is not unique', 'SELECT count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.code = s.tenant'),
-	(19, 'refused: a key relation joined to the facts', 'SELECT count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant AND t.tier = f.v'),
-	(20, 'refused: an outer join of the key relation', 'SELECT count(*) FROM facts f JOIN pairs s ON s.member = f.member LEFT JOIN tenants t ON t.id = s.tenant WHERE t.tier IS NULL');
+	(17, 'group by a column of the key relation', 'SELECT t.tier, count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant GROUP BY t.tier'),
+	(18, 'refused: ungrouped output names the key relation', 'SELECT min(t.tier), count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant'),
+	(19, 'refused: joined on a column that is not unique', 'SELECT count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.code = s.tenant'),
+	(20, 'refused: a key relation joined to the facts', 'SELECT count(*) FROM facts f JOIN pairs s ON s.member = f.member JOIN tenants t ON t.id = s.tenant AND t.tier = f.v'),
+	(21, 'refused: an outer join of the key relation', 'SELECT count(*) FROM facts f JOIN pairs s ON s.member = f.member LEFT JOIN tenants t ON t.id = s.tenant WHERE t.tier IS NULL');
 
 SELECT n, label, scope_same(q) FROM stmts ORDER BY n;
 

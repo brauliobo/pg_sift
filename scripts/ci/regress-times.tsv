@@ -539,6 +539,7 @@ agg/scope/union_group	1.06
 agg/scope/unread	0.26
 agg/scope/virtual_leaf	0.29
 agg/scope/walk_kept	0.65
+agg/scope/wave_h3_compose	1.00
 agg/scope/wide_weight_part	1.00
 agg/scope/window_buffers_key_order	0.59
 agg/scope/window_date_cast_bounds	1.00

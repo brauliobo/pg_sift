@@ -49,7 +49,7 @@ SELECT name, (plan_of(q)).* FROM reads ORDER BY name COLLATE "C";
 -----------------------+------+----------------+---------+----------
  count by score        | t    | Stored summary |       2 |        0
  sum by member         | t    |                |       2 |        2
- sum by month, a bound | t    | Join           |       2 |        2
+ sum by month, a bound | t    | Stored summary |       2 |        0
 (3 rows)
 
 DROP FUNCTION plan_of(text), rows_md5(text);

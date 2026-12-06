@@ -478,6 +478,7 @@ col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
 col/f2/agg/scan_int.h
 col/f2/agg/scan_table.c
+col/f2/agg/scope/dim_ext.c
 col/f2/agg/scope/dim_set.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/keys.c

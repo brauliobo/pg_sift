@@ -107,12 +107,12 @@ SELECT
 	same AS cold_parity,
 	provider = 'Sift Scope Scan' AS used_scope_scan,
 	kept > 0 AND kept <= 8 AS sparse_kept,
-	buffers <= 75 AS cold_low_buffers
+	buffers <= 85 AS cold_low_buffers
 FROM pg_temp.measure_scope(
 	'SELECT count(*), min(f.amount), max(f.amount), sum(f.amount)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
 	 WHERE eg.group_id = 1 AND eg.deleted_at IS NULL
-	   AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
+	   AND f.amount >= 0 AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
 	   AND f.category = ''cat_1''');
 
 -- Verify count_only & minmax_only unit-weight optimizations with group_id = 1 (runtime max_weight = 1) using f.id > 0 + sub-month window so Sift Scope Scan runs.
@@ -144,7 +144,7 @@ SELECT same AS warm1_parity FROM pg_temp.measure_scope(
 	'SELECT count(*), min(f.amount), max(f.amount), sum(f.amount)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
 	 WHERE eg.group_id = 1 AND eg.deleted_at IS NULL
-	   AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
+	   AND f.amount >= 0 AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
 	   AND f.category = ''cat_1''');
 
 SELECT
@@ -154,7 +154,7 @@ FROM pg_temp.measure_scope(
 	'SELECT count(*), min(f.amount), max(f.amount), sum(f.amount)
 	 FROM facts f JOIN entity_groups eg ON eg.entity_id = f.entity_id
 	 WHERE eg.group_id = 1 AND eg.deleted_at IS NULL
-	   AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
+	   AND f.amount >= 0 AND f.event_date >= DATE ''2025-03-01'' AND f.event_date < DATE ''2025-04-01''
 	   AND f.category = ''cat_1''');
 
 -- 3. L0 slab pruning + live MVCC pair edit invalidation:

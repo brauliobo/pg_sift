@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "nodes/makefuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
@@ -14,14 +15,75 @@
 #include "agg/cost/model.h"
 #include "agg/expr/pg.h"
 #include "agg/part_prune.h"
+#include "agg/plan/int.h"
 #include "agg/plan_id.h"
 #include "agg/plan/part.h"
 #include "agg/safety.h"
+#include "agg/scope/ext.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
 #include "agg/unnest/exists.h"
+#include "core/compat.h"
+#include "core/opclass.h"
+
+int
+sift_agg_scope_index_col(const ScopePlan *p, const Var *v)
+{
+	if (v->varno != p->fact->relid || v->varlevelsup != 0)
+		return -1;
+	if (p->index == NULL)
+		return v->varattno <= 0 ? -1 : p->leaf == NULL ? v->varattno :
+			sift_agg_leaf_attno_of(p->root, p->leaf, p->fact->relid, v->varattno);
+	for (int i = 0; i < p->index->ncolumns; i++)
+		if (p->index->indexkeys[i] == v->varattno)
+			return i + 1;
+	return -1;
+}
+
+AttrNumber
+sift_agg_scope_fact_attno(const ScopePlan *p, int col)
+{
+	if (p->index != NULL)
+		return p->index->indexkeys[col - 1];
+	return p->leaf == NULL ? col : sift_agg_top_attno_of(p->root, p->leaf, p->fact->relid, col);
+}
+
+Oid
+sift_agg_scope_opfamily(const ScopePlan *p, int col)
+{
+	return p->index == NULL ? p->table_opfamily[col] : p->index->opfamily[col - 1];
+}
+
+int
+sift_agg_scope_measure_col(ScopePlan *p, const Expr *arg, bool *is_f8_leaf)
+{
+	if (is_f8_leaf != NULL)
+		*is_f8_leaf = false;
+	if (IsA(arg, Var))
+	{
+		const int	col = sift_agg_scope_index_col(p, (const Var *) arg);
+
+		for (int m = 0; col > 0 && m < p->layout.nmeas; m++)
+			if (p->layout.meas_col[m] == col && p->layout.meas_path[m] == 0 && p->layout.meas_key[m][0] == '\0')
+				return m;
+		return -1;
+	}
+	return sift_agg_scope_measure_json(p, arg, is_f8_leaf);
+}
+
+int
+sift_agg_scope_measure_of(ScopePlan *p, const Expr *arg)
+{
+	return sift_agg_scope_measure_col(p, arg, NULL);
+}
+
+bool
+sift_agg_scope_fact_ok(PlannerInfo *root, RelOptInfo *rel)
+{
+	return rel != NULL && rel->reloptkind == RELOPT_BASEREL && sift_agg_plain_table(planner_rt_fetch(rel->relid, root)) && rel->lateral_relids == NULL;
+}
 
 #define SIFT_SCOPE_PART_META_PAGES 1.0
 
@@ -180,6 +242,11 @@ sift_agg_scope_exprs(const ScopePlan *p)
 	l = list_concat(l, p->lo_exprs);
 	l = list_concat(l, p->hi_exprs);
 	l = list_concat(l, p->dim_set_exprs);
+	if (!p->spec.topk && !p->spec.scan)
+	{
+		l = list_concat(l, p->dim_null_exprs);
+		l = list_concat(l, p->dim_flt_null_exprs);
+	}
 	if (p->spec.topk && p->spec.limit == 0)
 		l = lappend(l, p->root->parse->limitCount);
 	if (p->spec.scan)
@@ -207,7 +274,7 @@ void
 sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path)
 {
 	path->total_cost += cpu_tuple_cost * rows;
-	for (int k = 0; k < p->ndim_rels; k++)
+	for (int k = 0; !p->spec.topk && k < p->ndim_rels; k++)
 	{
 		path->startup_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
 		path->total_cost += p->dim_rels[k]->cheapest_total_path->total_cost;
@@ -242,16 +309,31 @@ sift_agg_scope_summary_groups(const ScopePlan *p)
 	foreach_node(SortGroupClause, group, p->root->processed_groupClause)
 	{
 		Node	   *expr = get_sortgroupclause_expr(group, p->root->parse->targetList);
+		bool		is_dim = false;
 
 		if (sift_agg_scope_key_var(p, expr))
+		{
 			keys = p->spec.by_key && !p->spec.key_given ? estimate_num_groups(p->root, list_make1(expr), p->pairs->rows, NULL, NULL) : keys;
-		else if (p->spec.group_dim >= 0 && equal(expr, p->dim_group_expr))
-			dim = Min(sift_agg_card_group_estimate(p->root, p->fact, p->index, list_make1(expr), p->fact->rows), SIFT_SCOPE_DIM_VALUES);
-		else
+			continue;
+		}
+		for (int i = 0; i < p->spec.ngroup_key_dims; i++)
+			if (equal(expr, p->dim_group_exprs[i]))
+			{
+				/* Rollup cells hold at most SIFT_SCOPE_ROLLUP_TUPLES (4096) groups. */
+				dim = Min(dim * sift_agg_card_group_estimate(p->root, p->fact, p->index, list_make1(expr), p->fact->rows), 4096.0);
+				is_dim = true;
+				break;
+			}
+		if (!is_dim)
 			others = lappend(others, expr);
 	}
-	if (others != NIL && (p->spec.by_month || p->spec.group_dim >= 0))
-		keys *= sift_agg_card_group_estimate(p->root, p->fact, p->index, others, p->fact->rows);
+	if (others != NIL && (p->spec.by_month || p->spec.ngroup_key_dims > 0 || p->spec.nkey_rel_key_groups > 0))
+	{
+		if (p->spec.nkey_rel_key_groups > 0 && !p->spec.by_month)
+			keys *= estimate_num_groups(p->root, others, p->pairs->rows, NULL, NULL);
+		else
+			keys *= sift_agg_card_group_estimate(p->root, p->fact, p->index, others, p->fact->rows);
+	}
 	return clamp_row_est(keys * dim * Max(p->spec.nperiods, 1));
 }
 
@@ -317,6 +399,18 @@ sift_agg_scope_parts_kept(const CustomScan *cs, PlanState *ps, int eflags)
 	return n > 1 && sift_agg_part_prune_packed(llast(priv), n, ps, eflags, &kept) ? kept : bms_add_range(NULL, 0, n - 1);
 }
 
+static bool
+pathkey_is_month_asc(const ScopePlan *p, const PathKey *pk)
+{
+	if (sift_pathkey_descending(pk) || pk->pk_nulls_first ||
+		pk->pk_opfamily != sift_default_btree_opfamily(p->spec.month_type))
+		return false;
+	foreach_node(EquivalenceMember, em, pk->pk_eclass->ec_members)
+		if (equal(sift_agg_strip_relabel((Node *) em->em_expr), sift_agg_strip_relabel((Node *) p->month_expr)))
+			return true;
+	return false;
+}
+
 void
 sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
 {
@@ -336,7 +430,9 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		Path	   *fb = sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups);
 
 		if (!p->spec.scan && !p->spec.has_dim_usage && p->spec.nperiods == 0 && p->spec.by_month && !p->spec.by_key &&
-			sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec) && list_length(p->root->group_pathkeys) == 1)
+			p->spec.nkey_rel_groups == 0 && sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec) &&
+			list_length(p->root->group_pathkeys) == 1 &&
+			pathkey_is_month_asc(p, linitial_node(PathKey, p->root->group_pathkeys)))
 		{
 			cp->path.pathkeys = p->root->group_pathkeys;
 			if (!pathkeys_contained_in(cp->path.pathkeys, fb->pathkeys))

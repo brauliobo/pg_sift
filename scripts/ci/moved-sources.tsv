@@ -1161,6 +1161,8 @@ src/agg/topn/node.c	src/agg/topn/topn.c	sift_agg_topn_
 src/col/f2/vacuum/maint.c	src/col/f2/vacuum/run.c	sift_f2_vac_
 src/col/f2/vacuum/run.c	src/col/f2/vacuum/run.c	sift_f2_vac_
 src/col/f2/agg/scope/run_ext.c	src/col/f2/agg/scope/dim_run.c	
+src/col/f2/agg/scope/dim_ext.c	src/col/f2/agg/scope/dim_run.c	
+src/col/f2/agg/scope/dim_ext.c	src/col/f2/agg/scope/run_ext.c	
 src/agg/plan/ast.c	src/agg/star/plan.c	
 src/agg/plan/ast.c	src/agg/plan/placeholder.c	
 src/agg/plan/ast.c	src/agg/lateral_keys.c	

@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
@@ -74,6 +75,8 @@ add_edge(PlannerInfo *root, KeySide *k, const EquivalenceClass *ec, Index pairs)
 		return false;
 	if (ec->ec_has_const)
 		return bms_membership(rels) == BMS_SINGLETON;
+	if (list_length(members) == 1)
+		return bms_is_subset(rels, k->rels);
 	if (list_length(members) != 2 || k->nedges == KEY_EDGES_MAX)
 		return false;
 	foreach_node(EquivalenceMember, em, members)
@@ -144,21 +147,96 @@ side_is_tree(PlannerInfo *root, KeySide *k)
 	return bms_equal(reached, k->rels);
 }
 
-/* The output, the grouping and the HAVING of the statement read no column of the key side */
-static bool
-side_unread(PlannerInfo *root, const KeySide *k, RelOptInfo *out, GroupPathExtraData *extra)
+typedef struct KeySideOutCtx
 {
-	Relids		read = pull_varnos(root, (Node *) out->reltarget->exprs);
+	PlannerInfo *root;
+	Relids		rels;
+	List	   *grp_exprs;
+	bool		bad;
+} KeySideOutCtx;
 
-	if (extra->havingQual != NULL)
-		read = bms_union(read, pull_varnos(root, extra->havingQual));
+static bool
+key_side_out_walk(Node *n, KeySideOutCtx *ctx)
+{
+	Relids		vnos;
+
+	if (n == NULL || ctx->bad)
+		return ctx->bad;
+	if (IsA(n, Aggref))
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (bms_overlap(ctx->rels, pull_varnos(NULL, (Node *) a->args)) ||
+			bms_overlap(ctx->rels, pull_varnos(NULL, (Node *) a->aggorder)) ||
+			bms_overlap(ctx->rels, pull_varnos(NULL, (Node *) a->aggdistinct)) ||
+			(a->aggfilter != NULL && bms_overlap(ctx->rels, pull_varnos(NULL, (Node *) a->aggfilter))))
+		{
+			ctx->bad = true;
+			return true;
+		}
+		return false;
+	}
+	vnos = pull_varnos(ctx->root, n);
+	if (bms_overlap(vnos, ctx->rels) && bms_is_subset(vnos, ctx->rels) && !IsA(n, List) && !IsA(n, TargetEntry))
+	{
+		const bool	in_grp = list_member(ctx->grp_exprs, n);
+
+		bms_free(vnos);
+		if (!in_grp || !agg_node_quiet(n))
+		{
+			ctx->bad = true;
+			return true;
+		}
+		return false;
+	}
+	bms_free(vnos);
+	if (IsA(n, Var) && bms_is_member(((const Var *) n)->varno, ctx->rels))
+	{
+		ctx->bad = true;
+		return true;
+	}
+	return expression_tree_walker(n, key_side_out_walk, ctx);
+}
+
+/* The output, grouping and HAVING of the statement read either no column of the key side, or safe hashable deterministic GROUP BY expressions of it */
+static bool
+side_outputs_ok(PlannerInfo *root, const KeySide *k, ScopePlan *p, RelOptInfo *out, GroupPathExtraData *extra)
+{
+	KeySideOutCtx ctx = {.root = root,.rels = k->rels};
+
 	foreach_node(SortGroupClause, sgc, root->processed_groupClause)
-		read = bms_union(read, pull_varnos(root, get_sortgroupclause_expr(sgc, root->parse->targetList)));
-	return !bms_overlap(read, k->rels);
+	{
+		Node	   *g = get_sortgroupclause_expr(sgc, root->parse->targetList);
+		Relids		vnos = pull_varnos(root, g);
+
+		if (!bms_overlap(vnos, k->rels))
+		{
+			bms_free(vnos);
+			continue;
+		}
+		if (!bms_is_subset(vnos, k->rels) || list_length(ctx.grp_exprs) >= SCOPE_DIM_GROUPS_MAX ||
+			!agg_node_quiet(g) || !sift_agg_scope_expr_hashable_det(g))
+		{
+			bms_free(vnos);
+			return false;
+		}
+		bms_free(vnos);
+		if (!list_member(ctx.grp_exprs, g))
+			ctx.grp_exprs = lappend(ctx.grp_exprs, g);
+	}
+	key_side_out_walk((Node *) out->reltarget->exprs, &ctx);
+	if (extra->havingQual != NULL)
+		key_side_out_walk(extra->havingQual, &ctx);
+	foreach_ptr(Node, g, ctx.grp_exprs)
+		key_side_out_walk(g, &ctx);
+	if (ctx.bad)
+		return false;
+	p->key_rel_group_exprs = ctx.grp_exprs;
+	return true;
 }
 
 static bool
-side_of(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, Relids rels, RelOptInfo *out, GroupPathExtraData *extra, KeySide *k)
+side_of(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, Relids rels, RelOptInfo *out, GroupPathExtraData *extra, ScopePlan *p, KeySide *k)
 {
 	int			r = -1;
 
@@ -169,12 +247,12 @@ side_of(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, Relids rels, Rel
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 		if (!add_edge(root, k, ec, pairs->relid))
 			return false;
-	return side_is_tree(root, k) && side_unread(root, k, out, extra);
+	return side_is_tree(root, k) && side_outputs_ok(root, k, p, out, extra);
 }
 
-/* The keys of the key side: its column equal to the scope key, read from the join of its relations */
+/* The keys of the key side: its column equal to the scope key (plus any key-side group expressions), read from the join of its relations */
 static Path *
-key_path(PlannerInfo *root, const KeySide *k)
+key_path(PlannerInfo *root, const KeySide *k, const ScopePlan *p)
 {
 	RelOptInfo *rel = root->simple_rel_array[k->root->varno];
 	PathTarget *pt = create_empty_pathtarget();
@@ -184,6 +262,8 @@ key_path(PlannerInfo *root, const KeySide *k)
 	if (rel == NULL || rel->cheapest_total_path == NULL)
 		return NULL;
 	add_column_to_pathtarget(pt, (Expr *) makeVar(k->root->varno, k->root->varattno, k->root->vartype, k->root->vartypmod, k->root->varcollid, 0), 0);
+	foreach_ptr(Expr, g, p->key_rel_group_exprs)
+		add_column_to_pathtarget(pt, copyObject(g), 0);
 	set_pathtarget_cost_width(root, pt);
 	return (Path *) create_projection_path(root, rel, rel->cheapest_total_path, pt);
 }
@@ -197,7 +277,7 @@ side_keys_scope(ScopePlan *p, const KeySide *k)
 	if (sift_agg_scope_pairs_attno(p, k->pairs_col) != p->leg.key || (t != p->spec.key_type && !(is_int(t) && is_int(p->spec.key_type))) || p->semi || p->once)
 		return false;
 	p->spec.key_rel = true;
-	return (!p->spec.by_month || p->spec.by_key || !sift_agg_scope_keys_listed(&p->spec)) && sift_agg_scope_key_count_ok(p, 1);
+	return (!p->spec.by_month || p->spec.by_key || p->spec.nkey_rel_groups > 0 || !sift_agg_scope_keys_listed(&p->spec)) && sift_agg_scope_key_count_ok(p, 1);
 }
 
 bool
@@ -221,7 +301,7 @@ sift_agg_scope_try_key_rels(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 			KeySide		k;
 
 			if (s == f || p.pairs == NULL || p.pairs->joininfo != NIL || !sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p) ||
-				!side_of(root, fact, p.pairs, rels, out, extra, &k) || (p.key_path = key_path(root, &k)) == NULL)
+				!side_of(root, fact, p.pairs, rels, out, extra, &p, &k) || (p.key_path = key_path(root, &k, &p)) == NULL)
 				continue;
 			if (sift_agg_scope_compile_summary_rel(&p, extra, out) && side_keys_scope(&p, &k))
 			{

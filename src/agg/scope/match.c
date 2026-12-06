@@ -538,9 +538,10 @@ sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, 
 static bool
 semi_joins(const PlannerInfo *root, Index pairs_relid)
 {
-	const SpecialJoinInfo *sj = list_length(root->join_info_list) == 1 ? linitial(root->join_info_list) : NULL;
-
-	return sj != NULL && sj->jointype == JOIN_SEMI && bms_equal(sj->min_righthand, bms_make_singleton(pairs_relid));
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (sj->jointype == JOIN_SEMI && bms_equal(sj->min_righthand, bms_make_singleton(pairs_relid)))
+			return true;
+	return false;
 }
 
 /* the equality of ec is the one the scope keys its members by: of the default btree family of the member's type, and of a deterministic collation ('a' and 'A' differ) */
@@ -680,11 +681,33 @@ written_semi(Node *n, Index pairs_relid)
 bool
 sift_agg_scope_pairs_joined(ScopePlan *p)
 {
-	p->semi = p->root->join_info_list != NIL && p->folded == 0;
+	const bool	has_semi = semi_joins(p->root, p->pairs->relid);
+	bool		has_outer = false;
+
+	foreach_node(SpecialJoinInfo, sj, p->root->join_info_list)
+	{
+		if (sj->jointype == JOIN_SEMI)
+		{
+			if (!bms_equal(sj->min_righthand, bms_make_singleton(p->pairs->relid)) &&
+				!(p->folded != 0 && bms_equal(sj->min_righthand, bms_make_singleton(p->folded))))
+				has_outer = true;
+		}
+		else if (sj->jointype == JOIN_LEFT)
+		{
+			if (bms_is_member(p->fact->relid, sj->syn_righthand) ||
+				bms_is_member(p->pairs->relid, sj->syn_righthand) ||
+				bms_num_members(sj->min_righthand) != 1 ||
+				!bms_equal(sj->syn_righthand, sj->min_righthand))
+				has_outer = true;
+		}
+		else if (sj->jointype != JOIN_INNER)
+			has_outer = true;
+	}
+	p->semi = has_semi && p->folded == 0;
 	p->written_once = p->semi || written_semi((Node *) p->root->parse->jointree, p->pairs->relid);
 	p->once = p->written_once;
-	p->outer = sift_agg_scope_outer_join(p->root);
-	return p->outer || !p->semi || semi_joins(p->root, p->pairs->relid);
+	p->outer = has_outer;
+	return p->outer || !p->semi || has_semi;
 }
 
 /* The column of rel the only member of ec from rel is, 0 when it has none or another expression of it */
@@ -779,7 +802,7 @@ sift_agg_scope_outer_join(const PlannerInfo *root)
 bool
 sift_agg_scope_semi_ok(ScopePlan *p)
 {
-	return !(p->semi || p->once) || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan) && !p->spec.by_key);
+	return !(p->semi || p->once) || (sift_agg_scope_key_bound(p) && (!p->spec.key_array || p->spec.scan || p->spec.topk) && !p->spec.by_key);
 }
 
 /*

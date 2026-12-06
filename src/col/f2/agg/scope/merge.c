@@ -11,6 +11,7 @@ typedef struct ScopeCubeRow
 	Datum		key;
 	int32		month;
 	uint64		count;
+	int64		nkeys;
 	SiftScopeLeafAgg leaf[FLEXIBLE_ARRAY_MEMBER];
 } ScopeCubeRow;
 
@@ -52,6 +53,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 	row->key = key;
 	row->month = month;
 	row->count = cube->row_count;
+	row->nkeys = 1;
 	for (int i = 0; i < spec->naggs; i++)
 		if (spec->agg[i].kind != SAGG_COUNT_STAR)
 		{
@@ -79,7 +81,7 @@ compare_ptrs(const void *a, const void *b, void *arg)
 }
 
 void
-sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg)
+sift_scope_merge_emit_counted(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg, int64 *nkeys_out)
 {
 	const int n = list_length(merge->rows);
 	const Size bytes = merge->shape.nmeas * sizeof(SiftScopeLeafAgg);
@@ -96,6 +98,7 @@ sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg)
 	{
 		const ScopeCubeRow *first = rows[at++];
 		SiftScopeCubeAcc cube = {.shape = merge->shape,.row_count = first->count};
+		int64		nkeys = first->nkeys;
 
 		memcpy(cube.leaf, first->leaf, bytes);
 		while (at < n && compare_rows(first, rows[at], merge) == 0)
@@ -103,9 +106,18 @@ sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg)
 			const ScopeCubeRow *row = rows[at++];
 			SiftScopeCubeAcc next = {.shape = merge->shape,.row_count = row->count};
 
+			nkeys += row->nkeys;
 			memcpy(next.leaf, row->leaf, bytes);
 			sift_scube_merge(&cube, &next, NULL);
 		}
+		if (nkeys_out != NULL)
+			*nkeys_out = nkeys;
 		emit(arg, first->key, first->month, &cube);
 	}
+}
+
+void
+sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg)
+{
+	sift_scope_merge_emit_counted(merge, emit, arg, NULL);
 }

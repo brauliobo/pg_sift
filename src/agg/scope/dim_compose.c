@@ -71,6 +71,12 @@ find_layout_dim(const ScopePlan *p, int col, int path, SiftScopeLayoutDimKind ki
 	return -1;
 }
 
+int
+sift_agg_scope_find_layout_dim(const ScopePlan *p, int col, int path, SiftScopeLayoutDimKind kind)
+{
+	return find_layout_dim(p, col, path, kind);
+}
+
 bool
 sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt)
 {
@@ -470,47 +476,39 @@ sift_agg_scope_compile_dim_filter(ScopePlan *p, const Node *filter, int *fclause
 bool
 sift_agg_scope_compile_dim_out_group(ScopePlan *p, Node *g)
 {
-	const Node *bare = sift_agg_strip_relabel(g);
-	const Var  *v;
-
-	if (p->spec.group_dim >= 0 || !IsA(bare, Var))
-		return false;
-	v = (const Var *) bare;
-	for (int k = 0; k < p->ndim_rels; k++)
-	{
-		if (v->varno == p->dim_rels[k]->relid && v->varlevelsup == 0)
-		{
-			Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
-			const int	col = sift_agg_scope_index_col(p, &fv);
-			const int	d = col > 0 ? find_layout_dim(p, col, 0, SIFT_SLDIM_INT) : -1;
-
-			if (d < 0)
-				return false;
-			p->spec.group_dim = d;
-			p->spec.group_dim_type = exprType(g);
-			p->spec.dim_mask |= UINT32_C(1) << d;
-			p->dim_group_expr = (Expr *) g;
-			return true;
-		}
-	}
-	return false;
+	return sift_agg_scope_dim_out_slot(p, g) >= 0;
 }
 
 bool
 sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 {
 	SiftScopeLayoutDimKind kind;
-	int			d;
+	int			d,
+				slot;
 
-	if (p->spec.group_dim >= 0 || !agg_coll_det(exprCollation(g)))
+	for (int i = 0; i < p->spec.ngroup_dims; i++)
+		if (p->spec.group_dim_joins[i] < 0 && equal(p->dim_group_exprs[i], g))
+			return true;
+	if (p->spec.ngroup_dims >= SCOPE_DIM_GROUPS_MAX || !sift_agg_scope_expr_hashable_det(g))
 		return false;
 	d = sift_agg_scope_scalar_dim(p, g, &kind);
 	if (d < 0)
 		return false;
-	p->spec.group_dim = d;
-	p->spec.group_dim_type = exprType(g);
+	slot = p->spec.ngroup_dims++;
+	p->spec.ngroup_key_dims++;
+	p->spec.group_dims[slot] = d;
+	p->spec.group_dim_types[slot] = exprType(g);
+	p->spec.group_dim_colls[slot] = exprCollation(g);
+	p->spec.group_dim_joins[slot] = -1;
+	p->spec.group_dim_attrs[slot] = 0;
 	p->spec.dim_mask |= UINT32_C(1) << d;
-	p->dim_group_expr = (Expr *) g;
+	p->dim_group_exprs[slot] = (Expr *) g;
+	if (slot == 0)
+	{
+		p->spec.group_dim = d;
+		p->spec.group_dim_type = exprType(g);
+		p->dim_group_expr = (Expr *) g;
+	}
 	return true;
 }
 
@@ -668,6 +666,7 @@ bool
 sift_agg_scope_compile_dim_joins(ScopePlan *p)
 {
 	p->spec.ndim_joins = 0;
+	p->dim_flt_null_exprs = NIL;
 	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
 		p->dim_filter_exprs[k] = NIL;
 	for (int k = 0; k < p->ndim_rels; k++)
@@ -678,8 +677,16 @@ sift_agg_scope_compile_dim_joins(ScopePlan *p)
 
 		if (d < 0)
 			return false;
-		if (!sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_JOIN_KEYS,.ival = k}))
-			return false;
+		p->spec.dim_join_left[k] = p->dim_join_left[k];
+		p->spec.dim_join_check_dup[k] = p->dim_join_check_dup[k];
+		p->spec.dim_join_nout[k] = list_length(p->dim_out_exprs[k]);
+		if (!p->dim_join_left[k])
+		{
+			if (!sift_agg_scope_add_dim_filter(p, (ScopeDimFilter) {.dim = d,.op = SDFLT_JOIN_KEYS,.ival = k}))
+				return false;
+		}
+		else if (p->dim_join_check_dup[k])
+			p->spec.dim_mask |= UINT32_C(1) << d;
 	}
 	p->spec.ndim_joins = p->ndim_rels;
 	return true;
@@ -689,8 +696,6 @@ List *
 sift_agg_scope_dim_join_paths(ScopePlan *p)
 {
 	List	   *paths = NIL;
-	const Var  *out_v = (p->dim_group_expr != NULL && IsA(sift_agg_strip_relabel((Node *) p->dim_group_expr), Var)) ?
-						(const Var *) sift_agg_strip_relabel((Node *) p->dim_group_expr) : NULL;
 
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
@@ -700,10 +705,10 @@ sift_agg_scope_dim_join_paths(ScopePlan *p)
 		Path	   *proj;
 
 		add_column_to_pathtarget(pt, (Expr *) v, 0);
-		if (out_v != NULL && out_v->varno == dr->relid)
-			add_column_to_pathtarget(pt, copyObject(p->dim_group_expr), 0);
+		foreach_ptr(Expr, oe, p->dim_out_exprs[k])
+			add_column_to_pathtarget(pt, (Expr *) sift_agg_scope_strip_nullingrels((Node *) oe), 0);
 		foreach_ptr(Expr, fe, p->dim_filter_exprs[k])
-			add_column_to_pathtarget(pt, copyObject(fe), 0);
+			add_column_to_pathtarget(pt, (Expr *) sift_agg_scope_strip_nullingrels((Node *) fe), 0);
 		set_pathtarget_cost_width(p->root, pt);
 		proj = (Path *) create_projection_path(p->root, dr, dr->cheapest_total_path, pt);
 		paths = lappend(paths, proj);
@@ -730,8 +735,6 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 	{
 		const SiftAggCall *a = &p->spec.agg[j];
 
-		if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
-			return false;
 		if (a->fclause > 0 && !(a->fclause & (SCOPE_FCLAUSE_ARR_FLAG | SCOPE_FCLAUSE_DIM_TAG_MASK)))
 			return false;
 	}
@@ -775,12 +778,22 @@ sift_agg_scope_unique_col(const RelOptInfo *drel, AttrNumber pk_att, const Equiv
 	return false;
 }
 
+Oid
+sift_agg_scope_unique_op_index(const RelOptInfo *drel, AttrNumber pk_att, Oid opno)
+{
+	foreach_node(IndexOptInfo, ix, drel->indexlist)
+		if (ix->unique && ix->immediate && !ix->hypothetical && ix->indpred == NIL && ix->nkeycolumns == 1 &&
+			ix->indexkeys[0] == pk_att && get_op_opfamily_strategy(opno, ix->opfamily[0]) == BTEqualStrategyNumber)
+			return ix->indexoid;
+	return InvalidOid;
+}
+
 List *
 sift_agg_scope_dim_pack(const ScopeSpec *s)
 {
 	List	   *ints = list_make5_int(s->group_dim, (int) s->group_dim_type, s->use_rollup, s->ndim_filters, s->ndim_joins);
 
-	ints = list_concat(ints, list_make2_int((int) s->dim_mask, s->has_dim_usage ? 1 : 0));
+	ints = list_concat(ints, list_make4_int((int) s->dim_mask, s->has_dim_usage ? 1 : 0, s->ngroup_dims, s->ngroup_key_dims));
 	for (int i = 0; i < s->ndim_filters; i++)
 	{
 		const ScopeDimFilter *f = &s->dim_filters[i];
@@ -788,6 +801,11 @@ sift_agg_scope_dim_pack(const ScopeSpec *s)
 		ints = list_concat(ints, list_make4_int(f->dim, f->op, f->neg, f->str_idx));
 		ints = list_concat(ints, list_make2_int((int) (uint32) (f->ival & UINT32_MAX), (int) (uint32) ((uint64) f->ival >> 32)));
 	}
+	for (int i = 0; i < s->ngroup_dims; i++)
+		ints = list_concat(ints, list_make5_int(s->group_dims[i], (int) s->group_dim_types[i], (int) s->group_dim_colls[i],
+												s->group_dim_joins[i], s->group_dim_attrs[i]));
+	for (int k = 0; k < s->ndim_joins; k++)
+		ints = list_concat(ints, list_make3_int(s->dim_join_nout[k], s->dim_join_left[k] ? 1 : 0, s->dim_join_check_dup[k] ? 1 : 0));
 	return list_make2(ints, s->dim_strs);
 }
 
@@ -795,10 +813,12 @@ void
 sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 {
 	const List *ints;
-	int			at = 7;
+	int			at = 9;
 
 	s->group_dim = -1;
 	s->use_rollup = -1;
+	s->ngroup_dims = 0;
+	s->ngroup_key_dims = 0;
 	if (packed == NIL)
 		return;
 	ints = linitial(packed);
@@ -810,6 +830,8 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 	s->ndim_joins = list_nth_int(ints, 4);
 	s->dim_mask = (uint32) list_nth_int(ints, 5);
 	s->has_dim_usage = list_nth_int(ints, 6) != 0;
+	s->ngroup_dims = list_nth_int(ints, 7);
+	s->ngroup_key_dims = list_nth_int(ints, 8);
 	for (int i = 0; i < s->ndim_filters; i++, at += 6)
 	{
 		const uint32 lo = (uint32) list_nth_int(ints, at + 4);
@@ -823,77 +845,45 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 			.ival = (int64) (((uint64) hi << 32) | lo)
 		};
 	}
+	for (int i = 0; i < s->ngroup_dims; i++, at += 5)
+	{
+		s->group_dims[i] = list_nth_int(ints, at);
+		s->group_dim_types[i] = (Oid) list_nth_int(ints, at + 1);
+		s->group_dim_colls[i] = (Oid) list_nth_int(ints, at + 2);
+		s->group_dim_joins[i] = (int8) list_nth_int(ints, at + 3);
+		s->group_dim_attrs[i] = (int16) list_nth_int(ints, at + 4);
+	}
+	for (int k = 0; k < s->ndim_joins; k++, at += 3)
+	{
+		s->dim_join_nout[k] = list_nth_int(ints, at);
+		s->dim_join_left[k] = list_nth_int(ints, at + 1) != 0;
+		s->dim_join_check_dup[k] = list_nth_int(ints, at + 2) != 0;
+	}
 }
 
 static bool
-check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra,
-			  AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, bool *used_out)
+check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra,
+			  AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, bool *is_left_out, bool *check_dup_out, bool *used_out)
 {
-	int			ec_hits = 0;
-	const EquivalenceClass *hit = NULL;
+	bool		is_union_all = false;
+	Oid			pk_index = InvalidOid;
+	double		scoped_members_est;
 
 	if (drel == NULL || drel->reloptkind != RELOPT_BASEREL ||
-		!sift_agg_plain_table(planner_rt_fetch(drel->relid, root)) ||
-		drel->lateral_relids != NULL || drel->joininfo != NIL ||
-		drel->cheapest_total_path == NULL || drel->rows > SIFT_SCOPE_DIM_JOIN_PLAN_ROWS ||
-		!agg_rel_security_ok(root, drel) || !sift_agg_scope_check_dim_output_usage(root, drel->relid, out, extra, used_out))
+		drel->lateral_relids != NULL || drel->cheapest_total_path == NULL ||
+		!sift_agg_scope_dim_rel_source_ok(root, drel, &is_union_all) ||
+		!agg_rel_security_ok(root, drel))
+		return false;
+	scoped_members_est = Min(pairs->rows, fact->rows);
+	if (Min(drel->rows, scoped_members_est) > SIFT_SCOPE_DIM_JOIN_PLAN_ROWS)
 		return false;
 	foreach_node(RestrictInfo, ri, drel->baserestrictinfo)
 		if (!agg_node_alone((Node *) ri->clause) || agg_planned_dim_may_raise(root, (Node *) ri->clause))
 			return false;
-
-	foreach_node(EquivalenceClass, ec, root->eq_classes)
-	{
-		const Var  *dv = NULL;
-		const Var  *fv = NULL;
-		bool		touches_d = false;
-		bool		bad = false;
-
-		if (!bms_is_member(drel->relid, ec->ec_relids))
-			continue;
-		if (bms_num_members(ec->ec_relids) == 1)
-			continue;
-		if (ec->ec_has_volatile)
-			return false;
-		foreach_node(EquivalenceMember, em, ec->ec_members)
-		{
-			const Var  *v;
-
-			if (em->em_is_const || em->em_is_child)
-				continue;
-			v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
-			if (!IsA(v, Var) || v->varlevelsup != 0)
-			{
-				bad = true;
-				break;
-			}
-			if (v->varno == drel->relid)
-			{
-				touches_d = true;
-				if (dv != NULL)
-					bad = true;
-				dv = v;
-			}
-			else if (v->varno == fact->relid)
-			{
-				if (fv != NULL)
-					bad = true;
-				fv = v;
-			}
-			else
-				bad = true;
-		}
-		if (!touches_d)
-			continue;
-		if (bad || dv == NULL || fv == NULL || !is_int_oid(dv->vartype) || !is_int_oid(fv->vartype))
-			return false;
-		*pk_att = dv->varattno;
-		*fk_att = fv->varattno;
-		*pk_type = dv->vartype;
-		hit = ec;
-		ec_hits++;
-	}
-	return ec_hits == 1 && sift_agg_scope_ec_equality(hit, *pk_type) && sift_agg_scope_unique_col(drel, *pk_att, hit);
+	if (!sift_agg_scope_dim_join_edge(root, fact, drel, is_left_out, pk_att, fk_att, pk_type, &pk_index, !is_union_all, false))
+		return false;
+	*check_dup_out = is_union_all;
+	return sift_agg_scope_check_dim_output_usage(root, drel->relid, out, extra, *pk_att, used_out);
 }
 
 bool
@@ -904,7 +894,7 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 	int			rtis[2 + SCOPE_DIM_JOINS_MAX];
 	int			nr = 0, r = -1;
 
-	if (list_length(root->join_info_list) > 1 || nrels < 3 || nrels > 2 + SCOPE_DIM_JOINS_MAX)
+	if (list_length(root->join_info_list) > 1 + SCOPE_DIM_JOINS_MAX || nrels < 3 || nrels > 2 + SCOPE_DIM_JOINS_MAX)
 		return false;
 	while ((r = bms_next_member(rels, r)) >= 0)
 		rtis[nr++] = r;
@@ -912,44 +902,49 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 	{
 		RelOptInfo *fact = root->simple_rel_array[rtis[fi]];
 
-		if (fact == NULL || !sift_agg_scope_fact_ok(root, fact) || fact->joininfo != NIL)
+		if (fact == NULL || !sift_agg_scope_fact_ok(root, fact))
 			continue;
 		for (int pi = 0; pi < nr; pi++)
 		{
 			ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = root->simple_rel_array[rtis[pi]]};
 			bool		dims_ok = true;
+			Relids		dim_relids = NULL;
 
 			if (pi == fi || p.pairs == NULL || p.pairs->joininfo != NIL ||
 				!sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p) || p.outer)
 				continue;
-			int			n_out_dims = 0;
-
 			for (int di = 0; di < nr && dims_ok; di++)
 			{
 				RelOptInfo *dr;
 				AttrNumber	pk_att = InvalidAttrNumber, fk_att = InvalidAttrNumber;
 				Oid			pk_type = InvalidOid;
-				bool		used_out = false;
+				bool		is_left = false, check_dup = false, used_out = false;
 
 				if (di == fi || di == pi)
 					continue;
 				dr = root->simple_rel_array[rtis[di]];
-				if (dr == NULL || !check_dim_rel(root, fact, dr, out, extra, &pk_att, &fk_att, &pk_type, &used_out))
+				if (dr == NULL || !check_dim_rel(root, fact, p.pairs, dr, out, extra, &pk_att, &fk_att, &pk_type,
+												 &is_left, &check_dup, &used_out))
 					dims_ok = false;
 				else
 				{
 					int			k = p.ndim_rels++;
 
-					if (used_out && ++n_out_dims > 1)
-						dims_ok = false;
 					p.dim_rels[k] = dr;
 					p.dim_pk_att[k] = pk_att;
 					p.dim_fk_att[k] = fk_att;
 					p.dim_pk_type[k] = pk_type;
+					p.dim_join_left[k] = is_left;
+					p.dim_join_check_dup[k] = check_dup;
+					dim_relids = bms_add_member(dim_relids, dr->relid);
 				}
 			}
-			if (!dims_ok || p.ndim_rels == 0)
+			if (!dims_ok || p.ndim_rels == 0 || !sift_agg_scope_facts_joininfo_ok(root, fact, dim_relids))
+			{
+				bms_free(dim_relids);
 				continue;
+			}
+			bms_free(dim_relids);
 			if (sift_agg_scope_compile_summary_rel(&p, extra, out))
 			{
 				sift_agg_scope_add_path(list_make1(&p), input_rel, out, extra);

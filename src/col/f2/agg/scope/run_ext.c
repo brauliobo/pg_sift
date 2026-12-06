@@ -1,7 +1,7 @@
 /*
  * col/f2/agg/scope/run_ext.c - scope summary dimension filtering, grouping, multi-column rollups,
  * small-dimension join composition, and extended runtime emission (FILTER WHERE dim, JOIN dims GROUP BY d.name,
- * and numeric/float8 cross-type cast emission over INT/F8 leaves).
+ * MIN/MAX cells, and numeric/float8 cross-type cast emission over INT/F8 leaves).
  */
 /* check-memory: allow-allocs bounded to small dim tables (<= 4096 rows), cube rollup groups, and time buckets */
 #include "postgres.h"
@@ -29,347 +29,42 @@
 #include "core/cmp.h"
 #include "core/hash.h"
 
-#define SIFT_SCOPE_DIM_EXT_MAX_KEYS 4096
-
-typedef struct DimAggAcc
+typedef struct ExtAggAcc
 {
 	uint64		cnt;
 	SiftCI128	sum;
 	double		sum_f;
-} DimAggAcc;
+	int64		min_bits;
+	int64		max_bits;
+} ExtAggAcc;
 
-typedef struct DimBucket
+typedef struct ExtBucket
 {
 	int64		gkey;
-	Datum		out_val;
-	bool		out_isnull;
+	Datum		out_vals[SCOPE_DIM_GROUPS_MAX];
+	bool		out_nulls[SCOPE_DIM_GROUPS_MAX];
 	bool		has_rows;
-	DimAggAcc  *aggs;
-} DimBucket;
-
-typedef struct ExtDimOrder
-{
-	int64		pk;
-	int			row;
-} ExtDimOrder;
+	ExtAggAcc  *aggs;
+} ExtBucket;
 
 static inline Size
-dim_rec_size(const SiftScopeShape *s, uint32 nk)
+ext_rec_size(const SiftScopeShape *s, uint32 nk)
 {
 	return (Size) (nk + 1) * sizeof(int64) +
 		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0));
 }
 
-static bool
-int64_of_datum(Oid typid, Datum d, int64 *out)
+static inline double
+ext_bits_double(int64 bits)
 {
-	switch (typid)
-	{
-		case INT2OID:
-			*out = DatumGetInt16(d);
-			return true;
-		case INT4OID:
-			*out = DatumGetInt32(d);
-			return true;
-		case INT8OID:
-			*out = DatumGetInt64(d);
-			return true;
-		default:
-			return false;
-	}
-}
+	double		d;
 
-static bool
-sorted_has_i64(const int64 *a, int n, int64 key)
-{
-	int			lo = 0,
-				hi = n;
-
-	while (lo < hi)
-	{
-		const int	mid = lo + (hi - lo) / 2;
-
-		if (a[mid] == key)
-			return true;
-		if (a[mid] < key)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return false;
-}
-
-bool
-sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
-{
-	if (!sp->has_dim_usage)
-		return false;
-	for (int k = 0; k < sp->ndim_joins; k++)
-	{
-		if (1 + k < list_length(css->custom_ps))
-		{
-			PlanState  *dps = (PlanState *) list_nth(css->custom_ps, 1 + k);
-			TupleDesc	td = ExecGetResultType(dps);
-
-			if (td != NULL && td->natts >= 2)
-				return true;
-		}
-	}
-	for (int j = 0; j < sp->naggs; j++)
-	{
-		if ((sp->agg[j].fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0)
-			return true;
-		if (sp->agg[j].kind != SAGG_COUNT_STAR &&
-			(sp->agg[j].arg.typid == NUMERICOID || sp->agg[j].restype == NUMERICOID ||
-			 sift_agg_class(sp->agg[j].restype) == SAGG_C_F64))
-			return true;
-	}
-	return false;
-}
-
-static int
-ext_dim_order_cmp(const void *a, const void *b)
-{
-	const int64 x = ((const ExtDimOrder *) a)->pk;
-	const int64 y = ((const ExtDimOrder *) b)->pk;
-
-	return (x > y) - (x < y);
-}
-
-static bool
-prepare_one_dim_join(PlanState *dps, const ScopeSpec *sp, int64 **keys_out, int *nkeys_out,
-					 SiftScopeDimExt *ext, int join_idx)
-{
-	const int	max_keys = ext != NULL ? SIFT_SCOPE_DIM_EXT_MAX_KEYS : SIFT_SCOPE_DIM_JOIN_MAX_KEYS;
-	int			n_flt = 0;
-	TupleDesc	td = ext != NULL ? ExecGetResultType(dps) : NULL;
-	const int	natts = td != NULL ? td->natts : 1;
-	bool		has_out = false;
-	int			flt_base = 2;
-	int64	   *keys = palloc((Size) max_keys * sizeof(int64));
-	ExtDimOrder *ord = NULL;
-	Datum	   *vals = NULL;
-	bool	   *nulls = NULL;
-	bool	  **row_match = NULL;
-	int64	  **fkeys = NULL;
-	int		   *fn = NULL;
-	int			n = 0,
-				u = 0;
-
-	if (ext != NULL)
-	{
-		for (int j = 0; j < sp->naggs; j++)
-		{
-			const int	fc = sp->agg[j].fclause;
-
-			if ((fc & SCOPE_FCLAUSE_DIM_TAG_MASK) == SCOPE_FCLAUSE_DIM_JOIN_FLT && SCOPE_FCLAUSE_DIM_NEG(fc) == join_idx)
-				n_flt = Max(n_flt, SCOPE_FCLAUSE_DIM_IDX(fc) + 1);
-		}
-		if (natts < 1 + n_flt || natts > 2 + n_flt)
-			return false;
-		has_out = (natts == 2 + n_flt);
-		flt_base = has_out ? 3 : 2;
-		ord = palloc((Size) max_keys * sizeof(ExtDimOrder));
-		if (has_out)
-		{
-			Form_pg_attribute attr = TupleDescAttr(td, 1);
-			TypeCacheEntry *tc = lookup_type_cache(attr->atttypid, TYPECACHE_EQ_OPR_FINFO | TYPECACHE_HASH_PROC_FINFO);
-
-			if (!OidIsValid(tc->eq_opr_finfo.fn_oid) || !OidIsValid(tc->hash_proc_finfo.fn_oid))
-				return false;
-			vals = palloc((Size) max_keys * sizeof(Datum));
-			nulls = palloc0((Size) max_keys * sizeof(bool));
-			ext->out_join_idx = join_idx;
-			ext->out_type = attr->atttypid;
-			ext->out_typlen = attr->attlen;
-			ext->out_typbyval = attr->attbyval;
-			ext->out_eq = &tc->eq_opr_finfo;
-			ext->out_hash = &tc->hash_proc_finfo;
-		}
-		if (n_flt > 0)
-		{
-			row_match = palloc(n_flt * sizeof(bool *));
-			fkeys = palloc(n_flt * sizeof(int64 *));
-			fn = palloc0(n_flt * sizeof(int));
-			for (int s = 0; s < n_flt; s++)
-			{
-				row_match[s] = palloc0((Size) max_keys * sizeof(bool));
-				fkeys[s] = palloc((Size) max_keys * sizeof(int64));
-			}
-		}
-	}
-	for (;;)
-	{
-		TupleTableSlot *slot = sift_f2_scope_child_next(dps);
-		bool		isnull = false;
-		Datum		d;
-		Oid			typid;
-		int64		v;
-
-		CHECK_FOR_INTERRUPTS();
-		if (TupIsNull(slot))
-			break;
-		d = slot_getattr(slot, 1, &isnull);
-		typid = TupleDescAttr(slot->tts_tupleDescriptor, 0)->atttypid;
-		if (isnull)
-			continue;
-		if (!int64_of_datum(typid, d, &v) || n >= max_keys)
-			return false;
-		keys[n] = v;
-		if (ord != NULL)
-			ord[n] = (ExtDimOrder) {.pk = v,.row = n};
-		if (has_out)
-		{
-			bool		onull = false;
-			Datum		od = slot_getattr(slot, 2, &onull);
-
-			nulls[n] = onull;
-			vals[n] = onull ? (Datum) 0 : datumCopy(od, ext->out_typbyval, ext->out_typlen);
-		}
-		for (int s = 0; s < n_flt; s++)
-		{
-			bool		fnull = false;
-			Datum		fd = slot_getattr(slot, flt_base + s, &fnull);
-
-			row_match[s][n] = (!fnull && DatumGetBool(fd));
-		}
-		n++;
-	}
-	if (has_out)
-	{
-		uint32		cap = 16;
-
-		while (cap < (uint32) Max(n, 1) * 2)
-			cap *= 2;
-		ext->pk_mask = cap - 1;
-		ext->pk_keys = palloc(cap * sizeof(int64));
-		ext->pk_used = palloc0(cap * sizeof(uint8));
-		ext->pk_vals = palloc0(cap * sizeof(Datum));
-		ext->pk_nulls = palloc0(cap * sizeof(bool));
-		for (int i = 0; i < n; i++)
-		{
-			uint32		h = (uint32) sift_fmix64((uint64) keys[i]) & ext->pk_mask;
-
-			while (ext->pk_used[h] && ext->pk_keys[h] != keys[i])
-				h = (h + 1) & ext->pk_mask;
-			ext->pk_used[h] = 1;
-			ext->pk_keys[h] = keys[i];
-			ext->pk_vals[h] = vals[i];
-			ext->pk_nulls[h] = nulls[i];
-		}
-	}
-	if (ext == NULL)
-	{
-		if (n > 1)
-			qsort(keys, n, sizeof(int64), sift_cmp_i64);
-		for (int i = 0; i < n; i++)
-			if (u == 0 || keys[u - 1] != keys[i])
-				keys[u++] = keys[i];
-	}
-	else
-	{
-		if (n > 1)
-			qsort(ord, n, sizeof(ExtDimOrder), ext_dim_order_cmp);
-		for (int i = 0; i < n; i++)
-		{
-			const int64 pk = ord[i].pk;
-			const int	row = ord[i].row;
-
-			if (u == 0 || keys[u - 1] != pk)
-				keys[u++] = pk;
-			for (int s = 0; s < n_flt; s++)
-				if (row_match[s][row] && (fn[s] == 0 || fkeys[s][fn[s] - 1] != pk))
-					fkeys[s][fn[s]++] = pk;
-		}
-		ext->njoin_flt[join_idx] = n_flt;
-		ext->join_flt_keys[join_idx] = fkeys;
-		ext->join_flt_nkeys[join_idx] = fn;
-	}
-	*keys_out = keys;
-	*nkeys_out = u;
-	return true;
-}
-
-static bool
-dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
-				   SiftScopeDimExec *dx, SiftScopeDimExt *ext)
-{
-	memset(dx, 0, sizeof(*dx));
-	if (ext != NULL)
-	{
-		memset(ext, 0, sizeof(*ext));
-		ext->use_ext = true;
-		ext->out_join_idx = -1;
-	}
-	for (int k = 0; k < sp->ndim_joins; k++)
-	{
-		if (1 + k >= list_length(css->custom_ps))
-			return false;
-		if (!prepare_one_dim_join((PlanState *) list_nth(css->custom_ps, 1 + k), sp,
-								  &dx->join_keys[k], &dx->njoin_keys[k], ext, k))
-			return false;
-	}
-	for (int f = 0; f < sp->ndim_filters; f++)
-	{
-		const ScopeDimFilter *flt = &sp->dim_filters[f];
-
-		if (flt->op == SDFLT_EQ_STR)
-		{
-			const char *s = strVal(list_nth(sp->dim_strs, flt->str_idx));
-			const int64 code = sift_scope_dict_find(&sc->meta, s, (uint32) strlen(s));
-
-			dx->str_code[f] = code >= 0 ? code : -1;
-			dx->str_missing[f] = code < 0;
-		}
-	}
-	sift_f2_scope_dim_sets_prepare(css, sp, sc, dx);
-	if (ext != NULL)
-	{
-		ext->fclause_code = palloc0(Max(sp->naggs, 1) * sizeof(int64));
-		ext->fclause_missing = palloc0(Max(sp->naggs, 1) * sizeof(bool));
-		for (int j = 0; j < sp->naggs; j++)
-		{
-			const int	fc = sp->agg[j].fclause;
-			const int	tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
-
-			if (tag == SCOPE_FCLAUSE_DIM_EQ_STR)
-			{
-				const char *s = strVal(list_nth(sp->dim_strs, SCOPE_FCLAUSE_DIM_IDX(fc)));
-				const int64 code = sift_scope_dict_find(&sc->meta, s, (uint32) strlen(s));
-
-				ext->fclause_code[j] = code >= 0 ? code : -1;
-				ext->fclause_missing[j] = code < 0;
-			}
-			else if (tag == SCOPE_FCLAUSE_DIM_EQ_INT)
-				ext->fclause_code[j] = pg_strtoint64(strVal(list_nth(sp->dim_strs, SCOPE_FCLAUSE_DIM_IDX(fc))));
-		}
-	}
-	dx->prepared = true;
-	dx->ok = true;
-	return true;
-}
-
-bool
-sift_f2_scope_dim_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc, SiftScopeDimExec *dx)
-{
-	return dim_prepare_common(css, sp, sc, dx, NULL);
-}
-
-bool
-sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
-							  SiftScopeDimExec *dx, SiftScopeDimExt *ext)
-{
-	return dim_prepare_common(css, sp, sc, dx, ext);
-}
-
-static inline SiftI128
-i128_of(SiftCI128 v)
-{
-	return (SiftI128) {.lo = (uint64) v,.hi = (int64) (v >> 64)};
+	memcpy(&d, &bits, sizeof(d));
+	return d;
 }
 
 static Datum
-dim_agg_datum(const SiftAggCall *a, const DimAggAcc *acc, bool stored_float, bool *isnull)
+ext_agg_datum(const SiftAggCall *a, const ExtAggAcc *acc, bool stored_float, bool *isnull)
 {
 	*isnull = false;
 	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
@@ -379,14 +74,39 @@ dim_agg_datum(const SiftAggCall *a, const DimAggAcc *acc, bool stored_float, boo
 		*isnull = true;
 		return (Datum) 0;
 	}
+	if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
+	{
+		const int64 bits = a->kind == SAGG_MIN ? acc->min_bits : acc->max_bits;
+
+		if (stored_float)
+		{
+			const double v = ext_bits_double(bits);
+
+			if (a->restype == NUMERICOID)
+				return DirectFunctionCall1(float8_numeric, Float8GetDatum(v));
+			return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
+		}
+		if (sift_agg_class(a->restype) == SAGG_C_F64)
+		{
+			const double div = a->arg.scale > 0 ? pow(10.0, a->arg.scale) : 1.0;
+			const double v = (double) bits / div;
+
+			return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
+		}
+		if (a->arg.typid == NUMERICOID)
+			return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) bits,.hi = bits < 0 ? -1 : 0}, a->arg.scale);
+		return a->arg.typid == INT2OID ? Int16GetDatum((int16) bits) :
+			a->arg.typid == INT4OID ? Int32GetDatum((int32) bits) : Int64GetDatum(bits);
+	}
 	if (stored_float)
 	{
 		if (a->restype == NUMERICOID)
 		{
 			Datum		sum_num = DirectFunctionCall1(float8_numeric, Float8GetDatum(acc->sum_f));
 
-			return a->kind == SAGG_SUM ? sum_num :
-				DirectFunctionCall2(numeric_div, sum_num, NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
+			if (a->kind == SAGG_SUM)
+				return sum_num;
+			return DirectFunctionCall2(numeric_div, sum_num, NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
 		}
 		{
 			const double v = a->kind == SAGG_AVG ? acc->sum_f / (double) acc->cnt : acc->sum_f;
@@ -406,18 +126,25 @@ dim_agg_datum(const SiftAggCall *a, const DimAggAcc *acc, bool stored_float, boo
 	}
 	if (a->kind == SAGG_SUM)
 	{
+		SiftI128	v128 = {.lo = (uint64) acc->sum,.hi = (int64) (acc->sum >> 64)};
+
 		if (a->restype == INT8OID && (acc->sum > PG_INT64_MAX || acc->sum < PG_INT64_MIN))
 			ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-		return a->restype == INT8OID ? Int64GetDatum((int64) acc->sum) : sift_agg_scaled_numeric(i128_of(acc->sum), a->arg.scale);
+		return a->restype == INT8OID ? Int64GetDatum((int64) acc->sum) : sift_agg_scaled_numeric(v128, a->arg.scale);
 	}
-	return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(i128_of(acc->sum), a->arg.scale),
-							   NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
+	{
+		SiftI128	v128 = {.lo = (uint64) acc->sum,.hi = (int64) (acc->sum >> 64)};
+
+		return DirectFunctionCall2(numeric_div, sift_agg_scaled_numeric(v128, a->arg.scale),
+								   NumericGetDatum(int64_to_numeric((int64) acc->cnt)));
+	}
 }
 
 static Datum
-dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int64 gkey, bool *isnull)
+ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull)
 {
-	const SiftScopeDimKind kind = (SiftScopeDimKind) sc->meta.dim_desc[sp->group_dim].kind;
+	const int	dim = sp->group_dims[slot];
+	const SiftScopeDimKind kind = (SiftScopeDimKind) sc->meta.dim_desc[dim].kind;
 
 	*isnull = false;
 	if (kind == SIFT_SDIM_DICT)
@@ -427,8 +154,13 @@ dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int64 gkey, bool *is
 		const char *s;
 		Datum		res;
 
-		if (gkey == SIFT_SCOPE_DIM_DICT_NULL ||
-			(s = sift_scope_dict_get(&sc->meta, (uint32) gkey, &len, &owned)) == NULL)
+		if (gkey == SIFT_SCOPE_DIM_DICT_NULL)
+		{
+			*isnull = true;
+			return (Datum) 0;
+		}
+		s = sift_scope_dict_get(&sc->meta, (uint32) gkey, &len, &owned);
+		if (s == NULL)
 		{
 			*isnull = true;
 			return (Datum) 0;
@@ -443,7 +175,7 @@ dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int64 gkey, bool *is
 		*isnull = true;
 		return (Datum) 0;
 	}
-	switch (sp->group_dim_type)
+	switch (sp->group_dim_types[slot])
 	{
 		case BOOLOID:
 			return BoolGetDatum(gkey != 0);
@@ -457,9 +189,9 @@ dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int64 gkey, bool *is
 }
 
 static void
-dim_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt *ext,
+ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt *ext,
 				SiftScopeShape shape, Datum key, int32 bucket, ScopeTimeGrain grain,
-				const DimBucket *b, SiftScopeEmitRow emit, void *arg)
+				const ExtBucket *b, SiftScopeEmitRow emit, void *arg)
 {
 	Datum	   *v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
@@ -467,36 +199,42 @@ dim_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 	for (int i = 0; i < sp->ncols; i++)
 	{
 		const int	c = sp->col[i];
+		const int	didx = scope_col_dim_idx(c);
+		const int	kridx = scope_col_key_rel_idx(c);
 
 		if (c == SCOPE_COL_KEY)
 			v[i] = key;
 		else if (c == SCOPE_COL_MONTH)
 			v[i] = sift_f2_scope_bucket_datum(sp, grain, bucket);
-		else if (c == SCOPE_COL_DIM)
+		else if (didx >= 0)
 		{
-			if (ext != NULL && ext->out_join_idx >= 0)
-			{
-				n[i] = b->out_isnull;
-				v[i] = b->out_val;
-			}
+			if (ext == NULL)
+				v[i] = ext_dim_group_datum(sp, sc, didx, b->gkey, &n[i]);
 			else
-				v[i] = dim_group_datum(sp, sc, b->gkey, &n[i]);
+			{
+				n[i] = b->out_nulls[didx];
+				v[i] = b->out_vals[didx];
+			}
+		}
+		else if (kridx >= 0 && ext != NULL && ext->cur_kr_vals != NULL)
+		{
+			n[i] = ext->cur_kr_nulls[kridx];
+			v[i] = ext->cur_kr_vals[kridx];
 		}
 		else
 		{
 			const SiftAggCall *a = &sp->agg[c];
-			const bool	sf = a->kind != SAGG_COUNT_STAR &&
-				(ext != NULL ? (((shape.float_meas >> a->arg.attno) & 1) != 0) : sift_agg_class(a->arg.typid) == SAGG_C_F64);
+			const bool	sf = a->kind != SAGG_COUNT_STAR && (((shape.float_meas >> a->arg.attno) & 1) != 0);
 
-			v[i] = dim_agg_datum(a, &b->aggs[c], sf, &n[i]);
+			v[i] = ext_agg_datum(a, &b->aggs[c], sf, &n[i]);
 		}
 	}
 	emit(arg, v, n);
 }
 
 static bool
-cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
-					 const int64 *keys, const int *dim_slot, bool *inexact)
+ext_cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+						 const int64 *keys, const int *dim_slot, bool *inexact)
 {
 	for (int f = 0; f < sp->ndim_filters; f++)
 	{
@@ -533,7 +271,7 @@ cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScope
 			case SDFLT_JOIN_KEYS:
 				if (v == SIFT_SCOPE_DIM_NULL)
 					return false;
-				match = sorted_has_i64(dx->join_keys[flt->ival], dx->njoin_keys[flt->ival], v);
+				match = sift_f2_scope_sorted_has_i64(dx->join_keys[flt->ival], dx->njoin_keys[flt->ival], v);
 				break;
 			case SDFLT_IS_NULL:
 				match = (kind == SIFT_SDIM_DICT ? v == SIFT_SCOPE_DIM_DICT_NULL : v == SIFT_SCOPE_DIM_NULL);
@@ -552,8 +290,9 @@ cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScope
 }
 
 static bool
-agg_filter_matches(const SiftF2Scope *sc, const SiftScopeDimExt *ext, int j, int fc,
-				   const int64 *keys, const int *dim_slot, bool *inexact)
+ext_agg_filter_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+					   const SiftScopeDimExt *ext, int j, int fc,
+					   const int64 *keys, const int *dim_slot, bool *inexact)
 {
 	if (fc & SCOPE_FCLAUSE_ARR_FLAG)
 	{
@@ -584,7 +323,11 @@ agg_filter_matches(const SiftF2Scope *sc, const SiftScopeDimExt *ext, int j, int
 			return ext->fclause_missing[j] ? neg : ((v == ext->fclause_code[j]) != neg);
 		}
 		if (tag == SCOPE_FCLAUSE_DIM_EQ_INT)
-			return v != SIFT_SCOPE_DIM_NULL && (v == ext->fclause_code[j]) != neg;
+		{
+			if (v == SIFT_SCOPE_DIM_NULL)
+				return false;
+			return (v == ext->fclause_code[j]) != neg;
+		}
 		if (tag == SCOPE_FCLAUSE_DIM_NULL)
 		{
 			const bool	is_null = (kind == SIFT_SDIM_DICT ? v == SIFT_SCOPE_DIM_DICT_NULL : v == SIFT_SCOPE_DIM_NULL);
@@ -598,25 +341,29 @@ agg_filter_matches(const SiftF2Scope *sc, const SiftScopeDimExt *ext, int j, int
 			const int	jk = SCOPE_FCLAUSE_DIM_NEG(fc);
 			const int	slot = SCOPE_FCLAUSE_DIM_IDX(fc);
 
-			if (v == SIFT_SCOPE_DIM_NULL || jk >= SCOPE_DIM_JOINS_MAX || slot >= ext->njoin_flt[jk])
+			if (jk >= SCOPE_DIM_JOINS_MAX || slot >= ext->njoin_flt[jk])
 				return false;
-			return sorted_has_i64(ext->join_flt_keys[jk][slot], ext->join_flt_nkeys[jk][slot], v);
+			if (v == SIFT_SCOPE_DIM_NULL ||
+				!sift_f2_scope_sorted_has_i64(dx->join_keys[jk], dx->njoin_keys[jk], v))
+				return sp->dim_join_left[jk] && ext->join_flt_null[jk] != NULL && ext->join_flt_null[jk][slot];
+			return sift_f2_scope_sorted_has_i64(ext->join_flt_keys[jk][slot], ext->join_flt_nkeys[jk][slot], v);
 		}
 	}
 	return true;
 }
 
 static void
-dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt *ext, SiftScopeShape shape,
+ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+			   const SiftScopeDimExt *ext, SiftScopeShape shape,
 			   const int64 *keys, const int *dim_slot, uint64 cnt, const SiftScopeGroupM *gm,
-			   DimBucket *b, bool *inexact)
+			   const SiftScopeGroupExt *ge, ExtBucket *b, bool *inexact)
 {
 	b->has_rows = true;
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		const SiftAggCall *a = &sp->agg[j];
 
-		if (a->fclause != 0 && !agg_filter_matches(sc, ext, j, a->fclause, keys, dim_slot, inexact))
+		if (a->fclause != 0 && !ext_agg_filter_matches(sp, sc, dx, ext, j, a->fclause, keys, dim_slot, inexact))
 		{
 			if (*inexact)
 				return;
@@ -627,10 +374,40 @@ dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt
 		else
 		{
 			const SiftScopeGroupM *m = &gm[a->arg.attno];
-			const bool	sf = ext != NULL ? (((shape.float_meas >> a->arg.attno) & 1) != 0) : sift_agg_class(a->arg.typid) == SAGG_C_F64;
 
+			if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
+			{
+				if (m->nn > 0 && ge != NULL)
+				{
+					const SiftScopeGroupExt *e = &ge[a->arg.attno];
+					const bool	first = b->aggs[j].cnt == 0;
+					const bool	flt = (shape.float_meas >> a->arg.attno) & 1;
+
+					if (first)
+					{
+						b->aggs[j].min_bits = e->min;
+						b->aggs[j].max_bits = e->max;
+					}
+					else if (flt)
+					{
+						if (sift_f8_cmp(ext_bits_double(e->min), ext_bits_double(b->aggs[j].min_bits)) < 0)
+							b->aggs[j].min_bits = e->min;
+						if (sift_f8_cmp(ext_bits_double(e->max), ext_bits_double(b->aggs[j].max_bits)) > 0)
+							b->aggs[j].max_bits = e->max;
+					}
+					else
+					{
+						if (e->min < b->aggs[j].min_bits)
+							b->aggs[j].min_bits = e->min;
+						if (e->max > b->aggs[j].max_bits)
+							b->aggs[j].max_bits = e->max;
+					}
+					b->aggs[j].cnt += m->nn;
+				}
+				continue;
+			}
 			b->aggs[j].cnt += m->nn;
-			if (sf)
+			if ((shape.float_meas >> a->arg.attno) & 1)
 				b->aggs[j].sum_f += m->sum_f;
 			else
 				b->aggs[j].sum += m->sum;
@@ -639,71 +416,94 @@ dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt
 }
 
 static bool
-ext_pk_lookup(const SiftScopeDimExt *ext, int64 pk, Datum *val_out, bool *null_out)
+ext_pk_lookup(const SiftScopeDimExt *ext, int join_idx, int64 pk, int attr_idx, Datum *val_out, bool *null_out)
 {
-	uint32		h = (uint32) sift_fmix64((uint64) pk) & ext->pk_mask;
+	const int	nout = ext->n_out[join_idx];
+	uint32		h = (uint32) sift_fmix64((uint64) pk) & ext->pk_mask[join_idx];
 
-	while (ext->pk_used[h])
+	if (ext->pk_used[join_idx] == NULL)
+		return false;
+	while (ext->pk_used[join_idx][h])
 	{
-		if (ext->pk_keys[h] == pk)
+		if (ext->pk_keys[join_idx][h] == pk)
 		{
-			*val_out = ext->pk_vals[h];
-			*null_out = ext->pk_nulls[h];
+			*val_out = ext->pk_vals[join_idx][h * nout + attr_idx];
+			*null_out = ext->pk_nulls[join_idx][h * nout + attr_idx];
 			return true;
 		}
-		h = (h + 1) & ext->pk_mask;
+		h = (h + 1) & ext->pk_mask[join_idx];
 	}
 	return false;
 }
 
-static DimBucket *
-find_bucket_i64(DimBucket *buckets, uint32 *nb, uint32 *ht, uint32 ht_mask, int64 gkey, int naggs)
+static ExtBucket *
+find_bucket_i64(ExtBucket *buckets, uint32 *nb, uint32 *ht, uint32 ht_mask, int64 gkey, int naggs)
 {
 	uint32		h = (uint32) sift_fmix64((uint64) gkey) & ht_mask;
 
 	while (ht[h] != 0)
 	{
-		DimBucket  *b = &buckets[ht[h] - 1];
+		ExtBucket  *b = &buckets[ht[h] - 1];
 
 		if (b->gkey == gkey)
 			return b;
 		h = (h + 1) & ht_mask;
 	}
-	{
-		DimBucket  *b = &buckets[*nb];
-
-		b->gkey = gkey;
-		b->has_rows = false;
-		b->aggs = palloc0(Max(naggs, 1) * sizeof(DimAggAcc));
-		ht[h] = ++(*nb);
-		return b;
-	}
+	buckets[*nb] = (ExtBucket) {.gkey = gkey,.aggs = palloc0(Max(naggs, 1) * sizeof(ExtAggAcc))};
+	ht[h] = ++(*nb);
+	return &buckets[*nb - 1];
 }
 
-static DimBucket *
-find_bucket_datum(const SiftScopeDimExt *ext, DimBucket *buckets, uint32 *nb, uint32 *ht, uint32 ht_mask,
-				  Datum val, bool isnull, int naggs)
+static ExtBucket *
+ext_find_bucket(const ScopeSpec *sp, const SiftScopeDimExt *ext, ExtBucket *buckets, uint32 *nb,
+				uint32 *ht, uint32 ht_mask, const Datum *vals, const bool *nulls)
 {
-	uint32		h = (isnull ? UINT32_C(0x9e3779b9) : DatumGetUInt32(FunctionCall1Coll(ext->out_hash, DEFAULT_COLLATION_OID, val))) & ht_mask;
+	uint32		hash = 0;
 
-	while (ht[h] != 0)
+	for (int i = 0; i < sp->ngroup_key_dims; i++)
 	{
-		DimBucket  *b = &buckets[ht[h] - 1];
+		const Oid	coll = OidIsValid(ext->out_colls[i]) ? ext->out_colls[i] : DEFAULT_COLLATION_OID;
+		const uint32 h = nulls[i] ? UINT32_C(0x9e3779b9) :
+			DatumGetUInt32(FunctionCall1Coll(ext->out_hash[i], coll, vals[i]));
 
-		if (b->out_isnull == isnull &&
-			(isnull || DatumGetBool(FunctionCall2Coll(ext->out_eq, DEFAULT_COLLATION_OID, b->out_val, val))))
-			return b;
-		h = (h + 1) & ht_mask;
+		hash ^= sift_fmix64((uint64) h + (uint64) i * UINT64_C(0x9e3779b97f4a7c15));
 	}
 	{
-		DimBucket  *b = &buckets[*nb];
+		uint32		h = hash & ht_mask;
 
-		b->out_val = val;
-		b->out_isnull = isnull;
-		b->has_rows = false;
-		b->aggs = palloc0(Max(naggs, 1) * sizeof(DimAggAcc));
-		ht[h] = ++(*nb);
-		return b;
+		while (ht[h] != 0)
+		{
+			ExtBucket  *b = &buckets[ht[h] - 1];
+			bool		same = true;
+
+			for (int i = 0; i < sp->ngroup_key_dims; i++)
+			{
+				const Oid	coll = OidIsValid(ext->out_colls[i]) ? ext->out_colls[i] : DEFAULT_COLLATION_OID;
+
+				if (b->out_nulls[i] != nulls[i] ||
+					(!nulls[i] && !DatumGetBool(FunctionCall2Coll(ext->out_eq[i], coll, b->out_vals[i], vals[i]))))
+				{
+					same = false;
+					break;
+				}
+			}
+			if (same)
+				return b;
+			h = (h + 1) & ht_mask;
+		}
+		{
+			ExtBucket  *b = &buckets[*nb];
+
+			for (int i = 0; i < sp->ngroup_dims; i++)
+			{
+				b->out_vals[i] = vals[i];
+				b->out_nulls[i] = nulls[i];
+			}
+			b->has_rows = false;
+			b->aggs = palloc0(Max(sp->naggs, 1) * sizeof(ExtAggAcc));
+			ht[h] = ++(*nb);
+			return b;
+		}
 	}
 }
 
@@ -718,15 +518,24 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	uint32		nk;
 	Size		rsz;
+	bool		needs_mm = false;
 
+	for (int j = 0; j < sp->naggs; j++)
+		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
+			needs_mm = true;
 	if (cube->row_count == 0)
 	{
-		if (!sp->by_key && !sp->by_month && sp->group_dim < 0 && !sp->grouped_const)
+		if (!sp->by_key && !sp->by_month && sp->ngroup_dims == 0 && !sp->grouped_const && sp->nkey_rel_groups == 0)
 		{
-			DimBucket	zero = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(DimAggAcc))};
+			ExtBucket	zero = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(ExtAggAcc))};
 
-			dim_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &zero, emit, arg);
+			ext_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &zero, emit, arg);
 		}
+		return;
+	}
+	if (needs_mm && !cube->shape.minmax)
+	{
+		*inexact = true;
 		return;
 	}
 	if (sp->use_rollup >= 0)
@@ -769,11 +578,12 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 			*inexact = true;
 			return;
 		}
-	if (sp->group_dim >= 0 && dim_slot[sp->group_dim] < 0)
-	{
-		*inexact = true;
-		return;
-	}
+	for (int i = 0; i < sp->ngroup_dims; i++)
+		if (dim_slot[sp->group_dims[i]] < 0)
+		{
+			*inexact = true;
+			return;
+		}
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		const int	fc = sp->agg[j].fclause;
@@ -790,10 +600,10 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 		}
 	}
 
-	rsz = dim_rec_size(&cube->shape, nk);
-	if (sp->group_dim < 0)
+	rsz = ext_rec_size(&cube->shape, nk);
+	if (sp->ngroup_dims == 0)
 	{
-		DimBucket	single = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(DimAggAcc))};
+		ExtBucket	single = {.aggs = palloc0(Max(sp->naggs, 1) * sizeof(ExtAggAcc))};
 
 		for (uint32 i = 0; i < sd->ngroups; i++)
 		{
@@ -801,31 +611,31 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 			const int64 *keys = (const int64 *) rec;
 			const uint64 cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64));
 			const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
+			const SiftScopeGroupExt *ge = cube->shape.minmax ?
+				(const SiftScopeGroupExt *) ((const char *) gm + (Size) cube->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
 
 			CHECK_FOR_INTERRUPTS();
 			if (cnt == 0)
 				continue;
-			if (!cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
+			if (!ext_cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
 			{
 				if (*inexact)
 					return;
 				continue;
 			}
-			dim_accumulate(sp, sc, ext, cube->shape, keys, dim_slot, cnt, gm, &single, inexact);
+			ext_accumulate(sp, sc, dx, ext, cube->shape, keys, dim_slot, cnt, gm, ge, &single, inexact);
 			if (*inexact)
 				return;
 		}
-		if (single.has_rows || (!sp->by_key && !sp->by_month && !sp->grouped_const))
-			dim_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &single, emit, arg);
+		if (single.has_rows || (!sp->by_key && !sp->by_month && !sp->grouped_const && sp->nkey_rel_groups == 0))
+			ext_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &single, emit, arg);
 		return;
 	}
 
 	{
-		const int	gslot = dim_slot[sp->group_dim];
-		const bool	gdict = (ext == NULL || ext->out_join_idx < 0) && sc->meta.dim_desc[sp->group_dim].kind == SIFT_SDIM_DICT;
 		uint32		ht_cap = 16;
 		uint32	   *ht;
-		DimBucket  *buckets = palloc(Max(sd->ngroups, 1) * sizeof(DimBucket));
+		ExtBucket  *buckets = palloc(Max(sd->ngroups, 1) * sizeof(ExtBucket));
 		uint32		nb = 0;
 
 		while (ht_cap < sd->ngroups * 2)
@@ -837,40 +647,68 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 			const int64 *keys = (const int64 *) rec;
 			const uint64 cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64));
 			const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
-			DimBucket  *b;
+			const SiftScopeGroupExt *ge = cube->shape.minmax ?
+				(const SiftScopeGroupExt *) ((const char *) gm + (Size) cube->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
+			Datum		rvals[SCOPE_DIM_GROUPS_MAX];
+			bool		rnulls[SCOPE_DIM_GROUPS_MAX];
+			bool		skip = false;
+			ExtBucket  *b;
 
 			CHECK_FOR_INTERRUPTS();
 			if (cnt == 0)
 				continue;
-			if (gdict && keys[gslot] == SIFT_SCOPE_DIM_DICT_UNSEEN)
-			{
-				*inexact = true;
-				return;
-			}
-			if (!cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
+			for (int s = 0; s < sp->ngroup_dims; s++)
+				if (sp->group_dim_joins[s] < 0 &&
+					sc->meta.dim_desc[sp->group_dims[s]].kind == SIFT_SDIM_DICT &&
+					keys[dim_slot[sp->group_dims[s]]] == SIFT_SCOPE_DIM_DICT_UNSEEN)
+				{
+					*inexact = true;
+					return;
+				}
+			if (!ext_cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
 			{
 				if (*inexact)
 					return;
 				continue;
 			}
-			if (ext != NULL && ext->out_join_idx >= 0)
-			{
-				Datum		ov = (Datum) 0;
-				bool		onull = false;
-
-				if (!ext_pk_lookup(ext, keys[gslot], &ov, &onull))
-					continue;
-				b = find_bucket_datum(ext, buckets, &nb, ht, ht_cap - 1, ov, onull, sp->naggs);
-			}
+			if (ext == NULL)
+				b = find_bucket_i64(buckets, &nb, ht, ht_cap - 1, keys[dim_slot[sp->group_dims[0]]], sp->naggs);
 			else
-				b = find_bucket_i64(buckets, &nb, ht, ht_cap - 1, keys[gslot], sp->naggs);
-			dim_accumulate(sp, sc, ext, cube->shape, keys, dim_slot, cnt, gm, b, inexact);
+			{
+				for (int s = 0; s < sp->ngroup_dims; s++)
+				{
+					const int	jk = sp->group_dim_joins[s];
+					const int64 dv = keys[dim_slot[sp->group_dims[s]]];
+
+					if (jk < 0)
+						rvals[s] = ext_dim_group_datum(sp, sc, s, dv, &rnulls[s]);
+					else
+					{
+						const int	attr_idx = sp->group_dim_attrs[s] - 2;
+
+						if (dv == SIFT_SCOPE_DIM_NULL || !ext_pk_lookup(ext, jk, dv, attr_idx, &rvals[s], &rnulls[s]))
+						{
+							if (!sp->dim_join_left[jk])
+							{
+								skip = true;
+								break;
+							}
+							rvals[s] = ext->null_vals[s];
+							rnulls[s] = ext->null_nulls[s];
+						}
+					}
+				}
+				if (skip)
+					continue;
+				b = ext_find_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, rvals, rnulls);
+			}
+			ext_accumulate(sp, sc, dx, ext, cube->shape, keys, dim_slot, cnt, gm, ge, b, inexact);
 			if (*inexact)
 				return;
 		}
 		for (uint32 i = 0; i < nb; i++)
 			if (buckets[i].has_rows)
-				dim_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &buckets[i], emit, arg);
+				ext_emit_bucket(sp, sc, ext, cube->shape, key, bucket, grain, &buckets[i], emit, arg);
 	}
 }
 
