@@ -84,14 +84,16 @@ warm=$(sql "$n" "$rq" "$rq")
 cold=$(sed -n 1p <<<"$warm")
 base=$(sed -n 2p <<<"$warm")
 check "the first read after the move probes the members of the key, with the changes" test "$(field 1 "$cold")|$(field 2 "$cold")" == "t|Corrected with changes" -a "$(field 3 "$cold")" -ge 20
-sess_open "$n" w
-sess_say w "SELECT 'w0:' || ($rq);"
-sql "$n" "UPDATE members SET g = 21 WHERE m = 7" >/dev/null || bail "edit of the via relation failed"
-sess_say w "SELECT 'w1:' || ($rq);"
-sql "$n" "INSERT INTO links VALUES (2000, 1, 70001, NULL)" >/dev/null || bail "edit of the links failed"
-sess_say w "SELECT 'w2:' || ($rq);"
-sess_close w
+# warm TAG: the warm backend reads key 1, done before the next edit, which would otherwise land between the summary read and the join of read()
 w=$(dir "$n")/w.out
+warm() { sess_say w "SELECT '$1:' || ($rq);"; wait_for "grep -q '^$1:' '$w'" 60 || bail "the warm read $1 did not end"; }
+sess_open "$n" w
+warm w0
+sql "$n" "UPDATE members SET g = 21 WHERE m = 7" >/dev/null || bail "edit of the via relation failed"
+warm w1
+sql "$n" "INSERT INTO links VALUES (2000, 1, 70001, NULL)" >/dev/null || bail "edit of the links failed"
+warm w2
+sess_close w
 w1=$(grep '^w1:' "$w" | cut -c4-); w2=$(grep '^w2:' "$w" | cut -c4-)
 for e in "via relation:$w1" "links:$w2"; do
 	r=${e#*:}
