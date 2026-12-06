@@ -3,6 +3,7 @@
 -- for them (sift.explain_why: cost, never a refusal of the join), and the node priced cheapest answers. Table-driven: each such expression, over the facts as built, after the pairs of 14
 -- members moved and after rows were inserted for members of that and another key; every row is that of the plain join. A condition that may raise (the length of a document that
 -- is no array, the cast of the text of a member) has no scope read: its members would narrow the facts ahead of the condition, which PostgreSQL tests on every fact row.
+-- Before PostgreSQL 18 the cast of the jsonb of a member raises for a JSON null (virtual_leaf_2.out): it may raise too, and the join keeps the normal plan.
 CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET sift.test_create_format1 = off;

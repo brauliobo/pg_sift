@@ -576,6 +576,100 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
    HAVING count(CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN 1 END) FILTER (WHERE f.id < 100) > 0$q$)) v(name, q),
  check_plan(t || ': EXISTS in the argument of an aggregate with a FILTER, ' || v.name, format(v.q, t)) c;
 
+-- A dimension of periods with no row (f.id <@ d.r) empties the join as one of keys does; a RIGHT or FULL join above a join that reads every fact row reads them all too; a sub-select
+-- that runs again (a LATERAL) reads the rows its hash join reads on that run, which depend on the runs before: it keeps the normal plan
+CREATE TABLE dims_rng (id int, r int4range, kind text);
+INSERT INTO dims_rng SELECT g, int4range(g * 10, g * 10 + 5), 'k' || g % 3 FROM generate_series(1, 200) g;
+CREATE TABLE dims_rng_stale (LIKE dims_rng);
+INSERT INTO dims_rng_stale SELECT * FROM dims_rng;
+CREATE TABLE dims_lat (id int, grp int);
+INSERT INTO dims_lat SELECT g, 1 FROM generate_series(1, 2000) g;
+CREATE TABLE drv (grp int, min_id int);
+INSERT INTO drv VALUES (2, 3), (2, 1);
+VACUUM (FREEZE, ANALYZE) dims_rng, dims_rng_stale, dims_lat, drv;
+DELETE FROM dims_rng_stale;
+SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', 'fe_first1', 'fe_late1', 'fe_first_c1', 'fe_late_c1']) t, (VALUES
+ ('range join, no period', 'SELECT d.kind, count(*) FROM %s f JOIN dims_rng d ON f.id <@ d.r WHERE 100 / (f.v - 1) > 0 AND d.id < 0 GROUP BY 1'),
+ ('FULL join over a range semi join of no period', $q$SELECT d2.kind, count(*), count(f.id) FROM (SELECT * FROM %s f WHERE 100 / (f.v - 1) > 0
+   AND EXISTS (SELECT 1 FROM dims_rng d WHERE f.id <@ d.r AND d.id < 0)) f FULL JOIN dims_e d2 ON d2.id = f.dim_id GROUP BY 1$q$),
+ ('RIGHT join over a range join of no period', $q$SELECT d2.kind, count(*), count(f.id) FROM (SELECT f.* FROM %s f JOIN dims_rng_stale d1 ON f.id <@ d1.r
+   WHERE 100 / (f.v - 1) > 0) f RIGHT JOIN dims_e d2 ON d2.id = f.id GROUP BY 1$q$),
+ ('LATERAL hash join run again', $q$SELECT drv.min_id, s.n FROM drv CROSS JOIN LATERAL (SELECT count(*) AS n FROM %s f JOIN dims_lat d ON d.id = f.dim_id
+   WHERE d.grp = drv.grp AND f.id >= drv.min_id AND 100 / (f.v - 1) > 0) s$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A pseudo-constant condition PostgreSQL tests once, before it reads a row (a gating Result): false, no row raises, alone, beside a dimension of no row, or of rows
+SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_first_c', 'fe_first1', 'fe_first_c1']) t, (VALUES
+ ('alone', $q$SELECT count(*) FROM %s f WHERE 100 / (f.v - 1) > 0 AND current_setting('application_name') = 'nope'$q$),
+ ('dimension of no row', $q$SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id
+   WHERE 100 / (f.v - 1) > 0 AND current_setting('application_name') = 'nope' AND d.score = 9.5 GROUP BY 1$q$),
+ ('dimension', $q$SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 AND current_setting('application_name') = 'nope' GROUP BY 1$q$))
+ v(name, q),
+ check_plan(t || ': false pseudo-constant, ' || v.name, format(v.q, t)) c;
+
+-- What PostgreSQL computes for the rows of a dimension that may raise, beside a fact table of no row: the output, HAVING, ORDER BY, window or UNION ALL of a sub-select, a VALUES list,
+-- a function, a CTE. A plain sub-select or one of a safe aggregate keeps the scan
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('sub-select HAVING', $q$SELECT d.k, count(*) FROM %s f JOIN (SELECT id %% 40 AS id, max(kind) AS k FROM dims_e GROUP BY 1 HAVING 100 / (max(id) - 2000) > 0) d
+   ON d.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('sub-select ORDER BY', 'SELECT d.kind, count(*) FROM %s f JOIN (SELECT id, kind FROM dims_e ORDER BY 100 / (id - 5) LIMIT 50) d ON d.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1'),
+ ('sub-select UNION ALL', $q$SELECT d.x, count(*) FROM %s f JOIN (SELECT id, 1 AS x FROM dims_e UNION ALL SELECT id, 100 / (id - 5) FROM dims_e) d ON d.id = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('sub-select window', $q$SELECT d.x, count(*) FROM %s f JOIN (SELECT id, 100 / (row_number() OVER (ORDER BY id) - 5) AS x FROM dims_e) d ON d.id = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('VALUES', $q$SELECT d.x, count(*) FROM %s f JOIN (VALUES (5, 1), (6, 100 / (length(current_setting('application_name')) * 0))) d(id, x) ON d.id = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('function', $q$SELECT d.id, count(*) FROM %s f JOIN jsonb_array_elements_text(('[' || current_setting('application_name') || ']')::jsonb) d(id) ON d.id::int = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('CTE', 'WITH d AS MATERIALIZED (SELECT id, 100 / (id - 5) AS x FROM dims_e) SELECT d.x, count(*) FROM %s f JOIN d ON d.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1'),
+ ('plain sub-select', 'SELECT d.kind, count(*) FROM %s f JOIN (SELECT id, kind FROM dims_e WHERE score > 2) d ON d.id = f.dim_id GROUP BY 1'),
+ ('sub-select of a safe aggregate', 'SELECT d.m, count(*) FROM %s f JOIN (SELECT id %% 40 AS id, max(score) AS m FROM dims_e GROUP BY 1) d ON d.id = f.dim_id GROUP BY 1')) v(name, q),
+ check_plan(t || ': raising dimension relation, ' || v.name, format(v.q, t)) c;
+
+-- A row Top-N whose WHERE may raise: PostgreSQL tests it on every row it sorts, or on the rows of an index in order up to the K-th; the scan, on the granules it reads alone
+CREATE TABLE fe_pk (id int PRIMARY KEY, dim_id int, v int);
+INSERT INTO fe_pk SELECT id, dim_id, v FROM fe_late_c;
+CREATE TABLE fe_pk1 (LIKE fe_pk INCLUDING INDEXES);
+INSERT INTO fe_pk1 SELECT * FROM fe_pk;
+CREATE INDEX ON fe_pk USING sift_col (id, dim_id, v);
+SET sift.test_create_format1 = on;
+CREATE INDEX ON fe_pk1 USING sift_col (id, dim_id, v);
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) fe_pk, fe_pk1;
+SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', 'fe_first1', 'fe_late1', 'fe_first_c1', 'fe_late_c1', 'fe_pk', 'fe_pk1']) t, (VALUES
+ ('alone', 'SELECT f.id FROM %s f WHERE 100 / (f.v - 1) > 0 ORDER BY f.id LIMIT 1'),
+ ('alone, descending', 'SELECT f.id FROM %s f WHERE 100 / (f.v - 1) > 0 ORDER BY f.id DESC LIMIT 1'),
+ ('joined', 'SELECT f.id, d.kind FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 ORDER BY f.id LIMIT 1')) v(name, q),
+ check_plan(t || ': Top-N of a raising WHERE, ' || v.name, format(v.q, t)) c;
+
+-- The groups in the order of a nested loop of indexes, which PostgreSQL takes over a sort of the cheapest groups: it never reaches the row that raises
+CREATE TABLE dims_ord (id int PRIMARY KEY, kind int);
+-- 100,000 keys: the nested loop that probes the fact table for the first 50,000 costs more than one that reads every fact row, which the cheapest groups run
+INSERT INTO dims_ord SELECT g, g FROM generate_series(1, 100000) g;
+CREATE INDEX ON dims_ord (kind);
+CREATE TABLE facts_ord (id int, dim_id int, v int);
+-- a fact row for each of the 100,000 keys
+INSERT INTO facts_ord SELECT i, i, i % 7 + 2 FROM generate_series(1, 100000) i;
+INSERT INTO facts_ord VALUES (900001, 99999, 1);
+CREATE TABLE facts_ord1 (LIKE facts_ord);
+INSERT INTO facts_ord1 SELECT * FROM facts_ord;
+CREATE INDEX ON facts_ord (dim_id);
+CREATE INDEX ON facts_ord1 (dim_id);
+CREATE INDEX ON facts_ord USING sift_col (id, dim_id, v);
+SET sift.test_create_format1 = on;
+CREATE INDEX ON facts_ord1 USING sift_col (id, dim_id, v);
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) dims_ord, facts_ord, facts_ord1;
+SET enable_sort = off;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SELECT c.* FROM unnest(ARRAY['facts_ord', 'facts_ord1']) t,
+ check_plan(t || ': ordered groups of a nested loop', format($q$SELECT d.kind, count(*) FROM %s f JOIN dims_ord d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 AND d.kind < 50000
+  GROUP BY d.kind ORDER BY d.kind$q$, t)) c;
+RESET enable_sort;
+RESET enable_hashjoin;
+RESET enable_mergejoin;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

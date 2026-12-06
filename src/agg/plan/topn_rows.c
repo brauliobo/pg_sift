@@ -179,20 +179,43 @@ row_raises(PlannerInfo *root, Node *n)
 	return agg_planned_expr_may_raise(root, root->parse->limitOffset != NULL ? n : row_part(n, NULL));
 }
 
+/* a path that sorts every row of its input: a Sort, under a projection or a Gather Merge */
+static bool
+sorts_all(Path *path)
+{
+	while (IsA(path, ProjectionPath) || IsA(path, GatherMergePath))
+		path = IsA(path, ProjectionPath) ? ((ProjectionPath *) path)->subpath : ((GatherMergePath *) path)->subpath;
+	return IsA(path, SortPath);
+}
+
+/* PostgreSQL may read the rows in the order of the statement and stop at the K-th: an ordered plan of its own (not disabled) reads them presorted, by an index of the first sort keys */
+static bool
+reads_in_order(const RelOptInfo *out)
+{
+	bool		in_order = false;
+
+	foreach_ptr(Path, path, out->pathlist)
+		in_order |= !IsA(path, CustomPath) && !sift_path_disabled(path) && !sorts_all(path);
+	return in_order;
+}
+
 /*
- * PostgreSQL computes the outputs and the sort keys of every row it sorts, and of the rows of its OFFSET; the scan computes the outputs other than the keys for the best K alone, the keys
- * of none of the rows of the granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c), those after the ones it sorts by for the rows that tie
- * on them, and none of the rows of the OFFSET, nor of the row past the K-th that the Limit of WITH TIES reads: none of those may raise
+ * PostgreSQL computes the WHERE, the outputs and the sort keys of every row it sorts, and of the rows of its OFFSET; the scan computes the outputs other than the keys for the best K alone,
+ * the keys of none of the rows of the granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c), those after the ones it sorts by for the
+ * rows that tie on them, and none of the rows of the OFFSET, nor of the row past the K-th that the Limit of WITH TIES reads: none of those may raise. A WHERE that may raise turns the bound
+ * off (rows_unbounded): the scan tests it on every row, as PostgreSQL does unless it reads the rows in the order of an index and stops at the K-th
  */
 static bool
 rows_quiet(AggPlan *p)
 {
 	Query	   *q = p->root->parse;
 	const SiftAggCol *lead = &p->spec.key[p->spec.topk_item[0].pos];
-	const bool	bounded = lead->derive == 0 && lead->src != SAGG_SRC_DIM;
+	const bool	where_raises = agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo);
+	const bool	bounded = !where_raises && lead->derive == 0 && lead->src != SAGG_SRC_DIM;
 	const List *tied = list_copy_tail(q->sortClause, p->spec.ntopk);
-	bool		raises = false;
+	bool		raises = where_raises && reads_in_order(p->out);
 
+	p->spec.rows_unbounded = where_raises;
 	foreach_node(TargetEntry, te, q->targetList)
 	{
 		const SortGroupClause *key = get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause);

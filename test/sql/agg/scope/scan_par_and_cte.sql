@@ -25,7 +25,6 @@ INSERT INTO groups SELECT k, 'group-' || k % 4 FROM generate_series(0, 6) k;
 VACUUM (FREEZE, ANALYZE) members, facts, groups;
 
 CREATE FUNCTION unsafe_label(text) RETURNS text LANGUAGE sql PARALLEL UNSAFE AS 'SELECT $1';
-CREATE FUNCTION restricted_label(text) RETURNS text LANGUAGE plpgsql IMMUTABLE PARALLEL RESTRICTED AS 'BEGIN RETURN $1; END';
 
 SET min_parallel_table_scan_size = 0;
 SET random_page_cost = 100;
@@ -147,7 +146,7 @@ SELECT tag, c.* FROM (VALUES
 	('cte_materialized', 'WITH g AS MATERIALIZED (SELECT group_id, label FROM groups OFFSET 0) SELECT g.label, count(*), sum(f.amount) FROM facts f JOIN g ON g.group_id = f.kind GROUP BY g.label'),
 	('cte_two_keys', 'WITH g AS MATERIALIZED (SELECT group_id, label FROM groups) SELECT g.label, f.event_date >= DATE ''2025-03-01'' AS late, count(*), min(f.amount), max(f.amount) FROM facts f JOIN g ON g.group_id = f.kind WHERE f.amount > 100 GROUP BY 1, 2'),
 	('subquery_offset', 'SELECT g.label, count(*), sum(f.amount) FROM facts f JOIN (SELECT group_id, label FROM groups OFFSET 0) g ON g.group_id = f.kind GROUP BY g.label'),
-	('cte_restricted', 'WITH g AS MATERIALIZED (SELECT group_id, restricted_label(label) AS label FROM groups) SELECT g.label, count(*) FROM facts f JOIN g ON g.group_id = f.kind GROUP BY g.label'),
+	('cte_restricted', 'WITH g AS MATERIALIZED (SELECT group_id, CASE WHEN pg_backend_pid() > 0 THEN label END AS label FROM groups) SELECT g.label, count(*) FROM facts f JOIN g ON g.group_id = f.kind GROUP BY g.label'),
 	('cte_unsafe', 'WITH g AS MATERIALIZED (SELECT group_id, unsafe_label(label) AS label FROM groups) SELECT g.label, count(*) FROM facts f JOIN g ON g.group_id = f.kind GROUP BY g.label')
 ) v(tag, q), LATERAL pg_temp.check(q) c ORDER BY tag;
 
@@ -192,4 +191,4 @@ SELECT regexp_replace("QUERY PLAN", 'SubPlan ([a-z]+_)?\d+', 'SubPlan', 'g') AS 
 ALTER TABLE groups RESET (parallel_workers);
 
 DROP TABLE facts, members, groups;
-DROP FUNCTION unsafe_label(text), restricted_label(text);
+DROP FUNCTION unsafe_label(text);

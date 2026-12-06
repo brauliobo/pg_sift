@@ -703,7 +703,7 @@ sift_agg_derive_pack(List *ints, const SiftAggSpec *s)
 		ints = lappend_int(ints, s->fcol[i].derive);
 	ints = lappend_int(lappend_int(ints, s->affine), (int) s->aff_type);
 	ints = put64(put64(ints, s->aff_lo), s->aff_hi);
-	ints = items_pack(list_concat(ints, list_make4_int(s->rows, (int) s->groups_est, (int) s->topk, s->topk_ties)), s->ntopk, s->topk_item);
+	ints = items_pack(list_concat(ints, list_make5_int(s->rows, (int) s->groups_est, (int) s->topk, s->topk_ties, s->rows_unbounded)), s->ntopk, s->topk_item);
 	ints = lappend_int(ints, s->nout);
 	for (int i = 0; i < s->nout; i++)
 		ints = list_concat(ints, list_make2_int(s->out[i].from, s->out[i].at));
@@ -748,12 +748,12 @@ sift_agg_derive_unpack(SiftAggSpec *s, const List *ints, int at)
 	s->aff_type = (Oid) list_nth_int(ints, at + 1);
 	s->aff_lo = get64(ints, at + 2);
 	s->aff_hi = get64(ints, at + 4);
-	at += 6;
-	s->rows = list_nth_int(ints, at);
-	s->groups_est = (uint32) list_nth_int(ints, at + 1);
-	s->topk = (uint32) list_nth_int(ints, at + 2);
-	s->topk_ties = list_nth_int(ints, at + 3);
-	at = items_unpack(ints, at + 4, &s->ntopk, s->topk_item);
+	s->rows = list_nth_int(ints, at + 6);
+	s->groups_est = (uint32) list_nth_int(ints, at + 7);
+	s->topk = (uint32) list_nth_int(ints, at + 8);
+	s->topk_ties = list_nth_int(ints, at + 9);
+	s->rows_unbounded = list_nth_int(ints, at + 10);
+	at = items_unpack(ints, at + 11, &s->ntopk, s->topk_item);
 	s->nout = list_nth_int(ints, at++);
 	s->out = palloc(Max(s->nout, 1) * sizeof(SiftAggRowOut));
 	for (int i = 0; i < s->nout; i++, at += 2)

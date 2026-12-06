@@ -579,6 +579,21 @@ compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri)
 	return true;
 }
 
+/* PostgreSQL tests the pseudo-constant conditions once, before it reads a row (a gating Result): the scan tests them on each row, so none may stand beside a condition that may raise */
+static bool
+gate_raises(PlannerInfo *root, const List *rinfos)
+{
+	List	   *clauses = NIL;
+	bool		gated = false;
+
+	foreach_node(RestrictInfo, ri, rinfos)
+	{
+		gated |= ri->pseudoconstant;
+		clauses = lappend(clauses, ri->clause);
+	}
+	return gated && agg_planned_expr_may_raise(root, (Node *) clauses);
+}
+
 bool
 sift_agg_compile_quals(AggPlan *p)
 {
@@ -588,6 +603,11 @@ sift_agg_compile_quals(AggPlan *p)
 
 	p->spec.marker = NULL;
 	p->batch_quals = NIL;
+	if (gate_raises(p->root, p->rel->baserestrictinfo))
+	{
+		p->why = AGG_REFUSE_WHERE;
+		return false;
+	}
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 	{
 		if (unsafe_initplan_walker((Node *) ri->clause, p->root))

@@ -242,14 +242,17 @@ cut_rels(PlannerInfo *root, Path *p)
 	return IS_UPPER_REL(p->parent) ? bms_copy(root->all_baserels) : rels_of(p);
 }
 
-/* the plans of out PostgreSQL may run (before a path of sift is added): its cheapest, and under a LIMIT or a fraction of its rows (an EXISTS, a cursor) the cheapest to start and the cheapest
- * for that fraction (get_cheapest_fractional_path); NIL when out has none */
+/*
+ * the plans of out PostgreSQL may run (before a path of sift is added): its cheapest, each one in an order (a later ORDER BY may take it over a sort of the cheapest), and under a LIMIT or
+ * a fraction of its rows (an EXISTS, a cursor) the cheapest to start and the cheapest for that fraction (get_cheapest_fractional_path); NIL when out has none
+ */
 static List *
 own_paths(PlannerInfo *root, RelOptInfo *out)
 {
 	Path	   *total = NULL,
 			   *startup = NULL,
 			   *part = NULL;
+	List	   *sorted = NIL;
 	double		fraction = root->tuple_fraction;
 
 	foreach_ptr(Path, p, out->pathlist)
@@ -259,15 +262,17 @@ own_paths(PlannerInfo *root, RelOptInfo *out)
 				total = p;
 			if (startup == NULL || compare_path_costs(p, startup, STARTUP_COST) < 0)
 				startup = p;
+			if (p->pathkeys != NIL)
+				sorted = lappend(sorted, p);
 		}
 	if (total == NULL || (root->parse->limitCount == NULL && fraction <= 0.0))
-		return total == NULL ? NIL : list_make1(total);
+		return total == NULL ? NIL : lcons(total, sorted);
 	if (fraction >= 1.0 && total->rows > 0)
-		fraction /= total->rows;
+		fraction = Min(fraction / total->rows, 1.0);
 	foreach_ptr(Path, p, out->pathlist)
 		if (!IsA(p, CustomPath) && (part == NULL || compare_fractional_path_costs(p, part, fraction) < 0))
 			part = p;
-	return list_make3(total, startup, part);
+	return list_concat(list_make3(total, startup, part), sorted);
 }
 
 Relids
@@ -339,12 +344,12 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact)
 	if (keeps_o && in_s != EMPTY_NEVER && in_s != SAGG_EMPTY_ALL)
 		return SAGG_EMPTY_UNKNOWN;
 	if (keeps_side(jp->jointype, outer))
-		return keeps_o ? EMPTY_NEVER : in_s;
+		return in_s;
 	if (outer && outer_first)
 		return same_reads(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :
 						  fact_seq_scan(s, fact) ? SAGG_EMPTY_FIRST : SAGG_EMPTY_UNKNOWN);
 	if (outer_first || outer)
-		return keeps_o ? SAGG_EMPTY_NONE : same_reads(in_s, SAGG_EMPTY_NONE);
+		return same_reads(in_s, SAGG_EMPTY_NONE);
 	return same_reads(in_s, SAGG_EMPTY_ALL);
 }
 
@@ -365,6 +370,10 @@ empty_reads(PlannerInfo *root, Path *p, Index fact)
 	return scan_path(p) ? EMPTY_NEVER : SAGG_EMPTY_UNKNOWN;
 }
 
+/*
+ * A sub-select may run again: a hash join run again reads its first outer row only when no earlier run read one (hj_OuterNotEmpty), and every outer row over the hash table it kept, so
+ * the rows it reads first depend on the runs before
+ */
 SiftAggEmptyReads
 sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact)
 {
@@ -373,6 +382,8 @@ sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact)
 
 	foreach_ptr(Path, p, paths)
 		reads = same_reads(reads, empty_reads(root, p, fact));
+	if (reads == SAGG_EMPTY_FIRST && root->parent_root != NULL)
+		return SAGG_EMPTY_UNKNOWN;
 	return reads == EMPTY_NEVER ? SAGG_EMPTY_NONE : (SiftAggEmptyReads) reads;
 }
 
@@ -382,8 +393,8 @@ sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact)
 	List	   *quals = NIL;
 
 	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(root, fact->baserestrictinfo))
-		if (!ri->pseudoconstant)
-			quals = lappend(quals, ri->clause);
+		quals = lappend(quals, ri->clause);
+	fix_opfuncids((Node *) quals);
 	return quals;
 }
 
@@ -407,6 +418,52 @@ sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut,
 					  (reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL)));
 }
 
+/* the query of the CTE a scan of rte reads, in the query ctelevelsup levels above root */
+static Node *
+cte_query(PlannerInfo *root, const RangeTblEntry *rte)
+{
+	CommonTableExpr *found = NULL;
+
+	for (Index up = 0; up < rte->ctelevelsup; up++)
+		root = root->parent_root;
+	foreach_node(CommonTableExpr, cte, root->parse->cteList)
+		if (strcmp(cte->ctename, rte->ctename) == 0)
+			found = cte;
+	SIFT_INVARIANT(found != NULL, "the CTE \"%s\" a scan reads is one of its query", rte->ctename);
+	return found->ctequery;
+}
+
+/* the VALUES lists, functions or CTE query a relation scans; NULL for another kind */
+static Node *
+scanned_exprs(PlannerInfo *root, const RangeTblEntry *rte)
+{
+	switch (rte->rtekind)
+	{
+		case RTE_VALUES:
+			return (Node *) rte->values_lists;
+		case RTE_FUNCTION:
+			return (Node *) rte->functions;
+		case RTE_CTE:
+			return cte_query(root, rte);
+		default:
+			return NULL;
+	}
+}
+
+/*
+ * what PostgreSQL computes for the rows of a relation: its conditions, and the whole sub-select (as planned, or the UNION ALL of an append relation, whose branches are its children),
+ * VALUES lists, functions or CTE it scans
+ */
+static bool
+rel_raises(PlannerInfo *root, const RelOptInfo *rel)
+{
+	const RangeTblEntry *rte = root->simple_rte_array[rel->relid];
+
+	return agg_planned_rinfos_may_raise(root, rel->baserestrictinfo) || agg_planned_expr_may_raise(root, scanned_exprs(root, rte)) ||
+		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_expr_may_raise(rel->subroot, (Node *) rel->subroot->parse) :
+										  agg_planned_expr_may_raise(root, (Node *) rte->subquery)));
+}
+
 bool
 sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 {
@@ -414,12 +471,7 @@ sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 	int			r = -1;
 
 	while ((r = bms_next_member(rels, r)) >= 0)
-	{
-		const RelOptInfo *rel = root->simple_rel_array[r];
-
-		raises |= rel != NULL && (agg_planned_rinfos_may_raise(root, rel->baserestrictinfo) ||
-								  (rel->rtekind == RTE_SUBQUERY && rel->subroot != NULL && agg_planned_expr_may_raise(rel->subroot, rel->subroot->parse->jointree->quals)));
-	}
+		raises |= root->simple_rel_array[r] != NULL && rel_raises(root, root->simple_rel_array[r]);
 	return raises;
 }
 

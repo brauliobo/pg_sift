@@ -21,12 +21,14 @@ frame_raises(const WindowClause *wc)
 		(wc->endOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->endOffset, 0, PG_INT64_MAX, false)));
 }
 
-/* a builtin scalar type (of a domain too): not a user's, a record, an array or a range, whose functions run those of its members */
+/* a builtin scalar type (of a domain too), or a builtin range of one: not a user's, a record or an array, whose functions run those of its members */
 static bool
 builtin_scalar(Oid type)
 {
 	Oid			t = getBaseType(type);
 
+	if (t < FirstNormalObjectId && get_typtype(t) == TYPTYPE_RANGE)
+		t = get_range_subtype(t);
 	return t < FirstNormalObjectId && get_typtype(t) == TYPTYPE_BASE && !type_is_array(t);
 }
 

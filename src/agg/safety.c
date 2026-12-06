@@ -381,8 +381,7 @@ raising_name(const char *name, List *args, Node *quals, List *rtable)
 		"date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz", "to_number", "numeric_to_number",
 		"textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne", "nameicregexeq", "nameicregexne",
 		"regexp_match", "regexp_matches", "regexp_replace", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count",
-		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr", "text_substr", "text_substr_no_len", "bytea_substr",
-		"bytea_substr_no_len"};
+		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr"};
 
 	if (strncmp(name, "jsonb_path_", 11) == 0)
 		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
@@ -390,7 +389,8 @@ raising_name(const char *name, List *args, Node *quals, List *rtable)
 		if (strcmp(name, names[i]) == 0)
 			return !safe_int_divisor(name, args);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
-		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args));
+		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
+		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
 }
 
 /* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
@@ -680,7 +680,7 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	bool		r;
 
 	if (c->fid >= FirstNormalObjectId)
-		return !sift_match_quiet(c->fid, c->args) && user_call_raises(c, w);
+		return !sift_bm25_call_quiet(c->fid, c->args) && user_call_raises(c, w);
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
@@ -856,14 +856,18 @@ raising_walker(Node *n, RaiseWalk *w)
 	return node_call_raises(n, w) ? !indexed_expr(n, w) : expression_tree_walker(n, raising_walker, w);
 }
 
-/* a sub-plan raises through what its sub-select computes, and as a value or a row when it may give more than one row (as a SubLink); any one when the walk cannot see its sub-select */
+/* a sub-plan raises through what its sub-select computes (with its own init plans), and as a value or a row when it may give more than one row; any one when the walk cannot see it */
 static bool
 subplan_raises(SubPlan *sp, RaiseWalk *w)
 {
-	const PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
+	PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
+	PlannerInfo *inits = w->inits;
+	bool		raises = sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse));
 
-	return sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse)) || raising_walker((Node *) sub->parse, w) ||
-		expression_tree_walker((Node *) sp, raising_walker, w);
+	w->inits = sub;
+	raises = raises || raising_walker((Node *) sub->parse, w);
+	w->inits = inits;
+	return raises || expression_tree_walker((Node *) sp, raising_walker, w);
 }
 
 /* n, an expression of query q that its WHERE runs before, may raise (agg_node_may_raise): its columns are those of q's range table */
@@ -878,7 +882,7 @@ agg_query_expr_may_raise(Query *q, Node *n)
 bool
 agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
 {
-	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL};
+	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob};
 
 	return raising_walker(n, &w);
 }

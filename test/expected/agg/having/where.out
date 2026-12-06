@@ -117,19 +117,19 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) AS outcome, sift_helpers.plan
  21 | grouping sets, NULL keys                                           | scan same  | t
  22 | no GROUP BY                                                        | scan same  | t
  23 | no GROUP BY, true                                                  | scan same  | t
- 24 | IN, duplicates and NULLs in the list                               | scan same  | f
+ 24 | IN, duplicates and NULLs in the list                               | scan same  | t
  25 | IN, duplicates and NULLs, flat                                     | scan same  | f
  26 | IN, an empty list                                                  | scan same  | f
  27 | IN, a list of NULLs                                                | scan same  | f
  28 | EXISTS, not correlated                                             | plain same | f
  29 | EXISTS, not correlated, false                                      | plain same | f
- 30 | IN, an aggregate in the list                                       | scan same  | f
+ 30 | IN, an aggregate in the list                                       | scan same  | t
  31 | IN, a limit in the list                                            | scan same  | f
  32 | IN, an order in the list                                           | scan same  | f
  33 | IN, a CTE in the list                                              | scan same  | f
  34 | IN, a limit and an offset                                          | scan same  | f
  35 | IN, a set-returning list                                           | scan same  | f
- 36 | IN, a grouped list                                                 | scan same  | f
+ 36 | IN, a grouped list                                                 | scan same  | t
  37 | IN, a correlated list                                              | scan same  | t
  38 | EXISTS, a limit                                                    | scan same  | t
  39 | IN and an aggregate or                                             | scan same  | t

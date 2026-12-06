@@ -369,6 +369,7 @@ typedef struct SiftAggSpec
 	int			ntopk;
 	SiftAggTopKItem topk_item[SIFT_AGG_MAX_TOPK_ITEMS];
 	bool		topk_ties;		/* the best K and every row that ties the K-th on the sort items: the sort keys past them, which the node does not read, are sorted above it */
+	bool		rows_unbounded;	/* a row Top-N whose WHERE may raise: no bound of its first key leaves a granule out, as PostgreSQL computes the WHERE of every row it sorts */
 	bool		having;			/* the node runs a HAVING qual on the groups: the K best are the best that pass it, not the best of all groups */
 	int			nord;			/* the groups leave sorted by ord[0..nord), keys of the node's tuple, for the pathkeys of the path (agg/plan/order.c); 0: in no order */
 	SiftAggTopKItem ord[SIFT_AGG_MAX_TOPK_ITEMS];

@@ -1,5 +1,6 @@
 # FILE<TAB>FUNCTION<TAB>RULE<TAB>REASON: a site that scripts/check/null.sh flags and that cannot be NULL (or empty). A new site is read, then fixed or listed here with the reason.
 src/agg/dim_keys.c	keys_param	list-first	rel is the relation keys_of_path made with restricted_rel, whose last condition is the key = ANY (Param) of any_condition
+src/agg/join/raise_order.c	rel_raises	planner-array	rel is a non-NULL entry of simple_rel_array, a base relation of the query, and every base relation has a range table entry
 src/agg/join/shape.c	left_function_rel	planner-array	a dim of one relation is a base relation of the query, and min_righthand the function rel dim_function read: both base relations of the query, with entries
 src/agg/join/shape.c	fold_dim_functions	planner-array	funcs holds the relations dim_function took, each a base relation of the query with an entry
 src/agg/join/push.c	push_begin	list-first	cs is the CustomScan of push_plan_path, whose custom_private is a list_make2 of the spec and the join
