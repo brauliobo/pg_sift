@@ -292,5 +292,90 @@ SELECT pg_temp.same('SELECT g.grp_id, count(*), sum(f.val) FROM mp_fact f JOIN m
 SELECT (SELECT count(*) FROM sift.check('mp_idx')) = 0 AS mp_check_ok;
 
 DROP TABLE mp_fact, mp_grp;
+
+-- ============================================================================
+-- T-P0-10: SCOPE_GRAIN_YEAR + ndims > 0 + uncompacted L0 row + MIN/MAX (sift_col + sift_table)
+-- ============================================================================
+CREATE TABLE yr_grp (item_id int NOT NULL, grp_id int NOT NULL, PRIMARY KEY (item_id, grp_id))
+	WITH (autovacuum_enabled = false);
+INSERT INTO yr_grp SELECT i, 1 FROM generate_series(1, 20) i;
+
+CREATE TABLE yr_src (item_id int);
+CREATE INDEX yr_j ON yr_src USING sift_col (item_id)
+	WITH (scope = 'grp_id: item_id -> yr_grp(item_id, grp_id)', track_changes = 'ctid');
+
+-- (a) sift_col with ndims > 0 (flag boolean) and ndims == 0
+CREATE TABLE yr_fact (
+	id int PRIMARY KEY,
+	item_id int NOT NULL,
+	ts timestamptz NOT NULL,
+	val int NOT NULL,
+	flag boolean NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO yr_fact
+SELECT i, 1 + (i % 20), timestamptz '2024-01-15 12:00:00+00' + ((i % 300) || ' days')::interval, i, (i % 2) = 0
+FROM generate_series(1, 5000) i;
+VACUUM (FREEZE, ANALYZE) yr_grp, yr_fact;
+CREATE INDEX yr_idx ON yr_fact USING sift_col (id, item_id, ts, val, flag)
+	WITH (key_order = 'item_id, ts', track_changes = 'ctid',
+		  scope = 'grp_id: item_id -> yr_grp(item_id, grp_id)');
+
+CREATE TABLE yr_flat (
+	id int PRIMARY KEY,
+	item_id int NOT NULL,
+	ts timestamptz NOT NULL,
+	val int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO yr_flat SELECT id, item_id, ts, val FROM yr_fact;
+VACUUM (FREEZE, ANALYZE) yr_flat;
+CREATE INDEX yr_flat_idx ON yr_flat USING sift_col (id, item_id, ts, val)
+	WITH (key_order = 'item_id, ts', track_changes = 'ctid',
+		  scope = 'grp_id: item_id -> yr_grp(item_id, grp_id)');
+
+-- Uncompacted L0 rows in settled year (2024) and new year (2025)
+INSERT INTO yr_fact VALUES (99999, 1, timestamptz '2024-06-01 00:00:00+00', 100000, true);
+INSERT INTO yr_fact VALUES (99998, 2, timestamptz '2025-02-01 00:00:00+00', -50, false);
+INSERT INTO yr_flat VALUES (99999, 1, timestamptz '2024-06-01 00:00:00+00', 100000);
+INSERT INTO yr_flat VALUES (99998, 2, timestamptz '2025-02-01 00:00:00+00', -50);
+
+EXPLAIN (COSTS OFF)
+SELECT date_trunc('year', f.ts), count(*), min(f.val), max(f.val), sum(f.val)
+FROM yr_fact f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1;
+
+SELECT pg_temp.same('SELECT date_trunc(''year'', f.ts), count(*), min(f.val), max(f.val), sum(f.val) FROM yr_fact f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1') AS yr_col_l0_ndims;
+SELECT pg_temp.same('SELECT date_trunc(''year'', f.ts), count(*), min(f.val), max(f.val), sum(f.val) FROM yr_flat f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1') AS yr_col_l0_flat;
+
+UPDATE yr_fact SET val = 200000 WHERE id = 5000;
+DELETE FROM yr_fact WHERE id = 1;
+SELECT pg_temp.same('SELECT date_trunc(''year'', f.ts), count(*), min(f.val), max(f.val), sum(f.val) FROM yr_fact f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1') AS yr_col_l0_upd_del;
+
+-- (b) sift_table with ndims > 0 + uncompacted L0 + UPDATE/DELETE
+CREATE TABLE yr_tbl (
+	id int PRIMARY KEY,
+	item_id int NOT NULL,
+	ts timestamptz NOT NULL,
+	val int NOT NULL,
+	flag boolean NOT NULL
+) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('yr_tbl', 'scope', 'grp_id: item_id -> yr_grp(item_id, grp_id)');
+INSERT INTO yr_tbl
+SELECT i, 1 + (i % 20), timestamptz '2024-01-15 12:00:00+00' + ((i % 300) || ' days')::interval, i, (i % 2) = 0
+FROM generate_series(1, 5000) i;
+VACUUM (FREEZE, ANALYZE) yr_tbl;
+
+INSERT INTO yr_tbl VALUES (99999, 1, timestamptz '2024-06-01 00:00:00+00', 100000, true);
+INSERT INTO yr_tbl VALUES (99998, 2, timestamptz '2025-02-01 00:00:00+00', -50, false);
+
+EXPLAIN (COSTS OFF)
+SELECT date_trunc('year', f.ts), count(*), min(f.val), max(f.val), sum(f.val)
+FROM yr_tbl f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1;
+
+SELECT pg_temp.same('SELECT date_trunc(''year'', f.ts), count(*), min(f.val), max(f.val), sum(f.val) FROM yr_tbl f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1') AS yr_tbl_l0_ndims;
+
+UPDATE yr_tbl SET val = 200000 WHERE id = 5000;
+DELETE FROM yr_tbl WHERE id = 1;
+SELECT pg_temp.same('SELECT date_trunc(''year'', f.ts), count(*), min(f.val), max(f.val), sum(f.val) FROM yr_tbl f JOIN yr_grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 GROUP BY 1 ORDER BY 1') AS yr_tbl_l0_upd_del;
+
+DROP TABLE yr_tbl, yr_flat, yr_fact, yr_src, yr_grp;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

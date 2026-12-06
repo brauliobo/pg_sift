@@ -283,6 +283,23 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 	}
 }
 
+/* c into acc: the first one taken, the next merged */
+static void
+take_cube(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c)
+{
+	sift_scube_flatten_leaves(c);
+	if (*have)
+	{
+		sift_scube_merge(acc, c, NULL);
+		sift_scube_free(c);
+	}
+	else
+	{
+		*acc = *c;
+		*have = true;
+	}
+}
+
 static bool
 read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
 				  SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, ScopeTimeGrain grain,
@@ -329,38 +346,12 @@ read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *r
 			SiftScopeCubeAcc c;
 
 			if (sift_scope_key_year_cube(&sc->meta, key_ord, bk, &c))
-			{
-				acc = c;
-				have = true;
-			}
+				take_cube(&acc, &have, &c);
 			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, bk, &c))
-			{
-				if (have)
-				{
-					sift_scube_merge(&acc, &c, NULL);
-					sift_scube_free(&c);
-				}
-				else
-				{
-					acc = c;
-					have = true;
-				}
-			}
+				take_cube(&acc, &have, &c);
 			if (sc->entity.added_cube != NULL &&
 				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11), &c))
-			{
-				sift_scube_flatten_leaves(&c);
-				if (have)
-				{
-					sift_scube_merge(&acc, &c, NULL);
-					sift_scube_free(&c);
-				}
-				else
-				{
-					acc = c;
-					have = true;
-				}
-			}
+				take_cube(&acc, &have, &c);
 		}
 		else
 		{
@@ -458,23 +449,6 @@ sift_f2_scope_read_quarters(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 							SiftScopeEmitBucket emit, void *arg, bool *inexact)
 {
 	return read_month_rollup(sc, sp, root, key, q, w, SCOPE_GRAIN_QUARTER, emit, arg, inexact);
-}
-
-/* c into acc: the first one taken, the next merged */
-static void
-take_cube(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c)
-{
-	sift_scube_flatten_leaves(c);
-	if (*have)
-	{
-		sift_scube_merge(acc, c, NULL);
-		sift_scube_free(c);
-	}
-	else
-	{
-		*acc = *c;
-		*have = true;
-	}
 }
 
 /* The day cube c (when *has) into acc */

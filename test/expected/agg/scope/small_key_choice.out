@@ -52,3 +52,100 @@ ORDER BY keys;
 
 DROP FUNCTION small_key_sql(text), small_key_arm(text), small_key_rows(text, text);
 DROP TABLE events, tenant_scope;
+-- ============================================================================
+-- Sift Scope Scan join-fallback (Scope Fallback: join is cheaper for 1 key)
+-- with SUM(CASE WHEN ... THEN 1 ELSE 0 END) and related rewrites
+-- ============================================================================
+CREATE TABLE fb_pairs (member_id int NOT NULL, key_id int NOT NULL, PRIMARY KEY (member_id, key_id))
+	WITH (autovacuum_enabled = false);
+CREATE INDEX fb_pairs_key ON fb_pairs (key_id, member_id);
+INSERT INTO fb_pairs SELECT i, 1 FROM generate_series(1, 5) i;
+INSERT INTO fb_pairs SELECT 1 + ((k * 100 + i) % 50000), k
+	FROM generate_series(2, 100) k, generate_series(1, 100) i ON CONFLICT DO NOTHING;
+CREATE TABLE fb_facts (id int PRIMARY KEY, member_id int NOT NULL, v int NOT NULL, s2 int2 NOT NULL, note text NOT NULL)
+	WITH (autovacuum_enabled = false);
+INSERT INTO fb_facts
+SELECT i, 1 + (i % 50000), ((i / 50000) * 5) % 20, (i % 7)::int2, 'n' || (i % 5)
+FROM generate_series(1, 400000) i;
+CREATE INDEX fb_bt ON fb_facts (member_id);
+CREATE INDEX fb_idx ON fb_facts USING sift_col (id, member_id, v, s2, note)
+	WITH (key_order = 'off', scope = 'key_id: member_id -> fb_pairs(member_id, key_id)');
+REINDEX INDEX fb_idx;
+VACUUM (FREEZE, ANALYZE) fb_facts, fb_pairs;
+SET plan_cache_mode = force_generic_plan;
+PREPARE fb_q_all(int) AS
+SELECT
+	SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) AS s_case_1_0,
+	SUM(CASE WHEN f.v > 5 THEN 1 ELSE 0 END) AS s_case_gt5,
+	COUNT(*) AS cnt_all,
+	COUNT(CASE WHEN f.v > 10 THEN 1 END) AS c_case_const,
+	COUNT(CASE WHEN f.v > 10 THEN f.v END) AS c_case_col,
+	SUM(CASE WHEN f.v > 10 THEN f.v ELSE 0 END) AS s_case_col_0,
+	SUM(CASE WHEN f.v > 10 THEN f.v ELSE NULL END) AS s_case_col_null,
+	AVG(CASE WHEN f.v > 10 THEN f.v ELSE 0 END)::numeric(12,4) AS avg_case,
+	SUM(f.s2 + 1) AS sum_offset
+FROM fb_facts f JOIN fb_pairs p ON p.member_id = f.member_id
+WHERE p.key_id = $1 AND f.note = 'n1';
+PREPARE fb_q_alone(int) AS
+SELECT SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) AS s_case
+FROM fb_facts f JOIN fb_pairs p ON p.member_id = f.member_id
+WHERE p.key_id = $1 AND f.note = 'n1';
+PREPARE fb_q_having(int) AS
+SELECT COUNT(*) AS cnt_all, SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) AS s_case
+FROM fb_facts f JOIN fb_pairs p ON p.member_id = f.member_id
+WHERE p.key_id = $1 AND f.note = 'n1'
+HAVING SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) > 1;
+CREATE FUNCTION pg_temp.fb_check(stmt text, ref text) RETURNS TABLE (fallback text, same_rows boolean) LANGUAGE plpgsql AS $$
+DECLARE j jsonb; a text; b text;
+BEGIN
+	EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || stmt INTO j;
+	fallback := coalesce(jsonb_path_query_first(j, '$.**."Scope Fallback"') #>> '{}', 'none');
+	EXECUTE 'CREATE TEMP TABLE r_on AS ' || stmt;
+	SELECT md5(string_agg(t::text, '|' ORDER BY t::text)) INTO a FROM r_on t;
+	PERFORM set_config('sift.enable_agg', 'off', false);
+	EXECUTE 'SELECT md5(string_agg(t::text, ''|'' ORDER BY t::text)) FROM (' || ref || ') t' INTO b;
+	PERFORM set_config('sift.enable_agg', 'on', false);
+	DROP TABLE r_on;
+	same_rows := a = b;
+	RETURN NEXT;
+END $$;
+SELECT 'all' AS q, * FROM pg_temp.fb_check(
+	'EXECUTE fb_q_all(1)',
+	'SELECT SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END), SUM(CASE WHEN f.v > 5 THEN 1 ELSE 0 END), COUNT(*), COUNT(CASE WHEN f.v > 10 THEN 1 END), COUNT(CASE WHEN f.v > 10 THEN f.v END), SUM(CASE WHEN f.v > 10 THEN f.v ELSE 0 END), SUM(CASE WHEN f.v > 10 THEN f.v ELSE NULL END), AVG(CASE WHEN f.v > 10 THEN f.v ELSE 0 END)::numeric(12,4), SUM(f.s2 + 1) FROM fb_facts f JOIN fb_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.note = ''n1''')
+UNION ALL
+SELECT 'alone', * FROM pg_temp.fb_check(
+	'EXECUTE fb_q_alone(1)',
+	'SELECT SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) FROM fb_facts f JOIN fb_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.note = ''n1''')
+UNION ALL
+SELECT 'having', * FROM pg_temp.fb_check(
+	'EXECUTE fb_q_having(1)',
+	'SELECT COUNT(*), SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) FROM fb_facts f JOIN fb_pairs p ON p.member_id = f.member_id WHERE p.key_id = 1 AND f.note = ''n1'' HAVING SUM(CASE WHEN f.v > 10 THEN 1 ELSE 0 END) > 1')
+ORDER BY q;
+   q    |         fallback          | same_rows 
+--------+---------------------------+-----------
+ all    | join is cheaper for 1 key | t
+ alone  | join is cheaper for 1 key | t
+ having | join is cheaper for 1 key | t
+(3 rows)
+
+EXECUTE fb_q_all(1);
+ s_case_1_0 | s_case_gt5 | cnt_all | c_case_const | c_case_col | s_case_col_0 | s_case_col_null | avg_case | sum_offset 
+------------+------------+---------+--------------+------------+--------------+-----------------+----------+------------
+          2 |          4 |       8 |            2 |          2 |           30 |              30 |   3.7500 |         30
+(1 row)
+
+EXECUTE fb_q_alone(1);
+ s_case 
+--------
+      2
+(1 row)
+
+EXECUTE fb_q_having(1);
+ cnt_all | s_case 
+---------+--------
+       8 |      2
+(1 row)
+
+DEALLOCATE ALL;
+RESET plan_cache_mode;
+DROP TABLE fb_facts, fb_pairs;

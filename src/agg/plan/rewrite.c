@@ -110,8 +110,8 @@ collapsed(const Aggref *a, const Var *x, int64 delta)
 	sum->aggfnoid = F_SUM_INT2;
 	sum->aggargtypes = list_make1_oid(INT2OID);
 	sum->args = sift_agg_arg_list((Expr *) copyObject(x));
-	sum->aggno = sum->aggtransno = 0;
-	cnt->aggno = cnt->aggtransno = 1;
+	sum->aggno = sum->aggtransno = -1;
+	cnt->aggno = cnt->aggtransno = -1;
 	cnt->aggfnoid = F_COUNT_ANY;
 	cnt->aggtype = INT8OID;
 	cnt->aggtranstype = INT8OID;

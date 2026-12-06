@@ -137,6 +137,44 @@ sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra)
 	return tlist;
 }
 
+static bool
+renumber_aggs_walker(Node *n, List **seen)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Aggref))
+	{
+		Aggref	   *a = (Aggref *) n;
+
+		if (a->agglevelsup == 0)
+		{
+			Aggref		key = *a;
+			int			idx = -1;
+
+			key.aggno = key.aggtransno = -1;
+			foreach_ptr(Aggref, s, *seen)
+			{
+				if (equal(&key, s))
+				{
+					idx = foreach_current_index(s);
+					break;
+				}
+			}
+			if (idx < 0)
+			{
+				Aggref	   *stored = palloc(sizeof(Aggref));
+
+				*stored = key;
+				idx = list_length(*seen);
+				*seen = lappend(*seen, stored);
+			}
+			a->aggno = a->aggtransno = idx;
+		}
+		return false;
+	}
+	return expression_tree_walker(n, renumber_aggs_walker, seen);
+}
+
 Path *
 sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups)
 {
@@ -144,10 +182,16 @@ sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 	const bool	hashed = root->processed_groupClause != NIL && root->numOrderedAggs == 0 && grouping_is_hashable(root->processed_groupClause);
 	AggStrategy strategy = hashed ? AGG_HASHED : root->parse->groupClause != NIL ? AGG_SORTED : AGG_PLAIN;
 	Path	   *in = input_rel->cheapest_total_path;
+	PathTarget *agg_target = copy_pathtarget(target);
+	List	   *agg_having = copyObject(having);
+	List	   *seen = NIL;
 
+	agg_target->exprs = copyObject(target->exprs);
+	renumber_aggs_walker((Node *) agg_target->exprs, &seen);
+	renumber_aggs_walker((Node *) agg_having, &seen);
 	if (!hashed && !pathkeys_contained_in(root->group_pathkeys, in->pathkeys))
 		in = (Path *) create_sort_path(root, input_rel, in, root->group_pathkeys, -1.0);
 	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
-	set_pathtarget_cost_width(root, target);
-	return (Path *) create_agg_path(root, out, in, target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, having, &costs, groups);
+	set_pathtarget_cost_width(root, agg_target);
+	return (Path *) create_agg_path(root, out, in, agg_target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, agg_having, &costs, groups);
 }

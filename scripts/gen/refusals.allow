@@ -179,7 +179,7 @@ unnest/plan.c: sift_agg_unnest_matches_native sift_agg_unnest_where table_rows_o
 unnest/table_elems.c: seed_declared sift_agg_table_elems_seed # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 unnest/unnest.c: sift_unnest_float_int # a cell of a leaf the cast cannot give: false sends its row to the heap, no arm of the planner is given up
 vexpr.c: sift_agg_cmp_op_of sift_agg_vec_type text_const # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-plan/path_build.c: sift_agg_collect_params # the expression walker always visits the rest of the tree
+plan/path_build.c: renumber_aggs_walker sift_agg_collect_params # expression walkers always visit the rest of the tree
 win/carry.c: sift_win_carry_take sift_win_carry_type_ok # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 win/datebin.c: sift_numavg_exact vec_i64 winx_flush winx_row # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 win/func.c: kind_of lag_value sift_agg_win_func_spec sift_agg_win_order_free # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal

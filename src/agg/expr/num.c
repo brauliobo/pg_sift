@@ -556,6 +556,7 @@ count_star_of(const Aggref *a)
 	c->args = NIL;
 	c->aggargtypes = NIL;
 	c->aggtype = c->aggtranstype = INT8OID;
+	c->aggno = c->aggtransno = -1;
 	return c;
 }
 
@@ -565,6 +566,7 @@ filtered(const Aggref *a, const CaseAgg *ca, bool count_star)
 	Aggref	   *f = count_star ? count_star_of(a) : copyObject((Aggref *) a);
 
 	f->aggfilter = copyObject(ca->cond);
+	f->aggno = f->aggtransno = -1;
 	if (!count_star)
 	{
 		f->args = list_make1(makeTargetEntry(copyObject(ca->val), 1, NULL, false));
@@ -596,6 +598,7 @@ sift_vn_filter_to_case(const Aggref *a)
 	ce->defresult = (Expr *) makeNullConst(ce->casetype, exprTypmod((Node *) val), ce->casecollid);
 	linitial_node(TargetEntry, c->args)->expr = (Expr *) ce;
 	c->aggfilter = NULL;
+	c->aggno = c->aggtransno = -1;
 	return c;
 }
 
