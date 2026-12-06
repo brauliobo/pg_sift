@@ -66,7 +66,11 @@ extern bool sift_f2_scope_prebuildable(Relation rel);
 extern bool sift_f2_scope_validate(Relation heap, Relation rel);
 /* A refresh asked of the maintenance queue when a summary is due (P2) or urgent (P1); false when the queue is not there */
 extern bool sift_f2_scope_request_refresh(Relation rel);
+/* True when any active scope summary on rel names a part generation no longer present in the manifest */
+extern bool sift_f2_scope_retired_named(Relation rel);
 
+/* Releases summaries built in refs[0..nrefs-1] that were never committed, ignoring secondary errors */
+extern void sift_f2s_release_made_quiet(Relation rel, const SiftManifestScopeRef *refs, int nrefs);
 /* After a compaction, an insert or an edit of the pairs: the summaries that no longer describe the parts or the pairs are built again; the number of them. A table the summary of whose scope cannot be built now (no journal of its pairs, a column delta, a part of another schema) is left as it is */
 extern int	sift_f2_scope_refresh(Relation rel);
 

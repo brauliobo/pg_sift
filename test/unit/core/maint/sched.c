@@ -940,6 +940,25 @@ test_rel_hold(void)
 	SIFT_CHECK(m->rel_holds_active == 0);
 }
 
+static void
+test_rel_has_other(void)
+{
+	SiftMaintClaim c = {0};
+	SiftMaintReq r1 = {.db = 5, .rel = 200, .kind = SIFT_MK_COMPACT_PART, .tier = SIFT_TIER_P1, .part_id = 1};
+	SiftMaintReq r2 = {.db = 5, .rel = 200, .kind = SIFT_MK_COMPACT_PART, .tier = SIFT_TIER_P1, .part_id = 2};
+
+	fresh(4);
+	SIFT_CHECK(!sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, 1));
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r1) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, c.part_id));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(!sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, c.part_id));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
@@ -968,6 +987,7 @@ main(void)
 	test_l0_backoff_and_watchdog();
 	test_defer_wake_and_covered();
 	test_rel_hold();
+	test_rel_has_other();
 #ifndef __SANITIZE_THREAD__
 	/* the read of covered() races the writer by design (a seqlock): ThreadSanitizer reports every one */
 	test_probe_while_freed();

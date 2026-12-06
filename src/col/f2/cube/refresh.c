@@ -661,7 +661,7 @@ prepare_part_swap(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, Sift
 
 static void
 finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftScopeBuildSpec *spec,
-					 SiftScopePairMap *pm, const SiftScopePartSwap *swap, const int64 *keys, uint32 nkeys,
+					 SiftScopePairMap *pm, const SiftScopePartSwap *swap, int64 *keys, uint32 nkeys,
 					 const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats)
 {
 	uint32	   *pass;
@@ -687,6 +687,10 @@ finish_part_swap_job(SiftRefreshJob *job, const SiftScopeMeta *old, const SiftSc
 	pfree(job->parts);
 	if (job->changed != NULL)
 		pfree(job->changed);
+	if (spec->dirty_keys_out != NULL)
+		*spec->dirty_keys_out = keys, *spec->ndirty_keys_out = nkeys;
+	else
+		pfree(keys);
 }
 
 /* The plan of a key whose nodes that hold a retired granule go and that takes the new granules; false when there is nothing to do for it */
@@ -790,7 +794,6 @@ sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spe
 	pfree(touched);
 	pfree(retired);
 	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
-	pfree(keys);
 }
 
 /* ---------------------------------------------------------------------------
@@ -890,7 +893,6 @@ sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *
 	pfree(retired);
 	sift_refresh_job_changed(&job, dirty, ndirty);
 	finish_part_swap_job(&job, old, spec, pm, swap, keys, nkeys, src, out, stats);
-	pfree(keys);
 }
 
 /* ---------------------------------------------------------------------------

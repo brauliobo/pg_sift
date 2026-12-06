@@ -248,9 +248,14 @@ typedef struct SiftFsmQuarantinePeek
 
 extern SiftFsmQuarantinePeek sift_fsm_quarantine_peek(Relation rel);
 
+#define SIFT_FSM_PIN_BACKPRESSURE_PCT	30
+#define SIFT_FSM_PIN_MIN_BLOCKS			32
+
 /* O(1) counts from Block 1 (SIFT_FSM_BLKNO) without walking or sorting the free lists */
 extern SiftFsmStats sift_fsm_stats_fast(Relation rel);
 extern uint64 sift_fsm_reusable_blocks(Relation rel);
+/* True when quarantine holds >= SIFT_FSM_PIN_MIN_BLOCKS and >= 30% of live blocks after attempting reclaim */
+extern bool sift_fsm_quarantine_backpressure(Relation rel);
 
 /*
  * The free run at the end of the file given back: the matured extents are reclaimed (under the lock of the cut, the quarantined ones too: no reader of an older manifest can be there), and when at least SIFT_TAIL_SHRINK_FREE_PCT of the blocks are free (and at least

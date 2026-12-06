@@ -648,6 +648,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	volatile bool changed = false;
 	volatile bool any_rewritten = false;
 
+	(void) sift_fsm_reclaim(rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{

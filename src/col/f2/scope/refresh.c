@@ -184,12 +184,14 @@ sorted_members(int64 *v, uint32 n)
 
 /* The summary after a compaction, pair edits, or both at once: each takes the one pass that rebuilds only the nodes it touches */
 static bool *
-refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftF2PartDiff *diff, const SiftConnKeys *changed, const SiftScopeGranSource *src, StringInfo out)
+refresh_object(const SiftScopeMeta *old, SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftF2PartDiff *diff, const SiftConnKeys *changed, const SiftScopeGranSource *src, StringInfo out)
 {
 	SiftScopePartSwap swap = {.old_gens = diff->retired,.nold = diff->nretired,.added = diff->added,.nadded = diff->nadded};
 	SiftScopeDirty *dirty = NULL;
 	const bool	parts = diff->nretired > 0 || diff->nadded > 0;
 	uint32		nd = 0;
+	int64	   *part_keys = NULL;
+	uint32		npart_keys = 0;
 	bool	   *chunk_dirty = NULL;
 
 	if (changed->n > 0)
@@ -199,36 +201,8 @@ refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftSco
 		nd = sift_scope_dirty_fast(old, pm, members, sorted_members(members, changed->n), &dirty);
 		pfree(members);
 	}
-	if (!parts && old->chunk_reader != NULL)
-	{
-		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
-
-		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
-		for (uint16 c = 0; c < ocr->hdr.nchunks; c++)
-		{
-			const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
-
-			if (ch->key_count == 0 || nd == 0)
-				continue;
-			/* dirty[] is ascending by key; binary search for first key >= ch->key_lo */
-			{
-				uint32		lo = 0,
-							hi = nd;
-
-				while (lo < hi)
-				{
-					uint32		mid = lo + (hi - lo) / 2;
-
-					if (dirty[mid].key < ch->key_lo)
-						lo = mid + 1;
-					else
-						hi = mid;
-				}
-				if (lo < nd && dirty[lo].key <= ch->key_hi)
-					chunk_dirty[c] = true;
-			}
-		}
-	}
+	spec->dirty_keys_out = parts ? &part_keys : NULL;
+	spec->ndirty_keys_out = parts ? &npart_keys : NULL;
 	if (parts && nd > 0)
 	{
 		sift_scope_refresh_combined(old, spec, pm, &swap, dirty, nd, src, out, SIFT_SCOPE_BUILD_STATS);
@@ -247,6 +221,36 @@ refresh_object(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftSco
 		sift_f2_scope_refreshes.dirty++;
 		SIFT_SCOPE_NOTE("dirty", true);
 	}
+	if (old->chunk_reader != NULL && (!parts || part_keys != NULL))
+	{
+		const ScopeChunkReader *ocr = (const ScopeChunkReader *) old->chunk_reader;
+		const uint32 nkeys = parts ? npart_keys : nd;
+
+		chunk_dirty = palloc0(sizeof(bool) * Max(ocr->hdr.nchunks, 1));
+		for (uint16 c = 0; c < ocr->hdr.nchunks && nkeys > 0; c++)
+		{
+			const ScopeKeyRangeChunk *ch = &ocr->chunks[c];
+			uint32		lo = 0,
+						hi = nkeys;
+
+			if (ch->key_count == 0)
+				continue;
+			while (lo < hi)
+			{
+				uint32		mid = lo + (hi - lo) / 2;
+				int64		k = parts ? part_keys[mid] : dirty[mid].key;
+
+				if (k < ch->key_lo)
+					lo = mid + 1;
+				else
+					hi = mid;
+			}
+			if (lo < nkeys && (parts ? part_keys[lo] : dirty[lo].key) <= ch->key_hi)
+				chunk_dirty[c] = true;
+		}
+	}
+	if (part_keys != NULL)
+		pfree(part_keys);
 	return chunk_dirty;
 }
 
@@ -512,6 +516,7 @@ sift_f2_scope_refresh(Relation rel)
 		volatile bool applied;
 
 		CHECK_FOR_INTERRUPTS();
+		(void) sift_fsm_reclaim(rel);
 		sift_horizon_vacuum_read_begin(rel);
 		PG_TRY();
 		{
@@ -554,7 +559,9 @@ sift_f2_scope_refresh(Relation rel)
 		PG_CATCH();
 		{
 			refresh_read_end(rel, snap);
-			sift_fsm_note_orphans(&rel->rd_locator);
+			HOLD_INTERRUPTS();
+			sift_f2s_release_made_quiet(rel, news, nbuilt);
+			RESUME_INTERRUPTS();
 			PG_RE_THROW();
 		}
 		PG_END_TRY();
@@ -572,7 +579,9 @@ sift_f2_scope_refresh(Relation rel)
 		}
 		PG_CATCH();
 		{
-			sift_fsm_note_orphans(&rel->rd_locator);
+			HOLD_INTERRUPTS();
+			sift_f2s_release_made_quiet(rel, news, nnews);
+			RESUME_INTERRUPTS();
 			PG_RE_THROW();
 		}
 		PG_END_TRY();
@@ -605,24 +614,31 @@ pair_edits(Relation rel, int ord, const SiftScopeMeta *m, Snapshot snap)
 	return changed.n;
 }
 
-/* The request of a refresh after a compaction or a flush: none while every summary waits (sift_f2s_due), at the tier the most pressing one asks for; false when the queue is not there */
-bool
-sift_f2_scope_request_refresh(Relation rel)
+/* Inspect every active summary in one manifest scan: whether a refresh is requested and whether any summary names a retired part */
+static bool
+scope_check_due(Relation rel, bool enqueue, bool *retired_out)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope refresh due"),
-				old = MemoryContextSwitchTo(cx);
-	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
+	MemoryContext cx;
+	MemoryContext old;
+	Snapshot	snap = NULL;
 	volatile SiftScopeDue due = SIFT_SCOPE_FRESH;
+	volatile bool retired = false;
 	bool		ok = true;
 
+	if (nscope == 0)
+		return enqueue;
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope refresh due");
+	old = MemoryContextSwitchTo(cx);
+	if (enqueue)
+		snap = RegisterSnapshot(GetLatestSnapshot());
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
 		SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 
-		for (int s = 0; s < nscope && due != SIFT_SCOPE_URGENT; s++)
+		for (int s = 0; s < nscope && (!enqueue || due != SIFT_SCOPE_URGENT || !retired); s++)
 		{
 			SiftScopeMeta m;
 			SiftF2PartDiff d;
@@ -632,22 +648,43 @@ sift_f2_scope_request_refresh(Relation rel)
 			if (!sift_f2s_object(rel, s, &m, SIFT_SMETA_OPEN_LAZY_TOPK))
 			{
 				due = SIFT_SCOPE_URGENT;
-				break;
+				continue;
 			}
 			sift_f2s_diff_parts(rel, &m, &mr, &d);
-			due = Max(due, sift_f2s_due(&d, pair_edits(rel, s, &m, snap)));
+			retired |= d.nretired > 0;
+			if (enqueue)
+				due = Max(due, sift_f2s_due(&d, pair_edits(rel, s, &m, snap)));
 			sift_scope_meta_close(&m);
 		}
 	}
 	PG_FINALLY();
 	{
-		UnregisterSnapshot(snap);
+		if (snap != NULL)
+			UnregisterSnapshot(snap);
 		sift_horizon_vacuum_read_end(rel);
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(cx);
 	}
 	PG_END_TRY();
-	if (due != SIFT_SCOPE_FRESH)
+	if (retired_out != NULL)
+		*retired_out = retired;
+	if (enqueue && due != SIFT_SCOPE_FRESH)
 		ok = sift_f2_maint_request_tier(rel, SIFT_MK_SCOPE_REFRESH, due == SIFT_SCOPE_URGENT ? SIFT_TIER_P1 : SIFT_TIER_P2, 0);
 	return ok;
+}
+
+/* The request of a refresh after a compaction or a flush: none while every summary waits (sift_f2s_due), at the tier the most pressing one asks for; false when the queue is not there */
+bool
+sift_f2_scope_request_refresh(Relation rel)
+{
+	return scope_check_due(rel, true, NULL);
+}
+
+bool
+sift_f2_scope_retired_named(Relation rel)
+{
+	bool		retired = false;
+
+	(void) scope_check_due(rel, false, &retired);
+	return retired;
 }

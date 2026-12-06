@@ -244,13 +244,23 @@ claimed_wanted(const SiftPartitionEntry *e, void *claim)
 
 /* What a compaction that wrote leaves to do: the scope summaries when a refresh is due, the neighbours that are small now and the file that ended shorter */
 static void
-chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed)
+chain_after_compaction(Relation rel, int npartitions, bool scope_refreshed, bool backpressure)
 {
-	if (npartitions > 1 || sift_proj_relation_has(rel))
+	BlockNumber hw;
+	BlockNumber nblocks;
+	uint64		reclaimable;
+
+	if ((npartitions > 1 || sift_proj_relation_has(rel)) && !backpressure)
 		(void) sift_f2_maint_request(rel, SIFT_MK_MERGE_PART, 0);
 	if (sift_f2_scoped(rel) && !scope_refreshed)
 		(void) sift_f2_scope_request_refresh(rel);
-	(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
+	hw = sift_col_meta_read(rel).high_water;
+	nblocks = RelationGetNumberOfBlocks(rel);
+	reclaimable = sift_fsm_reusable_blocks(rel) + (nblocks > hw ? nblocks - hw : 0);
+	if (!backpressure && hw > 0 && reclaimable >= SIFT_TAIL_SHRINK_MIN_BLOCKS && reclaimable * 100 >= (uint64) hw * 15)
+		(void) maint_request_opts(rel, SIFT_MK_TAIL_SHRINK, SIFT_TIER_P1, 5000, 0, true);
+	else
+		(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
 
 /* The step that must come again (the budget or the pacer stopped it) before the one that waits for a quieter moment, before the one that is done */
@@ -266,13 +276,16 @@ later_of(SiftMaintStep a, SiftMaintStep b)
 
 /* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote or dropped parts, and seals only that one, so that one snapshot never holds the xmin horizon over all of them */
 static SiftMaintStep
-compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress)
+compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, const SiftManifestRead *mr, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure)
 {
 	const bool	scoped = sift_f2_scoped(rel);
 	bool		refreshed = false;
 	SiftMaintStep r = SIFT_MSTEP_DONE;
 	uint64		sealed = claim->part_id;
 
+	if (backpressure && claim->tier >= SIFT_TIER_P2)
+		return SIFT_MSTEP_DEFERRED;
+	(void) sift_fsm_reclaim(rel);
 	if (scoped)
 		sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
@@ -289,7 +302,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 					r = later_of(r, SIFT_MSTEP_DEFERRED);
 					continue;
 				}
-				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, &here));
+				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, &here));
 				*progress |= here;
 				if (claim->part_id == 0 && (*written > before || here))
 				{
@@ -301,12 +314,13 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		if (*written > 0 || *progress)
 		{
 			sift_f2_vac_seal_parts(rel, horizon, sealed);
-			if (scoped)
+			if (scoped && r != SIFT_MSTEP_MORE && !backpressure &&
+				!sift_maint_rel_has_other(sift_maint_table(), MyDatabaseId, RelationGetRelid(rel), SIFT_MK_COMPACT_PART, claim->part_id) &&
+				sift_f2_scope_retired_named(rel))
 			{
 				(void) sift_f2_scope_refresh(rel);
 				refreshed = true;
 			}
-			chain_after_compaction(rel, mr->n, refreshed);
 		}
 	}
 	PG_FINALLY();
@@ -318,6 +332,11 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		}
 	}
 	PG_END_TRY();
+	if (*written > 0 || *progress)
+	{
+		(void) sift_fsm_reclaim(rel);
+		chain_after_compaction(rel, mr->n, refreshed, backpressure);
+	}
 	return r;
 }
 
@@ -380,19 +399,29 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
 				break;
 			case SIFT_MK_COMPACT_PART:
-				r = compact_part_step(rel, spec, claim, &mr, horizon, cut, cx, &written, &progress);
+				r = compact_part_step(rel, spec, claim, &mr, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel));
 				break;
 			case SIFT_MK_MERGE_PART:
+				if (sift_fsm_quarantine_backpressure(rel))
+				{
+					r = SIFT_MSTEP_DEFERRED;
+					break;
+				}
 				(void) sift_compact_merge_neighbours(rel);
 				sift_f2_vac_refresh_projections(rel);
 				(void) sift_compact_pack_tails(rel);
 				break;
 			case SIFT_MK_SCOPE_REFRESH:
+				if (sift_fsm_quarantine_backpressure(rel))
+				{
+					r = SIFT_MSTEP_DEFERRED;
+					break;
+				}
 				if (sift_f2_scope_refresh(rel) > 0)
 					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 				break;
 			case SIFT_MK_TAIL_SHRINK:
-				if (sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P3, RelationGetRelid(rel)))
+				if (sift_worker_paced() && sift_pacer_defer(claim->tier, RelationGetRelid(rel)))
 				{
 					r = SIFT_MSTEP_DEFERRED;
 					break;

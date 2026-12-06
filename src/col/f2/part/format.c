@@ -17,6 +17,7 @@
 #include "col/f2/tier/tier.h"
 #include "core/hash.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 
 #define PHDR(p)		((SiftPartHeaderData *) SiftPageGetData(p))
 
@@ -297,8 +298,8 @@ part_abandon(Relation rel, const SiftPartIn *in, const SiftExtent *ext, int n, B
 }
 
 /* The extents of a stream of npages pages: those of the preferred run first (*taken of them), then from the allocator, a bulk run of the tail when it may (*pre_extended); how many */
-static int
-part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext, int *taken, bool *pre_extended)
+static void
+part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, SiftExtent *ext, volatile int *next_out, volatile int *taken, volatile bool *pre_extended)
 {
 	uint64		remaining = npages;
 	int			next = 0;
@@ -308,6 +309,7 @@ part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, Sift
 		uint64		want = remaining;
 
 		next += sift_part_take_preferred(rel, &want, chunk, ext + next);
+		*next_out = next;
 		remaining = want;
 	}
 	*taken = next;
@@ -320,9 +322,43 @@ part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, Sift
 			sift_fsm_alloc_bulk_extent(rel, (uint32) want, &ext[next++], NULL);
 		else
 			next += sift_fsm_alloc_stream(rel, want, ext + next, (int) (npages + 1) - next);
+		*next_out = next;
 		remaining -= want;
 	}
-	return next;
+}
+
+static void
+part_abandon_quiet(Relation rel, const SiftPartIn *in, const SiftExtent *ext, int n, BlockNumber extlist, int nlisted, BlockNumber hdr_blk)
+{
+	SIFT_PG_TRY_QUIET();
+	{
+		if (n > 0 || extlist != InvalidBlockNumber)
+		{
+			BlockNumber *pages = NULL;
+			int			npages = 0;
+			SiftExtent *back;
+
+			if (extlist != InvalidBlockNumber)
+				(void) sift_extlist_read(rel, extlist, in->part_gen, in->part_id, nlisted, &pages, &npages);
+			back = palloc(Max(n + npages + 1, 1) * sizeof(SiftExtent));
+			if (n > 0)
+				memcpy(back, ext, n * sizeof(SiftExtent));
+			for (int i = 0; i < npages; i++)
+				back[n + i] = (SiftExtent) {pages[i], 1};
+			if (hdr_blk != InvalidBlockNumber)
+				back[n + npages++] = (SiftExtent) {hdr_blk, 1};
+			if (n + npages > 0)
+				sift_fsm_release(rel, back, n + npages, InvalidFullTransactionId);
+		}
+		else if (hdr_blk != InvalidBlockNumber)
+			sift_fsm_release(rel, &(SiftExtent) {hdr_blk, 1}, 1, InvalidFullTransactionId);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
 }
 
 SiftPartDesc
@@ -333,11 +369,14 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	SiftSecDirEntry *dir = palloc0(Max(nsec, 1) * sizeof(SiftSecDirEntry));
 	uint64		stream_bytes = 0, npages;
 	uint32		inline_bytes = 0, ninline, fixed;
-	bool		inline_stream, pre_extended = false;
+	bool		inline_stream;
+	volatile bool pre_extended = false;
 	SiftExtent *ext;
-	int			next = 0, taken;
+	volatile int next = 0,
+				taken = 0;
 	uint64		chunk = in->max_extent_blocks > 0 ? in->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
-	BlockNumber extlist = InvalidBlockNumber, hdr_blk;
+	volatile BlockNumber extlist = InvalidBlockNumber,
+				hdr_blk = InvalidBlockNumber;
 	MemoryContext cx;
 
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
@@ -374,10 +413,10 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	npages = SIFT_PAYLOAD_PAGES(stream_bytes);
 	ext = palloc((npages + 1) * sizeof(SiftExtent));
 	ninline = Min((SIFT_PAGE_PAYLOAD - fixed - inline_bytes) / sizeof(SiftExtent), in->inline_extent_cap >= 0 ? (uint32) in->inline_extent_cap : UINT32_MAX);
-	/* until the header names them, the extents taken are named by nothing: an error leaves them to the sweep of the next VACUUM */
+	/* until the header names them, the extents taken are named by nothing: release them quietly on error before committing */
 	PG_TRY();
 	{
-		next = part_alloc(rel, in, npages, chunk, ext, &taken, &pre_extended);
+		part_alloc(rel, in, npages, chunk, ext, &next, &taken, &pre_extended);
 		ninline = Min(ninline, (uint32) next);
 		if ((int) ninline < next)
 			extlist = sift_extlist_write(rel, in->part_gen, in->part_id, ext + ninline, next - ninline);
@@ -385,7 +424,9 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
+		HOLD_INTERRUPTS();
+		part_abandon_quiet(rel, in, ext + taken, next - taken, extlist, next - (int) ninline, hdr_blk);
+		RESUME_INTERRUPTS();
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

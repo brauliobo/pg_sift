@@ -24,6 +24,7 @@
 #include "core/maint/pacer.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 #include "core/tempfile.h"
 
 #include "col/f2/scope/build_int.h"
@@ -662,6 +663,23 @@ release_made(Relation rel, const SiftManifestScopeRef *refs, int nrefs)
 		pfree(made);
 }
 
+void
+sift_f2s_release_made_quiet(Relation rel, const SiftManifestScopeRef *refs, int nrefs)
+{
+	if (refs == NULL || nrefs <= 0)
+		return;
+	SIFT_PG_TRY_QUIET();
+	{
+		release_made(rel, refs, nrefs);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
+}
+
 /* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */
 bool
 sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftManifestScopeRef *expect, int nrefs)
@@ -699,7 +717,9 @@ sift_f2s_commit_scopes_cas(Relation rel, SiftManifestScopeRef *refs, const SiftM
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
+		HOLD_INTERRUPTS();
+		sift_f2s_release_made_quiet(rel, refs, nrefs);
+		RESUME_INTERRUPTS();
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
@@ -735,8 +755,8 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 	SiftManifestRead mr = sift_f2_settled_manifest(rel, &store->spec);
 	Snapshot	snap = RegisterSnapshot(GetLatestSnapshot());
 	SiftManifestScopeRef *refs = palloc(nscope * sizeof(SiftManifestScopeRef));
-	int			nrefs = 0;
-	bool		replaced;
+	volatile int nrefs = 0;
+	bool		replaced = false;
 
 	PG_TRY();
 	{
@@ -749,13 +769,16 @@ build_all(Relation heap, Relation rel, ScopeBuilder one, uint8 flags, const Sift
 			sift_f2s_cfg(rel, store, s, &sc);
 			sc.run = run;
 			refs[nrefs] = sift_f2s_build_scratch(one, heap, rel, store, &sc, &mr, snap);
-			refs[nrefs++].flags = flags;
+			refs[nrefs].flags = flags;
+			nrefs++;
 		}
 		replaced = sift_f2s_commit_scopes(rel, refs, nrefs);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
+		HOLD_INTERRUPTS();
+		sift_f2s_release_made_quiet(rel, refs, nrefs);
+		RESUME_INTERRUPTS();
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

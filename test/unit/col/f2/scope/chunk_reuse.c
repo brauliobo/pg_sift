@@ -581,11 +581,133 @@ run_grow_from_one_chunk(void)
 	pfree(raw1.data);
 }
 
+/* Refreshing 1 retired part out of 200 keys with dirty_keys_out reuses >= 90% of chunks verbatim */
+static void
+run_part_swap_reuse(void)
+{
+	CrWorld		w;
+	SiftScopeMemberKey *pairs;
+	SiftScopePairMap *pm;
+	SiftScopeBuildSpec spec = {0};
+	SiftScopeGranSource src;
+	StringInfoData raw1,
+				raw2,
+				packed1,
+				packed2;
+	SiftScopeWrite pw1,
+				pw2;
+	SiftScopeSection sraw1,
+				sraw2;
+	MockPart	mp1 = {0},
+				mp2 = {0};
+	RelationData dummy_rel = {0};
+	SiftScopeMeta m1,
+				m2;
+	ScopeChunkReader *old_ctree;
+	bool	   *chunk_dirty;
+	int64	   *part_keys = NULL;
+	uint32		npart_keys = 0;
+	uint64		full_comp_bytes,
+				refresh_comp_bytes;
+	double		reused_ratio;
+	uint64		retired_gen = 1;
+	SiftScopeNewPart added_part = {2, 1};
+	SiftScopePartSwap swap = {.old_gens = &retired_gen, .nold = 1, .added = &added_part, .nadded = 1};
+
+	build_cr_world(&w, CR_NKEYS);
+	/* Add 1 extra granule (copy of granule 0) at index CR_NKEYS for the replacement part */
+	w.grans = realloc(w.grans, (CR_NKEYS + 1) * sizeof(*w.grans));
+	w.grans[CR_NKEYS] = w.grans[0];
+	w.grans[CR_NKEYS].entities = malloc(w.grans[0].n * sizeof(int64));
+	w.grans[CR_NKEYS].dates = malloc(w.grans[0].n * sizeof(int64));
+	w.grans[CR_NKEYS].metrics = malloc(w.grans[0].n * sizeof(int64));
+	w.grans[CR_NKEYS].dim_codes = malloc(w.grans[0].n * sizeof(int64));
+	memcpy(w.grans[CR_NKEYS].entities, w.grans[0].entities, w.grans[0].n * sizeof(int64));
+	memcpy(w.grans[CR_NKEYS].dates, w.grans[0].dates, w.grans[0].n * sizeof(int64));
+	memcpy(w.grans[CR_NKEYS].metrics, w.grans[0].metrics, w.grans[0].n * sizeof(int64));
+	memcpy(w.grans[CR_NKEYS].dim_codes, w.grans[0].dim_codes, w.grans[0].n * sizeof(int64));
+	w.ngrans = CR_NKEYS + 1;
+	pairs = palloc(sizeof(*pairs) * CR_NKEYS);
+	for (uint32 i = 0; i < CR_NKEYS; i++)
+		pairs[i] = (SiftScopeMemberKey) {i + 1, i + 1};
+	pm = sift_spm_build(pairs, CR_NKEYS, false);
+	pfree(pairs);
+	spec.shape = w.shape;
+	spec.member_leaf = 0;
+	spec.time_leaf = 1;
+	spec.ntopk_rings = 1;
+	spec.flags = SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_ENTITY_MONTH;
+	spec.meta_epoch = 1;
+	src = (SiftScopeGranSource) {&w, cr_head, cr_cube, cr_tail, cr_rows, cr_runs};
+
+	/* Build with 2 parts: part 1 holds granule 0 (key 1), part 10 holds granules 1..199 */
+	initStringInfo(&raw1);
+	{
+		SiftScopeBuild *b = sift_scope_build_begin(&spec, pm);
+
+		sift_scope_build_add_part(b, 1, 1);
+		sift_scope_build_add_part(b, 10, CR_NKEYS - 1);
+		sift_scope_build_pass2(b, &src);
+		sift_scope_build_end(b, &raw1, NULL);
+	}
+	initStringInfo(&packed1);
+	pw1 = (SiftScopeWrite) {.append = si_append, .arg = &packed1, .write_at = si_write_at};
+	sraw1 = (SiftScopeSection) {.p = raw1.data, .len = (uint64) raw1.len};
+	g_zstd_comp_raw_bytes = 0;
+	sift_scope_ctree_pack(&sraw1, &pw1, NULL, NULL);
+	full_comp_bytes = g_zstd_comp_raw_bytes;
+	mp1.part.hdr.part_gen = 1;
+	mp1.sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed1.len};
+	mp1.data = packed1.data;
+	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &mp1.part, &m1, 0));
+	old_ctree = (ScopeChunkReader *) m1.chunk_reader;
+
+	/* Swap only part 1 -> part 2 (same granule 0 for key 1) */
+	spec.meta_epoch = 2;
+	spec.dirty_keys_out = &part_keys;
+	spec.ndirty_keys_out = &npart_keys;
+	initStringInfo(&raw2);
+	sift_scope_refresh_parts(&m1, &spec, pm, &swap, &src, &raw2, NULL);
+	SIFT_CHECK(part_keys != NULL && npart_keys == 1 && part_keys[0] == 1);
+
+	chunk_dirty = palloc0(sizeof(bool) * old_ctree->hdr.nchunks);
+	for (uint16 c = 0; c < old_ctree->hdr.nchunks; c++)
+		if (old_ctree->chunks[c].key_count > 0 && part_keys[0] >= old_ctree->chunks[c].key_lo && part_keys[0] <= old_ctree->chunks[c].key_hi)
+			chunk_dirty[c] = true;
+
+	initStringInfo(&packed2);
+	pw2 = (SiftScopeWrite) {.append = si_append, .arg = &packed2, .write_at = si_write_at};
+	sraw2 = (SiftScopeSection) {.p = raw2.data, .len = (uint64) raw2.len};
+	g_zstd_comp_raw_bytes = 0;
+	sift_scope_ctree_pack(&sraw2, &pw2, old_ctree, chunk_dirty);
+	refresh_comp_bytes = g_zstd_comp_raw_bytes;
+	reused_ratio = full_comp_bytes > 0 ? 1.0 - ((double) refresh_comp_bytes / (double) full_comp_bytes) : 0.0;
+	SIFT_CHECKF(reused_ratio >= 0.90, "part-swap refresh only reused %.1f%% (want >= 90.0%%)", reused_ratio * 100.0);
+
+	mp2.part.hdr.part_gen = 2;
+	mp2.sec = (SiftSecDirEntry) {.tag = SEC_SCOPE_HDR, .len = (uint64) packed2.len};
+	mp2.data = packed2.data;
+	SIFT_CHECK(sift_scope_ctree_open(&dummy_rel, &mp2.part, &m2, 0));
+	SIFT_CHECK(m2.hdr.nkeys == CR_NKEYS);
+
+	pfree(part_keys);
+	pfree(chunk_dirty);
+	sift_scope_meta_close(&m2);
+	sift_scope_meta_close(&m1);
+	pfree(packed2.data);
+	pfree(raw2.data);
+	pfree(packed1.data);
+	pfree(raw1.data);
+	sift_spm_free(pm);
+	free_cr_world(&w);
+}
+
 int
 main(void)
 {
 	run_one_key_reuse(1, "touch-first-key");
 	run_one_key_reuse(100, "touch-mid-key");
 	run_grow_from_one_chunk();
+	run_part_swap_reuse();
 	return sift_check_summary();
 }

@@ -1,0 +1,639 @@
+/*
+ * test/unit/core/f2/fsm_reclaim_horizon.c - unit tests for Bug A & Bug C:
+ *   - sift_horizon_vacuum_reading_other distinguishes self-held fenced vacuum_read
+ *     from another backend's ShareLock and from reader pin (block_all)
+ *   - sift_fsm_ctx_horizon clamps horizon to self_fence when only this backend holds
+ *     fenced vacuum_read, allowing pre-begin matured extents to be reclaimed while
+ *     blocking any extent retired at or after begin
+ *   - sift_fsm_quarantine_backpressure triggers at >= 30% pinned quarantine blocks
+ *     and clears once horizon advances and reclaim runs
+ */
+#include "postgres.h"
+
+#undef printf
+#undef fprintf
+#undef snprintf
+#undef qsort
+
+#include "catalog/pg_class.h"
+#include "catalog/index.h"
+#include "storage/bufmgr.h"
+#include "storage/lock.h"
+#include "storage/proc.h"
+#include "utils/rel.h"
+#include "test/common/check.h"
+#include "test/common/pgshim.h"
+
+/* Mock PG lock manager and proc array before including horizon.c & reclaim.c */
+static FullTransactionId mock_next_xid;
+static FullTransactionId mock_oldest_xid;
+static bool mock_other_vac_read = false;
+static bool mock_self_vac_share = false;
+static bool mock_self_vac_excl = false;
+static int mock_lock_count = 0;
+
+static FormData_pg_class mock_heap_rel = {.relkind = RELKIND_RELATION};
+static FormData_pg_class mock_idx_rel = {.relkind = RELKIND_INDEX};
+static FormData_pg_index mock_index_info = {.indrelid = 100};
+static RelationData mock_heap = {.rd_rel = &mock_heap_rel};
+static RelationData mock_rel = {
+	.rd_id = 200,
+	.rd_rel = &mock_idx_rel,
+	.rd_index = &mock_index_info,
+	.rd_lockInfo = {.lockRelId = {.dbId = 1, .relId = 200}},
+	.rd_smgr = NULL
+};
+
+static PGPROC mock_proc = {0};
+PGPROC *MyProc = &mock_proc;
+
+FullTransactionId
+ReadNextFullTransactionId(void)
+{
+	return mock_next_xid;
+}
+
+TransactionId
+GetOldestNonRemovableTransactionId(Relation rel)
+{
+	(void) rel;
+	return XidFromFullTransactionId(mock_oldest_xid);
+}
+
+Relation
+RelationIdGetRelation(Oid relationId)
+{
+	(void) relationId;
+	return &mock_heap;
+}
+
+void
+RelationClose(Relation relation)
+{
+	(void) relation;
+}
+
+bool
+GlobalVisCheckRemovableFullXid(Relation rel, FullTransactionId xid)
+{
+	(void) rel;
+	return FullTransactionIdPrecedes(xid, mock_oldest_xid);
+}
+
+bool
+LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
+{
+	(void) locktag;
+	(void) sessionLock;
+	return lockmode == ShareLock ? mock_self_vac_share : mock_self_vac_excl;
+}
+
+LockAcquireResult
+LockAcquire(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock, bool dontWait)
+{
+	(void) locktag;
+	(void) sessionLock;
+	if (lockmode == ExclusiveLock)
+	{
+		if (dontWait && mock_other_vac_read)
+			return LOCKACQUIRE_NOT_AVAIL;
+		mock_self_vac_excl = true;
+		return LOCKACQUIRE_OK;
+	}
+	mock_self_vac_share = true;
+	mock_lock_count++;
+	return LOCKACQUIRE_OK;
+}
+
+bool
+LockRelease(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
+{
+	(void) locktag;
+	(void) sessionLock;
+	if (lockmode == ExclusiveLock)
+		mock_self_vac_excl = false;
+	else
+	{
+		if (mock_lock_count > 0)
+			mock_lock_count--;
+		if (mock_lock_count == 0)
+			mock_self_vac_share = false;
+	}
+	return true;
+}
+
+void
+LockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+{
+	(void) relation;
+	(void) blkno;
+	(void) LockAcquire(NULL, lockmode, false, false);
+}
+
+bool
+ConditionalLockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+{
+	(void) relation;
+	(void) blkno;
+	return LockAcquire(NULL, lockmode, false, true) == LOCKACQUIRE_OK;
+}
+
+void
+UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+{
+	(void) relation;
+	(void) blkno;
+	(void) LockRelease(NULL, lockmode, false);
+}
+
+bool
+IsInParallelMode(void)
+{
+	return false;
+}
+
+bool
+sift_maint_standby_streams(void)
+{
+	return false;
+}
+
+FullTransactionId
+sift_standby_safe_horizon(Relation rel, bool write_log)
+{
+	(void) rel;
+	(void) write_log;
+	return InvalidFullTransactionId;
+}
+
+/* Mock minimal buffer pool for reclaim.c */
+#define MOCK_NBLOCKS 256
+static PGAlignedBlock mock_pages[MOCK_NBLOCKS];
+char *BufferBlocks = (char *) mock_pages;
+int NBuffers = MOCK_NBLOCKS;
+
+void
+PageInit(Page page, Size pageSize, Size specialSize)
+{
+	PageHeader p = (PageHeader) page;
+
+	memset(p, 0, pageSize);
+	p->pd_lower = SizeOfPageHeaderData;
+	p->pd_upper = p->pd_special = (uint16) (pageSize - specialSize);
+	PageSetPageSizeAndVersion(page, pageSize, PG_PAGE_LAYOUT_VERSION);
+}
+
+Buffer
+ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum, ReadBufferMode mode, BufferAccessStrategy strategy)
+{
+	(void) reln;
+	(void) forkNum;
+	(void) mode;
+	(void) strategy;
+	if (blockNum == P_NEW)
+		return 1;
+	SIFT_CHECK(blockNum < MOCK_NBLOCKS);
+	return (Buffer) (blockNum + 1);
+}
+
+void
+LockBuffer(Buffer buffer, int mode)
+{
+	(void) buffer;
+	(void) mode;
+}
+
+void
+UnlockReleaseBuffer(Buffer buffer)
+{
+	(void) buffer;
+}
+
+BlockNumber
+BufferGetBlockNumber(Buffer buffer)
+{
+	return buffer == InvalidBuffer ? InvalidBlockNumber : (BlockNumber) (buffer - 1);
+}
+
+BlockNumber
+RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum)
+{
+	(void) relation;
+	(void) forkNum;
+	return 200;
+}
+
+bool
+sift_wal_snapshot_conflict(Relation rel, BlockNumber blk, FullTransactionId xid)
+{
+	(void) rel;
+	(void) blk;
+	(void) xid;
+	return false;
+}
+
+#include "access/generic_xlog.h"
+#include "core/horizon.c"
+#include "core/f2/fsm/fsm.c"
+#include "core/f2/fsm/reclaim.c"
+#include "core/f2/fsm/slab.c"
+#include "core/f2/fsm/chain.c"
+#include "core/f2/fsm/release_guard.c"
+
+static SMgrRelationData mock_smgr = {0};
+
+SMgrRelation
+smgropen(RelFileLocator rlocator, ProcNumber backend)
+{
+	(void) rlocator;
+	(void) backend;
+	return &mock_smgr;
+}
+
+BlockNumber
+smgrnblocks(SMgrRelation reln, ForkNumber forknum)
+{
+	(void) reln;
+	(void) forknum;
+	return 200;
+}
+
+void
+smgrpin(SMgrRelation reln)
+{
+	(void) reln;
+}
+
+bool
+ConditionalLockRelation(Relation relation, LOCKMODE lockmode)
+{
+	(void) relation;
+	(void) lockmode;
+	return true;
+}
+
+void
+UnlockRelation(Relation relation, LOCKMODE lockmode)
+{
+	(void) relation;
+	(void) lockmode;
+}
+
+TimestampTz
+GetCurrentTimestamp(void)
+{
+	return 1000000;
+}
+
+const char *
+sift_index_ident(Relation rel)
+{
+	(void) rel;
+	return "mock_idx";
+}
+
+bool
+sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
+{
+	(void) rel;
+	(void) kind;
+	(void) part_id;
+	return true;
+}
+
+void
+ReleaseBuffer(Buffer buffer)
+{
+	(void) buffer;
+}
+
+bool
+RecoveryInProgress(void)
+{
+	return false;
+}
+
+static Buffer mock_xlog_bufs[8];
+static char mock_xlog_copy[8][BLCKSZ];
+static int mock_xlog_n = 0;
+
+GenericXLogState *
+GenericXLogStart(Relation relation)
+{
+	(void) relation;
+	mock_xlog_n = 0;
+	return (GenericXLogState *) (uintptr_t) 1;
+}
+
+Page
+GenericXLogRegisterBuffer(GenericXLogState *state, Buffer buffer, int flags)
+{
+	int			i = mock_xlog_n++;
+
+	(void) state;
+	(void) flags;
+	SIFT_CHECK(i < 8);
+	mock_xlog_bufs[i] = buffer;
+	memcpy(mock_xlog_copy[i], BufferGetPage(buffer), BLCKSZ);
+	return mock_xlog_copy[i];
+}
+
+XLogRecPtr
+GenericXLogFinish(GenericXLogState *state)
+{
+	(void) state;
+	for (int i = 0; i < mock_xlog_n; i++)
+		memcpy(BufferGetPage(mock_xlog_bufs[i]), mock_xlog_copy[i], BLCKSZ);
+	mock_xlog_n = 0;
+	return 1;
+}
+
+void
+GenericXLogAbort(GenericXLogState *state)
+{
+	(void) state;
+	mock_xlog_n = 0;
+}
+
+Buffer
+sift_col_meta_lock(Relation rel, int mode)
+{
+	(void) rel;
+	(void) mode;
+	return (Buffer) 1;
+}
+
+uint64
+sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
+{
+	uint64		total = 0;
+
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		total += (uint64) m->class_free_extents[k] * SIFT_FSM_CLASS_BLOCKS(k);
+	return total;
+}
+
+bool
+sift_xid_unassignable(void)
+{
+	return false;
+}
+
+bool
+sift_fsm_meta_move_active(Relation rel)
+{
+	(void) rel;
+	return false;
+}
+
+bool
+sift_lease_page_room(const RelFileLocator *loc, bool *lost)
+{
+	(void) loc;
+	if (lost)
+		*lost = false;
+	return false;
+}
+
+int
+sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages)
+{
+	(void) loc;
+	(void) pages;
+	return 0;
+}
+
+uint64
+sift_cache_tick(void)
+{
+	return 0;
+}
+
+bool
+sift_cache_commit(void)
+{
+	return false;
+}
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	(void) name;
+	return AllocSetContextCreate(parent, "fsm_reclaim_horizon", ALLOCSET_DEFAULT_SIZES);
+}
+
+Size
+MemoryContextMemAllocated(MemoryContext context, bool recurse)
+{
+	(void) context;
+	(void) recurse;
+	return 0;
+}
+
+void
+sift_mem_release_os(Size freed)
+{
+	(void) freed;
+}
+
+static void
+setup_mock_fsm(BlockNumber hw, uint64 qblocks, FullTransactionId q_xid)
+{
+	Page p0 = mock_pages[0].data;
+	Page p1 = mock_pages[1].data;
+	Page pq = mock_pages[2].data;
+	SiftColMetaPageData *m0;
+	SiftFsmMetaPageData *m1;
+
+	memset(mock_pages, 0, sizeof(mock_pages));
+	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
+	m0 = SIFT_COL_META(p0);
+	m0->common.struct_size = sizeof(SiftColMetaPageData);
+	m0->high_water = hw;
+	sift_meta_seal(p0, m0->common.struct_size);
+
+	sift_fsm_build_root(p1, 2);
+	m1 = FSMM(p1);
+	if (qblocks > 0)
+	{
+		sift_fsm_init_list_page(pq, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+		FSMP(pq)->nentries = 1;
+		FSMP(pq)->ext[0] = (SiftFsmExtent) {.start = 50, .nblocks = (uint32) qblocks, .safexid = q_xid};
+		sift_fsm_list_seal(pq);
+		m1->quarantine_head = 2;
+		m1->quarantine_tail = 2;
+		m1->quarantine_extents = 1;
+		m1->quarantine_blocks = qblocks;
+		SLABS(p1)->slab[0].free[0] &= ~(UINT64CONST(1) << 1); /* mark blk 2 used */
+		m1->meta_free_count--;
+	}
+	sift_fsm_root_seal(p1);
+}
+
+static void
+test_vacuum_read_fence(void)
+{
+	FullTransactionId fence = InvalidFullTransactionId;
+	FsmCtx c = {.rel = &mock_rel};
+
+	mock_other_vac_read = false;
+	mock_self_vac_share = false;
+	mock_lock_count = 0;
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 150);
+
+	setup_mock_fsm(200, 16, FullTransactionIdFromEpochAndXid(0, 120));
+
+	/* Unheld: not blocked, no fence */
+	SIFT_CHECK(!sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	SIFT_CHECK(!FullTransactionIdIsValid(fence));
+
+	/* Another backend holds ShareLock: blocked */
+	mock_other_vac_read = true;
+	SIFT_CHECK(sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	mock_other_vac_read = false;
+
+	/* This backend enters vacuum_read_begin at oldest=150 -> fence=150 */
+	sift_horizon_vacuum_read_begin(&mock_rel);
+	SIFT_CHECK(sift_horizon_vacuum_reading(&mock_rel));
+	SIFT_CHECK(!sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	SIFT_CHECK(FullTransactionIdEquals(fence, FullTransactionIdFromEpochAndXid(0, 150)));
+
+	/* Global horizon advances to 190 while self holds vacuum_read_begin; ctx_horizon clamps to 150 */
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 190);
+	sift_fsm_ctx_horizon(&c);
+	SIFT_CHECK(!c.vacuum_reading);
+	SIFT_CHECK(FullTransactionIdEquals(c.horizon, FullTransactionIdFromEpochAndXid(0, 150)));
+	/* Pre-begin extent (120 < 150) IS matured; post-begin extent (160 >= 150) is NOT matured */
+	SIFT_CHECK(matured(&c, FullTransactionIdFromEpochAndXid(0, 120), c.horizon, InvalidFullTransactionId, c.vacuum_reading));
+	SIFT_CHECK(!matured(&c, FullTransactionIdFromEpochAndXid(0, 160), c.horizon, InvalidFullTransactionId, c.vacuum_reading));
+
+	/* Nested reader pin forces block_all = true */
+	sift_horizon_vacuum_read_pin(&mock_rel);
+	SIFT_CHECK(sift_horizon_vacuum_reading_other(&mock_rel, &fence));
+	sift_horizon_vacuum_read_end(&mock_rel);
+	sift_horizon_vacuum_read_end(&mock_rel);
+	SIFT_CHECK(!sift_horizon_vacuum_reading(&mock_rel));
+}
+
+static void
+test_quarantine_backpressure(void)
+{
+	mock_other_vac_read = false;
+	mock_self_vac_share = false;
+	mock_lock_count = 0;
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 100);
+
+	/* Below SIFT_FSM_PIN_MIN_BLOCKS (31 < 32), even at > 30% -> false */
+	setup_mock_fsm(60, 31, FullTransactionIdFromEpochAndXid(0, 150));
+	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
+
+	/* At 32 blocks (< 30% of live=110 -> 32/110 = 29%) -> false */
+	setup_mock_fsm(142, 32, FullTransactionIdFromEpochAndXid(0, 150));
+	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
+
+	/* Idle primary waiting only on NextXID (oldest == next_xid, safexid == next_xid) is NOT pinned -> false */
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	setup_mock_fsm(138, 32, FullTransactionIdFromEpochAndXid(0, 200));
+	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
+
+	/* At exact 30% boundary with real pinned snapshot (oldest < next_xid): live=106, q=32 -> 3200 >= 3180 -> true */
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 100);
+	setup_mock_fsm(138, 32, FullTransactionIdFromEpochAndXid(0, 150));
+	SIFT_CHECK(sift_fsm_quarantine_backpressure(&mock_rel));
+
+	/* Horizon advances past 150 -> backpressure clears and quarantine is reclaimed! */
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 180);
+	SIFT_CHECK(!sift_fsm_quarantine_backpressure(&mock_rel));
+	SIFT_CHECK(FSMM(mock_pages[1].data)->quarantine_blocks == 0);
+}
+
+static void
+test_rotate_past_unmatured_head(void)
+{
+	Page p0 = mock_pages[0].data;
+	Page p1 = mock_pages[1].data;
+	Page pq2 = mock_pages[2].data;
+	Page pq3 = mock_pages[3].data;
+	SiftColMetaPageData *m0;
+	SiftFsmMetaPageData *m1;
+
+	mock_other_vac_read = false;
+	mock_self_vac_share = false;
+	mock_lock_count = 0;
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 140);
+
+	memset(mock_pages, 0, sizeof(mock_pages));
+	sift_page_init_part(p0, SIFT_PT_META, 0, 0);
+	m0 = SIFT_COL_META(p0);
+	m0->common.struct_size = sizeof(SiftColMetaPageData);
+	m0->high_water = 200;
+	sift_meta_seal(p0, m0->common.struct_size);
+
+	sift_fsm_build_root(p1, 2);
+	m1 = FSMM(p1);
+
+	/* Head page pq2 has 10 unmatured extents (xid=160); tail page pq3 has 33 matured extents (xid=100) so fits_repack is false */
+	sift_fsm_init_list_page(pq2, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, 3);
+	for (int i = 0; i < 10; i++)
+		FSMP(pq2)->ext[i] = (SiftFsmExtent) {.start = (BlockNumber) (50 + i), .nblocks = 1, .safexid = FullTransactionIdFromEpochAndXid(0, 160)};
+	FSMP(pq2)->nentries = 10;
+	sift_fsm_list_seal(pq2);
+
+	sift_fsm_init_list_page(pq3, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+	for (int i = 0; i < 33; i++)
+		FSMP(pq3)->ext[i] = (SiftFsmExtent) {.start = (BlockNumber) (80 + i), .nblocks = 1, .safexid = FullTransactionIdFromEpochAndXid(0, 100)};
+	FSMP(pq3)->nentries = 33;
+	sift_fsm_list_seal(pq3);
+
+	m1->quarantine_head = 2;
+	m1->quarantine_tail = 3;
+	m1->quarantine_extents = 43;
+	m1->quarantine_blocks = 43;
+	SLABS(p1)->slab[0].free[0] &= ~((UINT64CONST(1) << 1) | (UINT64CONST(1) << 2));
+	m1->meta_free_count -= 2;
+	sift_fsm_root_seal(p1);
+
+	/* Reclaim batch must rotate past unmatured page 2 and drain matured entries on page 3 */
+	{
+		FsmCtx		c = sift_fsm_ctx_open(&mock_rel);
+
+		sift_fsm_reclaim_batch(&c);
+		sift_fsm_ctx_close(&c);
+	}
+	SIFT_CHECK(FSMM(p1)->quarantine_blocks == 11);
+	SIFT_CHECK(sift_fsm_reclaim(&mock_rel) == 1);
+	SIFT_CHECK(FSMM(p1)->quarantine_blocks == 10);
+
+	/* Even with SLABS(p1)->chain != 0, sift_fsm_coalesce_lists must proceed when list_extents fits */
+	{
+		Page		pc = mock_pages[10].data;
+		SiftFsmChainPageData *cp = CHAINP(pc);
+		FsmCtx		c;
+
+		sift_page_init_part(pc, SIFT_PT_FSM_SLABS, 0, 0);
+		cp->magic = SIFT_FSM_CHAIN_MAGIC;
+		cp->slabs.nslabs = 1;
+		cp->slabs.slab[0] = (SiftFsmSlab) {.start = 10, .nblocks = 8, .free = {UINT64CONST(0xFE)}};
+		sift_fsm_slab_page_seal(pc);
+		SLABS(p1)->chain = 10;
+		FSMM(p1)->meta_free_count += 7;
+		sift_fsm_root_seal(p1);
+
+		c = sift_fsm_ctx_open(&mock_rel);
+		SIFT_CHECK(sift_fsm_coalesce_lists(&c));
+		sift_fsm_ctx_close(&c);
+	}
+}
+
+int
+main(void)
+{
+	test_vacuum_read_fence();
+	test_quarantine_backpressure();
+	test_rotate_past_unmatured_head();
+	return sift_check_summary();
+}

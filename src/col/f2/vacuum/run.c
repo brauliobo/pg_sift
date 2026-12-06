@@ -386,9 +386,19 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 	return true;
 }
 
+static bool
+group_is_l0_only(const SiftPartDesc *parts, int np, const uint64 *gens, int ngens)
+{
+	for (int i = 0; i < ngens; i++)
+		for (int j = 0; j < np; j++)
+			if (parts[j].part_gen == gens[i] && parts[j].level != 0)
+				return false;
+	return true;
+}
+
 SiftMaintStep
 sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written,
-							  const SiftMaintClaim *paced, bool all, bool *progress)
+							  const SiftMaintClaim *paced, bool all, bool l0_only, bool *progress)
 {
 	int			np,
 				ngroups;
@@ -403,6 +413,12 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		SiftCompactResult res = {0};
 		bool		ok;
 
+		if (l0_only && (e->l0_count < SIFT_COMPACT_L0_MAX || groups[k].join || !group_is_l0_only(parts, np, groups[k].gens, groups[k].n)))
+		{
+			if (paced != NULL && r == SIFT_MSTEP_DONE)
+				r = SIFT_MSTEP_DEFERRED;
+			continue;
+		}
 		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
 			return SIFT_MSTEP_MORE;
 		sift_vacuum_delay_point();
@@ -447,7 +463,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 
 static SiftMaintStep
 compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *initial, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget,
-				   uint64 *written, bool all)
+				   uint64 *written, bool all, bool l0_only)
 {
 	MemoryContext plan_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction plan");
 	SiftPartitionEntry e;
@@ -461,7 +477,7 @@ compact_foreground(Relation rel, const SiftPartSpec *spec, const SiftPartitionEn
 
 		progress = false;
 		if (sift_manifest_find_entry(rel, initial->part_id, initial->key_lo, &e))
-			step = sift_f2_vac_compact_partition(rel, spec, &e, horizon, cut, cx, budget, written, NULL, all, &progress);
+			step = sift_f2_vac_compact_partition(rel, spec, &e, horizon, cut, cx, budget, written, NULL, all, l0_only, &progress);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(plan_cx);
 	} while (progress && step == SIFT_MSTEP_DONE);
@@ -574,35 +590,47 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		sift_horizon_vacuum_read_end(rel);
 		vac_read = false;
 		(void) sift_fsm_reclaim(rel);
-		sift_horizon_vacuum_read_begin(rel);
-		vac_read = true;
-		mr = sift_manifest_read_range(rel, NULL, NULL);
-		sift_f2_trace_phase(&tr, "seal");
-		sift_f2_vac_seal_parts(rel, horizon, 0);
-		if (rel->rd_index->indisvalid && sift_col_track_on(rel))
-			(void) sift_f2_track_seal_step(rel, false, 0);
-		sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
-		here = full || !hand_off(rel, f, &mr, horizon, cut);
-		if (here)
 		{
-			sift_f2_trace_phase(&tr, "compact");
-			for (int i = 0; i < mr.n; i++)
-				if (compact_foreground(rel, &f->spec, &mr.entries[i], horizon, cut, cx, budget, &written, mode == SIFT_F2_VACUUM_MERGE_ALL) == SIFT_MSTEP_MORE)
-					break;
-			sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
-			within = written < budget;
-			if (within)
-				(void) sift_compact_merge_neighbours(rel);
-			else
-				sift_vacuum_say_deferred(info->message_level, written);
-			if (sift_f2_scoped(rel))
+			const bool	backpressure = !full && sift_fsm_quarantine_backpressure(rel);
+
+			sift_horizon_vacuum_read_begin(rel);
+			vac_read = true;
+			mr = sift_manifest_read_range(rel, NULL, NULL);
+			sift_f2_trace_phase(&tr, "seal");
+			sift_f2_vac_seal_parts(rel, horizon, 0);
+			if (rel->rd_index->indisvalid && sift_col_track_on(rel))
+				(void) sift_f2_track_seal_step(rel, false, 0);
+			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
+			here = full || !hand_off(rel, f, &mr, horizon, cut);
+			if (here)
 			{
-				sift_f2_trace_phase(&tr, "scope");
-				scopes_refreshed = sift_f2_scope_refresh(rel);
-				sift_f2s_bridge_clear_rel(rel);
+				sift_f2_trace_phase(&tr, "compact");
+				for (int i = 0; i < mr.n; i++)
+					if (compact_foreground(rel, &f->spec, &mr.entries[i], horizon, cut, cx, budget, &written, mode == SIFT_F2_VACUUM_MERGE_ALL, backpressure) == SIFT_MSTEP_MORE)
+						break;
+				sift_mem_release_os(sift_maint_worker_budget_bytes(1, 1));
+				within = written < budget;
+				if (within && !backpressure)
+					(void) sift_compact_merge_neighbours(rel);
+				else if (!within)
+					sift_vacuum_say_deferred(info->message_level, written);
+				if (sift_f2_scoped(rel))
+				{
+					if (backpressure)
+					{
+						(void) sift_f2_scope_request_refresh(rel);
+						sift_f2s_bridge_clear_rel(rel);
+					}
+					else
+					{
+						sift_f2_trace_phase(&tr, "scope");
+						scopes_refreshed = sift_f2_scope_refresh(rel);
+						sift_f2s_bridge_clear_rel(rel);
+					}
+				}
+				if (within && !backpressure)
+					(void) sift_compact_pack_tails(rel);
 			}
-			if (within)
-				(void) sift_compact_pack_tails(rel);
 		}
 		sift_horizon_vacuum_read_end(rel);
 		vac_read = false;

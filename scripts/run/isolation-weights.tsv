@@ -47,6 +47,7 @@ col/f2/cursor_hold_compact_vacuum	1.8
 col/f2/preagg_table_snapshot	3.5
 col/f2/proj_ddl_locks	0.1
 col/f2/reindex_conc_dml	0.3
+col/f2/scope_vacuum_reclaim_pinned	1.0	quiet
 col/f2/ssi_proj_dv	0.3	quiet
 col/f2/ssi_scans	0.8
 col/f2/ssi_table_agg	0.1

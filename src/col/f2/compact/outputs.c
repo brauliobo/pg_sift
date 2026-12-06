@@ -12,6 +12,7 @@
 #include "core/cmp.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
+#include "core/sift.h"
 
 /* An input has its own context, which the caller deletes after its last use. */
 SiftPart *
@@ -76,6 +77,23 @@ sift_compact_release_outputs(Relation rel, uint64 part_id, const SiftPartDesc *o
 		sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
 		sift_compact_release_outputs_dv(rel, &out[k]);
 	}
+}
+
+void
+sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout)
+{
+	if (out == NULL || nout <= 0)
+		return;
+	SIFT_PG_TRY_QUIET();
+	{
+		sift_compact_release_outputs(rel, part_id, out, nout);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
 }
 
 bool

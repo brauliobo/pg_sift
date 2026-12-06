@@ -4,6 +4,7 @@
 #include "core/host.h"
 #include "core/limits.h"
 
+#include "col/f2/meta.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
@@ -31,12 +32,15 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 {
 	Buffer		rootbuf = sift_blk_read(c->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
 	bool		queued;
+	FullTransactionId self_fence = InvalidFullTransactionId;
 
 	sift_fsm_check_root(c->rel, rootbuf);
 	queued = FSMM(BufferGetPage(rootbuf))->quarantine_head != InvalidBlockNumber;
 	UnlockReleaseBuffer(rootbuf);
 	c->horizon = queued ? sift_horizon(c->rel) : InvalidFullTransactionId;
-	c->vacuum_reading = queued && sift_horizon_vacuum_reading(c->rel);
+	c->vacuum_reading = queued && sift_horizon_vacuum_reading_other(c->rel, &self_fence);
+	if (queued && !c->vacuum_reading && FullTransactionIdIsValid(self_fence) && FullTransactionIdPrecedes(self_fence, c->horizon))
+		c->horizon = self_fence;
 	c->standby_lag = queued && sift_maint_standby_streams() ? sift_standby_safe_horizon(c->rel, false) : InvalidFullTransactionId;
 }
 
@@ -505,7 +509,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 }
 
 #define RECLAIM_BATCH_EXTENTS	32
-#define RECLAIM_COALESCE_EXTENTS (8 * SIFT_FSM_PAGE_CAP)
+#define RECLAIM_COALESCE_EXTENTS (64 * SIFT_FSM_PAGE_CAP)
 
 static uint64
 list_extents(const SiftFsmMetaPageData *m)
@@ -523,7 +527,7 @@ fits_repack(Page root)
 {
 	const SiftFsmMetaPageData *m = FSMM(root);
 
-	return list_extents(m) <= RECLAIM_BATCH_EXTENTS && m->quarantine_blocks <= RECLAIM_BATCH_EXTENTS * SIFT_FSM_MAX_EXTENT && SLABS(root)->chain == 0;
+	return list_extents(m) <= RECLAIM_BATCH_EXTENTS && m->quarantine_blocks <= RECLAIM_BATCH_EXTENTS * SIFT_FSM_MAX_EXTENT;
 }
 
 /* The free lists written anew with their adjacent extents joined, once per call of the allocator and only while lists and queue fit RECLAIM_COALESCE_EXTENTS; false when it did not run */
@@ -539,7 +543,7 @@ sift_fsm_coalesce_lists(FsmCtx *c)
 	sift_fsm_ctx_exclusive(c);
 	rootbuf = sift_blk_read(c->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
 	sift_fsm_check_root(c->rel, rootbuf);
-	fits = list_extents(FSMM(BufferGetPage(rootbuf))) <= RECLAIM_COALESCE_EXTENTS && SLABS(BufferGetPage(rootbuf))->chain == 0;
+	fits = list_extents(FSMM(BufferGetPage(rootbuf))) <= RECLAIM_COALESCE_EXTENTS;
 	UnlockReleaseBuffer(rootbuf);
 	if (!fits)
 		return false;
@@ -705,60 +709,78 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 	}
 	horizon = c->horizon;
 	vacuum_reading = !c->exclusive && c->vacuum_reading;
-	buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
-	q = FSMP(BufferGetPage(buf));
-	for (int i = 0; i < q->nentries; i++)
+	for (uint32 rotated = 0;;)
 	{
-		eligible[i] = matured(c, q->ext[i].safexid, horizon, lag, vacuum_reading);
-		if (eligible[i] && FullTransactionIdFollows(q->ext[i].safexid, conflict))
-			conflict = q->ext[i].safexid;
-	}
-	UnlockReleaseBuffer(buf);
+		bool		any_eligible = false;
 
-	for (;;)
-	{
-		SiftXlog	x = sift_xlog_start(rel);
-		Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
-		Page		page = sift_xlog_register(&x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE), 0);
-		SiftFsmPageData *queue = FSMP(page);
-		int			first = 0;
-		int			n;
-
-		while (first < queue->nentries && !eligible[first])
-			first++;
-		if (first == queue->nentries || promoted == RECLAIM_BATCH_EXTENTS)
+		conflict = InvalidFullTransactionId;
+		buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
+		q = FSMP(BufferGetPage(buf));
+		for (int i = 0; i < q->nentries; i++)
 		{
-			if (queue->nentries == 0 || FSMM(root)->quarantine_tail != head)
+			eligible[i] = matured(c, q->ext[i].safexid, horizon, lag, vacuum_reading);
+			any_eligible |= eligible[i];
+			if (eligible[i] && FullTransactionIdFollows(q->ext[i].safexid, conflict))
+				conflict = q->ext[i].safexid;
+		}
+		UnlockReleaseBuffer(buf);
+		for (;;)
+		{
+			SiftXlog	x = sift_xlog_start(rel);
+			Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
+			Page		page = sift_xlog_register(&x, sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE), 0);
+			SiftFsmPageData *queue = FSMP(page);
+			int			first = 0;
+			int			n;
+
+			while (first < queue->nentries && !eligible[first])
+				first++;
+			if (first == queue->nentries || promoted == RECLAIM_BATCH_EXTENTS)
 			{
-				advance_queue(c, &x, root, page, head);
-				sift_fsm_list_seal(page);
-				sift_fsm_root_seal(root);
-				sift_fsm_xlog_done(c, &x);
+				bool		rotate_next = first == queue->nentries && promoted == 0 && FSMM(root)->quarantine_tail != head && rotated < 16;
+
+				if (queue->nentries == 0 || FSMM(root)->quarantine_tail != head)
+				{
+					advance_queue(c, &x, root, page, head);
+					head = FSMM(root)->quarantine_head;
+					sift_fsm_list_seal(page);
+					sift_fsm_root_seal(root);
+					sift_fsm_xlog_done(c, &x);
+				}
+				else
+				{
+					sift_xlog_abort(&x);
+					UnlockReleaseBuffer(x.buf[1]);
+					UnlockReleaseBuffer(x.buf[0]);
+					rotate_next = false;
+				}
+				if (rotate_next && head != InvalidBlockNumber)
+				{
+					rotated++;
+					goto next_page;
+				}
+				c->in_reclaim = false;
+				return;
 			}
-			else
+			n = promote_entries(c, &x, root, queue, eligible, first, RECLAIM_BATCH_EXTENTS - promoted);
+			if (n == 0)
 			{
 				sift_xlog_abort(&x);
 				UnlockReleaseBuffer(x.buf[1]);
 				UnlockReleaseBuffer(x.buf[0]);
+				sift_fsm_claim_slab(c);
+				continue;
 			}
-			break;
+			if (promoted == 0)
+				(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, conflict);
+			promoted += n;
+			compact_queue(queue, eligible);
+			sift_fsm_list_seal(page);
+			sift_fsm_root_seal(root);
+			sift_fsm_xlog_done(c, &x);
 		}
-		n = promote_entries(c, &x, root, queue, eligible, first, RECLAIM_BATCH_EXTENTS - promoted);
-		if (n == 0)
-		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(x.buf[1]);
-			UnlockReleaseBuffer(x.buf[0]);
-			sift_fsm_claim_slab(c);
-			continue;
-		}
-		if (promoted == 0)
-			(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, conflict);
-		promoted += n;
-		compact_queue(queue, eligible);
-		sift_fsm_list_seal(page);
-		sift_fsm_root_seal(root);
-		sift_fsm_xlog_done(c, &x);
+next_page:;
+		(void) any_eligible;
 	}
 	c->in_reclaim = false;
 }
@@ -893,4 +915,37 @@ sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, Ful
 	m->quarantine_extents += n;
 	sift_fsm_list_seal(page);
 	sift_fsm_root_seal(root);
+}
+
+bool
+sift_fsm_quarantine_backpressure(Relation rel)
+{
+	Buffer		buf0;
+	Buffer		rootbuf;
+	const SiftFsmMetaPageData *m;
+	BlockNumber hw;
+	uint64		qblocks;
+	uint64		reusable;
+	uint64		live;
+	FullTransactionId dummy = InvalidFullTransactionId;
+
+	(void) sift_fsm_reclaim(rel);
+	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
+	hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
+	rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	sift_fsm_check_root(rel, rootbuf);
+	m = FSMM(BufferGetPage(rootbuf));
+	qblocks = m->quarantine_blocks;
+	reusable = sift_fsm_root_reusable(m);
+	UnlockReleaseBuffer(rootbuf);
+	UnlockReleaseBuffer(buf0);
+	if (qblocks < SIFT_FSM_PIN_MIN_BLOCKS)
+		return false;
+	live = (uint64) hw > qblocks + reusable ? (uint64) hw - qblocks - reusable : 1;
+	if (qblocks * 100 < live * SIFT_FSM_PIN_BACKPRESSURE_PCT)
+		return false;
+	/* Only treat quarantine as pinned when an older horizon, standby, or reader pin actually holds back reclamation */
+	return FullTransactionIdPrecedes(sift_horizon(rel), ReadNextFullTransactionId()) ||
+		sift_horizon_vacuum_reading_other(rel, &dummy) ||
+		sift_maint_standby_streams();
 }

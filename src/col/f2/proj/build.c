@@ -748,8 +748,19 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 	moved_link.proj_gen = gen;
 	delta = (SiftProjDelta) {.proj_id = proj_id,.drop_proj_gens = &proj_gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1,
 		.drop_src_gens = &link->src_gen,.ndrop_links = 1,.add_links = &moved_link,.nadd_links = 1};
-	if (commit_move(rel, &delta))
-		return true;
+	PG_TRY();
+	{
+		if (commit_move(rel, &delta))
+			return true;
+	}
+	PG_CATCH();
+	{
+		HOLD_INTERRUPTS();
+		sift_compact_release_outputs_quiet(rel, SIFT_PROJ_PART_ID, &moved, 1);
+		RESUME_INTERRUPTS();
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	SiftExtent *extents = sift_part_blocks(sift_part_open_desc(rel, &moved, SIFT_PROJ_PART_ID), &nb);
 
 	sift_fsm_release(rel, extents, nb, InvalidFullTransactionId);

@@ -1108,6 +1108,7 @@ col/f2/rowcmp_cross_type	0.30
 col/f2/scan_rescan_mem_leak	1.00
 col/f2/scope_anykey	2.76
 col/f2/scope_assemble_stream	1.00
+col/f2/scope_bloat_bounds	0.60
 col/f2/scope_build_bloat	2.45
 col/f2/scope_build_evict_l1pool	1.00
 col/f2/scope_coded_refresh_and_edit	1.00

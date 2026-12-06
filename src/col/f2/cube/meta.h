@@ -581,6 +581,8 @@ typedef struct SiftScopeBuildSpec
 	struct SiftScopeWrite *output, *scratch;
 	volatile uint32 *em_dropped;	/* optional shared parallel abort flag for entity_month */
 	uint64	   *end_peak_bytes;		/* optional peak bytes of build context tree during build_end */
+	int64	  **dirty_keys_out;		/* optional out: sorted keys rewritten by partial refresh (NULL on full rebuild) */
+	uint32	   *ndirty_keys_out;
 } SiftScopeBuildSpec;
 
 typedef struct SiftScopeBuild SiftScopeBuild;

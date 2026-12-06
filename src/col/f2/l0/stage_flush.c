@@ -404,8 +404,9 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	SiftCompressTier tier = level > 0 ? SIFT_TIER_WARM_L1 : SIFT_TIER_HOT_L0;
 	SiftColIn  *cols = palloc(Max(st->spec.ncols, 1) * sizeof(SiftColIn));
 	SiftRows	r;
-	SiftPartDesc d;
-	bool		committed;
+	SiftPartDesc d = {0};
+	volatile bool written = false;
+	bool		committed = false;
 
 	sift_rowbuf_sort(p->rb, &st->spec);
 	sift_rowbuf_cluster(p->rb, &st->spec, tier);
@@ -413,7 +414,21 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 	r.bulk_tail = st->bulk_rows > 0 && p->rb->n >= sift_f2_granule_rows();
 	SIFT_L0_NOTE_IF(level > 0, SIFT_L0_EV_DIRECT_L1);
 	d = sift_part_write_rows(rel, (uint32) p->part_id, sift_manifest_new_gen(rel, 1), level, tier, &r);
-	committed = commit_part(rel, st, p, key_hi, &d);
+	written = true;
+	PG_TRY();
+	{
+		committed = commit_part(rel, st, p, key_hi, &d);
+		written = false;
+	}
+	PG_CATCH();
+	{
+		HOLD_INTERRUPTS();
+		if (written)
+			sift_compact_release_outputs_quiet(rel, p->part_id, &d, 1);
+		RESUME_INTERRUPTS();
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return committed ? SIFT_L0_APPENDED : SIFT_L0_MOVED;
 }
 

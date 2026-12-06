@@ -412,7 +412,7 @@ sift_f2s_bridge_pin(const void *owner, MemoryContext cx, Relation rel)
 
 	if (set->pinned)
 		return;
-	sift_horizon_vacuum_read_begin(rel);
+	sift_horizon_vacuum_read_pin(rel);
 	set->pin_lock_rel = rel->rd_lockInfo.lockRelId;
 	set->pinned = true;
 }

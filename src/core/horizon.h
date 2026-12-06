@@ -20,9 +20,13 @@ extern FullTransactionId sift_horizon(Relation index);
  * the feet of the reader. Between begin and end of the read, the extents released stay in the quarantine of the allocator (sift_horizon_vacuum_reading); the writers never wait.
  */
 extern void sift_horizon_vacuum_read_begin(Relation index);
+/* Read-only pin for readers guarding already-existing blocks (zero horizon lookup; blocks self-reclaim while held) */
+extern void sift_horizon_vacuum_read_pin(Relation index);
 extern void sift_horizon_vacuum_read_end(Relation index);
 extern void sift_horizon_vacuum_read_end_lockrel(LockRelId lock_rel);
 extern bool sift_horizon_vacuum_reading(Relation index);
+/* True when another backend (or an unfenced/bridge pin in this backend) blocks reclaim; false when safe to reclaim up to *self_fence (invalid if unheld) */
+extern bool sift_horizon_vacuum_reading_other(Relation index, FullTransactionId *self_fence);
 /* The guard of a read only where the xmin of this backend leaves the horizon (PROC_XMIN_FLAGS: a VACUUM, a safe concurrent build) or it has no snapshot; true when taken, for unguard */
 extern bool sift_horizon_read_guard(Relation index);
 extern void sift_horizon_read_unguard(Relation index, bool guarded);

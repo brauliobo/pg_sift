@@ -821,7 +821,7 @@ any_packed_slot(const CompactIn *in, int ngens)
  */
 static bool
 compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, FullTransactionId horizon,
-			   bool join_only, SiftCompactResult *res, SiftMemTracker *mem)
+			   bool join_only, SiftCompactResult *res, SiftMemTracker *mem, SiftPartDesc **out_uncommitted, int *nout_uncommitted)
 {
 	SiftPartitionEntry entry;
 	SiftPartDesc *parts;
@@ -856,6 +856,8 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 		return false;
 	}
+	*out_uncommitted = out;
+	*nout_uncommitted = nout;
 	if (join_only && nout == 0)
 	{
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
@@ -901,7 +903,10 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	}
 	sift_part_gen_idx_free(&by_gen);
 	if (parts == NULL || (delta.n > 0 && !sift_compact_adopt_deletes(rel, part_id, &delta, out, nout)))
+	{
+		*nout_uncommitted = 0;
 		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);
+	}
 	res->promoted = nout > 0;
 	packed_rel = palloc(Max(ngens, 1) * sizeof(SiftExtent));
 	sift_ext_append(&rel_ext, &nrel, packed_rel, sift_compact_release_packed_pages(rel, part_id, (const char *) &in[0].d, sizeof(in[0]), ngens, packed_rel));
@@ -913,7 +918,10 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 		sift_dv_extents_push(rel, &in[i].d, &rel_ext, &nrel);
 	}
 	if (fold != NULL && !sift_compact_fold->commit(fold, &entry, parts, nparts, out, nout, &e, &rel_ext, &nrel, &res->stripped))
+	{
+		*nout_uncommitted = 0;
 		return sift_compact_abandon(rel, part_id, out, nout, packed, fold);
+	}
 	e.nadd = nout;
 	e.add_parts = out;
 	e.release = rel_ext;
@@ -921,6 +929,7 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	sift_compact_record_outputs(rel, res, out, nout, delta.n > 0);
 	(void) sift_wal_snapshot_conflict(rel, InvalidBlockNumber, res->stripped);
 	sift_manifest_commit(rel, &e);
+	*nout_uncommitted = 0;
 	SIFT_CRASH_POINT_IF(fold != NULL, f2_col_delta_fold_post_p2);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	if (packed)
@@ -941,6 +950,8 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 {
 	SiftMemTracker mem;
 	MemoryContext old;
+	SiftPartDesc *volatile out_uncommitted = NULL;
+	int volatile nout_uncommitted = 0;
 	bool		done;
 
 	sift_host_pin_heap();
@@ -948,11 +959,16 @@ compact_budgeted(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64
 	old = MemoryContextSwitchTo(mem.root_cx);
 	PG_TRY();
 	{
-		done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem);
+		done = compact_online(rel, part_id, key_lo, gens, ngens, spec, &cut, horizon, join_only, res, &mem,
+							  (SiftPartDesc **) &out_uncommitted, (int *) &nout_uncommitted);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
+		HOLD_INTERRUPTS();
+		sift_compact_release_outputs_quiet(rel, part_id, out_uncommitted, nout_uncommitted);
+		if (nout_uncommitted == 0)
+			sift_fsm_note_orphans(&rel->rd_locator);
+		RESUME_INTERRUPTS();
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

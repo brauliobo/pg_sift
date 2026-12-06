@@ -13,6 +13,7 @@
  */
 #include "core/host.h"
 
+#include "access/xact.h"
 #include "access/xlog.h"
 #include "common/hashfn.h"
 #include "storage/lmgr.h"
@@ -782,12 +783,32 @@ collect(Sweep *s)
 	return hold_partitions(s) && hold_scopes(s) && hold_projections(s) && hold_journal(s);
 }
 
+static struct
+{
+	RelFileLocator loc;
+	uint64		blocks;
+	TimestampTz stmt_ts;
+}			gave_up_seen[16];
+static uint32 gave_up_next;
+
 static bool
 orphans_safe(Sweep *s, uint64 blocks)
 {
-	if (blocks * 100 > (uint64) s->meta.high_water * SIFT_FSM_SWEEP_MAX_PCT)
-		return give_up(s, "the orphans are over half of the index");
-	return true;
+	TimestampTz now_ts = GetCurrentStatementStartTimestamp();
+
+	if (blocks * 100 <= (uint64) s->meta.high_water * SIFT_FSM_SWEEP_MAX_PCT)
+		return true;
+	for (int i = 0; i < lengthof(gave_up_seen); i++)
+		if (RelFileLocatorEquals(gave_up_seen[i].loc, s->rel->rd_locator) &&
+			gave_up_seen[i].blocks == blocks &&
+			gave_up_seen[i].stmt_ts != now_ts)
+		{
+			gave_up_seen[i].blocks = 0;
+			return true;
+		}
+	gave_up_seen[gave_up_next++ % lengthof(gave_up_seen)] =
+		(typeof(gave_up_seen[0])) {.loc = s->rel->rd_locator, .blocks = blocks, .stmt_ts = now_ts};
+	return give_up(s, "the orphans are over half of the index");
 }
 
 static uint64
