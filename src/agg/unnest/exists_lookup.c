@@ -89,6 +89,80 @@ has_outer_refs(Node *n, int depth)
 	return c.found;
 }
 
+static bool
+query_has_outer_refs(const Query *q)
+{
+	OuterRefCheck c = {.depth = 0};
+
+	(void) query_tree_walker(unconstify(Query *, q), outer_ref_walk, &c, QTW_EXAMINE_RTES_BEFORE);
+	return c.found;
+}
+
+typedef struct TablesampleWalk
+{
+	const PlannerInfo *inits;
+	const PlannerGlobal *glob;
+	bool		found;
+} TablesampleWalk;
+
+static const PlannerInfo *
+subroot_of(const PlannerGlobal *glob, int plan_id)
+{
+	return glob != NULL && plan_id >= 1 && plan_id <= list_length(glob->subroots)
+		? list_nth(glob->subroots, plan_id - 1) : NULL;
+}
+
+static bool tablesample_walker(Node *n, TablesampleWalk *w);
+
+static bool
+walk_subroot(TablesampleWalk *w, int plan_id)
+{
+	const PlannerInfo *sub = subroot_of(w->glob, plan_id);
+	const PlannerInfo *prev = w->inits;
+
+	if (sub == NULL)
+		return (w->found = true);
+	w->inits = sub;
+	(void) tablesample_walker((Node *) sub->parse, w);
+	w->inits = prev;
+	return w->found;
+}
+
+static bool
+tablesample_walker(Node *n, TablesampleWalk *w)
+{
+	if (n == NULL || w->found)
+		return false;
+	if (IsA(n, RangeTblEntry))
+		return (((const RangeTblEntry *) n)->tablesample != NULL) && (w->found = true);
+	if (IsA(n, Query))
+	{
+		check_stack_depth();
+		return query_tree_walker((Query *) n, tablesample_walker, w, QTW_EXAMINE_RTES_BEFORE);
+	}
+	if (IsA(n, SubPlan))
+		return walk_subroot(w, ((const SubPlan *) n)->plan_id) ||
+			expression_tree_walker(n, tablesample_walker, w);
+	if (IsA(n, Param))
+	{
+		const Param *pr = (const Param *) n;
+		const SubPlan *isp = (w->inits != NULL && pr->paramkind == PARAM_EXEC)
+			? initplan_of((PlannerInfo *) w->inits, pr) : NULL;
+
+		return isp != NULL && walk_subroot(w, isp->plan_id);
+	}
+	return expression_tree_walker(n, tablesample_walker, w);
+}
+
+static bool
+query_has_tablesample(const Query *q, const PlannerInfo *inits, const PlannerGlobal *glob)
+{
+	TablesampleWalk w = {.inits = inits,.glob = glob};
+
+	(void) tablesample_walker((Node *) unconstify(Query *, q), &w);
+	return w.found;
+}
+
 /* Strip a text/varchar RelabelType on the lookup side; NULL if node is a domain coercion or unsupported wrapper. */
 static const Var *
 lookup_var_of(const Node *n)
@@ -104,12 +178,6 @@ lookup_var_of(const Node *n)
 }
 
 static bool
-is_int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
-static bool
 is_text_type(Oid t)
 {
 	return t == TEXTOID || t == VARCHAROID;
@@ -119,15 +187,12 @@ is_text_type(Oid t)
 static bool
 types_compatible(Oid fn_type, Oid lk_type)
 {
-	if (getBaseType(fn_type) != fn_type || getBaseType(lk_type) != lk_type)
-		return false;
-	if (is_int_type(fn_type) && is_int_type(lk_type))
-		return true;
-	if (is_text_type(fn_type) && is_text_type(lk_type))
-		return true;
-	if ((fn_type == FLOAT4OID || fn_type == FLOAT8OID) && (lk_type == FLOAT4OID || lk_type == FLOAT8OID))
-		return true;
-	return fn_type == lk_type && fn_type == BOOLOID;
+	return getBaseType(fn_type) == fn_type && getBaseType(lk_type) == lk_type &&
+		(((fn_type == INT2OID || fn_type == INT4OID || fn_type == INT8OID) &&
+		  (lk_type == INT2OID || lk_type == INT4OID || lk_type == INT8OID)) ||
+		 (is_text_type(fn_type) && is_text_type(lk_type)) ||
+		 ((fn_type == FLOAT4OID || fn_type == FLOAT8OID) && (lk_type == FLOAT4OID || lk_type == FLOAT8OID)) ||
+		 (fn_type == lk_type && fn_type == BOOLOID));
 }
 
 /* Validate the equality operator and collation for e_var = lk_expr. */
@@ -136,17 +201,10 @@ join_op_ok(const Var *e_var, const Node *lk_expr, Oid opno)
 {
 	const Oid	fn_type = e_var->vartype;
 	const Oid	lk_type = exprType(lk_expr);
-	Oid			collid;
 
-	if (!types_compatible(fn_type, lk_type) || !OidIsValid(get_opcode(opno)) ||
-		!OidIsValid(get_array_type(lk_type)) || !op_mergejoinable(opno, fn_type) ||
-		agg_op_strategy(opno, fn_type) != BTEqualStrategyNumber)
-		return false;
-	collid = InvalidOid;
-	if (is_text_type(fn_type))
-		return true;			/* inputcollid checked separately by caller */
-	(void) collid;
-	return true;
+	return types_compatible(fn_type, lk_type) && OidIsValid(get_opcode(opno)) &&
+		OidIsValid(get_array_type(lk_type)) && op_mergejoinable(opno, fn_type) &&
+		agg_op_strategy(opno, fn_type) == BTEqualStrategyNumber;
 }
 
 static bool
@@ -173,17 +231,22 @@ fn_rte_ok(const RangeTblEntry *rte)
 static bool
 lk_rte_ok(const Query *sub, const RangeTblEntry *rte)
 {
-	if (rte->rtekind != RTE_RELATION)
-		return false;
-	if (rte->relkind != RELKIND_RELATION && rte->relkind != RELKIND_PARTITIONED_TABLE && rte->relkind != RELKIND_MATVIEW)
-		return false;
-	return rte->tablesample == NULL && !rte->security_barrier && rte->securityQuals == NIL &&
+	return rte->rtekind == RTE_RELATION &&
+		(rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_PARTITIONED_TABLE ||
+		 rte->relkind == RELKIND_MATVIEW) &&
+		rte->tablesample == NULL && !rte->security_barrier && rte->securityQuals == NIL &&
 		!agg_query_rte_has_rls(sub, rte);
 }
 
-/* Clear varnullingrels on Vars belonging to rel 1 when lifting a lookup qual out of a LEFT JOIN into its own query. */
+typedef struct StripNullingCtx
+{
+	Index		join_rti;
+	int			depth;
+} StripNullingCtx;
+
+/* Remove join_rti from varnullingrels/phnullingrels at depth when lifting quals out of a LEFT JOIN. */
 static Node *
-strip_nulling_mutator(Node *n, void *cx)
+strip_nulling_mutator(Node *n, StripNullingCtx *ctx)
 {
 	if (n == NULL)
 		return NULL;
@@ -191,12 +254,76 @@ strip_nulling_mutator(Node *n, void *cx)
 	{
 		Var		   *v = copyObject((Var *) n);
 
-		v->varnullingrels = NULL;
+		if (ctx->join_rti > 0 && v->varlevelsup == ctx->depth)
+			v->varnullingrels = bms_del_member(v->varnullingrels, ctx->join_rti);
 		return (Node *) v;
 	}
+	if (IsA(n, PlaceHolderVar))
+	{
+		PlaceHolderVar *phv = copyObject((PlaceHolderVar *) n);
+
+		if (ctx->join_rti > 0 && phv->phlevelsup == ctx->depth)
+			phv->phnullingrels = bms_del_member(phv->phnullingrels, ctx->join_rti);
+		phv->phexpr = (Expr *) strip_nulling_mutator((Node *) phv->phexpr, ctx);
+		return (Node *) phv;
+	}
 	if (IsA(n, Query))
-		return (Node *) query_tree_mutator((Query *) n, strip_nulling_mutator, cx, 0);
-	return expression_tree_mutator(n, strip_nulling_mutator, cx);
+	{
+		Query	   *q;
+
+		ctx->depth++;
+		q = query_tree_mutator((Query *) n, strip_nulling_mutator, ctx, 0);
+		ctx->depth--;
+		return (Node *) q;
+	}
+	return expression_tree_mutator(n, strip_nulling_mutator, ctx);
+}
+
+/*
+ * True when expr is guaranteed to evaluate to NULL whenever all columns of lk_rti are NULL.
+ */
+static bool
+clause_null_on_rel(const Node *expr, Index lk_rti)
+{
+	if (expr == NULL)
+		return false;
+	if (IsA(expr, RelabelType))
+		return clause_null_on_rel((const Node *) ((const RelabelType *) expr)->arg, lk_rti);
+	if (IsA(expr, Var))
+	{
+		const Var  *v = (const Var *) expr;
+
+		return v->varno == lk_rti && v->varlevelsup == 0 && v->varattno > 0;
+	}
+	if (IsA(expr, BoolExpr))
+	{
+		const BoolExpr *be = (const BoolExpr *) expr;
+
+		if (be->boolop == NOT_EXPR)
+			return be->args != NIL && clause_null_on_rel(linitial(be->args), lk_rti);
+		if (be->boolop == AND_EXPR || be->boolop == OR_EXPR)
+		{
+			foreach_ptr(Node, arg, be->args)
+				if (!clause_null_on_rel(arg, lk_rti))
+					return false;
+			return be->args != NIL;
+		}
+		return false;
+	}
+	if (IsA(expr, OpExpr) || IsA(expr, FuncExpr))
+	{
+		const List *args = IsA(expr, OpExpr) ? ((const OpExpr *) expr)->args : ((const FuncExpr *) expr)->args;
+		const bool	strict = IsA(expr, OpExpr) ? op_strict(((const OpExpr *) expr)->opno) :
+			func_strict(((const FuncExpr *) expr)->funcid);
+
+		if (!strict)
+			return false;
+		foreach_ptr(Node, arg, args)
+			if (clause_null_on_rel(arg, lk_rti))
+				return true;
+		return false;
+	}
+	return false;
 }
 
 /*
@@ -204,12 +331,14 @@ strip_nulling_mutator(Node *n, void *cx)
  * are NULL, turning the LEFT JOIN into an inner join.
  */
 static bool
-clause_strict_on_rel(const Node *clause, Index lk_rti)
+clause_rejects_null_rel(const Node *clause, Index lk_rti)
 {
+	if (clause_null_on_rel(clause, lk_rti))
+		return true;
 	if (clause == NULL)
 		return false;
 	if (IsA(clause, RelabelType))
-		return clause_strict_on_rel((const Node *) ((const RelabelType *) clause)->arg, lk_rti);
+		return clause_rejects_null_rel((const Node *) ((const RelabelType *) clause)->arg, lk_rti);
 	if (IsA(clause, BoolExpr))
 	{
 		const BoolExpr *be = (const BoolExpr *) clause;
@@ -217,19 +346,19 @@ clause_strict_on_rel(const Node *clause, Index lk_rti)
 		if (be->boolop == AND_EXPR)
 		{
 			foreach_ptr(Node, arg, be->args)
-				if (clause_strict_on_rel(arg, lk_rti))
+				if (clause_rejects_null_rel(arg, lk_rti))
 					return true;
 			return false;
 		}
 		if (be->boolop == OR_EXPR)
 		{
 			foreach_ptr(Node, arg, be->args)
-				if (!clause_strict_on_rel(arg, lk_rti))
+				if (!clause_rejects_null_rel(arg, lk_rti))
 					return false;
 			return be->args != NIL;
 		}
 		if (be->boolop == NOT_EXPR)
-			return !agg_node_nonstrict(linitial(be->args)) && clause_strict_on_rel(linitial(be->args), lk_rti);
+			return be->args != NIL && clause_null_on_rel(linitial(be->args), lk_rti);
 		return false;
 	}
 	if (IsA(clause, NullTest))
@@ -237,60 +366,64 @@ clause_strict_on_rel(const Node *clause, Index lk_rti)
 		const NullTest *nt = (const NullTest *) clause;
 
 		return !nt->argisrow && nt->nulltesttype == IS_NOT_NULL &&
-			clause_strict_on_rel((const Node *) nt->arg, lk_rti);
+			clause_null_on_rel((const Node *) nt->arg, lk_rti);
 	}
 	if (IsA(clause, BooleanTest))
 	{
 		const BooleanTest *bt = (const BooleanTest *) clause;
 
-		return (bt->booltesttype == IS_TRUE || bt->booltesttype == IS_FALSE || bt->booltesttype == IS_NOT_UNKNOWN) &&
-			clause_strict_on_rel((const Node *) bt->arg, lk_rti);
-	}
-	if (IsA(clause, Var))
-	{
-		const Var *v = (const Var *) clause;
-
-		return v->varno == lk_rti && v->varlevelsup == 0 && v->varattno > 0;
-	}
-	if (IsA(clause, OpExpr) || IsA(clause, FuncExpr))
-	{
-		const List *args = IsA(clause, OpExpr) ? ((const OpExpr *) clause)->args : ((const FuncExpr *) clause)->args;
-
-		if (agg_node_nonstrict(unconstify(Node *, clause)))
-			return false;
-		foreach_ptr(Node, arg, args)
-			if (clause_strict_on_rel(arg, lk_rti))
-				return true;
+		if (bt->booltesttype == IS_TRUE)
+			return clause_rejects_null_rel((const Node *) bt->arg, lk_rti);
+		if (bt->booltesttype == IS_FALSE || bt->booltesttype == IS_NOT_UNKNOWN)
+			return clause_null_on_rel((const Node *) bt->arg, lk_rti);
 		return false;
 	}
 	if (IsA(clause, ScalarArrayOpExpr))
 	{
 		const ScalarArrayOpExpr *sa = (const ScalarArrayOpExpr *) clause;
 
-		if (!sa->useOr || agg_node_nonstrict(unconstify(Node *, clause)) || list_length(sa->args) != 2)
+		if (!sa->useOr || list_length(sa->args) != 2)
 			return false;
-		return clause_strict_on_rel(linitial(sa->args), lk_rti);
+		return (op_strict(sa->opno) && clause_null_on_rel(linitial(sa->args), lk_rti)) ||
+			clause_null_on_rel(lsecond(sa->args), lk_rti);
 	}
 	return false;
 }
 
 static ScalarArrayOpExpr *
+make_array_saop(const Var *e_var, Oid eq_opno, Oid inputcollid, Query *arr_q, int location)
+{
+	SubLink    *arr_sl = makeNode(SubLink);
+	ScalarArrayOpExpr *saop = makeNode(ScalarArrayOpExpr);
+
+	arr_sl->subLinkType = ARRAY_SUBLINK;
+	arr_sl->subselect = (Node *) arr_q;
+	arr_sl->location = location;
+	saop->opno = eq_opno;
+	saop->opfuncid = get_opcode(eq_opno);
+	saop->useOr = true;
+	saop->inputcollid = inputcollid;
+	saop->args = list_make2(copyObject(unconstify(Var *, e_var)), arr_sl);
+	saop->location = location;
+	return saop;
+}
+
+static ScalarArrayOpExpr *
 build_array_saop(const Var *e_var, Oid eq_opno, Oid inputcollid, const Node *lk_expr, RangeTblEntry *lk_rte,
-				 const Query *sub, Index lk_rti, List *lk_quals)
+				 const Query *sub, Index lk_rti, Index join_rti, List *lk_quals)
 {
 	Query	   *arr_q = makeNode(Query);
 	RangeTblEntry *lk_copy = copyObject(lk_rte);
 	RangeTblRef *rtr = makeNode(RangeTblRef);
 	List	   *quals = (List *) copyObject(lk_quals);
 	Node	   *target = (Node *) copyObject(lk_expr);
+	StripNullingCtx sn = {.join_rti = join_rti};
 	NullTest   *nonnull = makeNode(NullTest);
-	SubLink    *arr_sl = makeNode(SubLink);
-	ScalarArrayOpExpr *saop = makeNode(ScalarArrayOpExpr);
 
 	ChangeVarNodes((Node *) quals, lk_rti, 1, 0);
-	quals = (List *) strip_nulling_mutator((Node *) quals, NULL);
+	quals = (List *) strip_nulling_mutator((Node *) quals, &sn);
 	ChangeVarNodes(target, lk_rti, 1, 0);
-	target = strip_nulling_mutator(target, NULL);
+	target = strip_nulling_mutator(target, &sn);
 
 	nonnull->arg = (Expr *) copyObject(target);
 	nonnull->nulltesttype = IS_NOT_NULL;
@@ -309,18 +442,7 @@ build_array_saop(const Var *e_var, Oid eq_opno, Oid inputcollid, const Node *lk_
 		list_make1(copyObject(getRTEPermissionInfo(sub->rteperminfos, lk_rte)));
 	arr_q->jointree = makeFromExpr(list_make1(rtr), (Node *) make_ands_explicit(quals));
 	arr_q->targetList = list_make1(makeTargetEntry((Expr *) target, 1, "k", false));
-
-	arr_sl->subLinkType = ARRAY_SUBLINK;
-	arr_sl->subselect = (Node *) arr_q;
-	arr_sl->location = -1;
-
-	saop->opno = eq_opno;
-	saop->opfuncid = get_opcode(eq_opno);
-	saop->useOr = true;
-	saop->inputcollid = inputcollid;
-	saop->args = list_make2(copyObject(unconstify(Var *, e_var)), arr_sl);
-	saop->location = -1;
-	return saop;
+	return make_array_saop(e_var, eq_opno, inputcollid, arr_q, -1);
 }
 
 static bool
@@ -468,6 +590,8 @@ try_rewrite_join(Query *sub, bool apply)
 	{
 		RelUseWalk	ru = {.fn_rti = fn_rti,.lk_rti = lk_rti,.join_rti = join_rti};
 
+		if (checkExprHasSubLink(c))
+			return false;
 		(void) rel_use_walker(c, &ru);
 		if (ru.has_join || has_outer_refs(c, 1))
 			return false;
@@ -480,7 +604,7 @@ try_rewrite_join(Query *sub, bool apply)
 			}
 			else
 			{
-				if (has_outer_refs(c, 0) || checkExprHasSubLink(c) ||
+				if (has_outer_refs(c, 0) ||
 					contain_volatile_functions(c) || agg_query_expr_may_raise(sub, c))
 					return false;
 				lk_quals = lappend(lk_quals, c);
@@ -496,17 +620,18 @@ try_rewrite_join(Query *sub, bool apply)
 		bool		strict = false;
 
 		foreach_ptr(Node, w, where_quals)
-			strict |= clause_strict_on_rel(w, lk_rti);
+			strict |= clause_rejects_null_rel(w, lk_rti);
 		if (!strict)
 			return false;
 	}
 	if (apply)
 	{
 		RangeTblRef *fn_rtr = makeNode(RangeTblRef);
-		ScalarArrayOpExpr *saop = build_array_saop(e_var, eq_opno, collid, lk_expr, lk_rte, sub, lk_rti, lk_quals);
+		StripNullingCtx sn = {.join_rti = join_rti};
+		ScalarArrayOpExpr *saop = build_array_saop(e_var, eq_opno, collid, lk_expr, lk_rte, sub, lk_rti, join_rti, lk_quals);
 
 		fn_rtr->rtindex = fn_rti;
-		elem_quals = (List *) strip_nulling_mutator((Node *) elem_quals, NULL);
+		elem_quals = (List *) strip_nulling_mutator((Node *) elem_quals, &sn);
 		sub->jointree = makeFromExpr(list_make1(fn_rtr), (Node *) make_ands_explicit(lappend(elem_quals, saop)));
 		sub->hasSubLinks = true;
 		lk_rte->inFromCl = false;
@@ -532,8 +657,6 @@ rewrite_in_sublink(Query *sub, SubLink *sl, Index fn_rti)
 	Oid			opno;
 	Query	   *lk_q;
 	TargetEntry *tle = NULL;
-	SubLink    *arr_sl;
-	ScalarArrayOpExpr *saop;
 
 	if (sl->subLinkType != ANY_SUBLINK || !IsA(sl->testexpr, OpExpr) || !IsA(sl->subselect, Query))
 		return NULL;
@@ -576,23 +699,11 @@ rewrite_in_sublink(Query *sub, SubLink *sl, Index fn_rti)
 		return NULL;
 	if (is_text_type(e_var->vartype) && !sift_text_bytes_equal(op->inputcollid))
 		return NULL;
-	if (has_outer_refs((Node *) lk_q, 0) || contain_volatile_functions((Node *) lk_q) ||
-		agg_query_expr_may_raise(sub, (Node *) lk_q) || agg_query_reads_rls(lk_q))
+	if (query_has_outer_refs(lk_q) || contain_volatile_functions((Node *) lk_q) ||
+		agg_query_expr_may_raise(sub, (Node *) lk_q) || agg_query_reads_rls(lk_q) ||
+		query_has_tablesample(lk_q, NULL, NULL))
 		return NULL;
-
-	arr_sl = makeNode(SubLink);
-	arr_sl->subLinkType = ARRAY_SUBLINK;
-	arr_sl->subselect = (Node *) copyObject(lk_q);
-	arr_sl->location = sl->location;
-
-	saop = makeNode(ScalarArrayOpExpr);
-	saop->opno = opno;
-	saop->opfuncid = get_opcode(opno);
-	saop->useOr = true;
-	saop->inputcollid = op->inputcollid;
-	saop->args = list_make2(copyObject(unconstify(Var *, e_var)), arr_sl);
-	saop->location = sl->location;
-	return saop;
+	return make_array_saop(e_var, opno, op->inputcollid, copyObject(lk_q), sl->location);
 }
 
 static bool
@@ -779,6 +890,16 @@ typedef struct CollectInitCtx
 } CollectInitCtx;
 
 static bool
+adopt_initplan_ok(const PlannerInfo *root, Param *pr, const SubPlan *isp)
+{
+	const PlannerInfo *isp_sub = subroot_of(root->glob, isp->plan_id);
+
+	return isp_sub != NULL && initplan_ok((PlannerInfo *) root, pr) &&
+		isp->subLinkType == ARRAY_SUBLINK && !agg_query_reads_rls(isp_sub->parse) &&
+		!query_has_tablesample(isp_sub->parse, isp_sub, root->glob);
+}
+
+static bool
 collect_inits_walker(Node *n, CollectInitCtx *c)
 {
 	if (n == NULL || !c->ok)
@@ -800,11 +921,7 @@ collect_inits_walker(Node *n, CollectInitCtx *c)
 
 			if (isp != NULL)
 			{
-				const PlannerInfo *isp_sub = isp->plan_id >= 1 && isp->plan_id <= list_length(c->sub->glob->subroots)
-					? list_nth(c->sub->glob->subroots, isp->plan_id - 1) : NULL;
-
-				if (isp_sub == NULL || !initplan_ok((PlannerInfo *) c->sub, pr) || isp->subLinkType != ARRAY_SUBLINK ||
-					agg_query_reads_rls(isp_sub->parse))
+				if (!adopt_initplan_ok(c->sub, pr, isp))
 				{
 					c->ok = false;
 					return true;
@@ -815,11 +932,7 @@ collect_inits_walker(Node *n, CollectInitCtx *c)
 			isp = initplan_of(c->p->root, pr);
 			if (isp != NULL)
 			{
-				const PlannerInfo *isp_sub = isp->plan_id >= 1 && isp->plan_id <= list_length(c->p->root->glob->subroots)
-					? list_nth(c->p->root->glob->subroots, isp->plan_id - 1) : NULL;
-
-				if (isp_sub == NULL || !initplan_ok(c->p->root, pr) || isp->subLinkType != ARRAY_SUBLINK ||
-					agg_query_reads_rls(isp_sub->parse))
+				if (!adopt_initplan_ok(c->p->root, pr, isp))
 				{
 					c->ok = false;
 					return true;

@@ -52,7 +52,11 @@ bind_param(Node *n, void *context)
 	int16		typlen;
 	bool		byval;
 
-	if (n == NULL || !IsA(n, Param) || p->paramkind != PARAM_EXTERN)
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
+		return copyObject(n);
+	if (!IsA(n, Param) || p->paramkind != PARAM_EXTERN)
 		return expression_tree_mutator(n, bind_param, context);
 	if (!sift_agg_param_value(context, p, &value, &isnull))
 		return copyObject(n);

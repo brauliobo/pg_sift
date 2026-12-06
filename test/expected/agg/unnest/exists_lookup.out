@@ -121,7 +121,28 @@ SET jit = off;
  21 | elr  | t    | [{"grp": 0, "count": 9}, {"grp": 1, "count": 10}, {"grp": 2,
  21 | elrh | t    | [{"grp": 0, "count": 9}, {"grp": 1, "count": 10}, {"grp": 2,
  21 | elru | t    | [{"grp": 0, "count": 9}, {"grp": 1, "count": 10}, {"grp": 2,
-(63 rows)
+ 22 | elr  | t    | [{"grp": 0, "count": 134}, {"grp": 1, "count": 167}, {"grp":
+ 22 | elrh | t    | [{"grp": 0, "count": 134}, {"grp": 1, "count": 167}, {"grp":
+ 22 | elru | t    | [{"grp": 0, "count": 134}, {"grp": 1, "count": 167}, {"grp":
+ 23 | elr  | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 23 | elrh | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 23 | elru | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 24 | elr  | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 24 | elrh | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 24 | elru | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 25 | elr  | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 25 | elrh | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 25 | elru | t    | [{"grp": 0, "count": 401}, {"grp": 1, "count": 401}, {"grp":
+ 26 | elr  | t    | [{"grp": 0, "count": 66}, {"grp": 1, "count": 67}]
+ 26 | elrh | t    | [{"grp": 0, "count": 66}, {"grp": 1, "count": 67}]
+ 26 | elru | t    | [{"grp": 0, "count": 66}, {"grp": 1, "count": 67}]
+ 27 | elr  | t    | [{"grp": 0, "count": 9}, {"grp": 1, "count": 10}, {"grp": 2,
+ 27 | elrh | t    | [{"grp": 0, "count": 9}, {"grp": 1, "count": 10}, {"grp": 2,
+ 27 | elru | t    | [{"grp": 0, "count": 9}, {"grp": 1, "count": 10}, {"grp": 2,
+ 28 | elr  | t    | [{"grp": 0, "count": 367}, {"grp": 1, "count": 400}, {"grp":
+ 28 | elrh | t    | [{"grp": 0, "count": 367}, {"grp": 1, "count": 400}, {"grp":
+ 28 | elru | t    | [{"grp": 0, "count": 367}, {"grp": 1, "count": 400}, {"grp":
+(84 rows)
 
  n  | rel  | pushed 
 ----+------+--------
@@ -170,7 +191,28 @@ SET jit = off;
  21 | elr  | f
  21 | elrh | f
  21 | elru | f
-(45 rows)
+ 22 | elr  | f
+ 22 | elrh | f
+ 22 | elru | f
+ 23 | elr  | f
+ 23 | elrh | f
+ 23 | elru | f
+ 24 | elr  | f
+ 24 | elrh | f
+ 24 | elru | f
+ 25 | elr  | f
+ 25 | elrh | f
+ 25 | elru | f
+ 26 | elr  | f
+ 26 | elrh | f
+ 26 | elru | f
+ 27 | elr  | f
+ 27 | elrh | f
+ 27 | elru | f
+ 28 | elr  | t
+ 28 | elrh | t
+ 28 | elru | f
+(66 rows)
 
  volatile_pushed 
 -----------------
@@ -196,6 +238,26 @@ SET jit = off;
 -----------------
  t
 (1 row)
+
+ rel  |  kind   | pushed | sift_ok | pg_ok 
+------+---------+--------+---------+-------
+ elr  | any     | f      | t       | t
+ elr  | cte_any | f      | t       | t
+ elr  | in      | f      | t       | t
+ elrh | any     | f      | t       | t
+ elrh | cte_any | f      | t       | t
+ elrh | in      | f      | t       | t
+(6 rows)
+
+ rel  | jkind | same | has_rows 
+------+-------+------+----------
+ elr  | inner | t    | t
+ elr  | left  | t    | t
+ elrh | inner | t    | t
+ elrh | left  | t    | t
+ elru | inner | t    | t
+ elru | left  | t    | t
+(6 rows)
 
  grp | count 
 -----+-------

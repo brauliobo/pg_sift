@@ -117,14 +117,25 @@ INSERT INTO elrq VALUES
 	(19, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) JOIN lookup_ci l ON l.code = e.type WHERE l.cat_id = 1) GROUP BY 1$$),
 	-- correlated lookup subquery: refused & PG parity
 	(20, $$SELECT grp, count(*) FROM %s f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.events) e(type text) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = f.grp + 1) GROUP BY 1$$),
-	(21, $$SELECT grp, count(*) FROM %s f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.events) e(type text, score int) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = e.score) GROUP BY 1$$);
+	(21, $$SELECT grp, count(*) FROM %s f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.events) e(type text, score int) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = e.score) GROUP BY 1$$),
+	-- LEFT JOIN WHERE expressions yielding FALSE (not NULL) when nullable side is NULL: must NOT rewrite & PG parity
+	(22, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) LEFT JOIN lookup_cat l ON l.code = e.type WHERE (l.cat_id IS NOT NULL) IS FALSE) GROUP BY 1$$),
+	(23, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) LEFT JOIN lookup_cat l ON l.code = e.type WHERE ((l.cat_id = 1) IS TRUE) IS FALSE) GROUP BY 1$$),
+	(24, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) LEFT JOIN lookup_cat l ON l.code = e.type WHERE (l.cat_id IS NOT NULL) IS NOT UNKNOWN) GROUP BY 1$$),
+	(25, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) LEFT JOIN lookup_cat l ON l.code = e.type WHERE (l.cat_id = 1 AND false) IS FALSE) GROUP BY 1$$),
+	-- SubLink inside WHERE of EXISTS JOIN referencing lookup table: must NOT rewrite & PG parity
+	(26, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) JOIN lookup_cat l ON l.code = e.type WHERE EXISTS (SELECT 1 FROM lookup_nulls o WHERE o.cat_id = l.cat_id)) GROUP BY 1$$),
+	-- correlated IN (SELECT ...) referencing element column: must NOT rewrite & PG parity
+	(27, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) WHERE e.type IN (SELECT code FROM lookup_cat WHERE cat_id = e.score)) GROUP BY 1$$),
+	-- strict LEFT JOIN with BooleanTest on strictly-NULL expr: pushes down & PG parity
+	(28, $$SELECT grp, count(*) FROM %s WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) LEFT JOIN lookup_cat l ON l.code = e.type WHERE (l.cat_id = 1) IS FALSE) GROUP BY 1$$);
 
 SELECT q.n, t.rel, runq(format(q.sql, t.rel), true) = runq(format(q.sql, t.rel), false) AS same, left(runq(format(q.sql, t.rel), true), 60) AS rows
 FROM elrq q, (VALUES ('elr'), ('elrh'), ('elru')) t(rel) ORDER BY 1, 2;
 
 SELECT q.n, t.rel, pushed(format(q.sql, t.rel)) AS pushed
 FROM elrq q, (VALUES ('elr'), ('elrh'), ('elru')) t(rel)
-WHERE q.n IN (1, 2, 3, 4, 5, 6, 12, 13, 15, 16, 17, 18, 19, 20, 21) ORDER BY 1, 2;
+WHERE q.n IN (1, 2, 3, 4, 5, 6, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28) ORDER BY 1, 2;
 DROP TABLE elrq;
 
 -- ===== raising expressions & volatile refusal =====
@@ -158,6 +169,30 @@ SELECT outcome($$SELECT grp, count(*) FROM elrh WHERE EXISTS (
 outcome($$SELECT grp, count(*) FROM elrh WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1 AND 1 / e.score > 0
 ) GROUP BY 1$$, false) AS raising_el_same;
+
+-- TABLESAMPLE in IN (SELECT ...) / = ANY(ARRAY(SELECT ...)) on 0 fact rows: refuse & no eager error
+SELECT t.rel, k.kind,
+	pushed(format(k.sql, t.rel)) AS pushed,
+	outcome(format(k.sql, t.rel), true) = 'no rows' AS sift_ok,
+	outcome(format(k.sql, t.rel), false) = 'no rows' AS pg_ok
+FROM (VALUES ('elr'), ('elrh')) t(rel), (VALUES
+	('in', $$SELECT grp, count(*) FROM %s WHERE id + grp < 0 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) WHERE e.type IN (SELECT code FROM lookup_cat TABLESAMPLE SYSTEM (-1))) GROUP BY 1$$),
+	('any', $$SELECT grp, count(*) FROM %s WHERE id + grp < 0 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) WHERE e.type = ANY(ARRAY(SELECT code FROM lookup_cat TABLESAMPLE SYSTEM (-1)))) GROUP BY 1$$),
+	('cte_any', $$SELECT grp, count(*) FROM %s WHERE id + grp < 0 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(events) e(type text) WHERE e.type = ANY(ARRAY(WITH s AS (SELECT code FROM lookup_cat TABLESAMPLE SYSTEM (-1)) SELECT code FROM s))) GROUP BY 1$$)
+) k(kind, sql) ORDER BY 1, 2;
+
+-- correlated outer LEFT JOIN column inside elem_quals (must preserve outer varnullingrels)
+CREATE TABLE el_dim (id int NOT NULL);
+INSERT INTO el_dim SELECT i FROM generate_series(1, 1000) i;
+VACUUM ANALYZE el_dim;
+SELECT t.rel, j.jkind,
+	runq(format(j.sql, t.rel), true) = runq(format(j.sql, t.rel), false) AS same,
+	runq(format(j.sql, t.rel), true) <> '[]' AS has_rows
+FROM (VALUES ('elr'), ('elrh'), ('elru')) t(rel), (VALUES
+	('inner', $$SELECT f.grp, count(*) FROM %s f LEFT JOIN (SELECT id, 1 AS one FROM el_dim) d ON d.id = f.id WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.events) e(type text) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1 AND d.one IS NULL) GROUP BY 1$$),
+	('left', $$SELECT f.grp, count(*) FROM %s f LEFT JOIN (SELECT id, 1 AS one FROM el_dim) d ON d.id = f.id WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.events) e(type text) LEFT JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1 AND d.one IS NULL) GROUP BY 1$$)
+) j(jkind, sql) ORDER BY 1, 2;
+DROP TABLE el_dim;
 
 -- ===== prepared statements, PARAM_EXTERN, MVCC, and nested-loop rescan =====
 

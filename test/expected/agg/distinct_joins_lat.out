@@ -124,7 +124,7 @@ SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
  29 | Sift Aggregate |           4 |       0
  30 | Sift Aggregate |           4 |       0
  31 | Sift Aggregate |          11 |       0
- 32 | normal         |           1 |       0
+ 32 | Sift Aggregate |           1 |       0
 (32 rows)
 
 DROP FUNCTION same(text);
