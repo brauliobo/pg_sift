@@ -162,7 +162,26 @@ FROM (VALUES
 	('mset_disjoint_sets', 'SELECT k1, k2, count(*), sum(vn) FROM tw_mset GROUP BY GROUPING SETS ((k1), (k2), ())'),
 	('mset_folded_rollup', 'SELECT k1, k2, count(*), avg(vn) FROM tw_mset GROUP BY GROUPING SETS ((k1, k2), (k2), ())')
 ) t(tag, q) ORDER BY tag;
+
+-- 5. Frozen multi-set non-generic-key spill where set[1] has ht.count == 0 when set[0] freezes
+CREATE TABLE tw_mset_txt (id int NOT NULL, t1 text, t2 text, v int) WITH (autovacuum_enabled = false);
+INSERT INTO tw_mset_txt SELECT g, 'k' || (g % 20), NULL, g % 5 FROM generate_series(1, 100) g;
+CREATE INDEX tw_mset_txt_ix ON tw_mset_txt USING sift_col (id, t1, t2, v);
+VACUUM (FREEZE, ANALYZE) tw_mset_txt;
+INSERT INTO tw_mset_txt
+SELECT g,
+       rpad('a', 1500, 'a') || lpad(g::text, 6, '0'),
+       CASE WHEN g > 2500 THEN rpad('b', 1500, 'b') || lpad(g::text, 6, '0') END,
+       g % 10
+FROM generate_series(101, 3600) g;
+RESET hash_mem_multiplier;
+SELECT 'mset_txt_mode' AS tag,
+       pg_temp.mset_sig(q, true) = pg_temp.mset_sig(q, false) AS same,
+       pg_temp.mset_sig(q, true) AS sig
+FROM (VALUES
+	('SELECT t1, t2, count(*), mode() WITHIN GROUP (ORDER BY v) FROM tw_mset_txt GROUP BY GROUPING SETS ((t1), (t2), ())')
+) t(q);
 RESET work_mem;
 
-DROP TABLE tw_mset, tw_unan, tw_f2t, tw_f2c, tw_f1t, tw_f1c;
+DROP TABLE tw_mset_txt, tw_mset, tw_unan, tw_f2t, tw_f2c, tw_f1t, tw_f1c;
 RESET ALL;

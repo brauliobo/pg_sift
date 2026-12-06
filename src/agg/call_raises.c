@@ -484,7 +484,8 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		"timestamptz_mi_interval_at_zone", "timestamptz_mi", "timestamptz_timestamp", "timestamptz_zone", "timestamptz_izone",
 		"timestamptz_at_local", "timetz_zone",
 		"interval_pl", "interval_mi", "interval_um", "interval_mul", "interval_div", "mul_d_interval",
-		"justify_days", "justify_hours", "interval_justify_days", "interval_justify_hours"};
+		"justify_days", "justify_hours", "justify_interval", "interval_justify_days", "interval_justify_hours",
+		"interval_justify_interval", "interval_time"};
 
 	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
 		return true;

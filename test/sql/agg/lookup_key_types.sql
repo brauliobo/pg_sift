@@ -265,10 +265,47 @@ SELECT label, (h4_parity(q)).* FROM (VALUES
 	('tbl_groupby_f8_nan', 'SELECT f8, count(*) FROM h4_ft GROUP BY 1')
 ) t(label, q) ORDER BY label;
 
+-- 6. Mergejoinable raising equalities in root->eq_classes must disable SIP in either key order
+SET enable_indexonlyscan = off;
+CREATE TABLE h4_sip_raise_f (
+	id int PRIMARY KEY,
+	dim_id int NOT NULL,
+	doc jsonb NOT NULL,
+	z int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_sip_raise_f
+SELECT i,
+	   1 + (i % 500),
+	   CASE WHEN i = 19999 THEN '{"k": "bad"}'::jsonb ELSE jsonb_build_object('k', (i % 10)::text) END,
+	   CASE WHEN i = 19998 THEN 0 ELSE 1 + (i % 5) END
+FROM generate_series(1, 20000) i;
+CREATE INDEX h4_sip_raise_f_col ON h4_sip_raise_f USING sift_col (id, dim_id, doc, z);
+CREATE TABLE h4_sip_raise_ft (LIKE h4_sip_raise_f INCLUDING DEFAULTS) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO h4_sip_raise_ft SELECT * FROM h4_sip_raise_f;
+CREATE TABLE h4_sip_raise_d (
+	id int PRIMARY KEY,
+	k int NOT NULL,
+	keep bool NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_sip_raise_d SELECT i, i % 10, i <= 10 FROM generate_series(1, 500) i;
+VACUUM (FREEZE, ANALYZE) h4_sip_raise_f, h4_sip_raise_ft, h4_sip_raise_d;
+
+SELECT tbl || ':' || label AS case_name,
+       h4_has_plan(format(q, tbl), 'Sift Join Filter') AS sip_plan,
+       h4_outcome(format(q, tbl), true) = h4_outcome(format(q, tbl), false) AS same,
+       h4_outcome(format(q, tbl), true) AS outcome
+FROM unnest(ARRAY['h4_sip_raise_f', 'h4_sip_raise_ft']) tbl, (VALUES
+	('eq_cast_first', 'SELECT f.id FROM %s f JOIN h4_sip_raise_d d ON f.dim_id = d.id AND (f.doc->>''k'')::int = d.k WHERE d.keep'),
+	('eq_cast_second', 'SELECT f.id FROM %s f JOIN h4_sip_raise_d d ON (f.doc->>''k'')::int = d.k AND f.dim_id = d.id WHERE d.keep'),
+	('eq_div_first', 'SELECT f.id FROM %s f JOIN h4_sip_raise_d d ON f.dim_id = d.id AND 100 / f.z = d.k WHERE d.keep'),
+	('eq_div_second', 'SELECT f.id FROM %s f JOIN h4_sip_raise_d d ON 100 / f.z = d.k AND f.dim_id = d.id WHERE d.keep')
+) v(label, q) ORDER BY 1;
+
+RESET enable_indexonlyscan;
 RESET enable_indexscan;
 RESET enable_bitmapscan;
 RESET enable_seqscan;
 
 DROP FUNCTION h4_parity(text), h4_has_plan(text, text, bool), h4_outcome(text, bool);
-DROP TABLE h4_sip_f, h4_sip_ft, h4_sip_d, h4_u_nnd, h4_u_nulls, h4_f, h4_ft, h4_d, h4_dim_ovf;
+DROP TABLE h4_sip_raise_f, h4_sip_raise_ft, h4_sip_raise_d, h4_sip_f, h4_sip_ft, h4_sip_d, h4_u_nnd, h4_u_nulls, h4_f, h4_ft, h4_d, h4_dim_ovf;
 DROP COLLATION h4_nd_icu;

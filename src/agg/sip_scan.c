@@ -510,11 +510,19 @@ sip_joins(PlannerInfo *root, RelOptInfo *rel)
 }
 
 static bool
-join_keys_raise(const RelOptInfo *rel)
+join_keys_raise(const PlannerInfo *root, const RelOptInfo *rel)
 {
 	foreach_node(RestrictInfo, ri, rel->joininfo)
 		if (ri->can_join && agg_node_may_raise((Node *) ri->clause))
 			return true;
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		if (ec->ec_merged != NULL || !bms_is_member(rel->relid, ec->ec_relids))
+			continue;
+		foreach_node(EquivalenceMember, em, ec->ec_members)
+			if (!em->em_is_child && agg_node_may_raise((Node *) em->em_expr))
+				return true;
+	}
 	return false;
 }
 
@@ -522,7 +530,7 @@ void
 sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	if (!sift_enable_agg || rte->rtekind != RTE_RELATION || rel->reloptkind != RELOPT_BASEREL || !sift_agg_base_rel_ok(root, rel) ||
-		agg_rinfos_may_raise(rel->baserestrictinfo) || join_keys_raise(rel))
+		agg_rinfos_may_raise(rel->baserestrictinfo) || join_keys_raise(root, rel))
 		return;
 	(void) sip_joins(root, rel);
 }

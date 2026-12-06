@@ -244,14 +244,16 @@ SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
  ('dropped LATERAL const BC tstz', $q$SELECT count(*) FROM %s f LEFT JOIN LATERAL (SELECT id FROM dims_e d WHERE d.id = f.dim_id AND date_trunc('minute', '4714-11-24 00:00:00+00 BC'::timestamptz, 'America/Los_Angeles') IS NOT NULL LIMIT 1) s ON true$q$)) v(name, q),
  check_plan(t || ': ' || v.name, format(v.q, t)) c;
 
--- Wave H4: temporal overflow arithmetic/casts (date_pli, ts + interval, date::timestamp) across all 4 flavors
-CREATE TABLE dims_tovf (id int, d date, ts timestamp);
-INSERT INTO dims_tovf VALUES (1, '5874897-12-31', '294276-12-31 00:00:00');
+-- Wave H4: temporal overflow arithmetic/casts (date_pli, ts + interval, date::timestamp, justify_interval, interval::time) across all 4 flavors
+CREATE TABLE dims_tovf (id int, d date, ts timestamp, iv_j interval, iv_inf interval);
+INSERT INTO dims_tovf VALUES (1, '5874897-12-31', '294276-12-31 00:00:00', interval '2147483647 months 2147483647 days', 'infinity'::interval);
 VACUUM (FREEZE, ANALYZE) dims_tovf;
 SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, unnest(ARRAY[
  'b.d + 30',
  'b.ts + interval ''7 days''',
- 'b.d::timestamp'
+ 'b.d::timestamp',
+ 'justify_interval(b.iv_j)',
+ 'b.iv_inf::time'
 ]) e, (VALUES
  ('dropped LATERAL', 'SELECT count(*) FROM %1$s f LEFT JOIN LATERAL (SELECT id FROM dims_tovf b WHERE b.id = f.dim_id AND (%2$s) IS NOT NULL LIMIT 1) s ON true'),
  ('empty-fact LEFT JOIN', 'SELECT count(*) FROM %1$s f LEFT JOIN dims_tovf b ON b.id = f.dim_id AND (%2$s) IS NOT NULL WHERE f.id + f.v < 0'),

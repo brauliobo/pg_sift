@@ -329,7 +329,7 @@ rows_key_hash(SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, uint16
 		const int	k = set->kidx[i];
 		const SiftVec *v = keyvec[k];
 
-		if (!is_valid(v, r) && !(sift_agg_genkeys_is(g->gkeys, k) && sift_vec_nan_at(v, r)))
+		if (!is_valid(v, r) && !(g->gkeys != NULL && sift_agg_genkeys_is(g->gkeys, k) && sift_vec_nan_at(v, r)))
 			nulls |= UINT64CONST(1) << i;
 	}
 	hash = sift_aggk_hash1(nulls);
@@ -341,7 +341,7 @@ rows_key_hash(SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, uint16
 
 		if ((nulls >> i) & 1)
 			continue;
-		if (sift_agg_genkeys_is(g->gkeys, k))
+		if (g->gkeys != NULL && sift_agg_genkeys_is(g->gkeys, k))
 			kh = sift_agg_genkeys_vec_hash(g->gkeys, k, v, r);
 		else if (v->type == SVEC_STRVIEW)
 		{
