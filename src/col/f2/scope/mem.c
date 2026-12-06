@@ -84,7 +84,7 @@ sift_f2s_mem_bytes(SiftF2Mem *mem, int64 code, uint32 *len)
 	return code < 0 ? sift_keymap_bytes(mem->map, code, len) : sift_keystore_string(mem->store, (uint32) code, len);
 }
 
-bool
+static bool
 sift_f2s_mem_code(const SiftF2Mem *mem, const char *s, uint32 len, int64 *code)
 {
 	Assert(mem->store != NULL);

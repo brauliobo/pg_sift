@@ -912,6 +912,8 @@ sift_rowlock_chunks_release(void)
 	spare = InvalidDsaPointer;
 }
 
+static FullTransactionId sift_rowlock_kept(SiftRowLockTable *t, int si);
+
 void
 sift_rowlock_keep(SiftRowLockTable *t, int si, FullTransactionId updater)
 {
@@ -921,7 +923,7 @@ sift_rowlock_keep(SiftRowLockTable *t, int si, FullTransactionId updater)
 		pg_atomic_write_u64(&t->kept[si], U64FromFullTransactionId(updater));
 }
 
-FullTransactionId
+static FullTransactionId
 sift_rowlock_kept(SiftRowLockTable *t, int si)
 {
 	return FullTransactionIdFromU64(pg_atomic_read_u64(&t->kept[si]));

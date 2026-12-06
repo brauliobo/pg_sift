@@ -105,7 +105,7 @@ stamp_failure(SiftMetaPageData *meta, void *arg)
 }
 
 /* The WARNING of a maintenance step that failed and is retried: kind is "sift" or "sift_col", index the open index for the hint (NULL: it is gone) */
-void
+static void
 sift_maint_warn_failure(const char *kind, const char *name, Relation index, ErrorData *err)
 {
 	ereport(WARNING,
@@ -137,7 +137,7 @@ warn_worker_failure(const char *kind, Oid indexoid, const char *name, ErrorData 
 }
 
 /* A background worker whose transaction failed (sift_col steps run outside a subtransaction): its own transaction keeps the failure like run_step does */
-void
+static void
 sift_maint_record_failure(Oid indexoid, ErrorData *err)
 {
 	Relation	index;

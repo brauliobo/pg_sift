@@ -157,10 +157,8 @@ extern uint32 sift_proj_spec_flags(const SiftProjSpec *s);
 extern bool sift_proj_spec_invertible(const SiftProjSpec *s);
 
 /* date_trunc of a timestamp (microseconds since 2000-01-01) to the unit, an infinity itself; the units a coarser unit can be made of by truncating again */
-extern int64 sift_proj_trunc(int64 ts, SiftProjUnit unit);
 
 /* The same of a date (days since 2000-01-01) to day or coarser; sift_proj_trunc_cell takes the cell of the time kind */
-extern int64 sift_proj_trunc_date(int64 days, SiftProjUnit unit);
 extern int64 sift_proj_trunc_cell(SiftProjTime time, int64 v, SiftProjUnit unit);
 extern bool sift_proj_unit_refines(SiftProjUnit fine, SiftProjUnit coarse);
 
@@ -336,7 +334,6 @@ extern SiftProjLink sift_proj_link_make(const SiftManifestProjRef *ref, const Si
 extern const SiftProjLink *sift_proj_link_of(const SiftProjParts *p, uint64 src_gen);
 
 /* Whether a base part may be projected now: sealed for its inserters and its deletion vector, when it has one, settled (the caller leaves a partition with column patches alone) */
-extern bool sift_proj_part_projectable(const SiftPartDesc *base);
 
 /* ---- keeping the projection in line (f2_proj_build.c) ---- */
 

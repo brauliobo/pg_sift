@@ -7,7 +7,7 @@
 #include "col/f1/seg/int.h"
 
 /* Where the dictionary of leaf col lies in the stream: offset and length (up to the next dictionary or the end of the section) */
-void
+static void
 seg_dict_region(SiftColSegment *seg, int col, uint64 *off, uint64 *len)
 {
 	const SiftSectionRef *s = seg_sec(seg, SIFT_SEC_DICT);
@@ -323,7 +323,7 @@ look_str(const SiftCDictLook *look, uint32 code, uint32 *len)
 	return look_code_str(l, code, len, l->buf);
 }
 
-int64
+static int64
 seg_look_find(const SiftCDictLook *look, const char *s, uint32 len)
 {
 	const DictLook *l = (const DictLook *) look;
@@ -456,7 +456,7 @@ look_match_blocks(const SiftCDictLook *look, SiftColOp op, const SiftColValue *c
 }
 
 /* The blocks and the string buffer of a DictLook are written before they are read: only what comes before them is cleared (clearing them costs 34,000 instructions a query and segment) */
-DictLook *
+static DictLook *
 seg_look_alloc(SiftColSegment *seg)
 {
 	DictLook   *l = MemoryContextAlloc(seg->mcxt, sizeof(DictLook));
@@ -518,7 +518,7 @@ look_from_head(SiftColSegment *seg, int col, SiftCBisect *bc)
  * The searchable form of the dictionary at stream offset off, len bytes (the forms 0, 2, 3 and 5), NULL for the compact form, which is read whole. The segment is whatever
  * the stream belongs to: a segment, or a run of a scope key store (col/keystore/run.c), whose dictionary starts after its header
  */
-DictLook *
+static DictLook *
 sift_cseg_look_at(SiftColSegment *seg, int col, uint64 off, uint64 len, bool bisect)
 {
 	uint32		head[4];

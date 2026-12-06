@@ -123,7 +123,7 @@ zone_cover(ZoneOff *z, int64 lo, int64 hi)
 }
 
 /* the piece of the instant t (the first or the last one for an instant the pieces do not reach) */
-int
+static int
 zone_piece(const ZoneOff *z, int64 t)
 {
 	int			lo = 0,
@@ -191,7 +191,7 @@ zone_local_offset(const ZoneOff *z, int64 local)
 }
 
 /* the number of the step of us microseconds of the local clock that the instant t is in */
-int64
+static int64
 zone_bucket(const ZoneOff *z, int64 t, int64 us)
 {
 	int64		l = t + z->off[zone_piece(z, t)];

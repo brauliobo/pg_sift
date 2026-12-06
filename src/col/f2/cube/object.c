@@ -504,7 +504,7 @@ sift_bloom_add(char *bits, uint32 nblocks, int64 member)
 		blk[i] |= 1U << (((uint32) h * bloom_salt[i]) >> 27);
 }
 
-bool
+static bool
 sift_bloom_block_has(const char *block, int64 member)
 {
 	uint64		h = member_hash(member);

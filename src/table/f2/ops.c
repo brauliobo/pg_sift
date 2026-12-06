@@ -149,9 +149,7 @@ const TableAmRoutine sift_tbl_v2_methods = {
 	.relation_size = sift_tbl_f2_relation_size,
 	.relation_needs_toast_table = sift_tbl_f2_relation_needs_toast_table,
 	.relation_estimate_size = sift_tbl_f2_relation_estimate_size,
-#if PG_VERSION_NUM >= 180000
-	.scan_bitmap_next_tuple = sift_tbl_f2_scan_bitmap_next_tuple_in_scope,
-#endif
+	SIFT_TAM_BITMAP_TUPLE(sift_tbl_f2_scan_bitmap_next_tuple_in_scope)
 	.scan_sample_next_block = sift_tbl_f2_scan_sample_next_block_in_scope,
 	.scan_sample_next_tuple = sift_tbl_f2_scan_sample_next_tuple_in_scope,
 };

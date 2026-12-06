@@ -157,7 +157,7 @@ record_foldable(const SiftTomb *head, TransactionId horizon)
 	return TransactionIdIsNormal(head->xid) && TransactionIdPrecedes(head->xid, horizon) && sift_xid_state(head->xid) == SIFT_XID_COMMITTED;
 }
 
-bool
+static bool
 sift_col_dv_foldable(const SiftTomb *head, TransactionId horizon)
 {
 	return head->kind == SIFT_TOMB_DVEC && record_foldable(head, horizon);

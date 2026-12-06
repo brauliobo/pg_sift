@@ -68,9 +68,6 @@ typedef struct SiftF1Tbl
 } SiftF1Tbl;
 
 /* t is zeroed storage the caller owns; the reader's allocations live in mcxt. view: what sift_f1_tbl_view_export wrote for another reader of the statement, NULL: read the table now */
-extern void sift_f1_tbl_init(SiftF1Tbl *t, Relation heap, Snapshot snapshot, MemoryContext mcxt, const void *view);
-extern Size sift_f1_tbl_view_size(void *impl);
-extern void sift_f1_tbl_view_export(void *impl, void *buf);
 
 extern SiftSrcLayout *sift_f1_tbl_layout(Relation rel);
 extern SiftSrcConst *sift_f1_tbl_absent(Relation rel, const SiftSrcLayout *lay);
@@ -79,18 +76,7 @@ extern void sift_f1_tbl_preagg(Relation rel, SiftSrcPreagg *pa);
 /* A leaf of a declared path of a jsonb column, not one of the table's own columns */
 extern bool sift_f1_tbl_leaf_is_path(const SiftColDef *def);
 
-extern void sift_f1_tbl_close(void *impl);
-extern const SiftSrcLayout *sift_f1_tbl_source_layout(const void *impl);
-extern uint32 sift_f1_tbl_nsb(void *impl);
-extern void sift_f1_tbl_select(void *impl, const SiftFilter *keep);
-extern void sift_f1_tbl_begin(void *impl, uint32 sb_lo, uint32 sb_hi, const SiftSrcPrune *prune, int nprune);
-extern bool sift_f1_tbl_next(void *impl, SiftSrcUnit *unit);
-extern void sift_f1_tbl_live(void *impl, const SiftSrcUnit *unit, uint64 *bits);
-extern bool sift_f1_tbl_vet_needed(void *impl, const SiftSrcUnit *unit);
-extern void sift_f1_tbl_vet(void *impl, const SiftSrcUnit *unit, uint64 *bits);
-extern void sift_f1_tbl_tids(void *impl, const SiftSrcUnit *unit, const uint32 *rows, int n, ItemPointerData *tids);
 extern void sift_f1_tbl_read(void *impl, const SiftSrcUnit *unit, int leaf, SiftSrcVec *vec);
 extern bool sift_f1_tbl_dict_match(void *impl, const SiftSrcUnit *unit, int leaf, SiftColOp op, const SiftColValue *c, uint64 *lut);
-extern void sift_f1_tbl_wide_read(SiftF1Tbl *t, int leaf, const TblPart *p, const SiftColVec *v, size_t n, Datum dflt, bool dnull, SiftSrcVec *vec);
 
 #endif							/* SIFT_TABLE_F1_F1_TBL_READER_H */

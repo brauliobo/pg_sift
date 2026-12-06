@@ -37,7 +37,7 @@ sift_cpoint_hash(int64 key)
 	return sift_fmix64((uint64) key);
 }
 
-uint32
+static uint32
 sift_cpoint_slots(uint32 n, bool exact)
 {
 	uint64		s = 16;

@@ -771,7 +771,7 @@ sift_scope_stale_begin(Relation index, MemoryContext mcxt)
 }
 
 /* Half of what the refresh of every scope of the index costs, as for every maintenance step (the rows of its entity segments, the entries of its scope segments by the columns they keep and their WAL), from the directory */
-double
+static double
 sift_scope_refresh_half(Relation index, const SiftDirSnapshot *dir)
 {
 	double		entry_columns = 0;

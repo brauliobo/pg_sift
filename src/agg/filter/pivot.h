@@ -32,6 +32,5 @@ extern const uint64 *sift_fmasks_rows(SiftFilterMasks *m);
 extern void sift_fmasks_free(SiftFilterMasks *m);
 
 /* out[r] bit f = in[f] bit r, for 64 filters and 64 rows (the transposition of a 64 x 64 bit matrix) */
-extern void sift_pivot_transpose64(uint64 *a);
 
 #endif							/* SIFT_AGG_FILTER_PIVOT_H */

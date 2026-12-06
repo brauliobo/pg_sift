@@ -149,7 +149,7 @@ sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *pa
 	return st;
 }
 
-SiftTierStatus
+static SiftTierStatus
 sift_tier_verify_object(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err)
 {
 	SiftTierObjInfo info;

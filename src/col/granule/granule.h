@@ -306,7 +306,6 @@ extern SiftGranuleDesc sift_granule_encode_buf(SiftPartBuf *out, const SiftGranu
 extern void sift_granule_chunk_put(StringInfo body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
 /* Chunk c into body (reset here): a chunk whose strings and payloads are too wide for a StringInfo is laid straight from its values */
 extern void sift_granule_chunk_put_buf(SiftPartBuf *body, SiftChunkRef *ref, const SiftGranuleIn *in, int c);
-extern SiftGranuleDesc sift_granule_assemble(StringInfo out, const SiftGranuleIn *in, const StringInfoData *bodies, const SiftChunkRef *refs);
 /* off as the 32-bit offset of a chunk of len bytes in a granule record; a record past 4 GiB fails the statement */
 extern uint32 sift_granule_chunk_off(uint64 off, uint64 len);
 extern SiftGranuleDesc sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftPartBuf *bodies, const SiftChunkRef *refs);
@@ -394,7 +393,6 @@ extern uint16 sift_part_read_nonnull_rows(Relation rel, const SiftPart *part, co
 /* The values a chunk holds: the rows of the granule, or the elements of its arrays for the column of an element */
 extern int	sift_granule_chunk_len(const SiftGranuleView *v, int col);
 
-
 /*
  * Rows [row_off, row_off + nrows) (nrows <= SIFT_VEC_LEN) of a column decoded straight into dst->data (SIFT_VEC_ALIGN aligned, SIFT_VEC_PAD bytes past the last element, room for the type
  * dst->type asks for) and dst->valid (SIFT_VEC_WORDS words; unused when the rows are all valid: dst->all_valid). Sets *exc_out to the exceptions of the chunk (SIFT_CHUNK_HAS_OVERFLOW) or NULL.
@@ -470,7 +468,6 @@ typedef struct SiftExcReader
 } SiftExcReader;
 
 extern void sift_exc_reader_open(const SiftGranuleView *v, int col, SiftExcReader *er);
-extern const char *sift_exc_reader_at(SiftExcReader *er, uint32 row, uint32 *len);
 /* The SIFT_COLTAG_* of the row: 0 for a row that is no exception */
 extern uint8 sift_exc_reader_tag(SiftExcReader *er, uint32 row);
 extern void sift_exc_reader_close(SiftExcReader *er);
@@ -625,7 +622,6 @@ typedef struct SiftPartDicts
 } SiftPartDicts;
 
 /* The dictionary of the given kind that column col of the part has among its dictionaries (ds may be NULL), or NULL */
-extern const SiftPartDict *sift_part_dict_find(const SiftPartDicts *ds, int col, SiftDictKind kind);
 
 extern const SiftPartDict *sift_granule_part_dict(const SiftGranuleView *v, int col, SiftDictKind kind);
 extern const SiftPartDict *sift_part_dict_load(Relation rel, const SiftPart *part, int col, SiftDictKind kind);

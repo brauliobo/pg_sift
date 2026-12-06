@@ -691,7 +691,7 @@ sift_lane_link(Relation index, uint64 gen, BlockNumber hdr_blk, int lane, Buffer
 	return nb;
 }
 
-void
+static void
 sift_lane_copy_page(Relation index, const SiftSegEntry *e, BlockNumber blk, Page dst, Size hdrsize)
 {
 	Buffer		buf = sift_lane_read_locked(index, blk, BUFFER_LOCK_SHARE);

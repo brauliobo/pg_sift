@@ -165,7 +165,7 @@ static const struct
 	{NULL, 0}
 };
 
-const char *
+static const char *
 sift_shred_type_name(SiftShredType t)
 {
 	static const char *const names[] = {"bool", "int2", "int4", "int8", "float4", "float8", "text", "astext"};

@@ -181,7 +181,7 @@ sift_in_set_build(SiftInSet *set, MemoryContext cx)
 	}
 }
 
-bool
+static bool
 sift_in_set_has(const SiftInSet *set, SiftPredValue value)
 {
 	uint32		lo = 0,

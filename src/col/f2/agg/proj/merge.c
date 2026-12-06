@@ -33,7 +33,7 @@ value_cmp(SiftCellKind kind, const SiftCell *a, const SiftCell *b)
 	return a->i < b->i ? -1 : a->i > b->i;
 }
 
-int
+static int
 sift_proj_order_cmp(const SiftProjSpec *spec, const SiftProjColumns *cols, const SiftCell *a, const SiftCell *b)
 {
 	for (int k = 0; k < spec->nkeys; k++)

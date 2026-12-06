@@ -15,7 +15,7 @@ struct SiftCachePin
 	SiftCacheSlot *slot;		/* NULL once released */
 };
 
-SiftCacheSlot *
+static SiftCacheSlot *
 sift_pin_cache_at(const SiftPinCache *c, int i)
 {
 	return (SiftCacheSlot *) ((char *) c->slots + (Size) i * c->stride);

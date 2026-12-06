@@ -216,11 +216,7 @@ dir_segment(void)
 			return NULL;
 		dsm_detach(probe);
 	}
-#if PG_VERSION_NUM >= 190000
-	dir = GetNamedDSMSegment(DIR_NAME, sizeof(Dir), dir_init, &found, NULL);
-#else
-	dir = GetNamedDSMSegment(DIR_NAME, sizeof(Dir), dir_init, &found);
-#endif
+	dir = sift_get_named_dsm_segment(DIR_NAME, sizeof(Dir), dir_init, &found);
 	pg_atomic_write_u32(made, 1);
 	return dir;
 }
@@ -411,11 +407,7 @@ dsm_try(const char *name, Size size, SiftDsmInit init, bool first_size)
 			apply_fixed_deferred(name, deferred);
 			return NULL;
 		}
-#if PG_VERSION_NUM >= 190000
-		init(dsm_segment_address(seg), NULL);
-#else
-		init(dsm_segment_address(seg));
-#endif
+		SIFT_DSM_INIT_CALL(init, dsm_segment_address(seg));
 		dsm_pin_segment(seg);
 		strlcpy(e->name, name, sizeof(e->name));
 		strlcpy(e->build, build, sizeof(e->build));

@@ -49,7 +49,7 @@ make_room(Relation rel, SiftTblRel *st)
  * for the fewest the directory has: returns how many segments may be published under this hold, at least one (room made by settling, as often as
  * writers that waited for it take it)
  */
-int
+static int
 load_lock_with_room(Relation rel, SiftTblRel *st, int n)
 {
 	int			room;

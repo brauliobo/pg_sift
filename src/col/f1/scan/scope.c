@@ -815,7 +815,7 @@ stored_pairs(SiftScopeRead *rd)
 		rd->patch_rows = rd->patch_scan = rd->patch_units = 0;
 }
 
-void
+static void
 sift_scope_read_pairs(SiftScopeRead *rd)
 {
 	if (rd->stage != NULL)

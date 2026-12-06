@@ -63,7 +63,7 @@ typedef struct Regroup
 	uint64	   *otag;
 } Regroup;
 
-bool
+static bool
 sift_win_regroup_type_ok(SiftVecType t)
 {
 	return t == SVEC_I32 || t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_NUM128;

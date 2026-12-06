@@ -586,7 +586,7 @@ sift_f2_check(SiftCheck *ck, Oid indexoid, bool heapallindexed)
 }
 
 /* The steps a VACUUM takes on the index (the slab, the compaction, the summaries, the end of the file), without the heap's; the caller holds the table as a VACUUM does (open_f2_under) */
-void
+static void
 sift_f2_maintain(Relation index)
 {
 	IndexVacuumInfo info = {.index = index};
@@ -744,7 +744,7 @@ f2_refresh(FunctionCallInfo fcinfo)
 }
 
 /* The last background step that ended well and the failures noted since the build, from the metapage */
-Datum
+static Datum
 sift_f2_worker_history(FunctionCallInfo fcinfo)
 {
 	Relation	index = open_f2_worker(PG_GETARG_OID(0));

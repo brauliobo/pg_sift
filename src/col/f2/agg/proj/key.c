@@ -71,7 +71,7 @@ class_of(Oid att, Oid arg)
 	}
 }
 
-bool
+static bool
 sift_agg_proj_collation_bytewise(Oid collid)
 {
 	return OidIsValid(collid) && sift_collate_is_c(collid);
@@ -181,7 +181,7 @@ numeric_scalar(int scale, StrategyNumber st, Datum d, SiftProjPred *p, SiftProjC
 	return true;
 }
 
-bool
+static bool
 sift_agg_proj_pred_of_key(const SiftF2Store *store, TupleDesc td, const ScanKeyData *sk, SiftProjPred *out, MemoryContext cx)
 {
 	Oid			att = TupleDescAttr(td, sk->sk_attno - 1)->atttypid;

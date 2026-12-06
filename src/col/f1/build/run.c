@@ -66,7 +66,7 @@ colb_writer_end(ColBuild *b, SiftColSegWriter *w, MemoryContext wcxt)
 	MemoryContextDelete(wcxt);
 }
 
-void
+static void
 colb_end_segment(ColBuild *b)
 {
 	if (b->w == NULL)
@@ -76,7 +76,7 @@ colb_end_segment(ColBuild *b)
 }
 
 /* A parallel build and a key_cut one, whose merges leave gaps, reserve the generation in the metapage, the serial one numbers its segments */
-uint64
+static uint64
 colb_next_gen(ColBuild *b)
 {
 	return b->shared || b->lvl || b->metagen ? sift_store_new_gen(b->index) : b->nsegs + 1;
@@ -101,7 +101,7 @@ run_cap(int nslots)
 }
 
 /* The memory the rows of a run may take (held, after the trims) before it is written: the budget in the bytes the batches took before they were trimmed, which it was set for (the runs are the rows they were) */
-Size
+static Size
 colb_run_budget(ColBuild *b, Size held)
 {
 	return (Size) ((double) b->budget * held / (held + b->trimmed));
@@ -228,7 +228,7 @@ colb_writer_begin(ColBuild *b, MemoryContext *wcxt, Size budget)
 	return w;
 }
 
-void
+static void
 colb_begin_segment(ColBuild *b)
 {
 	b->w = colb_writer_begin(b, &b->wcxt, b->budget);
@@ -380,7 +380,7 @@ row_cmp(const void *a, const void *b)
 }
 
 /* A row of the table's order into the batch of its superblock, the batch flushed at the next one */
-void
+static void
 colb_add_row(ColBuild *b, const SiftColRow *row)
 {
 	uint32		sb = sift_block_sb(ItemPointerGetBlockNumberNoCheck(&row->tid));
@@ -603,7 +603,7 @@ sift_colb_scan_sb(ColBuild *b, Relation heap, IndexInfo *info, Snapshot snapshot
 }
 
 /* The runs the build holds are written and its last segment ends */
-void
+static void
 colb_finish_runs(ColBuild *b)
 {
 	if (b->open != NULL)

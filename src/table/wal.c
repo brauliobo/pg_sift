@@ -158,7 +158,7 @@ identity_of_values(Relation rel, Datum *values, bool *isnull)
 	return res;
 }
 
-HeapTuple
+static HeapTuple
 sift_tbl_old_key(Relation rel, HeapTuple old)
 {
 	TupleDesc	desc = RelationGetDescr(rel);
@@ -330,12 +330,6 @@ tbl_desc(StringInfo buf, XLogReaderState *record)
 	appendStringInfo(buf, "rel %u/%u/%u new %u old %u bytes", hdr->rlocator.spcOid, hdr->rlocator.dbOid, hdr->rlocator.relNumber,
 					 hdr->newlen, hdr->oldlen);
 }
-
-/* PostgreSQL 18 renamed the reorder buffer allocators */
-#if PG_VERSION_NUM < 180000
-#define ReorderBufferAllocChange(rb)		ReorderBufferGetChange(rb)
-#define ReorderBufferAllocTupleBuf(rb, len)	ReorderBufferGetTupleBuf(rb, len)
-#endif
 
 /* A reorder-buffer tuple holding a copy of len bytes of heap tuple */
 static HeapTuple

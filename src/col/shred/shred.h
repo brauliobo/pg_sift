@@ -112,7 +112,6 @@ extern SiftShredSpec *sift_shred_spec_parse(const char *text);
 /* The same for a host that holds one level of arrays and wildcards: a path inside one that is inside another (a[].b[].c) is declared as the astext leaf of the member that holds it (a[].b), whose arrays and objects overflow with their exact bytes */
 extern SiftShredSpec *sift_shred_spec_parse_one_level(const char *text);
 extern const char *sift_shred_spec_deparse(const SiftShredSpec *spec);
-extern const char *sift_shred_type_name(SiftShredType t);
 
 typedef union SiftShredVal
 {

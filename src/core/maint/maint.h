@@ -40,10 +40,8 @@ extern void sift_maint_unlock(Relation index);
 extern void sift_maint_options_written(Relation index);
 
 /* Tells that a maintenance step of an index failed and is retried; kind: "sift" or "sift_col" */
-extern void sift_maint_warn_failure(const char *kind, const char *name, Relation index, ErrorData *err);
 
 /* Counts a failed background transaction of the worker of the index (after AbortCurrentTransaction) for the backoff and sift.workers; err: the error it was aborted by */
-extern void sift_maint_record_failure(Oid indexoid, ErrorData *err);
 
 /* The PG_CATCH of a worker: records the failure of its transaction for the index (kind: "sift" or "sift_col"); an error of cancellation or shutdown is raised again */
 extern void sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, MemoryContext cx);
@@ -172,7 +170,6 @@ extern int64 sift_maint_orphan_sweep(Relation index);
  */
 extern void sift_maint_truncate(Relation index, int elevel);
 /* Why the last cut of the file left blocks that the shrink target leaves out (the metapage keeps it for sift.col_space) */
-extern void sift_maint_note_shrink(Relation rel, SiftShrinkBlock why, bool shrunk);
 extern bool sift_maint_standby_streams(void);
 extern bool sift_maint_file_is_new(Relation rel);
 

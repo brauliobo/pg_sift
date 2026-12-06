@@ -288,7 +288,6 @@ extern bool sift_agg_scope_semi_ok(ScopePlan *p);
 extern bool sift_agg_scope_matches(ScopePlan *p, int ord);
 /* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
  * statement counts a member once (IN, EXISTS), so a UNION ALL of the paths is their pairs too */
-extern Query *sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why);
 
 struct ArrayType;
 struct SiftAggScanSrc;
@@ -331,7 +330,6 @@ extern void sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s);
 
 /* The paths of the scope aggregate over the relations of the format whose scopes are scope, for SiftScopeOps.upper_paths, .topk_paths and .route_key */
 extern List *sift_agg_scope_exprs(const ScopePlan *p);
-extern double sift_agg_scope_summary_groups(const ScopePlan *p);
 extern void sift_agg_scope_read_price(const ScopePlan *p, Path *path);
 extern void sift_agg_scope_out_price(const ScopePlan *p, double rows, Path *path);
 /* The cheapest sorted plan of the ordered relation out that is no scope read, for the first limit rows (-1: all), out of its list: the child the read runs when the summary cannot answer */
@@ -339,7 +337,6 @@ extern Path *sift_agg_scope_take_child(RelOptInfo *out, double limit);
 extern bool sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b);
 /* the fact scan of a members scan: none when a condition of the fact table may raise, as the members narrow its rows ahead of it (agg_rinfos_may_raise) */
 extern bool sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
-extern void sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices);
 
 extern void sift_agg_scope_upper_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);

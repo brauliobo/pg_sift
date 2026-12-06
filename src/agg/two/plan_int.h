@@ -77,8 +77,6 @@ extern List *sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, L
  * arms' columns, which is NULL on a row of the spine no cell matched as the placeholder is
  */
 extern Node *sift_two_phvs(Node *n, TwoPlan *t);
-/* an expression the node computes over a cell and a spine row: their columns, no aggregate, sub-plan, parameter of another node or volatile function (placeholders stripped first) */
-extern bool sift_two_cell_expr(TwoPlan *t, Node *e);
 /* n has a placeholder (an expression walker) */
 extern bool sift_two_has_phv(Node *n, void *context);
 

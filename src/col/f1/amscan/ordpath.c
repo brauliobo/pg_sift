@@ -30,12 +30,6 @@
 #include "col/f1/amscan/int.h"
 #include "core/opclass.h"
 
-#if PG_VERSION_NUM < 170000
-#define EXPR_PATHKEY(root, expr, opno, rel) build_expression_pathkey(root, expr, NULL, opno, rel, false)
-#else
-#define EXPR_PATHKEY(root, expr, opno, rel) build_expression_pathkey(root, expr, opno, rel, false)
-#endif
-
 /* The order array of the index's first column is written whole (option order_layout): the scan merges it as it is, else the units give the rows and they are sorted here (ordered.c) */
 bool
 sift_col_ordered_whole(Oid indexoid)
@@ -66,7 +60,7 @@ column_not_null(Oid relid, AttrNumber attno)
  * The second order of the second column of the index grouped by its first, from the statistics of the leaves: its entries are all the rows, and its chunks hold the exact keys (a
  * compact chunk holds a bucket of the key, which an index-only scan cannot give). 1: the scan reads it group after group; 0: the scan would have to sort the rows.
  */
-int
+static int
 sift_col_ordered_pair_mode(Oid indexoid, double tuples)
 {
 	Relation	irel = index_open(indexoid, AccessShareLock);
@@ -152,12 +146,12 @@ add_pair_paths(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ii, Var *gvar, 
 		if (!OidIsValid(gop) || !OidIsValid(kop))
 			continue;
 		if (eq != NULL)
-			pathkeys = EXPR_PATHKEY(root, (Expr *) kvar, kop, rel->relids);
+			pathkeys = build_expression_pathkey(root, (Expr *) kvar, kop, rel->relids, false);
 		else
 		{
-			pathkeys = EXPR_PATHKEY(root, (Expr *) gvar, gop, rel->relids);
+			pathkeys = build_expression_pathkey(root, (Expr *) gvar, gop, rel->relids, false);
 			if (pathkeys != NIL)
-				pathkeys = list_concat(pathkeys, EXPR_PATHKEY(root, (Expr *) kvar, kop, rel->relids));
+				pathkeys = list_concat(pathkeys, build_expression_pathkey(root, (Expr *) kvar, kop, rel->relids, false));
 		}
 		pathkeys = truncate_useless_pathkeys(root, rel, pathkeys);
 		if (pathkeys == NIL)
@@ -247,7 +241,7 @@ sift_col_add_ordered_paths(PlannerInfo *root, RelOptInfo *rel)
 
 			if (!OidIsValid(opno))
 				continue;
-			pathkeys = EXPR_PATHKEY(root, (Expr *) var, opno, rel->relids);
+			pathkeys = build_expression_pathkey(root, (Expr *) var, opno, rel->relids, false);
 			pathkeys = truncate_useless_pathkeys(root, rel, pathkeys);
 			if (pathkeys == NIL)
 				continue;

@@ -318,7 +318,7 @@ lock_open_tail(Relation index, WbufHint *h, int *lane)
 	}
 }
 
-bool
+static bool
 sift_wbuf_append(Relation index, ItemPointer tid, const SiftTermFreq *terms, int nterms, uint32 dl, const uint16 *fdl, int nfields)
 {
 	WbufHint	hint = *get_hint(index);

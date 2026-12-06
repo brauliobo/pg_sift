@@ -8,7 +8,7 @@
 #include "col/f2/col_delta/diff.h"
 #include "table/f2/col_delta/col_delta.h"
 
-bool
+static bool
 sift_datum_fast_equal(Datum a, Datum b)
 {
 	const struct varlena *pa = (const struct varlena *) DatumGetPointer(a),
@@ -28,7 +28,7 @@ sift_datum_fast_equal(Datum a, Datum b)
 	return VARSIZE_ANY(pa) == VARSIZE_ANY(pb) && memcmp(pa, pb, VARSIZE_ANY(pa)) == 0;
 }
 
-bool
+static bool
 sift_f2_att_equal(const SiftF2AttDesc *att, Datum oldv, bool oldnull, Datum newv, bool newnull)
 {
 	if (oldnull || newnull)
@@ -60,7 +60,7 @@ sift_f2_pred_move(bool old_in, bool new_in)
 	return old_in ? (new_in ? SIFT_PRED_BOTH : SIFT_PRED_EXITED) : (new_in ? SIFT_PRED_ENTERED : SIFT_PRED_NEITHER);
 }
 
-bool
+static bool
 sift_f2_cell_same(SiftCellKind kind, const SiftCell *a, const SiftCell *b)
 {
 	if (a->isnull != b->isnull || a->tag != b->tag)

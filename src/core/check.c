@@ -56,7 +56,7 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 	return false;
 }
 
-SiftCheck *
+static SiftCheck *
 sift_check_begin(FunctionCallInfo fcinfo, Oid relid, int max_problems)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;

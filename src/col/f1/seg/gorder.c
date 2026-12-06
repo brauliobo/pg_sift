@@ -206,7 +206,7 @@ int64		sift_col_gorder_answered;
 #endif
 
 /* The first w entries (the m of the chunk when fewer) of chunk c of leaf col: keys and heap addresses, each SIFT_CGORD_CAP slots; the count decoded */
-uint32
+static uint32
 sift_cseg_gorder_head(SiftColSegment *seg, int col, uint32 c, uint32 w, int64 *key, uint64 *addr)
 {
 	GOrdLeaf   *g = seg_gord_leaf(seg, col);
@@ -493,7 +493,7 @@ sift_cseg_gorder_group_at(SiftColSegment *seg, int col, uint32 gi, int64 *group,
 	*ne = e.nstart + e.ncount;
 }
 
-uint32
+static uint32
 seg_gord_chunk_memo(SiftColSegment *seg, int col, uint32 c, SiftCGOrdBuf *memo)
 {
 	uint32		at = c * seg_gord_leaf(seg, col)->hdr.crows;

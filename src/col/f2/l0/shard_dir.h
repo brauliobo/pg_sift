@@ -137,12 +137,6 @@ typedef struct SiftL0ScanVisitor
 } SiftL0ScanVisitor;
 
 /* Page images */
-extern void sift_l0_slab_format(char *pg, BlockNumber prev, uint16 chain_pages, uint32 chain_rows);
-extern bool sift_l0_slab_fits(const char *pg, uint32 bytes);
-extern void sift_l0_slab_add(char *pg, const SiftL0BatchHeader *rec);
-extern void sift_l0_pd_format(char *pg, BlockNumber prev, uint16 chain_pages);
-extern bool sift_l0_pd_fits(const char *pg, uint32 ndels);
-extern void sift_l0_pd_add(char *pg, const SiftL0GcDel *dels, uint32 ndels);
 
 /*
  * A directory of nshards fresh shard slabs, or one that adopts a cold chain of references as shard 0; returns the directory block. Its min_xid is floor, the oldest transaction that

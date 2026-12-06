@@ -303,7 +303,7 @@ f2agg_granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nlea
 	granule_views(c, st, leaves, nleaves, NULL, 0);
 }
 
-void
+static void
 f2agg_granule_cols(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves)
 {
 	f2agg_granule_cols_rows(c, st, leaves, nleaves, NULL, 0);

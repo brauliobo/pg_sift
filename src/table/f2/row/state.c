@@ -270,6 +270,8 @@ sift_row_version_at(Relation rel, uint64 tid, Snapshot snap, const SiftF2Loc *lo
 	return base;
 }
 
+static bool sift_row_visible_successor(Relation rel, uint64 tid, Snapshot snap, uint64 *succ);
+
 void
 sift_tbl_f2_tuple_get_latest_tid(TableScanDesc scan, ItemPointer tid)
 {
@@ -308,7 +310,7 @@ sift_row_state_result(const SiftRowState *rs, CommandId cid, TM_FailureData *tmf
 	return TM_Deleted;
 }
 
-bool
+static bool
 sift_row_visible_successor(Relation rel, uint64 tid, Snapshot snap, uint64 *succ)
 {
 	SiftRowState rs = sift_row_state_read(rel, tid);

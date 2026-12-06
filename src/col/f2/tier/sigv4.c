@@ -60,7 +60,7 @@ sift_sigv4_uri_encode(const char *in, bool keep_slash, char *out, size_t cap)
 	return (int) n;
 }
 
-void
+static void
 sift_sigv4_signing_key(const char *secret_key, const char *date8, const char *region, const char *service, uint8 out[SIFT_SHA256_LEN])
 {
 	char	   *seed = psprintf("AWS4%s", secret_key);

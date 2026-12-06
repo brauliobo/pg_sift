@@ -255,10 +255,7 @@ col_scan_begin(IndexScanDesc scan, bool lazy)
 	/* pg_stat_*_indexes.idx_scan and the Index Searches of EXPLAIN (the access method counts them), and the scans the merge of the overlays is weighed against */
 	pgstat_count_index_scan(scan->indexRelation);
 	sift_col_scan_note(scan->indexRelation, so->src);
-#if PG_VERSION_NUM >= 180000
-	if (scan->instrument)
-		scan->instrument->nsearches++;
-#endif
+	sift_count_search(scan);
 }
 
 /* The next unit with a row that passes the predicates, and those rows */
@@ -699,6 +696,8 @@ sift_col_amgetbitmap(IndexScanDesc scan, TIDBitmap *tbm)
 	return n;
 }
 
+static bool sift_col_unordered_next(IndexScanDesc scan);
+
 bool
 sift_col_amgettuple(IndexScanDesc scan, ScanDirection dir)
 {
@@ -738,7 +737,7 @@ sift_col_unordered_batch(IndexScanDesc scan, uint32 *n, const ItemPointerData **
 	return true;
 }
 
-bool
+static bool
 sift_col_unordered_next(IndexScanDesc scan)
 {
 	ColScanOpaque *so = scan->opaque;

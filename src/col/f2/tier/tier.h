@@ -89,7 +89,6 @@ typedef struct SiftSigV4Out
 
 extern bool sift_sigv4_sign(const SiftSigV4In *in, SiftSigV4Out *out, SiftTierErr *err);
 extern void sift_sigv4_out_free(SiftSigV4Out *out);
-extern void sift_sigv4_signing_key(const char *secret_key, const char *date8, const char *region, const char *service, uint8 out[SIFT_SHA256_LEN]);
 
 /* RFC 3986 encoding of a path (keep_slash) or of one query component; returns the length, or -1 when cap is too small */
 extern int	sift_sigv4_uri_encode(const char *in, bool keep_slash, char *out, size_t cap);
@@ -258,7 +257,6 @@ extern void sift_tier_close(SiftTierBackend *be);
 extern SiftTierStatus sift_tier_uri_check(const char *uri, SiftTierErr *err);
 
 /* The two backends, for sift_tier_open */
-extern SiftTierBackend *sift_tier_file_open(const char *dir, SiftTierErr *err);
 extern SiftTierBackend *sift_tier_s3_open(const SiftTierOpen *o, bool r2, const char *bucket, const char *prefix, SiftTierErr *err);
 
 /* ---- the bounded local cache (f2_tier_cache.c) ---- */
@@ -302,7 +300,6 @@ extern bool sift_tier_part_eligible(const SiftPartDesc *d, int slot, int64 cutof
 extern SiftTierStatus sift_tier_upload(SiftTierBackend *be, const char *key, const SiftTierPartSrc *part, uint32 policy_id, TimestampTz now, SiftTierPartRef *ref, SiftTierErr *err);
 
 /* The whole object read back and compared with the ref: SHA-256, CRC32C and length (for sift.check and for the tests) */
-extern SiftTierStatus sift_tier_verify_object(SiftTierBackend *be, const char *key, const SiftTierPartRef *ref, SiftTierErr *err);
 
 /*
  * What sift.check asks of an object the directory names: it is in the store (NOT_FOUND), its header is a .siftpart header of this version for this very part (magic, version, header checksum,

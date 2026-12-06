@@ -550,7 +550,7 @@ sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const 
 	return w;
 }
 
-SiftColDeltaLast
+static SiftColDeltaLast
 sift_col_delta_latest_of(Relation rel, const SiftF2Loc *loc, uint64 tid)
 {
 	SiftColDeltaOps ops;

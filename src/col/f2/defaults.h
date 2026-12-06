@@ -109,10 +109,6 @@ extern SiftDefaultsStatus sift_defaults_encode(SiftSchemaDefaults *d, uint8 **ou
 /* Checks every byte of the section and decodes it; *out is NULL unless OK */
 extern SiftDefaultsStatus sift_defaults_decode(const uint8 *buf, uint64 len, SiftSchemaDefaults **out);
 
-extern const SiftDefaultVal *sift_defaults_find(const SiftSchemaDefaults *d, int16 attnum);
-extern bool sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum);
-extern bool sift_defaults_val_equal(const SiftDefaultVal *a, const SiftDefaultVal *b);
-
 /* What the part holds against what the catalog says today (both as SiftSchemaDefaults): MISMATCH with the first attribute whose default differs or that the part dropped and the catalog did not. A default the catalog no longer has (a rewrite clears them) or an attribute the catalog dropped since is fine */
 extern SiftDefaultsStatus sift_defaults_check(const SiftSchemaDefaults *part, const SiftSchemaDefaults *catalog, int16 *bad_attnum);
 

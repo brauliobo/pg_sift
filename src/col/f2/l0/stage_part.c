@@ -34,7 +34,7 @@ part_htab_rebuild(SiftTxnStage *st)
 	}
 }
 
-SiftStagePart *
+static SiftStagePart *
 sift_stage_part_find(const SiftTxnStage *st, uint64 part_id)
 {
 	if (st->part_htab != NULL)

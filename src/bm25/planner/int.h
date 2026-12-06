@@ -75,7 +75,6 @@ extern List *scan_attr_tests(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *i
 /* bm25/planner/match.c */
 extern bool scan_match_clause(PlannerInfo *root, Node *clause, IndexOptInfo *index, bool ranked, Expr **query);
 extern bool score_walker(Node *node, ScoreRefs *refs);
-extern bool score_cutoff(Node *clause, Index relid, bool *lower);
 extern bool reads_score_of(Node *node, Index relid);
 extern bool cuts_from_above(List *cuts, Index relid);
 extern bool is_partition(RelOptInfo *rel);
@@ -90,7 +89,6 @@ extern bool keyed_order(PlannerInfo *root, RelOptInfo *rel, KeyedOrder *ko);
 
 /* bm25/planner/ties.c: a scan whose rows go to an incremental sort under a LIMIT is told to hand out the group tied with the last */
 extern void sift_tie_node(PlannedStmt *stmt, Plan *plan);
-
 
 /* bm25/planner/path.c */
 extern double sift_dict_cost(IndexOptInfo *index, List *queries);

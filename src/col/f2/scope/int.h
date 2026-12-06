@@ -118,7 +118,6 @@ typedef struct SiftF2ScopeExcl
 
 #define SIFT_F2S_EXCL_SLOTS 16
 
-
 typedef struct SiftF2ScopeSpanMask
 {
 	SiftScopeSpan span;
@@ -314,7 +313,6 @@ extern bool sift_f2s_gen_map_find(const SiftGenMap *gm, uint64 gen, uint32 *val)
 /* The part's exceptions of leaves (SEC_VARIANT_EXC), read once; NULL: none */
 extern const struct SiftVariantExcSummary *sift_f2s_slot_exc(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 *n);
 extern bool sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys);
-extern const struct SiftPreaggPart *sift_f2s_slot_preagg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 extern char *sift_f2s_slot_granule_cols(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const bool *want, SiftGranuleDesc *gd);
 extern bool sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days);
 /* What a decode of a granule reads: the leaves of the member, the time, the dimensions, the measures (the rings the row asks for in want_extra) */
@@ -352,7 +350,6 @@ extern uint32 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint
 extern void sift_f2s_stored_visibility(SiftF2ScopeParts *p, const SiftManifestRead *mr);
 extern bool sift_f2s_overlay_open(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const SiftScopeMeta *m);
 /* The pending deletes of the partition of the slot that the snapshot sees (built on the first ask), NULL: none */
-extern const SiftPendDelIndex *sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s);
 /* What the column delta chain says of granule g of the slot for the snapshot, NULL: none (f2_scope_slot.c) */
 extern const struct SiftColDeltaGranMap *sift_f2s_slot_gran_map(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g);
 /* The member belongs to the scope key under the pairs of the read */
@@ -387,7 +384,6 @@ extern struct SiftF2ScopeRowSet *sift_f2s_rowset_new(SiftF2ScopeParts *p, bool o
 extern void sift_f2s_rowset_room(struct SiftF2ScopeRowSet *a, uint32 extra);
 extern void sift_f2s_rowset_append(struct SiftF2ScopeRowSet *a, const SiftScopeRows *r, uint32 i, uint32 row);
 extern void sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a);
-extern bool sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out);
 
 /* over_days.c: where the rows of the overlay go: all into *one, or (one NULL) each into day[day of its time - d_lo], made at its first row */
 typedef struct SiftF2sSink

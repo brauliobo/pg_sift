@@ -125,7 +125,6 @@ typedef struct TWorld
 extern int tw_newest_desc_cmp(const void *a, const void *b);
 extern void tw_gran_rows_of(const TGran *g, SiftScopeRows *r);
 extern void tw_gen(TWorld *w, TCheck *t, const TWorldSpec *spec);
-extern void tw_pairs_gen(TWorld *w, TCheck *t);
 extern SiftScopePairMap *tw_pm(const TWorld *w);
 extern void tw_dict_maps(TWorld *w, SiftScopeBuild *b);
 extern SiftScopeGranSource tw_source(TWorld *w);

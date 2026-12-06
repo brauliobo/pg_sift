@@ -480,7 +480,7 @@ crosscheck_fails(Relation rel, ItemPointer tid, Snapshot crosscheck)
 	return !seen;
 }
 
-SiftTblRowScope
+static SiftTblRowScope
 sift_tbl_f2_row_scope_enter(const char *name)
 {
 	MemoryContext cx = AllocSetContextCreateInternal(CurrentMemoryContext, name, ALLOCSET_SMALL_SIZES);
@@ -488,7 +488,7 @@ sift_tbl_f2_row_scope_enter(const char *name)
 	return (SiftTblRowScope) {MemoryContextSwitchTo(cx), cx};
 }
 
-void
+static void
 sift_tbl_f2_row_scope_leave(SiftTblRowScope scope)
 {
 	MemoryContextSwitchTo(scope.caller);

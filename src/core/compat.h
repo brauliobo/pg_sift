@@ -17,6 +17,7 @@
 #include "pgtime.h"
 #include "storage/read_stream.h"
 #include "storage/spin.h"
+#include "utils/date.h"
 #include "utils/guc.h"
 #include "utils/injection_point.h"
 #include "utils/jsonb.h"
@@ -24,6 +25,7 @@
 #include "utils/numeric.h"
 #include "utils/pg_locale.h"
 #include "utils/rel.h"
+#include "utils/timestamp.h"
 #include "utils/tuplestore.h"
 
 #if PG_VERSION_NUM >= 180000
@@ -158,9 +160,19 @@ sift_index_nulls_not_distinct(const IndexOptInfo *ix)
 
 /* A path an enable_ setting disabled: 18 counts its disabled nodes, 17 adds disable_cost to its startup cost */
 #if PG_VERSION_NUM >= 180000
-#define sift_path_disabled(p)	((p)->disabled_nodes > 0)
+#define sift_path_disabled(p)						((p)->disabled_nodes > 0)
+#define sift_path_copy_disabled(dst, src)			((dst)->disabled_nodes = (src)->disabled_nodes)
+#define sift_path_adjust_disabled(dst, add, sub)	((dst)->disabled_nodes += (add)->disabled_nodes - (sub)->disabled_nodes)
+#define sift_strip_disable_cost(cost)				(cost)
+#define sift_merge_outer_presorted(m)				((m)->outer_presorted_keys)
+#define sift_phv_outer_nulling(root, phv)			bms_del_member(bms_copy((phv)->phnullingrels), (root)->group_rtindex)
 #else
-#define sift_path_disabled(p)	((p)->startup_cost >= disable_cost)
+#define sift_path_disabled(p)						((p)->startup_cost >= disable_cost)
+#define sift_path_copy_disabled(dst, src)			((void) 0)
+#define sift_path_adjust_disabled(dst, add, sub)	((void) 0)
+#define sift_strip_disable_cost(cost)				((cost) >= disable_cost ? (cost) - floor((cost) / disable_cost) * disable_cost : (cost))
+#define sift_merge_outer_presorted(m)				0
+#define sift_phv_outer_nulling(root, phv)			((phv)->phnullingrels)
 #endif
 
 /* The penalty in the cost of a Sort path an enable_sort that is off adds: 17 adds disable_cost to its startup cost, 18 counts it in disabled_nodes */
@@ -690,8 +702,20 @@ sift_collation_deterministic(Oid collid)
 /* The result relations of a PlannedStmt are a set of relids (19), a list of range table indexes before */
 #if PG_VERSION_NUM >= 190000
 #define sift_clear_result_relations(ps)	((ps)->resultRelationRelids = NULL)
+#define sift_result_rel_count(ps)		bms_num_members((ps)->resultRelationRelids)
+#define sift_result_rel_collect(ps, rels, n) \
+	do { \
+		for (int _rti = -1; (_rti = bms_next_member((ps)->resultRelationRelids, _rti)) >= 0;) \
+			(rels)[(n)++] = rt_fetch(_rti, (ps)->rtable)->relid; \
+	} while (0)
 #else
 #define sift_clear_result_relations(ps)	((ps)->resultRelations = NIL)
+#define sift_result_rel_count(ps)		list_length((ps)->resultRelations)
+#define sift_result_rel_collect(ps, rels, n) \
+	do { \
+		foreach_int(_rti, (ps)->resultRelations) \
+			(rels)[(n)++] = rt_fetch(_rti, (ps)->rtable)->relid; \
+	} while (0)
 #endif
 
 /* The leader reads the error queues of its workers now (18 renamed the function) */
@@ -790,6 +814,137 @@ sift_read_stream_next_block(ReadStream *stream)
 #else
 #define sift_exec_insert_index_tuples(rri, slot, estate, update, no_dup_err, spec_conflict, arbiter_indexes, only_summarizing) \
 	ExecInsertIndexTuples((rri), (slot), (estate), (update), (no_dup_err), (spec_conflict), (arbiter_indexes), (only_summarizing))
+#endif
+
+/* Parallel table scan relation identity (18 switched from relid to locator) */
+static inline void
+sift_set_phs_rel(ParallelTableScanDesc pscan, Relation rel)
+{
+#if PG_VERSION_NUM >= 180000
+	pscan->phs_locator = rel->rd_locator;
+#else
+	pscan->phs_relid = RelationGetRelid(rel);
+#endif
+}
+
+/* Bitmap heap scan iterator lives in TableScanDesc from 18 on and ends itself when exhausted */
+static inline void
+sift_end_bitmap_scan(TableScanDesc scan)
+{
+#if PG_VERSION_NUM >= 180000
+	if ((scan->rs_flags & SO_TYPE_BITMAPSCAN) != 0 && !tbm_exhausted(&scan->st.rs_tbmiterator))
+		tbm_end_iterate(&scan->st.rs_tbmiterator);
+#endif
+}
+
+/* relallfrozen is stored in pg_class from 18 on */
+#if PG_VERSION_NUM >= 180000
+#define sift_vac_update_relstats(rel, num_pages, num_tuples, num_all_visible, num_all_frozen, hasindex, frozenxid, minmulti, frozenxid_updated, minmulti_updated, in_outer_xact) \
+	vac_update_relstats((rel), (num_pages), (num_tuples), (num_all_visible), (num_all_frozen), (hasindex), (frozenxid), (minmulti), (frozenxid_updated), (minmulti_updated), (in_outer_xact))
+#else
+#define sift_vac_update_relstats(rel, num_pages, num_tuples, num_all_visible, num_all_frozen, hasindex, frozenxid, minmulti, frozenxid_updated, minmulti_updated, in_outer_xact) \
+	vac_update_relstats((rel), (num_pages), (num_tuples), (num_all_visible), (hasindex), (frozenxid), (minmulti), (frozenxid_updated), (minmulti_updated), (in_outer_xact))
+#endif
+
+/* PostgreSQL 19 replaced get_relation_info_hook with build_simple_rel_hook */
+#if PG_VERSION_NUM < 190000
+#define SIFT_REL_INFO_HOOK(name, cb) \
+	static get_relation_info_hook_type name##_prev_hook; \
+	static void name##_hook(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel) \
+	{ \
+		if (name##_prev_hook) \
+			name##_prev_hook(root, relid, inhparent, rel); \
+		(cb)(root, relid, rel); \
+	} \
+	static void name##_install(void) \
+	{ \
+		name##_prev_hook = get_relation_info_hook; \
+		get_relation_info_hook = name##_hook; \
+	}
+#else
+#define SIFT_REL_INFO_HOOK(name, cb) \
+	static build_simple_rel_hook_type name##_prev_hook; \
+	static void name##_hook(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte) \
+	{ \
+		if (name##_prev_hook) \
+			name##_prev_hook(root, rel, rte); \
+		if (rte->rtekind == RTE_RELATION) \
+			(cb)(root, rte->relid, rel); \
+	} \
+	static void name##_install(void) \
+	{ \
+		name##_prev_hook = build_simple_rel_hook; \
+		build_simple_rel_hook = name##_hook; \
+	}
+#endif
+
+/* Overflow-safe date/timestamp conversions (19 replaced *_opt_overflow with *_safe) */
+#if PG_VERSION_NUM >= 190000
+static inline int64
+sift_date_to_ts(DateADT d, int *ovf)
+{
+	ErrorSaveContext esc = {T_ErrorSaveContext};
+	Timestamp	t = date2timestamp_safe(d, (Node *) &esc);
+
+	*ovf = esc.error_occurred ? (d < 0 ? -1 : 1) : 0;
+	return t;
+}
+
+static inline int64
+sift_date_to_tz(DateADT d, int *ovf)
+{
+	ErrorSaveContext esc = {T_ErrorSaveContext};
+	TimestampTz t = date2timestamptz_safe(d, (Node *) &esc);
+
+	*ovf = esc.error_occurred ? (d < 0 ? -1 : 1) : 0;
+	return t;
+}
+
+static inline int64
+sift_ts_to_tz(Timestamp ts, int *ovf)
+{
+	ErrorSaveContext esc = {T_ErrorSaveContext};
+	TimestampTz t = timestamp2timestamptz_safe(ts, (Node *) &esc);
+
+	*ovf = esc.error_occurred ? (ts < 0 ? -1 : 1) : 0;
+	return t;
+}
+#else
+#define sift_date_to_ts(d, ovf)	date2timestamp_opt_overflow((d), (ovf))
+#define sift_date_to_tz(d, ovf)	date2timestamptz_opt_overflow((d), (ovf))
+#define sift_ts_to_tz(ts, ovf)	timestamp2timestamptz_opt_overflow((ts), (ovf))
+#endif
+
+/* Named DSM segment creation and init callback signature (19 added an extra argument) */
+#if PG_VERSION_NUM >= 190000
+#define sift_get_named_dsm_segment(name, size, init, found)	GetNamedDSMSegment((name), (size), (init), (found), NULL)
+#define SIFT_DSM_INIT_ARGS									void *ptr, void *arg
+#define SIFT_DSM_INIT_CALL(init, ptr)						(init) ((ptr), NULL)
+#define sift_tranche_new(name)								LWLockNewTrancheId(name)
+#define sift_tranche_register(tranche, name)				((void) 0)
+#else
+#define sift_get_named_dsm_segment(name, size, init, found)	GetNamedDSMSegment((name), (size), (init), (found))
+#define SIFT_DSM_INIT_ARGS									void *ptr
+#define SIFT_DSM_INIT_CALL(init, ptr)						(init) (ptr)
+#define sift_tranche_new(name)								LWLockNewTrancheId()
+#define sift_tranche_register(tranche, name)				LWLockRegisterTranche((tranche), (name))
+#endif
+
+/* Table AM bitmap tuple scan callback and TupleTableSlotOps.copy_minimal_tuple extra arg (18+) */
+#if PG_VERSION_NUM >= 180000
+#define SIFT_TAM_BITMAP_TUPLE(fn)	.scan_bitmap_next_tuple = (fn),
+#define SIFT_SLOT_COPY_EXTRA_PARAM	, Size extra
+#define SIFT_SLOT_COPY_EXTRA_ARG	, extra
+#else
+#define SIFT_TAM_BITMAP_TUPLE(fn)
+#define SIFT_SLOT_COPY_EXTRA_PARAM
+#define SIFT_SLOT_COPY_EXTRA_ARG
+#endif
+
+/* PostgreSQL 18 renamed the reorder buffer allocators */
+#if PG_VERSION_NUM < 180000
+#define ReorderBufferAllocChange(rb)		ReorderBufferGetChange(rb)
+#define ReorderBufferAllocTupleBuf(rb, len)	ReorderBufferGetTupleBuf(rb, len)
 #endif
 
 #endif							/* SIFT_COMPAT_H */

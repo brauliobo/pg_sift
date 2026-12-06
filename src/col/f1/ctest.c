@@ -221,6 +221,8 @@ ctest_make_str(SiftCDict *dict, const SiftColPred *p, SiftCTest *t)
 	}
 }
 
+static SiftCStrSet *sift_cstrset_make(const SiftColValue *vals, int n);
+
 void
 sift_ctest_make_strs(const SiftColPred *p, SiftCTest *t)
 {
@@ -689,7 +691,7 @@ strset_cmp(const void *a, const void *b)
 	return sift_term_cmp(x->v.s, x->len, y->v.s, y->len);
 }
 
-SiftCStrSet *
+static SiftCStrSet *
 sift_cstrset_make(const SiftColValue *vals, int n)
 {
 	SiftCStrSet *s = palloc(sizeof(SiftCStrSet));
@@ -703,7 +705,7 @@ sift_cstrset_make(const SiftColValue *vals, int n)
 	return s;
 }
 
-bool
+static bool
 sift_cstrset_has(const SiftCStrSet *s, const char *str, uint32 len)
 {
 	SiftColValue key = {.len = len};

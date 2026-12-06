@@ -42,4 +42,8 @@ extern const char *	am_return_walk(const char *opt, SiftColRel *r, TupleDesc des
 
 extern bytea *	am_col_amoptions(Datum reloptions, bool validate);
 
+#ifdef SIFT_TESTING
+extern void sift_col_test_gucs(void);
+#endif
+
 #endif

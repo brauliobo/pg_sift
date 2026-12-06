@@ -213,7 +213,7 @@ store_value(const char *name, const char *value, void *arg)
 		*(char **) ((char *) o + str_opt_off[i]) = MemoryContextStrdup(cx, value);
 }
 
-void
+static void
 sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx)
 {
 	o->key_order = o->paths = o->compression = o->scope = o->connect = o->preagg = o->sketches = o->skip_index = o->time_slice = MemoryContextStrdup(cx, "");

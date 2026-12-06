@@ -18,7 +18,7 @@
 #include "core/sift.h"
 
 static void
-adjust_indexes(RelOptInfo *rel)
+adjust_indexes(PlannerInfo *root pg_attribute_unused(), Oid relid pg_attribute_unused(), RelOptInfo *rel)
 {
 	const SiftCatalog *cat = sift_catalog();
 	ListCell   *lc;
@@ -44,38 +44,10 @@ adjust_indexes(RelOptInfo *rel)
 	}
 }
 
-#if PG_VERSION_NUM < 190000
-static get_relation_info_hook_type prev_info_hook;
-
-static void
-quarantine_get_relation_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
-{
-	if (prev_info_hook)
-		prev_info_hook(root, relid, inhparent, rel);
-	adjust_indexes(rel);
-}
+SIFT_REL_INFO_HOOK(quarantine, adjust_indexes)
 
 void
 sift_quarantine_plan_init(void)
 {
-	prev_info_hook = get_relation_info_hook;
-	get_relation_info_hook = quarantine_get_relation_info;
+	quarantine_install();
 }
-#else
-static build_simple_rel_hook_type prev_simple_rel_hook;
-
-static void
-quarantine_build_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
-{
-	if (prev_simple_rel_hook)
-		prev_simple_rel_hook(root, rel, rte);
-	adjust_indexes(rel);
-}
-
-void
-sift_quarantine_plan_init(void)
-{
-	prev_simple_rel_hook = build_simple_rel_hook;
-	build_simple_rel_hook = quarantine_build_simple_rel;
-}
-#endif

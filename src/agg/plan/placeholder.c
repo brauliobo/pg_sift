@@ -22,6 +22,7 @@
 #include "agg/safety.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
+#include "core/compat.h"
 
 /* the outer join oj is the LEFT JOIN of an unnest: the scan reads whether a pair has its element */
 static bool
@@ -57,11 +58,7 @@ fact_left_join(PlannerInfo *root, Index oj, Relids rels)
 static Relids
 outer_nulling(PlannerInfo *root, const PlaceHolderVar *phv)
 {
-#if PG_VERSION_NUM >= 180000
-	return bms_del_member(bms_copy(phv->phnullingrels), root->group_rtindex);
-#else
-	return phv->phnullingrels;
-#endif
+	return sift_phv_outer_nulling(root, phv);
 }
 
 /* the LEFT JOIN oj nulls the whole input of the placeholder: it is computed where the rows of the nullable side are, and is NULL in a row the join adds */

@@ -68,19 +68,15 @@ typedef struct ColScanOpaque
 	struct SiftTombLog *log;	/* the tombstone log of an index with track_changes, as of the start of the scan, when the snapshot is an MVCC one and the log has entries (amscan.c, col_tomb_hides) */
 } ColScanOpaque;
 
-
 /* ordered.c: the scan in the order of the first column, told by the direction of the scan; ordpath.c offers it to the planner */
-extern int	sift_col_ordered_pair_mode(Oid indexoid, double tuples);
 extern bool sift_col_ordered_whole(Oid indexoid);
 extern bool sift_col_ordered_type(Oid type);
 extern bool sift_col_ordered_next(IndexScanDesc scan, ScanDirection dir);
 extern void sift_col_ordered_end(ColScanOpaque *so);
 extern void sift_col_ordered_mark(ColScanOpaque *so);
 extern void sift_col_ordered_restore(ColScanOpaque *so);
-extern bool sift_col_unordered_next(IndexScanDesc scan);
 extern bool sift_col_unordered_batch(IndexScanDesc scan, uint32 *n, const ItemPointerData **tids, const int64 **vals, const uint64 **nulls, const int64 **vals2, const uint64 **nulls2);
 extern void sift_col_add_ordered_paths(PlannerInfo *root, RelOptInfo *rel);
-
 
 /*
  * What the estimates of one index path read of the index: the statistics and zones its cache holds, and the first leaf of each column (a copy: a catalog read of

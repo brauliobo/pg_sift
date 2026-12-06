@@ -793,6 +793,8 @@ sift_srcfold_unmatched(SiftSrcFold *f)
 	sift_agg_pipe_finish(f->pipe);
 }
 
+static void sift_srcfold_free(SiftSrcFold *f);
+
 void
 sift_srcfold_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, const SiftSrcFoldArgs *common, SiftSrcOpen open, void *open_arg)
 {
@@ -858,7 +860,7 @@ sift_srcfold_count_chunk(SiftAggScanStats *stats, const SiftTidBridge *bridge)
 	stats->bridge_tids += bridge->ntids;
 }
 
-void
+static void
 sift_srcfold_free(SiftSrcFold *f)
 {
 	MemoryContextDelete(f->cx);

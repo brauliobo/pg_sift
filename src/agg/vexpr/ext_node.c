@@ -42,7 +42,7 @@ vx_ext_str_const(MemoryContext keep, Datum val)
 	return sv;
 }
 
-const SiftStrView *
+static const SiftStrView *
 vx_ext_str_const_cstr(MemoryContext keep, const char *s)
 {
 	uint32		len = (uint32) strlen(s);

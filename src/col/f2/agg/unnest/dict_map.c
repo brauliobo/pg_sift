@@ -18,7 +18,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/unnest/dict_int.h"
 
-void
+static void
 udm_copy_vec_cell(MemoryContext cx, SiftVecType t, int16 typlen, bool typbyval, void *dst_arr, uint32 dst_idx, const void *src_arr, uint32 src_idx)
 {
 	if (t == SVEC_STRVIEW)
@@ -279,7 +279,7 @@ sift_f2_unnest_dict_close(UnRun *u)
 	u->dict_map = NULL;
 }
 
-void
+static void
 udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict)
 {
 	const uint32 cap = dict->n + 1;

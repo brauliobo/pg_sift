@@ -113,7 +113,6 @@ bool		load_row_work_unsafe_in_parallel_mode(Relation rel);
 void		load_end_unit(Load *ld);
 
 void		load_publish_groups(SiftMetaPageData *meta, SiftDirectoryData *dir, Page extra, void *arg);
-int			load_lock_with_room(Relation rel, SiftTblRel *st, int n);
 void		load_publish_all(Relation rel, SiftTblRel *st, Published *pub);
 void		load_write_group(const LoadRun *r, const char *rows, Relation rel, int g, SiftSegEntry *seg);
 bool		load_write_parallel(const LoadRun *r, const char *rows, Relation rel, int ngroups, SiftSegEntry *segs);

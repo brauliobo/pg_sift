@@ -44,7 +44,6 @@ extern void tw_check_latest(TCheck *t, TWorld *w, const SiftScopeMeta *m, SiftSc
  */
 extern void tw_edit_round(TCheck *t, TWorld *w, StringInfoData *old, SiftScopeMeta *mold, uint64 epoch, uint32 flags, EditStats *es);
 /* a and b are the same cube, but for the bounds a subtraction cannot keep: the time bounds, and the extremes unless the query reads them */
-extern bool tw_cube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, bool extremes);
 
 #endif							/* SIFT_TESTING */
 #endif							/* SIFT_COL_TEST_SCOPE_EDIT_H */

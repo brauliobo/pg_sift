@@ -18,6 +18,7 @@
 #include "core/host.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
+#include "core/test_guc.h"
 
 PG_FUNCTION_INFO_V1(sift_test_mem_highwater);
 PG_FUNCTION_INFO_V1(sift_test_mem_kinds_fn);
@@ -399,21 +400,21 @@ sift_test_mem_kinds_fn(PG_FUNCTION_ARGS)
 	return (Datum) 0;
 }
 
+static const SiftTestRealGuc memtrack_real_gucs[] = {
+	{"sift.test_mem_budget_scale", "Testing: the factor the budget of every memory tracker is multiplied by when a path asserts it is within it (0.1 makes a path fail that holds more than a tenth of it).", &sift_test_mem_budget_scale, 1.0, 0.0001, 1000.0},
+};
+
+static const SiftTestBoolGuc memtrack_bool_gucs[] = {
+	{"sift.test_mem_kinds", "Testing: the measurements of the memory trackers keep the kinds of context of the largest tree of each (sift._test_mem_kinds()).", &sift_test_mem_kinds},
+	{"sift.test_mem_trace", "Testing: the measurements of the memory trackers keep up to 256 samples of the tree of each, by kind of context (sift._test_mem_trace()).", &sift_test_mem_trace},
+	{"sift.test_mem_check", "Testing: the assertions of the memory trackers measure and enforce the budgets (off: they return at once).", &sift_test_mem_check, true},
+};
+
 void
 sift_memtrack_define_test_gucs(void)
 {
-	DefineCustomRealVariable("sift.test_mem_budget_scale",
-							 "Testing: the factor the budget of every memory tracker is multiplied by when a path asserts it is within it (0.1 makes a path fail that holds more than a tenth of it).",
-							 NULL, &sift_test_mem_budget_scale, 1.0, 0.0001, 1000.0, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_mem_kinds",
-							 "Testing: the measurements of the memory trackers keep the kinds of context of the largest tree of each (sift._test_mem_kinds()).",
-							 NULL, &sift_test_mem_kinds, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_mem_trace",
-							 "Testing: the measurements of the memory trackers keep up to 256 samples of the tree of each, by kind of context (sift._test_mem_trace()).",
-							 NULL, &sift_test_mem_trace, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_mem_check",
-							 "Testing: the assertions of the memory trackers measure and enforce the budgets (off: they return at once).",
-							 NULL, &sift_test_mem_check, true, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+	SIFT_TEST_REG_REALS(memtrack_real_gucs);
+	SIFT_TEST_REG_BOOLS(memtrack_bool_gucs);
 }
 
 #endif							/* SIFT_TESTING */

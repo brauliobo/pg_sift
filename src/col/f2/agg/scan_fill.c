@@ -81,7 +81,7 @@ text_views(SiftStrView *out, const ColView *cv, int off, int n, const uint64 *ma
 				text_view_at(out, cv, off, w * 64 + __builtin_ctzll(bits), table);
 }
 
-void
+static void
 sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask)
 {
 	SiftVec    *v = &c->vec;
@@ -190,7 +190,7 @@ fill_held(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
  * A row of a leaf of a key of a document whose value the leaf could not hold has it in the payload of its exception: the rows the batch keeps are read from there, the others stay NULL. A value whose
  * cast raises stays NULL too: the rows of those are returned (NULL: none), for the scan to raise once it knows which rows its batch quals keep
  */
-uint64 *
+static uint64 *
 sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n)
 {
 	SiftVec    *v = &c->vec;
@@ -301,7 +301,7 @@ col_raises(const AggScan *s, const AggRaises *r, int k, int i)
 }
 
 /* PostgreSQL's first error in row i: the cast of the WHERE clause, which it tests first, else the first read of the row it keeps */
-void
+static void
 sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i)
 {
 	for (int where = 1; where >= 0; where--)
@@ -634,7 +634,7 @@ fill_presence(AggCol *c, const ColView *cv, int off, int n)
 	v->sel = NULL;
 }
 
-void
+static void
 sift_f2_agg_fill_type(AggCol *c, const ColView *cv, int off, int n)
 {
 	static const char *const names[] = {NULL, "string", "number", "boolean", "object", "array", NULL, "null"};
@@ -668,7 +668,7 @@ sift_f2_agg_fill_type(AggCol *c, const ColView *cv, int off, int n)
 }
 
 /* The score of each row's hit, as the double PostgreSQL makes of a real for avg() and the like */
-void
+static void
 sift_f2_agg_fill_score(AggCol *c, const float4 *score, int off, int n)
 {
 	SiftVec    *v = &c->vec;

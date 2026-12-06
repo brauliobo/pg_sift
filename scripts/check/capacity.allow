@@ -18,7 +18,6 @@ blocknumber-sum	src/bm25/rank/search.c	BlockNumber blk = u->gid << SIFT_SB_SHIFT
 array-append	src/bm25/runs/merge.c	dl[n++] = top->ddl;	the batch is flushed at BATCH rows
 blocknumber-sum	src/bm25/walk.c	BlockNumber blk = dm->dir[i].sb * SIFT_SB_PAGES + p;	the heap block of a page of a superblock of the segment: a heap block number, below 2^32 by PostgreSQL
 array-append	src/bm25/writer.c	offs[n++] = k * 64 + __builtin_ctzll(m) + 1;	the offsets of one page: at most MaxHeapTuplesPerPage
-array-append	src/col/f1/am.c	rels[n++] = rt_fetch(rti, ps->rtable)->relid;	allocated for stmt_result_count() relations, the count of the same range table
 array-append	src/col/f1/amscan/amscan.c	tids[m++] = tids[i];	a compaction in place of the TIDs read, m never passes i; an estimate of rows by a double ratio
 array-append	src/col/f1/build/run.c	pick[n++] = low;	two picks, the loop runs twice
 array-append	src/col/f1/gorder/gorder.c	anc[nan++] = kv[i];	the anchors are counted first and the writer returns when there are more than the array holds

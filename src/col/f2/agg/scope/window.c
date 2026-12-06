@@ -14,6 +14,7 @@
 
 #include "agg/scope/ext.h"
 #include "col/f2/agg/scope/int.h"
+#include "core/compat.h"
 #include "core/zoneoff.h"
 
 #define MONTH_WINDOW_MAX	600
@@ -28,43 +29,19 @@ typedef enum BoundVerdict
 static int64
 date_to_ts_ovf(DateADT d, int *ovf)
 {
-#if PG_VERSION_NUM >= 190000
-	ErrorSaveContext esc = {T_ErrorSaveContext};
-	Timestamp	t = date2timestamp_safe(d, (Node *) &esc);
-
-	*ovf = esc.error_occurred ? (d < 0 ? -1 : 1) : 0;
-	return t;
-#else
-	return date2timestamp_opt_overflow(d, ovf);
-#endif
+	return sift_date_to_ts(d, ovf);
 }
 
 static int64
 date_to_tz_ovf(DateADT d, int *ovf)
 {
-#if PG_VERSION_NUM >= 190000
-	ErrorSaveContext esc = {T_ErrorSaveContext};
-	TimestampTz t = date2timestamptz_safe(d, (Node *) &esc);
-
-	*ovf = esc.error_occurred ? (d < 0 ? -1 : 1) : 0;
-	return t;
-#else
-	return date2timestamptz_opt_overflow(d, ovf);
-#endif
+	return sift_date_to_tz(d, ovf);
 }
 
 static int64
 ts_to_tz_ovf(Timestamp ts, int *ovf)
 {
-#if PG_VERSION_NUM >= 190000
-	ErrorSaveContext esc = {T_ErrorSaveContext};
-	TimestampTz t = timestamp2timestamptz_safe(ts, (Node *) &esc);
-
-	*ovf = esc.error_occurred ? (ts < 0 ? -1 : 1) : 0;
-	return t;
-#else
-	return timestamp2timestamptz_opt_overflow(ts, ovf);
-#endif
+	return sift_ts_to_tz(ts, ovf);
 }
 
 static BoundVerdict
@@ -242,7 +219,7 @@ sift_scope_quarter_of(int32 month_id)
 	return (month_id % 3 != 0 && month_id < 0) ? q - 1 : q;
 }
 
-int64
+static int64
 sift_scope_quarter_start(int32 quarter_id)
 {
 	return sift_scope_month_start(quarter_id * 3);

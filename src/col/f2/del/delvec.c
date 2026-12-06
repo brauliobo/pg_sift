@@ -237,7 +237,7 @@ sift_dv_conflict_out(const SiftDvGran *g, Relation rel, Snapshot snap)
 	}
 }
 
-char *
+static char *
 sift_dv_serialize(const SiftDv *dv, uint32 *len)
 {
 	SiftDvHorizon hz;
@@ -246,7 +246,7 @@ sift_dv_serialize(const SiftDv *dv, uint32 *len)
 	return sift_dvd_serialize(dv, &hz.ops, len);
 }
 
-SiftDv *
+static SiftDv *
 sift_dv_deserialize(Relation rel, const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, const uint16 *granule_rows)
 {
 	SiftDvHorizon hz;

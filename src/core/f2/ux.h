@@ -69,7 +69,6 @@ typedef struct SiftF2TableFacts
 } SiftF2TableFacts;
 
 /* "3 const, 12 delta, 4 packed, 9 inline, 2 coded": the codecs that are used, "" when none is */
-extern const char *sift_f2_ux_codecs(char *buf, size_t len, const SiftF2Codecs *c);
 
 /* "4 parts, 123 granules, codecs: 3 const, 12 delta": the inside of the parentheses of the build line after the size */
 extern const char *sift_f2_ux_build_extra(char *buf, size_t len, const SiftF2Census *c);

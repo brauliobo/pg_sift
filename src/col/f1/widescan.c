@@ -12,7 +12,7 @@
 #include "col/f1/am.h"
 #include "col/f1/seg/seg.h"
 
-bool
+static bool
 sift_colw_is_wide_int(const SiftColDef *d)
 {
 	return sift_col_def_is_wide(d) && d->store == SIFT_COLS_INT;
@@ -78,6 +78,8 @@ sel_assign(SiftColSel *dst, const SiftColSel *src)
 	memcpy(dst->bits, src->bits, dst->nwords * sizeof(uint64));
 	sift_col_sel_count(dst);
 }
+
+static bool sift_colw_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel);
 
 bool
 sift_colw_filter(const SiftColUnit *unit, const SiftColPred *p, SiftColSel *sel)
@@ -447,7 +449,7 @@ sift_colw_ovf_rows(const SiftColUnit *unit, int col, const SiftColSel *sel, uint
 		out[w] = sel->bits[w] & v.ovf[w];
 }
 
-bool
+static bool
 sift_colw_apply(const SiftColUnit *unit, const SiftColWTest *t, SiftColSel *sel)
 {
 	int			col = t->pred.col;

@@ -75,7 +75,6 @@ typedef struct SiftInSet
  */
 extern void sift_in_set_add_numeric(SiftInSet *set, Datum num, int scale);
 extern void sift_in_set_build(SiftInSet *set, MemoryContext cx);
-extern bool sift_in_set_has(const SiftInSet *set, SiftPredValue value);
 extern bool sift_in_set_has_row(const SiftInSet *set, const SiftVec *v, uint32 r);
 
 typedef struct SiftPred

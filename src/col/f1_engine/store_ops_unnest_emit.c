@@ -53,7 +53,7 @@ array_elems(UnRun *u, const UnStream *st, Datum d, SiftVec *ev)
 }
 
 /* late[k]: the error of the cast of member k (NULL: none) */
-void
+static void
 sift_f1_unnest_emit_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late)
 {
 	if (u->x->elem.left && sift_unnest_count_bits(keep, 0, nel) == 0)

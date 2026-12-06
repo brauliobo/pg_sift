@@ -56,8 +56,6 @@ typedef enum SiftQuarSkip
 	SIFT_SKIP_SCAN
 } SiftQuarSkip;
 
-extern void sift_quarantine_skip(Relation index, SiftQuarSkip kind);
-
 /*
  * Runs fn(arg), the work of a write or a VACUUM on the index, unless the index is out of service: that one is skipped (false is returned, counted for sift.quarantine and said with a
  * WARNING). There is no subtransaction around fn, as a write and a VACUUM would pay it every time: damage fn finds is recorded where it is raised and fails the statement once, and the

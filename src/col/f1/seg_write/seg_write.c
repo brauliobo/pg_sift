@@ -22,7 +22,7 @@ segw_sw_pad8(SiftStreamWriter *sw)
 	sift_sw_write(sw, zeros, ALIGN8(sift_sw_tell(sw)) - sift_sw_tell(sw));
 }
 
-int
+static int
 sift_col_write_minor(const SiftColSchema *schema, int setting, bool kinds_exact)
 {
 	int			minor = setting;

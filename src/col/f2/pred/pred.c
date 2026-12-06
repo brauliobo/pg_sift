@@ -32,7 +32,7 @@ sift_f2_str_cmp(const char *a, uint32 alen, const char *b, uint32 blen)
 	return c != 0 ? c : (alen < blen ? -1 : alen > blen);
 }
 
-bool
+static bool
 sift_f2_cmp_op(SiftColOp op, int c)
 {
 	switch (op)
@@ -359,7 +359,7 @@ sift_f2_leaf_type(const SiftColDef *d)
 	return d->type == SIFT_COLT_BOOL ? SIFT_COLTAG_BOOLEAN : SIFT_COLTAG_NUMBER;
 }
 
-uint8
+static uint8
 sift_f2_json_type(const SiftColDef *d, bool isnull, uint8 tag)
 {
 	if (!isnull)
@@ -367,7 +367,7 @@ sift_f2_json_type(const SiftColDef *d, bool isnull, uint8 tag)
 	return (tag >= SIFT_COLTAG_STRING && tag <= SIFT_COLTAG_ARRAY) || tag == SIFT_COLTAG_JNULL || tag == SIFT_COLTAG_UNSURE ? tag : 0;
 }
 
-SiftLikeVerdict
+static SiftLikeVerdict
 sift_f2_str_verdict_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len)
 {
 	switch (p->op)

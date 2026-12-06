@@ -70,7 +70,7 @@ identity_of(Relation rel, const SiftF2Store *store, int leaf)
 	return id;
 }
 
-SiftPartColIdentity *
+static SiftPartColIdentity *
 sift_tbl_f2_column_identities(Relation rel, const SiftF2Store *store, int *n)
 {
 	SiftPartColIdentity *ids = MemoryContextAlloc(store->cx, sizeof(SiftPartColIdentity) * Max(store->ncols, 1));
@@ -81,7 +81,7 @@ sift_tbl_f2_column_identities(Relation rel, const SiftF2Store *store, int *n)
 	return ids;
 }
 
-uint32
+static uint32
 sift_tbl_f2_identities_hash(const SiftPartColIdentity *ids, int n)
 {
 	return DatumGetUInt32(hash_any((const unsigned char *) ids, n * sizeof(SiftPartColIdentity)));
@@ -428,7 +428,7 @@ sift_tbl_f2_flush_all_slabs(Relation rel)
 		pfree(mr.entries);
 }
 
-void
+static void
 sift_tbl_f2_ddl_prepare(Relation rel)
 {
 	sift_tbl_f2_flush_all_slabs(rel);

@@ -72,7 +72,6 @@ extern void sift_fsm_queue_new_tail(FsmCtx *c);
 extern void sift_fsm_ctx_close(FsmCtx *c);
 extern void sift_fsm_ctx_exclusive(FsmCtx *c);
 extern void sift_fsm_root_seal(Page page);
-extern bool sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);
 extern int sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsmExtent *ext, int n);
 extern void sift_fsm_push_free_run(FsmCtx *c, BlockNumber start, uint32 n);

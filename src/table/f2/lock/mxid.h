@@ -57,13 +57,11 @@ extern bool sift_mx_has(const SiftMxMembers *s, MultiXactId mx);
 extern bool sift_mx_live(const SiftMxMembers *s, bool ignore_own);
 
 /* The first running member of another transaction whose mode is in the set of modes (1 << LockTupleMode) that conflict with the request, or InvalidTransactionId */
-extern TransactionId sift_mx_conflict(const SiftMxMembers *s, uint8 conflicting_modes);
 
 /* The strongest LockTupleMode of the members that are this transaction's, -1 for none */
 extern int	sift_mx_held_mode(const SiftMxMembers *s);
 
 /* The MultiXactId of base with xid added in the mode; without a base, of first and xid. Makes the multixact: not under a stripe lock */
-extern MultiXactId sift_mx_grow(MultiXactId base, TransactionId first, LockTupleMode first_mode, TransactionId xid, LockTupleMode mode);
 
 /* The MultiXactId of the members of s with the member of xid gone, or kept in keep_mode (-1: none): s->mx itself where xid holds nothing above keep_mode. Makes the multixact: not under a stripe lock */
 extern MultiXactId sift_mx_lowered(const SiftMxMembers *s, TransactionId xid, int keep_mode);

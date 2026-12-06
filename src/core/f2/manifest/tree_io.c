@@ -20,7 +20,7 @@ sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages)
 	return p;
 }
 
-OldNode
+static OldNode
 sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages)
 {
 	Page		p = sift_mf_read_dir(rel, blk, level, pages);

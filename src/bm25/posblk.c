@@ -105,7 +105,7 @@ leb(const uint8 **pp)
 	return v;
 }
 
-void
+static void
 sift_posbytes_grow(SiftPosBytes *b, Size need)
 {
 	Size		want;

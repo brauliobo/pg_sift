@@ -25,7 +25,7 @@ sift_f2_unnest_grow_cols(UnRun *u)
 	u->cols_cap = cap;
 }
 
-void
+static void
 sift_f2_unnest_grow_maps(UnRun *u)
 {
 	int			cap;

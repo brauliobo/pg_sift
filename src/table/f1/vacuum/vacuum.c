@@ -550,11 +550,7 @@ vacuum_report(Relation rel, const VacState *v, const struct VacuumCutoffs *cutof
 	bool		fz,
 				mz;
 
-#if PG_VERSION_NUM >= 180000
-	vac_update_relstats(rel, nblocks, v->live, 0, 0, hasindex, v->newest_kept, cutoffs->OldestMxact, &fz, &mz, false);
-#else
-	vac_update_relstats(rel, nblocks, v->live, 0, hasindex, v->newest_kept, cutoffs->OldestMxact, &fz, &mz, false);
-#endif
+	sift_vac_update_relstats(rel, nblocks, v->live, 0, 0, hasindex, v->newest_kept, cutoffs->OldestMxact, &fz, &mz, false);
 	sift_pgstat_report_vacuum(rel, (PgStat_Counter) v->live, (PgStat_Counter) v->dead, start);
 	ereport(elevel, (errmsg("table \"%s\": rows: %llu removed in %d batches, %.0f remain, %.0f are dead but not yet removable",
 							RelationGetRelationName(rel), (unsigned long long) v->removed, v->batches, v->live, v->dead)));

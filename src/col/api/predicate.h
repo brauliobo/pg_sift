@@ -140,8 +140,6 @@ typedef struct SiftCTest
  */
 #define SIFT_CSTRSET_MIN	8
 typedef struct SiftCStrSet SiftCStrSet;
-extern SiftCStrSet *sift_cstrset_make(const SiftColValue *vals, int n);
-extern bool sift_cstrset_has(const SiftCStrSet *s, const char *str, uint32 len);
 /* Whether key is one of the keys a test of an integer leaf (RANGE, SET, NONE...) holds, as the units' filter decides it */
 extern bool sift_ctest_key(const SiftCTest *t, int64 key);
 

@@ -150,6 +150,5 @@ extern void sift_tbl_rowlock_staged_written(Relation rel);
 extern bool sift_tbl_rowlock_is_escalated(Relation rel);
 extern void sift_tbl_rowlock_drop_rel(const RelFileLocator *loc);
 extern void sift_tbl_rowlock_xact_callback(XactEvent event, void *arg);
-extern void sift_tbl_rowlock_subxact_callback(SubXactEvent event, SubTransactionId mysubid, SubTransactionId parentsubid, void *arg);
 
 #endif							/* SIFT_TBL_F2_ROWLOCK_H */

@@ -645,7 +645,6 @@ extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
 extern void sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 /* The executor parameters of every expression of the spec the node evaluates (sift_agg_collect_params), appended to *out: its custom_exprs */
 extern void sift_agg_spec_collect_params(const SiftAggSpec *spec, List **out);
-extern Plan *sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 /*
  * The aggregate of the statement over the columns of index ix (open as irel) of rel, or of the store of a sift_table, without its WHERE quals, for a scan that brings its own rows (agg/hybrid/plan.c): the keys and aggregates in
  * *spec, the entries of the rows the aggregate leaves in *scan_tlist (the keys, then the aggregates), the grouping expressions in *group_exprs; false when the index does not hold what the statement reads.
@@ -693,7 +692,6 @@ sift_agg_spec_source_attno(const SiftAggSpec *spec, int source, AttrNumber attno
 extern const SiftAggSpec *sift_agg_spec_of_source(const SiftAggSpec *spec, int source);
 /* The plan reads the columns of a sift_table only where sift_agg_spec_of_source renames them for a partition that numbers its columns otherwise: no unnest or join, no jsonb key or member, no text search */
 extern bool sift_agg_spec_renames(const SiftAggSpec *spec);
-
 
 /* The groups: keys and aggregates folded from batches, then every group once */
 typedef struct SiftAggGroup SiftAggGroup;
@@ -851,6 +849,5 @@ typedef struct SiftAggScanArm
 	const struct SiftClause *gate;
 	struct SiftAggStarRun *star;
 } SiftAggScanArm;
-
 
 #endif							/* SIFT_AGG_ENGINE_H */

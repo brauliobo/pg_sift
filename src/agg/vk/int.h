@@ -226,7 +226,6 @@ bool job_resident(SiftVk *vk, const SiftVkJob *job);
 void job_release(SiftVk *vk);
 Ent *cache_find(SiftVk *vk, const SiftVkKey *k);
 Ent *cache_insert(SiftVk *vk, const SiftVkKey *k, uint32_t words, uint32_t *woff);
-void cache_remove(SiftVk *vk, Ent *e);
 void cache_remove_key(SiftVk *vk, const SiftVkKey *k);
 void cache_touch(SiftVk *vk, Ent *e);
 

@@ -72,7 +72,6 @@ extern const char *sift_cpoint_syntax(const char *opt);
 extern uint64 sift_cpoint_hash(int64 key);
 
 /* The slots of a table of n keys, at most 3/4 full: exactly enough (exact), or the next power of two */
-extern uint32 sift_cpoint_slots(uint32 n, bool exact);
 
 /* A slot is the fingerprint (the low 32 bits of the hash) over the row of a key with one row, or SIFT_CPOINT_LIST and the word offset of its list; it starts at the position the high 32 bits give */
 static inline uint32

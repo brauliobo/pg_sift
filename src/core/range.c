@@ -290,7 +290,7 @@ sift_bound_prefix_next(const SiftBound *p, SiftBound *out)
 	return false;
 }
 
-bool
+static bool
 sift_range_unbounded_hi(const SiftRange *r)
 {
 	return r->hi.len == 0;

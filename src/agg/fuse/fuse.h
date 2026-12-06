@@ -20,7 +20,6 @@
 
 #include "core/scan_types.h"
 
-
 struct SiftAggSpec;
 struct SiftAggQualSet;
 
@@ -76,17 +75,14 @@ typedef struct SiftAggFuseReg
 /*
  * The union of two sorted lists of bounded [ilo, ihi) lead-key ranges. An empty list means unrestricted. Returns false if the union exceeds the inline capacity.
  */
-extern bool sift_agg_fuse_union_keys(const SiftScanSpans *a, const SiftScanSpans *b, SiftScanSpans *out);
 
 /* The window of both: the time columns every arm narrows, from the least lower bound to the greatest upper one; false when the gap that leaves between the arms is more than a quarter of what they ask for */
-extern bool sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out);
 
 /* Partition list signature and equality check for SiftAggFuse cohorts over partitioned tables */
 extern uint64 sift_agg_fuse_parts_sig(const struct SiftAggSpec *spec, int nsources);
 extern bool sift_agg_fuse_same_parts(const struct SiftAggSpec *a, int na, const struct SiftAggSpec *b, int nb);
 
 /* The registry of the estate (made on first use, gone with the memory of the query) */
-extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
 
 /* The arm joins the registry of the estate and is not started */
 extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);

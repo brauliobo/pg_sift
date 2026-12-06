@@ -79,11 +79,9 @@ typedef struct SiftF2sShapes
 	void		(*shape) (void *arg, int leaf, SiftF2LeafShape *sh);
 } SiftF2sShapes;
 
-extern SiftF2sShapes sift_f2s_parts_shapes(SiftF2ScopeParts *p);
 /* The rings, the clustering (cluster: its flags) and the leaf whose non-NULL rows go to the excluded cubes (returned, -1 for none) of a summary, set in cfg and spec */
 extern int16 sift_f2s_decide(const SiftF2sShapes *shapes, SiftF2ScopeCfg *cfg, const SiftF2Store *store, uint32 cluster, SiftScopeBuildSpec *spec);
 /* The clustering flags the granules of the parts bear out (STOR[STOR-SCOPE-03]) */
-extern uint32 sift_f2s_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm);
 extern uint64 sift_f2s_parts_rows(const SiftF2ScopeParts *p);
 
 /* The bytes the builders of a summary take together: maintenance_work_mem, half of it when PostgreSQL's sort of the addresses holds the rest (the validation of a concurrent build) */

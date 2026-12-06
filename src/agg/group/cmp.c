@@ -215,7 +215,7 @@ cmp_bytes(const SiftCompact *c)
 	return c->cap * c->sw * sizeof(uint64) + cmp_intern_bytes(&c->in) + (Size) c->code_cap * (c->strm ? sizeof(uint64) : sizeof(uint32));
 }
 
-void
+static void
 sstr_move(SiftCompact *c, const uint64 *old, uint64 ocap)
 {
 	for (uint64 i = 0; i < ocap; i++)

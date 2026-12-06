@@ -49,7 +49,7 @@ sift_tier_key_ok(const char *key)
 	return key[0] != '\0' && key[0] != '/' && strlen(key) < 160 && path_ok(key);
 }
 
-SiftTierStatus
+static SiftTierStatus
 sift_tier_uri_parse(const char *uri, SiftTierUri *u, SiftTierErr *err)
 {
 	const char *rest;
@@ -317,7 +317,7 @@ file_close(SiftTierBackend *be)
 
 static const SiftTierBackendOps file_ops = {file_put, file_head, file_get, file_del, file_list, file_close, NULL, NULL};
 
-SiftTierBackend *
+static SiftTierBackend *
 sift_tier_file_open(const char *dir, SiftTierErr *err)
 {
 	FileBe	   *b = palloc0(sizeof(FileBe));

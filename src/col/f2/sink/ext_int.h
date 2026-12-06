@@ -119,13 +119,10 @@ struct SiftF2Pull
 };
 
 /* ext.c: the `->>` text of a boolean of a bool leaf; a value a vector of a column cannot hold (the rows of the granule are then the consumer's, or the scan has no answer); every row of the granule poison */
-extern SiftStrView sift_f2_pull_bool_text(int64 b);
-extern void sift_f2_pull_unholdable(SiftF2Pull *p);
 extern void sift_f2_pull_put_cell(SiftF2Pull *p, SiftVecType type, void *data, uint32 j, const SiftCell *c, bool bools);
 /* ext_nan.c: cell j of the slice of column i is a NaN (a null cell tagged SIFT_COLTAG_UNSURE of a numeric column) or not; nan_reset before the first cell of a slice */
 extern void sift_f2_pull_nan_reset(SiftF2Pull *p, int i);
 extern void sift_f2_pull_put_nan(SiftF2Pull *p, int i, uint32 j, bool isnull, uint8 tag);
-extern void sift_f2_pull_poison_granule(SiftF2Pull *p);
 /* ext.c: the only reset of gcx: closes the cursors, frees what the last granule or slab read and forgets every pointer into it, under a new gcx_gen */
 extern void sift_f2_pull_reset_granule(SiftF2Pull *p);
 /* ext.c: group g of a granule that keeps no layout of it: every row poison, with no element */
@@ -140,7 +137,6 @@ sift_f2_pull_array_unheld(uint8 tag, bool absent_empty)
 {
 	return tag != SIFT_COLTAG_UNKNOWN && !(absent_empty && (tag == SIFT_COLTAG_NONE || tag == SIFT_COLTAG_ROOTKEY));
 }
-extern bool sift_f2_pull_holds_payload(uint8 tag);
 
 /* ext_child.c: the element columns of array group g of the granule, decoded into p->grp[g]; element column c read as the integers of its jsonb cast, its NULLs poison when they raise */
 extern void sift_f2_pull_decode_children(SiftF2Pull *p, int g);

@@ -160,10 +160,8 @@ extern SiftExtent *sift_proj_part_extents(Relation rel, const SiftPartDesc *d, i
 extern void sift_proj_delta_for_dropped_parts(const SiftProjParts *p, const uint64 *dropped_src_gens, int ndropped, SiftProjDelta *out);
 
 /* A move (move_if_present) still applies to cur: every part it drops is there, and each link it adds replaces the link that names the part it drops */
-extern bool sift_proj_delta_applies(const SiftProjParts *cur, const SiftProjDelta *d);
 
 /* cur with the delta applied, in out (palloc'd arrays); ERROR when a part or link it drops is not there, or an added one is twice, or the result is not one link for each part */
-extern void sift_proj_apply_delta(const SiftProjParts *cur, const SiftProjDelta *d, SiftProjParts *out);
 
 struct SiftColMetaPageData;
 

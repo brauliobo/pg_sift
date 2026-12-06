@@ -78,7 +78,6 @@ typedef struct SiftAggTopNSource
 extern PGDLLIMPORT const CustomScanMethods sift_agg_topn_plan_methods;
 
 extern void sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern Plan *sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* EXPLAIN of a Top-N: the first nkeys sort keys of the statement ("total DESC, id") and the rows the scan holds for its LIMIT and OFFSET */
 extern List *sift_agg_topn_desc(PlannerInfo *root, int nkeys);
@@ -95,7 +94,6 @@ extern bool sift_agg_topn_leading_key_ordered(const SiftAggTopNSpec *spec);
 /* The value of a count; false: it is NULL (LIMIT ALL, no offset). A parameter has the value of this execution */
 extern bool sift_agg_topn_count_value(const ParamListInfo params, const Node *n, int64 *out);
 
-extern List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);
 extern SiftAggTopNSpec *sift_agg_topn_spec_unpack(const List *l);
 
 /* Tournament source over a sift_table backed by sift_agg_rel_open (agg/topn/tbl_src.c) */

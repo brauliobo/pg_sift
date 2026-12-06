@@ -19,7 +19,7 @@
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/scan_int.h"
 
-bool *
+static bool *
 sift_f2_agg_scan_nan_leaves(const AggScan *s, int nleaves)
 {
 	bool	   *nan_ok = palloc0(Max(nleaves, 1) * sizeof(bool));

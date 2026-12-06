@@ -96,7 +96,6 @@ typedef struct SiftAggProjChoice
 } SiftAggProjChoice;
 
 /* Whether the projection can answer the aggregate query, and how its cells roll up into the query's groups */
-extern bool sift_agg_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftProjRollup *map);
 
 /* What a sort order does for the query: the leading columns its predicates use (an equality on each, then at most one range), and whether its order gives the ORDER BY */
 typedef struct SiftAggSortUse
@@ -108,11 +107,8 @@ typedef struct SiftAggSortUse
 	int			in_key_idx;		/* that column's place in the sort order */
 } SiftAggSortUse;
 
-
 /* Every predicate of the spec's WHERE is implied by a predicate of the query: the projection holds every row the query needs */
-extern bool sift_agg_proj_where_covers(const SiftProjSpec *p, const SiftAggProjQuery *q);
 
-extern bool sift_agg_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftAggSortUse *use);
 extern SiftAggSortUse sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q);
 
 /* The sort projection of the n given that serves the row query best by what its order does for it: the one that gives the ORDER BY with the longest prefix of predicates, then the longest prefix alone; -1: none serves it. A query with an ORDER BY is served only by an order that gives it. */

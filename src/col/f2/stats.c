@@ -67,7 +67,7 @@ mix64(uint64 x)
 	return x ^ (x >> 31);
 }
 
-void
+static void
 sift_ndv_add_hash(SiftNdvSketch *s, uint64 h)
 {
 	uint32		idx = (uint32) (h >> 54);
@@ -94,7 +94,7 @@ sift_ndv_add_bytes(SiftNdvSketch *s, const void *p, uint32 len)
 	sift_ndv_add_hash(s, mix64(h ^ len));
 }
 
-uint64
+static uint64
 sift_ndv_estimate(const SiftNdvSketch *s)
 {
 	const double m = SIFT_NDV_REGISTERS;

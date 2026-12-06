@@ -118,7 +118,6 @@ extern void sift_page_edit_extra(SiftPageEdit *e, Size off, Size len);
 extern void sift_page_edit_end(Relation index, SiftPageEdit *e, int n);
 
 /* Copies a data page out under a share lock, so decoding holds no buffer */
-extern void sift_lane_copy_page(Relation index, const SiftSegEntry *e, BlockNumber blk, Page dst, Size hdrsize);
 
 /* The data pages lane by lane, as copies */
 typedef struct SiftLaneIter

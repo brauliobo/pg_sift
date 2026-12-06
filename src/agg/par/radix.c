@@ -185,7 +185,7 @@ sift_par_leader_queues(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt)
 	return h;
 }
 
-int
+static int
 sift_par_participant(void)
 {
 	return ParallelWorkerNumber + 1;

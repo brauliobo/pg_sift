@@ -657,7 +657,7 @@ sift_doc_ntokens(const SiftDoc *d)
 	return d->ntok;
 }
 
-int
+static int
 sift_doc_tf(SiftDoc *d, int i)
 {
 	doc_group(d);

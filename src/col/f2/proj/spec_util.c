@@ -13,7 +13,7 @@
 #define USECS_PER_MIN	INT64CONST(60000000)
 #define USECS_PER_HOUR	INT64CONST(3600000000)
 
-int64
+static int64
 sift_proj_trunc_date(int64 days, SiftProjUnit unit)
 {
 	int64		y;
@@ -40,7 +40,7 @@ sift_proj_trunc_date(int64 days, SiftProjUnit unit)
 	return sift_days_from_civil(y, m, 1) - DAYS_1970_TO_2000;
 }
 
-int64
+static int64
 sift_proj_trunc(int64 ts, SiftProjUnit unit)
 {
 	int64		step = unit == SPU_MINUTE ? USECS_PER_MIN : unit == SPU_HOUR ? USECS_PER_HOUR : USECS_PER_DAY,

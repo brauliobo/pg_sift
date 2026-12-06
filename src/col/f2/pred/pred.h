@@ -15,7 +15,6 @@ typedef enum Verdict
 	V_MAYBE
 } Verdict;
 
-
 /* The order of the floats (a NaN is the greatest and equal to itself) and of the bytes (then the length) */
 extern int	sift_f2_f8_cmp(double a, double b);
 extern int	sift_f2_str_cmp(const char *a, uint32 alen, const char *b, uint32 blen);
@@ -62,7 +61,6 @@ extern bool sift_f2_in_str(SiftPredSet *ps, const SiftColPred *p, const char *s,
 extern SiftPredSet *sift_f2_pred_sets_new(MemoryContext cx, int n);
 
 /* Whether a comparison that gave c satisfies op */
-extern bool sift_f2_cmp_op(SiftColOp op, int c);
 
 /* Whether the string satisfies a predicate on a string leaf (the vals of the predicate are the constants) */
 extern bool sift_f2_str_pred(const SiftColPred *p, const char *s, uint32 len);
@@ -78,7 +76,6 @@ extern bool sift_f2_icontains_utf8(Oid collid, const SiftLikeNeedle *nd, const c
 /* The JSON type (SIFT_COLTAG_*) of the values a leaf of a key of a jsonb document holds as stored, and of the value of one row from its null flag and its tag: 0 where jsonb_typeof of the key is NULL
  * (a missing key, a document with no value there), SIFT_COLTAG_UNSURE where the writer did not keep the type of an overflow value */
 extern uint8 sift_f2_leaf_type(const SiftColDef *d);
-extern uint8 sift_f2_json_type(const SiftColDef *d, bool isnull, uint8 tag);
 
 /* The leaf of cardinality(x) of an array that keeps its lengths: a plain integer leaf, exact for the predicates on it */
 static inline bool
@@ -89,7 +86,6 @@ sift_f2_card_lane(const SiftColDef *d)
 
 /* What a predicate of any operator says of a string leaf's stored bytes: the verdicts of sift_f2_str_pred, and MAYBE for what the bytes of an array image or of a case folded string cannot decide (col/f2/pred/ext.h) */
 extern SiftLikeVerdict sift_f2_str_verdict(const SiftColPred *p, const char *s, uint32 len);
-extern SiftLikeVerdict sift_f2_str_verdict_in(SiftPredSet *ps, const SiftColPred *p, const char *s, uint32 len);
 
 /* A value the leaf holds in a form the test cannot judge (a wide number, the image of an array or a range, a pattern that folds case): the heap decides */
 extern bool sift_f2_undecided(const SiftColDef *d, const SiftColPred *p);

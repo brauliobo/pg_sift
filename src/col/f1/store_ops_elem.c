@@ -336,7 +336,7 @@ image_rows(SiftF1Elems *e, const SiftSrcVec *head, const uint32 *ords, int n, co
 	return total;
 }
 
-const SiftF1ElemBatch *
+static const SiftF1ElemBatch *
 sift_f1_elems_batch(SiftF1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child, const uint32 *ords, int n, const uint64 *mask, MemoryContext cx)
 {
 	uint32		total = 0;

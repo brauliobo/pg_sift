@@ -165,7 +165,7 @@ sift_f2_slab_part(Relation rel, const SiftF2Store *store, const SiftPartDesc *d,
 }
 
 /* The descriptor the part of the slab of e has, or false when the statement sees no row in it; the rows are kept in mcxt for the parts made again from it */
-bool
+static bool
 sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, SiftPartDesc *d, MemoryContext mcxt, uint64 tid)
 {
 	MemoryContext caller = MemoryContextSwitchTo(mcxt);

@@ -39,8 +39,6 @@ sift_sum_u8(const uint8 *p, uint32 n)
  * is busy. Returns true when the active segment reached write_buffer_limit
  * (caller asks maint to seal).
  */
-extern bool sift_wbuf_append(Relation index, ItemPointer tid, const SiftTermFreq *terms,
-							int nterms, uint32 dl, const uint16 *fdl, int nfields);
 
 /* Hooks the statement, commit and subtransaction events that write the docs a statement staged (wbuf.c) */
 extern void sift_wbuf_stage_init(void);
@@ -96,7 +94,6 @@ extern void sift_wbuf_close(SiftWbufReader *r);
 extern int64 sift_wbuf_bulkdelete(Relation index, const SiftSegEntry *entry,
 								 IndexBulkDeleteCallback cb, void *cbstate,
 								 IndexBulkDeleteResult *stats);
-
 
 /* Docs (deleted ones included), tokens and pages of a write buffer; scans every page */
 extern void sift_wbuf_summary(Relation index, const SiftSegEntry *entry, uint64 *ndocs, uint64 *sum_dl,

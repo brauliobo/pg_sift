@@ -377,7 +377,6 @@ sift_src_nan_leaf(const SiftSrcLeaf *l)
  * its bit in vec->ovf for the code that evaluates it as PostgreSQL does. The engine stores it as NULL with the flag; a source calls this
  * after it filled data and isnull.
  */
-extern void sift_src_nan_values(const SiftSrcLeaf *l, void *data, uint8 *isnull, const SiftSrcVec *vec);
 
 /* The JSON types of a value (jsonb_typeof), as the bits of the types a filter keeps; the bit t - 1 is the chunk tag t (SIFT_COLTAG_*) */
 #define SIFT_SRC_JT_STRING		0x01

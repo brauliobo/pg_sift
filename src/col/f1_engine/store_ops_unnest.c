@@ -33,7 +33,7 @@ reads_batch(const SiftAggCol *c)
 }
 
 /* the column of the batches a column of the statement is read from */
-int
+static int
 sift_f1_unnest_col_index(UnRun *u, const SiftAggCol *col, bool month)
 {
 	const SiftAggCol *c = col;

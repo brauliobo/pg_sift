@@ -27,7 +27,7 @@ cache_miss_factor(double table_bytes)
 	return 1.0 + (SIFT_LLC_MISS_FACTOR - 1.0) * Min(ramp, 1.0);
 }
 
-double
+static double
 sift_agg_scan_ops(const SiftCostInputs *in, double selectivity, bool is_preagg, bool is_streaming)
 {
 	const double r_scan = in->g_eff * sift_f2_granule_rows(),

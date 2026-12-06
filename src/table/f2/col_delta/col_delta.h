@@ -478,7 +478,6 @@ extern void sift_col_delta_patches_of(SiftColDeltaPatchIter *it, const SiftColDe
 /* Every patch of the granule (gm NULL: none) */
 extern void sift_col_delta_patches_all(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm);
 /* The same, of its newest nlayers layers */
-extern void sift_col_delta_patches_top(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm, int nlayers);
 
 static inline int
 sift_col_delta_cell_cmp(const SiftColDeltaPatch *a, const SiftColDeltaPatch *b)
@@ -916,7 +915,6 @@ extern void sift_col_delta_watch_release(SiftColDeltaWatchRead *r);
 /* The writers of the patches of the row, as ops judge them (sift_col_delta_writers_add) */
 extern SiftColDeltaWriters sift_col_delta_writers_of(Relation rel, const SiftF2Loc *loc, uint64 tid, const SiftColDeltaOps *ops);
 /* The writer and the command of the latest patch of the row that its writer did not abort */
-extern SiftColDeltaLast sift_col_delta_latest_of(Relation rel, const SiftF2Loc *loc, uint64 tid);
 
 /* A modify of the row: what its latest patch makes of it for the statement cid and the snapshot, and the acknowledgement of EvalPlanQual */
 extern SiftColDeltaVerdict sift_col_delta_modify_verdict(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid, Snapshot snap);
@@ -926,6 +924,5 @@ extern void sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64
 extern FullTransactionId sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry);
 extern bool sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransactionId oldest_fx);
 extern void sift_col_delta_check(Relation rel, const SiftPartitionEntry *entry);
-
 
 #endif							/* SIFT_TBL_F2_COL_DELTA_H */

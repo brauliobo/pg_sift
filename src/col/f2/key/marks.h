@@ -55,7 +55,6 @@ sift_key_marks_hi(const SiftKeyMarks *km, uint32 g)
 }
 
 /* The size of the section of n granules */
-extern uint64 sift_key_marks_size(uint32 n, uint8 key_bytes, bool has_hi);
 
 /* Checks the section against the spec of the key and the granules the part has (ngranules); NULL when it is sound, else what is wrong with it */
 extern const char *sift_key_marks_open(const void *blob, uint64 len, const SiftKeySpec *spec, uint32 ngranules, SiftKeyMarks *km);

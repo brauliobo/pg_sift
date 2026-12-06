@@ -78,7 +78,6 @@ wbuf_room(Size hs)
 
 #define RECSIZE(len)	TYPEALIGN(4, sizeof(SiftColRecHead) + (Size) (len))
 
-
 /* The key of a row as its page keeps it: has is false for a NULL key, unknown for an overflow value; none of them for a buffer of a format without ranges (key NULL in wbuf_put_piece) */
 typedef struct WbufKey
 {
@@ -207,7 +206,6 @@ extern const SiftColRecHead *	wbuf_rec_at(PageCursor *c, Size *size);
 
 extern uint32	wbuf_encode_row(StringInfo buf, const SiftColSchema *schema, const SiftColRow *row, uint32 *jnull);
 
-
 extern bool	wbuf_ref_values(SiftCWbufReader *r, Size pos, RawRec *rec);
 
 extern void	wbuf_flag_ref(Relation index, SiftCWbufHint *h);
@@ -266,10 +264,6 @@ wbuf_empty_room(Relation index)
 }
 
 extern void	wbuf_refresh(Relation index, const SiftColSchema *schema, SiftCWbufHint *h);
-
-extern bool	wbuf_advance_page(SiftCWbufReader *r);
-
-extern bool	wbuf_next_rec(SiftCWbufReader *r, RawRec *rec);
 
 extern const uint8 *	wbuf_get_value(SiftCWbufReader *r, const SiftColDef *def, const uint8 *p, const uint8 *end, SiftColValue *v);
 

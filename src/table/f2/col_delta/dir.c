@@ -25,7 +25,7 @@ sift_cddir_entry_wanted(const SiftColDeltaDirEntry *e, const SiftColDeltaPrune *
 	return prune->attnum_bloom == 0 || (e->attnum_bloom & prune->attnum_bloom) != 0;
 }
 
-SiftColDeltaDirEntry
+static SiftColDeltaDirEntry
 sift_cddir_entry_of_batch(BlockNumber blk, const SiftColDeltaBatch *b)
 {
 	return (SiftColDeltaDirEntry) {
@@ -56,7 +56,7 @@ entry_widen(SiftColDeltaDirEntry *e, const SiftColDeltaBatch *b)
 
 /* ---- the pages ---- */
 
-void
+static void
 sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before)
 {
 	SiftColDeltaDirHdr *h;
@@ -85,7 +85,7 @@ page_widen_xids(SiftColDeltaDirHdr *h, FullTransactionId lo, FullTransactionId h
 	h->max_xid = sift_fxid_max(h->max_xid, hi);
 }
 
-bool
+static bool
 sift_cddir_page_add(Page page, const SiftColDeltaDirEntry *e, FullTransactionId min_xid, FullTransactionId max_xid)
 {
 	SiftColDeltaDirHdr *h = (SiftColDeltaDirHdr *) SiftPageGetData(page);
@@ -315,7 +315,7 @@ sift_col_delta_chain_extents(const SiftColDeltaChain *c, int *n)
 	return x;
 }
 
-const char *
+static const char *
 sift_cddir_promote_entries(BlockNumber head, int n, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry *entries, FullTransactionId *min_xid, FullTransactionId *max_xid)
 {
 	char	   *buf = palloc(BLCKSZ);
@@ -402,6 +402,10 @@ disk_append_head(void *ctx, BlockNumber head, BlockNumber dir_head, SiftColDelta
 {
 	return append_in_place(ctx, head, dir_head, b, next, false);
 }
+
+static BlockNumber sift_cddir_io_newest_data(Relation rel, uint32 part_id, BlockNumber dir_head);
+static BlockNumber sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int npages);
+static BlockNumber sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n);
 
 static BlockNumber
 disk_dir_data_head(void *ctx, BlockNumber dir_head)
@@ -491,7 +495,7 @@ dir_buffer(Relation rel, BlockNumber blk, uint32 part_id, int lockmode)
 	return buf;
 }
 
-BlockNumber
+static BlockNumber
 sift_cddir_io_newest_data(Relation rel, uint32 part_id, BlockNumber dir_head)
 {
 	Buffer		buf = dir_buffer(rel, dir_head, part_id, BUFFER_LOCK_SHARE);
@@ -516,7 +520,7 @@ new_dir_page(Relation rel, uint32 part_id, BlockNumber next, uint32 pages_before
 	return blk;
 }
 
-BlockNumber
+static BlockNumber
 sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int npages)
 {
 	SiftColDeltaDirEntry ent[SIFT_CDDIR_FLAT_PAGES];
@@ -549,7 +553,7 @@ parts_xid_range(const SiftColDeltaBatch *parts, int n, FullTransactionId *lo, Fu
 }
 
 /* The entries that fit the newest directory page go to it in one record; the rest make directory pages of their own, each a full page of entries but the last */
-BlockNumber
+static BlockNumber
 sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n)
 {
 	Buffer		buf = dir_buffer(rel, dir_head, part_id, BUFFER_LOCK_EXCLUSIVE);

@@ -12,13 +12,6 @@
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
 
-/* The streams whose callbacks only name blocks hand their reads to the device in batches (PostgreSQL 18 and later) */
-#if PG_VERSION_NUM >= 180000
-#define SIFT_READ_STREAM_BATCHING	READ_STREAM_USE_BATCHING
-#else
-#define SIFT_READ_STREAM_BATCHING	0
-#endif
-
 void
 sift_sr_init(SiftStreamReader *sr, Relation index, const SiftExtent *extents, int nextents,
 			 uint64 gen)

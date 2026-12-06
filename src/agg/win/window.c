@@ -127,7 +127,7 @@ ps_order(const List *ints, SiftAggWindowSpec *out)
 		out->ps.ord[j] = (SiftWinPsKey) {.slot = out->ord_slot[j],.desc = list_nth_int(ints, 7 + j) & 1,.nulls_first = (list_nth_int(ints, 7 + j) >> 1) & 1};
 }
 
-bool
+static bool
 sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, SiftAggWindowSpec *out)
 {
 	const List *ints = list_nth(priv, PRIV_INTS);
@@ -305,6 +305,8 @@ run_condition(WinPlan *p)
 	}
 	return true;
 }
+
+static Plan *sift_agg_window_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 static List *
 private_of(const WinPlan *p)
@@ -560,7 +562,7 @@ sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptIn
 		distinct_path(root, input_rel, output_rel);
 }
 
-Plan *
+static Plan *
 sift_agg_window_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	const List *priv = best->custom_private;

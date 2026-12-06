@@ -350,7 +350,7 @@ parts_shape(void *arg, int leaf, SiftF2LeafShape *sh)
 	sift_f2s_leaf_shape(arg, leaf, sh);
 }
 
-SiftF2sShapes
+static SiftF2sShapes
 sift_f2s_parts_shapes(SiftF2ScopeParts *p)
 {
 	return (SiftF2sShapes) {p, parts_direct, parts_shape};
@@ -374,7 +374,7 @@ distinct_homes(const SiftEntHome *runs, uint32 n)
 }
 
 /* STOR[STOR-SCOPE-03]: entity route kept only if granules are clustered (<= max 2 or keys/8 homes) */
-uint32
+static uint32
 sift_f2s_clustering(SiftF2ScopeParts *p, const SiftScopePairMap *pm)
 {
 	const uint32 want = sift_spm_cluster_auto(pm);

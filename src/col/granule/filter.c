@@ -588,7 +588,7 @@ sift_fsst_pred_prepare(const SiftFsst *fsst, const SiftColPred *p)
 	return fc;
 }
 
-void
+static void
 sift_fsst_pred_free(SiftFsstPredCache *fc)
 {
 	for (int j = 0; j < fc->n; j++)

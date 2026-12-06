@@ -94,7 +94,6 @@ extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 
 /* Is every delete the snapshot sees committed in the deletion vectors and pending deletes of the index (SiftColFormatOps.deletes_heard) */
 extern bool sift_f2_deletes_heard(Relation index, Relation heap, Snapshot snap);
-extern Datum sift_f2_worker_history(FunctionCallInfo fcinfo);
 
 typedef enum ZoneVerdict
 {
@@ -208,7 +207,6 @@ extern bool sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPo
 extern IndexBulkDeleteResult *sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexBulkDeleteCallback callback, void *callback_state);
 extern IndexBulkDeleteResult *sift_f2_amvacuumcleanup(IndexVacuumInfo *info, IndexBulkDeleteResult *stats);
 /* The steps of a VACUUM on the index, without the heap's: the slab, the compaction, the summaries, the end of the file; the table held in ShareUpdateExclusiveLock */
-extern void sift_f2_maintain(Relation index);
 extern void sift_f2_amcostestimate(struct PlannerInfo *root, struct IndexPath *path, double loop_count, Cost *indexStartupCost, Cost *indexTotalCost, Selectivity *indexSelectivity,
 								   double *indexCorrelation, double *indexPages);
 /* An index-only scan returns the columns of a fixed size that the leaves hold as they are: integers, dates, timestamps, booleans and floats */

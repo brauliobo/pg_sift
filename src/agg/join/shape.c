@@ -468,7 +468,7 @@ sift_agg_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double in
  * the pairs the keys match, which the conditions no key says are tested on: the rows of the join over the share those of the inner joins keep, at most every pair of the relations. A condition
  * of the statement is counted only when every join is inner: over an outer or lateral one, PostgreSQL's share of a test of the nullable side is not what the join keeps
  */
-double
+static double
 sift_agg_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double probes)
 {
 	List	   *conds = NIL;
@@ -592,7 +592,7 @@ load_at(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, C
 	return read + path->rows * cpu_operator_cost * 2.0 + cross;
 }
 
-Cost
+static Cost
 sift_agg_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path)
 {
 	return load_at(sh, d, path, sift_agg_dim_cost(path));

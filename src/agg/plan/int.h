@@ -101,7 +101,11 @@ extern void sift_agg_order_push_paths(PlannerInfo *root, RelOptInfo *out, const 
 
 /* Compiles the keys, aggregates and quals of the statement against p->index; false when the index does not hold what they read */
 extern bool sift_agg_compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
-extern bool sift_agg_members_again(const AggPlan *p, bool ok);
+/*
+ * Whether a plan that read members (p->members) is compiled again without them: the format reads the member of a row its leaves cannot hold from the document (no SiftJsonbOps.exact_values), and
+ * the plan failed with members or integer casts of keys, or a member read may raise before a batch qual, a FILTER, a join or a text bridge can exclude its row
+ */
+/* The group path of the statement over one source: compiled with the members of a map as columns of the scan, and again without them when the plan drops rows after the source (plan_hybrid.c) */
 extern void sift_agg_source_group_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, const struct SiftAggRelSource *s, GroupPathExtraData *extra, List *group_exprs);
 extern bool sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
 extern SiftAggExt *sift_agg_spec_ext(AggPlan *p);

@@ -50,7 +50,6 @@ extern TM_Result sift_row_locked_result(Relation rel, uint64 tid, CommandId cid,
 extern void sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid);
 
 /* The successor an update that the snapshot sees left on disk; false for a row that was not updated or whose update the snapshot does not see */
-extern bool sift_row_visible_successor(Relation rel, uint64 tid, Snapshot snap, uint64 *succ);
 extern uint32 sift_row_part_count(Relation rel);
 
 #endif							/* SIFT_TBL_F2_ROW_STATE_H */

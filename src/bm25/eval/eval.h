@@ -62,7 +62,6 @@ typedef struct SiftQuerySrc
 } SiftQuerySrc;
 
 extern SiftQuery *sift_state_query_any(SiftIndexState *st, text *const *texts, int n);
-extern SiftQuery *sift_state_query_src(SiftIndexState *st, const SiftQuerySrc *src);
 
 #define SIFT_BIND_SCORE		0x01	/* weigh the leaves for the ranker (idf from all segments) */
 #define SIFT_BIND_CAPPED	0x02	/* stop expanding at the limit instead of raising (estimates) */
@@ -91,7 +90,6 @@ extern bool sift_plan_tail_settled(const SiftPlan *plan, float4 theta);
 extern bool sift_plan_tail_doomed(const SiftPlan *plan);
 /* A leaf weighed from the memo (bm25/wmemo.c) is widened to the K-th score the memo has for k hits, or gets its top terms; and a search remembers its K-th score */
 extern bool sift_plan_warm_begin(SiftPlan *plan, int64 k);
-extern void sift_plan_install_top(SiftPlan *plan);
 extern void sift_plan_remember_theta(const SiftPlan *plan, int64 k, float4 theta);
 
 /*

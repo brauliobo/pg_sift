@@ -45,8 +45,6 @@ extern bool sift_hybrid_numeric_stored(Relation index, const SiftColDef *def);
 extern bool sift_hybrid_key_exact(Relation index, const ScanKeyData *key);
 extern bool sift_hybrid_type_usable(Oid typid);
 
-/* The types a qual is tested in: those above, and a numeric, which its leaf compares as a scaled integer */
-extern bool sift_hybrid_filter_type(Oid typid);
 /* A value the scan evaluates when it starts: no Var, no volatile function, no sub-plan, and not a NULL Const */
 extern bool sift_hybrid_runtime_value(Node *e);
 

@@ -24,7 +24,6 @@ extern bool pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGro
 
 /* The bytes of a record of words only (a row, or a partial aggregate) and of any record */
 extern uint32 pgk_word_rec_size(const SiftParGroupSpec *sp, bool partial);
-extern uint32 pgk_rec_size(const SiftParGroupSpec *sp, bool partial, const SiftParGroupRow *r);
 
 /* The bytes that the records of the rows of a batch take, and in *strbytes the bytes of their texts */
 extern uint64 pgk_batch_bytes(const SiftParGroupSpec *sp, const SiftParGroupBatch *b, Size *strbytes);

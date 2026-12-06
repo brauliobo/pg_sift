@@ -102,7 +102,7 @@ seg_net(SiftColSegment *seg)
 }
 
 /* Whether the unit has dead rows the sidecar does not know: VACUUM has cleared more bits since */
-bool
+static bool
 sift_cseg_net_stale(SiftColSegment *seg, uint32 u, uint32 ndead)
 {
 	const SegNet *n = seg_net(seg);

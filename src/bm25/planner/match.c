@@ -325,7 +325,7 @@ score_operand(Node *arg, Index relid)
  * Is the clause `sift.score(rel.ctid) {>, >=, <, <=} c` (either side) for a c the scan can read when it starts: no column,
  * no volatile function, no sub-plan? *lower: the score is bounded from below, so the rows it drops are the last ones of a ranked scan.
  */
-bool
+static bool
 score_cutoff(Node *clause, Index relid, bool *lower)
 {
 	static Oid	float_family;	/* a system catalog row: the lookup scans pg_opclass, and this runs for every clause of every partition */

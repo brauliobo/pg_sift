@@ -26,7 +26,6 @@ typedef enum SiftTtlVerdict
 extern SiftTtlVerdict sift_ttl_classify(const SiftPartDesc *d, int slot, int64 cutoff);
 
 /* A part whose rows are settled can leave in a commit: its inserters are frozen or known committed, and none is newer than the horizon (the oldest transaction id that may still be running) */
-extern bool sift_ttl_droppable(const SiftPartDesc *d, FullTransactionId horizon);
 
 typedef struct SiftTtlPlan
 {

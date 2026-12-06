@@ -19,10 +19,6 @@
 #include "utils/relcache.h"
 #include "core/compat.h"
 
-#if PG_VERSION_NUM >= 180000
-#include "commands/explain_state.h"
-#endif
-
 #define SIFT_XI_KEEP	1		/* text shows the counter at zero too */
 #define SIFT_XI_SUB		2		/* text puts it in parentheses after the previous item (a part of it) */
 #define SIFT_XI_OPT		4		/* the structured formats leave it out at zero as well */

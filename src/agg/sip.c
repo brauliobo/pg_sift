@@ -34,13 +34,13 @@ sip_size(uint32 n_blocks)
 	return add_size(SIFT_SIP_HDR_BYTES, mul_size(n_blocks, SIFT_SBBF_BLOCK_BYTES));
 }
 
-Size
+static Size
 sift_sip_byte_size(uint64 est_ndv, uint64 max_bytes)
 {
 	return sip_size(sip_blocks_for(est_ndv, max_bytes));
 }
 
-void
+static void
 sift_sip_init_at(SiftSipFilter *sip, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes)
 {
 	const uint32 n_blocks = sip_blocks_for(est_ndv, max_bytes);

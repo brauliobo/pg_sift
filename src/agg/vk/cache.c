@@ -207,7 +207,7 @@ cache_delete_slot(SiftVk *vk, uint32_t hole)
 	vk->ent[hole].used = 0;
 }
 
-void
+static void
 cache_remove(SiftVk *vk, Ent *e)
 {
 	cache_delete_slot(vk, (uint32_t) (e - vk->ent));

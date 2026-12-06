@@ -16,7 +16,7 @@ sift_ttl_classify(const SiftPartDesc *d, int slot, int64 cutoff)
 	return d->time_min[slot] < cutoff ? SIFT_TTL_PARTIAL : SIFT_TTL_KEEP;
 }
 
-bool
+static bool
 sift_ttl_droppable(const SiftPartDesc *d, FullTransactionId horizon)
 {
 	return (d->flags & SIFT_PART_FLAG_ALL_VISIBLE) && !(d->flags & SIFT_PART_FLAG_UNFROZEN) &&

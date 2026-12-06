@@ -128,7 +128,6 @@ extern SiftRowLockEntry *sift_rowlock_add(SiftRowLockTable *t, int si, const Sif
 
 /* The committed update of updater that the entry of stripe si keeps, noted where the stripe has chunks; the oldest of them, InvalidFullTransactionId where there is none */
 extern void sift_rowlock_keep(SiftRowLockTable *t, int si, FullTransactionId updater);
-extern FullTransactionId sift_rowlock_kept(SiftRowLockTable *t, int si);
 
 /* What stripe si keeps that the end of a transaction may free: none for one that touched no row and whose snapshot (xmin) came after it, as that end moves no horizon past it */
 extern FullTransactionId sift_rowlock_kept_at_end(SiftRowLockTable *t, int si, bool touched, TransactionId xmin);

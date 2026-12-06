@@ -400,10 +400,7 @@ dims_dominated(PlannerInfo *root, const RelOptInfo *fact, const StarDim *dims, i
 	for (int d = 0; d < nd; d++)
 		reads += sift_agg_dim_cost(dims[d].path);
 	foreach_ptr(Path, p, output_rel->pathlist)
-		if (
-#if PG_VERSION_NUM >= 180000
-			p->disabled_nodes == 0 &&
-#endif
+		if (!sift_path_disabled(p) &&
 			p->total_cost <= reads && pathkeys_contained_in(root->query_pathkeys, p->pathkeys))
 			return true;
 	return false;

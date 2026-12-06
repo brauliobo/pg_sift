@@ -823,7 +823,7 @@ card_index_view(const IndexOptInfo *ix)
 	return ix == NULL || ix->hypothetical ? NULL : sift_agg_rel_card_view(ix->indexoid, false);
 }
 
-void
+static void
 sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
 {
 	if (rel->reloptkind != RELOPT_BASEREL)

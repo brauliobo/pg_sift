@@ -219,7 +219,6 @@ extern void sift_mf_refresh_hot_active(SiftPartitionEntry *e);
 extern void sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out);
 extern Page sift_mf_read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, uint64 gen, uint32 part_id, int *pages);
 extern Page sift_mf_read_dir(Relation rel, BlockNumber blk, uint16 level, int *pages);
-extern OldNode sift_mf_read_node(Relation rel, BlockNumber blk, uint16 level, int *pages);
 extern Tree *sift_mf_read_tree(Relation rel, const SiftColMetaPageData *meta);
 extern Tree *sift_mf_read_tree_paths(Relation rel, const SiftColMetaPageData *meta, const uint8 *keys, int nkeys);
 extern Tree *sift_mf_read_tree_path(Relation rel, const SiftColMetaPageData *meta, const uint8 *key_lo);

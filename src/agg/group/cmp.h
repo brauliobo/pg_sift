@@ -288,7 +288,6 @@ sstr_slot_str(const SiftCompact *c, const uint64 *slot, const char **p, uint32 *
 }
 
 /* The groups of the table again in a table of twice the slots */
-extern void sstr_move(SiftCompact *c, const uint64 *old, uint64 ocap);
 
 /* The rows sel[0 .. n-1] of the text vector kv into the table, which has room for n more groups */
 extern void sstr_batch(SiftCompact *c, SiftAggGroup *g, const SiftVec *kv, uint16 n);

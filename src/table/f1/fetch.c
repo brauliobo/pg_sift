@@ -680,47 +680,6 @@ bitmap_page(Relation rel, SiftTblScan *s, BlockNumber vblock, const OffsetNumber
 	sift_errctx_pop(&ctx);
 }
 
-#if PG_VERSION_NUM >= 180000
-static bool
-next_row(Relation rel, SiftTblScan *s, TupleTableSlot *slot)
-{
-	if (s->bri < s->nbrows)
-	{
-		sift_tbl_store(slot, s->brows[s->bri++]);
-		return true;
-	}
-	while (s->lri < s->nlrows)
-	{
-		const SiftTblBlockRow *r = &s->lrows[s->lri++];
-		SiftTblRowVer rv;
-
-		if (sift_tbl_slot_is_lazy(slot))
-			sift_tbl_slot_store_group(slot, rel, (ItemPointer) &r->tid, s->g, r->token, r->pos);
-		else if (sift_tbl_fetch_row(rel, s->st, (ItemPointer) &r->tid, &rv))
-			sift_tbl_store(slot, rv.tuple);
-		else
-			continue;
-		return true;
-	}
-	while (s->lti < s->nltids)
-		if (fetch_visible(rel, s->st, &s->ltids[s->lti++], BITMAP_NO_VISIBLE ? SnapshotAny : s->base.rs_snapshot, slot, NULL, false, true))
-			return true;
-	return false;
-}
-
-static bool
-bitmap_emit(Relation rel, SiftTblScan *s, TupleTableSlot *slot)
-{
-	SiftErrCtx	ctx;
-	bool		found;
-
-	sift_errctx_push(&ctx, RelationGetRelid(rel));
-	found = next_row(rel, s, slot);
-	sift_errctx_pop(&ctx);
-	return found;
-}
-#endif
-
 static int
 cmp_offset(const void *a, const void *b)
 {
@@ -776,6 +735,44 @@ sift_tbl_scan_sample_next_tuple(TableScanDesc scan, SampleScanState *scanstate, 
 }
 
 #if PG_VERSION_NUM >= 180000
+static bool
+next_row(Relation rel, SiftTblScan *s, TupleTableSlot *slot)
+{
+	if (s->bri < s->nbrows)
+	{
+		sift_tbl_store(slot, s->brows[s->bri++]);
+		return true;
+	}
+	while (s->lri < s->nlrows)
+	{
+		const SiftTblBlockRow *r = &s->lrows[s->lri++];
+		SiftTblRowVer rv;
+
+		if (sift_tbl_slot_is_lazy(slot))
+			sift_tbl_slot_store_group(slot, rel, (ItemPointer) &r->tid, s->g, r->token, r->pos);
+		else if (sift_tbl_fetch_row(rel, s->st, (ItemPointer) &r->tid, &rv))
+			sift_tbl_store(slot, rv.tuple);
+		else
+			continue;
+		return true;
+	}
+	while (s->lti < s->nltids)
+		if (fetch_visible(rel, s->st, &s->ltids[s->lti++], BITMAP_NO_VISIBLE ? SnapshotAny : s->base.rs_snapshot, slot, NULL, false, true))
+			return true;
+	return false;
+}
+
+static bool
+bitmap_emit(Relation rel, SiftTblScan *s, TupleTableSlot *slot)
+{
+	SiftErrCtx	ctx;
+	bool		found;
+
+	sift_errctx_push(&ctx, RelationGetRelid(rel));
+	found = next_row(rel, s, slot);
+	sift_errctx_pop(&ctx);
+	return found;
+}
 
 bool
 sift_tbl_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlot *slot, bool *recheck, uint64 *lossy_pages,
@@ -808,5 +805,4 @@ sift_tbl_scan_bitmap_next_tuple(TableScanDesc scan, TupleTableSlot *slot, bool *
 		*recheck = tbmres.recheck;
 	}
 }
-
 #endif

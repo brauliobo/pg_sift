@@ -32,6 +32,4 @@ extern SiftCI128	cpread_get_zz128(Rd *r);
 
 extern bool	cpread_read_dir(const SiftColSchema *s, const uint8 *blob, uint32 len, int max, bool cube, int *nd, int *leaf, uint32 *blen, const uint8 **body);
 
-extern bool	cpread_read_head(const SiftColSchema *s, Rd *rd, SiftCRollup *r);
-
 #endif

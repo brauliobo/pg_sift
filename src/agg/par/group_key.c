@@ -192,7 +192,7 @@ pgk_word_rec_size(const SiftParGroupSpec *sp, bool partial)
 	return 8 * (partial ? n + 1 : n <= 1 ? 1 : cmp_slot_words(n));
 }
 
-uint32
+static uint32
 pgk_rec_size(const SiftParGroupSpec *sp, bool partial, const SiftParGroupRow *r)
 {
 	uint32		size = 8 * (sp->nk + sp->nsum + partial);

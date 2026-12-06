@@ -22,6 +22,8 @@
 #include "agg/safety.h"
 #include "agg/unnest/jsonb.h"
 
+static bool sift_agg_one_row_query(Query *sq);
+
 /* a sub-select of one row without FROM: its select list reads the query a level up, its WHERE (a gate) too */
 static bool
 fromless_row(RangeTblEntry *rte)
@@ -832,7 +834,7 @@ is_read(Query *q, JoinExpr *j, Index rti, Bitmapset *around)
 	return c.found;
 }
 
-bool
+static bool
 sift_agg_one_row_query(Query *sq)
 {
 	Const	   *limit;

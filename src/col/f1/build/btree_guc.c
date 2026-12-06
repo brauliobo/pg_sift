@@ -3,19 +3,10 @@
  */
 #include "postgres.h"
 #ifdef SIFT_TESTING
-#include "utils/guc.h"
 #include "col/f1/build.h"
+#include "core/test_guc.h"
 
-typedef struct IntGuc
-{
-	const char *name;
-	const char *desc;
-	int		   *var;
-	int			boot,
-				min;
-} IntGuc;
-
-static const IntGuc int_gucs[] = {
+static const SiftTestIntGuc int_gucs[] = {
 	{"sift.test_col_build_btree", "Testing: the build of a sift_col index with key_cut by a btree on the key: 0 the chooser decides, 1 whenever a btree can, -1 never.", &sift_test_col_build_btree, 0, -1},
 	{"sift.test_col_build_source_used", "Testing: where the last sift_col build took its rows from: 0 the heap, 1 the heap through a btree, 2 the index it replaces.", &sift_test_col_build_source_used, 0, 0},
 	{"sift.test_col_build_spill_said", "Testing: 1 when the NOTICE of the last build's choice said that the segment writer sorts entries on temporary files.", &sift_test_col_build_spill_said, 0, 0},
@@ -32,20 +23,20 @@ static const IntGuc int_gucs[] = {
 	{"sift.test_col_pick_walk_bytes", "Testing: bytes the walk of the last choice held (the simulated cache of heap blocks and the keys of the boundaries).", &sift_test_col_pick_walk_bytes, 0, 0},
 };
 
+static const SiftTestBoolGuc bool_gucs[] = {
+	{"sift.test_col_btree_gate_open", "Testing: a btree passes for one that gives the key's order whatever its columns and order (a mutant of the gate).", &sift_test_col_btree_gate_open},
+};
+
+static const SiftTestRealGuc real_gucs[] = {
+	{"sift.test_col_pick_random_us", "Testing: what the choice takes a random read of the heap to cost, in microseconds (-1 = measure it as a build does).", &sift_test_col_pick_random_us, 80.0, -1.0, 1e6},
+	{"sift.test_col_pick_seq_us", "Testing: what the choice takes a block of a sequential read of the heap to cost, in microseconds (-1 = measure it as a build does).", &sift_test_col_pick_seq_us, 10.0, -1.0, 1e6},
+};
+
 void
 sift_col_btree_test_gucs(void)
 {
-	for (int i = 0; i < lengthof(int_gucs); i++)
-		DefineCustomIntVariable(int_gucs[i].name, int_gucs[i].desc, NULL, int_gucs[i].var, int_gucs[i].boot, int_gucs[i].min, INT_MAX, PGC_USERSET,
-								GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_col_btree_gate_open",
-							 "Testing: a btree passes for one that gives the key's order whatever its columns and order (a mutant of the gate).",
-							 NULL, &sift_test_col_btree_gate_open, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomRealVariable("sift.test_col_pick_random_us",
-							 "Testing: what the choice takes a random read of the heap to cost, in microseconds (-1 = measure it as a build does).",
-							 NULL, &sift_test_col_pick_random_us, 80.0, -1.0, 1e6, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomRealVariable("sift.test_col_pick_seq_us",
-							 "Testing: what the choice takes a block of a sequential read of the heap to cost, in microseconds (-1 = measure it as a build does).",
-							 NULL, &sift_test_col_pick_seq_us, 10.0, -1.0, 1e6, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+	SIFT_TEST_REG_INTS(int_gucs);
+	SIFT_TEST_REG_BOOLS(bool_gucs);
+	SIFT_TEST_REG_REALS(real_gucs);
 }
 #endif

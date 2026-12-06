@@ -20,7 +20,6 @@ sift_f2_slab_desc(const SiftPartDesc *d)
 }
 
 /* snap with the slab of each partition that has one added to the parts of its list (snap itself when none has): valid until mcxt is reset */
-extern bool sift_f2_slab_desc_read(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, SiftPartDesc *d, MemoryContext mcxt, uint64 tid);
 
 /* Direct 1-row locate of tid in the micro-slab of partition e (no sort, no in-memory part build) */
 extern bool sift_f2_slab_locate_tid(Relation rel, const SiftF2Store *store, const SiftPartitionEntry *e, uint64 tid, SiftF2Loc *loc);

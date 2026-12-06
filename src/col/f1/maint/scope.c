@@ -122,7 +122,7 @@ maint_scope_run_add(ScopeRun *run, const SiftColBatch *b, uint32 from, uint32 to
 }
 
 /* Rows [from, to) of the batch of maint_scope_run_batch, from a multiple of SCOPE_RUN_SLICE, to the sort of each scope (sorter[s]; count[s] rows so far) with a copy of each for each key of their member */
-void
+static void
 maint_scope_run_sort(ScopeRun *run, const SiftColBatch *b, uint32 from, uint32 to, SiftColSorter **sorter, uint64 *count)
 {
 	for (int s = 0; s < run->r->nscope; s++)

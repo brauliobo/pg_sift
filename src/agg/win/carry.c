@@ -22,7 +22,7 @@ struct SiftWinCarry
 	Datum	   *val;			/* slots * nvars */
 };
 
-bool
+static bool
 sift_win_carry_type_ok(Oid typid, SiftVecType type)
 {
 	switch (typid)

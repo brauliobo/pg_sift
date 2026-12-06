@@ -23,6 +23,11 @@ defs() {
 			t = 0; for (i = 1; i <= d; i++) t += on[i]
 			name = substr($0, RSTART, RLENGTH); sub(/.*\("/, "", name); sub(/"$/, "", name)
 			print (t ? "testing" : "release"), name, FILENAME ":" FNR
+		}
+		match($0, /^[ \t]*\{[ \t]*"sift\.test_[a-z0-9_]+"/) {
+			t = 0; for (i = 1; i <= d; i++) t += on[i]
+			name = substr($0, RSTART, RLENGTH); sub(/.*"/, "", name); sub(/"$/, "", name)
+			print (t ? "testing" : "release"), name, FILENAME ":" FNR
 		}' "$@"
 }
 

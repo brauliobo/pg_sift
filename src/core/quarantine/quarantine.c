@@ -829,7 +829,7 @@ sift_quarantine_cost(Relation index, double index_pages, Cost *startup, Cost *to
 	return true;
 }
 
-void
+static void
 sift_quarantine_skip(Relation index, SiftQuarSkip kind)
 {
 	QuarKey		key;

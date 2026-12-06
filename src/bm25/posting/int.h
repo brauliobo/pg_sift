@@ -7,7 +7,6 @@
 #include "bm25/kernels/kernels.h"
 #include "bm25/posting/posting.h"
 
-
 /* LEB128 at *pp; false when it runs past end */
 static inline bool
 get_v32(const uint8 **pp, const uint8 *end, uint32 *x)
@@ -124,7 +123,6 @@ sift_posbuf_reserve(SiftPosBuf *out, uint32 n)
 	if (n > out->cap)
 		sift_posbuf_grow(out, n);
 }
-extern void sift_posbytes_grow(SiftPosBytes *b, Size need);
 extern bool sift_posblk_open(SiftPosBlk *bk, const uint8 *b, uint32 len, uint32 k);
 extern bool sift_posblk_get(SiftPosBlk *bk, uint32 i, uint32 *v);
 extern void sift_posblk_put(const uint8 *p, Size len, uint32 k, SiftPosBytes *out);

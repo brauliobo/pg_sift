@@ -19,7 +19,6 @@ typedef struct SiftWideMemo
 } SiftWideMemo;
 
 /* The leaf of a ranked plan of one leaf, the write buffers holding none of its terms, and a name to find it by (all_mb: [nsegs]) */
-extern bool sift_wide_memo_find(const SiftPlan *p, const EvalLeaf *l, SiftWideMemo *out, uint8 *all_mb);
 extern void sift_wide_memo_store(const SiftPlan *p, const EvalLeaf *l, double df_blend, const uint8 *all_mb);
 extern void sift_wide_memo_hint(const SiftPlan *p, const EvalLeaf *l, int64 k, float4 theta);
 /* The index file is built again in place: its generations start again, so the memos of the file name the contents before */

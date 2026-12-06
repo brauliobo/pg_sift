@@ -100,7 +100,7 @@ f2_index_costestimate(PlannerInfo *root, IndexPath *path, double loop_count, Cos
 }
 
 static void
-price_fetches(Oid relid, RelOptInfo *rel)
+price_fetches(PlannerInfo *root pg_attribute_unused(), Oid relid, RelOptInfo *rel)
 {
 	ListCell   *lc;
 	bool		is_f2;
@@ -119,39 +119,10 @@ price_fetches(Oid relid, RelOptInfo *rel)
 	}
 }
 
-#if PG_VERSION_NUM < 190000
-static get_relation_info_hook_type prev_info_hook;
-
-static void
-f2_get_relation_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
-{
-	if (prev_info_hook)
-		prev_info_hook(root, relid, inhparent, rel);
-	price_fetches(relid, rel);
-}
+SIFT_REL_INFO_HOOK(f2_cost, price_fetches)
 
 void
 sift_tbl_f2_cost_hook_init(void)
 {
-	prev_info_hook = get_relation_info_hook;
-	get_relation_info_hook = f2_get_relation_info;
+	f2_cost_install();
 }
-#else
-static build_simple_rel_hook_type prev_simple_rel_hook;
-
-static void
-f2_build_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
-{
-	if (prev_simple_rel_hook)
-		prev_simple_rel_hook(root, rel, rte);
-	if (rte->rtekind == RTE_RELATION)
-		price_fetches(rte->relid, rel);
-}
-
-void
-sift_tbl_f2_cost_hook_init(void)
-{
-	prev_simple_rel_hook = build_simple_rel_hook;
-	build_simple_rel_hook = f2_build_simple_rel;
-}
-#endif

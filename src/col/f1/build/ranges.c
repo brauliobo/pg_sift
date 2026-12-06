@@ -6,7 +6,7 @@
 #include "postgres.h"
 #include "col/f1/build/int.h"
 
-int
+static int
 colb_range_of_key(const ColRanges *g, int64 key)
 {
 	int			lo = 0,

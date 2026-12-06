@@ -673,7 +673,7 @@ case_mutator(Node *n, void *context)
 	return expression_tree_mutator(n, case_mutator, context);
 }
 
-Node *
+static Node *
 sift_vn_case_to_filter(Node *expr)
 {
 	return case_mutator(expr, NULL);

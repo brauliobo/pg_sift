@@ -236,7 +236,7 @@ sift_keymap_open(Relation rel, AttrNumber att, bool write)
 }
 
 /* A map of the members of a statement: no store, every value has a code of its own for the length of the map (a negative one, -1 for the first) */
-SiftKeyMap *
+static SiftKeyMap *
 sift_keymap_transient_of(Oid typid, Oid collation)
 {
 	SiftKeyMap *m = palloc0(sizeof(SiftKeyMap));
@@ -347,6 +347,8 @@ stored_code(SiftKeyMap *m, const char *s, uint32 len)
 	return c;
 }
 
+static bool sift_keymap_code_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
+
 bool
 sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code)
 {
@@ -357,7 +359,7 @@ sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code)
 	return sift_keymap_code_bytes(m, s, len, code);
 }
 
-bool
+static bool
 sift_keymap_code_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code)
 {
 	int64		c;

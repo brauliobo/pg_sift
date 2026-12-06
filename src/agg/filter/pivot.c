@@ -51,6 +51,8 @@ sift_fmasks_bits(const SiftFilterMasks *m, int f)
 	return m->bits + (size_t) f * SIFT_VEC_WORDS;
 }
 
+static void sift_pivot_transpose64(uint64 *a);
+
 const uint64 *
 sift_fmasks_rows(SiftFilterMasks *m)
 {
@@ -78,7 +80,7 @@ sift_fmasks_free(SiftFilterMasks *m)
 	pfree(m);
 }
 
-void
+static void
 sift_pivot_transpose64(uint64 *a)
 {
 	uint64		m = UINT64_C(0x00000000FFFFFFFF);

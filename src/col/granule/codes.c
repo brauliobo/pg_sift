@@ -6,7 +6,7 @@
 #include "col/granule/int.h"
 #include "core/damage.h"
 
-const SiftPartDict *
+static const SiftPartDict *
 sift_part_dict_find(const SiftPartDicts *ds, int col, SiftDictKind kind)
 {
 	for (int i = 0; ds != NULL && i < ds->n; i++)

@@ -261,11 +261,7 @@ static Relids cut_rels(PlannerInfo *root, Path *p);
 static bool
 merge_sorts_outer(const MergePath *m)
 {
-#if PG_VERSION_NUM >= 180000
-	return m->outersortkeys != NIL && m->outer_presorted_keys == 0;
-#else
-	return m->outersortkeys != NIL;
-#endif
+	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
 }
 
 /* a side of a join read in full, or one the join stops reading early or rescans for each row of the other side */

@@ -116,7 +116,7 @@ sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, co
 	return us;
 }
 
-bool
+static bool
 sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftAggStrIn *out)
 {
 	const SiftGpuDictView d = p->ops->dict(p, u->part, slot);

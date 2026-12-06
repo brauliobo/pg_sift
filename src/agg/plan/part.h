@@ -31,8 +31,6 @@ extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo 
 
 /* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
 extern void sift_agg_partition_cost(const struct AggPlan *p, double groups, Cost *startup, Cost *total);
-/* The price of a scan of every row of the plan's relation, or of all its partitions */
-extern void sift_agg_plan_scan_price(const struct AggPlan *p, Cost *open, Cost *total);
 /* the share of the granules a scan reads: those the key the parts are sorted by first keeps of a join of join_rows rows (spec.key_share), and those the scope route keeps */
 extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);
 /* the scan of the best K rows of a join of join_rows rows over the granules its keys and its scope route leave */

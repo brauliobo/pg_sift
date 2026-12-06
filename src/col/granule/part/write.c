@@ -46,7 +46,7 @@ zone_add_float(SiftZone *z, double v)
 }
 
 /* The least and the greatest of the integers of a column over nv values, the same of its floats (a NaN is no bound: it only sets SIFT_ZONE_HAS_NAN, and -0 is 0) and whether they are all integers, and how many values are null */
-void
+static void
 sift_zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
 {
 	const bool	is_float = col->kind == SIFT_CELL_F8;
@@ -75,7 +75,7 @@ sift_zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
 }
 
 /* The least and the greatest time of each run of SIFT_TSTRIDE_ROWS rows of a granule */
-void
+static void
 sift_part_put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt)
 {
 	for (int from = 0; from < cnt; from += SIFT_TSTRIDE_ROWS)

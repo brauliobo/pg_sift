@@ -55,6 +55,5 @@ extern int	sift_drop_wide_extents(Relation rel, struct SiftF2Store *store, uint3
 extern void sift_drop_clear_vm(Relation rel, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens);
 
 /* One commit per partition of the parts older than the cutoff; the tally of all of them */
-extern SiftDropResult sift_f2_drop_parts_before(Relation rel, struct SiftF2Store *store, int slot, int64 cutoff, FullTransactionId horizon);
 
 #endif							/* SIFT_F2_DROP_PARTS_H */

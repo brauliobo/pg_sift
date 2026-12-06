@@ -278,11 +278,7 @@ typedef struct SiftPackItem
 /* The block of the sealed page that holds the items (at most SIFT_PACKED_MAX_SLOTS of at most SIFT_PACKED_SLOT_MAX_BYTES, all together within a page) */
 extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int n);
 
-/* How many of the items, from the first, a packed page holds */
-extern int	sift_pack_fit(const SiftPackItem *items, int n);
-
 extern bool sift_section_known(uint16 tag);
-extern bool sift_part_section_inlinable(uint16 tag);
 extern int	sift_part_secin_cmp(const void *a, const void *b);
 extern void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes);
 extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn *in, const SiftSecInput *secs,

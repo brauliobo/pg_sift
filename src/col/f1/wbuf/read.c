@@ -118,7 +118,7 @@ wbuf_keys_plan(SiftCWbufReader *r)
 	}
 }
 
-bool
+static bool
 wbuf_advance_page(SiftCWbufReader *r)
 {
 	if (!sift_lane_iter_next(&r->it, r->page, r->hs))
@@ -229,7 +229,7 @@ join_pieces(SiftCWbufReader *r)
 }
 
 /* The next row's record, pieces joined, the values of a REF record fetched from the heap (a row the heap has no tuple for is passed over); false at the end of the segment */
-bool
+static bool
 wbuf_next_rec(SiftCWbufReader *r, RawRec *rec)
 {
 	for (;;)

@@ -15,7 +15,7 @@ struct SiftKeyMarksBuilder
 	uint8	   *bytes;			/* n marks of (has_hi ? 2 : 1) * key_bytes */
 };
 
-uint64
+static uint64
 sift_key_marks_size(uint32 n, uint8 key_bytes, bool has_hi)
 {
 	return sizeof(SiftKeyMarksHdr) + (uint64) n * key_bytes * (has_hi ? 2 : 1);

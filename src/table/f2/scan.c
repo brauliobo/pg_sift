@@ -189,11 +189,7 @@ sift_tbl_f2_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan)
 	foreach(lc, par_images)
 		if (((ParImage *) lfirst(lc))->relid == RelationGetRelid(rel)) { im = lfirst(lc); par_images = foreach_delete_current(par_images, lc); break; }
 	SIFT_INVARIANT(im != NULL, "sift_table: a parallel scan is initialized without the units its size was taken from");
-#if PG_VERSION_NUM >= 180000
-	par->base.phs_locator = rel->rd_locator;
-#else
-	par->base.phs_relid = RelationGetRelid(rel);
-#endif
+	sift_set_phs_rel(pscan, rel);
 	par->base.phs_syncscan = false;
 	par->nparts = im->list.nparts;
 	par->nunits = im->list.n;
@@ -477,10 +473,7 @@ sift_tbl_f2_scan_end(TableScanDesc scan)
 	if (s->fg_sampled)
 		sift_pacer_record_foreground(GetCurrentTimestamp() - s->fg_t0);
 	scan_release(s);
-#if PG_VERSION_NUM >= 180000
-	if ((scan->rs_flags & SO_TYPE_BITMAPSCAN) != 0 && !tbm_exhausted(&scan->st.rs_tbmiterator))
-		tbm_end_iterate(&scan->st.rs_tbmiterator);
-#endif
+	sift_end_bitmap_scan(scan);
 	if ((scan->rs_flags & SO_TEMP_SNAPSHOT) != 0)
 		UnregisterSnapshot(scan->rs_snapshot);
 	RelationDecrementReferenceCount(scan->rs_rd);
@@ -511,10 +504,7 @@ sift_tbl_f2_scan_rescan(TableScanDesc scan, struct ScanKeyData *key pg_attribute
 	s->started = false;
 	s->span_lo = 0;
 	s->span_hi = s->total;
-#if PG_VERSION_NUM >= 180000
-	if ((scan->rs_flags & SO_TYPE_BITMAPSCAN) != 0 && !tbm_exhausted(&scan->st.rs_tbmiterator))
-		tbm_end_iterate(&scan->st.rs_tbmiterator);
-#endif
+	sift_end_bitmap_scan(scan);
 }
 
 static int64

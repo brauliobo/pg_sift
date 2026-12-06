@@ -23,10 +23,8 @@ typedef struct ZoneOff
 extern ZoneOff *zone_open(MemoryContext cxt, const pg_tz *tz);
 extern void zone_cover(ZoneOff *z, int64 lo, int64 hi);
 extern bool zone_is_utc(const pg_tz *tz);
-extern int	zone_piece(const ZoneOff *z, int64 t);
 extern int64 zone_offset_at(const ZoneOff *z, int64 t);
 extern int64 zone_local_offset(const ZoneOff *z, int64 local);
-extern int64 zone_bucket(const ZoneOff *z, int64 t, int64 us);
 extern int64 zone_cut(const ZoneOff *z, int64 t, int64 us);
 extern int64 zone_instant(const ZoneOff *z, int64 bucket, int64 us);
 

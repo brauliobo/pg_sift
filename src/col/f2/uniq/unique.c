@@ -84,7 +84,7 @@ key_exact(Oid typid, Oid collation)
 	}
 }
 
-void
+static void
 sift_f2_unique_check_keys(Relation index)
 {
 	for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes(index); i++)

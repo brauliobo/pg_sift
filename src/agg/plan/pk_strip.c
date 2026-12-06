@@ -30,6 +30,7 @@
 #include "utils/syscache.h"
 
 #include "agg/agg.h"
+#include "agg/plan/flat_rewrite.h"
 #include "agg/plan/pk_strip.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
@@ -162,12 +163,10 @@ static bool
 single_col_only(Query *q, Index rti, AttrNumber *att_out)
 {
 	ColUseWalk	w = {.qstack = list_make1(q), .rti = rti, .depth = 0, .attno = InvalidAttrNumber, .ok = true};
+	List	  **ge = sift_agg_group_exprs(q);
 
-#if PG_VERSION_NUM >= 180000
-	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind == RTE_GROUP && rte->groupexprs != NIL && col_use_walker((Node *) rte->groupexprs, &w))
-			return false;
-#endif
+	if (ge != NULL && *ge != NIL && col_use_walker((Node *) *ge, &w))
+		return false;
 	query_tree_walker(q, col_use_walker, &w, QTW_IGNORE_JOINALIASES);
 	*att_out = w.attno;
 	return w.ok && w.attno != InvalidAttrNumber;
@@ -566,13 +565,13 @@ strip_one_in_query(Query *q)
 				rctx = (ReplaceVarCtx) {.top_q = q, .e_rti = (Index) r, .e_att = e_att, .collapsed_jrti = collapsed_jrti, .replacement = avar, .depth = 0};
 				query_tree_mutator(q, replace_var_mutator, &rctx, QTW_DONT_COPY_QUERY | QTW_IGNORE_JOINALIASES);
 				foreach_node(RangeTblEntry, rte, q->rtable)
-				{
 					if (rte->rtekind == RTE_JOIN && rte->joinaliasvars != NIL)
 						rte->joinaliasvars = (List *) replace_var_mutator((Node *) rte->joinaliasvars, &rctx);
-#if PG_VERSION_NUM >= 180000
-					if (rte->rtekind == RTE_GROUP && rte->groupexprs != NIL)
-						rte->groupexprs = (List *) replace_var_mutator((Node *) rte->groupexprs, &rctx);
-#endif
+				{
+					List	  **ge = sift_agg_group_exprs(q);
+
+					if (ge != NULL && *ge != NIL)
+						*ge = (List *) replace_var_mutator((Node *) *ge, &rctx);
 				}
 				if (need_notnull)
 				{

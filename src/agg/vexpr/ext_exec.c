@@ -145,7 +145,7 @@ before_fail(uint64 *out, const uint64 *m, const Fail *f, int nw)
 }
 
 /* The rows of register d an operation skipped for an earlier row that failed (before_fail) hold no value: the operations after it read them as NULL; buf is the validity of the register */
-void
+static void
 vx_ext_drop_dead(SiftVec *d, uint64 *buf, const Fail *f, uint16 n)
 {
 	const int	nw = AK_NW(n);
@@ -329,6 +329,12 @@ ext_own_reg(SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bu
 	return d;
 }
 
+static void vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oid collid, const uint64 *chk, uint16 n, Fail *f);
+static void vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const SiftVec *cnt, bool has_cnt, const uint64 *chk, uint16 n, Fail *f);
+static void vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, bool strict, const uint64 *act, uint16 n, Fail *f);
+static void vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftVec *key, const uint64 *act, uint16 n, Fail *f);
+static void vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, uint16 flags, const uint64 *act, uint16 n, uint64 *true_out, uint64 *known_out, Fail *f);
+
 static void
 ext_op(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f)
 {
@@ -508,7 +514,7 @@ vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool b
 	}
 }
 
-void
+static void
 vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oid collid, const uint64 *chk, uint16 n, Fail *f)
 {
 	const SiftStrView *in = a->data;
@@ -563,7 +569,7 @@ mb_step(const char *s, uint32 pos, uint32 len)
 	return Min((uint32) pg_mblen(s + pos), len - pos);
 }
 
-void
+static void
 vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const SiftVec *cnt, bool has_cnt, const uint64 *chk, uint16 n, Fail *f)
 {
 	const SiftStrView *in = a->data;
@@ -649,7 +655,7 @@ vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const Sift
 		}
 }
 
-void
+static void
 vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, bool strict, const uint64 *act, uint16 n, Fail *f)
 {
 	const SiftStrView *av = a->data;
@@ -711,7 +717,7 @@ vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec
 	MemoryContextSwitchTo(old);
 }
 
-void
+static void
 vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftVec *key, const uint64 *act, uint16 n, Fail *f)
 {
 	const Datum *docs = doc->data;
@@ -868,7 +874,7 @@ like_match_row(const SiftVexprPat *pat, const char *s, uint32 len)
 	}
 }
 
-void
+static void
 vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, uint16 flags, const uint64 *act, uint16 n, uint64 *true_out, uint64 *known_out, Fail *f)
 {
 	const SiftStrView *av = a->data;

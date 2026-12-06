@@ -572,7 +572,7 @@ pack_columns(Relation rel, SiftF2Store *store, MemoryContext row_cx, const Datum
 }
 
 /* The leaves of the declared paths: what the shredder makes of the documents, a cell for each leaf of a row and for each element of a list */
-void
+static void
 sift_f2_store_pack_paths(const SiftF2Store *store, MemoryContext row_cx, const Datum *values, const bool *isnull, SiftCell *cells, SiftCell **elem)
 {
 	MemoryContext old = MemoryContextSwitchTo(row_cx);

@@ -26,9 +26,6 @@ extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggSc
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
 extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);
 
-/* The quals of the pass of a cohort of different keys: the quals every arm has, and the lead key in the union of the values when they are few; common: the first of them */
-extern List *sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation rel, bool is_table, List **common);
-
 /* True when the cohort has at least one qual shared by every arm */
 extern bool sift_agg_fuse_has_common(const SiftAggFuseCohort *c);
 

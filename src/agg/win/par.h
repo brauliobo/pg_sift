@@ -20,7 +20,6 @@
 #include "agg/win/window.h"
 
 /* the types a column may have to be regrouped (false for others: the planner leaves the window to PostgreSQL) */
-extern bool sift_win_regroup_type_ok(SiftVecType t);
 
 /* Whether rows of the columns of the input (and of these Vars of the table, which join them) in that many partitions are held within max_bytes, keeping the first keep rows of each
  * (0: all of them): the planner's estimate */

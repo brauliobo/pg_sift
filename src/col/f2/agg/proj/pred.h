@@ -55,7 +55,6 @@ extern bool sift_proj_const_aligned(SiftProjTime time, SiftProjOp op, int64 val,
 extern bool sift_proj_preds_decidable(const SiftProjPred *p, int n, const SiftCell *row);
 
 /* The rows of a part sorted by its first key come to an end for a predicate when this says so: the row is past every row an ascending first key accepts (<, <=, = hold no more, the NULLs are last) */
-extern bool sift_proj_pred_past_end(const SiftProjKey *first, const SiftProjPred *p, int n, const SiftCell *row);
 
 /* What a sorted source does with a row: hand it out (it passes, or a predicate cannot be decided on it and the caller decides), leave it, or end (no later row can pass) */
 typedef enum SiftProjRowVerdict

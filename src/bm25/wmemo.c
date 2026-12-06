@@ -162,7 +162,7 @@ memo_find(const uint8 *name, uint32 len, uint64 hash)
 	return slot->ent;
 }
 
-bool
+static bool
 sift_wide_memo_find(const SiftPlan *p, const EvalLeaf *l, SiftWideMemo *out, uint8 *all_mb)
 {
 	uint32		len;

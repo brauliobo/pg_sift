@@ -12,7 +12,6 @@
 #include "col/f2/proj/proj.h"
 
 /* false: no projection answers the statement, read the relation (nothing was changed); true: the groups are in out, allocated in cx. h->preds are the statement's predicates. */
-extern bool sift_agg_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftProjResult *out);
 
 /* The same for a Sift Aggregate node over a sift_col index: the host and its predicates are made from the index, its heap and the keys of the scan */
 extern bool sift_agg_proj_serve(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, MemoryContext cx, SiftProjResult *out);

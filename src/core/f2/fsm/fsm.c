@@ -285,7 +285,7 @@ sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent 
 	return true;
 }
 
-bool
+static bool
 sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e)
 {
 	SiftXlog	x = sift_xlog_start(c->rel);

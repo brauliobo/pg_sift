@@ -247,7 +247,7 @@ sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorD
 	return g;
 }
 
-SiftAggPipeGate
+static SiftAggPipeGate
 sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on, bool *off)
 {
 	int			j = 0;
@@ -268,7 +268,7 @@ sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const Sif
 	return (SiftAggPipeGate) {.joined_off = off,.derive_on = on};
 }
 
-SiftAggPipeGate
+static SiftAggPipeGate
 sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, bool *on)
 {
 	ErrorData **all = palloc0((di->ncols + 1) * sizeof(ErrorData *));

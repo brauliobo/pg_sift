@@ -6,7 +6,7 @@
 #include "col/f1/amscan/ord_merge_int.h"
 
 /* The next group of a source read group after group (descending: the last first) with entries, and those entries to read; false at the end */
-bool
+static bool
 ordm_group_load(SiftOrdMerge *g, OrdMergeCur *c)
 {
 	while (c->gnext < c->ngrp)

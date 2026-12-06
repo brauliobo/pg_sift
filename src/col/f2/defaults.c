@@ -55,6 +55,8 @@ value_ok(const SiftDefaultVal *v)
 	return v->kind == SIFT_DEFAULT_STR ? v->slen <= SIFT_DEFAULTS_MAX_VALUE && (v->s != NULL || v->slen == 0) : v->kind == SIFT_DEFAULT_INT || v->kind == SIFT_DEFAULT_F8;
 }
 
+static bool sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum);
+
 SiftDefaultsStatus
 sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v)
 {
@@ -88,6 +90,8 @@ sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v)
 	}
 	return SIFT_DEFAULTS_OK;
 }
+
+static const SiftDefaultVal *sift_defaults_find(const SiftSchemaDefaults *d, int16 attnum);
 
 SiftDefaultsStatus
 sift_defaults_add_dropped(SiftSchemaDefaults *d, int16 attnum)
@@ -263,7 +267,7 @@ sift_defaults_decode(const uint8 *buf, uint64 len, SiftSchemaDefaults **out)
 	return SIFT_DEFAULTS_OK;
 }
 
-const SiftDefaultVal *
+static const SiftDefaultVal *
 sift_defaults_find(const SiftSchemaDefaults *d, int16 attnum)
 {
 	int			lo = 0,
@@ -283,7 +287,7 @@ sift_defaults_find(const SiftSchemaDefaults *d, int16 attnum)
 	return NULL;
 }
 
-bool
+static bool
 sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum)
 {
 	int			lo = 0,
@@ -303,7 +307,7 @@ sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum)
 	return false;
 }
 
-bool
+static bool
 sift_defaults_val_equal(const SiftDefaultVal *a, const SiftDefaultVal *b)
 {
 	if (a->attnum != b->attnum || a->kind != b->kind || a->isnull != b->isnull)

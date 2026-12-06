@@ -87,7 +87,7 @@ sift_state_query_any(SiftIndexState *st, text *const *texts, int n)
 	return sift_query_analyze(sift_query_parse_any(srcs, lens, n), st->analyzer);
 }
 
-SiftQuery *
+static SiftQuery *
 sift_state_query_src(SiftIndexState *st, const SiftQuerySrc *src)
 {
 	if (src->any)

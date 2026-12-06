@@ -94,7 +94,6 @@ typedef struct F2AggGranState
 
 /* Granule g of the part decoded for the leaves, in the memory the caller resets for each granule */
 extern void f2agg_granule_begin(F2AggCtx *c, const F2AggPart *p, uint32 g, F2AggGranState *st);
-extern void f2agg_granule_cols(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves);
 /* The views of the leaves without the addresses of the rows: what a filter on their values reads before the rows it keeps are decoded */
 extern void f2agg_granule_views(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves);
 extern void f2agg_granule_cols_rows(F2AggCtx *c, F2AggGranState *st, const int *leaves, int nleaves, const uint16 *rows, int nrows);

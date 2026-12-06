@@ -76,7 +76,6 @@ extern void sift_dkey_i64(SiftDistinctKey *k, int64 v);
 /* -0 equals 0 and every NaN equals every NaN, as float8 does in a comparison */
 extern void sift_dkey_f64(SiftDistinctKey *k, double v);
 extern void sift_dkey_bytes(SiftDistinctKey *k, const void *p, uint32 len);
-extern void sift_dkey_uuid(SiftDistinctKey *k, const SiftUuid16 *u);
 /* A value of a type the set takes as datums (sift_dkey_datum_type): bytes that are equal exactly when the values are, a numeric without the trailing zeros of its scale (1.0 is 1.00) */
 extern bool sift_dkey_datum_type(Oid typid);
 extern void sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d);

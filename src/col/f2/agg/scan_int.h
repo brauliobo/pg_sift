@@ -190,7 +190,6 @@ typedef struct F2MorselCursor
 /* source.c: the next unit the participant takes, its ref and in *g its granule in the ref; NULL when every unit is taken */
 extern const SiftParPartRef *sift_f2_agg_morsel_next(F2MorselCursor *c, const SiftSourceParState *par, uint32 *g);
 extern int *sift_f2_agg_scan_leaves(const AggScan *s);
-extern bool *sift_f2_agg_scan_nan_leaves(const AggScan *s, int nleaves);
 /* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
 extern int sift_f2_agg_rows_bound_leaf(const AggScan *s);
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
@@ -203,7 +202,6 @@ extern void sift_f2_agg_ext_preds(const SiftAggSpec *spec, Relation rel, const S
 extern void sift_f2_agg_scan_set_ext(IndexScanDesc scan, const SiftAggSpec *spec, Relation index);
 /* The granules the scan counted since the last call, added to its stats */
 extern void sift_f2_agg_flush_grans(AggScan *s);
-extern int	sift_f2_agg_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan);
 extern void sift_f2_agg_derive_columns(AggScan *s);
 /* derivation k of the scan arg (an AggScan) for the rows of bs (SiftAggDeriveFn) */
 extern void sift_f2_agg_derive_rows(void *arg, int k, const SiftBatchSel *bs);
@@ -223,14 +221,12 @@ extern void sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStore
 /* col/f2/agg/scan_fill.c: the vectors of the columns of a batch from the decoded views of its leaves */
 /* The view of the text of row of the column: the bytes stay where the view of the store holds them */
 extern SiftStrView sift_f2_agg_text_view(const ColView *cv, int row, bool table);
-extern void sift_f2_agg_fill_col(AggCol *c, const ColView *cv, int off, int n, uint64 part_gen, const uint64 *mask);
 extern uint64 **sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const float4 *score, uint64 part_gen, int off, int n);
 extern void sift_f2_agg_raise_kept(AggScan *s, const ColView *views, const uint64 *tid, uint64 *const *raises, int off, int n);
 /* The vectors of the columns of the scan, and the FILTER clauses that gate a column that can raise when nothing else reads it (AggScan.gate_clause) */
 extern void sift_f2_agg_cols_setup(AggScan *s);
 /* The rows of the n rows of a batch PostgreSQL meets an error in, before the batch quals run; and its first error in row i of the batch from off */
 extern void sift_f2_agg_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r);
-extern void sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i);
 /* The rows of a star join whose casts raise, before the batch quals run: each error raised where PostgreSQL meets it, and the rows that raise nothing out of the batch */
 extern void sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int n);
 extern void sift_f2_agg_refuse_nans(const AggScan *s);
@@ -239,10 +235,7 @@ extern void sift_f2_agg_fill_datum(AggCol *c, const ColView *views, int off, int
 /* The datum of row r of the column of an index whose head leaf (then its lanes) head is; false for a NULL */
 extern bool sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d);
 /* the values of the exceptions of the rows the batch keeps; the rows whose cast raises, NULL: none */
-extern uint64 *sift_f2_agg_fill_exceptions(AggScan *s, AggCol *c, const ColView *cv, int off, int n);
 /* jsonb_typeof of the key of a leaf: the name of the type each row's chunk keeps (a value of the leaf's own type, an exception's tag, a JSON null), NULL for a row with no value for the key */
-extern void sift_f2_agg_fill_type(AggCol *c, const ColView *cv, int off, int n);
-extern void sift_f2_agg_fill_score(AggCol *c, const float4 *score, int off, int n);
 /* col/f2/agg/member.c: the member a column reads by a path, of a map found by its key in the elements of each row; the rows the batch keeps whose cast raises, NULL: none */
 extern AggMember *sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c);
 extern uint64 *sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint64 *tid, int off, int n);

@@ -73,7 +73,7 @@ sift_maint_table(void)
 	return table;
 }
 
-void
+static void
 sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms)
 {
 	cfg.async = async_maintenance;

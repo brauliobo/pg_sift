@@ -38,7 +38,6 @@ typedef struct SiftAggLateralDim
  * The dimension of the lateral relation of home, as relation relid of root. home is root, or the planner of an EXISTS sub-select of root, whose relations map (indexed by their relid in home)
  * names in root; unread: one with no row, which a LEFT JOIN whose outputs no one reads keeps every row through. false when the sub-select is not of the shape above.
  */
-extern bool sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, bool unread, SiftAggLateralDim *out);
 
 /*
  * The same as dimension at in sh: the keys probe the columns of the relations before it (a column of the fact table, of the element or of an earlier dimension), or an expression of them. A

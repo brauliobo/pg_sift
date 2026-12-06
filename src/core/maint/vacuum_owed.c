@@ -44,11 +44,7 @@ note_size(Relation index)
 {
 	const BlockNumber pages = RelationGetNumberOfBlocks(index);
 
-#if PG_VERSION_NUM >= 180000
-	vac_update_relstats(index, pages, index->rd_rel->reltuples, 0, 0, false, InvalidTransactionId, InvalidMultiXactId, NULL, NULL, false);
-#else
-	vac_update_relstats(index, pages, index->rd_rel->reltuples, 0, false, InvalidTransactionId, InvalidMultiXactId, NULL, NULL, false);
-#endif
+	sift_vac_update_relstats(index, pages, index->rd_rel->reltuples, 0, 0, false, InvalidTransactionId, InvalidMultiXactId, NULL, NULL, false);
 }
 
 static void

@@ -300,6 +300,8 @@ sift_plan_widen(SiftPlan *p, float4 theta)
  * on the score it finds, and a score below the memo's widens the leaf again (sift_plan_tail_settled); for any other K the top terms are chosen as a bind would have.
  * True when the plan was widened here.
  */
+static void sift_plan_install_top(SiftPlan *plan);
+
 bool
 sift_plan_warm_begin(SiftPlan *p, int64 k)
 {
@@ -763,7 +765,7 @@ install_top(SiftPlan *p, EvalLeaf *l, TopTerms *tt)
 	l->warm = false;
 }
 
-void
+static void
 sift_plan_install_top(SiftPlan *p)
 {
 	for (int i = 0; i < p->nleaves; i++)

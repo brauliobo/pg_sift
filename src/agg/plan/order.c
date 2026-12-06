@@ -433,9 +433,7 @@ window_over(const WindowAggPath *wp, Path *below)
 	np->path.pathkeys = NIL;
 	np->path.startup_cost += below->startup_cost - wp->subpath->startup_cost;
 	np->path.total_cost += below->total_cost - wp->subpath->total_cost;
-#if PG_VERSION_NUM >= 180000
-	np->path.disabled_nodes += below->disabled_nodes - wp->subpath->disabled_nodes;
-#endif
+	sift_path_adjust_disabled(&np->path, below, wp->subpath);
 	return &np->path;
 }
 

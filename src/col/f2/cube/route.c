@@ -102,7 +102,7 @@ sift_homes_runs(SiftHomeSet *s, const SiftScopeGranSource *src, uint32 gidx, con
 	}
 }
 
-void
+static void
 sift_homes_keep(SiftHomeSet *s)
 {
 	for (uint32 i = 0; i < s->nruns; i++)
@@ -599,7 +599,7 @@ sift_scope_member_pairmap(const SiftScopeMeta *m)
 	return pm;
 }
 
-void
+static void
 sift_ent_route_merge_stream(SiftScopeWrite *out, const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen)
 {
 	SiftEntHome *all = NULL;

@@ -569,9 +569,7 @@ static const TableAmRoutine sift_tbl_methods = {
 	.relation_size = tbl_relation_size,
 	.relation_needs_toast_table = tbl_relation_needs_toast_table,
 	.relation_estimate_size = tbl_relation_estimate_size,
-#if PG_VERSION_NUM >= 180000
-	.scan_bitmap_next_tuple = tbl_scan_bitmap_next_tuple,
-#endif
+	SIFT_TAM_BITMAP_TUPLE(tbl_scan_bitmap_next_tuple)
 	.scan_sample_next_block = tbl_scan_sample_next_block,
 	.scan_sample_next_tuple = tbl_scan_sample_next_tuple,
 };

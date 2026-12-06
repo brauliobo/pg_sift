@@ -39,7 +39,6 @@ maint_segment_cx(void)
 #define MERGE_PER_INPUT_BYTES	((Size) 192 * 1024)
 #define MERGE_MAX_FANIN			64
 /* the inputs a merge of nparticipants processes opens at once: more are merged in passes, each pass leaving the segments it wrote in the directory for the next */
-extern int maint_merge_fanin(int nparticipants);
 
 extern int maint_part_kb;
 extern bool maint_force_bounded;
@@ -87,7 +86,6 @@ extern const SiftMaintOps maint_col_ops;
 
 #define MAINT_MEM_RATIO	2.1	/* the memory a writer holds for each byte of segment, usually: a partition is under half of the memory a writer may hold */
 extern void	maint_use_partitions(Relation index, const SiftDirSnapshot *snap);
-extern int	maint_part_kb_for(uint64 bytes);
 
 extern void	maint_keep_overlays(SiftDirSnapshot *snap);
 extern bool	maint_is_partition(const SiftSegEntry *e);
@@ -121,7 +119,6 @@ extern uint64 maint_overlay_rows(const SiftSegEntry *seg, int n, const SiftSegEn
 /* set by a rule that found the overlays due: the rewrite then takes them alone */
 extern bool	maint_overlay_asked;
 
-
 /* col/f1/maint/scope.c: the fill and the scope segments of a promotion or a refill */
 struct SiftScopeFill;
 extern SiftColFill *maint_scope_fill_begin(Relation index, MemoryContext cx, uint64 rows, struct SiftScopeFill **sf);
@@ -133,7 +130,6 @@ extern ScopeRun *maint_scope_run_begin(Relation index, struct SiftScopeFill *sf,
 extern void maint_scope_run_end(ScopeRun *run);
 extern void maint_scope_run_batch(ScopeRun *run, const SiftColBatch *b);
 extern void maint_scope_run_add(ScopeRun *run, const SiftColBatch *b, uint32 from, uint32 to);
-extern void maint_scope_run_sort(ScopeRun *run, const SiftColBatch *b, uint32 from, uint32 to, SiftColSorter **sorter, uint64 *count);
 extern int	maint_scope_run_write(ScopeRun *run, SiftWriteTarget *wt, SiftColFill *fill, uint64 index_rows, int format, SiftSegEntry *out);
 
 /* One slice of the key range of a merge that the participants of a parallel build share: the rows of slice i of nslices go to the segments of out, which are not put in the directory (ndocs 0: none) */
@@ -234,7 +230,6 @@ extern bool sift_col_dv_settled(DvSettle *st, const SiftTomb *slots, uint32 n);
 extern uint32 sift_col_dv_record_keys(DvSettle *st, const SiftTomb *slots, uint32 n, SiftKey **keys);
 extern void sift_col_dv_settle_end(DvSettle *st);
 /* Is the head of a record of a transaction that committed before every snapshot */
-extern bool sift_col_dv_foldable(const SiftTomb *head, TransactionId horizon);
 /* Clears the rows of the records that are, and returns how many it cleared; the maintenance lock is held, and a standby has been told of the newest transaction */
 extern uint64 sift_col_dv_fold(Relation index, SiftTombLog *log, TransactionId horizon);
 extern void	maint_bulkdelete_tomb(Relation index, const SiftSegEntry *e, IndexBulkDeleteCallback cb, void *cb_state, IndexBulkDeleteResult *stats);
@@ -244,8 +239,6 @@ extern void	maint_reap_overflow(Relation index, Relation heap);
 extern void	maint_roots_verify(Relation index, Relation heap);
 
 extern bool	maint_vacuum_truncates(Relation index);
-
-
 
 extern const char *	maint_rewrite_due(Relation index);
 extern bool	maint_rewrite_all(const char *why);

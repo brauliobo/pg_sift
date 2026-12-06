@@ -14,7 +14,7 @@
 
 /* ---- the unions ---- */
 
-bool
+static bool
 sift_agg_fuse_union_keys(const SiftScanSpans *a, const SiftScanSpans *b, SiftScanSpans *out)
 {
 	int			i = 0,
@@ -38,7 +38,7 @@ sift_agg_fuse_union_keys(const SiftScanSpans *a, const SiftScanSpans *b, SiftSca
 	return true;
 }
 
-bool
+static bool
 sift_agg_fuse_union_time(const SiftF2TimeWin *a, const SiftF2TimeWin *b, SiftF2TimeWin *out)
 {
 	*out = (SiftF2TimeWin) {0};
@@ -115,7 +115,7 @@ reg_gone(void *arg)
 		}
 }
 
-SiftAggFuseReg *
+static SiftAggFuseReg *
 sift_agg_fuse_reg(EState *estate)
 {
 	RegEntry   *e;

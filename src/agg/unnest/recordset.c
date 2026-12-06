@@ -389,7 +389,7 @@ each_value(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData *
 
 		if (res == SAGG_JX_VALUE)
 			put_cell(cx, &ev[1], f->type[1], k, val.value, false);
-		else if (res == SAGG_JX_RAISES || PG_VERSION_NUM < 180000)
+		else if (res == SAGG_JX_RAISES || SIFT_JSON_NULL_CAST_RAISES)
 			*error = json_cast_error(f, d, cx);
 	}
 	else

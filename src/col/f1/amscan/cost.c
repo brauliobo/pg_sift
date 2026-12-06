@@ -542,7 +542,7 @@ plain_index_for_rows_only(PlannerInfo *root, IndexOptInfo *ii)
 
 /* the sift_col indexes of the relation as its paths may use them */
 static void
-adjust_indexes(PlannerInfo *root, RelOptInfo *rel)
+adjust_indexes(PlannerInfo *root, Oid relid pg_attribute_unused(), RelOptInfo *rel)
 {
 	foreach_node(IndexOptInfo, ii, rel->indexlist)
 		if (ii->relam == sift_col_am_oid())
@@ -565,42 +565,12 @@ col_set_rel_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntr
 	}
 }
 
-#if PG_VERSION_NUM < 190000
-static get_relation_info_hook_type prev_info_hook;
-
-static void
-col_get_relation_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
-{
-	if (prev_info_hook)
-		prev_info_hook(root, relid, inhparent, rel);
-	adjust_indexes(root, rel);
-}
+SIFT_REL_INFO_HOOK(col_scan, adjust_indexes)
 
 void
 sift_col_scan_init(void)
 {
-	prev_info_hook = get_relation_info_hook;
-	get_relation_info_hook = col_get_relation_info;
+	col_scan_install();
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = col_set_rel_pathlist;
 }
-#else
-static build_simple_rel_hook_type prev_simple_rel_hook;
-
-static void
-col_build_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
-{
-	if (prev_simple_rel_hook)
-		prev_simple_rel_hook(root, rel, rte);
-	adjust_indexes(root, rel);
-}
-
-void
-sift_col_scan_init(void)
-{
-	prev_pathlist_hook = set_rel_pathlist_hook;
-	set_rel_pathlist_hook = col_set_rel_pathlist;
-	prev_simple_rel_hook = build_simple_rel_hook;
-	build_simple_rel_hook = col_build_simple_rel;
-}
-#endif

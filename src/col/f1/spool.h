@@ -101,10 +101,7 @@ extern void sift_eset_seal(SiftEntSet *s, const int64 *map);
 /* Closes the files and drops what the set holds; it can be filled again */
 extern void sift_eset_free(SiftEntSet *s);
 
-extern void sift_ecur_open(SiftEntCur *c, const SiftEntSet *s);
 /* The next at most m entries in order; fewer only at the end */
-extern uint32 sift_ecur_read(SiftEntCur *c, SiftEnt *out, uint32 m);
-extern void sift_ecur_close(SiftEntCur *c);
 
 /* The values of a block, then its NULL rows, as one run of entries in order */
 typedef struct SiftEntSrc

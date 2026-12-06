@@ -51,7 +51,6 @@ typedef struct SiftGpuUnits
 /* The units of the scan of the parts of plan p that the dictionaries cut it in: always at least one when the query reads a text column, NULL when it reads none; why (when not NULL) is the reason the compile of a unit failed */
 extern SiftGpuUnits *sift_gpu_units(const SiftGpuQuery *q, const SiftGpuPlan *p, MemoryContext cx, const char **why);
 /* The text a code of the column slot is in unit u: false when it is NULL's (the code past the strings of the dictionary) */
-extern bool sift_gpu_unit_str(const SiftGpuPlan *p, const SiftGpuUnit *u, int slot, int64 code, SiftAggStrIn *out);
 /* Whether column slot `slot` is one the device reads as codes */
 static inline bool
 sift_gpu_slot_is_text(const SiftGpuQuery *q, int slot)

@@ -94,8 +94,6 @@ extern SiftF2StageStats *sift_f2_stage_stats_cur;
 #endif
 
 /* Sizing helpers shared by Phase 0 sampling and Phase 1 pool setup. */
-extern Size sift_f2_stage_work_cap(Size budget);
-extern Size sift_f2_stage_work_cap_mode(Size budget, bool direct_spill);
 extern Size sift_f2_stage_pool_cap(Size budget);
 extern bool sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap);
 

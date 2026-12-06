@@ -12,6 +12,5 @@
  * bits past nrows are ignored. PDEP on a CPU where it is fast (core/cpu.h SIFT_CPU_BMI2_FAST), else a loop that takes a word of valid rows whole and a sparser one by bit.
  */
 extern void sift_bits_scatter_valid(uint64 *row_bits, const uint64 *dense_bits, const uint64 *valid_bits, uint32 nrows);
-extern void sift_bits_scatter_valid_scalar(uint64 *row_bits, const uint64 *dense_bits, const uint64 *valid_bits, uint32 nrows);
 
 #endif							/* SIFT_BITSCATTER_H */

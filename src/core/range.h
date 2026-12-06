@@ -83,7 +83,6 @@ extern uint32_t sift_bound_depth(const SiftBound *a, const SiftBound *b);
 /* The least bound above every bound that has prefix p as a prefix, in *out; false when there is none (the prefix is the last group of its level: unbounded) */
 extern bool sift_bound_prefix_next(const SiftBound *p, SiftBound *out);
 
-extern bool sift_range_unbounded_hi(const SiftRange *r);
 extern bool sift_range_overlap(const SiftRange *a, const SiftRange *b);
 extern bool sift_range_contains(const SiftRange *r, const SiftBound *key);
 /* May the range hold a key that has the prefix */

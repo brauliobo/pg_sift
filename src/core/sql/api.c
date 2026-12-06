@@ -106,7 +106,7 @@ sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols)
 						errhint("Run ALTER EXTENSION pg_sift UPDATE in this database.")));
 }
 
-Datum
+static Datum
 sift_api_numeric2(int64 hundredths)
 {
 	uint64		a = hundredths < 0 ? -(uint64) hundredths : (uint64) hundredths;

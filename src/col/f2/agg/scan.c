@@ -150,7 +150,7 @@ reads_fact(const SiftAggCol *c)
 }
 
 /* the slot of a column of the pipe: what the scan derived from columns, a payload column of a dimension, or the column of the fact side that col_for finds */
-int
+static int
 sift_f2_agg_slot_of(AggScan *s, const int *first, const SiftAggCol *c, bool takes_nan)
 {
 	if (c->derive > 0)

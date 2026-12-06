@@ -46,6 +46,35 @@ slot_tix(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	return s->tix;
 }
 
+/* The pending deletes of each partition of the manifest the snapshot sees, built when first asked for */
+static const SiftPendDelIndex *
+sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
+{
+	if (!s->px_lazy)
+		return s->px;
+	for (int k = 0; k < p->mr.n; k++)
+	{
+		if (p->mr.entries[k].part_id != s->part_id)
+			continue;
+		if (!p->px_built[k])
+		{
+			int			ndead = 0;
+			uint64	   *dead = sift_f2_pending_dead(p->rel, &p->mr.entries[k], p->snap, &ndead);
+			MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
+
+			p->px_part[k] = ndead > 0 ? sift_pdel_idx_build(dead, ndead) : NULL;
+			p->px_built[k] = true;
+			MemoryContextSwitchTo(old);
+			/* MEM[MEM-SCOPE-07]: pending_dead array freed after pdel_idx_build (8 B per pending delete) */
+			if (dead != NULL)
+				pfree(dead);
+		}
+		s->px = p->px_part[k];
+	}
+	s->px_lazy = false;
+	return s->px;
+}
+
 uint32
 sift_f2s_unseen_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *rows, uint32 n)
 {
@@ -473,7 +502,7 @@ sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, u
 	return runs;
 }
 
-bool
+static bool
 sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
 {
 	SiftF2sSink k = sift_f2s_sink_one(out, p->sc);
@@ -535,35 +564,6 @@ sift_f2s_overlay_cap(const SiftF2ScopeParts *p)
 	for (int i = 0; i < p->n; i++)
 		object_rows += p->s[i].d.nrows;
 	return sift_f2s_overlay_rows(object_rows);
-}
-
-/* The pending deletes of each partition of the manifest the snapshot sees, built when first asked for */
-const SiftPendDelIndex *
-sift_f2s_slot_px(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
-{
-	if (!s->px_lazy)
-		return s->px;
-	for (int k = 0; k < p->mr.n; k++)
-	{
-		if (p->mr.entries[k].part_id != s->part_id)
-			continue;
-		if (!p->px_built[k])
-		{
-			int			ndead = 0;
-			uint64	   *dead = sift_f2_pending_dead(p->rel, &p->mr.entries[k], p->snap, &ndead);
-			MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(p));
-
-			p->px_part[k] = ndead > 0 ? sift_pdel_idx_build(dead, ndead) : NULL;
-			p->px_built[k] = true;
-			MemoryContextSwitchTo(old);
-			/* MEM[MEM-SCOPE-07]: pending_dead array freed after pdel_idx_build (8 B per pending delete) */
-			if (dead != NULL)
-				pfree(dead);
-		}
-		s->px = p->px_part[k];
-	}
-	s->px_lazy = false;
-	return s->px;
 }
 
 static inline bool

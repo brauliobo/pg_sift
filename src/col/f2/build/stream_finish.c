@@ -96,7 +96,7 @@ sift_stream_write_bytes(SiftPartStreamWriter *w, const void *data, uint64 len, b
 	w->stream_buf.len = rem;
 }
 
-void
+static void
 sift_stream_pad8(SiftPartStreamWriter *w, bool finishing, uint64 tail_pages)
 {
 	static const char zeros[8] = {0};

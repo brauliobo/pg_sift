@@ -142,7 +142,6 @@ extern bool sift_tbl_f2_paths_ready(Relation rel, SiftF2Store *store);
 /* The two fields of the identity of a leaf in a part that tell a path from the other leaves of its column (0, 0 for a column) */
 extern void sift_tbl_f2_path_identity(const SiftF2Store *store, int leaf, uint8 *flags, uint16 *hash16);
 
-
 /* ---- schema evolution (f2_ddl.c) ---- */
 
 typedef enum SiftColMapMode
@@ -186,18 +185,14 @@ extern const SiftColRemap *sift_tbl_f2_build_col_remap(const SiftF2Store *store,
 extern void sift_tbl_f2_defaults_attach(Relation rel, SiftF2Store *store);
 
 /* SEC_SCHEMA_DEFAULTS of a part decoded (ERROR, data corrupted, when it is damaged); NULL when the part has none */
-extern SiftSchemaDefaults *sift_tbl_f2_part_defaults(Relation rel, const SiftPart *part);
 
 /* The identities of the columns a part is written with, for its SEC_SCHEMA (SiftPartSpec.col_ids, written by col/granule/part/write.c when the host is a table); made in the context of the store */
-extern SiftPartColIdentity *sift_tbl_f2_column_identities(Relation rel, const SiftF2Store *store, int *n);
 
 /* Writes every slab of the table out as parts: a schema change then meets no row staged under the old tuple descriptor */
 extern void sift_tbl_f2_flush_all_slabs(Relation rel);
-extern void sift_tbl_f2_ddl_prepare(Relation rel);
 
 /* SEC_SCHEMA of a part: the identities after the sort flags and the promotions (SIFT_SCHEMA_EXT_ATTNUM); NULL when the part has none (written by a column index) */
 extern const SiftPartColIdentity *sift_tbl_f2_schema_identities(const char *schema, uint64 len, int *n);
-extern uint32 sift_tbl_f2_identities_hash(const SiftPartColIdentity *ids, int n);
 
 /* The statements around an ALTER TABLE, a RENAME or a SET SCHEMA of a table (the utility hook): the checks and the fence before, the publication guard after */
 extern void sift_tbl_f2_ddl_before(Relation rel, AlterTableStmt *stmt);
@@ -213,7 +208,6 @@ extern void sift_tbl_f2_guard_publication(Relation rel);
 
 extern const char *const sift_tbl_f2_option_names[];
 extern const char *const sift_tbl_f2_hidden_option_names[];
-extern void sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx);
 extern void sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);
 extern void sift_tbl_f2_adopt_layout(Relation to_rel, SiftF2Store *to, const SiftF2Store *from);
@@ -264,7 +258,6 @@ extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
 
 /* ---- granules and parts (col/f2/gbuf/gbuf.h, f2_scan.c) ---- */
 
-
 typedef struct SiftTblVis SiftTblVis;
 
 /* Finds the row at an address; for a dirty snapshot and an address a running insert has staged: false with *waiting set and the snapshot told whom to wait for (table/f2/spec.h) */
@@ -307,7 +300,6 @@ extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row,
 /* The same for one row fetched by address: its pending deletes are those of the entry of its partition and of the stage */
 extern bool sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry);
 /* Dirty-snapshot visibility for one row: probes running deleters first and asks to retry if the manifest changed before or during the check, keeping DV and pending deletes on one version */
-extern bool sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 manifest_ver, bool *retry);
 extern bool sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid);
 
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */
@@ -384,8 +376,6 @@ typedef struct SiftTblRowScope
 	MemoryContext cx;
 } SiftTblRowScope;
 
-extern SiftTblRowScope sift_tbl_f2_row_scope_enter(const char *name);
-extern void sift_tbl_f2_row_scope_leave(SiftTblRowScope scope);
 extern bool sift_tbl_f2_fetch_row_scoped(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTableSlot *slot);
 extern bool sift_tbl_f2_tuple_tid_valid(TableScanDesc scan, ItemPointer tid);
 extern void sift_tbl_f2_tuple_get_latest_tid(TableScanDesc scan, ItemPointer tid);
@@ -424,7 +414,6 @@ extern void sift_tbl_f2_vacuum_dead_tids(void *vac_ctx, const uint64 *tids, uint
 
 /* The versions of OldTable (any format) that a snapshot may still read, written into the empty NewTable under an exclusive lock (sift.upgrade_table); returns their number */
 extern double sift_tbl_f2_rewrite_rows(Relation OldTable, Relation NewTable, TransactionId OldestXmin);
-
 
 /* ---- sift.upgrade_table (f2_upgrade.c) ---- */
 

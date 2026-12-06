@@ -23,7 +23,7 @@ sift_cpagg_rollup_decode(const SiftColSchema *s, const uint8 *blob, uint32 len, 
 }
 
 /* the count, the dimension and the measure leaves of a rollup */
-bool
+static bool
 cpread_read_head(const SiftColSchema *s, Rd *rd, SiftCRollup *r)
 {
 	uint32		nt;

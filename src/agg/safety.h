@@ -84,7 +84,6 @@ extern bool agg_rinfos_may_raise(const List *rinfos);
 /* The same for the conditions of a relation root plans, where a sub-plan raises only through its sub-select (as a SubLink does) */
 extern bool agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos);
 /* The same for clauses of root, pseudo-constants too */
-extern bool agg_planned_clauses_may_raise(PlannerInfo *root, List *clauses);
 /* The support function fid that PostgreSQL calls by fmgr on args (never inlined or folded) may raise, in the query root plans; one it does not find raises */
 extern bool agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid);
 

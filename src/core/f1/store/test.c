@@ -26,6 +26,7 @@
 #include "core/extlock.h"
 #include "core/inspect.h"
 #include "core/f1/dirchain/dirchain.h"
+#include "core/test_guc.h"
 
 #ifdef SIFT_TESTING
 
@@ -47,57 +48,33 @@ crash_clear_assign(int newval, void *extra)
 	sift_test_clears = 0;
 }
 
+static const SiftTestBoolGuc store_bool_gucs[] = {
+	{"sift.test_no_heap_positions", "Testing: promotions and merges take no positions from the heap, as 3.7.0 did.", &sift_test_no_heap_positions},
+	{"sift.test_run_gap", "Testing: every run a segment stream takes is followed by a page taken by another writer.", &sift_test_run_gap},
+	{"sift.test_crash_chain", "Testing: the fault \"before the nth directory update\" of sift.test_crash_dir comes after the update has written the pages of a new chain, before the record that flips to it.", &sift_test_crash_chain},
+	{"sift.test_crash_worker", "Testing: sift.test_crash_dir applies to background workers (on) or to the other processes (off).", &sift_test_crash_worker},
+	{"sift.test_cut_with_standby", "Testing: VACUUM cuts the file even while a standby streams.", &sift_test_cut_with_standby},
+};
+
+static const SiftTestIntGuc store_int_gucs[] = {
+	{"sift.test_fail_pages", "Testing: pages a promotion or merge writes before it fails (0 = never).", &sift_test_fail_pages},
+	{"sift.test_disk_blocks", "Testing: blocks a relation file may grow to before an extension fails as a full disk does (0 = never).", &sift_test_disk_blocks},
+	{"sift.test_merge_max_kb", "Testing: kB of segments one merge may read (0 = 16 GB).", &sift_test_merge_max_kb},
+	{"sift.test_room_segments", "Testing: directory entries from which inserters merge (0 = 112).", &sift_test_room_segments, 0, 0, SIFT_DIR_POLICY_MAX},
+	{"sift.test_crash_dir", "Testing: SIGKILL before (n) or after (-n) the nth directory update since this setting (0 = never).", &sift_test_crash_dir, 0, INT_MIN, INT_MAX, 0, crash_dir_assign},
+	{"sift.test_crash_kind", "Testing: the fault of sift.test_crash_dir: 0 SIGKILL, 1 ERROR, 2 wait for advisory lock (0x51F7, 13).", &sift_test_crash_kind, 0, 0, 2},
+	{"sift.test_crash_clear", "Testing: SIGKILL after the nth segment a pass that clears liveness bits (VACUUM, the fold of the marks) has visited since this setting (0 = never).", &sift_test_crash_clear, 0, 0, INT_MAX, 0, crash_clear_assign},
+	{"sift.test_dir_flat_max", "Testing: entries from which a directory is chained instead of kept in block 1 (0 = what block 1 holds).", &sift_test_dir_flat_max, 0, 0, SIFT_DIR_FLAT_MAX},
+	{"sift.test_dir_leaf_max", "Testing: entries a leaf of a chained directory is written with at most (0 = what a page holds).", &sift_test_dir_leaf_max},
+	{"sift.test_dir_root_max", "Testing: leaves the root of a chained directory lists at most (0 = what a page holds).", &sift_test_dir_root_max},
+	{"sift.test_max_extents", "Testing: extents a segment may use (0 = what its header page holds).", &sift_test_max_extents},
+};
+
 void
 sift_store_test_init(void)
 {
-	DefineCustomIntVariable("sift.test_fail_pages",
-							"Testing: pages a promotion or merge writes before it fails (0 = never).",
-							NULL, &sift_test_fail_pages, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_disk_blocks",
-							"Testing: blocks a relation file may grow to before an extension fails as a full disk does (0 = never).",
-							NULL, &sift_test_disk_blocks, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_merge_max_kb",
-							"Testing: kB of segments one merge may read (0 = 16 GB).",
-							NULL, &sift_test_merge_max_kb, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_room_segments",
-							"Testing: directory entries from which inserters merge (0 = 112).",
-							NULL, &sift_test_room_segments, 0, 0, SIFT_DIR_POLICY_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_no_heap_positions",
-							 "Testing: promotions and merges take no positions from the heap, as 3.7.0 did.",
-							 NULL, &sift_test_no_heap_positions, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_run_gap",
-							 "Testing: every run a segment stream takes is followed by a page taken by another writer.",
-							 NULL, &sift_test_run_gap, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_crash_dir",
-							"Testing: SIGKILL before (n) or after (-n) the nth directory update since this setting (0 = never).",
-							NULL, &sift_test_crash_dir, 0, INT_MIN, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, crash_dir_assign, NULL);
-	DefineCustomIntVariable("sift.test_crash_kind",
-							"Testing: the fault of sift.test_crash_dir: 0 SIGKILL, 1 ERROR, 2 wait for advisory lock (0x51F7, 13).",
-							NULL, &sift_test_crash_kind, 0, 0, 2, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_crash_clear",
-							"Testing: SIGKILL after the nth segment a pass that clears liveness bits (VACUUM, the fold of the marks) has visited since this setting (0 = never).",
-							NULL, &sift_test_crash_clear, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, crash_clear_assign, NULL);
-	DefineCustomBoolVariable("sift.test_crash_chain",
-							 "Testing: the fault \"before the nth directory update\" of sift.test_crash_dir comes after the update has written the pages of a new chain, before the record that flips to it.",
-							 NULL, &sift_test_crash_chain, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_crash_worker",
-							 "Testing: sift.test_crash_dir applies to background workers (on) or to the other processes (off).",
-							 NULL, &sift_test_crash_worker, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_cut_with_standby",
-							 "Testing: VACUUM cuts the file even while a standby streams.",
-							 NULL, &sift_test_cut_with_standby, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_dir_flat_max",
-							"Testing: entries from which a directory is chained instead of kept in block 1 (0 = what block 1 holds).",
-							NULL, &sift_test_dir_flat_max, 0, 0, SIFT_DIR_FLAT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_dir_leaf_max",
-							"Testing: entries a leaf of a chained directory is written with at most (0 = what a page holds).",
-							NULL, &sift_test_dir_leaf_max, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_dir_root_max",
-							"Testing: leaves the root of a chained directory lists at most (0 = what a page holds).",
-							NULL, &sift_test_dir_root_max, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_max_extents",
-							"Testing: extents a segment may use (0 = what its header page holds).",
-							NULL, &sift_test_max_extents, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+	SIFT_TEST_REG_BOOLS(store_bool_gucs);
+	SIFT_TEST_REG_INTS(store_int_gucs);
 }
 
 /* Payload bytes [k, k + len) of a stream with this seed */

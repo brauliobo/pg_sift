@@ -157,8 +157,6 @@ extern uint16 sift_dv_visible_rows(const SiftDvGran *g, Snapshot snap, uint16 *o
 extern void sift_dv_conflict_out(const SiftDvGran *g, Relation rel, Snapshot snap);
 
 /* The serialized form and back (the checksum of the stream is checked) */
-extern char *sift_dv_serialize(const SiftDv *dv, uint32 *len);
-extern SiftDv *sift_dv_deserialize(Relation rel, const char *bytes, uint32 len, uint64 part_gen, uint64 dv_gen, const uint16 *granule_rows);
 
 /*
  * Settles the vector: a delete that committed before the horizon is kept as a plain dead row, one that aborted before it is dropped; returns the new vector. *stripped is the

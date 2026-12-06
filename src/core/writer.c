@@ -237,6 +237,9 @@ wt_spare(SiftWriteTarget *wt, BlockNumber start, uint32 n)
 
 #define THROTTLE_PAGES	16		/* pages (128 kB) of I/O that earn one delay */
 
+static void sift_wt_pace(SiftWriteTarget *wt, int tier);
+static void sift_wt_wal_rate(SiftWriteTarget *wt, int kb_per_sec);
+
 void
 sift_wt_pace_worker(SiftWriteTarget *wt)
 {
@@ -246,14 +249,14 @@ sift_wt_pace_worker(SiftWriteTarget *wt)
 	sift_wt_wal_rate(wt, sift_maintenance_wal_rate);
 }
 
-void
+static void
 sift_wt_pace(SiftWriteTarget *wt, int tier)
 {
 	wt->paced = true;
 	wt->tier = tier;
 }
 
-void
+static void
 sift_wt_wal_rate(SiftWriteTarget *wt, int kb_per_sec)
 {
 	wt->wal_kbps = kb_per_sec;

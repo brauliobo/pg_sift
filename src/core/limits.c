@@ -8,7 +8,7 @@
 
 #include "funcapi.h"
 #include "utils/builtins.h"
-#include "utils/guc.h"
+#include "core/test_guc.h"
 
 #include "agg/win/datebin.h"
 #include "agg/filter/pivot.h"
@@ -151,13 +151,15 @@ limits_assign(const char *newval, void *extra)
 		sift_limit_eff[i] = ov[i] >= 0 ? ov[i] : sift_limit_default[i];
 }
 
+static const SiftTestStringGuc limits_gucs[] = {
+	{"sift.test_limits", "Testing: lowers fixed limits, 'id=value,...' (ids: src/core/limits.h; sift._test_limits() lists them).", &test_limits, "", limits_check, limits_assign},
+};
+
 void
 sift_limits_init(void)
 {
 	memcpy(sift_limit_eff, sift_limit_default, sizeof(sift_limit_eff));
-	DefineCustomStringVariable("sift.test_limits",
-							   "Testing: lowers fixed limits, 'id=value,...' (ids: src/core/limits.h; sift._test_limits() lists them).",
-							   NULL, &test_limits, "", PGC_USERSET, GUC_NOT_IN_SAMPLE, limits_check, limits_assign, NULL);
+	SIFT_TEST_REG_STRINGS(limits_gucs);
 }
 
 PG_FUNCTION_INFO_V1(sift_test_limits);

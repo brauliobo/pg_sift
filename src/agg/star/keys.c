@@ -154,7 +154,7 @@ sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftS
 	return out->kind != SSP_NONE;
 }
 
-bool
+static bool
 sift_agg_star_emit_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, const SiftStarPush *push, Relation index, uint32 in_max, ScanKey out, int *n)
 {
 	const AttrNumber att = (AttrNumber) xd->fatt[k];

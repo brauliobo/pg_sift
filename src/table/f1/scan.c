@@ -120,11 +120,7 @@ sift_tbl_parallelscan_initialize(Relation rel, ParallelTableScanDesc pscan)
 		}
 	SIFT_INVARIANT(im != NULL, "sift_table: a parallel scan is initialized without the image its size was taken from");
 	memcpy(par, im->par, im->len);
-#if PG_VERSION_NUM >= 180000
-	par->base.phs_locator = rel->rd_locator;
-#else
-	par->base.phs_relid = RelationGetRelid(rel);
-#endif
+	sift_set_phs_rel(pscan, rel);
 	par->base.phs_syncscan = false;
 	par->base.phs_snapshot_any = false;
 	par->base.phs_snapshot_off = 0;
@@ -206,16 +202,6 @@ scan_close_state(SiftTblScan *s)
 	s->lsb = PG_UINT32_MAX;
 }
 
-/* PG18 keeps the bitmap iterator in the scan descriptor; it ends itself when exhausted */
-static void
-scan_end_bitmap(TableScanDesc scan)
-{
-#if PG_VERSION_NUM >= 180000
-	if ((scan->rs_flags & SO_TYPE_BITMAPSCAN) && !tbm_exhausted(&scan->st.rs_tbmiterator))
-		tbm_end_iterate(&scan->st.rs_tbmiterator);
-#endif
-}
-
 TableScanDesc
 sift_tbl_scan_begin(Relation rel, Snapshot snapshot, int nkeys, struct ScanKeyData *key, ParallelTableScanDesc pscan,
 					uint32 flags)
@@ -257,7 +243,7 @@ sift_tbl_scan_end(TableScanDesc scan)
 {
 	SiftTblScan *s = (SiftTblScan *) scan;
 
-	scan_end_bitmap(scan);
+	sift_end_bitmap_scan(scan);
 	if (s->snap_registered)
 		UnregisterSnapshot(scan->rs_snapshot);
 	if (scan->rs_flags & SO_TEMP_SNAPSHOT)
@@ -274,7 +260,7 @@ sift_tbl_scan_rescan(TableScanDesc scan, struct ScanKeyData *key, bool set_param
 {
 	SiftTblScan *s = (SiftTblScan *) scan;
 
-	scan_end_bitmap(scan);
+	sift_end_bitmap_scan(scan);
 	scan_close_state(s);
 	s->nbrows = s->bri = 0;
 	s->sample_blk = InvalidBlockNumber;

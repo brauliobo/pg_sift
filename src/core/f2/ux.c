@@ -45,7 +45,7 @@ put_item(Out *o, uint64_t n, const char *what)
 		put(o, "%s%llu %s", o->n > 0 ? ", " : "", (unsigned long long) n, what);
 }
 
-const char *
+static const char *
 sift_f2_ux_codecs(char *buf, size_t len, const SiftF2Codecs *c)
 {
 	Out			o = start(buf, len);

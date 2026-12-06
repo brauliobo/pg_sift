@@ -192,7 +192,7 @@ sift_agg_table_spec_cost(PlannerInfo *root, RelOptInfo *rel, Oid relid, const Si
 	sift_agg_scan_cost(&in, startup, total);
 }
 
-int
+static int
 sift_agg_rel_sources(PlannerInfo *root, RelOptInfo *rel, SiftAggRelSource *out, int max_out)
 {
 	const Oid	heapoid = planner_rt_fetch(rel->relid, root)->relid;

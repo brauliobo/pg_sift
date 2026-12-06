@@ -13,7 +13,6 @@
 typedef void (*SiftNewLogBody) (SiftNewPageLog *log, void *arg);
 
 /* Runs body with log open and ends log; an error drops its record and releases its buffers first */
-extern void sift_f2_newlog_run(Relation rel, SiftNewLogBody body, void *arg);
 
 /* Builds the page p of n into img; pages are built from the last to the first, so page p may name blks[p + 1] */
 typedef void (*SiftPagesFill) (char *img, int p, const BlockNumber *blks, int n, void *arg);

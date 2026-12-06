@@ -385,6 +385,8 @@ sift_worker_register(SiftWorkerKind kind, const char *subject, Datum main_arg)
  * The entry point of every worker: the slot it was registered with is given back when it ends, whatever the way, before the shared memory it counts in is detached (the postmaster restarts after a crash, which resets the count), then the
  * connection to the database of its registrar, the announcement in pg_stat_activity, and the main of its kind
  */
+static const char *sift_worker_target(void);
+
 void
 sift_worker_main(Datum main_arg)
 {
@@ -417,7 +419,7 @@ sift_worker_init(void)
 }
 
 /* The type of this worker is "sift <job>": the job is what follows, the subject what follows the type in its name */
-SiftJob
+static SiftJob
 sift_worker_job(void)
 {
 	if (MyBackendType != B_BG_WORKER || strncmp(MyBgworkerEntry->bgw_type, "sift ", 5) != 0)
@@ -471,7 +473,7 @@ sift_worker_should_yield(void)
 	return my_kind != SIFT_WK_N && sift_pacer_should_yield(kinds[my_kind].tier, GetCurrentTimestamp());
 }
 
-const char *
+static const char *
 sift_worker_target(void)
 {
 	return MyBgworkerEntry->bgw_name + strlen(MyBgworkerEntry->bgw_type) + 1;

@@ -70,10 +70,8 @@ typedef struct SiftNdvSketch
 	uint8		reg[SIFT_NDV_REGISTERS];
 } SiftNdvSketch;
 
-extern void sift_ndv_add_hash(SiftNdvSketch *s, uint64 h);
 extern void sift_ndv_add_i64(SiftNdvSketch *s, int64 v);
 extern void sift_ndv_add_bytes(SiftNdvSketch *s, const void *p, uint32 len);
-extern uint64 sift_ndv_estimate(const SiftNdvSketch *s);
 
 /* ---- the writer ---- */
 

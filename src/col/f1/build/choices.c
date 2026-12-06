@@ -499,7 +499,7 @@ d_foreign_keys(Derive *d)
  * 23.7k against 38.7k updates a second, 2,175 against 1,493 bytes of WAL an update. The columns that look rewritten often (a timestamp of the last change, a counter, a version) are named once; leaving one out is the
  * choice that keeps updates HOT, covering it the choice that keeps its aggregates.
  */
-bool
+static bool
 sift_col_volatile_name(const char *name)
 {
 	static const char *const suffix[] = {"updated_at", "updated_on", "modified_at", "modified_on", "touched_at", "synced_at", "checked_at", "_count", "_counter", "_version"};

@@ -123,6 +123,8 @@ sift_conn_record(Relation index, Oid keytype, Datum key, bool kept, SiftTomb *re
  * calls ended for the old version of each row an UPDATE or DELETE ended (KEYCHG), its aminsert calls added for each version inserted (KEYADD, an UPDATE writes one too). Both are held
  * with the tombstones of the transaction. An index that keeps no journal ignores them.
  */
+static uint16 sift_conn_key_tag(int64 key);
+
 static void
 journal_row(Relation index, Relation heap, SiftTombKind kind, Datum key, bool isnull, Datum tagkey, bool tagnull)
 {
@@ -608,7 +610,7 @@ sift_conn_moved(Relation heap, Relation index, const SiftConnStamp *stamp, Snaps
 	return changed_by(heap, index, stamp, snap, cap, false, true, NULL, out);
 }
 
-uint16
+static uint16
 sift_conn_key_tag(int64 key)
 {
 	return 1 + (((uint64) key * UINT64CONST(0x9E3779B97F4A7C15)) >> 50) % SIFT_TOMB_TAG_MAX;

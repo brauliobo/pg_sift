@@ -227,7 +227,7 @@ bin_of(SiftAggInput *in, const Expr *e, SiftAggStreamSpec *s, int *slot)
 	return false;
 }
 
-bool
+static bool
 sift_agg_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out)
 {
 	const List *ints = list_nth(priv, PRIV_INTS);
@@ -258,7 +258,7 @@ sift_agg_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out)
 	return out->naggs > 0;
 }
 
-bool
+static bool
 sift_agg_stream_filters(MemoryContext cxt, const SiftAggStreamSpec *spec, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out)
 {
 	for (int i = 0; i < spec->nfilters; i++)
@@ -267,7 +267,7 @@ sift_agg_stream_filters(MemoryContext cxt, const SiftAggStreamSpec *spec, ParamL
 	return true;
 }
 
-Datum
+static Datum
 sift_agg_stream_key_datum(const SiftAggStreamSpec *s, int i, const SiftStreamGroup *g)
 {
 	switch (s->key_typid[i])
@@ -319,7 +319,7 @@ sum_datum(const SiftAggStreamAgg *a, const SiftAggStreamVal *c, const SiftStream
 	return Int64GetDatum((int64) v->sum.lo);
 }
 
-bool
+static bool
 sift_agg_stream_datum(const SiftAggStreamSpec *s, int j, const SiftStreamGroup *g, Datum *out)
 {
 	const SiftAggStreamAgg *a = &s->agg[j];
@@ -434,7 +434,7 @@ struct SiftAggStreamRun
 	SiftStreamExec se;
 };
 
-SiftAggStreamRun *
+static SiftAggStreamRun *
 sift_agg_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSpec *spec, const SiftAggVexpr *filters, void (*emit) (void *, const SiftStreamGroup *), void *emit_arg)
 {
 	SiftAggStreamRun *r = MemoryContextAllocAligned(cx, sizeof(SiftAggStreamRun), _Alignof(SiftAggStreamRun), MCXT_ALLOC_ZERO);
@@ -455,13 +455,13 @@ sift_agg_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSp
 	return r;
 }
 
-bool
+static bool
 sift_agg_stream_step(SiftAggStreamRun *r)
 {
 	return sift_stream_step(&r->se);
 }
 
-void
+static void
 sift_agg_stream_close(SiftAggStreamRun *r)
 {
 	sift_stream_free(&r->se);
@@ -532,6 +532,8 @@ tlist_of(StreamPlan *p)
 			p->aggs = lappend(p->aggs, te->expr);
 	return p->aggs != NIL;
 }
+
+static Plan *sift_agg_stream_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 static bool
 collect(StreamPlan *p)
@@ -629,7 +631,7 @@ sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptIn
 	}
 }
 
-Plan *
+static Plan *
 sift_agg_stream_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	const List *priv = best->custom_private;

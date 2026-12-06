@@ -817,10 +817,7 @@ void
 sift_f2_scan_count(IndexScanDesc scan)
 {
 	pgstat_count_index_scan(scan->indexRelation);
-#if PG_VERSION_NUM >= 180000
-	if (scan->instrument)
-		scan->instrument->nsearches++;
-#endif
+	sift_count_search(scan);
 }
 
 void

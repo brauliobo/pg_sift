@@ -359,7 +359,7 @@ current_for_db(SiftPacerTelemetry *t, Oid db, bool observer)
 	return (SiftPaceDecision) {pg_atomic_read_u32(&w->pacer_mode), (int) pg_atomic_read_u32(&w->share_pm)};
 }
 
-void
+static void
 sift_pacer_snapshot_db(Oid db, SiftPacerSnapshot *out)
 {
 	SiftPacerTelemetry *t = telemetry();

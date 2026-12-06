@@ -118,7 +118,7 @@ fits_header_page(const SiftSecInput *secs, int nsec)
 }
 
 /* The sections the readers reach through sift_part_read_section or sift_part_read_section_bytes, which may sit in the header page */
-bool
+static bool
 sift_part_section_inlinable(uint16 tag)
 {
 	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX || tag == SEC_TID_OFFSETS || tag == SEC_GRANULE_TSTRIDE || tag == SEC_VARIANT_EXC || tag == SEC_PREAGG || tag == SEC_POINT ||
@@ -779,7 +779,7 @@ sift_packed_unreferenced(Relation rel, BlockNumber blk, const SiftPartRef *leavi
 	return free;
 }
 
-int
+static int pg_attribute_unused()
 sift_pack_fit(const SiftPackItem *items, int n)
 {
 	uint32		end = sizeof(SiftPackedPageData);

@@ -56,7 +56,7 @@ stats_add_spill(SiftF2Stage *st, uint64 bytes, uint64 files, uint64 slices)
 #define stats_add_spill(st, b, f, s)		((void) 0)
 #endif
 
-Size
+static Size
 sift_f2_stage_work_cap_mode(Size budget, bool direct_spill)
 {
 	if (direct_spill)
@@ -65,7 +65,7 @@ sift_f2_stage_work_cap_mode(Size budget, bool direct_spill)
 			   Max((Size) 128 * 1024, budget / 2));
 }
 
-Size
+static Size
 sift_f2_stage_work_cap(Size budget)
 {
 	return sift_f2_stage_work_cap_mode(budget, false);

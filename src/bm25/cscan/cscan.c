@@ -146,7 +146,7 @@ ranked_tuple_visible(SiftScanState *ss, ItemPointer tid)
 	return false;
 }
 
-bool
+static bool
 scan_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
 {
 	SiftScanState *ss = arg;

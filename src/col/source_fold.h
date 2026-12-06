@@ -52,7 +52,6 @@ extern void sift_srcfold_set_into(SiftSrcFold *f, struct SiftAggGroup *into);
 /* The last run of this source is over: after the last source of the star join, the rows of a RIGHT or FULL join's dimensions that no row matched are given, once */
 extern void sift_srcfold_finish(SiftSrcFold *f);
 extern void sift_srcfold_unmatched(SiftSrcFold *f);
-extern void sift_srcfold_free(SiftSrcFold *f);
 /* A text-hit chunk of the scan: the statistics count it and its TIDs */
 extern void sift_srcfold_count_chunk(struct SiftAggScanStats *stats, const struct SiftTidBridge *bridge);
 /* The columns the fold reads (the score of a text hit among them, as SIFT_AGG_SCORE_ATTNO) and the folding of a batch whose vectors are those, in that order: for a caller that has the rows already

@@ -253,7 +253,7 @@ sift_vis_begin(SiftVis *v, Relation heap, Snapshot snapshot, Relation index, uin
 		smgrnblocks(RelationGetSmgr(heap), VISIBILITYMAP_FORKNUM) : 0;
 }
 
-void
+static void
 sift_vis_unpin(SiftVis *v)
 {
 	if (BufferIsValid(v->vmbuf))

@@ -445,7 +445,7 @@ find_link(const SiftProjParts *cur, uint64 src_gen)
 	return first >= 0 ? &cur->links[first] : NULL;
 }
 
-bool
+static bool
 sift_proj_delta_applies(const SiftProjParts *cur, const SiftProjDelta *d)
 {
 	uint64	   *drops = sorted_gens(d->drop_proj_gens, d->ndrop_parts);
@@ -509,7 +509,7 @@ keep_links(const SiftProjParts *cur, const uint64 *drops, int ndrops, SiftProjLi
 			out[(*nout)++] = cur->links[i];
 }
 
-void
+static void
 sift_proj_apply_delta(const SiftProjParts *cur, const SiftProjDelta *d, SiftProjParts *out)
 {
 	SiftPartDesc *kept = palloc((cur->nparts + 1) * sizeof(SiftPartDesc)),

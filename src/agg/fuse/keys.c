@@ -578,7 +578,7 @@ common_quals(const SiftAggFuseCohort *c)
 	return common;
 }
 
-List *
+static List *
 sift_agg_fuse_union_quals(const SiftAggFuseCohort *c, Relation rel, bool is_table, List **common)
 {
 	const SiftAggFuseArm *lead = c->arms[0];

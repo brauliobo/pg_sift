@@ -155,7 +155,7 @@ scan_btree_keys(Relation rel, Oid btree, AttrNumber key, SiftKeyMap *km1, AttrNu
 	index_close(idx, NoLock);
 }
 
-void
+static void
 sift_conn_scan_keys(Relation rel, Oid pred_index, AttrNumber key, AttrNumber key2, Snapshot snap, SiftConnKeyFn f, void *arg)
 {
 	sift_conn_scan_pairs(rel, pred_index, key, NULL, key2, NULL, snap, f, arg);

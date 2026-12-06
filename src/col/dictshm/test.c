@@ -381,11 +381,7 @@ sift_test_dsm_register(PG_FUNCTION_ARGS)
 {
 	bool		found;
 
-#if PG_VERSION_NUM >= 190000
-	GetNamedDSMSegment(text_to_cstring(PG_GETARG_TEXT_PP(0)), PG_GETARG_INT64(1), dsm_test_init, &found, NULL);
-#else
-	GetNamedDSMSegment(text_to_cstring(PG_GETARG_TEXT_PP(0)), PG_GETARG_INT64(1), dsm_test_init, &found);
-#endif
+	sift_get_named_dsm_segment(text_to_cstring(PG_GETARG_TEXT_PP(0)), PG_GETARG_INT64(1), dsm_test_init, &found);
 	PG_RETURN_VOID();
 }
 

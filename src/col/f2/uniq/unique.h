@@ -14,7 +14,6 @@
 #include "col/f2/uniq/shm.h"
 
 /* ERROR (0A000) for a key column the leaf cannot look up by equality exactly: the key of a unique index is an integer, boolean, date, timestamp, numeric, uuid, text or varchar column */
-extern void sift_f2_unique_check_keys(Relation index);
 
 /*
  * aminsert of a unique index with checkUnique other than UNIQUE_CHECK_NO: a duplicate of a live row, or of one a running transaction wrote, is 23505 (UNIQUE_CHECK_YES) or is reported by

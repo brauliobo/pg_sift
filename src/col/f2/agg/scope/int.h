@@ -33,7 +33,6 @@ typedef struct SiftScopeMonthWindow
 
 /* Quarter bucket helpers (rolled up from 3 monthly slices) */
 extern int32 sift_scope_quarter_of(int32 month_id);
-extern int64 sift_scope_quarter_start(int32 quarter_id);
 extern int64 sift_scope_quarter_end(int32 quarter_id);
 /* The value of the time bucket a row of the summary is in: its start as a date or a timestamp, an infinity for the bucket of the infinite rows */
 extern Datum sift_f2_scope_bucket_datum(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket);

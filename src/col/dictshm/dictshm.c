@@ -236,7 +236,7 @@ my_count(Dshm *s)
 }
 
 /* the reads that found a record, of all backends, since the table was made */
-uint64
+static uint64
 dshm_hits(Dshm *s)
 {
 	uint64		n = 0;

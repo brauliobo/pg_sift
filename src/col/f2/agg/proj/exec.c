@@ -333,7 +333,7 @@ fold_sources(const SiftAggProjCtx *c, const SiftAggProjSource *src, const SiftPr
 	return sift_proj_fold_finish(f);
 }
 
-bool
+static bool
 sift_agg_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, MemoryContext cx, SiftProjResult *out)
 {
 	SiftAggProjQuery q;

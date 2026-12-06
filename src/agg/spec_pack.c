@@ -76,6 +76,8 @@ pack_delimiters(const SiftAggSpec *s)
 	return delimiters;
 }
 
+static List *sift_agg_ext_pack(const SiftAggExt *x);
+
 List *
 sift_agg_spec_pack(const SiftAggSpec *s)
 {
@@ -132,6 +134,8 @@ sift_agg_spec_pack(const SiftAggSpec *s)
 	l = lappend(l, map != NULL ? makeConst(BYTEAOID, -1, InvalidOid, -1, PointerGetDatum(map), false, false) : NULL);
 	return lappend(l, desc_list(s->proj));
 }
+
+static SiftAggExt *sift_agg_ext_unpack(const List *l);
 
 SiftAggSpec *
 sift_agg_spec_unpack(const List *l, ParamListInfo params)
@@ -279,7 +283,7 @@ unpack_elem(const List *ints, int *at, SiftAggXElem *e)
 	}
 }
 
-List *
+static List *
 sift_agg_ext_pack(const SiftAggExt *x)
 {
 	List	   *ints;
@@ -448,7 +452,7 @@ sift_agg_spec_renames(const SiftAggSpec *spec)
 	return s.ext == NULL && s.jsonqual == NIL && s.jmembers == NIL && !OidIsValid(s.text_indexoid) && spec_cols(&s, plain_col, NULL);
 }
 
-SiftAggExt *
+static SiftAggExt *
 sift_agg_ext_unpack(const List *l)
 {
 	const List *ints;

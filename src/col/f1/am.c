@@ -253,11 +253,7 @@ conflict_root(Plan *plan, PlannedStmt *ps)
 static int
 stmt_result_count(PlannedStmt *ps)
 {
-#if PG_VERSION_NUM >= 190000
-	return bms_num_members(ps->resultRelationRelids);
-#else
-	return list_length(ps->resultRelations);
-#endif
+	return sift_result_rel_count(ps);
 }
 
 /* The tables it changes, then the roots of the partitions it changes without naming them; the number of the roots */
@@ -268,13 +264,7 @@ stmt_result_rels(PlannedStmt *ps, Oid *rels)
 	int			nroots = 0;
 	Oid			root = conflict_root(ps->planTree, ps);
 
-#if PG_VERSION_NUM >= 190000
-	for (int rti = -1; (rti = bms_next_member(ps->resultRelationRelids, rti)) >= 0;)
-		rels[n++] = rt_fetch(rti, ps->rtable)->relid;
-#else
-	foreach_int(rti, ps->resultRelations)
-		rels[n++] = rt_fetch(rti, ps->rtable)->relid;
-#endif
+	sift_result_rel_collect(ps, rels, n);
 	if (OidIsValid(root))
 		rels[n + nroots++] = root;
 	foreach_ptr(Plan, sub, ps->subplans)

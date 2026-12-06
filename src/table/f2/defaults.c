@@ -95,7 +95,7 @@ sift_tbl_f2_defaults_attach(Relation rel, SiftF2Store *store)
 	MemoryContextSwitchTo(old);
 }
 
-SiftSchemaDefaults *
+static SiftSchemaDefaults *
 sift_tbl_f2_part_defaults(Relation rel, const SiftPart *part)
 {
 	uint64		len;

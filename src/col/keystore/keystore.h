@@ -20,7 +20,6 @@
 #define SIFT_KEYSTORE_MAX_CODES		(UINT64CONST(1) << 30)	/* keys of one store: a code is 32 bits (all ones: no code) and the table of a view holds two slots for each */
 
 /* The store of the column of the table: found by its dependency on the table, else adopted by its name (a restored dump has no dependency), else made; the index depends on it */
-extern Oid	sift_keystore_ensure(Relation heap, Relation index, AttrNumber attno);
 /* Adds the store of the column of the table to the needs of an index, which sift_keystore_ensure_all ensures */
 extern List *sift_keystore_need(List *needs, Relation heap, AttrNumber attno);
 /* sift_keystore_ensure of each need once, in the order of the OIDs of the tables: two indexes that need the same stores lock their tables in one order, and do not deadlock */
@@ -30,7 +29,6 @@ extern Oid	sift_keystore_find(Relation heap, AttrNumber attno);
 /* Whether a relation is a scope key store */
 extern bool sift_keystore_is_store(Oid relid);
 /* Drops the stores of the table that no index depends on any more */
-extern void sift_keystore_drop_unused(Relation heap);
 /* The owner of the stores of the table follows the table's */
 extern void sift_keystore_follow_owner(Oid heapoid);
 /* The stores of a table take the names its name and schema give them */

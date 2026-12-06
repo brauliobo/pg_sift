@@ -39,7 +39,6 @@ typedef struct SiftColSegWriter SiftColSegWriter;
  * gives SIFT_COL_FORMAT_KINDS to a schema with shredded leaves when kinds_exact (every segment the rows come from keeps its kinds, sift_cseg_kinds_exact;
  * rows of a heap or a write buffer do), SIFT_COL_FORMAT_TAGS to the others. A merge that cannot say so passes false.
  */
-extern int sift_col_write_minor(const SiftColSchema *schema, int setting, bool kinds_exact);
 /* The writer holds its state in a context of its own, a child of parent, and measures it against budget bytes (sift_colw_full). schema must outlive the writer. */
 /* pol[ncols]: the compression policy of each leaf (NULL: plain FOR/PACK chunks), valid until sift_colw_finish; format: the column format minor written (sift_col_write_minor of the setting) */
 extern SiftColSegWriter *sift_colw_begin(SiftWriteTarget *wt, uint64 gen, const SiftColSchema *schema, const SiftCcPolicy *pol,
@@ -463,7 +462,6 @@ extern bool sift_cseg_gorder_compact(SiftColSegment *seg, int col);
 extern bool sift_cseg_gorder_ends(SiftColSegment *seg, int col, uint32 *entries, uint32 *values, uint32 *head, uint32 *vtotal);	/* a block of the ends only (minor 40), not a complete one */
 extern uint32 sift_cseg_gorder_chunk(SiftColSegment *seg, int col, uint32 c, int64 *key, uint64 *addr);
 extern void sift_cseg_gorder_fill(SiftColSegment *seg, int col, uint32 p, uint32 w, struct SiftCGOrdBuf *buf);	/* _head for the chunk that holds entry p, into buf */
-extern uint32 sift_cseg_gorder_head(SiftColSegment *seg, int col, uint32 c, uint32 w, int64 *key, uint64 *addr);	/* _chunk for the first w entries of the chunk only */
 extern int	sift_cseg_gorder_group(SiftColSegment *seg, int col);	/* the leaf the block is grouped by, -1 when it is not */
 extern void sift_cseg_gorder_range(SiftColSegment *seg, int col, int64 group, uint32 *vs, uint32 *ve, uint32 *ns, uint32 *ne);	/* the entries of a group (all of a block that is not grouped) */
 extern uint32 sift_cseg_gorder_ngroups(SiftColSegment *seg, int col);	/* the groups of a grouped block */
@@ -537,7 +535,6 @@ extern bool sift_cseg_dirty_any(SiftColSegment *seg, uint32 first, uint32 n);	/*
  * now (NULL when no unit has net pre-aggregates: nothing to write), sift_cseg_net_finish ends it for the stream, whose pages start at at; sift_cseg_net_pages is how many the segment's own sidecar takes and where it starts.
  */
 extern bool sift_cseg_net_has(SiftColSegment *seg, uint32 u, uint32 ndead);
-extern bool sift_cseg_net_stale(SiftColSegment *seg, uint32 u, uint32 ndead);
 extern bool sift_cseg_net_due(SiftColSegment *seg);
 extern uint32 sift_cseg_net_uncovered(SiftColSegment *seg);
 extern const uint8 *sift_cseg_net_blob(SiftColSegment *seg, uint32 u, int kind, uint32 *len);

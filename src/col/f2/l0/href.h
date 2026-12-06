@@ -81,7 +81,6 @@ extern void sift_l0_href_add(char *pg, const SiftL0HeapRef *refs, uint32 k);
 extern void sift_l0_href_seal(char *pg);
 
 /* Why the page is not a page of a heap-reference chain, NULL when it is: the open page by its structure (its checksum is 0), the sealed one by its checksum too */
-extern const char *sift_l0_href_verify(const char *pg);
 
 /* The full id of an inserter of a page written now */
 extern FullTransactionId sift_l0_href_fxid(TransactionId xid);

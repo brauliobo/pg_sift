@@ -43,7 +43,6 @@ typedef struct SiftAggWindowSpec
 extern PGDLLIMPORT const CustomScanMethods sift_agg_window_plan_methods;
 
 extern void sift_agg_window_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern Plan *sift_agg_window_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* A window with no PARTITION BY over parts not sorted by its order (agg/win/whole.c): do the rows it holds fit the memory of the sort, and what the sort costs */
 /* the first rows of each partition the engine reads: the K of a ROW_NUMBER <= K, 0 (all of them) for the other functions */
@@ -64,7 +63,6 @@ extern void sift_agg_window_finish_tlist(Plan *plan);
  * does not run it. The planner and the executor make the spec by this one function. params: the values of this execution, NULL when the plan is made (a parameter bound
  * is taken as 1 then).
  */
-extern bool sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, SiftAggWindowSpec *out);
 
 /* A spec that sorts partitions, once every column of the input is known (the surrogate columns of the sorted source follow them): the keys of the engine become the surrogates */
 extern void sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in);

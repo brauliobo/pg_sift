@@ -528,7 +528,7 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	}
 }
 
-Query *
+static Query *
 sift_agg_match_two_paths(const Query *q, const SiftScopeLeg legs[2], bool once, const char **why)
 {
 	*why = NULL;

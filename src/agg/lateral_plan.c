@@ -692,7 +692,7 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 	return dim;
 }
 
-bool
+static bool
 sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, bool unread, SiftAggLateralDim *out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);

@@ -73,7 +73,7 @@ int			sift_test_col_track_decided_gate = 0;
 #endif
 
 /* By the schema oid, not LookupFuncName: a qualified name asks for USAGE on the schema, which an owner of the table creating the index need not have. */
-Oid
+static Oid
 sift_col_track_lookup(const char *name, bool missing_ok)
 {
 	Oid			nsp = get_namespace_oid("sift", missing_ok);
@@ -655,7 +655,7 @@ sift_col_track_rechain(Oid relid)
 }
 
 /* The option is off: no trigger and no completeness */
-void
+static void
 sift_col_track_remove(Relation heap, Relation index)
 {
 	SiftTombLog *log = sift_col_log(index);

@@ -23,8 +23,6 @@ typedef struct SiftTierUri
 	char		path[480];		/* file: the absolute directory; s3 and r2: the key prefix without a leading or trailing slash, possibly empty */
 } SiftTierUri;
 
-extern SiftTierStatus sift_tier_uri_parse(const char *uri, SiftTierUri *u, SiftTierErr *err);
-
 /* An object name the backends accept: the alphabet of a location, no "..", no leading or doubled slash, at most 160 bytes */
 extern bool sift_tier_key_ok(const char *key);
 

@@ -57,7 +57,6 @@ extern double *sift_agg_card_undecided(PlannerInfo *root, RelOptInfo *rel, const
 extern double sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const List *group_exprs, double rows);
 
 /* agg/cost/cost.c: the rows of a relation from the statistics of its index (when trusted), the groups of its keys, and the cost of the aggregate scan */
-extern void sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel);
 extern double sift_agg_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec);
 /* range_join.c: the selectivity of each join clause `col <@ range` of rel against a list of constant ranges, from the statistics of the column */
 extern void sift_agg_range_join_rows(PlannerInfo *root, RelOptInfo *rel);

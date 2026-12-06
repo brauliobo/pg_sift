@@ -286,7 +286,7 @@ sift_epoch_of_part(const SiftPartDesc *p, const SiftCompactCut *cut, bool bounds
 	return true;
 }
 
-bool
+static bool
 sift_epoch_is_cold(const SiftCompactCut *cut, int64 epoch_id)
 {
 	if (cut->epoch_kind == SIFT_EPOCH_NONE)
@@ -391,7 +391,7 @@ sift_epoch_sink_init(SiftEpochSink *es, MemoryContext cx, uint64 slack)
 	es->slack = slack;
 }
 
-int
+static int
 sift_epoch_sink_find(const SiftEpochSink *es, int64 epoch_id)
 {
 	return ht_lookup(es->ht, es->ht_cap, (const char *) es->items, sizeof(SiftEpochSinkSlot),

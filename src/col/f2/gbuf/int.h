@@ -21,7 +21,6 @@ extern void sift_f2_gbuf_init_sliced(Relation rel, SiftF2GranuleBuf *gb, const b
 extern void f2_gbuf_register_invalidation(void);
 
 /* Drops the pins of the relation that nobody holds and marks the others stale; the address indexes of the relation, unless a visit reads one */
-extern void f2_gbuf_invalidate_pins(Oid relid);
 extern void f2_locate_invalidate(Oid relid);
 extern void f2_locate_forget(const RelFileLocator *locator);
 extern void f2_locate_invalidate_hits(uint32 hashvalue);

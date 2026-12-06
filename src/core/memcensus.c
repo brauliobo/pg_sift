@@ -25,12 +25,12 @@
 #include "miscadmin.h"
 #include "storage/ipc.h"
 #include "tcop/utility.h"
-#include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/timestamp.h"
 
 #include "core/sift.h"
+#include "core/test_guc.h"
 
 #define CENSUS_CTX		8
 #define CENSUS_QUERY	96
@@ -318,12 +318,14 @@ census_at_exit(int code, Datum arg)
 											  MyProcPid, dbname, statements, max_anon_kb, max_hwm_kb)));
 }
 
+static const SiftTestIntGuc memcensus_gucs[] = {
+	{"sift.test_memctx_census", "Test builds: log a SIFTMEM line for each top-level statement that grew memory by this many kB, and one at backend exit (-1: off).", &census_kb, -1, -1, INT_MAX, GUC_UNIT_KB},
+};
+
 void
 sift_memcensus_init(void)
 {
-	DefineCustomIntVariable("sift.test_memctx_census",
-							"Test builds: log a SIFTMEM line for each top-level statement that grew memory by this many kB, and one at backend exit (-1: off).",
-							NULL, &census_kb, -1, -1, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE | GUC_UNIT_KB, NULL, NULL, NULL);
+	SIFT_TEST_REG_INTS(memcensus_gucs);
 	prev_run = ExecutorRun_hook;
 	ExecutorRun_hook = census_run;
 	prev_utility = ProcessUtility_hook;

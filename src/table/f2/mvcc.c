@@ -165,7 +165,7 @@ dirty_dead(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionE
 		(entry != NULL && sift_tbl_f2_pending_dead(v, entry, tid));
 }
 
-bool
+static bool
 sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 manifest_ver, bool *retry)
 {
 	uint64		tid = sift_f2_gbuf_tids(gb)[row];

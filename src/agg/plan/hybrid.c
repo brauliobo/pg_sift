@@ -87,7 +87,7 @@ reads_map_members(const AggPlan *p)
 	return map;
 }
 
-bool
+static bool
 sift_agg_members_again(const AggPlan *p, bool ok)
 {
 	return p->members && (reads_map_members(p) || (!ok && p->ops->jsonb->int_casts)) && !p->ops->jsonb->exact_values &&

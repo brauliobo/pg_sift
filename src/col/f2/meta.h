@@ -119,7 +119,6 @@ StaticAssertDecl(sizeof(SiftColMetaPageData) + sizeof(SiftMetaInlineHeader) + SI
 extern SiftShmIndexMeta sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m);
 
 /* The checks of the open (core/meta.h) plus those of the anchors: ERROR for a format of another major, SIFT_CORRUPT for a damaged page */
-extern const SiftColMetaPageData *sift_col_meta_validate(Relation rel, Page page, bool for_write);
 
 /* Block 0 read and checked, locked in the mode (BUFFER_LOCK_SHARE or _EXCLUSIVE) */
 extern Buffer sift_col_meta_lock(Relation rel, int lockmode);

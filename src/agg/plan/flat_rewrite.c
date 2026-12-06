@@ -700,13 +700,13 @@ decorrelate_level(Query *q)
 {
 	Decor		d = {.q = q};
 
+	List	  **ge;
+
 	if (!q->hasSubLinks || q->jointree->fromlist == NIL || q->groupingSets != NIL || q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
 		return false;
-#if PG_VERSION_NUM >= 180000
-	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind == RTE_GROUP)
-			rte->groupexprs = (List *) decor_at(&d, (Node *) rte->groupexprs, true);
-#endif
+	ge = sift_agg_group_exprs(q);
+	if (ge != NULL)
+		*ge = (List *) decor_at(&d, (Node *) *ge, true);
 	foreach_node(TargetEntry, te, q->targetList)
 		if (get_sortgroupref_clause_noerr(te->ressortgroupref, q->groupClause) != NULL)
 			te->expr = (Expr *) decor_at(&d, (Node *) te->expr, true);
@@ -823,11 +823,12 @@ decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List
 		q->jointree->quals = add_nulling_relids(q->jointree->quals, l, nulled);
 		q->havingQual = add_nulling_relids(q->havingQual, l, nulled);
 		jrte->joinaliasvars = (List *) add_nulling_relids((Node *) jrte->joinaliasvars, l, nulled);
-#if PG_VERSION_NUM >= 180000
-		foreach_node(RangeTblEntry, rte, q->rtable)
-			if (rte->rtekind == RTE_GROUP)
-				rte->groupexprs = (List *) add_nulling_relids((Node *) rte->groupexprs, l, nulled);
-#endif
+		{
+			List	  **ge = sift_agg_group_exprs(q);
+
+			if (ge != NULL)
+				*ge = (List *) add_nulling_relids((Node *) *ge, l, nulled);
+		}
 		j->jointype = jrte->jointype = JOIN_LEFT;
 	}
 	if (ok && any_nonnull)
@@ -840,11 +841,12 @@ decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List
 		q->havingQual = wrap_lateral_mutator(q->havingQual, &wc);
 		if (jrte != NULL)
 			jrte->joinaliasvars = (List *) wrap_lateral_mutator((Node *) jrte->joinaliasvars, &wc);
-#if PG_VERSION_NUM >= 180000
-		foreach_node(RangeTblEntry, rte, q->rtable)
-			if (rte->rtekind == RTE_GROUP)
-				rte->groupexprs = (List *) wrap_lateral_mutator((Node *) rte->groupexprs, &wc);
-#endif
+		{
+			List	  **ge = sift_agg_group_exprs(q);
+
+			if (ge != NULL)
+				*ge = (List *) wrap_lateral_mutator((Node *) *ge, &wc);
+		}
 	}
 	j->quals = (Node *) make_ands_explicit(group_by_ties(g, rt_fetch(lrti, q->rtable), lrti, eqs, rest, true));
 }

@@ -20,7 +20,6 @@
 StaticAssertDecl(SIFT_F2_ROW_2PC_LOCK_BLKNO > 0xFFFFF803U && SIFT_F2_ROW_2PC_LOCK_BLKNO < 0xFFFFFC00U, "the 2PC row lock block is between the F2 locks and the compaction locks");
 
 /* The tuple lock for the row of the packed address in the mode, taken for the transaction that prepares, and the page lock of the relation that says there is one */
-extern void sift_lock_2pc_hold(Oid dbid, Oid relid, uint64 tid, LockTupleMode mode, bool first_of_relation);
 
 struct SiftTouched;
 

@@ -6,7 +6,7 @@
 #include "miscadmin.h"
 #include "storage/lock.h"
 #include "core/visibility/visibility.h"
-#include "utils/guc.h"
+#include "core/test_guc.h"
 
 #include "agg/test_gucs.h"
 
@@ -36,20 +36,20 @@ sift_agg_test_item_gate(void)
 	sift_test_hold(test_item_gate);
 }
 
+static const SiftTestBoolGuc agg_bool_gucs[] = {
+	{"sift.test_agg_wait", "Testing: a top-N scan waits, once its source is open and before it reads a unit, and an aggregate scan before it offers a part, for the advisory lock (20983, 1) to be free.", &test_agg_wait},
+};
+
+static const SiftTestIntGuc agg_int_gucs[] = {
+	{"sift.test_item_gate", "Testing: the participants of a parallel aggregate wait for the advisory lock of this number before each item (0 = none).", &test_item_gate},
+	{"sift.test_agg_par_min_rows", "Testing: rows below which an aggregate scan takes no workers (0 = the workers the settings allow, whatever they save).", &sift_agg_par_min_rows, 80000},
+	{"sift.test_search_chunk_sbs", "Testing: superblocks of a chunk of a search scan.", &sift_search_chunk_sbs, 32, 1, 1024},
+};
+
 void
 sift_agg_define_test_gucs(void)
 {
-	DefineCustomIntVariable("sift.test_item_gate",
-							"Testing: the participants of a parallel aggregate wait for the advisory lock of this number before each item (0 = none).",
-							NULL, &test_item_gate, 0, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_agg_par_min_rows",
-							"Testing: rows below which an aggregate scan takes no workers (0 = the workers the settings allow, whatever they save).",
-							NULL, &sift_agg_par_min_rows, 80000, 0, INT_MAX, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomBoolVariable("sift.test_agg_wait",
-							 "Testing: a top-N scan waits, once its source is open and before it reads a unit, and an aggregate scan before it offers a part, for the advisory lock (20983, 1) to be free.",
-							 NULL, &test_agg_wait, false, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
-	DefineCustomIntVariable("sift.test_search_chunk_sbs",
-							"Testing: superblocks of a chunk of a search scan.",
-							NULL, &sift_search_chunk_sbs, 32, 1, 1024, PGC_USERSET, GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+	SIFT_TEST_REG_BOOLS(agg_bool_gucs);
+	SIFT_TEST_REG_INTS(agg_int_gucs);
 }
 #endif

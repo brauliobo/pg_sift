@@ -9,30 +9,9 @@
 
 #include "storage/dsm.h"
 #include "storage/lwlock.h"
-
-#if PG_VERSION_NUM >= 190000
-#define SIFT_DSM_INIT_ARGS		void *ptr, void *arg
-#define SIFT_DSM_INIT_CALL(init, ptr)	(init) ((ptr), NULL)
-#else
-#define SIFT_DSM_INIT_ARGS		void *ptr
-#define SIFT_DSM_INIT_CALL(init, ptr)	(init) (ptr)
-#endif
+#include "core/compat.h"
 
 typedef void (*SiftDsmInit) (SIFT_DSM_INIT_ARGS);
-
-/* A tranche of LWLocks: 19 names it when it is made and registers nothing, 17 and 18 register the name in every backend that uses a lock of it */
-#if PG_VERSION_NUM >= 190000
-#define sift_tranche_new(name)					LWLockNewTrancheId(name)
-#define sift_tranche_register(tranche, name)	((void) 0)
-#else
-static inline int
-sift_tranche_new(const char *name pg_attribute_unused())
-{
-	return LWLockNewTrancheId();
-}
-
-#define sift_tranche_register(tranche, name)	LWLockRegisterTranche((tranche), (name))
-#endif
 
 /* A named LWLock tranche allocated once per postmaster in shared memory and registered in this backend */
 extern int	sift_tranche_shared(const char *name);

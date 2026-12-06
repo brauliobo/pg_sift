@@ -91,7 +91,7 @@ col_datum(const AggGen *gen, const AggGenAgg *ga, int c, SiftVec *const *argvec,
 	return vec_datum(&(AggGenArg) {.typid = col->typid}, col->scale, argvec[col->vec], r, isnull);
 }
 
-void
+static void
 agg_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls)
 {
 	for (int k = 0; k < ga->nargs; k++)

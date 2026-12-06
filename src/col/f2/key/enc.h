@@ -81,7 +81,6 @@ extern uint32 sift_key_enc_tuple(const SiftKeySpec *s, const SiftKeyVal *vals, i
 extern int	sift_key_val_cmp(const SiftKeyCol *c, const SiftKeyVal *a, const SiftKeyVal *b);
 
 /* The tag bytes: a NULL of the column and a value of it */
-extern uint8 sift_key_null_tag(const SiftKeyCol *c);
 #define SIFT_KEY_VALUE_TAG		0x01
 
 #endif							/* SIFT_KEY_ENC_H */

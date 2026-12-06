@@ -320,6 +320,8 @@ sift_kll_merge(SiftKll *dst, const SiftKll *src)
 	compress(dst);
 }
 
+static bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
+
 bool
 sift_kll_merge_wire(SiftKll *dst, const uint8 *blob, uint32 len)
 {
@@ -477,13 +479,13 @@ crc_with_hole(const uint8 *p, uint32 len, uint32 hdr, uint32 crc_off)
 	return ~crc_update(crc, p + hdr, len - hdr);
 }
 
-uint32
+static uint32
 sift_kll_wire_size(const SiftKll *s)
 {
 	return SIFT_KLL_WIRE_HDR + sift_align8(2 * s->nlevels) + 8 * sift_kll_size(s);
 }
 
-uint32
+static uint32
 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap)
 {
 	uint32		len = sift_kll_wire_size(s),
@@ -604,7 +606,7 @@ levels_sorted_within(const WireHdr *h)
 	return true;
 }
 
-bool
+static bool
 sift_kll_check(const uint8 *blob, uint32 len)
 {
 	WireHdr		h;
@@ -612,7 +614,7 @@ sift_kll_check(const uint8 *blob, uint32 len)
 	return wire_parse(blob, len, &h) && levels_sorted_within(&h);
 }
 
-bool
+static bool
 sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt)
 {
 	WireHdr		h;
@@ -723,7 +725,7 @@ sift_kll_sec_check(const uint8 *sec, uint32 len)
 	return expect == len;
 }
 
-uint32
+static uint32
 sift_kll_sec_entries(const uint8 *sec)
 {
 	return (uint32) get_le(sec + 6, 2);

@@ -42,7 +42,7 @@ sift_col_meta_shm(const Relation rel, const SiftColMetaPageData *m)
 	};
 }
 
-const SiftColMetaPageData *
+static const SiftColMetaPageData *
 sift_col_meta_validate(Relation rel, Page page, bool for_write)
 {
 	const SiftColMetaPageData *m;

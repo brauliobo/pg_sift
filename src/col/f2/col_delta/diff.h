@@ -23,10 +23,8 @@ typedef struct SiftF2AttDesc
 } SiftF2AttDesc;
 
 /* The two varlena values are the same bytes: two TOAST pointers by the pointer (nothing is detoasted), two inline values by their bytes; one in the table's toast and one inline are not */
-extern bool sift_datum_fast_equal(Datum a, Datum b);
 
 /* The two values of the attribute are the same bytes, a NULL being the same as a NULL only */
-extern bool sift_f2_att_equal(const SiftF2AttDesc *att, Datum oldv, bool oldnull, Datum newv, bool newnull);
 
 /* The attributes (bit i: attribute i) whose value differs; at most 64 */
 extern uint64 sift_f2_att_diff(const SiftF2AttDesc *atts, int natts, const Datum *oldv, const bool *oldnull, const Datum *newv, const bool *newnull);
@@ -62,7 +60,6 @@ extern void sift_f2_leaf_diff(const SiftCellKind *kinds, const int16 *parent, co
 							  SiftF2LeafDiff *out);
 
 /* A cell the same as another: the same null and tag, and for a value the same integer, float bits or string bytes; a cell with a payload is the same only as one with the same payload */
-extern bool sift_f2_cell_same(SiftCellKind kind, const SiftCell *a, const SiftCell *b);
 
 /* ---- admission (spec 49 4.2) ---- */
 

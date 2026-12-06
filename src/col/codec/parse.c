@@ -14,7 +14,7 @@ cc_alloc(MemoryContext cx, size_t n)
 	return cx != NULL ? MemoryContextAlloc(cx, n) : sift_alloc(n);
 }
 
-void *
+static void *
 cc_alloc0(MemoryContext cx, size_t n)
 {
 	return cx != NULL ? MemoryContextAllocZero(cx, n) : sift_alloc0(n);

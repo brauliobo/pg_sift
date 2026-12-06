@@ -82,8 +82,6 @@ extern void sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *col
 									const uint16 *sort_cols, const uint8 *sort_flags, int nsort,
 									const SiftColPromo *promos, int npromo, const SiftPartColIdentity *col_ids,
 									int ncol_ids, bool has_defaults, uint32 defaults_stamp);
-extern void sift_zone_of_values(SiftZone *z, const SiftColIn *col, int nv);
-extern void sift_part_put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt);
 extern void sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi);
 
 struct SiftColStatsBuilder;

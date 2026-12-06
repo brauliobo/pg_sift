@@ -317,7 +317,7 @@ close_cursors(SiftF2Pull *p)
 }
 
 /* a value a vector cannot hold (an exception of a chunk): the consumer reads the rows of the granule from the heap, as it does those of a slab */
-void
+static void
 sift_f2_pull_poison_granule(SiftF2Pull *p)
 {
 	memset(p->poison, 0xff, ((p->n + 63) / 64) * sizeof(uint64));
@@ -361,7 +361,7 @@ sift_f2_pull_no_layout(SiftF2Pull *p, int g)
 }
 
 /* a value a vector of a column cannot hold: the rows of the granule are the consumer's when it reads arrays, else the scan has no answer */
-void
+static void
 sift_f2_pull_unholdable(SiftF2Pull *p)
 {
 	if (p->spec.ngroups == 0)
@@ -371,7 +371,7 @@ sift_f2_pull_unholdable(SiftF2Pull *p)
 }
 
 /* the `->>` text of a boolean of a bool leaf */
-SiftStrView
+static SiftStrView
 sift_f2_pull_bool_text(int64 b)
 {
 	return b != 0 ? sift_vstr_make("true", 4) : sift_vstr_make("false", 5);
@@ -904,7 +904,7 @@ fill_elems(SiftF2Pull *p, int g, uint16 off, uint16 cnt)
 	es->doc_valid = gr->doc_valid + off / 64;
 }
 
-bool
+static bool
 sift_f2_pull_holds_payload(uint8 tag)
 {
 	return tag >= SIFT_COLTAG_STRING && tag <= SIFT_COLTAG_ARRAY;

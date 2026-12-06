@@ -24,7 +24,7 @@ cmp_reloc_start(const void *a, const void *b, void *arg)
 	return pg_cmp_u32(old[*(const int *) a].start, old[*(const int *) b].start);
 }
 
-void
+static void
 sift_reloc_map_init(SiftRelocMap *m, const SiftExtent *old, const SiftExtent *fresh, int n)
 {
 	*m = (SiftRelocMap) {.n = n,.old = old,.fresh = fresh,.by_start = palloc(Max(n, 1) * sizeof(int))};
@@ -33,7 +33,7 @@ sift_reloc_map_init(SiftRelocMap *m, const SiftExtent *old, const SiftExtent *fr
 	qsort_arg(m->by_start, n, sizeof(int), cmp_reloc_start, (void *) old);
 }
 
-void
+static void
 sift_reloc_map_free(SiftRelocMap *m)
 {
 	pfree(m->by_start);

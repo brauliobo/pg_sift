@@ -81,7 +81,7 @@ sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, bool is_str, SiftK
 	return true;
 }
 
-bool
+static bool
 sift_agg_preagg_dist_ref_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int d, int b, bool is_str)
 {
 	const SiftPreaggDistRef *ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);

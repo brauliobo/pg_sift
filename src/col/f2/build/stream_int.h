@@ -175,7 +175,6 @@ extern void sift_stream_flush_granule(SiftPartStreamWriter *w);
 /* stream_finish.c */
 extern void sift_stream_emit_page(SiftPartStreamWriter *w, const char *payload, uint32 used, bool finishing, uint64 remaining_pages);
 extern void sift_stream_write_bytes(SiftPartStreamWriter *w, const void *data, uint64 len, bool finishing, uint64 tail_pages);
-extern void sift_stream_pad8(SiftPartStreamWriter *w, bool finishing, uint64 tail_pages);
 extern void sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g);
 
 /* stream_aux.c */

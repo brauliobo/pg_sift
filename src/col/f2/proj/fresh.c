@@ -18,7 +18,7 @@ dv_gen_of(const SiftPartDesc *d)
 	return d->dv_blk == InvalidBlockNumber ? 0 : d->dv_gen;
 }
 
-bool
+static bool
 sift_proj_part_projectable(const SiftPartDesc *base)
 {
 	if (base->flags & (SIFT_PART_FLAG_SCOPE | SIFT_PART_FLAG_PACKED_SLOT))

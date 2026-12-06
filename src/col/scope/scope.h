@@ -200,9 +200,6 @@ extern bool sift_scope_stale(SiftScopeStale *st, const struct SiftColSegment *se
 extern bool sift_scope_floor_stale(SiftScopeStale *st);
 /* What the reads paid for the changed pairs of the index and half of the refresh price: the rule of `stale scope` is paid >= half */
 extern void sift_scope_refresh_balance(SiftScopeStale *st, uint64 *paid, double *half);
-/* ... and the half alone, from a directory the caller read */
-struct SiftDirSnapshot;
-extern double sift_scope_refresh_half(Relation index, const struct SiftDirSnapshot *dir);
 extern void sift_scope_stale_end(SiftScopeStale *st);
 
 /*
@@ -616,7 +613,6 @@ extern void sift_scope_read_rows(SiftScopeRead *rd);
 /* lazy: the read stops after the journal (the changed members, the write buffers and what the patch is expected to cost): the caller decides whether the pairs are worth asking for, and asks (sift_scope_read_pairs) */
 extern SiftScopeRead *sift_scope_read(Relation heap, Relation index, Snapshot snap, const char *key_name, SiftKeyMap *km, const int64 *keys, int nkeys, bool once,
 									   const int *leaves, int nleaves, uint32 max_changed, bool lazy);
-extern void sift_scope_read_pairs(SiftScopeRead *rd);
 /*
  * What the reads of the server paid, on top of the filled read, for the pairs changed since the floor of scope ord (col/f1/scope/paid.c), in the instructions of the prices of this file. The sum is in the metapage
  * of the index (SiftMetaPageData.scope_paid: logged, so a restart or a crash keeps it, and a standby replays it), zero again in the switch that moves the floor; the epoch is the floor a read

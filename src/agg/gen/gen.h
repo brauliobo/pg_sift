@@ -170,6 +170,5 @@ extern void agg_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final);
 extern void agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls);
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 extern void agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc);
-extern void agg_gen_args_of(AggGen *gen, AggGenAgg *ga, SiftVec *const *argvec, uint16 r, Datum *args, bool *nulls);
 
 #endif							/* SIFT_AGG_GEN_GEN_H */

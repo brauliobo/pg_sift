@@ -70,9 +70,6 @@ extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
 /* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
 extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
 extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid);
-/* the same with a key that an expression of the dimension computes */
-extern bool sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid);
-extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
 /*
  * An inner dimension keyed on the element of the lateral relation and on other columns is keyed on those alone, its keys of the element conditions of the join: PostgreSQL may join it
@@ -89,13 +86,11 @@ extern double sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinSha
 /* How many times more rows than PostgreSQL prices a probe of the fact for the keys of a small inner or semi dimension on one column of the fact own (sift_agg_skew_charge), the most of them */
 extern double sift_agg_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows);
 /* The pairs of the join that its conditions no key says are tested on, of which PostgreSQL counts probes rows: those are what the conditions keep */
-extern double sift_agg_join_key_pairs(PlannerInfo *root, const SiftAggJoinShape *sh, double probes);
 
 /* The lookups inside the nullable side of the LEFT JOIN of the element match no row for a pair without one, and no condition but their keys joins them there */
 extern bool sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh);
 
 /* what reading the dimension with path into the table of the lookup costs, and crossing it with every fact row when it has no key */
-extern Cost sift_agg_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path);
 
 /* What the lookups cost: they probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
 extern Cost sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup);

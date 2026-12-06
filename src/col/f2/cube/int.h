@@ -185,7 +185,6 @@ extern bool sift_topk_truncated(const SiftTopKHeap *h);
 extern void sift_topk_read(const char *slot, uint32 n, bool wide, SiftScopeNewest *out);
 /* The set entries of the ring, compact or wide, newest first, and no more bytes; returns the entries */
 extern uint32 sift_topk_write(const SiftTopKHeap *h, bool wide, StringInfo out);
-extern uint32 sift_topk_entry_size(bool wide);
 /* The rings of b break ties of time in order, which its caller owns and extends as it adds parts */
 extern void sift_scope_build_ring_order(SiftScopeBuild *b, const SiftTopKOrder *order);
 
@@ -360,7 +359,6 @@ extern void sift_homes_init(SiftHomeSet *s, MemoryContext mcxt);
 /* Reads the runs of granule gidx (a granule of one entity and one key is its own run, read from its zones; else the source is called in the context caller) */
 extern void sift_homes_runs(SiftHomeSet *s, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, MemoryContext caller);
 /* Notes the homes of the runs in hand for the route */
-extern void sift_homes_keep(SiftHomeSet *s);
 /*
  * How the entities of the runs in hand fit the key ord of the pair map, the one their rows are stored under (UINT32_MAX: that key is not in the
  * pair map). A mapping edit moves an entity without moving its rows, so the stored key does not say who owns a granule any more:
@@ -380,7 +378,6 @@ extern void sift_ent_route_write_pairs(SiftScopeWrite *out, const SiftScopePairM
 extern bool sift_ent_route_check(const SiftScopeSection *s);
 /* The route of an object of earlier parts and the route of the parts added since: the homes of both for every entity, up to max_part_gen */
 extern void sift_ent_route_merge(const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen, StringInfo out);
-extern void sift_ent_route_merge_stream(SiftScopeWrite *out, const SiftScopeSection *a, const SiftScopeSection *b, uint64 max_part_gen);
 
 /* The refs of a level-1 node as bytes: the granule index (delta, zigzag) and the slice number + 1, varints */
 extern void sift_put_refs(StringInfo out, const SiftScopeGranRef *refs, uint32 n);
@@ -496,7 +493,6 @@ extern uint32 sift_mheap_top(const SiftMaxHeap *h);
 /* a split-block Bloom filter: blocks of 32 bytes, 10 bits a member */
 extern uint32 sift_bloom_blocks(uint32 members);
 extern void sift_bloom_add(char *bits, uint32 nblocks, int64 member);
-extern bool sift_bloom_block_has(const char *block, int64 member);
 
 /* Writes a level-2 block into blk (the cubes of the key, then the month directory) and sets the offsets of root; the block is its own run of bytes, offsets from its start */
 extern uint32 sift_scope_topk_write(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs, uint32 nrings, bool wide);
@@ -529,7 +525,6 @@ extern void sift_sdict_write_stream(SiftScopeWrite *out, const SiftScopeDict *d,
 /* dayblock.c */
 extern void sift_dayblock_pack_month(uint32 key_ord, int32 month_id, const SiftScopeDayTable *dt, uint32 start, uint32 nentries,
 									 SiftScopeWrite *out, uint64 base, SiftScopeDayBlockEntry *entry);
-extern void sift_sday_write_cube(const SiftScopeDayTable *t, uint32 idx, StringInfo out);
 extern void sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const SiftScopeDayTable *days);
 extern bool sift_day_time_ok(int64 ts);
 extern bool sift_dayblock_unpack_mask(const char *bytes, const SiftScopeDayBlockEntry *entry, uint32 want_mask,

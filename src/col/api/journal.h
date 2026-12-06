@@ -150,7 +150,6 @@ extern PGDLLIMPORT int sift_test_member_hash_bits;
 #endif
 /* A map with no store, for the values of a column that are known by their codes for the length of the map (the members of a scope) */
 extern SiftKeyMap *sift_keymap_transient(Relation rel, AttrNumber att);
-extern SiftKeyMap *sift_keymap_transient_of(Oid typid, Oid collation);
 extern uint32 sift_keymap_transient_n(const SiftKeyMap *m);
 /* Drops the transient codes of a reader's map: a new run of the statement names its values anew */
 extern void sift_keymap_forget(SiftKeyMap *m);
@@ -162,7 +161,6 @@ extern void sift_keymap_collect(SiftKeyMap *m, bool on);
 extern void sift_keymap_hold(SiftKeyMap *m);
 extern void sift_keymap_release(SiftKeyMap *m);
 extern bool sift_keymap_code(SiftKeyMap *m, Datum d, int64 *code);
-extern bool sift_keymap_code_bytes(SiftKeyMap *m, const char *s, uint32 len, int64 *code);
 /* The bytes of the value of a transient code (a map with no store), and the journal word of the value of any code */
 extern const char *sift_keymap_bytes(SiftKeyMap *m, int64 code, uint32 *len);
 extern uint64 sift_keymap_member_hash(SiftKeyMap *m, int64 code);

@@ -299,6 +299,8 @@ sift_hybrid_agg_par_initialize(HybridAggPar *par, ParallelContext *pcxt, void *c
 	par->have_total = false;
 }
 
+static void sift_hybrid_agg_par_end(HybridAggPar *par);
+
 void
 sift_hybrid_agg_par_reinitialize(HybridAggPar *par, ParallelContext *pcxt, void *chunk)
 {
@@ -415,7 +417,7 @@ sift_hybrid_agg_par_publish_hybrid(HybridAggPar *par, const SiftHybridStats *hs,
 		pg_atomic_fetch_add_u64(&par->hdr->workers_ran, 1);
 }
 
-void
+static void
 sift_hybrid_agg_par_end(HybridAggPar *par)
 {
 	if (par == NULL)

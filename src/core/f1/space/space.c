@@ -250,7 +250,7 @@ stamp_shrink(SiftMetaPageData *meta, void *arg)
 	return true;
 }
 
-void
+static void
 sift_maint_note_shrink(Relation rel, SiftShrinkBlock why, bool shrunk)
 {
 	ShrinkNote	n = {why, shrunk ? GetCurrentTimestamp() : 0};

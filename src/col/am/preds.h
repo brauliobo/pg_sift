@@ -66,8 +66,6 @@ extern int	xtime_bound(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v);
 extern int	sift_like_longest_run(const char *pat, int len, char *best);
 /* The literal prefix of a LIKE pattern into buf: its bytes up to its first % or _ (a backslash escapes), how many, and in *rest where the first wildcard is (len: none); -1 for a pattern that ends in a
  * backslash and for any pattern in an encoding where a wildcard byte can be part of a character */
-extern int	sift_like_prefix(const char *pat, int len, char *buf, int *rest);
-extern void like_pred(ColKeys *k, SiftColPred *p, SiftColValue *v, bool starts_with, bool infix);
 
 /*
  * The share of the rows of the table a scan of the index clauses of path hands over: a LIKE that its leaf tests by the literal prefix of the pattern alone, or by its longest literal run on an index that

@@ -118,9 +118,6 @@ extern bool sift_scope_ctree_open(Relation rel, const SiftPart *part, SiftScopeM
 /* Every byte of the summary read from its pages: each sub-chunk decompressed and checked against its checksum, the hot header against its own */
 extern void sift_scope_ctree_verify(Relation rel, const SiftPart *part);
 
-extern void sift_ctree_close(void *reader);
-extern void sift_ctree_set_rel(void *reader, void *rel);
-
 /* Plane transposition helper shared with pack.c */
 typedef struct ScopePlaneSpan
 {

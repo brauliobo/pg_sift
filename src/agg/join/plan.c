@@ -106,7 +106,7 @@ same_probe(const Node *a, const Node *b)
 	return equal(a, b);
 }
 
-bool
+static bool
 sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe)
 {
 	for (int k = 0; k < d->nkeys; k++)
@@ -124,7 +124,7 @@ sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var 
 	return true;
 }
 
-bool
+static bool
 sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid)
 {
 	return sift_agg_join_add_key_expr_mode(d, probe, key, kexpr, opno, inputcollid, false);
@@ -935,7 +935,7 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 	}
 }
 
-void
+static void
 sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut)
 {
 	const JoinStmt js = {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut};

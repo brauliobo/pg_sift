@@ -39,7 +39,6 @@ typedef struct SiftVexprAstCtx
 
 /* Compile-time helpers (ext_node.c) */
 extern const SiftStrView *vx_ext_str_const(MemoryContext keep, Datum val);
-extern const SiftStrView *vx_ext_str_const_cstr(MemoryContext keep, const char *s);
 extern SiftVexprNode *vx_ext_op_node(SiftVexprAstCtx *ac, const OpExpr *op, const char *name);
 extern SiftVexprNode *vx_ext_func_node(SiftVexprAstCtx *ac, const FuncExpr *f, const char *name);
 
@@ -63,18 +62,12 @@ extern void vx_ext_load_str_const(SiftVec *d, const SiftStrView *sv, uint16 n);
 extern void vx_ext_arith_i16(int32 *o, const int32 *x, const int32 *y, int32 c, bool bk, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
 extern void vx_ext_arith_f32(double *o, const double *x, const double *y, double c, bool bk, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
 extern void vx_ext_num_arith(MemoryContext bcx, SiftVec *d, uint64 *buf, const SiftVec *a, const SiftVec *b, SiftVecOpCode code, const uint64 *chk, uint16 n, Fail *f);
-extern void vx_ext_drop_dead(SiftVec *d, uint64 *buf, const Fail *f, uint16 n);
 extern void vx_ext_cast_to_datum(MemoryContext bcx, SiftVec *d, const SiftVec *a, SiftVecType from, int scale_from, const uint64 *chk, uint16 n);
 extern void vx_ext_cmp_str(const SiftVec *a, const SiftVec *b, const SiftStrView *bc, bool bk, SiftCmpOp cmp, Oid collid, const uint64 *act, uint16 n, uint64 *true_out);
 extern void vx_ext_cmp_numeric(const SiftVec *a, const SiftVec *b, SiftCmpOp cmp, const uint64 *act, uint16 n, uint64 *true_out);
 extern void vx_ext_op_run(MemoryContext bcx, SiftVec *regs, bool *own, uint64 (*valid)[SIFT_VEC_WORDS], uint8 *bufs, uint8 *scratch, size_t reg_bytes, const SiftVecOp *op, const uint64 *act, uint16 n, uint64 *m_v, uint64 *m_k, Fail *f);
 extern bool vx_ext_unit_of(const char *s, int *unit);
 extern bool vx_ext_field_of(const char *s, int *field);
-extern void vx_ext_str_unary(MemoryContext bcx, SiftVec *d, const SiftVec *a, bool upper, Oid collid, const uint64 *chk, uint16 n, Fail *f);
-extern void vx_ext_str_substr(SiftVec *d, const SiftVec *a, const SiftVec *start, const SiftVec *cnt, bool has_cnt, const uint64 *chk, uint16 n, Fail *f);
-extern void vx_ext_str_concat(MemoryContext bcx, SiftVec *d, const SiftVec *a, const SiftVec *b, bool strict, const uint64 *act, uint16 n, Fail *f);
-extern void vx_ext_jsonb_text(MemoryContext bcx, SiftVec *d, const SiftVec *doc, const SiftVec *key, const uint64 *act, uint16 n, Fail *f);
-extern void vx_ext_str_match(MemoryContext bcx, const SiftVec *a, const SiftVexprPat *pat, uint16 flags, const uint64 *act, uint16 n, uint64 *true_out, uint64 *known_out, Fail *f);
 
 /* Shared collation check for UTF-8 ASCII casefold */
 extern bool vx_ext_collation_ascii_lower(Oid collid);

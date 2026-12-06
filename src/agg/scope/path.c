@@ -101,7 +101,7 @@ fold_cost(const ScopePlan *p, double rows, double groups)
  * and the pairs the planner expects, by which the node scales the price of the join for the members its keys have. A table has no router: its price is the share it keeps. The first
  * partition pays for the groups the node returns
  */
-void
+static void
 sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, double groups, bool first, Path *path, const Path *fallback, List **prices)
 {
 	Cost		open,
@@ -299,7 +299,7 @@ array_keys(const ScopePlan *p)
  * The groups of the summary: the keys of the pairs, or of the statement, times the groups of the time buckets over the facts the quals keep and the values of the dimension, which
  * the summary keeps no more of than SIFT_SCOPE_DIM_VALUES (an estimate of an expression of a document counts the documents)
  */
-double
+static double
 sift_agg_scope_summary_groups(const ScopePlan *p)
 {
 	double		keys = p->spec.by_key && p->spec.key_array ? array_keys(p) : 1.0,

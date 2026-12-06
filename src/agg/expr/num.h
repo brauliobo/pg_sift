@@ -45,7 +45,6 @@ extern void sift_vn_derive(const SiftAggDerive *d, SiftVec *const *cond, const S
  * same for count; with ELSE 0, sum(..) is sum(x) FILTER (WHERE c) except that it is 0, not NULL, for a group that has rows and none of them passes c (and NULL for no rows at all): the rewrite is
  * CASE WHEN count(*) = 0 THEN NULL ELSE coalesce(sum(x) FILTER (WHERE c), 0) END. The same tree gives the same copy, so that the plan can make it again (sift_agg_collapse_offset_sums).
  */
-extern Node *sift_vn_case_to_filter(Node *expr);
 
 /* sum(x) FILTER (WHERE c) or count(x) FILTER (WHERE c) as sum(CASE WHEN c THEN x END): the aggregate of the argument that a scan computes as an expression when it decides no filter; NULL for any other aggregate */
 extern Aggref *sift_vn_filter_to_case(const Aggref *a);

@@ -3,12 +3,10 @@
 #include <math.h>
 
 #include "nodes/pathnodes.h"
-#if PG_VERSION_NUM < 180000
-#include "optimizer/cost.h"
-#endif
 
 #include "agg/cost/card.h"
 #include "agg/star/cost.h"
+#include "core/compat.h"
 
 double
 sift_agg_star_spill_reads(const SiftStarShape *sh, double rows, double strings, double bytes, uint32 maxparts, double *passes)
@@ -33,13 +31,7 @@ sift_agg_star_spill_reads(const SiftStarShape *sh, double rows, double strings, 
 static Cost
 dim_reread_cost(const Path *child)
 {
-	Cost		cost = sift_agg_dim_cost(child);
-
-#if PG_VERSION_NUM < 180000
-	if (cost >= disable_cost)
-		cost -= floor(cost / disable_cost) * disable_cost;
-#endif
-	return cost;
+	return sift_strip_disable_cost(sift_agg_dim_cost(child));
 }
 
 Cost

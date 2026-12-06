@@ -37,7 +37,6 @@ sift_check_full(const SiftCheck *ck)
 }
 
 /* The materialized result of a call of sift.check's walker (fcinfo of a function RETURNS TABLE(index, segment, problem, detail)) */
-extern SiftCheck *sift_check_begin(FunctionCallInfo fcinfo, Oid relid, int max_problems);
 
 /* The verifier of an index or sift_table by its kind; ck NULL raises */
 extern void sift_check_relation(SiftCheck *ck, Oid relid, bool heapallindexed);

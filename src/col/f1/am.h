@@ -113,7 +113,6 @@ extern bool sift_colk_streams(bool *stream, SiftColSegment *const *seg, int n, c
 
 /* col/f1/widescan.c: the hooks of the column source for wide integers (two INT lanes): the pair test of a predicate, and the zone pruning of one */
 struct SiftColSegment;
-extern bool sift_colw_is_wide_int(const SiftColDef *d);
 extern bool sift_colw_is_wide_pred(const SiftColDef *d, const SiftColPred *p);
 extern bool sift_colw_filter(const SiftColUnit *unit, const SiftColPred *p, SiftColSel *sel);
 extern void sift_colw_prune(struct SiftColSegment *seg, const SiftColPred *p, uint64 *keep);
@@ -130,7 +129,6 @@ extern void sift_col_merge_segments(Relation rel, const SiftColSchema *schema, c
 extern bool sift_col_mostly_dead(Relation rel, const SiftSegEntry *e);
 extern void sift_col_maint_after_seal(Relation index);
 extern bool sift_col_maint_make_room(Relation index);
-extern int	sift_col_maint_promote(Relation index, bool wait);
 /* A maintenance step counts at half the price of what the reads owe for it (the weighted formula): a step is asked for when the reads owe half of its cost */
 #define MAINT_HALF		0.5
 /* The rows whose delete or update every snapshot sees as committed are cleared in the segments and the write buffer and their tombstones dropped, without waiting for a VACUUM (maintenance lock free) */
@@ -145,7 +143,6 @@ extern void sift_col_reads_flush(Relation index);
 struct SiftColSource;
 extern void sift_col_scan_note(Relation index, const struct SiftColSource *src);
 extern bool sift_col_fold_tick(Relation index);
-extern bool sift_col_maint_merge_step(Relation index, bool wait);
 extern void sift_col_maint_worker_main(Datum main_arg);
 extern void sift_col_read_promote_worker_main(Datum main_arg);
 extern void sift_col_rollup_worker_main(Datum main_arg);

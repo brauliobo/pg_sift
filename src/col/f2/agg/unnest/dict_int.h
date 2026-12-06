@@ -83,9 +83,6 @@ udm_bit_at(const uint64 *m, uint32 i)
 	return m == NULL || ((m[i >> 6] >> (i & 63)) & 1);
 }
 
-extern void udm_copy_vec_cell(MemoryContext cx, SiftVecType t, int16 typlen, bool typbyval,
-							  void *dst_arr, uint32 dst_idx, const void *src_arr, uint32 src_idx);
-extern void udm_prepare_granule(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict);
 extern void udm_use_dict(UnRun *u, UnDictMap *dm, const SiftGranuleDict *dict);
 extern void udm_eval_expr_on_todo(MemoryContext dst_cx, SiftAggPgExpr *pg, SiftVecType vtype, int16 typlen, bool typbyval,
 								  const SiftStrView *dict_sv, uint32 dict_n, const uint32 *todo, uint32 ntodo,

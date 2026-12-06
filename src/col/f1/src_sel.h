@@ -40,7 +40,6 @@ extern void sift_srcsel_read(SiftSrcSel *a, const SiftColUnit *cu, int col, Sift
  * The values the column cannot hold are flagged in buf->ovf (an error without it).
  */
 /* A dictionary of the engine as the source's: the strings in place, or (a read that stayed in the segment) fetched by code and loaded whole on demand */
-extern SiftSrcDict sift_srcsel_src_dict(const SiftColDict *d);
 /* The caller's buffers of one leaf: room for cap values of any vector type, their null flags and overflow bits */
 typedef struct SiftSrcLeafBuf
 {
@@ -61,18 +60,9 @@ extern void sift_srcsel_live(SiftSrcSel *a, const SiftColUnit *cu, uint64 *bits)
 extern bool sift_srcsel_vet_needed(const SiftColUnit *cu);
 extern void sift_srcsel_vet(SiftSrcSel *a, SiftColSource *src, const SiftColUnit *cu, uint64 *bits);
 
-/* op restricts the rows (bits, in the executor's numbering) in the unit as stored */
-typedef void (*SiftSrcSelOp) (const SiftColUnit *cu, SiftColSel *sel, void *arg);
-extern void sift_srcsel_stored(SiftSrcSel *a, SiftColSource *src, const SiftColUnit *cu, uint64 *bits, SiftSrcSelOp op, void *arg);
-
 /* Does any of the first nrow bits stand */
 extern bool sift_srcsel_rows_left(const uint64 *bits, uint32 nrow);
 
-/*
- * The value-overflow error: a row of the scan's snapshot has a value its source cannot store and the plan did not know of it. The plans of the
- * table are invalid from now on, so the statement run again is planned with the leaf flagged (the normal plan, or a source that reads the row again).
- */
-extern void sift_srcsel_overflow_error(Oid heapoid);
 /*
  * The JSON types of the values of a leaf that holds those of one type and sets the others aside: typid is the leaf's SQL type, col its leaf in the unit cu.
  * The rows of bits whose type is not in `types` (SIFT_SRC_JT_*) are cleared; false when a segment written before the JSON types of its leaves were complete

@@ -181,7 +181,7 @@ referenced_blocks(Relation index, const SiftDirSnapshot *snap, SiftExtentVisit v
 	return m.set;
 }
 
-Bitmapset *
+static Bitmapset *
 sift_store_referenced_blocks(Relation index, const SiftDirSnapshot *snap)
 {
 	return referenced_blocks(index, snap, NULL, NULL);

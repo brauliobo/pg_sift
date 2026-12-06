@@ -83,7 +83,7 @@ sift_l0_href_seal(char *pg)
 	sift_page_seal(pg);
 }
 
-const char *
+static const char *
 sift_l0_href_verify(const char *pg)
 {
 	const SiftL0SlabPageData *sl = (const SiftL0SlabPageData *) SiftPageGetData(pg);

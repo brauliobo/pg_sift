@@ -27,7 +27,7 @@ DIR_FILES = {
 COMMON_ROOTS = ("core/", "col/", "table/")
 DISPATCH = {
     "col/am/am.c", "col/am/rel.c", "col/am/sql_dispatch.c", "col/am/track.c",
-    "col/am/conn_route.c", "col/am/options.c", "col/am/options_read.c",
+    "col/am/conn_route.c", "col/am/options.c", "col/am/options_read.c", "col/am/options_test.c",
     "table/am.c", "core/meta_peek.c", "core/handler.c", "core/handler_test.c", "core/limits.c",
 }
 BANNED_ZONES = {

@@ -111,7 +111,6 @@ typedef struct SiftConnTags
 	uint8		map[(SIFT_TOMB_TAG_MAX + 8) / 8];	/* the tags of the keys: bit tag */
 } SiftConnTags;
 /* The tag of a scope key (1..SIFT_TOMB_TAG_MAX) */
-extern uint16 sift_conn_key_tag(int64 key);
 /* The tags of the keys of the column att (a text, varchar or uuid column: km, the map of the key codes); NULL for too many keys (they would tag most records: the read takes them all) */
 extern SiftConnTags *sift_conn_tags(AttrNumber att, const int64 *keys, uint32 nkeys, SiftKeyMap *km);
 /* Tags of no key yet: fill(tags, arg) adds them (sift_conn_tags_add) when a record of a tag is first looked at */
@@ -183,7 +182,6 @@ extern bool sift_conn_keyset_has_one(const SiftConnKeySet *set, int64 k);
 /* Calls f(arg, k, k2) for every visible row of rel whose integer column key (and column key2, InvalidAttrNumber: none, k2 is 0) is not NULL; the keys of a parent table and the pairs of a scope relation. pred_index: a btree of rel that holds both columns, whose entries are the rows (a partial one: those of its predicate), read as an index only scan; InvalidOid: every row, read from the heap */
 extern bool sift_conn_slot_word(TupleTableSlot *slot, AttrNumber att, int64 *w);
 typedef void (*SiftConnKeyFn) (void *arg, int64 k, int64 k2);
-extern void sift_conn_scan_keys(Relation rel, Oid pred_index, AttrNumber key, AttrNumber key2, Snapshot snap, SiftConnKeyFn f, void *arg);
 /* ... with km1 and km2 the maps of the columns key and key2 (NULL: an integer column): the values of a mapped column are handed to f as its codes */
 extern void sift_conn_scan_pairs(Relation rel, Oid pred_index, AttrNumber key, SiftKeyMap *km1, AttrNumber key2, SiftKeyMap *km2, Snapshot snap, SiftConnKeyFn f, void *arg);
 

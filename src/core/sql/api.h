@@ -49,7 +49,6 @@ extern bool sift_api_am_by_oid(Oid amoid, SiftApiAm *am);
 extern void sift_api_check_desc(TupleDesc desc, const Oid *types, int nmin, int ncols);
 
 /* numeric of hundredths ("12.34" for 1234), the value of a numeric(n, 2) column; the share and the ratio round half up; the whole must not be 0 */
-extern Datum sift_api_numeric2(int64 hundredths);
 extern Datum sift_api_percent(uint64 part, uint64 whole);
 extern Datum sift_api_ratio(uint64 num, uint64 den);
 

@@ -138,7 +138,6 @@ typedef struct SiftPacerSnapshot
 } SiftPacerSnapshot;
 
 extern void sift_pacer_snapshot(SiftPacerSnapshot *out);
-extern void sift_pacer_snapshot_db(Oid db, SiftPacerSnapshot *out);
 
 /* The ring a paced worker reads and writes through, NULL for any other process */
 extern PGDLLIMPORT BufferAccessStrategy sift_maint_ring;

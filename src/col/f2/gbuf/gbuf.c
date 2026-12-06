@@ -177,7 +177,7 @@ pin_invalidate_entry(PinEntry *e)
 		e->pin->stale = true;
 }
 
-void
+static void
 f2_gbuf_invalidate_pins(Oid relid)
 {
 	if (pins.by_key == NULL)

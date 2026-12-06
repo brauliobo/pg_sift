@@ -68,7 +68,6 @@ extern const char *sift_col_track_deaf(Relation heap);
 extern bool sift_col_track_awaits_update(void);
 extern void sift_col_track_init(void);
 extern void sift_col_track_dropping(Oid relid);
-extern Oid sift_col_track_lookup(const char *name, bool missing_ok);
 extern Oid sift_col_track_function(bool missing_ok);
 typedef struct SiftColTrackEntry
 {
@@ -97,7 +96,6 @@ extern void sift_col_track_install(Relation heap, Relation index, bool concurren
 extern void sift_col_drain_writers(Oid relid, LOCKMODE mode);
 extern Oid sift_col_swap_origin(Relation heap, Relation index, bool triggered);
 extern bool sift_col_swap_witness(Relation heap, Relation index, uint32 witness[2]);
-extern void sift_col_track_remove(Relation heap, Relation index);
 extern void sift_col_track_rechain(Oid relid);
 extern void sift_col_track_reconcile(Relation index);
 extern void sift_col_f1_track_reconcile(Relation index);
@@ -180,7 +178,6 @@ extern bool sift_col_paths_unresolved(Relation index);
 extern bool sift_f2_auto_key_order(Relation heap, Relation index);
 extern bool sift_col_options_key_cut_auto(Relation index);
 /* a column name that looks rewritten often (a timestamp of the last change, a counter, a version): an UPDATE of it is not a HOT update while the index covers it (col/f1/build/build.c) */
-extern bool sift_col_volatile_name(const char *name);
 #define SIFT_COL_AUTO_ADD_PCT	40		/* a merge of every segment adds a key list to a column the cube holds in fewer of the units than this; the report drops one it holds in SIFT_COL_AUTO_KEEP_PCT or more, so a column that sits between is not added and dropped in turn */
 extern bool sift_col_redecide_busy(Relation index);
 extern void sift_col_auto_redecide(Relation index);
@@ -239,7 +236,6 @@ extern void sift_col_validate_rollup_dims(const char *value);
 extern void sift_col_validate_rollup_leaves(const char *value);
 extern void sift_col_validate_rollup_columns(const char *value);
 extern void sift_col_validate_calendar_columns(const char *value);
-extern void sift_col_validate_key_columns(const char *value);
 extern void sift_col_validate_order_array_columns(const char *value);
 extern void sift_col_validate_order_layout(const char *value);
 extern void sift_col_validate_order_array_group(const char *value);

@@ -485,13 +485,13 @@ ctree_read(void *arg, uint64 off, uint64 len, void *out)
 	}
 }
 
-void
+static void
 sift_ctree_close(void *arg)
 {
 	(void) arg;
 }
 
-void
+static void
 sift_ctree_set_rel(void *arg, void *rel)
 {
 	ScopeChunkReader *r = arg;

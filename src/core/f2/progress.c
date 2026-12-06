@@ -110,6 +110,8 @@ file_bytes(Relation rel)
 	return (uint64) RelationGetNumberOfBlocks(rel) * BLCKSZ;
 }
 
+static SiftF2Census sift_f2_census(Relation rel, bool deep);
+
 void
 sift_f2_say_build(Relation heap, Relation index, TimestampTz start, uint64 rows, SiftF2Choices choices)
 {
@@ -178,7 +180,7 @@ tally_codecs(Relation rel, const SiftPart *part, SiftF2Codecs *c)
 	}
 }
 
-SiftF2Census
+static SiftF2Census
 sift_f2_census(Relation rel, bool deep)
 {
 	SiftF2Census c = {0};

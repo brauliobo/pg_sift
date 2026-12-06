@@ -241,7 +241,5 @@ typedef struct SiftF1Elems SiftF1Elems;
 extern SiftF1Elems *sift_f1_elems_new(MemoryContext cx, const SiftF1ElemSpec *spec, const SiftSrcLayout *lay);
 /* the unit the next batches are of, whose rows of live (in cx, until the next unit) the JSON types of its leaf of the lengths may say have no array */
 extern void sift_f1_elems_unit(SiftF1Elems *e, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit *unit, const uint64 *live, MemoryContext cx);
-extern const SiftF1ElemBatch *sift_f1_elems_batch(SiftF1Elems *e, const SiftSrcVec *group, const SiftSrcVec *const *child, const uint32 *ords, int n, const uint64 *mask,
-												  MemoryContext cx);
 
 #endif							/* SIFT_COL_F1_STORE_OPS_H */

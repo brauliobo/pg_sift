@@ -313,7 +313,7 @@ input_of(TwoPlan *t, Expr *e)
 }
 
 /* an expression the node computes over a cell: columns of the FROM item, no aggregate, sub-plan, parameter of another node or volatile function */
-bool
+static bool
 sift_two_cell_expr(TwoPlan *t, Node *e)
 {
 	e = sift_two_phvs(e, t);

@@ -392,7 +392,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 
 /* The planner offers the order of the key columns of an index only when its scan gives it (sift_f2_native_order_matches): the opclasses tell the planner every index of sift_col has one */
 static void
-ord_withhold_unmatched(RelOptInfo *rel)
+ord_withhold_unmatched(PlannerInfo *root pg_attribute_unused(), Oid relid pg_attribute_unused(), RelOptInfo *rel)
 {
 	const SiftCatalog *cat = sift_catalog();
 
@@ -419,12 +419,6 @@ strip_relabel(const Node *n)
 		n = (const Node *) ((const RelabelType *) n)->arg;
 	return n;
 }
-
-#if PG_VERSION_NUM >= 180000
-#define ROWCMP(rc)	((int) (rc)->cmptype)
-#else
-#define ROWCMP(rc)	((int) (rc)->rctype)
-#endif
 
 /* The executor compares the members of a row by the comparison function of the family of the column: the operator and that function are both in it */
 static bool
@@ -456,7 +450,7 @@ rowcompare_clause(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 	RowCompareExpr *index_rc;
 	int			i = 0;
 
-	if (rinfo->security_level != 0 || !IsA(rc, RowCompareExpr) || ROWCMP(rc) == ROWCMP_EQ || list_length(rc->largs) > Min(ix->nkeycolumns, SIFT_BOUND_COMPS))
+	if (rinfo->security_level != 0 || !IsA(rc, RowCompareExpr) || ROWCMP_KIND(rc) == ROWCMP_EQ || list_length(rc->largs) > Min(ix->nkeycolumns, SIFT_BOUND_COMPS))
 		return NULL;
 	forthree(l, rc->largs, r, rc->rargs, o, rc->opnos)
 	{
@@ -554,42 +548,12 @@ sift_f2_native_order_matches(Relation index)
 	return true;
 }
 
-#if PG_VERSION_NUM < 190000
-static get_relation_info_hook_type prev_info_hook;
-
-static void
-ord_get_relation_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
-{
-	if (prev_info_hook)
-		prev_info_hook(root, relid, inhparent, rel);
-	ord_withhold_unmatched(rel);
-}
+SIFT_REL_INFO_HOOK(ord_plan, ord_withhold_unmatched)
 
 void
 sift_f2_ord_plan_init(void)
 {
-	prev_info_hook = get_relation_info_hook;
-	get_relation_info_hook = ord_get_relation_info;
+	ord_plan_install();
 	prev_pathlist_hook = set_rel_pathlist_hook;
 	set_rel_pathlist_hook = ord_pathlist;
 }
-#else
-static build_simple_rel_hook_type prev_simple_rel_hook;
-
-static void
-ord_build_simple_rel(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
-{
-	if (prev_simple_rel_hook)
-		prev_simple_rel_hook(root, rel, rte);
-	ord_withhold_unmatched(rel);
-}
-
-void
-sift_f2_ord_plan_init(void)
-{
-	prev_simple_rel_hook = build_simple_rel_hook;
-	build_simple_rel_hook = ord_build_simple_rel;
-	prev_pathlist_hook = set_rel_pathlist_hook;
-	set_rel_pathlist_hook = ord_pathlist;
-}
-#endif

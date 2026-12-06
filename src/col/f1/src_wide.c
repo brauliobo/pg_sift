@@ -24,7 +24,7 @@ key_hash(const uint64 *k)
 	return (uint32) (sift_fold64(h, h >> 31) >> 32);
 }
 
-void
+static void
 sift_srcwide_rows_room(SiftSrcWide *w, uint32 n)
 {
 	if (w->cap >= n)
@@ -220,7 +220,7 @@ text_numeric(const char *txt, uint8 *out)
 }
 
 /* the numeric of row i of an image or a 128-bit lane leaf (a NaN when nan) in b */
-uint32
+static uint32
 sift_srcwide_numeric_entry(SiftSrcWide *w, const SiftColDef *def, const SiftColVec *lanes, uint32 i, bool nan, uint8 *b)
 {
 	char		txt[SIFT_COL_W128_TEXT];

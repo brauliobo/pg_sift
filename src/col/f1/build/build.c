@@ -79,7 +79,7 @@ peak_say(Size now)
 	pfree(buf.data);
 }
 
-void
+static void
 sift_colb_peak_begin(void)
 {
 	static TimestampTz statement;

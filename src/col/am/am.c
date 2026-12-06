@@ -31,7 +31,7 @@ sift_col_ops_of_major(uint16 major)
 	return format_ops[major];
 }
 
-const SiftColFormatOps *
+static const SiftColFormatOps *
 sift_col_ops_for_build(void)
 {
 	return sift_col_ops_of_major(sift_new_relation_format_major());

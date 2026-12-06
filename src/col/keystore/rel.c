@@ -301,7 +301,7 @@ index_depends_on(Oid index, Oid store)
 	return found;
 }
 
-Oid
+static Oid
 sift_keystore_ensure(Relation heap, Relation index, AttrNumber attno)
 {
 	const char *col = get_attname(RelationGetRelid(heap), attno, false);
@@ -419,7 +419,7 @@ unused_visit(Oid store, void *arg)
 	return false;
 }
 
-void
+static void
 sift_keystore_drop_unused(Relation heap)
 {
 	List	   *unused = NIL;

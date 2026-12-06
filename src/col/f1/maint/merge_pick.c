@@ -490,7 +490,7 @@ pick_overlays(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot 
 	return n > 0 || np == 0 ? n : pick_key_run(pol, entries + nhead, part[np - 1].first + part[np - 1].n - nhead, sel);
 }
 
-int
+static int
 maint_merge_fanin(int nparticipants)
 {
 	return (int) Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, 1) * 2 / 5 / MERGE_PER_INPUT_BYTES, 2), MERGE_MAX_FANIN);

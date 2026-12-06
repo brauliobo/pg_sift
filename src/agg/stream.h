@@ -63,26 +63,18 @@ typedef struct SiftAggStreamSpec
 extern PGDLLIMPORT const CustomScanMethods sift_agg_stream_plan_methods;
 
 extern void sift_agg_stream_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
-extern Plan *sift_agg_stream_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
 /* The spec of the plan's private list (the oid of the source, rti, the source is a sift_table; scan tlist; key Vars; Aggref nodes; HAVING; WHERE clauses), its columns added to in; false when the engine does not run it */
-extern bool sift_agg_stream_spec(const List *priv, SiftAggInput *in, SiftAggStreamSpec *out);
 
 /* The result j of a group as the Datum of its PostgreSQL type; false: it is NULL (sum, min and max of no value) */
-extern bool sift_agg_stream_datum(const SiftAggStreamSpec *spec, int j, const SiftStreamGroup *g, Datum *out);
 
 /* The key i of a group as the Datum of its type */
-extern Datum sift_agg_stream_key_datum(const SiftAggStreamSpec *spec, int i, const SiftStreamGroup *g);
 
 /* The FILTER clauses of the spec compiled for the run (params: its values), into out[spec->nfilters]; false when the machine does not run one */
-extern bool sift_agg_stream_filters(MemoryContext cxt, const SiftAggStreamSpec *spec, ParamListInfo params, SiftAggInput *in, SiftAggVexpr *out);
 
 /* The engine over the source (which gives the rows that pass the WHERE clauses, sorted by the keys): every group goes to emit */
 typedef struct SiftAggStreamRun SiftAggStreamRun;
 
 /* The engine over src in the memory context cx: the groups come out by step, one batch of the input at a time, as final (emit), false once the input is out */
-extern SiftAggStreamRun *sift_agg_stream_open(MemoryContext cx, SiftAggSource *src, const SiftAggStreamSpec *spec, const SiftAggVexpr *filters, void (*emit) (void *, const SiftStreamGroup *), void *emit_arg);
-extern bool sift_agg_stream_step(SiftAggStreamRun *r);
-extern void sift_agg_stream_close(SiftAggStreamRun *r);
 
 #endif							/* SIFT_AGG_STREAM_H */

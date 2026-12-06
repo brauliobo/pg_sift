@@ -101,7 +101,7 @@ view_wbuf_at(Size dir_len)
 	return MAXALIGN(offsetof(TblView, data) + dir_len);
 }
 
-Size
+static Size
 sift_f1_tbl_view_size(void *impl)
 {
 	SiftF1Tbl  *t = impl;
@@ -109,7 +109,7 @@ sift_f1_tbl_view_size(void *impl)
 	return view_wbuf_at(sift_dir_bytes(t->dir)) + t->nwbuf * sizeof(SiftTblSeg);
 }
 
-void
+static void
 sift_f1_tbl_view_export(void *impl, void *buf)
 {
 	SiftF1Tbl  *t = impl;
@@ -154,7 +154,7 @@ tbl_load_state(SiftF1Tbl *t, SiftTblRel *st, const TblView *view)
 	t->ss = (SiftTblScanState) {.st = st,.wbuf = t->wbuf,.nwbuf = t->nwbuf,.vers = t->vers,.snapshot = t->snapshot};
 }
 
-void
+static void
 sift_f1_tbl_init(SiftF1Tbl *t, Relation heap, Snapshot snapshot, MemoryContext mcxt, const void *view)
 {
 	MemoryContext old = MemoryContextSwitchTo(mcxt);
@@ -205,7 +205,7 @@ sift_f1_tbl_init(SiftF1Tbl *t, Relation heap, Snapshot snapshot, MemoryContext m
 	SIFT_COL_OPEN_GATE();
 }
 
-void
+static void
 sift_f1_tbl_close(void *impl)
 {
 	SiftF1Tbl  *t = impl;
@@ -225,13 +225,13 @@ tbl_pruned(void *impl, SiftAggGranCounts *out)
 	out->pruned_zone += t->sel.units_skipped;
 }
 
-const SiftSrcLayout *
+static const SiftSrcLayout *
 sift_f1_tbl_source_layout(const void *impl)
 {
 	return ((const SiftF1Tbl *) impl)->lay;
 }
 
-uint32
+static uint32
 sift_f1_tbl_nsb(void *impl)
 {
 	return sift_col_heap_sbs(((SiftF1Tbl *) impl)->part[0].src);
@@ -334,7 +334,7 @@ begin_window(SiftF1Tbl *t, uint32 sb_lo)
 	t->last = -1;
 }
 
-void
+static void
 sift_f1_tbl_begin(void *impl, uint32 sb_lo, uint32 sb_hi, const SiftSrcPrune *prune, int nprune)
 {
 	SiftF1Tbl  *t = impl;
@@ -346,7 +346,7 @@ sift_f1_tbl_begin(void *impl, uint32 sb_lo, uint32 sb_hi, const SiftSrcPrune *pr
 }
 
 /* The units of the sources in ascending superblock: each source holds its head, and the one returned last advances on the next call; a range is read a window at a time */
-bool
+static bool
 sift_f1_tbl_next(void *impl, SiftSrcUnit *unit)
 {
 	SiftF1Tbl  *t = impl;
@@ -382,14 +382,14 @@ sift_f1_tbl_next(void *impl, SiftSrcUnit *unit)
 }
 
 
-void
+static void
 sift_f1_tbl_select(void *impl, const SiftFilter *keep)
 {
 	((SiftF1Tbl *) impl)->sel.keep = keep;
 }
 
 
-void
+static void
 sift_f1_tbl_live(void *impl, const SiftSrcUnit *unit, uint64 *bits)
 {
 	TblPart    *p = unit->priv;
@@ -397,7 +397,7 @@ sift_f1_tbl_live(void *impl, const SiftSrcUnit *unit, uint64 *bits)
 	sift_srcsel_live(&((SiftF1Tbl *) impl)->sel, &p->unit, bits);
 }
 
-void
+static void
 sift_f1_tbl_vet(void *impl, const SiftSrcUnit *unit, uint64 *bits)
 {
 	TblPart    *p = unit->priv;
@@ -405,7 +405,7 @@ sift_f1_tbl_vet(void *impl, const SiftSrcUnit *unit, uint64 *bits)
 	sift_srcsel_vet(&((SiftF1Tbl *) impl)->sel, p->src, &p->unit, bits);
 }
 
-bool
+static bool
 sift_f1_tbl_vet_needed(void *impl, const SiftSrcUnit *unit)
 {
 	TblPart    *p = unit->priv;
@@ -416,7 +416,7 @@ sift_f1_tbl_vet_needed(void *impl, const SiftSrcUnit *unit)
 
 /* ---- ordered top-N (docs/COL-SEARCH.md): the rows of a unit in the numbering of the executor are the idx-th rows of the unit as stored when a match set compacted it ---- */
 
-void
+static void
 sift_f1_tbl_tids(void *impl, const SiftSrcUnit *unit, const uint32 *rows, int n, ItemPointerData *tids)
 {
 	uint32	   *ords = sift_srcsel_ords(&((SiftF1Tbl *) impl)->sel, rows, n);

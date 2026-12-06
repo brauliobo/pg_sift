@@ -126,7 +126,7 @@ bucket_pred(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggPro
 	return true;
 }
 
-bool
+static bool
 sift_agg_proj_where_covers(const SiftProjSpec *p, const SiftAggProjQuery *q)
 {
 	for (int w = 0; w < p->nwhere; w++)
@@ -151,7 +151,7 @@ stated_by_where(const SiftProjSpec *p, const SiftAggProjPred *qp)
 	return false;
 }
 
-bool
+static bool
 sift_agg_proj_match_agg(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftProjRollup *map)
 {
 	if (p->kind != SIFT_PROJ_AGG || q->wants_rows || !sift_agg_proj_where_covers(p, q))
@@ -235,7 +235,7 @@ sift_agg_sort_use(const SiftProjSpec *order, const SiftAggProjQuery *q)
 	return use;
 }
 
-bool
+static bool
 sift_agg_proj_match_sort(const SiftProjSpec *p, const SiftProjColumns *cols, const SiftAggProjQuery *q, SiftAggSortUse *use)
 {
 	if (p->kind != SIFT_PROJ_SORT || !q->wants_rows || !sift_agg_proj_where_covers(p, q))

@@ -30,7 +30,7 @@ put_be(Emit *e, uint64 v, int bytes)
 		put(e, (uint8) (v >> (8 * i)));
 }
 
-uint8
+static uint8
 sift_key_null_tag(const SiftKeyCol *c)
 {
 	return (c->flags & SIFT_KEYCOL_NULLS_FIRST) ? 0x00 : 0x02;

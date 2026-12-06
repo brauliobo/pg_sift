@@ -135,7 +135,6 @@ extern Expr *sift_agg_json_text_qual(const SiftAggRel *rel, const OpExpr *op);
 extern bool sift_agg_json_text_unambiguous(const char *s);
 
 /* The clause of the quals of the element, and for each vector it reads the column of the element it is */
-extern bool sift_agg_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec);
 extern bool sift_agg_unnest_elem_clause_exec(MemoryContext cx, const List *quals, ParamListInfo params, EState *estate, bool allow_unbound,
 											 SiftClause *out, int *col, int *nvec);
 

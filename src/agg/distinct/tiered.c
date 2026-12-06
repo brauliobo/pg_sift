@@ -135,7 +135,7 @@ pool_free(SiftTieredSet *ts, uint32 cls, uint32 h)
 	p->free_head = h;
 }
 
-SiftTieredSet *
+static SiftTieredSet *
 sift_tiered_create(MemoryContext cx, uint64 budget_bytes)
 {
 	SiftTieredSet *ts = MemoryContextAllocZero(cx, sizeof(SiftTieredSet));
@@ -148,7 +148,7 @@ sift_tiered_create(MemoryContext cx, uint64 budget_bytes)
 	return ts;
 }
 
-void
+static void
 sift_tiered_set_budget(SiftTieredSet *ts, uint64 budget_bytes)
 {
 	ts->budget = budget_bytes;

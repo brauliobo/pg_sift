@@ -171,7 +171,7 @@ sift_granule_assemble_buf(SiftPartBuf *out, const SiftGranuleIn *in, const SiftP
 	return d;
 }
 
-SiftGranuleDesc
+static SiftGranuleDesc
 sift_granule_assemble(StringInfo out, const SiftGranuleIn *in, const StringInfoData *bodies, const SiftChunkRef *refs)
 {
 	int			nchunks = in->ncols + 1;

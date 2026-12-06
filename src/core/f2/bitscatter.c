@@ -25,7 +25,7 @@ last_mask(uint32 nrows)
 	return (nrows & 63) ? (UINT64CONST(1) << (nrows & 63)) - 1 : ~UINT64CONST(0);
 }
 
-void
+static void
 sift_bits_scatter_valid_scalar(uint64 *row_bits, const uint64 *dense_bits, const uint64 *valid_bits, uint32 nrows)
 {
 	uint32		nwords = (nrows + 63) >> 6,

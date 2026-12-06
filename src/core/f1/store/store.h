@@ -304,8 +304,6 @@ typedef struct SiftRelocMap
 	int		   *by_start;
 } SiftRelocMap;
 
-extern void sift_reloc_map_init(SiftRelocMap *m, const SiftExtent *old, const SiftExtent *fresh, int n);
-extern void sift_reloc_map_free(SiftRelocMap *m);
 extern BlockNumber sift_store_relocated_block(BlockNumber blk, const SiftRelocMap *map);
 
 /* Copy through a tracked SHARED target into exact free runs below limit, within budget; zero if they do not fit. Publish with sift_wt_publish. */
@@ -453,14 +451,12 @@ extern void sift_wt_expect(SiftWriteTarget *wt, uint64 bytes);
  * SHARED targets: makes the I/O charged to wt (a page written through it, and what sift_wt_charge adds for pages the caller reads)
  * sleep for every 16 pages as the pacer says for a step of tier (a SiftPacerTier, core/maint/pacer.h), like vacuum_cost_delay; a target that is not paced (the default) never sleeps.
  */
-extern void sift_wt_pace(SiftWriteTarget *wt, int tier);
 extern void sift_wt_charge(SiftWriteTarget *wt, uint64 pages);
 
 /*
  * SHARED targets: the page that would take the WAL this backend wrote since this call past kb_per_sec kilobytes per second waits (interruptibly)
  * before it is written, so a long merge cannot take the WAL of the foreground; 0 (the default) never waits.
  */
-extern void sift_wt_wal_rate(SiftWriteTarget *wt, int kb_per_sec);
 
 /*
  * SHARED targets: after an ERROR rolled the writing transaction back, gives every block the target
@@ -717,7 +713,6 @@ extern void sift_sr_point(SiftStreamReader *sr);
  * and directory themselves (allocates in CurrentMemoryContext). ERROR if a
  * block is referenced twice or lies past the high-water mark.
  */
-extern struct Bitmapset *sift_store_referenced_blocks(Relation index, const SiftDirSnapshot *snap);
 
 /* Every block of an immutable segment (header, streams, liveness run) as extents; palloc'd */
 extern SiftExtent *sift_store_immutable_extents(Relation index, const SiftSegEntry *s, int *nextents);

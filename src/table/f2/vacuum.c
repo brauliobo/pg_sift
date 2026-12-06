@@ -634,11 +634,7 @@ update_relstats(Relation rel, FullTransactionId oldest, const struct VacuumCutof
 				relallfrozen;
 
 	sift_tbl_vm_fractions(rel, nblocks, &relallvisible, &relallfrozen, &allvisfrac);
-#if PG_VERSION_NUM >= 180000
-	vac_update_relstats(rel, nblocks, live, relallvisible, relallfrozen, rel->rd_rel->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
-#else
-	vac_update_relstats(rel, nblocks, live, relallvisible, rel->rd_rel->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
-#endif
+	sift_vac_update_relstats(rel, nblocks, live, relallvisible, relallfrozen, rel->rd_rel->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
 	sift_pgstat_report_vacuum(rel, (PgStat_Counter) live, (PgStat_Counter) meta.total_dead, GetCurrentTimestamp());
 }
 
@@ -660,11 +656,7 @@ advance_frozenxid(Relation rel, FullTransactionId oldest, FullTransactionId hori
 	Form_pg_class form = rel->rd_rel;
 
 	store_oldest_active(rel, oldest, horizon);
-#if PG_VERSION_NUM >= 180000
-	vac_update_relstats(rel, form->relpages, form->reltuples, form->relallvisible, form->relallfrozen, form->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
-#else
-	vac_update_relstats(rel, form->relpages, form->reltuples, form->relallvisible, form->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
-#endif
+	sift_vac_update_relstats(rel, form->relpages, form->reltuples, form->relallvisible, form->relallfrozen, form->relhasindex, XidFromFullTransactionId(oldest), cutoffs->OldestMxact, &fz, &mz, false);
 }
 
 typedef struct Held

@@ -41,7 +41,6 @@
 #include "agg/unnest/test.h"
 #include "core/errctx.h"
 
-
 #define MONTH_BITS	12
 
 StaticAssertDecl(SIFT_AGG_XELEM_COLS <= SIFT_F2_PULL_MAX_CHILD, "an element column is a child leaf of the pull");
@@ -236,7 +235,6 @@ extern bool sift_f2_unnest_drop_failed(UnRun *u, int n);
 extern void sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r);
 /* run.c: the column of the batch that is the column c of the table (its month when month), added to those the pull decodes when it is not one of them */
 extern void sift_f2_unnest_grow_cols(UnRun *u);
-extern void sift_f2_unnest_grow_maps(UnRun *u);
 extern int	sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month);
 extern void sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row);
 /* member.c: the column of the batch that is the member c reads by a path, and its values on the rows the statement keeps */

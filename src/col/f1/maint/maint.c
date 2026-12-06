@@ -49,7 +49,7 @@ maint_pass_limit(void)
 	return (uint64) sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) * 16;
 }
 
-int
+static int
 maint_part_kb_for(uint64 bytes)
 {
 	int			kb = bytes > sift_vacuum_rewrite_cap() ? Min(sift_vacuum_rewrite_limit, INT_MAX / 1024) * 1024 : 0;
@@ -240,13 +240,13 @@ sift_col_maint_make_room(Relation index)
 	return sift_mops_make_room(&maint_col_ops, index);
 }
 
-int
+static int
 sift_col_maint_promote(Relation index, bool wait)
 {
 	return sift_mops_promote(&maint_col_ops, index, wait);
 }
 
-bool
+static bool
 sift_col_maint_merge_step(Relation index, bool wait)
 {
 	return sift_mops_merge_step(&maint_col_ops, index, wait);

@@ -390,7 +390,7 @@ exc_seek(SiftExcReader *er, uint32 row)
 	return &e[lo];
 }
 
-const char *
+static const char *
 sift_exc_reader_at(SiftExcReader *er, uint32 row, uint32 *len)
 {
 	const SiftVariantExcEntry *e = exc_seek(er, row);

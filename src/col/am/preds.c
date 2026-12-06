@@ -104,15 +104,9 @@ xtime_pair(Oid coltype, Oid argtype)
 static int64
 date_midnight(Oid totype, DateADT x)
 {
-#if PG_VERSION_NUM >= 190000
-	ErrorSaveContext esc = {T_ErrorSaveContext};
+	int			overflow = 0;
 
-	return totype == TIMESTAMPOID ? date2timestamp_safe(x, (Node *) &esc) : date2timestamptz_safe(x, (Node *) &esc);
-#else
-	int			overflow;
-
-	return totype == TIMESTAMPOID ? date2timestamp_opt_overflow(x, &overflow) : date2timestamptz_opt_overflow(x, &overflow);
-#endif
+	return totype == TIMESTAMPOID ? sift_date_to_ts(x, &overflow) : sift_date_to_tz(x, &overflow);
 }
 
 /* The bound of a constant between floor and floor + 1 (exact: at floor) as a bound of the integers: c < k is c < floor + 1, c <= k is c <= floor, c > k is c > floor, c >= k is c >= floor + 1 */
@@ -156,23 +150,12 @@ xtime_bound(Oid coltype, Oid argtype, Datum d, int *strat, int64 *v)
 	}
 	else if (argtype != DATEOID)
 	{
+		int			overflow = 0;
+
 		if (coltype == TIMESTAMPOID)
 			return 2;
-#if PG_VERSION_NUM >= 190000
-		{
-			ErrorSaveContext esc = {T_ErrorSaveContext};
-
-			*v = timestamp2timestamptz_safe(DatumGetTimestamp(d), (Node *) &esc);
-			return esc.error_occurred ? 2 : 1;
-		}
-#else
-		{
-			int			overflow = 0;
-
-			*v = timestamp2timestamptz_opt_overflow(DatumGetTimestamp(d), &overflow);
-			return overflow == 0 ? 1 : 2;
-		}
-#endif
+		*v = sift_ts_to_tz(DatumGetTimestamp(d), &overflow);
+		return overflow == 0 ? 1 : 2;
 	}
 	else
 	{
@@ -279,7 +262,7 @@ sift_like_longest_run(const char *pat, int len, char *best)
 	return n;
 }
 
-int
+static int
 sift_like_prefix(const char *pat, int len, char *buf, int *rest)
 {
 	int			n = 0,
@@ -310,7 +293,7 @@ like_prefix_exact(const char *pat, int len, int rest)
  * for any other pattern (the heap scan applies the pattern then). A pattern with no prefix, one that ends in a backslash (an error to LIKE) and, in an encoding where a wildcard byte can be part of a
  * character, any pattern: IS NOT NULL and a recheck.
  */
-void
+static void
 like_pred(ColKeys *k, SiftColPred *p, SiftColValue *v, bool starts_with, bool infix)
 {
 	const char *pat = v->v.s;

@@ -17,7 +17,7 @@
  * 1. The ring
  * ------------------------------------------------------------------------- */
 
-uint32
+static uint32
 sift_topk_entry_size(bool wide)
 {
 	return (uint32) (wide ? sizeof(SiftScopeTopKEntryWide) : sizeof(SiftScopeTopKEntry));

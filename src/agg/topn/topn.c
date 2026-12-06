@@ -409,6 +409,8 @@ compile_outputs(TopNPlan *p)
 }
 
 /* the tournament tests the WHERE on the rows of the granules it reads alone, PostgreSQL on every row it sorts or reads in the order of an index: a WHERE that may raise keeps its plan */
+static Plan *sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
+
 static bool
 compile_quals(TopNPlan *p)
 {
@@ -515,6 +517,8 @@ rows_total(const TopNPlan *p, double k, double page)
 	return sort.startup_cost + (sort.total_cost - sort.startup_cost) * Min(k, rows) / rows + (cpu_tuple_cost + (payload ? fetch : 0)) * page;
 }
 
+static List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);
+
 static void
 topn_add_path(TopNPlan *p)
 {
@@ -620,7 +624,7 @@ sift_agg_topn_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo
 	}
 }
 
-Plan *
+static Plan *
 sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	const SiftAggTopNSpec *spec = sift_agg_topn_spec_unpack(linitial(best->custom_private));
@@ -629,7 +633,7 @@ sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, Li
 	return sift_agg_plan_scan(root, best, tlist, &sift_agg_topn_plan_methods, spec->indexoid, (Node *) list_make3(spec->limit, spec->offset, lthird(best->custom_private)));
 }
 
-List *
+static List *
 sift_agg_topn_spec_pack(const SiftAggTopNSpec *s)
 {
 	List	   *l = list_make4_int((int) s->indexoid, (int) s->rti, s->nkeys, s->is_table);

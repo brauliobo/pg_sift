@@ -22,6 +22,5 @@ extern bool sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, 
 /*
  * Emits the scan keys of push for key k of xd on index into out[*n] (with at most in_max integers in an IN list); false when push produces no scan key.
  */
-extern bool sift_agg_star_emit_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, const SiftStarPush *push, Relation index, uint32 in_max, ScanKey out, int *n);
 
 #endif							/* SIFT_AGG_STAR_KEYS_H */

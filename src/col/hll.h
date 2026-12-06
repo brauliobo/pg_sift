@@ -27,7 +27,6 @@ typedef struct SiftHll
 } SiftHll;
 
 extern void sift_hll_init(SiftHll *h, MemoryContext cxt);
-extern void sift_hll_free(SiftHll *h);
 extern void sift_hll_add(SiftHll *h, uint64 hash);
 /* Merges a stored sketch (sift_hll_check passed) or another one into h */
 extern void sift_hll_merge_blob(SiftHll *h, const uint8 *blob);
@@ -39,10 +38,7 @@ extern bool sift_hll_encode(SiftHll *h, StringInfo out);
 /* Whether a stored blob is well formed: form, count, ascending registers, ranks within 1..SIFT_HLL_TOP_RANK, zero padding, the canonical choice of form */
 extern bool sift_hll_check(const uint8 *blob, uint32 len);
 /* The hash of a key of an integer leaf as PostgreSQL's extended hash of its type: int2, int4 and date hash as int4, int8 and the timestamps as int8 */
-extern uint64 sift_hll_hash_i32(int32 v);
-extern uint64 sift_hll_hash_i64(int64 v);
 /* The hash of the bytes of a text, varchar or uuid value (hashtextextended of a deterministic collation, uuid_hash_extended) */
-extern uint64 sift_hll_hash_bytes(const void *p, int len);
 
 /* The option hll_columns, resolved like order_columns: the leaves that keep a sketch in every unit */
 extern const char *sift_hll_spec_parse(const char *opt, const SiftColSchema *s, const char *const *names, bool *leaf);

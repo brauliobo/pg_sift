@@ -76,14 +76,11 @@ sift_cddir_page_hdr(const char *page)
 extern bool sift_cddir_entry_wanted(const SiftColDeltaDirEntry *e, const SiftColDeltaPrune *prune);
 
 /* The entry of a page of the chain the batch is for (blk) or that is on disk (the records read back) */
-extern SiftColDeltaDirEntry sift_cddir_entry_of_batch(BlockNumber blk, const SiftColDeltaBatch *b);
 extern SiftColDeltaDirEntry sift_cddir_entry_of_page(BlockNumber blk, const char *page);
 
 /* The entry made to hold what the batch adds to its page: never narrower */
 extern void sift_cddir_entry_widen(SiftColDeltaDirEntry *e, const SiftColDeltaBatch *b);
 
-extern void sift_cddir_page_init(Page page, uint64 gen, uint32 part_id, BlockNumber next_dir_blk, uint32 pages_before);
-extern bool sift_cddir_page_add(Page page, const SiftColDeltaDirEntry *e, FullTransactionId min_xid, FullTransactionId max_xid);
 extern void sift_cddir_page_widen_last(Page page, const SiftColDeltaBatch *b);
 extern const char *sift_cddir_page_check(const char *page);
 
@@ -102,7 +99,6 @@ extern const char *sift_cddir_chain_walk(const SiftColDeltaAnchor *anchor, const
 extern const char *sift_cddir_chain_entries(const SiftColDeltaAnchor *anchor, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry **entries, BlockNumber **dir_blks, int *ndir);
 
 /* The directory of the flat chain of n pages, the newest at head: its entries, oldest first */
-extern const char *sift_cddir_promote_entries(BlockNumber head, int n, const SiftColDeltaPageReader *reader, SiftColDeltaDirEntry *entries, FullTransactionId *min_xid, FullTransactionId *max_xid);
 
 /* The pages of a chain read through the buffers (f2_col_delta_io.c); snap_manifest_ver is the scan's, 0 for a writer or a vacuum */
 typedef struct SiftColDeltaDiskReader
@@ -131,8 +127,5 @@ extern SiftColDeltaWriter sift_col_delta_disk_writer(SiftColDeltaDiskChain *d);
 extern bool sift_col_delta_disk_append_in_place(SiftColDeltaDiskChain *d, const SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next);
 
 /* The directory pages on disk (generic WAL, the partition lock held) */
-extern BlockNumber sift_cddir_io_newest_data(Relation rel, uint32 part_id, BlockNumber dir_head);
-extern BlockNumber sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int npages);
-extern BlockNumber sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n);
 
 #endif							/* SIFT_TBL_F2_COL_DELTA_DIR_H */

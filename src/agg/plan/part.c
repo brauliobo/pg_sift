@@ -880,7 +880,7 @@ sift_agg_partition_cost(const AggPlan *p, double groups, Cost *startup, Cost *to
 	sum_leaves(p, leaf_agg_price, groups, startup, total);
 }
 
-void
+static void
 sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total)
 {
 	const SiftAggRelSource s = {.reloid = p->relid,.is_table = p->is_table,.ix = p->index};

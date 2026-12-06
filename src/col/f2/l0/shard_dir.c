@@ -23,7 +23,7 @@ page_init(char *pg)
 	ph->pd_lower = SIFT_PAGE_DATA_OFFSET;
 }
 
-void
+static void
 sift_l0_slab_format(char *pg, BlockNumber prev, uint16 chain_pages, uint32 chain_rows)
 {
 	SiftL0SlabPageData *sl = SIFT_L0_SL(pg);
@@ -46,7 +46,7 @@ page_free(const char *pg)
 	return ph->pd_upper - ph->pd_lower;
 }
 
-bool
+static bool
 sift_l0_slab_fits(const char *pg, uint32 bytes)
 {
 	return page_free(pg) >= bytes;
@@ -61,7 +61,7 @@ widen_xids(FullTransactionId *lo, FullTransactionId *hi, FullTransactionId xid)
 		*hi = xid;
 }
 
-void
+static void
 sift_l0_slab_add(char *pg, const SiftL0BatchHeader *rec)
 {
 	PageHeader	ph = (PageHeader) pg;
@@ -83,7 +83,7 @@ slab_seal(char *pg)
 	sift_page_seal(pg);
 }
 
-void
+static void
 sift_l0_pd_format(char *pg, BlockNumber prev, uint16 chain_pages)
 {
 	SiftPendDelPageData *pd = SIFT_L0_PD(pg);
@@ -96,13 +96,13 @@ sift_l0_pd_format(char *pg, BlockNumber prev, uint16 chain_pages)
 	pd->min_xid = pd->max_xid = InvalidFullTransactionId;
 }
 
-bool
+static bool
 sift_l0_pd_fits(const char *pg, uint32 ndels)
 {
 	return page_free(pg) >= ndels * sizeof(SiftL0GcDel);
 }
 
-void
+static void
 sift_l0_pd_add(char *pg, const SiftL0GcDel *dels, uint32 ndels)
 {
 	PageHeader	ph = (PageHeader) pg;

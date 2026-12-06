@@ -47,8 +47,6 @@ extern bool sift_agg_factor_constants(Query *q);
  */
 extern bool sift_agg_lateral_raising_ok(Query *q, Index rti, Bitmapset *raising);
 
-/* flat_rewrite.c, for agg/plan/lateral_inline.c: at most one row, and no effect but its rows: LIMIT 1 (not WITH TIES), no volatile function, no row lock, no data-modifying CTE */
-extern bool sift_agg_one_row_query(Query *sq);
 /* flat_rewrite.c, for agg/plan/invert.c: a query of one table whose rows only its WHERE and GROUP BY pick, whose WHERE cannot raise */
 extern bool sift_agg_one_table(const Query *s);
 /* the WHERE of s split into the equalities that tie it to the query a level up and the rest, which reads only its table */

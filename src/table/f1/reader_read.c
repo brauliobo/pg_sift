@@ -84,6 +84,8 @@ sift_f1_tbl_absent(Relation rel, const SiftSrcLayout *lay)
 }
 
 /* A column the segment was written before has the value the catalog gives rows that lack it (null, or the constant of ADD COLUMN .. DEFAULT) */
+static void sift_f1_tbl_wide_read(SiftF1Tbl *t, int leaf, const TblPart *p, const SiftColVec *v, size_t n, Datum dflt, bool dnull, SiftSrcVec *vec);
+
 static void
 read_absent(SiftF1Tbl *t, int leaf, size_t n, SiftSrcVec *vec)
 {
@@ -241,7 +243,7 @@ datum_image(Datum d, int16 typlen, uint32 *len)
  * The leaf of the n rows `v` holds (NULL: the rows of a column the segment lacks, all the default `dflt`) as codes into a dictionary of their images,
  * made in a context of its own that the next read of the leaf resets: the dictionary and codes are valid until then.
  */
-void
+static void
 sift_f1_tbl_wide_read(SiftF1Tbl *t, int leaf, const TblPart *p, const SiftColVec *v, size_t n, Datum dflt, bool dnull, SiftSrcVec *vec)
 {
 	const SiftSrcLeaf *l = &t->lay->leaf[leaf];

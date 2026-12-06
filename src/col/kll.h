@@ -72,13 +72,6 @@ extern uint32 sift_kll_size(const SiftKll *s);
 /* The least value whose share of the values (itself included) is at least p, the exact minimum for p = 0 and the exact maximum for p = 1; false for an empty sketch or a p outside [0, 1] */
 extern bool sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out);
 
-/* The stored form: its size, and its bytes in out (0 when cap is less); the encoding of equal sketches is equal */
-extern uint32 sift_kll_wire_size(const SiftKll *s);
-extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
-/* Whether the bytes are well formed: sizes, checksum, ranges, ascending levels, the weights adding up to n, the items within the bound of memory */
-extern bool sift_kll_check(const uint8 *blob, uint32 len);
-extern bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
-
 typedef struct SiftKllSecIn
 {
 	uint16		col;
@@ -91,7 +84,6 @@ extern uint8 *sift_kll_sec_build(const SiftKllSecIn *in, uint32 n, MemoryContext
 extern bool sift_kll_sec_check(const uint8 *sec, uint32 len);
 /* The stored sketch of (col, granule) of a checked section, and its value count */
 extern bool sift_kll_sec_find(const uint8 *sec, uint32 len, uint16 col, uint32 granule, const uint8 **blob, uint32 *bloblen, uint64 *n);
-extern uint32 sift_kll_sec_entries(const uint8 *sec);
 
 /* The option sketches = 'hll(a, b); kll(c, d(k=100))': the columns of its kll groups, by name (pointers into the option, not terminated) */
 typedef struct SiftKllSpecCol

@@ -873,7 +873,7 @@ agg_rinfos_may_raise(const List *rinfos)
 	return raises;
 }
 
-bool
+static bool
 agg_planned_clauses_may_raise(PlannerInfo *root, List *clauses)
 {
 	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root};

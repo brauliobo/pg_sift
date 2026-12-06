@@ -70,7 +70,6 @@ extern void sift_f2_say_build(Relation heap, Relation index, TimestampTz start, 
 /* ---- the file of an index ---- */
 
 /* The parts and granules of the relation, and with deep the codecs of the first granule of each of the first parts */
-extern SiftF2Census sift_f2_census(Relation rel, bool deep);
 
 typedef enum SiftF2CodecClass
 {

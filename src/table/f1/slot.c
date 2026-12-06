@@ -218,21 +218,12 @@ slot_copy_heap_tuple(TupleTableSlot *slot)
 	return tup;
 }
 
-#if PG_VERSION_NUM >= 180000
 static MinimalTuple
-slot_copy_minimal_tuple(TupleTableSlot *slot, Size extra)
+slot_copy_minimal_tuple(TupleTableSlot *slot SIFT_SLOT_COPY_EXTRA_PARAM)
 {
 	realize(slot);
-	return TTSOpsVirtual.copy_minimal_tuple(slot, extra);
+	return TTSOpsVirtual.copy_minimal_tuple(slot SIFT_SLOT_COPY_EXTRA_ARG);
 }
-#else
-static MinimalTuple
-slot_copy_minimal_tuple(TupleTableSlot *slot)
-{
-	realize(slot);
-	return TTSOpsVirtual.copy_minimal_tuple(slot);
-}
-#endif
 
 void
 sift_tbl_slot_init(void)

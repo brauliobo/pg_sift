@@ -132,7 +132,6 @@ extern void sift_par_worker_attach_custom(SiftParCoord *c, dsm_segment *seg);
 extern shm_mq_handle **sift_par_leader_queues(SiftParCoord *c, dsm_segment *seg, ParallelContext *pcxt);
 
 /* The participant id: the leader 0, worker w w + 1 */
-extern int	sift_par_participant(void);
 
 /* Phase 1: the next morsel of granules [*first, *first + *n) of the flat list of the scan (core/par/morsel.h), false when there is none */
 extern bool sift_par_next_morsel(SiftParCoord *c, uint32 *first, uint32 *n);

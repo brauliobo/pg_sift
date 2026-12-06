@@ -376,6 +376,8 @@ typedef struct OldCells
 	const SiftColDeltaPatch *p;	/* the next, of granule m->grans[g]; NULL: none left */
 } OldCells;
 
+static void sift_col_delta_patches_top(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm, int nlayers);
+
 static void
 old_next(OldCells *o)
 {
@@ -687,7 +689,7 @@ sift_col_delta_patches_all(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap 
 	iter_init(it, gm, SIFT_COL_DELTA_MAP_LAYERS, 0, true);
 }
 
-void
+static void
 sift_col_delta_patches_top(SiftColDeltaPatchIter *it, const SiftColDeltaGranMap *gm, int nlayers)
 {
 	iter_init(it, gm, nlayers, 0, true);

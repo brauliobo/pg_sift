@@ -38,8 +38,6 @@ sift_cache_slot_live(const SiftCacheSlot *s)
 	return s->in_use && !s->stale;
 }
 
-extern SiftCacheSlot *sift_pin_cache_at(const SiftPinCache *c, int i);
-
 /* frees the entry, or when it is pinned marks it stale for its last unpin */
 extern void sift_pin_cache_drop(const SiftPinCache *c, SiftCacheSlot *s);
 

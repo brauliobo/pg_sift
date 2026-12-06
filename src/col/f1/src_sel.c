@@ -84,8 +84,11 @@ sift_srcsel_live(SiftSrcSel *a, const SiftColUnit *cu, uint64 *bits)
 	memcpy(bits, all.bits, all.nwords * sizeof(uint64));
 }
 
+/* op restricts the rows (bits, in the executor's numbering) in the unit as stored */
+typedef void (*SiftSrcSelOp) (const SiftColUnit *cu, SiftColSel *sel, void *arg);
+
 /* Runs op on the unit as stored: a compacted unit's rows are expanded to their stored ordinals, op restricts them, and the survivors are compressed back into bits */
-void
+static void
 sift_srcsel_stored(SiftSrcSel *a, SiftColSource *src, const SiftColUnit *cu, uint64 *bits, SiftSrcSelOp op, void *arg)
 {
 	SiftColSel	vs;
@@ -140,7 +143,7 @@ dict_full(const void *gctx, SiftSrcDict *self)
 	*self = (SiftSrcDict) {self->id, d.n, d.off, d.bytes, d.order, d.octx};
 }
 
-SiftSrcDict
+static SiftSrcDict
 sift_srcsel_src_dict(const SiftColDict *d)
 {
 	if (d->off == NULL)
@@ -150,7 +153,7 @@ sift_srcsel_src_dict(const SiftColDict *d)
 
 const size_t sift_src_vtype_size[] = {sizeof(int32), sizeof(int64), sizeof(double), sizeof(uint32)};
 
-void
+static void
 sift_src_nan_values(const SiftSrcLeaf *l, void *data, uint8 *isnull, const SiftSrcVec *vec)
 {
 	if (!vec->ovf || !sift_src_nan_leaf(l))
@@ -184,6 +187,20 @@ sift_srcsel_leaf_buf(MemoryContext cxt, SiftSrcLeafBuf *b, size_t n)
 	b->data = MemoryContextAlloc(cxt, b->cap * 8);
 	b->isnull = MemoryContextAlloc(cxt, b->cap);
 	b->ovf = MemoryContextAlloc(cxt, SIFT_COL_NWORDS(b->cap) * sizeof(uint64));
+}
+
+/*
+ * The value-overflow error: a row of the scan's snapshot has a value its source cannot store and the plan did not know of it. The plans of the
+ * table are invalid from now on, so the statement run again is planned with the leaf flagged (the normal plan, or a source that reads the row again).
+ */
+static void
+sift_srcsel_overflow_error(Oid heapoid)
+{
+	sift_cwbuf_invalidate_plans(heapoid);
+	ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("sift: a column of the aggregate scan holds values its index cannot store"),
+			 errhint("The plan was made before the value was written: run the statement again, it is planned afresh. Or set sift.enable_agg to off for this query.")));
 }
 
 void
@@ -271,16 +288,6 @@ sift_srcsel_read_lane(SiftSrcSel *a, const SiftColUnit *cu, int col, const SiftS
 		*dict = sift_srcsel_src_dict(&info.dict);
 		vec->dict = dict;
 	}
-}
-
-void
-sift_srcsel_overflow_error(Oid heapoid)
-{
-	sift_cwbuf_invalidate_plans(heapoid);
-	ereport(ERROR,
-			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-			 errmsg("sift: a column of the aggregate scan holds values its index cannot store"),
-			 errhint("The plan was made before the value was written: run the statement again, it is planned afresh. Or set sift.enable_agg to off for this query.")));
 }
 
 /* ---- the JSON type of the values of a leaf: the tags of the overflow values of the chunks ---- */

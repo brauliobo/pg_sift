@@ -89,7 +89,6 @@ struct SiftOrdMerge
 };
 
 extern void ordm_cur_fill(SiftOrdMerge *g, OrdMergeCur *c, uint32 p);
-extern bool ordm_group_load(SiftOrdMerge *g, OrdMergeCur *c);
 extern void ordm_group_next(SiftOrdMerge *g, OrdMergeCur *c);
 extern uint32 ordm_group_skip(SiftOrdMerge *g, uint32 k);
 extern SiftCGOrdBuf *ordm_buf_get(void);

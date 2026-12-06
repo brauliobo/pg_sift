@@ -238,7 +238,7 @@ ecur_open_runs(SiftEntCur *c, MemoryContext cxt, const SiftEntRun *run, uint32 n
 		ecur_tree(c);
 }
 
-void
+static void
 sift_ecur_open(SiftEntCur *c, const SiftEntSet *s)
 {
 	SIFT_INVARIANT(s->sealed, "sift: the entries of an order array are read before they are sealed");
@@ -269,7 +269,7 @@ ecur_read_seq(SiftEntCur *c, SiftEnt *out, uint32 m)
 	return got;
 }
 
-uint32
+static uint32
 sift_ecur_read(SiftEntCur *c, SiftEnt *out, uint32 m)
 {
 	uint32		got = 0;
@@ -296,7 +296,7 @@ sift_ecur_read(SiftEntCur *c, SiftEnt *out, uint32 m)
 	return got;
 }
 
-void
+static void
 sift_ecur_close(SiftEntCur *c)
 {
 	if (c->blk)

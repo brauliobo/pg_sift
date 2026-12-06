@@ -265,7 +265,7 @@ sift_col_open_heap_briefly(Relation index, LOCKMODE mode, const char *what)
 }
 
 /* The locks that dropping the triggers an index has and making those it needs take, on the tables other than that of the index */
-bool
+static bool
 sift_col_hear_lock_all(Relation heap, Relation index)
 {
 	foreach_ptr(HearTrig, t, sift_col_hear_find(index, false))

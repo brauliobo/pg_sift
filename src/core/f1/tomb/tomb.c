@@ -672,11 +672,7 @@ beyond_clog(TransactionId xid)
 	if (sift_test_clog_horizon != 0 && TransactionIdPrecedes(xid, (TransactionId) sift_test_clog_horizon))
 		return true;
 #endif
-#if PG_VERSION_NUM >= 170000
 	if (TransactionIdPrecedes(xid, TransamVariables->oldestClogXid))
-#else
-	if (TransactionIdPrecedes(xid, ShmemVariableCache->oldestClogXid))
-#endif
 		return true;
 	return TransactionIdFollowsOrEquals(xid, ReadNextTransactionId());
 }

@@ -67,7 +67,7 @@ sift_mx_live(const SiftMxMembers *s, bool ignore_own)
 	return false;
 }
 
-TransactionId
+static TransactionId
 sift_mx_conflict(const SiftMxMembers *s, uint8 conflicting_modes)
 {
 	for (int i = 0; i < s->n; i++)
@@ -87,7 +87,7 @@ sift_mx_held_mode(const SiftMxMembers *s)
 	return held;
 }
 
-MultiXactId
+static MultiXactId
 sift_mx_grow(MultiXactId base, TransactionId first, LockTupleMode first_mode, TransactionId xid, LockTupleMode mode)
 {
 	MultiXactIdSetOldestMember();

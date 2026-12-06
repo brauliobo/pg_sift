@@ -82,7 +82,6 @@ typedef struct SiftAdaptiveFilter
 	SiftConjunctState *st;
 } SiftAdaptiveFilter;
 
-
 /* n conjuncts in the order of the query; they are ranked by their priors, within the groups the barriers leave */
 extern void sift_afilt_init(SiftAdaptiveFilter *af, const SiftConjunctInit *init, int n, bool io_cold);
 
@@ -107,6 +106,5 @@ extern void sift_afilt_granule_done(SiftAdaptiveFilter *af, bool survived);
 extern bool sift_afilt_dense(const SiftAdaptiveFilter *af);
 
 /* The rank of the conjunct in position pos of the order: what it costs for each row it removes, with the read charged when no conjunct before it reads its column */
-extern double sift_afilt_rank(const SiftAdaptiveFilter *af, const int *order, int pos);
 
 #endif							/* SIFT_FILTER_ADAPT_H */

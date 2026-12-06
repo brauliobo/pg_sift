@@ -291,7 +291,7 @@ drop_partition(Drop *d, const SiftPartitionEntry *listed)
 	sift_tier_unlock_compaction(d->rel, listed->part_id);
 }
 
-SiftDropResult
+static SiftDropResult
 sift_f2_drop_parts_before(Relation rel, SiftF2Store *store, int slot, int64 cutoff, FullTransactionId horizon)
 {
 	Drop		d = {.rel = rel,.store = store,.slot = slot,.cutoff = cutoff,.horizon = horizon};

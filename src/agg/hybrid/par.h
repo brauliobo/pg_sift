@@ -35,7 +35,6 @@ extern bool sift_hybrid_agg_par_next(HybridAggPar *par, Datum *values, bool *isn
 extern void sift_hybrid_agg_par_publish_hybrid(HybridAggPar *par, const SiftHybridStats *hs, uint64 grans_seen, uint64 grans_skipped, const SiftAggScanStats *fs);
 extern void sift_hybrid_agg_par_shutdown(HybridAggPar *par);
 extern void sift_hybrid_agg_par_rescan(HybridAggPar *par);
-extern void sift_hybrid_agg_par_end(HybridAggPar *par);
 extern bool sift_hybrid_agg_par_explain(const HybridAggPar *par, ExplainState *es, uint64 *chunks, uint64 *bridge_tids, uint64 *grans_seen, uint64 *grans_skipped,
 										uint64 *rows_agg, uint64 *heap_vet_rows);
 

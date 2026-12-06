@@ -375,15 +375,11 @@ typedef struct DictLook
 	char		buf[SIFT_COL_DICT_MAX_ENTRY];	/* the string a bisection looks at */
 } DictLook;
 
-extern void seg_dict_region(SiftColSegment *seg, int col, uint64 *off, uint64 *len);
 /* The dictionary of form DICT_REF at off of the stream, len bytes: a plain dictionary of the strings of its codes in the shared value store (seg/dict_ref.c) */
 extern SiftCDict *seg_dict_ref_load(SiftColSegment *seg, int col, uint64 at, uint64 len, MemoryContext mcxt);
-extern DictLook *seg_look_alloc(SiftColSegment *seg);
-extern int64 seg_look_find(const SiftCDictLook *look, const char *s, uint32 len);
 
 extern void sift_cseg_look_load(DictLook *l, uint32 b);
 /* The dictionary at a stream offset of a segment, or of a run of a shared value store (a pseudo segment over its stream): NULL for the compact form */
-extern DictLook *sift_cseg_look_at(SiftColSegment *seg, int col, uint64 off, uint64 len, bool bisect);
 extern void sift_cseg_look_block(DictLook *l, uint32 b);
 
 /* The block of a leaf's point directory (col/f1/point.h): stream offset of its table, slots, distinct keys, rows listed, words of the lists after the table */
@@ -681,7 +677,6 @@ extern const uint8 *	seg_unit_blob(SiftColSegment *seg, uint32 n, uint32 u, uint
 extern GOrdLeaf *	seg_gord_leaf(SiftColSegment *seg, int col);
 extern bool	seg_gord_present(SiftColSegment *seg, int col);
 extern bool		seg_gord_probe_ok(SiftColSegment *seg, GOrdLeaf *g, int col);
-extern uint32	seg_gord_chunk_memo(SiftColSegment *seg, int col, uint32 c, SiftCGOrdBuf *memo);
 
 #ifdef SIFT_TESTING
 extern int64 sift_col_gorder_decoded;

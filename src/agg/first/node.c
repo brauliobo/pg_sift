@@ -213,9 +213,14 @@ first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound)
 	cp->path.pathtarget = child->pathtarget;
 	cp->path.parallel_safe = child->parallel_safe;
 	cp->path.parallel_workers = bound > 0 ? child->parallel_workers : 0;
-#if PG_VERSION_NUM >= 180000
-	cp->path.disabled_nodes = child->disabled_nodes;
-#endif
+	sift_path_copy_disabled(&cp->path, child);
+	cp->path.pathkeys = root->sort_pathkeys;
+	cp->path.rows = clamp_row_est(bound > 0 ? Min(groups, bound) : groups);
+	cp->path.startup_cost = total;
+	cp->path.total_cost = total;
+	cp->custom_paths = list_make1(child);
+	cp->custom_private = list_make2(keys_pack(&keys), makeInteger(bound));
+	cp->methods = &sift_agg_first_path_methods;
 	return cp;
 }
 

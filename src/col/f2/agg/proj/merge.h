@@ -21,7 +21,6 @@ typedef struct SiftProjStream
 } SiftProjStream;
 
 /* The order of two rows of the sort columns of spec: the first row is before (< 0), with (0) or after (> 0) the second */
-extern int	sift_proj_order_cmp(const SiftProjSpec *spec, const SiftProjColumns *cols, const SiftCell *a, const SiftCell *b);
 
 typedef struct SiftProjMerge SiftProjMerge;
 

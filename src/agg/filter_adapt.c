@@ -15,7 +15,7 @@ sift_cost_class_ns(SiftCostClass c)
 	return c <= SIFT_CC_STR_BLOCK ? ns[c] : 15.0;
 }
 
-double
+static double
 sift_afilt_rank(const SiftAdaptiveFilter *af, const int *order, int pos)
 {
 	const SiftConjunctState *s = &af->st[order[pos]];

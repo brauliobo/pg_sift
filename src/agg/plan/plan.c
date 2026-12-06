@@ -76,7 +76,7 @@
 #include "col/col.h"
 #include "table/dispatch.h"
 #include "core/catname.h"
-
+static Plan *sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 SiftAggRel
 sift_agg_plan_rel(const AggPlan *p)
 {
@@ -964,7 +964,7 @@ sift_agg_compile_fact(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, Inde
 	return ok;
 }
 
-Plan *
+static Plan *
 sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);

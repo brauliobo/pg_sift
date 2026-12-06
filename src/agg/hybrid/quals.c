@@ -53,7 +53,7 @@ sift_hybrid_type_usable(Oid typid)
 	}
 }
 
-bool
+static bool
 sift_hybrid_filter_type(Oid typid)
 {
 	return typid == NUMERICOID || sift_hybrid_type_usable(typid);

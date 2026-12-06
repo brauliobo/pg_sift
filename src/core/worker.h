@@ -86,7 +86,6 @@ extern bool sift_worker_stays(SiftWorkerKind kind);
 extern void sift_worker_init(void);
 
 /* The job of this process when it is a worker of sift, else SIFT_JOB_NONE; and whether the writes of its steps are paced (every job but the rollup refresh) */
-extern SiftJob sift_worker_job(void);
 extern bool sift_worker_paced(void);
 
 /* The worker of the queue (core/maint/sched.h) is paced like the others: it enters once, after it connected, and sets the tier of each claim before its step */
@@ -101,7 +100,6 @@ extern int	sift_worker_tier(void);
 extern bool sift_worker_should_yield(void);
 
 /* The subject of this worker, as its name has it ("schema.index"; "database name" for a job of the database) */
-extern const char *sift_worker_target(void);
 
 /* A nap of a worker: idle in pg_stat_activity for its length */
 extern void sift_worker_nap(long ms);

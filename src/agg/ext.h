@@ -288,8 +288,6 @@ sift_agg_xdim_key_is_col(const SiftAggXDim *xd, int k)
 	return xd->kx[k] == 0;
 }
 /* The Ext of a spec as a list: [ints, where, elem_where, elem_names, heap_where, resid, kexpr]; NIL for none */
-extern List *sift_agg_ext_pack(const SiftAggExt *x);
-extern SiftAggExt *sift_agg_ext_unpack(const List *l);
 /* The positions of the key and payload columns of every dimension in the output of its plan (custom_plans of the node), from the attributes the planner chose */
 extern void sift_agg_ext_resolve(SiftAggExt *x, const List *custom_plans);
 

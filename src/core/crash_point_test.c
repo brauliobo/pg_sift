@@ -9,7 +9,7 @@
 #include <signal.h>
 
 #include "miscadmin.h"
-#include "utils/guc.h"
+#include "core/test_guc.h"
 
 #include "core/crash_point.h"
 #include "core/f1/store/store.h"
@@ -57,12 +57,14 @@ crash_point_assign(const char *newval, void *extra)
 	armed = *(int *) extra;
 }
 
+static const SiftTestStringGuc crash_point_gucs[] = {
+	{"sift.test_crash_point", "Testing: SIGKILL, the WAL flushed, at the first pass of the crash point of this tag (empty = none).", &crash_point_setting, "", crash_point_check, crash_point_assign},
+};
+
 void
 sift_crash_point_gucs(void)
 {
-	DefineCustomStringVariable("sift.test_crash_point",
-							   "Testing: SIGKILL, the WAL flushed, at the first pass of the crash point of this tag (empty = none).",
-							   NULL, &crash_point_setting, "", PGC_USERSET, GUC_NOT_IN_SAMPLE, crash_point_check, crash_point_assign, NULL);
+	SIFT_TEST_REG_STRINGS(crash_point_gucs);
 }
 
 void

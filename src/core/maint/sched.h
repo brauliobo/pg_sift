@@ -582,7 +582,6 @@ extern Relation sift_maint_open(Oid relid, LOCKMODE lock);
 /* The table of this backend: the dynamic shared memory registry makes it for the first one; NULL where the registry has no room */
 extern SiftMaintShmem *sift_maint_table(void);
 /* sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime as the GUC hooks of worker.c give them */
-extern void sift_maint_configure(bool async_maintenance, int max_workers, int naptime_ms);
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
 extern bool sift_maint_rel_vacuum_begin(Oid relid);
 extern void sift_maint_rel_vacuum_end(Oid relid);

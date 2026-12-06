@@ -17,7 +17,7 @@ extern void scope_scenario_delete(TCheck *t);
 extern void scope_scenario_edit(TCheck *t);
 extern void scope_scenario_dedupe(TCheck *t);
 
-bool
+static bool
 tw_cube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, bool extremes)
 {
 	return sift_scube_same(a, b, SIFT_SAME_TIME | SIFT_SAME_DSETS | (extremes ? 0 : SIFT_SAME_EXTREMES));

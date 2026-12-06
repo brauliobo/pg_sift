@@ -155,7 +155,7 @@ sift_f2s_slot_leaf_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int phys)
 	return true;
 }
 
-const struct SiftPreaggPart *
+static const struct SiftPreaggPart *
 sift_f2s_slot_preagg(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 {
 	if (!s->preagg_read)

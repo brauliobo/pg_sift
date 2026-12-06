@@ -48,7 +48,7 @@ skewed_key(TCheck *t, uint32 nkeys)
 	return (uint32) (nkeys * u * u * u);
 }
 
-void
+static void
 tw_pairs_gen(TWorld *w, TCheck *t)
 {
 	const TWorldSpec *s = &w->spec;

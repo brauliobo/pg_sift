@@ -39,7 +39,7 @@ marker_tag(Oid dbid, Oid relid)
 	return tag;
 }
 
-void
+static void
 sift_lock_2pc_hold(Oid dbid, Oid relid, uint64 tid, LockTupleMode mode, bool first_of_relation)
 {
 	LOCKTAG		tuple = tuple_tag(dbid, relid, tid);

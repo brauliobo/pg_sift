@@ -32,8 +32,6 @@ typedef struct SiftTieredSet SiftTieredSet;
 
 typedef void (*SiftTieredEmitFn) (void *arg, uint64 val);
 
-extern SiftTieredSet *sift_tiered_create(MemoryContext cx, uint64 budget_bytes);
-extern void sift_tiered_set_budget(SiftTieredSet *ts, uint64 budget_bytes);
 extern uint64 sift_tiered_bytes(const SiftTieredSet *ts);
 extern void sift_tiered_free(SiftTieredSet *ts);
 

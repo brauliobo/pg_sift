@@ -53,7 +53,7 @@ sift_dkey_bytes(SiftDistinctKey *k, const void *p, uint32 len)
 	sift_bytes_put(k, p, len);
 }
 
-void
+static void
 sift_dkey_uuid(SiftDistinctKey *k, const SiftUuid16 *u)
 {
 	sift_bytes_put1(k, 1);

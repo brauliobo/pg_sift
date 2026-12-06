@@ -222,6 +222,8 @@ elem_pg_step(const AggPlan *p, Expr *clause)
 }
 
 /* the qual of the element as a comparison the scan decides (one its clause compiles), else NULL; late: it reads a late column */
+static bool sift_agg_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec);
+
 static Node *
 elem_native_step(const AggPlan *p, Node *clause, bool *late)
 {
@@ -308,7 +310,7 @@ sift_agg_unnest_elem_clause_exec(MemoryContext cx, const List *quals, ParamListI
 	return true;
 }
 
-bool
+static bool
 sift_agg_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec)
 {
 	return sift_agg_unnest_elem_clause_exec(cx, quals, NULL, NULL, false, out, col, nvec);

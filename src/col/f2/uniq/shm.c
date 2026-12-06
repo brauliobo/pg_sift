@@ -465,11 +465,7 @@ take_spare(UniqShm *u)
 static uint64
 completions(void)
 {
-#if PG_VERSION_NUM >= 170000
 	return TransamVariables->xactCompletionCount;
-#else
-	return ShmemVariableCache->xactCompletionCount;
-#endif
 }
 
 static int

@@ -10,7 +10,7 @@
 #include "core/f2/walk.h"
 #include "core/page_io.h"
 
-void
+static void
 sift_f2_newlog_run(Relation rel, SiftNewLogBody body, void *arg)
 {
 	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
