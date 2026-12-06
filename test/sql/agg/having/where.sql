@@ -52,7 +52,7 @@ INSERT INTO hv_q (label, q) VALUES
   ('no GROUP BY',              $q$SELECT count(*), sum(qty) FROM hv_events HAVING 1 IN (SELECT id FROM hv_kinds WHERE id > 100)$q$),
   ('no GROUP BY, true',        $q$SELECT count(*), sum(qty) FROM hv_events HAVING 1 IN (SELECT id FROM hv_kinds WHERE id < 100)$q$),
   ('IN, duplicates and NULLs in the list', $q$SELECT kind_id, count(*) FROM hv_events GROUP BY 1 HAVING kind_id IN (SELECT grp + 2 FROM hv_kinds UNION ALL SELECT NULL)$q$),
-  ('IN, duplicates and NULLs, flat',   $q$SELECT kind_id, count(*) FROM hv_events GROUP BY 1 HAVING kind_id IN (SELECT CASE WHEN id % 2 = 0 THEN NULL ELSE grp + 3 END FROM hv_kinds)$q$),
+  ('IN, duplicates and NULLs, flat',   $q$SELECT kind_id, count(*) FROM hv_events GROUP BY 1 HAVING kind_id IN (SELECT CASE WHEN id % 2 = 0 THEN NULL ELSE (grp % 10) + 3 END FROM hv_kinds)$q$),
   ('IN, an empty list',        $q$SELECT kind_id, count(*) FROM hv_events GROUP BY 1 HAVING kind_id IN (SELECT id FROM hv_kinds WHERE id < 0)$q$),
   ('IN, a list of NULLs',      $q$SELECT kind_id, count(*) FROM hv_events GROUP BY 1 HAVING kind_id IN (SELECT grp FROM hv_kinds WHERE grp IS NULL)$q$),
   ('EXISTS, not correlated',   $q$SELECT kind_id, count(*) FROM hv_events GROUP BY 1 HAVING EXISTS (SELECT 1 FROM hv_kinds WHERE id = 5)$q$),

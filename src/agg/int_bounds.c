@@ -1,8 +1,8 @@
 /*
  * agg/int_bounds.c - the range of the values an integer expression takes, from its constants (agg/int_bounds.h): a constant, generate_series of constant
  * bounds, a remainder by a constant, a widening cast, and sums, differences and products of those; any other expression of an integer type takes all the
- * values of its type (x + 0, x * 1) but a column the conditions of the rows compare with constants (or a list of them), and the length of a text, and x - x of no
- * volatile x is 0. An operation whose result range stays in its type does not overflow.
+ * values of its type (x + 0, x * 1) but a column the conditions of the rows compare with constants (or a list of them), a column of a VALUES list of integer constants or
+ * of a generate_series of constant bounds in FROM, and the length of a text, and x - x of no volatile x is 0. An operation whose result range stays in its type does not overflow.
  */
 #include "postgres.h"
 
@@ -13,6 +13,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
 #include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
 #include "utils/array.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
@@ -26,7 +27,14 @@ typedef struct Range
 	int64		hi;
 } Range;
 
-static bool range_of(Node *n, Range *r, Node *quals);
+/* the rows an expression is computed for: the conditions that keep them (an AND or a list of conjuncts, NULL: none) and the range table of its Vars (NIL: none) */
+typedef struct Rows
+{
+	Node	   *quals;
+	List	   *rtable;
+} Rows;
+
+static bool range_of(Node *n, Range *r, const Rows *rows);
 
 /* the width of an integer operation's name (int48pl: 2 digits) and its operation after them; 0 for another name */
 static size_t
@@ -40,7 +48,7 @@ int_op(const char *name, const char **op)
 
 /* the range of the operation op of the arguments args */
 static bool
-op_range(const char *op, List *args, Range *r, Node *quals)
+op_range(const char *op, List *args, Range *r, const Rows *rows)
 {
 	Range		a,
 				b;
@@ -52,7 +60,7 @@ op_range(const char *op, List *args, Range *r, Node *quals)
 		*r = (Range) {-(i64abs(b.lo) - 1), i64abs(b.lo) - 1};
 		return true;
 	}
-	if (!range_of(linitial(args), &a, quals) || (list_length(args) == 2 && !range_of(lsecond(args), &b, quals)))
+	if (!range_of(linitial(args), &a, rows) || (list_length(args) == 2 && !range_of(lsecond(args), &b, rows)))
 		return false;
 	if (strcmp(op, "um") == 0 || strcmp(op, "abs") == 0)
 	{
@@ -84,7 +92,7 @@ op_range(const char *op, List *args, Range *r, Node *quals)
 
 /* the range of a call of the builtin fid: generate_series of constant bounds, a widening cast, an integer operation */
 static bool
-call_range(Oid fid, List *args, Range *r, Node *quals)
+call_range(Oid fid, List *args, Range *r, const Rows *rows)
 {
 	const char *op;
 	char	   *name;
@@ -102,14 +110,14 @@ call_range(Oid fid, List *args, Range *r, Node *quals)
 		return true;
 	}
 	if (fid == F_INT8_INT4 || fid == F_INT8_INT2 || fid == F_INT4_INT2)
-		return range_of(linitial(args), r, quals);
+		return range_of(linitial(args), r, rows);
 	if (fid == F_LENGTH_TEXT || fid == F_CHAR_LENGTH_TEXT || fid == F_CHARACTER_LENGTH_TEXT || fid == F_OCTET_LENGTH_TEXT || fid == F_LENGTH_BPCHAR)
 	{
 		*r = (Range) {0, MaxAllocSize};
 		return true;
 	}
 	name = get_func_name(fid);
-	ok = name != NULL && int_op(name, &op) != 0 && op_range(op, args, r, quals);
+	ok = name != NULL && int_op(name, &op) != 0 && op_range(op, args, r, rows);
 	if (name != NULL)
 		pfree(name);
 	return ok;
@@ -187,14 +195,50 @@ narrow_any(const ScalarArrayOpExpr *s, const Var *v, Range *r)
 		pfree(name);
 }
 
+/* the integer constants (a NULL one too, which no row takes the value of) the rows of VALUES have in column col narrow the range r of the column; any other value narrows nothing */
+static void
+narrow_values(List *values_lists, int col, Range *r)
+{
+	Range		b = {PG_INT64_MAX, PG_INT64_MIN},
+				c;
+
+	foreach_node(List, row, values_lists)
+	{
+		Node	   *v = list_nth(row, col);
+
+		if (!IsA(v, Const) || !range_of(v, &c, NULL))
+			return;
+		if (!((Const *) v)->constisnull)
+			b = (Range) {Min(b.lo, c.lo), Max(b.hi, c.hi)};
+	}
+	if (b.lo <= b.hi)
+		*r = (Range) {Max(r->lo, b.lo), Min(r->hi, b.hi)};
+}
+
+/* the relation of the range table rtable the column v is of narrows the range r of v: a VALUES list, or the integer generate_series of constant bounds of a FROM */
+static void
+narrow_rte(const Var *v, List *rtable, Range *r)
+{
+	const RangeTblEntry *rte = v->varlevelsup == 0 && v->varno >= 1 && v->varno <= list_length(rtable) ? rt_fetch(v->varno, rtable) : NULL;
+	const RangeTblFunction *f = rte != NULL && rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1 ? linitial(rte->functions) : NULL;
+	Range		b;
+
+	if (rte != NULL && rte->rtekind == RTE_VALUES && v->varattno >= 1)
+		narrow_values(rte->values_lists, v->varattno - 1, r);
+	if (f != NULL && v->varattno == 1 && IsA(f->funcexpr, FuncExpr) && ((FuncExpr *) f->funcexpr)->funcretset &&
+		call_range(((FuncExpr *) f->funcexpr)->funcid, ((FuncExpr *) f->funcexpr)->args, &b, NULL))
+		*r = (Range) {Max(r->lo, b.lo), Min(r->hi, b.hi)};
+}
+
 static bool
-range_of(Node *n, Range *r, Node *quals)
+range_of(Node *n, Range *r, const Rows *rows)
 {
 	if (IsA(n, RelabelType))
-		return range_of((Node *) ((RelabelType *) n)->arg, r, quals);
-	if (IsA(n, Var) && quals != NULL && type_range(exprType(n), r))
+		return range_of((Node *) ((RelabelType *) n)->arg, r, rows);
+	if (IsA(n, Var) && rows != NULL && type_range(exprType(n), r))
 	{
-		foreach_ptr(Node, c, IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
+		narrow_rte((const Var *) n, rows->rtable, r);
+		foreach_ptr(Node, c, rows->quals == NULL || IsA(rows->quals, List) ? (List *) rows->quals : make_ands_implicit((Expr *) rows->quals))
 			if (IsA(c, ScalarArrayOpExpr))
 				narrow_any((const ScalarArrayOpExpr *) c, (const Var *) n, r);
 			else
@@ -209,15 +253,16 @@ range_of(Node *n, Range *r, Node *quals)
 		*r = (Range) {v, v};
 		return true;
 	}
-	if ((IsA(n, FuncExpr) && call_range(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args, r, quals)) ||
-		(IsA(n, OpExpr) && call_range(get_opcode(((OpExpr *) n)->opno), ((OpExpr *) n)->args, r, quals)))
+	if ((IsA(n, FuncExpr) && call_range(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args, r, rows)) ||
+		(IsA(n, OpExpr) && call_range(get_opcode(((OpExpr *) n)->opno), ((OpExpr *) n)->args, r, rows)))
 		return true;
 	return type_range(exprType(n), r);
 }
 
 bool
-agg_int_op_overflows(const char *name, List *args, Node *quals)
+agg_int_op_overflows(const char *name, List *args, Node *quals, List *rtable)
 {
+	const Rows	rows = {quals, rtable};
 	static const char *const ops[] = {"pl", "mi", "mul", "um", "abs"};
 	const char *op;
 	const size_t w = int_op(name, &op);
@@ -231,7 +276,7 @@ agg_int_op_overflows(const char *name, List *args, Node *quals)
 	max = widest == '8' ? PG_INT64_MAX : widest == '4' ? PG_INT32_MAX : PG_INT16_MAX;
 	for (int i = 0; w != 0 && i < lengthof(ops); i++)
 		hit |= strcmp(op, ops[i]) == 0;
-	return hit && !(op_range(op, args, &r, quals) && r.lo >= -max - 1 && r.hi <= max);
+	return hit && !(op_range(op, args, &r, &rows) && r.lo >= -max - 1 && r.hi <= max);
 }
 
 bool

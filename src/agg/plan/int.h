@@ -287,8 +287,8 @@ extern bool sift_agg_in_target(const RelOptInfo *rel, const Var *v);
 extern bool sift_agg_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims);
 extern bool sift_agg_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs);
-extern void sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge);
-extern void sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k);
+extern void sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut);
+extern void sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut);
 extern bool sift_agg_unnest_ready(AggPlan *p);
 extern Aggref *sift_agg_unnest_filter_as_case(const AggPlan *p, Aggref *a);
 /* the pieces of it that the planner of an EXISTS over the elements (agg/unnest/exists.h) takes apart: the statement compiles to what the scan of an unnest computes; the quals of the table become those the scan evaluates on its batches and on a row of the heap */

@@ -74,6 +74,8 @@ FROM (VALUES
 	('an aggregate the partials do not give', $$('p1', true), ('p3', true)$$, 'count(*), bool_or(filtered.qty > 3)', '', ''),
 	('a WHERE condition on the facts', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'WHERE filtered.qty IS DISTINCT FROM 3'),
 	('the whole row of the facts', $$('p1', true), ('p3', true)$$, 'count(filtered), count(*)', '', ''),
+	-- the whole row holds 1 / COALESCE(f.id, 0), a domain coercion and a JSON query, which may raise: in ON it is a raising condition beside the joins of periods and grp that drop fact rows,
+	-- which PostgreSQL may run before or after it, so the normal plan stays
 	('ON the whole row of the facts', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'AND filtered IS NOT NULL'),
 	('a volatile FILTER', $$('p1', true), ('p3', true)$$, 'avg(filtered.qty) FILTER (WHERE random() < 2), count(*)', '', ''),
 	('a volatile ON condition', $$('p1', true), ('p3', true)$$, 'count(*), sum(filtered.amount)', '', 'AND random() < 2'),
@@ -106,7 +108,7 @@ FROM (VALUES
  an aggregate the partials do not give      | scan above the join | t
  a WHERE condition on the facts             | scan above the join | t
  the whole row of the facts                 | normal plan         | t
- ON the whole row of the facts              | scan above the join | t
+ ON the whole row of the facts              | normal plan         | t
  a volatile FILTER                          | normal plan         | t
  a volatile ON condition                    | normal plan         | t
  float sums of a key no list holds          | normal plan         | t
@@ -286,7 +288,8 @@ SELECT rows_of(ljoin_sql($$('p1', true), ('p2', true)$$, 'avg(filtered.qty) FILT
 (1 row)
 
 -- the scan of the facts as the plan of the aggregate scan alone prices it: of one entity, of the three entities of a scope group, with a range on the
--- next key column written as bounds or as the range join of a list of periods, and with a test of a document field on the rows
+-- next key column written as bounds or as the range join of a list of periods, and with a test of a document field on the rows (one that cannot raise: PostgreSQL probes the facts of each
+-- entity of the group by the index, so a cast of the field that may raise keeps the normal plan)
 CREATE FUNCTION single_cost(sql text) RETURNS float8 LANGUAGE sql AS $$ SELECT scan_cost FROM sift.explain_why(sql) WHERE arm = 'single' $$;
 CREATE FUNCTION range_sql(scope text, extra text DEFAULT '') RETURNS text LANGUAGE sql AS $$
 SELECT format('SELECT f.deleted_at IS NULL, count(f.id), sum(f.amount) FROM facts f WHERE f.deleted_at IS NULL AND %s
@@ -294,7 +297,7 @@ SELECT format('SELECT f.deleted_at IS NULL, count(f.id), sum(f.amount) FROM fact
 WITH c AS (
 	SELECT single_cost(range_sql('f.entity_id = 3')) AS entity,
 	       single_cost(range_sql('f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3)')) AS grp,
-	       single_cost(range_sql('f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3)', $$AND (f.metrics ->> 'main')::float8 IS NOT NULL$$)) AS grp_field,
+	       single_cost(range_sql('f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3)', $$AND f.metrics ->> 'main' IS NOT NULL$$)) AS grp_field,
 	       single_cost($$WITH periods(period, rng) AS (VALUES ('p2', daterange('2026-10-01', '2026-11-01')))
 	                     SELECT p.period, count(f.id), sum(f.amount) FROM facts f INNER JOIN periods p ON f.event_date <@ p.rng
 	                     WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM grp WHERE grp_id = 3) GROUP BY p.period$$) AS grp_values)

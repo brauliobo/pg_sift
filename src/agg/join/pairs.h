@@ -29,14 +29,20 @@ extern bool sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, Grou
 /*
  * The join of sh keeps no condition that may raise where PostgreSQL may compute it for rows other than the pairs (an equality it hashes or merges by, an Index Cond), nor a key, ON clause
  * or condition that may raise beside a join of another dimension that drops fact rows or whose key or ON clause may raise too, which PostgreSQL may run before or after it, nor a condition
- * of the fact table that may raise beside such a join (sift_agg_join_fact_probed_raises), nor a key computed from the columns of a dimension that may raise; else the refusal of p
+ * of the fact table that may raise where PostgreSQL's plan does not test every fact row (sift_agg_join_fact_probed_raises over cut), nor a key computed from the columns of a dimension that
+ * may raise; else the refusal of p
  */
-extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh);
+extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut);
 /*
- * fact has a condition that may raise for a row the WHERE keeps (agg_query_expr_may_raise), and an index whose key is key, by which a dimension that drops fact rows joins it: PostgreSQL
- * may scan fact by that index for each row of the dimension and test the condition on the rows it matches alone, where the scan tests every row
+ * The base relations PostgreSQL's own plan of the stage out (its cheapest path, and its cheapest to start under a LIMIT, before a path of sift is added) may not test every row of before a join
+ * drops it: one it scans parameterized or as the inner side of a nested loop, a side of a merge join it does not fill, or one below a node not known here; all of them when out has no such path
  */
-extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, const RelOptInfo *fact, const Node *key);
+extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
+/*
+ * fact has a condition that may raise for a row the WHERE keeps (agg_query_expr_may_raise), and PostgreSQL's plan may not test it on every fact row (fact is in cut, of
+ * sift_agg_join_cut_rels): the scan of a plan of sift tests every row
+ */
+extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, Relids cut, const RelOptInfo *fact);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 

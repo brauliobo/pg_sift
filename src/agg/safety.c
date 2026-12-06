@@ -368,7 +368,7 @@ field_raises(List *args)
 }
 
 static bool
-raising_name(const char *name, List *args, Node *quals)
+raising_name(const char *name, List *args, Node *quals, List *rtable)
 {
 	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
 		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
@@ -388,7 +388,7 @@ raising_name(const char *name, List *args, Node *quals)
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
 			return !safe_int_divisor(name, args);
-	return agg_int_op_overflows(name, args, quals) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
+	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args));
 }
 
@@ -488,8 +488,7 @@ sql_inlinable(const RaiseCall *c)
 
 /*
  * the statements of a SQL function PostgreSQL does not inline, parsed and rewritten as fmgr_sql does (a record result, a volatile function, whose statements the scan would run at other
- * times, or a call the user may not run it does not parse): the call raises when one of them may (raising_walker), or when the last does not give the function's type in one column,
- * which PostgreSQL casts
+ * times, or a call the user may not run it does not parse): the call raises when one of them may (raising_walker), or when the last does not give the function's type in one column, which PostgreSQL casts
  */
 static bool
 sql_body_raises(FuncExpr *call, RaiseWalk *w)
@@ -664,13 +663,14 @@ constant_pattern_match(const RaiseCall *c, const char *name)
 }
 
 /*
- * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin whose name or C function is a zero divisor, a negative root, an overflow, a narrowing cast (int4(int8) is
- * int84), a text that is no date, number or pattern, a JSON path
+ * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin whose name or C function is a zero
+ * divisor, a negative root, an overflow of the ranges of its Vars, a narrowing cast (int4(int8) is int84), a text that is no date, number or pattern, a JSON path
  */
 static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
 {
 	Node	   *quals = list_length(w->queries) == 1 && w->depth == 0 ? w->quals : NULL;
+	List	   *rtable = w->queries != NIL ? ((Query *) llast(w->queries))->rtable : NIL;
 	HeapTuple	tup;
 	char	   *src;
 	bool		r;
@@ -680,7 +680,7 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = !constant_pattern_match(c, src) && (raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), c->args, quals) || raising_name(src, c->args, quals));
+	r = !constant_pattern_match(c, src) && (raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), c->args, quals, rtable) || raising_name(src, c->args, quals, rtable));
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;

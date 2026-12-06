@@ -198,7 +198,7 @@ CREATE FUNCTION int4mod(int, int) RETURNS int LANGUAGE sql STABLE AS $$ SELECT 2
 SELECT * FROM check_query('function named int4pl in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT i + int4pl() FROM generate_series(1, 30) i) GROUP BY d $q$);
                label               | scan | same |                                          outcome                                           
 -----------------------------------+------+------+--------------------------------------------------------------------------------------------
- function named int4pl in a lookup | f    | t    | [{"d": 0, "count": 15}, {"d": 1, "count": 16}, {"d": 10, "count": 15}, {"d": 11, "count": 
+ function named int4pl in a lookup | t    | t    | [{"d": 0, "count": 15}, {"d": 1, "count": 16}, {"d": 10, "count": 15}, {"d": 11, "count": 
 (1 row)
 
 SELECT * FROM check_query('function named int4mod in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT rsafe.int4mod(i, 7) + 1 FROM generate_series(1, 30) i) GROUP BY d $q$);

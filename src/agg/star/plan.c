@@ -491,6 +491,7 @@ typedef struct StarGoal
 	List	   *group_exprs;
 	uint32		topk;
 	double	   *charge;			/* what each fact relation's probes are charged for the lookups PostgreSQL guesses (sift_agg_lookup_paths), by relid; NULL: nothing */
+	Relids		cut;			/* sift_agg_join_cut_rels */
 } StarGoal;
 
 /* the statement compiled against the fact index and the dimensions seeded in it */
@@ -671,10 +672,8 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	}
 	if (!joins_ok(root, dims, nd) || !equivalence_keys(root, base, fact->relid, dims, nd) || !join_clause_keys(root, base, fact->relid, dims, nd))
 		return;
-	for (int d = 0; d < nd; d++)
-		for (int k = 0; !dims[d].left && k < dims[d].nkeys; k++)
-			if (sift_agg_join_fact_probed_raises(root, fact, (const Node *) dims[d].fvar[k]))
-				return;
+	if (sift_agg_join_fact_probed_raises(root, goal->cut, fact))
+		return;
 	for (int d = 0; d < nd; d++)
 		if (dims[d].nkeys == 0)
 			return;
@@ -745,9 +744,9 @@ try_facts(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, cons
 }
 
 void
-sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge)
+sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut)
 {
-	const StarGoal goal = {.extra = extra,.group_exprs = group_exprs,.charge = charge};
+	const StarGoal goal = {.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut};
 	const int	nrels = bms_num_members(sift_agg_plan_base_relids(root, input_rel));
 
 	if (!sift_agg_plan_query_ok(root, output_rel))
@@ -758,9 +757,9 @@ sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *
 }
 
 void
-sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k)
+sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut)
 {
-	const StarGoal goal = {.topk = k};
+	const StarGoal goal = {.topk = k,.cut = cut};
 
 	try_facts(root, input_rel, output_rel, &goal);
 }

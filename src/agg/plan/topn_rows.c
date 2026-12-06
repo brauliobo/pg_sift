@@ -27,6 +27,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cost/model.h"
+#include "agg/join/pairs.h"
 #include "agg/join/plan.h"
 #include "agg/plan/rewrite.h"
 #include "agg/par/pg.h"
@@ -490,9 +491,11 @@ sift_agg_add_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
 
 		if (join != NULL && join->reloptkind == RELOPT_JOINREL)
 		{
+			const Relids cut = sift_agg_join_cut_rels(root, output_rel);
+
 			sift_agg_stage_target(root, UPPERREL_ORDERED, output_rel);
-			sift_agg_star_rows_paths(root, join, output_rel, k);
-			sift_agg_join_rows_paths(root, join, output_rel, k);
+			sift_agg_star_rows_paths(root, join, output_rel, k, cut);
+			sift_agg_join_rows_paths(root, join, output_rel, k, cut);
 		}
 		return;
 	}

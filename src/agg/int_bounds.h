@@ -11,9 +11,9 @@
 
 /*
  * The function named name (int4pl, int48mul, int8um, int2abs) is an integer operation that may overflow its type for the arguments args, of the rows the conditions quals (an AND or a list
- * of conjuncts, NULL: none) keep: false for any other function
+ * of conjuncts, NULL: none) keep, whose Vars are of the range table rtable (NIL: none): false for any other function
  */
-extern bool agg_int_op_overflows(const char *name, List *args, Node *quals);
+extern bool agg_int_op_overflows(const char *name, List *args, Node *quals, List *rtable);
 /* n is an integer constant as written (an int4 one widened to bigint) of a value from lo to hi, or a NULL one when null_ok */
 extern bool agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok);
 /* generate_series of the arguments args raises for some of their values: a step of 0, a NaN or an infinity of numeric or timestamp bounds; only an integer series of a
