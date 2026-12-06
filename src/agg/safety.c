@@ -9,7 +9,9 @@
 #include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
+#include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_language.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
@@ -24,11 +26,14 @@
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "regex/regex.h"
+#include "rewrite/rewriteHandler.h"
 #include "tcop/tcopprot.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "utils/resowner.h"
 #include "utils/rls.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
@@ -38,6 +43,7 @@
 #include "agg/safety.h"
 #include "agg/unique_key.h"
 #include "core/host.h"
+#include "core/sift.h"
 
 typedef struct RlsWalk
 {
@@ -401,11 +407,47 @@ row_sublink(SubLinkType t)
 	return t == EXPR_SUBLINK || t == ROWCOMPARE_SUBLINK || t == MULTIEXPR_SUBLINK;
 }
 
-/* an aggregate of no group: exactly one row, so a sub-select of it raises only through what it computes */
+/* an aggregate of no group, window or limit: exactly one row, so a sub-select of it raises only through what it computes */
 bool
 agg_query_one_row(const Query *q)
 {
-	return q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL && !q->hasTargetSRFs && q->setOperations == NULL;
+	return q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL && !q->hasTargetSRFs && q->setOperations == NULL &&
+		!q->hasWindowFuncs && q->limitCount == NULL && q->limitOffset == NULL;
+}
+
+/* a LIMIT or OFFSET that may be negative: anything but a constant of 0 or more, as written (an int4 constant widened to bigint) */
+static bool
+limit_raises(Node *l)
+{
+	const Const *c;
+
+	if (l != NULL && IsA(l, FuncExpr) && ((FuncExpr *) l)->funcid == F_INT8_INT4)
+		l = linitial(((FuncExpr *) l)->args);
+	c = (const Const *) l;
+	return c != NULL && !(IsA(c, Const) && (c->constisnull || (c->consttype == INT4OID ? DatumGetInt32(c->constvalue) : DatumGetInt64(c->constvalue)) >= 0));
+}
+
+/* an aggregate or window function that may raise for its input: any but a builtin count, min, max, bool_and, bool_or, every, ranking, and integer or numeric sum or average */
+static bool
+agg_fn_raises(Oid fid)
+{
+	static const Oid safe[] = {F_COUNT_, F_COUNT_ANY, F_BOOL_AND, F_BOOL_OR, F_EVERY, F_ROW_NUMBER, F_RANK_, F_DENSE_RANK_, F_PERCENT_RANK_, F_CUME_DIST_,
+		F_SUM_INT2, F_SUM_INT4, F_SUM_INT8, F_SUM_NUMERIC, F_AVG_INT2, F_AVG_INT4, F_AVG_INT8, F_AVG_NUMERIC};
+	HeapTuple	tup;
+	const char *name;
+	bool		r;
+
+	for (int i = 0; i < lengthof(safe); i++)
+		if (fid == safe[i])
+			return false;
+	if (fid >= FirstNormalObjectId)
+		return true;
+	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(fid));
+	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an aggregate is in pg_proc", fid);
+	name = NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname);
+	r = strcmp(name, "min") != 0 && strcmp(name, "max") != 0;
+	ReleaseSysCache(tup);
+	return r;
 }
 
 /* a call of a function: the types its node resolved, and whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call) */
@@ -438,8 +480,9 @@ sql_inlinable(const RaiseCall *c)
 }
 
 /*
- * the statements of a SQL function PostgreSQL does not inline, parsed as inline_function parsed them while it planned the call (a record result or a call the user may not
- * run it does not parse): the call raises when one of them may, when one is not a SELECT, or when the last does not give the function's type in one column, which PostgreSQL casts
+ * the statements of a SQL function PostgreSQL does not inline, parsed and rewritten as fmgr_sql does (a record result, a volatile function, whose statements the scan would run at other
+ * times, or a call the user may not run it does not parse): the call raises when one of them may (raising_walker), or when the last does not give the function's type in one column,
+ * which PostgreSQL casts
  */
 static bool
 sql_body_raises(FuncExpr *call, RaiseWalk *w)
@@ -452,7 +495,7 @@ sql_body_raises(FuncExpr *call, RaiseWalk *w)
 	bool		r = false;
 
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", call->funcid);
-	if (call->funcresulttype == RECORDOID || object_aclcheck(ProcedureRelationId, call->funcid, GetUserId(), ACL_EXECUTE) != ACLCHECK_OK)
+	if (call->funcresulttype == RECORDOID || ((Form_pg_proc) GETSTRUCT(tup))->provolatile == PROVOLATILE_VOLATILE || object_aclcheck(ProcedureRelationId, call->funcid, GetUserId(), ACL_EXECUTE) != ACLCHECK_OK)
 	{
 		ReleaseSysCache(tup);
 		return true;
@@ -462,7 +505,11 @@ sql_body_raises(FuncExpr *call, RaiseWalk *w)
 	{
 		Node	   *n = stringToNode(TextDatumGetCString(sqlbody));
 
-		queries = IsA(n, List) ? linitial_node(List, (List *) n) : list_make1(n);
+		foreach_node(Query, q, IsA(n, List) ? linitial_node(List, (List *) n) : list_make1(n))
+		{
+			AcquireRewriteLocks(q, true, false);
+			queries = list_concat(queries, pg_rewrite_query(q));
+		}
 	}
 	else
 	{
@@ -476,7 +523,7 @@ sql_body_raises(FuncExpr *call, RaiseWalk *w)
 	if (queries == NIL)
 		return true;
 	foreach_node(Query, q, queries)
-		r |= q->commandType != CMD_SELECT || q->utilityStmt != NULL || raising_walker((Node *) q, w);
+		r |= raising_walker((Node *) q, w);
 	tlist = ((Query *) llast(queries))->targetList;
 	return r || list_length(tlist) != 1 || exprType((Node *) linitial_node(TargetEntry, tlist)->expr) != call->funcresulttype;
 }
@@ -508,6 +555,49 @@ inlined_body_raises(const RaiseCall *c, RaiseWalk *w)
 }
 
 /*
+ * the body of the outermost call, read in a subtransaction: PostgreSQL parses, rewrites and folds it only where it plans the call, not in a branch it drops, so an error of that reading
+ * (a syntax error check_function_bodies let through, a dropped table, a constant division by zero) is one the call may raise, not one of the statement
+ */
+static bool
+guarded_body_raises(const RaiseCall *c, RaiseWalk *w)
+{
+	const MemoryContext cx = CurrentMemoryContext;
+	const ResourceOwner owner = CurrentResourceOwner;
+	const int	nqueries = list_length(w->queries);
+	volatile bool r = true;
+
+	if (IsInParallelMode())
+		return true;
+	BeginInternalSubTransaction(NULL);
+	MemoryContextSwitchTo(cx);
+	SIFT_PG_TRY_QUIET();
+	{
+		r = inlined_body_raises(c, w);
+		ReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(cx);
+		CurrentResourceOwner = owner;
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		ErrorData  *e;
+
+		MemoryContextSwitchTo(cx);
+		e = CopyErrorData();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(cx);
+		CurrentResourceOwner = owner;
+		if (e->sqlerrcode == ERRCODE_QUERY_CANCELED)
+			ReThrowError(e);
+		FreeErrorData(e);
+		w->queries = list_truncate(w->queries, nqueries);
+		w->depth = 1;
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return r;
+}
+
+/*
  * a user's SQL function raises unless PostgreSQL inlines it (a SQL function of one expression) into a body that does not, or the statements it runs instead (sql_body_raises) do not.
  * An immutable call of no argument is run by eval_const_expressions, and a recursive one is not inlined again, so both raise, as a call nested deeper than the active list holds
  */
@@ -525,12 +615,17 @@ user_call_raises(const RaiseCall *c, RaiseWalk *w)
 		return true;
 	check_stack_depth();
 	w->active[w->depth++] = c->fid;
-	r = inlined_body_raises(c, w);
+	r = w->depth == 1 ? guarded_body_raises(c, w) : inlined_body_raises(c, w);
 	w->depth--;
 	return r;
 }
 
-/* a regular expression match (~, ~*, !~, !~*) of a constant pattern that compiles under a deterministic collation: the match raises for no input */
+/*
+ * a regular expression match (~, ~*, !~, !~*) of a constant pattern of a bounded length that compiles under a deterministic collation, with no bounded repetition, back reference or
+ * lookaround, whose state pg_regexec may fail to allocate: the match raises for no input
+ */
+#define PATTERN_MAX 4096
+
 static bool
 constant_pattern_match(const RaiseCall *c, const char *name)
 {
@@ -544,17 +639,21 @@ constant_pattern_match(const RaiseCall *c, const char *name)
 
 	for (int i = 0; i < lengthof(ops); i++)
 		op = strcmp(name, ops[i]) == 0 ? i : op;
-	if (op < 0 || p == NULL || !IsA(p, Const) || !OidIsValid(c->inputcollid) || !get_collation_isdeterministic(c->inputcollid))
+	if (op < 0 || p == NULL || !IsA(p, Const) || p->consttype != TEXTOID || !OidIsValid(c->inputcollid) || !get_collation_isdeterministic(c->inputcollid))
 		return false;
 	if (p->constisnull)
 		return true;
 	t = DatumGetTextPP(p->constvalue);
+	if (VARSIZE_ANY_EXHDR(t) > PATTERN_MAX)
+		return false;
 	wide = palloc_array(pg_wchar, VARSIZE_ANY_EXHDR(t) + 1);
-	rc = pg_regcomp(&re, wide, pg_mb2wchar_with_len(VARDATA_ANY(t), wide, VARSIZE_ANY_EXHDR(t)), REG_ADVANCED | (op >= 4 ? REG_ICASE : 0), c->inputcollid);
-	if (rc == REG_OKAY)
-		pg_regfree(&re);
+	rc = pg_regcomp(&re, wide, pg_mb2wchar_with_len(VARDATA_ANY(t), wide, VARSIZE_ANY_EXHDR(t)), REG_ADVANCED | REG_NOSUB | (op >= 4 ? REG_ICASE : 0), c->inputcollid);
 	pfree(wide);
-	return rc == REG_OKAY;
+	if (rc != REG_OKAY)
+		return false;
+	rc = re.re_info & (REG_UBOUNDS | REG_UBACKREF | REG_ULOOKAROUND);
+	pg_regfree(&re);
+	return rc == 0;
 }
 
 /*
@@ -636,6 +735,13 @@ table_read_walker(Node *n, TableRead *t)
 	return expression_tree_walker(n, table_read_walker, t);
 }
 
+/* a column of an outer join's nullable side: NULL on a row that join adds */
+static bool
+nulled_walker(Node *n, void *cx)
+{
+	return n != NULL && (IsA(n, Var) ? !bms_is_empty(((Var *) n)->varnullingrels) : expression_tree_walker(n, nulled_walker, cx));
+}
+
 /* n without the outer joins of its columns, as an index expression reads them */
 static Node *
 unnulled(Node *n, void *cx)
@@ -654,8 +760,23 @@ unnulled(Node *n, void *cx)
 	return expression_tree_mutator(n, unnulled, cx);
 }
 
+/* the indexes of rel hold every row the entry reads: the table itself, a table no other inherits, or a partitioned table no foreign table is a partition of, which has no index */
+static bool
+rows_indexed(const RangeTblEntry *rte, Relation rel)
+{
+	if (!rte->inh)
+		return true;
+	if (rel->rd_rel->relkind != RELKIND_PARTITIONED_TABLE)
+		return !rel->rd_rel->relhassubclass;
+	foreach_oid(child, find_all_inheritors(RelationGetRelid(rel), AccessShareLock, NULL))
+		if (get_rel_relkind(child) == RELKIND_FOREIGN_TABLE)
+			return false;
+	return true;
+}
+
 /*
- * an expression of the columns of one table that a valid index of it without a predicate holds: PostgreSQL computed it for every row of the table, so it raises for none of them
+ * an expression of the columns of one table that a valid index of it without a predicate holds: PostgreSQL computed it for every row of the table, so it raises for none of them,
+ * nor, when strict, for the NULL columns of a row an outer join adds
  */
 static bool
 indexed_expr(Node *n, const RaiseWalk *w)
@@ -666,14 +787,15 @@ indexed_expr(Node *n, const RaiseWalk *w)
 	Node	   *e;
 	bool		held = false;
 
-	if ((!IsA(n, FuncExpr) && !IsA(n, OpExpr)) || table_read_walker(n, &t) || t.varno == 0 || t.levelsup >= (Index) list_length(w->queries))
+	if ((!IsA(n, FuncExpr) && !IsA(n, OpExpr)) || table_read_walker(n, &t) || t.varno == 0 || t.levelsup >= (Index) list_length(w->queries) ||
+		(nulled_walker(n, NULL) && agg_node_nonstrict(n)))
 		return false;
 	rte = rt_fetch(t.varno, ((Query *) list_nth(w->queries, list_length(w->queries) - 1 - t.levelsup))->rtable);
 	if (rte->rtekind != RTE_RELATION)
 		return false;
 	e = unnulled(n, NULL);
 	rel = table_open(rte->relid, AccessShareLock);
-	foreach_oid(ix, RelationGetIndexList(rel))
+	foreach_oid(ix, rows_indexed(rte, rel) ? RelationGetIndexList(rel) : NIL)
 	{
 		Relation	ir = index_open(ix, AccessShareLock);
 
@@ -685,10 +807,11 @@ indexed_expr(Node *n, const RaiseWalk *w)
 }
 
 /*
- * Functions that raise an error for some values of their input (raising_call, a user's function, a domain's check, a JSON query, a cast through text); a sub-plan, and a sub-select of a value
- * or a row, may raise too (more than one row, unless it is one aggregate row), and with a query the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only
- * through what it contains, which is walked. Without one a parameter is taken for a correlated one, which reads a column of the query above. A call an index holds (indexed_expr)
- * raises for no row of its table.
+ * A query raises unless it only reads, within a limit of no negative count, under the privileges of the invoker when it is a statement of a user's function (the statement it is in had
+ * them checked). Functions that raise an error for some values of their input (raising_call, a user's function, an aggregate or window function but the plain ones of agg_fn_raises, a
+ * domain's check, a JSON query, a cast through text); a sub-plan, and a sub-select of a value or a row, may raise too (more than one row, unless it is one aggregate row), and with a
+ * query the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked. Without one a parameter is taken for
+ * a correlated one, which reads a column of the query above. A call an index holds (indexed_expr) raises for no row of its table.
  */
 static bool
 raising_walker(Node *n, RaiseWalk *w)
@@ -697,14 +820,21 @@ raising_walker(Node *n, RaiseWalk *w)
 		return false;
 	if (IsA(n, Query))
 	{
+		Query	   *q = (Query *) n;
 		bool		r;
 
+		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || limit_raises(q->limitCount) || limit_raises(q->limitOffset) ||
+			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)))
+			return true;
 		w->queries = lappend(w->queries, n);
 		r = query_tree_walker((Query *) n, raising_walker, w, 0);
 		w->queries = list_delete_last(w->queries);
 		return r;
 	}
 	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (w->root && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
+		return true;
+	if ((IsA(n, Aggref) && (((Aggref *) n)->aggkind != AGGKIND_NORMAL || agg_fn_raises(((Aggref *) n)->aggfnoid))) ||
+		(IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
 		return true;
 	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
 		return true;

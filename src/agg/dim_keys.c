@@ -267,8 +267,9 @@ sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key,
 }
 
 /*
- * a read of the whole table when it costs less than best: add_path drops it for an index path of a cost the same within its fuzz and an order the node does not use,
- * which PostgreSQL 17 does whenever both scans are disabled (each pays disable_cost)
+ * a read of the whole table when it costs less than the index path best: add_path drops it for an index path of a cost the same within its fuzz and an order the node does
+ * not use, which PostgreSQL 17 does whenever both scans are disabled (each pays disable_cost). Another best is a path the table needs, such as the scan that scores its rows
+ * for sift.score()
  */
 static Path *
 whole_read(PlannerInfo *root, RelOptInfo *dim, Path *best)
@@ -276,7 +277,7 @@ whole_read(PlannerInfo *root, RelOptInfo *dim, Path *best)
 	const RangeTblEntry *rte = planner_rt_fetch(dim->relid, root);
 	Path	   *seq;
 
-	if (dim->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_RELATION || rte->inh || rte->tablesample != NULL || dim->lateral_relids != NULL ||
+	if (!IsA(best, IndexPath) || dim->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_RELATION || rte->inh || rte->tablesample != NULL || dim->lateral_relids != NULL ||
 		(rte->relkind != RELKIND_RELATION && rte->relkind != RELKIND_MATVIEW))
 		return best;
 	seq = create_seqscan_path(root, dim, NULL, 0);
