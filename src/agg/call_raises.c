@@ -17,14 +17,19 @@
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
 #include "mb/pg_wchar.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "parser/parsetree.h"
 #include "regex/regex.h"
 #include "utils/catcache.h"
+#include "utils/date.h"
 #include "utils/guc.h"
 #include "utils/inval.h"
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/lsyscache.h"
+#include "utils/rangetypes.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 #include "utils/typcache.h"
@@ -133,9 +138,195 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
+static bool
+date_or_ts_safe(Oid typid, Datum val)
+{
+	if (typid == DATEOID)
+	{
+		const DateADT d = DatumGetDateADT(val);
+
+		return !DATE_NOT_FINITE(d) && d >= -2451545 + 366002;
+	}
+	if (typid == TIMESTAMPOID || typid == TIMESTAMPTZOID)
+	{
+		const Timestamp ts = DatumGetTimestamp(val);
+
+		return !TIMESTAMP_NOT_FINITE(ts) && ts >= MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY;
+	}
+	return false;
+}
+
+static bool
+range_expr_lower_safe(const Node *e, Oid elem_type)
+{
+	if (e == NULL)
+		return false;
+	if (IsA(e, Const))
+	{
+		const Const *c = (const Const *) e;
+		RangeType  *r;
+		TypeCacheEntry *tc;
+		RangeBound	lo,
+					hi;
+		bool		empty = false;
+
+		if (c->constisnull)
+			return false;
+		r = DatumGetRangeTypeP(c->constvalue);
+		tc = lookup_type_cache(RangeTypeGetOid(r), TYPECACHE_RANGE_INFO);
+		if (tc == NULL || tc->rngelemtype == NULL || tc->rngelemtype->type_id != elem_type)
+			return false;
+		range_deserialize(tc, r, &lo, &hi, &empty);
+		return empty || (!lo.infinite && date_or_ts_safe(elem_type, lo.val));
+	}
+	if (IsA(e, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) e;
+		const Const *lo;
+		const Const *hi;
+
+		if (elem_type == DATEOID && (f->funcid == F_DATERANGE_DATE_DATE || f->funcid == F_DATERANGE_DATE_DATE_TEXT) &&
+			list_length(f->args) >= 2 && IsA(linitial(f->args), Const) && IsA(lsecond(f->args), Const))
+		{
+			lo = linitial_node(Const, f->args);
+			hi = lsecond_node(Const, f->args);
+			return !lo->constisnull && !hi->constisnull &&
+				date_or_ts_safe(DATEOID, lo->constvalue) && date_or_ts_safe(DATEOID, hi->constvalue);
+		}
+	}
+	return false;
+}
+
+static const Query *
+find_cte_values_query(const Var *rv, const List *rtable, const List *queries, int *att_out)
+{
+	const RangeTblEntry *rte;
+	const Query *q;
+
+	if (rv->varlevelsup != 0 || rv->varno < 1 || rv->varno > (Index) list_length(rtable))
+		return NULL;
+	rte = rt_fetch(rv->varno, rtable);
+	if (rte->rtekind == RTE_CTE && !rte->self_reference && queries != NIL && (int) rte->ctelevelsup < list_length(queries))
+	{
+		const Query *owner = list_nth_node(Query, queries, list_length(queries) - 1 - (int) rte->ctelevelsup);
+
+		foreach_node(CommonTableExpr, cte, owner->cteList)
+			if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
+			{
+				q = castNode(Query, cte->ctequery);
+				while (q != NULL && q->commandType == CMD_SELECT && q->setOperations == NULL &&
+					   list_length(q->rtable) == 1 && linitial_node(RangeTblEntry, q->rtable)->rtekind == RTE_SUBQUERY)
+				{
+					const TargetEntry *te = get_tle_by_resno(q->targetList, rv->varattno);
+
+					if (te == NULL || !IsA(te->expr, Var) || ((const Var *) te->expr)->varlevelsup != 0)
+						return NULL;
+					*att_out = ((const Var *) te->expr)->varattno;
+					q = linitial_node(RangeTblEntry, q->rtable)->subquery;
+					rv = (const Var *) te->expr;
+				}
+				if (q != NULL && q->commandType == CMD_SELECT && q->setOperations == NULL &&
+					list_length(q->rtable) == 1 && linitial_node(RangeTblEntry, q->rtable)->rtekind == RTE_VALUES)
+				{
+					const TargetEntry *te = get_tle_by_resno(q->targetList, rv->varattno);
+
+					if (te == NULL || !IsA(te->expr, Var) || ((const Var *) te->expr)->varlevelsup != 0)
+						return NULL;
+					*att_out = ((const Var *) te->expr)->varattno;
+					return q;
+				}
+				return NULL;
+			}
+	}
+	if (rte->rtekind == RTE_VALUES)
+	{
+		*att_out = rv->varattno;
+		return NULL;
+	}
+	return NULL;
+}
+
+static bool
+values_col_ranges_safe(const RangeTblEntry *vrte, int attno, Oid elem_type)
+{
+	if (vrte->rtekind != RTE_VALUES || attno < 1)
+		return false;
+	foreach_ptr(List, row, vrte->values_lists)
+		if (attno > list_length(row) || !range_expr_lower_safe((const Node *) list_nth(row, attno - 1), elem_type))
+			return false;
+	return vrte->values_lists != NIL;
+}
+
+static bool
+ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries)
+{
+	const Var  *v;
+
+	while (ts_arg != NULL)
+	{
+		if (IsA(ts_arg, RelabelType))
+			ts_arg = (const Node *) ((const RelabelType *) ts_arg)->arg;
+		else if (IsA(ts_arg, FuncExpr) &&
+				 (((const FuncExpr *) ts_arg)->funcid == F_TIMESTAMPTZ_DATE || ((const FuncExpr *) ts_arg)->funcid == F_TIMESTAMP_DATE) &&
+				 list_length(((const FuncExpr *) ts_arg)->args) == 1)
+			ts_arg = (const Node *) linitial(((const FuncExpr *) ts_arg)->args);
+		else
+			break;
+	}
+	if (ts_arg == NULL || !IsA(ts_arg, Var) || quals == NULL)
+		return false;
+	v = (const Var *) ts_arg;
+	if (v->varlevelsup != 0)
+		return false;
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
+	{
+		const OpExpr *op;
+		const Node *l,
+				   *r;
+		Oid			fid;
+
+		if (!IsA(c, OpExpr) || list_length(((const OpExpr *) c)->args) != 2)
+			continue;
+		op = (const OpExpr *) c;
+		l = linitial(op->args);
+		r = lsecond(op->args);
+		fid = get_opcode(op->opno);
+		if (fid == F_ELEM_CONTAINED_BY_RANGE && equal(l, v))
+		{
+			if (range_expr_lower_safe(r, v->vartype))
+				return true;
+			if (IsA(r, Var))
+			{
+				const Var  *rv = (const Var *) r;
+				int			att = 0;
+				const Query *vq = find_cte_values_query(rv, rtable, queries, &att);
+
+				if (vq != NULL && vq->rtable != NIL && values_col_ranges_safe(linitial_node(RangeTblEntry, vq->rtable), att, v->vartype))
+					return true;
+				if (vq == NULL && att > 0 && rv->varlevelsup == 0 && rv->varno >= 1 && rv->varno <= (Index) list_length(rtable) &&
+					values_col_ranges_safe(rt_fetch(rv->varno, rtable), att, v->vartype))
+					return true;
+			}
+		}
+		if (equal(l, v) && IsA(r, Const) && !((const Const *) r)->constisnull &&
+			(fid == F_DATE_GE || fid == F_DATE_GT || fid == F_DATE_EQ ||
+			 fid == F_TIMESTAMP_GE || fid == F_TIMESTAMP_GT || fid == F_TIMESTAMP_EQ ||
+			 fid == F_TIMESTAMPTZ_GE || fid == F_TIMESTAMPTZ_GT || fid == F_TIMESTAMPTZ_EQ) &&
+			date_or_ts_safe(((const Const *) r)->consttype, ((const Const *) r)->constvalue))
+			return true;
+		if (equal(r, v) && IsA(l, Const) && !((const Const *) l)->constisnull &&
+			(fid == F_DATE_LE || fid == F_DATE_LT || fid == F_DATE_EQ ||
+			 fid == F_TIMESTAMP_LE || fid == F_TIMESTAMP_LT || fid == F_TIMESTAMP_EQ ||
+			 fid == F_TIMESTAMPTZ_LE || fid == F_TIMESTAMPTZ_LT || fid == F_TIMESTAMPTZ_EQ) &&
+			date_or_ts_safe(((const Const *) l)->consttype, ((const Const *) l)->constvalue))
+			return true;
+	}
+	return false;
+}
+
 /* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, the 3-arg timezone is a valid constant, and any trunc unit that can move below MIN_TIMESTAMP has a safe in-range constant or bounded expression */
 static bool
-cal_unit_raises(const char *src, List *args, bool part, Node *quals)
+cal_unit_raises(const char *src, List *args, bool part, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
 	static const char *const base[] = {"microsecond", "microseconds", "millisecond", "milliseconds", "second", "seconds",
 		"minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "quarter", "quarters",
@@ -182,8 +373,9 @@ cal_unit_raises(const char *src, List *args, bool part, Node *quals)
 		if (!ok)
 			return true;
 	}
-	if (!part && idx >= (strcmp(src, "timestamp_trunc") == 0 ? 14 : 6))
-		return !agg_time_in_range(lsecond(args), MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY, END_TIMESTAMP - 1, true, quals);
+	if (!ignore_bc_trunc && !part && idx >= (strcmp(src, "timestamp_trunc") == 0 ? 14 : 6))
+		return !ts_arg_safe_in_quals(lsecond(args), quals, rtable, queries) &&
+			!agg_time_in_range(lsecond(args), MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY, END_TIMESTAMP - 1, true, quals);
 	return false;
 }
 
@@ -267,7 +459,7 @@ date_op_safe(const char *name, List *args, Node *quals)
 }
 
 static bool
-name_raises(const char *name, List *args, Node *quals, List *rtable)
+name_raises(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
 	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
 		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
@@ -306,9 +498,9 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
 		((strcmp(name, "jsonb_build_object") == 0 || strcmp(name, "json_build_object") == 0) && build_object_raises(args)) ||
 		((strcmp(name, "timestamp_trunc") == 0 || strcmp(name, "timestamptz_trunc") == 0 || strcmp(name, "timestamptz_trunc_zone") == 0 ||
-		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false, quals)) ||
+		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false, quals, rtable, queries, ignore_bc_trunc)) ||
 		((strcmp(name, "timestamp_part") == 0 || strcmp(name, "timestamptz_part") == 0 || strcmp(name, "interval_part") == 0 ||
-		  strcmp(name, "time_part") == 0 || strcmp(name, "timetz_part") == 0) && cal_unit_raises(name, args, true, quals)) ||
+		  strcmp(name, "time_part") == 0 || strcmp(name, "timetz_part") == 0) && cal_unit_raises(name, args, true, quals, rtable, queries, ignore_bc_trunc)) ||
 		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
 }
 
@@ -672,11 +864,59 @@ constant_pattern_match(const char *name, List *args, Oid inputcollid)
 }
 
 bool
-agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable)
+agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
-	bool		raises = !constant_pattern_match(src, args, inputcollid) && (user_range(result) || name_raises(name, args, quals, rtable) || name_raises(src, args, quals, rtable));
+	bool		raises = !constant_pattern_match(src, args, inputcollid) &&
+		(user_range(result) || name_raises(name, args, quals, rtable, queries, ignore_bc_trunc) || name_raises(src, args, quals, rtable, queries, ignore_bc_trunc));
 
 	foreach_ptr(Node, a, args)
 		raises |= user_compared(exprType(a), 0);
 	return raises;
+}
+
+bool
+agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable)
+{
+	return agg_builtin_call_raises_queries(name, src, args, result, inputcollid, quals, rtable, NIL, false);
+}
+
+Node *
+agg_inner_quals(Node *n)
+{
+	List	   *q = NIL;
+
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, FromExpr))
+	{
+		const FromExpr *f = (const FromExpr *) n;
+
+		if (f->quals != NULL)
+			q = list_concat_copy(q, make_ands_implicit((Expr *) f->quals));
+		foreach_ptr(Node, item, f->fromlist)
+		{
+			Node	   *sub = agg_inner_quals(item);
+
+			if (sub != NULL)
+				q = list_concat_copy(q, make_ands_implicit((Expr *) sub));
+		}
+	}
+	else if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		if (j->jointype == JOIN_INNER)
+		{
+			Node	   *l = agg_inner_quals(j->larg);
+			Node	   *r = agg_inner_quals(j->rarg);
+
+			if (l != NULL)
+				q = list_concat_copy(q, make_ands_implicit((Expr *) l));
+			if (r != NULL)
+				q = list_concat_copy(q, make_ands_implicit((Expr *) r));
+			if (j->quals != NULL)
+				q = list_concat_copy(q, make_ands_implicit((Expr *) j->quals));
+		}
+	}
+	return q == NIL ? NULL : list_length(q) == 1 ? linitial(q) : (Node *) makeBoolExpr(AND_EXPR, q, -1);
 }

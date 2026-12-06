@@ -243,6 +243,8 @@ typedef struct RaiseWalk
 	bool		outer_ctes_walked;	/* agg_cte_query_may_raise: the caller walks the CTEs of the levels above the walk's first query */
 	bool		unrun;			/* what PostgreSQL may never run (a dimension, a sub-plan run at the start, a dropped LATERAL): a volatile builtin raises or has an effect */
 	bool		unplanned;		/* what a rewrite drops before PostgreSQL plans it (a LATERAL), which then folds no constant of it */
+	bool		ignore_bc_trunc;
+	int			base_queries;
 } RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
@@ -467,7 +469,7 @@ planned_constant(const RaiseCall *c, const RaiseWalk *w)
 static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
 {
-	Node	   *quals = list_length(w->queries) == 1 && w->depth == 0 ? w->quals : NULL;
+	Node	   *quals = w->depth == 0 && w->quals != NULL && (list_length(w->queries) == Max(w->base_queries, 1)) ? w->quals : NULL;
 	List	   *rtable = w->queries != NIL ? ((Query *) llast(w->queries))->rtable : NIL;
 	HeapTuple	tup;
 	char	   *src;
@@ -480,7 +482,7 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
 	r = (w->unrun && ((func_volatile(c->fid) == PROVOLATILE_VOLATILE && !agg_volatile_call_quiet(src, c->args)) ||
 					  (w->unplanned && agg_unplanned_const_call(c->fid, c->args)))) ||
-		(!planned_constant(c, w) && agg_builtin_call_raises(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable));
+		(!planned_constant(c, w) && agg_builtin_call_raises_queries(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable, w->queries, w->ignore_bc_trunc));
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
@@ -562,7 +564,7 @@ table_read_walker(Node *n, TableRead *t)
 	{
 		const Var  *v = (const Var *) n;
 
-		t->other |= v->varattno <= 0 || (t->varno != 0 && (v->varno != t->varno || v->varlevelsup != t->levelsup));
+		t->other |= v->varattno <= 0 || IS_SPECIAL_VARNO(v->varno) || (t->varno != 0 && (v->varno != t->varno || v->varlevelsup != t->levelsup));
 		t->varno = v->varno;
 		t->levelsup = v->varlevelsup;
 		return t->other;
@@ -619,6 +621,7 @@ static bool
 indexed_expr(Node *n, const RaiseWalk *w)
 {
 	TableRead	t = {0};
+	const Query *q;
 	const RangeTblEntry *rte;
 	Relation	rel;
 	Node	   *e;
@@ -627,7 +630,10 @@ indexed_expr(Node *n, const RaiseWalk *w)
 	if ((!IsA(n, FuncExpr) && !IsA(n, OpExpr)) || table_read_walker(n, &t) || t.varno == 0 || t.levelsup >= (Index) list_length(w->queries) ||
 		(nulled_walker(n, NULL) && agg_node_nonstrict(n)))
 		return false;
-	rte = rt_fetch(t.varno, ((Query *) list_nth(w->queries, list_length(w->queries) - 1 - t.levelsup))->rtable);
+	q = (const Query *) list_nth(w->queries, list_length(w->queries) - 1 - t.levelsup);
+	if (t.varno > (Index) list_length(q->rtable))
+		return false;
+	rte = rt_fetch(t.varno, q->rtable);
 	if (rte->rtekind != RTE_RELATION)
 		return false;
 	e = unnulled(n, NULL);
@@ -662,7 +668,7 @@ sublink_raises(SubLink *sl, RaiseWalk *w)
 static bool
 raising_walker(Node *n, RaiseWalk *w)
 {
-	if (n == NULL)
+	if (n == NULL || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
 		return false;
 	if (IsA(n, RangeTblEntry))
 		return agg_rte_raises_itself((RangeTblEntry *) n) || (((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w));
@@ -765,8 +771,22 @@ cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
 bool
 agg_query_expr_may_raise(Query *q, Node *n)
 {
-	RaiseWalk	w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL};
+	RaiseWalk	w = {.queries = list_make1(q),.quals = agg_inner_quals((Node *) q->jointree),.base_queries = 1};
 
+	return raising_walker(n, &w);
+}
+
+bool
+agg_cte_body_expr_may_raise(Query *owner, Query *body, Node *n)
+{
+	const bool	is_q = n != NULL && IsA(n, Query);
+	RaiseWalk	w = {
+		.queries = is_q ? (owner != NULL && owner != body ? list_make1(owner) : NIL)
+						: (owner != NULL && owner != body ? list_make2(owner, body) : list_make1(body)),
+		.quals = agg_inner_quals((Node *) body->jointree)
+	};
+
+	w.base_queries = list_length(w.queries) + (is_q ? 1 : 0);
 	return raising_walker(n, &w);
 }
 
@@ -774,9 +794,23 @@ bool
 agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
 {
 	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob,
-	.planned = root};
+	.planned = root,.base_queries = 1};
 
 	return raising_walker(n, &w);
+}
+
+bool
+agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc)
+{
+	RaiseWalk	w = {.inits = root,.glob = root != NULL ? root->glob : NULL,.planned = root,.ignore_bc_trunc = ignore_bc_trunc};
+
+	return raising_walker(n, &w);
+}
+
+bool
+agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n)
+{
+	return agg_planned_virtual_expr_may_raise_opt(root, n, false);
 }
 
 bool

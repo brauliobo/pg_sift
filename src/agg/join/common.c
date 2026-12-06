@@ -178,11 +178,14 @@ sift_agg_join_for_clauses(PlannerInfo *root, Relids base, bool (*fn) (RestrictIn
 static bool
 key_op_joinable(const OpExpr *op)
 {
-	const Oid	lt = exprType(linitial(op->args));
-	const Oid	rt = exprType(lsecond(op->args));
+	Oid			lt,
+				rt;
 
-	return list_length(op->args) == 2 && op->opno < FirstNormalObjectId &&
-		(op_hashjoinable(op->opno, lt) || (sift_agg_date_ts_pair(lt, rt) && op_mergejoinable(op->opno, lt)));
+	if (list_length(op->args) != 2 || op->opno >= FirstNormalObjectId)
+		return false;
+	lt = exprType(linitial(op->args));
+	rt = exprType(lsecond(op->args));
+	return op_hashjoinable(op->opno, lt) || (sift_agg_date_ts_pair(lt, rt) && op_mergejoinable(op->opno, lt));
 }
 
 const OpExpr *

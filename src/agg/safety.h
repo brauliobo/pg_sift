@@ -67,8 +67,13 @@ extern bool agg_node_quiet(Node *n);
 extern bool agg_cte_query_may_raise(Node *n);
 /* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */
 extern bool agg_query_expr_may_raise(Query *q, Node *n);
+/* The same for an output expression of CTE body inside owner (queries = [owner, body] so CTEs in owner are visible) */
+extern bool agg_cte_body_expr_may_raise(Query *owner, Query *body, Node *n);
 /* The same for n, an expression of the query root plans, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
+/* The same for n with virtual/renumbered Vars (INDEX_VAR, INNER_VAR, SIFT_AGG_PGX_RELID, rcol): checks initplans/subplans via root without resolving Vars against root->parse->rtable */
+extern bool agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n);
+extern bool agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc);
 /* The same for n, an expression of q of a LATERAL a rewrite drops before PostgreSQL plans it, which would plan (and fold) it and run it: a volatile call has an effect */
 extern bool agg_query_dropped_may_raise(Query *q, Node *n);
 /* The same for n, an expression of a dimension the query root plans, computed for rows of it PostgreSQL may never read: a volatile call has an effect */

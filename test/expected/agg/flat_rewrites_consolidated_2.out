@@ -798,7 +798,7 @@ SELECT * FROM check_query('count DISTINCT', $q$
  SELECT ev.kind, count(DISTINCT ev.n) AS a FROM (SELECT e.kind, e.n FROM events e WHERE e.t0 >= timestamp '2025-12-02' UNION ALL SELECT e.kind, e.n FROM events e WHERE e.t1 >= timestamp '2025-12-02') ev GROUP BY 1 $q$);
      label      | in_scan | same | rows 
 ----------------+---------+------+------
- count DISTINCT | f       | t    |    4
+ count DISTINCT | t       | t    |    4
 (1 row)
 
 SELECT * FROM check_query('sum of float8 (the order of the additions changes the answer)', $q$

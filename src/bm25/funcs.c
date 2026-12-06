@@ -400,8 +400,10 @@ scored_by_match(List *args, const Query *q, bool max_score)
 		v->varattno != SelfItemPointerAttributeNumber)
 		return false;
 	only = linitial(q->jointree->fromlist);
+	if (!IsA(only, RangeTblRef) || only->rtindex != (int) v->varno || v->varno < 1 || v->varno > (Index) list_length(q->rtable))
+		return false;
 	rte = rt_fetch(v->varno, q->rtable);
-	return IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && rte->rtekind == RTE_RELATION && rte->tablesample == NULL && scanned_relkinds(rte, max_score) &&
+	return rte->rtekind == RTE_RELATION && rte->tablesample == NULL && scanned_relkinds(rte, max_score) &&
 		conjunct_matches(q->jointree->quals, v->varno);
 }
 

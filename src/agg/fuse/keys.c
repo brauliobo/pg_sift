@@ -3,17 +3,13 @@
  */
 #include "postgres.h"
 
-#include <math.h>
-
 #include "access/genam.h"
 #include "access/stratnum.h"
 #include "catalog/namespace.h"
-#include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_type_d.h"
 #include "common/hashfn.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
-#include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "utils/array.h"
@@ -23,16 +19,13 @@
 #include "utils/typcache.h"
 
 #include "agg/ext.h"
-#include "agg/expr/pg.h"
 #include "agg/node_hash.h"
 #include "agg/filter/eval.h"
 #include "agg/filter/pg.h"
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
-#include "agg/sort_raises.h"
 #include "agg/vexpr.h"
 #include "agg/fuse/keys.h"
-#include "agg/safety.h"
 #include "col/am.h"
 #include "core/errctx.h"
 #include "col/am/preds.h"
@@ -277,255 +270,6 @@ key_range_cmp(const void *x, const void *y)
 				b = ((const SiftScanSpan *) y)->lo;
 
 	return a < b ? -1 : a > b;
-}
-
-static bool
-safe_pct_directarg(const Aggref *a)
-{
-	const Const *c;
-	double		v;
-
-	if (list_length(a->aggdirectargs) != 1)
-		return false;
-	c = linitial(a->aggdirectargs);
-	if (!IsA(c, Const) || c->constisnull || c->consttype != FLOAT8OID)
-		return false;
-	v = DatumGetFloat8(c->constvalue);
-	return isfinite(v) && v >= 0.0 && v <= 1.0;
-}
-
-static bool
-expr_may_raise(PlannerInfo *root, const Node *n)
-{
-	if (n == NULL)
-		return false;
-	return root != NULL ? agg_planned_expr_may_raise(root, unconstify(Node *, n)) :
-		(agg_node_may_raise(unconstify(Node *, n)) || contain_subplans(unconstify(Node *, n)));
-}
-
-static bool
-gen_agg_raises(PlannerInfo *root, const Aggref *a)
-{
-	if (expr_may_raise(root, (const Node *) a->args) || expr_may_raise(root, (const Node *) a->aggdirectargs) ||
-		expr_may_raise(root, (const Node *) a->aggfilter) ||
-		agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args))
-		return true;
-	if (a->aggfnoid == F_STRING_AGG_TEXT_TEXT || a->aggfnoid == F_STRING_AGG_BYTEA_BYTEA)
-		return false;
-	if ((a->aggfnoid == F_PERCENTILE_CONT_FLOAT8_FLOAT8 || a->aggfnoid == F_PERCENTILE_DISC_FLOAT8_ANYELEMENT) &&
-		a->aggkind == AGGKIND_ORDERED_SET && safe_pct_directarg(a))
-		return false;
-	return agg_aggref_raises(a);
-}
-
-static bool
-spec_exprs_ok(PlannerInfo *root, const SiftAggSpec *spec)
-{
-	const SiftAggExt *x = spec->ext;
-
-	if (expr_may_raise(root, (const Node *) spec->vqual) || expr_may_raise(root, (const Node *) spec->filter) ||
-		expr_may_raise(root, (const Node *) spec->indexqual) || spec->affine)
-		return false;
-	for (int b = 0; b < spec->nbins; b++)
-		if (spec->bin[b].status != SDB_OK)
-			return false;
-	for (int k = 0; k < spec->nderive; k++)
-		if (spec->derive[k].kind == SVD_ARITH || spec->derive[k].kind == SVD_NUM_EXPR)
-			return false;
-	foreach_ptr(List, item, spec->pgexpr)
-		if (expr_may_raise(root, linitial(item)))
-			return false;
-	foreach_node(Aggref, a, root != NULL && spec->gen_written != NIL ? spec->gen_written : spec->genref)
-		if (gen_agg_raises(root, a))
-			return false;
-	if (x == NULL)
-		return true;
-	if (expr_may_raise(root, (const Node *) x->kexpr) || expr_may_raise(root, (const Node *) x->jexpr) ||
-		expr_may_raise(root, (const Node *) x->resid) || (x->series.lo > 0 && x->series.step == 0))
-		return false;
-	for (int d = 0; d < x->ndims; d++)
-		if (expr_may_raise(root, (const Node *) x->on[d]))
-			return false;
-	if (!x->unnest)
-		return true;
-	return !expr_may_raise(root, (const Node *) x->where) && !expr_may_raise(root, (const Node *) x->elem_where) &&
-		!expr_may_raise(root, (const Node *) x->heap_where) && !expr_may_raise(root, (const Node *) x->late_probe) &&
-		!expr_may_raise(root, (const Node *) x->late_where) && !expr_may_raise(root, (const Node *) x->test_quals) &&
-		!expr_may_raise(root, (const Node *) x->elem_array) && !expr_may_raise(root, (const Node *) x->stream_arrays);
-}
-
-bool
-sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec)
-{
-	return spec_exprs_ok(root, spec);
-}
-
-static bool
-col_cast_ok(const SiftAggCol *c, Bitmapset **f8_paths)
-{
-	if (c->jint)
-		return false;
-	if (c->jmember > 0)
-	{
-		if (c->typid == TEXTOID || c->typid == JSONBOID || c->jtype)
-			return !c->jsonb_cast;
-		if (c->typid != FLOAT8OID || c->jleaf <= 0)
-			return false;
-		*f8_paths = bms_add_member(*f8_paths, c->jleaf - 1);
-		return true;
-	}
-	if (c->jleaf > 0 && !c->jtype && c->typid != TEXTOID && c->typid != JSONBOID)
-	{
-		if (c->typid != FLOAT8OID)
-			return false;
-		*f8_paths = bms_add_member(*f8_paths, c->jleaf - 1);
-	}
-	return true;
-}
-
-static bool
-elem_cast_ok(const SiftAggXElem *el, Bitmapset **exact_paths)
-{
-	if (el->fn == SAGG_E_UNNEST || el->fn == SAGG_E_PATH || el->fn == SAGG_E_ELEMS_INT)
-		return true;
-	if (el->group_leaf < 0 || (el->vread >= SAGG_V_CAST && el->vread != SAGG_V_NUMBER))
-		return false;
-	*exact_paths = bms_add_member(*exact_paths, el->group_leaf);
-	if (el->fn == SAGG_E_RECORDSET || el->fn == SAGG_E_MEMBERS)
-		for (int c = 0; c < el->ncols; c++)
-			if (!el->col_kind[c] && el->col_leaf[c] >= 0 && el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
-				*exact_paths = bms_add_member(*exact_paths, el->col_leaf[c]);
-	return true;
-}
-
-static bool
-agg_overflow_risk(const SiftAggCall *a)
-{
-	const SiftAggKind base = sift_agg_kind_base(a->kind);
-
-	return sift_agg_folds_overflow(a) ||
-		(a->arg.typid == NUMERICOID &&
-		 (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)));
-}
-
-static bool
-plan_exec_unconditional(const Plan *plan, const Plan *target)
-{
-	if (plan == NULL)
-		return false;
-	if (plan == target)
-		return true;
-	switch (nodeTag(plan))
-	{
-		case T_Result:
-			return ((const Result *) plan)->resconstantqual == NULL &&
-				plan_exec_unconditional(plan->lefttree, target);
-		case T_SubqueryScan:
-			return plan_exec_unconditional(((const SubqueryScan *) plan)->subplan, target);
-		case T_Agg:
-		case T_WindowAgg:
-		case T_Sort:
-		case T_Unique:
-		case T_Material:
-		case T_Hash:
-			return plan_exec_unconditional(plan->lefttree, target);
-		case T_Append:
-			foreach_ptr(Plan, child, ((const Append *) plan)->appendplans)
-				if (plan_exec_unconditional(child, target))
-					return true;
-			return false;
-		case T_MergeAppend:
-			foreach_ptr(Plan, child, ((const MergeAppend *) plan)->mergeplans)
-				if (plan_exec_unconditional(child, target))
-					return true;
-			return false;
-		case T_MergeJoin:
-		case T_HashJoin:
-			return ((const Join *) plan)->jointype == JOIN_FULL &&
-				(plan_exec_unconditional(plan->lefttree, target) ||
-				 plan_exec_unconditional(plan->righttree, target));
-		default:
-			return false;
-	}
-}
-
-bool
-sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int nsources,
-					 const PlannedStmt *planned, const Plan *arm_plan)
-{
-	Bitmapset  *f8_paths = NULL;
-	Bitmapset  *exact_paths = NULL;
-	bool		ok = true;
-	bool		needs_uncond = false;
-
-	if (spec->may_raise || expr_may_raise(NULL, (const Node *) spec->vqual) ||
-		expr_may_raise(NULL, (const Node *) spec->filter) || expr_may_raise(NULL, (const Node *) spec->indexqual))
-		return false;
-	for (int i = 0; i < spec->nkeys && ok; i++)
-		ok = col_cast_ok(&spec->key[i], &f8_paths);
-	for (int j = 0; j < spec->naggs && ok; j++)
-	{
-		const SiftAggCall *a = &spec->agg[j];
-
-		ok = col_cast_ok(&a->arg, &f8_paths) && col_cast_ok(&a->arg2, &f8_paths);
-		for (int c = 0; c < a->nxcols && ok; c++)
-			ok = col_cast_ok(&a->xcol[c], &f8_paths);
-		needs_uncond |= agg_overflow_risk(a);
-	}
-	for (int i = 0; i < spec->nfcols && ok; i++)
-		ok = col_cast_ok(&spec->fcol[i], &f8_paths);
-	for (int k = 0; k < spec->nderive && ok; k++)
-	{
-		const SiftAggDerive *d = &spec->derive[k];
-
-		if (d->kind == SVD_PG_EXPR)
-		{
-			SiftAggPgItem it;
-
-			sift_agg_pgexpr_item(spec, d, &it);
-			for (int c = 0; c < it.nin && ok; c++)
-				if (it.col[c].src == SAGG_SRC_ATTR && sift_agg_vatt_is_json(it.col[c].attno))
-				{
-					const SiftAggCol vc = sift_agg_spec_vatt_col(spec, it.col[c].attno, it.col[c].typid, it.col[c].scale);
-
-					ok = col_cast_ok(&vc, &f8_paths);
-				}
-		}
-		else
-		{
-			ok = col_cast_ok(&d->src, &f8_paths);
-			for (int c = 0; c < d->ncond && ok; c++)
-				ok = col_cast_ok(&d->cond[c], &f8_paths);
-		}
-	}
-	if (ok && spec->ext != NULL && spec->ext->unnest)
-	{
-		ok = elem_cast_ok(&spec->ext->elem, &exact_paths);
-		for (int s = 0; s < spec->ext->nstreams && ok; s++)
-			ok = elem_cast_ok(&spec->ext->streams[s], &exact_paths);
-	}
-	for (int k = 0; k < nsources && ok; k++)
-	{
-		const SiftAggScanSrc *s = &sources[k];
-		Relation	host = s->index != NULL ? s->index : s->heap;
-		const bool	is_table = s->index == NULL;
-
-		if (f8_paths != NULL)
-		{
-			if (s->ops->jsonb != NULL && s->ops->jsonb->float8_paths_bounded != NULL)
-				ok = s->ops->jsonb->float8_paths_bounded(host, is_table, f8_paths, 0x1p400);
-			else
-				needs_uncond = true;
-		}
-		if (ok && exact_paths != NULL &&
-			(s->ops->jsonb == NULL || s->ops->jsonb->paths_exact == NULL || !s->ops->jsonb->paths_exact(host, is_table, exact_paths)))
-			needs_uncond = true;
-	}
-	if (ok && needs_uncond)
-		ok = planned != NULL && arm_plan != NULL && plan_exec_unconditional(planned->planTree, arm_plan);
-	bms_free(f8_paths);
-	bms_free(exact_paths);
-	return ok;
 }
 
 void

@@ -204,6 +204,7 @@ SELECT c.label, c.same FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_
  fact_c1: F5 pk_strip valid PK | t
 (4 rows)
 
+<<<<<<< HEAD
 -- Finding 6: DOMAIN <> qual pushdown, generic aggregate Slot TupleDesc, DOMAIN over uuid on F1 sift_table, DOMAIN over jsonb on F1 sift_col
 CREATE DOMAIN dom_uuid AS uuid;
 CREATE DOMAIN dom_jsonb AS jsonb;
@@ -430,6 +431,18 @@ RESET max_parallel_workers_per_gather;
 RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET min_parallel_table_scan_size;
+-- Finding 8: unary prefix OpExpr in join ON must not segfault in key_op_joinable()
+SELECT c.label, c.same FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t,
+  check_q(t || ': F6 unary prefix op in join ON',
+          format($q$SELECT count(*) FROM %s f LEFT JOIN dim_e d ON f.dim_id = d.id AND (?- lseg(point(f.dim_id, 0), point(d.id, 0)))$q$, t)) c;
+                 label                  | same 
+----------------------------------------+------
+ fact_t2: F6 unary prefix op in join ON | t
+ fact_t1: F6 unary prefix op in join ON | t
+ fact_c2: F6 unary prefix op in join ON | t
+ fact_c1: F6 unary prefix op in join ON | t
+(4 rows)
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

@@ -144,10 +144,10 @@ fusable_source(const SiftAggState *st)
 }
 
 static bool
-agg_fusable(const SiftAggState *st)
+agg_fusable(const SiftAggState *st, bool *may_raise_exec, bool *date_range_only)
 {
 	if (st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
-		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state ? st->css.ss.ps.state->es_plannedstmt : NULL, st->css.ss.ps.plan) ||
+		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state, st->css.ss.ps.plan, may_raise_exec, date_range_only) ||
 		!fusable_source(st) ||
 		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
 		return false;
@@ -166,14 +166,17 @@ static void
 begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 {
 	const SiftAggScanSrc *src = &st->sources[0];
+	bool		may_raise_exec = true;
+	bool		date_range_only = false;
 
-	if (!agg_fusable(st))
+	if (!agg_fusable(st, &may_raise_exec, &date_range_only))
 		return;
 	st->explain_only = (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0;
 	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.is_table = sift_agg_spec_part_is_table(st->spec, 0),
 		.nparts = st->spec->nparts,.parts_sig = st->spec->nparts > 0 ? sift_agg_fuse_parts_sig(st->spec, st->nsources) : 0,
 		.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
-		.parallel = node->ss.ps.plan->parallel_aware,.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest};
+		.parallel = node->ss.ps.plan->parallel_aware,.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest,
+		.may_raise_exec = may_raise_exec,.date_range_only = date_range_only};
 	sift_agg_fuse_describe(&st->arm, source_host(src), src->index == NULL, src->spec);
 	sift_agg_fuse_arm_add(estate, &st->arm);
 }
@@ -564,7 +567,7 @@ agg_run_scan(SiftAggState *st, EState *estate)
 	}
 	if (agg_serve_projection(st, estate->es_snapshot))
 		sift_agg_fuse_detach(&st->arm);
-	else if (agg_fusable(st) && (c = sift_agg_fuse_lead(estate, &st->arm, false, st->explain_only)) != NULL)
+	else if (st->arm.owner != NULL && (c = sift_agg_fuse_lead(estate, &st->arm, false, st->explain_only)) != NULL)
 		agg_run_fused(st, c, estate);
 	else if ((st->sweep = sift_agg_order_sweep(st->spec, st->sources, st->nsources, estate->es_snapshot, &st->stats, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor)) == NULL)
 		exec_agg_scan(st, estate->es_snapshot);

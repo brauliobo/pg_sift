@@ -257,6 +257,11 @@ RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET min_parallel_table_scan_size;
 
+-- Finding 8: unary prefix OpExpr in join ON must not segfault in key_op_joinable()
+SELECT c.label, c.same FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t,
+  check_q(t || ': F6 unary prefix op in join ON',
+          format($q$SELECT count(*) FROM %s f LEFT JOIN dim_e d ON f.dim_id = d.id AND (?- lseg(point(f.dim_id, 0), point(d.id, 0)))$q$, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

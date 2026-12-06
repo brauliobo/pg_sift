@@ -113,7 +113,12 @@ INSERT INTO cte_cases VALUES
 	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
 	    SELECT g, n::bigint AS x FROM b1
 	    UNION ALL SELECT g, (1 / (id - id))::bigint FROM ev
-	    UNION ALL SELECT g, sv FROM b2$q$);
+	    UNION ALL SELECT g, sv FROM b2$q$),
+	('unsafe: FOJ own_raises when all_covered',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(1 / (id - id)) + sum(v) AS sv FROM c GROUP BY g)
+	    SELECT coalesce(b1.g, b2.g) AS g, b1.sv, b2.sv FROM b1 FULL OUTER JOIN b2 USING (g)$q$);
 -- Clean data: check inlining behavior and result parity
 SELECT label, shared_copy(q) AS shared_copy, outcome(q, false) = outcome(q, true) AS same_ok
 FROM cte_cases ORDER BY label COLLATE "C";
@@ -125,6 +130,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: CASE scalar sublink                    | t           | t
  unsafe: EXISTS conditional reader              | t           | t
  unsafe: FOJ USING col only                     | t           | t
+ unsafe: FOJ own_raises when all_covered        | t           | t
  unsafe: FOJ unused raising col                 | t           | t
  unsafe: INNER JOIN with empty outer            | t           | t
  unsafe: LEFT JOIN nullable raising branch      | t           | t
@@ -134,7 +140,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: raising Aggref reader                  | t           | t
  unsafe: reader with WHERE reads raising col    | t           | t
  unsafe: sibling union branch div0              | t           | t
-(15 rows)
+(16 rows)
 
 -- Inject a raising row and verify SQLSTATE / error parity on BOTH safe (inlined) and unsafe (materialized) cases
 INSERT INTO ev VALUES (99999, 1, 'a', '{"v": "not_an_int"}');
@@ -148,6 +154,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: CASE scalar sublink                    | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: EXISTS conditional reader              | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: FOJ USING col only                     | t           | t        | 22P02 invalid input syntax for type integer: 
+ unsafe: FOJ own_raises when all_covered        | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: FOJ unused raising col                 | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: INNER JOIN with empty outer            | t           | t        | <empty>
  unsafe: LEFT JOIN nullable raising branch      | t           | t        | 22P02 invalid input syntax for type integer: 
@@ -157,7 +164,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: raising Aggref reader                  | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: reader with WHERE reads raising col    | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: sibling union branch div0              | t           | t        | 22P02 invalid input syntax for type integer: 
-(15 rows)
+(16 rows)
 
 DELETE FROM ev WHERE id = 99999;
 -- 2. Single-level fanout (10 sibling readers) fuses in 1 scan; 33 stays materialized; nested chain > 8 stays materialized

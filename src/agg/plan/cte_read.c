@@ -790,13 +790,12 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	{
 		if (rw->aborted)
 			break;
-		if (cte->cterefcount > 0 && !sift_cte_inlined(cte))
+		if (cte->cterefcount > 0 && !sift_cte_inlined(cte) && !(q == rw->owner && strcmp(cte->ctename, rw->name) == 0))
 		{
 			bool		child_raises = false;
 
 			uncovered |= walk_level(castNode(Query, cte->ctequery), true, NULL, true, false, rw, &child_raises);
-			if (!(q == rw->owner && strcmp(cte->ctename, rw->name) == 0))
-				sub_raises |= child_raises;
+			sub_raises |= child_raises;
 		}
 	}
 	if (!rw->aborted)
@@ -806,7 +805,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		uncovered |= sw.uncovered;
 		sub_raises |= sw.raises;
 		own_raises = query_own_raises(f);
-		if (uncovered && (own_raises || sub_raises))
+		if (own_raises || sub_raises)
 			rw->other_raises = true;
 		*raises_out = own_raises || sub_raises;
 		vnode->uncovered = uncovered;
@@ -863,11 +862,11 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	ReadWalk	rw = {.owner = owner,.name = cte->ctename,.how = how,.all_covered = true};
 
 	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
-	if (agg_query_sorts_raise(body) || agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) &rest))
+	if (agg_query_sorts_raise(body) || agg_cte_body_expr_may_raise(unconstify(Query *, owner), body, (Node *) &rest))
 		return false;
 	foreach_node(TargetEntry, te, body->targetList)
 	{
-		if (!agg_query_expr_may_raise(body, (Node *) te->expr))
+		if (!agg_cte_body_expr_may_raise(unconstify(Query *, owner), body, (Node *) te->expr))
 			continue;
 		if (te->resjunk)
 			return false;
@@ -891,7 +890,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		walk_level(top, true, NULL, true, true, &rw, &any_raises);
-		ok = !rw.aborted && rw.readers == cte->cterefcount && (rw.all_covered || (bms_is_subset(rw.raising, rw.covered) && !rw.other_raises));
+		ok = !rw.aborted && rw.readers == cte->cterefcount && !rw.other_raises && (rw.all_covered || bms_is_subset(rw.raising, rw.covered));
 		hash_destroy(rw.folded_cache);
 		free_visited_cache(rw.visited);
 		list_free(rw.seen);

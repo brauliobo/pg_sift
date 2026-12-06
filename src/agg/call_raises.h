@@ -14,6 +14,8 @@
  * a range or multirange of a user's type as an argument or the result raises through its subtype's comparison; a match of a constant pattern under inputcollid raises for none
  */
 extern bool agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable);
+extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
+extern Node *agg_inner_quals(Node *n);
 /*
  * The node raises by itself for some input: a domain's check, a JSON query or constructor, an XML expression, a table function, a sequence's next value, a cast through text
  * (agg_cast_raises), an array of arrays whose dimensions differ, an assignment to a subscript or a subscript of a user's type, IS JSON of a bytea (which checks its encoding)

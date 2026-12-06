@@ -17,11 +17,12 @@ struct SiftClause;
 struct SiftAggScanSrc;
 
 /* Plan-time check: true when no expression, key, aggregate, derivation, or join/unnest item in spec may raise */
-extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec);
+extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec, bool *date_range_raises);
 
 /* Exec-time check: true when the arm may safely share a scan pass (no raising expression, cast, or unnest element) */
 extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggScanSrc *sources, int nsources,
-								 const PlannedStmt *planned, const Plan *arm_plan);
+								 EState *estate, const Plan *arm_plan,
+								 bool *may_raise_exec_out, bool *date_range_only_out);
 
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
 extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);

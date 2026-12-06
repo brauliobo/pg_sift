@@ -155,8 +155,51 @@ INSERT INTO fuse_safe_cases VALUES
 	 $q$SELECT l.k, count(*)::bigint AS n FROM un_ev CROSS JOIN LATERAL jsonb_to_recordset(arr_bad) AS l(k text, v float8) WHERE kind = 'b' GROUP BY l.k
 	    UNION ALL (SELECT l.k, avg(l.v)::bigint FROM un_ev CROSS JOIN LATERAL jsonb_to_recordset(arr_bad) AS l(k text, v float8) WHERE kind = 'a' GROUP BY l.k LIMIT 0)$q$);
 
+CREATE TABLE fuse_dim (id int, kind text);
+INSERT INTO fuse_dim VALUES (1, 'a');
+ANALYZE fuse_dim;
+
+CREATE TABLE bin_ev (id int, kind text, ts timestamp) WITH (autovacuum_enabled = false);
+INSERT INTO bin_ev VALUES (1, 'b', timestamp '4713-01-01 BC');
+INSERT INTO bin_ev SELECT i, (ARRAY['a','b'])[1 + i % 2], timestamp '2026-01-01' + (i || ' seconds')::interval FROM generate_series(2, 2000) i;
+CREATE INDEX bin_ev_col ON bin_ev USING sift_col (id, kind, ts);
+VACUUM (FREEZE, ANALYZE) bin_ev;
+
+INSERT INTO fuse_safe_cases VALUES
+	(13, 'dim subplan limit0',
+	 $q$SELECT e.kind, count(*)::bigint AS n FROM uev e JOIN fuse_dim d ON d.id = e.qty WHERE e.id > 0 AND e.kind = 'a' GROUP BY e.kind
+	    UNION ALL (SELECT e.kind, count(*) FROM uev e RIGHT JOIN (SELECT id FROM fuse_dim WHERE 1 / (id - 1) > 0 OFFSET 0) d ON d.id = e.qty WHERE e.id > 0 AND e.kind = 'b' GROUP BY e.kind LIMIT 0)$q$),
+	(14, 'dim subplan empty left join',
+	 $q$WITH a AS (SELECT kind, count(*) AS n FROM uev WHERE id > 0 AND kind = 'none' GROUP BY kind),
+	         b AS (SELECT e.kind, count(*) AS n FROM uev e FULL JOIN (SELECT id FROM fuse_dim WHERE 1 / (id - 1) > 0 OFFSET 0) d ON d.id = e.qty WHERE e.id > 0 AND e.kind = 'a' GROUP BY e.kind)
+	    SELECT a.kind, a.n, b.n FROM a LEFT JOIN b USING (kind)$q$),
+	(15, 'dim subplan outer limit',
+	 $q$(SELECT kind, count(*)::bigint AS n FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind
+	     UNION ALL SELECT e.kind, count(*) FROM uev e FULL JOIN (SELECT id FROM fuse_dim WHERE 1 / (id - 1) > 0 OFFSET 0) d ON d.id = e.qty WHERE e.id > 0 AND e.kind = 'b' GROUP BY e.kind) LIMIT 1$q$),
+	(16, 'date_bin 22008 limit0',
+	 $q$SELECT kind, count(*)::bigint FROM bin_ev WHERE id > 0 AND kind = 'a' GROUP BY kind
+	    UNION ALL (SELECT date_bin('1 day', ts, timestamp '294276-01-01')::text, count(*) FROM bin_ev WHERE id > 0 AND kind = 'b' GROUP BY 1 LIMIT 0)$q$);
+
 SELECT ord, label, arms_shared(q) AS shared, same(q) AS parity FROM fuse_safe_cases ORDER BY ord;
-DROP TABLE fuse_safe_cases, un_ev;
+
+-- Earlier raising sibling arm in T_Append blocks fusing later overflowing arm
+CREATE FUNCTION outcome(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', enabled::text, true);
+	EXECUTE format('SELECT coalesce(string_agg(x::text, ''|'' ORDER BY x::text), ''<empty>'') FROM (%s) x', q) INTO r;
+	RETURN r;
+EXCEPTION WHEN OTHERS THEN
+	RETURN SQLSTATE;
+END $$;
+
+INSERT INTO tev VALUES (5002, date '2026-03-10', 'c', 5, 1e308);
+INSERT INTO tev VALUES (5003, date '2026-03-10', 'c', 5, 1e308);
+\set append_sibling 'SELECT kind, count(*)::bigint AS x FROM tev WHERE day >= ''2026-03-05'' AND kind = ''a'' GROUP BY kind UNION ALL SELECT kind, sum((1 / (qty - qty))::bigint) FROM tev WHERE day >= ''2026-03-05'' AND kind = ''b'' GROUP BY kind UNION ALL SELECT kind, sum(price)::bigint FROM tev WHERE day >= ''2026-03-05'' AND kind = ''c'' GROUP BY kind'
+SELECT outcome(:'append_sibling', false) AS pg_err, outcome(:'append_sibling', true) AS sift_err, outcome(:'append_sibling', false) = outcome(:'append_sibling', true) AS append_sibling_parity;
+DELETE FROM tev WHERE id IN (5002, 5003);
+DROP FUNCTION outcome(text, bool);
+DROP TABLE bin_ev, fuse_dim, fuse_safe_cases, un_ev;
 DELETE FROM uev WHERE id = 9998;
 
 DROP TABLE pev, tev, uev;

@@ -119,7 +119,12 @@ INSERT INTO cte_cases VALUES
 	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
 	    SELECT g, n::bigint AS x FROM b1
 	    UNION ALL SELECT g, (1 / (id - id))::bigint FROM ev
-	    UNION ALL SELECT g, sv FROM b2$q$);
+	    UNION ALL SELECT g, sv FROM b2$q$),
+	('unsafe: FOJ own_raises when all_covered',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(1 / (id - id)) + sum(v) AS sv FROM c GROUP BY g)
+	    SELECT coalesce(b1.g, b2.g) AS g, b1.sv, b2.sv FROM b1 FULL OUTER JOIN b2 USING (g)$q$);
 
 -- Clean data: check inlining behavior and result parity
 SELECT label, shared_copy(q) AS shared_copy, outcome(q, false) = outcome(q, true) AS same_ok

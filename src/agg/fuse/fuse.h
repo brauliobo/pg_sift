@@ -43,6 +43,8 @@ typedef struct SiftAggFuseArm
 	bool		cube_served;	/* reads a pre-aggregate, which is cheaper than any shared pass */
 	bool		started;
 	bool		detached;
+	bool		may_raise_exec;		/* true if executing this arm can still raise (overflow, unverified cast, date_range, or dim subplan) */
+	bool		date_range_only;	/* true if this arm's only execution-time raising risk is date_range_raises (22008) */
 	SiftScanSpans key_set;
 	SiftF2TimeWin time_win;
 	int			lead_att;		/* the lead key column as the index numbers it, 0 when the arm has none to unite */
