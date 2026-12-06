@@ -525,10 +525,10 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 	}
 	nwake = sift_maint_rel_hold_wakes(m, s->db, s->rel, wakes);
 	sift_maint_unclaim(m, s);
-	m->stats.completed++;
 	switch (result)
 	{
 		case SIFT_MSTEP_DONE:
+			m->stats.completed++;
 			s->failures = s->crashes = 0;
 			if (!s->rerun)
 			{
@@ -539,6 +539,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			sift_maint_requeue(m, s, 0);
 			break;
 		case SIFT_MSTEP_MORE:
+			m->stats.completed++;
 			s->failures = s->crashes = 0;
 			sift_maint_requeue(m, s, 0);
 			break;
@@ -553,6 +554,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 			sift_maint_requeue(m, s, now + sift_maint_kind_backoff_us(m, (SiftMaintKind) s->kind, s->failures));
 			break;
 		case SIFT_MSTEP_GONE:
+			m->stats.completed++;
 			slot_free(m, claim->slot);
 			break;
 	}

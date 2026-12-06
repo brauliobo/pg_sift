@@ -396,11 +396,6 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					r = SIFT_MSTEP_DEFERRED;
 					break;
 				}
-				if (sift_worker_paced() && sift_pacer_running_backends(MyDatabaseId) > 0)
-				{
-					r = SIFT_MSTEP_BUSY;
-					break;
-				}
 				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
 				{
 					shrink = sift_f2_vac_shrink_tail(rel, horizon, hot_cut);

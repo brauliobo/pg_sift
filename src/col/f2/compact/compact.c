@@ -74,7 +74,6 @@ typedef struct Sink
 	const SiftDictMerge *dm;
 	const SiftPartDicts *adopt;
 	SiftMemTracker *mem;
-	Size		base_bytes;
 	Size		flush_bytes;
 	bool		cut_deferred;
 	Size		row_bytes;		/* the bytes a row of the inputs takes in a row buffer, as the last slice (or measure_row) measured it; 0 before the first */
@@ -224,7 +223,7 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 	for (int b = 0; b < s->es.nbuckets; b++)
 		if (side_at_cap(s->es.items[b].rb, incoming_rows))
 			sink_flush(s, b, true);
-	for (Size used; ((used = sift_mem_used(s->mem)) >= s->base_bytes + s->flush_bytes ||
+	for (Size used; ((used = sift_mem_used(s->mem)) >= s->flush_bytes ||
 					 used + 2 * incoming >= s->mem->budget) && sink_held(s) >= least_held;)
 	{
 		int			b = sift_epoch_sink_largest(&s->es);
@@ -345,7 +344,7 @@ slice_rows(Sink *s, int nrows, int left)
 	if (!s->cut_deferred && held == 0 && !granule_sliced(s, nrows))
 		return Min(left, row_cap);
 	Size		used = sift_mem_used(s->mem);
-	Size		limit = s->cut_deferred ? s->mem->budget : Min(s->mem->budget, s->base_bytes + s->flush_bytes);
+	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;
 	Size		room = used < limit ? limit - used : 0;
 
 	if (s->cut_deferred)
@@ -645,8 +644,6 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		sink.reorder = sift_compact_reorder_begin(&mspec, mem->budget / 4);
 	merge = sift_compact_merge_begin(at, ngens, reorder);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compact granule");
-	sink.base_bytes = sift_mem_used(mem);
-	sink.flush_bytes = (sink.base_bytes < mem->budget ? mem->budget - sink.base_bytes : 0) / SIFT_COMPACT_FLUSH_SHARE;
 	for (int i; (i = sift_compact_merge_next(merge)) >= 0;)
 	{
 		CompactIn  *c = &in[i];

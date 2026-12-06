@@ -292,6 +292,32 @@ SELECT sift_helpers.f2_same('SELECT id, pad FROM force_parts WHERE id BETWEEN 80
 
 RESET maintenance_work_mem;
 DROP TABLE force_parts;
+-- Folding a column-delta chain larger than maintenance_work_mem keeps normal part and granule sizes
+SET sift.async_maintenance = off;
+SET maintenance_work_mem = '64MB';
+CREATE TABLE fold_mem (id int PRIMARY KEY, c1 int, c2 int, c3 int, c4 int, c5 int, c6 int, c7 int, c8 int, payload text)
+	USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO fold_mem SELECT g, g, g, g, g, g, g, g, g, repeat('z', 64) FROM generate_series(1, 20000) g;
+VACUUM FREEZE fold_mem;
+UPDATE fold_mem SET payload = repeat(md5(id::text), 6) WHERE id <= 20000;
+SET maintenance_work_mem = '1MB';
+VACUUM fold_mem;
+SELECT count(*) = 1 AS single_part, min(rows) = 20000 AS all_rows, sum(granules) < 100 AS normal_granules
+FROM sift.parts('fold_mem');
+ single_part | all_rows | normal_granules 
+-------------+----------+-----------------
+ t           | t        | t
+(1 row)
+
+SELECT count(*), length(min(payload)) FROM fold_mem;
+ count | length 
+-------+--------
+ 20000 |    192
+(1 row)
+
+RESET maintenance_work_mem;
+RESET sift.async_maintenance;
+DROP TABLE fold_mem;
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
