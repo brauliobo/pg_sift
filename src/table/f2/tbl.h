@@ -302,6 +302,8 @@ extern bool sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row,
 
 /* The same for one row fetched by address: its pending deletes are those of the entry of its partition and of the stage */
 extern bool sift_tbl_f2_vis_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry);
+/* Dirty-snapshot visibility for one row: probes running deleters first and asks to retry if the manifest changed before or during the check, keeping DV and pending deletes on one version */
+extern bool sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 manifest_ver, bool *retry);
 extern bool sift_tbl_f2_pending_dead(SiftTblVis *v, const SiftPartitionEntry *entry, uint64 tid);
 
 /* The pending deletes of the partition the snapshot sees, as an index (NULL: none) */

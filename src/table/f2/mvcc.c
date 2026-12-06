@@ -11,11 +11,15 @@
 #include "access/transam.h"
 #include "access/xact.h"
 #include "lib/ilist.h"
+#include "miscadmin.h"
 #include "storage/procarray.h"
 #include "utils/hsearch.h"
 
+#include "col/f2/del/delvec_delta.h"
 #include "core/cachebudget.h"
 #include "core/compat.h"
+#include "core/f2/vis.h"
+#include "core/horizon.h"
 #include "table/f2/chain_cache.h"
 #include "table/f2/gcache.h"
 #include "table/f2/tbl.h"
@@ -145,15 +149,67 @@ row_inserted(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row)
 
 /*
  * A dirty snapshot keeps the xmin and xmax of the writers that run (sift_xid_nonmvcc_sees), so every change of the row is judged after they are cleared; entry: the pending deletes are looked up by
- * address. It asks the row lock entry for a running deleter before it reads the pending deletes, from the entry of the partition as the manifest has it now: a deleter writes its pending delete
- * before it commits and its entry settles after, so a delete is either running in the entry or written in the log.
+ * address. It asks the row lock entry for a running deleter before it reads the deletion vector or pending deletes (a deleter writes its delete before it commits and its entry settles after).
+ * If the manifest changed since the row was located (e.g. VACUUM folded pending deletes into a deletion vector or compacted the part), *retry is set so the caller re-locates on the current manifest
+ * instead of mixing a stale deletion vector with a newer partition entry; in-place DV delta-tail appends without a manifest bump are detected by re-checking stream length.
  */
+static bool
+dirty_dead(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 tid)
+{
+	const SiftDvGran *dvg;
+
+	if (gb->pin != NULL && sift_dvd_part_takes(&gb->pin->desc))
+		gb->pin->dv_current = false;
+	dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
+	return (dvg != NULL && row_dead_in_dv(v, dvg, row)) ||
+		(entry != NULL && sift_tbl_f2_pending_dead(v, entry, tid));
+}
+
+bool
+sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 manifest_ver, bool *retry)
+{
+	uint64		tid = sift_f2_gbuf_tids(gb)[row];
+	bool		dead;
+
+	*retry = false;
+	v->snap->xmin = v->snap->xmax = InvalidTransactionId;
+	if (!row_inserted(v, gb, row))
+		return false;
+	sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
+	if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
+	{
+		*retry = true;
+		return false;
+	}
+	if (sift_horizon_read_guard(v->rel))
+	{
+		PG_TRY();
+		{
+			dead = dirty_dead(v, gb, row, entry, tid);
+		}
+		PG_FINALLY();
+		{
+			sift_horizon_read_unguard(v->rel, true);
+		}
+		PG_END_TRY();
+	}
+	else
+		dead = dirty_dead(v, gb, row, entry, tid);
+	if (dead)
+		return false;
+	if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
+	{
+		*retry = true;
+		return false;
+	}
+	return true;
+}
+
 static bool
 row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIndex *pdel, const SiftPartitionEntry *entry)
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	uint64		tid = sift_f2_gbuf_tids(gb)[row];
-	SiftPartitionEntry now;
 
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
 		v->snap->xmin = v->snap->xmax = InvalidTransactionId;
@@ -162,10 +218,7 @@ row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIn
 	if (dvg != NULL && row_dead_in_dv(v, dvg, row))
 		return false;
 	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
-	{
 		sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
-		entry = entry != NULL && sift_manifest_find_entry(v->rel, entry->part_id, entry->key_lo, &now) ? &now : entry;
-	}
 	return !(entry != NULL ? sift_tbl_f2_pending_dead(v, entry, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid));
 }
 
@@ -480,19 +533,29 @@ sift_tbl_f2_filter_page(SiftTblVis *vis, BlockNumber vblock, uint64 *offmask, Si
 bool
 sift_tbl_f2_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot, Snapshot snapshot)
 {
-	SiftF2Loc loc;
-	SiftTblVis	v;
-	bool		ok;
 	SiftF2Store *store = sift_f2_store_open(rel);
 	uint64		tid = sift_tbl_tid_pack(&slot->tts_tid);
-	bool		waiting;
 
 	sift_stage_flush(rel);
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	if (!sift_tbl_f2_locate_or_wait(rel, store, tid, snapshot, &loc, &waiting))
-		return waiting;
-	sift_tbl_f2_vis_begin(&v, rel, snapshot);
-	ok = sift_tbl_f2_vis_point(&v, loc.gb, loc.row, &loc.entry);
-	sift_f2_gbuf_unref(loc.gb);
-	return ok;
+	for (;;)
+	{
+		SiftF2Loc	loc;
+		SiftTblVis	v;
+		bool		waiting;
+		bool		retry = false;
+		bool		ok;
+		uint64		ver = sift_vis_f2_manifest_now(rel);
+
+		if (!sift_tbl_f2_locate_or_wait(rel, store, tid, snapshot, &loc, &waiting))
+			return waiting;
+		sift_tbl_f2_vis_begin(&v, rel, snapshot);
+		ok = snapshot->snapshot_type == SNAPSHOT_DIRTY ?
+			sift_tbl_f2_vis_dirty_point(&v, loc.gb, loc.row, &loc.entry, ver, &retry) :
+			sift_tbl_f2_vis_point(&v, loc.gb, loc.row, &loc.entry);
+		sift_f2_gbuf_unref(loc.gb);
+		if (!retry)
+			return ok;
+		CHECK_FOR_INTERRUPTS();
+	}
 }

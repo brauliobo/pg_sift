@@ -12,6 +12,7 @@
 
 #include "access/xact.h"
 #include "executor/executor.h"
+#include "miscadmin.h"
 #include "storage/procarray.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -337,32 +338,53 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 	fetch_snapshot(f, snapshot);
 	/* Acquire the page predicate lock before reading the manifest/slabs so a concurrent writer's conflict-in check cannot slip past before we lock. */
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	row = f->gb != NULL && !f->vis.serializable && !sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
+	row = f->gb != NULL && snapshot->snapshot_type == SNAPSHOT_MVCC && !f->vis.serializable &&
+		!sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
-	if (row < 0)
+	for (;;)
 	{
-		SiftF2Loc	loc;
-		bool		waiting;
+		bool		retry = false;
 
-		if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, snapshot, slot))
-			return true;
-		fetch_drop_granule(f);
-		f->store = sift_f2_store_open(rel);
-		f->gb_version = sift_vis_f2_manifest_now(rel);
-		if (!sift_tbl_f2_locate_or_wait(rel, f->store, tid, snapshot, &loc, &waiting))
+		if (row < 0)
 		{
-			if (waiting)
-				sift_tbl_f2_staged_stub(slot, tid);
-			return waiting;
+			SiftF2Loc	loc;
+			bool		waiting;
+
+			if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, snapshot, slot))
+				return true;
+			fetch_drop_granule(f);
+			f->store = sift_f2_store_open(rel);
+			f->gb_version = sift_vis_f2_manifest_now(rel);
+			if (!sift_tbl_f2_locate_or_wait(rel, f->store, tid, snapshot, &loc, &waiting))
+			{
+				if (waiting)
+					sift_tbl_f2_staged_stub(slot, tid);
+				return waiting;
+			}
+			f->gb = f->held ? sift_f2_gbuf_hold(loc.gb) : loc.gb;
+			f->entry = loc.entry;
+			row = loc.row;
 		}
-		f->gb = f->held ? sift_f2_gbuf_hold(loc.gb) : loc.gb;
-		f->entry = loc.entry;
-		row = loc.row;
+		SIFT_POINT("sift-fetch-located");
+		if (snapshot->snapshot_type == SNAPSHOT_DIRTY)
+		{
+			if (!sift_tbl_f2_vis_dirty_point(&f->vis, f->gb, (uint16) row, &f->entry, f->gb_version, &retry))
+			{
+				if (retry)
+				{
+					fetch_drop_granule(f);
+					row = -1;
+					CHECK_FOR_INTERRUPTS();
+					continue;
+				}
+				return false;
+			}
+		}
+		else if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
+			return false;
+		break;
 	}
-	SIFT_POINT("sift-fetch-located");
-	if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
-		return false;
 	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);
 	sift_f2_slot_store(slot, rel, f->store, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);
 	return true;
