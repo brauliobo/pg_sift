@@ -101,7 +101,7 @@ sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys)
 }
 
 uint32
-sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 n, SiftF2ScopeAdded **out)
+sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 n, int64 lo, int64 hi, SiftF2ScopeAdded **out)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
 	const struct SiftF2ScopeRowSet *a = p->added;
@@ -136,14 +136,14 @@ sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 
 	heap = palloc(n * sizeof(int64));
 	for (uint32 r = 0; r < nruns; r++)
 		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
-			if (!vnull[i])
+			if (!vnull[i] && val[i] >= lo && val[i] <= hi)
 				heap_offer(heap, &nh, n, val[i]);
 	cut = nh < n ? PG_INT64_MIN : heap[0];
 	cap = Min(ADDED_TOP_MAX, Max(nh, 1) + 16);
 	*out = palloc(cap * sizeof(SiftF2ScopeAdded));
 	for (uint32 r = 0; r < nruns; r++)
 		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
-			if (!vnull[i] && val[i] >= cut)
+			if (!vnull[i] && val[i] >= cut && val[i] >= lo && val[i] <= hi)
 			{
 				if (found == cap)
 				{
@@ -172,7 +172,7 @@ sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 
 uint32
 sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out)
 {
-	return sift_f2_scope_added_top_ring(sc, key, 0, n, out);
+	return sift_f2_scope_added_top_ring(sc, key, 0, n, PG_INT64_MIN, PG_INT64_MAX, out);
 }
 
 static int

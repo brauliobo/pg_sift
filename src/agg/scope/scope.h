@@ -22,6 +22,10 @@
 #define SCOPE_COL_MONTH		(-2)
 #define SCOPE_COL_DIM		(-3)
 #define SCOPE_COL_KEYS		(-4)	/* count(DISTINCT key): the keys of the tuple that hold a row */
+#define SCOPE_COL_HEAP		(-5)	/* topk: a column of the facts the row fetched by its unique key holds */
+#define SCOPE_COL_PERIOD	(-8)	/* the label j of the period of the tuple is SCOPE_COL_PERIOD - j */
+#define SCOPE_PERIOD_LABELS_MAX 3
+#define SCOPE_PERIODS_MAX	16
 
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_DIM_FILTERS_MAX 4
@@ -94,6 +98,11 @@ typedef struct ScopeSpec
 	uint32		dim_mask;
 	bool		has_dim_usage;
 	List	   *dim_strs;		/* List of String* for SDFLT_EQ_STR */
+	int			nperiods;		/* the windows are nperiods slices of nlo + nhi bounds, one read each (0: one window) */
+	int			nlabels;
+	List	   *period_labels;	/* the Consts of the labels of each period, a List each */
+	Oid			fetch_index;	/* topk: the unique index of the facts its rows are fetched by for the columns no leaf holds */
+	int			fetch_col;		/* topk: the index column of its key */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -155,6 +164,7 @@ typedef struct ScopePlan
 	bool		written_once;	/* the statement wrote IN or EXISTS over the pairs (a semi join, or the inner join PostgreSQL made of it) */
 	bool		once;			/* a fact counts once: written_once, or the scope ord matched pairs of distinct members */
 	bool		route;			/* the pairs only route the facts a dimension of the join keeps by them: the join runs as written, so no proof of it is asked */
+	Index		folded;			/* the right side of a semi join the pairs make redundant (sift_agg_scope_folded_semi), 0: none */
 	Expr	   *dim_group_expr;
 	int			ndim_rels;
 	RelOptInfo *dim_rels[SCOPE_DIM_JOINS_MAX];
@@ -164,6 +174,9 @@ typedef struct ScopePlan
 	List	   *dim_filter_exprs[SCOPE_DIM_JOINS_MAX];
 	List	   *dim_set_exprs;	/* the arrays of SDFLT_IN_SET, in the plan's exprs after the window bounds */
 	Path	   *key_path;		/* the keys of the relations joined to the scope key, one column (NULL: none) */
+	RelOptInfo *period_rel;		/* the VALUES the facts are joined to by their time leaf: a period each row (periods.c) */
+	Expr	   *period_or;		/* the OR of windows of the time leaf: a period each arm */
+	List	   *period_exprs;	/* the labels of the periods the statement groups by */
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */
@@ -210,6 +223,7 @@ extern bool sift_agg_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_scope_pairs_ok(ScopePlan *p);
 extern bool sift_agg_scope_pairs_joined(ScopePlan *p);
 extern bool sift_agg_scope_outer_join(const PlannerInfo *root);
+extern Index sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels);
 extern bool sift_agg_scope_semi_ok(ScopePlan *p);
 extern bool sift_agg_scope_matches(ScopePlan *p, int ord);
 /* A sub-select or CTE with some form that sets the pairs of scope key K: the first path with its predicate, on its own; NULL and why it is not (*why NULL: no reason of its form). once: the
@@ -236,6 +250,12 @@ extern bool sift_agg_scope_fact_ok(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_scope_compile_summary_rel(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out);
 extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
+
+/* periods.c: the windows of a VALUES join or of an OR of the time leaf, a read each, and the labels that tell their tuples apart */
+extern bool sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
+extern void sift_agg_scope_periods_begin(ScopePlan *p);
+extern int	sift_agg_scope_period_col(ScopePlan *p, const Node *n);
+extern bool sift_agg_scope_compile_periods(ScopePlan *p);
 
 /* dim_compose.c: non-BOOL scope dims, rollups, and small-dim join composition */
 extern bool sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);

@@ -275,45 +275,83 @@ topn_refuse(const char **why, const char *reason)
 	return false;
 }
 
+#define TOPN_WINDOW_READ_MAX	4096
+
+/*
+ * The live rows of the key in [lo, hi] from the newest down: at least want of them, or all when the read passed lo or the last row of the key (*complete); the rows above hi are read and
+ * dropped, at most TOPN_WINDOW_READ_MAX in all. *tie_at_cut: the last row read is in the window and a live row not read has its value
+ */
+static int
+window_rows(SiftF2Scope *sc, const SiftScopeL2Root *root, int ring, int want, int64 lo, int64 hi, bool *tie_at_cut, SiftScopeNewest **rows, bool *complete)
+{
+	for (uint32 req = want;; req *= 4)
+	{
+		uint32		from_ring;
+		int			n,
+					in = 0;
+
+		*rows = palloc(req * sizeof(SiftScopeNewest));
+		n = (int) sift_scope_latest_ring(&sc->meta, root, ring, req, false, &sc->entity, *rows, &from_ring, tie_at_cut);
+		*complete = n < (int) req || (n > 0 && (*rows)[n - 1].time < lo);
+		for (int i = 0; i < n; i++)
+			if ((*rows)[i].time >= lo && (*rows)[i].time <= hi)
+				(*rows)[in++] = (*rows)[i];
+		if (*complete || in >= want || req * 4 > TOPN_WINDOW_READ_MAX)
+		{
+			if (tie_at_cut != NULL)
+				*tie_at_cut &= in > 0 && (*rows)[in - 1].time == (*rows)[n - 1].time;
+			return in;
+		}
+		pfree(*rows);
+	}
+}
+
 /* The newest rows of one key, or false with *why the reason the join answers instead */
 static bool
-topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, int ring, int64 key, int tie_leaf, TopRow **rows_out, int *have_out, const char **why)
+topn_collect_key(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w, int ring, int64 key, int tie_leaf, TopRow **rows_out, int *have_out, const char **why)
 {
 	const SiftScopeL2Root *root = sift_scope_l2_find(&sc->meta, key, &(SiftScopeL2Root) {0});
 	const bool	edited = sc->nchanged > 0;
 	const bool	excluded = sp->excl_col > 0;
 	const int	want = edited ? sp->limit * 2 : sp->limit;
-	SiftScopeNewest *rows = palloc(want * sizeof(SiftScopeNewest));
+	const int64 lo = w->ranged ? w->lo : PG_INT64_MIN,
+				hi = w->ranged && !w->hi_max ? w->hi - 1 : PG_INT64_MAX;
+	SiftScopeNewest *rows = NULL;
 	SiftF2ScopeAdded *added = NULL;
 	TopRow	   *c;
 	TopOrder	order = {sp->tie_desc};
-	uint32		from_ring,
-				nadded = 0;
+	uint32		nadded = 0;
 	int			n = 0,
 				total,
 				have,
 				nr = 0;
 	bool		tie_at_cut = false,
+				complete = true,
 				not_null;
-	SiftScopeNewest *flat = rows;
+	SiftScopeNewest *flat;
 	SiftF2ScopeCell *tr = NULL,
 			   *ta = NULL;
 
-	not_null = sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key, excluded));
+	if (w->ranged && ring != 0)
+		return topn_refuse(why, "a window of the facts is read from the ring of their time leaf alone");
+	not_null = w->ranged || sp->leaf_not_null || (ring == 0 && sp->nulls_first && time_never_null(sc, root, key, excluded));
 	if (!sift_scope_ring_serves(&sc->meta, ring, sp->nulls_first, not_null))
 		return topn_refuse(why, "a row of the key may have a NULL order value, which sorts first");
 	if (ring != 0 && edited && sift_f2_scope_added_rank(sc, key, ring, sp->limit, NULL))
 		return topn_refuse(why, "rows the summary lacks rank among the newest of a ring the pair edits leave unchecked");
 	if (root != NULL)
-		n = (int) sift_scope_latest_ring(&sc->meta, root, ring, want, false, &sc->entity, rows, &from_ring, sp->tie_col > 0 ? &tie_at_cut : NULL);
+		n = window_rows(sc, root, ring, want, lo, hi, sp->tie_col > 0 ? &tie_at_cut : NULL, &rows, &complete);
+	if (!complete && n < want)
+		return topn_refuse(why, "the rows of the key above the window are more than a read of its ring takes");
+	flat = rows;
 	total = n;
 	if (sp->tie_col > 0 && n > 0 && tie_at_cut && (flat = ring_with_ties(sc, root, ring, rows, n, &total)) == NULL)
 		return topn_refuse(why, "the ring keeps fewer of the rows tied at its cut than the limit needs");
 	if (edited && total > 0)
 		total = owned_rows(sc, key, flat, total);
-	if (edited && n == want && total < sp->limit)
+	if (edited && !complete && total < sp->limit)
 		return topn_refuse(why, "the members the key lost since the summary leave its ring short of the limit");
-	if ((nadded = sift_f2_scope_added_top_ring(sc, key, ring, sp->limit, &added)) == UINT32_MAX)
+	if ((nadded = sift_f2_scope_added_top_ring(sc, key, ring, sp->limit, lo, hi, &added)) == UINT32_MAX)
 		return topn_refuse(why, "the rows the summary lacks at the cut of the key exceed the overlay limit");
 	c = palloc(Max(total + nadded, 1) * sizeof(TopRow));
 	if (sp->tie_col > 0)
@@ -387,7 +425,7 @@ heap_sift_down(TopStream *h, int n, int i, const TopOrder *order)
 }
 
 bool
-sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
+sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
 						  int tie_leaf, const int *leaves, int nleaves,
 						  SiftF2ScopeCell **out, int64 **keys_out, int *nout, const char **why)
 {
@@ -402,7 +440,7 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *key
 		SIFT_CORRUPT(sc->rel, "The summary of scope %d is damaged.", sp->ord);
 	if (ring < 0 || nkeys > SCOPE_TOPK_MAX_KEYS)
 		return topn_refuse(why, ring < 0 ? "the summary keeps no ring of the order column" : "more keys than one top-N merges");
-	if (nkeys == 0)
+	if (nkeys == 0 || w->empty)
 	{
 		*out = NULL;
 		*keys_out = NULL;
@@ -415,7 +453,7 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *key
 		TopRow	   *kr = NULL;
 		int			kn = 0;
 
-		if (!topn_collect_key(sc, sp, ring, keys[k], tie_leaf, &kr, &kn, why))
+		if (!topn_collect_key(sc, sp, w, ring, keys[k], tie_leaf, &kr, &kn, why))
 			return false;
 		if (kn > 0)
 			heap[nh++] = (TopStream) {.rows = kr,.n = kn,.at = 0};

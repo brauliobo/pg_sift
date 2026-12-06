@@ -1,0 +1,75 @@
+/*
+ * agg/scope/spec.c - the spec of a scope plan as the list of integers, the measures, the dimensions and the period labels the plan carries (plan.c packs it, the executor of the format unpacks it).
+ */
+/* check-memory: allow-allocs the arrays of one spec */
+#include "postgres.h"
+
+#include "nodes/pg_list.h"
+
+#include "agg/scope/scope.h"
+#include "core/host.h"
+
+List *
+sift_agg_scope_spec_pack(const ScopeSpec *s)
+{
+	List	   *ints = list_make5_int((int) s->relid, s->ord, s->by_key, (int) s->key_type, s->key_given);
+
+	ints = list_concat(ints, list_make5_int(s->ranged, s->nlo, s->nhi, (int) s->time_type, s->grouped_const));
+	ints = list_concat(ints, list_make5_int(s->by_month, (int) s->month_type, s->excl_col, s->ncols, s->naggs));
+	ints = list_concat(ints, list_make3_int(s->is_table, s->scan, s->member_col));
+	ints = list_concat(ints, list_make5_int(s->topk, s->ring_col, s->nulls_first, s->leaf_not_null, s->limit));
+	ints = list_concat(ints, list_make5_int(s->key_array, s->tie_col, s->tie_desc, s->once, s->month_utc));
+	ints = list_concat(ints, list_make2_int(s->month_zoned, s->key_rel));
+	ints = list_concat(ints, list_make4_int(s->nperiods, s->nlabels, (int) s->fetch_index, s->fetch_col));
+	for (int i = 0; i < s->ncols; i++)
+		ints = lappend_int(ints, s->col != NULL ? s->col[i] : 0);
+	for (int i = 0; i < s->nlo + s->nhi; i++)
+		ints = lappend_int(ints, s->bound_strat[i]);
+	for (int j = 0; j < s->naggs; j++)
+	{
+		ints = list_concat(ints, list_make5_int(s->agg[j].kind, s->agg[j].arg.attno, (int) s->agg[j].arg.typid, (int) s->agg[j].restype, s->agg[j].arg.scale));
+		ints = lappend_int(ints, s->agg[j].fclause);
+	}
+	return list_make4(ints, s->map_meas, sift_agg_scope_dim_pack(s), s->period_labels);
+}
+
+ScopeSpec *
+sift_agg_scope_spec_unpack(const List *packed)
+{
+	const List *ints = linitial(packed);
+	ScopeSpec  *s = palloc0(sizeof(ScopeSpec));
+	int			at = 34;
+
+	SIFT_INVARIANT(list_length(ints) >= at, "corrupt packed scope spec header");
+	s->map_meas = lsecond(packed);
+	sift_agg_scope_dim_unpack(list_length(packed) >= 3 ? lthird(packed) : NIL, s);
+	s->relid = (Oid) list_nth_int(ints, 0), s->ord = list_nth_int(ints, 1), s->by_key = list_nth_int(ints, 2), s->key_type = (Oid) list_nth_int(ints, 3), s->key_given = list_nth_int(ints, 4);
+	s->ranged = list_nth_int(ints, 5), s->nlo = list_nth_int(ints, 6), s->nhi = list_nth_int(ints, 7), s->time_type = (Oid) list_nth_int(ints, 8), s->grouped_const = list_nth_int(ints, 9);
+	s->by_month = list_nth_int(ints, 10), s->month_type = (Oid) list_nth_int(ints, 11), s->excl_col = list_nth_int(ints, 12), s->ncols = list_nth_int(ints, 13), s->naggs = list_nth_int(ints, 14);
+	s->is_table = list_nth_int(ints, 15), s->scan = list_nth_int(ints, 16), s->member_col = list_nth_int(ints, 17), s->topk = list_nth_int(ints, 18), s->ring_col = list_nth_int(ints, 19);
+	s->nulls_first = list_nth_int(ints, 20), s->leaf_not_null = list_nth_int(ints, 21), s->limit = list_nth_int(ints, 22), s->key_array = list_nth_int(ints, 23), s->tie_col = list_nth_int(ints, 24);
+	s->tie_desc = list_nth_int(ints, 25), s->once = list_nth_int(ints, 26), s->month_utc = list_nth_int(ints, 27), s->month_zoned = list_nth_int(ints, 28);
+	s->key_rel = list_nth_int(ints, 29), s->nperiods = list_nth_int(ints, 30), s->nlabels = list_nth_int(ints, 31), s->fetch_index = (Oid) list_nth_int(ints, 32);
+	s->fetch_col = list_nth_int(ints, 33);
+	s->period_labels = lfourth(packed);
+	SIFT_INVARIANT(s->ncols >= 0 && s->nlo >= 0 && s->nhi >= 0 && s->naggs >= 0 &&
+				   (int64) at + s->ncols + s->nlo + s->nhi + (int64) s->naggs * 6 <= list_length(ints),
+				   "corrupt packed scope spec");
+	if (s->ncols > 0)
+	{
+		s->col = palloc((Size) s->ncols * sizeof(int));
+		for (int i = 0; i < s->ncols; i++)
+			s->col[i] = list_nth_int(ints, at++);
+	}
+	if (s->nlo + s->nhi > 0)
+	{
+		s->bound_strat = palloc((Size) (s->nlo + s->nhi) * sizeof(int));
+		for (int i = 0; i < s->nlo + s->nhi; i++)
+			s->bound_strat[i] = list_nth_int(ints, at++);
+	}
+	s->agg = palloc(Max(s->naggs, 1) * sizeof(SiftAggCall));
+	for (int j = 0; j < s->naggs; j++, at += 6)
+		s->agg[j] = (SiftAggCall) {.kind = list_nth_int(ints, at),.arg = {.attno = list_nth_int(ints, at + 1),.typid = (Oid) list_nth_int(ints, at + 2),.scale = list_nth_int(ints, at + 4)},
+		.restype = (Oid) list_nth_int(ints, at + 3),.fclause = list_nth_int(ints, at + 5)};
+	return s;
+}

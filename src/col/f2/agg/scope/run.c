@@ -83,6 +83,8 @@ typedef struct ScopeState
 	SiftScopeDimExec dx;		/* prepared dim join keys & dict codes */
 	SiftScopeDimExt dim_ext;	/* extended dim filters, output dim join map, F8<->numeric */
 	ScopeTimeGrain time_grain;	/* month / year / day when spec->by_month is set */
+	int			period;			/* the period being read, whose labels its tuples carry */
+	uint64		heap_fetches;	/* the rows of a ring fetched by their unique key */
 	SiftScopeExecStats xs;		/* EXPLAIN (ANALYZE): what the reads of the summary did */
 } ScopeState;
 
@@ -117,13 +119,14 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->key_type = st->spec->key_array ? get_element_type(exprType(linitial(cs->custom_exprs))) : exprType(linitial(cs->custom_exprs));
 	}
 	{
+		const int	periods = Max(st->spec->nperiods, 1);
 		int			expr_at = st->spec->key_given;
 
 		if (st->spec->nlo > 0)
 		{
-			st->lo = palloc(st->spec->nlo * sizeof(ExprState *));
-			st->lo_type = palloc(st->spec->nlo * sizeof(Oid));
-			for (int i = 0; i < st->spec->nlo; i++)
+			st->lo = palloc(periods * st->spec->nlo * sizeof(ExprState *));
+			st->lo_type = palloc(periods * st->spec->nlo * sizeof(Oid));
+			for (int i = 0; i < periods * st->spec->nlo; i++)
 			{
 				Expr	   *e = list_nth(cs->custom_exprs, expr_at++);
 
@@ -133,9 +136,9 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		}
 		if (st->spec->nhi > 0)
 		{
-			st->hi = palloc(st->spec->nhi * sizeof(ExprState *));
-			st->hi_type = palloc(st->spec->nhi * sizeof(Oid));
-			for (int i = 0; i < st->spec->nhi; i++)
+			st->hi = palloc(periods * st->spec->nhi * sizeof(ExprState *));
+			st->hi_type = palloc(periods * st->spec->nhi * sizeof(Oid));
+			for (int i = 0; i < periods * st->spec->nhi; i++)
 			{
 				Expr	   *e = list_nth(cs->custom_exprs, expr_at++);
 
@@ -184,69 +187,6 @@ push_row(void *arg, Datum *v, bool *n)
 	st->nulls[st->nrows++] = n;
 }
 
-static SiftI128
-i128_of(SiftCI128 v)
-{
-	return (SiftI128) {.lo = (uint64) v,.hi = (int64) (v >> 64)};
-}
-
-static Datum
-sum_datum(const SiftAggCall *a, SiftCI128 sum)
-{
-	if (a->restype == INT8OID && (sum > PG_INT64_MAX || sum < PG_INT64_MIN))
-		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("bigint out of range")));
-	return a->restype == INT8OID ? Int64GetDatum((int64) sum) : sift_agg_scaled_numeric(i128_of(sum), a->arg.scale);
-}
-
-static double
-bits_double(int64 bits)
-{
-	double		d;
-
-	memcpy(&d, &bits, sizeof(d));
-	return d;
-}
-
-static Datum
-float_datum(const SiftAggCall *a, const SiftScopeLeafAgg *l, uint64 nn)
-{
-	if (a->restype == NUMERICOID)
-	{
-		if (a->kind == SAGG_SUM)
-			return DirectFunctionCall1(float8_numeric, Float8GetDatum(l->sum_f));
-		if (a->kind == SAGG_AVG)
-			return DirectFunctionCall2(numeric_div, DirectFunctionCall1(float8_numeric, Float8GetDatum(l->sum_f)),
-									   NumericGetDatum(int64_to_numeric((int64) nn)));
-		return DirectFunctionCall1(float8_numeric, Float8GetDatum(bits_double(a->kind == SAGG_MIN ? l->min : l->max)));
-	}
-	{
-		const double v = a->kind == SAGG_SUM ? l->sum_f : a->kind == SAGG_AVG ? l->sum_f / (double) nn :
-			bits_double(a->kind == SAGG_MIN ? l->min : l->max);
-
-		return a->restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
-	}
-}
-
-static Datum
-agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
-{
-	if (a->fclause <= 0 && a->kind != SAGG_COUNT_STAR && a->kind != SAGG_COUNT)
-	{
-		const SiftScopeLeafAgg *l = &c->leaf[a->arg.attno];
-		const uint64 nn = c->row_count - l->nnull;
-
-		if (nn > 0)
-		{
-			*isnull = false;
-			if ((l->zflags & SIFT_SLA_FLOAT) != 0)
-				return float_datum(a, l, nn);
-			if (a->kind == SAGG_SUM && sift_agg_class(a->restype) != SAGG_C_F64)
-				return sum_datum(a, l->sum);
-		}
-	}
-	return sift_f2_scope_agg_datum(a, c, isnull);
-}
-
 /* count(DISTINCT key) of a tuple: the keys added into it that hold a row, or whether the one key of it does */
 static int64
 row_keys(const ScopeState *st, const SiftScopeCubeAcc *c)
@@ -268,10 +208,13 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 
 	for (int i = 0; i < sp->ncols; i++)
 	{
+		const Const *label = sp->col[i] <= SCOPE_COL_PERIOD ? list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]) : NULL;
+
 		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && c->row_count > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
 			st->inexact = true;
-		v[i] = sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) :
-			sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
+		n[i] = label != NULL && label->constisnull;
+		v[i] = label != NULL ? label->constvalue : sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) :
+			sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : sift_f2_scope_agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	}
 	push_row(st, v, n);
 }
@@ -652,24 +595,6 @@ months_exact(const ScopeState *st)
 	return !st->spec->by_month || st->spec->month_utc || sift_scope_monthmap_tz_safe(st->spec->month_zoned, zone_is_utc(session_timezone));
 }
 
-static Datum
-cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c)
-{
-	switch (sift_agg_class(typid))
-	{
-		case SAGG_C_I32:
-			return Int32GetDatum((int32) c->i);
-		case SAGG_C_I64:
-			return typid == NUMERICOID ? sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, d->scale) : Int64GetDatum(c->i);
-		case SAGG_C_F64:
-			return typid == FLOAT4OID ? Float4GetDatum((float4) c->f) : Float8GetDatum(c->f);
-		case SAGG_C_BOOL:
-			return BoolGetDatum(c->i != 0);
-		default:
-			return PointerGetDatum(cstring_to_text_with_len(c->s, c->len));
-	}
-}
-
 static bool
 topk_refuse(ScopeState *st, const char *why)
 {
@@ -693,19 +618,17 @@ topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, const int64 *row_keys,
 		st->nulls[k] = palloc(Max(nk, 1) * sizeof(bool));
 		for (int j = 0; j < nk; j++)
 		{
-			if (st->scan_spec->key[j].attno == SCOPE_COL_KEY)
-			{
-				st->nulls[k][j] = false;
-				st->vals[k][j] = key_datum(st, row_keys[k]);
+			st->nulls[k][j] = st->scan_spec->key[j].attno == SCOPE_COL_HEAP;
+			st->vals[k][j] = st->scan_spec->key[j].attno == SCOPE_COL_KEY ? key_datum(st, row_keys[k]) : (Datum) 0;
+			if (st->scan_spec->key[j].attno < 0)
 				continue;
-			}
 			{
 				const SiftF2ScopeCell *c = &cells[k * nleaves + lf];
 
 				if (c->isnull && c->tag != 0)
 					return topk_refuse(st, "a column of a row holds a value its leaf keeps aside");
 				st->nulls[k][j] = c->isnull;
-				st->vals[k][j] = c->isnull ? (Datum) 0 : cell_datum(&sift_col_rel(st->rel)->schema->cols[leaves[lf]], st->scan_spec->key[j].typid, c);
+				st->vals[k][j] = c->isnull ? (Datum) 0 : sift_f2_scope_cell_datum(&sift_col_rel(st->rel)->schema->cols[leaves[lf]], st->scan_spec->key[j].typid, c);
 				lf++;
 			}
 		}
@@ -719,11 +642,12 @@ topk_tuples(ScopeState *st, const SiftF2ScopeCell *cells, const int64 *row_keys,
  * k-way merge over each key's ring and the rows the summary lacks, in the order of the statement.
  */
 static bool
-topk_read(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys)
+topk_read(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	ScopeSpec	sp = *st->spec;
 	const int	nk = st->scan_spec->nkeys;
-	int			leaves[SIFT_AGG_MAX_KEYS],
+	const int  *first = sift_col_rel(st->rel)->first;
+	int			leaves[SIFT_AGG_MAX_KEYS + 3],
 				nleaves = 0,
 				n = 0;
 	SiftF2ScopeCell *cells = NULL;
@@ -741,12 +665,15 @@ topk_read(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys)
 		sp.limit = (int) limit;
 	}
 	for (int j = 0; j < nk; j++)
-		if (st->scan_spec->key[j].attno != SCOPE_COL_KEY)
-			leaves[nleaves++] = sift_col_rel(st->rel)->first[st->scan_spec->key[j].attno];
-	return sift_agg_scope_topn_multi(sc, &sp, keys, nkeys,
-									 sp.tie_col > 0 ? sift_col_rel(st->rel)->first[sp.tie_col] : 0,
-									 leaves, nleaves, &cells, &row_keys, &n, &st->fallback) &&
-		topk_tuples(st, cells, row_keys, n, leaves, nleaves);
+		if (st->scan_spec->key[j].attno > 0)
+			leaves[nleaves++] = first[st->scan_spec->key[j].attno];
+	if (OidIsValid(sp.fetch_index))
+		for (int j = 0; j < (sp.tie_col > 0 ? 3 : 2); j++)
+			leaves[nleaves++] = first[j == 0 ? sp.fetch_col : j == 1 ? sp.ring_col : sp.tie_col];
+	return sift_agg_scope_topn_multi(sc, &sp, w, keys, nkeys, sp.tie_col > 0 ? first[sp.tie_col] : 0, leaves, nleaves, &cells, &row_keys, &n, &st->fallback) &&
+		topk_tuples(st, cells, row_keys, n, leaves, nleaves) &&
+		(!OidIsValid(sp.fetch_index) || sift_f2_scope_topk_fetch(&(SiftScopeFetch) {.rel = st->rel,.sp = &sp,.out = st->scan_spec,.leaves = leaves,.nleaves = nleaves,
+			.tlist = ((CustomScan *) st->css.ss.ps.plan)->custom_scan_tlist,.snap = st->css.ss.ps.state->es_snapshot}, cells, n, st->vals, st->nulls, &st->heap_fetches, &st->fallback));
 }
 
 /* The summary for the statement's snapshot: of the keys it names the pairs may have been edited since */
@@ -754,7 +681,7 @@ static SiftF2Scope *
 open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const ScopeSpec *sp = st->spec;
-	const SiftScopeSpan span = window_span(w);
+	const SiftScopeSpan span = sp->topk ? SIFT_SPAN_ALL : window_span(w);
 	uint32		measures = 0;
 
 	for (int j = 0; j < sp->naggs; j++)
@@ -791,7 +718,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	st->sc = sc;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
 	st->nkeys = sift_agg_scope_keys_bound(st->spec) || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
-	ok = st->spec->topk ? topk_read(st, sc, keys, nkeys) : read_summary(st, sc, w, keys, nkeys);
+	ok = st->spec->topk ? topk_read(st, sc, w, keys, nkeys) : read_summary(st, sc, w, keys, nkeys);
 	st->sc = NULL;
 	sift_f2_scope_close(sc);
 	return ok;
@@ -856,16 +783,25 @@ scope_run(ScopeState *st, EState *estate)
 	SiftScopeMonthWindow w;
 
 	st->started = true;
-	if (!months_exact(st))
+	st->from_summary = months_exact(st);
+	if (!st->from_summary)
 		st->fallback = "the months of the summary are those of UTC, not of the session time zone";
-	else if (!sift_f2_scope_month_window(st->css.ss.ps.ps_ExprContext, st->spec, st->lo, st->lo_type, st->hi, st->hi_type, &w))
-		st->fallback = "the time window has a NULL or infinite bound, or spans more months than the cubes are worth";
-	else
+	for (st->period = 0; st->from_summary && st->period < Max(st->spec->nperiods, 1); st->period++)
 	{
-		st->from_summary = read_sources(st, estate, &w);
-		if (!st->from_summary && st->fallback == NULL)
-			st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
+		const int	lo = st->period * st->spec->nlo,
+					hi = st->period * st->spec->nhi;
+
+		if (!sift_f2_scope_month_window(st->css.ss.ps.ps_ExprContext, st->spec, lo > 0 ? st->lo + lo : st->lo, lo > 0 ? st->lo_type + lo : st->lo_type,
+										hi > 0 ? st->hi + hi : st->hi, hi > 0 ? st->hi_type + hi : st->hi_type, &w))
+		{
+			st->fallback = "the time window has a NULL or infinite bound, or spans more months than the cubes are worth";
+			st->from_summary = false;
+		}
+		else
+			st->from_summary = read_sources(st, estate, &w);
 	}
+	if (!st->from_summary && st->fallback == NULL)
+		st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
 	MemoryContextSwitchTo(old);
 }
 
@@ -931,7 +867,7 @@ scope_reset(ScopeState *st)
 	st->nulls = NULL;
 	st->nrows = st->cap_rows = st->at = 0;
 	st->started = st->from_summary = st->inexact = false;
-	st->keys_read = st->merged_keys = 0;
+	st->keys_read = st->merged_keys = st->heap_fetches = 0;
 	st->nkeys = -1;
 	st->fallback = NULL;
 	st->mode = 0;
@@ -973,6 +909,8 @@ scope_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyText("Summary Coverage", st->mode == SIFT_SERVE_DELTA_CUBE ? "Corrected with changes" : "Current", es);
 		ExplainPropertyUInteger("Stored Summaries Read", NULL, st->keys_read, es);
 	}
+	if (st->started && st->from_summary && OidIsValid(st->spec->fetch_index))
+		ExplainPropertyUInteger("Heap Fetches", NULL, st->heap_fetches, es);
 	if (es->analyze && st->started && sift_explain_wanted(es))
 		sift_scope_xs_explain(&st->xs, es);
 }

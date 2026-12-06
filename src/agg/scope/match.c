@@ -568,8 +568,11 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 		List	   *members = sift_ec_parent_members(ec);
 		bool		has_fact = false;
 		Oid			pairs = InvalidOid;
+		int			folded = 0;
 
-		if (ec->ec_has_const || ec->ec_has_volatile || (!p->route && list_length(members) != 2))
+		foreach_node(EquivalenceMember, em, members)
+			folded += p->folded != 0 && bms_is_member(p->folded, em->em_relids);
+		if (ec->ec_has_const || ec->ec_has_volatile || (!p->route && list_length(members) - folded != 2))
 			continue;
 		foreach_node(EquivalenceMember, em, members)
 		{
@@ -666,11 +669,77 @@ written_semi(Node *n, Index pairs_relid)
 bool
 sift_agg_scope_pairs_joined(ScopePlan *p)
 {
-	p->semi = p->root->join_info_list != NIL;
+	p->semi = p->root->join_info_list != NIL && p->folded == 0;
 	p->written_once = p->semi || written_semi((Node *) p->root->parse->jointree, p->pairs->relid);
 	p->once = p->written_once;
 	p->outer = sift_agg_scope_outer_join(p->root);
 	return p->outer || !p->semi || semi_joins(p->root, p->pairs->relid);
+}
+
+/* The column of rel the only member of ec from rel is, 0 when it has none or another expression of it */
+static AttrNumber
+ec_column(const EquivalenceClass *ec, Index rel)
+{
+	AttrNumber	att = 0;
+
+	foreach_node(EquivalenceMember, em, sift_ec_parent_members(ec))
+	{
+		const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+
+		if (!bms_is_member(rel, em->em_relids))
+			continue;
+		if (att != 0 || !IsA(v, Var) || v->varno != rel || v->varlevelsup != 0)
+			return 0;
+		att = v->varattno;
+	}
+	return att;
+}
+
+/* b is the table of a read by conditions that include each of a's, and each class that equates a column of a holds the same column of b */
+static bool
+covers(PlannerInfo *root, const RelOptInfo *a, const RelOptInfo *b)
+{
+	if (b->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(b->relid, root)) ||
+		planner_rt_fetch(a->relid, root)->relid != planner_rt_fetch(b->relid, root)->relid)
+		return false;
+	foreach_node(RestrictInfo, ri, a->baserestrictinfo)
+	{
+		Node	   *c = copyObject((Node *) ri->clause);
+		bool		found = false;
+
+		ChangeVarNodes(c, a->relid, b->relid, 0);
+		foreach_node(RestrictInfo, rb, b->baserestrictinfo)
+			found |= equal(c, rb->clause);
+		if (!found)
+			return false;
+	}
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+		if (bms_is_member(a->relid, ec->ec_relids) && (ec->ec_has_volatile || ec_column(ec, a->relid) == 0 || ec_column(ec, a->relid) != ec_column(ec, b->relid)))
+			return false;
+	return true;
+}
+
+/*
+ * The right side of the one semi join of the statement (IN, EXISTS) when the statement also joins its table by an inner join that covers it: every row the inner join keeps finds its own
+ * row of the table on the right of the semi join, which so keeps every row and can be left out of the scope read (its join is the child's). 0: none
+ */
+Index
+sift_agg_scope_folded_semi(PlannerInfo *root, Relids rels)
+{
+	const SpecialJoinInfo *sj = list_length(root->join_info_list) == 1 ? linitial(root->join_info_list) : NULL;
+	RelOptInfo *semi;
+	int			m,
+				g = -1;
+
+	if (sj == NULL || sj->jointype != JOIN_SEMI || !bms_get_singleton_member(sj->syn_righthand, &m) || !bms_is_member(m, rels))
+		return 0;
+	semi = root->simple_rel_array[m];
+	if (semi == NULL || !sift_agg_scope_plain_relation(root, semi) || !agg_rel_security_ok(root, semi))
+		return 0;
+	while ((g = bms_next_member(rels, g)) >= 0)
+		if (g != m && root->simple_rel_array[g] != NULL && covers(root, semi, root->simple_rel_array[g]))
+			return m;
+	return 0;
 }
 
 /* The statement joins its two relations by an outer or an anti join (LEFT JOIN, NOT EXISTS): the scope that matches the pairs refuses it, and says so */

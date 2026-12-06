@@ -7,11 +7,33 @@
 
 #include "agg/scope/ext.h"
 #include "col/f2/agg/scope/int.h"
+#include "utils/relcache.h"
+#include "utils/snapshot.h"
 
-/* Multi-key Top-N k-way merge: returns up to sp->limit rows across keys[0..nkeys), with each row's winning scope key in *keys_out; false: *why says why the join answers */
-extern bool sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const int64 *keys, uint32 nkeys,
+/* Multi-key Top-N k-way merge: returns up to sp->limit rows across keys[0..nkeys) whose time is in the window w, with each row's winning scope key in *keys_out; false: *why says why the join
+ * answers */
+extern bool sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
 									  int tie_leaf, const int *leaves, int nleaves,
 									  SiftF2ScopeCell **out, int64 **keys_out, int *nout, const char **why);
+
+/* The value of a cell as a datum of typid */
+extern Datum sift_f2_scope_cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *c);
+
+/* The rows of a ring whose columns no leaf holds: the index that keeps the summary, the spec, the columns of the tuples (out, tlist) and the leaves of the cells, whose last are the unique key, the
+ * ring leaf and the tie leaf (topn_fetch.c) */
+typedef struct SiftScopeFetch
+{
+	Relation	rel;
+	const ScopeSpec *sp;
+	const SiftAggSpec *out;
+	const int  *leaves;
+	int			nleaves;
+	const List *tlist;
+	Snapshot	snap;
+} SiftScopeFetch;
+
+/* Each of the n rows fetched by its unique key, the one the ring names when its order values are the cells': its columns of the heap into vals and nulls; false: *why */
+extern bool sift_f2_scope_topk_fetch(const SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n, Datum **vals, bool **nulls, uint64 *fetches, const char **why);
 
 /* Extended dim executor state: handles FILTER (WHERE dim ...), JOIN dims GROUP BY d.name, and F8/INT cast emit */
 typedef struct SiftScopeDimExt

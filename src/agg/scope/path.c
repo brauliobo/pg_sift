@@ -197,7 +197,7 @@ sift_agg_scope_read_price(const ScopePlan *p, Path *path)
 	const Cost	page = random_page_cost * cold + SIFT_SCOPE_PAGE_OPS * cpu_operator_cost * (1.0 - cold);
 
 	path->startup_cost = parts * (cpu_tuple_cost + page);
-	path->total_cost = path->startup_cost + 2 * page;
+	path->total_cost = path->startup_cost + 2 * page * Max(p->spec.nperiods, 1);
 }
 
 /* What the node pays once, however many partitions it reads: a record for each of the rows it leaves (a cube of a key or a month, a row of a ring), the dimensions it joins and the keys it reads */
@@ -250,7 +250,7 @@ sift_agg_scope_summary_groups(const ScopePlan *p)
 	}
 	if (others != NIL && (p->spec.by_month || p->spec.group_dim >= 0))
 		keys *= sift_agg_card_group_estimate(p->root, p->fact, p->index, others, p->fact->rows);
-	return clamp_row_est(keys * dim);
+	return clamp_row_est(keys * dim * Max(p->spec.nperiods, 1));
 }
 
 /* What the first limit rows of p cost (-1: all of them) */

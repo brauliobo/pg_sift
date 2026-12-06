@@ -1,7 +1,7 @@
 -- The newest live rows of a tenant (ORDER BY a nullable date DESC, id DESC LIMIT n, deleted facts and pairs left out, the pairs unique only while live) from the ring of the scope summary
 -- while rows wait in the write buffers; the join answers once a row has no date or the rows the summary lacks pass the overlay limit, and then a columnar scan of the index is the join that answers
--- (Scope Fallback says why). With a date bound the summary does not answer: the Top-N scan of the join, routed by the scope key, does, and a join on a computed key is the lookup node's
--- Top-N. Every answer equals the heap's, row for row.
+-- (Scope Fallback says why). With a date bound the ring answers down to the bound, over the Top-N scan of the join routed by the scope key, and a join on a computed key is the lookup
+-- node's Top-N. Every answer equals the heap's, row for row.
 \set ON_ERROR_STOP on
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -121,14 +121,16 @@ SELECT pg_temp.all_same() AS mismatches;
           0
 (1 row)
 
--- A2-dated: a bound on the date leaves the summary; the Top-N scan of the join, routed by the tenant, answers a tenant of few entities
+-- A2-dated: a bound on the date reads the ring of the summary down to the bound; the Top-N scan of the join, routed by the tenant, is the child that answers when the ring cannot
 SELECT * FROM pg_temp.plan_of(pg_temp.newest(21, DATE '2025-01-01'));
-                    plan_of                    
------------------------------------------------
+                       plan_of                       
+-----------------------------------------------------
  Limit
-   ->  Custom Scan (Sift Ordered Scan)
-         Scope Route: events_scope (tenant_id)
-(3 rows)
+   ->  Custom Scan (Sift Scope Summary)
+         Scope Source: Stored Top-N
+         ->  Custom Scan (Sift Ordered Scan)
+               Scope Route: events_scope (tenant_id)
+(5 rows)
 
 SELECT pg_temp.route_prunes(pg_temp.newest(21, DATE '2025-01-01')) AS route_prunes;
  route_prunes 

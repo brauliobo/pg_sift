@@ -1,7 +1,7 @@
 -- The newest live rows of a tenant (ORDER BY a nullable date DESC, id DESC LIMIT n, deleted facts and pairs left out, the pairs unique only while live) from the ring of the scope summary
 -- while rows wait in the write buffers; the join answers once a row has no date or the rows the summary lacks pass the overlay limit, and then a columnar scan of the index is the join that answers
--- (Scope Fallback says why). With a date bound the summary does not answer: the Top-N scan of the join, routed by the scope key, does, and a join on a computed key is the lookup node's
--- Top-N. Every answer equals the heap's, row for row.
+-- (Scope Fallback says why). With a date bound the ring answers down to the bound, over the Top-N scan of the join routed by the scope key, and a join on a computed key is the lookup
+-- node's Top-N. Every answer equals the heap's, row for row.
 \set ON_ERROR_STOP on
 SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
@@ -87,7 +87,7 @@ INSERT INTO events SELECT 100000 + g, 8 + 20 * (g % 20), 3, DATE '2026-02-01', N
 SELECT * FROM pg_temp.plan_of(pg_temp.newest(9));
 SELECT pg_temp.all_same() AS mismatches;
 
--- A2-dated: a bound on the date leaves the summary; the Top-N scan of the join, routed by the tenant, answers a tenant of few entities
+-- A2-dated: a bound on the date reads the ring of the summary down to the bound; the Top-N scan of the join, routed by the tenant, is the child that answers when the ring cannot
 SELECT * FROM pg_temp.plan_of(pg_temp.newest(21, DATE '2025-01-01'));
 SELECT pg_temp.route_prunes(pg_temp.newest(21, DATE '2025-01-01')) AS route_prunes;
 SELECT t, pg_temp.same(pg_temp.newest(t, DATE '2025-01-01')) AS same FROM unnest(ARRAY[1, 6, 21, 22]) t;
