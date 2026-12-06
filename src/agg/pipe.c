@@ -730,7 +730,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		return;
 	if (p->gate->exists_err != NULL && d == p->spec->ext->nmain)
 		ThrowErrorData(p->gate->exists_err);
-	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->nrows == 0 && p->spec->ext->probe_empty != SAGG_EMPTY_ALL)
+	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->nrows == 0 && p->nparts[d] == 1 && p->spec->ext->probe_empty != SAGG_EMPTY_ALL)
 	{
 		dim = p->dim[d];
 		if (sift_star_keeps_fact(dim->shape.mode) || sift_star_anti(dim->shape.mode) || dim->shape.mode == SAGG_J_FULL_EQUI)

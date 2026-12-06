@@ -60,6 +60,9 @@ extern bool sift_agg_key_type_ok(Oid typid);
 extern bool sift_agg_in_target(const RelOptInfo *rel, const Var *v);
 extern bool sift_agg_dim_rel_readable_lim(PlannerInfo *root, RelOptInfo *rel, bool *limited);
 extern double sift_agg_dim_hash_bytes(const RelOptInfo *rel);
+extern double sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMode mode,
+									   int nkeys, const Var *dvar, Oid ftype, uint64 budget,
+									   double *span_out, bool *sparse_out);
 extern bool sift_agg_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims);
 extern bool sift_agg_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs);

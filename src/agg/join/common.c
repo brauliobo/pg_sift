@@ -8,6 +8,7 @@
 #include "access/nbtree.h"
 #include "access/transam.h"
 #include "catalog/pg_am_d.h"
+#include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -257,6 +258,50 @@ double
 sift_agg_dim_hash_bytes(const RelOptInfo *rel)
 {
 	return rel->rows * (rel->reltarget->width + 48.0);
+}
+
+double
+sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMode mode,
+						 int nkeys, const Var *dvar, Oid ftype, uint64 budget,
+						 double *span_out, bool *sparse_out)
+{
+	const double hash_bytes = sift_agg_dim_hash_bytes(rel);
+	double		span = 0;
+	bool		sparse = false;
+	double		bytes = hash_bytes;
+
+	if (nkeys == 1 && !sift_star_period(mode) && !sift_star_preserves_dim(mode) &&
+		rel->reloptkind == RELOPT_BASEREL && rel->rtekind == RTE_RELATION &&
+		dvar != NULL && IsA(dvar, Var) && dvar->varattno > 0 && ftype == dvar->vartype &&
+		(dvar->vartype == INT2OID || dvar->vartype == INT4OID || dvar->vartype == INT8OID || dvar->vartype == DATEOID))
+	{
+		int64		lo,
+					hi;
+
+		if (sift_agg_stat_int_span(root, dvar, true, &lo, &hi, NULL, NULL))
+			span = Max((double) hi - (double) lo + 1, rel->rows);
+	}
+	if (span > 0)
+	{
+		Oid			ptypes[SIFT_STAR_MAX_PAY];
+		int			npay = 0;
+		double		dense;
+
+		foreach_ptr(Node, n, rel->reltarget->exprs)
+			if (npay < SIFT_STAR_MAX_PAY && !(IsA(n, Var) && ((const Var *) n)->varattno == dvar->varattno))
+				ptypes[npay++] = exprType(n);
+		dense = sift_agg_star_dim_bytes(mode, dvar->vartype, ptypes, npay, rel->rows, rel->reltarget->width, span, budget);
+		sparse = dense < 0 || dense > hash_bytes * 2;
+		if (!sparse)
+			bytes = Min(hash_bytes, dense);
+		else
+			span = 0;
+	}
+	if (span_out != NULL)
+		*span_out = span;
+	if (sparse_out != NULL)
+		*sparse_out = sparse;
+	return bytes;
 }
 
 bool

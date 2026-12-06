@@ -57,6 +57,18 @@ table_bytes(const SiftStarShape *sh, uint32 cap, uint32 nrows, uint64 arena_cap,
 		(uint64) ht_cap * sizeof(uint32);
 }
 
+uint64
+sift_star_min_hash_bytes(const SiftStarShape *sh)
+{
+	bool		has_str = false;
+
+	for (int c = 0; c < sh->nkeys && !has_str; c++)
+		has_str |= sh->kcls[c] == SSC_STR;
+	for (int c = 0; c < sh->npay && !has_str; c++)
+		has_str |= sh->pcls[c] == SSC_STR;
+	return table_bytes(sh, 64, 1, has_str ? 1024 : 0, 0);
+}
+
 double
 sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes)
 {

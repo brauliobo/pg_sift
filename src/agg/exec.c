@@ -841,7 +841,7 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		if (st->spec->topk > 0)
 			sift_agg_explain_topn_groups(st->spec, es);
 		sift_agg_explain_pushed_aggs(node, ancestors, es);
-		if (es->verbose)
+		if (es->verbose && st->star_passes <= 1)
 			sift_agg_explain_rows_counted(st->spec, es);
 		if (es->analyze && (st->topk != NULL || (st->par != NULL && st->spec->topk > 0)))
 			ExplainPropertyUInteger("Groups Dropped By Top-N", NULL, topk_dropped(st), es);

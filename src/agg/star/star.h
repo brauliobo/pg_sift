@@ -213,6 +213,8 @@ sift_star_row_null_key(const SiftStarDim *d, uint32 i)
 }
 
 extern void sift_star_dim_init(SiftStarDim *d, const SiftStarShape *shape);
+/* Minimum bytes a 1-row hash table of shape takes in sift_star_dim_add. */
+extern uint64 sift_star_min_hash_bytes(const SiftStarShape *sh);
 /* The bytes the table takes for nrows rows of str_bytes bytes of strings each, as sift_star_dim_add counts them: what the planner expects of a dimension */
 extern double sift_star_table_est(const SiftStarShape *sh, double nrows, double str_bytes);
 /* The same for a dimension of unique integer keys spread over span values in the dense form (agg/star/dense.h); -1 when the table would not keep that form */

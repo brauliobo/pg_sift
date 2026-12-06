@@ -63,30 +63,56 @@ exec_star_finish(SiftAggState *st)
 	sift_agg_star_close(st->star);
 }
 
+static bool
+has_count_rows(const SiftAggSpec *spec)
+{
+	bool		found = false;
+
+	for (int j = 0; j < spec->naggs && !found; j++)
+		found = spec->agg[j].kind == SAGG_COUNT_ROWS;
+	return found;
+}
+
+static SiftAggSpec *
+rewrite_count_rows_spec(const SiftAggSpec *src, MemoryContext cx)
+{
+	SiftAggSpec *copy = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
+	SiftAggCall *aggs = MemoryContextAlloc(cx, Max(src->naggs, 1) * sizeof(SiftAggCall));
+
+	*copy = *src;
+	memcpy(aggs, src->agg, Max(src->naggs, 1) * sizeof(SiftAggCall));
+	for (int j = 0; j < copy->naggs; j++)
+		if (aggs[j].kind == SAGG_COUNT_ROWS)
+			aggs[j].kind = SAGG_COUNT_DISTINCT;
+	copy->agg = aggs;
+	return copy;
+}
+
 /* One scan of a source of the node (a partition of a partitioned table is one each) in a context of its own: what the scan sets up leaves with it, not with the groups */
 static void
-agg_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap)
+agg_scan_source(SiftAggState *st, const SiftAggScanSrc *src, Snapshot snap, bool count_distinct)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg source");
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	const bool	unnest = st->spec->ext != NULL && st->spec->ext->unnest;
 	SiftAggScanSrc pass = *src;
-	SiftAggSpec spec;
+	SiftAggSpec *spec;
 
-	if (st->gpu.cpu_rows != NULL)
+	if (st->gpu.cpu_rows != NULL || (count_distinct && has_count_rows(src->spec)))
 	{
-		spec = *src->spec;
-		spec.cpu_rows = st->gpu.cpu_rows;
-		pass.spec = &spec;
+		spec = count_distinct ? rewrite_count_rows_spec(src->spec, cx) : memcpy(palloc(sizeof(*spec)), src->spec, sizeof(*spec));
+		if (st->gpu.cpu_rows != NULL)
+			spec->cpu_rows = st->gpu.cpu_rows;
+		pass.spec = spec;
 	}
 	if (st->star != NULL && src->index != NULL)
 		pass.keys = sift_agg_star_scan_keys(st->star, src->index, src->keys, unnest ? 0 : src->nkeys, src->ops->zone->in_keys_max, &pass.nkeys);
 	else if (unnest)
 		pass.nkeys = 0;
 	if (unnest)
-		agg_scan_unnest(st, src, pass.keys, pass.nkeys, snap);
+		agg_scan_unnest(st, &pass, pass.keys, pass.nkeys, snap);
 	else if (src->ops->zone == NULL)
-		sift_agg_open_scan_run(src->spec, st->group, src->ops, st->css.ss.ps.state, src->heap, src->index, &st->stats);
+		sift_agg_open_scan_run(pass.spec, st->group, src->ops, st->css.ss.ps.state, src->heap, src->index, &st->stats);
 	else if (src->index == NULL)
 		scan_table_with_text(st, &pass, snap, st->star);
 	else
@@ -198,20 +224,23 @@ exec_agg_use_postgres(SiftAggState *st)
 
 /* The scans of the fact table of a join or an unnest: once for each pass of the dimensions of a star join (one when they all fit work_mem), each pass reading every source */
 static void
-agg_scan_ext(SiftAggState *st, Snapshot snap)
+agg_scan_ext(SiftAggState *st, Snapshot snap, SiftStarOpen pass0, bool count_distinct)
 {
-	SiftStarOpen open;
-	uint32		pass = 0;
+	SiftStarOpen open = pass0;
+	uint32		pass = 1;
 
 	if (st->spec->ext->unnest && st->star == NULL)
 	{
 		for (int k = 0; k < st->nsources; k++)
-			agg_scan_source(st, &st->sources[k], snap);
+			agg_scan_source(st, &st->sources[k], snap, false);
 		return;
 	}
-	while ((open = sift_agg_star_open(st->star, pass++, st->nsources)) != SSO_DONE)
+	while (open != SSO_DONE)
+	{
 		for (int k = 0; open == SSO_SCAN && k < st->nsources; k++)
-			agg_scan_source(st, &st->sources[k], snap);
+			agg_scan_source(st, &st->sources[k], snap, count_distinct);
+		open = sift_agg_star_open(st->star, pass++, st->nsources);
+	}
 	exec_star_finish(st);
 }
 
@@ -219,18 +248,26 @@ void
 exec_agg_scan(SiftAggState *st, Snapshot snap)
 {
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
+	const SiftAggSpec *spec = st->spec;
+	SiftStarOpen pass0 = SSO_DONE;
 
-	if (st->spec->nparts == 0 && st->spec->ext == NULL && !OidIsValid(st->spec->text_indexoid))
-		st->group = sift_agg_gpu_agg(st->spec, st->sources[0].heap, st->sources[0].index, snap, st->css.ss.ps.plan->plan_rows, st->css.ss.ps.qual != NULL, st->gcx, desc, &st->gpu);
-	if (st->spec->part_finish)
+	if (spec->ext != NULL && st->star != NULL)
+	{
+		pass0 = sift_agg_star_open(st->star, 0, st->nsources);
+		if (pass0 != SSO_DONE && !sift_agg_star_one_pass(st->star) && has_count_rows(spec))
+			spec = rewrite_count_rows_spec(spec, st->gcx);
+	}
+	if (spec->nparts == 0 && spec->ext == NULL && !OidIsValid(spec->text_indexoid))
+		st->group = sift_agg_gpu_agg(spec, st->sources[0].heap, st->sources[0].index, snap, st->css.ss.ps.plan->plan_rows, st->css.ss.ps.qual != NULL, st->gcx, desc, &st->gpu);
+	if (spec->part_finish)
 		st->pcx = sift_mem_allocset_create(st->gcx, "sift agg partition groups");
 	if (st->group == NULL)
-		st->group = sift_agg_group_new(st->spec, st->spec->part_finish ? st->pcx : st->gcx, desc);
-	if (st->spec->ext != NULL)
-		agg_scan_ext(st, snap);
-	else if (st->spec->part_finish || st->gpu.nskip > 0 || st->gpu.cpu_rows != NULL || !sift_agg_dist_sweep(&st->group, st->gcx, st->spec, st->sources, st->nsources, snap, &st->stats, desc))
-		for (int k = 0; k < (st->spec->part_finish ? Min(1, st->nsources) : st->nsources); k++)
-			agg_scan_source(st, &st->sources[k], snap);
+		st->group = sift_agg_group_new(spec, spec->part_finish ? st->pcx : st->gcx, desc);
+	if (spec->ext != NULL)
+		agg_scan_ext(st, snap, pass0, spec != st->spec);
+	else if (spec->part_finish || st->gpu.nskip > 0 || st->gpu.cpu_rows != NULL || !sift_agg_dist_sweep(&st->group, st->gcx, spec, st->sources, st->nsources, snap, &st->stats, desc))
+		for (int k = 0; k < (spec->part_finish ? Min(1, st->nsources) : st->nsources); k++)
+			agg_scan_source(st, &st->sources[k], snap, false);
 	sift_agg_group_finish(st->group);
 }
 
@@ -246,7 +283,7 @@ exec_next_part(SiftAggState *st)
 	sift_agg_group_free(st->group);
 	MemoryContextReset(st->pcx);
 	st->group = sift_agg_group_new(st->spec, st->pcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-	agg_scan_source(st, &st->sources[st->part_at], st->css.ss.ps.state->es_snapshot);
+	agg_scan_source(st, &st->sources[st->part_at], st->css.ss.ps.state->es_snapshot, false);
 	sift_agg_group_finish(st->group);
 	MemoryContextSwitchTo(old);
 	return true;

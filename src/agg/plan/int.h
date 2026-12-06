@@ -88,6 +88,7 @@ typedef struct AggPlan
 	int			jexpr_order;	/* current evaluation position in (targetList, having) while compiling keys/aggs; 0 when unknown */
 	int			jexpr_last_order;	/* jexpr_order of the last raising jexpr added */
 	bool		jexpr_unordered;	/* a raising jexpr was added out of PostgreSQL's (targetList, having) order */
+	bool		ext_on_keeps_fact;	/* a fact-preserving join has an ON filter on pairs (expand_on interleaves matched and unmatched pairs of a fact row) */
 	bool		rows_from_store;	/* the columns a row Top-N gives are those its scan decodes, which it carries beside the sort columns: no heap row is fetched (sift_agg_rows_store_path) */
 	List	   *cuts;			/* the aggregates the statement reads only as slices, carrying their cut (agg/order/cut.h) */
 	double		lift_rows;		/* the rows a join of lookups PostgreSQL only guesses passes (sift_agg_lookups_guess), whose groups the path reports to the plan above; 0: its own count */

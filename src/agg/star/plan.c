@@ -187,43 +187,13 @@ joins_ok(PlannerInfo *root, StarDim *dims, int nd)
 	return true;
 }
 
-/* the values the one integer key of the dimension spans when its statistics say the rows of the table have different keys: those of its histogram and most common values (0: not known) */
-static double
-key_span(PlannerInfo *root, const StarDim *d)
-{
-	const Var  *v = d->dvar[0];
-	int64		lo,
-				hi;
-
-	if (d->nkeys != 1 || d->rel->reloptkind != RELOPT_BASEREL || d->rel->rtekind != RTE_RELATION ||
-		d->fvar[0]->vartype != d->dvar[0]->vartype ||
-		(v->vartype != INT2OID && v->vartype != INT4OID && v->vartype != INT8OID && v->vartype != DATEOID))
-		return 0;
-	return sift_agg_stat_int_span(root, v, true, &lo, &hi, NULL, NULL) ? Max((double) hi - (double) lo + 1, d->rel->rows) : 0;
-}
-
 /* the table of the dimension fits the budget: in the dense form when its key allows it (agg/star/dense.h), else in the hash form */
 static bool
 dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 {
-	Oid			ptypes[SIFT_STAR_MAX_PAY];
-	int			npay = 0;
-	double		bytes = sift_agg_dim_hash_bytes(d->rel);
+	const double bytes = sift_agg_dim_dense_bytes(root, d->rel, d->left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI,
+												  d->nkeys, d->dvar[0], d->fvar[0]->vartype, budget, &d->span, &d->sparse);
 
-	d->span = key_span(root, d);
-	foreach_ptr(Node, n, d->rel->reltarget->exprs)
-		if (npay < SIFT_STAR_MAX_PAY && !(IsA(n, Var) && ((const Var *) n)->varattno == d->dvar[0]->varattno))
-			ptypes[npay++] = exprType(n);
-	if (d->span > 0)
-	{
-		const double dense = sift_agg_star_dim_bytes(d->left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI, d->dvar[0]->vartype, ptypes, npay, d->rel->rows, d->rel->reltarget->width, d->span, budget);
-
-		d->sparse = dense < 0;
-		if (dense >= 0)
-			bytes = Min(bytes, dense);
-		else
-			d->span = 0;
-	}
 	return bytes * (d->limited ? 2 : 1) <= (double) budget;
 }
 

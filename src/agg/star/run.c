@@ -74,7 +74,16 @@ sift_agg_star_budget(int ndims)
 	return Min(Max((uint64) get_hash_memory_limit() / 2 / Max(ndims, 1), 4096), MaxAllocSize);
 }
 
-/* Remaining budget for dimension d after accounting for already-resident dims and a 4KB reserve per unbuilt dim */
+static uint64
+dim_min_hash_bytes(const SiftAggStarRun *r, int d)
+{
+	SiftStarShape sh;
+
+	sift_star_shape_of(r->x, d, 0, &sh);
+	return sift_star_min_hash_bytes(&sh);
+}
+
+/* Remaining budget for dimension d after accounting for already-resident dims and a 2x 1-row hash reserve per unbuilt dim */
 static uint64
 dim_budget(const SiftAggStarRun *r, int d)
 {
@@ -82,7 +91,7 @@ dim_budget(const SiftAggStarRun *r, int d)
 
 	for (int e = 0; e < r->x->ndims; e++)
 		if (e != d)
-			used += r->have[e] ? r->dim[e].bytes : r->found[e] == NULL ? 4096 : 0;
+			used += r->have[e] ? r->dim[e].bytes : r->found[e] == NULL ? Max(4096, 2 * dim_min_hash_bytes(r, e)) : 0;
 	return Min(r->budget > used ? Max(r->budget - used, 4096) : 4096, MaxAllocSize);
 }
 
@@ -333,7 +342,12 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 			MemoryContextSwitchTo(sift_agg_shared_dim_cx(share));
 		fits = read_dim(r, d, r->nparts[d], r->part[d], budget, false, true);
 		MemoryContextSwitchTo(r->cx);
-		small = fits && (r->nparts[d] == 1 || r->dim[d].bytes <= budget / 2);
+		{
+			const uint64 min_bytes = r->dim[d].dense ? 0 : dim_min_hash_bytes(r, d);
+			const uint64 var_budget = budget > min_bytes ? min_bytes + (budget - min_bytes) / 2 : min_bytes;
+
+			small = fits && (r->nparts[d] == 1 || r->dim[d].bytes <= Max(budget / 2, var_budget));
+		}
 		last = small || pass > 0 || r->nparts[d] >= STAR_MAX_PARTS || !sift_star_parts_split(&r->dim[d].shape) ||
 			!sift_star_dim_splits(&r->dim[d], r->nparts[d] * 2);
 		if (!fits && last)

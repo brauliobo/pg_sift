@@ -38,6 +38,7 @@
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/safety.h"
+#include "agg/star/run.h"
 #include "agg/unique_key.h"
 
 static bool
@@ -136,6 +137,7 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		xd->first_row = jd->lateral && !jd->probed;
 		xd->probed = jd->probed;
 		xd->nkeys = jd->nkeys;
+		p->ext_on_keeps_fact |= jd->on != NIL && sift_star_keeps_fact(jd->mode);
 		for (int k = 0; k < jd->nkeys; k++)
 		{
 			SiftAggCol	col;
@@ -164,6 +166,9 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 			if (jd->null_safe[k])
 				xd->null_safe |= UINT32_C(1) << k;
 		}
+		if (jd->nkeys == 1 && jd->kexpr[0] == NULL && !jd->null_safe[0] && !jd->lateral)
+			(void) sift_agg_dim_dense_bytes(p->root, jd->rel, jd->mode, jd->nkeys, jd->key[0],
+											xd->ftype[0], sift_agg_star_budget(sh->nd), &xd->span, &xd->sparse);
 		p->dim_rels = lappend(p->dim_rels, jd->rel);
 		x->ndims = d + 1;
 	}
