@@ -142,28 +142,33 @@ sift_conn_fill_begin(Relation index, MemoryContext mcxt, uint64 rows)
 			if (index->rd_index->indkey.values[j] == get_attnum(RelationGetRelid(heap), s->fk))
 				a = j + 1;
 		fc->fk_leaf = r->first[a];
-		pindex = index_open(sift_conn_route_parent(heap, index, s, &parent), AccessShareLock);
-#ifdef SIFT_TESTING
-		sift_col_test_inval(index);
-#endif
-		if (sift_conn_take(parent, pindex, snap, &fc->stamp, NULL) == SIFT_CONN_OK)
+		const Oid	pidx = sift_conn_route_serving(heap, index, s, &parent);
+
+		if (OidIsValid(pidx))
 		{
-			AttrNumber	key = get_attnum(RelationGetRelid(parent), s->parent_key);
+			pindex = index_open(pidx, AccessShareLock);
+#ifdef SIFT_TESTING
+			sift_col_test_inval(index);
+#endif
+			if (sift_conn_take(parent, pindex, snap, &fc->stamp, NULL) == SIFT_CONN_OK)
+			{
+				AttrNumber	key = get_attnum(RelationGetRelid(parent), s->parent_key);
 
 #ifdef SIFT_TESTING
-			if (!sift_test_conn_no_horizon)
+				if (!sift_test_conn_no_horizon)
 #endif
-				sift_conn_stamp_set_horizon(&fc->stamp, sift_conn_horizon(pindex));
+					sift_conn_stamp_set_horizon(&fc->stamp, sift_conn_horizon(pindex));
 
-			if (!sift_conn_probe_cheaper(rows, sift_conn_rows_of(parent)))
-				fc->keys = sift_conn_keyset_load(mcxt, parent, key, snap, sift_fill_list_limit());
-			if (fc->keys == NULL)
-			{
-				fc->probe = sift_conn_probe_begin(mcxt, parent, key, snap);
-				probing = true;
+				if (!sift_conn_probe_cheaper(rows, sift_conn_rows_of(parent)))
+					fc->keys = sift_conn_keyset_load(mcxt, parent, key, snap, sift_fill_list_limit());
+				if (fc->keys == NULL)
+				{
+					fc->probe = sift_conn_probe_begin(mcxt, parent, key, snap);
+					probing = true;
+				}
 			}
+			index_close(pindex, NoLock);
 		}
-		index_close(pindex, NoLock);
 		table_close(parent, NoLock);
 	}
 	if (IsInParallelMode())

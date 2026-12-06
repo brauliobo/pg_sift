@@ -34,6 +34,57 @@ SELECT sift.col_maintenance_due('facts_f1') AS due;
  
 (1 row)
 
+-- Runtime queries and maintenance/merge on the F1 child must succeed cleanly without raising 0A000
+INSERT INTO facts SELECT i, 1 + i % 100, i FROM generate_series(5001, 10000) i;
+SELECT sift.col_maintain('facts_f1') AS maintained_1;
+ maintained_1 
+--------------
+ t
+(1 row)
+
+INSERT INTO facts SELECT i, 1 + i % 100, i FROM generate_series(10001, 15000) i;
+SELECT sift.col_maintain('facts_f1') AS maintained_2;
+ maintained_2 
+--------------
+ t
+(1 row)
+
+SELECT sift.merge('facts_f1', true) >= 0 AS merged_ok;
+ merged_ok 
+-----------
+ t
+(1 row)
+
+EXPLAIN (COSTS OFF) SELECT count(*), sum(f.v) FROM facts f JOIN parents p ON p.id = f.parent_id;
+            QUERY PLAN            
+----------------------------------
+ Custom Scan (Sift Aggregate)
+   Index: facts_f1
+   Strategy: Plain
+   Aggregates: count(*), sum(f.v)
+(4 rows)
+
+SELECT count(*), sum(f.v) FROM facts f JOIN parents p ON p.id = f.parent_id;
+ count |    sum    
+-------+-----------
+ 15000 | 112507500
+(1 row)
+
+-- Explicit DDL on the mismatched F1 child still raises 0A000
+CREATE FUNCTION ddl_mismatch_state() RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+	ALTER INDEX facts_f1 SET (track_changes = 'id');
+	RETURN 'unexpected_ok';
+EXCEPTION WHEN feature_not_supported THEN
+	RETURN SQLSTATE;
+END $$;
+SELECT ddl_mismatch_state();
+ ddl_mismatch_state 
+--------------------
+ 0A000
+(1 row)
+
+DROP FUNCTION ddl_mismatch_state();
 REINDEX INDEX facts_f1;
 SELECT child, parent, fill FROM sift.col_connections WHERE child = 'facts_f1'::regclass;
   child   |   parent   |  fill  

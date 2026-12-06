@@ -19,6 +19,26 @@ SELECT index, segments > 0 AS has_segments, error_code FROM sift.workers WHERE "
 SELECT child, ordinal, parent IS NULL AS no_parent, declaration, fill FROM sift.col_connections WHERE child = 'facts_f1'::regclass;
 SELECT sift.col_maintenance_due('facts_f1') AS due;
 
+-- Runtime queries and maintenance/merge on the F1 child must succeed cleanly without raising 0A000
+INSERT INTO facts SELECT i, 1 + i % 100, i FROM generate_series(5001, 10000) i;
+SELECT sift.col_maintain('facts_f1') AS maintained_1;
+INSERT INTO facts SELECT i, 1 + i % 100, i FROM generate_series(10001, 15000) i;
+SELECT sift.col_maintain('facts_f1') AS maintained_2;
+SELECT sift.merge('facts_f1', true) >= 0 AS merged_ok;
+EXPLAIN (COSTS OFF) SELECT count(*), sum(f.v) FROM facts f JOIN parents p ON p.id = f.parent_id;
+SELECT count(*), sum(f.v) FROM facts f JOIN parents p ON p.id = f.parent_id;
+
+-- Explicit DDL on the mismatched F1 child still raises 0A000
+CREATE FUNCTION ddl_mismatch_state() RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+	ALTER INDEX facts_f1 SET (track_changes = 'id');
+	RETURN 'unexpected_ok';
+EXCEPTION WHEN feature_not_supported THEN
+	RETURN SQLSTATE;
+END $$;
+SELECT ddl_mismatch_state();
+DROP FUNCTION ddl_mismatch_state();
+
 REINDEX INDEX facts_f1;
 SELECT child, parent, fill FROM sift.col_connections WHERE child = 'facts_f1'::regclass;
 

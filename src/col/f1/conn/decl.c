@@ -384,9 +384,9 @@ sift_conn_find(Relation heap, Relation index, AttrNumber fk, Oid parent_relid, A
 		for (int i = 0; i < meta->ncols; i++)
 			if ((meta->cols[i].flags & SIFT_COLD_FOUND) && strcmp(meta->cols[i].path, flag) == 0)
 				*found = i;
-		*parent_index = sift_conn_route_parent(heap, index, s, &parent);
+		*parent_index = sift_conn_route_serving(heap, index, s, &parent);
 		table_close(parent, NoLock);
-		return c;
+		return OidIsValid(*parent_index) ? c : -1;
 	}
 	return -1;
 }

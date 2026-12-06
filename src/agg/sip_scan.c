@@ -25,6 +25,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
+#include "utils/spccache.h"
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
@@ -358,6 +359,18 @@ rel_covered(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src)
 	return covered(&in, rel->relid, src->heapoid, atts, n, slots);
 }
 
+static Cost
+sip_fetch_cost(const RelOptInfo *rel, bool is_table, double rows)
+{
+	Cost		spc_random;
+
+	if (is_table)
+		return sift_agg_fetch_cost(true) * rows;
+	get_tablespace_page_costs(rel->reltablespace, &spc_random, NULL);
+	return rows * (sift_agg_fetch_cost(false) + SIFT_HEAP_VISIT_OPS * cpu_operator_cost) +
+		sift_agg_cold_share(rel->pages) * Min(rows, Max((double) rel->pages, 1.0)) * spc_random;
+}
+
 static bool
 sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const SipJoin *j)
 {
@@ -377,13 +390,24 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 		return false;
 	ints = list_make5_int((int) src->reloid, (int) rel->relid, (int) planner_rt_fetch(j->dim->relid, root)->relid, (int) j->dim->relid, j->fact_key->varattno);
 	ints = lappend_int(lappend_int(ints, j->dim_key->varattno), (int) Min(j->dim->rows, (double) INT_MAX));
-	sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-	scan += sift_agg_fetch_cost(src->is_table) * rows;
 	if ((cover = rel_covered(root, rel, src)))
-	{
 		sift_agg_source_scan_price(root, rel, src, j->fact_key->varattno, &cover_open, &cover_scan);
-		if ((cover = cover_scan < scan))
-			open = cover_open, scan = cover_scan;
+	if (!cover || src->is_table)
+	{
+		sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
+		scan += sip_fetch_cost(rel, src->is_table, rows);
+	}
+	if (cover && (!src->is_table || cover_scan < scan))
+		open = cover_open, scan = cover_scan;
+	else
+		cover = false;
+	if (!src->is_table && sift_agg_lead_heap_att(src->ix) != j->fact_key->varattno && rel->baserestrictinfo == NIL)
+	{
+		const Cost	floor = open + Max((double) src->ix->pages, 1.0) * seq_page_cost +
+			(SIFT_TABLE_VET_OPS * cpu_operator_cost + 0.5 * cpu_tuple_cost) * Max(rel->tuples, 1.0);
+
+		if (scan < floor)
+			scan = floor;
 	}
 	ints = lappend_int(lappend_int(ints, src->is_table), cover);
 	total = scan + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows;

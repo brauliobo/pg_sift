@@ -108,5 +108,36 @@ SELECT sip, parity_ok FROM sip_plan('SELECT e.id, e.kind FROM entities e WHERE e
  t   | t
 (1 row)
 
-DROP TABLE attrs, members, facts, entities, memberships;
+-- 3. Default GUCs (parallel enabled), wide payload, unsorted sift_col: small key set picks PK index probes; larger key set picks Sift Join Filter with covering projection
+CREATE TABLE wide_attrs (id int PRIMARY KEY, label text NOT NULL, pad text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO wide_attrs SELECT g, 'l' || (g % 97), repeat('x', 600)
+-- 200k wide rows (25 granules, > 100 MB heap) needed to exercise Parallel Sift Join Filter vs PK index probes under default GUCs
+FROM generate_series(1, 200000) g;
+CREATE INDEX wide_attrs_col ON wide_attrs USING sift_col (label, id) WITH (key_order = 'label');
+CREATE TABLE wide_members (grp_id int NOT NULL, attr_id int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO wide_members SELECT 1, (g * 653) % 200000 + 1 FROM generate_series(1, 300) g;
+INSERT INTO wide_members SELECT 2, g * 10 FROM generate_series(1, 5000) g;
+INSERT INTO wide_members SELECT 3, g FROM generate_series(1, 25000) g;
+VACUUM (FREEZE, ANALYZE) wide_attrs, wide_members;
+RESET max_parallel_workers_per_gather;
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1)');
+ pk_probes | parity_ok 
+-----------+-----------
+ t         | t
+(1 row)
+
+SELECT sip AS parallel_sip, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 2)');
+ parallel_sip | parity_ok 
+--------------+-----------
+ t            | t
+(1 row)
+
+SET max_parallel_workers_per_gather = 0;
+SELECT sip, rereads = 0 AS zero_rereads, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 2)');
+ sip | zero_rereads | parity_ok 
+-----+--------------+-----------
+ t   | t            | t
+(1 row)
+
+DROP TABLE wide_attrs, wide_members, attrs, members, facts, entities, memberships;
 DROP FUNCTION sip_plan(text);

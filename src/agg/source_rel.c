@@ -133,7 +133,13 @@ sift_agg_source_filter_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRe
 	if (s->is_table)
 		table_scan_price(root, rel, s->reloid, qual_cols(rel, key), open, total);
 	else
-		sift_agg_scan_price(root, rel, s->ix, key, NIL, open, total);
+	{
+		PathTarget	empty = {.exprs = NIL};
+		RelOptInfo	filt = *rel;
+
+		filt.reltarget = &empty;
+		sift_agg_scan_price(root, &filt, s->ix, key, NIL, open, total);
+	}
 }
 
 AttrNumber
