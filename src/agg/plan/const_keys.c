@@ -50,8 +50,65 @@ sift_agg_const_keys_as_written(const AggPlan *p)
 
 	if (p->spec.nsets != 0)
 		foreach_ptr(Expr, e, target->exprs)
-			if (IsA(e, Const) && output_grouping(get_pathtarget_sortgroupref(target, foreach_current_index(e)), (const Const *) e, p->scan_tlist) != NULL)
+		{
+			const Const *k = const_of((Node *) e);
+
+			if (k != NULL && output_grouping(get_pathtarget_sortgroupref(target, foreach_current_index(e)), k, p->scan_tlist) != NULL)
 				return false;
+		}
+	return true;
+}
+
+static int
+key_bit_of(const AggPlan *p, Index ref)
+{
+	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+		if (sgc->tleSortGroupRef == ref)
+			return p->key_bit[foreach_current_index(sgc)];
+	return -1;
+}
+
+static bool
+all_sets_have(const AggPlan *p, int bit)
+{
+	if (bit < 0 || bit >= 32 || p->spec.nsets == 0)
+		return false;
+	for (int s = 0; s < p->spec.nsets; s++)
+		if ((p->spec.set_mask[s] & (1U << bit)) == 0)
+			return false;
+	return true;
+}
+
+static bool
+same_set_presence(const AggPlan *p, int bit_a, int bit_b)
+{
+	const uint32 ma = (uint32) 1 << bit_a;
+	const uint32 mb = (uint32) 1 << bit_b;
+
+	if (bit_a < 0 || bit_b < 0 || bit_a >= 32 || bit_b >= 32)
+		return bit_a == bit_b;
+	for (int s = 0; s < p->spec.nsets; s++)
+		if (((p->spec.set_mask[s] & ma) != 0) != ((p->spec.set_mask[s] & mb) != 0))
+			return false;
+	return true;
+}
+
+bool
+sift_agg_const_grouping_ok(const AggPlan *p, const GroupingFunc *gf)
+{
+	const TargetEntry *te = tlist_member((Expr *) unconstify(GroupingFunc *, gf), p->scan_tlist);
+	const GroupingFunc *seen;
+	ListCell   *ra,
+			   *rb;
+
+	if (te == NULL || !IsA(te->expr, GroupingFunc))
+		return true;
+	seen = (const GroupingFunc *) te->expr;
+	if (list_length(seen->refs) != list_length(gf->refs))
+		return false;
+	forboth(ra, seen->refs, rb, gf->refs)
+		if (!same_set_presence(p, key_bit_of(p, (Index) lfirst_int(ra)), key_bit_of(p, (Index) lfirst_int(rb))))
+			return false;
 	return true;
 }
 
@@ -72,14 +129,27 @@ sift_agg_const_key_groupings(AggPlan *p, List **out)
 	for (int i = 0; i < list_length(p->root->processed_groupClause); i++)
 	{
 		SortGroupClause *sgc = list_nth(p->root->processed_groupClause, i);
+		const Const *c;
 		GroupingFunc *gf;
+		bool		dup = false;
 
 		if (p->key_bit[i] < p->spec.nkeys)
 			continue;
-		gf = const_key_grouping(sgc->tleSortGroupRef, const_of((Node *) get_sortgroupclause_expr(sgc, p->root->parse->targetList)));
-		if (list_member(*out, gf))
-			return agg_refused_at(p, AGG_REFUSE_KEY, (Node *) gf);
-		*out = lappend(*out, gf);
+		c = const_of((Node *) get_sortgroupclause_expr(sgc, p->root->parse->targetList));
+		if (c == NULL || c->constisnull || all_sets_have(p, p->key_bit[i]))
+			continue;
+		gf = const_key_grouping(sgc->tleSortGroupRef, c);
+		foreach_node(GroupingFunc, seen, *out)
+		{
+			if (!equal(seen, gf))
+				continue;
+			if (!same_set_presence(p, key_bit_of(p, (Index) linitial_int(seen->refs)), p->key_bit[i]))
+				return agg_refused_at(p, AGG_REFUSE_KEY, (Node *) gf);
+			dup = true;
+			break;
+		}
+		if (!dup)
+			*out = lappend(*out, gf);
 	}
 	return true;
 }

@@ -37,6 +37,7 @@ extern bool sift_agg_nulled_placeholder(Node *n, PlannerInfo *root);
 extern int	sift_agg_const_keys_number(struct AggPlan *p, int nexprs);
 extern bool sift_agg_const_key_groupings(struct AggPlan *p, List **out);
 extern bool sift_agg_const_keys_as_written(const struct AggPlan *p);
+extern bool sift_agg_const_grouping_ok(const struct AggPlan *p, const GroupingFunc *gf);
 extern List *sift_agg_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, List **qual);
 
 /* JSON vars & tests */

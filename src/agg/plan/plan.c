@@ -339,7 +339,11 @@ compile_aggs(AggPlan *p, Node *e, int order)
 		if (IsA(n, Aggref))
 			n = (Node *) sift_agg_cut_find(p->cuts, (Aggref *) n);
 		if (scan_tlist_has(p, (Expr *) n))
+		{
+			if (IsA(n, GroupingFunc) && !sift_agg_const_grouping_ok(p, (const GroupingFunc *) n))
+				return agg_refused_at(p, AGG_REFUSE_KEY, n);
 			continue;
+		}
 		if (IsA(n, Aggref) ? !compile_agg(p, (Aggref *) n) : !compile_grouping(p, (GroupingFunc *) n))
 			return agg_refused_at(p, IsA(n, Aggref) ? AGG_REFUSE_AGGREGATE : AGG_REFUSE_KEY, n);
 		add_scan_var(p, (Expr *) n);
@@ -350,10 +354,8 @@ compile_aggs(AggPlan *p, Node *e, int order)
 static bool
 compile_sets(AggPlan *p)
 {
-	List	   *sets = p->root->parse->groupingSets;
-
-	p->spec.set_mask = palloc(Max(list_length(sets), 1) * sizeof(uint32));
-	foreach_ptr(List, set, sets)
+	p->spec.set_mask = palloc(Max(list_length(p->root->parse->groupingSets), 1) * sizeof(uint32));
+	foreach_ptr(List, set, p->root->parse->groupingSets)
 	{
 		uint32		mask = 0;
 
@@ -771,19 +773,16 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.may_raise = !sift_agg_fuse_plan_ok(p->root, &p->spec, &p->spec.date_range_raises);
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.proj = p->spec.serial_because = NULL; p->spec.lock_k = 0;
-	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ?
-							  psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
+	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note("single", p, cp->path.total_cost, groups, input_rows);
+	cp->path.parallel_safe = !postgres && sift_agg_join_parallel_safe(p->root, p->rel, p->out, &p->spec, having, child_paths);
 	sift_agg_force_price(&cp->path);
 	add_path(p->out, &cp->path);
 }
 
 void
 sift_agg_add_group_path(AggPlan *p, RelOptInfo *output_rel, List *group_exprs, List *having)
-{
-	p->out = output_rel;
-	sift_agg_add_join_path(p, group_exprs, having, NIL, 0, 0, p->rel->rows);
-}
+{ p->out = output_rel; sift_agg_add_join_path(p, group_exprs, having, NIL, 0, 0, p->rel->rows); }
 
 const CustomPathMethods *
 sift_agg_group_methods(void)
@@ -976,6 +975,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 		cs->scan.plan.targetlist = (List *) sift_agg_rows_window_aggs((Node *) cs->scan.plan.targetlist);
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
+	cs->scan.plan.parallel_safe = best->path.parallel_safe;
 	sift_agg_spec_collect_params(spec, &cs->custom_exprs);
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_private = linitial(best->custom_private);

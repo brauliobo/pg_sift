@@ -81,5 +81,6 @@ extern const char *sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, con
 /* the rows of the granules the scan of the spec reads: those the zone maps leave to its quals */
 extern double sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups);
 extern void sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path);
+extern bool sift_agg_join_parallel_safe(PlannerInfo *root, const RelOptInfo *rel, const RelOptInfo *output_rel, const SiftAggSpec *spec, List *having, List *child_paths);
 
 #endif							/* SIFT_AGG_PAR_PG_H */

@@ -35,6 +35,7 @@
 #include "agg/group/nan.h"
 #include "agg/qual/qual.h"
 #include "agg/scan_src.h"
+#include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
@@ -79,7 +80,10 @@ typedef struct ScopeScanState
 	int			workers;
 	const char *serial_because;
 	MemoryContext gcx;
-	SiftAggGroup *group;
+	SiftAggGroup *group,
+			  **groups;
+	Datum	   *scope_keys;
+	int			key_at;
 	SiftAggScanStats stats;
 	int64		members;
 	int64		nscope_keys;
@@ -247,8 +251,8 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 	SiftScopeWeights ht = {.col = {.attno = src->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	FmgrInfo   *cmp = scope_comparator(att->atttypid);
 	SiftMemTracker mt;
-	MemoryContext key_cx;
-	MemoryContext old;
+	MemoryContext key_cx,
+				old;
 	uint32		nacc = 0;
 	bool		ok = true;
 
@@ -268,25 +272,17 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		const struct SiftScopeRouter *dummy = NULL;
 
 		MemoryContextReset(key_cx);
-		src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot,
-									 st->key_type, &keys[k], 1, att->atttypid,
-									 src->keys, src->nkeys, key_cx, &one, &dummy);
+		src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, &keys[k], 1, att->atttypid, src->keys, src->nkeys, key_cx, &one, &dummy);
 		if (one.n == 0)
 			continue;
 		if (one.member == NULL || one.n > max_members)
-		{
-			ok = false;
-			break;
-		}
+		{ ok = false; break; }
 		if (ht.entries == NULL)
 		{
 			const uint64 cap = pg_nextpower2_64(Max(((uint64) one.n * 10) / 7 + 1, UINT64CONST(64)));
 
 			if (cap > (UINT64CONST(1) << 30))
-			{
-				ok = false;
-				break;
-			}
+			{ ok = false; break; }
 			dedup_grow(&ht, cap, mt.root_cx);
 		}
 		for (uint32 i = 0; i < one.n; i++)
@@ -297,24 +293,15 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 				continue;
 			slot = weight_entry(&ht, one.member[i]);
 			if (slot->count != 0)
-			{
-				slot->count += one.nkeys[i];
-				continue;
-			}
+			{ slot->count += one.nkeys[i]; continue; }
 			if (nacc >= max_members)
-			{
-				ok = false;
-				break;
-			}
+			{ ok = false; break; }
 			if (((uint64) nacc + 1) * 10 > ((uint64) ht.mask + 1) * 7)
 			{
 				const uint64 cap = ((uint64) ht.mask + 1) * 2;
 
 				if (cap > (UINT64CONST(1) << 30))
-				{
-					ok = false;
-					break;
-				}
+				{ ok = false; break; }
 				dedup_grow(&ht, cap, mt.root_cx);
 				slot = weight_entry(&ht, one.member[i]);
 			}
@@ -322,10 +309,9 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 				slot->member = one.member[i];
 			else
 			{
-				MemoryContext prev = MemoryContextSwitchTo(mt.root_cx);
-
+				MemoryContextSwitchTo(mt.root_cx);
 				slot->member = datumCopy(one.member[i], false, att->attlen);
-				MemoryContextSwitchTo(prev);
+				MemoryContextSwitchTo(key_cx);
 			}
 			slot->count = one.nkeys[i];
 			nacc++;
@@ -439,15 +425,9 @@ scale_wide_add(AggAcc *dst, const SiftVec *v, uint16 r, uint32 mult)
 
 	switch (v->type)
 	{
-		case SVEC_NUM256:
-			acc_wide_add_i256(&step, &((const SiftI256 *) v->data)[r]);
-			break;
-		case SVEC_NUM128:
-			acc_wide_add_i128(&step, ((const SiftI128 *) v->data)[r]);
-			break;
-		default:
-			acc_wide_add_i64(&step, int_at(v, r));
-			break;
+		case SVEC_NUM256: acc_wide_add_i256(&step, &((const SiftI256 *) v->data)[r]); break;
+		case SVEC_NUM128: acc_wide_add_i128(&step, ((const SiftI128 *) v->data)[r]); break;
+		default: acc_wide_add_i64(&step, int_at(v, r)); break;
 	}
 	for (uint32 m = mult; m != 0; m >>= 1)
 	{
@@ -465,9 +445,10 @@ scale_wide_add(AggAcc *dst, const SiftVec *v, uint16 r, uint32 mult)
 static void
 scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, uint32 extra)
 {
-	if (a->kind == SAGG_COUNT_STAR)
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 	{
-		acc->n = extra;
+		if (a->kind == SAGG_COUNT_STAR || is_valid(v, r))
+			acc->n = extra;
 		return;
 	}
 	if (!is_valid(v, r))
@@ -479,11 +460,6 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 			else
 				acc->aux = extra;
 		}
-		return;
-	}
-	if (a->kind == SAGG_COUNT)
-	{
-		acc->n = extra;
 		return;
 	}
 	if (v->type == SVEC_F64)
@@ -815,31 +791,18 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 }
 
 static void
-scan_run(ScopeScanState *st, EState *estate)
+scan_run_one(ScopeScanState *st, EState *estate, const Datum *keys, int n, SiftAggGroup *group)
 {
-	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
-	Datum	   *scope_keys;
-	int			n;
 	Cost		cost = 0;
 	int64		pairs = 0;
 	Size		bytes = 0;
 
-	st->started = true;
-	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
-	st->group = sift_agg_group_new(st->sources[0].scan_spec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-	scope_keys = run_keys(st, &n);
-	st->nscope_keys = n;
-	MemoryContextSwitchTo(st->gcx);
+	st->group = group;
 	for (int i = 0; i < st->nsources; i++)
 	{
 		ScopeScanSource *src = &st->sources[i];
 
-		sift_agg_source_enter(src->rel, src->spec->is_table, estate->es_snapshot);
-		if (src->spec->is_table)
-			src->ops->zone->bind_quals(src->rel, src->table_quals, st->css.ss.ps.ps_ExprContext);
-		else if (src->nrt > 0)
-			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
-		key_members(st, src, estate, scope_keys, n);
+		key_members(st, src, estate, keys, n);
 		bytes += member_bytes(src);
 		cost += source_price(st, src);
 		pairs = Max(pairs, src->pairs);
@@ -853,7 +816,45 @@ scan_run(ScopeScanState *st, EState *estate)
 			if (st->sources[i].members.n > 0)
 				scan_members(st, &st->sources[i], estate);
 	MemoryContextSwitchTo(estate->es_query_cxt);
-	sift_agg_group_finish(st->group);
+	sift_agg_group_finish(group);
+	MemoryContextSwitchTo(st->gcx);
+}
+
+static void
+scan_run(ScopeScanState *st, EState *estate)
+{
+	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
+	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
+	Datum	   *scope_keys;
+	int			n;
+
+	st->started = true;
+	st->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope groups");
+	scope_keys = run_keys(st, &n);
+	st->nscope_keys = n;
+	MemoryContextSwitchTo(st->gcx);
+	for (int i = 0; i < st->nsources; i++)
+	{
+		ScopeScanSource *src = &st->sources[i];
+
+		sift_agg_source_enter(src->rel, src->spec->is_table, estate->es_snapshot);
+		if (src->spec->is_table)
+			src->ops->zone->bind_quals(src->rel, src->table_quals, st->css.ss.ps.ps_ExprContext);
+		else if (src->nrt > 0)
+			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+	}
+	if (!st->sources[0].spec->by_key)
+		scan_run_one(st, estate, scope_keys, n, sift_agg_group_new(st->sources[0].scan_spec, st->gcx, desc));
+	else if (n > SCOPE_TOPK_MAX_KEYS)
+		st->fallback = "the statement names too many scope keys";
+	else if (n > 0)
+	{
+		st->scope_keys = memcpy(MemoryContextAlloc(st->gcx, (Size) n * sizeof(Datum)), scope_keys, (Size) n * sizeof(Datum));
+		st->groups = MemoryContextAllocZero(st->gcx, (Size) n * sizeof(SiftAggGroup *));
+		for (int k = 0; k < n && st->fallback == NULL; k++)
+			scan_run_one(st, estate, &st->scope_keys[k], 1,
+						 st->groups[k] = sift_agg_group_new(st->sources[0].scan_spec, st->gcx, desc));
+	}
 	MemoryContextSwitchTo(old);
 }
 
@@ -865,9 +866,19 @@ scan_next(ScanState *ss)
 
 	ExecClearTuple(slot);
 	MemoryContextSwitchTo(ss->ps.ps_ExprContext->ecxt_per_tuple_memory);
-	if (!sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull))
-		return NULL;
-	return ExecStoreVirtualTuple(slot);
+	if (!st->sources[0].spec->by_key)
+		return sift_agg_group_next(st->group, slot->tts_values, slot->tts_isnull) ? ExecStoreVirtualTuple(slot) : NULL;
+	while (st->key_at < st->nscope_keys && st->groups[st->key_at] != NULL)
+	{
+		if (sift_agg_group_next(st->groups[st->key_at], slot->tts_values, slot->tts_isnull))
+		{
+			slot->tts_values[slot->tts_tupleDescriptor->natts - 1] = st->scope_keys[st->key_at];
+			slot->tts_isnull[slot->tts_tupleDescriptor->natts - 1] = false;
+			return ExecStoreVirtualTuple(slot);
+		}
+		st->key_at++;
+	}
+	return NULL;
 }
 
 static bool
@@ -903,12 +914,15 @@ scan_exec(CustomScanState *node)
 static void
 scan_reset(ScopeScanState *st)
 {
-	if (st->group != NULL)
+	for (int k = 0; st->groups != NULL && k < st->nscope_keys; k++)
+		if (st->groups[k] != NULL)
+			sift_agg_group_free(st->groups[k]);
+	if (st->groups == NULL && st->group != NULL)
 		sift_agg_group_free(st->group);
 	if (st->gcx != NULL)
 		MemoryContextDelete(st->gcx);
 	st->gcx = NULL;
-	st->group = NULL;
+	st->group = NULL; st->groups = NULL; st->scope_keys = NULL; st->key_at = 0;
 	st->stats = (SiftAggScanStats) {0};
 	st->members = st->nscope_keys = 0;
 	st->workers = 0;

@@ -706,3 +706,27 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	}
 	return NULL;
 }
+
+bool
+sift_agg_join_parallel_safe(PlannerInfo *root, const RelOptInfo *rel, const RelOptInfo *output_rel, const SiftAggSpec *spec, List *having, List *child_paths)
+{
+	if (!root->glob->parallelModeOK || !rel->consider_parallel || sift_agg_spec_expr_serial_why(root, spec) != NULL ||
+		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) having) ||
+		agg_node_has_exec_param((Node *) output_rel->reltarget->exprs) || agg_node_has_exec_param((Node *) having))
+		return false;
+	if (spec->ext != NULL)
+	{
+		const SiftAggExt *x = spec->ext;
+
+		if (!is_parallel_safe(root, (Node *) list_make5(x->kexpr, x->jexpr, x->resid, x->where, x->heap_where)) ||
+			agg_node_has_exec_param((Node *) list_make5(x->kexpr, x->jexpr, x->resid, x->where, x->heap_where)))
+			return false;
+		for (int d = 0; d < x->ndims; d++)
+			if (!is_parallel_safe(root, (Node *) x->on[d]) || agg_node_has_exec_param((Node *) x->on[d]))
+				return false;
+	}
+	foreach_ptr(Path, child, child_paths)
+		if (!child->parallel_safe || child->param_info != NULL)
+			return false;
+	return true;
+}

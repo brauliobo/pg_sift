@@ -146,7 +146,7 @@ fusable_source(const SiftAggState *st)
 static bool
 agg_fusable(const SiftAggState *st, bool *may_raise_exec, bool *date_range_only)
 {
-	if (st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
+	if (IsParallelWorker() || st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
 		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state, st->css.ss.ps.plan, may_raise_exec, date_range_only) ||
 		!fusable_source(st) ||
 		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)

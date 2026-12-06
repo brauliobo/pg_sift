@@ -347,6 +347,9 @@ fact_probe(const Path *p, const RelOptInfo *fact, double *loops)
 			case T_GroupPath:
 				p = ((const GroupPath *) p)->subpath;
 				break;
+			case T_GroupingSetsPath:
+				p = ((const GroupingSetsPath *) p)->subpath;
+				break;
 			case T_SortPath:
 				p = ((const SortPath *) p)->subpath;
 				break;

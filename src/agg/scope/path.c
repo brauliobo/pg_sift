@@ -2,12 +2,15 @@
 
 #include "access/stratnum.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
 
 #include "agg/cost/card.h"
@@ -15,6 +18,7 @@
 #include "agg/cost/model.h"
 #include "agg/expr/pg.h"
 #include "agg/part_prune.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/plan_id.h"
 #include "agg/plan/part.h"
@@ -111,7 +115,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	IndexOptInfo *ix = p->leaf_index;
 	const double parts = ix == NULL ? 0 : sift_agg_index_parts(ix);
 	const Cost part_cpu = SIFT_OPEN_PART_OPS * cpu_operator_cost;
-	const Cost part_cost = ix == NULL ? 0 : part_cpu + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
+	Cost		part_cost = ix == NULL ? 0 : part_cpu + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
 	const Cost join = sift_agg_scope_join_cost(input_rel->cheapest_total_path, p->fact->relid) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	if (ix != NULL)
@@ -129,6 +133,13 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 
 	if (ix == NULL)
 		scan *= kept;
+	if (p->spec.by_key)
+	{
+		const double kmult = Max((double) sift_agg_const_array_len((const Node *) p->key_expr), 1.0);
+
+		open *= kmult;
+		part_cost *= kmult;
+	}
 	path->startup_cost = open + Max(parts * kept, 1.0) * part_cost;
 	path->total_cost = path->startup_cost + (ix == NULL ? scan : kept * scan) + out;
 	const bool	parallel_safe = p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL &&
@@ -181,18 +192,62 @@ sift_agg_scope_alike(const ScopePlan *a, const ScopePlan *b)
 	return equal(a->scan_tlist, b->scan_tlist);
 }
 
+typedef struct ScanKeyMask
+{
+	const Var  *kv;
+	Const	   *dummy;
+} ScanKeyMask;
+
+static Node *
+mask_scan_key_mutator(Node *n, ScanKeyMask *m)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var) && ((const Var *) n)->varno == m->kv->varno && ((const Var *) n)->varattno == m->kv->varattno &&
+		((const Var *) n)->varlevelsup == m->kv->varlevelsup)
+		return copyObject((Node *) m->dummy);
+	return expression_tree_mutator(n, mask_scan_key_mutator, m);
+}
+
 bool
 sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 {
 	AggPlan		fact = {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
 	bool		ok;
+	List	   *saved_tlist = p->root->parse->targetList;
+	PathTarget *saved_target = out->reltarget;
+	PathTarget *saved_upper = p->root->upper_targets[UPPERREL_GROUP_AGG];
+	Node	   *saved_having = extra->havingQual;
 
 	if (agg_rinfos_may_raise(p->fact->baserestrictinfo))
 		return false;
+	if (p->spec.by_key && p->scan_key_var != NULL)
+	{
+		const Var  *kv = p->scan_key_var;
+		ScanKeyMask m = {kv, makeConst(kv->vartype, kv->vartypmod, kv->varcollid, get_typlen(kv->vartype), (Datum) 0, false, true)};
+		PathTarget *masked = copy_pathtarget(out->reltarget);
+
+		p->root->parse->targetList = (List *) mask_scan_key_mutator((Node *) saved_tlist, &m);
+		masked->exprs = (List *) mask_scan_key_mutator((Node *) saved_target->exprs, &m);
+		out->reltarget = masked;
+		if (saved_upper != NULL)
+		{
+			PathTarget *umasked = copy_pathtarget(saved_upper);
+
+			umasked->exprs = (List *) mask_scan_key_mutator((Node *) saved_upper->exprs, &m);
+			p->root->upper_targets[UPPERREL_GROUP_AGG] = umasked;
+		}
+		extra->havingQual = mask_scan_key_mutator(saved_having, &m);
+		fact.out = out;
+	}
 	if (p->spec.is_table)
 		fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
 	ok = sift_agg_compile_fact_source(&fact, extra, p->irel);
-	if (!ok)
+	p->root->parse->targetList = saved_tlist;
+	out->reltarget = saved_target;
+	p->root->upper_targets[UPPERREL_GROUP_AGG] = saved_upper;
+	extra->havingQual = saved_having;
+	if (!ok && !p->spec.by_key)
 	{
 		const Form_pg_attribute matt = TupleDescAttr(RelationGetDescr(p->irel), p->spec.member_col - 1);
 
@@ -214,6 +269,8 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 	if (!ok)
 		return false;
 	p->fact_tlist = fact.scan_tlist;
+	if (p->spec.by_key && p->scan_key_var != NULL)
+		sift_agg_tlist_add(&p->fact_tlist, (Expr *) copyObject(p->scan_key_var), NULL, false);
 	p->scan_spec = p->scan_top = fact.spec;
 	if (fact.tab_att != NULL)
 	{
@@ -472,6 +529,20 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	if (p->spec.scan)
 		cp->custom_private = lappend(lappend(cp->custom_private, scans), prices);
 	cp->custom_private = lappend(cp->custom_private, sift_agg_part_prune_pack(&prune));
+	{
+		List	   *sexprs = sift_agg_scope_exprs(p);
+		bool		psafe = p->root->glob->parallelModeOK && p->fact->consider_parallel &&
+			is_parallel_safe(p->root, (Node *) cp->path.pathtarget->exprs) &&
+			is_parallel_safe(p->root, (Node *) extra->havingQual) &&
+			is_parallel_safe(p->root, (Node *) sexprs) &&
+			!agg_node_has_exec_param((Node *) list_make3(cp->path.pathtarget->exprs, extra->havingQual, sexprs));
+
+		if (p->spec.scan)
+			psafe &= p->scan_spec.ext == NULL && sift_agg_spec_serial_why(p->root, &p->scan_spec) == NULL;
+		foreach_ptr(Path, child, cp->custom_paths)
+			psafe &= child->parallel_safe && child->param_info == NULL;
+		cp->path.parallel_safe = psafe;
+	}
 	sift_agg_force_price(&cp->path);
 	sift_agg_arm_priced("scope", cp->path.total_cost, sift_agg_normal_cost(out, -1));
 	add_path(out, &cp->path);

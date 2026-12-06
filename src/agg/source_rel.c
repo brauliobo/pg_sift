@@ -22,6 +22,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
+#include "col/scope/scope.h"
 #include "core/catalog.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
@@ -41,7 +42,7 @@ sift_agg_rel_scannable(Oid relid)
 		return false;
 	if (rel->rd_rel->relhasindex && OidIsValid(col_am))
 		foreach_oid(ix, RelationGetIndexList(rel))
-			found |= sift_relid_relam(ix) == col_am;
+			found |= sift_relid_relam(ix) == col_am && !sift_scope_journal_managed(ix);
 	if (!found && rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE)
 		foreach_oid(child, find_inheritance_children(relid, AccessShareLock))
 			if ((found = sift_agg_rel_scannable(child)))

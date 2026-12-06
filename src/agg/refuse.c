@@ -391,9 +391,39 @@ why_scope_arm(const PlannedStmt *ps)
 }
 
 /* the rows of the arms that priced a path for the statement just planned; false: none did */
+static bool plan_has(const Plan *p, const List *subplans, bool (*test) (const Plan *, Oid), Oid amoid);
+
 static bool
-why_arms(void)
+arm_match(const Plan *p, Oid arm_idx)
 {
+	static const char *const names[3] = {"single", "topn", "two"};
+	const char *got = IsA(p, CustomScan) ? sift_agg_plan_arm((const CustomScan *) p) : NULL;
+
+	return got != NULL && strcmp(got, names[arm_idx]) == 0;
+}
+
+static void
+sync_arms_used(const PlannedStmt *ps)
+{
+	if (ps == NULL)
+		return;
+	foreach_ptr(ArmPrice, a, arms)
+	{
+		if (strcmp(a->name, "single") == 0)
+			a->used = plan_has(ps->planTree, ps->subplans, arm_match, 0);
+		else if (strcmp(a->name, "topn") == 0)
+			a->used = plan_has(ps->planTree, ps->subplans, arm_match, 1);
+		else if (strcmp(a->name, "two") == 0)
+			a->used = plan_has(ps->planTree, ps->subplans, arm_match, 2);
+		else if (strcmp(a->name, "scope") == 0)
+			a->used = sift_agg_scope_planned(ps);
+	}
+}
+
+static bool
+why_arms(const PlannedStmt *ps)
+{
+	sync_arms_used(ps);
 	foreach_ptr(ArmPrice, a, arms)
 	{
 		const bool	priced = !isinf(a->scan) && !refused_larger(a);
@@ -472,7 +502,7 @@ agg_explain_planned(const PlannedStmt *ps)
 		return;
 	if (ps != NULL)
 		why_scope_used(ps);
-	why_arms();
+	why_arms(ps);
 	arms = NIL;
 	arms_cx = NULL;
 	explaining = noticing = false;
@@ -744,7 +774,7 @@ why_execute(const ExecuteStmt *es, const char *sql)
 			{
 				ExecCheckPermissions(ps->rtable, ps->permInfos, true);
 				why_scope_placed(ps);
-				if (!why_arms() && tuplestore_tuple_count(why_store) == 0)
+				if (!why_arms(ps) && tuplestore_tuple_count(why_store) == 0)
 					why_index_arm(copyObject(psrc->raw_parse_tree), psrc->query_string, ps, psrc->param_types, psrc->num_params, params);
 				why_scope_arm(ps);
 			}
@@ -795,7 +825,7 @@ sift_agg_explain_why(PG_FUNCTION_ARGS)
 				{
 					ExecCheckPermissions(ps->rtable, ps->permInfos, true);
 					why_scope_placed(ps);
-					if (!why_arms() && tuplestore_tuple_count(why_store) == 0)
+					if (!why_arms(ps) && tuplestore_tuple_count(why_store) == 0)
 						why_index_arm(again_raw, sql, ps, NULL, 0, NULL);
 					why_scope_arm(ps);
 				}

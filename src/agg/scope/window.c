@@ -15,6 +15,7 @@
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
 
+#include "agg/expr/pg.h"
 #include "agg/scope/ext.h"
 #include "core/catname.h"
 #include "core/opclass.h"
@@ -356,7 +357,7 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 
 	if (p->layout.time_col == 0 || p->month_expr != NULL)
 		return false;
-	inner = sift_agg_strip_relabel((Node *) inner);
+	inner = sift_agg_strip_zero_interval(inner);
 	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) == 1 &&
 		(((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMPTZ))
 	{

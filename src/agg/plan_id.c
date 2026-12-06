@@ -66,3 +66,17 @@ sift_is_agg_scan(const CustomScan *cs)
 {
 	return cs->methods == &sift_hybrid_agg_plan_methods || sift_is_agg_family_scan(cs);
 }
+
+const char *
+sift_agg_plan_arm(const CustomScan *cs)
+{
+	const CustomScanMethods *m = cs->methods;
+
+	if (m == &sift_agg_plan_methods || m == &sift_agg_stream_plan_methods)
+		return "single";
+	if (m == &sift_agg_ordered_plan_methods || m == &sift_agg_topn_plan_methods)
+		return "topn";
+	if (m == &sift_agg_two_plan_methods)
+		return "two";
+	return NULL;
+}

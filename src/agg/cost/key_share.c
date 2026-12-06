@@ -109,10 +109,48 @@ ndistinct(PlannerInfo *root, const Var *v)
 	return nd;
 }
 
+static double
+subquery_limit(PlannerInfo *root, const RelOptInfo *rel)
+{
+	const RangeTblEntry *rte;
+	const PlannerInfo *sub;
+	const Const *c;
+	int64		lim;
+
+	if (rel == NULL)
+		return -1;
+	if (rel->reloptkind == RELOPT_JOINREL)
+	{
+		double		best = -1;
+		int			r = -1;
+
+		while ((r = bms_next_member(rel->relids, r)) >= 0)
+		{
+			const double sub_lim = subquery_limit(root, root->simple_rel_array[r]);
+
+			if (sub_lim >= 0 && (best < 0 || sub_lim < best))
+				best = sub_lim;
+		}
+		return best;
+	}
+	if (rel->reloptkind != RELOPT_BASEREL)
+		return -1;
+	rte = planner_rt_fetch(rel->relid, root);
+	sub = rte->rtekind == RTE_SUBQUERY ? rel->subroot :
+		rte->rtekind == RTE_CTE ? sift_agg_cte_root(root, unconstify(RangeTblEntry *, rte)) : NULL;
+	if (sub == NULL || sub->parse->limitOption != LIMIT_OPTION_COUNT || sub->parse->limitCount == NULL ||
+		!IsA(sub->parse->limitCount, Const) || (c = (const Const *) sub->parse->limitCount)->constisnull)
+		return -1;
+	lim = c->consttype == INT8OID ? DatumGetInt64(c->constvalue) :
+		c->consttype == INT4OID ? (int64) DatumGetInt32(c->constvalue) : -1;
+	return lim >= 0 ? (double) lim : -1;
+}
+
 double
 sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo *ix, const Var *fvar, RelOptInfo *dim, const Var *dvar, double *keys)
 {
 	Expr	   *clause;
+	double		lim;
 
 	*keys = 0;
 	if (fvar->varattno != sift_agg_lead_heap_att(ix))
@@ -120,6 +158,8 @@ sift_agg_join_key_share(PlannerInfo *root, RelOptInfo *fact, const IndexOptInfo 
 	if ((clause = cte_keys_clause(root, dim, dvar->varattno, fvar, keys)) != NULL)
 		return clause_selectivity(root, (Node *) clause, fact->relid, JOIN_INNER, NULL);
 	*keys = Max(dim->rows, 1.0) * sift_agg_lookup_keys_guess(root, fact, fvar->varattno, dim);
+	if ((lim = subquery_limit(root, dim)) >= 0)
+		*keys = Min(*keys, Max(lim, 1.0));
 	return Min(*keys / Max(ndistinct(root, fvar), 1.0), 1.0);
 }
 

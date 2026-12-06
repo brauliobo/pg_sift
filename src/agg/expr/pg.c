@@ -6,11 +6,13 @@
 #include "access/tupdesc.h"
 #include "miscadmin.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "utils/datum.h"
+#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
@@ -76,6 +78,56 @@ sift_agg_case_count_pred(const Node *e, bool sum, const Node **res)
 		return NULL;
 	*res = (const Node *) cw->result;
 	return (const Node *) cw->expr;
+}
+
+static bool
+zero_interval(const Node *n)
+{
+	const Const *c = (const Const *) n;
+	const Interval *iv;
+
+	if (n == NULL || !IsA(n, Const) || c->constisnull || c->consttype != INTERVALOID)
+		return false;
+	iv = DatumGetIntervalP(c->constvalue);
+	return iv->time == 0 && iv->day == 0 && iv->month == 0;
+}
+
+const Node *
+sift_agg_strip_zero_interval(const Node *e)
+{
+	for (;;)
+	{
+		while (e != NULL && IsA(e, RelabelType))
+			e = (const Node *) ((const RelabelType *) e)->arg;
+		if (e != NULL && IsA(e, FuncExpr) && list_length(((const FuncExpr *) e)->args) == 1 &&
+			(((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMPTZ))
+		{
+			const Node *inner = linitial(((const FuncExpr *) e)->args);
+
+			if (IsA(inner, OpExpr) && list_length(((const OpExpr *) inner)->args) == 2 &&
+				get_opcode(((const OpExpr *) inner)->opno) == F_DATE_PL_INTERVAL &&
+				zero_interval(lsecond(((const OpExpr *) inner)->args)))
+			{
+				e = linitial(((const OpExpr *) inner)->args);
+				continue;
+			}
+		}
+		if (e != NULL && IsA(e, OpExpr) && list_length(((const OpExpr *) e)->args) == 2)
+		{
+			const Oid	fn = get_opcode(((const OpExpr *) e)->opno);
+			const Node *arg = linitial(((const OpExpr *) e)->args),
+					   *rhs = lsecond(((const OpExpr *) e)->args);
+
+			if (((fn == F_TIMESTAMP_PL_INTERVAL || fn == F_TIMESTAMPTZ_PL_INTERVAL) && zero_interval(rhs)) ||
+				(fn == F_DATE_PLI && int_const_is(rhs, 0)))
+			{
+				e = arg;
+				continue;
+			}
+		}
+		break;
+	}
+	return e;
 }
 
 static bool
@@ -441,37 +493,109 @@ sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Si
 
 		sift_agg_step_open(cx, (const Node *) e, SIFT_AGG_PGX_RELID, &x->step, &col);
 	}
+	else if (nin == 1 && x->in[0].typid == DATEOID && !agg_node_has_param((const Node *) e) &&
+			 !contain_subplans((Node *) e) && !contain_volatile_functions((Node *) e))
+		x->date_cache = MemoryContextAllocZero(cx, sizeof(SiftDateCache));
 	MemoryContextSwitchTo(old);
 	return x;
+}
+
+static Datum
+eval_one_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r, MemoryContext res_cx, bool *isnull)
+{
+	ExprContext *ec = x->econtext;
+	TupleTableSlot *slot = x->slot;
+	MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
+	Datum		res;
+
+	ExecClearTuple(slot);
+	for (int i = 0; i < x->nin; i++)
+		slot->tts_values[i] = sift_agg_vec_datum(in[i], r, x->in[i].typid, x->in[i].scale, &slot->tts_isnull[i]);
+	ExecStoreVirtualTuple(slot);
+	MemoryContextSwitchTo(old);
+	res = ExecEvalExprSwitchContext(x->state, ec, isnull);
+	if (!x->eval_byval && !*isnull)
+	{
+		old = MemoryContextSwitchTo(res_cx);
+		res = datumCopy(res, false, x->eval_typlen);
+		MemoryContextSwitchTo(old);
+	}
+	ResetExprContext(ec);
+	return res;
 }
 
 static void
 eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
 {
-	ExprContext *ec = x->econtext;
-	TupleTableSlot *slot = x->slot;
+	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
+		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+
+			x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+		}
+}
+
+static void
+eval_date_cached(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+{
+	SiftDateCache *dc = x->date_cache;
+	const SiftVec *v = in[0];
+	const uint32 gen = ++dc->gen;
+	const bool	direct = v->type == SVEC_I32 || v->type == SVEC_I64;
 
 	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
 			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-			MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
+			bool		in_null = !v->all_valid && ((v->valid[w] >> (r & 63)) & 1) == 0;
+			int32		key = 0;
 
-			ExecClearTuple(slot);
-			for (int i = 0; i < x->nin; i++)
+			if (!in_null)
 			{
-				slot->tts_values[i] = sift_agg_vec_datum(in[i], r, x->in[i].typid, x->in[i].scale, &slot->tts_isnull[i]);
+				if (direct)
+					key = v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : (int32) ((const int64 *) v->data)[r];
+				else
+					key = DatumGetDateADT(sift_agg_vec_datum(v, r, DATEOID, 0, &in_null));
 			}
-			ExecStoreVirtualTuple(slot);
-			MemoryContextSwitchTo(old);
-			x->vals[r] = ExecEvalExprSwitchContext(x->state, ec, &x->isnull[r]);
-			if (!x->eval_byval && !x->isnull[r])
+			if (in_null)
 			{
-				old = MemoryContextSwitchTo(x->result_cx);
-				x->vals[r] = datumCopy(x->vals[r], false, x->eval_typlen);
-				MemoryContextSwitchTo(old);
+				if (!dc->null_valid)
+				{
+					dc->null_val = eval_one_row(x, in, r, x->cx, &dc->null_isnull);
+					dc->null_valid = true;
+				}
+				x->vals[r] = dc->null_val;
+				x->isnull[r] = dc->null_isnull;
+				continue;
 			}
-			ResetExprContext(ec);
+			{
+				SiftDateSlot *s = &dc->slots[(uint32) key & (SIFT_DATE_CACHE_SLOTS - 1)];
+
+				if (s->valid && s->key == key)
+				{
+					s->gen = gen;
+					x->vals[r] = s->val;
+					x->isnull[r] = s->isnull;
+				}
+				else if (!s->valid || x->eval_byval || s->gen != gen)
+				{
+					bool		isnull;
+					Datum		val = eval_one_row(x, in, r, x->cx, &isnull);
+
+					if (!x->eval_byval && s->valid && !s->isnull)
+						pfree(DatumGetPointer(s->val));
+					s->key = key;
+					s->valid = true;
+					s->isnull = isnull;
+					s->gen = gen;
+					s->val = val;
+					x->vals[r] = val;
+					x->isnull[r] = isnull;
+				}
+				else
+					x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+			}
 		}
 }
 
@@ -484,6 +608,11 @@ sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 	CHECK_FOR_INTERRUPTS();
 	if (x->result_cx != NULL)
 		MemoryContextReset(x->result_cx);
+	if (x->date_cache != NULL)
+	{
+		eval_date_cached(x, in, bs);
+		return;
+	}
 	if (x->step.us == 0)
 	{
 		eval_rows(x, in, bs);

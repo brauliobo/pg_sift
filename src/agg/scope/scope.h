@@ -198,6 +198,7 @@ typedef struct ScopePlan
 	Query	   *pairs_query;	/* the single-table sub-select or CTE the pairs are, NULL for the relation itself */
 	Query	   *pairs_raw;		/* a sub-select or CTE of another form: it is the pairs of a scope of two paths when sift_agg_scope_matches says so (pairs_query then stands for it) */
 	Expr	   *key_expr;
+	Var		   *scan_key_var;	/* scan with by_key: the pairs scope-key Var emitted per scope key */
 	List	   *lo_exprs;
 	List	   *hi_exprs;
 	List	   *lo_strats;

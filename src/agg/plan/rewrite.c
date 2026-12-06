@@ -23,6 +23,7 @@
 #include "parser/parsetree.h"
 
 #include "agg/expr/num.h"
+#include "agg/expr/pg.h"
 #include "agg/group/topk.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/rewrite.h"
@@ -423,20 +424,17 @@ sift_agg_date_trunc_bin(const SiftAggResolver *rs, const Expr *e, SiftAggCol *sr
 		const char *unit;
 		int64		us;
 	}			units[] = {{"microseconds", 1}, {"milliseconds", 1000}, {"second", 1000000}, {"minute", 60000000}, {"hour", 3600000000}, {"day", 86400000000}};
-	const FuncExpr *f = (const FuncExpr *) e;
+	const FuncExpr *f = (const FuncExpr *) sift_agg_strip_zero_interval((const Node *) e);
 	const Const *unit;
 
-	if (!IsA(e, FuncExpr) || list_length(f->args) != 2 || !func_named(f->funcid, "date_trunc") || !IsA(linitial(f->args), Const))
+	if (!IsA(f, FuncExpr) || list_length(f->args) != 2 || !func_named(f->funcid, "date_trunc") || !IsA(linitial(f->args), Const))
 		return false;
 	unit = linitial(f->args);
 	if (unit->constisnull || !rs->column(rs->ctx, lsecond(f->args), false, src) || src->typid != TIMESTAMPOID)
 		return false;
 	for (int i = 0; i < lengthof(units); i++)
 		if (strcmp(TextDatumGetCString(unit->constvalue), units[i].unit) == 0)
-		{
-			*stride_us = units[i].us;
-			return true;
-		}
+		{ *stride_us = units[i].us; return true; }
 	return false;
 }
 

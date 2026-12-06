@@ -48,6 +48,7 @@
 #include "agg/settings.h"
 #include "agg/vexpr.h"
 #include "col/api/rel.h"
+#include "utils/lsyscache.h"
 
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
@@ -449,14 +450,49 @@ reset_spec(ScopePlan *p, int ord)
 	p->f8_aggs = NULL;
 }
 
+static bool
+scan_by_key_ok(const ScopePlan *p, const RelOptInfo *out, const GroupPathExtraData *extra, bool *by_key, Var **key_var)
+{
+	Var		   *kv = NULL;
+
+	*by_key = false;
+	*key_var = NULL;
+	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+	{
+		Node	   *g = get_sortgroupclause_expr(sgc, p->root->parse->targetList);
+
+		if (sift_agg_scope_key_var(p, g))
+			kv = (Var *) g;
+	}
+	if (kv == NULL)
+		return true;
+	if (!p->spec.key_array || kv->vartype != p->spec.key_type || !get_typbyval(kv->vartype) ||
+		exprType((Node *) p->key_expr) != get_array_type(p->spec.key_type) ||
+		(IsA(p->key_expr, Const) && sift_agg_scope_const_keys((const Const *) p->key_expr) > SCOPE_TOPK_MAX_KEYS))
+		return false;
+	foreach_node(Var, v, pull_var_clause((Node *) list_make2(out->reltarget->exprs, extra->havingQual),
+										   PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
+		if (v->varno == p->pairs->relid && v->varlevelsup == 0 && !equal(v, kv))
+			return false;
+	*by_key = true;
+	*key_var = kv;
+	return true;
+}
+
 /* What no cube tells (a qual on a leaf of the facts, a key of a document) is the scan of the facts that are the members of the key K of the pairs */
 static bool
 compile_scan(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 {
+	bool		by_key = false;
+	Var		   *key_var = NULL;
+
 	if (!sift_agg_scope_key_filter(p) || !sift_agg_scope_key_bound(p))
 		return false;
-	p->spec = (ScopeSpec) {.relid = p->spec.relid,.is_table = p->spec.is_table,.ord = p->spec.ord,.key_type = p->spec.key_type,.key_given = true,.key_array = p->spec.key_array,.scan = true,
+	if (!scan_by_key_ok(p, out, extra, &by_key, &key_var))
+		return false;
+	p->spec = (ScopeSpec) {.relid = p->spec.relid,.is_table = p->spec.is_table,.ord = p->spec.ord,.key_type = p->spec.key_type,.by_key = by_key,.key_given = true,.key_array = p->spec.key_array,.scan = true,
 	.member_col = p->layout.member_col};
+	p->scan_key_var = key_var;
 	if (sift_agg_scope_compile_scan_fact(p, extra, out))
 		return true;
 	if (p->why == NULL)
@@ -932,6 +968,7 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	cs->scan.plan.targetlist = spec->scan ? sift_vn_rewrite_tlist(tlist) : tlist;
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
+	cs->scan.plan.parallel_safe = best->path.parallel_safe;
 	cs->custom_plans = custom_plans;
 	cs->custom_private = list_concat(list_make1(linitial(best->custom_private)), list_copy_tail(best->custom_private, 4));
 	cs->custom_scan_tlist = lsecond(best->custom_private);

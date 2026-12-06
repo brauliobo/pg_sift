@@ -21,6 +21,25 @@
 #include "agg/plan/rewrite.h"
 
 #define SIFT_AGG_PGX_RELID		1
+#define SIFT_DATE_CACHE_SLOTS	2048
+
+typedef struct SiftDateSlot
+{
+	int32		key;
+	bool		valid;
+	bool		isnull;
+	uint32		gen;
+	Datum		val;
+} SiftDateSlot;
+
+typedef struct SiftDateCache
+{
+	uint32		gen;
+	bool		null_valid;
+	bool		null_isnull;
+	Datum		null_val;
+	SiftDateSlot slots[SIFT_DATE_CACHE_SLOTS];
+} SiftDateCache;
 
 /* An input of the expression: the PostgreSQL type of its column and, for a numeric the scan holds as scaled integers, the digits after the point */
 typedef struct SiftAggPgIn
@@ -46,6 +65,7 @@ typedef struct SiftAggPgExpr
 	int			nin;
 	SiftAggPgIn	in[SIFT_AGG_MAX_COLS];
 	SiftAggStep	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
+	SiftDateCache *date_cache;	/* direct-mapped memoization cache for pure 1-input DATEOID expressions */
 	Datum		vals[SIFT_VEC_LEN];
 	bool		isnull[SIFT_VEC_LEN];
 } SiftAggPgExpr;
@@ -64,6 +84,8 @@ extern bool sift_agg_jsonb_number_cast(Oid funcid);
 
 /* CASE WHEN pred THEN res END (sum: CASE WHEN pred THEN 1 ELSE 0 END of integers), which counts the rows pred holds for: pred and res; NULL: e is no such CASE */
 extern const Node *sift_agg_case_count_pred(const Node *e, bool sum, const Node **res);
+/* Unwrap no-op zero-interval additions like (d + interval '0 day')::date or ts + interval '0 day' */
+extern const Node *sift_agg_strip_zero_interval(const Node *e);
 
 /* The expression starts a sub-plan or reads an executor parameter: only the node that runs the scan can evaluate it */
 extern bool sift_agg_pgexpr_exec(const Node *e);
