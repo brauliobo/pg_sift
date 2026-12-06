@@ -47,6 +47,7 @@ TESTING_REGRESS += col/conn/probe
 TESTING_REGRESS += col/conn/refresh
 TESTING_REGRESS += col/conn/reindex
 TESTING_REGRESS += col/conn/relocate
+TESTING_REGRESS += col/conn/workers_mismatch
 TESTING_REGRESS += col/cube_budget
 TESTING_REGRESS += col/cube_priority
 TESTING_REGRESS += col/cube_rank

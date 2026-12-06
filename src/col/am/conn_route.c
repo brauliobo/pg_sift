@@ -155,13 +155,12 @@ major_of(Oid indexoid)
 	return major;
 }
 
+/* The index of the parent table (open in *parent, its key column *key) that serves connection s in format major want_major (0: any), InvalidOid when it has none */
 static Oid
-route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent, uint16 want_major)
+serving_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent, AttrNumber *key, uint16 want_major)
 {
 	Oid			poid = sift_conn_relation_oid(RelationGetRelid(heap), s->parent_schema, s->parent_table, AccessShareLock, false);
-	AttrNumber	fk = get_attnum(RelationGetRelid(heap), s->fk),
-				key;
-	Oid			pidx;
+	AttrNumber	fk = get_attnum(RelationGetRelid(heap), s->fk);
 
 	if (fk == InvalidAttrNumber || sift_conn_index_column(index, fk) == InvalidAttrNumber)
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: \"%s\" is not a column of this index", s->fk),
@@ -173,9 +172,18 @@ route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *par
 	*parent = table_open(poid, AccessShareLock);
 	if ((*parent)->rd_rel->relkind != RELKIND_RELATION || (*parent)->rd_rel->relam != HEAP_TABLE_AM_OID)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: \"%s\" is not a heap table", s->parent_table), errhint("The parent is a plain heap table.")));
-	if ((key = get_attnum(poid, s->parent_key)) == InvalidAttrNumber)
+	if ((*key = get_attnum(poid, s->parent_key)) == InvalidAttrNumber)
 		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("connect: table \"%s\" has no column \"%s\"", s->parent_table, s->parent_key)));
-	if (OidIsValid(pidx = sift_conn_serving_index(*parent, key, want_major)))
+	return sift_conn_serving_index(*parent, *key, want_major);
+}
+
+static Oid
+route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent, uint16 want_major)
+{
+	AttrNumber	key;
+	Oid			pidx = serving_parent(heap, index, s, parent, &key, want_major);
+
+	if (OidIsValid(pidx))
 		return pidx;
 	if (want_major != 0 && OidIsValid(pidx = sift_conn_serving_index(*parent, key, 0)))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("connect: index \"%s\" is in format major %u, and the index that connects to it is built in format major %u", get_rel_name(pidx), major_of(pidx), want_major),
@@ -189,6 +197,14 @@ Oid
 sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)
 {
 	return route_parent(heap, index, s, parent, sift_col_format_major(index));
+}
+
+Oid
+sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent)
+{
+	AttrNumber	key;
+
+	return serving_parent(heap, index, s, parent, &key, sift_col_format_major(index));
 }
 
 /* Calls fn(parent index oid) for the parent index of each connection the option of the index names */

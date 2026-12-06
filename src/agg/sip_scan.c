@@ -31,6 +31,7 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
+#include "agg/datum.h"
 #include "agg/sip_scan.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
@@ -139,7 +140,8 @@ sift_agg_sip_wrap(MemoryContext cxt, SiftAggSource *inner, const SiftSipFilter *
 
 enum
 {
-	PRIV_INTS = 0,				/* source oid, fact rti, dimension relid, dimension rti, fact key attno, dimension key attno, estimated dimension rows, the source is a sift_table */
+	PRIV_INTS = 0,				/* source oid, fact rti, dimension relid, dimension rti, fact key attno, dimension key attno, estimated dimension rows, the source is a sift_table, the batches give the
+								 * columns the plan reads */
 	PRIV_FACT_QUALS = 1,		/* the conditions of the fact table the scan can test on the stored values */
 	PRIV_DIM_QUALS = 2
 };
@@ -299,6 +301,63 @@ kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 	return kept * Min(share + sift_agg_key_top_excess(root, rel, j->fact_key->varattno, keys * share, share), 1.0);
 }
 
+/* the slot of the batch that gives the exact values of attribute att of the table heapoid, -1 when only its row in the table has them */
+static int
+covered_slot(SiftAggInput *in, Index relid, Oid heapoid, AttrNumber att)
+{
+	Oid			typid,
+				collid;
+	int32		typmod;
+	Var		   *v;
+
+	get_atttypetypmodcoll(heapoid, att, &typid, &typmod, &collid);
+	v = makeVar(relid, att, typid, typmod, collid, 0);
+	return getBaseType(typid) == TEXTOID || getBaseType(typid) == VARCHAROID ? sift_agg_input_add_text(in, v) : sift_agg_input_add_var(in, v);
+}
+
+/* the batches of the scan give every attribute of atts (slots[i]: the column of atts[i]), added to in; in is left as it was when one is only in the table's rows */
+static bool
+covered(SiftAggInput *in, Index relid, Oid heapoid, const AttrNumber *atts, int n, int *slots)
+{
+	SiftAggInput with = *in;
+
+	for (int i = 0; i < n; i++)
+		if ((slots[i] = covered_slot(&with, relid, heapoid, atts[i])) < 0)
+			return false;
+	*in = with;
+	return true;
+}
+
+/* the attributes of heap the expressions read (a whole row: all of them), into atts; their number */
+static int
+read_attrs(Relation heap, const List *exprs, Index relid, AttrNumber *atts)
+{
+	Bitmapset  *attrs = NULL;
+	int			n = 0;
+
+	pull_varattnos((Node *) exprs, relid, &attrs);
+	for (AttrNumber a = 1; a <= RelationGetNumberOfAttributes(heap); a++)
+		if (!TupleDescAttr(RelationGetDescr(heap), a - 1)->attisdropped &&
+			(bms_is_member(0 - FirstLowInvalidHeapAttributeNumber, attrs) || bms_is_member(a - FirstLowInvalidHeapAttributeNumber, attrs)))
+			atts[n++] = a;
+	return n;
+}
+
+/* the scan gives every column the plan of rel reads, its output's and its conditions' */
+static bool
+rel_covered(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src)
+{
+	Relation	heap = table_open(src->heapoid, NoLock);
+	const int	natts = Max(RelationGetNumberOfAttributes(heap), 1);
+	AttrNumber *atts = palloc(natts * sizeof(AttrNumber));
+	int		   *slots = palloc(natts * sizeof(int));
+	SiftAggInput in = src->input;
+	const int	n = read_attrs(heap, list_make2(rel->reltarget->exprs, extract_actual_clauses(rel->baserestrictinfo, false)), rel->relid, atts);
+
+	table_close(heap, NoLock);
+	return covered(&in, rel->relid, src->heapoid, atts, n, slots);
+}
+
 static bool
 sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const SipJoin *j)
 {
@@ -307,7 +366,10 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	const double rows = clamp_row_est(rel->rows * j->kept);
 	Cost		open,
 				scan,
-				total;
+				total,
+				cover_open,
+				cover_scan;
+	bool		cover;
 	List	   *ints,
 			   *priv;
 
@@ -315,9 +377,16 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 		return false;
 	ints = list_make5_int((int) src->reloid, (int) rel->relid, (int) planner_rt_fetch(j->dim->relid, root)->relid, (int) j->dim->relid, j->fact_key->varattno);
 	ints = lappend_int(lappend_int(ints, j->dim_key->varattno), (int) Min(j->dim->rows, (double) INT_MAX));
-	ints = lappend_int(ints, src->is_table);
 	sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-	total = scan + sift_agg_fetch_cost(src->is_table) * rows + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows;
+	scan += sift_agg_fetch_cost(src->is_table) * rows;
+	if ((cover = rel_covered(root, rel, src)))
+	{
+		sift_agg_source_scan_price(root, rel, src, j->fact_key->varattno, &cover_open, &cover_scan);
+		if ((cover = cover_scan < scan))
+			open = cover_open, scan = cover_scan;
+	}
+	ints = lappend_int(lappend_int(ints, src->is_table), cover);
+	total = scan + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows;
 	priv = list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo));
 	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, total, rows, NIL, priv, NIL);
 	if (rel->consider_parallel && j->dim->consider_parallel && root->glob->parallelModeOK &&
@@ -456,6 +525,9 @@ typedef struct SipState
 	ExprState  *dimqual;
 	AttrNumber *attnos;			/* the columns of the table the plan reads */
 	int			nattrs;
+	int		   *slots;			/* the column of the batch of each of them, NULL: they are fetched from the table */
+	SiftAggInCol *cols;			/* how the batch gives each of them */
+	uint64		fetches;		/* rows fetched from the table */
 	Datum	   *fvals;
 	bool	   *fnull;
 	MemoryContext cx;
@@ -486,18 +558,11 @@ sip_begin(CustomScanState *node, EState *estate, int eflags)
 	SipState   *st = (SipState *) node;
 	const CustomScan *cs = (CustomScan *) node->ss.ps.plan;
 	Relation	rel = node->ss.ss_currentRelation;
-	Bitmapset  *attrs = NULL;
-	int			natts = RelationGetNumberOfAttributes(rel);
 
 	st->priv = cs->custom_private;
 	st->dimqual = ExecInitQual(list_nth(st->priv, PRIV_DIM_QUALS), NULL);
-	pull_varattnos((Node *) cs->scan.plan.targetlist, cs->scan.scanrelid, &attrs);
-	pull_varattnos((Node *) cs->scan.plan.qual, cs->scan.scanrelid, &attrs);
-	st->attnos = palloc(natts * sizeof(AttrNumber));
-	for (AttrNumber a = 1; a <= natts; a++)
-		if (!TupleDescAttr(RelationGetDescr(rel), a - 1)->attisdropped &&
-			(bms_is_member(0 - FirstLowInvalidHeapAttributeNumber, attrs) || bms_is_member(a - FirstLowInvalidHeapAttributeNumber, attrs)))
-			st->attnos[st->nattrs++] = a;
+	st->attnos = palloc(Max(RelationGetNumberOfAttributes(rel), 1) * sizeof(AttrNumber));
+	st->nattrs = read_attrs(rel, list_make2(cs->scan.plan.targetlist, cs->scan.plan.qual), cs->scan.scanrelid, st->attnos);
 	st->fvals = palloc(Max(st->nattrs, 1) * sizeof(Datum));
 	st->fnull = palloc(Max(st->nattrs, 1) * sizeof(bool));
 }
@@ -575,6 +640,23 @@ sip_flush_par_stats(SipState *st)
 	st->stats_flushed = true;
 }
 
+/* The columns of the source, bound to the execution, and the slot of the key of the fact table among them; enter: its rows are read under the snapshot of the statement */
+static int
+key_input(SipState *st, EState *estate, bool enter, SiftAggInput *in)
+{
+	const List *ints = linitial(st->priv);
+	const bool	is_table = list_nth_int(ints, 7);
+	const AttrNumber fact_key = (AttrNumber) list_nth_int(ints, 4);
+	Relation	source = sift_agg_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, in);
+
+	if (enter)
+		sift_agg_source_enter(source, is_table, estate->es_snapshot);
+	sift_agg_input_bind(in, estate);
+	sift_agg_source_close(source, is_table, NoLock);
+	return sift_agg_input_add_var(in, makeVar((Index) list_nth_int(ints, 1), fact_key,
+											  TupleDescAttr(RelationGetDescr(st->css.ss.ss_currentRelation), fact_key - 1)->atttypid, -1, InvalidOid, 0));
+}
+
 static void
 sip_run(SipState *st, EState *estate)
 {
@@ -582,20 +664,20 @@ sip_run(SipState *st, EState *estate)
 	const List *pushed = list_nth(st->priv, PRIV_FACT_QUALS);
 	SiftAggInput in = {0};
 	SiftAggVexpr quals;
-	const bool	is_table = list_nth_int(ints, 7);
-	Relation	source = sift_agg_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
-	const AttrNumber fact_key = (AttrNumber) list_nth_int(ints, 4);
-	Var		   *key;
-	int			slot;
+	const int	slot = key_input(st, estate, st->dsm == NULL, &in);
 	bool		compiled;
 
-	if (st->dsm == NULL)
-		sift_agg_source_enter(source, is_table, estate->es_snapshot);
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg sip");
-	sift_agg_input_bind(&in, estate);
-	key = makeVar((Index) list_nth_int(ints, 1), fact_key, TupleDescAttr(RelationGetDescr(st->css.ss.ss_currentRelation), fact_key - 1)->atttypid, -1, InvalidOid, 0);
-	sift_agg_source_close(source, is_table, NoLock);
-	compiled = (slot = sift_agg_input_add_var(&in, key)) >= 0 && sift_agg_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
+	if (list_nth_int(ints, 8))
+	{
+		st->slots = MemoryContextAlloc(st->cx, Max(st->nattrs, 1) * sizeof(int));
+		st->cols = MemoryContextAlloc(st->cx, Max(st->nattrs, 1) * sizeof(SiftAggInCol));
+		compiled = covered(&in, (Index) list_nth_int(ints, 1), RelationGetRelid(st->css.ss.ss_currentRelation), st->attnos, st->nattrs, st->slots);
+		SIFT_INVARIANT(compiled, "relation %u does not give the columns its plan reads from it", (Oid) list_nth_int(ints, 0));
+		for (int i = 0; i < st->nattrs; i++)
+			st->cols[i] = in.col[st->slots[i]];
+	}
+	compiled = slot >= 0 && sift_agg_vexpr_quals(st->cx, pushed, (Index) list_nth_int(ints, 1), estate->es_param_list_info, &in, &quals);
 	SIFT_INVARIANT(compiled, "the filtered scan of relation %u is not compiled", (Oid) list_nth_int(ints, 0));
 	if (st->dsm == NULL)
 		st->sip = sip_build(st, estate, st->cx, in.col[slot].type, sift_sip_budget_bytes());
@@ -610,6 +692,17 @@ sip_run(SipState *st, EState *estate)
 	if (st->dsm != NULL)
 		in.par = &st->par_state;
 	st->src = sift_agg_sip_wrap(st->cx, sift_agg_rel_open(estate, &in, pushed == NIL ? NULL : &quals, false), st->sip, slot, &st->stats);
+}
+
+/* the values of row r of the batch, from its columns: made in the memory of the tuple, which the scan resets before the next */
+static void
+covered_values(SipState *st, int r)
+{
+	const MemoryContext old = MemoryContextSwitchTo(st->css.ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+
+	for (int i = 0; i < st->nattrs; i++)
+		st->fvals[i] = sift_agg_vec_datum(&st->b.col[st->slots[i]], (uint16) r, st->cols[i].typid, st->cols[i].scale, &st->fnull[i]);
+	MemoryContextSwitchTo(old);
 }
 
 static TupleTableSlot *
@@ -641,8 +734,14 @@ sip_next(ScanState *ss)
 				continue;
 			ExecClearTuple(slot);
 			memset(slot->tts_isnull, true, slot->tts_tupleDescriptor->natts * sizeof(bool));
-			fetched = st->b.tag != NULL && st->src->fetch(st->src, st->b.tag[r], st->attnos, st->nattrs, st->fvals, st->fnull);
-			SIFT_INVARIANT(fetched, "a row of the filtered scan has no columns to fetch");
+			if (st->slots != NULL)
+				covered_values(st, r);
+			else
+			{
+				fetched = st->b.tag != NULL && st->src->fetch(st->src, st->b.tag[r], st->attnos, st->nattrs, st->fvals, st->fnull);
+				SIFT_INVARIANT(fetched, "a row of the filtered scan has no columns to fetch");
+				st->fetches++;
+			}
 			for (int i = 0; i < st->nattrs; i++)
 			{
 				slot->tts_values[st->attnos[i] - 1] = st->fvals[i];
@@ -679,6 +778,8 @@ sip_release(SipState *st)
 	if (st->dsm == NULL)
 		st->sip = NULL;
 	st->cx = NULL;
+	st->slots = NULL;
+	st->cols = NULL;
 	st->in_batch = false;
 	st->ran = false;
 }
@@ -712,12 +813,7 @@ sip_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 {
 	SipState   *st = (SipState *) node;
 	EState	   *estate = node->ss.ps.state;
-	const List *ints = linitial(st->priv);
-	const bool	is_table = list_nth_int(ints, 7);
-	const AttrNumber fact_key = (AttrNumber) list_nth_int(ints, 4);
 	SiftAggInput in = {0};
-	Relation	source;
-	Var		   *key;
 	int			slot;
 	MemoryContext old;
 	Size		refs_sz,
@@ -727,12 +823,7 @@ sip_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 		return 0;
 	st->par_cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg sip par");
 	old = MemoryContextSwitchTo(st->par_cx);
-	source = sift_agg_source_open((Oid) list_nth_int(ints, 0), is_table, AccessShareLock, &in);
-	sift_agg_source_enter(source, is_table, estate->es_snapshot);
-	sift_agg_input_bind(&in, estate);
-	key = makeVar((Index) list_nth_int(ints, 1), fact_key, TupleDescAttr(RelationGetDescr(node->ss.ss_currentRelation), fact_key - 1)->atttypid, -1, InvalidOid, 0);
-	sift_agg_source_close(source, is_table, NoLock);
-	slot = sift_agg_input_add_var(&in, key);
+	slot = key_input(st, estate, true, &in);
 	SIFT_INVARIANT(slot >= 0, "parallel join filter key column missing");
 	st->par_sip = sip_build(st, estate, st->par_cx, in.col[slot].type, sift_sip_budget_bytes());
 	st->par_plan = (SiftParPlan) {0};
@@ -840,6 +931,8 @@ sip_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (st->ran || st->has_par_totals)
 	{
 		ExplainPropertyInteger("Join Key Filters", NULL, 1, es);
+		if (es->analyze && !st->has_par_totals)
+			ExplainPropertyUInteger("Rows Reread From Heap", NULL, st->fetches, es);
 		if (ss->granules_pruned > 0)
 			sift_agg_explain_count(es, "Granules Pruned", (int64) ss->granules_pruned);
 		sift_agg_explain_count(es, "Rows Before Join Filter", (int64) ss->rows_in);

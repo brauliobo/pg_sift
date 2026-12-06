@@ -36,6 +36,8 @@ extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftCo
 extern Oid	sift_conn_serving_index(Relation parent, AttrNumber key, uint16 want_major);
 /* The parent index that serves a connection in the format of the index, the parent table left open in *parent, locked AccessShare. ERROR with a hint for what is wrong with the connection */
 extern Oid	sift_conn_route_parent(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
+/* The same, InvalidOid when no index of the parent serves it in that format now (another format's, or none): what a report of the index tells without stopping at it */
+extern Oid	sift_conn_route_serving(Relation heap, Relation index, const SiftConnSpec *s, Relation *parent);
 
 /* Does a connection keep the index in format major 1: a child index connected to it is of format major 1 (it reads the journal of its parent in format major 1), or a parent it names is */
 extern bool sift_conn_route_format1(Relation heap, Relation index);
