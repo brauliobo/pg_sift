@@ -49,7 +49,7 @@ INSERT INTO stmts VALUES
 (6, 'SELECT g, count(*) FROM f WHERE f.k IN (SELECT k FROM d WHERE w < 5) AND f.v IN (SELECT z FROM e) GROUP BY g'),
 (7, 'SELECT g, count(*) FROM f WHERE NOT EXISTS (SELECT 1 FROM d WHERE d.k = f.k AND d.w > 10) GROUP BY g'),
 (8, 'SELECT f.g, count(*) FROM f JOIN d ON d.k = f.k AND f.v < d.w GROUP BY f.g'),
-(9, 'SELECT f.g, count(*), sum(f.v) FROM f JOIN d ON d.k = f.k AND f.v BETWEEN d.w AND d.w + 3 GROUP BY f.g'),
+(9, 'SELECT f.g, count(*), sum(f.v) FROM f JOIN d ON d.k = f.k AND f.v BETWEEN d.k AND d.w GROUP BY f.g'),
 (10, 'SELECT x.t, count(*) FROM f JOIN (VALUES (1, ''a''), (2, ''b''), (2, ''c''), (NULL, ''n'')) x(k, t) ON x.k = f.k GROUP BY x.t'),
 (11, 'WITH c AS MATERIALIZED (SELECT k, t, w FROM d WHERE w > 3) SELECT c.t, count(*) FROM f JOIN c ON c.k = f.k GROUP BY c.t'),
 (12, 'SELECT s.mw, count(*) FROM f JOIN (SELECT k, min(w) mw FROM d GROUP BY k) s ON s.k = f.k GROUP BY s.mw'),
