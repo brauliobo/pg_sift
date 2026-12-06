@@ -216,8 +216,7 @@ agg/json_null_cast	0.55
 agg/json_swap	0.16
 agg/jsonb/array	0.18
 agg/jsonb/array_f1	0.33
-agg/jsonb/astext	0.41
-agg/jsonb/astext_f1	0.62
+agg/jsonb/astext	1.40
 agg/jsonb/cast_order	0.65
 agg/jsonb/contain_object	0.55
 agg/jsonb/contain_object_f1	0.62
@@ -329,8 +328,7 @@ agg/narrow_scope	1.10
 agg/natural_cost	4.50
 agg/nested_ctes	1.81
 agg/null_zone	0.95
-agg/nullable_filters	0.19
-agg/nullable_filters_f1	0.31
+agg/nullable_filters	0.60
 agg/nullable_input_keys	0.84
 agg/numeric/basic	0.27
 agg/numeric/case_entries	0.85
@@ -392,6 +390,7 @@ agg/parity_bm25_hybrid_dual	0.15
 agg/parity_core_dual	0.19
 agg/parity_distinct_wide_slots	1.00
 agg/parity_gen_sort_coll_mem	1.00
+agg/parity_harness	0.12
 agg/parity_inset_params	1.00
 agg/parity_jsonb_dual	0.17
 agg/parity_maintenance_dual	0.47
@@ -562,10 +561,8 @@ agg/set_array	6.60
 agg/set_array_f1	5.55
 agg/set_key_skew	1.88
 agg/sets_fold	1.93
-agg/sets_fold_duplicate	1.37
-agg/sets_fold_duplicate_f1	1.38
-agg/sets_unnest_distinct	0.52
-agg/sets_unnest_distinct_f1	0.46
+agg/sets_fold_duplicate	1.39
+agg/sets_unnest_distinct	1.13
 agg/shape_widths	0.99
 agg/shape_widths_f1	2.61
 agg/share_lookups	1.33
@@ -1792,8 +1789,7 @@ table/hot_update	2.86
 table/index_build_columns	0.56
 table/index_dead_hint	0.32
 table/index_delete	1.29
-table/jsonb_exists	0.49
-table/jsonb_exists_f1	0.48
+table/jsonb_exists	0.78
 table/jsonb_unnest	1.15
 table/key	5.35
 table/key_order	6.75

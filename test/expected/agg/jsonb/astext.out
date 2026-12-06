@@ -1,20 +1,14 @@
 -- The astext path type: a leaf that holds the text `->>` gives for any scalar (a string as it is, a number as numeric_out prints it, true and
--- false), so a regular expression or any text function on the text of a number runs on the column. Every query runs with and without the
--- pushdown, the rows must be the same, and `pushed` says whether the plan is a Custom Scan (SiftAgg).
+-- false), so a regular expression or any text function on the text of a number runs on the column. Verified across F2 and F1 (sift_col and sift_table).
 CREATE EXTENSION pg_sift_helpers;
 SET client_min_messages = warning;
--- Format 2 (with the test library the index is Format 2 on every run); agg/jsonb/astext_f1 runs the same statements on Format 1.
-SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
-\if :testing
-SET sift.test_create_format1 = off;
-\endif
 SET max_parallel_workers_per_gather = 0;
 SET seq_page_cost = 10000;
 -- the rows are compared to the last bit: float sums add in the order of the rows, as the normal plan's do
 SET sift.agg_exact_float = on;
-CREATE TABLE a_t (id int, grp int, doc jsonb, metrics_a jsonb, items jsonb);
+CREATE TABLE a_src (id int, grp int, doc jsonb, metrics_a jsonb, items jsonb);
 -- numbers with trailing zeros, exponents, negatives and 20 digits, strings that look like numbers, booleans, JSON nulls and absent keys
-INSERT INTO a_t
+INSERT INTO a_src
 SELECT i, i % 7,
        CASE i % 9 WHEN 0 THEN '{}' WHEN 1 THEN '{"label": 1.50}' WHEN 2 THEN '{"label": "1.50"}' WHEN 3 THEN '{"label": true}' WHEN 4 THEN '{"label": null}'
                   WHEN 5 THEN '{"label": 12}' WHEN 6 THEN '{"label": -0.0}' WHEN 7 THEN '{"label": 1e2}' ELSE '{"label": "x"}' END::jsonb,
@@ -22,113 +16,111 @@ SELECT i, i % 7,
         FROM generate_series(1, 1 + i % 6) k),
        CASE WHEN i % 11 = 0 THEN NULL
             ELSE (SELECT coalesce(jsonb_agg(jsonb_build_object('kind', 'c' || ((i + k) % 4),
-                        'score', (ARRAY['1.50', '7', '0.125', '-3', '100', '1e2', '"12"', '"x"', 'true', 'null', '"7.5"', '2.25'])[1 + (i * k + k) % 12]::jsonb) ORDER BY k), '[]')
+                        'score', (ARRAY['1.50', '7', '0.125', '-3', '100', '1e2', '"12"', '"x"', 'true', 'null', '"7.5"', '2.25'])[1 + (i * k + k * k) % 12]::jsonb) ORDER BY k), '[]')
                   FROM generate_series(1, (i * 5) % 6) k) END
 FROM generate_series(1, 3000) i;
-CREATE INDEX a_col ON a_t USING sift_col (id, grp, doc, metrics_a, items) WITH (paths = 'doc->label astext, metrics_a.* astext, items[]{kind text, score astext}');
-VACUUM ANALYZE a_t;
-CREATE FUNCTION a_rows(q text, push bool) RETURNS text LANGUAGE sql AS $$ SELECT sift_helpers.rows_agg(q, push) $$;
-CREATE FUNCTION a_pushed(q text) RETURNS bool LANGUAGE sql AS $$ SELECT sift_helpers.plan_has_agg_scan(q) $$;
-CREATE TABLE a_q (q text);
-INSERT INTO a_q VALUES
+SELECT flavor, rel FROM sift_helpers.make_twins(
+	'a_src', 'id, grp, doc, metrics_a, items',
+	'{"paths": "doc->label astext, metrics_a.* astext, items[]{kind text, score astext}"}',
+	prefix => 'a_t'
+) ORDER BY flavor;
+ flavor |    rel     
+--------+------------
+ f1_col | a_t_f1_col
+ f1_tbl | a_t_f1_tbl
+ f2_col | a_t_f2_col
+ f2_tbl | a_t_f2_tbl
+(4 rows)
+
+CREATE TEMP TABLE a_q (ord serial, q text, plan_expect text);
+INSERT INTO a_q (q, plan_expect) VALUES
 	-- jsonb_each_text: the text of the value
-	('SELECT s.key, count(*), count(s.value) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1'),
-	('SELECT s.value, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1'),
-	('SELECT s.key, avg(s.value::float8), count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ ''^[0-9.]+$'' GROUP BY 1'),
-	('SELECT s.key, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ ''^-?[0-9]+$'' OR s.value IN (''true'', ''x'') GROUP BY 1'),
-	('SELECT length(s.value) AS len, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1'),
-	('SELECT d.grp, count(DISTINCT s.value) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1'),
+	('SELECT s.key, count(*), count(s.value) FROM @T d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1', 'pushed'),
+	('SELECT s.value, count(*) FROM @T d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1', 'pushed'),
+	('SELECT s.key, avg(s.value::float8), count(*) FROM @T d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ ''^[0-9.]+$'' GROUP BY 1', 'pushed'),
+	('SELECT s.key, count(*) FROM @T d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ ''^-?[0-9]+$'' OR s.value IN (''true'', ''x'') GROUP BY 1', 'pushed'),
+	('SELECT length(s.value) AS len, count(*) FROM @T d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1', 'pushed'),
+	('SELECT d.grp, count(DISTINCT s.value) FROM @T d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1', 'pushed'),
 	-- jsonb_array_elements and ->>
-	('SELECT e.v->>''kind'' AS kind, sum((e.v->>''score'')::float8), count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) WHERE e.v->>''score'' ~ ''^[0-9.]+$'' GROUP BY 1'),
-	('SELECT e.v->>''score'' AS score, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) GROUP BY 1'),
-	('SELECT count(DISTINCT e.v->>''score'') FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v)'),
-	('SELECT e.score, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1'),
-	('SELECT count(*) FROM a_t d WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(d.items) e(v) WHERE e.v->>''score'' = ''12'')'),
-	('SELECT e.kind, count(*) FILTER (WHERE e.score = ''1.50''), count(*) FILTER (WHERE e.score IS NULL) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1'),
-	('SELECT e.kind, avg(e.score::float8) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) WHERE e.score ~ ''^[0-9.]+$'' GROUP BY 1'),
+	('SELECT e.v->>''kind'' AS kind, sum((e.v->>''score'')::float8), count(*) FROM @T d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) WHERE e.v->>''score'' ~ ''^[0-9.]+$'' GROUP BY 1', 'pushed'),
+	('SELECT e.v->>''score'' AS score, count(*) FROM @T d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) GROUP BY 1', 'pushed'),
+	('SELECT count(DISTINCT e.v->>''score'') FROM @T d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v)', 'pushed'),
+	('SELECT e.score, count(*) FROM @T d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1', 'pushed'),
+	('SELECT count(*) FROM @T d WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(d.items) e(v) WHERE e.v->>''score'' = ''12'')', 'pushed'),
+	('SELECT e.kind, count(*) FILTER (WHERE e.score = ''1.50''), count(*) FILTER (WHERE e.score IS NULL) FROM @T d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1', 'pushed'),
+	('SELECT e.kind, avg(e.score::float8) FROM @T d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) WHERE e.score ~ ''^[0-9.]+$'' GROUP BY 1', 'pushed'),
 	-- the text of a path of the document
-	('SELECT d.doc->>''label'' AS label, count(*) FROM a_t d GROUP BY 1'),
-	('SELECT count(*) FROM a_t d WHERE d.doc->>''label'' = ''1.50'''),
-	('SELECT count(*) FROM a_t d WHERE d.doc->>''label'' IN (''true'', ''12'', ''100'')'),
-	('SELECT length(d.doc->>''label'') AS len, count(*) FROM a_t d GROUP BY 1'),
-	('SELECT d.metrics_a->>''k1'' AS v, count(*) FROM a_t d GROUP BY 1'),
-	('SELECT d.grp, count(*) FROM a_t d WHERE d.metrics_a->>''k2'' ~ ''^[0-9]'' GROUP BY 1'),
+	('SELECT d.doc->>''label'' AS label, count(*) FROM @T d GROUP BY 1', 'pushed'),
+	('SELECT count(*) FROM @T d WHERE d.doc->>''label'' = ''1.50''', 'pushed'),
+	('SELECT count(*) FROM @T d WHERE d.doc->>''label'' IN (''true'', ''12'', ''100'')', 'pushed'),
+	('SELECT length(d.doc->>''label'') AS len, count(*) FROM @T d GROUP BY 1', 'pushed'),
+	('SELECT d.metrics_a->>''k1'' AS v, count(*) FROM @T d GROUP BY 1', 'pushed'),
+	('SELECT d.grp, count(*) FROM @T d WHERE d.metrics_a->>''k2'' ~ ''^[0-9]'' GROUP BY 1', 'pushed'),
 	-- tests of a member of a free-key object that the source can run on the encoded text
-	('SELECT d.grp, count(*) FROM a_t d WHERE d.metrics_a->>''k1'' = ''7'' GROUP BY 1'),
-	('SELECT count(*) FROM a_t d WHERE d.metrics_a->>''k1'' IN (''7'', ''true'', ''1.50'')'),
-	('SELECT count(*) FROM a_t d WHERE d.metrics_a->>''k2'' LIKE ''1%'''),
+	('SELECT d.grp, count(*) FROM @T d WHERE d.metrics_a->>''k1'' = ''7'' GROUP BY 1', 'pushed'),
+	('SELECT count(*) FROM @T d WHERE d.metrics_a->>''k1'' IN (''7'', ''true'', ''1.50'')', 'pushed'),
+	('SELECT count(*) FROM @T d WHERE d.metrics_a->>''k2'' LIKE ''1%''', 'pushed'),
 	-- the tests of JSON values keep the normal plan where the text cannot tell the type: "12" and 12 are different there, != and ! are unknown for a number
-	('SELECT count(*) FROM a_t d WHERE d.items @> ''[{"score": "7.5"}]'''),
-	('SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score == "12")'')'),
-	('SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score == "true")'')'),
-	('SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score != "x")'')'),
-	('SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, ''$[*] ? (!(@.score == "x"))'')'),
+	('SELECT count(*) FROM @T d WHERE d.items @> ''[{"score": "7.5"}]''', 'normal'),
+	('SELECT count(*) FROM @T d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score == "12")'')', 'normal'),
+	('SELECT count(*) FROM @T d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score == "true")'')', 'normal'),
+	('SELECT count(*) FROM @T d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score != "x")'')', 'normal'),
+	('SELECT count(*) FROM @T d WHERE jsonb_path_exists(d.items, ''$[*] ? (!(@.score == "x"))'')', 'normal'),
 	-- a string no number or boolean prints as is the string member alone
-	('SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score == "x")'')');
-CREATE FUNCTION a_compare(OUT query text, OUT same bool, OUT pushed bool) RETURNS SETOF record LANGUAGE plpgsql AS $$
-BEGIN
-	FOR query IN SELECT q FROM a_q ORDER BY ctid LOOP
-		pushed := a_pushed(query);
-		same := a_rows(query, true) IS NOT DISTINCT FROM a_rows(query, false);
-		RETURN NEXT;
-	END LOOP;
-END $$;
-SELECT query, same, pushed FROM a_compare();
-                                                                                             query                                                                                              | same | pushed 
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+------+--------
- SELECT s.key, count(*), count(s.value) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1                                                                                 | t    | t
- SELECT s.value, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1                                                                                               | t    | t
- SELECT s.key, avg(s.value::float8), count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ '^[0-9.]+$' GROUP BY 1                                               | t    | t
- SELECT s.key, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s WHERE s.value ~ '^-?[0-9]+$' OR s.value IN ('true', 'x') GROUP BY 1                                        | t    | t
- SELECT length(s.value) AS len, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1                                                                                | t    | t
- SELECT d.grp, count(DISTINCT s.value) FROM a_t d CROSS JOIN LATERAL jsonb_each_text(d.metrics_a) s GROUP BY 1                                                                                  | t    | t
- SELECT e.v->>'kind' AS kind, sum((e.v->>'score')::float8), count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) WHERE e.v->>'score' ~ '^[0-9.]+$' GROUP BY 1              | t    | t
- SELECT e.v->>'score' AS score, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v) GROUP BY 1                                                                            | t    | t
- SELECT count(DISTINCT e.v->>'score') FROM a_t d CROSS JOIN LATERAL jsonb_array_elements(d.items) e(v)                                                                                          | t    | t
- SELECT e.score, count(*) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1                                                                         | t    | t
- SELECT count(*) FROM a_t d WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(d.items) e(v) WHERE e.v->>'score' = '12')                                                                          | t    | t
- SELECT e.kind, count(*) FILTER (WHERE e.score = '1.50'), count(*) FILTER (WHERE e.score IS NULL) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) GROUP BY 1 | t    | t
- SELECT e.kind, avg(e.score::float8) FROM a_t d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, score text) WHERE e.score ~ '^[0-9.]+$' GROUP BY 1                                  | t    | t
- SELECT d.doc->>'label' AS label, count(*) FROM a_t d GROUP BY 1                                                                                                                                | t    | t
- SELECT count(*) FROM a_t d WHERE d.doc->>'label' = '1.50'                                                                                                                                      | t    | t
- SELECT count(*) FROM a_t d WHERE d.doc->>'label' IN ('true', '12', '100')                                                                                                                      | t    | t
- SELECT length(d.doc->>'label') AS len, count(*) FROM a_t d GROUP BY 1                                                                                                                          | t    | t
- SELECT d.metrics_a->>'k1' AS v, count(*) FROM a_t d GROUP BY 1                                                                                                                                 | t    | t
- SELECT d.grp, count(*) FROM a_t d WHERE d.metrics_a->>'k2' ~ '^[0-9]' GROUP BY 1                                                                                                               | t    | t
- SELECT d.grp, count(*) FROM a_t d WHERE d.metrics_a->>'k1' = '7' GROUP BY 1                                                                                                                    | t    | t
- SELECT count(*) FROM a_t d WHERE d.metrics_a->>'k1' IN ('7', 'true', '1.50')                                                                                                                   | t    | t
- SELECT count(*) FROM a_t d WHERE d.metrics_a->>'k2' LIKE '1%'                                                                                                                                  | t    | t
- SELECT count(*) FROM a_t d WHERE d.items @> '[{"score": "7.5"}]'                                                                                                                               | t    | f
- SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, '$[*] ? (@.score == "12")')                                                                                                        | t    | f
- SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, '$[*] ? (@.score == "true")')                                                                                                      | t    | f
- SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, '$[*] ? (@.score != "x")')                                                                                                         | t    | f
- SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, '$[*] ? (!(@.score == "x"))')                                                                                                      | t    | f
- SELECT count(*) FROM a_t d WHERE jsonb_path_exists(d.items, '$[*] ? (@.score == "x")')                                                                                                         | t    | t
+	('SELECT count(*) FROM @T d WHERE jsonb_path_exists(d.items, ''$[*] ? (@.score == "x")'')', 'pushed');
+SELECT ord,
+       sift_helpers.assert_parity('astext', q, ARRAY['f2_col', 'f1_col', 'f2_tbl', 'f1_tbl']),
+       sift_helpers.assert_parity('astext col plan', q, ARRAY['f2_col', 'f1_col'], plan_expect)
+FROM a_q ORDER BY ord;
+ ord | assert_parity |    assert_parity    
+-----+---------------+---------------------
+   1 | astext: ok    | astext col plan: ok
+   2 | astext: ok    | astext col plan: ok
+   3 | astext: ok    | astext col plan: ok
+   4 | astext: ok    | astext col plan: ok
+   5 | astext: ok    | astext col plan: ok
+   6 | astext: ok    | astext col plan: ok
+   7 | astext: ok    | astext col plan: ok
+   8 | astext: ok    | astext col plan: ok
+   9 | astext: ok    | astext col plan: ok
+  10 | astext: ok    | astext col plan: ok
+  11 | astext: ok    | astext col plan: ok
+  12 | astext: ok    | astext col plan: ok
+  13 | astext: ok    | astext col plan: ok
+  14 | astext: ok    | astext col plan: ok
+  15 | astext: ok    | astext col plan: ok
+  16 | astext: ok    | astext col plan: ok
+  17 | astext: ok    | astext col plan: ok
+  18 | astext: ok    | astext col plan: ok
+  19 | astext: ok    | astext col plan: ok
+  20 | astext: ok    | astext col plan: ok
+  21 | astext: ok    | astext col plan: ok
+  22 | astext: ok    | astext col plan: ok
+  23 | astext: ok    | astext col plan: ok
+  24 | astext: ok    | astext col plan: ok
+  25 | astext: ok    | astext col plan: ok
+  26 | astext: ok    | astext col plan: ok
+  27 | astext: ok    | astext col plan: ok
+  28 | astext: ok    | astext col plan: ok
 (28 rows)
 
 -- a container where the text of a scalar is declared is a value the index cannot hold: the row is read again from the heap as `->>` gives it (agg_text_path_recheck)
-CREATE TABLE a_bad (id int, doc jsonb);
-INSERT INTO a_bad SELECT i, CASE i % 3 WHEN 0 THEN '{"label": 1}' WHEN 1 THEN '{"label": "a"}' ELSE '{"label": [1]}' END::jsonb FROM generate_series(1, 90) i;
-CREATE INDEX a_bad_col ON a_bad USING sift_col (id, doc) WITH (paths = 'doc->label astext');
-VACUUM a_bad;
-SET sift.enable_agg = on;
-SELECT doc->>'label', count(*) FROM a_bad GROUP BY 1 ORDER BY 1;
- ?column? | count 
-----------+-------
- 1        |    30
- [1]      |    30
- a        |    30
-(3 rows)
+CREATE TABLE a_bad_src (id int, doc jsonb);
+INSERT INTO a_bad_src SELECT i, CASE i % 3 WHEN 0 THEN '{"label": 1}' WHEN 1 THEN '{"label": "a"}' ELSE '{"label": [1]}' END::jsonb FROM generate_series(1, 90) i;
+SELECT flavor, rel FROM sift_helpers.make_twins('a_bad_src', 'id, doc', '{"paths": "doc->label astext"}', prefix => 'a_bad') ORDER BY flavor;
+ flavor |     rel      
+--------+--------------
+ f1_col | a_bad_f1_col
+ f1_tbl | a_bad_f1_tbl
+ f2_col | a_bad_f2_col
+ f2_tbl | a_bad_f2_tbl
+(4 rows)
 
-SET sift.enable_agg = off;
-SELECT doc->>'label', count(*) FROM a_bad GROUP BY 1 ORDER BY 1;
- ?column? | count 
-----------+-------
- 1        |    30
- [1]      |    30
- a        |    30
-(3 rows)
+SELECT sift_helpers.assert_parity('container recheck', 'SELECT doc->>''label'', count(*) FROM @T GROUP BY 1', ARRAY['f2_col', 'f1_col', 'f2_tbl', 'f1_tbl']);
+     assert_parity     
+-----------------------
+ container recheck: ok
+(1 row)
 
-DROP TABLE a_t, a_q, a_bad;
-DROP FUNCTION a_rows(text, bool), a_pushed(text), a_compare();
+DROP TABLE a_t_f2_col, a_t_f1_col, a_t_f2_tbl, a_t_f1_tbl, a_src, a_bad_f2_col, a_bad_f1_col, a_bad_f2_tbl, a_bad_f1_tbl, a_bad_src;
 DROP EXTENSION pg_sift_helpers;

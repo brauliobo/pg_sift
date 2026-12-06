@@ -588,3 +588,332 @@ CREATE FUNCTION sift_helpers.words_from_seed_list(seed int) RETURNS text LANGUAG
 	FROM generate_series(1, 3 + seed % 5) w $$;
 CREATE FUNCTION sift_helpers.collation_for_text_order() RETURNS text LANGUAGE sql AS $$
 	SELECT coalesce((SELECT collname FROM pg_collation WHERE collname IN ('en_US.utf8', 'und-x-icu') ORDER BY collname LIMIT 1), 'C') $$;
+
+-- set_format: switch sift.test_create_format1 to 1 (on) or 2 (off) without RESET traps under SIFT_FORMAT=1
+CREATE FUNCTION sift_helpers.set_format(fmt int) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	IF fmt NOT IN (1, 2) THEN
+		RAISE EXCEPTION 'sift_helpers.set_format: expected 1 or 2, got %', fmt;
+	END IF;
+	IF current_setting('sift.test_create_format1', true) IS NULL THEN
+		PERFORM sift.version();
+	END IF;
+	IF current_setting('sift.test_create_format1', true) IS NULL THEN
+		IF fmt = 1 THEN
+			RAISE EXCEPTION 'sift_helpers.set_format(1): sift.test_create_format1 requires SIFT_TESTING=1';
+		END IF;
+		RETURN;
+	END IF;
+	PERFORM set_config('sift.test_create_format1', CASE WHEN fmt = 1 THEN 'on' ELSE 'off' END, false);
+END $$;
+
+-- make_twins: create F2/F1 sift_col and sift_table twins of src with shared columns and options, preserving the caller's format setting
+CREATE FUNCTION sift_helpers.make_twins(
+	src regclass,
+	cols text DEFAULT NULL,
+	opts jsonb DEFAULT NULL,
+	prefix text DEFAULT NULL,
+	flavors text[] DEFAULT ARRAY['f2_col', 'f1_col', 'f2_tbl', 'f1_tbl'],
+	do_analyze bool DEFAULT true
+) RETURNS TABLE (flavor text, rel regclass) LANGUAGE plpgsql AS $$
+DECLARE
+	src_ns text;
+	src_name text;
+	src_pers char;
+	twin_prefix text;
+	twin_ns text;
+	ins_cols text;
+	idx_cols text;
+	with_clause text;
+	prev_fmt text;
+	fl text;
+	tname text;
+	tref text;
+	k text;
+	v jsonb;
+	col_only text[] := ARRAY[
+		'buckets', 'rollup_on_demand', 'cluster_advice', 'array_lengths', 'cube_minmax',
+		'rollup_dims', 'rollup_columns', 'rollup_leaves', 'rollup', 'calendar_columns',
+		'key_columns', 'key_cut', 'key_cut_rows', 'order_columns', 'order_array_columns',
+		'order_layout', 'order_array_group', 'hll_columns', 'point_columns', 'count_columns',
+		'point_tid_columns', 'track_changes', 'projection', 'return_columns', 'superunit'
+	];
+	pspec text;
+	pitems text[] := '{}';
+	cur text := '';
+	ch text;
+	i int;
+	plen int;
+	depth int := 0;
+	in_sq bool := false;
+	in_dq bool := false;
+	pcol text;
+	pcols text[] := '{}';
+	pspecs text[] := '{}';
+	cidx int;
+BEGIN
+	SELECT n.nspname, c.relname, c.relpersistence INTO src_ns, src_name, src_pers
+	FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = src;
+	IF src_name IS NULL THEN
+		RAISE EXCEPTION 'sift_helpers.make_twins: relation % not found', src;
+	END IF;
+	IF coalesce(array_length(flavors, 1), 0) = 0 THEN
+		RAISE EXCEPTION 'sift_helpers.make_twins: flavors must not be empty';
+	END IF;
+	twin_prefix := coalesce(prefix, src_name);
+	twin_ns := CASE WHEN src_pers = 't' THEN 'pg_temp' ELSE src_ns END;
+
+	SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO ins_cols
+	FROM pg_attribute WHERE attrelid = src AND attnum > 0 AND NOT attisdropped AND attgenerated = '';
+	IF cols IS NOT NULL THEN
+		idx_cols := cols;
+	ELSE
+		SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO idx_cols
+		FROM pg_attribute WHERE attrelid = src AND attnum > 0 AND NOT attisdropped;
+	END IF;
+
+	IF opts IS NOT NULL THEN
+		IF jsonb_typeof(opts) <> 'object' THEN
+			RAISE EXCEPTION 'sift_helpers.make_twins: opts must be a jsonb object';
+		END IF;
+		SELECT string_agg(
+			format('%I = %s', e.k,
+				CASE jsonb_typeof(e.v)
+					WHEN 'boolean' THEN e.v::text
+					WHEN 'number' THEN e.v::text
+					ELSE quote_literal(e.v #>> '{}')
+				END),
+			', ' ORDER BY e.k)
+		INTO with_clause
+		FROM jsonb_each(opts) e(k, v)
+		WHERE jsonb_typeof(e.v) <> 'null';
+	END IF;
+
+	IF current_setting('sift.test_create_format1', true) IS NULL THEN
+		PERFORM sift.version();
+	END IF;
+	prev_fmt := current_setting('sift.test_create_format1', true);
+
+	BEGIN
+		FOREACH fl IN ARRAY flavors LOOP
+			IF fl NOT IN ('f2_col', 'f1_col', 'f2_tbl', 'f1_tbl') THEN
+				RAISE EXCEPTION 'sift_helpers.make_twins: unknown flavor % (expected f2_col, f1_col, f2_tbl, f1_tbl)', fl;
+			END IF;
+			PERFORM sift_helpers.set_format(CASE WHEN fl LIKE 'f1_%' THEN 1 ELSE 2 END);
+			tname := twin_prefix || '_' || fl;
+			tref := format('%I.%I', twin_ns, tname);
+
+			IF fl LIKE '%_col' THEN
+				EXECUTE format('CREATE TABLE %s (LIKE %s INCLUDING ALL) WITH (autovacuum_enabled = false)', tref, src);
+				EXECUTE format('INSERT INTO %s (%s) SELECT %s FROM %s', tref, ins_cols, ins_cols, src);
+				EXECUTE format('CREATE INDEX %I ON %s USING sift_col (%s)%s',
+					tname || '_idx', tref, idx_cols,
+					CASE WHEN with_clause IS NOT NULL THEN ' WITH (' || with_clause || ')' ELSE '' END);
+			ELSE
+				EXECUTE format('CREATE TABLE %s (LIKE %s INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false)', tref, src);
+				IF opts IS NOT NULL THEN
+					FOR k, v IN SELECT e.k, e.v FROM jsonb_each(opts) e(k, v) WHERE jsonb_typeof(e.v) <> 'null' ORDER BY e.k LOOP
+						IF k = ANY(col_only) THEN
+							CONTINUE;
+						ELSIF k = 'paths' AND fl = 'f1_tbl' THEN
+							pspec := btrim(v #>> '{}');
+							pitems := '{}'; cur := ''; depth := 0; in_sq := false; in_dq := false;
+							plen := length(pspec);
+							FOR i IN 1..plen LOOP
+								ch := substr(pspec, i, 1);
+								IF in_sq THEN
+									cur := cur || ch;
+									IF ch = '''' THEN in_sq := false; END IF;
+								ELSIF in_dq THEN
+									cur := cur || ch;
+									IF ch = '"' THEN in_dq := false; END IF;
+								ELSIF ch = '''' THEN
+									in_sq := true; cur := cur || ch;
+								ELSIF ch = '"' THEN
+									in_dq := true; cur := cur || ch;
+								ELSIF ch IN ('(', '{', '[') THEN
+									depth := depth + 1; cur := cur || ch;
+								ELSIF ch IN (')', '}', ']') THEN
+									depth := depth - 1; cur := cur || ch;
+								ELSIF ch = ',' AND depth = 0 THEN
+									IF btrim(cur) <> '' THEN pitems := array_append(pitems, btrim(cur)); END IF;
+									cur := '';
+								ELSE
+									cur := cur || ch;
+								END IF;
+							END LOOP;
+							IF btrim(cur) <> '' THEN pitems := array_append(pitems, btrim(cur)); END IF;
+							pcols := '{}'; pspecs := '{}';
+							FOREACH cur IN ARRAY pitems LOOP
+								pcol := coalesce(substring(cur from '^"([^"]+)"'), substring(cur from '^([A-Za-z_][A-Za-z0-9_$]*)'));
+								IF pcol IS NULL THEN
+									RAISE EXCEPTION 'sift_helpers.make_twins: cannot extract column name from path spec %', cur;
+								END IF;
+								cidx := array_position(pcols, pcol);
+								IF cidx IS NULL THEN
+									pcols := array_append(pcols, pcol);
+									pspecs := array_append(pspecs, cur);
+								ELSE
+									pspecs[cidx] := pspecs[cidx] || ', ' || cur;
+								END IF;
+							END LOOP;
+							FOR i IN 1..coalesce(array_length(pcols, 1), 0) LOOP
+								PERFORM sift.table_set_paths(tref::regclass, pcols[i]::name, pspecs[i]);
+							END LOOP;
+						ELSE
+							PERFORM sift.table_set_option(tref::regclass, k, v #>> '{}');
+						END IF;
+					END LOOP;
+				END IF;
+				EXECUTE format('INSERT INTO %s (%s) SELECT %s FROM %s', tref, ins_cols, ins_cols, src);
+			END IF;
+
+			IF do_analyze THEN
+				EXECUTE 'ANALYZE ' || tref;
+			END IF;
+			flavor := fl;
+			rel := tref::regclass;
+			RETURN NEXT;
+		END LOOP;
+	EXCEPTION WHEN OTHERS THEN
+		IF prev_fmt IS NOT NULL THEN
+			PERFORM set_config('sift.test_create_format1', prev_fmt, false);
+		END IF;
+		RAISE;
+	END;
+
+	IF prev_fmt IS NOT NULL THEN
+		PERFORM set_config('sift.test_create_format1', prev_fmt, false);
+	END IF;
+	PERFORM set_config('sift_helpers._twin_ns', twin_ns, false);
+	PERFORM set_config('sift_helpers._twin_prefix', twin_prefix, false);
+END $$;
+
+-- assert_parity: execute sql_tpl across flavors with sift.enable_agg on vs off, comparing row sets (ordered or set-equal), SQLSTATE errors, and EXPLAIN (COSTS OFF) plans
+CREATE FUNCTION sift_helpers.assert_parity(
+	label text,
+	sql_tpl text,
+	flavors text[],
+	expect_plan text DEFAULT NULL,
+	ordered bool DEFAULT false
+) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	prev_agg text := coalesce(current_setting('sift.enable_agg', true), 'on');
+	sql_clean text := regexp_replace(btrim(sql_tpl), ';[[:space:]]*$', '');
+	fl text;
+	tref text;
+	q text;
+	plan text;
+	wrap_sql text := 'SELECT coalesce(array_agg(_x::text ORDER BY %s), ''{}'') FROM (SELECT row_number() OVER () AS _ord, _r AS _x FROM (%s) _r) _w';
+	order_expr text := CASE WHEN ordered THEN '_ord' ELSE '_x::text' END;
+	off_ok bool;
+	off_rows text[];
+	off_state text;
+	off_msg text;
+	on_ok bool;
+	on_rows text[];
+	on_state text;
+	on_msg text;
+	has_ref bool := false;
+	ref_fl text;
+	ref_ok bool;
+	ref_rows text[];
+	ref_state text;
+	ref_msg text;
+	twin_ns text := current_setting('sift_helpers._twin_ns', true);
+	twin_prefix text := current_setting('sift_helpers._twin_prefix', true);
+BEGIN
+	IF coalesce(array_length(flavors, 1), 0) = 0 THEN
+		RAISE EXCEPTION 'sift_helpers.assert_parity[%]: flavors must not be empty', label;
+	END IF;
+
+	BEGIN
+		FOREACH fl IN ARRAY flavors LOOP
+			IF to_regclass(fl) IS NOT NULL THEN
+				tref := fl;
+			ELSIF fl IN ('f2_col', 'f1_col', 'f2_tbl', 'f1_tbl') AND twin_prefix IS NOT NULL AND twin_prefix <> '' THEN
+				tref := format('%I.%I', twin_ns, twin_prefix || '_' || fl);
+				IF to_regclass(tref) IS NULL THEN
+					RAISE EXCEPTION 'sift_helpers.assert_parity[%]: twin relation % for flavor % does not exist', label, tref, fl;
+				END IF;
+			ELSE
+				RAISE EXCEPTION 'sift_helpers.assert_parity[%]: relation % does not exist', label, fl;
+			END IF;
+
+			q := replace(sql_clean, '@T', tref);
+
+			IF expect_plan IS NOT NULL THEN
+				PERFORM set_config('sift.enable_agg', 'on', true);
+				plan := sift_helpers.plan_text(q);
+				IF expect_plan IN ('pushed', 'SiftAgg') THEN
+					IF NOT sift_helpers.plan_pushed(plan) THEN
+						RAISE EXCEPTION 'parity[%|%]: expected Sift pushdown plan, got:%', label, fl, E'\n' || plan;
+					END IF;
+				ELSIF expect_plan IN ('normal', 'none') THEN
+					IF sift_helpers.plan_pushed(plan) THEN
+						RAISE EXCEPTION 'parity[%|%]: expected normal plan, got:%', label, fl, E'\n' || plan;
+					END IF;
+				ELSIF plan !~ expect_plan THEN
+					RAISE EXCEPTION 'parity[%|%]: plan did not match %:%', label, fl, expect_plan, E'\n' || plan;
+				END IF;
+			END IF;
+
+			PERFORM set_config('sift.enable_agg', 'off', true);
+			BEGIN
+				EXECUTE format(wrap_sql, order_expr, q) INTO off_rows;
+				off_ok := true; off_state := NULL; off_msg := NULL;
+			EXCEPTION WHEN OTHERS THEN
+				off_ok := false; off_rows := NULL; off_state := SQLSTATE; off_msg := SQLERRM;
+			END;
+
+			PERFORM set_config('sift.enable_agg', 'on', true);
+			BEGIN
+				EXECUTE format(wrap_sql, order_expr, q) INTO on_rows;
+				on_ok := true; on_state := NULL; on_msg := NULL;
+			EXCEPTION WHEN OTHERS THEN
+				on_ok := false; on_rows := NULL; on_state := SQLSTATE; on_msg := SQLERRM;
+			END;
+
+			IF on_ok <> off_ok THEN
+				RAISE EXCEPTION 'parity[%|%]: status mismatch: on=% (%: %) vs off=% (%: %)',
+					label, fl, on_ok, on_state, on_msg, off_ok, off_state, off_msg;
+			END IF;
+			IF NOT on_ok THEN
+				IF on_state IS DISTINCT FROM off_state THEN
+					RAISE EXCEPTION 'parity[%|%]: SQLSTATE mismatch: on=% (%) vs off=% (%)',
+						label, fl, on_state, on_msg, off_state, off_msg;
+				END IF;
+			ELSIF on_rows IS DISTINCT FROM off_rows THEN
+				RAISE EXCEPTION 'parity[%|%]: row mismatch (on % rows vs off % rows): on=% off=%',
+					label, fl, coalesce(array_length(on_rows, 1), 0), coalesce(array_length(off_rows, 1), 0),
+					left(on_rows::text, 200), left(off_rows::text, 200);
+			END IF;
+
+			IF NOT has_ref THEN
+				has_ref := true;
+				ref_fl := fl; ref_ok := off_ok; ref_rows := off_rows; ref_state := off_state; ref_msg := off_msg;
+			ELSE
+				IF off_ok <> ref_ok THEN
+					RAISE EXCEPTION 'parity[%|% vs %]: status mismatch: % (%: %) vs % (%: %)',
+						label, fl, ref_fl, off_ok, off_state, off_msg, ref_ok, ref_state, ref_msg;
+				END IF;
+				IF NOT off_ok THEN
+					IF off_state IS DISTINCT FROM ref_state THEN
+						RAISE EXCEPTION 'parity[%|% vs %]: SQLSTATE mismatch: % (%) vs % (%)',
+							label, fl, ref_fl, off_state, off_msg, ref_state, ref_msg;
+					END IF;
+				ELSIF off_rows IS DISTINCT FROM ref_rows THEN
+					RAISE EXCEPTION 'parity[%|% vs %]: row mismatch (% rows vs % rows): got=% ref=%',
+						label, fl, ref_fl, coalesce(array_length(off_rows, 1), 0), coalesce(array_length(ref_rows, 1), 0),
+						left(off_rows::text, 200), left(ref_rows::text, 200);
+				END IF;
+			END IF;
+		END LOOP;
+	EXCEPTION WHEN OTHERS THEN
+		PERFORM set_config('sift.enable_agg', prev_agg, true);
+		RAISE;
+	END;
+
+	PERFORM set_config('sift.enable_agg', prev_agg, true);
+	RETURN label || ': ok';
+END $$;
