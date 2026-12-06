@@ -328,21 +328,26 @@ group_can_freeze(const SiftAggGroup *g)
 	return keyed && g->gkeys == NULL;
 }
 
-/* Nothing folds the partial states of a thread into the table beside the rows (a granule of cells is scanned when the table is frozen): the threads need a pool, the unnest maps an extension, the device a setting */
+/* Nothing folds the partial states of a thread into the table beside the rows (a granule of cells is scanned when the table is frozen): the threads need a pool and take no float sum added in the
+ * order of the rows (sift.agg_exact_float), the unnest maps an extension, the device a setting */
 static bool
-rows_only(const SiftAggSpec *spec)
+rows_only(const SiftAggSpec *spec, bool row_order)
 {
-	return spec->ext == NULL && sift_gpu_mode == SIFT_GPU_OFF && sift_par_pool_threads() < 2;
+	return spec->ext == NULL && sift_gpu_mode == SIFT_GPU_OFF && (row_order || sift_par_pool_threads() < 2);
 }
 
 bool
 group_rows_cheaper(const SiftAggGroup *g)
 {
-	bool		slots = g->gen == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0 && rows_only(g->spec);
+	bool		slots = g->gen == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0;
+	bool		row_order = false;
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
+	{
 		slots = !group_is_text_mm(&g->spec->agg[j]);
-	return slots && group_can_freeze(g);
+		row_order |= group_acc_op(&g->spec->agg[j]) == AGGA_SUM_F64_ROW;
+	}
+	return slots && rows_only(g->spec, row_order) && group_can_freeze(g);
 }
 
 /* The groups of the compact tables move to the group tables first: the lock is the groups a table holds, and a frozen state has no compact table to fill or spill */

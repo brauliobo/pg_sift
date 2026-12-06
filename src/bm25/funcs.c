@@ -312,10 +312,17 @@ query_quiet(text *q, Oid index)
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
-		if (geterrcode() == ERRCODE_QUERY_CANCELED)
-			PG_RE_THROW();
+		ErrorData  *e;
+
+		MemoryContextSwitchTo(cx);
+		e = CopyErrorData();
 		FlushErrorState();
 		RollbackAndReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(cx);
+		CurrentResourceOwner = owner;
+		if (e->sqlerrcode == ERRCODE_QUERY_CANCELED)
+			ReThrowError(e);
+		FreeErrorData(e);
 	}
 	SIFT_PG_END_TRY_QUIET();
 	MemoryContextSwitchTo(cx);
@@ -330,7 +337,8 @@ sift_match_quiet(Oid fid, List *args)
 	const Const *q = list_length(args) >= 2 ? lsecond(args) : NULL;
 	const Const *index = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
 
-	if ((fid != cat->match_func && index == NULL) || !IsA(q, Const) || (index != NULL && (!IsA(index, Const) || index->constisnull)) || IsInParallelMode())
+	if ((fid != cat->match_func && index == NULL) || !IsA(q, Const) || q->consttype != TEXTOID || (index != NULL && (!IsA(index, Const) || index->constisnull || index->consttype != OIDOID)) ||
+		IsInParallelMode())
 		return false;
 	return q->constisnull || query_quiet(DatumGetTextPP(q->constvalue), index != NULL ? DatumGetObjectId(index->constvalue) : InvalidOid);
 }

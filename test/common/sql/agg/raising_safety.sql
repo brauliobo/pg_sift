@@ -340,6 +340,11 @@ SELECT * FROM check_query('exact float MATERIALIZED CTE of a table past work_mem
 SELECT * FROM check_query('exact float GROUPING SETS of a table past work_mem', $q$ SELECT k, sum(v) FROM ffrz GROUP BY GROUPING SETS ((k), ()) LIMIT 1 $q$);
 SELECT * FROM check_query('exact float sum of a table past work_mem in the order of the rows', $q$ SELECT a FROM (SELECT k, sum(v) a FROM ffrz WHERE k NOT IN (11999, 90002) GROUP BY 1 OFFSET 0) x WHERE k = 90001 $q$);
 SELECT * FROM check_query('exact float sum of a table past work_mem overflowing before it cancels', $q$ SELECT count(*) FROM (SELECT k, sum(v) a FROM ffrz WHERE k <> 11999 GROUP BY 1 OFFSET 0) x WHERE a > 0 $q$);
+-- the pool of threads takes no float sum added in the order of the rows: the table still freezes
+SET max_parallel_workers_per_gather = 2;
+SELECT * FROM check_query('exact float sum past work_mem with a pool of threads, in the order of the rows', $q$ SELECT a FROM (SELECT k, sum(v) a FROM ffrz WHERE k NOT IN (11999, 90002) GROUP BY 1 OFFSET 0) x WHERE k = 90001 $q$);
+SELECT * FROM check_query('exact float sum past work_mem with a pool of threads, overflowing before it cancels', $q$ SELECT count(*) FROM (SELECT k, sum(v) a FROM ffrz WHERE k <> 11999 GROUP BY 1 OFFSET 0) x WHERE a > 0 $q$);
+SET max_parallel_workers_per_gather = 0;
 SELECT c.* FROM unnest(ARRAY['sum(v)', 'avg(v)']) a,
  check_query('exact float MATERIALIZED CTE of a spilled float read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a, min(t) b FROM fspl GROUP BY 1)
  SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
@@ -399,6 +404,15 @@ DELETE FROM fl WHERE v > 1e300;
 VACUUM (FREEZE, ANALYZE) fl;
 SELECT * FROM check_query('CTE of a sum read by its aggregate', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT (SELECT max(a) FROM s), (SELECT count(*) FROM s WHERE a > 100) $q$);
+
+-- a text match of ANY of an array next to a dimension: the array is no constant query the planner parses
+CREATE TABLE tdocs (id int, dim_id int, body text);
+INSERT INTO tdocs SELECT i, 1 + i % 40, CASE WHEN i % 5 = 0 THEN 'hello world' ELSE 'other' END FROM generate_series(1, 3000) i;
+CREATE INDEX tdocs_text ON tdocs USING sift (body);
+CREATE INDEX tdocs_col ON tdocs USING sift_col (id, dim_id);
+VACUUM (FREEZE, ANALYZE) tdocs;
+SELECT * FROM check_query('text match of ANY of an array joined to a dimension', $q$ SELECT d.kind, count(*) FROM tdocs f JOIN dims d ON d.id = f.dim_id
+ WHERE f.body @@> ANY (ARRAY['hello', 'world']) GROUP BY 1 $q$);
 
 SET client_min_messages = warning;
 DROP SCHEMA rsafe CASCADE;
