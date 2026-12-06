@@ -125,7 +125,7 @@ sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, Sif
 		const bool	in = push[i].kind == SSP_EXACT && (cls != SSC_INT || push[i].nkeys <= SIFT_POINT_MAX_VALUES);
 		SiftColValue *vals = palloc(Max(push[i].nkeys, 2) * sizeof(SiftColValue));
 
-		if (u->x->elem.col_kind[elem[i]] || push[i].empty || !leaf_takes(&r->schema->cols[leaf], cls))
+		if (leaf < 0 || u->x->elem.col_kind[elem[i]] || push[i].empty || !leaf_takes(&r->schema->cols[leaf], cls))
 			continue;
 		for (uint32 v = 0; v < push[i].nkeys && in; v++)
 			vals[v] = push_value(dim[i], key[i], &push[i], v);

@@ -65,6 +65,7 @@ typedef struct AggPlan
 	List	   *dim_rels;		/* the RelOptInfo of each dimension, in the order of xseed->dim */
 	List	   *gen_vars;		/* the columns the generic aggregates read, from any relation of the statement: the position + 1 of a column is the attribute their expressions read it as (agg/gen/gen.h) */
 	RelOptInfo *elem_rel;		/* the relation of the unnest */
+	int			elem_ord_attno;	/* 1-based varattno of WITH ORDINALITY column on elem_rel, 0 if none */
 	RelOptInfo *series_rel;		/* the relation of a LATERAL generate_series of the fact row (agg/join/series_plan.h) */
 	AttrNumber	pair_doc;		/* the document an inner unnest takes its array from: a row of a NULL document has no element, so every row the statement reads has a value of it; 0: none */
 	bool		numeric_paths;

@@ -373,7 +373,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  285 | jn: array element, case else value            | scan same
  286 | jn: array element, case pivot                 | scan same
  287 | jn: array element, case pivot by group        | scan same
- 288 | jn: array element, case in key                | plain same
+ 288 | jn: array element, case in key                | scan same
  289 | jn: array element, case with filter           | scan same
  290 | jn: unicode, where                            | plain same
  291 | jn: unicode, where not                        | plain same

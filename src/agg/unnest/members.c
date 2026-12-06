@@ -191,7 +191,8 @@ sift_agg_elem_null_cast_raises(const SiftAggXElem *e, int c)
 bool
 sift_agg_elem_late(const SiftAggXElem *e, int slot)
 {
-	return e->fn >= SAGG_E_EACH ? slot == 1 && e->vread != SAGG_V_RAW : e->fn == SAGG_E_MEMBERS && e->col_type[slot] != TEXTOID;
+	return e->col_leaf[slot] != SIFT_AGG_ORD_LEAF &&
+		(e->fn >= SAGG_E_EACH ? slot == 1 && e->vread != SAGG_V_RAW : e->fn == SAGG_E_MEMBERS && e->col_type[slot] != TEXTOID);
 }
 
 Datum

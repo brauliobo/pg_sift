@@ -89,6 +89,7 @@ typedef struct UnStream
 {
 	const SiftAggXElem *el;
 	int			nchild;			/* the element columns of the pull and how each is decoded */
+	int			child_slot[SIFT_AGG_XELEM_COLS];	/* element slot of each pull child */
 	SiftVecType ctype[SIFT_AGG_XELEM_COLS];
 	SiftVecType etype[SIFT_AGG_XELEM_COLS];	/* the columns of the element as the pairs and the tests read them */
 	AttrNumber	heap_att;		/* the array column of the table */

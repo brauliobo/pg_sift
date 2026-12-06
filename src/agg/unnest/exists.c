@@ -134,6 +134,9 @@ case_conds(Node *n, List **filters)
 static bool
 collect_filters(Node *n, List **filters)
 {
+	if (n != NULL && IsA(n, CaseExpr))
+		foreach_node(CaseWhen, when, ((CaseExpr *) n)->args)
+			*filters = lappend(*filters, when->expr);
 	if (n == NULL || !IsA(n, Aggref))
 		return n != NULL && expression_tree_walker(n, collect_filters, filters);
 	if (((Aggref *) n)->aggfilter != NULL)
@@ -344,6 +347,8 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel);
 	}
 	collect_filters((Node *) out->reltarget->exprs, &filters);
+	if (root->parse->groupClause != NIL)
+		collect_filters((Node *) sift_agg_group_exprs_of(root), &filters);
 	if (extra != NULL)
 		collect_filters(extra->havingQual, &filters);
 	foreach_ptr(Expr, filter, filters)
@@ -553,7 +558,7 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 	b->elem_rel = sub_rel(c->sub);
 	if (!sift_agg_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_agg_unnest_array_ok(p->root, p->rel, one.array))
 		return false;
-	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT ? one.fn : SAGG_E_RECORDSET;
+	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT || one.fn == SAGG_E_OBJECT_KEYS ? one.fn : SAGG_E_RECORDSET;
 	if ((rte = stream_of(p, st, one.array, fn, &b->test.stream)) == NULL)
 		return false;
 	if (fn != SAGG_E_RECORDSET && rte->array == NULL)

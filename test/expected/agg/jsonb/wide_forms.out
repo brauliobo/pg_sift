@@ -189,7 +189,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
   98 | jw: array element, case else value            | scan same
   99 | jw: array element, case pivot                 | scan same
  100 | jw: array element, case pivot by group        | scan same
- 101 | jw: array element, case in key                | plain same
+ 101 | jw: array element, case in key                | scan same
  102 | jw: array element, case with filter           | scan same
  103 | jw: unicode, where                            | scan same
  104 | jw: unicode, where not                        | scan same
@@ -376,7 +376,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  285 | jn: array element, case else value            | scan same
  286 | jn: array element, case pivot                 | scan same
  287 | jn: array element, case pivot by group        | scan same
- 288 | jn: array element, case in key                | plain same
+ 288 | jn: array element, case in key                | scan same
  289 | jn: array element, case with filter           | scan same
  290 | jn: unicode, where                            | scan same
  291 | jn: unicode, where not                        | scan same
@@ -563,7 +563,7 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  472 | jd: array element, case else value            | scan same
  473 | jd: array element, case pivot                 | scan same
  474 | jd: array element, case pivot by group        | scan same
- 475 | jd: array element, case in key                | plain same
+ 475 | jd: array element, case in key                | scan same
  476 | jd: array element, case with filter           | scan same
  477 | jd: unicode, where                            | scan same
  478 | jd: unicode, where not                        | scan same

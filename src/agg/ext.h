@@ -80,6 +80,7 @@ typedef enum SiftAggElemFn
 	SAGG_E_RECORDSET,
 	SAGG_E_PATH,
 	SAGG_E_ELEMS_TEXT,
+	SAGG_E_OBJECT_KEYS,
 	SAGG_E_ELEMS_INT,
 	SAGG_E_MEMBERS,
 	SAGG_E_EACH,
@@ -134,6 +135,19 @@ typedef struct SiftAggXElem
 	Oid			col_valid_type[SIFT_AGG_XELEM_COLS];	/* the text of a member the statement reads the NULLs of only (`e ->> 'k' IS NULL`, count): the type its typed leaf is read as, whose
 													 * validity the column has with no text (a row read from the heap has the text); InvalidOid: a column of values */
 } SiftAggXElem;
+
+/* A col_leaf sentinel for the synthetic 1-based WITH ORDINALITY column of an unnest */
+#define SIFT_AGG_ORD_LEAF (-2)
+
+/* The element slot that holds the 1-based ordinality column, or -1 if none */
+static inline int
+sift_agg_elem_ord_slot(const SiftAggXElem *e)
+{
+	for (int c = 0; c < e->ncols; c++)
+		if (e->col_leaf[c] == SIFT_AGG_ORD_LEAF)
+			return c;
+	return -1;
+}
 
 /*
  * An element compared with a column of its row: the SiftCmpOp (agg/kern/kern.h) of the element column against the column outer of the index, both integers or both float8. group 0: a conjunct of the

@@ -27,25 +27,9 @@
 #include "col/am.h"
 #include "core/errctx.h"
 
-static const Expr *
-strip(const Expr *e)
-{
-	while (e != NULL && IsA(e, RelabelType))
-		e = ((const RelabelType *) e)->arg;
-	return e;
-}
-
-static Oid
-func_of(const Expr *e)
-{
-	return IsA(e, OpExpr) ? get_opcode(((const OpExpr *) e)->opno) : IsA(e, FuncExpr) ? ((const FuncExpr *) e)->funcid : InvalidOid;
-}
-
-static List *
-args_of(const Expr *e)
-{
-	return IsA(e, OpExpr) ? ((const OpExpr *) e)->args : IsA(e, FuncExpr) ? ((const FuncExpr *) e)->args : NIL;
-}
+static inline const Expr *strip(const Expr *e) { while (e && IsA(e, RelabelType)) e = ((const RelabelType *) e)->arg; return e; }
+static inline Oid func_of(const Expr *e) { return IsA(e, OpExpr) ? get_opcode(((const OpExpr *) e)->opno) : IsA(e, FuncExpr) ? ((const FuncExpr *) e)->funcid : InvalidOid; }
+static inline List *args_of(const Expr *e) { return IsA(e, OpExpr) ? ((const OpExpr *) e)->args : IsA(e, FuncExpr) ? ((const FuncExpr *) e)->args : NIL; }
 
 static const char *
 text_const(const Expr *e)
@@ -404,50 +388,58 @@ sift_agg_json_presence(const SiftAggRel *rel, const Expr *clause)
 	return presence_vatt(rel, linitial(args_of(clause)), text_const(lsecond(args_of(clause))));
 }
 
-/* the keys of the text[] constant of ?| and ?&: NIL for no constant, no key or a NULL among them */
-static List *
-array_keys(const Expr *e)
+/* the non-NULL keys of the text[] constant of ?| and ?&: *empty is true when empty or all-NULL */
+static bool
+array_keys(const Expr *e, List **keys, bool *empty)
 {
 	const Const *c = (const Const *) strip(e);
-	List	   *keys = NIL;
 	Datum	   *el;
 	bool	   *nl;
 	int			n;
 
+	*keys = NIL;
+	*empty = false;
 	if (c == NULL || !IsA(c, Const) || c->constisnull || c->consttype != TEXTARRAYOID)
-		return NIL;
+		return false;
 	deconstruct_array_builtin(DatumGetArrayTypeP(c->constvalue), TEXTOID, &el, &nl, &n);
 	for (int i = 0; i < n; i++)
-	{
-		if (nl[i])
-			return NIL;
-		keys = lappend(keys, TextDatumGetCString(el[i]));
-	}
-	return keys;
+		if (!nl[i])
+			*keys = lappend(*keys, TextDatumGetCString(el[i]));
+	*empty = (*keys == NIL);
+	return true;
 }
 
-/* `doc ? 'k'`, `doc ?| keys` and `doc ?& keys` as the presence columns of the keys, ORed or ANDed, and its document; NULL: no such test. A SQL NULL document has no key, where the test is NULL */
+/* `doc ? 'k'`, `doc ?| keys` and `doc ?& keys` as presence columns (use_member false) or map member tests (use_member true); NULL: none */
 static Node *
-presence_of(const SiftAggRel *rel, const Expr *e, const Var **doc)
+presence_of(const VarsCtx *ctx, const Expr *e, bool use_member, const Var **doc)
 {
 	const Oid	fn = func_of(e = strip(e));
-	List	   *keys;
-	List	   *tests = NIL;
+	List	   *keys = NIL, *tests = NIL;
+	bool		empty = false;
+	int			att;
 
 	*doc = list_length(args_of(e)) == 2 ? (const Var *) strip(linitial(args_of(e))) : NULL;
-	if ((fn != F_JSONB_EXISTS && fn != F_JSONB_EXISTS_ANY && fn != F_JSONB_EXISTS_ALL) || *doc == NULL || !IsA(*doc, Var))
+	if ((use_member ? (fn != F_JSONB_EXISTS_ANY && fn != F_JSONB_EXISTS_ALL) : (fn != F_JSONB_EXISTS && fn != F_JSONB_EXISTS_ANY && fn != F_JSONB_EXISTS_ALL)) ||
+		*doc == NULL || !IsA(*doc, Var))
 		return NULL;
-	keys = fn == F_JSONB_EXISTS ? list_make1((void *) text_const(lsecond(args_of(e)))) : array_keys(lsecond(args_of(e)));
+	if (fn == F_JSONB_EXISTS)
+		keys = list_make1((void *) text_const(lsecond(args_of(e))));
+	else if (!array_keys(lsecond(args_of(e)), &keys, &empty))
+		return NULL;
+	if (empty)
+		return !use_member && ctx->rel->table == NULL && ctx->rel->ops != NULL && ctx->rel->ops->jsonb != NULL && ctx->rel->ops->jsonb->key_presence &&
+			doc_of(ctx->rel, (const Expr *) *doc, &att) ? makeBoolConst(fn == F_JSONB_EXISTS_ALL, false) : NULL;
 	foreach_ptr(const char, key, keys)
 	{
-		const int	vatt = presence_vatt(rel, (const Expr *) *doc, key);
+		Oid			typid = BOOLOID;
+		Expr	   *f = use_member ? (Expr *) makeFuncExpr(F_JSONB_EXISTS, BOOLOID, list_make2((Expr *) *doc,
+			(Expr *) makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(key), false, false)), InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL) : NULL;
+		const int	vatt = use_member ? ctx->member(ctx->arg, f, &typid) : presence_vatt(ctx->rel, (const Expr *) *doc, key);
 
-		if (vatt == InvalidAttrNumber)
+		if (vatt == InvalidAttrNumber || typid != BOOLOID)
 			return NULL;
-		tests = lappend(tests, makeVar(rel->relid, vatt, BOOLOID, -1, InvalidOid, 0));
+		tests = lappend(tests, makeVar(ctx->rel->relid, vatt, BOOLOID, -1, InvalidOid, 0));
 	}
-	if (tests == NIL)
-		return NULL;
 	return list_length(tests) == 1 ? linitial(tests) : (Node *) (fn == F_JSONB_EXISTS_ANY ? make_orclause(tests) : make_andclause(tests));
 }
 
@@ -460,29 +452,34 @@ doc_null_test(const Var *doc, NullTestType type)
 	return (Expr *) nt;
 }
 
-/*
- * A key test as the presence of its keys where the document is NOT NULL or only the truth of the test counts (truth: a WHERE, a FILTER, a CASE WHEN, the argument of IS [NOT] TRUE, through
- * AND and OR); NOT, IS FALSE and IS NOT FALSE of the test of a document that may be NULL, read for their truth, tell the NULL document apart with a test of it (IS NOT NULL, IS NULL), a scan
- * key of a WHERE or a FILTER. NULL: none of those
- */
 static Node *
 presence_test(const VarsCtx *ctx, const Node *n)
 {
 	const BooleanTest *bt = IsA(n, BooleanTest) ? (const BooleanTest *) n : NULL;
 	const bool	negated = is_notclause(n);
 	const Var  *doc;
-	Node	   *pres = presence_of(ctx->rel, bt != NULL ? bt->arg : negated ? get_notclausearg(n) : (const Expr *) n, &doc);
+	Node	   *pres = presence_of(ctx, bt != NULL ? bt->arg : negated ? get_notclausearg(n) : (const Expr *) n, false, &doc);
 	const bool	nullable = pres != NULL && !bms_is_member(doc->varattno, ctx->rel->notnull);
 
 	if (pres == NULL)
 		return NULL;
+	if (IsA(pres, Const))
+	{
+		const bool	val = DatumGetBool(((const Const *) pres)->constvalue);
+		const bool	keep_null = bt != NULL && (bt->booltesttype == IS_NOT_TRUE || bt->booltesttype == IS_NOT_FALSE);
+		const bool	want = bt == NULL ? (negated ? !val : val) : (bt->booltesttype == IS_TRUE || bt->booltesttype == IS_NOT_FALSE) ? val : !val;
+
+		if (!ctx->truth || (bt != NULL && (bt->booltesttype == IS_UNKNOWN || bt->booltesttype == IS_NOT_UNKNOWN)))
+			return NULL;
+		return (!nullable || want == keep_null) ? (Node *) makeBoolConst(want, false) : (Node *) doc_null_test(doc, keep_null ? IS_NULL : IS_NOT_NULL);
+	}
 	if (bt == NULL && !negated)
 		return !nullable || ctx->truth ? pres : NULL;
 	if (!nullable || !ctx->truth || (bt != NULL && bt->booltesttype != IS_FALSE && bt->booltesttype != IS_NOT_FALSE))
 		return NULL;
-	if (bt != NULL && bt->booltesttype == IS_NOT_FALSE)
-		return (Node *) make_orclause(list_make2(pres, doc_null_test(doc, IS_NULL)));
-	return (Node *) make_andclause(list_make2(make_notclause((Expr *) pres), doc_null_test(doc, IS_NOT_NULL)));
+	return bt != NULL && bt->booltesttype == IS_NOT_FALSE ?
+		(Node *) make_orclause(list_make2(pres, doc_null_test(doc, IS_NULL))) :
+		(Node *) make_andclause(list_make2(make_notclause((Expr *) pres), doc_null_test(doc, IS_NOT_NULL)));
 }
 
 /* the format reads the values of the keys of a document as the heap does, or the scan runs alone, where a value no leaf holds is refused */
@@ -748,24 +745,20 @@ map_contains(const VarsCtx *ctx, const Expr *e)
 	(void) JsonbIteratorNext(&it, &key, true);
 	while (JsonbIteratorNext(&it, &key, true) == WJB_KEY)
 	{
-		Expr	   *field;
+		Expr	   *t;
 		Oid			typid;
 		int			att;
 
 		(void) JsonbIteratorNext(&it, &value, true);
 		if (value.type == jbvBinary)
 			return NULL;
-		field = make_opclause(OpernameGetOprid(list_make2(makeString("pg_catalog"), makeString("->")), JSONBOID, TEXTOID),
-							  JSONBOID, false, (Expr *) doc,
-							  (Expr *) makeConst(TEXTOID, -1, InvalidOid, -1, PointerGetDatum(cstring_to_text_with_len(key.val.string.val, key.val.string.len)), false, false),
-							  InvalidOid, InvalidOid);
-		att = ctx->member(ctx->arg, field, &typid);
-		if (att == InvalidAttrNumber || typid != JSONBOID)
+		t = make_opclause(OpernameGetOprid(list_make2(makeString("pg_catalog"), makeString("->")), JSONBOID, TEXTOID), JSONBOID, false,
+			(Expr *) doc, (Expr *) makeConst(TEXTOID, -1, InvalidOid, -1, PointerGetDatum(cstring_to_text_with_len(key.val.string.val, key.val.string.len)), false, false),
+			InvalidOid, InvalidOid);
+		if ((att = ctx->member(ctx->arg, t, &typid)) == InvalidAttrNumber || typid != JSONBOID)
 			return NULL;
-		tests = lappend(tests, makeFuncExpr(F_JSONB_EQ, BOOLOID,
-										   list_make2(makeVar(ctx->rel->relid, att, JSONBOID, -1, InvalidOid, 0),
-													  makeConst(JSONBOID, -1, InvalidOid, -1, JsonbPGetDatum(JsonbValueToJsonb(&value)), false, false)),
-										   InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL));
+		tests = lappend(tests, makeFuncExpr(F_JSONB_EQ, BOOLOID, list_make2(makeVar(ctx->rel->relid, att, JSONBOID, -1, InvalidOid, 0),
+			makeConst(JSONBOID, -1, InvalidOid, -1, JsonbPGetDatum(JsonbValueToJsonb(&value)), false, false)), InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL));
 	}
 	return (Node *) make_ands_explicit(tests);
 }
@@ -806,6 +799,8 @@ vars_mutator(Node *n, VarsCtx *ctx)
 	if (ctx->truth && IsA(n, BooleanTest) && (((const BooleanTest *) n)->booltesttype == IS_TRUE || ((const BooleanTest *) n)->booltesttype == IS_FALSE))
 		return vars_mutator(((const BooleanTest *) n)->booltesttype == IS_TRUE ? (Node *) ((const BooleanTest *) n)->arg : negate_clause(copyObject((Node *) ((const BooleanTest *) n)->arg)), ctx);
 	if ((out = presence_test(ctx, n)) != NULL)
+		return out;
+	if (!ctx->presence && ctx->values && ctx->member != NULL && (out = presence_of(ctx, (const Expr *) n, true, &(const Var *){NULL})) != NULL)
 		return out;
 	if (ctx->truth && !ctx->presence)
 	{
@@ -951,7 +946,6 @@ sift_agg_json_text_qual(const SiftAggRel *rel, const OpExpr *op)
 	if (c != NULL && IsA(l, Const) && !IsA(c, Const))
 	{
 		const Expr *t = l;
-
 		l = (const Expr *) c;
 		c = (const Const *) t;
 	}

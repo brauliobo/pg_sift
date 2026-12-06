@@ -126,7 +126,7 @@ spec_ok(const SiftAggSpec *spec)
 		sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
-		if (x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
+		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
 		if (!agg_ok(&spec->agg[j]))
@@ -454,7 +454,7 @@ two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
 		x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1) || may_raise(inner))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
-		if (x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
+		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
 			return false;
 	*elem_dims = 0;
 	for (int i = 0; i < inner->nkeys; i++)

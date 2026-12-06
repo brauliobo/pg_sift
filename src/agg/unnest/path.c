@@ -4,6 +4,8 @@
 /* check-memory: allow-allocs every list here follows the text of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/stratnum.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_collation_d.h"
@@ -295,7 +297,7 @@ numeric_int(Numeric num, int64 *out)
  * numbers and booleans too, whose comparison with a string is unknown: only a string that none of them prints as is equal to the value of the leaf exactly when the member is that string.
  */
 static bool
-lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool neg, int64 *iv)
+lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool neg, int64 *iv, double *fv)
 {
 	const bool	eq_only = op == SCMP_EQ || op == SCMP_NE;
 
@@ -308,8 +310,13 @@ lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool n
 		case 'b':
 			return type == BOOLOID && eq_only;
 		case 'n':
-			if (type == FLOAT8OID && c->keyed && c->p->ops->jsonb->exact_values)
-				return numeric_int(lit->num, iv) && *iv >= -(INT64CONST(1) << 53) && *iv <= (INT64CONST(1) << 53);
+			if (type == FLOAT8OID && c->p->ops->jsonb->exact_values)
+			{
+				if (numeric_is_nan(lit->num) || numeric_is_inf(lit->num))
+					return false;
+				*fv = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, NumericGetDatum(lit->num)));
+				return isfinite(*fv);
+			}
 			return (type == INT2OID || type == INT4OID || type == INT8OID) && numeric_int(lit->num, iv) &&
 				(type == INT8OID || (*iv >= (type == INT4OID ? PG_INT32_MIN : PG_INT16_MIN) && *iv <= (type == INT4OID ? PG_INT32_MAX : PG_INT16_MAX)));
 		default:
@@ -318,7 +325,7 @@ lit_fits(const PathCtx *c, Oid type, bool astext, const Lit *lit, int op, bool n
 }
 
 static Datum
-lit_datum(Oid type, const Lit *lit, int64 iv)
+lit_datum(Oid type, const Lit *lit, int64 iv, double fv)
 {
 	switch (type)
 	{
@@ -331,7 +338,7 @@ lit_datum(Oid type, const Lit *lit, int64 iv)
 		case INT4OID:
 			return Int32GetDatum((int32) iv);
 		case FLOAT8OID:
-			return Float8GetDatum((double) iv);
+			return Float8GetDatum(fv);
 		default:
 			return Int64GetDatum(iv);
 	}
@@ -393,11 +400,12 @@ atom_clause(PathCtx *c, const char *key, int op, const Lit *lit, bool neg)
 	bool		astext = false;
 	const Oid	type = sift_agg_unnest_member_type(c->p, c->rte, key, &astext);
 	int64		iv = 0;
+	double		fv = 0;
 	int			vcol,
 				kcol;
 	Datum		value;
 
-	if (!OidIsValid(type) || !lit_fits(c, type, astext, lit, op, neg, &iv) || (vcol = sift_agg_unnest_rte_col(c->rte, key, type, false)) < 0 || (kcol = sift_agg_unnest_rte_col(c->rte, key, INT8OID, true)) < 0)
+	if (!OidIsValid(type) || !lit_fits(c, type, astext, lit, op, neg, &iv, &fv) || (vcol = sift_agg_unnest_rte_col(c->rte, key, type, false)) < 0 || (kcol = sift_agg_unnest_rte_col(c->rte, key, INT8OID, true)) < 0)
 	{
 		c->ok = false;
 		return NIL;
@@ -408,7 +416,7 @@ atom_clause(PathCtx *c, const char *key, int op, const Lit *lit, bool neg)
 			return neg ? list_make2(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), kind_pred(kcol, SIFT_ELEM_KIND_VALUE)) : list_make1(kind_pred(kcol, SIFT_ELEM_KIND_JNULL));
 		return neg ? list_make2(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), kind_pred(kcol, SIFT_ELEM_KIND_JNULL)) : list_make1(kind_pred(kcol, SIFT_ELEM_KIND_VALUE));
 	}
-	value = lit_datum(type, lit, iv);
+	value = lit_datum(type, lit, iv, fv);
 	if (op == SCMP_NE)
 		return neg ? list_make2(kind_pred(kcol, SIFT_ELEM_KIND_ABSENT), sift_agg_unnest_cmp_pred(vcol, type, SCMP_EQ, value)) : list_make2(sift_agg_unnest_cmp_pred(vcol, type, SCMP_NE, value), kind_pred(kcol, SIFT_ELEM_KIND_JNULL));
 	if (!neg)
@@ -644,7 +652,7 @@ int_parts(PathCtx *c, const List *ints)
 
 		if (type != INT8OID && (iv < (type == INT4OID ? PG_INT32_MIN : PG_INT16_MIN) || iv > (type == INT4OID ? PG_INT32_MAX : PG_INT16_MAX)))
 			return NIL;
-		parts = lappend(parts, list_make1(list_make1(sift_agg_unnest_cmp_pred(0, type, SCMP_EQ, lit_datum(type, NULL, iv)))));
+		parts = lappend(parts, list_make1(list_make1(sift_agg_unnest_cmp_pred(0, type, SCMP_EQ, lit_datum(type, NULL, iv, 0)))));
 	}
 	return parts;
 }

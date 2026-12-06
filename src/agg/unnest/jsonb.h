@@ -31,6 +31,7 @@ typedef struct SiftAggElemRte
 	const Expr *base;			/* the column or index expression that holds the array, array itself or the document it is a key of */
 	const char *key;			/* the key of the document base that holds the array; NULL when base is the array */
 	Oid			elem;			/* unnest: the type of the element */
+	int			ord_attno;		/* WITH ORDINALITY 1-based varattno (funccolcount + 1), 0 if none */
 	List	   *names;			/* jsonb_to_recordset: the String of each declared column; SAGG_E_PATH: of each member the tests read */
 	List	   *types;			/* and its type, as Oid cells */
 	List	   *kinds;			/* SAGG_E_PATH: whether the column is the kind of the member (SIFT_ELEM_KIND_*) and not its value, as int cells */
@@ -146,6 +147,9 @@ typedef struct SiftAggRecFn
 	TupleDesc	desc;
 	TupleTableSlot *slot;
 	int			ncols;
+	int			ord_slot;		/* element slot for WITH ORDINALITY, or -1 */
+	int			kind_slot;		/* element slot for jsonb_each kind column, or -1 */
+	uint64		ord;			/* 1-based ordinality counter across chunks of one row */
 	Oid			type[SIFT_AGG_XELEM_COLS];
 	bool		present[SIFT_AGG_XELEM_COLS];	/* a kind column of a recordset (sift_agg_unnest_column of SIFT_AGG_ELEM_PRESENT): 1 for each element, which the function gives */
 	SiftAggElemFn fn;

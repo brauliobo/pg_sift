@@ -231,7 +231,7 @@ sift_f2_unnest_dict_open(UnRun *u)
 	UnDictMap  *dm;
 	MemoryContext cx;
 
-	if (fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT)
+	if (fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT && fn != SAGG_E_OBJECT_KEYS)
 		return;
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 unnest dict map");
 	dm = MemoryContextAllocZero(cx, sizeof(UnDictMap));

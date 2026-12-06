@@ -56,21 +56,32 @@ sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	Oid			typinput;
 
 	f->ncols = e->ncols;
+	f->ord_slot = sift_agg_elem_ord_slot(e);
+	f->kind_slot = -1;
+	if (e->fn >= SAGG_E_EACH)
+		for (int i = 2; i < e->ncols; i++)
+			if (e->col_kind[i])
+				f->kind_slot = i;
 	f->fn = e->fn;
 	f->vread = e->vread;
-	f->desc = CreateTemplateTupleDesc(f->fn == SAGG_E_MEMBERS ? 1 : f->fn >= SAGG_E_EACH ? 2 : f->ncols);
+	f->desc = CreateTemplateTupleDesc(f->fn == SAGG_E_MEMBERS ? 1 : f->fn >= SAGG_E_EACH ? 2 : f->ncols - (f->ord_slot >= 0 ? 1 : 0));
 	if (e->fn >= SAGG_E_EACH)
 		each_columns(f->desc, e);
 	if (e->fn == SAGG_E_MEMBERS)
 		TupleDescInitEntry(f->desc, 1, "value", JSONBOID, -1, 0);
+	int			dc = 0;
+
 	foreach_node(String, n, names)
 	{
+		if (c == f->ord_slot)
+			c++;
 		if (f->fn == SAGG_E_MEMBERS)
 			f->member[c] = cstring_to_text(strVal(n));
 		else
 		{
-			TupleDescInitEntry(f->desc, c + 1, strVal(n), e->col_kind[c] ? JSONBOID : e->col_type[c], -1, 0);
-			TupleDescInitEntryCollation(f->desc, c + 1, sift_agg_class(e->col_type[c]) == SAGG_C_TEXT ? DEFAULT_COLLATION_OID : InvalidOid);
+			TupleDescInitEntry(f->desc, dc + 1, strVal(n), e->col_kind[c] ? JSONBOID : e->col_type[c], -1, 0);
+			TupleDescInitEntryCollation(f->desc, dc + 1, sift_agg_class(e->col_type[c]) == SAGG_C_TEXT ? DEFAULT_COLLATION_OID : InvalidOid);
+			dc++;
 		}
 		c++;
 	}
@@ -146,18 +157,45 @@ static void
 recfn_invoke(SiftAggRecFn *f, Datum doc, MemoryContext cx)
 {
 	LOCAL_FCINFO(fcinfo, 1);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	Datum		d;
 
 	f->rsinfo.setResult = NULL;
+	f->rsinfo.returnMode = SFRM_ValuePerCall;
+	f->rsinfo.isDone = ExprSingleResult;
 	f->econtext->ecxt_per_query_memory = cx;
+	f->flinfo.fn_mcxt = cx;
+	f->flinfo.fn_extra = NULL;
 	InitFunctionCallInfoData(*fcinfo, &f->flinfo, 1, InvalidOid, NULL, (Node *) &f->rsinfo);
 	fcinfo->args[0].value = doc;
 	fcinfo->args[0].isnull = false;
-	FunctionCallInvoke(fcinfo);
+	d = FunctionCallInvoke(fcinfo);
+	if (f->rsinfo.setResult == NULL && f->rsinfo.isDone == ExprMultipleResult)
+	{
+		Tuplestorestate *ts = tuplestore_begin_heap(false, false, work_mem);
+
+		while (f->rsinfo.isDone == ExprMultipleResult)
+		{
+			ExecClearTuple(f->slot);
+			f->slot->tts_values[0] = d;
+			f->slot->tts_isnull[0] = fcinfo->isnull;
+			ExecStoreVirtualTuple(f->slot);
+			tuplestore_puttupleslot(ts, f->slot);
+			InitFunctionCallInfoData(*fcinfo, &f->flinfo, 1, InvalidOid, NULL, (Node *) &f->rsinfo);
+			fcinfo->args[0].value = doc;
+			fcinfo->args[0].isnull = false;
+			d = FunctionCallInvoke(fcinfo);
+		}
+		f->rsinfo.setResult = ts;
+		f->flinfo.fn_extra = NULL;
+	}
+	MemoryContextSwitchTo(old);
 }
 
 void
 sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **err)
 {
+	f->ord = 0;
 	if (err == NULL)
 	{
 		recfn_invoke(f, doc, cx);
@@ -177,6 +215,7 @@ sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **er
 		MemoryContextSwitchTo(old);
 		FlushErrorState();
 		f->rsinfo.setResult = NULL;
+		f->flinfo.fn_extra = NULL;
 	}
 	SIFT_PG_END_TRY_QUIET();
 }
@@ -206,11 +245,14 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 	for (; k < max && ts != NULL && tuplestore_gettupleslot(ts, true, false, f->slot); k++)
 	{
 		slot_getallattrs(f->slot);
+		f->ord++;
+		if (f->ord_slot >= 0)
+			put_cell(cx, &ev[f->ord_slot], INT8OID, k, Int64GetDatum((int64) f->ord), false);
 		if (f->fn == SAGG_E_MEMBERS)
 		{
 			f->val[k] = datumCopy(f->slot->tts_values[0], false, -1);
 			for (int c = 0; c < f->ncols; c++)
-				if (f->type[c] == TEXTOID)
+				if (c != f->ord_slot && f->type[c] == TEXTOID)
 				{
 					bool		isnull;
 					const Datum d = sift_agg_member_text(f->val[k], f->member[c], &isnull);
@@ -225,12 +267,17 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 			f->key[k] = datumCopy(f->slot->tts_values[0], false, -1);
 			f->val_null[k] = f->slot->tts_isnull[1];
 			f->val[k] = f->val_null[k] ? (Datum) 0 : datumCopy(f->slot->tts_values[1], false, -1);
-			if (f->ncols > 2)
-				put_cell(cx, &ev[2], INT8OID, k, Int64GetDatum(sift_agg_json_type(f->val[k]) == jbvNull ? SIFT_ELEM_KIND_JNULL : SIFT_ELEM_KIND_VALUE), false);
+			if (f->kind_slot >= 0)
+				put_cell(cx, &ev[f->kind_slot], INT8OID, k, Int64GetDatum(sift_agg_json_type(f->val[k]) == jbvNull ? SIFT_ELEM_KIND_JNULL : SIFT_ELEM_KIND_VALUE), false);
 			continue;
 		}
-		for (int c = 0; c < f->ncols; c++)
-			put_cell(cx, &ev[c], f->type[c], k, f->present[c] ? Int64GetDatum(1) : f->slot->tts_values[c], f->present[c] ? false : f->slot->tts_isnull[c]);
+		for (int c = 0, dc = 0; c < f->ncols; c++)
+		{
+			if (c == f->ord_slot)
+				continue;
+			put_cell(cx, &ev[c], f->type[c], k, f->present[c] ? Int64GetDatum(1) : f->slot->tts_values[dc], f->present[c] ? false : f->slot->tts_isnull[dc]);
+			dc++;
+		}
 	}
 	for (int c = 0; c < f->ncols; c++)
 		ev[c].len = (uint16) Min(k, UINT16_MAX);
@@ -303,7 +350,7 @@ static void
 member_casts(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData **error)
 {
 	for (int c = 0; c < f->ncols; c++)
-		if (f->type[c] != TEXTOID)
+		if (c != f->ord_slot && f->type[c] != TEXTOID)
 		{
 			bool		isnull;
 			const Datum t = sift_agg_member_text(f->val[k], f->member[c], &isnull);

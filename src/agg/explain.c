@@ -910,8 +910,8 @@ sift_agg_explain_doc_reads(const SiftAggSpec *spec, TupleDesc desc, ExplainState
 	{
 		static const char *const names[] = {
 			[SAGG_E_UNNEST] = "unnest", [SAGG_E_RECORDSET] = "jsonb_to_recordset",
-			[SAGG_E_ELEMS_TEXT] = "jsonb_array_elements_text", [SAGG_E_MEMBERS] = "jsonb_array_elements",
-			[SAGG_E_EACH] = "jsonb_each", [SAGG_E_EACH_TEXT] = "jsonb_each_text"
+			[SAGG_E_ELEMS_TEXT] = "jsonb_array_elements_text", [SAGG_E_OBJECT_KEYS] = "jsonb_object_keys",
+			[SAGG_E_MEMBERS] = "jsonb_array_elements", [SAGG_E_EACH] = "jsonb_each", [SAGG_E_EACH_TEXT] = "jsonb_each_text"
 		};
 
 		expansion = lappend(expansion, psprintf("%s %s", ext->elem.left ? "Left lateral" : "Lateral", names[ext->elem.fn]));

@@ -146,6 +146,11 @@ sift_agg_unnest_rte_function(const RangeTblFunction *rtf, const Expr *v, SiftAgg
 	}
 	if (fe->funcid == F_JSONB_ARRAY_ELEMENTS_TEXT)
 		return sift_agg_elems_rte(rtf, v, out);
+	if (fe->funcid == F_JSONB_OBJECT_KEYS)
+	{
+		out->fn = SAGG_E_OBJECT_KEYS;
+		return vartype == JSONBOID && rtf->funccolcount == 1;
+	}
 	if (fe->funcid == F_JSONB_ARRAY_ELEMENTS)
 		return sift_agg_members_rte(rtf, v, out);
 	if (fe->funcid == F_JSONB_EACH || fe->funcid == F_JSONB_EACH_TEXT)
@@ -183,14 +188,18 @@ sift_agg_unnest_rte_joined(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *rel,
 	const RangeTblFunction *rtf;
 	const FuncExpr *fe;
 
-	if (rel->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_FUNCTION || rte->funcordinality || list_length(rte->functions) != 1 ||
+	if (rel->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_FUNCTION || list_length(rte->functions) != 1 ||
 		!bms_equal(rel->lateral_relids, bms_make_singleton(fact->relid)))
 		return false;
 	rtf = linitial(rte->functions);
 	fe = (const FuncExpr *) rtf->funcexpr;
-	if (!IsA(rtf->funcexpr, FuncExpr) || list_length(fe->args) != 1 || !sift_agg_unnest_array_ok(root, fact, linitial(fe->args)))
+	if (!IsA(rtf->funcexpr, FuncExpr) || list_length(fe->args) != 1 || !sift_agg_unnest_array_ok(root, fact, linitial(fe->args)) ||
+		!sift_agg_unnest_rte_function(rtf, linitial(fe->args), out))
 		return false;
-	return sift_agg_unnest_rte_function(rtf, linitial(fe->args), out);
+	if (rte->funcordinality && out->fn == SAGG_E_UNNEST)
+		return false;
+	out->ord_attno = rte->funcordinality ? rtf->funccolcount + 1 : 0;
+	return true;
 }
 
 typedef struct OuterTerms
@@ -362,6 +371,33 @@ seed_each(AggPlan *p, SiftAggXElem *e, const char *mkey, int att)
 	return true;
 }
 
+/* the map `col.*` or `col.mkey.*` of attribute att: the leaf of its keys for jsonb_object_keys */
+static bool
+seed_object_keys(AggPlan *p, SiftAggXElem *e, const char *mkey, int att, List **names)
+{
+	const SiftAggLeaves *r = &p->leaves;
+
+	if (!r->json[att] || (e->group_leaf = map_group_of(r, att, mkey)) < 0)
+		return false;
+	e->col_leaf[0] = -1;
+	foreach_att_leaf(i, r, att)
+	{
+		const SiftColDef *d = &r->schema->cols[i];
+
+		if (d->parent == e->group_leaf && d->path != NULL && strstr(d->path, "#key") != NULL)
+		{
+			e->col_leaf[0] = i;
+			break;
+		}
+	}
+	if (e->col_leaf[0] < 0 || !sift_agg_leaf_holds(TEXTOID, -1, &r->schema->cols[e->col_leaf[0]]))
+		return false;
+	e->col_type[0] = TEXTOID;
+	e->ncols = 1;
+	*names = list_make1(makeString(pstrdup("jsonb_object_keys")));
+	return true;
+}
+
 /* the lengths leaf of the array of attribute att and the leaf of its elements: the one of unnest */
 static bool
 seed_unnest_array(AggPlan *p, SiftAggXElem *e, const SiftAggElemRte *rte, int att)
@@ -474,6 +510,8 @@ fn_seed(AggPlan *p, const SiftAggElemRte *rte, SiftAggXElem *e, const char *key,
 		case SAGG_E_ELEMS_TEXT:
 		case SAGG_E_ELEMS_INT:
 			return sift_agg_elems_seed(&p->leaves, e, key, att, names);
+		case SAGG_E_OBJECT_KEYS:
+			return seed_object_keys(p, e, key, att, names);
 		case SAGG_E_MEMBERS:
 			return sift_agg_members_seed(&p->leaves, e, key, att);
 		default:
@@ -508,6 +546,7 @@ sift_agg_unnest_seed(AggPlan *p, RelOptInfo *elem_rel, const SiftAggElemRte *rte
 	x->elem_array = IsA(rte->array, Var) ? NIL : list_make1(copyObject(unconstify(Expr *, rte->array)));
 	p->xseed = x;
 	p->elem_rel = elem_rel;
+	p->elem_ord_attno = rte->ord_attno;
 	p->pair_doc = elem_rel != NULL && !left && IsA(rte->base, Var) && ((const Var *) rte->base)->varno == p->rel->relid ? ((const Var *) rte->base)->varattno : 0;
 	p->batch_ok = p->ops->jsonb != NULL && p->ops->jsonb->row_quals;
 	return true;
@@ -695,6 +734,24 @@ sift_agg_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 	{
 		*out = sift_agg_elem_vatt_col(v->varattno, v->vartype);
 		return out->src == SAGG_SRC_ELEM && out->slot < el->ncols && el->col_type[out->slot] == v->vartype;
+	}
+	if (p->elem_stream == 0 && p->elem_ord_attno > 0 && IsA(e, Var) && v->varno == p->elem_rel->relid && v->varlevelsup == 0 &&
+		v->varattno == p->elem_ord_attno && v->vartype == INT8OID)
+	{
+		slot = sift_agg_elem_ord_slot(el);
+		if (slot < 0)
+		{
+			SiftAggXElem *mut = &p->xseed->elem;
+
+			if (mut->ncols == SIFT_AGG_XELEM_COLS)
+				return false;
+			slot = mut->ncols++;
+			mut->col_leaf[slot] = SIFT_AGG_ORD_LEAF;
+			mut->col_type[slot] = INT8OID;
+			mut->col_kind[slot] = false;
+		}
+		*out = (SiftAggCol) {.attno = el->attno,.typid = INT8OID,.src = SAGG_SRC_ELEM,.slot = slot};
+		return true;
 	}
 	if (el->fn == SAGG_E_MEMBERS)
 		return sift_agg_members_column(p, e, out);

@@ -64,8 +64,13 @@ pull_spec(const UnRun *u)
 		const UnStream *st = &u->st[s];
 
 		ps.group[s] = (SiftF2PullGroup) {.leaf = st->el->group_leaf,.image = st->el->image,.absent_empty = st->el->fn != SAGG_E_PATH,.nchild = st->nchild};
-		for (int c = 0; c < st->nchild; c++)
-			ps.group[s].child[c] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[c],.kind = st->el->col_kind[c],.int_bits = (uint8) sift_agg_elem_int_bits(st->el, c),.null_raises = sift_agg_elem_null_cast_raises(st->el, c)};
+		for (int pc = 0; pc < st->nchild; pc++)
+		{
+			const int	c = st->child_slot[pc];
+
+			ps.group[s].child[pc] = (SiftF2PullCol) {.leaf = st->el->col_leaf[c],.type = st->ctype[pc],.kind = st->el->col_kind[c],
+				.int_bits = (uint8) sift_agg_elem_int_bits(st->el, c),.null_raises = sift_agg_elem_null_cast_raises(st->el, c)};
+		}
 	}
 	for (int m = 0; m < u->nmaps; m++)
 		ps.group[ps.ngroups++] = (SiftF2PullGroup) {.leaf = u->map[m].group,.nchild = 2,.child = {{.leaf = u->map[m].key,.type = SVEC_STRVIEW}, {.leaf = u->map[m].value,.type = SVEC_F64}}};
@@ -264,13 +269,33 @@ restrict_where(UnRun *u, const SiftF2ExtBatch *b)
 static void
 elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 {
-	for (int c = 0; c < u->st[s].nchild; c++)
-		if (es->child_type[c] == SVEC_DICT32 && es->child_dict[c] != NULL)
-			ev[c] = (SiftVec) {.type = SVEC_DICT32,.data = unconstify(void *, es->child_data[c]),
-				.valid = unconstify(uint64 *, es->child_valid[c]),.len = (uint16) Min(es->n_elems, UINT16_MAX),
-				.all_valid = false,.dict = es->child_dict[c]};
+	const int	ord_slot = sift_agg_elem_ord_slot(u->st[s].el);
+
+	for (int pc = 0; pc < u->st[s].nchild; pc++)
+	{
+		const int	c = u->st[s].child_slot[pc];
+
+		if (es->child_type[pc] == SVEC_DICT32 && es->child_dict[pc] != NULL)
+			ev[c] = (SiftVec) {.type = SVEC_DICT32,.data = unconstify(void *, es->child_data[pc]),
+				.valid = unconstify(uint64 *, es->child_valid[pc]),.len = (uint16) Min(es->n_elems, UINT16_MAX),
+				.all_valid = false,.dict = es->child_dict[pc]};
 		else
-			ev[c] = sift_agg_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[c], es->child_valid[c], es->n_elems, u->bcx);
+			ev[c] = sift_agg_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[pc], es->child_valid[pc], es->n_elems, u->bcx);
+	}
+	if (ord_slot >= 0)
+	{
+		int64	   *ord = MemoryContextAllocAligned(u->bcx, Max((Size) es->n_elems, 1) * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		uint64	   *valid = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
+		const SiftArrayLayout *lay = &es->layout;
+
+		for (uint32 p = 0; p < lay->n_parents; p++)
+			for (uint32 e = lay->offsets[p]; e < lay->offsets[p + 1]; e++)
+			{
+				ord[e] = (int64) (e - lay->offsets[p] + 1);
+				valid[e >> 6] |= UINT64CONST(1) << (e & 63);
+			}
+		ev[ord_slot] = (SiftVec) {.type = SVEC_I64,.data = ord,.valid = valid,.len = (uint16) Min(es->n_elems, UINT16_MAX),.all_valid = false,.dense = true};
+	}
 }
 
 /*
@@ -452,7 +477,8 @@ par_plain(const UnRun *u)
 {
 	const SiftAggElemFn fn = u->x->elem.fn;
 
-	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET && fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT) ||
+	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET && fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT && fn != SAGG_E_OBJECT_KEYS) ||
+		sift_agg_elem_ord_slot(&u->x->elem) >= 0 ||
 		u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->scope_weights != NULL ||
 		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
 		return false;
@@ -674,12 +700,17 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 	const SiftAggXElem *el = sift_agg_ext_stream(u->x, s);
 
 	st->el = el;
-	st->nchild = el->ncols;
+	st->nchild = 0;
 	for (int c = 0; c < el->ncols; c++)
 	{
-		st->ctype[c] = (s == 0 && c == 0 && (el->fn == SAGG_E_EACH || el->fn == SAGG_E_EACH_TEXT))
+		st->etype[c] = c == sift_agg_elem_ord_slot(el) ? SVEC_I64 :
+			el->col_type[c] == NUMERICOID ? SVEC_DATUM : vec_type(sift_agg_class(el->col_type[c]));
+		if (el->col_leaf[c] == SIFT_AGG_ORD_LEAF)
+			continue;
+		st->child_slot[st->nchild] = c;
+		st->ctype[st->nchild] = (s == 0 && c == 0 && (el->fn == SAGG_E_EACH || el->fn == SAGG_E_EACH_TEXT || el->fn == SAGG_E_OBJECT_KEYS))
 			? SVEC_DICT32 : vec_type(sift_agg_class(sift_agg_elem_read_type(el, c)));
-		st->etype[c] = el->col_type[c] == NUMERICOID ? SVEC_DATUM : vec_type(sift_agg_class(el->col_type[c]));
+		st->nchild++;
 	}
 	st->heap_att = heap_att;
 	if (el->fn == SAGG_E_UNNEST)

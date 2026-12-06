@@ -57,9 +57,10 @@ sift_agg_table_elems_seed(const AggPlan *p, SiftAggXElem *e, const SiftAggElemRt
 		case SAGG_E_RECORDSET:
 			return seed_declared(e, rte, names);
 		case SAGG_E_ELEMS_TEXT:
+		case SAGG_E_OBJECT_KEYS:
 			e->col_type[0] = TEXTOID;
 			e->ncols = 1;
-			*names = list_make1(makeString(pstrdup("value")));
+			*names = list_make1(makeString(pstrdup(rte->fn == SAGG_E_OBJECT_KEYS ? "jsonb_object_keys" : "value")));
 			return true;
 		case SAGG_E_MEMBERS:
 		case SAGG_E_PATH:

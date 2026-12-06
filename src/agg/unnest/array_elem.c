@@ -93,6 +93,8 @@ sift_agg_elem_fn_oid(SiftAggElemFn fn)
 			return F_JSONB_EACH_TEXT;
 		case SAGG_E_ELEMS_TEXT:
 			return F_JSONB_ARRAY_ELEMENTS_TEXT;
+		case SAGG_E_OBJECT_KEYS:
+			return F_JSONB_OBJECT_KEYS;
 		default:
 			return F_JSONB_TO_RECORDSET;
 	}

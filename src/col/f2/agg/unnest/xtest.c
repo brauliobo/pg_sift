@@ -191,7 +191,7 @@ parse_elem_cmp(const Node *q, const UnStream *st, MemoryContext cx, bool allow_k
 	if (!IsA(v, Var) || v->varno != INDEX_VAR || !IsA(c, Const) || c->constisnull)
 		return false;
 	col = v->varattno - SIFT_AGG_ELEM_VATT;
-	if (col < 0 || col >= st->nchild || (!allow_kind && st->el->col_kind[col]))
+	if (col < 0 || col >= st->el->ncols || (!allow_kind && st->el->col_kind[col]))
 		return false;
 	fid = get_opcode(o->opno);
 	if (fid == F_TEXTEQ || fid == F_TEXTNE)
@@ -249,7 +249,7 @@ parse_jnull_kind(const Node *q, const UnStream *st, int *kcol)
 	if (!IsA(v, Var) || v->varno != INDEX_VAR || !IsA(c, Const) || c->constisnull || c->consttype != INT8OID)
 		return false;
 	col = v->varattno - SIFT_AGG_ELEM_VATT;
-	if (col < 0 || col >= st->nchild || !st->el->col_kind[col] || st->etype[col] != SVEC_I64)
+	if (col < 0 || col >= st->el->ncols || !st->el->col_kind[col] || st->etype[col] != SVEC_I64)
 		return false;
 	if (DatumGetInt64(c->constvalue) != SIFT_ELEM_KIND_JNULL)
 		return false;
@@ -373,11 +373,12 @@ sift_f2_unnest_xtest_open(UnRun *u)
 				if (!pt->conj[j].is_text || promoted[it->stream][c])
 					continue;
 				promoted[it->stream][c] = true;
-				if (st->ctype[c] == SVEC_STRVIEW && st->el->col_leaf[c] >= 0)
-				{
-					st->ctype[c] = SVEC_DICT32;
-					u->ps.group[it->stream].child[c].type = SVEC_DICT32;
-				}
+				for (int pc = 0; pc < st->nchild; pc++)
+					if (st->child_slot[pc] == c && st->ctype[pc] == SVEC_STRVIEW && st->el->col_leaf[c] >= 0)
+					{
+						st->ctype[pc] = SVEC_DICT32;
+						u->ps.group[it->stream].child[pc].type = SVEC_DICT32;
+					}
 			}
 		}
 	}
