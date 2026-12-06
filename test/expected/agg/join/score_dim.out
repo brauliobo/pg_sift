@@ -1,4 +1,4 @@
--- A table whose rows sift.score() reads, joined as the dimension of an aggregate scan, keeps the scan that scores them: a read of the whole table replaces only an index path.
+-- A table whose rows sift.score() reads keeps the scan that scores them: no index path of a dimension replaces it, and no aggregate scan of another table takes the join.
 SET client_min_messages = warning;
 CREATE TABLE sd_entities (id int PRIMARY KEY, grp int);
 INSERT INTO sd_entities SELECT i, i % 12 FROM generate_series(1, 60) i;
@@ -21,3 +21,74 @@ SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_events f JOIN sd_entiti
 (7 rows)
 
 DROP TABLE sd_events, sd_entities;
+-- 50k rows of a sift_col without a primary key: the aggregate scan of its index would take the join, with the scored table as its lookup dimension
+CREATE TABLE sd_big_ent2 (id int, grp int);
+INSERT INTO sd_big_ent2 SELECT i, i % 12 FROM generate_series(1, 50000) i;
+CREATE INDEX ON sd_big_ent2 USING sift_col (id, grp);
+CREATE TABLE sd_big_ev (id int, dim_id int, kind text, body text) USING sift_table;
+INSERT INTO sd_big_ev SELECT i, 1 + i % 60, 'k' || i % 7, 'word' || i % 8 || ' common text' FROM generate_series(1, 300) i;
+CREATE INDEX ON sd_big_ev USING sift (body);
+CREATE INDEX sd_big_ev_dim_id_idx ON sd_big_ev (dim_id);
+VACUUM ANALYZE sd_big_ev, sd_big_ent2;
+-- the rows with and without sift.enable_agg are the same, and the plan reads sd_big_ev by a scan of sift's that scores its rows
+CREATE FUNCTION same(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE d bigint; n bigint;
+BEGIN
+	SET sift.enable_agg = off;
+	EXECUTE format('CREATE TEMP TABLE r_off AS %s', q);
+	RESET sift.enable_agg;
+	EXECUTE format('CREATE TEMP TABLE r_on AS %s', q);
+	SELECT count(*) INTO d FROM ((TABLE r_on EXCEPT TABLE r_off) UNION ALL (TABLE r_off EXCEPT TABLE r_on)) x;
+	SELECT count(*) INTO n FROM r_off;
+	DROP TABLE r_on, r_off;
+	RETURN d = 0 AND n > 0;
+END $$;
+CREATE FUNCTION scored(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; bm25 bool := false; other bool := false;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		bm25 := bm25 OR l ~ 'Sift BM25 .* on sd_big_ev f';
+		other := other OR (l ~ '(on|using) sd_big_ev' AND l !~ 'Sift BM25');
+	END LOOP;
+	RETURN bm25 AND NOT other;
+END $$;
+SELECT q, same(q), scored(q) FROM (VALUES
+	('SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id GROUP BY f.kind'),
+	('SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE f.body @@> ''word1'' GROUP BY f.kind'),
+	('SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE s.id IN (1, 2, 3) GROUP BY f.kind'),
+	('SELECT s.grp, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id GROUP BY s.grp')
+) t(q);
+                                                                        q                                                                         | same | scored 
+--------------------------------------------------------------------------------------------------------------------------------------------------+------+--------
+ SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id GROUP BY f.kind                          | t    | t
+ SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE f.body @@> 'word1' GROUP BY f.kind | t    | t
+ SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE s.id IN (1, 2, 3) GROUP BY f.kind  | t    | t
+ SELECT s.grp, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id GROUP BY s.grp                            | t    | t
+(4 rows)
+
+SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE f.body @@> 'word1' GROUP BY f.kind ORDER BY 1;
+ kind | count |   max    
+------+-------+----------
+ k0   |     5 | 2.056452
+ k1   |     6 | 2.056452
+ k2   |     6 | 2.056452
+ k3   |     6 | 2.056452
+ k4   |     5 | 2.056452
+ k5   |     5 | 2.056452
+ k6   |     5 | 2.056452
+(7 rows)
+
+SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE s.id IN (1, 2, 3) GROUP BY f.kind ORDER BY 1;
+ kind | count | max 
+------+-------+-----
+ k0   |     1 |   0
+ k1   |     2 |   0
+ k2   |     3 |   0
+ k3   |     2 |   0
+ k4   |     2 |   0
+ k5   |     2 |   0
+ k6   |     3 |   0
+(7 rows)
+
+DROP FUNCTION same(text), scored(text);
+DROP TABLE sd_big_ev, sd_big_ent2;

@@ -284,13 +284,20 @@ whole_read(PlannerInfo *root, RelOptInfo *dim, Path *best)
 	return compare_path_costs(seq, best, TOTAL_COST) < 0 ? seq : best;
 }
 
+/* a plan of the dimension no index read replaces: a scan of sift's own, which answers a text query or scores the rows for sift.score() */
+static bool
+replaceable(const Path *p)
+{
+	return !IsA(p, CustomPath);
+}
+
 Path *
 sift_agg_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
 {
 	Path	   *best = whole_read(root, dim, cheapest_serial(dim, dim->cheapest_total_path));
 	List	   *conds = NIL;
 
-	if (dim->reloptkind != RELOPT_BASEREL || dim->indexlist == NIL || planner_rt_fetch(dim->relid, root)->rtekind != RTE_RELATION ||
+	if (!replaceable(best) || dim->reloptkind != RELOPT_BASEREL || dim->indexlist == NIL || planner_rt_fetch(dim->relid, root)->rtekind != RTE_RELATION ||
 		(mode != SAGG_J_INNER_EQUI && mode != SAGG_J_LEFT_EQUI && mode != SAGG_J_SEMI_EQUI && mode != SAGG_J_ANTI_EQUI))
 		return best;
 
@@ -488,7 +495,7 @@ sift_agg_dim_keys_join(PlannerInfo *root, SiftAggJoinShape *sh)
 	for (int d = 0; d < sh->nd; d++)
 	{
 		SiftAggJoinDim *jd = &sh->dim[d];
-		const int	e = keyed_dim(sh, jd) && jd->path->parent == jd->rel && jd->rel->indexlist != NIL ? keys_source(sh, d) : -1;
+		const int	e = keyed_dim(sh, jd) && jd->path->parent == jd->rel && replaceable(jd->path) && jd->rel->indexlist != NIL ? keys_source(sh, d) : -1;
 
 		if (e >= 0)
 			jd->path = keys_of_path(root, jd->rel, jd->key[0], sh->dim[e].rel, sh->dim[e].key[0], jd->path);
