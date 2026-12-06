@@ -558,36 +558,52 @@ sift_agg_scope_member_equality(const EquivalenceClass *ec, Oid type)
 
 /*
  * s.member = f.fk by the member equality, and nothing else joins the two: the equivalence class of the two columns has no other member, but for a route, whose join runs as written (other
- * relations of the lookup hold the member too)
+ * relations of the lookup hold the member too); no other equivalence class equates a column of pairs with one of fact
  */
 static bool
 joined_by_member(const ScopePlan *p, AttrNumber fk)
 {
+	const Relids allowed = p->folded != 0 ? bms_add_member(bms_copy(p->pairs->relids), p->folded) : p->pairs->relids;
+	bool		found = false;
+
 	foreach_node(EquivalenceClass, ec, p->root->eq_classes)
 	{
 		List	   *members = sift_ec_parent_members(ec);
-		bool		has_fact = false;
+		bool		has_fact = false,
+					is_vars = true;
 		Oid			pairs = InvalidOid;
 		int			folded = 0;
 
 		foreach_node(EquivalenceMember, em, members)
 			folded += p->folded != 0 && bms_is_member(p->folded, em->em_relids);
-		if (ec->ec_has_const || ec->ec_has_volatile || (!p->route && list_length(members) - folded != 2))
-			continue;
-		foreach_node(EquivalenceMember, em, members)
+		if (!ec->ec_has_const && !ec->ec_has_volatile && (p->route || list_length(members) - folded == 2))
 		{
-			const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+			foreach_node(EquivalenceMember, em, members)
+			{
+				const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
 
-			if (!IsA(v, Var))
-				break;
-			has_fact |= v->varno == p->fact->relid && v->varattno == fk;
-			if (sift_agg_scope_pairs_attno(p, v) == p->leg.member)
-				pairs = v->vartype;
+				if (!IsA(v, Var))
+				{
+					is_vars = false;
+					break;
+				}
+				has_fact |= v->varno == p->fact->relid && v->varattno == fk;
+				if (sift_agg_scope_pairs_attno(p, v) == p->leg.member)
+					pairs = v->vartype;
+			}
+			if (is_vars && has_fact && OidIsValid(pairs) && sift_agg_scope_member_equality(ec, pairs))
+			{
+				found = true;
+				continue;
+			}
 		}
-		if (has_fact && OidIsValid(pairs) && sift_agg_scope_member_equality(ec, pairs))
-			return true;
+		if (!p->route && !(ec->ec_has_const && !ec->ec_broken) &&
+			bms_overlap(ec->ec_relids, p->pairs->relids) &&
+			(bms_overlap(ec->ec_relids, p->fact->relids) ||
+			 (p->key_path == NULL && !bms_is_subset(ec->ec_relids, allowed))))
+			return false;
 	}
-	return false;
+	return found;
 }
 
 bool
@@ -695,12 +711,14 @@ ec_column(const EquivalenceClass *ec, Index rel)
 	return att;
 }
 
-/* b is the table of a read by conditions that include each of a's, and each class that equates a column of a holds the same column of b */
+/* b is the table of a read by conditions that include each of a's, and each class that equates a column of a holds the same column of b whose value cannot be NULL */
 static bool
 covers(PlannerInfo *root, const RelOptInfo *a, const RelOptInfo *b)
 {
 	if (b->reloptkind != RELOPT_BASEREL || !sift_agg_plain_table(planner_rt_fetch(b->relid, root)) ||
 		planner_rt_fetch(a->relid, root)->relid != planner_rt_fetch(b->relid, root)->relid)
+		return false;
+	if (contain_volatile_functions((Node *) a->baserestrictinfo))
 		return false;
 	foreach_node(RestrictInfo, ri, a->baserestrictinfo)
 	{
@@ -714,8 +732,19 @@ covers(PlannerInfo *root, const RelOptInfo *a, const RelOptInfo *b)
 			return false;
 	}
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
-		if (bms_is_member(a->relid, ec->ec_relids) && (ec->ec_has_volatile || ec_column(ec, a->relid) == 0 || ec_column(ec, a->relid) != ec_column(ec, b->relid)))
+	{
+		AttrNumber	acol,
+					bcol;
+
+		if (!bms_is_member(a->relid, ec->ec_relids))
+			continue;
+		acol = ec_column(ec, a->relid);
+		bcol = ec_column(ec, b->relid);
+		if (ec->ec_broken || ec->ec_has_volatile || acol <= 0 || acol != bcol)
 			return false;
+		if (!bms_is_member(bcol, b->notnullattnums))
+			return false;
+	}
 	return true;
 }
 

@@ -838,6 +838,8 @@ check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *drel, RelOptInfo 
 		drel->cheapest_total_path == NULL || drel->rows > SIFT_SCOPE_DIM_JOIN_PLAN_ROWS ||
 		!agg_rel_security_ok(root, drel) || !sift_agg_scope_check_dim_output_usage(root, drel->relid, out, extra, used_out))
 		return false;
+	if (agg_rinfos_may_raise(drel->baserestrictinfo))
+		return false;
 	foreach_node(RestrictInfo, ri, drel->baserestrictinfo)
 		if (contain_volatile_functions((Node *) ri->clause) || contain_subplans((Node *) ri->clause))
 			return false;
