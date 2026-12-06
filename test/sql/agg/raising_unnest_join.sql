@@ -18,7 +18,7 @@ FROM generate_series(1, 3000) i;
 -- rows whose main holds no number: one no dimension matches (and no tag), one a dimension matches, one with no tag
 INSERT INTO facts VALUES (90001, 999, '{"main": "bad", "side": 1}', '[{"kind": "x"}, {"kind": "w"}]', ARRAY[70, 71]),
   (90002, 5, '{"main": "bad", "side": 1}', '[{"kind": "x"}]', ARRAY[1, 70]),
-  (90003, 999, '{"main": "bad", "side": 1}', '[]', '{}');
+  (90003, 999, '{"main": "bad", "side": 1}', '[]', '{}'), (90006, 99999, '{"main": 1, "side": 1}', '[]', '{}');
 CREATE INDEX facts_col ON facts USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
 VACUUM (FREEZE, ANALYZE) facts, dims;
 
@@ -69,6 +69,57 @@ ANALYZE empty_dims;
 DELETE FROM empty_dims;
 SELECT * FROM check_query('FULL JOIN of an emptied dimension, raising equality', $q$
  SELECT d.kind, count(*) FROM facts f FULL JOIN empty_dims d ON d.score = 100.0 / (f.id - 2) GROUP BY 1 $q$);
+
+-- A cheaper condition that is false drops the pair before the cast that raises is tested
+SELECT * FROM check_query('LEFT JOIN, cheaper condition before the cast', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 100 GROUP BY 1, 2 $q$);
+SELECT * FROM check_query('FULL JOIN, cheaper condition before the cast', $q$
+ SELECT d.kind, count(*), count(f.id) FROM facts f FULL JOIN dims d ON d.id = f.dim_id AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8 GROUP BY 1 $q$);
+SELECT * FROM check_query('lateral FULL JOIN, cheaper condition before the cast', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+ FULL JOIN dims d ON d.id = f.dim_id AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8 GROUP BY 1, 2 $q$);
+SELECT * FROM check_query('lateral FULL JOIN, ON-only cast, matched row', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+ FULL JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8 GROUP BY 1, 2 $q$);
+SELECT * FROM check_query('WHERE, cheaper condition before the cast', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+ WHERE (f.id = 90002 OR f.id < 100) AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8 GROUP BY 1, 2 $q$);
+SELECT * FROM check_query('EXISTS, cheaper condition before the cast', $q$
+ SELECT count(*) AS n, count(d.kind) AS nd FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8
+ WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' IN ('x', 'w')) AND (f.id = 90002 OR f.id < 72) $q$);
+SELECT * FROM check_query('FILTER EXISTS, cheaper condition before the cast', $q$
+ SELECT d.kind, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x')) AS n
+ FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8 WHERE f.id = 90002 OR f.id < 72 GROUP BY 1 $q$);
+
+-- An equality PostgreSQL merges by (no hash) is computed for every row of the sorted side, even of an empty table
+CREATE TABLE empty_dims_mj (id int, kind text, m money, ts timestamp);
+INSERT INTO empty_dims_mj SELECT g, 'k', g, timestamp '2020-01-01' + g * interval '1 day' FROM generate_series(1, 5000) g;
+ANALYZE empty_dims_mj;
+DELETE FROM empty_dims_mj;
+SELECT * FROM check_query('FULL JOIN of an emptied dimension, raising money equality', $q$
+ SELECT d.kind, count(*) FROM facts f FULL JOIN empty_dims_mj d ON d.m = (100 / (f.id - 2))::numeric::money GROUP BY 1 $q$);
+SELECT * FROM check_query('JOIN of an emptied dimension, raising timestamp = date', $q$
+ SELECT d.kind, count(*) FROM facts f JOIN empty_dims_mj d ON d.ts = (date '2020-01-01' + (100 / (f.id - 2))) GROUP BY 1 $q$);
+SELECT * FROM check_query('FULL JOIN of an emptied dimension, raising timestamp = date', $q$
+ SELECT d.kind, count(*) FROM facts f FULL JOIN empty_dims_mj d ON d.ts = (date '2020-01-01' + (100 / (f.id - 2))) GROUP BY 1 $q$);
+
+-- A comparison of an indexed column of the dimension may be its Index Cond, tested for every fact row before any other condition or key
+CREATE TABLE dims_idx (id int, kind text, score float8);
+INSERT INTO dims_idx SELECT g, 'k' || g % 3, g % 997 + 1 FROM generate_series(1, 20000) g;
+CREATE INDEX ON dims_idx (score);
+CREATE TABLE dims_big (id int, kind text, score float8);
+INSERT INTO dims_big SELECT g, 'k' || g % 3, g % 9 + 1 FROM generate_series(1, 20000) g;
+CREATE INDEX ON dims_big (id, score);
+ANALYZE dims_idx, dims_big;
+SELECT * FROM check_query('JOIN, raising comparison of an indexed column', $q$
+ SELECT d.kind, count(*) FROM facts f JOIN dims_idx d ON d.score < 100.0 / (f.id - 2) AND d.score > f.id + 100 GROUP BY 1 $q$);
+SELECT * FROM check_query('LEFT JOIN, raising comparison of an indexed column', $q$
+ SELECT d.kind, count(*) FROM facts f LEFT JOIN dims_idx d ON d.score < 100.0 / (f.id - 2) AND d.score > f.id + 100 GROUP BY 1 $q$);
+SELECT * FROM check_query('JOIN, raising comparison of the second column of an index', $q$
+ SELECT d.kind, count(*) FROM facts f JOIN dims_big d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 90006) WHERE f.id < 100 OR f.dim_id = 99999 GROUP BY 1 $q$);
+SELECT * FROM check_query('LEFT JOIN, raising comparison of the second column of an index', $q$
+ SELECT d.kind, count(*) FROM facts f LEFT JOIN dims_big d ON d.id = f.dim_id AND d.score < 100.0 / (f.id - 90006) WHERE f.id < 100 OR f.dim_id = 99999 GROUP BY 1 $q$);
 
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;

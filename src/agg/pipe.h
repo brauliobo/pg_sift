@@ -25,20 +25,21 @@ typedef struct SiftAggPipeBatch SiftAggPipeBatch;
 
 typedef struct SiftAggKeyExpr SiftAggKeyExpr;
 
-/* SiftAggPipeGate.conds: the groups read the value that raised */
-#define SIFT_AGG_RAISE_GROUPS	(UINT32_C(1) << 31)
-
 /* How the pairs of one row the pipe runs apart reach the groups (sift_agg_pipe_gated): a row whose value raised, or the pair of a member whose cast raised */
 typedef struct SiftAggPipeGate
 {
 	SiftAggBatchFn reach;		/* where the pairs that reach the groups go instead of the pipe's sink (NULL: the sink) */
 	void	   *reach_arg;
-	bool		raising;		/* reach raises the row's error: a pair that reaches a condition of conds calls it, and the expressions of the joined rows are not computed */
-	uint32		conds;			/* the conditions that read the value: bit 0 those of the join, bit d + 1 the ON clause of dimension d, and SIFT_AGG_RAISE_GROUPS (else the groups drop the pairs) */
+	bool		raising;		/* reach raises the row's error: a pair that reaches a condition that reads the value calls it, and the expressions of the joined rows are not computed */
+	bool		raise_groups;	/* the groups read the value (else they drop the pairs) */
+	uint8		first[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [d + 1] the ON clause of dimension d: the place, from 1, of the first of them in the order they run that reads the value (0: none); a pair reaches it when it passes those before */
 	ErrorData  *late_row;		/* the data exception of the function of an EXISTS of the row: raised when the pair reaches the conditions of the join */
 	const bool *joined_off;		/* [njoined] the expressions of the joined rows that read a value the pairs do not hold: NULL for them (NULL: none) */
 	const bool *derive_on;		/* the derivations of the caller computed for the pairs (agg/unnest/pairs.h; NULL: all) */
 } SiftAggPipeGate;
+
+/* A pair of a raising row the gate runs may reach the value: a condition of the join or the groups read it */
+extern bool sift_agg_gate_reads(const SiftAggPipeGate *g);
 
 /* An expression of the columns of the pairs (SiftAggExt.rcol): a key a dimension is probed by, or an expression of the joined rows; ps: the node, when it runs a sub-plan */
 extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);

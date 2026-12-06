@@ -442,11 +442,23 @@ mark_kept(SiftAggPipe *p, int d, const SiftAggPipeBatch *nb, const uint32 *dim_r
 	sift_agg_lookup_mark(p->dim[d], p->match, m);
 }
 
-/* the pairs of b reach the conditions d (SIFT_AGG_RESID_JOIN: of the join) that read the value the row being run raised: PostgreSQL evaluates them on the pairs, so the row raises there */
+/*
+ * the pairs of b reach the conditions d (SIFT_AGG_RESID_JOIN: of the join) that read the value the row being run raised: PostgreSQL evaluates them in order on the pairs, so the row raises
+ * when a pair passes those before the first that reads it
+ */
 static void
-reach_raising(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
+reach_raising(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftVec *const *rv)
 {
-	if (p->gate->raising && b->bs->n_active > 0 && ((p->gate->conds >> (d + 1)) & 1))
+	SiftBatchSel *bs = b->bs;
+	SiftBatchSel reach;
+
+	if (!p->gate->raising || bs->n_active == 0 || p->gate->first[d + 1] == 0)
+		return;
+	memcpy(reach.mask, bs->mask, sizeof(reach.mask));
+	reach.n_raw = bs->n_raw;
+	sift_agg_resid_filter_head(p->resid, d, p->gate->first[d + 1] - 1, rv, &reach);
+	count_active(&reach);
+	if (reach.n_active > 0)
 		update_groups(p, b);
 }
 
@@ -490,7 +502,7 @@ expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 		nb = pairs_batch(p, d, b, idx, p->dim_row, m);
 		for (int i = 0; i < p->spec->ext->nrcol; i++)
 			rv[i] = &nb->vec[p->rslot[i]];
-		reach_raising(p, d, nb);
+		reach_raising(p, d, nb, rv);
 		sift_agg_resid_filter(p->resid, d, rv, &nb->own);
 		count_active(&nb->own);
 		for (uint32 i = 0; i < m; i++)
@@ -521,7 +533,7 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 
 		for (int i = 0; i < p->spec->ext->nrcol; i++)
 			rv[i] = &b->vec[p->rslot[i]];
-		reach_raising(p, SIFT_AGG_RESID_JOIN, b);
+		reach_raising(p, SIFT_AGG_RESID_JOIN, b, rv);
 		sift_agg_resid_filter(p->resid, SIFT_AGG_RESID_JOIN, rv, bs);
 		count_active(bs);
 	}
@@ -578,7 +590,7 @@ reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 		else
 			b->vec[s] = *key_expr_vec(p, p->joined[j], b);
 	}
-	if (!p->gate->raising || (p->gate->conds & SIFT_AGG_RAISE_GROUPS))
+	if (!p->gate->raising || p->gate->raise_groups)
 		update_groups(p, b);
 }
 
@@ -661,6 +673,16 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 		series_stage(p, b);
 	else
 		stage(p, 0, b);
+}
+
+bool
+sift_agg_gate_reads(const SiftAggPipeGate *g)
+{
+	bool		reads = g->raise_groups;
+
+	for (int i = 0; i <= SIFT_STAR_MAX_DIMS; i++)
+		reads |= g->first[i] != 0;
+	return reads;
 }
 
 void

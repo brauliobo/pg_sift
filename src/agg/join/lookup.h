@@ -51,6 +51,8 @@ extern void sift_agg_resid_free(SiftAggResid *r);
 extern bool sift_agg_resid_has(const SiftAggResid *r, int dim);
 /* cols[i] is the vector of x->rcol[i], read only for the columns the conditions name; clears the rows of bs the conditions do not keep (NULL is not true) */
 extern void sift_agg_resid_filter(SiftAggResid *r, int dim, const SiftVec *const *cols, SiftBatchSel *bs);
+/* The same with only the first n conditions of that kind, in the order they run (n 0: all rows pass) */
+extern void sift_agg_resid_filter_head(SiftAggResid *r, int dim, int n, const SiftVec *const *cols, SiftBatchSel *bs);
 
 /* The Lookup line of EXPLAIN ANALYZE: the rows the plans of the dimensions (dims, their PlanStates) read and passed on, and the index scans they ran */
 extern void sift_agg_explain_lookup_reads(List *dims, ExplainState *es);
