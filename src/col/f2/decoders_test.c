@@ -21,6 +21,7 @@
 #include "col/granule/int.h"
 #include "core/catname.h"
 #include "core/f2/bulk_io.h"
+#include "core/subxact.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/blob.h"
 #include "table/f2/row/pack.h"
@@ -44,36 +45,32 @@ typedef struct Case
 	bool		check;
 } Case;
 
+typedef struct OutcomeCtx
+{
+	void		(*fn) (Case *);
+	Case	   *c;
+} OutcomeCtx;
+
+static void
+outcome_cb(void *arg)
+{
+	OutcomeCtx *ctx = arg;
+
+	ctx->fn(ctx->c);
+}
+
 static text *
 outcome(void (*fn) (Case *), Case *c)
 {
-	MemoryContext old = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
+	OutcomeCtx	ctx = {fn, c};
+	ErrorData  *e = sift_run_in_subxact(outcome_cb, &ctx, NULL, NULL, SIFT_SUBXACT_ROLLBACK);
 	char	   *res = "ok";
 
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(old);
-	SIFT_PG_TRY_QUIET();
+	if (e != NULL)
 	{
-		fn(c);
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(old);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
 		res = psprintf("%s %s", unpack_sql_state(e->sqlerrcode), e->message);
 		FreeErrorData(e);
 	}
-	SIFT_PG_END_TRY_QUIET();
 	return cstring_to_text(res);
 }
 

@@ -10,6 +10,7 @@
 #include "col/f2/rel_ops.h"
 #include "col/f2/f2.h"
 #include "col/f2/meta.h"
+#include "core/dispatch.h"
 #include "core/limits.h"
 #include "core/sift.h"
 
@@ -115,10 +116,11 @@ schema_hash_defer(Relation index, uint32 hash)
 
 	if (!hooked)
 	{
-		RegisterXactCallback(pending_hashes_xact, NULL);
-		RegisterSubXactCallback(pending_hashes_subxact, NULL);
+		sift_xact_callback(pending_hashes_xact, NULL);
+		sift_subxact_callback(pending_hashes_subxact, NULL);
 		hooked = true;
 	}
+	sift_xact_touch();
 	*p = (PendingHash) {RelationGetRelid(index), hash, GetCurrentSubTransactionId(), InvalidSubTransactionId};
 	pending_hashes = lcons(p, pending_hashes);
 	MemoryContextSwitchTo(old);

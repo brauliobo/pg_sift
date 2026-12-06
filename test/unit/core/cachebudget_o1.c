@@ -14,6 +14,7 @@
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
 #include "test/common/bench.h"
+#include "test/common/pgshim.h"
 
 /* Real tree-structured MemoryContext shim that tracks recursive walks on cache_root. */
 typedef struct FakeCtx
@@ -626,6 +627,44 @@ test_destroy_hash_resyncs_survivor(void)
 	sift_cache_delete_context(entry);
 }
 
+#ifndef USE_ASSERT_CHECKING
+static void
+register_dummy_cb(void *arg)
+{
+	(void) arg;
+	sift_cache_register(&dummy_kind);
+}
+#endif
+
+static void
+test_register_many_kinds(void)
+{
+	static SiftCacheKind extra[SIFT_CACHE_MAX_KINDS];
+	int			before = nkinds;
+	int			fill = SIFT_CACHE_MAX_KINDS - before;
+	uint64		evicted = 0;
+
+	SIFT_CHECKF(SIFT_CACHE_MAX_KINDS >= 128, "expected SIFT_CACHE_MAX_KINDS >= 128, got %d", SIFT_CACHE_MAX_KINDS);
+	for (int i = 0; i < fill; i++)
+	{
+		extra[i] = (SiftCacheKind) {"extra", dummy_oldest, dummy_evict_one, dummy_evict_all};
+		sift_cache_register(&extra[i]);
+	}
+	SIFT_CHECKF(nkinds == SIFT_CACHE_MAX_KINDS && nkinds > 48, "at_limit: expected %d registered kinds, got %d", SIFT_CACHE_MAX_KINDS, nkinds);
+	for (int i = 0; i < nkinds; i++)
+		SIFT_CHECK(sift_cache_kind_at(i, &evicted) != NULL);
+	SIFT_CHECK(sift_cache_kind_at(nkinds, &evicted) == NULL);
+#ifndef USE_ASSERT_CHECKING
+	{
+		bool		ok = pgshim_try(register_dummy_cb, NULL);
+
+		SIFT_CHECKF(!ok, "over_limit: expected sift_cache_register past %d to fail", SIFT_CACHE_MAX_KINDS);
+		SIFT_CHECK(nkinds == SIFT_CACHE_MAX_KINDS);
+	}
+#endif
+	sift_cache_discard_all();
+}
+
 int
 main(void)
 {
@@ -637,5 +676,6 @@ main(void)
 	test_container_overflow_past_cap();
 	test_failed_adopt_leaves_context();
 	test_auto_cap_and_explicit_override();
+	test_register_many_kinds();
 	return sift_check_summary();
 }

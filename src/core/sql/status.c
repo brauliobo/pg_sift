@@ -35,6 +35,7 @@
 #include "core/memtrack.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/inspect_ops.h"
+#include "core/subxact.h"
 #include "table/dispatch.h"
 
 PG_FUNCTION_INFO_V1(sift_status);
@@ -234,45 +235,38 @@ row_unreadable(StatusRow *row, const Candidate *c, const char *message)
 	put_text(row, ST_FORMAT_NOTE, psprintf("unreadable: %s", message));
 }
 
+typedef struct StatusSubCtx
+{
+	const Candidate *c;
+	StatusRow  *row;
+	bool		emit;
+} StatusSubCtx;
+
+static void
+status_one_cb(void *arg)
+{
+	StatusSubCtx *ctx = arg;
+
+	ctx->emit = status_one(ctx->c, ctx->row);
+}
+
 /* One relation in a subtransaction of its own: an error rolls back what it took and is the row; a cancel goes on */
 static bool
 status_guarded(const Candidate *c, StatusRow *row, MemoryContext scratch)
 {
 	MemoryContext oldcontext = CurrentMemoryContext;
-	ResourceOwner oldowner = CurrentResourceOwner;
-	volatile bool emit = false;
+	StatusSubCtx ctx = {.c = c,.row = row};
+	ErrorData  *edata = sift_run_in_subxact(status_one_cb, &ctx, scratch, oldcontext, 0);
 
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(scratch);
-	SIFT_PG_TRY_QUIET();
+	if (edata != NULL)
 	{
-		emit = status_one(c, row);
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(oldcontext);
-		CurrentResourceOwner = oldowner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *edata;
-
-		MemoryContextSwitchTo(oldcontext);
-		edata = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
 		MemoryContextSwitchTo(scratch);
-		CurrentResourceOwner = oldowner;
-		if (edata->sqlerrcode == ERRCODE_QUERY_CANCELED)
-		{
-			MemoryContextSwitchTo(oldcontext);
-			ReThrowError(edata);
-		}
 		row_unreadable(row, c, edata->message);
 		MemoryContextSwitchTo(oldcontext);
 		FreeErrorData(edata);
-		emit = true;
+		return true;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return emit;
+	return ctx.emit;
 }
 
 /* The relation as a candidate: an index of sift or sift_col, or a sift_table; NULL for any other */

@@ -26,6 +26,7 @@
 
 #include "agg/agg.h"
 
+#include "core/dispatch.h"
 #include "core/sift.h"
 #include "core/sql/sql.h"
 
@@ -214,8 +215,8 @@ sift_json_build_object(PG_FUNCTION_ARGS)
 
 	if (!jb_registered)
 	{
-		CacheRegisterSyscacheCallback(TYPEOID, jb_invalidate, (Datum) 0);
-		CacheRegisterSyscacheCallback(CASTSOURCETARGET, jb_invalidate, (Datum) 0);
+		sift_syscache_register(TYPEOID, jb_invalidate, (Datum) 0);
+		sift_syscache_register(CASTSOURCETARGET, jb_invalidate, (Datum) 0);
 		jb_registered = true;
 	}
 	if (c == NULL)

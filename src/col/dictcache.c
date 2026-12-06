@@ -24,6 +24,7 @@
 #include "col/f1/am.h"
 #include "col/dictshm/dictshm.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/hash.h"
 #include "core/ring.h"
 #include "core/limits.h"
@@ -404,7 +405,7 @@ cache_init(void)
 	{
 		cache_cx = sift_cache_create_context("sift cache dictionaries");
 		sift_cache_register(&dict_kind);
-		CacheRegisterSyscacheCallback(RELOID, relcache_changed, (Datum) 0);
+		sift_syscache_register(RELOID, relcache_changed, (Datum) 0);
 	}
 	ctl.hcxt = cache_cx;
 	cache = hash_create("sift column dictionaries", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);

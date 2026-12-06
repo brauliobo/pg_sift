@@ -14,6 +14,7 @@
 #include "col/f2/scope/int.h"
 #include "core/cache_slot.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/visibility/snapkey.h"
 
 #define PROBE_CACHE_SLOTS	1024
@@ -172,7 +173,7 @@ probe_cache_init(void)
 	if (!probe_registered)
 	{
 		sift_cache_register(&probe_cache_kind);
-		CacheRegisterSyscacheCallback(RELOID, probe_cache_inval, (Datum) 0);
+		sift_syscache_register(RELOID, probe_cache_inval, (Datum) 0);
 		probe_registered = true;
 	}
 }

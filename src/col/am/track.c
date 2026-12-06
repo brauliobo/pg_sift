@@ -15,6 +15,7 @@
 #include "utils/syscache.h"
 
 #include "col/am.h"
+#include "core/dispatch.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 
@@ -82,11 +83,12 @@ sift_col_track_entry(Oid trigger)
 
 	if (!hooked)
 	{
-		CacheRegisterSyscacheCallback(RELOID, served_inval, (Datum) 0);
-		RegisterXactCallback(served_end, NULL);
-		RegisterSubXactCallback(served_subxact, NULL);
+		sift_syscache_register(RELOID, served_inval, (Datum) 0);
+		sift_xact_callback(served_end, NULL);
+		sift_subxact_callback(served_subxact, NULL);
 		hooked = true;
 	}
+	sift_xact_touch();
 	if (served == NULL)
 	{
 		served_cx = AllocSetContextCreate(TopTransactionContext, "sift_col track cache", ALLOCSET_SMALL_SIZES);

@@ -36,6 +36,7 @@
 #include "col/dsmreg.h"
 #include "core/code_id.h"
 #include "core/shm/budget.h"
+#include "core/subxact.h"
 
 /* The directory. Its name, its size and the layout of everything below are fixed forever (a new layout is a new name): it is the one segment that two libraries of any age ask at the same size */
 #define DIR_NAME		"pg_sift_dsm_dir"
@@ -599,19 +600,40 @@ shortage(bool *failed, const char *name, const char *what, const char *guc, cons
 			 : errhint("Make room for dynamic shared memory (dynamic_shared_memory_type, the size of /dev/shm).")));
 }
 
+typedef struct DsmAttachCtx
+{
+	const char *name;
+	Size		size;
+	SiftDsmInit init;
+	const char *what;
+	bool		test_fail;
+	bool		first_size;
+	void	   *s;
+} DsmAttachCtx;
+
+static void
+dsm_attach_cb(void *arg)
+{
+	DsmAttachCtx *ctx = arg;
+
+	if (ctx->test_fail)
+		ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: test: the table of %s fails", ctx->what)));
+	if ((ctx->s = dsm_try(ctx->name, ctx->size, ctx->init, ctx->first_size)) == NULL)
+		ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: %s", why), why_hint ? errhint("%s", why_hint) : 0));
+}
+
 static void *
 dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, const char *what, const char *guc, bool test_fail, bool first_size)
 {
-	MemoryContext cx = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	void	   *volatile s = NULL;
+	DsmAttachCtx ctx = {.name = name,.size = size,.init = init,.what = what,.test_fail = test_fail,.first_size = first_size};
+	ErrorData  *e;
 
 	/* a subtransaction cannot start where there is no transaction or a parallel operation: sift_dsm_try catches the shortage itself, and the backend goes without the table for good, as after a failure below */
 	if (!IsTransactionState() || IsInParallelMode())
 	{
-		if ((s = dsm_try(name, size, init, first_size)) == NULL)
+		if ((ctx.s = dsm_try(name, size, init, first_size)) == NULL)
 			shortage(failed, name, what, guc, why, why_hint);
-		return s;
+		return ctx.s;
 	}
 	/* and one must not start under a write (sift_col_writing): its commit advances the command id under the statement; the next statement of the backend tries again */
 	if (sift_col_writing())
@@ -621,32 +643,14 @@ dsm_attach_table(const char *name, Size size, SiftDsmInit init, bool *failed, co
 #endif
 		return NULL;
 	}
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(cx);
-	SIFT_PG_TRY_QUIET();
+	e = sift_run_in_subxact(dsm_attach_cb, &ctx, NULL, NULL, 0);
+	if (e != NULL)
 	{
-		if (test_fail)
-			ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES), errmsg("sift: test: the table of %s fails", what)));
-		if ((s = dsm_try(name, size, init, first_size)) == NULL)
-			ereport(ERROR, (errcode(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), errmsg("sift: %s", why), why_hint ? errhint("%s", why_hint) : 0));
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e = CopyErrorData();
-
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-		s = NULL;
 		shortage(failed, name, what, guc, e->message, e->hint);
 		FreeErrorData(e);
+		return NULL;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return s;
+	return ctx.s;
 }
 
 void *

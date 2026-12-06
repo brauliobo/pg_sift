@@ -6,11 +6,10 @@
 
 #include "catalog/pg_am_d.h"
 #include "commands/defrem.h"
-#include "storage/sinval.h"
 #include "utils/lsyscache.h"
 
+#include "core/catmemo.h"
 #include "core/opclass.h"
-#include "core/ring.h"
 
 #define OPCLASS_MEMO_N 8
 
@@ -23,15 +22,17 @@ sift_default_btree_opclass(Oid type)
 		uint64		gen;
 		Oid			opclass;
 	}			memo[OPCLASS_MEMO_N];
-	static SiftRing next;
-	const uint64 gen = SharedInvalidMessageCounter;
+	static SiftCatMemo opclass_memo_ring;
+	const SiftCatMemoSnap snap = sift_catmemo_begin(&opclass_memo_ring);
 	Oid			opclass;
 
-	for (int i = 0; i < OPCLASS_MEMO_N; i++)
-		if (memo[i].type == type && memo[i].gen == gen)
-			return memo[i].opclass;
+	if (snap.keep)
+		for (int i = 0; i < OPCLASS_MEMO_N; i++)
+			if (memo[i].type == type && memo[i].gen == snap.gen)
+				return memo[i].opclass;
 	opclass = GetDefaultOpClass(type, BTREE_AM_OID);
-	memo[SIFT_RING_SLOT(next, OPCLASS_MEMO_N)] = (struct OpclassMemo) {type, gen, opclass};
+	if (sift_catmemo_valid(&opclass_memo_ring, snap))
+		memo[SIFT_CATMEMO_SLOT(opclass_memo_ring, OPCLASS_MEMO_N)] = (struct OpclassMemo) {type, snap.gen, opclass};
 	return opclass;
 }
 

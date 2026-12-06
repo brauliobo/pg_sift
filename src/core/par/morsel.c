@@ -181,7 +181,7 @@ enum
 };
 
 /* The items made by the leader and taken by the threads: all counters and states are under mu (an item is a granule of 8192 rows: a few thousand a second, not a hot lock) */
-typedef struct SiftRing
+typedef struct MorselRing
 {
 	pthread_mutex_t mu;
 	pthread_cond_t cv_work;
@@ -192,7 +192,7 @@ typedef struct SiftRing
 	uint32		released;		/* the items whose slot is free again */
 	bool		eof;
 	uint8		state[SIFT_PAR_RING_MAX];
-} SiftRing;
+} MorselRing;
 
 typedef struct SiftParRun
 {
@@ -200,7 +200,7 @@ typedef struct SiftParRun
 	void	   *ctx;
 	SiftParArenas *ar;
 	SiftMorselQueue *q;
-	SiftRing	ring;
+	MorselRing	ring;
 	SiftParMode mode;
 	bool		completed;		/* run_phases returned: the error, if any, is one of the latch */
 	int			nthreads;
@@ -292,7 +292,7 @@ ring_settle_item(SiftParRun *r, uint32 item, bool replay)
 static void
 ring_helper(SiftParRun *r, int t)
 {
-	SiftRing   *g = &r->ring;
+	MorselRing *g = &r->ring;
 
 	pthread_mutex_lock(&g->mu);
 	while (!halted(r))
@@ -318,7 +318,7 @@ ring_helper(SiftParRun *r, int t)
 
 /* Whether the item at the head of the ring is settled by its thread, so that its slot can be passed on (the lock is held) */
 static bool
-ring_head_settled(const SiftRing *g)
+ring_head_settled(const MorselRing *g)
 {
 	return g->released < g->published && g->state[g->released % g->slots] != RING_RUN && g->state[g->released % g->slots] != RING_FAILED;
 }
@@ -327,7 +327,7 @@ ring_head_settled(const SiftRing *g)
 static void
 ring_reclaim(SiftParRun *r)
 {
-	SiftRing   *g = &r->ring;
+	MorselRing *g = &r->ring;
 
 	while (ring_head_settled(g))
 	{
@@ -345,7 +345,7 @@ ring_reclaim(SiftParRun *r)
 static bool
 ring_may_feed(SiftParRun *r)
 {
-	SiftRing   *g = &r->ring;
+	MorselRing *g = &r->ring;
 	bool		may;
 
 	if (r->ops->may_feed == NULL)
@@ -358,7 +358,7 @@ ring_may_feed(SiftParRun *r)
 
 /* The leader waits for a thread to settle an item, and takes the interrupts meanwhile: a cancel is a flag the backend sets, it wakes nobody (the lock is held on entry and on return) */
 static void
-ring_wait(SiftRing *g)
+ring_wait(MorselRing *g)
 {
 	#ifdef __APPLE__
 	struct timespec delay = {.tv_nsec = RING_POLL_NS};
@@ -388,7 +388,7 @@ ring_wait(SiftRing *g)
 static void
 ring_leader(SiftParRun *r)
 {
-	SiftRing   *g = &r->ring;
+	MorselRing *g = &r->ring;
 
 	pthread_mutex_lock(&g->mu);
 	while (!halted(r))
@@ -464,7 +464,7 @@ phase1_ring(SiftParRun *r, int t)
 static void
 ring_close(SiftParRun *r, bool replay)
 {
-	SiftRing   *g = &r->ring;
+	MorselRing *g = &r->ring;
 
 	if (r->ops->release_emits && (!r->completed || sift_errlatch_peek(&r->lt)))
 		return;

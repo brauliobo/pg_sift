@@ -74,6 +74,16 @@ DROP INDEX events_col;
 SELECT journal, commented, used_by FROM journals;
 DROP INDEX tenant_scope_dim_a_id_tenant_id_sift_journal;
 
+-- same-tx COMMENT ON after priming the memo must not serve a stale managed verdict
+CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)');
+EXPLAIN (COSTS OFF) SELECT count(*) FROM tenant_scope WHERE dim_a_id = 1;
+BEGIN;
+COMMENT ON INDEX tenant_scope_dim_a_id_tenant_id_sift_journal IS 'same-tx user journal';
+DROP INDEX events_col;
+SELECT journal, used_by FROM journals;
+COMMIT;
+DROP INDEX tenant_scope_dim_a_id_tenant_id_sift_journal;
+
 -- ALTER INDEX .. RESET (scope) (an index that has segments refuses it) and DROP TABLE drop the journal too, the other ways a scope index goes
 CREATE INDEX events_col ON events USING sift_col (id, dim_a_id, created_at, v) WITH (scope = 'tenant_id: dim_a_id -> tenant_scope(dim_a_id, tenant_id) max_multiplicity(8)');
 SELECT count(*) AS journals FROM journals;

@@ -371,10 +371,10 @@ _PG_init(void)
 #endif
 	/* after the last GUC is defined: a value set before the library loaded is applied to its GUC, not dropped with the placeholder */
 	MarkGUCPrefixReserved("sift");
-	CacheRegisterSyscacheCallback(AMOID, catalog_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(NAMESPACEOID, catalog_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(PROCOID, catalog_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(OPEROID, catalog_invalidate, (Datum) 0);
+	sift_syscache_register(AMOID, catalog_invalidate, (Datum) 0);
+	sift_syscache_register(NAMESPACEOID, catalog_invalidate, (Datum) 0);
+	sift_syscache_register(PROCOID, catalog_invalidate, (Datum) 0);
+	sift_syscache_register(OPEROID, catalog_invalidate, (Datum) 0);
 }
 
 /* The candidates of the name, as LookupFuncName takes them, but without its USAGE check on the schema: a role without it (any writer of a sift_table) must still run */

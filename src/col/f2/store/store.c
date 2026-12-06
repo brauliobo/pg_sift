@@ -23,6 +23,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/store/schema.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/f2/meta.h"
 #include "core/memtrack.h"
 
@@ -65,7 +66,7 @@ sift_f2_invalidator_register(SiftF2Invalidator fn)
 			return;
 	SIFT_INVARIANT(ninvalidators < MAX_INVALIDATORS, "more than %d Format 2.0 cache invalidators", MAX_INVALIDATORS);
 	if (ninvalidators == 0)
-		CacheRegisterSyscacheCallback(RELOID, relation_invalidated, (Datum) 0);
+		sift_syscache_register(RELOID, relation_invalidated, (Datum) 0);
 	invalidators[ninvalidators++] = fn;
 }
 
@@ -223,8 +224,8 @@ store_cache_init(void)
 	if (!store_cache_registered)
 	{
 		sift_f2_invalidator_register(store_invalidate);
-		CacheRegisterSyscacheCallback(ATTNUM, store_att_bump, (Datum) 0);
-		CacheRegisterSyscacheCallback(INDEXRELID, store_idx_bump, (Datum) 0);
+		sift_syscache_register(ATTNUM, store_att_bump, (Datum) 0);
+		sift_syscache_register(INDEXRELID, store_idx_bump, (Datum) 0);
 		sift_cache_register(&store_cache_kind);
 		store_cache_registered = true;
 	}

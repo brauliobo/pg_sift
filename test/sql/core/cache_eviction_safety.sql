@@ -58,9 +58,9 @@ SELECT kind, count(*), sum(amount) FROM es_tbl GROUP BY kind ORDER BY kind;
 RESET sift.backend_cache_kb;
 DROP TABLE es_tbl;
 
--- the table of kinds: room for 30 more caches than the tree has. The registry is the backend's, so the test ends its session
-SELECT sift._test_cache_kinds_max() >= 32 AS room_for_every_cache;
-SELECT sift._test_cache_register_dummies(30) AS kinds_registered;
+-- the table of kinds: room for more than 48 caches and 55 dummies in one session. The registry is the backend's, so the test ends its session
+SELECT sift._test_cache_kinds_max() >= 128 AS room_for_every_cache;
+SELECT sift._test_cache_register_dummies(55) AS kinds_registered;
 \connect
 
 DROP TABLE es;

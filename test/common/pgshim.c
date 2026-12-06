@@ -47,6 +47,21 @@ sift_xact_touch(void)
 {
 }
 
+__attribute__((weak)) void
+sift_xact_callback(XactCallback fn, void *arg)
+{
+}
+
+__attribute__((weak)) void
+sift_subxact_callback(SubXactCallback fn, void *arg)
+{
+}
+
+__attribute__((weak)) void
+sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg)
+{
+}
+
 void
 sift_cache_delete_context(MemoryContext cx)
 {

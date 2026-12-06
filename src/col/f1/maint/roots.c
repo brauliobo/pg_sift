@@ -19,6 +19,7 @@
 #include "col/f1/maint/int.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
+#include "core/subxact.h"
 
 typedef struct RootsGens
 {
@@ -96,6 +97,21 @@ string_root_in_heap(Relation index, Relation heap)
 	return found;
 }
 
+typedef struct RootsCtx
+{
+	Relation	index;
+	Relation	heap;
+	bool		found;
+} RootsCtx;
+
+static void
+string_root_cb(void *arg)
+{
+	RootsCtx   *ctx = arg;
+
+	ctx->found = string_root_in_heap(ctx->index, ctx->heap);
+}
+
 /*
  * VACUUM, with the maintenance lock held: flag the segments without it when the heap has no document that is a string. The expressions of the index run on every
  * version of every row, which they were not meant for: a failure leaves the segments as they are.
@@ -107,9 +123,7 @@ maint_roots_verify(Relation index, Relation heap)
 	RootsGens	g = {0};
 	uint64		ndocs = 0;
 	TimestampTz start = GetCurrentTimestamp();
-	MemoryContext cx = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	volatile bool found = true;
+	bool		found = true;
 
 	if (RecoveryInProgress())
 		return;
@@ -127,29 +141,17 @@ maint_roots_verify(Relation index, Relation heap)
 		found = false;
 	else
 	{
-		BeginInternalSubTransaction(NULL);
-		SIFT_PG_TRY_QUIET();
-		{
-			found = string_root_in_heap(index, heap);
-			ReleaseCurrentSubTransaction();
-			MemoryContextSwitchTo(cx);
-			CurrentResourceOwner = owner;
-		}
-		SIFT_PG_CATCH_QUIET();
-		{
-			ErrorData  *e;
+		RootsCtx	ctx = {.index = index,.heap = heap,.found = true};
+		ErrorData  *e = sift_run_in_subxact(string_root_cb, &ctx, NULL, NULL, 0);
 
-			MemoryContextSwitchTo(cx);
-			e = CopyErrorData();
-			FlushErrorState();
-			RollbackAndReleaseCurrentSubTransaction();
-			MemoryContextSwitchTo(cx);
-			CurrentResourceOwner = owner;
+		if (e == NULL)
+			found = ctx.found;
+		else
+		{
 			found = true;
 			ereport(LOG, (errmsg("sift_col index \"%s\": the string roots of its documents could not be looked for: %s", RelationGetRelationName(index), e->message)));
 			FreeErrorData(e);
 		}
-		SIFT_PG_END_TRY_QUIET();
 	}
 	if (found)
 		return;

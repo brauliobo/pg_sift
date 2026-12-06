@@ -34,7 +34,8 @@ sift_ring_take(SiftRing *ring, uint32_t mask, const char *site)
 }
 
 /* The slot of RING (an lvalue of type SiftRing) among N (a constant power of two) that holds the oldest entry: the next to replace */
-#define SIFT_RING_SLOT(ring, n) \
-	((void) sizeof(char[((n) > 0 && ((n) & ((n) - 1)) == 0) ? 1 : -1]), sift_ring_take(&(ring), (uint32_t) (n) - 1, #ring))
+#define SIFT_RING_SLOT_NAMED(ring, n, site) \
+	((void) sizeof(char[((n) > 0 && ((n) & ((n) - 1)) == 0) ? 1 : -1]), sift_ring_take(&(ring), (uint32_t) (n) - 1, (site)))
+#define SIFT_RING_SLOT(ring, n) SIFT_RING_SLOT_NAMED(ring, n, #ring)
 
 #endif							/* SIFT_RING_H */

@@ -10,6 +10,7 @@
 
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/test/world.h"
+#include "core/subxact.h"
 
 #define OUTL(t, ...)	do { appendStringInfo(&(t)->out, __VA_ARGS__); appendStringInfoChar(&(t)->out, '\n'); } while (0)
 
@@ -74,73 +75,58 @@ jump_write(void *arg, const void *bytes, uint64 n)
 	}
 }
 
+static void
+try_sdict_cb(void *arg)
+{
+	StringInfoData buf;
+
+	initStringInfo(&buf);
+	sift_sdict_write((SiftScopeDict *) arg, &buf);
+}
+
 static int
 try_sdict_overflow(SiftScopeDict *d)
 {
-	MemoryContext old = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	int			code = 0;
+	ErrorData  *e = sift_run_in_subxact(try_sdict_cb, d, NULL, NULL, 0);
 
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(old);
-	SIFT_PG_TRY_QUIET();
+	if (e != NULL)
 	{
-		StringInfoData buf;
+		int			code = e->sqlerrcode;
 
-		initStringInfo(&buf);
-		sift_sdict_write(d, &buf);
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(old);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-		code = e->sqlerrcode;
 		FreeErrorData(e);
+		return code;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return code;
+	return 0;
+}
+
+typedef struct TryShiftCtx
+{
+	uint32		off;
+	int64		delta;
+} TryShiftCtx;
+
+static void
+try_shift_cb(void *arg)
+{
+	TryShiftCtx *ctx = arg;
+
+	(void) sift_scope_shift_u32(ctx->off, ctx->delta, "test level-1");
 }
 
 static int
 try_shift_overflow(uint32 off, int64 delta)
 {
-	MemoryContext old = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	int			code = 0;
+	TryShiftCtx ctx = {off, delta};
+	ErrorData  *e = sift_run_in_subxact(try_shift_cb, &ctx, NULL, NULL, 0);
 
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(old);
-	SIFT_PG_TRY_QUIET();
+	if (e != NULL)
 	{
-		(void) sift_scope_shift_u32(off, delta, "test level-1");
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
+		int			code = e->sqlerrcode;
 
-		MemoryContextSwitchTo(old);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-		code = e->sqlerrcode;
 		FreeErrorData(e);
+		return code;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return code;
+	return 0;
 }
 
 void

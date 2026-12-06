@@ -27,6 +27,7 @@
 #include "col/f2/store/store.h"
 #include "col/f2/tier/host.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/owner_sql.h"
 #include "core/page_io.h"
 
@@ -268,7 +269,7 @@ policy_context(void)
 	{
 		policy_cx = sift_cache_create_context("sift cache tier policies");
 		sift_cache_register(&policies_kind);
-		CacheRegisterSyscacheCallback(RELOID, policies_invalidated, (Datum) 0);
+		sift_syscache_register(RELOID, policies_invalidated, (Datum) 0);
 	}
 	return policy_cx;
 }

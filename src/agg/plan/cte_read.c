@@ -24,6 +24,21 @@
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/sift.h"
+#include "core/subxact.h"
+
+typedef struct FoldConstsCtx
+{
+	Node	   *n;
+	Node	   *out;
+} FoldConstsCtx;
+
+static void
+fold_consts_cb(void *arg)
+{
+	FoldConstsCtx *ctx = arg;
+
+	ctx->out = eval_const_expressions(NULL, ctx->n);
+}
 
 /*
  * n with its constants folded as the planner folds them, in a subtransaction: an outer branch PostgreSQL drops before it folds this level (CASE WHEN false, false AND) may hold an
@@ -32,41 +47,22 @@
 static bool
 fold_consts(Node *n, Node **out)
 {
-	const MemoryContext cx = CurrentMemoryContext;
-	const ResourceOwner owner = CurrentResourceOwner;
-	volatile bool ok = true;
+	FoldConstsCtx ctx = {.n = n,.out = n};
+	ErrorData  *e;
 
 	*out = n;
 	if (n == NULL)
 		return true;
 	if (IsParallelWorker() || !IsTransactionState())
 		return false;
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(cx);
-	SIFT_PG_TRY_QUIET();
+	e = sift_run_in_subxact(fold_consts_cb, &ctx, NULL, NULL, 0);
+	if (e != NULL)
 	{
-		*out = eval_const_expressions(NULL, n);
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(cx);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-		if (e->sqlerrcode == ERRCODE_QUERY_CANCELED)
-			ReThrowError(e);
 		FreeErrorData(e);
-		ok = false;
+		return false;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return ok;
+	*out = ctx.out;
+	return true;
 }
 
 /* q with its outputs, WHERE and HAVING folded (fold_consts), the parts the planner keeps of them; NULL when folding raised */

@@ -42,6 +42,7 @@
 #include "agg/sort_raises.h"
 #include "agg/unique_key.h"
 #include "bm25/planner/planner.h"
+#include "core/subxact.h"
 #include "core/host.h"
 #include "core/sift.h"
 
@@ -380,6 +381,21 @@ inlined_body_raises(const RaiseCall *c, RaiseWalk *w)
 	return IsA(body, FuncExpr) && ((FuncExpr *) body)->funcid == c->fid ? sql_body_raises(call, w) : raising_walker(body, w);
 }
 
+typedef struct GuardedBodyCtx
+{
+	const RaiseCall *c;
+	RaiseWalk  *w;
+	bool		r;
+} GuardedBodyCtx;
+
+static void
+guarded_body_cb(void *arg)
+{
+	GuardedBodyCtx *ctx = arg;
+
+	ctx->r = inlined_body_raises(ctx->c, ctx->w);
+}
+
 /*
  * the body of the outermost call, read in a subtransaction: PostgreSQL parses, rewrites and folds it only where it plans the call, not in a branch it drops, so an error of that reading
  * (a syntax error check_function_bodies let through, a dropped table, a constant division by zero) is one the call may raise, not one of the statement
@@ -387,42 +403,23 @@ inlined_body_raises(const RaiseCall *c, RaiseWalk *w)
 static bool
 guarded_body_raises(const RaiseCall *c, RaiseWalk *w)
 {
-	const MemoryContext cx = CurrentMemoryContext;
-	const ResourceOwner owner = CurrentResourceOwner;
 	const int	nqueries = list_length(w->queries);
 	const int	in_body = w->in_body;
-	volatile bool r = true;
+	GuardedBodyCtx ctx = {.c = c,.w = w,.r = true};
+	ErrorData  *e;
 
 	if (IsInParallelMode())
 		return true;
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(cx);
-	SIFT_PG_TRY_QUIET();
+	e = sift_run_in_subxact(guarded_body_cb, &ctx, NULL, NULL, 0);
+	if (e != NULL)
 	{
-		r = inlined_body_raises(c, w);
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(cx);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-		if (e->sqlerrcode == ERRCODE_QUERY_CANCELED)
-			ReThrowError(e);
 		FreeErrorData(e);
 		w->queries = list_truncate(w->queries, nqueries);
 		w->depth = 1;
 		w->in_body = in_body;
+		return true;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return r;
+	return ctx.r;
 }
 
 /*

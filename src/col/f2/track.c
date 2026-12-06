@@ -37,6 +37,7 @@
 #include "col/track_hear.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/vacuum/run.h"
+#include "core/catmemo.h"
 #include "core/errctx.h"
 #include "core/dispatch.h"
 #include "core/memtrack.h"
@@ -45,7 +46,6 @@
 #include "core/sift.h"
 #include "core/visibility/visibility.h"
 #include "core/wal_conflict.h"
-#include "core/ring.h"
 
 /* An index a version ended is staged for, with what its key is read by: the index the trigger is of, or the copy a REINDEX CONCURRENTLY builds of it, whose options it resolved again */
 typedef struct TrackTarget
@@ -700,25 +700,23 @@ static struct TriggerMemo
 	bool		whole;
 	uint32		witness;
 } trigger_memo[TRIGGER_MEMO_N];
-static SiftRing trigger_memo_ring;
+static SiftCatMemo trigger_memo_ring;
 
 static bool
 trigger_state(Relation heap, Relation index, uint32 *witness)
 {
-	bool		keep = !TransactionIdIsValid(GetTopTransactionIdIfAny());
-	struct TriggerMemo m = {RelationGetRelid(heap), RelationGetRelid(index)};
+	const SiftCatMemoSnap snap = sift_catmemo_begin(&trigger_memo_ring);
+	struct TriggerMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
 
-	AcceptInvalidationMessages();
-	m.gen = SharedInvalidMessageCounter;
-	for (int i = 0; keep && i < TRIGGER_MEMO_N; i++)
+	for (int i = 0; snap.keep && i < TRIGGER_MEMO_N; i++)
 		if (trigger_memo[i].heap == m.heap && trigger_memo[i].index == m.index && trigger_memo[i].gen == m.gen)
 		{
 			*witness = trigger_memo[i].witness;
 			return trigger_memo[i].whole;
 		}
 	m.whole = sift_col_track_on(index) && sift_col_track_deaf(heap) == NULL && trigger_whole(heap, index, &m.witness);
-	if (keep)
-		trigger_memo[SIFT_RING_SLOT(trigger_memo_ring, TRIGGER_MEMO_N)] = m;
+	if (sift_catmemo_valid(&trigger_memo_ring, snap))
+		trigger_memo[SIFT_CATMEMO_SLOT(trigger_memo_ring, TRIGGER_MEMO_N)] = m;
 	*witness = m.witness;
 	return m.whole;
 }

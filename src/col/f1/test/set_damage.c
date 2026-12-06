@@ -11,6 +11,7 @@
 #include "col/f1/pagg.h"
 #include "core/errctx.h"
 #include "core/sql/sql.h"
+#include "core/subxact.h"
 #endif							/* SIFT_TESTING */
 #include "col/f1/test/int.h"
 #include "core/inspect.h"
@@ -207,6 +208,30 @@ verify_whole(SiftColSegment *seg)
 	(void) sift_cseg_verify(seg);
 }
 
+typedef struct FlipCtx
+{
+	Relation	index;
+	const SiftSegEntry *entry;
+	uint64		at;
+	uint8		mask;
+	MemoryContext cx;
+	void		(*check) (SiftColSegment *);
+} FlipCtx;
+
+static void
+flip_cb(void *arg)
+{
+	FlipCtx	   *ctx = arg;
+	SiftColSegment *seg;
+
+	sift_test_seg_flip_at = ctx->at;
+	sift_test_seg_flip_mask = ctx->mask;
+	seg = sift_cseg_open(ctx->index, ctx->entry, ctx->cx);
+	ctx->check(seg);
+	sift_test_seg_flip_at = UINT64_MAX;
+	sift_cseg_close(seg);
+}
+
 /*
  * Whether the reader or the check refuses the segment with the byte at `at` of its stream read as itself xor `mask`. The bytes of the index are sound, so the refusal is no damage of it:
  * the read runs in a diagnostic scope, where nothing is recorded and the index stays in service.
@@ -214,40 +239,28 @@ verify_whole(SiftColSegment *seg)
 static bool
 flip_refused(Relation index, const SiftSegEntry *entry, uint64 at, uint8 mask, void (*check) (SiftColSegment *))
 {
-	MemoryContext old = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	MemoryContext cx = AllocSetContextCreate(old, "segment damage", ALLOCSET_DEFAULT_SIZES);
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "segment damage", ALLOCSET_DEFAULT_SIZES);
 	SiftErrCtx	errctx;
-	volatile bool refused = false;
+	FlipCtx		ctx = {.index = index,.entry = entry,.at = at,.mask = mask,.cx = cx,.check = check};
+	ErrorData  *e = NULL;
+	bool		refused = false;
 
-	sift_errctx_push_diagnostic(&errctx, RelationGetRelid(index));
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(cx);
-	SIFT_PG_TRY_QUIET();
+	PG_TRY();
 	{
-		SiftColSegment *seg;
-
-		sift_test_seg_flip_at = at;
-		sift_test_seg_flip_mask = mask;
-		seg = sift_cseg_open(index, entry, cx);
-		check(seg);
-		sift_test_seg_flip_at = UINT64_MAX;
-		sift_cseg_close(seg);
-		MemoryContextSwitchTo(old);
-		ReleaseCurrentSubTransaction();
-		CurrentResourceOwner = owner;
+		sift_errctx_push_diagnostic(&errctx, RelationGetRelid(index));
+		e = sift_run_in_subxact(flip_cb, &ctx, cx, NULL, 0);
+		sift_errctx_pop(&errctx);
 	}
-	SIFT_PG_CATCH_QUIET();
+	PG_FINALLY();
 	{
 		sift_test_seg_flip_at = UINT64_MAX;
-		MemoryContextSwitchTo(old);
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		CurrentResourceOwner = owner;
+	}
+	PG_END_TRY();
+	if (e != NULL)
+	{
+		FreeErrorData(e);
 		refused = true;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	sift_errctx_pop(&errctx);
 	MemoryContextDelete(cx);
 	return refused;
 }

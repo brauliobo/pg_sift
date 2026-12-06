@@ -1041,6 +1041,7 @@ core/cache_slot.h
 core/cachebudget.c
 core/cachebudget_test.c
 core/catalog.h
+core/catmemo.h
 core/catname.h
 core/check.c
 core/check.h
@@ -1272,6 +1273,8 @@ core/store/ops.h
 core/store/ops_test.c
 core/store/table_qual.c
 core/store/table_qual.h
+core/subxact.c
+core/subxact.h
 core/tempfile.h
 core/u64set.h
 core/verify.c

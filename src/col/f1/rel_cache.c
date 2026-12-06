@@ -17,6 +17,7 @@
 #include "col/am/int.h"
 #include "col/f1/am.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 
 /*
  * The leaf statistics of an index's immutable segments, memoized per backend: the key of an entry is the index and the generations of
@@ -469,7 +470,7 @@ leaf_cache_entry(Relation index, const SiftDirSnapshot *snap)
 		HASHCTL		ctl = {.keysize = sizeof(Oid), .entrysize = sizeof(LeafEntry), .hcxt = sift_cache_root_context()};
 
 		leaf_cache = hash_create("sift_col leaf statistics", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		CacheRegisterSyscacheCallback(RELOID, leaf_inval, (Datum) 0);
+		sift_syscache_register(RELOID, leaf_inval, (Datum) 0);
 		sift_cache_register(&leaf_kind);
 	}
 	e = hash_search(leaf_cache, &key, HASH_FIND, NULL);

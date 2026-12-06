@@ -35,6 +35,7 @@
 #include "bm25/query/query.h"
 #include "core/quarantine/quarantine.h"
 #include "core/sql/sql.h"
+#include "core/subxact.h"
 
 #ifdef SIFT_HAVE_LZ4
 #include <lz4.h>
@@ -294,42 +295,37 @@ has_regex(const SiftQNode *n)
 	return r;
 }
 
+typedef struct QueryQuietCtx
+{
+	text	   *q;
+	Oid			index;
+	MemoryContext cx;
+	bool		quiet;
+} QueryQuietCtx;
+
+static void
+query_quiet_cb(void *arg)
+{
+	QueryQuietCtx *ctx = arg;
+	SiftAnalyzerConfig cfg;
+
+	analyzer_config(ctx->index, &cfg);
+	ctx->quiet = !has_regex(query_from_text(ctx->q, sift_analyzer_create(&cfg, ctx->cx))->root);
+}
+
 /* the query parses under the analyzer of index (InvalidOid: the default one) to one with no regular expression: run in a subtransaction, which an error of the parse rolls back */
 static bool
 query_quiet(text *q, Oid index)
 {
-	const MemoryContext cx = CurrentMemoryContext;
-	const ResourceOwner owner = CurrentResourceOwner;
-	volatile bool quiet = false;
+	QueryQuietCtx ctx = {.q = q,.index = index,.cx = CurrentMemoryContext};
+	ErrorData  *e = sift_run_in_subxact(query_quiet_cb, &ctx, NULL, NULL, 0);
 
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(cx);
-	SIFT_PG_TRY_QUIET();
+	if (e != NULL)
 	{
-		SiftAnalyzerConfig cfg;
-
-		analyzer_config(index, &cfg);
-		quiet = !has_regex(query_from_text(q, sift_analyzer_create(&cfg, cx))->root);
-		ReleaseCurrentSubTransaction();
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(cx);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(cx);
-		CurrentResourceOwner = owner;
-		if (e->sqlerrcode == ERRCODE_QUERY_CANCELED)
-			ReThrowError(e);
 		FreeErrorData(e);
+		return false;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	MemoryContextSwitchTo(cx);
-	CurrentResourceOwner = owner;
-	return quiet;
+	return ctx.quiet;
 }
 
 /* a match of the table varno: @@> or sift.match_idx of an expression of its columns, one of the conditions the table's rows all pass (not under an OR, a NOT or a CASE; a list of a planned query's is their AND) */

@@ -33,8 +33,9 @@
 #include "agg/qual/step.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
+#include "core/catmemo.h"
+#include "core/dispatch.h"
 #include "core/host.h"
-#include "core/ring.h"
 #include "utils/fmgroids.h"
 
 /* an integer division or remainder by a constant other than 0 and -1 (the overflow of the smallest value) cannot raise */
@@ -507,40 +508,34 @@ typedef struct UserFamilyMemo
 
 #define USER_FAMILY_MEMO_N 16
 
-static uint64 family_gen = 1;
-
-static void
-family_inval(Datum arg, int cacheid, uint32 hashvalue)
-{
-	family_gen++;
-}
-
 /* a btree family (the comparison of another kind of index is not called for an equality) that holds an operator or a support function of a user's */
 static bool
 family_of_user(Oid opf)
 {
 	static UserFamilyMemo memo[USER_FAMILY_MEMO_N];
-	static SiftRing next;
-	static bool registered = false;
-	uint64		gen;
+	static SiftCatMemo family_memo_ring = {.syscache = true};
+	static bool hooked;
+	SiftCatMemoSnap snap;
 	CatCList   *ops;
 	CatCList   *procs;
 	bool		user = false;
 
-	if (!registered)
+	if (!hooked)
 	{
-		CacheRegisterSyscacheCallback(AMOPSTRATEGY, family_inval, (Datum) 0);
-		CacheRegisterSyscacheCallback(AMPROCNUM, family_inval, (Datum) 0);
-		registered = true;
+		sift_syscache_register(AMOPSTRATEGY, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
+		sift_syscache_register(AMPROCNUM, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
+		sift_syscache_register(OPFAMILYOID, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
+		sift_syscache_register(OPEROID, sift_catmemo_inval, PointerGetDatum(&family_memo_ring));
+		hooked = true;
 	}
-	gen = family_gen;
-
+	snap = sift_catmemo_begin(&family_memo_ring);
 	for (int i = 0; i < USER_FAMILY_MEMO_N; i++)
-		if (memo[i].opf == opf && memo[i].gen == gen)
+		if (memo[i].opf == opf && memo[i].gen == snap.gen)
 			return memo[i].user;
 	if (!btree_family(opf))
 	{
-		memo[SIFT_RING_SLOT(next, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, gen, false};
+		if (sift_catmemo_valid(&family_memo_ring, snap))
+			memo[SIFT_CATMEMO_SLOT(family_memo_ring, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, snap.gen, false};
 		return false;
 	}
 	ops = SearchSysCacheList1(AMOPSTRATEGY, ObjectIdGetDatum(opf));
@@ -556,7 +551,8 @@ family_of_user(Oid opf)
 		user = ((Form_pg_amproc) GETSTRUCT(&procs->members[i]->tuple))->amproc >= FirstNormalObjectId;
 	ReleaseSysCacheList(ops);
 	ReleaseSysCacheList(procs);
-	memo[SIFT_RING_SLOT(next, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, gen, user};
+	if (sift_catmemo_valid(&family_memo_ring, snap))
+		memo[SIFT_CATMEMO_SLOT(family_memo_ring, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, snap.gen, user};
 	return user;
 }
 

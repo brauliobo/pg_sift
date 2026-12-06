@@ -40,6 +40,7 @@
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/keystore/keystore.h"
+#include "core/dispatch.h"
 #include "core/meta_peek.h"
 #include "core/ring.h"
 #include "core/restrict.h"
@@ -378,7 +379,7 @@ recorded_btree(Oid index, Relation rel, AttrNumber member, AttrNumber key)
 		return btree;
 	if (!btree_memo_hooked)
 	{
-		CacheRegisterSyscacheCallback(RELOID, btree_memo_inval, (Datum) 0);
+		sift_syscache_register(RELOID, btree_memo_inval, (Datum) 0);
 		btree_memo_hooked = true;
 	}
 	btree_memo[SIFT_RING_SLOT(btree_memo_ring, BTREE_MEMO_N)] = (typeof(btree_memo[0])) {index, GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(index)), GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(btree)),

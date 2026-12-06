@@ -6,6 +6,7 @@
 
 #include "access/xact.h"
 #include "storage/relfilelocator.h"
+#include "utils/inval.h"
 
 /* _PG_init: begin before the first hook of a subsystem is installed, end after the last one that serves a statement of a relation of the library */
 extern void sift_dispatch_begin(void);
@@ -13,6 +14,9 @@ extern void sift_dispatch_end(void);
 extern void sift_dispatch_invalidate(void);
 extern void sift_xact_touch(void);
 extern void sift_xact_track_file(const RelFileLocator *loc);
+
+/* Multiplexed syscache callback registration: one PostgreSQL callback slot per cacheid across the whole library. */
+extern void sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg);
 
 /* A callback of the ends of the transactions (subtransactions) of a backend: called as RegisterXactCallback would call it, but not in a database without the library */
 extern void sift_xact_callback(XactCallback fn, void *arg);

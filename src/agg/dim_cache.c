@@ -21,6 +21,7 @@
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 
 /* what a scan reads of a table: the table, the index it reads by (none: the heap), and the filters it applies to the rows it finds */
 typedef struct DimScan
@@ -376,7 +377,7 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 	{
 		cache_cx = sift_cache_create_context("sift cache dimensions");
 		sift_cache_register(&dimcache_kind);
-		CacheRegisterSyscacheCallback(RELOID, dimcache_inval, (Datum) 0);
+		sift_syscache_register(RELOID, dimcache_inval, (Datum) 0);
 	}
 	e->rel_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(RelationGetRelid(t->heap)));
 	e->index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(t->index));

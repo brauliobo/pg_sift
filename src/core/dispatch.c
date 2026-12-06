@@ -57,15 +57,41 @@ typedef struct Listener
 	void	   *arg;
 } Listener;
 
-/* every site of the library that listens does so once a backend: 45 of them */
-#define SIFT_XACT_LISTENERS	64
+/* every site of the library that listens does so once a backend */
+#define SIFT_XACT_LISTENERS		128
+#define SIFT_XACT_WORDS			(SIFT_XACT_LISTENERS / 64)
+StaticAssertDecl(SIFT_XACT_LISTENERS % 64 == 0, "SIFT_XACT_LISTENERS must be a multiple of 64");
+
 static Listener listeners[SIFT_XACT_LISTENERS];
 static int	nlisteners;
-static uint64 xact_mask;
-static uint64 subxact_mask;
-static uint64 dirty_xact_mask;
-static uint64 statement_xact_mask;
+static uint64 xact_mask[SIFT_XACT_WORDS];
+static uint64 subxact_mask[SIFT_XACT_WORDS];
+static uint64 dirty_xact_mask[SIFT_XACT_WORDS];
+static uint64 statement_xact_mask[SIFT_XACT_WORDS];
 static TimestampTz statement_start;
+
+typedef struct SyscacheListener
+{
+	int			cacheid;
+	SyscacheCallbackFunction fn;
+	Datum		arg;
+} SyscacheListener;
+
+#define SIFT_SYSCACHE_LISTENERS	64
+static SyscacheListener syscache_listeners[SIFT_SYSCACHE_LISTENERS];
+static int	nsyscache_listeners;
+
+static inline void
+xmask_set(uint64 m[SIFT_XACT_WORDS], int i)
+{
+	m[i >> 6] |= UINT64CONST(1) << (i & 63);
+}
+
+static inline bool
+xmask_has(const uint64 m[SIFT_XACT_WORDS], int i)
+{
+	return (m[i >> 6] & (UINT64CONST(1) << (i & 63))) != 0;
+}
 
 #ifdef SIFT_TESTING
 static uint64 dispatches;
@@ -82,7 +108,8 @@ sift_test_xact_dispatches(PG_FUNCTION_ARGS)
 void
 sift_xact_touch(void)
 {
-	dirty_xact_mask |= xact_mask | subxact_mask;
+	for (int w = 0; w < SIFT_XACT_WORDS; w++)
+		dirty_xact_mask[w] |= xact_mask[w] | subxact_mask[w];
 }
 
 #define PLAIN_CACHE_SIZE 256
@@ -334,36 +361,44 @@ entry_finish(QueryDesc *qd)
 static void
 xact_entry(XactEvent event, void *arg)
 {
-	uint64 pending = dirty_xact_mask & xact_mask;
+	uint64		pending[SIFT_XACT_WORDS];
+	bool		any = false;
 
-	if (statement_xact_mask != 0)
+	if (memcmp(statement_xact_mask, (uint64[SIFT_XACT_WORDS]) {0}, sizeof(statement_xact_mask)) != 0 &&
+		statement_start != GetCurrentStatementStartTimestamp())
+		memset(statement_xact_mask, 0, sizeof(statement_xact_mask));
+	for (int w = 0; w < SIFT_XACT_WORDS; w++)
 	{
-		if (statement_start == GetCurrentStatementStartTimestamp())
-			pending |= statement_xact_mask;
-		else
-			statement_xact_mask = 0;
+		pending[w] = (dirty_xact_mask[w] | statement_xact_mask[w]) & xact_mask[w];
+		any |= pending[w] != 0;
 	}
-	if (pending == 0)
+	if (!any)
 		return;
 #ifdef SIFT_TESTING
 	dispatches++;
 #endif
 	for (int i = nlisteners - 1; i >= 0; i--)
-		if ((pending & (UINT64CONST(1) << i)) != 0)
+		if (xmask_has(pending, i))
 			listeners[i].xact(event, listeners[i].arg);
 	if (sift_xact_is_end(event))
-		dirty_xact_mask = 0;
+		memset(dirty_xact_mask, 0, sizeof(dirty_xact_mask));
 }
 
 static void
 subxact_entry(SubXactEvent event, SubTransactionId sub, SubTransactionId parent, void *arg)
 {
-	uint64 pending = dirty_xact_mask & subxact_mask;
+	uint64		pending[SIFT_XACT_WORDS];
+	bool		any = false;
 
-	if (pending == 0)
+	for (int w = 0; w < SIFT_XACT_WORDS; w++)
+	{
+		pending[w] = dirty_xact_mask[w] & subxact_mask[w];
+		any |= pending[w] != 0;
+	}
+	if (!any)
 		return;
 	for (int i = nlisteners - 1; i >= 0; i--)
-		if ((pending & (UINT64CONST(1) << i)) != 0)
+		if (xmask_has(pending, i))
 			listeners[i].sub(event, sub, parent, listeners[i].arg);
 }
 
@@ -372,11 +407,11 @@ listen(Listener l)
 {
 	SIFT_INVARIANT(nlisteners < SIFT_XACT_LISTENERS, "more callbacks of the ends of transactions than the %d sites of the library", SIFT_XACT_LISTENERS);
 	if (l.xact != NULL)
-		xact_mask |= UINT64CONST(1) << nlisteners;
+		xmask_set(xact_mask, nlisteners);
 	else
-		subxact_mask |= UINT64CONST(1) << nlisteners;
+		xmask_set(subxact_mask, nlisteners);
 	if (IsTransactionState())
-		dirty_xact_mask |= UINT64CONST(1) << nlisteners;
+		xmask_set(dirty_xact_mask, nlisteners);
 	listeners[nlisteners++] = l;
 }
 
@@ -392,17 +427,48 @@ sift_xact_keep_for_statement(XactCallback fn)
 	TimestampTz start = GetCurrentStatementStartTimestamp();
 
 	if (statement_start != start)
-		statement_xact_mask = 0;
+		memset(statement_xact_mask, 0, sizeof(statement_xact_mask));
 	statement_start = start;
 	for (int i = 0; i < nlisteners; i++)
 		if (listeners[i].xact == fn)
-			statement_xact_mask |= UINT64CONST(1) << i;
+			xmask_set(statement_xact_mask, i);
 }
 
 void
 sift_subxact_callback(SubXactCallback fn, void *arg)
 {
 	listen((Listener) {.sub = fn,.arg = arg});
+}
+
+static void
+syscache_entry(Datum arg pg_attribute_unused(), int cacheid, uint32 hashvalue)
+{
+	const int	n = nsyscache_listeners;
+
+	for (int i = 0; i < n; i++)
+		if (syscache_listeners[i].cacheid == cacheid)
+			syscache_listeners[i].fn(syscache_listeners[i].arg, cacheid, hashvalue);
+}
+
+void
+sift_syscache_register(int cacheid, SyscacheCallbackFunction fn, Datum arg)
+{
+	bool		have_cacheid = false;
+
+	for (int i = 0; i < nsyscache_listeners; i++)
+	{
+		if (syscache_listeners[i].cacheid == cacheid)
+		{
+			have_cacheid = true;
+			if (syscache_listeners[i].fn == fn && syscache_listeners[i].arg == arg)
+				return;
+		}
+	}
+	SIFT_INVARIANT(nsyscache_listeners < SIFT_SYSCACHE_LISTENERS,
+				   "more syscache listeners than the %d slots of core/dispatch.c", SIFT_SYSCACHE_LISTENERS);
+	if (!have_cacheid)
+		CacheRegisterSyscacheCallback(cacheid, syscache_entry, (Datum) 0);
+	syscache_listeners[nsyscache_listeners++] = (SyscacheListener) {cacheid, fn, arg};
 }
 
 void
@@ -445,6 +511,6 @@ sift_dispatch_end(void)
 	TAKE(ExecutorStart_hook, start, entry_start);
 	TAKE(ExecutorRun_hook, run, entry_run);
 	TAKE(ExecutorFinish_hook, finish, entry_finish);
-	CacheRegisterSyscacheCallback(RELOID, plain_rel_inval, (Datum) 0);
-	CacheRegisterSyscacheCallback(INDEXRELID, plain_rel_inval, (Datum) 0);
+	sift_syscache_register(RELOID, plain_rel_inval, (Datum) 0);
+	sift_syscache_register(INDEXRELID, plain_rel_inval, (Datum) 0);
 }

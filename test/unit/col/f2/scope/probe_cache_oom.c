@@ -73,7 +73,7 @@ sift_cache_register(const SiftCacheKind *kind)
 }
 
 void
-CacheRegisterSyscacheCallback(int cacheid, SyscacheCallbackFunction func, Datum arg)
+sift_syscache_register(int cacheid, SyscacheCallbackFunction func, Datum arg)
 {
 }
 

@@ -96,7 +96,7 @@ CHECKS+=(
 	'selftest-tools	scripts/check/lint-cache.sh selftest-tools scripts packaging bench/steps/cases.py bench/steps/cases -- bash -c '\''scripts/check/neutral.sh --selftest && scripts/package/run.sh --selftest && scripts/build/apt-install.sh --selftest && scripts/release.sh --selftest && scripts/run/plangate.sh --selftest && python3 -I bench/steps/cases.py cpus --selftest'\'
 	'tap-versions	v=$(sed -n "s/^default_version *= *.\(.*\).$/\1/p" pg_sift.control) && f=$(git ls-files "test/t/compat/*.sh") && [ -n "$f" ] && ! grep -nE "(extversion|version\(\)).*== *${v//./[.]}( |\"|$)" $f'
 	'budgets	scripts/run/budget.sh --selftest && scripts/check/budgets.sh --selftest && scripts/check/budgets.sh'
-	'cache-kinds	[ "$(grep -rn "sift_cache_register(" src --include=*.c | grep -vc "^src/core/cachebudget")" -le "$(sed -n "s/^#define SIFT_CACHE_MAX_KINDS[[:space:]]*//p" src/core/cachebudget.h)" ] || { echo "more sift_cache_register() sites than SIFT_CACHE_MAX_KINDS (core/cachebudget.h): raise it with the new cache"; exit 1; }'
+	'cache-kinds	n=$(grep -rnE "(^|[^A-Za-z0-9_])SiftCacheKind[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=|\(SiftCacheKind\)" src --include=*.c --include=*.h | grep -vcE "^[^:]+:[0-9]+:[[:space:]]*(/?\*|//)") && m=$(sed -n "s/^#define SIFT_CACHE_MAX_KINDS[[:space:]]*//p" src/core/cachebudget.h) && [ "$n" -le "$m" ] && echo "cache-kinds: $n/$m" || { echo "more SiftCacheKind caches ($n) than SIFT_CACHE_MAX_KINDS ($m, core/cachebudget.h): raise it with the new cache"; exit 1; }'
 	'tap-timeouts	scripts/check/tap-timeouts.sh --selftest && scripts/check/tap-timeouts.sh'
 	'tap-sleeps	scripts/check/tap-sleeps.sh --selftest && scripts/check/tap-sleeps.sh'
 	'tap-coproc	scripts/check/tap-coproc.sh --selftest && scripts/check/tap-coproc.sh'

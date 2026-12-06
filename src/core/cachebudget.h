@@ -11,7 +11,7 @@
 
 #include "core/host.h"
 
-#define SIFT_CACHE_MAX_KINDS 48
+#define SIFT_CACHE_MAX_KINDS 128
 
 /* lookups of a cache that found an entry and that did not, since the backend started (sift.cache_stats) */
 typedef struct SiftCacheCounts

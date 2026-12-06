@@ -15,6 +15,7 @@
 
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/subxact.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/test/world.h"
 
@@ -105,43 +106,42 @@ probed_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm, StringIn
 	MemoryContextDelete(probed_cx);
 }
 
+typedef struct CancelledBuildCtx
+{
+	TWorld	   *w;
+	SiftScopeBuildSpec *spec;
+	SiftScopePairMap *pm;
+	StringInfoData out;
+} CancelledBuildCtx;
+
+static void
+cancelled_build_cb(void *arg)
+{
+	CancelledBuildCtx *ctx = arg;
+
+	QueryCancelPending = InterruptPending = true;
+	probed_build(ctx->w, ctx->spec, ctx->pm, &ctx->out, NULL);
+	QueryCancelPending = false;
+}
+
 /* A build that a cancel is pending for: the SQLSTATE it ends with, 0 when it ends */
 static int
 cancelled_build(TWorld *w, SiftScopeBuildSpec *spec, SiftScopePairMap *pm)
 {
-	MemoryContext old = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	StringInfoData out;
-	int			code = 0;
+	CancelledBuildCtx ctx = {.w = w,.spec = spec,.pm = pm};
+	ErrorData  *e;
 
-	initStringInfo(&out);
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(old);
-	SIFT_PG_TRY_QUIET();
+	initStringInfo(&ctx.out);
+	e = sift_run_in_subxact(cancelled_build_cb, &ctx, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
+	if (e != NULL)
 	{
-		QueryCancelPending = InterruptPending = true;
-		probed_build(w, spec, pm, &out, NULL);
-		QueryCancelPending = false;
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
+		int			code = e->sqlerrcode;
 
-		MemoryContextSwitchTo(old);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
 		MemoryContextDelete(probed_cx);
-		code = e->sqlerrcode;
 		FreeErrorData(e);
+		return code;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return code;
+	return 0;
 }
 
 void

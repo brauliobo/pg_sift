@@ -42,6 +42,7 @@
 #include "core/maint/vacuum.h"
 #include "bm25/merge/merge.h"
 #include "bm25/wbuf.h"
+#include "core/subxact.h"
 #include "core/varint.h"
 #include "core/visibility/visibility.h"
 #include "core/memtrack.h"
@@ -173,6 +174,23 @@ sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, Memor
 	FreeErrorData(err);
 }
 
+typedef struct RunStepCtx
+{
+	Relation	index;
+	SiftWriteTarget *wt;
+	StepFn		fn;
+	const void *arg;
+} RunStepCtx;
+
+static void
+run_step_cb(void *arg)
+{
+	RunStepCtx *ctx = arg;
+
+	SIFT_TEST_GATE(sift_test_step_gate && MyBackendType == B_BG_WORKER, 17);
+	ctx->fn(ctx->index, ctx->wt, ctx->arg);
+}
+
 /*
  * Runs fn in a subtransaction, so an ERROR rolls back every buffer lock and pin it held and leaves
  * the blocks fn took in wt unreferenced, which are then returned to the free list. propagate: the
@@ -183,30 +201,23 @@ sift_maint_worker_failed(const char *kind, Oid indexoid, const char *name, Memor
 SiftStepResult
 run_step(Relation index, bool propagate, StepFn fn, const void *arg)
 {
-	MemoryContext oldcx = CurrentMemoryContext;
-	ResourceOwner oldowner = CurrentResourceOwner;
 	SiftWriteTarget *wt;
+	RunStepCtx	ctx;
 	ErrorData  *err = NULL;
 
 	sift_recycle(index);
 	wt = sift_wt_begin(index, SIFT_WRITE_SHARED);
-	BeginInternalSubTransaction(NULL);
-	SIFT_PG_TRY_QUIET();
+	ctx = (RunStepCtx) {.index = index,.wt = wt,.fn = fn,.arg = arg};
+	PG_TRY();
 	{
-		SIFT_TEST_GATE(sift_test_step_gate && MyBackendType == B_BG_WORKER, 17);
-		fn(index, wt, arg);
-		ReleaseCurrentSubTransaction();
+		err = sift_run_in_subxact(run_step_cb, &ctx, NULL, NULL, 0);
 	}
-	SIFT_PG_CATCH_QUIET();
+	PG_CATCH();
 	{
-		MemoryContextSwitchTo(oldcx);
-		err = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
+		sift_wt_abort(wt);
+		PG_RE_THROW();
 	}
-	SIFT_PG_END_TRY_QUIET();
-	MemoryContextSwitchTo(oldcx);
-	CurrentResourceOwner = oldowner;
+	PG_END_TRY();
 	if (err == NULL)
 		return SIFT_STEP_DONE;
 	sift_wt_abort(wt);

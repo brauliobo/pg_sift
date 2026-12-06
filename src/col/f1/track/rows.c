@@ -145,7 +145,7 @@ track_row(TriggerData *td)
 	if (!rowmemo.hooked)
 	{
 		sift_xact_callback(rowmemo_reset, NULL);
-		CacheRegisterSyscacheCallback(RELOID, rowmemo_inval, (Datum) 0);
+		sift_syscache_register(RELOID, rowmemo_inval, (Datum) 0);
 		rowmemo.hooked = true;
 	}
 	if (rowmemo.trigger != td->tg_trigger->tgoid)

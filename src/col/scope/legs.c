@@ -3,17 +3,15 @@
  */
 #include "postgres.h"
 
-#include "access/xact.h"
 #include "nodes/nodes.h"
-#include "storage/sinval.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
-#include "core/ring.h"
 #include "col/am.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
 #include "core/cachebudget.h"
+#include "core/catmemo.h"
 
 /*
  * The legs of a scope (the relations, columns, btrees and predicates its pairs come from) are what the catalogs say, 25,000 instructions for each plan of a statement that reads the
@@ -30,7 +28,7 @@ static struct LegsMemo
 	int			n;
 	SiftScopeLeg legs[2];
 } legs_memo[LEGS_MEMO_N];
-static SiftRing legs_memo_ring;
+static SiftCatMemo legs_memo_ring;
 
 static SiftScopeMemoRing legs_ring = SIFT_SCOPE_MEMO_RING(legs_memo);
 static const SiftCacheKind legs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_legs", &legs_ring);
@@ -50,16 +48,15 @@ int
 sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 {
 	static bool registered;
-	bool		keep = !TransactionIdIsValid(GetTopTransactionIdIfAny());
-	uint64		gen = SharedInvalidMessageCounter;
+	const SiftCatMemoSnap snap = sift_catmemo_begin(&legs_memo_ring);
 	struct LegsMemo *m;
 	int			n;
 	SiftScopeLeg kept[2] = {0};
 	MemoryContext cx,
 				old;
 
-	for (int i = 0; keep && i < LEGS_MEMO_N; i++)
-		if (legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == gen)
+	for (int i = 0; snap.keep && i < LEGS_MEMO_N; i++)
+		if (legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == snap.gen)
 		{
 			sift_catalog_memo_hits++;
 			legs_memo[i].memo.used = sift_cache_tick();
@@ -68,19 +65,19 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 		}
 	memset(legs, 0, 2 * sizeof(SiftScopeLeg));
 	n = sift_scope_legs_find(index, scope, legs);
-	if (!keep)
+	if (!sift_catmemo_valid(&legs_memo_ring, snap))
 		return n;
 	sift_scope_memo_register(&registered, &legs_kind);
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope legs");
 	old = MemoryContextSwitchTo(cx);
 	legs_copy(kept, legs, n);
 	MemoryContextSwitchTo(old);
-	m = &legs_memo[SIFT_RING_SLOT(legs_memo_ring, LEGS_MEMO_N)];
+	m = &legs_memo[SIFT_CATMEMO_SLOT(legs_memo_ring, LEGS_MEMO_N)];
 	sift_scope_memo_publish(&m->memo, cx);
 	memcpy(m->legs, kept, sizeof(kept));
 	m->index = RelationGetRelid(index);
 	m->scope = scope;
-	m->gen = gen;
+	m->gen = snap.gen;
 	m->n = n;
 	return n;
 }

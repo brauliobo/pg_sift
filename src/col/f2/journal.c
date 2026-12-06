@@ -19,13 +19,13 @@
 #include "col/f2/connect.h"
 #include "col/f2/journal.h"
 #include "col/track_hear.h"
+#include "core/catmemo.h"
 #include "core/cmp.h"
 #include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
 #include "core/quarantine/quarantine.h"
-#include "core/ring.h"
 
 #define KJ_GEN			1
 #define KJ_HOLD_MAX		65536
@@ -151,7 +151,7 @@ static struct TrackMemo
 	bool		ok[2];
 	uint32		witness[2];
 } track_memo[TRACK_MEMO_N];
-static SiftRing track_memo_ring;
+static SiftCatMemo track_memo_ring;
 
 static bool
 trackable(Relation heap, Relation index)
@@ -163,11 +163,11 @@ trackable(Relation heap, Relation index)
 static bool
 track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
 {
-	bool		keep = !TransactionIdIsValid(GetTopTransactionIdIfAny());
-	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), SharedInvalidMessageCounter};
+	const SiftCatMemoSnap snap = sift_catmemo_begin(&track_memo_ring);
+	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
 	Hear		h[2];
 
-	for (int i = 0; keep && i < TRACK_MEMO_N; i++)
+	for (int i = 0; snap.keep && i < TRACK_MEMO_N; i++)
 		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index && track_memo[i].gen == m.gen)
 		{
 			memcpy(ok, track_memo[i].ok, sizeof(m.ok));
@@ -183,8 +183,8 @@ track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
 			m.witness[i] = h[i].witness;
 		}
 	}
-	if (keep)
-		track_memo[SIFT_RING_SLOT(track_memo_ring, TRACK_MEMO_N)] = m;
+	if (sift_catmemo_valid(&track_memo_ring, snap))
+		track_memo[SIFT_CATMEMO_SLOT(track_memo_ring, TRACK_MEMO_N)] = m;
 	memcpy(ok, m.ok, sizeof(m.ok));
 	memcpy(witness, m.witness, sizeof(m.witness));
 	return m.trackable;

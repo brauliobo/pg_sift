@@ -11,6 +11,7 @@
 #include "utils/guc.h"
 
 #include "col/dsmreg.h"
+#include "core/dispatch.h"
 #include "core/shm/budget.h"
 
 #define LEDGER_NAME		"sift_shm_ledger"
@@ -254,11 +255,13 @@ budget_xact_end(XactEvent event, void *arg)
 static void
 register_exit(void)
 {
-	if (exit_registered)
-		return;
-	before_shmem_exit(return_credits, 0);
-	RegisterXactCallback(budget_xact_end, NULL);
-	exit_registered = true;
+	if (!exit_registered)
+	{
+		before_shmem_exit(return_credits, 0);
+		sift_xact_callback(budget_xact_end, NULL);
+		exit_registered = true;
+	}
+	sift_xact_touch();
 }
 
 static int64

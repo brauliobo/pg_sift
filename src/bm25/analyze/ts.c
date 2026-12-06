@@ -18,6 +18,7 @@
 #include "utils/syscache.h"
 
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/analyze/memo.h"
 
@@ -90,11 +91,11 @@ memo_init(void)
 		return;
 	memo_cx = sift_cache_create_context("sift cache stem memos");
 	sift_cache_register(&slots_kind);
-	CacheRegisterSyscacheCallback(TSCONFIGOID, memo_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(TSCONFIGMAP, memo_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(TSDICTOID, memo_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(TSPARSEROID, memo_invalidate, (Datum) 0);
-	CacheRegisterSyscacheCallback(NAMESPACEOID, memo_invalidate, (Datum) 0);
+	sift_syscache_register(TSCONFIGOID, memo_invalidate, (Datum) 0);
+	sift_syscache_register(TSCONFIGMAP, memo_invalidate, (Datum) 0);
+	sift_syscache_register(TSDICTOID, memo_invalidate, (Datum) 0);
+	sift_syscache_register(TSPARSEROID, memo_invalidate, (Datum) 0);
+	sift_syscache_register(NAMESPACEOID, memo_invalidate, (Datum) 0);
 }
 
 static MemoSlot *

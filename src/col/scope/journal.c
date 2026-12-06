@@ -32,7 +32,8 @@
 #include "utils/memutils.h"
 #include "utils/syscache.h"
 
-#include "core/ring.h"
+#include "core/catmemo.h"
+#include "core/subxact.h"
 #include "col/f1/am.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
@@ -72,7 +73,7 @@ static struct JournalMemo
 	AttrNumber	member;
 	AttrNumber	skey[SIFT_SCOPE_JOURNALS];
 } journal_memo[JOURNAL_MEMO_N];
-static SiftRing journal_memo_ring;
+static SiftCatMemo journal_memo_ring;
 
 #ifdef SIFT_TESTING
 /* sift._test_scope_journals_open: the ERROR raised before the journal_fail_at-th open of a relation or journal index of a journals_open, to see what an error leaves behind */
@@ -111,15 +112,15 @@ journals_close(ScopeJournals *J)
 }
 
 static bool
-journals_open_memo(Relation index, int scope, LOCKMODE lock, ScopeJournals *J)
+journals_open_memo(Relation index, int scope, LOCKMODE lock, ScopeJournals *J, SiftCatMemoSnap snap)
 {
-	if (TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	if (!snap.keep)
 		return false;
 	for (int i = 0; i < JOURNAL_MEMO_N; i++)
 	{
 		const struct JournalMemo *m = &journal_memo[i];
 
-		if (m->index != RelationGetRelid(index) || m->scope != scope || m->gen != SharedInvalidMessageCounter)
+		if (m->index != RelationGetRelid(index) || m->scope != scope || m->gen != snap.gen)
 			continue;
 		sift_catalog_memo_hits++;
 		J->via_btree = m->via_btree;
@@ -146,12 +147,13 @@ journals_open(Relation index, int scope, LOCKMODE lock, ScopeJournals *J)
 	SiftScopeSpecs *specs = sift_scope_specs(index);
 	const SiftScopeSpec *s;
 	Relation	heap;
-	uint64		gen = SharedInvalidMessageCounter;
+	SiftCatMemoSnap snap;
 
 	*J = (ScopeJournals) {.index = index,.scope = scope};
 	if (specs == NULL || scope < 0 || scope >= specs->n)
 		return false;
-	if (journals_open_memo(index, scope, lock, J))
+	snap = sift_catmemo_begin(&journal_memo_ring);
+	if (journals_open_memo(index, scope, lock, J, snap))
 		return true;
 	s = specs->s[scope];
 	heap = table_open(sift_scope_fact_oid(index), AccessShareLock);
@@ -181,11 +183,11 @@ journals_open(Relation index, int scope, LOCKMODE lock, ScopeJournals *J)
 		journal_add(J, rel, joid, lock);
 	}
 	table_close(heap, NoLock);
-	if (!TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	if (sift_catmemo_valid(&journal_memo_ring, snap))
 	{
-		struct JournalMemo *m = &journal_memo[SIFT_RING_SLOT(journal_memo_ring, JOURNAL_MEMO_N)];
+		struct JournalMemo *m = &journal_memo[SIFT_CATMEMO_SLOT(journal_memo_ring, JOURNAL_MEMO_N)];
 
-		*m = (struct JournalMemo) {RelationGetRelid(index), scope, gen, J->n};
+		*m = (struct JournalMemo) {RelationGetRelid(index), scope, snap.gen, J->n};
 		m->via_btree = J->via_btree;
 		m->via = J->via;
 		m->member = J->member;
@@ -221,6 +223,33 @@ sift_scope_has_journal(Relation index, int scope)
 }
 
 #ifdef SIFT_TESTING
+typedef struct JournalsProbeCtx
+{
+	Relation	index;
+	int			scope;
+	ScopeJournals J;
+	int			counted;
+} JournalsProbeCtx;
+
+static void
+probe_journals_cb(void *arg)
+{
+	JournalsProbeCtx *ctx = arg;
+
+	PG_TRY();
+	{
+		journals_open(ctx->index, ctx->scope, AccessShareLock, &ctx->J);
+	}
+	PG_FINALLY();
+	{
+		journal_fail_at = 0;
+		/* read from memory: after the longjmp of the error, clang on arm64 takes J.n for its initial 0 */
+		ctx->counted = ((volatile ScopeJournals *) &ctx->J)->n;
+		journals_close(&ctx->J);
+	}
+	PG_END_TRY();
+}
+
 /*
  * The journals of the scope opened in a subtransaction with an ERROR raised before the fail_at-th open (0: none), then closed as any caller closes what it was given: what an error leaves is
  * a state journals_close can handle. Returns the journals the state counts at that point; *failed says whether the error was raised.
@@ -228,37 +257,19 @@ sift_scope_has_journal(Relation index, int scope)
 int
 sift_scope_journals_probe(Relation index, int scope, int fail_at, bool *failed)
 {
-	ScopeJournals J = {0};
-	MemoryContext mcx = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	int			counted;
+	JournalsProbeCtx ctx = {.index = index,.scope = scope};
+	ErrorData  *e;
 
 	*failed = false;
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(mcx);
 	journal_fail_at = fail_at;
 	journal_steps = 0;
-	SIFT_PG_TRY_QUIET();
+	e = sift_run_in_subxact(probe_journals_cb, &ctx, NULL, NULL, 0);
+	if (e != NULL)
 	{
-		journals_open(index, scope, AccessShareLock, &J);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		MemoryContextSwitchTo(mcx);
-		FlushErrorState();
+		FreeErrorData(e);
 		*failed = true;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	journal_fail_at = 0;
-	/* read from memory: after the longjmp of the error, clang on arm64 takes J.n for its initial 0 */
-	counted = ((volatile ScopeJournals *) &J)->n;
-	journals_close(&J);
-	if (*failed)
-		RollbackAndReleaseCurrentSubTransaction();
-	else
-		ReleaseCurrentSubTransaction();
-	CurrentResourceOwner = owner;
-	return counted;
+	return ctx.counted;
 }
 #endif
 
@@ -396,7 +407,7 @@ static struct GroupsMemo
 	uint32		n;
 	int64	   *groups;
 } groups_memo[GROUPS_MEMO_N];
-static SiftRing groups_memo_ring;
+static SiftCatMemo groups_memo_ring;
 
 static SiftScopeMemoRing groups_ring = SIFT_SCOPE_MEMO_RING(groups_memo);
 static const SiftCacheKind groups_kind = SIFT_SCOPE_MEMO_KIND("col_scope_groups", &groups_ring);
@@ -414,15 +425,15 @@ groups_memo_usable(const GroupTags *g)
 }
 
 static const struct GroupsMemo *
-groups_memo_find(const GroupTags *g)
+groups_memo_find(const GroupTags *g, SiftCatMemoSnap snap)
 {
-	if (!groups_memo_usable(g))
+	if (!snap.keep || !groups_memo_usable(g))
 		return NULL;
 	for (int i = 0; i < GROUPS_MEMO_N; i++)
 	{
 		struct GroupsMemo *m = &groups_memo[i];
 
-		if (m->groups != NULL && m->index == RelationGetRelid(g->J->index) && m->scope == g->J->scope && m->gen == SharedInvalidMessageCounter && m->lineage == g->stamp->lineage &&
+		if (m->groups != NULL && m->index == RelationGetRelid(g->J->index) && m->scope == g->J->scope && m->gen == snap.gen && m->lineage == g->stamp->lineage &&
 			m->xmin == g->stamp->xmin && m->nkeys == g->nkeys && memcmp(m->keys, g->keys, g->nkeys * sizeof(int64)) == 0)
 		{
 			m->memo.used = sift_cache_tick();
@@ -434,7 +445,7 @@ groups_memo_find(const GroupTags *g)
 
 /* keeps the groups of the keys: now and changed (the groups of the keys at the stamp and since) */
 static void
-groups_memo_keep(const GroupTags *g, const int64 *now, uint32 n)
+groups_memo_keep(const GroupTags *g, SiftCatMemoSnap snap, const int64 *now, uint32 n)
 {
 	static bool registered;
 	struct GroupsMemo *m;
@@ -442,7 +453,7 @@ groups_memo_keep(const GroupTags *g, const int64 *now, uint32 n)
 	int64	   *all;
 	uint32		na;
 
-	if (!groups_memo_usable(g) || n + g->changed->n > GROUPS_MEMO_GROUPS)
+	if (!sift_catmemo_valid(&groups_memo_ring, snap) || !groups_memo_usable(g) || n + g->changed->n > GROUPS_MEMO_GROUPS)
 		return;
 	sift_scope_memo_register(&registered, &groups_kind);
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache scope groups");
@@ -451,11 +462,11 @@ groups_memo_keep(const GroupTags *g, const int64 *now, uint32 n)
 	if (g->changed->n > 0)
 		memcpy(all + n, g->changed->keys, g->changed->n * sizeof(int64));
 	na = sift_conn_keys_sort_unique(all, n + g->changed->n);
-	m = &groups_memo[SIFT_RING_SLOT(groups_memo_ring, GROUPS_MEMO_N)];
+	m = &groups_memo[SIFT_CATMEMO_SLOT(groups_memo_ring, GROUPS_MEMO_N)];
 	sift_scope_memo_publish(&m->memo, cx);
 	m->index = RelationGetRelid(g->J->index);
 	m->scope = g->J->scope;
-	m->gen = SharedInvalidMessageCounter;
+	m->gen = snap.gen;
 	m->lineage = g->stamp->lineage;
 	m->xmin = g->stamp->xmin;
 	m->nkeys = g->nkeys;
@@ -468,7 +479,8 @@ static void
 groups_fill(SiftConnTags *t, void *arg)
 {
 	const GroupTags *g = arg;
-	const struct GroupsMemo *m = groups_memo_find(g);
+	const SiftCatMemoSnap snap = sift_catmemo_begin(&groups_memo_ring);
+	const struct GroupsMemo *m = groups_memo_find(g, snap);
 
 	if (m != NULL)
 	{
@@ -483,7 +495,7 @@ groups_fill(SiftConnTags *t, void *arg)
 
 		table_close(heap, NoLock);
 		sift_conn_tags_add(t, now, n);
-		groups_memo_keep(g, now, n);
+		groups_memo_keep(g, snap, now, n);
 		pfree(now);
 	}
 	sift_conn_tags_add(t, g->changed->keys, g->changed->n);

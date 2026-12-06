@@ -255,7 +255,7 @@ log_ent(Relation index)
 		HASHCTL		ctl = {.keysize = sizeof(Oid),.entrysize = sizeof(LogEnt),.hcxt = sift_cache_root_context()};
 
 		log_tab = hash_create("sift cache tombstone logs", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		CacheRegisterSyscacheCallback(RELOID, log_inval, (Datum) 0);
+		sift_syscache_register(RELOID, log_inval, (Datum) 0);
 		sift_xact_callback(log_xact, NULL);
 		sift_cache_register(&log_kind);
 	}

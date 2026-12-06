@@ -13,6 +13,7 @@
 #include "col/pg.h"
 #include "core/check.h"
 #include "core/memtrack.h"
+#include "core/subxact.h"
 
 /* The errors that are the index's state and not the call's: a corruption, or options and a layout that are not those it was built with */
 static bool
@@ -35,9 +36,7 @@ put_problem(SiftCheck *ck, uint64 segment, const ErrorData *e)
 bool
 sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 {
-	MemoryContext old = CurrentMemoryContext;
-	ResourceOwner owner = CurrentResourceOwner;
-	bool		sound = true;
+	ErrorData  *e;
 
 	CHECK_FOR_INTERRUPTS();
 	if (ck == NULL)
@@ -47,33 +46,14 @@ sift_check_step(SiftCheck *ck, uint64 segment, SiftCheckStep step, void *arg)
 	}
 	if (sift_check_full(ck))
 		return false;
-	BeginInternalSubTransaction(NULL);
-	MemoryContextSwitchTo(old);
-	SIFT_PG_TRY_QUIET();
-	{
-		step(arg);
-		ReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		ErrorData  *e;
-
-		MemoryContextSwitchTo(ck->cx);
-		e = CopyErrorData();
-		FlushErrorState();
-		RollbackAndReleaseCurrentSubTransaction();
-		MemoryContextSwitchTo(old);
-		CurrentResourceOwner = owner;
-		if (!is_problem(e->sqlerrcode))
-			ReThrowError(e);
-		put_problem(ck, segment, e);
-		FreeErrorData(e);
-		sound = false;
-	}
-	SIFT_PG_END_TRY_QUIET();
-	return sound;
+	e = sift_run_in_subxact(step, arg, NULL, ck->cx, 0);
+	if (e == NULL)
+		return true;
+	if (!is_problem(e->sqlerrcode))
+		ReThrowError(e);
+	put_problem(ck, segment, e);
+	FreeErrorData(e);
+	return false;
 }
 
 SiftCheck *

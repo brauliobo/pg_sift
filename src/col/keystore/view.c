@@ -14,6 +14,7 @@
 #include "utils/syscache.h"
 
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "col/f1/seg/int.h"
 #include "col/keystore/keystore.h"
 #include "col/keystore/int.h"
@@ -159,7 +160,7 @@ view_get(const ViewKey *key)
 		HASHCTL		ctl = {.keysize = sizeof(ViewKey), .entrysize = sizeof(KeyStoreView), .hcxt = sift_cache_root_context()};
 
 		views = hash_create("sift scope key store views", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
-		CacheRegisterSyscacheCallback(RELOID, stores_relcache_changed, (Datum) 0);
+		sift_syscache_register(RELOID, stores_relcache_changed, (Datum) 0);
 		sift_cache_register(&views_kind);
 	}
 	if (stores_changed)

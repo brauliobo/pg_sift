@@ -14,6 +14,7 @@
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "bm25/am.h"
+#include "core/dispatch.h"
 #include "core/meta_peek.h"
 #include "core/sift.h"
 #include "core/ops.h"
@@ -267,8 +268,8 @@ default_class_inval(Datum arg, int cacheid, uint32 hashvalue)
 void
 sift_col_am_init(void)
 {
-	CacheRegisterSyscacheCallback(CLAOID, default_class_inval, (Datum) 0);
-	CacheRegisterSyscacheCallback(AMOID, default_class_inval, (Datum) 0);
+	sift_syscache_register(CLAOID, default_class_inval, (Datum) 0);
+	sift_syscache_register(AMOID, default_class_inval, (Datum) 0);
 }
 
 static bool

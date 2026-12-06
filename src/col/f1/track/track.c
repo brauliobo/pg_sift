@@ -57,7 +57,7 @@
 #include "core/quarantine/quarantine.h"
 #include "col/f1/am.h"
 #include "col/track_hear.h"
-#include "core/ring.h"
+#include "core/catmemo.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/restrict.h"
 #include "core/visibility/visibility.h"
@@ -746,18 +746,17 @@ static struct TrackMemo
 	bool		ok[2];
 	uint32		witness[2];
 } track_memo[TRACK_MEMO_N];
-static SiftRing track_memo_ring;
+static SiftCatMemo track_memo_ring;
 
 static bool
 track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
 {
-	bool		keep = !TransactionIdIsValid(GetTopTransactionIdIfAny());
-	uint64		gen = SharedInvalidMessageCounter;
-	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), gen};
+	const SiftCatMemoSnap snap = sift_catmemo_begin(&track_memo_ring);
+	struct TrackMemo m = {RelationGetRelid(heap), RelationGetRelid(index), snap.gen};
 	bool		present[2];
 
-	for (int i = 0; keep && i < TRACK_MEMO_N; i++)
-		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index && track_memo[i].gen == gen)
+	for (int i = 0; snap.keep && i < TRACK_MEMO_N; i++)
+		if (track_memo[i].heap == m.heap && track_memo[i].index == m.index && track_memo[i].gen == snap.gen)
 		{
 			memcpy(ok, track_memo[i].ok, sizeof(m.ok));
 			memcpy(witness, track_memo[i].witness, sizeof(m.witness));
@@ -766,8 +765,8 @@ track_state(Relation heap, Relation index, bool ok[2], uint32 witness[2])
 		}
 	if ((m.trackable = trackable(heap, index)))
 		channel_read(heap, index, present, m.ok, m.witness);
-	if (keep)
-		track_memo[SIFT_RING_SLOT(track_memo_ring, TRACK_MEMO_N)] = m;
+	if (sift_catmemo_valid(&track_memo_ring, snap))
+		track_memo[SIFT_CATMEMO_SLOT(track_memo_ring, TRACK_MEMO_N)] = m;
 	memcpy(ok, m.ok, sizeof(m.ok));
 	memcpy(witness, m.witness, sizeof(m.witness));
 	return m.trackable;
