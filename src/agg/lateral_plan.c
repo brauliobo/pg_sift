@@ -479,10 +479,10 @@ static Query *
 dimension_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, bool unique, const IndexOptInfo *ix)
 {
 	Query	   *q = (Query *) copyObject(sub);
-	List	   *junk = NIL;
-	List	   *keys = NIL;
-	int			k = 0;
-	int			resno = 0;
+	List	   *junk = NIL,
+			   *keys = NIL;
+	int			k = 0,
+				resno = 0;
 
 	q->targetList = visible_outputs(lateral, q, &junk);
 	q->jointree->quals = t->rest == NIL ? NULL : (Node *) make_ands_explicit(copyObject(t->rest));
@@ -518,10 +518,8 @@ rank_bound(Var *rank, StrategyNumber strategy, int64 n)
 static Query *
 ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 from, int64 to, Levels *r)
 {
-	Query	   *in = (Query *) copyObject(sub);
-	Query	   *q = makeNode(Query);
-	List	   *junk = NIL;
-	List	   *cols = NIL;
+	Query	   *in = (Query *) copyObject(sub), *q = makeNode(Query);
+	List	   *junk = NIL, *cols = NIL;
 	WindowClause *wc = makeNode(WindowClause);
 	WindowFunc *rank = makeNode(WindowFunc);
 	TargetEntry *tid = makeTargetEntry((Expr *) makeVar(1, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0), 0, "sift_tid", true);
@@ -529,25 +527,24 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 	RangeTblRef *ref = makeNode(RangeTblRef);
 	SortGroupClause *sgc;
 	Var		   *rv;
-	int			k = 0,
-				resno = 0;
+	int			k = 0, first_key, resno = 0;
 
 	in->targetList = visible_outputs(lateral, in, &junk);
 	in->jointree->quals = t->rest == NIL ? NULL : (Node *) make_ands_explicit(copyObject(t->rest));
 	in->limitCount = in->limitOffset = NULL;
+	first_key = list_length(in->targetList);
 	foreach_ptr(Expr, key, t->keys)
+		in->targetList = lappend(in->targetList, makeTargetEntry((Expr *) copyObject(key), 0, psprintf("sift_key%d", ++k), false));
+	query_tree_walker(in, levels_walker, r, 0);
+	levels_walker((Node *) junk, r);
+	*rank = (WindowFunc) {.xpr.type = T_WindowFunc,.winfnoid = F_ROW_NUMBER,.wintype = INT8OID,.winref = 1,.location = -1};
+	in->targetList = lappend(list_concat(lappend(in->targetList, makeTargetEntry((Expr *) rank, 0, "sift_rank", false)), junk), tid);
+	for (int i = 0; i < k; i++)
 	{
-		TargetEntry *te = makeTargetEntry((Expr *) copyObject(key), 0, psprintf("sift_key%d", ++k), false);
-
-		in->targetList = lappend(in->targetList, te);
-		if ((sgc = sift_agg_sort_clause(in, te)) == NULL)
+		if ((sgc = sift_agg_sort_clause(in, list_nth_node(TargetEntry, in->targetList, first_key + i))) == NULL)
 			return NULL;
 		wc->partitionClause = lappend(wc->partitionClause, sgc);
 	}
-	query_tree_walker(in, levels_walker, r, 0);
-	*rank = (WindowFunc) {.xpr.type = T_WindowFunc,.winfnoid = F_ROW_NUMBER,.wintype = INT8OID,.winref = 1,.location = -1};
-	in->targetList = list_concat(lappend(in->targetList, makeTargetEntry((Expr *) rank, 0, "sift_rank", false)), junk);
-	in->targetList = lappend(in->targetList, tid);
 	if ((sgc = sift_agg_sort_clause(in, tid)) == NULL)
 		return NULL;
 	wc->orderClause = lappend(list_copy(in->sortClause), sgc);
@@ -560,7 +557,11 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 	{
 		te->resno = ++resno;
 		if (!te->resjunk)
+		{
 			cols = lappend(cols, makeString(pstrdup(te->resname != NULL ? te->resname : "c")));
+			if (te->expr != (Expr *) rank)
+				q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) makeVarFromTargetEntry(1, te), list_length(q->targetList) + 1, te->resname, false));
+		}
 	}
 	rte->rtekind = RTE_SUBQUERY;
 	rte->subquery = in;
@@ -570,9 +571,6 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 	q->querySource = QSRC_ORIGINAL;
 	q->canSetTag = true;
 	q->rtable = list_make1(rte);
-	foreach_node(TargetEntry, te, in->targetList)
-		if (!te->resjunk && te->expr != (Expr *) rank)
-			q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) makeVarFromTargetEntry(1, te), list_length(q->targetList) + 1, te->resname, false));
 	rv = makeVar(1, list_length(q->targetList) + 1, INT8OID, -1, InvalidOid, 0);
 	ref->rtindex = 1;
 	q->jointree = makeFromExpr(list_make1(ref), (Node *) make_andclause(list_make2(rank_bound(rv, BTGreaterStrategyNumber, from),
