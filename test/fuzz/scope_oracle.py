@@ -90,12 +90,29 @@ class Pg:
     def val(self, sql):
         return self.run(sql).strip().split('\n')[-1]
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
     def close(self):
         try:
             self.p.stdin.close()
             self.p.wait(timeout=10)
         except Exception:
             self.p.kill()
+
+
+def reap(proc):
+    """proc stopped and waited for: its sessions are gone when the caller returns"""
+    if proc.poll() is None:
+        proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
 
 
 def shell(cmd, env=None, check=True):
@@ -589,31 +606,30 @@ def run_seed(a, seed):
         STATS['snapshots'] += 1
         qs = shape.queries(r, ntenants)
         level = r.choice(['REPEATABLE READ', 'SERIALIZABLE READ ONLY'])
-        R1 = Pg('snap', P, db, log, setup)
-        R1.run(f"BEGIN ISOLATION LEVEL {level}; SELECT count(*) FROM facts;")
-        first = answers(R1, 'plain', qs, snapshot=False)
-        for _ in range(r.randint(1, 2)):
-            edit(W, shape.pair_edit(r)); edit(W, fact_edit(r, shape.M, state))
-        if r.random() < 0.5:
-            M2.run(r.choice(["VACUUM facts;", "VACUUM pairs;" if shape.name != 'union' else "VACUUM grants;", "SELECT sift.promote('facts_col');", "SELECT sift.merge('facts_col', true);"]))
-        for arm in ('scope', 'planned', 'plain'):
-            got = answers(R1, arm, qs, snapshot=False)
-            gate.compare(seed, step, f'old {level} snapshot, {arm} vs the first read', qs, got, first, R1, arm, R1, 'plain', True)
-        R1.run("COMMIT;")
-        R1.close()
+        with Pg('snap', P, db, log, setup) as R1:
+            R1.run(f"BEGIN ISOLATION LEVEL {level}; SELECT count(*) FROM facts;")
+            first = answers(R1, 'plain', qs, snapshot=False)
+            for _ in range(r.randint(1, 2)):
+                edit(W, shape.pair_edit(r)); edit(W, fact_edit(r, shape.M, state))
+            if r.random() < 0.5:
+                M2.run(r.choice(["VACUUM facts;", "VACUUM pairs;" if shape.name != 'union' else "VACUUM grants;", "SELECT sift.promote('facts_col');",
+                                 "SELECT sift.merge('facts_col', true);"]))
+            for arm in ('scope', 'planned', 'plain'):
+                got = answers(R1, arm, qs, snapshot=False)
+                gate.compare(seed, step, f'old {level} snapshot, {arm} vs the first read', qs, got, first, R1, arm, R1, 'plain', True)
+            R1.run("COMMIT;")
 
     def open_writer(step):
         """A writer's transaction stays open across maintenance and reads; its rows are invisible to the others."""
-        W2 = Pg('open-writer', P, db, log, setup)
-        before = shape.queries(r, ntenants)
-        base = answers(A, 'plain', before)
-        edit(W2, "BEGIN;" + fact_edit(r, shape.M, state) + shape.pair_edit(r))
-        M2.run(r.choice(["VACUUM facts;", "SELECT sift.promote('facts_col');", "SELECT sift.merge('facts_col', true);", "VACUUM;"]))
-        for arm in ('scope', 'plain'):
-            got = answers(A, arm, before)
-            gate.compare(seed, step, f'a writer holds a transaction open, {arm} vs the state before it', before, got, base, A, arm, A, 'plain')
-        W2.run(r.choice(["COMMIT;", "ROLLBACK;"]))
-        W2.close()
+        with Pg('open-writer', P, db, log, setup) as W2:
+            before = shape.queries(r, ntenants)
+            base = answers(A, 'plain', before)
+            edit(W2, "BEGIN;" + fact_edit(r, shape.M, state) + shape.pair_edit(r))
+            M2.run(r.choice(["VACUUM facts;", "SELECT sift.promote('facts_col');", "SELECT sift.merge('facts_col', true);", "VACUUM;"]))
+            for arm in ('scope', 'plain'):
+                got = answers(A, arm, before)
+                gate.compare(seed, step, f'a writer holds a transaction open, {arm} vs the state before it', before, got, base, A, arm, A, 'plain')
+            W2.run(r.choice(["COMMIT;", "ROLLBACK;"]))
 
     def concurrent_window(step, secs):
         """pgbench writers; REPEATABLE READ and SERIALIZABLE readers on the primary and the standby compare inside their snapshots; a CREATE INDEX CONCURRENTLY runs in it."""
@@ -640,42 +656,49 @@ def run_seed(a, seed):
                   "DELETE FROM grants WHERE id = :m + :k;\nCOMMIT;\n")
         open(f'{d}/p.sql', 'w').write(ps)
         host, port = P.rsplit(':', 1)
-        bench = subprocess.Popen(f"pgbench -n -h {host} -p {port} -U postgres -c 3 -j 2 -T {secs} -f {d}/f.sql@6 -f {d}/p.sql@4 {db}", shell=True,
-                                 stdout=open(f'{d}/pgbench.log', 'w'), stderr=subprocess.STDOUT)
+        bench_log = open(f'{d}/pgbench.log', 'w')
+        bench = subprocess.Popen(['pgbench', '-n', '-h', host, '-p', port, '-U', 'postgres', '-c', '3', '-j', '2', '-T', str(secs),
+                                  '-f', f'{d}/f.sql@6', '-f', f'{d}/p.sql@4', db], stdout=bench_log, stderr=subprocess.STDOUT)
+        try:
+            did = window_reads(step, secs, bench)
+            bench.wait()
+        finally:
+            reap(bench)
+            bench_log.close()
+        if bench.returncode != 0:
+            lg = open(f'{d}/pgbench.log').read()
+            if 'ERROR' in lg and not re.search(r'deadlock|serialize|duplicate key value', lg):
+                raise Fail(f'pgbench: {lg[-400:]}')
+        return did
+
+    def window_reads(step, secs, bench):
+        """The readers of concurrent_window while pgbench writes; true when a CREATE INDEX CONCURRENTLY ran."""
         qs = shape.queries(r, ntenants)
         t_end = time.time() + secs - 1
         cic = r.random() < 0.7
         did = False
         n = 0
         while time.time() < t_end and bench.poll() is None:
-            for who, node, pgdb in (('primary', P, None), ('standby', S, None)):
+            for who, node in (('primary', P), ('standby', S)):
                 lvl = r.choice(['REPEATABLE READ', 'SERIALIZABLE READ ONLY']) if who == 'primary' else 'REPEATABLE READ'
-                R1 = Pg('window-' + who, node, db, log, setup if who == 'primary' else setup)
-                try:
-                    R1.run(f"BEGIN ISOLATION LEVEL {lvl}; SELECT count(*) FROM facts;")
-                    first = answers(R1, 'plain', qs, snapshot=False)
-                    for arm in ('scope', 'planned'):
-                        got = answers(R1, arm, qs, snapshot=False)
-                        gate.compare(seed, step, f'window {who} {lvl} {arm} vs plain', qs, got, first, R1, arm, R1, 'plain', True)
-                    again = answers(R1, 'plain', qs, snapshot=False)
-                    gate.compare(seed, step, f'window {who} {lvl} plain twice', qs, again, first, R1, 'plain', R1, 'plain', True)
-                    R1.run("COMMIT;")
-                except Fail as e:
-                    if re.search(r'conflict with recovery|could not serialize|terminating connection due to conflict', str(e)):
-                        R1.close()
-                        continue
-                    raise
-                R1.close()
+                with Pg('window-' + who, node, db, log, setup) as R1:
+                    try:
+                        R1.run(f"BEGIN ISOLATION LEVEL {lvl}; SELECT count(*) FROM facts;")
+                        first = answers(R1, 'plain', qs, snapshot=False)
+                        for arm in ('scope', 'planned'):
+                            got = answers(R1, arm, qs, snapshot=False)
+                            gate.compare(seed, step, f'window {who} {lvl} {arm} vs plain', qs, got, first, R1, arm, R1, 'plain', True)
+                        again = answers(R1, 'plain', qs, snapshot=False)
+                        gate.compare(seed, step, f'window {who} {lvl} plain twice', qs, again, first, R1, 'plain', R1, 'plain', True)
+                        R1.run("COMMIT;")
+                    except Fail as e:
+                        if not re.search(r'conflict with recovery|could not serialize|terminating connection due to conflict', str(e)):
+                            raise
             n += 1
             if cic and not did and n >= 2:
                 did = True
                 M2.run(shape.scope_index('facts_col2', opts, True), allow=r'.')
                 M2.run("SELECT sift.promote('facts_col');" if r.random() < 0.5 else "VACUUM facts;")
-        bench.wait()
-        if bench.returncode not in (0, None):
-            lg = open(f'{d}/pgbench.log').read()
-            if 'ERROR' in lg and not re.search(r'deadlock|serialize|duplicate key value', lg):
-                raise Fail(f'pgbench: {lg[-400:]}')
         return did
 
     def drain(step):
