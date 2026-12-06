@@ -766,7 +766,10 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	g->set = palloc0(g->nsets * sizeof(AggSet));
 	g->fold = sift_agg_spec_fold_set(spec);
 	for (int j = 0; j < g->spec->naggs; j++)
+	{
 		g->may_overflow |= group_call_may_overflow(&g->spec->agg[j]);
+		g->merge_raises |= sift_agg_merge_may_raise(&g->spec->agg[j]);
+	}
 	sift_hbytes_init(&g->kbuf, cx);
 	for (int s = 0; s < g->nsets; s++)
 		set_init(g, &g->set[s], spec->nsets == 0 ? all : spec->set_mask[s]);
@@ -819,7 +822,7 @@ held_any(const SiftAggGroup *g, GroupAccFn fn)
 bool
 sift_agg_group_may_overflow(const SiftAggGroup *g)
 {
-	return g->may_overflow && (g->spill_overflow || held_any(g, group_acc_may_overflow));
+	return g->merge_raises || (g->may_overflow && (g->spill_overflow || held_any(g, group_acc_may_overflow)));
 }
 
 /* The overflow PostgreSQL raises as it folds the rows, raised before the first group leaves: of the groups in the tables, and of those in the partitions when a spilled state may overflow */
@@ -904,10 +907,18 @@ next_group(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
 bool
 sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull)
 {
-	const SiftAggSpec *spec = g->spec;
-
 	if (g->bulk != NULL)
 		return group_bulk_next(g, values, isnull);
+	if (group_rows_hold(g, values, isnull))
+		return group_rows_held_next(g, values, isnull);
+	return group_tables_next(g, values, isnull);
+}
+
+bool
+group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull)
+{
+	const SiftAggSpec *spec = g->spec;
+
 	do
 		for (; g->cur < g->nsets; g->cur++)
 		{

@@ -173,6 +173,7 @@ struct SiftAggGroup
 	bool		spilled;
 	bool		may_overflow;	/* an aggregate keeps a float sum or the moments of a variance, which PostgreSQL raises the overflow of as it folds the rows */
 	bool		spill_overflow;	/* a state that went to the spill may overflow (group_acc_may_overflow): its partitions are read for it before the first group */
+	bool		merge_raises;	/* an aggregate's states may raise as they merge (sift_agg_merge_may_raise) */
 	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (agg/group/spill.c) */
 	SiftHugeBytes kbuf;
 	SiftWideBatch wb;
@@ -219,6 +220,8 @@ extern bool group_acc_may_overflow(const SiftAggGroup *g, uint32 mask, const Agg
 extern bool group_raise_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
 extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
 extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
+/* The next group of the tables, then of the partitions of their spill or of their rows (sift_agg_group_next, but for the groups of a bulk table or held ones) */
+extern bool group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull);
 
 static inline bool
 is_valid(const SiftVec *v, uint16 r)
@@ -393,6 +396,8 @@ extern void group_reset_state(SiftAggGroup *g, AggResetMode mode);
 
 /* agg/group/spill.c: a state whose groups point to codes or to the text arena spills records of their values; the groups of a spill are read back a partition at a time */
 extern void group_spill_own(SiftAggGroup *g);
+/* The states of the groups leave with them for the spill: every group is in a table that spills, and every generic aggregate combines */
+extern bool group_states_spill(const SiftAggGroup *g);
 /* The tracker of the memory of the groups: agg_group when they can leave for the spill, agg_group_nospill when they are held to the end */
 extern void group_mem_begin(SiftAggGroup *g);
 extern void group_mem_check(SiftAggGroup *g, bool exact);
