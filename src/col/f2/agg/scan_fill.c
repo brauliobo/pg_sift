@@ -293,6 +293,13 @@ sift_f2_agg_raises(AggScan *s, uint64 *const *cols, int n, AggRaises *r)
 		}
 }
 
+/* the cast of column k raised in row i */
+static bool
+col_raises(const AggScan *s, const AggRaises *r, int k, int i)
+{
+	return r->cols[k] != NULL && ((r->cols[k][i >> 6] & cast_rows(s, &s->cols[k], r)[i >> 6]) >> (i & 63)) & 1;
+}
+
 /* PostgreSQL's first error in row i: the cast of the WHERE clause, which it tests first, else the first read of the row it keeps */
 void
 sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const AggRaises *r, int off, int i)
@@ -302,7 +309,7 @@ sift_f2_agg_raise_at(AggScan *s, const ColView *views, const uint64 *tid, const 
 		{
 			const AggCol *c = &s->cols[k];
 
-			if (r->cols[k] != NULL && where_col(s, c) == where && ((r->cols[k][i >> 6] & cast_rows(s, c, r)[i >> 6]) >> (i & 63)) & 1)
+			if (where_col(s, c) == where && col_raises(s, r, k, i))
 				raise_row(s, c, views, tid, off + i);
 		}
 }
@@ -414,103 +421,114 @@ typedef struct LateRow
 	int			i;
 } LateRow;
 
-/* the row reached the groups, which read its value, or a condition of the join that reads it: its error is the statement's */
+/* the row reached the groups or a condition of the join that read the value of its column k: that error is the statement's */
 static void
-reach_groups(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+raise_late_row(const void *arg, int k)
 {
 	const LateRow *lr = arg;
 
-	if (bs->n_active > 0)
-		sift_f2_agg_raise_at(lr->s, lr->views, lr->tid, lr->r, lr->off, lr->i);
+	raise_row(lr->s, &lr->s->cols[k], lr->views, lr->tid, lr->off + lr->i);
 }
 
-static bool derived_raises(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i);
+static int	derived_raising(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i);
 
-/* the vector v of the batch is a column whose cast raised in row i, or a derivation of one */
-static bool
-vec_raises(const AggScan *s, const AggRaises *r, const SiftVec *v, int i)
+/* the column k of the scan whose cast raised in row i that the vector v of the batch is, or a derivation of it reads first (-1: none) */
+static int
+vec_raising(const AggScan *s, const AggRaises *r, const SiftVec *v, int i)
 {
 	for (int k = 0; k < s->ncols; k++)
 		if (v == &s->cols[k].vec)
-			return r->cols[k] != NULL && ((r->cols[k][i >> 6] & cast_rows(s, &s->cols[k], r)[i >> 6]) >> (i & 63)) & 1;
+			return col_raises(s, r, k, i) ? k : -1;
 	for (int k = 0; k < s->nderived; k++)
 		if (v == &s->derived[k].out.vec)
-			return derived_raises(s, r, &s->derived[k], i);
-	return false;
+			return derived_raising(s, r, &s->derived[k], i);
+	return -1;
 }
 
-static bool
-derived_raises(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i)
+static int
+derived_raising(const AggScan *s, const AggRaises *r, const AggDerived *dv, int i)
 {
-	bool		raises = (dv->src != NULL && vec_raises(s, r, dv->src, i)) || (dv->prefix != NULL && derived_raises(s, r, dv->prefix, i));
+	int			k = dv->src != NULL ? vec_raising(s, r, dv->src, i) : -1;
 
-	for (int c = 0; !raises && c < dv->d->ncond; c++)
-		raises = vec_raises(s, r, dv->cond[c], i);
-	for (int c = 0; !raises && dv->pg != NULL && c < dv->pg->nin; c++)
-		raises = vec_raises(s, r, dv->pgin[c], i);
-	return raises;
+	if (k < 0 && dv->prefix != NULL)
+		k = derived_raising(s, r, dv->prefix, i);
+	for (int c = 0; k < 0 && c < dv->d->ncond; c++)
+		k = vec_raising(s, r, dv->cond[c], i);
+	for (int c = 0; k < 0 && dv->pg != NULL && c < dv->pg->nin; c++)
+		k = vec_raising(s, r, dv->pgin[c], i);
+	return k;
 }
 
-static bool
-slot_raises(const AggScan *s, const AggRaises *r, int slot, int i)
+static int
+slot_raising(const AggScan *s, const AggRaises *r, int slot, int i)
 {
-	return slot < s->pipe->nfact && vec_raises(s, r, s->fact[slot], i);
+	return slot < s->pipe->nfact ? vec_raising(s, r, s->fact[slot], i) : -1;
 }
 
-static bool
-conds_read_raising(const AggScan *s, const AggRaises *r, const void *conds, int i)
+/* the first column whose cast raised in row i that conds read, left to right (-1: none) */
+static int
+conds_raising(const AggScan *s, const AggRaises *r, const void *conds, int i)
 {
 	foreach_node(Var, v, pull_var_clause((Node *) conds, PVC_RECURSE_PLACEHOLDERS))
-		if (slot_raises(s, r, s->pipe->rslot[v->varattno - 1], i))
-			return true;
-	return false;
+	{
+		const int	k = slot_raising(s, r, s->pipe->rslot[v->varattno - 1], i);
+
+		if (k >= 0)
+			return k;
+	}
+	return -1;
 }
 
-/* a key of a dimension reads in row i a value whose cast raised: PostgreSQL hashes it for the row before the join can drop it */
-static bool
-key_reads_raising(const AggScan *s, const AggRaises *r, int i)
+/* the first column whose cast raised in row i that a key of a dimension reads: PostgreSQL hashes it for the row before the join can drop it (-1: none) */
+static int
+key_raising(const AggScan *s, const AggRaises *r, int i)
 {
 	const SiftAggExt *x = s->spec->ext;
+	int			k = -1;
 
-	for (int d = 0; d < x->ndims; d++)
-		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && slot_raises(s, r, s->pipe->fslot[d][k], i))
-				return true;
-	return conds_read_raising(s, r, x->kexpr, i);
+	for (int d = 0; k < 0 && d < x->ndims; d++)
+		for (int j = 0; k < 0 && j < x->dim[d].nkeys; j++)
+			k = sift_agg_xdim_key_is_col(&x->dim[d], j) ? slot_raising(s, r, s->pipe->fslot[d][j], i) : -1;
+	return k >= 0 ? k : conds_raising(s, r, x->kexpr, i);
 }
 
-/* the place, from 1, of the first of the conditions that reads in row i a value whose cast raised (0: none) */
-static uint8
-first_raising(const AggScan *s, const AggRaises *r, List *conds, int i)
+/* the place, from 1, of the first of the conditions that reads in row i a value whose cast raised (0: none), and in *k the column it reads first */
+static uint32
+first_raising(const AggScan *s, const AggRaises *r, List *conds, int i, int *k)
 {
 	foreach_ptr(Expr, e, conds)
-		if (conds_read_raising(s, r, e, i))
-			return (uint8) (foreach_current_index(e) + 1);
+		if ((*k = conds_raising(s, r, e, i)) >= 0)
+			return (uint32) foreach_current_index(e) + 1;
 	return 0;
 }
 
 /* the conditions of the join that read in row i a value whose cast raised (SiftAggPipeGate.first): PostgreSQL evaluates them on the pairs of the row, in order */
 static void
-conds_raising(const AggScan *s, const AggRaises *r, int i, SiftAggPipeGate *g)
+join_raising(const AggScan *s, const AggRaises *r, int i, SiftAggPipeGate *g)
 {
 	const SiftAggExt *x = s->spec->ext;
 
 	for (int d = -1; d < x->ndims; d++)
-		g->first[d + 1] = first_raising(s, r, d < 0 ? x->resid : x->on[d], i);
+		g->first[d + 1] = first_raising(s, r, d < 0 ? x->resid : x->on[d], i, &g->first_col[d + 1]);
 }
 
-/* a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads in row i a value whose cast raised: PostgreSQL computes it for each pair that reaches them */
-static bool
-groups_read_raising(const AggScan *s, const AggRaises *r, int i)
+/*
+ * the first column whose cast raised in row i that a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads (-1: none): PostgreSQL computes them for
+ * each pair that reaches them
+ */
+static int
+groups_raising(const AggScan *s, const AggRaises *r, int i)
 {
 	const SiftAggPipe *p = s->pipe;
-	bool		reads = s->rows != NULL || conds_read_raising(s, r, s->spec->ext->jexpr, i);
+	int			k = conds_raising(s, r, s->spec->ext->jexpr, i);
 
-	for (int k = 0; !reads && k < s->spec->nkeys; k++)
-		reads = slot_raises(s, r, p->key_slot[k], i);
-	for (int j = 0; !reads && j < sift_agg_spec_nvec(s->spec); j++)
-		reads = p->arg_slot[j] >= 0 && slot_raises(s, r, p->arg_slot[j], i);
-	return reads;
+	for (int j = 0; k < 0 && j < s->spec->nkeys; j++)
+		k = slot_raising(s, r, p->key_slot[j], i);
+	for (int j = 0; k < 0 && j < sift_agg_spec_nvec(s->spec); j++)
+		k = p->arg_slot[j] >= 0 ? slot_raising(s, r, p->arg_slot[j], i) : -1;
+	for (int c = 0; k < 0 && s->rows != NULL && c < s->ncols; c++)
+		k = col_raises(s, r, c, i) ? c : -1;
+	return k;
 }
 
 static void
@@ -538,7 +556,7 @@ derive_joined(AggScan *s, const AggRaises *r, int i)
 	for (int c = 0; c < x->nrcol; c++)
 		join_derive(s, joined, s->pipe->rslot[c]);
 	for (int k = 0; k < s->nderived; k++)
-		sift_f2_agg_derive_rows(s, k, joined[k] && !derived_raises(s, r, &s->derived[k], i) ? &s->bs : &none);
+		sift_f2_agg_derive_rows(s, k, joined[k] && derived_raising(s, r, &s->derived[k], i) < 0 ? &s->bs : &none);
 	sift_f2_agg_bin_keys(s, &none);
 	pfree(joined);
 }
@@ -560,13 +578,17 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 	for (int w = 0; w < (n + 63) / 64; w++)
 		for (uint64 bits = r->rows[w]; bits != 0; bits &= bits - 1)
 		{
-			SiftAggPipeGate g = {.reach = reach_groups,.reach_arg = &lr,.raising = true};
+			SiftAggPipeGate g = {.raise = raise_late_row,.raise_arg = &lr};
+			int			k;
 
 			lr.i = w * 64 + __builtin_ctzll(bits);
-			if (((r->where[w] >> (lr.i & 63)) & 1) || key_reads_raising(s, r, lr.i))
+			if ((r->where[w] >> (lr.i & 63)) & 1)
 				sift_f2_agg_raise_at(s, views, tid, r, off, lr.i);
-			conds_raising(s, r, lr.i, &g);
-			g.raise_groups = groups_read_raising(s, r, lr.i);
+			if ((k = key_raising(s, r, lr.i)) >= 0)
+				raise_late_row(&lr, k);
+			join_raising(s, r, lr.i, &g);
+			g.groups_col = groups_raising(s, r, lr.i);
+			g.raise_groups = g.groups_col >= 0;
 			gone[w] |= (uint64) g.raise_groups << (lr.i & 63);
 			if (!sift_agg_gate_reads(&g))
 				continue;

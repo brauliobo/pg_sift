@@ -443,8 +443,8 @@ mark_kept(SiftAggPipe *p, int d, const SiftAggPipeBatch *nb, const uint32 *dim_r
 }
 
 /*
- * the pairs of b reach the conditions d (SIFT_AGG_RESID_JOIN: of the join) that read the value the row being run raised: PostgreSQL evaluates them in order on the pairs, so the row raises
- * when a pair passes those before the first that reads it
+ * the pairs of b reach the conditions d (SIFT_AGG_RESID_JOIN: of the join) that read a value the row being run raised: PostgreSQL evaluates them in order on the pairs, so the row raises the
+ * error of the value the first of them reads when a pair passes those before, which read none
  */
 static void
 reach_raising(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftVec *const *rv)
@@ -452,14 +452,14 @@ reach_raising(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftVec *const *
 	SiftBatchSel *bs = b->bs;
 	SiftBatchSel reach;
 
-	if (!p->gate->raising || bs->n_active == 0 || p->gate->first[d + 1] == 0)
+	if (p->gate->raise == NULL || bs->n_active == 0 || p->gate->first[d + 1] == 0)
 		return;
 	memcpy(reach.mask, bs->mask, sizeof(reach.mask));
 	reach.n_raw = bs->n_raw;
-	sift_agg_resid_filter_head(p->resid, d, p->gate->first[d + 1] - 1, rv, &reach);
+	sift_agg_resid_filter_head(p->resid, d, (int) p->gate->first[d + 1] - 1, rv, &reach);
 	count_active(&reach);
 	if (reach.n_active > 0)
-		update_groups(p, b);
+		p->gate->raise(p->gate->raise_arg, p->gate->first_col[d + 1]);
 }
 
 /* the rows of b no pair of a condition kept, for a LEFT or FULL join: each is one pair with no dimension row */
@@ -537,7 +537,7 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 		sift_agg_resid_filter(p->resid, SIFT_AGG_RESID_JOIN, rv, bs);
 		count_active(bs);
 	}
-	if (p->semi_seen != NULL && bs->n_active > 0 && !p->gate->raising)
+	if (p->semi_seen != NULL && bs->n_active > 0 && p->gate->raise == NULL)
 		semi_once(p, b);
 	return bs->n_active > 0;
 }
@@ -573,11 +573,17 @@ probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	return p->match;
 }
 
-/* the expressions of the joined rows, NULL those the gate turns off; a raising row computes none, and reaches the groups only when they read its value */
+/* the expressions of the joined rows, NULL those the gate turns off; a raising row computes none, and raises when the groups read its value */
 static void
 reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
-	for (int j = 0; !p->gate->raising && j < p->njoined; j++)
+	if (p->gate->raise != NULL)
+	{
+		if (p->gate->raise_groups)
+			p->gate->raise(p->gate->raise_arg, p->gate->groups_col);
+		return;
+	}
+	for (int j = 0; j < p->njoined; j++)
 	{
 		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
 
@@ -590,8 +596,7 @@ reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 		else
 			b->vec[s] = *key_expr_vec(p, p->joined[j], b);
 	}
-	if (!p->gate->raising || p->gate->raise_groups)
-		update_groups(p, b);
+	update_groups(p, b);
 }
 
 static void

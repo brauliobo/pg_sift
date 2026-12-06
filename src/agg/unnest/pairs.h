@@ -34,13 +34,15 @@ typedef struct SiftUnDeriveIns
 } SiftUnDeriveIns;
 
 /*
- * The gate of the pair of a row whose read of the column col of the row raised err (-1: the function of its EXISTS raised it), which goes through the join only to raise: the error at once when a key
- * of a dimension reads the column, else when the pair reaches a condition of the join that reads it, or the groups when they read it (raise_groups). on[k]: derivation k is computed for the pair, as a key or a condition of the join
- * reads it, not the value that raised
+ * The gate of the pair of a row whose reads raised (read[c]: the error of column c of the row, NULL: none), which goes through the join only to raise: at once the error of the first column a key
+ * of a dimension reads, else the error of the column the first condition of the join that reads one reads first, when the pair reaches it, else of the first the groups read when they read one
+ * (raise_groups). on[k]: derivation k is computed for the pair, as a key or a condition of the join reads it, and it reads no column that raised
  */
-/* on[k] &= derivation k reads no column col of the row (with the derivations it reads) */
-extern void sift_un_derive_clear(const SiftUnDeriveIns *di, int col, bool *on);
-extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, int col, bool *on);
+/* on[k] &= derivation k reads no column of the row whose read raised (with the derivations it reads) */
+extern void sift_un_derive_clear(const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
+extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
+/* The gate of the pair of a row whose function of an EXISTS raised err: raised when the pair reaches the conditions of the join (late_row) */
+extern SiftAggPipeGate sift_un_late_exists_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, bool *on);
 /*
  * The gate of the pair of a member of the element e whose cast raised: on[k], derivation k is computed for the pair, as it reads no late column of the element nor a derivation that does (PostgreSQL
  * computes those with the cast); off[j], expression j of the joined rows reads one, and is NULL for the pair. The caller gives the reach that decides the error

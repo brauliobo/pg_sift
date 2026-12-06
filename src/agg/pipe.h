@@ -25,14 +25,17 @@ typedef struct SiftAggPipeBatch SiftAggPipeBatch;
 
 typedef struct SiftAggKeyExpr SiftAggKeyExpr;
 
-/* How the pairs of one row the pipe runs apart reach the groups (sift_agg_pipe_gated): a row whose value raised, or the pair of a member whose cast raised */
+/* How the pairs of one row the pipe runs apart reach the groups (sift_agg_pipe_gated): a row whose values raised, or the pair of a member whose cast raised */
 typedef struct SiftAggPipeGate
 {
 	SiftAggBatchFn reach;		/* where the pairs that reach the groups go instead of the pipe's sink (NULL: the sink) */
 	void	   *reach_arg;
-	bool		raising;		/* reach raises the row's error: a pair that reaches a condition that reads the value calls it, and the expressions of the joined rows are not computed */
-	bool		raise_groups;	/* the groups read the value (else they drop the pairs) */
-	uint8		first[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [d + 1] the ON clause of dimension d: the place, from 1, of the first of them in the order they run that reads the value (0: none); a pair reaches it when it passes those before */
+	void		(*raise) (const void *arg, int col);	/* a raising row: raises the error of its value col, as a pair reaches a condition of the join or the groups that read it; the expressions of the joined rows are not computed */
+	const void *raise_arg;
+	bool		raise_groups;	/* the groups read a value of the row that raised, groups_col the first (else they drop the pairs) */
+	int			groups_col;
+	uint32		first[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [d + 1] the ON clause of dimension d: the place, from 1, of the first of them in the order they run that reads a value of the row that raised (0: none); a pair reaches it when it passes those before, which read none */
+	int			first_col[1 + SIFT_STAR_MAX_DIMS];	/* the value that condition reads first, whose error the pair raises */
 	ErrorData  *late_row;		/* the data exception of the function of an EXISTS of the row: raised when the pair reaches the conditions of the join */
 	const bool *joined_off;		/* [njoined] the expressions of the joined rows that read a value the pairs do not hold: NULL for them (NULL: none) */
 	const bool *derive_on;		/* the derivations of the caller computed for the pairs (agg/unnest/pairs.h; NULL: all) */

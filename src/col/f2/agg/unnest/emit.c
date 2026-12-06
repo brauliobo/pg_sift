@@ -300,7 +300,7 @@ emit_late_pair(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, uin
 	g = sift_un_late_pair_gate(u->pipe, &u->x->elem, &di, on, off);
 	for (int j = 0; u->pipe->gate->derive_on != NULL && j < di.nderive; j++)
 		on[j] &= u->pipe->gate->derive_on[j];
-	if (u->pipe->gate->raising)
+	if (u->pipe->gate->raise != NULL)
 	{
 		g = *u->pipe->gate;
 		g.derive_on = on;
@@ -456,13 +456,13 @@ heap_next(UnRun *u, HeapElems *h, SiftVec *ev)
 	return n;
 }
 
-/* the row of an EXISTS whose function raised: one pair with no element, which raises the error as sift_un_late_row_gate says */
+/* the row of an EXISTS whose function raised: one pair with no element, which raises the error as sift_un_late_exists_gate says */
 static void
 emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *err)
 {
 	const SiftUnDeriveIns di = derive_ins(u);
 	bool		on[SIFT_AGG_MAX_DERIVE];
-	const SiftAggPipeGate g = sift_un_late_row_gate(u->pipe, &di, err, -1, on);
+	const SiftAggPipeGate g = sift_un_late_exists_gate(u->pipe, &di, err, on);
 
 	u->pidx[0] = row;
 	u->eidx[0] = SIFT_GATHER_NONE;
@@ -563,30 +563,23 @@ heap_row_run(void *arg)
 }
 
 /*
- * the reads of the heap row that raised (read[c]: column c), each raising where PostgreSQL meets it: the pairs of the row, its elements as they are, go through the join gated to raise it
- * (sift_un_late_row_gate). True when no group reads a column that raised, so the pairs of the row go on, with on[k] the derivations that read none of those columns (PostgreSQL computes them
+ * the reads of the heap row that raised (read[c]: column c), together raising where PostgreSQL meets the first: the pairs of the row, its elements as they are, go through the join gated to raise
+ * it (sift_un_late_row_gate). True when no group reads a column that raised, so the pairs of the row go on, with on[k] the derivations that read none of those columns (PostgreSQL computes them
  * with the cast, and no pair reaches them)
  */
 static bool
 late_reads(const HeapRow *hr, ErrorData *const *read, bool *on)
 {
 	const SiftUnDeriveIns di = derive_ins(hr->u);
-	bool		keep = true;
+	bool		gon[SIFT_AGG_MAX_DERIVE];
+	const SiftAggPipeGate g = sift_un_late_row_gate(hr->u->pipe, &di, read, gon);
 
+	if (sift_agg_gate_reads(&g))
+		sift_agg_pipe_gated(hr->u->pipe, &g, heap_row_run, unconstify(HeapRow *, hr));
 	for (int k = 0; k < di.nderive; k++)
 		on[k] = true;
-	for (int c = 0; c < hr->u->ncols; c++)
-		if (read[c] != NULL)
-		{
-			bool		gon[SIFT_AGG_MAX_DERIVE];
-			const SiftAggPipeGate g = sift_un_late_row_gate(hr->u->pipe, &di, read[c], c, gon);
-
-			if (sift_agg_gate_reads(&g))
-				sift_agg_pipe_gated(hr->u->pipe, &g, heap_row_run, unconstify(HeapRow *, hr));
-			keep &= !g.raise_groups;
-			sift_un_derive_clear(&di, c, on);
-		}
-	return keep;
+	sift_un_derive_clear(&di, read, on);
+	return !g.raise_groups;
 }
 
 /*

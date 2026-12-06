@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 RECIPE=(scripts/ci/Dockerfile scripts/build/pgdg-repo.sh scripts/build/apt-install.sh)
-OPTIONS=(--user 1001:1001 --tmpfs /dev/shm:rw,nosuid,nodev,exec,size=7g)
+OPTIONS=(--user 1001:1001 --tmpfs '/dev/shm:rw,nosuid,nodev,exec,size=7g')
 
 ref() { echo "ghcr.io/${GITHUB_REPOSITORY,,}-ci:pg$1-$(cat "${RECIPE[@]}" | scripts/build/sha256.sh | cut -c1-12)"; }
 

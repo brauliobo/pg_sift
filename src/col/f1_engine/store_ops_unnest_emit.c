@@ -414,7 +414,7 @@ sift_f1_unnest_emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData 
 {
 	const SiftUnDeriveIns di = derive_ins(u);
 	bool		on[SIFT_AGG_MAX_DERIVE];
-	const SiftAggPipeGate g = sift_un_late_row_gate(u->pipe, &di, err, -1, on);
+	const SiftAggPipeGate g = sift_un_late_exists_gate(u->pipe, &di, err, on);
 
 	u->pidx[0] = row;
 	u->eidx[0] = SIFT_GATHER_NONE;

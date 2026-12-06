@@ -89,16 +89,16 @@ mark_slot(const SiftUnDeriveIns *di, bool *on, int slot)
 		on[k] = true;
 }
 
-/* the slot holds the column col of the row, or a derivation that reads it */
-static bool
-slot_reads(const SiftUnDeriveIns *di, int slot, int col)
+/* the first column of the row whose read raised (read[c]) the slot holds, or a derivation of it reads (-1: none) */
+static int
+slot_raising(const SiftUnDeriveIns *di, int slot, ErrorData *const *read)
 {
 	const int	k = slot - di->ncols - di->nel;
+	int			col = slot >= 0 && slot < di->ncols && read[slot] != NULL ? slot : -1;
 
-	for (int c = 0; slot != col && k >= 0 && k < di->nderive && c < di->nin[k]; c++)
-		if (slot_reads(di, di->in[k][c], col))
-			return true;
-	return slot == col;
+	for (int c = 0; col < 0 && k >= 0 && k < di->nderive && c < di->nin[k]; c++)
+		col = slot_raising(di, di->in[k][c], read);
+	return col;
 }
 
 /* the pair of a member whose cast raised holds the slot: no late column of the element e, nor a derivation before below that is not computed for it */
@@ -111,12 +111,11 @@ slot_holds(const SiftAggXElem *e, const SiftUnDeriveIns *di, const bool *on, int
 	return !(el >= 0 && el < di->nel && sift_agg_elem_late(e, el)) && !(j >= 0 && j < below && !on[j]);
 }
 
-/* the pair reached the groups or a condition of the join that reads the value its row's read raised */
+/* the pair reached the groups or a condition of the join that reads the column col of its row, whose read raised */
 static void
-raise_row(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+raise_read(const void *arg, int col)
 {
-	if (bs->n_active > 0)
-		ThrowErrorData(arg);
+	ThrowErrorData(((ErrorData *const *) arg)[col]);
 }
 
 /* the Vars of e, over the columns of the pairs (SiftAggExt.rcol) */
@@ -126,23 +125,27 @@ vars_of(const void *e)
 	return pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
 }
 
-static bool
-vars_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, const void *e, int col)
+/* the first column of the row whose read raised that e reads, left to right (-1: none) */
+static int
+vars_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, const void *e, ErrorData *const *read)
 {
-	bool		reads = false;
-
 	foreach_node(Var, v, vars_of(e))
-		reads |= slot_reads(di, pipe->rslot[v->varattno - 1], col);
-	return reads;
+	{
+		const int	col = slot_raising(di, pipe->rslot[v->varattno - 1], read);
+
+		if (col >= 0)
+			return col;
+	}
+	return -1;
 }
 
-/* the place, from 1, of the first of the conditions that reads the column col of the row (0: none) */
-static uint8
-first_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, List *conds, int col)
+/* the place, from 1, of the first of the conditions that reads a column of the row whose read raised (0: none), and in *col the column it reads first */
+static uint32
+first_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, List *conds, ErrorData *const *read, int *col)
 {
 	foreach_ptr(Expr, e, conds)
-		if (vars_read(pipe, di, e, col))
-			return (uint8) (foreach_current_index(e) + 1);
+		if ((*col = vars_raising(pipe, di, e, read)) >= 0)
+			return (uint32) foreach_current_index(e) + 1;
 	return 0;
 }
 
@@ -157,55 +160,76 @@ join_exprs(const SiftAggExt *x)
 	return conds;
 }
 
-/* a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads the column col of the row: PostgreSQL computes it for each pair that reaches them */
-static bool
-groups_read(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, int col)
+/*
+ * the first column of the row whose read raised that a key or an aggregate of the groups, an expression of the joined rows or the row of a row Top-N reads (-1: none): PostgreSQL computes them for
+ * each pair that reaches them
+ */
+static int
+groups_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read)
 {
 	const SiftAggSpec *spec = pipe->spec;
-	bool		reads = pipe->rows != NULL || vars_read(pipe, di, spec->ext->jexpr, col);
+	int			col = vars_raising(pipe, di, spec->ext->jexpr, read);
 
-	for (int k = 0; !reads && k < spec->nkeys; k++)
-		reads = slot_reads(di, pipe->key_slot[k], col);
-	for (int j = 0; !reads && j < sift_agg_spec_nvec(spec); j++)
-		reads = pipe->arg_slot[j] >= 0 && slot_reads(di, pipe->arg_slot[j], col);
-	return reads;
+	for (int k = 0; col < 0 && k < spec->nkeys; k++)
+		col = slot_raising(di, pipe->key_slot[k], read);
+	for (int j = 0; col < 0 && j < sift_agg_spec_nvec(spec); j++)
+		col = pipe->arg_slot[j] >= 0 ? slot_raising(di, pipe->arg_slot[j], read) : -1;
+	for (int c = 0; col < 0 && pipe->rows != NULL && c < di->ncols; c++)
+		col = read[c] != NULL ? c : -1;
+	return col;
 }
 
 void
-sift_un_derive_clear(const SiftUnDeriveIns *di, int col, bool *on)
+sift_un_derive_clear(const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
 {
 	for (int k = 0; k < di->nderive; k++)
-		on[k] &= !slot_reads(di, di->ncols + di->nel + k, col);
+		on[k] &= slot_raising(di, di->ncols + di->nel + k, read) < 0;
 }
 
-SiftAggPipeGate
-sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, int col, bool *on)
+/* on[k]: derivation k is computed for the pair, as a key or a condition of the join reads it */
+static void
+join_on(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on)
 {
 	const SiftAggExt *x = pipe->spec->ext;
-	SiftAggPipeGate g = {.late_row = err,.derive_on = on};
 
 	memset(on, 0, Max(di->nderive, 1) * sizeof(bool));
 	for (int d = 0; d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k))
-			{
-				if (col >= 0 && slot_reads(di, pipe->fslot[d][k], col))
-					ThrowErrorData(err);
 				mark_slot(di, on, pipe->fslot[d][k]);
-			}
 	foreach_node(Var, v, vars_of(join_exprs(x)))
 		mark_slot(di, on, pipe->rslot[v->varattno - 1]);
 	for (int k = di->nderive - 1; k >= 0; k--)
 		for (int c = 0; on[k] && c < di->nin[k]; c++)
 			mark_slot(di, on, di->in[k][c]);
-	if (col < 0)
-		return g;
-	if (vars_read(pipe, di, x->kexpr, col))
-		ThrowErrorData(err);
-	sift_un_derive_clear(di, col, on);
-	g = (SiftAggPipeGate) {.reach = raise_row,.reach_arg = err,.raising = true,.derive_on = on,.raise_groups = groups_read(pipe, di, col)};
+}
+
+SiftAggPipeGate
+sift_un_late_exists_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, bool *on)
+{
+	join_on(pipe, di, on);
+	return (SiftAggPipeGate) {.late_row = err,.derive_on = on};
+}
+
+SiftAggPipeGate
+sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
+{
+	const SiftAggExt *x = pipe->spec->ext;
+	SiftAggPipeGate g = {.raise = raise_read,.raise_arg = read,.derive_on = on};
+	int			col;
+
+	join_on(pipe, di, on);
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && (col = slot_raising(di, pipe->fslot[d][k], read)) >= 0)
+				ThrowErrorData(read[col]);
+	if ((col = vars_raising(pipe, di, x->kexpr, read)) >= 0)
+		ThrowErrorData(read[col]);
+	sift_un_derive_clear(di, read, on);
+	g.groups_col = groups_raising(pipe, di, read);
+	g.raise_groups = g.groups_col >= 0;
 	for (int d = -1; d < x->ndims; d++)
-		g.first[d + 1] = first_read(pipe, di, d < 0 ? x->resid : x->on[d], col);
+		g.first[d + 1] = first_read(pipe, di, d < 0 ? x->resid : x->on[d], read, &g.first_col[d + 1]);
 	return g;
 }
 
