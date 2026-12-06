@@ -279,7 +279,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	if (agg_node_may_raise((Node *) &rest))
 		return false;
 	foreach_node(TargetEntry, te, body->targetList)
-		if (!te->resjunk && agg_node_may_raise((Node *) te->expr))
+		if (!te->resjunk && agg_query_expr_may_raise(body, (Node *) te->expr))
 			raising = bms_add_member(raising, te->resno);
 	if (raising == NULL)
 		return true;

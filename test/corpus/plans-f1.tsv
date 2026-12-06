@@ -158,7 +158,7 @@ s2_topn_offset_deep	Sift Top-N	topn:t
 s2_lateral_count	-	single:f:cost
 s2_lateral_jsonb_each	-	single:f:other
 s2_unnest_array_group	Sift Aggregate	single:t
-s2_join_self_entities	-	single:f:cost
+s2_join_self_entities	-	single:f:join
 s2_exists_two_levels	Sift Aggregate	single:t
 s2_in_subselect_agg	Sift Aggregate	single:t
 s2_cte_two_aggs_join	Sift Aggregate	single:t,two_level:f:two_arms

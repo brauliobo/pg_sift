@@ -226,11 +226,21 @@ $q$);
 
 SELECT * FROM check_first($q$
  SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
- FROM facts f LEFT JOIN LATERAL (SELECT score FROM vers x WHERE x.a = f.a AND x.b = f.b ORDER BY x.ts + 1 DESC LIMIT 1) d ON true GROUP BY 1
+ FROM facts f LEFT JOIN LATERAL (SELECT score FROM vers x WHERE x.a = f.a AND x.b = f.b ORDER BY greatest(x.ts, 1) DESC LIMIT 1) d ON true GROUP BY 1
 $q$);
  pushed | differences | lookups 
 --------+-------------+---------
  t      |           0 |       1
+(1 row)
+
+-- an order that may raise (x.ts + 1 overflows): PostgreSQL computes it only for the rows of the keys it reads, the node for every row of the table; the normal plan
+SELECT * FROM check_first($q$
+ SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
+ FROM facts f LEFT JOIN LATERAL (SELECT score FROM vers x WHERE x.a = f.a AND x.b = f.b ORDER BY x.ts + 1 DESC LIMIT 1) d ON true GROUP BY 1
+$q$);
+ pushed | differences | lookups 
+--------+-------------+---------
+ f      |           0 |       0
 (1 row)
 
 SELECT * FROM check_first($q$
@@ -436,11 +446,21 @@ $q$);
 -- (PostgreSQL's plan), a column that is not the table's
 SELECT * FROM check_first($q$
  SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
- FROM facts f LEFT JOIN LATERAL (SELECT label, score FROM dims WHERE dims.a = f.a AND dims.b = f.b + 1 LIMIT 1) d ON true GROUP BY 1
+ FROM facts f LEFT JOIN LATERAL (SELECT label, score FROM dims WHERE dims.a = f.a AND dims.b = greatest(f.b, 1) LIMIT 1) d ON true GROUP BY 1
 $q$);
  pushed | differences | lookups 
 --------+-------------+---------
  t      |           0 |       1
+(1 row)
+
+-- a key that may raise (f.b + 1 overflows): PostgreSQL computes it only for the rows of the table it reads; the normal plan
+SELECT * FROM check_first($q$
+ SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
+ FROM facts f LEFT JOIN LATERAL (SELECT label, score FROM dims WHERE dims.a = f.a AND dims.b = f.b + 1 LIMIT 1) d ON true GROUP BY 1
+$q$);
+ pushed | differences | lookups 
+--------+-------------+---------
+ f      |           0 |       0
 (1 row)
 
 SELECT * FROM check_first($q$

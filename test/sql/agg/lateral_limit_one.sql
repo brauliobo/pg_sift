@@ -87,28 +87,28 @@ INSERT INTO stmts VALUES
 -- the order of the sub-select breaks the ties of a unique key as well as of a repeated one
 (6, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant ORDER BY rank DESC LIMIT 1) s ON true GROUP BY s.kind'),
 -- a key with ties and no order: the first row of the key in the table; with an order on the payload
-(7, 'SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v'),
-(8, 'SELECT s.v, count(*) FROM o JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v'),
-(9, 'SELECT s.rnk, count(*) FROM o LEFT JOIN LATERAL (SELECT rnk FROM tie WHERE tie.k = o.grp + 1 ORDER BY rnk DESC LIMIT 1) s ON true GROUP BY s.rnk'),
-(10, 'SELECT s.rnk, s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT rnk, v FROM tie WHERE tie.k = o.grp + 1 ORDER BY rnk DESC, v LIMIT 1) s ON true GROUP BY s.rnk, s.v'),
-(11, 'SELECT s.rnk, count(*) FROM o LEFT JOIN LATERAL (SELECT rnk FROM tie WHERE tie.k = o.grp + 1 AND tie.flag ORDER BY rnk NULLS FIRST LIMIT 1) s ON true GROUP BY s.rnk'),
+(7, 'SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp LIMIT 1) s ON true GROUP BY s.v'),
+(8, 'SELECT s.v, count(*) FROM o JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp LIMIT 1) s ON true GROUP BY s.v'),
+(9, 'SELECT s.rnk, count(*) FROM o LEFT JOIN LATERAL (SELECT rnk FROM tie WHERE tie.k = o.grp ORDER BY rnk DESC LIMIT 1) s ON true GROUP BY s.rnk'),
+(10, 'SELECT s.rnk, s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT rnk, v FROM tie WHERE tie.k = o.grp ORDER BY rnk DESC, v LIMIT 1) s ON true GROUP BY s.rnk, s.v'),
+(11, 'SELECT s.rnk, count(*) FROM o LEFT JOIN LATERAL (SELECT rnk FROM tie WHERE tie.k = o.grp AND tie.flag ORDER BY rnk NULLS FIRST LIMIT 1) s ON true GROUP BY s.rnk'),
 -- the first row of a key by an index on it, after rows were rewritten
-(12, 'SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie_ix WHERE tie_ix.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v'),
-(13, 'SELECT s.v, count(*) FROM o JOIN LATERAL (SELECT v FROM tie_ix WHERE tie_ix.k = o.grp + 1 AND tie_ix.flag LIMIT 1) s ON true GROUP BY s.v'),
+(12, 'SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie_ix WHERE tie_ix.k = o.grp LIMIT 1) s ON true GROUP BY s.v'),
+(13, 'SELECT s.v, count(*) FROM o JOIN LATERAL (SELECT v FROM tie_ix WHERE tie_ix.k = o.grp AND tie_ix.flag LIMIT 1) s ON true GROUP BY s.v'),
 -- keys of two columns, a text key, an expression of the fact row as the key
 (14, 'SELECT s.w, count(*) FROM o LEFT JOIN LATERAL (SELECT w FROM pair WHERE pair.a = o.x AND pair.b = o.y ORDER BY w LIMIT 1) s ON true GROUP BY s.w'),
 (15, 'SELECT s.w, count(*) FROM o JOIN LATERAL (SELECT w FROM pair WHERE pair.b = o.y AND pair.a = o.x LIMIT 1) s ON true GROUP BY s.w'),
-(16, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant + o.x - 3 LIMIT 1) s ON true GROUP BY s.kind'),
+(16, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = greatest(o.tenant, o.x) LIMIT 1) s ON true GROUP BY s.kind'),
 -- the table has no row, or the conditions of the table alone leave none
 (17, 'SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM gone WHERE gone.id = o.tenant LIMIT 1) s ON true GROUP BY s.v'),
 (18, 'SELECT s.v, count(*) FROM o JOIN LATERAL (SELECT v FROM gone WHERE gone.id = o.tenant LIMIT 1) s ON true GROUP BY s.v'),
 (19, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant AND u.rank > 7 LIMIT 1) s ON true GROUP BY s.kind'),
 (20, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant AND u.kind IS NOT NULL LIMIT 1) s ON true GROUP BY s.kind'),
 -- with another dimension: the key of the sub-select is a column of it, and a plain join before the sub-select
-(21, 'SELECT u.kind, s.v, count(*) FROM o JOIN u ON u.id = o.tenant LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = u.rank + 1 LIMIT 1) s ON true GROUP BY u.kind, s.v'),
-(22, 'SELECT u.kind, s.rnk, count(*) FROM o LEFT JOIN u ON u.id = o.tenant JOIN LATERAL (SELECT rnk FROM tie WHERE tie.k = o.grp + 1 ORDER BY rnk LIMIT 1) s ON true GROUP BY u.kind, s.rnk'),
+(21, 'SELECT u.kind, s.v, count(*) FROM o JOIN u ON u.id = o.tenant LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = u.rank LIMIT 1) s ON true GROUP BY u.kind, s.v'),
+(22, 'SELECT u.kind, s.rnk, count(*) FROM o LEFT JOIN u ON u.id = o.tenant JOIN LATERAL (SELECT rnk FROM tie WHERE tie.k = o.grp ORDER BY rnk LIMIT 1) s ON true GROUP BY u.kind, s.rnk'),
 -- two sub-selects
-(23, 'SELECT s.kind, t.v, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant LIMIT 1) s ON true LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) t ON true GROUP BY s.kind, t.v'),
+(23, 'SELECT s.kind, t.v, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant LIMIT 1) s ON true LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp LIMIT 1) t ON true GROUP BY s.kind, t.v'),
 -- aggregates over the columns of the sub-select, the filter of the fact side, a HAVING
 (24, 'SELECT o.grp, sum(s.rank), min(s.kind), count(DISTINCT s.kind) FROM o LEFT JOIN LATERAL (SELECT kind, rank FROM u WHERE u.id = o.tenant LIMIT 1) s ON true WHERE o.status IS NOT NULL GROUP BY o.grp HAVING sum(s.rank) > 10'),
 -- a second condition on the row of the fact table is a key of the sub-select too
@@ -139,7 +139,9 @@ INSERT INTO stmts VALUES
 (42, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant OFFSET 0 LIMIT 1) s ON true GROUP BY s.kind'),
 (43, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id <= o.tenant ORDER BY id DESC LIMIT 1) s ON true GROUP BY s.kind'),
 (44, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant LIMIT 2) s ON true GROUP BY s.kind'),
-(45, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT u.kind FROM u JOIN tie ON tie.k = u.id WHERE u.id = o.tenant LIMIT 1) s ON true GROUP BY s.kind');
+(45, 'SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT u.kind FROM u JOIN tie ON tie.k = u.id WHERE u.id = o.tenant LIMIT 1) s ON true GROUP BY s.kind'),
+-- a key that may raise (o.grp + 1 overflows): PostgreSQL computes it only for the rows of the table it reads, none of an empty one; the node would compute it for every outer row
+(46, 'SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v');
 
 SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
 
@@ -155,11 +157,11 @@ BEGIN
 	END LOOP;
 END $$;
 SELECT * FROM plan_of('SELECT s.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM u WHERE u.id = o.tenant LIMIT 1) s ON true GROUP BY s.kind') WHERE plan_of ~ 'Custom Scan|Scan on|Unique|Sort';
-SELECT * FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v') WHERE plan_of ~ 'Custom Scan|Scan on|Unique|Sort';
+SELECT * FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp LIMIT 1) s ON true GROUP BY s.v') WHERE plan_of ~ 'Custom Scan|Scan on|Unique|Sort';
 -- an EXISTS over the items with a lookup for each item: the elements are the unnest of the node, the lookup is its dimension, and no sub-plan is left under it
 SELECT * FROM plan_of('SELECT u.kind, count(*), count(DISTINCT d.id), sum(d.total) FROM d JOIN u ON u.id = d.tenant WHERE EXISTS (SELECT 1 FROM LATERAL (SELECT coalesce(m.derived, i.category) AS category FROM jsonb_to_recordset(d.items) AS i(category text, kind text, qty int) LEFT JOIN LATERAL (SELECT mp.derived FROM mp WHERE mp.store_kind = u.kind AND mp.category = i.category AND mp.kind = i.kind AND mp.derived IS NOT NULL LIMIT 1) m ON true WHERE i.qty IS NOT NULL) x WHERE x.category IN (''x'', ''c2'')) GROUP BY u.kind') WHERE plan_of ~ 'Custom Scan|Unnest|Scan on|Unique|Sort Key|SubPlan';
 -- the same under EXPLAIN VERBOSE: the columns of the dimension are named
-SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(Sift Aggregate\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp + 1 LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');
+SELECT count(*) FILTER (WHERE plan_of ~ 'Custom Scan \(Sift Aggregate\)') AS nodes FROM plan_of('SELECT s.v, count(*) FROM o LEFT JOIN LATERAL (SELECT v FROM tie WHERE tie.k = o.grp LIMIT 1) s ON true GROUP BY s.v', 'VERBOSE, COSTS OFF');
 
 DROP FUNCTION same(text);
 DROP FUNCTION plan_of(text, text);

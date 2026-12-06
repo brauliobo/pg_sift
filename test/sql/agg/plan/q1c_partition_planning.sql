@@ -116,6 +116,8 @@ SELECT count(*) AS partition_index_locks FROM pg_locks WHERE relation = 'qp0_id_
 COMMIT;
 CREATE TABLE qd (g int, name text);
 INSERT INTO qd SELECT i, 'd' || i FROM generate_series(0, 9) i;
+-- read by an index with seqscan off: no plan pays disable_cost for qd, which hides the costs of the plans inside the 1% fuzz of PostgreSQL 17
+CREATE INDEX qd_g ON qd (g);
 ANALYZE qd;
 SELECT psame('none_dist', 'SELECT k, count(DISTINCT val) AS n FROM qp WHERE k = $1 GROUP BY k', '1000') AS part_finish,
 	psame('none_having', 'SELECT count(*) AS n FROM qp WHERE k = $1 HAVING count(*) > 0', '1000') AS having,

@@ -179,8 +179,9 @@ SELECT * FROM par_sip_check(
 );
 
 -- 3. A numeric JSONB predicate over the mixed-type SEC_VARIANT_EXC column: its cast may raise (a number past float8, 1e400, behind the
---    jsonb_typeof guard), and PostgreSQL tests it on every fact row, so no join filter prunes the rows ahead of it: parity, no SIP
-SELECT case_name, gather_ok, NOT sip_ok AS sip_refused, parity_ok, nonempty FROM par_sip_check(
+--    jsonb_typeof guard), and PostgreSQL tests it on every fact row, so no join filter prunes the rows ahead of it: parity, no SIP. The plan is then
+--    PostgreSQL's own, whose parallel choice under the disabled scans differs by major (disable_cost on 17), so no Gather is asserted
+SELECT case_name, NOT sip_ok AS sip_refused, parity_ok, nonempty FROM par_sip_check(
     'col_bloom_jsonb_pred',
     $q$
     SELECT f.id, d.label, (f.metrics->>'score')::float8 AS sc
@@ -193,7 +194,7 @@ SELECT case_name, gather_ok, NOT sip_ok AS sip_refused, parity_ok, nonempty FROM
     9
 );
 
-SELECT case_name, gather_ok, NOT sip_ok AS sip_refused, parity_ok, nonempty FROM par_sip_check(
+SELECT case_name, NOT sip_ok AS sip_refused, parity_ok, nonempty FROM par_sip_check(
     'tbl_bloom_jsonb_pred',
     $q$
     SELECT f.id, d.label, (f.metrics->>'score')::float8 AS sc

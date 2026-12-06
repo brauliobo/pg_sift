@@ -20,14 +20,14 @@ END $$;
 -- 20,000 distinct values of items.v reach the child through 100 scanned rows: the 20,000 rows of items fit the share of the hash memory, not that of 1 MB of work_mem
 SELECT plan_has_scan($q$
  SELECT c.w % 7 AS k, count(*) AS n FROM facts f JOIN items e ON e.dim_a_id = f.dim_a_id
- JOIN LATERAL (SELECT e.v * 2 AS w UNION ALL SELECT -e.v) c ON true GROUP BY 1
+ JOIN LATERAL (SELECT e.v AS w UNION ALL SELECT e.v % 1000) c ON true GROUP BY 1
 $q$) AS fanned_out;
 -- and counts the rows of the normal plan
 CREATE TEMP TABLE scan_rows AS SELECT c.w % 7 AS k, count(*) AS n FROM facts f JOIN items e ON e.dim_a_id = f.dim_a_id
- JOIN LATERAL (SELECT e.v * 2 AS w UNION ALL SELECT -e.v) c ON true GROUP BY 1;
+ JOIN LATERAL (SELECT e.v AS w UNION ALL SELECT e.v % 1000) c ON true GROUP BY 1;
 SET sift.enable_agg = off;
 CREATE TEMP TABLE normal_rows AS SELECT c.w % 7 AS k, count(*) AS n FROM facts f JOIN items e ON e.dim_a_id = f.dim_a_id
- JOIN LATERAL (SELECT e.v * 2 AS w UNION ALL SELECT -e.v) c ON true GROUP BY 1;
+ JOIN LATERAL (SELECT e.v AS w UNION ALL SELECT e.v % 1000) c ON true GROUP BY 1;
 RESET sift.enable_agg;
 SELECT (SELECT count(*) FROM scan_rows) AS result_rows,
        (SELECT count(*) FROM ((TABLE scan_rows EXCEPT ALL TABLE normal_rows) UNION ALL (TABLE normal_rows EXCEPT ALL TABLE scan_rows)) d) AS vs_normal_plan;
@@ -35,13 +35,19 @@ DROP TABLE scan_rows, normal_rows;
 SET work_mem = '1MB';
 SELECT arm, used, slug FROM sift.explain_why($q$
  SELECT c.w % 7 AS k, count(*) AS n FROM facts f JOIN items e ON e.dim_a_id = f.dim_a_id
- JOIN LATERAL (SELECT e.v * 2 AS w UNION ALL SELECT -e.v) c ON true GROUP BY 1
+ JOIN LATERAL (SELECT e.v AS w UNION ALL SELECT e.v % 1000) c ON true GROUP BY 1
 $q$);
 RESET work_mem;
 -- the scanned table's own column: 100 inputs
 SELECT plan_has_scan($q$
  SELECT c.w % 7 AS k, count(*) AS n FROM facts f JOIN items e ON e.dim_a_id = f.dim_a_id
- JOIN LATERAL (SELECT f.id * 2 AS w UNION ALL SELECT -f.id) c ON true GROUP BY 1
+ JOIN LATERAL (SELECT f.id AS w UNION ALL SELECT f.id % 1000) c ON true GROUP BY 1
 $q$) AS scanned_column;
+-- arms that may raise (e.v * 2 overflows) over a joined table: PostgreSQL may run them for rows of either table the join drops, as its join order puts the
+-- child below the join or above it; the normal plan
+SELECT plan_has_scan($q$
+ SELECT c.w % 7 AS k, count(*) AS n FROM facts f JOIN items e ON e.dim_a_id = f.dim_a_id
+ JOIN LATERAL (SELECT e.v * 2 AS w UNION ALL SELECT -e.v) c ON true GROUP BY 1
+$q$) AS raising_arms;
 DROP FUNCTION plan_has_scan(text);
 DROP TABLE facts, items;
