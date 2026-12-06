@@ -111,6 +111,7 @@ test_256_workers_slots(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_progress_slots] = PROGRESS_SLOTS;
 	test_256_workers_slots();
 	return sift_check_summary();
 }

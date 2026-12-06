@@ -8,6 +8,7 @@
 #include "bm25/rank/int.h"
 #include "bm25/kernels/kernels.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
@@ -449,7 +450,8 @@ rank_choose_mode_fast(const SiftRanker *r)
 		return p->root->kind == EN_AND ? SIFT_RM_CONJUNCTIVE : SIFT_RM_MAXSCORE_SB;
 	if (nrequired >= 2)
 		return SIFT_RM_CONJUNCTIVE;
-	if (nscoring > RANK_BATCH_MAX_LEAVES || (nrequired == 1 ? required_min : sum) > Min(RANK_BATCH_MAX_UNITS, (uint64) work_mem * 1024 / sizeof(Unit) / 8) ||
+	if (nscoring > sift_limit(rank_batch_leaves, RANK_BATCH_MAX_LEAVES) ||
+		(nrequired == 1 ? required_min : sum) > Min((uint64) sift_limit(rank_batch_units, RANK_BATCH_MAX_UNITS), (uint64) work_mem * 1024 / sizeof(Unit) / 8) ||
 		(nscoring >= 3 && leaf_skew(r) >= RANK_SKEW))
 		return SIFT_RM_MAXSCORE_SB;
 	return SIFT_RM_BATCH_BMW;

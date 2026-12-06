@@ -17,6 +17,7 @@
 #include "agg/window.h"
 #include "agg/win/datebin.h"
 #include "agg/win/frame.h"
+#include "core/limits.h"
 
 typedef struct FuncState
 {
@@ -180,12 +181,14 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	{
 		const SiftWinFuncSpec *fn = &spec->funcs[f];
 
+		const uint32 max_off = (uint32) sift_limit(win_offset, SIFT_WIN_MAX_OFFSET);
+
 		if (fn->kind == SWIN_LEAD)
 			w->max_lead = Max(w->max_lead, fn->offset);
 		w->has_range |= is_range_func(fn);
-		if ((fn->kind == SWIN_LAG || fn->kind == SWIN_LEAD) && fn->offset > SIFT_WIN_MAX_OFFSET)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("window offset %u is above the limit %d", fn->offset, SIFT_WIN_MAX_OFFSET),
-							errhint("Use an offset of at most %d.", SIFT_WIN_MAX_OFFSET)));
+		if ((fn->kind == SWIN_LAG || fn->kind == SWIN_LEAD) && fn->offset > max_off)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("window offset %u is above the limit %d", fn->offset, (int) max_off),
+							errhint("Use an offset of at most %d.", (int) max_off)));
 		if (fn->kind == SWIN_LAG && fn->offset > 0)
 		{
 			w->fs[f].hist = alloc_i128(cxt, (Size) fn->offset * sizeof(SiftWinVal));

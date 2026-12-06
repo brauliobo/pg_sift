@@ -20,6 +20,7 @@
 #include "col/f2/part/format.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/range.h"
 #include "core/tempfile.h"
@@ -893,7 +894,7 @@ sift_f2_stage_merge_fanin(const SiftF2Stage *st, const SiftF2StageSlice *slices,
 	for (int i = 0; i < k; i++)
 		bytes += cursor_bytes(&st->f->spec, &slices[i]);
 	cursor = Max((Size) 24 * 1024, (Size) (bytes / (uint64) Max(k, 1)));
-	return (int) Min((Size) k, Max(st->budget / cursor, (Size) (any_spilled ? 16 : SIFT_STAGE_FANIN_CAP)));
+	return (int) Min((Size) k, Max(st->budget / cursor, (Size) (any_spilled ? 16 : sift_limit(stage_fanin_cap, SIFT_STAGE_FANIN_CAP))));
 }
 
 static void

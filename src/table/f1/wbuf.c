@@ -11,6 +11,7 @@
 #include "utils/rel.h"
 
 #include "core/f1/lane.h"
+#include "core/limits.h"
 #include "table/f1/table.h"
 #include "table/f1/seg_int.h"
 #include "table/f1/store_int.h"
@@ -100,7 +101,7 @@ again:
 					 errhint("Run VACUUM on the table, or end the transaction that wrote them.")));
 		if (act)
 			old = *act;
-		if (vbase + vcap > (uint64) MaxBlockNumber)
+		if (vbase + vcap > (uint64) sift_limit(table_vblocks, MaxBlockNumber))
 			ereport(ERROR,
 					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 					 errmsg("sift_table \"%s\" exhausted its TIDs", RelationGetRelationName(rel)),

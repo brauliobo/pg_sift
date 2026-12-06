@@ -317,8 +317,6 @@ typedef struct SiftSrcFilter
 	const int64 *set;
 } SiftSrcFilter;
 
-#define SIFT_COLSRC_MAX_FILTERS		64
-
 /* Counters for EXPLAIN ANALYZE */
 typedef struct SiftSrcCounters
 {

@@ -272,6 +272,10 @@ test_l0_crowded_needs_a_pair(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_compact_fanout] = SIFT_COMPACT_FANOUT;
+	sift_limit_eff[SIFT_LIM_compact_l0_fanout] = SIFT_COMPACT_L0_FANOUT;
+	sift_limit_eff[SIFT_LIM_compact_l0_max] = SIFT_COMPACT_L0_MAX;
+	sift_limit_eff[SIFT_LIM_compact_l1_max] = SIFT_COMPACT_L1_MAX;
 	test_l0_crowded_needs_a_pair();
 	test_chain_of_no_fold();
 	test_group_waits_or_takes();

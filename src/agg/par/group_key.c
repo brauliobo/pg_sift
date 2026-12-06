@@ -6,6 +6,7 @@
 #include "agg/par/group_key.h"
 #include "agg/fsum.h"
 #include "agg/kern/int.h"
+#include "core/limits.h"
 
 #define ROWS_HALF_SLOT_MAX	(UINT64CONST(1) << 31)
 
@@ -31,7 +32,7 @@ sift_par_group_spec_holds(const SiftParGroupSpec *sp)
 	SiftCompact proto;
 	const uint16 mm = sift_par_group_minmax_mask(sp);
 
-	return sp->nk >= 1 && sp->nk <= SIFT_PAR_GROUP_MAX_KEYS && (sp->strs >> sp->nk) == 0 && sp->nsum <= SIFT_PAR_GROUP_MAX_SUM &&
+	return sp->nk >= 1 && sp->nk <= sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) && (sp->strs >> sp->nk) == 0 && sp->nsum <= sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM) &&
 		(!sp->has_knulls || (sp->nk >= 2 && !sift_par_group_is_str(sp, sp->nk - 1))) &&
 		(sp->float_sums & sp->wide_sums) == 0 && ((sp->float_sums | sp->wide_sums) & mm) == 0 &&
 		(sp->min_i64 & sp->max_i64) == 0 && ((sp->min_i64 | sp->max_i64) & (sp->min_f64 | sp->max_f64)) == 0 &&

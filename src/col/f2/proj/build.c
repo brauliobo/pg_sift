@@ -500,13 +500,14 @@ commit_directory(Relation rel, const SiftManifestProjUpdate *upd, volatile bool 
 static uint16
 free_proj_id(const SiftManifestProjRef *refs, int nrefs)
 {
+	const int	max_id = (int) sift_limit(proj_id_max, SIFT_PROJ_ID_MAX);
 	uint16		id = 1;
 
 	for (int i = 0; i < nrefs && refs[i].proj_id == id; i++)
 		id++;
-	if (id > SIFT_PROJ_ID_MAX)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: the relation has the most projections there can be (%d)", SIFT_PROJ_ID_MAX),
-				 errhint("Drop a projection with sift.drop_projection() before creating another.")));
+	if (id > max_id)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: the relation has the most projections there can be (%d)", max_id),
+						errhint("Drop a projection with sift.drop_projection() before creating another.")));
 	return id;
 }
 

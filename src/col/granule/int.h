@@ -19,6 +19,8 @@ bits_for(uint64 v)
 
 /* The most bytes a chunk has raw when it is wrapped: what one palloc holds with the 8 bytes its reader adds, the most a writer can make one of in a StringInfo */
 #define SIFT_CHUNK_RAW_MAX	((uint64) MaxAllocSize - 8)
+/* The most bytes of strings that a granule takes besides its first row: its record is buffered in SiftPartBuf, while batching avoids huge multi-row granules */
+#define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
 /* A chunk whose strings and payloads take this many bytes or more is laid straight from its values, unwrapped (its strings inline): below it the bound of a compressor (LZ4 and zstd add 1/255 at most) and the chunk's lengths and prefix fit one allocation */
 #define SIFT_CHUNK_WIDE_STR_MIN	((uint64) MaxAllocSize / 256 * 255 - 65536)
 #define SIFT_DICT_GRANULE_MAX	65536

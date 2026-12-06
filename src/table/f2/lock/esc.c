@@ -757,7 +757,7 @@ rel_row_cap(void)
 {
 	const uint64 rows = (uint64) sift_cache_limit_bytes() / 24 / (SIFT_TOUCHED_ROW_BYTES + 4 * sizeof(uint32));
 
-	return (uint32) Min(SIFT_ROWLOCK_REL_ROW_CAP, Max(1, rows / SIFT_TOUCHED_CHUNK_ROWS) * SIFT_TOUCHED_CHUNK_ROWS);
+	return (uint32) Min((uint64) sift_limit(rowlock_rel_rows, SIFT_ROWLOCK_REL_ROW_CAP), Max(1, rows / SIFT_TOUCHED_CHUNK_ROWS) * SIFT_TOUCHED_CHUNK_ROWS);
 }
 
 bool
@@ -844,7 +844,7 @@ sift_esc_promote(Relation rel, uint64 part_id, uint32 nparts, LockTupleMode mode
 {
 	SiftLocalLock *rl = lock_of(rel, SIFT_ESC_PART_ALL);
 	SiftLocalLock *pl = lock_of(rel, part_id);
-	bool		whole = rl->esc_mode >= 0 || rl->n_esc_parts >= SIFT_ROWLOCK_PART_TO_REL_AT || nparts <= 1;
+	bool		whole = rl->esc_mode >= 0 || rl->n_esc_parts >= sift_limit(rowlock_part_rel, SIFT_ROWLOCK_PART_TO_REL_AT) || nparts <= 1;
 	SiftLocalLock *t = whole ? rl : pl;
 	LockTupleMode esc_mode = (LockTupleMode) Max(Max((int) mode, t->held_max), t->esc_mode);
 	bool		must = stripe_full || pglm || (t->esc_mode >= 0 && (int) mode > t->esc_mode);

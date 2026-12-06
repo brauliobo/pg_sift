@@ -10,6 +10,7 @@
 #include "agg/scalar.h"
 #include "agg/vk/layout.h"
 #include "agg/settings.h"
+#include "core/limits.h"
 
 extern PGDLLIMPORT bool sift_agg_exact_float;
 
@@ -158,7 +159,7 @@ emit_op(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVecOp *o, const Rename 
 		f[i] = rename_field(OPERANDS[o->op][i], f[i], m);
 	if (o->op == VOP_LOAD_COL || o->op == VOP_MASK_IN)
 	{
-		if (o->aux < 0 || o->aux >= (o->op == VOP_LOAD_COL ? q->ncols : SIFT_VEXPR_MAX_MASKS))
+		if (o->aux < 0 || o->aux >= (o->op == VOP_LOAD_COL ? q->ncols : (int) sift_limit(vexpr_masks, SIFT_VEXPR_MAX_MASKS)))
 		{
 			fail(b, "an input of the program is not a column of the plan");
 			return;

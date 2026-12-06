@@ -217,7 +217,7 @@ sift_field_dl(const SiftTermFreq *terms, int nterms, int nfields, uint16 *dl)
 		{
 			uint16	   *f = &dl[(unsigned char) t->term[0] - SIFT_FIELD_BASE];
 
-			*f = Min(*f + t->tf, SIFT_MAX_DL);
+			*f = Min(*f + t->tf, (uint32) sift_limit(doc_length, SIFT_MAX_DL));
 		}
 	}
 }
@@ -385,13 +385,15 @@ bag_add_prefixes(SiftAnalyzer *a, size_t *used, int *nterms, int nwords, int max
 int
 sift_term_encode_field(char *dst, int field, const char *word, int n)
 {
+	const int	max_term = (int) sift_limit(term_bytes, SIFT_MAX_TERM_BYTES);
+
 	dst[0] = SIFT_FIELD_BYTE(field);
-	if (1 + n <= SIFT_MAX_TERM_BYTES)
+	if (1 + n <= max_term)
 	{
 		memcpy(dst + 1, word, n);
 		return 1 + n;
 	}
-	return 1 + term_hashed((const uint8 *) word, n, SIFT_TERM_HEAD - 1, GetDatabaseEncoding() == PG_UTF8, dst + 1);
+	return 1 + term_hashed((const uint8 *) word, n, Max(1, max_term - SIFT_TERM_TAIL - 1), GetDatabaseEncoding() == PG_UTF8, dst + 1);
 }
 
 /* Counts the field term of the word the bag holds at index t; its bag index */
@@ -531,7 +533,7 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 
 		a->terms[k] = (SiftTermFreq)
 		{
-			.term = a->buf + b->off, .len = b->len, .tf = Min(b->tf, SIFT_MAX_TF),
+			.term = a->buf + b->off, .len = b->len, .tf = Min(b->tf, (uint32) sift_limit(term_tf, SIFT_MAX_TF)),
 				.hash = (uint32) (b->h >> 32)
 		};
 		if (word)
@@ -546,7 +548,7 @@ analyze_doc(SiftAnalyzer *a, const char *text, int len, SiftTermFreq **out, uint
 	for (k = 0; k < nterms; k++)
 		if (a->terms[k].poslen)
 			a->terms[k].pos = a->pbuf + ((uintptr_t) a->terms[k].pos - 1);
-	*dl = Min(ntok, SIFT_MAX_DL);
+	*dl = (uint32) Min(ntok, (uint64) sift_limit(doc_length, SIFT_MAX_DL));
 	*out = a->terms;
 	return nterms;
 }

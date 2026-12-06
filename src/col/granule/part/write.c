@@ -17,12 +17,10 @@
 #include "col/f2/marks.h"
 #include "col/f2/preagg/v2.h"
 #include "col/skip/skip.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "table/f2/row/pack.h"
-
-/* The most bytes of strings that a granule takes besides its first row: its record is buffered in SiftPartBuf, while batching avoids huge multi-row granules */
-#define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
 
 static void
 zone_add_float(SiftZone *z, double v)
@@ -142,7 +140,7 @@ sift_rows_granule_len(const SiftRows *rows, int from)
 		for (int c = 0; c < rows->ncols && fits; c++)
 			fits = rows->cols[c].eoff == NULL || rows->cols[c].eoff[to + 1] - rows->cols[c].eoff[from] <= SIFT_GRANULE_ROWS;
 		bytes += row_string_bytes(rows, to);
-		if (!fits || (to > from && bytes > SIFT_GRANULE_BYTES_MAX))
+		if (!fits || (to > from && bytes > (uint64) sift_limit(granule_bytes_max, SIFT_GRANULE_BYTES_MAX)))
 			break;
 		to++;
 	}

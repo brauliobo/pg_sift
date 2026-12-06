@@ -11,6 +11,7 @@
 #include "core/cmp.h"
 #include "core/f1/store/store.h"
 #include "core/f1/store/int.h"
+#include "core/limits.h"
 
 void
 sift_sr_init(SiftStreamReader *sr, Relation index, const SiftExtent *extents, int nextents,
@@ -552,6 +553,7 @@ uint64
 sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n)
 {
 	BlockNumber blks[SIFT_PREFETCH_MAX_BLKS];
+	const int	max_blks = (int) sift_limit(prefetch_blocks, SIFT_PREFETCH_MAX_BLKS);
 	int			nb = 0;
 	uint64		reads = pgBufferUsage.shared_blks_read;
 
@@ -568,7 +570,7 @@ sift_sr_prefetch_multi(const SiftMultiRange *ranges, int n)
 		for (uint32 p = SIFT_PAYLOAD_PAGE(ranges[i].off), e = SIFT_PAYLOAD_PAGE(ranges[i].off + len - 1); p <= e; p++)
 		{
 			blks[nb++] = page_block(sr, p, &cur);
-			if (nb == SIFT_PREFETCH_MAX_BLKS)
+			if (nb >= max_blks)
 			{
 				multi_wave(sr, blks, nb);
 				nb = 0;

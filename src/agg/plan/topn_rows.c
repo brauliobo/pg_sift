@@ -46,6 +46,7 @@
 #include "agg/vexpr.h"
 #include "bm25/planner/planner.h"
 #include "core/compat.h"
+#include "core/limits.h"
 #include "core/store/ops.h"
 
 /* a ready projection of a format serves the row query of the relation: its own path stands among those of the relation */
@@ -65,7 +66,7 @@ rows_keys(AggPlan *p)
 {
 	const Query *q = p->root->parse;
 
-	if (list_length(q->sortClause) > SIFT_AGG_MAX_TOPK_ITEMS)
+	if (list_length(q->sortClause) > sift_limit(agg_topk_items, SIFT_AGG_MAX_TOPK_ITEMS))
 		return false;
 	p->spec.key = palloc(SIFT_AGG_MAX_KEYS * sizeof(SiftAggCol));
 	foreach_node(SortGroupClause, sgc, q->sortClause)
@@ -515,7 +516,7 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 
 	const double limit = k - offset_rows(root->parse);
 
-	if (k != SIFT_AGG_ROWS_ALL && k > SIFT_TOPK_MAX_K && limit >= rel->rows && !root->parse->hasWindowFuncs)
+	if (k != SIFT_AGG_ROWS_ALL && k > sift_limit(agg_topk_k, SIFT_TOPK_MAX_K) && limit >= rel->rows && !root->parse->hasWindowFuncs)
 		return NULL;
 
 	if (sift_agg_rel_owned(relid, true))

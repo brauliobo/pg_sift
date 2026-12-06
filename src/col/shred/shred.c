@@ -38,7 +38,7 @@ intern_key(SiftShred *sh, const char *key, uint32 len)
 
 	if (id >= 0)
 		return (uint32) id;
-	if (sh->dict->n >= sh->limits.max_keys || len > SIFT_SHRED_MAX_KEY_BYTES)
+	if (sh->dict->n >= sh->limits.max_keys || len > (uint32) sift_limit(shred_key_bytes, SIFT_SHRED_MAX_KEY_BYTES))
 		return SIFT_SHRED_NO_KEY;
 	return sift_cdict_intern(sh->dict, key, len);
 }

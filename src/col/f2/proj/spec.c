@@ -15,6 +15,7 @@
 #include "col/f2/proj/proj.h"
 #include "core/civil.h"
 #include "core/f2/meta.h"
+#include "core/limits.h"
 
 typedef struct Parser
 {
@@ -347,7 +348,7 @@ parse_preds(Parser *ps, SiftProjSpecPred *out, int *n, int max)
 {
 	do
 	{
-		if (*n == max)
+		if (*n >= max)
 			fail(ps, "%s", "too many predicates");
 		else
 			parse_pred(ps, &out[(*n)++]);
@@ -358,7 +359,7 @@ static void
 parse_where(Parser *ps, SiftProjSpec *s)
 {
 	if (!ps->failed && accept_word(ps, "where"))
-		parse_preds(ps, s->where, &s->nwhere, SIFT_PROJ_WHERE_MAX);
+		parse_preds(ps, s->where, &s->nwhere, (int) sift_limit(proj_where_preds, SIFT_PROJ_WHERE_MAX));
 }
 
 static const char *const unit_name[] = {"", "minute", "hour", "day", "week", "month", "quarter", "year"};
@@ -405,14 +406,16 @@ sift_proj_leaf_key(const SiftProjSpec *s, int leaf)
 static void
 add_key(Parser *ps, SiftProjSpec *s, SiftProjKey k)
 {
+	const int	max_keys = (int) sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX);
+
 	for (int i = 0; i < s->nkeys; i++)
 		if (s->key[i].leaf == k.leaf && s->key[i].fn == k.fn && s->key[i].unit == k.unit)
 		{
 			fail(ps, "column \"%s\" is listed twice", ps->cols->col[k.leaf].name);
 			return;
 		}
-	if (s->nkeys >= SIFT_KEY_ORDER_MAX)
-		fail(ps, "%s", "too many sort or group columns (at most " CppAsString2(SIFT_KEY_ORDER_MAX) ")");
+	if (s->nkeys >= max_keys)
+		fail(ps, "too many sort or group columns (at most %d)", psprintf("%d", max_keys));
 	else
 		s->key[s->nkeys++] = k;
 }
@@ -460,7 +463,7 @@ parse_sort(Parser *ps, SiftProjSpec *s)
 				dup |= s->include[i] == c;
 			if (dup)
 				continue;
-			if (s->ninclude >= SIFT_PROJ_MAX_COLS)
+			if (s->ninclude >= sift_limit(proj_cols, SIFT_PROJ_MAX_COLS))
 				fail(ps, "%s", "too many columns");
 			else
 				s->include[s->ninclude++] = (int16) c;
@@ -591,7 +594,7 @@ parse_group(Parser *ps, SiftProjSpec *s)
 		{
 			expect_sym(ps, '(');
 			expect_word(ps, "where");
-			parse_preds(ps, m.filter, &m.nfilter, SIFT_PROJ_FILTER_MAX);
+			parse_preds(ps, m.filter, &m.nfilter, (int) sift_limit(proj_filter_preds, SIFT_PROJ_FILTER_MAX));
 			expect_sym(ps, ')');
 		}
 		if (!ps->failed && m.fn == SPM_COUNT_DISTINCT)
@@ -606,7 +609,7 @@ parse_group(Parser *ps, SiftProjSpec *s)
 		for (int i = 0; i < s->nmeas; i++)
 			if (s->meas[i].fn == m.fn && s->meas[i].leaf == m.leaf && same_filter(&s->meas[i], &m))
 				fail(ps, "%s", "a measure is listed twice");
-		if (s->nmeas >= SIFT_PROJ_MAX_COLS)
+		if (s->nmeas >= sift_limit(proj_cols, SIFT_PROJ_MAX_COLS))
 			fail(ps, "%s", "too many columns");
 		else if (!ps->failed)
 			s->meas[s->nmeas++] = m;
@@ -621,7 +624,7 @@ sift_proj_spec_parse(const char *text, const SiftProjColumns *cols, SiftProjSpec
 
 	memset(out, 0, sizeof(*out));
 	out->distinct_leaf = -1;
-	if (strlen(text) >= SIFT_PROJ_SPEC_MAX)
+	if (strlen(text) >= (size_t) sift_limit(proj_spec_bytes, SIFT_PROJ_SPEC_MAX))
 		fail(&ps, "%s", "the spec is too long");
 	else if (accept_word(&ps, "order"))
 	{

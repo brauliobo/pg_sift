@@ -34,6 +34,7 @@
 #include "core/f2/io_stream.h"
 #include "core/f1/lane.h"
 #include "core/f2/meta.h"
+#include "core/limits.h"
 #include "core/ops.h"
 
 int			sift_col_unit_rows = 0;
@@ -583,8 +584,8 @@ am_col_amoptions(Datum reloptions, bool validate)
 				sift_relopt_removed_notice(def->defname);
 		}
 
-	if (validate && o && o->superunit == 1)
-		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("superunit must be 0 or between %d and %d", SIFT_SUPER_MIN_FAN, SIFT_SUPER_MAX_FAN)));
+	if (validate && o && (o->superunit == 1 || o->superunit > sift_limit(super_fan_max, SIFT_SUPER_MAX_FAN)))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("superunit must be 0 or between %d and %d", SIFT_SUPER_MIN_FAN, (int) sift_limit(super_fan_max, SIFT_SUPER_MAX_FAN))));
 	if (o && o->key_order && *((const char *) o + o->key_order))
 		key_order_expand(&o);
 	if (o && o->track_changes && *((const char *) o + o->track_changes) == '"')

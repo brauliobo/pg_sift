@@ -28,6 +28,7 @@
 
 #include "col/f2/meta.h"
 #include "col/f2/proj/proj.h"
+#include "core/limits.h"
 #include "col/names.h"
 #include "col/f2/store/store.h"
 #include "col/am.h"
@@ -274,7 +275,7 @@ open_for_change(Oid relid, const char *fn)
 static void
 spec_too_long(const char *name)
 {
-	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the spec of projection \"%s\" is longer than %d bytes once written out", name, SIFT_PROJ_SPEC_MAX - 1),
+	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("the spec of projection \"%s\" is longer than %d bytes once written out", name, (int) sift_limit(proj_spec_bytes, SIFT_PROJ_SPEC_MAX) - 1),
 					errhint("Name fewer or shorter columns in the projection.")));
 }
 

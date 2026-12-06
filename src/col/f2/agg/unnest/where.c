@@ -14,6 +14,7 @@
 #include "col/am/preds.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/agg/unnest/int.h"
+#include "core/limits.h"
 
 /* a qual of the table on a column of the index (a comparison, an IN list or a null test with constants) as the key an index scan has of it; false for a virtual column and an OR */
 static bool
@@ -122,7 +123,7 @@ sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, Sif
 	{
 		const int	leaf = u->x->elem.col_leaf[elem[i]];
 		const SiftStarCls cls = dim[i]->shape.kcls[key[i]];
-		const bool	in = push[i].kind == SSP_EXACT && (cls != SSC_INT || push[i].nkeys <= SIFT_POINT_MAX_VALUES);
+		const bool	in = push[i].kind == SSP_EXACT && (cls != SSC_INT || push[i].nkeys <= (uint32) sift_limit(point_values, SIFT_POINT_MAX_VALUES));
 		SiftColValue *vals = palloc(Max(push[i].nkeys, 2) * sizeof(SiftColValue));
 
 		if (leaf < 0 || u->x->elem.col_kind[elem[i]] || push[i].empty || !leaf_takes(&r->schema->cols[leaf], cls))

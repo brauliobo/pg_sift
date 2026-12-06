@@ -21,6 +21,7 @@
 
 #include "col/am.h"
 #include "core/damage.h"
+#include "core/limits.h"
 
 /* The storage class of a type the table AM holds as one leaf of a single lane (the index adds the wide types in sift_col_att_leaves) */
 bool
@@ -145,11 +146,14 @@ numeric_form(int32 typmod, uint8 *scale)
 	int			prec = (tm >> 16) & 0xFFFF,
 				s = ((tm & 0x7FF) ^ 1024) - 1024;
 
+	const int	wide_max = (int) sift_limit(wide_digits, SIFT_COL_MAX_WIDE_SCALE);
+	const int	int_max = (int) sift_limit(int_digits, SIFT_COL_MAX_SCALE);
+
 	*scale = 0;
-	if (typmod < VARHDRSZ || s < 0 || s > SIFT_COL_MAX_WIDE_SCALE || prec > SIFT_COL_MAX_WIDE_SCALE)
+	if (typmod < VARHDRSZ || s < 0 || s > wide_max || prec > wide_max)
 		return NUMERIC_IMAGE;
 	*scale = s;
-	return prec <= SIFT_COL_MAX_SCALE && s <= SIFT_COL_MAX_SCALE ? NUMERIC_NARROW : NUMERIC_WIDE;
+	return prec <= int_max && s <= int_max ? NUMERIC_NARROW : NUMERIC_WIDE;
 }
 
 /* The typmod of the attribute's base type: a column of a domain over char(3) or numeric(10, 2) has none of its own, the domain holds it */

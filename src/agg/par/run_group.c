@@ -15,6 +15,7 @@
 #include "agg/kern/int.h"
 #include "core/granule_rows.h"
 #include "core/compat.h"
+#include "core/limits.h"
 #include "core/popcount.h"
 
 #define STATE_MIN		(1u << 20)
@@ -40,7 +41,7 @@ keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 		has_int |= !sh->ktext[i];
 	}
 	/* Append one hidden key_nulls bitmask word when any integer key is present and fits within max keys. */
-	sh->gs.has_knulls = has_int && sh->nk < SIFT_PAR_GROUP_MAX_KEYS;
+	sh->gs.has_knulls = has_int && sh->nk < sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS);
 	sh->gs.nk = sh->gs.has_knulls ? sh->nk + 1 : sh->nk;
 	sh->gs.str_nulls_last = true;
 	return true;
@@ -84,7 +85,7 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 		const int	w = agg_words(a);
 		const int	m = sh->nsum;
 
-		if (w < 0 || m + w > SIFT_PAR_GROUP_MAX_SUM)
+		if (w < 0 || m + w > sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM))
 			return false;
 		if (a->kind == SAGG_COUNT_STAR)
 			continue;

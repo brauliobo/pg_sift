@@ -15,6 +15,7 @@
 #include "utils/numeric.h"
 
 #include "agg/expr/num.h"
+#include "core/limits.h"
 
 #define MAX_RESULT_SCALE	30
 
@@ -133,7 +134,7 @@ collect(const SiftAggResolver *rs, const Expr *e, Factor *f, int *n)
 
 	if (name != NULL && name[0] == '*')
 		return collect(rs, linitial(((const OpExpr *) e)->args), f, n) && collect(rs, lsecond(((const OpExpr *) e)->args), f, n);
-	return *n < SIFT_VN_MAX_FACTORS && factor_of(rs, e, &f[(*n)++]);
+	return *n < sift_limit(num_factors, SIFT_VN_MAX_FACTORS) && factor_of(rs, e, &f[(*n)++]);
 }
 
 bool

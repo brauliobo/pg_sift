@@ -211,6 +211,7 @@ test_host_budget_guards(void)
 	SiftVk	   *vk = calloc(1, sizeof(*vk));
 	SiftVkJob	job = {.host_budget = 64 << 10};
 
+	SIFT_CHECK(job_host_budget(vk, NULL) == SIFT_VK_HOST_MAX_BYTES);
 	SIFT_CHECK(job_host_budget(vk, &job) == (64 << 10));
 	SIFT_CHECK(host_alloc_fits(vk, &job, 64 << 10, 0));
 	SIFT_CHECK(!host_alloc_fits(vk, &job, (64 << 10) + 8, 0));

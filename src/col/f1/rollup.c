@@ -39,6 +39,7 @@
 #include "core/ops.h"
 #include "core/sql/sql.h"
 #include "core/inspect.h"
+#include "core/limits.h"
 #include "core/worker.h"
 
 #define ROLLUP_QUEUE		64		/* segments waiting */
@@ -143,8 +144,10 @@ release_worker(Oid db)
 {
 	RollupShared *sh = shared();
 
+	const int	max_w = (int) sift_limit(rollup_workers, ROLLUP_WORKERS);
+
 	SpinLockAcquire(&sh->lock);
-	for (int i = 0; i < sh->nworkers; i++)
+	for (int i = 0; i < sh->nworkers && i < max_w; i++)
 		if (sh->worker_db[i] == db)
 		{
 			sh->worker_db[i] = sh->worker_db[--sh->nworkers];
@@ -696,12 +699,12 @@ sift_col_rollup_queue(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	RollupShared *sh = shared();
-	RollupReq  *copy = palloc(ROLLUP_QUEUE * sizeof(RollupReq));
+	RollupReq  *copy = palloc((Size) sift_limit(rollup_queue, ROLLUP_QUEUE) * sizeof(RollupReq));
 	int			n = 0;
 
 	InitMaterializedSRF(fcinfo, 0);
 	SpinLockAcquire(&sh->lock);
-	for (int i = 0; i < sh->nreq; i++)
+	for (int i = 0; i < sh->nreq && n < sift_limit(rollup_queue, ROLLUP_QUEUE); i++)
 		if (sh->req[i].db == MyDatabaseId)
 			copy[n++] = sh->req[i];
 	SpinLockRelease(&sh->lock);

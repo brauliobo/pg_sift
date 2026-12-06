@@ -77,6 +77,7 @@ TESTING_REGRESS += table/key
 TESTING_REGRESS += table/key_order
 TESTING_REGRESS += table/layouts_open
 TESTING_REGRESS += table/limits
+TESTING_REGRESS += table/limits_f1_f2_boundary
 TESTING_REGRESS += table/limits_lowered
 TESTING_REGRESS += table/maintain
 TESTING_REGRESS += table/morsel_prune

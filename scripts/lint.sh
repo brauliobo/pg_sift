@@ -50,6 +50,7 @@ CHECKS+=(
 	'pgtest-bisect		scripts/test/pgtest-bisect.sh'
 	'pgtest-auto-conf	d=$(mktemp -d) && trap "rm -rf $d" EXIT && echo "work_mem = 1GB" >$d/postgresql.auto.conf && scripts/pgtest.sh reset-auto-conf $d 2>/dev/null && [ ! -s $d/postgresql.auto.conf ]'
 	'limits		scripts/gen/limits.sh --check'
+	'check-limits	scripts/check-limits.sh --selftest && scripts/check-limits.sh'
 	'code-id		scripts/build/code-id.sh --selftest'
 	'options		scripts/gen/options.sh --check'
 	'options-selftest	scripts/check/lint-cache.sh options-selftest scripts/gen/options scripts/gen/options.sh scripts/release/options.tsv docs/options.tsv src bench docs/results -- scripts/gen/options.sh --selftest'

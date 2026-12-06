@@ -3,6 +3,7 @@
  */
 
 #include "col/api/schema.h"
+#include "core/limits.h"
 
 #define COLS_MAGIC		0x534C4F43	/* bytes 'C' 'O' 'L' 'S' */
 
@@ -32,7 +33,7 @@ schema_check(const SiftColDef *defs, int n)
 	int			nconn = 0,
 				nscope = 0;
 
-	if (n < 1 || n > SIFT_TBL_F2_MAX_COLS)
+	if (n < 1 || n > sift_limit(tbl_f2_columns, SIFT_TBL_F2_MAX_COLS))
 		return "the number of leaves is out of range";
 	for (int i = 0; i < n; i++)
 	{
@@ -53,7 +54,7 @@ schema_check(const SiftColDef *defs, int n)
 			return "a variable-length leaf is a top level scalar";
 		if (d->path != NULL && strlen(d->path) > PG_UINT16_MAX)
 			return "leaf path too long";
-		if (d->scale > (d->lanes > 1 || d->lane > 0 ? SIFT_COL_MAX_WIDE_SCALE : SIFT_COL_MAX_SCALE) || (d->scale > 0 && d->store != SIFT_COLS_INT))
+		if (d->scale > (d->lanes > 1 || d->lane > 0 ? sift_limit(wide_digits, SIFT_COL_MAX_WIDE_SCALE) : sift_limit(int_digits, SIFT_COL_MAX_SCALE)) || (d->scale > 0 && d->store != SIFT_COLS_INT))
 			return "a scale belongs to an integer leaf and is at most 18 (38 for a wide one)";
 		if (d->lanes > SIFT_COL_MAX_LANES || d->lanes == 1 || (d->lanes > 1 && (d->lane != 0 || i + d->lanes > n)))
 			return "a wide leaf has 2 or 3 lanes, all inside the leaf list";
@@ -74,7 +75,7 @@ schema_check(const SiftColDef *defs, int n)
 			(d->parent < 0 || d->parent >= i || defs[d->parent].kind != SIFT_COLK_GROUP))
 			return "the parent of a child must be an earlier group";
 	}
-	if (nconn > SIFT_CONN_MAX_CONNECTIONS || nscope > SIFT_SCOPE_MAX)
+	if (nconn > SIFT_CONN_MAX_CONNECTIONS || nscope > sift_limit(scope_max, SIFT_SCOPE_MAX))
 		return "more connection or scope leaves than an index holds";
 	return NULL;
 }

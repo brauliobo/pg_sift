@@ -17,6 +17,7 @@
 #include "col/f1/setsum.h"
 #include "core/cmp.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/popcount.h"
 
 static inline uint32
@@ -135,7 +136,7 @@ sift_cset_build(const int64 *keys, uint32 nd, uint32 limit, StringInfo out)
 	span = (uint64) keys[nd - 1] - (uint64) keys[0];
 	if (span == nd - 1)
 		return false;
-	if (nd <= limit)
+	if (nd <= Min(limit, (uint32) sift_limit(set_keys_max, SIFT_CSET_LIMIT_MAX)))
 	{
 		uint8		w = span <= UINT8_MAX ? 1 : span <= UINT16_MAX ? 2 : span <= UINT32_MAX ? 4 : 8;
 
@@ -590,7 +591,7 @@ sift_cset_open(const uint8 *blob, uint32 len, SiftCSet *s)
 	}
 	if (s->kind == SIFT_CSET_EXACT || s->kind == SIFT_CSET_PLIST)
 	{
-		if ((s->aux != 1 && s->aux != 2 && s->aux != 4 && s->aux != 8) || (s->kind == SIFT_CSET_EXACT && s->n > SIFT_CSET_LIMIT_MAX) ||
+		if ((s->aux != 1 && s->aux != 2 && s->aux != 4 && s->aux != 8) || (s->kind == SIFT_CSET_EXACT && s->n > (uint32) sift_limit(set_keys_max, SIFT_CSET_LIMIT_MAX)) ||
 			(uint64) s->n * s->aux != len - SIFT_CSET_HDR)
 			return false;
 		s->base = (int64) v;

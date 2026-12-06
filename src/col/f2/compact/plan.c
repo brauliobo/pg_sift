@@ -8,6 +8,7 @@
 #include "col/f2/compact/compact.h"
 #include "col/f2/part/idx.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 
 int			sift_dead_rewrite_pct = 10;
 
@@ -138,7 +139,8 @@ settled_bytes(const SiftPartDesc *parts, int nparts, bool cold)
 static bool
 l0_due(int count, uint64 bytes, uint64 settled, bool crowded)
 {
-	return count >= SIFT_COMPACT_L0_MAX || bytes >= SIFT_COMPACT_L0_BYTES || (count >= SIFT_COMPACT_L0_FANOUT && bytes * SIFT_COMPACT_L0_SHARE >= settled) ||
+	return count >= sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX) || bytes >= SIFT_COMPACT_L0_BYTES ||
+		(count >= sift_limit(compact_l0_fanout, SIFT_COMPACT_L0_FANOUT) && bytes * SIFT_COMPACT_L0_SHARE >= settled) ||
 		(crowded && count >= 2);
 }
 
@@ -153,7 +155,7 @@ sift_compact_l0_crowded(const SiftPartitionEntry *entries, int n)
 		l0 += entries[i].l0_count;
 		pair |= entries[i].l0_count >= 2;
 	}
-	return pair && l0 >= SIFT_COMPACT_L0_MAX;
+	return pair && l0 >= sift_limit(compact_l0_max, SIFT_COMPACT_L0_MAX);
 }
 
 static int
@@ -503,7 +505,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 		}
 	if (nov == 0)
 		return;
-	if (grp_bytes + ov_bytes > budget || (*n < SIFT_COMPACT_L1_MAX && ov_bytes > grp_bytes * SIFT_COMPACT_L2_SHARE))
+	if (grp_bytes + ov_bytes > budget || (*n < sift_limit(compact_l1_max, SIFT_COMPACT_L1_MAX) && ov_bytes > grp_bytes * SIFT_COMPACT_L2_SHARE))
 	{
 		if (may_wait)
 		{
@@ -571,7 +573,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			chained += part_has_long_delta_chain(&parts[i], chain);
 			straddle += (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);
 		}
-	all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded) : level < SIFT_MAX_PART_LEVEL && count >= SIFT_COMPACT_FANOUT;
+	all = level == 0 ? l0_due(count, level_bytes, settled_bytes(parts, nparts, cold), chain != NULL && chain->l0_crowded) : level < SIFT_MAX_PART_LEVEL && count >= sift_limit(compact_fanout, SIFT_COMPACT_FANOUT);
 	if (level == 0)
 		small = 0;
 	if (rewrites)

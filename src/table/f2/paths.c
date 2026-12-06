@@ -23,6 +23,7 @@
 #include "col/f2/cache.h"
 #include "col/pg.h"
 #include "col/shred/pg.h"
+#include "core/limits.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
 
@@ -125,8 +126,10 @@ sift_tbl_f2_path_leaf_count(Relation rel, SiftF2Store *store, const char *paths)
 void
 sift_tbl_f2_check_ncols(Relation rel, int ncols)
 {
-	if (ncols > SIFT_TBL_F2_MAX_COLS)
-		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), ncols, SIFT_TBL_F2_MAX_COLS)));
+	const int	max_cols = (int) sift_limit(tbl_f2_columns, SIFT_TBL_F2_MAX_COLS);
+
+	if (ncols > max_cols)
+		ereport(ERROR, (errcode(ERRCODE_TOO_MANY_COLUMNS), errmsg("table \"%s\" has %d columns, the most a sift_table keeps is %d", RelationGetRelationName(rel), ncols, max_cols)));
 }
 
 /* What a part keeps to tell this leaf from the others of its column: the hash of the path and of how its values are held, in the 24 bits of the identity that a column leaves free */

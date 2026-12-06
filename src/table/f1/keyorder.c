@@ -12,6 +12,7 @@
 #include "utils/varlena.h"
 
 #include "col/f1/seg/seg.h"
+#include "core/limits.h"
 #include "table/f1/table.h"
 #include "table/f1/seg_int.h"
 
@@ -36,9 +37,11 @@ sift_tbl_key_order_check(Relation rel, const char *spec)
 	StringInfoData out;
 	ListCell   *lc;
 
-	if (list_length(names) > SIFT_TBL_KEY_MAX)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order has more than %d columns", SIFT_TBL_KEY_MAX),
-						errhint("Only the leading columns decide the units that hold a key: list at most %d.", SIFT_TBL_KEY_MAX)));
+	const int	max_keys = (int) sift_limit(tbl_key_order_cols, SIFT_TBL_KEY_MAX);
+
+	if (list_length(names) > max_keys)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order has more than %d columns", max_keys),
+						errhint("Only the leading columns decide the units that hold a key: list at most %d.", max_keys)));
 	initStringInfo(&out);
 	foreach(lc, names)
 	{

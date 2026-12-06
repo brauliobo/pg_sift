@@ -593,10 +593,12 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 static void
 point_stream_init(SiftPartStreamWriter *w, const SiftColIn *gcols)
 {
+	const int	max_pt_cols = (int) sift_limit(point_cols, SIFT_POINT_MAX_COLS);
+
 	w->point_inited = true;
 	if (!w->want_point)
 		return;
-	for (int c = 0; c < w->f->ncols && w->npt_cols < SIFT_POINT_MAX_COLS; c++)
+	for (int c = 0; c < w->f->ncols && w->npt_cols < max_pt_cols; c++)
 	{
 		const SiftColIn *col = &gcols[c];
 
@@ -685,7 +687,7 @@ sift_stream_point_finish(SiftPartStreamWriter *w, uint64 part_bytes, StringInfo 
 	if (!w->want_point || w->total_rows < SIFT_POINT_MIN_ROWS || w->ngranules == 0 ||
 		(uint64) w->ngranules > (UINT64CONST(1) << (32 - SIFT_POINT_ROW_BITS)))
 		return false;
-	for (int k = 0; k < w->npt_cols && nkeep < SIFT_POINT_MAX_COLS; k++)
+	for (int k = 0; k < w->npt_cols && nkeep < sift_limit(point_cols, SIFT_POINT_MAX_COLS); k++)
 	{
 		PointStreamCol *pc = &w->pt_cols[k];
 		uint64		cost;

@@ -35,6 +35,7 @@
 #include "bm25/planner/int.h"
 #include "bm25/pushdown.h"
 #include "core/catalog.h"
+#include "core/limits.h"
 #include "core/quarantine/quarantine.h"
 
 /* Dictionary pages a term lookup reads: root array hit, DICTIDX, DICT block */
@@ -299,7 +300,7 @@ any_list_too_long(PlannerInfo *root, ScanCand *c, const ScanCost *sc)
 
 	if (!has_query_array(c))
 		return false;
-	return (k > 0 ? Min(rows, (double) k) : rows) > Max(1.0, work_mem / 4096.0) * ANY_LIST_MAX_ROWS;
+	return (k > 0 ? Min(rows, (double) k) : rows) > Max(1.0, work_mem / 4096.0) * sift_limit(any_list_rows, ANY_LIST_MAX_ROWS);
 }
 
 /* ko: the leading sort keys the scan sorts by, NULL for none; the path's private list is SIFT_NPRIV fields, then the queries, then the keys' expressions */

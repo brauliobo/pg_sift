@@ -7,6 +7,7 @@
 #include "agg/par/wordsink.h"
 #include "agg/pipe.h"
 #include "agg/vexpr/str.h"
+#include "core/limits.h"
 #include "core/par/pool.h"
 
 #define SIGN_FLIP		(UINT64CONST(1) << 63)
@@ -33,7 +34,7 @@ bool
 sift_par_word_shape(const SiftAggSpec *sp, SiftAggSrc via, bool attr_text, SiftParWordShape *sh)
 {
 	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nderive != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL ||
-		sp->vqual != NIL || OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
+		sp->vqual != NIL || OidIsValid(sp->text_indexoid) || sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS))
 		return false;
 	*sh = (SiftParWordShape) {.nk = sp->nkeys};
 	for (int i = 0; i < sp->nkeys; i++)
@@ -57,7 +58,7 @@ sift_par_word_shape(const SiftAggSpec *sp, SiftAggSrc via, bool attr_text, SiftP
 			return false;
 		if (a->kind == SAGG_COUNT_STAR)
 			continue;
-		if (!plain_col(&a->arg, via) || sh->nsum + sums + 1 > SIFT_PAR_GROUP_MAX_SUM)
+		if (!plain_col(&a->arg, via) || sh->nsum + sums + 1 > sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM))
 			return false;
 		if (a->kind != SAGG_COUNT && !(sums && (a->arg.typid == INT2OID || a->arg.typid == INT4OID)))
 			return false;

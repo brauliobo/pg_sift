@@ -7,6 +7,7 @@
 
 #include "bm25/analyze/analyze.h"
 #include "col/shred/int.h"
+#include "core/limits.h"
 
 #define SPEC_ERROR(code, loc, ...) \
 	ereport(ERROR, (errcode(code), errmsg("sift shred paths: %s at position %d", psprintf(__VA_ARGS__), (loc))))
@@ -301,8 +302,8 @@ child_at(Parser *P, SiftShredNode **slot, NodeKind kind, Add *a, const Step *at)
 	{
 		SiftShredColDef *c;
 
-		if (P->ncols == SIFT_SHRED_MAX_COLS)
-			SPEC_LIMIT(at->loc, "more than %d columns", SIFT_SHRED_MAX_COLS);
+		if (P->ncols >= sift_limit(shred_leaves, SIFT_SHRED_MAX_COLS))
+			SPEC_LIMIT(at->loc, "more than %d columns", (int) sift_limit(shred_leaves, SIFT_SHRED_MAX_COLS));
 		c = &P->cols[P->ncols];
 		c->name = pstrdup(a->flat.data);
 		c->type = a->type;
@@ -320,8 +321,8 @@ child_at(Parser *P, SiftShredNode **slot, NodeKind kind, Add *a, const Step *at)
 		initStringInfo(&name);
 		appendStringInfoString(&name, a->flat.data);
 		appendStringInfoString(&name, kind == N_LIST ? "[]" : ".*");
-		if (P->ngroups == SIFT_SHRED_MAX_GROUPS)
-			SPEC_LIMIT(at->loc, "more than %d arrays and wildcards", SIFT_SHRED_MAX_GROUPS - 1);
+		if (P->ngroups >= sift_limit(shred_groups, SIFT_SHRED_MAX_GROUPS))
+			SPEC_LIMIT(at->loc, "more than %d arrays and wildcards", (int) sift_limit(shred_groups, SIFT_SHRED_MAX_GROUPS) - 1);
 		P->groups[P->ngroups].kind = kind == N_LIST ? SIFT_SHRED_LIST : SIFT_SHRED_MAP;
 		P->groups[P->ngroups].parent = a->g;
 		P->groups[P->ngroups].name = name.data;
@@ -371,12 +372,14 @@ expect_word(Parser *P, const char *what)
 static int
 parse_path(Parser *P, Step *st, int n, bool relative)
 {
+	const int	max_steps = (int) sift_limit(shred_steps, SIFT_SHRED_MAX_STEPS);
+
 	for (bool first = true;; first = false)
 	{
 		Step	   *s;
 
-		if (n == SIFT_SHRED_MAX_STEPS)
-			SPEC_LIMIT(P->loc, "a path has at most %d steps", SIFT_SHRED_MAX_STEPS);
+		if (n >= max_steps)
+			SPEC_LIMIT(P->loc, "a path has at most %d steps", max_steps);
 		s = &st[n++];
 		s->loc = P->loc;
 		if (P->tok == T_STAR && (relative || !first))
@@ -391,8 +394,8 @@ parse_path(Parser *P, Step *st, int n, bool relative)
 		lex(P);
 		while (P->tok == T_LIST)
 		{
-			if (n == SIFT_SHRED_MAX_STEPS)
-				SPEC_LIMIT(P->loc, "a path has at most %d steps", SIFT_SHRED_MAX_STEPS);
+			if (n >= max_steps)
+				SPEC_LIMIT(P->loc, "a path has at most %d steps", max_steps);
 			st[n].kind = S_LIST;
 			st[n++].loc = P->loc;
 			lex(P);
@@ -429,17 +432,19 @@ parse_type(Parser *P, Add *a)
 		uint64		v = 0;
 		int			loc;
 
+		const uint64 max_text = (uint64) sift_limit(shred_text, SIFT_SHRED_MAX_TEXT);
+
 		lex(P);
 		loc = P->loc;
 		expect_word(P, "the length in bytes");
 		for (const char *c = P->word; *c; c++)
 		{
-			if (*c < '0' || *c > '9' || v > SIFT_SHRED_MAX_TEXT)
+			if (*c < '0' || *c > '9' || v > max_text)
 				SPEC_SYNTAX(loc, "the length of a text is a number of bytes");
 			v = v * 10 + (*c - '0');
 		}
-		if (v < 1 || v > SIFT_SHRED_MAX_TEXT)
-			SPEC_INVALID(loc, "the length of a text is between 1 and %d bytes", SIFT_SHRED_MAX_TEXT);
+		if (v < 1 || v > max_text)
+			SPEC_INVALID(loc, "the length of a text is between 1 and %d bytes", (int) max_text);
 		a->maxlen = (uint32) v;
 		a->explicit_len = true;
 		lex(P);
@@ -513,9 +518,11 @@ parse_spec(const char *text, bool one_level)
 	Parser		P;
 	SiftShredSpec *spec;
 
-	if (strlen(text) > SIFT_SHRED_MAX_SPEC_BYTES)
+	const int	max_spec = (int) sift_limit(shred_spec_bytes, SIFT_SHRED_MAX_SPEC_BYTES);
+
+	if (strlen(text) > (size_t) max_spec)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("sift shred paths: the spec has more than %d bytes", SIFT_SHRED_MAX_SPEC_BYTES),
+						errmsg("sift shred paths: the spec has more than %d bytes", max_spec),
 						errhint("Declare fewer paths, or a wildcard path for the keys of an object.")));
 	memset(&P, 0, sizeof(P));
 	P.one_level = one_level;

@@ -11,6 +11,7 @@
 #include "col/compress.h"
 #include "col/fsst.h"
 #include "col/granule/part/int.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 #define SIFT_CODEC_SAMPLE_STRS		2048
@@ -234,7 +235,7 @@ zstd_for(MemoryContext cx, const SiftColIn *col, int n, const StrSample *sm, uin
 				probe_raw,
 				est_dict,
 				est_plain;
-	uint32		dict_cap = (uint32) Min((uint64) SIFT_ZSTD_DICT_MAX_BYTES, Max((uint64) SIFT_ZSTD_DICT_MIN_BYTES, sm->total_bytes / 16));
+	uint32		dict_cap = (uint32) Min((uint64) sift_limit(zstd_dict_bytes, SIFT_ZSTD_DICT_MAX_BYTES), Max((uint64) SIFT_ZSTD_DICT_MIN_BYTES, sm->total_bytes / 16));
 	uint8	   *dict = palloc(dict_cap);
 	Size		zlen = 0;
 	void	   *cdict;

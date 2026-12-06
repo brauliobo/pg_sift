@@ -9,6 +9,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/win/func.h"
+#include "core/limits.h"
 
 static bool
 is_value_kind(SiftWinFuncKind k)
@@ -273,7 +274,7 @@ sift_agg_win_func_spec(SiftAggInput *in, const WindowFunc *wf, bool range, SiftA
 
 		fs->offset = 1;
 		if (nargs > 1 && (!IsA(off, Const) || off->constisnull || off->consttype != INT4OID || DatumGetInt32(off->constvalue) < 0 ||
-						  DatumGetInt32(off->constvalue) > SIFT_WIN_MAX_OFFSET))
+						  DatumGetInt32(off->constvalue) > sift_limit(win_offset, SIFT_WIN_MAX_OFFSET)))
 			return false;
 		if (nargs > 1)
 			fs->offset = (uint32) DatumGetInt32(off->constvalue);

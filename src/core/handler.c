@@ -526,6 +526,10 @@ sift_amoptions(Datum reloptions, bool validate)
 	/* the new name wins when both are given, even with its default value */
 	if (alias_given && !new_given)
 		o->write_buffer_limit = o->mutable_limit;	/* DEPRECATED ALIAS */
+	if (validate && o != NULL && o->prefix_index > sift_limit(prefix_index, SIFT_MAX_PREFIX_INDEX))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+						errmsg("invalid prefix_index option \"%d\": must be between 0 and %d",
+							   o->prefix_index, (int) sift_limit(prefix_index, SIFT_MAX_PREFIX_INDEX))));
 	return (bytea *) o;
 }
 
@@ -610,7 +614,10 @@ sift_index_options(Relation index)
 		.vacuum_truncate = true,
 	};
 
-	return index->rd_options ? (const SiftOptions *) index->rd_options : &defaults;
+	if (index->rd_options)
+		return (const SiftOptions *) index->rd_options;
+	defaults.write_buffer_limit = (int) sift_limit(write_buffer_kb, SIFT_DEFAULT_WRITE_BUFFER_LIMIT);
+	return &defaults;
 }
 
 const char *

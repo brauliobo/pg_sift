@@ -41,6 +41,7 @@
 #include "agg/stream.h"
 #include "agg/settings.h"
 #include "col/api/rel.h"
+#include "core/limits.h"
 
 enum
 {
@@ -120,7 +121,7 @@ filter_slot(SiftAggStreamSpec *s, const Node *f)
 	for (int i = 0; i < s->nfilters; i++)
 		if (equal(s->filter[i], f))
 			return i;
-	if (s->nfilters == SIFT_AGG_STREAM_MAX_FILTERS)
+	if (s->nfilters >= sift_limit(stream_filters, SIFT_AGG_STREAM_MAX_FILTERS))
 		return -2;
 	s->filter[s->nfilters] = f;
 	return s->nfilters++;
@@ -148,7 +149,7 @@ add_agg(SiftAggInput *in, const Aggref *a, SiftAggStreamSpec *s)
 	int			slot = -1,
 				filter = filter_slot(s, (const Node *) a->aggfilter);
 
-	if (s->naggs == SIFT_AGG_STREAM_MAX_AGGS || filter == -2 || !agg_kind(a, &g->kind))
+	if (s->naggs >= sift_limit(stream_aggs, SIFT_AGG_STREAM_MAX_AGGS) || filter == -2 || !agg_kind(a, &g->kind))
 		return false;
 	g->restype = a->aggtype;
 	g->val = -1;

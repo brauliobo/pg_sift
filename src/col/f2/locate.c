@@ -26,6 +26,7 @@
 #include "col/f2/l0/stage.h"
 #include "core/cachebudget.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "table/f2/gcache.h"
 
@@ -495,7 +496,7 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 	}
 	else
 	{
-		while (hash_get_num_entries(tids.by_locator) >= TID_INDEX_MAX && tid_index_evict_one(NULL))
+		while (hash_get_num_entries(tids.by_locator) >= sift_limit(tid_index_max, TID_INDEX_MAX) && tid_index_evict_one(NULL))
 			;
 		e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
 		*e = built;

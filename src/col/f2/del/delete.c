@@ -16,6 +16,7 @@
 #include "core/compat.h"
 #include "core/hash.h"
 #include "core/horizon.h"
+#include "core/limits.h"
 #include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -935,11 +936,13 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	LOCKTAG		tag;
 	bool		nested;
 
+	const int	max_retries = (int) sift_limit(del_lockfree_retries, SIFT_DEL_LOCKFREE_RETRIES);
+
 	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
 	nested = LockHeldByMe(&tag, ExclusiveLock, false);
 	if (!nested && n_in > 0 && spec != NULL)
 	{
-		for (int attempt = 0; attempt < SIFT_DEL_LOCKFREE_RETRIES; attempt++)
+		for (int attempt = 0; attempt < max_retries; attempt++)
 		{
 			SiftPartitionEntry probe;
 			MemoryContext attempt_cx, prev_cx;
@@ -962,7 +965,7 @@ del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec
 	{
 		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift del bulk locked");
 		MemoryContext prev = MemoryContextSwitchTo(cx);
-		bool		retry = !nested && tries < SIFT_DEL_LOCKFREE_RETRIES;
+		bool		retry = !nested && tries < max_retries;
 		int			resolved = del_bulk_locked(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, &retry);
 
 		MemoryContextSwitchTo(prev);

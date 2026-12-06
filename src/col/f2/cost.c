@@ -27,6 +27,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/cost_model.h"
+#include "core/limits.h"
 #include "col/f2/scan/ord_stream.h"
 #include "agg/cost/card.h"
 #include "core/sift.h"
@@ -209,7 +210,7 @@ point_values(const IndexClause *ic, const Node *expr)
 		nvals = 1;
 	else if (IsA(clause, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) clause)->useOr && get_oprrest(((const ScalarArrayOpExpr *) clause)->opno) == F_EQSEL)
 		nvals = sift_agg_const_array_len(lsecond(((const ScalarArrayOpExpr *) clause)->args));
-	return nvals <= SIFT_POINT_MAX_VALUES ? nvals : 0;
+	return nvals <= sift_limit(point_values, SIFT_POINT_MAX_VALUES) ? nvals : 0;
 }
 
 /* Whether a part keeps a directory of the key of the columns exprs: its build keeps one when a sample of the rows of the part holds a quarter of them distinct (col/f2/point_dir.c key_qualifies) */
@@ -245,7 +246,7 @@ point_lookups(PlannerInfo *root, const IndexPath *path, int lead)
 		exprs = lappend(exprs, expr);
 		product *= nvals;
 	}
-	if (fewest == 0 && list_length(exprs) > 1 && list_length(exprs) <= SIFT_POINT_MAX_COMP && product <= SIFT_POINT_MAX_VALUES && point_keyed(root, index, exprs))
+	if (fewest == 0 && list_length(exprs) > 1 && list_length(exprs) <= sift_limit(point_comp, SIFT_POINT_MAX_COMP) && product <= sift_limit(point_values, SIFT_POINT_MAX_VALUES) && point_keyed(root, index, exprs))
 		return (int) product;
 	return fewest;
 }

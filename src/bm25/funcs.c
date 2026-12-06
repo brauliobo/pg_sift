@@ -26,6 +26,7 @@
 #include "utils/rel.h"
 #include "utils/selfuncs.h"
 
+#include "core/limits.h"
 #include "core/sift.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/estimate.h"
@@ -103,11 +104,11 @@ parse_weights(const char *spec, char ***names, double **weights)
 			w = strtod(caret + 1, &end);
 			while (*end == ' ' || *end == '\t')
 				end++;
-			if (end == caret + 1 || *end || !(w > 0) || w > SIFT_MAX_BOOST)
+			if (end == caret + 1 || *end || !(w > 0) || w > (double) sift_limit(boost, SIFT_MAX_BOOST))
 				ereport(ERROR,
 						(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 						 errmsg("invalid weight for field \"%s\"", tok),
-						 errhint("A weight is a number above 0 and up to %g: \"title^3, body\".", SIFT_MAX_BOOST)));
+						 errhint("A weight is a number above 0 and up to %g: \"title^3, body\".", (double) sift_limit(boost, SIFT_MAX_BOOST))));
 		}
 		while (*tok == ' ' || *tok == '\t')
 			tok++;

@@ -27,6 +27,7 @@
 #include "datatype/timestamp.h"
 #include "port/atomics.h"
 
+#include "core/limits.h"
 #include "core/maint/pace.h"
 #include "core/shm/port.h"
 
@@ -481,7 +482,7 @@ extern int	sift_maint_release_pid(SiftMaintShmem *m, const SiftMaintHost *host, 
 static inline int
 sift_maint_workers_cap(int configured, int max_worker_processes)
 {
-	return Min(configured, Max(1, max_worker_processes / 2));
+	return Min(Min(configured, (int) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)), Max(1, max_worker_processes / 2));
 }
 
 /* The cap on workers of sift: Min(sift_maint_workers_cap, max_worker_processes - Max(2, max_worker_processes / 4) - the bgworkers that are not ours); the reserve is left to parallel queries */

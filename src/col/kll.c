@@ -3,6 +3,7 @@
  * second item of a full level, the merge of two sketches in one pass over their levels, and the stored form. The portable core: core/host.h and the C library only, no global state.
  */
 #include "col/kll.h"
+#include "core/limits.h"
 #include "core/span.h"
 
 #include <math.h>
@@ -72,7 +73,7 @@ total_cap(uint32 k, unsigned nlevels)
 bool
 sift_kll_init_seeded(SiftKll *s, uint16 k, uint64 seed, MemoryContext cxt)
 {
-	if (k < SIFT_KLL_K_MIN || k > SIFT_KLL_K_MAX)
+	if (k < SIFT_KLL_K_MIN || k > sift_limit(kll_k_max, SIFT_KLL_K_MAX))
 		return false;
 	memset(s, 0, sizeof(*s));
 	s->cxt = cxt;

@@ -13,6 +13,7 @@
 #include "agg/source_rel.h"
 #include "agg/unnest/jsonb.h"
 #include "bm25/planner/planner.h"
+#include "core/limits.h"
 #include "core/sift.h"
 
 bool
@@ -150,7 +151,7 @@ sift_agg_text_qual(AggPlan *p, RestrictInfo *ri)
 	IndexOptInfo *ix;
 
 	if (p->rel->reloptkind != RELOPT_BASEREL || (ix = sift_agg_text_match(p->rel, ri, &branches)) == NULL || (p->text != NULL && ix != p->text) ||
-		Max(list_length(p->text_queries), 1) * list_length(branches) > SIFT_AGG_TEXT_MAX_ARMS)
+		Max(list_length(p->text_queries), 1) * list_length(branches) > sift_limit(agg_text_arms, SIFT_AGG_TEXT_MAX_ARMS))
 		return false;
 	foreach_node(List, arm, p->text != NULL ? p->text_queries : list_make1(NIL))
 		foreach_ptr(Expr, q, branches)

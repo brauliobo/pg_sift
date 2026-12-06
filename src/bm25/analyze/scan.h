@@ -6,6 +6,8 @@
 #ifndef SIFT_BM25_ANALYZE_SCAN_H
 #define SIFT_BM25_ANALYZE_SCAN_H
 
+#include "core/limits.h"
+
 /* Grows *p to hold at least need elements of size sz (contents preserved) */
 static void
 grow(SiftAnalyzer *a, void **p, size_t *cap, size_t need, size_t sz)
@@ -291,9 +293,11 @@ static int	fold_chars(const SiftAnalyzer *a, const uint8 *s, int len, char *dst)
 static inline void
 fold_len_check(int len)
 {
-	if (len > FOLD_MAX_LEN)
+	const int	max_len = (int) sift_limit(fold_bytes, FOLD_MAX_LEN);
+
+	if (len > max_len)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-						errmsg("sift: a text of %d bytes is longer than the %d bytes a word or a keyword can be folded from", len, FOLD_MAX_LEN),
+						errmsg("sift: a text of %d bytes is longer than the %d bytes a word or a keyword can be folded from", len, max_len),
 						errhint("Store the text in smaller values, or index it without case and accent folding.")));
 }
 

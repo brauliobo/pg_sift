@@ -18,6 +18,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/preagg/v2.h"
+#include "core/limits.h"
 
 typedef struct Cur
 {
@@ -166,14 +167,14 @@ cube_clause(Cur *c, const SiftColSchema *s, bool strict, SiftPreaggDecl *decl)
 		char	   *dim = take_name(c, &bad);
 		bool		measures = false;
 
-		if (bad != NULL || (bad = add_leaf(s, strict, false, dim, decl->dim, &decl->ndims, SIFT_PREAGG_MAX_DIMS, "dimension")) != NULL)
+		if (bad != NULL || (bad = add_leaf(s, strict, false, dim, decl->dim, &decl->ndims, (int) sift_limit(preagg_dims, SIFT_PREAGG_MAX_DIMS), "dimension")) != NULL)
 			return bad;
 		for (bool again = eat(c, ':'); again; again = eat(c, ','))
 		{
 			char	   *m = take_name(c, &bad);
 
 			measures = true;
-			if (bad != NULL || (bad = add_leaf(s, strict, false, m, decl->meas, &decl->nmeas, SIFT_PREAGG_MAX_MEAS, "measure")) != NULL)
+			if (bad != NULL || (bad = add_leaf(s, strict, false, m, decl->meas, &decl->nmeas, (int) sift_limit(preagg_meas, SIFT_PREAGG_MAX_MEAS), "measure")) != NULL)
 				return bad;
 		}
 		more = eat(c, ';') || (!measures && eat(c, ','));
@@ -193,14 +194,14 @@ rollup_clause(Cur *c, const SiftColSchema *s, SiftPreaggDecl *decl)
 		{
 			char	   *dim = take_name(c, &bad);
 
-			if (bad != NULL || (bad = add_leaf(s, false, true, dim, decl->rdim, &decl->nrdims, SIFT_PREAGG_MAX_RLEAVES, "dimension")) != NULL)
+			if (bad != NULL || (bad = add_leaf(s, false, true, dim, decl->rdim, &decl->nrdims, (int) sift_limit(preagg_rleaves, SIFT_PREAGG_MAX_RLEAVES), "dimension")) != NULL)
 				return bad;
 		} while (eat(c, ','));
 		for (bool again = eat(c, ':'); again; again = eat(c, ','))
 		{
 			char	   *m = take_name(c, &bad);
 
-			if (bad != NULL || (bad = add_leaf(s, false, true, m, decl->rmeas, &decl->nrmeas, SIFT_PREAGG_MAX_RLEAVES, "measure")) != NULL)
+			if (bad != NULL || (bad = add_leaf(s, false, true, m, decl->rmeas, &decl->nrmeas, (int) sift_limit(preagg_rleaves, SIFT_PREAGG_MAX_RLEAVES), "measure")) != NULL)
 				return bad;
 		}
 	} while (eat(c, ';'));
@@ -328,8 +329,8 @@ sift_preagg_buckets_parse(const char *opt, const SiftColSchema *schema, bool str
 			bad = psprintf("bucket leaf \"%s\" is not a leaf of the elements of a map or a list", name);
 		if (bad == NULL && leaf >= 0 && listed(decl->bleaf, decl->nbuckets, leaf))
 			bad = psprintf("bucket leaf \"%s\" is named twice", name);
-		if (bad == NULL && leaf >= 0 && decl->nbuckets == SIFT_PREAGG_MAX_RLEAVES)
-			bad = psprintf("at most %d bucket leaves", SIFT_PREAGG_MAX_RLEAVES);
+		if (bad == NULL && leaf >= 0 && decl->nbuckets >= sift_limit(preagg_rleaves, SIFT_PREAGG_MAX_RLEAVES))
+			bad = psprintf("at most %d bucket leaves", (int) sift_limit(preagg_rleaves, SIFT_PREAGG_MAX_RLEAVES));
 		if (bad != NULL)
 			return bad;
 		if (leaf >= 0)

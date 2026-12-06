@@ -310,6 +310,9 @@ build_rollup(const SiftColSchema *s, const SiftCPaggRollup *ru, const SiftCPaggC
 
 	if ((!rows && !col_usable(&cols[ru->list], nrows)) || (limited && room == 0))
 		return false;
+	const uint32 max_tuples = (uint32) sift_limit(rollup_tuples, SIFT_PAGG_ROLLUP_TUPLES);
+	const int	max_meas = (int) sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS);
+
 	for (int j = 0; j < ru->ndims; j++)
 	{
 		const SiftCPaggCol *c = &cols[ru->dim[j]];
@@ -323,7 +326,7 @@ build_rollup(const SiftColSchema *s, const SiftCPaggRollup *ru, const SiftCPaggC
 		return false;
 	b.n = n;
 	b.measlen = measlen;
-	b.cap = rows ? Min((uint32) SIFT_PAGG_ROWS_CELLS, Max((uint32) SIFT_PAGG_ROLLUP_MIN, nrows / SIFT_PAGG_ROWS_RATIO)) : fixed ? SIFT_PAGG_ROLLUP_TUPLES : Min((uint32) SIFT_PAGG_ROLLUP_TUPLES, Max((uint32) SIFT_PAGG_ROLLUP_MIN, n / 32));
+	b.cap = rows ? Min((uint32) SIFT_PAGG_ROWS_CELLS, Max((uint32) SIFT_PAGG_ROLLUP_MIN, nrows / SIFT_PAGG_ROWS_RATIO)) : fixed ? max_tuples : Min(max_tuples, Max((uint32) SIFT_PAGG_ROLLUP_MIN, n / 32));
 	while (mhs < 2 * (b.cap + 2))
 		mhs *= 2;
 	hk = palloc(mhs * sizeof(int64));
@@ -332,7 +335,7 @@ build_rollup(const SiftColSchema *s, const SiftCPaggRollup *ru, const SiftCPaggC
 		dist[i] = ru_distinct(&cols[ru->dim[cand[i]]], n, b.cap, hk, hu, mhs);
 	pfree(hk);
 	pfree(hu);
-	for (int m = 0; m < ru->nmeas && nmeas < SIFT_PAGG_MAX_MEAS; m++)
+	for (int m = 0; m < ru->nmeas && nmeas < max_meas; m++)
 	{
 		const SiftCPaggCol *c = &cols[ru->meas[m]];
 

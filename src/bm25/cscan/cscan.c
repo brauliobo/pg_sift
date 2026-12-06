@@ -31,6 +31,7 @@
 #include "bm25/planner/planner.h"
 #include "bm25/cscan/int.h"
 #include "core/f1/store/store.h"
+#include "core/limits.h"
 #include "core/quarantine/quarantine.h"
 #include "table/dispatch.h"
 
@@ -382,7 +383,7 @@ start_scan(SiftScanState *ss)
 		if (ss->mode == SIFT_MODE_RANKED && ss->nkeys > 0)
 		{
 			/* a row more than the limit: an incremental sort above reads the row after its last group to end it */
-			ss->kheld = ss->k > 0 ? Min(ss->k + 1, LIMIT_HINT_MAX) : KEYED_INITIAL_ROWS;
+			ss->kheld = ss->k > 0 ? Min(ss->k + 1, (uint64) sift_limit(cscan_limit_hint, LIMIT_HINT_MAX)) : KEYED_INITIAL_ROWS;
 			keyed_search(ss);
 		}
 		else if (ss->mode == SIFT_MODE_RANKED)

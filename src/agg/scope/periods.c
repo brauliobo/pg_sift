@@ -22,6 +22,7 @@
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
+#include "core/limits.h"
 #include "core/opclass.h"
 
 /* One side of the interval of the time leaf an arm keeps: the bound, and whether the bound itself is out */
@@ -333,7 +334,7 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 	if (p->leaf != NULL || p->period_exprs == NIL || p->spec.ndim_filters > 0 || p->ndim_rels > 0 || p->spec.by_month || p->layout.time_col == 0)
 		return false;
 	periods = p->period_rel != NULL ? values_periods(p) : or_periods(p);
-	if (periods == NIL || list_length(periods) > SCOPE_PERIODS_MAX)
+	if (periods == NIL || list_length(periods) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
 		return false;
 	foreach_ptr(List, quals, periods)
 	{
@@ -395,7 +396,7 @@ sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 		else if (n < 2)
 			rti[n++] = r;
 	if (values == NULL || n != 2 || values->baserestrictinfo != NIL || values->has_eclass_joins || values->lateral_relids != NULL ||
-		list_length(planner_rt_fetch(values->relid, root)->values_lists) > SCOPE_PERIODS_MAX)
+		list_length(planner_rt_fetch(values->relid, root)->values_lists) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
 		return false;
 	for (int swap = 0; swap < 2; swap++)
 	{

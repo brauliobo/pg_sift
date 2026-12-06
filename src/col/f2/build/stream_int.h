@@ -17,7 +17,6 @@
 #include "core/f2/bulk_run.h"
 #include "core/f2/extent.h"
 
-#define SIFT_GRANULE_BYTES_MAX	((uint64) MaxAllocSize / 4)
 #define STREAM_KEEP_BUF_BYTES	(UINT64CONST(8) << 20)
 #define STREAM_PHDR(p)			((SiftPartHeaderData *) SiftPageGetData(p))
 

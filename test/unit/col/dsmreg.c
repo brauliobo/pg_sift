@@ -134,12 +134,40 @@ test_failed_creation_gives_owner_back(void)
 	}
 }
 
+static void
+test_dir_entries_boundary(void)
+{
+	Dir			d;
+
+	SIFT_DSM_INIT_CALL(dir_init, &d);
+	sift_limit_eff[SIFT_LIM_shared_tables] = 2;
+	for (int i = 0; i < 2; i++)
+	{
+		DirEnt	   *e = dir_claim(&d, "unit", NULL);
+
+		SIFT_CHECKF(e != NULL, "dir_claim slot %d succeeds at_limit", i);
+		e->handle = (dsm_handle) (i + 1);
+		pg_atomic_write_u32(&e->users, 1);
+		snprintf(e->name, sizeof(e->name), "tbl%d", i);
+		strlcpy(e->build, "unit", sizeof(e->build));
+	}
+	SIFT_CHECKF(dir_claim(&d, "unit", NULL) == NULL, "dir_claim past shared_tables=2 returns NULL");
+	d.ent[2].handle = 3;
+	strlcpy(d.ent[2].name, "tbl2", sizeof(d.ent[2].name));
+	strlcpy(d.ent[2].build, "unit", sizeof(d.ent[2].build));
+	SIFT_CHECKF(dir_find(&d, "tbl1", "unit", 0) != NULL, "dir_find finds entry within shared_tables");
+	SIFT_CHECKF(dir_find(&d, "tbl2", "unit", 0) == NULL, "dir_find skips entry past shared_tables");
+	sift_limit_eff[SIFT_LIM_shared_tables] = DIR_ENTRIES;
+}
+
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_shared_tables] = DIR_ENTRIES;
 #ifndef __SANITIZE_THREAD__
 	/* one thread; ThreadSanitizer does not find the jmp_buf the ERROR goes to */
 	test_failed_creation_gives_owner_back();
 #endif
+	test_dir_entries_boundary();
 	return sift_check_summary();
 }

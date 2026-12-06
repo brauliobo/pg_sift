@@ -49,6 +49,7 @@
 #include "core/cpu.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
+#include "core/limits.h"
 #include "core/visibility/visibility.h"
 
 /* Arms of equal keys read the same rows: the keys of the scan and the quals on the keys of jsonb documents are constants, so their text tells them apart */
@@ -518,7 +519,7 @@ bind_group_bound(SiftAggState *st)
 	{
 		const uint32 k = sift_agg_rows_given_k(st->spec->topk_count, st->css.ss.ps.ps_ExprContext);
 
-		st->spec->topk = st->spec->par_strategy != 0 && k > SIFT_TOPK_MAX_K ? 0 : k;
+		st->spec->topk = st->spec->par_strategy != 0 && k > (uint32) sift_limit(agg_topk_k, SIFT_TOPK_MAX_K) ? 0 : k;
 	}
 }
 

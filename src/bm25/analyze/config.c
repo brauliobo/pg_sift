@@ -5,6 +5,7 @@
 #include <ctype.h>
 
 #include "bm25/analyze/analyze.h"
+#include "core/limits.h"
 
 static const struct
 {
@@ -65,10 +66,10 @@ sift_analyze_validate_fields(const char *names)
 						 errmsg("duplicate sift field \"%.*s\"", len, name)));
 		n++;
 	}
-	if (n > SIFT_MAX_FIELDS || strlen(names) >= SIFT_FIELDS_BYTES)
+	if (n > sift_limit(fields, SIFT_MAX_FIELDS) || strlen(names) >= SIFT_FIELDS_BYTES)
 		ereport(ERROR,
 				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-				 errmsg("a sift index has at most %d fields of at most %d bytes of names", SIFT_MAX_FIELDS,
+				 errmsg("a sift index has at most %d fields of at most %d bytes of names", (int) sift_limit(fields, SIFT_MAX_FIELDS),
 						SIFT_FIELDS_BYTES - 1),
 				 errhint("Index fewer sections, or give them shorter names; sift.field_query weighs the ones that remain.")));
 }
@@ -110,11 +111,11 @@ sift_analyzer_config_set_synthetic(SiftAnalyzerConfig *cfg, int prefix_len, cons
 	strlcpy(cfg->field_names, fields, sizeof(cfg->field_names));
 	cfg->nfields = 0;
 	for (const char *s = *cfg->field_names ? cfg->field_names : NULL, *name; sift_fields_next(&s, &name, &len);)
-		if (len == 0 || ++cfg->nfields > SIFT_MAX_FIELDS)
+		if (len == 0 || ++cfg->nfields > sift_limit(fields, SIFT_MAX_FIELDS))
 			ereport(ERROR,
 					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-					 errmsg("sift fields \"%s\" name an empty section or more than %d sections", cfg->field_names, SIFT_MAX_FIELDS),
-					 errhint("Recreate the index with at most %d field names and no empty one.", SIFT_MAX_FIELDS)));
+					 errmsg("sift fields \"%s\" name an empty section or more than %d sections", cfg->field_names, (int) sift_limit(fields, SIFT_MAX_FIELDS)),
+					 errhint("Recreate the index with at most %d field names and no empty one.", (int) sift_limit(fields, SIFT_MAX_FIELDS))));
 	config_hash(cfg);
 }
 

@@ -6,6 +6,7 @@
 #define SIFT_COL_PREAGG_BUILD_INT_H
 
 #include "col/f1/preagg/int.h"
+#include "core/limits.h"
 
 typedef struct GroupKey
 {

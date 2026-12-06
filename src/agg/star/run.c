@@ -24,6 +24,7 @@
 #include "agg/star/run.h"
 #include "agg/star/cost.h"
 #include "agg/star/dense.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 #define STAR_MAX_PARTS	(1 << 16)
@@ -377,7 +378,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 
 			small = fits && (r->nparts[d] == 1 || r->dim[d].bytes <= Max(budget / 2, var_budget));
 		}
-		last = small || pass > 0 || r->nparts[d] >= STAR_MAX_PARTS || !sift_star_parts_split(&r->dim[d].shape) ||
+		last = small || pass > 0 || r->nparts[d] >= (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS) || !sift_star_parts_split(&r->dim[d].shape) ||
 			!sift_star_dim_splits(&r->dim[d], r->nparts[d] * 2);
 		if (!fits && last)
 		{
@@ -466,7 +467,7 @@ sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, doubl
 	*passes = 1;
 	if (bytes <= budget)
 		return 1;
-	return sift_agg_star_spill_reads(&sh, rows, strs, bytes, STAR_MAX_PARTS, passes);
+	return sift_agg_star_spill_reads(&sh, rows, strs, bytes, (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS), passes);
 }
 
 /* The pass sends the rows of a NULL key of preserved dimension d once the last row chunk of part 0 reached EOF */

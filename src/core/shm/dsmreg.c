@@ -22,6 +22,7 @@
 
 #include "access/xact.h"
 #include "miscadmin.h"
+#include "core/limits.h"
 #include "core/sift.h"
 #include "port/atomics.h"
 #include "storage/dsm.h"
@@ -249,7 +250,9 @@ build_id(void)
 static DirEnt *
 dir_find(Dir *d, const char *name, const char *build, Size size)
 {
-	for (int i = 0; i < DIR_ENTRIES; i++)
+	const int	n = (int) sift_limit(shared_tables, DIR_ENTRIES);
+
+	for (int i = 0; i < n; i++)
 	{
 		DirEnt	   *e = &d->ent[i];
 
@@ -305,8 +308,9 @@ dir_claim(Dir *d, const char *build, uint64 deferred[SIFT_SHM_NPOOL])
 {
 	DirEnt	   *free = NULL;
 	DirEnt	   *idle = NULL;
+	const int	n = (int) sift_limit(shared_tables, DIR_ENTRIES);
 
-	for (int i = 0; i < DIR_ENTRIES; i++)
+	for (int i = 0; i < n; i++)
 	{
 		DirEnt	   *e = &d->ent[i];
 

@@ -14,6 +14,7 @@
 #include "agg/expr/pg.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
+#include "core/limits.h"
 #include "core/par/pool.h"
 
 static const ParKind *const kinds[] = {&par_kind_group, &par_kind_distinct, &par_kind_rows};
@@ -47,7 +48,7 @@ bool
 par_keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	sh->nk = sp->nkeys;
-	if (sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
+	if (sp->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS))
 		return false;
 	for (int i = 0; i < sp->nkeys; i++)
 	{

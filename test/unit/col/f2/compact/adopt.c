@@ -165,11 +165,35 @@ adoption_past_one_alloc(void)
 	pfree(a.del.recs);
 }
 
+static void
+reserve_over_limit(void *arg)
+{
+	SiftCompactDeletes *del = arg;
+
+	sift_compact_deletes_reserve(del, 1);
+}
+
+static void
+test_adopt_limit_boundary(void)
+{
+	SiftCompactDeletes del = {0};
+
+	sift_limit_eff[SIFT_LIM_compact_adopt_max] = 4;
+	sift_compact_deletes_reserve(&del, 4);
+	SIFT_CHECKF(del.recs != NULL, "adopting exactly compact_adopt_max=4 succeeds");
+	del.n = 4;
+	SIFT_CHECKF(!pgshim_try(reserve_over_limit, &del), "adopting past compact_adopt_max=4 raises ERROR 54000");
+	pfree(del.recs);
+	sift_limit_eff[SIFT_LIM_compact_adopt_max] = SIFT_COMPACT_ADOPT_MAX;
+}
+
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_compact_adopt_max] = SIFT_COMPACT_ADOPT_MAX;
 	InterruptPending = true;
 	delta_of_inputs();
 	adoption_past_one_alloc();
+	test_adopt_limit_boundary();
 	return sift_check_summary();
 }

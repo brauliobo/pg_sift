@@ -2,6 +2,7 @@
  * agg/plan/shape.c - the questions the planner asks before it offers the path of an operator of this directory (agg/plan/shape.h).
  */
 #include "agg/plan/shape.h"
+#include "core/limits.h"
 
 /* ---- FILTER ---- */
 
@@ -28,7 +29,7 @@ sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len)
 	for (int i = 0; i < r->n; i++)
 		if (r->len[i] == len && (len == 0 || memcmp(r->bytes[i], canon, len) == 0))
 			return i;
-	if (r->n == SIFT_PIVOT_MAX_FILTERS)
+	if (r->n >= sift_limit(pivot_filters, SIFT_PIVOT_MAX_FILTERS))
 		return -1;
 	r->bytes[r->n] = MemoryContextAlloc(r->cx, Max(len, 1));
 	if (len > 0)
@@ -165,7 +166,7 @@ sift_shape_winx(const SiftWinShape *s)
 {
 	bool		needed = false;
 
-	if (s->nfuncs > SIFT_WINX_MAX_FUNCS)
+	if (s->nfuncs > sift_limit(winx_funcs, SIFT_WINX_MAX_FUNCS))
 		return SSV_WIN_TOO_MANY;
 	if (!s->window_mode || s->topk || !s->frame_from_start)
 		return SSV_WIN_FRAME;

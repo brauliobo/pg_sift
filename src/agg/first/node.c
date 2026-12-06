@@ -29,6 +29,7 @@
 #include "agg/first/node.h"
 #include "agg/settings.h"
 #include "agg/topn/topn.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 #define FIRST_ENTRY_OVERHEAD	48
@@ -64,7 +65,9 @@ first_keys(const Query *q, const PathTarget *t, SiftAggFirstKeys *k)
 	Oid			lhs,
 				rhs;
 
-	if (nd > SIFT_AGG_FIRST_MAX_COLS || list_length(q->sortClause) > SIFT_AGG_FIRST_MAX_COLS)
+	const int	max_cols = (int) sift_limit(first_cols, SIFT_AGG_FIRST_MAX_COLS);
+
+	if (nd > max_cols || list_length(q->sortClause) > max_cols)
 		return false;
 	foreach_node(SortGroupClause, sgc, q->distinctClause)
 	{
@@ -83,7 +86,7 @@ first_keys(const Query *q, const PathTarget *t, SiftAggFirstKeys *k)
 	}
 	foreach_node(SortGroupClause, sgc, q->sortClause)
 	{
-		if (k->nsort == SIFT_AGG_FIRST_MAX_COLS || !first_col(t, sgc, &k->sort_att[k->nsort], &k->sort_coll[k->nsort]))
+		if (k->nsort >= max_cols || !first_col(t, sgc, &k->sort_att[k->nsort], &k->sort_coll[k->nsort]))
 			return false;
 		k->sort_op[k->nsort] = sgc->sortop;
 		k->sort_nulls_first[k->nsort++] = sgc->nulls_first;

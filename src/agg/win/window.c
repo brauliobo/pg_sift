@@ -42,6 +42,7 @@
 #include "agg/win/x_glue.h"
 #include "agg/settings.h"
 #include "core/compat.h"
+#include "core/limits.h"
 
 enum
 {
@@ -82,10 +83,10 @@ key_slot(SiftAggInput *in, const Var *v, bool partsort)
 }
 
 static bool
-add_keys(SiftAggInput *in, const List *vars, int *slots, uint8 *n, Oid *collids, bool partsort, bool regroup_part)
+add_keys(SiftAggInput *in, const List *vars, int *slots, uint8 *n, Oid *collids, bool partsort, bool regroup_part, int max_keys)
 {
 	*n = 0;
-	if (list_length(vars) > SIFT_WIN_MAX_KEYS)
+	if (list_length(vars) > max_keys)
 		return false;
 	foreach_ptr(Var, v, (List *) vars)
 	{
@@ -166,11 +167,13 @@ sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, S
 			.end_off = DatumGetInt64(((const Const *) lsecond(flist))->constvalue)};
 	if (sift_agg_winx_wanted(funcs, out->win.has_frame))
 	{
+		const int	max_keys = (int) sift_limit(winx_keys, SIFT_WINX_MAX_KEYS);
+
 		out->winx = palloc0(sizeof(SiftAggWinx));
 		out->win.n_funcs = (uint16) list_length(funcs);
 		if (!(out->win.mode == SWIN_MODE_WINDOW && topk_func < 0 &&
-			  add_keys(in, list_nth(priv, PRIV_PART), out->part_slot, &out->win.n_part, out->part_collid, ps, rg) &&
-			  add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, out->ord_collid, ps, false) &&
+			  add_keys(in, list_nth(priv, PRIV_PART), out->part_slot, &out->win.n_part, out->part_collid, ps, rg, max_keys) &&
+			  add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, out->ord_collid, ps, false, max_keys) &&
 			  sift_agg_winx_spec(funcs, list_nth_int(ints, 4) != 0, in, out->winx)))
 			return false;
 		out->winx->spec.n_part = out->win.n_part;
@@ -178,10 +181,14 @@ sift_agg_window_spec(const List *priv, SiftAggInput *in, ParamListInfo params, S
 		ps_order(ints, out);
 		return true;
 	}
-	if (list_length(funcs) > SIFT_WIN_MAX_FUNCS ||
-		!add_keys(in, list_nth(priv, PRIV_PART), out->part_slot, &out->win.n_part, out->part_collid, ps, rg) ||
-		!add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, out->ord_collid, ps, false))
-		return false;
+	{
+		const int	max_keys = (int) sift_limit(win_keys, SIFT_WIN_MAX_KEYS);
+
+		if (list_length(funcs) > sift_limit(win_funcs, SIFT_WIN_MAX_FUNCS) ||
+			!add_keys(in, list_nth(priv, PRIV_PART), out->part_slot, &out->win.n_part, out->part_collid, ps, rg, max_keys) ||
+			!add_keys(in, list_nth(priv, PRIV_ORD), out->ord_slot, &out->win.n_ord, out->ord_collid, ps, false, max_keys))
+			return false;
+	}
 	ps_order(ints, out);
 	foreach_node(WindowFunc, wf, funcs)
 	{

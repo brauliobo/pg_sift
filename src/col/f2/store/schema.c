@@ -18,6 +18,7 @@
 #include "col/f2/store/schema.h"
 #include "col/pg.h"
 #include "col/skip/skip.h"
+#include "core/limits.h"
 
 bool
 sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale)
@@ -30,7 +31,7 @@ sift_f2_attr_num64(Form_pg_attribute att, uint8 *scale)
 		return false;
 	p = ((typmod - VARHDRSZ) >> 16) & 0xFFFF;
 	s = (((typmod - VARHDRSZ) & 0x7FF) ^ 1024) - 1024;
-	if (p > SIFT_COL_MAX_SCALE || s < 0 || s > p)
+	if (p > sift_limit(int_digits, SIFT_COL_MAX_SCALE) || s < 0 || s > p)
 		return false;
 	*scale = (uint8) s;
 	return true;

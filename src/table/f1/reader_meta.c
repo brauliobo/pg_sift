@@ -20,6 +20,7 @@
 #include "col/f1/pagg.h"
 #include "col/f1/src_wide.h"
 #include "col/f1/reader.h"
+#include "core/limits.h"
 #include "table/f1/table.h"
 #include "table/f1/reader.h"
 
@@ -167,7 +168,7 @@ sift_f1_tbl_stats(Relation rel, SiftSrcStats *st)
 	sift_tbl_path_stats(rel, tr, ls, wovf, wjnull);
 	sift_src_leaf_stats(cur->cols, cur->ncols - 1, ls, wovf, wjnull, st);
 	/* distinct values of a column: what ANALYZE of the table found (negative: a share of the rows), 0 until it has run */
-	for (int i = 0; i < SIFT_COLSRC_MAX_LEAVES && i < cur->ncols - 1; i++)
+	for (int i = 0; i < sift_limit(layout_leaves, SIFT_COLSRC_MAX_LEAVES) && i < cur->ncols - 1; i++)
 	{
 		HeapTuple	tp;
 

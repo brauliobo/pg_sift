@@ -31,6 +31,7 @@
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
 #include "col/api/rel.h"
+#include "core/limits.h"
 
 #define SIFT_SCOPE_DIM_JOIN_PLAN_ROWS 1024.0
 
@@ -80,7 +81,7 @@ sift_agg_scope_find_layout_dim(const ScopePlan *p, int col, int path, SiftScopeL
 bool
 sift_agg_scope_add_dim_filter(ScopePlan *p, ScopeDimFilter flt)
 {
-	if (p->spec.ndim_filters >= SCOPE_DIM_FILTERS_MAX)
+	if (p->spec.ndim_filters >= sift_limit(scope_dim_filters, SCOPE_DIM_FILTERS_MAX))
 		return false;
 	p->spec.dim_filters[p->spec.ndim_filters++] = flt;
 	p->spec.dim_mask |= UINT32_C(1) << flt.dim;
@@ -901,7 +902,9 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 	int			rtis[2 + SCOPE_DIM_JOINS_MAX];
 	int			nr = 0, r = -1;
 
-	if (list_length(root->join_info_list) > 1 + SCOPE_DIM_JOINS_MAX || nrels < 3 || nrels > 2 + SCOPE_DIM_JOINS_MAX)
+	const int	max_joins = (int) sift_limit(scope_dim_joins, SCOPE_DIM_JOINS_MAX);
+
+	if (list_length(root->join_info_list) > 1 + max_joins || nrels < 3 || nrels > 2 + max_joins)
 		return false;
 	while ((r = bms_next_member(rels, r)) >= 0)
 		rtis[nr++] = r;

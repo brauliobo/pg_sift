@@ -7,6 +7,7 @@
 #include "agg/par/tseries.h"
 #include "agg/par/tseries_run.h"
 #include "agg/datum.h"
+#include "core/limits.h"
 
 #define SCRATCH_BYTES	(2u << 20)
 
@@ -46,7 +47,7 @@ keys_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 {
 	SiftTsShape *sh = &t->sh;
 
-	if (sp->nkeys < 1 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS)
+	if (sp->nkeys < 1 || sp->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS))
 		return false;
 	sh->nk = sp->nkeys;
 	for (int i = 0; i < sp->nkeys; i++)
@@ -87,13 +88,13 @@ aggs_of(const SiftAggSpec *sp, const int *first, TsRun *t)
 			return false;
 		if (a->kind == SAGG_COUNT)
 		{
-			if (sh->ncount == SIFT_PAR_GROUP_MAX_SUM || (at = add_leaf(t, first, &a->arg)) < 0)
+			if (sh->ncount >= sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM) || (at = add_leaf(t, first, &a->arg)) < 0)
 				return false;
 			sh->count_at[sh->ncount++] = at;
 			continue;
 		}
 		if ((a->kind != SAGG_SUM && a->kind != SAGG_AVG) || (a->arg.typid != INT2OID && a->arg.typid != INT4OID) ||
-			sh->nsum == SIFT_PAR_GROUP_MAX_SUM || (at = add_leaf(t, first, &a->arg)) < 0)
+			sh->nsum >= sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM) || (at = add_leaf(t, first, &a->arg)) < 0)
 			return false;
 		sh->sum_at[sh->nsum++] = at;
 	}

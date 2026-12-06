@@ -454,7 +454,7 @@ typedef struct Arith
 static bool
 arith_token(Arith *a, uint8 tok)
 {
-	if (a->ntok == SIFT_ARITH_MAX_TOKENS)
+	if (a->ntok >= sift_limit(arith_tokens, SIFT_ARITH_MAX_TOKENS))
 		return false;
 	a->d->cval[a->ntok / 8] |= (int64) tok << (8 * (a->ntok % 8));
 	a->ntok++;
@@ -480,11 +480,11 @@ arith_col(Arith *a, const Expr *e)
 			break;
 	if (at == a->ncols)
 	{
-		if (a->ncols == SIFT_AGG_MAX_CASE + 1)
+		if (a->ncols >= sift_limit(agg_case_conds, SIFT_AGG_MAX_CASE) + 1)
 			return false;
 		*arith_slot(a, a->ncols++) = col;
 	}
-	return ++a->depth <= SIFT_ARITH_MAX_STACK && arith_token(a, (uint8) (SIFT_ARITH_COL + at)) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
+	return ++a->depth <= sift_limit(arith_stack, SIFT_ARITH_MAX_STACK) && arith_token(a, (uint8) (SIFT_ARITH_COL + at)) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
 }
 
 static bool
@@ -511,7 +511,7 @@ arith_walk(Arith *a, const Expr *e)
 
 		a->has_const = true;
 		memcpy(&a->d->aux, &v, sizeof(v));
-		return ++a->depth <= SIFT_ARITH_MAX_STACK && arith_token(a, SIFT_ARITH_CONST) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
+		return ++a->depth <= sift_limit(arith_stack, SIFT_ARITH_MAX_STACK) && arith_token(a, SIFT_ARITH_CONST) && (a->max_depth = Max(a->max_depth, a->depth)) > 0;
 	}
 	return exprType((const Node *) e) == FLOAT8OID && arith_col(a, e);
 }
@@ -570,6 +570,7 @@ case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 	const Const *els;
 	List	   *conds;
 	text	   *t;
+	int			max_conds = (int) sift_limit(agg_case_conds, SIFT_AGG_MAX_CASE);
 
 	if (c->arg != NULL || list_length(c->args) != 1 || c->defresult == NULL || !IsA(c->defresult, Const))
 		return false;
@@ -589,7 +590,7 @@ case_of(const SiftAggResolver *rs, const CaseExpr *c, SiftAggDerive *d)
 		const Const *k;
 		const char *fn;
 
-		if (!IsA(q, OpExpr) || list_length(op->args) != 2 || d->ncond == SIFT_AGG_MAX_CASE || !IsA(lsecond(op->args), Const))
+		if (!IsA(q, OpExpr) || list_length(op->args) != 2 || d->ncond >= max_conds || !IsA(lsecond(op->args), Const))
 			return false;
 		fn = get_func_name(get_opcode(op->opno));
 		k = lsecond(op->args);
@@ -792,7 +793,7 @@ sift_agg_topk_of(const Query *q)
 {
 	if (q->sortClause == NIL || q->hasWindowFuncs)
 		return 0;
-	const uint32 k = limit_plus_offset(q, SIFT_TOPK_MAX_K, false);
+	const uint32 k = limit_plus_offset(q, (uint32) sift_limit(agg_topk_k, SIFT_TOPK_MAX_K), false);
 
 	return k == 0 && sift_agg_rows_count_of(q) != NIL ? SIFT_AGG_PARAM_ROWS : k;
 }
@@ -841,7 +842,7 @@ sift_agg_limit_of(Query *q)
 	if (q->sortClause != NIL || q->hasWindowFuncs || q->groupClause == NIL || q->groupingSets != NIL || q->havingQual != NULL || q->hasDistinctOn || q->setOperations != NULL || q->rowMarks != NIL ||
 		agg_query_aggs_may_raise(q))
 		return 0;
-	return limit_plus_offset(q, SIFT_LOCK_MAX_K, false);
+	return limit_plus_offset(q, (uint32) sift_limit(agg_lock_k, SIFT_LOCK_MAX_K), false);
 }
 
 /* the expression a COLLATE clause sorts in another collation (the sort item keeps the clause's collation), or e itself */
@@ -857,7 +858,7 @@ collated(const Expr *e)
 static bool
 order_items(const Query *q, const List *clauses, const List *scan_tlist, SiftAggSpec *s)
 {
-	if (list_length(clauses) > SIFT_AGG_MAX_TOPK_ITEMS)
+	if (list_length(clauses) > sift_limit(agg_topk_items, SIFT_AGG_MAX_TOPK_ITEMS))
 		return false;
 	foreach_node(SortGroupClause, sgc, clauses)
 	{
@@ -919,8 +920,7 @@ sift_agg_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output
 	const uint32 k = sift_agg_topk_of(root->parse);
 	PathTarget *target = root->upper_targets[UPPERREL_ORDERED];
 
-	if (k == 0 || target == NULL || input_rel->reloptkind != RELOPT_UPPER_REL)
-		return;
+	if (k == 0 || target == NULL || input_rel->reloptkind != RELOPT_UPPER_REL) return;
 	foreach_ptr(Path, path, input_rel->pathlist)
 	{
 		Path	   *top = ordered_group_path(root, path, output_rel, target, k, root->parse->sortClause, root->sort_pathkeys, sift_agg_forced(0.0001 * path->rows));
@@ -956,8 +956,7 @@ constant_for(const RelOptInfo *rel, PathKey *pk, Index rti)
 static int
 ordered_prefix(PlannerInfo *root, const RelOptInfo *rel, Index rti, const List *pathkeys)
 {
-	int			n = 0,
-				own = 0;
+	int			n = 0, own = 0;
 
 	foreach_node(PathKey, pk, root->query_pathkeys)
 	{

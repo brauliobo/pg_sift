@@ -5,6 +5,7 @@
 #define SIFT_ENC_INT_H
 
 #include "col/f1/enc/enc.h"
+#include "core/limits.h"
 
 #define COLU_MAGIC		0x554C4F43	/* "COLU" */
 #define COLK_TABFIRST	(UINT32_C(1) << 24)	/* in the widths word of a COLK head: the chunk table follows the 24-byte head and the arrays of the directory follow the table (column format minor 34) */
@@ -53,7 +54,7 @@ inline_fits(const SiftColBatch *b, int id, uint32 len)
 
 		if (b->schema->cols[c].store == SIFT_COLS_VAR)
 			total += cv->n == 0 ? 0 : cv->voff[cv->n];
-		else if (b->dict[c] != NULL && (cv->str_long || c == id || b->dict[c]->nbytes > SIFT_COL_DICT_MAX_BYTES))
+		else if (b->dict[c] != NULL && (cv->str_long || c == id || b->dict[c]->nbytes > (uint64) sift_limit(dict_bytes, SIFT_COL_DICT_MAX_BYTES)))
 			total += cv->str_bytes;
 	}
 	return total <= cap;
@@ -63,7 +64,7 @@ static inline void
 str_record(SiftColBatch *b, int id, uint32 len)
 {
 	b->col[id].str_bytes += len;
-	if (len > SIFT_COL_DICT_MAX_ENTRY)
+	if (len > sift_limit(dict_entry, SIFT_COL_DICT_MAX_ENTRY))
 		b->col[id].str_long = true;
 }
 

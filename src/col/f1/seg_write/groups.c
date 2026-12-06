@@ -8,6 +8,7 @@
  */
 /* check-memory: allow-allocs a group holds at most SIFT_SUPER_KEY_ROWS rows of the leaves its cube reads */
 #include "core/host.h"
+#include "core/limits.h"
 #include "col/f1/seg_write/int.h"
 
 /*
@@ -36,7 +37,7 @@ kg_spec(SiftColSegWriter *w, KeyGroups *g)
 				seen[ru->meas[m]] = true;
 		}
 	g->spec.permille = SIFT_PAGG_KEYGROUP_PERMILLE;
-	g->spec.max_groups = SIFT_PAGG_CUBE_GROUPS;
+	g->spec.max_groups = (uint32) sift_limit(explicit_groups, SIFT_PAGG_CUBE_GROUPS);
 	g->spec.minmax_groups = SIFT_PAGG_KEYGROUP_MINMAX_GROUPS;
 	g->calspec = g->spec;
 	g->calspec.ndims = g->calspec.nrollups = 0;
@@ -342,7 +343,7 @@ segw_kg_add(SiftColSegWriter *w, const SiftCPaggCol *cols, uint32 nrows)
 	if ((g = w->kg) == NULL)
 		return;
 	one = z->nnull == 0 && z->min == z->max;
-	if (g->nunits > 0 && !(one && z->min == g->key && g->nunits < SIFT_SUPER_MAX_FAN && g->rows + nrows <= SIFT_SUPER_KEY_ROWS))
+	if (g->nunits > 0 && !(one && z->min == g->key && g->nunits < sift_limit(super_fan_max, SIFT_SUPER_MAX_FAN) && g->rows + nrows <= SIFT_SUPER_KEY_ROWS))
 		segw_kg_close(w);
 	if (!one)
 		return;

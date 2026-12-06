@@ -31,6 +31,7 @@
 #include "core/explain.h"
 #include "core/f1/store/store.h"
 #include "core/hash.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 /* The most rows a LIMIT $n [OFFSET $m] asks of a generic plan, evaluated now that the parameters are known */
@@ -39,6 +40,8 @@ limit_hint(SiftScanState *ss, List *limit)
 {
 	int64		k = 0;
 
+	const int64 limit_hint_max = sift_limit(cscan_limit_hint, LIMIT_HINT_MAX);
+
 	foreach_ptr(ExprState, e, limit)
 	{
 		bool		isnull;
@@ -46,7 +49,7 @@ limit_hint(SiftScanState *ss, List *limit)
 
 		if (isnull || n < 0)
 			return 0;
-		k = n >= LIMIT_HINT_MAX - k ? LIMIT_HINT_MAX : k + n;
+		k = n >= limit_hint_max - k ? limit_hint_max : k + n;
 	}
 	return k;
 }
@@ -129,9 +132,10 @@ read_semi(EState *estate, Relation dim, AttrNumber attno, List *quals, int64 **k
 	ExprContext *econtext = CreateExprContext(estate);
 	TupleTableSlot *slot = table_slot_create(dim, NULL);
 	TableScanDesc scan = sift_table_beginscan(dim, estate->es_snapshot, 0, NULL);
+	const int	max_set = (int) sift_limit(semi_set, SIFT_SEMI_MAX_SET);
 	int			nset = 0,
-				cap = 1024;
-	uint32		htcap = 2048,
+				cap = Min(1024, Max(max_set, 1));
+	uint32		htcap = (uint32) Max(cap * 2, 2048),
 				mask = htcap - 1;
 	int64	   *set = palloc(cap * sizeof(int64));
 	uint32	   *slots = palloc0(htcap * sizeof(uint32));
@@ -157,14 +161,14 @@ read_semi(EState *estate, Relation dim, AttrNumber attno, List *quals, int64 **k
 			h = (h + 1) & mask;
 		if (slots[h] != 0)
 			continue;
-		if (nset == SIFT_SEMI_MAX_SET)
+		if (nset >= max_set)
 		{
 			nset = SIFT_SEMI_OVER;
 			break;
 		}
 		if (nset == cap)
 		{
-			cap = Min(cap * 2, SIFT_SEMI_MAX_SET);
+			cap = Min(cap * 2, max_set);
 			set = repalloc(set, (Size) cap * sizeof(int64));
 			pfree(slots);
 			htcap = (uint32) cap * 2;

@@ -7,6 +7,7 @@
 #include "col/f2/del/delvec_delta.h"
 #include "core/f2/meta.h"
 #include "core/hash.h"
+#include "core/limits.h"
 
 #define PAY_LEAD	sizeof(uint64)
 
@@ -15,7 +16,7 @@ kind_of(const SiftDvGran *g)
 {
 	if (g->ndead == g->granule_rows)
 		return SIFT_DV_ALL_DEAD;
-	return g->ndead > SIFT_DV_ARRAY_MAX ? SIFT_DV_BITMAP : SIFT_DV_ARRAY16;
+	return g->ndead > sift_limit(dv_array_max, SIFT_DV_ARRAY_MAX) ? SIFT_DV_BITMAP : SIFT_DV_ARRAY16;
 }
 
 static void

@@ -174,7 +174,7 @@ sift_cpagg_cube(const SiftColSchema *s, const SiftCPaggSpec *spec, const SiftCPa
 	}
 	if (spec->ndims > 0)
 	{
-		cpagg_build_dims(s, spec, cols, nrows, Min(spec->max_groups, SIFT_PAGG_CUBE_GROUPS), cal_budget, db);
+		cpagg_build_dims(s, spec, cols, nrows, Min(spec->max_groups, (uint32) sift_limit(explicit_groups, SIFT_PAGG_CUBE_GROUPS)), cal_budget, db);
 		/* smallest dims first under the budget: the cheapest histograms answer the most questions per byte; sizes within an eighth of each other count as equal and keep the order of the spec, or dims of alike cardinality would be kept in other units each and none in all */
 		for (int round = 0; round < spec->ndims; round++)
 		{

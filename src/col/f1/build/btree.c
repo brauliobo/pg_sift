@@ -23,6 +23,7 @@
 #include "utils/snapmgr.h"
 #include "col/f1/build/int.h"
 #include "core/compat.h"
+#include "core/limits.h"
 
 #ifdef SIFT_TESTING
 int			sift_test_col_build_btree = 0;
@@ -214,7 +215,7 @@ unit_aim(const ColBuild *b)
 	uint32		aim = sift_colk_aim_rows(b->index);
 
 	if (aim == 0 && b->heap_pages > 0)
-		aim = (uint32) Min((double) b->total_rows / b->heap_pages * SIFT_SB_PAGES, (double) SIFT_COL_UNIT_MAX_ROWS);
+		aim = (uint32) Min((double) b->total_rows / b->heap_pages * SIFT_SB_PAGES, (double) sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS));
 	return aim;
 }
 

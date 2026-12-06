@@ -71,6 +71,7 @@
 #include "col/col.h"
 #include "table/dispatch.h"
 #include "core/catname.h"
+#include "core/limits.h"
 
 
 /* The attributes no row of the scan has NULL: the NOT NULL ones of the table, and the document whose array under a key the inner unnest of the statement takes apart (doc -> 'key'), an object in every row */
@@ -651,7 +652,7 @@ add_derive(AggPlan *p, const SiftAggDerive *d)
 	for (int i = 0; i < p->spec.nderive; i++)
 		if (memcmp(&p->spec.derive[i], d, sizeof(SiftAggDerive)) == 0)
 			return i + 1;
-	if (p->spec.nderive == SIFT_AGG_MAX_DERIVE)
+	if (p->spec.nderive >= sift_limit(agg_derived, SIFT_AGG_MAX_DERIVE))
 		return 0;
 	p->spec.derive[p->spec.nderive] = *d;
 	return ++p->spec.nderive;

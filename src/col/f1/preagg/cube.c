@@ -333,7 +333,7 @@ cpagg_build_dims(const SiftColSchema *s, const SiftCPaggSpec *spec, const SiftCP
 {
 	uint32		hsize = 16,
 				maxg = cubeg,
-				calg = spec->cal_groups ? spec->cal_groups : SIFT_PAGG_CAL_GROUPS;
+				calg = spec->cal_groups ? spec->cal_groups : (uint32) sift_limit(calendar_groups, SIFT_PAGG_CAL_GROUPS);
 	Size		left = cal_budget;
 	Scratch		sc;
 

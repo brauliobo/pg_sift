@@ -311,8 +311,8 @@ next_token(QParser *p)
 		lex_quoted(p, t, c, c == '/');
 		if (c == '/' && t->textlen == 0)
 			SYNTAX(t->loc, "empty regular expression");
-		if (c == '/' && t->textlen > SIFT_MAX_REGEX_BYTES)
-			LIMIT(t->loc, "regular expression longer than %d bytes", SIFT_MAX_REGEX_BYTES);
+		if (c == '/' && t->textlen > sift_limit(regex_bytes, SIFT_MAX_REGEX_BYTES))
+			LIMIT(t->loc, "regular expression longer than %d bytes", (int) sift_limit(regex_bytes, SIFT_MAX_REGEX_BYTES));
 	}
 	else if (c == '~')
 		SYNTAX(t->loc, "\"~\" must directly follow a word");
@@ -353,8 +353,8 @@ lex_boost(QParser *p)
 	if (ndig == 0 || p->pos - start > 64 || !ends_suffix(cur(p)))
 		SYNTAX(at, "boost must be a non-negative number");
 	f = strtof(pnstrdup(p->src + start, p->pos - start), NULL);
-	if (!(f <= SIFT_MAX_BOOST))
-		LIMIT(at, "boost must be between 0 and %g", SIFT_MAX_BOOST);
+	if (!(f <= (double) sift_limit(boost, SIFT_MAX_BOOST)))
+		LIMIT(at, "boost must be between 0 and %g", (double) sift_limit(boost, SIFT_MAX_BOOST));
 	return f;
 }
 
@@ -482,8 +482,8 @@ parse_primary(QParser *p, int depth)
 	{
 		case T_LBRACE:
 		case T_LPAREN:
-			if (depth >= SIFT_MAX_DEPTH)
-				LIMIT(open, "nesting deeper than %d", SIFT_MAX_DEPTH);
+			if (depth >= sift_limit(query_depth, SIFT_MAX_DEPTH))
+				LIMIT(open, "nesting deeper than %d", (int) sift_limit(query_depth, SIFT_MAX_DEPTH));
 			if (t->kind == T_LBRACE)
 			{
 				n = parse_braces(p, open);
@@ -518,8 +518,8 @@ parse_primary(QParser *p, int depth)
 		if (t->spaced)
 			SYNTAX(at, "\"^\" must directly follow a term or group");
 		b = (double) n->boost * lex_boost(p);
-		if (b > SIFT_MAX_BOOST)
-			LIMIT(at, "combined boost exceeds %g", SIFT_MAX_BOOST);
+		if (b > (double) sift_limit(boost, SIFT_MAX_BOOST))
+			LIMIT(at, "combined boost exceeds %g", (double) sift_limit(boost, SIFT_MAX_BOOST));
 		n->boost = (float4) b;
 		next_token(p);
 	}

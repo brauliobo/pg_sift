@@ -7,6 +7,7 @@
 #include "col/f1/maint/int.h"
 #include "col/f1/point.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/f1/dirpart.h"
@@ -493,7 +494,8 @@ pick_overlays(Relation index, const SiftMergePolicy *pol, const SiftDirSnapshot 
 static int
 maint_merge_fanin(int nparticipants)
 {
-	return (int) Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, 1) * 2 / 5 / MERGE_PER_INPUT_BYTES, 2), MERGE_MAX_FANIN);
+	return (int) Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nparticipants, 1) * 2 / 5 / MERGE_PER_INPUT_BYTES, 2),
+					 sift_limit(merge_fanin, MERGE_MAX_FANIN));
 }
 
 /* the processes that may share a merge: the leader and the workers the merge may ask for */

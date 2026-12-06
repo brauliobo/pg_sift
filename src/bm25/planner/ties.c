@@ -14,6 +14,7 @@
 #include "nodes/plannodes.h"
 
 #include "agg/hybrid/int.h"
+#include "core/limits.h"
 #include "core/sift.h"
 #include "bm25/planner/planner.h"
 #include "bm25/planner/int.h"
@@ -39,7 +40,7 @@ limit_rows(const Limit *limit, int64 *rows)
 		(offset != NULL && (!IsA(offset, Const) || offset->constisnull)))
 		return false;
 	return !pg_add_s64_overflow(DatumGetInt64(count->constvalue), offset ? DatumGetInt64(offset->constvalue) : 0, rows) &&
-		*rows > 0 && *rows <= LIMIT_HINT_MAX;
+		*rows > 0 && *rows <= sift_limit(cscan_limit_hint, LIMIT_HINT_MAX);
 }
 
 static void

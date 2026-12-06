@@ -282,7 +282,7 @@ static int64
 kind_backoff_ms(const SiftMetaPageData *meta, bool p0_drain)
 {
 	uint32		failures = meta->flags & SIFT_META_FAILURES_MASK;
-	int64		cap = p0_drain ? SIFT_MAINT_L0_BACKOFF_MAX_MS : BACKOFF_MAX_MS;
+	int64		cap = p0_drain ? SIFT_MAINT_L0_BACKOFF_MAX_MS : sift_limit(maint_backoff_ms, BACKOFF_MAX_MS);
 
 	return Min((int64) sift_maintenance_naptime << Min(failures, 20), cap);
 }

@@ -18,6 +18,7 @@
 #include "agg/engine.h"
 #include "agg/argext/argext.h"
 #include "agg/datum.h"
+#include "core/limits.h"
 
 
 /* sum and avg of a float: PostgreSQL's float8 sum raises the overflow of finite numbers, and the bins of a group hold at most SIFT_AGG_FSUM_MAX_ROWS; the sum of avg starts from +0.0 (float8_accum) */
@@ -27,11 +28,13 @@ sum_f64_datum(const SiftAggCall *a, const AggAcc *acc, bool *isnull)
 	const int64 n = sift_agg_exact_float ? acc->n : fsum_count(acc);
 	const double sum = sift_agg_exact_float ? acc_f64(acc) : fsum_value(acc);
 
+	const int64 fsum_max = sift_limit(float_sum_rows, SIFT_AGG_FSUM_MAX_ROWS);
+
 	*isnull = n == 0;
 	if (n == 0)
 		return (Datum) 0;
-	if ((uint64) n >= SIFT_AGG_FSUM_MAX_ROWS && !sift_agg_exact_float)
-		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("float8 sum over more than %lld rows", (long long) SIFT_AGG_FSUM_MAX_ROWS)));
+	if ((uint64) n >= (uint64) fsum_max && !sift_agg_exact_float)
+		ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("float8 sum over more than %lld rows", (long long) fsum_max)));
 	if (sift_agg_kind_base(a->kind) == SAGG_SUM && a->arg.typid == FLOAT4OID)
 		return DirectFunctionCall1(dtof, Float8GetDatum(sum));
 	return Float8GetDatum(sift_agg_kind_base(a->kind) == SAGG_SUM ? sum : (sum + 0.0) / (double) n);

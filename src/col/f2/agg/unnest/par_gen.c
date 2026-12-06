@@ -13,6 +13,7 @@
 #include "agg/star/dense.h"
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/unnest/par_int.h"
+#include "core/limits.h"
 #include "core/popcount.h"
 
 static inline bool
@@ -89,7 +90,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 	x = u->x;
 	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 ||
 		sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL || OidIsValid(sp->text_indexoid) ||
-		sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > SIFT_PAR_GROUP_MAX_KEYS ||
+		sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) ||
 		x->series.lo > 0 || x->elem.semi || x->resid != NIL || x->jexpr != NIL || x->ndims > SIFT_STAR_MAX_DIMS ||
 		p->rows != NULL || u->ncols > SIFT_UN_COLS_MAX)
 		return false;
@@ -147,57 +148,61 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 		else if (!src_type_int_class(c->typid))
 			return false;
 	}
-	for (int j = 0; j < sp->naggs; j++)
 	{
-		const SiftAggCall *a = &sp->agg[j];
-		UnParAgg   *pa = &plan->agg[j];
+		const int	max_sums = (int) sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM);
 
-		sh->n_slot[j] = sh->v_slot[j] = -1;
-		if (a->fclause != 0 || a->nxcols != 0)
-			return false;
-		pa->kind = a->kind;
-		pa->n_slot = pa->v_slot = -1;
-		if (a->kind == SAGG_COUNT_STAR)
-			continue;
-		if (!slot_to_src(u, p->arg_slot[j], a->arg.typid, &pa->src))
-			return false;
-		if (a->kind == SAGG_COUNT)
+		for (int j = 0; j < sp->naggs; j++)
 		{
-			if (sh->nsum + 1 > SIFT_PAR_GROUP_MAX_SUM)
+			const SiftAggCall *a = &sp->agg[j];
+			UnParAgg   *pa = &plan->agg[j];
+
+			sh->n_slot[j] = sh->v_slot[j] = -1;
+			if (a->fclause != 0 || a->nxcols != 0)
 				return false;
-			pa->n_slot = sh->n_slot[j] = sh->nsum++;
-			continue;
-		}
-		if (a->kind != SAGG_SUM && a->kind != SAGG_AVG)
-			return false;
-		if (a->arg.typid == FLOAT8OID)
-		{
-			if (sift_agg_exact_float || sh->nsum + 4 > SIFT_PAR_GROUP_MAX_SUM)
+			pa->kind = a->kind;
+			pa->n_slot = pa->v_slot = -1;
+			if (a->kind == SAGG_COUNT_STAR)
+				continue;
+			if (!slot_to_src(u, p->arg_slot[j], a->arg.typid, &pa->src))
 				return false;
-			pa->is_float = true;
-			pa->v_slot = sh->v_slot[j] = sh->nsum;
-			sh->gs.float_sums |= (uint16) (1u << sh->nsum);
-			sh->nsum += 4;
-		}
-		else if (a->arg.typid == INT8OID)
-		{
-			if (sh->nsum + 3 > SIFT_PAR_GROUP_MAX_SUM)
+			if (a->kind == SAGG_COUNT)
+			{
+				if (sh->nsum + 1 > max_sums)
+					return false;
+				pa->n_slot = sh->n_slot[j] = sh->nsum++;
+				continue;
+			}
+			if (a->kind != SAGG_SUM && a->kind != SAGG_AVG)
 				return false;
-			pa->is_wide = true;
-			pa->n_slot = sh->n_slot[j] = sh->nsum++;
-			pa->v_slot = sh->v_slot[j] = sh->nsum;
-			sh->gs.wide_sums |= (uint16) (1u << sh->nsum);
-			sh->nsum += 2;
-		}
-		else if (a->arg.typid == INT2OID || a->arg.typid == INT4OID)
-		{
-			if (sh->nsum + 2 > SIFT_PAR_GROUP_MAX_SUM)
+			if (a->arg.typid == FLOAT8OID)
+			{
+				if (sift_agg_exact_float || sh->nsum + 4 > max_sums)
+					return false;
+				pa->is_float = true;
+				pa->v_slot = sh->v_slot[j] = sh->nsum;
+				sh->gs.float_sums |= (uint16) (1u << sh->nsum);
+				sh->nsum += 4;
+			}
+			else if (a->arg.typid == INT8OID)
+			{
+				if (sh->nsum + 3 > max_sums)
+					return false;
+				pa->is_wide = true;
+				pa->n_slot = sh->n_slot[j] = sh->nsum++;
+				pa->v_slot = sh->v_slot[j] = sh->nsum;
+				sh->gs.wide_sums |= (uint16) (1u << sh->nsum);
+				sh->nsum += 2;
+			}
+			else if (a->arg.typid == INT2OID || a->arg.typid == INT4OID)
+			{
+				if (sh->nsum + 2 > max_sums)
+					return false;
+				pa->n_slot = sh->n_slot[j] = sh->nsum++;
+				pa->v_slot = sh->v_slot[j] = sh->nsum++;
+			}
+			else
 				return false;
-			pa->n_slot = sh->n_slot[j] = sh->nsum++;
-			pa->v_slot = sh->v_slot[j] = sh->nsum++;
 		}
-		else
-			return false;
 	}
 	sh->gs.nk = Max(sp->nkeys, 1);
 	sh->gs.nsum = sh->nsum;

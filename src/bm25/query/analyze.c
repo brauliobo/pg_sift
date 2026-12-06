@@ -306,7 +306,7 @@ merge_dup(SiftQNode *prev, const SiftQNode *c, bool neg)
 		return false;
 	if (neg || prev->kind == SQ_NOT)
 		return true;
-	if (prev->nchild > 0 || sum > SIFT_MAX_BOOST)
+	if (prev->nchild > 0 || sum > (double) sift_limit(boost, SIFT_MAX_BOOST))
 		return false;
 	prev->boost = (float4) sum;
 	return true;
@@ -477,8 +477,8 @@ analyze_node(const SiftQNode *raw, SiftAnalyzer *a, double boost, bool neg, cons
 
 	check_stack_depth();
 	boost *= neg ? 1.0 : raw->boost;
-	if (boost > SIFT_MAX_BOOST)
-		LIMIT(raw->loc, "combined boost exceeds %g", SIFT_MAX_BOOST);
+	if (boost > (double) sift_limit(boost, SIFT_MAX_BOOST))
+		LIMIT(raw->loc, "combined boost exceeds %g", (double) sift_limit(boost, SIFT_MAX_BOOST));
 	b = neg ? 1.0f : (float4) boost;
 	if (raw->kind != SQ_NOT && raw->kind != SQ_AND && raw->kind != SQ_OR &&
 		(raw->fieldname || field) && sift_analyzer_nfields(a) == 0)
@@ -613,8 +613,8 @@ weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights
 		SiftQNode  *c = nf > 1 ? palloc(sizeof(SiftQNode)) : n;
 		double		boost = n->boost * weights[i];
 
-		if (boost > SIFT_MAX_BOOST)
-			LIMIT(n->loc, "boost over %g", SIFT_MAX_BOOST);
+		if (boost > (double) sift_limit(boost, SIFT_MAX_BOOST))
+			LIMIT(n->loc, "boost over %g", (double) sift_limit(boost, SIFT_MAX_BOOST));
 		*c = *n;
 		c->fieldname = (char *) names[i];
 		c->field = 1;

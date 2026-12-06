@@ -8,6 +8,7 @@
 #include "agg/kern/int.h"
 #include "agg/par/winpart.h"
 #include "agg/win/x_var.h"
+#include "core/limits.h"
 
 typedef unsigned __int128 u128;
 
@@ -33,7 +34,7 @@ sift_par_win_func_ok(const SiftWinFuncSpec *fn)
 			return true;
 		case SWIN_LAG:
 		case SWIN_LEAD:
-			return fn->offset <= SIFT_WIN_MAX_OFFSET && (flt || fn->arg_type == SVEC_I32 || fn->arg_type == SVEC_I64);
+			return fn->offset <= (uint32) sift_limit(win_offset, SIFT_WIN_MAX_OFFSET) && (flt || fn->arg_type == SVEC_I32 || fn->arg_type == SVEC_I64);
 		default:
 			return flt || fn->arg_type == SVEC_I32 || fn->arg_type == SVEC_I64;
 	}

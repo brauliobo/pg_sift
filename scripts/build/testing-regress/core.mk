@@ -11,6 +11,7 @@ TESTING_REGRESS += core/extlock_errors
 TESTING_REGRESS += core/f1/r10_dirchain_corrupt_and_leaks
 TESTING_REGRESS += core/f2/r10_manifest_error_unwind
 TESTING_REGRESS += core/leak_planted
+TESTING_REGRESS += core/limits_bm25_boundary
 TESTING_REGRESS += core/limits_registry
 TESTING_REGRESS += core/maint_covered_fastpath
 TESTING_REGRESS += core/par/barrier

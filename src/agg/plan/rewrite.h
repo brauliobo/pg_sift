@@ -13,6 +13,7 @@
 #include "nodes/pathnodes.h"
 
 #include "agg/engine.h"
+#include "core/limits.h"
 
 typedef struct SiftAggResolver
 {

@@ -480,7 +480,7 @@ leaf_fits(SiftColBatch *b, int id, const char *s, uint32 len)
 	int64		budget = sift_limit(unit_bytes, SIFT_COL_UNIT_MAX_BYTES);
 	uint64		used = b->dict[id] ? b->dict[id]->nbytes : v->n == 0 ? 0 : v->voff[v->n];
 	bool		in_dict = b->dict[id] && (s == NULL || sift_cdict_find(b->dict[id], s, len) >= 0);
-	bool		be_inline = !b->dict[id] || v->str_long || len > SIFT_COL_DICT_MAX_ENTRY || (!in_dict && used + len > SIFT_COL_DICT_MAX_BYTES);
+	bool		be_inline = !b->dict[id] || v->str_long || len > sift_limit(dict_entry, SIFT_COL_DICT_MAX_ENTRY) || (!in_dict && used + len > (uint64) sift_limit(dict_bytes, SIFT_COL_DICT_MAX_BYTES));
 
 	if ((in_dict || used + len <= (uint64) budget) && (!be_inline || inline_fits(b, id, len)))
 		return true;

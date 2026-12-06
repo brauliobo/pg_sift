@@ -16,6 +16,7 @@
 #include "agg/engine.h"
 #include "agg/plan/shape.h"
 #include "agg/win/x_glue.h"
+#include "core/limits.h"
 
 static const struct
 {
@@ -180,7 +181,7 @@ cell_func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, Sift
 	fs->scale = in->col[slot].scale;
 	if (fs->kind == SWX_FIRST_VALUE)
 		return true;
-	if (list_length(wf->args) >= 2 && (!const_int4(lsecond(wf->args), &offset) || offset < 0 || offset > SIFT_WINX_MAX_OFFSET))
+	if (list_length(wf->args) >= 2 && (!const_int4(lsecond(wf->args), &offset) || offset < 0 || offset > sift_limit(winx_offset, SIFT_WINX_MAX_OFFSET)))
 		return false;
 	fs->offset = (uint32) offset;
 	return list_length(wf->args) < 3 || default_of(lthird(wf->args), w->arg_typid[f], fs->scale, fs);
@@ -229,7 +230,11 @@ func_of(SiftAggInput *in, const WindowFunc *wf, SiftAggWinx *w, int f, SiftWinSh
 	else if (wf->args != NIL)
 		return false;
 	if (shape->has_filter)
+	{
+		if (w->nfilters >= sift_limit(winx_filters, SIFT_WINX_MAX_FILTERS))
+			return false;
 		fs->filter = w->nfilters++;
+	}
 	w->res_typid[f] = result_type(kind, w->arg_typid[f]);
 	return wf->wintype == w->res_typid[f];
 }
@@ -255,7 +260,7 @@ sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx 
 	int			f = 0;
 
 	*out = (SiftAggWinx) {0};
-	if (s.nfuncs > SIFT_WINX_MAX_FUNCS)
+	if (s.nfuncs > sift_limit(winx_funcs, SIFT_WINX_MAX_FUNCS))
 		return false;
 	out->spec.nfuncs = s.nfuncs;
 	out->spec.range_frame = range;

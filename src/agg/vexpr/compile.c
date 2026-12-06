@@ -5,6 +5,7 @@
 
 #include "agg/vexpr/vexpr.h"
 #include "agg/vexpr/cal.h"
+#include "core/limits.h"
 
 #define MAX_DEPTH		64
 #define LIM_NUM64		9.2e18
@@ -75,7 +76,7 @@ arity_ok(const SiftVexprNode *n)
 			max = SIFT_VEXPR_MAX_ARGS;
 			break;
 		case SVX_CASE:
-			if (n->aux < 1 || n->aux > SIFT_VEXPR_MAX_ARGS / 2)
+			if (n->aux < 1 || n->aux > sift_limit(vexpr_args, SIFT_VEXPR_MAX_ARGS) / 2)
 				return false;
 			min = max = 2 * n->aux + n->flag;
 			break;
@@ -304,7 +305,7 @@ ti_of(const SiftVexprNode *n, int depth, TI *t)
 static int
 emit(Comp *c, SiftVecOp op)
 {
-	if (c->p->n_ops >= SIFT_VEXPR_MAX_OPS)
+	if (c->p->n_ops >= sift_limit(vexpr_ops, SIFT_VEXPR_MAX_OPS))
 	{
 		c->fail = true;
 		return 0;
@@ -318,7 +319,7 @@ emit(Comp *c, SiftVecOp op)
 static int
 reg_alloc(Comp *c)
 {
-	if (c->nregs >= SIFT_VEXPR_MAX_REGS)
+	if (c->nregs >= sift_limit(vexpr_regs, SIFT_VEXPR_MAX_REGS))
 	{
 		c->fail = true;
 		return SIFT_VEXPR_MAX_REGS - 1;
@@ -338,7 +339,7 @@ comp_fail(Comp *c, int reg)
 static int
 mask_alloc(Comp *c)
 {
-	if (c->nmasks >= SIFT_VEXPR_MAX_MASKS)
+	if (c->nmasks >= sift_limit(vexpr_masks, SIFT_VEXPR_MAX_MASKS))
 	{
 		c->fail = true;
 		return SIFT_VEXPR_MAX_MASKS - 1;

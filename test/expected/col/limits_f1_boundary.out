@@ -1,0 +1,142 @@
+-- Boundary tests for Format 1 sift_col limits (preagg, shred, dict, sets, layout, gord, stats)
+CREATE EXTENSION pg_sift_test;
+SET client_min_messages = warning;
+\set VERBOSITY terse
+-- Format 2 f2_leaves boundary (at_limit vs over_limit)
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_leaves=4';
+CREATE TABLE col_f2_leaf_tbl (a int, b int, c int, d int, e int);
+CREATE INDEX col_f2_leaf_ok ON col_f2_leaf_tbl USING sift_col (a, b, c, d);
+CREATE INDEX col_f2_leaf_bad ON col_f2_leaf_tbl USING sift_col (a, b, c, d, e);
+ERROR:  a sift_col index holds at most 4 columns
+DROP TABLE col_f2_leaf_tbl;
+RESET sift.test_limits;
+-- Format 1 option, schema, preagg, set, shred, dict boundaries
+SET sift.test_create_format1 = on;
+SET max_parallel_maintenance_workers = 0;
+-- cube_dims, cube_measures, super_fan_max, int_digits, wide_digits
+SET sift.test_limits = 'cube_dims=2,cube_measures=1,super_fan_max=4';
+CREATE TABLE col_pagg_opts (d1 int, d2 int, d3 int, m1 int, m2 int);
+INSERT INTO col_pagg_opts SELECT i % 3, i % 4, i % 5, i, i * 2 FROM generate_series(1, 20) i;
+CREATE INDEX col_pagg_ok ON col_pagg_opts USING sift_col (d1, d2, d3, m1, m2)
+	WITH (preagg = 'cube(d1: m1; d2)', superunit = 4);
+CREATE INDEX col_pagg_bad_dims ON col_pagg_opts USING sift_col (d1, d2, d3, m1, m2)
+	WITH (preagg = 'cube(d1: m1; d2; d3)', superunit = 0);
+ERROR:  invalid preagg option "cube(d1: m1; d2; d3)": a cube holds at most 2 dimensions
+CREATE INDEX col_pagg_bad_meas ON col_pagg_opts USING sift_col (d1, d2, d3, m1, m2)
+	WITH (preagg = 'cube(d1: m1, m2)', superunit = 0);
+ERROR:  invalid preagg option "cube(d1: m1, m2)": a cube dimension holds at most 1 measures
+CREATE INDEX col_pagg_bad_super ON col_pagg_opts USING sift_col (d1, d2, d3, m1, m2)
+	WITH (superunit = 5);
+ERROR:  superunit must be 0 or between 2 and 4
+DROP INDEX col_pagg_ok;
+RESET sift.test_limits;
+-- cube_groups, calendar_groups, explicit_groups, rollup_tuples, set_keys_max, presence_pct, lst_share_div
+SET sift.test_limits = 'cube_groups=3,calendar_groups=3,explicit_groups=3,rollup_tuples=3,set_keys_max=3,presence_pct=1,lst_share_div=2,int_digits=4,unit_rows=10';
+CREATE TABLE col_f1_vals (id int, grp int, dt date, amt numeric(5,2), sm numeric(4,2), tag text);
+INSERT INTO col_f1_vals
+SELECT i, i % 5, date '2025-01-01' + (i % 5), (i % 100)::numeric / 10, (i % 10)::numeric / 10, 't' || (i % 5)
+FROM generate_series(1, 40) i;
+CREATE INDEX col_f1_vals_idx ON col_f1_vals USING sift_col (id, grp, dt, amt, sm, tag)
+	WITH (preagg = 'cube(grp: sm)', rollup_columns = 'grp, dt: sm', key_columns = 'grp, tag');
+ANALYZE col_f1_vals;
+SELECT grp, count(*), sum(amt), sum(sm) FROM col_f1_vals GROUP BY grp ORDER BY grp;
+ grp | count |  sum  | sum  
+-----+-------+-------+------
+   0 |     8 | 18.00 | 2.00
+   1 |     8 | 14.80 | 2.80
+   2 |     8 | 15.60 | 3.60
+   3 |     8 | 16.40 | 4.40
+   4 |     8 | 17.20 | 5.20
+(5 rows)
+
+SET sift.enable_agg = off;
+SELECT grp, count(*), sum(amt), sum(sm) FROM col_f1_vals GROUP BY grp ORDER BY grp;
+ grp | count |  sum  | sum  
+-----+-------+-------+------
+   0 |     8 | 18.00 | 2.00
+   1 |     8 | 14.80 | 2.80
+   2 |     8 | 15.60 | 3.60
+   3 |     8 | 16.40 | 4.40
+   4 |     8 | 17.20 | 5.20
+(5 rows)
+
+RESET sift.enable_agg;
+SELECT count(DISTINCT grp) FROM col_f1_vals;
+ count 
+-------
+     5
+(1 row)
+
+DROP TABLE col_f1_vals, col_pagg_opts;
+RESET sift.test_limits;
+-- shred_spec_bytes, shred_leaves, shred_groups, shred_steps, shred_text, key_store_codes
+CREATE TABLE col_shred_lim (id int, doc jsonb);
+INSERT INTO col_shred_lim VALUES
+	(1, '{"a":{"b":"short"},"arr":[{"k":"12345678"}]}'),
+	(2, '{"a":{"b":"longervalue"},"arr":[{"k":"1234567890"}]}');
+SET sift.test_limits = 'shred_leaves=2,shred_groups=2,shred_steps=4,shred_spec_bytes=80,shred_text=8';
+CREATE INDEX col_shred_ok ON col_shred_lim USING sift_col (id, doc)
+	WITH (paths = 'doc.a.b text, doc.arr[].k text');
+CREATE INDEX col_shred_bad_leaves ON col_shred_lim USING sift_col (id, doc)
+	WITH (paths = 'doc.a.b text, doc.arr[].k text, doc.c int');
+ERROR:  sift shred paths: more than 2 columns at position 37
+CREATE INDEX col_shred_bad_groups ON col_shred_lim USING sift_col (id, doc)
+	WITH (paths = 'doc.arr[].k text, doc.other[].v int');
+ERROR:  sift shred paths: more than 1 arrays and wildcards at position 23
+CREATE INDEX col_shred_bad_steps ON col_shred_lim USING sift_col (id, doc)
+	WITH (paths = 'doc.a.b.c.d text');
+ERROR:  sift shred paths: a path has at most 4 steps at position 11
+CREATE INDEX col_shred_bad_bytes ON col_shred_lim USING sift_col (id, doc)
+	WITH (paths = 'doc.a.b text, doc.very_long_field_name_exceeding_spec_bytes_limit_exceeded_now text');
+ERROR:  sift shred paths: the spec has more than 80 bytes
+SELECT count(*), min(doc->'a'->>'b') FROM col_shred_lim WHERE (doc->'a'->>'b') IS NOT NULL;
+ count |     min     
+-------+-------------
+     2 | longervalue
+(1 row)
+
+DROP INDEX col_shred_ok;
+RESET sift.test_limits;
+DROP TABLE col_shred_lim;
+-- gord_pos_gap, gord_mem_rows, layout_leaves
+SET sift.test_limits = 'gord_pos_gap=2,gord_mem_rows=5,layout_leaves=2';
+CREATE TABLE col_gord_lim (a int, b int, c int);
+INSERT INTO col_gord_lim SELECT i, i % 3, i * 10 FROM generate_series(1, 20) i;
+CREATE INDEX col_gord_lim_idx ON col_gord_lim USING sift_col (a, b, c) WITH (key_order = 'b, a');
+SELECT a FROM col_gord_lim WHERE b = 1 ORDER BY a LIMIT 4;
+ a  
+----
+  1
+  4
+  7
+ 10
+(4 rows)
+
+SELECT a, c FROM col_gord_lim ORDER BY a LIMIT 4;
+ a | c  
+---+----
+ 1 | 10
+ 2 | 20
+ 3 | 30
+ 4 | 40
+(4 rows)
+
+RESET sift.test_limits;
+DROP TABLE col_gord_lim;
+-- par_build_workers, merge_fanin, arena_slots, key_store_codes (at_limit passes, over_limit errors)
+SET sift.test_limits = 'par_build_workers=1,merge_fanin=2,arena_slots=1,key_store_codes=3';
+CREATE TABLE col_ks_lim (id int, s text);
+INSERT INTO col_ks_lim SELECT i, 'k' || (i % 3) FROM generate_series(1, 10) i;
+CREATE INDEX col_ks_idx ON col_ks_lim USING sift_col (id, s) WITH (key_order = 'id');
+INSERT INTO col_ks_lim VALUES (11, 'k0');
+SELECT count(*) FROM col_ks_lim WHERE s = 'k1';
+ count 
+-------
+     4
+(1 row)
+
+RESET sift.test_limits;
+DROP TABLE col_ks_lim;
+RESET sift.test_create_format1;
+DROP EXTENSION pg_sift_test;

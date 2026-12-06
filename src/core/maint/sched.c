@@ -52,7 +52,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 	sift_shm_lock_init(&m->lock, tranche_id);
 	pg_atomic_init_u32(&m->seq, 0);
 	pg_atomic_init_u32(&m->active_workers, 0);
-	pg_atomic_init_u32(&m->max_workers, Min(max_workers, SIFT_MAINT_MAX_WORKERS));
+	pg_atomic_init_u32(&m->max_workers, Min(max_workers, (uint32) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)));
 	pg_atomic_init_u32(&m->launcher, 0);
 	pg_atomic_init_u64(&m->fg_write_ops, 0);
 	pg_atomic_init_u64(&m->fg_read_ops, 0);
@@ -75,7 +75,7 @@ sift_maint_shmem_init(SiftMaintShmem *m, int tranche_id, uint32 max_workers, uin
 void
 sift_maint_set_limits(SiftMaintShmem *m, uint32 max_workers, uint32 naptime_ms)
 {
-	pg_atomic_write_u32(&m->max_workers, Min(max_workers, SIFT_MAINT_MAX_WORKERS));
+	pg_atomic_write_u32(&m->max_workers, Min(max_workers, (uint32) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS)));
 	m->naptime_ms = naptime_ms;
 }
 

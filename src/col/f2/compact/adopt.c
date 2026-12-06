@@ -10,6 +10,7 @@
 #include "col/f2/compact/adopt.h"
 #include "col/f2/del/delete.h"
 #include "col/f2/del/delvec_delta.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 #ifdef SIFT_TESTING
@@ -68,10 +69,12 @@ sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more)
 {
 	Size		bytes;
 
+	const int	max_adopt = (int) sift_limit(compact_adopt_max, SIFT_COMPACT_ADOPT_MAX);
+
 	if (more == 0)
 		return;
-	if (more > SIFT_COMPACT_ADOPT_MAX - del->n)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a compaction adopts at most %d deletes that reached its inputs", SIFT_COMPACT_ADOPT_MAX),
+	if (more > max_adopt - del->n)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a compaction adopts at most %d deletes that reached its inputs", max_adopt),
 						errhint("Run VACUUM again once the deletes settle.")));
 	bytes = ((Size) del->n + more) * sizeof(SiftPendDelRec);
 	del->recs = del->recs ? repalloc_extended(del->recs, bytes, MCXT_ALLOC_HUGE) : palloc_extended(bytes, MCXT_ALLOC_HUGE);

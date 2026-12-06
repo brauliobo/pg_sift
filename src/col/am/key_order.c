@@ -5,6 +5,7 @@
 
 #include "col/am.h"
 #include "col/api/ident.h"
+#include "core/limits.h"
 #include "core/range.h"
 
 #define SYNTAX "a list of column names, each with an optional ASC or DESC and NULLS FIRST or NULLS LAST ('group, key' for two)"
@@ -74,6 +75,8 @@ sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n, bool tab
 {
 	const char *p = text;
 
+	const int	max_cols = (int) sift_limit(key_order_cols, SIFT_KEY_ORDER_MAX);
+
 	*n = 0;
 	for (;;)
 	{
@@ -82,12 +85,12 @@ sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n, bool tab
 
 		for (; *p != '\0' && (quoted || *p != ','); p++)
 			quoted ^= *p == '"';
-		if (*n == SIFT_KEY_ORDER_MAX && table)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order names more than %d columns", SIFT_KEY_ORDER_MAX),
-							errhint("Name at most %d columns in key_order.", SIFT_KEY_ORDER_MAX)));
-		if (*n == SIFT_KEY_ORDER_MAX)
-			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order lists more than %d columns", SIFT_KEY_ORDER_MAX),
-							errdetail("SIFT_KEY_ORDER_MAX is %d.", SIFT_KEY_ORDER_MAX)));
+		if (*n >= max_cols && table)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order names more than %d columns", max_cols),
+							errhint("Name at most %d columns in key_order.", max_cols)));
+		if (*n >= max_cols)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("key_order lists more than %d columns", max_cols),
+							errdetail("SIFT_KEY_ORDER_MAX is %d.", max_cols)));
 		if (!item_parse(start, p, &items[*n], table))
 			return SYNTAX;
 		(*n)++;

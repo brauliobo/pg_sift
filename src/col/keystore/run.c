@@ -761,9 +761,9 @@ append_missing(SiftKeyStore *ks, SiftCDict *batch, const SiftCcPolicy *pol, uint
 		if (map[i] != PG_UINT32_MAX)
 			continue;
 		s = sift_cdict_str(batch, i, &len);
-		if (len > SIFT_COL_DICT_MAX_ENTRY)
+		if (len > sift_limit(dict_entry, SIFT_COL_DICT_MAX_ENTRY))
 			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
-							errmsg("a scope key of %u bytes is longer than the %d bytes a scope key store holds", len, SIFT_COL_DICT_MAX_ENTRY),
+							errmsg("a scope key of %u bytes is longer than the %d bytes a scope key store holds", len, (int) sift_limit(dict_entry, SIFT_COL_DICT_MAX_ENTRY)),
 							errhint("Use a shorter key, or a key column of an integer type.")));
 		map[i] = lo + sift_cdict_intern(fresh, s, len);
 	}

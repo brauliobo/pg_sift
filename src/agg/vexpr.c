@@ -24,6 +24,7 @@
 #include "core/limits.h"
 #include "core/zoneoff.h"
 #include "core/memtrack.h"
+#include "core/limits.h"
 #include "core/store/ops.h"
 
 bool
@@ -238,7 +239,7 @@ node_args(Comp *c, SiftVexprKind kind, SiftVecType type, int nargs, SiftVexprNod
 {
 	SiftVexprNode *n;
 
-	if (nargs > SIFT_VEXPR_MAX_ARGS)
+	if (nargs > sift_limit(vexpr_args, SIFT_VEXPR_MAX_ARGS))
 		return NULL;
 	n = node_new(c, kind, type);
 	for (int i = 0; i < nargs; i++)
@@ -616,7 +617,7 @@ case_node(Comp *c, const CaseExpr *ce)
 	SiftVexprNode *arg = ce->arg == NULL ? NULL : conv(c, (Node *) ce->arg);
 	SiftVexprNode *outer = c->case_arg;
 
-	if ((ce->arg != NULL && arg == NULL) || 2 * list_length(ce->args) + 1 > SIFT_VEXPR_MAX_ARGS)
+	if ((ce->arg != NULL && arg == NULL) || 2 * list_length(ce->args) + 1 > sift_limit(vexpr_args, SIFT_VEXPR_MAX_ARGS))
 		return NULL;
 	foreach_node(CaseWhen, w, ce->args)
 	{
@@ -647,7 +648,7 @@ coalesce_node(Comp *c, const CoalesceExpr *ce)
 	SiftVexprNode *args[SIFT_VEXPR_MAX_ARGS];
 	int			n = 0;
 
-	if (list_length(ce->args) < 2 || list_length(ce->args) > SIFT_VEXPR_MAX_ARGS)
+	if (list_length(ce->args) < 2 || list_length(ce->args) > sift_limit(vexpr_args, SIFT_VEXPR_MAX_ARGS))
 		return NULL;
 	foreach_ptr(Node, arg, ce->args)
 		args[n++] = conv(c, arg);

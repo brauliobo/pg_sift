@@ -52,7 +52,7 @@ unit_emit(SiftColBatch *dst, SiftCDict *const *dicts, UnitLeaf *lf, int col, uin
 		if (key < 0 || key >= dicts[col]->n)
 			SIFT_DAMAGE_DATA(NULL, errmsg("invalid column unit: dictionary code %lld is outside the dictionary of %u values", (long long) key, dicts[col]->n));
 		to = &lf->remap[key];
-		if (*to != PG_UINT32_MAX && (dst->col[col].str_long || dst->dict[col]->nbytes > SIFT_COL_DICT_MAX_BYTES) &&
+		if (*to != PG_UINT32_MAX && (dst->col[col].str_long || dst->dict[col]->nbytes > (uint64) sift_limit(dict_bytes, SIFT_COL_DICT_MAX_BYTES)) &&
 			!leaf_fits(dst, col, NULL, cdict_len(dst->dict[col], *to)))
 		{
 			vals_put(dst->mcxt, &dst->col[col], 0, true, true, SIFT_COLTAG_UNKNOWN);

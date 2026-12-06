@@ -82,6 +82,15 @@ sift_tbl_f2_relation_set_new_filelocator(Relation rel, const RelFileLocator *new
 	if (BLCKSZ != 8192)
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift_table needs BLCKSZ 8192"), errdetail("This server has BLCKSZ %d.", BLCKSZ),
 						errhint("Use a PostgreSQL build with the default 8 kB block size.")));
+	{
+		TupleDesc	desc = RelationGetDescr(rel);
+		int			live = 0;
+
+		for (int a = 1; a <= desc->natts; a++)
+			if (!TupleDescAttr(desc, a - 1)->attisdropped)
+				live++;
+		sift_tbl_f2_check_ncols(rel, live);
+	}
 	sift_tbl_f2_guard_publication(rel);
 	sift_xact_touch();
 	*freezeXid = RecentXmin;

@@ -28,6 +28,7 @@
 #include "utils/array.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "core/limits.h"
 #include "utils/uuid.h"
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
@@ -482,7 +483,7 @@ compile_ios(SortPlan *p)
 		s->iosc.att[s->iosc.n] = att;
 		s->iosc.leaf[s->iosc.n++] = (int16) leaf;
 	}
-	return s->norder + list_length(p->keys) + s->iosc.n <= SIFT_PROJ_MAX_COLS * 2;
+	return s->norder + list_length(p->keys) + s->iosc.n <= sift_limit(proj_cols, SIFT_PROJ_MAX_COLS) * 2;
 }
 
 /* A parameter has no value while the statement is planned: its predicate names the column and the operator the order serves, and proves no WHERE of a partial projection */

@@ -4,6 +4,7 @@
  * one function for each section the writer keeps in memory
  */
 #include "core/host.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "col/hll.h"
 #include "col/f1/setsum.h"
@@ -207,7 +208,8 @@ static void
 add_sets(SiftColSegWriter *w, const SiftCPaggCol *cols, Size unit_bytes)
 {
 	int64	   *keys = NULL;
-	Size		left = unit_bytes / 100 * SIFT_CSET_PRES_PCT;	/* the key lists and bitmaps of all the leaves of a unit share this, the first leaves first */
+	const Size	pres_pct = (Size) sift_limit(presence_pct, SIFT_CSET_PRES_PCT);
+	Size		left = unit_bytes / 100 * pres_pct;	/* the key lists and bitmaps of all the leaves of a unit share this, the first leaves first */
 	bool	   *filter = NULL;	/* the leaves of a default key_columns that got no list: a bloom filter of what the lists left */
 
 	for (int c = 0; w->set && c < w->schema->ncols; c++)
@@ -238,7 +240,7 @@ add_sets(SiftColSegWriter *w, const SiftCPaggCol *cols, Size unit_bytes)
 			{
 				SIFT_REGROW(keys, (Size) cols[c].n * sizeof(int64));
 				nd = sift_cset_keys(&cols[c], keys);
-				if (sift_cset_build(keys, nd, SIFT_CSET_LIMIT, &a->blobs))
+				if (sift_cset_build(keys, nd, (uint32) sift_limit(set_keys, SIFT_CSET_LIMIT), &a->blobs))
 				{
 					a->any = w->anysets = true;
 					a->kinds |= a->blobs.data[a->off[w->nsb]] == SIFT_CSET_EXACT ? SETS_EXACT : SETS_BLOOM;
@@ -247,7 +249,7 @@ add_sets(SiftColSegWriter *w, const SiftCPaggCol *cols, Size unit_bytes)
 		}
 		a->off[w->nsb + 1] = a->blobs.len;
 	}
-	left += unit_bytes / 100 * (SIFT_CSET_FILTER_PCT - SIFT_CSET_PRES_PCT);
+	left += unit_bytes / 100 * (SIFT_CSET_FILTER_PCT > pres_pct ? SIFT_CSET_FILTER_PCT - pres_pct : 0);
 	for (int c = 0; filter && c < w->schema->ncols; c++)
 	{
 		SetAcc	   *a = &w->set[c];
@@ -276,7 +278,7 @@ add_sets(SiftColSegWriter *w, const SiftCPaggCol *cols, Size unit_bytes)
 static void
 add_runs(SiftColSegWriter *w, const SiftCPaggCol *cols, const SiftKey *addr, Size unit_bytes)
 {
-	Size		left = unit_bytes / 100 * SIFT_CSET_PRES_PCT;	/* the default runs of a table share this, as the key lists do */
+	Size		left = unit_bytes / 100 * (Size) sift_limit(presence_pct, SIFT_CSET_PRES_PCT);	/* the default runs of a table share this, as the key lists do */
 
 	for (int c = 0; w->run && c < w->schema->ncols; c++)
 	{

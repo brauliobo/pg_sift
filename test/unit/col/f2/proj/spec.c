@@ -130,6 +130,11 @@ int
 main(void)
 {
 	pgshim_reset();
+	sift_limit_eff[SIFT_LIM_proj_cols] = SIFT_PROJ_MAX_COLS;
+	sift_limit_eff[SIFT_LIM_key_order_cols] = SIFT_KEY_ORDER_MAX;
+	sift_limit_eff[SIFT_LIM_proj_spec_bytes] = SIFT_PROJ_SPEC_MAX;
+	sift_limit_eff[SIFT_LIM_proj_where_preds] = SIFT_PROJ_WHERE_MAX;
+	sift_limit_eff[SIFT_LIM_proj_filter_preds] = SIFT_PROJ_FILTER_MAX;
 	test_sort_and_group_columns_fit_the_part();
 	test_sort_part_keeps_at_most_the_layout();
 	test_not_takes_a_boolean_column_alone();

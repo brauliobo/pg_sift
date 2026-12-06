@@ -1,0 +1,5 @@
+# Justified exemptions for registered limits in src/core/limits.h (ID<tab>reason) that have no dedicated test reference in test/.
+# A limit that is covered by any test under test/ must NOT be listed here (scripts/check-limits.sh fails on stale exemptions).
+num_expr_bits	fixed 95-bit SiftI128 representation split between 128-bit and 256-bit accumulators; tested indirectly at 191-bit overflow
+rollup_queue	retired Format 1 on-demand rollup queue array bound (enqueue path removed in 6.0; retired SQL view in core/retired.c)
+rollup_workers	retired Format 1 per-database rollup worker table bound (background worker spawn removed in 6.0)

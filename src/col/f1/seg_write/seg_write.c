@@ -288,7 +288,7 @@ sift_colw_set_preagg(SiftColSegWriter *w, const SiftCPaggSpec *spec)
 		w->set = acc_new(w, want);
 	}
 	/* the superunit summaries are minor 12, which the caller may not have allowed (sift.col_format_minor) or the kinds of its rows forbid */
-	w->pagg.super = spec->super >= SIFT_SUPER_MIN_FAN && w->setting >= SIFT_COL_FORMAT_SUPER ? Min(spec->super, SIFT_SUPER_MAX_FAN) : 0;
+	w->pagg.super = spec->super >= SIFT_SUPER_MIN_FAN && w->setting >= SIFT_COL_FORMAT_SUPER ? Min(spec->super, (int) sift_limit(super_fan_max, SIFT_SUPER_MAX_FAN)) : 0;
 	if (w->pagg.super)
 		w->format = SIFT_COL_FORMAT_SUPER;
 	if (w->setting >= SIFT_COL_FORMAT_RUNS && w->run == NULL)
@@ -476,7 +476,7 @@ colw_add(SiftColSegWriter *w, const SiftColBatch *b)
 		memset(w->vunit + w->capsb / 2, 0, w->capsb / 2 * sizeof(VersUnit));
 	}
 	for (int c = 0; c < ncols; c++)
-		w->inl[c] = w->dict[c] != NULL && sift_cbatch_str_inline(b, c, w->dict[c], SIFT_COL_DICT_MAX_BYTES);
+		w->inl[c] = w->dict[c] != NULL && sift_cbatch_str_inline(b, c, w->dict[c], (uint64) sift_limit(dict_bytes, SIFT_COL_DICT_MAX_BYTES));
 	map_dicts(w, b, w->inl);
 	count_rows(w, b);
 	resetStringInfo(&w->buf);

@@ -24,6 +24,7 @@
 #include "col/f2/agg/proj/key.h"
 #include "col/am.h"
 #include "core/errctx.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "miscadmin.h"
 
@@ -48,7 +49,7 @@ measure_of(const SiftAggProjHost *h, const SiftAggSpec *spec, const SiftAggCall 
 		if (map[i].kind == a->kind && a->nxcols == 0)
 		{
 			*m = (SiftProjMeasure) {.fn = map[i].fn,.leaf = a->kind == SAGG_COUNT_STAR ? -1 : h->store->att_first[a->arg.attno]};
-			return a->fclause == 0 || sift_agg_proj_preds_of_quals(h->store, h->rel, list_nth_node(List, spec->filter, a->fclause - 1), m->filter, SIFT_PROJ_FILTER_MAX, &m->nfilter, CurrentMemoryContext);
+			return a->fclause == 0 || sift_agg_proj_preds_of_quals(h->store, h->rel, list_nth_node(List, spec->filter, a->fclause - 1), m->filter, (int) sift_limit(proj_filter_preds, SIFT_PROJ_FILTER_MAX), &m->nfilter, CurrentMemoryContext);
 		}
 	return false;
 }

@@ -16,37 +16,49 @@
 #include "agg/win/datebin.h"
 #include "agg/filter/pivot.h"
 #include "agg/first/first.h"
+#include "agg/par/rows.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/lateral_union.h"
+#include "agg/scope/scope.h"
 #include "bm25/dict/dict.h"
 #include "bm25/eval/eval.h"
 #include "bm25/query/query.h"
 #include "col/col.h"
 #include "col/compress.h"
+#include "col/f2/compact/adopt.h"
+#include "col/f2/compact/compact.h"
 #include "col/f2/cube/int.h"
 #include "col/f2/cube/meta.h"
 #include "col/f2/defaults.h"
+#include "col/f2/del/delvec.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/prefetch/prefetch.h"
 #include "col/f2/proj/proj.h"
+#include "col/f2/build/stage.h"
 #include "col/f2/tier/tier.h"
+#include "col/granule/int.h"
+#include "col/kll.h"
 #include "col/skip/skip.h"
 #include "col/f1/gorder/gorder.h"
 #include "col/f1/preagg/preagg.h"
-#include "col/f1/src_exec.h"
 #include "col/f1/src_meta.h"
 #include "col/scope/scope.h"
 #include "col/f1/setsum.h"
 #include "col/shred/shred.h"
 #include "col/keystore/keystore.h"
+#include "core/f2/proj.h"
+#include "core/range.h"
 #include "core/wide_datum.h"
 #include "core/limits.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/sched.h"
 #include "core/sift.h"
+#include "table/f1/table.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/gcache.h"
+#include "table/f2/lock/esc.h"
 
 const int64_t sift_limit_default[SIFT_LIM_COUNT] = {
 #define X(id, macro, file, value, unit, what, behaviour, setting, hooked) [SIFT_LIM_##id] = (value),
@@ -132,7 +144,16 @@ limits_check(char **newval, void **extra, GucSource source)
 					   i == SIFT_LIM_s3_part_min || i == SIFT_LIM_rowbuf_rows ||
 					   i == SIFT_LIM_rowbuf_elems || i == SIFT_LIM_proj_cube_budget ||
 					   i == SIFT_LIM_probe_batch_bytes || i == SIFT_LIM_doc_terms ||
-					   i == SIFT_LIM_defaults_total_bytes))
+					   i == SIFT_LIM_defaults_total_bytes || i == SIFT_LIM_merge_fanin ||
+					   i == SIFT_LIM_unit_rows || i == SIFT_LIM_compact_fanout ||
+					   i == SIFT_LIM_compact_l0_fanout || i == SIFT_LIM_compact_l0_max ||
+					   i == SIFT_LIM_compact_l1_max || i == SIFT_LIM_stage_fanin_cap ||
+					   i == SIFT_LIM_write_buffer_kb || i == SIFT_LIM_table_vblocks ||
+					   i == SIFT_LIM_star_join_parts || i == SIFT_LIM_super_fan_max ||
+					   i == SIFT_LIM_par_build_workers || i == SIFT_LIM_maint_workers ||
+					   i == SIFT_LIM_shared_tables || i == SIFT_LIM_arena_slots ||
+					   i == SIFT_LIM_rollup_workers || i == SIFT_LIM_float_sum_rows ||
+					   i == SIFT_LIM_tbl_f2_columns || i == SIFT_LIM_kll_k_max))
 		{
 			GUC_check_errmsg("limit \"%s\" must be positive", item);
 			goto bad;

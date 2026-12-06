@@ -19,6 +19,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/dispatch.h"
 #include "core/inspect.h"
+#include "core/limits.h"
 #include "core/meta_peek.h"
 #include "core/progress.h"
 #include "core/sql/inspect_ops.h"
@@ -193,10 +194,14 @@ sift_progress_begin(Relation index, SiftJob job)
 	pid = (uint32) MyProcPid;
 	if (pid == 0)
 		return false;
-	start = pid % PROGRESS_SLOTS;
-	for (int k = 0; k < PROGRESS_SLOTS; k++)
+	const int	max_slots = (int) sift_limit(progress_slots, PROGRESS_SLOTS);
+
+	if (max_slots <= 0)
+		return false;
+	start = pid % (uint32) max_slots;
+	for (int k = 0; k < max_slots; k++)
 	{
-		int			i = (int) ((start + (uint32) k) % PROGRESS_SLOTS);
+		int			i = (int) ((start + (uint32) k) % (uint32) max_slots);
 		uint32		expected = 0;
 
 		if (pg_atomic_read_u32(&p->slot[i].pid) != 0)

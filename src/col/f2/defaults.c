@@ -24,7 +24,7 @@ zero_bytes(const uint8 *p, uint64 n)
 static bool
 attnum_ok(int64 a)
 {
-	return a >= 1 && a <= SIFT_DEFAULTS_MAX_ATTNUM;
+	return a >= 1 && a <= sift_limit(defaults_attnum, SIFT_DEFAULTS_MAX_ATTNUM);
 }
 
 SiftSchemaDefaults *
@@ -53,7 +53,7 @@ value_ok(const SiftDefaultVal *v)
 {
 	if (v->isnull)
 		return v->kind >= SIFT_DEFAULT_INT && v->kind <= SIFT_DEFAULT_STR && v->slen == 0;
-	return v->kind == SIFT_DEFAULT_STR ? v->slen <= SIFT_DEFAULTS_MAX_VALUE && (v->s != NULL || v->slen == 0) : v->kind == SIFT_DEFAULT_INT || v->kind == SIFT_DEFAULT_F8;
+	return v->kind == SIFT_DEFAULT_STR ? v->slen <= (uint64) sift_limit(defaults_bytes, SIFT_DEFAULTS_MAX_VALUE) && (v->s != NULL || v->slen == 0) : v->kind == SIFT_DEFAULT_INT || v->kind == SIFT_DEFAULT_F8;
 }
 
 static bool sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum);
@@ -77,7 +77,7 @@ sift_defaults_add(SiftSchemaDefaults *d, const SiftDefaultVal *v)
 		return SIFT_DEFAULTS_ORDER_BAD;
 	if (sift_defaults_is_dropped(d, v->attnum))
 		return SIFT_DEFAULTS_OVERLAP;
-	if (v->kind == SIFT_DEFAULT_STR && !v->isnull && v->slen > SIFT_DEFAULTS_MAX_VALUE)
+	if (v->kind == SIFT_DEFAULT_STR && !v->isnull && v->slen > (uint64) sift_limit(defaults_bytes, SIFT_DEFAULTS_MAX_VALUE))
 		return SIFT_DEFAULTS_TOO_BIG;
 	if (!value_ok(v))
 		return v->kind < SIFT_DEFAULT_INT || v->kind > SIFT_DEFAULT_STR ? SIFT_DEFAULTS_KIND_BAD : SIFT_DEFAULTS_VALUE_BAD;

@@ -308,6 +308,7 @@ test_rel_hold_bounds(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_maint_workers] = SIFT_MAINT_MAX_WORKERS;
 	test_p0_signals_yield_when_db_busy();
 	test_fast_lane_reserved_for_p0_p1();
 	test_per_db_defer_cold_isolation();

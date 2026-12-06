@@ -10,6 +10,7 @@
 #include "agg/group/int.h"
 #include "agg/par/keytab.h"
 #include "agg/par/run_int.h"
+#include "core/limits.h"
 
 #define AGGS_MAX		16
 #define STATE_MIN		(1u << 20)
@@ -95,14 +96,14 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 			continue;
 		else if (a->kind == SAGG_COUNT)
 		{
-			if (!par_plain_col(&a->arg) || sh->nsum + 1 > SIFT_PAR_GROUP_MAX_SUM)
+			if (!par_plain_col(&a->arg) || sh->nsum + 1 > sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM))
 				return false;
 			sh->sum_src[sh->nsum] = (ParSrc) {.at = par_add_leaf(sh, par_leaf_of(first, &a->arg), false)};
 			if (sh->sum_src[sh->nsum].at < 0)
 				return false;
 			sh->nsum += 1;
 		}
-		else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID) && sh->nsum + 2 <= SIFT_PAR_GROUP_MAX_SUM &&
+		else if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) && (a->arg.typid == INT2OID || a->arg.typid == INT4OID) && sh->nsum + 2 <= sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM) &&
 				 par_src_of(sh, sp, first, &a->arg, &sh->sum_src[sh->nsum]))
 			sh->nsum += 2;
 		else

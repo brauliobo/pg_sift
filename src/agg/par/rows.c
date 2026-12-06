@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "agg/par/rows.h"
+#include "core/limits.h"
 
 #define STR_BYTES_MAX	(64 << 10)
 
@@ -255,7 +256,8 @@ sift_par_rows_create(SiftParArenas *ar, const SiftParRowsSpec *spec, const SiftP
 	size_t		merge_bytes;
 	uint8	   *merge;
 
-	if (spec->nkeys < 1 || spec->nkeys > SIFT_PAR_ROWS_MAX_KEYS || spec->k < 1 || spec->k > SIFT_PAR_ROWS_K_MAX)
+	if (spec->nkeys < 1 || spec->nkeys > sift_limit(par_rows_keys, SIFT_PAR_ROWS_MAX_KEYS) ||
+		spec->k < 1 || spec->k > (uint32) sift_limit(par_rows_k, SIFT_PAR_ROWS_K_MAX))
 		return fail(err, SIFT_ERR_INVALID_PARAM, "parallel Top-N: the sort columns or K"), NULL;
 	merge_bytes = 2 * (size_t) ar->n * spec->k * sizeof(void *);
 	r = sift_arena_alloc0(boot, sizeof(SiftParRows), SIFT_ARENA_ALIGN);

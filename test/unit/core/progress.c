@@ -113,10 +113,32 @@ test_subxact_keeps_slot(void)
 	SIFT_CHECKF(slots_held() == 0, "the abort of the transaction gives the slot back");
 }
 
+static void
+test_progress_slots_boundary(void)
+{
+	sift_progress_abort();
+	current_subid = TopSubTransactionId;
+	sift_limit_eff[SIFT_LIM_progress_slots] = 2;
+	MyProcPid = 1001;
+	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "slot 1 succeeds at_limit");
+	mine = NULL;
+	MyProcPid = 1002;
+	SIFT_CHECKF(sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "slot 2 succeeds at_limit");
+	mine = NULL;
+	MyProcPid = 1003;
+	SIFT_CHECKF(!sift_progress_begin(&index_rel, SIFT_JOB_MERGE), "slot 3 degrades cleanly over_limit");
+	for (int i = 0; i < 2; i++)
+		pg_atomic_write_u32(&shared->slot[i].pid, 0);
+	MyProcPid = 4242;
+	sift_limit_eff[SIFT_LIM_progress_slots] = PROGRESS_SLOTS;
+}
+
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_progress_slots] = PROGRESS_SLOTS;
 	test_subxact_abort_frees_slot();
 	test_subxact_keeps_slot();
+	test_progress_slots_boundary();
 	return sift_check_summary();
 }

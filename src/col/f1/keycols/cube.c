@@ -12,6 +12,7 @@
 #include "col/scope/scope.h"
 #include "col/shred/pg.h"
 #include "core/hash.h"
+#include "core/limits.h"
 
 /*
  * Which plain columns take the dimensions of the cube. It holds SIFT_PAGG_MAX_DIMS of them (the calendar cells of the dates among them) and the default gives
@@ -97,7 +98,7 @@ cube_stretch(Relation heap, BlockNumber start, BlockNumber len, CubeCand *cand, 
 			Datum		d;
 			uint64		k;
 
-			if (cand[i].seen > SIFT_PAGG_DEF_GROUPS)
+			if (cand[i].seen > sift_limit(cube_groups, SIFT_PAGG_DEF_GROUPS))
 				continue;
 			d = slot_getattr(slot, cand[i].hatt, &isnull);
 			k = cube_key(d, isnull, TupleDescAttr(RelationGetDescr(heap), cand[i].hatt - 1));
@@ -120,7 +121,7 @@ cube_stretch(Relation heap, BlockNumber start, BlockNumber len, CubeCand *cand, 
 	table_endscan(scan);
 	for (int i = 0; i < n; i++)
 	{
-		cand[i].fit += cand[i].seen <= SIFT_PAGG_DEF_GROUPS;
+		cand[i].fit += cand[i].seen <= sift_limit(cube_groups, SIFT_PAGG_DEF_GROUPS);
 		cand[i].groups += cand[i].seen;
 	}
 }
@@ -403,18 +404,20 @@ sift_col_auto_cube(Relation heap, Relation index)
 	StringInfoData list,
 				v;
 
+	const int	max_dims = (int) sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS);
+
 	/* the default order, off, cube(...) and the list an earlier build chose stay: only preagg = 'auto' asks for the ranking */
 	if (pg_strcasecmp(opt, "auto") != 0)
 		return;
 	rel = sift_col_rel_private(index, CurrentMemoryContext);
 	n = cube_cands(index, rel->schema, cand);
-	slots = SIFT_PAGG_MAX_DIMS - sift_cpagg_cal_count(rel->schema);
+	slots = max_dims - sift_cpagg_cal_count(rel->schema);
 	if (n <= slots || slots <= 0 || cube_sample(heap, cand, n) == 0)
 		return;
 	qsort(cand, n, sizeof(CubeCand), cmp_cube_cand);
 
 	initStringInfo(&list);
-	for (int i = 0; i < n && i < SIFT_PAGG_MAX_DIMS; i++)
+	for (int i = 0; i < n && i < max_dims; i++)
 		keycols_append_name(&list, keycols_leaf_name(index, &rel->schema->cols[cand[i].leaf]));
 	initStringInfo(&v);
 	appendStringInfo(&v, "auto: %s", list.data);

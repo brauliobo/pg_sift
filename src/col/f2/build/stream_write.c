@@ -15,6 +15,7 @@
 #include "col/granule/int.h"
 #include "col/granule/part/int.h"
 #include "col/skip/int.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 static inline uint64
@@ -305,7 +306,7 @@ sift_part_stream_push_cursor_row(SiftPartStreamWriter *w, StageSliceCursor *cur)
 		sift_row_elems_fit(add_e);
 		need_flush |= rb->n > 0 && rb->nelem[g] + add_e > (uint64) grows;
 	}
-	if (rb->n > 0 && (need_flush || rb->n >= grows || w->gbuf_str_bytes + row_str > SIFT_GRANULE_BYTES_MAX))
+	if (rb->n > 0 && (need_flush || rb->n >= grows || w->gbuf_str_bytes + row_str > (uint64) sift_limit(granule_bytes_max, SIFT_GRANULE_BYTES_MAX)))
 		sift_stream_flush_granule(w);
 
 	if (cur->del_at < cur->ndels && cur->dels[cur->del_at].row_idx == r)

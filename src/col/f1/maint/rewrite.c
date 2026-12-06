@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "col/f1/maint/int.h"
+#include "core/limits.h"
 #include "core/worker.h"
 #include "core/memtrack.h"
 
@@ -80,7 +81,7 @@ bool
 maint_wbuf_read_due(Relation index)
 {
 	SiftDirSnapshot *snap;
-	const double least = SIFT_COL_UNIT_MAX_ROWS / 4;
+	const double least = (double) sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS) / 4;
 	bool		due = false;
 
 	snap = sift_dir_read(index);

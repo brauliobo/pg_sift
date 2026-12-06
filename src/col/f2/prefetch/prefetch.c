@@ -4,6 +4,7 @@
 #include "core/host.h"
 
 #include "col/f2/prefetch/prefetch.h"
+#include "core/limits.h"
 
 int
 sift_pf_survivor_spans(const bool *skipped, uint32 g0, uint32 n, uint32 spans[][2])
@@ -70,7 +71,7 @@ sift_pf_plan(SiftPfRange range, void *ctx, uint64 section_off, uint32 page_paylo
 				plan->runs[plan->nruns++] = (SiftPfRun) {.first = first,.npages = (uint32) (last - first + 1)};
 				plan->total_pages += last - first + 1;
 			}
-			if (plan->total_pages >= SIFT_PF_BUDGET_PAGES)
+			if (plan->total_pages >= (uint64) sift_limit(pf_budget_pages, SIFT_PF_BUDGET_PAGES))
 				goto done;
 		}
 done:

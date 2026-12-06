@@ -9,6 +9,7 @@
 
 #include "col/f1/build.h"
 #include "col/f1/enc/enc.h"
+#include "core/limits.h"
 
 #define ORDER_DEFAULT_ROWS	1024
 #define ORDER_MAX_ROWS		32768		/* the most rows of a unit; the directory of a unit is read with the head of its record (seg.c sift_cseg_unit_head) */
@@ -34,7 +35,7 @@ sift_colk_aim_rows(Relation index)
 		Form_pg_class c = (Form_pg_class) GETSTRUCT(tp);
 
 		if (c->relpages > 0 && c->reltuples > 0)
-			n = (uint32) Min((double) SIFT_COL_UNIT_MAX_ROWS, (double) SIFT_SB_PAGES * c->reltuples / c->relpages);
+			n = (uint32) Min((double) sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS), (double) SIFT_SB_PAGES * c->reltuples / c->relpages);
 		ReleaseSysCache(tp);
 	}
 	return n;
@@ -73,5 +74,5 @@ sift_colk_run_rows(Relation index, SiftColBatch *const *in, int n)
 		return aim;
 	for (int i = 0; i < n; i++)
 		rows += in[i]->nrows;
-	return (uint32) Min(rows / n, (uint64) SIFT_COL_UNIT_MAX_ROWS);
+	return (uint32) Min(rows / n, (uint64) sift_limit(unit_rows, SIFT_COL_UNIT_MAX_ROWS));
 }

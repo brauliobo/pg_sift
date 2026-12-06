@@ -6,6 +6,7 @@
 
 #include "col/api/ident.h"
 #include "col/f1/preagg/preagg.h"
+#include "core/limits.h"
 
 /* a scalar leaf of the top level, or of a list of the top level: a list inside a list has no cube */
 static bool
@@ -130,7 +131,7 @@ static void
 rollup_measures(const SiftColSchema *s, int list, SiftCPaggRollup *ru)
 {
 	for (int pass = 0; pass < 2; pass++)
-		for (int c = 0; c < s->ncols && ru->nmeas < SIFT_PAGG_MAX_MEAS; c++)
+		for (int c = 0; c < s->ncols && ru->nmeas < sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS); c++)
 		{
 			const SiftColDef *d = &s->cols[c];
 			bool		first = d->type == SIFT_COLT_NUMERIC || d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8;
@@ -166,13 +167,16 @@ add_dim(const SiftColSchema *s, SiftCPaggSpec *spec, int c, bool cal)
 void
 sift_cpagg_spec_default(const SiftColSchema *s, SiftCPaggSpec *spec)
 {
+	const int	max_dims = (int) sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS);
+	const int	max_rollups = (int) sift_limit(rollups, SIFT_PAGG_MAX_ROLLUPS);
+
 	memset(spec, 0, sizeof(*spec));
-	spec->max_groups = SIFT_PAGG_DEF_GROUPS;
+	spec->max_groups = (uint32) sift_limit(cube_groups, SIFT_PAGG_DEF_GROUPS);
 	spec->permille = SIFT_PAGG_DEF_PERMILLE;
 	for (int c = 0; c < s->ncols; c++)
-		if (sift_cpagg_dim_ok(s, &s->cols[c]) && s->cols[c].parent < 0 && spec->ndims < SIFT_PAGG_MAX_DIMS)
+		if (sift_cpagg_dim_ok(s, &s->cols[c]) && s->cols[c].parent < 0 && spec->ndims < max_dims)
 			add_dim(s, spec, c, false);
-	for (int c = 0; c < s->ncols && spec->nrollups < SIFT_PAGG_MAX_ROLLUPS; c++)
+	for (int c = 0; c < s->ncols && spec->nrollups < max_rollups; c++)
 		if (is_list(s, c))
 		{
 			rollup_default(s, c, &spec->rollup[spec->nrollups]);
@@ -190,7 +194,7 @@ static void
 make_room(const SiftColSchema *s, SiftCPaggSpec *spec, int n)
 {
 	for (int pass = 0; pass < 2 && !spec->fixed; pass++)
-		for (int d = spec->ndims - 1; d >= 0 && spec->ndims + n > SIFT_PAGG_MAX_DIMS; d--)
+		for (int d = spec->ndims - 1; d >= 0 && spec->ndims + n > sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS); d--)
 		{
 			if (spec->dim[d].cal || sift_cpagg_cal_type(s, spec->dim[d].leaf) != (pass == 0))
 				continue;
@@ -214,7 +218,7 @@ sift_cpagg_spec_calendar(const SiftColSchema *s, SiftCPaggSpec *spec)
 {
 	make_room(s, spec, sift_cpagg_cal_count(s));
 	for (int c = 0; c < s->ncols; c++)
-		if (sift_cpagg_cal_type(s, c) && depth1(s, &s->cols[c]) && plain_type(&s->cols[c]) && spec->ndims < SIFT_PAGG_MAX_DIMS)
+		if (sift_cpagg_cal_type(s, c) && depth1(s, &s->cols[c]) && plain_type(&s->cols[c]) && spec->ndims < sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS))
 			add_dim(s, spec, c, true);
 }
 
@@ -328,7 +332,7 @@ rollup_of(SiftCPaggSpec *spec, int list)
 	for (int i = 0; i < spec->nrollups; i++)
 		if (spec->rollup[i].list == list)
 			return &spec->rollup[i];
-	if (spec->nrollups == SIFT_PAGG_MAX_ROLLUPS)
+	if (spec->nrollups >= sift_limit(rollups, SIFT_PAGG_MAX_ROLLUPS))
 		return NULL;
 	spec->rollup[spec->nrollups] = (SiftCPaggRollup) {.list = list};
 	return &spec->rollup[spec->nrollups++];
@@ -367,11 +371,13 @@ rollup_skip_rows(SiftCPaggSpec *spec, const char *why)
 static void
 rollup_add_dim(SiftCPaggSpec *spec, SiftCPaggRollup *ru, int leaf, const char *name)
 {
+	const int	max_rdims = (int) sift_limit(rollup_dims, SIFT_PAGG_MAX_RDIMS);
+
 	for (int j = 0; j < ru->ndims; j++)
 		if (ru->dim[j] == leaf)
 			return;
-	if (ru->ndims == SIFT_PAGG_MAX_RDIMS)
-		rollup_skip(spec, name, psprintf("a rollup holds at most %d dimensions", SIFT_PAGG_MAX_RDIMS));
+	if (ru->ndims >= max_rdims)
+		rollup_skip(spec, name, psprintf("a rollup holds at most %d dimensions", max_rdims));
 	else
 		ru->dim[ru->ndims++] = leaf;
 }
@@ -388,7 +394,7 @@ static void
 rows_default_measures(const SiftColSchema *s, SiftCPaggRollup *ru)
 {
 	for (int pass = 0; pass < 2; pass++)
-		for (int m = 0; m < s->ncols && ru->nmeas < SIFT_PAGG_MAX_MEAS; m++)
+		for (int m = 0; m < s->ncols && ru->nmeas < sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS); m++)
 		{
 			bool		dim = false;
 
@@ -431,7 +437,7 @@ parse_rollup(OptCur *c, const SiftColSchema *s, const char *const *names, SiftCP
 			{
 				if ((ru = rollup_of(spec, s->cols[leaf].parent)) == NULL)
 				{
-					rollup_skip(spec, dn, "a rollup option holds at most 8 lists");
+					rollup_skip(spec, dn, psprintf("a rollup option holds at most %d lists", (int) sift_limit(rollups, SIFT_PAGG_MAX_ROLLUPS)));
 					continue;
 				}
 				if (ru->ndims > 0)
@@ -460,8 +466,8 @@ parse_rollup(OptCur *c, const SiftColSchema *s, const char *const *names, SiftCP
 					return psprintf("rollup measure \"%s\" is not a column of the same list as the dimension \"%s\"", mn, first);
 				if (!meas_in(s, &s->cols[m], ru->list))
 					return psprintf("rollup measure \"%s\" must be a smallint, integer, bigint, numeric, real or double precision column", mn);
-				if (ru->nmeas == SIFT_PAGG_MAX_MEAS)
-					return "a rollup holds at most 8 measures";
+				if (ru->nmeas >= sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS))
+					return psprintf("a rollup holds at most %d measures", (int) sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS));
 				ru->meas[ru->nmeas++] = m;
 			} while (eat(c, ','));
 		}
@@ -490,8 +496,8 @@ parse_cube(OptCur *c, const SiftColSchema *s, const char *const *names, SiftCPag
 				return psprintf("cube dimension \"%s\" is a leaf of a list: name it in rollup(...)", dn);
 			if (!sift_cpagg_dim_ok(s, &s->cols[leaf]))
 				return psprintf("cube dimension \"%s\" must be a scalar integer, date, numeric or text column", dn);
-			if (spec->ndims == SIFT_PAGG_MAX_DIMS)
-				return "a cube holds at most 16 dimensions";
+			if (spec->ndims >= sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS))
+				return psprintf("a cube holds at most %d dimensions", (int) sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS));
 			sd = &spec->dim[spec->ndims++];
 			*sd = (SiftCPaggDim) {.leaf = leaf};
 		}
@@ -513,8 +519,8 @@ parse_cube(OptCur *c, const SiftColSchema *s, const char *const *names, SiftCPag
 					return psprintf("cube measure \"%s\" is not a column of the same list as the dimension \"%s\"", mn, dn);
 				if (!sift_cpagg_meas_ok(s, &s->cols[m], &s->cols[sd->leaf]))
 					return psprintf("cube measure \"%s\" must be a smallint, integer, bigint, numeric, real or double precision column", mn);
-				if (sd->nmeas == SIFT_PAGG_MAX_MEAS)
-					return "a cube dimension holds at most 8 measures";
+				if (sd->nmeas >= sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS))
+					return psprintf("a cube dimension holds at most %d measures", (int) sift_limit(cube_measures, SIFT_PAGG_MAX_MEAS));
 				sd->meas[sd->nmeas++] = m;
 			} while (eat(c, ','));
 		}
@@ -544,7 +550,7 @@ parse_auto(OptCur *c, const SiftColSchema *s, const char *const *names, SiftCPag
 		for (int j = 0; j < spec->ndims; j++)
 			if (spec->dim[j].leaf == leaf)
 				return psprintf("\"%s\" is named twice", dn);
-		if (spec->ndims == SIFT_PAGG_MAX_DIMS)
+		if (spec->ndims >= sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS))
 			return "too many dimensions";
 		add_dim(s, spec, leaf, false);
 	} while (eat(c, ','));
@@ -593,7 +599,7 @@ parse_option(OptCur *c, const char *opt, const SiftColSchema *s, const char *con
 		{
 			spec->ndims = 0;
 			spec->fixed = true;
-			spec->max_groups = SIFT_PAGG_CUBE_GROUPS;
+			spec->max_groups = (uint32) sift_limit(explicit_groups, SIFT_PAGG_CUBE_GROUPS);
 			spec->permille = 0;
 		}
 		if (s && rollup && !spec->rfixed)
@@ -738,8 +744,8 @@ parse_rows(OptCur *c, const char *opt, const SiftColSchema *s, const char *const
 		return psprintf("unexpected \"%s\"", c->p);
 	if (s && ru.ndims < 2)
 		rollup_skip_rows(spec, SKIP_ROWS_TWO);
-	else if (s && spec->nrollups == SIFT_PAGG_MAX_ROLLUPS)
-		rollup_skip_rows(spec, "a rollup option holds at most 8 lists");
+	else if (s && spec->nrollups >= sift_limit(rollups, SIFT_PAGG_MAX_ROLLUPS))
+		rollup_skip_rows(spec, psprintf("a rollup option holds at most %d lists", (int) sift_limit(rollups, SIFT_PAGG_MAX_ROLLUPS)));
 	else if (s)
 	{
 		memmove(spec->rollup + 1, spec->rollup, spec->nrollups * sizeof(SiftCPaggRollup));	/* ascending list order: the rows' -1 first */
@@ -795,7 +801,7 @@ parse_calendar(OptCur *c, const char *opt, const SiftColSchema *s, const char *c
 			if (spec->dim[j].leaf == leaf && spec->dim[j].cal)
 				return psprintf("\"%s\" is named twice", dn);
 		make_room(s, spec, 1);
-		if (spec->ndims == SIFT_PAGG_MAX_DIMS)
+		if (spec->ndims >= sift_limit(cube_dims, SIFT_PAGG_MAX_DIMS))
 			return "too many dimensions";
 		spec->dim[spec->ndims] = (SiftCPaggDim) {.leaf = leaf, .cal = true};
 		spec->dim[spec->ndims].nmeas = default_meas(s, leaf, spec->dim[spec->ndims].meas);

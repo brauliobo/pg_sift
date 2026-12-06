@@ -23,6 +23,7 @@
 #include "agg/safety.h"
 #include "agg/settings.h"
 #include "core/compat.h"
+#include "core/limits.h"
 
 static set_rel_pathlist_hook_type prev_pathlist_hook;
 
@@ -127,7 +128,7 @@ add_item(OrderBuild *b, Expr *e, const PathKey *pk, Oid type)
 		return true;
 	by = (Expr *) key_ref((Node *) e, &k);
 	sortop = sift_pathkey_sortop(pk, type);
-	if (!k.ok || k.pos < 0 || b->s->nord == SIFT_AGG_MAX_TOPK_ITEMS || !OidIsValid(sortop))
+	if (!k.ok || k.pos < 0 || b->s->nord >= sift_limit(agg_topk_items, SIFT_AGG_MAX_TOPK_ITEMS) || !OidIsValid(sortop))
 		return false;
 	b->s->ord[b->s->nord++] = (SiftAggTopKItem) {.pos = k.pos,.sortop = sortop,.collid = pk->pk_eclass->ec_collation,.nulls_first = pk->pk_nulls_first};
 	b->exprs = lappend(b->exprs, IsA(by, Var) ? NULL : by);

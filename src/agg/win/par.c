@@ -21,6 +21,7 @@
 #include "agg/win/par.h"
 #include "agg/win/spill.h"
 #include "agg/win/x_glue.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 #define RG_FIRST_ROWS		SIFT_VEC_LEN
@@ -187,7 +188,7 @@ grow_rows(Regroup *g)
 		per_row += g->esz[c] + 1;
 	{
 		const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / per_row : 0;
-		const uint32 cap = (uint32) Min(Min(room, RG_MAX_ROWS), g->cap == 0 ? RG_FIRST_ROWS : (uint64) g->cap * 2);
+		const uint32 cap = (uint32) Min(Min(room, (uint64) sift_limit(win_regroup_rows, RG_MAX_ROWS)), g->cap == 0 ? RG_FIRST_ROWS : (uint64) g->cap * 2);
 
 		if (cap <= g->cap)
 			return false;
@@ -248,7 +249,7 @@ grow_groups(Regroup *g)
 	used += (uint64) g->cap * (sizeof(uint64) + sizeof(uint32));
 	{
 		const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / regroup_group_bytes(g->spec.n_part) : 0;
-		const uint32 gcap = (uint32) Min(Min(room, RG_MAX_GROUPS), g->gcap == 0 ? RG_FIRST_SLOTS : (uint64) g->gcap * 2);
+		const uint32 gcap = (uint32) Min(Min(room, (uint64) sift_limit(win_regroup_groups, RG_MAX_GROUPS)), g->gcap == 0 ? RG_FIRST_SLOTS : (uint64) g->gcap * 2);
 
 		if (gcap <= g->gcap)
 			return false;

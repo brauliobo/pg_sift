@@ -22,6 +22,7 @@
 #include "bm25/planner/int.h"
 #include "bm25/segment/segment.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 
 #define MAX_IN_LIST		SIFT_SEMI_MAX_SET
 
@@ -292,7 +293,7 @@ semi_scan_worthwhile(PlannerInfo *root, RelOptInfo *dim)
 {
 	Path		seq = {.parent = dim,.pathtarget = dim->reltarget};
 
-	if (dim->tuples <= 0 || dim->tuples > SIFT_SEMI_MAX_SET || dim->pages > (2 * 1024 * 1024) / BLCKSZ)
+	if (dim->tuples <= 0 || dim->tuples > sift_limit(semi_set, SIFT_SEMI_MAX_SET) || dim->pages > (2 * 1024 * 1024) / BLCKSZ)
 		return false;
 	cost_seqscan(&seq, root, dim, NULL);
 	if (dim->cheapest_total_path)

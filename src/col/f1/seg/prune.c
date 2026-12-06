@@ -4,6 +4,7 @@
  * stale and what the planner learns from them before it opens a unit
  */
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "col/f1/seg/int.h"
 
 uint32
@@ -81,7 +82,7 @@ sift_cseg_pre_stale(SiftColSegment *seg, const SiftCPaggSpec *spec, int setting,
 		if (rows && (setting < SIFT_COL_FORMAT_ROWS || !sift_cseg_kinds_exact(seg)))
 			continue;
 		for (int d = 0; (spec->rfixed || rows) && d < spec->rollup[r].ndims; d++)
-			fits = fits && leaf_fits(seg, spec->rollup[r].dim[d], SIFT_PAGG_ROLLUP_TUPLES);
+			fits = fits && leaf_fits(seg, spec->rollup[r].dim[d], (uint32) sift_limit(rollup_tuples, SIFT_PAGG_ROLLUP_TUPLES));
 		if (c->roll[r] == 0 && fits)
 			return true;
 	}

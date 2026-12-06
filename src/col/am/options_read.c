@@ -7,17 +7,22 @@
 #include "col/am/int.h"
 #include "col/f1/am.h"
 #include "col/am/conn_route.h"
+#include "col/f2/kll/kll.h"
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
 #include "core/errctx.h"
+#include "core/limits.h"
 #include "core/ops.h"
 
 const SiftColOptions *
 sift_col_options(Relation index)
 {
-	static const SiftColOptions defaults = {.write_buffer_limit = SIFT_DEFAULT_WRITE_BUFFER_LIMIT, .dead_rewrite_pct = SIFT_COL_DEAD_AUTO, .rollup_on_demand = true, .vacuum_truncate = true, .cluster_advice = true, .dict_lookup = SIFT_COL_DICT_AUTO, .cube_minmax = true, .key_table = true, .superunit = SIFT_SUPER_DEFAULT_FAN};
+	static SiftColOptions defaults = {.write_buffer_limit = SIFT_DEFAULT_WRITE_BUFFER_LIMIT, .dead_rewrite_pct = SIFT_COL_DEAD_AUTO, .rollup_on_demand = true, .vacuum_truncate = true, .cluster_advice = true, .dict_lookup = SIFT_COL_DICT_AUTO, .cube_minmax = true, .key_table = true, .superunit = SIFT_SUPER_DEFAULT_FAN};
 
-	return index->rd_options ? (const SiftColOptions *) index->rd_options : &defaults;
+	if (index->rd_options)
+		return (const SiftColOptions *) index->rd_options;
+	defaults.write_buffer_limit = (int) sift_limit(write_buffer_kb, SIFT_DEFAULT_WRITE_BUFFER_LIMIT);
+	return &defaults;
 }
 
 COL_OPT_STR(sift_col_options_paths_raw, paths, "")
@@ -78,19 +83,25 @@ sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *po
 uint32
 sift_col_sketch_columns(const char *sketches, SiftKllSpecCol *cols)
 {
+	const uint32 max_kll = (uint32) sift_limit(kll_cols, SIFT_F2_KLL_MAX_COLS);
 	uint32		n,
 				nkll = 0;
 	const char *err = sift_kll_spec_parse(sketches, cols, 2 * SIFT_KLL_COLUMNS_PER_PART, &n);
 
 	if (err)
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid sketches option \"%s\": %s", sketches, err)));
-	if (n > 2 * SIFT_KLL_COLUMNS_PER_PART)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u columns, at most %d", n, 2 * SIFT_KLL_COLUMNS_PER_PART),
+	if (n > 2 * max_kll)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u columns, at most %u", n, 2 * max_kll),
 						errhint("Name fewer columns in the sketches option.")));
 	for (uint32 i = 0; i < n; i++)
+	{
+		if (cols[i].kll && cols[i].k > sift_limit(kll_k_max, SIFT_KLL_K_MAX))
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("kll sketch accuracy %u is above the limit %d", cols[i].k, (int) sift_limit(kll_k_max, SIFT_KLL_K_MAX)),
+							errhint("Use a k value of at most %d.", (int) sift_limit(kll_k_max, SIFT_KLL_K_MAX))));
 		nkll += cols[i].kll;
-	if (nkll > SIFT_KLL_COLUMNS_PER_PART)
-		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u kll columns, at most %d", nkll, SIFT_KLL_COLUMNS_PER_PART),
+	}
+	if (nkll > max_kll)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sketches names %u kll columns, at most %u", nkll, max_kll),
 						errhint("Name fewer columns in kll(...).")));
 	return n;
 }

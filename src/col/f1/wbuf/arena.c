@@ -36,6 +36,7 @@
 #include "col/f1/am.h"
 #include "core/shm/dsmreg.h"
 #include "col/f1/wbuf/int.h"
+#include "core/limits.h"
 #include "core/waits.h"
 #include "core/sql/sql.h"
 
@@ -117,7 +118,7 @@ arena_init(SIFT_DSM_INIT_ARGS)
 	memset(a, 0, sizeof(Arena));
 	SpinLockInit(&a->mutex);
 	ConditionVariableInit(&a->rebuilt);
-	a->slots_max = ARENA_SLOTS;
+	a->slots_max = (int) sift_limit(arena_slots, ARENA_SLOTS);
 	a->freehead = -1;
 	for (int i = 0; i < ARENA_SLOTS; i++)
 		a->slot[i].rebuilder = -1;

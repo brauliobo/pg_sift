@@ -37,6 +37,7 @@
 #include "agg/call_raises.h"
 #include "agg/int_bounds.h"
 #include "agg/qual/step.h"
+#include "core/limits.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/catmemo.h"
@@ -632,7 +633,7 @@ constant_pattern_match(const char *name, List *args, Oid inputcollid)
 	if (p->constisnull)
 		return true;
 	t = DatumGetTextPP(p->constvalue);
-	if (VARSIZE_ANY_EXHDR(t) > PATTERN_MAX)
+	if (VARSIZE_ANY_EXHDR(t) > sift_limit(agg_pattern_bytes, PATTERN_MAX))
 		return false;
 	wide = palloc_array(pg_wchar, VARSIZE_ANY_EXHDR(t) + 1);
 	rc = pg_regcomp(&re, wide, pg_mb2wchar_with_len(VARDATA_ANY(t), wide, VARSIZE_ANY_EXHDR(t)), REG_ADVANCED | REG_NOSUB | (op >= 4 ? REG_ICASE : 0), inputcollid);

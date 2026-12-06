@@ -12,6 +12,7 @@
 #include "col/f2/point_dir.h"
 #include "core/cmp.h"
 #include "core/damage.h"
+#include "core/limits.h"
 
 #define POINT_POOL		6		/* columns that are not keys by themselves and are tried together */
 
@@ -293,7 +294,7 @@ point_keys(const SiftRows *rows, PointKey *keys, int cap)
 	}
 	qsort(weak, nweak, sizeof(PoolCol), pool_cmp);
 	nweak = Min(nweak, POINT_POOL);
-	for (int size = 2; size <= SIFT_POINT_MAX_COMP; size++)
+	for (int size = 2; size <= sift_limit(point_comp, SIFT_POINT_MAX_COMP); size++)
 		for (uint32 mask = 1; mask < (UINT32_C(1) << nweak); mask++)
 		{
 			PointKey	k = {0};
@@ -345,7 +346,7 @@ sift_point_dir_build(const SiftRows *rows, const int *gstart, int ng, uint64 par
 		ng <= 0 || (uint64) ng > (UINT64CONST(1) << (32 - SIFT_POINT_ROW_BITS)))
 		return false;
 	nkeys = point_keys(rows, keys, lengthof(keys));
-	for (int i = 0; i < nkeys && nkeep < SIFT_POINT_MAX_COLS; i++)
+	for (int i = 0; i < nkeys && nkeep < sift_limit(point_cols, SIFT_POINT_MAX_COLS); i++)
 	{
 		const int	n = key_nnz(rows, &keys[i]);
 		const uint64 cost = sift_point_col_bytes((uint32) n);

@@ -43,6 +43,7 @@
 #include "agg/scan_src.h"
 #include "agg/vexpr.h"
 #include "agg/settings.h"
+#include "core/limits.h"
 
 #define JOIN_MAX_KEYS	8
 
@@ -219,6 +220,8 @@ key_pair_ok(Oid l, Oid r, Oid collation)
 static void
 classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *restrictlist, SiftJoinShape *shape, List **okeys, List **ikeys)
 {
+	const int	max_keys = (int) sift_limit(agg_join_keys, JOIN_MAX_KEYS);
+
 	foreach_node(RestrictInfo, ri, (List *) restrictlist)
 	{
 		const OpExpr *op = (const OpExpr *) ri->clause;
@@ -245,7 +248,7 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 			shape->nother++;
 			continue;
 		}
-		if (!IsA(l, Var) || !IsA(r, Var) || !key_pair_ok(exprType(l), exprType(r), op->inputcollid) || list_length(*okeys) == JOIN_MAX_KEYS)
+		if (!IsA(l, Var) || !IsA(r, Var) || !key_pair_ok(exprType(l), exprType(r), op->inputcollid) || list_length(*okeys) >= max_keys)
 		{
 			shape->nunhashable++;
 			continue;

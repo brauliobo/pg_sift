@@ -962,6 +962,7 @@ test_rel_has_other(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_maint_workers] = SIFT_MAINT_MAX_WORKERS;
 	test_req_merge();
 	test_busy_db();
 	test_large_host();

@@ -11,6 +11,7 @@
 #include "col/pg.h"
 #include "col/scope/scope.h"
 #include "col/f1/reader.h"
+#include "core/limits.h"
 
 /* a head of two or three lanes (a numeric of more than 18 digits or of any other shape, an interval) or a uuid, bytea or other varlena image:
  * read through a dictionary of its datums */
@@ -165,11 +166,13 @@ sift_f1_idx_layout(Relation index)
 static void
 stats_bygroup(SiftSrcStats *st, const SiftColLeafStats *ls, int ncols)
 {
-	for (int j = 0; j < ncols && j < SIFT_COLSRC_MAX_LEAVES; j++)
+	const int	max_leaves = (int) sift_limit(layout_leaves, SIFT_COLSRC_MAX_LEAVES);
+
+	for (int j = 0; j < ncols && j < max_leaves; j++)
 	{
 		int			gi = ls[j].gord_gcol;
 
-		if (ls[j].gord_grp_rows > 0 && gi >= 0 && gi < ncols && gi < SIFT_COLSRC_MAX_LEAVES && ls[gi].nnull == 0 && ls[j].gord_grp_rows + ls[j].gord_free_rows >= 0.999 * ls[gi].nvals)
+		if (ls[j].gord_grp_rows > 0 && gi >= 0 && gi < ncols && gi < max_leaves && ls[gi].nnull == 0 && ls[j].gord_grp_rows + ls[j].gord_free_rows >= 0.999 * ls[gi].nvals)
 		{
 			st->gord_bygroup[gi] = true;
 			/* the segments without the second order are read in memory (sift_col_gorder_open): the planner prices their rows as the walk of the group leaf's own array would */
@@ -187,7 +190,9 @@ stats_bygroup(SiftSrcStats *st, const SiftColLeafStats *ls, int ncols)
 void
 sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *ls, const bool *wovf, const bool *wjnull, SiftSrcStats *st)
 {
-	for (int i = 0; i < ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
+	const int	max_leaves = (int) sift_limit(layout_leaves, SIFT_COLSRC_MAX_LEAVES);
+
+	for (int i = 0; i < ncols && i < max_leaves; i++)
 	{
 		const SiftColDef *def = &cols[i];
 		double		nonnull = ls[i].nvals - ls[i].nnull;
@@ -225,7 +230,7 @@ sift_src_leaf_stats(const SiftColDef *cols, int ncols, const SiftColLeafStats *l
 			st->max[i] = (double) ls[i].max;
 		}
 	}
-	for (int i = 0; i < ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
+	for (int i = 0; i < ncols && i < max_leaves; i++)
 		if (st->ovf[i] && ls[i].novf > 0)
 		{
 			const int	parent = cols[i].parent;
@@ -244,6 +249,7 @@ sift_f1_idx_stats(Relation index, SiftSrcStats *st)
 	SiftColIndexMeta *meta = sift_col_index_meta(index, &memo);
 	bool		wovf[SIFT_COLSRC_MAX_LEAVES],
 				wjnull[SIFT_COLSRC_MAX_LEAVES];
+	const int	max_leaves = (int) sift_limit(layout_leaves, SIFT_COLSRC_MAX_LEAVES);
 
 	memset(st, 0, sizeof(*st));
 	st->nrows = meta->stats.nrows;
@@ -253,13 +259,13 @@ sift_f1_idx_stats(Relation index, SiftSrcStats *st)
 	st->allvisible_frac = meta->stats.allvisible_frac;
 	/* a unit answers from its pre-aggregates when every page it has rows on is all-visible: the superblocks that are, a keyed unit (it spans the heap) only when all are */
 	st->exact_frac = (1.0 - st->keyed_frac) * meta->stats.clean_frac + (meta->stats.clean_frac >= 1.0 ? st->keyed_frac : 0.0);
-	for (int i = 0; i < meta->ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
+	for (int i = 0; i < meta->ncols && i < max_leaves; i++)
 	{
 		wovf[i] = (meta->stats.wbuf_ovf & SIFT_COL_OVF_BIT(i)) != 0;
 		wjnull[i] = (meta->stats.wbuf_jnull & SIFT_COL_OVF_BIT(i)) != 0;
 	}
 	sift_src_leaf_stats(meta->cols, meta->ncols, memo.leaves, wovf, wjnull, st);
-	for (int i = 0; i < meta->ncols && i < SIFT_COLSRC_MAX_LEAVES; i++)
+	for (int i = 0; i < meta->ncols && i < max_leaves; i++)
 		if (wovf[i] && st->ovf[i])
 			st->unheld_rows[i] += meta->stats.wbuf_ovf_rows;
 }

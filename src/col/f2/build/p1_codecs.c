@@ -13,6 +13,7 @@
 
 #include "col/compress.h"
 #include "col/f2/build/p1_int.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 
 typedef struct MergeColState
@@ -423,7 +424,7 @@ build_str_codec(SiftBuildSharedCodecs *sc, const MergeColState *m, int c, SiftCo
 	if (tier == SIFT_TIER_COLD_L2 && compress_alg >= 0 && compress_alg != SIFT_CC_ALG_LZ4 &&
 		sift_colz_available(SIFT_CC_ALG_ZSTD) && m->total_str_bytes >= 32768)
 	{
-		uint32		dict_cap = (uint32) Min((uint64) SIFT_ZSTD_DICT_MAX_BYTES, Max((uint64) SIFT_ZSTD_DICT_MIN_BYTES, m->total_str_bytes / 16));
+		uint32		dict_cap = (uint32) Min((uint64) sift_limit(zstd_dict_bytes, SIFT_ZSTD_DICT_MAX_BYTES), Max((uint64) SIFT_ZSTD_DICT_MIN_BYTES, m->total_str_bytes / 16));
 		uint8	   *dict = palloc(dict_cap);
 		StringInfoData sbuf;
 		Size	   *sizes = palloc((Size) m->n_str * sizeof(Size));
