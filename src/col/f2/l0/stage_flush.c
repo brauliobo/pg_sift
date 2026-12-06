@@ -26,6 +26,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
+#include "core/sift.h"
 
 typedef struct UncommittedLayout
 {
@@ -349,39 +350,56 @@ collect_stage_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg)
 }
 
 static void
+disarm_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg pg_attribute_unused())
+{
+	SiftRowBuf *mrb = (SiftRowBuf *) rb;
+
+	mrb->tag[col][row] = SIFT_COLTAG_NONE;
+	if (mrb->xpay != NULL && mrb->xpay[col] != NULL)
+	{
+		mrb->xpay[col][row] = NULL;
+		mrb->xplen[col][row] = 0;
+	}
+}
+
+static void
+disarm_rb_wide_blobs(SiftRowBuf *rb, int r0, int r1)
+{
+	if (rb == NULL || rb->tag == NULL)
+		return;
+	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_BLOB, r0, r1, disarm_wide_cb, NULL);
+}
+
+static void
 release_rb_wide_blobs(Relation rel, SiftRowBuf *rb)
 {
 	const SiftF2HostOps *host;
-	SiftExtVec	ext = {0};
+	SiftExtVec *ext;
 	StageWideReleaseCtx ctx;
-	MemoryContext cx;
-	uint32		holdoff;
 
 	if (rb == NULL || rb->n == 0 || rb->tag == NULL)
 		return;
 	host = sift_f2_store_open(rel)->host;
 	if (host == NULL || host->release_wide_ref == NULL)
 		return;
-	cx = CurrentMemoryContext;
-	holdoff = InterruptHoldoffCount;
+	ext = palloc0(sizeof(*ext));
 	HOLD_INTERRUPTS();
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
-		ctx = (StageWideReleaseCtx) {.rel = rel, .host = host, .ext = &ext};
+		ctx = (StageWideReleaseCtx) {.rel = rel, .host = host, .ext = ext};
 		sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_BLOB, 0, rb->n, collect_stage_wide_cb, &ctx);
-		if (ext.n > 0)
-			sift_fsm_release(rel, ext.ext, ext.n, InvalidFullTransactionId);
+		if (ext->n > 0)
+			sift_fsm_release(rel, ext->ext, ext->n, InvalidFullTransactionId);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);
 	}
-	PG_END_TRY();
-	if (ext.ext != NULL)
-		pfree(ext.ext);
+	SIFT_PG_END_TRY_QUIET();
+	if (ext->ext != NULL)
+		pfree(ext->ext);
+	pfree(ext);
 	RESUME_INTERRUPTS();
 }
 
@@ -520,7 +538,7 @@ static SiftL0Append
 flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
 {
 	const SiftF2Store *store = sift_f2_store_open(rel);
-	SiftL0Append done = SIFT_L0_NO_ROOM;
+	SiftL0Append volatile done = SIFT_L0_NO_ROOM;
 
 	if (p->rb->n == 0)
 		return SIFT_L0_APPENDED;
@@ -528,6 +546,8 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		done = append_refs(rel, st, p, run, key_hi);
 	if (done == SIFT_L0_NO_ROOM)
 	{
+		MemoryContext old_cx = CurrentMemoryContext;
+
 		PG_TRY();
 		{
 			spill_wide_blobs(rel, p->rb);
@@ -542,9 +562,13 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 				if (done == SIFT_L0_NO_ROOM)
 					done = write_part(rel, st, p, key_hi);
 			}
+			/* Disarm wide-blob ownership immediately on commit so a post-commit error cannot free live extents. */
+			if (done == SIFT_L0_APPENDED)
+				disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
 		}
 		PG_CATCH();
 		{
+			MemoryContextSwitchTo(old_cx);
 			sift_fsm_note_orphans(&rel->rd_locator);
 			PG_RE_THROW();
 		}
@@ -589,7 +613,7 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	SiftStagePart *victim;
 	MemoryContext scratch;
 	MemoryContext caller;
-	bool		written;
+	bool volatile written = false;
 	int			at;
 
 	if (p->rb->n == (int) st->bulk_rows)
@@ -606,11 +630,17 @@ sift_stage_bulk_check(Relation rel, SiftTxnStage *st, SiftStagePart *p)
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
 		MemoryContextSwitchTo(caller);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
 		release_rb_wide_blobs(rel, victim->rb);
+		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
 		end_scratch(scratch);
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(caller);
@@ -743,13 +773,14 @@ reroute(Relation rel, SiftTxnStage *st, const SiftManifestRead *now)
 	{
 		for (int i = 0; i < nold; i++)
 		{
-			const SiftRowBuf *from = old[i].rb;
+			SiftRowBuf *from = old[i].rb;
 
 			for (int r = 0; r < from->n; r++)
 			{
 				SiftStagePart *p = sift_stage_part_get(st, &now->entries[sift_stage_route(now, from->keys[r])]);
 
 				sift_rowbuf_copy_row(p->rb, from, r, from->xmin[r], from->cmin[r], from->subxid[r]);
+				disarm_rb_wide_blobs(from, r, r + 1);
 				sift_stage_row_added(st, p, from->tid[r]);
 			}
 			sift_rowbuf_free(old[i].rb);
@@ -758,11 +789,20 @@ reroute(Relation rel, SiftTxnStage *st, const SiftManifestRead *now)
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(prev);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
 		for (int i = 0; i < nold; i++)
 			release_rb_wide_blobs(rel, old[i].rb);
 		release_stage_wide_blobs(rel, st);
+		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		if (old != NULL)
+			pfree(old);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	if (old != NULL)
@@ -818,9 +858,10 @@ flush_parts(Relation rel, SiftTxnStage *st, const SiftManifestRead *now, DelRun 
 static void
 write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 {
+	MemoryContext old_cx = CurrentMemoryContext;
 	SiftManifestRead now;
-	DelRun	   *runs;
-	int			nruns;
+	DelRun * volatile runs = NULL;
+	int volatile nruns = 0;
 	FlushedPart *flushed = NULL;
 	int			nflushed = 0,
 				cap = 0;
@@ -843,7 +884,7 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 			if (now.version != st->routing.version && !sift_manifest_same_topology(&now, &st->routing))
 				reroute(rel, st, &now);
 			nruns = 0;
-			runs = at_end ? del_runs(&(DelSet) {.v = st->dels,.n = st->ndels}, &now, &nruns) : NULL;
+			runs = at_end ? del_runs(&(DelSet) {.v = st->dels,.n = st->ndels}, &now, (int *) &nruns) : NULL;
 			if (flush_parts(rel, st, &now, runs, nruns, &flushed, &nflushed, &cap))
 				break;
 			if (tries + 1 == SIFT_STAGE_ROUTE_TRIES)
@@ -854,9 +895,16 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
 		release_stage_wide_blobs(rel, st);
+		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	sift_stage_reset_parts(st);

@@ -588,7 +588,7 @@ sift_lease_page_fill(const BlockNumber *blks, int n)
 		}
 		for (uint32 spins = 0;
 			 fresh != 0 && !pg_atomic_compare_exchange_u64(&s->pool.word, &w, POOL_WORD(POOL_CLAIM(w), POOL_FILLS_NEXT(w), POOL_MASK(w) | fresh));)
-			sift_spin_backoff(&spins);
+			sift_spin_backoff_no_cfi(&spins);
 		pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
 	}
 	(void) pg_atomic_compare_exchange_u32(&s->pool.filling, &flag, 0);

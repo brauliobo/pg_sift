@@ -11,6 +11,7 @@
 #include "col/f2/del/pend.h"
 #include "core/f2/walk.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 #include "core/wal_conflict.h"
 
 #define PD(p)	((SiftPendDelPageData *) SiftPageGetData(p))
@@ -585,29 +586,26 @@ sift_pend_del_place(SiftXlog *x, Relation rel, uint64 part_id, BlockNumber head,
 static void
 pend_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n)
 {
-	MemoryContext cx = CurrentMemoryContext;
-	uint32		holdoff = InterruptHoldoffCount;
-	SiftExtent *ext;
+	SiftExtent * volatile ext = NULL;
 
 	if (n <= 0)
 		return;
 	HOLD_INTERRUPTS();
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		ext = palloc((Size) n * sizeof(SiftExtent));
 		for (int i = 0; i < n; i++)
 			ext[i] = (SiftExtent) {blks[i], 1};
 		sift_fsm_release(rel, ext, n, InvalidFullTransactionId);
-		pfree(ext);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
+	if (ext != NULL)
+		pfree(ext);
 	RESUME_INTERRUPTS();
 }
 
@@ -642,33 +640,58 @@ alloc_next_page(SiftNewPageLog *log, uint32 part_id, BlockNumber *head, int chai
 	return page.blk;
 }
 
+static BlockNumber
+write_chain_pages(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber head, int *pages, bool count_pages, uint16 flags, const SiftPendDelRec *recs, int n, bool commit)
+{
+	MemoryContext old_cx = CurrentMemoryContext;
+	uint32		holdoff = InterruptHoldoffCount;
+	SiftNewPageLog *log = palloc(sizeof(*log));
+	PendAllocVec *alloc = palloc0(sizeof(*alloc));
+	BlockNumber volatile cur = head;
+
+	*log = SIFT_NEWLOG_BEGIN(rel);
+	PG_TRY();
+	{
+		BlockNumber b = head;
+
+		for (int done = 0, took = 0; done < n; done += took)
+			(void) alloc_next_page(log, (uint32) part_id, &b, count_pages ? ++*pages : 1, flags, recs + done, n - done, alloc, &took);
+		sift_newlog_end(log);
+		if (commit)
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_pend_del = true,.new_pend_del_blk = b});
+		cur = b;
+	}
+	PG_CATCH();
+	{
+		ErrorData  *edata;
+
+		sift_xlog_catch_release(&log->x, holdoff, InvalidBuffer);
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		pend_release_blocks_quiet(rel, alloc->v, alloc->n);
+		RESUME_INTERRUPTS();
+		sift_fsm_note_orphans(&rel->rd_locator);
+		if (alloc->v != NULL)
+			pfree(alloc->v);
+		pfree(alloc);
+		pfree(log);
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
+	if (alloc->v != NULL)
+		pfree(alloc->v);
+	pfree(alloc);
+	pfree(log);
+	return cur;
+}
+
 /* The records past the end of a chain made new, as new pages that each name the one before: MAX_GENERIC_XLOG_PAGES of them to a record of the log, and one commit of the manifest for the newest */
 static void
 grow_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *head, int *pages, const SiftPendDelRec *recs, int n)
 {
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.set_pend_del = true};
-	PendAllocVec alloc = {0};
-
-	PG_TRY();
-	{
-		for (int done = 0, took = 0; done < n; done += took)
-			(void) alloc_next_page(&log, (uint32) part_id, head, ++*pages, 0, recs + done, n - done, &alloc, &took);
-		sift_newlog_end(&log);
-		e.new_pend_del_blk = *head;
-		sift_manifest_commit(rel, &e);
-	}
-	PG_CATCH();
-	{
-		HOLD_INTERRUPTS();
-		pend_release_blocks_quiet(rel, alloc.v, alloc.n);
-		RESUME_INTERRUPTS();
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	if (alloc.v != NULL)
-		pfree(alloc.v);
+	*head = write_chain_pages(rel, part_id, key_lo, *head, pages, true, 0, recs, n, true);
 }
 
 /* The records after the last page of the chain, which is full, are all placed (a chain made new) or one page of them is (a forward one: the last page links to it); how many */
@@ -678,7 +701,10 @@ extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *hea
 	BlockNumber old = BufferGetBlockNumber(buf);
 	bool		rev = (PD(BufferGetPage(buf))->flags & SIFT_PEND_DEL_REV) != 0;
 	int			take;
-	SiftXlog	x;
+	MemoryContext old_cx = CurrentMemoryContext;
+	uint32		holdoff;
+	SiftXlog   *x;
+	Buffer volatile locked_buf = InvalidBuffer;
 	Page		pg;
 	BlockNumber volatile blk = InvalidBlockNumber;
 
@@ -689,18 +715,27 @@ extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *hea
 		return n;
 	}
 	take = write_forward_page(rel, (uint32) part_id, (BlockNumber *) &blk, recs, n);
+	holdoff = InterruptHoldoffCount;
+	x = palloc0(sizeof(*x));
 	PG_TRY();
 	{
-		buf = lock_pd(rel, old, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
-		x = sift_xlog_start(rel);
-		pg = sift_xlog_register(&x, buf, 0);
+		locked_buf = lock_pd(rel, old, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
+		*x = sift_xlog_start(rel);
+		pg = sift_xlog_register(x, locked_buf, 0);
+		locked_buf = InvalidBuffer;
 		PD(pg)->next_blk = blk;
 		PD(pg)->flags |= SIFT_PEND_DEL_SEALED;
 		pd_seal(pg, pd_held(pg));
-		sift_xlog_done(&x);
+		sift_xlog_done(x);
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		sift_xlog_catch_release(x, holdoff, locked_buf);
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		if (blk != InvalidBlockNumber)
 		{
 			HOLD_INTERRUPTS();
@@ -708,140 +743,101 @@ extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *hea
 			RESUME_INTERRUPTS();
 		}
 		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		pfree(x);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	pfree(x);
 	(*pages)++;
-	UnlockReleaseBuffer(buf);
 	return take;
 }
 
 BlockNumber
 sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const SiftPendDelRec *recs, int n)
 {
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-	PendAllocVec alloc = {0};
-
-	PG_TRY();
-	{
-		for (int done = 0, took = 0; done < n; done += took)
-			(void) alloc_next_page(&log, (uint32) part_id, &settled, 1, SIFT_PEND_DEL_SETTLED, recs + done, n - done, &alloc, &took);
-		sift_newlog_end(&log);
-	}
-	PG_CATCH();
-	{
-		HOLD_INTERRUPTS();
-		pend_release_blocks_quiet(rel, alloc.v, alloc.n);
-		RESUME_INTERRUPTS();
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	if (alloc.v != NULL)
-		pfree(alloc.v);
-	return settled;
+	return write_chain_pages(rel, part_id, NULL, settled, NULL, false, SIFT_PEND_DEL_SETTLED, recs, n, false);
 }
 
 BlockNumber
 sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n)
 {
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(rel);
-	PendAllocVec alloc = {0};
 	int			pages = 0;
 
-	PG_TRY();
-	{
-		for (int done = 0, took = 0; done < n; done += took)
-			(void) alloc_next_page(&log, (uint32) part_id, &below, ++pages, 0, recs + done, n - done, &alloc, &took);
-		sift_newlog_end(&log);
-	}
-	PG_CATCH();
-	{
-		HOLD_INTERRUPTS();
-		pend_release_blocks_quiet(rel, alloc.v, alloc.n);
-		RESUME_INTERRUPTS();
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-	if (alloc.v != NULL)
-		pfree(alloc.v);
-	return below;
+	return write_chain_pages(rel, part_id, NULL, below, &pages, true, 0, recs, n, false);
 }
 
 void
 sift_pend_del_release_until(Relation rel, uint64 part_id, BlockNumber head, BlockNumber stop)
 {
-	PendAllocVec vec = {0};
-	MemoryContext cx = CurrentMemoryContext;
-	uint32		holdoff = InterruptHoldoffCount;
+	PendAllocVec *vec = palloc0(sizeof(*vec));
 
 	if (head == InvalidBlockNumber || head == stop)
+	{
+		pfree(vec);
 		return;
+	}
 	HOLD_INTERRUPTS();
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		SiftWalk	w = SIFT_WALK_INIT(rel, "pending deletes rollback");
 
 		for (BlockNumber blk = head; blk != stop && sift_walk_on(&w, blk);)
 		{
 			Buffer		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
+			BlockNumber next_blk = PD(BufferGetPage(buf))->next_blk;
 
-			if (vec.n == vec.cap)
-			{
-				int			ncap = (int) Min((uint64) Max(8, vec.cap * 2), MaxAllocSize / sizeof(BlockNumber));
-
-				vec.v = vec.v != NULL ? repalloc(vec.v, (Size) ncap * sizeof(BlockNumber))
-					: palloc((Size) ncap * sizeof(BlockNumber));
-				vec.cap = ncap;
-			}
-			vec.v[vec.n++] = blk;
-			blk = PD(BufferGetPage(buf))->next_blk;
 			UnlockReleaseBuffer(buf);
+			if (vec->n == vec->cap)
+			{
+				int			ncap = (int) Min((uint64) Max(8, vec->cap * 2), MaxAllocSize / sizeof(BlockNumber));
+
+				vec->v = vec->v != NULL ? repalloc(vec->v, (Size) ncap * sizeof(BlockNumber))
+					: palloc((Size) ncap * sizeof(BlockNumber));
+				vec->cap = ncap;
+			}
+			vec->v[vec->n++] = blk;
+			blk = next_blk;
 		}
-		if (vec.n > 0)
-			pend_release_blocks_quiet(rel, vec.v, vec.n);
+		if (vec->n > 0)
+			pend_release_blocks_quiet(rel, vec->v, vec->n);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);
 	}
-	PG_END_TRY();
-	if (vec.v != NULL)
-		pfree(vec.v);
+	SIFT_PG_END_TRY_QUIET();
+	if (vec->v != NULL)
+		pfree(vec->v);
+	pfree(vec);
 	RESUME_INTERRUPTS();
 }
 
 void
 sift_pend_del_release_trimmed(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber settled, const BlockNumber *pages, int n, bool quiet)
 {
-	MemoryContext cx = CurrentMemoryContext;
-	uint32		holdoff = InterruptHoldoffCount;
-	SiftExtent *ext;
+	SiftExtent * volatile ext = NULL;
 
 	if (settled == InvalidBlockNumber || n <= 0)
 		return;
 	if (quiet)
 		HOLD_INTERRUPTS();
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		ext = palloc((Size) n * sizeof(SiftExtent));
 		for (int i = 0; i < n; i++)
 			ext[i] = (SiftExtent) {pages[i], 1};
 		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.release = ext,.nrelease = n});
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
 		if (!quiet)
 			PG_RE_THROW();
-		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
+	if (ext != NULL)
+		pfree(ext);
 	if (quiet)
 		RESUME_INTERRUPTS();
 }

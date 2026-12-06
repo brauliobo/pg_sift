@@ -110,24 +110,40 @@ static bool
 append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages)
 {
 	SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, e);
-	SiftColDeltaDiskChain d = {.rel = rel,.entry = e};
-	SiftColDeltaWriter w = sift_col_delta_disk_writer(&d);
 	uint32		need = sift_col_delta_batch_pages(b);
 	uint32		max_pages = (uint32) sift_limit(col_delta_max_pages, SIFT_COL_DELTA_MAX_PAGES);
+	MemoryContext old_cx = CurrentMemoryContext;
+	uint32		holdoff;
+	SiftColDeltaDiskChain *d;
+	SiftColDeltaWriter w;
 
 	if ((uint32) a.npages + need > max_pages || (uint32) a.npages + need > PG_UINT16_MAX)
 		return false;
+	holdoff = InterruptHoldoffCount;
+	d = palloc0(sizeof(*d));
+	*d = (SiftColDeltaDiskChain) {.rel = rel,.entry = e};
+	w = sift_col_delta_disk_writer(d);
 	PG_TRY();
 	{
 		sift_col_delta_chain_append(&w, &a, b, next);
 	}
 	PG_CATCH();
 	{
-		sift_col_delta_disk_abort(&d);
+		ErrorData  *edata;
+
+		sift_xlog_catch_release(&d->new_pages.x, holdoff, InvalidBuffer);
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		sift_col_delta_disk_abort(d);
+		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		pfree(d);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	pfree(d);
 	SIFT_INVARIANT(a.npages <= max_pages && a.npages <= PG_UINT16_MAX,
 				   "column delta chain page count %u exceeded limit %u", a.npages, max_pages);
 	*npages = a.npages;

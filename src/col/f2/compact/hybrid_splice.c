@@ -621,8 +621,7 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	nkeys = dh->nentries;
 	off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 	budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
-	auto_cap = Min(budget, off_max);
-	exp_cap = Max(Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), Min(off_max, SIFT_AUX_SKIP_AGG_CAP)), auto_cap);
+	sift_aux_skip_caps(budget, off_max, &auto_cap, &exp_cap);
 	at = sizeof(oh) + (uint64) nkeys * sizeof(SiftSkipColDesc);
 	meta = MAXALIGN((ng + 1) * 4 + ng);
 	odesc = palloc0(nkeys * sizeof(SiftSkipColDesc));
@@ -656,9 +655,9 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 		}
 		else
 		{
-			if (at + auto_used + meta > auto_cap || at + body.len + meta > off_max)
+			if (at + auto_used + meta > auto_cap || at + body.len + meta > off_max || at + body.len + meta > exp_cap)
 				continue;
-			limit = Min(auto_cap - (at + auto_used + meta), off_max - (at + body.len + meta));
+			limit = Min(auto_cap - (at + auto_used + meta), Min(off_max, exp_cap) - (at + body.len + meta));
 		}
 		off[0] = 0;
 		for (uint32 g = 0; g < ng && fit; g++)
@@ -676,7 +675,8 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 			off[g + 1] = (uint32) data.len;
 		}
 		if (!fit || (is_exp ? at + body.len + meta + data.len > exp_cap :
-					 (at + auto_used + meta + data.len > auto_cap || at + body.len + meta + data.len > off_max)))
+					 (at + auto_used + meta + data.len > auto_cap || at + body.len + meta + data.len > off_max ||
+					  at + body.len + meta + data.len > exp_cap)))
 		{
 			sift_part_buf_free(&data);
 			continue;

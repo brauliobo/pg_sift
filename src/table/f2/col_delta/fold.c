@@ -67,9 +67,7 @@ trail_free(Trail *t)
 		pfree(t->pages);
 	if (t->dir_blks != NULL)
 		pfree(t->dir_blks);
-	t->pages = NULL;
-	t->dir_blks = NULL;
-	t->npages = t->ndir = 0;
+	t->pages = NULL; t->dir_blks = NULL; t->npages = t->ndir = 0;
 }
 
 static const char *
@@ -155,10 +153,7 @@ trail_open_anchor(Trail *t, Relation rel, uint64 part_id, SiftColDeltaAnchor anc
 	BlockNumber *blks;
 	const char *why;
 
-	memset(t, 0, offsetof(Trail, page));
-	t->rel = rel;
-	t->part_id = part_id;
-	t->disk = (SiftColDeltaDiskReader) {.rel = rel,.part_id = (uint32) part_id};
+	*t = (Trail) {.rel = rel,.part_id = part_id,.disk = {.rel = rel,.part_id = (uint32) part_id}};
 	t->reader = sift_col_delta_disk_reader(&t->disk);
 	if (!sift_col_delta_anchor_has_chain(&anchor))
 		return false;
@@ -233,15 +228,6 @@ typedef struct RecIter
 	uint32		seq;
 } RecIter;
 
-static RecIter
-rec_iter(const char *page, uint32 nrecords, uint32 first_seq)
-{
-	RecIter		it = {.left = nrecords,.nextseq = first_seq};
-
-	sift_col_delta_recs_init(&it.recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
-	return it;
-}
-
 static bool
 rec_next(RecIter *it)
 {
@@ -258,8 +244,10 @@ trail_iter(Trail *t, int i)
 {
 	uint32		count;
 	const char *page = trail_page(t, i, &count);
+	RecIter		it = {.left = count,.nextseq = t->pages[i].first_seq};
 
-	return rec_iter(page, count, t->pages[i].first_seq);
+	sift_col_delta_recs_init(&it.recs, sift_col_delta_page_first(page), sift_col_delta_page_end(page));
+	return it;
 }
 
 /* ---- the fold ---- */
@@ -399,18 +387,15 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 {
 	Fold	   *f = palloc0(sizeof(Fold));
 
-	f->rel = rel;
-	f->store = sift_f2_store_open(rel);
+	*f = (Fold) {
+		.rel = rel,.store = sift_f2_store_open(rel),.gens = memcpy(palloc(sizeof(uint64) * Max(ngens, 1)), gens, sizeof(uint64) * ngens),
+		.ngens = ngens,.live = sift_col_delta_sorted_gens(parts, nparts),.nlive = nparts,
+		.parts = memcpy(palloc(sizeof(SiftPartDesc) * Max(nparts, 1)), parts, sizeof(SiftPartDesc) * nparts),.nparts = nparts,
+		.cx = CurrentMemoryContext
+	};
 	sift_xid_horizon_init(&f->hc, horizon);
 	f->hz = (SiftColDeltaHorizon) {.ctx = &f->hc,.status = sift_col_delta_horizon_status};
-	f->gens = memcpy(palloc(sizeof(uint64) * Max(ngens, 1)), gens, sizeof(uint64) * ngens);
-	f->ngens = ngens;
 	qsort(f->gens, ngens, sizeof(uint64), gen_cmp);
-	f->live = sift_col_delta_sorted_gens(parts, nparts);
-	f->nlive = nparts;
-	f->parts = memcpy(palloc(sizeof(SiftPartDesc) * Max(nparts, 1)), parts, sizeof(SiftPartDesc) * nparts);
-	f->nparts = nparts;
-	f->cx = CurrentMemoryContext;
 	f->folded_leaf = palloc0(sizeof(bool) * Max(f->store->ncols, 1));
 	f->had_chain = trail_open(&f->trail, rel, entry, NULL);
 	if (f->had_chain)
@@ -421,11 +406,10 @@ fold_open(Relation rel, const SiftPartitionEntry *entry, const SiftPartDesc *par
 
 static const bool *fold_folded_leaves(void *fold) { return ((Fold *) fold)->had_chain ? ((Fold *) fold)->folded_leaf : NULL; }
 
-static bool fold_folds_part(void *fold, uint64 part_gen)
+static bool
+fold_folds_part(void *fold, uint64 part_gen)
 {
-	Fold	   *f = fold;
-
-	return in_sorted(f->folded_gens, f->nfolded_gens, part_gen);
+	return in_sorted(((Fold *) fold)->folded_gens, ((Fold *) fold)->nfolded_gens, part_gen);
 }
 
 static void
@@ -737,6 +721,9 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 		trail_free(&f->pre);
 		return;
 	}
+	MemoryContext old_cx = CurrentMemoryContext;
+	uint32		holdoff = InterruptHoldoffCount;
+
 	f->out = sift_col_delta_chain_out_begin(f->rel, &f->pre_entry, &f->new_anchor);
 	f->stripped = plan.stripped;
 	PG_TRY();
@@ -746,7 +733,19 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 	}
 	PG_CATCH();
 	{
-		fold_forget(f); sift_fsm_note_orphans(&f->rel->rd_locator); PG_RE_THROW();
+		ErrorData  *edata;
+		SiftColDeltaDiskChain *d = f->out != NULL ? sift_col_delta_chain_out_disk(f->out) : NULL;
+
+		if (d != NULL) sift_xlog_catch_release(&d->new_pages.x, holdoff, InvalidBuffer);
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		if (d != NULL) { sift_col_delta_disk_abort(d); f->out = NULL; }
+		RESUME_INTERRUPTS();
+		trail_free(&f->pre);
+		sift_fsm_note_orphans(&f->rel->rd_locator);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	sift_col_delta_compact_plan_free(&plan);

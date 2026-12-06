@@ -482,9 +482,10 @@ write_section(Builder *b, const bool *const *empty, SiftPartBuf *out)
 {
 	SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = b->ng};
 	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
-	const uint64 auto_cap = Min(b->budget, off_max);
-	const uint64 agg_cap = Min(off_max, SIFT_AUX_SKIP_AGG_CAP);
-	const uint64 exp_cap = Max(Min(Max(b->budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), auto_cap);
+	uint64		auto_cap,
+				exp_cap;
+
+	sift_aux_skip_caps(b->budget, off_max, &auto_cap, &exp_cap);
 	uint64		at = sizeof(h) + (uint64) b->ns * sizeof(SiftSkipColDesc);
 	uint64		meta = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32) + b->ng);
 	uint64		auto_used = 0;
@@ -579,9 +580,10 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 {
 	Builder		b = {.ng = ng,.budget = sift_aux_skip_budget(aux)};
 	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
-	const uint64 auto_cap = Min(b.budget, off_max);
-	const uint64 agg_cap = Min(off_max, SIFT_AUX_SKIP_AGG_CAP);
-	const uint64 exp_cap = Max(Min(Max(b.budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), auto_cap);
+	uint64		auto_cap,
+				exp_cap;
+
+	sift_aux_skip_caps(b.budget, off_max, &auto_cap, &exp_cap);
 	bool	  **empty = palloc0(Max(rows->ncols, 1) * sizeof(bool *));
 	Candidate  *cand = palloc(Max(rows->ncols, 1) * 2 * sizeof(Candidate));
 	int			ncand = 0;
@@ -684,8 +686,8 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			{
 				if (cand[i].weight == 0)
 					continue;
-				if (b.bytes < b.budget)
-					filter_stream(&b, rows, gstart, &cand[i], (b.budget - b.bytes) * cand[i].weight / weight);
+				if (b.bytes < auto_cap)
+					filter_stream(&b, rows, gstart, &cand[i], (auto_cap - b.bytes) * cand[i].weight / weight);
 				weight -= cand[i].weight;
 			}
 		}

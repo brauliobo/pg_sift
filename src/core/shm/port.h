@@ -222,29 +222,37 @@ sift_shm_wait_done(void)
 
 #endif							/* SIFT_SHM_STANDALONE */
 
-/* Bounded exponential backoff with interrupt check for SHM spin/CAS/seqlock loops. */
+/* Non-interruptible spin backoff for exclusive LWLock, xact-end, and shmem-exit critical sections (pure delay, no CFI/usleep). */
 static inline void
-sift_spin_backoff(uint32 *spins)
+sift_spin_backoff_no_cfi(uint32 *spins)
 {
 	uint32		n = *spins;
-	uint32		delay;
+	uint32		delay = UINT32_C(1) << (n < 6 ? n : 6);
 
-#ifndef SIFT_SHM_STANDALONE
-	CHECK_FOR_INTERRUPTS();
-#endif
-	delay = UINT32_C(1) << (n < 6 ? n : 6);
 	for (uint32 k = 0; k < delay; k++)
 #ifndef SIFT_SHM_STANDALONE
 		pg_spin_delay();
 #else
 		sched_yield();
 #endif
+	*spins = n + 1;
+}
+
+/* Bounded exponential backoff with interrupt check for unlocked SHM spin/CAS/seqlock loops. */
+static inline void
+sift_spin_backoff(uint32 *spins)
+{
+	uint32		n = *spins;
+
+#ifndef SIFT_SHM_STANDALONE
+	CHECK_FOR_INTERRUPTS();
+#endif
+	sift_spin_backoff_no_cfi(spins);
 #ifndef SIFT_SHM_STANDALONE
 	if (n >= 10)
 		pg_usleep(10);
 	CHECK_FOR_INTERRUPTS();
 #endif
-	*spins = n + 1;
 }
 
 #endif							/* SIFT_SHM_PORT_H */

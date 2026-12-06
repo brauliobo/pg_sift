@@ -513,11 +513,7 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 
 	if (!w->want_skip || w->nskip_streams == 0 || (budget == 0 && !w->has_explicit_skip))
 		return false;
-	auto_cap = Min(budget, off_max);
-	exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), Min(off_max, SIFT_AUX_SKIP_AGG_CAP));
-	exp_cap = Max(exp_cap, auto_cap);
-	if (off_max < SIFT_AUX_SKIP_AGG_CAP)
-		exp_cap = Min(exp_cap, off_max);
+	sift_aux_skip_caps(budget, off_max, &auto_cap, &exp_cap);
 	list = palloc((Size) w->nskip_streams * sizeof(SkipStreamCol *));
 	for (int i = 0; i < w->nskip_streams; i++)
 		list[i] = &w->skip_streams[i];
@@ -538,7 +534,8 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 			if (at + body.len + meta + s->data.len > exp_cap)
 				continue;
 		}
-		else if (at + auto_used + meta + s->data.len > auto_cap || at + body.len + meta + s->data.len > off_max)
+		else if (at + auto_used + meta + s->data.len > auto_cap || at + body.len + meta + s->data.len > off_max ||
+				 at + body.len + meta + s->data.len > exp_cap)
 			continue;
 		else
 			auto_used += meta + s->data.len;

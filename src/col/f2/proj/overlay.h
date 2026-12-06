@@ -9,6 +9,7 @@
 #include "core/host.h"
 
 #include "col/f2/del/delvec.h"
+#include "col/f2/part/idx.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/vacuum/vm.h"
@@ -69,6 +70,42 @@ static inline bool
 sift_proj_sort_row_dead(const SiftPendDelIndex *dv_dead, const SiftPendDelIndex *pend, uint64 tid)
 {
 	return (dv_dead != NULL && sift_pdel_idx_has(dv_dead, tid)) || (pend != NULL && sift_pdel_idx_has(pend, tid));
+}
+
+typedef struct SiftProjBaseSnap
+{
+	const SiftPartDesc *parts;
+	int			nparts;
+	uint32	   *dv_len;
+	SiftPartGenIndex by_gen;
+} SiftProjBaseSnap;
+
+static inline void
+sift_proj_base_snap_init_idx(SiftProjBaseSnap *s, const SiftPartDesc *parts, int nparts, uint32 *dv_len)
+{
+	*s = (SiftProjBaseSnap) {.parts = parts,.nparts = nparts,.dv_len = dv_len};
+	sift_part_gen_idx_init(&s->by_gen, parts, nparts);
+}
+
+static inline void
+sift_proj_base_snap_free(SiftProjBaseSnap *s)
+{
+	sift_part_gen_idx_free(&s->by_gen);
+	if (s->dv_len != NULL)
+		pfree(s->dv_len);
+	s->dv_len = NULL;
+}
+
+static inline bool
+sift_proj_base_unchanged(const SiftProjBaseSnap *was, const SiftProjBaseSnap *now, uint64 src_gen)
+{
+	const SiftPartDesc *w = sift_part_gen_idx_find(&was->by_gen, src_gen);
+	const SiftPartDesc *n = sift_part_gen_idx_find(&now->by_gen, src_gen);
+
+	if (w == NULL || n == NULL)
+		return false;
+	return w->dv_gen == n->dv_gen && w->dv_blk == n->dv_blk &&
+		was->dv_len[w - was->parts] == now->dv_len[n - now->parts];
 }
 
 #endif							/* SIFT_F2_PROJ_OVERLAY_H */

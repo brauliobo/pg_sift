@@ -20,6 +20,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/part/idx.h"
+#include "col/f2/proj/overlay.h"
 #include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "col/f2/part/format.h"
@@ -333,20 +334,15 @@ refresh_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns
 }
 
 /* What the refresh of a partition read of its base parts before it built from them: a projection part is linked only to a base part that is still there with the deletion vector it was built over */
-typedef struct BaseSnap
-{
-	const SiftPartDesc *parts;
-	int			nparts;
-	uint32	   *dv_len;			/* the length of the stream of each part's deletion vector (a delta is appended to it without a new generation) */
-} BaseSnap;
-
-static BaseSnap
+static SiftProjBaseSnap
 base_snap(Relation rel, SiftPartDesc *parts, int nparts)
 {
-	BaseSnap	s = {.parts = parts,.nparts = nparts,.dv_len = palloc0(Max(nparts, 1) * sizeof(uint32))};
+	SiftProjBaseSnap s;
+	uint32	   *dv_len = palloc0(Max(nparts, 1) * sizeof(uint32));
 
 	for (int i = 0; i < nparts; i++)
-		s.dv_len[i] = sift_dv_refresh_desc(rel, &parts[i]);
+		dv_len[i] = sift_dv_refresh_desc(rel, &parts[i]);
+	sift_proj_base_snap_init_idx(&s, parts, nparts, dv_len);
 	return s;
 }
 
@@ -362,28 +358,6 @@ name_idx_cmp(const void *a, const void *b)
 	return strcmp(((const NameRefIdx *) a)->name, ((const NameRefIdx *) b)->name);
 }
 
-static int
-part_gen_cmp(const void *a, const void *b)
-{
-	uint64		x = ((const SiftPartDesc *) a)->part_gen,
-				y = ((const SiftPartDesc *) b)->part_gen;
-
-	return x < y ? -1 : x > y;
-}
-
-static bool
-base_unchanged(const BaseSnap *was, const BaseSnap *now, uint64 src_gen)
-{
-	SiftPartDesc key = {.part_gen = src_gen};
-	const SiftPartDesc *w = was->nparts > 0 ? bsearch(&key, was->parts, (size_t) was->nparts, sizeof(SiftPartDesc), part_gen_cmp) : NULL;
-	const SiftPartDesc *n = now->nparts > 0 ? bsearch(&key, now->parts, (size_t) now->nparts, sizeof(SiftPartDesc), part_gen_cmp) : NULL;
-
-	if (w == NULL || n == NULL)
-		return false;
-	return w->dv_gen == n->dv_gen && w->dv_blk == n->dv_blk &&
-		was->dv_len[w - was->parts] == now->dv_len[n - now->parts];
-}
-
 static void
 release_part(Relation rel, const SiftPartDesc *d)
 {
@@ -395,14 +369,14 @@ release_part(Relation rel, const SiftPartDesc *d)
 
 /* The parts built from a base part that changed since are released, the others stay; the parts of the projection they replace go with them */
 static void
-keep_unchanged(Relation rel, Built *b, const BaseSnap *was, const BaseSnap *now)
+keep_unchanged(Relation rel, Built *b, const SiftProjBaseSnap *was, const SiftProjBaseSnap *now)
 {
 	SiftU64Set	built_src;
 	int			kept = 0;
 
 	for (int k = 0; k < b->n; k++)
 	{
-		if (base_unchanged(was, now, b->links[k].src_gen))
+		if (sift_proj_base_unchanged(was, now, b->links[k].src_gen))
 		{
 			b->parts[kept] = b->parts[k];
 			b->links[kept++] = b->links[k];
@@ -453,7 +427,7 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 				built = 0;
 	SiftPartDesc *base,
 			   *now;
-	BaseSnap	was,
+	SiftProjBaseSnap was,
 				after;
 	SiftProjDelta *deltas;
 	Built	   *bs = NULL;
@@ -503,6 +477,8 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 									  .drop_src_gens = bs[i].drop_src, .ndrop_links = bs[i].ndrop, .add_links = bs[i].links, .nadd_links = bs[i].n};
 		built += bs[i].n;
 	}
+	sift_proj_base_snap_free(&was);
+	sift_proj_base_snap_free(&after);
 	if (nd > 0)
 	{
 		SiftManifestProjUpdate upd = {.deltas = deltas, .ndeltas = nd};

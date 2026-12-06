@@ -8,6 +8,7 @@
 #include "col/f2/meta.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
+#include "core/sift.h"
 #include "table/f2/col_delta/dir.h"
 #include "table/f2/col_delta/xlog.h"
 
@@ -364,29 +365,26 @@ disk_track_alloc(SiftColDeltaDiskChain *d, BlockNumber blk)
 static void
 disk_release_blks_quiet(Relation rel, const BlockNumber *blks, int n)
 {
-	MemoryContext cx = CurrentMemoryContext;
-	uint32		holdoff = InterruptHoldoffCount;
-	SiftExtent *ext;
+	SiftExtent * volatile ext = NULL;
 
 	if (rel == NULL || n <= 0)
 		return;
 	HOLD_INTERRUPTS();
-	PG_TRY();
+	SIFT_PG_TRY_QUIET();
 	{
 		ext = palloc((Size) n * sizeof(SiftExtent));
 		for (int i = 0; i < n; i++)
 			ext[i] = (SiftExtent) {blks[i], 1};
 		sift_fsm_release(rel, ext, n, InvalidFullTransactionId);
-		pfree(ext);
 	}
-	PG_CATCH();
+	SIFT_PG_CATCH_QUIET();
 	{
-		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo(cx);
 		FlushErrorState();
 		sift_fsm_note_orphans(&rel->rd_locator);
 	}
-	PG_END_TRY();
+	SIFT_PG_END_TRY_QUIET();
+	if (ext != NULL)
+		pfree(ext);
 	RESUME_INTERRUPTS();
 }
 
@@ -649,6 +647,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	BlockNumber *volatile created = NULL;
 	int volatile ncreated = 0;
 	int			created_cap = 0;
+	MemoryContext old_cx = CurrentMemoryContext;
 
 	for (int i = 0; i < n; i++)
 		ents[i] = sift_cddir_entry_of_batch(blks[i], &parts[i]);
@@ -688,11 +687,19 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		HOLD_INTERRUPTS();
 		disk_release_blks_quiet(rel, created, ncreated);
 		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		if (created != NULL)
+			pfree(created);
+		pfree(ents);
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	if (created != NULL)

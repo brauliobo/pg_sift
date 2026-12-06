@@ -129,7 +129,7 @@ note_peak(pg_atomic_uint64 *peak, uint64 used)
 	uint64		seen = pg_atomic_read_u64(peak);
 
 	for (uint32 spins = 0; used > seen && !pg_atomic_compare_exchange_u64(peak, &seen, used);)
-		sift_spin_backoff(&spins);
+		sift_spin_backoff_no_cfi(&spins);
 }
 
 static void
@@ -138,7 +138,7 @@ atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 	uint64		cur = pg_atomic_read_u64(v);
 
 	for (uint32 spins = 0; !pg_atomic_compare_exchange_u64(v, &cur, cur > bytes ? cur - bytes : 0);)
-		sift_spin_backoff(&spins);
+		sift_spin_backoff_no_cfi(&spins);
 }
 
 static void
@@ -213,7 +213,7 @@ ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 			return false;
 		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
 			break;
-		sift_spin_backoff(&spins);
+		sift_spin_backoff_no_cfi(&spins);
 		fixed = pg_atomic_read_u64(&l->fixed_total);
 	}
 	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes) + pg_atomic_read_u64(&s->fixed_bytes));

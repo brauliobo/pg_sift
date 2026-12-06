@@ -118,6 +118,66 @@ test_projref_wire_and_bloom_hi(void)
 	SIFT_CHECKF(collider != 0 && false_pos < 20, "bloom_hi must reject low-32 collisions (false_pos=%d)", false_pos);
 }
 
+static void
+test_base_unchanged_unsorted_part_gens(void)
+{
+	static const uint64 gens_small[] = {1, 5, 8, 7, 16};
+	SiftPartDesc was_small[5] = {0};
+	SiftPartDesc now_small[5] = {0};
+	uint32	   *dv_was_small = palloc0(sizeof(uint32) * 5);
+	uint32	   *dv_now_small = palloc0(sizeof(uint32) * 5);
+	SiftProjBaseSnap was_s,
+				now_s;
+	SiftPartDesc was_big[24] = {0};
+	SiftPartDesc now_big[24] = {0};
+	uint32	   *dv_was_big = palloc0(sizeof(uint32) * 24);
+	uint32	   *dv_now_big = palloc0(sizeof(uint32) * 24);
+	SiftProjBaseSnap was_b,
+				now_b;
+
+	for (int i = 0; i < 5; i++)
+	{
+		was_small[i].part_gen = gens_small[i];
+		was_small[i].dv_gen = 100 + i;
+		was_small[i].dv_blk = 200 + i;
+		dv_was_small[i] = 32 + i;
+		now_small[4 - i] = was_small[i];
+		dv_now_small[4 - i] = dv_was_small[i];
+	}
+	sift_proj_base_snap_init_idx(&was_s, was_small, 5, dv_was_small);
+	sift_proj_base_snap_init_idx(&now_s, now_small, 5, dv_now_small);
+	for (int i = 0; i < 5; i++)
+		SIFT_CHECKF(sift_proj_base_unchanged(&was_s, &now_s, gens_small[i]),
+					"unsorted small BaseSnap must find part_gen %llu", (unsigned long long) gens_small[i]);
+	now_small[0].dv_blk = 999;
+	SIFT_CHECK(!sift_proj_base_unchanged(&was_s, &now_s, 16));
+	SIFT_CHECK(!sift_proj_base_unchanged(&was_s, &now_s, 999));
+	sift_proj_base_snap_free(&was_s);
+	sift_proj_base_snap_free(&now_s);
+
+	/* Above SIFT_PART_IDX_MIN_PARTS (16) so SiftPartGenIndex uses hash lookup */
+	for (int i = 0; i < 24; i++)
+	{
+		uint64		g = (uint64) ((i * 7 + 3) % 24) + 1;
+
+		was_big[i].part_gen = g;
+		was_big[i].dv_gen = 1000 + g;
+		was_big[i].dv_blk = 2000 + (BlockNumber) g;
+		dv_was_big[i] = (uint32) (64 + g);
+		now_big[23 - i] = was_big[i];
+		dv_now_big[23 - i] = dv_was_big[i];
+	}
+	sift_proj_base_snap_init_idx(&was_b, was_big, 24, dv_was_big);
+	sift_proj_base_snap_init_idx(&now_b, now_big, 24, dv_now_big);
+	for (int i = 0; i < 24; i++)
+		SIFT_CHECKF(sift_proj_base_unchanged(&was_b, &now_b, was_big[i].part_gen),
+					"unsorted >16 BaseSnap must find part_gen %llu", (unsigned long long) was_big[i].part_gen);
+	dv_now_big[0]++;
+	SIFT_CHECK(!sift_proj_base_unchanged(&was_b, &now_b, was_big[23].part_gen));
+	sift_proj_base_snap_free(&was_b);
+	sift_proj_base_snap_free(&now_b);
+}
+
 int
 main(void)
 {
@@ -125,5 +185,6 @@ main(void)
 	test_heap_sort_part_reads_the_vector_of_the_snapshot();
 	test_part_without_dead_rows_answers_only_settled_snapshots();
 	test_projref_wire_and_bloom_hi();
+	test_base_unchanged_unsorted_part_gens();
 	return sift_check_summary();
 }

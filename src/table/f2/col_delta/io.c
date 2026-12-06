@@ -846,10 +846,18 @@ sift_col_delta_chain_out_end(SiftColDeltaChainOut *o)
 	pfree(o);
 }
 
+SiftColDeltaDiskChain *
+sift_col_delta_chain_out_disk(SiftColDeltaChainOut *o)
+{
+	return &o->d;
+}
+
 void
 sift_col_delta_write_carry(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next,
 						   const SiftColDeltaRemap *remap, SiftColDeltaAnchor *anchor)
 {
+	MemoryContext old_cx = CurrentMemoryContext;
+	uint32		holdoff = InterruptHoldoffCount;
 	SiftColDeltaChainOut * volatile o = sift_col_delta_chain_out_begin(rel, entry, anchor);
 
 	PG_TRY();
@@ -859,9 +867,17 @@ sift_col_delta_write_carry(Relation rel, const SiftPartitionEntry *entry, const 
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		sift_xlog_catch_release(&o->d.new_pages.x, holdoff, InvalidBuffer);
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
 		sift_col_delta_disk_abort(&o->d);
+		RESUME_INTERRUPTS();
 		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 }

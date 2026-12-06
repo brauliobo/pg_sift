@@ -159,9 +159,10 @@ sift_skip_join(Relation rel, SiftPart *const *src, int n, const SiftAuxBudget *a
 	{
 		const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 		const uint64 budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
-		const uint64 auto_cap = Min(budget, off_max);
-		const uint64 agg_cap = Min(off_max, SIFT_AUX_SKIP_AGG_CAP);
-		const uint64 exp_cap = Max(Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), auto_cap);
+		uint64		auto_cap,
+					exp_cap;
+
+		sift_aux_skip_caps(budget, off_max, &auto_cap, &exp_cap);
 		SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = (uint32) ng};
 		uint64		at = sizeof(h) + (uint64) nkeys * sizeof(SiftSkipColDesc),
 					meta = MAXALIGN((ng + 1) * 4 + ng),
