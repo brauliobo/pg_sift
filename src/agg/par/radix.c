@@ -571,7 +571,7 @@ sift_radix_local_abort(SiftRadixLocal *l)
 /* ---- Phase 2: the merge of a partition ---- */
 
 static void
-scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
+scan_spill(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg)
 {
 	uint32		cap = SIFT_RADIX_PAYLOAD;
 	uint8	   *buf = palloc(cap);
@@ -599,13 +599,14 @@ scan_spill(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
 			fn(arg, buf, len);
 		}
 		BufFileClose(f);
-		BufFileDeleteFileSet(&c->spill_files.fs, name, true);
+		if (!keep)
+			BufFileDeleteFileSet(&c->spill_files.fs, name, true);
 	}
 	pfree(buf);
 }
 
 void
-sift_radix_scan_part(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *arg)
+sift_radix_scan_part(SiftParCoord *c, uint32 part, bool keep, SiftRadixBlockFn fn, void *arg)
 {
 	SiftRadixPart *pt = &c->parts[part];
 	uint32		first = HEAD_CHUNK(pg_atomic_read_u64(&pt->head));
@@ -619,7 +620,7 @@ sift_radix_scan_part(SiftParCoord *c, uint32 part, SiftRadixBlockFn fn, void *ar
 		i = ch->next_chunk;
 	}
 	if (pg_atomic_read_u32(&pt->spilled) != 0)
-		scan_spill(c, part, fn, arg);
+		scan_spill(c, part, keep, fn, arg);
 }
 
 /* ---- the output of a participant ---- */

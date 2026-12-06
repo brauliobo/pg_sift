@@ -171,6 +171,8 @@ struct SiftAggGroup
 	SiftMemTracker mt;			/* the memory of cx, held to the budget the groups spill against (group_mem_begin) */
 	TupleDesc	desc;
 	bool		spilled;
+	bool		may_overflow;	/* an aggregate keeps a float sum or the moments of a variance, which PostgreSQL raises the overflow of as it folds the rows */
+	bool		spill_overflow;	/* a state that went to the spill may overflow (group_acc_may_overflow): its partitions are read for it before the first group */
 	bool		own_recs;		/* the groups go to the spill as records of their values: they point to codes and an arena that the spill gives back (agg/group/spill.c) */
 	SiftHugeBytes kbuf;
 	SiftWideBatch wb;
@@ -205,7 +207,18 @@ struct SiftAggGroup
 #define AGG_KEYS_ALL		UINT32_MAX
 extern void group_key_datums(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want);
 /* The Datum of an integer key or value of a column of type typid */
-extern Datum group_int_datum(Oid typid, int64 x);extern Datum group_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, uint32 mask, bool *isnull);
+extern Datum group_int_datum(Oid typid, int64 x);
+extern Datum group_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, uint32 mask, bool *isnull);
+/*
+ * PostgreSQL raises the overflow of a float sum or of a variance while it folds the rows, before its first group. group_acc_may_overflow: a state of the group may hold one (agg/fsum.h, agg/group/ext.h);
+ * group_raise_overflow computes those states as the row of the group would, which raises it. The walks call fn on the states of each group (of a set of keys: mask) until it returns true.
+ */
+typedef bool (*GroupAccFn) (const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
+extern bool group_call_may_overflow(const SiftAggCall *a);
+extern bool group_acc_may_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
+extern bool group_raise_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
+extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
+extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
 
 static inline bool
 is_valid(const SiftVec *v, uint16 r)

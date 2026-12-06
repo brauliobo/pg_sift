@@ -837,9 +837,10 @@ sift_agg_rows_k_of(const Query *q)
 }
 
 uint32
-sift_agg_limit_of(const Query *q)
+sift_agg_limit_of(Query *q)
 {
-	if (q->sortClause != NIL || q->hasWindowFuncs || q->groupClause == NIL || q->groupingSets != NIL || q->havingQual != NULL || q->hasDistinctOn || q->setOperations != NULL || q->rowMarks != NIL)
+	if (q->sortClause != NIL || q->hasWindowFuncs || q->groupClause == NIL || q->groupingSets != NIL || q->havingQual != NULL || q->hasDistinctOn || q->setOperations != NULL || q->rowMarks != NIL ||
+		agg_query_aggs_may_raise(q))
 		return 0;
 	return limit_plus_offset(q, SIFT_LOCK_MAX_K, false);
 }

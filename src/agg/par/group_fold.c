@@ -602,6 +602,8 @@ par_local_export(void *local, const SiftAggRecSink *sink)
 	ParLocal   *l = local;
 
 	group_sets_settle(l->g);
+	if (sift_agg_group_may_overflow(l->g))
+		pg_atomic_write_u32(&l->env->hdr->overflow_risk, 1);
 	if (l->scanning && l->env->lean)
 		sift_agg_par_dist_export(l->dist_out, sink->put, sink->arg);
 	else if (l->scanning)

@@ -235,7 +235,7 @@ sift_agg_par_merge_part(SiftAggParRun *r, void *into, uint32 part)
 {
 	MergeArg	m = {r->eng, into};
 
-	sift_radix_scan_part(r->coord, part, merge_block, &m);
+	sift_radix_scan_part(r->coord, part, pg_atomic_read_u32(&r->hdr->overflow_risk) != 0, merge_block, &m);
 }
 
 bool

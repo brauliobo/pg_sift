@@ -27,6 +27,12 @@ sift_mem_release_os(Size bytes)
 	(void) bytes;
 }
 
+bool
+sift_agg_group_may_overflow(const SiftAggGroup *g)
+{
+	return g->may_overflow;
+}
+
 static void
 put(void *arg, const uint8 *rec, uint32 len)
 {

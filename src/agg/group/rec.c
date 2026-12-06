@@ -223,6 +223,17 @@ group_bulk_next(SiftAggGroup *g, Datum *values, bool *isnull)
 	return true;
 }
 
+bool
+group_bulk_any(const SiftAggGroup *g, GroupAccFn fn)
+{
+	const AggBulk *b = g->bulk;
+
+	for (uint64 r = 0; b != NULL && r < b->n; r++)
+		if (fn(g, g->set[0].mask, b->acc + r * g->spec->naggs))
+			return true;
+	return false;
+}
+
 /* ---- the records ---- */
 
 void

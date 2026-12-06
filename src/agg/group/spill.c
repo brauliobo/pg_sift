@@ -646,6 +646,7 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 		set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
 		MemoryContextSwitchTo(old);
 	}
+	g->spill_overflow |= g->may_overflow && group_ht_any(g, set->mask, &set->ht, group_acc_may_overflow);
 	sift_gspill_put_ht(set->spill, &set->ht);
 	release_set_text(g, &set->ht);
 	sift_ht_clear(&set->ht);

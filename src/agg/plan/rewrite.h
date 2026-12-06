@@ -68,7 +68,7 @@ extern List *sift_agg_rows_count_of(const Query *q);
 extern bool sift_agg_topk_items(const Query *q, const List *scan_tlist, SiftAggSpec *s);
 #define SIFT_LOCK_MAX_K	4096
 /* the K of GROUP BY .. LIMIT K with no ORDER BY, HAVING or DISTINCT (0: the query is not one, or K is over SIFT_LOCK_MAX_K) */
-extern uint32 sift_agg_limit_of(const Query *q);
+extern uint32 sift_agg_limit_of(Query *q);
 extern void sift_agg_topk_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);
 /* Beside a scan of the sub-select rti whose node gives its groups in order, the same scan with the longer pathkeys of the query it also gives: those between its own on the columns it gives as constants */
 extern void sift_agg_subquery_ordered(PlannerInfo *root, RelOptInfo *rel, Index rti);

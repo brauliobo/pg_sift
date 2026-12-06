@@ -32,10 +32,30 @@ recycled(SiftAggParRun *r, void *local)
 	return r->eng->local_new(r->eng->env, false);
 }
 
+/* PostgreSQL raises the overflow of a state before its first group, and a LIMIT above may stop before the partition that has it: when a state handed over may overflow, every partition is
+ * finished once, which raises it, before the participant emits a group */
+static void
+read_overflow(SiftAggParRun *r)
+{
+	r->overflow_read = true;
+	if (pg_atomic_read_u32(&r->hdr->overflow_risk) == 0)
+		return;
+	for (uint32 p = 0; p < r->coord->n_parts; p++)
+	{
+		void	   *l = r->eng->local_new(r->eng->env, false);
+
+		sift_agg_par_merge_part(r, l, p);
+		r->eng->local_finish(l);
+		r->eng->local_free(l);
+	}
+}
+
 /* Phase 1 for a participant that takes part in no other: its partitions, one at a time as the Gather asks, all in one state that is emptied between them */
 bool
 sift_agg_par_emit_parts(SiftAggParRun *r, Datum *values, bool *isnull)
 {
+	if (!r->overflow_read)
+		read_overflow(r);
 	for (;;)
 	{
 		uint32		part;
