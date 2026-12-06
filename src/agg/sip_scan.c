@@ -9,6 +9,7 @@
 #include "access/table.h"
 #include "access/sysattr.h"
 #include "access/tableam.h"
+#include "access/transam.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
@@ -29,6 +30,7 @@
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
@@ -101,27 +103,25 @@ wrap_next(SiftAggSource *s, SiftAggBatch *out)
 static void
 wrap_skip(SiftAggSource *s, const int64 *part_key, uint8 part_nulls)
 {
-	SipSource  *w = (SipSource *) s;
+	SiftAggSource *in = ((SipSource *) s)->inner;
 
-	if (w->inner->skip != NULL)
-		w->inner->skip(w->inner, part_key, part_nulls);
+	if (in->skip != NULL)
+		in->skip(in, part_key, part_nulls);
 }
 
 static bool
 wrap_fetch(SiftAggSource *s, uint64 tag, const AttrNumber *attnos, int n, Datum *values, bool *isnull)
 {
-	SipSource  *w = (SipSource *) s;
+	SiftAggSource *in = ((SipSource *) s)->inner;
 
-	return w->inner->fetch(w->inner, tag, attnos, n, values, isnull);
+	return in->fetch(in, tag, attnos, n, values, isnull);
 }
 
 static void
 wrap_close(SiftAggSource *s)
 {
-	SipSource  *w = (SipSource *) s;
-
-	w->inner->close(w->inner);
-	pfree(w);
+	((SipSource *) s)->inner->close(((SipSource *) s)->inner);
+	pfree(s);
 }
 
 SiftAggSource *
@@ -434,15 +434,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 			cp->path.parallel_aware = true;
 			cp->path.parallel_safe = true;
 			cp->path.parallel_workers = nworkers;
-			div = (double) nworkers;
-			if (parallel_leader_participation)
-			{
-				const double leader = 1.0 - 0.3 * nworkers;
-
-				if (leader > 0.0)
-					div += leader;
-			}
-			div = 1.0 + 0.5 * (div - 1.0);
+			div = 1.0 + 0.5 * (nworkers + Max(1.0 - 0.3 * nworkers, 0.0) * parallel_leader_participation - 1.0);
 			cp->path.rows = clamp_row_est(rows / div);
 			cp->path.startup_cost = open;
 			cp->path.total_cost = open + dim_cost + (total - dim_cost - open) / div;
@@ -473,6 +465,19 @@ sip_join(PlannerInfo *root, RelOptInfo *rel, const Node *fact_key, const Node *d
 	return false;
 }
 
+static bool
+std_merge_op(const RestrictInfo *ri)
+{
+	const OpExpr *op = (const OpExpr *) ri->clause;
+
+	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId || ri->mergeopfamilies == NIL)
+		return false;
+	foreach_oid(opf, ri->mergeopfamilies)
+		if (opf >= FirstNormalObjectId)
+			return false;
+	return true;
+}
+
 /* an equality of the fact table with another table is a clause of the join or a pair of members of one equivalence class */
 static bool
 sip_joins(PlannerInfo *root, RelOptInfo *rel)
@@ -482,13 +487,13 @@ sip_joins(PlannerInfo *root, RelOptInfo *rel)
 		const OpExpr *op = (OpExpr *) ri->clause;
 		const bool	fact_left = bms_is_member(rel->relid, ri->left_relids);
 
-		if (ri->mergeopfamilies != NIL && IsA(ri->clause, OpExpr) && list_length(op->args) == 2 && bms_membership(ri->left_relids) == BMS_SINGLETON &&
-			bms_membership(ri->right_relids) == BMS_SINGLETON && sip_join(root, rel, fact_left ? linitial(op->args) : lsecond(op->args), fact_left ? lsecond(op->args) : linitial(op->args), ri->is_pushed_down))
+		if (std_merge_op(ri) && bms_membership(ri->left_relids) == BMS_SINGLETON && bms_membership(ri->right_relids) == BMS_SINGLETON &&
+			sip_join(root, rel, fact_left ? linitial(op->args) : lsecond(op->args), fact_left ? lsecond(op->args) : linitial(op->args), ri->is_pushed_down))
 			return true;
 	}
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 	{
-		if (ec->ec_merged != NULL || ec->ec_has_const || ec->ec_has_volatile || !bms_is_member(rel->relid, ec->ec_relids))
+		if (ec->ec_merged != NULL || ec->ec_has_const || ec->ec_has_volatile || !bms_is_member(rel->relid, ec->ec_relids) || !sift_agg_std_ec_ops(ec))
 			continue;
 		foreach_node(EquivalenceMember, fact, ec->ec_members)
 		{
@@ -616,14 +621,12 @@ sip_build(SipState *st, EState *estate, MemoryContext cxt, SiftVecType key_type,
 		Datum		d;
 
 		ec->ecxt_scantuple = slot;
-		if (st->dimqual != NULL && !ExecQual(st->dimqual, ec))
+		if (st->dimqual == NULL || ExecQual(st->dimqual, ec))
 		{
-			ResetExprContext(ec);
-			continue;
+			d = slot_getattr(slot, key, &isnull);
+			if (!isnull)
+				sift_agg_sip_add_key(sip, typid == INT2OID ? DatumGetInt16(d) : typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID ? DatumGetInt64(d) : DatumGetInt32(d));
 		}
-		d = slot_getattr(slot, key, &isnull);
-		if (!isnull)
-			sift_agg_sip_add_key(sip, typid == INT2OID ? DatumGetInt16(d) : typid == INT8OID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID ? DatumGetInt64(d) : DatumGetInt32(d));
 		ResetExprContext(ec);
 		CHECK_FOR_INTERRUPTS();
 	}
@@ -917,11 +920,7 @@ sip_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 	memcpy(shared, sip, SIFT_SIP_HDR_BYTES + (Size) sip->n_blocks * SIFT_SBBF_BLOCK_BYTES);
 	MemoryContextDelete(cx);
 	sip_bind_dsm(st, dsm);
-	dsm->next_unit = 0;
-	dsm->granules_probed = 0;
-	dsm->granules_pruned = 0;
-	dsm->rows_in = 0;
-	dsm->rows_out = 0;
+	dsm->next_unit = dsm->granules_probed = dsm->granules_pruned = dsm->rows_in = dsm->rows_out = 0;
 	st->has_par_totals = false;
 }
 

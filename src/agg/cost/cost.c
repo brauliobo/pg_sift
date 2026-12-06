@@ -21,6 +21,7 @@
 
 #include "agg/cost/model.h"
 #include "agg/cost/cost.h"
+#include "agg/ext.h"
 #include "agg/safety.h"
 #include "agg/stats.h"
 #include "core/sift.h"
@@ -99,6 +100,15 @@ sift_agg_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec)
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].kind == SAGG_COUNT_DISTINCT || spec->agg[j].kind == SAGG_SUM_DISTINCT)
 			ops += SIFT_DISTINCT_ROW_OPS;
+	if (spec->ext != NULL)
+		foreach_ptr(Expr, je, spec->ext->jexpr)
+		{
+			List	   *vars = pull_var_clause((Node *) je, 0);
+			QualCost	qc;
+
+			cost_qual_eval_node(&qc, (Node *) je, root);
+			trans.per_tuple += qc.per_tuple + list_length(vars) * cpu_operator_cost;
+		}
 	return trans.per_tuple + ops * cpu_operator_cost;
 }
 

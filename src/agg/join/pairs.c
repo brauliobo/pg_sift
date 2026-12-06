@@ -44,7 +44,7 @@ pair_source(AggPlan *p, Node *n, SiftAggCol *out)
 		return bms_equal(pull_varnos(p->root, n), p->rel->relids) && sift_agg_read_of(p, (const Expr *) n, false, out) && out->src == SAGG_SRC_ATTR;
 	if (v->varlevelsup != 0)
 		return false;
-	return sift_agg_plan_read_column(p, (const Expr *) v, true, out);
+	return sift_agg_plan_read_column(p, (const Expr *) v, true, out) || sift_agg_plan_doc_column(p, (const Expr *) v, out);
 }
 
 /* the place of the column n is among the columns of the pairs, which it is added to when new; -1 when the pairs cannot carry it */

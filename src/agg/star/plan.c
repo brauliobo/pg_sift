@@ -151,8 +151,8 @@ sift_agg_ec_equates(const EquivalenceClass *ec)
 }
 
 /* the class uses a builtin btree opfamily and its sources name no user-defined equality operator */
-static bool
-std_ec_ops(const EquivalenceClass *ec)
+bool
+sift_agg_std_ec_ops(const EquivalenceClass *ec)
 {
 	bool		has_std = false;
 
@@ -192,7 +192,7 @@ equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int 
 		}
 		if (bms_membership(rels) != BMS_MULTIPLE)
 			continue;
-		if (computed || fvar == NULL || !std_ec_ops(ec))
+		if (computed || fvar == NULL || !sift_agg_std_ec_ops(ec))
 			return false;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
@@ -805,6 +805,7 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	if ((je = sift_agg_pair_expr(p, (Node *) e)) == NULL)
 		return false;
 	x->jexpr = lappend(x->jexpr, je);
+	p->derive_raises |= agg_node_may_raise((Node *) e);
 	*out = (SiftAggCol) {.typid = restype,.scale = sift_agg_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
 	.slot = list_length(x->jexpr) - 1,.collid = exprCollation((Node *) e)};
 	return true;

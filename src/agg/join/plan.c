@@ -274,21 +274,6 @@ class_equality(const EquivalenceClass *ec, const Node *probe, const Var *key, co
 	return InvalidOid;
 }
 
-static bool
-std_ec_ops(const EquivalenceClass *ec)
-{
-	bool		has_std = false;
-
-	foreach_oid(opf, ec->ec_opfamilies)
-		has_std |= opf < FirstNormalObjectId;
-	if (!has_std)
-		return false;
-	foreach_node(RestrictInfo, ri, ec->ec_sources)
-		if (!IsA(ri->clause, OpExpr) || ((const OpExpr *) ri->clause)->opno >= FirstNormalObjectId)
-			return false;
-	return true;
-}
-
 /* every member of the class that is a key of a dimension has a type the hash of the probe takes */
 static bool
 class_key_types_ok(const SiftAggJoinShape *sh, const EquivalenceClass *ec, const Node *probe, int probe_role)
@@ -341,7 +326,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 		if (nmembers < 2 || bms_membership(rels) != BMS_MULTIPLE || within_one_dim(sh, rels))
 			continue;
 		if (probe == NULL || ncolumns > 1 || (!IsA(probe, Var) && (probe_role >= 0 || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe))) ||
-			!std_ec_ops(ec) || !class_keyed(root, base, sh, ec, probe, probe_role) || !class_key_types_ok(sh, ec, probe, probe_role))
+			!sift_agg_std_ec_ops(ec) || !class_keyed(root, base, sh, ec, probe, probe_role) || !class_key_types_ok(sh, ec, probe, probe_role))
 		{
 			if (!computed_class_ok(sh, rels))
 				return false;

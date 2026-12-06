@@ -626,8 +626,8 @@ sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *o
 }
 
 /* A jsonb document attribute the format hands over whole, as the Datum of its row, to the expressions PostgreSQL evaluates over it */
-static bool
-document_of(const AggPlan *p, const Expr *e, SiftAggCol *out)
+bool
+sift_agg_plan_doc_column(const AggPlan *p, const Expr *e, SiftAggCol *out)
 {
 	const Var  *v = (const Var *) e;
 	int			att;
@@ -645,7 +645,7 @@ document_of(const AggPlan *p, const Expr *e, SiftAggCol *out)
 static bool
 resolve_datum_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out)
 {
-	return datum_column_of(ctx, e, out) || document_of(ctx, e, out) || sift_agg_plan_read_column(ctx, e, numeric_ok, out) || sift_agg_unnest_column(ctx, e, out);
+	return datum_column_of(ctx, e, out) || sift_agg_plan_doc_column(ctx, e, out) || sift_agg_plan_read_column(ctx, e, numeric_ok, out) || sift_agg_unnest_column(ctx, e, out);
 }
 
 static int

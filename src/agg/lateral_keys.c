@@ -34,6 +34,11 @@ outer_cols_walker(Node *n, OuterCols *f)
 {
 	if (n == NULL)
 		return false;
+	if (IsA(n, PlaceHolderVar))
+	{
+		f->ok = false;
+		return false;
+	}
 	if (IsA(n, Var) && ((const Var *) n)->varlevelsup > 0)
 	{
 		const Var  *v = (const Var *) n;

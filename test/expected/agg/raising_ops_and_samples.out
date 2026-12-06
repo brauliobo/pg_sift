@@ -804,6 +804,238 @@ SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
  fs8_c1: current_setting in LEFT JOIN                | t    | [{"count": 0}]
 (60 rows)
 
+-- Re-audit F51s #1: Sift Join Filter refuses user MERGES operator (=++@) on INNER and SEMI joins
+BEGIN;
+SET LOCAL seq_page_cost = 1000;
+SET LOCAL random_page_cost = 4;
+SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
+ ('SIP INNER user MERGES', 'SELECT count(*) FROM (SELECT f.id FROM %s f JOIN small_dim8 d ON f.dim_id =++@ d.id WHERE d.id = 1 OFFSET 0) s'),
+ ('SIP SEMI user MERGES', 'SELECT count(*) FROM (SELECT f.id FROM %s f WHERE EXISTS (SELECT 1 FROM small_dim8 d WHERE d.id = 1 AND f.dim_id =++@ d.id) OFFSET 0) s')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+             label             | same |     outcome      
+-------------------------------+------+------------------
+ fs8: SIP INNER user MERGES    | t    | [{"count": 500}]
+ fs8_c: SIP INNER user MERGES  | t    | [{"count": 500}]
+ fs8_1: SIP INNER user MERGES  | t    | [{"count": 500}]
+ fs8_c1: SIP INNER user MERGES | t    | [{"count": 500}]
+ fs8: SIP SEMI user MERGES     | t    | [{"count": 500}]
+ fs8_c: SIP SEMI user MERGES   | t    | [{"count": 500}]
+ fs8_1: SIP SEMI user MERGES   | t    | [{"count": 500}]
+ fs8_c1: SIP SEMI user MERGES  | t    | [{"count": 500}]
+(8 rows)
+
+COMMIT;
+-- Re-audit F51s #2: Non-superuser role with privileged GUC (no plan-time 42501, and missing_ok=true still raises 42501 in dropped LATERAL & CTE LEFT JOIN)
+CREATE ROLE runops_nonsuper NOSUPERUSER LOGIN;
+GRANT USAGE ON SCHEMA runops TO runops_nonsuper;
+GRANT SELECT ON ALL TABLES IN SCHEMA runops TO runops_nonsuper;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA runops TO runops_nonsuper;
+SET ROLE runops_nonsuper;
+SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
+ ('nonsuper unexecuted CASE data_directory', $q$SELECT count(*) FROM %s f WHERE CASE WHEN f.id < 0 THEN current_setting('data_directory') IS NOT NULL ELSE false END$q$),
+ ('nonsuper dropped LATERAL data_directory missing_ok', $q$SELECT count(*) FROM %s f LEFT JOIN LATERAL (SELECT id FROM dims_e d WHERE d.id = f.dim_id AND current_setting('data_directory', true) IS NOT NULL LIMIT 1) s ON true$q$),
+ ('nonsuper MATERIALIZED CTE data_directory missing_ok', $q$WITH c AS MATERIALIZED (SELECT id, current_setting('data_directory', true) AS s FROM dims_bad) SELECT count(*) FROM %s f LEFT JOIN c ON c.id = f.dim_id WHERE f.id + f.v < 0$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+                            label                            | same |                         outcome                         
+-------------------------------------------------------------+------+---------------------------------------------------------
+ fs8: nonsuper unexecuted CASE data_directory                | t    | [{"count": 0}]
+ fs8_c: nonsuper unexecuted CASE data_directory              | t    | [{"count": 0}]
+ fs8_1: nonsuper unexecuted CASE data_directory              | t    | [{"count": 0}]
+ fs8_c1: nonsuper unexecuted CASE data_directory             | t    | [{"count": 0}]
+ fs8: nonsuper dropped LATERAL data_directory missing_ok     | t    | ERR 42501 permission denied to examine "data_directory"
+ fs8_c: nonsuper dropped LATERAL data_directory missing_ok   | t    | ERR 42501 permission denied to examine "data_directory"
+ fs8_1: nonsuper dropped LATERAL data_directory missing_ok   | t    | ERR 42501 permission denied to examine "data_directory"
+ fs8_c1: nonsuper dropped LATERAL data_directory missing_ok  | t    | ERR 42501 permission denied to examine "data_directory"
+ fs8: nonsuper MATERIALIZED CTE data_directory missing_ok    | t    | [{"count": 0}]
+ fs8_c: nonsuper MATERIALIZED CTE data_directory missing_ok  | t    | [{"count": 0}]
+ fs8_1: nonsuper MATERIALIZED CTE data_directory missing_ok  | t    | [{"count": 0}]
+ fs8_c1: nonsuper MATERIALIZED CTE data_directory missing_ok | t    | [{"count": 0}]
+(12 rows)
+
+RESET ROLE;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA runops FROM runops_nonsuper;
+REVOKE ALL ON ALL TABLES IN SCHEMA runops FROM runops_nonsuper;
+REVOKE USAGE ON SCHEMA runops FROM runops_nonsuper;
+DROP ROLE runops_nonsuper;
+-- Re-audit F51s #3: Same-transaction ALTER OPERATOR FAMILY integer_ops invalidates warm family_of_user memo
+SELECT count(*) = 0 AS warmed FROM fs8 f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT a.id FROM small_dim8 a JOIN small_dim8 b ON a.id = b.id AND b.id = 1);
+ warmed 
+--------
+ t
+(1 row)
+
+BEGIN;
+CREATE FUNCTION eq_int8_oid_sql(int8, oid) RETURNS bool LANGUAGE sql IMMUTABLE STRICT AS 'SELECT $1 = $2::bigint';
+CREATE FUNCTION cmp_int8_oid_raise(int8, oid) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $f$BEGIN RAISE EXCEPTION 'cmp_int8_oid_raise'; END $f$;
+CREATE OPERATOR =^= (LEFTARG = int8, RIGHTARG = oid, FUNCTION = eq_int8_oid_sql, MERGES);
+ALTER OPERATOR FAMILY integer_ops USING btree ADD OPERATOR 3 =^= (int8, oid), FUNCTION 1 (int8, oid) cmp_int8_oid_raise(int8, oid);
+SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
+ ('warmed integer_ops NOT IN cross-type', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT a.id FROM small_dim8 a JOIN small_dim8 b ON a.id = b.id AND b.id =^= 1::oid)'),
+ ('warmed integer_ops LEFT JOIN cross-type', 'SELECT count(*) FROM %s f LEFT JOIN (SELECT a.id FROM small_dim8 a JOIN small_dim8 b ON a.id = b.id AND b.id =^= 1::oid) d ON d.id = f.dim_id WHERE f.id + f.v < 0')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+                      label                      | same |    outcome     
+-------------------------------------------------+------+----------------
+ fs8: warmed integer_ops NOT IN cross-type       | t    | [{"count": 0}]
+ fs8_c: warmed integer_ops NOT IN cross-type     | t    | [{"count": 0}]
+ fs8_1: warmed integer_ops NOT IN cross-type     | t    | [{"count": 0}]
+ fs8_c1: warmed integer_ops NOT IN cross-type    | t    | [{"count": 0}]
+ fs8: warmed integer_ops LEFT JOIN cross-type    | t    | [{"count": 0}]
+ fs8_c: warmed integer_ops LEFT JOIN cross-type  | t    | [{"count": 0}]
+ fs8_1: warmed integer_ops LEFT JOIN cross-type  | t    | [{"count": 0}]
+ fs8_c1: warmed integer_ops LEFT JOIN cross-type | t    | [{"count": 0}]
+(8 rows)
+
+ROLLBACK;
+-- Re-audit F51s #4: Inlined SQL wrappers (stable_mkdate/immut_mkdate) and non-constant raising builtins across dropped LATERAL, empty-fact LEFT JOIN, MATERIALIZED CTE LEFT JOIN, and Top-N CASE SubPlan
+CREATE FUNCTION stable_mkdate(d int) RETURNS date LANGUAGE sql STABLE AS 'SELECT make_date(2020, 2, d)';
+CREATE FUNCTION immut_mkdate(d int) RETURNS date LANGUAGE sql IMMUTABLE AS 'SELECT make_date(2020, 2, d)';
+SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, unnest(ARRAY[
+ 'stable_mkdate(30)',
+ 'immut_mkdate(30)',
+ 'make_date(2020, 2, b.d + 30)',
+ $e$decode(repeat('z', b.id + 1), 'hex')$e$,
+ $e$get_byte('\\x01'::bytea, b.id + 4)$e$,
+ $e$date_trunc('k' || b.id, '2020-01-01'::timestamp)$e$,
+ 'width_bucket(1, 5, b.d + 5, 10)',
+ $e$json_array_length((b.id)::text::json)$e$
+]) e, (VALUES
+ ('dropped LATERAL', 'SELECT count(*) FROM %1$s f LEFT JOIN LATERAL (SELECT id FROM dims_bad b WHERE b.id = f.dim_id AND (%2$s) IS NOT NULL LIMIT 1) s ON true'),
+ ('empty-fact LEFT JOIN', 'SELECT count(*) FROM %1$s f LEFT JOIN dims_bad b ON b.id = f.dim_id AND (%2$s) IS NOT NULL WHERE f.id + f.v < 0'),
+ ('CTE LEFT JOIN', 'WITH c AS MATERIALIZED (SELECT id, (%2$s) AS x FROM dims_bad b) SELECT count(*) FROM %1$s f LEFT JOIN c ON c.id = f.dim_id WHERE f.id + f.v < 0'),
+ ('Top-N CASE SubPlan', 'SELECT f.id, CASE WHEN f.id = 20000 THEN f.dim_id NOT IN (SELECT CASE WHEN (%2$s) IS NOT NULL THEN 1 ELSE 2 END FROM dims_bad b) END FROM %1$s f ORDER BY f.id LIMIT 3')) v(name, q),
+ check_plan(t || ': ' || v.name || ' ' || e, format(v.q, t, e)) c;
+                                     label                                     | same |                                outcome                                 
+-------------------------------------------------------------------------------+------+------------------------------------------------------------------------
+ fs8: dropped LATERAL stable_mkdate(30)                                        | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: dropped LATERAL immut_mkdate(30)                                         | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: dropped LATERAL make_date(2020, 2, b.d + 30)                             | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: dropped LATERAL decode(repeat('z', b.id + 1), 'hex')                     | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8: dropped LATERAL get_byte('\\x01'::bytea, b.id + 4)                       | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8: dropped LATERAL date_trunc('k' || b.id, '2020-01-01'::timestamp)         | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8: dropped LATERAL width_bucket(1, 5, b.d + 5, 10)                          | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8: dropped LATERAL json_array_length((b.id)::text::json)                    | t    | ERR 22023 cannot get array length of a scalar
+ fs8_c: dropped LATERAL stable_mkdate(30)                                      | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: dropped LATERAL immut_mkdate(30)                                       | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: dropped LATERAL make_date(2020, 2, b.d + 30)                           | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: dropped LATERAL decode(repeat('z', b.id + 1), 'hex')                   | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8_c: dropped LATERAL get_byte('\\x01'::bytea, b.id + 4)                     | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8_c: dropped LATERAL date_trunc('k' || b.id, '2020-01-01'::timestamp)       | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8_c: dropped LATERAL width_bucket(1, 5, b.d + 5, 10)                        | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8_c: dropped LATERAL json_array_length((b.id)::text::json)                  | t    | ERR 22023 cannot get array length of a scalar
+ fs8_1: dropped LATERAL stable_mkdate(30)                                      | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: dropped LATERAL immut_mkdate(30)                                       | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: dropped LATERAL make_date(2020, 2, b.d + 30)                           | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: dropped LATERAL decode(repeat('z', b.id + 1), 'hex')                   | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8_1: dropped LATERAL get_byte('\\x01'::bytea, b.id + 4)                     | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8_1: dropped LATERAL date_trunc('k' || b.id, '2020-01-01'::timestamp)       | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8_1: dropped LATERAL width_bucket(1, 5, b.d + 5, 10)                        | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8_1: dropped LATERAL json_array_length((b.id)::text::json)                  | t    | ERR 22023 cannot get array length of a scalar
+ fs8_c1: dropped LATERAL stable_mkdate(30)                                     | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: dropped LATERAL immut_mkdate(30)                                      | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: dropped LATERAL make_date(2020, 2, b.d + 30)                          | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: dropped LATERAL decode(repeat('z', b.id + 1), 'hex')                  | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8_c1: dropped LATERAL get_byte('\\x01'::bytea, b.id + 4)                    | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8_c1: dropped LATERAL date_trunc('k' || b.id, '2020-01-01'::timestamp)      | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8_c1: dropped LATERAL width_bucket(1, 5, b.d + 5, 10)                       | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8_c1: dropped LATERAL json_array_length((b.id)::text::json)                 | t    | ERR 22023 cannot get array length of a scalar
+ fs8: empty-fact LEFT JOIN stable_mkdate(30)                                   | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: empty-fact LEFT JOIN immut_mkdate(30)                                    | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: empty-fact LEFT JOIN make_date(2020, 2, b.d + 30)                        | t    | [{"count": 0}]
+ fs8: empty-fact LEFT JOIN decode(repeat('z', b.id + 1), 'hex')                | t    | [{"count": 0}]
+ fs8: empty-fact LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                  | t    | [{"count": 0}]
+ fs8: empty-fact LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)    | t    | [{"count": 0}]
+ fs8: empty-fact LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                     | t    | [{"count": 0}]
+ fs8: empty-fact LEFT JOIN json_array_length((b.id)::text::json)               | t    | [{"count": 0}]
+ fs8_c: empty-fact LEFT JOIN stable_mkdate(30)                                 | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: empty-fact LEFT JOIN immut_mkdate(30)                                  | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: empty-fact LEFT JOIN make_date(2020, 2, b.d + 30)                      | t    | [{"count": 0}]
+ fs8_c: empty-fact LEFT JOIN decode(repeat('z', b.id + 1), 'hex')              | t    | [{"count": 0}]
+ fs8_c: empty-fact LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                | t    | [{"count": 0}]
+ fs8_c: empty-fact LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)  | t    | [{"count": 0}]
+ fs8_c: empty-fact LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                   | t    | [{"count": 0}]
+ fs8_c: empty-fact LEFT JOIN json_array_length((b.id)::text::json)             | t    | [{"count": 0}]
+ fs8_1: empty-fact LEFT JOIN stable_mkdate(30)                                 | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: empty-fact LEFT JOIN immut_mkdate(30)                                  | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: empty-fact LEFT JOIN make_date(2020, 2, b.d + 30)                      | t    | [{"count": 0}]
+ fs8_1: empty-fact LEFT JOIN decode(repeat('z', b.id + 1), 'hex')              | t    | [{"count": 0}]
+ fs8_1: empty-fact LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                | t    | [{"count": 0}]
+ fs8_1: empty-fact LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)  | t    | [{"count": 0}]
+ fs8_1: empty-fact LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                   | t    | [{"count": 0}]
+ fs8_1: empty-fact LEFT JOIN json_array_length((b.id)::text::json)             | t    | [{"count": 0}]
+ fs8_c1: empty-fact LEFT JOIN stable_mkdate(30)                                | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: empty-fact LEFT JOIN immut_mkdate(30)                                 | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: empty-fact LEFT JOIN make_date(2020, 2, b.d + 30)                     | t    | [{"count": 0}]
+ fs8_c1: empty-fact LEFT JOIN decode(repeat('z', b.id + 1), 'hex')             | t    | [{"count": 0}]
+ fs8_c1: empty-fact LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)               | t    | [{"count": 0}]
+ fs8_c1: empty-fact LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp) | t    | [{"count": 0}]
+ fs8_c1: empty-fact LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                  | t    | [{"count": 0}]
+ fs8_c1: empty-fact LEFT JOIN json_array_length((b.id)::text::json)            | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN stable_mkdate(30)                                          | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: CTE LEFT JOIN immut_mkdate(30)                                           | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: CTE LEFT JOIN make_date(2020, 2, b.d + 30)                               | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN decode(repeat('z', b.id + 1), 'hex')                       | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                         | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)           | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                            | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN json_array_length((b.id)::text::json)                      | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN stable_mkdate(30)                                        | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: CTE LEFT JOIN immut_mkdate(30)                                         | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: CTE LEFT JOIN make_date(2020, 2, b.d + 30)                             | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN decode(repeat('z', b.id + 1), 'hex')                     | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                       | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)         | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                          | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN json_array_length((b.id)::text::json)                    | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN stable_mkdate(30)                                        | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: CTE LEFT JOIN immut_mkdate(30)                                         | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: CTE LEFT JOIN make_date(2020, 2, b.d + 30)                             | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN decode(repeat('z', b.id + 1), 'hex')                     | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                       | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)         | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                          | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN json_array_length((b.id)::text::json)                    | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN stable_mkdate(30)                                       | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: CTE LEFT JOIN immut_mkdate(30)                                        | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: CTE LEFT JOIN make_date(2020, 2, b.d + 30)                            | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN decode(repeat('z', b.id + 1), 'hex')                    | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN get_byte('\\x01'::bytea, b.id + 4)                      | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN date_trunc('k' || b.id, '2020-01-01'::timestamp)        | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN width_bucket(1, 5, b.d + 5, 10)                         | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN json_array_length((b.id)::text::json)                   | t    | [{"count": 0}]
+ fs8: Top-N CASE SubPlan stable_mkdate(30)                                     | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: Top-N CASE SubPlan immut_mkdate(30)                                      | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: Top-N CASE SubPlan make_date(2020, 2, b.d + 30)                          | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8: Top-N CASE SubPlan decode(repeat('z', b.id + 1), 'hex')                  | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8: Top-N CASE SubPlan get_byte('\\x01'::bytea, b.id + 4)                    | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8: Top-N CASE SubPlan date_trunc('k' || b.id, '2020-01-01'::timestamp)      | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8: Top-N CASE SubPlan width_bucket(1, 5, b.d + 5, 10)                       | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8: Top-N CASE SubPlan json_array_length((b.id)::text::json)                 | t    | ERR 22023 cannot get array length of a scalar
+ fs8_c: Top-N CASE SubPlan stable_mkdate(30)                                   | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: Top-N CASE SubPlan immut_mkdate(30)                                    | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: Top-N CASE SubPlan make_date(2020, 2, b.d + 30)                        | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c: Top-N CASE SubPlan decode(repeat('z', b.id + 1), 'hex')                | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8_c: Top-N CASE SubPlan get_byte('\\x01'::bytea, b.id + 4)                  | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8_c: Top-N CASE SubPlan date_trunc('k' || b.id, '2020-01-01'::timestamp)    | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8_c: Top-N CASE SubPlan width_bucket(1, 5, b.d + 5, 10)                     | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8_c: Top-N CASE SubPlan json_array_length((b.id)::text::json)               | t    | ERR 22023 cannot get array length of a scalar
+ fs8_1: Top-N CASE SubPlan stable_mkdate(30)                                   | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: Top-N CASE SubPlan immut_mkdate(30)                                    | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: Top-N CASE SubPlan make_date(2020, 2, b.d + 30)                        | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_1: Top-N CASE SubPlan decode(repeat('z', b.id + 1), 'hex')                | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8_1: Top-N CASE SubPlan get_byte('\\x01'::bytea, b.id + 4)                  | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8_1: Top-N CASE SubPlan date_trunc('k' || b.id, '2020-01-01'::timestamp)    | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8_1: Top-N CASE SubPlan width_bucket(1, 5, b.d + 5, 10)                     | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8_1: Top-N CASE SubPlan json_array_length((b.id)::text::json)               | t    | ERR 22023 cannot get array length of a scalar
+ fs8_c1: Top-N CASE SubPlan stable_mkdate(30)                                  | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: Top-N CASE SubPlan immut_mkdate(30)                                   | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: Top-N CASE SubPlan make_date(2020, 2, b.d + 30)                       | t    | ERR 22008 date field value out of range: 2020-02-30
+ fs8_c1: Top-N CASE SubPlan decode(repeat('z', b.id + 1), 'hex')               | t    | ERR 22023 invalid hexadecimal digit: "z"
+ fs8_c1: Top-N CASE SubPlan get_byte('\\x01'::bytea, b.id + 4)                 | t    | ERR 2202E index 5 out of valid range, 0..3
+ fs8_c1: Top-N CASE SubPlan date_trunc('k' || b.id, '2020-01-01'::timestamp)   | t    | ERR 22023 unit "k1" not recognized for type timestamp without time zon
+ fs8_c1: Top-N CASE SubPlan width_bucket(1, 5, b.d + 5, 10)                    | t    | ERR 2201G lower bound cannot equal upper bound
+ fs8_c1: Top-N CASE SubPlan json_array_length((b.id)::text::json)              | t    | ERR 22023 cannot get array length of a scalar
+(128 rows)
+
 SET client_min_messages = warning;
 DROP SCHEMA runops CASCADE;
 RESET ALL;

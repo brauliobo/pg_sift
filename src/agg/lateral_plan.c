@@ -62,7 +62,7 @@ levels_walker(Node *n, Levels *r)
 		r->deeper |= up > 2;
 		return false;
 	}
-	if (IsA(n, SubLink) || IsA(n, Aggref) || IsA(n, WindowFunc))
+	if (IsA(n, SubLink) || IsA(n, Aggref) || IsA(n, WindowFunc) || IsA(n, PlaceHolderVar))
 	{
 		r->deeper = true;
 		return false;

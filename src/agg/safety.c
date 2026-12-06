@@ -407,15 +407,20 @@ inlined_body_raises(const RaiseCall *c, RaiseWalk *w)
 
 	foreach_ptr(Node, a, c->args)
 	{
-		Param	   *pa = makeNode(Param);
+		if (IsA(a, Const))
+			params = lappend(params, copyObject(a));
+		else
+		{
+			Param	   *pa = makeNode(Param);
 
-		pa->paramkind = PARAM_EXTERN;
-		pa->paramid = ++i;
-		pa->paramtype = exprType(a);
-		pa->paramtypmod = exprTypmod(a);
-		pa->paramcollid = exprCollation(a);
-		pa->location = -1;
-		params = lappend(params, pa);
+			pa->paramkind = PARAM_EXTERN;
+			pa->paramid = ++i;
+			pa->paramtype = exprType(a);
+			pa->paramtypmod = exprTypmod(a);
+			pa->paramcollid = exprCollation(a);
+			pa->location = -1;
+			params = lappend(params, pa);
+		}
 	}
 	call = makeFuncExpr(c->fid, c->type, params, c->collid, c->inputcollid, COERCE_EXPLICIT_CALL);
 	body = eval_const_expressions(NULL, (Node *) call);

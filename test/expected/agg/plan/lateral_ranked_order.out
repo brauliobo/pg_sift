@@ -12,7 +12,6 @@ SET random_page_cost = 10000;
 ------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
    Strategy: Hashed
    Aggregates: count(*)
    Lookup Joins: sift_ranked (subquery) (left)
@@ -24,13 +23,12 @@ SET random_page_cost = 10000;
                ->  Sort
                      Sort Key: lookup_tbl.k1, lookup_tbl.priority DESC, lookup_tbl.id, lookup_tbl.ctid
                      ->  Seq Scan on lookup_tbl
-(14 rows)
+(13 rows)
 
                                                                           QUERY PLAN                                                                           
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
-   Sift Index State: 1 segments, 0 buffered rows, 0.0% dead
    Strategy: Hashed
    Aggregates: count(*)
    Lookup Joins: sift_ranked (subquery) (left)
@@ -42,7 +40,7 @@ SET random_page_cost = 10000;
                ->  Sort
                      Sort Key: lookup_tbl.k1, lookup_tbl.k2, lookup_tbl.priority DESC, lookup_tbl.id, lookup_tbl.ctid
                      ->  Seq Scan on lookup_tbl
-(14 rows)
+(13 rows)
 
           name          |    rel    | same | pushed 
 ------------------------+-----------+------+--------
@@ -68,5 +66,9 @@ SET random_page_cost = 10000;
  a_inner_offset1        | facts_tbl | t    | t
  b_outer_order_fallback | facts     | t    | f
  b_outer_order_fallback | facts_tbl | t    | f
-(22 rows)
+ c_const_phv_order      | facts     | t    | f
+ c_const_phv_order      | facts_tbl | t    | f
+ d_var_phv_where        | facts     | t    | f
+ d_var_phv_where        | facts_tbl | t    | f
+(26 rows)
 

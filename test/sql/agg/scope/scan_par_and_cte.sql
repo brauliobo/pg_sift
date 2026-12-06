@@ -24,7 +24,7 @@ CREATE TABLE groups (group_id int PRIMARY KEY, label text NOT NULL);
 INSERT INTO groups SELECT k, 'group-' || k % 4 FROM generate_series(0, 6) k;
 VACUUM (FREEZE, ANALYZE) members, facts, groups;
 
-CREATE FUNCTION unsafe_label(text) RETURNS text LANGUAGE sql PARALLEL UNSAFE AS 'SELECT $1';
+CREATE FUNCTION unsafe_label(text) RETURNS text LANGUAGE sql STABLE PARALLEL UNSAFE AS 'SELECT $1';
 
 SET min_parallel_table_scan_size = 0;
 SET random_page_cost = 100;

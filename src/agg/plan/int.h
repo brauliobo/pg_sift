@@ -282,6 +282,8 @@ extern bool sift_agg_star_column(AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out);
 /* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
+extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);
+extern bool sift_agg_plan_doc_column(const AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out);
 /* The pieces of the planner of a star join that the planner of the other joins (agg/join/plan.h) reuses */
 extern const Var *sift_agg_plain_var(const Node *n);

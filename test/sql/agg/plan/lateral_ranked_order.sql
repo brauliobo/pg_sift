@@ -27,8 +27,8 @@ INSERT INTO lookup_tbl VALUES
 
 VACUUM (FREEZE, ANALYZE) facts, facts_tbl, lookup_tbl;
 
--- EXPLAIN (SIFT) proving WindowAgg partitions by join keys and orders by non-selected priority DESC, id
-EXPLAIN (SIFT, COSTS OFF)
+-- EXPLAIN proving WindowAgg partitions by join keys and orders by non-selected priority DESC, id
+EXPLAIN (COSTS OFF)
 SELECT l.mapped, count(*)
 FROM facts f
 LEFT JOIN LATERAL (
@@ -36,7 +36,7 @@ LEFT JOIN LATERAL (
 ) l ON true
 GROUP BY 1;
 
-EXPLAIN (SIFT, COSTS OFF)
+EXPLAIN (COSTS OFF)
 SELECT l.mapped, count(*)
 FROM facts f
 LEFT JOIN LATERAL (
@@ -69,6 +69,16 @@ INSERT INTO lro_cases VALUES
 	('b_outer_order_fallback',
 	 $$SELECT l.mapped, count(*) FROM %s f LEFT JOIN LATERAL (SELECT mapped FROM lookup_tbl WHERE k1 = 'k' || f.grp ORDER BY f.x DESC, priority DESC, id LIMIT 3) l ON true GROUP BY 1$$);
 
+CREATE TABLE phv_dims (id int PRIMARY KEY, val int);
+INSERT INTO phv_dims SELECT g, CASE WHEN g % 2 = 0 THEN g ELSE NULL END FROM generate_series(1, 22) g;
+ANALYZE phv_dims;
+
+INSERT INTO lro_cases VALUES
+	('c_const_phv_order',
+	 $$SELECT l.mapped, count(*) FROM %s f LEFT JOIN LATERAL (SELECT lt.mapped FROM lookup_tbl lt LEFT JOIN (SELECT id, 42 AS c FROM phv_dims) d ON d.id = lt.id WHERE lt.k1 = 'k' || f.grp ORDER BY d.c DESC NULLS LAST, lt.priority DESC, lt.id LIMIT 3) l ON true GROUP BY 1$$),
+	('d_var_phv_where',
+	 $$SELECT l.mapped, count(*) FROM %s f LEFT JOIN LATERAL (SELECT lt.mapped FROM lookup_tbl lt LEFT JOIN (SELECT id, coalesce(val, 0) AS c FROM phv_dims) d ON d.id = lt.id WHERE lt.k1 = 'k' || f.grp AND d.c IS NOT NULL ORDER BY lt.priority DESC, lt.id LIMIT 3) l ON true GROUP BY 1$$);
+
 SELECT c.name, r.rel,
 	(runq(format(c.sql, r.rel), true) NOT LIKE 'ERR %' AND runq(format(c.sql, r.rel), true) = runq(format(c.sql, r.rel), false)) AS same,
 	pushed(format(c.sql, r.rel)) AS pushed
@@ -76,5 +86,5 @@ FROM lro_cases c
 CROSS JOIN (VALUES ('facts'), ('facts_tbl')) r(rel)
 ORDER BY c.name, r.rel;
 
-DROP TABLE lro_cases, facts, facts_tbl, lookup_tbl;
+DROP TABLE lro_cases, facts, facts_tbl, lookup_tbl, phv_dims;
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

@@ -213,8 +213,8 @@ LATERAL scope_run(
 	format('SELECT count(*), sum(v) FROM wide_facts f WHERE EXISTS (SELECT 1 FROM wide_pairs m WHERE m.dim_a_id = f.dim_a_id AND m.group_id = ANY (%L::int8[]))', k.keys)) r ORDER BY n;
  n | same | route 
 ---+------+-------
- 1 | t    | none
- 2 | t    | none
+ 1 | t    | Join
+ 2 | t    | Join
 (2 rows)
 
 DROP TABLE wide_facts, wide_pairs;

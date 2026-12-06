@@ -167,5 +167,33 @@ SELECT sip, rereads = 0 AS zero_rereads, parity_ok FROM sip_plan('SELECT a.id, a
  t   | t            | t
 (1 row)
 
-DROP TABLE wide_attrs, wide_members, attrs, members, facts, entities, memberships;
+-- 4. Unindexed correlated column and non-leading text range under key_order = 'bucket': heap correlation does not collapse the floor (F2 and F1)
+CREATE TABLE attrs_b (id int PRIMARY KEY, bucket int NOT NULL, created_seq int NOT NULL, label text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO attrs_b SELECT g, g % 97, g, 'l' || lpad((g % 97)::text, 2, '0') FROM generate_series(1, 50000) g;
+CREATE INDEX attrs_b_col ON attrs_b USING sift_col (bucket, id, label) WITH (key_order = 'bucket');
+CREATE TABLE attrs_b1 (LIKE attrs_b INCLUDING CONSTRAINTS);
+ALTER TABLE attrs_b1 ADD PRIMARY KEY (id);
+INSERT INTO attrs_b1 SELECT * FROM attrs_b;
+SET sift.test_create_format1 = on;
+CREATE INDEX attrs_b1_col ON attrs_b1 USING sift_col (bucket, id, label) WITH (key_order = 'bucket');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) attrs_b, attrs_b1;
+BEGIN;
+SET LOCAL seq_page_cost = 100;
+SET LOCAL random_page_cost = 4;
+SELECT t, p.name, NOT sip AS pk_probes, parity_ok
+FROM unnest(ARRAY['attrs_b', 'attrs_b1']) t, (VALUES
+	('unindexed correlated', 'SELECT a.id, a.label FROM %s a WHERE a.id IN (SELECT attr_id FROM members WHERE grp_id = 1) AND a.created_seq <= 500'),
+	('non-leading text range', $q$SELECT a.id, a.label FROM %s a WHERE a.id IN (SELECT attr_id FROM members WHERE grp_id = 1) AND a.label <= 'l05'$q$)) p(name, q),
+	sip_plan(format(p.q, t)) ORDER BY t, p.name;
+    t     |          name          | pk_probes | parity_ok 
+----------+------------------------+-----------+-----------
+ attrs_b  | non-leading text range | t         | t
+ attrs_b  | unindexed correlated   | t         | t
+ attrs_b1 | non-leading text range | t         | t
+ attrs_b1 | unindexed correlated   | t         | t
+(4 rows)
+
+COMMIT;
+DROP TABLE attrs_b, attrs_b1, wide_attrs, wide_members, attrs, members, facts, entities, memberships;
 DROP FUNCTION sip_plan(text);

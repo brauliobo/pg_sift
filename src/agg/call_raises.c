@@ -20,6 +20,7 @@
 #include "regex/regex.h"
 #include "utils/catcache.h"
 #include "utils/guc.h"
+#include "utils/inval.h"
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/lsyscache.h"
@@ -28,11 +29,11 @@
 
 #include "agg/call_raises.h"
 #include "agg/int_bounds.h"
+#include "agg/qual/step.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/host.h"
 #include "core/ring.h"
-#include "storage/sinval.h"
 #include "utils/fmgroids.h"
 
 /* an integer division or remainder by a constant other than 0 and -1 (the overflow of the smallest value) cannot raise */
@@ -129,24 +130,95 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
-/* current_setting raises unless missing_ok is true/NULL or the setting is a constant name that exists for the role */
+/* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, and the 3-arg timezone is a valid constant */
+static bool
+cal_unit_raises(const char *src, List *args, bool part)
+{
+	static const char *const base[] = {"microsecond", "microseconds", "millisecond", "milliseconds", "second", "seconds",
+		"minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "quarter", "quarters",
+		"year", "years", "decade", "decades", "century", "centuries", "millennium", "millennia"};
+	static const char *const pext[] = {"epoch", "dow", "isodow", "doy", "isoyear", "julian", "timezone", "timezone_hour", "timezone_minute"};
+	const Const *u = list_length(args) >= 1 ? linitial(args) : NULL;
+	const Const *z = !part && list_length(args) == 3 ? lthird(args) : NULL;
+	char	   *s;
+	bool		ok = false;
+
+	if (strcmp(src, "timestamp_trunc") != 0 && strcmp(src, "timestamptz_trunc") != 0 && strcmp(src, "timestamptz_trunc_zone") != 0 &&
+		strcmp(src, "timestamp_part") != 0 && strcmp(src, "timestamptz_part") != 0)
+		return true;
+	if (list_length(args) < 2 || list_length(args) > (part ? 2 : 3) || u == NULL || !IsA(u, Const))
+		return true;
+	if (u->constisnull)
+		return false;
+	if (u->consttype != TEXTOID)
+		return true;
+	s = TextDatumGetCString(u->constvalue);
+	for (int i = 0; i < lengthof(base) && !ok; i++)
+		ok = pg_strcasecmp(s, base[i]) == 0;
+	for (int i = 0; part && i < lengthof(pext) - (strcmp(src, "timestamptz_part") == 0 ? 0 : 3) && !ok; i++)
+		ok = pg_strcasecmp(s, pext[i]) == 0;
+	pfree(s);
+	if (!ok)
+		return true;
+	if (z != NULL)
+	{
+		if (!IsA(z, Const))
+			return true;
+		if (z->constisnull)
+			return false;
+		if (z->consttype != TEXTOID)
+			return true;
+		s = TextDatumGetCString(z->constvalue);
+		ok = sift_agg_resolve_tz(s) != NULL;
+		pfree(s);
+		return !ok;
+	}
+	return false;
+}
+
+/* current_setting raises unless the name is a non-privileged, non-placeholder built-in setting that exists (missing_ok=true still throws 42501 on privileged settings) */
 static bool
 setting_raises(List *args)
 {
 	const Const *name = list_length(args) >= 1 ? linitial(args) : NULL;
-	const Const *miss = list_length(args) == 2 ? lsecond(args) : NULL;
+	char	   *s;
+	bool		safe;
 
-	if (miss != NULL && IsA(miss, Const) && (miss->constisnull || DatumGetBool(miss->constvalue)))
-		return false;
-	if (name != NULL && IsA(name, Const) && !name->constisnull)
+	if (name == NULL || !IsA(name, Const) || name->constisnull || name->consttype != TEXTOID)
+		return true;
+	s = TextDatumGetCString(name->constvalue);
+	safe = GetConfigOption(s, true, false) != NULL &&
+		(GetConfigOptionFlags(s, true) & (GUC_SUPERUSER_ONLY | GUC_NO_SHOW_ALL | GUC_CUSTOM_PLACEHOLDER)) == 0;
+	pfree(s);
+	return !safe;
+}
+
+/* json[b]_build_object raises on an odd argument list, a NULL/non-constant key, or a value whose JSON conversion may raise */
+static bool
+build_object_raises(List *args)
+{
+	int			i = 0;
+
+	if (list_length(args) % 2 != 0)
+		return true;
+	foreach_ptr(Node, a, args)
 	{
-		char	   *s = TextDatumGetCString(name->constvalue);
-		const bool	ok = GetConfigOption(s, true, true) != NULL;
+		const Oid	t = getBaseType(exprType(a));
 
-		pfree(s);
-		return !ok;
+		if (i % 2 == 0)
+		{
+			const Const *k = (const Const *) a;
+
+			if (!IsA(k, Const) || k->constisnull ||
+				(t != TEXTOID && t != VARCHAROID && t != UNKNOWNOID && t != INT2OID && t != INT4OID && t != INT8OID && t != BOOLOID))
+				return true;
+		}
+		else if (t != TEXTOID && t != VARCHAROID && t != UNKNOWNOID && t != BOOLOID && t != INT2OID && t != INT4OID && t != INT8OID &&
+				 t != DATEOID && t != TIMESTAMPOID && t != TIMESTAMPTZOID && t != UUIDOID && t != JSONBOID)
+			return true;
+		i++;
 	}
-	return true;
+	return false;
 }
 
 static bool
@@ -159,12 +231,14 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		"numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos", "asin", "acosh", "atanh", "int84", "int82", "i4toi2", "dtoi2", "dtoi4",
 		"dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof", "numeric_int2", "numeric_int4", "numeric_int8", "numeric_float4", "numeric_float8",
 		"jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8", "jsonb_numeric", "jsonb_bool", "jsonb_array_length",
-		"date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz", "to_number", "numeric_to_number",
-		"textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne", "nameicregexeq", "nameicregexne",
-		"regexp_match", "regexp_matches", "regexp_replace", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count",
-		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr", "range_union", "range_minus", "range_constructor2",
-		"range_constructor3", "multirange_constructor2", "nextval", "currval", "setval", "lastval", "set_config", "pg_notify", "pg_convert", "pg_convert_from",
-		"pg_convert_to", "pg_current_xact_id", "txid_current", "chr", "jsonb_build_object", "json_build_object", "jsonb_object", "json_object"};
+		"json_array_length", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz", "to_number",
+		"numeric_to_number", "make_date", "make_time", "make_timestamp", "make_timestamptz", "make_interval", "decode", "get_byte",
+		"set_byte", "get_bit", "set_bit", "width_bucket", "textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq",
+		"nameregexne", "nameicregexeq", "nameicregexne", "regexp_match", "regexp_matches", "regexp_replace", "textregexreplace",
+		"textregexreplace_noopt", "regexp_like", "regexp_count", "regexp_instr", "regexp_substr", "regexp_split_to_array",
+		"textregexsubstr", "range_union", "range_minus", "range_constructor2", "range_constructor3", "multirange_constructor2", "nextval",
+		"currval", "setval", "lastval", "set_config", "pg_notify", "pg_convert", "pg_convert_from", "pg_convert_to",
+		"pg_current_xact_id", "txid_current", "chr", "jsonb_object", "json_object"};
 
 	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
 		return true;
@@ -176,6 +250,11 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
+		((strcmp(name, "jsonb_build_object") == 0 || strcmp(name, "json_build_object") == 0) && build_object_raises(args)) ||
+		((strcmp(name, "timestamp_trunc") == 0 || strcmp(name, "timestamptz_trunc") == 0 || strcmp(name, "timestamptz_trunc_zone") == 0 ||
+		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false)) ||
+		((strcmp(name, "timestamp_part") == 0 || strcmp(name, "timestamptz_part") == 0 || strcmp(name, "interval_part") == 0 ||
+		  strcmp(name, "time_part") == 0 || strcmp(name, "timetz_part") == 0) && cal_unit_raises(name, args, true)) ||
 		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
 }
 
@@ -228,7 +307,7 @@ user_compared(Oid type, int depth)
 		t = get_multirange_range(t);
 	if (get_typtype(t) != TYPTYPE_COMPOSITE)
 		return t >= FirstNormalObjectId && (type_is_range(t) || (depth > 0 && get_typtype(t) != TYPTYPE_ENUM));
-	if (depth > 0 && own_comparison(t))
+	if (own_comparison(t))
 		return true;
 	td = lookup_rowtype_tupdesc(t, -1);
 	for (int i = 0; i < td->natts && !r; i++)
@@ -401,16 +480,33 @@ typedef struct UserFamilyMemo
 
 #define USER_FAMILY_MEMO_N 16
 
+static uint64 family_gen = 1;
+
+static void
+family_inval(Datum arg, int cacheid, uint32 hashvalue)
+{
+	family_gen++;
+}
+
 /* a btree family (the comparison of another kind of index is not called for an equality) that holds an operator or a support function of a user's */
 static bool
 family_of_user(Oid opf)
 {
 	static UserFamilyMemo memo[USER_FAMILY_MEMO_N];
 	static SiftRing next;
-	const uint64 gen = SharedInvalidMessageCounter;
+	static bool registered = false;
+	uint64		gen;
 	CatCList   *ops;
 	CatCList   *procs;
 	bool		user = false;
+
+	if (!registered)
+	{
+		CacheRegisterSyscacheCallback(AMOPSTRATEGY, family_inval, (Datum) 0);
+		CacheRegisterSyscacheCallback(AMPROCNUM, family_inval, (Datum) 0);
+		registered = true;
+	}
+	gen = family_gen;
 
 	for (int i = 0; i < USER_FAMILY_MEMO_N; i++)
 		if (memo[i].opf == opf && memo[i].gen == gen)

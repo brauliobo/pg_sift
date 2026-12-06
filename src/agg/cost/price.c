@@ -91,7 +91,9 @@ var_correlation(PlannerInfo *root, Node *var, AttrNumber lead_att)
 	AttStatsSlot slot;
 	double		corr = 0;
 
-	if (lead_att > 0 && IsA(var, Var) && ((Var *) var)->varattno == lead_att)
+	if (lead_att < 0 || (lead_att > 0 && (!IsA(var, Var) || ((Var *) var)->varattno != lead_att)))
+		return 0.0;
+	if (lead_att > 0)
 		return 1.0;
 
 	examine_variable(root, var, 0, &vd);
@@ -294,23 +296,49 @@ sift_agg_lead_heap_att(const IndexOptInfo *ix)
 	return lead > 0 && lead <= ix->ncolumns ? ix->indexkeys[lead - 1] : 0;
 }
 
-/* the share of the granules of the index the quals leave: what the zones of its sampled granules say of the quals the estimator describes, the share of the rows for the others on the
- * sorted lead key lead (a parameter of a generic plan; 0: none), Yao's for the rest */
+static bool
+clause_indexed(const RelOptInfo *rel, const IndexOptInfo *ix, bool tid_ok, const RestrictInfo *ri)
+{
+	Bitmapset  *attrs = NULL;
+
+	pull_varattnos((Node *) ri->clause, rel->relid, &attrs);
+	for (int a = -1; (a = bms_next_member(attrs, a)) >= 0;)
+	{
+		const AttrNumber att = a + FirstLowInvalidHeapAttributeNumber;
+
+		if (!(tid_ok && att == SelfItemPointerAttributeNumber) && agg_index_col(ix, att) < 0)
+			return false;
+	}
+	return true;
+}
+
+static bool
+param_zone_clause(const RestrictInfo *ri)
+{
+	List	   *vars = pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS);
+	const Oid	t = list_length(vars) == 1 ? exprType((Node *) linitial(vars)) : InvalidOid;
+
+	return agg_node_has_param((Node *) ri->clause) && OidIsValid(t) && t != TEXTOID && t != VARCHAROID && t != BPCHAROID;
+}
+
+/* the share of the granules of the index the quals leave: only indexed columns prune; non-leading columns on an ordered index and F1/text clauses without zone maps never trust heap correlation */
 static double
 f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, double granules, AttrNumber lead, List *clauses)
 {
-	List	   *rest,
-			   *others;
-	const double zones = sift_agg_card_prune(root, rel, ix, view, clauses, &rest);
-	uint64		lo,
-				hi;
-	double		tids = sift_agg_tid_bounds(rel->relid, rest, &lo, &hi, &others) ? tid_share(view, lo, hi) : -1.0;
-	double		share;
+	List	   *ixc = NIL, *rest, *others;
+	double		zones, tids, share;
+	uint64		lo, hi;
 
+	foreach_node(RestrictInfo, ri, clauses)
+		if (clause_indexed(rel, ix, view != NULL, ri))
+			ixc = lappend(ixc, ri);
+	zones = sift_agg_card_prune(root, rel, ix, view, ixc, &rest);
+	tids = sift_agg_tid_bounds(rel->relid, rest, &lo, &hi, &others) ? tid_share(view, lo, hi) : -1.0;
 	if (tids >= 0)
 		rest = others;
-	share = sift_agg_card_shape_prune(root, rel, ix, view, rest, &rest);
-	share *= (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids) * sift_agg_clause_prune(root, rest, lead);
+	share = sift_agg_card_shape_prune(root, rel, ix, view, rest, &rest) * (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids);
+	foreach_node(RestrictInfo, ri, rest)
+		share *= clause_share(root, ri, lead > 0 || (view != NULL && param_zone_clause(ri)) ? lead : -1);
 	return Min(Max(share, 1.0 / granules), 1.0);
 }
 
@@ -558,10 +586,7 @@ spec_keys(const SiftAggSpec *spec)
 
 /* The source opens its first part as part of a streaming scan. Scan keys and lookups prepare the parts before scanning rows. */
 static double
-open_cost(Cost base, double parts)
-{
-	return base + SIFT_OPEN_PART_OPS * parts * cpu_operator_cost;
-}
+open_cost(Cost base, double parts) { return base + SIFT_OPEN_PART_OPS * parts * cpu_operator_cost; }
 
 typedef struct ScanBytes
 {
@@ -616,16 +641,10 @@ scan_inputs(const ScanBytes *b)
 }
 
 static double
-stats_parts(const SiftCardStatsView *view)
-{
-	return view != NULL ? Max(1.0, (double) view->nfiles) : 1.0;
-}
+stats_parts(const SiftCardStatsView *view) { return view != NULL ? Max(1.0, (double) view->nfiles) : 1.0; }
 
 double
-sift_agg_index_parts(const IndexOptInfo *ix)
-{
-	return stats_parts(index_view(ix));
-}
+sift_agg_index_parts(const IndexOptInfo *ix) { return stats_parts(index_view(ix)); }
 
 /* the arrays a clause reads, each resolved from the image of its row before PostgreSQL's executor tests it */
 static int
@@ -728,23 +747,7 @@ pg_derive_cost(PlannerInfo *root, const SiftAggSpec *spec, Bitmapset **cols)
 		}
 	if (spec->ext != NULL)
 		foreach_ptr(Expr, je, spec->ext->jexpr)
-		{
-			List	   *vars = pull_var_clause((Node *) je, 0);
-			QualCost	qc;
-			bool		has_dim = false;
-
-			foreach_node(Var, v, vars)
-				if (v->varattno >= 1 && v->varattno <= spec->ext->nrcol && spec->ext->rcol[v->varattno - 1].src == SAGG_SRC_DIM)
-				{
-					has_dim = true;
-					break;
-				}
-			if (has_dim)
-				continue;
-			cost_qual_eval_node(&qc, (Node *) je, root);
-			per_row += qc.per_tuple + list_length(vars) * cpu_operator_cost;
-			pg_exprs++;
-			foreach_node(Var, v, vars)
+			foreach_node(Var, v, pull_var_clause((Node *) je, 0))
 				if (v->varattno >= 1 && v->varattno <= spec->ext->nrcol)
 				{
 					const SiftAggCol c = spec->ext->rcol[v->varattno - 1];
@@ -752,7 +755,6 @@ pg_derive_cost(PlannerInfo *root, const SiftAggSpec *spec, Bitmapset **cols)
 					if (c.src == SAGG_SRC_ATTR && c.jleaf == 0 && c.attno > 0)
 						*cols = bms_add_member(*cols, c.attno - FirstLowInvalidHeapAttributeNumber);
 				}
-		}
 	return per_row + 2 * Max(pg_exprs - 1, 0) * cpu_operator_cost;
 }
 
