@@ -26,6 +26,12 @@ extern void group_rows_drain(SiftAggGroup *g);
 extern uint16 group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n);
 /* the table is emptied and takes the rows of the next partition, its groups final (false: no partition is left); a partition that spills takes the rows of all the partitions left, which are other groups */
 extern bool group_rows_replay(SiftAggGroup *g);
+/*
+ * PostgreSQL folds every row before its first group: when an aggregate may raise for a row the table sent to the partitions (a generic one, a float sum or variance), every group of the table
+ * and of the partitions is made, which raises, and held before the first leaves (false: the groups leave as they are made, group_tables_next). values and isnull take the groups as they are made
+ */
+extern bool group_rows_hold(SiftAggGroup *g, Datum *values, bool *isnull);
+extern bool group_rows_held_next(SiftAggGroup *g, Datum *values, bool *isnull);
 extern void group_rows_free(SiftAggGroup *g);
 /* the rows sent to the partitions and their bytes, added to *puts and *bytes */
 extern void group_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes);

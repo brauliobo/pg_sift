@@ -267,6 +267,59 @@ VACUUM (FREEZE, ANALYZE) fbig;
 SELECT * FROM check_query('LIMIT of a ROLLUP whose total overflows', $q$ SELECT k, sum(v) FROM fbig WHERE k < 3 GROUP BY ROLLUP (k) LIMIT 1 $q$);
 SELECT * FROM check_query('LIMIT of an overflowing float4 sum', $q$ SELECT k > 2, sum(f) FROM fbig GROUP BY 1 LIMIT 1 $q$);
 SELECT * FROM check_query('LIMIT of a float sum of an infinity', $q$ SELECT k, sum(v) FROM fbig WHERE k > 2 GROUP BY 1 LIMIT 2 $q$);
+-- the threads that keep their K best groups drop the others before the node sees them: not when a row of another group may raise
+CREATE TABLE fthr (k int, v float8);
+-- 200000 rows: fewer are folded by the node alone, with no compute threads
+INSERT INTO fthr SELECT g % 2000, 1 FROM generate_series(1, 200000) g;
+INSERT INTO fthr VALUES (1999, 1.7e308), (1999, 1.7e308);
+CREATE INDEX fthr_col ON fthr USING sift_col (k, v);
+-- a table that outgrows work_mem keeps its groups and sends the rows of the others to files, which it reads after its own groups leave; a generic aggregate with no combine function
+-- cannot spill its states, and keeps its table so even with a float sum beside it
+CREATE TABLE ffrz (k int, v float8, f float4);
+-- 12000 groups of 5 rows: past the hash memory of work_mem 768kB for the scan, within it for PostgreSQL's aggregate, which raises
+INSERT INTO ffrz SELECT g % 12000, 1, 1 FROM generate_series(1, 60000) g;
+INSERT INTO ffrz VALUES (11999, 1.7e308, 3e38), (11999, 1.7e308, 3e38);
+CREATE INDEX ffrz_col ON ffrz USING sift_col (k, v, f);
+CREATE AGGREGATE sum_nocombine(float4) (sfunc = float4pl, stype = float4);
+CREATE TABLE fgen (k int, f float4);
+INSERT INTO fgen SELECT g % 100, 1 FROM generate_series(1, 1000) g;
+CREATE INDEX fgen_col ON fgen USING sift_col (k, f);
+-- a participant of a parallel run hands its states to the partitions of the groups, and two that only overflow merged are in two participants: the first and the last rows
+CREATE TABLE fpar (k int, v float8, f float4, m money, iv interval);
+INSERT INTO fpar VALUES (7, 1.7e308, 3e38, '90000000000000000', '170000000 years');
+-- 40000 groups of 5 rows: the planner repartitions the groups by hash for this many
+INSERT INTO fpar SELECT 7 + g % 40000, g % 7, 1, 1, '1 s' FROM generate_series(1, 200000) g;
+INSERT INTO fpar VALUES (7, 1.6e308, 3e38, '90000000000000000', '170000000 years');
+CREATE INDEX fpar_col ON fpar USING sift_col (k, v, f, m, iv);
+VACUUM (FREEZE, ANALYZE) fthr, ffrz, fgen, fpar;
+-- the planner expects few groups of fgen
+INSERT INTO fgen SELECT g % 6000, 1 FROM generate_series(1, 24000) g;
+INSERT INTO fgen VALUES (5999, 3e38), (5999, 3e38);
+VACUUM fgen;
+SET max_parallel_workers_per_gather = 2;
+SET work_mem = '64MB';
+SELECT * FROM check_query('ORDER BY a key LIMIT of the threads'' best groups, a float sum overflowing', $q$ SELECT k, sum(v) FROM fthr GROUP BY 1 ORDER BY k LIMIT 1 $q$);
+SELECT * FROM check_query('ORDER BY a key LIMIT of the threads'' best groups, a float average overflowing', $q$ SELECT k, avg(v) FROM fthr GROUP BY 1 ORDER BY k LIMIT 1 $q$);
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET sift.test_agg_par_min_rows = 0;
+SELECT * FROM check_query('LIMIT of a parallel float sum of the distinct values', $q$ SELECT k, sum(DISTINCT v) FROM fpar GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of a parallel float average of the distinct values', $q$ SELECT k, avg(DISTINCT v) FROM fpar GROUP BY 1 LIMIT 1 $q$);
+SELECT c.* FROM unnest(ARRAY['sum(f)', 'sum(m)', 'sum(iv)', 'corr(v, v)']) a,
+ check_query('MATERIALIZED CTE of parallel generic sums read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a FROM fpar GROUP BY 1) SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
+SET max_parallel_workers_per_gather = 0;
+SET work_mem = '768kB';
+SELECT * FROM check_query('LIMIT of a table past work_mem, a float sum overflowing', $q$ SELECT k, sum(v) FROM ffrz GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('MATERIALIZED CTE of a table past work_mem read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(v) a FROM ffrz GROUP BY 1)
+ SELECT EXISTS (SELECT 1 FROM s) $q$);
+SELECT * FROM check_query('LIMIT of an aggregate with no combine function past work_mem', $q$ SELECT k, sum_nocombine(f) FROM fgen GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('MATERIALIZED CTE of an aggregate with no combine function read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum_nocombine(f) a FROM fgen GROUP BY 1)
+ SELECT EXISTS (SELECT 1 FROM s) $q$);
+SELECT * FROM check_query('aggregate with no combine function past work_mem, every group', $q$ SELECT k, sum_nocombine(f), sum(f) FROM fgen WHERE k <> 5999 GROUP BY 1 $q$);
+RESET work_mem;
+RESET sift.test_agg_par_min_rows;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
 SELECT * FROM check_query('CTE of an overflowing sum read by its aggregate', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT (SELECT max(a) FROM s), (SELECT count(*) FROM s WHERE a > 100) $q$);
 SELECT * FROM check_query('CTE of an overflowing sum read by its key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)

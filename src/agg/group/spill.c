@@ -527,19 +527,16 @@ all_keyed(const SiftAggGroup *g)
 	return true;
 }
 
-/* The states of the generic aggregates leave with the groups when every group is in a table that spills, and every aggregate combines */
-static bool
-gen_spills(const SiftAggGroup *g)
+bool
+group_states_spill(const SiftAggGroup *g)
 {
-	return all_keyed(g) && agg_gen_can_spill(g->gen);
+	return all_keyed(g) && (g->gen == NULL || agg_gen_can_spill(g->gen));
 }
 
 void
 group_mem_begin(SiftAggGroup *g)
 {
-	const bool	spills = all_keyed(g) && (g->gen == NULL || agg_gen_can_spill(g->gen));
-
-	sift_mem_init_sub(&g->mt, spills ? "agg_group" : "agg_group_nospill", g->cx, false, g->budget);
+	sift_mem_init_sub(&g->mt, group_states_spill(g) ? "agg_group" : "agg_group_nospill", g->cx, false, g->budget);
 }
 
 /* A participant of a parallel run holds what it may before it hands its groups over (sift_agg_group_scan_sink): no budget of its own to check */
@@ -562,7 +559,7 @@ group_spill_own(SiftAggGroup *g)
 
 	for (int j = 0; j < spec->naggs; j++)
 		values |= group_is_text_slot(&spec->agg[j]);
-	if (!values || (g->gen != NULL && !gen_spills(g)))
+	if (!values || (g->gen != NULL && !group_states_spill(g)))
 		return;
 	g->own_recs = true;
 	for (int s = 0; s < g->nsets; s++)
@@ -737,7 +734,7 @@ group_spill_if_over(SiftAggGroup *g)
 	}
 	else if (!over_budget(g))
 		return;
-	if (g->gen != NULL && !gen_spills(g))
+	if (g->gen != NULL && !group_states_spill(g))
 	{
 		if (!group_can_freeze(g))
 			agg_gen_no_spill(g->gen);

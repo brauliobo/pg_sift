@@ -25,10 +25,15 @@ sift_agg_fifo_put(SiftAggFifo *f, TupleDesc desc, const Datum *values, const boo
 	MemoryContextReset(f->row_cx);
 }
 
+/* a tuple read back from the file is the slot's, freed when the next is stored: it is made in the queue's context, which outlives the caller's per-tuple one */
 TupleTableSlot *
 sift_agg_fifo_get(SiftAggFifo *f, TupleTableSlot *slot)
 {
-	if (tuplestore_gettupleslot(f->store, true, false, slot))
+	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(f->store));
+	const bool	got = tuplestore_gettupleslot(f->store, true, false, slot);
+
+	MemoryContextSwitchTo(old);
+	if (got)
 		return slot;
 	tuplestore_clear(f->store);
 	return NULL;

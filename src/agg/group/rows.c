@@ -3,8 +3,10 @@
  */
 #include "postgres.h"
 
+#include "access/tupdesc.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "executor/tuptable.h"
 #include "miscadmin.h"
 #include "port/pg_bswap.h"
 #include "storage/buffile.h"
@@ -12,6 +14,7 @@
 #include "utils/memutils.h"
 #include "utils/tuplesort.h"
 
+#include "agg/fifo.h"
 #include "agg/ht/ht.h"
 #include "agg/group/int.h"
 #include "agg/group/compact.h"
@@ -103,6 +106,9 @@ struct AggRows
 	SiftVec   **keyvec;
 	SiftVec   **argvec;
 	SiftHugeBytes in;
+	int8		hold;			/* 0: not yet known, 1: the groups are held (group_rows_hold), -1: they leave as they are made */
+	SiftAggFifo held;
+	TupleTableSlot *held_slot;
 };
 
 static inline bool
@@ -332,7 +338,7 @@ rows_only(const SiftAggSpec *spec)
 bool
 group_rows_cheaper(const SiftAggGroup *g)
 {
-	bool		slots = g->gen == NULL && g->ndist == 0 && !g->spilled && g->fold < 0 && rows_only(g->spec);
+	bool		slots = g->gen == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0 && rows_only(g->spec);
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
 		slots = !group_is_text_mm(&g->spec->agg[j]);
@@ -794,6 +800,78 @@ group_rows_replay(SiftAggGroup *g)
 	return true;
 }
 
+static bool
+rows_deferred(const AggRows *rs)
+{
+	for (int p = 0; p < ROW_PARTS; p++)
+		if (rs->out[p].file != NULL)
+			return true;
+	return rs->npending > 0 || rs->sort != NULL;
+}
+
+static TupleDesc
+held_desc(const SiftAggSpec *spec)
+{
+	TupleDesc	d = CreateTemplateTupleDesc(spec->nkeys + spec->naggs);
+
+	for (int i = 0; i < spec->nkeys; i++)
+		TupleDescInitEntry(d, i + 1, NULL, spec->key[i].typid, -1, 0);
+	for (int j = 0; j < spec->naggs; j++)
+		TupleDescInitEntry(d, spec->nkeys + j + 1, NULL, spec->agg[j].restype, -1, 0);
+	sift_tupdesc_finalize(d);
+	return d;
+}
+
+static void
+hold_groups(SiftAggGroup *g, AggRows *rs, Datum *values, bool *isnull)
+{
+	MemoryContext old = MemoryContextSwitchTo(rs->cx);
+	TupleDesc	desc = held_desc(g->spec);
+
+	/* MEM[MEM-AGG-02]: SiftAggGroup held groups (a tuplestore of work_mem: every group of the table and of its partitions, made before the first leaves) */
+	sift_agg_fifo_open(&rs->held, rs->cx);
+	rs->held_slot = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
+	MemoryContextSwitchTo(rs->held.row_cx);
+	while (group_tables_next(g, values, isnull))
+		sift_agg_fifo_put(&rs->held, desc, values, isnull);
+	MemoryContextSwitchTo(old);
+}
+
+bool
+group_rows_hold(SiftAggGroup *g, Datum *values, bool *isnull)
+{
+	AggRows    *rs = g->rows;
+
+	if (rs == NULL)
+		return false;
+	if (rs->hold == 0)
+	{
+		rs->hold = (g->gen != NULL || g->may_overflow) && rows_deferred(rs) ? 1 : -1;
+		if (rs->hold > 0)
+			hold_groups(g, rs, values, isnull);
+	}
+	return rs->hold > 0;
+}
+
+bool
+group_rows_held_next(SiftAggGroup *g, Datum *values, bool *isnull)
+{
+	TupleTableSlot *slot = sift_agg_fifo_get(&g->rows->held, g->rows->held_slot);
+	const TupleDesc desc = g->rows->held_slot->tts_tupleDescriptor;
+
+	if (slot == NULL)
+		return false;
+	slot_getallattrs(slot);
+	for (int c = 0; c < desc->natts; c++)
+	{
+		const Form_pg_attribute att = TupleDescAttr(desc, c);
+
+		isnull[c] = slot->tts_isnull[c];
+		values[c] = isnull[c] ? (Datum) 0 : datumCopy(slot->tts_values[c], att->attbyval, att->attlen);
+	}
+	return true;
+}
+
 void
 group_rows_free(SiftAggGroup *g)
 {
@@ -801,6 +879,9 @@ group_rows_free(SiftAggGroup *g)
 
 	if (rs == NULL)
 		return;
+	if (rs->held_slot != NULL)
+		ExecDropSingleTupleTableSlot(rs->held_slot);
+	sift_agg_fifo_close(&rs->held);
 	for (int p = 0; p < ROW_PARTS; p++)
 		if (rs->out[p].file != NULL)
 			BufFileClose(rs->out[p].file);

@@ -192,11 +192,23 @@ rank_of(const SiftAggSpec *sp, ParShape *sh)
 	return true;
 }
 
-/* The K best of the threads when the statement keeps the best groups of all and the order is one they rank; else every group, when the planner expects few: the node ranks them, and runs its HAVING */
+static bool
+folds_overflow(const SiftAggSpec *sp)
+{
+	for (int j = 0; j < sp->naggs; j++)
+		if (sift_agg_folds_overflow(&sp->agg[j]))
+			return true;
+	return false;
+}
+
+/*
+ * The K best of the threads when the statement keeps the best groups of all and the order is one they rank, and no float sum may overflow: a thread drops the groups past its K before the node sees
+ * them; else every group, when the planner expects few: the node ranks them, and runs its HAVING
+ */
 static bool
 order_of(const SiftAggSpec *sp, ParShape *sh)
 {
-	if (sp->topk > 0 && !sp->having && rank_of(sp, sh))
+	if (sp->topk > 0 && !sp->having && !folds_overflow(sp) && rank_of(sp, sh))
 		return true;
 	sh->gs.topk = sh->gs.order = sh->gs.desc = 0;
 	return sp->groups_est > 0;
