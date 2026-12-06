@@ -19,12 +19,12 @@
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
 #include "optimizer/tlist.h"
-#include "parser/parse_oper.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
+#include "utils/typcache.h"
 
 #include "agg/safety.h"
 #include "agg/agg.h"
@@ -643,13 +643,15 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 	int			nvisible = 0;
 
 	*dim = *lateral;
+	if (needed_column(lateral, InvalidAttrNumber))
+		return NULL;
 	foreach_node(TargetEntry, te, sub->processed_tlist)
 		nvisible += !te->resjunk;
 	foreach_ptr(Node, n, lateral->reltarget->exprs)
 	{
 		Var		   *col;
 
-		if (!IsA(n, Var))
+		if (!IsA(n, Var) || ((const Var *) n)->varattno <= 0)
 			return NULL;
 		col = copyObject((Var *) n);
 		col->varno = col->varnosyn = relid;
@@ -674,9 +676,11 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 		out->op[k] = list_nth_oid(t->ops, k);
 		if (ktype != exprType(list_nth(t->keys, k)))
 		{
-			get_sort_group_operators(ktype, false, true, true, NULL, &out->op[k], NULL, NULL);
-			if (!OidIsValid(out->op[k]))
+			const TypeCacheEntry *tc = lookup_type_cache(ktype, TYPECACHE_EQ_OPR);
+
+			if (!OidIsValid(tc->eq_opr))
 				return NULL;
+			out->op[k] = tc->eq_opr;
 		}
 	}
 	out->nkeys = list_length(t->keys);
@@ -853,7 +857,9 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
 	const RangeTblEntry *frte = planner_rt_fetch(sh->fact->relid, root);
 	Ties		t = {0};
 	List	   *cols,
-			   *rels;
+			   *rels,
+			   *vis,
+			   *junk = NIL;
 	Query	   *sub,
 			   *keys;
 	PlannerInfo *planned;
@@ -866,12 +872,11 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
 	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to) || !split_ties(lrte->subquery, &t))
 		return false;
 	sub = ungated(lrte->subquery, &t);
+	vis = visible_outputs(lateral, sub, &junk);
+	sub->targetList = list_concat(vis, junk);
 	cols = sift_agg_outer_cols(sub);
-	if (cols == NIL || list_length(cols) != list_length(t.probes) || (rels = key_rels(root, sh, at, cols)) == NIL)
+	if (!sift_agg_outer_cols_match(cols, t.probes) || (rels = key_rels(root, sh, at, cols)) == NIL)
 		return false;
-	foreach_ptr(Node, probe, t.probes)
-		if (!IsA(probe, Var))
-			return false;
 	if ((keys = sift_agg_keys_query(root, rels, list_concat(key_ties(root, rels), gates), cols)) == NULL)
 		return false;
 	planned = sift_subquery_planner(root->glob, keyed_query(lateral, sub, keys, &t, cols), root, lrte->eref->aliasname);

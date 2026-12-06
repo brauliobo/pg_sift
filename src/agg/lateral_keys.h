@@ -14,6 +14,8 @@
 
 /* The columns of the relations one level up that the sub-select reads, as Vars of them; NIL when it reads none, a system column or a relation further up */
 extern List *sift_agg_outer_cols(Query *sub);
+/* true when cols is non-empty, every probe in probes is a Var, and every column of cols matches a probe */
+extern bool sift_agg_outer_cols_match(List *cols, List *probes);
 /* The sub-select (a copy) and an expression of the planner with the columns cols lists as the columns of the query of the keys: relation 1, one level up in the sub-select */
 extern Query *sift_agg_key_cols_query(const Query *sub, List *cols);
 extern Node *sift_agg_key_cols(Node *n, List *cols);

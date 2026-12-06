@@ -69,83 +69,101 @@ INSERT INTO ul_case VALUES
  ('whole_having',  $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id HAVING count(x) > 0$q$),
  ('whole_filter',  $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
  ('whole_zero',    $q$SELECT f.dim_a_id, count(x) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('whole_is_null', $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('whole_zero_null', $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('whole_json',    $q$SELECT min(row_to_json(x)::text) AS j, min(x::text) AS t FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true$q$),
  ('tbl_whole_row', $q$SELECT f.dim_a_id, count(x) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
  ('tbl_having',    $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id HAVING count(x) > 0$q$),
- ('tbl_filter',    $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$);
+ ('tbl_filter',    $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('tbl_is_null',   $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('tbl_zero_null', $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('tbl_json',      $q$SELECT min(row_to_json(x)::text) AS j, min(x::text) AS t FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true$q$);
 SELECT name, ul_lines(q) = 0 AS dropped FROM ul_case ORDER BY name;
-     name      | dropped 
----------------+---------
- barrier_view  | f
- inner         | f
- limit_two     | f
- nested_unread | t
- null_key_read | f
- order_read    | f
- order_unread  | t
- plain_view    | t
- read_group    | f
- read_having   | f
- read_join_on  | f
- read_later    | f
- read_order    | f
- read_select   | f
- read_star     | t
- read_sublink  | f
- read_where    | f
- read_window   | f
- rows_unread   | t
- tbl_filter    | f
- tbl_having    | f
- tbl_whole_row | f
- union_arms    | f
- union_unread  | t
- unread        | t
- unread_in_on  | t
- volatile      | f
- whole_filter  | f
- whole_having  | f
- whole_row     | f
- whole_zero    | f
- with_ties     | f
-(32 rows)
+      name       | dropped 
+-----------------+---------
+ barrier_view    | f
+ inner           | f
+ limit_two       | f
+ nested_unread   | t
+ null_key_read   | f
+ order_read      | f
+ order_unread    | t
+ plain_view      | t
+ read_group      | f
+ read_having     | f
+ read_join_on    | f
+ read_later      | f
+ read_order      | f
+ read_select     | f
+ read_star       | t
+ read_sublink    | f
+ read_where      | f
+ read_window     | f
+ rows_unread     | t
+ tbl_filter      | f
+ tbl_having      | f
+ tbl_is_null     | f
+ tbl_json        | f
+ tbl_whole_row   | f
+ tbl_zero_null   | f
+ union_arms      | f
+ union_unread    | t
+ unread          | t
+ unread_in_on    | t
+ volatile        | f
+ whole_filter    | f
+ whole_having    | f
+ whole_is_null   | f
+ whole_json      | f
+ whole_row       | f
+ whole_zero      | f
+ whole_zero_null | f
+ with_ties       | f
+(38 rows)
 
 -- the dropped and the kept answer as the statement without the extension (and none is empty)
 SELECT name, ul_same(q) AS same_answer FROM ul_case ORDER BY name;
-     name      | same_answer 
----------------+-------------
- barrier_view  | t
- inner         | t
- limit_two     | t
- nested_unread | t
- null_key_read | t
- order_read    | t
- order_unread  | t
- plain_view    | t
- read_group    | t
- read_having   | t
- read_join_on  | t
- read_later    | t
- read_order    | t
- read_select   | t
- read_star     | t
- read_sublink  | t
- read_where    | t
- read_window   | t
- rows_unread   | t
- tbl_filter    | t
- tbl_having    | t
- tbl_whole_row | t
- union_arms    | t
- union_unread  | t
- unread        | t
- unread_in_on  | t
- volatile      | t
- whole_filter  | t
- whole_having  | t
- whole_row     | t
- whole_zero    | t
- with_ties     | t
-(32 rows)
+      name       | same_answer 
+-----------------+-------------
+ barrier_view    | t
+ inner           | t
+ limit_two       | t
+ nested_unread   | t
+ null_key_read   | t
+ order_read      | t
+ order_unread    | t
+ plain_view      | t
+ read_group      | t
+ read_having     | t
+ read_join_on    | t
+ read_later      | t
+ read_order      | t
+ read_select     | t
+ read_star       | t
+ read_sublink    | t
+ read_where      | t
+ read_window     | t
+ rows_unread     | t
+ tbl_filter      | t
+ tbl_having      | t
+ tbl_is_null     | t
+ tbl_json        | t
+ tbl_whole_row   | t
+ tbl_zero_null   | t
+ union_arms      | t
+ union_unread    | t
+ unread          | t
+ unread_in_on    | t
+ volatile        | t
+ whole_filter    | t
+ whole_having    | t
+ whole_is_null   | t
+ whole_json      | t
+ whole_row       | t
+ whole_zero      | t
+ whole_zero_null | t
+ with_ties       | t
+(38 rows)
 
 -- a DELETE or UPDATE keeps its sub-selects as they are, and changes the rows the statement without the extension changes
 CREATE TABLE ul_dml AS SELECT id, 0 AS n FROM ul_fact;

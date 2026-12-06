@@ -9,10 +9,10 @@
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_clause.h"
-#include "parser/parse_oper.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "utils/selfuncs.h"
+#include "utils/typcache.h"
 
 #include "agg/lateral_keys.h"
 
@@ -82,6 +82,26 @@ sift_agg_outer_cols(Query *sub)
 
 	query_tree_walker(sub, outer_cols_walker, &f, 0);
 	return f.ok ? f.cols : NIL;
+}
+
+bool
+sift_agg_outer_cols_match(List *cols, List *probes)
+{
+	if (cols == NIL)
+		return false;
+	foreach_ptr(Node, probe, probes)
+		if (!IsA(probe, Var))
+			return false;
+	foreach_node(Var, c, cols)
+	{
+		bool		matched = false;
+
+		foreach_node(Var, p, probes)
+			matched |= same_col(p, c);
+		if (!matched)
+			return false;
+	}
+	return true;
 }
 
 Query *
@@ -155,11 +175,16 @@ sift_agg_remap_columns(Node *n, const Index *map, bool *ok)
 SortGroupClause *
 sift_agg_sort_clause(Query *q, TargetEntry *tle)
 {
-	SortGroupClause *sgc = makeNode(SortGroupClause);
+	const TypeCacheEntry *tc = lookup_type_cache(exprType((Node *) tle->expr),
+												 TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC);
+	SortGroupClause *sgc;
 
-	get_sort_group_operators(exprType((Node *) tle->expr), true, true, true, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
-	if (!OidIsValid(sgc->sortop) || !OidIsValid(sgc->eqop))
+	if (!OidIsValid(tc->lt_opr) || !OidIsValid(tc->eq_opr))
 		return NULL;
+	sgc = makeNode(SortGroupClause);
+	sgc->sortop = tc->lt_opr;
+	sgc->eqop = tc->eq_opr;
+	sgc->hashable = OidIsValid(tc->hash_proc);
 	sgc->tleSortGroupRef = assignSortGroupRef(tle, q->targetList);
 	return sgc;
 }

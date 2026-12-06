@@ -74,9 +74,15 @@ INSERT INTO ul_case VALUES
  ('whole_having',  $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id HAVING count(x) > 0$q$),
  ('whole_filter',  $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
  ('whole_zero',    $q$SELECT f.dim_a_id, count(x) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('whole_is_null', $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('whole_zero_null', $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('whole_json',    $q$SELECT min(row_to_json(x)::text) AS j, min(x::text) AS t FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true$q$),
  ('tbl_whole_row', $q$SELECT f.dim_a_id, count(x) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
  ('tbl_having',    $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id HAVING count(x) > 0$q$),
- ('tbl_filter',    $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$);
+ ('tbl_filter',    $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('tbl_is_null',   $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('tbl_zero_null', $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true WHERE x IS NULL GROUP BY f.dim_a_id$q$),
+ ('tbl_json',      $q$SELECT min(row_to_json(x)::text) AS j, min(x::text) AS t FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true$q$);
 
 SELECT name, ul_lines(q) = 0 AS dropped FROM ul_case ORDER BY name;
 -- the dropped and the kept answer as the statement without the extension (and none is empty)
