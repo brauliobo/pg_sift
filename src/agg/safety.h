@@ -54,6 +54,8 @@ extern bool agg_node_has_param(const Node *node);
 
 /* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
+/* The same for the query of a CTE, whose scans of the CTEs of the levels above it the caller walks itself (agg/plan/cte.c); agg_node_may_raise takes those for raising */
+extern bool agg_cte_query_may_raise(Node *n);
 /* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */
 extern bool agg_query_expr_may_raise(Query *q, Node *n);
 /* The same for n, an expression of the query root plans, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
@@ -70,6 +72,8 @@ extern bool agg_rinfos_may_raise(const List *rinfos);
 extern bool agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos);
 /* The same for clauses of root, pseudo-constants too */
 extern bool agg_planned_clauses_may_raise(PlannerInfo *root, List *clauses);
+/* The support function fid that PostgreSQL calls by fmgr on args (never inlined or folded) may raise, in the query root plans; one it does not find raises */
+extern bool agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid);
 
 /* The expression may be non-NULL, or raise, where its columns are NULL: contain_nonstrict_functions, and the JSON queries and domain coercions it takes for strict */
 extern bool agg_node_nonstrict(Node *n);

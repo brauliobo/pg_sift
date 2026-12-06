@@ -422,7 +422,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	ReadWalk	rw = {.owner = owner,.name = cte->ctename,.how = how,.ok = true};
 
 	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
-	if (agg_query_sorts_raise(body) || agg_node_may_raise((Node *) &rest))
+	if (agg_query_sorts_raise(body) || agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) &rest))
 		return false;
 	foreach_node(TargetEntry, te, body->targetList)
 	{

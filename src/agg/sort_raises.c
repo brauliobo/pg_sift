@@ -1,13 +1,15 @@
 /*
  * agg/sort_raises.c - whether a sort, grouping or window of a query may raise for its rows (agg/sort_raises.h): PostgreSQL compares their values by operators it resolves at run time
- * for a record, an array or a range (of a set operation too), and a frame offset of a window may be out of range; and whether a cast through text may.
+ * for a record, an array or a range (of a set operation too), and a frame offset of a window may be out of range; and whether a cast through text or an aggregate may.
  */
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/int_bounds.h"
@@ -78,4 +80,37 @@ agg_query_sorts_raise(const Query *q)
 			return true;
 	return agg_sort_raises(q->groupClause, q->targetList) || agg_sort_raises(q->distinctClause, q->targetList) || agg_sort_raises(q->sortClause, q->targetList) ||
 		set_op_sorts_raise(q->setOperations);
+}
+
+/*
+ * an aggregate or window function that may raise for its input: any but a builtin count, bool_and, bool_or, every, ranking, integer sum or average (their sums are numeric or int8 of
+ * int4 rows), and min or max of a type whose comparison raises for no value (not the arrays and records of a user's comparison)
+ */
+bool
+agg_fn_raises(Oid fid)
+{
+	static const Oid safe[] = {F_COUNT_, F_COUNT_ANY, F_BOOL_AND, F_BOOL_OR, F_EVERY, F_ROW_NUMBER, F_RANK_, F_DENSE_RANK_, F_PERCENT_RANK_, F_CUME_DIST_,
+		F_SUM_INT2, F_SUM_INT4, F_SUM_INT8, F_AVG_INT2, F_AVG_INT4, F_AVG_INT8,
+		F_MIN_INT2, F_MIN_INT4, F_MIN_INT8, F_MIN_OID, F_MIN_FLOAT4, F_MIN_FLOAT8, F_MIN_NUMERIC, F_MIN_DATE, F_MIN_TIME, F_MIN_TIMETZ, F_MIN_TIMESTAMP,
+		F_MIN_TIMESTAMPTZ, F_MIN_INTERVAL, F_MIN_MONEY, F_MIN_TEXT, F_MIN_BPCHAR, F_MIN_TID, F_MIN_INET, F_MIN_PG_LSN, F_MIN_XID8,
+		F_MAX_INT2, F_MAX_INT4, F_MAX_INT8, F_MAX_OID, F_MAX_FLOAT4, F_MAX_FLOAT8, F_MAX_NUMERIC, F_MAX_DATE, F_MAX_TIME, F_MAX_TIMETZ, F_MAX_TIMESTAMP,
+		F_MAX_TIMESTAMPTZ, F_MAX_INTERVAL, F_MAX_MONEY, F_MAX_TEXT, F_MAX_BPCHAR, F_MAX_TID, F_MAX_INET, F_MAX_PG_LSN, F_MAX_XID8};
+
+	for (int i = 0; i < lengthof(safe); i++)
+		if (fid == safe[i])
+			return false;
+	return true;
+}
+
+/* an aggregate that may raise for its rows: a numeric sum or average overflows but over a column of a bounded precision, which would take more rows than a table holds */
+bool
+agg_aggref_raises(const Aggref *a)
+{
+	const Node *arg = list_length(a->args) == 1 ? (Node *) linitial_node(TargetEntry, a->args)->expr : NULL;
+
+	if (a->aggkind != AGGKIND_NORMAL || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args))
+		return true;
+	if (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC)
+		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
+	return agg_fn_raises(a->aggfnoid);
 }

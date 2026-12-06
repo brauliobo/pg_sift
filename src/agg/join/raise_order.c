@@ -3,13 +3,20 @@
  */
 #include "postgres.h"
 
+#include "access/nbtree.h"
+#include "access/transam.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_opfamily.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/appendinfo.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
+#include "utils/lsyscache.h"
+#include "utils/syscache.h"
 
+#include "agg/call_raises.h"
 #include "agg/join/pairs.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
@@ -460,23 +467,62 @@ rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels)
 										  agg_planned_expr_may_raise(root, (Node *) rte->subquery)));
 }
 
+/* the btree family opf compares lt and rt by a function of a user's: its equality operator or its comparison, which a merge join calls */
+static bool
+user_btree_pair(Oid opf, Oid lt, Oid rt)
+{
+	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
+	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
+	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
+
+	if (HeapTupleIsValid(tup))
+		ReleaseSysCache(tup);
+	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
+}
+
 /*
- * the members within rels of the equivalence classes conditions were merged into (not those of an order or a grouping alone), which PostgreSQL computes for the rows of rels, and
- * the conditions merged
+ * PostgreSQL derives an equality of two members of a class within rels, or of one and a constant, from the btree families of the class: a pair of types a family compares by a
+ * function of a user's, or a type a user's comparison compares, may raise
+ */
+static bool
+derived_raises(const EquivalenceClass *ec, const List *members, int inside)
+{
+	bool		raises = false;
+
+	foreach_oid(opf, ec->ec_opfamilies)
+		foreach_node(EquivalenceMember, a, members)
+			foreach_node(EquivalenceMember, b, members)
+				raises |= user_btree_pair(opf, a->em_datatype, b->em_datatype);
+	foreach_node(EquivalenceMember, em, members)
+		raises |= agg_type_user_compared(em->em_datatype);
+	return raises && (inside >= 2 || (inside == 1 && ec->ec_has_const));
+}
+
+/*
+ * the members within rels of the equivalence classes conditions were merged into (not those of an order or a grouping alone), which PostgreSQL computes for the rows of rels, the
+ * conditions merged, and the equalities it derives between them (derived_raises)
  */
 static bool
 eclasses_raise(PlannerInfo *root, Relids rels)
 {
 	List	   *clauses = NIL;
+	bool		raises = false;
 
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 	{
-		foreach_node(EquivalenceMember, em, ec->ec_sources != NIL ? sift_ec_parent_members(ec) : NIL)
+		List	   *members = ec->ec_sources != NIL ? sift_ec_parent_members(ec) : NIL;
+		int			inside = 0;
+
+		foreach_node(EquivalenceMember, em, members)
 			if (!bms_is_empty(em->em_relids) && bms_is_subset(em->em_relids, rels))
+			{
 				clauses = lappend(clauses, em->em_expr);
+				inside++;
+			}
 		clauses = dim_clauses(ec->ec_sources, rels, clauses);
+		raises |= derived_raises(ec, members, inside);
 	}
-	return agg_planned_clauses_may_raise(root, clauses);
+	return raises || agg_planned_clauses_may_raise(root, clauses);
 }
 
 bool

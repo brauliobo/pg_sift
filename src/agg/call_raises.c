@@ -1,6 +1,7 @@
 /*
  * agg/call_raises.c - whether a builtin function raises for some values of its arguments (agg/call_raises.h): by its name or C symbol (a zero divisor, an overflow, a text that is no
- * number, date or pattern, a JSON path, a range whose bounds are out of order or not contiguous), or by a value it compares by a comparison of a user's: a range of a user's type, or an array or composite of one
+ * number, date or pattern, a JSON path, a range whose bounds are out of order or not contiguous), or by a value it compares by a comparison of a user's: a range of a user's type, or an
+ * array or composite of one; the nodes that raise by themselves, and the support functions a hashed sub-plan calls
  */
 #include "postgres.h"
 
@@ -14,6 +15,8 @@
 
 #include "agg/call_raises.h"
 #include "agg/int_bounds.h"
+#include "agg/safety.h"
+#include "agg/sort_raises.h"
 
 /* an integer division or remainder by a constant other than 0 and -1 (the overflow of the smallest value) cannot raise */
 static bool
@@ -123,8 +126,10 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		"textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne", "nameicregexeq", "nameicregexne",
 		"regexp_match", "regexp_matches", "regexp_replace", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count",
 		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr", "range_union", "range_minus", "range_constructor2",
-		"range_constructor3", "multirange_constructor2"};
+		"range_constructor3", "multirange_constructor2", "nextval", "currval", "setval", "lastval", "set_config", "pg_notify"};
 
+	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
+		return true;
 	if (strncmp(name, "jsonb_path_", 11) == 0)
 		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
 	for (int i = 0; i < lengthof(names); i++)
@@ -172,6 +177,57 @@ user_compared(Oid type, int depth)
 		r = !TupleDescAttr(td, i)->attisdropped && user_compared(TupleDescAttr(td, i)->atttypid, depth + 1);
 	ReleaseTupleDesc(td);
 	return r;
+}
+
+bool
+agg_node_raises_itself(Node *n)
+{
+	Oid			elem;
+
+	switch (nodeTag(n))
+	{
+		case T_CoerceToDomain:
+		case T_JsonExpr:
+		case T_JsonConstructorExpr:
+		case T_XmlExpr:
+		case T_TableFunc:
+		case T_NextValueExpr:
+			return true;
+		case T_CoerceViaIO:
+			return agg_cast_raises((CoerceViaIO *) n);
+		case T_ArrayExpr:
+			return ((ArrayExpr *) n)->multidims;
+		case T_SubscriptingRef:
+			return ((SubscriptingRef *) n)->refassgnexpr != NULL || get_typsubscript(((SubscriptingRef *) n)->refcontainertype, &elem) >= FirstNormalObjectId;
+		default:
+			return false;
+	}
+}
+
+bool
+agg_hashed_test_may_raise(PlannerInfo *root, SubPlan *sp)
+{
+	bool		raises = false;
+
+	foreach_node(OpExpr, op, is_andclause(sp->testexpr) ? ((BoolExpr *) sp->testexpr)->args : list_make1(sp->testexpr))
+	{
+		Node	   *rhs = lsecond(op->args);
+		Oid			lhash,
+					rhash,
+					rhs_eq;
+
+		set_opfuncid(op);
+		raises |= !get_op_hash_functions(op->opno, &lhash, &rhash) || !get_compatible_hash_operators(op->opno, NULL, &rhs_eq) ||
+			agg_planned_support_call_may_raise(root, get_opcode(rhs_eq), list_make2(rhs, rhs), BOOLOID, op->inputcollid) ||
+			agg_planned_support_call_may_raise(root, rhash, list_make1(rhs), INT4OID, op->inputcollid);
+	}
+	return raises;
+}
+
+bool
+agg_type_user_compared(Oid type)
+{
+	return user_compared(type, 0);
 }
 
 bool

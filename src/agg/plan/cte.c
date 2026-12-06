@@ -180,7 +180,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 		list_free(with);
 	}
 	w->scannable |= read->scannable;
-	w->raises |= read->raises_below || agg_node_may_raise(entry->cte->ctequery);
+	w->raises |= read->raises_below || agg_cte_query_may_raise(entry->cte->ctequery);
 	w->copies = Max(w->copies, Min(read->copies * (read->scannable ? Max(key.cte->cterefcount, 1) : 1), CTE_MAX_COPIES + 1));
 }
 
@@ -335,7 +335,7 @@ scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top)
 		body->groupingSets != NIL || body->havingQual != NULL || body->setOperations != NULL || body->cteList != NIL ||
 		body->jointree == NULL || body->rtable == NIL)
 		return false;
-	if (contain_volatile_functions((Node *) body) || agg_node_may_raise((Node *) body) || contain_vars_of_level((Node *) body, 1))
+	if (contain_volatile_functions((Node *) body) || agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) body) || contain_vars_of_level((Node *) body, 1))
 		return false;
 	foreach_node(RangeTblEntry, rte, body->rtable)
 	{
