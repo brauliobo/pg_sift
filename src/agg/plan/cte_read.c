@@ -296,12 +296,22 @@ keeps_rows(const Query *q)
 	return true;
 }
 
+/* a sub-select PostgreSQL stops reading at the first row that decides it: EXISTS, ANY and ALL */
+static bool
+stops_early(const Node *n)
+{
+	return IsA(n, SubLink) && (((const SubLink *) n)->subLinkType == EXISTS_SUBLINK || ((const SubLink *) n)->subLinkType == ANY_SUBLINK ||
+							   ((const SubLink *) n)->subLinkType == ALL_SUBLINK);
+}
+
 /* a query of the tree, the body aside, drops some of the rows it reads */
 static bool
 drops_rows(Node *n, const Query *body)
 {
 	if (n == NULL || n == (const Node *) body)
 		return false;
+	if (stops_early(n))
+		return true;
 	if (!IsA(n, Query))
 		return expression_tree_walker(n, drops_rows, (void *) body);
 	return !keeps_rows((Query *) n) || query_tree_walker((Query *) n, drops_rows, (void *) body, 0);
@@ -321,16 +331,18 @@ inlined_body(const RangeTblEntry *rte, const ReadWalk *rw)
 	return NULL;
 }
 
-/* a sub-select of an expression keeps every output it has */
+/* a sub-select of an expression keeps every output it has, but EXISTS, whose outputs PostgreSQL drops (simplify_EXISTS_query) */
 static bool
 sublink_walker(Node *n, ReadWalk *rw)
 {
 	if (n == NULL)
 		return false;
-	if (IsA(n, Query))
+	if (IsA(n, SubLink))
 	{
-		walk_level((Query *) n, true, NULL, false, rw);
-		return false;
+		const SubLink *sl = (const SubLink *) n;
+
+		walk_level(castNode(Query, sl->subselect), sl->subLinkType != EXISTS_SUBLINK, NULL, false, rw);
+		return sublink_walker(sl->testexpr, rw);
 	}
 	return expression_tree_walker(n, sublink_walker, rw);
 }

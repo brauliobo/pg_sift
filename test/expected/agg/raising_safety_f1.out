@@ -573,6 +573,42 @@ SELECT * FROM check_query('CTE reader COALESCE folding to true', $q$ WITH s AS (
  CTE reader COALESCE folding to true | t    | t    | 22003 value out of range: overflow
 (1 row)
 
+-- EXISTS drops the outputs of its sub-select and stops at its first row, ANY at the first match: a body column that raises while the body folds is not computed inline
+SELECT * FROM check_query('CTE read by EXISTS', $q$ WITH s AS (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s), EXISTS (SELECT a FROM s) $q$);
+       label        | scan | same |        outcome         
+--------------------+------+------+------------------------
+ CTE read by EXISTS | t    | t    | 22012 division by zero
+(1 row)
+
+SELECT * FROM check_query('CTE read by NOT EXISTS', $q$ WITH s AS (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT NOT EXISTS (SELECT a FROM s), NOT EXISTS (SELECT a FROM s) $q$);
+         label          | scan | same |        outcome         
+------------------------+------+------+------------------------
+ CTE read by NOT EXISTS | t    | t    | 22012 division by zero
+(1 row)
+
+SELECT * FROM check_query('MATERIALIZED CTE read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$);
+              label              | scan | same |        outcome         
+---------------------------------+------+------+------------------------
+ MATERIALIZED CTE read by EXISTS | t    | t    | 22012 division by zero
+(1 row)
+
+SELECT * FROM check_query('CTE read by IN', $q$ WITH s AS (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT 1 IN (SELECT k FROM s), 1 IN (SELECT a FROM s) $q$);
+     label      | scan | same |        outcome         
+----------------+------+------+------------------------
+ CTE read by IN | t    | t    | 22012 division by zero
+(1 row)
+
+SELECT * FROM check_query('CTE of a numeric sum read by EXISTS', $q$ WITH s AS (SELECT k, sum(v::numeric * 1e131060) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s), NOT EXISTS (SELECT a FROM s) $q$);
+                label                | scan | same |               outcome                
+-------------------------------------+------+------+--------------------------------------
+ CTE of a numeric sum read by EXISTS | t    | t    | 22003 value overflows numeric format
+(1 row)
+
 -- a reader in a branch PostgreSQL drops is not folded, an aggregate it drops is not computed, and a HAVING it folds to a key condition drops groups
 SELECT * FROM check_query('CTE reader of a division by zero in a dead branch', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT CASE WHEN false THEN (SELECT count(*) FROM s WHERE a > 1 / 0) END, (SELECT count(*) FROM s WHERE a > 0) $q$);
@@ -614,11 +650,11 @@ SELECT * FROM check_query('CTE reader HAVING folding to a key', $q$ WITH s AS (S
 \set VERBOSITY sqlstate
 SET sift.enable_agg = off;
 WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1) SELECT k, max(a) FROM s GROUP BY k HAVING k = 5 UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING k = 6;
-psql:test/common/sql/agg/raising_safety.sql:261: ERROR:  22003
+psql:test/common/sql/agg/raising_safety.sql:272: ERROR:  22003
 SET sift.enable_agg = on;
 SET enable_seqscan = off;
 WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1) SELECT k, max(a) FROM s GROUP BY k HAVING k = 5 UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING k = 6;
-psql:test/common/sql/agg/raising_safety.sql:264: ERROR:  22003
+psql:test/common/sql/agg/raising_safety.sql:275: ERROR:  22003
 RESET enable_seqscan;
 \set VERBOSITY default
 RESET sift.agg_force;

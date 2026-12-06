@@ -131,6 +131,13 @@ SELECT q, (check_q(q)).* FROM (VALUES
 		GROUP BY f.kind$$),
 	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d
 		ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
+	-- a WHERE condition on a column of a UNION ALL that the LEFT JOIN nulls is tested above the join, never in an Index Cond of an arm: a cast column, the whole row, and one that raises
+	($$SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d ON d.id = f.dim_id
+		WHERE d.kind IS NULL OR d.kind < f.kind GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind FROM ru1 UNION ALL SELECT id, kind FROM ru2) d ON d.id = f.dim_id
+		WHERE d IS NULL OR d::text < f.kind GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d ON d.id = f.dim_id
+		WHERE d.kind IS NULL OR d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
 	-- conditions that cannot raise are still the node's
 	($$SELECT f.kind, count(*) FROM rs f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 + d.id GROUP BY f.kind$$),
 	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rx d ON d.id = f.dim_id AND d.kind::text < f.kind GROUP BY f.kind$$)
