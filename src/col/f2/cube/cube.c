@@ -418,7 +418,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 	{
 		SiftScopeLeafAgg *l = &a->leaf[m];
 
-		if (r->meas[m] == NULL)
+		if (r->meas[m] == NULL || (r->meas_null[m] != NULL && r->meas_null[m][row] == SIFT_MEAS_ASIDE))
 		{
 			valid[m] = false;
 			l->zflags |= SIFT_SLA_SKIP;
@@ -656,8 +656,13 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 		double		gross = l->sum_f;
 		bool		has;
 
-		if (!(meas_mask >> m & 1) || (o->zflags & SIFT_SLA_SKIP))
+		if (!(meas_mask >> m & 1))
 			continue;
+		if (o->zflags & SIFT_SLA_SKIP)
+		{
+			l->zflags |= SIFT_SLA_SKIP;
+			continue;
+		}
 		has = src->row_count > o->nnull;
 
 		if (has && (meas_cmp(dst, m, o->min, l->min) == 0 || meas_cmp(dst, m, o->max, l->max) == 0))

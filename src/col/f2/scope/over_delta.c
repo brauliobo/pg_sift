@@ -137,6 +137,14 @@ slab_exact_all(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
 	return slab_exact(p, rb, want, &SIFT_SPAN_ALL);
 }
 
+uint8
+sift_f2s_slab_meas_null(const SiftRowBuf *rb, int leaf, int r)
+{
+	if (!rb->isnull[leaf][r])
+		return 0;
+	return rb->tag != NULL && rb->tag[leaf] != NULL && !sift_f2_path_tag_exact(rb->tag[leaf][r]) ? SIFT_MEAS_ASIDE : 1;
+}
+
 static void
 cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPendDelIndex *px,
 				 const SiftRowBuf *rb, const SiftSlabCacheKey *key, bool settled, FullTransactionId settled_after)
@@ -228,7 +236,7 @@ cache_slab_entry(SiftF2ScopeParts *p, const SiftPartitionEntry *e, const SiftPen
 					memcpy(&val.meas[m][n], &rb->f[leaf][r], sizeof(double));
 				else
 					val.meas[m][n] = rb->i[leaf][r];
-				val.meas_null[m][n] = rb->isnull[leaf][r];
+				val.meas_null[m][n] = sift_f2s_slab_meas_null(rb, leaf, r);
 			}
 			n++;
 		}

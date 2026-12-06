@@ -422,6 +422,7 @@ extern uint32 sift_f2s_added_months(void *arg, int64 scope_key, const int32 **mo
 /* An entry of the snapshot of p can be kept for later reads: they match it by its SiftSnapVisKey, which keeps the subxids a standby snapshot lists, or by xids before its xmin */
 extern bool sift_f2s_snap_cacheable(const SiftF2ScopeParts *p);
 extern void sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const struct SiftRowBuf *rb, const SiftPendDelIndex *px, uint32 buf);
+extern uint8 sift_f2s_slab_meas_null(const struct SiftRowBuf *rb, int leaf, int r);
 /* The lead keys the rows the read adds may have (the time span, or the members of its keys, the pairs loaded first when it has parts, slabs or pending deletes to prune):
  * false with no set to prune by; *empty: none can be */
 extern bool sift_f2s_added_keyset(SiftF2ScopeParts *p, const SiftManifestRead *mr, const SiftF2Rel *f, SiftF2KeySet *ks, bool *empty);

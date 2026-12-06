@@ -132,6 +132,7 @@ typedef struct ScopeSpec
 	int			ndim_filters;
 	ScopeDimFilter dim_filters[SCOPE_DIM_FILTERS_MAX];
 	int			ndim_joins;
+	int			dim_join_dim[SCOPE_DIM_JOINS_MAX];
 	int			dim_join_nout[SCOPE_DIM_JOINS_MAX];
 	bool		dim_join_left[SCOPE_DIM_JOINS_MAX];
 	bool		dim_join_check_dup[SCOPE_DIM_JOINS_MAX];

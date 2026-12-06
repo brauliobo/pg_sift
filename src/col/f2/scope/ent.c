@@ -25,6 +25,7 @@
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
 #include "col/f2/scope/map_meas.h"
+#include "col/f2/store/jsonb_path.h"
 
 /* The pairs are read when a granule that mixes members of other keys asks for them: a whole-key read of a clean summary never does */
 SiftF2ScopeParts *
@@ -204,9 +205,24 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	{
 		const int	phys = sc->meas_leaf[m];
 
-		if (!(mask.meas_mask >> m & 1))
+		if (!(mask.meas_mask >> m & 1) || phys < 0)
 			continue;
 		r->meas[m] = (sc->shape.float_meas >> m & 1) ? col_f8(&v, phys, sel, &r->meas_null[m]) : col_ints(&v, phys, sel, &r->meas_null[m]);
+		if (v.hdr->chunks[phys + 1].flags & SIFT_CHUNK_HAS_OVERFLOW)
+		{
+			uint8	   *un = palloc(Max(sel.n, 1));
+			uint8	   *tag = palloc(Max(gd.nrows, 1));
+
+			sift_granule_tags(&v, phys, tag);
+			for (uint32 i = 0; i < sel.n; i++)
+			{
+				const uint32 row = sel.at != NULL ? sel.at[i] : i;
+
+				un[i] = r->meas_null[m][i] ? (!sift_f2_path_tag_exact(tag[row]) ? SIFT_MEAS_ASIDE : 1) : 0;
+			}
+			pfree(tag);
+			r->meas_null[m] = un;
+		}
 	}
 	if ((need & SIFT_F2S_NEED_MEAS) && mask.map_mask != 0)
 		sift_f2s_maps_decode(p, s, &v, at, mask.map_mask, r);

@@ -319,6 +319,9 @@ typedef struct SiftScopeMonthTable
 	SiftScopeMonthEntry *e;		/* ascending month_id unless unsorted: read it in order after sift_smonth_sort */
 } SiftScopeMonthTable;
 
+/* meas_null[m][row]: 0 non-NULL, 1 SQL NULL, 2 aside/exception value (NaN, Infinity, wide numeric) */
+#define SIFT_MEAS_ASIDE				2
+
 /* The rows of a granule (or of a part of it): the leaves the cubes and the ring read */
 typedef struct SiftScopeRows
 {

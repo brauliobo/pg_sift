@@ -253,8 +253,17 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 	if (k->l1_rows.data == NULL)
 		initStringInfo(&k->l1_rows);
 	for (uint32 m = 0; m < sh.nmeas; m++)
+	{
 		if (rows->meas[m] == NULL)
 			skip_mask |= (uint16) (1U << m);
+		else if (rows->meas_null[m] != NULL)
+			for (uint32 ri = 0; ri < nsel; ri++)
+				if (rows->meas_null[m][sel[ri]] == SIFT_MEAS_ASIDE)
+				{
+					skip_mask |= (uint16) (1U << m);
+					break;
+				}
+	}
 	for (uint32 d = 0; d < sh.ndims; d++)
 		if (rows->dim[d] != NULL)
 			dim_mask |= (uint16) (1U << d);
@@ -266,7 +275,7 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 		uint16		hdr[4];
 
 		for (uint32 m = 0; m < sh.nmeas; m++)
-			if (rows->meas[m] != NULL && (rows->meas_null[m] == NULL || !rows->meas_null[m][r]))
+			if (!(skip_mask & (1U << m)) && rows->meas[m] != NULL && (rows->meas_null[m] == NULL || !rows->meas_null[m][r]))
 				valid_mask |= (uint16) (1U << m);
 		hdr[0] = valid_mask;
 		hdr[1] = skip_mask;

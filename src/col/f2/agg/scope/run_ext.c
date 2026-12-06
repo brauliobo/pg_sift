@@ -533,6 +533,12 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 		}
 		return;
 	}
+	for (int j = 0; j < sp->naggs; j++)
+		if (sp->agg[j].kind != SAGG_COUNT_STAR && (cube->leaf[sp->agg[j].arg.attno].zflags & SIFT_SLA_SKIP))
+		{
+			*inexact = true;
+			return;
+		}
 	if (needs_mm && !cube->shape.minmax)
 	{
 		*inexact = true;

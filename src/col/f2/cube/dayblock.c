@@ -260,7 +260,7 @@ sday_add_leaf_row(SiftScopeDayTable *t, SiftScopeDayEntry *de, const SiftScopeRo
 	{
 		SiftScopeLeafAgg *l = &leaf[m];
 
-		if (r->meas[m] == NULL)
+		if (r->meas[m] == NULL || (r->meas_null[m] != NULL && r->meas_null[m][row] == SIFT_MEAS_ASIDE))
 		{
 			l->zflags |= SIFT_SLA_SKIP;
 			continue;

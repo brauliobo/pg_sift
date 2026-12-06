@@ -414,7 +414,7 @@ sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2S
 static bool
 collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int ncubes, int k, SiftScopeDimExt *ext)
 {
-	int			dim = -1;
+	int			dim = sp->dim_join_dim[k];
 	int64	   *fks;
 	int			nfks = 0,
 				u = 0;
@@ -431,6 +431,8 @@ collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int n
 			dim = SCOPE_FCLAUSE_DIM_DIM(sp->agg[j].fclause);
 	if (dim < 0)
 	{
+		if (sp->dim_join_check_dup[k])
+			return false;
 		ext->active_fks[k] = NULL;
 		ext->n_active_fks[k] = 0;
 		return true;
@@ -439,9 +441,9 @@ collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int n
 	for (int ci = 0; ci < ncubes; ci++)
 	{
 		const SiftScopeCubeAcc *cube = &cubes[ci];
-		const SiftScopeDim *sd;
+		const SiftScopeDim *sd = NULL;
 		int			slot = -1;
-		uint32		nk;
+		uint32		nk = 0;
 		Size		rsz;
 
 		CHECK_FOR_INTERRUPTS();
@@ -457,7 +459,7 @@ collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int n
 				if (cube->shape.rollup[sp->use_rollup].dim[i] == (uint8) dim)
 					slot = (int) i;
 		}
-		else
+		if (slot < 0)
 		{
 			if ((uint32) dim >= cube->shape.ndims)
 				return false;

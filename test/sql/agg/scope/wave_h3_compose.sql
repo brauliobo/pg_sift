@@ -27,6 +27,8 @@ INSERT INTO dims SELECT d, CASE WHEN d % 3 = 0 THEN 'gold' WHEN d % 3 = 1 THEN '
 -- 4500 rows (> 4096 SIFT_SCOPE_DIM_JOIN_MAX_KEYS) to exercise overflow active-FK retry
 CREATE TABLE dims_big (id int PRIMARY KEY, tier text NOT NULL, enabled bool NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dims_big SELECT d, 'tier_' || (d % 4), (d % 3 = 0) FROM generate_series(1, 4500) d;
+CREATE TABLE dims_hi (id int PRIMARY KEY, tier text NOT NULL, enabled bool NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO dims_hi SELECT d, 'hi_' || (d % 4), (d % 2 = 0) FROM generate_series(5001, 5500) d;
 
 CREATE TABLE dims_a (id int PRIMARY KEY, kind text NOT NULL, enabled bool NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dims_a SELECT d, 'k' || (d % 3), (d % 2 = 1) FROM generate_series(1, 6) d;
@@ -68,7 +70,7 @@ WITH (
 	scope = 'group_id: entity_id -> members(entity_id, group_id)',
 	track_changes = 'ctid'
 );
-ANALYZE groups, members, dims, dims_big, dims_a, dims_b, dims_dup, dims_empty, fk_dims, facts;
+ANALYZE groups, members, dims, dims_big, dims_hi, dims_a, dims_b, dims_dup, dims_empty, fk_dims, facts;
 
 -- Native sift_table with key_order + scope + UNIQUE(id) for summary & Top-K parity
 CREATE TABLE facts_tbl (
@@ -146,6 +148,8 @@ SELECT pg_temp.same('SELECT u.kind, count(*) FROM facts f JOIN members m ON m.en
 -- 4. Active-FK overflow retry (> 4096 rows in dims_big, <= 12 active FKs in cubes)
 SELECT pg_temp.check_summary('SELECT b.tier, count(*), sum(f.amount) FROM facts f JOIN members m ON m.entity_id = f.entity_id JOIN dims_big b ON b.id = f.dim1_id WHERE m.group_id = 3 AND m.deleted_at IS NULL GROUP BY b.tier ORDER BY 1') AS overflow_retry_summary;
 SELECT pg_temp.check_summary('SELECT count(*) FILTER (WHERE b.enabled), count(*) FROM facts f JOIN members m ON m.entity_id = f.entity_id JOIN dims_big b ON b.id = f.dim1_id WHERE m.group_id = 3 AND m.deleted_at IS NULL') AS overflow_retry_filter_summary;
+SELECT pg_temp.check_summary('SELECT count(*), sum(f.amount) FROM facts f JOIN members m ON m.entity_id = f.entity_id LEFT JOIN (SELECT id, tier FROM dims_big UNION ALL SELECT id, tier FROM dims_hi) u ON u.id = f.dim1_id WHERE m.group_id = 3 AND m.deleted_at IS NULL') AS overflow_left_union_uniq_summary;
+SELECT pg_temp.same('SELECT count(*), sum(f.amount) FROM facts f JOIN members m ON m.entity_id = f.entity_id LEFT JOIN (SELECT id, tier FROM dims_big UNION ALL SELECT id, kind FROM dims_a) u ON u.id = f.dim1_id WHERE m.group_id = 3 AND m.deleted_at IS NULL') AS overflow_left_union_dup_same;
 
 -- 5. MIN / MAX over dim and rollup cells
 SELECT label, pg_temp.check_summary(q) AS ok FROM (VALUES
@@ -210,4 +214,78 @@ FROM facts f JOIN members m ON m.entity_id = f.entity_id JOIN fk_dims fk ON fk.i
 WHERE m.group_id = 1 AND m.deleted_at IS NULL
 ORDER BY f.event_date DESC, f.id DESC LIMIT 6;
 
-DROP TABLE facts_tbl, facts, fk_dims, dims_empty, dims_dup, dims_b, dims_a, dims_big, dims, members, groups;
+-- 12. numeric(12, 2) NaN aside-value parity (settled, live overlay, and post-VACUUM)
+\pset format unaligned
+CREATE TABLE num_facts (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	dim1_id int,
+	event_date timestamp NOT NULL,
+	v numeric(12, 2)
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO num_facts
+SELECT i,
+	1 + (i % 60),
+	1 + (i % 12),
+	TIMESTAMP '2025-01-01' + (i % 60) * interval '1 hour',
+	CASE
+		WHEN (1 + (i % 60)) BETWEEN 31 AND 60 AND i % 17 = 0 THEN 'NaN'::numeric(12, 2)
+		WHEN i % 13 = 0 THEN NULL
+		ELSE ((i % 41) * 1.25)::numeric(12, 2)
+	END
+FROM generate_series(1, 600) i;
+
+CREATE INDEX num_facts_scope ON num_facts USING sift_col
+	(id, entity_id, dim1_id, event_date, v)
+WITH (
+	key_order = 'entity_id, event_date',
+	scope = 'group_id: entity_id -> members(entity_id, group_id)',
+	track_changes = 'ctid'
+);
+ANALYZE num_facts;
+
+SELECT pg_temp.check_summary('SELECT count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id WHERE m.group_id = 1 AND m.deleted_at IS NULL') AS num_clean_group1_summary;
+SELECT pg_temp.check_summary('SELECT d.tier, count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id LEFT JOIN dims d ON d.id = nf.dim1_id WHERE m.group_id = 1 AND m.deleted_at IS NULL GROUP BY d.tier ORDER BY 1 NULLS LAST') AS num_clean_dim_summary;
+SELECT pg_temp.same('SELECT count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id WHERE m.group_id = 2 AND m.deleted_at IS NULL') AS num_settled_nan_same;
+SELECT pg_temp.same('SELECT d.tier, count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id LEFT JOIN dims d ON d.id = nf.dim1_id WHERE m.group_id = 2 AND m.deleted_at IS NULL GROUP BY d.tier ORDER BY 1 NULLS LAST') AS num_settled_nan_dim_same;
+SELECT pg_temp.same('SELECT count(*) FILTER (WHERE nf.v > 10) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id WHERE m.group_id = 2 AND m.deleted_at IS NULL') AS num_settled_nan_bin_same;
+
+-- Live-overlay NaN inserted into group 1 before VACUUM
+INSERT INTO num_facts VALUES (10001, 6, 1, TIMESTAMP '2025-01-05 00:00:00', 'NaN'::numeric(12, 2));
+SELECT pg_temp.same('SELECT count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id WHERE m.group_id = 1 AND m.deleted_at IS NULL') AS num_live_nan_same;
+SELECT pg_temp.same('SELECT d.tier, count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id LEFT JOIN dims d ON d.id = nf.dim1_id WHERE m.group_id = 1 AND m.deleted_at IS NULL GROUP BY d.tier ORDER BY 1 NULLS LAST') AS num_live_nan_dim_same;
+
+-- Settled NaN after VACUUM (FREEZE, ANALYZE)
+VACUUM (FREEZE, ANALYZE) num_facts;
+SELECT pg_temp.same('SELECT count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id WHERE m.group_id = 1 AND m.deleted_at IS NULL') AS num_vacuum_nan_same;
+SELECT pg_temp.same('SELECT d.tier, count(nf.v), sum(nf.v), avg(nf.v), min(nf.v), max(nf.v) FROM num_facts nf JOIN members m ON m.entity_id = nf.entity_id LEFT JOIN dims d ON d.id = nf.dim1_id WHERE m.group_id = 1 AND m.deleted_at IS NULL GROUP BY d.tier ORDER BY 1 NULLS LAST') AS num_vacuum_nan_dim_same;
+
+-- Native sift_table numeric(12, 2) live-overlay NaN before VACUUM and settled NaN after VACUUM
+CREATE TABLE num_members (entity_id int NOT NULL, group_id int NOT NULL, PRIMARY KEY (entity_id, group_id)) WITH (autovacuum_enabled = false);
+INSERT INTO num_members SELECT e, 1 + (e - 1) / 30 FROM generate_series(1, 60) e;
+CREATE TABLE num_members_src (entity_id int);
+CREATE INDEX num_members_journal ON num_members_src USING sift_col (entity_id)
+	WITH (scope = 'group_id: entity_id -> num_members(entity_id, group_id)', track_changes = 'ctid');
+ANALYZE num_members;
+
+CREATE TABLE num_tbl (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	dim1_id int,
+	event_date timestamp NOT NULL,
+	v numeric(12, 2)
+) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('num_tbl', 'key_order', 'entity_id, event_date') IS NOT NULL AS num_tbl_key_set;
+SELECT sift.table_set_option('num_tbl', 'scope', 'group_id: entity_id -> num_members(entity_id, group_id)') IS NOT NULL AS num_tbl_scope_set;
+INSERT INTO num_tbl SELECT id, entity_id, dim1_id, event_date, v FROM num_facts WHERE id <= 600 AND entity_id <= 30;
+VACUUM (FREEZE, ANALYZE) num_tbl;
+SET sift.agg_force = on;
+SELECT pg_temp.check_summary('SELECT count(nt.v), sum(nt.v), avg(nt.v), min(nt.v), max(nt.v) FROM num_tbl nt JOIN num_members m ON m.entity_id = nt.entity_id WHERE m.group_id = 1') AS num_tbl_clean_summary;
+INSERT INTO num_tbl VALUES (10001, 6, 1, TIMESTAMP '2025-01-05 00:00:00', 'NaN'::numeric(12, 2));
+SELECT pg_temp.same('SELECT count(nt.v), sum(nt.v), avg(nt.v), min(nt.v), max(nt.v) FROM num_tbl nt JOIN num_members m ON m.entity_id = nt.entity_id WHERE m.group_id = 1') AS num_tbl_live_nan_same;
+VACUUM (FREEZE, ANALYZE) num_tbl;
+SELECT pg_temp.same('SELECT count(nt.v), sum(nt.v), avg(nt.v), min(nt.v), max(nt.v) FROM num_tbl nt JOIN num_members m ON m.entity_id = nt.entity_id WHERE m.group_id = 1') AS num_tbl_vacuum_nan_same;
+RESET sift.agg_force;
+
+DROP TABLE num_tbl, num_members_src, num_members, num_facts, facts_tbl, facts, fk_dims, dims_empty, dims_dup, dims_b, dims_a, dims_hi, dims_big, dims, members, groups;

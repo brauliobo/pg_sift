@@ -287,7 +287,7 @@ sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const
 				memcpy(&a->meas[m][k], &rb->f[leaf][r], sizeof(double));
 			else
 				a->meas[m][k] = rb->i[leaf][r];
-			a->meas_null[m][k] = rb->isnull[leaf][r];
+			a->meas_null[m][k] = sift_f2s_slab_meas_null(rb, leaf, r);
 		}
 		a->n++;
 	}

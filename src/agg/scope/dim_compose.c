@@ -668,7 +668,10 @@ sift_agg_scope_compile_dim_joins(ScopePlan *p)
 	p->spec.ndim_joins = 0;
 	p->dim_flt_null_exprs = NIL;
 	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
+	{
+		p->spec.dim_join_dim[k] = -1;
 		p->dim_filter_exprs[k] = NIL;
+	}
 	for (int k = 0; k < p->ndim_rels; k++)
 	{
 		Var			fv = {.xpr.type = T_Var,.varno = p->fact->relid,.varattno = p->dim_fk_att[k]};
@@ -677,6 +680,7 @@ sift_agg_scope_compile_dim_joins(ScopePlan *p)
 
 		if (d < 0)
 			return false;
+		p->spec.dim_join_dim[k] = d;
 		p->spec.dim_join_left[k] = p->dim_join_left[k];
 		p->spec.dim_join_check_dup[k] = p->dim_join_check_dup[k];
 		p->spec.dim_join_nout[k] = list_length(p->dim_out_exprs[k]);
@@ -805,7 +809,7 @@ sift_agg_scope_dim_pack(const ScopeSpec *s)
 		ints = list_concat(ints, list_make5_int(s->group_dims[i], (int) s->group_dim_types[i], (int) s->group_dim_colls[i],
 												s->group_dim_joins[i], s->group_dim_attrs[i]));
 	for (int k = 0; k < s->ndim_joins; k++)
-		ints = list_concat(ints, list_make3_int(s->dim_join_nout[k], s->dim_join_left[k] ? 1 : 0, s->dim_join_check_dup[k] ? 1 : 0));
+		ints = list_concat(ints, list_make4_int(s->dim_join_dim[k], s->dim_join_nout[k], s->dim_join_left[k] ? 1 : 0, s->dim_join_check_dup[k] ? 1 : 0));
 	return list_make2(ints, s->dim_strs);
 }
 
@@ -819,6 +823,8 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 	s->use_rollup = -1;
 	s->ngroup_dims = 0;
 	s->ngroup_key_dims = 0;
+	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
+		s->dim_join_dim[k] = -1;
 	if (packed == NIL)
 		return;
 	ints = linitial(packed);
@@ -853,11 +859,12 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 		s->group_dim_joins[i] = (int8) list_nth_int(ints, at + 3);
 		s->group_dim_attrs[i] = (int16) list_nth_int(ints, at + 4);
 	}
-	for (int k = 0; k < s->ndim_joins; k++, at += 3)
+	for (int k = 0; k < s->ndim_joins; k++, at += 4)
 	{
-		s->dim_join_nout[k] = list_nth_int(ints, at);
-		s->dim_join_left[k] = list_nth_int(ints, at + 1) != 0;
-		s->dim_join_check_dup[k] = list_nth_int(ints, at + 2) != 0;
+		s->dim_join_dim[k] = list_nth_int(ints, at);
+		s->dim_join_nout[k] = list_nth_int(ints, at + 1);
+		s->dim_join_left[k] = list_nth_int(ints, at + 2) != 0;
+		s->dim_join_check_dup[k] = list_nth_int(ints, at + 3) != 0;
 	}
 }
 

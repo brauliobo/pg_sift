@@ -439,7 +439,10 @@ reset_spec(ScopePlan *p, int ord)
 	p->key_expr = p->month_expr = p->dim_group_expr = NULL;
 	memset(p->dim_group_exprs, 0, sizeof(p->dim_group_exprs));
 	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
+	{
+		p->spec.dim_join_dim[k] = -1;
 		p->dim_out_exprs[k] = NIL;
+	}
 	p->dim_null_exprs = NIL;
 	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = NIL;
 	p->scan_tlist = NIL;

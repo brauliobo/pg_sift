@@ -224,8 +224,17 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 			list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]) : NULL;
 		const int	kridx = scope_col_key_rel_idx(sp->col[i]);
 
-		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && c->row_count > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
-			st->inexact = true;
+		if (sp->col[i] >= 0 && c->row_count > 0)
+		{
+			const SiftAggCall *a = &sp->agg[sp->col[i]];
+
+			if ((a->kind != SAGG_COUNT_STAR && (c->leaf[a->arg.attno].zflags & SIFT_SLA_SKIP)) ||
+				(a->fclause > 0 && !(c->leaf[a->arg.attno].zflags & SIFT_SLA_BINS)))
+			{
+				st->inexact = true;
+				return;
+			}
+		}
 		if (kridx >= 0 && st->cur_kr_vals != NULL)
 		{
 			n[i] = st->cur_kr_nulls[kridx];
@@ -745,10 +754,10 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	if (ok && merge != NULL)
 	{
 		sift_scope_merge_emit(merge, emit_row, st);
-		if (st->nrows == 0 && !st->spec->by_key && !st->spec->by_month && !st->spec->grouped_const)
+		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_month && !st->spec->grouped_const)
 			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
 	}
-	return ok;
+	return ok && !st->inexact;
 }
 
 static void
