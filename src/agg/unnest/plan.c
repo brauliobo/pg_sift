@@ -411,7 +411,7 @@ sift_agg_unnest_rows(const AggPlan *p, double input_rows)
 
 	if (per_row < 0 || p->elem_rel->tuples <= 0)
 		return input_rows;
-	return clamp_row_est(input_rows / p->elem_rel->tuples * per_row);
+	return clamp_row_est((p->xseed != NULL && p->xseed->elem.semi ? input_rows : input_rows / p->elem_rel->tuples) * per_row);
 }
 
 /* the leaf of the statistics a key reads: the leaf of a key of a document, the column of an element, the first leaf of an attribute of the index; -1: none */

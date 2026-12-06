@@ -557,7 +557,7 @@ check_cost(PlannerInfo *root, const SiftAggJoinShape *sh, int d)
 Cost
 sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup)
 {
-	const double kept = sh->elem != NULL ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
+	const double kept = sh->elem != NULL && !sh->semi ? input_rel->rows / Max(sh->elem->tuples, 1.0) : input_rel->rows;
 	Cost		total = 0;
 
 	*startup = 0;

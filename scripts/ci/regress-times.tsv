@@ -205,6 +205,7 @@ agg/join/none	0.38
 agg/join/parity	2.05
 agg/join/pricing_suite	2.98
 agg/join/range_semi	0.30
+agg/join/semi_cast_exists_lateral	0.12
 agg/join/semi_distinct	0.74
 agg/join/table_key	0.79
 agg/join/table_parity	3.33

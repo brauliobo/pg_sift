@@ -719,7 +719,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	double		passes = 1, need, agg_rows, held;
 	char		proj_name[SIFT_PROJ_SERVE_NAME_LEN];
 	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
-				input_rows = sift_agg_unnest_rows(p, pg_rows),
+				input_rows = p->xseed != NULL && p->xseed->elem.semi ? pg_rows : sift_agg_unnest_rows(p, pg_rows),
 				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
 		Max(p->spec.nsets, 1);
 	const char *lack = format_lacks(p);
@@ -868,6 +868,7 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 		return;
 	}
 	sift_agg_unnest_exists_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
+	sift_agg_lookup_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
 	sift_agg_scan_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
 }
 

@@ -555,11 +555,21 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return raises;
 }
 
+static bool
+probe_raises_unsafe(PlannerInfo *root, RelOptInfo *out, Relids cut, const SiftAggJoinShape *sh)
+{
+	bool		raises = agg_rinfos_may_raise(sh->resid);
+
+	for (int d = 0; !raises && d < sh->nd; d++)
+		raises = dim_raises(&sh->dim[d]);
+	return raises && (bms_is_member(sh->fact->relid, cut) || sift_agg_join_empty_reads(root, out, sh->fact->relid) == SAGG_EMPTY_UNKNOWN);
+}
+
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
 	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(sh) || sift_agg_join_fact_probed_raises(p->root, p->out, cut, sh->fact) ||
-		dim_key_raises(p->root, sh);
+		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh);
 
 	for (int d = 0; d < sh->nd; d++)
 		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && sift_agg_join_dim_quals_raise(p->root, sh->dim[d].rels));

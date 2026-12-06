@@ -545,6 +545,21 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 			sh->sub_qual = ri;
 		}
 	}
+	if (sh->sub_qual != NULL)
+	{
+		QualCost	sub_cost;
+
+		cost_qual_eval_node(&sub_cost, (Node *) sh->sub_qual->clause, root);
+		foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
+			if (ri != sh->sub_qual && !ri->pseudoconstant && agg_node_may_raise((Node *) ri->clause))
+			{
+				QualCost	c;
+
+				cost_qual_eval_node(&c, (Node *) ri->clause, root);
+				if (c.startup + c.per_tuple >= sub_cost.startup + sub_cost.per_tuple)
+					return false;
+			}
+	}
 	return true;
 }
 
@@ -570,7 +585,7 @@ needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 		if (d->lateral || d->nkeys == 0 || d->on != NIL || d->rel->reloptkind != RELOPT_BASEREL || (d->mode == SAGG_J_INNER_EQUI && bms_membership(d->rels) != BMS_SINGLETON) ||
 			!sift_agg_dim_rel_ok(root, d->rel, sh->nd))
 			return true;
-		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || bms_membership(d->rels) != BMS_SINGLETON || !sift_agg_push_small_side(root, d->rel)))
+		if (d->mode == SAGG_J_SEMI_EQUI && (rows || sh->nd > 1 || d->nkeys > 1 || !root->parse->hasAggs || bms_membership(d->rels) != BMS_SINGLETON || !sift_agg_push_small_side(root, d->rel)))
 			return true;
 		if (d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_LEFT_EQUI && d->mode != SAGG_J_SEMI_EQUI)
 			return true;
@@ -703,8 +718,10 @@ shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 static bool
 shape_of(PlannerInfo *root, RelOptInfo *input_rel, Relids base, SiftAggJoinShape *sh, bool rows)
 {
-	if (sift_agg_join_make_dims(root, base, sh) && shape_ok(root, base, sh, rows))
+	if ((bms_num_members(base) == 1 || sift_agg_join_make_dims(root, base, sh)) && shape_ok(root, base, sh, rows))
 		return true;
+	if (bms_num_members(base) == 1)
+		return false;
 	*sh = (SiftAggJoinShape) {.fact = sh->fact,.elem = sh->elem,.rte = sh->rte,.series = sh->series};
 	return sift_agg_join_one_dim(root, input_rel->relids, sh) && shape_ok(root, base, sh, rows);
 }
@@ -864,6 +881,15 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	sift_agg_fact_paths(root, fact, output_rel, join_compile, join_add, &js);
 }
 
+static bool
+has_exists_clause(const RelOptInfo *rel)
+{
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+		if (sift_agg_exists_clause(ri))
+			return true;
+	return false;
+}
+
 static void
 try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 {
@@ -871,14 +897,14 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 	const int	nrels = bms_num_members(base);
 	int			f = -1;
 
-	if (nrels < 2 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_agg_join_placeholder_in_quals(root, base))
+	if (nrels < 1 || nrels > 2 + SIFT_STAR_MAX_DIMS || sift_agg_join_placeholder_in_quals(root, base))
 		return;
 	while ((f = bms_next_member(base, f)) >= 0)
 	{
 		RelOptInfo *fact = root->simple_rel_array[f];
 		int			e = -1;
 
-		if (fact == NULL)
+		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !has_exists_clause(fact))))
 			continue;
 		try_fact(root, output_rel, fact, NULL, js);
 		while (js->topk == 0 && root->hasLateralRTEs && (e = bms_next_member(base, e)) >= 0)
@@ -907,12 +933,17 @@ sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 void
 sift_agg_lookup_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
 {
-	double	   *charge = palloc(root->simple_rel_array_size * sizeof(double));
-	const Relids cut = sift_agg_join_cut_rels(root, output_rel);
+	double	   *charge;
+	Relids		cut;
 
+	if (input_rel->reloptkind != RELOPT_JOINREL && !has_exists_clause(input_rel))
+		return;
+	charge = palloc(root->simple_rel_array_size * sizeof(double));
+	cut = sift_agg_join_cut_rels(root, output_rel);
 	for (int r = 0; r < root->simple_rel_array_size; r++)
 		charge[r] = 1.0;
-	sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
+	if (input_rel->reloptkind == RELOPT_JOINREL)
+		sift_agg_star_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
 	sift_agg_join_upper_paths(root, input_rel, output_rel, extra, group_exprs, charge, cut);
 	pfree(charge);
 }

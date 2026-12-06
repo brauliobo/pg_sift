@@ -86,7 +86,7 @@ pair_column(PairCtx *c, Node *n)
 	Var		   *nv;
 	int			i;
 
-	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr)) || !contain_var_clause(src)))
+	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr) || IsA(src, CoerceViaIO)) || !contain_var_clause(src)))
 		return NULL;
 	if ((i = pair_col(c->p, src)) < 0)
 		return NULL;

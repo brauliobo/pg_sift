@@ -333,6 +333,25 @@ converted(const List *made, int read, Oid type)
 	return found;
 }
 
+static bool
+rcol_in_list(Node *n, void *attno)
+{
+	return n != NULL && ((IsA(n, Var) && ((const Var *) n)->varattno == *(const int *) attno) || expression_tree_walker(n, rcol_in_list, attno));
+}
+
+static bool
+rcol_in_join(const SiftAggExt *x, int idx)
+{
+	int			att = idx + 1;
+
+	if (rcol_in_list((Node *) x->resid, &att) || rcol_in_list((Node *) x->jexpr, &att) || rcol_in_list((Node *) x->kexpr, &att))
+		return true;
+	for (int d = 0; d < x->ndims; d++)
+		if (rcol_in_list((Node *) x->on[d], &att))
+			return true;
+	return false;
+}
+
 /* the leaves the scan converts outside its quals, for the rows it keeps: the keys, the arguments and what is computed from them */
 static Bitmapset *
 read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
@@ -343,6 +362,9 @@ read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
 
 	for (int i = 0; i < s->nkeys; i++)
 		note_col(s, &leaves, &s->key[i]);
+	for (int i = 0; s->ext != NULL && p->ops != NULL && p->ops->jsonb != NULL && i < s->ext->nrcol; i++)
+		if (p->ops->jsonb->raise_in_groups || rcol_in_join(s->ext, i))
+			note_col(s, &leaves, &s->ext->rcol[i]);
 	for (int a = 0; a < s->naggs; a++)
 	{
 		Bitmapset  *own = NULL,

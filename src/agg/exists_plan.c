@@ -8,6 +8,7 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 
@@ -182,9 +183,9 @@ in_root(Exists *x, const RestrictInfo *ri)
 
 	if (!x->ok || ri->has_clone || ri->is_clone || agg_node_may_raise(clause))
 		return NULL;
-	c = makeNode(RestrictInfo);
-	*c = *ri;
-	c->clause = (Expr *) clause;
+	c = make_simple_restrictinfo(x->root, (Expr *) clause);
+	c->is_pushed_down = ri->is_pushed_down;
+	c->pseudoconstant = ri->pseudoconstant;
 	return c;
 }
 
@@ -231,7 +232,11 @@ add_dims(Exists *x, SiftAggJoinShape *sh, List *lateral, const bool *left)
 		const Index relid = x->map[rel->relid];
 
 		if (!sift_agg_join_add_dim(sh, bms_make_singleton(relid), left[rel->relid] ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI) ||
-			!sift_agg_lateral_join_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1) || !sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
+			agg_rinfos_may_raise(rel->baserestrictinfo) ||
+			(rel->subroot != NULL && agg_planned_query_may_raise(rel->subroot)) ||
+			!sift_agg_lateral_join_dim(x->root, x->sub, x->map, rel, relid, sh, sh->nd - 1) ||
+			(sh->dim[sh->nd - 1].rel->subroot != NULL && agg_planned_query_may_raise(sh->dim[sh->nd - 1].rel->subroot)) ||
+			!sift_agg_dim_rel_ok(x->root, sh->dim[sh->nd - 1].rel, ndims))
 			return false;
 	}
 	return true;
@@ -251,7 +256,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
 	x.map = palloc0(x.sub->simple_rel_array_size * sizeof(Index));
-	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || !elem_function(&x, elem, sh->fact, &sh->rte) || !left_joins(x.sub, left) || left[elem->relid])
+	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || (sh->nd == 0 && lateral == NIL) || !elem_function(&x, elem, sh->fact, &sh->rte) || !left_joins(x.sub, left) || left[elem->relid])
 		return false;
 	x.map[elem->relid] = (sh->elem = element_rel(root, planner_rt_fetch(elem->relid, x.sub), elem))->relid;
 	foreach_ptr(RelOptInfo, rel, lateral)

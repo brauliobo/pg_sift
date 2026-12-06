@@ -39,5 +39,8 @@ sift_agg_distinct_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *ou
 	else if (input_rel->part_scheme != NULL && planner_rt_fetch(input_rel->relid, root)->inh)
 		sift_agg_partition_paths(root, input_rel, output_rel, NULL, keys);
 	else
+	{
+		sift_agg_lookup_paths(root, input_rel, output_rel, NULL, keys);
 		sift_agg_scan_paths(root, input_rel, output_rel, NULL, keys);
+	}
 }

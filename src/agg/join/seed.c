@@ -164,6 +164,24 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 	return true;
 }
 
+static bool
+rcol_raises(const SiftAggCol *c)
+{
+	return (c->jleaf > 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == FLOAT4OID || c->typid == BOOLOID || c->jint)) || c->jmember > 0;
+}
+
+static bool
+ext_probes_raise(const SiftAggExt *x)
+{
+	bool		raises = agg_node_may_raise((Node *) x->kexpr) || agg_node_may_raise((Node *) x->resid);
+
+	for (int d = 0; !raises && d < x->ndims; d++)
+		raises = agg_node_may_raise((Node *) x->on[d]);
+	for (int i = 0; !raises && i < x->nrcol; i++)
+		raises = rcol_raises(&x->rcol[i]);
+	return raises;
+}
+
 SiftAggExt *
 sift_agg_spec_ext(AggPlan *p)
 {
@@ -172,7 +190,7 @@ sift_agg_spec_ext(AggPlan *p)
 	if (x == NULL)
 		return NULL;
 	x->quals_first = agg_rinfos_may_raise(p->rel->baserestrictinfo);
-	x->empty_reads = x->quals_first && x->ndims > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
+	x->empty_reads = (x->quals_first || ext_probes_raise(x)) && x->ndims > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
 	x->first_quals = x->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;
 	return x;
 }
