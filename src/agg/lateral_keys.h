@@ -21,7 +21,7 @@ extern Node *sift_agg_key_cols(Node *n, List *cols);
 extern RangeTblEntry *sift_agg_subquery_rte(Query *sub, const char *name, bool lateral);
 /* The columns of a condition of root as the relations map (indexed by relid) names them; ok unset when it reads another relation, a parameter, a sub-plan or a placeholder */
 extern Node *sift_agg_remap_columns(Node *n, const Index *map, bool *ok);
-/* A sort and equality clause of q for the entry tle */
+/* A sort and equality clause of q for the entry tle; NULL when its type has none */
 extern SortGroupClause *sift_agg_sort_clause(Query *q, TargetEntry *tle);
 /*
  * SELECT DISTINCT cols FROM rels (the fact table first, a function of its rows, other relations) WHERE their own conditions and quals (in the terms of root), those that read rels alone:

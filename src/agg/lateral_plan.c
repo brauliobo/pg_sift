@@ -19,6 +19,7 @@
 #include "optimizer/paths.h"
 #include "optimizer/planner.h"
 #include "optimizer/tlist.h"
+#include "parser/parse_oper.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
@@ -130,11 +131,13 @@ tie_sides(Ties *t, Node *inner, Node *outer, const OpExpr *op)
 	probe = lift_columns(outer, &l);
 	if (sift_agg_plain_var(probe) != NULL)
 		probe = (Node *) sift_agg_plain_var(probe);
+	if (!l.ok || !sift_agg_key_types_agree(exprType(probe), key->vartype, op->inputcollid))
+		return false;
 	t->keys = lappend(t->keys, copyObject((Var *) key));
 	t->probes = lappend(t->probes, probe);
 	t->colls = lappend_oid(t->colls, op->inputcollid);
 	t->ops = lappend_oid(t->ops, op->opno);
-	return l.ok;
+	return true;
 }
 
 static bool
@@ -265,7 +268,7 @@ needed_column(const RelOptInfo *lateral, AttrNumber attno)
 	foreach_node(RestrictInfo, ri, lateral->baserestrictinfo)
 		vars = list_concat(vars, pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS));
 	foreach_node(Var, v, vars)
-		if (v->varno == lateral->relid && v->varattno == attno)
+		if (v->varno == lateral->relid && (v->varattno == attno || v->varattno == InvalidAttrNumber))
 			return true;
 	return false;
 }
@@ -429,20 +432,27 @@ column_entry(Query *q, AttrNumber attno)
  * the rows of a key that the table repeats are cut to the first one, DISTINCT ON the keys: in the order of the sub-select, then of the table (the row a sequential scan meets first),
  * or in the order of the columns of ix, which a scan of ix gives with the versions of a key in the order of their entries (the planner of the dimension is given that scan)
  */
-static void
+static bool
 first_row_of_a_key(Query *q, List *keys, List *junk, const IndexOptInfo *ix)
 {
 	TargetEntry *tid = makeTargetEntry((Expr *) makeVar(1, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0), 0, "sift_tid", true);
 	List	   *order = NIL;
+	SortGroupClause *sgc;
 
 	q->targetList = list_concat(q->targetList, junk);
 	if (ix == NULL)
 	{
 		q->targetList = lappend(q->targetList, tid);
 		foreach_ptr(TargetEntry, te, keys)
-			order = lappend(order, sift_agg_sort_clause(q, te));
+		{
+			if ((sgc = sift_agg_sort_clause(q, te)) == NULL)
+				return false;
+			order = lappend(order, sgc);
+		}
 		q->distinctClause = list_copy(order);
-		q->sortClause = lappend(list_concat(order, q->sortClause), sift_agg_sort_clause(q, tid));
+		if ((sgc = sift_agg_sort_clause(q, tid)) == NULL)
+			return false;
+		q->sortClause = lappend(list_concat(order, q->sortClause), sgc);
 	}
 	else
 	{
@@ -452,12 +462,15 @@ first_row_of_a_key(Query *q, List *keys, List *junk, const IndexOptInfo *ix)
 
 			if (!list_member_ptr(q->targetList, te))
 				q->targetList = lappend(q->targetList, te);
-			order = lappend(order, sift_agg_sort_clause(q, te));
+			if ((sgc = sift_agg_sort_clause(q, te)) == NULL)
+				return false;
+			order = lappend(order, sgc);
 		}
 		q->distinctClause = list_copy_head(order, list_length(keys));
 		q->sortClause = order;
 	}
 	q->hasDistinctOn = true;
+	return true;
 }
 
 /* the sub-select without the equalities and the LIMIT: its outputs, then a column for each key (the first row of a key in the order of ix when it is given) */
@@ -482,8 +495,8 @@ dimension_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, bool
 	}
 	if (unique)
 		q->sortClause = NIL;
-	else
-		first_row_of_a_key(q, keys, junk, ix);
+	else if (!first_row_of_a_key(q, keys, junk, ix))
+		return NULL;
 	foreach_node(TargetEntry, te, q->targetList)
 		te->resno = ++resno;
 	return q;
@@ -513,6 +526,7 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 	TargetEntry *tid = makeTargetEntry((Expr *) makeVar(1, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0), 0, "sift_tid", true);
 	RangeTblEntry *rte = makeNode(RangeTblEntry);
 	RangeTblRef *ref = makeNode(RangeTblRef);
+	SortGroupClause *sgc;
 	Var		   *rv;
 	int			k = 0,
 				resno = 0;
@@ -525,13 +539,17 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 		TargetEntry *te = makeTargetEntry((Expr *) copyObject(key), 0, psprintf("sift_key%d", ++k), false);
 
 		in->targetList = lappend(in->targetList, te);
-		wc->partitionClause = lappend(wc->partitionClause, sift_agg_sort_clause(in, te));
+		if ((sgc = sift_agg_sort_clause(in, te)) == NULL)
+			return NULL;
+		wc->partitionClause = lappend(wc->partitionClause, sgc);
 	}
 	query_tree_walker(in, levels_walker, r, 0);
 	*rank = (WindowFunc) {.xpr.type = T_WindowFunc,.winfnoid = F_ROW_NUMBER,.wintype = INT8OID,.winref = 1,.location = -1};
 	in->targetList = list_concat(lappend(in->targetList, makeTargetEntry((Expr *) rank, 0, "sift_rank", false)), junk);
 	in->targetList = lappend(in->targetList, tid);
-	wc->orderClause = lappend(list_copy(in->sortClause), sift_agg_sort_clause(in, tid));
+	if ((sgc = sift_agg_sort_clause(in, tid)) == NULL)
+		return NULL;
+	wc->orderClause = lappend(list_copy(in->sortClause), sgc);
 	wc->frameOptions = FRAMEOPTION_DEFAULTS;
 	wc->winref = 1;
 	in->windowClause = list_make1(wc);
@@ -623,7 +641,6 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 	RelOptInfo *dim = makeNode(RelOptInfo);
 	PathTarget *target = create_empty_pathtarget();
 	int			nvisible = 0;
-	int			k = 0;
 
 	*dim = *lateral;
 	foreach_node(TargetEntry, te, sub->processed_tlist)
@@ -639,17 +656,30 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 		col->varnullingrels = NULL;
 		add_column_to_pathtarget(target, (Expr *) col, 0);
 	}
-	foreach_ptr(Node, key, t->keys)
+	for (int k = 0; k < list_length(t->keys); k++)
 	{
-		Var		   *col = makeVar(relid, nvisible - list_length(t->keys) + k + 1, exprType(key), exprTypmod(key), exprCollation(key), 0);
+		AttrNumber	attno = nvisible - list_length(t->keys) + k + 1;
+		TargetEntry *kte = get_tle_by_resno(sub->processed_tlist, attno);
+		Oid			ktype;
+		Var		   *col;
 
+		if (kte == NULL)
+			return NULL;
+		ktype = exprType((Node *) kte->expr);
+		col = makeVar(relid, attno, ktype, exprTypmod((Node *) kte->expr), exprCollation((Node *) kte->expr), 0);
 		add_column_to_pathtarget(target, (Expr *) col, 0);
 		out->key[k] = col;
 		out->probe[k] = list_nth(t->probes, k);
 		out->coll[k] = list_nth_oid(t->colls, k);
 		out->op[k] = list_nth_oid(t->ops, k);
-		k++;
+		if (ktype != exprType(list_nth(t->keys, k)))
+		{
+			get_sort_group_operators(ktype, false, true, true, NULL, &out->op[k], NULL, NULL);
+			if (!OidIsValid(out->op[k]))
+				return NULL;
+		}
 	}
+	out->nkeys = list_length(t->keys);
 	set_pathtarget_cost_width(root, target);
 	dim->relid = relid;
 	dim->relids = bms_make_singleton(relid);
@@ -694,14 +724,14 @@ sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, Rel
 		if (ix == NULL && !heap)
 			return false;
 		dq = dimension_query(lateral, lrte->subquery, &t, unique, ix);
-		if (unread)
+		if (dq != NULL && unread)
 			dq->jointree->quals = (Node *) makeBoolConst(false, false);
-		query_tree_walker(dq, levels_walker, &r, 0);
+		if (dq != NULL)
+			query_tree_walker(dq, levels_walker, &r, 0);
 	}
-	if (r.up1 || r.up2 || r.deeper)
+	if (dq == NULL || r.up1 || r.up2 || r.deeper)
 		return false;
 	sub = sift_subquery_planner(root->glob, dq, root, lrte->eref->aliasname);
-	out->nkeys = list_length(t.keys);
 	out->gates = t.gates;
 	out->rel = dimension_rel(root, lateral, relid, sub, &t, out);
 	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))
@@ -816,8 +846,8 @@ key_ties(PlannerInfo *root, List *rels)
  * it but its gates and the columns its keys are equal to, of the fact table (a plain table), of the element of its rows or of the table of an earlier dimension, so that each key is one row of the
  * query of the keys and the planner may make a nested loop of the keys and the sub-select; the rows of the keys pass the gates. NULL for none
  */
-static RelOptInfo *
-keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates)
+static bool
+keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates, SiftAggLateralDim *out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, root);
 	const RangeTblEntry *frte = planner_rt_fetch(sh->fact->relid, root);
@@ -826,7 +856,6 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
 			   *rels;
 	Query	   *sub,
 			   *keys;
-	SiftAggLateralDim ld;
 	PlannerInfo *planned;
 	Path	   *path;
 	const JoinPath *loop;
@@ -835,31 +864,31 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
 				to;
 
 	if (!sift_nestloop_allowed(lateral) || frte->rtekind != RTE_RELATION || (frte->inh && has_subclass(frte->relid)) || ranked_rows(lrte->subquery, &from, &to) || !split_ties(lrte->subquery, &t))
-		return NULL;
+		return false;
 	sub = ungated(lrte->subquery, &t);
 	cols = sift_agg_outer_cols(sub);
 	if (cols == NIL || list_length(cols) != list_length(t.probes) || (rels = key_rels(root, sh, at, cols)) == NIL)
-		return NULL;
+		return false;
 	foreach_ptr(Node, probe, t.probes)
 		if (!IsA(probe, Var))
-			return NULL;
+			return false;
 	if ((keys = sift_agg_keys_query(root, rels, list_concat(key_ties(root, rels), gates), cols)) == NULL)
-		return NULL;
+		return false;
 	planned = sift_subquery_planner(root->glob, keyed_query(lateral, sub, keys, &t, cols), root, lrte->eref->aliasname);
-	ld.rel = dimension_rel(root, lateral, relid, planned, &t, &ld);
-	if (ld.rel == NULL || !dimension_quals(ld.rel, lateral, NULL))
-		return NULL;
+	out->rel = dimension_rel(root, lateral, relid, planned, &t, out);
+	if (out->rel == NULL || !dimension_quals(out->rel, lateral, NULL))
+		return false;
 	set_cheapest(fetch_upper_rel(planned, UPPERREL_FINAL, NULL));
 	path = fetch_upper_rel(planned, UPPERREL_FINAL, NULL)->cheapest_total_path;
 	loop = (const JoinPath *) (IsA(path, ProjectionPath) ? ((const ProjectionPath *) path)->subpath : path);
 	if (!IsA(loop, NestPath) || (run = sift_agg_probe_run_cost(loop->innerjoinpath)) < 0)
-		return NULL;
-	path = dimension_path(ld.rel, path);
-	path->rows = ld.rel->rows = Min(sift_agg_keys_rows(root, rels, cols), loop->outerjoinpath->rows);
+		return false;
+	path = dimension_path(out->rel, path);
+	path->rows = out->rel->rows = Min(sift_agg_keys_rows(root, rels, cols), loop->outerjoinpath->rows);
 	path->total_cost = sift_agg_dim_cost(loop->outerjoinpath) + path->rows * (run + cpu_tuple_cost);
-	ld.rel->pathlist = ld.rel->cheapest_parameterized_paths = list_make1(path);
-	ld.rel->cheapest_startup_path = ld.rel->cheapest_total_path = path;
-	return ld.rel;
+	out->rel->pathlist = out->rel->cheapest_parameterized_paths = list_make1(path);
+	out->rel->cheapest_startup_path = out->rel->cheapest_total_path = path;
+	return true;
 }
 
 /*
@@ -902,6 +931,8 @@ unread_left(const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode
 {
 	if (mode != SAGG_J_LEFT_EQUI || rte->rtekind != RTE_SUBQUERY || rte->subquery->limitOffset != NULL || !limit_is_one(rte->subquery->limitCount) || lateral->baserestrictinfo != NIL)
 		return false;
+	if (needed_column(lateral, InvalidAttrNumber))
+		return false;
 	foreach_node(TargetEntry, te, rte->subquery->targetList)
 		if (!te->resjunk && needed_column(lateral, te->resno))
 			return false;
@@ -915,23 +946,26 @@ bool
 sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at)
 {
 	SiftAggJoinDim *d = &sh->dim[at];
-	SiftAggLateralDim ld;
-	RelOptInfo *keyed;
+	SiftAggLateralDim ld,
+				kld;
+	SiftAggLateralDim *used;
 	const bool	unread = unread_left(lateral, planner_rt_fetch(lateral->relid, home), d->mode);
+	bool		has_keyed;
 
 	if (!sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &ld))
 		return false;
-	keyed = map == NULL && !unread ? keyed_dim(root, lateral, relid, sh, at, ld.gates) : NULL;
+	has_keyed = map == NULL && !unread && keyed_dim(root, lateral, relid, sh, at, ld.gates, &kld);
+	d->probed = has_keyed && (dim_load(kld.rel, true) < dim_load(ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, sh->nd));
+	used = d->probed ? &kld : &ld;
 	if (ld.gates != NIL)
-		ld.probe[0] = gated_probe(ld.probe[0], ld.gates);
-	d->probed = keyed != NULL && (dim_load(keyed, true) < dim_load(ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, sh->nd));
-	d->rel = d->probed ? keyed : ld.rel;
+		used->probe[0] = gated_probe(used->probe[0], ld.gates);
+	d->rel = used->rel;
 	d->lateral = true;
-	for (int k = 0; k < ld.nkeys; k++)
+	for (int k = 0; k < used->nkeys; k++)
 	{
-		const int	role = sift_agg_join_expr_role(sh, ld.probe[k]);
+		const int	role = sift_agg_join_expr_role(sh, used->probe[k]);
 
-		if (role == ROLE_NONE || role >= at || (!IsA(ld.probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) ld.probe[k])) || !sift_agg_join_add_key(d, ld.probe[k], ld.key[k], ld.op[k], ld.coll[k]))
+		if (role == ROLE_NONE || role >= at || (!IsA(used->probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) used->probe[k])) || !sift_agg_join_add_key(d, used->probe[k], used->key[k], used->op[k], used->coll[k]))
 			return false;
 	}
 	return true;

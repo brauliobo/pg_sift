@@ -92,5 +92,78 @@ SELECT n, lpu_unread(lpu_rollup(sub, cond)) AS unread, lpu_same(lpu_rollup(sub, 
 	('6 two rows', 'SELECT mapped FROM lpu_lookup WHERE kind = $$kind1$$ AND k1 = e.k1 LIMIT 2', 'true')
 ) v(n, sub, cond) ORDER BY n;
 
+-- a hashjoinable but non-sortable key type (xid) falls back to the native plan, no ERROR (sift_col, sift_table, unread arm, gate)
+CREATE TABLE lpu_xid_fact (id serial PRIMARY KEY, grp int, k int, kx xid, v int);
+INSERT INTO lpu_xid_fact SELECT g, 1, g % 50, (100 + g % 50)::text::xid, g % 10 FROM generate_series(1, 1000) g;
+CREATE TABLE lpu_xid_tbl (LIKE lpu_xid_fact) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO lpu_xid_tbl SELECT * FROM lpu_xid_fact;
+CREATE TABLE lpu_xid_lookup (kx xid, val text);
+INSERT INTO lpu_xid_lookup SELECT (100 + g)::text::xid, 'v' || g FROM generate_series(0, 50) g;
+CREATE TABLE lpu_xid_int_lookup (k int PRIMARY KEY, val text);
+INSERT INTO lpu_xid_int_lookup SELECT g, 'v' || g FROM generate_series(0, 50) g;
+-- padding rows so probing the unique index beats reading the whole lookup table
+INSERT INTO lpu_xid_int_lookup SELECT g + 100, 'pad' FROM generate_series(1, 200000) g;
+CREATE INDEX lpu_xid_fact_col ON lpu_xid_fact USING sift_col (grp, k, kx, v);
+ANALYZE lpu_xid_fact; ANALYZE lpu_xid_tbl; ANALYZE lpu_xid_lookup; ANALYZE lpu_xid_int_lookup;
+SELECT lpu_same($q$SELECT l.one, count(*) FROM lpu_xid_fact f LEFT JOIN LATERAL (SELECT 1 AS one FROM lpu_xid_lookup WHERE kx = f.kx LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$) AS xid_col_same,
+	lpu_same($q$SELECT l.one, count(*) FROM lpu_xid_tbl f LEFT JOIN LATERAL (SELECT 1 AS one FROM lpu_xid_lookup WHERE kx = f.kx LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$) AS xid_tbl_same,
+	lpu_same($q$SELECT l.one, count(*) FROM lpu_xid_fact f LEFT JOIN LATERAL (SELECT 1 AS one FROM lpu_xid_lookup WHERE kx = f.kx LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1 UNION ALL SELECT NULL::int, count(*) FROM lpu_xid_fact f LEFT JOIN LATERAL (SELECT 1 AS one FROM lpu_xid_lookup WHERE kx = f.kx LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$) AS xid_unread_same,
+	lpu_same($q$SELECT l.val, count(*) FROM lpu_xid_fact f LEFT JOIN LATERAL (SELECT val FROM lpu_xid_int_lookup WHERE k = f.k AND f.kx = '101'::xid LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$) AS xid_gate_same;
+DROP TABLE lpu_xid_fact, lpu_xid_tbl, lpu_xid_lookup, lpu_xid_int_lookup;
+
+-- a cross-type probe (int8 key = int4 fact column, and int4 key = int8 fact column with >int4 values) uses probed Sift Aggregate cleanly
+CREATE TABLE lpu_ct_fact (id serial PRIMARY KEY, grp int, k4 int4, k8 int8);
+INSERT INTO lpu_ct_fact SELECT g, 1, g % 50, CASE WHEN g % 10 = 0 THEN 5000000000 ELSE g % 50 END FROM generate_series(1, 1000) g;
+CREATE TABLE lpu_ct_lookup (k8 int8 PRIMARY KEY, val text);
+INSERT INTO lpu_ct_lookup SELECT g, 'v' || g FROM generate_series(0, 60) g;
+-- padding rows so probing the unique index beats reading the whole lookup table
+INSERT INTO lpu_ct_lookup SELECT g + 100, 'pad' FROM generate_series(1, 200000) g;
+CREATE TABLE lpu_ct_lookup4 (k4 int4 PRIMARY KEY, val text);
+INSERT INTO lpu_ct_lookup4 SELECT g, 'v' || g FROM generate_series(0, 60) g;
+-- padding rows so probing the unique index beats reading the whole lookup table
+INSERT INTO lpu_ct_lookup4 SELECT g + 100, 'pad' FROM generate_series(1, 200000) g;
+CREATE INDEX lpu_ct_fact_col ON lpu_ct_fact USING sift_col (grp, k4, k8);
+ANALYZE lpu_ct_fact; ANALYZE lpu_ct_lookup; ANALYZE lpu_ct_lookup4;
+SELECT lpu_same($q$SELECT l.val, count(*) FROM lpu_ct_fact f LEFT JOIN LATERAL (SELECT val FROM lpu_ct_lookup WHERE k8 = f.k4 LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$) AS ct_84_same,
+	(lpu_plan($q$SELECT l.val, count(*) FROM lpu_ct_fact f LEFT JOIN LATERAL (SELECT val FROM lpu_ct_lookup WHERE k8 = f.k4 LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$, true) ->> 'Custom Plan Provider') = 'Sift Aggregate' AS ct_84_scan,
+	NOT EXISTS (SELECT FROM lpu_nodes(lpu_plan($q$SELECT l.val, count(*) FROM lpu_ct_fact f LEFT JOIN LATERAL (SELECT val FROM lpu_ct_lookup WHERE k8 = f.k4 LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$, true)) n WHERE n ->> 'Node Type' = 'Seq Scan' AND n ->> 'Relation Name' = 'lpu_ct_lookup') AS ct_84_probed,
+	lpu_same($q$SELECT l.val, count(*) FROM lpu_ct_fact f LEFT JOIN LATERAL (SELECT val FROM lpu_ct_lookup4 WHERE k4 = f.k8 LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$) AS ct_48_same,
+	(lpu_plan($q$SELECT l.val, count(*) FROM lpu_ct_fact f LEFT JOIN LATERAL (SELECT val FROM lpu_ct_lookup4 WHERE k4 = f.k8 LIMIT 1) l ON true WHERE f.grp = 1 GROUP BY 1$q$, true) ->> 'Custom Plan Provider') = 'Sift Aggregate' AS ct_48_scan;
+DROP TABLE lpu_ct_fact, lpu_ct_lookup, lpu_ct_lookup4;
+
+-- a whole-row lateral reference (count(l)) is not treated as unread (sift_col and sift_table)
+CREATE TABLE lpu_tbl (LIKE lpu_fact) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO lpu_tbl SELECT * FROM lpu_fact WHERE member_id = 3;
+ANALYZE lpu_tbl;
+SELECT lpu_same($q$SELECT d.kind, count(l) AS cnt_l, count(*) AS total
+	FROM lpu_fact f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT mapped FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	WHERE f.member_id = 3 GROUP BY 1$q$) AS whole_row_same,
+	lpu_same($q$SELECT d.kind, count(*) AS total
+	FROM lpu_fact f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT mapped FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	WHERE f.member_id = 3 GROUP BY 1 HAVING count(l) > 0$q$) AS whole_row_having_same,
+	lpu_same($q$SELECT d.kind, count(l) FILTER (WHERE e.score > 3) AS cnt_l
+	FROM lpu_fact f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT mapped FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	WHERE f.member_id = 3 GROUP BY 1$q$) AS whole_row_filter_same,
+	lpu_same($q$SELECT d.kind, count(l) AS cnt_l, count(*) AS total
+	FROM lpu_fact f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	WHERE f.member_id = 3 GROUP BY 1$q$) AS whole_row_zero_same,
+	lpu_same($q$SELECT d.kind, count(l) AS cnt_l, count(*) AS total
+	FROM lpu_tbl f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT mapped FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	GROUP BY 1$q$) AS tbl_whole_row_same,
+	lpu_same($q$SELECT d.kind, count(*) AS total
+	FROM lpu_tbl f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT mapped FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	GROUP BY 1 HAVING count(l) > 0$q$) AS tbl_whole_row_having_same,
+	lpu_same($q$SELECT d.kind, count(l) FILTER (WHERE e.score > 3) AS cnt_l
+	FROM lpu_tbl f JOIN lpu_kind d ON d.id = f.kind_id CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') e(k1 text, k2 text, score float8)
+	LEFT JOIN LATERAL (SELECT mapped FROM lpu_lookup WHERE kind = d.kind AND k1 = e.k1 AND k2 = e.k2 LIMIT 1) l ON true
+	GROUP BY 1$q$) AS tbl_whole_row_filter_same;
+DROP TABLE lpu_tbl;
+
 DROP FUNCTION lpu_unread(text), lpu_rollup(text, text), lpu_same(text), lpu_nodes(jsonb), lpu_plan(text, bool, bool);
 DROP TABLE lpu_q, lpu_fact, lpu_kind, lpu_lookup;

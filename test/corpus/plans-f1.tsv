@@ -113,7 +113,7 @@ acc_partition_entity	-	single:f:cost
 acc_partition_all	Sift Aggregate	single:t
 acc_wide_toast	-	single:f:aggregate
 acc_dup_nonunique	Sift Aggregate	single:t
-acc_unique_in_group	Sift Aggregate	single:t,two_level:f:cost
+acc_unique_in_group	Sift Two-Level Aggregate	single:t,two_level:t
 arch_key_dashboard	Sift Aggregate	single:t
 arch_ecom_revenue_day	Sift Aggregate	single:t
 arch_ecom_top_products	Sift Aggregate	single:t
