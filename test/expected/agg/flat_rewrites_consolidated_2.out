@@ -419,7 +419,9 @@ $q$);
  right join | t    | t    | [{"n": 0, "id": 1, "category": null}, {"n": 0, "id": 2, "category": null}, {"n": 0, "id": 3, "catego
 (1 row)
 
--- a sub-select that reads the columns of an earlier one
+-- a sub-select that reads the columns of an earlier one, priced as the scan always (agg_force): its plan reads labels in a loop whose disabled scans PostgreSQL 17
+-- prices once a row, which drowns the price of either plan in disable_cost
+SET sift.agg_force = on;
 SELECT * FROM check_query('chained', $q$
  WITH parsed AS (
    SELECT e.id, e.day, s.category, s2.k2
@@ -436,6 +438,7 @@ $q$);
  chained | t    | t    | [{"n": 0, "k2": null, "day": "2026-01-04", "category": null}, {"n": 0, "k2": null, "day": "2026-01-0
 (1 row)
 
+RESET sift.agg_force;
 -- A sub-select with a LIMIT is not pulled up: it stays a correlated child, with the same results.
 SELECT * FROM check_query('limit', $q$
  WITH parsed AS (
