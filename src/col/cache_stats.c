@@ -98,7 +98,7 @@ backend_rows(ReturnSetInfo *rsi)
 		if (r.counted)
 			r.hits = k->counts->hits, r.misses = k->counts->misses;
 		if (r.sized)
-			r.bytes_used = k->bytes();
+			r.bytes_used = k->bytes(k->ctx);
 		put_row(rsi, &r);
 	}
 }

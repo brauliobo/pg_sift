@@ -17,32 +17,12 @@ memo_free(void *entry)
 	sift_cache_free(((DirMemo *) entry)->data);
 }
 
-static uint64 memo_oldest(void);
-static bool memo_evict_one(void);
-static void memo_evict_all(void);
-static const SiftCacheKind memo_kind = {"core_dirchain", memo_oldest, memo_evict_one, memo_evict_all};
+static SiftCacheLru memos;
+static const SiftCacheKind memo_kind = SIFT_CACHE_LRU_KIND("core_dirchain", &memos);
 
 /* MEM[MEM-IDLE-19]: cachebudget directory chain memo HTAB (16 init; evictable LRU) */
 /* MEM[MEM-CORE-05]: cachebudget dirchain HTAB (16 init; bounded by sift_cache_room) */
 static SiftCacheLru memos = SIFT_CACHE_LRU("sift cache directories", RelFileLocator, DirMemo, node, memo_free, &memo_kind);
-
-static uint64
-memo_oldest(void)
-{
-	return sift_cache_lru_oldest(&memos);
-}
-
-static bool
-memo_evict_one(void)
-{
-	return sift_cache_lru_evict(&memos);
-}
-
-static void
-memo_evict_all(void)
-{
-	sift_cache_lru_clear(&memos);
-}
 
 /* Where the arrays of a chain of nsegs entries lie in one allocation: entries, leaves, interior pages, blocks */
 static Size

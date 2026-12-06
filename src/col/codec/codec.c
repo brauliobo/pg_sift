@@ -160,7 +160,7 @@ nd_u32(const CcNode *nd, int64 sub, uint32 *dst)
 				nd_u32(nd->b, 0, codes);
 				if (sift_cck->max32(codes, n) >= nd->d)
 					CC_CORRUPT("dictionary code out of range");
-				sift_colk->gather_u32(dv, codes, n, dst);
+				sift_cck->gather_u32(dv, codes, n, dst);
 				sift_free(dv);
 				sift_free(codes);
 				break;
@@ -201,7 +201,7 @@ nd_i64(const CcNode *nd, int64 *dst)
 				uint32	   *tmp = sift_alloc(sizeof(uint32) * CC_CAP32(n));
 
 				sift_cck->unpack32((const uint32 *) nd->words, nd->W, rows_for(n), 0, tmp);
-				sift_colk->for_i64[SIFT_COLW_32](tmp, n, nd->base, dst);
+				sift_cck->for_i64[SIFT_COLW_32](tmp, n, nd->base, dst);
 				sift_free(tmp);
 				break;
 			}
@@ -235,7 +235,7 @@ nd_i64(const CcNode *nd, int64 *dst)
 				nd_u32(nd->b, 0, codes);
 				if (sift_cck->max32(codes, n) >= nd->d)
 					CC_CORRUPT("dictionary code out of range");
-				sift_colk->for_i64_sel[SIFT_COLW_64](nd->dict, codes, n, 0, dst);
+				sift_cck->for_i64_sel[SIFT_COLW_64](nd->dict, codes, n, 0, dst);
 				sift_free(codes);
 				break;
 			}
@@ -344,7 +344,7 @@ nd_f8(const CcNode *nd, double *dst)
 	else
 	{
 		nd_i64(nd, (int64 *) dst);
-		sift_colk->f8_from_keys((int64 *) dst, n);
+		sift_cck->f8_from_keys((int64 *) dst, n);
 	}
 }
 

@@ -46,12 +46,13 @@ zone_add_float(SiftZone *z, double v)
 }
 
 /* The least and the greatest of the integers of a column over nv values, the same of its floats (a NaN is no bound: it only sets SIFT_ZONE_HAS_NAN, and -0 is 0) and whether they are all integers, and how many values are null */
-static void
-zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
+void
+sift_zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
 {
 	const bool	is_float = col->kind == SIFT_CELL_F8;
 
 	z->flags = SIFT_ZONE_NONE;
+	z->nnull = 0;
 	for (int r = 0; r < nv; r++)
 	{
 		if (col->isnull && col->isnull[r])
@@ -74,8 +75,8 @@ zone_of_values(SiftZone *z, const SiftColIn *col, int nv)
 }
 
 /* The least and the greatest time of each run of SIFT_TSTRIDE_ROWS rows of a granule */
-static void
-put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt)
+void
+sift_part_put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt)
 {
 	for (int from = 0; from < cnt; from += SIFT_TSTRIDE_ROWS)
 	{
@@ -286,15 +287,190 @@ part_compressible_bytes(const SiftRows *rows, uint64 data_bytes)
 	return raw >= data_bytes ? 0 : data_bytes - raw;
 }
 
-/* The bytes the sections that are not the data take in the header page of the part (those the writer is yet to add are small beside them) */
-static uint64
-part_inline_bytes(const SiftSecInput *secs, int nsec)
+/* Every row of the cnt was inserted by one transaction at one command (and none is frozen): a bulk load */
+static bool
+single_xact(const TransactionId *xmin, const CommandId *cmin, int cnt)
 {
-	uint64		bytes = 0;
+	for (int r = 0; r < cnt; r++)
+		if (!TransactionIdIsNormal(xmin[r]) || xmin[r] != xmin[0] || cmin[r] != cmin[0])
+			return false;
+	return true;
+}
 
-	for (int i = 0; i < nsec; i++)
-		bytes += secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS ? 0 : secs[i].len;
-	return bytes;
+void
+sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi)
+{
+	TransactionId lo = InvalidTransactionId,
+				hi = InvalidTransactionId;
+	bool		frozen = true;
+
+	for (int r = 0; r < cnt; r++)
+	{
+		TransactionId x = xmin[r];
+
+		if (TransactionIdIsNormal(x))
+		{
+			frozen = false;
+			lo = TransactionIdIsValid(lo) && TransactionIdPrecedes(lo, x) ? lo : x;
+			hi = TransactionIdIsValid(hi) && TransactionIdFollows(hi, x) ? hi : x;
+		}
+	}
+	gi->all_frozen = frozen;
+	gi->min_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(lo);
+	gi->max_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(hi);
+}
+
+void
+sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols,
+					   const char *rec, SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end,
+					   SiftZone *zones_out, Size zone_stride, const Oid *range_types, int time_col,
+					   uint32 *tstride_off, const TransactionId *xmin, const CommandId *cmin,
+					   const SiftDictEnc *const *dicts, SiftGranuleSummaryState *st)
+{
+	const SiftGranuleHeader *gh = (const SiftGranuleHeader *) rec;
+
+	if (!FullTransactionIdIsValid(st->pmin) || FullTransactionIdPrecedes(gi->min_xid, st->pmin))
+		st->pmin = gi->min_xid;
+	if (!FullTransactionIdIsValid(st->pmax) || FullTransactionIdFollows(gi->max_xid, st->pmax))
+		st->pmax = gi->max_xid;
+	tix->tid_min = gd->tid_min;
+	tix->tid_max = gd->tid_max;
+	tix->blk_bloom = 0;
+	*tid_end = sift_granule_tid_end(rec);
+	for (int r = 0; r < cnt; r++)
+		tix->blk_bloom |= sift_tid_block_bit(gi->tid[r]);
+	for (int c = 0; c < nc; c++)
+	{
+		SiftZone   *z = &zones_out[(Size) c * zone_stride];
+		int			nv = slice_len(gcols, c, cnt);
+		const SiftChunkRef *ref = &gh->chunks[c + 1];
+
+		sift_zone_of_values(z, &gcols[c], nv);
+		if (gcols[c].promo != NULL && gcols[c].promo->kind != SIFT_PROMO_PREFIX_INT &&
+			(ref->enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO)
+			sift_promo_zone(gcols[c].promo, &gcols[c], cnt, z);
+		if (ref->enc & SIFT_ENC_KEY_ALL_ABSENT)
+			z->flags |= SIFT_ZONE_KEY_ALL_ABSENT;
+		if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
+			z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
+		if (gcols[c].key_leaf && (ref->enc & SIFT_ENC_KEY_ANY))
+		{
+			bool		key_exact = true;
+
+			for (int r = 0; gcols[c].tag != NULL && r < nv; r++)
+				if (gcols[c].tag[r] == SIFT_COLTAG_UNSURE)
+				{
+					key_exact = false;
+					break;
+				}
+			if (key_exact)
+				z->flags |= SIFT_ZONE_KEY_EXACT;
+		}
+		if (st->col_stats != NULL)
+			sift_f2_col_stats_granule(st->col_stats, c, &gcols[c], nv, z->nnull, ref, dicts != NULL ? dicts[c] : NULL);
+		if (gcols[c].kind != SIFT_CELL_STR || gcols[c].hint != SIFT_CHINT_UUID)
+			st->comp_bytes += ref->len;
+	}
+	if (range_types != NULL)
+		sift_range_zone_build(st->range_zones, g, cnt, gcols, nc, range_types);
+	*tstride_off = (uint32) (st->tstride->len / sizeof(SiftTimeStride));
+	if (time_col > 0)
+		sift_part_put_strides(st->tstride, &gcols[time_col - 1], cnt);
+	for (int c = 0; c < nc; c++)
+		if (gcols[c].tag != NULL)
+		{
+			SiftVariantExcSummary es = {.granule = g,.col = (uint16) c};
+			int			nv = slice_len(gcols, c, cnt);
+
+			for (int r = 0; r < nv; r++)
+				es.n_entries += gcols[c].tag[r] != 0;
+			if (es.n_entries > 0)
+				sift_part_buf_append(st->excs, &es, sizeof(es));
+		}
+	if (!gi->all_frozen)
+	{
+		st->unfrozen = true;
+		if (single_xact(xmin, cmin, cnt))
+		{
+			gd->flags |= SIFT_GDESC_SINGLE_XACT;
+			gd->single_cmin = cmin[0];
+		}
+		else
+			for (int r = 0; r < cnt; r++)
+			{
+				SiftRowVer	rv = {xmin[r], cmin[r]};
+
+				sift_part_buf_append(st->vers, &rv, sizeof(rv));
+			}
+	}
+}
+
+void
+sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *cols, const SiftCellKind *kinds,
+						const uint16 *sort_cols, const uint8 *sort_flags, int nsort,
+						const SiftColPromo *promos, int npromo, const SiftPartColIdentity *col_ids,
+						int ncol_ids, bool has_defaults, uint32 defaults_stamp)
+{
+	uint16		hdr[2] = {
+		(uint16) nc,
+		(uint16) (nsort | (npromo > 0 ? SIFT_SCHEMA_EXT_PROMO : 0) |
+				  (ncol_ids > 0 ? SIFT_SCHEMA_EXT_ATTNUM : 0) |
+				  (has_defaults ? SIFT_SCHEMA_EXT_DEFAULTS : 0))
+	};
+
+	if (ncol_ids != 0 && ncol_ids != nc)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part names %d column identities for %d columns", ncol_ids, nc)));
+	if (has_defaults && ncol_ids == 0)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part has defaults but no column identities")));
+
+	appendBinaryStringInfo(out, (const char *) hdr, 4);
+	for (int c = 0; c < nc; c++)
+		appendStringInfoChar(out, (char) (kinds != NULL ? kinds[c] : cols[c].kind));
+	while (out->len % 2 != 0)
+		appendStringInfoChar(out, '\0');
+	if (nsort > 0)
+		appendBinaryStringInfo(out, (const char *) sort_cols, nsort * (int) sizeof(uint16));
+	for (int k = 0; k < nsort; k++)
+		appendStringInfoChar(out, sort_flags != NULL ? (char) sort_flags[k] : 0);
+	if (npromo > 0)
+	{
+		uint16		cnt = (uint16) npromo;
+
+		sift_sb_pad8(out);
+		appendBinaryStringInfo(out, (const char *) &cnt, 2);
+		sift_sb_pad8(out);
+		for (int c = 0; c < nc; c++)
+			if (promos[c].kind != SIFT_PROMO_NONE)
+				appendBinaryStringInfo(out, (const char *) &promos[c], sizeof(SiftColPromo));
+	}
+	if (ncol_ids > 0)
+	{
+		sift_sb_pad8(out);
+		appendBinaryStringInfo(out, (const char *) col_ids, ncol_ids * (int) sizeof(SiftPartColIdentity));
+	}
+	if (has_defaults)
+	{
+		uint64		stamp = defaults_stamp;
+
+		sift_sb_pad8(out);
+		appendBinaryStringInfo(out, (const char *) &stamp, sizeof(stamp));
+	}
+}
+
+void
+sift_part_add_tstride_section(SiftSecInput *secs, int *nsec, uint32 ng, uint32 *tstride_off,
+							  const SiftPartBuf *tstride)
+{
+	SiftPartBuf ts = {0};
+	SiftTStrideHeader th = {.ngranules = ng,.total_strides = (uint32) (tstride->len / sizeof(SiftTimeStride))};
+
+	tstride_off[ng] = th.total_strides;
+	sift_part_buf_append(&ts, &th, sizeof(th));
+	sift_part_buf_append(&ts, tstride_off, ((uint64) ng + 1) * sizeof(uint32));
+	sift_part_buf_pad8(&ts);
+	sift_part_buf_append(&ts, tstride->data, tstride->len);
+	/* STOR[STOR-CODEC-08]: raw 16 B granule tstride entries (512 B/granule uncompressed) */
+	sift_part_add_section(secs, nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
 }
 
 /* The columns of the part whose rows are, but for a few, one type that their text spells (an astext leaf), or a prefix and a number (any text, even against a dictionary of the part when the numbers cost less); NULL when there are none */
@@ -318,16 +494,6 @@ part_promos(const SiftRows *rows, SiftDictEnc **dicts, int *npromo)
 		return NULL;
 	}
 	return pm;
-}
-
-/* Every row of the cnt from `from` was inserted by one transaction at one command (and none is frozen): a bulk load */
-static bool
-single_xact(const SiftRows *rows, int from, int cnt)
-{
-	for (int r = 0; r < cnt; r++)
-		if (!TransactionIdIsNormal(rows->xmin[from + r]) || rows->xmin[from + r] != rows->xmin[from] || rows->cmin[from + r] != rows->cmin[from])
-			return false;
-	return true;
 }
 
 /* The rows of a sift_table that has an index are read by address (an index fetch); the rows of a table that has none, and those of an index, never are */
@@ -386,9 +552,6 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	uint32	   *tid_end;
 	SiftZone   *zones;
 	SiftColIn  *gcols = palloc(Max(nc, 1) * sizeof(SiftColIn));
-	FullTransactionId pmin = InvalidFullTransactionId,
-				pmax = InvalidFullTransactionId;
-	bool		unfrozen = false;
 	bool		want_preagg = rows->preagg && level > 0;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
@@ -407,7 +570,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	int64		tmin[SIFT_MANIFEST_TIME_COLS] = {0},
 				tmax[SIFT_MANIFEST_TIME_COLS] = {0};
 	SiftColPromo *promos = NULL;
-	SiftColStatsBuilder *stats;
+	SiftGranuleSummaryState sum = {.pmin = InvalidFullTransactionId,.pmax = InvalidFullTransactionId,
+		.range_zones = &range_zones,.tstride = &tstride,.excs = &excs,.vers = &vers};
 	void	   *marks,
 			   *statsec;
 	char	   *tidhash = NULL;
@@ -455,7 +619,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	}
 	if (want_preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
-	stats = sift_col_stats_begin((uint16) nc);
+	sum.col_stats = sift_col_stats_begin((uint16) nc);
 	granule_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift part granule encode");
 	for (int g = 0; g < ng; g++)
 	{
@@ -464,30 +628,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.f8_codec = f8_codec,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
 			.dicts = (const SiftDictEnc *const *) dicts,.part_fsst = codecs != NULL ? (const SiftFsst *const *) codecs->fsst : NULL,.part_cdict = codecs != NULL ? codecs->cdict : NULL,
 			.framed = rows->ncol_ids > 0 && SIFT_TIER_IS_COLD(tier)};
-		TransactionId lo = InvalidTransactionId,
-					hi = InvalidTransactionId;
-		bool		frozen = true;
 
 		CHECK_FOR_INTERRUPTS();
 		for (int c = 0; c < nc; c++)
-			{
-				gcols[c] = granule_slice(rows, c, from, dicts != NULL ? dicts[c] : NULL);
-				gcols[c].promo = promos != NULL && promos[c].kind != SIFT_PROMO_NONE ? &promos[c] : NULL;
-			}
-		for (int r = 0; r < cnt; r++)
 		{
-			TransactionId x = rows->xmin[from + r];
-
-			if (TransactionIdIsNormal(x))
-			{
-				frozen = false;
-				lo = TransactionIdIsValid(lo) && TransactionIdPrecedes(lo, x) ? lo : x;
-				hi = TransactionIdIsValid(hi) && TransactionIdFollows(hi, x) ? hi : x;
-			}
+			gcols[c] = granule_slice(rows, c, from, dicts != NULL ? dicts[c] : NULL);
+			gcols[c].promo = promos != NULL && promos[c].kind != SIFT_PROMO_NONE ? &promos[c] : NULL;
 		}
-		gi.all_frozen = frozen;
-		gi.min_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(lo);
-		gi.max_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(hi);
+		sift_granule_xid_bounds(rows->xmin + from, cnt, &gi);
 		/* MEM[MEM-COL-12]: codec write scratch ctx (the chunk bodies and candidates of a granule are reset with it) */
 		{
 			MemoryContext old = MemoryContextSwitchTo(granule_cx);
@@ -502,75 +650,11 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, granule.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
 		MemoryContextReset(granule_cx);
 		granule = (SiftPartBuf) {0};
-		if (!FullTransactionIdIsValid(pmin) || FullTransactionIdPrecedes(gi.min_xid, pmin))
-			pmin = gi.min_xid;
-		if (!FullTransactionIdIsValid(pmax) || FullTransactionIdFollows(gi.max_xid, pmax))
-			pmax = gi.max_xid;
-		tix[g].tid_min = dir[g].tid_min;
-		tix[g].tid_max = dir[g].tid_max;
-		tid_end[g] = sift_granule_tid_end(gdata.data + dir[g].data_off);
-		for (int r = 0; r < cnt; r++)
-			tix[g].blk_bloom |= sift_tid_block_bit(rows->tid[from + r]);
-		for (int c = 0; c < nc; c++)
-		{
-			SiftZone   *z = &zones[(Size) c * ng + g];
-			int			nv = slice_len(gcols, c, cnt);
-
-			const SiftChunkRef *ref = &((const SiftGranuleHeader *) (gdata.data + dir[g].data_off))->chunks[c + 1];
-
-			zone_of_values(z, &gcols[c], nv);
-			if (gcols[c].promo != NULL && gcols[c].promo->kind != SIFT_PROMO_PREFIX_INT && (ref->enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO)
-				sift_promo_zone(gcols[c].promo, &gcols[c], cnt, z);
-			if (ref->enc & SIFT_ENC_KEY_ALL_ABSENT)
-				z->flags |= SIFT_ZONE_KEY_ALL_ABSENT;
-			if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
-				z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
-			if (gcols[c].key_leaf && (ref->enc & SIFT_ENC_KEY_ANY))
-			{
-				bool		key_exact = true;
-
-				for (int r = 0; gcols[c].tag != NULL && r < nv; r++)
-					if (gcols[c].tag[r] == SIFT_COLTAG_UNSURE)
-					{
-						key_exact = false;
-						break;
-					}
-				if (key_exact)
-					z->flags |= SIFT_ZONE_KEY_EXACT;
-			}
-			sift_f2_col_stats_granule(stats, c, &gcols[c], nv, z->nnull, ref, dicts != NULL ? dicts[c] : NULL);
-		}
-		if (range_types != NULL)
-			sift_range_zone_build(&range_zones, g, cnt, gcols, nc, range_types);
-		tstride_off[g] = tstride.len / sizeof(SiftTimeStride);
-		if (rows->time_col > 0)
-			put_strides(&tstride, &gcols[rows->time_col - 1], cnt);
-		for (int c = 0; c < nc; c++)
-			if (gcols[c].tag != NULL)
-			{
-				SiftVariantExcSummary es = {.granule = g,.col = c};
-
-				for (int r = 0; r < slice_len(gcols, c, cnt); r++)
-					es.n_entries += gcols[c].tag[r] != 0;
-				if (es.n_entries > 0)
-					sift_part_buf_append(&excs, &es, sizeof(es));
-			}
-		if (!frozen)
-		{
-			unfrozen = true;
-			if (single_xact(rows, from, cnt))
-			{
-				dir[g].flags |= SIFT_GDESC_SINGLE_XACT;
-				dir[g].single_cmin = rows->cmin[from];
-			}
-			else
-				for (int r = 0; r < cnt; r++)
-				{
-					SiftRowVer rv = {rows->xmin[from + r], rows->cmin[from + r]};
-
-					sift_part_buf_append(&vers, &rv, sizeof(rv));
-				}
-		}
+		sift_granule_summarize((uint32) g, cnt, nc, &gi, gcols, gdata.data + dir[g].data_off,
+							   &dir[g], &tix[g], &tid_end[g], &zones[g], (Size) ng,
+							   range_types, rows->time_col, &tstride_off[g],
+							   rows->xmin + from, rows->cmin + from,
+							   (const SiftDictEnc *const *) dicts, &sum);
 	}
 	MemoryContextDelete(granule_cx);
 	if (rows->keys == NULL)
@@ -591,47 +675,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		}
 	}
 
-	{
-		bool		has_defaults = rows->defaults_len > 0;
-		uint16		hdr[2] = {nc, rows->nsort | (npromo > 0 ? SIFT_SCHEMA_EXT_PROMO : 0) | (rows->ncol_ids > 0 ? SIFT_SCHEMA_EXT_ATTNUM : 0) | (has_defaults ? SIFT_SCHEMA_EXT_DEFAULTS : 0)};
-
-		if (rows->ncol_ids != 0 && rows->ncol_ids != nc)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part names %d column identities for %d columns", rows->ncol_ids, nc)));
-		if (has_defaults && rows->ncol_ids == 0)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("sift: a part has defaults but no column identities")));
-
-		appendBinaryStringInfo(&schema, (char *) hdr, 4);
-		for (int c = 0; c < nc; c++)
-			appendStringInfoChar(&schema, (char) rows->cols[c].kind);
-		while (schema.len % 2 != 0)
-			appendStringInfoChar(&schema, '\0');
-		appendBinaryStringInfo(&schema, (char *) rows->sort_cols, rows->nsort * sizeof(uint16));
-		for (int k = 0; k < rows->nsort; k++)
-			appendStringInfoChar(&schema, rows->sort_flags ? (char) rows->sort_flags[k] : 0);
-		if (npromo > 0)
-		{
-			uint16		cnt = npromo;
-
-			sift_sb_pad8(&schema);
-			appendBinaryStringInfo(&schema, (char *) &cnt, 2);
-			sift_sb_pad8(&schema);
-			for (int c = 0; c < nc; c++)
-				if (promos[c].kind != SIFT_PROMO_NONE)
-					appendBinaryStringInfo(&schema, (char *) &promos[c], sizeof(SiftColPromo));
-		}
-		if (rows->ncol_ids > 0)
-		{
-			sift_sb_pad8(&schema);
-			appendBinaryStringInfo(&schema, (const char *) rows->col_ids, rows->ncol_ids * sizeof(SiftPartColIdentity));
-		}
-		if (has_defaults)
-		{
-			uint64		stamp = rows->defaults_stamp;
-
-			sift_sb_pad8(&schema);
-			appendBinaryStringInfo(&schema, (const char *) &stamp, sizeof(stamp));
-		}
-	}
+	sift_part_encode_schema(&schema, nc, rows->cols, NULL, rows->sort_cols, rows->sort_flags, rows->nsort,
+							promos, npromo, rows->col_ids, rows->ncol_ids, rows->defaults_len > 0, rows->defaults_stamp);
 	sift_part_add_section(secs, &nsec, SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, schema.data, schema.len, false);
 	if (rows->defaults_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_SCHEMA_DEFAULTS, 0, rows->defaults, rows->defaults_len, false);
@@ -654,25 +699,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	if (range_zones.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, range_zones.data, range_zones.len, false);
 	if (rows->time_col > 0)
-	{
-		SiftPartBuf ts = {0};
-		SiftTStrideHeader th = {.ngranules = ng,.total_strides = tstride.len / sizeof(SiftTimeStride)};
-
-		tstride_off[ng] = th.total_strides;
-		sift_part_buf_append(&ts, &th, sizeof(th));
-		sift_part_buf_append(&ts, tstride_off, ((Size) (uint32) ng + 1) * sizeof(uint32));
-		sift_part_buf_pad8(&ts);
-		sift_part_buf_append(&ts, tstride.data, tstride.len);
-		/* STOR[STOR-CODEC-08]: raw 16 B granule tstride entries (512 B/granule uncompressed) */
-		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
-	}
+		sift_part_add_tstride_section(secs, &nsec, (uint32) ng, tstride_off, &tstride);
 	if (excs.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, excs.data, excs.len, false);
-	sift_aux_begin(&aux, gdata.len + dictsec.len, part_compressible_bytes(rows, gdata.len + dictsec.len), part_inline_bytes(secs, nsec), (uint32) n, (uint32) ng, (uint32) level);
+	sift_aux_begin(&aux, gdata.len + dictsec.len, part_compressible_bytes(rows, gdata.len + dictsec.len), sift_part_inline_sec_bytes(secs, nsec), (uint32) n, (uint32) ng, (uint32) level);
 	marks = sift_f2_key_marks_build(rows, ng, gstart, &marks_len);
 	if (marks != NULL && !sift_aux_marks(&aux, marks_len))
 		marks = NULL;
-	statsec = sift_f2_col_stats_finish(stats, nc, (SiftDictEnc *const *) dicts, ng, &stats_len);
+	statsec = sift_f2_col_stats_finish(sum.col_stats, nc, (SiftDictEnc *const *) dicts, ng, &stats_len);
 	stats_in = sift_aux_col_stats(&aux, stats_len);
 	{
 		bool		explicit_skip = false;
@@ -723,13 +757,13 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	in.part_gen = part_gen;
 	in.level = level;
 	in.ncols = nc;
-	in.flags = (level == 0 ? SIFT_PART_FLAG_L0_MICRO : 0) | (unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) | (rows->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | rows->part_flags |
+	in.flags = (level == 0 ? SIFT_PART_FLAG_L0_MICRO : 0) | (sum.unfrozen ? SIFT_PART_FLAG_UNFROZEN : SIFT_PART_FLAG_ALL_VISIBLE) | (rows->nsort == 0 ? SIFT_PART_FLAG_UNKEYED : 0) | rows->part_flags |
 		sift_part_zones_time_bounds(zones, ng, ng, 1, rows->time_cols, tmin, tmax);
 	in.nrows = n;
 	in.ngranules = ng;
 	in.granule_rows = sift_f2_granule_rows();
-	in.min_xid = pmin;
-	in.max_xid = pmax;
+	in.min_xid = sum.pmin;
+	in.max_xid = sum.pmax;
 	in.sections = secs;
 	in.nsections = nsec;
 	in.inline_extent_cap = -1;

@@ -9,6 +9,7 @@
 
 #include "access/genam.h"
 #include "access/htup_details.h"
+#include "access/relation.h"
 #include "access/table.h"
 #include "catalog/pg_type_d.h"
 #include "utils/builtins.h"
@@ -464,13 +465,10 @@ sift_agg_proj_plan_agg(Oid relid, bool is_table, const SiftAggSpec *spec, SiftPr
 	snap = ActiveSnapshotSet() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	if (snap == NULL)
 		return false;
-	rel = is_table ? table_open(relid, AccessShareLock) : index_open(relid, AccessShareLock);
+	rel = relation_open(relid, AccessShareLock);
 	if (!sift_proj_relation_has(rel))
 	{
-		if (is_table)
-			table_close(rel, AccessShareLock);
-		else
-			index_close(rel, AccessShareLock);
+		relation_close(rel, AccessShareLock);
 		return false;
 	}
 	if (!is_table)
@@ -496,9 +494,6 @@ sift_agg_proj_plan_agg(Oid relid, bool is_table, const SiftAggSpec *spec, SiftPr
 	MemoryContextDelete(pcx);
 	if (heap != NULL)
 		table_close(heap, AccessShareLock);
-	if (is_table)
-		table_close(rel, AccessShareLock);
-	else
-		index_close(rel, AccessShareLock);
+	relation_close(rel, AccessShareLock);
 	return matched;
 }

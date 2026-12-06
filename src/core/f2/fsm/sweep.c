@@ -625,13 +625,13 @@ static MemoryContext swept_context;
 static uint64 swept_tick;
 
 static uint64
-swept_oldest(void)
+swept_oldest(void *ctx pg_attribute_unused())
 {
 	return swept_clean != NULL ? swept_tick : PG_UINT64_MAX;
 }
 
 static bool
-swept_evict(void)
+swept_evict(void *ctx pg_attribute_unused())
 {
 	if (swept_clean == NULL)
 		return false;
@@ -640,13 +640,7 @@ swept_evict(void)
 	return true;
 }
 
-static void
-swept_clear(void)
-{
-	(void) swept_evict();
-}
-
-static const SiftCacheKind swept_kind = {"clean_orphan_sweeps", swept_oldest, swept_evict, swept_clear};
+static const SiftCacheKind swept_kind = {"clean_orphan_sweeps", swept_oldest, swept_evict, NULL};
 
 static bool
 swept_clean_here(Relation rel)
@@ -678,7 +672,7 @@ remember_swept_clean(Relation rel)
 	hash_search(swept_clean, &rel->rd_locator, HASH_ENTER, NULL);
 	swept_tick = sift_cache_tick();
 	if (!sift_cache_commit())
-		swept_clear();
+		(void) swept_evict(NULL);
 }
 
 /*

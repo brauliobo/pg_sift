@@ -131,9 +131,9 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 {
 	const bool	is_table = index == NULL;
 	AggArms		a = {.cohort = cohort};
-	SiftF2Store *store = is_table ? sift_f2_store_open(heap) : NULL;
-	const SiftColSchema *schema = is_table ? store->schema : sift_col_rel(index)->schema;
-	const int  *first = is_table ? store->att_first : sift_col_rel(index)->first;
+	SiftF2Store *store = sift_f2_store_open(is_table ? heap : index);
+	const SiftColSchema *schema = store->schema;
+	const int  *first = store->att_first;
 	IndexScanDesc scan;
 	int		   *leaves;
 	int			nleaves = 0;

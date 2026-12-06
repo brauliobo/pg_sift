@@ -57,16 +57,17 @@ sift_pin_cache_victim(const SiftPinCache *c)
 }
 
 uint64
-sift_pin_cache_oldest(const SiftPinCache *c)
+sift_pin_cache_oldest(void *ctx)
 {
-	const SiftCacheSlot *s = sift_pin_cache_victim(c);
+	const SiftCacheSlot *s = sift_pin_cache_victim(ctx);
 
 	return s != NULL ? s->used : UINT64_MAX;
 }
 
 bool
-sift_pin_cache_evict_one(const SiftPinCache *c)
+sift_pin_cache_evict_one(void *ctx)
 {
+	const SiftPinCache *c = ctx;
 	SiftCacheSlot *s = sift_pin_cache_victim(c);
 
 	if (s != NULL)
@@ -75,8 +76,10 @@ sift_pin_cache_evict_one(const SiftPinCache *c)
 }
 
 void
-sift_pin_cache_drop_all(const SiftPinCache *c)
+sift_pin_cache_drop_all(void *ctx)
 {
+	const SiftPinCache *c = ctx;
+
 	for (int i = 0; i < c->n; i++)
 		sift_pin_cache_drop(c, sift_pin_cache_at(c, i));
 }
@@ -94,8 +97,9 @@ sift_pin_cache_drop_if(const SiftPinCache *c, bool (*hit) (const SiftCacheSlot *
 }
 
 Size
-sift_pin_cache_bytes(const SiftPinCache *c)
+sift_pin_cache_bytes(void *ctx)
 {
+	const SiftPinCache *c = ctx;
 	Size		bytes = 0;
 
 	for (int i = 0; i < c->n; i++)

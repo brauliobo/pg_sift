@@ -45,11 +45,13 @@ extern void sift_pin_cache_drop(const SiftPinCache *c, SiftCacheSlot *s);
 
 /* the least recently used entry nobody pins, NULL when there is none */
 extern SiftCacheSlot *sift_pin_cache_victim(const SiftPinCache *c);
-extern uint64 sift_pin_cache_oldest(const SiftPinCache *c);
-extern bool sift_pin_cache_evict_one(const SiftPinCache *c);
-extern void sift_pin_cache_drop_all(const SiftPinCache *c);
+extern uint64 sift_pin_cache_oldest(void *ctx);
+extern bool sift_pin_cache_evict_one(void *ctx);
+extern void sift_pin_cache_drop_all(void *ctx);
 extern void sift_pin_cache_drop_if(const SiftPinCache *c, bool (*hit) (const SiftCacheSlot *s, const void *arg), const void *arg);
-extern Size sift_pin_cache_bytes(const SiftPinCache *c);
+extern Size sift_pin_cache_bytes(void *ctx);
+
+#define SIFT_PIN_CACHE_KIND(kind_name, pool_ptr, counts_ptr) {(kind_name), sift_pin_cache_oldest, sift_pin_cache_evict_one, sift_pin_cache_drop_all, (counts_ptr), sift_pin_cache_bytes, (pool_ptr)}
 
 /* a vacant entry, the oldest one nobody pins dropped when every entry is in use; NULL when all are pinned */
 extern SiftCacheSlot *sift_pin_cache_claim(const SiftPinCache *c);

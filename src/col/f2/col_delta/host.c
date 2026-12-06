@@ -14,6 +14,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/col_delta/host.h"
 #include "col/f2/store/store.h"
+#include "col/pg.h"
 
 static uint16
 filter_granule_vis(void *vis_ctx, const SiftTidIndexEntry *tidx, const uint64 *tids, uint16 nrows, uint64 *sel_mask)
@@ -102,11 +103,29 @@ load_options(Relation rel, SiftF2Store *s, MemoryContext cx)
 	s->spec.parent = s->has_groups ? s->parent : NULL;
 }
 
+static void
+col_reset_shred_keys(Relation rel, const SiftF2Store *store pg_attribute_unused())
+{
+	sift_col_shred_reset_keys(sift_col_rel(rel)->shred);
+}
+
+static int
+col_key_leaf(const SiftF2Store *s, int attno, const char *key, int len)
+{
+	for (int c = 0; c < s->ncols; c++)
+		if (s->key_leaf[c] && s->key_attno[c] == attno && s->key_len[c] == len && memcmp(s->key_name[c], key, len) == 0)
+			return c;
+	return -1;
+}
+
 const SiftF2HostOps sift_col_host_ops = {
 	.host_kind = SIFT_F2_HOST_INDEX,
 	.am_kind = SIFT_AM_COL,
 	.base_compat_flags = 0,
+	.hot_tier = true,
 	.filter_granule_vis = filter_granule_vis,
 	.needs_heap_vet = needs_heap_vet,
 	.load_options = load_options,
+	.reset_shred_keys = col_reset_shred_keys,
+	.key_leaf = col_key_leaf,
 };

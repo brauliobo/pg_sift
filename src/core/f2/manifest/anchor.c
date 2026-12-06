@@ -19,15 +19,9 @@ typedef struct AnchorMemo
 	SiftColDeltaAnchor anchor;
 } AnchorMemo;
 
-static uint64 anchor_oldest(void);
-static const SiftCacheKind anchor_kind = {"manifest_anchor", anchor_oldest, sift_mf_anchor_evict, sift_manifest_anchor_forget};
+static SiftCacheLru anchors;
+static const SiftCacheKind anchor_kind = SIFT_CACHE_LRU_KIND("manifest_anchor", &anchors);
 static SiftCacheLru anchors = SIFT_CACHE_LRU("sift cache manifest anchors", AnchorKey, AnchorMemo, node, NULL, &anchor_kind);
-
-static uint64
-anchor_oldest(void)
-{
-	return sift_cache_lru_oldest(&anchors);
-}
 
 bool
 sift_mf_anchor_evict(void)

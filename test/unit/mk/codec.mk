@@ -2,8 +2,7 @@
 CODEC_SRC = col/codec/codec.c col/codec/filter.c col/codec/get.c col/codec/policy.c col/codec/write.c col/codec/parse.c col/codec/blob.c \
             col/codec/cold.c col/codec/kern.c col/codec/avx2.c col/codec/avx512.c col/codec/neon.c col/compress.c col/fsst.c col/codec/a.c \
             bm25/kernels/kernels.c bm25/kernels/avx2.c bm25/kernels/avx512.c bm25/kernels/neon.c bm25/analyze/analyze.c bm25/analyze/config.c \
-            bm25/analyze/stem.c col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c bm25/bitmap/scalar.c \
-            bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
+            bm25/analyze/stem.c bm25/bitmap/scalar.c
 CPU       = $(B)/cpushim.o
 
 TESTS += col/codec/chunk col/codec/decoders
@@ -25,7 +24,9 @@ FX_col/codec/simd   = $(CPU)
 
 ENC_SRC = col/f1/enc/enc.c col/f1/chunk.c col/f1/unit.c col/f1/ver.c col/f1/ctest.c col/f1/unit_find.c col/schema.c \
           $(wildcard $(SRC)/col/f1/batch/*.c $(SRC)/col/f1/dict/*.c)
-ENC_LIB = $(LIB_col/codec/basic) $(patsubst $(SRC)/%,%,$(ENC_SRC))
+ENC_LIB = $(LIB_col/codec/basic) $(patsubst $(SRC)/%,%,$(ENC_SRC)) \
+          col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c \
+          bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
 ENC_TEST = $(B)/col/codec/enc/gen.o
 
 TESTS += col/codec/enc/roundtrip col/codec/enc/sizes

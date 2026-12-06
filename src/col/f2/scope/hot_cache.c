@@ -96,11 +96,11 @@ static SlabSlot slab_slots[HOT_SLAB_SLOTS];
 static LiveCubeSlot live_slots[HOT_LIVE_SLOTS];
 static bool hot_registered = false;
 static SiftCacheCounts hot_counts;
-static const SiftPinCache exact_cache = SIFT_PIN_CACHE(exact_slots, NULL);
-static const SiftPinCache dv_cache = SIFT_PIN_CACHE(dv_slots, NULL);
-static const SiftPinCache slab_cache = SIFT_PIN_CACHE(slab_slots, NULL);
-static const SiftPinCache live_cache = SIFT_PIN_CACHE(live_slots, NULL);
-static const SiftPinCache *const pools[] = {&exact_cache, &dv_cache, &slab_cache, &live_cache};
+static SiftPinCache exact_cache = SIFT_PIN_CACHE(exact_slots, NULL);
+static SiftPinCache dv_cache = SIFT_PIN_CACHE(dv_slots, NULL);
+static SiftPinCache slab_cache = SIFT_PIN_CACHE(slab_slots, NULL);
+static SiftPinCache live_cache = SIFT_PIN_CACHE(live_slots, NULL);
+static SiftPinCache *const pools[] = {&exact_cache, &dv_cache, &slab_cache, &live_cache};
 
 static void
 sub_ensure_init(void)
@@ -242,7 +242,7 @@ hot_victim(const SiftPinCache **pool, uint64 *oldest)
 }
 
 static uint64
-hot_oldest(void)
+hot_oldest(void *ctx pg_attribute_unused())
 {
 	const SiftPinCache *pool;
 	uint64		oldest;
@@ -252,7 +252,7 @@ hot_oldest(void)
 }
 
 static bool
-hot_evict_one(void)
+hot_evict_one(void *ctx pg_attribute_unused())
 {
 	const SiftPinCache *pool;
 	uint64		oldest;
@@ -268,7 +268,7 @@ hot_evict_one(void)
 }
 
 static void
-hot_evict_all(void)
+hot_evict_all(void *ctx pg_attribute_unused())
 {
 	while (sub_lru_tail != HOT_SUB_NONE)
 		sub_drop(sub_lru_tail);
@@ -298,7 +298,7 @@ hot_invalidate(uint32 hashvalue)
 }
 
 static Size
-hot_bytes(void)
+hot_bytes(void *ctx pg_attribute_unused())
 {
 	Size		bytes = 0;
 

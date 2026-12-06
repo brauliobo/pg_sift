@@ -19,6 +19,100 @@ extern void sift_cc_unpack32_neon(const uint32 *src, uint32 W, uint32 rows, uint
 extern void sift_cc_unpack_range32_neon(const uint32 *src, uint32 W, uint32 rows, uint32 lo, uint32 span, uint64 *bits);
 extern void sift_cc_alp_keys_f4_neon(int64 *dst, const uint32 *u, uint32 n, int64 dbase, float div);
 extern void sift_cc_rle_expand32_neon(const uint32 *vals, const uint32 *lens, uint32 nruns, uint32 *dst);
+extern void sift_cc_range_u8_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u16_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u32_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u64_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_for_i64_u8_neon(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u16_neon(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u32_neon(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u64_neon(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
+extern void sift_cc_f8_from_keys_neon(int64 *a, uint32 n);
+#endif
+
+#if defined(__clang__)
+#define SIFT_CC_UNROLL(n)	_Pragma("clang loop unroll(full)")
+#else
+#define SIFT_CC_UNROLL(n)	SIFT_CC_PRAGMA(GCC unroll n)
+#define SIFT_CC_PRAGMA(x)	_Pragma(#x)
+#endif
+
+#define SIFT_CC_BIT_WORDS(n) (((uint32) (n) + 63) / 64)
+
+static inline uint64
+sift_cc_bit_tail(uint32 n, uint32 w)
+{
+	uint32		r = n - w * 64;
+
+	return r >= 64 ? ~UINT64CONST(0) : (UINT64CONST(1) << r) - 1;
+}
+
+static inline void
+sift_cc_zero_pad(uint64 *bits, uint32 from, uint32 n)
+{
+	for (uint64 w = from; w < SIFT_COL_NWORDS(n); w++)
+		bits[w] = 0;
+}
+
+#define SIFT_CC_WORDS_OF(T, a, n, bits, word, ...) \
+	do { \
+		const T    *p_ = (a); \
+		uint32		i_ = 0; \
+		for (; i_ + 64 <= (n); i_ += 64) \
+			(bits)[i_ / 64] = word(p_ + i_, __VA_ARGS__); \
+		if (i_ < (n)) \
+		{ \
+			T			tmp_[64]; \
+			uint32		r_ = (n) - i_; \
+			memcpy(tmp_, p_ + i_, r_ * sizeof(T)); \
+			memset(tmp_ + r_, 0, (64 - r_) * sizeof(T)); \
+			(bits)[i_ / 64] = word(tmp_, __VA_ARGS__) & sift_cc_bit_tail(n, i_ / 64); \
+		} \
+	} while (0)
+
+#define SIFT_CC_BITS_OF(T, a, n, bits, word, ...) \
+	do { \
+		SIFT_CC_WORDS_OF(T, a, n, bits, word, __VA_ARGS__); \
+		sift_cc_zero_pad(bits, SIFT_CC_BIT_WORDS(n), n); \
+	} while (0)
+
+extern void sift_cc_range_u8_scalar(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u16_scalar(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u32_scalar(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u64_scalar(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_for_i64_u8_scalar(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u16_scalar(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u32_scalar(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u64_scalar(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u8_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u16_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u32_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u64_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_gather_u32_scalar(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
+extern void sift_cc_f8_from_keys_scalar(int64 *a, uint32 n);
+#if defined(__x86_64__)
+extern void sift_cc_range_u8_avx2(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u16_avx2(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u32_avx2(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u64_avx2(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_for_i64_u8_avx2(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u16_avx2(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u32_avx2(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u64_avx2(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_sel_u64_avx2(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_gather_u32_avx2(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
+extern void sift_cc_f8_from_keys_avx2(int64 *a, uint32 n);
+extern void sift_cc_range_u8_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u16_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u32_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_range_u64_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+extern void sift_cc_for_i64_u8_avx512(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u16_avx512(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u32_avx512(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_for_i64_u64_avx512(const void *a, uint32 n, int64 base, int64 *dst);
+extern void sift_cc_gather_u32_avx512(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
+extern void sift_cc_f8_from_keys_avx512(int64 *a, uint32 n);
 #endif
 
 /* Rows of 32 values for n values */

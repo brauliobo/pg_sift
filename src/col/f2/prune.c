@@ -542,14 +542,20 @@ sift_f2_part_meets_time(const SiftPartDesc *d, const SiftF2TimeWin *w)
 	return true;
 }
 
-int64
-sift_f2_hot_cut(const SiftF2Rel *f)
+static int64
+time_hot_cut(int64 time_unit)
 {
 	TimestampTz now = GetCurrentTimestamp();
 
-	if (f->time_unit[0] == 0)
+	if (time_unit == 0)
 		return PG_INT64_MIN;
-	return (now / USECS_PER_DAY - SIFT_HOT_WINDOW_DAYS) * USECS_PER_DAY / f->time_unit[0];
+	return (now / USECS_PER_DAY - SIFT_HOT_WINDOW_DAYS) * USECS_PER_DAY / time_unit;
+}
+
+int64
+sift_f2_hot_cut(const SiftF2Rel *f)
+{
+	return time_hot_cut(f->time_unit[0]);
 }
 
 SiftCompactCut
@@ -568,10 +574,12 @@ sift_f2_rel_cut(const SiftF2Rel *f)
 SiftCompactCut
 sift_f2_store_cut(const SiftF2Store *s)
 {
+	const bool	hot = s->host != NULL && s->host->hot_tier;
+
 	return (SiftCompactCut) {
 		.slot = 0,
-		.at = PG_INT64_MIN,
-		.tier = false,
+		.at = hot ? time_hot_cut(s->time_unit[0]) : PG_INT64_MIN,
+		.tier = hot,
 		.epoch_kind = s->time_unit[0] != 0 ? s->epoch_kind : SIFT_EPOCH_NONE,
 		.epoch_mult = Max(s->epoch_mult, 1),
 		.time_unit = s->time_unit[0]

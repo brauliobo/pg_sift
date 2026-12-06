@@ -74,8 +74,9 @@ memo_link_newest(MemoEnt *e)
 }
 
 static uint64
-memo_oldest(void)
+memo_oldest(void *ctx)
 {
+	(void) ctx;
 	return memo_lru ? memo_lru->used : UINT64_MAX;
 }
 
@@ -88,22 +89,16 @@ memo_drop(MemoEnt *e)
 }
 
 static bool
-memo_evict_one(void)
+memo_evict_one(void *ctx)
 {
+	(void) ctx;
 	if (memo_lru == NULL)
 		return false;
 	memo_drop(memo_lru);
 	return true;
 }
 
-static void
-memo_evict_all(void)
-{
-	while (memo_evict_one())
-		;
-}
-
-static const SiftCacheKind memo_kind = {"bm25_wide_memo", memo_oldest, memo_evict_one, memo_evict_all};
+static const SiftCacheKind memo_kind = {"bm25_wide_memo", memo_oldest, memo_evict_one, NULL};
 
 static bool
 memo_eligible(const SiftPlan *p, const EvalLeaf *l)

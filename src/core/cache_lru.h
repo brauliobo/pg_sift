@@ -21,6 +21,7 @@ typedef struct SiftCacheLruNode
 typedef struct SiftCacheLru
 {
 	const char *name;			/* the context, "sift cache ..." */
+	const char *htab_name;		/* hash table context name; NULL reuses name */
 	Size		keysize;
 	Size		entrysize;
 	Size		node_off;		/* where the SiftCacheLruNode of an entry is */
@@ -31,7 +32,9 @@ typedef struct SiftCacheLru
 	dlist_head	lru;			/* least recently used first */
 } SiftCacheLru;
 
-#define SIFT_CACHE_LRU(name, key_t, entry_t, node, drop, kind) {(name), sizeof(key_t), sizeof(entry_t), offsetof(entry_t, node), (drop), (kind)}
+#define SIFT_CACHE_LRU(cname, key_t, entry_t, cnode, cdrop, ckind) \
+	{.name = (cname), .keysize = sizeof(key_t), .entrysize = sizeof(entry_t), \
+	 .node_off = offsetof(entry_t, cnode), .drop = (cdrop), .kind = (ckind)}
 
 /* The entry of key, NULL when there is none; sift_cache_lru_touch marks it used */
 extern void *sift_cache_lru_find(SiftCacheLru *c, const void *key);
@@ -45,8 +48,10 @@ extern void *sift_cache_lru_enter(SiftCacheLru *c, const void *key);
 extern void sift_cache_lru_remove(SiftCacheLru *c, void *entry);
 
 /* What the budget asks of the cache (SiftCacheKind) */
-extern uint64 sift_cache_lru_oldest(SiftCacheLru *c);
-extern bool sift_cache_lru_evict(SiftCacheLru *c);
-extern void sift_cache_lru_clear(SiftCacheLru *c);
+extern uint64 sift_cache_lru_oldest(void *ctx);
+extern bool sift_cache_lru_evict(void *ctx);
+extern void sift_cache_lru_clear(void *ctx);
+
+#define SIFT_CACHE_LRU_KIND(kind_name, lru_ptr) {(kind_name), sift_cache_lru_oldest, sift_cache_lru_evict, sift_cache_lru_clear, NULL, NULL, (lru_ptr)}
 
 #endif							/* SIFT_CORE_CACHE_LRU_H */

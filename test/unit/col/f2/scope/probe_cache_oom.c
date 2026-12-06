@@ -349,18 +349,18 @@ check_pins(void)
 
 	sift_f2s_probe_cache_put(&rel, &ix, 1, 2, 40, &snap, vals, lengthof(vals));
 	SIFT_CHECKF(sift_f2s_probe_cache_get(&rel, &ix, 1, 2, 40, &snap, &got, &n, &pin), "a get answers the put to pin");
-	while (probe_cache_evict_one())
+	while (probe_cache_evict_one(NULL))
 		;
 	SIFT_CHECKF(hash_get_num_entries(probe_tab) == 1 && got[2] == 3, "eviction freed a pinned entry");
 	probe_cache_inval((Datum) 0, 0, 0);
 	SIFT_CHECKF(got[2] == 3 && !get(40, &snap, &n, &last), "an invalidated pinned entry still answers, or lost its members");
 	sift_f2s_probe_cache_put(&rel, &ix, 1, 2, 40, &snap, other, lengthof(other));
 	SIFT_CHECKF(got[2] == 3 && n == 3, "a put of the key replaced the members a reader holds");
-	probe_cache_evict_all();
+	probe_cache_evict_all(NULL);
 	SIFT_CHECKF(probe_tab != NULL && hash_get_num_entries(probe_tab) == 1, "dropping the cache freed a pinned entry");
 	sift_pin_cache_unpin(pin);
 	SIFT_CHECKF(hash_get_num_entries(probe_tab) == 0 && orphans() == 0, "the last unpin leaves %ld entries and %d orphans", hash_get_num_entries(probe_tab), orphans());
-	probe_cache_evict_all();
+	probe_cache_evict_all(NULL);
 }
 
 int
@@ -391,7 +391,7 @@ main(void)
 	check_recovery();
 	check_kinds();
 	check_pins();
-	probe_cache_evict_all();
+	probe_cache_evict_all(NULL);
 	SIFT_CHECKF(contexts == 0, "evicting all leaves %d contexts", contexts);
 	return sift_check_summary();
 }

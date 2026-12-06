@@ -114,26 +114,21 @@ corrupt_cube(SiftColSegment *seg, uint32 u)
 static const uint8 *
 x_cube(SiftColSegment *seg, uint32 u, int *leaf, uint32 *len)
 {
-	uint32		n,
-				i = 0;
+	uint32		n;
 	const uint8 *b;
 	uint64		v = 0;
-	int			shift = 0;
+	const uint8 *next;
 
 	if (seg->entry.format < SIFT_COL_FORMAT_EXCEPT || (b = sift_cseg_xcube(seg, u, &n)) == NULL)
 		return NULL;
-	do
-	{
-		if (i >= n || shift > 28)
-			corrupt_cube(seg, u);
-		v |= (uint64) (b[i] & 0x7f) << shift;
-		shift += 7;
-	} while (b[i++] & 0x80);
+	next = sift_get_varint_upto(b, b + n, &v, 35);
+	if (next == NULL)
+		corrupt_cube(seg, u);
 	if (v >= (uint64) seg->schema->ncols)
 		corrupt_cube(seg, u);
 	*leaf = (int) v;
-	*len = n - i;
-	return b + i;
+	*len = n - (uint32) (next - b);
+	return next;
 }
 
 bool

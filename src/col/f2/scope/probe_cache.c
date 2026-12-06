@@ -101,7 +101,7 @@ probe_oldest_slot(void)
 }
 
 static uint64
-probe_cache_oldest(void)
+probe_cache_oldest(void *ctx pg_attribute_unused())
 {
 	ProbeEnt   *e = probe_oldest_slot();
 
@@ -109,7 +109,7 @@ probe_cache_oldest(void)
 }
 
 static bool
-probe_cache_evict_one(void)
+probe_cache_evict_one(void *ctx pg_attribute_unused())
 {
 	ProbeEnt   *e = probe_oldest_slot();
 
@@ -120,7 +120,7 @@ probe_cache_evict_one(void)
 }
 
 static void
-probe_cache_evict_all(void)
+probe_cache_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 
@@ -245,7 +245,7 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	if (probe_tab == NULL)
 		probe_cache_init();
 	if (hash_get_num_entries(probe_tab) >= PROBE_CACHE_SLOTS)
-		(void) probe_cache_evict_one();
+		(void) probe_cache_evict_one(NULL);
 	probe_key(&pk, rel, ix, a_att, b_att, key);
 	e = hash_search(probe_tab, &pk, HASH_ENTER, &found);
 	if (found && e->slot.pins > 0)

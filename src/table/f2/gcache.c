@@ -80,7 +80,7 @@ drop_entry(GEntry *e)
 }
 
 static uint64
-gcache_oldest(void)
+gcache_oldest(void *ctx pg_attribute_unused())
 {
 	GEntry	   *e = victim();
 
@@ -88,7 +88,7 @@ gcache_oldest(void)
 }
 
 static bool
-gcache_evict_one(void)
+gcache_evict_one(void *ctx pg_attribute_unused())
 {
 	GEntry	   *e = victim();
 
@@ -96,13 +96,6 @@ gcache_evict_one(void)
 		return false;
 	drop_entry(e);
 	return true;
-}
-
-static void
-gcache_evict_all(void)
-{
-	while (gcache_evict_one())
-		;
 }
 
 static void
@@ -119,7 +112,7 @@ gcache_invalidate(uint32 hashvalue)
 	}
 }
 
-static const SiftCacheKind gcache_kind = {"table_f2_point_cache", gcache_oldest, gcache_evict_one, gcache_evict_all};
+static const SiftCacheKind gcache_kind = {"table_f2_point_cache", gcache_oldest, gcache_evict_one, NULL};
 
 /* MEM[MEM-TBL-08]: cachebudget f2 table granule cache (no 8 MiB floor; calls sift_cache_commit) */
 static void
@@ -333,7 +326,7 @@ fvictim(void)
 }
 
 static uint64
-fcache_oldest(void)
+fcache_oldest(void *ctx pg_attribute_unused())
 {
 	FEntry	   *e = fvictim();
 
@@ -341,7 +334,7 @@ fcache_oldest(void)
 }
 
 static bool
-fcache_evict_one(void)
+fcache_evict_one(void *ctx pg_attribute_unused())
 {
 	FEntry	   *e = fvictim();
 
@@ -349,13 +342,6 @@ fcache_evict_one(void)
 		return false;
 	fdrop_entry(e);
 	return true;
-}
-
-static void
-fcache_evict_all(void)
-{
-	while (fcache_evict_one())
-		;
 }
 
 static void
@@ -372,7 +358,7 @@ fcache_invalidate(uint32 hashvalue)
 	}
 }
 
-static const SiftCacheKind fcache_kind = {"table_f2_frame_cache", fcache_oldest, fcache_evict_one, fcache_evict_all};
+static const SiftCacheKind fcache_kind = {"table_f2_frame_cache", fcache_oldest, fcache_evict_one, NULL};
 
 static void
 fcache_init(void)
@@ -435,7 +421,7 @@ frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKe
 	{
 		Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
 
-		while (fcache_cached_bytes + made.bytes > limit && fcache_evict_one())
+		while (fcache_cached_bytes + made.bytes > limit && fcache_evict_one(NULL))
 			;
 	}
 	e = hash_search(fcache, key, HASH_ENTER, NULL);
@@ -609,7 +595,7 @@ bvictim(void)
 }
 
 static uint64
-bcache_oldest(void)
+bcache_oldest(void *ctx pg_attribute_unused())
 {
 	BEntry	   *e = bvictim();
 
@@ -617,7 +603,7 @@ bcache_oldest(void)
 }
 
 static bool
-bcache_evict_one(void)
+bcache_evict_one(void *ctx pg_attribute_unused())
 {
 	BEntry	   *e = bvictim();
 
@@ -636,9 +622,9 @@ drop_unkept(void)
 }
 
 static void
-bcache_evict_all(void)
+bcache_evict_all(void *ctx pg_attribute_unused())
 {
-	while (bcache_evict_one())
+	while (bcache_evict_one(NULL))
 		;
 	drop_unkept();
 }

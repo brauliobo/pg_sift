@@ -23,12 +23,23 @@ typedef struct SiftCacheCounts
 typedef struct SiftCacheKind
 {
 	const char *name;
-	uint64		(*oldest) (void);	/* the sift_cache_tick() of its least recently used entry nobody pins; UINT64_MAX when it has none */
-	bool		(*evict_one) (void);	/* drops that entry; false when none could be dropped */
-	void		(*evict_all) (void);	/* drops every entry nobody pins */
+	uint64		(*oldest) (void *ctx);	/* the sift_cache_tick() of its least recently used entry nobody pins; UINT64_MAX when it has none */
+	bool		(*evict_one) (void *ctx);	/* drops that entry; false when none could be dropped */
+	void		(*evict_all) (void *ctx);	/* drops every entry nobody pins; NULL: calls evict_one(ctx) until false */
 	SiftCacheCounts *counts;	/* NULL: the cache does not count its lookups */
-	Size		(*bytes) (void);	/* the bytes its entries hold; NULL: it does not tell */
+	Size		(*bytes) (void *ctx);	/* the bytes its entries hold; NULL: it does not tell */
+	void	   *ctx;
 } SiftCacheKind;
+
+static inline void
+sift_cache_kind_evict_all(const SiftCacheKind *k)
+{
+	if (k->evict_all != NULL)
+		k->evict_all(k->ctx);
+	else
+		while (k->evict_one(k->ctx))
+			;
+}
 
 static inline bool
 sift_cache_counted(SiftCacheCounts *c, bool hit)

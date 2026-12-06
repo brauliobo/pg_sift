@@ -47,36 +47,30 @@
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
 #include "core/sift.h"
+#include "core/u64set.h"
 #include "core/worker.h"
 #include "core/xid_cache.h"
 #include "table/f2/col_delta/col_delta.h"
-
-/* A part of the list found sealable before the partition lock: the same part (its generation and header) is sealed under it */
-typedef struct Sealable
-{
-	uint64		part_gen;
-	BlockNumber header_blk;
-} Sealable;
 
 /*
  * Whether a part of the list may be sealed or have its DV settled, read without the partition lock (which only the partitions that have one take): the parts whose inserters all
  * committed are noted in sealable, which the caller frees
  */
 static bool
-has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc, Sealable **sealable, int *nsealable)
+has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc, SiftVacSealable **sealable, int *nsealable)
 {
 	int			np;
 	SiftPartDesc *parts = sift_manifest_read_parts(rel, e, &np);
 	bool		dv_due = false;
 
-	*sealable = palloc(Max(np, 1) * sizeof(Sealable));
+	*sealable = palloc(Max(np, 1) * sizeof(SiftVacSealable));
 	*nsealable = 0;
 	for (int p = 0; p < np; p++)
 	{
 		SiftPartDesc d = parts[p];
 
 		if (sift_part_try_seal(rel, (uint32) e->part_id, &d, hc))
-			(*sealable)[(*nsealable)++] = (Sealable) {.part_gen = d.part_gen,.header_blk = d.header_blk};
+			(*sealable)[(*nsealable)++] = (SiftVacSealable) {.part_gen = d.part_gen,.header_blk = d.header_blk};
 		else if (!dv_due && d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
 		{
 			(void) sift_dv_refresh_desc(rel, &d);
@@ -88,7 +82,7 @@ has_unsealed(Relation rel, const SiftPartitionEntry *e, SiftXidHorizonCache *hc,
 }
 
 static bool
-noted_sealable(const Sealable *sealable, int n, const SiftPartDesc *d)
+noted_sealable(const SiftVacSealable *sealable, int n, const SiftPartDesc *d)
 {
 	for (int k = 0; k < n; k++)
 		if (sealable[k].part_gen == d->part_gen && sealable[k].header_blk == d->header_blk)
@@ -96,73 +90,97 @@ noted_sealable(const Sealable *sealable, int n, const SiftPartDesc *d)
 	return false;
 }
 
-/* Under the partition lock, settles the due DVs of the partition and seals the parts noted sealable that are still the same */
-static void
-seal_noted(Relation rel, const SiftPartitionEntry *entry, FullTransactionId horizon, const Sealable *sealable, int nsealable)
+/*
+ * Under the partition lock, settles the due DVs of the partition and seals the parts (either checking seal_hc directly, or accepting the parts already verified in prechecked) in one manifest commit.
+ * When !all, only gens[0..ngens) are inspected (an empty selection is a no-op even when gens == NULL).
+ */
+void
+sift_f2_vac_settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand,
+								 bool all, const uint64 *gens, int ngens, bool settle_dv,
+								 FullTransactionId dv_horizon, SiftXidHorizonCache *seal_hc,
+								 const SiftVacSealable *prechecked, int nprechecked)
 {
 	SiftPartitionEntry e;
+	SiftU64Set	want;
 	int			np,
-				nsealed = 0,
+				nupdate = 0,
 				nrelease = 0;
 	SiftPartDesc *parts,
-			   *sealed,
+			   *update,
 			   *expect;
 	SiftExtent *release = NULL;
 
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
-	if (sift_manifest_find_entry(rel, entry->part_id, entry->key_lo, &e))
+	if (!all && ngens == 0)
+		return;
+	LockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
+	if (sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 	{
 		parts = sift_manifest_read_parts(rel, &e, &np);
-		sealed = palloc(Max(np, 1) * sizeof(SiftPartDesc));
-		expect = palloc(Max(np, 1) * sizeof(SiftPartDesc));
+		update = palloc(Max(!all ? ngens : np, 1) * sizeof(SiftPartDesc));
+		expect = palloc(Max(!all ? ngens : np, 1) * sizeof(SiftPartDesc));
+		if (!all)
+		{
+			sift_u64set_init(&want, ngens);
+			for (int i = 0; i < ngens; i++)
+				(void) sift_u64set_add(&want, gens[i]);
+		}
 		for (int p = 0; p < np; p++)
 		{
 			SiftPartDesc d = parts[p];
 			bool		changed = false;
 
-			if (d.dv_blk != InvalidBlockNumber && !(d.flags & SIFT_PART_FLAG_DV_SETTLED))
+			if (!all && !sift_u64set_has(&want, d.part_gen))
+				continue;
+			if (settle_dv && d.dv_blk != InvalidBlockNumber)
 			{
 				SiftPartDesc cur = d;
 
 				(void) sift_dv_refresh_desc(rel, &cur);
-				if (sift_dv_settle_due(&cur, horizon))
+				if (sift_dv_settle_due(&cur, dv_horizon))
 				{
 					d = cur;
-					sift_dv_settle_part(rel, (uint32) e.part_id, &d, horizon, &release, &nrelease);
+					sift_dv_settle_part(rel, (uint32) e.part_id, &d, dv_horizon, &release, &nrelease);
 					changed = true;
 				}
 			}
-			if (sift_part_seal_due(&d, horizon) && noted_sealable(sealable, nsealable, &d))
+			if (seal_hc != NULL)
+			{
+				if (sift_part_try_seal(rel, (uint32) e.part_id, &d, seal_hc))
+					changed = true;
+			}
+			else if (prechecked != NULL && sift_part_seal_due(&d, dv_horizon) && noted_sealable(prechecked, nprechecked, &d))
 			{
 				d.flags |= SIFT_PART_FLAG_ALL_VISIBLE;
 				changed = true;
 			}
 			if (changed)
 			{
-				expect[nsealed] = parts[p];
-				sealed[nsealed++] = d;
+				expect[nupdate] = parts[p];
+				update[nupdate++] = d;
 			}
 		}
-		if (nsealed > 0)
-			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = sealed,.expect_parts = expect,.nupdate = nsealed,.release = release,.nrelease = nrelease});
+		if (nupdate > 0)
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = update,.expect_parts = expect,.nupdate = nupdate,.release = release,.nrelease = nrelease});
+		if (!all)
+			sift_u64set_free(&want);
 		pfree(parts);
-		pfree(sealed);
+		pfree(update);
 		pfree(expect);
 		if (release != NULL)
 			pfree(release);
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 }
 
 static void
 seal_partition(Relation rel, const SiftPartitionEntry *entry, SiftXidHorizonCache *hc)
 {
-	Sealable   *sealable;
+	SiftVacSealable *sealable;
 	int			nsealable;
 
 	sift_vacuum_delay_point();
 	if (has_unsealed(rel, entry, hc, &sealable, &nsealable))
-		seal_noted(rel, entry, hc->horizon, sealable, nsealable);
+		sift_f2_vac_settle_or_seal_parts(rel, entry, true, NULL, 0, true, hc->horizon, NULL, sealable, nsealable);
 	pfree(sealable);
 }
 
@@ -307,13 +325,23 @@ group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *ge
 	return n;
 }
 
-static bool
-run_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, bool join, bool scoped,
-				  FullTransactionId horizon, SiftCompactCut cut, SiftCompactResult *res, bool *progress)
+bool
+sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
+						  const uint64 *gens, int ngens, bool join, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
+						  MemoryContext cx, SiftCompactResult *res, bool *progress)
 {
 	int			bslot = -1;
 	bool		ok = false;
+	MemoryContext tmp = NULL,
+				old = NULL;
 
+	if (cx != NULL)
+		old = MemoryContextSwitchTo(cx);
+	else
+	{
+		tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift vacuum compaction");
+		old = MemoryContextSwitchTo(tmp);
+	}
 	if (scoped && ngens > 0)
 	{
 		SiftPartDesc *old_descs = palloc((Size) ngens * sizeof(SiftPartDesc));
@@ -329,18 +357,32 @@ run_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 	}
 	PG_CATCH();
 	{
-		sift_f2s_bridge_abort(bslot);
+		if (scoped)
+			sift_f2s_bridge_abort(bslot);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
 	if (!ok)
 	{
-		sift_f2s_bridge_abort(bslot);
+		if (scoped)
+			sift_f2s_bridge_abort(bslot);
+		MemoryContextSwitchTo(old);
+		if (tmp != NULL)
+			MemoryContextDelete(tmp);
+		else
+			MemoryContextReset(cx);
 		return false;
 	}
-	sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, res, parts, np);
+	if (scoped)
+		sift_f2s_bridge_finish(bslot, rel, e->part_id, e->key_lo, res, parts, np);
 	if (progress != NULL)
 		*progress |= res->promoted || res->dead_dropped > 0 || res->aborted_dropped > 0 || (res->nparts_out > 0 && res->nparts_out < ngens);
+	MemoryContextSwitchTo(old);
+	if (tmp != NULL)
+	{
+		MemoryContextDelete(tmp);
+		sift_mem_trim_os();
+	}
 	return true;
 }
 
@@ -358,17 +400,13 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 
 	for (int k = 0; k < ngroups; k++)
 	{
-		MemoryContext old = MemoryContextSwitchTo(cx);
-		SiftCompactResult res;
+		SiftCompactResult res = {0};
 		bool		ok;
 
 		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
-		{
-			MemoryContextSwitchTo(old);
 			return SIFT_MSTEP_MORE;
-		}
 		sift_vacuum_delay_point();
-		ok = run_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, scoped, horizon, cut, &res, progress);
+		ok = sift_f2_vac_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, scoped, horizon, cut, cx, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
 		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
@@ -382,7 +420,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				int			nclean = group_clean_l0(rel, fparts, fnp, groups[k].gens, groups[k].n, horizon, clean);
 
 				if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
-					ok = run_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, scoped, horizon, cut, &res, progress);
+					ok = sift_f2_vac_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, scoped, horizon, cut, cx, &res, progress);
 			}
 		}
 		if (!ok && paced != NULL)
@@ -391,7 +429,6 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 			r = e->l0_count >= SIFT_COMPACT_L0_FANOUT ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DEFERRED;
 		*written += res.bytes_out;
 		sift_f2_trace_step(1, res.bytes_out);
-		MemoryContextSwitchTo(old);
 		MemoryContextReset(cx);
 		sift_f2_pace_pay();
 	}

@@ -7,10 +7,34 @@
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/transam.h"
+#include "storage/block.h"
 
 #include "core/maint/sched.h"
 
+struct SiftCompactCut;
+struct SiftCompactResult;
+struct SiftPartDesc;
+struct SiftPartSpec;
 struct SiftPartitionEntry;
+struct SiftXidHorizonCache;
+
+typedef struct SiftVacSealable
+{
+	uint64		part_gen;
+	BlockNumber header_blk;
+} SiftVacSealable;
+
+extern void sift_f2_vac_settle_or_seal_parts(Relation rel, const struct SiftPartitionEntry *cand,
+											 bool all, const uint64 *gens, int ngens, bool settle_dv,
+											 FullTransactionId dv_horizon, struct SiftXidHorizonCache *seal_hc,
+											 const SiftVacSealable *prechecked, int nprechecked);
+
+extern bool sift_f2_vac_compact_group(Relation rel, const struct SiftPartSpec *spec,
+									  const struct SiftPartitionEntry *e, const struct SiftPartDesc *parts, int np,
+									  const uint64 *gens, int ngens, bool join, bool scoped,
+									  FullTransactionId horizon, struct SiftCompactCut cut,
+									  MemoryContext cx, struct SiftCompactResult *res, bool *progress);
 
 /*
  * What a run does. CLEANUP, the cleanup of a vacuum: the stage is written, the matured extents are given back, the slabs that are due become parts and the settled parts are sealed; the rewriting is

@@ -169,6 +169,74 @@ rle_expand32_scalar(const uint32 *vals, const uint32 *lens, uint32 nruns, uint32
 			*dst++ = vals[r];
 }
 
+#define RANGE_SCALAR(name, T) \
+void \
+name(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits) \
+{ \
+	const T    *p = a; \
+	const T		l = (T) lo, \
+				s = (T) span; \
+	for (uint32 w = 0; w < SIFT_CC_BIT_WORDS(n); w++) \
+	{ \
+		uint64		m = 0; \
+		for (uint32 i = w * 64, e = Min(n, i + 64); i < e; i++) \
+			m |= (uint64) ((T) (p[i] - l) <= s) << (i & 63); \
+		bits[w] = m; \
+	} \
+	sift_cc_zero_pad(bits, SIFT_CC_BIT_WORDS(n), n); \
+}
+
+RANGE_SCALAR(sift_cc_range_u8_scalar, uint8)
+RANGE_SCALAR(sift_cc_range_u16_scalar, uint16)
+RANGE_SCALAR(sift_cc_range_u32_scalar, uint32)
+RANGE_SCALAR(sift_cc_range_u64_scalar, uint64)
+
+#define FOR_I64_SCALAR(name, T) \
+void \
+name(const void *a, uint32 n, int64 base, int64 *dst) \
+{ \
+	const T    *p = a; \
+	for (uint32 i = 0; i < n; i++) \
+		dst[i] = (int64) ((uint64) base + (uint64) p[i]); \
+}
+
+FOR_I64_SCALAR(sift_cc_for_i64_u8_scalar, uint8)
+FOR_I64_SCALAR(sift_cc_for_i64_u16_scalar, uint16)
+FOR_I64_SCALAR(sift_cc_for_i64_u32_scalar, uint32)
+FOR_I64_SCALAR(sift_cc_for_i64_u64_scalar, uint64)
+
+#define FOR_SEL_SCALAR(name, T) \
+void \
+name(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst) \
+{ \
+	const T    *p = a; \
+	for (uint32 k = 0; k < n; k++) \
+		dst[k] = (int64) ((uint64) base + (uint64) p[idx[k]]); \
+}
+
+FOR_SEL_SCALAR(sift_cc_for_sel_u8_scalar, uint8)
+FOR_SEL_SCALAR(sift_cc_for_sel_u16_scalar, uint16)
+FOR_SEL_SCALAR(sift_cc_for_sel_u32_scalar, uint32)
+FOR_SEL_SCALAR(sift_cc_for_sel_u64_scalar, uint64)
+
+void
+sift_cc_gather_u32_scalar(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
+{
+	for (uint32 k = 0; k < n; k++)
+		dst[k] = a[idx[k]];
+}
+
+void
+sift_cc_f8_from_keys_scalar(int64 *a, uint32 n)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		uint64		k = (uint64) a[i];
+
+		a[i] = (int64) (k ^ ((uint64) ((int64) k >> 63) >> 1));
+	}
+}
+
 const SiftCcKernels sift_cc_kernels_scalar = {
 	.unpack32 = unpack32_scalar,
 	.unpack_range32 = unpack_range32_scalar,
@@ -182,6 +250,11 @@ const SiftCcKernels sift_cc_kernels_scalar = {
 	.scale64 = scale64_scalar,
 	.alp_f8 = alp_f8_scalar,
 	.alp_f4 = alp_f4_scalar,
+	.range = {sift_cc_range_u8_scalar, sift_cc_range_u16_scalar, sift_cc_range_u32_scalar, sift_cc_range_u64_scalar},
+	.for_i64 = {sift_cc_for_i64_u8_scalar, sift_cc_for_i64_u16_scalar, sift_cc_for_i64_u32_scalar, sift_cc_for_i64_u64_scalar},
+	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_scalar},
+	.gather_u32 = sift_cc_gather_u32_scalar,
+	.f8_from_keys = sift_cc_f8_from_keys_scalar,
 };
 
 #if defined(SIFT_HAVE_NEON)
@@ -198,6 +271,11 @@ const SiftCcKernels sift_cc_kernels_neon = {
 	.scale64 = scale64_scalar,
 	.alp_f8 = alp_f8_scalar,
 	.alp_f4 = alp_f4_scalar,
+	.range = {sift_cc_range_u8_neon, sift_cc_range_u16_neon, sift_cc_range_u32_neon, sift_cc_range_u64_neon},
+	.for_i64 = {sift_cc_for_i64_u8_neon, sift_cc_for_i64_u16_neon, sift_cc_for_i64_u32_neon, sift_cc_for_i64_u64_neon},
+	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_scalar},
+	.gather_u32 = sift_cc_gather_u32_neon,
+	.f8_from_keys = sift_cc_f8_from_keys_neon,
 };
 #endif
 

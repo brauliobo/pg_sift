@@ -180,7 +180,7 @@ gkept_victim(void)
 }
 
 static uint64
-gkept_oldest(void)
+gkept_oldest(void *ctx pg_attribute_unused())
 {
 	GOrdKept   *victim = gkept_victim();
 
@@ -189,7 +189,7 @@ gkept_oldest(void)
 
 /* the least recently used of the unpinned orders and of the rows in groups */
 static bool
-gkept_evict_one(void)
+gkept_evict_one(void *ctx pg_attribute_unused())
 {
 	GOrdKept   *victim = gkept_victim();
 
@@ -202,14 +202,7 @@ gkept_evict_one(void)
 	return true;
 }
 
-static void
-gkept_evict_all(void)
-{
-	while (gkept_evict_one())
-		;
-}
-
-static const SiftCacheKind gkept_kind = {"col_wbuf_orders", gkept_oldest, gkept_evict_one, gkept_evict_all};
+static const SiftCacheKind gkept_kind = {"col_wbuf_orders", gkept_oldest, gkept_evict_one, NULL};
 
 static MemoryContext
 gkept_context(void)

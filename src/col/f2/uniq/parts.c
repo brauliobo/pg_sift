@@ -594,7 +594,7 @@ filter_oldest(void)
 }
 
 static uint64
-filters_oldest(void)
+filters_oldest(void *ctx pg_attribute_unused())
 {
 	FilterEntry *e = filter_oldest();
 
@@ -602,7 +602,7 @@ filters_oldest(void)
 }
 
 static bool
-filters_evict_one(void)
+filters_evict_one(void *ctx pg_attribute_unused())
 {
 	FilterEntry *e = filter_oldest();
 
@@ -612,14 +612,7 @@ filters_evict_one(void)
 	return true;
 }
 
-static void
-filters_evict_all(void)
-{
-	while (filters_evict_one())
-		;
-}
-
-static const SiftCacheKind filters_kind = {"col_f2_uniq_parts", filters_oldest, filters_evict_one, filters_evict_all};
+static const SiftCacheKind filters_kind = {"col_f2_uniq_parts", filters_oldest, filters_evict_one, NULL};
 
 static Filter *
 filter_make(void)

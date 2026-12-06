@@ -25,12 +25,6 @@ typedef enum SiftL0Mode
 	SIFT_L0_MODE_HEAPREF = 1	/* sift_col: 12-byte references to heap tuples */
 } SiftL0Mode;
 
-static inline SiftL0Mode
-sift_l0_mode_of(Relation rel)
-{
-	return rel->rd_rel->relkind == RELKIND_INDEX ? SIFT_L0_MODE_HEAPREF : SIFT_L0_MODE_INLINE;
-}
-
 #define SIFT_L0_HREF_MIDTXN			(UINT16_C(1) << 0)	/* written before the pre-commit of the transaction (a read of the relation, work_mem) */
 #define SIFT_L0_HREF_UPDATE_NEW		(UINT16_C(1) << 1)	/* the new version of a row an UPDATE replaced */
 

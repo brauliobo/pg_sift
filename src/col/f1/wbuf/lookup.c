@@ -73,7 +73,7 @@ leaf_victim(void)
 }
 
 static uint64
-leaf_oldest(void)
+leaf_oldest(void *ctx pg_attribute_unused())
 {
 	WbufLeaf   *lf = leaf_victim();
 
@@ -81,7 +81,7 @@ leaf_oldest(void)
 }
 
 static bool
-leaf_evict_one(void)
+leaf_evict_one(void *ctx pg_attribute_unused())
 {
 	WbufLeaf   *lf = leaf_victim();
 
@@ -91,14 +91,7 @@ leaf_evict_one(void)
 	return true;
 }
 
-static void
-leaf_evict_all(void)
-{
-	while (leaf_evict_one())
-		;
-}
-
-static const SiftCacheKind wbuf_kind = {"col_wbuf_lookup", leaf_oldest, leaf_evict_one, leaf_evict_all};
+static const SiftCacheKind wbuf_kind = {"col_wbuf_lookup", leaf_oldest, leaf_evict_one, NULL};
 
 static uint64
 leaf_hash(bool str, const SiftColValue *v)

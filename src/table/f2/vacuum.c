@@ -49,6 +49,7 @@
 #include "col/f2/proj/proj.h"
 #include "col/f2/scope/scope.h"
 #include "col/f2/tier/host.h"
+#include "col/f2/vacuum/run.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
 
@@ -281,71 +282,6 @@ collect_part(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *e, const 
 
 /* ---- freezing ---- */
 
-/*
- * Settles the deletion vectors of the parts of one partition that are due, or seals them, from the descriptors the manifest holds under the partition lock (a descriptor read before the lock may
- * name blocks that a delete released since): the lock is taken, the entry and the parts read, and the partition committed once for all of them.
- */
-static void
-settle_or_seal_parts(Relation rel, const SiftPartitionEntry *cand, const uint64 *gens, int ngens, bool all, FullTransactionId oldest_fx, SiftXidHorizonCache *seal_hc)
-{
-	SiftPartitionEntry e;
-	SiftU64Set	want;
-	SiftPartDesc *parts,
-			   *update,
-			   *expect;
-	SiftExtent *release = NULL;
-	int			np,
-				nupdate = 0,
-				nrelease = 0;
-
-	if (!all && ngens == 0)
-		return;
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
-	if (sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
-	{
-		parts = sift_manifest_read_parts(rel, &e, &np);
-		update = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
-		expect = palloc(sizeof(SiftPartDesc) * Max(!all ? ngens : np, 1));
-		if (!all)
-		{
-			sift_u64set_init(&want, ngens);
-			for (int i = 0; i < ngens; i++)
-				(void) sift_u64set_add(&want, gens[i]);
-		}
-		for (int i = 0; i < np; i++)
-		{
-			if (!all && !sift_u64set_has(&want, parts[i].part_gen))
-				continue;
-			SiftPartDesc current = parts[i];
-
-			if (!all)
-				sift_dv_refresh_desc(rel, &current);
-			if (!all && sift_dv_settle_due(&current, oldest_fx))
-			{
-				update[nupdate] = current;
-				sift_dv_settle_part(rel, (uint32) e.part_id, &update[nupdate], oldest_fx, &release, &nrelease);
-			}
-			else
-			{
-				update[nupdate] = parts[i];
-				if (!sift_part_try_seal(rel, (uint32) e.part_id, &update[nupdate], seal_hc))
-					continue;
-			}
-			expect[nupdate++] = parts[i];
-		}
-		if (nupdate > 0)
-			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = e.part_id,.key_lo = e.key_lo,.update_parts = update,.expect_parts = expect,.nupdate = nupdate,.release = release,.nrelease = nrelease});
-		if (!all)
-			sift_u64set_free(&want);
-		pfree(parts);
-		pfree(update);
-		pfree(expect);
-		if (release != NULL)
-			pfree(release);
-	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(cand->part_id), ExclusiveLock);
-}
-
 static bool
 needs_compaction(const SiftPartDesc *d, FullTransactionId target, int dead_pct)
 {
@@ -431,14 +367,9 @@ by_age(const void *a, const void *b)
 static uint64
 compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const uint64 *gens, int ngens, bool join, FullTransactionId oldest_fx)
 {
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum compaction");
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	SiftCompactResult res;
+	SiftCompactResult res = {0};
 
-	(void) (join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, gens, ngens, &store->spec, sift_f2_store_cut(store), oldest_fx, &res);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
-	sift_mem_trim_os();
+	(void) sift_f2_vac_compact_group(rel, &store->spec, e, NULL, 0, gens, ngens, join, false, oldest_fx, sift_f2_store_cut(store), NULL, &res, NULL);
 	return res.bytes_out;
 }
 
@@ -543,7 +474,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 			settle[nsettle++] = parts[i].part_gen;
 		}
 	}
-	settle_or_seal_parts(rel, &e, settle, nsettle, false, oldest_fx, &seal_hc);
+	sift_f2_vac_settle_or_seal_parts(rel, &e, false, settle, nsettle, true, oldest_fx, &seal_hc, NULL, 0);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 	{
 		gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
@@ -553,7 +484,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 		compact_chunks(rel, store, &e, parts, np, gens, ngens, oldest_fx, rewrite_left);
 	compact_planned(rel, store, &e, parts, np, oldest_fx, rewrite_left);
 	if (*rewrite_left < before_left)
-		settle_or_seal_parts(rel, &e, NULL, 0, true, oldest_fx, &seal_hc);
+		sift_f2_vac_settle_or_seal_parts(rel, &e, true, NULL, 0, false, oldest_fx, &seal_hc, NULL, 0);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
 		(void) sift_col_delta_gc(rel, e.part_id, e.key_lo, oldest_fx);
 }

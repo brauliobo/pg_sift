@@ -7,6 +7,17 @@
 
 #include <stdint.h>
 
+/* Bytes sift_put_varint writes for x */
+static inline uint32_t
+sift_varint_len(uint64_t x)
+{
+	uint32_t	n = 1;
+
+	for (; x >= 0x80; x >>= 7)
+		n++;
+	return n;
+}
+
 /* Writes x at p (at most 10 bytes); returns the end */
 static inline uint8_t *
 sift_put_varint(uint8_t *p, uint64_t x)

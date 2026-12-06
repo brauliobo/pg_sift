@@ -104,18 +104,20 @@ ent_victim(void)
 }
 
 static uint64
-ent_oldest(void)
+ent_oldest(void *ctx)
 {
 	CacheEnt   *e = ent_victim();
 
+	(void) ctx;
 	return e ? e->used : UINT64_MAX;
 }
 
 static bool
-ent_evict_one(void)
+ent_evict_one(void *ctx)
 {
 	CacheEnt   *e = ent_victim();
 
+	(void) ctx;
 	if (e == NULL)
 		return false;
 	ent_drop(e);
@@ -123,14 +125,7 @@ ent_evict_one(void)
 	return true;
 }
 
-static void
-ent_evict_all(void)
-{
-	while (ent_evict_one())
-		;
-}
-
-static const SiftCacheKind seg_kind = {"bm25_segcache", ent_oldest, ent_evict_one, ent_evict_all};
+static const SiftCacheKind seg_kind = {"bm25_segcache", ent_oldest, ent_evict_one, NULL};
 
 /* A new entry nobody pins yet, or NULL when the cache has no room or no memory for it: the reader then makes the bytes in its own memory */
 static CacheEnt *

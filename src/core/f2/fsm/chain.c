@@ -420,13 +420,13 @@ static MemoryContext chain_memo_context;
 static uint64 chain_memo_tick;
 
 static uint64
-memo_oldest(void)
+memo_oldest(void *ctx pg_attribute_unused())
 {
 	return chain_memos != NULL ? chain_memo_tick : PG_UINT64_MAX;
 }
 
 static bool
-memo_evict(void)
+memo_evict(void *ctx pg_attribute_unused())
 {
 	if (chain_memos == NULL)
 		return false;
@@ -435,13 +435,7 @@ memo_evict(void)
 	return true;
 }
 
-static void
-memo_clear(void)
-{
-	(void) memo_evict();
-}
-
-static const SiftCacheKind memo_kind = {"metadata_slab_bounds", memo_oldest, memo_evict, memo_clear};
+static const SiftCacheKind memo_kind = {"metadata_slab_bounds", memo_oldest, memo_evict, NULL};
 
 static void
 memo_create(void)
@@ -508,7 +502,7 @@ memo_refresh(Relation rel, Page root, SiftXlog *x, SlabMemo *scratch)
 		chain_memo_tick = sift_cache_tick();
 		if (sift_cache_commit())
 			return memo;
-		memo_clear();
+		(void) memo_evict(NULL);
 	}
 	return scratch;
 }

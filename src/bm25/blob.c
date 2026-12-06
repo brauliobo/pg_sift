@@ -43,7 +43,6 @@ static size_t grp_bytes(const grp_info *g)
 }
 
 static inline uint64_t key_of(sift_tid t, uint32_t ob) { return (uint64_t)SIFT_BLK(t) << ob | (SIFT_OFF(t) - 1); }
-static inline uint32_t vlen(uint64_t x) { uint32_t n = 1; while (x >>= 7) n++; return n; }
 
 static uint32_t list_ob(const sift_tid *t, uint32_t n)
 {
@@ -181,13 +180,13 @@ const char *sift_blob_check(const uint8_t *blob, size_t len)
 static size_t list_size(const sift_tid *t, uint32_t n)
 {
 	uint32_t ob = list_ob(t, n);
-	size_t s = 2 + vlen(n);
+	size_t s = 2 + sift_varint_len(n);
 	uint64_t prev = 0;
 	for (uint32_t i = 0; i < n; i += SIFT_LIST_BLOCK) {
 		uint32_t cnt = blk_cnt(n, i);
 		uint64_t x0 = key_of(t[i], ob), u = key_of(t[i + cnt - 1], ob) - x0 + 1;
 		uint32_t l = ef_l(u, cnt);
-		s += vlen(x0 - prev) + vlen(u - 1) + ef_lows(cnt, l) + ef_highs(u, cnt, l);
+		s += sift_varint_len(x0 - prev) + sift_varint_len(u - 1) + ef_lows(cnt, l) + ef_highs(u, cnt, l);
 		prev = x0 + u - 1;
 	}
 	return s;

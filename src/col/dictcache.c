@@ -292,7 +292,7 @@ dict_victim(void)
 }
 
 static uint64
-dict_oldest(void)
+dict_oldest(void *ctx pg_attribute_unused())
 {
 	DictEnt    *e = dict_victim();
 
@@ -300,7 +300,7 @@ dict_oldest(void)
 }
 
 static bool
-dict_evict_one(void)
+dict_evict_one(void *ctx pg_attribute_unused())
 {
 	DictEnt    *victim = dict_victim();
 
@@ -312,7 +312,7 @@ dict_evict_one(void)
 
 /* A cache that keeps nothing more gives its tables back, and the counters of the dictionaries asked go with it */
 static void
-dict_evict_all(void)
+dict_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 
@@ -335,7 +335,7 @@ dict_evict_all(void)
 
 static SiftCacheCounts dict_counts;
 
-static Size dict_bytes(void) { return sift_cache_cx_bytes(cache_cx); }
+static Size dict_bytes(void *ctx pg_attribute_unused()) { return sift_cache_cx_bytes(cache_cx); }
 
 static const SiftCacheKind dict_kind = {"col_dictcache", dict_oldest, dict_evict_one, dict_evict_all, &dict_counts, dict_bytes};
 

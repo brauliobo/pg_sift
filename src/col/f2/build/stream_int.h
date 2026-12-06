@@ -179,8 +179,6 @@ extern void sift_stream_pad8(SiftPartStreamWriter *w, bool finishing, uint64 tai
 extern void sift_stream_ensure_gran_arrays(SiftPartStreamWriter *w, uint32 g);
 
 /* stream_aux.c */
-extern void sift_stream_zone_of_values(SiftZone *z, const SiftColIn *col, int nv);
-extern void sift_stream_put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt);
 extern void sift_stream_km_add(SiftPartStreamWriter *w, const SiftColIn *gcols, int cnt);
 extern void sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, int cnt);
 extern bool sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftPartBuf *out);

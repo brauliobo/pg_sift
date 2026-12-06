@@ -41,35 +41,10 @@ typedef struct PairsCache
 } PairsCache;
 
 static PairsCache cache[16];
-static const SiftPinCache pairs_pool = SIFT_PIN_CACHE(cache, NULL);
+static SiftPinCache pairs_pool = SIFT_PIN_CACHE(cache, NULL);
 static bool registered;
 static SiftCacheCounts cache_counts;
-
-static uint64
-cache_oldest(void)
-{
-	return sift_pin_cache_oldest(&pairs_pool);
-}
-
-static bool
-cache_evict_one(void)
-{
-	return sift_pin_cache_evict_one(&pairs_pool);
-}
-
-static void
-cache_evict_all(void)
-{
-	sift_pin_cache_drop_all(&pairs_pool);
-}
-
-static Size
-pairs_bytes(void)
-{
-	return sift_pin_cache_bytes(&pairs_pool);
-}
-
-static const SiftCacheKind cache_kind = {"scope_pairs", cache_oldest, cache_evict_one, cache_evict_all, &cache_counts, pairs_bytes};
+static const SiftCacheKind cache_kind = SIFT_PIN_CACHE_KIND("scope_pairs", &pairs_pool, &cache_counts);
 
 static SiftScopePairMap *
 copy_map(const SiftScopePairMap *pm, MemoryContext cx)

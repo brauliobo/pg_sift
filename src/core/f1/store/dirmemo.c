@@ -46,7 +46,7 @@ memo_oldest(void)
 }
 
 static uint64
-memo_tick(void)
+memo_tick(void *ctx pg_attribute_unused())
 {
 	SiftDirMemo *m = memo_oldest();
 
@@ -54,7 +54,7 @@ memo_tick(void)
 }
 
 static bool
-memo_evict_one(void)
+memo_evict_one(void *ctx pg_attribute_unused())
 {
 	SiftDirMemo *m = memo_oldest();
 
@@ -64,14 +64,7 @@ memo_evict_one(void)
 	return true;
 }
 
-static void
-memo_evict_all(void)
-{
-	while (memo_evict_one())
-		;
-}
-
-static const SiftCacheKind memo_kind = {"core_dir_memo", memo_tick, memo_evict_one, memo_evict_all};
+static const SiftCacheKind memo_kind = {"core_dir_memo", memo_tick, memo_evict_one, NULL};
 
 static SiftDirMemo *
 memo_find(Relation index)

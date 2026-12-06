@@ -836,7 +836,6 @@ static void
 set_level(SiftSimdLevel level)
 {
 	sift_cck = sift_cc_kernels_for(level);
-	sift_colk = sift_col_kernels_for(level);
 }
 
 static int
@@ -845,8 +844,7 @@ levels(SiftSimdLevel lv[3])
 	int			n = 0;
 
 	for (int l = SIFT_SIMD_SCALAR; l <= SIFT_SIMD_AVX512; l++)
-		if (!n || sift_cc_kernels_for((SiftSimdLevel) l) != sift_cc_kernels_for(lv[n - 1]) ||
-			sift_col_kernels_for((SiftSimdLevel) l) != sift_col_kernels_for(lv[n - 1]))
+		if (!n || sift_cc_kernels_for((SiftSimdLevel) l) != sift_cc_kernels_for(lv[n - 1]))
 			lv[n++] = (SiftSimdLevel) l;
 	return n;
 }
@@ -960,7 +958,6 @@ main(int argc, char **argv)
 
 	sift_rng_seed(&r, argc > 1 ? strtoull(argv[1], NULL, 10) : 78);
 	kt_cpu_init();
-	sift_col_kernels_init();
 	sift_cc_kernels_init();
 	nlevels = levels(lv);
 	set_level(lv[0]);

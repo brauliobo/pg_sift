@@ -823,7 +823,7 @@ src/col/f1/kern/avx2.c	src/col/v1/kern_avx2.c
 src/col/f1/kern/avx512.c	src/col/v1/kern_avx512.c	
 src/col/f1/kern/neon.c	src/col/v1/kern_neon.c	
 src/col/f1/kern/test.c	src/col/v1/kern_test.c	
-src/col/f1/kern/vec.h	src/col/v1/kern_vec.h	
+src/col/codec/vec.h	src/col/v1/kern_vec.h	
 src/col/f1/keycols/int.h	src/col/v1/keycols/keycols_int.h	
 src/col/f1/maint/int.h	src/col/v1/maint/maint_int.h	
 src/col/f1/order/order.c	src/col/v1/order.c	

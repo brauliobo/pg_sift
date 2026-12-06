@@ -35,8 +35,9 @@ static DeadSeg *recent;
 static DeadSeg *oldest;
 
 static uint64
-deadkeys_oldest(void)
+deadkeys_oldest(void *ctx)
 {
+	(void) ctx;
 	return oldest ? oldest->used : UINT64_MAX;
 }
 
@@ -75,23 +76,17 @@ deadkeys_drop(DeadSeg *s)
 }
 
 static bool
-deadkeys_evict_one(void)
+deadkeys_evict_one(void *ctx)
 {
 	DeadSeg    *s = oldest;
 
+	(void) ctx;
 	if (s)
 		deadkeys_drop(s);
 	return s != NULL;
 }
 
-static void
-deadkeys_evict_all(void)
-{
-	while (deadkeys_evict_one())
-		;
-}
-
-static const SiftCacheKind deadkeys_kind = {"bm25_dead_docs", deadkeys_oldest, deadkeys_evict_one, deadkeys_evict_all};
+static const SiftCacheKind deadkeys_kind = {"bm25_dead_docs", deadkeys_oldest, deadkeys_evict_one, NULL};
 
 static DeadKey
 deadkey(const SiftSegment *seg)

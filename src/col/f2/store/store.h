@@ -47,6 +47,7 @@ typedef struct SiftF2HostOps
 	SiftF2HostKind host_kind;
 	SiftAmKind	am_kind;
 	uint64		base_compat_flags;
+	bool		hot_tier;		/* partitions rows into hot/cold tiers along time_unit[0] */
 
 	/* The logical leaves [0, store->ncols) mapped to the chunks of an opened part; NULL on sift_col */
 	struct SiftF2ColMap *(*build_col_map) (const struct SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
@@ -80,6 +81,12 @@ typedef struct SiftF2HostOps
 
 	/* The columns of a part written under another tuple descriptor than the relation has now, for a compaction that rewrites its rows; NULL (the pointer or the result): its columns are those of the store */
 	const struct SiftColRemap *(*build_col_remap) (const struct SiftF2Store *store, Relation rel, const SiftPart *part, MemoryContext cx);
+
+	/* Resets per-row key tracking on the host's JSONB shredder after flushing a stage; NULL when none */
+	void		(*reset_shred_keys) (Relation rel, const struct SiftF2Store *store);
+
+	/* The leaf holding top-level key of attribute attno, -1 when none */
+	int			(*key_leaf) (const struct SiftF2Store *store, int attno, const char *key, int len);
 } SiftF2HostOps;
 
 typedef struct SiftF2StoreOpts

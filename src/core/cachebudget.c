@@ -840,10 +840,10 @@ evict_oldest(EvictRun *run, uint64 keep_from)
 	for (int i = 0; i < nkinds; i++)
 		if (run->oldest[i] < best)
 			best = run->oldest[i], victim = i;
-	if (victim < 0 || best >= keep_from || !kinds[victim]->evict_one())
+	if (victim < 0 || best >= keep_from || !kinds[victim]->evict_one(kinds[victim]->ctx))
 		return false;
 	evictions[victim]++;
-	run->oldest[victim] = kinds[victim]->oldest();
+	run->oldest[victim] = kinds[victim]->oldest(kinds[victim]->ctx);
 	note_reclaimed(before, total_bytes);
 	return true;
 }
@@ -862,7 +862,7 @@ evict_to(Size limit, uint64 keep_from)
 	bool		fits = true;
 
 	for (int i = 0; i < nkinds; i++)
-		run.oldest[i] = kinds[i]->oldest();
+		run.oldest[i] = kinds[i]->oldest(kinds[i]->ctx);
 	evicting = true;
 	PG_TRY();
 	{
@@ -943,7 +943,7 @@ evict_all_kinds(void)
 	Size		before = sift_cache_total_bytes();
 
 	for (int i = 0; i < nkinds; i++)
-		kinds[i]->evict_all();
+		sift_cache_kind_evict_all(kinds[i]);
 	note_reclaimed(before, sift_cache_total_bytes());
 }
 

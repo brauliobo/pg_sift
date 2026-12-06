@@ -98,7 +98,7 @@ typedef struct RouteMetaSlot
 static void route_slot_release(SiftCacheSlot *s);
 
 static RouteMetaSlot route_meta_cache[ROUTE_META_CACHE_SLOTS];
-static const SiftPinCache route_pool = SIFT_PIN_CACHE(route_meta_cache, route_slot_release);
+static SiftPinCache route_pool = SIFT_PIN_CACHE(route_meta_cache, route_slot_release);
 static bool route_meta_registered;
 
 static uint64
@@ -258,24 +258,6 @@ route_slot_release(SiftCacheSlot *s)
 	*slot = (RouteMetaSlot) {0};
 }
 
-static uint64
-route_meta_oldest(void)
-{
-	return sift_pin_cache_oldest(&route_pool);
-}
-
-static bool
-route_meta_evict_one(void)
-{
-	return sift_pin_cache_evict_one(&route_pool);
-}
-
-static void
-route_meta_evict_all(void)
-{
-	sift_pin_cache_drop_all(&route_pool);
-}
-
 static bool
 route_meta_hit(const SiftCacheSlot *s, const void *hashvalue)
 {
@@ -288,13 +270,7 @@ route_meta_invalidate(uint32 hashvalue)
 	sift_pin_cache_drop_if(&route_pool, route_meta_hit, &hashvalue);
 }
 
-static Size
-route_meta_bytes(void)
-{
-	return sift_pin_cache_bytes(&route_pool);
-}
-
-static const SiftCacheKind route_meta_kind = {"scope_reader", route_meta_oldest, route_meta_evict_one, route_meta_evict_all, NULL, route_meta_bytes};
+static const SiftCacheKind route_meta_kind = SIFT_PIN_CACHE_KIND("scope_reader", &route_pool, NULL);
 
 /* The relation the readers of slot read through: rel while a statement holds it, NULL after */
 static void

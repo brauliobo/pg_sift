@@ -71,12 +71,6 @@ put_bytes(StringInfo buf, const void *src, Size n)
 	buf->len += n;
 }
 
-static inline void
-put_varint(StringInfo buf, uint64 v)
-{
-	buf->len = (char *) sift_put_varint(put_room(buf, 10), v) - buf->data;
-}
-
 static void
 put_value(StringInfo buf, const SiftColDef *def, const SiftColValue *v)
 {
@@ -88,13 +82,13 @@ put_value(StringInfo buf, const SiftColDef *def, const SiftColValue *v)
 	if (def->kind == SIFT_COLK_GROUP)
 	{
 		Assert(v->v.i >= 0);
-		put_varint(buf, v->v.i);
+		sift_col_put_varint(buf, v->v.i);
 		return;
 	}
 	switch (def->store)
 	{
 		case SIFT_COLS_INT:
-			put_varint(buf, sift_zigzag(v->v.i));
+			sift_col_put_varint(buf, sift_zigzag(v->v.i));
 			break;
 		case SIFT_COLS_F4:
 			{
@@ -107,7 +101,7 @@ put_value(StringInfo buf, const SiftColDef *def, const SiftColValue *v)
 			put_bytes(buf, (char *) &v->v.f, sizeof(double));
 			break;
 		case SIFT_COLS_STR:
-			put_varint(buf, v->len);
+			sift_col_put_varint(buf, v->len);
 			put_bytes(buf, v->v.s, v->len);
 			break;
 	}

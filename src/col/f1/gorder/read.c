@@ -7,6 +7,7 @@
 #include "col/f1/gquant.h"
 #include "col/f1/gorder/gorder.h"
 #include "core/cmp.h"
+#include "core/varint.h"
 
 #define GORD_ALIGN8(x)	(((uint64) (x) + 7) & ~(uint64) 7)
 
@@ -53,33 +54,20 @@ sift_cgord_str_get(const uint8 *b, uint32 len, SiftCStrPos *st, uint32 idx, char
 	olen = st->olen;
 	for (uint32 i = st->next; i <= idx; i++)
 	{
-		uint32		shared = 0,
-					own = 0;
-		int			sh = 0;
+		uint64		v;
+		const uint8 *p;
+		uint32		shared,
+					own;
 
-		for (;;)
-		{
-			if (pos >= len)
-				return false;
-			shared |= (uint32) (b[pos] & 0x7F) << sh;
-			sh += 7;
-			if (!(b[pos++] & 0x80))
-				break;
-			if (sh > 28)
-				return false;
-		}
-		sh = 0;
-		for (;;)
-		{
-			if (pos >= len)
-				return false;
-			own |= (uint32) (b[pos] & 0x7F) << sh;
-			sh += 7;
-			if (!(b[pos++] & 0x80))
-				break;
-			if (sh > 28)
-				return false;
-		}
+		p = sift_get_varint_upto(b + pos, b + len, &v, 35);
+		if (p == NULL)
+			return false;
+		shared = (uint32) v;
+		p = sift_get_varint_upto(p, b + len, &v, 35);
+		if (p == NULL)
+			return false;
+		own = (uint32) v;
+		pos = (uint32) (p - b);
 		if (shared > olen || (uint64) shared + own >= SIFT_CGORD_STR_MAX || (uint64) pos + own > len)
 			return false;
 		memcpy(out + shared, b + pos, own);
@@ -242,12 +230,6 @@ sift_cgord_grp_unpack(const SiftCGOrdHdr *h, int64 first, uint32 i, uint32 n, co
 	}
 }
 
-static inline int64
-unzigzag(uint64 v)
-{
-	return (int64) (v >> 1) ^ -(int64) (v & 1);
-}
-
 /* The key blob of a seekable chunk of m entries whose first key is first, parsed into s */
 static bool
 seek_open_keys(SiftCGOrdSeek *s, const uint8 *kb, uint32 klen, uint32 m, int64 first)
@@ -284,7 +266,7 @@ seek_open_keys(SiftCGOrdSeek *s, const uint8 *kb, uint32 klen, uint32 m, int64 f
 	{
 		uint64		v = bits_get(kb + p, (uint64) (b - 1) * fw, fw);
 
-		s->fence[b] = (int64) ((uint64) s->fence[b - 1] + (fzz ? (uint64) unzigzag(v) : v * s->scale));
+		s->fence[b] = (int64) ((uint64) s->fence[b - 1] + (fzz ? (uint64) sift_unzigzag(v) : v * s->scale));
 	}
 	at = p + (uint32) (((uint64) (nb - 1) * fw + 7) / 8);
 	for (uint32 b = 0; b < nb; b++)
@@ -362,7 +344,7 @@ seek_decode_keys(const SiftCGOrdSeek *s, uint32 b, uint32 n, int64 *key)
 	{
 		uint64		v = bits_get(p, bit, w);
 
-		k += zz ? (uint64) unzigzag(v) : v * s->scale;
+		k += zz ? (uint64) sift_unzigzag(v) : v * s->scale;
 		key[i] = (int64) k;
 	}
 }

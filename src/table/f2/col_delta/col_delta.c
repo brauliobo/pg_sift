@@ -43,23 +43,15 @@ sift_col_delta_admit(const SiftColDeltaPolicyIn *in)
 /* ---- the record ---- */
 
 static uint32
-varint_bytes(uint64 x)
-{
-	uint8		tmp[10];
-
-	return (uint32) (sift_put_varint(tmp, x) - tmp);
-}
-
-static uint32
 value_bytes(const SiftColDeltaCol *c)
 {
 	if (c->cell.isnull)
 		return 0;
 	if (c->kind == SIFT_CELL_INT)
-		return varint_bytes(sift_zigzag(c->cell.i));
+		return sift_varint_len(sift_zigzag(c->cell.i));
 	if (c->kind == SIFT_CELL_F8)
 		return sizeof(double);
-	return varint_bytes(c->cell.slen) + c->cell.slen;
+	return sift_varint_len(c->cell.slen) + c->cell.slen;
 }
 
 uint32

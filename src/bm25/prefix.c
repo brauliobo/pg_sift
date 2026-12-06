@@ -807,8 +807,9 @@ cache_link_newest(CacheEnt *e)
 }
 
 static uint64
-cache_oldest(void)
+cache_oldest(void *ctx)
 {
+	(void) ctx;
 	return cache_lru ? cache_lru->used : UINT64_MAX;
 }
 
@@ -823,22 +824,16 @@ cache_drop(CacheEnt *e)
 }
 
 static bool
-cache_evict_one(void)
+cache_evict_one(void *ctx)
 {
+	(void) ctx;
 	if (cache_lru == NULL)
 		return false;
 	cache_drop(cache_lru);
 	return true;
 }
 
-static void
-cache_evict_all(void)
-{
-	while (cache_evict_one())
-		;
-}
-
-static const SiftCacheKind prefix_kind = {"bm25_prefix", cache_oldest, cache_evict_one, cache_evict_all};
+static const SiftCacheKind prefix_kind = {"bm25_prefix", cache_oldest, cache_evict_one, NULL};
 
 /* Pinned unions remain valid until the context of the caller is reset. */
 void

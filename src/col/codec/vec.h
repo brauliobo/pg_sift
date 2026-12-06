@@ -367,7 +367,53 @@ CC_FN(scale64)(int64 *a, uint32 n, int64 base, int64 mul)
 	sift_cc_kernels_scalar.scale64(a + i, n - i, base, mul);
 }
 
-#define CC_TABLE(isa) \
+#ifndef CC_NO_FOR_I64
+#define CC_FOR_STEP(T)	((uint32) (16 / sizeof(T) > CC_LANES64 ? 16 / sizeof(T) : CC_LANES64))
+#ifndef CC_FOR_LANES
+#define CC_FOR_LANES(T)	CC_LANES64
+#endif
+
+#define CC_FOR_I64(W, T) \
+void \
+CC_SHARED(for_i64_##W)(const void *a, uint32 n, int64 base, int64 *dst) \
+{ \
+	typedef T cc_n_##W __attribute__((vector_size(CC_FOR_LANES(T) * sizeof(T)), aligned(1), may_alias)); \
+	typedef uint64 cc_w_##W __attribute__((vector_size(CC_FOR_LANES(T) * 8), aligned(8), may_alias)); \
+	const T    *p = a; \
+	const cc_w_##W b = (cc_w_##W) {} + (uint64) base; \
+	uint32		i = 0; \
+	for (; i + CC_FOR_STEP(T) <= n; i += CC_FOR_STEP(T)) \
+	{ \
+		SIFT_CC_UNROLL(16) \
+		for (uint32 j = 0; j < CC_FOR_STEP(T); j += CC_FOR_LANES(T)) \
+			*(cc_w_##W *) (dst + i + j) = __builtin_convertvector(*(const cc_n_##W *) (p + i + j), cc_w_##W) + b; \
+	} \
+	sift_cc_for_i64_##W##_scalar(p + i, n - i, base, dst + i); \
+}
+
+CC_FOR_I64(u8, uint8)
+CC_FOR_I64(u16, uint16)
+CC_FOR_I64(u32, uint32)
+CC_FOR_I64(u64, uint64)
+#endif
+
+#ifndef CC_NO_F8_FROM_KEYS
+void
+CC_SHARED(f8_from_keys)(int64 *a, uint32 n)
+{
+	uint32		i = 0;
+
+	for (; i + CC_LANES64 <= n; i += CC_LANES64)
+	{
+		const cc_vi64 k = *(const cc_vi64 *) (a + i);
+
+		*(cc_vi64 *) (a + i) = k ^ (cc_vi64) ((cc_vu64) (k < 0) >> 1);
+	}
+	sift_cc_f8_from_keys_scalar(a + i, n - i);
+}
+#endif
+
+#define CC_TABLE(isa, sel64_fn) \
 	const SiftCcKernels sift_cc_kernels_##isa = { \
 		.unpack32 = CC_FN(unpack32), \
 		.unpack_range32 = CC_FN(unpack_range32), \
@@ -381,4 +427,9 @@ CC_FN(scale64)(int64 *a, uint32 n, int64 base, int64 mul)
 		.scale64 = CC_FN(scale64), \
 		.alp_f8 = CC_FN(alp_f8), \
 		.alp_f4 = CC_FN(alp_f4), \
+		.range = {CC_SHARED(range_u8), CC_SHARED(range_u16), CC_SHARED(range_u32), CC_SHARED(range_u64)}, \
+		.for_i64 = {CC_SHARED(for_i64_u8), CC_SHARED(for_i64_u16), CC_SHARED(for_i64_u32), CC_SHARED(for_i64_u64)}, \
+		.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, (sel64_fn)}, \
+		.gather_u32 = CC_SHARED(gather_u32), \
+		.f8_from_keys = CC_SHARED(f8_from_keys), \
 	}

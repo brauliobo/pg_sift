@@ -86,7 +86,7 @@ cache_oldest_ent(void)
 }
 
 static uint64
-cache_oldest(void)
+cache_oldest(void *ctx pg_attribute_unused())
 {
 	CacheEnt   *e = cache_oldest_ent();
 
@@ -94,7 +94,7 @@ cache_oldest(void)
 }
 
 static bool
-cache_evict_one(void)
+cache_evict_one(void *ctx pg_attribute_unused())
 {
 	CacheEnt   *e = cache_oldest_ent();
 
@@ -105,14 +105,7 @@ cache_evict_one(void)
 	return true;
 }
 
-static void
-cache_evict_all(void)
-{
-	while (cache_evict_one())
-		;
-}
-
-static const SiftCacheKind cache_kind = {"table_f1_store", cache_oldest, cache_evict_one, cache_evict_all};
+static const SiftCacheKind cache_kind = {"table_f1_store", cache_oldest, cache_evict_one, NULL};
 
 /*
  * The backend's caches go before its exit (the scans that the group reads keep between statements are not leaks to the leak check). Before the shared memory exit, not at

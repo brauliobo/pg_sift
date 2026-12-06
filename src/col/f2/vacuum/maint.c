@@ -345,10 +345,11 @@ job_of(SiftMaintKind kind)
 SiftMaintStep
 sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 {
-	bool		index = rel->rd_rel->relkind == RELKIND_INDEX;
-	const SiftPartSpec *spec = index ? &sift_f2_rel(rel)->spec : &sift_f2_store_open(rel)->spec;
+	const SiftF2Store *store = sift_f2_store_open(rel);
+	bool		index = store->host->host_kind == SIFT_F2_HOST_INDEX;
+	const SiftPartSpec *spec = &store->spec;
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
-	SiftCompactCut cut = index ? sift_f2_rel_cut(sift_f2_rel(rel)) : sift_f2_store_cut(sift_f2_store_open(rel));
+	SiftCompactCut cut = sift_f2_store_cut(store);
 	int64		hot_cut = cut.at;
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);

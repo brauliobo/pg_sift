@@ -25,21 +25,6 @@ const SiftColKernels *sift_colk = &sift_col_kernels_scalar;
 		sift_colk_zero_pad(bits, SIFT_COLK_WORDS(n), n); \
 	} while (0)
 
-#define RANGE_SCALAR(name, T) \
-static void \
-name(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits) \
-{ \
-	const T    *p = a; \
-	const T		l = (T) lo, \
-				s = (T) span; \
-	BITS_OF(n, bits, (T) (p[i] - l) <= s); \
-}
-
-RANGE_SCALAR(range_u8_scalar, uint8)
-RANGE_SCALAR(range_u16_scalar, uint16)
-RANGE_SCALAR(range_u32_scalar, uint32)
-RANGE_SCALAR(range_u64_scalar, uint64)
-
 #define LUT_SCALAR(name, T) \
 static void \
 name(const void *a, uint32 n, const uint64 *lutbits, uint64 *bits) \
@@ -120,41 +105,6 @@ sift_colk_unpack_scalar(const uint8 *src, uint32 bits, uint32 n, uint32 *dst)
 	}
 }
 
-#define FOR_I64_SCALAR(name, T) \
-void \
-name(const void *a, uint32 n, int64 base, int64 *dst) \
-{ \
-	const T    *p = a; \
-	for (uint32 i = 0; i < n; i++) \
-		dst[i] = (int64) ((uint64) base + (uint64) p[i]); \
-}
-
-FOR_I64_SCALAR(sift_colk_for_i64_u8_scalar, uint8)
-FOR_I64_SCALAR(sift_colk_for_i64_u16_scalar, uint16)
-FOR_I64_SCALAR(sift_colk_for_i64_u32_scalar, uint32)
-FOR_I64_SCALAR(sift_colk_for_i64_u64_scalar, uint64)
-
-#define FOR_SEL_SCALAR(name, T) \
-void \
-name(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst) \
-{ \
-	const T    *p = a; \
-	for (uint32 k = 0; k < n; k++) \
-		dst[k] = (int64) ((uint64) base + (uint64) p[idx[k]]); \
-}
-
-FOR_SEL_SCALAR(sift_colk_for_sel_u8_scalar, uint8)
-FOR_SEL_SCALAR(sift_colk_for_sel_u16_scalar, uint16)
-FOR_SEL_SCALAR(sift_colk_for_sel_u32_scalar, uint32)
-FOR_SEL_SCALAR(sift_colk_for_sel_u64_scalar, uint64)
-
-void
-sift_colk_gather_u32_scalar(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
-{
-	for (uint32 k = 0; k < n; k++)
-		dst[k] = a[idx[k]];
-}
-
 void
 sift_colk_int_stats_scalar(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq)
 {
@@ -200,17 +150,6 @@ sift_colk_gather_stats_scalar(const int64 *a, const uint32 *idx, uint32 n, int64
 	*sum = s;
 	*mn = lo;
 	*mx = hi;
-}
-
-void
-sift_colk_f8_from_keys_scalar(int64 *a, uint32 n)
-{
-	for (uint32 i = 0; i < n; i++)
-	{
-		uint64		k = (uint64) a[i];
-
-		a[i] = (int64) (k ^ ((uint64) ((int64) k >> 63) >> 1));
-	}
 }
 
 /* Eight flags a step: the byte replicated, one bit kept per lane, and each lane's nonzero turned into 1 (no carry out of a lane: at most 0x80 + 0x7F) */
@@ -285,7 +224,7 @@ str_contains_scalar(uint64 *out, const char *bytes, const uint32 *off, uint32 n,
 }
 
 const SiftColKernels sift_col_kernels_scalar = {
-	.range = {range_u8_scalar, range_u16_scalar, range_u32_scalar, range_u64_scalar},
+	.range = {sift_cc_range_u8_scalar, sift_cc_range_u16_scalar, sift_cc_range_u32_scalar, sift_cc_range_u64_scalar},
 	.lut = {lut_u8_scalar, lut_u16_scalar, lut_u32_scalar},
 	.bits_and = bits_and_scalar,
 	.bits_or = bits_or_scalar,
@@ -297,12 +236,12 @@ const SiftColKernels sift_col_kernels_scalar = {
 	.zone_set = zone_set_scalar,
 	.zone_notnull = zone_notnull_scalar,
 	.unpack = sift_colk_unpack_scalar,
-	.for_i64 = {sift_colk_for_i64_u8_scalar, sift_colk_for_i64_u16_scalar, sift_colk_for_i64_u32_scalar, sift_colk_for_i64_u64_scalar},
-	.for_i64_sel = {sift_colk_for_sel_u8_scalar, sift_colk_for_sel_u16_scalar, sift_colk_for_sel_u32_scalar, sift_colk_for_sel_u64_scalar},
-	.gather_u32 = sift_colk_gather_u32_scalar,
+	.for_i64 = {sift_cc_for_i64_u8_scalar, sift_cc_for_i64_u16_scalar, sift_cc_for_i64_u32_scalar, sift_cc_for_i64_u64_scalar},
+	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_scalar},
+	.gather_u32 = sift_cc_gather_u32_scalar,
 	.int_stats = sift_colk_int_stats_scalar,
 	.gather_stats = sift_colk_gather_stats_scalar,
-	.f8_from_keys = sift_colk_f8_from_keys_scalar,
+	.f8_from_keys = sift_cc_f8_from_keys_scalar,
 	.bits_to_flags = sift_colk_bits_to_flags_scalar,
 	.expand_parents = expand_parents_scalar,
 	.str_contains = str_contains_scalar,
@@ -314,7 +253,7 @@ const SiftColKernels sift_col_kernels_scalar = {
 SIFT_COLK_BITS_OPS(neon, sift_kern_neon)
 
 const SiftColKernels sift_col_kernels_neon = {
-	.range = {sift_colk_range_u8_neon, sift_colk_range_u16_neon, sift_colk_range_u32_neon, sift_colk_range_u64_neon},
+	.range = {sift_cc_range_u8_neon, sift_cc_range_u16_neon, sift_cc_range_u32_neon, sift_cc_range_u64_neon},
 	.lut = {sift_colk_lut_u8_neon, lut_u16_scalar, lut_u32_scalar},
 	.bits_and = bits_and_neon,
 	.bits_or = bits_or_neon,
@@ -326,12 +265,12 @@ const SiftColKernels sift_col_kernels_neon = {
 	.zone_set = sift_colk_zone_set_neon,
 	.zone_notnull = sift_colk_zone_notnull_neon,
 	.unpack = sift_colk_unpack_neon,
-	.for_i64 = {sift_colk_for_i64_u8_neon, sift_colk_for_i64_u16_neon, sift_colk_for_i64_u32_neon, sift_colk_for_i64_u64_neon},
-	.for_i64_sel = {sift_colk_for_sel_u8_scalar, sift_colk_for_sel_u16_scalar, sift_colk_for_sel_u32_scalar, sift_colk_for_sel_u64_scalar},
-	.gather_u32 = sift_colk_gather_u32_neon,
+	.for_i64 = {sift_cc_for_i64_u8_neon, sift_cc_for_i64_u16_neon, sift_cc_for_i64_u32_neon, sift_cc_for_i64_u64_neon},
+	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_scalar},
+	.gather_u32 = sift_cc_gather_u32_neon,
 	.int_stats = sift_colk_int_stats_scalar,
 	.gather_stats = sift_colk_gather_stats_scalar,
-	.f8_from_keys = sift_colk_f8_from_keys_neon,
+	.f8_from_keys = sift_cc_f8_from_keys_neon,
 	.bits_to_flags = sift_colk_bits_to_flags_neon,
 	.expand_parents = sift_colk_expand_parents_neon,
 	.str_contains = sift_colk_str_contains_neon,

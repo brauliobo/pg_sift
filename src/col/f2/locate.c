@@ -293,7 +293,7 @@ tid_index_victim(void)
 }
 
 static uint64
-tid_index_oldest(void)
+tid_index_oldest(void *ctx pg_attribute_unused())
 {
 	TidIndex   *victim = tid_index_victim();
 
@@ -301,7 +301,7 @@ tid_index_oldest(void)
 }
 
 static bool
-tid_index_evict_one(void)
+tid_index_evict_one(void *ctx pg_attribute_unused())
 {
 	TidIndex   *victim = tid_index_victim();
 
@@ -311,15 +311,7 @@ tid_index_evict_one(void)
 	return true;
 }
 
-/* Every index that no visit reads goes */
-static void
-tid_index_evict_all(void)
-{
-	while (tid_index_evict_one())
-		;
-}
-
-static const SiftCacheKind tid_index_kind = {"f2_tid_indexes", tid_index_oldest, tid_index_evict_one, tid_index_evict_all};
+static const SiftCacheKind tid_index_kind = {"f2_tid_indexes", tid_index_oldest, tid_index_evict_one, NULL};
 
 void
 f2_locate_invalidate(Oid relid)
@@ -333,7 +325,7 @@ f2_locate_invalidate(Oid relid)
 	{
 		dlist_iter	in_use;
 
-		tid_index_evict_all();
+		sift_cache_kind_evict_all(&tid_index_kind);
 		dlist_foreach(in_use, &tids.lru)
 			dlist_container(TidIndex, lru_node, in_use.cur)->manifest_version = UINT64_MAX;
 		return;
@@ -487,7 +479,7 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 	}
 	else
 	{
-		while (hash_get_num_entries(tids.by_locator) >= TID_INDEX_MAX && tid_index_evict_one())
+		while (hash_get_num_entries(tids.by_locator) >= TID_INDEX_MAX && tid_index_evict_one(NULL))
 			;
 		e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
 		*e = built;

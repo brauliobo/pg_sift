@@ -49,54 +49,6 @@ SIFT_COLK_BITS_COUNT(avx512, sift_kern_avx512)
 		sift_colk_zero_pad(bits, SIFT_COLK_WORDS(n), n); \
 	} while (0)
 
-K5 uint64
-range8v(uint32 i, uint64 k, const uint8 *p, __m512i lo, __m512i span)
-{
-	return _mm512_mask_cmple_epu8_mask(k, _mm512_sub_epi8(_mm512_maskz_loadu_epi8(k, p + i), lo), span);
-}
-
-K5 uint64
-range16v(uint32 i, uint64 k, const uint16 *p, __m512i lo, __m512i span)
-{
-	return _mm512_mask_cmple_epu16_mask(k, _mm512_sub_epi16(_mm512_maskz_loadu_epi16(k, p + i), lo), span);
-}
-
-K5 uint64
-range32v(uint32 i, uint64 k, const uint32 *p, __m512i lo, __m512i span)
-{
-	return _mm512_mask_cmple_epu32_mask(k, _mm512_sub_epi32(_mm512_maskz_loadu_epi32(k, p + i), lo), span);
-}
-
-K5 uint64
-range64v(uint32 i, uint64 k, const uint64 *p, __m512i lo, __m512i span)
-{
-	return _mm512_mask_cmple_epu64_mask(k, _mm512_sub_epi64(_mm512_maskz_loadu_epi64(k, p + i), lo), span);
-}
-
-F5 void
-range_u8_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits)
-{
-	BITS512(64, n, bits, range8v, a, _mm512_set1_epi8((char) lo), _mm512_set1_epi8((char) span));
-}
-
-F5 void
-range_u16_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits)
-{
-	BITS512(32, n, bits, range16v, a, _mm512_set1_epi16((short) lo), _mm512_set1_epi16((short) span));
-}
-
-F5 void
-range_u32_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits)
-{
-	BITS512(16, n, bits, range32v, a, _mm512_set1_epi32((int) lo), _mm512_set1_epi32((int) span));
-}
-
-F5 void
-range_u64_avx512(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits)
-{
-	BITS512(8, n, bits, range64v, a, _mm512_set1_epi64((long long) lo), _mm512_set1_epi64((long long) span));
-}
-
 /* 8-bit LUT: byte x >> 3 of the 32-byte set (tlo / thi: its halves, repeated per lane), then bit x & 7 of it (pw: the powers of two) */
 K5 uint64
 lut8v(uint32 i, uint64 k, const uint8 *p, __m512i tlo, __m512i thi, __m512i pw)
@@ -360,21 +312,6 @@ unpack_avx512(const uint8 *src, uint32 bits, uint32 n, uint32 *dst)
 		unpack_tmpl(src, bits, n, dst, false);
 }
 
-F5 void
-gather_u32_avx512(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
-{
-	uint32		i = 0;
-
-	for (; i + 16 <= n; i += 16)
-		_mm512_storeu_si512(dst + i, _mm512_i32gather_epi32(_mm512_loadu_si512(idx + i), a, 4));
-	if (i < n)
-	{
-		__mmask16	k = LANES(n, i, 16);
-
-		_mm512_mask_storeu_epi32(dst + i, k, _mm512_mask_i32gather_epi32(_mm512_setzero_si512(), k, _mm512_maskz_loadu_epi32(k, idx + i), a, 4));
-	}
-}
-
 /* The sum (wrapping), minimum and maximum of a[idx[i]]: 8 rows a step, the last step masked; VPMINSQ and VPMAXSQ are one instruction where AVX2 compares and blends */
 F5 void
 gather_stats_avx512(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx)
@@ -404,45 +341,6 @@ gather_stats_avx512(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int
 	*sum = (int64) sift_hsum_u64x8(vs);
 	*mn = _mm512_reduce_min_epi64(vlo);
 	*mx = _mm512_reduce_max_epi64(vhi);
-}
-
-/* dst[i..] = base + zero extended elements of 8 lanes: load(k, i) fetches the elements in the lanes k as qwords */
-#define FOR_I64_AVX512(name, T, load) \
-F5 void \
-name(const void *a, uint32 n, int64 base, int64 *dst) \
-{ \
-	const T    *p = a; \
-	const __m512i b = _mm512_set1_epi64(base); \
-	uint32		i = 0; \
-	for (; i + 8 <= n; i += 8) \
-		_mm512_storeu_si512(dst + i, _mm512_add_epi64(load(0xFF, p + i), b)); \
-	if (i < n) \
-	{ \
-		__mmask8	k = LANES(n, i, 8); \
-		_mm512_mask_storeu_epi64(dst + i, k, _mm512_add_epi64(load(k, p + i), b)); \
-	} \
-}
-
-#define LD8(k, p)	_mm512_cvtepu8_epi64(_mm_maskz_loadu_epi8(k, p))
-#define LD16(k, p)	_mm512_cvtepu16_epi64(_mm_maskz_loadu_epi16(k, p))
-#define LD32(k, p)	_mm512_cvtepu32_epi64(_mm256_maskz_loadu_epi32(k, p))
-#define LD64(k, p)	_mm512_maskz_loadu_epi64(k, p)
-
-FOR_I64_AVX512(for_i64_u8_avx512, uint8, LD8)
-FOR_I64_AVX512(for_i64_u16_avx512, uint16, LD16)
-FOR_I64_AVX512(for_i64_u32_avx512, uint32, LD32)
-FOR_I64_AVX512(for_i64_u64_avx512, uint64, LD64)
-
-F5 void
-f8_from_keys_avx512(int64 *a, uint32 n)
-{
-	for (uint32 i = 0; i < n; i += 8)
-	{
-		__mmask8	k = LANES(n, i, 8);
-		__m512i		v = _mm512_maskz_loadu_epi64(k, a + i);
-
-		_mm512_mask_storeu_epi64(a + i, k, _mm512_xor_si512(v, _mm512_srli_epi64(_mm512_srai_epi64(v, 63), 1)));
-	}
 }
 
 /* 64 flags a step: the mask word is the byte mask of the stores */
@@ -482,7 +380,7 @@ SIFT_VEC_PUSH
 SIFT_VEC_POP
 
 const SiftColKernels sift_col_kernels_avx512 = {
-	.range = {range_u8_avx512, range_u16_avx512, range_u32_avx512, range_u64_avx512},
+	.range = {sift_cc_range_u8_avx512, sift_cc_range_u16_avx512, sift_cc_range_u32_avx512, sift_cc_range_u64_avx512},
 	.lut = {lut_u8_avx512, lut_u16_avx512, lut_u32_avx512},
 	.bits_and = bits_and_avx512,
 	.bits_or = bits_or_avx512,
@@ -494,12 +392,12 @@ const SiftColKernels sift_col_kernels_avx512 = {
 	.zone_set = zone_set_avx512,
 	.zone_notnull = zone_notnull_avx512,
 	.unpack = unpack_avx512,
-	.for_i64 = {for_i64_u8_avx512, for_i64_u16_avx512, for_i64_u32_avx512, for_i64_u64_avx512},
-	.for_i64_sel = {sift_colk_for_sel_u8_scalar, sift_colk_for_sel_u16_scalar, sift_colk_for_sel_u32_scalar, sift_colk_for_sel_u64_avx2},
-	.gather_u32 = gather_u32_avx512,
+	.for_i64 = {sift_cc_for_i64_u8_avx512, sift_cc_for_i64_u16_avx512, sift_cc_for_i64_u32_avx512, sift_cc_for_i64_u64_avx512},
+	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_avx2},
+	.gather_u32 = sift_cc_gather_u32_avx512,
 	.int_stats = sift_colk_int_stats_avx2,	/* the AVX2 form, which every AVX-512 CPU runs */
 	.gather_stats = gather_stats_avx512,
-	.f8_from_keys = f8_from_keys_avx512,
+	.f8_from_keys = sift_cc_f8_from_keys_avx512,
 	.bits_to_flags = bits_to_flags_avx512,
 	.expand_parents = expand_parents_avx512,
 	.str_contains = str_contains_avx512,

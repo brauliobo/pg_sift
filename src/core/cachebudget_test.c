@@ -12,23 +12,18 @@ PG_FUNCTION_INFO_V1(sift_test_cache_register_dummies);
 PG_FUNCTION_INFO_V1(sift_test_cache_stress);
 
 static uint64
-dummy_oldest(void)
+dummy_oldest(void *ctx pg_attribute_unused())
 {
 	return UINT64_MAX;
 }
 
 static bool
-dummy_evict_one(void)
+dummy_evict_one(void *ctx pg_attribute_unused())
 {
 	return false;
 }
 
-static void
-dummy_evict_all(void)
-{
-}
-
-static const SiftCacheKind dummy_kind = {"test_dummy", dummy_oldest, dummy_evict_one, dummy_evict_all};
+static const SiftCacheKind dummy_kind = {"test_dummy", dummy_oldest, dummy_evict_one, NULL};
 
 /* sift._test_cache_kinds_max() returns int4: the room of the table of kinds (SIFT_CACHE_MAX_KINDS) */
 Datum

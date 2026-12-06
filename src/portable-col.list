@@ -137,7 +137,6 @@ col/f1/kern/anc.h
 col/f1/kern/avx2.c
 col/f1/kern/avx512.c
 col/f1/kern/neon.c
-col/f1/kern/vec.h
 col/f1/ktab.c
 col/f1/ktab.h
 col/f1/point.c

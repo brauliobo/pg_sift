@@ -126,7 +126,7 @@ leaf_victim(void)
 	return NULL;
 }
 static uint64
-leaf_oldest(void)
+leaf_oldest(void *ctx pg_attribute_unused())
 {
 	LeafEntry  *e = leaf_victim();
 
@@ -134,7 +134,7 @@ leaf_oldest(void)
 }
 
 static bool
-leaf_evict_one(void)
+leaf_evict_one(void *ctx pg_attribute_unused())
 {
 	LeafEntry  *e = leaf_victim();
 
@@ -145,7 +145,7 @@ leaf_evict_one(void)
 }
 
 static void
-leaf_evict_all(void)
+leaf_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 

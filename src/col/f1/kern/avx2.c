@@ -34,30 +34,6 @@ st(void *p, __m256i v)
 	_mm256_storeu_si256((__m256i *) p, v);
 }
 
-F2 void
-gather_u32_avx2(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
-{
-	uint32		i = 0;
-
-	for (; i + 8 <= n; i += 8)
-		st(dst + i, _mm256_i32gather_epi32((const int *) a, ld(idx + i), 4));
-	for (; i < n; i++)
-		dst[i] = a[idx[i]];
-}
-
-/* the 8-byte selection decode: four values by one gather (the scalar loop is a load of the position, a load of the value, an add and a store for each) */
-SIFT_TARGET_AVX2 void
-sift_colk_for_sel_u64_avx2(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst)
-{
-	const __m256i b = _mm256_set1_epi64x(base);
-	uint32		i = 0;
-
-	for (; i + 4 <= n; i += 4)
-		st(dst + i, _mm256_add_epi64(_mm256_i32gather_epi64((const long long *) a, _mm_loadu_si128((const __m128i *) (idx + i)), 8), b));
-	for (; i < n; i++)
-		dst[i] = (int64) ((uint64) base + ((const uint64 *) a)[idx[i]]);
-}
-
 SIFT_TARGET_AVX2 void
 sift_colk_int_stats_avx2(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq)
 {
@@ -172,98 +148,11 @@ sift_colk_gather_stats_avx2(const int64 *a, const uint32 *idx, uint32 n, int64 *
 	*mx = hi;
 }
 
-/* The 64 results of the elements at p, bit k for element k; lo and span are the biased constants */
-K2 uint64
-range8w(const uint8 *p, __m256i lo, __m256i span)
-{
-	uint32		a = ~_mm256_movemask_epi8(_mm256_cmpgt_epi8(_mm256_sub_epi8(ld(p), lo), span)),
-				b = ~_mm256_movemask_epi8(_mm256_cmpgt_epi8(_mm256_sub_epi8(ld(p + 32), lo), span));
-
-	return (uint64) b << 32 | a;
-}
-
-K2 uint32
-range16x32(const uint16 *p, __m256i lo, __m256i span)
-{
-	__m256i		c0 = _mm256_cmpgt_epi16(_mm256_sub_epi16(ld(p), lo), span),
-				c1 = _mm256_cmpgt_epi16(_mm256_sub_epi16(ld(p + 16), lo), span);
-
-	return ~_mm256_movemask_epi8(_mm256_permute4x64_epi64(_mm256_packs_epi16(c0, c1), 0xD8));
-}
-
-K2 uint64
-range16w(const uint16 *p, __m256i lo, __m256i span)
-{
-	return (uint64) range16x32(p + 32, lo, span) << 32 | range16x32(p, lo, span);
-}
-
-K2 uint32
-range32x32(const uint32 *p, __m256i lo, __m256i span)
-{
-	__m256i		c0 = _mm256_cmpgt_epi32(_mm256_sub_epi32(ld(p), lo), span),
-				c1 = _mm256_cmpgt_epi32(_mm256_sub_epi32(ld(p + 8), lo), span),
-				c2 = _mm256_cmpgt_epi32(_mm256_sub_epi32(ld(p + 16), lo), span),
-				c3 = _mm256_cmpgt_epi32(_mm256_sub_epi32(ld(p + 24), lo), span);
-	__m256i		b = _mm256_packs_epi16(_mm256_packs_epi32(c0, c1), _mm256_packs_epi32(c2, c3));
-
-	return ~_mm256_movemask_epi8(_mm256_permutevar8x32_epi32(b, _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7)));
-}
-
-K2 uint64
-range32w(const uint32 *p, __m256i lo, __m256i span)
-{
-	return (uint64) range32x32(p + 32, lo, span) << 32 | range32x32(p, lo, span);
-}
-
-K2 uint64
-range64w(const uint64 *p, __m256i lo, __m256i span)
-{
-	uint64		m = 0;
-
-	SIFT_COLK_UNROLL(16)
-	for (int k = 0; k < 16; k++)
-		m |= (uint64) _mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpgt_epi64(_mm256_sub_epi64(ld(p + 4 * k), lo), span))) << (4 * k);
-	return ~m;
-}
-
-K2 __m256i
-set8(uint64 v)
-{
-	return _mm256_set1_epi8((char) v);
-}
-
-K2 __m256i
-set16(uint64 v)
-{
-	return _mm256_set1_epi16((short) v);
-}
-
-K2 __m256i
-set32(uint64 v)
-{
-	return _mm256_set1_epi32((int) v);
-}
-
 K2 __m256i
 set64(uint64 v)
 {
 	return _mm256_set1_epi64x((long long) v);
 }
-
-#define SIGN(T)		((T) ((T) 1 << (sizeof(T) * 8 - 1)))
-
-#define RANGE_AVX2(name, T, set, word) \
-F2 void \
-name(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits) \
-{ \
-	const __m256i l = set((T) (lo + SIGN(T))), s = set((T) (span ^ SIGN(T))); \
-	SIFT_COLK_BITS_OF(T, a, n, bits, word, l, s); \
-}
-
-RANGE_AVX2(range_u8_avx2, uint8, set8, range8w)
-RANGE_AVX2(range_u16_avx2, uint16, set16, range16w)
-RANGE_AVX2(range_u32_avx2, uint32, set32, range32w)
-RANGE_AVX2(range_u64_avx2, uint64, set64, range64w)
 
 /* 8-bit LUT: byte x >> 3 of the 32-byte set (tlo / thi: its halves, broadcast), then bit x & 7 of it (pw: the powers of two) */
 K2 uint32
@@ -554,11 +443,6 @@ unpack_avx2(const uint8 *src, uint32 bits, uint32 n, uint32 *dst)
 		unpack_tmpl(src, bits, n, dst, false);
 }
 
-SIFT_VEC_PUSH
-#define CV_FN(x)	static void x##_avx2
-#include "col/f1/kern/vec.h"
-SIFT_VEC_POP
-
 /* 32 flags a step: the four bytes of the mask each replicated over eight lanes, one bit kept per lane */
 F2 void
 bits_to_flags_avx2(const uint64 *bits, uint32 n, uint8 *flags)
@@ -604,7 +488,7 @@ SIFT_VEC_PUSH
 SIFT_VEC_POP
 
 const SiftColKernels sift_col_kernels_avx2 = {
-	.range = {range_u8_avx2, range_u16_avx2, range_u32_avx2, range_u64_avx2},
+	.range = {sift_cc_range_u8_avx2, sift_cc_range_u16_avx2, sift_cc_range_u32_avx2, sift_cc_range_u64_avx2},
 	.lut = {lut_u8_avx2, lut_u16_avx2, lut_u32_avx2},
 	.bits_and = bits_and_avx2,
 	.bits_or = bits_or_avx2,
@@ -616,12 +500,12 @@ const SiftColKernels sift_col_kernels_avx2 = {
 	.zone_set = zone_set_avx2,
 	.zone_notnull = zone_notnull_avx2,
 	.unpack = unpack_avx2,
-	.for_i64 = {for_i64_u8_avx2, for_i64_u16_avx2, for_i64_u32_avx2, for_i64_u64_avx2},
-	.for_i64_sel = {sift_colk_for_sel_u8_scalar, sift_colk_for_sel_u16_scalar, sift_colk_for_sel_u32_scalar, sift_colk_for_sel_u64_avx2},
-	.gather_u32 = gather_u32_avx2,
+	.for_i64 = {sift_cc_for_i64_u8_avx2, sift_cc_for_i64_u16_avx2, sift_cc_for_i64_u32_avx2, sift_cc_for_i64_u64_avx2},
+	.for_i64_sel = {sift_cc_for_sel_u8_scalar, sift_cc_for_sel_u16_scalar, sift_cc_for_sel_u32_scalar, sift_cc_for_sel_u64_avx2},
+	.gather_u32 = sift_cc_gather_u32_avx2,
 	.int_stats = sift_colk_int_stats_avx2,
 	.gather_stats = sift_colk_gather_stats_avx2,
-	.f8_from_keys = f8_from_keys_avx2,
+	.f8_from_keys = sift_cc_f8_from_keys_avx2,
 	.bits_to_flags = bits_to_flags_avx2,
 	.expand_parents = expand_parents_avx2,
 	.str_contains = str_contains_avx2,

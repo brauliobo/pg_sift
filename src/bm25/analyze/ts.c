@@ -54,7 +54,7 @@ slot_victim(void)
 }
 
 static uint64
-slots_oldest(void)
+slots_oldest(void *ctx pg_attribute_unused())
 {
 	MemoSlot   *s = slot_victim();
 
@@ -62,7 +62,7 @@ slots_oldest(void)
 }
 
 static bool
-slots_evict_one(void)
+slots_evict_one(void *ctx pg_attribute_unused())
 {
 	MemoSlot   *s = slot_victim();
 
@@ -74,14 +74,7 @@ slots_evict_one(void)
 	return true;
 }
 
-static void
-slots_evict_all(void)
-{
-	while (slots_evict_one())
-		;
-}
-
-static const SiftCacheKind slots_kind = {"bm25_analyze_ts", slots_oldest, slots_evict_one, slots_evict_all};
+static const SiftCacheKind slots_kind = {"bm25_analyze_ts", slots_oldest, slots_evict_one, NULL};
 
 static void
 memo_invalidate(Datum arg, int cacheid, uint32 hashvalue)

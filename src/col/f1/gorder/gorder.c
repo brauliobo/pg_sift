@@ -883,17 +883,6 @@ sift_cgord_build_grouped(const int64 *key, const uint64 *tid, const int64 *group
 	pfree(ent);
 }
 
-static void
-put_varint(StringInfo out, uint32 v)
-{
-	while (v >= 0x80)
-	{
-		appendStringInfoChar(out, (char) (v | 0x80));
-		v >>= 7;
-	}
-	appendStringInfoChar(out, (char) v);
-}
-
 void
 sift_cgord_build_text(SiftEntSrc *src, uint32 nvals, uint32 nnull, const SiftCDict *d, uint32 collid, const uint32 *order, bool dense, bool perm, SiftBlob *out)
 {
@@ -929,8 +918,8 @@ sift_cgord_build_text(SiftEntSrc *src, uint32 nvals, uint32 nnull, const SiftCDi
 			else
 				while (shared < Min(len, plen) && s[shared] == prev[shared])
 					shared++;
-			put_varint(&body, shared);
-			put_varint(&body, len - shared);
+			sift_col_put_varint(&body, shared);
+			sift_col_put_varint(&body, len - shared);
 			appendBinaryStringInfo(&body, s + shared, len - shared);
 			prev = s;
 			plen = len;

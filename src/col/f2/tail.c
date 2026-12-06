@@ -247,7 +247,7 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 	{
 		case TAIL_PART:
 			{
-				SiftCompactCut cut = store->host->host_kind == SIFT_F2_HOST_INDEX ? sift_f2_rel_cut(sift_f2_rel(rel)) : sift_f2_store_cut(store);
+				SiftCompactCut cut = sift_f2_store_cut(store);
 				const bool	scoped = sift_f2_scoped(rel);
 				SiftManifestRead mr = {0};
 				SiftPartDesc *before = NULL;

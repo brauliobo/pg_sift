@@ -156,7 +156,7 @@ main(void)
 	SIFT_CHECKF(deleted == 2 && gone_rows(&p, &res) == 0 && res == SIFT_GONE_NONE, "a put of no cube freed the one held and answers none");
 	sift_f2s_gone_cache_put(&p, 1, all, &a);
 	SIFT_CHECKF(deleted == 2 && gone_rows(&p, &res) == 3, "a cube in place of none frees nothing");
-	gone_cache_clear();
+	sift_pin_cache_drop_all(&gone_pool);
 	SIFT_CHECKF(deleted == 3 && gone_rows(&p, &res) == -1, "dropping the cache frees its context and answers no get");
 	sift_scube_free(&a);
 	sift_scube_free(&b);

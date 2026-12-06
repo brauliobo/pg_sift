@@ -257,7 +257,7 @@ static int	nents;
 static MemoryContext dummy_container;
 
 static uint64
-dummy_oldest(void)
+dummy_oldest(void *ctx pg_attribute_unused())
 {
 	uint64		best = UINT64_MAX;
 
@@ -268,7 +268,7 @@ dummy_oldest(void)
 }
 
 static bool
-dummy_evict_one(void)
+dummy_evict_one(void *ctx pg_attribute_unused())
 {
 	int			victim = -1;
 
@@ -282,14 +282,7 @@ dummy_evict_one(void)
 	return true;
 }
 
-static void
-dummy_evict_all(void)
-{
-	while (dummy_evict_one())
-		;
-}
-
-static const SiftCacheKind dummy_kind = {"dummy_o1", dummy_oldest, dummy_evict_one, dummy_evict_all};
+static const SiftCacheKind dummy_kind = {"dummy_o1", dummy_oldest, dummy_evict_one, NULL};
 
 static void
 test_o1_churn_and_zero_drift(void)
@@ -337,7 +330,7 @@ test_o1_churn_and_zero_drift(void)
 				"total bytes %zu exceeded budget %zu",
 				sift_cache_total_bytes(), (Size) sift_backend_cache_kb * 1024);
 
-	dummy_evict_all();
+	sift_cache_kind_evict_all(&dummy_kind);
 	SIFT_CHECKF(sift_cache_total_bytes() == ground_truth_bytes(watched_root),
 				"post-evict-all drift: tracked=%zu vs actual=%zu",
 				sift_cache_total_bytes(), ground_truth_bytes(watched_root));

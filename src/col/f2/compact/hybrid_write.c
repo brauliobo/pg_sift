@@ -422,17 +422,7 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		}
 	}
 	if (hx->has_tstride)
-	{
-		SiftPartBuf ts = {0};
-		SiftTStrideHeader th = {.ngranules = ng,.total_strides = tstride_total};
-
-		tstride_off[ng] = tstride_total;
-		sift_part_buf_append(&ts, &th, sizeof(th));
-		sift_part_buf_append(&ts, tstride_off, ((Size) ng + 1) * sizeof(uint32));
-		sift_part_buf_pad8(&ts);
-		sift_part_buf_append(&ts, tstrides.data, tstrides.len);
-		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
-	}
+		sift_part_add_tstride_section(secs, &nsec, ng, tstride_off, &tstrides);
 	if (nrows <= UINT32_MAX && hx->any_tid_hash)
 	{
 		uint64		hash_len = 0;
@@ -447,11 +437,8 @@ emit_subpart(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng,
 		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, excs.data, excs.len, false);
 	{
 		SiftAuxBudget aux;
-		uint64		fixed = 0;
 
-		for (int i = 0; i < nsec; i++)
-			fixed += secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS ? 0 : secs[i].len;
-		sift_aux_begin(&aux, gtotal + dictsec.len, gtotal + dictsec.len, fixed, (uint32) Min(nrows, PG_UINT32_MAX), ng, SIFT_MAX_PART_LEVEL);
+		sift_aux_begin(&aux, gtotal + dictsec.len, gtotal + dictsec.len, sift_part_inline_sec_bytes(secs, nsec), (uint32) Min(nrows, PG_UINT32_MAX), ng, SIFT_MAX_PART_LEVEL);
 		marks = sift_hybrid_splice_marks(hx, grans, ng, &marks_len);
 		if (marks != NULL && sift_aux_marks(&aux, marks_len))
 		{

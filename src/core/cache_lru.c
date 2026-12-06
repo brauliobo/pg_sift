@@ -54,7 +54,7 @@ sift_cache_lru_enter(SiftCacheLru *c, const void *key)
 	{
 		HASHCTL		ctl = {.keysize = c->keysize,.entrysize = c->entrysize,.hcxt = sift_cache_lru_context(c)};
 
-		c->htab = hash_create(c->name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		c->htab = hash_create(c->htab_name != NULL ? c->htab_name : c->name, 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	}
 	entry = hash_search(c->htab, key, HASH_ENTER, &found);
 	if (found)
@@ -84,14 +84,18 @@ sift_cache_lru_remove(SiftCacheLru *c, void *entry)
 }
 
 uint64
-sift_cache_lru_oldest(SiftCacheLru *c)
+sift_cache_lru_oldest(void *ctx)
 {
-	return c->htab == NULL || dlist_is_empty(&c->lru) ? UINT64_MAX : node_of(c, entry_of(c, dlist_head_node(&c->lru)))->used;
+	const SiftCacheLru *c = ctx;
+
+	return c->htab == NULL || dlist_is_empty(&c->lru) ? UINT64_MAX : node_of(c, entry_of(c, dlist_head_node((dlist_head *) &c->lru)))->used;
 }
 
 bool
-sift_cache_lru_evict(SiftCacheLru *c)
+sift_cache_lru_evict(void *ctx)
 {
+	SiftCacheLru *c = ctx;
+
 	if (c->htab == NULL || dlist_is_empty(&c->lru))
 		return false;
 	sift_cache_lru_remove(c, entry_of(c, dlist_head_node(&c->lru)));
@@ -99,8 +103,8 @@ sift_cache_lru_evict(SiftCacheLru *c)
 }
 
 void
-sift_cache_lru_clear(SiftCacheLru *c)
+sift_cache_lru_clear(void *ctx)
 {
-	while (sift_cache_lru_evict(c))
+	while (sift_cache_lru_evict(ctx))
 		;
 }

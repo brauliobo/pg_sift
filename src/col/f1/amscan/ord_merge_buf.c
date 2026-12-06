@@ -20,7 +20,7 @@ static int	ngbuf_spare;
 static uint64 gbuf_used;
 
 static bool
-gbuf_evict_one(void)
+gbuf_evict_one(void *ctx pg_attribute_unused())
 {
 	if (ngbuf_spare == 0)
 		return false;
@@ -28,20 +28,13 @@ gbuf_evict_one(void)
 	return true;
 }
 
-static void
-gbuf_evict_all(void)
-{
-	while (gbuf_evict_one())
-		;
-}
-
 static uint64
-gbuf_oldest(void)
+gbuf_oldest(void *ctx pg_attribute_unused())
 {
 	return ngbuf_spare > 0 ? gbuf_used : UINT64_MAX;
 }
 
-static const SiftCacheKind gbuf_kind = {"agg_cursors", gbuf_oldest, gbuf_evict_one, gbuf_evict_all};
+static const SiftCacheKind gbuf_kind = {"agg_cursors", gbuf_oldest, gbuf_evict_one, NULL};
 
 void
 ordm_buf_put(SiftCGOrdBuf *b)

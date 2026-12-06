@@ -42,7 +42,7 @@ typedef struct Cell
 AggMember *
 sift_f2_agg_member_new(const AggScan *s, const SiftAggCol *c)
 {
-	const SiftColSchema *sch = s->is_table ? sift_f2_store_open(s->host)->schema : sift_col_rel(s->host)->schema;
+	const SiftColSchema *sch = sift_f2_store_open(s->host)->schema;
 	List	   *path = sift_agg_member_path(s->spec, c->jmember);
 	const AttrNumber doc_att = s->is_table ? c->attno : s->host->rd_index->indkey.values[c->attno - 1];
 	const Const *numeric_match = sift_agg_member_numeric_match(s->spec, c->jmember);

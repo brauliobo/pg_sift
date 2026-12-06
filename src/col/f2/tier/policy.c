@@ -217,7 +217,7 @@ policies_victim(void)
 }
 
 static uint64
-policies_oldest(void)
+policies_oldest(void *ctx pg_attribute_unused())
 {
 	Opened	   *victim = policies_victim();
 
@@ -225,7 +225,7 @@ policies_oldest(void)
 }
 
 static bool
-policies_evict_one(void)
+policies_evict_one(void *ctx pg_attribute_unused())
 {
 	Opened	   *victim = policies_victim();
 
@@ -237,7 +237,7 @@ policies_evict_one(void)
 }
 
 static void
-policies_evict_all(void)
+policies_evict_all(void *ctx pg_attribute_unused())
 {
 	for (int i = 0; i < nopened; i++)
 		opened_close(&opened[i]);

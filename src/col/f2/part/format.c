@@ -27,8 +27,8 @@ sift_section_known(uint16 tag)
 		(tag >= SEC_LEAF_STATS && tag <= SEC_SCHEMA_DEFAULTS && tag != 0x0302) || (tag >= SEC_SCOPE_HDR && tag <= SEC_SCOPE_MEMBER_KEYS);
 }
 
-static int
-secin_cmp(const void *a, const void *b)
+int
+sift_part_secin_cmp(const void *a, const void *b)
 {
 	return (int) ((const SiftSecInput *) a)->tag - (int) ((const SiftSecInput *) b)->tag;
 }
@@ -117,8 +117,8 @@ fits_header_page(const SiftSecInput *secs, int nsec)
 }
 
 /* The sections the readers reach through sift_part_read_section or sift_part_read_section_bytes, which may sit in the header page */
-static bool
-inlinable(uint16 tag)
+bool
+sift_part_section_inlinable(uint16 tag)
 {
 	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX || tag == SEC_TID_OFFSETS || tag == SEC_GRANULE_TSTRIDE || tag == SEC_VARIANT_EXC || tag == SEC_PREAGG || tag == SEC_POINT ||
 		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS || tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES;
@@ -146,10 +146,10 @@ extent_reserve(const SiftSecInput *secs, int nsec)
 }
 
 /* STOR[STOR-COL-01]: greedy inline of the small metadata sections in SIFT_PT_PARTHDR (reclaims ~7.3 KB of header slack and a tail page per part) */
-static void
-inline_small_sections(SiftSecInput *secs, int nsec)
+void
+sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes)
 {
-	uint64		room = SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - (uint64) nsec * sizeof(SiftSecDirEntry) - extent_reserve(secs, nsec);
+	uint64		room = SIFT_PAGE_PAYLOAD - sizeof(SiftPartHeaderData) - (uint64) nsec * sizeof(SiftSecDirEntry) - extent_reserve_bytes;
 	/* check-memory: allow one pointer for each section of the part */
 	const SiftSecInput **cand = palloc(Max(nsec, 1) * sizeof(*cand));
 	int			n = 0;
@@ -158,7 +158,7 @@ inline_small_sections(SiftSecInput *secs, int nsec)
 	{
 		if (secs[i].inline_in_header)
 			room -= Min(room, (uint64) MAXALIGN(secs[i].len));
-		else if (secs[i].fill == NULL && inlinable(secs[i].tag))
+		else if (secs[i].fill == NULL && sift_part_section_inlinable(secs[i].tag))
 			cand[n++] = &secs[i];
 	}
 	qsort(cand, n, sizeof(*cand), len_cmp);
@@ -168,6 +168,67 @@ inline_small_sections(SiftSecInput *secs, int nsec)
 		((SiftSecInput *) cand[i])->inline_in_header = true;
 	}
 	pfree(cand);
+}
+
+static void
+init_part_hdr(SiftPartHeaderData *h, const SiftPartIn *in, int nsec, uint64 stream_bytes,
+			  uint32 ninline, uint32 total_extents, BlockNumber extlist, uint32 inline_bytes, bool inline_stream)
+{
+	*h = (SiftPartHeaderData) {
+		.magic = SIFT_PARTHDR_MAGIC,
+		.version = SIFT_PARTHDR_VERSION,
+		.nsec = (uint16) nsec,
+		.flags = in->flags | (inline_stream ? SIFT_PART_FLAG_INLINE_STREAM : 0),
+		.part_gen = in->part_gen,
+		.part_id = in->part_id,
+		.level = in->level,
+		.ncols = in->ncols,
+		.nrows = in->nrows,
+		.stream_bytes = stream_bytes,
+		.ngranules = in->ngranules,
+		.granule_rows = in->granule_rows,
+		.min_xid = in->min_xid,
+		.max_xid = in->max_xid,
+		.total_extents = total_extents,
+		.ninline_extents = ninline,
+		.extlist_blk = extlist,
+		.secdir_off = sizeof(SiftPartHeaderData),
+		.extents_off = sizeof(SiftPartHeaderData) + (uint32) nsec * sizeof(SiftSecDirEntry),
+		.inline_meta_off = inline_bytes > 0 ? sizeof(SiftPartHeaderData) + (uint32) nsec * sizeof(SiftSecDirEntry) + ninline * sizeof(SiftExtent) : 0,
+		.inline_meta_len = inline_bytes,
+	};
+}
+
+void
+sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn *in, const SiftSecInput *secs,
+							SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext,
+							uint32 ninline, uint32 total_extents, BlockNumber extlist, uint32 inline_bytes,
+							bool inline_stream)
+{
+	PGAlignedBlock img;
+	Page		page = img.data;
+	SiftPartHeaderData *h;
+	uint32		fixed = sizeof(SiftPartHeaderData) + (uint32) nsec * sizeof(SiftSecDirEntry);
+	SiftXlog	x;
+
+	sift_page_init_part(page, SIFT_PT_PARTHDR, in->part_gen, in->part_id);
+	h = PHDR(page);
+	init_part_hdr(h, in, nsec, stream_bytes, ninline, total_extents, extlist, inline_bytes, inline_stream);
+	for (int i = 0; i < nsec; i++)
+		if (secs[i].inline_in_header)
+			dir[i].off += h->inline_meta_off;
+	memcpy(SiftPageGetData(page) + h->secdir_off, dir, (Size) nsec * sizeof(SiftSecDirEntry));
+	if (ninline > 0)
+		memcpy(SiftPageGetData(page) + h->extents_off, ext, (Size) ninline * sizeof(SiftExtent));
+	for (int i = 0; i < nsec; i++)
+		if (secs[i].inline_in_header)
+			memcpy(SiftPageGetData(page) + dir[i].off, secs[i].data, secs[i].len);
+	SiftPageSetUsed(page, fixed + ninline * sizeof(SiftExtent) + inline_bytes);
+	sift_page_seal(page);
+
+	x = sift_xlog_start(rel);
+	memcpy(sift_xlog_register(&x, sift_blk_new(rel, hdr_blk), GENERIC_XLOG_FULL_IMAGE), page, BLCKSZ);
+	sift_xlog_done(&x);
 }
 
 static void
@@ -276,18 +337,14 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	SiftExtent *ext;
 	int			next = 0, taken;
 	uint64		chunk = in->max_extent_blocks > 0 ? in->max_extent_blocks : SIFT_FSM_MAX_EXTENT;
-	PGAlignedBlock img;
-	Page		page = img.data;
-	SiftPartHeaderData *h;
 	BlockNumber extlist = InvalidBlockNumber, hdr_blk;
-	SiftXlog	x;
 	MemoryContext cx;
 
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
-	qsort(secs, nsec, sizeof(SiftSecInput), secin_cmp);
+	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
 	inline_stream = fits_header_page(secs, nsec);
 	if (!inline_stream)
-		inline_small_sections(secs, nsec);
+		sift_part_inline_sections(secs, nsec, extent_reserve(secs, nsec));
 	for (int i = 0; i < nsec; i++)
 	{
 		secs[i].inline_in_header |= inline_stream;
@@ -337,43 +394,7 @@ sift_part_write(Relation rel, const SiftPartIn *in)
 	{
 		if (npages > 0)
 			write_stream(rel, in, secs, dir, nsec, stream_bytes, ext, next, pre_extended);
-		sift_page_init_part(page, SIFT_PT_PARTHDR, in->part_gen, in->part_id);
-		h = PHDR(page);
-		h->magic = SIFT_PARTHDR_MAGIC;
-		h->version = SIFT_PARTHDR_VERSION;
-		h->nsec = nsec;
-		h->flags = in->flags | (inline_stream ? SIFT_PART_FLAG_INLINE_STREAM : 0);
-		h->part_gen = in->part_gen;
-		h->part_id = in->part_id;
-		h->level = in->level;
-		h->ncols = in->ncols;
-		h->nrows = in->nrows;
-		h->stream_bytes = stream_bytes;
-		h->ngranules = in->ngranules;
-		h->granule_rows = in->granule_rows;
-		h->min_xid = in->min_xid;
-		h->max_xid = in->max_xid;
-		h->total_extents = next;
-		h->ninline_extents = ninline;
-		h->extlist_blk = extlist;
-		h->secdir_off = sizeof(SiftPartHeaderData);
-		h->extents_off = fixed;
-		h->inline_meta_off = inline_bytes > 0 ? fixed + ninline * sizeof(SiftExtent) : 0;
-		h->inline_meta_len = inline_bytes;
-		for (int i = 0; i < nsec; i++)
-			if (secs[i].inline_in_header)
-				dir[i].off += h->inline_meta_off;
-		memcpy(SiftPageGetData(page) + h->secdir_off, dir, nsec * sizeof(SiftSecDirEntry));
-		memcpy(SiftPageGetData(page) + h->extents_off, ext, ninline * sizeof(SiftExtent));
-		for (int i = 0; i < nsec; i++)
-			if (secs[i].inline_in_header)
-				memcpy(SiftPageGetData(page) + dir[i].off, secs[i].data, secs[i].len);
-		SiftPageSetUsed(page, fixed + ninline * sizeof(SiftExtent) + inline_bytes);
-		sift_page_seal(page);
-
-		x = sift_xlog_start(rel);
-		memcpy(sift_xlog_register(&x, sift_blk_new(rel, hdr_blk), GENERIC_XLOG_FULL_IMAGE), page, BLCKSZ);
-		sift_xlog_done(&x);
+		sift_part_write_header_page(rel, hdr_blk, in, secs, dir, nsec, stream_bytes, ext, ninline, next, extlist, inline_bytes, inline_stream);
 	}
 	PG_CATCH();
 	{
@@ -406,7 +427,7 @@ sift_part_in_memory(Relation rel, const SiftPartIn *in, SiftPartDesc *d)
 	SiftPartHeaderData *h;
 
 	memcpy(secs, in->sections, nsec * sizeof(SiftSecInput));
-	qsort(secs, nsec, sizeof(SiftSecInput), secin_cmp);
+	qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
 	for (int i = 0; i < nsec; i++)
 	{
 		if (secs[i].fill != NULL || (i > 0 && secs[i].tag == secs[i - 1].tag))
@@ -420,24 +441,9 @@ sift_part_in_memory(Relation rel, const SiftPartIn *in, SiftPartDesc *d)
 	}
 	image = palloc0(fixed + inline_bytes);
 	h = (SiftPartHeaderData *) image;
-	h->magic = SIFT_PARTHDR_MAGIC;
-	h->version = SIFT_PARTHDR_VERSION;
-	h->nsec = nsec;
-	h->flags = in->flags | SIFT_PART_FLAG_INLINE_STREAM;
-	h->part_gen = in->part_gen;
-	h->part_id = in->part_id;
-	h->level = in->level;
-	h->ncols = in->ncols;
-	h->nrows = in->nrows;
-	h->ngranules = in->ngranules;
-	h->granule_rows = in->granule_rows;
-	h->min_xid = in->min_xid;
-	h->max_xid = in->max_xid;
-	h->extlist_blk = InvalidBlockNumber;
-	h->secdir_off = sizeof(SiftPartHeaderData);
-	h->extents_off = fixed;
-	h->inline_meta_off = inline_bytes > 0 ? fixed : 0;
-	h->inline_meta_len = inline_bytes;
+	init_part_hdr(h, in, nsec, 0, 0, 0, InvalidBlockNumber, inline_bytes, true);
+	if (inline_bytes == 0)
+		h->inline_meta_off = 0;
 	memcpy(image + h->secdir_off, dir, nsec * sizeof(SiftSecDirEntry));
 	for (int i = 0; i < nsec; i++)
 		memcpy(image + dir[i].off, secs[i].data, secs[i].len);

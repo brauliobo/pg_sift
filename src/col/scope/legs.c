@@ -32,26 +32,8 @@ static struct LegsMemo
 } legs_memo[LEGS_MEMO_N];
 static SiftRing legs_memo_ring;
 
-static uint64
-legs_oldest(void)
-{
-	return sift_scope_memo_oldest(legs_memo, sizeof(legs_memo[0]), LEGS_MEMO_N);
-}
-
-static bool
-legs_evict_one(void)
-{
-	return sift_scope_memo_evict_oldest(legs_memo, sizeof(legs_memo[0]), LEGS_MEMO_N);
-}
-
-static void
-legs_evict_all(void)
-{
-	while (legs_evict_one())
-		;
-}
-
-static const SiftCacheKind legs_kind = {"col_scope_legs", legs_oldest, legs_evict_one, legs_evict_all};
+static SiftScopeMemoRing legs_ring = SIFT_SCOPE_MEMO_RING(legs_memo);
+static const SiftCacheKind legs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_legs", &legs_ring);
 
 static void
 legs_copy(SiftScopeLeg to[2], const SiftScopeLeg from[2], int n)

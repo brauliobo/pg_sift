@@ -58,7 +58,7 @@ dead_victim(void)
 }
 
 static uint64
-dead_oldest(void)
+dead_oldest(void *ctx pg_attribute_unused())
 {
 	DeadEnt    *e = dead_victim();
 
@@ -76,7 +76,7 @@ dead_drop(DeadEnt *e)
 }
 
 static bool
-dead_evict_one(void)
+dead_evict_one(void *ctx pg_attribute_unused())
 {
 	DeadEnt    *e = dead_victim();
 
@@ -87,7 +87,7 @@ dead_evict_one(void)
 }
 
 static void
-dead_evict_all(void)
+dead_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 

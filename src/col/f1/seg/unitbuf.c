@@ -28,28 +28,23 @@ static int	nunit_spare;
 static uint64 unit_spare_tick;
 
 static uint64
-unit_spare_oldest(void)
+unit_spare_oldest(void *ctx)
 {
+	(void) ctx;
 	return nunit_spare > 0 ? unit_spare_tick : UINT64_MAX;
 }
 
 static bool
-unit_spare_evict_one(void)
+unit_spare_evict_one(void *ctx)
 {
+	(void) ctx;
 	if (nunit_spare == 0)
 		return false;
 	sift_cache_free(unit_spare[--nunit_spare].buf);
 	return true;
 }
 
-static void
-unit_spare_evict_all(void)
-{
-	while (unit_spare_evict_one())
-		;
-}
-
-static const SiftCacheKind unit_spare_kind = {"col_unit_spare", unit_spare_oldest, unit_spare_evict_one, unit_spare_evict_all};
+static const SiftCacheKind unit_spare_kind = {"col_unit_spare", unit_spare_oldest, unit_spare_evict_one, NULL};
 
 static void
 unit_give_back(SegPriv *pv)

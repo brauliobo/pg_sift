@@ -4,6 +4,7 @@
 #ifndef SIFT_COL_KERN_INT_H
 #define SIFT_COL_KERN_INT_H
 
+#include "col/codec/int.h"
 #include "core/simd_kern.h"
 #include "bm25/bitmap/kern.h"
 #include "bm25/kernels/int.h"
@@ -14,10 +15,6 @@ extern const SiftColKernels sift_col_kernels_avx512;
 
 #if defined(SIFT_HAVE_NEON)
 /* The NEON kernels (kern_neon.c); the NEON table is in kern.c, next to the scalar kernels it keeps for the other slots */
-extern void sift_colk_range_u8_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
-extern void sift_colk_range_u16_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
-extern void sift_colk_range_u32_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
-extern void sift_colk_range_u64_neon(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
 extern uint32 sift_colk_bits_to_idx_neon(const uint64 *bits, uint32 nwords, uint32 base, uint32 *idx);
 extern void sift_colk_unpack_neon(const uint8 *src, uint32 bits, uint32 n, uint32 *dst);
 extern void sift_colk_lut_u8_neon(const void *a, uint32 n, const uint64 *lutbits, uint64 *bits);
@@ -25,14 +22,8 @@ extern void sift_colk_zone_range_neon(const int64 *mn, const int64 *mx, uint32 n
 extern void sift_colk_zone_notnull_neon(const uint32 *nnull, const uint32 *nvals, uint32 n, uint64 *keep);
 extern void sift_colk_bits_to_flags_neon(const uint64 *bits, uint32 n, uint8 *flags);
 extern uint64 sift_colk_bits_and_count_neon(const uint64 *a, const uint64 *b, uint32 nwords);
-extern void sift_colk_for_i64_u8_neon(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_i64_u16_neon(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_i64_u32_neon(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_i64_u64_neon(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_f8_from_keys_neon(int64 *a, uint32 n);
 extern void sift_colk_zone_set_neon(const uint64 (*set)[4], uint32 n, const uint64 *probe, uint64 *keep);
 extern void sift_colk_expand_parents_neon(const uint32 *end, uint32 np, uint32 *parent);
-extern void sift_colk_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
 extern void sift_colk_anc_match32_neon(const uint32 *a, uint32 n, uint32 base, uint32 c, uint32 bmin, uint32 bmax, uint64 *bits);
 extern void sift_colk_anc_match_neon(const int64 *a, uint32 n, uint64 c, uint64 flip, uint64 bmin, uint64 bmax, uint64 *bits);
 extern void sift_colk_str_contains_neon(uint64 *out, const char *bytes, const uint32 *off, uint32 n, const char *needle, uint32 m, bool fold);
@@ -115,21 +106,10 @@ extern const uint8 sift_colk_lut_pos[256][8];
 
 /* The scalar kernels the AVX2 kernels finish with (the tail of an array) */
 extern void sift_colk_unpack_scalar(const uint8 *src, uint32 bits, uint32 n, uint32 *dst);
-extern void sift_colk_for_i64_u8_scalar(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_i64_u16_scalar(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_i64_u32_scalar(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_i64_u64_scalar(const void *a, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_sel_u8_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_sel_u16_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_sel_u32_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_for_sel_u64_scalar(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
-extern void sift_colk_gather_u32_scalar(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
-extern void sift_colk_for_sel_u64_avx2(const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
 extern void sift_colk_int_stats_avx2(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq);
 extern void sift_colk_int_stats_scalar(const int64 *a, uint32 n, int64 *mn, int64 *mx, int64 *sum, uint64 *sq);
 extern void sift_colk_gather_stats_avx2(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx);
 extern void sift_colk_gather_stats_scalar(const int64 *a, const uint32 *idx, uint32 n, int64 *sum, int64 *mn, int64 *mx);
-extern void sift_colk_f8_from_keys_scalar(int64 *a, uint32 n);
 extern void sift_colk_bits_to_flags_scalar(const uint64 *bits, uint32 n, uint8 *flags);
 extern void sift_colk_anc_match32_scalar(const uint32 *a, uint32 n, uint32 base, uint32 c, uint32 bmin, uint32 bmax, uint64 *bits);
 extern void sift_colk_anc_match_scalar(const int64 *a, uint32 n, uint64 c, uint64 flip, uint64 bmin, uint64 bmax, uint64 *bits);

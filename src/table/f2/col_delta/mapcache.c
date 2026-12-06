@@ -265,7 +265,7 @@ oldest_evictable(void)
 }
 
 static uint64
-mapcache_oldest(void)
+mapcache_oldest(void *ctx pg_attribute_unused())
 {
 	const MapSlot *s = oldest_evictable();
 
@@ -273,7 +273,7 @@ mapcache_oldest(void)
 }
 
 static bool
-mapcache_evict_one(void)
+mapcache_evict_one(void *ctx pg_attribute_unused())
 {
 	MapSlot    *s = oldest_evictable();
 
@@ -284,7 +284,7 @@ mapcache_evict_one(void)
 }
 
 static void
-mapcache_evict_all(void)
+mapcache_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 

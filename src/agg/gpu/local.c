@@ -38,27 +38,21 @@ local_xact(XactEvent event, pg_attribute_unused() void *arg)
 }
 
 static uint64
-local_oldest(void)
+local_oldest(void *ctx pg_attribute_unused())
 {
 	return local.seat.vk != NULL && sift_vk_caps(local.seat.vk)->cache_bytes > 0 ? local.tick : UINT64_MAX;
 }
 
 static bool
-local_evict_one(void)
+local_evict_one(void *ctx pg_attribute_unused())
 {
 	return local.seat.vk != NULL && sift_vk_release(local.seat.vk, true);
 }
 
 static void
-local_evict_all(void)
-{
-	(void) local_evict_one();
-}
-
-static void
 local_hooks(void)
 {
-	static const SiftCacheKind kind = {"gpu local", local_oldest, local_evict_one, local_evict_all};
+	static const SiftCacheKind kind = {"gpu local", local_oldest, local_evict_one, NULL};
 
 	if (local.hooks)
 		return;

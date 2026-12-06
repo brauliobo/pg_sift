@@ -189,7 +189,7 @@ store_victim(void)
 }
 
 static uint64
-store_oldest(void)
+store_oldest(void *ctx pg_attribute_unused())
 {
 	StoreEntry *victim = store_victim();
 
@@ -197,7 +197,7 @@ store_oldest(void)
 }
 
 static bool
-store_evict_one(void)
+store_evict_one(void *ctx pg_attribute_unused())
 {
 	StoreEntry *victim = store_victim();
 
@@ -207,18 +207,10 @@ store_evict_one(void)
 	return true;
 }
 
-static void
-store_evict_all(void)
-{
-	while (store_evict_one())
-		;
-}
-
 static const SiftCacheKind store_cache_kind = {
 	.name = "f2_store_cache",
 	.oldest = store_oldest,
 	.evict_one = store_evict_one,
-	.evict_all = store_evict_all,
 };
 
 static void

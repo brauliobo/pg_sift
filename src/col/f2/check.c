@@ -280,8 +280,7 @@ sift_f2_check_part(Relation rel, const SiftPartSpec *current, const SiftPartitio
 char *
 sift_f2_check_keys(Relation rel)
 {
-	const bool	is_index = rel->rd_rel->relkind == RELKIND_INDEX;
-	const SiftPartSpec *spec = is_index ? &sift_f2_rel(rel)->spec : &sift_f2_store_open(rel)->spec;
+	const SiftPartSpec *spec = &sift_f2_store_open(rel)->spec;
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	MemoryContext part_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check part");
 	uint64		parts = 0,

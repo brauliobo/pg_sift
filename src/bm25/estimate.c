@@ -48,7 +48,7 @@ memo_victim(void)
 }
 
 static uint64
-memo_oldest(void)
+memo_oldest(void *ctx pg_attribute_unused())
 {
 	EstimateMemo *m = memo_victim();
 
@@ -56,7 +56,7 @@ memo_oldest(void)
 }
 
 static bool
-memo_evict_one(void)
+memo_evict_one(void *ctx pg_attribute_unused())
 {
 	EstimateMemo *m = memo_victim();
 
@@ -67,14 +67,7 @@ memo_evict_one(void)
 	return true;
 }
 
-static void
-memo_evict_all(void)
-{
-	while (memo_evict_one())
-		;
-}
-
-static const SiftCacheKind estimate_kind = {"bm25_estimate", memo_oldest, memo_evict_one, memo_evict_all};
+static const SiftCacheKind estimate_kind = {"bm25_estimate", memo_oldest, memo_evict_one, NULL};
 
 static bool
 key_add(StringInfo buf, const void *data, int n)

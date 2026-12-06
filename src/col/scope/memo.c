@@ -33,22 +33,24 @@ oldest_slot(void *ring, Size stride, int n)
 }
 
 uint64
-sift_scope_memo_oldest(const void *ring, Size stride, int n)
+sift_scope_memo_oldest(void *ctx)
 {
-	const SiftScopeMemoSlot *s = oldest_slot((void *) ring, stride, n);
+	const SiftScopeMemoRing *r = ctx;
+	const SiftScopeMemoSlot *s = oldest_slot(r->ring, r->stride, r->n);
 
 	return s == NULL ? UINT64_MAX : s->used;
 }
 
 bool
-sift_scope_memo_evict_oldest(void *ring, Size stride, int n)
+sift_scope_memo_evict_oldest(void *ctx)
 {
-	SiftScopeMemoSlot *s = oldest_slot(ring, stride, n);
+	const SiftScopeMemoRing *r = ctx;
+	SiftScopeMemoSlot *s = oldest_slot(r->ring, r->stride, r->n);
 
 	if (s == NULL)
 		return false;
 	sift_cache_delete_context(s->cx);
-	memset(s, 0, stride);
+	memset(s, 0, r->stride);
 	return true;
 }
 

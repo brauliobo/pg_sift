@@ -135,7 +135,7 @@ ent_unpinned_oldest(void)
 }
 
 static uint64
-dimcache_oldest(void)
+dimcache_oldest(void *ctx pg_attribute_unused())
 {
 	DimEnt	   *e = ent_unpinned_oldest();
 
@@ -143,7 +143,7 @@ dimcache_oldest(void)
 }
 
 static bool
-dimcache_evict_one(void)
+dimcache_evict_one(void *ctx pg_attribute_unused())
 {
 	DimEnt	   *e = ent_unpinned_oldest();
 
@@ -153,14 +153,7 @@ dimcache_evict_one(void)
 	return true;
 }
 
-static void
-dimcache_evict_all(void)
-{
-	while (dimcache_evict_one())
-		;
-}
-
-static const SiftCacheKind dimcache_kind = {"agg_dimensions", dimcache_oldest, dimcache_evict_one, dimcache_evict_all};
+static const SiftCacheKind dimcache_kind = {"agg_dimensions", dimcache_oldest, dimcache_evict_one, NULL};
 
 static void
 pin_release(void *arg)

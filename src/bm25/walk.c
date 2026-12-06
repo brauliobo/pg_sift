@@ -12,6 +12,7 @@
 #include "bm25/segment/int.h"
 #include "core/cmp.h"
 #include "core/memtrack.h"
+#include "core/varint.h"
 
 const uint32 sift_df_class_lo[SIFT_DF_CLASSES] = {1, 2, 3, 16, 128, 1024, 8192, 65536, 524288};
 const char *const sift_df_class_name[SIFT_DF_CLASSES] = {
@@ -241,16 +242,6 @@ check_record(Walk *w, SiftPosReader *pr, const char *term, int len, uint32 rank,
 				sift_key_block(key), (uint32) (key & 0xFFFF), len, term, cnt, last, tf, dl);
 }
 
-static int
-varint_len(uint64 x)
-{
-	int			n = 1;
-
-	for (; x >= 0x80; x >>= 7)
-		n++;
-	return n;
-}
-
 /* The bytes of one term in the parts of SiftPartStats, as the writers lay them out (bm25/dict/dict.h, bm25/posting/posting.h) */
 static void
 account_term(SiftPartStats *ps, bool packed, int shared, int len, const SiftTermInfo *info, const SiftPostingCursor *c)
@@ -262,21 +253,21 @@ account_term(SiftPartStats *ps, bool packed, int shared, int len, const SiftTerm
 	if (packed)
 	{
 		ps->dict_terms += 1 + (shared >= 15) + (len - shared - 1 >= 15) + len - shared;
-		ps->dict_entries += 2 + (df >= 15 ? varint_len(df - 15) : 0);
+		ps->dict_entries += 2 + (df >= 15 ? sift_varint_len(df - 15) : 0);
 	}
 	else
 	{
 		ps->dict_terms += 2 + len - shared;
-		ps->dict_entries += varint_len(df) + 2;
+		ps->dict_entries += sift_varint_len(df) + 2;
 	}
 	if (info->flags & SIFT_TERM_INLINE)
 	{
 		ps->inline_terms++;
-		ps->dict_inline_keys += (packed ? varint_len(sift_dict_pack_key(info->inline_keys[0])) : varint_len(info->inline_keys[0])) +
-			(df > 1 ? (packed ? varint_len(sift_dict_pack_key(info->inline_keys[1]) - sift_dict_pack_key(info->inline_keys[0])) :
-					   varint_len(info->inline_keys[1] - info->inline_keys[0])) : 0) + (tf1 ? 0 : df);
+		ps->dict_inline_keys += (packed ? sift_varint_len(sift_dict_pack_key(info->inline_keys[0])) : sift_varint_len(info->inline_keys[0])) +
+			(df > 1 ? (packed ? sift_varint_len(sift_dict_pack_key(info->inline_keys[1]) - sift_dict_pack_key(info->inline_keys[0])) :
+					   sift_varint_len(info->inline_keys[1] - info->inline_keys[0])) : 0) + (tf1 ? 0 : df);
 		if (pos)
-			ps->dict_inline_pos += varint_len(info->pos_len) + info->pos_len;
+			ps->dict_inline_pos += sift_varint_len(info->pos_len) + info->pos_len;
 	}
 	else
 	{
@@ -285,8 +276,8 @@ account_term(SiftPartStats *ps, bool packed, int shared, int len, const SiftTerm
 					nrows;
 
 		ps->blob_terms++;
-		ps->dict_entries += varint_len(info->post_len) + varint_len(info->post_len - info->codec_len) +
-			(tf1 ? 0 : varint_len(info->nnib)) + (pos ? varint_len(info->pos_len) : 0);
+		ps->dict_entries += sift_varint_len(info->post_len) + sift_varint_len(info->post_len - info->codec_len) +
+			(tf1 ? 0 : sift_varint_len(info->nnib)) + (pos ? sift_varint_len(info->pos_len) : 0);
 		sift_post_group_stats(c, &ng, &nrows);
 		if (info->flags & SIFT_TERM_SPARSE)
 			ps->list_codec += info->codec_len;

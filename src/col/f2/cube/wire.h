@@ -7,6 +7,7 @@
 #include "core/host.h"
 
 #include "core/par/sbuf.h"
+#include "core/varint.h"
 
 typedef unsigned __int128 SiftU128;
 
@@ -29,13 +30,13 @@ wire_cur(WireCur *c, const char *p, uint64 len)
 static inline uint64
 wire_zig(int64 v)
 {
-	return ((uint64) v << 1) ^ (uint64) (v >> 63);
+	return sift_zigzag(v);
 }
 
 static inline int64
 wire_unzig(uint64 v)
 {
-	return (int64) (v >> 1) ^ -(int64) (v & 1);
+	return sift_unzigzag(v);
 }
 
 static inline SiftU128
@@ -59,12 +60,7 @@ wire_put_u8(StringInfo out, uint8 v)
 static inline void
 wire_put_var(StringInfo out, uint64 v)
 {
-	while (v >= 0x80)
-	{
-		appendStringInfoChar(out, (char) (v | 0x80));
-		v >>= 7;
-	}
-	appendStringInfoChar(out, (char) v);
+	sift_sb_put_varint(out, v);
 }
 
 static inline void

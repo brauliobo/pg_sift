@@ -95,7 +95,7 @@ views_victim(void)
 }
 
 static uint64
-views_oldest(void)
+views_oldest(void *ctx pg_attribute_unused())
 {
 	KeyStoreView *v = views_victim();
 
@@ -103,7 +103,7 @@ views_oldest(void)
 }
 
 static bool
-views_evict_one(void)
+views_evict_one(void *ctx pg_attribute_unused())
 {
 	KeyStoreView *v = views_victim();
 
@@ -114,7 +114,7 @@ views_evict_one(void)
 }
 
 static void
-views_evict_all(void)
+views_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 

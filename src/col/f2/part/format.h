@@ -282,6 +282,13 @@ extern BlockNumber sift_pack_write(Relation rel, const SiftPackItem *items, int 
 extern int	sift_pack_fit(const SiftPackItem *items, int n);
 
 extern bool sift_section_known(uint16 tag);
+extern bool sift_part_section_inlinable(uint16 tag);
+extern int	sift_part_secin_cmp(const void *a, const void *b);
+extern void sift_part_inline_sections(SiftSecInput *secs, int nsec, uint64 extent_reserve_bytes);
+extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const SiftPartIn *in, const SiftSecInput *secs,
+										SiftSecDirEntry *dir, int nsec, uint64 stream_bytes, const SiftExtent *ext,
+										uint32 ninline, uint32 total_extents, BlockNumber extlist, uint32 inline_bytes,
+										bool inline_stream);
 
 /* The block of page p of the stream of an opened part */
 extern BlockNumber sift_part_page_block(const SiftPart *part, uint64 page);

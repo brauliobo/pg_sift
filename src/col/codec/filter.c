@@ -128,7 +128,7 @@ filter_forbyte(const CcNode *nd, int64 lo, int64 hi, uint64 *bits)
 	if (!off_range(nd->base, nd->B == 8 ? ~UINT64CONST(0) : (UINT64CONST(1) << (8 * nd->B)) - 1, lo, hi, &l, &span))
 		set_zeros(bits, nd->n);
 	else
-		sift_colk->range[nd->B == 1 ? 0 : nd->B == 2 ? 1 : nd->B == 4 ? 2 : 3] (nd->words, nd->n, l, span, bits);
+		sift_cck->range[nd->B == 1 ? 0 : nd->B == 2 ? 1 : nd->B == 4 ? 2 : 3] (nd->words, nd->n, l, span, bits);
 	return true;
 }
 
@@ -283,7 +283,7 @@ filter_delta(const CcNode *nd, int64 lo, int64 hi, uint64 *bits)
 
 			sift_cck->unpack32((const uint32 *) nd->words + (size_t) b * 32 * nd->W, nd->W, rows_for(cnt), 0, tmp);
 			sift_cck->prefix64(tmp, cnt, run, first[b], nd->mind);
-			sift_colk->range[3](run, cnt, (uint64) lo, (uint64) hi - (uint64) lo, bits + from / 64);
+			sift_cck->range[3](run, cnt, (uint64) lo, (uint64) hi - (uint64) lo, bits + from / 64);
 		}
 	}
 	sift_free(first);
@@ -307,7 +307,7 @@ filter_decoded(const CcNode *nd, int64 lo, int64 hi, int64 sub, bool off32, uint
 		else
 		{
 			nd_u32(nd, sub, tmp);
-			sift_colk->range[2](tmp, n, l, span, bits);
+			sift_cck->range[2](tmp, n, l, span, bits);
 		}
 		sift_free(tmp);
 	}
@@ -316,7 +316,7 @@ filter_decoded(const CcNode *nd, int64 lo, int64 hi, int64 sub, bool off32, uint
 		int64	   *tmp = sift_alloc(sizeof(int64) * ((size_t) n + SIFT_COL_PAD / 8));
 
 		nd_i64(nd, tmp);
-		sift_colk->range[3](tmp, n, (uint64) lo, (uint64) hi - (uint64) lo, bits);
+		sift_cck->range[3](tmp, n, (uint64) lo, (uint64) hi - (uint64) lo, bits);
 		sift_free(tmp);
 	}
 }

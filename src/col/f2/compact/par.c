@@ -95,7 +95,7 @@ slot_at(void *slots, uint32 cap, uint32 share)
 static const SiftPartSpec *
 spec_of(Relation rel)
 {
-	return rel->rd_rel->relkind == RELKIND_INDEX ? &sift_f2_rel(rel)->spec : &sift_f2_store_open(rel)->spec;
+	return &sift_f2_store_open(rel)->spec;
 }
 
 /* The run of the one list of the granules of the inputs that share s of n is: [from, to) cut to the parts it falls in; how many parts */
@@ -393,7 +393,7 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 				nshares;
 	CompactParShared *sh;
 	SiftParLeader *ldr;
-	bool		index = rel->rd_rel->relkind == RELKIND_INDEX;
+	bool		index = sift_f2_store_open(rel)->host->host_kind == SIFT_F2_HOST_INDEX;
 	uint32		stopped;
 	uint64		cap;
 	MemoryContext cx = CurrentMemoryContext;

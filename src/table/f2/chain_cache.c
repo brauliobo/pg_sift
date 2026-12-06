@@ -195,7 +195,7 @@ chain_first_evictable(void)
 }
 
 static uint64
-chain_oldest(void)
+chain_oldest(void *ctx pg_attribute_unused())
 {
 	Slot	   *s = chain_first_evictable();
 
@@ -203,7 +203,7 @@ chain_oldest(void)
 }
 
 static bool
-chain_evict_one(void)
+chain_evict_one(void *ctx pg_attribute_unused())
 {
 	Slot	   *s = chain_first_evictable();
 
@@ -213,14 +213,7 @@ chain_evict_one(void)
 	return true;
 }
 
-static void
-chain_evict_all(void)
-{
-	while (chain_evict_one())
-		;
-}
-
-static const SiftCacheKind chain_kind = {"table_f2_chain_cache", chain_oldest, chain_evict_one, chain_evict_all};
+static const SiftCacheKind chain_kind = {"table_f2_chain_cache", chain_oldest, chain_evict_one, NULL};
 
 static void
 chain_invalidate(uint32 hashvalue)

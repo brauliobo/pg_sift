@@ -16,14 +16,6 @@ tid_of(const SiftColDeltaEntryHdr *h)
 	return sift_col_delta_hdr_tid(h);
 }
 
-static inline uint32
-varint_len(uint64 x)
-{
-	uint8		tmp[10];
-
-	return (uint32) (sift_put_varint(tmp, x) - tmp);
-}
-
 static inline int64
 delta_of(int64 v, int64 prev)
 {
@@ -422,18 +414,18 @@ str_again(const SiftColDeltaRun *r, const Row *row, int k)
 static uint32
 row_bytes(const SiftColDeltaRun *r, const Row *row)
 {
-	uint32		n = varint_len(sift_zigzag(delta_of(row->h.row_ordinal, r->prev_ord))) + varint_len(sift_zigzag(delta_of((int64) tid_of(&row->h), (int64) r->prev_tid)));
+	uint32		n = sift_varint_len(sift_zigzag(delta_of(row->h.row_ordinal, r->prev_ord))) + sift_varint_len(sift_zigzag(delta_of((int64) tid_of(&row->h), (int64) r->prev_tid)));
 
 	for (int k = 0; k < row->h.ncols; k++)
 	{
 		if (SIFT_CDCOL_KIND(row->cflags[k]) == SIFT_CELL_STR)
-			n += col_is_null(row->cflags[k]) || str_again(r, row, k) ? 1 : varint_len((uint64) row->slen[k] << 1) + row->slen[k];
+			n += col_is_null(row->cflags[k]) || str_again(r, row, k) ? 1 : sift_varint_len((uint64) row->slen[k] << 1) + row->slen[k];
 		else if (col_is_null(row->cflags[k]))
 			continue;
 		else if (SIFT_CDCOL_KIND(row->cflags[k]) == SIFT_CELL_F8)
 			n += (uint32) sizeof(double);
 		else
-			n += varint_len(sift_zigzag(delta_of(row->v[k], r->prev_i[k])));
+			n += sift_varint_len(sift_zigzag(delta_of(row->v[k], r->prev_i[k])));
 	}
 	return n;
 }

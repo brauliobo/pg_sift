@@ -11,6 +11,7 @@
 #include "core/errctx.h"
 #include "core/f2/inspect.h"
 #include "col/f2/f2.h"
+#include "col/pg.h"
 #include "table/dispatch.h"
 #include "table/f2/blob.h"
 #include "table/f2/scan_prune.h"
@@ -176,10 +177,33 @@ const SiftTableFormatOps sift_tbl_v2_ops = {
 	.check = check_diagnostic,
 };
 
+static void
+tbl_reset_shred_keys(Relation rel pg_attribute_unused(), const SiftF2Store *store)
+{
+	sift_col_shred_reset_keys(store->paths);
+}
+
+static int
+tbl_key_leaf(const SiftF2Store *st, int att, const char *key, int len)
+{
+	if (att < 1 || att > st->natts || st->path_first == NULL || st->path_first[att] < 0)
+		return -1;
+	for (int c = st->path_first[att]; c < st->ncols && st->leaf_attno[c] == att; c++)
+	{
+		const char *k;
+		int			klen;
+
+		if (sift_f2_def_top_key(&st->path_def[c], &k, &klen) && klen == len && memcmp(k, key, klen) == 0)
+			return c;
+	}
+	return -1;
+}
+
 const SiftF2HostOps sift_tbl_host_ops = {
 	.host_kind = SIFT_F2_HOST_TABLE,
 	.am_kind = SIFT_AM_TABLE,
 	.base_compat_flags = SIFT_COMPAT_PARTITIONED | SIFT_COMPAT_NATIVE_MVCC | SIFT_COMPAT_TRACK_DELETES | SIFT_COMPAT_NATIVE_STRINGS,
+	.hot_tier = false,
 	.build_col_map = sift_tbl_f2_build_col_map,
 	.build_col_remap = sift_tbl_f2_build_col_remap,
 	.reclaim_dead_blobs = sift_tbl_blob_reclaim,
@@ -189,6 +213,8 @@ const SiftF2HostOps sift_tbl_host_ops = {
 	.spill_wide_blobs = sift_tbl_blob_spill_rows,
 	.on_stage_written = sift_tbl_rowlock_staged_written,
 	.load_options = sift_tbl_f2_load_options,
+	.reset_shred_keys = tbl_reset_shred_keys,
+	.key_leaf = tbl_key_leaf,
 };
 
 void

@@ -408,17 +408,7 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		has_preagg = pa_sec != NULL;
 	}
 	if (has_tstride)
-	{
-		SiftPartBuf ts = {0};
-		SiftTStrideHeader th = {.ngranules = ng,.total_strides = tstride_total};
-
-		tstride_off[ng] = tstride_total;
-		sift_part_buf_append(&ts, &th, sizeof(th));
-		sift_part_buf_append(&ts, tstride_off, ((Size) ng + 1) * sizeof(uint32));
-		sift_part_buf_pad8(&ts);
-		sift_part_buf_append(&ts, tstrides.data, tstrides.len);
-		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
-	}
+		sift_part_add_tstride_section(secs, &nsec, ng, tstride_off, &tstrides);
 	if (nrows <= UINT32_MAX && any_tid_hash(src, n))
 	{
 		uint64		hash_len;
@@ -435,12 +425,9 @@ sift_part_write_joined(Relation rel, uint32 part_id, uint64 part_gen, uint16 lev
 		sift_part_add_section(secs, &nsec, SEC_POINT, 0, point, len, false);
 	{
 		SiftAuxBudget aux;
-		uint64		fixed = 0;
 		int			before;
 
-		for (int i = 0; i < nsec; i++)
-			fixed += secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS ? 0 : secs[i].len;
-		sift_aux_begin(&aux, gtotal + dict_len, gtotal + dict_len, fixed, (uint32) Min(nrows, PG_UINT32_MAX), ng, level);
+		sift_aux_begin(&aux, gtotal + dict_len, gtotal + dict_len, sift_part_inline_sec_bytes(secs, nsec), (uint32) Min(nrows, PG_UINT32_MAX), ng, level);
 		before = nsec;
 		sift_f2_marks_join(rel, src, n, secs, &nsec, &ext_flags);
 		for (int i = before; i < nsec; i++)

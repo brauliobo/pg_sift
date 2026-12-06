@@ -133,7 +133,7 @@ pin_drop(PinEntry *e)
 }
 
 static uint64
-pin_oldest(void)
+pin_oldest(void *ctx pg_attribute_unused())
 {
 	PinEntry   *victim = pin_victim();
 
@@ -141,7 +141,7 @@ pin_oldest(void)
 }
 
 static bool
-pin_evict_one(void)
+pin_evict_one(void *ctx pg_attribute_unused())
 {
 	PinEntry   *victim = pin_victim();
 
@@ -162,7 +162,7 @@ pin_trim(void)
 	for (int i = PIN_LRU_COUNT - 1; i >= 1; i--)
 		while (pins.lru[i].bytes > cap[i] && pin_lru_head(&pins.lru[i]) != NULL)
 			pin_drop(pin_lru_head(&pins.lru[i]));
-	while (pin_total_bytes() > cap[PIN_LRU_META] && pin_evict_one())
+	while (pin_total_bytes() > cap[PIN_LRU_META] && pin_evict_one(NULL))
 		;
 	sift_mem_release_os(before - pin_total_bytes());
 }
@@ -223,7 +223,7 @@ pin_invalidate_hits(uint32 hashvalue)
 }
 
 static void
-pin_evict_all(void)
+pin_evict_all(void *ctx pg_attribute_unused())
 {
 	f2_gbuf_invalidate_pins(InvalidOid);
 }

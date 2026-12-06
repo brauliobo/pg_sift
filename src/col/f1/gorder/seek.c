@@ -3,6 +3,7 @@
  */
 
 #include "col/f1/gorder/gorder.h"
+#include "core/varint.h"
 
 /* bits of v: 0 for 0 */
 static inline uint32
@@ -60,7 +61,7 @@ delta_code(int64 hi, int64 lo, bool zz, uint64 scale)
 {
 	uint64		d = (uint64) hi - (uint64) lo;
 
-	return zz ? (d << 1) ^ (uint64) ((int64) d >> 63) : d / scale;
+	return zz ? sift_zigzag((int64) d) : d / scale;
 }
 
 /* The key blob of a seekable chunk (SIFT_CGORD_SEEK in col/f1/gorder/gorder.h) */

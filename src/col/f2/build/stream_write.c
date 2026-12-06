@@ -13,6 +13,7 @@
 #include "col/f2/build/stream_int.h"
 #include "col/f2/compact/compact.h"
 #include "col/granule/int.h"
+#include "col/granule/part/int.h"
 #include "col/skip/int.h"
 #include "core/memtrack.h"
 
@@ -126,15 +127,6 @@ dict_codes(SiftPartStreamWriter *w, int c, int cnt)
 	return dc;
 }
 
-static bool
-single_xact(const SiftRowBuf *rb, int cnt)
-{
-	for (int r = 0; r < cnt; r++)
-		if (!TransactionIdIsNormal(rb->xmin[r]) || rb->xmin[r] != rb->xmin[0] || rb->cmin[r] != rb->cmin[0])
-			return false;
-	return true;
-}
-
 void
 sift_stream_flush_granule(SiftPartStreamWriter *w)
 {
@@ -145,9 +137,9 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 	uint32		g = w->ngranules;
 	SiftGranuleIn gi;
 	SiftRows	rows0;
-	TransactionId lo = InvalidTransactionId,
-				hi = InvalidTransactionId;
-	bool		frozen = true;
+	SiftGranuleSummaryState sum = {.pmin = w->pmin,.pmax = w->pmax,.unfrozen = w->unfrozen,
+		.range_zones = &w->range_zones,.tstride = &w->tstride,.excs = &w->excs,.vers = &w->vers,
+		.col_stats = w->col_stats,.comp_bytes = w->gdata_comp_bytes};
 
 	if (cnt == 0)
 	{
@@ -179,17 +171,6 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		if (sift_preagg_v2_plan(&rows0, w->shared != NULL ? (const SiftDictEnc *const *) w->shared->dicts : NULL, gs0, 1, &pa_plan))
 			w->pa = sift_preagg_v2_begin(&pa_plan, w->pa_cap, NULL);
 	}
-	for (int r = 0; r < cnt; r++)
-	{
-		TransactionId x = rb->xmin[r];
-
-		if (TransactionIdIsNormal(x))
-		{
-			frozen = false;
-			lo = TransactionIdIsValid(lo) && TransactionIdPrecedes(lo, x) ? lo : x;
-			hi = TransactionIdIsValid(hi) && TransactionIdFollows(hi, x) ? hi : x;
-		}
-	}
 	gi = (SiftGranuleIn) {
 		.nrows = cnt,.ncols = nc,.tid = rb->tid,.cols = w->gcols,
 		.f8_codec = w->shared != NULL ? w->shared->f8_codec : NULL,
@@ -198,10 +179,8 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		.part_fsst = w->shared != NULL ? (const SiftFsst *const *) w->shared->codecs->fsst : NULL,
 		.part_cdict = w->shared != NULL ? w->shared->codecs->cdict : NULL,
 		.framed = w->f->spec.ncol_ids > 0 && SIFT_TIER_IS_COLD(w->tier),
-		.all_frozen = frozen,
-		.min_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(lo),
-		.max_xid = frozen ? sift_xid_to_fxid(FrozenTransactionId) : sift_xid_to_fxid(hi)
 	};
+	sift_granule_xid_bounds(rb->xmin, cnt, &gi);
 
 	{
 		MemoryContext g_old = MemoryContextSwitchTo(w->granule_cx);
@@ -279,87 +258,17 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		w->dir[g].flags |= SIFT_GDESC_HAS_PREAGG |
 			(sift_preagg_v2_add_granule(w->pa, g, w->gcols, cnt, gi.dicts, w->granule_enc.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
 	}
-	if (!FullTransactionIdIsValid(w->pmin) || FullTransactionIdPrecedes(gi.min_xid, w->pmin))
-		w->pmin = gi.min_xid;
-	if (!FullTransactionIdIsValid(w->pmax) || FullTransactionIdFollows(gi.max_xid, w->pmax))
-		w->pmax = gi.max_xid;
 	w->tid_min = g == 0 ? w->dir[g].tid_min : Min(w->tid_min, w->dir[g].tid_min);
 	w->tid_max = g == 0 ? w->dir[g].tid_max : Max(w->tid_max, w->dir[g].tid_max);
-	w->tix[g].tid_min = w->dir[g].tid_min;
-	w->tix[g].tid_max = w->dir[g].tid_max;
-	w->tid_end[g] = sift_granule_tid_end(w->granule_enc.data);
-	for (int r = 0; r < cnt; r++)
-		w->tix[g].blk_bloom |= sift_tid_block_bit(rb->tid[r]);
-
-	{
-		const SiftGranuleHeader *gh = (const SiftGranuleHeader *) w->granule_enc.data;
-
-		for (int c = 0; c < nc; c++)
-		{
-			SiftZone   *z = &w->zones[(Size) g * nc + c];
-			int			nv = w->gcols[c].group1 > 0 ? (int) (w->gcols[w->gcols[c].group1 - 1].eoff[cnt] - w->gcols[w->gcols[c].group1 - 1].eoff[0]) : cnt;
-			const SiftChunkRef *ref = &gh->chunks[c + 1];
-
-			sift_stream_zone_of_values(z, &w->gcols[c], nv);
-			if (w->gcols[c].promo != NULL && w->gcols[c].promo->kind != SIFT_PROMO_PREFIX_INT &&
-				(ref->enc & SIFT_ENC_MASK) == SIFT_CENC_STR_PROMO)
-				sift_promo_zone(w->gcols[c].promo, &w->gcols[c], cnt, z);
-			if (ref->enc & SIFT_ENC_KEY_ALL_ABSENT)
-				z->flags |= SIFT_ZONE_KEY_ALL_ABSENT;
-			if (ref->enc & SIFT_ENC_KEY_ALL_PRESENT)
-				z->flags |= SIFT_ZONE_KEY_ALL_PRESENT;
-			if (w->gcols[c].key_leaf && (ref->enc & SIFT_ENC_KEY_ANY))
-			{
-				bool		key_exact = true;
-
-				for (int r = 0; w->gcols[c].tag != NULL && r < nv; r++)
-					if (w->gcols[c].tag[r] == SIFT_COLTAG_UNSURE)
-					{
-						key_exact = false;
-						break;
-					}
-				if (key_exact)
-					z->flags |= SIFT_ZONE_KEY_EXACT;
-			}
-			sift_f2_col_stats_granule(w->col_stats, c, &w->gcols[c], nv, z->nnull, ref, shared_dict_col(w, c));
-			if (w->gcols[c].kind == SIFT_CELL_STR && w->gcols[c].hint == SIFT_CHINT_UUID)
-				w->gdata_comp_bytes += 0;
-			else
-				w->gdata_comp_bytes += ref->len;
-		}
-	}
-	if (w->range_types != NULL)
-		sift_range_zone_build(&w->range_zones, g, cnt, w->gcols, nc, w->range_types);
-	w->tstride_off[g] = (uint32) (w->tstride.len / sizeof(SiftTimeStride));
-	if (w->f->spec.time_col > 0)
-		sift_stream_put_strides(&w->tstride, &w->gcols[w->f->spec.time_col - 1], cnt);
-	for (int c = 0; c < nc; c++)
-		if (w->gcols[c].tag != NULL)
-		{
-			SiftVariantExcSummary es = {.granule = g,.col = (uint16) c};
-			int			nv = w->gcols[c].group1 > 0 ? (int) (w->gcols[w->gcols[c].group1 - 1].eoff[cnt] - w->gcols[w->gcols[c].group1 - 1].eoff[0]) : cnt;
-
-			for (int r = 0; r < nv; r++)
-				es.n_entries += w->gcols[c].tag[r] != 0;
-			if (es.n_entries > 0)
-				sift_part_buf_append(&w->excs, &es, sizeof(es));
-		}
-	if (!frozen)
-	{
-		w->unfrozen = true;
-		if (single_xact(rb, cnt))
-		{
-			w->dir[g].flags |= SIFT_GDESC_SINGLE_XACT;
-			w->dir[g].single_cmin = rb->cmin[0];
-		}
-		else
-			for (int r = 0; r < cnt; r++)
-			{
-				SiftRowVer	rv = {rb->xmin[r], rb->cmin[r]};
-
-				sift_part_buf_append(&w->vers, &rv, sizeof(rv));
-			}
-	}
+	sift_granule_summarize(g, cnt, nc, &gi, w->gcols, w->granule_enc.data,
+						   &w->dir[g], &w->tix[g], &w->tid_end[g],
+						   &w->zones[(Size) g * nc], 1, w->range_types,
+						   w->f->spec.time_col, &w->tstride_off[g],
+						   rb->xmin, rb->cmin, gi.dicts, &sum);
+	w->pmin = sum.pmin;
+	w->pmax = sum.pmax;
+	w->unfrozen = sum.unfrozen;
+	w->gdata_comp_bytes = sum.comp_bytes;
 	sift_stream_km_add(w, w->gcols, cnt);
 	sift_stream_skip_add(w, g, w->gcols, cnt);
 	sift_stream_point_add(w, g, w->gcols, cnt);

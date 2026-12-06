@@ -398,26 +398,8 @@ static struct GroupsMemo
 } groups_memo[GROUPS_MEMO_N];
 static SiftRing groups_memo_ring;
 
-static uint64
-groups_oldest(void)
-{
-	return sift_scope_memo_oldest(groups_memo, sizeof(groups_memo[0]), GROUPS_MEMO_N);
-}
-
-static bool
-groups_evict_one(void)
-{
-	return sift_scope_memo_evict_oldest(groups_memo, sizeof(groups_memo[0]), GROUPS_MEMO_N);
-}
-
-static void
-groups_evict_all(void)
-{
-	while (groups_evict_one())
-		;
-}
-
-static const SiftCacheKind groups_kind = {"col_scope_groups", groups_oldest, groups_evict_one, groups_evict_all};
+static SiftScopeMemoRing groups_ring = SIFT_SCOPE_MEMO_RING(groups_memo);
+static const SiftCacheKind groups_kind = SIFT_SCOPE_MEMO_KIND("col_scope_groups", &groups_ring);
 
 /* A memo outlives the statement: keys of a code map coded in this statement alone (negative codes) name other keys in the next */
 static bool

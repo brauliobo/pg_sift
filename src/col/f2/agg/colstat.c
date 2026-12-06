@@ -227,13 +227,13 @@ static MemoryContext stat_cx;
 static uint64 stat_tick;
 
 static uint64
-stat_oldest(void)
+stat_oldest(void *ctx pg_attribute_unused())
 {
 	return stat_slots != NULL ? stat_tick : UINT64_MAX;
 }
 
 static bool
-stat_evict_one(void)
+stat_evict_one(void *ctx pg_attribute_unused())
 {
 	if (stat_slots == NULL)
 		return false;
@@ -242,17 +242,11 @@ stat_evict_one(void)
 	return true;
 }
 
-static void
-stat_evict_all(void)
-{
-	(void) stat_evict_one();
-}
-
 static StatEnt *
 stat_slot(const RelFileLocator *rel, uint64 part_gen, int leaf)
 {
 	static bool registered;
-	static const SiftCacheKind kind = {"part column totals", stat_oldest, stat_evict_one, stat_evict_all};
+	static const SiftCacheKind kind = {"part column totals", stat_oldest, stat_evict_one, NULL};
 	const uint64 h = (part_gen * UINT64CONST(0x9E3779B97F4A7C15) ^ (uint64) leaf * UINT64CONST(0xC2B2AE3D27D4EB4F) ^ rel->relNumber) * UINT64CONST(0x9E3779B97F4A7C15);
 
 	if (stat_slots == NULL)

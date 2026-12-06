@@ -66,4 +66,45 @@ sift_part_zones_bytes(int nc, uint32 ng)
 	return (Size) Max(nc, 1) * (Size) ng * sizeof(SiftZone);
 }
 
+static inline uint64
+sift_part_inline_sec_bytes(const SiftSecInput *secs, int nsec)
+{
+	uint64		bytes = 0;
+
+	for (int i = 0; i < nsec; i++)
+		bytes += secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS ? 0 : secs[i].len;
+	return bytes;
+}
+
+extern void sift_part_add_tstride_section(SiftSecInput *secs, int *nsec, uint32 ng, uint32 *tstride_off,
+										  const SiftPartBuf *tstride);
+extern void sift_part_encode_schema(StringInfo out, int nc, const SiftColIn *cols, const SiftCellKind *kinds,
+									const uint16 *sort_cols, const uint8 *sort_flags, int nsort,
+									const SiftColPromo *promos, int npromo, const SiftPartColIdentity *col_ids,
+									int ncol_ids, bool has_defaults, uint32 defaults_stamp);
+extern void sift_zone_of_values(SiftZone *z, const SiftColIn *col, int nv);
+extern void sift_part_put_strides(SiftPartBuf *out, const SiftColIn *time, int cnt);
+extern void sift_granule_xid_bounds(const TransactionId *xmin, int cnt, SiftGranuleIn *gi);
+
+struct SiftColStatsBuilder;
+
+typedef struct SiftGranuleSummaryState
+{
+	FullTransactionId pmin;
+	FullTransactionId pmax;
+	bool		unfrozen;
+	SiftPartBuf *range_zones;
+	SiftPartBuf *tstride;
+	SiftPartBuf *excs;
+	SiftPartBuf *vers;
+	struct SiftColStatsBuilder *col_stats;
+	uint64		comp_bytes;
+} SiftGranuleSummaryState;
+
+extern void sift_granule_summarize(uint32 g, int cnt, int nc, const SiftGranuleIn *gi, const SiftColIn *gcols,
+								   const char *rec, SiftGranuleDesc *gd, SiftTidIndexEntry *tix, uint32 *tid_end,
+								   SiftZone *zones_out, Size zone_stride, const Oid *range_types, int time_col,
+								   uint32 *tstride_off, const TransactionId *xmin, const CommandId *cmin,
+								   const SiftDictEnc *const *dicts, SiftGranuleSummaryState *st);
+
 #endif							/* SIFT_GRANULE_PART_INT_H */

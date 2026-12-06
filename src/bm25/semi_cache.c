@@ -63,7 +63,7 @@ ent_oldest_used(void)
 }
 
 static uint64
-semi_oldest(void)
+semi_oldest(void *ctx pg_attribute_unused())
 {
 	SemiEnt    *e = ent_oldest_used();
 
@@ -71,7 +71,7 @@ semi_oldest(void)
 }
 
 static bool
-semi_evict_one(void)
+semi_evict_one(void *ctx pg_attribute_unused())
 {
 	SemiEnt    *e = ent_oldest_used();
 
@@ -81,14 +81,7 @@ semi_evict_one(void)
 	return true;
 }
 
-static void
-semi_evict_all(void)
-{
-	while (semi_evict_one())
-		;
-}
-
-static const SiftCacheKind semi_kind = {"bm25_semi_sets", semi_oldest, semi_evict_one, semi_evict_all};
+static const SiftCacheKind semi_kind = {"bm25_semi_sets", semi_oldest, semi_evict_one, NULL};
 
 static SemiEnt *
 ent_free(void)
@@ -154,7 +147,7 @@ sift_semi_cache_put(Oid dim, AttrNumber attno, const char *quals, Snapshot snaps
 		return;
 	if ((e = ent_free()) == NULL)
 	{
-		semi_evict_one();
+		semi_evict_one(NULL);
 		e = ent_free();
 	}
 	cx = sift_cache_create_context_in(CurrentMemoryContext, "sift cache semi set");

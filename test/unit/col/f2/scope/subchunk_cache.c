@@ -122,7 +122,7 @@ static void
 fake_cache_reset(Size limit_bytes)
 {
 	for (int i = 0; i < g_ncache_kinds; i++)
-		g_cache_kinds[i]->evict_all();
+		sift_cache_kind_evict_all(g_cache_kinds[i]);
 	g_cache_limit_bytes = limit_bytes;
 	sift_backend_cache_kb = (int) (limit_bytes / 1024);
 	g_cache_enabled = limit_bytes > 0;
@@ -231,7 +231,7 @@ fake_evict_to(Size limit)
 
 		for (int i = 0; i < g_ncache_kinds; i++)
 		{
-			uint64		t = g_cache_kinds[i]->oldest();
+			uint64		t = g_cache_kinds[i]->oldest(g_cache_kinds[i]->ctx);
 
 			if (t < oldest)
 			{
@@ -239,7 +239,7 @@ fake_evict_to(Size limit)
 				best = i;
 			}
 		}
-		if (best < 0 || !g_cache_kinds[best]->evict_one())
+		if (best < 0 || !g_cache_kinds[best]->evict_one(g_cache_kinds[best]->ctx))
 		{
 			g_evict_deadlocks++;
 			return false;

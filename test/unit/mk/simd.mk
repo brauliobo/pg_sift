@@ -1,7 +1,8 @@
 SIMD_CPU = core/cpu.c
 SIMD_FX  = $(B)/core/cpu_guc.o
 BM25_KERNELS = bm25/kernels/kernels.c bm25/kernels/avx2.c bm25/kernels/avx512.c bm25/kernels/neon.c
-COL_KERNELS  = col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c
+COL_KERNELS  = col/f1/kern/kern.c col/f1/kern/avx2.c col/f1/kern/avx512.c col/f1/kern/neon.c \
+               col/codec/kern.c col/codec/avx2.c col/codec/avx512.c col/codec/neon.c
 BITMAP_KERNELS = bm25/bitmap/bitmap.c bm25/bitmap/scalar.c bm25/bitmap/avx2.c bm25/bitmap/avx512.c bm25/bitmap/neon.c
 
 TESTS += bm25/kernels/simd bm25/kernels/score bm25/kernels/attr_window col/kernels_simd

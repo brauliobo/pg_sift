@@ -34,45 +34,20 @@ typedef struct MemoSlot
 } MemoSlot;
 
 static MemoSlot memo[MEMO_SLOTS];
-static const SiftPinCache memo_cache = SIFT_PIN_CACHE(memo, NULL);
+static SiftPinCache memo_cache = SIFT_PIN_CACHE(memo, NULL);
 static bool memo_registered;
 static SiftCacheCounts memo_counts;
 
-static uint64
-memo_oldest(void)
-{
-	return sift_pin_cache_oldest(&memo_cache);
-}
-
-static bool
-memo_evict_one(void)
-{
-	return sift_pin_cache_evict_one(&memo_cache);
-}
-
 static void
-memo_evict_all(void)
+memo_invalidate(uint32 hashvalue pg_attribute_unused())
 {
 	sift_pin_cache_drop_all(&memo_cache);
 }
 
 static void
-memo_invalidate(uint32 hashvalue)
-{
-	(void) hashvalue;
-	memo_evict_all();
-}
-
-static Size
-memo_bytes(void)
-{
-	return sift_pin_cache_bytes(&memo_cache);
-}
-
-static void
 memo_register(void)
 {
-	static const SiftCacheKind kind = {"scope_tid_memo", memo_oldest, memo_evict_one, memo_evict_all, &memo_counts, memo_bytes};
+	static const SiftCacheKind kind = SIFT_PIN_CACHE_KIND("scope_tid_memo", &memo_cache, &memo_counts);
 
 	if (memo_registered)
 		return;

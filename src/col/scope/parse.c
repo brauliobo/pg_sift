@@ -227,26 +227,8 @@ static struct
 } specs_memo[SPECS_MEMO_N];
 static SiftRing specs_memo_ring;
 
-static uint64
-specs_oldest(void)
-{
-	return sift_scope_memo_oldest(specs_memo, sizeof(specs_memo[0]), SPECS_MEMO_N);
-}
-
-static bool
-specs_evict_one(void)
-{
-	return sift_scope_memo_evict_oldest(specs_memo, sizeof(specs_memo[0]), SPECS_MEMO_N);
-}
-
-static void
-specs_evict_all(void)
-{
-	while (specs_evict_one())
-		;
-}
-
-static const SiftCacheKind specs_kind = {"col_scope_specs", specs_oldest, specs_evict_one, specs_evict_all};
+static SiftScopeMemoRing specs_ring = SIFT_SCOPE_MEMO_RING(specs_memo);
+static const SiftCacheKind specs_kind = SIFT_SCOPE_MEMO_KIND("col_scope_specs", &specs_ring);
 
 SiftScopeSpecs *
 sift_scope_specs(Relation index)

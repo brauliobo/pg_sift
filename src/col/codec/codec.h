@@ -287,6 +287,12 @@ typedef struct SiftCcKernels
 	/* the doubles alp_keys_f8 / alp_keys_f4 give the keys of: dst[i] = ((double) (dbase + u[i])) / div, resp. the float4 division promoted */
 	void		(*alp_f8) (double *dst, const uint32 *u, uint32 n, int64 dbase, double div);
 	void		(*alp_f4) (double *dst, const uint32 *u, uint32 n, int64 dbase, float div);
+	/* Shared width-range, widening/gather decode and IEEE float key unmixing primitives (shared with col/f1/kern) */
+	void		(*range[4]) (const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits);
+	void		(*for_i64[4]) (const void *a, uint32 n, int64 base, int64 *dst);
+	void		(*for_i64_sel[4]) (const void *a, const uint32 *idx, uint32 n, int64 base, int64 *dst);
+	void		(*gather_u32) (const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst);
+	void		(*f8_from_keys) (int64 *a, uint32 n);
 } SiftCcKernels;
 
 /* Rebound by the cpu module on the backend, never while a worker decodes: workers read it as a constant */

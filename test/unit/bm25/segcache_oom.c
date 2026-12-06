@@ -197,7 +197,7 @@ static void
 check_clean(const char *what)
 {
 	entry_id++;
-	ent_evict_all();
+	sift_cache_kind_evict_all(&seg_kind);
 	SIFT_CHECKF(cache_bytes == 0 && entries() == 0 && dlist_is_empty(&pinned) && cache_live() == 0,
 				"%s: %zu bytes, %d entries, %d live allocations left after evicting all", what, (size_t) cache_bytes, entries(),
 				cache_live());

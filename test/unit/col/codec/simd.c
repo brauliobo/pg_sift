@@ -192,12 +192,11 @@ digest(uint64 seed, int rounds)
 	return h;
 }
 
-/* The kernels of a level: the codec's table and the column engine's one it runs on */
+/* The kernels of a level: the codec's table */
 static void
 set_level(SiftSimdLevel level)
 {
 	sift_cck = sift_cc_kernels_for(level);
-	sift_colk = sift_col_kernels_for(level);
 }
 
 /* sift._test_cc_equiv(seed int8, iters int4): chunk digests at every level the CPU supports that differ from the scalar level's */
@@ -206,7 +205,6 @@ equiv(uint64 seed, int rounds)
 {
 	pg_prng_state rs;
 	const SiftCcKernels *saved = sift_cck;
-	const SiftColKernels *saved_col = sift_colk;
 	uint64		mismatches = 0,
 				bad = 0;
 
@@ -235,7 +233,6 @@ equiv(uint64 seed, int rounds)
 		pfree(c.nulls);
 	}
 	sift_cck = saved;
-	sift_colk = saved_col;
 	return mismatches + bad;
 }
 

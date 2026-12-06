@@ -424,11 +424,12 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 static SiftL0Append
 flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
 {
+	const SiftF2Store *store = sift_f2_store_open(rel);
 	SiftL0Append done = SIFT_L0_NO_ROOM;
 
 	if (p->rb->n == 0)
 		return SIFT_L0_APPENDED;
-	if (!st->by_value && rel->rd_rel->relkind == RELKIND_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
+	if (!st->by_value && store->host->host_kind == SIFT_F2_HOST_INDEX && p->rb->n <= SIFT_L0_HEAPREF_BATCH_MAX)
 		done = append_refs(rel, st, p, run, key_hi);
 	if (done == SIFT_L0_NO_ROOM)
 	{
@@ -447,8 +448,8 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		}
 		PG_END_TRY();
 	}
-	if (done == SIFT_L0_APPENDED)
-		sift_col_shred_reset_keys(rel->rd_rel->relkind == RELKIND_INDEX ? sift_col_rel(rel)->shred : sift_f2_store_open(rel)->paths);
+	if (done == SIFT_L0_APPENDED && store->host->reset_shred_keys != NULL)
+		store->host->reset_shred_keys(rel, store);
 	return done;
 }
 

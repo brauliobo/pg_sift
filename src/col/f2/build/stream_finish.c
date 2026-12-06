@@ -12,6 +12,7 @@
 #include "utils/memutils.h"
 
 #include "col/f2/build/stream_int.h"
+#include "col/granule/part/int.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 
@@ -149,29 +150,7 @@ zones_by_column(const SiftPartStreamWriter *w, int nc)
 	return out;
 }
 
-static int
-secin_cmp(const void *a, const void *b)
-{
-	return (int) ((const SiftSecInput *) a)->tag - (int) ((const SiftSecInput *) b)->tag;
-}
-
-static int
-sec_len_cmp(const void *a, const void *b)
-{
-	uint64		x = (*(const SiftSecInput *const *) a)->len,
-				y = (*(const SiftSecInput *const *) b)->len;
-
-	return x < y ? -1 : x > y;
-}
-
-static bool
-stream_inlinable(uint16 tag)
-{
-	return tag == SEC_SCHEMA || tag == SEC_GRANULE_DIR || tag == SEC_DICTS || tag == SEC_TID_INDEX || tag == SEC_TID_OFFSETS ||
-		tag == SEC_GRANULE_TSTRIDE || tag == SEC_VARIANT_EXC || tag == SEC_PREAGG || tag == SEC_POINT ||
-		tag == SEC_SKIP_INDEX || tag == SEC_KLL || tag == SEC_KEY_MARKS || tag == SEC_COL_STATS ||
-		tag == SEC_SCHEMA_DEFAULTS || tag == SEC_ZONES || tag == SEC_RANGE_ZONES;
-}
+/* The zones of the part in the (column, granule) order of SEC_ZONES; w->zones stays in the (granule, column) order it is written in */
 
 SiftPartDesc
 sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out)
@@ -206,48 +185,9 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 
 	/* Build schema section */
 	initStringInfo(&schema);
-	{
-		bool		has_defaults = spec->defaults_len > 0;
-		uint16		hdr[2] = {(uint16) nc, (uint16) (spec->nsort | (npromo > 0 ? SIFT_SCHEMA_EXT_PROMO : 0) |
-														 (spec->ncol_ids > 0 ? SIFT_SCHEMA_EXT_ATTNUM : 0) |
-														 (has_defaults ? SIFT_SCHEMA_EXT_DEFAULTS : 0))};
-
-		appendBinaryStringInfo(&schema, (const char *) hdr, 4);
-		for (int c = 0; c < nc; c++)
-			appendStringInfoChar(&schema, (char) w->f->kinds[c]);
-		while (schema.len % 2 != 0)
-			appendStringInfoChar(&schema, '\0');
-		appendBinaryStringInfo(&schema, (const char *) spec->sort_cols, spec->nsort * (int) sizeof(uint16));
-		for (int k = 0; k < spec->nsort; k++)
-			appendStringInfoChar(&schema, (char) spec->sort_flags[k]);
-		if (npromo > 0)
-		{
-			uint16		cnt = (uint16) npromo;
-
-			while (schema.len % 8 != 0)
-				appendStringInfoChar(&schema, '\0');
-			appendBinaryStringInfo(&schema, (const char *) &cnt, 2);
-			while (schema.len % 8 != 0)
-				appendStringInfoChar(&schema, '\0');
-			for (int c = 0; c < nc; c++)
-				if (w->shared->promos[c].kind != SIFT_PROMO_NONE)
-					appendBinaryStringInfo(&schema, (const char *) &w->shared->promos[c], sizeof(SiftColPromo));
-		}
-		if (spec->ncol_ids > 0)
-		{
-			while (schema.len % 8 != 0)
-				appendStringInfoChar(&schema, '\0');
-			appendBinaryStringInfo(&schema, (const char *) spec->col_ids, spec->ncol_ids * (int) sizeof(SiftPartColIdentity));
-		}
-		if (has_defaults)
-		{
-			uint64		stamp = spec->defaults_stamp;
-
-			while (schema.len % 8 != 0)
-				appendStringInfoChar(&schema, '\0');
-			appendBinaryStringInfo(&schema, (const char *) &stamp, sizeof(stamp));
-		}
-	}
+	sift_part_encode_schema(&schema, nc, NULL, w->f->kinds, spec->sort_cols, spec->sort_flags, spec->nsort,
+							w->shared != NULL ? w->shared->promos : NULL, npromo,
+							spec->col_ids, spec->ncol_ids, spec->defaults_len > 0, spec->defaults_stamp);
 	sift_part_add_section(secs, &nsec, SEC_SCHEMA, SIFT_SEC_FLAG_REQUIRED, schema.data, (uint64) schema.len, false);
 	if (spec->defaults_len > 0)
 		sift_part_add_section(secs, &nsec, SEC_SCHEMA_DEFAULTS, 0, spec->defaults, spec->defaults_len, false);
@@ -269,28 +209,13 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	if (w->range_zones.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_RANGE_ZONES, 0, w->range_zones.data, w->range_zones.len, false);
 	if (spec->time_col > 0)
-	{
-		SiftPartBuf ts = {0};
-		SiftTStrideHeader th = {.ngranules = w->ngranules,.total_strides = (uint32) (w->tstride.len / sizeof(SiftTimeStride))};
-
-		w->tstride_off[w->ngranules] = th.total_strides;
-		sift_part_buf_append(&ts, &th, sizeof(th));
-		sift_part_buf_append(&ts, w->tstride_off, ((uint64) w->ngranules + 1) * sizeof(uint32));
-		sift_part_buf_pad8(&ts);
-		sift_part_buf_append(&ts, w->tstride.data, w->tstride.len);
-		sift_part_add_section(secs, &nsec, SEC_GRANULE_TSTRIDE, 0, ts.data, ts.len, false);
-	}
+		sift_part_add_tstride_section(secs, &nsec, w->ngranules, w->tstride_off, &w->tstride);
 	if (w->excs.len > 0)
 		sift_part_add_section(secs, &nsec, SEC_VARIANT_EXC, 0, w->excs.data, w->excs.len, false);
 
-	{
-		uint64		inline_b = 0;
-
-		for (int i = 0; i < nsec; i++)
-			inline_b += (secs[i].tag == SEC_GRANULES || secs[i].tag == SEC_DICTS) ? 0 : secs[i].len;
-		sift_aux_begin(&aux, w->gdata_bytes + dict_len, w->gdata_comp_bytes + dict_len, inline_b,
-					   (uint32) Min(w->total_rows, PG_UINT32_MAX), w->ngranules, w->level);
-	}
+	sift_aux_begin(&aux, w->gdata_bytes + dict_len, w->gdata_comp_bytes + dict_len,
+				   sift_part_inline_sec_bytes(secs, nsec),
+				   (uint32) Min(w->total_rows, PG_UINT32_MAX), w->ngranules, w->level);
 	if (w->km_builder != NULL)
 	{
 		if (!w->km_broken && w->ngranules >= 2)
@@ -356,30 +281,19 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		uint32		inline_bytes = 0,
 					ninline,
 					fixed = sizeof(SiftPartHeaderData) + (uint32) nsec * sizeof(SiftSecDirEntry);
-		uint64		room;
-		const SiftSecInput **cand = palloc((Size) nsec * sizeof(*cand));
-		int			ncand = 0;
 		uint64		tail_bytes = 0,
 					tail_pages;
 		BlockNumber extlist = InvalidBlockNumber,
 					hdr_blk;
-		PGAlignedBlock img;
-		Page		page = img.data;
-		SiftPartHeaderData *h;
-		SiftXlog	x;
+		SiftPartIn	in = {
+			.part_id = w->part_id,.part_gen = w->part_gen,.level = w->level,.ncols = (uint16) nc,
+			.flags = part_flags,.nrows = w->total_rows,.ngranules = w->ngranules,
+			.granule_rows = (uint32) sift_f2_granule_rows(),
+			.min_xid = w->pmin,.max_xid = w->pmax,.sections = secs,.nsections = nsec,
+		};
 
-		qsort(secs, nsec, sizeof(SiftSecInput), secin_cmp);
-		room = SIFT_PAGE_PAYLOAD - fixed - SIFT_INLINE_EXTENT_RESERVE;
-		for (int i = 0; i < nsec; i++)
-			if (secs[i].tag != SEC_GRANULES && stream_inlinable(secs[i].tag))
-				cand[ncand++] = &secs[i];
-		qsort(cand, ncand, sizeof(*cand), sec_len_cmp);
-		for (int i = 0; i < ncand && MAXALIGN(cand[i]->len) <= room; i++)
-		{
-			room -= MAXALIGN(cand[i]->len);
-			((SiftSecInput *) cand[i])->inline_in_header = true;
-		}
-		pfree(cand);
+		qsort(secs, nsec, sizeof(SiftSecInput), sift_part_secin_cmp);
+		sift_part_inline_sections(secs, nsec, SIFT_INLINE_EXTENT_RESERVE);
 
 		for (int i = 0; i < nsec; i++)
 			if (!secs[i].inline_in_header && secs[i].tag != SEC_GRANULES)
@@ -443,31 +357,8 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 		}
 		hdr_blk = sift_fsm_alloc_meta_page(w->rel);
 		w->hdr_blk = hdr_blk;
-		sift_page_init_part(page, SIFT_PT_PARTHDR, w->part_gen, w->part_id);
-		h = STREAM_PHDR(page);
-		*h = (SiftPartHeaderData) {
-			.magic = SIFT_PARTHDR_MAGIC,.version = SIFT_PARTHDR_VERSION,.nsec = (uint16) nsec,
-			.flags = part_flags,.part_gen = w->part_gen,.part_id = w->part_id,.level = w->level,
-			.ncols = (uint16) nc,.nrows = w->total_rows,.stream_bytes = w->stream_off,
-			.ngranules = w->ngranules,.granule_rows = (uint32) sift_f2_granule_rows(),
-			.min_xid = w->pmin,.max_xid = w->pmax,.total_extents = (uint32) w->nextents,
-			.ninline_extents = ninline,.extlist_blk = extlist,.secdir_off = sizeof(SiftPartHeaderData),
-			.extents_off = fixed,.inline_meta_off = inline_bytes > 0 ? fixed + ninline * sizeof(SiftExtent) : 0,
-			.inline_meta_len = inline_bytes
-		};
-		for (int i = 0; i < nsec; i++)
-			if (secs[i].inline_in_header)
-				dir[i].off += h->inline_meta_off;
-		memcpy(SiftPageGetData(page) + h->secdir_off, dir, (Size) nsec * sizeof(SiftSecDirEntry));
-		memcpy(SiftPageGetData(page) + h->extents_off, w->extents, (Size) ninline * sizeof(SiftExtent));
-		for (int i = 0; i < nsec; i++)
-			if (secs[i].inline_in_header)
-				memcpy(SiftPageGetData(page) + dir[i].off, secs[i].data, secs[i].len);
-		SiftPageSetUsed(page, fixed + ninline * sizeof(SiftExtent) + inline_bytes);
-		sift_page_seal(page);
-		x = sift_xlog_start(w->rel);
-		memcpy(sift_xlog_register(&x, sift_blk_new(w->rel, hdr_blk), GENERIC_XLOG_FULL_IMAGE), page, BLCKSZ);
-		sift_xlog_done(&x);
+		sift_part_write_header_page(w->rel, hdr_blk, &in, secs, dir, nsec, w->stream_off,
+									w->extents, ninline, (uint32) w->nextents, extlist, inline_bytes, false);
 		w->nextents = 0;
 		w->extlist_blk = InvalidBlockNumber;
 		w->extlist_n = 0;

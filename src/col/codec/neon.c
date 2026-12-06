@@ -26,7 +26,59 @@ cc_rowmask_neon(const uint32x4_t *v, uint32x4_t span)
 
 #define CC_VB 16
 #define CC_FN(x) cc_##x##_neon
+#define CC_SHARED(x) sift_cc_##x##_neon
+#define CC_FOR_LANES(T) (16 / sizeof(T))
 #define CC_ROWMASK(v, span) cc_rowmask_neon((const uint32x4_t *) (v), (uint32x4_t) (span))
+
+#define CC_RANGE_NEON(name, T, vec, dup, W, ld, CMP) \
+void \
+name(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits) \
+{ \
+	const vec	l = dup((T) lo), \
+				s = dup((T) span); \
+	const T    *p_ = a; \
+	uint32		i_ = 0; \
+	for (; i_ + 64 <= n; i_ += 64) \
+		bits[i_ / 64] = SIFT_NEON_WORD(W, ld, p_ + i_, CMP); \
+	if (i_ < n) \
+	{ \
+		T			tmp_[64]; \
+		uint32		r_ = n - i_; \
+		memcpy(tmp_, p_ + i_, r_ * sizeof(T)); \
+		memset(tmp_ + r_, 0, (64 - r_) * sizeof(T)); \
+		bits[i_ / 64] = SIFT_NEON_WORD(W, ld, tmp_, CMP) & sift_cc_bit_tail(n, i_ / 64); \
+	} \
+	sift_cc_zero_pad(bits, SIFT_CC_BIT_WORDS(n), n); \
+}
+
+#define CC_CMP_U8(x)	vcleq_u8(vsubq_u8(x, l), s)
+#define CC_CMP_U16(x)	vcleq_u16(vsubq_u16(x, l), s)
+#define CC_CMP_U32(x)	vcleq_u32(vsubq_u32(x, l), s)
+#define CC_CMP_U64(x)	vcleq_u64(vsubq_u64(x, l), s)
+
+CC_RANGE_NEON(sift_cc_range_u8_neon, uint8, uint8x16_t, vdupq_n_u8, 8, vld1q_u8, CC_CMP_U8)
+CC_RANGE_NEON(sift_cc_range_u16_neon, uint16, uint16x8_t, vdupq_n_u16, 16, vld1q_u16, CC_CMP_U16)
+CC_RANGE_NEON(sift_cc_range_u32_neon, uint32, uint32x4_t, vdupq_n_u32, 32, vld1q_u32, CC_CMP_U32)
+CC_RANGE_NEON(sift_cc_range_u64_neon, uint64, uint64x2_t, vdupq_n_u64, 64, vld1q_u64, CC_CMP_U64)
+
+void
+sift_cc_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
+{
+	uint32		i = 0;
+
+	for (; i + 4 <= n; i += 4)
+	{
+		uint32x4_t	v = vdupq_n_u32(a[idx[i]]);
+
+		v = vsetq_lane_u32(a[idx[i + 1]], v, 1);
+		v = vsetq_lane_u32(a[idx[i + 2]], v, 2);
+		v = vsetq_lane_u32(a[idx[i + 3]], v, 3);
+		vst1q_u32(dst + i, v);
+	}
+	for (; i < n; i++)
+		dst[i] = a[idx[i]];
+}
+
 #include "col/codec/vec.h"
 
 /* ... exported for the NEON table of col/codec/kern.c, which keeps the scalar kernels for the other slots */

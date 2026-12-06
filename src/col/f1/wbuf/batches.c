@@ -492,7 +492,7 @@ set_victim(void)
 }
 
 static uint64
-sets_oldest(void)
+sets_oldest(void *ctx pg_attribute_unused())
 {
 	BatchSet   *s = set_victim();
 
@@ -500,7 +500,7 @@ sets_oldest(void)
 }
 
 static bool
-sets_evict_one(void)
+sets_evict_one(void *ctx pg_attribute_unused())
 {
 	BatchSet   *s = set_victim();
 
@@ -510,14 +510,7 @@ sets_evict_one(void)
 	return true;
 }
 
-static void
-sets_evict_all(void)
-{
-	while (sets_evict_one())
-		;
-}
-
-static const SiftCacheKind sets_kind = {"col_wbuf_batches", sets_oldest, sets_evict_one, sets_evict_all};
+static const SiftCacheKind sets_kind = {"col_wbuf_batches", sets_oldest, sets_evict_one, NULL};
 
 static BatchSet *
 set_new(Relation index, const SiftSegEntry *entry, const SiftColSchema *schema, uint32 dirver)

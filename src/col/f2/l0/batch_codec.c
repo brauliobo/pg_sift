@@ -1,5 +1,6 @@
 #include "core/host.h"
 
+#include "col/col.h"
 #include "col/f2/l0/batch_codec.h"
 #include "core/damage.h"
 
@@ -15,43 +16,16 @@ enum
 	CELL_VALUE_TAGGED
 };
 
-static inline uint64
-zigzag(int64 v)
-{
-	return ((uint64) v << 1) ^ (uint64) (v >> 63);
-}
-
-static inline int64
-unzigzag(uint64 v)
-{
-	return (int64) (v >> 1) ^ -(int64) (v & 1);
-}
-
-static void
-put_varint(StringInfo s, uint64 v)
-{
-	for (; v >= 0x80; v >>= 7)
-		appendStringInfoChar(s, (char) (v | 0x80));
-	appendStringInfoChar(s, (char) v);
-}
-
 static uint64
 get_varint(const char **p, const char *end)
 {
-	uint64		v = 0;
+	uint64		v;
+	const uint8 *next = sift_get_varint64_n((const uint8 *) *p, (const uint8 *) end, &v);
 
-	for (int shift = 0; shift < 64; shift += 7)
-	{
-		uint8		b;
-
-		if (*p >= end)
-			break;
-		b = (uint8) *(*p)++;
-		v |= (uint64) (b & 0x7F) << shift;
-		if (!(b & 0x80))
-			return v;
-	}
-	SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch ends inside a number"));
+	if (next == NULL)
+		SIFT_DAMAGE_DATA(NULL, errmsg("sift: a compact slab batch ends inside a number"));
+	*p = (const char *) next;
+	return v;
 }
 
 static int
@@ -66,12 +40,12 @@ static void
 put_value(StringInfo s, SiftCellKind kind, const SiftCell *c)
 {
 	if (kind == SIFT_CELL_INT)
-		put_varint(s, zigzag(c->i));
+		sift_col_put_varint(s, sift_zigzag(c->i));
 	else if (kind == SIFT_CELL_F8)
 		appendBinaryStringInfo(s, (const char *) &c->f, sizeof(double));
 	else
 	{
-		put_varint(s, c->slen);
+		sift_col_put_varint(s, c->slen);
 		appendBinaryStringInfo(s, c->s, c->slen);
 	}
 }
@@ -80,7 +54,7 @@ static void
 put_tag(StringInfo s, const SiftCell *c)
 {
 	appendStringInfoChar(s, (char) c->tag);
-	put_varint(s, c->xp != NULL ? (uint64) c->xplen + 1 : 0);
+	sift_col_put_varint(s, c->xp != NULL ? (uint64) c->xplen + 1 : 0);
 	if (c->xp != NULL)
 		appendBinaryStringInfo(s, c->xp, c->xplen);
 }
@@ -127,7 +101,7 @@ get_cell(const char **p, const char *end, SiftCellKind kind, int state, SiftCell
 	if (c->isnull)
 		return;
 	if (kind == SIFT_CELL_INT)
-		c->i = unzigzag(get_varint(p, end));
+		c->i = sift_unzigzag(get_varint(p, end));
 	else if (kind == SIFT_CELL_F8)
 		memcpy(&c->f, take(p, end, sizeof(double)), sizeof(double));
 	else
@@ -224,7 +198,7 @@ encode_compact(const SiftRowBuf *rb, int from, int to)
 		if (r == from)
 			appendBinaryStringInfo(s, (const char *) &rb->tid[r], sizeof(uint64));
 		else
-			put_varint(s, zigzag((int64) (rb->tid[r] - rb->tid[r - 1])));
+			sift_col_put_varint(s, sift_zigzag((int64) (rb->tid[r] - rb->tid[r - 1])));
 		put_row_compact(s, rb, r);
 	}
 	while (s->len % 8 != 0)
@@ -255,7 +229,7 @@ get_row_compact(const char *p, const char *end, SiftRowBuf *rb, const SiftPartSp
 		p += sizeof(uint64);
 	}
 	else
-		*tid += (uint64) unzigzag(get_varint(&p, end));
+		*tid += (uint64) sift_unzigzag(get_varint(&p, end));
 	for (int c = 0; c < rb->ncols; c++)
 		ntop += !sift_rowbuf_is_child(rb, c);
 	if (end - p < (2 * ntop + 7) / 8)

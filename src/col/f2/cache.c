@@ -93,7 +93,7 @@ victim(void)
 }
 
 static uint64
-plan_oldest(void)
+plan_oldest(void *ctx pg_attribute_unused())
 {
 	SiftPlanSnapshot *s = victim();
 
@@ -101,7 +101,7 @@ plan_oldest(void)
 }
 
 static bool
-plan_evict_one(void)
+plan_evict_one(void *ctx pg_attribute_unused())
 {
 	SiftPlanSnapshot *s = victim();
 
@@ -114,7 +114,7 @@ plan_evict_one(void)
 void
 sift_plan_cache_evict_all(void)
 {
-	while (plan_evict_one())
+	while (plan_evict_one(NULL))
 		;
 }
 
@@ -130,9 +130,9 @@ sift_plan_cache_forget(const RelFileLocator *locator)
 
 static SiftCacheCounts plan_counts;
 
-static Size plan_bytes(void) { return sift_cache_cx_bytes(cache_cx); }
+static Size plan_bytes(void *ctx pg_attribute_unused()) { return sift_cache_cx_bytes(cache_cx); }
 
-static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, sift_plan_cache_evict_all, &plan_counts, plan_bytes};
+static const SiftCacheKind plan_kind = {"col_f2_part_cache", plan_oldest, plan_evict_one, NULL, &plan_counts, plan_bytes};
 
 static void
 cache_init(void)

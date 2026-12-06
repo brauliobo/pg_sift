@@ -265,7 +265,7 @@ lease_evict_idle(void)
 
 /* The leases no transaction uses are given back, and with none left so is their memory */
 static void
-leases_evict_all(void)
+leases_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 
@@ -284,13 +284,13 @@ leases_evict_all(void)
 }
 
 static uint64
-leases_oldest(void)
+leases_oldest(void *ctx pg_attribute_unused())
 {
 	return UINT64_MAX;
 }
 
 static bool
-leases_evict_one(void)
+leases_evict_one(void *ctx pg_attribute_unused())
 {
 	return false;
 }

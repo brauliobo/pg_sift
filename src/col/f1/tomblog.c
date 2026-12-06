@@ -100,7 +100,7 @@ log_victim(void)
 }
 
 static uint64
-log_oldest(void)
+log_oldest(void *ctx pg_attribute_unused())
 {
 	LogEnt	   *e = log_victim();
 
@@ -108,7 +108,7 @@ log_oldest(void)
 }
 
 static bool
-log_evict_one(void)
+log_evict_one(void *ctx pg_attribute_unused())
 {
 	LogEnt	   *e = log_victim();
 
@@ -119,7 +119,7 @@ log_evict_one(void)
 }
 
 static void
-log_evict_all(void)
+log_evict_all(void *ctx pg_attribute_unused())
 {
 	dlist_mutable_iter it;
 

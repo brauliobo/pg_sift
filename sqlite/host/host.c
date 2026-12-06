@@ -725,7 +725,7 @@ evict_oldest(void)
 
 	for (int i = 0; i < ncache_kinds; i++)
 	{
-		uint64		t = cache_kinds[i]->oldest();
+		uint64		t = cache_kinds[i]->oldest(cache_kinds[i]->ctx);
 
 		if (t < best)
 		{
@@ -733,7 +733,7 @@ evict_oldest(void)
 			victim = cache_kinds[i];
 		}
 	}
-	return victim != NULL && victim->evict_one();
+	return victim != NULL && victim->evict_one(victim->ctx);
 }
 
 bool

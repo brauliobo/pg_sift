@@ -116,7 +116,7 @@ log_lru(void)
 }
 
 static uint64
-foreign_oldest(void)
+foreign_oldest(void *ctx pg_attribute_unused())
 {
 	ForeignLog *l = log_lru();
 
@@ -124,20 +124,13 @@ foreign_oldest(void)
 }
 
 static bool
-foreign_evict_one(void)
+foreign_evict_one(void *ctx pg_attribute_unused())
 {
 	ForeignLog *l = log_lru();
 
 	if (l != NULL)
 		log_drop(l);
 	return l != NULL;
-}
-
-static void
-foreign_evict_all(void)
-{
-	while (foreign_evict_one())
-		;
 }
 
 void
@@ -154,7 +147,7 @@ sift_col_delta_foreign_forget(const RelFileLocator *loc)
 	}
 }
 
-static const SiftCacheKind foreign_kind = {"table_f2_col_delta_foreign_log", foreign_oldest, foreign_evict_one, foreign_evict_all};
+static const SiftCacheKind foreign_kind = {"table_f2_col_delta_foreign_log", foreign_oldest, foreign_evict_one, NULL};
 
 static void
 log_open(Relation rel, uint64 part_id, const SiftColDeltaTarget *t)

@@ -14,7 +14,7 @@
 static const SiftF2HostOps *
 wide_host(Relation rel)
 {
-	return rel->rd_rel->relkind == RELKIND_INDEX ? NULL : sift_f2_store_open(rel)->host;
+	return sift_f2_store_open(rel)->host;
 }
 
 typedef struct WideDropCtx

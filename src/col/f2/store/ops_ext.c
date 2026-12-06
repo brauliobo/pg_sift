@@ -51,41 +51,18 @@ const SiftDictOps sift_f2_dict_ops = {
 	.has_dict32 = dict_has_dict32
 };
 
-static int
-index_key_leaf(Oid indexoid, int att, const char *key)
-{
-	Relation	index = index_open(indexoid, AccessShareLock);
-	const int	leaf = sift_f2_key_leaf(sift_f2_rel(index), att, key, strlen(key));
-
-	index_close(index, AccessShareLock);
-	return leaf;
-}
-
-static int
-table_key_leaf(Oid relid, int att, const char *key)
-{
-	const SiftF2Store *st = sift_f2_store_from_oid(relid);
-
-	if (att < 1 || att > st->natts || st->path_first == NULL || st->path_first[att] < 0)
-		return -1;
-	for (int c = st->path_first[att]; c < st->ncols && st->leaf_attno[c] == att; c++)
-	{
-		const char *k;
-		int			klen;
-
-		if (sift_f2_def_top_key(&st->path_def[c], &k, &klen) && klen == (int) strlen(key) && memcmp(k, key, klen) == 0)
-			return c;
-	}
-	return -1;
-}
-
 /* a top-level key is the leaf whose chunks keep its presence; a deeper path the scalar leaf the paths option declares at it */
 static int
-jsonb_key_leaf(Oid relid, bool is_table, int att, const List *path)
+jsonb_key_leaf(Oid relid, bool is_table pg_attribute_unused(), int att, const List *path)
 {
+	const SiftF2Store *st;
+	const char *k;
+
 	if (list_length(path) > 1)
 		return sift_f2_jsonb_path_leaf(relid, att, path);
-	return is_table ? table_key_leaf(relid, att, strVal(linitial(path))) : index_key_leaf(relid, att, strVal(linitial(path)));
+	st = sift_f2_store_from_oid(relid);
+	k = strVal(linitial(path));
+	return st->host->key_leaf != NULL ? st->host->key_leaf(st, att, k, strlen(k)) : -1;
 }
 
 const SiftJsonbOps sift_f2_jsonb_ops = {

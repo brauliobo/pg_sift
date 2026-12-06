@@ -18,38 +18,6 @@
 
 #if defined(SIFT_HAVE_NEON)
 
-#define RANGE_NEON(name, T, vec, dup, W, ld, CMP) \
-void \
-name(const void *a, uint32 n, uint64 lo, uint64 span, uint64 *bits) \
-{ \
-	const vec	l = dup((T) lo), \
-				s = dup((T) span); \
-	const T    *p_ = a; \
-	uint32		i_ = 0; \
-	for (; i_ + 64 <= n; i_ += 64) \
-		bits[i_ / 64] = SIFT_NEON_WORD(W, ld, p_ + i_, CMP); \
-	if (i_ < n) \
-	{ \
-		T			tmp_[64]; \
-		uint32		r_ = n - i_; \
-		memcpy(tmp_, p_ + i_, r_ * sizeof(T)); \
-		memset(tmp_ + r_, 0, (64 - r_) * sizeof(T)); \
-		bits[i_ / 64] = SIFT_NEON_WORD(W, ld, tmp_, CMP) & sift_colk_tail(n, i_ / 64); \
-	} \
-	sift_colk_zero_pad(bits, SIFT_COLK_WORDS(n), n); \
-}
-
-/* (x - l) <= s unsigned, with l and s in scope of the kernel */
-#define CMP_U8(x)	vcleq_u8(vsubq_u8(x, l), s)
-#define CMP_U16(x)	vcleq_u16(vsubq_u16(x, l), s)
-#define CMP_U32(x)	vcleq_u32(vsubq_u32(x, l), s)
-#define CMP_U64(x)	vcleq_u64(vsubq_u64(x, l), s)
-
-RANGE_NEON(sift_colk_range_u8_neon, uint8, uint8x16_t, vdupq_n_u8, 8, vld1q_u8, CMP_U8)
-RANGE_NEON(sift_colk_range_u16_neon, uint16, uint16x8_t, vdupq_n_u16, 16, vld1q_u16, CMP_U16)
-RANGE_NEON(sift_colk_range_u32_neon, uint32, uint32x4_t, vdupq_n_u32, 32, vld1q_u32, CMP_U32)
-RANGE_NEON(sift_colk_range_u64_neon, uint64, uint64x2_t, vdupq_n_u64, 64, vld1q_u64, CMP_U64)
-
 /* The 8-bit LUT: the byte of the set that holds bit x (TBL over the 32 bytes of the set) tested against the bit's weight */
 static inline uint8x16_t
 lut8_mask(const uint8 *p, uint8x16x2_t set, uint8x16_t w)
@@ -258,10 +226,6 @@ sift_colk_bits_and_count_neon(const uint64 *a, const uint64 *b, uint32 nwords)
 	return c;
 }
 
-#define CV_LANES(T)	(16 / sizeof(T))
-#define CV_FN(x)	void sift_colk_##x##_neon
-#include "col/f1/kern/vec.h"
-
 #define TV_FN(x)	void sift_colk_##x##_neon
 #include "col/f1/text_vec.h"
 
@@ -304,25 +268,6 @@ sift_colk_expand_parents_neon(const uint32 *end, uint32 np, uint32 *parent)
 		for (; i < end[p]; i++)
 			parent[i] = p;
 	}
-}
-
-/* dst[k] = a[idx[k]]: NEON has no gather, four loads fill a register that is stored once (an arm64 core runs 4,096 codes in 680 ns against 750 to 970 for the scalar loop) */
-void
-sift_colk_gather_u32_neon(const uint32 *a, const uint32 *idx, uint32 n, uint32 *dst)
-{
-	uint32		i = 0;
-
-	for (; i + 4 <= n; i += 4)
-	{
-		uint32x4_t	v = vdupq_n_u32(a[idx[i]]);
-
-		v = vsetq_lane_u32(a[idx[i + 1]], v, 1);
-		v = vsetq_lane_u32(a[idx[i + 2]], v, 2);
-		v = vsetq_lane_u32(a[idx[i + 3]], v, 3);
-		vst1q_u32(dst + i, v);
-	}
-	for (; i < n; i++)
-		dst[i] = a[idx[i]];
 }
 
 #endif

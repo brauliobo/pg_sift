@@ -7,6 +7,7 @@
 #define SIFT_SBUF_H
 
 #include "core/par/arena.h"
+#include "core/varint.h"
 
 #define SIFT_SB_MIN		256
 
@@ -70,6 +71,14 @@ static inline void
 sift_sb_char(StringInfo s, char c)
 {
 	sift_sb_append(s, &c, 1);
+}
+
+static inline void
+sift_sb_put_varint(StringInfo s, uint64_t v)
+{
+	sift_sb_need(s, 10);
+	s->len = (char *) sift_put_varint((uint8_t *) s->data + s->len, v) - s->data;
+	s->data[s->len] = '\0';
 }
 
 /* Zeros up to the next multiple of 8 bytes: what a reader of the wire MAXALIGNs past */
