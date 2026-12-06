@@ -329,26 +329,49 @@ fact_seq_scan(const Path *p, Index fact)
 	return IsA(p, Path) && p->pathtype == T_SeqScan && !p->parallel_aware && p->parent->reloptkind == RELOPT_BASEREL && p->parent->relid == fact;
 }
 
-static int	empty_reads(PlannerInfo *root, Path *p, Index fact);
+static int	empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_probe, bool key_raises);
 
 /*
- * The join reads its side s holding the fact table, and the other side o, which a dimension of no row empties: it reads s first (a nested loop or a merge join over it, a hash join whose first
- * outer row is read first), o first (and ends when it has no row), or builds its hash table of s first. When o has no row, s is read up to its first row, in full (s has no row, or the join
- * reads it all), or not at all; when s has no row, as s reads it. A join that keeps the rows of o (a RIGHT or FULL dimension) is not emptied by s, and the scan then reads every fact row
- * whatever dimension of s has no row: s must read all of them, or none of its dimensions empties it
+ * When for_probe is false: what PostgreSQL reads of the fact table (baserestrictinfo) when an inner/semi dimension has no row.
+ * When for_probe is true: what PostgreSQL evaluates join probes or filters on when a dimension has no row (an unparameterized NestPath never runs Join Filter on an empty inner side).
  */
 static int
-join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact)
+join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_rels, bool for_probe, bool key_raises)
 {
 	const bool	outer = bms_is_member(fact, rels_of(jp->outerjoinpath));
 	Path	   *s = outer ? jp->outerjoinpath : jp->innerjoinpath;
+	Path	   *o = outer ? jp->innerjoinpath : jp->outerjoinpath;
 	const bool	outer_first = !IsA(jp, HashPath) || hash_outer_first((const HashPath *) jp);
 	const bool	keeps_o = keeps_side(jp->jointype, !outer);
 	int			in_s;
 
 	if (!outer && !bms_is_member(fact, rels_of(s)))
 		return SAGG_EMPTY_UNKNOWN;
-	in_s = empty_reads(root, s, fact);
+	in_s = empty_reads(root, s, fact, elem_rels, for_probe, key_raises);
+	if (for_probe)
+	{
+		if (IsA(jp, NestPath))
+		{
+			if (outer && elem_rels != NULL && bms_equal(rels_of(o), elem_rels))
+				return in_s;
+			if (outer && key_raises && o->param_info != NULL && agg_rinfos_may_raise(o->param_info->ppi_clauses))
+				return same_reads(in_s, SAGG_EMPTY_ALL);
+			return same_reads(in_s, SAGG_EMPTY_NONE);
+		}
+		if (IsA(jp, HashPath))
+		{
+			if (keeps_side(jp->jointype, outer))
+				return same_reads(in_s, key_raises ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE);
+			if (outer || (!keeps_side(jp->jointype, false) && outer_first))
+				return same_reads(in_s, SAGG_EMPTY_NONE);
+			return same_reads(in_s, key_raises ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE);
+		}
+		if (outer)
+			return same_reads(in_s, merge_sorts_outer((const MergePath *) jp) && key_raises ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE);
+		if (keeps_side(jp->jointype, false) && ((const MergePath *) jp)->innersortkeys != NIL && key_raises)
+			return same_reads(in_s, SAGG_EMPTY_ALL);
+		return same_reads(in_s, SAGG_EMPTY_NONE);
+	}
 	if (keeps_o && in_s != EMPTY_NEVER && in_s != SAGG_EMPTY_ALL)
 		return SAGG_EMPTY_UNKNOWN;
 	if (keeps_side(jp->jointype, outer))
@@ -363,19 +386,32 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact)
 
 /* what a path of PostgreSQL reads of the fact table when a dimension of an inner join in it has no row */
 static int
-empty_reads(PlannerInfo *root, Path *p, Index fact)
+empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_probe, bool key_raises)
 {
 	Path	   *in = whole_input(p);
 	int			reads;
 
 	if (in != NULL)
 	{
-		reads = empty_reads(root, in, fact);
+		reads = empty_reads(root, in, fact, elem_rels, for_probe, key_raises);
 		return (IsA(p, GatherPath) || IsA(p, GatherMergePath)) && reads == SAGG_EMPTY_FIRST ? SAGG_EMPTY_UNKNOWN : reads;
 	}
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
-		return join_empty_reads(root, (const JoinPath *) p, fact);
+		return join_empty_reads(root, (const JoinPath *) p, fact, elem_rels, for_probe, key_raises);
 	return scan_path(p) ? EMPTY_NEVER : SAGG_EMPTY_UNKNOWN;
+}
+
+static SiftAggEmptyReads
+empty_reads_of(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool for_probe, bool key_raises)
+{
+	List	   *paths = own_paths(root, out);
+	int			reads = paths == NIL ? SAGG_EMPTY_UNKNOWN : EMPTY_NEVER;
+
+	foreach_ptr(Path, p, paths)
+		reads = same_reads(reads, empty_reads(root, p, fact, elem_rels, for_probe, key_raises));
+	if (reads == SAGG_EMPTY_FIRST && root->parent_root != NULL)
+		return SAGG_EMPTY_UNKNOWN;
+	return reads == EMPTY_NEVER ? SAGG_EMPTY_NONE : (SiftAggEmptyReads) reads;
 }
 
 /*
@@ -385,14 +421,13 @@ empty_reads(PlannerInfo *root, Path *p, Index fact)
 SiftAggEmptyReads
 sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact)
 {
-	List	   *paths = own_paths(root, out);
-	int			reads = paths == NIL ? SAGG_EMPTY_UNKNOWN : EMPTY_NEVER;
+	return empty_reads_of(root, out, fact, NULL, false, false);
+}
 
-	foreach_ptr(Path, p, paths)
-		reads = same_reads(reads, empty_reads(root, p, fact));
-	if (reads == SAGG_EMPTY_FIRST && root->parent_root != NULL)
-		return SAGG_EMPTY_UNKNOWN;
-	return reads == EMPTY_NEVER ? SAGG_EMPTY_NONE : (SiftAggEmptyReads) reads;
+SiftAggEmptyReads
+sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises)
+{
+	return empty_reads_of(root, out, fact, elem_rels, true, key_raises);
 }
 
 List *
@@ -559,11 +594,20 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 static bool
 probe_raises_unsafe(PlannerInfo *root, RelOptInfo *out, Relids cut, const SiftAggJoinShape *sh)
 {
-	bool		raises = agg_rinfos_may_raise(sh->resid);
+	bool		key_raises = false;
+	bool		filter_raises = agg_rinfos_may_raise(sh->resid);
+	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL;
 
-	for (int d = 0; !raises && d < sh->nd; d++)
-		raises = dim_raises(&sh->dim[d]);
-	return raises && (bms_is_member(sh->fact->relid, cut) || sift_agg_join_empty_reads(root, out, sh->fact->relid) == SAGG_EMPTY_UNKNOWN);
+	for (int d = 0; d < sh->nd; d++)
+	{
+		filter_raises |= agg_rinfos_may_raise(sh->dim[d].on);
+		for (int k = 0; k < sh->dim[d].nkeys; k++)
+			key_raises |= agg_node_may_raise(unconstify(Node *, sh->dim[d].probe[k]));
+	}
+	if (!key_raises && !filter_raises)
+		return false;
+	return bms_is_member(sh->fact->relid, cut) ||
+		sift_agg_join_probe_empty_reads(root, out, sh->fact->relid, elem_rels, key_raises) == SAGG_EMPTY_UNKNOWN;
 }
 
 static bool

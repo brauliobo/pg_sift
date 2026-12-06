@@ -227,6 +227,8 @@ typedef struct SiftAggExt
 	bool		quals_first;	/* a qual of the fact table may raise: the keys of the dimensions narrow no fact row ahead of it (scan keys, a filter of an unnest, a scope route), as PostgreSQL tests it before the join */
 	List	   *late_where;		/* unnest: the quals of the element as the statement has them, over the member, when elem_where reads a late column (agg/unnest/late.h); NIL otherwise */
 	SiftAggEmptyReads empty_reads;	/* quals_first: what PostgreSQL's plan reads of the fact table when a dimension of an inner or semi join has no row */
+	int			nmain;			/* the main dimensions before an EXISTS (ndims when not semi) */
+	SiftAggEmptyReads probe_empty;	/* what PostgreSQL's plan evaluates join probe keys on when a dimension has no row */
 	List	   *first_quals;	/* SAGG_EMPTY_FIRST: the quals of the fact table over its own columns, in the order PostgreSQL's scan tests them; NIL otherwise */
 	List	   *test_inits;		/* SubPlans (InitPlans) adopted from EXISTS sub-selects during planning, moved onto CustomScan.initPlan by sift_agg_plan_path */
 } SiftAggExt;

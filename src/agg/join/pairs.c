@@ -21,6 +21,7 @@ typedef struct PairCtx
 {
 	AggPlan	   *p;
 	int			in_sub;			/* below a sub-plan the evaluator may run (its parameters are its own or of an InitPlan) */
+	int			in_short;		/* below a short-circuiting operand (CASE/COALESCE/OR/AND/MinMax): never promote raising JSON reads to rcol */
 	bool		ok;
 } PairCtx;
 
@@ -88,6 +89,8 @@ pair_column(PairCtx *c, Node *n)
 
 	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr) || IsA(src, CoerceViaIO)) || !contain_var_clause(src)))
 		return NULL;
+	if (c->in_short > 0 && !IsA(src, Var) && !sift_agg_placeholder_below_join(src) && agg_node_may_raise(src))
+		return NULL;
 	if ((i = pair_col(c->p, src)) < 0)
 		return NULL;
 	nv = makeVar(1, (AttrNumber) (i + 1), c->p->xseed->rcol[i].typid, exprTypmod(n), exprCollation(n), 0);
@@ -125,6 +128,61 @@ pair_var(Node *n, PairCtx *c)
 	}
 	if ((nv = pair_column(c, n)) != NULL)
 		return nv;
+	if (IsA(n, CaseExpr))
+	{
+		CaseExpr   *cx = makeNode(CaseExpr);
+		List	   *args = NIL;
+
+		*cx = *(const CaseExpr *) n;
+		cx->arg = (Expr *) pair_var((Node *) cx->arg, c);
+		c->in_short++;
+		foreach_node(CaseWhen, w, cx->args)
+		{
+			CaseWhen   *nw = makeNode(CaseWhen);
+
+			*nw = *w;
+			if (cx->arg == NULL && foreach_current_index(w) == 0)
+			{
+				c->in_short--;
+				nw->expr = (Expr *) pair_var((Node *) w->expr, c);
+				c->in_short++;
+			}
+			else
+				nw->expr = (Expr *) pair_var((Node *) w->expr, c);
+			nw->result = (Expr *) pair_var((Node *) w->result, c);
+			args = lappend(args, nw);
+		}
+		cx->args = args;
+		cx->defresult = (Expr *) pair_var((Node *) cx->defresult, c);
+		c->in_short--;
+		return (Node *) cx;
+	}
+	if (IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
+	{
+		Node	   *out;
+
+		c->in_short++;
+		out = expression_tree_mutator(n, pair_var, c);
+		c->in_short--;
+		return out;
+	}
+	if (is_andclause(n) || is_orclause(n))
+	{
+		BoolExpr   *bx = makeNode(BoolExpr);
+		List	   *args = NIL;
+
+		*bx = *(const BoolExpr *) n;
+		foreach_ptr(Node, a, bx->args)
+		{
+			if (foreach_current_index(a) == 1)
+				c->in_short++;
+			args = lappend(args, pair_var(a, c));
+		}
+		if (list_length(bx->args) > 1)
+			c->in_short--;
+		bx->args = args;
+		return (Node *) bx;
+	}
 	if (!IsA(n, Var))
 		return expression_tree_mutator(n, pair_var, c);
 	c->ok = false;

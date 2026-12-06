@@ -41,6 +41,8 @@ extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh,
 extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
 /* What PostgreSQL's own plan of out reads of the fact table fact when a dimension of an inner or semi join has no row (SiftAggEmptyReads, unknown for a plan not known here) */
 extern SiftAggEmptyReads sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact);
+/* What PostgreSQL's own plan of out evaluates join probes or filters on when a dimension has no row */
+extern SiftAggEmptyReads sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises);
 /* The conditions of the fact table, in the order PostgreSQL's scan of it tests them (SiftAggExt.first_quals; a pseudo-constant beside one that may raise keeps the normal plan) */
 extern List *sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact);
 /*

@@ -46,7 +46,7 @@ static int
 raising_read(const SiftAggCol *c)
 {
 	if (c->jmember > 0)
-		return member_read(sift_agg_col_input_attno(c));
+		return c->typid != TEXTOID && c->typid != JSONBOID && (c->typid != BOOLOID || c->jsonb_cast) ? member_read(sift_agg_col_input_attno(c)) : -1;
 	if (c->jleaf > 0 && !c->jtype && (c->typid == FLOAT8OID || c->typid == FLOAT4OID || c->typid == BOOLOID || c->jint))
 		return c->jleaf - 1;
 	return -1;
@@ -79,6 +79,7 @@ typedef struct Reads
 	const SiftAggSpec *s;
 	Bitmapset  *leaves;
 	bool		inputs;			/* an expression of SiftAggSpec.pgexpr, whose Vars are its inputs: the inputs read, not the reads */
+	bool		rcols;			/* an expression of SiftAggExt (kexpr/resid/on/jexpr), whose Vars index x->rcol */
 	const List *ints;			/* inputs: the ints of the item, which say what each input is */
 	bool		guarded;		/* a read counts as always made because a test of its key comes first: the scan raises it in the order of its columns, not of the expression */
 } Reads;
@@ -96,7 +97,12 @@ note_col(const SiftAggSpec *s, Bitmapset **leaves, const SiftAggCol *c)
 static void
 note_var(Reads *r, const Var *v)
 {
-	if (r->inputs)
+	if (r->rcols)
+	{
+		if (r->s->ext != NULL && v->varattno >= 1 && v->varattno <= r->s->ext->nrcol)
+			note_col(r->s, &r->leaves, &r->s->ext->rcol[v->varattno - 1]);
+	}
+	else if (r->inputs)
 		r->leaves = bms_add_member(r->leaves, v->varattno);
 	else if (sift_agg_vatt_is_member(v->varattno))
 		r->leaves = bms_add_member(r->leaves, member_read(v->varattno));
@@ -352,6 +358,24 @@ rcol_in_join(const SiftAggExt *x, int idx)
 	return false;
 }
 
+static bool
+join_exprs_computed(const SiftAggSpec *s, List *exprs)
+{
+	foreach_ptr(Expr, e, exprs)
+	{
+		Reads		all = {s, .rcols = true};
+		Reads		always = {s, .rcols = true};
+
+		if (!short_circuits((Node *) e, NULL))
+			continue;
+		(void) reads_raising_var((Node *) e, &all);
+		(void) always_reads((Node *) e, &always);
+		if (!bms_is_subset(all.leaves, always.leaves))
+			return true;
+	}
+	return false;
+}
+
 /* the leaves the scan converts outside its quals, for the rows it keeps: the keys, the arguments and what is computed from them */
 static Bitmapset *
 read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
@@ -363,8 +387,14 @@ read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
 	for (int i = 0; i < s->nkeys; i++)
 		note_col(s, &leaves, &s->key[i]);
 	for (int i = 0; s->ext != NULL && p->ops != NULL && p->ops->jsonb != NULL && i < s->ext->nrcol; i++)
-		if (p->ops->jsonb->raise_in_groups || rcol_in_join(s->ext, i))
+		if (!(s->ext->unnest && !s->ext->row_tests && p->ops->jsonb->unnest_raise_rows) && (p->ops->jsonb->raise_in_groups || rcol_in_join(s->ext, i)))
 			note_col(s, &leaves, &s->ext->rcol[i]);
+	if (s->ext != NULL && p->ops != NULL && p->ops->jsonb != NULL)
+	{
+		*computed |= join_exprs_computed(s, s->ext->kexpr) || join_exprs_computed(s, s->ext->resid) || join_exprs_computed(s, s->ext->jexpr);
+		for (int d = 0; d < s->ext->ndims; d++)
+			*computed |= join_exprs_computed(s, s->ext->on[d]);
+	}
 	for (int a = 0; a < s->naggs; a++)
 	{
 		Bitmapset  *own = NULL,

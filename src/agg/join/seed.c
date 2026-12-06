@@ -123,6 +123,7 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 			p->xseed = x = sift_agg_ext_new();
 	}
 	p->spec.ext = x;
+	x->nmain = sh->semi ? sh->nmain : sh->nd;
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
@@ -171,14 +172,22 @@ rcol_raises(const SiftAggCol *c)
 }
 
 static bool
-ext_probes_raise(const SiftAggExt *x)
+rcol_in_kexpr_walker(Node *n, void *attno)
 {
-	bool		raises = agg_node_may_raise((Node *) x->kexpr) || agg_node_may_raise((Node *) x->resid);
+	return n != NULL && ((IsA(n, Var) && ((const Var *) n)->varattno == *(const int *) attno) || expression_tree_walker(n, rcol_in_kexpr_walker, attno));
+}
 
-	for (int d = 0; !raises && d < x->ndims; d++)
-		raises = agg_node_may_raise((Node *) x->on[d]);
+static bool
+ext_key_probes_raise(const SiftAggExt *x)
+{
+	bool		raises = agg_node_may_raise((Node *) x->kexpr);
+
 	for (int i = 0; !raises && i < x->nrcol; i++)
-		raises = rcol_raises(&x->rcol[i]);
+	{
+		int			att = i + 1;
+
+		raises = rcol_raises(&x->rcol[i]) && rcol_in_kexpr_walker((Node *) x->kexpr, &att);
+	}
 	return raises;
 }
 
@@ -189,8 +198,15 @@ sift_agg_spec_ext(AggPlan *p)
 
 	if (x == NULL)
 		return NULL;
+	if (!x->elem.semi)
+		x->nmain = x->ndims;
 	x->quals_first = agg_rinfos_may_raise(p->rel->baserestrictinfo);
-	x->empty_reads = (x->quals_first || ext_probes_raise(x)) && x->ndims > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
+	if (x->elem.semi && x->nmain == 0)
+		x->empty_reads = (x->quals_first || x->elem.fn != SAGG_E_UNNEST || x->elem_array != NIL) ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE;
+	else
+		x->empty_reads = x->quals_first && x->nmain > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
+	x->probe_empty = ext_key_probes_raise(x) && x->ndims > 0 ?
+		sift_agg_join_probe_empty_reads(p->root, p->out, p->rel->relid, p->elem_rel != NULL ? p->elem_rel->relids : NULL, true) : SAGG_EMPTY_NONE;
 	x->first_quals = x->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;
 	return x;
 }

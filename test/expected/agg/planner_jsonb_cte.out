@@ -609,7 +609,7 @@ SELECT * FROM check_query('ON computed from a raising row beside a lateral', $q$
 $q$);
                       label                      | scan | same |                           outcome                           
 -------------------------------------------------+------+------+-------------------------------------------------------------
- ON computed from a raising row beside a lateral | f    | t    | 22P02 invalid input syntax for type double precision: "bad"
+ ON computed from a raising row beside a lateral | t    | t    | 22P02 invalid input syntax for type double precision: "bad"
 (1 row)
 
 SELECT * FROM check_query('ON of a raising row beside a lateral, then an inner join', $q$
@@ -618,7 +618,7 @@ SELECT * FROM check_query('ON of a raising row beside a lateral, then an inner j
 $q$);
                           label                           | scan | same |                           outcome                           
 ----------------------------------------------------------+------+------+-------------------------------------------------------------
- ON of a raising row beside a lateral, then an inner join | f    | t    | 22P02 invalid input syntax for type double precision: "bad"
+ ON of a raising row beside a lateral, then an inner join | t    | t    | 22P02 invalid input syntax for type double precision: "bad"
 (1 row)
 
 SELECT * FROM check_query('joined expression of a raising row beside a lateral', $q$

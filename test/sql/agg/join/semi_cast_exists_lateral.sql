@@ -208,5 +208,91 @@ SELECT o.k, sub.c FROM (VALUES (0), (1), (2)) o(k), LATERAL (
 ) sub ORDER BY 1;
 COMMIT;
 
-DROP TABLE sc_f4, sc_f5, sc_f6, sc_fact, sc_dim, sc_empty, sc_jdoc, sc_jdoc_int, sc_jdim, sc_jdim_nopk, sc_ev, sc_ev_empty, sc_lk, sc_lk_empty;
+
+-- ===== F5-1: empty dimension with unparameterized NestPath (INNER/LEFT/SEMI/ANTI, JSONB & text::int) =====
+CREATE TABLE sc_jempty (id int, label text);
+CREATE TABLE sc_jstale (id int, label text);
+INSERT INTO sc_jstale VALUES (1, 'L1'), (2, 'L2');
+CREATE TABLE sc_txt (id int, grp int, ok bool, t text) WITH (autovacuum_enabled = false);
+INSERT INTO sc_txt SELECT i, i % 5, true, (i % 10)::text FROM generate_series(1, 1500) i;
+INSERT INTO sc_txt VALUES (1501, 0, false, 'bad'), (1502, 1, true, 'bad');
+CREATE INDEX sc_txt_col ON sc_txt USING sift_col (id, grp, ok, t);
+VACUUM (FREEZE, ANALYZE) sc_txt;
+ANALYZE sc_jempty, sc_jstale;
+DELETE FROM sc_jstale;
+
+CREATE TABLE sc_f5_1 (n int, q text);
+INSERT INTO sc_f5_1 VALUES
+	(1, $$SELECT l.label, count(*) FROM sc_jdoc f JOIN sc_jempty l ON (f.doc->>'score')::int = l.id GROUP BY 1$$),
+	(2, $$SELECT l.label, count(*) FROM sc_jdoc f LEFT JOIN sc_jempty l ON (f.doc->>'score')::int = l.id GROUP BY 1$$),
+	(3, $$SELECT f.grp, count(*) FROM sc_jdoc f WHERE EXISTS (SELECT 1 FROM sc_jempty l WHERE l.id = (f.doc->>'score')::int) GROUP BY 1$$),
+	(4, $$SELECT f.grp, count(*) FROM sc_jdoc f WHERE NOT EXISTS (SELECT 1 FROM sc_jempty l WHERE l.id = (f.doc->>'score')::int) GROUP BY 1$$),
+	(5, $$SELECT l.label, count(*) FROM sc_txt f JOIN sc_jempty l ON f.t::int = l.id GROUP BY 1$$),
+	(6, $$SELECT l.label, count(*) FROM sc_txt f LEFT JOIN sc_jempty l ON f.t::int = l.id GROUP BY 1$$),
+	(7, $$SELECT f.grp, count(*) FROM sc_txt f WHERE EXISTS (SELECT 1 FROM sc_jempty l WHERE l.id = f.t::int) GROUP BY 1$$),
+	(8, $$SELECT f.grp, count(*) FROM sc_txt f WHERE NOT EXISTS (SELECT 1 FROM sc_jempty l WHERE l.id = f.t::int) GROUP BY 1$$);
+
+BEGIN;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = off;
+SELECT n, plan_has_lookup(q) AS lookup, runq(q, true) = runq(q, false) AS same, left(runq(q, true), 40) AS head
+FROM sc_f5_1 ORDER BY n;
+COMMIT;
+
+-- Hash Left/Anti Join with stale empty dim still evaluates Hash Cond like PG (raises 22P02)
+BEGIN;
+SET LOCAL enable_nestloop = off;
+SET LOCAL enable_mergejoin = off;
+SELECT runq($$SELECT l.label, count(*) FROM sc_jdoc f LEFT JOIN sc_jstale l ON (f.doc->>'score')::int = l.id GROUP BY 1$$, true) =
+       runq($$SELECT l.label, count(*) FROM sc_jdoc f LEFT JOIN sc_jstale l ON (f.doc->>'score')::int = l.id GROUP BY 1$$, false) AS f51_hash_left_same,
+       runq($$SELECT f.grp, count(*) FROM sc_jdoc f WHERE NOT EXISTS (SELECT 1 FROM sc_jstale l WHERE l.id = (f.doc->>'score')::int) GROUP BY 1$$, true) =
+       runq($$SELECT f.grp, count(*) FROM sc_jdoc f WHERE NOT EXISTS (SELECT 1 FROM sc_jstale l WHERE l.id = (f.doc->>'score')::int) GROUP BY 1$$, false) AS f51_hash_anti_same;
+COMMIT;
+
+-- ===== F5-2: shredded CoerceViaIO inside short-circuiting CASE/COALESCE/OR/AND =====
+CREATE TABLE sc_f5_2 (n int, q text);
+INSERT INTO sc_f5_2 VALUES
+	(1, $$SELECT l.label, count(*) FROM @ f JOIN sc_jdim l ON l.id = CASE WHEN f.ok THEN (f.doc->>'score')::int ELSE 0 END GROUP BY 1$$),
+	(2, $$SELECT l.label, count(*) FROM @ f JOIN sc_jdim l ON l.id = COALESCE(CASE WHEN f.ok THEN 1 END, (f.doc->>'score')::int) GROUP BY 1$$),
+	(3, $$SELECT l.label, count(*) FROM @ f LEFT JOIN sc_jdim l ON l.id = f.grp AND (NOT f.ok OR (f.doc->>'score')::int = l.id) GROUP BY 1$$),
+	(4, $$SELECT l.label, count(*) FROM @ f LEFT JOIN sc_jdim l ON l.id = f.grp AND CASE WHEN f.ok THEN (f.doc->>'score')::int = l.id ELSE true END GROUP BY 1$$),
+	(5, $$SELECT l.label, count(*) FROM @ f LEFT JOIN sc_jdim l ON l.id = f.grp WHERE NOT f.ok OR (f.doc->>'score')::int = l.id GROUP BY 1$$),
+	(6, $$SELECT l.label, count(*) FROM @ f LEFT JOIN sc_jdim l ON l.id = f.grp WHERE f.ok AND (f.doc->>'score')::int = l.id GROUP BY 1$$),
+	(7, $$SELECT COALESCE(CASE WHEN NOT f.ok THEN 0 END, (f.doc->>'score')::int) AS k, count(*) FROM @ f LEFT JOIN sc_jdim l ON l.id = f.grp GROUP BY 1$$),
+	(8, $$SELECT l.label, count(*) FROM @ f LEFT JOIN sc_jdim l ON l.id = f.grp WHERE f.id = 1501 AND (f.ok OR (f.doc->>'score')::int = l.id) GROUP BY 1$$);
+
+SELECT 'text' AS path_kind, n, runq(replace(q, '@', 'sc_jdoc'), true) = runq(replace(q, '@', 'sc_jdoc'), false) AS same
+FROM sc_f5_2 ORDER BY n;
+SELECT 'int4' AS path_kind, n, runq(replace(q, '@', 'sc_jdoc_int'), true) = runq(replace(q, '@', 'sc_jdoc_int'), false) AS same
+FROM sc_f5_2 ORDER BY n;
+
+-- ===== F6-1 & F6-2: simplified INNER lateral lookup & empty lookup in 1-rel EXISTS =====
+CREATE TABLE sc_ev_nonarr (LIKE sc_ev) WITH (autovacuum_enabled = false);
+INSERT INTO sc_ev_nonarr SELECT * FROM sc_ev WHERE id <= 1500;
+INSERT INTO sc_ev_nonarr VALUES (1503, 0, 'a', 1, '7');
+CREATE INDEX sc_ev_nonarr_col ON sc_ev_nonarr USING sift_col (id, grp, kind, nz, items) WITH (paths = 'items[]{bucket text, v int4}');
+
+CREATE TABLE sc_ev_badcast (LIKE sc_ev) WITH (autovacuum_enabled = false);
+INSERT INTO sc_ev_badcast SELECT * FROM sc_ev WHERE id <= 1500;
+INSERT INTO sc_ev_badcast VALUES (1504, 0, 'a', 1, '[{"bucket":"b0","v":"bad"}]');
+CREATE INDEX sc_ev_badcast_col ON sc_ev_badcast USING sift_col (id, grp, kind, nz, items) WITH (paths = 'items[]{bucket text, v int4}');
+VACUUM (FREEZE, ANALYZE) sc_ev_nonarr, sc_ev_badcast;
+
+CREATE TABLE sc_f6_err (n int, q text);
+INSERT INTO sc_f6_err VALUES
+	-- F6-1: GROUP BY and SELECT DISTINCT with WHERE l.label IS NOT NULL (simplified INNER JOIN)
+	(1, $$SELECT f.grp, count(*) FROM sc_ev_nonarr f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL) GROUP BY 1$$),
+	(2, $$SELECT DISTINCT f.grp FROM sc_ev_nonarr f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL)$$),
+	(3, $$SELECT f.grp, count(*) FROM sc_ev_badcast f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL) GROUP BY 1$$),
+	(4, $$SELECT DISTINCT f.grp FROM sc_ev_badcast f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL)$$),
+	-- F6-2: empty lookup with raising fact WHERE (22012) and jsonb_to_recordset errors (22023/22P02)
+	(5, $$SELECT f.grp, count(*) FROM sc_ev f WHERE 10 / f.nz > 0 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk_empty l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL) GROUP BY 1$$),
+	(6, $$SELECT DISTINCT f.grp FROM sc_ev f WHERE 10 / f.nz > 0 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk_empty l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL)$$),
+	(7, $$SELECT f.grp, count(*) FROM sc_ev_nonarr f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk_empty l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL) GROUP BY 1$$),
+	(8, $$SELECT f.grp, count(*) FROM sc_ev_badcast f WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items) AS e(bucket text, v int) LEFT JOIN LATERAL (SELECT l.label FROM sc_lk_empty l WHERE l.kind = f.kind AND l.bucket = e.bucket LIMIT 1) l ON true WHERE l.label IS NOT NULL) GROUP BY 1$$);
+
+SELECT n, plan_has_lookup(q) AS lookup, runq(q, true) = runq(q, false) AS same, left(runq(q, true), 45) AS err
+FROM sc_f6_err ORDER BY n;
+
+DROP TABLE sc_f4, sc_f5, sc_f5_1, sc_f5_2, sc_f6, sc_f6_err, sc_fact, sc_dim, sc_empty, sc_jdoc, sc_jdoc_int, sc_jdim, sc_jdim_nopk, sc_jempty, sc_jstale, sc_txt, sc_ev, sc_ev_empty, sc_ev_nonarr, sc_ev_badcast, sc_lk, sc_lk_empty;
 DROP FUNCTION plan_has_lookup(text), outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

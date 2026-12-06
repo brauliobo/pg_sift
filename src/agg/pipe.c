@@ -699,6 +699,19 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	}
 	if ((p->gate->raise != NULL || keys_computed(p, d)) && !pairs_reach(p, d, b))
 		return;
+	if (p->gate->exists_err != NULL && d == p->spec->ext->nmain)
+		ThrowErrorData(p->gate->exists_err);
+	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->nrows == 0 && p->spec->ext->probe_empty != SAGG_EMPTY_ALL)
+	{
+		dim = p->dim[d];
+		if (sift_star_keeps_fact(dim->shape.mode) || sift_star_anti(dim->shape.mode) || dim->shape.mode == SAGG_J_FULL_EQUI)
+		{
+			memset(p->dim_row, 0, bs->n_raw * sizeof(uint32));
+			gather_payload(p, d, dim, b, p->dim_row, bs->n_raw);
+			stage(p, d + 1, b);
+		}
+		return;
+	}
 	if (p->gate->key_col[d] > 0)
 		p->gate->raise(p->gate->raise_arg, p->gate->key_col[d] - 1);
 	if (p->found[d] != NULL)
@@ -769,7 +782,7 @@ sift_agg_pipe_run(SiftAggPipe *p, SiftVec *const *fact, SiftBatchSel *bs)
 bool
 sift_agg_gate_reads(const SiftAggPipeGate *g)
 {
-	bool		reads = g->raise_groups;
+	bool		reads = g->raise_groups || g->exists_err != NULL;
 
 	for (int i = 0; i <= SIFT_STAR_MAX_DIMS; i++)
 		reads |= g->first[i] != 0;
