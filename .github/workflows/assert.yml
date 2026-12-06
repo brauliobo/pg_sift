@@ -84,7 +84,11 @@ jobs:
           restore-keys: |
             ccache-assert-pg${{ matrix.pg }}-
 
+      # one job on the 4 cores of the runner: the budget of a hosted shard (ci-pg-test.yml) lets its regression batches run four at once (scripts/ci/lane.sh job_par)
       - name: Regression and TAP subset
+        env:
+          CI_BUDGET_MB: 3600
+          CI_MAX_MB: 5120
         run: |
           pg_config --version
           SIFT_CI_JOBS=assert scripts/ci.sh quick

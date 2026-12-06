@@ -56,7 +56,7 @@ scripts/pgtest.sh start
 scripts/pgtest.sh regress "${TESTS[@]}" || rc=1
 # the quick tier of the TAP tests: sift only (the GIN control needs the gin_index_check of amcheck on PostgreSQL 18) and fewer crash iterations
 if (( ! rc && ${#TAPS[@]} )); then SIFT_QUICK=1 scripts/run/tap.sh "${TAPS[@]}" || rc=1; fi
-for t in "${SHTAPS[@]}"; do (( rc )) || SIFT_QUICK=1 scripts/pgtest.sh tap "$t" || rc=1; done
+(( rc || ! ${#SHTAPS[@]} )) || SIFT_QUICK=1 scripts/pgtest.sh tap "${SHTAPS[@]}" || rc=1
 # a maintenance worker that opens the index of the setup transaction as it commits (the lock order of sift_try_open_index)
 (( rc )) || scripts/run/isolation.sh bm25/merge_ranked || rc=1
 if grep -rEl "$BAD" "$SIFT_TMP" --include='*.log' 2>/dev/null | head -n 5 | grep .; then
