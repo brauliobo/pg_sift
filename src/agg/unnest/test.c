@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, and the elements of one granule */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_operator_d.h"
 #include "nodes/makefuncs.h"
 #include "utils/lsyscache.h"
@@ -509,7 +510,7 @@ elem_equality(const Node *q)
 	v = linitial(o->args);
 	c = lsecond(o->args);
 	return IsA(v, Var) && v->varattno >= SIFT_AGG_ELEM_VATT && v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS && IsA(c, Const) && !c->constisnull &&
-		op_mergejoinable(o->opno, v->vartype);
+		o->opno < FirstNormalObjectId && op_mergejoinable(o->opno, v->vartype);
 }
 
 /* the equalities that lead the quals of a part, before any PostgreSQL evaluates: those decide an element before an error of a later qual can be raised */

@@ -165,6 +165,7 @@ TESTING_REGRESS += agg/qual/caps
 TESTING_REGRESS += agg/query_stream_join
 TESTING_REGRESS += agg/r10_4_planner_safety
 TESTING_REGRESS += agg/raising_hidden_calls
+TESTING_REGRESS += agg/raising_ops_and_samples
 TESTING_REGRESS += agg/raising_safety
 TESTING_REGRESS += agg/raising_safety_f1
 TESTING_REGRESS += agg/raising_support_calls

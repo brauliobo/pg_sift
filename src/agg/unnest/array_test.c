@@ -6,6 +6,7 @@
 /* check-memory: allow-allocs every list here follows the text of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_statistic_d.h"
 #include "nodes/makefuncs.h"
@@ -46,7 +47,7 @@ call_sides(const Node *e, const Const **c, const Expr **array, bool *scalar)
 	{
 		*c = (const Const *) l;
 		*array = (const Expr *) r;
-		return ((const ScalarArrayOpExpr *) e)->useOr && IsA(l, Const) && !IsA(r, Const) && op_mergejoinable(opno, (*c)->consttype);
+		return ((const ScalarArrayOpExpr *) e)->useOr && IsA(l, Const) && !IsA(r, Const) && opno < FirstNormalObjectId && op_mergejoinable(opno, (*c)->consttype);
 	}
 	if (opno != OID_ARRAY_CONTAINS_OP && opno != OID_ARRAY_CONTAINED_OP && opno != OID_ARRAY_OVERLAP_OP)
 		return false;

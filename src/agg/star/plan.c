@@ -10,6 +10,7 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
+#include "access/transam.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_statistic.h"
@@ -148,6 +149,22 @@ sift_agg_ec_equates(const EquivalenceClass *ec)
 	return n > 1;
 }
 
+/* the class uses a builtin btree opfamily and its sources name no user-defined equality operator */
+static bool
+std_ec_ops(const EquivalenceClass *ec)
+{
+	bool		has_std = false;
+
+	foreach_oid(opf, ec->ec_opfamilies)
+		has_std |= opf < FirstNormalObjectId;
+	if (!has_std)
+		return false;
+	foreach_node(RestrictInfo, ri, ec->ec_sources)
+		if (!IsA(ri->clause, OpExpr) || ((const OpExpr *) ri->clause)->opno >= FirstNormalObjectId)
+			return false;
+	return true;
+}
+
 /* the equalities the planner made equivalences of the query: every class that has a member of the fact table and one of a dimension joins them; a class that joins dimensions without the fact table, or has a computed member, is not ours */
 static bool
 equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int nd)
@@ -174,7 +191,7 @@ equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int 
 		}
 		if (bms_membership(rels) != BMS_MULTIPLE)
 			continue;
-		if (computed || fvar == NULL)
+		if (computed || fvar == NULL || !std_ec_ops(ec))
 			return false;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 		{
@@ -199,7 +216,8 @@ clause_key(RestrictInfo *ri, Index fact, StarDim *dims, int nd)
 
 	if (ri->is_clone)
 		return true;
-	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
+	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId ||
+		!op_hashjoinable(op->opno, exprType(linitial(op->args))))
 		return false;
 	a = sift_agg_plain_var(linitial(op->args));
 	b = sift_agg_plain_var(lsecond(op->args));

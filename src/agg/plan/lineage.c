@@ -9,6 +9,7 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -158,7 +159,7 @@ equal_columns(List **same, List *quals)
 			Var		   *a,
 					   *b;
 
-			if (!IsA(qual, OpExpr) || list_length(op->args) != 2 || !op_mergejoinable(op->opno, exprType(linitial(op->args))))
+			if (!IsA(qual, OpExpr) || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId || !op_mergejoinable(op->opno, exprType(linitial(op->args))))
 				continue;
 			a = (Var *) linitial(op->args);
 			b = (Var *) lsecond(op->args);

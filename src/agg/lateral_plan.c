@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/sysattr.h"
+#include "access/transam.h"
 #include "catalog/pg_class_d.h"
 #include "catalog/pg_inherits.h"
 #include "access/stratnum.h"
@@ -167,7 +168,7 @@ tie_clause(Ties *t, Node *qual)
 		t->rest = lappend(t->rest, qual);
 		return true;
 	}
-	if (IsA(qual, OpExpr) && list_length(op->args) == 2 && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
+	if (IsA(qual, OpExpr) && list_length(op->args) == 2 && op->opno < FirstNormalObjectId && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
 		(tie_sides(t, linitial(op->args), lsecond(op->args), op) || tie_sides(t, lsecond(op->args), linitial(op->args), op)))
 		return true;
 	return gate_clause(t, qual, r);

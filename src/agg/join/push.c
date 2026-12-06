@@ -7,6 +7,7 @@
 #include "access/genam.h"
 #include "access/table.h"
 #include "access/stratnum.h"
+#include "access/transam.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_opfamily_d.h"
 #include "catalog/pg_type_d.h"
@@ -138,15 +139,19 @@ class_vars(const EquivalenceClass *ec, PushJoin *j)
 
 	if (ec->ec_has_volatile || list_length(ec->ec_members) != 2)
 		return false;
+	foreach_node(RestrictInfo, ri, ec->ec_sources)
+		if (!IsA(ri->clause, OpExpr) || ((const OpExpr *) ri->clause)->opno >= FirstNormalObjectId)
+			return false;
 	a = ((EquivalenceMember *) linitial(ec->ec_members))->em_expr;
 	b = ((EquivalenceMember *) lsecond(ec->ec_members))->em_expr;
-	return IsA(a, Var) && IsA(b, Var) && join_vars((const Var *) a, (const Var *) b, j);
+	return IsA(a, Var) && IsA(b, Var) && list_member_oid(ec->ec_opfamilies, key_family(((const Var *) a)->vartype)) &&
+		join_vars((const Var *) a, (const Var *) b, j);
 }
 
 static bool
 equal_vars(const OpExpr *op, PushJoin *j)
 {
-	return IsA(op, OpExpr) && list_length(op->args) == 2 && IsA(linitial(op->args), Var) && IsA(lsecond(op->args), Var) &&
+	return IsA(op, OpExpr) && list_length(op->args) == 2 && op->opno < FirstNormalObjectId && IsA(linitial(op->args), Var) && IsA(lsecond(op->args), Var) &&
 		get_op_opfamily_strategy(op->opno, key_family(exprType(linitial(op->args)))) == BTEqualStrategyNumber && join_vars(linitial(op->args), lsecond(op->args), j);
 }
 

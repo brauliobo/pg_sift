@@ -486,7 +486,8 @@ ungrouped(Query *s)
 bool
 sift_agg_one_table(const Query *s)
 {
-	return s->commandType == CMD_SELECT && list_length(s->rtable) == 1 && rt_fetch(1, s->rtable)->rtekind == RTE_RELATION && list_length(s->jointree->fromlist) == 1 &&
+	return s->commandType == CMD_SELECT && list_length(s->rtable) == 1 && rt_fetch(1, s->rtable)->rtekind == RTE_RELATION &&
+		rt_fetch(1, s->rtable)->tablesample == NULL && list_length(s->jointree->fromlist) == 1 &&
 		IsA(linitial(s->jointree->fromlist), RangeTblRef) && s->groupingSets == NIL && s->havingQual == NULL && !s->hasWindowFuncs && !s->hasTargetSRFs && !s->hasSubLinks &&
 		s->distinctClause == NIL && s->limitCount == NULL && s->limitOffset == NULL && s->setOperations == NULL && s->cteList == NIL && s->rowMarks == NIL &&
 		!contain_volatile_functions((Node *) s) && !agg_node_may_raise(s->jointree->quals);

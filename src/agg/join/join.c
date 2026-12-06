@@ -14,6 +14,7 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "commands/explain.h"
 #include "executor/executor.h"
@@ -222,7 +223,8 @@ classify(const RelOptInfo *outerrel, const RelOptInfo *innerrel, const List *res
 		Node	   *l,
 				   *r;
 
-		if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !OidIsValid(ri->hashjoinoperator))
+		if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || !OidIsValid(ri->hashjoinoperator) ||
+			op->opno >= FirstNormalObjectId || ri->hashjoinoperator >= FirstNormalObjectId)
 		{
 			shape->nother++;
 			continue;

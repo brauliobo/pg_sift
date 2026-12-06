@@ -476,7 +476,7 @@ user_call_raises(const RaiseCall *c, RaiseWalk *w)
 {
 	bool		r;
 
-	if (!c->inlinable || (c->args == NIL && func_volatile(c->fid) == PROVOLATILE_IMMUTABLE) || IsPolymorphicType(c->type) || w->depth == lengthof(w->active))
+	if (!c->inlinable || (w->unrun && func_volatile(c->fid) == PROVOLATILE_VOLATILE) || (c->args == NIL && func_volatile(c->fid) == PROVOLATILE_IMMUTABLE) || IsPolymorphicType(c->type) || w->depth == lengthof(w->active))
 		return true;
 	for (int i = 0; i < w->depth; i++)
 		if (w->active[i] == c->fid)
@@ -523,7 +523,8 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = (w->unrun && func_volatile(c->fid) == PROVOLATILE_VOLATILE && !agg_volatile_call_quiet(src, c->args)) ||
+	r = (w->unrun && ((func_volatile(c->fid) == PROVOLATILE_VOLATILE && !agg_volatile_call_quiet(src, c->args)) ||
+					  (w->unplanned && agg_unplanned_const_call(c->fid, c->args)))) ||
 		(!planned_constant(c, w) && agg_builtin_call_raises(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable));
 	pfree(src);
 	ReleaseSysCache(tup);
@@ -747,11 +748,14 @@ subplan_raises(SubPlan *sp, RaiseWalk *w)
 {
 	PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
 	PlannerInfo *inits = w->inits;
+	const bool	unrun = w->unrun;
 	bool		raises = sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse)) || agg_sublink_accumulates_arrays(sp->subLinkType, sp->firstColType) ||
 		(sp->useHashTable && agg_hashed_test_raises(sp->testexpr, support_call_raises, w));
 
 	w->inits = sub;
+	w->unrun = true;
 	raises = raises || raising_walker((Node *) sub->parse, w);
+	w->unrun = unrun;
 	w->inits = inits;
 	return raises || expression_tree_walker((Node *) sp, raising_walker, w);
 }

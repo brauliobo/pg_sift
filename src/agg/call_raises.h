@@ -24,8 +24,10 @@ extern bool agg_node_raises_itself(Node *n);
  * (random of bounds, a file, a large object, a sample) or change what the session sees (a seed, a transaction id)
  */
 extern bool agg_volatile_call_quiet(const char *src, List *args);
-/* The entry is a scan that raises by itself: a table function, a materialized view of no data */
+/* The entry is a scan that raises by itself: a table function, a sampled relation, a materialized view of no data */
 extern bool agg_rte_raises_itself(const RangeTblEntry *rte);
+/* An unfolded call in a dropped pre-planning tree whose arguments hold no column or parameter, other than a widening cast of a constant */
+extern bool agg_unplanned_const_call(Oid fid, List *args);
 /* The sub-select of an ARRAY accumulates arrays (of the type of its column), which raises on arrays of other dimensions */
 extern bool agg_sublink_accumulates_arrays(SubLinkType kind, Oid coltype);
 /* A support function PostgreSQL calls by fmgr on args (agg/safety.c): one not found raises */

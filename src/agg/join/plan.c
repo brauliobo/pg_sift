@@ -9,6 +9,7 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/appendinfo.h"
@@ -105,7 +106,7 @@ sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key,
 	for (int k = 0; k < d->nkeys; k++)
 		if (same_probe(d->probe[k], probe) && equal(d->kexpr[k], kexpr) && (kexpr != NULL || (d->key[k]->varno == key->varno && d->key[k]->varattno == key->varattno)))
 			return true;
-	if (d->nkeys == SIFT_STAR_MAX_KEYS || !sift_agg_key_types_agree(exprType(probe), key->vartype, inputcollid))
+	if (d->nkeys == SIFT_STAR_MAX_KEYS || opno >= FirstNormalObjectId || !sift_agg_key_types_agree(exprType(probe), key->vartype, inputcollid))
 		return false;
 	d->probe[d->nkeys] = probe;
 	d->kexpr[d->nkeys] = kexpr;
@@ -260,7 +261,32 @@ class_keyed(PlannerInfo *root, Relids base, const SiftAggJoinShape *sh, const Eq
 static Oid
 class_equality(const EquivalenceClass *ec, const Node *probe, const Var *key, const Node *kexpr)
 {
-	return get_opfamily_member(linitial_oid(ec->ec_opfamilies), exprType(probe), kexpr != NULL ? exprType(kexpr) : key->vartype, BTEqualStrategyNumber);
+	const Oid	ktype = kexpr != NULL ? exprType(kexpr) : key->vartype;
+
+	foreach_oid(opf, ec->ec_opfamilies)
+		if (opf < FirstNormalObjectId)
+		{
+			const Oid	eq = get_opfamily_member(opf, exprType(probe), ktype, BTEqualStrategyNumber);
+
+			if (OidIsValid(eq) && eq < FirstNormalObjectId)
+				return eq;
+		}
+	return InvalidOid;
+}
+
+static bool
+std_ec_ops(const EquivalenceClass *ec)
+{
+	bool		has_std = false;
+
+	foreach_oid(opf, ec->ec_opfamilies)
+		has_std |= opf < FirstNormalObjectId;
+	if (!has_std)
+		return false;
+	foreach_node(RestrictInfo, ri, ec->ec_sources)
+		if (!IsA(ri->clause, OpExpr) || ((const OpExpr *) ri->clause)->opno >= FirstNormalObjectId)
+			return false;
+	return true;
 }
 
 /* every member of the class that is a key of a dimension has a type the hash of the probe takes */
@@ -315,7 +341,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 		if (nmembers < 2 || bms_membership(rels) != BMS_MULTIPLE || within_one_dim(sh, rels))
 			continue;
 		if (probe == NULL || ncolumns > 1 || (!IsA(probe, Var) && (probe_role >= 0 || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe))) ||
-			!class_keyed(root, base, sh, ec, probe, probe_role) || !class_key_types_ok(sh, ec, probe, probe_role))
+			!std_ec_ops(ec) || !class_keyed(root, base, sh, ec, probe, probe_role) || !class_key_types_ok(sh, ec, probe, probe_role))
 		{
 			if (!computed_class_ok(sh, rels))
 				return false;
@@ -455,7 +481,8 @@ place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 	const OpExpr *op = (const OpExpr *) ri->clause;
 	int			d;
 
-	if (IsA(ri->clause, OpExpr) && list_length(op->args) == 2 && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
+	if (IsA(ri->clause, OpExpr) && list_length(op->args) == 2 && op->opno < FirstNormalObjectId &&
+		op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
 		(place_jsonb_array_key(sh, ri) || place_key_either(sh, ri, linitial(op->args), lsecond(op->args), op->opno, op->inputcollid)))
 		return true;
 	if (!ri->is_pushed_down)

@@ -461,7 +461,7 @@ rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels)
 {
 	RangeTblEntry *rte = root->simple_rte_array[rel->relid];
 
-	return rte->rtekind == RTE_TABLEFUNC ||
+	return agg_rte_raises_itself(rte) ||
 		agg_planned_dim_may_raise(root, (Node *) list_make2(dim_clauses(rel->joininfo, rels, dim_clauses(rel->baserestrictinfo, rels, NIL)), scanned_exprs(rte))) ||
 		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_query_may_raise(rel->subroot) : agg_planned_dim_may_raise(root, (Node *) rte->subquery)));
 }

@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/pathnode.h"
@@ -26,12 +27,13 @@ keys_ok(const SpecialJoinInfo *sj)
 
 	forboth(op, sj->semi_operators, e, sj->semi_rhs_exprs)
 	{
+		const Oid	opno = lfirst_oid(op);
 		const Oid	type = exprType(lfirst(e));
 		const Oid	coll = exprCollation(lfirst(e));
 		Oid			eq;
 
-		if (!get_compatible_hash_operators(lfirst_oid(op), NULL, &eq) || eq != lookup_type_cache(type, TYPECACHE_EQ_OPR)->eq_opr ||
-			(OidIsValid(coll) && !get_collation_isdeterministic(coll)))
+		if (opno >= FirstNormalObjectId || !get_compatible_hash_operators(opno, NULL, &eq) || eq >= FirstNormalObjectId ||
+			eq != lookup_type_cache(type, TYPECACHE_EQ_OPR)->eq_opr || (OidIsValid(coll) && !get_collation_isdeterministic(coll)))
 			return false;
 	}
 	return sj->semi_rhs_exprs != NIL;
@@ -93,7 +95,7 @@ hash_clauses(const List *restrictlist, Relids outer, Relids inner)
 
 	foreach_node(RestrictInfo, ri, restrictlist)
 	{
-		if (!ri->can_join || !OidIsValid(ri->hashjoinoperator))
+		if (!ri->can_join || !OidIsValid(ri->hashjoinoperator) || ri->hashjoinoperator >= FirstNormalObjectId)
 			continue;
 		if (bms_is_subset(ri->left_relids, outer) && bms_is_subset(ri->right_relids, inner))
 			ri->outer_is_left = true;

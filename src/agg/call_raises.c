@@ -19,6 +19,7 @@
 #include "nodes/nodeFuncs.h"
 #include "regex/regex.h"
 #include "utils/catcache.h"
+#include "utils/guc.h"
 #include "utils/jsonb.h"
 #include "utils/jsonpath.h"
 #include "utils/lsyscache.h"
@@ -30,6 +31,9 @@
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/host.h"
+#include "core/ring.h"
+#include "storage/sinval.h"
+#include "utils/fmgroids.h"
 
 /* an integer division or remainder by a constant other than 0 and -1 (the overflow of the smallest value) cannot raise */
 static bool
@@ -125,6 +129,26 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
+/* current_setting raises unless missing_ok is true/NULL or the setting is a constant name that exists for the role */
+static bool
+setting_raises(List *args)
+{
+	const Const *name = list_length(args) >= 1 ? linitial(args) : NULL;
+	const Const *miss = list_length(args) == 2 ? lsecond(args) : NULL;
+
+	if (miss != NULL && IsA(miss, Const) && (miss->constisnull || DatumGetBool(miss->constvalue)))
+		return false;
+	if (name != NULL && IsA(name, Const) && !name->constisnull)
+	{
+		char	   *s = TextDatumGetCString(name->constvalue);
+		const bool	ok = GetConfigOption(s, true, true) != NULL;
+
+		pfree(s);
+		return !ok;
+	}
+	return true;
+}
+
 static bool
 name_raises(const char *name, List *args, Node *quals, List *rtable)
 {
@@ -140,7 +164,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		"regexp_match", "regexp_matches", "regexp_replace", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count",
 		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr", "range_union", "range_minus", "range_constructor2",
 		"range_constructor3", "multirange_constructor2", "nextval", "currval", "setval", "lastval", "set_config", "pg_notify", "pg_convert", "pg_convert_from",
-		"pg_convert_to"};
+		"pg_convert_to", "pg_current_xact_id", "txid_current", "chr", "jsonb_build_object", "json_build_object", "jsonb_object", "json_object"};
 
 	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
 		return true;
@@ -151,6 +175,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 			return !safe_int_divisor(name, args);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
+		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
 		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
 }
 
@@ -166,13 +191,21 @@ user_range(Oid type)
 /* the levels of arrays, ranges and composites user_compared looks into: deeper, a value is taken for one that runs a user's comparison */
 #define COMPARED_DEPTH 8
 
-/* a composite compared by a btree or hash function of a user's (an operator class of its own), not by record_cmp over its members */
+static bool
+user_opr(Oid opr)
+{
+	return OidIsValid(opr) && (opr >= FirstNormalObjectId || get_opcode(opr) >= FirstNormalObjectId);
+}
+
+/* a composite compared by a btree or hash function or operator of a user's (an operator class of its own), not by record_cmp over its members */
 static bool
 own_comparison(Oid t)
 {
-	TypeCacheEntry *tc = lookup_type_cache(t, TYPECACHE_CMP_PROC | TYPECACHE_HASH_PROC | TYPECACHE_HASH_EXTENDED_PROC);
+	TypeCacheEntry *tc = lookup_type_cache(t, TYPECACHE_CMP_PROC | TYPECACHE_HASH_PROC | TYPECACHE_HASH_EXTENDED_PROC |
+										   TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_GT_OPR);
 
-	return tc->cmp_proc >= FirstNormalObjectId || tc->hash_proc >= FirstNormalObjectId || tc->hash_extended_proc >= FirstNormalObjectId;
+	return tc->cmp_proc >= FirstNormalObjectId || tc->hash_proc >= FirstNormalObjectId || tc->hash_extended_proc >= FirstNormalObjectId ||
+		user_opr(tc->eq_opr) || user_opr(tc->lt_opr) || user_opr(tc->gt_opr);
 }
 
 /*
@@ -248,13 +281,42 @@ agg_rte_raises_itself(const RangeTblEntry *rte)
 	HeapTuple	tup;
 	bool		populated;
 
-	if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_MATVIEW)
+	if (rte->rtekind != RTE_RELATION)
 		return rte->rtekind == RTE_TABLEFUNC;
+	if (rte->tablesample != NULL)
+		return true;
+	if (rte->relkind != RELKIND_MATVIEW)
+		return false;
 	tup = SearchSysCache1(RELOID, ObjectIdGetDatum(rte->relid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "relation %u of a query is in pg_class", rte->relid);
 	populated = ((Form_pg_class) GETSTRUCT(tup))->relispopulated;
 	ReleaseSysCache(tup);
 	return !populated;
+}
+
+static bool
+nonconst_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var) || IsA(n, Param) || IsA(n, Aggref) || IsA(n, WindowFunc) ||
+		IsA(n, GroupingFunc) || IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar) || IsA(n, CaseTestExpr))
+		return true;
+	return expression_tree_walker(n, nonconst_walker, cx);
+}
+
+static bool
+widen_const_cast(Oid fid, List *args)
+{
+	return list_length(args) == 1 && IsA(linitial(args), Const) &&
+		(fid == F_INT8_INT4 || fid == F_INT8_INT2 || fid == F_INT4_INT2 ||
+		 fid == F_INT2_NUMERIC || fid == F_INT4_NUMERIC || fid == F_INT8_NUMERIC || fid == F_FLOAT8_FLOAT4);
+}
+
+bool
+agg_unplanned_const_call(Oid fid, List *args)
+{
+	return !nonconst_walker((Node *) args, NULL) && !widen_const_cast(fid, args);
 }
 
 bool
@@ -330,58 +392,96 @@ agg_op_support_raises(const OpExpr *op, AggSupportRaises raises, void *cx)
 	return raising;
 }
 
+typedef struct UserFamilyMemo
+{
+	Oid			opf;
+	uint64		gen;
+	bool		user;
+} UserFamilyMemo;
+
+#define USER_FAMILY_MEMO_N 16
+
 /* a btree family (the comparison of another kind of index is not called for an equality) that holds an operator or a support function of a user's */
 static bool
 family_of_user(Oid opf)
 {
+	static UserFamilyMemo memo[USER_FAMILY_MEMO_N];
+	static SiftRing next;
+	const uint64 gen = SharedInvalidMessageCounter;
 	CatCList   *ops;
 	CatCList   *procs;
 	bool		user = false;
 
+	for (int i = 0; i < USER_FAMILY_MEMO_N; i++)
+		if (memo[i].opf == opf && memo[i].gen == gen)
+			return memo[i].user;
 	if (!btree_family(opf))
+	{
+		memo[SIFT_RING_SLOT(next, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, gen, false};
 		return false;
+	}
 	ops = SearchSysCacheList1(AMOPSTRATEGY, ObjectIdGetDatum(opf));
 	procs = SearchSysCacheList1(AMPROCNUM, ObjectIdGetDatum(opf));
 
 	for (int i = 0; i < ops->n_members && !user; i++)
-		user = get_opcode(((Form_pg_amop) GETSTRUCT(&ops->members[i]->tuple))->amopopr) >= FirstNormalObjectId;
+	{
+		const Oid	opr = ((Form_pg_amop) GETSTRUCT(&ops->members[i]->tuple))->amopopr;
+
+		user = opr >= FirstNormalObjectId && get_opcode(opr) >= FirstNormalObjectId;
+	}
 	for (int i = 0; i < procs->n_members && !user; i++)
 		user = ((Form_pg_amproc) GETSTRUCT(&procs->members[i]->tuple))->amproc >= FirstNormalObjectId;
 	ReleaseSysCacheList(ops);
 	ReleaseSysCacheList(procs);
+	memo[SIFT_RING_SLOT(next, USER_FAMILY_MEMO_N)] = (UserFamilyMemo) {opf, gen, user};
 	return user;
 }
 
-/* the equalities of n (the join tree of a query, its AND trees or the lists of its planned conditions) PostgreSQL may merge into a class whose family holds a function of a user's or compares by one */
-static int
-user_equalities(Node *n)
+/* the merge-joinable equalities of n (the join tree of a query, its AND trees or the lists of its planned conditions) */
+static void
+collect_merge_ops(Node *n, List **ops)
 {
-	int			count = 0;
-
 	if (n == NULL)
-		return 0;
+		return;
 	if (IsA(n, FromExpr))
 	{
 		foreach_ptr(Node, item, ((FromExpr *) n)->fromlist)
-			count += user_equalities(item);
-		return count + user_equalities(((FromExpr *) n)->quals);
+			collect_merge_ops(item, ops);
+		collect_merge_ops(((FromExpr *) n)->quals, ops);
 	}
-	if (IsA(n, JoinExpr))
-		return user_equalities(((JoinExpr *) n)->larg) + user_equalities(((JoinExpr *) n)->rarg) + user_equalities(((JoinExpr *) n)->quals);
-	if (is_andclause(n) || IsA(n, List))
+	else if (IsA(n, JoinExpr))
+	{
+		collect_merge_ops(((JoinExpr *) n)->larg, ops);
+		collect_merge_ops(((JoinExpr *) n)->rarg, ops);
+		collect_merge_ops(((JoinExpr *) n)->quals, ops);
+	}
+	else if (is_andclause(n) || IsA(n, List))
+	{
 		foreach_ptr(Node, a, IsA(n, List) ? (List *) n : ((BoolExpr *) n)->args)
-			count += user_equalities(a);
-	else if (IsA(n, OpExpr) && list_length(((OpExpr *) n)->args) == 2)
-		foreach_oid(opf, get_mergejoin_opfamilies(((OpExpr *) n)->opno))
-			if (family_of_user(opf) || user_compared(exprType(linitial(((OpExpr *) n)->args)), 0) || user_compared(exprType(lsecond(((OpExpr *) n)->args)), 0))
-				return 1;
-	return count;
+			collect_merge_ops(a, ops);
+	}
+	else if (IsA(n, OpExpr) && list_length(((OpExpr *) n)->args) == 2 &&
+			 op_mergejoinable(((OpExpr *) n)->opno, exprType(linitial(((OpExpr *) n)->args))))
+		*ops = lappend(*ops, n);
 }
 
 bool
 agg_query_derives_raising(const Query *q)
 {
-	return user_equalities((Node *) q->jointree) >= 2;
+	List	   *ops = NIL;
+	int			user = 0;
+
+	collect_merge_ops((Node *) q->jointree, &ops);
+	if (list_length(ops) >= 2)
+		foreach_node(OpExpr, op, ops)
+			foreach_oid(opf, get_mergejoin_opfamilies(op->opno))
+				if (family_of_user(opf) || user_compared(exprType(linitial(op->args)), 0) || user_compared(exprType(lsecond(op->args)), 0))
+				{
+					user++;
+					break;
+				}
+	list_free(ops);
+	return user >= 2;
 }
 
 bool

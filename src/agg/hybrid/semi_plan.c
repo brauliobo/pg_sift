@@ -20,6 +20,7 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "access/transam.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
@@ -108,7 +109,7 @@ join_clause(List *quals, Var **inner, Var **outer)
 			continue;
 		l = peel(linitial(op->args));
 		r = peel(lsecond(op->args));
-		if (!IsA(l, Var) || !IsA(r, Var) || exprType(l) != exprType(r) || !op_mergejoinable(op->opno, exprType(l)))
+		if (!IsA(l, Var) || !IsA(r, Var) || exprType(l) != exprType(r) || op->opno >= FirstNormalObjectId || !op_mergejoinable(op->opno, exprType(l)))
 			continue;
 		if (((Var *) l)->varlevelsup == 0 && ((Var *) r)->varlevelsup == 1)
 			return *inner = (Var *) l, *outer = (Var *) r, op;

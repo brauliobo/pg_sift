@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "access/stratnum.h"
+#include "access/transam.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_namespace_d.h"
 #include "common/int.h"
@@ -13,7 +14,6 @@
 #include "nodes/nodeFuncs.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
-
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
@@ -212,7 +212,7 @@ fixed_by_restrict(const RelOptInfo *rel, AttrNumber att, Oid opfamily, Oid coll)
 			continue;
 		if (!m && OidIsValid(opfamily) && get_op_opfamily_strategy(op->opno, opfamily) == BTEqualStrategyNumber && (!OidIsValid(coll) || op->inputcollid == coll))
 			return true;
-		if (m && (op->inputcollid == coll || agg_coll_det(op->inputcollid)) && (op_mergejoinable(op->opno, exprType((const Node *) other)) || op_hashjoinable(op->opno, exprType((const Node *) other))))
+		if (m && op->opno < FirstNormalObjectId && (op->inputcollid == coll || agg_coll_det(op->inputcollid)) && (op_mergejoinable(op->opno, exprType((const Node *) other)) || op_hashjoinable(op->opno, exprType((const Node *) other))))
 			return true;
 	}
 	return false;
