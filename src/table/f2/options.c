@@ -18,6 +18,7 @@
 #include "col/codec/codec.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/schema.h"
+#include "col/pg.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
 
@@ -174,6 +175,25 @@ preagg_ok(Relation rel, const char *value, const char **why)
 	return *why == NULL;
 }
 
+static void
+paths_check_set(Relation rel, const char *value)
+{
+	const char *p = value;
+
+	if (strncmp(p, "auto", 4) == 0 && (p[4] == '\0' || p[4] == ':'))
+		p = p[4] == ':' ? p + 5 + strspn(p + 5, " ") : "";
+	if (p[0] != '\0')
+	{
+		MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths opt check", ALLOCSET_SMALL_SIZES);
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		(void) sift_col_shred_create_for(cx, RelationGetDescr(rel), RelationGetDescr(rel)->natts, p);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cx);
+	}
+	sift_tbl_f2_flush_all_slabs(rel);
+}
+
 bool
 sift_tbl_f2_option_check_set(Relation rel, const char *name, const char *value, const char **why)
 {
@@ -181,6 +201,8 @@ sift_tbl_f2_option_check_set(Relation rel, const char *name, const char *value, 
 		return false;
 	if (strcmp(name, "preagg") == 0 && !preagg_ok(rel, value, why))
 		return false;
+	if (strcmp(name, "paths") == 0)
+		paths_check_set(rel, value);
 	if (find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name) >= 0 && !IsBinaryUpgrade)
 		ereport(NOTICE, (errmsg("option \"%s\" of sift_table \"%s\" is an option of Format 1 that Format 2.0 ignores", name, RelationGetRelationName(rel)),
 						 errhint("It is kept so that scripts written for pg_sift 5.1 run; take it out of them.")));

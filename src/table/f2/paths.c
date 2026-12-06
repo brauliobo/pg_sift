@@ -23,6 +23,29 @@
 #include "col/f2/cache.h"
 #include "col/pg.h"
 #include "table/f2/tbl.h"
+#include "table/options_int.h"
+
+typedef struct PathsOptionVal
+{
+	const char *val;
+} PathsOptionVal;
+
+static void
+take_paths_opt(const char *name, const char *value, void *arg)
+{
+	if (strcmp(name, "paths") == 0)
+		((PathsOptionVal *) arg)->val = value;
+}
+
+static const char *
+explicit_paths_opt(const char *opt)
+{
+	if (opt == NULL || opt[0] == '\0')
+		return NULL;
+	if (strncmp(opt, "auto", 4) == 0 && (opt[4] == '\0' || opt[4] == ':'))
+		opt = opt[4] == ':' ? opt + 5 + strspn(opt + 5, " ") : "";
+	return opt[0] != '\0' ? opt : NULL;
+}
 
 /* The paths the table declares for its jsonb columns, with spec in place of the declaration of column attno when attno is valid */
 char *
@@ -60,6 +83,16 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, cons
 	table_close(pr, AccessShareLock);
 	if (AttributeNumberIsValid(attno) && spec_of != NULL && spec_of[0] != '\0')
 		appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", spec_of);
+	else if (spec.len == 0 && !AttributeNumberIsValid(attno))
+	{
+		PathsOptionVal po = {0};
+		const char *opt;
+
+		sift_tbl_read_rows(paths_relid, true, take_paths_opt, &po);
+		opt = explicit_paths_opt(po.val);
+		if (opt != NULL)
+			appendStringInfoString(&spec, opt);
+	}
 	return spec.len ? MemoryContextStrdup(cx, spec.data) : NULL;
 }
 

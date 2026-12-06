@@ -12,9 +12,15 @@ extern int64 sift_pag_plan_key(const SiftColIn *col, const SiftDictEnc *dict, Si
 extern bool sift_pag_dict_codes_kept(const SiftColIn *c, const struct SiftDictEnc *d);
 
 /*
- * A cube of the elements of each map (its `#key` leaf) and each array of objects or strings (each of its string leaves whose codes the part keeps, and each of its integer leaves of few values),
- * and of an array the cube of all those leaves together when the groups of its first granule fit; the numeric leaves of the same elements are the measures of each
+ * Primary element cubes for maps and lists: pass explicit_only = true for groups named by buckets or
+ * preagg = 'rollup(...)', then explicit_only = false for all remaining paths element groups.
  */
-extern void sift_pag_add_elem_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, const uint32 *rank, const int *dist, int ndist);
+extern void sift_pag_add_elem_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, const int *dist, int ndist, bool explicit_only);
+
+/*
+ * Opportunistic 2-dim (row_dim, map_key) cubes pairing each 1-dim map cube with the lowest-cardinality
+ * fitting row dimension in [row_first, row_last).
+ */
+extern void sift_pag_add_map_row_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank);
 
 #endif							/* SIFT_PREAGG_ELEM_H */

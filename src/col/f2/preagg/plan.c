@@ -279,9 +279,10 @@ declared_dims(const SiftPreaggDecl *dc, const ColInfo *ci, int nc, int *dims)
 	return n;
 }
 
-/* The cubes of a declaration: all the rows, each declared dimension, and the dimensions together when the groups of the sampled granules fit */
+/* The cubes of a declaration: all the rows, each declared dimension, remaining paths cubes, and the dimensions together when the groups of the sampled granules fit */
 static void
-plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci, int *dims, const int *gstart, int ng, SiftPreaggPlan *plan)
+plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci, int *dims, const int *gstart, int ng, SiftPreaggPlan *plan,
+			  const int *edist, int nedist, int *row_first, int *row_last)
 {
 	const SiftPreaggDecl *dc = rows->preagg_decl;
 	const int	nc = rows->ncols;
@@ -290,10 +291,14 @@ plan_declared(const SiftRows *rows, const SiftDictEnc *const *dicts, ColInfo *ci
 	for (int c = 0; c < nc && dc->nmeas > 0; c++)
 		ci[c].numeric &= listed(dc->meas, dc->nmeas, c);
 	nd = declared_dims(dc, ci, nc, dims);
-	add_cube(plan, ci, nc, dims, 0, NULL, 0, false);
-	for (int i = 0; i < nd; i++)
+	if (plan->ncubes < SIFT_PREAGG_MAX_CUBES)
+		add_cube(plan, ci, nc, dims, 0, NULL, 0, false);
+	*row_first = plan->ncubes;
+	for (int i = 0; i < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; i++)
 		add_cube(plan, ci, nc, &dims[i], 1, NULL, 0, false);
-	if (nd > 1 && groups_fit(rows, dicts, ci, dims, nd, gstart, ng, SIFT_PAG_DECLARED_GROUPS))
+	*row_last = plan->ncubes;
+	sift_pag_add_elem_cubes(rows, dicts, plan, edist, nedist, false);
+	if (nd > 1 && plan->ncubes < SIFT_PREAGG_MAX_CUBES && groups_fit(rows, dicts, ci, dims, nd, gstart, ng, SIFT_PAG_DECLARED_GROUPS))
 		add_cube(plan, ci, nc, dims, nd, NULL, 0, false);
 }
 
@@ -329,26 +334,63 @@ plan_joint(const SiftRows *rows, const SiftDictEnc *const *dicts, const ColInfo 
 	}
 }
 
+static int
+bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, int ng, int *dist)
+{
+	int			nedist = 0;
+
+	if (rows->preagg_decl == NULL || rows->preagg_decl->nbuckets <= 0)
+		return 0;
+	nedist = ranked(ci, nc, false, 2, dist);
+	while (nedist < 2)
+	{
+		int			best = -1;
+
+		for (int c = 0; c < nc; c++)
+			if (ci[c].dist && !listed(dist, nedist, c) && (best < 0 || ci[c].card > ci[best].card))
+				best = c;
+		if (best < 0)
+			break;
+		dist[nedist++] = best;
+	}
+	for (int c = 0; c < nc && nedist < 2 && ng > 0; c++)
+	{
+		const SiftColIn *col = &rows->cols[c];
+
+		if (col_plain(col) && col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
+			!listed(dist, nedist, c) && sift_pag_sample_distinct(col, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
+			dist[nedist++] = c;
+	}
+	return nedist;
+}
+
 static bool
 plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
 {
 	const int	nc = rows->ncols;
 	ColInfo    *ci = palloc0(Max(nc, 1) * sizeof(ColInfo));
 	int		   *dims = palloc(Max(nc, 1) * sizeof(int)),
-			   *dist = palloc(Max(nc, 1) * sizeof(int));
+			   *dist = palloc(Max(nc, 1) * sizeof(int)),
+			   *edist = palloc(Max(nc, 1) * sizeof(int));
 	int			nd,
-				ndist;
+				ndist,
+				nedist,
+				row_first = 0,
+				row_last = 0;
 	uint32		map_rank[SIFT_PREAGG_MAX_CUBES];
 
 	*plan = (SiftPreaggPlan) {.ncols = nc};
 	for (int c = 0; c < nc; c++)
 		col_info(rows, dicts, c, &ci[c]);
+	nedist = bucket_dist(rows, ci, nc, gstart, ng, edist);
+	sift_pag_add_elem_cubes(rows, dicts, plan, edist, nedist, true);
 	if (rows->preagg_decl != NULL && rows->preagg_decl->ndims > 0)
-		plan_declared(rows, dicts, ci, dims, gstart, ng, plan);
+		plan_declared(rows, dicts, ci, dims, gstart, ng, plan, edist, nedist, &row_first, &row_last);
 	else
 	{
 		int			kept = 0;
 
+		sift_pag_add_elem_cubes(rows, dicts, plan, edist, nedist, false);
 		nd = ranked(ci, nc, true, nc, dims);
 		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
 
@@ -365,51 +407,31 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 		}
 		nd = kept;
 		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
-		add_cube(plan, ci, nc, dims, 0, dist, ndist, true);
-		for (int i = 0; i < nd; i++)
+		if (plan->ncubes < SIFT_PREAGG_MAX_CUBES)
+			add_cube(plan, ci, nc, dims, 0, dist, ndist, true);
+		row_first = plan->ncubes;
+		for (int i = 0; i < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; i++)
 			add_cube(plan, ci, nc, &dims[i], 1, dist, ndist, true);
-		plan_joint(rows, dicts, ci, dims, nd, gstart, ng, plan);
+		row_last = plan->ncubes;
+		if (plan->ncubes < SIFT_PREAGG_MAX_CUBES)
+			plan_joint(rows, dicts, ci, dims, nd, gstart, ng, plan);
 	}
 	for (int k = 0; k < plan->ncubes; k++)
+		map_rank[k] = UINT32_MAX;
+	for (int k = row_first; k < row_last; k++)
 	{
 		const SiftPreaggCubeDesc *row = &plan->cube[k];
 
 		map_rank[k] = row->ndims != 1 ? UINT32_MAX : row->dim_kind[0] == SIFT_PDIM_NULLFLAG ? 0 : ci[row->dim_leaf[0]].card + 1;
 	}
-	{
-		int			nedist = 0;
-
-		if (rows->preagg_decl != NULL && rows->preagg_decl->nbuckets > 0)
-		{
-			nedist = ranked(ci, nc, false, 2, dist);
-			while (nedist < 2)
-			{
-				int			best = -1;
-
-				for (int c = 0; c < nc; c++)
-					if (ci[c].dist && !listed(dist, nedist, c) && (best < 0 || ci[c].card > ci[best].card))
-						best = c;
-				if (best < 0)
-					break;
-				dist[nedist++] = best;
-			}
-			for (int c = 0; c < nc && nedist < 2 && ng > 0; c++)
-			{
-				const SiftColIn *col = &rows->cols[c];
-
-				if (col_plain(col) && col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
-					!listed(dist, nedist, c) && sift_pag_sample_distinct(col, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
-					dist[nedist++] = c;
-			}
-		}
-		sift_pag_add_elem_cubes(rows, dicts, plan, map_rank, dist, nedist);
-	}
+	sift_pag_add_map_row_cubes(rows, dicts, plan, row_first, row_last, map_rank);
 	for (int k = 0; k < plan->ncubes; k++)
 		plan->exempt |= (uint32) sift_preagg_cube_declared(rows->preagg_decl, &plan->cube[k]) << k;
 	pfree(ci);
 	pfree(dims);
 	pfree(dist);
-	return plan->ncubes > 1 || plan->cube[0].nmeasures > 0 || plan->cube[0].ndistinct > 0;
+	pfree(edist);
+	return plan->ncubes > 1 || (plan->ncubes == 1 && (plan->cube[0].ndims > 0 || plan->cube[0].nmeasures > 0 || plan->cube[0].ndistinct > 0));
 }
 
 /* The column holds what a cube reads of it as this kind: the codes of a string in the dictionary of the part, an integer, or a float */

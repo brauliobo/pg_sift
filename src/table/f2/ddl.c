@@ -205,9 +205,17 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 	sift_tbl_f2_check_ncols(rel, n);
 	store->ncols = n;
 
+	bool	   *map_key = NULL;
+
+	for (int c = 0; c < n; c++)
+		if (sift_f2_leaf_is_path(store, c) && sift_f2_def_map_key(&store->path_def[c]))
+		{
+			map_key = map_key != NULL ? map_key : MemoryContextAllocZero(cx, n * sizeof(bool));
+			map_key[c] = true;
+		}
 	store->spec = (SiftPartSpec) {
 		.ncols = n,.kinds = store->kinds,.sort_cols = store->key_cols,.hints = store->hints,.scales = store->scales,
-		.parent = store->has_groups ? store->parent : NULL,
+		.parent = store->has_groups ? store->parent : NULL,.map_key = map_key,
 	};
 	define_time_columns(rel, store);
 	if (store->opts.scope[0] != '\0')

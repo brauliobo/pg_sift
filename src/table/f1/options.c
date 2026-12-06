@@ -481,23 +481,29 @@ sift_table_set_option(PG_FUNCTION_ARGS)
 	PG_RETURN_VOID();
 }
 
+static char *config_get(Oid relid, const char *name);
+
 Datum
 sift_table_reset_option(PG_FUNCTION_ARGS)
 {
 	Oid			relid;
 	Relation	rel,
 				cfg;
+	const SiftTableFormatOps *ops;
 	const char *name = NULL;
 
 	if (PG_ARGISNULL(0))
 		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("the table must not be NULL")));
 	relid = PG_GETARG_OID(0);
 	rel = opt_open_owned(relid, ShareUpdateExclusiveLock, "sift.table_reset_option()");
+	ops = sift_tbl_ops(rel);
 	if (!PG_ARGISNULL(1))
 	{
 		name = text_to_cstring(PG_GETARG_TEXT_PP(1));
 		opt_require_known(rel, name);
 	}
+	if ((name == NULL || strcmp(name, "paths") == 0) && ops->paths_changed != NULL && config_get(relid, "paths") != NULL)
+		ops->paths_changed(rel);
 	cfg = config_open();
 	if (config_delete(cfg, relid, name))
 		opt_changed(relid);

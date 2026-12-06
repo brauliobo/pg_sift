@@ -170,3 +170,8 @@ AUTOSTUB += col/scope/journal_pending
 TESTS += col/f2/preagg/dist_values
 AUTOSTUB += col/f2/preagg/dist_values
 LIB_col/f2/preagg/dist_values = core/par/arena.c col/f2/preagg/v2_read.c col/f2/preagg/decl.c
+
+TESTS += col/f2/preagg/elem_priority
+AUTOSTUB += col/f2/preagg/elem_priority
+XFLAGS_col/f2/preagg/elem_priority = $(XFLAGS_BASE)
+LIB_col/f2/preagg/elem_priority = col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c
