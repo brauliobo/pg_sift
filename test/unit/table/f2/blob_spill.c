@@ -53,6 +53,37 @@ sift_crc32c(const void *data, Size len)
 	return (uint32) len;
 }
 
+static void
+test_skip_child_column(void)
+{
+	MemoryContext buffer = (MemoryContext) 0xb0;
+	static const char value[] = "a wide value beside a child column of one element";
+	const char *top_pay[200] = {[199] = value};
+	uint32		top_plen[200] = {[199] = sizeof(value)};
+	uint8	   *top_tag = calloc(200, 1);
+	uint8	   *child_tag = calloc(1, 1);	/* ecap=1 while n=200: any row-indexed read is OOB under ASan */
+	const char **xpay[3] = {NULL, NULL, top_pay};
+	uint32	   *xplen[3] = {NULL, NULL, top_plen};
+	uint8	   *tags[3] = {NULL, child_tag, top_tag};
+	int16		parent[3] = {-1, 0, -1};
+	SiftRowBuf	rb = {.cx = buffer,.ncols = 3,.n = 200,.tag = tags,.xpay = xpay,.xplen = xplen,.parent = parent};
+	const SiftTblBlobRef *ref;
+
+	top_tag[199] = SIFT_COLTAG_WIDE_RAW;
+	nscratch = 0;
+	CurrentMemoryContext = scratch;
+	sift_tbl_blob_spill_rows(NULL, &rb);
+	for (int i = 0; i < nscratch; i++)
+		pfree(in_scratch[i]);
+	ref = (const SiftTblBlobRef *) rb.xpay[2][199];
+	SIFT_CHECKF(top_tag[199] == SIFT_COLTAG_WIDE_BLOB, "top-level wide value spilled while skipping child column");
+	SIFT_CHECKF(ref->magic == SIFT_TBL_BLOB_MAGIC && ref->raw_len == sizeof(value) && memcmp(ref->ext, value, sizeof(value)) == 0,
+				"spilled reference matches payload");
+	pfree((void *) ref);
+	free(top_tag);
+	free(child_tag);
+}
+
 int
 main(void)
 {
@@ -76,5 +107,7 @@ main(void)
 	SIFT_CHECKF(ref->magic == SIFT_TBL_BLOB_MAGIC && ref->raw_len == sizeof(value) && memcmp(ref->ext, value, sizeof(value)) == 0,
 				"the reference outlives the scratch context of the flush");
 	SIFT_CHECKF(rb.xplen[0][0] == SIFT_TBL_BLOB_REF_SIZE(0) + sizeof(value), "the length is that of the reference");
+	pfree((void *) ref);
+	test_skip_child_column();
 	return sift_check_summary();
 }

@@ -202,7 +202,7 @@ count_wide(const SiftRowBuf *rb)
 	uint32		n = 0;
 
 	for (int c = 0; c < rb->ncols; c++)
-		if (rb->tag[c] != NULL)
+		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL)
 			for (int r = 0; r < rb->n; r++)
 				n += rb->tag[c][r] == SIFT_COLTAG_WIDE_RAW;
 	return n;
@@ -222,8 +222,9 @@ sift_tbl_blob_spill_rows(Relation rel, SiftRowBuf *rb)
 	vals = palloc(sizeof(WideValue) * nwide);
 	gen = sift_manifest_new_gen(rel, nwide);
 	for (int c = 0; c < rb->ncols; c++)
-		for (int r = 0; rb->tag[c] != NULL && r < rb->n; r++)
-			if (rb->tag[c][r] == SIFT_COLTAG_WIDE_RAW)
+		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL)
+			for (int r = 0; r < rb->n; r++)
+				if (rb->tag[c][r] == SIFT_COLTAG_WIDE_RAW)
 			{
 				WideValue  *v = &vals[n++];
 

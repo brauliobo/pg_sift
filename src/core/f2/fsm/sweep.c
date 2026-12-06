@@ -367,9 +367,10 @@ hold_slab_wide(Sweep *s, const SiftPartitionEntry *e)
 	rb = sift_rowbuf_new(&store->spec);
 	sift_l0_slab_read(s->rel, e->part_id, e->l0_slab_blk, rb, &store->spec, InvalidSnapshot, &pages, &npages);
 	for (int c = 0; c < rb->ncols; c++)
-		for (int r = 0; rb->tag[c] != NULL && r < rb->n; r++)
-			if (rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB)
-				sift_tbl_blob_release_ref(s->rel, rb->xpay[c][r], rb->xplen[c][r], &wide);
+		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL)
+			for (int r = 0; r < rb->n; r++)
+				if (rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB)
+					sift_tbl_blob_release_ref(s->rel, rb->xpay[c][r], rb->xplen[c][r], &wide);
 	sift_rowbuf_free(rb);
 	hold_wide(s, &wide);
 	return true;

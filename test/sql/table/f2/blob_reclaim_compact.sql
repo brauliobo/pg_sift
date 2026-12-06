@@ -42,6 +42,14 @@ SELECT count(*) AS rows, count(*) FILTER (WHERE jsonb_array_length(items) = 1) A
 SELECT count(*) AS findings FROM sift.check('brc_el', false, 100);
 DROP TABLE brc_el;
 
+-- a spill of > 8192 rows with only one element in row 1 must not read the element column's tag array by row index past its 8 KB AllocSet block
+CREATE TABLE brc_el_spill (id int, items jsonb, v text) USING sift_table;
+SELECT sift.table_set_paths('brc_el_spill', 'items', 'items[]{kind text}') IS NOT NULL AS paths_set;
+INSERT INTO brc_el_spill SELECT i, CASE WHEN i = 1 THEN '[{"kind": "a"}]' ELSE '[]' END::jsonb, CASE WHEN i = 50 THEN brc_val(i) END FROM generate_series(1, 10000) i;
+SELECT count(*) AS rows, count(*) FILTER (WHERE jsonb_array_length(items) = 1) AS with_element, bool_and(v IS NULL OR v = brc_val(id)) AS same FROM brc_el_spill;
+SELECT count(*) AS findings FROM sift.check('brc_el_spill', false, 100);
+DROP TABLE brc_el_spill;
+
 -- the participants of a VACUUM (PARALLEL 2) hand the leader the wide values of exactly the rows they dropped (where workers are free; the leader alone otherwise)
 CREATE FUNCTION brc_small(i int) RETURNS text LANGUAGE sql IMMUTABLE AS $$ SELECT string_agg(md5((i * 10000 + j)::text), '') FROM generate_series(1, 256) j $$;
 CREATE TABLE brc_par (id int, v text) USING sift_table;
