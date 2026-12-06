@@ -157,6 +157,17 @@ SELECT * FROM check_query('unread CTE column of max of a record', $q$ WITH s AS 
  FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
 SELECT * FROM check_query('unread CTE column of min of an array of records', $q$ WITH s AS (SELECT k, count(*) c,
  min(CASE WHEN k = 500 THEN ARRAY[ROW(point(k, 0))::pt_row] END) a FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+-- an aggregate's ORDER BY or DISTINCT, and a window's ORDER BY or PARTITION BY, compare a record of a point by an operator PostgreSQL finds only at run time
+SET sift.agg_force = on;
+SELECT * FROM check_query('unread CTE column of count ordered by a record', $q$ WITH s AS (SELECT k, count(*) c, count(k ORDER BY CASE WHEN k = 500 THEN ROW(point(k, 0)) END) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of count of distinct records', $q$ WITH s AS (SELECT k, count(*) c, count(DISTINCT CASE WHEN k = 500 THEN ROW(point(k, 0)) END) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of a window ordered by a record', $q$ WITH s AS (SELECT k, count(*) c, count(*) OVER (ORDER BY k, ROW(point(k, 0))) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of a window partitioned by a record', $q$ WITH s AS (SELECT k, count(*) c, count(*) OVER (PARTITION BY ROW(point(k, 0))) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+RESET sift.agg_force;
 SELECT * FROM check_query('unread CTE column of a bounded numeric sum', $q$ WITH s AS (SELECT k, count(*) c, sum(b) a FROM nums GROUP BY 1)
  SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
 -- a frame offset of a window raises when it is negative, NULL or NaN; a step of 0 raises in generate_series
@@ -197,6 +208,25 @@ SELECT * FROM check_query('CTE of an overflowing sum read by its aggregate', $q$
  SELECT (SELECT max(a) FROM s), (SELECT count(*) FROM s WHERE a > 100) $q$);
 SELECT * FROM check_query('CTE of an overflowing sum read by its key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT (SELECT max(a) FROM s WHERE k = 5), (SELECT count(*) FROM s WHERE k = 5) $q$);
+SET sift.agg_force = on;
+SELECT * FROM check_query('CTE reader condition folding to a key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT count(*) FROM s WHERE CASE WHEN false THEN a > 0 ELSE k = 5 END), (SELECT count(*) FROM s WHERE CASE WHEN false THEN a > 0 ELSE k = 5 END) $q$);
+SELECT * FROM check_query('CTE reader EXISTS of a key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT count(*) FROM s WHERE EXISTS (SELECT 1 WHERE s.k = 5 AND s.a > 100)), (SELECT count(*) FROM s WHERE EXISTS (SELECT 1 WHERE s.k = 5 AND s.a > 100)) $q$);
+SELECT * FROM check_query('CTE reader condition folding to true', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT count(*) FROM s WHERE true OR a > 100), (SELECT count(*) FROM s WHERE true OR a > 100) $q$);
+SELECT * FROM check_query('CTE reader COALESCE folding to true', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT count(*) FROM s WHERE COALESCE(true, a > 100)), (SELECT count(*) FROM s WHERE COALESCE(true, a > 100)) $q$);
+-- readers grouped with HAVING on a key, run whole: the same error with the scan off and on
+\set VERBOSITY sqlstate
+SET sift.enable_agg = off;
+WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1) SELECT k, max(a) FROM s GROUP BY k HAVING k = 5 UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING k = 6;
+SET sift.enable_agg = on;
+SET enable_seqscan = off;
+WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1) SELECT k, max(a) FROM s GROUP BY k HAVING k = 5 UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING k = 6;
+RESET enable_seqscan;
+\set VERBOSITY default
+RESET sift.agg_force;
 DELETE FROM fl WHERE v > 1e300;
 VACUUM (FREEZE, ANALYZE) fl;
 SELECT * FROM check_query('CTE of a sum read by its aggregate', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)

@@ -19,6 +19,7 @@
 
 #include "agg/plan/cte_read.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 
 typedef struct ColRefs
 {
@@ -133,16 +134,39 @@ typedef struct ReadWalk
 	bool		ok;
 } ReadWalk;
 
-/* every condition of the reader reads an aggregate column of the body (folded): PostgreSQL pushes it into the body's HAVING, where it drops groups, not the rows the body folds */
+/* a node PostgreSQL may replace by a value at planning: a parameter of a custom plan, or a sub-select it pulls up into a join */
 static bool
-conds_on_folded(Node *quals, Index rti, const Bitmapset *folded)
+planner_replaces(Node *n, void *cx)
 {
-	foreach_ptr(Node, cond, make_ands_implicit((Expr *) quals))
+	return n != NULL && (IsA(n, Param) || IsA(n, SubLink) || expression_tree_walker(n, planner_replaces, cx));
+}
+
+/* the conditions of the reader on its rows: its WHERE, and the parts of its HAVING without an aggregate, which PostgreSQL moves to its WHERE */
+static List *
+reader_conds(const Query *q)
+{
+	List	   *conds = list_copy(make_ands_implicit((Expr *) q->jointree->quals));
+
+	foreach_ptr(Node, clause, make_ands_implicit((Expr *) q->havingQual))
+		if (!contain_agg_clause(clause))
+			conds = lappend(conds, clause);
+	return conds;
+}
+
+/*
+ * every condition of the reader, once PostgreSQL folds its constants, reads aggregate columns of the body (folded) and nothing else: PostgreSQL pushes it into the body's HAVING, where
+ * it drops groups, not the rows the body folds. A condition it would fold away, or turn into one on a group key, would drop the rows before the body folds them
+ */
+static bool
+conds_on_folded(List *conds, Index rti, const Bitmapset *folded)
+{
+	foreach_ptr(Node, cond, conds)
 	{
 		ColRefs		c = {.varno = rti};
+		Node	   *simple = eval_const_expressions(NULL, cond);
 
-		col_refs_walker(cond, &c);
-		if (!c.all && !bms_overlap(c.cols, folded))
+		col_refs_walker(simple, &c);
+		if (c.all || bms_is_empty(c.cols) || !bms_is_subset(c.cols, folded) || planner_replaces(simple, NULL))
 			return false;
 	}
 	return true;
@@ -156,17 +180,17 @@ static bool
 reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, bool whole, const ReadWalk *rw)
 {
 	const List *from = q->jointree->fromlist;
-	const bool	conds = q->jointree->quals != NULL;
+	List	   *conds = reader_conds(q);
 	bool		sall;
 	const Bitmapset *read = cols_read((Query *) q, rti, all, used, &sall);
 	int			col = -1;
 
 	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL || q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->rowMarks != NIL || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
-		(conds && !(bms_is_subset(rw->raising, rw->folded) && conds_on_folded(q->jointree->quals, rti, rw->folded))))
+		(conds != NIL && !(bms_is_subset(rw->raising, rw->folded) && conds_on_folded(conds, rti, rw->folded))))
 		return false;
 	while ((col = bms_next_member(rw->raising, col)) >= 0)
-		if (conds ? !sall && !bms_is_member(col, read) : !col_evaluated(q, rti, col, all, used))
+		if (conds != NIL ? !sall && !bms_is_member(col, read) : !col_evaluated(q, rti, col, all, used))
 			return false;
 	return true;
 }
@@ -309,8 +333,8 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 			   *folded = NULL;
 	ReadWalk	rw = {.owner = owner,.name = cte->ctename,.how = how,.ok = true};
 
-	rest.targetList = NIL;
-	if (agg_node_may_raise((Node *) &rest))
+	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
+	if (agg_query_sorts_raise(body) || agg_node_may_raise((Node *) &rest))
 		return false;
 	foreach_node(TargetEntry, te, body->targetList)
 		if (!te->resjunk && agg_query_expr_may_raise(body, (Node *) te->expr))

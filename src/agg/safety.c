@@ -41,6 +41,7 @@
 #include "agg/int_bounds.h"
 #include "agg/jsonpath.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 #include "agg/unique_key.h"
 #include "core/host.h"
 #include "core/sift.h"
@@ -422,14 +423,6 @@ limit_raises(Node *l)
 	return l != NULL && !agg_int_const_in(l, 0, PG_INT64_MAX, true);
 }
 
-/* a frame offset of a window that may raise: any but a constant ROWS or GROUPS count of 0 or more (a NULL, a negative count, a RANGE offset NaN or negative) */
-static bool
-frame_raises(const WindowClause *wc)
-{
-	return (wc->startOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->startOffset, 0, PG_INT64_MAX, false))) ||
-		(wc->endOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->endOffset, 0, PG_INT64_MAX, false)));
-}
-
 /*
  * an aggregate or window function that may raise for its input: any but a builtin count, bool_and, bool_or, every, ranking, integer sum or average (their sums are numeric or int8 of
  * int4 rows), and min or max of a type whose comparison raises for no value (not the arrays and records of a user's comparison)
@@ -458,7 +451,7 @@ aggref_raises(const Aggref *a)
 
 	if (a->aggkind == AGGKIND_NORMAL && (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC))
 		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
-	return a->aggkind != AGGKIND_NORMAL || agg_fn_raises(a->aggfnoid);
+	return a->aggkind != AGGKIND_NORMAL || agg_fn_raises(a->aggfnoid) || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args);
 }
 
 /* a call of a function: the types its node resolved, and whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call) */
@@ -835,11 +828,8 @@ raising_walker(Node *n, RaiseWalk *w)
 		bool		r;
 
 		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || limit_raises(q->limitCount) || limit_raises(q->limitOffset) ||
-			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)))
+			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q))
 			return true;
-		foreach_node(WindowClause, wc, q->windowClause)
-			if (frame_raises(wc))
-				return true;
 		w->queries = lappend(w->queries, n);
 		r = query_tree_walker((Query *) n, raising_walker, w, 0);
 		w->queries = list_delete_last(w->queries);
