@@ -47,6 +47,7 @@ script:ci.sh	2700	3072	quick: about 1 min on 8 free cores (hosted quick lane 15 
 script:test/ci-build-fail.sh	120	50	a run with a stub build and a sleeping lint: 5 s idle, up to 90 s on a loaded runner, no server, scratch under 1 MB
 script:ci/build.sh	900	1500	one private tree copy and build for each flavor, side by side; hosted build job 4-10 min; --selftest and --check start no server
 script:build/musl.sh	900	1500	build on postgres:18-alpine, the IFUNC check and packaging/smoke.sql on one cluster; hosted musl job 5-10 min; the build is in the container's own filesystem
+script:ci/image.sh	900	10	build of one CI image (about 90 s here, network bound) and its smoke test of one stock cluster in a container (2 s); its /dev/shm is the container's own
 script:test/regress-batch.sh	120	100	one cluster, a batch of 20 one-table fixtures and three failing batches; seconds
 script:test/pgtest-bisect.sh	60	10	stub pg_regress and server tools, no cluster: 12 runs of a batch of 4 tests in 1-2 s
 script:pgtest.sh	1800	3072	regress of the whole suite serially: 2,459 s release / 5,556 s cassert: run it sharded (scripts/ci.sh, SIFT_CI_JOBS=installcheck); one test or TAP is bounded by its own row

@@ -114,6 +114,7 @@ jobs:
       pg_arm_builds: ${{ steps.matrix.outputs.pg_arm_builds }}
       pg_arm_tests: ${{ steps.matrix.outputs.pg_arm_tests }}
       cassert: ${{ steps.matrix.outputs.cassert }}
+      images: ${{ steps.matrix.outputs.images }}
       sanitizers: ${{ steps.scope.outputs.sanitizers }}
       f1: ${{ steps.scope.outputs.f1 }}
     steps:
@@ -241,21 +242,23 @@ jobs:
             if grep -q '^fuzz ' <<<"$plan"; then fuzz+=("$bin"); fi
             if grep -Eq '^(release-library-regress|fast-gate-release|perf-gate-)' <<<"$plan"; then release+=("$bin"); fi
           done < <(jq -c '.tests | map(select(.pg > 17) | {bin, pg, format, jobs, only}) | unique[]' <<<"$m")
-          pg_entries=$(jq -c --argjson sb8 "$sb8" --arg previous "${previous[*]}" --arg fuzz "${fuzz[*]}" --arg release "${release[*]}" '
+          images=$(scripts/ci/image.sh probe 17 18 19)
+          echo "images=$images" | tee -a "$GITHUB_OUTPUT"
+          pg_entries=$(jq -c --argjson img "$images" --argjson sb8 "$sb8" --arg previous "${previous[*]}" --arg fuzz "${fuzz[*]}" --arg release "${release[*]}" '
             ([.tests[].bin] | unique) as $bins |
             [.tests | group_by(.bin)[] | .[0].bin as $bin | .[0].pg as $pg | (.[0].arm // false) as $arm |
               ("pg\($pg - 1)-x86_64") as $pbin |
               (($previous | split(" ") | index($bin)) != null) as $need_prev |
               ($need_prev and ($arm | not) and ($bins | index($pbin) != null)) as $reuse_prev |
               (($release | split(" ") | index($bin)) != null) as $need_release |
-              ($sb8 and $bin == "pg18-x86_64") as $need_sb8 |
-              {pg: $pg, arm: $arm, bin: $bin, tests: .,
+              ($sb8 and $bin == "pg18-x86_64") as $need_sb8 | {image: $img["\($pg)"]} as $i |
+              {pg: $pg, arm: $arm, bin: $bin, tests: map(. + $i),
                prev_bin: (if $reuse_prev then $pbin else "" end),
                builds: ([{name: "testing", flavors: "testing"}]
                  + (if $fuzz | split(" ") | index($bin) then [{name: "fuzz", flavors: "fuzz"}] else [] end)
                  + (if $need_release then [{name: "release", flavors: (if $need_sb8 then "release sb8" else "release" end)}]
                     elif $need_sb8 then [{name: "sb8", flavors: "sb8"}] else [] end)
-                 + (if $need_prev and ($reuse_prev | not) then [{name: "prev-pg", flavors: "testing", pg: ($pg - 1)}] else [] end))}]' <<<"$m")
+                 + (if $need_prev and ($reuse_prev | not) then [{name: "prev-pg", flavors: "testing", pg: ($pg - 1)}] else [] end) | map(. + $i))}]' <<<"$m")
           jq -r '
             def by_bin($b): (map(select(.bin == $b)) | .[0]) // {builds: [], tests: [], prev_bin: ""};
             by_bin("pg17-x86_64") as $p17 |
@@ -666,6 +669,7 @@ jobs:
     uses: ./.github/workflows/ci-san.yml
     with:
       asan: ${{ github.event_name != 'pull_request' }}
+      image: ${{ fromJSON(needs.changes.outputs.images)['18'] }}
       formats: ${{ needs.changes.outputs.f1 == 'true' && '[2, 1]' || '[2]' }}
 
   # one container per node (primary, standby, subscriber): separate filesystems and installs of the extension

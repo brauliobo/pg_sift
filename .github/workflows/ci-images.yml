@@ -1,0 +1,114 @@
+name: ci-images
+
+# The CI images (scripts/ci/Dockerfile, scripts/ci/image.sh): ghcr.io/<owner>/<repo>-ci:pg<major>-<hash of the recipe> for PostgreSQL 17, 18 and 19, linux/amd64 and linux/arm64, each
+# architecture built natively and smoke-tested before its tag is pushed, then one manifest list for both. ci-pg-build.yml and ci-pg-test.yml run in the image of their tree's recipe when
+# it is published (the `changes` job of ci.yml probes it) and install with apt on the runner when it is not, so a change of the recipe is published by the push that lands it, and the
+# weekly run takes the new minor releases of PostgreSQL and the security updates of Ubuntu under the same tags. Only this workflow writes packages. The package is public (its settings on GitHub): the
+# shards pull it and ci.yml probes it with no credentials, and a private one is simply not found, so the shards install with apt. `prune` then deletes the versions the tags left (a weekly
+# rebuild leaves the old digests untagged) and keeps the newest PRUNE_KEEP tagged ones: three recipes of 9 (6 architecture tags and 3 lists), the branches that build another recipe included.
+on:
+  push:
+    branches: [main, '6.0', 'integration/**']
+    paths:
+      - scripts/ci/Dockerfile
+      - scripts/ci/image.sh
+      - scripts/build/pgdg-repo.sh
+      - scripts/build/apt-install.sh
+      - .github/workflows/ci-images.yml
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-images-${{ github.ref }}
+
+jobs:
+  image:
+    name: Image pg${{ matrix.pg }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [17, 18, 19]
+        arch: [amd64, arm64]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build
+        run: |
+          ref=$(scripts/ci/image.sh ref ${{ matrix.pg }})
+          echo "REF=$ref" >> "$GITHUB_ENV"
+          scripts/ci/image.sh build ${{ matrix.pg }} "$ref-${{ matrix.arch }}"
+          docker image ls "$ref-${{ matrix.arch }}"
+
+      - name: Smoke test
+        run: scripts/ci/image.sh smoke "$REF-${{ matrix.arch }}"
+
+      - name: Push the tag of this architecture
+        run: |
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          docker push "$REF-${{ matrix.arch }}"
+
+  manifest:
+    name: Manifest pg${{ matrix.pg }}
+    needs: image
+    # a major whose two architectures were pushed gets its manifest list even when another leg failed
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [17, 18, 19]
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Push the manifest list
+        run: |
+          ref=$(scripts/ci/image.sh ref ${{ matrix.pg }})
+          docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GH_TOKEN"
+          docker buildx imagetools create -t "$ref" "$ref-amd64" "$ref-arm64"
+
+  prune:
+    needs: manifest
+    if: ${{ !cancelled() && needs.manifest.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    env:
+      PRUNE_KEEP: 27
+    steps:
+      - id: package
+        run: |
+          name=${GITHUB_REPOSITORY#*/}
+          echo "name=${name,,}-ci" >> "$GITHUB_OUTPUT"
+
+      - name: Delete the untagged versions
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ steps.package.outputs.name }}
+          package-type: container
+          min-versions-to-keep: 0
+          delete-only-untagged-versions: 'true'
+
+      - name: Delete the tagged versions of older recipes
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: ${{ steps.package.outputs.name }}
+          package-type: container
+          min-versions-to-keep: ${{ env.PRUNE_KEEP }}

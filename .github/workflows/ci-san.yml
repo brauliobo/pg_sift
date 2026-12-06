@@ -13,6 +13,10 @@ on:
         description: 'The formats of asan-ubsan, a JSON array'
         type: string
         required: true
+      image:
+        description: 'The published CI image of PostgreSQL 18 (scripts/ci/image.sh) the ASan jobs run in, empty to install with apt on the runner'
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -67,18 +71,23 @@ jobs:
     name: ASan+UBSan build (PostgreSQL 18)
     if: ${{ inputs.asan }}
     runs-on: ubuntu-24.04
+    # the CI image (scripts/ci/image.sh) when ci.yml found it published, else the runner itself and apt below
+    container: ${{ inputs.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001"}}', inputs.image)) || '' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 
       - uses: ./.github/actions/apt-limits
+        if: ${{ !inputs.image }}
 
       - id: day
+        if: ${{ !inputs.image }}
         run: |
           echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
+        if: ${{ !inputs.image }}
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
@@ -87,11 +96,13 @@ jobs:
             apt-pg18-${{ runner.os }}-${{ runner.arch }}-
 
       - name: PGDG repository
+        if: ${{ !inputs.image }}
         timeout-minutes: 5
         run: scripts/build/pgdg-repo.sh
 
       - name: Install PostgreSQL 18
         timeout-minutes: 10
+        if: ${{ !inputs.image }}
         run: |
           scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 liblz4-dev libzstd-dev libicu-dev ccache zstd lld
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
@@ -138,6 +149,7 @@ jobs:
     needs: asan-build
     if: ${{ !cancelled() && needs.asan-build.result == 'success' }}
     runs-on: ubuntu-24.04
+    container: ${{ inputs.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001"}}', inputs.image)) || '' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -160,13 +172,16 @@ jobs:
         run: echo "SIFT_CI_TMP=$RUNNER_TEMP/sift-ci" >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/apt-limits
+        if: ${{ !inputs.image }}
 
       - id: day
+        if: ${{ !inputs.image }}
         run: |
           echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
+        if: ${{ !inputs.image }}
         uses: actions/cache/restore@v5
         with:
           path: ~/apt-debs
@@ -175,13 +190,17 @@ jobs:
             apt-pg18-${{ runner.os }}-${{ runner.arch }}-
 
       - name: PGDG repository
+        if: ${{ !inputs.image }}
         timeout-minutes: 5
         run: scripts/build/pgdg-repo.sh
 
       - name: Install PostgreSQL 18
         timeout-minutes: 10
+        if: ${{ !inputs.image }}
+        run: scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 libipc-run-perl zstd liblz4-dev libzstd-dev libicu-dev ccache lld
+
+      - name: Paths
         run: |
-          scripts/build/apt-install.sh postgresql-18 postgresql-server-dev-18 libipc-run-perl zstd liblz4-dev libzstd-dev libicu-dev ccache lld
           echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
           echo /usr/lib/ccache >> "$GITHUB_PATH"
 

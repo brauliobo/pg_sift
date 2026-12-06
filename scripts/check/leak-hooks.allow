@@ -16,3 +16,4 @@ test/t/lib/docker.bash	the nodes are containers of test/t/lib/common.bash: finis
 test/t/lib/upgrade.bash	a layer of test/t/lib/common.bash: its nodes start through node_start and finish ends them with leak_end
 bench/steps/f2/cluster.sh	benchmark cluster of the 6.0 scaling ladder: it measures timings of the release library, a leak check would change what it measures; the test lanes check the same code
 scripts/ci/build.sh	starts no server: bundle_pgtools and its selftest only stage pg_regress and pg_isolation_regress binaries
+scripts/ci/image.sh	the smoke test of a CI image starts a stock server with no sift in it, in a container removed after it: no sift code runs
