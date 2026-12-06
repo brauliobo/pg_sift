@@ -26,7 +26,7 @@ src/agg/unnest/plan.c	sift_agg_unnest_upper_paths	planner-array	a and b are the 
 src/agg/sip_scan.c	sift_agg_sip_plan_path	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
 src/agg/stream.c	sift_agg_stream_plan_path	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
 src/agg/topn/topn.c	sift_agg_topn_plan_path	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
-src/agg/topn/topn.c	topn_begin	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
+src/agg/topn/node.c	topn_begin	list-first	custom_private of a path of this operator is the list its own path function made, with every entry present
 src/agg/hybrid/exec_fold.c	agg_begin	list-first	custom_private and its entries are laid out by sift_hybrid_agg_plan_path (agg/hybrid/int.h): ints, qinfo, estimate, the packed spec, the group count
 src/agg/hybrid/plan.c	key_set_plan	list-first	plan_id of a SubPlan of root->init_plans is the 1-based position of its plan in glob->subplans, which the planner appended it to
 src/agg/hybrid/plan.c	sift_hybrid_plan_path	list-first	best->custom_private was made by add_path_of in this file with all of its entries

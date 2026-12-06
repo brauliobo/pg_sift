@@ -202,20 +202,23 @@ reads_in_order(const RelOptInfo *out)
 /*
  * PostgreSQL computes the WHERE, the outputs and the sort keys of every row it sorts, and of the rows of its OFFSET; the scan computes the outputs other than the keys for the best K alone,
  * the keys of none of the rows of the granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c), those after the ones it sorts by for the
- * rows that tie on them, and none of the rows of the OFFSET, nor of the row past the K-th that the Limit of WITH TIES reads: none of those may raise. A WHERE that may raise turns the bound
- * off (rows_unbounded): the scan tests it on every row, as PostgreSQL does unless it reads the rows in the order of an index and stops at the K-th
+ * rows that tie on them, and none of the rows of the OFFSET, nor of the row past the K-th that the Limit of WITH TIES reads: none of those may raise. A WHERE or a sort key that may raise
+ * ((doc ->> 'k')::float8) turns the bound off (rows_unbounded): the scan tests the WHERE and computes the keys on every row, as PostgreSQL does unless it reads the rows in the order of an
+ * index and stops at the K-th
  */
 static bool
 rows_quiet(AggPlan *p)
 {
 	Query	   *q = p->root->parse;
 	const SiftAggCol *lead = &p->spec.key[p->spec.topk_item[0].pos];
-	const bool	where_raises = agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo);
-	const bool	bounded = !where_raises && lead->derive == 0 && lead->src != SAGG_SRC_DIM;
+	const List *sorted = list_copy_head(q->sortClause, p->spec.ntopk);
+	const bool	unbounded = agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo) ||
+		row_raises(p->root, (Node *) get_sortgrouplist_exprs((List *) sorted, q->targetList));
+	const bool	bounded = !unbounded && lead->derive == 0 && lead->src != SAGG_SRC_DIM;
 	const List *tied = list_copy_tail(q->sortClause, p->spec.ntopk);
-	bool		raises = where_raises && reads_in_order(p->out);
+	bool		raises = unbounded && reads_in_order(p->out);
 
-	p->spec.rows_unbounded = where_raises;
+	p->spec.rows_unbounded = unbounded;
 	foreach_node(TargetEntry, te, q->targetList)
 	{
 		const SortGroupClause *key = get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause);

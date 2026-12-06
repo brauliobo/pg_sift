@@ -259,6 +259,7 @@ TESTING_REGRESS += agg/text_collation
 TESTING_REGRESS += agg/text_path_recheck_f1
 TESTING_REGRESS += agg/tid_range_f1
 TESTING_REGRESS += agg/topn/cost_plan_suite
+TESTING_REGRESS += agg/topn/json_order
 TESTING_REGRESS += agg/topn/offset_bulk
 TESTING_REGRESS += agg/topn/offset_ties_suite
 TESTING_REGRESS += agg/topn/order_subplan_qual_f1
