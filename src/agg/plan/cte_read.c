@@ -11,15 +11,80 @@
  */
 #include "postgres.h"
 
-#include "nodes/makefuncs.h"
+#include "access/parallel.h"
+#include "access/xact.h"
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "utils/resowner.h"
 
 #include "agg/plan/cte_read.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
+#include "core/sift.h"
+
+/*
+ * n with its constants folded as the planner folds them, in a subtransaction: an outer branch PostgreSQL drops before it folds this level (CASE WHEN false, false AND) may hold an
+ * expression whose folding raises (a constant division by zero, a SQL function that does not parse). False when folding raised
+ */
+static bool
+fold_consts(Node *n, Node **out)
+{
+	const MemoryContext cx = CurrentMemoryContext;
+	const ResourceOwner owner = CurrentResourceOwner;
+	volatile bool ok = true;
+
+	*out = n;
+	if (n == NULL)
+		return true;
+	if (IsParallelWorker() || !IsTransactionState())
+		return false;
+	BeginInternalSubTransaction(NULL);
+	MemoryContextSwitchTo(cx);
+	SIFT_PG_TRY_QUIET();
+	{
+		*out = eval_const_expressions(NULL, n);
+		ReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(cx);
+		CurrentResourceOwner = owner;
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		ErrorData  *e;
+
+		MemoryContextSwitchTo(cx);
+		e = CopyErrorData();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+		MemoryContextSwitchTo(cx);
+		CurrentResourceOwner = owner;
+		if (e->sqlerrcode == ERRCODE_QUERY_CANCELED)
+			ReThrowError(e);
+		FreeErrorData(e);
+		ok = false;
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return ok;
+}
+
+/* q with its outputs, WHERE and HAVING folded (fold_consts), the parts the planner keeps of them; NULL when folding raised */
+static Query *
+folded_query(const Query *q)
+{
+	Query	   *f;
+	List	   *parts;
+
+	if (!fold_consts((Node *) list_make3(q->targetList, q->jointree->quals, q->havingQual), (Node **) &parts))
+		return NULL;
+	f = palloc(sizeof(Query));
+	*f = *q;
+	f->targetList = linitial(parts);
+	f->jointree = makeFromExpr(q->jointree->fromlist, lsecond(parts));
+	f->havingQual = lthird(parts);
+	return f;
+}
 
 typedef struct ColRefs
 {
@@ -141,7 +206,7 @@ planner_replaces(Node *n, void *cx)
 	return n != NULL && (IsA(n, Param) || IsA(n, SubLink) || expression_tree_walker(n, planner_replaces, cx));
 }
 
-/* the conditions of the reader on its rows: its WHERE, and the parts of its HAVING without an aggregate, which PostgreSQL moves to its WHERE */
+/* the conditions of the reader (folded_query) on its rows: its WHERE, and the parts of its HAVING without an aggregate, which PostgreSQL moves to its WHERE */
 static List *
 reader_conds(const Query *q)
 {
@@ -154,7 +219,7 @@ reader_conds(const Query *q)
 }
 
 /*
- * every condition of the reader, once PostgreSQL folds its constants, reads aggregate columns of the body (folded) and nothing else: PostgreSQL pushes it into the body's HAVING, where
+ * every condition of the reader (folded_query) reads aggregate columns of the body (folded) and nothing else: PostgreSQL pushes it into the body's HAVING, where
  * it drops groups, not the rows the body folds. A condition it would fold away, or turn into one on a group key, would drop the rows before the body folds them
  */
 static bool
@@ -163,18 +228,18 @@ conds_on_folded(List *conds, Index rti, const Bitmapset *folded)
 	foreach_ptr(Node, cond, conds)
 	{
 		ColRefs		c = {.varno = rti};
-		Node	   *simple = eval_const_expressions(NULL, cond);
 
-		col_refs_walker(simple, &c);
-		if (c.all || bms_is_empty(c.cols) || !bms_is_subset(c.cols, folded) || planner_replaces(simple, NULL))
+		col_refs_walker(cond, &c);
+		if (c.all || bms_is_empty(c.cols) || !bms_is_subset(c.cols, folded) || planner_replaces(cond, NULL))
 			return false;
 	}
 	return true;
 }
 
 /*
- * the reader at rti takes every row of the CTE and evaluates each raising column on it; whole: no query around it pushes a condition into it. With conditions on its folded columns
- * alone (conds_on_folded), every raising column is folded and read: the body folds all its rows into the aggregate, which raises there
+ * the reader at rti (folded_query) takes every row of the CTE and evaluates each raising column on it; whole: no query around it pushes a condition into it. With conditions on its folded
+ * columns alone (conds_on_folded), every raising column is folded and read: the body folds all its rows into the aggregate, which raises there. A parameter or sub-select of its outputs or
+ * HAVING the planner may replace by a value, and fold the aggregate of a raising column away or make a HAVING clause a condition
  */
 static bool
 reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, bool whole, const ReadWalk *rw)
@@ -186,7 +251,7 @@ reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, bool w
 	int			col = -1;
 
 	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL || q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
-		q->rowMarks != NIL || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
+		q->rowMarks != NIL || planner_replaces((Node *) q->targetList, NULL) || planner_replaces(q->havingQual, NULL) || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
 		(conds != NIL && !(bms_is_subset(rw->raising, rw->folded) && conds_on_folded(conds, rti, rw->folded))))
 		return false;
 	while ((col = bms_next_member(rw->raising, col)) >= 0)
@@ -214,17 +279,21 @@ reader_takes(const Query *q, Index rti, bool all, const Bitmapset *used, const B
 	return bms_is_subset(raising, cols);
 }
 
-/* the query passes on every row it reads: no condition, join or limit, and no HAVING without an aggregate (PostgreSQL makes those a WHERE) */
+/* the query passes on every row it reads: no condition, join or limit, and no HAVING without an aggregate once folded (PostgreSQL makes those a WHERE) */
 static bool
 keeps_rows(const Query *q)
 {
 	const FromExpr *from = q->jointree;
-	bool		keeps = q->limitCount == NULL && q->limitOffset == NULL &&
-		(from == NULL || (from->quals == NULL && list_length(from->fromlist) <= 1 && (from->fromlist == NIL || IsA(linitial(from->fromlist), RangeTblRef))));
+	Node	   *having;
 
-	foreach_ptr(Node, clause, make_ands_implicit((Expr *) q->havingQual))
-		keeps &= contain_agg_clause(clause);
-	return keeps;
+	if (q->limitCount != NULL || q->limitOffset != NULL ||
+		(from != NULL && (from->quals != NULL || list_length(from->fromlist) > 1 || (from->fromlist != NIL && !IsA(linitial(from->fromlist), RangeTblRef)))) ||
+		!fold_consts(q->havingQual, &having) || planner_replaces(having, NULL))
+		return false;
+	foreach_ptr(Node, clause, make_ands_implicit((Expr *) having))
+		if (!contain_agg_clause(clause))
+			return false;
+	return true;
 }
 
 /* a query of the tree, the body aside, drops some of the rows it reads */
@@ -266,14 +335,21 @@ sublink_walker(Node *n, ReadWalk *rw)
 	return expression_tree_walker(n, sublink_walker, rw);
 }
 
+/* the level q, its expressions folded (folded_query): a reader or subquery the planner drops with a dead branch is not one */
 static void
 walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 {
 	Index		rti = 0;
+	Query	   *f;
 
 	check_stack_depth();
 	if (!rw->ok)
 		return;
+	if ((f = folded_query(q)) == NULL)
+	{
+		rw->ok = false;
+		return;
+	}
 	rw->stack = lcons(q, rw->stack);
 	foreach_node(RangeTblEntry, rte, q->rtable)
 	{
@@ -291,18 +367,18 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 				rw->readers++;
 				rw->seen = lappend(rw->seen, rte);
 			}
-			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes(q, rti, all, used, rw->raising) : reader_covers(q, rti, all, used, whole, rw));
+			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes(f, rti, all, used, rw->raising) : reader_covers(f, rti, all, used, whole, rw));
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
 			walk_level(rte->subquery, all || !union_all(q->setOperations), used, whole, rw);
 		else if (rte->rtekind == RTE_SUBQUERY)
 		{
-			sub = cols_read(q, rti, all, used, &sall);
+			sub = cols_read(f, rti, all, used, &sall);
 			walk_level(rte->subquery, sall, sub, false, rw);
 		}
 		else if ((body = inlined_body(rte, rw)) != NULL)
 		{
-			sub = cols_read(q, rti, all, used, &sall);
+			sub = cols_read(f, rti, all, used, &sall);
 			rw->stack = list_copy_tail(stack, rte->ctelevelsup);
 			walk_level(body, sall, sub, false, rw);
 			rw->stack = stack;
@@ -311,7 +387,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 	foreach_node(CommonTableExpr, cte, q->cteList)
 		if (cte->cterefcount > 0 && !sift_cte_inlined(cte))
 			walk_level(castNode(Query, cte->ctequery), true, NULL, true, rw);
-	query_tree_walker(q, sublink_walker, rw, QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
+	query_tree_walker(f, sublink_walker, rw, QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
 	rw->stack = list_delete_first(rw->stack);
 }
 
@@ -337,12 +413,15 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	if (agg_query_sorts_raise(body) || agg_node_may_raise((Node *) &rest))
 		return false;
 	foreach_node(TargetEntry, te, body->targetList)
-		if (!te->resjunk && agg_query_expr_may_raise(body, (Node *) te->expr))
-		{
-			raising = bms_add_member(raising, te->resno);
-			if (folds_safe_inputs(body, te->expr))
-				folded = bms_add_member(folded, te->resno);
-		}
+	{
+		if (!agg_query_expr_may_raise(body, (Node *) te->expr))
+			continue;
+		if (te->resjunk)
+			return false;
+		raising = bms_add_member(raising, te->resno);
+		if (folds_safe_inputs(body, te->expr))
+			folded = bms_add_member(folded, te->resno);
+	}
 	if (raising == NULL)
 		return true;
 	if (how == SIFT_CTE_READERS_TAKE && drops_rows((Node *) owner, body))

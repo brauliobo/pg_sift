@@ -167,6 +167,32 @@ SELECT * FROM check_query('unread CTE column of a window ordered by a record', $
  FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
 SELECT * FROM check_query('unread CTE column of a window partitioned by a record', $q$ WITH s AS (SELECT k, count(*) c, count(*) OVER (PARTITION BY ROW(point(k, 0))) a
  FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+-- a UNION, INTERSECT or EXCEPT without ALL compares its rows; an ORDER BY of the body computes its aggregate though no column keeps it
+SELECT * FROM check_query('unread CTE column of a UNION of records', $q$ WITH s AS (SELECT k, count(*) c, EXISTS (SELECT ROW(point(k, 0)) UNION SELECT ROW(point(k, 1))) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of a UNION ALL of records', $q$ WITH s AS (SELECT k, count(*) c, EXISTS (SELECT ROW(point(k, 0)) UNION ALL SELECT ROW(point(k, 1))) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('CTE ordered by an overflowing sum', $q$ WITH s AS (SELECT k, count(*) c FROM nums GROUP BY k ORDER BY sum(w))
+ SELECT (SELECT max(c) FROM s WHERE k = 5), (SELECT max(c) FROM s WHERE k = 6) $q$);
+-- a bounded numeric sum or average ordered by a user's comparison that raises
+CREATE FUNCTION boom_cmp(numeric, numeric) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN IF $1 = 1000 OR $2 = 1000 THEN RETURN 1 / 0; END IF; RETURN CASE WHEN $1 < $2 THEN -1 WHEN $1 > $2 THEN 1 ELSE 0 END; END $$;
+CREATE FUNCTION boom_lt(numeric, numeric) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT boom_cmp($1, $2) < 0 $$;
+CREATE FUNCTION boom_le(numeric, numeric) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT boom_cmp($1, $2) <= 0 $$;
+CREATE FUNCTION boom_eq(numeric, numeric) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT boom_cmp($1, $2) = 0 $$;
+CREATE FUNCTION boom_ge(numeric, numeric) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT boom_cmp($1, $2) >= 0 $$;
+CREATE FUNCTION boom_gt(numeric, numeric) RETURNS bool LANGUAGE sql IMMUTABLE AS $$ SELECT boom_cmp($1, $2) > 0 $$;
+CREATE OPERATOR <<< (LEFTARG = numeric, RIGHTARG = numeric, FUNCTION = boom_lt);
+CREATE OPERATOR <<= (LEFTARG = numeric, RIGHTARG = numeric, FUNCTION = boom_le);
+CREATE OPERATOR === (LEFTARG = numeric, RIGHTARG = numeric, FUNCTION = boom_eq);
+CREATE OPERATOR >>= (LEFTARG = numeric, RIGHTARG = numeric, FUNCTION = boom_ge);
+CREATE OPERATOR >>> (LEFTARG = numeric, RIGHTARG = numeric, FUNCTION = boom_gt);
+CREATE OPERATOR CLASS boom_ops FOR TYPE numeric USING btree AS
+ OPERATOR 1 <<<, OPERATOR 2 <<=, OPERATOR 3 ===, OPERATOR 4 >>=, OPERATOR 5 >>>, FUNCTION 1 boom_cmp(numeric, numeric);
+SELECT * FROM check_query('unread CTE column of a bounded sum ordered by a raising comparison', $q$ WITH s AS (SELECT k, count(*) c, sum(b ORDER BY b USING <<<) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of a bounded average ordered by a raising comparison', $q$ WITH s AS (SELECT k, count(*) c, avg(b ORDER BY b USING <<<) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
 RESET sift.agg_force;
 SELECT * FROM check_query('unread CTE column of a bounded numeric sum', $q$ WITH s AS (SELECT k, count(*) c, sum(b) a FROM nums GROUP BY 1)
  SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
@@ -217,6 +243,18 @@ SELECT * FROM check_query('CTE reader condition folding to true', $q$ WITH s AS 
  SELECT (SELECT count(*) FROM s WHERE true OR a > 100), (SELECT count(*) FROM s WHERE true OR a > 100) $q$);
 SELECT * FROM check_query('CTE reader COALESCE folding to true', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT (SELECT count(*) FROM s WHERE COALESCE(true, a > 100)), (SELECT count(*) FROM s WHERE COALESCE(true, a > 100)) $q$);
+-- a reader in a branch PostgreSQL drops is not folded, an aggregate it drops is not computed, and a HAVING it folds to a key condition drops groups
+SELECT * FROM check_query('CTE reader of a division by zero in a dead branch', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT CASE WHEN false THEN (SELECT count(*) FROM s WHERE a > 1 / 0) END, (SELECT count(*) FROM s WHERE a > 0) $q$);
+SELECT * FROM check_query('CTE reader of a body that does not parse in a dead branch', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT CASE WHEN false THEN (SELECT count(*) FROM s WHERE a > bad_syntax()) END, (SELECT count(*) FROM s WHERE a > 0) $q$);
+SELECT * FROM check_query('CTE reader aggregate in a dead branch', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT count(*) + CASE WHEN false THEN max(a) ELSE 0 END FROM s), (SELECT count(*) + CASE WHEN false THEN max(a) ELSE 0 END FROM s) $q$);
+SELECT * FROM check_query('CTE reader of a condition and an aggregate in a dead branch', $q$ WITH s AS (SELECT k, sum(v) a, sum(k::float8) b FROM fl GROUP BY 1)
+ SELECT (SELECT count(*) + CASE WHEN false THEN max(a) ELSE 0 END FROM s WHERE b > 0), (SELECT count(*) + CASE WHEN false THEN max(a) ELSE 0 END FROM s WHERE b > 0) $q$);
+SELECT * FROM check_query('CTE reader HAVING folding to a key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT k, max(a) FROM s GROUP BY k HAVING CASE WHEN false THEN count(*) > 0 ELSE k = 5 END
+ UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING CASE WHEN false THEN count(*) > 0 ELSE k = 6 END $q$);
 -- readers grouped with HAVING on a key, run whole: the same error with the scan off and on
 \set VERBOSITY sqlstate
 SET sift.enable_agg = off;
