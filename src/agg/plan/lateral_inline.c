@@ -400,13 +400,19 @@ sift_agg_inline_laterals(Query *q, bool apply)
 	return found;
 }
 
-/* a select of joined rows: grouped (a reader of the mapping) or not (the mapping, a CTE that PostgreSQL pulls up) */
+/* a select of joined rows, grouped or not: the reader of the mapping, whose sub-selects, grouping sets and CTEs read its columns as they read any other */
 static bool
-plain_rows(const Query *q, bool grouped)
+joined_rows(const Query *q)
 {
-	return q->commandType == CMD_SELECT && (grouped || (!q->hasAggs && q->groupClause == NIL && q->havingQual == NULL)) && !q->hasWindowFuncs && !q->hasTargetSRFs &&
-		!q->hasSubLinks && !q->hasRowSecurity && q->rowMarks == NIL && q->setOperations == NULL && q->groupingSets == NIL && q->distinctClause == NIL &&
-		q->sortClause == NIL && q->limitOffset == NULL && q->limitCount == NULL && q->cteList == NIL;
+	return q->commandType == CMD_SELECT && !q->hasWindowFuncs && !q->hasTargetSRFs && !q->hasRowSecurity && q->rowMarks == NIL && q->setOperations == NULL &&
+		q->distinctClause == NIL && q->sortClause == NIL && q->limitOffset == NULL && q->limitCount == NULL;
+}
+
+/* joined rows alone: the mapping, a CTE that PostgreSQL pulls up */
+static bool
+plain_rows(const Query *q)
+{
+	return joined_rows(q) && !q->hasAggs && q->groupClause == NIL && q->havingQual == NULL && !q->hasSubLinks && q->groupingSets == NIL && q->cteList == NIL;
 }
 
 static const RangeTblEntry *
@@ -466,7 +472,7 @@ reads_table_column(List *stack, const Var *v)
 			const Query *body = castNode(Query, cte->ctequery);
 
 			te = v->varattno > 0 ? get_tle_by_resno(body->targetList, v->varattno) : NULL;
-			return sift_cte_inlined(cte) && plain_rows(body, false) && te != NULL && IsA(te->expr, Var) && ((const Var *) te->expr)->varlevelsup == 0 &&
+			return sift_cte_inlined(cte) && plain_rows(body) && te != NULL && IsA(te->expr, Var) && ((const Var *) te->expr)->varlevelsup == 0 &&
 				reads_table_column(lcons(unconstify(Query *, body), list_copy_tail(stack, rte->ctelevelsup)), (const Var *) te->expr);
 		}
 	return false;
@@ -489,14 +495,14 @@ inline_mapping(List *stack, bool apply)
 	Inline		in = {0};
 	SiftAggElemRte expansion;
 
-	if (!plain_rows(q, true) || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
+	if (!joined_rows(q) || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	outer = linitial(q->jointree->fromlist);
 	rte = from_rte(q, outer->rarg);
 	if (outer->jointype != JOIN_INNER || !on_true(outer) || rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
 		return false;
 	s = rte->subquery;
-	if (!plain_rows(s, false) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
+	if (!plain_rows(s) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
 		list_length(s->jointree->fromlist) != 1 || !IsA(linitial(s->jointree->fromlist), JoinExpr))
 		return false;
 	map = linitial(s->jointree->fromlist);

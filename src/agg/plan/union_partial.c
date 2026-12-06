@@ -461,24 +461,12 @@ to_combined(Node *n, Partial *p)
 	return expression_tree_mutator(n, to_combined, p);
 }
 
-/* the expressions of the grouping entry of 18, NULL for none */
-static List **
-group_exprs(const Query *q)
-{
-#if PG_VERSION_NUM >= 180000
-	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind == RTE_GROUP)
-			return &rte->groupexprs;
-#endif
-	return NULL;
-}
-
 /* q as the aggregate of the groups of its arms (apply), or whether it is one: false when q reads the UNION ALL otherwise than through its keys and aggregates */
 static bool
 rewrite_level(Query *q, bool apply)
 {
 	Partial		p = {.q = q};
-	List	  **group = group_exprs(q);
+	List	  **group = sift_agg_group_exprs(q);
 	List	   *tlist,
 			   *grouped;
 	Node	   *having;

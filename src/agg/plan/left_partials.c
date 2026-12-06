@@ -3,10 +3,12 @@
  * GROUP BY l.k` puts the sub-select on the nullable side of the join, where PostgreSQL pulls it up and the aggregate scan cannot take the facts. The sub-select grouped by its keys first
  * is a statement the scan takes, and its partial aggregates give the aggregates of the statement: a group of the statement holds the outer rows of one key (it groups by l.k), each
  * joined to the one group of r of that key, or to none (a NULL k, a key r lacks, a false ON condition of l). Over m outer rows of a key that has n rows of r, count(*) is m * n, or m
- * when n is 0; count, sum and avg add the partials of each outer row; min, max and count(DISTINCT) take the one partial. An aggregate may read r alone, through an expression that is
- * NULL when its columns are (the row of a missing key counts in none), and may not raise (the partials evaluate it on rows of keys l lacks); the statement reads r nowhere else.
- * Nothing the rewrite moves is volatile (it runs once per row of r, not per joined row), reads the whole row of r (the select list of r is replaced), or adds floats (the
- * partials of keys l lacks may overflow, and their sum differs from the sum in another order).
+ * when n is 0; count, sum and avg add the partials of each outer row; min, max, count(DISTINCT) and avg of floats take the one partial. A group key that reads r alone groups r too,
+ * so that a group of the statement still holds one group of r: the key of a joined row is the key of its group of r, that of an outer row without r the key of NULL columns, which
+ * may not raise. An aggregate may read r alone, through an expression that is NULL when its columns are (the row of a missing key counts in none); one that may raise, or an avg of
+ * floats (which may overflow), makes r read the keys of l alone (`key IN (SELECT l.key FROM l WHERE ..)`, of a table or a list of values joined by one key), the rows both plans
+ * evaluate it for. The statement reads r nowhere else. Nothing the rewrite moves is volatile (it runs once per row of r, not per joined row) or reads the whole row of r (the select
+ * list of r is replaced).
  */
 #include "postgres.h"
 
@@ -28,6 +30,7 @@
 #include "utils/typcache.h"
 
 #include "agg/plan/flat_rewrite.h"
+#include "agg/plan/key_push.h"
 #include "agg/safety.h"
 
 typedef enum PartKind
@@ -37,6 +40,7 @@ typedef enum PartKind
 	PART_ONE,					/* min, max: the one partial */
 	PART_DISTINCT,				/* count(DISTINCT): the one partial, 0 for none */
 	PART_AVG,					/* avg: the added sums over the added counts */
+	PART_MEAN,					/* avg of floats: the one partial */
 } PartKind;
 
 typedef struct Partials
@@ -47,7 +51,12 @@ typedef struct Partials
 	Query	   *sub;
 	CommonTableExpr *cte;		/* the CTE of the sub-select; NULL: a sub-select in FROM */
 	List	   *key_vars;		/* the columns of r in the equalities of ON */
+	List	   *ties;			/* those equalities */
 	List	   *pushed;			/* the ON conditions that read r alone */
+	List	   *left_conds;		/* the ON conditions that do not read r */
+	List	   *groups;			/* the group keys of r alone, as the statement groups by them */
+	List	   *group_clauses;	/* their grouping clauses */
+	bool		left_only;		/* r runs what may raise or adds floats: only for the keys of l */
 	List	   *aggs;			/* the aggregates of the statement */
 	List	   *parts;			/* the partial aggregates, the columns of r after its keys */
 } Partials;
@@ -276,11 +285,14 @@ split_on(Partials *p)
 			if (!groups_by(p, lv))
 				return false;
 			p->key_vars = lappend(p->key_vars, rv);
+			p->ties = lappend(p->ties, c);
 		}
 		else if (bms_is_member(p->rti, rels) && (bms_membership(rels) != BMS_SINGLETON || deep_may_raise(p, c)))
 			return false;
 		else if (bms_is_member(p->rti, rels))
 			p->pushed = lappend(p->pushed, c);
+		else
+			p->left_conds = lappend(p->left_conds, c);
 	}
 	return p->key_vars != NIL;
 }
@@ -296,6 +308,8 @@ aggs_walker(Node *n, Partials *p)
 		p->aggs = lappend(p->aggs, n);
 		return false;
 	}
+	if (list_member(p->groups, n))
+		return false;
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && (((Var *) n)->varno == p->rti || ((Var *) n)->varno == p->join->rtindex))
 		return true;
 	return expression_tree_walker(n, aggs_walker, p);
@@ -311,7 +325,7 @@ null_with_r(const Partials *p, Node *n)
 }
 
 static bool
-part_kind(const Partials *p, const Aggref *a, PartKind *kind)
+part_kind(Partials *p, const Aggref *a, PartKind *kind)
 {
 	const char *name = get_func_name(a->aggfnoid);
 	const Oid	t = a->aggargtypes != NIL ? linitial_oid(a->aggargtypes) : InvalidOid;
@@ -319,8 +333,9 @@ part_kind(const Partials *p, const Aggref *a, PartKind *kind)
 	Relids		rels = pull_varnos(NULL, (Node *) a);
 
 	if (unmovable((Node *) a, p) || a->agglevelsup != 0 || a->aggkind != AGGKIND_NORMAL || a->aggorder != NIL || a->aggdirectargs != NIL || name == NULL || get_func_namespace(a->aggfnoid) != PG_CATALOG_NAMESPACE ||
-		!bms_is_empty(bms_del_member(bms_del_member(rels, p->rti), p->join->rtindex)) || !null_with_r(p, (Node *) a->aggfilter) || deep_may_raise(p, (Node *) a))
+		!bms_is_empty(bms_del_member(bms_del_member(rels, p->rti), p->join->rtindex)) || !null_with_r(p, (Node *) a->aggfilter))
 		return false;
+	p->left_only |= deep_may_raise(p, (Node *) a);
 	foreach_node(TargetEntry, te, a->args)
 		if (!null_with_r(p, (Node *) te->expr))
 			return false;
@@ -334,9 +349,62 @@ part_kind(const Partials *p, const Aggref *a, PartKind *kind)
 		*kind = PART_ADD;
 	else if (strcmp(name, "avg") == 0 && a->aggdistinct == NIL && number)
 		*kind = PART_AVG;
+	else if (a->aggfnoid == F_AVG_FLOAT8 || a->aggfnoid == F_AVG_FLOAT4)
+	{
+		*kind = PART_MEAN;
+		p->left_only = true;
+	}
 	else
 		return false;
 	return true;
+}
+
+static bool
+join_var_walker(Node *n, const Partials *p)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == p->join->rtindex)
+		return true;
+	return expression_tree_walker(n, join_var_walker, (void *) p);
+}
+
+/* the group keys that read r alone: r is grouped by them too, which may not raise (a key of an outer row without r is the key of NULL columns) */
+static bool
+groups_of_r(Partials *p)
+{
+	foreach_node(SortGroupClause, g, p->q->groupClause)
+	{
+		Node	   *e = sift_agg_ungroup_expr(p->q, (Node *) get_sortgroupclause_expr(g, p->q->targetList));
+		Relids		rels = pull_varnos(NULL, e);
+
+		if (!bms_is_member(p->rti, rels) && !bms_is_member(p->join->rtindex, rels))
+			continue;
+		if (!bms_equal(bms_del_member(rels, p->join->rtindex), bms_make_singleton(p->rti)) || join_var_walker(e, p) || deep_may_raise(p, e))
+			return false;
+		p->groups = lappend(p->groups, e);
+		p->group_clauses = lappend(p->group_clauses, g);
+	}
+	return true;
+}
+
+/* a list of values that reads nothing else and gives the same rows each time it runs */
+static bool
+values_list(const RangeTblEntry *l)
+{
+	const Query *s = l->subquery;
+
+	return l->rtekind == RTE_SUBQUERY && !l->lateral && list_length(s->rtable) == 1 && linitial_node(RangeTblEntry, s->rtable)->rtekind == RTE_VALUES &&
+		!s->hasSubLinks && s->cteList == NIL && !contain_volatile_functions((Node *) s);
+}
+
+/* r only for the keys of l: one equality of a column of a table or of a list of values */
+static bool
+restrictable(const Partials *p)
+{
+	const RangeTblEntry *l = IsA(p->join->larg, RangeTblRef) ? rt_fetch(((RangeTblRef *) p->join->larg)->rtindex, p->q->rtable) : NULL;
+
+	return l != NULL && list_length(p->ties) == 1 && l->securityQuals == NIL && ((l->rtekind == RTE_RELATION && l->tablesample == NULL) || values_list(l));
 }
 
 static bool
@@ -344,13 +412,13 @@ partials_of(Partials *p)
 {
 	PartKind	kind;
 
-	if (aggs_walker(sift_agg_ungroup_expr(p->q, (Node *) p->q->targetList), p) || aggs_walker(sift_agg_ungroup_expr(p->q, p->q->havingQual), p) ||
-		aggs_walker(p->q->jointree->quals, p))
+	if (aggs_walker(p->q->jointree->quals, p) || !groups_of_r(p) || aggs_walker(sift_agg_ungroup_expr(p->q, (Node *) p->q->targetList), p) ||
+		aggs_walker(sift_agg_ungroup_expr(p->q, p->q->havingQual), p))
 		return false;
 	foreach_node(Aggref, a, p->aggs)
 		if (!part_kind(p, a, &kind))
 			return false;
-	return true;
+	return !p->left_only || restrictable(p);
 }
 
 static Aggref *
@@ -376,7 +444,7 @@ make_agg(Oid fn, Oid type, Expr *arg, Expr *filter)
 static Expr *
 part_col(Partials *p, Aggref *a)
 {
-	int			at = list_length(p->key_vars) + 1;
+	int			at = list_length(p->key_vars) + list_length(p->groups) + 1;
 	Var		   *v;
 
 	foreach_ptr(Aggref, have, p->parts)
@@ -385,7 +453,7 @@ part_col(Partials *p, Aggref *a)
 			break;
 		at++;
 	}
-	if (at > list_length(p->key_vars) + list_length(p->parts))
+	if (at > list_length(p->key_vars) + list_length(p->groups) + list_length(p->parts))
 		p->parts = lappend(p->parts, a);
 	v = makeVar(p->rti, at, a->aggtype, -1, a->aggcollid, 0);
 	v->varnullingrels = bms_make_singleton(p->join->rtindex);
@@ -471,6 +539,8 @@ outer_of(Partials *p, Aggref *a)
 			return coalesce((Expr *) make_agg(F_MIN_INT8, INT8OID, col, NULL), int8_const(0));
 		case PART_ONE:
 			return (Expr *) make_agg(a->aggfnoid, a->aggtype, col, NULL);
+		case PART_MEAN:
+			return (Expr *) make_agg(F_MAX_FLOAT8, FLOAT8OID, col, NULL);
 		default:
 			return a->aggfnoid == F_COUNT_ || a->aggfnoid == F_COUNT_ANY ? coalesce(sum_of(col), int8_const(0)) : sum_of(col);
 	}
@@ -486,7 +556,70 @@ outer_mutator(Node *n, Partials *p)
 	return expression_tree_mutator(n, outer_mutator, p);
 }
 
-/* r grouped by its keys: the keys, then the partials; the join reads them by position */
+static Node *
+null_r(Node *n, Partials *p)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var) && ((Var *) n)->varlevelsup == 0 && ((Var *) n)->varno == p->rti)
+		return (Node *) makeNullConst(((Var *) n)->vartype, ((Var *) n)->vartypmod, ((Var *) n)->varcollid);
+	return expression_tree_mutator(n, null_r, p);
+}
+
+static Expr *
+r_col(const Partials *p, int at, Oid type, int32 typmod, Oid coll)
+{
+	Var		   *v = makeVar(p->rti, at, type, typmod, coll, 0);
+
+	v->varnullingrels = bms_make_singleton(p->join->rtindex);
+	return (Expr *) v;
+}
+
+/* a group key of r: the key of the group of r the row joins, else (no key column) the key of NULL columns */
+static Expr *
+group_of(Partials *p, Node *g, int i)
+{
+	const Var  *k = linitial_node(Var, p->key_vars);
+	CaseExpr   *c = makeNode(CaseExpr);
+	CaseWhen   *w = makeNode(CaseWhen);
+	NullTest   *t = makeNode(NullTest);
+
+	t->arg = r_col(p, 1, k->vartype, k->vartypmod, k->varcollid);
+	t->nulltesttype = IS_NULL;
+	t->location = -1;
+	w->expr = (Expr *) t;
+	w->result = (Expr *) null_r(copyObject(g), p);
+	w->location = -1;
+	c->casetype = exprType(g);
+	c->casecollid = exprCollation(g);
+	c->args = list_make1(w);
+	c->defresult = r_col(p, list_length(p->key_vars) + i + 1, exprType(g), exprTypmod(g), exprCollation(g));
+	c->location = -1;
+	return (Expr *) c;
+}
+
+static Node *
+groups_mutator(Node *n, Partials *p)
+{
+	if (n == NULL || IsA(n, Aggref))
+		return n;
+	foreach_ptr(Node, g, p->groups)
+		if (equal(n, g))
+			return (Node *) group_of(p, g, foreach_current_index(g));
+	return expression_tree_mutator(n, groups_mutator, p);
+}
+
+/* `key IN (SELECT l.key FROM l WHERE <ON conditions of l>)`: r makes no group of a key l lacks */
+static Node *
+left_keys(Partials *p)
+{
+	OpExpr	   *tie = linitial_node(OpExpr, p->ties);
+	Var		   *lv = linitial_node(Var, tie->args)->varno == p->rti ? lsecond_node(Var, tie->args) : linitial_node(Var, tie->args);
+
+	return (Node *) sift_agg_key_sublink(p->q, rt_fetch(lv->varno, p->q->rtable), lv->varno, lv, into_sub(linitial(p->key_vars), p), tie, p->left_conds);
+}
+
+/* r grouped by its keys and its group keys: the keys, the group keys, then the partials; the join reads them by position */
 static void
 group_sub(Partials *p)
 {
@@ -500,6 +633,11 @@ group_sub(Partials *p)
 	List	   *jnames = list_copy_head(jrte->eref->colnames, list_length(jrte->joinleftcols));
 	int			resno = 0;
 
+	if (p->left_only)
+	{
+		s->jointree->quals = (Node *) make_ands_explicit(lappend(make_ands_implicit((Expr *) s->jointree->quals), left_keys(p)));
+		s->hasSubLinks = true;
+	}
 	foreach_node(Var, rv, p->key_vars)
 	{
 		SortGroupClause *g = makeNode(SortGroupClause);
@@ -513,6 +651,18 @@ group_sub(Partials *p)
 		g->tleSortGroupRef = assignSortGroupRef(te, tl);
 		s->groupClause = lappend(s->groupClause, g);
 		rv->varattno = resno;
+	}
+	foreach_ptr(Node, e, p->groups)
+	{
+		SortGroupClause *g = copyObject(list_nth_node(SortGroupClause, p->group_clauses, foreach_current_index(e)));
+		TargetEntry *te;
+
+		resno++;
+		te = makeTargetEntry((Expr *) into_sub(e, p), resno, psprintf("g%d", resno), false);
+
+		tl = lappend(tl, te);
+		g->tleSortGroupRef = assignSortGroupRef(te, tl);
+		s->groupClause = lappend(s->groupClause, g);
 	}
 	foreach_node(Aggref, a, p->parts)
 	{
@@ -557,6 +707,12 @@ sift_agg_left_join_partials(Query *q, bool apply)
 		return false;
 	if (apply)
 	{
+		List	  **group = sift_agg_group_exprs(q);
+
+		if (group != NULL)
+			*group = (List *) groups_mutator((Node *) *group, &p);
+		q->targetList = (List *) groups_mutator((Node *) q->targetList, &p);
+		q->havingQual = groups_mutator(q->havingQual, &p);
 		q->targetList = (List *) outer_mutator((Node *) q->targetList, &p);
 		q->havingQual = outer_mutator(q->havingQual, &p);
 		group_sub(&p);

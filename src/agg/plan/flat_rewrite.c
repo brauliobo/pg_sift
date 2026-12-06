@@ -91,6 +91,17 @@ sift_agg_ungroup_expr(Query *q, Node *n)
 	return n;
 }
 
+List	  **
+sift_agg_group_exprs(const Query *q)
+{
+#if PG_VERSION_NUM >= 180000
+	foreach_node(RangeTblEntry, rte, q->rtable)
+		if (rte->rtekind == RTE_GROUP)
+			return &rte->groupexprs;
+#endif
+	return NULL;
+}
+
 /* EXISTS of a sub-select the planner pulls up as a semi join: any other is a sub-plan run for each row in WHERE */
 static bool
 semi_subselect(const Query *q)

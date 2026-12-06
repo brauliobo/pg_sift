@@ -54,5 +54,7 @@ extern bool sift_agg_split_ties(const Query *s, List **eqs, List **rest);
 extern bool sift_agg_key_equality(Node *c, Var **in, Var **out);
 /* the expression with the columns of the grouping entry of 18 as the expressions they group by (in a sub-select of it too), as 17 parses it */
 extern Node *sift_agg_ungroup_expr(Query *q, Node *n);
+/* the expressions of the grouping entry of 18, NULL for none */
+extern List **sift_agg_group_exprs(const Query *q);
 
 #endif							/* SIFT_AGG_PLAN_FLAT_REWRITE_H */
