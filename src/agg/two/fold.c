@@ -169,6 +169,7 @@ flush(TwoFold *f)
 	sift_agg_group_update(f->group, bs, f->keyvec, f->argvec);
 	f->n = 0;
 	MemoryContextReset(f->bcx);
+	ResetExprContext(f->econtext);
 }
 
 void

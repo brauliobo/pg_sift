@@ -9,6 +9,8 @@
 #include <math.h>
 
 #include "access/nbtree.h"
+#include "catalog/pg_aggregate.h"
+#include "catalog/pg_namespace_d.h"
 #include "catalog/pg_proc.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
@@ -18,6 +20,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/planmain.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
@@ -27,6 +30,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/datum.h"
+#include "agg/gen/gen.h"
 #include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
 #include "agg/plan/int.h"
@@ -406,16 +410,63 @@ agg_input(const Aggref *a, SiftAggKind *kind)
 	return (Expr *) sift_agg_case_when((Node *) a->aggfilter, (Node *) arg);
 }
 
+/* Aggregates over numeric/integers whose exact PostgreSQL behavior (display scale, NaN, Infinity, moments) SAGG_GEN_PG runs */
+static bool
+numeric_gen_agg(const Aggref *a)
+{
+	const char *name = get_func_name(a->aggfnoid);
+
+	if (get_func_namespace(a->aggfnoid) != PG_CATALOG_NAMESPACE || name == NULL ||
+		a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL || a->aggvariadic ||
+		list_length(a->args) != 1 || IsA(linitial_node(TargetEntry, a->args)->expr, RowExpr))
+		return false;
+	if (strcmp(name, "stddev") == 0 || strcmp(name, "stddev_samp") == 0 || strcmp(name, "stddev_pop") == 0 ||
+		strcmp(name, "variance") == 0 || strcmp(name, "var_samp") == 0 || strcmp(name, "var_pop") == 0)
+		return true;
+	return a->aggdistinct != NIL && (strcmp(name, "min") == 0 || strcmp(name, "max") == 0);
+}
+
+static bool
+compile_gen_agg(TwoPlan *t, Aggref *a, SiftAggCall *g, Expr *arg)
+{
+	Aggref	   *ref;
+
+	if (a->aggsplit != AGGSPLIT_SIMPLE || (a->aggdistinct != NIL && list_length(a->aggdistinct) != 1))
+		return false;
+	g->kind = SAGG_GEN_PG;
+	ref = copyObject(a);
+	ref->aggfilter = NULL;
+	linitial_node(TargetEntry, ref->args)->expr =
+		(Expr *) makeVar(1, g->arg.attno, exprType((Node *) arg), exprTypmod((Node *) arg), exprCollation((Node *) arg), 0);
+	t->spec->genref = lappend(t->spec->genref, ref);
+	record_plan_function_dependency(t->root, a->aggfnoid);
+	t->spec->agg[t->spec->naggs++] = *g;
+	return true;
+}
+
 static bool
 compile_agg(TwoPlan *t, Aggref *a)
 {
 	Aggref		plain = *a;
 	SiftAggCall	g = {.restype = a->aggtype};
 	Expr	   *arg;
+	bool		gen = false;
 
 	plain.aggfilter = NULL;
-	if (a->agglevelsup != 0 || !sift_agg_agg_kind(&plain, &g.kind) || g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN ||
-		(g.kind != SAGG_COUNT_STAR && (list_length(a->args) != 1 || IsA(linitial_node(TargetEntry, a->args)->expr, RowExpr))))
+	if (a->agglevelsup != 0)
+		return false;
+	if (sift_agg_agg_kind(&plain, &g.kind))
+	{
+		if (g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN ||
+			(g.kind != SAGG_COUNT_STAR && (list_length(a->args) != 1 || IsA(linitial_node(TargetEntry, a->args)->expr, RowExpr))))
+			return false;
+	}
+	else if (numeric_gen_agg(&plain))
+	{
+		g.kind = SAGG_GEN_PG;
+		gen = true;
+	}
+	else
 		return false;
 	if ((arg = agg_input(a, &g.kind)) != NULL)
 	{
@@ -424,10 +475,22 @@ compile_agg(TwoPlan *t, Aggref *a)
 		if (!sift_two_cell_expr(t, (Node *) arg))
 			return false;
 		g.arg = input_col(t, arg);
-		if (!sift_agg_type_native(g.arg.typid) || !sift_agg_kind_takes(g.kind, g.arg.typid))
+		if (gen)
+		{
+			if (g.arg.typid != NUMERICOID && g.arg.typid != INT2OID && g.arg.typid != INT4OID && g.arg.typid != INT8OID)
+				return false;
+			return compile_gen_agg(t, a, &g, arg);
+		}
+		if (!sift_agg_kind_takes(g.kind, g.arg.typid) ||
+			!sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))
 			return false;
-		if (!sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))
-			return false;
+		if (!sift_agg_type_native(g.arg.typid))
+		{
+			if (g.arg.typid != NUMERICOID)
+				return false;
+			if (g.kind != SAGG_COUNT && g.kind != SAGG_COUNT_DISTINCT)
+				return compile_gen_agg(t, a, &g, arg);
+		}
 	}
 	t->spec->agg[t->spec->naggs++] = g;
 	return true;
@@ -624,7 +687,21 @@ fold_cost(const TwoPlan *t, List *having, double cells, double groups)
  * the Append and the grouping node above the arms. An arm gives the cells its scan estimates (add_arm), not the rows PostgreSQL guesses of its sub-select (100 a call of a function that
  * returns a set); the rows of the join to the spine scale with them
  */
-static void
+static bool
+two_gen_can_spill(const SiftAggSpec *spec)
+{
+	if (spec->nkeys == 0)
+		return false;
+	for (int s = 0; s < spec->nsets; s++)
+		if (spec->set_mask[s] == 0)
+			return false;
+	foreach_node(Aggref, a, spec->genref)
+		if (a->aggdistinct != NIL || a->aggorder != NIL || a->aggkind != AGGKIND_NORMAL)
+			return false;
+	return true;
+}
+
+static bool
 add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
 	CustomPath *cp = makeNode(CustomPath);
@@ -634,6 +711,9 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	const double normal = cheapest_total(output_rel, &groups);
 	List	   *arms = NIL;
 	const bool	sorted = t->sorted && t->sort != NIL;
+
+	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !sift_agg_gen_fits(t->spec, groups))
+		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
 
 	cp->path.parallel_safe = outer_parallel_safe(t, output_rel, having);
 	for (int i = 0; i < t->narms; i++)
@@ -671,6 +751,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
 	sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);
+	return true;
 }
 
 static pg_noinline void
@@ -679,12 +760,11 @@ compile_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	SiftAggSpec	spec = {0};
 
 	t->spec = &spec;
-	if (!compile_outer(t, output_rel, having))
+	if (!compile_outer(t, output_rel, having) || !add_two_path(t, output_rel, having))
 	{
 		sift_agg_arm_refused_by(TWO_ARM, AGG_REFUSE_AGGREGATE, t->why);
 		return;
 	}
-	add_two_path(t, output_rel, having);
 }
 
 void

@@ -265,7 +265,12 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	for (int k = 0; k < ist->nsources; k++)
 		if (ist->sources[k].ops == NULL || ist->sources[k].ops->jsonb == NULL || ist->sources[k].ops->jsonb->unnest_two_level == NULL)
 			return false;
-	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan) || !arm_star_open(ist))
+	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan))
+		return false;
+	for (int j = 0; j < plan.naggs; j++)
+		if (plan.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
+			return false;
+	if (!arm_star_open(ist))
 		return false;
 	outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));
 	*outer_spec = *st->spec;
@@ -276,6 +281,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			outer_aggs[j].kind = plan.agg[j].src == STWO_AGG_FACT_COUNT ? SAGG_COUNT_STAR : SAGG_COUNT;
 	outer_spec->agg = outer_aggs;
 	fold = sift_two_fold_new(outer_spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+	st->group = sift_two_fold_group(fold);
 	grans0 = ist->stats.grans_preagg;
 	for (int k = 0; k < ist->nsources; k++)
 	{
@@ -301,6 +307,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			{
 				sift_agg_group_free(igroup);
 				MemoryContextDelete(icx);
+				st->group = NULL;
 				sift_agg_group_free(sift_two_fold_group(fold));
 				MemoryContextReset(st->gcx);
 				arm_star_close(ist);
@@ -358,6 +365,7 @@ two_run(TwoState *st, EState *estate)
 	if (!two_run_preagg(st, estate, &fold))
 	{
 		fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+		st->group = sift_two_fold_group(fold);
 		fold_arms(st, fold);
 	}
 	st->group = sift_two_fold_finish(fold);
