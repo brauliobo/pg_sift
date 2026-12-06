@@ -30,6 +30,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/star/run.h"
 #include "agg/unnest/late.h"
+#include "agg/unnest/pairs.h"
 #include "agg/unnest/unnest.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
@@ -200,8 +201,8 @@ extern void sift_f1_unnest_heap_att(UnRun *u, AttrNumber att);
 /* a row the leaves cannot hold: the array of its heap row taken apart and its pairs; _loaded: of the row sift_f1_unnest_heap_load loaded */
 extern void sift_f1_unnest_emit_heap_row(UnRun *u, const SiftAggBatch *b, uint32 row);
 extern void sift_f1_unnest_emit_loaded_row(UnRun *u, uint32 row);
-/* The row whose function raised err (of an EXISTS: exists): one pair with no element (ev: the types of the columns of the element), which raises it as sift_un_late_fn_gate says */
-extern void sift_f1_unnest_emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData *err, bool exists);
+/* The row whose function raised err where at says: one pair with no element (ev: the types of the columns of the element), which raises it as sift_un_late_fn_gate says */
+extern void sift_f1_unnest_emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData *err, SiftUnFnAt at);
 /* the tests of the rows of the batch on the elements of each array (eb NULL: none, every row is decided from the heap), and the flags the statement reads */
 extern void sift_f1_unnest_decide_tests(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *const *eb);
 /* the rows of the batch with no lateral relation: the rows the tests keep are one pair each, those the leaves cannot hold are the heap's */

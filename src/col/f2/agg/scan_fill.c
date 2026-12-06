@@ -479,17 +479,25 @@ conds_raising(const AggScan *s, const AggRaises *r, const void *conds, int i)
 	return -1;
 }
 
-/* the first column whose cast raised in row i that a key of a dimension reads: PostgreSQL hashes it for the row before the join can drop it (-1: none) */
+/* the first column whose cast raised in row i that the bounds of the series read: computed for the row before the dimensions (-1: none) */
 static int
-key_raising(const AggScan *s, const AggRaises *r, int i)
+series_raising(const AggScan *s, const AggRaises *r, int i)
 {
 	const SiftAggExt *x = s->spec->ext;
+
+	return x->series.lo > 0 ? conds_raising(s, r, list_make2(list_nth(x->kexpr, x->series.lo - 1), list_nth(x->kexpr, x->series.hi - 1)), i) : -1;
+}
+
+/* the first column whose cast raised in row i that a key of dimension d reads: PostgreSQL hashes it for the pairs that reach the dimension (-1: none) */
+static int
+key_raising(const AggScan *s, const AggRaises *r, int d, int i)
+{
+	const SiftAggXDim *xd = &s->spec->ext->dim[d];
 	int			k = -1;
 
-	for (int d = 0; k < 0 && d < x->ndims; d++)
-		for (int j = 0; k < 0 && j < x->dim[d].nkeys; j++)
-			k = sift_agg_xdim_key_is_col(&x->dim[d], j) ? slot_raising(s, r, s->pipe->fslot[d][j], i) : -1;
-	return k >= 0 ? k : conds_raising(s, r, x->kexpr, i);
+	for (int j = 0; k < 0 && j < xd->nkeys; j++)
+		k = sift_agg_xdim_key_is_col(xd, j) ? slot_raising(s, r, s->pipe->fslot[d][j], i) : conds_raising(s, r, list_nth(s->spec->ext->kexpr, xd->kx[j] - 1), i);
+	return k;
 }
 
 /* the place, from 1, of the first of the conditions that reads in row i a value whose cast raised (0: none), and in *k the column it reads first */
@@ -502,12 +510,14 @@ first_raising(const AggScan *s, const AggRaises *r, List *conds, int i, int *k)
 	return 0;
 }
 
-/* the conditions of the join that read in row i a value whose cast raised (SiftAggPipeGate.first): PostgreSQL evaluates them on the pairs of the row, in order */
+/* the keys and conditions of the join that read in row i a value whose cast raised (SiftAggPipeGate.key_col, first): PostgreSQL evaluates them on the pairs of the row, in order */
 static void
 join_raising(const AggScan *s, const AggRaises *r, int i, SiftAggPipeGate *g)
 {
 	const SiftAggExt *x = s->spec->ext;
 
+	for (int d = 0; d < x->ndims; d++)
+		g->key_col[d] = key_raising(s, r, d, i) + 1;
 	for (int d = -1; d < x->ndims; d++)
 		g->first[d + 1] = first_raising(s, r, d < 0 ? x->resid : x->on[d], i, &g->first_col[d + 1]);
 }
@@ -563,8 +573,8 @@ derive_joined(AggScan *s, const AggRaises *r, int i)
 
 /*
  * The rows of a star join whose casts raise, in their order: the error of a batch qual's cast at once, as PostgreSQL tests the quals of the fact table before the join, and so the error of a value
- * a key of the join reads; another row whose error is a read of a row the quals keep goes alone through the pipe, and raises when a pair of it reaches a condition of the join that reads the value,
- * or the groups when they read it (a row the join drops raises nothing). The rows that reached the groups that way leave the batch; a row whose value only conditions of the join read stays,
+ * the bounds of a series read; another row whose error is a read of a row the quals keep goes alone through the pipe, and raises when a pair of it reaches a key or a condition of the join that
+ * reads the value, or the groups when they read it (a row the join drops raises nothing). The rows that reached the groups that way leave the batch; a row whose value only conditions of the join read stays,
  * with the NULL its read left, which those conditions never see
  */
 void
@@ -584,7 +594,7 @@ sift_f2_agg_pipe_raises(AggScan *s, const ColView *views, const uint64 *tid, con
 			lr.i = w * 64 + __builtin_ctzll(bits);
 			if ((r->where[w] >> (lr.i & 63)) & 1)
 				sift_f2_agg_raise_at(s, views, tid, r, off, lr.i);
-			if ((k = key_raising(s, r, lr.i)) >= 0)
+			if ((k = series_raising(s, r, lr.i)) >= 0)
 				raise_late_row(&lr, k);
 			join_raising(s, r, lr.i, &g);
 			g.groups_col = groups_raising(s, r, lr.i);

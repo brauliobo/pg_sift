@@ -265,10 +265,47 @@ seed_split(AggPlan *p, const SiftAggExistsSplit *sx)
 	return true;
 }
 
+/* the join a condition of the join no key says is tested at: 1 + the last dimension it reads (0: none), after them all when it reads the lateral relation (the element and its lookups) */
+static int
+cond_level(const SiftAggJoinShape *sh, const RestrictInfo *ri, Relids lateral)
+{
+	int			level = 0;
+
+	for (int d = 0; d < sh->nd; d++)
+		if (bms_overlap(ri->clause_relids, sh->dim[d].rels))
+			level = d + 1;
+	return bms_overlap(ri->clause_relids, lateral) ? sh->nd + 1 : level;
+}
+
+/*
+ * the conditions of the join no key says, in PostgreSQL's order: each at the join of the last dimension it reads, before the next is probed, and those that read the lateral relation
+ * after the function, which runs as late as it can; under the RIGHT or FULL join of a dimension the lateral relation is joined first, and they are all tested above both
+ */
+static bool
+seed_join_conditions(AggPlan *p, const SiftAggJoinShape *sh)
+{
+	Relids		lateral = sh->elem != NULL ? bms_add_member(bms_copy(sh->elem_nest), sh->elem->relid) : NULL;
+	bool		ok = true;
+
+	for (int d = 0; d < sh->nd; d++)
+		if (sift_star_preserves_dim(sh->dim[d].mode))
+			return seed_conditions(p, sh->resid, &p->xseed->resid);
+	for (int level = 0; ok && level <= sh->nd + 1; level++)
+	{
+		List	   *at = NIL;
+
+		foreach_node(RestrictInfo, ri, sh->resid)
+			if (cond_level(sh, ri, lateral) == level)
+				at = lappend(at, ri);
+		ok = seed_conditions(p, at, &p->xseed->resid);
+	}
+	return ok;
+}
+
 bool
 sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	if (!seed_conditions(p, sh->resid, &p->xseed->resid))
+	if (!seed_join_conditions(p, sh))
 		return false;
 	foreach_ptr(SiftAggExistsSplit, sx, sh->splits)
 		if (!seed_split(p, sx))

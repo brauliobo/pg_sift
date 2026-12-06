@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
@@ -10,6 +12,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/restrictinfo.h"
 
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
@@ -43,11 +46,14 @@ kept_in(Relids l, Relids rest)
 	return single_in(l, rest) || bms_equal(l, rest);
 }
 
-/* a dimension a RIGHT or FULL join keeps; closing: of the join of all the other relations, the last join of the statement */
+/*
+ * a dimension a RIGHT or FULL join keeps; closing: of the join of all the other relations, the last join of the statement. The pairs of an unnest go through the join as its fact side does:
+ * a lateral relation the statement joins above it (f RIGHT JOIN d .. CROSS JOIN LATERAL x) runs after the join, on its rows of no fact row too, and is no such side
+ */
 static bool
 preserved_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode, const SpecialJoinInfo *sj, bool closing)
 {
-	if (!sift_agg_join_add_dim(sh, rels, mode))
+	if ((sh->elem != NULL && !bms_is_member(sh->elem->relid, bms_union(sj->syn_lefthand, sj->syn_righthand))) || !sift_agg_join_add_dim(sh, rels, mode))
 		return false;
 	sh->dim[sh->nd - 1].closing = closing;
 	sh->dim[sh->nd - 1].ojrelid = sj->ojrelid;
@@ -630,4 +636,52 @@ sift_agg_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows)
 		if (!joined[i])
 			sh->dim[n++] = sh->dim[i];
 	sh->nd = n;
+}
+
+/* key k of the dimension reads the element of the lateral relation */
+static bool
+elem_key(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *d, int k)
+{
+	return bms_is_member(sh->elem->relid, pull_varnos(root, unconstify(Node *, d->probe[k])));
+}
+
+/* key k of the dimension as the condition of its pairs it is */
+static RestrictInfo *
+key_condition(PlannerInfo *root, SiftAggJoinDim *d, int k)
+{
+	Expr	   *e = make_opclause(d->kopno[k], BOOLOID, false, (Expr *) copyObject(d->probe[k]), (Expr *) copyObject(d->kexpr[k] != NULL ? d->kexpr[k] : (const Node *) d->key[k]),
+								  InvalidOid, d->kcoll[k]);
+
+	fix_opfuncids((Node *) e);
+	return make_simple_restrictinfo(root, e);
+}
+
+void
+sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh)
+{
+	for (int i = 0; sh->elem != NULL && !sh->semi && i < sh->nd; i++)
+	{
+		SiftAggJoinDim *d = &sh->dim[i];
+		int			n = 0;
+
+		for (int k = 0; k < d->nkeys; k++)
+			n += !elem_key(root, sh, d, k);
+		if (d->mode != SAGG_J_INNER_EQUI || n == 0 || n == d->nkeys)
+			continue;
+		n = 0;
+		for (int k = 0; k < d->nkeys; k++)
+		{
+			if (elem_key(root, sh, d, k))
+			{
+				sh->resid = lappend(sh->resid, key_condition(root, d, k));
+				continue;
+			}
+			d->probe[n] = d->probe[k];
+			d->kexpr[n] = d->kexpr[k];
+			d->kcoll[n] = d->kcoll[k];
+			d->kopno[n] = d->kopno[k];
+			d->key[n++] = d->key[k];
+		}
+		d->nkeys = n;
+	}
 }

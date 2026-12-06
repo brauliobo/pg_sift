@@ -71,6 +71,11 @@ extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Va
 /* the same with a key that an expression of the dimension computes */
 extern bool sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
+/*
+ * An inner dimension keyed on the element of the lateral relation and on other columns is keyed on those alone, its keys of the element conditions of the join: PostgreSQL may join it
+ * by them before the function runs, as late as it can, and test the element after
+ */
+extern void sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh);
 /* the dimensions in the order the pipe probes them: a join of inner relations, then the others in the order the statement joins them, each probing columns of the relations before it */
 extern bool sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh);
 /* the relations the fact table joins by inner joins alone, with the special joins among them, as one dimension: the join of them PostgreSQL made (rels: those of the statement) */

@@ -17,6 +17,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_operator_d.h"
@@ -661,6 +662,7 @@ shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 	sift_agg_join_chain_dims(root, sh, rows);
 	if (!join_clauses(root, base, sh) || !dims_fit(root, sh) || !sift_agg_exists_main_unique(root, sh))
 		return false;
+	sift_agg_join_elem_keys_late(root, sh);
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || semi_resid_ok(root, sh)) && sift_agg_join_elem_nest_ok(sh) &&
 		(sh->splits == NIL || sh->resid == NIL);
 }
@@ -834,6 +836,24 @@ resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 	return agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
 }
 
+/*
+ * a row Top-N leaves out the granules that hold no better row, and computes the keys and conditions of the join only for the rows it reads: PostgreSQL computes them for every row, and
+ * one that may raise refuses it
+ */
+static bool
+rows_join_quiet(AggPlan *p, const SiftAggJoinShape *sh)
+{
+	bool		raises = agg_node_may_raise((Node *) get_actual_clauses(sh->resid));
+
+	for (int d = 0; d < sh->nd; d++)
+	{
+		raises |= agg_node_may_raise((Node *) get_actual_clauses(sh->dim[d].on));
+		for (int k = 0; k < sh->dim[d].nkeys; k++)
+			raises |= agg_node_may_raise(unconstify(Node *, sh->dim[d].probe[k]));
+	}
+	return !raises || agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
+}
+
 static bool
 join_compile(AggPlan *p, const void *arg)
 {
@@ -841,7 +861,7 @@ join_compile(AggPlan *p, const void *arg)
 
 	p->sub_qual = js->sh->sub_qual;
 	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
-		(js->topk > 0 ? sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
+		(js->topk > 0 ? rows_join_quiet(p, js->sh) && sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
 		sift_agg_join_seed_resid(p, js->sh) && resid_order_ok(p, js->sh) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
 }
 

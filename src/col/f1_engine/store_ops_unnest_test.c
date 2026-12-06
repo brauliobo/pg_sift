@@ -140,14 +140,14 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 	return (SiftVec) {.data = cell,.valid = valid,.len = 1,.all_valid = false,.dense = true,.type = type == FLOAT8OID ? SVEC_F64 : SVEC_I64};
 }
 
-/* the tests of array s of the heap row that its elements decide (an EXISTS); *err: the error of a function the join's conditions alone read */
+/* the tests of array s of the heap row that its elements decide (an EXISTS); the error of its function in *err when held, else raised */
 static void
-heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err)
+heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err, bool held)
 {
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	SiftAggRecFn *rec = u->st[s].rec;
 	ErrorData **late = NULL;
-	const uint32 nel = sift_f1_unnest_heap_elems(u, s, ev, sift_agg_stream_joined(u->x, s) ? err : NULL);
+	const uint32 nel = sift_f1_unnest_heap_elems(u, s, ev, held ? err : NULL);
 
 	if (*err != NULL)
 		return;
@@ -170,8 +170,11 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 	}
 }
 
-/* the tests of the heap row the WHERE needs (where), or those of its FILTER clauses alone: a jsonpath is the call itself, an EXISTS the test of the elements of its array */
-static void
+/*
+ * the tests of the heap row the WHERE needs (where), or those of its FILTER clauses alone: a jsonpath is the call itself, an EXISTS the test of the elements of its array. The error of the
+ * function of an array the conditions of the join or the FILTER clauses alone read is *err, with true when the FILTER clauses alone read it
+ */
+static bool
 heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
 {
 	bool		elems[SIFT_AGG_XTESTS] = {0};
@@ -197,9 +200,16 @@ heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
 		}
 		elems[k] = streams[u->x->test[k].stream] = true;
 	}
-	for (int s = 0; *err == NULL && s < u->nst; s++)
+	for (int s = 0; s < u->nst; s++)
 		if (streams[s])
-			heap_stream_flags(u, s, elems, yes, err);
+		{
+			const bool	joined = sift_agg_stream_joined(u->x, s);
+
+			heap_stream_flags(u, s, elems, yes, err, !where || joined);
+			if (*err != NULL)
+				return !joined;
+		}
+	return false;
 }
 
 static bool
@@ -214,7 +224,8 @@ sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 	MemoryContext old = MemoryContextSwitchTo(u->bcx);
 	bool		yes[SIFT_AGG_XTESTS] = {0},
 				known[SIFT_AGG_XTESTS] = {0};
-	bool		kept = sift_f1_unnest_heap_load(u, tag);
+	bool		kept = sift_f1_unnest_heap_load(u, tag),
+				groups = false;
 	ErrorData  *err = NULL;
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
@@ -223,12 +234,12 @@ sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 	for (int k = 0; kept && k < u->ntests; k++)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	if (kept && err == NULL)
-		heap_flags(u, false, yes, known, &err);
+		groups = heap_flags(u, false, yes, known, &err);
 	if (kept && err != NULL)
 	{
 		for (int c = 0; c < u->nel; c++)
 			none[c].type = u->st[0].etype[c];
-		sift_f1_unnest_emit_late_row(u, none, row, err, true);
+		sift_f1_unnest_emit_late_row(u, none, row, err, groups ? SIFT_UN_FN_GROUPS : SIFT_UN_FN_EXISTS);
 		kept = false;
 	}
 	for (int k = 0; kept && k < u->ntests; k++)

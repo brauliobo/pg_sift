@@ -410,11 +410,11 @@ sift_f1_unnest_heap_elems(UnRun *u, int s, SiftVec *ev, ErrorData **err)
 }
 
 void
-sift_f1_unnest_emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData *err, bool exists)
+sift_f1_unnest_emit_late_row(UnRun *u, const SiftVec *ev, uint32 row, ErrorData *err, SiftUnFnAt at)
 {
 	const SiftUnDeriveIns di = derive_ins(u);
 	bool		on[SIFT_AGG_MAX_DERIVE];
-	const SiftAggPipeGate g = sift_un_late_fn_gate(u->pipe, &di, NULL, err, exists, on);
+	const SiftAggPipeGate g = sift_un_late_fn_gate(u->pipe, &di, NULL, err, at, on);
 
 	u->pidx[0] = row;
 	u->eidx[0] = SIFT_GATHER_NONE;
@@ -436,7 +436,7 @@ sift_f1_unnest_emit_loaded_row(UnRun *u, uint32 row)
 		ev[c].type = u->st[0].etype[c];
 	nel = sift_f1_unnest_heap_elems(u, 0, ev, sift_un_fn_late(u->x) ? &err : NULL);
 	if (err != NULL)
-		sift_f1_unnest_emit_late_row(u, ev, row, err, u->x->elem.semi);
+		sift_f1_unnest_emit_late_row(u, ev, row, err, u->x->elem.semi ? SIFT_UN_FN_EXISTS : SIFT_UN_FN_JOIN);
 	else
 	{
 		keep = sift_agg_late_keep(u->probe, u->eev, u->st[0].rec, u->econtext, u->bcx, ev, nel, &late);
