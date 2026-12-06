@@ -26,6 +26,7 @@ typedef struct SiftAggTopNSpec
 	SiftTournKey order[SIFT_TOURN_MAX_KEYS];
 	Oid			sortop[SIFT_TOURN_MAX_KEYS];
 	Oid			collation[SIFT_TOURN_MAX_KEYS];
+	Node	   *keyexpr[SIFT_TOURN_MAX_KEYS];	/* a key PostgreSQL computes from the row (a member of a jsonb document, or a cast of it), whose Vars are of rti; NULL: the column of key */
 	Node	   *limit;			/* of the query: an int8 Const or external Param; a NULL value is LIMIT ALL */
 	Node	   *offset;			/* NULL: none */
 	uint64		rows;			/* offset + limit, when a run found them small enough for the tournament */
@@ -86,6 +87,13 @@ extern int64 sift_agg_topn_bound(const Node *limit, const Node *offset);
 #define SIFT_AGG_PARAM_ROWS	100
 extern void sift_agg_topn_explain(ExplainState *es, const List *keys, int64 bound, bool prefix, bool ties);
 extern void sift_agg_topn_explain_fetches(ExplainState *es, uint64 n);
+
+/* The keys are columns whose int64 the tournament orders (an expression key, and a key of Format 1 sift_table, sort the rows instead) */
+extern bool sift_agg_topn_tournament_keys_ok(const SiftAggTopNSpec *spec);
+/* The leading key reads in the order of the parts, or in the reverse of it */
+extern bool sift_agg_topn_leading_key_ordered(const SiftAggTopNSpec *spec);
+/* The value of a count; false: it is NULL (LIMIT ALL, no offset). A parameter has the value of this execution */
+extern bool sift_agg_topn_count_value(const ParamListInfo params, const Node *n, int64 *out);
 
 extern List *sift_agg_topn_spec_pack(const SiftAggTopNSpec *s);
 extern SiftAggTopNSpec *sift_agg_topn_spec_unpack(const List *l);
