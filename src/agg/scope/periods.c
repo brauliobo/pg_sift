@@ -149,13 +149,13 @@ values_mutator(Node *n, ValuesRow *v)
 	return expression_tree_mutator(n, values_mutator, v);
 }
 
-/* Every expression in every row of the VALUES is a constant or a pure expression that cannot raise or have side effects */
+/* Every expression in every row of the VALUES is a constant */
 static bool
 values_all_safe(const RangeTblEntry *rte)
 {
 	foreach_ptr(List, row, rte->values_lists)
 		foreach_ptr(Node, expr, row)
-			if (!IsA(expr, Const) && (contain_volatile_functions(expr) || contain_subplans(expr) || agg_node_may_raise(expr)))
+			if (!IsA(expr, Const))
 				return false;
 	return true;
 }

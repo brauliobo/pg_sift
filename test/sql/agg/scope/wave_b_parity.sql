@@ -86,7 +86,48 @@ DO $$ BEGIN
 EXCEPTION WHEN division_by_zero THEN NULL;
 END $$;
 
--- #3: check_dim_rel refuses a raising filter on an empty scope key (returns 0 rows in PG without raising) and matches on non-empty keys
+-- #2c: VALUES with unreferenced InitPlan raising cardinality error
+DO $$ BEGIN
+	PERFORM p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+	JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-03-31', (SELECT id FROM dim_a)),
+		(2, DATE '2026-03-01', DATE '2026-03-31', 1)) p(n, s, e, u)
+	ON f.event_date BETWEEN p.s AND p.e WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.n;
+	RAISE EXCEPTION 'expected cardinality violation';
+EXCEPTION WHEN cardinality_violation THEN NULL;
+END $$;
+
+-- #2d: VALUES with unreferenced InitPlan volatile side effect (nextval)
+SELECT pg_temp.same($q$
+	SELECT p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+	JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-03-31', (SELECT nextval('wb_seq'))),
+		(2, DATE '2026-03-01', DATE '2026-03-31', (SELECT nextval('wb_seq')))) p(n, s, e, u)
+	ON f.event_date BETWEEN p.s AND p.e WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.n ORDER BY p.n
+$q$) AS values_initplan_volatile;
+SELECT nextval('wb_seq') = 10 AS values_initplan_volatile_advanced;
+
+-- #2e: VALUES with unreferenced STABLE raising builtin (current_setting)
+DO $$ BEGIN
+	PERFORM p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+	JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-03-31', current_setting('no.such.guc')),
+		(2, DATE '2026-03-01', DATE '2026-03-31', 'ok')) p(n, s, e, u)
+	ON f.event_date BETWEEN p.s AND p.e WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.n;
+	RAISE EXCEPTION 'expected undefined object';
+EXCEPTION WHEN undefined_object THEN NULL;
+END $$;
+
+-- #2f: VALUES with unreferenced STABLE side-effecting builtin (pg_current_xact_id)
+BEGIN;
+SELECT pg_current_xact_id_if_assigned() IS NULL AS values_xid_before;
+DO $$ BEGIN
+	PERFORM p.n, count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+	JOIN (VALUES (1, DATE '2025-03-01', DATE '2025-03-31', pg_current_xact_id()),
+		(2, DATE '2026-03-01', DATE '2026-03-31', pg_current_xact_id())) p(n, s, e, u)
+	ON f.event_date BETWEEN p.s AND p.e WHERE g.set_id = 2 AND g.deleted_at IS NULL GROUP BY p.n;
+END $$;
+SELECT pg_current_xact_id_if_assigned() IS NOT NULL AS values_xid_after;
+ROLLBACK;
+
+-- #3: check_dim_rel refuses a raising filter or InitPlan on an empty scope key (returns 0 rows in PG without raising) and matches on non-empty keys
 BEGIN;
 SET LOCAL enable_mergejoin = off;
 SELECT pg_temp.same($q$
@@ -94,6 +135,19 @@ SELECT pg_temp.same($q$
 	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label::int > 0
 	WHERE g.set_id = 999 AND g.deleted_at IS NULL
 $q$) AS dim_rel_empty_key;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_seqscan = off;
+SELECT pg_temp.same($q$
+	SELECT count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label = (SELECT label FROM dim_a)
+	WHERE g.set_id = 999 AND g.deleted_at IS NULL
+$q$) AS dim_rel_empty_initplan_card;
+SELECT pg_temp.same($q$
+	SELECT count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
+	JOIN dim_a l ON l.id = f.dim_a_id AND l.enabled IS TRUE AND l.label = 'l' || (SELECT nextval('wb_seq'))
+	WHERE g.set_id = 999 AND g.deleted_at IS NULL
+$q$) AS dim_rel_empty_initplan_seq;
+SELECT nextval('wb_seq') = 11 AS dim_rel_empty_initplan_seq_untouched;
 COMMIT;
 SELECT pg_temp.same($q$
 	SELECT count(*), sum(f.amount) FROM facts f JOIN members g ON g.entity_id = f.entity_id
