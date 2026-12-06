@@ -1,0 +1,37 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1_snap s2_upd s2_uk s2_pk s2_checkxmin s2_fk s1_check s1_commit s2_check
+step s1_snap: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM pk_other;
+count
+-----
+    0
+(1 row)
+
+step s2_upd: UPDATE pk_e SET id = 3 WHERE k = 20;
+step s2_uk: CREATE UNIQUE INDEX pk_e_uk ON pk_e (id);
+step s2_pk: ALTER TABLE pk_e ADD CONSTRAINT pk_e_pk PRIMARY KEY USING INDEX pk_e_uk;
+step s2_checkxmin: SELECT indcheckxmin FROM pg_index WHERE indexrelid = 'pk_e_pk'::regclass;
+indcheckxmin
+------------
+t           
+(1 row)
+
+step s2_fk: ALTER TABLE pk_at ADD CONSTRAINT pk_at_fk FOREIGN KEY (eid) REFERENCES pk_e (id);
+step s1_check: SELECT pk_e_stripped() AS stripped, (SELECT count(*) FROM pk_at a JOIN pk_e e ON e.id = a.eid) AS n;
+stripped|   n
+--------+----
+f       |2000
+(1 row)
+
+step s1_commit: COMMIT;
+step s2_check: BEGIN; SELECT count(*) FROM pk_other; SELECT pk_e_stripped() AS stripped, (SELECT count(*) FROM pk_at a JOIN pk_e e ON e.id = a.eid) AS n; COMMIT;
+count
+-----
+    0
+(1 row)
+
+stripped|   n
+--------+----
+t       |2000
+(1 row)
+

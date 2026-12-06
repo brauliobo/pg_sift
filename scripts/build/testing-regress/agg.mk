@@ -109,6 +109,7 @@ TESTING_REGRESS += agg/matrix_topn_const
 TESTING_REGRESS += agg/mem_prefetch_and_diag
 TESTING_REGRESS += agg/mem_spill
 TESTING_REGRESS += agg/memsafety_lifecycle
+TESTING_REGRESS += agg/neon_small_fixes
 TESTING_REGRESS += agg/null_zone
 TESTING_REGRESS += agg/nullable_filters
 TESTING_REGRESS += agg/numeric_nan

@@ -8,6 +8,7 @@
 #include "access/skey.h"
 #include "access/stratnum.h"
 #include "access/table.h"
+#include "access/transam.h"
 #include "catalog/indexing.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_class_d.h"
@@ -25,6 +26,7 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rls.h"
+#include "utils/snapmgr.h"
 #include "utils/syscache.h"
 
 #include "agg/agg.h"
@@ -252,6 +254,7 @@ pk_constraint_valid(Oid e_relid, AttrNumber e_att, Oid *pk_opfamily, Oid *pk_col
 			continue;
 		ix = (Form_pg_index) GETSTRUCT(ixtup);
 		if (ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive &&
+			(!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(ixtup->t_data), TransactionXmin)) &&
 			ix->indnkeyatts == 1 && ix->indkey.values[0] == e_att &&
 			heap_attisnull(ixtup, Anum_pg_index_indpred, NULL) &&
 			heap_attisnull(ixtup, Anum_pg_index_indexprs, NULL))

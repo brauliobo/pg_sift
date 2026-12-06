@@ -901,7 +901,28 @@ SELECT c.* FROM unnest(ARRAY['facts_le', 'facts_le1']) t, (VALUES
     FULL JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8 WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
  ('LEFT LATERAL, empty array, JOIN ON div-by-zero',
   $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
-    LEFT JOIN LATERAL jsonb_array_elements(f.items) x ON true WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$)) v(name, q),
+    LEFT JOIN LATERAL jsonb_array_elements(f.items) x ON true WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('EXISTS referencing main LEFT JOIN dim, empty array, ON div-by-zero',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = d.kind) AND (f.id < 10 OR f.id = 91001) GROUP BY 1$q$),
+ ('EXISTS referencing main LEFT JOIN dim, non-array scalar, ON div-by-zero',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91003)
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = d.kind) AND (f.id < 10 OR f.id = 91003) GROUP BY 1$q$),
+ ('EXISTS referencing main LEFT JOIN dim, empty array, ON cast raises',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = d.kind) AND (f.id < 10 OR f.id = 91001) GROUP BY 1$q$),
+ ('EXISTS unnest referencing main LEFT JOIN dim, empty array, ON div-by-zero',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
+    WHERE EXISTS (SELECT 1 FROM unnest(f.tags) u WHERE u::text = d.kind) AND (f.id < 10 OR f.id = 91001) GROUP BY 1$q$),
+ ('LATERAL + non-lateral INNER JOIN on elem, empty array, div-by-zero',
+  $q$SELECT d.kind, count(*) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    JOIN dims d ON d.kind = x ->> 'kind' AND (d.id < 0 OR d.score < 100 / (f.id - 91001))
+    WHERE f.id < 10 OR f.id = 91001 GROUP BY 1$q$),
+ ('LATERAL + non-lateral INNER JOIN on elem + chained LEFT JOIN, empty array, ON div-by-zero',
+  $q$SELECT d2.kind, count(*) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    JOIN dims_k d1 ON d1.kind = x ->> 'kind'
+    LEFT JOIN dims d2 ON d2.id = f.dim_id AND d2.kind <> d1.kind AND d2.score < 100 / (f.id - 91001)
+    WHERE f.id < 10 OR f.id = 91001 GROUP BY 1$q$)) v(name, q),
  check_query(t || ': ' || v.name, format(v.q, t)) c;
 
 SET client_min_messages = warning;

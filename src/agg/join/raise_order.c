@@ -124,7 +124,8 @@ drops_beside(const SiftAggJoinShape *sh, Relids reads)
 }
 
 /*
- * The relations of lateral and every dimension that must follow it: one whose keys or ON clause read lateral (or an earlier such dimension), or a RIGHT/FULL join with lateral under it.
+ * The relations of lateral and every dimension that must follow it: one whose keys or ON clause read lateral (or an earlier such dimension) when pinned after it by a SpecialJoinInfo or
+ * LATERAL (non-lateral inner joins commute freely with CROSS JOIN LATERAL), a RIGHT/FULL join with lateral under it, or dimensions inside an EXISTS subquery (d >= sh->nmain).
  */
 static Relids
 post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
@@ -132,6 +133,9 @@ post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
 	Relids		after = bms_add_member(bms_copy(sh->elem_nest), sh->elem->relid);
 	bool		changed = true;
 
+	if (sh->semi)
+		for (int d = sh->nmain; d < sh->nd; d++)
+			after = bms_add_members(after, sh->dim[d].rels);
 	while (changed)
 	{
 		changed = false;
@@ -141,10 +145,13 @@ post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
 			bool		dep = bms_overlap(jd->rels, after) ||
 							  (sift_star_preserves_dim(jd->mode) && bms_is_member(sh->elem->relid, jd->under));
 
-			for (int k = 0; !dep && k < jd->nkeys; k++)
-				dep = bms_overlap(pull_varnos(root, unconstify(Node *, jd->probe[k])), after);
-			foreach_node(RestrictInfo, ri, jd->on)
-				dep |= bms_overlap(ri->clause_relids, after);
+			if (!dep && (jd->lateral || (jd->mode != SAGG_J_INNER_EQUI && jd->mode != SAGG_J_RANGE_SMALL)))
+			{
+				for (int k = 0; !dep && k < jd->nkeys; k++)
+					dep = bms_overlap(pull_varnos(root, unconstify(Node *, jd->probe[k])), after);
+				foreach_node(RestrictInfo, ri, jd->on)
+					dep |= bms_overlap(ri->clause_relids, after);
+			}
 			if (dep && !bms_is_subset(jd->rels, after))
 			{
 				after = bms_add_members(after, jd->rels);
@@ -158,15 +165,15 @@ post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
 }
 
 /*
- * A CROSS JOIN LATERAL (not LEFT, not under a RIGHT/FULL join) drops fact rows whose array is empty, NULL, or filtered by element quals before probing dimensions or testing pre-lateral
- * conditions, whereas PostgreSQL's plan evaluates pre-lateral joins and conditions before the lateral function.
+ * A CROSS JOIN LATERAL (not LEFT, not under a RIGHT/FULL join) or a correlated EXISTS referencing main dimensions (sh->semi && sh->sub_qual == NULL) drops fact rows whose array is
+ * empty, NULL, or filtered by element quals before probing dimensions or testing pre-lateral conditions, whereas PostgreSQL evaluates pre-lateral/main joins and conditions first.
  */
 static bool
 lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	Relids		after;
 
-	if (sh->elem == NULL || sh->semi || sh->elem_left)
+	if (sh->elem == NULL || (sh->semi && sh->sub_qual != NULL) || sh->elem_left)
 		return false;
 	after = post_lateral_rels(root, sh);
 	foreach_node(RestrictInfo, ri, sh->resid)

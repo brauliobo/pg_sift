@@ -57,7 +57,7 @@ sift_store_table_col_exact(const SiftStoreSchema *t, AttrNumber attno)
 	if (!table_holds(t, attno))
 		return false;
 	d = &t->leaves->cols[t->att_first[attno]];
-	return !(d->flags & SIFT_COLD_LOSSY) && !sift_col_def_is_wide(d) && d->store != SIFT_COLS_STR && d->type != SIFT_COLT_VARLENA && d->type != SIFT_COLT_TIMETZ;
+	return !(d->flags & SIFT_COLD_LOSSY) && !sift_col_def_is_wide(d) && d->store != SIFT_COLS_STR && d->type != SIFT_COLT_VARLENA && d->type != SIFT_COLT_TIMETZ && d->type != SIFT_COLT_OTHER;
 }
 
 /* Of the time types a date or the column's own type: a timestamptz on a timestamp has no exact bound, and the others none past the range */

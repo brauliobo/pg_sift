@@ -892,7 +892,7 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 			SiftColValue *v = palloc(sizeof(SiftColValue));
 			int			strat = key->sk_strategy;
 			int64		bound;
-			int			x = xtime_bound(att->atttypid, argtype, key->sk_argument, &strat, &bound);
+			int			x = xtime_bound(getBaseType(att->atttypid), argtype, key->sk_argument, &strat, &bound);
 
 			if (x == 3)
 				return false;

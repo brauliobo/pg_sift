@@ -81,12 +81,12 @@ FROM (VALUES
 	('SELECT b.kind, count(f.id) AS matched, count(*) AS n, count(a.label) AS label FROM (facts f RIGHT JOIN dim_b b ON f.dim_b_id = b.id) LEFT JOIN dim_a a ON f.dim_a_id = a.id GROUP BY 1'),
 	('SELECT b.kind, count(f.id) AS matched, count(*) AS n, count(a.label) AS label FROM (facts f FULL JOIN dim_b b ON f.dim_b_id = b.id) LEFT JOIN dim_a a ON f.dim_a_id = a.id GROUP BY 1')) v(q)
 ORDER BY q;
-            lookups             | passes | same 
---------------------------------+--------+------
- Lookup Joins: a, b (preserved) | f      | t
- none                           | f      | t
- none                           | f      | t
- Lookup Joins: a, n (full)      | t      | t
+                lookups                | passes | same 
+---------------------------------------+--------+------
+ Lookup Joins: a, b (preserved)        | f      | t
+ none                                  | f      | t
+ Lookup Joins: a (left), b (preserved) | t      | t
+ Lookup Joins: a, n (full)             | t      | t
 (4 rows)
 
 RESET work_mem;

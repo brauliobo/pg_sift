@@ -1,0 +1,143 @@
+-- Regression tests for Neon small review fixes across F2 and F1 (sift_table and sift_col):
+-- 1. Correlated EXISTS referencing a main dimension (sh->semi && sh->sub_qual == NULL) beside raising ON/probe.
+-- 2. Non-lateral INNER JOIN commuting with CROSS JOIN LATERAL (post_lateral_rels).
+-- 3. DOMAIN columns on sift_table (pushed quals, GROUP BY, float8 domain bits, SeqScan pruning).
+-- 4. TABLESAMPLE on parent in invert_of (EXISTS / NOT EXISTS).
+-- 5. PK stripping (pk_strip) parity across F2 + F1 (indcheckxmin tested in isolation/agg/pk_strip_checkxmin).
+-- requires: build col
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+CREATE SCHEMA neon_fixes;
+SET search_path = neon_fixes, public;
+\ir test/common/sql/agg/base.sql
+
+CREATE FUNCTION check_q(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE sql AS $$
+  SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), left(outcome(q, true), 80)
+$$;
+
+-- Setup domains for Finding 3
+CREATE DOMAIN pos_i4 AS int4 CHECK (VALUE > 0);
+CREATE DOMAIN dom_i8 AS int8;
+CREATE DOMAIN dom_dt AS date;
+CREATE DOMAIN dom_f8 AS float8;
+CREATE DOMAIN dom_txt AS text;
+CREATE DOMAIN dom_num AS numeric(10, 2);
+
+-- Setup tables across all 4 flavors: F2 sift_table, F1 sift_table, F2 sift_col, F1 sift_col
+CREATE TABLE dim_e (id int PRIMARY KEY, kind text, score float8);
+INSERT INTO dim_e SELECT g, 'k' || (g % 3), g % 9 + 1 FROM generate_series(1, 20) g;
+CREATE TABLE dim_k (kind text PRIMARY KEY, name text);
+INSERT INTO dim_k VALUES ('x', 'X'), ('y', 'Y'), ('z', 'Z');
+
+CREATE TABLE fact_t2 (
+  id int PRIMARY KEY, dim_id int NOT NULL REFERENCES dim_e(id), i4 int4, di4 pos_i4, di8 dom_i8,
+  dd dom_dt, df8 dom_f8, dt dom_txt, dn dom_num, metrics jsonb, items jsonb, tags int[]
+) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO fact_t2
+SELECT i, 1 + i % 20, i % 11, 1 + i % 5, (1 + i % 6)::dom_i8,
+  (date '2026-01-01' + i % 5)::dom_dt, (CASE WHEN i % 2 = 0 THEN -2.5 ELSE 3.5 END)::dom_f8,
+  ('t' || i % 4)::dom_txt, ((1 + i % 4) * 1.25)::dom_num,
+  jsonb_build_object('x', i % 7),
+  CASE WHEN i % 10 = 0 THEN '[]'::jsonb ELSE '[{"kind":"x"}]'::jsonb END,
+  CASE WHEN i % 10 = 0 THEN '{}'::int[] ELSE ARRAY[1, 2] END
+FROM generate_series(1, 300) i;
+INSERT INTO fact_t2 VALUES
+  (91001, 5, 1, 1, 1, '2026-01-01', -2.5, 't1', 1.25, '{"x": "bad"}', '[]', '{}'),
+  (91002, 5, 1, 1, 1, '2026-01-01', 3.5, 't1', 1.25, '{"x": "bad"}', '[{"kind":"k0"}]', '{1}'),
+  (91003, 5, 1, 1, 1, '2026-01-01', 3.5, 't1', 1.25, '{"x": 1}', '7', '{}');
+
+SET sift.test_create_format1 = on;
+CREATE TABLE fact_t1 (LIKE fact_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+RESET sift.test_create_format1;
+INSERT INTO fact_t1 SELECT * FROM fact_t2;
+
+CREATE TABLE fact_c2 (LIKE fact_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO fact_c2 SELECT * FROM fact_t2;
+CREATE INDEX fact_c2_col ON fact_c2 USING sift_col (id, dim_id, i4, di4, di8, dd, df8, dt, dn, metrics, items, tags)
+  WITH (paths = 'metrics.* float8, items[]{kind text}');
+
+CREATE TABLE fact_c1 (LIKE fact_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO fact_c1 SELECT * FROM fact_t2;
+SET sift.test_create_format1 = on;
+CREATE INDEX fact_c1_col ON fact_c1 USING sift_col (id, dim_id, i4, di4, di8, dd, df8, dt, dn, metrics, items, tags)
+  WITH (paths = 'metrics.* float8, items[]{kind text}');
+RESET sift.test_create_format1;
+
+VACUUM (FREEZE, ANALYZE) dim_e, dim_k, fact_t2, fact_t1, fact_c2, fact_c1;
+
+-- Findings 1 & 2 across all 4 flavors
+SELECT c.* FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
+ ('F1 EXISTS main LEFT JOIN ON div-by-zero',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = d.kind) AND (f.id < 10 OR f.id = 91001) GROUP BY 1$q$),
+ ('F1 EXISTS main LEFT JOIN ON cast raises',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = d.kind) AND (f.id < 10 OR f.id = 91001) GROUP BY 1$q$),
+ ('F1 EXISTS main LEFT JOIN ON div-by-zero vs scalar 22023',
+  $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91003)
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = d.kind) AND (f.id < 10 OR f.id = 91003) GROUP BY 1$q$),
+ ('F2 LATERAL + non-lateral INNER JOIN on elem div-by-zero',
+  $q$SELECT d.kind, count(*) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    JOIN dim_e d ON d.kind = x ->> 'kind' AND (d.id < 0 OR d.score < 100 / (f.id - 91001))
+    WHERE f.id < 10 OR f.id = 91001 GROUP BY 1$q$),
+ ('F2 LATERAL + INNER JOIN + chained LEFT JOIN ON div-by-zero',
+  $q$SELECT d2.kind, count(*) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    JOIN dim_k d1 ON d1.kind = x ->> 'kind'
+    LEFT JOIN dim_e d2 ON d2.id = f.dim_id AND d2.kind <> d1.kind AND d2.score < 100 / (f.id - 91001)
+    WHERE f.id < 10 OR f.id = 91001 GROUP BY 1$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Finding 3: DOMAIN pushed quals on sift_table (F2 + F1) and sift_col (F2 + F1)
+SELECT c.* FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
+ ('F3 domain int4 >= 2 GROUP BY',
+  $q$SELECT di4, sum(i4) FROM %s WHERE di4 >= 2 GROUP BY di4$q$),
+ ('F3 domain int8 IN GROUP BY',
+  $q$SELECT di8, sum(i4) FROM %s WHERE di8 IN (2, 4) GROUP BY di8$q$),
+ ('F3 domain date >= GROUP BY',
+  $q$SELECT dd, sum(i4) FROM %s WHERE dd >= date '2026-01-03' GROUP BY dd$q$),
+ ('F3 domain float8 < -1.0 GROUP BY',
+  $q$SELECT df8, sum(i4) FROM %s WHERE df8 < -1.0 GROUP BY df8$q$),
+ ('F3 domain text = GROUP BY',
+  $q$SELECT dt, sum(i4) FROM %s WHERE dt = 't2' GROUP BY dt$q$),
+ ('F3 domain numeric >= GROUP BY',
+  $q$SELECT dn, sum(i4) FROM %s WHERE dn >= 2.00 GROUP BY dn$q$),
+ ('F3 domain float8 < -1.0 SeqScan count',
+  $q$SELECT count(*) FROM %s WHERE df8 < -1.0$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Finding 4: TABLESAMPLE on parent in invert_of across F2 + F1 (sift_table + sift_col)
+CREATE TABLE inv_child (id int PRIMARY KEY, pid int, v int) WITH (autovacuum_enabled = false);
+INSERT INTO inv_child SELECT i, 1 + (i % 150), i % 5 FROM generate_series(1, 600) i;
+CREATE INDEX inv_child_col ON inv_child USING sift_col (id, pid, v);
+ANALYZE inv_child;
+
+CREATE FUNCTION has_sample_and_distinct(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; has_dist bool := false;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+    IF l ~ 'count\(DISTINCT' THEN has_dist := true; END IF;
+  END LOOP;
+  RETURN has_dist;
+END $$;
+
+SELECT t, v.name,
+  has_sample_and_distinct(format(v.q, t)) AS inverted,
+  runq(format(v.q, t), true) = runq(format(v.q, t), false) AS same
+FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
+ ('NOT EXISTS SYSTEM(50) REPEATABLE(1)',
+  $q$SELECT count(*) FROM %s p TABLESAMPLE SYSTEM(50) REPEATABLE(1) WHERE NOT EXISTS (SELECT 1 FROM inv_child c WHERE c.pid = p.id)$q$),
+ ('EXISTS SYSTEM(50) REPEATABLE(1)',
+  $q$SELECT count(*) FROM %s p TABLESAMPLE SYSTEM(50) REPEATABLE(1) WHERE EXISTS (SELECT 1 FROM inv_child c WHERE c.pid = p.id)$q$),
+ ('NOT EXISTS BERNOULLI(50) REPEATABLE(1)',
+  $q$SELECT count(*) FROM %s p TABLESAMPLE BERNOULLI(50) REPEATABLE(1) WHERE NOT EXISTS (SELECT 1 FROM inv_child c WHERE c.pid = p.id)$q$)) v(name, q);
+
+-- Finding 5: pk_strip basic parity across all 4 flavors (indcheckxmin tested in isolation/agg/pk_strip_checkxmin)
+SELECT c.label, c.same FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t,
+  check_q(t || ': F5 pk_strip valid PK', format($q$SELECT count(*) FROM %s f JOIN dim_e d ON d.id = f.dim_id$q$, t)) c;
+
+SET client_min_messages = warning;
+DROP SCHEMA neon_fixes CASCADE;
+RESET ALL;

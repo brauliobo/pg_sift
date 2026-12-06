@@ -93,15 +93,19 @@ make_schema(Relation rel, const SiftF2Store *s)
 	for (int c = 0; c < s->ncols; c++)
 	{
 		Form_pg_attribute att = TupleDescAttr(desc, s->leaf_attno[c] - 1);
+		uint8		type;
 
 		if (sift_f2_leaf_is_path(s, c))
 		{
 			defs[c] = s->path_def[c];
 			continue;
 		}
+		type = s->hints[c] == SIFT_CHINT_NUM64 ? SIFT_COLT_NUMERIC : sift_col_type_of_oid(getBaseType(att->atttypid));
+		if (s->kinds[c] != SIFT_CELL_F8 && (type == SIFT_COLT_FLOAT4 || type == SIFT_COLT_FLOAT8))
+			type = SIFT_COLT_OTHER;
 		defs[c] = (SiftColDef) {
 			.id = (int16) c,.parent = -1,.kind = SIFT_COLK_SCALAR,.store = store_of(s->kinds[c], att),.attno = s->leaf_attno[c],
-			.type = s->hints[c] == SIFT_CHINT_NUM64 ? SIFT_COLT_NUMERIC : sift_col_type_of_oid(att->atttypid),.path = "",.scale = s->scales[c],
+			.type = type,.path = "",.scale = s->scales[c],
 			.flags = s->kinds[c] == SIFT_CELL_STR && !sift_f2_attr_lossless_str(s, att) ? SIFT_COLD_LOSSY : 0,.name = pstrdup(NameStr(att->attname)),
 		};
 	}

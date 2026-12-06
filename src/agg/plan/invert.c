@@ -62,7 +62,7 @@ count_of_table(const Query *q)
 		!IsA(linitial(q->jointree->fromlist), RangeTblRef) || q->jointree->quals == NULL)
 		return false;
 	rte = rt_fetch(1, q->rtable);
-	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !has_subclass(rte->relid);
+	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !has_subclass(rte->relid) && rte->tablesample == NULL;
 }
 
 /* the sub-select of one table tied to the parent by one equality of an integer key: the child's other conditions read it alone */
