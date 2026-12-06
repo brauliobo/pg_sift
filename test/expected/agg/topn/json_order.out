@@ -190,17 +190,22 @@ CREATE TABLE jo_repro_f2 (id int, grp int, dim_id int, doc jsonb);
 INSERT INTO jo_repro_f2 SELECT i, i % 10, 1 + i % 20, jsonb_build_object('a', i % 5, 'b', (i % 7) + 0.5) FROM generate_series(1, 5000) i;
 INSERT INTO jo_repro_f2 VALUES
 	(20001, 99, 999, '{"a": "bad_a", "b": "1e400"}'),
-	(20002, 100, 999, '{"a": 1, "b": "bad_unmatched"}');
+	(20002, 100, 999, '{"a": 1, "b": "bad_unmatched"}'),
+	(20003, 98, 999, '{"a": "1e400", "b": 1}');
 CREATE TABLE jo_repro_f1 (LIKE jo_repro_f2);
 INSERT INTO jo_repro_f1 SELECT * FROM jo_repro_f2;
 SET client_min_messages = warning;
 SET sift.test_create_format1 = off;
+CREATE TABLE jo_repro_tbl_f2 (LIKE jo_repro_f2) USING sift_table;
+INSERT INTO jo_repro_tbl_f2 SELECT * FROM jo_repro_f2;
 CREATE INDEX jo_repro_f2_col ON jo_repro_f2 USING sift_col (id, grp, dim_id, doc) WITH (paths = 'doc.a int8, doc.b float8');
 SET sift.test_create_format1 = on;
+CREATE TABLE jo_repro_tbl_f1 (LIKE jo_repro_f2) USING sift_table;
+INSERT INTO jo_repro_tbl_f1 SELECT * FROM jo_repro_f2;
 CREATE INDEX jo_repro_f1_col ON jo_repro_f1 USING sift_col (id, grp, dim_id, doc) WITH (paths = 'doc.a int8, doc.b float8');
 RESET sift.test_create_format1;
 RESET client_min_messages;
-VACUUM ANALYZE jo_dim, jo_repro_f2, jo_repro_f1;
+VACUUM ANALYZE jo_dim, jo_repro_f2, jo_repro_f1, jo_repro_tbl_f2, jo_repro_tbl_f1;
 SELECT tag, t, jo_check(replace(q, '@T', t)) AS verdict
 FROM (VALUES
 	('case_order',     $q$SELECT id FROM @T WHERE grp IN (1, 99) ORDER BY CASE WHEN grp = 1 THEN (doc->>'b')::float8 ELSE 0 END DESC, id DESC LIMIT 5$q$),
@@ -230,7 +235,26 @@ ORDER BY tag, t;
  or_where       | jo_repro_f2 | same 5
 (14 rows)
 
-DROP TABLE jo_c, jo_u, jo_t, jo_q, jo_dim, jo_repro_f2, jo_repro_f1;
+-- raising WindowFunc in the targetlist alongside a raising ORDER BY key must preserve PG SQLSTATE ordering on both sift_col and sift_table (F2 and F1)
+SELECT tag, t, jo_check(replace(q, '@T', t)) AS verdict
+FROM (VALUES
+	('win_json_a', $q$SELECT id, sum((doc->>'a')::int8) OVER () FROM @T WHERE grp IN (1, 98) ORDER BY (doc->>'a')::float8 LIMIT 5$q$),
+	('win_div_ln', $q$SELECT id, sum(1 / (id - 20001)) OVER () FROM @T WHERE grp IN (1, 99) ORDER BY ln(20001 - id) LIMIT 5$q$)) v(tag, q),
+	unnest(ARRAY['jo_repro_f2', 'jo_repro_f1', 'jo_repro_tbl_f2', 'jo_repro_tbl_f1']) t
+ORDER BY tag, t;
+    tag     |        t        |      verdict      
+------------+-----------------+-------------------
+ win_div_ln | jo_repro_f1     | same error 22012 
+ win_div_ln | jo_repro_f2     | same error 22012 
+ win_div_ln | jo_repro_tbl_f1 | same error 22012 
+ win_div_ln | jo_repro_tbl_f2 | same error 22012 
+ win_json_a | jo_repro_f1     | same error 22P02 
+ win_json_a | jo_repro_f2     | same error 22P02 
+ win_json_a | jo_repro_tbl_f1 | same error 22P02 
+ win_json_a | jo_repro_tbl_f2 | same error 22P02 
+(8 rows)
+
+DROP TABLE jo_c, jo_u, jo_t, jo_q, jo_dim, jo_repro_f2, jo_repro_f1, jo_repro_tbl_f2, jo_repro_tbl_f1;
 DROP FUNCTION jo_check(text), jo_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test, pg_sift;
