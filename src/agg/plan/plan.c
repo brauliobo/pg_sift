@@ -204,6 +204,7 @@ agg_kind_of(const AggPlan *p, const Aggref *unfiltered, SiftAggCall *g)
 bool
 sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 {
+	const SiftAggCompileSnap snap = sift_agg_compile_snap(p);
 	const Aggref *a = sift_agg_unnest_filter_as_case(p, agg);
 	SiftAggCall	g = {.restype = a->aggtype};
 	Aggref		unfiltered = *a;
@@ -215,13 +216,13 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 	if (a->aggfilter != NULL && !sift_agg_compile_filter(p, a->aggfilter, &g.fclause))
 	{
 		Aggref	   *folded = sift_agg_filter_fold((Aggref *) a);
-
+		sift_agg_compile_restore(p, &snap);
 		return folded != NULL && sift_agg_compile_agg_native(p, folded);
 	}
 	if (g.kind == SAGG_COUNT_DISTINCT && list_length(unfiltered.args) == 1 && IsA(((TargetEntry *) linitial(unfiltered.args))->expr, RowExpr))
 	{
 		if (!compile_distinct_row(p, (const RowExpr *) ((TargetEntry *) linitial(unfiltered.args))->expr, &g))
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 	}
 	else if (g.kind != SAGG_COUNT_STAR)
 	{
@@ -241,18 +242,18 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 			!(score || ((sift_agg_read_of(p, arg, !two, &g.arg) || sift_agg_read_numeric_path(p, arg, &g.arg) ||
 			  (derived_ok && (sift_agg_derived_col(p, arg, false, &g.arg) || sift_agg_pg_derived_col(p, arg, false, &g.arg)))) && sift_agg_kind_takes_col(&g, p->check_path_avg))) ||
 			(sift_agg_col_class(&g.arg) == SAGG_C_DATUM && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid))))
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 		if (sift_agg_class(g.arg.typid) == SAGG_C_NONE)
 			g.arg.scale = SIFT_AGG_SCALE_DATUM;
 		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_PG_EXPR && g.kind >= SAGG_STDDEV_POP && g.kind <= SAGG_VAR_SAMP)
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 		if (g.arg.derive > 0 && p->spec.derive[g.arg.derive - 1].kind == SVD_NUM_EXPR && g.kind != SAGG_SUM && g.kind != SAGG_AVG && g.kind != SAGG_COUNT)
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 		if (two && (!sift_agg_plan_column(p, ((TargetEntry *) lsecond(unfiltered.args))->expr, false, &g.arg2) || !sift_agg_arg_cmp_type(g.arg2.typid)))
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 		coll = exprCollation((Node *) ((TargetEntry *) linitial(unfiltered.args))->expr);
 		if (!string_agg && !sift_agg_col_order_ok(g.arg.typid, coll, g.kind == SAGG_MIN || g.kind == SAGG_MAX))
-			return false;
+			return sift_agg_compile_fail(p, &snap);
 	}
 	spec_room(p, false);
 	p->spec.agg[p->spec.naggs++] = g;
@@ -285,13 +286,9 @@ compile_agg_gen(AggPlan *p, Aggref *a)
 static bool
 compile_agg(AggPlan *p, Aggref *a)
 {
-	const int	nderive = p->spec.nderive;
-	const bool	derive_raises = p->derive_raises;
-	const int	njexpr = p->spec.ext != NULL ? list_length(p->spec.ext->jexpr) : 0;
-	const bool	jexpr_row = p->spec.ext != NULL && p->spec.ext->jexpr_row;
 	Aggref	   *cand[2] = {a, sift_vn_filter_to_case(a)};
 
-	for (int i = 0; i < 2 && cand[i] != NULL; i++, p->spec.nderive = nderive, p->derive_raises = derive_raises, sift_agg_star_joined_reset(p, njexpr, jexpr_row))
+	for (int i = 0; i < 2 && cand[i] != NULL; i++)
 		if (sift_agg_compile_agg_native(p, cand[i]))
 			return true;
 	return compile_agg_gen(p, a);
@@ -333,8 +330,9 @@ compile_grouping(AggPlan *p, GroupingFunc *gf)
 }
 
 static bool
-compile_aggs(AggPlan *p, Node *e)
+compile_aggs(AggPlan *p, Node *e, int order)
 {
+	p->jexpr_order = order;
 	foreach_ptr(Node, n, pull_var_clause(e, PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
 	{
 		if (!IsA(n, Aggref) && !IsA(n, GroupingFunc))
@@ -523,6 +521,7 @@ compile_keys(AggPlan *p, List *group_exprs)
 		*bit = -1;
 		if ((IsA(e, Const) && !((Const *) e)->constisnull && !sets) || affine_key(p, e))
 			continue;
+		p->jexpr_order = sift_agg_group_key_resno(p->root, foreach_current_index(out));
 		ok = sift_agg_placeholder_key(p, (Node *) e, (Node **) &e, &p->unmatched_null) &&
 			((IsA(e, Const) && sets) || (p->spec.nkeys < SIFT_AGG_MAX_KEYS && compile_key(p, e, k)));
 		p->unmatched_null = false;
@@ -640,31 +639,30 @@ outputs_as_written(const AggPlan *p)
 bool
 sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
-	List	   *exprs;
+	const int	tlen = list_length(p->root->parse->targetList);
+	List	   *exprs = sift_vn_rewrite_target(p->out->reltarget);
 	List	   *consts = NIL;
-	Node	   *having = extra != NULL ? extra->havingQual : NULL;
+	Node	   *having = sift_vn_rewrite_aggs(extra != NULL ? extra->havingQual : NULL);
 
 	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.ext = sift_agg_spec_ext(p),.jmembers = p->spec.jmembers};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
-	p->scan_tlist = NIL;
+	p->scan_tlist = p->gen_vars = p->text_quals = p->text_queries = NIL;
 	p->scan_lookup = NULL;
-	p->gen_vars = NIL;
 	p->text = NULL;
-	p->text_quals = p->text_queries = NIL;
-	p->why = AGG_REFUSE_NONE;
-	p->why_at = NULL;
-	exprs = sift_vn_rewrite_target(p->out->reltarget);
-	having = sift_vn_rewrite_aggs(having);
+	p->why = AGG_REFUSE_NONE; p->why_at = NULL;
+	p->jexpr_order = p->jexpr_last_order = 0;
+	p->jexpr_unordered = false;
 	p->cuts = sift_agg_slice_cuts((Node *) exprs, having);
-	return compile_keys(p, group_exprs) && compile_sets(p) && sift_agg_const_key_groupings(p, &consts) && compile_aggs(p, (Node *) consts) && compile_aggs(p, (Node *) exprs) && (having == NULL || compile_aggs(p, having)) && reads_only_scan_tlist(p, exprs, having);
+	return compile_keys(p, group_exprs) && compile_sets(p) && sift_agg_const_key_groupings(p, &consts) &&
+		compile_aggs(p, (Node *) consts, 0) && compile_aggs(p, (Node *) exprs, tlen + 1) && (having == NULL || compile_aggs(p, having, tlen + 2)) &&
+		reads_only_scan_tlist(p, exprs, having) && (!(p->spec.ext != NULL && p->spec.ext->jexpr_row && p->jexpr_unordered) || agg_refused_at(p, AGG_REFUSE_KEY, NULL));
 }
 
 static bool
 compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 {
-	p->why = AGG_REFUSE_NONE;
-	p->why_at = NULL;
+	p->why = AGG_REFUSE_NONE; p->why_at = NULL;
 	if (!sift_agg_index_complete(p))
 		return agg_refused_at(p, AGG_REFUSE_NO_SOURCE, NULL);
 	if (!sift_agg_compile_head(p, extra, group_exprs))

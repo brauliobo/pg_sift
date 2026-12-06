@@ -925,6 +925,40 @@ SELECT c.* FROM unnest(ARRAY['facts_le', 'facts_le1']) t, (VALUES
     WHERE f.id < 10 OR f.id = 91001 GROUP BY 1$q$)) v(name, q),
  check_query(t || ': ' || v.name, format(v.q, t)) c;
 
+-- Incomplete rollback of cross-table FILTER slots on retry, LEFT JOIN with cross-table ON and raising post-join jexprs, and GROUP BY order differing from SELECT targetlist order
+CREATE TABLE jr_dim (id int PRIMARY KEY, kind text, b int, s text);
+INSERT INTO jr_dim VALUES (1, 'k1', 5, 'x'), (2, 'k2', 3, 'bad'), (3, 'k1', 1, 'ok');
+CREATE TABLE jr_f (id int, dim_id int, a int, v int, s text) USING sift_table;
+CREATE TABLE jr_f_c (LIKE jr_f);
+SET sift.test_create_format1 = on;
+CREATE TABLE jr_f1 (LIKE jr_f) USING sift_table;
+CREATE TABLE jr_f_c1 (LIKE jr_f);
+RESET sift.test_create_format1;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['jr_f', 'jr_f_c', 'jr_f1', 'jr_f_c1'] LOOP
+    EXECUTE format($i$INSERT INTO %1$s VALUES (1, 1, 5, 1, '1'), (2, 2, 10, 10, '2'), (6, 3, 5, 5, '1'), (7, 3, 1, 1, '1');
+      INSERT INTO %1$s SELECT i, 3, 10, 10, '1' FROM generate_series(8, 500) i$i$, t);
+    IF t LIKE '%_c%' THEN
+      PERFORM set_config('sift.test_create_format1', (t = 'jr_f_c1')::text, true);
+      EXECUTE format('CREATE INDEX ON %s USING sift_col (id, dim_id, a, v, s)', t);
+      PERFORM set_config('sift.test_create_format1', 'off', true);
+    END IF;
+  END LOOP;
+END $$;
+VACUUM (FREEZE, ANALYZE) jr_dim, jr_f, jr_f_c, jr_f1, jr_f_c1;
+SELECT c.* FROM unnest(ARRAY['jr_f', 'jr_f_c', 'jr_f1', 'jr_f_c1']) t, (VALUES
+ ('FILTER with raising post-join arg rollback',
+  'SELECT d.kind, sum(1 + 0 / (f.a - d.b)) FILTER (WHERE f.a > d.b AND f.v > d.b) AS s1 FROM %s f JOIN jr_dim d ON f.dim_id = d.id WHERE f.id >= 6 GROUP BY d.kind'),
+ ('LEFT JOIN with cross-table ON and two raising jexprs',
+  'SELECT d.kind, sum(1 / (f.a - coalesce(d.b, 5))), sum((f.s || coalesce(d.s, ''3''))::int) FROM %s f LEFT JOIN jr_dim d ON f.dim_id = d.id AND f.v > d.b GROUP BY d.kind'),
+ ('GROUP BY 2, 1 with two raising jexprs',
+  'SELECT 1 / (f.a - d.b) AS x1, (f.s || d.s)::int AS x2, count(*) FROM %s f JOIN jr_dim d ON f.dim_id = d.id WHERE f.id <= 2 GROUP BY 2, 1'),
+ ('GROUP BY 1, 2 with two raising jexprs',
+  'SELECT 1 / (f.a - d.b) AS x1, (f.s || d.s)::int AS x2, count(*) FROM %s f JOIN jr_dim d ON f.dim_id = d.id WHERE f.id <= 2 GROUP BY 1, 2')) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

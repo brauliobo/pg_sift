@@ -701,6 +701,10 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 		return false;
 	if (gen_raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr))
 		return true;
+	for (int d = 0; d < sh->nd; d++)
+		if (sift_star_keeps_fact(x->dim[d].mode) && x->on[d] != NIL &&
+			x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr))
+			return true;
 	if (!pre_derive_raises(p))
 		return false;
 	if (!sift_agg_piped_keeps_fact(p) || sh->series != NULL || sh->resid != NIL || sh->splits != NIL)

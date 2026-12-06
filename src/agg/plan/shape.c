@@ -37,6 +37,19 @@ sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len)
 	return r->n++;
 }
 
+int
+sift_freg_count(const SiftFilterReg *r)
+{
+	return r != NULL ? r->n : 0;
+}
+
+void
+sift_freg_truncate(SiftFilterReg *r, int n)
+{
+	if (r != NULL && n >= 0 && n < r->n)
+		r->n = n;
+}
+
 /* ---- Grace join ---- */
 
 /* an entry of the hash table (a hash, a pointer, a length) and the header of the stored tuple, on top of its width */

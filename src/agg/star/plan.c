@@ -540,6 +540,12 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 		return false;
 	if ((je = sift_agg_pair_expr(p, (Node *) e)) == NULL)
 		return false;
+	if (raises)
+	{
+		if (p->jexpr_order <= 0 || p->jexpr_order < p->jexpr_last_order)
+			p->jexpr_unordered = true;
+		p->jexpr_last_order = p->jexpr_order;
+	}
 	x->jexpr_row |= raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr);
 	x->jexpr = lappend(x->jexpr, je);
 	*out = (SiftAggCol) {.typid = restype,.scale = sift_agg_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
@@ -547,13 +553,71 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	return true;
 }
 
-void
-sift_agg_star_joined_reset(AggPlan *p, int njexpr, bool jexpr_row)
+SiftAggCompileSnap
+sift_agg_compile_snap(const AggPlan *p)
 {
-	if (p->spec.ext == NULL)
-		return;
-	p->spec.ext->jexpr = list_truncate(p->spec.ext->jexpr, njexpr);
-	p->spec.ext->jexpr_row = jexpr_row;
+	const SiftAggExt *x = p->spec.ext != NULL ? p->spec.ext : p->xseed;
+	SiftAggCompileSnap s = {
+		.nderive = p->spec.nderive,
+		.derive_raises = p->derive_raises,
+		.nfcols = p->spec.nfcols,
+		.nfilters = p->spec.nfilters,
+		.nfreg = sift_freg_count(p->freg),
+		.npgexpr = list_length(p->spec.pgexpr),
+		.njmembers = list_length(p->spec.jmembers),
+		.jexpr_last_order = p->jexpr_last_order,
+		.jexpr_unordered = p->jexpr_unordered,
+	};
+
+	if (x != NULL)
+	{
+		s.njexpr = list_length(x->jexpr);
+		s.jexpr_row = x->jexpr_row;
+		s.nrcol = x->nrcol;
+		s.elem_ncols = x->elem.ncols;
+		for (int d = 0; d < x->ndims; d++)
+			s.npay[d] = x->dim[d].npay;
+	}
+	return s;
+}
+
+void
+sift_agg_compile_restore(AggPlan *p, const SiftAggCompileSnap *s)
+{
+	SiftAggExt *x = p->spec.ext != NULL ? p->spec.ext : p->xseed;
+
+	p->spec.nderive = s->nderive;
+	p->derive_raises = s->derive_raises;
+	p->spec.nfcols = s->nfcols;
+	p->spec.nfilters = s->nfilters;
+	p->spec.filter = list_truncate(p->spec.filter, s->nfilters);
+	sift_freg_truncate(p->freg, s->nfreg);
+	p->spec.pgexpr = list_truncate(p->spec.pgexpr, s->npgexpr);
+	p->spec.jmembers = list_truncate(p->spec.jmembers, s->njmembers);
+	p->jexpr_last_order = s->jexpr_last_order;
+	p->jexpr_unordered = s->jexpr_unordered;
+	if (x != NULL)
+	{
+		x->jexpr = list_truncate(x->jexpr, s->njexpr);
+		x->jexpr_row = s->jexpr_row;
+		x->nrcol = s->nrcol;
+		x->elem.ncols = s->elem_ncols;
+		for (int d = 0; d < x->ndims; d++)
+			x->dim[d].npay = s->npay[d];
+	}
+}
+
+int
+sift_agg_group_key_resno(const PlannerInfo *root, int idx)
+{
+	const SortGroupClause *sgc;
+	const TargetEntry *te;
+
+	if (idx >= list_length(root->processed_groupClause))
+		return 0;
+	sgc = list_nth(root->processed_groupClause, idx);
+	te = get_sortgroupref_tle(sgc->tleSortGroupRef, root->parse->targetList);
+	return te != NULL ? te->resno : 0;
 }
 
 /* the column of the index an inner join probes key column v of dimension xd with: equal to it on every row the join keeps, of the same type, and one whose equal values are the same value (an integer, a date, a timestamp), so the scan reads it in place of the dimension's */

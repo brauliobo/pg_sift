@@ -59,6 +59,8 @@ typedef struct SiftFilterReg SiftFilterReg;
 extern SiftFilterReg *sift_freg_create(MemoryContext cx);
 /* The number of the clause whose canonical bytes are given (the same bytes: the same number), -1 when it would be the 65th distinct clause */
 extern int	sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len);
+extern int	sift_freg_count(const SiftFilterReg *r);
+extern void sift_freg_truncate(SiftFilterReg *r, int n);
 
 /* ---- Grace join ---- */
 
