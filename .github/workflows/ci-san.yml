@@ -77,7 +77,8 @@ jobs:
     if: ${{ inputs.asan }}
     runs-on: ubuntu-24.04
     # the CI image (scripts/ci/image.sh) when ci.yml found it published, else the runner itself and apt below
-    container: ${{ inputs.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001"}}', inputs.image)) || '' }}
+    # mount a 7g /dev/shm (docker's default 64 MB exhausts parallel DSM segments under difftest-fuzz/txn)
+    container: ${{ inputs.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001 --tmpfs /dev/shm:rw,nosuid,nodev,exec,size=7g"}}', inputs.image)) || '' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
@@ -154,7 +155,8 @@ jobs:
     needs: asan-build
     if: ${{ !cancelled() && needs.asan-build.result == 'success' }}
     runs-on: ubuntu-24.04
-    container: ${{ inputs.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001"}}', inputs.image)) || '' }}
+    # mount a 7g /dev/shm (docker's default 64 MB exhausts parallel DSM segments under difftest-fuzz/txn)
+    container: ${{ inputs.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001 --tmpfs /dev/shm:rw,nosuid,nodev,exec,size=7g"}}', inputs.image)) || '' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
