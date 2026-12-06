@@ -24,6 +24,7 @@ struct SiftAggParNode
 	int			nsources;
 	struct SiftAggStarRun *star;	/* the lookup tables of the joins (NULL: none): read by the leader, mapped from the shared block by a worker */
 	bool		alone;			/* the leader runs the scan by itself (SiftAggParDsmHdr.alone) */
+	bool		force_alone;	/* the leader runs serially before launching work (e.g. unsafe float8 path avg bounds) */
 	uint64		lookup_rows;	/* the rows of the lookup tables the leader put in the shared block */
 	Snapshot	snap;
 	MemoryContext mcx;			/* of the query */

@@ -186,17 +186,6 @@ begin_par(SiftAggState *st, CustomScanState *node, EState *estate)
 }
 
 static void
-use_postgres(SiftAggState *st)
-{
-	CustomScanState *node = &st->css;
-	const CustomScan *plan = (const CustomScan *) node->ss.ps.plan;
-
-	if (node->custom_ps == NIL)
-		node->custom_ps = list_make1(ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags));
-	st->fallback = linitial(node->custom_ps);
-}
-
-static void
 agg_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	SiftAggState *st = (SiftAggState *) node;
@@ -237,7 +226,7 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		const SiftAggScanSrc *src = &st->sources[0];
 
 		if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) || !src->ops->jsonb->paths_exact(source_host(src), src->index == NULL, paths))
-			use_postgres(st);
+			exec_agg_use_postgres(st);
 	}
 	if (st->fallback != NULL)
 		return;
@@ -337,15 +326,6 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 
 static void bind_params(SiftAggState *st);
 
-static bool
-path_avgs_safe(const SiftAggState *st, Snapshot snap)
-{
-	for (int k = 0; k < st->nsources; k++)
-		if (!exec_agg_path_avg_safe(&st->sources[k], snap, st->path_avgs))
-			return false;
-	return true;
-}
-
 /* One pass for the arms of the cohort that this node leads: the groups of each are done when its node is asked */
 static void
 agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
@@ -367,7 +347,7 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		else if (owner != st && owner->path_avgs > 0)
 		{
 			bind_params(owner);
-			if (!path_avgs_safe(owner, estate->es_snapshot))
+			if (!exec_agg_path_avgs_ok(owner, estate->es_snapshot))
 				unsafe[nunsafe++] = owner;
 		}
 	}
@@ -375,7 +355,7 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	for (int i = 0; i < nunsafe; i++)
 	{
 		sift_agg_fuse_detach(&unsafe[i]->arm);
-		use_postgres(unsafe[i]);
+		exec_agg_use_postgres(unsafe[i]);
 		unsafe[i]->ran = true;
 	}
 	for (int i = 0; i < nalone; i++)
@@ -579,10 +559,10 @@ agg_run_scan(SiftAggState *st, EState *estate)
 
 	bind_params(st);
 	st->ran = true;
-	if (st->path_avgs && !path_avgs_safe(st, estate->es_snapshot))
+	if (st->path_avgs && !exec_agg_path_avgs_ok(st, estate->es_snapshot))
 	{
 		sift_agg_fuse_detach(&st->arm);
-		use_postgres(st);
+		exec_agg_use_postgres(st);
 		MemoryContextSwitchTo(old);
 		return;
 	}
@@ -682,7 +662,7 @@ agg_exec(CustomScanState *node)
 	SiftAggState *st = (SiftAggState *) node;
 	TupleTableSlot *slot;
 
-	if (st->path_avgs && !st->ran)
+	if (st->path_avgs && !st->ran && !agg_parallel(st))
 		agg_run(st, node->ss.ps.state);
 	slot = st->fallback != NULL ? ExecProcNode(st->fallback) : ExecScan(&node->ss, agg_next, agg_recheck);
 
@@ -783,6 +763,8 @@ agg_end(CustomScanState *node)
 	/* MEM[MEM-AGG-06]: agg_end teardown (the heap the groups of the query peaked at goes back to the system: sift_mem_release_os with the bytes of the groups context; was never trimmed) */
 	sift_mem_release_os(agg_run_end(st));
 	sift_agg_fuse_detach(&st->arm);
+	if (st->pg_fallback != NULL)
+		ExecEndNode(st->pg_fallback);
 	foreach_ptr(PlanState, child, node->custom_ps)
 		ExecEndNode(child);
 	for (int k = 0; k < st->nsources; k++)
@@ -801,7 +783,10 @@ agg_rescan(CustomScanState *node)
 	SiftAggState    *st = (SiftAggState *) node;
 
 	if (st->path_avgs)
+	{
 		st->fallback = NULL;
+		st->path_avgs_checked = false;
+	}
 	(void) agg_run_end(st);
 	st->rows = NULL;
 	st->gpu = (SiftAggGpu) {0};
@@ -811,6 +796,8 @@ agg_rescan(CustomScanState *node)
 	st->star_shared = 0;
 	if (st->star != NULL)
 		sift_agg_star_close(st->star);
+	if (st->pg_fallback != NULL)
+		sift_agg_rescan_child(&node->ss.ps, st->pg_fallback);
 	st->proj = (SiftProjResult) {0};
 	st->topk = NULL;
 	st->order = NULL;
@@ -933,6 +920,8 @@ agg_par_estimate(CustomScanState *node, ParallelContext *pcxt)
 	SiftAggState *st = (SiftAggState *) node;
 
 	bind_params(st);
+	if (st->path_avgs)
+		sift_agg_par_node_set_alone(st->par, !exec_agg_path_avgs_ok(st, node->ss.ps.state->es_snapshot));
 	return sift_agg_par_node_estimate(st->par, pcxt);
 }
 
@@ -948,6 +937,11 @@ agg_par_reinitialize(CustomScanState *node, ParallelContext *pcxt, void *coordin
 	SiftAggState *st = (SiftAggState *) node;
 
 	bind_params(st);
+	if (st->path_avgs)
+	{
+		st->path_avgs_checked = false;
+		sift_agg_par_node_set_alone(st->par, !exec_agg_path_avgs_ok(st, node->ss.ps.state->es_snapshot));
+	}
 	sift_agg_par_node_reinitialize(st->par, pcxt, coordinate);
 }
 

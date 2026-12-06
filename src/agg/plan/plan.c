@@ -722,7 +722,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 				groups = (p->spec.nkeys == 0 ? 1.0 : floor_groups > 0 ? floor_groups : sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, input_rows)) *
 		Max(p->spec.nsets, 1);
 	const char *lack = format_lacks(p);
-	const bool	postgres = sift_agg_spec_path_avgs(&p->spec) > 0 || sift_agg_numeric_paths(&p->spec) != NULL;
+	const Bitmapset *num_paths = sift_agg_numeric_paths(&p->spec);
+	const bool	postgres = sift_agg_spec_path_avgs(&p->spec) > 0 || num_paths != NULL;
 
 	if (lack != NULL)
 	{
@@ -766,7 +767,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	serial_total = sift_agg_forced(cp->path.total_cost);
 	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
-	p->spec.serial_because = postgres ? NULL : sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
+	p->spec.serial_because = num_paths != NULL ? NULL : sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
 											   outputs_as_written(p));
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.proj = p->spec.serial_because = NULL;

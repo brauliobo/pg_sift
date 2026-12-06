@@ -37,6 +37,7 @@
 #include "agg/source_rel.h"
 #include "agg/star/run.h"
 #include "agg/topn/rows.h"
+#include "agg/vexpr.h"
 #include "core/par/pool.h"
 #include "core/sift.h"
 
@@ -697,12 +698,13 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	cp->path.startup_cost = cp->path.total_cost = par_total(&pick, nworkers, in.force);
 	cp->path.rows = clamp_row_est(total_groups / participants(nworkers));
 	cp->methods = methods;
-	cp->custom_paths = child_paths;
+	cp->custom_paths = sift_agg_spec_path_avgs(&spec) > 0 ?
+		list_make1(sift_agg_postgres_path(root, rel, output_rel, output_rel->reltarget, having, groups)) : child_paths;
 	cp->custom_private = list_make3(sift_agg_spec_pack(&spec), scan_tlist, having);
 	gather = create_gather_path(root, output_rel, &cp->path, output_rel->reltarget, NULL, &total_groups);
 	gather->path.startup_cost = gather->path.total_cost = cp->path.total_cost;
 	add_path(output_rel, (Path *) gather);
-	if (spec.topk > 0 && spec.topk_count == NIL && root->sort_pathkeys != NIL)
+	if (spec.topk > 0 && spec.topk_count == NIL && root->sort_pathkeys != NIL && sift_agg_spec_path_avgs(&spec) == 0)
 	{
 		CustomPath *ordered = makeNode(CustomPath);
 		GatherMergePath *merge;

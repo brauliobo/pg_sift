@@ -112,3 +112,60 @@ EXECUTE path_avg(1);
 
 DEALLOCATE path_avg;
 DROP TABLE facts;
+
+-- Parallel Gather over shredded float8 path avg (table_set_option paths) and 22003/PG fallback
+CREATE TABLE facts_par (id int NOT NULL, grp int NOT NULL, metrics jsonb NOT NULL)
+    USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('facts_par', 'paths', 'metrics.v float8');
+INSERT INTO facts_par
+SELECT i, i % 4, jsonb_build_object('v', (i % 10)::float8)
+FROM generate_series(1, 512) i;
+VACUUM (ANALYZE) facts_par;
+
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET sift.test_agg_par_min_rows = 0;
+
+EXPLAIN (COSTS OFF)
+SELECT grp, avg((metrics->>'v')::float8) FROM facts_par GROUP BY grp ORDER BY grp;
+
+CREATE FUNCTION check_par_avg(q text, OUT parallel_sift bool, OUT workers_ok bool, OUT pg_src bool)
+    LANGUAGE plpgsql AS $$
+DECLARE j jsonb;
+BEGIN
+    EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF, FORMAT JSON) ' || q INTO j;
+    parallel_sift := coalesce(jsonb_path_query_first(j, '$.**."Custom Plan Provider"') #>> '{}', '') = 'Sift Aggregate'
+                     AND coalesce((jsonb_path_query_first(j, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")."Parallel Aware"') #>> '{}')::bool, false);
+    workers_ok := coalesce((jsonb_path_query_first(j, '$.**."Workers Launched"') #>> '{}')::int, 0) >= 1;
+    pg_src := coalesce(jsonb_path_query_first(j, '$.**."Aggregate Source"') #>> '{}', '') = 'PostgreSQL';
+END $$;
+
+SELECT (check_par_avg('SELECT grp, avg((metrics->>''v'')::float8) FROM facts_par GROUP BY grp')).*;
+SELECT (check_par_avg('SELECT grp, avg((metrics->>''v'')::float8) FROM facts_par GROUP BY grp ORDER BY 2 DESC LIMIT 2')).*;
+
+PREPARE par_path_avg(int) AS
+    SELECT count(*), avg((metrics->>'v')::float8) FROM facts_par WHERE grp = $1;
+SELECT (check_par_avg('EXECUTE par_path_avg(0)')).*;
+
+UPDATE facts_par SET metrics = '{"v":1e300}' WHERE id = 1;
+EXECUTE par_path_avg(1);
+EXECUTE par_path_avg(0);
+SELECT (check_par_avg('EXECUTE par_path_avg(0)')).*;
+
+DELETE FROM facts_par WHERE grp = 1 AND id <> 1;
+SELECT (check_par_avg('EXECUTE par_path_avg(1)')).*;
+SELECT (check_par_avg('SELECT grp, avg((metrics->>''v'')::float8) FROM facts_par GROUP BY grp ORDER BY 2 DESC LIMIT 2')).*;
+EXECUTE par_path_avg(1);
+
+DEALLOCATE par_path_avg;
+DROP FUNCTION check_par_avg(text);
+DROP TABLE facts_par;
+RESET sift.test_agg_par_min_rows;
+RESET min_parallel_table_scan_size;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+RESET max_parallel_workers_per_gather;
+RESET plan_cache_mode;
+RESET sift.agg_force;

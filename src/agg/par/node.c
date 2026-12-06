@@ -62,6 +62,13 @@ sift_agg_par_node_attached(const SiftAggParNode *pn)
 	return pn->hdr != NULL && !(pn->hdr->alone && !IsParallelWorker());
 }
 
+void
+sift_agg_par_node_set_alone(SiftAggParNode *pn, bool alone)
+{
+	pn->force_alone = alone;
+	pn->alone = alone;
+}
+
 /* The keys of the source go back to its own: a rescan frees those the lookup tables of the run before it added */
 static void
 keys_reset(SiftAggParNode *pn, int k)
@@ -300,7 +307,7 @@ Size
 sift_agg_par_node_estimate(SiftAggParNode *pn, ParallelContext *pcxt)
 {
 	MemoryContext old = MemoryContextSwitchTo(pn->mcx);
-	const Size lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
+	const Size lookup_bytes = pn->star != NULL && !pn->force_alone ? lookup_read(pn) : 0;
 
 	list_units(pn);
 	MemoryContextSwitchTo(old);
@@ -342,9 +349,11 @@ sift_agg_par_node_initialize(SiftAggParNode *pn, ParallelContext *pcxt, void *ch
 
 	pfree(granules);
 	(void) units_share(pn, h);
+	pn->hdr = h;
 	if (pn->star != NULL)
 		lookup_share(pn, pcxt, h, h->lookup_bytes);
-	pn->hdr = h;
+	else if (pn->alone)
+		set_alone(pn, pcxt, h, true);
 	pn->have_total = false;
 	pn->total = (SiftAggParWorkerStats) {0};
 }
@@ -364,6 +373,12 @@ sift_agg_par_node_reinitialize(SiftAggParNode *pn, ParallelContext *pcxt, void *
 	pn->have_total = false;
 	pn->total = (SiftAggParWorkerStats) {0};
 	pn->hdr = sift_agg_par_dsm_block(chunk);
+	if (pn->force_alone)
+	{
+		set_alone(pn, pcxt, pn->hdr, true);
+		return;
+	}
+	pn->alone = false;
 	old = MemoryContextSwitchTo(pn->mcx);
 	lookup_bytes = pn->star != NULL ? lookup_read(pn) : 0;
 	list_units(pn);
@@ -388,7 +403,7 @@ sift_agg_par_node_worker(SiftAggParNode *pn, void *chunk)
 	SiftAggParDsmHdr *h = sift_agg_par_dsm_block(chunk);
 
 	SIFT_INVARIANT(h->magic == SIFT_AGG_PAR_DSM_MAGIC, "the leader initialized the shared block of the parallel aggregate");
-	if (h->strategy != SAGG_P_ROWS)
+	if (!h->alone && h->strategy != SAGG_P_ROWS)
 		sift_par_worker_attach_custom(sift_agg_par_coord(h), dsm_find_mapping(h->seg_handle));
 	pn->hdr = h;
 	if (pn->star != NULL && !h->alone)

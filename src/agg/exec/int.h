@@ -25,8 +25,11 @@ typedef struct SiftAggState
 	SiftAggSpec *spec;
 	ExprState  *skip;			/* the OFFSET of a row Top-N (spec->skip), evaluated at each run */
 	PlanState *fallback;
+	PlanState *pg_fallback;
 	int			eflags;
 	int			path_avgs;
+	bool		path_avgs_checked;
+	bool		path_avgs_unsafe;
 	int			nsources;
 	SiftAggScanSrc *sources;		/* the index of the plan, or the index of each live partition of a partitioned table */
 	MemoryContext gcx;
@@ -61,7 +64,8 @@ extern void exec_text_end(SiftAggText *text);
 extern void exec_star_finish(SiftAggState *st);
 /* The scan of the node's sources into its groups */
 extern void exec_agg_scan(SiftAggState *st, Snapshot snap);
-extern bool exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs);
+extern bool exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap);
+extern void exec_agg_use_postgres(SiftAggState *st);
 /* The groups of the next partition once those of the last were given (SiftAggSpec.part_finish); false after the last */
 extern bool exec_next_part(SiftAggState *st);
 

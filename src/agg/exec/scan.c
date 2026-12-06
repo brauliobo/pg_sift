@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "catalog/pg_type_d.h"
+#include "executor/executor.h"
 
 #include "agg/exec/int.h"
 #include "agg/open_scan.h"
@@ -124,6 +125,7 @@ filtered_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 	probe->agg = aggs;
 	probe->naggs = n;
 	probe->nkeys = probe->nbins = probe->nsets = probe->ntopk = probe->nord = probe->topk = probe->lock_k = 0;
+	probe->par_strategy = probe->par_workers = 0;
 	probe->constant_groups = probe->affine = false;
 	probe->nfuncs = 0;
 	probe->genref = NIL;
@@ -145,8 +147,8 @@ filtered_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 	return safe;
 }
 
-bool
-exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
+static bool
+path_avg_source_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 {
 	const bool	is_table = src->index == NULL;
 	const SiftAggSpec *spec = src->spec;
@@ -159,6 +161,39 @@ exec_agg_path_avg_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 	bounded = src->ops->jsonb->float8_paths_bounded(is_table ? src->heap : src->index, is_table, paths, 0x1p400);
 	bms_free(paths);
 	return bounded || filtered_path_avg_safe(src, snap, path_avgs);
+}
+
+bool
+exec_agg_path_avgs_ok(SiftAggState *st, Snapshot snap)
+{
+	if (!st->path_avgs_checked)
+	{
+		bool		safe = true;
+
+		for (int k = 0; safe && k < st->nsources; k++)
+			safe = path_avg_source_safe(&st->sources[k], snap, st->path_avgs);
+		st->path_avgs_unsafe = !safe;
+		st->path_avgs_checked = true;
+	}
+	return !st->path_avgs_unsafe;
+}
+
+void
+exec_agg_use_postgres(SiftAggState *st)
+{
+	CustomScanState *node = &st->css;
+	const CustomScan *plan = (const CustomScan *) node->ss.ps.plan;
+
+	if (st->par != NULL)
+	{
+		if (st->pg_fallback == NULL)
+			st->pg_fallback = ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags);
+		st->fallback = st->pg_fallback;
+		return;
+	}
+	if (node->custom_ps == NIL)
+		node->custom_ps = list_make1(ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags));
+	st->fallback = linitial(node->custom_ps);
 }
 
 /* The scans of the fact table of a join or an unnest: once for each pass of the dimensions of a star join (one when they all fit work_mem), each pass reading every source */
