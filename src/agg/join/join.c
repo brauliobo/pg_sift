@@ -30,6 +30,8 @@
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/budget.h"
+#include "agg/cscan.h"
 #include "core/catalog.h"
 #include "agg/distinct/pg.h"
 #include "agg/join/grace.h"
@@ -277,7 +279,7 @@ const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_pla
 void
 sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {
-	SiftJoinShape shape = {.type = shape_type(jointype),.hash_mem_bytes = get_hash_memory_limit()};
+	SiftJoinShape shape = {.type = shape_type(jointype),.hash_mem_bytes = sift_hash_budget()};
 	List	   *okeys = NIL,
 			   *ikeys = NIL;
 	const Path *op = outerrel->cheapest_total_path;
@@ -517,7 +519,7 @@ join_start(AggJoin *st, EState *estate)
 
 	st->cx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg join");
 	sift_dkey_init(&st->kb, st->cx);
-	st->gj = sift_gjoin_create(st->cx, st->type, get_hash_memory_limit(), st->est_build_bytes);
+	st->gj = sift_gjoin_create(st->cx, st->type, sift_hash_budget(), st->est_build_bytes);
 	for (slot = ExecProcNode(st->ips); !TupIsNull(slot); slot = ExecProcNode(st->ips))
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -615,10 +617,8 @@ join_end(CustomScanState *node)
 static void
 join_rescan(CustomScanState *node)
 {
-	AggJoin	   *st = (AggJoin *) node;
-
-	sift_agg_rescan_propagate(node);
-	join_reset(st);
+	join_reset((AggJoin *) node);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -649,14 +649,6 @@ static const CustomExecMethods join_exec_methods = {
 	.ExplainCustomScan = join_explain,
 };
 
-static Node *
-join_create_state(CustomScan *cscan)
-{
-	AggJoin	   *st = (AggJoin *) newNode(sizeof(AggJoin), T_CustomScanState);
-
-	st->css.methods = &join_exec_methods;
-	st->css.slotOps = &TTSOpsVirtual;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(join_create_state, AggJoin, join_exec_methods, &TTSOpsVirtual)
 
 const CustomScanMethods sift_agg_join_plan_methods = {"Sift Hash Join", join_create_state};

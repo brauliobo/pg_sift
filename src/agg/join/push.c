@@ -48,6 +48,8 @@
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/source_rel.h"
+#include "agg/budget.h"
+#include "agg/cscan.h"
 #include "agg/unique_key.h"
 #include "agg/vexpr.h"
 #include "col/am.h"
@@ -67,7 +69,7 @@
 static double
 push_rows_max(void)
 {
-	const uint64 lim = get_hash_memory_limit() / (4 * sizeof(int64));
+	const uint64 lim = sift_hash_budget() / (4 * sizeof(int64));
 
 	return (double) Max(lim, UINT64CONST(1024));
 }
@@ -567,7 +569,7 @@ datum_of(Oid typid, int64 v)
 	return typid == INT2OID ? Int16GetDatum((int16) v) : typid == INT4OID || typid == DATEOID ? Int32GetDatum((int32) v) : Int64GetDatum(v);
 }
 
-/* The sorted distinct values of the join column of the small side (n of them, in cx) whatever the plan estimated: the values held are bounded by work_mem */
+/* The sorted distinct values of the join column of the small side (n of them, in cx) whatever the plan estimated: the values held are bounded by hash memory (work_mem * hash_mem_multiplier) */
 static int64 *
 small_side(PushState *st, MemoryContext cx, int *n)
 {
@@ -583,6 +585,7 @@ small_side(PushState *st, MemoryContext cx, int *n)
 		bool		isnull;
 		Datum		x;
 
+		CHECK_FOR_INTERRUPTS();
 		if (TupIsNull(slot))
 			break;
 		x = slot_getattr(slot, st->resno, &isnull);
@@ -591,7 +594,7 @@ small_side(PushState *st, MemoryContext cx, int *n)
 		if ((Size) (*n + 1) * sizeof(int64) > cap)
 		{
 			cap = sift_alloc_grow(cap, (Size) (*n + 1) * sizeof(int64), "the join keys of the small side of a push");
-			sift_budget_check(cap, work_mem, "the join keys of the small side of a push", "work_mem", NULL);
+			sift_hash_budget_check(cap, "the join keys of the small side of a push", NULL);
 			v = repalloc(v, cap);
 		}
 		v[(*n)++] = value_of(st->elemtype, x);
@@ -678,6 +681,8 @@ push_scan_hash(PushState *st, EState *estate, MemoryContext cx, const int64 *v, 
 		Datum		d;
 		uint32		h;
 
+		CHECK_FOR_INTERRUPTS();
+
 		if (ftype == INT2OID && (v[i] < PG_INT16_MIN || v[i] > PG_INT16_MAX))
 			continue;
 		if ((ftype == INT4OID || ftype == DATEOID) && (v[i] < PG_INT32_MIN || v[i] > PG_INT32_MAX))
@@ -722,7 +727,7 @@ push_run(PushState *st, EState *estate)
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
 	MemoryContext chunk_cx;
-	const int	chunk = (int) Min((uint64) 65536, Max((uint64) work_mem * 1024 / (4 * sizeof(Datum)), UINT64CONST(1024)));
+	const int	chunk = (int) Min((uint64) 65536, Max(sift_work_budget() / (4 * sizeof(Datum)), UINT64CONST(1024)));
 	SiftMemTracker mt;
 	int64	   *v;
 	int			n;
@@ -742,6 +747,7 @@ push_run(PushState *st, EState *estate)
 	else
 		for (int from = 0; from < n; from += chunk)
 		{
+			CHECK_FOR_INTERRUPTS();
 			MemoryContextReset(chunk_cx);
 			push_scan(st, estate, chunk_cx, values_array(st, v + from, Min(chunk, n - from)));
 		}
@@ -828,7 +834,7 @@ push_rescan(CustomScanState *node)
 	st->ran = false;
 	st->nvalues = 0;
 	st->stats = (SiftAggScanStats) {0};
-	sift_agg_rescan_propagate(node);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -873,13 +879,6 @@ static const CustomExecMethods push_exec_methods = {
 	.ExplainCustomScan = push_explain,
 };
 
-static Node *
-push_create_state(CustomScan *cscan)
-{
-	PushState  *st = (PushState *) newNode(sizeof(PushState), T_CustomScanState);
-
-	st->css.methods = &push_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(push_create_state, PushState, push_exec_methods, NULL)
 
 const CustomScanMethods sift_agg_push_plan_methods = {"Sift Join Key Aggregate", push_create_state};

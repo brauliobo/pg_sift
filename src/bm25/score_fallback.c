@@ -26,6 +26,7 @@
 #include "utils/lsyscache.h"
 #include "utils/tuplestore.h"
 
+#include "agg/cscan.h"
 #include "bm25/analyze/analyze.h"
 #include "bm25/cscan/int.h"
 #include "bm25/kernels/kernels.h"
@@ -537,7 +538,7 @@ static void
 fb_rescan(CustomScanState *node)
 {
 	release((FbState *) node);
-	ExecScanReScan(&node->ss);
+	sift_cscan_rescan(node);
 }
 
 static const CustomExecMethods fb_exec_methods = {
@@ -548,15 +549,7 @@ static const CustomExecMethods fb_exec_methods = {
 	.ReScanCustomScan = fb_rescan,
 };
 
-static Node *
-fb_create_state(CustomScan *cscan)
-{
-	FbState    *fb = (FbState *) newNode(sizeof(FbState), T_CustomScanState);
-
-	fb->ss.css.methods = &fb_exec_methods;
-	fb->ss.css.flags = cscan->flags;
-	return (Node *) fb;
-}
+SIFT_CSCAN_CREATE_STATE(fb_create_state, FbState, fb_exec_methods, NULL)
 
 /* `doc @@> query`, in the forms the matches take; *index is sift.match_idx's index, else InvalidOid */
 static bool

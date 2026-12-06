@@ -31,6 +31,7 @@
 #include "utils/timestamp.h"
 
 #include "agg/agg.h"
+#include "agg/cscan.h"
 #include "agg/scan_src.h"
 #include "col/f2/agg/scan.h"
 #include "col/f2/agg/scope/int.h"
@@ -898,7 +899,7 @@ static void
 scope_rescan(CustomScanState *node)
 {
 	scope_reset((ScopeState *) node);
-	sift_agg_rescan_propagate(node);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -933,13 +934,6 @@ static const CustomExecMethods scope_exec_methods = {
 	.ExplainCustomScan = scope_explain,
 };
 
-static Node *
-scope_create_state(CustomScan *cscan)
-{
-	ScopeState *st = (ScopeState *) newNode(sizeof(ScopeState), T_CustomScanState);
-
-	st->css.methods = &scope_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(scope_create_state, ScopeState, scope_exec_methods, NULL)
 
 const CustomScanMethods sift_agg_scope_plan_methods = {"Sift Scope Summary", scope_create_state};

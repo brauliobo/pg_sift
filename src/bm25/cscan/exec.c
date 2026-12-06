@@ -19,7 +19,7 @@
 #include "utils/ruleutils.h"
 #include "utils/sortsupport.h"
 
-#include "agg/rescan.h"
+#include "agg/cscan.h"
 #include "bm25/eval/eval.h"
 #include "bm25/planner/planner.h"
 #include "bm25/semi_cache.h"
@@ -374,8 +374,7 @@ sift_rescan(CustomScanState *node)
 	close_scan(ss);
 	if (ss->group_floor)
 		*ss->group_floor = -INFINITY;
-	sift_agg_rescan_propagate(node);
-	ExecScanReScan(&node->ss);
+	sift_cscan_rescan(node);
 }
 
 /* The order a ranked scan hands up its rows in: its leading sort keys, if any, then the score */
@@ -596,9 +595,5 @@ static const CustomExecMethods sift_exec_methods = {
 Node *
 sift_create_scan_state(CustomScan *cscan)
 {
-	SiftScanState *ss = (SiftScanState *) newNode(sizeof(SiftScanState), T_CustomScanState);
-
-	ss->css.methods = &sift_exec_methods;
-	ss->css.flags = cscan->flags;
-	return (Node *) ss;
+	return sift_cscan_create_state(sizeof(SiftScanState), &sift_exec_methods, cscan, NULL);
 }

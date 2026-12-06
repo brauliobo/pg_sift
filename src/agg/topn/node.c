@@ -19,6 +19,7 @@
 #include "agg/test_gucs.h"
 
 #include "agg/agg.h"
+#include "agg/cscan.h"
 #include "core/compat.h"
 #include "agg/source_rel.h"
 #include "agg/gpu.h"
@@ -507,6 +508,7 @@ topn_rescan(CustomScanState *node)
 		tuplesort_rescan(st->sort);
 	if (st->ran)
 		topn_rewind(st);
+	sift_cscan_rescan(node);
 }
 
 void
@@ -551,13 +553,6 @@ static const CustomExecMethods topn_exec_methods = {
 	.EndCustomScan = topn_end, .ReScanCustomScan = topn_rescan, .ExplainCustomScan = topn_explain,
 };
 
-static Node *
-topn_create_state(CustomScan *cscan)
-{
-	TopNState  *st = (TopNState *) newNode(sizeof(TopNState), T_CustomScanState);
-
-	st->css.methods = &topn_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(topn_create_state, TopNState, topn_exec_methods, NULL)
 
 const CustomScanMethods sift_agg_topn_plan_methods = {"Sift Top-N", topn_create_state};

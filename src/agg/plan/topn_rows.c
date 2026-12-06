@@ -22,6 +22,7 @@
 #include "utils/spccache.h"
 
 #include "agg/star/cost.h"
+#include "agg/budget.h"
 #include "agg/plan/int.h"
 #include "agg/group/topk.h"
 #include "agg/engine.h"
@@ -365,7 +366,7 @@ rows_order_cost(const AggPlan *p, double bound, double kept, double fed, double 
 		if (!byval)
 			copied += MAXALIGN(avg);
 	}
-	if (kept * sift_gtopk_row_bytes(p->spec.nkeys + 1, copied) > (double) work_mem * 1024)
+	if (kept * sift_gtopk_row_bytes(p->spec.nkeys + 1, copied) > (double) sift_work_budget())
 	{
 		sift_cost_internal_sort(&sort, p->root, 0, fed, width, cpu_operator_cost * (p->spec.ntopk - 1),
 					  work_mem, p->spec.topk_ties ? -1 : bound);

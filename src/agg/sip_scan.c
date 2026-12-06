@@ -30,6 +30,7 @@
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/cscan.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
@@ -838,7 +839,7 @@ sip_rescan(CustomScanState *node)
 
 	st->stats_flushed = false;
 	sip_release(st);
-	ExecScanReScan(&node->ss);
+	sift_cscan_rescan(node);
 }
 
 static Size
@@ -983,14 +984,6 @@ static const CustomExecMethods sip_exec_methods = {
 	.ShutdownCustomScan = sip_par_shutdown,
 };
 
-static Node *
-sip_create_state(CustomScan *cscan)
-{
-	SipState   *st = (SipState *) newNode(sizeof(SipState), T_CustomScanState);
-
-	st->css.methods = &sip_exec_methods;
-	st->css.slotOps = &TTSOpsVirtual;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(sip_create_state, SipState, sip_exec_methods, &TTSOpsVirtual)
 
 const CustomScanMethods sift_agg_sip_plan_methods = {"Sift Join Filter", sip_create_state};

@@ -15,6 +15,7 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 
+#include "agg/budget.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/two/plan_int.h"
@@ -141,5 +142,5 @@ sift_two_from(TwoPlan *t)
 		return t->input->reloptkind == RELOPT_BASEREL;
 	t->spine.path = t->spine.rel->cheapest_total_path;
 	return t->spine.path != NULL && t->spine.path->param_info == NULL && t->spine.rel->lateral_relids == NULL &&
-		t->spine.path->rows * (t->spine.path->pathtarget->width + 64) <= (double) work_mem * 1024 && spine_join(t, jp);
+		t->spine.path->rows * (t->spine.path->pathtarget->width + 64) <= (double) sift_hash_budget() && spine_join(t, jp);
 }

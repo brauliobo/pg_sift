@@ -8,6 +8,7 @@
 #include "access/tableam.h"
 #include "access/visibilitymap.h"
 #include "executor/tuptable.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "port/pg_bitutils.h"
 #include "storage/bufmgr.h"
@@ -839,6 +840,7 @@ scan_run(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sna
 	}
 	while (reads && next_chunk != NULL && next_chunk(chunk_arg, &bridge))
 	{
+		CHECK_FOR_INTERRUPTS();
 		s->stats->chunks++;
 		s->stats->bridge_tids += bridge->ntids;
 		scan_pass(s, heap, index, keys, nkeys, snap, skip, nskip, bridge);

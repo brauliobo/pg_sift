@@ -20,6 +20,8 @@
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/budget.h"
+#include "agg/cscan.h"
 #include "agg/plan/int.h"
 #include "agg/scan_src.h"
 #include "agg/first/first.h"
@@ -155,8 +157,9 @@ reads_owned_table(PlannerInfo *root)
 	return false;
 }
 
-/* the node holds the groups in half of work_mem, and sorts them in the other half */
-#define FIRST_HALF_KB	(work_mem / 2)
+/* the node holds the groups in half of hash memory (work_mem * hash_mem_multiplier), and sorts them in half of work_mem */
+#define FIRST_HALF_KB		(work_mem / 2)
+#define FIRST_HASH_BYTES	(sift_hash_budget() / 2)
 
 /* what PostgreSQL's sort of that many rows of that width costs above its input: the comparisons, and the pages written and read when they do not fit its half of work_mem */
 static Cost
@@ -166,7 +169,7 @@ sort_cost(double rows, double width, int bound)
 	const double pages = ceil(bytes / BLCKSZ);
 	Cost		c = 2.0 * cpu_operator_cost * Max(rows, 1.0) * log2(bound > 0 ? Max(2.0, Min(rows, 2.0 * bound)) : Max(rows, 2.0));
 
-	if ((bound == 0 ? bytes : Min(bytes, 2.0 * bound * width)) > (double) FIRST_HALF_KB * 1024.0)
+	if ((bound == 0 ? bytes : Min(bytes, 2.0 * bound * width)) > (double) (sift_work_budget() / 2))
 		c += 2.0 * pages * (0.75 * seq_page_cost + 0.25 * random_page_cost);
 	return c;
 }
@@ -176,7 +179,7 @@ static void
 first_cost(PlannerInfo *root, const Path *child, const SiftAggFirstKeys *k, const List *key_exprs, int bound, Cost *total, double *groups)
 {
 	const double width = child->pathtarget->width + FIRST_ENTRY_OVERHEAD;
-	const double limit = (double) FIRST_HALF_KB * 1024.0;
+	const double limit = (double) FIRST_HASH_BYTES;
 	const double ndv = Max(estimate_num_groups(root, (List *) key_exprs, child->rows, NULL, NULL), 1.0);
 	const double outside = ndv * width > limit ? 1.0 - limit / (ndv * width) : 0.0;
 
@@ -368,7 +371,7 @@ first_run(FirstState *st)
 
 	st->cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg first");
 	MemoryContextSwitchTo(st->cx);
-	st->first = sift_agg_first_new(st->cx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->keys, (uint64) FIRST_HALF_KB * 1024);
+	st->first = sift_agg_first_new(st->cx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->keys, FIRST_HASH_BYTES);
 	MemoryContextSwitchTo(old);
 	for (;;)
 	{
@@ -444,7 +447,7 @@ first_rescan(CustomScanState *node)
 
 	first_release(st);
 	st->done = (SiftAggFirstStats) {0};
-	sift_agg_rescan_child(&node->ss.ps, st->child);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -475,14 +478,6 @@ static const CustomExecMethods first_exec_methods = {
 	.ExplainCustomScan = first_explain,
 };
 
-static Node *
-first_create_state(CustomScan *cscan)
-{
-	FirstState *st = (FirstState *) newNode(sizeof(FirstState), T_CustomScanState);
-
-	st->css.methods = &first_exec_methods;
-	st->css.slotOps = &TTSOpsMinimalTuple;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(first_create_state, FirstState, first_exec_methods, &TTSOpsMinimalTuple)
 
 const CustomScanMethods sift_agg_first_plan_methods = {"Sift Distinct On", first_create_state};

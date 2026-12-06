@@ -16,11 +16,13 @@ agg/batch_source.c
 agg/batch_source.h
 agg/bounds.c
 agg/bridge_test.c
+agg/budget.h
 agg/bytes.h
 agg/call_raises.c
 agg/call_raises.h
 agg/core_test.c
 agg/cost/
+agg/cscan.h
 agg/cube.c
 agg/cube.h
 agg/datum.c

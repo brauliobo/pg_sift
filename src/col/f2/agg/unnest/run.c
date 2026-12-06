@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 
 #include "agg/pg_exec.h"
@@ -454,6 +455,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		{
 			const uint32 m = sift_unnest_expand(&in, &cur, u->pidx, u->eidx, SIFT_VEC_LEN, fallback);
 
+			CHECK_FOR_INTERRUPTS();
 			if (m > 0)
 				sift_f2_unnest_emit_pairs(u, u->fv, ev, m);
 		}
@@ -550,6 +552,7 @@ par_next_batch(void *arg, const SiftF2ExtBatch **bp, const SiftVec **cols, uint6
 	{
 		uint64		any = 0;
 
+		CHECK_FOR_INTERRUPTS();
 		u->pulled++;
 		u->stats->batches += u->pulled > u->seen;
 		if (!par_select_rows(u, *bp, mask))
@@ -613,6 +616,7 @@ par_fold_slot(void *arg, const UnParSlot *sl)
 	{
 		const uint32 m = sift_unnest_expand(&in, &cur, u->pidx, u->eidx, SIFT_VEC_LEN, none);
 
+		CHECK_FOR_INTERRUPTS();
 		if (m > 0)
 			sift_f2_unnest_emit_pairs(u, sl->base.col, sl->base.elem, m);
 	}
@@ -882,7 +886,10 @@ sift_agg_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rel
 	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
 	if (map != NULL || !unnest_par(u, g))
 		while ((b = sift_f2_pull_next(u->pull)) != NULL)
+		{
+			CHECK_FOR_INTERRUPTS();
 			sift_f2_unnest_batch(u, b);
+		}
 	sift_f2_unnest_pull_end(u);
 	if (map != NULL)
 		sift_agg_map_preagg_end(map);

@@ -27,6 +27,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/order/order.h"
+#include "agg/cscan.h"
 #include "agg/rescan.h"
 #include "core/cmp.h"
 #include "core/host.h"
@@ -572,7 +573,7 @@ rank_rescan(CustomScanState *node)
 	PlanState  *child = outerPlanState(node);
 
 	/* the slot may hold a row of the sort, which ends below */
-	ExecClearTuple(node->ss.ss_ScanTupleSlot);
+	ExecScanReScan(&node->ss);
 	/* the same rows, again: only a sort that can go back to the start can, and only when the child's rows are the same */
 	if (ex->done && ex->random && child->chgParam == NULL && !bms_overlap(node->ss.ps.chgParam, child->plan->allParam))
 	{
@@ -680,15 +681,6 @@ static const CustomExecMethods rank_exec_methods = {
 	.ExplainCustomScan = rank_explain,
 };
 
-static Node *
-rank_create_state(CustomScan *cscan)
-{
-	RankExec   *ex = (RankExec *) newNode(sizeof(RankExec), T_CustomScanState);
-
-	ex->css.methods = &rank_exec_methods;
-	ex->css.flags = cscan->flags;
-	ex->css.slotOps = &TTSOpsMinimalTuple;
-	return (Node *) ex;
-}
+SIFT_CSCAN_CREATE_STATE(rank_create_state, RankExec, rank_exec_methods, &TTSOpsMinimalTuple)
 
 const CustomScanMethods sift_agg_rank_plan_methods = {"Sift Sort", rank_create_state};

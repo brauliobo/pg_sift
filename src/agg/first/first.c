@@ -142,7 +142,7 @@ sort_new(const SiftAggFirst *f)
 	op[n - 1] = Int8LessOperator;
 	coll[n - 1] = InvalidOid;
 	nf[n - 1] = false;
-	return tuplesort_begin_heap(f->sdesc, n, att, op, coll, nf, (int) Max(f->budget / 1024, 64), NULL, TUPLESORT_NONE);
+	return tuplesort_begin_heap(f->sdesc, n, att, op, coll, nf, (int) Min(Max(f->budget / 1024, UINT64CONST(64)), (uint64) INT_MAX), NULL, TUPLESORT_NONE);
 }
 
 static FirstPass *

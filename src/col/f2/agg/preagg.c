@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "access/xact.h"
+#include "miscadmin.h"
 #include "storage/predicate.h"
 #include "utils/float.h"
 #include "utils/memutils.h"
@@ -652,6 +653,8 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
 	kb_reset(pa, pb);
 	for (int i = 0; i < ncells; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		for (uint32 k = 0; k < sets[i].n; k++)
 		{
 			const int	r = pa->kb->n;
@@ -668,6 +671,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 			if (pa->kb->n == SIFT_VEC_LEN)
 				dist_flush(pa, pb, j);
 		}
+	}
 	if (pa->kb->n > 0)
 		dist_flush(pa, pb, j);
 }
@@ -714,6 +718,7 @@ fold_cells(SiftAggPreagg *pa, const PartBind *pb, const SiftF2GranOffer *o, cons
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 
+		CHECK_FOR_INTERRUPTS();
 		if (grp->row_count == 0 || !sift_agg_preagg_cell_passes(pb, cd, o, grp))
 			continue;
 		if (!cell_acc(pb, pa->spec, cd, grp, &acc[ncells * naggs]))
@@ -900,6 +905,7 @@ sift_agg_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	int			nexcl;
 	bool		done = false;
 
+	CHECK_FOR_INTERRUPTS();
 	if (pa->group == NULL || !sift_agg_group_takes_cells(pa->group))
 		return false;
 	if (sift_agg_preagg_count(pa->spec, pa->group, o))

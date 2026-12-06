@@ -23,6 +23,8 @@
 #include "port/pg_bitutils.h"
 
 #include "agg/engine.h"
+#include "agg/budget.h"
+#include "agg/cscan.h"
 #include "agg/hybrid/state.h"
 #include "core/sift.h"
 #include "core/memtrack.h"
@@ -423,7 +425,7 @@ start_or(HybridState *st)
 		st->vis_open = true;
 		st->or_rows = tuplestore_begin_heap(false, false, Max(64, work_mem / 2));
 		st->or_slot = MakeSingleTupleTableSlot(st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &TTSOpsMinimalTuple);
-		st->or_taken_max = Min(Max((uint64) work_mem * 1024 / 4 / 16, 1024), SIFT_U64SET_MAX_KEYS);
+		st->or_taken_max = sift_u64set_cap_from_work_mem(4, 1024);
 		sift_u64set_init(&st->or_taken, 0);
 		st->scan_columns = st->covered;
 		if (!st->or_col_empty)
@@ -663,7 +665,7 @@ hybrid_rescan(CustomScanState *node)
 	st->chunks_done = st->or_matches = st->or_overflow = st->chunk_full = false;
 	st->granules_seen = st->granules_skipped = st->parts_skipped = st->point_verifies = 0;
 	st->empty = false;
-	ExecScanReScan(&node->ss);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -733,13 +735,6 @@ static const CustomExecMethods hybrid_exec_methods = {
 	.ExplainCustomScan = hybrid_explain,
 };
 
-static Node *
-hybrid_create_state(CustomScan *cscan)
-{
-	HybridState *st = (HybridState *) newNode(sizeof(HybridState), T_CustomScanState);
-
-	st->css.methods = &hybrid_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(hybrid_create_state, HybridState, hybrid_exec_methods, NULL)
 
 const CustomScanMethods sift_hybrid_plan_methods = {"Sift Hybrid Scan", hybrid_create_state};

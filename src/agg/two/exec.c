@@ -14,6 +14,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/engine.h"
+#include "agg/cscan.h"
 #include "agg/exec/int.h"
 #include "agg/explain.h"
 #include "agg/qual/qual.h"
@@ -449,8 +450,9 @@ two_rescan(CustomScanState *node)
 	TwoState   *st = (TwoState *) node;
 
 	two_reset(st);
-	foreach_ptr(PlanState, arm, list_concat_copy(st->arms, node->custom_ps))
+	foreach_ptr(PlanState, arm, st->arms)
 		sift_agg_rescan_child(&node->ss.ps, arm);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -489,13 +491,6 @@ static const CustomExecMethods two_exec_methods = {
 	.ShutdownCustomScan = two_shutdown,
 };
 
-static Node *
-two_create_state(CustomScan *cs)
-{
-	TwoState   *st = (TwoState *) newNode(sizeof(TwoState), T_CustomScanState);
-
-	st->css.methods = &two_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(two_create_state, TwoState, two_exec_methods, NULL)
 
 const CustomScanMethods sift_agg_two_plan_methods = {"Sift Two-Level Aggregate", two_create_state};

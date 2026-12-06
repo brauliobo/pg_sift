@@ -7,6 +7,7 @@
 
 #include "catalog/pg_type.h"
 #include "executor/executor.h"
+#include "miscadmin.h"
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
@@ -91,6 +92,7 @@ prepare_one_dim_join(PlanState *dps, int64 **keys_out, int *nkeys_out)
 		Oid			typid;
 		int64		v;
 
+		CHECK_FOR_INTERRUPTS();
 		if (TupIsNull(slot))
 			break;
 		d = slot_getattr(slot, 1, &isnull);
@@ -454,6 +456,7 @@ sift_f2_scope_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimE
 			const uint64 cnt = *(const uint64 *) (rec + (Size) nk * sizeof(int64));
 			const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
 
+			CHECK_FOR_INTERRUPTS();
 			if (cnt == 0)
 				continue;
 			if (!cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
@@ -488,6 +491,7 @@ sift_f2_scope_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimE
 			const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
 			DimGroupBucket *b;
 
+			CHECK_FOR_INTERRUPTS();
 			if (cnt == 0)
 				continue;
 			if (gdict && keys[gslot] == SIFT_SCOPE_DIM_DICT_UNSEEN)

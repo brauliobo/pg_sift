@@ -20,6 +20,8 @@
 #include "utils/selfuncs.h"
 
 #include "agg/plan_id.h"
+#include "agg/budget.h"
+#include "agg/cscan.h"
 #include "agg/ht/ht.h"
 #include "agg/refuse.h"
 
@@ -761,13 +763,13 @@ window_start(WindowState *st, EState *estate)
 		st->done = true;
 		return;
 	}
-	st->carry = st->spec->winx != NULL ? NULL : sift_win_carry_open(st->cx, &in, st->attvar, st->nattrs, (uint64) work_mem * 1024 / 4);
+	st->carry = st->spec->winx != NULL ? NULL : sift_win_carry_open(st->cx, &in, st->attvar, st->nattrs, sift_work_budget() / 4);
 	open_in = in;
 	sift_agg_split_quals_columns(&open_in, &quals);
 	sorted = !st->spec->partsort || (!st->spec->regroup && st->spec->win.n_part > 0);
 	st->src = sift_agg_source_over_quals(st->cx, sift_agg_rel_open(estate, &open_in, quals.has_machine ? &quals.machine : NULL, sorted), &open_in, &quals);
 	if (st->spec->regroup)
-		st->src = sift_win_regroup_over(st->cx, st->src, &in, st->spec, (uint64) work_mem * 1024 / 2);
+		st->src = sift_win_regroup_over(st->cx, st->src, &in, st->spec, sift_work_budget() / 2);
 	if (sift_agg_par_win_wanted(st->spec, &in))
 	{
 		st->parallel = sift_agg_par_win_open(st->cx, st->spec, &in, st->src, st->carry, window_emit_vals, st);
@@ -789,6 +791,7 @@ window_next(ScanState *ss)
 {
 	WindowState *st = (WindowState *) ss;
 
+	CHECK_FOR_INTERRUPTS();
 	if (!st->started)
 		window_start(st, ss->ps.state);
 	ExecClearTuple(ss->ss_ScanTupleSlot);
@@ -832,8 +835,8 @@ window_rescan(CustomScanState *node)
 	WindowState *st = (WindowState *) node;
 
 	window_release(st);
-	ExecClearTuple(node->ss.ss_ScanTupleSlot);
 	MemoryContextReset(st->row_cx);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -869,14 +872,6 @@ static const CustomExecMethods window_exec_methods = {
 	.ExplainCustomScan = window_explain,
 };
 
-static Node *
-window_create_state(CustomScan *cscan)
-{
-	WindowState *st = (WindowState *) newNode(sizeof(WindowState), T_CustomScanState);
-
-	st->css.methods = &window_exec_methods;
-	st->css.slotOps = &TTSOpsVirtual;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(window_create_state, WindowState, window_exec_methods, &TTSOpsVirtual)
 
 const CustomScanMethods sift_agg_window_plan_methods = {"Sift Window", window_create_state};

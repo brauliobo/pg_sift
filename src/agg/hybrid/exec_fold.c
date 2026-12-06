@@ -25,6 +25,8 @@
 #include "utils/rel.h"
 
 #include "agg/agg.h"
+#include "agg/budget.h"
+#include "agg/cscan.h"
 #include "agg/hybrid/core.h"
 #include "agg/hybrid/par.h"
 #include "agg/hybrid/state.h"
@@ -429,7 +431,7 @@ fold_or(HybridAggState *st, const SiftAggFoldCol *cols, int ncols)
 	st->recheck_all = !sift_hybrid_rows_exact(h);
 	h->store.exact_quals = h->exact_quals;
 	h->scan_columns = true;
-	h->or_taken_max = Min(Max((uint64) work_mem * 1024 / 4 / 16, 1024), SIFT_U64SET_MAX_KEYS);
+	h->or_taken_max = sift_u64set_cap_from_work_mem(4, 1024);
 	sift_u64set_init(&h->or_taken, 0);
 	sift_vis_begin(&h->vis, h->heap, estate->es_snapshot, h->text_index, sift_plan_dir_version(h->plan));
 	h->vis_open = true;
@@ -800,7 +802,7 @@ agg_rescan(CustomScanState *node)
 	st->point_rows = false;
 	st->fstats = (SiftAggScanStats) {0};
 	st->a_stats = (SiftHybridStats) {0};
-	ExecScanReScan(&node->ss);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -848,13 +850,6 @@ static const CustomExecMethods agg_exec_methods = {
 	.ShutdownCustomScan = agg_shutdown,
 };
 
-static Node *
-agg_create_state(CustomScan *cscan)
-{
-	HybridAggState *st = (HybridAggState *) newNode(sizeof(HybridAggState), T_CustomScanState);
-
-	st->h.css.methods = &agg_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(agg_create_state, HybridAggState, agg_exec_methods, NULL)
 
 const CustomScanMethods sift_hybrid_agg_plan_methods = {"Sift Hybrid Aggregate", agg_create_state};

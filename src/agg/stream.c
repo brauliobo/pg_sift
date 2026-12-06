@@ -25,6 +25,7 @@
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/cscan.h"
 #include "agg/ht/state.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
@@ -409,6 +410,7 @@ feed_next(void *p, SiftStreamBatch *out)
 
 	if (!fd->src->next(fd->src, &fd->b))
 		return false;
+	CHECK_FOR_INTERRUPTS();
 	for (int i = 0; i < s->nkeys; i++)
 		fd->keyvec[i] = &fd->b.col[s->key_slot[i]];
 	bin_keys(fd);
@@ -760,6 +762,7 @@ stream_next(ScanState *ss)
 
 		if (slot != NULL || st->done)
 			return slot;
+		CHECK_FOR_INTERRUPTS();
 		st->done = !sift_agg_stream_step(st->run);
 	}
 }
@@ -808,6 +811,7 @@ stream_rescan(CustomScanState *node)
 
 	stream_release(st);
 	sift_agg_fifo_clear(&st->fifo);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -830,14 +834,6 @@ static const CustomExecMethods stream_exec_methods = {
 	.ExplainCustomScan = stream_explain,
 };
 
-static Node *
-stream_create_state(CustomScan *cscan)
-{
-	StreamState *st = (StreamState *) newNode(sizeof(StreamState), T_CustomScanState);
-
-	st->css.methods = &stream_exec_methods;
-	st->css.slotOps = &TTSOpsMinimalTuple;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(stream_create_state, StreamState, stream_exec_methods, &TTSOpsMinimalTuple)
 
 const CustomScanMethods sift_agg_stream_plan_methods = {"Sift Streaming Aggregate", stream_create_state};

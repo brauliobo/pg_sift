@@ -13,6 +13,7 @@
 #include "utils/sortsupport.h"
 #include "utils/tuplesort.h"
 
+#include "agg/budget.h"
 #include "agg/group/topk.h"
 
 /* A held row: its Datums and flags are made once for the slot, and its by-reference values are packed in vbuf, which only grows: a row that replaces the worst allocates nothing once the slot has held a row as large */
@@ -344,10 +345,14 @@ spill(SiftGTopK *t)
 	t->in = MakeSingleTupleTableSlot(t->desc, &TTSOpsVirtual);
 	t->slot = MakeSingleTupleTableSlot(t->desc, &TTSOpsMinimalTuple);
 	for (uint32 i = 0; i < t->ntie; i++)
+	{
+		CHECK_FOR_INTERRUPTS();
 		sort_put(t, t->tie[i].values, t->tie[i].isnull);
+	}
 	ties_clear(t);
 	for (uint32 i = 0; i < t->n; i++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		sort_put(t, t->rows[i].values, t->rows[i].isnull);
 		if (i == 0 && t->n == t->k)
 			t->bar = t->rows[0];
@@ -369,7 +374,7 @@ sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 	const bool	new_row = t->n < t->k || t->ties;
 	const uint64 extra = (total > vcap ? slot_cap(total) - vcap : 0) + (new_row ? tie_bytes(t) : 0);
 
-	if (t->sort == NULL && (t->vbytes + (uint64) t->n * tie_bytes(t) + extra > (uint64) work_mem * 1024 ||
+	if (t->sort == NULL && (t->vbytes + (uint64) t->n * tie_bytes(t) + extra > sift_work_budget() ||
 						   t->n >= MaxAllocSize / sizeof(TopRow) || t->ntie >= MaxAllocSize / sizeof(TopRow)))
 		spill(t);
 	if (t->sort != NULL)
@@ -408,6 +413,7 @@ sift_gtopk_finish(SiftGTopK *t)
 	{
 		const TopRow tmp = t->rows[0];
 
+		CHECK_FOR_INTERRUPTS();
 		t->rows[0] = t->rows[n - 1];
 		t->rows[n - 1] = tmp;
 		sift_down(t, 0, n - 1);

@@ -29,6 +29,7 @@
 
 #include "agg/agg.h"
 #include "agg/cost/card_est.h"
+#include "agg/cscan.h"
 #include "agg/datum.h"
 #include "agg/group/int.h"
 #include "agg/group/nan.h"
@@ -938,7 +939,7 @@ static void
 scan_rescan(CustomScanState *node)
 {
 	scan_reset((ScopeScanState *) node);
-	sift_agg_rescan_propagate(node);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -979,13 +980,6 @@ static const CustomExecMethods scan_exec_methods = {
 	.ExplainCustomScan = scan_explain,
 };
 
-static Node *
-scan_create_state(CustomScan *cscan)
-{
-	ScopeScanState *st = (ScopeScanState *) newNode(sizeof(ScopeScanState), T_CustomScanState);
-
-	st->css.methods = &scan_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(scan_create_state, ScopeScanState, scan_exec_methods, NULL)
 
 const CustomScanMethods sift_agg_scope_scan_methods = {"Sift Scope Scan", scan_create_state};

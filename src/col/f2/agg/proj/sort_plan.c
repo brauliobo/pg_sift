@@ -32,6 +32,7 @@
 #include "utils/rel.h"
 #include "utils/tuplesort.h"
 
+#include "agg/cscan.h"
 #include "agg/safety.h"
 #include "col/f2/agg/proj/sort_ios.h"
 #include "col/f2/agg/proj/ctx.h"
@@ -942,7 +943,7 @@ static void
 sort_rescan(CustomScanState *node)
 {
 	sort_end_scan((ProjSortState *) node);
-	ExecScanReScan(&node->ss);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -978,15 +979,8 @@ static const CustomExecMethods sort_exec_methods = {
 	.ExplainCustomScan = sort_explain,
 };
 
-static Node *
-sort_create_state(CustomScan *cscan)
-{
-	ProjSortState  *st = (ProjSortState *) newNode(sizeof(ProjSortState), T_CustomScanState);
-
-	st->css.methods = &sort_exec_methods;
-	st->css.slotOps = sort_on_table(cscan->custom_private) ? sift_f2_slot_ops() : sort_is_ios(cscan->custom_private) ? &TTSOpsVirtual : &TTSOpsBufferHeapTuple;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(sort_create_state, ProjSortState, sort_exec_methods,
+						sort_on_table(cscan->custom_private) ? sift_f2_slot_ops() : sort_is_ios(cscan->custom_private) ? &TTSOpsVirtual : &TTSOpsBufferHeapTuple)
 
 static const CustomPathMethods sort_path_methods = {"Sift Projection Scan", sort_plan_path, NULL};
 static const CustomScanMethods sort_plan_methods = {"Sift Projection Scan", sort_create_state};

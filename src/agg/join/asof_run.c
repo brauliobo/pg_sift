@@ -40,6 +40,7 @@
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/cscan.h"
 #include "agg/safety.h"
 #include "agg/join/asof.h"
 #include "agg/batch.h"
@@ -897,10 +898,8 @@ asof_end(CustomScanState *node)
 static void
 asof_rescan(CustomScanState *node)
 {
-	AggAsof	   *st = (AggAsof *) node;
-
-	asof_release(st);
-	sift_agg_rescan_child(&node->ss.ps, st->fps);
+	asof_release((AggAsof *) node);
+	sift_cscan_rescan(node);
 }
 
 static void
@@ -937,14 +936,6 @@ static const CustomExecMethods asof_exec_methods = {
 	.ExplainCustomScan = asof_explain,
 };
 
-static Node *
-asof_create_state(CustomScan *cscan)
-{
-	AggAsof	   *st = (AggAsof *) newNode(sizeof(AggAsof), T_CustomScanState);
-
-	st->css.methods = &asof_exec_methods;
-	st->css.slotOps = &TTSOpsVirtual;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(asof_create_state, AggAsof, asof_exec_methods, &TTSOpsVirtual)
 
 const CustomScanMethods sift_agg_asof_plan_methods = {"Sift As-Of Join", asof_create_state};

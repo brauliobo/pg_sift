@@ -11,6 +11,7 @@
 
 #include "miscadmin.h"
 
+#include "agg/budget.h"
 #include "agg/datum.h"
 #include "agg/gpu/scan.h"
 #include "agg/ht/ht.h"
@@ -48,7 +49,7 @@ group_dist_init(SiftAggGroup *g)
 				g->dvalued[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
 	g->dist_only = spec->naggs == 1 && spec->agg[0].kind == SAGG_COUNT_DISTINCT && !dist_by_row(&spec->agg[0]);
-	g->dist_budget = k > 0 ? Min(g->budget / 2, (uint64) work_mem * 1024) : 0;
+	g->dist_budget = k > 0 ? Min(g->budget / 2, sift_hash_budget() / 2) : 0;
 	sift_dkey_init(&g->dkey, g->cx);
 	sift_dkey_init(&g->pkey, g->cx);
 	group_dist_fused_init(g);
@@ -348,7 +349,7 @@ dict_slot(SiftAggGroup *g, AggSet *set, uint32 slot)
 	AggDictSlot *ds = dict_slot_of(g, set, slot);
 
 	if (ds->seen == NULL)
-		ds->seen = sift_dictseen_create(g->cx, (g->dist_put == NULL ? g->dist_budget / 2 : (uint64) work_mem * 1024) / ((uint64) g->nsets * g->ndist));
+		ds->seen = sift_dictseen_create(g->cx, (g->dist_put == NULL ? g->dist_budget / 2 : sift_hash_budget()) / ((uint64) g->nsets * g->ndist));
 	return ds;
 }
 

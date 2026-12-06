@@ -13,6 +13,7 @@
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 
+#include "agg/budget.h"
 #include "agg/spill.h"
 #include "agg/two/hash.h"
 #include "core/hash.h"
@@ -254,7 +255,7 @@ sift_two_hash_new(List *spine, PlanState *ps, ExprContext *econtext, MemoryConte
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TwoHash    *h = palloc0(sizeof(TwoHash));
 	int64		cap = 64;
-	const uint64 budget = (uint64) work_mem * 1024;
+	const uint64 budget = sift_hash_budget();
 
 	h->left = linitial_int(linitial(spine)) != 0;
 	h->budget = budget;

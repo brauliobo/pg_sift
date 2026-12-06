@@ -17,6 +17,7 @@
 #include "utils/timestamp.h"
 
 #include "agg/engine.h"
+#include "agg/cscan.h"
 #include "agg/exec/int.h"
 #include "agg/vexpr.h"
 #include "agg/ext.h"
@@ -810,13 +811,13 @@ agg_rescan(CustomScanState *node)
 	st->star_shared = 0;
 	if (st->star != NULL)
 		sift_agg_star_close(st->star);
-	sift_agg_rescan_propagate(node);
 	st->proj = (SiftProjResult) {0};
 	st->topk = NULL;
 	st->order = NULL;
 	st->sweep = NULL;
 	st->stats = (SiftAggScanStats) {0};
 	sift_agg_fuse_detach(&st->arm);
+	sift_cscan_rescan(node);
 }
 
 /* the groups the heaps of the top-N left out: the node's, or those of every participant of a parallel run */
@@ -982,14 +983,7 @@ static const CustomExecMethods agg_exec_methods = {
 	.ShutdownCustomScan = agg_par_shutdown,
 };
 
-static Node *
-agg_create_state(CustomScan *cscan)
-{
-	SiftAggState    *st = (SiftAggState *) newNode(sizeof(SiftAggState), T_CustomScanState);
-
-	st->css.methods = &agg_exec_methods;
-	return (Node *) st;
-}
+SIFT_CSCAN_CREATE_STATE(agg_create_state, SiftAggState, agg_exec_methods, NULL)
 
 const CustomScanMethods sift_agg_plan_methods = {"Sift Aggregate", agg_create_state};
 const CustomScanMethods sift_agg_ordered_plan_methods = {"Sift Ordered Scan", agg_create_state};
