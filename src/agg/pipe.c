@@ -9,6 +9,7 @@
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "utils/lsyscache.h"
 
 #include "agg/datum.h"
@@ -77,6 +78,34 @@ joined_expr(SiftAggPipe *p, int j)
 	return sift_agg_key_expr_new(p->cx, NULL, p->spec->ext, list_nth(p->spec->ext->jexpr, j));
 }
 
+/* 1 + the last dimension condition e of the join reads (0: none) */
+static int
+cond_dims(const SiftAggExt *x, const Expr *e)
+{
+	int			n = 0;
+
+	foreach_node(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
+		if (x->rcol[v->varattno - 1].src == SAGG_SRC_DIM)
+			n = Max(n, x->rcol[v->varattno - 1].dim + 1);
+	return n;
+}
+
+/* SiftAggPipe.resid_below: the conditions of the join run in the order of the joins PostgreSQL tests them at (sift_agg_join_seed_resid) */
+static void
+resid_levels(SiftAggPipe *p, const SiftAggExt *x)
+{
+	for (int d = 0; d < p->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode))
+			return;
+	for (int d = 0; d < p->ndims; d++)
+		foreach_ptr(Expr, e, x->resid)
+		{
+			if (cond_dims(x, e) > d)
+				break;
+			p->resid_below[d]++;
+		}
+}
+
 SiftAggPipe *
 sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group, SiftAggRows *rows, int nfact, const SiftVecType *ftype)
 {
@@ -142,6 +171,7 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 	p->keyvec = MemoryContextAlloc(cx, Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	p->argvec = MemoryContextAlloc(cx, Max(sift_agg_spec_nvec(spec), 1) * sizeof(SiftVec *));
 	p->resid = sift_agg_resid_new(cx, x);
+	resid_levels(p, x);
 	for (int d = 0; d < p->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (x->dim[d].kx[k] > 0)
@@ -545,6 +575,38 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 	return bs->n_active > 0;
 }
 
+/*
+ * the pairs reach dimension d once they passed the conditions PostgreSQL tests below its join: before the keys it computes, which may raise, and of a row whose values raised, which those
+ * conditions raise as they read them. false when none is left
+ */
+static bool
+pairs_reach(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
+{
+	const int	n = p->resid_below[d];
+	const SiftVec *rv[SIFT_AGG_RESID_COLS];
+	SiftBatchSel *bs = b->bs;
+
+	if (n == 0)
+		return true;
+	for (int i = 0; i < p->spec->ext->nrcol; i++)
+		rv[i] = &b->vec[p->rslot[i]];
+	if ((int) p->gate->first[0] <= n)
+		reach_raising(p, SIFT_AGG_RESID_JOIN, b, rv);
+	sift_agg_resid_filter_head(p->resid, SIFT_AGG_RESID_JOIN, n, rv, bs);
+	count_active(bs);
+	return bs->n_active > 0;
+}
+
+static bool
+keys_computed(const SiftAggPipe *p, int d)
+{
+	bool		any = false;
+
+	for (int k = 0; k < p->spec->ext->dim[d].nkeys; k++)
+		any |= p->kexpr[d][k] != NULL;
+	return any;
+}
+
 /* the rows of dimension d for the rows of b, or NULL when the dimension sent its pairs on itself (or kept no row) */
 static const uint32 *
 probe_dim(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
@@ -618,6 +680,10 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 		reach_groups(p, b);
 		return;
 	}
+	if ((p->gate->raise != NULL || keys_computed(p, d)) && !pairs_reach(p, d, b))
+		return;
+	if (p->gate->key_col[d] > 0)
+		p->gate->raise(p->gate->raise_arg, p->gate->key_col[d] - 1);
 	if (p->found[d] != NULL)
 	{
 		sift_agg_found_apply(p->found[d], &b->vec[p->found_slot[d]], &b->vec[p->fslot[d][0]], bs);
@@ -690,6 +756,8 @@ sift_agg_gate_reads(const SiftAggPipeGate *g)
 
 	for (int i = 0; i <= SIFT_STAR_MAX_DIMS; i++)
 		reads |= g->first[i] != 0;
+	for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
+		reads |= g->key_col[d] != 0;
 	return reads;
 }
 

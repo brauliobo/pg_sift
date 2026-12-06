@@ -205,6 +205,18 @@ join_on(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on)
 			mark_slot(di, on, di->in[k][c]);
 }
 
+/* the first column of the row whose read raised that the keys of dimension d read (-1: none): PostgreSQL computes them for the pairs that reach the dimension */
+static int
+key_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, int d, ErrorData *const *read)
+{
+	const SiftAggXDim *xd = &pipe->spec->ext->dim[d];
+	int			col = -1;
+
+	for (int k = 0; col < 0 && k < xd->nkeys; k++)
+		col = sift_agg_xdim_key_is_col(xd, k) ? slot_raising(di, pipe->fslot[d][k], read) : vars_raising(pipe, di, list_nth(pipe->spec->ext->kexpr, xd->kx[k] - 1), read);
+	return col;
+}
+
 SiftAggPipeGate
 sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
 {
@@ -213,12 +225,10 @@ sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorD
 	int			col;
 
 	join_on(pipe, di, on);
-	for (int d = 0; d < x->ndims; d++)
-		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && (col = slot_raising(di, pipe->fslot[d][k], read)) >= 0)
-				ThrowErrorData(read[col]);
-	if ((col = vars_raising(pipe, di, x->kexpr, read)) >= 0)
+	if (x->series.lo > 0 && (col = vars_raising(pipe, di, list_make2(list_nth(x->kexpr, x->series.lo - 1), list_nth(x->kexpr, x->series.hi - 1)), read)) >= 0)
 		ThrowErrorData(read[col]);
+	for (int d = 0; d < x->ndims; d++)
+		g.key_col[d] = key_raising(pipe, di, d, read) + 1;
 	sift_un_derive_clear(di, read, on);
 	g.groups_col = groups_raising(pipe, di, read);
 	g.raise_groups = g.groups_col >= 0;
@@ -249,22 +259,28 @@ sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const Sif
 }
 
 SiftAggPipeGate
-sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, bool exists, bool *on)
+sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, bool *on)
 {
 	ErrorData **all = palloc0((di->ncols + 1) * sizeof(ErrorData *));
 	SiftAggPipeGate g;
 
 	if (read != NULL)
 		memcpy(all, read, di->ncols * sizeof(ErrorData *));
-	all[di->ncols] = exists ? NULL : err;
+	all[di->ncols] = at == SIFT_UN_FN_JOIN ? err : NULL;
 	g = sift_un_late_row_gate(pipe, di, all, on);
 	all[di->ncols] = err;
-	if (exists && pipe->spec->ext->resid != NIL)
+	if (at == SIFT_UN_FN_EXISTS && pipe->spec->ext->resid != NIL)
 	{
 		g.first[0] = 1;
 		g.first_col[0] = di->ncols;
 	}
-	g.late_row = err;
+	if (at != SIFT_UN_FN_GROUPS)
+		g.late_row = err;
+	else if (!g.raise_groups)
+	{
+		g.groups_col = di->ncols;
+		g.raise_groups = true;
+	}
 	return g;
 }
 

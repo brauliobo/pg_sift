@@ -32,6 +32,7 @@ typedef struct SiftAggPipeGate
 	void	   *reach_arg;
 	void		(*raise) (const void *arg, int col);	/* a raising row: raises the error of its value col, as a pair reaches a condition of the join or the groups that read it; the expressions of the joined rows are not computed */
 	const void *raise_arg;
+	int			key_col[SIFT_STAR_MAX_DIMS];	/* 1 + the value of the row that raised the keys of dimension d read first, which a pair raises when it reaches the dimension (0: none) */
 	bool		raise_groups;	/* the groups read a value of the row that raised, groups_col the first (else they drop the pairs) */
 	int			groups_col;
 	uint32		first[1 + SIFT_STAR_MAX_DIMS];	/* [0] the conditions of the join, [d + 1] the ON clause of dimension d: the place, from 1, of the first of them in the order they run that reads a value of the row that raised (0: none); a pair reaches it when it passes those before, which read none */
@@ -77,6 +78,7 @@ typedef struct SiftAggPipe
 	SiftAggResid *resid;			/* the conditions of the join no key says, run on the pairs that went through every dimension (NULL: none) */
 	uint32		held;			/* the dimensions (bit d) whose rows no fact row matched a later pass sends: sift_agg_pipe_finish keeps them */
 	int			rslot[SIFT_AGG_RESID_COLS];	/* the slot of each of their columns */
+	int			resid_below[SIFT_STAR_MAX_DIMS];	/* of dimension d, the first of them, which read no dimension from d on: PostgreSQL tests them below its join (none beside a RIGHT or FULL join) */
 	int		   *key_slot;		/* [nkeys] */
 	int		   *arg_slot;		/* [nvec] */
 	SiftVec   **keyvec;

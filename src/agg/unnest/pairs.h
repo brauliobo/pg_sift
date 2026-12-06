@@ -34,19 +34,23 @@ typedef struct SiftUnDeriveIns
 } SiftUnDeriveIns;
 
 /*
- * The gate of the pair of a row whose reads raised (read[c]: the error of column c of the row, NULL: none; read[ncols]: of the function of its lateral relation, which its columns read), which goes through the join only to raise: at once the error of the first column a key
- * of a dimension reads, else the error of the column the first condition of the join that reads one reads first, when the pair reaches it, else of the first the groups read when they read one
+ * The gate of the pair of a row whose reads raised (read[c]: the error of column c of the row, NULL: none; read[ncols]: of the function of its lateral relation, which its columns read), which goes through the join only to raise: the error of the first column the keys
+ * of a dimension read, when the pair reaches it, of the column the first condition of the join that reads one reads first, when the pair reaches it, else of the first the groups read when they read one
  * (raise_groups). on[k]: derivation k is computed for the pair, as a key or a condition of the join reads it, and it reads no column that raised
  */
 /* on[k] &= derivation k reads no column of the row whose read raised (with the derivations it reads) */
 extern void sift_un_derive_clear(const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
 extern SiftAggPipeGate sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on);
-/*
- * The gate of the pair, with no element, of a row whose function raised err, and whose reads raised read (as above; NULL: none). Of an EXISTS (exists), PostgreSQL runs the function after
- * the keys and ON clauses of the join and before the conditions on the pairs, which are those of the EXISTS; of a lateral relation, when a key, condition or group first reads the element,
- * else once the pair passed the conditions of the join (late_row)
- */
-extern SiftAggPipeGate sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, bool exists, bool *on);
+/* Where PostgreSQL runs a function of the row whose error its pair holds */
+typedef enum SiftUnFnAt
+{
+	SIFT_UN_FN_JOIN,			/* of a lateral relation: when a key, condition or group first reads the element, else once the pair passed the conditions of the join (late_row) */
+	SIFT_UN_FN_EXISTS,			/* of an EXISTS the join reads: after the keys and ON clauses of the join, before the conditions on the pairs, which are those of the EXISTS */
+	SIFT_UN_FN_GROUPS,			/* of an EXISTS of FILTER clauses alone: when the pair reaches the groups, after the values of the row they read */
+} SiftUnFnAt;
+
+/* The gate of the pair, with no element, of a row whose function raised err where at says, and whose reads raised read (as above; NULL: none) */
+extern SiftAggPipeGate sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, bool *on);
 /* The error of the function of a row read from the heap is held for its pair (sift_un_late_fn_gate): of an EXISTS, or of a lateral relation beside dimensions that keep no row of their own */
 extern bool sift_un_fn_late(const SiftAggExt *x);
 /*
