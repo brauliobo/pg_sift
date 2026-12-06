@@ -43,7 +43,7 @@ found_shape(const SiftAggExt *x, int d)
 {
 	const SiftAggXDim *xd = &x->dim[d];
 
-	return (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI || xd->mode == SAGG_J_ANTI_EQUI) && xd->nkeys == 1 && xd->fsrc[0] == SAGG_SRC_ATTR &&
+	return (xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI || xd->mode == SAGG_J_ANTI_EQUI) && xd->nkeys == 1 && xd->null_safe == 0 && xd->fsrc[0] == SAGG_SRC_ATTR &&
 		xd->kx[0] == 0 && xd->kres[0] == 0 && xd->kvarno[0] == 0 && x->on[d] == NIL && int_key(xd->ftype[0]) && int_key(xd->ktype[0]);
 }
 

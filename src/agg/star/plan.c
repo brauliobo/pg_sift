@@ -75,6 +75,18 @@ text_type(Oid t)
 	return t == TEXTOID || t == VARCHAROID;
 }
 
+static bool
+float_type(Oid t)
+{
+	return t == FLOAT4OID || t == FLOAT8OID;
+}
+
+static bool
+date_ts_pair(Oid a, Oid b)
+{
+	return (a == DATEOID && b == TIMESTAMPOID) || (a == TIMESTAMPOID && b == DATEOID);
+}
+
 /* A fixed-length, noncollatable type like uuid whose btree equality is the equality of its bytes. */
 static bool
 image_key_type(Oid t)
@@ -94,7 +106,7 @@ image_key_type(Oid t)
 	return OidIsValid(proc) && DatumGetBool(OidFunctionCall1(proc, ObjectIdGetDatum(get_opclass_input_type(opc))));
 }
 
-/* the join of the keys is one of the bytes' equality of one class: the same type, or two integer types, or two texts the equality compares by a collation whose equality is the bytes' (inputcollid of the operator) */
+/* the join of the keys is one of the bytes' equality of one class: the same type, two integer or float types, date = timestamp, or two texts compared by a byte-equal collation */
 bool
 sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 {
@@ -102,16 +114,21 @@ sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
 		return sift_text_bytes_equal(inputcollid);
 	if (int_type(ftype))
 		return int_type(dtype);
-	return ftype == dtype && (ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID || image_key_type(ftype));
+	if (float_type(ftype))
+		return float_type(dtype);
+	if (date_ts_pair(ftype, dtype))
+		return true;
+	return ftype == dtype &&
+		(ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID || ftype == NUMERICOID || image_key_type(ftype));
 }
 
-/* a key the tables hold: an integer, a bool, a text or the bytes of an image_key_type */
+/* a key the tables hold: an integer, float, numeric, date/timestamp, bool, text, or the bytes of an image_key_type */
 bool
 sift_agg_key_type_ok(Oid typid)
 {
 	const SiftAggClass cls = sift_agg_class(typid);
 
-	return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT || image_key_type(typid);
+	return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT || image_key_type(typid);
 }
 
 static int
@@ -215,7 +232,9 @@ clause_key(RestrictInfo *ri, Index fact, StarDim *dims, int nd)
 	if (ri->is_clone)
 		return true;
 	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId ||
-		!op_hashjoinable(op->opno, exprType(linitial(op->args))))
+		!(op_hashjoinable(op->opno, exprType(linitial(op->args))) ||
+		  (date_ts_pair(exprType(linitial(op->args)), exprType(lsecond(op->args))) &&
+		   op_mergejoinable(op->opno, exprType(linitial(op->args))))))
 		return false;
 	a = sift_agg_plain_var(linitial(op->args));
 	b = sift_agg_plain_var(lsecond(op->args));
@@ -412,7 +431,9 @@ key_span(PlannerInfo *root, const StarDim *d)
 	int64		lo = PG_INT64_MAX,
 				hi = PG_INT64_MIN;
 
-	if (d->nkeys != 1 || d->rel->reloptkind != RELOPT_BASEREL || d->rel->rtekind != RTE_RELATION || (v->vartype != INT2OID && v->vartype != INT4OID && v->vartype != INT8OID && v->vartype != DATEOID))
+	if (d->nkeys != 1 || d->rel->reloptkind != RELOPT_BASEREL || d->rel->rtekind != RTE_RELATION ||
+		d->fvar[0]->vartype != d->dvar[0]->vartype ||
+		(v->vartype != INT2OID && v->vartype != INT4OID && v->vartype != INT8OID && v->vartype != DATEOID))
 		return 0;
 	examine_variable(root, (Node *) v, 0, &vd);
 	if (HeapTupleIsValid(vd.statsTuple) && vd.rel != NULL && (vd.isunique || (get_variable_numdistinct(&vd, &isdefault) >= vd.rel->tuples && !isdefault)))
@@ -487,7 +508,7 @@ seed_dims(AggPlan *p, StarDim *dims, int nd)
 		{
 			SiftAggCol	col;
 
-			if (!sift_agg_plan_column(p, (const Expr *) dims[d].fvar[k], false, &col) || !sift_agg_key_type_ok(col.typid) ||
+			if (!sift_agg_plan_read_column(p, (const Expr *) dims[d].fvar[k], false, &col) || !sift_agg_key_type_ok(col.typid) ||
 				!sift_agg_in_target(dims[d].rel, dims[d].dvar[k]))
 				return false;
 			xd->fatt[k] = col.attno;
@@ -817,8 +838,8 @@ probing_col(const SiftAggXDim *xd, const Var *v, Index varno, SiftAggCol *out)
 	if (xd->mode != SAGG_J_INNER_EQUI || (cls != SAGG_C_I32 && cls != SAGG_C_I64) || v->vartype == NUMERICOID)
 		return false;
 	for (int k = 0; k < xd->nkeys; k++)
-		if (xd->kcol[k] == v->varattno && xd->kvarno[k] == varno && xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && xd->kres[k] == 0 && xd->ftype[k] == v->vartype &&
-			xd->ktype[k] == v->vartype)
+		if (xd->kcol[k] == v->varattno && xd->kvarno[k] == varno && xd->fsrc[k] == SAGG_SRC_ATTR && xd->kx[k] == 0 && xd->kres[k] == 0 &&
+			!((xd->null_safe >> k) & 1) && xd->ftype[k] == v->vartype && xd->ktype[k] == v->vartype)
 		{
 			*out = (SiftAggCol) {.attno = xd->fatt[k],.typid = v->vartype,.src = SAGG_SRC_ATTR};
 			return true;

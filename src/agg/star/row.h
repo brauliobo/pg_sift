@@ -1,0 +1,37 @@
+/*
+ * agg/star/row.h - row and shape extraction helpers for agg/star/run.c.
+ */
+#ifndef SIFT_AGG_STAR_ROW_H
+#define SIFT_AGG_STAR_ROW_H
+
+#include "postgres.h"
+
+#include "executor/tuptable.h"
+#include "utils/typcache.h"
+
+#include "agg/ext.h"
+#include "agg/star/star.h"
+
+typedef struct StarCell
+{
+	SiftStarCls cls;
+	Oid			typid;
+	bool		native;
+	int16		typlen;
+} StarCell;
+
+typedef struct StarRead
+{
+	SiftStarShape shape;
+	StarCell	key[SIFT_STAR_MAX_KEYS];
+	StarCell	pay[SIFT_STAR_MAX_PAY];
+	TypeCacheEntry *range_tc;
+} StarRead;
+
+extern SiftStarCls sift_star_cls_of_type(Oid typid);
+extern uint8 sift_star_int_width(Oid typid);
+extern void sift_star_shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh);
+extern void sift_star_read_of(const SiftAggExt *x, int d, uint64 budget, StarRead *rd);
+extern bool sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, uint32 nparts, uint32 part, bool nulls, SiftStarRow *row, uint32 *null_count);
+
+#endif							/* SIFT_AGG_STAR_ROW_H */

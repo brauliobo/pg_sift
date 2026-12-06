@@ -53,6 +53,7 @@ typedef struct SiftAggXDim
 	bool		first_row;		/* a lateral sub-select cut to its first row (agg/lateral_plan.h), read as the first row of each key of its table */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows */
 	int			nkeys;
+	uint32		null_safe;		/* bit k: key k compares IS NOT DISTINCT FROM (NULL matches NULL) */
 	int			fatt[SIFT_STAR_MAX_KEYS];	/* the attribute of the index each key is of the fact table (fsrc SAGG_SRC_ATTR) */
 	Oid			ftype[SIFT_STAR_MAX_KEYS];
 	SiftAggSrc	fsrc[SIFT_STAR_MAX_KEYS];	/* where the probing side has the key: a column of the index, the element of the unnest (fslot: its column) or a payload column of an earlier dimension (fdim, fslot) */

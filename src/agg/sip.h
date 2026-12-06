@@ -40,7 +40,7 @@
 typedef struct SiftSipFilter
 {
 	uint32		state_flags;	/* atomic */
-	SiftVecType key_type;		/* SVEC_I32 or SVEC_I64: the keys are sign-extended */
+	SiftVecType key_type;		/* SVEC_I32, SVEC_I64, SVEC_STRVIEW, or SVEC_DATUM (uuid): integers sign-extended */
 	uint16		n_exact;
 	bool		exact_open;		/* every key so far is in exact_keys */
 	bool		hash_only;		/* a hash was inserted: the keys have no range and no exact set */
@@ -78,8 +78,9 @@ extern void sift_sip_init_at(SiftSipFilter *sip, SiftVecType key_type, uint64 es
 extern SiftSipFilter *sift_sip_create(MemoryContext cxt, SiftVecType key_type, uint64 est_ndv, uint64 max_bytes);
 extern void sift_sip_free(SiftSipFilter *sip);
 
-/* The build side: a key of the filter's type (a NULL key is not inserted) */
+/* The build side: a key of the filter's type, or its precomputed hash for hash-only types (a NULL key is not inserted) */
 extern void sift_sip_insert_i64(SiftSipFilter *sip, int64 key);
+extern void sift_sip_insert_hash(SiftSipFilter *sip, uint64 hash);
 
 /* Ends the build: the flags (READY last, with release order) */
 extern void sift_sip_finalize(SiftSipFilter *sip);

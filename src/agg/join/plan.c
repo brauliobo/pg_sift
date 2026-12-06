@@ -107,10 +107,11 @@ same_probe(const Node *a, const Node *b)
 }
 
 bool
-sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid)
+sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe)
 {
 	for (int k = 0; k < d->nkeys; k++)
-		if (same_probe(d->probe[k], probe) && equal(d->kexpr[k], kexpr) && (kexpr != NULL || (d->key[k]->varno == key->varno && d->key[k]->varattno == key->varattno)))
+		if (d->null_safe[k] == null_safe && same_probe(d->probe[k], probe) && equal(d->kexpr[k], kexpr) &&
+			(kexpr != NULL || (d->key[k]->varno == key->varno && d->key[k]->varattno == key->varattno)))
 			return true;
 	if (d->nkeys == SIFT_STAR_MAX_KEYS || opno >= FirstNormalObjectId || !sift_agg_key_types_agree(exprType(probe), key->vartype, inputcollid))
 		return false;
@@ -118,8 +119,15 @@ sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key,
 	d->kexpr[d->nkeys] = kexpr;
 	d->kcoll[d->nkeys] = inputcollid;
 	d->kopno[d->nkeys] = opno;
+	d->null_safe[d->nkeys] = null_safe;
 	d->key[d->nkeys++] = key;
 	return true;
+}
+
+bool
+sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid)
+{
+	return sift_agg_join_add_key_expr_mode(d, probe, key, kexpr, opno, inputcollid, false);
 }
 
 bool
@@ -356,7 +364,7 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 
 /* the equality of a column of a dimension (other) and a column or an expression of the relations before it (arg), as a key of the dimension */
 static bool
-place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid opno, Oid inputcollid)
+place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, Oid opno, Oid inputcollid, bool null_safe)
 {
 	const Var  *key;
 	const Node *kexpr;
@@ -366,13 +374,14 @@ place_key(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *arg, Node *other, 
 
 	if (d < 0 || sift_star_period(sh->dim[d].mode) || sift_agg_join_expr_role(sh, probe) == ROLE_NONE || sift_agg_join_expr_role(sh, probe) >= d)
 		return false;
-	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && sift_agg_join_clause_level_ok(ri, sh->dim[d].mode) && sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, opno, inputcollid);
+	return (column != NULL || sift_agg_pgexpr_plan_ok(NULL, (const Expr *) probe)) && sift_agg_join_clause_level_ok(ri, sh->dim[d].mode) &&
+		sift_agg_join_add_key_expr_mode(&sh->dim[d], probe, key, kexpr, opno, inputcollid, null_safe);
 }
 
 static bool
-place_key_either(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *a, Node *b, Oid opno, Oid inputcollid)
+place_key_either(SiftAggJoinShape *sh, const RestrictInfo *ri, Node *a, Node *b, Oid opno, Oid inputcollid, bool null_safe)
 {
-	return place_key(sh, ri, a, b, opno, inputcollid) || place_key(sh, ri, b, a, opno, inputcollid);
+	return place_key(sh, ri, a, b, opno, inputcollid, null_safe) || place_key(sh, ri, b, a, opno, inputcollid, null_safe);
 }
 
 /* jsonb_build_array(a1, .. an): its arguments, or NIL when it is not one (or takes a VARIADIC array) */
@@ -398,6 +407,12 @@ jsonb_text(Node *e)
 	return (Node *) c;
 }
 
+static bool
+date_ts_eq(Oid lt, Oid rt)
+{
+	return (lt == DATEOID && rt == TIMESTAMPOID) || (lt == TIMESTAMPOID && rt == DATEOID);
+}
+
 /*
  * jsonb_build_array(a1, .. an) = jsonb_build_array(b1, .. bn), each ai and bi of key types that agree: the two arrays are equal exactly when their texts are (an integer is the same number,
  * a date, timestamp, bool or string the same text, a NULL element the same null), so the texts are a key of the dimension, probed by hash where the equality of the arrays tests every pair
@@ -413,9 +428,16 @@ place_jsonb_array_key(SiftAggJoinShape *sh, const RestrictInfo *ri)
 		list_length(a) != list_length(b))
 		return false;
 	for (int i = 0; i < list_length(a); i++)
-		if (!sift_agg_key_types_agree(exprType(list_nth(a, i)), exprType(list_nth(b, i)), C_COLLATION_OID))
+	{
+		const Oid	at = exprType(list_nth(a, i)),
+					bt = exprType(list_nth(b, i));
+
+		if (at == FLOAT4OID || at == FLOAT8OID || at == NUMERICOID ||
+			bt == FLOAT4OID || bt == FLOAT8OID || bt == NUMERICOID ||
+			date_ts_eq(at, bt) || !sift_agg_key_types_agree(at, bt, C_COLLATION_OID))
 			return false;
-	return place_key_either(sh, ri, jsonb_text(linitial(op->args)), jsonb_text(lsecond(op->args)), TextEqualOperator, C_COLLATION_OID);
+	}
+	return place_key_either(sh, ri, jsonb_text(linitial(op->args)), jsonb_text(lsecond(op->args)), TextEqualOperator, C_COLLATION_OID, false);
 }
 
 /* a semi or anti join matches a row once, by its first dimension row: a condition on the pairs would decide on that one only */
@@ -477,16 +499,27 @@ preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 	return -1;
 }
 
+static bool
+key_op_joinable(const OpExpr *op)
+{
+	const Oid	lt = exprType(linitial(op->args));
+	const Oid	rt = exprType(lsecond(op->args));
+
+	return list_length(op->args) == 2 && op->opno < FirstNormalObjectId &&
+		(op_hashjoinable(op->opno, lt) || (date_ts_eq(lt, rt) && op_mergejoinable(op->opno, lt)));
+}
+
 /* a condition that is no period nor bound of one: a key, an ON condition, or a condition on the pairs (or of the RIGHT join it is under) */
 static bool
 place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 {
-	const OpExpr *op = (const OpExpr *) ri->clause;
+	const bool	null_safe = is_notclause(ri->clause) && IsA(get_notclausearg(ri->clause), DistinctExpr);
+	const OpExpr *op = null_safe ? (const OpExpr *) get_notclausearg(ri->clause) : (const OpExpr *) ri->clause;
 	int			d;
 
-	if (IsA(ri->clause, OpExpr) && list_length(op->args) == 2 && op->opno < FirstNormalObjectId &&
-		op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
-		(place_jsonb_array_key(sh, ri) || place_key_either(sh, ri, linitial(op->args), lsecond(op->args), op->opno, op->inputcollid)))
+	if ((IsA(ri->clause, OpExpr) || null_safe) && key_op_joinable(op) &&
+		((!null_safe && place_jsonb_array_key(sh, ri)) ||
+		 place_key_either(sh, ri, linitial(op->args), lsecond(op->args), op->opno, op->inputcollid, null_safe)))
 		return true;
 	if (!ri->is_pushed_down)
 		return place_on(sh, ri);
@@ -509,9 +542,9 @@ place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
  * A condition under a RIGHT join decides which rows a row of the preserved dimension meets, as its ON clause does; the rows a FULL join keeps of the other side would pass no such filter
  */
 static bool
-place_clause(SiftAggJoinShape *sh, RestrictInfo *ri)
+place_clause(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
-	return ri->is_clone || within_one_dim(sh, ri->required_relids) || sift_agg_join_place_period(sh, ri) || sift_agg_join_place_bound(sh, ri) || place_other(sh, ri);
+	return ri->is_clone || within_one_dim(sh, ri->required_relids) || sift_agg_join_place_period(sh, ri) || sift_agg_join_place_bound(root, sh, ri) || place_other(sh, ri);
 }
 
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);
@@ -533,11 +566,11 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 			if (list_member_ptr(seen, ri))
 				continue;
 			seen = lappend(seen, ri);
-			if (sift_agg_exists_clause(ri) ? !sift_agg_exists_join(root, sh, ri) && !sift_agg_exists_split(root, sh, ri) : !place_clause(sh, ri))
+			if (sift_agg_exists_clause(ri) ? !sift_agg_exists_join(root, sh, ri) && !sift_agg_exists_split(root, sh, ri) : !place_clause(root, sh, ri))
 				return false;
 		}
 	}
-	if (!sift_agg_join_make_periods(sh, place_other))
+	if (!sift_agg_join_make_periods(root, sh, place_other))
 		return false;
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{
@@ -573,7 +606,7 @@ int_key(Oid typid)
 {
 	const SiftAggClass cls = sift_agg_class(typid);
 
-	return cls == SAGG_C_I32 || cls == SAGG_C_I64;
+	return (cls == SAGG_C_I32 || cls == SAGG_C_I64) && typid != NUMERICOID;
 }
 
 /* the join needs the lookup of this node: the planner of the star join (of tables, not of their joins) or of the unnest alone takes every other, and the push of the keys into the scan (join/push.h) the aggregates of a semi join of a small table */
@@ -594,7 +627,8 @@ needs_lookup(PlannerInfo *root, const SiftAggJoinShape *sh, bool rows)
 		if (d->mode != SAGG_J_INNER_EQUI && d->mode != SAGG_J_LEFT_EQUI && d->mode != SAGG_J_SEMI_EQUI)
 			return true;
 		for (int k = 0; k < d->nkeys; k++)
-			if (d->kexpr[k] != NULL || !IsA(d->probe[k], Var) || sift_agg_join_role(sh, (const Var *) d->probe[k]) != ROLE_FACT || !int_key(exprType(d->probe[k])))
+			if (d->null_safe[k] || d->kexpr[k] != NULL || !IsA(d->probe[k], Var) || sift_agg_join_role(sh, (const Var *) d->probe[k]) != ROLE_FACT ||
+				!int_key(exprType(d->probe[k])) || (d->mode == SAGG_J_SEMI_EQUI && date_ts_eq(exprType(d->probe[k]), d->key[k]->vartype)))
 				return true;
 	}
 	return false;
@@ -683,7 +717,7 @@ unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 	{
 		const Node *key = d->kexpr[k] != NULL ? d->kexpr[k] : (const Node *) d->key[k];
 
-		keys[k] = bms_is_subset(pull_varnos(root, (Node *) key), bms_make_singleton(d->key_relid)) ? (SiftAggKey) {.expr = key,.opno = d->kopno[k],.collid = d->kcoll[k]} : (SiftAggKey) {0};
+		keys[k] = bms_is_subset(pull_varnos(root, (Node *) key), bms_make_singleton(d->key_relid)) ? (SiftAggKey) {.expr = key,.opno = d->kopno[k],.collid = d->kcoll[k],.null_safe = d->null_safe[k]} : (SiftAggKey) {0};
 	}
 	return sift_agg_rel_unique_on(find_base_rel(root, d->key_relid), d->nkeys, keys);
 }

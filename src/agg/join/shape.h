@@ -32,6 +32,7 @@ typedef struct SiftAggJoinDim
 	int			kpos[SIFT_STAR_MAX_KEYS];	/* the position of a computed key in the tuples of path */
 	Oid			kcoll[SIFT_STAR_MAX_KEYS];	/* the collation the equality of each key compares by */
 	Oid			kopno[SIFT_STAR_MAX_KEYS];	/* and the equality operator */
+	bool		null_safe[SIFT_STAR_MAX_KEYS];	/* IS NOT DISTINCT FROM: NULL keys match NULL keys */
 	const Node *kexpr[SIFT_STAR_MAX_KEYS];	/* the expression of the columns of the dimension that its key is, which its plan computes (NULL: the column key names); key is then a Var of its type only */
 	bool		lateral;		/* a lateral sub-select cut to one row: its keys are the equalities it ties itself to the relations before it with (agg/lateral_plan.h) */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows, not as the first row of each key of its table */
@@ -71,6 +72,7 @@ extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
 extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid);
 /* the same with a key that an expression of the dimension computes */
 extern bool sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid);
+extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
 /*
  * An inner dimension keyed on the element of the lateral relation and on other columns is keyed on those alone, its keys of the element conditions of the join: PostgreSQL may join it

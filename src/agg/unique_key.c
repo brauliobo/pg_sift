@@ -76,7 +76,8 @@ index_holds_keys(Relation index, Index varno, int nkey, int nord, const SiftAggK
 
 		while (k < nkey + nord && !key_is(&keys[k], varno, attno, e, index->rd_opfamily[n], index->rd_indcollation[n]))
 			k++;
-		if (k == nkey + nord || (k >= nkey && (attno == 0 || (!ix->indnullsnotdistinct && !sift_agg_att_not_null(ix->indrelid, attno)))))
+		if (k == nkey + nord ||
+			((k >= nkey || keys[k].null_safe) && (attno == 0 || (!ix->indnullsnotdistinct && !sift_agg_att_not_null(ix->indrelid, attno)))))
 			return false;
 		if (attno == 0)
 			expr = lnext(exprs, expr);
@@ -197,7 +198,9 @@ static bool
 key_among(const SiftAggKey *keys, int n, const IndexOptInfo *ix, int k, const Node *expr)
 {
 	for (int i = 0; i < n; i++)
-		if (key_is(&keys[i], ix->rel->relid, ix->indexkeys[k], expr, ix->opfamily[k], ix->indexcollations[k]))
+		if (key_is(&keys[i], ix->rel->relid, ix->indexkeys[k], expr, ix->opfamily[k], ix->indexcollations[k]) &&
+			(!keys[i].null_safe || ix->nullsnotdistinct ||
+			 (ix->indexkeys[k] > 0 && bms_is_member(ix->indexkeys[k], ix->rel->notnullattnums))))
 			return true;
 	return false;
 }

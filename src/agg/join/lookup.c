@@ -267,7 +267,9 @@ plan_columns(const List *tlist, const AttrNumber *col, int n, Renumber *rn)
 static bool
 keys_equal(const SiftAggSharedDim *e, const SiftStarShape *sh, const List *key)
 {
-	if (sift_star_period(e->shape.mode) != sift_star_period(sh->mode) || e->shape.nkeys != sh->nkeys || e->shape.budget != sh->budget || !equal(e->key, key))
+	if (sift_star_period(e->shape.mode) != sift_star_period(sh->mode) || e->shape.nkeys != sh->nkeys || e->shape.null_safe != sh->null_safe ||
+		e->shape.date_to_ts_mask != sh->date_to_ts_mask || e->shape.dim_date_to_ts_mask != sh->dim_date_to_ts_mask ||
+		e->shape.budget != sh->budget || !equal(e->key, key))
 		return false;
 	for (int k = 0; k < sh->nkeys; k++)
 		if (e->shape.kcls[k] != sh->kcls[k])

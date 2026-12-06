@@ -1165,3 +1165,9 @@ src/agg/plan/ast.c	src/agg/star/plan.c
 src/agg/plan/ast.c	src/agg/plan/placeholder.c	
 src/agg/plan/ast.c	src/agg/lateral_keys.c	
 src/agg/safety_rls.c	src/agg/safety.c	
+src/agg/star/row.c	src/agg/star/run.c	sift_star_
+src/agg/star/exec.c	src/agg/star/exec.c	sift_star_
+src/agg/star/probe.c	src/agg/star/exec.c	sift_star_
+src/agg/star/int.h	src/agg/star/exec.c	sift_star_
+src/agg/sip_scan.c	src/agg/sip_scan.c	sift_agg_sip_
+src/agg/sip_exec.c	src/agg/sip_scan.c	

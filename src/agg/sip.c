@@ -5,7 +5,10 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "miscadmin.h"
+#include "port/pg_bitutils.h"
+#include "utils/uuid.h"
 
 #include "agg/kern/int.h"
 #include "agg/sip.h"
@@ -42,7 +45,7 @@ sift_sip_init_at(SiftSipFilter *sip, SiftVecType key_type, uint64 est_ndv, uint6
 {
 	const uint32 n_blocks = sip_blocks_for(est_ndv, max_bytes);
 
-	Assert(key_type == SVEC_I32 || key_type == SVEC_I64);
+	Assert(key_type == SVEC_I32 || key_type == SVEC_I64 || key_type == SVEC_STRVIEW || key_type == SVEC_DATUM);
 	memset(sip, 0, sip_size(n_blocks));
 	sip->key_type = key_type;
 	sip->n_blocks = n_blocks;
@@ -103,6 +106,16 @@ sift_sip_insert_i64(SiftSipFilter *sip, int64 key)
 		exact_add(sip, key);
 	sip->n_inserted++;
 	sift_sbbf_insert(sift_sip_blocks(sip), sip->n_blocks, sift_aggk_hash1((uint64) key));
+}
+
+void
+sift_sip_insert_hash(SiftSipFilter *sip, uint64 hash)
+{
+	Assert(!(sift_sip_flags(sip) & SIFT_SIP_FLAG_READY));
+	sip->hash_only = true;
+	sip->exact_open = false;
+	sip->n_inserted++;
+	sift_sbbf_insert(sift_sip_blocks(sip), sip->n_blocks, hash);
 }
 
 double
@@ -274,7 +287,7 @@ sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mas
 	uint16		in = rows_of(io_mask, n),
 				left;
 
-	Assert(keys->dense && keys->type == sip->key_type && n <= SIFT_VEC_LEN && !sip->hash_only);
+	Assert(keys->dense && keys->type == sip->key_type && n <= SIFT_VEC_LEN);
 	if (!keys->all_valid)
 		in = rows_left(io_mask, n, keys->valid);
 	if (!(f & SIFT_SIP_FLAG_READY))
@@ -284,6 +297,50 @@ sift_sip_probe_vec(const SiftSipFilter *sip, const SiftVec *keys, uint64 *io_mas
 		memset(io_mask, 0, AK_NW(n) * sizeof(uint64));
 		return count_rows(st, in, 0);
 	}
+	if (keys->type == SVEC_STRVIEW || keys->type == SVEC_DATUM)
+	{
+		uint64		hashes[SIFT_VEC_LEN];
+		uint16		sel[SIFT_VEC_LEN];
+		uint64		hmask[SIFT_VEC_WORDS];
+		uint16		m = 0;
+
+		Assert(sip->hash_only);
+		if (!(f & SIFT_SIP_FLAG_HAS_BLOOM))
+			return count_rows(st, in, in);
+		for (int w = 0; w < AK_NW(n); w++)
+			for (uint64 bits = io_mask[w]; bits != 0; bits &= bits - 1)
+			{
+				const uint16 r = (uint16) (w * 64 + pg_rightmost_one_pos64(bits));
+
+				if (r < n)
+					sel[m++] = r;
+			}
+		if (m == 0)
+			return count_rows(st, in, 0);
+		if (keys->type == SVEC_STRVIEW)
+			sift_aggk_hash_str_batch(hashes, (const SiftStrView *) keys->data, NULL, sel, m);
+		else
+		{
+			const Datum *vals = (const Datum *) keys->data;
+
+			Assert(keys->typid == UUIDOID);
+			for (uint16 idx = 0; idx < m; idx++)
+			{
+				const pg_uuid_t *u = DatumGetUUIDP(vals[sel[idx]]);
+
+				hashes[idx] = sift_aggk_hash_bytes(u->data, UUID_LEN);
+			}
+		}
+		memset(hmask, 0, AK_NW(m) * sizeof(uint64));
+		for (uint16 idx = 0; idx < m; idx++)
+			hmask[idx >> 6] |= UINT64CONST(1) << (idx & 63);
+		left = sift_aggk->sbbf_probe_vec_hash(sift_sip_blocks(sip), sip->n_blocks, hashes, hmask, m);
+		for (uint16 idx = 0; idx < m; idx++)
+			if (!((hmask[idx >> 6] >> (idx & 63)) & 1))
+				io_mask[sel[idx] >> 6] &= ~(UINT64CONST(1) << (sel[idx] & 63));
+		return count_rows(st, in, left);
+	}
+	Assert(!sip->hash_only);
 	if (keys->type == SVEC_I32)
 	{
 		for (uint16 r = 0; r < n; r++)

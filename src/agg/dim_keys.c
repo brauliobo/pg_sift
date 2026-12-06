@@ -406,7 +406,7 @@ keyed_dim(const SiftAggJoinShape *sh, const SiftAggJoinDim *jd)
 {
 	const Var  *v = sift_agg_plain_var(jd->probe[0]);
 
-	return jd->nkeys == 1 && jd->kexpr[0] == NULL && !jd->lateral && bms_membership(jd->rels) == BMS_SINGLETON && jd->rel->reloptkind == RELOPT_BASEREL &&
+	return jd->nkeys == 1 && !jd->null_safe[0] && jd->kexpr[0] == NULL && !jd->lateral && bms_membership(jd->rels) == BMS_SINGLETON && jd->rel->reloptkind == RELOPT_BASEREL &&
 		v != NULL && v->varno == sh->fact->relid;
 }
 

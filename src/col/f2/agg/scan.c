@@ -370,10 +370,14 @@ setup_spec(AggScan *s, const int *first)
 	for (int d = 0; x != NULL && d < x->ndims; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&x->dim[d], k) && x->dim[d].fsrc[k] == SAGG_SRC_ATTR)
-				col_for(s, first, sift_agg_xdim_key_col(&x->dim[d], k), false, false, 0);
+			{
+				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
+
+				col_for(s, first, key, false, key.scale == SIFT_AGG_SCALE_DATUM, 0);
+			}
 	for (int i = 0; x != NULL && i < x->nrcol; i++)
 		if (x->rcol[i].src == SAGG_SRC_ATTR && x->rcol[i].derive == 0)
-			col_for(s, first, x->rcol[i], false, false, 0);
+			col_for(s, first, x->rcol[i], false, true, 0);
 	setup_derived(s, first);
 	for (int i = 0; i < spec->nfcols; i++)
 		if (spec->fcol[i].derive > 0)

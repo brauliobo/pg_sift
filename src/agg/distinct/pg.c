@@ -5,6 +5,7 @@
 
 #include "catalog/pg_type_d.h"
 #include "utils/builtins.h"
+#include "utils/fmgrprotos.h"
 #include "utils/numeric.h"
 #include "utils/pg_locale.h"
 #include "utils/uuid.h"
@@ -42,6 +43,29 @@ bool
 sift_distinct_collation_ok(Oid collid)
 {
 	return !OidIsValid(collid) || sift_collation_deterministic(collid);
+}
+
+uint64
+sift_distinct_f64_bits(double v)
+{
+	uint64		bits;
+
+	if (v != v)
+		return UINT64CONST(0x7FF8000000000000);
+	if (v == 0.0)
+		return 0;
+	memcpy(&bits, &v, sizeof(bits));
+	return bits;
+}
+
+bytea *
+sift_distinct_numeric_wire(Datum d)
+{
+	bytea	   *wire = DatumGetByteaP(DirectFunctionCall1(numeric_send, d));
+
+	/* Numeric's wire header has ndigits, weight, sign and display scale. */
+	memset(VARDATA(wire) + 6, 0, sizeof(uint16));
+	return wire;
 }
 
 static void

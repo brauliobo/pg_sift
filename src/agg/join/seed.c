@@ -161,6 +161,8 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 			xd->kres[k] = jd->kexpr[k] != NULL ? jd->kpos[k] : 0;
 			xd->kcol[k] = jd->key[k]->varattno;
 			xd->kvarno[k] = bms_membership(jd->rels) == BMS_SINGLETON ? 0 : jd->key[k]->varno;
+			if (jd->null_safe[k])
+				xd->null_safe |= UINT32_C(1) << k;
 		}
 		p->dim_rels = lappend(p->dim_rels, jd->rel);
 		x->ndims = d + 1;

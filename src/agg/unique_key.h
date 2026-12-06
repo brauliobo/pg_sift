@@ -21,6 +21,7 @@ typedef struct SiftAggKey
 	const Node *expr;
 	Oid			opno;
 	Oid			collid;
+	bool		null_safe;
 } SiftAggKey;
 
 /*

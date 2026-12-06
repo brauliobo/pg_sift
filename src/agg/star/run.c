@@ -20,6 +20,7 @@
 #include "agg/star/first_row.h"
 #include "agg/star/keys.h"
 #include "agg/star/leaves.h"
+#include "agg/star/row.h"
 #include "agg/star/run.h"
 #include "agg/star/cost.h"
 #include "core/memtrack.h"
@@ -108,217 +109,6 @@ sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, SiftAggFirs
 	return r;
 }
 
-static SiftStarCls
-cls_of_type(Oid typid)
-{
-	if (!sift_agg_type_native(typid))
-		return get_typbyval(typid) ? SSC_INT : SSC_STR;
-	switch (sift_agg_class(typid))
-	{
-		case SAGG_C_F64:
-			return SSC_F64;
-		case SAGG_C_TEXT:
-			return SSC_STR;
-		default:
-			return SSC_INT;
-	}
-}
-
-static int64
-int_of(Oid typid, Datum v)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return DatumGetInt16(v);
-		case INT4OID:
-		case DATEOID:
-			return DatumGetInt32(v);
-		case BOOLOID:
-			return DatumGetBool(v);
-		default:
-			return DatumGetInt64(v);
-	}
-}
-
-/* How a cell of a column of a dimension is read, resolved once a read: its class, its type and, for a type no native vector holds, the length of the type (-1: a varlena) */
-typedef struct StarCell
-{
-	SiftStarCls cls;
-	Oid			typid;
-	bool		native;
-	int16		typlen;
-} StarCell;
-
-typedef struct StarRead
-{
-	SiftStarShape shape;
-	StarCell	key[SIFT_STAR_MAX_KEYS];
-	StarCell	pay[SIFT_STAR_MAX_PAY];
-	TypeCacheEntry *range_tc;	/* SAGG_J_RANGE_SMALL: the range type of the key */
-} StarRead;
-
-/* the bytes of a datum of a type no native vector holds and that is passed by reference: the whole value, in the memory of the row */
-static void
-datum_bytes(int16 typlen, Datum v, const char **p, uint32 *len)
-{
-	if (typlen == -1)
-	{
-		struct varlena *t = pg_detoast_datum((struct varlena *) DatumGetPointer(v));
-
-		*p = (const char *) t;
-		*len = VARSIZE(t);
-	}
-	else
-	{
-		*p = DatumGetPointer(v);
-		*len = (uint32) typlen;
-	}
-}
-
-static void
-put_cell(const StarCell *c, Datum v, bool isnull, int64 *i, const char **p, uint32 *len, bool *null)
-{
-	*null = isnull;
-	if (isnull)
-		return;
-	if (c->cls == SSC_STR && !c->native)
-		datum_bytes(c->typlen, v, p, len);
-	else if (c->cls == SSC_STR)
-	{
-		struct varlena *t = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(v));
-
-		*p = VARDATA_ANY(t);
-		*len = VARSIZE_ANY_EXHDR(t);
-	}
-	else if (c->cls == SSC_F64)
-	{
-		const double f = c->typid == FLOAT4OID ? (double) DatumGetFloat4(v) : DatumGetFloat8(v);
-
-		memcpy(i, &f, sizeof(double));
-	}
-	else
-		*i = int_of(c->typid, v);
-}
-
-/* the bytes a value of an SSC_INT payload column of the type takes in a dense table: those int_of reads */
-static uint8
-int_width(Oid typid)
-{
-	switch (typid)
-	{
-		case BOOLOID:
-			return 1;
-		case INT2OID:
-			return 2;
-		case INT4OID:
-		case DATEOID:
-			return 4;
-		default:
-			return 8;
-	}
-}
-
-static StarCell
-cell_of(SiftStarCls cls, Oid typid)
-{
-	const bool	native = sift_agg_type_native(typid);
-
-	return (StarCell) {.cls = cls,.typid = typid,.native = native,.typlen = native ? 0 : get_typlen(typid)};
-}
-
-static void
-shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh)
-{
-	const SiftAggXDim *xd = &x->dim[d];
-
-	*sh = (SiftStarShape) {.mode = xd->mode,.nkeys = xd->nkeys,.npay = xd->npay,.budget = budget,.lo_inc = true,.hi_inc = true,.on = x->on[d] != NIL,.sparse = xd->sparse};
-	for (int k = 0; k < xd->nkeys; k++)
-		sh->kcls[k] = sift_star_period(xd->mode) ? SSC_INT : cls_of_type(xd->ktype[k]);
-	for (int c = 0; c < xd->npay; c++)
-	{
-		sh->pcls[c] = cls_of_type(xd->ptype[c]);
-		sh->pwidth[c] = int_width(xd->ptype[c]);
-	}
-}
-
-static void
-read_of(const SiftAggExt *x, int d, uint64 budget, StarRead *rd)
-{
-	const SiftAggXDim *xd = &x->dim[d];
-
-	shape_of(x, d, budget, &rd->shape);
-	for (int k = 0; k < xd->nkeys; k++)
-		rd->key[k] = cell_of(rd->shape.kcls[k], xd->ktype[k]);
-	for (int c = 0; c < xd->npay; c++)
-		rd->pay[c] = cell_of(rd->shape.pcls[c], xd->ptype[c]);
-	rd->range_tc = sift_star_period(xd->mode) ? lookup_type_cache(xd->ktype[0], TYPECACHE_RANGE_INFO) : NULL;
-}
-
-/* The period a range column holds, as the inclusive int64 bounds of its elements: the row of an empty or NULL range is no period, and its first key is its lower bound (the one key a period dimension has) */
-static void
-take_period(const SiftAggXDim *xd, TypeCacheEntry *tc, Datum v, bool isnull, SiftStarRow *row)
-{
-	RangeBound	lower,
-				upper;
-	bool		empty = isnull;
-
-	if (!isnull)
-		range_deserialize(tc, DatumGetRangeTypeP(v), &lower, &upper, &empty);
-	row->lo_null = row->hi_null = empty;
-	row->key_null[0] = isnull;
-	if (empty)
-		return;
-	row->lo = lower.infinite ? PG_INT64_MIN : int_of(xd->ftype[0], lower.val);
-	row->hi = upper.infinite ? PG_INT64_MAX : int_of(xd->ftype[0], upper.val);
-	if ((!lower.infinite && !lower.inclusive && row->lo == PG_INT64_MAX) ||
-		(!upper.infinite && !upper.inclusive && row->hi == PG_INT64_MIN))
-	{
-		row->lo_null = row->hi_null = true;
-		return;
-	}
-	row->lo += !lower.infinite && !lower.inclusive;
-	row->hi -= !upper.infinite && !upper.inclusive;
-	row->lo_null = row->hi_null = row->lo > row->hi;
-	row->key_i[0] = row->lo;
-}
-
-/*
- * The cells of the row of the plan the keys and payload columns are, in the memory of the row; false when the row is not of the part. A row of a NULL key joins nothing: it is taken only when
- * nulls asks for those rows of a dimension a RIGHT or FULL join keeps (counted in r->nulls when passed over), which the end of a pass sends to the output without holding them in its table.
- */
-static bool
-take_row(SiftAggStarRun *r, int d, const StarRead *rd, TupleTableSlot *slot, uint32 nparts, uint32 part, bool nulls, SiftStarRow *row)
-{
-	const SiftAggXDim *xd = &r->x->dim[d];
-	bool		anynull = false;
-
-	for (int k = 0; k < xd->nkeys; k++)
-	{
-		bool		isnull;
-		const Datum v = slot_getattr(slot, xd->kcol[k], &isnull);
-
-		if (sift_star_period(xd->mode))
-			take_period(xd, rd->range_tc, v, isnull, row);
-		else
-			put_cell(&rd->key[k], v, isnull, &row->key_i[k], &row->key_p[k], &row->key_len[k], &row->key_null[k]);
-		anynull |= isnull;
-	}
-	r->nulls += anynull && !nulls && sift_star_preserves_dim(rd->shape.mode);
-	if (anynull != nulls)
-		return false;
-	if (!nulls && nparts > 1 && sift_star_row_part(&rd->shape, row, nparts) != part)
-		return false;
-	for (int c = 0; c < xd->npay; c++)
-	{
-		bool		isnull;
-		const Datum v = slot_getattr(slot, xd->pcol[c], &isnull);
-
-		put_cell(&rd->pay[c], v, isnull, &row->pay_i[c], &row->pay_p[c], &row->pay_len[c], &row->pay_null[c]);
-	}
-	return true;
-}
-
 static TupleTableSlot *
 next_row(SiftAggStarRun *r, int d)
 {
@@ -360,7 +150,7 @@ next_taken(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 p
 		MemoryContextReset(r->rowcx);
 		old = MemoryContextSwitchTo(r->rowcx);
 		*row = (SiftStarRow) {0};
-		keep = take_row(r, d, rd, slot, nparts, part, nulls, row);
+		keep = sift_star_take_row(r->x, d, rd, slot, nparts, part, nulls, row, &r->nulls);
 		MemoryContextSwitchTo(old);
 	}
 	return keep;
@@ -417,7 +207,7 @@ read_dim(SiftAggStarRun *r, int d, uint32 nparts, uint32 part, uint64 budget, bo
 	SiftStarRow row;
 	bool		fits = true;
 
-	read_of(r->x, d, budget, &sh);
+	sift_star_read_of(r->x, d, budget, &sh);
 	sh.shape.mode = pass_mode(r, d);
 	if (rewind)
 	{
@@ -472,7 +262,7 @@ find_kept(SiftAggStarRun *r, int d, uint64 budget)
 {
 	SiftStarShape sh;
 
-	shape_of(r->x, d, budget, &sh);
+	sift_star_shape_of(r->x, d, budget, &sh);
 	r->dc[d] = sift_dimcache_try(r->ps[d], &r->x->dim[d], &sh, r->cx);
 	if (r->dc[d] == NULL || !sift_dimcache_find(r->dc[d], budget, &r->dim[d]))
 		return false;
@@ -528,7 +318,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 
 		if (!keep && pass == 0 && r->nparts[d] == 1)
 		{
-			shape_of(r->x, d, budget, &sh);
+			sift_star_shape_of(r->x, d, budget, &sh);
 			share = sift_agg_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
 		}
 		if (hit)
@@ -608,11 +398,11 @@ sift_agg_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int 
 {
 	SiftStarShape sh = {.mode = mode,.nkeys = 1,.npay = npay,.budget = budget,.lo_inc = true,.hi_inc = true};
 
-	sh.kcls[0] = cls_of_type(ktype);
+	sh.kcls[0] = sift_star_cls_of_type(ktype);
 	for (int c = 0; c < npay; c++)
 	{
-		sh.pcls[c] = cls_of_type(ptypes[c]);
-		sh.pwidth[c] = int_width(ptypes[c]);
+		sh.pcls[c] = sift_star_cls_of_type(ptypes[c]);
+		sh.pwidth[c] = sift_star_int_width(ptypes[c]);
 	}
 	return sift_star_dense_est(&sh, rows, span, str_bytes(&sh, width));
 }
@@ -625,7 +415,7 @@ sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, doubl
 	double		strs,
 				bytes;
 
-	shape_of(x, d, budget, &sh);
+	sift_star_shape_of(x, d, budget, &sh);
 	strs = str_bytes(&sh, width);
 	bytes = x->dim[d].span > 0 ? sift_star_dense_est(&sh, rows, x->dim[d].span, strs) : -1;
 	if (bytes < 0)
@@ -764,7 +554,7 @@ stream_nulls(SiftAggStarRun *r, int d, SiftAggPipe *p)
 	SiftStarRow row;
 	bool		more;
 
-	read_of(r->x, d, dim_budget(r, d), &rd);
+	sift_star_read_of(r->x, d, dim_budget(r, d), &rd);
 	rewind_dim(r, d);
 	sift_star_dim_init(&batch, &rd.shape);
 	do

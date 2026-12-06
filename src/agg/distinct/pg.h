@@ -12,6 +12,10 @@
 
 extern bool sift_distinct_type_ok(Oid typid);
 extern bool sift_distinct_collation_ok(Oid collid);
+/* Canonical 64-bit IEEE bits matching PostgreSQL float8 equality (-0.0 == +0.0, NaN == NaN). */
+extern uint64 sift_distinct_f64_bits(double v);
+/* Numeric wire bytes with display scale zeroed so 1.0 and 1.00 have identical bytes; caller pfree()s. */
+extern bytea *sift_distinct_numeric_wire(Datum d);
 /* The columns of one row, in order: a NULL column is part of the key (the equality of two rows says a NULL equals a NULL) */
 extern void sift_distinct_row_key(SiftDistinctKey *k, int ncols, const Oid *typids, const Datum *values, const bool *nulls);
 

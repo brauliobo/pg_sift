@@ -157,6 +157,8 @@ agg/settings.h
 agg/sip.c
 agg/sip.h
 agg/sip_cases.h
+agg/sip_exec.c
+agg/sip_int.h
 agg/sip_scan.c
 agg/sip_scan.h
 agg/sip_test.c

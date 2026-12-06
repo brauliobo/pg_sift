@@ -303,6 +303,7 @@ agg/lookup/scan_memory	1.16
 agg/lookup/set_ratio	2.38
 agg/lookup/shared	0.68
 agg/lookup/wide_classes	1.29
+agg/lookup_key_types	3.81
 agg/lookup_nan	1.68
 agg/mapped_direct_values	0.69
 agg/matrix_join_parity	1.90

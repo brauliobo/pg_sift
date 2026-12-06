@@ -9,12 +9,12 @@
 
 /* fact.col <@ dim.range or dim.range @> fact.col: the dimension is the periods */
 extern bool sift_agg_join_place_period(SiftAggJoinShape *sh, const RestrictInfo *ri);
-/* a lower or an upper bound of a column of the fact table by a column of the dimension, held until every condition is placed */
-extern bool sift_agg_join_place_bound(SiftAggJoinShape *sh, RestrictInfo *ri);
+/* a lower or an upper bound of a column of the fact table by an expression of one dimension, held until every condition is placed */
+extern bool sift_agg_join_place_bound(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri);
 /*
  * once every condition is placed: each dimension of a lower and an upper bound of one column is the periods between them, and one with a condition of its ON clause is no periods, which
  * are read with no such condition: its range or bounds are conditions of its pairs. place places a clause left alone as any other condition
  */
-extern bool sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri));
+extern bool sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri));
 
 #endif							/* SIFT_AGG_JOIN_PERIOD_H */

@@ -190,12 +190,12 @@ setup_pipe(SiftSrcFold *f)
 			{
 				const SiftAggCol key = sift_agg_xdim_key_col(&x->dim[d], k);
 
-				f->pipe->fslot[d][k] = slot_of(f, &key, false);
+				f->pipe->fslot[d][k] = slot_of(f, &key, key.scale == SIFT_AGG_SCALE_DATUM);
 			}
 	for (int d = 0; d < x->ndims; d++)
 		f->pipe->found_slot[d] = sift_agg_star_found_col(f->a.star, d, &flag) ? slot_of(f, &flag, false) : -1;
 	for (int i = 0; i < x->nrcol; i++)
-		f->pipe->rslot[i] = slot_of(f, &x->rcol[i], false);
+		f->pipe->rslot[i] = slot_of(f, &x->rcol[i], true);
 	for (int i = 0; i < spec->nkeys; i++)
 		f->pipe->key_slot[i] = slot_of(f, &spec->key[i], sift_agg_key_takes_nan(spec, i));
 	for (int b = 0; b < f->nbins; b++)

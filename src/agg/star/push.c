@@ -92,6 +92,7 @@ sift_star_keep_exact(SiftStarDim *d)
 				m = 0;
 
 	if ((d->shape.mode != SAGG_J_INNER_EQUI && d->shape.mode != SAGG_J_SEMI_EQUI) || d->shape.nkeys == 0 || d->shape.kcls[0] != SSC_INT || d->ndistinct == 0 ||
+		(d->shape.null_safe & 1) || (d->shape.date_to_ts_mask & 1) || (d->shape.dim_date_to_ts_mask & 1) ||
 		(uint64) d->ndistinct * SIFT_STAR_EXACT_KEY_BYTES > room)
 		return;
 	/* check-memory: allow bounded by the room half of d->shape.budget leaves past the table (SIFT_STAR_EXACT_KEY_BYTES a key) */
@@ -221,6 +222,8 @@ sift_star_push(const SiftStarDim *d, int k)
 	push.empty = d->ndistinct == 0;
 	if (push.empty)
 		push.kind = SSP_EXACT;
+	else if (((sh->null_safe | sh->date_to_ts_mask | sh->dim_date_to_ts_mask) >> k) & 1)
+		return push;
 	else if (k == 0 && sh->kcls[0] == SSC_INT)
 	{
 		push.kind = d->exact != NULL ? SSP_EXACT : SSP_RANGE;

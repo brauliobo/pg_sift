@@ -6,6 +6,7 @@
 
 #include "agg/dictseen.h"
 #include "agg/distinct/distinct.h"
+#include "agg/distinct/pg.h"
 
 void
 sift_dkey_init(SiftDistinctKey *k, MemoryContext cx)
@@ -41,15 +42,7 @@ sift_dkey_i64(SiftDistinctKey *k, int64 v)
 void
 sift_dkey_f64(SiftDistinctKey *k, double v)
 {
-	int64		bits;
-
-	if (v != v)
-		bits = INT64_C(0x7FF8000000000000);
-	else if (v == 0)
-		bits = 0;
-	else
-		memcpy(&bits, &v, sizeof(bits));
-	sift_dkey_i64(k, bits);
+	sift_dkey_i64(k, (int64) sift_distinct_f64_bits(v));
 }
 
 void
@@ -84,9 +77,7 @@ sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d)
 		return;
 	}
 	SIFT_INVARIANT(typid == NUMERICOID, "count distinct: a key from a datum of type %u", typid);
-	wire = DatumGetByteaP(DirectFunctionCall1(numeric_send, d));
-	/* Numeric's wire header has ndigits, weight, sign and display scale. */
-	memset(VARDATA(wire) + 6, 0, sizeof(uint16));
+	wire = sift_distinct_numeric_wire(d);
 	sift_dkey_bytes(k, VARDATA(wire), VARSIZE(wire) - VARHDRSZ);
 	pfree(wire);
 }

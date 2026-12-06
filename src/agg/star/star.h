@@ -136,6 +136,9 @@ typedef struct SiftStarShape
 {
 	SiftAggJoinMode mode;
 	int			nkeys;
+	uint32		null_safe;		/* bit k: key k compares IS NOT DISTINCT FROM (NULL matches NULL) */
+	uint32		date_to_ts_mask;	/* bit k: probe key k is DATEOID while dim stores Timestamp usecs */
+	uint32		dim_date_to_ts_mask;	/* bit k: dim key k was DATEOID normalized to Timestamp usecs */
 	SiftStarCls kcls[SIFT_STAR_MAX_KEYS];
 	int			npay;
 	SiftStarCls pcls[SIFT_STAR_MAX_PAY];
@@ -199,12 +202,12 @@ sift_star_matched_bytes(const SiftStarDim *d)
 	return ((Size) d->nrows + 63) / 64 * sizeof(uint64);
 }
 
-/* row i (0-based) of a table of the hash form has a NULL key, which no fact row matches (the dense form has no NULL key) */
+/* row i (0-based) of a table of the hash form has a non-null-safe NULL key, which no fact row matches (the dense form has no NULL key) */
 static inline bool
 sift_star_row_null_key(const SiftStarDim *d, uint32 i)
 {
 	for (int k = 0; !d->dense && k < d->shape.nkeys; k++)
-		if (d->null[k][i])
+		if (!((d->shape.null_safe >> k) & 1) && d->null[k][i])
 			return true;
 	return false;
 }

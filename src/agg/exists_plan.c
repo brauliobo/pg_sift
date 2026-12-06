@@ -293,7 +293,7 @@ sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh)
 			return false;
 		rte = planner_rt_fetch(bms_singleton_member(jd->rels), root);
 		for (int k = 0; k < jd->nkeys; k++)
-			keys[k] = (SiftAggKey) {.expr = jd->kexpr[k] != NULL ? jd->kexpr[k] : (const Node *) jd->key[k],.opno = jd->kopno[k],.collid = jd->kcoll[k]};
+			keys[k] = (SiftAggKey) {.expr = jd->kexpr[k] != NULL ? jd->kexpr[k] : (const Node *) jd->key[k],.opno = jd->kopno[k],.collid = jd->kcoll[k],.null_safe = jd->null_safe[k]};
 		if (rte->rtekind != RTE_RELATION || !sift_agg_unique_key(rte->relid, bms_singleton_member(jd->rels), jd->nkeys, 0, keys))
 			return false;
 	}

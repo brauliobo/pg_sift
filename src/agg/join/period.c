@@ -13,6 +13,7 @@
 #include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
@@ -22,6 +23,8 @@
 #include "agg/expr/pg.h"
 #include "agg/join/period.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/join.h"
+#include "agg/safety.h"
 
 /* the range type of the elements whose bounds and probes fit in int64 (InvalidOid: none), and its constructor of two bounds and their flags */
 static Oid
@@ -90,13 +93,13 @@ equi_mode(SiftAggJoinMode mode)
 
 /* the dimension of the column of, probed by the column col of the fact table: a join of a period form with no key yet, of which the clause is a condition */
 static SiftAggJoinDim *
-period_dim(SiftAggJoinShape *sh, const RestrictInfo *ri, const Var *col, const Var *of)
+period_dim(SiftAggJoinShape *sh, const RestrictInfo *ri, const Var *col, int dim)
 {
 	SiftAggJoinDim *d;
 
-	if (col == NULL || of == NULL || sift_agg_join_role(sh, col) != ROLE_FACT || sift_agg_join_role(sh, of) < 0)
+	if (col == NULL || dim < 0 || sift_agg_join_role(sh, col) != ROLE_FACT)
 		return NULL;
-	d = &sh->dim[sift_agg_join_role(sh, of)];
+	d = &sh->dim[dim];
 	return period_mode(d->mode) != 0 && d->nkeys == 0 && sift_agg_join_clause_level_ok(ri, d->mode) ? d : NULL;
 }
 
@@ -124,61 +127,117 @@ sift_agg_join_place_period(SiftAggJoinShape *sh, const RestrictInfo *ri)
 		return false;
 	col = sift_agg_plain_var(holds ? lsecond(op->args) : linitial(op->args));
 	range = sift_agg_plain_var(holds ? linitial(op->args) : lsecond(op->args));
-	if ((d = period_dim(sh, ri, col, range)) == NULL || range_of(col->vartype, &ctor) != range->vartype)
+	if (range == NULL || (d = period_dim(sh, ri, col, sift_agg_join_role(sh, range))) == NULL || range_of(col->vartype, &ctor) != range->vartype)
 		return false;
 	set_period(d, col, range, NULL);
 	d->range = (RestrictInfo *) ri;
 	return true;
 }
 
-/* A bound of a column of the fact table by a column of the dimension, read as col < of (upper) or col > of, inclusive or not */
+/* A bound of a column of the fact table by a dimension expression, read as col < of (upper) or col > of, inclusive or not */
 typedef struct Bound
 {
 	const Var  *col;
-	const Var  *of;
+	const Node *of;
+	int			dim;
 	bool		upper;
 	bool		inc;
 } Bound;
 
+/* the single dimension whose columns every Var of of reads, all present in its target and safe to compute per dimension row; -1 for any other expression */
+static int
+bound_dim(PlannerInfo *root, const SiftAggJoinShape *sh, const Node *of)
+{
+	const Var  *v = sift_agg_plain_var(of);
+	List	   *vars;
+	int			dim = -1;
+
+	if (v != NULL)
+		return v->varlevelsup == 0 ? sift_agg_join_role(sh, v) : -1;
+	if (contain_volatile_functions((Node *) of) || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) of) ||
+		(root != NULL ? agg_query_expr_may_raise(root->parse, unconstify(Node *, of)) : agg_node_may_raise(unconstify(Node *, of))))
+		return -1;
+	vars = pull_var_clause(unconstify(Node *, of), PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return -1;
+	foreach_node(Var, rv, vars)
+	{
+		const int	r = rv->varlevelsup == 0 ? sift_agg_join_role(sh, rv) : -1;
+
+		if (r < 0 || (dim >= 0 && r != dim) || (sh->dim[r].rel != NULL && !sift_agg_in_target(sh->dim[r].rel, rv)))
+		{
+			list_free(vars);
+			return -1;
+		}
+		dim = r;
+	}
+	list_free(vars);
+	return dim;
+}
+
 static bool
-bound_of(const SiftAggJoinShape *sh, const RestrictInfo *ri, Bound *b)
+bound_of(PlannerInfo *root, const SiftAggJoinShape *sh, const RestrictInfo *ri, Bound *b)
 {
 	const OpExpr *op = (const OpExpr *) ri->clause;
-	const Var  *l,
+	const Node *l,
 			   *r;
+	const Var  *lc,
+			   *rc,
+			   *col;
+	const Node *of;
 	Oid			ctor;
-	int			strategy;
+	int			strategy,
+				dim;
+	bool		commuted = false;
 
-	if (!IsA(op, OpExpr) || list_length(op->args) != 2 || (l = sift_agg_plain_var(linitial(op->args))) == NULL || (r = sift_agg_plain_var(lsecond(op->args))) == NULL ||
-		l->vartype != r->vartype || !OidIsValid(range_of(l->vartype, &ctor)))
+	if (!IsA(op, OpExpr) || list_length(op->args) != 2)
 		return false;
-	strategy = get_op_opfamily_strategy(op->opno, lookup_type_cache(l->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf);
-	if (sift_agg_join_role(sh, r) == ROLE_FACT)
+	l = linitial(op->args);
+	r = lsecond(op->args);
+	lc = sift_agg_plain_var(l);
+	rc = sift_agg_plain_var(r);
+	if (rc != NULL && sift_agg_join_role(sh, rc) == ROLE_FACT)
 	{
-		*b = (Bound) {.col = r,.of = l};
-		strategy = strategy == 0 ? 0 : BTCommuteStrategyNumber(strategy);
+		col = rc;
+		of = lc != NULL ? (const Node *) lc : l;
+		commuted = true;
+	}
+	else if (lc != NULL && sift_agg_join_role(sh, lc) == ROLE_FACT)
+	{
+		col = lc;
+		of = rc != NULL ? (const Node *) rc : r;
 	}
 	else
-		*b = (Bound) {.col = l,.of = r};
-	b->upper = strategy == BTLessStrategyNumber || strategy == BTLessEqualStrategyNumber;
-	b->inc = strategy == BTLessEqualStrategyNumber || strategy == BTGreaterEqualStrategyNumber;
+		return false;
+	if (col->vartype != exprType(of) || !OidIsValid(range_of(col->vartype, &ctor)) || (dim = bound_dim(root, sh, of)) < 0)
+		return false;
+	strategy = get_op_opfamily_strategy(op->opno, lookup_type_cache(col->vartype, TYPECACHE_BTREE_OPFAMILY)->btree_opf);
+	if (commuted && strategy != 0)
+		strategy = BTCommuteStrategyNumber(strategy);
+	*b = (Bound) {
+		.col = col,
+		.of = of,
+		.dim = dim,
+		.upper = strategy == BTLessStrategyNumber || strategy == BTLessEqualStrategyNumber,
+		.inc = strategy == BTLessEqualStrategyNumber || strategy == BTGreaterEqualStrategyNumber,
+	};
 	return b->upper || strategy == BTGreaterStrategyNumber || strategy == BTGreaterEqualStrategyNumber;
 }
 
 bool
-sift_agg_join_place_bound(SiftAggJoinShape *sh, RestrictInfo *ri)
+sift_agg_join_place_bound(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	Bound		b;
 	SiftAggJoinDim *d;
 
-	if (!bound_of(sh, ri, &b) || (d = period_dim(sh, ri, b.col, b.of)) == NULL || d->bound[b.upper] != NULL)
+	if (!bound_of(root, sh, ri, &b) || (d = period_dim(sh, ri, b.col, b.dim)) == NULL || d->bound[b.upper] != NULL)
 		return false;
 	d->bound[b.upper] = ri;
 	return true;
 }
 
 static Expr *
-compare(Oid type, int strategy, const Var *a, const Node *b)
+compare(Oid type, int strategy, const Node *a, const Node *b)
 {
 	const Oid	opno = get_opfamily_member(lookup_type_cache(type, TYPECACHE_BTREE_OPFAMILY)->btree_opf, type, type, strategy);
 
@@ -262,13 +321,13 @@ bounds_range(const Bound *lo, const Bound *hi)
 
 /* the dimension of a lower and an upper bound of one column is the periods between them */
 static bool
-pair(SiftAggJoinDim *d, const SiftAggJoinShape *sh)
+pair(PlannerInfo *root, SiftAggJoinDim *d, const SiftAggJoinShape *sh)
 {
 	Bound		lo,
 				hi;
 	Node	   *kexpr;
 
-	if (d->nkeys != 0 || d->bound[0] == NULL || d->bound[1] == NULL || !bound_of(sh, d->bound[0], &lo) || !bound_of(sh, d->bound[1], &hi) || !equal(lo.col, hi.col))
+	if (d->nkeys != 0 || d->bound[0] == NULL || d->bound[1] == NULL || !bound_of(root, sh, d->bound[0], &lo) || !bound_of(root, sh, d->bound[1], &hi) || !equal(lo.col, hi.col))
 		return false;
 	kexpr = bounds_range(&lo, &hi);
 	if (!sift_agg_pgexpr_plan_ok(NULL, (const Expr *) kexpr))
@@ -301,7 +360,7 @@ has_on(const SiftAggJoinDim *d)
  * the periods of the dimensions. A range with conditions of its own in the ON clause is a join again, and those conditions are placed again: an equality a period kept from being a key is one
  */
 bool
-sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
+sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
 {
 	for (int i = 0; i < sh->nd; i++)
 	{
@@ -313,7 +372,7 @@ sift_agg_join_make_periods(SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape
 
 		if (range != NULL)
 			d->on = NIL;
-		if (d->on == NIL && range == NULL && pair(d, sh))
+		if (d->on == NIL && range == NULL && pair(root, d, sh))
 			lo = hi = NULL;
 		d->range = d->bound[0] = d->bound[1] = NULL;
 		foreach_node(RestrictInfo, ri, on)

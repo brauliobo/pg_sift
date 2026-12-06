@@ -128,7 +128,7 @@ SELECT * FROM check_query('FULL JOIN of an emptied dimension, raising equality',
  SELECT d.kind, count(*) FROM facts f FULL JOIN empty_dims d ON d.score = 100.0 / (f.id - 2) GROUP BY 1 $q$);
                         label                        | scan | same |        outcome         
 -----------------------------------------------------+------+------+------------------------
- FULL JOIN of an emptied dimension, raising equality | f    | t    | 22012 division by zero
+ FULL JOIN of an emptied dimension, raising equality | t    | t    | 22012 division by zero
 (1 row)
 
 -- A cheaper condition that is false drops the pair before the cast that raises is tested
@@ -203,14 +203,14 @@ SELECT * FROM check_query('JOIN of an emptied dimension, raising timestamp = dat
  SELECT d.kind, count(*) FROM facts f JOIN empty_dims_mj d ON d.ts = (date '2020-01-01' + (100 / (f.id - 2))) GROUP BY 1 $q$);
                          label                          | scan | same |        outcome         
 --------------------------------------------------------+------+------+------------------------
- JOIN of an emptied dimension, raising timestamp = date | f    | t    | 22012 division by zero
+ JOIN of an emptied dimension, raising timestamp = date | t    | t    | 22012 division by zero
 (1 row)
 
 SELECT * FROM check_query('FULL JOIN of an emptied dimension, raising timestamp = date', $q$
  SELECT d.kind, count(*) FROM facts f FULL JOIN empty_dims_mj d ON d.ts = (date '2020-01-01' + (100 / (f.id - 2))) GROUP BY 1 $q$);
                             label                            | scan | same |        outcome         
 -------------------------------------------------------------+------+------+------------------------
- FULL JOIN of an emptied dimension, raising timestamp = date | f    | t    | 22012 division by zero
+ FULL JOIN of an emptied dimension, raising timestamp = date | t    | t    | 22012 division by zero
 (1 row)
 
 -- A comparison of an indexed column of the dimension may be its Index Cond, tested for every fact row before any other condition or key

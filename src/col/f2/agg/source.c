@@ -17,6 +17,7 @@
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "storage/bufmgr.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
@@ -83,6 +84,9 @@ typedef struct JoinSrc
 	uint64	   *valid[SIFT_AGG_MAX_COLS];
 	uint64	   *nan[SIFT_AGG_MAX_COLS];	/* of a numeric column: the rows that hold a NaN, which valid says are NULL */
 	bool		has_nan[SIFT_AGG_MAX_COLS];
+	int16		typlen[SIFT_AGG_MAX_COLS];
+	bool		typbyval[SIFT_AGG_MAX_COLS];
+	bool		bare[SIFT_AGG_MAX_COLS];
 	SiftVexprMaskIn masks[SIFT_AGG_MAX_MASKS];
 	uint64	   *mbits[SIFT_AGG_MAX_MASKS];
 	uint64	   *mvalid[SIFT_AGG_MAX_MASKS];
@@ -310,6 +314,19 @@ text_cell(JoinSrc *s, const ColView *cv, int r)
 	return v;
 }
 
+static Datum
+datum_cell(MemoryContext cx, const SiftAggInCol *ic, bool bare, const ColView *cv, int r)
+{
+	if (cv->kind == SIFT_CELL_INT)
+		return ic->typid == INT2OID ? Int16GetDatum((int16) cv->i[r]) :
+			ic->typid == INT4OID || ic->typid == DATEOID ? Int32GetDatum((int32) cv->i[r]) : Int64GetDatum(cv->i[r]);
+	if (cv->kind == SIFT_CELL_F8)
+		return ic->typid == FLOAT4OID ? Float4GetDatum((float4) cv->f[r]) : Float8GetDatum(cv->f[r]);
+	if (bare && !(cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB))
+		return sift_f2_bare_datum_of(ic->typid, cv->s[r], cv->slen[r], cx);
+	return PointerGetDatum(memcpy(MemoryContextAlloc(cx, cv->slen[r]), cv->s[r], cv->slen[r]));
+}
+
 static void
 put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
 {
@@ -333,6 +350,9 @@ put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
 			break;
 		case SVEC_STRVIEW:
 			((SiftStrView *) s->data[i])[n] = valid ? text_cell(s, cv, r) : (SiftStrView) {0};
+			break;
+		case SVEC_DATUM:
+			((Datum *) s->data[i])[n] = valid ? datum_cell(s->strings, &s->in.col[i], s->bare[i], cv, r) : (Datum) 0;
 			break;
 		default:
 			((int64 *) s->data[i])[n] = valid ? cv->i[r] : 0;
@@ -391,7 +411,9 @@ batch_fill(JoinSrc *s)
 		merge_pop(s);
 	}
 	for (int i = 0; i < s->in.ncols; i++)
-		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,.type = s->in.col[i].type,.scale = s->in.col[i].scale};
+		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,
+			.type = s->in.col[i].type,.scale = s->in.col[i].scale,.typid = s->in.col[i].type == SVEC_DATUM ? s->in.col[i].typid : InvalidOid,
+			.typlen = s->typlen[i],.typbyval = s->typbyval[i]};
 	return n;
 }
 
@@ -481,6 +503,9 @@ par_gran_sink(void *arg, const SiftF2Batch *b)
 						((SiftStrView *) s->par_data[i])[n] = sv;
 					}
 					break;
+				case SVEC_DATUM:
+					((Datum *) s->par_data[i])[n] = valid ? datum_cell(s->par_gran_cx, &s->in.col[i], s->bare[i], cv, r) : (Datum) 0;
+					break;
 				default:
 					((int64 *) s->par_data[i])[n] = valid ? cv->i[r] : 0;
 					break;
@@ -566,7 +591,9 @@ par_batch_fill(JoinSrc *s)
 				s->has_nan[i] = true;
 			}
 		}
-		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,.type = s->in.col[i].type,.scale = s->in.col[i].scale};
+		s->vec[i] = (SiftVec) {.data = s->data[i],.valid = s->valid[i],.nan = s->has_nan[i] ? s->nan[i] : NULL,.len = (uint16) n,.all_valid = false,.dense = true,
+			.type = s->in.col[i].type,.scale = s->in.col[i].scale,.typid = s->in.col[i].type == SVEC_DATUM ? s->in.col[i].typid : InvalidOid,
+			.typlen = s->typlen[i],.typbyval = s->typbyval[i]};
 	}
 	for (int m = 0; m < s->in.nmasks; m++)
 		for (int k = 0; k < n; k++)
@@ -717,6 +744,12 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 	s->mask_leaf = palloc(Max(in->nmasks, 1) * sizeof(int));
 	s->opts = (SiftStoreScanOpts) {.rel = s->rel,.store = s->store,.snap = s->snap};
 	s->opts.leaves = scan_leaves(s, &s->opts.nleaves);
+	for (int i = 0; i < in->ncols; i++)
+		if (s->in.col[i].type == SVEC_DATUM)
+		{
+			get_typlenbyval(s->in.col[i].typid, &s->typlen[i], &s->typbyval[i]);
+			s->bare[i] = s->store->headerless && sift_f2_type_bare_bytes(s->in.col[i].typid);
+		}
 	s->opts.nan_leaves = numeric_leaves(s);
 	if (in->sip != NULL && in->sip_slot >= 0 && in->sip_slot < in->ncols)
 	{

@@ -22,6 +22,12 @@ int_key_type(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID || typid == DATEOID || typid == TIMESTAMPOID || typid == TIMESTAMPTZOID;
 }
 
+static bool
+plain_int_type(Oid typid)
+{
+	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
+}
+
 static Datum
 key_datum(Oid typid, int64 v)
 {
@@ -139,7 +145,7 @@ sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, int k, SiftS
 	const bool	is_int = d->shape.kcls[k] == SSC_INT;
 	SiftStarPush push;
 
-	if (!OidIsValid(ktype) || (typid != ktype && !(int_key_type(typid) && int_key_type(ktype))) || !pushable_type(d, k, typid))
+	if (!OidIsValid(ktype) || (typid != ktype && !(plain_int_type(typid) && plain_int_type(ktype))) || !pushable_type(d, k, typid))
 		return false;
 	push = sift_star_push(d, k);
 	if (is_int)

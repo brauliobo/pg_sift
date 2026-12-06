@@ -1,0 +1,292 @@
+-- Wave H4: float4/float8/numeric/date=timestamp lookup keys, IS NOT DISTINCT FROM, bound_of() dimension expressions, and text/uuid SIP (deterministic vs non-deterministic collation).
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+SET extra_float_digits = 0;
+CREATE COLLATION h4_nd_icu (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE TABLE h4_f (
+	id int PRIMARY KEY,
+	g int NOT NULL,
+	f4 real,
+	f8 float8,
+	n1 numeric(10, 2),
+	n2 numeric,
+	d date,
+	ts timestamp,
+	tz timestamptz,
+	t text,
+	vc varchar(40),
+	t_icu text COLLATE "und-x-icu",
+	t_nd text COLLATE h4_nd_icu,
+	u uuid,
+	k1 int,
+	k2 int
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_f VALUES
+	(1, 0, '-0.0'::float4, 'NaN'::float8, 1.00, 1.000, '2024-01-10', '2024-01-10 00:00:00', '2024-01-10 00:00:00+00', 'alpha', 'alpha', 'Ab', 'Ab', '11111111-1111-1111-1111-111111111111', 1, NULL),
+	(2, 1, '+0.0'::float4, '-0.0'::float8, 1.0, 'NaN', '2024-01-11', '2024-01-10 12:00:00', '2024-01-10 12:00:00+00', 'beta', 'beta', 'ab', 'ab', '22222222-2222-2222-2222-222222222222', NULL, 2),
+	(3, 2, 'NaN'::float4, '+0.0'::float8, NULL, 'Infinity', 'infinity', 'infinity', 'infinity', NULL, NULL, 'cd', 'cd', NULL, NULL, NULL),
+	(4, 0, '-NaN'::float4, '1.5'::float8, 2.50, '-Infinity', '500000-01-01', '2024-01-11 00:00:00', '2024-01-11 00:00:00+00', 'gamma_long_key_value', 'gamma_long_key_value', NULL, NULL, '33333333-3333-3333-3333-333333333333', 2, 2);
+INSERT INTO h4_f
+SELECT i, i % 5, (i % 7)::float4, (i % 9)::float8,
+	   (i % 10)::numeric(10, 2) + 0.50, (i % 10)::numeric + 0.500,
+	   date '2024-01-01' + (i % 20), timestamp '2024-01-01' + ((i % 20) || ' days')::interval + ((i % 2) * interval '12 hours'),
+	   timestamptz '2024-01-01 00:00:00+00' + ((i % 20) || ' days')::interval,
+	   'k' || (i % 30), 'k' || (i % 30), 'k' || (i % 30), 'k' || (i % 30),
+	   md5((i % 30)::text)::uuid,
+	   CASE WHEN i % 13 = 0 THEN NULL ELSE i % 6 END,
+	   CASE WHEN i % 11 = 0 THEN NULL ELSE i % 4 END
+FROM generate_series(10, 2500) i;
+CREATE TABLE h4_ft (LIKE h4_f INCLUDING DEFAULTS) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO h4_ft SELECT * FROM h4_f;
+CREATE INDEX h4_f_col ON h4_f USING sift_col (id, g, f4, f8, n1, n2, d, ts, tz, t, vc, t_icu, t_nd, u, k1, k2);
+CREATE TABLE h4_d (
+	id int PRIMARY KEY,
+	f4 real,
+	f8 float8,
+	n1 numeric(10, 2),
+	n2 numeric,
+	d date,
+	ts timestamp,
+	t text,
+	vc varchar(40),
+	t_icu text COLLATE "und-x-icu",
+	t_nd text COLLATE h4_nd_icu,
+	u uuid,
+	k1 int,
+	k2 int,
+	z int,
+	val int
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_d VALUES
+	(1, '+0.0'::float4, 'NaN'::float8, 1.0, 1.0, '2024-01-10', '2024-01-10 00:00:00', 'alpha', 'alpha', 'ab', 'ab', '11111111-1111-1111-1111-111111111111', 1, NULL, 1, 100),
+	(2, 'NaN'::float4, '+0.0'::float8, 1.00, 'NaN', '2024-01-10', '2024-01-10 12:00:00', 'beta', 'beta', 'Ab', 'ef', '22222222-2222-2222-2222-222222222222', NULL, 2, 2, 200),
+	(3, '-0.0'::float4, '2.5'::float8, NULL, 'Infinity', 'infinity', 'infinity', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, 300),
+	(4, '1.5'::float4, '-0.0'::float8, 2.500, '-Infinity', '2024-01-11', '2024-01-11 00:00:00', 'gamma_long_key_value', 'gamma_long_key_value', 'cd', 'cd', '33333333-3333-3333-3333-333333333333', 2, 2, 3, 400),
+	(5, '99.0'::float4, '99.0'::float8, 99.00, 99, '2024-03-01', '2024-03-01 00:00:00', 'unmatched', 'unmatched', 'unmatched', 'unmatched', '44444444-4444-4444-4444-444444444444', 99, 99, 4, 500);
+CREATE TABLE h4_u_nnd (k int, val int, CONSTRAINT h4_u_nnd_uk UNIQUE NULLS NOT DISTINCT (k));
+INSERT INTO h4_u_nnd VALUES (1, 10), (2, 20), (NULL, 30);
+CREATE TABLE h4_u_nulls (k int, val int, CONSTRAINT h4_u_nulls_uk UNIQUE (k));
+INSERT INTO h4_u_nulls VALUES (1, 10), (NULL, 30), (NULL, 40);
+VACUUM (FREEZE, ANALYZE) h4_f, h4_ft, h4_d, h4_u_nnd, h4_u_nulls;
+CREATE FUNCTION h4_parity(q text) RETURNS TABLE(rows_on bigint, diff bigint)
+LANGUAGE plpgsql AS $$
+DECLARE d bigint; c bigint;
+BEGIN
+	PERFORM set_config('sift.agg_force', 'on', true);
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	EXECUTE format('CREATE TEMP TABLE h4_on ON COMMIT DROP AS %s', q);
+	SELECT count(*) INTO c FROM h4_on;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE format('CREATE TEMP TABLE h4_off ON COMMIT DROP AS %s', q);
+	SELECT count(*) INTO d FROM ((TABLE h4_on EXCEPT ALL TABLE h4_off) UNION ALL (TABLE h4_off EXCEPT ALL TABLE h4_on)) x;
+	DROP TABLE h4_on, h4_off;
+	rows_on := c; diff := d;
+	RETURN NEXT;
+END $$;
+CREATE FUNCTION h4_has_plan(q text, pat text, verb bool DEFAULT false) RETURNS bool
+LANGUAGE plpgsql AS $$
+DECLARE
+	stmt text;
+	line text;
+BEGIN
+	stmt := 'EXPLAIN (' || CASE WHEN verb THEN 'VERBOSE, ' ELSE '' END || 'COSTS OFF) ' || q;
+	PERFORM set_config('sift.agg_force', 'on', true);
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	FOR line IN EXECUTE stmt LOOP
+		IF line ~ pat THEN RETURN true; END IF;
+	END LOOP;
+	RETURN false;
+END $$;
+SET enable_seqscan = off;
+SET enable_bitmapscan = off;
+SET enable_indexscan = off;
+-- 1. float4 / float8 / numeric / date = timestamp lookup keys (index & sift_table)
+SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'Sift Aggregate') AS agg_plan FROM (VALUES
+	('f4=f4', 'SELECT f.f4, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.f4 = d.f4 GROUP BY 1, 2'),
+	('f8=f8', 'SELECT f.f8, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.f8 = d.f8 GROUP BY 1, 2'),
+	('f4=f8', 'SELECT f.f4, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.f4 = d.f8 GROUP BY 1, 2'),
+	('n1=n1', 'SELECT f.n1, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.n1 = d.n1 GROUP BY 1, 2'),
+	('n2=n2', 'SELECT f.n2, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.n2 = d.n2 GROUP BY 1, 2'),
+	('d=ts', 'SELECT f.d, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.d = d.ts GROUP BY 1, 2'),
+	('ts=d', 'SELECT f.ts, d.id, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.ts = d.d GROUP BY 1, 2'),
+	('tz=d_fallback', 'SELECT f.g, count(*), sum(d.val) FROM h4_f f JOIN h4_d d ON f.tz = d.d GROUP BY 1'),
+	('tbl_f8_n2_d_ts', 'SELECT f.n2, d.id, count(*) FROM h4_ft f LEFT JOIN h4_d d ON f.d = d.ts AND f.n2 = d.n2 GROUP BY 1, 2')
+) t(label, q) ORDER BY label;
+     label      | rows_on | diff | agg_plan 
+----------------+---------+------+----------
+ d=ts           |       3 |    0 | t
+ f4=f4          |       3 |    0 | t
+ f4=f8          |       3 |    0 | t
+ f8=f8          |       3 |    0 | t
+ n1=n1          |       3 |    0 | t
+ n2=n2          |       4 |    0 | t
+ tbl_f8_n2_d_ts |      14 |    0 | t
+ ts=d           |       4 |    0 | t
+ tz=d_fallback  |       1 |    0 | t
+(9 rows)
+
+-- 2. IS NOT DISTINCT FROM (INNER, LEFT, RIGHT, FULL, SEMI, ANTI, composite, unique vs nullable)
+SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'Sift Aggregate') AS agg_plan FROM (VALUES
+	('indf_inner', 'SELECT f.k1, d.id, count(*) FROM h4_f f JOIN h4_d d ON f.k1 IS NOT DISTINCT FROM d.k1 GROUP BY 1, 2'),
+	('indf_left', 'SELECT f.k1, d.id, count(*) FROM h4_f f LEFT JOIN h4_d d ON f.k1 IS NOT DISTINCT FROM d.k1 GROUP BY 1, 2'),
+	('indf_right', 'SELECT f.k1, d.id, count(f.id) AS cf, count(*) AS ct FROM h4_f f RIGHT JOIN h4_d d ON f.k1 IS NOT DISTINCT FROM d.k1 GROUP BY 1, 2'),
+	('indf_full', 'SELECT f.k1, d.id, count(*) FROM h4_f f FULL JOIN h4_d d ON f.k1 = d.k1 AND f.k2 IS NOT DISTINCT FROM d.k2 GROUP BY 1, 2'),
+	('indf_semi', 'SELECT f.k1, count(*) FROM h4_f f WHERE EXISTS (SELECT 1 FROM h4_d d WHERE f.k1 IS NOT DISTINCT FROM d.k1) GROUP BY 1'),
+	('indf_anti', 'SELECT f.k1, count(*) FROM h4_f f WHERE NOT EXISTS (SELECT 1 FROM h4_d d WHERE f.k1 IS NOT DISTINCT FROM d.k1) GROUP BY 1'),
+	('indf_comp_eq_and', 'SELECT f.k1, f.k2, d.id, count(*) FROM h4_f f LEFT JOIN h4_d d ON f.k1 = d.k1 AND f.k2 IS NOT DISTINCT FROM d.k2 GROUP BY 1, 2, 3'),
+	('indf_n2', 'SELECT f.n2, d.id, count(*) FROM h4_f f LEFT JOIN h4_d d ON f.n2 IS NOT DISTINCT FROM d.n2 GROUP BY 1, 2'),
+	('indf_d_ts', 'SELECT f.d, d.id, count(*) FROM h4_f f LEFT JOIN h4_d d ON f.d IS NOT DISTINCT FROM d.ts GROUP BY 1, 2'),
+	('indf_nnd_topn', 'SELECT f.id, u.val FROM h4_f f JOIN h4_u_nnd u ON f.k1 IS NOT DISTINCT FROM u.k ORDER BY f.id LIMIT 10'),
+	('indf_nulls_topn', 'SELECT f.id, u.val FROM h4_f f JOIN h4_u_nulls u ON f.k1 IS NOT DISTINCT FROM u.k ORDER BY f.id, u.val NULLS LAST LIMIT 15')
+) t(label, q) ORDER BY label;
+      label       | rows_on | diff | agg_plan 
+------------------+---------+------+----------
+ indf_anti        |       4 |    0 | t
+ indf_comp_eq_and |      23 |    0 | t
+ indf_d_ts        |      22 |    0 | t
+ indf_full        |      12 |    0 | t
+ indf_inner       |       4 |    0 | t
+ indf_left        |       8 |    0 | t
+ indf_n2          |      14 |    0 | t
+ indf_nnd_topn    |      10 |    0 | f
+ indf_nulls_topn  |      15 |    0 | f
+ indf_right       |       5 |    0 | t
+ indf_semi        |       3 |    0 | t
+(11 rows)
+
+-- 3. bound_of() dimension expressions + safety guards
+SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'daterange\(|tsrange\(', true) AS range_plan FROM (VALUES
+	('date_plus', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.d BETWEEN d.d AND d.d + 30 WHERE d.id <= 4 GROUP BY 1'),
+	('date_plus_left_commuted', 'SELECT d.id, count(d.val) AS cd, count(*) AS ct FROM h4_f f LEFT JOIN h4_d d ON d.d + 30 >= f.d AND d.d <= f.d AND d.id <= 4 GROUP BY 1'),
+	('ts_plus_interval', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.ts BETWEEN d.ts AND d.ts + interval ''7 days'' WHERE d.id <= 4 GROUP BY 1'),
+	('expr_raising_guard', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.id BETWEEN 1 AND 100 / d.z WHERE d.z > 0 GROUP BY 1'),
+	('expr_volatile_guard', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.id BETWEEN d.id AND d.id + (random() * 0)::int GROUP BY 1'),
+	('expr_multirel_guard', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.d >= d.d AND f.d <= d.d + f.g AND d.id <= 4 GROUP BY 1')
+) t(label, q) ORDER BY label;
+          label          | rows_on | diff | range_plan 
+-------------------------+---------+------+------------
+ date_plus               |       4 |    0 | t
+ date_plus_left_commuted |       5 |    0 | t
+ expr_multirel_guard     |       4 |    0 | f
+ expr_raising_guard      |       4 |    0 | f
+ expr_volatile_guard     |       4 |    0 | f
+ ts_plus_interval        |       4 |    0 | t
+(6 rows)
+
+-- 4. SIP on text, varchar, uuid, deterministic ICU vs non-deterministic ICU (20k rows)
+CREATE TABLE h4_sip_f (
+	id int PRIMARY KEY,
+	t text,
+	vc varchar(40),
+	t_icu text COLLATE "und-x-icu",
+	t_nd text COLLATE h4_nd_icu,
+	u uuid
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_sip_f
+SELECT i,
+	   CASE WHEN i % 97 = 0 THEN NULL WHEN i = 1 THEN repeat('wide_sip_key_', 100) ELSE 'k' || (i % 500) END,
+	   CASE WHEN i % 97 = 0 THEN NULL ELSE 'v' || (i % 500) END,
+	   CASE WHEN i % 500 = 0 THEN 'Ab' ELSE 'i' || (i % 500) END,
+	   CASE WHEN i % 500 = 0 THEN 'Ab' ELSE 'n' || (i % 500) END,
+	   CASE WHEN i % 97 = 0 THEN NULL ELSE md5((i % 500)::text)::uuid END
+FROM generate_series(1, 20000) i;
+CREATE INDEX h4_sip_f_col ON h4_sip_f USING sift_col (id, t, vc, t_icu, t_nd, u);
+CREATE TABLE h4_sip_ft (LIKE h4_sip_f INCLUDING DEFAULTS) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO h4_sip_ft SELECT * FROM h4_sip_f;
+CREATE TABLE h4_sip_d (
+	id int PRIMARY KEY,
+	t text,
+	vc varchar(40),
+	t_icu text COLLATE "und-x-icu",
+	t_nd text COLLATE h4_nd_icu,
+	u uuid,
+	keep bool NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_sip_d
+SELECT i,
+	   CASE WHEN i = 1 THEN repeat('wide_sip_key_', 100) WHEN i = 2 THEN NULL ELSE 'k' || i END,
+	   CASE WHEN i = 2 THEN NULL ELSE 'v' || i END,
+	   CASE WHEN i = 3 THEN 'ab' WHEN i = 4 THEN 'Ab' ELSE 'i' || i END,
+	   CASE WHEN i = 3 THEN 'ab' ELSE 'n' || i END,
+	   CASE WHEN i = 2 THEN NULL ELSE md5(i::text)::uuid END,
+	   i <= 10
+FROM generate_series(1, 500) i;
+VACUUM (FREEZE, ANALYZE) h4_sip_f, h4_sip_ft, h4_sip_d;
+SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'Sift Join Filter') AS sip_plan FROM (VALUES
+	('sip_col_text', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.t = d.t WHERE d.keep'),
+	('sip_col_varchar', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.vc = d.vc WHERE d.keep'),
+	('sip_col_uuid', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.u = d.u WHERE d.keep'),
+	('sip_col_det_icu', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.t_icu = d.t_icu WHERE d.keep'),
+	('sip_col_nondet_icu_refused', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.t_nd = d.t_nd WHERE d.keep'),
+	('sip_tbl_text', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_ft f JOIN h4_sip_d d ON f.t = d.t WHERE d.keep'),
+	('sip_tbl_uuid', 'SELECT f.id AS fid, d.id AS did FROM h4_sip_ft f JOIN h4_sip_d d ON f.u = d.u WHERE d.keep')
+) t(label, q) ORDER BY label;
+           label            | rows_on | diff | sip_plan 
+----------------------------+---------+------+----------
+ sip_col_det_icu            |     360 |    0 | t
+ sip_col_nondet_icu_refused |     400 |    0 | f
+ sip_col_text               |     318 |    0 | t
+ sip_col_uuid               |     357 |    0 | t
+ sip_col_varchar            |     357 |    0 | t
+ sip_tbl_text               |     318 |    0 | t
+ sip_tbl_uuid               |     357 |    0 | t
+(7 rows)
+
+-- Spill and parallel parity checks
+SET work_mem = '64kB';
+SELECT 'spill_indf_left' AS label, (h4_parity('SELECT f.k1, d.id, count(*) FROM h4_f f LEFT JOIN h4_d d ON f.k1 IS NOT DISTINCT FROM d.k1 GROUP BY 1, 2')).*;
+      label      | rows_on | diff 
+-----------------+---------+------
+ spill_indf_left |       8 |    0
+(1 row)
+
+RESET work_mem;
+SET max_parallel_workers = 4;
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SELECT 'par_sip_text' AS label, (h4_parity('SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.t = d.t WHERE d.keep')).*;
+    label     | rows_on | diff 
+--------------+---------+------
+ par_sip_text |     318 |    0
+(1 row)
+
+SELECT 'par_sip_uuid' AS label, (h4_parity('SELECT f.id AS fid, d.id AS did FROM h4_sip_f f JOIN h4_sip_d d ON f.u = d.u WHERE d.keep')).*;
+    label     | rows_on | diff 
+--------------+---------+------
+ par_sip_uuid |     357 |    0
+(1 row)
+
+SELECT 'par_sip_tbl_text' AS label, (h4_parity('SELECT f.id AS fid, d.id AS did FROM h4_sip_ft f JOIN h4_sip_d d ON f.t = d.t WHERE d.keep')).*;
+      label       | rows_on | diff 
+------------------+---------+------
+ par_sip_tbl_text |     318 |    0
+(1 row)
+
+SELECT 'par_sip_tbl_uuid' AS label, (h4_parity('SELECT f.id AS fid, d.id AS did FROM h4_sip_ft f JOIN h4_sip_d d ON f.u = d.u WHERE d.keep')).*;
+      label       | rows_on | diff 
+------------------+---------+------
+ par_sip_tbl_uuid |     357 |    0
+(1 row)
+
+SELECT 'par_indf_left' AS label, (h4_parity('SELECT f.k1, d.id, count(*) FROM h4_f f LEFT JOIN h4_d d ON f.k1 IS NOT DISTINCT FROM d.k1 GROUP BY 1, 2')).*;
+     label     | rows_on | diff 
+---------------+---------+------
+ par_indf_left |       8 |    0
+(1 row)
+
+RESET max_parallel_workers;
+RESET max_parallel_workers_per_gather;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+RESET min_parallel_index_scan_size;
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+RESET enable_seqscan;
+DROP FUNCTION h4_parity(text), h4_has_plan(text, text, bool);
+DROP TABLE h4_sip_f, h4_sip_ft, h4_sip_d, h4_u_nnd, h4_u_nulls, h4_f, h4_ft, h4_d;
+DROP COLLATION h4_nd_icu;

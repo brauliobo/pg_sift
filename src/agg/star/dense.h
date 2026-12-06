@@ -12,7 +12,8 @@
 static inline bool
 sift_star_dense_shape(const SiftStarShape *sh)
 {
-	return !sh->sparse && !sift_star_period(sh->mode) && !sift_star_preserves_dim(sh->mode) && sh->nkeys == 1 && sh->kcls[0] == SSC_INT;
+	return !sh->sparse && !sift_star_period(sh->mode) && !sift_star_preserves_dim(sh->mode) && sh->nkeys == 1 && sh->kcls[0] == SSC_INT &&
+		sh->null_safe == 0 && sh->date_to_ts_mask == 0 && sh->dim_date_to_ts_mask == 0;
 }
 
 static inline uint32
