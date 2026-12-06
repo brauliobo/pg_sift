@@ -662,7 +662,15 @@ INSERT INTO fpar VALUES (7, 1.7e308, 3e38, '90000000000000000', '170000000 years
 INSERT INTO fpar SELECT 7 + g % 40000, g % 7, 1, 1, '1 s' FROM generate_series(1, 200000) g;
 INSERT INTO fpar VALUES (7, 1.6e308, 3e38, '90000000000000000', '170000000 years');
 CREATE INDEX fpar_col ON fpar USING sift_col (k, v, f, m, iv);
-VACUUM (FREEZE, ANALYZE) fthr, ffrz, fgen, fpar;
+-- a serial table past work_mem sends its states to the spill, and two that only overflow merged are in two flushes: the first and the last rows (the planner expects few groups)
+CREATE TABLE fspl (k int, v float8, f float4, m money, iv interval, t text);
+INSERT INTO fspl SELECT g % 100, 1, 1, 1, '1 s', 'x' FROM generate_series(1, 1000) g;
+CREATE INDEX fspl_col ON fspl USING sift_col (k, v, f, m, iv, t);
+VACUUM (FREEZE, ANALYZE) fthr, ffrz, fgen, fpar, fspl;
+INSERT INTO fspl VALUES (7, 1.7e308, 3e38, '90000000000000000', '170000000 years', 'x');
+-- 40000 groups of 5 rows: fewer rows fold the first and the last into one flush of the spill (they then raise as the table merges them, which the fix is not needed for)
+INSERT INTO fspl SELECT 7 + g % 40000, g % 7, 1, 1, '1 s', 'x' FROM generate_series(1, 200000) g;
+INSERT INTO fspl VALUES (7, 1.6e308, 3e38, '90000000000000000', '170000000 years', 'x');
 -- the planner expects few groups of fgen
 INSERT INTO fgen SELECT g % 6000, 1 FROM generate_series(1, 24000) g;
 INSERT INTO fgen VALUES (5999, 3e38), (5999, 3e38);
@@ -740,6 +748,68 @@ SELECT * FROM check_query('aggregate with no combine function past work_mem, eve
  aggregate with no combine function past work_mem, every group | t    | t    | [{"k": 0, "sum": 14, "sum_nocombine": 14}, {"k": 1, "sum": 14, "sum_nocombine": 14}, {"k":
 (1 row)
 
+SELECT c.* FROM unnest(ARRAY['sum(f)', 'sum(m)', 'sum(iv)']) a,
+ check_query('LIMIT of spilled generic sums past work_mem: ' || a, format($q$ SELECT k, %s FROM fspl GROUP BY 1 LIMIT 1 $q$, a)) c;
+                        label                         | scan | same |              outcome               
+------------------------------------------------------+------+------+------------------------------------
+ LIMIT of spilled generic sums past work_mem: sum(f)  | t    | t    | 22003 value out of range: overflow
+ LIMIT of spilled generic sums past work_mem: sum(m)  | t    | t    | 22003 money out of range
+ LIMIT of spilled generic sums past work_mem: sum(iv) | t    | t    | 22008 interval out of range
+(3 rows)
+
+SELECT c.* FROM unnest(ARRAY['sum(f)', 'sum(m)', 'sum(iv)']) a,
+ check_query('MATERIALIZED CTE of spilled generic sums read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a FROM fspl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
+                              label                               | scan | same |              outcome               
+------------------------------------------------------------------+------+------+------------------------------------
+ MATERIALIZED CTE of spilled generic sums read by EXISTS: sum(f)  | t    | t    | 22003 value out of range: overflow
+ MATERIALIZED CTE of spilled generic sums read by EXISTS: sum(m)  | t    | t    | 22003 money out of range
+ MATERIALIZED CTE of spilled generic sums read by EXISTS: sum(iv) | t    | t    | 22008 interval out of range
+(3 rows)
+
+SELECT * FROM check_query('spilled generic sums past work_mem, every group', $q$ SELECT count(*), sum(f) sf, sum(m) sm, sum(iv) si FROM (SELECT k, sum(f) f, sum(m) m, sum(iv) iv FROM fspl WHERE k <> 7 GROUP BY 1) x $q$);
+                      label                      | scan | same |                                          outcome                                          
+-------------------------------------------------+------+------+-------------------------------------------------------------------------------------------
+ spilled generic sums past work_mem, every group | t    | t    | [{"sf": 200985, "si": "@ 55 hours 49 mins 45 secs", "sm": "$200,985.00", "count": 40006}]
+(1 row)
+
+-- under sift.agg_exact_float a float sum raises as two partial sums merge: of a frozen table's rows, and of the spill
+SET sift.agg_exact_float = on;
+SELECT * FROM check_query('exact float LIMIT of a table past work_mem', $q$ SELECT k, sum(v) FROM ffrz GROUP BY 1 LIMIT 1 $q$);
+                   label                    | scan | same |              outcome               
+--------------------------------------------+------+------+------------------------------------
+ exact float LIMIT of a table past work_mem | t    | t    | 22003 value out of range: overflow
+(1 row)
+
+SELECT * FROM check_query('exact float MATERIALIZED CTE of a table past work_mem read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(v) a FROM ffrz GROUP BY 1)
+ SELECT EXISTS (SELECT 1 FROM s) $q$);
+                                label                                 | scan | same |              outcome               
+----------------------------------------------------------------------+------+------+------------------------------------
+ exact float MATERIALIZED CTE of a table past work_mem read by EXISTS | t    | t    | 22003 value out of range: overflow
+(1 row)
+
+SELECT * FROM check_query('exact float GROUPING SETS of a table past work_mem', $q$ SELECT k, sum(v) FROM ffrz GROUP BY GROUPING SETS ((k), ()) LIMIT 1 $q$);
+                       label                        | scan | same |              outcome               
+----------------------------------------------------+------+------+------------------------------------
+ exact float GROUPING SETS of a table past work_mem | t    | t    | 22003 value out of range: overflow
+(1 row)
+
+SELECT c.* FROM unnest(ARRAY['sum(v)', 'avg(v)']) a,
+ check_query('exact float MATERIALIZED CTE of a spilled float read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a, min(t) b FROM fspl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
+                                 label                                  | scan | same |              outcome               
+------------------------------------------------------------------------+------+------+------------------------------------
+ exact float MATERIALIZED CTE of a spilled float read by EXISTS: sum(v) | t    | t    | 22003 value out of range: overflow
+ exact float MATERIALIZED CTE of a spilled float read by EXISTS: avg(v) | t    | t    | 22003 value out of range: overflow
+(2 rows)
+
+SELECT * FROM check_query('exact float spilled sums, every group', $q$ SELECT count(*), sum(a) a, min(b) b FROM (SELECT k, sum(v) a, min(t) b FROM fspl WHERE k <> 7 GROUP BY 1) x $q$);
+                 label                 | scan | same |                  outcome                  
+---------------------------------------+------+------+-------------------------------------------
+ exact float spilled sums, every group | t    | t    | [{"a": 600971, "b": "x", "count": 40006}]
+(1 row)
+
+RESET sift.agg_exact_float;
 RESET work_mem;
 RESET sift.test_agg_par_min_rows;
 RESET parallel_tuple_cost;
@@ -864,11 +934,11 @@ SELECT * FROM check_query('CTE reader HAVING folding to a key', $q$ WITH s AS (S
 \set VERBOSITY sqlstate
 SET sift.enable_agg = off;
 WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1) SELECT k, max(a) FROM s GROUP BY k HAVING k = 5 UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING k = 6;
-psql:test/common/sql/agg/raising_safety.sql:362: ERROR:  22003
+psql:test/common/sql/agg/raising_safety.sql:387: ERROR:  22003
 SET sift.enable_agg = on;
 SET enable_seqscan = off;
 WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1) SELECT k, max(a) FROM s GROUP BY k HAVING k = 5 UNION ALL SELECT k, min(a) FROM s GROUP BY k HAVING k = 6;
-psql:test/common/sql/agg/raising_safety.sql:365: ERROR:  22003
+psql:test/common/sql/agg/raising_safety.sql:390: ERROR:  22003
 RESET enable_seqscan;
 \set VERBOSITY default
 RESET sift.agg_force;

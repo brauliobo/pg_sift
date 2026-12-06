@@ -291,7 +291,15 @@ INSERT INTO fpar VALUES (7, 1.7e308, 3e38, '90000000000000000', '170000000 years
 INSERT INTO fpar SELECT 7 + g % 40000, g % 7, 1, 1, '1 s' FROM generate_series(1, 200000) g;
 INSERT INTO fpar VALUES (7, 1.6e308, 3e38, '90000000000000000', '170000000 years');
 CREATE INDEX fpar_col ON fpar USING sift_col (k, v, f, m, iv);
-VACUUM (FREEZE, ANALYZE) fthr, ffrz, fgen, fpar;
+-- a serial table past work_mem sends its states to the spill, and two that only overflow merged are in two flushes: the first and the last rows (the planner expects few groups)
+CREATE TABLE fspl (k int, v float8, f float4, m money, iv interval, t text);
+INSERT INTO fspl SELECT g % 100, 1, 1, 1, '1 s', 'x' FROM generate_series(1, 1000) g;
+CREATE INDEX fspl_col ON fspl USING sift_col (k, v, f, m, iv, t);
+VACUUM (FREEZE, ANALYZE) fthr, ffrz, fgen, fpar, fspl;
+INSERT INTO fspl VALUES (7, 1.7e308, 3e38, '90000000000000000', '170000000 years', 'x');
+-- 40000 groups of 5 rows: fewer rows fold the first and the last into one flush of the spill (they then raise as the table merges them, which the fix is not needed for)
+INSERT INTO fspl SELECT 7 + g % 40000, g % 7, 1, 1, '1 s', 'x' FROM generate_series(1, 200000) g;
+INSERT INTO fspl VALUES (7, 1.6e308, 3e38, '90000000000000000', '170000000 years', 'x');
 -- the planner expects few groups of fgen
 INSERT INTO fgen SELECT g % 6000, 1 FROM generate_series(1, 24000) g;
 INSERT INTO fgen VALUES (5999, 3e38), (5999, 3e38);
@@ -316,6 +324,23 @@ SELECT * FROM check_query('LIMIT of an aggregate with no combine function past w
 SELECT * FROM check_query('MATERIALIZED CTE of an aggregate with no combine function read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum_nocombine(f) a FROM fgen GROUP BY 1)
  SELECT EXISTS (SELECT 1 FROM s) $q$);
 SELECT * FROM check_query('aggregate with no combine function past work_mem, every group', $q$ SELECT k, sum_nocombine(f), sum(f) FROM fgen WHERE k <> 5999 GROUP BY 1 $q$);
+SELECT c.* FROM unnest(ARRAY['sum(f)', 'sum(m)', 'sum(iv)']) a,
+ check_query('LIMIT of spilled generic sums past work_mem: ' || a, format($q$ SELECT k, %s FROM fspl GROUP BY 1 LIMIT 1 $q$, a)) c;
+SELECT c.* FROM unnest(ARRAY['sum(f)', 'sum(m)', 'sum(iv)']) a,
+ check_query('MATERIALIZED CTE of spilled generic sums read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a FROM fspl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
+SELECT * FROM check_query('spilled generic sums past work_mem, every group', $q$ SELECT count(*), sum(f) sf, sum(m) sm, sum(iv) si FROM (SELECT k, sum(f) f, sum(m) m, sum(iv) iv FROM fspl WHERE k <> 7 GROUP BY 1) x $q$);
+-- under sift.agg_exact_float a float sum raises as two partial sums merge: of a frozen table's rows, and of the spill
+SET sift.agg_exact_float = on;
+SELECT * FROM check_query('exact float LIMIT of a table past work_mem', $q$ SELECT k, sum(v) FROM ffrz GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('exact float MATERIALIZED CTE of a table past work_mem read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(v) a FROM ffrz GROUP BY 1)
+ SELECT EXISTS (SELECT 1 FROM s) $q$);
+SELECT * FROM check_query('exact float GROUPING SETS of a table past work_mem', $q$ SELECT k, sum(v) FROM ffrz GROUP BY GROUPING SETS ((k), ()) LIMIT 1 $q$);
+SELECT c.* FROM unnest(ARRAY['sum(v)', 'avg(v)']) a,
+ check_query('exact float MATERIALIZED CTE of a spilled float read by EXISTS: ' || a, format($q$ WITH s AS MATERIALIZED (SELECT k, %s a, min(t) b FROM fspl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$, a)) c;
+SELECT * FROM check_query('exact float spilled sums, every group', $q$ SELECT count(*), sum(a) a, min(b) b FROM (SELECT k, sum(v) a, min(t) b FROM fspl WHERE k <> 7 GROUP BY 1) x $q$);
+RESET sift.agg_exact_float;
 RESET work_mem;
 RESET sift.test_agg_par_min_rows;
 RESET parallel_tuple_cost;
