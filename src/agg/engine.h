@@ -378,6 +378,7 @@ typedef struct SiftAggSpec
 	bool		constant_groups;	/* GROUP BY of expressions that read no column: no group when no row is read (the single set of no keys has a row only once a row was folded) */
 	List	   *genref;			/* the Aggref of each SAGG_GEN_PG and SAGG_OSA aggregate, in the order of agg (agg/gen/gen.h) */
 	bool		tid_range;		/* the WHERE bounds ctid: the rows whose heap row's ctid is in [tid_lo, tid_hi), as block << 16 | offset (agg/vet.h) */
+	bool		may_raise;		/* true if any expression, agg, key, or unnest/join part of the spec may raise (SiftAggFuse refuses to fuse) */
 	uint64		tid_lo;
 	uint64		tid_hi;
 	uint32		lock_k;			/* LIMIT + OFFSET of a query with no ORDER BY, HAVING or DISTINCT: any K groups with their exact aggregates answer it, so the group table takes no group after the K-th (0: all groups) */

@@ -55,21 +55,34 @@ sift_f2_unnest_path_recheck(UnRun *u, const SiftF2ExtBatch *b)
 	foreach_ptr(PathBound, bound, u->path_bounds)
 	{
 		const SiftF2ElemStream *stream = &b->elem[bound->stream];
-		const double *values = stream->child_data[bound->slot];
-		const uint64 *valid = stream->child_valid[bound->slot];
-		const uint32 *offsets = stream->layout.offsets;
+		const UnStream *st = &u->st[bound->stream];
+		int			pc = -1;
 
-		for (int w = 0; w < (b->n + 63) / 64; w++)
-			for (uint64 bits = u->held[w]; bits != 0; bits &= bits - 1)
+		for (int c = 0; c < st->nchild; c++)
+			if (st->child_slot[c] == bound->slot)
 			{
-				const uint32 row = w * 64 + __builtin_ctzll(bits);
-
-				for (uint32 e = offsets[row]; e < offsets[row + 1]; e++)
-					if (((valid[e >> 6] >> (e & 63)) & 1) && values[e] == bound->value)
-					{
-						u->held[w] &= ~(UINT64CONST(1) << (row & 63));
-						break;
-					}
+				pc = c;
+				break;
 			}
+		if (pc < 0 || stream->child_type[pc] != SVEC_F64)
+			continue;
+		{
+			const double *values = stream->child_data[pc];
+			const uint64 *valid = stream->child_valid[pc];
+			const uint32 *offsets = stream->layout.offsets;
+
+			for (int w = 0; w < (b->n + 63) / 64; w++)
+				for (uint64 bits = u->held[w]; bits != 0; bits &= bits - 1)
+				{
+					const uint32 row = w * 64 + __builtin_ctzll(bits);
+
+					for (uint32 e = offsets[row]; e < offsets[row + 1]; e++)
+						if (((valid[e >> 6] >> (e & 63)) & 1) && values[e] == bound->value)
+						{
+							u->held[w] &= ~(UINT64CONST(1) << (row & 63));
+							break;
+						}
+				}
+		}
 	}
 }

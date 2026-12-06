@@ -620,7 +620,7 @@ extern void sift_scope_read_pairs(SiftScopeRead *rd);
 /*
  * What the reads of the server paid, on top of the filled read, for the pairs changed since the floor of scope ord (col/f1/scope/paid.c), in the instructions of the prices of this file. The sum is in the metapage
  * of the index (SiftMetaPageData.scope_paid: logged, so a restart or a crash keeps it, and a standby replays it), zero again in the switch that moves the floor; the epoch is the floor a read
- * paid under (sift_scope_epoch), so that a read that ends after the refill raised the floor adds nothing to the new one. A read notes in its backend (sift_scope_paid_note) and the look of the backend
+ * paid under (sift_scope_epoch), so that a read that ends after the refill raised the floor adds nothing to the new one. The look of the backend
  * writes the sum (sift_scope_paid_flush: at the end of the statement, up to half the price of the refresh, never in a standby, a parallel operation or a VACUUM); sift_scope_paid is what the metapage has plus what this backend has not written yet
  */
 extern uint64 sift_scope_epoch(const SiftConnStamp *floor, int ord);

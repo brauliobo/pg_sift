@@ -52,7 +52,8 @@ SELECT arms_shared(:'u_disj') AS unordered_disjoint_shared, same(:'u_disj') AS u
 
 -- 2. FULL OUTER JOIN with path_avgs (avg / stddev_samp): fuses when bounded, falls back cleanly when huge float8 exceeds 2^400
 \set fo_avg 'WITH a AS (SELECT kind, count(*) AS n, avg((doc -> ''v'')::float8) AS m, stddev_samp((doc -> ''v'')::float8) AS sd FROM uev WHERE day >= ''2026-03-05'' GROUP BY kind), b AS (SELECT kind, sum(qty) AS q, avg((doc -> ''v'')::float8) AS m FROM uev WHERE day >= ''2026-03-05'' AND qty > 2 GROUP BY kind) SELECT coalesce(a.kind, b.kind) AS k, a.n, round(a.m::numeric, 6), round(a.sd::numeric, 6), b.q, round(b.m::numeric, 6) FROM a FULL OUTER JOIN b USING (kind) ORDER BY 1'
-SELECT arms_shared(:'fo_avg') AS path_avg_foj_shared, same(:'fo_avg') AS path_avg_foj_same;
+SELECT (arms_shared(:'fo_avg') = CASE WHEN coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' THEN 0 ELSE 2 END) AS path_avg_foj_ok,
+       same(:'fo_avg') AS path_avg_foj_same;
 
 -- Arm with huge float8 (> 2^400) in FULL OUTER JOIN triggers fallback safely and matches PG
 INSERT INTO uev VALUES (9999, date '2026-03-10', 'huge', 7, '{"v": 1e130}');
@@ -102,6 +103,61 @@ SELECT arms_shared(:'part_foj') AS part_foj_shared, same(:'part_foj') AS part_fo
 -- Arms touching different pruned partitions keep their own scans cleanly
 \set part_diff 'SELECT kind, count(*) AS n FROM pev WHERE part_k = 1 GROUP BY kind UNION ALL SELECT kind, count(*) FROM pev WHERE part_k = 2 GROUP BY kind'
 SELECT arms_shared(:'part_diff') AS part_diff_shared, same(:'part_diff') AS part_diff_same;
+
+-- 5. Raising sibling arms under LIMIT 0, outer LIMIT, or empty-outer LEFT JOIN must not fuse
+INSERT INTO uev VALUES (9998, date '2026-03-10', 'a', 0, '{"v": "bad"}');
+CREATE TABLE un_ev (id int, kind text, doc jsonb, arr jsonb, arr_bad jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO un_ev VALUES (1, 'a', '{"k": 1}', '[1, 2]', '[{"k": "x", "v": "bad"}]');
+INSERT INTO un_ev SELECT i, (ARRAY['a','b'])[1 + i % 2], jsonb_build_object('k', i), '[{"k": "x", "v": 1}]'::jsonb, '[{"k": "x", "v": 1}]'::jsonb FROM generate_series(2, 3000) i;
+CREATE INDEX un_ev_col ON un_ev USING sift_col (id, kind, doc, arr, arr_bad) WITH (paths = 'doc.* int4, arr[]{k text, v int4}, arr_bad[]{k text, v float8}');
+VACUUM (FREEZE, ANALYZE) un_ev;
+
+CREATE TABLE fuse_safe_cases (ord int, label text, q text);
+INSERT INTO fuse_safe_cases VALUES
+	(1, 'uev limit0 json cast',
+	 $q$SELECT kind, count(*)::bigint AS x FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind
+	    UNION ALL (SELECT kind, sum((doc ->> 'v')::int)::bigint FROM uev WHERE id > 0 AND day >= '2026-03-05' GROUP BY kind LIMIT 0)$q$),
+	(2, 'uev limit0 div0',
+	 $q$SELECT kind, count(*)::bigint AS x FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind
+	    UNION ALL (SELECT kind, sum((1 / (qty - qty))::bigint) FROM uev WHERE id > 0 AND day >= '2026-03-05' GROUP BY kind LIMIT 0)$q$),
+	(3, 'uev limit0 genref',
+	 $q$SELECT kind, count(*)::text AS x FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind
+	    UNION ALL (SELECT kind, jsonb_object_agg(NULL::text, id)::text FROM uev WHERE id > 0 AND day >= '2026-03-05' GROUP BY kind LIMIT 0)$q$),
+	(4, 'uev empty left join',
+	 $q$WITH a AS (SELECT kind, count(*) AS n FROM uev WHERE id > 0 AND kind = 'none' GROUP BY kind),
+	         b AS (SELECT kind, sum((doc ->> 'v')::int) AS sv FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind)
+	    SELECT a.kind, a.n, b.sv FROM a LEFT JOIN b USING (kind)$q$),
+	(5, 'uev outer limit',
+	 $q$(SELECT kind, count(*)::bigint AS x FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind
+	     UNION ALL SELECT kind, sum((doc ->> 'v')::int)::bigint FROM uev WHERE id > 0 AND day >= '2026-03-05' GROUP BY kind) LIMIT 1$q$),
+	(6, 'tev limit0 div0',
+	 $q$SELECT kind, count(*)::bigint AS x FROM tev WHERE day >= '2026-03-05' AND kind = 'a' GROUP BY kind
+	    UNION ALL (SELECT kind, sum((1 / (qty - qty))::bigint) FROM tev WHERE day >= '2026-03-05' GROUP BY kind LIMIT 0)$q$),
+	(7, 'tev empty left join',
+	 $q$WITH a AS (SELECT kind, count(*) AS n FROM tev WHERE kind = 'none' GROUP BY kind),
+	         b AS (SELECT kind, sum((1 / (qty - qty))::bigint) AS sv FROM tev WHERE kind = 'a' GROUP BY kind)
+	    SELECT a.kind, a.n, b.sv FROM a LEFT JOIN b USING (kind)$q$),
+	(8, 'pev limit0 div0',
+	 $q$SELECT kind, count(*)::bigint AS x FROM pev WHERE id > 100 AND kind = 'a' GROUP BY kind
+	    UNION ALL (SELECT kind, sum((1 / (qty - qty))::bigint) FROM pev WHERE id > 100 GROUP BY kind LIMIT 0)$q$),
+	(9, 'pev empty left join',
+	 $q$WITH a AS (SELECT kind, count(*) AS n FROM pev WHERE kind = 'none' GROUP BY kind),
+	         b AS (SELECT kind, sum((1 / (qty - qty))::bigint) AS sv FROM pev WHERE kind = 'a' GROUP BY kind)
+	    SELECT a.kind, a.n, b.sv FROM a LEFT JOIN b USING (kind)$q$),
+	(10, 'unnest limit0 non-object keys',
+	 $q$SELECT kind, count(*) AS n FROM un_ev CROSS JOIN LATERAL jsonb_object_keys(doc) AS k WHERE kind = 'b' GROUP BY kind
+	    UNION ALL (SELECT kind, count(*) FROM un_ev CROSS JOIN LATERAL jsonb_object_keys(arr) AS k WHERE kind = 'a' GROUP BY kind LIMIT 0)$q$),
+	(11, 'uev left join path avg bad',
+	 $q$WITH a AS (SELECT kind, count(*) AS n FROM uev WHERE id > 0 AND kind = 'none' GROUP BY kind),
+	         b AS (SELECT kind, avg((doc -> 'v')::float8) AS m FROM uev WHERE id > 0 AND kind = 'a' GROUP BY kind)
+	    SELECT a.kind, a.n, b.m FROM a LEFT JOIN b USING (kind)$q$),
+	(12, 'unnest limit0 recset bad',
+	 $q$SELECT l.k, count(*)::bigint AS n FROM un_ev CROSS JOIN LATERAL jsonb_to_recordset(arr_bad) AS l(k text, v float8) WHERE kind = 'b' GROUP BY l.k
+	    UNION ALL (SELECT l.k, avg(l.v)::bigint FROM un_ev CROSS JOIN LATERAL jsonb_to_recordset(arr_bad) AS l(k text, v float8) WHERE kind = 'a' GROUP BY l.k LIMIT 0)$q$);
+
+SELECT ord, label, arms_shared(q) AS shared, same(q) AS parity FROM fuse_safe_cases ORDER BY ord;
+DROP TABLE fuse_safe_cases, un_ev;
+DELETE FROM uev WHERE id = 9998;
 
 DROP TABLE pev, tev, uev;
 DROP FUNCTION pg_fallback(text), arms_shared(text), same(text);

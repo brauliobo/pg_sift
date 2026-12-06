@@ -108,6 +108,7 @@ sift_f2_unnest_drop_failed(UnRun *u, int n)
 	{
 		u->held[w] &= ~u->raised[w];
 		u->bs.mask[w] &= ~(u->failed[w] & ~u->raised[w]);
+		u->heap[w] |= u->bs.mask[w] & ~u->held[w];
 	}
 	return count_active(&u->bs) > 0;
 }

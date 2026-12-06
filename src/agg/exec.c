@@ -147,7 +147,8 @@ static bool
 agg_fusable(const SiftAggState *st)
 {
 	if (st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
-		!sift_agg_fuse_batch_quals_ok(st->spec) || !fusable_source(st) ||
+		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state ? st->css.ss.ps.state->es_plannedstmt : NULL, st->css.ss.ps.plan) ||
+		!fusable_source(st) ||
 		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
 		return false;
 	for (int k = 0; k < st->nsources; k++)
@@ -331,11 +332,9 @@ static void
 agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 {
 	SiftAggState *alone[SIFT_AGG_FUSE_MAX_ARMS];
-	SiftAggState *unsafe[SIFT_AGG_FUSE_MAX_ARMS];
 	SiftAggScanArm *arms;
 	int			nkeys,
 				nalone = 0,
-				nunsafe = 0,
 				left;
 
 	for (int i = 0; i < c->narms; i++)
@@ -344,20 +343,8 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 
 		if (!star_fits_pass(owner) || !sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
 			alone[nalone++] = owner;
-		else if (owner != st && owner->path_avgs > 0)
-		{
-			bind_params(owner);
-			if (!exec_agg_path_avgs_ok(owner, estate->es_snapshot))
-				unsafe[nunsafe++] = owner;
-		}
 	}
-	left = c->narms - nunsafe - nalone;
-	for (int i = 0; i < nunsafe; i++)
-	{
-		sift_agg_fuse_detach(&unsafe[i]->arm);
-		exec_agg_use_postgres(unsafe[i]);
-		unsafe[i]->ran = true;
-	}
+	left = c->narms - nalone;
 	for (int i = 0; i < nalone; i++)
 		run_alone(alone[i], estate);
 	if (left == 0)

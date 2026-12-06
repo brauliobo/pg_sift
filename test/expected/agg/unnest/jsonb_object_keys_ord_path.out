@@ -195,6 +195,88 @@ ORDER BY tb.ord, q.ord;
  i1_f1 |  32 | scalar not empty all    | scan same
 (64 rows)
 
+-- Float8 jsonb_path_exists / @? boundary rows combined with LATERAL unnest / recordset / array_elements / WITH ORDINALITY
+CREATE FUNCTION make_lat(tbl text, f1 bool, use_table bool) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+	PERFORM set_config('sift.test_create_format1', f1::text, true);
+	IF use_table THEN
+		EXECUTE format('CREATE TABLE %I (id int, arr jsonb, arr_num jsonb, tags text[]) USING sift_table WITH (autovacuum_enabled = false)', tbl);
+	ELSE
+		EXECUTE format('CREATE TABLE %I (id int, arr jsonb, arr_num jsonb, tags text[]) WITH (autovacuum_enabled = false)', tbl);
+	END IF;
+	EXECUTE format($i$INSERT INTO %I VALUES
+		(1, '[{"k": "x", "score": 5.5}]', '[{"k": "x", "score": 5.5}]', ARRAY['t1', 't2']),
+		(2, '[{"k": "y", "score": 5.4999999999999999999}]', '[{"k": "y", "score": 5.4999999999999999999}]', ARRAY['t1', 't3']);
+		INSERT INTO %I SELECT i, '[{"k": "a", "score": 1.0}]', '[{"k": "a", "score": 1.0}]', ARRAY['t1'] FROM generate_series(3, 400) i;$i$, tbl, tbl);
+	IF NOT use_table THEN
+		EXECUTE format('CREATE INDEX %I ON %I USING sift_col (id, arr, arr_num, tags) WITH (paths = ''arr[]{k text, score float8}, arr_num[]{k text, score float8}'')',
+			tbl || '_col', tbl);
+	END IF;
+END $$;
+SELECT make_lat('lat_f2', false, false), make_lat('lat_f1', true, false);
+ make_lat | make_lat 
+----------+----------
+          | 
+(1 row)
+
+VACUUM (FREEZE, ANALYZE) lat_f2, lat_f1;
+CREATE TABLE lat_qs (ord serial, label text, q text);
+INSERT INTO lat_qs (label, q) VALUES
+	('unnest where > 5.5',        'SELECT tag, count(*) AS c FROM $T CROSS JOIN LATERAL unnest(tags) AS tag WHERE jsonb_path_exists(arr, ''$[*] ? (@.score > 5.5)'') GROUP BY 1'),
+	('unnest filter >= 5.5',      'SELECT tag, count(*) FILTER (WHERE jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'')) AS c FROM $T CROSS JOIN LATERAL unnest(tags) AS tag GROUP BY 1'),
+	('unnest is false > 5.5',     'SELECT tag, count(*) AS c FROM $T CROSS JOIN LATERAL unnest(tags) AS tag WHERE (arr @? ''$[*] ? (@.score > 5.5)'') IS FALSE AND id <= 3 GROUP BY 1'),
+	('unnest case >= 5.5',        'SELECT CASE WHEN jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'') THEN ''hi'' ELSE ''lo'' END AS b, tag, count(*) AS c FROM $T CROSS JOIN LATERAL unnest(tags) AS tag GROUP BY 1, 2'),
+	('elems ord where > 5.5',     'SELECT t.elem->>''k'' AS k, t.ord, count(*) AS c FROM $T CROSS JOIN LATERAL jsonb_array_elements(arr) WITH ORDINALITY AS t(elem, ord) WHERE jsonb_path_exists(arr, ''$[*] ? (@.score > 5.5)'') GROUP BY 1, 2'),
+	('elems ord filter >= 5.5',   'SELECT t.elem->>''k'' AS k, t.ord, count(*) FILTER (WHERE jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'')) AS c FROM $T CROSS JOIN LATERAL jsonb_array_elements(arr) WITH ORDINALITY AS t(elem, ord) GROUP BY 1, 2'),
+	('recset ord where > 5.5',    'SELECT t.k, t.ord, count(*) AS c FROM $T CROSS JOIN LATERAL ROWS FROM (jsonb_to_recordset(arr_num) AS (k text, score float8)) WITH ORDINALITY AS t(k, score, ord) WHERE jsonb_path_exists(arr, ''$[*] ? (@.score > 5.5)'') GROUP BY 1, 2'),
+	('recset ord filter >= 5.5',  'SELECT t.k, t.ord, count(*) FILTER (WHERE jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'')) AS c FROM $T CROSS JOIN LATERAL ROWS FROM (jsonb_to_recordset(arr_num) AS (k text, score float8)) WITH ORDINALITY AS t(k, score, ord) GROUP BY 1, 2');
+SELECT tb.name, q.ord, q.label, sift_helpers.agg_check_outcome(replace(q.q, '$T', tb.name)) AS outcome
+FROM (VALUES (1, 'lat_f2'), (2, 'lat_f1')) tb(ord, name), lat_qs q
+ORDER BY tb.ord, q.ord;
+  name  | ord |          label           |  outcome   
+--------+-----+--------------------------+------------
+ lat_f2 |   1 | unnest where > 5.5       | scan same
+ lat_f2 |   2 | unnest filter >= 5.5     | scan same
+ lat_f2 |   3 | unnest is false > 5.5    | plain same
+ lat_f2 |   4 | unnest case >= 5.5       | scan same
+ lat_f2 |   5 | elems ord where > 5.5    | scan same
+ lat_f2 |   6 | elems ord filter >= 5.5  | scan same
+ lat_f2 |   7 | recset ord where > 5.5   | scan same
+ lat_f2 |   8 | recset ord filter >= 5.5 | scan same
+ lat_f1 |   1 | unnest where > 5.5       | plain same
+ lat_f1 |   2 | unnest filter >= 5.5     | plain same
+ lat_f1 |   3 | unnest is false > 5.5    | plain same
+ lat_f1 |   4 | unnest case >= 5.5       | plain same
+ lat_f1 |   5 | elems ord where > 5.5    | plain same
+ lat_f1 |   6 | elems ord filter >= 5.5  | plain same
+ lat_f1 |   7 | recset ord where > 5.5   | plain same
+ lat_f1 |   8 | recset ord filter >= 5.5 | plain same
+(16 rows)
+
+SELECT make_lat('lat_tbl', false, true);
+ make_lat 
+----------
+ 
+(1 row)
+
+VACUUM (FREEZE, ANALYZE) lat_tbl;
+SELECT q.ord, q.label, sift_helpers.agg_check_outcome(replace(q.q, '$T', 'lat_tbl')) AS outcome
+FROM lat_qs q ORDER BY q.ord;
+ ord |          label           |  outcome  
+-----+--------------------------+-----------
+   1 | unnest where > 5.5       | scan same
+   2 | unnest filter >= 5.5     | scan same
+   3 | unnest is false > 5.5    | scan same
+   4 | unnest case >= 5.5       | scan same
+   5 | elems ord where > 5.5    | scan same
+   6 | elems ord filter >= 5.5  | scan same
+   7 | recset ord where > 5.5   | scan same
+   8 | recset ord filter >= 5.5 | scan same
+(8 rows)
+
+DROP TABLE lat_tbl;
+DROP TABLE lat_qs, lat_f2, lat_f1;
+DROP FUNCTION make_lat(text, bool, bool);
 -- Error parity on non-object jsonb_object_keys & strict non-array jsonpath
 SELECT sift_helpers.agg_check_outcome('SELECT k, count(*) FROM i1_err CROSS JOIN LATERAL jsonb_object_keys(doc) AS k GROUP BY 1') AS err_array_f2;
                    err_array_f2                   

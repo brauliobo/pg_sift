@@ -16,8 +16,12 @@
 struct SiftClause;
 struct SiftAggScanSrc;
 
-/* The batch quals of the arm (those no scan key says) can run on the rows of a pass its gate allows: none of them raises an error for some rows or runs a sub-plan */
-extern bool sift_agg_fuse_batch_quals_ok(const SiftAggSpec *spec);
+/* Plan-time check: true when no expression, key, aggregate, derivation, or join/unnest item in spec may raise */
+extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec);
+
+/* Exec-time check: true when the arm may safely share a scan pass (no raising expression, cast, or unnest element) */
+extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggScanSrc *sources, int nsources,
+								 const PlannedStmt *planned, const Plan *arm_plan);
 
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
 extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);

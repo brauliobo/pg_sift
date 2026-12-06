@@ -32,6 +32,7 @@
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
 #include "agg/cost/model.h"
+#include "agg/fuse/keys.h"
 #include "agg/scope/route.h"
 #include "agg/source_rel.h"
 #include "agg/vexpr.h"
@@ -474,7 +475,10 @@ bind_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p, StringInf
 static bool
 compile_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p)
 {
-	return pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
+	const bool	ok = pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
+
+	p->spec.may_raise = ok && !sift_agg_fuse_plan_ok(p->root, &p->spec);
+	return ok;
 }
 
 /* What the plan is, whichever relation of a partition it reads */

@@ -198,7 +198,7 @@ extern uint32 sift_cseg_unit_lower_bound(const SiftColSegment *seg, uint32 id);
 
 /*
  * The unit that holds the rows of superblock sb (of the block blk) of a segment cut by superblock, nsb if it has none. A segment cut by key has no such unit: its units hold
- * a range of keys, whatever the blocks, and the answer is SIFT_CUNIT_UNKNOWN: the caller reads every unit that sift_cseg_sb_in_spans names for the block.
+ * a range of keys, whatever the blocks, and the answer is SIFT_CUNIT_UNKNOWN: the caller scans every unit of the segment whose key range overlaps the block.
  * Both are at least nsb, so a caller that tests only `u >= nsb` takes a key-cut segment for one that holds no row of the block: ask for UNKNOWN first wherever that is wrong.
  */
 #define SIFT_CUNIT_UNKNOWN	PG_UINT32_MAX

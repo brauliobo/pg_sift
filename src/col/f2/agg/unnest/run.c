@@ -272,7 +272,7 @@ restrict_where(UnRun *u, const SiftF2ExtBatch *b)
 			u->wvecs[i] = (SiftVec *) &b->col[u->wcol[i]];
 	sift_clause_eval(&u->where, u->wvecs, b->n, NULL, keep);
 	for (int w = 0; w < (b->n + 63) / 64; w++)
-		u->bs.mask[w] &= keep[w] | (u->where_flags ? b->elem->poison[w] : 0);
+		u->bs.mask[w] &= keep[w] | (u->where_flags ? ~u->held[w] : 0);
 }
 
 /* the element columns of stream s of the batch */

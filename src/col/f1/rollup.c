@@ -154,13 +154,13 @@ release_worker(Oid db)
 	SpinLockRelease(&sh->lock);
 }
 
+#ifdef SIFT_TESTING
 static bool
 register_worker(void)
 {
 	return sift_worker_register(SIFT_WK_COL_ROLLUP, sift_worker_subject_db(), (Datum) 0);
 }
 
-#ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_rollup_worker);
 
 /* sift._test_col_rollup_worker(): a worker of this database that no request made, which finds the shared table as the server has it (made by none, or not to be made) */

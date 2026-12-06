@@ -83,7 +83,43 @@ INSERT INTO cte_cases VALUES
 	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
 	         b1 AS (SELECT g, sum(v) AS sv FROM c WHERE g = 1 GROUP BY g),
 	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
-	    SELECT coalesce(b1.g, b2.g) AS g, b1.sv, b2.sv FROM b1 FULL OUTER JOIN b2 USING (g)$q$);
+	    SELECT coalesce(b1.g, b2.g) AS g, b1.sv, b2.sv FROM b1 FULL OUTER JOIN b2 USING (g)$q$),
+	('unsafe: FOJ unused raising col',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT b1.g, b1.n FROM b1 FULL OUTER JOIN b2 USING (g)$q$),
+	('unsafe: FOJ USING col only',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT g, b1.n FROM b1 FULL OUTER JOIN b2 USING (g)$q$),
+	('safe: FOJ alias reads raising col',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT j.g, j.n, j.sv FROM (b1 FULL OUTER JOIN b2 USING (g)) AS j$q$),
+	('unsafe: raising Aggref reader',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v, CASE WHEN id = 99999 THEN NULL ELSE id::text END AS nk FROM ev)
+	    SELECT g, jsonb_object_agg(nk, id)::text AS x FROM c GROUP BY g
+	    UNION ALL SELECT g, sum(v)::text FROM c GROUP BY g$q$),
+	('unsafe: enclosing level div0 above reader',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g ORDER BY count(*) DESC LIMIT 1),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT g, (1 / (n - n))::bigint AS x FROM b1 UNION ALL SELECT g, sv FROM b2$q$),
+	('unsafe: outer WHERE div0 above FOJ',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT b1.g, b1.n FROM b1 FULL OUTER JOIN b2 USING (g) WHERE 1 / (b1.n - b1.n) > 0$q$),
+	('unsafe: sibling union branch div0',
+	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g LIMIT 1),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT g, n::bigint AS x FROM b1
+	    UNION ALL SELECT g, (1 / (id - id))::bigint FROM ev
+	    UNION ALL SELECT g, sv FROM b2$q$);
 
 -- Clean data: check inlining behavior and result parity
 SELECT label, shared_copy(q) AS shared_copy, outcome(q, false) = outcome(q, true) AS same_ok
