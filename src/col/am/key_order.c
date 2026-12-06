@@ -96,3 +96,32 @@ sift_key_order_parse(const char *text, SiftKeyOrderItem *items, int *n, bool tab
 		p++;
 	}
 }
+
+/* 'column: bloom' and 'column: trigram' items separated by commas, or empty: the columns are resolved where the index or table is built */
+const char *
+sift_skip_index_syntax(const char *value)
+{
+	const char *p = value;
+
+	while (*p != '\0')
+	{
+		pfree(sift_ident_take(&p, ":,"));
+		if (*p++ != ':')
+			return "an item is 'column: bloom' or 'column: trigram'";
+		while (isspace((unsigned char) *p))
+			p++;
+		if (strncmp(p, "bloom", 5) == 0)
+			p += 5;
+		else if (strncmp(p, "trigram", 7) == 0)
+			p += 7;
+		else
+			return "the kind of a skipping index is bloom or trigram";
+		while (isspace((unsigned char) *p))
+			p++;
+		if (*p == ',')
+			p++;
+		else if (*p != '\0')
+			return "the items are separated by commas";
+	}
+	return NULL;
+}

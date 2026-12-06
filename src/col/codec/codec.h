@@ -138,6 +138,8 @@ extern const char *sift_cc_policy_parse(const char *spec, SiftCcPolicy *p);
 extern const char *sift_cc_policy_validate_list(const char *spec);
 /* The column option list "policy" or "policy; col=policy; ...": the policy of colname (the first entry without '=' is the default). */
 extern const char *sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p);
+/* Resolves the policy of ncols columns (colnames[0..ncols)) in one pass over spec; fills def_out if non-NULL. */
+extern const char *sift_cc_policy_for_columns(const char *spec, const char *const *colnames, int ncols, SiftCcPolicy *policies, SiftCcPolicy *def_out);
 /* Text of a policy as sift_cc_policy_parse() reads it (palloc'd). */
 extern char *sift_cc_policy_name(const SiftCcPolicy *p);
 extern void sift_cc_policy_default(SiftCcPolicy *p);

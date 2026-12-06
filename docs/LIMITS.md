@@ -45,6 +45,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | single allocation for wide aggregation keys | `1,073,741,823 (~1024 MiB) bytes` | groups spill before exceeding the cap | — | `agg/ht/spill.h` |
 | reference test ceiling for a lookup whose dense capacity depends on memory | `524,288 slots` | keys outside the dense span use a hash table | — | `agg/star/dense.c` |
 | serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `agg/scope/scan.c` |
+| query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/plan/cte_read.h` `SIFT_CTE_READ_MAX_STEPS` |
 
 ## Column index (`src/col`)
 

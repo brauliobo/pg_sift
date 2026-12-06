@@ -29,6 +29,7 @@
 #include "col/f2/compact/epoch.h"
 #include "col/f2/preagg/v2.h"
 #include "col/scope/scope.h"
+#include "col/shred/shred.h"
 #include "core/cmp.h"
 #include "core/f2/io_stream.h"
 #include "core/f1/lane.h"
@@ -140,7 +141,32 @@ SYNTAX_VALIDATOR(order_array_group, order_array_syntax(value))
 SYNTAX_VALIDATOR(order_layout, sift_cgord_layout_parse(value, NULL, NULL, NULL))
 SYNTAX_VALIDATOR(order_array_columns, order_array_syntax(value))
 SYNTAX_VALIDATOR(hll_columns, sift_hll_syntax(value))
-SYNTAX_VALIDATOR(sketches, sift_kll_spec_parse(value, NULL, 0, &(uint32) {0}))
+void
+sift_col_validate_sketches(const char *value)
+{
+	SiftKllSpecCol cols[2 * SIFT_KLL_COLUMNS_PER_PART];
+
+	if (value != NULL)
+		(void) sift_col_sketch_columns(value, cols);
+}
+static void
+validate_paths(const char *value)
+{
+	const char *spec = value;
+	char	   *stripped;
+
+	if (value == NULL || value[0] == '\0' || strcmp(value, "auto") == 0)
+		return;
+	if (strncmp(value, "auto:", 5) == 0)
+	{
+		spec = value + 5 + strspn(value + 5, " ");
+		if (*spec == '\0')
+			return;
+	}
+	stripped = sift_col_shred_strip_image_marks(spec);
+	(void) sift_shred_spec_parse_one_level(stripped);
+	pfree(stripped);
+}
 SYNTAX_VALIDATOR(time_slice, sift_epoch_parse(value, NULL, NULL))
 SYNTAX_VALIDATOR(buckets, sift_preagg_buckets_parse(value, NULL, false, &(SiftPreaggDecl) {0}))
 SYNTAX_VALIDATOR(count_columns, sift_cpoint_syntax(value))
@@ -158,36 +184,7 @@ row_key_syntax(const char *value)
 
 SYNTAX_VALIDATOR(track_changes, row_key_syntax(value))
 
-/* 'column: bloom' and 'column: trigram' items separated by commas, or empty: the columns are resolved where the index is built */
-static const char *
-skip_index_syntax(const char *value)
-{
-	const char *p = value;
-
-	while (*p != '\0')
-	{
-		pfree(sift_ident_take(&p, ":,"));
-		if (*p++ != ':')
-			return "an item is 'column: bloom' or 'column: trigram'";
-		while (isspace((unsigned char) *p))
-			p++;
-		if (strncmp(p, "bloom", 5) == 0)
-			p += 5;
-		else if (strncmp(p, "trigram", 7) == 0)
-			p += 7;
-		else
-			return "the kind of a skipping index is bloom or trigram";
-		while (isspace((unsigned char) *p))
-			p++;
-		if (*p == ',')
-			p++;
-		else if (*p != '\0')
-			return "the items are separated by commas";
-	}
-	return NULL;
-}
-
-SYNTAX_VALIDATOR(skip_index, skip_index_syntax(value))
+SYNTAX_VALIDATOR(skip_index, sift_skip_index_syntax(value))
 
 /* 'fk -> parent(key)', or empty or off: the names are resolved where the connection is made (col/f1/conn/decl.c) */
 static const char *
@@ -305,7 +302,7 @@ sift_col_init(void)
 					   true, ShareUpdateExclusiveLock);
 	add_string_reloption(col_relopt_kind, "paths",
 						 "jsonb paths shredded into columns, by index attribute name",
-						 "", NULL, AccessExclusiveLock);
+						 "", validate_paths, AccessExclusiveLock);
 	add_string_reloption(col_relopt_kind, "compression",
 						 "chunk compression: auto, none, lz4, zstd, encodings; per column: 'auto; col=zstd:9'",
 						 "", sift_col_validate_compression, ShareUpdateExclusiveLock);

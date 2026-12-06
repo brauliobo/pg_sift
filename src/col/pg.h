@@ -227,6 +227,7 @@ typedef struct SiftColOptions
 
 extern const SiftColOptions *sift_col_options(Relation index);
 extern const char *sift_col_options_paths(Relation index);	/* "" when none; the shredder parses it */
+extern char *sift_col_shred_strip_image_marks(const char *paths);
 extern const char *sift_col_options_compression(Relation index);	/* "" when none (auto) */
 extern const char *sift_col_options_preagg(Relation index);	/* "" when none (default) */
 extern const char *sift_col_options_buckets(Relation index);	/* "" when none */

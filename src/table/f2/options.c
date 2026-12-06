@@ -14,11 +14,14 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
+#include "col/api/journal.h"
 #include "col/api/rel.h"
 #include "col/codec/codec.h"
+#include "col/f2/kll/kll.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/schema.h"
 #include "col/pg.h"
+#include "col/scope/scope.h"
 #include "core/cmp.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
@@ -104,7 +107,25 @@ sift_tbl_f2_option_check(const char *name, const char *value, const char **why)
 		*why = "compression is a policy (auto, none, lz4[:level], zstd[:level]) or a list \"policy; column=policy; ...\"";
 		return false;
 	}
+	if (i == 1 && strcmp(value, "off") != 0 && strcmp(value, "auto") != 0)
+	{
+		SiftKeyOrderItem items[SIFT_KEY_ORDER_MAX];
+		int			n;
+
+		if ((*why = sift_key_order_parse(value, items, &n, true)) != NULL)
+			return false;
+		for (int j = 0; j < n; j++)
+			pfree(items[j].name);
+	}
+	if (i == 5 && strcmp(value, "off") != 0 && sift_scope_parse(value, why) == NULL)
+		return false;
+	if (i == 6 && strcmp(value, "off") != 0 && strcmp(value, "auto") != 0 && strcmp(value, "auto:") != 0 && sift_conn_parse(value, why) == NULL)
+		return false;
+	if (i == 8)
+		sift_f2_kll_validate(value);
 	if (i == 9 && (*why = sift_epoch_parse(value, NULL, NULL)) != NULL)
+		return false;
+	if (i == 10 && (*why = sift_skip_index_syntax(value)) != NULL)
 		return false;
 	return true;
 }
@@ -158,11 +179,69 @@ paths_check_set(Relation rel, const char *value)
 	sift_tbl_f2_paths_changed(rel);
 }
 
+static bool
+key_order_ok(Relation rel, const char *value, const char **why)
+{
+	SiftKeyOrderItem items[SIFT_KEY_ORDER_MAX];
+	TupleDesc	desc = RelationGetDescr(rel);
+	int			n;
+
+	if (strcmp(value, "off") == 0 || strcmp(value, "auto") == 0)
+		return true;
+	if ((*why = sift_key_order_parse(value, items, &n, true)) != NULL)
+		return false;
+	for (int i = 0; i < n; i++)
+	{
+		AttrNumber	a = get_attnum(RelationGetRelid(rel), items[i].name);
+
+		if (a > 0 && sift_f2_attr_is_virtual(TupleDescAttr(desc, a - 1)))
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							errmsg("key_order names the column \"%s\", a virtual generated column, which table \"%s\" does not store",
+								   items[i].name, RelationGetRelationName(rel)),
+							errhint("Name a stored column in key_order.")));
+		if (a <= 0 || !sift_f2_attr_has_leaf(TupleDescAttr(desc, a - 1)))
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
+							errmsg("key_order names the column \"%s\", which table \"%s\" does not have",
+								   items[i].name, RelationGetRelationName(rel))));
+		pfree(items[i].name);
+	}
+	return true;
+}
+
+static bool
+scope_ok(Relation rel, const char *value, const char **why)
+{
+	SiftScopeSpecs *all;
+	TupleDesc	desc = RelationGetDescr(rel);
+
+	if (strcmp(value, "off") == 0)
+		return true;
+	all = sift_scope_parse(value, why);
+	if (all == NULL)
+		return false;
+	for (int i = 0; i < all->n; i++)
+	{
+		AttrNumber	a = get_attnum(RelationGetRelid(rel), all->s[i]->fk);
+
+		if (a <= 0 || !sift_f2_attr_has_leaf(TupleDescAttr(desc, a - 1)))
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN),
+							errmsg("scope of table \"%s\" names the column \"%s\", which it does not have",
+								   RelationGetRelationName(rel), all->s[i]->fk)));
+	}
+	return true;
+}
+
 bool
 sift_tbl_f2_option_check_set(Relation rel, const char *name, const char *value, const char **why)
 {
 	if (!sift_tbl_f2_option_check(name, value, why))
 		return false;
+	if (strcmp(name, "key_order") == 0 && !key_order_ok(rel, value, why))
+		return false;
+	if (strcmp(name, "scope") == 0 && !scope_ok(rel, value, why))
+		return false;
+	if (strcmp(name, "sketches") == 0)
+		sift_f2_kll_columns(rel, NULL, value, NULL);
 	if (strcmp(name, "preagg") == 0 && !preagg_ok(rel, value, why))
 		return false;
 	if (strcmp(name, "paths") == 0)

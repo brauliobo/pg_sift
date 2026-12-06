@@ -32,6 +32,7 @@
 #include "utils/ruleutils.h"
 #include "utils/fmgroids.h"
 #include "utils/builtins.h"
+#include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -83,33 +84,72 @@ relation_column(Relation rel, const SiftScopeSpec *s, const SiftScopeRel *r, con
 	return att;
 }
 
-/* The attribute of the index named name, InvalidAttrNumber when none */
-static AttrNumber
-index_attribute(Relation index, const char *name)
+typedef struct ScopeColSeen
 {
-	for (int a = 1; a <= RelationGetNumberOfAttributes(index); a++)
-		if (strcmp(NameStr(TupleDescAttr(RelationGetDescr(index), a - 1)->attname), name) == 0)
-			return a;
-	return InvalidAttrNumber;
+	char		name[NAMEDATALEN];
+	AttrNumber	attno;
+	bool		seen;
+} ScopeColSeen;
+
+static HTAB *
+index_attr_map(Relation index)
+{
+	TupleDesc	desc = RelationGetDescr(index);
+	HASHCTL		ctl = {.keysize = NAMEDATALEN, .entrysize = sizeof(ScopeColSeen), .hcxt = CurrentMemoryContext};
+	HTAB	   *ht = hash_create("sift scope attr map", Max(desc->natts, 16), &ctl, HASH_ELEM | HASH_STRINGS | HASH_CONTEXT);
+
+	for (int a = 1; a <= desc->natts; a++)
+	{
+		Form_pg_attribute att = TupleDescAttr(desc, a - 1);
+		char		key[NAMEDATALEN];
+		ScopeColSeen *e;
+		bool		found;
+
+		if (att->attisdropped)
+			continue;
+		strlcpy(key, NameStr(att->attname), sizeof(key));
+		e = hash_search(ht, key, HASH_ENTER, &found);
+		if (!found)
+		{
+			e->attno = a;
+			e->seen = false;
+		}
+	}
+	return ht;
 }
 
 /* cols(..): each name is a column of the index, once. The member key and the derived key are kept whether or not they are named, so naming them is not an error */
 static void
 check_cols(Relation index, const SiftScopeSpec *s)
 {
+	HTAB	   *ht;
+	bool		seen_key = false;
+
+	if (s->cols == NIL)
+		return;
+	ht = index_attr_map(index);
 	foreach_ptr(char, name, s->cols)
 	{
+		ScopeColSeen *e;
+		bool		found;
+
 		if (strcmp(name, s->key_name) == 0)
+		{
+			if (seen_key)
+				ereport(ERROR, (errcode(ERRCODE_DUPLICATE_COLUMN), errmsg("scope \"%s\": cols(..) names \"%s\" twice", s->key_name, name),
+								errhint("Name each column once.")));
+			seen_key = true;
 			continue;
-		if (index_attribute(index, name) == InvalidAttrNumber)
+		}
+		if (strlen(name) >= NAMEDATALEN || (e = hash_search(ht, name, HASH_FIND, &found)) == NULL || !found)
 			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("scope \"%s\": cols(..) names \"%s\", which is not a column of this index", s->key_name, name),
 							errhint("Name columns of the index: the scope segments keep those, the member key and the column the units are cut by.")));
+		if (e->seen)
+			ereport(ERROR, (errcode(ERRCODE_DUPLICATE_COLUMN), errmsg("scope \"%s\": cols(..) names \"%s\" twice", s->key_name, name),
+							errhint("Name each column once.")));
+		e->seen = true;
 	}
-	for (int i = 0; i < list_length(s->cols); i++)
-		for (int j = 0; j < i; j++)
-			if (strcmp(list_nth(s->cols, i), list_nth(s->cols, j)) == 0)
-				ereport(ERROR, (errcode(ERRCODE_DUPLICATE_COLUMN), errmsg("scope \"%s\": cols(..) names \"%s\" twice", s->key_name, (char *) list_nth(s->cols, i)),
-								errhint("Name each column once.")));
+	hash_destroy(ht);
 }
 
 /*
@@ -779,17 +819,27 @@ sift_scope_time_leaf(const SiftColDef *defs, int n)
 static void
 scope_kept(Relation index, const SiftScopeSpec *s, int own, int time, const SiftColDef *defs, int n, bool *kept)
 {
-	List	   *atts = NIL;
+	HTAB	   *ht;
+	Bitmapset  *atts = NULL;
 
 	for (int id = 0; id < n; id++)
 		kept[id] = s->cols == NIL;
 	if (s->cols == NIL)
 		return;
-	atts = lappend_int(atts, sift_conn_index_column(index, get_attnum(index->rd_index->indrelid, s->fk)));
+	ht = index_attr_map(index);
+	atts = bms_add_member(atts, sift_conn_index_column(index, get_attnum(index->rd_index->indrelid, s->fk)));
 	foreach_ptr(char, name, s->cols)
-		atts = lappend_int(atts, index_attribute(index, name));
+	{
+		ScopeColSeen *e;
+		bool		found;
+
+		if (strlen(name) < NAMEDATALEN && (e = hash_search(ht, name, HASH_FIND, &found)) != NULL && found)
+			atts = bms_add_member(atts, e->attno);
+	}
 	for (int id = 0; id < n; id++)
-		kept[id] = (defs[id].flags & SIFT_COLD_SCOPE) ? id == own : id == time || list_member_int(atts, defs[id].attno);
+		kept[id] = (defs[id].flags & SIFT_COLD_SCOPE) ? id == own : id == time || bms_is_member(defs[id].attno, atts);
+	bms_free(atts);
+	hash_destroy(ht);
 }
 
 /* Is the column of the pairs relation of the scope (its scope key, or its member) text, varchar or uuid */

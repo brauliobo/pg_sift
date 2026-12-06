@@ -13,6 +13,7 @@
 #include "agg/win/datebin.h"
 #include "agg/filter/pivot.h"
 #include "agg/first/first.h"
+#include "agg/plan/cte_read.h"
 #include "bm25/dict/dict.h"
 #include "bm25/query/query.h"
 #include "col/col.h"

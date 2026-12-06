@@ -66,15 +66,13 @@ void
 sift_col_parse_compression(Relation index, char **names, int n, SiftCcPolicy *policies)
 {
 	const char *opt = sift_col_options_compression(index);
-	SiftCcPolicy scratch;
+	SiftCcPolicy *dst = policies ? policies : palloc(sizeof(SiftCcPolicy) * Max(n, 1));
+	const char *err = sift_cc_policy_for_columns(opt, (const char *const *) names, n, dst, NULL);
 
-	for (int i = 0; i < n; i++)
-	{
-		const char *err = sift_cc_policy_for_column(opt, names[i], policies ? &policies[i] : &scratch);
-
-		if (err)
-			sift_col_option_error("compression", opt, err);
-	}
+	if (!policies)
+		pfree(dst);
+	if (err)
+		sift_col_option_error("compression", opt, err);
 }
 
 uint32

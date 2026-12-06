@@ -39,7 +39,7 @@
 #define RARE_PERMILLE	10		/* a key in fewer documents than this share is left out */
 #define MAX_COLS		256		/* limits of the spec (docs/COL-SHRED.md) */
 #define MAX_GROUPS		64
-#define MAX_KEY_BYTES	256		/* a key longer is never a path of a shredded column: it counts in the node that no path names */
+#define MAX_KEY_BYTES	SIFT_SHRED_MAX_KEY_BYTES	/* a key longer is never a path of a shredded column: it counts in the node that no path names */
 #define MAX_PREFIX_KEYS	256
 #define MAX_NODES		4096	/* the paths kept: the keys past it count in one node that no path names, so a document of endless keys cannot exhaust memory */
 
@@ -135,15 +135,33 @@ kid_find(Ctx *cx, SNode *n, const char *key, int len)
 	}
 }
 
-static void value(Ctx *cx, SNode *n, JsonbIterator **it, JsonbIteratorToken tok, JsonbValue *v);
+static void
+skip_container(JsonbIterator **it)
+{
+	JsonbValue	v;
+	JsonbIteratorToken tok;
+	int			level = 1;
+
+	while (level > 0 && (tok = JsonbIteratorNext(it, &v, true)) != WJB_DONE)
+	{
+		if (tok == WJB_BEGIN_OBJECT || tok == WJB_BEGIN_ARRAY)
+			level++;
+		else if (tok == WJB_END_OBJECT || tok == WJB_END_ARRAY)
+			level--;
+	}
+}
+
+static void value(Ctx *cx, SNode *n, JsonbIterator **it, JsonbIteratorToken tok, JsonbValue *v, int depth);
 
 /* the members or elements of the container the iterator has just opened, up to its end */
 static void
-container(Ctx *cx, SNode *n, JsonbIterator **it, bool isobj)
+container(Ctx *cx, SNode *n, JsonbIterator **it, bool isobj, int depth)
 {
 	JsonbValue	v;
 	JsonbIteratorToken tok;
 
+	check_stack_depth();
+	CHECK_FOR_INTERRUPTS();
 	while ((tok = JsonbIteratorNext(it, &v, false)) != WJB_DONE)
 	{
 		if (tok == WJB_END_OBJECT || tok == WJB_END_ARRAY)
@@ -155,33 +173,46 @@ container(Ctx *cx, SNode *n, JsonbIterator **it, bool isobj)
 
 			if (tok != WJB_KEY)
 				continue;
+			if (v.val.string.len == 0)
+			{
+				tok = JsonbIteratorNext(it, &val, false);
+				if (tok == WJB_BEGIN_OBJECT || tok == WJB_BEGIN_ARRAY)
+					skip_container(it);
+				continue;
+			}
 			k = kid_find(cx, n, v.val.string.val, v.val.string.len);
 			tok = JsonbIteratorNext(it, &val, false);
-			value(cx, k, it, tok, &val);
+			value(cx, k, it, tok, &val, depth + 1);
 		}
 		else
 		{
 			if (n->elem == NULL && !tree_full(cx, 0))
 				n->elem = node_new(cx, NULL);
-			value(cx, n->elem ? n->elem : cx->sink, it, tok, &v);
+			value(cx, n->elem ? n->elem : cx->sink, it, tok, &v, depth + 1);
 		}
 	}
 }
 
 static void
-value(Ctx *cx, SNode *n, JsonbIterator **it, JsonbIteratorToken tok, JsonbValue *v)
+value(Ctx *cx, SNode *n, JsonbIterator **it, JsonbIteratorToken tok, JsonbValue *v, int depth)
 {
 	n->seen++;
 	if (tok == WJB_BEGIN_OBJECT)
 	{
 		n->nobj++;
-		container(cx, n, it, true);
+		if (depth >= SIFT_SHRED_MAX_STEPS)
+			skip_container(it);
+		else
+			container(cx, n, it, true, depth);
 		return;
 	}
 	if (tok == WJB_BEGIN_ARRAY)
 	{
 		n->narr++;
-		container(cx, n, it, false);
+		if (depth >= SIFT_SHRED_MAX_STEPS)
+			skip_container(it);
+		else
+			container(cx, n, it, false, depth);
 		return;
 	}
 	switch (v->type)
@@ -305,35 +336,47 @@ cmp_kid(const void *a, const void *b)
 	return strcmp(x->name, y->name);
 }
 
-static void
-add_item(StringInfo out, const char *item)
+static bool
+add_item(StringInfo out, const char *item, int max_bytes)
 {
+	int			sep = out->len ? 2 : 0;
+	int			len = strlen(item);
+
+	if (out->len + sep + len > max_bytes)
+		return false;
 	appendStringInfo(out, "%s%s", out->len ? ", " : "", item);
+	return true;
 }
 
-static void emit(Ctx *cx, SNode *n, const char *prefix, bool group, StringInfo out);
+static void emit(Ctx *cx, SNode *n, const char *prefix, bool group, int steps, int max_bytes, StringInfo out);
 
 /* the elements of the arrays at path: scalars as a list, objects as a group (whose keys are not arrays: sift_col holds one level of them) */
 static void
-emit_array(Ctx *cx, SNode *k, const char *path, StringInfo out)
+emit_array(Ctx *cx, SNode *k, const char *path, int steps, int max_bytes, StringInfo out)
 {
 	Shape		es = k->elem != NULL ? shape_of(k->elem) : SH_NONE;
 
+	if (steps + 1 > SIFT_SHRED_MAX_STEPS)
+		return;
 	if (es == SH_SCALAR && cx->ncols < MAX_COLS)
 	{
-		add_item(out, psprintf("%s[] %s", path, scalar_type(k->elem)));
-		cx->ncols++;
+		if (add_item(out, psprintf("%s[] %s", path, scalar_type(k->elem)), max_bytes))
+			cx->ncols++;
 	}
-	else if (es == SH_OBJECT && cx->ngroups < MAX_GROUPS)
+	else if (es == SH_OBJECT && cx->ngroups < MAX_GROUPS && steps + 2 <= SIFT_SHRED_MAX_STEPS)
 	{
 		StringInfoData inner;
 		int			cols = cx->ncols;
+		int			overhead = (out->len ? 2 : 0) + strlen(path) + 4;
+		int			inner_budget = max_bytes - out->len - overhead;
 
+		if (inner_budget <= 0)
+			return;
 		initStringInfo(&inner);
 		cx->ngroups++;
-		emit(cx, k->elem, "", true, &inner);
-		if (inner.len > 0)
-			add_item(out, psprintf("%s[]{%s}", path, inner.data));
+		emit(cx, k->elem, "", true, steps + 1, inner_budget, &inner);
+		if (inner.len > 0 && add_item(out, psprintf("%s[]{%s}", path, inner.data), max_bytes))
+			;
 		else
 		{
 			cx->ngroups--;
@@ -344,11 +387,13 @@ emit_array(Ctx *cx, SNode *k, const char *path, StringInfo out)
 
 /* the keys of object n below prefix: scalars as typed paths, objects flat below their path, arrays as lists or groups (not inside a group) */
 static void
-emit(Ctx *cx, SNode *n, const char *prefix, bool group, StringInfo out)
+emit(Ctx *cx, SNode *n, const char *prefix, bool group, int steps, int max_bytes, StringInfo out)
 {
-	bool		wild = n->nkids > WILD_KEYS && prefix[0] != '\0';
+	bool		wild = n->nkids > WILD_KEYS && prefix[0] != '\0' && steps + 1 <= SIFT_SHRED_MAX_STEPS;
 	const char *wtype = NULL;
 
+	if (steps >= SIFT_SHRED_MAX_STEPS)
+		return;
 	for (int i = 0; wild && i < n->nkids; i++)
 	{
 		const char *t = shape_of(n->kid[i]) == SH_SCALAR ? scalar_type(n->kid[i]) : NULL;
@@ -359,11 +404,8 @@ emit(Ctx *cx, SNode *n, const char *prefix, bool group, StringInfo out)
 	}
 	if (wild && wtype != NULL)
 	{
-		if (cx->ncols < MAX_COLS)
-		{
-			add_item(out, psprintf("%s.* %s", prefix, wtype));
+		if (cx->ncols < MAX_COLS && add_item(out, psprintf("%s.* %s", prefix, wtype), max_bytes))
 			cx->ncols++;
-		}
 		return;
 	}
 	qsort(n->kid, n->nkids, sizeof(SNode *), cmp_kid);
@@ -373,7 +415,7 @@ emit(Ctx *cx, SNode *n, const char *prefix, bool group, StringInfo out)
 		StringInfoData path;
 		Shape		sh = shape_of(k);
 
-		if (sh == SH_NONE || (uint64) (k->seen - k->nnull) * 1000 < (uint64) n->seen * RARE_PERMILLE ||
+		if (sh == SH_NONE || k->name[0] == '\0' || (uint64) (k->seen - k->nnull) * 1000 < (uint64) n->seen * RARE_PERMILLE ||
 			(sh == SH_SCALAR && k->ntext > 0 && k->textbytes > (uint64) k->ntext * TEXT_AVG))
 			continue;
 		initStringInfo(&path);
@@ -382,13 +424,13 @@ emit(Ctx *cx, SNode *n, const char *prefix, bool group, StringInfo out)
 		append_key(&path, k->name);
 		if (sh == SH_SCALAR && cx->ncols < MAX_COLS)
 		{
-			add_item(out, psprintf("%s %s", path.data, scalar_type(k)));
-			cx->ncols++;
+			if (add_item(out, psprintf("%s %s", path.data, scalar_type(k)), max_bytes))
+				cx->ncols++;
 		}
 		else if (sh == SH_OBJECT)
-			emit(cx, k, path.data, group, out);
+			emit(cx, k, path.data, group, steps + 1, max_bytes, out);
 		else if (sh == SH_ARRAY && !group)
-			emit_array(cx, k, path.data, out);
+			emit_array(cx, k, path.data, steps + 1, max_bytes, out);
 	}
 }
 
@@ -451,7 +493,7 @@ sift_col_suggest_spec(Relation rel, AttrNumber attno, const char *col, int sampl
 				root->seen++;
 				root->nobj += tok == WJB_BEGIN_OBJECT;
 				root->narr += tok == WJB_BEGIN_ARRAY;
-				container(&cx, root, &it, tok == WJB_BEGIN_OBJECT);
+				container(&cx, root, &it, tok == WJB_BEGIN_OBJECT, 1);
 				cx.docs++;
 				got++;
 			}
@@ -462,11 +504,17 @@ sift_col_suggest_spec(Relation rel, AttrNumber attno, const char *col, int sampl
 	}
 	ExecDropSingleTupleTableSlot(slot);
 	initStringInfo(&out);
-	/* a document that is an array of objects or scalars is a list or a group at the column's own path */
-	if (shape_of(root) == SH_ARRAY)
-		emit_array(&cx, root, col, &out);
-	else
-		emit(&cx, root, col, false, &out);
+	{
+		StringInfoData col_prefix;
+
+		initStringInfo(&col_prefix);
+		append_key(&col_prefix, col);
+		/* a document that is an array of objects or scalars is a list or a group at the column's own path */
+		if (shape_of(root) == SH_ARRAY)
+			emit_array(&cx, root, col_prefix.data, 1, SIFT_SHRED_MAX_SPEC_BYTES, &out);
+		else
+			emit(&cx, root, col_prefix.data, false, 1, SIFT_SHRED_MAX_SPEC_BYTES, &out);
+	}
 	result = out.data;
 	if (result[0] != '\0')
 	{

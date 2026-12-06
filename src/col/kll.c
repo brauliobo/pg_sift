@@ -813,8 +813,16 @@ sift_kll_spec_col_is(const SiftKllSpecCol *c, const char *name)
 const char *
 sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n)
 {
+	SiftKllSpecCol local[2 * SIFT_KLL_COLUMNS_PER_PART];
+	bool		enforce_cap = (cols == NULL);
+	uint32		nkll = 0;
 	const char *p = skip_blank(opt);
 
+	if (cols == NULL)
+	{
+		cols = local;
+		cap = lengthof(local);
+	}
 	*n = 0;
 	while (*p != '\0')
 	{
@@ -874,12 +882,20 @@ sift_kll_spec_parse(const char *opt, SiftKllSpecCol *cols, uint32 cap, uint32 *n
 						}
 					}
 			}
-			for (uint32 i = 0; i < *n && i < cap && cols != NULL; i++)
+			for (uint32 i = 0; i < *n && i < cap; i++)
 				if (cols[i].kll == is_kll && cols[i].len == nlen && strncmp(cols[i].name, name, nlen) == 0)
 					return is_kll ? "a column is listed once in kll(...)" : "a column is listed once in hll(...)";
-			if (cols != NULL && *n < cap)
+			if (enforce_cap)
+			{
+				if (*n >= 2 * SIFT_KLL_COLUMNS_PER_PART)
+					return "sketches names too many columns";
+				if (is_kll && nkll >= SIFT_KLL_COLUMNS_PER_PART)
+					return "sketches names too many kll columns";
+			}
+			if (*n < cap)
 				cols[*n] = (SiftKllSpecCol) {name, nlen, k, is_kll, quoted};
 			(*n)++;
+			nkll += is_kll;
 			p = skip_blank(p);
 			if (*p == ',')
 			{

@@ -218,7 +218,7 @@ define_leaves_from(Relation rel, SiftF2Store *store, Oid paths_relid)
 		.parent = store->has_groups ? store->parent : NULL,.map_key = map_key,
 	};
 	define_time_columns(rel, store);
-	if (store->opts.scope[0] != '\0')
+	if (store->opts.scope[0] != '\0' && strcmp(store->opts.scope, "off") != 0)
 		sift_f2_store_scopes(rel, store);
 	sift_tbl_f2_apply_key_order(rel, store);
 	store->spec.nsort = store->nkey;

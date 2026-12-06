@@ -123,6 +123,11 @@ topn_release(TopNState *st)
 {
 	if (st->tourn != NULL)
 		sift_tourn_free(st->tourn);
+	if (st->keycx != NULL)
+	{
+		FreeExprContext(st->keycx, true);
+		st->keycx = NULL;
+	}
 	if (st->sort != NULL)
 	{
 		tuplesort_end(st->sort);
@@ -132,6 +137,8 @@ topn_release(TopNState *st)
 		ExecDropSingleTupleTableSlot(st->row);
 		st->sort_src->close(st->sort_src);
 	}
+	else if (st->row != NULL)
+		ExecDropSingleTupleTableSlot(st->row);
 	st->last = NULL;
 	st->row = NULL;
 	st->sort = NULL;
@@ -191,7 +198,7 @@ row_var_mutator(Node *n, RowVars *rv)
 /* The row the sort run fetches for its keys: the column keys (their attributes of the table in key_att, 0 for an expression), then the columns the expression keys read, which they read
  * by their place in it */
 static void
-key_row_init(TopNState *st, const SiftAggInput *in, AttrNumber *key_att)
+key_row_init(TopNState *st, EState *estate, const SiftAggInput *in, AttrNumber *key_att)
 {
 	const SiftAggTopNSpec *spec = st->spec;
 	int			most = spec->nkeys;
@@ -226,7 +233,7 @@ key_row_init(TopNState *st, const SiftAggInput *in, AttrNumber *key_att)
 	}
 	sift_tupdesc_finalize(desc);
 	st->row = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
-	st->keycx = CreateStandaloneExprContext();
+	st->keycx = CreateExprContext(estate);
 	st->keycx->ecxt_scantuple = st->row;
 }
 
@@ -273,7 +280,7 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 	st->payload_values = palloc_array(Datum, st->nattrs);
 	st->payload_nulls = palloc_array(bool, st->nattrs);
 	st->keycol = palloc_array(int, st->nattrs);
-	key_row_init(st, in, key_att);
+	key_row_init(st, estate, in, key_att);
 	for (int k = 0; k < spec->nkeys; k++)
 	{
 		keys[k] = k + 1;

@@ -115,6 +115,9 @@ extern SiftRowLockEntry *sift_rowlock_find_tagged(SiftRowLockTable *t, int si, c
 /* Whether sift_rowlock_add takes no memory from the area: the table or the head chunk has a free slot */
 extern bool sift_rowlock_has_room(SiftRowLockTable *t, int si);
 
+/* Whether stripe si's overflow root reached its chunk-directory or hash-table capacity limit */
+extern bool sift_rowlock_stripe_at_cap(SiftRowLockTable *t, int si);
+
 /* The spare chunk of the backend, made with no stripe lock held where it has none; false where the system has no memory for it */
 extern bool sift_rowlock_spare_take(SiftRowLockTable *t);
 extern bool sift_rowlock_has_spare(void);

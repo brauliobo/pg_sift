@@ -26,6 +26,7 @@
 #include "col/f1/am.h"
 #include "col/f1/gorder/gorder.h"
 #include "col/f1/keycols/int.h"
+#include "col/shred/shred.h"
 #include "core/restrict.h"
 #include "col/f1/ktab.h"
 #include "col/f1/setsum.h"
@@ -623,7 +624,7 @@ sift_col_auto_paths(Relation heap, Relation index)
 		if (att->atttypid != JSONBOID || hatt == 0)
 			continue;
 		one = sift_col_suggest_spec(heap, hatt, NameStr(att->attname), SIFT_COL_AUTO_PATHS_SAMPLE, &ncols, &ngroups);
-		if (one != NULL)
+		if (one != NULL && spec.len + (spec.len ? 2 : 0) + strlen(one) <= SIFT_SHRED_MAX_SPEC_BYTES)
 			appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", one);
 	}
 	if (opt[0] == '\0' || opt[4] == '\0')
@@ -636,7 +637,7 @@ sift_col_auto_paths(Relation heap, Relation index)
 		initStringInfo(&only);
 		initStringInfo(&both);
 		keycols_auto_array_specs(heap, index, &arrs, &only, &both);
-		if (arrs.len > 0)
+		if (arrs.len > 0 && spec.len + (spec.len ? 2 : 0) + arrs.len <= SIFT_SHRED_MAX_SPEC_BYTES)
 			appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", arrs.data);
 	}
 	if (spec.len == 0)

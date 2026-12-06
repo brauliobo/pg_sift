@@ -13,17 +13,20 @@
 
 #include "access/parallel.h"
 #include "access/xact.h"
+#include "common/hashfn.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/hsearch.h"
 #include "utils/resowner.h"
 
 #include "agg/plan/cte_read.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
+#include "core/limits.h"
 #include "core/sift.h"
 #include "core/subxact.h"
 
@@ -221,6 +224,36 @@ col_evaluated(const Query *q, Index rti, AttrNumber col, bool all, const Bitmaps
 	return agg_arg_walker(q->havingQual, &a);
 }
 
+typedef struct FoldedEntry
+{
+	const Query *q;
+	Query	   *folded;
+} FoldedEntry;
+
+typedef struct VisitedKey
+{
+	const Query *q;
+	uint64		stack_hash;
+	uint32		flags;
+	uint32		used_hash;
+} VisitedKey;
+
+typedef struct VisitedNode
+{
+	List	   *stack;
+	Bitmapset  *used;
+	bool		done;
+	bool		uncovered;
+	bool		raises;
+	struct VisitedNode *next;
+} VisitedNode;
+
+typedef struct VisitedBucket
+{
+	VisitedKey	key;
+	VisitedNode *head;
+} VisitedBucket;
+
 typedef struct ReadWalk
 {
 	const Query *owner;
@@ -230,10 +263,15 @@ typedef struct ReadWalk
 	SiftCteReaders how;
 	List	   *stack;			/* the query levels from the one walked up to the top */
 	List	   *seen;			/* the references of the CTE counted: an inlined CTE read twice walks its body twice */
+	HTAB	   *folded_cache;	/* Query * -> folded_query(q) (or NULL if folding raised) */
+	HTAB	   *visited;		/* memoized (q, stack, all, whole, uncond, used) states */
+	uint64		steps;
+	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
+	bool		aborted;		/* step cap exceeded: fail closed (keep CTE materialized) */
 } ReadWalk;
 
 /* a node PostgreSQL may replace by a value at planning: a parameter of a custom plan, or a sub-select it pulls up into a join */
@@ -559,6 +597,83 @@ sublink_walker(Node *n, SublinkWalk *sw)
 	return expression_tree_walker(n, sublink_walker, sw);
 }
 
+static Query *
+folded_query_cached(ReadWalk *rw, const Query *q)
+{
+	bool		found;
+	FoldedEntry *entry = hash_search(rw->folded_cache, &q, HASH_ENTER, &found);
+
+	if (!found)
+		entry->folded = folded_query(q);
+	return entry->folded;
+}
+
+static uint64
+stack_hash_of(const List *stack)
+{
+	uint64		h = UINT64CONST(0x9E3779B97F4A7C15);
+
+	foreach_ptr(void, p, stack)
+		h = hash_combine64(h, (uint64) (uintptr_t) p);
+	return h;
+}
+
+static uint32
+bms_hash_of(const Bitmapset *bms)
+{
+	uint32		h = 0;
+	int			x = -1;
+
+	while ((x = bms_next_member(bms, x)) >= 0)
+		h = hash_combine(h, (uint32) (x + 1));
+	return h;
+}
+
+static bool
+ptr_list_equal(const List *a, const List *b)
+{
+	const ListCell *la,
+			   *lb;
+
+	if (list_length(a) != list_length(b))
+		return false;
+	forboth(la, a, lb, b)
+	{
+		if (lfirst(la) != lfirst(lb))
+			return false;
+	}
+	return true;
+}
+
+static VisitedNode *
+walk_visited(ReadWalk *rw, const Query *q, bool all, const Bitmapset *used, bool whole, bool uncond)
+{
+	VisitedKey	key = {
+		.q = q,
+		.stack_hash = stack_hash_of(rw->stack),
+		.flags = (all ? 1U : 0U) | (whole ? 2U : 0U) | (uncond ? 4U : 0U),
+		.used_hash = bms_hash_of(used),
+	};
+	bool		found;
+	VisitedBucket *bucket = hash_search(rw->visited, &key, HASH_ENTER, &found);
+	VisitedNode *node;
+
+	if (!found)
+		bucket->head = NULL;
+	for (node = bucket->head; node != NULL; node = node->next)
+		if (ptr_list_equal(node->stack, rw->stack) && bms_equal(node->used, used))
+			return node;
+	node = palloc(sizeof(VisitedNode));
+	node->stack = list_copy(rw->stack);
+	node->used = bms_copy(used);
+	node->done = false;
+	node->uncovered = false;
+	node->raises = false;
+	node->next = bucket->head;
+	bucket->head = node;
+	return node;
+}
+
 /* the level q, its expressions folded (folded_query): a reader or subquery the planner drops with a dead branch is not one; returns true if any reader at or below q left raising columns uncovered */
 static bool
 walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, ReadWalk *rw, bool *raises_out)
@@ -573,10 +688,31 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	bool		uncovered = false;
 	bool		sub_raises = false;
 	bool		own_raises;
+	VisitedNode *vnode;
 	SublinkWalk sw;
 
 	check_stack_depth();
-	if ((f = folded_query(q)) == NULL)
+	CHECK_FOR_INTERRUPTS();
+	if (rw->aborted)
+	{
+		*raises_out = true;
+		return true;
+	}
+	vnode = walk_visited(rw, q, all, used, whole, uncond);
+	if (vnode->done)
+	{
+		*raises_out = vnode->raises;
+		return vnode->uncovered;
+	}
+	if (++rw->steps > rw->max_steps)
+	{
+		rw->aborted = true;
+		rw->all_covered = false;
+		rw->other_raises = true;
+		*raises_out = true;
+		return true;
+	}
+	if ((f = folded_query_cached(rw, q)) == NULL)
 	{
 		rw->all_covered = false;
 		rw->other_raises = true;
@@ -601,6 +737,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		bool		child_raises = false;
 
 		rti++;
+		if (rw->aborted)
+			break;
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
@@ -637,14 +775,21 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		}
 		else if ((body = inlined_body(rte, rw)) != NULL)
 		{
+			List	   *trimmed = list_copy_tail(stack, rte->ctelevelsup);
+
 			sub = cols_read(f, rti, all, used, &sall);
-			rw->stack = list_copy_tail(stack, rte->ctelevelsup);
+			rw->stack = trimmed;
 			uncovered |= walk_level(body, sall, sub, rt_whole[rti], rt_uncond[rti], rw, &child_raises);
 			rw->stack = stack;
+			if (trimmed != stack)
+				list_free(trimmed);
 		}
 		sub_raises |= child_raises;
 	}
 	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		if (rw->aborted)
+			break;
 		if (cte->cterefcount > 0 && !sift_cte_inlined(cte))
 		{
 			bool		child_raises = false;
@@ -653,14 +798,26 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			if (!(q == rw->owner && strcmp(cte->ctename, rw->name) == 0))
 				sub_raises |= child_raises;
 		}
-	sw = (SublinkWalk) {.rw = rw,.uncovered = false,.raises = false};
-	query_tree_walker(f, sublink_walker, &sw, QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
-	uncovered |= sw.uncovered;
-	sub_raises |= sw.raises;
-	own_raises = query_own_raises(f);
-	if (uncovered && (own_raises || sub_raises))
-		rw->other_raises = true;
-	*raises_out = own_raises || sub_raises;
+	}
+	if (!rw->aborted)
+	{
+		sw = (SublinkWalk) {.rw = rw,.uncovered = false,.raises = false};
+		query_tree_walker(f, sublink_walker, &sw, QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
+		uncovered |= sw.uncovered;
+		sub_raises |= sw.raises;
+		own_raises = query_own_raises(f);
+		if (uncovered && (own_raises || sub_raises))
+			rw->other_raises = true;
+		*raises_out = own_raises || sub_raises;
+		vnode->uncovered = uncovered;
+		vnode->raises = *raises_out;
+		vnode->done = true;
+	}
+	else
+	{
+		*raises_out = true;
+		uncovered = true;
+	}
 	rw->stack = list_delete_first(rw->stack);
 	pfree(rt_whole);
 	pfree(rt_uncond);
@@ -674,6 +831,26 @@ folds_safe_inputs(Query *body, Expr *e)
 	const Aggref *a = (const Aggref *) e;
 
 	return IsA(e, Aggref) && a->agglevelsup == 0 && !agg_query_expr_may_raise(body, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter));
+}
+
+static void
+free_visited_cache(HTAB *visited)
+{
+	HASH_SEQ_STATUS seq;
+	VisitedBucket *b;
+
+	hash_seq_init(&seq, visited);
+	while ((b = hash_seq_search(&seq)) != NULL)
+	{
+		for (VisitedNode *n = b->head, *next; n != NULL; n = next)
+		{
+			next = n->next;
+			list_free(n->stack);
+			bms_free(n->used);
+			pfree(n);
+		}
+	}
+	hash_destroy(visited);
 }
 
 bool
@@ -704,12 +881,25 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		return false;
 	rw.raising = raising;
 	rw.folded = folded;
+	rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
 	{
+		HASHCTL		fctl = {.keysize = sizeof(const Query *), .entrysize = sizeof(FoldedEntry), .hcxt = CurrentMemoryContext};
+		HASHCTL		vctl = {.keysize = sizeof(VisitedKey), .entrysize = sizeof(VisitedBucket), .hcxt = CurrentMemoryContext};
 		bool		any_raises = false;
+		bool		ok;
 
+		rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		walk_level(top, true, NULL, true, true, &rw, &any_raises);
+		ok = !rw.aborted && rw.readers == cte->cterefcount && (rw.all_covered || (bms_is_subset(rw.raising, rw.covered) && !rw.other_raises));
+		hash_destroy(rw.folded_cache);
+		free_visited_cache(rw.visited);
+		list_free(rw.seen);
+		bms_free(rw.covered);
+		bms_free(raising);
+		bms_free(folded);
+		return ok;
 	}
-	return rw.readers == cte->cterefcount && (rw.all_covered || (bms_is_subset(rw.raising, rw.covered) && !rw.other_raises));
 }
 
 /* contain_dml of PostgreSQL's subselect.c: a query below that writes or locks rows */

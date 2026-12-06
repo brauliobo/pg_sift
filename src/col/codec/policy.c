@@ -150,28 +150,58 @@ sift_cc_policy_validate_list(const char *spec)
 	return err;
 }
 
-/* Whether the name of an entry, [name, name + l), is the column's: a name in double quotes as written ("" a quote), another as it is */
-static bool
-entry_names(const char *name, size_t l, const char *colname)
+typedef struct ColPolEntry
 {
-	if (l < 2 || name[0] != '"' || name[l - 1] != '"')
-		return l == strlen(colname) && strncmp(name, colname, l) == 0;
-	for (const char *p = name + 1; p < name + l - 1; p += *p == '"' ? 2 : 1, colname++)
-		if (*p != *colname)
-			return false;
-	return *colname == '\0';
+	const char *name;
+	SiftCcPolicy pol;
+	uint32		hash;
+} ColPolEntry;
+
+static uint32
+fnv1a_str(const char *s)
+{
+	uint32		h = 2166136261U;
+
+	for (; *s; s++)
+	{
+		h ^= (unsigned char) *s;
+		h *= 16777619U;
+	}
+	return h;
+}
+
+/* Unquotes [s, s + l) in place: outer quotes removed and "" collapsed to ". */
+static const char *
+unquote_inplace(char *s, size_t l)
+{
+	char	   *dst;
+
+	if (l < 2 || s[0] != '"' || s[l - 1] != '"')
+	{
+		s[l] = '\0';
+		return s;
+	}
+	dst = s;
+	for (const char *p = s + 1; p < s + l - 1; p += *p == '"' ? 2 : 1)
+		*dst++ = *p;
+	*dst = '\0';
+	return s;
 }
 
 const char *
-sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p)
+sift_cc_policy_for_columns(const char *spec, const char *const *colnames, int ncols, SiftCcPolicy *policies, SiftCcPolicy *def_out)
 {
 	char	   *buf = pstrdup(spec),
 			   *ent,
 			   *pos = buf;
 	const char *err = NULL;
 	bool		have_default = false;
+	SiftCcPolicy def;
+	ColPolEntry *entries = NULL;
+	uint32		nent = 0,
+				cap = 0;
 
-	sift_cc_policy_default(p);
+	sift_cc_policy_default(&def);
 	for (ent = next_entry(&pos); ent && !err; ent = next_entry(&pos))
 	{
 		char	   *eq;
@@ -185,26 +215,100 @@ sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p
 				err = "more than one default compression";
 			else
 			{
-				err = sift_cc_policy_parse(ent, p);
+				err = sift_cc_policy_parse(ent, &def);
 				have_default = true;
 			}
 		}
 		else
 		{
 			size_t		l = (size_t) (eq - ent);
+			SiftCcPolicy pol;
 
 			while (l && ent[l - 1] == ' ')
 				l--;
-			if (entry_names(ent, l, colname))
+			err = sift_cc_policy_parse(eq + 1, &pol);
+			if (!err && ncols > 0 && policies != NULL)
 			{
-				err = sift_cc_policy_parse(eq + 1, p);
-				pfree(buf);
-				return err;
+				if (nent == cap)
+				{
+					cap = cap ? cap * 2 : 16;
+					SIFT_REGROW(entries, cap * sizeof(ColPolEntry));
+				}
+				entries[nent].name = unquote_inplace(ent, l);
+				entries[nent].pol = pol;
+				entries[nent].hash = fnv1a_str(entries[nent].name);
+				nent++;
 			}
 		}
 	}
+	if (def_out != NULL)
+		*def_out = def;
+	if (!err && ncols > 0 && policies != NULL)
+	{
+		if (nent == 0)
+		{
+			for (int i = 0; i < ncols; i++)
+				policies[i] = def;
+		}
+		else
+		{
+			uint32		ht_cap = 16;
+			uint32	   *ht;
+
+			while (ht_cap < nent * 2)
+				ht_cap *= 2;
+			ht = palloc0(ht_cap * sizeof(uint32));
+			for (uint32 i = 0; i < nent; i++)
+			{
+				uint32		mask = ht_cap - 1;
+				uint32		slot = entries[i].hash & mask;
+
+				while (ht[slot] != 0)
+				{
+					uint32		existing = ht[slot] - 1;
+
+					if (entries[existing].hash == entries[i].hash && strcmp(entries[existing].name, entries[i].name) == 0)
+						break;
+					slot = (slot + 1) & mask;
+				}
+				if (ht[slot] == 0)
+					ht[slot] = i + 1;
+			}
+			for (int i = 0; i < ncols; i++)
+			{
+				uint32		h = fnv1a_str(colnames[i]);
+				uint32		mask = ht_cap - 1;
+				uint32		slot = h & mask;
+				bool		matched = false;
+
+				while (ht[slot] != 0)
+				{
+					uint32		idx = ht[slot] - 1;
+
+					if (entries[idx].hash == h && strcmp(entries[idx].name, colnames[i]) == 0)
+					{
+						policies[i] = entries[idx].pol;
+						matched = true;
+						break;
+					}
+					slot = (slot + 1) & mask;
+				}
+				if (!matched)
+					policies[i] = def;
+			}
+			pfree(ht);
+		}
+	}
+	if (entries != NULL)
+		pfree(entries);
 	pfree(buf);
 	return err;
+}
+
+const char *
+sift_cc_policy_for_column(const char *spec, const char *colname, SiftCcPolicy *p)
+{
+	return sift_cc_policy_for_columns(spec, &colname, 1, p, NULL);
 }
 
 char *

@@ -11,6 +11,8 @@
 
 #include "nodes/parsenodes.h"
 
+#define SIFT_CTE_READ_MAX_STEPS	4096
+
 typedef enum SiftCteReaders
 {
 	SIFT_CTE_READERS_TAKE,

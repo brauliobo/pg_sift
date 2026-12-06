@@ -192,18 +192,22 @@ layout_build(Relation rel, MemoryContext cxt)
 SiftCcPolicy *
 layout_policy(Relation rel, const SiftTblLayout *l)
 {
-	SiftCcPolicy *pol = palloc(l->schema->ncols * sizeof(SiftCcPolicy));
+	int			ncols = l->schema->ncols;
+	SiftCcPolicy *pol = palloc(ncols * sizeof(SiftCcPolicy));
+	const char **names = palloc(Max(ncols, 1) * sizeof(const char *));
 	const char *spec = sift_tbl_opt_str(sift_tbl_rel(rel), SIFT_TBLOPT_COMPRESSION);
+	const char *err;
 
-	for (int i = 0; i < l->schema->ncols; i++)
+	for (int i = 0; i < ncols; i++)
 	{
 		const SiftColDef *def = &l->schema->cols[i];
-		const char *name = i == l->exc ? "exceptions" : def->path[0] ? def->path : NameStr(TupleDescAttr(RelationGetDescr(rel), def->attno - 1)->attname);
-		const char *err = sift_cc_policy_for_column(spec, name, &pol[i]);
 
-		if (err)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid compression option \"%s\": %s", spec, err)));
+		names[i] = i == l->exc ? "exceptions" : def->path[0] ? def->path : NameStr(TupleDescAttr(RelationGetDescr(rel), def->attno - 1)->attname);
 	}
+	err = sift_cc_policy_for_columns(spec, names, ncols, pol, NULL);
+	pfree(names);
+	if (err)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("invalid compression option \"%s\": %s", spec, err)));
 	return pol;
 }
 

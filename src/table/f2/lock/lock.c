@@ -274,7 +274,7 @@ slot_for_write(int si, const SiftRowLockKey *k, Outside *o, bool allow_chunk)
 	}
 	if (!sift_rowlock_has_room(rows, si))
 	{
-		if (!allow_chunk)
+		if (!allow_chunk || sift_rowlock_stripe_at_cap(rows, si))
 			return NULL;
 		if (!sift_rowlock_has_spare())
 			return (o->wants_chunk = !o->no_memory), NULL;

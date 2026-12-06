@@ -196,7 +196,7 @@ take_image_marks(const char *paths, ShredAttr *attr, int natts)
 			const char *name = p + 1 + strspn(p + 1, " ");
 			size_t		len = strcspn(name, "[ ");
 
-			for (int i = 1; i <= natts; i++)
+			for (int i = 1; attr != NULL && i <= natts; i++)
 				if (attr[i].array && strlen(attr[i].name) == len && strncmp(attr[i].name, name, len) == 0)
 					attr[i].image = true;
 			continue;
@@ -207,6 +207,12 @@ take_image_marks(const char *paths, ShredAttr *attr, int natts)
 	}
 	out[n] = '\0';
 	return out;
+}
+
+char *
+sift_col_shred_strip_image_marks(const char *paths)
+{
+	return take_image_marks(paths, NULL, 0);
 }
 
 /* The adapter of a paths specification over the first natts attributes of desc (the jsonb ones are the columns it may name) */

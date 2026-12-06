@@ -45,11 +45,19 @@ sift_f2_kll_type_ok(Oid type)
 }
 
 static int
-find_column(TupleDesc desc, const SiftKllSpecCol *c)
+find_column(TupleDesc desc, const SiftKllSpecCol *c, bool check_leaf)
 {
 	for (int i = 0; i < desc->natts; i++)
-		if (sift_kll_spec_col_is(c, NameStr(TupleDescAttr(desc, i)->attname)))
+	{
+		Form_pg_attribute att = TupleDescAttr(desc, i);
+
+		if (att->attisdropped)
+			continue;
+		if (check_leaf && !sift_f2_attr_has_leaf(att))
+			continue;
+		if (sift_kll_spec_col_is(c, NameStr(att->attname)))
 			return i;
+	}
 	return -1;
 }
 
@@ -69,7 +77,8 @@ sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, S
 	TupleDesc	desc = RelationGetDescr(index);
 	uint32		n = sift_col_sketch_columns(sketches, cols);
 
-	out->n = 0;
+	if (out != NULL)
+		out->n = 0;
 	for (uint32 i = 0; i < n; i++)
 	{
 		int			att;
@@ -80,9 +89,9 @@ sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, S
 
 		if (!cols[i].kll)
 			continue;
-		att = find_column(desc, &cols[i]);
+		att = find_column(desc, &cols[i], r == NULL);
 		if (att < 0)
-			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("sketches names column \"%.*s\", which index \"%s\" does not have", (int) cols[i].len, cols[i].name, RelationGetRelationName(index))));
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("sketches names column \"%.*s\", which \"%s\" does not have", (int) cols[i].len, cols[i].name, RelationGetRelationName(index))));
 		typid = TupleDescAttr(desc, att)->atttypid;
 		if (!sift_f2_kll_type_ok(typid))
 			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("column \"%.*s\" has a type of no quantile sketch", (int) cols[i].len, cols[i].name),
@@ -90,6 +99,8 @@ sift_f2_kll_columns(Relation index, const SiftColRel *r, const char *sketches, S
 		if (!numeric_sketchable(TupleDescAttr(desc, att)))
 			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("column \"%.*s\" has a numeric type that has no quantile sketch", (int) cols[i].len, cols[i].name),
 							errhint("kll sketches numeric(p, s) columns of at most 18 digits; sift.approx_percentile answers the others exactly.")));
+		if (r == NULL || out == NULL)
+			continue;
 		leaf = r->first[att + 1];
 		for (at = out->n++; at > 0 && out->col[at - 1] > leaf; at--)
 		{
