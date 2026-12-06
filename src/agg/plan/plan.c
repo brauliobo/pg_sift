@@ -551,7 +551,8 @@ sift_agg_plan_fact_ok(PlannerInfo *root, RelOptInfo *rel)
 {
 	const RangeTblEntry *rte;
 
-	if (rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL || agg_query_has_rls(root) || !agg_rel_security_ok(root, rel))
+	if (rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL || agg_query_has_rls(root) || !agg_rel_security_ok(root, rel) ||
+		sift_agg_reads_other_score(root, rel->relid))
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
 	return sift_agg_rte_stored(rte) && !rte->inh && rte->tablesample == NULL && sift_agg_rel_has_source(root, rel);

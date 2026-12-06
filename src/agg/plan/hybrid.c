@@ -13,6 +13,7 @@
 #include "agg/source_rel.h"
 #include "agg/unnest/jsonb.h"
 #include "bm25/planner/planner.h"
+#include "core/sift.h"
 
 bool
 sift_agg_score_col(AggPlan *p, const Expr *e, SiftAggCol *out)
@@ -23,6 +24,24 @@ sift_agg_score_col(AggPlan *p, const Expr *e, SiftAggCol *out)
 		return false;
 	*out = (SiftAggCol) {.attno = SIFT_AGG_SCORE_ATTNO,.typid = FLOAT4OID};
 	return true;
+}
+
+static bool
+other_score_walker(Node *n, Index *relid)
+{
+	const SiftCatalog *cat = sift_catalog();
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, FuncExpr) && (((FuncExpr *) n)->funcid == cat->score_func || ((FuncExpr *) n)->funcid == cat->max_score_func))
+		return !sift_is_score_expr(n, *relid, NULL);
+	return expression_tree_walker(n, other_score_walker, relid);
+}
+
+bool
+sift_agg_reads_other_score(PlannerInfo *root, Index relid)
+{
+	return other_score_walker((Node *) list_make2(root->processed_tlist, root->parse->havingQual), &relid);
 }
 
 static bool

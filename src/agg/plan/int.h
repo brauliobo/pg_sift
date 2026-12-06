@@ -115,6 +115,8 @@ extern SiftAggExt *sift_agg_spec_ext(AggPlan *p);
 
 /* plan_hybrid.c: sift.score(ctid) as the argument of an aggregate when the scan brings scores; the text query (body @@> 'q') among the quals; the statement is of the shape the node answers */
 extern bool sift_agg_score_col(AggPlan *p, const Expr *e, SiftAggCol *out);
+/* the statement reads sift.score() or sift.max_score() of a relation other than relid: only the scan of the fact brings scores, and the function itself raises */
+extern bool sift_agg_reads_other_score(PlannerInfo *root, Index relid);
 extern bool sift_agg_text_qual(AggPlan *p, RestrictInfo *ri);
 extern bool sift_agg_compile_text(AggPlan *p);
 extern bool sift_agg_plan_shape(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel);

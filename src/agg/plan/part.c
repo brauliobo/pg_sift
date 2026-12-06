@@ -937,7 +937,7 @@ sift_agg_partitioned_rel_ok(PlannerInfo *root, RelOptInfo *rel)
 	const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
 
 	return rel->reloptkind == RELOPT_BASEREL && rel->part_scheme != NULL && rte->inh && rte->relkind == RELKIND_PARTITIONED_TABLE && rte->tablesample == NULL &&
-		rel->lateral_relids == NULL && !agg_query_has_rls(root) && agg_rel_security_ok(root, rel);
+		rel->lateral_relids == NULL && !agg_query_has_rls(root) && agg_rel_security_ok(root, rel) && !sift_agg_reads_other_score(root, rel->relid);
 }
 
 bool
