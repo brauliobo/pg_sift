@@ -712,7 +712,7 @@ text_datum(Oid typid, const SiftColValue *v, MemoryContext cx)
 {
 	NameData   *name;
 
-	if (typid != NAMEOID)
+	if (getBaseType(typid) != NAMEOID)
 		return PointerGetDatum(cstring_to_text_with_len(v->v.s, v->len));
 	name = MemoryContextAllocZero(cx, NAMEDATALEN);
 	memcpy(NameStr(*name), v->v.s, Min(v->len, NAMEDATALEN - 1));

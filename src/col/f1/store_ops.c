@@ -135,6 +135,7 @@ is_text_type(Oid typid)
 static bool
 datum_by_value(const SiftSrcLeaf *l, Oid typid)
 {
+	typid = getBaseType(typid);
 	if (typid == FLOAT4OID || typid == FLOAT8OID)
 		return l->vtype == SCV_F64;
 	if (typid == NUMERICOID)
@@ -443,7 +444,7 @@ code_datum(SiftF1Src *s, Oid typid, const SiftSrcVec *v, uint32 r, bool image)
 
 	if (image)
 		return PointerGetDatum(memcpy(MemoryContextAlloc(s->batch_cx, len), p, len));
-	if (typid != NAMEOID)
+	if (getBaseType(typid) != NAMEOID)
 		return PointerGetDatum(cstring_to_text_with_len(p, len));
 	name = MemoryContextAllocZero(s->batch_cx, NAMEDATALEN);
 	memcpy(NameStr(*name), p, Min(len, NAMEDATALEN - 1));

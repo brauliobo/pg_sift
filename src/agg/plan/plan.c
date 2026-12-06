@@ -154,7 +154,6 @@ spec_room(AggPlan *p, bool func)
 {
 	int		   *cap = func ? &p->cap_funcs : &p->cap_aggs;
 	const int	n = func ? p->spec.nfuncs : p->spec.naggs;
-
 	if (n < *cap)
 		return;
 	*cap = Max(*cap * 2, 8);

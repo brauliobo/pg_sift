@@ -111,7 +111,7 @@ build_rel_with(Relation index, MemoryContext mcxt, uint32 present)
 		r->attlen[a] = att->attlen;
 		r->attbyval[a] = att->attbyval;
 		r->json[a] = isjson;
-		r->name[a] = att->atttypid == NAMEOID;
+		r->name[a] = getBaseType(att->atttypid) == NAMEOID;
 		r->nleaves[a] = k;
 		for (int i = 0; i < k; i++)
 		{

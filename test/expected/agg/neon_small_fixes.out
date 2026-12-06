@@ -46,7 +46,7 @@ INSERT INTO fact_t2 VALUES
   (91003, 5, 1, 1, 1, '2026-01-01', 3.5, 't1', 1.25, '{"x": 1}', '7', '{}');
 SET sift.test_create_format1 = on;
 CREATE TABLE fact_t1 (LIKE fact_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
-RESET sift.test_create_format1;
+SET sift.test_create_format1 = off;
 INSERT INTO fact_t1 SELECT * FROM fact_t2;
 CREATE TABLE fact_c2 (LIKE fact_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO fact_c2 SELECT * FROM fact_t2;
@@ -57,7 +57,7 @@ INSERT INTO fact_c1 SELECT * FROM fact_t2;
 SET sift.test_create_format1 = on;
 CREATE INDEX fact_c1_col ON fact_c1 USING sift_col (id, dim_id, i4, di4, di8, dd, df8, dt, dn, metrics, items, tags)
   WITH (paths = 'metrics.* float8, items[]{kind text}');
-RESET sift.test_create_format1;
+SET sift.test_create_format1 = off;
 VACUUM (FREEZE, ANALYZE) dim_e, dim_k, fact_t2, fact_t1, fact_c2, fact_c1;
 -- Findings 1 & 2 across all 4 flavors
 SELECT c.* FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
@@ -207,27 +207,29 @@ SELECT c.label, c.same FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_
 -- Finding 6: DOMAIN <> qual pushdown, generic aggregate Slot TupleDesc, DOMAIN over uuid on F1 sift_table, DOMAIN over jsonb on F1 sift_col
 CREATE DOMAIN dom_uuid AS uuid;
 CREATE DOMAIN dom_jsonb AS jsonb;
+CREATE DOMAIN dom_name AS name;
 CREATE TABLE dom_t2 (
-  id int PRIMARY KEY, d pos_i4, di8 dom_i8, dd dom_dt, dt dom_txt, dn dom_num, du dom_uuid, dj dom_jsonb
+  id int PRIMARY KEY, d pos_i4, di8 dom_i8, dd dom_dt, dt dom_txt, dn dom_num, du dom_uuid, dj dom_jsonb, dname dom_name, dt_raw date
 ) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO dom_t2
 SELECT i, (1 + i % 10)::pos_i4, (1 + i % 6)::dom_i8, (date '2026-01-01' + i % 5)::dom_dt,
   ('t' || i % 4)::dom_txt, ((1 + i % 4) * 1.25)::dom_num,
   CASE WHEN i = 5000 THEN NULL ELSE md5(i::text)::uuid::dom_uuid END,
-  CASE WHEN i = 5000 THEN NULL ELSE jsonb_build_object('a', i % 3) END
+  CASE WHEN i = 5000 THEN NULL ELSE jsonb_build_object('a', i % 3) END,
+  ('nm_' || i)::dom_name, date '2026-01-01' + i % 5
 FROM generate_series(1, 5000) i;
 SET sift.test_create_format1 = on;
 CREATE TABLE dom_t1 (LIKE dom_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
-RESET sift.test_create_format1;
+SET sift.test_create_format1 = off;
 INSERT INTO dom_t1 SELECT * FROM dom_t2;
 CREATE TABLE dom_c2 (LIKE dom_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO dom_c2 SELECT * FROM dom_t2;
-CREATE INDEX dom_c2_col ON dom_c2 USING sift_col (id, d, di8, dd, dt, dn, du, dj);
+CREATE INDEX dom_c2_col ON dom_c2 USING sift_col (id, d, di8, dd, dt, dn, du, dj, dname, dt_raw);
 CREATE TABLE dom_c1 (LIKE dom_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO dom_c1 SELECT * FROM dom_t2;
 SET sift.test_create_format1 = on;
-CREATE INDEX dom_c1_col ON dom_c1 USING sift_col (id, d, di8, dd, dt, dn, du, dj);
-RESET sift.test_create_format1;
+CREATE INDEX dom_c1_col ON dom_c1 USING sift_col (id, d, di8, dd, dt, dn, du, dj, dname, dt_raw);
+SET sift.test_create_format1 = off;
 VACUUM (FREEZE, ANALYZE) dom_t2, dom_t1, dom_c2, dom_c1;
 SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
  ('F6 <> pos_i4 count',
@@ -257,7 +259,19 @@ SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
  ('F6 array_agg(ROW) over domain',
   $q$SELECT array_length(array_agg(ROW(id, d) ORDER BY id), 1) FROM %s WHERE d = 5$q$),
  ('F6 jsonb_agg(dom_jsonb)',
-  $q$SELECT jsonb_array_length(jsonb_agg(dj ORDER BY id)) FROM %s WHERE id <= 10$q$)) v(name, q),
+  $q$SELECT jsonb_array_length(jsonb_agg(dj ORDER BY id)) FROM %s WHERE id <= 10$q$),
+ ('F7 = ANY(pos_i4[])',
+  $q$SELECT count(*) FROM %s WHERE d = ANY(ARRAY[2, 5]::pos_i4[])$q$),
+ ('F7 = ANY(dom_num[])',
+  $q$SELECT count(*) FROM %s WHERE dn = ANY(ARRAY[1.25, 2.50]::dom_num[])$q$),
+ ('F7 dom_name = name and array_agg',
+  $q$SELECT count(*), array_length(array_agg(dname), 1) FROM %s WHERE dname = 'nm_42'::name$q$),
+ ('F7 dom_dt = ANY(timestamp[])',
+  $q$SELECT count(*) FROM %s WHERE dd = ANY(ARRAY[timestamp '2026-01-01', timestamp '2026-01-03'])$q$),
+ ('F7 date = ANY(timestamp[])',
+  $q$SELECT count(*) FROM %s WHERE dt_raw = ANY(ARRAY[timestamp '2026-01-01', timestamp '2026-01-03'])$q$),
+ ('F7 dom_dt = ANY(timestamptz[])',
+  $q$SELECT count(*) FROM %s WHERE dd = ANY(ARRAY[timestamptz '2026-01-01', timestamptz '2026-01-03'])$q$)) v(name, q),
  check_q(t || ': ' || v.name, format(v.q, t)) c;
                      label                      | scan | same |                                     outcome                                      
 ------------------------------------------------+------+------+----------------------------------------------------------------------------------
@@ -275,6 +289,12 @@ SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
  dom_t2: F6 json_agg(row_to_json) empty filter  | t    | t    | [{"json_agg": null}]
  dom_t2: F6 array_agg(ROW) over domain          | t    | t    | [{"array_length": 500}]
  dom_t2: F6 jsonb_agg(dom_jsonb)                | t    | t    | [{"jsonb_array_length": 10}]
+ dom_t2: F7 = ANY(pos_i4[])                     | t    | t    | [{"count": 1000}]
+ dom_t2: F7 = ANY(dom_num[])                    | t    | t    | [{"count": 2500}]
+ dom_t2: F7 dom_name = name and array_agg       | t    | t    | [{"count": 1, "array_length": 1}]
+ dom_t2: F7 dom_dt = ANY(timestamp[])           | t    | t    | [{"count": 2000}]
+ dom_t2: F7 date = ANY(timestamp[])             | t    | t    | [{"count": 2000}]
+ dom_t2: F7 dom_dt = ANY(timestamptz[])         | t    | t    | [{"count": 2000}]
  dom_t1: F6 <> pos_i4 count                     | t    | t    | [{"count": 4500}]
  dom_t1: F6 <> pos_i4 cross-type int8           | t    | t    | [{"count": 4500}]
  dom_t1: F6 <> dom_i8 cross-type int4           | t    | t    | [{"count": 4166}]
@@ -289,6 +309,12 @@ SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
  dom_t1: F6 json_agg(row_to_json) empty filter  | t    | t    | [{"json_agg": null}]
  dom_t1: F6 array_agg(ROW) over domain          | t    | t    | [{"array_length": 500}]
  dom_t1: F6 jsonb_agg(dom_jsonb)                | t    | t    | [{"jsonb_array_length": 10}]
+ dom_t1: F7 = ANY(pos_i4[])                     | t    | t    | [{"count": 1000}]
+ dom_t1: F7 = ANY(dom_num[])                    | t    | t    | [{"count": 2500}]
+ dom_t1: F7 dom_name = name and array_agg       | f    | t    | [{"count": 1, "array_length": 1}]
+ dom_t1: F7 dom_dt = ANY(timestamp[])           | t    | t    | [{"count": 2000}]
+ dom_t1: F7 date = ANY(timestamp[])             | t    | t    | [{"count": 2000}]
+ dom_t1: F7 dom_dt = ANY(timestamptz[])         | t    | t    | [{"count": 2000}]
  dom_c2: F6 <> pos_i4 count                     | t    | t    | [{"count": 4500}]
  dom_c2: F6 <> pos_i4 cross-type int8           | t    | t    | [{"count": 4500}]
  dom_c2: F6 <> dom_i8 cross-type int4           | t    | t    | [{"count": 4166}]
@@ -303,6 +329,12 @@ SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
  dom_c2: F6 json_agg(row_to_json) empty filter  | t    | t    | [{"json_agg": null}]
  dom_c2: F6 array_agg(ROW) over domain          | t    | t    | [{"array_length": 500}]
  dom_c2: F6 jsonb_agg(dom_jsonb)                | t    | t    | [{"jsonb_array_length": 10}]
+ dom_c2: F7 = ANY(pos_i4[])                     | t    | t    | [{"count": 1000}]
+ dom_c2: F7 = ANY(dom_num[])                    | t    | t    | [{"count": 2500}]
+ dom_c2: F7 dom_name = name and array_agg       | t    | t    | [{"count": 1, "array_length": 1}]
+ dom_c2: F7 dom_dt = ANY(timestamp[])           | f    | t    | [{"count": 2000}]
+ dom_c2: F7 date = ANY(timestamp[])             | t    | t    | [{"count": 2000}]
+ dom_c2: F7 dom_dt = ANY(timestamptz[])         | f    | t    | [{"count": 2000}]
  dom_c1: F6 <> pos_i4 count                     | t    | t    | [{"count": 4500}]
  dom_c1: F6 <> pos_i4 cross-type int8           | t    | t    | [{"count": 4500}]
  dom_c1: F6 <> dom_i8 cross-type int4           | t    | t    | [{"count": 4166}]
@@ -317,8 +349,68 @@ SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
  dom_c1: F6 json_agg(row_to_json) empty filter  | t    | t    | [{"json_agg": null}]
  dom_c1: F6 array_agg(ROW) over domain          | t    | t    | [{"array_length": 500}]
  dom_c1: F6 jsonb_agg(dom_jsonb)                | t    | t    | [{"jsonb_array_length": 10}]
-(56 rows)
+ dom_c1: F7 = ANY(pos_i4[])                     | t    | t    | [{"count": 1000}]
+ dom_c1: F7 = ANY(dom_num[])                    | t    | t    | [{"count": 2500}]
+ dom_c1: F7 dom_name = name and array_agg       | t    | t    | [{"count": 1, "array_length": 1}]
+ dom_c1: F7 dom_dt = ANY(timestamp[])           | t    | t    | [{"count": 2000}]
+ dom_c1: F7 date = ANY(timestamp[])             | t    | t    | [{"count": 2000}]
+ dom_c1: F7 dom_dt = ANY(timestamptz[])         | t    | t    | [{"count": 2000}]
+(80 rows)
 
+-- Direct sift_col index scan (agg off) on domain ANY arrays
+SET sift.enable_agg = off;
+SET enable_seqscan = off;
+SELECT t,
+  (SELECT count(*) FROM dom_c2 WHERE t = 'dom_c2' AND d = ANY(ARRAY[2, 5]::pos_i4[])) +
+  (SELECT count(*) FROM dom_c1 WHERE t = 'dom_c1' AND d = ANY(ARRAY[2, 5]::pos_i4[])) AS cnt_i4,
+  (SELECT count(*) FROM dom_c2 WHERE t = 'dom_c2' AND dn = ANY(ARRAY[1.25, 2.50]::dom_num[])) +
+  (SELECT count(*) FROM dom_c1 WHERE t = 'dom_c1' AND dn = ANY(ARRAY[1.25, 2.50]::dom_num[])) AS cnt_num
+FROM unnest(ARRAY['dom_c2', 'dom_c1']) t;
+   t    | cnt_i4 | cnt_num 
+--------+--------+---------
+ dom_c2 |   1000 |    2500
+ dom_c1 |   1000 |    2500
+(2 rows)
+
+RESET enable_seqscan;
+RESET sift.enable_agg;
+-- Finding 7: GROUPING SETS + jsonb_agg(row_to_json(subquery)) (with workers enabled so serial_why deparses) and work_mem='64kB' array_agg(ROW(...)) spill
+SET max_parallel_workers_per_gather = 2;
+SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
+ ('F7 GROUPING SETS jsonb_agg(row_to_json(subquery))',
+  $q$SELECT d, jsonb_array_length(jsonb_agg(row_to_json(s))) FROM (SELECT id, d FROM %s WHERE id <= 30) s GROUP BY GROUPING SETS ((d), ())$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+                           label                           | scan | same |                                     outcome                                      
+-----------------------------------------------------------+------+------+----------------------------------------------------------------------------------
+ dom_t2: F7 GROUPING SETS jsonb_agg(row_to_json(subquery)) | t    | t    | [{"d": 1, "jsonb_array_length": 3}, {"d": 10, "jsonb_array_length": 3}, {"d": 2,
+ dom_t1: F7 GROUPING SETS jsonb_agg(row_to_json(subquery)) | t    | t    | [{"d": 1, "jsonb_array_length": 3}, {"d": 10, "jsonb_array_length": 3}, {"d": 2,
+ dom_c2: F7 GROUPING SETS jsonb_agg(row_to_json(subquery)) | t    | t    | [{"d": 1, "jsonb_array_length": 3}, {"d": 10, "jsonb_array_length": 3}, {"d": 2,
+ dom_c1: F7 GROUPING SETS jsonb_agg(row_to_json(subquery)) | t    | t    | [{"d": 1, "jsonb_array_length": 3}, {"d": 10, "jsonb_array_length": 3}, {"d": 2,
+(4 rows)
+
+RESET max_parallel_workers_per_gather;
+SET work_mem = '64kB';
+SET hash_mem_multiplier = 1;
+SELECT c.* FROM unnest(ARRAY['dom_t2', 'dom_t1', 'dom_c2', 'dom_c1']) t, (VALUES
+ ('F7 64kB array_agg(ROW(id, d)) GROUP BY d',
+  $q$SELECT d, array_length(array_agg(ROW(id, d)), 1) FROM %s GROUP BY d$q$),
+ ('F7 64kB array_agg(ROW(id, d, dname)) GROUP BY id % 50',
+  $q$SELECT id %% 50 AS k, array_length(array_agg(ROW(id, d, dname)), 1) FROM %s GROUP BY id %% 50$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+                             label                             | scan | same |                                     outcome                                      
+---------------------------------------------------------------+------+------+----------------------------------------------------------------------------------
+ dom_t2: F7 64kB array_agg(ROW(id, d)) GROUP BY d              | t    | t    | [{"d": 1, "array_length": 500}, {"d": 10, "array_length": 500}, {"d": 2, "array_
+ dom_t1: F7 64kB array_agg(ROW(id, d)) GROUP BY d              | t    | t    | [{"d": 1, "array_length": 500}, {"d": 10, "array_length": 500}, {"d": 2, "array_
+ dom_c2: F7 64kB array_agg(ROW(id, d)) GROUP BY d              | t    | t    | [{"d": 1, "array_length": 500}, {"d": 10, "array_length": 500}, {"d": 2, "array_
+ dom_c1: F7 64kB array_agg(ROW(id, d)) GROUP BY d              | t    | t    | [{"d": 1, "array_length": 500}, {"d": 10, "array_length": 500}, {"d": 2, "array_
+ dom_t2: F7 64kB array_agg(ROW(id, d, dname)) GROUP BY id % 50 | f    | t    | [{"k": 0, "array_length": 100}, {"k": 1, "array_length": 100}, {"k": 10, "array_
+ dom_t1: F7 64kB array_agg(ROW(id, d, dname)) GROUP BY id % 50 | f    | t    | [{"k": 0, "array_length": 100}, {"k": 1, "array_length": 100}, {"k": 10, "array_
+ dom_c2: F7 64kB array_agg(ROW(id, d, dname)) GROUP BY id % 50 | t    | t    | [{"k": 0, "array_length": 100}, {"k": 1, "array_length": 100}, {"k": 10, "array_
+ dom_c1: F7 64kB array_agg(ROW(id, d, dname)) GROUP BY id % 50 | t    | t    | [{"k": 0, "array_length": 100}, {"k": 1, "array_length": 100}, {"k": 10, "array_
+(8 rows)
+
+RESET hash_mem_multiplier;
+RESET work_mem;
 -- Parallel generic aggregate over domain expression across all 4 flavors
 SET max_parallel_workers_per_gather = 2;
 SET parallel_setup_cost = 0;

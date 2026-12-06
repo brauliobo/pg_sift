@@ -506,7 +506,6 @@ const_arg(Expr *e, MemoryContext cx, Oid typid, bool *isnull)
 	bool		byval;
 	ExprContext *ec = CreateStandaloneExprContext();
 	Datum		d = ExecEvalExprSwitchContext(ExecInitExpr(e, NULL), ec, isnull);
-
 	get_typlenbyval(typid, &len, &byval);
 	if (!*isnull)
 	{
@@ -542,7 +541,6 @@ open_functions(AggGen *gen, AggGenAgg *ga, Form_pg_aggregate ag, Oid *inputTypes
 {
 	Aggref	   *ref = ga->ref;
 	Expr	   *e;
-
 	build_aggregate_transfn_expr(inputTypes, numArguments, list_length(ref->aggdirectargs), ref->aggvariadic, ga->transtype, ref->inputcollid, ag->aggtransfn,
 								 InvalidOid, &e, NULL);
 	fmgr_info(ag->aggtransfn, &ga->transfn);
@@ -619,7 +617,6 @@ init_arguments(AggGen *gen, AggGenAgg *ga, const SiftAggCall *a)
 {
 	List	   *atts = argument_columns(ga->ref);
 	int			k = 0;
-
 	ga->ncols = list_length(atts);
 	for (int c = 0; c < ga->ncols; c++)
 	{
@@ -662,7 +659,6 @@ agg_new(AggGen *gen, int j, Aggref *ref, int sort_kb)
 	int			numArguments = get_aggregate_argtypes(ref, inputTypes);
 	Form_pg_aggregate ag;
 	Datum		txt;
-
 	SIFT_INVARIANT(HeapTupleIsValid(tup) && HeapTupleIsValid(proc), "cache lookup failed for aggregate %u", ref->aggfnoid);
 	ag = (Form_pg_aggregate) GETSTRUCT(tup);
 	ga->j = j;
@@ -711,7 +707,6 @@ static int
 sort_share_kb(const SiftAggSpec *spec)
 {
 	int			sorted = 0;
-
 	foreach_node(Aggref, a, spec->genref)
 		sorted += a->aggkind != AGGKIND_NORMAL || a->aggdistinct != NIL || a->aggorder != NIL;
 	return Max(work_mem / Max(sorted, 1), 64);
@@ -722,7 +717,6 @@ static void
 make_slot(AggGen *gen)
 {
 	TupleDesc	desc = CreateTemplateTupleDesc(gen->natts);
-
 	for (int i = 1; i <= gen->natts; i++)
 		TupleDescInitEntry(desc, i, "a", INT4OID, -1, 0);
 	for (int j = 0; j < gen->spec->naggs; j++)
@@ -749,7 +743,6 @@ agg_gen_new(const SiftAggSpec *spec, MemoryContext cx, uint64 limit)
 	AggGen	   *gen = palloc0(sizeof(AggGen));
 	const int	sort_kb = sort_share_kb(spec);
 	int			at = 0;
-
 	gen->spec = spec;
 	gen->cx = cx;
 	gen->limit = limit;
@@ -806,7 +799,6 @@ void
 agg_gen_restart(AggGen *gen)
 {
 	MemoryContext old = MemoryContextSwitchTo(gen->cx);
-
 	MemoryContextReset(gen->res);
 	results_close(gen);
 	agg_gen_release(gen);
@@ -826,7 +818,6 @@ agg_gen_bytes(AggGen *gen)
 	const uint64 res = MemoryContextMemAllocated(gen->res, false);
 	uint64		bytes = res;
 	uint64		nested;
-
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
 			bytes += gen->agg[j]->cx->ecxt_per_tuple_memory->mem_allocated;
@@ -844,6 +835,15 @@ agg_gen_bytes(AggGen *gen)
 	return bytes + nested;
 }
 
+static bool
+anon_record_type(Oid t)
+{
+	Oid			base = getBaseType(t),
+				elem = get_element_type(base);
+
+	return base == RECORDOID || base == RECORDARRAYOID || (OidIsValid(elem) && getBaseType(elem) == RECORDOID);
+}
+
 bool
 agg_gen_can_spill(const AggGen *gen)
 {
@@ -851,8 +851,14 @@ agg_gen_can_spill(const AggGen *gen)
 	{
 		const AggGenAgg *ga = gen->agg[j];
 
-		if (ga != NULL && (ga->sorted || !ga->has_combine || (ga->transtype == INTERNALOID && (ga->sfc == NULL || ga->dfc == NULL))))
+		if (ga == NULL)
+			continue;
+		if (ga->sorted || !ga->has_combine || (ga->transtype == INTERNALOID && (ga->sfc == NULL || ga->dfc == NULL)) ||
+			anon_record_type(ga->transtype) || anon_record_type(ga->ref->aggtype))
 			return false;
+		for (int k = 0; k < ga->nargs; k++)
+			if (anon_record_type(ga->arg[k].typid))
+				return false;
 	}
 	return true;
 }
@@ -866,7 +872,6 @@ agg_gen_no_spill(const AggGen *gen)
 }
 
 /* ---- the planner ---- */
-
 bool
 sift_agg_spec_has_gen(const SiftAggSpec *spec)
 {
@@ -875,7 +880,6 @@ sift_agg_spec_has_gen(const SiftAggSpec *spec)
 			return true;
 	return false;
 }
-
 bool
 sift_agg_vec_of_gen(const SiftAggSpec *spec, int v)
 {
@@ -885,17 +889,14 @@ sift_agg_vec_of_gen(const SiftAggSpec *spec, int v)
 			return true;
 	return false;
 }
-
 /* the bytes of a group: its slot, the states of its aggregates and what a sort or a state of a typical aggregate keeps beside them */
 #define AGGGEN_GROUP_BYTES	128
-
 bool
 sift_agg_gen_fits(const SiftAggSpec *spec, double groups)
 {
 	return !sift_agg_spec_has_gen(spec) ||
 		(groups > 0 && groups * (sizeof(SiftAggSlot64) + 1 + (double) spec->naggs * sizeof(AggAcc) + AGGGEN_GROUP_BYTES) <= (double) get_hash_memory_limit());
 }
-
 /* does the aggregate show a transition or final function that is volatile */
 static bool
 volatile_fns(Oid agg)
@@ -910,21 +911,20 @@ volatile_fns(Oid agg)
 	ReleaseSysCache(tup);
 	return vol;
 }
-
 static bool
-has_params(Node *n, void *context)
+has_tag(Node *n, void *tag)
 {
-	return n != NULL && (IsA(n, Param) || expression_tree_walker(n, has_params, context));
+	return n != NULL && (nodeTag(n) == *(const NodeTag *) tag || expression_tree_walker(n, has_tag, tag));
 }
-
 /* an expression the executor evaluates by itself: of the columns of the row or of none (then once), stable, and reading nothing the scan cannot give it */
 static bool
 stable_arg(const Expr *e)
 {
-	return !contain_volatile_functions((Node *) e) && !contain_subplans((Node *) e) && !contain_agg_clause((Node *) e) && !contain_window_function((Node *) e) &&
-		!expression_returns_set((Node *) e) && !has_params((Node *) e, NULL);
-}
+	NodeTag		param = T_Param;
 
+	return !contain_volatile_functions((Node *) e) && !contain_subplans((Node *) e) && !contain_agg_clause((Node *) e) && !contain_window_function((Node *) e) &&
+		!expression_returns_set((Node *) e) && !has_tag((Node *) e, &param);
+}
 static int
 var_position(const List *vars, const Var *v)
 {
@@ -933,7 +933,6 @@ var_position(const List *vars, const Var *v)
 			return foreach_current_index(w);
 	return -1;
 }
-
 /* the distinct columns the arguments read, in the order they first appear: the order of the columns of the aggregate in the spec */
 static List *
 argument_vars(Aggref *a)
@@ -946,7 +945,6 @@ argument_vars(Aggref *a)
 				vars = lappend(vars, v);
 	return vars;
 }
-
 /* a column of any relation of the statement as the attribute the expressions of the aggregates read: its position among the columns that the generic aggregates of the statement read */
 static Node *
 attribute_of(Node *n, List **vars)
@@ -965,25 +963,26 @@ attribute_of(Node *n, List **vars)
 	}
 	return expression_tree_mutator(n, attribute_of, vars);
 }
-
 Aggref *
 sift_agg_gen_compile(AggPlan *p, Aggref *a, SiftAggCall *out)
 {
 	Aggref	   *ref;
 	int			col = 0;
+	NodeTag		phv = T_PlaceHolderVar;
 
 	if (a->agglevelsup != 0 || a->aggsplit != AGGSPLIT_SIMPLE || list_length(a->args) > FUNC_MAX_ARGS || volatile_fns(a->aggfnoid) || sift_agg_float_factor_sum(a) ||
 		(a->aggkind != AGGKIND_NORMAL && !sift_agg_osa_eligible(a)) || (a->aggdistinct != NIL && a->aggkind != AGGKIND_NORMAL) ||
 		(a->aggdistinct != NIL && list_length(a->aggdistinct) != list_length(a->args)))
 		return NULL;
 	foreach_ptr(Node, d, a->aggdirectargs)
-		if (contain_var_clause(d) || !stable_arg((Expr *) d))
+		if (contain_var_clause(d) || !stable_arg((Expr *) d) || has_tag(d, &phv))
 			return NULL;
 	*out = (SiftAggCall) {.kind = a->aggkind == AGGKIND_NORMAL ? SAGG_GEN_PG : SAGG_OSA,.restype = a->aggtype};
 	ref = copyObject(a);
 	foreach_node(TargetEntry, te, ref->args)
 	{
-		if (!stable_arg(te->expr) || (te->expr = (Expr *) sift_agg_placeholder_strip_strict((Node *) sift_agg_plan_json_vars(p, te->expr, true))) == NULL)
+		if (!stable_arg(te->expr) || (te->expr = (Expr *) sift_agg_placeholder_strip_strict((Node *) sift_agg_plan_json_vars(p, te->expr, true))) == NULL ||
+			has_tag((Node *) te->expr, &phv))
 			return NULL;
 	}
 	foreach_node(Var, v, argument_vars(ref))

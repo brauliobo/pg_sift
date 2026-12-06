@@ -459,13 +459,15 @@ numeric_preds(const SiftColDef *def, const ScanKeyData *key, SiftColPred *p, Col
 					m = 0;
 		SiftColValue *vals;
 
+		Oid			arrtype = ARR_ELEMTYPE(arr);
+
 		if (st != BTEqualStrategyNumber)
 		{
 			key_any(p, k);
 			return true;
 		}
-		get_typlenbyvalalign(NUMERICOID, &len, &byval, &align);
-		deconstruct_array(arr, NUMERICOID, len, byval, align, &el, &nl, &n);
+		get_typlenbyvalalign(arrtype, &len, &byval, &align);
+		deconstruct_array(arr, arrtype, len, byval, align, &el, &nl, &n);
 		vals = palloc(Max(n, 1) * sizeof(SiftColValue));
 		for (int j = 0; j < n; j++)
 		{
@@ -814,7 +816,8 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 		else if (key->sk_flags & SK_SEARCHARRAY)
 		{
 			ArrayType  *arr = DatumGetArrayTypeP(key->sk_argument);
-			Oid			elemtype = getBaseType(ARR_ELEMTYPE(arr));
+			Oid			arrtype = ARR_ELEMTYPE(arr),
+						elemtype = getBaseType(arrtype);
 			int16		len;
 			bool		byval;
 			char		align;
@@ -831,8 +834,8 @@ sift_col_key_preds(const ScanKeyData *keys, int nkeys, ColKeys *k, SiftColPred *
 				key_any(p, k);
 				continue;
 			}
-			get_typlenbyvalalign(elemtype, &len, &byval, &align);
-			deconstruct_array(arr, elemtype, len, byval, align, &el, &nl, &n);
+			get_typlenbyvalalign(arrtype, &len, &byval, &align);
+			deconstruct_array(arr, arrtype, len, byval, align, &el, &nl, &n);
 			vals = palloc(Max(n, 1) * sizeof(SiftColValue));
 			for (int j = 0; j < n; j++)
 				if (!nl[j])

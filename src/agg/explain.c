@@ -105,13 +105,23 @@ search_desc(const SiftAggSpec *spec)
 	return buf.data;
 }
 
+static Node *
+unwrap_phv(Node *n, void *cx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, PlaceHolderVar))
+		return unwrap_phv((Node *) ((PlaceHolderVar *) n)->phexpr, cx);
+	return expression_tree_mutator(n, unwrap_phv, cx);
+}
+
 char *
 sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix)
 {
 	PlannedStmt stmt = {.type = T_PlannedStmt,.rtable = root->parse->rtable};
 	List	   *names = select_rtable_names_for_explain(stmt.rtable, bms_add_range(NULL, 1, list_length(stmt.rtable)));
 
-	return deparse_expression(e, deparse_context_for_plan_tree(&stmt, names), prefix, false);
+	return deparse_expression(unwrap_phv(e, NULL), deparse_context_for_plan_tree(&stmt, names), prefix, false);
 }
 
 void
