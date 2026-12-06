@@ -7,6 +7,8 @@
 #ifndef SIFT_COMPAT_H
 #define SIFT_COMPAT_H
 
+#include <math.h>
+
 #include "access/genam.h"
 #include "access/tableam.h"
 #include "nodes/miscnodes.h"
@@ -170,9 +172,14 @@ sift_index_nulls_not_distinct(const IndexOptInfo *ix)
 #define sift_path_disabled(p)						((p)->startup_cost >= disable_cost)
 #define sift_path_copy_disabled(dst, src)			((void) 0)
 #define sift_path_adjust_disabled(dst, add, sub)	((void) 0)
-#define sift_strip_disable_cost(cost)				((cost) >= disable_cost ? (cost) - floor((cost) / disable_cost) * disable_cost : (cost))
 #define sift_merge_outer_presorted(m)				0
 #define sift_phv_outer_nulling(root, phv)			((phv)->phnullingrels)
+
+static inline Cost
+sift_strip_disable_cost(Cost cost)
+{
+	return cost >= disable_cost ? cost - floor(cost / disable_cost) * disable_cost : cost;
+}
 #endif
 
 /* The penalty in the cost of a Sort path an enable_sort that is off adds: 17 adds disable_cost to its startup cost, 18 counts it in disabled_nodes */

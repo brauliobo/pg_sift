@@ -26,7 +26,7 @@ defs() {
 		}
 		match($0, /^[ \t]*\{[ \t]*"sift\.test_[a-z0-9_]+"/) {
 			t = 0; for (i = 1; i <= d; i++) t += on[i]
-			name = substr($0, RSTART, RLENGTH); sub(/.*"/, "", name); sub(/"$/, "", name)
+			name = substr($0, RSTART, RLENGTH); sub(/^[ \t]*\{[ \t]*"/, "", name); sub(/"$/, "", name)
 			print (t ? "testing" : "release"), name, FILENAME ":" FNR
 		}' "$@"
 }
@@ -48,11 +48,15 @@ if [[ ${1:-} == --selftest ]]; then
 	printf '%s\n' '#ifdef SIFT_TESTING' '#ifdef X' '#endif' 'DefineCustomBoolVariable("sift.test_a", 1);' '#else' 'DefineCustomBoolVariable("sift.test_b", 1);' '#endif' >"$d/else.c"
 	printf '%s\n' '#ifndef SIFT_TESTING' '#else' 'DefineCustomBoolVariable("sift.test_a", 1);' '#endif' 'DefineCustomIntVariable("sift.test_c",' >"$d/out.c"
 	printf '%s\n' 'DefineCustomIntVariable("sift.test_shipped", 1);' 'DefineCustomIntVariable("sift.plain", 1);' >"$d/allowed.c"
+	printf '%s\n' '#ifdef SIFT_TESTING' $'\t{"sift.test_tbl_a", "desc", &v},' '#endif' >"$d/tbl_in.c"
+	printf '%s\n' $'\t{"sift.test_tbl_out", "desc", &v},' >"$d/tbl_out.c"
 	[[ -z $(outside "" "$d/in.c") ]] || { echo "check-test-settings: selftest: a setting inside #ifdef SIFT_TESTING was reported"; exit 1; }
 	(( $(outside "" "$d/else.c" | wc -l) == 1 )) || { echo "check-test-settings: selftest: the #else of #ifdef SIFT_TESTING is not testing"; exit 1; }
 	[[ -z $(outside "" "$d/out.c" | grep -v sift.test_c) ]] || { echo "check-test-settings: selftest: the #else of #ifndef SIFT_TESTING was reported"; exit 1; }
 	[[ -n $(outside "" "$d/allowed.c") && -z $(outside "sift.test_shipped" "$d/allowed.c") ]] || { echo "check-test-settings: selftest: the allow list does not work"; exit 1; }
 	[[ $(testing "$d/in.c" "$d/else.c" "$d/allowed.c" | paste -sd' ' -) == "sift.test_a" ]] || { echo "check-test-settings: selftest: --testing lists a setting the release defines"; exit 1; }
+	[[ -z $(outside "" "$d/tbl_in.c") && $(testing "$d/tbl_in.c") == "sift.test_tbl_a" ]] || { echo "check-test-settings: selftest: table-driven setting inside #ifdef SIFT_TESTING"; exit 1; }
+	[[ $(outside "" "$d/tbl_out.c") == "$d/tbl_out.c:1 sift.test_tbl_out" && -z $(testing "$d/tbl_out.c") ]] || { echo "check-test-settings: selftest: table-driven setting outside #ifdef SIFT_TESTING"; exit 1; }
 	echo "check-test-settings: selftest ok"
 	exit 0
 fi

@@ -561,6 +561,14 @@ sift_dsm_test_magic(uint32 magic)
 	return was;
 }
 
+void
+sift_dsm_test_register(const char *name, Size size, SiftDsmInit init)
+{
+	bool		found;
+
+	sift_get_named_dsm_segment(name, size, init, &found);
+}
+
 /* The tables this backend went without because a statement was writing (sift._test_dsm_deferred): the test that a write statement reached an attach point */
 static void
 deferred_note(const char *name)
