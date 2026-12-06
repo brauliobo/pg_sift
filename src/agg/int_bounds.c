@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "nodes/nodeFuncs.h"
@@ -71,26 +72,32 @@ op_range(const char *op, List *args, Range *r)
 	return !over;
 }
 
-/* the range of a call of fid: generate_series of constant bounds, a widening cast, an integer operation */
+/* the range of a call of the builtin fid: generate_series of constant bounds, a widening cast, an integer operation */
 static bool
 call_range(Oid fid, List *args, Range *r)
 {
-	const char *name = get_func_name(fid);
 	const char *op;
+	char	   *name;
 	Range		a,
 				b;
+	bool		ok;
 
-	if ((fid == F_GENERATE_SERIES_INT4_INT4 || fid == F_GENERATE_SERIES_INT4_INT4_INT4 || fid == F_GENERATE_SERIES_INT8_INT8 || fid == F_GENERATE_SERIES_INT8_INT8_INT8) &&
-		IsA(linitial(args), Const) && IsA(lsecond(args), Const) && range_of(linitial(args), &a) && range_of(lsecond(args), &b))
+	if (fid >= FirstNormalObjectId || list_length(args) < 1 || list_length(args) > 3)
+		return false;
+	if (fid == F_GENERATE_SERIES_INT4_INT4 || fid == F_GENERATE_SERIES_INT4_INT4_INT4 || fid == F_GENERATE_SERIES_INT8_INT8 || fid == F_GENERATE_SERIES_INT8_INT8_INT8)
 	{
+		if (!IsA(linitial(args), Const) || !IsA(lsecond(args), Const) || !range_of(linitial(args), &a) || !range_of(lsecond(args), &b))
+			return false;
 		*r = (Range) {Min(a.lo, b.lo), Max(a.hi, b.hi)};
 		return true;
 	}
-	if (name == NULL)
-		return false;
-	if (strcmp(name, "int48") == 0 || strcmp(name, "int28") == 0 || strcmp(name, "int24") == 0)
+	if (fid == F_INT8_INT4 || fid == F_INT8_INT2 || fid == F_INT4_INT2)
 		return range_of(linitial(args), r);
-	return int_op(name, &op) != 0 && op_range(op, args, r);
+	name = get_func_name(fid);
+	ok = name != NULL && int_op(name, &op) != 0 && op_range(op, args, r);
+	if (name != NULL)
+		pfree(name);
+	return ok;
 }
 
 static bool

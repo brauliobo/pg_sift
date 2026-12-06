@@ -154,7 +154,7 @@ table_rows(const Query *q, Node *n, Relids *items)
 }
 
 /*
- * May the sub-select's columns that can raise move to where the query reads them: the lateral joins the rows of the table (table_rows) in a grouped query whose WHERE reads none of its
+ * May the sub-select's columns that can raise move to where the query reads them: the lateral joins the rows of the table (table_rows) in a grouped query whose WHERE and ON read none of its
  * functions (the filters of the table run before it in both plans), no condition of the query reads them, and each one read is read by a key or an aggregate of every row, as the sub-select
  * evaluates it for every row that reaches it
  */
@@ -166,8 +166,8 @@ raising_inline_ok(Query *q, Inline *in, JoinExpr *j)
 	if (bms_is_empty(in->raising))
 		return true;
 	if (list_length(q->jointree->fromlist) != 1 || linitial(q->jointree->fromlist) != j || !table_rows(q, j->larg, &items) ||
-		bms_overlap(pull_varnos(NULL, q->jointree->quals), items) || (!q->hasAggs && q->groupClause == NIL) || q->hasWindowFuncs ||
-		q->hasTargetSRFs || q->groupingSets != NIL || checkExprHasSubLink(q->jointree->quals))
+		bms_overlap(pull_varnos(NULL, q->jointree->quals), items) || bms_overlap(pull_varnos(NULL, j->quals), items) || (!q->hasAggs && q->groupClause == NIL) ||
+		q->hasWindowFuncs || q->hasTargetSRFs || q->groupingSets != NIL || checkExprHasSubLink(q->jointree->quals) || checkExprHasSubLink(j->quals))
 		return false;
 	cols_walker(q->jointree->quals, in);
 	cols_walker(j->quals, in);

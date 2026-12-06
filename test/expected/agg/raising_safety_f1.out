@@ -192,7 +192,166 @@ SELECT * FROM check_query('sum past int in a lookup', $q$ SELECT d, count(*) FRO
  sum past int in a lookup | f    | t    | 22003 integer out of range
 (1 row)
 
+-- A user's function named as a builtin is the user's: one of no argument in a sum, and a remainder whose value is no remainder
+CREATE FUNCTION int4pl() RETURNS int LANGUAGE sql STABLE AS $$ SELECT 1 $$;
+CREATE FUNCTION int4mod(int, int) RETURNS int LANGUAGE sql STABLE AS $$ SELECT 2147483647 + $1 * 0 $$;
+SELECT * FROM check_query('function named int4pl in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT i + int4pl() FROM generate_series(1, 30) i) GROUP BY d $q$);
+               label               | scan | same |                                          outcome                                           
+-----------------------------------+------+------+--------------------------------------------------------------------------------------------
+ function named int4pl in a lookup | f    | t    | [{"d": 0, "count": 15}, {"d": 1, "count": 16}, {"d": 10, "count": 15}, {"d": 11, "count": 
+(1 row)
+
+SELECT * FROM check_query('function named int4mod in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT rsafe.int4mod(i, 7) + 1 FROM generate_series(1, 30) i) GROUP BY d $q$);
+               label                | scan | same |          outcome           
+------------------------------------+------+------+----------------------------
+ function named int4mod in a lookup | f    | t    | 22003 integer out of range
+(1 row)
+
+-- an index holds its expression for the rows of its table: not for the NULL columns of a row a LEFT JOIN adds when the expression is not strict, nor for the rows of a child table
+CREATE TABLE d_nn (id int PRIMARY KEY, x int NOT NULL);
+INSERT INTO d_nn SELECT g, g FROM generate_series(1, 5) g;
+CREATE INDEX d_nn_ratio ON d_nn ((100 / COALESCE(x, 0)));
+CREATE TABLE ip (id int, x int);
+CREATE TABLE ic () INHERITS (ip);
+INSERT INTO ip SELECT g, g FROM generate_series(1, 5) g;
+INSERT INTO ic VALUES (6, 0);
+CREATE INDEX ip_ratio ON ip ((100 / x));
+VACUUM ANALYZE d_nn, ip, ic;
+SELECT * FROM check_query('LEFT JOIN of a non-strict indexed expression in a lookup', $q$ SELECT d, count(*) FROM facts
+ WHERE dim_id NOT IN (SELECT 100 / COALESCE(n.x, 0) FROM dims s LEFT JOIN d_nn n ON n.id = s.id) GROUP BY d $q$);
+                          label                           | scan | same |        outcome         
+----------------------------------------------------------+------+------+------------------------
+ LEFT JOIN of a non-strict indexed expression in a lookup | f    | t    | 22012 division by zero
+(1 row)
+
+SELECT * FROM check_query('indexed expression of an inherited table in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT 100 / x FROM ip) GROUP BY d $q$);
+                        label                         | scan | same |        outcome         
+------------------------------------------------------+------+------+------------------------
+ indexed expression of an inherited table in a lookup | f    | t    | 22012 division by zero
+(1 row)
+
+-- the statements of a SQL function run as PostgreSQL runs them: through its views, with the privileges of the invoker, one at a time, and those of a volatile one at its own times
+CREATE VIEW v_raise AS SELECT 100 / (count(*) - 40) AS val FROM dims;
+CREATE FUNCTION view_ratio() RETURNS int LANGUAGE sql STABLE BEGIN ATOMIC SELECT val FROM v_raise; END;
+CREATE TABLE secret (id int);
+CREATE FUNCTION secret_count() RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT count(*) FROM rsafe.secret $$;
+CREATE TABLE drop_me (id int);
+CREATE FUNCTION two_steps(int) RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT $1; SELECT count(*) FROM drop_me $$;
+DROP TABLE drop_me;
+CREATE TABLE ins_log (id int PRIMARY KEY);
+INSERT INTO ins_log VALUES (1);
+CREATE FUNCTION log_one() RETURNS bigint LANGUAGE sql AS $$ WITH w AS (INSERT INTO ins_log VALUES (1) RETURNING id) SELECT count(*) FROM w $$;
+SELECT * FROM check_query('SQL function of a view in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT id FROM dims WHERE view_ratio() > 0 AND id % 7 = 0) GROUP BY d $q$);
+               label                | scan | same |        outcome         
+------------------------------------+------+------+------------------------
+ SQL function of a view in a lookup | f    | t    | 22012 division by zero
+(1 row)
+
+CREATE ROLE regress_rsafe_reader;
+GRANT USAGE ON SCHEMA rsafe TO regress_rsafe_reader;
+GRANT SELECT ON facts, dims TO regress_rsafe_reader;
+SET ROLE regress_rsafe_reader;
+SELECT * FROM check_query('SQL function of a table the invoker may not read', $q$ SELECT d, count(*) FROM facts
+ WHERE dim_id NOT IN (SELECT id FROM dims WHERE secret_count() >= 0 AND id % 7 = 0) GROUP BY d $q$);
+                      label                       | scan | same |                 outcome                  
+--------------------------------------------------+------+------+------------------------------------------
+ SQL function of a table the invoker may not read | f    | t    | 42501 permission denied for table secret
+(1 row)
+
+RESET ROLE;
+SELECT * FROM check_query('SQL function of two statements, a dropped table', $q$ WITH c AS (SELECT * FROM facts WHERE id < 0 AND two_steps(id) = 0) SELECT count(*) FROM c $q$);
+                      label                      | scan | same |    outcome     
+-------------------------------------------------+------+------+----------------
+ SQL function of two statements, a dropped table | t    | t    | [{"count": 0}]
+(1 row)
+
+SELECT * FROM check_query('volatile SQL function that inserts', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT id FROM dims WHERE log_one() > 0 AND id % 7 = 0) GROUP BY d $q$);
+               label                | scan | same |                               outcome                               
+------------------------------------+------+------+---------------------------------------------------------------------
+ volatile SQL function that inserts | f    | t    | 23505 duplicate key value violates unique constraint "ins_log_pkey"
+(1 row)
+
+-- a call PostgreSQL never plans, in a branch it drops, does not raise while the statement is planned: a constant division, a body that does not parse
+CREATE FUNCTION zero_div() RETURNS int LANGUAGE sql STABLE AS $$ SELECT 1 / 0 $$;
+SET check_function_bodies = off;
+CREATE FUNCTION bad_syntax() RETURNS int LANGUAGE sql STABLE AS $$ SELEC 1 $$;
+RESET check_function_bodies;
+SELECT * FROM check_query('dead CASE branch of a constant division', $q$ WITH c AS (SELECT * FROM facts WHERE CASE WHEN false THEN zero_div() ELSE 1 END = 1 AND id < 100) SELECT count(*) FROM c $q$);
+                  label                  | scan | same |     outcome     
+-----------------------------------------+------+------+-----------------
+ dead CASE branch of a constant division | t    | t    | [{"count": 99}]
+(1 row)
+
+SELECT * FROM check_query('dead CASE branch of a body that does not parse', $q$ WITH c AS (SELECT * FROM facts WHERE CASE WHEN false THEN bad_syntax() ELSE 1 END = 1 AND id < 100) SELECT count(*) FROM c $q$);
+                     label                      | scan | same |     outcome     
+------------------------------------------------+------+------+-----------------
+ dead CASE branch of a body that does not parse | t    | t    | [{"count": 99}]
+(1 row)
+
+SELECT * FROM check_query('WHERE false of a body that does not parse', $q$ WITH c AS (SELECT * FROM facts WHERE false AND bad_syntax() = 1) SELECT count(*) FROM c $q$);
+                   label                   | scan | same |    outcome     
+-------------------------------------------+------+------+----------------
+ WHERE false of a body that does not parse | f    | t    | [{"count": 0}]
+(1 row)
+
+-- a sub-select of a limit, an aggregate that is the user's: one row of no raising
+CREATE FUNCTION boom_step(int, int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT $1 / ($2 - $2) $$;
+CREATE AGGREGATE boom_agg(int) (sfunc = boom_step, stype = int, initcond = '0');
+SELECT * FROM check_query('sub-select of a negative LIMIT', $q$ SELECT sum(f.id * (SELECT count(*)::numeric FROM dims LIMIT -1)) FROM facts f WHERE f.id < 0 $q$);
+             label              | scan | same |     outcome     
+--------------------------------+------+------+-----------------
+ sub-select of a negative LIMIT | f    | t    | [{"sum": null}]
+(1 row)
+
+SELECT * FROM check_query('sub-select of a negative OFFSET', $q$ SELECT sum((SELECT count(*)::numeric FROM dims OFFSET -1) * f.id) FROM facts f WHERE f.id < 0 $q$);
+              label              | scan | same |     outcome     
+---------------------------------+------+------+-----------------
+ sub-select of a negative OFFSET | f    | t    | [{"sum": null}]
+(1 row)
+
+SELECT * FROM check_query('sub-select of a user aggregate', $q$ SELECT sum(f.id * (SELECT boom_agg(id)::numeric FROM dims)) FROM facts f WHERE f.id < 0 $q$);
+             label              | scan | same |     outcome     
+--------------------------------+------+------+-----------------
+ sub-select of a user aggregate | f    | t    | [{"sum": null}]
+(1 row)
+
+-- a pattern that compiles may still fail to match, an array of patterns is no pattern
+SELECT * FROM check_query('nested bounded repetition', $q$ SELECT c.category, count(*) FROM facts f
+ JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN (f.metrics ->> 'main') ~ '^(a{1,250}){1,250}b$' THEN 'n' ELSE 'x' END) c ON true
+ WHERE c.category <> 'none' AND f.id < 2000 GROUP BY 1 $q$);
+           label           | scan | same |                      outcome                       
+---------------------------+------+------+----------------------------------------------------
+ nested bounded repetition | f    | t    | XX000 invalid memory alloc request size 3907109396
+(1 row)
+
+SELECT * FROM check_query('array of patterns', $q$ SELECT c.category, count(*) FROM facts f
+ JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN (f.metrics ->> 'main') ~ ANY ('{"(a","b)"}'::text[]) THEN 'n' ELSE 'x' END) c ON true
+ WHERE c.category <> 'none' AND f.id < 2000 GROUP BY 1 $q$);
+       label       | scan | same |                            outcome                            
+-------------------+------+------+---------------------------------------------------------------
+ array of patterns | f    | t    | 2201B invalid regular expression: parentheses () not balanced
+(1 row)
+
+-- the ON condition of a lateral over a LEFT JOINed set-returning function decides which rows reach it
+UPDATE facts SET items = '[]' WHERE id = 2;
+VACUUM (FREEZE, ANALYZE) facts;
+SELECT * FROM check_query('lateral UNION ON a LEFT JOINed function', $q$ SELECT u.v, count(*) FROM facts f LEFT JOIN LATERAL jsonb_array_elements(f.items) s(k) ON true
+ JOIN LATERAL (SELECT 1 AS v UNION SELECT 100 / (f.id - 2)) u ON s.k IS NOT NULL WHERE f.id < 10 GROUP BY 1 $q$);
+                  label                  | scan | same |        outcome         
+-----------------------------------------+------+------+------------------------
+ lateral UNION ON a LEFT JOINed function | f    | t    | 22012 division by zero
+(1 row)
+
+SELECT * FROM check_query('lateral ON a LEFT JOINed function', $q$ SELECT u.v, count(*) FROM facts f LEFT JOIN LATERAL jsonb_array_elements(f.items) s(k) ON true
+ JOIN LATERAL (SELECT 100 / (f.id - 2) AS v) u ON s.k IS NOT NULL WHERE f.id < 10 GROUP BY 1 $q$);
+               label               | scan | same |                                          outcome                                           
+-----------------------------------+------+------+--------------------------------------------------------------------------------------------
+ lateral ON a LEFT JOINed function | f    | t    | [{"v": -100, "count": 2}, {"v": 100, "count": 1}, {"v": 14, "count": 1}, {"v": 16, "count"
+(1 row)
+
 SET client_min_messages = warning;
 DROP SCHEMA rsafe CASCADE;
+DROP OWNED BY regress_rsafe_reader;
+DROP ROLE regress_rsafe_reader;
 RESET ALL;
 DROP EXTENSION pg_sift_helpers;
