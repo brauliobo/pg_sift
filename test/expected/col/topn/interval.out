@@ -56,6 +56,7 @@ INSERT INTO iv_q VALUES
 	('a_filter',       $q$SELECT id, a FROM iv WHERE g IN (1, 3) AND id > 2000 ORDER BY a DESC, id LIMIT 30$q$),
 	('a_same_leaf',    $q$SELECT id, a FROM iv WHERE a > interval '1 day' ORDER BY a, id LIMIT 25$q$),
 	('a_ties',         $q$SELECT id, g, a FROM iv ORDER BY g, a, id LIMIT 40 OFFSET 11$q$),
+	-- a::text: an output cast (the I/O cast of the planner may raise) that the scan computes for the best rows alone and PostgreSQL for every row keeps the normal plan
 	('a_text',         $q$SELECT id, a::text AS t FROM iv ORDER BY a, id LIMIT 60$q$),
 	('a_other_cols',   $q$SELECT id, a, w, g FROM iv ORDER BY a DESC NULLS LAST, id LIMIT 25$q$),
 	('w_few_asc',      $q$SELECT id, w FROM iv ORDER BY w, id LIMIT 30$q$),
@@ -80,7 +81,7 @@ NOTICE:  table "iv_b" does not exist, skipping
  build | a_offset      | same+topn 20
  build | a_other_cols  | same+topn 25
  build | a_same_leaf   | same+topn 25
- build | a_text        | same+topn 60
+ build | a_text        | same 60
  build | a_ties        | same+topn 40
  build | all_rows      | same 6000
  build | expression    | same+topn 25
@@ -135,7 +136,7 @@ SELECT * FROM iv_stage('segments');
  segments | a_offset      | same+topn 20
  segments | a_other_cols  | same+topn 25
  segments | a_same_leaf   | same+topn 25
- segments | a_text        | same+topn 60
+ segments | a_text        | same 60
  segments | a_ties        | same+topn 40
  segments | all_rows      | same 12000
  segments | expression    | same+topn 25
@@ -173,7 +174,7 @@ SELECT * FROM iv_stage('buffer');
  buffer | a_offset      | same+topn 20
  buffer | a_other_cols  | same+topn 25
  buffer | a_same_leaf   | same+topn 25
- buffer | a_text        | same+topn 60
+ buffer | a_text        | same 60
  buffer | a_ties        | same+topn 40
  buffer | all_rows      | same 12261
  buffer | expression    | same+topn 25
@@ -205,7 +206,7 @@ SELECT tag, iv_check(q) FROM iv_q WHERE tag IN ('a_asc', 'a_filter', 'a_text', '
 ----------+--------------
  a_asc    | same+topn 40
  a_filter | same+topn 30
- a_text   | same+topn 60
+ a_text   | same 60
  two_keys | same+topn 30
 (4 rows)
 
@@ -228,7 +229,7 @@ SELECT * FROM iv_stage('merged');
  merged | a_offset      | same+topn 20
  merged | a_other_cols  | same+topn 25
  merged | a_same_leaf   | same+topn 25
- merged | a_text        | same+topn 60
+ merged | a_text        | same 60
  merged | a_ties        | same+topn 40
  merged | all_rows      | same 12261
  merged | expression    | same+topn 25
@@ -251,7 +252,7 @@ SELECT * FROM iv_stage('vacuumed');
  vacuumed | a_offset      | same+topn 20
  vacuumed | a_other_cols  | same+topn 25
  vacuumed | a_same_leaf   | same+topn 25
- vacuumed | a_text        | same+topn 60
+ vacuumed | a_text        | same 60
  vacuumed | a_ties        | same+topn 40
  vacuumed | all_rows      | same 12261
  vacuumed | expression    | same+topn 25
@@ -284,7 +285,7 @@ SELECT tag, iv_check(replace(q, 'FROM iv ', 'FROM ip ')) FROM iv_q WHERE tag IN 
  a_asc    | same+topn 40
  a_desc   | same+topn 40
  a_filter | same+topn 30
- a_text   | same+topn 60
+ a_text   | same 60
  two_keys | same+topn 30
 (5 rows)
 
@@ -297,7 +298,7 @@ SELECT iv_check($q$SELECT id, a FROM it ORDER BY a, id LIMIT 25$q$) AS table_a_a
 	   iv_check($q$SELECT id, a::text AS t FROM it WHERE g = 3 ORDER BY a DESC, id LIMIT 30 OFFSET 100$q$) AS table_filter;
  table_a_asc  | table_a_desc | table_filter 
 --------------+--------------+--------------
- same+topn 25 | same+topn 25 | same+topn 30
+ same+topn 25 | same+topn 25 | same 30
 (1 row)
 
 DROP FUNCTION iv_check, iv_mode, iv_rows, iv_stage;

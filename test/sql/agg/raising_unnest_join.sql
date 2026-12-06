@@ -300,6 +300,73 @@ SELECT * FROM check_query('Top-N, JOIN keyed on ->> int cast', $q$
 SELECT * FROM check_query('Top-N, LEFT JOIN keyed on a column', $q$
  SELECT f.id, d.kind FROM facts_tn f LEFT JOIN dims d ON d.id = f.dim_id WHERE f.id <= 15000 OR f.id = 90012 ORDER BY f.id LIMIT 5 $q$);
 
+-- The order PostgreSQL joins in is its own: a shape where a raising expression and a join that drops rows may run in either order stays on PostgreSQL, the others match it
+CREATE TABLE p3 (LIKE facts_fn);
+INSERT INTO p3 SELECT * FROM facts_fn WHERE id <= 300;
+CREATE TABLE p3r (LIKE facts_fn);
+INSERT INTO p3r SELECT * FROM p3;
+INSERT INTO p3r VALUES (90012, 5, '{"main": 1, "x": "bad", "b": "bad"}', '7', '{}'), (90013, 999, '{"main": 1, "x": "bad", "b": "bad_2"}', '7', '{}');
+CREATE TABLE p31 (LIKE p3);
+INSERT INTO p31 SELECT * FROM p3;
+CREATE TABLE p3r1 (LIKE p3r);
+INSERT INTO p3r1 SELECT * FROM p3r;
+CREATE TABLE dims_f (id int PRIMARY KEY, tag text);
+INSERT INTO dims_f SELECT g, 'f' || g % 4 FROM generate_series(1, 300) g UNION ALL SELECT 90013, 'fy';
+CREATE TABLE facts_tn1 (LIKE facts_tn);
+INSERT INTO facts_tn1 SELECT * FROM facts_tn;
+CREATE INDEX ON p3 USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+CREATE INDEX ON p3r USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+SET sift.test_create_format1 = on;
+CREATE INDEX ON p31 USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+CREATE INDEX ON p3r1 USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+CREATE INDEX ON facts_tn1 USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) p3, p3r, p31, p3r1, facts_tn1, dims_f;
+SELECT c.* FROM unnest(ARRAY['p3', 'p31']) t, check_query(t || ': RIGHT JOIN, WHERE EXISTS of an unnest drops the rows of no fact row', format($q$
+ SELECT d.kind, count(*) FROM %s f RIGHT JOIN dims_rj d ON d.id = f.dim_id WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x')
+ GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': RIGHT JOIN, WHERE EXISTS, unmatched raising row', format($q$
+ SELECT d.kind, count(*) FROM %s f RIGHT JOIN dims_rj d ON d.id = f.dim_id AND d.score > f.id
+ WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x') GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': lateral, inner join drops the row, RIGHT JOIN after', format($q$
+ SELECT x ->> 'kind' AS k, d2.kind, count(*) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x JOIN dims d1 ON d1.id = f.dim_id AND d1.score > f.id
+ RIGHT JOIN dims_rj d2 ON d2.id = f.dim_id GROUP BY 1, 2 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': two inner joins, raising key of the second', format($q$
+ SELECT d1.kind, d2.name, count(*) FROM %s f JOIN dims_rj d1 ON d1.id = f.dim_id JOIN dims2 d2 ON d2.id = (f.metrics ->> 'b')::bigint
+ WHERE f.id < 300 OR f.id = 90013 GROUP BY 1, 2 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': WHERE of the row and the element, computed key drops the row', format($q$
+ SELECT d0.kind, count(*) FROM %s f JOIN dims d0 ON d0.id = f.dim_id + 0::bigint CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+ WHERE length(x ->> 'kind') <> f.dim_id AND f.id <> 90012 GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': WHERE of a dimension and the element, computed key of the next drops the row', format($q$
+ SELECT d1.tag, count(*) FROM %s f JOIN dims_f d1 ON d1.id = f.id CROSS JOIN LATERAL jsonb_array_elements(f.items) x JOIN dims d2 ON d2.id = f.dim_id + 0::bigint
+ WHERE d1.tag <> x ->> 'kind' AND f.id <> 90012 GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': EXISTS reads a dimension, two inner joins', format($q$
+ SELECT d1.kind, count(*) FROM %s f JOIN dims d1 ON d1.id = f.dim_id JOIN dims_f d2 ON d2.id = f.id
+ WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE d1.kind <> x ->> 'kind') AND f.id <> 90013 GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': FILTER, false condition before the EXISTS', format($q$
+ SELECT d1.kind, count(*) FILTER (WHERE d1.score > f.id AND EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x')) AS n
+ FROM %s f JOIN dims d1 ON d1.id = f.dim_id GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': FILTER, false condition before the EXISTS, one table', format($q$
+ SELECT count(*) FILTER (WHERE id < 100 AND EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')) AS n FROM %s $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': FILTER EXISTS before a raising argument', format($q$
+ SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')) AS n, sum((metrics -> 'x')::float8) AS s
+ FROM %s WHERE id < 300 OR id = 90012 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, check_query(t || ': FILTER EXISTS, raising group of a dimension', format($q$
+ SELECT d1.score + 100.0 / (f.id - 90012) AS g, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x')) AS n
+ FROM %s f JOIN dims d1 ON d1.id = f.dim_id WHERE f.id < 300 OR f.id = 90012 GROUP BY 1 $q$, t)) c;
+
+-- A row Top-N computes the output, the sort keys and the WHERE of every row PostgreSQL reads: one that may raise leaves no granule out
+SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
+ ('raising output', 'SELECT f.id, 100 / (f.id - 90012) AS q, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY f.id LIMIT 5'),
+ ('raising cast output', $q$SELECT f.id, (f.metrics -> 'x')::float8 AS q, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY f.id LIMIT 5$q$),
+ ('raising output of a dimension', 'SELECT f.id, 100.0 / (d.score + f.id - 90018) AS q FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY f.id LIMIT 5'),
+ ('raising second sort key', 'SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY f.id, 100.0 / (d.score + f.id - 90018) LIMIT 5'),
+ ('raising cast second sort key', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY f.id, (f.metrics -> 'x')::float8 LIMIT 5$q$),
+ ('quiet output', $q$SELECT f.id, f.metrics -> 'x' AS q, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY f.id LIMIT 5$q$),
+ ('one table, raising cast output', $q$SELECT id, (metrics -> 'b')::bigint AS b FROM %s ORDER BY id LIMIT 5$q$),
+ ('one table, quiet output', $q$SELECT id, metrics ->> 'b' AS b FROM %s ORDER BY id LIMIT 5$q$)) v(name, q),
+ check_query(t || ': Top-N, ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

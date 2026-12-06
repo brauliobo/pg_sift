@@ -102,6 +102,7 @@ class Pg:
             self.p.wait(timeout=10)
         except Exception:
             self.p.kill()
+            self.p.wait()
 
 
 def reap(proc):

@@ -78,15 +78,18 @@ joined_expr(SiftAggPipe *p, int j)
 	return sift_agg_key_expr_new(p->cx, NULL, p->spec->ext, list_nth(p->spec->ext->jexpr, j));
 }
 
-/* 1 + the last dimension condition e of the join reads (0: none) */
+/* 1 + the last dimension condition e of the join reads (0: none); one that reads the element after them all, as PostgreSQL joins the lateral relation as late as it can (cond_level) */
 static int
 cond_dims(const SiftAggExt *x, const Expr *e)
 {
 	int			n = 0;
 
 	foreach_node(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
-		if (x->rcol[v->varattno - 1].src == SAGG_SRC_DIM)
-			n = Max(n, x->rcol[v->varattno - 1].dim + 1);
+	{
+		const SiftAggCol *c = &x->rcol[v->varattno - 1];
+
+		n = Max(n, c->src == SAGG_SRC_ELEM ? x->ndims : c->src == SAGG_SRC_DIM ? c->dim + 1 : 0);
+	}
 	return n;
 }
 

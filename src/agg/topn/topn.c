@@ -245,9 +245,8 @@ shape_ok(PlannerInfo *root, SiftAggTopNSpec *spec)
 
 	if (!sift_enable_agg || q->commandType != CMD_SELECT || q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL || q->hasWindowFuncs ||
 		q->hasTargetSRFs || q->distinctClause != NIL || q->setOperations != NULL || q->rowMarks != NIL || q->sortClause == NIL ||
-		list_length(q->sortClause) > SIFT_TOURN_MAX_KEYS || q->limitCount == NULL || !count_ok(q->limitCount) || !count_ok(q->limitOffset))
-		return false;
-	if (IsA(l, Const) && (l->constisnull || DatumGetInt64(l->constvalue) <= 0))
+		list_length(q->sortClause) > SIFT_TOURN_MAX_KEYS || q->limitCount == NULL || !count_ok(q->limitCount) || !count_ok(q->limitOffset) ||
+		agg_node_may_raise((Node *) q->targetList) || (IsA(l, Const) && (l->constisnull || DatumGetInt64(l->constvalue) <= 0)))
 		return false;
 	if (q->limitOffset != NULL && IsA(o, Const) && !o->constisnull && DatumGetInt64(o->constvalue) < 0)
 		return false;

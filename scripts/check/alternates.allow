@@ -133,8 +133,6 @@ test/expected/agg/left_each_1.out	3390be55689957109a853f0e1bc134c2e93e046b	17	la
 test/expected/agg/matrix_join_parity_1.out	1ec28c758b74624f872a7b4c39da194e4829d039	19	32 | Sift Aggregate |           3 |       0
 test/expected/agg/matrix_join_parity_1.out	48ce103feae2e1dda21c68c26e8de8ef9a7b499b	19	32 | Sift Aggregate |           2 |       0
 test/expected/agg/member_cast_dirty_1.out	9cbd93543fc2b98a99170158e5626d22425af044	17	arrow cast       | t      | same
-test/expected/agg/natural_cost_1.out	34e961520954aa6a017c1cfc71553a64a7cfcfcc	17	key_filters
-test/expected/agg/natural_cost_1.out	4d5fe00f9133c0037b601097b3c8235205f49ea5	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/natural_cost_1.out	5b0e8ace259f103e17e6cd0494cc84bcfd5705dc	17	plan   | result_rows | vs_normal_plan
 test/expected/agg/partial_index_1.out	33b7a1fbb9d5fa58aca5ec63aea3a9edfa0e958e	17	path                   | t    | t    | [{"k": 0, "count": 2150}, {"k": 1, "coun
 test/expected/agg/partial_index_1.out	38327ccd089607e70f461e2dc9a905c4e1b0b61c	17	path                   | t    | t    | [{"k": 0, "count": 1430}, {"k": 1, "coun
