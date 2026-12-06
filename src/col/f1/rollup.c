@@ -30,7 +30,7 @@
 #include "utils/tuplestore.h"
 
 #include "col/f1/am.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f1/seg/seg.h"
 #include "col/f1/setsum.h"
 #include "core/maint/maint.h"

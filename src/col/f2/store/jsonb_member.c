@@ -11,7 +11,7 @@
 #include "port/atomics.h"
 #include "utils/memutils.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/store/ops_int.h"
 #include "col/f2/cache.h"
 #include "col/f2/f2.h"

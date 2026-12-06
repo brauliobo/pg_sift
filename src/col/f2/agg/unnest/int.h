@@ -76,14 +76,6 @@ typedef struct UnMap
 	int			value;
 } UnMap;
 
-/* an arithmetic of the statement (SVD_ARITH): the vector of the pairs each of its columns is, and whether the column is a float8 */
-typedef struct UnArith
-{
-	int			nin;
-	int			in[SIFT_AGG_MAX_CASE + 1];
-	bool		f64[SIFT_AGG_MAX_CASE + 1];
-} UnArith;
-
 /* An array of the rows whose elements the run reads (a stream of SiftAggExt): the element columns of the pull, and how a row read from the heap is taken apart */
 typedef struct UnStream
 {
@@ -125,7 +117,7 @@ typedef struct UnRun
 	int			cols_cap;
 	UnCol	   *cols;			/* dynamically sized [cols_cap] */
 	int			nmasks;			/* the columns that are key-presence masks (UnCol.mask) */
-	UnArith		arith[SIFT_AGG_MAX_DERIVE];
+	SiftUnArith	arith[SIFT_AGG_MAX_DERIVE];
 	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
@@ -175,6 +167,7 @@ typedef struct UnRun
 	uint64	  **out_nan;		/* [ncols]: the NaN cells of the pairs of a numeric column */
 	void	  **out_data;		/* [nslots] */
 	SiftVec	   *outv;			/* [nslots] */
+	SiftUnEmit	em;
 	SiftVec	   *fv;				/* [ncols]: the columns of the rows of a batch, those that are months computed or keys of a document with the values of their exceptions */
 	int64	  **mdata;			/* [ncols] */
 	uint64	  **mvalid;			/* [ncols] */
@@ -228,7 +221,6 @@ extern void sift_f2_unnest_emit_cells(UnRun *u, const SiftVec *ev, const uint64 
 extern void sift_f2_unnest_emit_dist_cells(UnRun *u, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m);
 extern void sift_f2_unnest_count_grans(const UnRun *u, const SiftF2PullStats *since);
 extern void sift_f2_unnest_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *elems, uint32 m);
-extern void sift_f2_unnest_gather_fact(UnRun *u, const SiftVec *fact, uint32 m);
 /* cols.c: the columns of the table the statement reads, the scope weights and the outer columns of the tests (UnRun.cols); a numeric column of the table read as its scaled integer,
  * whose NaN cells the pull marks */
 extern void sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r);
@@ -282,10 +274,6 @@ extern bool sift_f2_unnest_dict_drv_active(const UnRun *u, int k);
 extern int	sift_f2_unnest_dict_dim(const UnRun *u);
 extern bool sift_f2_unnest_dict_dim_1key(const UnRun *u);
 extern bool sift_f2_unnest_dict_dim_2key(const UnRun *u, int *attr_slot, int *attr_key_idx, int *elem_key_idx);
-/* emit.c */
-extern void sift_f2_unnest_arith_pairs(UnRun *u, int k, uint32 m);
-extern void sift_f2_unnest_derive_pairs(UnRun *u, uint32 m);
-extern void sift_f2_unnest_row_numbers(UnRun *u, uint32 m);
 
 /* par.c */
 extern bool sift_f2_unnest_par_ok(const UnRun *u);

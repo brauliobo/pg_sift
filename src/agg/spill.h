@@ -6,6 +6,7 @@
 #ifndef SIFT_AGG_SPILL_H
 #define SIFT_AGG_SPILL_H
 
+#include "core/hash.h"
 #include "core/host.h"
 
 #define SIFT_SPILL_MIN_PARTS	16
@@ -25,6 +26,8 @@ extern void sift_spill_flush(SiftSpillSet *s);
 extern void sift_spill_rewind(SiftSpillSet *s, uint32 part);
 /* The next record of the partition into *buf (grown as needed: *cap is its size), false after the last */
 extern bool sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len);
+/* The same, allocating buffer growth inside s->cx regardless of CurrentMemoryContext */
+extern bool sift_spill_get_in(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len);
 extern uint64 sift_spill_part_records(const SiftSpillSet *s, uint32 part);
 extern uint64 sift_spill_part_bytes(const SiftSpillSet *s, uint32 part);
 /* Closes the file of the partition: its records are gone */
@@ -38,6 +41,15 @@ static inline uint32
 sift_spill_part_of(uint64 hash, uint32 nparts)
 {
 	return (uint32) (hash >> 32) & (nparts - 1);
+}
+
+/* Re-hashed partition for nested spill levels, keeping level 0 on the top hash bits */
+static inline uint32
+sift_spill_level_part(uint64 hash, uint32 level, uint32 nparts)
+{
+	const uint64 mixed = level == 0 ? hash : sift_fmix64(hash + (uint64) level * SIFT_FIB64);
+
+	return sift_spill_part_of(mixed, nparts);
 }
 
 #endif							/* SIFT_AGG_SPILL_H */

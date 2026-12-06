@@ -14,7 +14,7 @@
 #include "utils/dsa.h"
 #include "utils/memutils.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/quarantine/set.h"
 

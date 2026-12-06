@@ -22,43 +22,24 @@
 #include "col/f2/scan/ord_int.h"
 #include "col/f2/scan/ord_stream.h"
 #include "col/f2/scan/rescan_cache.h"
+#include "core/cmp.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
 
 /* ---- the merge ---- */
 
-static bool
-heap_before(const SiftOrdStream *os, int a, int b)
+static inline bool
+heap_before(const SiftOrdStream *os, const int *a, const int *b)
 {
-	const OrdCursor *x = &os->cur[a],
-			   *y = &os->cur[b];
+	const OrdCursor *x = &os->cur[*a],
+			   *y = &os->cur[*b];
 	int			c = ord_row_cmp(os, ord_row_at(os, x, x->head), ord_row_at(os, y, y->head));
 
 	c = os->fwd ? c : -c;
-	return c < 0 || (c == 0 && a < b);
+	return c < 0 || (c == 0 && *a < *b);
 }
 
-static void
-heap_down(SiftOrdStream *os, int i)
-{
-	for (;;)
-	{
-		int			l = 2 * i + 1,
-					m = i,
-					t;
-
-		if (l < os->nheap && heap_before(os, os->heap[l], os->heap[m]))
-			m = l;
-		if (l + 1 < os->nheap && heap_before(os, os->heap[l + 1], os->heap[m]))
-			m = l + 1;
-		if (m == i)
-			return;
-		t = os->heap[i];
-		os->heap[i] = os->heap[m];
-		os->heap[m] = t;
-		i = m;
-	}
-}
+SIFT_DEFINE_HEAP(ord_heap, int, const SiftOrdStream *, heap_before)
 
 /* The heads of the cursors in the direction of the scan, and the heap of them */
 static void
@@ -71,8 +52,7 @@ heap_prime(SiftOrdStream *os)
 		if (os->cur[i].head >= 0)
 			os->heap[os->nheap++] = i;
 	}
-	for (int i = os->nheap / 2 - 1; i >= 0; i--)
-		heap_down(os, i);
+	ord_heap_heapify(os->heap, (size_t) os->nheap, os);
 }
 
 static void
@@ -217,7 +197,8 @@ ord_next(IndexScanDesc scan, SiftOrdStream *os)
 	c->head = ord_cur_head(os, c, os->fwd);
 	if (c->head < 0)
 		os->heap[0] = os->heap[--os->nheap];
-	heap_down(os, 0);
+	if (os->nheap > 0)
+		ord_heap_sift_down(os->heap, 0, (size_t) os->nheap, os);
 	return true;
 }
 

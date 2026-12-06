@@ -34,7 +34,7 @@
 
 #include "core/shm/budget.h"
 #include "col/f1/am.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f1/wbuf/int.h"
 #include "core/waits.h"
 #include "core/sql/sql.h"

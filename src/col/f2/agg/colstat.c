@@ -106,6 +106,19 @@ sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d)
 	return d != NULL && sift_vis_part_inserts_settled(d, v->heard_xmin);
 }
 
+bool
+sift_agg_vet_f2_row(SiftAggVet *v, SiftVisF2Guard *guard, BlockNumber *vm_blk, bool *vm_visible, uint64 addr)
+{
+	const BlockNumber blk = (BlockNumber) (addr >> 16);
+
+	if (blk != *vm_blk)
+	{
+		*vm_blk = blk;
+		*vm_visible = IsMVCCSnapshot(v->snap) && VM_ALL_VISIBLE(v->heap, blk, &v->vmbuf) && !guard->remapped && sift_vis_f2_current(guard);
+	}
+	return *vm_visible || sift_agg_vet_fetch(v, addr);
+}
+
 static bool
 range_all_visible(AggVisMap *m, Relation heap, uint64 tid_min, uint64 tid_max, BlockNumber sparse_max)
 {

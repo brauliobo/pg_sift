@@ -10,6 +10,7 @@
 #include "bm25/eval/eval.h"
 #include "bm25/eval/int.h"
 #include "bm25/segment/segment.h"
+#include "core/cmp.h"
 
 
 /*
@@ -68,37 +69,30 @@ typedef struct GidEnt
 	int			idx;
 } GidEnt;
 
+static inline bool
+gid_before(const void *unused, const GidEnt *a, const GidEnt *b)
+{
+	return a->gid < b->gid;
+}
+
+SIFT_DEFINE_HEAP(gid_heap, GidEnt, const void *, gid_before)
+
 static inline void
 gidheap_down(GidEnt *h, int n, int i)
 {
-	GidEnt		e = h[i];
-
-	for (int c; (c = 2 * i + 1) < n; i = c)
-	{
-		if (c + 1 < n && h[c + 1].gid < h[c].gid)
-			c++;
-		if (h[c].gid >= e.gid)
-			break;
-		h[i] = h[c];
-	}
-	h[i] = e;
+	gid_heap_sift_down(h, (size_t) i, (size_t) n, NULL);
 }
 
 static inline void
 gidheap_build(GidEnt *h, int n)
 {
-	for (int i = n / 2 - 1; i >= 0; i--)
-		gidheap_down(h, n, i);
+	gid_heap_heapify(h, (size_t) n, NULL);
 }
 
 static inline void
 gidheap_push(GidEnt *h, int *n, GidEnt e)
 {
-	int			i = (*n)++;
-
-	for (; i > 0 && h[(i - 1) / 2].gid > e.gid; i = (i - 1) / 2)
-		h[i] = h[(i - 1) / 2];
-	h[i] = e;
+	gid_heap_push(h, (size_t) (*n)++, e, NULL);
 }
 
 /* The walker at the top now stands on gid (UINT32_MAX: it is done and leaves the heap) */

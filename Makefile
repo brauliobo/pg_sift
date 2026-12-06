@@ -154,15 +154,15 @@ SIFT_GEN := $(if $(SIFT_OUT),$(SIFT_OUT)/gen,$(SRC))
 $(SIFT_GEN)/core/build_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_BUILD_ID "$(SIFT_BUILD_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
 $(SIFT_OBJ)$(SRC)/core/handler.o: $(SIFT_GEN)/core/build_id.h
-# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (col/dsmreg.c); rewritten only when it changes, so that only dsmreg.o is rebuilt then.
+# The identity of the sources and of the options that change them (scripts/build/code-id.sh): the shared tables of a server are told apart by it (core/shm/dsmreg.c); rewritten only when it changes, so that only dsmreg.o is rebuilt then.
 SIFT_CODE_ID = $(shell $(SIFT_SRCDIR)/scripts/build/code-id.sh $(SIFT_SRCDIR) '$(filter -DSIFT_%,$(CPPFLAGS))')
 $(SIFT_GEN)/core/code_id.h: FORCE
 	@mkdir -p $(@D); echo '#define SIFT_CODE_ID "$(SIFT_CODE_ID)"' >$@.new; cmp -s $@.new $@ || mv $@.new $@; rm -f $@.new
-$(SIFT_OBJ)$(SRC)/col/dsmreg.o: $(SIFT_GEN)/core/code_id.h
+$(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: $(SIFT_GEN)/core/code_id.h
 # the two files that include them look in the build directory first: a header another build left in src/core is never read
 ifneq ($(SIFT_OUT),)
-$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/col/dsmreg.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
-$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/col/dsmreg.o: override CFLAGS += -ffile-prefix-map=$(SIFT_OUT)=build
+$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: override CPPFLAGS := -I$(SIFT_GEN) $(CPPFLAGS)
+$(SIFT_OBJ)$(SRC)/core/handler.o $(SIFT_OBJ)$(SRC)/core/shm/dsmreg.o: override CFLAGS += -ffile-prefix-map=$(SIFT_OUT)=build
 endif
 .PHONY: FORCE
 FORCE:

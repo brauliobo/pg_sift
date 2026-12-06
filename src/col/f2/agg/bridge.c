@@ -22,6 +22,7 @@
 #include "col/f2/agg/scan_int.h"
 #include "col/f2/pred/pred.h"
 #include "col/f2/part/format.h"
+#include "core/cmp.h"
 #include "core/errctx.h"
 #include "core/f2/par_part.h"
 #include "core/memtrack.h"
@@ -725,35 +726,15 @@ run_live_row(F2Src *s, F2Run *r)
 }
 
 /* The run whose row comes first; runs of equal rows (an address is one row) by their place */
-static bool
-heap_before(const F2Src *s, int a, int b)
+static inline bool
+heap_before(const F2Src *s, const int *a, const int *b)
 {
-	const int	c = cmp_rows(s, &s->runs[a], &s->runs[b]);
+	const int	c = cmp_rows(s, &s->runs[*a], &s->runs[*b]);
 
-	return c < 0 || (c == 0 && a < b);
+	return c < 0 || (c == 0 && *a < *b);
 }
 
-static void
-heap_down(F2Src *s, int i)
-{
-	for (;;)
-	{
-		int			l = 2 * i + 1,
-					m = i,
-					t;
-
-		if (l < s->nheap && heap_before(s, s->heap[l], s->heap[m]))
-			m = l;
-		if (l + 1 < s->nheap && heap_before(s, s->heap[l + 1], s->heap[m]))
-			m = l + 1;
-		if (m == i)
-			return;
-		t = s->heap[i];
-		s->heap[i] = s->heap[m];
-		s->heap[m] = t;
-		i = m;
-	}
-}
+SIFT_DEFINE_HEAP(f2_heap, int, const F2Src *, heap_before)
 
 static void
 heap_build(F2Src *s)
@@ -764,8 +745,7 @@ heap_build(F2Src *s)
 			s->heap[s->nheap++] = i;
 		else
 			run_close(s, &s->runs[i]);
-	for (int i = s->nheap / 2 - 1; i >= 0; i--)
-		heap_down(s, i);
+	f2_heap_heapify(s->heap, (size_t) s->nheap, s);
 	s->heap_ready = true;
 }
 
@@ -790,7 +770,8 @@ merge_next(F2Src *s)
 			run_close(s, best);
 			s->heap[0] = s->heap[--s->nheap];
 		}
-		heap_down(s, 0);
+		if (s->nheap > 0)
+			f2_heap_sift_down(s->heap, 0, (size_t) s->nheap, s);
 	}
 	if (s->nheap == 0)
 	{

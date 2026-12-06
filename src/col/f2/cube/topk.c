@@ -556,45 +556,23 @@ typedef struct NewestSet
 	uint32		cap;
 } NewestSet;
 
-static void
-heap_down(SiftScopeNewest *e, uint32 n, uint32 at)
+static inline bool
+newest_before(const void *unused, const SiftScopeNewest *a, const SiftScopeNewest *b)
 {
-	SiftScopeNewest v = e[at];
-
-	for (;;)
-	{
-		uint32		c = 2 * at + 1;
-
-		if (c >= n)
-			break;
-		if (c + 1 < n && sift_newest_cmp(&e[c + 1], &e[c]) < 0)
-			c++;
-		if (sift_newest_cmp(&e[c], &v) >= 0)
-			break;
-		e[at] = e[c];
-		at = c;
-	}
-	e[at] = v;
+	return sift_newest_cmp(a, b) < 0;
 }
+
+SIFT_DEFINE_HEAP(newest_heap, SiftScopeNewest, const void *, newest_before)
 
 static void
 set_offer(NewestSet *s, const SiftScopeNewest *c)
 {
 	if (s->n < s->cap)
-	{
-		uint32		at = s->n++;
-
-		while (at > 0 && sift_newest_cmp(c, &s->e[(at - 1) / 2]) < 0)
-		{
-			s->e[at] = s->e[(at - 1) / 2];
-			at = (at - 1) / 2;
-		}
-		s->e[at] = *c;
-	}
+		newest_heap_push(s->e, (size_t) s->n++, *c, NULL);
 	else if (s->n > 0 && sift_newest_cmp(c, &s->e[0]) > 0)
 	{
 		s->e[0] = *c;
-		heap_down(s->e, s->n, 0);
+		newest_heap_sift_down(s->e, 0, (size_t) s->n, NULL);
 	}
 }
 
@@ -606,7 +584,7 @@ set_finish(NewestSet *s)
 		SiftScopeNewest top = s->e[0];
 
 		s->e[0] = s->e[n - 1];
-		heap_down(s->e, n - 1, 0);
+		newest_heap_sift_down(s->e, 0, (size_t) (n - 1), NULL);
 		s->e[n - 1] = top;
 	}
 }

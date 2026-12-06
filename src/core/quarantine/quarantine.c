@@ -22,7 +22,7 @@
 
 #include "core/damage.h"
 #include "core/dispatch.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/errctx.h"
 #include "core/limits.h"

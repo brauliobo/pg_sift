@@ -26,12 +26,20 @@ extern bool sift_agg_star_joined_col(struct AggPlan *p, Expr *e, bool key, SiftA
 extern bool sift_agg_ec_equates(const EquivalenceClass *ec);
 extern bool sift_agg_std_ec_ops(const EquivalenceClass *ec);
 /* The pieces of the planner of a star join that the planner of the other joins (agg/join/plan.h) reuses */
+extern bool sift_agg_date_ts_pair(Oid a, Oid b);
 extern bool sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid);
 extern bool sift_agg_key_type_ok(Oid typid);
 extern bool sift_agg_in_target(const RelOptInfo *rel, const Var *v);
+extern bool sift_agg_dim_rel_readable_lim(PlannerInfo *root, RelOptInfo *rel, bool *limited);
+extern double sift_agg_dim_hash_bytes(const RelOptInfo *rel);
 extern bool sift_agg_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel);
 extern bool sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims);
 extern bool sift_agg_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs);
+extern bool sift_agg_join_for_clauses(PlannerInfo *root, Relids base, bool (*fn) (RestrictInfo *ri, void *arg), void *arg);
+extern const OpExpr *sift_agg_join_key_op(const RestrictInfo *ri, bool *null_safe);
+extern void sift_agg_join_key_prune_one(struct AggPlan *p, const Var *fvar, RelOptInfo *dim_rel, const Var *dvar);
+extern double sift_agg_join_charge_and_lift(const RelOptInfo *fact, RelOptInfo *output_rel, double guess, double skew, double input_rows, double *charge);
+extern void sift_agg_join_add_result(struct AggPlan *p, uint32 topk, GroupPathExtraData *extra, List *group_exprs, List *children, Cost startup, Cost total, double input_rows);
 extern void sift_agg_star_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut);
 extern void sift_agg_star_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut);
 

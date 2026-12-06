@@ -21,7 +21,7 @@
 #include "storage/shmem.h"
 #include "utils/guc.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/build/int.h"
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage_int.h"
@@ -35,7 +35,7 @@
 #include "test/common/pgshim.h"
 
 /* Include static helpers directly so tests compile identically before and after fixes. */
-#include "col/dsmreg.c"
+#include "core/shm/dsmreg.c"
 #include "col/f2/build/build.c"
 #include "col/f2/build/stage_merge.c"
 

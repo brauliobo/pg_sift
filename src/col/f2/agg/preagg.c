@@ -648,7 +648,7 @@ static void
 merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, const int *cells, int ncells, int j, const DistSet *sets)
 {
 	const bool	text = sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT;
-	const SiftGranuleDict *pd = pb->agg[j].src == ASRC_DIM_DIST ? &pb->dict[pb->agg[j].idx].d : &pb->dist_dict[j].d;
+	const SiftKeyDict *kd = text ? (pb->agg[j].src == ASRC_DIM_DIST ? &pb->dict[pb->agg[j].idx] : &pb->dist_dict[j]) : NULL;
 
 	pa->dvec = (SiftVec) {.data = pa->ddata,.dense = true,.type = text ? SVEC_STRVIEW : SVEC_I64};
 	kb_reset(pa, pb);
@@ -659,14 +659,7 @@ merge_dist(SiftAggPreagg *pa, const PartBind *pb, const SiftPreaggCubeDesc *cd, 
 		{
 			const int	r = pa->kb->n;
 
-			if (text)
-			{
-				const uint32 code = sift_granule_dict_code(sets[i].v[k], pd);
-
-				((SiftStrView *) pa->ddata)[r] = sift_vstr_make(pd->bytes + pd->off[code], pd->off[code + 1] - pd->off[code]);
-			}
-			else
-				((int64 *) pa->ddata)[r] = sets[i].v[k];
+			sift_agg_preagg_dict_str_vec(&pa->dvec, kd, sets[i].v[k], (uint32) r);
 			kb_put(pa, pb, sift_pag_group(cd, gran->cells, cells[i]));
 			if (pa->kb->n == SIFT_VEC_LEN)
 				dist_flush(pa, pb, j);

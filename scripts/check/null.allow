@@ -18,7 +18,6 @@ src/bm25/score_fallback.c	fb_begin	list-first	custom_private is the two lists (t
 src/bm25/planner/ties.c	ranked_scan	list-first	the list is read after cs->methods == &sift_scan_plan_methods: a scan of this extension, whose custom_private make_path fills
 src/agg/scope/shape.c	key_table_why	planner-array	k is a base relation of the join (a member of its relids intersected with all_baserels, less the scope and fact relations): every one has an entry
 src/agg/scope/shape.c	reads_volatile	planner-array	rels are the base relations of the join (its relids intersected with all_baserels): every one has an entry
-src/agg/star/plan.c	join_clause_keys	planner-array	base holds the base relations of the query (sift_agg_plan_base_relids): every one has an entry
 src/agg/star/plan.c	try_fact	planner-array	base holds the base relations of the query (sift_agg_plan_base_relids): every one has an entry
 src/agg/star/plan.c	try_facts	planner-array	base holds the base relations of the query (sift_agg_plan_base_relids): every one has an entry
 src/agg/unnest/plan.c	sift_agg_unnest_upper_paths	planner-array	a and b are the two base relations of the query (sift_agg_plan_base_relids): both have an entry

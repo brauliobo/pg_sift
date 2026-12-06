@@ -23,40 +23,52 @@ partlist_anchor(Relation rel, const SiftPartListPageData *l, const char *page)
 	return a;
 }
 
+typedef struct PartReadArg
+{
+	const SiftPartitionEntry *entry;
+	SiftPartDesc *out;
+	int			n;
+	BlkVec	   *blocks;
+	SiftColDeltaAnchor *anchor;
+} PartReadArg;
+
+static BlockNumber
+partlist_page(Relation rel, BlockNumber blk, Page p, void *arg)
+{
+	PartReadArg *a = arg;
+	SiftPartListPageData *l = PLIST(p);
+
+	if (l->part_id != a->entry->part_id || l->manifest_gen != a->entry->manifest_gen || l->nparts == 0 || l->nparts > a->entry->nparts - a->n)
+		SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu holds %u parts, the directory says %u in all.", blk, (unsigned long long) a->entry->part_id, l->nparts, a->entry->nparts);
+	sift_mf_decode_parts(rel, p, a->out + a->n);
+	if (a->n == 0 && a->anchor != NULL)
+		*a->anchor = partlist_anchor(rel, l, p);
+	a->n += l->nparts;
+	if (a->blocks != NULL)
+		sift_mf_blk_add(a->blocks, blk);
+	return l->next_blk;
+}
+
 SiftPartDesc *
 sift_mf_read_parts_chain(Relation rel, const SiftPartitionEntry *entry, int *nparts, BlkVec *blocks, int *pages, SiftColDeltaAnchor *anchor)
 {
-	SiftPartDesc *out;
-	int			n = 0;
+	PartReadArg a = {.entry = entry,.blocks = blocks,.anchor = anchor};
 
 	if (entry->nparts > PG_INT32_MAX ||
 		(entry->nparts > SIFT_PARTLIST_CAP * SIFT_WALK_EAGER && entry->nparts / SIFT_PARTLIST_CAP >= RelationGetNumberOfBlocks(rel)))
 		SIFT_CORRUPT(rel, "The directory says partition %llu has %u parts, more than its part list pages can hold.", (unsigned long long) entry->part_id, entry->nparts);
 	/* check-memory: allow one huge array of part descriptors for one partition */
-	out = palloc_extended(Max((Size) entry->nparts, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
+	a.out = palloc_extended(Max((Size) entry->nparts, (Size) 1) * sizeof(SiftPartDesc), MCXT_ALLOC_HUGE);
 	if (anchor != NULL)
 		*anchor = sift_col_delta_anchor_none();
-
-	for (BlockNumber blk = entry->manifest_blk; blk != InvalidBlockNumber;)
-	{
-		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, entry->manifest_gen, (uint32) entry->part_id, pages);
-		SiftPartListPageData *l = PLIST(p);
-
-		if (l->part_id != entry->part_id || l->manifest_gen != entry->manifest_gen || l->nparts == 0 || l->nparts > entry->nparts - n)
-			SIFT_CORRUPT(rel, "Block %u: the part list of partition %llu holds %u parts, the directory says %u in all.", blk, (unsigned long long) entry->part_id, l->nparts, entry->nparts);
-		sift_mf_decode_parts(rel, p, out + n);
-		if (n == 0 && anchor != NULL)
-			*anchor = partlist_anchor(rel, l, p);
-		n += l->nparts;
-		if (blocks != NULL)
-			sift_mf_blk_add(blocks, blk);
-		blk = l->next_blk;
-		pfree(p);
-	}
-	if (n != (int) entry->nparts)
-		SIFT_CORRUPT(rel, "The part list of partition %llu holds %d parts, the directory says %u.", (unsigned long long) entry->part_id, n, entry->nparts);
-	*nparts = n;
-	return out;
+	sift_f2_chain_read(rel, entry->manifest_blk, &(SiftChainReadSpec) {
+		.what = "the part list of a partition",.type = SIFT_PT_PARTLIST,.magic = SIFT_PARTLIST_MAGIC,
+		.gen = entry->manifest_gen,.part_id = (uint32) entry->part_id,.pages = pages,.on_page = partlist_page,.arg = &a
+	});
+	if (a.n != (int) entry->nparts)
+		SIFT_CORRUPT(rel, "The part list of partition %llu holds %d parts, the directory says %u.", (unsigned long long) entry->part_id, a.n, entry->nparts);
+	*nparts = a.n;
+	return a.out;
 }
 
 SiftPartDesc *

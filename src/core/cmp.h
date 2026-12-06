@@ -343,4 +343,66 @@ SIFT_DEFINE_SORT_SCALAR(sift_sort_i64, int64_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u32, uint32_t)
 SIFT_DEFINE_SORT_SCALAR(sift_sort_u64, uint64_t)
 
+static inline int
+sift_find_name(const char *const *names, int n, const char *name)
+{
+	for (int i = 0; i < n; i++)
+		if (strcmp(names[i], name) == 0)
+			return i;
+	return -1;
+}
+
+/*
+ * defines static inline binary heap operations over T *a using BEFORE(ctx, x, y) (pointers: does *x sit above *y?):
+ *   NAME_sift_up(T *a, size_t i, CTX_T ctx)
+ *   NAME_sift_down(T *a, size_t i, size_t n, CTX_T ctx)
+ *   NAME_heapify(T *a, size_t n, CTX_T ctx)
+ *   NAME_push(T *a, size_t n, T x, CTX_T ctx) -> places x at a[n] and sifts up (caller increments its count)
+ */
+#define SIFT_DEFINE_HEAP(NAME, T, CTX_T, BEFORE) \
+static inline void \
+NAME##_sift_up(T *a, size_t i, CTX_T ctx) \
+{ \
+	T			x = a[i]; \
+	size_t		p; \
+	(void) ctx; \
+\
+	for (; i > 0 && BEFORE(ctx, &x, &a[p = (i - 1) >> 1]); i = p) \
+		a[i] = a[p]; \
+	a[i] = x; \
+} \
+\
+static inline void \
+NAME##_sift_down(T *a, size_t i, size_t n, CTX_T ctx) \
+{ \
+	T			x = a[i]; \
+	size_t		c; \
+	(void) ctx; \
+\
+	while ((c = 2 * i + 1) < n) \
+	{ \
+		if (c + 1 < n && BEFORE(ctx, &a[c + 1], &a[c])) \
+			c++; \
+		if (!BEFORE(ctx, &a[c], &x)) \
+			break; \
+		a[i] = a[c]; \
+		i = c; \
+	} \
+	a[i] = x; \
+} \
+\
+static inline void \
+NAME##_heapify(T *a, size_t n, CTX_T ctx) \
+{ \
+	for (size_t i = n / 2; i-- > 0;) \
+		NAME##_sift_down(a, i, n, ctx); \
+} \
+\
+static inline void \
+NAME##_push(T *a, size_t n, T x, CTX_T ctx) \
+{ \
+	a[n] = x; \
+	NAME##_sift_up(a, n, ctx); \
+}
+
 #endif							/* SIFT_CMP_H */

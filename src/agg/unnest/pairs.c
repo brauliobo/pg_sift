@@ -7,11 +7,15 @@
 #include <stdalign.h>
 
 #include "optimizer/optimizer.h"
+#include "utils/float.h"
 
+#include "agg/datum.h"
 #include "agg/engine.h"
 #include "agg/unnest/jsonb.h"
+#include "agg/unnest/late.h"
 #include "agg/unnest/pairs.h"
 #include "agg/vexpr/vexpr.h"
+#include "core/popcount.h"
 
 #define SIFT_UN_SLOTS	(SIFT_VEXPR_MAX_REGS + SIFT_UN_ELEMS_MAX)
 
@@ -61,6 +65,17 @@ sift_un_pairs_eidx(SiftUnPairs *p)
 	return p->eidx;
 }
 
+static void
+bs_set_all(SiftBatchSel *bs, uint32 m)
+{
+	memset(bs->mask, 0, sizeof(bs->mask));
+	for (uint32 i = 0; i < m; i++)
+		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
+	bs->n_raw = bs->n_active = (uint16) m;
+	bs->all_active = true;
+	bs->has_sel = false;
+}
+
 void
 sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
@@ -71,12 +86,7 @@ sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, ui
 	for (int c = 0; c < p->nel; c++)
 		if ((p->eused >> c) & 1)
 			sift_vec_gather(p->out[p->ncols + c], p->out_valid[p->ncols + c], p->out_data[p->ncols + c], &elems[c], p->eidx, m);
-	memset(bs->mask, 0, sizeof(bs->mask));
-	for (uint32 i = 0; i < m; i++)
-		bs->mask[i >> 6] |= UINT64CONST(1) << (i & 63);
-	bs->n_raw = bs->n_active = (uint16) m;
-	bs->all_active = true;
-	bs->has_sel = false;
+	bs_set_all(bs, m);
 	sift_agg_pipe_run(p->pipe, p->out, bs);
 }
 
@@ -294,4 +304,296 @@ sift_un_fn_late(const SiftAggExt *x)
 	for (int d = 0; d < x->ndims; d++)
 		late &= x->elem.semi || !sift_star_preserves_dim(x->dim[d].mode);
 	return late;
+}
+
+static inline double
+cell_f64(const SiftVec *v, bool f64, uint32 r)
+{
+	return f64 ? ((const double *) v->data)[r] : (double) ((const int64 *) v->data)[r];
+}
+
+void
+sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m)
+{
+	const SiftAggDerive *d = &em->spec->derive[k];
+	const SiftUnArith *ar = &em->arith[k];
+	const int	slot = em->ncols + em->nel + k;
+	double	   *out = em->out_data[slot];
+	uint64	   *valid = em->out_valid[slot];
+	double		kconst;
+
+	memcpy(&kconst, &d->aux, sizeof(kconst));
+	memset(valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
+	for (uint32 r = 0; r < m; r++)
+	{
+		double		st[SIFT_ARITH_MAX_STACK];
+		int			sp = 0;
+		bool		ok = (em->obs->mask[r >> 6] >> (r & 63)) & 1;
+
+		for (int c = 0; c < ar->nin && ok; c++)
+			ok = em->out[ar->in[c]]->all_valid || ((em->out[ar->in[c]]->valid[r >> 6] >> (r & 63)) & 1);
+		if (!ok)
+			continue;
+		for (int t = 0;; t++)
+		{
+			const uint8 tok = (uint8) ((uint64) d->cval[t / 8] >> (8 * (t % 8)));
+
+			if (tok == 0)
+				break;
+			if (tok >= SIFT_ARITH_COL && tok < SIFT_ARITH_CONST)
+				st[sp++] = cell_f64(em->out[ar->in[tok - SIFT_ARITH_COL]], ar->f64[tok - SIFT_ARITH_COL], r);
+			else if (tok == SIFT_ARITH_CONST)
+				st[sp++] = kconst;
+			else
+			{
+				const double b = st[--sp],
+							a = st[--sp];
+
+				st[sp++] = tok == SIFT_ARITH_ADD ? float8_pl(a, b) : tok == SIFT_ARITH_SUB ? float8_mi(a, b) : float8_mul(a, b);
+			}
+		}
+		out[r] = st[0];
+		valid[r >> 6] |= UINT64CONST(1) << (r & 63);
+	}
+	em->outv[slot] = (SiftVec) {.data = out,.valid = valid,.len = (uint16) m,.all_valid = false,.dense = true,.type = SVEC_F64};
+}
+
+void
+sift_un_emit_pg_pairs(const SiftUnEmit *em, int k)
+{
+	const SiftVec *in[SIFT_AGG_MAX_COLS];
+	const int	nin = em->pg[k]->nin;
+
+	for (int c = 0; c < nin; c++)
+		in[c] = em->out[em->pgslot[k][c]];
+	sift_agg_pgexpr_derive(em->pg[k], in, em->obs, &em->pgout[k]);
+	em->out[em->ncols + em->nel + k] = &em->pgout[k].vec;
+}
+
+void
+sift_un_emit_row_numbers(const SiftUnEmit *em, uint32 m)
+{
+	int64	   *rows = em->out_data[em->row_slot];
+
+	for (uint32 i = 0; i < m; i++)
+		rows[i] = em->pidx[i];
+	memset(em->out_valid[em->row_slot], 0xff, SIFT_VEC_WORDS * sizeof(uint64));
+	em->outv[em->row_slot] = (SiftVec) {.data = rows,.valid = em->out_valid[em->row_slot],.len = (uint16) m,.all_valid = true,.dense = true,.type = SVEC_I64};
+}
+
+void
+sift_un_emit_derive_pairs(const SiftUnEmit *em, uint32 m)
+{
+	const SiftBatchSel pairs = *em->obs;
+	const bool *on = em->pipe->gate->derive_on;
+
+	for (int k = 0; k < em->spec->nderive; k++)
+	{
+		*em->obs = on == NULL || on[k] ? pairs : (SiftBatchSel) {.n_raw = pairs.n_raw};
+		if (em->spec->derive[k].kind == SVD_PG_EXPR)
+			sift_un_emit_pg_pairs(em, k);
+		else
+			sift_un_emit_arith_pairs(em, k, m);
+	}
+	*em->obs = pairs;
+}
+
+SiftUnDeriveIns
+sift_un_emit_derive_ins(const SiftUnEmit *em)
+{
+	SiftUnDeriveIns di = {.ncols = em->ncols,.nel = em->nel,.nderive = em->spec->nderive};
+
+	for (int k = 0; k < di.nderive; k++)
+	{
+		const bool	pg = em->spec->derive[k].kind == SVD_PG_EXPR;
+
+		di.nin[k] = pg ? em->pg[k]->nin : em->arith[k].nin;
+		di.in[k] = pg ? em->pgslot[k] : em->arith[k].in;
+	}
+	return di;
+}
+
+void
+sift_un_emit_gather_fact(const SiftUnEmit *em, const SiftVec *fact, uint32 m)
+{
+	SiftBatchSel *bs = em->obs;
+
+	bs_set_all(bs, m);
+	for (int i = 0; i < em->ncols; i++)
+	{
+		sift_vec_gather(em->out[i], em->out_valid[i], em->out_data[i], &fact[i], em->pidx, m);
+		sift_vec_gather_nan(em->out[i], em->out_nan[i], &fact[i], em->pidx, m);
+		if (em->nan_refused[i])
+			sift_agg_refuse_nan(em->out[i], bs);
+	}
+}
+
+void
+sift_un_emit_pairs(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *elems, uint32 m)
+{
+	const int	flag_base = em->ncols + em->nel + em->spec->nderive;
+
+	sift_un_emit_gather_fact(em, fact, m);
+	for (int c = 0; c < em->nel; c++)
+		if (em->eused[c])
+			sift_vec_gather(em->out[em->ncols + c], em->out_valid[em->ncols + c], em->out_data[em->ncols + c], &elems[c], em->eidx, m);
+	for (int k = 0; k < em->ntests; k++)
+		if (em->flag_used[k])
+			sift_vec_gather(em->out[flag_base + k], em->out_valid[flag_base + k], em->out_data[flag_base + k], &em->flagv[k], em->pidx, m);
+	sift_un_emit_derive_pairs(em, m);
+	if (em->row_slot >= 0)
+		sift_un_emit_row_numbers(em, m);
+	if (em->obs->n_active > 0)
+		sift_agg_pipe_run(em->pipe, em->out, em->obs);
+}
+
+static void
+emit_cells_common(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, int dist_agg, SiftVec *dist_arg, uint32 m)
+{
+	SiftBatchSel *bs = em->obs;
+
+	for (uint32 i = 0; i < m; i++)
+		em->eidx[i] = i;
+	for (int c = 0; c < em->nel; c++)
+		if (em->eused[c])
+			sift_vec_gather(em->out[em->ncols + c], em->out_valid[em->ncols + c], em->out_data[em->ncols + c], &ev[c], em->eidx, m);
+	*bs = (SiftBatchSel) {.n_raw = (uint16) m};
+	for (uint32 w = 0; w < (m + 63) / 64; w++)
+		bs->n_active += (uint16) sift_pc64(bs->mask[w] = keep[w]);
+	bs->all_active = bs->n_active == m;
+	sift_un_emit_derive_pairs(em, m);
+	if (bs->n_active == 0)
+		return;
+	if (dist_arg != NULL)
+		sift_agg_pipe_dist_cells(em->pipe, dist_agg, em->out, bs, dist_arg);
+	else
+		sift_agg_pipe_cells(em->pipe, em->out, bs, acc);
+}
+
+void
+sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m)
+{
+	emit_cells_common(em, ev, keep, acc, 0, NULL, m);
+}
+
+void
+sift_un_emit_dist_cells(const SiftUnEmit *em, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m)
+{
+	emit_cells_common(em, ev, keep, NULL, agg, dist_arg, m);
+}
+
+typedef struct GatedPair
+{
+	const SiftUnEmit *em;
+	const SiftVec *fact;
+	const SiftVec *ev;
+} GatedPair;
+
+static void
+gated_pair(void *arg)
+{
+	const GatedPair *gp = arg;
+
+	sift_un_emit_pairs(gp->em, gp->fact, gp->ev, 1);
+}
+
+static void
+emit_gated(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const SiftAggPipeGate *g)
+{
+	GatedPair	gp = {em, fact, ev};
+
+	sift_agg_pipe_gated(em->pipe, g, gated_pair, &gp);
+}
+
+void
+sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at)
+{
+	const SiftUnDeriveIns di = sift_un_emit_derive_ins(em);
+	bool		on[SIFT_AGG_MAX_DERIVE];
+	const SiftAggPipeGate g = sift_un_late_fn_gate(em->pipe, &di, read, err, at, on);
+
+	em->pidx[0] = row;
+	em->eidx[0] = SIFT_GATHER_NONE;
+	emit_gated(em, fact, ev, &g);
+}
+
+typedef struct LatePair
+{
+	const SiftUnEmit *em;
+	uint32		member;
+	ErrorData  *err;
+	SiftAggBatchFn sink;
+	void	   *sink_arg;
+} LatePair;
+
+static void
+reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+{
+	const LatePair *lp = arg;
+
+	if (bs->n_active == 0)
+		return;
+	sift_agg_late_probe_check(lp->em->probe, lp->em->econtext, lp->member, lp->err);
+	if (lp->sink != NULL)
+		lp->sink(lp->sink_arg, bs, keyvec, argvec);
+	else
+		sift_agg_group_update(lp->em->pipe->group, bs, keyvec, argvec);
+}
+
+static void
+emit_late_pair(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k, ErrorData *err)
+{
+	LatePair	lp = {em, k, err, em->pipe->sink, em->pipe->sink_arg};
+	const SiftUnDeriveIns di = sift_un_emit_derive_ins(em);
+	bool		on[SIFT_AGG_MAX_DERIVE];
+	bool	   *off = palloc(Max(em->pipe->njoined, 1) * sizeof(bool));
+	SiftAggPipeGate g;
+
+	if (em->x->late_joined)
+		ThrowErrorData(err);
+	g = sift_un_late_pair_gate(em->pipe, &em->x->elem, &di, on, off);
+	for (int j = 0; em->pipe->gate->derive_on != NULL && j < di.nderive; j++)
+		on[j] &= em->pipe->gate->derive_on[j];
+	if (em->pipe->gate->raise != NULL)
+	{
+		g = *em->pipe->gate;
+		g.derive_on = on;
+	}
+	else
+	{
+		g.reach = reach_late;
+		g.reach_arg = &lp;
+	}
+	em->pidx[0] = row;
+	em->eidx[0] = k;
+	emit_gated(em, fact, ev, &g);
+	pfree(off);
+}
+
+uint32
+sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late)
+{
+	uint32		m = 0;
+
+	for (uint32 k = 0; k < nel; k++)
+		if (late != NULL && late[k] != NULL)
+		{
+			if (m > 0)
+				sift_un_emit_pairs(em, fact, ev, m);
+			m = 0;
+			emit_late_pair(em, fact, ev, row, k, late[k]);
+		}
+		else if (keep == NULL || ((keep[k >> 6] >> (k & 63)) & 1))
+		{
+			em->pidx[m] = row;
+			em->eidx[m++] = k;
+			if (m == SIFT_VEC_LEN)
+			{
+				sift_un_emit_pairs(em, fact, ev, m);
+				m = 0;
+			}
+		}
+	if (m > 0)
+		sift_un_emit_pairs(em, fact, ev, m);
+	return sift_unnest_count_bits(keep, 0, nel);
 }

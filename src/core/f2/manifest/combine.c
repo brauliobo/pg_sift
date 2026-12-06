@@ -15,7 +15,7 @@
 #include "fmgr.h"
 #endif
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/catname.h"
 #include "core/f2/extent.h"
 #include "core/f2/manifest/int.h"

@@ -163,6 +163,10 @@ extern double sift_agg_lookups_guess(PlannerInfo *root, RelOptInfo *rel, const A
 
 /* How far the column of a Var follows the order of the rows, from its |correlation|: 0 up to SIFT_CORR_CLUSTERED, 1 at 1 (the first key column lead_att of a sorted store is the order itself) */
 extern double sift_agg_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att);
+/* Whether opno is an ordering/equality operator (F_EQSEL, F_SCALARLTSEL, F_SCALARLESEL, F_SCALARGTSEL, F_SCALARGESEL) */
+extern bool sift_agg_ordering_op(Oid opno);
+/* Integer min/max span of column v from pg_statistic MCV+histogram slots (and optional ndistinct); false when no span found (or when require_unique && column is not unique/full-ndv) */
+extern bool sift_agg_stat_int_span(PlannerInfo *root, const Var *v, bool require_unique, int64 *lo_out, int64 *hi_out, double *ndv_out, bool *isdefault_out);
 /* The share of the granules the clauses leave of a relation that has no statistics of its own: a column that follows the order of the rows keeps the share of the rows, any other (Yao) nearly all */
 extern double sift_agg_clause_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att);
 /* The same for the clauses of the sift_table relid: its ctid bounds keep the share of its sampled granules that have a row on a block of the range, as its scan reads them (PostgreSQL prices

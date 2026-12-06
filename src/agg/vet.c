@@ -48,12 +48,20 @@ fetch_tid(SiftAggVet *v, ItemPointer tid)
 }
 
 bool
-sift_agg_vet_fetch(SiftAggVet *v, uint64 addr)
+sift_agg_vet_fetch_tid(IndexFetchTableData *fetch, Snapshot snap, TupleTableSlot *slot, uint64 addr)
 {
 	ItemPointerData tid;
+	bool		again = false,
+				dead = false;
 
 	sift_f2_tid_set(&tid, addr);
-	return fetch_tid(v, &tid);
+	return table_index_fetch_tuple(fetch, &tid, snap, slot, &again, &dead);
+}
+
+bool
+sift_agg_vet_fetch(SiftAggVet *v, uint64 addr)
+{
+	return sift_agg_vet_fetch_tid(v->fetch, v->snap, v->slot, addr);
 }
 
 typedef struct VetRow

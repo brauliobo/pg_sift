@@ -15,7 +15,7 @@
 #include "test/common/bench.h"
 
 #include "core/shm/budget.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "test/unit/core/shm/stub_lwlock.h"
 
 volatile uint32 InterruptHoldoffCount;

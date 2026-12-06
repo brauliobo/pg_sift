@@ -34,7 +34,7 @@
 #include "core/shm/budget.h"
 #include "col/dictshm/dictshm.h"
 #include "col/dictshm/int.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 
 
 

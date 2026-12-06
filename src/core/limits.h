@@ -190,7 +190,7 @@
 	X(quarantine_entries, "QUAR_ENTRIES", "core/quarantine/int.h", 1024, "index files", \
 	  "index files the registry of the server holds out of service (sift.quarantine); the metapage of an index holds it out as well once a worker has flagged it (persisted)", \
 	  "the entry of the oldest index that is persisted is taken, else the oldest: an index whose entry was taken without a flag is in service again until its damage is read again", "-", 1) \
-	X(shared_tables, "DIR_ENTRIES", "col/dsmreg.c", 1024, "tables", \
+	X(shared_tables, "DIR_ENTRIES", "core/shm/dsmreg.c", 1024, "tables", \
 	  "named shared tables (caches and registries in dynamic shared memory) of the libraries loaded in the server at one time; a table lasts as long as a backend maps it", \
 	  "the table is not made and the backend goes without that cache (sift.shared_memory() says why)", "-", 0) \
 	X(arena_slots, "ARENA_SLOTS", "col/f1/wbuf/arena.c", 256, "write buffers", \

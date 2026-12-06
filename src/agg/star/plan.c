@@ -55,81 +55,13 @@ typedef struct StarDim
 	RelOptInfo *rel;
 	Path	   *path;			/* the plan the node reads it with */
 	bool		left;			/* the right side of a left join of the query */
-	bool		limited;		/* a sub-select with LIMIT or OFFSET: it must fit twice over (dim_rel_readable) */
+	bool		limited;		/* a sub-select with LIMIT or OFFSET: it must fit twice over (sift_agg_dim_rel_readable_lim) */
 	double		span;			/* SiftAggXDim.span */
 	bool		sparse;			/* SiftAggXDim.sparse */
 	int			nkeys;
 	const Var  *fvar[SIFT_STAR_MAX_KEYS];
 	const Var  *dvar[SIFT_STAR_MAX_KEYS];
 } StarDim;
-
-static bool
-int_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID;
-}
-
-static bool
-text_type(Oid t)
-{
-	return t == TEXTOID || t == VARCHAROID;
-}
-
-static bool
-float_type(Oid t)
-{
-	return t == FLOAT4OID || t == FLOAT8OID;
-}
-
-static bool
-date_ts_pair(Oid a, Oid b)
-{
-	return (a == DATEOID && b == TIMESTAMPOID) || (a == TIMESTAMPOID && b == DATEOID);
-}
-
-/* A fixed-length, noncollatable type like uuid whose btree equality is the equality of its bytes. */
-static bool
-image_key_type(Oid t)
-{
-	Oid			opc,
-				proc;
-	int16		len;
-	bool		byval;
-
-	get_typlenbyval(t, &len, &byval);
-	if (len <= 0 || byval || OidIsValid(get_typcollation(t)))
-		return false;
-	opc = GetDefaultOpClass(t, BTREE_AM_OID);
-	if (!OidIsValid(opc))
-		return false;
-	proc = get_opfamily_proc(get_opclass_family(opc), t, t, BTEQUALIMAGE_PROC);
-	return OidIsValid(proc) && DatumGetBool(OidFunctionCall1(proc, ObjectIdGetDatum(get_opclass_input_type(opc))));
-}
-
-/* the join of the keys is one of the bytes' equality of one class: the same type, two integer or float types, date = timestamp, or two texts compared by a byte-equal collation */
-bool
-sift_agg_key_types_agree(Oid ftype, Oid dtype, Oid inputcollid)
-{
-	if (text_type(ftype) && text_type(dtype))
-		return sift_text_bytes_equal(inputcollid);
-	if (int_type(ftype))
-		return int_type(dtype);
-	if (float_type(ftype))
-		return float_type(dtype);
-	if (date_ts_pair(ftype, dtype))
-		return true;
-	return ftype == dtype &&
-		(ftype == DATEOID || ftype == TIMESTAMPOID || ftype == TIMESTAMPTZOID || ftype == BOOLOID || ftype == NUMERICOID || image_key_type(ftype));
-}
-
-/* a key the tables hold: an integer, float, numeric, date/timestamp, bool, text, or the bytes of an image_key_type */
-bool
-sift_agg_key_type_ok(Oid typid)
-{
-	const SiftAggClass cls = sift_agg_class(typid);
-
-	return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_F64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT || image_key_type(typid);
-}
 
 static int
 dim_of(const StarDim *dims, int nd, Index rti)
@@ -150,33 +82,6 @@ add_key(StarDim *d, const Var *f, const Var *v, Oid inputcollid)
 		return false;
 	d->fvar[d->nkeys] = f;
 	d->dvar[d->nkeys++] = v;
-	return true;
-}
-
-/* the class equates expressions of the query: a sort key (GROUP BY, ORDER BY) is a class of its one expression, which joins nothing */
-bool
-sift_agg_ec_equates(const EquivalenceClass *ec)
-{
-	int			n = 0;
-
-	foreach_node(EquivalenceMember, em, ec->ec_members)
-		n += !em->em_is_child;
-	return n > 1;
-}
-
-/* the class uses a builtin btree opfamily and its sources name no user-defined equality operator */
-bool
-sift_agg_std_ec_ops(const EquivalenceClass *ec)
-{
-	bool		has_std = false;
-
-	foreach_oid(opf, ec->ec_opfamilies)
-		has_std |= opf < FirstNormalObjectId;
-	if (!has_std)
-		return false;
-	foreach_node(RestrictInfo, ri, ec->ec_sources)
-		if (!IsA(ri->clause, OpExpr) || ((const OpExpr *) ri->clause)->opno >= FirstNormalObjectId)
-			return false;
 	return true;
 }
 
@@ -220,79 +125,48 @@ equivalence_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int 
 	return true;
 }
 
+typedef struct StarClauseKeyCtx
+{
+	Index		fact;
+	StarDim    *dims;
+	int			nd;
+} StarClauseKeyCtx;
+
 /* an ON clause of a left join, or a clause of an inner one the planner did not make an equivalence of: the equality of a column of the fact table and one of a dimension */
 static bool
-clause_key(RestrictInfo *ri, Index fact, StarDim *dims, int nd)
+clause_key(RestrictInfo *ri, void *arg)
 {
-	const OpExpr *op = (const OpExpr *) ri->clause;
+	const StarClauseKeyCtx *ctx = arg;
+	const OpExpr *op;
 	const Var  *a,
 			   *b;
 	int			d;
 
 	if (ri->is_clone)
 		return true;
-	if (!IsA(ri->clause, OpExpr) || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId ||
-		!(op_hashjoinable(op->opno, exprType(linitial(op->args))) ||
-		  (date_ts_pair(exprType(linitial(op->args)), exprType(lsecond(op->args))) &&
-		   op_mergejoinable(op->opno, exprType(linitial(op->args))))))
+	if ((op = sift_agg_join_key_op(ri, NULL)) == NULL)
 		return false;
 	a = sift_agg_plain_var(linitial(op->args));
 	b = sift_agg_plain_var(lsecond(op->args));
 	if (a == NULL || b == NULL)
 		return false;
-	if (b->varno == fact)
+	if (b->varno == ctx->fact)
 	{
 		const Var  *t = a;
 
 		a = b;
 		b = t;
 	}
-	d = a->varno == fact ? dim_of(dims, nd, b->varno) : -1;
-	return d >= 0 && ri->is_pushed_down != dims[d].left && add_key(&dims[d], a, b, op->inputcollid);
-}
-
-#define SEEN_STACK	64
-
-/* adds the clause to the open-addressed set of cap slots (a power of 2, more than the clauses added); false when it was in */
-static bool
-seen_add(const RestrictInfo **tab, uint32 cap, const RestrictInfo *ri)
-{
-	uint32		at = (uint32) murmurhash64((uint64) (uintptr_t) ri) & (cap - 1);
-
-	for (; tab[at] != NULL; at = (at + 1) & (cap - 1))
-		if (tab[at] == ri)
-			return false;
-	tab[at] = ri;
-	return true;
+	d = a->varno == ctx->fact ? dim_of(ctx->dims, ctx->nd, b->varno) : -1;
+	return d >= 0 && ri->is_pushed_down != ctx->dims[d].left && add_key(&ctx->dims[d], a, b, op->inputcollid);
 }
 
 static bool
 join_clause_keys(PlannerInfo *root, Relids base, Index fact, StarDim *dims, int nd)
 {
-	const RestrictInfo *stack[SEEN_STACK] = {0};
-	const RestrictInfo **seen = stack;
-	uint32		cap = SEEN_STACK;
-	int			total = 0,
-				r = -1;
-	bool		ok = true;
+	StarClauseKeyCtx ctx = {fact, dims, nd};
 
-	while ((r = bms_next_member(base, r)) >= 0)
-		total += list_length(root->simple_rel_array[r]->joininfo);
-	if (total * 2 > SEEN_STACK)
-	{
-		cap = pg_nextpower2_32(total * 2);
-		seen = palloc0(cap * sizeof(*seen));
-	}
-	for (r = -1; ok && (r = bms_next_member(base, r)) >= 0;)
-		foreach_node(RestrictInfo, ri, root->simple_rel_array[r]->joininfo)
-			if (seen_add(seen, cap, ri) && !clause_key(ri, fact, dims, nd))
-			{
-				ok = false;
-				break;
-			}
-	if (seen != stack)
-		pfree(seen);
-	return ok;
+	return sift_agg_join_for_clauses(root, base, clause_key, &ctx);
 }
 
 /* every special join of the query is a left join of one dimension */
@@ -313,145 +187,19 @@ joins_ok(PlannerInfo *root, StarDim *dims, int nd)
 	return true;
 }
 
-/*
- * the rows of the base relation b change from one read to the next (a volatile function), or may (a sub-select that keeps some of its rows with LIMIT or OFFSET: *limited); a sub-select is the query
- * its subroot planned (none: it was proven empty)
- */
-static bool
-reads_volatile(PlannerInfo *root, const RelOptInfo *b, bool *limited)
-{
-	const Query *q;
-
-	if (contain_volatile_functions((Node *) b->baserestrictinfo) || contain_volatile_functions((Node *) b->reltarget->exprs))
-		return true;
-	switch (b->rtekind)
-	{
-		case RTE_FUNCTION:
-			return contain_volatile_functions((Node *) planner_rt_fetch(b->relid, root)->functions);
-		case RTE_VALUES:
-			return contain_volatile_functions((Node *) planner_rt_fetch(b->relid, root)->values_lists);
-		case RTE_SUBQUERY:
-			if (b->subroot == NULL)
-				return false;
-			q = b->subroot->parse;
-			*limited |= q->limitCount != NULL || q->limitOffset != NULL;
-			return contain_volatile_functions((Node *) q);
-		default:
-			return false;
-	}
-}
-
-/*
- * a relation whose plan (any plan of it that takes no parameter) the node reads whole: a table, a VALUES list, a CTE, a sub-select or a function, or the result of a join of such relations (a join
- * tree under a semi or anti join). The node reads it again for each part of its keys when it does not fit the budget, so its rows must be the same at every read: nothing of it is volatile, and
- * a sub-select with LIMIT or OFFSET fits twice over, so that it is read once
- */
-static bool
-base_rel_readable(PlannerInfo *root, RelOptInfo *rel, bool *limited)
-{
-	return (rel->rtekind == RTE_RELATION || rel->rtekind == RTE_VALUES || rel->rtekind == RTE_CTE || rel->rtekind == RTE_SUBQUERY || rel->rtekind == RTE_FUNCTION) &&
-		!reads_volatile(root, rel, limited);
-}
-
-static bool
-dim_rel_readable(PlannerInfo *root, RelOptInfo *rel, bool *limited)
-{
-	int			r = -1;
-
-	if (rel->lateral_relids != NULL || rel->cheapest_total_path == NULL || rel->cheapest_total_path->param_info != NULL)
-		return false;
-	if (rel->reloptkind == RELOPT_BASEREL)
-		return base_rel_readable(root, rel, limited);
-	if (rel->reloptkind != RELOPT_JOINREL)
-		return false;
-	while ((r = bms_next_member(rel->relids, r)) >= 0)
-		if (root->simple_rel_array[r] != NULL && !base_rel_readable(root, root->simple_rel_array[r], limited))
-			return false;
-	return true;
-}
-
-/* the bytes the hash form of the table of the relation takes */
-static double
-dim_hash_bytes(const RelOptInfo *rel)
-{
-	return rel->rows * (rel->reltarget->width + 48.0);
-}
-
-/* the table of a dimension can be read into the scan, whatever its size */
-bool
-sift_agg_dim_rel_readable(PlannerInfo *root, RelOptInfo *rel)
-{
-	bool		limited = false;
-
-	return dim_rel_readable(root, rel, &limited);
-}
-
-/* the table of one of ndims dimensions fits the share the node reads it into (sift_agg_star_budget) */
-bool
-sift_agg_dim_rel_ok(PlannerInfo *root, RelOptInfo *rel, int ndims)
-{
-	const uint64 budget = sift_agg_star_budget(ndims);
-	bool		limited = false;
-
-	return dim_rel_readable(root, rel, &limited) && dim_hash_bytes(rel) * (limited ? 2 : 1) <= (double) budget;
-}
-
-/* ... or is one the node reads again in chunks when it does not (agg/star/run.h), the same rows at every read: a dimension of the mode, with a condition on its pairs or not */
-bool
-sift_agg_dim_rel_passes(PlannerInfo *root, RelOptInfo *rel, int ndims, SiftAggJoinMode mode, bool on_pairs)
-{
-	bool		limited = false;
-
-	return sift_agg_dim_rel_ok(root, rel, ndims) || (dim_rel_readable(root, rel, &limited) && !limited && sift_star_chunks(mode, on_pairs));
-}
-
-static int64
-key_int(Oid typid, Datum v)
-{
-	switch (typid)
-	{
-		case INT2OID:
-			return DatumGetInt16(v);
-		case INT4OID:
-		case DATEOID:
-			return DatumGetInt32(v);
-		default:
-			return DatumGetInt64(v);
-	}
-}
-
 /* the values the one integer key of the dimension spans when its statistics say the rows of the table have different keys: those of its histogram and most common values (0: not known) */
 static double
 key_span(PlannerInfo *root, const StarDim *d)
 {
 	const Var  *v = d->dvar[0];
-	const int	kinds[] = {STATISTIC_KIND_HISTOGRAM, STATISTIC_KIND_MCV};
-	VariableStatData vd;
-	bool		isdefault = false;
-	int64		lo = PG_INT64_MAX,
-				hi = PG_INT64_MIN;
+	int64		lo,
+				hi;
 
 	if (d->nkeys != 1 || d->rel->reloptkind != RELOPT_BASEREL || d->rel->rtekind != RTE_RELATION ||
 		d->fvar[0]->vartype != d->dvar[0]->vartype ||
 		(v->vartype != INT2OID && v->vartype != INT4OID && v->vartype != INT8OID && v->vartype != DATEOID))
 		return 0;
-	examine_variable(root, (Node *) v, 0, &vd);
-	if (HeapTupleIsValid(vd.statsTuple) && vd.rel != NULL && (vd.isunique || (get_variable_numdistinct(&vd, &isdefault) >= vd.rel->tuples && !isdefault)))
-		for (int i = 0; i < lengthof(kinds); i++)
-		{
-			AttStatsSlot slot;
-
-			if (!get_attstatsslot(&slot, vd.statsTuple, kinds[i], InvalidOid, ATTSTATSSLOT_VALUES))
-				continue;
-			for (int j = 0; j < slot.nvalues; j++)
-			{
-				lo = Min(lo, key_int(v->vartype, slot.values[j]));
-				hi = Max(hi, key_int(v->vartype, slot.values[j]));
-			}
-			free_attstatsslot(&slot);
-		}
-	ReleaseVariableStats(vd);
-	return lo <= hi ? Max((double) hi - (double) lo + 1, d->rel->rows) : 0;
+	return sift_agg_stat_int_span(root, v, true, &lo, &hi, NULL, NULL) ? Max((double) hi - (double) lo + 1, d->rel->rows) : 0;
 }
 
 /* the table of the dimension fits the budget: in the dense form when its key allows it (agg/star/dense.h), else in the hash form */
@@ -460,7 +208,7 @@ dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 {
 	Oid			ptypes[SIFT_STAR_MAX_PAY];
 	int			npay = 0;
-	double		bytes = dim_hash_bytes(d->rel);
+	double		bytes = sift_agg_dim_hash_bytes(d->rel);
 
 	d->span = key_span(root, d);
 	foreach_ptr(Node, n, d->rel->reltarget->exprs)
@@ -477,19 +225,6 @@ dim_fits(PlannerInfo *root, StarDim *d, uint64 budget)
 			d->span = 0;
 	}
 	return bytes * (d->limited ? 2 : 1) <= (double) budget;
-}
-
-bool
-sift_agg_in_target(const RelOptInfo *rel, const Var *v)
-{
-	foreach_ptr(Node, n, rel->reltarget->exprs)
-	{
-		const Var  *t = sift_agg_plain_var(n);
-
-		if (t != NULL && t->varattno == v->varattno && t->varno == v->varno)
-			return true;
-	}
-	return false;
 }
 
 static bool
@@ -547,12 +282,8 @@ static void
 star_add(AggPlan *p, const StarGoal *goal, double input_rows, List *children, Cost startup, Cost total)
 {
 	if (goal->topk > 0)
-	{
 		sift_agg_scope_route_attach(p);
-		sift_agg_rows_add(p, goal->topk, input_rows, input_rows, sift_agg_plan_rows_scan_price(p, input_rows), children, startup, total);
-	}
-	else
-		sift_agg_add_join_path(p, goal->group_exprs, sift_agg_having(goal->extra), children, startup, total, input_rows);
+	sift_agg_join_add_result(p, goal->topk, goal->extra, goal->group_exprs, children, startup, total, input_rows);
 }
 
 /* the statement, its dimensions and what the join of them to the fact makes of its input */
@@ -582,17 +313,8 @@ key_prune(AggPlan *p, const StarDim *dims, int nd)
 	p->spec.key_share = 1.0;
 	p->spec.key_runs = 0;
 	for (int d = 0; d < nd && p->index != NULL; d++)
-	{
-		double		keys = 0;
-		const double share = dims[d].left || dims[d].nkeys != 1 ? 1.0 :
-			sift_agg_join_key_share(p->root, p->rel, p->index, dims[d].fvar[0], dims[d].rel, dims[d].dvar[0], &keys);
-
-		if (share < p->spec.key_share)
-		{
-			p->spec.key_share = share;
-			p->spec.key_runs = keys;
-		}
-	}
+		if (!dims[d].left && dims[d].nkeys == 1)
+			sift_agg_join_key_prune_one(p, dims[d].fvar[0], dims[d].rel, dims[d].dvar[0]);
 }
 
 static void
@@ -706,7 +428,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 
 		if (rel == fact)
 			continue;
-		if (!dim_rel_readable(root, rel, &dims[n].limited))
+		if (!sift_agg_dim_rel_readable_lim(root, rel, &dims[n].limited))
 			return;
 		dims[n++].rel = rel;
 	}
@@ -725,9 +447,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 		}
 	plan_dims(root, fact, dims, nd);
 	guess = guessed_keys(root, fact, dims, nd, input_rel->rows);
-	if (goal->charge != NULL)
-		sift_agg_charge_probes(fact, guess, &goal->charge[fact->relid], output_rel);
-	stmt.lift_rows = guess > 1.0 ? input_rel->rows * guess : 0;
+	stmt.lift_rows = sift_agg_join_charge_and_lift(fact, output_rel, guess, 0.0, input_rel->rows, goal->charge);
 	if (!dims_dominated(root, fact, dims, nd, output_rel))
 		sift_agg_fact_paths(root, fact, output_rel, star_compile_fn, star_add_fn, &stmt);
 }

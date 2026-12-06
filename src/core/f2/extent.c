@@ -48,40 +48,50 @@ sift_extlist_write(Relation rel, uint64 part_gen, uint32 part_id, const SiftExte
 	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_EXTLIST_CAP, meta_page, NULL, extlist_fill, &a});
 }
 
+typedef struct ExtReadArg
+{
+	uint64		part_gen;
+	int			n;
+	int			got;
+	int			np;
+	SiftExtent *out;
+	BlockNumber *pages;
+} ExtReadArg;
+
+static BlockNumber
+extlist_page(Relation rel, BlockNumber blk, Page page, void *arg)
+{
+	ExtReadArg *a = arg;
+	SiftExtentListPageData *l = EXTL(page);
+
+	if (l->part_gen != a->part_gen || l->nentries == 0 ||
+		l->nentries > SIFT_EXTLIST_CAP || a->got + l->nentries > a->n)
+		SIFT_CORRUPT(rel, "Block %u: the extent list of part %llu is damaged.", blk, (unsigned long long) a->part_gen);
+	memcpy(a->out + a->got, l->ext, l->nentries * sizeof(SiftExtent));
+	a->got += l->nentries;
+	if (a->pages != NULL)
+		a->pages[a->np] = blk;
+	a->np++;
+	return l->next_blk;
+}
+
 SiftExtent *
 sift_extlist_read(Relation rel, BlockNumber head, uint64 part_gen, uint32 part_id, int n, BlockNumber **pages, int *npages)
 {
-	SiftExtent *out;
-	int			got = 0,
-				np = 0;
-	SiftWalk	w = SIFT_WALK_INIT(rel, "the extent list of a part");
+	ExtReadArg	a = {.part_gen = part_gen,.n = n};
 
 	if (n < 0 || !AllocSizeIsValid((Size) Max(n, 1) * sizeof(SiftExtent)))
 		SIFT_CORRUPT(rel, "The part %llu names %d extents, more than one allocation holds.", (unsigned long long) part_gen, n);
-	out = palloc(Max(n, 1) * sizeof(SiftExtent));
+	a.out = palloc(Max(n, 1) * sizeof(SiftExtent));
 	if (pages != NULL)
-		*pages = palloc(Max(n, 1) * sizeof(BlockNumber));
-	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
-	{
-		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
-		Page		page = BufferGetPage(buf);
-		SiftExtentListPageData *l = EXTL(page);
-
-		sift_page_expect(rel, page, blk, SIFT_PT_EXTLIST, part_gen, part_id);
-		if (l->magic != SIFT_EXTLIST_MAGIC || l->part_gen != part_gen || !sift_page_sum_ok(page) || l->nentries == 0 ||
-			l->nentries > SIFT_EXTLIST_CAP || got + l->nentries > n)
-			SIFT_CORRUPT(rel, "Block %u: the extent list of part %llu is damaged.", blk, (unsigned long long) part_gen);
-		memcpy(out + got, l->ext, l->nentries * sizeof(SiftExtent));
-		got += l->nentries;
-		if (pages != NULL)
-			(*pages)[np] = blk;
-		np++;
-		blk = l->next_blk;
-		UnlockReleaseBuffer(buf);
-	}
-	if (got != n)
-		SIFT_CORRUPT(rel, "The extent list of part %llu holds %d extents, its header says %d.", (unsigned long long) part_gen, got, n);
+		a.pages = *pages = palloc(Max(n, 1) * sizeof(BlockNumber));
+	sift_f2_chain_read(rel, head, &(SiftChainReadSpec) {
+		.what = "the extent list of a part",.type = SIFT_PT_EXTLIST,.magic = SIFT_EXTLIST_MAGIC,
+		.gen = part_gen,.part_id = part_id,.on_page = extlist_page,.arg = &a
+	});
+	if (a.got != n)
+		SIFT_CORRUPT(rel, "The extent list of part %llu holds %d extents, its header says %d.", (unsigned long long) part_gen, a.got, n);
 	if (npages != NULL)
-		*npages = np;
-	return out;
+		*npages = a.np;
+	return a.out;
 }

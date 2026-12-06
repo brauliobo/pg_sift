@@ -4,7 +4,7 @@
 #include "core/sift.h"
 #include "storage/bulk_write.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/compat.h"
 #include "core/extlock.h"
 #include "core/f2/bulk_run.h"

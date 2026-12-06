@@ -12,7 +12,7 @@
 #include "utils/syscache.h"
 #include "utils/varlena.h"
 #include "col/dictshm/dictshm.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/leafshm.h"
 #include "col/f1/point.h"
 #include "col/hll.h"
@@ -29,6 +29,7 @@
 #include "col/f2/compact/epoch.h"
 #include "col/f2/preagg/v2.h"
 #include "col/scope/scope.h"
+#include "core/cmp.h"
 #include "core/f2/io_stream.h"
 #include "core/f1/lane.h"
 #include "core/f2/meta.h"
@@ -810,15 +811,6 @@ relopt_written(const DefElem *def, List *before)
 	return true;
 }
 
-static bool
-is_format1_relopt(const char *name)
-{
-	for (int i = 0; i < lengthof(format1_only_relopts); i++)
-		if (strcmp(format1_only_relopts[i], name) == 0)
-			return true;
-	return false;
-}
-
 /* Said where a Format 2.0 index is built or altered, for each Format 1 option the statement wrote (before: the options the index had, 0 for a build) */
 void
 sift_col_warn_f2_deprecated_relopts(Relation index, Datum before)
@@ -832,7 +824,7 @@ sift_col_warn_f2_deprecated_relopts(Relation index, Datum before)
 	stored = SysCacheGetAttr(RELOID, tuple, Anum_pg_class_reloptions, &isnull);
 	if (!isnull)
 		foreach_ptr(DefElem, def, untransformRelOptions(stored))
-			if (is_format1_relopt(def->defname) && relopt_written(def, had))
+			if (sift_find_name(format1_only_relopts, lengthof(format1_only_relopts), def->defname) >= 0 && relopt_written(def, had))
 				sift_relopt_removed_notice(def->defname);
 	ReleaseSysCache(tuple);
 }

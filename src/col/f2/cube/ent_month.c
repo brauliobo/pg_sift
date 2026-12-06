@@ -837,43 +837,13 @@ em_cursor_next(EmCursor *c)
 		em_cursor_close_run(c);
 }
 
-static void
-em_heap_sift_down(uint32 *heap, uint32 hsize, uint32 pos, const EmCursor *cur)
+static inline bool
+em_cur_before(const EmCursor *cur, const uint32 *a, const uint32 *b)
 {
-	uint32		v = heap[pos];
-
-	for (;;)
-	{
-		uint32		ch = 2 * pos + 1;
-
-		if (ch >= hsize)
-			break;
-		if (ch + 1 < hsize && em_key_cmp(&cur[heap[ch + 1]].k, &cur[heap[ch]].k) < 0)
-			ch++;
-		if (em_key_cmp(&cur[v].k, &cur[heap[ch]].k) <= 0)
-			break;
-		heap[pos] = heap[ch];
-		pos = ch;
-	}
-	heap[pos] = v;
+	return em_key_cmp(&cur[*a].k, &cur[*b].k) < 0;
 }
 
-static void
-em_heap_push(uint32 *heap, uint32 *hsize, uint32 id, const EmCursor *cur)
-{
-	uint32		pos = (*hsize)++;
-
-	while (pos > 0)
-	{
-		uint32		p = (pos - 1) / 2;
-
-		if (em_key_cmp(&cur[heap[p]].k, &cur[id].k) <= 0)
-			break;
-		heap[pos] = heap[p];
-		pos = p;
-	}
-	heap[pos] = id;
-}
+SIFT_DEFINE_HEAP(em_heap, uint32, const EmCursor *, em_cur_before)
 
 /* The runs and the slots in memory merged in key order, equal entries summed, each sum passed to emit until it says stop; closes every run */
 static bool
@@ -896,7 +866,7 @@ em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
 		cur[r].rem = a->runs[r].n;
 		em_cursor_next(&cur[r]);
 		if (cur[r].valid)
-			em_heap_push(heap, &hsize, r, cur);
+			em_heap_push(heap, (size_t) hsize++, r, cur);
 	}
 	if (a->n > 0)
 	{
@@ -906,7 +876,7 @@ em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
 		cur[mr].rem = a->n;
 		em_cursor_next(&cur[mr]);
 		if (cur[mr].valid)
-			em_heap_push(heap, &hsize, mr, cur);
+			em_heap_push(heap, (size_t) hsize++, mr, cur);
 	}
 	while (ok && hsize > 0)
 	{
@@ -923,11 +893,11 @@ em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
 			sift_scube_merge(&acc, &cur[r].cube, NULL);
 			em_cursor_next(&cur[r]);
 			if (cur[r].valid)
-				em_heap_sift_down(heap, hsize, 0, cur);
+				em_heap_sift_down(heap, 0, (size_t) hsize, cur);
 			else if (--hsize > 0)
 			{
 				heap[0] = heap[hsize];
-				em_heap_sift_down(heap, hsize, 0, cur);
+				em_heap_sift_down(heap, 0, (size_t) hsize, cur);
 			}
 		}
 		ok = emit(arg, &best, &acc);

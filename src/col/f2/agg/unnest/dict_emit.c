@@ -324,7 +324,7 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 	if (dm == NULL || !dm->batch_active || elems == NULL || elems[0].type != SVEC_DICT32)
 		return false;
 	resolve_todo(u, dm, m);
-	sift_f2_unnest_gather_fact(u, fact, m);
+	sift_un_emit_gather_fact(&u->em, fact, m);
 	if (u->eused[0] && dm->need_elem0_sv)
 		gather_elem0_sv(u, dm, m);
 	for (int c = 1; c < u->nel; c++)
@@ -348,22 +348,15 @@ sift_f2_unnest_dict_emit_pairs(UnRun *u, const SiftVec *fact, const SiftVec *ele
 			if (!dm->drv[k].active)
 			{
 				if (u->spec->derive[k].kind == SVD_PG_EXPR)
-				{
-					const SiftVec *in[SIFT_AGG_MAX_COLS];
-
-					for (int c = 0; c < u->pg[k]->nin; c++)
-						in[c] = u->out[u->pgslot[k][c]];
-					sift_agg_pgexpr_derive(u->pg[k], in, bs, &u->pgout[k]);
-					u->out[u->ncols + u->nel + k] = &u->pgout[k].vec;
-				}
+					sift_un_emit_pg_pairs(&u->em, k);
 				else
-					sift_f2_unnest_arith_pairs(u, k, m);
+					sift_un_emit_arith_pairs(&u->em, k, m);
 			}
 	}
 	else if (u->spec->nderive > 0)
-		sift_f2_unnest_derive_pairs(u, m);
+		sift_un_emit_derive_pairs(&u->em, m);
 	if (u->row_slot >= 0)
-		sift_f2_unnest_row_numbers(u, m);
+		sift_un_emit_row_numbers(&u->em, m);
 	if (!dm->dim_active)
 	{
 		if (bs->n_active > 0)

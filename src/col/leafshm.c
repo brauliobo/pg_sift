@@ -25,7 +25,7 @@
 
 #include "core/cmp.h"
 #include "core/shm/budget.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/leafshm.h"
 
 /* a place for each index of a partitioned table of a few thousand partitions to keep its record, in buckets of LSHM_WAYS: a lookup scans the bucket of the index */

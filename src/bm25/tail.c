@@ -20,6 +20,7 @@
 #include "bm25/segment/segment.h"
 #include "bm25/wmemo.h"
 #include "bm25/wbuf.h"
+#include "core/cmp.h"
 #include "core/f1/store/store.h"
 
 #ifdef SIFT_TESTING
@@ -478,37 +479,13 @@ top_free(SiftPlan *p, TopTerm *t)
 }
 
 /* The kept terms are a binary heap with the worst at the root, so that a term that is not among the best is turned away by one comparison */
-static bool
-top_better(const TopTerm *a, const TopTerm *b)
+static inline bool
+top_worse(const void *unused, const TopTerm *a, const TopTerm *b)
 {
-	return top_beats(a->mb, a->ldf, a->term, a->len, b);
+	return top_beats(b->mb, b->ldf, b->term, b->len, a);
 }
 
-static void
-top_sift_up(TopTerm *t, int i)
-{
-	TopTerm		x = t[i];
-
-	for (; i > 0 && top_better(&t[(i - 1) / 2], &x); i = (i - 1) / 2)
-		t[i] = t[(i - 1) / 2];
-	t[i] = x;
-}
-
-static void
-top_sift_down(TopTerm *t, int n, int i)
-{
-	TopTerm		x = t[i];
-
-	for (int c; (c = 2 * i + 1) < n; i = c)
-	{
-		if (c + 1 < n && top_better(&t[c], &t[c + 1]))
-			c++;
-		if (!top_better(&x, &t[c]))
-			break;
-		t[i] = t[c];
-	}
-	t[i] = x;
-}
+SIFT_DEFINE_HEAP(top_heap, TopTerm, const void *, top_worse)
 
 /* A distinct term of the leaf with a posting in some segment: kept when its bound is among the largest, else left out (present[0, npresent): the segments that have it, ascending, info[s] its entry there) */
 static void
@@ -528,14 +505,14 @@ top_consider(SiftPlan *p, EvalLeaf *l, TopTerms *tt, const char *term, int len, 
 	if (tt->n < tt->e)
 	{
 		top_set(p, &tt->t[tt->n], term, len, mb, ldf, info, present, npresent);
-		top_sift_up(tt->t, tt->n++);
+		top_heap_sift_up(tt->t, (size_t) tt->n++, NULL);
 	}
 	else if (top_beats(mb, ldf, term, len, &tt->t[0]))
 	{
 		top_left_out(l, tt->t[0].info, NULL, 0, p->nsegs);
 		top_free(p, &tt->t[0]);
 		top_set(p, &tt->t[0], term, len, mb, ldf, info, present, npresent);
-		top_sift_down(tt->t, tt->n, 0);
+		top_heap_sift_down(tt->t, 0, (size_t) tt->n, NULL);
 	}
 	else
 		top_left_out(l, info, present, npresent, p->nsegs);

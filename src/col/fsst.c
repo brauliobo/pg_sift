@@ -9,6 +9,7 @@
 #include "core/host.h"
 
 #include "col/fsst.h"
+#include "core/cmp.h"
 #include "core/hash.h"
 #include "core/par/sbuf.h"
 
@@ -349,44 +350,28 @@ code_sample(const SiftFsst *t, const Sample *sm, Counts *cn)
 	return coded;
 }
 
-static void
-heap_down(Cand *h, uint32 m, uint32 i)
+static inline bool
+cand_worse(const void *unused, const Cand *a, const Cand *b)
 {
-	for (uint32 w = 2 * i + 1; w < m; i = w, w = 2 * i + 1)
-	{
-		Cand		tmp = h[i];
-
-		if (w + 1 < m && cand_by_gain(&h[w + 1], &h[w]) > 0)
-			w++;
-		if (cand_by_gain(&h[w], &h[i]) <= 0)
-			break;
-		h[i] = h[w];
-		h[w] = tmp;
-	}
+	return cand_by_gain(a, b) > 0;
 }
+
+SIFT_DEFINE_HEAP(cand_heap, Cand, const void *, cand_worse)
 
 /* c among the best m candidates of the heap h, when better than its worst; returns the size of the heap */
 static uint32
 keep_best(Cand *h, uint32 m, const Cand *c)
 {
-	uint32		i = m;
-
 	if (m == SIFT_FSST_MAX_SYMBOLS)
 	{
 		if (cand_by_gain(c, &h[0]) < 0)
 		{
 			h[0] = *c;
-			heap_down(h, m, 0);
+			cand_heap_sift_down(h, 0, (size_t) m, NULL);
 		}
 		return m;
 	}
-	for (h[i] = *c; i > 0 && cand_by_gain(&h[i], &h[(i - 1) / 2]) > 0; i = (i - 1) / 2)
-	{
-		Cand		tmp = h[i];
-
-		h[i] = h[(i - 1) / 2];
-		h[(i - 1) / 2] = tmp;
-	}
+	cand_heap_push(h, (size_t) m, *c, NULL);
 	return m + 1;
 }
 
@@ -405,12 +390,13 @@ next_table(SiftFsst *t, const Sample *sm, Counts *cn)
 	for (uint32 i = 0; i < cn->used; i++)
 		m = keep_best(cn->top, m, &cn->slots[cn->live[i]]);
 	t->nsym = m;
-	for (uint32 end = m; end > 1; heap_down(cn->top, end, 0))
+	for (uint32 end = m; end > 1;)
 	{
 		Cand		worst = cn->top[0];
 
 		cn->top[0] = cn->top[--end];
 		cn->top[end] = worst;
+		cand_heap_sift_down(cn->top, 0, (size_t) end, NULL);
 	}
 	for (uint32 i = 0; i < m; i++)
 	{

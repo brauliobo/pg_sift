@@ -5,6 +5,7 @@
 #define SIFT_BITMAP_INT_H
 
 #include "bm25/bitmap/kern.h"
+#include "core/cmp.h"
 
 static inline uint32_t ld32(const uint8_t *p) { uint32_t x; memcpy(&x, p, 4); return x; }
 static inline void st32(uint8_t *p, uint32_t x) { memcpy(p, &x, 4); }
@@ -39,16 +40,16 @@ static inline uint32_t blk_cnt(uint32_t n, uint32_t i) { return n - i < SIFT_LIS
 
 static inline int64_t or_cur_gid(const sift_cur *k) { return k->state == 1 ? (int64_t)k->g.gid : k->state == 0 ? -1 : INT64_MAX; }
 
+static inline bool or_before(const void *unused, sift_cur *const *a, sift_cur *const *b)
+{
+	return or_cur_gid(*a) < or_cur_gid(*b);
+}
+
+SIFT_DEFINE_HEAP(or_heap, sift_cur *, const void *, or_before)
+
 static inline void or_sift_down(sift_cur **kid, int n, int i)
 {
-	sift_cur *x = kid[i];
-	int64_t key = or_cur_gid(x);
-	for (int c; (c = 2 * i + 1) < n; i = c) {
-		if (c + 1 < n && or_cur_gid(kid[c + 1]) < or_cur_gid(kid[c])) c++;
-		if (or_cur_gid(kid[c]) >= key) break;
-		kid[i] = kid[c];
-	}
-	kid[i] = x;
+	or_heap_sift_down(kid, (size_t) i, (size_t) n, NULL);
 }
 
 /* The kids not exhausted as a heap in hp; returns how many */
@@ -57,7 +58,7 @@ static inline int or_heap_build(sift_cur **hp, sift_cur **kid, int k)
 	int n = 0;
 	for (int i = 0; i < k; i++)
 		if (kid[i]->state != 2) hp[n++] = kid[i];
-	for (int i = n / 2 - 1; i >= 0; i--) or_sift_down(hp, n, i);
+	or_heap_heapify(hp, (size_t) n, NULL);
 	return n;
 }
 

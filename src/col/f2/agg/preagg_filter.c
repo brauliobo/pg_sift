@@ -102,19 +102,11 @@ sift_agg_preagg_fcols_put(SiftPreaggFcols *f, const PartBind *pb, const SiftPrea
 	for (int c = 0; c < f->spec->nfcols; c++)
 	{
 		const int	d = pb->fcol_dim[c];
-		const SiftGranuleDict *dict = &pb->dict[d].d;
 
 		if ((grp->dim_null_mask >> d) & 1)
 			continue;
 		f->vec[c].valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-		if (f->vec[c].type == SVEC_STRVIEW)
-		{
-			const uint32 code = sift_granule_dict_code(grp->keys[d], dict);
-
-			((SiftStrView *) f->vec[c].data)[r] = sift_vstr_make(dict->bytes + dict->off[code], dict->off[code + 1] - dict->off[code]);
-		}
-		else
-			((int64 *) f->vec[c].data)[r] = grp->keys[d];
+		sift_agg_preagg_dict_str_vec(&f->vec[c], &pb->dict[d], grp->keys[d], (uint32) r);
 	}
 }
 

@@ -452,49 +452,13 @@ route_cur_close(RoutePartCur *c)
 		pfree(c->home_buf);
 }
 
-static void
-rheap_push(uint32 *heap, uint32 *hsize, uint32 idx, const RoutePartCur *curs)
+static inline bool
+rheap_before(const RoutePartCur *curs, const uint32 *a, const uint32 *b)
 {
-	uint32		p = (*hsize)++;
-
-	while (p > 0)
-	{
-		uint32		par = (p - 1) >> 1;
-
-		if (sift_ent_route_part_rec_cmp(&curs[heap[par]].cur, &curs[idx].cur) <= 0)
-			break;
-		heap[p] = heap[par];
-		p = par;
-	}
-	heap[p] = idx;
+	return sift_ent_route_part_rec_cmp(&curs[*a].cur, &curs[*b].cur) < 0;
 }
 
-static void
-rheap_sift_down(uint32 *heap, uint32 hsize, const RoutePartCur *curs)
-{
-	uint32		p = 0;
-
-	for (;;)
-	{
-		uint32		l = p * 2 + 1,
-					r = l + 1,
-					best = p;
-
-		if (l < hsize && sift_ent_route_part_rec_cmp(&curs[heap[l]].cur, &curs[heap[best]].cur) < 0)
-			best = l;
-		if (r < hsize && sift_ent_route_part_rec_cmp(&curs[heap[r]].cur, &curs[heap[best]].cur) < 0)
-			best = r;
-		if (best == p)
-			break;
-		{
-			uint32		tmp = heap[p];
-
-			heap[p] = heap[best];
-			heap[best] = tmp;
-		}
-		p = best;
-	}
-}
+SIFT_DEFINE_HEAP(rheap, uint32, const RoutePartCur *, rheap_before)
 
 static bool
 kway_next(RoutePartCur *curs, uint32 *heap, uint32 *hsize, SiftEntRoutePartRec *out)
@@ -510,11 +474,11 @@ kway_next(RoutePartCur *curs, uint32 *heap, uint32 *hsize, SiftEntRoutePartRec *
 
 		route_cur_next(&curs[s]);
 		if (curs[s].valid)
-			rheap_sift_down(heap, *hsize, curs);
+			rheap_sift_down(heap, 0, (size_t) *hsize, curs);
 		else if (--(*hsize) > 0)
 		{
 			heap[0] = heap[*hsize];
-			rheap_sift_down(heap, *hsize, curs);
+			rheap_sift_down(heap, 0, (size_t) *hsize, curs);
 		}
 	}
 	*out = best;
@@ -556,7 +520,7 @@ route_merge_parts(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsec
 	{
 		route_cur_init(&curs[i], &secs[i], i == 0 ? ret_sorted : NULL, i == 0 ? nretired : 0, max_part_gen);
 		if (curs[i].valid)
-			rheap_push(heap, &hsize, i, curs);
+			rheap_push(heap, (size_t) hsize++, i, curs);
 	}
 
 	while (kway_next(curs, heap, &hsize, &rec))
@@ -635,7 +599,7 @@ route_merge_parts(SiftScopeWrite *out, const SiftScopeSection *secs, uint32 nsec
 		{
 			route_cur_rewind(&curs[i]);
 			if (curs[i].valid)
-				rheap_push(heap, &hsize, i, curs);
+				rheap_push(heap, (size_t) hsize++, i, curs);
 		}
 		have_ent = false;
 		while (kway_next(curs, heap, &hsize, &rec))

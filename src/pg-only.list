@@ -290,8 +290,6 @@ col/dictshm/dictshm.c
 col/dictshm/dictshm.h
 col/dictshm/int.h
 col/dictshm/test.c
-col/dsmreg.c
-col/dsmreg.h
 col/f1/acct.c
 col/f1/am.c
 col/f1/am.h
@@ -1244,6 +1242,8 @@ core/shm/budget.h
 core/shm/budget_test.c
 core/shm/combiner.c
 core/shm/combiner.h
+core/shm/dsmreg.c
+core/shm/dsmreg.h
 core/shm/lease.c
 core/shm/lease.h
 core/shm/lease_int.h

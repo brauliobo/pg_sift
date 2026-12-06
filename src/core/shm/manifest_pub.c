@@ -11,7 +11,7 @@
 #include "miscadmin.h"
 #include "storage/ipc.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/shm/budget.h"

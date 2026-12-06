@@ -12,7 +12,7 @@
 #include "agg/stats.h"
 #include "col/am.h"
 #include "col/am/int.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "core/shm/budget.h"

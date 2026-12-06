@@ -17,7 +17,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"

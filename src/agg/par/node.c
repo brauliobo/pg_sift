@@ -8,6 +8,7 @@
 #include "postgres.h"
 
 #include "access/parallel.h"
+#include "optimizer/optimizer.h"
 #include "storage/dsm.h"
 #include "utils/guc.h"
 
@@ -167,14 +168,45 @@ sift_agg_src_par(const SiftAggScanSrc *src)
 	return sift_agg_par_ops(src->spec, src->ops);
 }
 
-static uint32
-count_distinct(const SiftAggSpec *spec)
+uint32
+sift_agg_par_count_distinct(const SiftAggSpec *spec)
 {
 	uint32		n = 0;
 
 	for (int j = 0; j < spec->naggs; j++)
 		n += sift_agg_kind_distinct(spec->agg[j].kind);
 	return n;
+}
+
+double
+sift_agg_par_participants(int nworkers)
+{
+	const double leader = parallel_leader_participation ? Max(1.0 - 0.3 * nworkers, 0.0) : 0.0;
+
+	return Max((double) nworkers + leader, 1.0);
+}
+
+void
+sift_agg_par_shape_fill(SiftAggParShape *sh, const SiftAggSpec *spec, SiftAggParStrategy strategy, int nworkers,
+						uint32 n_parts, Size part_ref_bytes, uint32 n_children, uint32 n_staged_dead,
+						double budget_bytes, Size lookup_bytes)
+{
+	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, nworkers);
+
+	*sh = (SiftAggParShape) {
+		.strategy = strategy,
+		.nworkers = nworkers,
+		.n_parts = n_parts,
+		.part_ref_bytes = part_ref_bytes,
+		.n_children = n_children,
+		.n_staged_dead = n_staged_dead,
+		.n_aggs = (uint32) spec->naggs,
+		.n_dist = sift_agg_par_count_distinct(spec),
+		.max_chunks = sift_agg_par_chunks(strategy, budget_bytes),
+		.radix_nparts = radix_nparts,
+		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),
+		.lookup_bytes = lookup_bytes,
+	};
 }
 
 /*
@@ -194,7 +226,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	for (uint32 i = 0; i < pn->plan.nrefs; i++)
 		rows += (double) sift_par_ref(pn->plan.refs, pn->plan.ref_bytes, i)->ngranules * sift_f2_granule_rows();
 	group_recs = nparticipants * groups * (1.0 - exp(-rows / nparticipants / groups));
-	if (count_distinct(spec) == 0)
+	if (sift_agg_par_count_distinct(spec) == 0)
 		bytes = group_recs * rec_size;
 	else if (!sift_agg_par_dist_lean(spec))
 		bytes = rows * (sizeof(SiftAggRecHdr) + 32);
@@ -287,12 +319,11 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 			.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.lookup_bytes = lookup_bytes};
 		return sift_agg_par_dsm_size(&pn->shape);
 	}
-	const uint32 radix_nparts = sift_agg_par_radix_parts((SiftAggParStrategy) spec->par_strategy, pcxt->nworkers);
+	const SiftAggParStrategy strategy = (SiftAggParStrategy) spec->par_strategy;
+	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, pcxt->nworkers);
 
-	pn->shape = (SiftAggParShape) {.strategy = (SiftAggParStrategy) spec->par_strategy,.nworkers = pcxt->nworkers,.n_parts = pn->plan.nrefs,.part_ref_bytes = pn->plan.ref_bytes,
-		.n_children = pn->nsources,.n_staged_dead = pn->plan.nstaged,.n_aggs = (uint32) spec->naggs,.n_dist = count_distinct(spec),
-		.max_chunks = sift_agg_par_chunks((SiftAggParStrategy) spec->par_strategy, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts)),.radix_nparts = radix_nparts,
-		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),.lookup_bytes = lookup_bytes};
+	sift_agg_par_shape_fill(&pn->shape, spec, strategy, pcxt->nworkers, pn->plan.nrefs, pn->plan.ref_bytes,
+							pn->nsources, pn->plan.nstaged, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts), lookup_bytes);
 	return sift_agg_par_dsm_size(&pn->shape);
 }
 

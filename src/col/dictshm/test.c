@@ -21,7 +21,7 @@
 #include "col/dictshm/int.h"
 #include "col/dictshm/dictshm.h"
 #include "col/dictshm/int.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/leafshm.h"
 #include "core/sql/sql.h"
 #include "portability/instr_time.h"

@@ -33,7 +33,7 @@
 #include "utils/varlena.h"
 
 #include "col/am.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/code_id.h"
 #include "core/shm/budget.h"
 #include "core/subxact.h"

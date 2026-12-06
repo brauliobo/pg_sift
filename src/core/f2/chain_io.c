@@ -5,8 +5,10 @@
 
 #include "miscadmin.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/f2/chain_io.h"
+#include "core/f2/walk.h"
+#include "core/page_io.h"
 
 void
 sift_f2_newlog_run(Relation rel, SiftNewLogBody body, void *arg)
@@ -85,4 +87,25 @@ sift_f2_chain_write(Relation rel, const SiftChainSpec *s)
 	head = blks[0];
 	pfree(blks);
 	return head;
+}
+
+void
+sift_f2_chain_read(Relation rel, BlockNumber head, const SiftChainReadSpec *s)
+{
+	PGAlignedBlock img;
+	SiftWalk	w = SIFT_WALK_INIT(rel, s->what);
+
+	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
+	{
+		Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+
+		memcpy(img.data, BufferGetPage(buf), BLCKSZ);
+		UnlockReleaseBuffer(buf);
+		sift_page_expect(rel, img.data, blk, s->type, s->gen, s->part_id);
+		if ((s->magic != 0 && *(const uint32 *) SiftPageGetData(img.data) != s->magic) || !sift_page_sum_ok(img.data))
+			SIFT_CORRUPT(rel, "Block %u: the magic or the checksum of %s is wrong.", blk, s->what);
+		if (s->pages != NULL)
+			(*s->pages)++;
+		blk = s->on_page(rel, blk, img.data, s->arg);
+	}
 }

@@ -10,8 +10,7 @@
 
 #if defined(SIFT_HAVE_NEON)
 
-#define THREE(a, b)		((a) < (b) ? -1 : (a) > (b))
-#define FOR_OPS(CASE)	CASE(SCMP_EQ) CASE(SCMP_NE) CASE(SCMP_LT) CASE(SCMP_LE) CASE(SCMP_GT) CASE(SCMP_GE)
+#define THREE		AK_THREE
 
 /*
  * The words of n bits: the words of 64 rows by WORD(base), the rest of the rows by ROW(j) (the bit of row j); the rows of a word that is
@@ -183,29 +182,12 @@ cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op
 	PRED_WORDS(out, n, WORD2(64, nm2_f64, a, b, base), ak_op_holds(op, sift_f8_cmp(a[j], b[j])));
 }
 
-#define DEF_CMP(name, ARGS, CALLARGS) \
-void \
-ak_##name##_neon ARGS \
-{ \
-	switch (op) \
-	{ \
-		case SCMP_EQ: name##_k(CALLARGS(SCMP_EQ)); return; \
-		case SCMP_NE: name##_k(CALLARGS(SCMP_NE)); return; \
-		case SCMP_LT: name##_k(CALLARGS(SCMP_LT)); return; \
-		case SCMP_LE: name##_k(CALLARGS(SCMP_LE)); return; \
-		case SCMP_GT: name##_k(CALLARGS(SCMP_GT)); return; \
-		case SCMP_GE: name##_k(CALLARGS(SCMP_GE)); return; \
-	} \
-}
-
-#define ARGS_CONST(o)	out, v, n, o, c
-#define ARGS_PAIR(o)	out, a, b, n, o
-DEF_CMP(cmp_i32, (uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c), ARGS_CONST)
-DEF_CMP(cmp_i64, (uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c), ARGS_CONST)
-DEF_CMP(cmp_f64, (uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c), ARGS_CONST)
-DEF_CMP(cmp2_i32, (uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op), ARGS_PAIR)
-DEF_CMP(cmp2_i64, (uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op), ARGS_PAIR)
-DEF_CMP(cmp2_f64, (uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op), ARGS_PAIR)
+AK_DEF_CMP(, cmp_i32, neon, (uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c), AK_CMP_ARGS)
+AK_DEF_CMP(, cmp_i64, neon, (uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c), AK_CMP_ARGS)
+AK_DEF_CMP(, cmp_f64, neon, (uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c), AK_CMP_ARGS)
+AK_DEF_CMP(, cmp2_i32, neon, (uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op), AK_CMP2_ARGS)
+AK_DEF_CMP(, cmp2_i64, neon, (uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op), AK_CMP2_ARGS)
+AK_DEF_CMP(, cmp2_f64, neon, (uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op), AK_CMP2_ARGS)
 
 /* ---- int128: a value a register, its lanes (low, high); the order of a pair is that of its high half (signed), then its low half (unsigned) ---- */
 
@@ -352,16 +334,7 @@ ak_stream_run_ne_i64_neon(uint64 *out, const int64 *v, const uint64 *valid, uint
 			word |= (uint64) (v[j] != v[j - 1]) << (j & 63);
 		out[w] = word;
 	}
-	if (valid)
-		for (int w = 0; w < nw; w++)
-		{
-			const uint64 vw = valid[w],
-						prev = (vw << 1) | (w ? valid[w - 1] >> 63 : 0);
-
-			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
-		}
-	if (nw)
-		out[0] |= 1;
+	ak_stream_run_finish(out, valid, n);
 }
 
 #endif							/* SIFT_HAVE_NEON */

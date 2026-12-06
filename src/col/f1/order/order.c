@@ -669,38 +669,14 @@ sort_fill(MergeSrc *m)
 
 /* Does the next row of input a come before that of b? Equal rows (one row of two inputs) go in the order of the inputs */
 static inline bool
-in_before(const MergeSrc *m, const MergeIn *a, const MergeIn *b)
+in_before(const MergeSrc *m, MergeIn *const *a, MergeIn *const *b)
 {
-	int			c = ref_cmp(&a->ord[a->pos], &b->ord[b->pos], (void *) m->ctx);
+	int			c = ref_cmp(&(*a)->ord[(*a)->pos], &(*b)->ord[(*b)->pos], (void *) m->ctx);
 
-	return c < 0 || (c == 0 && a < b);
+	return c < 0 || (c == 0 && *a < *b);
 }
 
-static void
-heap_down(MergeSrc *m, int i)
-{
-	MergeIn    *x = m->heap[i];
-
-	for (int c; (c = 2 * i + 1) < m->nheap; i = c)
-	{
-		if (c + 1 < m->nheap && in_before(m, m->heap[c + 1], m->heap[c]))
-			c++;
-		if (!in_before(m, m->heap[c], x))
-			break;
-		m->heap[i] = m->heap[c];
-	}
-	m->heap[i] = x;
-}
-
-static void
-heap_push(MergeSrc *m, MergeIn *in)
-{
-	int			i = m->nheap++;
-
-	for (int p; i > 0 && in_before(m, in, m->heap[p = (i - 1) / 2]); i = p)
-		m->heap[i] = m->heap[p];
-	m->heap[i] = in;
-}
+SIFT_DEFINE_HEAP(in_heap, MergeIn *, const MergeSrc *, in_before)
 
 static int
 wait_order(const MergeIn *a, const MergeIn *b)
@@ -777,7 +753,7 @@ wake_inputs(MergeSrc *m)
 			wait_down(m, 0);
 		load_chunk(m, in);
 		if (!in->done)
-			heap_push(m, in);
+			in_heap_push(m->heap, (size_t) m->nheap++, in, m);
 	}
 }
 
@@ -818,8 +794,7 @@ merge_next(void *state, RowRef *r)
 			if (!in->done)
 				m->heap[m->nheap++] = in;
 		}
-		for (int i = m->nheap / 2 - 1; i >= 0; i--)
-			heap_down(m, i);
+		in_heap_heapify(m->heap, (size_t) m->nheap, m);
 	}
 	for (;;)
 	{
@@ -836,7 +811,7 @@ merge_next(void *state, RowRef *r)
 		best->done = true;
 		m->heap[0] = m->heap[--m->nheap];
 		if (m->nheap > 0)
-			heap_down(m, 0);
+			in_heap_sift_down(m->heap, 0, (size_t) m->nheap, m);
 	}
 	*r = best->ord[best->pos++];
 	m->chunk[r->chunk].pins++;
@@ -845,7 +820,7 @@ merge_next(void *state, RowRef *r)
 	if (best->done)
 		m->heap[0] = m->heap[--m->nheap];
 	if (m->nheap > 0)
-		heap_down(m, 0);
+		in_heap_sift_down(m->heap, 0, (size_t) m->nheap, m);
 	return true;
 }
 

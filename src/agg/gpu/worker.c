@@ -24,7 +24,7 @@
 #include "agg/gpu/slot.h"
 #include "agg/gpu/scan.h"
 #include "agg/vk/layout.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/memtrack.h"
 
 #ifndef SIFT_VULKAN

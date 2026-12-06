@@ -32,32 +32,46 @@ check_count(Relation rel, uint32 n, size_t esize, const char *what)
 }
 
 /* The entries of a chain of nentries in all (refs when proj_id is 0, else the links of that projection), appended to blocks */
+typedef struct ProjChainArg
+{
+	char	   *out;
+	uint32		n;
+	uint32		nentries;
+	uint64		gen;
+	uint16		flags;
+	size_t		esize;
+	size_t		cap;
+	BlkVec	   *blocks;
+} ProjChainArg;
+
+static BlockNumber
+proj_chain_page(Relation rel, BlockNumber blk, Page p, void *arg)
+{
+	ProjChainArg *a = arg;
+	SiftProjDirPageData *d = PDIRP(p);
+
+	check_chain_header(rel, blk, d, a->gen, a->flags, a->cap, a->nentries - a->n);
+	memcpy(a->out + a->n * a->esize, d->entries, d->nentries * a->esize);
+	a->n += d->nentries;
+	if (a->blocks != NULL)
+		sift_mf_blk_add(a->blocks, blk);
+	return d->next_blk;
+}
+
 static char *
 read_chain(Relation rel, BlockNumber head, uint32 nentries, uint64 gen, uint32 proj_id, size_t esize, size_t cap, BlkVec *blocks, int *pages)
 {
-	char	   *out;
-	uint32		n = 0;
-	uint16		flags = proj_id == 0 ? 0 : SIFT_PROJDIR_FLAG_LINKS;
-	SiftWalk	w = SIFT_WALK_INIT(rel, "the projection directory chain");
+	ProjChainArg a = {.nentries = nentries,.gen = gen,.flags = proj_id == 0 ? 0 : SIFT_PROJDIR_FLAG_LINKS,.esize = esize,.cap = cap,.blocks = blocks};
 
 	check_count(rel, nentries, esize, "projection directory entries");
-	out = palloc(Max(nentries, 1) * esize);
-	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
-	{
-		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PROJDIR, SIFT_PROJDIR_MAGIC, gen, proj_id, pages);
-		SiftProjDirPageData *d = PDIRP(p);
-
-		check_chain_header(rel, blk, d, gen, flags, cap, nentries - n);
-		memcpy(out + n * esize, d->entries, d->nentries * esize);
-		n += d->nentries;
-		if (blocks != NULL)
-			sift_mf_blk_add(blocks, blk);
-		blk = d->next_blk;
-		pfree(p);
-	}
-	if (n != nentries)
-		SIFT_CORRUPT(rel, "The projection directory chain holds %u entries, the anchor says %u.", n, nentries);
-	return out;
+	a.out = palloc(Max(nentries, 1) * esize);
+	sift_f2_chain_read(rel, head, &(SiftChainReadSpec) {
+		.what = "the projection directory chain",.type = SIFT_PT_PROJDIR,.magic = SIFT_PROJDIR_MAGIC,
+		.gen = gen,.part_id = proj_id,.pages = pages,.on_page = proj_chain_page,.arg = &a
+	});
+	if (a.n != nentries)
+		SIFT_CORRUPT(rel, "The projection directory chain holds %u entries, the anchor says %u.", a.n, nentries);
+	return a.out;
 }
 
 static SiftManifestProjRef *
@@ -126,42 +140,53 @@ sift_mf_decode_parts(Relation rel, Page page, SiftPartDesc *out)
 /* The leaf of a projection's own directory, and the part list it names: the blocks they occupy go to blocks */
 static int part_cmp(const void *a, const void *b);
 
+typedef struct ProjPartArg
+{
+	const SiftManifestProjRef *ref;
+	SiftPartDesc *out;
+	uint32		n;
+	BlkVec	   *blocks;
+} ProjPartArg;
+
+static BlockNumber
+proj_part_page(Relation rel, BlockNumber blk, Page p, void *arg)
+{
+	ProjPartArg *a = arg;
+	SiftPartListPageData *l = PLIST(p);
+
+	if (l->part_id != 1 || (l->flags & ~SIFT_PARTLIST_FLAG_GRANULES) != 0 || l->manifest_gen != a->ref->manifest_gen || l->nparts == 0 || l->nparts > a->ref->nparts - a->n)
+		SIFT_CORRUPT(rel, "Block %u: the part list of projection \"%s\" holds %u parts, the directory says %u in all.", blk, a->ref->name, l->nparts, a->ref->nparts);
+	sift_mf_decode_parts(rel, p, a->out + a->n);
+	a->n += l->nparts;
+	if (a->blocks != NULL)
+		sift_mf_blk_add(a->blocks, blk);
+	return l->next_blk;
+}
+
 static SiftPartDesc *
 read_part_list(Relation rel, const SiftManifestProjRef *ref, BlkVec *blocks, int *pages)
 {
 	Page		leaf = sift_mf_read_page(rel, ref->partdir_root_blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, ref->manifest_gen, 0, pages);
 	const SiftPartitionEntry *e = (const SiftPartitionEntry *) (SiftPageGetData(leaf) + sizeof(SiftPartDirPageData));
-	SiftPartDesc *out;
-	uint32		n = 0;
-	SiftWalk	w = SIFT_WALK_INIT(rel, "the part list of a projection");
+	ProjPartArg a = {.ref = ref,.blocks = blocks};
 
 	check_count(rel, ref->nparts, sizeof(SiftPartDesc), "parts of a projection");
-	out = palloc(Max(ref->nparts, 1) * sizeof(SiftPartDesc));
+	a.out = palloc(Max(ref->nparts, 1) * sizeof(SiftPartDesc));
 	if (ref->partdir_level != 0 || PNODE(leaf)->level != 0 || PNODE(leaf)->nentries != 1 || e->part_id != 1 || e->nparts != ref->nparts || e->manifest_gen != ref->manifest_gen)
 		SIFT_CORRUPT(rel, "Block %u: the directory of projection \"%s\" is damaged.", ref->partdir_root_blk, ref->name);
 	if (blocks != NULL)
 		sift_mf_blk_add(blocks, ref->partdir_root_blk);
-	for (BlockNumber blk = e->manifest_blk; sift_walk_on(&w, blk);)
-	{
-		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, ref->manifest_gen, 1, pages);
-		SiftPartListPageData *l = PLIST(p);
-
-		if (l->part_id != 1 || (l->flags & ~SIFT_PARTLIST_FLAG_GRANULES) != 0 || l->manifest_gen != ref->manifest_gen || l->nparts == 0 || l->nparts > ref->nparts - n)
-			SIFT_CORRUPT(rel, "Block %u: the part list of projection \"%s\" holds %u parts, the directory says %u in all.", blk, ref->name, l->nparts, ref->nparts);
-		sift_mf_decode_parts(rel, p, out + n);
-		n += l->nparts;
-		if (blocks != NULL)
-			sift_mf_blk_add(blocks, blk);
-		blk = l->next_blk;
-		pfree(p);
-	}
+	sift_f2_chain_read(rel, e->manifest_blk, &(SiftChainReadSpec) {
+		.what = "the part list of a projection",.type = SIFT_PT_PARTLIST,.magic = SIFT_PARTLIST_MAGIC,
+		.gen = ref->manifest_gen,.part_id = 1,.pages = pages,.on_page = proj_part_page,.arg = &a
+	});
 	pfree(leaf);
-	if (n != ref->nparts)
-		SIFT_CORRUPT(rel, "The part list of projection \"%s\" holds %u parts, the directory says %u.", ref->name, n, ref->nparts);
-	for (uint32 i = 1; i < n; i++)
-		if (out[i - 1].part_gen >= out[i].part_gen)
-			SIFT_CORRUPT(rel, "The part list of projection \"%s\" is not in ascending generation at part %llu.", ref->name, (unsigned long long) out[i].part_gen);
-	return out;
+	if (a.n != ref->nparts)
+		SIFT_CORRUPT(rel, "The part list of projection \"%s\" holds %u parts, the directory says %u.", ref->name, a.n, ref->nparts);
+	for (uint32 i = 1; i < a.n; i++)
+		if (a.out[i - 1].part_gen >= a.out[i].part_gen)
+			SIFT_CORRUPT(rel, "The part list of projection \"%s\" is not in ascending generation at part %llu.", ref->name, (unsigned long long) a.out[i].part_gen);
+	return a.out;
 }
 
 static SiftProjLink *

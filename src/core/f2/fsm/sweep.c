@@ -19,7 +19,7 @@
 #include "utils/timestamp.h"
 #include "utils/hsearch.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "col/f2/f2.h"
 #include "col/f2/drop/parts.h"

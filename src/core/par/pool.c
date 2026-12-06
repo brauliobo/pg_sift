@@ -21,7 +21,7 @@
 #include "storage/ipc.h"
 
 #include "col/compress.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/par/pool.h"
 #include "core/sift.h"
 

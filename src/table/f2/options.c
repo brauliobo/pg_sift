@@ -19,6 +19,7 @@
 #include "col/f2/preagg/v2.h"
 #include "col/f2/store/schema.h"
 #include "col/pg.h"
+#include "core/cmp.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
 
@@ -51,15 +52,6 @@ static const OptKind documented_kinds[] = {
 StaticAssertDecl(lengthof(sift_tbl_f2_option_names) == SIFT_TBL_F2_OPTIONS, "eleven documented sift_table options");
 StaticAssertDecl(lengthof(sift_tbl_f2_hidden_option_names) == SIFT_TBL_F2_HIDDEN_OPTIONS, "thirteen hidden Format 1 options");
 StaticAssertDecl(lengthof(hidden_kinds) == SIFT_TBL_F2_HIDDEN_OPTIONS && lengthof(documented_kinds) == SIFT_TBL_F2_OPTIONS, "a kind for every option");
-
-static int
-find_name(const char *const *names, int n, const char *name)
-{
-	for (int i = 0; i < n; i++)
-		if (strcmp(names[i], name) == 0)
-			return i;
-	return -1;
-}
 
 /* An integer, with a unit of memory when unit is one (as a setting of the server takes it: "2MB", "2048") */
 static bool
@@ -94,8 +86,8 @@ value_ok(OptKind kind, const char *value)
 static bool
 sift_tbl_f2_option_check(const char *name, const char *value, const char **why)
 {
-	int			i = find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name);
-	int			h = find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name);
+	int			i = sift_find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name);
+	int			h = sift_find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name);
 
 	if (i < 0 && h < 0)
 	{
@@ -120,11 +112,7 @@ sift_tbl_f2_option_check(const char *name, const char *value, const char **why)
 Datum
 sift_tbl_f2_option_names_array(void)
 {
-	Datum		names[SIFT_TBL_F2_OPTIONS];
-
-	for (int i = 0; i < SIFT_TBL_F2_OPTIONS; i++)
-		names[i] = CStringGetTextDatum(sift_tbl_f2_option_names[i]);
-	return PointerGetDatum(construct_array_builtin(names, SIFT_TBL_F2_OPTIONS, TEXTOID));
+	return sift_tbl_option_names_array(sift_tbl_f2_option_names, SIFT_TBL_F2_OPTIONS);
 }
 
 /* What a table that sets nothing has: the two options that a setting of the cluster stands for follow it, the others are empty (the analytics options) or ignored (those of Format 1); a table of Format 1 follows no setting */
@@ -148,8 +136,8 @@ sift_tbl_f2_option_default(const char *name, const char **setting)
 bool
 sift_tbl_f2_option_known(const char *name)
 {
-	return find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name) >= 0 ||
-		find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name) >= 0;
+	return sift_find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name) >= 0 ||
+		sift_find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name) >= 0;
 }
 
 /* The cubes of preagg name columns of the table */
@@ -179,7 +167,7 @@ sift_tbl_f2_option_check_set(Relation rel, const char *name, const char *value, 
 		return false;
 	if (strcmp(name, "paths") == 0)
 		paths_check_set(rel, value);
-	if (find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name) >= 0 && !IsBinaryUpgrade)
+	if (sift_find_name(sift_tbl_f2_hidden_option_names, lengthof(sift_tbl_f2_hidden_option_names), name) >= 0 && !IsBinaryUpgrade)
 		ereport(NOTICE, (errmsg("option \"%s\" of sift_table \"%s\" is an option of Format 1 that Format 2.0 ignores", name, RelationGetRelationName(rel)),
 						 errhint("It is kept so that scripts written for pg_sift 5.1 run; take it out of them.")));
 	return true;
@@ -191,54 +179,38 @@ typedef struct OptionLoad
 	MemoryContext cx;
 } OptionLoad;
 
+static const Size str_opt_off[SIFT_TBL_F2_OPTIONS] = {
+	[0] = offsetof(SiftF2StoreOpts, compression),
+	[1] = offsetof(SiftF2StoreOpts, key_order),
+	[2] = offsetof(SiftF2StoreOpts, paths),
+	[5] = offsetof(SiftF2StoreOpts, scope),
+	[6] = offsetof(SiftF2StoreOpts, connect),
+	[7] = offsetof(SiftF2StoreOpts, preagg),
+	[8] = offsetof(SiftF2StoreOpts, sketches),
+	[9] = offsetof(SiftF2StoreOpts, time_slice),
+	[10] = offsetof(SiftF2StoreOpts, skip_index),
+};
+
 static void
 store_value(const char *name, const char *value, void *arg)
 {
 	OptionLoad *load = arg;
 	SiftF2StoreOpts *o = load->opts;
 	MemoryContext cx = load->cx;
-	int			i = find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name);
+	int			i = sift_find_name(sift_tbl_f2_option_names, lengthof(sift_tbl_f2_option_names), name);
 	bool		b;
 
-	switch (i)
+	if (i < 0)
+		return;
+	if (i == 3)
+		(void) parse_int(value, &o->dead_rewrite_pct, 0, NULL);
+	else if (i == 4)
 	{
-		case 0:
-			o->compression = MemoryContextStrdup(cx, value);
-			break;
-		case 1:
-			o->key_order = MemoryContextStrdup(cx, value);
-			break;
-		case 2:
-			o->paths = MemoryContextStrdup(cx, value);
-			break;
-		case 3:
-			(void) parse_int(value, &o->dead_rewrite_pct, 0, NULL);
-			break;
-		case 4:
-			if (parse_bool(value, &b))
-				o->auto_maint = b;
-			break;
-		case 5:
-			o->scope = MemoryContextStrdup(cx, value);
-			break;
-		case 6:
-			o->connect = MemoryContextStrdup(cx, value);
-			break;
-		case 7:
-			o->preagg = MemoryContextStrdup(cx, value);
-			break;
-		case 8:
-			o->sketches = MemoryContextStrdup(cx, value);
-			break;
-		case 9:
-			o->time_slice = MemoryContextStrdup(cx, value);
-			break;
-		case 10:
-			o->skip_index = MemoryContextStrdup(cx, value);
-			break;
-		default:
-			break;
+		if (parse_bool(value, &b))
+			o->auto_maint = b;
 	}
+	else
+		*(char **) ((char *) o + str_opt_off[i]) = MemoryContextStrdup(cx, value);
 }
 
 void

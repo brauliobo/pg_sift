@@ -10,25 +10,8 @@
 
 #if defined(__x86_64__)
 
-/* The words of n bits: BITS the bits of the W rows from row j, ROW the bit of the row j of the rows that do not fill a vector */
-#define PRED_BITS(out, n, W, BITS, ROW) \
-	do { \
-		const int nw_ = AK_NW(n); \
-		for (int w_ = 0; w_ < nw_; w_++) \
-		{ \
-			const int base_ = w_ * 64, end_ = Min(base_ + 64, (int) (n)); \
-			uint64 word_ = 0; \
-			int j = base_; \
-			for (; j + (W) <= end_; j += (W)) \
-				word_ |= (uint64) (BITS) << (j - base_); \
-			for (; j < end_; j++) \
-				word_ |= (uint64) (ROW) << (j - base_); \
-			(out)[w_] = word_; \
-		} \
-	} while (0)
-
-#define THREE(a, b)		((a) < (b) ? -1 : (a) > (b))
-#define FOR_OPS(CASE)	CASE(SCMP_EQ) CASE(SCMP_NE) CASE(SCMP_LT) CASE(SCMP_LE) CASE(SCMP_GT) CASE(SCMP_GE)
+#define PRED_BITS		AK_PRED_BITS
+#define THREE			AK_THREE
 
 K5 uint64
 bits_i32(SiftCmpOp op, __m512i x, __m512i y)
@@ -97,71 +80,12 @@ cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op
 			  ak_op_holds(op, sift_f8_cmp(a[j], b[j])));
 }
 
-X5 void
-ak_cmp_i32_avx512(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp_i32_k(out, v, n, o, c); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
-
-X5 void
-ak_cmp_i64_avx512(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp_i64_k(out, v, n, o, c); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
-
-X5 void
-ak_cmp_f64_avx512(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp_f64_k(out, v, n, o, c); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
-
-X5 void
-ak_cmp2_i32_avx512(uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp2_i32_k(out, a, b, n, o); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
-
-X5 void
-ak_cmp2_i64_avx512(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp2_i64_k(out, a, b, n, o); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
-
-X5 void
-ak_cmp2_f64_avx512(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp2_f64_k(out, a, b, n, o); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
+AK_DEF_CMP(X5, cmp_i32, avx512, (uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c), AK_CMP_ARGS)
+AK_DEF_CMP(X5, cmp_i64, avx512, (uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c), AK_CMP_ARGS)
+AK_DEF_CMP(X5, cmp_f64, avx512, (uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c), AK_CMP_ARGS)
+AK_DEF_CMP(X5, cmp2_i32, avx512, (uint64 *out, const int32 *a, const int32 *b, uint16 n, SiftCmpOp op), AK_CMP2_ARGS)
+AK_DEF_CMP(X5, cmp2_i64, avx512, (uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op), AK_CMP2_ARGS)
+AK_DEF_CMP(X5, cmp2_f64, avx512, (uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op), AK_CMP2_ARGS)
 
 /* ---- int128: four values a vector, the lanes (low, high, ...) ---- */
 
@@ -186,16 +110,7 @@ cmp_i128_k(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 	PRED_BITS(out, n, 4, bits_i128(op, LD(v + j), cv), ak_op_holds(op, sift_i128_cmp(v[j], c)));
 }
 
-X5 void
-ak_cmp_i128_avx512(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
-{
-	switch (op)
-	{
-#define CASE(o) case o: cmp_i128_k(out, v, n, o, c); return;
-		FOR_OPS(CASE)
-#undef CASE
-	}
-}
+AK_DEF_CMP(X5, cmp_i128, avx512, (uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c), AK_CMP_ARGS)
 
 /* ---- a lookup table, a set, a string ---- */
 
@@ -236,12 +151,7 @@ ak_in_set_i64_avx512(uint64 *out, const int64 *v, uint16 n, const int64 *set, ui
 K5 uint64
 bits_strview(const SiftStrView *v, __m512i t, bool tlong, const SiftStrView *target, uint32 vb)
 {
-	const uint32 e = _mm512_cmpeq_epi64_mask(LD(v), t);
-
-	if (!tlong)
-		return _pext_u32(e & (e >> 1), 0x55) & vb;
-	return ((e & 1) && (vb & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && (vb & 2) && ak_sv_eq(&v[1], target)) << 1) |
-		((uint64) ((e & 16) && (vb & 4) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && (vb & 8) && ak_sv_eq(&v[3], target)) << 3);
+	return ak_sv_mask4(_mm512_cmpeq_epi64_mask(LD(v), t), v, tlong, target, vb);
 }
 
 X5 void
@@ -271,19 +181,8 @@ bits_run(const int64 *v, int j)
 X5 void
 ak_stream_run_ne_i64_avx512(uint64 *out, const int64 *v, const uint64 *valid, uint16 n)
 {
-	const int	nw = AK_NW(n);
-
 	PRED_BITS(out, n, 8, bits_run(v, j), j == 0 || v[j] != v[j - 1]);
-	if (valid)
-		for (int w = 0; w < nw; w++)
-		{
-			const uint64 vw = valid[w],
-						prev = (vw << 1) | (w ? valid[w - 1] >> 63 : 0);
-
-			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
-		}
-	if (nw)
-		out[0] |= 1;
+	ak_stream_run_finish(out, valid, n);
 }
 
 #endif							/* __x86_64__ */

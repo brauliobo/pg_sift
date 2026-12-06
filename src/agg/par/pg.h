@@ -52,6 +52,11 @@ extern uint64 sift_agg_par_node_list_units(SiftAggParNode *pn);
 extern Size sift_agg_par_node_estimate_planned(SiftAggParNode *pn, ParallelContext *pcxt);
 extern const SiftStoreParOps *sift_agg_par_ops(const SiftAggSpec *spec, const SiftStoreOps *ops);
 extern const SiftStoreParOps *sift_agg_src_par(const SiftAggScanSrc *src);
+extern uint32 sift_agg_par_count_distinct(const SiftAggSpec *spec);
+extern double sift_agg_par_participants(int nworkers);
+extern void sift_agg_par_shape_fill(SiftAggParShape *sh, const SiftAggSpec *spec, SiftAggParStrategy strategy, int nworkers,
+									uint32 n_parts, Size part_ref_bytes, uint32 n_children, uint32 n_staged_dead,
+									double budget_bytes, Size lookup_bytes);
 
 extern void sift_agg_par_engine_make(SiftAggParEngine *eng, const SiftAggSpec *spec, MemoryContext cx, MemoryContext tuple_cx, TupleDesc desc, SiftAggParDsmHdr *hdr, const SiftAggScanSrc *sources,
 									struct SiftAggStarRun *star, Snapshot snap);

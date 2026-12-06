@@ -10,7 +10,7 @@
 
 #include <sys/mman.h>
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 
 #include "host.h"
 

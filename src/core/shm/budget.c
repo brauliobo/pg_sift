@@ -10,8 +10,8 @@
 #include "storage/ipc.h"
 #include "utils/guc.h"
 
-#include "col/dsmreg.h"
 #include "core/dispatch.h"
+#include "core/shm/dsmreg.h"
 #include "core/shm/budget.h"
 
 #define LEDGER_NAME		"sift_shm_ledger"

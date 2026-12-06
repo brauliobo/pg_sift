@@ -7,6 +7,8 @@
 
 #include "postgres.h"
 
+#include "agg/acc.h"
+#include "agg/expr/pg.h"
 #include "agg/gather.h"
 #include "agg/pipe.h"
 #include "agg/unnest/unnest.h"
@@ -58,5 +60,57 @@ extern bool sift_un_fn_late(const SiftAggExt *x);
  * computes those with the cast); off[j], expression j of the joined rows reads one, and is NULL for the pair. The caller gives the reach that decides the error
  */
 extern SiftAggPipeGate sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const SiftUnDeriveIns *di, bool *on, bool *off);
+
+/* Arithmetic over pair slots (SVD_ARITH): the pair slots read, and whether each is a float8 */
+typedef struct SiftUnArith
+{
+	int			nin;
+	int			in[SIFT_AGG_MAX_CASE + 1];
+	bool		f64[SIFT_AGG_MAX_CASE + 1];
+} SiftUnArith;
+
+typedef struct SiftAggLateProbe SiftAggLateProbe;
+
+/* Shared emitter descriptor for Format 1 and Format 2 unnest scans */
+typedef struct SiftUnEmit
+{
+	const SiftAggSpec *spec;
+	const SiftAggExt *x;
+	SiftAggPipe *pipe;
+	SiftBatchSel *obs;
+	int			ncols;
+	int			nel;
+	int			row_slot;
+	int			ntests;
+	const bool *eused;
+	const bool *flag_used;
+	const SiftVec *flagv;
+	bool	   *nan_refused;
+	const SiftUnArith *arith;
+	SiftAggPgExpr *const *pg;
+	const int (*pgslot)[SIFT_AGG_MAX_COLS];
+	SiftVxOut  *pgout;
+	SiftVec   **out;
+	uint64	  **out_valid;
+	uint64	  **out_nan;
+	void	  **out_data;
+	SiftVec	   *outv;
+	uint32	   *pidx;
+	uint32	   *eidx;
+	SiftAggLateProbe *probe;
+	ExprContext *econtext;
+} SiftUnEmit;
+
+extern void sift_un_emit_arith_pairs(const SiftUnEmit *em, int k, uint32 m);
+extern void sift_un_emit_pg_pairs(const SiftUnEmit *em, int k);
+extern void sift_un_emit_row_numbers(const SiftUnEmit *em, uint32 m);
+extern void sift_un_emit_derive_pairs(const SiftUnEmit *em, uint32 m);
+extern SiftUnDeriveIns sift_un_emit_derive_ins(const SiftUnEmit *em);
+extern void sift_un_emit_gather_fact(const SiftUnEmit *em, const SiftVec *fact, uint32 m);
+extern void sift_un_emit_pairs(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *elems, uint32 m);
+extern void sift_un_emit_cells(const SiftUnEmit *em, const SiftVec *ev, const uint64 *keep, const AggAcc *acc, uint32 m);
+extern void sift_un_emit_dist_cells(const SiftUnEmit *em, int agg, const SiftVec *ev, const uint64 *keep, SiftVec *dist_arg, uint32 m);
+extern void sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at);
+extern uint32 sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
 
 #endif							/* SIFT_AGG_UNNEST_PAIRS_H */

@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "bm25/parallel.h"
+#include "core/cmp.h"
 
 /* Superblocks or units per claim: small enough that every participant gets several, at most this */
 #define MORSEL_MAX		16
@@ -471,22 +472,13 @@ par_src_refill(SiftPar *par, ParMergeSrc *src, SiftParNextFn self_next, void *se
 	}
 }
 
-static void
-par_heap_down(int *h, int nh, int i, const ParMergeSrc *src)
+static inline bool
+par_before(const ParMergeSrc *src, const int *a, const int *b)
 {
-	int			x = h[i];
-
-	for (int c; (c = 2 * i + 1) < nh; i = c)
-	{
-		if (c + 1 < nh && sift_par_hit_cmp(&src[h[c + 1]].buf[src[h[c + 1]].pos],
-										   &src[h[c]].buf[src[h[c]].pos]) < 0)
-			c++;
-		if (sift_par_hit_cmp(&src[h[c]].buf[src[h[c]].pos], &src[x].buf[src[x].pos]) >= 0)
-			break;
-		h[i] = h[c];
-	}
-	h[i] = x;
+	return sift_par_hit_cmp(&src[*a].buf[src[*a].pos], &src[*b].buf[src[*b].pos]) < 0;
 }
+
+SIFT_DEFINE_HEAP(par_heap, int, const ParMergeSrc *, par_before)
 
 void
 sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
@@ -515,8 +507,7 @@ sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
 		if (par_src_refill(par, &src[i], self_next, self_arg, self_buf))
 			heap[nh++] = i;
 	}
-	for (int i = nh / 2 - 1; i >= 0; i--)
-		par_heap_down(heap, nh, i, src);
+	par_heap_heapify(heap, (size_t) nh, src);
 	while (nh > 0)
 	{
 		int			top = heap[0];
@@ -527,7 +518,7 @@ sift_par_merge_stream(SiftPar *par, SiftParNextFn self_next, void *self_arg,
 		if (!par_src_refill(par, &src[top], self_next, self_arg, self_buf))
 			heap[0] = heap[--nh];
 		if (nh > 0)
-			par_heap_down(heap, nh, 0, src);
+			par_heap_sift_down(heap, 0, (size_t) nh, src);
 	}
 	SpinLockAcquire(&sh->mutex);
 	sh->stream_done = true;

@@ -90,7 +90,7 @@ raw_mwm	col/f1/conn/fill.c	1
 raw_mwm	col/f1/scope/fill.c	1
 toplevel	col/am/ioss.c	2
 toplevel	col/am/rel.c	1
-toplevel	col/dsmreg.c	2
+toplevel	core/shm/dsmreg.c	2
 toplevel	col/keystore/rel.c	1
 toplevel	col/names.c	1
 toplevel	col/types.c	1

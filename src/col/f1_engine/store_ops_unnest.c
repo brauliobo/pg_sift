@@ -215,7 +215,7 @@ setup_pipe(UnRun *u, SiftAggGroup *g, const SiftAggStarRun *star)
 	for (int k = 0; k < spec->nderive; k++)
 	{
 		const SiftAggDerive *d = &spec->derive[k];
-		UnArith    *ar = &u->arith[k];
+		SiftUnArith *ar = &u->arith[k];
 
 		if (d->kind == SVD_PG_EXPR)
 		{
@@ -237,6 +237,17 @@ setup_pipe(UnRun *u, SiftAggGroup *g, const SiftAggStarRun *star)
 		u->out_valid[s] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		u->out[s] = &u->outv[s];
 	}
+	for (int i = 0; i < u->ncols; i++)
+		u->out_nan[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+	u->em = (SiftUnEmit) {
+		.spec = spec,.x = u->x,.pipe = u->pipe,.obs = &u->obs,.ncols = u->ncols,.nel = u->nel,
+		.row_slot = u->row_slot,.ntests = u->ntests,.eused = u->eused,.flag_used = u->flag_used,.flagv = u->flagv,
+		.nan_refused = palloc(Max(u->ncols, 1) * sizeof(bool)),.arith = u->arith,.pg = u->pg,.pgslot = u->pgslot,
+		.pgout = u->pgout,.out = u->out,.out_valid = u->out_valid,.out_nan = u->out_nan,.out_data = u->out_data,
+		.outv = u->outv,.pidx = u->pidx,.eidx = u->eidx,.probe = u->probe,.econtext = u->econtext
+	};
+	for (int i = 0; i < u->ncols; i++)
+		u->em.nan_refused[i] = u->cols[i].nan_refused;
 }
 
 /* the month of a date the way PostgreSQL finds it: date_trunc('month', date)::date, asked in the batch context and kept in the slot of the date (a zeroed slot holds day 0, which

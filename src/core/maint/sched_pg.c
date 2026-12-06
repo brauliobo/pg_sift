@@ -22,7 +22,7 @@
 #include "utils/guc.h"
 #include "utils/wait_event.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
 #include "core/maint/pace.h"

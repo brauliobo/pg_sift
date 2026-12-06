@@ -718,21 +718,13 @@ load_memory(ColUnit *cu, const ColMem *m)
  * The cursors with a unit left, in the order of the superblock of their next one (and the cursor on a tie): the units of the segments of a key-cut table are numbered from 0, so
  * the segments take turns, and a pass over every cursor for each unit costs more than the unit's own bookkeeping.
  */
-static void
-heap_down(uint64 *h, int n, int i)
+static inline bool
+u64_before(const void *unused, const uint64 *a, const uint64 *b)
 {
-	uint64		x = h[i];
-
-	for (int c; (c = 2 * i + 1) < n; i = c)
-	{
-		if (c + 1 < n && h[c + 1] < h[c])
-			c++;
-		if (h[c] >= x)
-			break;
-		h[i] = h[c];
-	}
-	h[i] = x;
+	return *a < *b;
 }
+
+SIFT_DEFINE_HEAP(c_heap, uint64, const void *, u64_before)
 
 /* The heap with the next head of the cursor that gave the last unit, or made again after a cursor moved otherwise */
 static void
@@ -748,8 +740,7 @@ cursor_heap_top(SiftColSource *src)
 		for (int i = 0; i < src->nseg; i++)
 			if (cursor_head(src, &src->seg[i], &rank))
 				src->chead[src->nchead++] = (uint64) rank << 32 | (uint32) i;
-		for (int i = src->nchead / 2 - 1; i >= 0; i--)
-			heap_down(src->chead, src->nchead, i);
+		c_heap_heapify(src->chead, (size_t) src->nchead, NULL);
 		src->hvalid = true;
 	}
 	else if (src->hstale)
@@ -760,7 +751,8 @@ cursor_heap_top(SiftColSource *src)
 			src->chead[0] = (uint64) rank << 32 | (uint32) i;
 		else
 			src->chead[0] = src->chead[--src->nchead];
-		heap_down(src->chead, src->nchead, 0);
+		if (src->nchead > 0)
+			c_heap_sift_down(src->chead, 0, (size_t) src->nchead, NULL);
 	}
 	src->hstale = false;
 }

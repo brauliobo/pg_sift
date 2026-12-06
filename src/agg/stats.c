@@ -19,7 +19,7 @@
 
 #include "agg/refuse.h"
 #include "agg/stats.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 
 PG_FUNCTION_INFO_V1(sift_stats);
 PG_FUNCTION_INFO_V1(sift_stats_read);

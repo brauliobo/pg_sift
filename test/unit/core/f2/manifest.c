@@ -172,6 +172,12 @@ RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum)
 	return MaxBlockNumber;
 }
 
+void
+sift_walk_grow(SiftWalk *w, BlockNumber blk)
+{
+	w->bound = MaxBlockNumber;
+}
+
 Buffer
 sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 {

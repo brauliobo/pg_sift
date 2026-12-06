@@ -16,7 +16,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/f2.h"

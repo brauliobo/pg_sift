@@ -9,7 +9,7 @@
 #include "storage/lmgr.h"
 #include "storage/procarray.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/l0/href_fetch.h"

@@ -56,15 +56,6 @@ typedef struct UnCol
 	bool		nan_refused;	/* a numeric column one of whose uses folds no NaN (sift_agg_vec_takes_nan): a NaN of a row the batch keeps is refused */
 } UnCol;
 
-/* an arithmetic of the statement (SVD_ARITH): the vector of the pairs each of its columns is, and whether the column is a float8 */
-typedef struct UnArith
-{
-	int			nin;
-	int			in[SIFT_AGG_MAX_CASE + 1];
-	bool		f64[SIFT_AGG_MAX_CASE + 1];
-} UnArith;
-
-/* an array whose elements the run reads (stream s of SiftAggExt: 0 the one of the pairs, the others those of the tests): its columns, and how a row read from the heap gives them */
 typedef struct UnStream
 {
 	const SiftAggXElem *el;
@@ -90,7 +81,7 @@ typedef struct UnRun
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */
 	int			ncols;
 	UnCol		cols[SIFT_AGG_MAX_COLS];
-	UnArith		arith[SIFT_AGG_MAX_DERIVE];
+	SiftUnArith	arith[SIFT_AGG_MAX_DERIVE];
 	SiftAggPgExpr *pg[SIFT_AGG_MAX_DERIVE];	/* an SVD_PG_EXPR derivation: its evaluator, the vector of the pairs each of its inputs is, and its result */
 	int			pgslot[SIFT_AGG_MAX_DERIVE][SIFT_AGG_MAX_COLS];
 	SiftVxOut	pgout[SIFT_AGG_MAX_DERIVE];
@@ -139,9 +130,10 @@ typedef struct UnRun
 	uint64		known[SIFT_AGG_XTESTS][SIFT_VEC_WORDS];
 	SiftVec    *out[OUT_SLOTS];
 	uint64	   *out_valid[OUT_SLOTS];
-	uint64		out_nan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];	/* the NaN cells of the pairs of a numeric column of the table */
+	uint64	   *out_nan[SIFT_AGG_MAX_COLS];	/* the NaN cells of the pairs of a numeric column of the table */
 	void	   *out_data[OUT_SLOTS];
 	SiftVec		outv[OUT_SLOTS];
+	SiftUnEmit	em;
 	SiftVec		fv[SIFT_AGG_MAX_COLS];	/* the columns of the rows of a batch, those that are months computed */
 	int64	   *mdata[SIFT_AGG_MAX_COLS];
 	uint64	   *mvalid[SIFT_AGG_MAX_COLS];

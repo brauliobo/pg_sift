@@ -14,7 +14,7 @@
 #include "core/shm/manifest.h"
 #include "core/sql/api.h"
 #include "col/dictshm/dictshm.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/leafshm.h"
 
 PG_FUNCTION_INFO_V1(sift_cache_stats);

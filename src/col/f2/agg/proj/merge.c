@@ -6,6 +6,7 @@
 #include <math.h>
 
 #include "col/f2/agg/proj/merge.h"
+#include "core/cmp.h"
 #include "core/memtrack.h"
 
 static int
@@ -245,28 +246,13 @@ kept_free(Kept *k)
 	pfree(k->cell);
 }
 
-static void
-sift_down(SiftProjTopK *t, int i)
+static inline bool
+kept_worse(const SiftProjTopK *t, const Kept *a, const Kept *b)
 {
-	for (;;)
-	{
-		int			l = 2 * i + 1,
-					r = l + 1,
-					big = i;
-		Kept		tmp;
-
-		if (l < t->n && kept_cmp(t, &t->kept[l], &t->kept[big]) > 0)
-			big = l;
-		if (r < t->n && kept_cmp(t, &t->kept[r], &t->kept[big]) > 0)
-			big = r;
-		if (big == i)
-			return;
-		tmp = t->kept[i];
-		t->kept[i] = t->kept[big];
-		t->kept[big] = tmp;
-		i = big;
-	}
+	return kept_cmp(t, a, b) > 0;
 }
+
+SIFT_DEFINE_HEAP(kept_heap, Kept, const SiftProjTopK *, kept_worse)
 
 static void
 keep(SiftProjTopK *t, uint64 tid, const SiftCell *row)
@@ -279,7 +265,7 @@ keep(SiftProjTopK *t, uint64 tid, const SiftCell *row)
 			return;
 		kept_free(&t->kept[0]);
 		t->kept[0] = kept_copy(t, tid, row);
-		sift_down(t, 0);
+		kept_heap_sift_down(t->kept, 0, (size_t) t->n, t);
 		return;
 	}
 	if (t->n == t->cap)
@@ -287,14 +273,7 @@ keep(SiftProjTopK *t, uint64 tid, const SiftCell *row)
 		t->cap = t->cap == 0 ? 16 : t->cap * 2;
 		t->kept = t->kept == NULL ? MemoryContextAlloc(t->mem.root_cx, (Size) t->cap * sizeof(Kept)) : repalloc(t->kept, (Size) t->cap * sizeof(Kept));
 	}
-	t->kept[t->n] = kept_copy(t, tid, row);
-	for (int i = t->n++; i > 0 && kept_cmp(t, &t->kept[i], &t->kept[(i - 1) / 2]) > 0; i = (i - 1) / 2)
-	{
-		Kept		tmp = t->kept[i];
-
-		t->kept[i] = t->kept[(i - 1) / 2];
-		t->kept[(i - 1) / 2] = tmp;
-	}
+	kept_heap_push(t->kept, (size_t) t->n++, kept_copy(t, tid, row), t);
 }
 
 bool

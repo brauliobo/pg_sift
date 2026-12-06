@@ -393,36 +393,13 @@ typedef struct TopStream
 	int			at;
 } TopStream;
 
-static bool
-stream_better(const TopStream *a, const TopStream *b, const TopOrder *order)
+static inline bool
+stream_better(const TopOrder *order, const TopStream *a, const TopStream *b)
 {
 	return top_cmp(&a->rows[a->at], &b->rows[b->at], (void *) order) < 0;
 }
 
-static void
-heap_sift_down(TopStream *h, int n, int i, const TopOrder *order)
-{
-	for (;;)
-	{
-		int			best = i;
-		int			l = 2 * i + 1;
-		int			r = 2 * i + 2;
-
-		if (l < n && stream_better(&h[l], &h[best], order))
-			best = l;
-		if (r < n && stream_better(&h[r], &h[best], order))
-			best = r;
-		if (best == i)
-			break;
-		{
-			TopStream	tmp = h[i];
-
-			h[i] = h[best];
-			h[best] = tmp;
-		}
-		i = best;
-	}
-}
+SIFT_DEFINE_HEAP(stream_heap, TopStream, const TopOrder *, stream_better)
 
 bool
 sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys,
@@ -458,8 +435,7 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeM
 		if (kn > 0)
 			heap[nh++] = (TopStream) {.rows = kr,.n = kn,.at = 0};
 	}
-	for (int i = nh / 2 - 1; i >= 0; i--)
-		heap_sift_down(heap, nh, i, &order);
+	stream_heap_heapify(heap, (size_t) nh, &order);
 	merged = palloc(Max(sp->limit, 1) * sizeof(TopRow));
 	*keys_out = palloc(Max(sp->limit, 1) * sizeof(int64));
 	while (nh > 0 && have < sp->limit)
@@ -472,7 +448,7 @@ sift_agg_scope_topn_multi(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeM
 		if (heap[0].at >= heap[0].n)
 			heap[0] = heap[--nh];
 		if (nh > 0)
-			heap_sift_down(heap, nh, 0, &order);
+			stream_heap_sift_down(heap, 0, (size_t) nh, &order);
 	}
 	if (nleaves == 0)
 	{

@@ -170,13 +170,23 @@ opt_require(const char *name)
 }
 
 Datum
+sift_tbl_option_names_array(const char *const *names, int n)
+{
+	Datum	   *elems = palloc(Max(n, 1) * sizeof(Datum));
+
+	for (int i = 0; i < n; i++)
+		elems[i] = CStringGetTextDatum(names[i]);
+	return PointerGetDatum(construct_array_builtin(elems, n, TEXTOID));
+}
+
+Datum
 sift_tbl_f1_option_names(void)
 {
-	Datum		names[SIFT_TBLOPT_N];
+	const char *names[SIFT_TBLOPT_N];
 
 	for (int i = 0; i < SIFT_TBLOPT_N; i++)
-		names[i] = CStringGetTextDatum(opt_desc[i].name);
-	return PointerGetDatum(construct_array_builtin(names, SIFT_TBLOPT_N, TEXTOID));
+		names[i] = opt_desc[i].name;
+	return sift_tbl_option_names_array(names, SIFT_TBLOPT_N);
 }
 
 Datum

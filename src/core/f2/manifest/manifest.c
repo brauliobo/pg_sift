@@ -12,7 +12,7 @@
 #include "storage/lmgr.h"
 #include "storage/proc.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "col/f2/part/format.h"
 #include "core/f2/chain_io.h"

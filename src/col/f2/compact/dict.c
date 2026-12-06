@@ -8,6 +8,7 @@
 
 #include "col/f2/compact/compact.h"
 #include "col/granule/int.h"
+#include "core/cmp.h"
 
 bool		sift_compact_dict_remap = true;
 
@@ -30,35 +31,15 @@ typedef struct DictHeap
 	int			n;
 } DictHeap;
 
-static bool
-heap_before(const DictHeap *h, int a, int b)
+static inline bool
+heap_before(const DictHeap *h, const int *a, const int *b)
 {
-	int			c = entry_cmp(h->in[a], h->cur[a], h->in[b], h->cur[b]);
+	const int	c = entry_cmp(h->in[*a], h->cur[*a], h->in[*b], h->cur[*b]);
 
-	return c < 0 || (c == 0 && a < b);
+	return c < 0 || (c == 0 && *a < *b);
 }
 
-static void
-heap_down(DictHeap *h, int i)
-{
-	for (;;)
-	{
-		int			l = 2 * i + 1,
-					least = i;
-
-		if (l < h->n && heap_before(h, h->part[l], h->part[least]))
-			least = l;
-		if (l + 1 < h->n && heap_before(h, h->part[l + 1], h->part[least]))
-			least = l + 1;
-		if (least == i)
-			return;
-		int			t = h->part[i];
-
-		h->part[i] = h->part[least];
-		h->part[least] = t;
-		i = least;
-	}
-}
+SIFT_DEFINE_HEAP(dict_heap, int, const DictHeap *, heap_before)
 
 /* MEM[MEM-COL-09]: f2 dict merge table (max-part initial cap, grown by doubling, shrunk to the merged size) */
 /* The merge of the dictionaries in[0 .. nparts) of column c into m->dict[c], and the map of the codes of each */
@@ -79,8 +60,7 @@ merge_column(SiftDictMerge *m, int c, const SiftPartDict *const *in)
 		if (in[k]->n > 0)
 			h.part[h.n++] = k;
 	}
-	for (int i = h.n / 2 - 1; i >= 0; i--)
-		heap_down(&h, i);
+	dict_heap_heapify(h.part, (size_t) h.n, &h);
 	out->col = c;
 	out->off = palloc((ocap + 1) * sizeof(uint32));
 	out->bytes = palloc(bcap);
@@ -105,7 +85,8 @@ merge_column(SiftDictMerge *m, int c, const SiftPartDict *const *in)
 			((uint32 *) m->map[k * m->ncols + c].to)[cur[k]++] = out->n;
 			if (cur[k] == in[k]->n)
 				h.part[0] = h.part[--h.n];
-			heap_down(&h, 0);
+			if (h.n > 0)
+				dict_heap_sift_down(h.part, 0, (size_t) h.n, &h);
 		}
 		out->n++;
 	}

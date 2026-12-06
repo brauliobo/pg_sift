@@ -41,7 +41,7 @@
 #include "core/errctx.h"
 #include "core/sift.h"
 #include "core/catname.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 
 /* MEM[MEM-CORE-16]: test-only intentional leak fixture (SIFT_TESTING) */
 PG_FUNCTION_INFO_V1(sift_test_leak);

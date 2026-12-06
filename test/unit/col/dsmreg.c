@@ -11,7 +11,7 @@
 
 #include "test/common/bench.h"
 
-#include "col/dsmreg.c"
+#include "core/shm/dsmreg.c"
 
 #include "test/common/check.h"
 

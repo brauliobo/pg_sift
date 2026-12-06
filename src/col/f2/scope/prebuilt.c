@@ -10,7 +10,7 @@
 #include "storage/bufmgr.h"
 
 #include "col/compress.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/scope/scope.h"
 #include "col/scope/scope.h"
 #include "core/f2/meta.h"

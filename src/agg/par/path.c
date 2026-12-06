@@ -356,15 +356,6 @@ sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *sp
 	path->total_cost = once + (path->total_cost - once) * share;
 }
 
-/* The share of the rows each participant takes, as PostgreSQL divides the rows of a partial path: the leader's share shrinks with the workers it has to serve */
-static double
-participants(int nworkers)
-{
-	const double leader = 1.0 - 0.3 * nworkers;
-
-	return nworkers + (parallel_leader_participation && leader > 0 ? leader : 0.0);
-}
-
 static bool
 unsafe_for_workers(PlannerInfo *root, const SiftAggSpec *spec, RelOptInfo *output_rel, List *having)
 {
@@ -583,11 +574,11 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	local->path.parallel_aware = true;
 	local->path.parallel_safe = true;
 	local->path.parallel_workers = workers;
-	local->path.startup_cost = once + scan / participants(workers);
+	local->path.startup_cost = once + scan / sift_agg_par_participants(workers);
 	local->path.total_cost = local->path.startup_cost + path->path.total_cost - path->path.startup_cost;
 	local->custom_paths = children;
 	local->custom_private = list_make3(sift_agg_spec_pack(&spec), scan_tlist, NIL);
-	rows = local->path.rows * participants(workers);
+	rows = local->path.rows * sift_agg_par_participants(workers);
 	gather = create_gather_merge_path(root, out, &local->path, out->reltarget, local->path.pathkeys, NULL, &rows);
 	sift_agg_force_price(&gather->path);
 	add_path(out, &gather->path);
@@ -694,7 +685,7 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 			list_make1(sift_agg_postgres_path(root, rel, output_rel, output_rel->reltarget, having, groups)) : child_paths;
 
 		cp = (CustomPath *) sift_agg_make_parallel_path(output_rel, methods, ptotal, ptotal,
-			total_groups / participants(nworkers), nworkers, NIL,
+			total_groups / sift_agg_par_participants(nworkers), nworkers, NIL,
 			list_make3(sift_agg_spec_pack(&spec), scan_tlist, having), cpaths);
 	}
 	gather = create_gather_path(root, output_rel, &cp->path, output_rel->reltarget, NULL, &total_groups);

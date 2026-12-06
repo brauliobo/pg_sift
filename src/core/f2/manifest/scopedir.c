@@ -10,11 +10,33 @@
 
 #define SDIR(p)		((SiftScopeDirPageData *) SiftPageGetData(p))
 
+typedef struct ScopeReadArg
+{
+	const SiftColMetaPageData *meta;
+	SiftManifestScopeRef *out;
+	int			n;
+	BlkVec	   *blocks;
+} ScopeReadArg;
+
+static BlockNumber
+scopedir_page(Relation rel, BlockNumber blk, Page p, void *arg)
+{
+	ScopeReadArg *a = arg;
+	SiftScopeDirPageData *d = SDIR(p);
+
+	if (d->scope_dir_gen != a->meta->scope_dir_gen || d->nentries == 0 || d->nentries > SIFT_SCOPEDIR_CAP || a->n + d->nentries > a->meta->nscopes)
+		SIFT_CORRUPT(rel, "Block %u: the scope directory page holds %u scopes, the metapage says %u in all.", blk, d->nentries, a->meta->nscopes);
+	memcpy(a->out + a->n, d->entries, d->nentries * sizeof(SiftManifestScopeRef));
+	a->n += d->nentries;
+	if (a->blocks != NULL)
+		sift_mf_blk_add(a->blocks, blk);
+	return d->next_blk;
+}
+
 static SiftManifestScopeRef *
 read_scope_chain(Relation rel, const SiftColMetaPageData *meta, int *nscopes, BlkVec *blocks, int *pages)
 {
-	SiftManifestScopeRef *out;
-	int			n = 0;
+	ScopeReadArg a = {.meta = meta,.blocks = blocks};
 
 	*nscopes = 0;
 	if (meta->scope_dir_blk == InvalidBlockNumber)
@@ -25,28 +47,18 @@ read_scope_chain(Relation rel, const SiftColMetaPageData *meta, int *nscopes, Bl
 	}
 	if (meta->nscopes == 0 || meta->nscopes > (uint32) SIFT_SCOPE_ORD_MAX + 1)
 		SIFT_CORRUPT(rel, "The metapage counts %u scopes.", meta->nscopes);
-	out = palloc(meta->nscopes * sizeof(SiftManifestScopeRef));
-	for (BlockNumber blk = meta->scope_dir_blk; blk != InvalidBlockNumber;)
-	{
-		Page		p = sift_mf_read_page(rel, blk, SIFT_PT_SCOPEDIR, SIFT_SCOPEDIR_MAGIC, meta->scope_dir_gen, 0, pages);
-		SiftScopeDirPageData *d = SDIR(p);
-
-		if (d->scope_dir_gen != meta->scope_dir_gen || d->nentries == 0 || d->nentries > SIFT_SCOPEDIR_CAP || n + d->nentries > meta->nscopes)
-			SIFT_CORRUPT(rel, "Block %u: the scope directory page holds %u scopes, the metapage says %u in all.", blk, d->nentries, meta->nscopes);
-		memcpy(out + n, d->entries, d->nentries * sizeof(SiftManifestScopeRef));
-		n += d->nentries;
-		if (blocks != NULL)
-			sift_mf_blk_add(blocks, blk);
-		blk = d->next_blk;
-		pfree(p);
-	}
-	if (n != (int) meta->nscopes)
-		SIFT_CORRUPT(rel, "The scope directory holds %d scopes, the metapage says %u.", n, meta->nscopes);
-	for (int i = 1; i < n; i++)
-		if (out[i - 1].scope_ord >= out[i].scope_ord)
-			SIFT_CORRUPT(rel, "The scope directory is not in ascending scope order at scope %u.", out[i].scope_ord);
-	*nscopes = n;
-	return out;
+	a.out = palloc(meta->nscopes * sizeof(SiftManifestScopeRef));
+	sift_f2_chain_read(rel, meta->scope_dir_blk, &(SiftChainReadSpec) {
+		.what = "the scope directory of the manifest",.type = SIFT_PT_SCOPEDIR,.magic = SIFT_SCOPEDIR_MAGIC,
+		.gen = meta->scope_dir_gen,.pages = pages,.on_page = scopedir_page,.arg = &a
+	});
+	if (a.n != (int) meta->nscopes)
+		SIFT_CORRUPT(rel, "The scope directory holds %d scopes, the metapage says %u.", a.n, meta->nscopes);
+	for (int i = 1; i < a.n; i++)
+		if (a.out[i - 1].scope_ord >= a.out[i].scope_ord)
+			SIFT_CORRUPT(rel, "The scope directory is not in ascending scope order at scope %u.", a.out[i].scope_ord);
+	*nscopes = a.n;
+	return a.out;
 }
 
 SiftManifestScopeRef *

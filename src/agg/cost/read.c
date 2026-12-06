@@ -30,12 +30,35 @@ sift_agg_rel_read_cost(const RelOptInfo *rel)
 	return sift_agg_cold_share(rel->pages) * rel->pages * spc_seq + rel->baserestrictcost.startup + rel->tuples * (cpu_tuple_cost + rel->baserestrictcost.per_tuple);
 }
 
+static const Path *
+index_qual_path(const Path *scan)
+{
+	return IsA(scan, BitmapHeapPath) ? ((const BitmapHeapPath *) scan)->bitmapqual : scan;
+}
+
+static Cost
+scale_discount(Cost total, Cost sum, Cost disc)
+{
+	if (total < sum && sum > 0)
+		disc *= total / sum;
+	return Max(total - disc, 0.0);
+}
+
+static Cost
+seq_cold_discount(const RelOptInfo *rel)
+{
+	Cost		spc_seq;
+
+	get_tablespace_page_costs(rel->reltablespace, NULL, &spc_seq);
+	return (1.0 - sift_agg_cold_share(rel->pages)) * rel->pages * spc_seq;
+}
+
 /* the comparisons of the strings of a key of the index under its collation when it is not C: those of each level of a descent */
 static double
 collate_ops(const Path *scan)
 {
-	const IndexPath *ip = (const IndexPath *) (IsA(scan, BitmapHeapPath) ? ((const BitmapHeapPath *) scan)->bitmapqual : scan);
-	const Oid	coll = IsA(ip, IndexPath) ? ip->indexinfo->indexcollations[0] : InvalidOid;
+	const Path *q = index_qual_path(scan);
+	const Oid	coll = IsA(q, IndexPath) ? ((const IndexPath *) q)->indexinfo->indexcollations[0] : InvalidOid;
 
 	return OidIsValid(coll) && !sift_collate_is_c(coll) ? ceil(log2(Max(scan->parent->tuples, 2.0))) * SIFT_COLLATE_CMP_OPS : 0;
 }
@@ -69,8 +92,7 @@ under_wrappers(const Path *p)
 static const IndexPath *
 btree_scan_of(const Path *p)
 {
-	if (IsA(p, BitmapHeapPath))
-		p = ((const BitmapHeapPath *) p)->bitmapqual;
+	p = index_qual_path(p);
 	return IsA(p, IndexPath) && ((const IndexPath *) p)->indexinfo->relam == BTREE_AM_OID ? (const IndexPath *) p : NULL;
 }
 
@@ -78,13 +100,13 @@ btree_scan_of(const Path *p)
 static bool
 param_keyed(const Path *scan)
 {
-	const IndexPath *ip = (const IndexPath *) (IsA(scan, BitmapHeapPath) ? ((const BitmapHeapPath *) scan)->bitmapqual : scan);
+	const Path *q = index_qual_path(scan);
 
 	if (scan->param_info != NULL)
 		return true;
-	if (!IsA(ip, IndexPath))
+	if (!IsA(q, IndexPath))
 		return false;
-	foreach_node(IndexClause, ic, ip->indexclauses)
+	foreach_node(IndexClause, ic, ((const IndexPath *) q)->indexclauses)
 		if (!bms_is_empty(pull_paramids(ic->rinfo->clause)))
 			return true;
 	return false;
@@ -161,16 +183,12 @@ dim_price(const Path *child, bool keyed, Index fact_relid)
 	const RelOptInfo *rel = child->parent;
 	const Path *sub = passed_on(child);
 	const IndexPath *ip = child->param_info == NULL ? btree_scan_of(child) : NULL;
-	Cost		spc_seq;
 
 	if (sub != NULL)
 	{
 		const Cost	sc = dim_price(sub, keyed, fact_relid);
-		Cost		disc = Max(sub->total_cost - sc, 0.0);
 
-		if (child->total_cost < sub->total_cost && sub->total_cost > 0)
-			disc *= child->total_cost / sub->total_cost;
-		return Max(child->total_cost - disc, 0.0);
+		return scale_discount(child->total_cost, sub->total_cost, Max(sub->total_cost - sc, 0.0));
 	}
 	if (IsA(child, NestPath) || (fact_relid == 0 && (IsA(child, MergePath) || IsA(child, HashPath))))
 	{
@@ -185,13 +203,10 @@ dim_price(const Path *child, bool keyed, Index fact_relid)
 			return child->total_cost;
 		{
 			const Cost	oc = dim_price(outer, keyed, fact_relid),
-						ic = dim_price(inner, keyed, fact_relid),
-						sum = outer->total_cost + inner->total_cost;
-			Cost		disc = Max(outer->total_cost - oc, 0.0) + Max(inner->total_cost - ic, 0.0);
+						ic = dim_price(inner, keyed, fact_relid);
 
-			if (child->total_cost < sum && sum > 0)
-				disc *= child->total_cost / sum;
-			return Max(child->total_cost - disc, 0.0);
+			return scale_discount(child->total_cost, outer->total_cost + inner->total_cost,
+								  Max(outer->total_cost - oc, 0.0) + Max(inner->total_cost - ic, 0.0));
 		}
 	}
 	if (fact_relid != 0 && rel->relid == fact_relid)
@@ -202,8 +217,7 @@ dim_price(const Path *child, bool keyed, Index fact_relid)
 		return cached_index_cost(child, child->rows, 1);
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
-	get_tablespace_page_costs(rel->reltablespace, NULL, &spc_seq);
-	return Max(child->total_cost - (1.0 - sift_agg_cold_share(rel->pages)) * rel->pages * spc_seq, 0.0);
+	return Max(child->total_cost - seq_cold_discount(rel), 0.0);
 }
 
 Cost

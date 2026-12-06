@@ -94,15 +94,6 @@ keys_hash(TwoHash *h, ExprState **keys, FmgrInfo *fns, Datum *out, bool *isnull)
 	return sift_fmix64(hash);
 }
 
-/* High/mixed bits for spill partitioning, disjoint from the low bits that index h->bucket */
-static inline uint32
-spill_part_of(uint64 hash, uint32 level, uint32 nparts)
-{
-	const uint64 mixed = level == 0 ? hash : sift_fmix64(hash + (uint64) level * SIFT_FIB64);
-
-	return sift_spill_part_of(mixed, nparts);
-}
-
 static bool
 keys_can_match(const TwoHash *h, const bool *isnull)
 {
@@ -148,7 +139,7 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 static void
 spill_row(TwoHash *h, const HashRow *r)
 {
-	const uint32 part = spill_part_of(r->hash, 0, h->nparts);
+	const uint32 part = sift_spill_level_part(r->hash, 0, h->nparts);
 	Size		size = r->tuple->t_len;
 	char	   *at;
 
@@ -317,7 +308,7 @@ sift_two_hash_put_cell(TwoHash *h, TupleTableSlot *cell)
 	MemoryContextSwitchTo(h->cx);
 	if (h->cell_spill == NULL)
 		h->cell_spill = sift_spill_create(h->cx, h->nparts);
-	sift_spill_put(h->cell_spill, spill_part_of(h->probe_hash, 0, h->nparts), h->probe_hash, mtup, mtup->t_len);
+	sift_spill_put(h->cell_spill, sift_spill_level_part(h->probe_hash, 0, h->nparts), h->probe_hash, mtup, mtup->t_len);
 	MemoryContextSwitchTo(old);
 	if (should_free)
 		pfree(mtup);
@@ -356,16 +347,6 @@ row_equals(const TwoHash *h, const HashRow *r)
 }
 
 static bool
-spill_get(TwoHash *h, SiftSpillSet *s, uint32 part, uint64 *hash, uint8 **buf, uint32 *cap, uint32 *len)
-{
-	MemoryContext old = MemoryContextSwitchTo(h->cx);
-	const bool	found = sift_spill_get(s, part, hash, buf, cap, len);
-
-	MemoryContextSwitchTo(old);
-	return found;
-}
-
-static bool
 load_spilled_chunk(TwoHash *h, SiftSpillSet *sp, uint32 part, bool *pending, uint64 *pending_hash, uint32 *pending_len)
 {
 	MemoryContext old = MemoryContextSwitchTo(h->rows_cx);
@@ -391,7 +372,7 @@ load_spilled_chunk(TwoHash *h, SiftSpillSet *sp, uint32 part, bool *pending, uin
 			len = *pending_len;
 			*pending = false;
 		}
-		else if (!spill_get(h, sp, part, &hash, &h->buf, &h->buf_cap, &len))
+		else if (!sift_spill_get_in(sp, part, &hash, &h->buf, &h->buf_cap, &len))
 			break;
 
 		bytes = sizeof(HashRow) + len + h->nkeys * (sizeof(Datum) + sizeof(bool)) + 4 * sizeof(*h->bucket);
@@ -445,7 +426,7 @@ emit_unmatched_spilled(TwoHash *h, SiftSpillSet *sp, uint32 p, TupleTableSlot *n
 	if (!h->left)
 		return;
 	sift_spill_rewind(sp, p);
-	while (spill_get(h, sp, p, &hash, &h->buf, &h->buf_cap, &len))
+	while (sift_spill_get_in(sp, p, &hash, &h->buf, &h->buf_cap, &len))
 	{
 		ExecStoreMinimalTuple((MinimalTuple) h->buf, h->slot, false);
 		emit(arg, none_slot, h->slot);
@@ -467,7 +448,7 @@ join_spilled_part_chunks(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, ui
 		uint32		clen;
 
 		sift_spill_rewind(cell_sp, p);
-		while (spill_get(h, cell_sp, p, &chash, &h->cell_buf, &h->cell_cap, &clen))
+		while (sift_spill_get_in(cell_sp, p, &chash, &h->cell_buf, &h->cell_cap, &clen))
 		{
 			TupleTableSlot *sr;
 
@@ -504,8 +485,8 @@ repartition_spilled_part(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, ui
 	uint32		only_q = 0;
 
 	sift_spill_rewind(sp, p);
-	while (spill_get(h, sp, p, &hash, &h->buf, &h->buf_cap, &len))
-		sift_spill_put(sp_sub, spill_part_of(hash, level + 1, nsub), hash, h->buf, len);
+	while (sift_spill_get_in(sp, p, &hash, &h->buf, &h->buf_cap, &len))
+		sift_spill_put(sp_sub, sift_spill_level_part(hash, level + 1, nsub), hash, h->buf, len);
 	sift_spill_drop(sp, p);
 
 	for (uint32 q = 0; q < nsub; q++)
@@ -516,9 +497,9 @@ repartition_spilled_part(TwoHash *h, SiftSpillSet *sp, SiftSpillSet *cell_sp, ui
 		}
 
 	sift_spill_rewind(cell_sp, p);
-	while (spill_get(h, cell_sp, p, &hash, &h->cell_buf, &h->cell_cap, &len))
+	while (sift_spill_get_in(cell_sp, p, &hash, &h->cell_buf, &h->cell_cap, &len))
 	{
-		const uint32 q = spill_part_of(hash, level + 1, nsub);
+		const uint32 q = sift_spill_level_part(hash, level + 1, nsub);
 
 		if (sift_spill_part_records(sp_sub, q) > 0)
 			sift_spill_put(cell_sub, q, hash, h->cell_buf, len);

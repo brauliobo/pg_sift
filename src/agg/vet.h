@@ -43,6 +43,8 @@ sift_agg_vet_why(bool visible, bool of_part)
 }
 /* Clears the rows of bs whose heap row's ctid is not in the keys [lo, hi) (block << 16 | offset): the index holds the address of the root of a HOT chain, and the ctid is the visible version's, on the same page, so the rows of the blocks between those of lo and of hi pass and the rows of those two are fetched; a row the snapshot does not see is cleared. Without a heap (a sift_table) the TID is the row's ctid */
 extern uint16 sift_agg_tid_mask(SiftAggVet *v, uint64 lo, uint64 hi, const uint64 *tid, int off, int n, SiftBatchSel *bs);
+/* The heap row at the address into slot through fetch; false when the snapshot does not see it */
+extern bool sift_agg_vet_fetch_tid(IndexFetchTableData *fetch, Snapshot snap, TupleTableSlot *slot, uint64 addr);
 /* The heap row at the address into v->slot; false when the snapshot does not see it */
 extern bool sift_agg_vet_fetch(SiftAggVet *v, uint64 addr);
 

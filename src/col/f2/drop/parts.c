@@ -28,7 +28,7 @@
 #include "utils/rel.h"
 #include "utils/timestamp.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/drop/parts.h"
 #include "col/f2/gbuf/gbuf.h"

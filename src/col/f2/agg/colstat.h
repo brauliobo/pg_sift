@@ -56,6 +56,8 @@ extern void sift_agg_vis_free(AggVisMap *m);
 extern void sift_agg_vis_ask_index(SiftAggVet *v, Relation index);
 /* The rows of the part (NULL: a slab, which has none to say) are as the heap shows them to the snapshot, but for the deletes the index holds: its inserters ended before the snapshot and every delete was told to the index */
 extern bool sift_agg_vis_part_settled(const SiftAggVet *v, const SiftPartDesc *d);
+/* Whether the row at addr of a fenced part is visible on an all-visible VM page of v->heap (cached in *vm_blk and *vm_visible) or fetched live through v->fetch */
+extern bool sift_agg_vet_f2_row(SiftAggVet *v, SiftVisF2Guard *guard, BlockNumber *vm_blk, bool *vm_visible, uint64 addr);
 
 /* Whether every aggregate is a MIN or MAX of an integer column and nothing else is asked: the zones of a part answer it */
 extern bool sift_agg_spec_minmax_only(const SiftAggSpec *spec);

@@ -27,43 +27,24 @@ by_key_lo(const void *a, const void *b)
 	return c != 0 ? c : SIFT_CMP3(x->age, y->age);
 }
 
-static void
-heap_push(int *heap, int *hlen, const VacPartIdx *hosts, int hidx)
+static inline bool
+vac_age_before(const VacPartIdx *hosts, const int *a, const int *b)
 {
-	int			i = (*hlen)++;
-
-	while (i > 0)
-	{
-		int			p = (i - 1) >> 1;
-
-		if (hosts[heap[p]].age <= hosts[hidx].age)
-			break;
-		heap[i] = heap[p];
-		i = p;
-	}
-	heap[i] = hidx;
+	return hosts[*a].age < hosts[*b].age;
 }
+
+SIFT_DEFINE_HEAP(vac_heap, int, const VacPartIdx *, vac_age_before)
 
 static void
 heap_pop(int *heap, int *hlen, const VacPartIdx *hosts)
 {
 	int			n = --(*hlen);
-	int			last = heap[n];
-	int			i = 0;
 
-	while (2 * i + 1 < n)
-	{
-		int			c = 2 * i + 1;
-
-		if (c + 1 < n && hosts[heap[c + 1]].age < hosts[heap[c]].age)
-			c++;
-		if (hosts[last].age <= hosts[heap[c]].age)
-			break;
-		heap[i] = heap[c];
-		i = c;
-	}
 	if (n > 0)
-		heap[i] = last;
+	{
+		heap[0] = heap[n];
+		vac_heap_sift_down(heap, 0, (size_t) n, hosts);
+	}
 }
 
 static int
@@ -169,7 +150,7 @@ sift_vac_order_chunks(const SiftPartDesc **chosen, int n, bool *attached)
 		int			up;
 
 		while (hcur < nh && memcmp(hosts[hcur].p->key_lo, s->key_lo, SIFT_BOUND_BYTES) <= 0)
-			heap_push(heap, &hlen, hosts, hcur++);
+			vac_heap_push(heap, (size_t) hlen++, hcur++, hosts);
 		while (hlen > 0 && memcmp(hosts[heap[0]].p->key_hi, s->key_lo, SIFT_BOUND_BYTES) < 0)
 			heap_pop(heap, &hlen, hosts);
 		if (hlen > 0 && memcmp(hosts[heap[0]].p->key_lo, s->key_hi, SIFT_BOUND_BYTES) <= 0)

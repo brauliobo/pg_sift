@@ -231,6 +231,16 @@ sift_spill_get(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *c
 	return true;
 }
 
+bool
+sift_spill_get_in(SiftSpillSet *s, uint32 part, uint64 *tag, uint8 **buf, uint32 *cap, uint32 *len)
+{
+	MemoryContext old = MemoryContextSwitchTo(s->cx);
+	const bool	found = sift_spill_get(s, part, tag, buf, cap, len);
+
+	MemoryContextSwitchTo(old);
+	return found;
+}
+
 uint64
 sift_spill_part_records(const SiftSpillSet *s, uint32 part)
 {

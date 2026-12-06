@@ -10,7 +10,7 @@
 #include "utils/rel.h"
 
 #include "col/am.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/granule/granule.h"
 #include "col/f2/build/p1_summary.h"
 #include "col/f2/build/par.h"

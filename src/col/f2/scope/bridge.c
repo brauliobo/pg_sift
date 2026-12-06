@@ -12,7 +12,7 @@
 #include "utils/memutils.h"
 #include "utils/wait_event.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/bridge.h"
 #include "core/horizon.h"

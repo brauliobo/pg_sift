@@ -19,7 +19,7 @@
 		} \
 	} while (0)
 
-#define THREE(a, b)		((a) < (b) ? -1 : (a) > (b))
+#define THREE(a, b)		AK_THREE(a, b)
 
 void
 ak_cmp_i32_scalar(uint64 *out, const int32 *v, uint16 n, SiftCmpOp op, int32 c)

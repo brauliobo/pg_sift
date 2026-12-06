@@ -1171,3 +1171,8 @@ src/agg/star/probe.c	src/agg/star/exec.c	sift_star_
 src/agg/star/int.h	src/agg/star/exec.c	sift_star_
 src/agg/sip_scan.c	src/agg/sip_scan.c	sift_agg_sip_
 src/agg/sip_exec.c	src/agg/sip_scan.c	
+src/core/shm/dsmreg.c	src/col/dsmreg.c	
+src/agg/join/common.c	src/agg/star/plan.c	
+src/agg/unnest/pairs.c	src/col/f1_engine/store_ops_unnest_emit.c	
+src/agg/unnest/pairs.c	src/col/f2/agg/unnest/emit.c	
+src/agg/cost/card.c	src/agg/cost/price.c	

@@ -29,9 +29,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/cost/card.h"
 #include "agg/expr/pg.h"
-#include "agg/join/join.h"
 #include "agg/plan/join.h"
-#include "agg/sip_scan.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/vexpr.h"
 #include "core/store/ops.h"
@@ -43,34 +41,6 @@ index_view(const IndexOptInfo *ix)
 	if (ix == NULL || ix->hypothetical)
 		return NULL;
 	return sift_agg_rel_card_view(ix->indexoid, false);
-}
-
-void
-sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
-{
-	if (rel->reloptkind != RELOPT_BASEREL)
-		return;
-	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
-		if ((ix->indpred == NIL || ix->predOK) && sift_agg_card_rel(root, rel, ix, index_view(ix)))
-			return;
-}
-
-void
-sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
-{
-	if (rte->inh)
-		return;
-	sift_agg_card_apply_rel(root, rel);
-	sift_agg_range_join_rows(root, rel);
-	sift_agg_sip_rel_paths(root, rel, rti, rte);
-}
-
-double
-sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows)
-{
-	const double groups = sift_agg_card_groups(root, rel, ix, index_view(ix), group_exprs, Max(rows, 1.0));
-
-	return groups >= 1.0 ? groups : estimate_num_groups(root, group_exprs, rows, NULL, NULL);
 }
 
 #define SIFT_CORR_CLUSTERED	0.7		/* the |correlation| from which a column counts as following the order of the rows */
@@ -114,8 +84,8 @@ sift_agg_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att)
 }
 
 /* an operator that is an equality or an ordering comparison, by its estimator */
-static bool
-ordering_op(Oid opno)
+bool
+sift_agg_ordering_op(Oid opno)
 {
 	const RegProcedure rest = get_oprrest(opno);
 
@@ -136,8 +106,8 @@ zone_answers(const Expr *clause)
 	if (IsA(clause, NullTest))
 		return true;
 	if (IsA(clause, OpExpr))
-		return ordering_op(((const OpExpr *) clause)->opno);
-	return IsA(clause, ScalarArrayOpExpr) && ordering_op(((const ScalarArrayOpExpr *) clause)->opno);
+		return sift_agg_ordering_op(((const OpExpr *) clause)->opno);
+	return IsA(clause, ScalarArrayOpExpr) && sift_agg_ordering_op(((const ScalarArrayOpExpr *) clause)->opno);
 }
 
 /*
@@ -404,6 +374,32 @@ image_bytes(const SiftCardStatsView *view, const IndexOptInfo *ix, int col)
 	return bytes;
 }
 
+static double
+leaf_stat_bytes(const SiftCardStatsView *view, int leaf, bool stored, double unsized)
+{
+	const SiftColCardStats *c = leaf >= 0 && view != NULL && (uint32) leaf < view->ncols ? &view->cols[leaf] : NULL;
+	const double b = c == NULL ? 0 : stored ? c->avg_comp_bytes_row : c->avg_dec_bytes_row;
+
+	return b > 0 ? b : unsized;
+}
+
+static double
+one_col_bytes(const SiftCardStatsView *view, const IndexOptInfo *ix, bool index_cols, const RelOptInfo *rel, const Bitmapset *wide,
+			  bool stored, double unsized, int a, int *leaf_out)
+{
+	const int	col = a + FirstLowInvalidHeapAttributeNumber;
+	const int	leaf = index_cols ? index_leaf(ix, col) : heap_leaf(ix, col);
+	const double b = leaf_stat_bytes(view, leaf, stored, unsized);
+	const int	icol = index_cols ? col - 1 : ix != NULL ? agg_index_col(ix, col) : -1;
+	double		bytes = Max(b, stored || !bms_is_member(a, wide) ? 0 : string_width(rel, ix, icol));
+
+	if (!stored && leaf >= 0 && view != NULL && (uint32) leaf < view->ncols)
+		bytes += image_bytes(view, ix, icol);
+	if (leaf_out != NULL)
+		*leaf_out = leaf;
+	return bytes;
+}
+
 /*
  * the bytes of a row of the columns in cols (the attributes of the index the Vars of INDEX_VAR name when index_cols, else those of the table), decoded or as stored: those of the view, or unsized
  * for a column it has no size of; decoded, a string of wide at least its width in rel (NULL: none), and an array the entries of its images
@@ -416,16 +412,7 @@ cols_bytes(const SiftCardStatsView *view, const Bitmapset *cols, const IndexOptI
 	int			a = -1;
 
 	while ((a = bms_next_member(cols, a)) >= 0)
-	{
-		const int	col = a + FirstLowInvalidHeapAttributeNumber;
-		const int	leaf = index_cols ? index_leaf(ix, col) : heap_leaf(ix, col);
-		const SiftColCardStats *c = leaf >= 0 && view != NULL && (uint32) leaf < view->ncols ? &view->cols[leaf] : NULL;
-		const double b = c == NULL ? 0 : stored ? c->avg_comp_bytes_row : c->avg_dec_bytes_row;
-		const int	icol = index_cols ? col - 1 : ix != NULL ? agg_index_col(ix, col) : -1;
-
-		bytes += Max(b > 0 ? b : unsized, stored || !bms_is_member(a, wide) ? 0 : string_width(rel, ix, icol));
-		bytes += stored || c == NULL ? 0 : image_bytes(view, ix, icol);
-	}
+		bytes += one_col_bytes(view, ix, index_cols, rel, wide, stored, unsized, a, NULL);
 	return bytes;
 }
 
@@ -442,9 +429,8 @@ filter_bytes(const SiftCardStatsView *view, const Bitmapset *filter, const Bitma
 
 	while ((a = bms_next_member(filter, a)) >= 0)
 	{
-		const int	col = a + FirstLowInvalidHeapAttributeNumber;
-		const int	leaf = index_cols ? index_leaf(ix, col) : heap_leaf(ix, col);
-		const double b = cols_bytes(view, bms_make_singleton(a), ix, index_cols, rel, wide, stored, unsized);
+		int			leaf;
+		const double b = one_col_bytes(view, ix, index_cols, rel, wide, stored, unsized, a, &leaf);
 
 		bytes += keep != NULL && leaf >= 0 && (uint32) leaf < view->ncols && !bms_is_member(a, read) ? b * keep[leaf] : b;
 	}
@@ -513,12 +499,7 @@ leaves_bytes(const SiftCardStatsView *view, const Bitmapset *leaves, bool stored
 	int			l = -1;
 
 	while ((l = bms_next_member(leaves, l)) >= 0)
-	{
-		const SiftColCardStats *c = view != NULL && (uint32) l < view->ncols ? &view->cols[l] : NULL;
-		const double b = c == NULL ? 0 : stored ? c->avg_comp_bytes_row : c->avg_dec_bytes_row;
-
-		bytes += b > 0 ? b : unsized;
-	}
+		bytes += leaf_stat_bytes(view, l, stored, unsized);
 	return bytes;
 }
 
@@ -822,6 +803,30 @@ pg_qual_rows_cost(PlannerInfo *root, const RelOptInfo *rel, const IndexOptInfo *
 	return Min(sel / Max(clauselist_selectivity(root, pg, rel->relid, JOIN_INNER, NULL), sel), 1.0) * ops * cpu_operator_cost;
 }
 
+static SiftCostInputs
+fill_scan_price_inputs(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, ScanBytes *b,
+					   const Bitmapset *filter, const Bitmapset *filter_leaves, const Bitmapset *read,
+					   const Bitmapset *measure, const Bitmapset *measure_leaves, const Bitmapset *filter_wide,
+					   const Bitmapset *measure_wide, bool index_cols, const double *keep,
+					   const List *vqual, const List *in_clauses)
+{
+	SiftCostInputs in;
+
+	b->filter_row = filter_bytes(b->view, filter, read, ix, index_cols, rel, filter_wide, false, SIFT_WORD_BYTES, keep) +
+		leaves_bytes(b->view, filter_leaves, false, SIFT_WORD_BYTES);
+	b->measure_row = cols_bytes(b->view, measure, ix, index_cols, rel, measure_wide, false, SIFT_WORD_BYTES) +
+		leaves_bytes(b->view, measure_leaves, false, SIFT_WORD_BYTES);
+	b->filter_io_row = filter_bytes(b->view, filter, read, ix, index_cols, NULL, NULL, true, b->io_col_row, keep) +
+		leaves_bytes(b->view, filter_leaves, true, b->io_col_row);
+	b->measure_io_row = cols_bytes(b->view, measure, ix, index_cols, NULL, NULL, true, b->io_col_row) +
+		leaves_bytes(b->view, measure_leaves, true, b->io_col_row);
+	price_addresses(b, ix);
+	in = scan_inputs(b);
+	in.qual_row = pg_qual_cost(root, ix, vqual) + in_lists_cost(b->view, ix, index_cols, in_clauses) +
+		image_ops(root, rel, ix, bms_union(filter, measure), index_cols) * cpu_operator_cost;
+	return in;
+}
+
 static SiftAggAggPrice
 agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec)
 {
@@ -863,16 +868,10 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 		b.f_prune *= 1.0 - answered;
 		b.surv = Max(b.surv * (1.0 - answered), 1.0);
 	}
-	b.filter_row = filter_bytes(b.view, filter, read, ix, true, rel, keys, false, SIFT_WORD_BYTES, keep) + leaves_bytes(b.view, filter_leaves, false, SIFT_WORD_BYTES);
 	measure = bms_difference(read, filter);
 	measure_leaves = bms_del_members(measure_leaves, filter_leaves);
-	b.measure_row = cols_bytes(b.view, measure, ix, true, rel, keys, false, SIFT_WORD_BYTES) + leaves_bytes(b.view, measure_leaves, false, SIFT_WORD_BYTES);
-	b.filter_io_row = filter_bytes(b.view, filter, read, ix, true, NULL, NULL, true, b.io_col_row, keep) + leaves_bytes(b.view, filter_leaves, true, b.io_col_row);
-	b.measure_io_row = cols_bytes(b.view, measure, ix, true, NULL, NULL, true, b.io_col_row) + leaves_bytes(b.view, measure_leaves, true, b.io_col_row);
-	price_addresses(&b, ix);
-	price.in = scan_inputs(&b);
-	price.in.qual_row = pg_qual_cost(root, ix, spec->vqual) + in_lists_cost(b.view, ix, true, spec->indexqual) +
-		image_ops(root, rel, ix, bms_union(filter, measure), true) * cpu_operator_cost;
+	price.in = fill_scan_price_inputs(root, rel, ix, &b, filter, filter_leaves, read, measure, measure_leaves, keys, keys, true, keep,
+									  spec->vqual, spec->indexqual);
 	price.selectivity = Min(b.surv / (price.in.g_eff * sift_f2_granule_rows()), 1.0);
 	price.in.qual_row += derive_row * price.selectivity + pg_qual_rows_cost(root, rel, ix, spec->vqual, price.selectivity);
 	/* Generic keys are hashed, probed and compared in an interner before the group lookup. */
@@ -985,13 +984,8 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	read = key > 0 ? bms_add_member(bms_copy(measure), key - FirstLowInvalidHeapAttributeNumber) : measure;
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
-	b.filter_row = filter_bytes(b.view, filter, read, ix, false, rel, filter, false, SIFT_WORD_BYTES, keep);
-	b.measure_row = cols_bytes(b.view, measure, ix, false, rel, measure, false, SIFT_WORD_BYTES);
-	b.filter_io_row = filter_bytes(b.view, filter, read, ix, false, NULL, NULL, true, b.io_col_row, keep);
-	b.measure_io_row = cols_bytes(b.view, measure, ix, false, NULL, NULL, true, b.io_col_row);
-	price_addresses(&b, ix);
-	in = scan_inputs(&b);
-	in.qual_row = pg_qual_cost(root, ix, vqual) + in_lists_cost(b.view, ix, false, rel->baserestrictinfo) + image_ops(root, rel, ix, bms_union(filter, measure), false) * cpu_operator_cost;
+	in = fill_scan_price_inputs(root, rel, ix, &b, filter, NULL, read, measure, NULL, filter, measure, false, keep,
+								vqual, rel->baserestrictinfo);
 	*open = open_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }

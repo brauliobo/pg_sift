@@ -22,7 +22,9 @@
 #include "agg/safety.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
+#include "agg/join/join.h"
 #include "agg/qual/step.h"
+#include "agg/sip_scan.h"
 #include "agg/vexpr.h"
 
 /* the integer a Const stands for in the order of its leaf: int2, int4, int8, date, timestamp, timestamptz; false for any other type */
@@ -46,6 +48,50 @@ leaf_value(Oid typid, Datum d, int64 *out)
 		default:
 			return false;
 	}
+}
+
+bool
+sift_agg_stat_int_span(PlannerInfo *root, const Var *v, bool require_unique, int64 *lo_out, int64 *hi_out, double *ndv_out, bool *isdefault_out)
+{
+	const int	kinds[] = {STATISTIC_KIND_MCV, STATISTIC_KIND_HISTOGRAM};
+	VariableStatData vd;
+	bool		isdefault = false;
+	double		ndv = 0;
+	int64		lo = PG_INT64_MAX,
+				hi = PG_INT64_MIN;
+
+	examine_variable(root, (Node *) v, 0, &vd);
+	ndv = get_variable_numdistinct(&vd, &isdefault);
+	if (HeapTupleIsValid(vd.statsTuple) &&
+		(!require_unique || (vd.rel != NULL && (vd.isunique || (ndv >= vd.rel->tuples && !isdefault)))))
+	{
+		for (int i = 0; i < lengthof(kinds); i++)
+		{
+			AttStatsSlot slot;
+
+			if (!get_attstatsslot(&slot, vd.statsTuple, kinds[i], InvalidOid, ATTSTATSSLOT_VALUES))
+				continue;
+			for (int j = 0; j < slot.nvalues; j++)
+			{
+				int64		x;
+
+				if (leaf_value(v->vartype, slot.values[j], &x))
+				{
+					lo = Min(lo, x);
+					hi = Max(hi, x);
+				}
+			}
+			free_attstatsslot(&slot);
+		}
+	}
+	ReleaseVariableStats(vd);
+	if (ndv_out != NULL)
+		*ndv_out = ndv;
+	if (isdefault_out != NULL)
+		*isdefault_out = isdefault;
+	*lo_out = lo;
+	*hi_out = hi;
+	return lo <= hi;
 }
 
 int
@@ -494,8 +540,7 @@ static const SiftColCardStats *
 shaped_leaf(const RestrictInfo *ri, const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view)
 {
 	const OpExpr *op = IsA(ri->clause, OpExpr) ? (const OpExpr *) ri->clause : NULL;
-	const RegProcedure est = op != NULL && list_length(op->args) == 2 ? get_oprrest(op->opno) : InvalidOid;
-	const bool	ordering = est == F_EQSEL || est == F_SCALARLTSEL || est == F_SCALARLESEL || est == F_SCALARGTSEL || est == F_SCALARGESEL;
+	const bool	ordering = op != NULL && list_length(op->args) == 2 && sift_agg_ordering_op(op->opno);
 	const int	side = ordering && bms_membership(ri->clause_relids) == BMS_SINGLETON ? (IsA(int_order_kept(linitial(op->args)), Var) ? 0 : 1) : -1;
 	const int	leaf = side >= 0 ? leaf_of(ix, rel->relid, int_order_kept(list_nth(op->args, side))) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
@@ -638,29 +683,14 @@ span_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e, int
 static double
 stats_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e)
 {
-	VariableStatData vd;
-	AttStatsSlot slot;
-	int64		lo = PG_INT64_MAX,
-				hi = PG_INT64_MIN;
+	int64		lo,
+				hi;
 	bool		isdefault;
 	double		ndv;
 
-	examine_variable(root, (Node *) v, 0, &vd);
-	for (int kind = STATISTIC_KIND_MCV; kind <= STATISTIC_KIND_HISTOGRAM; kind++)
-		if (HeapTupleIsValid(vd.statsTuple) && get_attstatsslot(&slot, vd.statsTuple, kind, InvalidOid, ATTSTATSSLOT_VALUES))
-		{
-			for (int i = 0; i < slot.nvalues; i++)
-			{
-				const int64 x = v->vartype == DATEOID ? DatumGetDateADT(slot.values[i]) : DatumGetInt64(slot.values[i]);
-
-				lo = Min(lo, x);
-				hi = Max(hi, x);
-			}
-			free_attstatsslot(&slot);
-		}
-	ndv = get_variable_numdistinct(&vd, &isdefault);
-	ReleaseVariableStats(vd);
-	return lo > hi ? -1 : span_groups(root, rel, v, e, lo, hi, isdefault ? -1 : ndv);
+	if (!sift_agg_stat_int_span(root, v, false, &lo, &hi, &ndv, &isdefault))
+		return -1;
+	return span_groups(root, rel, v, e, lo, hi, isdefault ? -1 : ndv);
 }
 
 /*
@@ -785,4 +815,38 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 	if (n > 1 && ndistinct_stats(rel))
 		return Min(sift_card_ndv_multi(d, n, rows, 0), estimate_num_groups(root, (List *) group_exprs, rows, NULL, NULL));
 	return n == 0 ? 1.0 : sift_card_ndv_multi(d, n, rows, 0);
+}
+
+static const SiftCardStatsView *
+card_index_view(const IndexOptInfo *ix)
+{
+	return ix == NULL || ix->hypothetical ? NULL : sift_agg_rel_card_view(ix->indexoid, false);
+}
+
+void
+sift_agg_card_apply_rel(PlannerInfo *root, RelOptInfo *rel)
+{
+	if (rel->reloptkind != RELOPT_BASEREL)
+		return;
+	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
+		if ((ix->indpred == NIL || ix->predOK) && sift_agg_card_rel(root, rel, ix, card_index_view(ix)))
+			return;
+}
+
+void
+sift_agg_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
+{
+	if (rte->inh)
+		return;
+	sift_agg_card_apply_rel(root, rel);
+	sift_agg_range_join_rows(root, rel);
+	sift_agg_sip_rel_paths(root, rel, rti, rte);
+}
+
+double
+sift_agg_card_group_estimate(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, List *group_exprs, double rows)
+{
+	const double groups = sift_agg_card_groups(root, rel, ix, card_index_view(ix), group_exprs, Max(rows, 1.0));
+
+	return groups >= 1.0 ? groups : estimate_num_groups(root, group_exprs, rows, NULL, NULL);
 }

@@ -13,14 +13,12 @@
 #include "access/relation.h"
 #include "access/table.h"
 #include "access/tableam.h"
-#include "access/visibilitymap.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "storage/bufmgr.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
-#include "utils/snapmgr.h"
 
 #include "agg/vexpr.h"
 #include "col/f2/f2.h"
@@ -28,6 +26,7 @@
 #include "col/f2/store/schema.h"
 #include "col/f2/agg/format.h"
 #include "col/f2/agg/scan_int.h"
+#include "core/cmp.h"
 #include "core/compat.h"
 #include "core/f2/vis.h"
 #include "core/memtrack.h"
@@ -35,11 +34,7 @@
 /* The heap rows of an index: the visibility map says a page is all visible, else the tuple is fetched */
 typedef struct HeapVet
 {
-	Relation	heap;
-	Snapshot	snap;
-	IndexFetchTableData *fetch;
-	TupleTableSlot *slot;
-	Buffer		vmbuf;
+	SiftAggVet	vet;
 	uint64		manifest_ver;	/* read before the scan read the manifest */
 } HeapVet;
 
@@ -115,39 +110,19 @@ vet_new(MemoryContext cx, Relation index, Relation heap, Snapshot snap)
 {
 	HeapVet    *v = MemoryContextAllocZero(cx, sizeof(HeapVet));
 
-	v->heap = heap;
-	v->snap = snap;
+	sift_agg_vet_begin(&v->vet, heap, snap, NULL);
 	v->manifest_ver = sift_vis_f2_manifest_now(index);
-	v->fetch = sift_table_index_fetch_begin(heap);
-	v->slot = table_slot_create(heap, NULL);
 	return v;
-}
-
-static void
-vet_end(HeapVet *v)
-{
-	if (BufferIsValid(v->vmbuf))
-		ReleaseBuffer(v->vmbuf);
-	ExecDropSingleTupleTableSlot(v->slot);
-	table_index_fetch_end(v->fetch);
 }
 
 static bool
 vet_row(HeapVet *v, Cursor *c)
 {
-	ItemPointerData tid;
-	bool		again = false,
-				dead = false;
+	const uint64 addr = c->b.tid[c->row];
 
-	sift_f2_tid_set(&tid, c->b.tid[c->row]);
-	if (ItemPointerGetBlockNumber(&tid) != c->vm_blk)
-	{
-		c->vm_blk = ItemPointerGetBlockNumber(&tid);
-		if (c->b.part == NULL || c->guard.part_gen != c->b.part->part_gen)
-			sift_vis_f2_desc(&c->guard, c->b.part);
-		c->vm_visible = IsMVCCSnapshot(v->snap) && VM_ALL_VISIBLE(v->heap, c->vm_blk, &v->vmbuf) && !c->guard.remapped && sift_vis_f2_current(&c->guard);
-	}
-	return c->vm_visible || table_index_fetch_tuple(v->fetch, &tid, v->snap, v->slot, &again, &dead);
+	if ((BlockNumber) (addr >> 16) != c->vm_blk && (c->b.part == NULL || c->guard.part_gen != c->b.part->part_gen))
+		sift_vis_f2_desc(&c->guard, c->b.part);
+	return sift_agg_vet_f2_row(&v->vet, &c->guard, &c->vm_blk, &c->vm_visible, addr);
 }
 
 /* ---- the merge of the parts of a run ---- */
@@ -192,50 +167,13 @@ key_cmp(const SiftF2Store *st, const Cursor *a, const Cursor *b)
 	return 0;
 }
 
-static void
-heap_swap(JoinSrc *s, int a, int b)
+static inline bool
+cur_before(const SiftF2Store *st, Cursor *const *a, Cursor *const *b)
 {
-	Cursor	   *t = s->heap_of[a];
-
-	s->heap_of[a] = s->heap_of[b];
-	s->heap_of[b] = t;
+	return key_cmp(st, *a, *b) < 0;
 }
 
-static bool
-heap_less(const JoinSrc *s, int a, int b)
-{
-	return key_cmp(s->store, s->heap_of[a], s->heap_of[b]) < 0;
-}
-
-static void
-heap_down(JoinSrc *s, int i)
-{
-	for (;;)
-	{
-		int			least = i,
-					l = 2 * i + 1,
-					r = l + 1;
-
-		if (l < s->nheap && heap_less(s, l, least))
-			least = l;
-		if (r < s->nheap && heap_less(s, r, least))
-			least = r;
-		if (least == i)
-			return;
-		heap_swap(s, i, least);
-		i = least;
-	}
-}
-
-static void
-heap_add(JoinSrc *s, Cursor *c)
-{
-	int			i = s->nheap++;
-
-	s->heap_of[i] = c;
-	for (; i > 0 && heap_less(s, i, (i - 1) / 2); i = (i - 1) / 2)
-		heap_swap(s, i, (i - 1) / 2);
-}
+SIFT_DEFINE_HEAP(cur_heap, Cursor *, const SiftF2Store *, cur_before)
 
 static void
 cursor_start(JoinSrc *s, SiftStorePart *part)
@@ -248,7 +186,7 @@ cursor_start(JoinSrc *s, SiftStorePart *part)
 	if (s->vet != NULL)
 		sift_vis_f2_begin(&c->guard, s->rel, s->vet->manifest_ver);
 	if (cursor_advance(c))
-		heap_add(s, c);
+		cur_heap_push(s->heap_of, (size_t) s->nheap++, c, s->store);
 }
 
 /* the next part of the run, or all of them for a sorted source, whose rows are merged; false when the scan has no more */
@@ -287,7 +225,8 @@ merge_pop(JoinSrc *s)
 
 	if (!cursor_advance(c))
 		s->heap_of[0] = s->heap_of[--s->nheap];
-	heap_down(s, 0);
+	if (s->nheap > 0)
+		cur_heap_sift_down(s->heap_of, 0, (size_t) s->nheap, s->store);
 }
 
 /* ---- the vectors of a batch ---- */
@@ -653,7 +592,7 @@ src_close(SiftAggSource *base)
 	sift_f2_store_scan_close(s->scan);
 	ExecDropSingleTupleTableSlot(s->fslot);
 	if (s->vet != NULL)
-		vet_end(s->vet);
+		sift_agg_vet_end(&s->vet->vet);
 	if (s->heap != s->rel)
 		table_close(s->heap, NoLock);
 	relation_close(s->rel, NoLock);

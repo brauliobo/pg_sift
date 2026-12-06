@@ -3,7 +3,7 @@
  */
 #include "postgres.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/part_lock.h"
 #include "core/hash.h"
 

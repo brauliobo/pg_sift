@@ -105,6 +105,42 @@ ak_fits_i64(SiftI128 s, int64 *out)
 /* The row of the i-th active row */
 #define ROW_OF_SEL(sel, i)	((sel) ? (sel)[i] : (i))
 
+#define AK_THREE(a, b)		((a) < (b) ? -1 : (a) > (b))
+
+/* The words of n bits: BITS the bits of the W rows from row j, ROW the bit of row j of the tail */
+#define AK_PRED_BITS(out, n, W, BITS, ROW) \
+	do { \
+		const int nw_ = AK_NW(n); \
+		for (int w_ = 0; w_ < nw_; w_++) \
+		{ \
+			const int base_ = w_ * 64, end_ = Min(base_ + 64, (int) (n)); \
+			uint64 word_ = 0; \
+			int j = base_; \
+			for (; j + (W) <= end_; j += (W)) \
+				word_ |= (uint64) (BITS) << (j - base_); \
+			for (; j < end_; j++) \
+				word_ |= (uint64) (ROW) << (j - base_); \
+			(out)[w_] = word_; \
+		} \
+	} while (0)
+
+#define AK_CMP_ARGS(o)		out, v, n, o, c
+#define AK_CMP2_ARGS(o)		out, a, b, n, o
+#define AK_DEF_CMP(attr, name, suffix, ARGS, CALLARGS) \
+attr void \
+ak_##name##_##suffix ARGS \
+{ \
+	switch (op) \
+	{ \
+		case SCMP_EQ: name##_k(CALLARGS(SCMP_EQ)); return; \
+		case SCMP_NE: name##_k(CALLARGS(SCMP_NE)); return; \
+		case SCMP_LT: name##_k(CALLARGS(SCMP_LT)); return; \
+		case SCMP_LE: name##_k(CALLARGS(SCMP_LE)); return; \
+		case SCMP_GT: name##_k(CALLARGS(SCMP_GT)); return; \
+		case SCMP_GE: name##_k(CALLARGS(SCMP_GE)); return; \
+	} \
+}
+
 #define AK_HASH_STEP(h, x, mix)	sift_aggk_hash1((mix) ? (((h) << 5) | ((h) >> 59)) ^ (x) : (x))
 
 /* The indexes of the set bits of a byte, 8 bytes a row, for the selection vector of the vector levels */
@@ -230,6 +266,37 @@ ak_sv_hash(uint64 h, const SiftStrView *v, bool mix)
 	if (v->len > 12)
 		return AK_HASH_STEP(h, sift_aggk_hash_bytes(v->u.ptr, v->len), mix);
 	return AK_HASH_STEP(AK_HASH_STEP(h, hdr, mix), tail, true);
+}
+
+/* Four views from an 8x64-bit equality mask e (2 lanes per view): equal halves say it, only >12B views compare bytes */
+static inline uint64
+ak_sv_mask4(uint32 e, const SiftStrView *v, bool tlong, const SiftStrView *target, uint32 vb)
+{
+	if (!tlong)
+	{
+		const uint32 both = e & (e >> 1);
+
+		return ((both & 1) | ((both >> 1) & 2) | ((both >> 2) & 4) | ((both >> 3) & 8)) & vb;
+	}
+	return ((e & 1) && (vb & 1) && ak_sv_eq(&v[0], target)) | ((uint64) ((e & 4) && (vb & 2) && ak_sv_eq(&v[1], target)) << 1) |
+		((uint64) ((e & 16) && (vb & 4) && ak_sv_eq(&v[2], target)) << 2) | ((uint64) ((e & 64) && (vb & 8) && ak_sv_eq(&v[3], target)) << 3);
+}
+
+static inline void
+ak_stream_run_finish(uint64 *out, const uint64 *valid, uint16 n)
+{
+	const int	nw = AK_NW(n);
+
+	if (valid)
+		for (int w = 0; w < nw; w++)
+		{
+			const uint64 vw = valid[w],
+						prev = (vw << 1) | (w ? valid[w - 1] >> 63 : 0);
+
+			out[w] = ((vw ^ prev) | (vw & out[w])) & (w == nw - 1 ? AK_TAIL(n) : ~UINT64CONST(0));
+		}
+	if (nw)
+		out[0] |= 1;
 }
 
 /* The rows [lo, n) of the bitmap with any bit set (a reduction found nothing when none) */

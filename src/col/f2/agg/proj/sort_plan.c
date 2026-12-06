@@ -34,6 +34,7 @@
 
 #include "agg/cscan.h"
 #include "agg/safety.h"
+#include "agg/vet.h"
 #include "col/f2/agg/proj/sort_ios.h"
 #include "col/f2/agg/proj/ctx.h"
 #include "col/f2/agg/proj/key.h"
@@ -730,12 +731,7 @@ owner_of(const ProjSortState *st)
 static bool
 fetch_visible(ProjSortState *st, uint64 tid, TupleTableSlot *slot)
 {
-	ItemPointerData ip;
-	bool		again = false,
-				dead = false;
-
-	sift_f2_tid_set(&ip, tid);
-	return table_index_fetch_tuple(st->fetch, &ip, st->css.ss.ps.state->es_snapshot, slot, &again, &dead);
+	return sift_agg_vet_fetch_tid(st->fetch, st->css.ss.ps.state->es_snapshot, slot, tid);
 }
 
 /* The row of vet_slot in the kind of slot the quals and the target list of the node were compiled for: a statement that reads cells only has a virtual slot of its own, which the relation's tuple is copied to */

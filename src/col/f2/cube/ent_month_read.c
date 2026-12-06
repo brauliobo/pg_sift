@@ -6,6 +6,7 @@
 #include "core/host.h"
 #include "storage/fd.h"
 
+#include "core/cmp.h"
 #include "core/memtrack.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/ent_month_int.h"
@@ -288,43 +289,13 @@ em_seccur_next(EmSecCur *c)
 	}
 }
 
-static void
-em_secheap_sift_down(uint32 *heap, uint32 hsize, uint32 pos, const EmSecCur *cur)
+static inline bool
+em_seccur_before(const EmSecCur *cur, const uint32 *a, const uint32 *b)
 {
-	uint32		v = heap[pos];
-
-	for (;;)
-	{
-		uint32		ch = 2 * pos + 1;
-
-		if (ch >= hsize)
-			break;
-		if (ch + 1 < hsize && em_key_cmp(&cur[heap[ch + 1]].k, &cur[heap[ch]].k) < 0)
-			ch++;
-		if (em_key_cmp(&cur[v].k, &cur[heap[ch]].k) <= 0)
-			break;
-		heap[pos] = heap[ch];
-		pos = ch;
-	}
-	heap[pos] = v;
+	return em_key_cmp(&cur[*a].k, &cur[*b].k) < 0;
 }
 
-static void
-em_secheap_push(uint32 *heap, uint32 *hsize, uint32 id, const EmSecCur *cur)
-{
-	uint32		pos = (*hsize)++;
-
-	while (pos > 0)
-	{
-		uint32		p = (pos - 1) / 2;
-
-		if (em_key_cmp(&cur[heap[p]].k, &cur[id].k) <= 0)
-			break;
-		heap[pos] = heap[p];
-		pos = p;
-	}
-	heap[pos] = id;
-}
+SIFT_DEFINE_HEAP(em_secheap, uint32, const EmSecCur *, em_seccur_before)
 
 /* Shared k-way min-heap streaming merge; when drop_ents != NULL, entries of secs[0] matching sorted drop_ents are skipped */
 static void
@@ -352,7 +323,7 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 		}
 		em_seccur_next(&cur[s]);
 		if (cur[s].valid)
-			em_secheap_push(heap, &hsize, s, cur);
+			em_secheap_push(heap, (size_t) hsize++, s, cur);
 	}
 	if (hsize == 0)
 	{
@@ -371,11 +342,11 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 
 		em_seccur_next(&cur[s0]);
 		if (cur[s0].valid)
-			em_secheap_sift_down(heap, hsize, 0, cur);
+			em_secheap_sift_down(heap, 0, (size_t) hsize, cur);
 		else if (--hsize > 0)
 		{
 			heap[0] = heap[hsize];
-			em_secheap_sift_down(heap, hsize, 0, cur);
+			em_secheap_sift_down(heap, 0, (size_t) hsize, cur);
 		}
 		if (hsize == 0 || em_key_cmp(&cur[heap[0]].k, &best) != 0)
 		{
@@ -415,11 +386,11 @@ em_merge_sections_impl(const SiftScopeSection *secs, uint32 nsecs,
 					pfree(ob);
 				em_seccur_next(&cur[sr]);
 				if (cur[sr].valid)
-					em_secheap_sift_down(heap, hsize, 0, cur);
+					em_secheap_sift_down(heap, 0, (size_t) hsize, cur);
 				else if (--hsize > 0)
 				{
 					heap[0] = heap[hsize];
-					em_secheap_sift_down(heap, hsize, 0, cur);
+					em_secheap_sift_down(heap, 0, (size_t) hsize, cur);
 				}
 			}
 			if (have)

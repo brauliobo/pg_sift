@@ -15,6 +15,7 @@
 
 #include "agg/budget.h"
 #include "agg/group/topk.h"
+#include "core/cmp.h"
 
 /* A held row: its Datums and flags are made once for the slot, and its by-reference values are packed in vbuf, which only grows: a row that replaces the worst allocates nothing once the slot has held a row as large */
 typedef struct TopRow
@@ -90,45 +91,13 @@ rows_cmp(const SiftGTopK *t, const TopRow *a, const TopRow *b)
 	return 0;
 }
 
-static void
-sift_up(SiftGTopK *t, uint32 i)
+static inline bool
+rows_worse(SiftGTopK *t, const TopRow *a, const TopRow *b)
 {
-	while (i > 0)
-	{
-		const uint32 parent = (i - 1) / 2;
-		TopRow		tmp;
-
-		if (rows_cmp(t, &t->rows[i], &t->rows[parent]) <= 0)
-			break;
-		tmp = t->rows[i];
-		t->rows[i] = t->rows[parent];
-		t->rows[parent] = tmp;
-		i = parent;
-	}
+	return rows_cmp(t, a, b) > 0;
 }
 
-static void
-sift_down(SiftGTopK *t, uint32 i, uint32 n)
-{
-	for (;;)
-	{
-		uint32		worst = i,
-					l = 2 * i + 1,
-					r = l + 1;
-		TopRow		tmp;
-
-		if (l < n && rows_cmp(t, &t->rows[l], &t->rows[worst]) > 0)
-			worst = l;
-		if (r < n && rows_cmp(t, &t->rows[r], &t->rows[worst]) > 0)
-			worst = r;
-		if (worst == i)
-			return;
-		tmp = t->rows[i];
-		t->rows[i] = t->rows[worst];
-		t->rows[worst] = tmp;
-		i = worst;
-	}
-}
+SIFT_DEFINE_HEAP(topk_heap, TopRow, SiftGTopK *, rows_worse)
 
 typedef struct TopValue
 {
@@ -301,7 +270,7 @@ ties_put(SiftGTopK *t, const Datum *values, const bool *isnull, uint64 total)
 		return;
 	}
 	t->rows[0] = fresh;
-	sift_down(t, 0, t->n);
+	topk_heap_sift_down(t->rows, 0, t->n, t);
 	if (rows_cmp(t, &old, &t->rows[0]) == 0)
 		tie_add(t, &old);
 	else
@@ -389,7 +358,7 @@ sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 			t->rows = repalloc(t->rows, Min(Min(t->k, t->n * 2), MaxAllocSize / sizeof(TopRow)) * sizeof(TopRow));
 		t->rows[t->n] = (TopRow) {0};
 		fill_row(t, &t->rows[t->n], values, isnull, total);
-		sift_up(t, t->n++);
+		topk_heap_sift_up(t->rows, t->n++, t);
 		return;
 	}
 	if (t->ties)
@@ -398,7 +367,7 @@ sift_gtopk_put(SiftGTopK *t, const Datum *values, const bool *isnull)
 		return;
 	}
 	fill_row(t, &t->rows[0], values, isnull, total);
-	sift_down(t, 0, t->n);
+	topk_heap_sift_down(t->rows, 0, t->n, t);
 }
 
 void
@@ -416,7 +385,7 @@ sift_gtopk_finish(SiftGTopK *t)
 		CHECK_FOR_INTERRUPTS();
 		t->rows[0] = t->rows[n - 1];
 		t->rows[n - 1] = tmp;
-		sift_down(t, 0, n - 1);
+		topk_heap_sift_down(t->rows, 0, n - 1, t);
 	}
 }
 

@@ -16,7 +16,7 @@
 #include "storage/proc.h"
 #include "utils/timestamp.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/dispatch.h"
 #include "core/shm/lease.h"
 #include "core/shm/lease_int.h"

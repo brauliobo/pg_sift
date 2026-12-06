@@ -15,7 +15,7 @@
 #include "storage/procarray.h"
 #include "utils/memutils.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/uniq/shm.h"
 #include "core/dispatch.h"
 #include "core/f2/gate.h"

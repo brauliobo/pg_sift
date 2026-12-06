@@ -9,7 +9,6 @@
 
 #include "agg/group/int.h"
 #include "agg/unnest/cells.h"
-#include "agg/vexpr/str.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/agg/map_preagg.h"
@@ -65,12 +64,7 @@ typedef struct TwoPreaggCtx
 static int
 col_dim(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
 {
-	const int	leaf = sift_f2_offer_leaf(o, ctx->inner_spec->ext->elem.col_leaf[c]);
-
-	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_leaf[d] == leaf)
-			return d;
-	return -1;
+	return sift_agg_preagg_find_dim(cd, sift_f2_offer_leaf(o, ctx->inner_spec->ext->elem.col_leaf[c]));
 }
 
 static bool
@@ -267,41 +261,7 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 static bool
 dist_gran_ok(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
 {
-	const TwoPartBind *pb = &ctx->pb;
-	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
-
-	for (int j = 0; j < ctx->plan->naggs; j++)
-	{
-		const int	d = pb->dist[j];
-		const bool	is_str = pb->dist_str[j];
-
-		if (d < 0)
-			continue;
-		for (uint32 c = 0; c < gran->ncells; c++)
-		{
-			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
-
-			if (grp->row_count == 0)
-				continue;
-			for (int b = 0; b < nb; b++)
-			{
-				const SiftPreaggDistRef *ref;
-				uint8		mode;
-
-				if (cd->bin_meas != 0 && !((pb->bin_mask[j] >> b) & 1))
-					continue;
-				ref = cd->bin_meas != 0 ? sift_pag_bin_dist(cd, grp, d, b) : sift_pag_dist(cd, grp, d);
-				mode = ref->mode & SIFT_PDIST_MODE_MASK;
-				if (mode == SIFT_PDIST_EMPTY)
-					continue;
-				if (mode == SIFT_PDIST_OVERFLOW)
-					return false;
-				if (is_str ? (mode != SIFT_PDIST_U32_LIST && mode != SIFT_PDIST_DICT_BM) : (mode != SIFT_PDIST_I64_LIST))
-					return false;
-			}
-		}
-	}
-	return true;
+	return sift_agg_preagg_dist_gran_ok(cd, gran, ctx->plan->naggs, ctx->pb.dist, ctx->pb.dist_str, ctx->pb.bin_mask);
 }
 
 static void
@@ -326,15 +286,7 @@ cell_dims(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, uint32 n)
 
 			if ((grp->dim_null_mask >> d) & 1)
 				continue;
-			if (ctx->ev[c].type == SVEC_STRVIEW)
-			{
-				const SiftKeyDict *dict = &pb->dict[d];
-				const uint32 code = sift_granule_dict_code(grp->keys[d], &dict->d);
-
-				((SiftStrView *) ctx->ev[c].data)[n] = sift_vstr_make(dict->d.bytes + dict->d.off[code], dict->d.off[code + 1] - dict->d.off[code]);
-			}
-			else
-				((int64 *) ctx->ev[c].data)[n] = grp->keys[d];
+			sift_agg_preagg_dict_str_vec(&ctx->ev[c], &pb->dict[d], grp->keys[d], n);
 			ctx->ev[c].valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
@@ -543,17 +495,7 @@ fold_dist(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGran 
 				for (uint32 v = 0; v < nv; v++)
 				{
 					cell_dims(ctx, grp, n);
-					if (is_str)
-					{
-						const SiftKeyDict *dict = &pb->ddict[d];
-						const uint32 code = sift_granule_dict_code(ctx->dvals[v], &dict->d);
-
-						((SiftStrView *) ctx->dv.data)[n] = sift_vstr_make(dict->d.bytes + dict->d.off[code], dict->d.off[code + 1] - dict->d.off[code]);
-					}
-					else if (ctx->dv.type == SVEC_I32)
-						((int32 *) ctx->dv.data)[n] = (int32) ctx->dvals[v];
-					else
-						((int64 *) ctx->dv.data)[n] = ctx->dvals[v];
+					sift_agg_preagg_dict_str_vec(&ctx->dv, is_str ? &pb->ddict[d] : NULL, ctx->dvals[v], n);
 					if (++n == SIFT_VEC_LEN)
 					{
 						emit_dist(ctx, j, n);

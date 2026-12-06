@@ -9,7 +9,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/cache.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/compact/compact.h"
 #include "col/f2/key_sig.h"

@@ -16,7 +16,7 @@
 #include "core/shm/manifest.h"
 #include "core/shm/budget.h"
 #include "col/dictshm/dictshm.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/leafshm.h"
 
 PG_FUNCTION_INFO_V1(sift_shared_memory);

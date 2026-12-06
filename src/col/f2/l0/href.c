@@ -13,7 +13,7 @@
 #include "storage/lmgr.h"
 
 #include "col/f2/l0/href_fetch.h"
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"

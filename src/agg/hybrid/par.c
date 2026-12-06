@@ -92,16 +92,6 @@ struct HybridAggPar
 	bool		escalated;
 };
 
-static uint32
-count_distinct(const SiftAggSpec *spec)
-{
-	uint32		n = 0;
-
-	for (int j = 0; j < spec->naggs; j++)
-		n += sift_agg_kind_distinct(spec->agg[j].kind);
-	return n;
-}
-
 static bool
 has_float_sum_avg(const SiftAggSpec *spec)
 {
@@ -110,14 +100,6 @@ has_float_sum_avg(const SiftAggSpec *spec)
 			(spec->agg[j].arg.typid == FLOAT4OID || spec->agg[j].arg.typid == FLOAT8OID))
 			return true;
 	return false;
-}
-
-static double
-participants_of(int workers)
-{
-	double		leader = parallel_leader_participation ? Max(1.0 - 0.3 * workers, 0.0) : 0.0;
-
-	return Max((double) workers + leader, 1.0);
 }
 
 void
@@ -157,13 +139,13 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 	if (!force && e->rows * e->sel_bm25 < Max((double) sift_agg_par_min_rows, SIFT_HYB_PAR_MIN_ROWS))
 		return;
 	nworkers = force ? max_parallel_workers_per_gather : Min(max_parallel_workers_per_gather, Max(1, (int) ceil(Max(e->heap_blocks, 1.0) / 4.0)));
-	if (count_distinct(spec) > 0)
+	if (sift_agg_par_count_distinct(spec) > 0)
 		strategy = spec->nkeys == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
 	else if (groups <= (double) sift_agg_par_two_stage_cap((uint32) nworkers))
 		strategy = SAGG_P_TWO_STAGE;
 	else
 		strategy = SAGG_P_RADIX_GROUPED;
-	part = participants_of(nworkers);
+	part = sift_agg_par_participants(nworkers);
 	par_cost = parallel_setup_cost + cost / part + (cpu_tuple_cost + parallel_tuple_cost) * groups;
 	par_spec = *spec;
 	par_spec.par_strategy = strategy;
@@ -290,20 +272,8 @@ sift_hybrid_agg_par_estimate(HybridAggPar *par, ParallelContext *pcxt)
 	if (par->dir_buf == NULL)
 		par->dir_buf = sift_index_dir_export(par->h->text_index, &par->dir_len);
 	plan_units(par, pcxt->nworkers);
-	par->shape = (SiftAggParShape) {
-		.strategy = strategy,
-		.nworkers = pcxt->nworkers,
-		.n_parts = 1,
-		.part_ref_bytes = 0,
-		.n_children = 0,
-		.n_staged_dead = 0,
-		.n_aggs = (uint32) spec->naggs,
-		.n_dist = count_distinct(spec),
-		.max_chunks = sift_agg_par_chunks(strategy, chunk_budget(spec, pcxt->nworkers + 1, radix_nparts)),
-		.radix_nparts = radix_nparts,
-		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),
-		.lookup_bytes = 0
-	};
+	sift_agg_par_shape_fill(&par->shape, spec, strategy, pcxt->nworkers, 1, 0, 0, 0,
+							chunk_budget(spec, pcxt->nworkers + 1, radix_nparts), 0);
 	MemoryContextSwitchTo(old);
 	return SIFT_PAR_SHM_ALIGN + TYPEALIGN(SIFT_PAR_SHM_ALIGN, sizeof(HybridParHdr)) + sift_agg_par_dsm_size(&par->shape);
 }

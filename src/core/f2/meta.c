@@ -10,7 +10,7 @@
 #include "storage/buf_internals.h"
 #include "storage/spin.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
 #include "core/extlock.h"
 #include "core/maint/pacer.h"

@@ -40,4 +40,22 @@ typedef struct SiftChainSpec
 /* The chain of the n entries on ceil(n / cap) blocks of alloc, taken before any page is locked: its head, InvalidBlockNumber when n <= 0 */
 extern BlockNumber sift_f2_chain_write(Relation rel, const SiftChainSpec *s);
 
+/* Handles one validated page of a chain and returns its next block (InvalidBlockNumber at the end) */
+typedef BlockNumber (*SiftChainPageFn) (Relation rel, BlockNumber blk, Page page, void *arg);
+
+typedef struct SiftChainReadSpec
+{
+	const char *what;
+	SiftPageType type;
+	uint32		magic;			/* expected uint32 at SiftPageGetData(page), or 0 */
+	uint64		gen;
+	uint32		part_id;
+	int		   *pages;			/* incremented once per read page if non-NULL */
+	SiftChainPageFn on_page;
+	void	   *arg;
+} SiftChainReadSpec;
+
+/* Walks a page chain from head with cycle detection, reads/validates each page into a local copy before releasing its buffer, and calls on_page */
+extern void sift_f2_chain_read(Relation rel, BlockNumber head, const SiftChainReadSpec *s);
+
 #endif							/* SIFT_F2_CHAIN_IO_H */

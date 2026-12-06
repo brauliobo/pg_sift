@@ -135,12 +135,8 @@ static bool
 heap_row_visible(void *arg, uint64 tid)
 {
 	HeapVisible *hv = arg;
-	ItemPointerData ip;
-	bool		again = false,
-				dead = false;
 
-	sift_f2_tid_set(&ip, tid);
-	return table_index_fetch_tuple(hv->fetch, &ip, hv->h->snap, hv->slot, &again, &dead);
+	return sift_agg_vet_fetch_tid(hv->fetch, hv->h->snap, hv->slot, tid);
 }
 
 /* The relation a SERIALIZABLE read of the host conflicts on, as its scan does (col/f2/agg/source_rel.c locks the same); NULL outside SERIALIZABLE */
@@ -280,9 +276,7 @@ typedef struct RestScan
 	SiftAggRowFn fn;
 	void	   *arg;
 	SiftCell   *row;
-	IndexFetchTableData *fetch;
-	TupleTableSlot *slot;
-	Buffer		vmbuf;
+	SiftAggVet	vet;
 	BlockNumber vm_blk;
 	bool		vm_visible;
 	SiftVisF2Guard guard;		/* the map is trusted for the rows of the part of the batch while the part is current (core/f2/vis.h) */
@@ -291,17 +285,7 @@ typedef struct RestScan
 static bool
 row_visible(RestScan *s, uint64 addr)
 {
-	ItemPointerData tid;
-	bool		again = false,
-				dead = false;
-
-	sift_f2_tid_set(&tid, addr);
-	if (ItemPointerGetBlockNumber(&tid) != s->vm_blk)
-	{
-		s->vm_blk = ItemPointerGetBlockNumber(&tid);
-		s->vm_visible = VM_ALL_VISIBLE(s->h->heap, s->vm_blk, &s->vmbuf) && IsMVCCSnapshot(s->h->snap) && !s->guard.remapped && sift_vis_f2_current(&s->guard);
-	}
-	return s->vm_visible || table_index_fetch_tuple(s->fetch, &tid, s->h->snap, s->slot, &again, &dead);
+	return sift_agg_vet_f2_row(&s->vet, &s->guard, &s->vm_blk, &s->vm_visible, addr);
 }
 
 static SiftCell
@@ -353,8 +337,7 @@ rest_of_col(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64
 	IndexScanDesc scan;
 
 	s.row = null_row(h->store->ncols);
-	s.fetch = sift_table_index_fetch_begin(h->heap);
-	s.slot = table_slot_create(h->heap, NULL);
+	sift_agg_vet_begin(&s.vet, h->heap, h->snap, NULL);
 	sift_vis_f2_begin(&s.guard, h->rel, plan->manifest_version);
 	scan = sift_index_beginscan(h->heap, h->rel, h->snap, h->nkeys);
 	index_rescan(scan, h->keys, h->nkeys, NULL, 0);
@@ -362,10 +345,7 @@ rest_of_col(const SiftAggProjHost *h, const SiftPlanSnapshot *plan, const uint64
 	sift_f2_scan_set_plan(scan, plan);
 	sift_f2_scan_sink_maybe(scan, rest_sink, &s, leaves, nleaves);
 	index_endscan(scan);
-	if (BufferIsValid(s.vmbuf))
-		ReleaseBuffer(s.vmbuf);
-	ExecDropSingleTupleTableSlot(s.slot);
-	table_index_fetch_end(s.fetch);
+	sift_agg_vet_end(&s.vet);
 	pfree(s.row);
 	return true;
 }

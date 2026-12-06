@@ -15,7 +15,7 @@
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
 
-#include "col/dsmreg.h"
+#include "core/shm/dsmreg.h"
 #include "core/errctx.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"

@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "core/cmp.h"
 #include "core/f1/tomb/tomb.h"
 #include "core/f1/tomb/dv.h"
 #include "core/f1/tomb/int.h"
@@ -75,39 +76,16 @@ head_key(const SiftTombWalk *w, uint32 run)
 }
 
 /* Runs order by the key of their next entry, equal keys by run: the oldest source first */
-static bool
-head_before(const SiftTombWalk *w, uint32 a, uint32 b)
+static inline bool
+head_before(const SiftTombWalk *w, const uint32 *a, const uint32 *b)
 {
-	uint64		ka = head_key(w, a),
-				kb = head_key(w, b);
+	uint64		ka = head_key(w, *a),
+				kb = head_key(w, *b);
 
-	return ka != kb ? ka < kb : a < b;
+	return ka != kb ? ka < kb : *a < *b;
 }
 
-static void
-heap_down(SiftTombWalk *w, uint32 at)
-{
-	for (;;)
-	{
-		uint32		least = at,
-					l = 2 * at + 1,
-					r = l + 1;
-
-		if (l < w->nheap && head_before(w, w->heap[l], w->heap[least]))
-			least = l;
-		if (r < w->nheap && head_before(w, w->heap[r], w->heap[least]))
-			least = r;
-		if (least == at)
-			return;
-		{
-			uint32		run = w->heap[at];
-
-			w->heap[at] = w->heap[least];
-			w->heap[least] = run;
-		}
-		at = least;
-	}
-}
+SIFT_DEFINE_HEAP(tomb_heap, uint32, const SiftTombWalk *, head_before)
 
 /* The entries of the log in (key, seq) order: the runs and the array of the log merged, equal keys oldest source first */
 void
@@ -124,8 +102,7 @@ sift_tomb_walk_begin(SiftTombWalk *w, SiftTombLog *t)
 		if (sift_srun_cur_peek(&w->cur[r]) != NULL)
 			w->heap[w->nheap++] = r;
 	}
-	for (uint32 k = w->nheap / 2; k > 0; k--)
-		heap_down(w, k - 1);
+	tomb_heap_heapify(w->heap, (size_t) w->nheap, w);
 }
 
 /* The next entry, NULL at the end: one of the array in place (keep may rewrite it), or a copy of one of a run */
@@ -143,7 +120,8 @@ sift_tomb_walk_next(SiftTombWalk *w)
 	sift_srun_cur_next(&w->cur[from]);
 	if (sift_srun_cur_peek(&w->cur[from]) == NULL)
 		w->heap[0] = w->heap[--w->nheap];
-	heap_down(w, 0);
+	if (w->nheap > 0)
+		tomb_heap_sift_down(w->heap, 0, (size_t) w->nheap, w);
 	return &w->copy;
 }
 
