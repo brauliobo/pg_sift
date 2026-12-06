@@ -346,7 +346,6 @@ col/f1/scan/unit.c
 col/f1/scope/fill.c
 col/f1/scope/floor.c
 col/f1/scope/paid.c
-col/f1/scope/rows.c
 col/f1/scope/sample.c
 col/f1/seg/dead.c
 col/f1/seg/dict_ref.c

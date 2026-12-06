@@ -14,14 +14,6 @@
 	SIFT_ARENA_END
 
 bool
-sift_cc_open_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, SiftCc **cc)
-{
-	SIFT_ARENA_TRY(a, err)
-		*cc = sift_cc_open(NULL, blob, len, verify);
-	SIFT_ARENA_END
-}
-
-bool
 sift_cc_open_rows_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, uint32 nrows, SiftCc **cc)
 {
 	SIFT_ARENA_TRY(a, err)

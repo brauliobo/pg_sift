@@ -9,12 +9,6 @@ typedef struct L0Adapter
 	void	   *ctx;
 } L0Adapter;
 
-Size
-sift_l0_gc_shmem_size(void)
-{
-	return sizeof(SiftL0GroupCommit);
-}
-
 void
 sift_l0_gc_init(SiftL0GroupCommit *gc)
 {

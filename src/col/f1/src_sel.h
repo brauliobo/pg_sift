@@ -39,8 +39,6 @@ extern void sift_srcsel_read(SiftSrcSel *a, const SiftColUnit *cu, int col, Sift
  * dictionary of a code leaf is set in *dict. For a unit that is not compacted (a.compact): the rows of a compacted unit are read with sift_srcsel_read.
  * The values the column cannot hold are flagged in buf->ovf (an error without it).
  */
-/* The values of a read of the rows idx[0..v->n) of a unit of nrow rows, at their rows in the caller's storage (nrow + SIFT_SRC_PAD values); the other rows are zero */
-extern void sift_srcsel_scatter(const SiftSrcLeaf *l, const SiftColVec *v, const uint32 *idx, size_t nrow, const SiftSrcBuf *buf, SiftSrcDict *dict, SiftSrcVec *vec);
 /* A dictionary of the engine as the source's: the strings in place, or (a read that stayed in the segment) fetched by code and loaded whole on demand */
 extern SiftSrcDict sift_srcsel_src_dict(const SiftColDict *d);
 /* The caller's buffers of one leaf: room for cap values of any vector type, their null flags and overflow bits */
@@ -58,8 +56,6 @@ extern void sift_srcsel_leaf_buf(MemoryContext cxt, SiftSrcLeafBuf *b, size_t n)
 extern void sift_srcsel_fill(SiftSrcSel *a, const SiftSrcLeaf *l, const SiftColVec *v, const SiftSrcBuf *buf, SiftSrcDict *dict, SiftSrcVec *vec);
 /* The ordinals, in the unit as stored, of the rows of the executor's numbering, for sift_col_read_idx (padded with SIFT_COL_IDXPAD zeros) */
 extern uint32 *sift_srcsel_ords(const SiftSrcSel *a, const uint32 *rows, int n);
-/* The selection of the executor's bits (the rows of a unit of nrow) */
-extern void sift_srcsel_bits(SiftColSource *src, uint32 nrow, const uint64 *bits, SiftColSel *sel);
 extern void sift_srcsel_read_lane(SiftSrcSel *a, const SiftColUnit *cu, int col, const SiftSrcLeaf *l, const SiftSrcBuf *buf, SiftSrcDict *dict, SiftSrcVec *vec);
 extern void sift_srcsel_live(SiftSrcSel *a, const SiftColUnit *cu, uint64 *bits);
 extern bool sift_srcsel_vet_needed(const SiftColUnit *cu);

@@ -444,9 +444,9 @@ cut_query(const Cut *c)
 	return top;
 }
 
-/* the sub-select rti of q whose window the WHERE of q cuts, as the arrays when apply; whether it is one */
+/* the sub-select rti of q whose window the WHERE of q cuts, rewritten to the arrays; whether it is one */
 static bool
-cut_of(Query *q, Index rti, bool apply)
+cut_of(Query *q, Index rti)
 {
 	RangeTblEntry *rte = rt_fetch(rti, q->rtable);
 	Cut			c = {.sub = rte->subquery};
@@ -486,8 +486,6 @@ cut_of(Query *q, Index rti, bool apply)
 		c.sub->havingQual != NULL || c.sub->distinctClause != NIL || c.sub->sortClause != NIL || c.sub->limitOffset != NULL || c.sub->limitCount != NULL ||
 		c.sub->rowMarks != NIL || contain_volatile_functions((Node *) c.sub) || !cut_columns(&c) || c.cols == NIL)
 		return false;
-	if (!apply)
-		return true;
 	rte->subquery = cut_query(&c);
 	if (c.cut.kind == SIFT_CUT_ROWS)
 	{
@@ -499,33 +497,33 @@ cut_of(Query *q, Index rti, bool apply)
 
 /* the sub-selects that stand in the FROM list or under the inner joins of q (a condition of the WHERE is one of every row they leave) */
 static bool
-cut_in(Query *q, Node *n, bool apply)
+cut_in(Query *q, Node *n)
 {
 	if (IsA(n, RangeTblRef))
-		return cut_of(q, ((RangeTblRef *) n)->rtindex, apply);
+		return cut_of(q, ((RangeTblRef *) n)->rtindex);
 	if (IsA(n, JoinExpr) && ((JoinExpr *) n)->jointype == JOIN_INNER)
 	{
-		const bool	left = cut_in(q, ((JoinExpr *) n)->larg, apply);
+		const bool	left = cut_in(q, ((JoinExpr *) n)->larg);
 
-		return cut_in(q, ((JoinExpr *) n)->rarg, apply) || left;
+		return cut_in(q, ((JoinExpr *) n)->rarg) || left;
 	}
 	return false;
 }
 
 bool
-sift_agg_window_cut(Query *q, bool apply)
+sift_agg_window_cut(Query *q)
 {
 	bool		changed = false;
 
 	if (q->commandType != CMD_SELECT || q->jointree == NULL)
 		return false;
 	foreach_ptr(Node, item, q->jointree->fromlist)
-		changed |= cut_in(q, item, apply);
+		changed |= cut_in(q, item);
 	return changed;
 }
 
 bool
-sift_agg_first_value_distinct(Query *q, bool apply)
+sift_agg_first_value_distinct(Query *q)
 {
 	const WindowClause *w;
 	List	   *outputs = NIL;
@@ -556,28 +554,25 @@ sift_agg_first_value_distinct(Query *q, bool apply)
 	foreach_node(SortGroupClause, key, q->sortClause)
 		if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, w->partitionClause) == NULL)
 			return false;
-	if (apply)
+	foreach_node(TargetEntry, te, outputs)
 	{
-		foreach_node(TargetEntry, te, outputs)
-		{
-			Expr	   *value = linitial(((WindowFunc *) te->expr)->args);
-			const int32	mod = exprTypmod((Node *) te->expr);
-			const Oid	coll = exprCollation((Node *) te->expr);
+		Expr	   *value = linitial(((WindowFunc *) te->expr)->args);
+		const int32	mod = exprTypmod((Node *) te->expr);
+		const Oid	coll = exprCollation((Node *) te->expr);
 
-			te->expr = exprTypmod((Node *) value) == mod && exprCollation((Node *) value) == coll ? value :
-				(Expr *) makeRelabelType(value, exprType((Node *) te->expr), mod, coll, COERCE_IMPLICIT_CAST);
-		}
-		foreach_node(SortGroupClause, key, w->partitionClause)
-			if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
-				q->sortClause = lappend(q->sortClause, key);
-		q->distinctClause = list_copy_head(q->sortClause, list_length(w->partitionClause));
-		foreach_node(SortGroupClause, key, w->orderClause)
-			if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
-				q->sortClause = lappend(q->sortClause, key);
-		q->windowClause = NIL;
-		q->hasWindowFuncs = false;
-		q->hasDistinctOn = true;
+		te->expr = exprTypmod((Node *) value) == mod && exprCollation((Node *) value) == coll ? value :
+			(Expr *) makeRelabelType(value, exprType((Node *) te->expr), mod, coll, COERCE_IMPLICIT_CAST);
 	}
+	foreach_node(SortGroupClause, key, w->partitionClause)
+		if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
+			q->sortClause = lappend(q->sortClause, key);
+	q->distinctClause = list_copy_head(q->sortClause, list_length(w->partitionClause));
+	foreach_node(SortGroupClause, key, w->orderClause)
+		if (get_sortgroupref_clause_noerr(key->tleSortGroupRef, q->sortClause) == NULL)
+			q->sortClause = lappend(q->sortClause, key);
+	q->windowClause = NIL;
+	q->hasWindowFuncs = false;
+	q->hasDistinctOn = true;
 	return true;
 }
 

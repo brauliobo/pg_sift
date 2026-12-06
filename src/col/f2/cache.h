@@ -96,9 +96,6 @@ extern void sift_plan_cache_evict_all(void);
 /* What a TRUNCATE of a table made in the transaction leaves: the file stays and its manifest versions start again, so a snapshot of it must not be taken for one of the new rows */
 extern void sift_plan_cache_forget(const RelFileLocator *locator);
 
-/* The entry of the partition in the snapshot; an ERROR when it has none */
-extern const SiftPartitionEntry *sift_plan_entry(const SiftPlanSnapshot *snap, uint64 part_id);
-
 #ifdef SIFT_TESTING
 typedef struct SiftPlanCacheStats
 {

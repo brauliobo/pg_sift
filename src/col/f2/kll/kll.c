@@ -44,42 +44,6 @@ sift_f2_kll_type_ok(Oid type)
 	}
 }
 
-bool
-sift_f2_kll_datum(Oid type, Datum d, double *out)
-{
-	switch (type)
-	{
-		case INT2OID:
-			*out = (double) DatumGetInt16(d);
-			return true;
-		case INT4OID:
-			*out = (double) DatumGetInt32(d);
-			return true;
-		case INT8OID:
-			*out = (double) DatumGetInt64(d);
-			return true;
-		case FLOAT4OID:
-			*out = (double) DatumGetFloat4(d);
-			return isfinite(*out);
-		case FLOAT8OID:
-			*out = DatumGetFloat8(d);
-			return isfinite(*out);
-		case NUMERICOID:
-			*out = DatumGetFloat8(DirectFunctionCall1(numeric_float8_no_overflow, d));
-			return isfinite(*out);
-		case DATEOID:
-			*out = (double) DatumGetDateADT(d);
-			return !DATE_NOT_FINITE(DatumGetDateADT(d));
-		case TIMESTAMPOID:
-		case TIMESTAMPTZOID:
-			*out = (double) DatumGetTimestamp(d);
-			return !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(d));
-		default:
-			elog(ERROR, "sift: no quantile sketch of type %u", type);	/* check-errors: allow */
-	}
-	return false;
-}
-
 static int
 find_column(TupleDesc desc, const SiftKllSpecCol *c)
 {
@@ -187,18 +151,6 @@ sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrow
 			continue;
 		v = c->kind == SIFT_CELL_F8 ? c->f[r] : (double) c->i[r] / div;
 		if (isfinite(v))
-			sift_kll_add(&b->sk[slot], v);
-	}
-}
-
-void
-sift_f2_kll_add_datums(SiftF2KllBuild *b, int slot, Oid type, const Datum *vals, const bool *isnull, uint32 n)
-{
-	for (uint32 i = 0; i < n; i++)
-	{
-		double		v;
-
-		if (!isnull[i] && sift_f2_kll_datum(type, vals[i], &v))
 			sift_kll_add(&b->sk[slot], v);
 	}
 }

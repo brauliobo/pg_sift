@@ -14,14 +14,8 @@
 
 /* ---- lower(col) LIKE 'prefix%', lower(col) = 'lit': the pattern is ASCII and lower case already ---- */
 
-/* Whether the pattern has an i or a k: the two ASCII letters that the lower case of U+0130 and U+212A makes, so that a string with bytes above 0x7F may match it */
-extern bool sift_f2_iprefix_has_ik(const uint8 *pat, uint32 plen);
-
 /* exact_eq: lower(s) = pat, else lower(s) LIKE pat || '%' */
 extern SiftLikeVerdict sift_f2_iprefix_test(const char *s, uint32 len, const uint8 *pat, uint32 plen, bool exact_eq, bool has_ik);
-
-/* The entries of a dictionary of n strings (n + 1 offsets into bytes) that pass the test, as bits of yes, and those that may, as bits of maybe: ceil(n / 64) words each, written whole; returns yes + maybe */
-extern uint32 sift_f2_iprefix_dict(uint32 n, const uint32 *off, const uint8 *bytes, const uint8 *pat, uint32 plen, bool exact_eq, uint64 *yes, uint64 *maybe);
 
 /* ---- lower(col) IN ('a', 'b', ...): ASCII case-folded set with non-ASCII fallback ---- */
 

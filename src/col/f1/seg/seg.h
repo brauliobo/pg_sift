@@ -339,8 +339,6 @@ typedef struct SiftCSbSpan
 	uint32		hi;
 } SiftCSbSpan;
 extern uint32 sift_cseg_sb_spans(SiftColSegment *seg, const SiftCSbSpan **spans);
-/* Is superblock sb inside one of the spans? */
-extern bool sift_cseg_sb_in_spans(SiftColSegment *seg, uint32 sb);
 /* The page masks of n units from the first (4 words each, at most SIFT_SUPER_MAX_FAN units), of any segment with a superunit block */
 extern void sift_cseg_unit_pagemasks(SiftColSegment *seg, uint32 first, uint32 n, uint64 *pm);
 /*
@@ -380,7 +378,6 @@ typedef struct SiftCSetsLeaf
 extern const uint8 *sift_cseg_super_days(SiftColSegment *seg, uint32 k, uint32 *len);
 extern bool sift_cseg_super_has_sets(SiftColSegment *seg, uint32 k);
 extern uint32 sift_cseg_super_dset_mask(SiftColSegment *seg, uint32 k);
-extern bool sift_cseg_super_has_dsets(SiftColSegment *seg, uint32 k, uint64 leaves);
 /* The key groups that keep id sets and the units they cover */
 extern void sift_cseg_super_sets_count(SiftColSegment *seg, uint32 *groups, uint32 *units);
 /* The id sets of key group k by calendar month (docs/COL-SCOPE.md), valid until the next call on seg; NULL: the group has none */
@@ -505,12 +502,10 @@ extern uint32 sift_cseg_run_kinds(SiftColSegment *seg, int col);
 /* the kinds (SETS_EXACT, SETS_BLOOM, SETS_PRES) the record of leaf col in the small-set summaries lists */
 extern uint32 sift_cseg_set_kinds(SiftColSegment *seg, int col);
 /*
- * The sorted run of leaf col in unit u (col/f1/runs.h): its header in r and where its bytes start in at; false when the unit has none. Then the entries
- * [pos, pos + cnt) of it as the ordinals of rows (sift_cseg_run_read), each checked to be a row of the unit.
+ * The sorted run of leaf col in unit u (col/f1/runs.h): its header in r and where its bytes start in at; false when the unit has none.
  */
 extern bool sift_cseg_run(SiftColSegment *seg, int col, uint32 u, SiftCRun *r, uint64 *at);
 extern void sift_cseg_run_bytes_read(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint32 pos, uint32 cnt, uint8 *dst);
-extern void sift_cseg_run_read(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint32 pos, uint32 cnt, uint32 *out);
 /* The head of the run (r->heads > 0): sift_crun_head_counts entries, the low end first, then the high end from the last of the run */
 extern void sift_cseg_run_heads(SiftColSegment *seg, uint64 at, const SiftCRun *r, SiftCHeadEnt *out);
 /* The whole stored run with its head, sift_crun_total(r) bytes (the verifier) */

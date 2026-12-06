@@ -603,10 +603,6 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	Query	   *alt;
 	PlannedStmt *plain,
 			   *rewritten;
-	bool		priced,
-				scoped,
-				keyed,
-				rows;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
@@ -635,25 +631,49 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	if (has_cte)
 		inline_ctes(alt, &w, false);
 
-	priced = w.found > w.scope_keys;
-	rows = w.scope_keys > 0;
-	rows |= sift_agg_having_to_where(alt, true);
-	rows |= sift_agg_inline_laterals(alt, true);
-	priced |= sift_agg_inline_mappings(alt, true);
-	priced |= sift_agg_place_dimension_unnests(alt, true);
-	priced |= sift_agg_flat_decorrelate(alt, true);
-	priced |= sift_agg_exists_lookup_rewrite(alt, true);
-	priced |= sift_agg_invert_parents(alt, true);
-	priced |= sift_agg_left_join_partials(alt, true);
-	priced |= sift_agg_factor_constants(alt, true);
-	priced |= sift_agg_lateral_union(alt, true);
-	priced |= sift_agg_union_partials(alt, true);
-	priced |= sift_agg_window_cut(alt, true);
-	priced |= sift_agg_first_value_distinct(alt, true);
-	keyed = sift_agg_key_push(alt, true);
-	rows |= sift_agg_pk_strip(alt, true);
-	scoped = sift_agg_scope && sift_agg_scope_rewrite(alt, true) && !priced && w.scope_keys == 0;
-	priced |= sift_agg_distinct_semi_scope(alt, true);
+	bool		priced = w.found > w.scope_keys,
+				rows = w.scope_keys > 0,
+				scoped = false,
+				keyed = false;
+	static const struct
+	{
+		bool	  (*fn) (Query *q);
+		uint8		role;		/* 0: rows, 1: priced, 2: keyed, 3: scoped */
+	}			passes[] = {
+		{sift_agg_having_to_where, 0},
+		{sift_agg_inline_laterals, 0},
+		{sift_agg_inline_mappings, 1},
+		{sift_agg_place_dimension_unnests, 1},
+		{sift_agg_flat_decorrelate, 1},
+		{sift_agg_exists_lookup_rewrite, 1},
+		{sift_agg_invert_parents, 1},
+		{sift_agg_left_join_partials, 1},
+		{sift_agg_factor_constants, 1},
+		{sift_agg_lateral_union, 1},
+		{sift_agg_union_partials, 1},
+		{sift_agg_window_cut, 1},
+		{sift_agg_first_value_distinct, 1},
+		{sift_agg_key_push, 2},
+		{sift_agg_pk_strip, 0},
+		{sift_agg_scope_rewrite, 3},
+		{sift_agg_distinct_semi_scope, 1},
+	};
+
+	for (int i = 0; i < lengthof(passes); i++)
+	{
+		if (passes[i].role == 3 && !sift_agg_scope)
+			continue;
+		const bool	hit = passes[i].fn(alt);
+
+		if (passes[i].role == 0)
+			rows |= hit;
+		else if (passes[i].role == 1)
+			priced |= hit;
+		else if (passes[i].role == 2)
+			keyed = hit;
+		else
+			scoped = hit && !priced && w.scope_keys == 0;
+	}
 	priced |= scoped | keyed;
 	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
 	{

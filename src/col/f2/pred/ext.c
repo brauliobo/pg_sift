@@ -12,15 +12,6 @@
 
 /* ---- lower(col) LIKE 'prefix%' ---- */
 
-bool
-sift_f2_iprefix_has_ik(const uint8 *pat, uint32 plen)
-{
-	for (uint32 i = 0; i < plen; i++)
-		if (pat[i] == 'i' || pat[i] == 'k')
-			return true;
-	return false;
-}
-
 SiftLikeVerdict
 sift_f2_iprefix_test(const char *s, uint32 len, const uint8 *pat, uint32 plen, bool exact_eq, bool has_ik)
 {
@@ -38,28 +29,6 @@ sift_f2_iprefix_test(const char *s, uint32 len, const uint8 *pat, uint32 plen, b
 			return has_ik && sift_like_has_high(b, Min(len, plen * 3)) ? SIFT_LIKE_MAYBE : SIFT_LIKE_NO;
 	}
 	return SIFT_LIKE_YES;
-}
-
-uint32
-sift_f2_iprefix_dict(uint32 n, const uint32 *off, const uint8 *bytes, const uint8 *pat, uint32 plen, bool exact_eq, uint64 *yes, uint64 *maybe)
-{
-	bool		has_ik = sift_f2_iprefix_has_ik(pat, plen);
-	uint32		nw = (n + 63) / 64,
-				found = 0;
-
-	memset(yes, 0, nw * sizeof(uint64));
-	memset(maybe, 0, nw * sizeof(uint64));
-	for (uint32 c = 0; c < n; c++)
-	{
-		SiftLikeVerdict v = sift_f2_iprefix_test((const char *) bytes + off[c], off[c + 1] - off[c], pat, plen, exact_eq, has_ik);
-
-		if (v != SIFT_LIKE_NO)
-		{
-			(v == SIFT_LIKE_YES ? yes : maybe)[c >> 6] |= UINT64CONST(1) << (c & 63);
-			found++;
-		}
-	}
-	return found;
 }
 
 /* ---- lower(col) IN ('a', 'b', ...) ---- */
@@ -422,21 +391,6 @@ sift_arr_query_int(SiftArrKind kind, const int64 *val, const bool *isnull, int n
 		else
 			query_add(q, NULL, 0, val[i]);
 	return q;
-}
-
-void
-sift_arr_query_free(SiftArrQuery *q)
-{
-	if (q->ptr)
-		pfree(q->ptr);
-	if (q->len)
-		pfree(q->len);
-	if (q->ival)
-		pfree(q->ival);
-	if (q->slot)
-		pfree(q->slot);
-	pfree(q->seen);
-	pfree(q);
 }
 
 SiftLikeVerdict

@@ -10,7 +10,7 @@
 
 #include "nodes/parsenodes.h"
 
-/* whether a sub-select or a function of the FROM lists of q (at any level) is such a set operation, read by the relations before it; apply: each is made the sub-select of its arms' numbers */
-extern bool sift_agg_lateral_union(Query *q, bool apply);
+/* rewrite any sub-select or function of the FROM lists of q (at any level) that is such a set operation, read by the relations before it, into the sub-select of its arms' numbers */
+extern bool sift_agg_lateral_union(Query *q);
 
 #endif							/* SIFT_AGG_PLAN_LATERAL_UNION_H */

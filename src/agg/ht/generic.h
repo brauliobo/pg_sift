@@ -22,13 +22,10 @@ extern SiftGenKey *sift_genkey_new(MemoryContext cx, Oid typid, Oid collid);
 extern uint32 sift_genkey_intern(SiftGenKey *k, Datum value);
 /* The value of a code the interner gave */
 extern Datum sift_genkey_datum(const SiftGenKey *k, uint32 code);
-/* The comparison function of the type (-1, 0, 1), for an order over the distinct values */
+/* Whether two values are equal under the type's equality */
 extern bool sift_genkey_equal(SiftGenKey *k, Datum a, Datum b);
-extern int	sift_genkey_cmp(SiftGenKey *k, Datum a, Datum b);
-/* How many distinct values and the bytes they take, with the interner's own tables */
-extern uint32 sift_genkey_count(const SiftGenKey *k);
+/* The bytes the distinct values take, with the interner's own tables */
 extern uint64 sift_genkey_bytes(const SiftGenKey *k);
-extern Oid	sift_genkey_typid(const SiftGenKey *k);
 /* The hash of the value of a code: the one the interner compares by, which equal values share whatever their bytes */
 extern uint32 sift_genkey_code_hash(const SiftGenKey *k, uint32 code);
 /* The interner emptied, its values and tables given back: no code stands for anything */

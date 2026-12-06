@@ -41,9 +41,6 @@ extern int	sift_col_delta_log_newest(const SiftColDeltaLog *l, uint64 tid);
 extern int	sift_col_delta_log_prev(const SiftColDeltaLog *l, int i);
 extern const SiftColDeltaEntryHdr *sift_col_delta_log_hdr(const SiftColDeltaLog *l, int i);
 
-/* The cache holds nothing of the relation any more (its files changed) */
-extern void sift_chain_cache_forget_rel(Oid relid);
-
 #ifdef SIFT_TESTING
 /* The pages of column delta chains the cache has read since the backend started (sift._test_chain_cache_pages) */
 extern uint64 sift_chain_cache_pages;

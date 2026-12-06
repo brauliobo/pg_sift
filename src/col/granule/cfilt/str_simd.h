@@ -20,9 +20,6 @@ extern void sift_cfs_invert(uint64 *bits, uint32 n);
  */
 extern bool sift_cfstr_bits_live(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *dense_live, uint32 live_nn, uint64 *dense);
 
-/* sift_cfstr_bits_live over all the values of the chunk */
-extern bool sift_cfstr_bits(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense);
-
 /*
  * The strings a filter decoded whole (a block or a FSST chunk) are kept for the view of the same granule. A memo is the leader's (sift_cfstr_memo_open makes it in cx, and it is gone when cx is reset or
  * deleted; the functions without _in find it, and only on the backend thread) or a worker's: a SiftStrMemo the worker owns, zeroed, passed to the *_in and *_a functions, whose strings are the arena's, so a worker zeroes it whenever it

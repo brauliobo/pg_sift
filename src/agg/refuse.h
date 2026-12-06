@@ -59,7 +59,7 @@ extern void sift_agg_refuse(const char *arm, AggRefusal why, const char *detail,
 
 /*
  * For sift.explain_why, the row of an arm of the aggregate: it added a path of cost scan beside the normal plan of cost normal (< 0: none), and the plan takes it (sift_agg_arm_used)
- * or not (cost); an arm that added no path says why (sift_agg_arm_refused, the first reason; _by names what it refused, which is worth making only when sift_agg_arms_noted)
+ * or not (cost); an arm that added no path says why (the first reason; _by names what it refused, which is worth making only when sift_agg_arms_noted)
  */
 extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
 /*
@@ -72,7 +72,6 @@ extern void sift_agg_arm_used(const char *arm);
 extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *note);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
-extern void sift_agg_arm_refused(const char *arm, AggRefusal why);
 extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail);
 /* the same for the scan of a table of rows rows: its reason outranks a later reason about a smaller one, and the cost of the scans of smaller tables the arm priced (rows: those of priced_spill) */
 extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);

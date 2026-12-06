@@ -9,7 +9,7 @@
 
 #include "nodes/parsenodes.h"
 
-/* whether a level of q (at any depth) is such an aggregate; apply: each is made the aggregate of the groups of its arms */
-extern bool sift_agg_union_partials(Query *q, bool apply);
+/* rewrite each level of q (at any depth) that is such an aggregate into the aggregate of the groups of its arms */
+extern bool sift_agg_union_partials(Query *q);
 
 #endif							/* SIFT_AGG_PLAN_UNION_PARTIAL_H */

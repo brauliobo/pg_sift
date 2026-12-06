@@ -54,8 +54,6 @@ sift_aux_kll_explicit_k(const SiftAuxBudget *b, uint32 spec_k)
 {
 	return b->level == 0 ? 0 : spec_k;
 }
-/* How many of ncols sketches of bytes_per_col each fit what is left; charges them */
-extern uint32 sift_aux_kll_cols(SiftAuxBudget *b, uint32 ncols, uint64 bytes_per_col);
 /* Charges bytes that a section took; false when they were more than what was left (rem is then 0) */
 extern bool sift_aux_charge(SiftAuxBudget *b, uint64 bytes);
 

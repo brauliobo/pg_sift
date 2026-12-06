@@ -73,9 +73,8 @@ extern double sift_agg_star_reads(const SiftAggExt *x, int d, double rows, doubl
 extern uint64 sift_agg_star_flat_bytes(const SiftAggStarRun *r);
 extern uint64 sift_agg_star_flat_write(const SiftAggStarRun *r, char *dst);
 extern void sift_agg_star_map(SiftAggStarRun *r, const char *src);
-/* The passes the dimensions need (known after pass 0) and the bytes the largest table took */
+/* The passes the dimensions need (known after pass 0) */
 extern uint32 sift_agg_star_passes(const SiftAggStarRun *r);
-extern uint64 sift_agg_star_bytes(const SiftAggStarRun *r);
 /* The batches of the leaves of their indexes the dimensions read from instead of their plans (agg/star/leaves.h) */
 extern uint64 sift_agg_star_leaf_reads(const SiftAggStarRun *r);
 /* The dimensions read from the cache of the tables of earlier statements, and those read from their plans to be kept (false: neither, no dimension is of a table that keeps a journal) */

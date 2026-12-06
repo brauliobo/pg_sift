@@ -43,16 +43,6 @@ sift_batch_row_bytes(int ncols, int nstr, uint32 string_bytes)
 	return 60 + (uint64) ncols * 18 + (uint64) nstr * ((uint64) string_bytes + 1);
 }
 
-bool
-sift_batch_reset_due(uint32 *since, uint32 nrows)
-{
-	*since += nrows;
-	if (*since < SIFT_BATCH_RESET_ROWS)
-		return false;
-	*since = 0;
-	return true;
-}
-
 uint64
 sift_batch_vblocks(uint64 nrows, uint64 unit)
 {

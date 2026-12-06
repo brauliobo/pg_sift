@@ -157,9 +157,8 @@ extern SiftAggSlot64 *sift_radix_local_upsert(SiftRadixLocal *l, uint64 hash, co
 extern SiftAggSlot64 *sift_radix_local_upsert_wide(SiftRadixLocal *l, uint64 hash, const void *key, uint32 len, uint64 nulls,
 												   bool *found);
 extern uint8 *sift_radix_local_ext(SiftRadixLocal *l, SiftAggSlot64 *slot);
-/* Adds a value to the distinct set of the group (the shape has one): the value itself when it is 64 bits (never the hash of a wider one), else its bytes */
+/* Adds a value to the distinct set of the group (the shape has one) */
 extern void sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, uint64 v);
-extern void sift_radix_local_dist_add_bytes(SiftRadixLocal *l, SiftAggSlot64 *slot, const void *bytes, uint32 len);
 /* Empties the table and the stages into the partitions and closes the spill files; the local table is freed */
 extern void sift_radix_local_finish(SiftRadixLocal *l);
 /* Closes any open spill files and frees local state without flushing or publishing to shared memory */

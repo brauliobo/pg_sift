@@ -248,12 +248,3 @@ sift_f2_scan_morsel(IndexScanDesc scan, const SiftParPartRef *ref, uint32 first,
 	sift_errctx_pop(&ctx);
 	MemoryContextSwitchTo(old);
 }
-
-void
-sift_f2_scan_morsel_end(IndexScanDesc scan)
-{
-	F2Scan	   *s = scan->opaque;
-
-	if (s->morsel != NULL)
-		morsel_release(s->morsel);
-}

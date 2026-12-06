@@ -180,26 +180,6 @@ COL_OPT_STR(sift_col_options_scope, scope, "")
 
 COL_OPT_STR(sift_col_options_time_slice, time_slice, "")
 
-/* whether the user wrote a key_order that names an order: what the build chose with key_cut ('auto: a, b' in key_order) is decided again with it */
-bool
-sift_col_options_key_order_user(Relation index)
-{
-	const SiftColOptions *o = sift_col_options(index);
-
-	return o->ko_last && !o->ko_auto;
-}
-
-/* the group of a key_order of the user's, 'group, key' (NULL for any other): the column a build with no key_cut cuts the units by */
-const char *
-sift_col_options_key_order_group(Relation index)
-{
-	const SiftColOptions *o = sift_col_options(index);
-
-	if (o->ko_group == 0 || o->ko_auto)
-		return NULL;
-	return (const char *) o + o->ko_group;
-}
-
 /* the leaves the option names: 'auto: a, b' is the choice of a build, 'auto' and 'off' name none */
 const char *
 sift_col_options_key_cut(Relation index)

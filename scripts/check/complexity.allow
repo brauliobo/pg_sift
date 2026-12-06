@@ -11,7 +11,6 @@ bsearch-in-seq-loop	src/table/f1/vers.c	1	an unsorted or random-order probe list
 hash-seq-hot	src/bm25/tail.c	1	a bounded table walked once per call
 hash-seq-hot	src/bm25/wbind.c	1	a bounded table walked once per call
 hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
-hash-seq-hot	src/col/keystore/view.c	1	a bounded table walked once per call
 hash-seq-hot	src/core/f1/tomb/tomb.c	1	a bounded table walked once per call
 hash-seq-hot	src/table/f1/store.c	3	a bounded table walked once per call
 manifest-unbounded	src/col/f2/check_blocks.c	1	sift.check proves the ownership of every block of the relation: it reads every partition by definition
@@ -80,6 +79,6 @@ repalloc-additive	src/core/f1/lane.c	1	a bounded array or a sentinel slot; Spec 
 repalloc-additive	src/core/verify.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 repalloc-additive	src/table/f2/col_delta/fold.c	1	a bounded array or a sentinel slot; Spec 66 ON-RES tracks the growth sites
 spinlock-loop	src/col/shmstatus.c	1	a fixed number of slots of a shared table
-spinlock-loop	src/col/f1/rollup.c	8	a fixed number of slots of a shared table
+spinlock-loop	src/col/f1/rollup.c	6	a fixed number of slots of a shared table
 spinlock-loop	src/col/f1/wbuf/arena.c	6	a fixed number of slots of a shared table
 spinlock-loop	src/core/f2/meta.c	1	a fixed number of slots of a shared table

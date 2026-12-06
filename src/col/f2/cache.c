@@ -802,17 +802,3 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 			return;
 		}
 }
-
-const SiftPartitionEntry *
-sift_plan_entry(const SiftPlanSnapshot *snap, uint64 part_id)
-{
-	int			i = -1;
-
-	if (snap->part_id_ht != NULL)
-		i = part_id_place(snap->partitions, snap->part_id_ht, snap->part_id_mask, part_id);
-	for (int k = 0; snap->part_id_ht == NULL && i < 0 && k < snap->npartitions; k++)
-		i = snap->partitions[k].part_id == part_id ? k : i;
-	if (i >= 0)
-		return &snap->partitions[i];
-	ereport(ERROR, (errcode(ERRCODE_NO_DATA_FOUND), errmsg("sift: partition %llu is not in the manifest", (unsigned long long) part_id)));
-}

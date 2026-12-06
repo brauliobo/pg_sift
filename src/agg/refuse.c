@@ -308,12 +308,6 @@ sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detai
 	arm_refused(arm, why, detail, true, 0);
 }
 
-void
-sift_agg_arm_refused(const char *arm, AggRefusal why)
-{
-	sift_agg_arm_refused_by(arm, why, NULL);
-}
-
 /* sift.explain_why is planning the statement: the rows of its arms are kept */
 bool
 sift_agg_arms_noted(void)

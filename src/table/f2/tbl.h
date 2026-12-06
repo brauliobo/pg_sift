@@ -213,8 +213,6 @@ extern void sift_tbl_f2_guard_publication(Relation rel);
 
 extern const char *const sift_tbl_f2_option_names[];
 extern const char *const sift_tbl_f2_hidden_option_names[];
-extern int	sift_tbl_f2_option_count(void);
-extern int	sift_tbl_f2_hidden_option_count(void);
 extern void sift_tbl_f2_read_options(Relation rel, SiftF2StoreOpts *o, MemoryContext cx);
 extern void sift_tbl_f2_load_options(Relation rel, SiftF2Store *store, MemoryContext cx);
 extern void sift_tbl_f2_apply_key_order(Relation rel, SiftF2Store *store);

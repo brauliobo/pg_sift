@@ -14,29 +14,29 @@ extern void sift_agg_drop_unused_laterals(Query *q);
 extern void sift_agg_plain_grouping_sets(Query *q);
 
 /*
- * The rewrites the caller plans against the statement as written; whether the statement has one, apply: they are made. The HAVING conditions of the rows moved to WHERE and the
+ * The rewrites the caller plans against the statement as written; whether the statement has one. The HAVING conditions of the rows moved to WHERE and the
  * WHERE conditions of the groups to HAVING, the plan
  * taken whenever it runs the aggregate scan (the rows form reads less in every shape measured, where the estimates may say otherwise) ...
  */
-extern bool sift_agg_having_to_where(Query *q, bool apply);
+extern bool sift_agg_having_to_where(Query *q);
 
 /* ... a one-row sub-select without FROM joined LATERAL, its columns made the expressions it computes, or the outputs that may raise of one with FROM computed by the query, taken the same way ... */
-extern bool sift_agg_inline_laterals(Query *q, bool apply);
+extern bool sift_agg_inline_laterals(Query *q);
 
-extern bool sift_agg_inline_mappings(Query *q, bool apply);
-extern bool sift_agg_place_dimension_unnests(Query *q, bool apply);
+extern bool sift_agg_inline_mappings(Query *q);
+extern bool sift_agg_place_dimension_unnests(Query *q);
 
 /* ... a scalar sub-select of one aggregate, an EXISTS or a LATERAL sub-select of aggregates tied to the query by equalities of columns made a join to the table grouped by them, taken when it costs less */
-extern bool sift_agg_flat_decorrelate(Query *q, bool apply);
+extern bool sift_agg_flat_decorrelate(Query *q);
 
 /* ... the count of the parents that have (or lack) a child of a unique key counted as the distinct keys of the children, taken when it costs less */
-extern bool sift_agg_invert_parents(Query *q, bool apply);
+extern bool sift_agg_invert_parents(Query *q);
 
 /* ... and the aggregates of a LEFT JOIN of a sub-select grouped by the keys of the left side taken over the sub-select grouped by its keys first (agg/plan/left_partials.c), taken when it costs less */
-extern bool sift_agg_left_join_partials(Query *q, bool apply);
+extern bool sift_agg_left_join_partials(Query *q);
 
 /* A sum of a numeric column times a value asked once becomes the sum of the column times that value. */
-extern bool sift_agg_factor_constants(Query *q, bool apply);
+extern bool sift_agg_factor_constants(Query *q);
 
 /*
  * lateral_inline.c, for agg/plan/lateral_union.c: may the columns raising (attnos) of the LATERAL entry rti move to where q reads them: the lateral is joined to the one table of a

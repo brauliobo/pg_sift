@@ -501,18 +501,6 @@ sift_cseg_sb_spans(SiftColSegment *seg, const SiftCSbSpan **spans)
 }
 
 bool
-sift_cseg_sb_in_spans(SiftColSegment *seg, uint32 sb)
-{
-	const SiftCSbSpan *r;
-	uint32		lo = 0,
-				hi = sift_cseg_sb_spans(seg, &r),
-				n = hi;
-
-	SIFT_BISECT(uint32, mid, lo, hi, r[mid].hi < sb);
-	return lo < n && r[lo].lo <= sb;
-}
-
-bool
 sift_cseg_super_agg(SiftColSegment *seg, int col, uint32 k, SiftCAgg *a)
 {
 	SegPriv    *pv = PRIV(seg);
@@ -678,18 +666,6 @@ sift_cseg_super_dset_mask(SiftColSegment *seg, uint32 k)
 	const SuperHeader *h = super_header(seg);
 
 	return h != NULL && h->magic == SUPER_KMAGIC && k < h->nsu ? SUPER_X_SETS(PRIV(seg)->sgx[k]) : 0;
-}
-
-/* Does key group k hold the id sets of every leaf of the bit mask (bit l: leaf l), from its word, no read */
-bool
-sift_cseg_super_has_dsets(SiftColSegment *seg, uint32 k, uint64 leaves)
-{
-	uint64		have = sift_cseg_super_dset_mask(seg, k);
-
-	for (int l = 0; l < seg->schema->ncols && l < 64; l++)
-		if ((leaves >> l & 1) && (sift_cdsets_ordinal(seg->schema, l) < 0 || !(have >> sift_cdsets_ordinal(seg->schema, l) & 1)))
-			return false;
-	return leaves != 0 && have != 0;
 }
 
 /* Does key group k hold the rollup of its rows (a bit of its word, no read) */

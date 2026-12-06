@@ -962,27 +962,6 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 }
 
 void
-sift_scope_build_note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n)
-{
-	IN_BUILD(b);
-
-	SIFT_INVARIANT(b->spec.flags & SIFT_SMETA_CLUSTERED_PP, "scope build: homes are noted for a scope clustered by primary key");
-	for (uint32 i = 0; i < n; i++)
-	{
-		SiftScopeGranHead h;
-
-		SIFT_INVARIANT(gidx[i] < b->total_granules, "scope build: granule %u is outside the parts", gidx[i]);
-		CHECK_FOR_INTERRUPTS();
-		memset(&h, 0, sizeof(h));
-		SRC_CALL(b, src->head(src->arg, gidx[i], &h));
-		b->stats.route_granules++;
-		if (h.nrows > 0)
-			note_homes(b, src, gidx[i], &h);
-	}
-	OUT_BUILD();
-}
-
-void
 sift_scope_build_pass2(SiftScopeBuild *b, const SiftScopeGranSource *src)
 {
 	for (uint32 g = 0; g < b->total_granules; g++)

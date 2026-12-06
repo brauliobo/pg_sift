@@ -223,7 +223,8 @@ run_high_off_rw(void *arg)
 {
 	HighOffArg *a = arg;
 
-	buffile_write_at((BufFile *) a->mf, a->off, a->in, a->len);
+	sift_f2_scope_file_seek((BufFile *) a->mf, a->off);
+	mock_buffile_write((BufFile *) a->mf, a->in, a->len);
 	sift_f2_scope_file_read((BufFile *) a->mf, a->off, a->len, a->out);
 }
 

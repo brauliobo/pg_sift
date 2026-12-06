@@ -718,12 +718,6 @@ sift_compact_plan_rewrites_cut(const SiftPartDesc *parts, int nparts, const Sift
 }
 
 SiftCompactGroup *
-sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, int *ngroups)
-{
-	return sift_compact_plan_rewrites_cut(parts, nparts, before, nbefore, budget, NULL, ngroups);
-}
-
-SiftCompactGroup *
 sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups)
 {
 	int			cap = Max(8, nparts + 4);
@@ -800,10 +794,4 @@ sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, 
 	pfree(all);
 	pfree(at);
 	return out;
-}
-
-SiftCompactGroup *
-sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups)
-{
-	return sift_compact_plan_all_cut(parts, nparts, budget, NULL, ngroups);
 }

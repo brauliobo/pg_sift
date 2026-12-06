@@ -94,14 +94,6 @@ sift_ndv_add_bytes(SiftNdvSketch *s, const void *p, uint32 len)
 	sift_ndv_add_hash(s, mix64(h ^ len));
 }
 
-void
-sift_ndv_merge(SiftNdvSketch *into, const SiftNdvSketch *from)
-{
-	for (int i = 0; i < SIFT_NDV_REGISTERS; i++)
-		if (from->reg[i] > into->reg[i])
-			into->reg[i] = from->reg[i];
-}
-
 uint64
 sift_ndv_estimate(const SiftNdvSketch *s)
 {

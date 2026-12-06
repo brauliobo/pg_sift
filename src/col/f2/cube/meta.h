@@ -390,7 +390,6 @@ extern bool sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b
 extern void sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a);
 extern bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a);
 extern const SiftScopeGroup *sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key);
-extern const SiftScopeGroup *sift_scube_group_at(const SiftScopeCubeAcc *a, uint32 dim, uint32 i);
 
 extern void sift_smonth_init(SiftScopeMonthTable *t);
 extern void sift_smonth_free(SiftScopeMonthTable *t);
@@ -402,7 +401,6 @@ extern void sift_smonth_merge_cube(SiftScopeMonthTable *t, SiftScopeShape shape,
 extern void sift_smonth_add_rows(SiftScopeMonthTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_smonth_merge(SiftScopeMonthTable *dst, SiftScopeShape shape, const SiftScopeMonthTable *src, const SiftScopeDictMap *map);
 extern Size sift_smonth_bytes(const SiftScopeMonthTable *t);
-extern Size sift_smonth_bytes_sum(const SiftScopeMonthTable *t);
 
 extern void sift_sday_init(SiftScopeDayTable *t);
 extern void sift_sday_free(SiftScopeDayTable *t);
@@ -412,7 +410,6 @@ extern void sift_sday_merge_cube(SiftScopeDayTable *t, SiftScopeShape shape, int
 extern void sift_sday_add_rows(SiftScopeDayTable *t, SiftScopeShape shape, const SiftScopeRows *r, const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map, const double (*bin_cut)[2]);
 extern void sift_sday_merge(SiftScopeDayTable *dst, SiftScopeShape shape, const SiftScopeDayTable *src, const SiftScopeDictMap *map);
 extern Size sift_sday_bytes(const SiftScopeDayTable *t);
-extern Size sift_sday_bytes_sum(const SiftScopeDayTable *t);
 extern void sift_syear_from_months(SiftScopeYearTable *y, SiftScopeShape shape, const SiftScopeMonthTable *months);
 extern void sift_syear_free(SiftScopeYearTable *y);
 extern uint64 sift_scope_inline_pool_cap(uint64 maint_eighth);
@@ -613,8 +610,6 @@ typedef struct SiftScopeGranMask
 /* Limits the build to the granules of the mask (a granule of a key outside its list is not the key's), and passes over gidx[0..n) ascending only */
 extern void sift_scope_build_set_mask(SiftScopeBuild *b, const SiftScopeGranMask *mask);
 extern void sift_scope_build_pass_list(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n);
-/* Notes the homes of the entities of gidx[0..n) for the route, and does nothing else with the granules (a scope clustered by primary key) */
-extern void sift_scope_build_note_homes(SiftScopeBuild *b, const SiftScopeGranSource *src, const uint32 *gidx, uint32 n);
 /* Writes the object to out (appended) and releases the builder */
 extern void sift_scope_build_end(SiftScopeBuild *b, StringInfo out, SiftScopeBuildStats *stats);
 /* The rows the ring of a key keeps (ring 0: the time leaf) in a build of spec over a pair map of nkeys keys */
@@ -710,8 +705,6 @@ extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, 
 extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out);
-/* GROUP BY scope_key: one call for each key ascending, the cube of the month or of all time */
-extern uint32 sift_scope_group_by(const SiftScopeMeta *m, int32 month, void (*fn) (void *arg, const SiftScopeL2Root *r, const SiftScopeCubeAcc *c), void *arg);
 
 /* ---------------------------------------------------------------------------
  * 6. Top-K ring, month map and time strides
@@ -846,7 +839,6 @@ extern bool sift_scope_ring_serves(const SiftScopeMeta *m, uint32 ring, bool nul
 extern bool sift_scope_ring_present(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring);
 extern bool sift_scope_ring_partial(const SiftScopeL2Root *r, uint32 ring);
 /* The n live rows of a key with the largest value of the order leaf of ring (ring 0: sift_scope_latest), largest first; *from_ring: how many came from the ring alone; tie_at_cut (may be NULL): the last row has the value of a live row not returned, so a query that breaks ties by another order reads sift_scope_ring_ties */
-extern const SiftScopeNewest *sift_scope_ring_next_live(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint32 *at);
 extern uint32 sift_scope_latest_ring(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring, bool *tie_at_cut);
 /* Every live row of the key (that passes the filter) with this value of the leaf of ring, in no order: only the granules whose zone (ring 0: the month of the value and the strides) holds it are read; palloc'd */
 extern uint32 sift_scope_ring_ties(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 ring, int64 value, const SiftScopeEntity *e, SiftScopeNewest **out);

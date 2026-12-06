@@ -82,8 +82,6 @@ extern bool sift_f2_scope_blocks(Relation rel, int ord, SiftExtent **ext, int *n
 
 /* The packed summary and the reader of its stored part */
 extern void sift_f2_scope_pack(const StringInfoData *obj, StringInfo out);
-struct BufFile;
-extern struct BufFile *sift_f2_scope_pack_file(struct BufFile *raw, uint64 len, uint64 *packed_len);
 extern void sift_f2_scope_file_seek(struct BufFile *file, uint64 off);
 extern void sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out);
 extern bool sift_f2_scope_open_part(Relation rel, const SiftPart *part, SiftScopeMeta *m, uint32 flags);
@@ -170,7 +168,6 @@ typedef struct SiftF2ScopeAdded
 /* The rows of the key the summary lacks with the n newest values of the time leaf (all that share the n-th), newest first; how many, UINT32_MAX when they are more than a read keeps */
 extern bool sift_f2_scope_added_null_time(SiftF2Scope *sc, int64 key);
 extern uint32 sift_f2_scope_added_keys(const SiftF2Scope *sc, int64 **keys);
-extern uint32 sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out);
 /* The n rows the summary lacks of a key with the largest value of the order leaf of ring within [lo, hi], largest first; UINT32_MAX: more tie at the cut than a read keeps */
 extern uint32 sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 n, int64 lo, int64 hi, SiftF2ScopeAdded **out);
 
@@ -178,7 +175,7 @@ extern uint32 sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int
 extern void sift_f2_scope_cells(SiftF2Scope *sc, const SiftScopeNewest *rows, int nrows, const int *leaves, int nleaves, SiftF2ScopeCell *cells);
 /* Does the key own the member a cell of the member leaf holds, under the pairs of the read */
 extern bool sift_f2_scope_owns_cell(SiftF2Scope *sc, const SiftF2ScopeCell *member, int64 key);
-/* The same for rows of sift_f2_scope_added_top */
+/* The same for rows of sift_f2_scope_added_top_ring */
 extern void sift_f2_scope_added_cells(SiftF2Scope *sc, const SiftF2ScopeAdded *rows, int nrows, const int *leaves, int nleaves, SiftF2ScopeCell *cells);
 
 /* The refreshes this backend has made, by how: the whole summary again, the parts that changed, the keys whose pairs changed, both */
@@ -226,12 +223,6 @@ extern bool sift_f2_scope_rings(SiftF2Scope *sc);
 extern bool sift_f2_scope_current(Relation rel, int ord);
 /* The same for an inspection, which never waits: false, with *current unset, while another session holds a lock that conflicts with a read of the tables the scope reads */
 extern bool sift_f2_scope_current_nowait(Relation rel, int ord, bool *current);
-
-/*
- * The cubes of the summary count exactly the rows the snapshot sees: current, every part read as it is, no change of this transaction that the relation has not written; of an index also that it
- * heard of every change of the heap (track_changes); of a table that no column delta of a partition patched a column of the cubes.
- */
-extern bool sift_f2_scope_servable(Relation rel, int ord, Snapshot snap);
 
 #include "core/store/ops.h"
 

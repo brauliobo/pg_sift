@@ -846,7 +846,6 @@ src/col/f1/scan/unit.c	src/col/v1/scan_unit.c
 src/col/f1/scope/fill.c	src/col/v1/scope_fill.c	
 src/col/f1/scope/floor.c	src/col/v1/scope_floor.c	
 src/col/f1/scope/paid.c	src/col/v1/scope_paid.c	
-src/col/f1/scope/rows.c	src/col/v1/scope_rows.c	
 src/col/f1/scope/sample.c	src/col/v1/scope_sample.c	
 src/col/f1/seg/seg.h	src/col/v1/seg.h	
 src/col/f1/seg/int.h	src/col/v1/seg_int.h	

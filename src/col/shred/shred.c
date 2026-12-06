@@ -672,20 +672,6 @@ sift_shred_at_root(const SiftShred *sh)
 }
 
 void
-sift_shred_root_has(SiftShred *sh, const char *key, int len)
-{
-	NodeP		root = peek_target(sh),
-				m;
-	const Member *mem;
-
-	if (root == NULL || root->kind != N_OBJ || (mem = find_member(root, key, len, NULL)) == NULL)
-		return;
-	m = mem->node;
-	if (m->kind == N_LEAF)
-		leaf_set(sh, m, SIFT_SHRED_NULL, 0, SIFT_COLTAG_JNULL);
-}
-
-void
 sift_shred_poison(SiftShred *sh)
 {
 	for (int i = sh->nframes - 1; i >= 0; i--)

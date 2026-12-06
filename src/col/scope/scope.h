@@ -115,8 +115,6 @@ extern void sift_scope_journal_drop_unused(void);
 extern void sift_scope_notice_relation(const char *key_name, const char *name, Relation rel);
 extern void sift_scope_journal_alter(Relation index);
 extern void sift_scope_stamp_concurrent(Relation index);
-/* The scope of the index from its column fk to the relation's columns: its ordinal, the leaf of its derived key and the btree; -1 when the index declares no such scope */
-extern int	sift_scope_find(Relation heap, Relation index, AttrNumber fk, Oid rel, AttrNumber member, AttrNumber scope_key, int *leaf, Oid *btree);
 
 /*
  * What the planner needs to prove that a query asks for the pairs of a scope (docs/COL-SCOPE.md): the paths that give pairs. A leg is the rows of rel that satisfy pred, the btree
@@ -162,8 +160,6 @@ extern int	sift_scope_cut(const struct SiftColRel *r, int scope, int *cut);
 /* The journal index of the relation for the pairs defined by pair_btree: a plain index, or one whose predicate the predicate of pair_btree implies (every pair is in it); InvalidOid when it has none */
 extern List *sift_scope_index_predicate(Oid indexoid);
 extern Oid	sift_scope_journal_index(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree);
-/* ... and the one whose leaves list exactly the pairs, InvalidOid when there is none */
-extern Oid	sift_scope_pairs_journal(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree);
 /* ... of relation hop of the declaration (0 the pairs relation, 1 the joined one, 2 the via one) with the columns (a, b) it names and the btree that defines its rows: the journaled column is a, and b for the via relation (its member) */
 extern Oid	sift_scope_hop_journal(Relation rel, int hop, AttrNumber a, AttrNumber b, Oid btree);
 /* The column the first scope of owner that journals heap by the first column of the journal index tags its records by (0: none): a journal made anew keeps it. Catalogs only, no lock */
@@ -173,7 +169,6 @@ extern bool sift_scope_has_journal(Relation index, int scope);
 extern bool sift_scope_two_paths(Relation index);
 /* Does the index declare a scope whose key or member is a text, varchar or uuid column (column format minor 50) */
 extern bool sift_scope_coded(Relation index);
-extern bool sift_scope_member_text(Relation index, int scope);
 /* Does the index declare a scope keyed by a date, timestamp or timestamptz column: only format major 2 holds it */
 extern bool sift_scope_stamp_key(Relation index);
 extern bool sift_scope_stamp_key_of(Relation index, int ord);
@@ -629,7 +624,6 @@ extern void sift_scope_read_pairs(SiftScopeRead *rd);
  * writes the sum (sift_scope_paid_flush: at the end of the statement, up to half the price of the refresh, never in a standby, a parallel operation or a VACUUM); sift_scope_paid is what the metapage has plus what this backend has not written yet
  */
 extern uint64 sift_scope_epoch(const SiftConnStamp *floor, int ord);
-extern void sift_scope_paid_note(Relation index, int ord, uint64 epoch, uint64 instr);
 extern uint64 sift_scope_paid(Relation index, const struct SiftMetaPageData *meta, int ord);
 extern void sift_scope_paid_flush(Relation index);
 extern bool sift_scope_paid_pending(Oid index);
@@ -648,8 +642,6 @@ extern bool sift_scope_word_type(Oid typid);
 extern int64 sift_scope_key_code(Oid typid, SiftKeyMap *km, Datum d);
 extern Datum sift_scope_key_datum(Oid typid, SiftKeyMap *km, int64 code);
 extern void sift_scope_key_eq_init(ScanKey sk, AttrNumber attno, Oid typid, Oid collation, Datum value);
-/* The rows of the relations a read lists the pairs of the scope from (the estimate of each): the pairs relation, and for two paths the joined and the via relations; *scanned of them those whose pairs the leaves of no journal index list */
-extern double sift_scope_relations_rows(Relation heap, Relation index, const char *key_name, double *scanned);
 /* The relation of pairs of the scope (open, AccessShare) with its member and scope key columns, and the journal index of the relation: a sift_col index that holds both columns */
 extern Oid	sift_scope_pairs_index(Relation heap, Relation index, const char *key_name, Relation *rel, AttrNumber *member, AttrNumber *skey);
 

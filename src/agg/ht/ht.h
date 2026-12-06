@@ -179,10 +179,8 @@ extern SiftAggSlot64 *sift_ht_upsert_wide(SiftSaltedHT *ht, uint64 hash, const v
 extern SiftAggSlot64 *sift_ht_upsert_wide_lazy(SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls, bool *found);
 /* The same for the key of a string: the 4 bytes of its length and its len bytes (what sift_wide_batch_build makes of it), which are copied only when the key is new */
 extern SiftAggSlot64 *sift_ht_upsert_lenpfx_lazy(SiftSaltedHT *ht, uint64 hash, const void *p, uint32 len, bool *found);
-extern SiftAggSlot64 *sift_ht_find_lenpfx(const SiftSaltedHT *ht, uint64 hash, const void *p, uint32 len);
 /* The slot of the key, NULL when the table has no such group; never changes the table */
 extern SiftAggSlot64 *sift_ht_find(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key);
-extern SiftAggSlot64 *sift_ht_find_wide(const SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls);
 /*
  * out[i] = the slot of keys[i] for i < n (hashes[i]); software prefetch of the group and the slot SIFT_HT_PREFETCH rows ahead. The table grows only when a key is new and the
  * load limit is reached, and the slots of the rows before it are then found again: the slots are valid when the call returns, and a batch of keys already there grows nothing.

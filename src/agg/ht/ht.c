@@ -492,28 +492,12 @@ sift_ht_find(const SiftSaltedHT *ht, uint64 hash, const SiftInlineKey16 *key)
 }
 
 SiftAggSlot64 *
-sift_ht_find_wide(const SiftSaltedHT *ht, uint64 hash, const void *key, uint32 len, uint64 nulls)
-{
-	const HtKey k = {.bytes = key, .len = len, .nulls = nulls};
-
-	return ht_find(ht, hash, &k);
-}
-
-SiftAggSlot64 *
 sift_ht_upsert_lenpfx_lazy(SiftSaltedHT *ht, uint64 hash, const void *p, uint32 len, bool *found)
 {
 	const HtKey k = {.bytes = &len,.len = sizeof(len),.tail = p,.tail_len = len};
 
 	Assert(ht->key_is_wide);
 	return ht_upsert(ht, hash, &k, found, true, ht->lock_at);
-}
-
-SiftAggSlot64 *
-sift_ht_find_lenpfx(const SiftSaltedHT *ht, uint64 hash, const void *p, uint32 len)
-{
-	const HtKey k = {.bytes = &len,.len = sizeof(len),.tail = p,.tail_len = len};
-
-	return ht_find(ht, hash, &k);
 }
 
 /* The probe loop of a batch */

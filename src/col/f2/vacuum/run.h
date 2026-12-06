@@ -15,7 +15,7 @@ struct SiftPartitionEntry;
 /*
  * What a run does. CLEANUP, the cleanup of a vacuum: the stage is written, the matured extents are given back, the slabs that are due become parts and the settled parts are sealed; the rewriting is
  * requested of the maintenance workers, or done within sift.vacuum_rewrite_limit when the queue is not there. FULL (sift.col_maintain()) does all of it, now. MERGE_ALL (sift.merge with force) is
- * FULL that compacts every part of a partition (sift_compact_plan_all), not the ones its policy picks.
+ * FULL that compacts every part of a partition (sift_compact_plan_all_cut), not the ones its policy picks.
  */
 typedef enum SiftF2VacuumMode
 {

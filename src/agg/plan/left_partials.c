@@ -786,23 +786,20 @@ group_sub(Partials *p)
 }
 
 bool
-sift_agg_left_join_partials(Query *q, bool apply)
+sift_agg_left_join_partials(Query *q)
 {
 	Partials	p = {.q = q};
+	List	  **group;
 
 	if (!shape(&p) || !split_on(&p) || !partials_of(&p))
 		return false;
-	if (apply)
-	{
-		List	  **group = sift_agg_group_exprs(q);
-
-		if (group != NULL)
-			*group = (List *) groups_mutator((Node *) *group, &p);
-		q->targetList = (List *) groups_mutator((Node *) q->targetList, &p);
-		q->havingQual = groups_mutator(q->havingQual, &p);
-		q->targetList = (List *) outer_mutator((Node *) q->targetList, &p);
-		q->havingQual = outer_mutator(q->havingQual, &p);
-		group_sub(&p);
-	}
+	group = sift_agg_group_exprs(q);
+	if (group != NULL)
+		*group = (List *) groups_mutator((Node *) *group, &p);
+	q->targetList = (List *) groups_mutator((Node *) q->targetList, &p);
+	q->havingQual = groups_mutator(q->havingQual, &p);
+	q->targetList = (List *) outer_mutator((Node *) q->targetList, &p);
+	q->havingQual = outer_mutator(q->havingQual, &p);
+	group_sub(&p);
 	return true;
 }

@@ -885,31 +885,6 @@ sift_col_next(SiftColSource *src, SiftColUnit *unit)
 }
 
 void
-sift_col_unit_batch(SiftColSource *src, SiftColBatch *b, SiftColUnit *unit)
-{
-	ColUnit    *cu = &src->cu;
-	ColMem		m = {b, MEM_BATCH_ID + ++src->batch_seq, false, InvalidTransactionId};
-	MemoryContext old;
-
-	MemoryContextReset(src->arena);
-	old = MemoryContextSwitchTo(src->arena);
-	memset(cu, 0, sizeof(ColUnit));
-	cu->src = src;
-	load_memory(cu, &m);
-	cu->grp = src->schema->ngroups > 0 ? palloc0(src->schema->ncols * sizeof(ColGroup)) : NULL;
-	src->cnt.units++;
-	src->cnt.rows_scanned += cu->v.nrows;
-	unit->src = src;
-	unit->sb = b->sb;
-	unit->nrows = cu->v.nrows;
-	unit->in_wbuf = true;
-	unit->nsu = 0;
-	unit->except = -1;
-	unit->priv = cu;
-	MemoryContextSwitchTo(old);
-}
-
-void
 sift_col_super(SiftColSource *src, bool on)
 {
 	src->super = on && !(src->flags & COLO_TABLE);

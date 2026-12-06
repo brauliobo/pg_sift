@@ -909,12 +909,6 @@ sift_agg_star_leaf_reads(const SiftAggStarRun *r)
 	return n;
 }
 
-uint64
-sift_agg_star_bytes(const SiftAggStarRun *r)
-{
-	return r->bytes;
-}
-
 bool
 sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 {

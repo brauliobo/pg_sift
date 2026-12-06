@@ -113,16 +113,9 @@ extern const SiftDefaultVal *sift_defaults_find(const SiftSchemaDefaults *d, int
 extern bool sift_defaults_is_dropped(const SiftSchemaDefaults *d, int16 attnum);
 extern bool sift_defaults_val_equal(const SiftDefaultVal *a, const SiftDefaultVal *b);
 
-/* The knowledge of the newer part over that of the older: its values win, what either dropped is dropped; MISMATCH when the newer part has a default for what the older dropped */
-extern SiftDefaultsStatus sift_defaults_merge(const SiftSchemaDefaults *newer, const SiftSchemaDefaults *older, SiftSchemaDefaults **out);
-
 /* What the part holds against what the catalog says today (both as SiftSchemaDefaults): MISMATCH with the first attribute whose default differs or that the part dropped and the catalog did not. A default the catalog no longer has (a rewrite clears them) or an attribute the catalog dropped since is fine */
 extern SiftDefaultsStatus sift_defaults_check(const SiftSchemaDefaults *part, const SiftSchemaDefaults *catalog, int16 *bad_attnum);
 
 extern const char *sift_defaults_status_text(SiftDefaultsStatus st);
-
-/* The chunk of the part that holds each current column: phys[c] is the position in part_attnums of cur_attnums[c], or -1 when the part has none (it was written before the column was added).
- * Both lists ascend, as the columns of a table do; the chunks of the part that no current column names are those of dropped columns and are never read */
-extern void sift_defaults_map_columns(const int16 *part_attnums, int npart, const int16 *cur_attnums, int ncur, int16 *phys);
 
 #endif							/* SIFT_F2_DEFAULTS_H */

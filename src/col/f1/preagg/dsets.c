@@ -180,39 +180,6 @@ dsets_next(const uint8 *b, uint32 len, uint32 nmonths, uint64 *at, const DsetsLe
 }
 
 int
-sift_cdsets_get(const uint8 *b, uint32 len, int cal, int leaf, int64 cell, SiftCDset *out)
-{
-	const DsetsHead *head;
-	const int64 *month;
-	uint64		at;
-
-	if (!dsets_head(b, len, &head, &month))
-		return -1;
-	if ((int) head->cal != cal)
-		return 0;
-	at = sizeof(DsetsHead) + (uint64) head->nmonths * sizeof(int64);
-	for (uint32 i = 0; i < head->nleaf; i++)
-	{
-		const DsetsLeaf *rec;
-		const int64 *m;
-
-		if (!dsets_next(b, len, head->nmonths, &at, &rec))
-			return -1;
-		if ((int) rec->leaf != leaf)
-			continue;
-		memset(out, 0, sizeof(*out));
-		if ((m = (const int64 *) bsearch(&cell, month, head->nmonths, sizeof(int64), cmp_i64)) != NULL)
-		{
-			out->wbase = rec->wbase;
-			out->nwords = rec->nwords;
-			out->words = (const uint8 *) (rec + 1) + (Size) (m - month) * rec->nwords * sizeof(uint64);
-		}
-		return 1;
-	}
-	return 0;
-}
-
-int
 sift_cdsets_leaves(const SiftColSchema *s, const uint8 *b, uint32 len, int *cal, int *leaf)
 {
 	const DsetsHead *head;

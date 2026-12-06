@@ -39,7 +39,6 @@ typedef struct SiftProjTopK SiftProjTopK;
 extern SiftProjTopK *sift_proj_topk_new(const SiftProjSpec *spec, const SiftProjColumns *cols, int ncols, int64 limit);
 /* false: the rows kept are past work_mem, and the heap keeps no more of them */
 extern bool sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row);
-extern int	sift_proj_topk_count(const SiftProjTopK *t);
 
 /* The rows kept, in order, as a source (the first call sorts them; nothing may be added after it) */
 extern SiftProjStream sift_proj_topk_stream(SiftProjTopK *t);

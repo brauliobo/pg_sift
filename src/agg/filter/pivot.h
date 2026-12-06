@@ -27,7 +27,6 @@ typedef struct SiftFilterMasks SiftFilterMasks;
 
 extern SiftFilterMasks *sift_fmasks_create(MemoryContext cx, int nfilters);
 extern void sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval, void *ctx);
-extern const uint64 *sift_fmasks_active(const SiftFilterMasks *m);
 extern const uint64 *sift_fmasks_bits(const SiftFilterMasks *m, int f);
 extern const uint64 *sift_fmasks_rows(SiftFilterMasks *m);
 extern void sift_fmasks_free(SiftFilterMasks *m);

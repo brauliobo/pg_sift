@@ -524,7 +524,7 @@ rel_use_walker(Node *n, RelUseWalk *w)
 }
 
 static bool
-try_rewrite_join(Query *sub, bool apply)
+try_rewrite_join(Query *sub)
 {
 	JoinType	jtype = JOIN_INNER;
 	Index		fn_rti = 0;
@@ -624,7 +624,6 @@ try_rewrite_join(Query *sub, bool apply)
 		if (!strict)
 			return false;
 	}
-	if (apply)
 	{
 		RangeTblRef *fn_rtr = makeNode(RangeTblRef);
 		StripNullingCtx sn = {.join_rti = join_rti};
@@ -707,7 +706,7 @@ rewrite_in_sublink(Query *sub, SubLink *sl, Index fn_rti)
 }
 
 static bool
-try_rewrite_in(Query *sub, bool apply)
+try_rewrite_in(Query *sub)
 {
 	Index		fn_rti;
 	const RangeTblEntry *fn_rte;
@@ -730,14 +729,12 @@ try_rewrite_in(Query *sub, bool apply)
 		if (saop != NULL)
 		{
 			changed = true;
-			if (!apply)
-				return true;
 			out = lappend(out, saop);
 		}
 		else
 			out = lappend(out, c);
 	}
-	if (changed && apply)
+	if (changed)
 	{
 		sub->jointree->quals = (Node *) make_ands_explicit(out);
 		sub->hasSubLinks = true;
@@ -746,7 +743,7 @@ try_rewrite_in(Query *sub, bool apply)
 }
 
 static bool
-rewrite_exists_sublink(Query *sub, bool apply)
+rewrite_exists_sublink(Query *sub)
 {
 	if (sub->commandType != CMD_SELECT || sub->hasAggs || sub->hasWindowFuncs || sub->hasTargetSRFs ||
 		sub->hasForUpdate || sub->groupClause != NIL || sub->groupingSets != NIL || sub->havingQual != NULL ||
@@ -757,21 +754,15 @@ rewrite_exists_sublink(Query *sub, bool apply)
 		contain_volatile_functions((Node *) sub->targetList) ||
 		agg_query_expr_may_raise(sub, (Node *) sub->targetList))
 		return false;
-	if (try_rewrite_join(sub, apply))
+	if (try_rewrite_join(sub))
 		return true;
-	return try_rewrite_in(sub, apply);
+	return try_rewrite_in(sub);
 }
 
-typedef struct RewriteCtx
-{
-	bool		apply;
-	bool		changed;
-} RewriteCtx;
-
-static bool rewrite_query(Query *q, RewriteCtx *ctx);
+static bool rewrite_query(Query *q, bool *changed);
 
 static bool
-rewrite_walker(Node *n, RewriteCtx *ctx)
+rewrite_walker(Node *n, bool *changed)
 {
 	if (n == NULL)
 		return false;
@@ -781,53 +772,49 @@ rewrite_walker(Node *n, RewriteCtx *ctx)
 
 		if (sl->subLinkType == EXISTS_SUBLINK && IsA(sl->subselect, Query))
 		{
-			if (rewrite_exists_sublink((Query *) sl->subselect, ctx->apply))
+			if (rewrite_exists_sublink((Query *) sl->subselect))
 			{
-				ctx->changed = true;
-				if (!ctx->apply)
-					return true;
+				*changed = true;
 				return false;
 			}
-			return rewrite_query((Query *) sl->subselect, ctx);
+			return rewrite_query((Query *) sl->subselect, changed);
 		}
 		if (IsA(sl->subselect, Query))
-			return rewrite_query((Query *) sl->subselect, ctx);
+			return rewrite_query((Query *) sl->subselect, changed);
 		return false;
 	}
 	if (IsA(n, Query))
-		return rewrite_query((Query *) n, ctx);
-	return expression_tree_walker(n, rewrite_walker, ctx);
+		return rewrite_query((Query *) n, changed);
+	return expression_tree_walker(n, rewrite_walker, changed);
 }
 
 static bool
-rewrite_query(Query *q, RewriteCtx *ctx)
+rewrite_query(Query *q, bool *changed)
 {
 	if (q == NULL)
 		return false;
 	foreach_node(CommonTableExpr, cte, q->cteList)
-		if (IsA(cte->ctequery, Query) && rewrite_query((Query *) cte->ctequery, ctx) && !ctx->apply)
-			return true;
+		if (IsA(cte->ctequery, Query))
+			rewrite_query((Query *) cte->ctequery, changed);
 	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL && rewrite_query(rte->subquery, ctx) && !ctx->apply)
-			return true;
-	if (q->jointree != NULL && rewrite_walker(q->jointree->quals, ctx) && !ctx->apply)
-		return true;
-	if (rewrite_walker((Node *) q->targetList, ctx) && !ctx->apply)
-		return true;
-	if (rewrite_walker(q->havingQual, ctx) && !ctx->apply)
-		return true;
+		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			rewrite_query(rte->subquery, changed);
+	if (q->jointree != NULL)
+		rewrite_walker(q->jointree->quals, changed);
+	rewrite_walker((Node *) q->targetList, changed);
+	rewrite_walker(q->havingQual, changed);
 	return false;
 }
 
 bool
-sift_agg_exists_lookup_rewrite(Query *q, bool apply)
+sift_agg_exists_lookup_rewrite(Query *q)
 {
-	RewriteCtx	ctx = {.apply = apply};
+	bool		changed = false;
 
 	if (q == NULL || q->commandType != CMD_SELECT || q->rowMarks != NIL || q->hasModifyingCTE)
 		return false;
-	rewrite_query(q, &ctx);
-	return ctx.changed;
+	rewrite_query(q, &changed);
+	return changed;
 }
 
 typedef struct SubPlanParamWalk

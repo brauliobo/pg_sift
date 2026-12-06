@@ -176,17 +176,6 @@ sift_f2_pull_end(SiftF2Pull *p)
 	MemoryContextDelete(p->cx);
 }
 
-bool
-sift_f2_pull_single_runs(Relation index)
-{
-	const SiftPlanSnapshot *plan = sift_plan_cache_get(index, CurrentMemoryContext);
-
-	for (int i = 0; i < plan->npartitions; i++)
-		if (plan->partlists[i].nparts > 1 || plan->partitions[i].l0_slab_blk != InvalidBlockNumber)
-			return false;
-	return true;
-}
-
 /* ---- the pending deletes of an entry, its parts, its granules ---- */
 
 static void

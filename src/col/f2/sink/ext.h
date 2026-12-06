@@ -157,7 +157,4 @@ extern const char *sift_f2_pull_payload(SiftF2Pull *p, int i, uint16 row, uint32
 extern const SiftF2PullStats *sift_f2_pull_stats(const SiftF2Pull *p);
 extern void sift_f2_pull_end(SiftF2Pull *p);
 
-/* Whether the parts of every partition are one sorted run and no row is in a slab: the order a scan in the order of the key gives (the order of the partitions is that of their keys) */
-extern bool sift_f2_pull_single_runs(Relation index);
-
 #endif							/* SIFT_COL_F2_SINK_EXT_H */

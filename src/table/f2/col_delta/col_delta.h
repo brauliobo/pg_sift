@@ -366,8 +366,6 @@ extern SiftExtent *sift_col_delta_chain_extents(const SiftColDeltaChain *c, int 
 /* What the records of a page of the chain say, as the batch a writer would have made of them */
 extern void sift_col_delta_page_summary(const char *page, SiftColDeltaBatch *seen);
 extern void sift_col_delta_chain_free(SiftColDeltaChain *c);
-/* The newest writer of the chain as its pages say: exact, where the anchor's max_xid is as of the last manifest commit that changed the chain (a record that fits the newest page is appended without one) */
-extern FullTransactionId sift_col_delta_chain_max_xid(const SiftColDeltaChain *c);
 
 /* What the chain says of transactions: the snapshot of a reader, the state of a writer */
 typedef struct SiftColDeltaOps
@@ -531,9 +529,6 @@ extern void sift_col_delta_patch_widen(SiftColDeltaPatch *p, uint8 scale);
 /* The patches of the granule buffer over the numerics the scan widened from its scaled integers of scale (the rows of the arrays, allocated in the current context) */
 extern void sift_col_delta_patch_widened(const SiftF2GranuleBuf *gb, int16 attnum, uint8 scale, bool *isnull, const char **s, uint32 *slen);
 
-/* A point read: the latest patch the snapshot sees of each column of one row, without a map of the part; returns how many (at most cap, the columns of the table) */
-extern int	sift_col_delta_fetch_row(const SiftColDeltaChain *chain, const SiftColDeltaTarget *t, const SiftColDeltaOps *ops, SiftColDeltaPatch *out, int cap);
-
 /* ---- what a modify meets: the latest patch of a row ---- */
 
 typedef struct SiftColDeltaLast
@@ -564,9 +559,6 @@ sift_col_delta_writers_add(SiftColDeltaWriters *w, const SiftColDeltaEntryHdr *h
 		w->seen = l;
 	return ops->ctx == NULL || w->seen.found;
 }
-
-/* The newest record of the row that its writer did not abort */
-extern SiftColDeltaLast sift_col_delta_latest_for_row(const SiftColDeltaChain *chain, const SiftColDeltaTarget *t, const SiftColDeltaOps *ops);
 
 /* EvalPlanQual: the transaction acknowledged the latest patch it fetched for a row, so that the retry of the update does not meet the same patch again */
 extern bool sift_epq_ack_consume(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last);

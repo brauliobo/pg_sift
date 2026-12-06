@@ -645,16 +645,6 @@ sift_col_delta_chain_free(SiftColDeltaChain *c)
 	memset(c, 0, sizeof(*c));
 }
 
-FullTransactionId
-sift_col_delta_chain_max_xid(const SiftColDeltaChain *c)
-{
-	FullTransactionId hi = InvalidFullTransactionId;
-
-	for (int i = 0; i < c->npages; i++)
-		hi = sift_fxid_max(hi, sift_col_delta_page_hdr(sift_col_delta_chain_page(c, i))->max_xid);
-	return hi;
-}
-
 SiftColDeltaVerdict
 sift_col_delta_judge(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last, const SiftColDeltaOps *ops)
 {

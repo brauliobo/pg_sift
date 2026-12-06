@@ -82,7 +82,6 @@ typedef void (*SiftL0GcApplyFn) (void *ctx, SiftL0GcSlot *const *items, uint32 n
 #define SIFT_L0_GC_REC(slot)	((const void *) (slot)->payload)
 #define SIFT_L0_GC_DELS(slot)	((const SiftL0GcDel *) ((slot)->payload + (slot)->h.slab_bytes))
 
-extern Size sift_l0_gc_shmem_size(void);
 extern void sift_l0_gc_init(SiftL0GroupCommit *gc);
 
 /* Returns SIFT_L0_GC_APPLIED, or SIFT_L0_GC_STALE when the writer's anchor is not the partition's any more (read the manifest entry again and retry) */

@@ -49,9 +49,8 @@ extern void sift_f2_kll_validate(const char *value);
 /* The columns of the kll groups of the option, as leaves of the index; ERROR for a name the index lacks or a type with no order to sketch */
 extern void sift_f2_kll_columns(Relation index, const struct SiftColRel *r, const char *sketches, SiftF2KllCols *out);
 
-/* int2, int4, int8, float4, float8, numeric, date, timestamp, timestamptz: the value as a float8 (a date as days, a timestamp as microseconds, of the PostgreSQL epoch); false for NaN and for an infinite date or timestamp, which are no values */
+/* int2, int4, int8, float4, float8, numeric, date, timestamp, timestamptz */
 extern bool sift_f2_kll_type_ok(Oid type);
-extern bool sift_f2_kll_datum(Oid type, Datum d, double *out);
 
 /* One sketch for each column, seeded from the generation of the part so a rebuild gives the same bytes */
 extern SiftF2KllBuild *sift_f2_kll_begin(MemoryContext cxt, const SiftF2KllCols *cols, uint64 part_gen);
@@ -59,7 +58,6 @@ extern void sift_f2_kll_free(SiftF2KllBuild *b);
 
 /* The values of a column of the rows a part is written from (SiftRows.cols[c]): an integer cell divided by 10^scale (a numeric is one), a float cell as it is; NULL cells and NaN are no values */
 extern void sift_f2_kll_add_col(SiftF2KllBuild *b, int slot, const SiftColIn *c, uint32 nrows);
-extern void sift_f2_kll_add_datums(SiftF2KllBuild *b, int slot, Oid type, const Datum *vals, const bool *isnull, uint32 n);
 
 /* Adds SEC_KLL to the sections of the part written (optional: flags 0, so a reader of format major 2 that does not know it skips it) */
 extern void sift_f2_kll_add_section(SiftF2KllBuild *b, SiftSecInput *secs, int *nsec);

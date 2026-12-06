@@ -131,12 +131,6 @@ sift_agg_scaled_numeric(SiftI128 v, int scale)
 }
 
 Datum
-sift_agg_i128_numeric(SiftI128 v)
-{
-	return sift_agg_scaled_numeric(v, 0);
-}
-
-Datum
 group_int_datum(Oid typid, int64 x)
 {
 	switch (typid)

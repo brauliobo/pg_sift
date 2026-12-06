@@ -42,7 +42,6 @@ distinct_to_group_ok(Query *q)
 
 typedef struct DistinctWalk
 {
-	bool		apply;
 	bool		found;
 	int			in_sublink;
 } DistinctWalk;
@@ -72,8 +71,6 @@ walk_distinct(Node *n, DistinctWalk *w)
 	if (w->in_sublink == 0 && distinct_to_group_ok(q))
 	{
 		w->found = true;
-		if (!w->apply)
-			return true;
 		q->groupClause = copyObject(q->distinctClause);
 		q->distinctClause = NIL;
 		q->hasAggs = true;
@@ -83,11 +80,7 @@ walk_distinct(Node *n, DistinctWalk *w)
 		int			saved = w->in_sublink;
 
 		w->in_sublink = 0;
-		if (walk_distinct(cte->ctequery, w) && !w->apply)
-		{
-			w->in_sublink = saved;
-			return true;
-		}
+		walk_distinct(cte->ctequery, w);
 		w->in_sublink = saved;
 	}
 	foreach_node(RangeTblEntry, rte, q->rtable)
@@ -97,11 +90,7 @@ walk_distinct(Node *n, DistinctWalk *w)
 			int			saved = w->in_sublink;
 
 			w->in_sublink = 0;
-			if (walk_distinct((Node *) rte->subquery, w) && !w->apply)
-			{
-				w->in_sublink = saved;
-				return true;
-			}
+			walk_distinct((Node *) rte->subquery, w);
 			w->in_sublink = saved;
 		}
 	}
@@ -109,9 +98,9 @@ walk_distinct(Node *n, DistinctWalk *w)
 }
 
 bool
-sift_agg_distinct_semi_scope(Query *q, bool apply)
+sift_agg_distinct_semi_scope(Query *q)
 {
-	DistinctWalk w = {.apply = apply};
+	DistinctWalk w = {0};
 
 	if (q == NULL || q->commandType != CMD_SELECT)
 		return false;

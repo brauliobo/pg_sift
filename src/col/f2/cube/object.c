@@ -661,25 +661,6 @@ sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc 
 }
 
 uint32
-sift_scope_group_by(const SiftScopeMeta *m, int32 month, void (*fn) (void *arg, const SiftScopeL2Root *r, const SiftScopeCubeAcc *c), void *arg)
-{
-	uint32		n = 0;
-
-	for (uint32 i = 0; i < m->hdr.nkeys; i++)
-	{
-		const SiftScopeL2Root *r = sift_scope_root_at(m, i, &(SiftScopeL2Root) {0});
-		SiftScopeCubeAcc c;
-
-		if (!sift_scope_key_cube(m, r, month, &c))
-			continue;
-		fn(arg, r, &c);
-		sift_scube_free(&c);
-		n++;
-	}
-	return n;
-}
-
-uint32
 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r)
 {
 	uint32		nf = m->keydir.len / sizeof(int64),

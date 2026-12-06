@@ -36,7 +36,6 @@ extern Expr *sift_agg_unnest_or_arms(List *arms);
 
 typedef struct SiftAggRowTests SiftAggRowTests;
 
-extern SiftAggRowTests *sift_agg_row_tests_open(MemoryContext cx, const SiftAggExt *x);
 extern SiftAggRowTests *sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec);
 /* The elements of one stream of a batch (SiftAggExt: an array of the rows): its layout, the rows that have the array, and the element columns of the granule */
 typedef struct SiftAggStreamIn

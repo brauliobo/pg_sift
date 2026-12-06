@@ -138,9 +138,6 @@ extern bool sift_dv_settle_due(const SiftPartDesc *d, FullTransactionId horizon)
  */
 extern void sift_dv_settle_part(Relation rel, uint32 part_id, SiftPartDesc *d, FullTransactionId horizon, SiftExtent **release, int *nrelease);
 
-/* Writes the vectors whole, up to MAX_GENERIC_XLOG_PAGES one-page vectors to a record; dv_gen of each is its own, from one sift_manifest_new_gen(rel, n) the caller made; the extents it replaces are the caller's to release */
-extern void sift_dv_write_batch(Relation rel, uint32 part_id, const SiftDv *const *dvs, SiftPartDesc **descs, int n);
-
 /* The bytes of the vector at dv_blk, its delta tail included: what a cache of the decoded vector compares, as a delta changes them and not the generation */
 extern uint32 sift_dv_stream_len(Relation rel, BlockNumber dv_blk);
 /* *len: the bytes of the vector; false when a delta tail follows its base */

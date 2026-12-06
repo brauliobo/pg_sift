@@ -151,7 +151,6 @@ extern PGDLLIMPORT int64 sift_col_probe_dead;
  */
 extern bool sift_col_rollup_on_demand;
 extern bool sift_cluster_advice;
-extern bool sift_col_rollup_request(Relation index, uint64 gen);
 /* A NOTICE for each cap of the options (cube(...) groups per unit, key_columns) that leaves 10% of the units or more without a histogram or the keys of a leaf; after a build and a refresh */
 /* What the build says about an index, in one NOTICE (col/f1/build/choices.c): the kinds of rows it derives, as bits */
 #define SIFT_CHOICE_AUTO	1
@@ -170,7 +169,6 @@ extern double sift_col_leaf_rows_per_value(Relation index, const SiftColDef *def
 /* The default of key_columns (col/f1/keycols/keycols.c): before a build, the columns chosen and written to the option (true: the build keeps the choice and says so); after it, those that hold a key list or bitmap in half of the units, and a NOTICE */
 #define SIFT_COL_AUTO_KEEP_PCT	50		/* a column that holds no key list or bitmap in this share of the units, or more, is not kept; the cube answers a column it holds in as many */
 extern bool sift_col_auto_keys(Relation heap, Relation index);
-extern bool sift_col_options_key_order_user(Relation index);
 extern bool sift_col_options_key_order_auto(Relation index);
 /* The column is the key of a foreign key of the table, or alone unique (not a partial index) */
 extern bool sift_attr_is_fk(Relation heap, AttrNumber attno);
@@ -181,7 +179,6 @@ extern bool sift_col_paths_unresolved(Relation index);
 /* Writes the key_order a bare 'auto' stands for from the rows; true when the table has too few of them to choose and the index stays unkeyed */
 extern bool sift_f2_auto_key_order(Relation heap, Relation index);
 extern bool sift_col_options_key_cut_auto(Relation index);
-extern const char *sift_col_options_key_order_group(Relation index);
 /* a column name that looks rewritten often (a timestamp of the last change, a counter, a version): an UPDATE of it is not a HOT update while the index covers it (col/f1/build/build.c) */
 extern bool sift_col_volatile_name(const char *name);
 #define SIFT_COL_AUTO_ADD_PCT	40		/* a merge of every segment adds a key list to a column the cube holds in fewer of the units than this; the report drops one it holds in SIFT_COL_AUTO_KEEP_PCT or more, so a column that sits between is not added and dropped in turn */
@@ -314,7 +311,6 @@ extern SiftColRel *sift_col_peer_rel(Relation peer, MemoryContext mcxt);
 extern Oid	sift_col_building;
 
 /* Key-cut units */
-extern bool sift_col_index_keyed(Oid indexoid);
 extern bool sift_col_index_stale(Oid indexoid);
 /*
  * numeric(p <= 18, s) leaves hold the number times 10^s as their INT value (SiftColDef.scale). A predicate constant is scaled with

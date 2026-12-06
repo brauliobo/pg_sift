@@ -195,13 +195,12 @@ invert_parents(Query *q, const Invert *iv)
 }
 
 bool
-sift_agg_invert_parents(Query *q, bool apply)
+sift_agg_invert_parents(Query *q)
 {
 	Invert		iv;
 
 	if (!invert_of(q, &iv))
 		return false;
-	if (apply)
-		invert_parents(q, &iv);
+	invert_parents(q, &iv);
 	return true;
 }

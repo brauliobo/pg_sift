@@ -17,24 +17,6 @@ sift_lf_count(const uint64 *active, uint32 nrows)
 	return n;
 }
 
-uint32
-sift_lf_sparse_rows(const uint64 *active, uint32 nrows, uint32 *idx)
-{
-	uint32		n = 0;
-
-	for (uint32 w = 0; w < (nrows + 63) / 64; w++)
-		for (uint64 bits = active[w]; bits != 0; bits &= bits - 1)
-			idx[n++] = w * 64 + (uint32) __builtin_ctzll(bits);
-	return n;
-}
-
-SiftConjunctInit
-sift_lf_prior(int col, uint8 barrier_group, const SiftPartColStat *st, uint64 nrows, uint64 nnull, SiftPredShape shape, int nvals, SiftCostClass cost)
-{
-	return (SiftConjunctInit) {.col = col,.barrier_group = barrier_group,.pass_prior = sift_col_stats_pass_prior(st, nrows, nnull, shape, nvals),
-	.cpu_ns_row = sift_cost_class_ns(cost),.io_bytes_row = sift_col_stats_bytes_per_row(st, nrows)};
-}
-
 void
 sift_lf_init(SiftLazyFilter *lf, const SiftLfOps *ops, void *ctx, const SiftConjunctInit *init, int n, bool io_cold)
 {
@@ -92,21 +74,4 @@ sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active)
 	lf->stats.dense += r.mode == SIFT_LF_DENSE;
 	sift_afilt_granule_done(&lf->af, live > 0);
 	return r;
-}
-
-uint64
-sift_lf_load_payload(SiftLazyFilter *lf, uint32 g, const int *cols, int ncols, const SiftLfResult *r)
-{
-	uint64		bytes = 0;
-
-	if (r->mode == SIFT_LF_SKIP)
-	{
-		if (lf->ops->chunk_len != NULL)
-			for (int i = 0; i < ncols; i++)
-				lf->stats.payload_bytes_saved += lf->ops->chunk_len(lf->ctx, g, cols[i]);
-		return 0;
-	}
-	bytes = lf->ops->load(lf->ctx, g, cols, ncols);
-	lf->stats.payload_bytes_read += bytes;
-	return bytes;
 }

@@ -169,12 +169,6 @@ sift_f2_scope_added_top_ring(const SiftF2Scope *sc, int64 key, int ring, uint32 
 	return found;
 }
 
-uint32
-sift_f2_scope_added_top(const SiftF2Scope *sc, int64 key, uint32 n, SiftF2ScopeAdded **out)
-{
-	return sift_f2_scope_added_top_ring(sc, key, 0, n, PG_INT64_MIN, PG_INT64_MAX, out);
-}
-
 static int
 by_source(const void *x, const void *y)
 {

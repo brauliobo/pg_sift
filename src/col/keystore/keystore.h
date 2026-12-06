@@ -60,14 +60,7 @@ extern int64 sift_keystore_find_code(SiftKeyStore *ks, const char *s, uint32 len
 /* Resolves the journal words[0..nwords) against the indexed store view in O(nwords); false if matches pass limit */
 extern bool sift_keystore_word_codes(SiftKeyStore *ks, const int64 *words, uint32 nwords, int64 **out, uint32 *nout, uint32 *cap, bool *all_matched, uint32 limit);
 
-/* The codes the view has: those of the runs it read, the codes 0 .. n - 1 */
-extern uint64 sift_keystore_ncodes(SiftKeyStore *ks);
-
 /* The string of a code, after reading the runs again when the view has fewer codes; valid until the store is read again */
 extern const char *sift_keystore_string(SiftKeyStore *ks, uint32 code, uint32 *len);
-
-#ifdef SIFT_TESTING
-extern void sift_keystore_forget_views(void);
-#endif
 
 #endif

@@ -683,12 +683,6 @@ ring_next_live_masked(const SiftScopeEntity *e, const SiftScopeNewest *rows, uin
 	return NULL;
 }
 
-const SiftScopeNewest *
-sift_scope_ring_next_live(const SiftScopeEntity *e, const SiftScopeNewest *rows, uint32 n, uint32 *at)
-{
-	return ring_next_live_masked(e, rows, n, 0, at);
-}
-
 uint32
 sift_scope_latest(const SiftScopeMeta *m, const SiftScopeL2Root *r, uint32 n, bool filtered, const SiftScopeEntity *e, SiftScopeNewest *out, uint32 *from_ring)
 {

@@ -404,13 +404,6 @@ sift_sday_bytes(const SiftScopeDayTable *t)
 	return t->bytes + (Size) t->ht_cap * sizeof(*t->ht);
 }
 
-Size
-sift_sday_bytes_sum(const SiftScopeDayTable *t)
-{
-	return (Size) t->cap * (sizeof(*t->e) + (Size) t->shape.nmeas * sizeof(SiftScopeLeafAgg)) +
-		(Size) t->ht_cap * sizeof(*t->ht);
-}
-
 void
 sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const SiftScopeDayTable *days)
 {

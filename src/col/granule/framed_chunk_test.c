@@ -10,14 +10,12 @@
 
 #include "fmgr.h"
 #include "lib/stringinfo.h"
-#include "portability/instr_time.h"
 #include "utils/builtins.h"
 
 #include "col/granule/int.h"
 #include "core/testrng.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_framed_chunks);
-PG_FUNCTION_INFO_V1(sift_test_f2_frame_point_us);
 
 typedef struct FramedCase
 {
@@ -168,57 +166,6 @@ sift_test_f2_framed_chunks(PG_FUNCTION_ARGS)
 		failures += (plain.hdr->chunks[1].enc & SIFT_ENC_FRAMED) != 0;
 	}
 	PG_RETURN_TEXT_P(cstring_to_text(psprintf("%d %u %u %d", is_framed, abytes, bbytes, failures)));
-}
-
-/* (kind, nrows): the microseconds of the decode of the whole column and of one row of it, as a framed chunk and as an unframed one, each the best of several runs */
-Datum
-sift_test_f2_frame_point_us(PG_FUNCTION_ARGS)
-{
-	const bool	str = PG_GETARG_BOOL(0);
-	const int	n = PG_GETARG_INT32(1);
-	uint64		rs = 17;
-	FramedCase	k = make_case(str, n, false, 1, &rs);
-	double		best[2][2];
-	StringInfoData out;
-	uint32		bytes;
-
-	for (int framed = 0; framed < 2; framed++)
-	{
-		SiftGranuleView v = encode_case(&k, framed, SIFT_TIER_COLD_L2, &bytes, &out);
-		SiftStrCell *ws = palloc(n * sizeof(SiftStrCell));
-		double	   *wf = palloc(n * sizeof(double));
-		bool	   *wn = palloc(n);
-
-		best[framed][0] = best[framed][1] = 1e18;
-		for (int rep = 0; rep < 9; rep++)
-		{
-			instr_time	t0,
-						t1;
-			uint16		row = (uint16) ((rep * 7919) % n);
-			const char *p;
-			uint32		len;
-			double		dv;
-			bool		dn;
-
-			INSTR_TIME_SET_CURRENT(t0);
-			if (str)
-				sift_granule_strs(&v, 0, ws);
-			else
-				sift_granule_f8(&v, 0, wf, wn);
-			INSTR_TIME_SET_CURRENT(t1);
-			INSTR_TIME_SUBTRACT(t1, t0);
-			best[framed][0] = Min(best[framed][0], INSTR_TIME_GET_MICROSEC(t1));
-			INSTR_TIME_SET_CURRENT(t0);
-			if (str)
-				(void) sift_granule_point_str(&v, 0, row, &p, &len);
-			else
-				sift_granule_point_f8(&v, 0, &row, 1, &dv, &dn);
-			INSTR_TIME_SET_CURRENT(t1);
-			INSTR_TIME_SUBTRACT(t1, t0);
-			best[framed][1] = Min(best[framed][1], INSTR_TIME_GET_MICROSEC(t1));
-		}
-	}
-	PG_RETURN_TEXT_P(cstring_to_text(psprintf("whole %.0f -> %.0f, point %.0f -> %.0f (us, unframed -> framed)", best[0][0], best[1][0], best[0][1], best[1][1])));
 }
 
 #endif							/* SIFT_TESTING */

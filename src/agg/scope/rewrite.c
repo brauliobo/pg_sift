@@ -34,7 +34,6 @@ typedef struct ScopeRels
 	List	   *key_rel;
 	List	   *key_att;
 	List	   *rels;
-	bool		apply;
 	int			found;
 } ScopeRels;
 
@@ -283,25 +282,27 @@ query_walker(Node *n, ScopeRels *s)
 	if (q->jointree != NULL && q->jointree->quals != NULL)
 	{
 		List	   *quals = NIL;
+		bool		any = false;
 
 		foreach_ptr(Node, c, make_ands_implicit((Expr *) q->jointree->quals))
 		{
 			Node	   *r = rewritten(q, c, s);
 
+			any |= r != NULL;
 			s->found += r != NULL;
 			quals = lappend(quals, r != NULL ? r : c);
 		}
-		if (s->apply)
+		if (any)
 			q->jointree->quals = (Node *) make_ands_explicit(quals);
 	}
 	return query_tree_walker(q, query_walker, s, 0);
 }
 
 bool
-sift_agg_scope_rewrite(Query *q, bool apply)
+sift_agg_scope_rewrite(Query *q)
 {
 	HASHCTL ctl = {.keysize = sizeof(Oid), .entrysize = sizeof(Oid), .hcxt = CurrentMemoryContext};
-	ScopeRels s = {.apply = apply, .tables = hash_create("sift scope relations", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT)};
+	ScopeRels s = {.tables = hash_create("sift scope relations", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT)};
 
 	tables_walker((Node *) q, &s);
 	hash_destroy(s.tables);

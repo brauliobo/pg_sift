@@ -207,9 +207,9 @@ row_condition(Query *q, Node *c)
 	return IsA(key, Var) && group_equality(q, op, (Var *) key);
 }
 
-/* the conditions of the rows of the HAVING moved to WHERE (apply), or whether there is one */
+/* the conditions of the rows of the HAVING moved to WHERE, or whether there is one */
 static bool
-having_to_where(Query *q, bool apply)
+having_to_where(Query *q)
 {
 	List	   *keep = NIL,
 			   *rows = NIL;
@@ -219,12 +219,12 @@ having_to_where(Query *q, bool apply)
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) q->havingQual))
 	{
 		if (row_condition(q, c))
-			rows = lappend(rows, apply ? sift_agg_ungroup_expr(q, c) : c);
+			rows = lappend(rows, sift_agg_ungroup_expr(q, c));
 		else
 			keep = lappend(keep, c);
 	}
-	if (rows == NIL || !apply)
-		return rows != NIL;
+	if (rows == NIL)
+		return false;
 	q->havingQual = keep == NIL ? NULL : (Node *) make_ands_explicit(keep);
 	q->jointree->quals = (Node *) make_ands_explicit(list_concat(make_ands_implicit((Expr *) q->jointree->quals), rows));
 	return true;
@@ -243,9 +243,9 @@ group_condition(Query *q, Node *c)
 	return !IsA(test, SubLink) && checkExprHasSubLink(c) && contain_vars_of_level(c, 0) && !contain_volatile_functions(c) && !reads_beyond_keys(c, &k);
 }
 
-/* the conditions of the groups of the WHERE moved to HAVING (apply), or whether there is one: the aggregates then read the rows of the groups the conditions drop, so none may raise */
+/* the conditions of the groups of the WHERE moved to HAVING, or whether there is one: the aggregates then read the rows of the groups the conditions drop, so none may raise */
 static bool
-where_to_having(Query *q, bool apply)
+where_to_having(Query *q)
 {
 	List	   *keep = NIL,
 			   *groups = NIL;
@@ -260,30 +260,24 @@ where_to_having(Query *q, bool apply)
 		else
 			keep = lappend(keep, c);
 	}
-	if (groups == NIL || !apply)
-		return groups != NIL;
+	if (groups == NIL)
+		return false;
 	q->jointree->quals = keep == NIL ? NULL : (Node *) make_ands_explicit(keep);
 	q->havingQual = (Node *) make_ands_explicit(list_concat(make_ands_implicit((Expr *) q->havingQual), groups));
 	return true;
 }
 
-typedef struct HavingWalk
-{
-	bool apply;
-	bool found;
-} HavingWalk;
-
 static bool
-having_walker(Node *n, HavingWalk *w)
+having_walker(Node *n, bool *found)
 {
 	if (n == NULL)
 		return false;
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
-		return expression_tree_walker(n, having_walker, w);
-	w->found |= having_to_where((Query *) n, w->apply);
-	w->found |= where_to_having((Query *) n, w->apply);
-	return (w->found && !w->apply) || query_tree_walker((Query *) n, having_walker, w, 0);
+		return expression_tree_walker(n, having_walker, found);
+	*found |= having_to_where((Query *) n);
+	*found |= where_to_having((Query *) n);
+	return query_tree_walker((Query *) n, having_walker, found, 0);
 }
 
 typedef struct Reads
@@ -709,7 +703,6 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 typedef struct Decor
 {
 	Query	   *q;
-	bool		apply;
 	bool		changed;
 	bool		here;			/* a sub-select at this place may be rewritten: a flat level, its WHERE, the expressions it groups by, the inside of an aggregate */
 	bool		in_where;		/* the WHERE, whose EXISTS PostgreSQL makes semi and anti joins of, which the scan has arms for */
@@ -843,8 +836,6 @@ decor_mutator(Node *n, Decor *d)
 			return copyObject(list_nth(d->done, i + 1));
 	if (IsA(n, SubLink) && d->here && !(d->in_where && ((SubLink *) n)->subLinkType == EXISTS_SUBLINK) && decor_subselect((SubLink *) n, &eqs, &rest, &lookup))
 	{
-		if (!d->apply)
-			return d->changed = true, n;
 		d->done = lappend(d->done, copyObject(n));
 		r = decorrelate(d, (SubLink *) n, eqs, rest, lookup);
 		d->done = lappend(d->done, r);
@@ -866,11 +857,8 @@ flat_level(const Query *q)
 static Node *
 decor_at(Decor *d, Node *n, bool here)
 {
-	Node	   *r;
-
 	d->here = here;
-	r = decor_mutator(n, d);
-	return d->apply ? r : n;
+	return decor_mutator(n, d);
 }
 
 /*
@@ -878,9 +866,9 @@ decor_at(Decor *d, Node *n, bool here)
  * grouped, and those inside its aggregates; a column outside an aggregate of a grouped level is one only when it is a key, so a sub-select there is replaced only by the key it equals
  */
 static bool
-decorrelate_level(Query *q, bool apply)
+decorrelate_level(Query *q)
 {
-	Decor		d = {.q = q,.apply = apply};
+	Decor		d = {.q = q};
 
 	if (!q->hasSubLinks || q->jointree->fromlist == NIL || q->groupingSets != NIL || q->hasWindowFuncs || q->hasTargetSRFs || q->setOperations != NULL)
 		return false;
@@ -943,7 +931,7 @@ decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List
 }
 
 static bool
-decorrelate_from(Query *q, bool apply)
+decorrelate_from(Query *q)
 {
 	JoinExpr   *j;
 	Index		lrti;
@@ -953,28 +941,27 @@ decorrelate_from(Query *q, bool apply)
 
 	if (!flat_level(q) || (lrti = lateral_item(q, &j)) == 0 || (g = decor_lateral(rt_fetch(lrti, q->rtable), &eqs, &rest)) == NULL)
 		return false;
-	if (apply)
-		decorrelate_lateral(q, lrti, j, g, eqs, rest);
+	decorrelate_lateral(q, lrti, j, g, eqs, rest);
 	return true;
 }
 
 bool
-sift_agg_having_to_where(Query *q, bool apply)
+sift_agg_having_to_where(Query *q)
 {
-	HavingWalk w = {.apply = apply};
+	bool		found = false;
 
 	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
-		having_walker((Node *) q, &w);
-	return w.found;
+		having_walker((Node *) q, &found);
+	return found;
 }
 
 bool
-sift_agg_flat_decorrelate(Query *q, bool apply)
+sift_agg_flat_decorrelate(Query *q)
 {
 	bool		from;
 
 	if (q->commandType != CMD_SELECT || q->rowMarks != NIL)
 		return false;
-	from = decorrelate_from(q, apply);
-	return decorrelate_level(q, apply) || from;
+	from = decorrelate_from(q);
+	return decorrelate_level(q) || from;
 }

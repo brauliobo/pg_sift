@@ -59,15 +59,6 @@ sift_aux_kll_k(const SiftAuxBudget *b, uint32 spec_k)
 	return b->nrows < SIFT_AUX_KLL_FULL_ROWS ? Min(spec_k, SIFT_AUX_KLL_SMALL_K) : spec_k;
 }
 
-uint32
-sift_aux_kll_cols(SiftAuxBudget *b, uint32 ncols, uint64 bytes_per_col)
-{
-	uint32		fit = bytes_per_col == 0 ? ncols : (uint32) Min((uint64) ncols, b->rem / bytes_per_col);
-
-	sift_aux_charge(b, (uint64) fit * bytes_per_col);
-	return fit;
-}
-
 bool
 sift_aux_bloom_ok(const SiftAuxBudget *b, uint64 ndv)
 {

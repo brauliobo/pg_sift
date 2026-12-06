@@ -10,7 +10,6 @@
 bool		sift_enable_agg = true;
 bool		sift_agg_exact_float = false;
 bool		sift_agg_force = false;
-double		sift_agg_scale_horizon = 100.0;
 
 #define FORCE_SCALE	1e-6
 

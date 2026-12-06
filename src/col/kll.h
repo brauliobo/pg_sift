@@ -56,8 +56,6 @@ extern void sift_kll_free(SiftKll *s);
 
 /* false: NaN, not a value */
 extern bool sift_kll_add(SiftKll *s, double v);
-/* The values of vals that are not NULL (isnull may be NULL: none is) and not NaN; returns how many were added */
-extern uint32 sift_kll_add_batch(SiftKll *s, const double *vals, const bool *isnull, uint32 n);
 /* src into dst, which keeps the largest input k and its generator; src is not changed */
 extern void sift_kll_merge(SiftKll *dst, const SiftKll *src);
 /* A stored sketch into dst; false (dst unchanged) when it is not well formed */
@@ -72,12 +70,7 @@ extern uint64 sift_kll_weight(const SiftKll *s);
 extern uint32 sift_kll_size(const SiftKll *s);
 
 /* The least value whose share of the values (itself included) is at least p, the exact minimum for p = 0 and the exact maximum for p = 1; false for an empty sketch or a p outside [0, 1] */
-extern bool sift_kll_quantile(const SiftKll *s, double p, double *out);
 extern bool sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out);
-/* The share of the values that are <= x: 0 below the minimum, 1 from the maximum; false for an empty sketch or NaN */
-extern bool sift_kll_rank(const SiftKll *s, double x, double *out);
-/* The ranks of the split points, ascending and without NaN; false otherwise */
-extern bool sift_kll_cdf(const SiftKll *s, const double *splits, uint32 ns, double *out);
 
 /* The stored form: its size, and its bytes in out (0 when cap is less); the encoding of equal sketches is equal */
 extern uint32 sift_kll_wire_size(const SiftKll *s);
@@ -85,7 +78,6 @@ extern uint32 sift_kll_encode(const SiftKll *s, uint8 *out, uint32 cap);
 /* Whether the bytes are well formed: sizes, checksum, ranges, ascending levels, the weights adding up to n, the items within the bound of memory */
 extern bool sift_kll_check(const uint8 *blob, uint32 len);
 extern bool sift_kll_decode(SiftKll *s, const uint8 *blob, uint32 len, MemoryContext cxt);
-extern uint32 sift_kll_crc32c(const void *data, uint32 len);
 
 typedef struct SiftKllSecIn
 {

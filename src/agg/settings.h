@@ -11,7 +11,6 @@
 extern PGDLLIMPORT bool sift_enable_agg;
 extern PGDLLIMPORT bool sift_agg_exact_float;
 extern PGDLLIMPORT bool sift_agg_force;
-extern PGDLLIMPORT double sift_agg_scale_horizon;
 
 extern void sift_agg_define_gucs(void);
 

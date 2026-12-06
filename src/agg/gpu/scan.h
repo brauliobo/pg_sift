@@ -3,7 +3,7 @@
  * the scan of the parts of a Format 2.0 relation (a sift_col index or a sift_table, through the gpu ops of its store) on the device.
  *
  * The aggregate asks for the device once, before it scans: sift_gpu_agg gives back the groups that the device made of the parts it could read, or NULL when the CPU runs everything. The CPU then
- * scans what the device did not take (the slab, the parts with pending deletes or unsettled writers, any part sift_gpu_agg_covers refuses) into the same groups. Whatever goes wrong on the device
+ * scans what the device did not take (the slab, the parts with pending deletes or unsettled writers, any part the device did not read) into the same groups. Whatever goes wrong on the device
  * (lost, timeout, a chunk it cannot decode) discards what it folded and the CPU runs the whole scan. A full hash table returns its groups and a bitmap of the remaining rows.
  * A program error is raised as PostgreSQL raises it.
  */
@@ -206,8 +206,6 @@ typedef struct SiftGpuCand
  */
 extern bool sift_gpu_agg_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, bool prunable, MemoryContext cx, SiftGpuRun **run, SiftGpuCand **cand, uint32 *ncand);
 
-/* The CPU scan leaves this part out: the device took it */
-extern bool sift_gpu_agg_covers(const SiftGpuRun *run, uint64 part_gen);
 /* The lines of EXPLAIN; nothing with sift.gpu = off */
 extern void sift_gpu_agg_explain(const SiftGpuRun *run, ExplainState *es);
 /* Lets go of the parts pinned for the scan */

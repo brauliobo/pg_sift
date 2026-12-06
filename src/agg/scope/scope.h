@@ -288,8 +288,8 @@ extern void sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *ro
 extern bool sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, IndexOptInfo *ix, AttrNumber fact_att, AttrNumber pairs_att, int *ord,
 									 Expr **keys);
 
-/* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them; false when it has neither (apply: make the rewrites in place) */
-extern bool sift_agg_scope_rewrite(Query *q, bool apply);
+/* rewrite.c: the statement with ARRAY(SELECT ..) over a scope relation as IN and a table of keys as an array of them, rewritten in place; false when it has neither */
+extern bool sift_agg_scope_rewrite(Query *q);
 extern List *sift_scope_read_indexes(Relation heap);
 
 /* show.c: the EXPLAIN lines of a node of the scope aggregate: its relation and spec, the expression of its keys (NULL: none named), the keys of its run (-1: not run), why it ran the join (NULL: it did not) */

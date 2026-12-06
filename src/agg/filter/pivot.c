@@ -46,12 +46,6 @@ sift_fmasks_eval(SiftFilterMasks *m, const SiftBatchSel *bs, SiftPivotEval eval,
 }
 
 const uint64 *
-sift_fmasks_active(const SiftFilterMasks *m)
-{
-	return m->active;
-}
-
-const uint64 *
 sift_fmasks_bits(const SiftFilterMasks *m, int f)
 {
 	return m->bits + (size_t) f * SIFT_VEC_WORDS;

@@ -32,9 +32,6 @@ extern uint32 sift_batch_flush_rows(uint64 budget_bytes, uint64 row_bytes);
 /* The bytes a row of columns of the kinds takes in a buffer: a fixed width for each, string_bytes for each string column; the bookkeeping of a row included */
 extern uint64 sift_batch_row_bytes(int ncols, int nstr, uint32 string_bytes);
 
-/* Adds nrows to the count since the arena of the batch was reset; true once SIFT_BATCH_RESET_ROWS are counted (the count starts again) */
-extern bool sift_batch_reset_due(uint32 *since, uint32 nrows);
-
 /* The virtual blocks that hold nrows rows, rounded up to a multiple of the reservation unit */
 extern uint64 sift_batch_vblocks(uint64 nrows, uint64 unit);
 

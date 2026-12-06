@@ -88,12 +88,6 @@ sift_tourn_stats(const SiftTournament *t)
 	return &t->st;
 }
 
-void
-sift_tourn_add_strides_skipped(SiftTournament *t, uint64 n)
-{
-	t->st.strides_skipped += n;
-}
-
 /* ---- the order of the keys ---- */
 
 static inline int

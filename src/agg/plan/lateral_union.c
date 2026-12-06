@@ -260,44 +260,35 @@ lateral_rows(const RangeTblEntry *rte)
 	return rte->rtekind == RTE_SUBQUERY ? union_of_rows(rte) : rte->rtekind == RTE_FUNCTION ? unnest_of_row(rte) : NULL;
 }
 
-typedef struct Walk
-{
-	bool		apply;
-	bool		found;
-} Walk;
-
 static bool
-walk(Node *n, Walk *w)
+walk(Node *n, bool *found)
 {
 	if (n == NULL)
 		return false;
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
-		return expression_tree_walker(n, walk, w);
+		return expression_tree_walker(n, walk, found);
 	foreach_node(RangeTblEntry, rte, ((Query *) n)->rtable)
 	{
 		Query	   *arms = lateral_rows(rte);
 
 		if (arms == NULL || !sift_agg_lateral_raising_ok((Query *) n, foreach_current_index(rte) + 1, raising_cols(arms)))
 			continue;
-		w->found = true;
-		if (w->apply)
-		{
-			rte->rtekind = RTE_SUBQUERY;
-			rte->subquery = arms;
-			rte->functions = NIL;
-		}
+		*found = true;
+		rte->rtekind = RTE_SUBQUERY;
+		rte->subquery = arms;
+		rte->functions = NIL;
 	}
-	return query_tree_walker((Query *) n, walk, w, 0);
+	return query_tree_walker((Query *) n, walk, found, 0);
 }
 
 bool
-sift_agg_lateral_union(Query *q, bool apply)
+sift_agg_lateral_union(Query *q)
 {
-	Walk		w = {.apply = apply};
+	bool		found = false;
 
 	if (q->commandType != CMD_SELECT)
 		return false;
-	walk((Node *) q, &w);
-	return w.found;
+	walk((Node *) q, &found);
+	return found;
 }

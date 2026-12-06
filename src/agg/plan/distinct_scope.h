@@ -11,6 +11,6 @@
  * to an equivalent GROUP BY with 0 aggregates so UPPERREL_GROUP_AGG (Sift Scope Scan / Sift Scope Summary /
  * Sift Aggregate) handles it. Preserves ORDER BY, LIMIT, and NULL equality semantics.
  */
-extern bool sift_agg_distinct_semi_scope(Query *q, bool apply);
+extern bool sift_agg_distinct_semi_scope(Query *q);
 
 #endif							/* SIFT_AGG_PLAN_DISTINCT_SCOPE_H */

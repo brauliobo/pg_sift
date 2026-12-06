@@ -28,18 +28,6 @@ flat_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
 	memcpy(si->data + off, bytes, n);
 }
 
-static void
-buffile_append(void *arg, const void *bytes, uint64 n)
-{
-	BufFileWrite(arg, bytes, (Size) n);
-}
-
-static void
-buffile_read_cb(void *arg, uint64 off, uint64 len, void *dst)
-{
-	sift_f2_scope_file_read(arg, off, len, dst);
-}
-
 void
 sift_f2_scope_file_seek(BufFile *file, uint64 off)
 {
@@ -49,13 +37,6 @@ sift_f2_scope_file_seek(BufFile *file, uint64 off)
 	if (BufFileSeekBlock(file, blk) != 0 ||
 		(rem != 0 && BufFileSeek(file, 0, rem, SEEK_CUR) != 0))
 		ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek in scope summary file: %m")));
-}
-
-static void
-buffile_write_at(void *arg, uint64 off, const void *bytes, uint64 n)
-{
-	sift_f2_scope_file_seek(arg, off);
-	BufFileWrite(arg, bytes, (Size) n);
 }
 
 void
@@ -75,18 +56,6 @@ sift_f2_scope_file_read(void *arg, uint64 off, uint64 len, char *out)
 
 	sift_f2_scope_file_seek(file, off);
 	BufFileReadExact(file, out, len);
-}
-
-BufFile *
-sift_f2_scope_pack_file(BufFile *raw, uint64 len, uint64 *packed_len)
-{
-	BufFile    *file = BufFileCreateTemp(false);
-	SiftScopeSection src = {.len = len, .read = buffile_read_cb, .arg = raw};
-	SiftScopeWrite wr = {.append = buffile_append, .arg = file, .read = buffile_read_cb, .write_at = buffile_write_at};
-
-	sift_scope_ctree_pack(&src, &wr, NULL, NULL);
-	*packed_len = wr.len;
-	return file;
 }
 
 bool

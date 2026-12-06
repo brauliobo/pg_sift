@@ -364,18 +364,3 @@ sift_f2s_unreadable(Relation rel, const SiftF2Store *store, Snapshot snap)
 	(void) sift_stage_dead(rel, snap, &nstaged);
 	return nstaged != 0;
 }
-
-/*
- * Do the cubes of the summary count what the snapshot sees. The heap of an index is not asked, so the index must have heard of every change the snapshot sees (track_changes) and this
- * transaction must have none that it has not written; a table's versions are its own, and every column delta of a partition leaves the columns of the cubes as they are. The parts are those of the
- * summary and are read as they are (parts_match).
- */
-bool
-sift_f2_scope_servable(Relation rel, int ord, Snapshot snap)
-{
-	SiftF2Store *store = sift_f2_store_open(rel);
-
-	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap))
-		return false;
-	return sift_f2s_supported(rel, store, ord) && scope_matches(rel, store, ord, snap, true);
-}

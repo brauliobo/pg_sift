@@ -243,14 +243,6 @@ sift_srcsel_ords(const SiftSrcSel *a, const uint32 *rows, int n)
 }
 
 void
-sift_srcsel_bits(SiftColSource *src, uint32 nrow, const uint64 *bits, SiftColSel *sel)
-{
-	sift_col_sel_alloc(src, nrow, sel);
-	memcpy(sel->bits, bits, sel->nwords * sizeof(uint64));
-	sift_col_sel_count(sel);
-}
-
-void
 sift_srcsel_read_lane(SiftSrcSel *a, const SiftColUnit *cu, int col, const SiftSrcLeaf *l, const SiftSrcBuf *buf, SiftSrcDict *dict, SiftSrcVec *vec)
 {
 	SiftColLaneInfo info;
@@ -279,56 +271,6 @@ sift_srcsel_read_lane(SiftSrcSel *a, const SiftColUnit *cu, int col, const SiftS
 		*dict = sift_srcsel_src_dict(&info.dict);
 		vec->dict = dict;
 	}
-}
-
-void
-sift_srcsel_scatter(const SiftSrcLeaf *l, const SiftColVec *v, const uint32 *idx, size_t nrow, const SiftSrcBuf *b, SiftSrcDict *dict, SiftSrcVec *vec)
-{
-	size_t		m = v->n;
-
-	memset(b->data, 0, (nrow + SIFT_SRC_PAD) * sift_src_vtype_size[l->vtype]);
-	switch (l->vtype)
-	{
-		case SCV_I32:
-			for (size_t k = 0; k < m; k++)
-				((int32 *) b->data)[idx[k]] = (int32) v->i[k];
-			break;
-		case SCV_I64:
-			for (size_t k = 0; k < m; k++)
-				((int64 *) b->data)[idx[k]] = v->i[k];
-			break;
-		case SCV_F64:
-			for (size_t k = 0; k < m; k++)
-				((double *) b->data)[idx[k]] = v->f[k];
-			break;
-		case SCV_CODE:
-			for (size_t k = 0; k < m; k++)
-				((uint32 *) b->data)[idx[k]] = v->codes[k];
-			*dict = sift_srcsel_src_dict(v->dict);
-			break;
-	}
-	vec->data = b->data;
-	vec->dict = l->vtype == SCV_CODE ? dict : NULL;
-	vec->n = nrow;
-	vec->isnull = NULL;
-	vec->ovf = NULL;
-	vec->eoff = NULL;
-	if (v->ovf)
-	{
-		memset(b->ovf, 0, SIFT_COL_NWORDS(nrow) * sizeof(uint64));
-		for (size_t k = 0; k < m; k++)
-			if (sift_src_bit(v->ovf, k))
-				b->ovf[idx[k] >> 6] |= UINT64CONST(1) << (idx[k] & 63);
-		vec->ovf = b->ovf;
-	}
-	if (v->nulls)
-	{
-		memset(b->isnull, 0, nrow);
-		for (size_t k = 0; k < m; k++)
-			b->isnull[idx[k]] = sift_src_bit(v->nulls, k);
-		vec->isnull = b->isnull;
-	}
-	sift_src_nan_values(l, b->data, b->isnull, vec);
 }
 
 void

@@ -33,9 +33,6 @@ typedef struct SiftLikeNeedle
 	uint8		last_or;
 } SiftLikeNeedle;
 
-extern SiftLikeNeedle *sift_like_needle_new(const uint8 *s, uint32 len, bool fold);
-extern void sift_like_needle_free(SiftLikeNeedle *nd);
-
 /* A needle over bytes that are folded already (or not to be): nothing is allocated, and the bytes stay the caller's while the needle is used */
 extern void sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, bool fold);
 

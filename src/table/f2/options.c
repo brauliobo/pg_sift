@@ -52,18 +52,6 @@ StaticAssertDecl(lengthof(sift_tbl_f2_option_names) == SIFT_TBL_F2_OPTIONS, "ele
 StaticAssertDecl(lengthof(sift_tbl_f2_hidden_option_names) == SIFT_TBL_F2_HIDDEN_OPTIONS, "thirteen hidden Format 1 options");
 StaticAssertDecl(lengthof(hidden_kinds) == SIFT_TBL_F2_HIDDEN_OPTIONS && lengthof(documented_kinds) == SIFT_TBL_F2_OPTIONS, "a kind for every option");
 
-int
-sift_tbl_f2_option_count(void)
-{
-	return lengthof(sift_tbl_f2_option_names);
-}
-
-int
-sift_tbl_f2_hidden_option_count(void)
-{
-	return lengthof(sift_tbl_f2_hidden_option_names);
-}
-
 static int
 find_name(const char *const *names, int n, const char *name)
 {

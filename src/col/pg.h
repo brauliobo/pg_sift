@@ -138,15 +138,10 @@ extern void sift_col_shred_reset_keys(SiftColShredAdapter *a);
 extern void sift_col_shred_keep_payloads(SiftColShredAdapter *a);
 /* All the shredded attributes of one tuple (values/isnull as the index build gives them, indexed by attribute) into row->val / row->elem, whose leaf ids start at first[attno]; the values own their bytes in mcxt, past the next row */
 extern void sift_col_shred_row(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt);
-/* The same read as the SQL of a query reads the values; rc is made by sift_col_shred_recheck_create and told how the query reads each leaf by _set (mode: SiftRecheckCol for a column, SiftRecheckGroup for a list) */
+/* The same read as the SQL of a query reads the values */
 struct SiftShredRecheck;
 extern void sift_col_shred_row_rc(SiftColShredAdapter *a, const Datum *values, const bool *isnull, SiftColRow *row, const int *first, MemoryContext mcxt,
 								  struct SiftShredRecheck *rc);
-extern struct SiftShredRecheck *sift_col_shred_recheck_create(MemoryContext mcxt, const SiftColShredAdapter *a);
-extern void sift_col_shred_recheck_set(struct SiftShredRecheck *rc, const SiftColShredAdapter *a, int attno, int i, uint8 mode);
-/* the value column i of a map is read as the cast of the member of one key to the type cast (an Oid) */
-extern void sift_col_shred_recheck_member(struct SiftShredRecheck *rc, const SiftColShredAdapter *a, int attno, int i, const char *key, Oid cast);
-extern void sift_col_shred_recheck_haskey(struct SiftShredRecheck *rc, const SiftColShredAdapter *a, int attno, int i, const char *key);
 
 /* ---------------------------------------------------------------------------
  * 5. Options and SQL entry points (PG_FUNCTION_INFO_V1 are in core/handler.c)

@@ -413,14 +413,6 @@ extern bool sift_cpagg_cal_rows(const SiftColSchema *s, int leaf, int grain, con
 extern int sift_cdsets_ordinal(const SiftColSchema *s, int leaf);
 extern bool sift_cdsets_leaf_ok(const SiftColSchema *s, int leaf);
 extern void sift_cdsets_build(const SiftColSchema *s, const SiftCPaggCol *cols, uint32 nrows, int cal, const int *leaf, int nleaf, StringInfo out);
-typedef struct SiftCDset
-{
-	int64		wbase;					/* the bit b of the words is the value wbase * 64 + b */
-	uint64		nwords;					/* 0: no value */
-	const uint8 *words;
-} SiftCDset;
-/* The set of a leaf in the month starting on the day cell, the months of the date leaf cal: 1 (an empty set for a month the group has no rows in), 0 when the blob holds none of the leaf, -1 when the blob is malformed */
-extern int	sift_cdsets_get(const uint8 *blob, uint32 len, int cal, int leaf, int64 cell, SiftCDset *out);
 /* The date leaf and the leaves (ascending, room for ncols of them) a blob holds sets of: their number, or -1 when it is malformed */
 extern int	sift_cdsets_leaves(const SiftColSchema *s, const uint8 *blob, uint32 len, int *cal, int *leaf);
 

@@ -500,7 +500,7 @@ remove_from_jointree(Node *jt, Index e_rti, const Node *join_eq, List **lifted, 
 }
 
 static bool
-strip_one_in_query(Query *q, bool apply)
+strip_one_in_query(Query *q)
 {
 	InnerCluster *top = palloc0(sizeof(InnerCluster));
 	List	   *clusters = NIL;
@@ -559,8 +559,6 @@ strip_one_in_query(Query *q, bool apply)
 					!fk_constraint_valid(a_rte->relid, avar->varattno, e_rte->relid, e_att, opno, coll, pk_opfamily, pk_coll))
 					continue;
 				need_notnull = list_length(eq_quals) == 1 && !sift_agg_att_not_null(a_rte->relid, avar->varattno);
-				if (!apply)
-					return true;
 				q->jointree = (FromExpr *) remove_from_jointree((Node *) q->jointree, (Index) r, join_eq, NULL, &removed, &collapsed_jrti);
 				Assert(removed);
 				rctx = (ReplaceVarCtx) {.top_q = q, .e_rti = (Index) r, .e_att = e_att, .collapsed_jrti = collapsed_jrti, .replacement = avar, .depth = 0};
@@ -742,7 +740,6 @@ null_unread_outputs(List *qstack, CommonTableExpr *cte)
 
 typedef struct StripWalk
 {
-	bool		apply;
 	bool		found;
 	List	   *qstack;			/* the queries above, the innermost first */
 } StripWalk;
@@ -756,23 +753,17 @@ strip_query(Query *q, StripWalk *w)
 		return false;
 	if (q->setOperations == NULL && q->jointree != NULL)
 	{
-		while (strip_one_in_query(q, w->apply))
-		{
+		while (strip_one_in_query(q))
 			w->found = true;
-			if (!w->apply)
-				return true;
-		}
 	}
 	foreach_node(CommonTableExpr, cte, q->cteList)
 	{
-		if (w->apply)
-			null_unread_outputs(w->qstack, cte);
-		if (strip_walker(cte->ctequery, w) && !w->apply)
-			return true;
+		null_unread_outputs(w->qstack, cte);
+		strip_walker(cte->ctequery, w);
 	}
 	foreach_node(RangeTblEntry, rte, q->rtable)
-		if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier && strip_walker((Node *) rte->subquery, w) && !w->apply)
-			return true;
+		if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier)
+			strip_walker((Node *) rte->subquery, w);
 	if (q->hasSubLinks)
 		return query_tree_walker(q, strip_walker, w, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
 	return false;
@@ -795,9 +786,9 @@ strip_walker(Node *n, StripWalk *w)
 }
 
 bool
-sift_agg_pk_strip(Query *q, bool apply)
+sift_agg_pk_strip(Query *q)
 {
-	StripWalk	w = {.apply = apply};
+	StripWalk	w = {0};
 
 	if (q == NULL || q->commandType != CMD_SELECT)
 		return false;

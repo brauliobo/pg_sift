@@ -389,59 +389,6 @@ sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 *out)
 	return finish(out, c->n);
 }
 
-/* ---- delta ---- */
-
-SiftCfResult
-sift_cf_delta(const SiftCfDelta *c, const SiftCfTest *t, uint64 *out)
-{
-	SiftCfResult res;
-	uint64		v;
-	size_t		total;
-	uint32		nd,
-				done = 0;
-	bool		stopped = false;
-
-	if (c->bits > 64)
-		return SIFT_CF_UNSUPPORTED;
-	if (c->n == 0)
-		return SIFT_CF_FALSE;
-	res = bounds_verdict(t, &c->range);
-	if (res != SIFT_CF_BITS)
-		return res;
-	if (is_range(t) && t->lo > t->hi)
-		return t->kind == SIFT_CFT_RANGE ? SIFT_CF_FALSE : SIFT_CF_TRUE;
-	memset(out, 0, words_of(c->n) * sizeof(uint64));
-	v = (uint64) c->first;
-	if (sift_cf_test_value(t, c->first))
-		out[0] |= 1;
-	nd = c->n - 1;
-	total = ((size_t) nd * c->bits + 7) / 8;
-	if (is_range(t))
-		done = sift_cf_simd_delta_range(c->packed, c->bits, nd, c->monotone, t->kind == SIFT_CFT_NRANGE, t->lo, (uint64) t->hi - (uint64) t->lo, &v, out, &stopped);
-	else if ((t->kind == SIFT_CFT_SET || t->kind == SIFT_CFT_NSET) && t->nset > 0 && t->nset <= 16)
-		done = sift_cf_simd_delta_set(c->packed, c->bits, nd, c->monotone, t->kind == SIFT_CFT_NSET, t->set, t->nset, &v, out);
-	for (uint32 pos = done; pos < nd;)
-	{
-		uint64		u[BLOCK];
-		uint32		cnt = Min(BLOCK, nd - pos);
-		size_t		off = (size_t) (pos / 8) * c->bits;
-
-		unpack_block(c->packed + off, total - off, c->bits, cnt, u);
-		for (uint32 j = 0; j < cnt; j++)
-		{
-			uint32		i = pos + j + 1;
-
-			v += c->monotone ? u[j] : (u[j] >> 1) ^ (~(u[j] & 1) + 1);
-			if (c->monotone && t->kind == SIFT_CFT_RANGE && (int64) v > t->hi)
-				return finish(out, c->n);
-			if (sift_cf_test_value(t, (int64) v))
-				out[i >> 6] |= UINT64CONST(1) << (i & 63);
-		}
-		pos += cnt;
-	}
-	return finish(out, c->n);
-}
-
 /* ---- run length ---- */
 
 static void
@@ -484,21 +431,6 @@ sift_cf_rle(const SiftCfRle *c, const SiftCfTest *t, uint64 *out)
 }
 
 /* ---- dictionary ---- */
-
-uint32
-sift_cf_dict_match(const int64 *dict, uint32 n, const SiftCfTest *t, uint64 *match)
-{
-	uint32		cnt = 0;
-
-	memset(match, 0, words_of(n) * sizeof(uint64));
-	for (uint32 i = 0; i < n; i++)
-		if (sift_cf_test_value(t, dict[i]))
-		{
-			match[i >> 6] |= UINT64CONST(1) << (i & 63);
-			cnt++;
-		}
-	return cnt;
-}
 
 /* How many codes the match bits set, and the least and the greatest of them. Every code of the chunk matches only when the match covers all that its width can hold: a code past the dictionary matches none */
 static uint32
@@ -580,7 +512,13 @@ sift_cf_dict_match_sorted(const int64 *dict, uint32 n, const SiftCfTest *t, uint
 			}
 			return t->kind == SIFT_CFT_RANGE ? to - from : n - (to - from);
 		case SIFT_CFT_MEMBER:
-			return sift_cf_dict_match(dict, n, t, match);
+			for (uint32 i = 0; i < n; i++)
+				if (sift_cf_test_value(t, dict[i]))
+				{
+					match[i >> 6] |= UINT64CONST(1) << (i & 63);
+					cnt++;
+				}
+			return cnt;
 		default:
 			if (n < 64 || t->nset > n / 8)
 			{
@@ -894,48 +832,4 @@ sift_cf_bool(const uint8 *bits, uint32 n, bool pass0, bool pass1, uint64 *out)
 	if (pass0)
 		invert(out, n);
 	return finish(out, n);
-}
-
-/* ---- the rows ---- */
-
-/* The k bits of dense that start at bit pos */
-static uint64
-take_bits(const uint64 *dense, uint32 pos, uint32 k)
-{
-	uint32		w = pos >> 6,
-				s = pos & 63;
-	uint64		v = dense[w] >> s;
-
-	if (s != 0 && s + k > 64)
-		v |= dense[w + 1] << (64 - s);
-	return k >= 64 ? v : v & ((UINT64CONST(1) << k) - 1);
-}
-
-void
-sift_cf_scatter(const uint64 *dense, const uint8 *validity, uint32 nrows, uint64 *out)
-{
-	uint32		pos = 0;
-
-	for (uint32 w = 0; w < words_of(nrows); w++)
-	{
-		uint64		valid = 0,
-					bits,
-					m = 0;
-		uint32		k;
-		uint32		bytes = Min(8, (nrows - w * 64 + 7) / 8);
-
-		for (uint32 i = 0; i < bytes; i++)
-			valid |= (uint64) validity[w * 8 + i] << (8 * i);
-		if (nrows - w * 64 < 64)
-			valid &= (UINT64CONST(1) << (nrows - w * 64)) - 1;
-		k = sift_pc64(valid);
-		bits = k > 0 ? take_bits(dense, pos, k) : 0;
-		for (uint64 v = valid; v != 0; v &= v - 1)
-		{
-			m |= (bits & 1) << __builtin_ctzll(v);
-			bits >>= 1;
-		}
-		out[w] = m;
-		pos += k;
-	}
 }

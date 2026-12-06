@@ -214,30 +214,10 @@ sift_genkey_reset(SiftGenKey *k)
 	k->tab = MemoryContextAllocZero(k->cx, k->slots * sizeof(uint32));
 }
 
-int
-sift_genkey_cmp(SiftGenKey *k, Datum a, Datum b)
-{
-	const int32 r = DatumGetInt32(FunctionCall2Coll(&k->cmp_fn, k->collid, a, b));
-
-	return r < 0 ? -1 : r > 0;
-}
-
-uint32
-sift_genkey_count(const SiftGenKey *k)
-{
-	return k->count;
-}
-
 uint64
 sift_genkey_bytes(const SiftGenKey *k)
 {
 	return k->value_bytes + (uint64) k->cap * (sizeof(Datum) + sizeof(uint32)) + (uint64) k->slots * sizeof(uint32);
-}
-
-Oid
-sift_genkey_typid(const SiftGenKey *k)
-{
-	return k->typid;
 }
 
 void

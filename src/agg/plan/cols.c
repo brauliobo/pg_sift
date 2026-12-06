@@ -330,13 +330,6 @@ datum_column_of(AggPlan *p, const Expr *e, SiftAggCol *out)
 	return true;
 }
 
-/* A column of the kernels' classes: the values the scan holds in a native vector, which an ordering of them follows */
-bool
-sift_agg_plan_native_column(AggPlan *p, const Expr *e, SiftAggCol *out)
-{
-	return column_of(p, e, false, out);
-}
-
 /* A column the scan reads as a value of any type: the columns of the kernels, the datums, and the payload of a dimension or the element of the unnest */
 bool
 sift_agg_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out)

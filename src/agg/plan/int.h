@@ -202,9 +202,7 @@ extern bool sift_agg_gen_raises(const List *aggs);
 extern bool sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
 /* A sort key of a row Top-N: a column or an expression of the scan under any collation, since the heap of the best rows compares by the sort operator */
 extern bool sift_agg_compile_sort_key(AggPlan *p, Expr *e, SiftAggCol *k);
-/* a column the scan holds in a native vector: of the kernels' classes, or the text of a table */
-extern bool sift_agg_plan_native_column(AggPlan *p, const Expr *e, SiftAggCol *out);
-/* the same for a column the scan reads as any value: the kernels' columns, the text of a table, the datums, and a column of a dimension or of the unnested element (an aggregate of PostgreSQL's own functions reads them) */
+/* a column the scan reads as any value: the kernels' columns, the text of a table, the datums, and a column of a dimension or of the unnested element (an aggregate of PostgreSQL's own functions reads them) */
 extern bool sift_agg_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
 /* a key or argument PostgreSQL's executor computes from columns of the scan, as a column of the scan */
 extern bool sift_agg_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col);

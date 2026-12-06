@@ -671,12 +671,6 @@ sift_part_stream_bytes(const SiftPartStreamWriter *w)
 	return w->stream_off + w->gbuf_str_bytes;
 }
 
-uint64
-sift_part_stream_rows(const SiftPartStreamWriter *w)
-{
-	return w->total_rows + (uint64) w->gbuf->n;
-}
-
 void
 sift_part_stream_free(SiftPartStreamWriter *w)
 {

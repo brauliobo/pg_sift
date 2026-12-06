@@ -461,9 +461,9 @@ to_combined(Node *n, Partial *p)
 	return expression_tree_mutator(n, to_combined, p);
 }
 
-/* q as the aggregate of the groups of its arms (apply), or whether it is one: false when q reads the UNION ALL otherwise than through its keys and aggregates */
+/* q as the aggregate of the groups of its arms, or false when q reads the UNION ALL otherwise than through its keys and aggregates */
 static bool
-rewrite_level(Query *q, bool apply)
+rewrite_level(Query *q)
 {
 	Partial		p = {.q = q};
 	List	  **group = sift_agg_group_exprs(q);
@@ -476,8 +476,8 @@ rewrite_level(Query *q, bool apply)
 	tlist = (List *) to_combined((Node *) q->targetList, &p);
 	having = to_combined(q->havingQual, &p);
 	grouped = group != NULL ? (List *) to_combined((Node *) *group, &p) : NIL;
-	if (!p.ok || !apply)
-		return p.ok;
+	if (!p.ok)
+		return false;
 	group_arms(&p, rt_fetch(p.rti, q->rtable));
 	q->targetList = tlist;
 	q->havingQual = having;
@@ -487,31 +487,25 @@ rewrite_level(Query *q, bool apply)
 	return true;
 }
 
-typedef struct Walk
-{
-	bool		apply;
-	bool		found;
-} Walk;
-
 static bool
-walk(Node *n, Walk *w)
+walk(Node *n, bool *found)
 {
 	if (n == NULL)
 		return false;
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (!IsA(n, Query))
-		return expression_tree_walker(n, walk, w);
-	w->found |= rewrite_level((Query *) n, w->apply);
-	return query_tree_walker((Query *) n, walk, w, 0);
+		return expression_tree_walker(n, walk, found);
+	*found |= rewrite_level((Query *) n);
+	return query_tree_walker((Query *) n, walk, found, 0);
 }
 
 bool
-sift_agg_union_partials(Query *q, bool apply)
+sift_agg_union_partials(Query *q)
 {
-	Walk		w = {.apply = apply};
+	bool		found = false;
 
 	if (q->commandType != CMD_SELECT)
 		return false;
-	walk((Node *) q, &w);
-	return w.found;
+	walk((Node *) q, &found);
+	return found;
 }

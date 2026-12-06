@@ -636,24 +636,6 @@ sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams,
 		write_queued(rel, q, nq);
 }
 
-void
-sift_dv_write_batch(Relation rel, uint32 part_id, const SiftDv *const *dvs, SiftPartDesc **descs, int n)
-{
-	SiftDvHorizon hz;
-	SiftDvStream *streams = palloc(Max(n, 1) * sizeof(SiftDvStream));
-
-	sift_dvd_horizon_open(&hz);
-	for (int i = 0; i < n; i++)
-	{
-		streams[i].bytes = sift_dvd_serialize(dvs[i], &hz.ops, &streams[i].len);
-		streams[i].dv_gen = dvs[i]->dv_gen;
-	}
-	sift_dv_write_streams(rel, part_id, streams, descs, n);
-	for (int i = 0; i < n; i++)
-		pfree(streams[i].bytes);
-	pfree(streams);
-}
-
 /* The header of the deletion vector at blk (of generation gen, 0: any), share-locked in *buf: another page, magic or version, or a tail outside its stream is damage */
 static const SiftDvHeaderData *
 dv_head(Relation rel, BlockNumber blk, uint64 gen, Buffer *buf)

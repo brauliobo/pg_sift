@@ -955,12 +955,6 @@ sift_gpu_agg_topn(const SiftGpuQuery *q, uint32 k, bool desc, bool nulls_first, 
 	return ok;
 }
 
-bool
-sift_gpu_agg_covers(const SiftGpuRun *run, uint64 part_gen)
-{
-	return run != NULL && run->used && run->plan != NULL && run->plan->ops->covers(run->plan, part_gen);
-}
-
 static const char *
 kernel_name(SiftVkMode m)
 {

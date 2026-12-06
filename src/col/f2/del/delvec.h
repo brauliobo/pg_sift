@@ -111,9 +111,6 @@ typedef struct SiftDv
 	SiftDvGran *gran;			/* ascending granule_id */
 } SiftDv;
 
-/* The vector of the rows of base (may be NULL) and the marks; a mark of a row already dead keeps the first; granule_rows[g] is the rows of granule g */
-extern SiftDv *sift_dv_merge(const SiftDv *base, const SiftDvMark *marks, int n, uint64 part_gen, uint64 dv_gen, uint32 ngranules, const uint16 *granule_rows);
-
 extern const SiftDvGran *sift_dv_granule(const SiftDv *dv, uint32 granule);
 extern uint64 sift_dv_ndead(const SiftDv *dv);
 
@@ -144,9 +141,6 @@ sift_dv_cursor_find(SiftDvCursor *c, uint16 row)
 		return NULL;
 	return &c->gran->xmax[c->pos];
 }
-
-/* The dead rows of a granule as a bitmap of 8192 bits */
-extern void sift_dv_mask(const SiftDvGran *g, uint8 *bitmap);
 
 #define SIFT_DV_MASK_WORDS		(SIFT_GRANULE_ROWS / 64)
 
@@ -207,7 +201,7 @@ extern const SiftDvHeaderData *sift_dv_image_header(const SiftDvImage *image);
 extern SiftDvImage *sift_dv_image_read(Relation rel, const SiftPartDesc *desc, const uint16 *granule_rows, bool *unaborted);
 extern bool sift_dv_image_dead(const SiftDvImage *img, uint32 granule, uint16 row);
 
-/* sift_dv_merge on the image (may be NULL): the stream of the vector, the granules no mark names copied as they are; *len its bytes */
+/* The stream of the vector on the image (may be NULL), the granules no mark names copied as they are; *len its bytes */
 extern char *sift_dv_image_merge(const SiftDvImage *img, const SiftDvMark *marks, int n, uint64 part_gen, uint64 dv_gen, uint32 ngranules, const uint16 *granule_rows, uint32 *len);
 
 /* Writes the vector into an extent (class size in the returned extent) and fills in the dv fields of the descriptor of its part */

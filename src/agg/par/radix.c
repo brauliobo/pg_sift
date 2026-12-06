@@ -523,14 +523,6 @@ sift_radix_local_dist_add(SiftRadixLocal *l, SiftAggSlot64 *slot, uint64 v)
 	l->dist_elems += sift_dist_add(local_dist_set(l, slot), v);
 }
 
-/* A value counts as the 8 byte words of its entry (its header, its bytes), as a uint64 value counts as one */
-void
-sift_radix_local_dist_add_bytes(SiftRadixLocal *l, SiftAggSlot64 *slot, const void *bytes, uint32 len)
-{
-	if (sift_dist_add_bytes(local_dist_set(l, slot), bytes, len))
-		l->dist_elems += 2 + len / 8;
-}
-
 static void
 radix_local_free(SiftRadixLocal *l)
 {

@@ -153,79 +153,6 @@ convert(SiftShred *sh, SiftShredRecheck *rc, int col, char *text)
 	}
 }
 
-/* Room for one more member: the capacity changes after the array has grown */
-static void
-member_room(SiftShredRecheck *rc)
-{
-	const int	cap = Max(8, rc->memcap * 2);
-
-	if (rc->nmem < rc->memcap)
-		return;
-	SIFT_REGROW(rc->mem, (Size) cap * sizeof(SiftRecheckMember));
-	rc->memcap = cap;
-}
-
-void
-sift_shred_recheck_member(SiftShredRecheck *rc, int col, const char *key, Oid cast)
-{
-	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(rc->col));
-	SiftRecheckMember *m;
-
-	member_room(rc);
-	m = &rc->mem[rc->nmem++];
-	m->col = col;
-	m->key = pstrdup(key);
-	m->keylen = strlen(key);
-	m->cast = cast;
-	rc->col[col] = SRC_MEMBER;
-	MemoryContextSwitchTo(old);
-}
-
-void
-sift_shred_recheck_haskey(SiftShredRecheck *rc, int col, const char *key)
-{
-	MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(rc->col));
-	SiftRecheckMember *m;
-
-	member_room(rc);
-	m = &rc->mem[rc->nmem++];
-	m->col = col;
-	m->key = pstrdup(key);
-	m->keylen = strlen(key);
-	m->cast = InvalidOid;
-	MemoryContextSwitchTo(old);
-}
-
-/* a document that is no object says, for each key tested with ?, whether it has it: a string equal to the key, an array holding that string */
-static void
-root_has_keys(SiftShred *sh, const JsonbValue *v, const SiftShredRecheck *rc)
-{
-	for (int i = 0; i < rc->nmem; i++)
-	{
-		const SiftRecheckMember *m = &rc->mem[i];
-		bool		has = false;
-
-		if (m->cast != InvalidOid)
-			continue;
-		if (v->type == jbvString)
-			has = v->val.string.len == m->keylen && memcmp(v->val.string.val, m->key, m->keylen) == 0;
-		else if (v->type == jbvBinary && JsonContainerIsArray(v->val.binary.data))
-		{
-			JsonbIterator *it = JsonbIteratorInit(v->val.binary.data);
-			JsonbValue	e;
-			JsonbIteratorToken tok;
-
-			while (!has && (tok = JsonbIteratorNext(&it, &e, true)) != WJB_DONE)
-				has = tok == WJB_ELEM && e.type == jbvString && e.val.string.len == m->keylen && memcmp(e.val.string.val, m->key, m->keylen) == 0;
-			while (tok != WJB_DONE && (tok = JsonbIteratorNext(&it, &e, true)) != WJB_DONE)
-				;
-		}
-		if (has)
-			sift_shred_root_has(sh, m->key, m->keylen);
-	}
-}
-
-/* the type a jsonb cast to the leaf's number type gives */
 static Oid
 leaf_type(SiftShredType t)
 {
@@ -290,19 +217,6 @@ recheck_leaf(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *rc, int col)
 			cast_error(rc, v, leaf_type(rc->spec->cols[col].type));
 		return false;
 	}
-	if (rc->col[col] == SRC_MEMBER)
-	{
-		for (int i = 0; i < rc->nmem; i++)
-			if (rc->mem[i].col == col && rc->mem[i].keylen == rc->keylen && memcmp(rc->mem[i].key, rc->key, rc->keylen) == 0)
-			{
-				if (v->type == jbvNumeric)
-					return cast_number(sh, rc, col, v->val.numeric, rc->mem[i].cast);
-				if (v->type != jbvNull || SIFT_JSON_NULL_CAST_RAISES)
-					cast_error(rc, v, rc->mem[i].cast);
-				return false;
-			}
-		return false;
-	}
 	if (rc->col[col] != SRC_TEXTIO || v->type == jbvNull)
 		return false;
 	text = value_text(v);
@@ -327,13 +241,9 @@ sift_shred_recheck_value(SiftShred *sh, const JsonbValue *v, SiftShredRecheck *r
 		case SIFT_SHRED_T_LEAF:
 			return recheck_leaf(sh, v, rc, id);
 		case SIFT_SHRED_T_OBJECT:
-			/* a document that is no object: a key of it is NULL, as for `->` and a record column, but for the keys tested with ?, which a string or an array can have */
+			/* a document that is no object: a key of it is NULL, as for `->` and a record column */
 			if (sift_shred_at_root(sh) && (arr || v->type != jbvBinary))
-			{
-				if (rc->nmem > 0)
-					root_has_keys(sh, v, rc);
 				return true;
-			}
 			if (!arr)
 				return false;
 			sift_shred_null(sh);

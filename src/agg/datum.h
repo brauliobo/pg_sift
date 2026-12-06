@@ -26,8 +26,6 @@ typedef struct SiftDatumOut
 	uint64		valid[SIFT_VEC_WORDS];
 } SiftDatumOut;
 
-extern void sift_datum_out_init(SiftDatumOut *o, MemoryContext cx, Oid typid);
-
 /* The type is one of the native vectors: its values are not Datums in a batch (the base type of a domain counts) */
 extern bool sift_agg_type_native(Oid typid);
 /* A key of this type is grouped by the interner of agg/ht/generic.h: every type but those of the integer, boolean and text classes the table groups by their bytes */

@@ -3,43 +3,6 @@
  */
 #include "agg/plan/shape.h"
 
-const char *
-sift_shape_name(SiftShapeVerdict v)
-{
-	static const char *const names[] = {
-		[SSV_OK] = "ok",
-		[SSV_FILTER_TOO_MANY] = "more than 64 distinct FILTER clauses",
-		[SSV_JOIN_TYPE] = "join type",
-		[SSV_JOIN_NO_EQUI] = "no equality join clause",
-		[SSV_JOIN_RESIDUAL] = "a join clause that is not an equality",
-		[SSV_JOIN_UNHASHABLE] = "an equality without a hash function",
-		[SSV_JOIN_FITS] = "build side fits in half of the hash memory",
-		[SSV_ASOF_JOIN_TYPE] = "asof: join type",
-		[SSV_ASOF_SUBQUERY] = "asof: sub-select",
-		[SSV_ASOF_LIMIT] = "asof: not LIMIT 1",
-		[SSV_ASOF_OFFSET] = "asof: OFFSET",
-		[SSV_ASOF_ORDER] = "asof: ORDER BY",
-		[SSV_ASOF_NO_KEY] = "asof: no key equality",
-		[SSV_ASOF_KEYS] = "asof: several key equalities",
-		[SSV_ASOF_TS_QUAL] = "asof: time comparison",
-		[SSV_ASOF_OTHER_QUAL] = "asof: another clause",
-		[SSV_ASOF_ON] = "asof: join clause is not ON true",
-		[SSV_ASOF_TYPE] = "asof: key or time type",
-		[SSV_DATEBIN_ARGS] = "date_bin: stride or origin not a constant",
-		[SSV_DATEBIN_STRIDE] = "date_bin: stride",
-		[SSV_DATEBIN_MONTHS] = "date_bin: stride with months",
-		[SSV_DATEBIN_ORIGIN] = "date_bin: origin",
-		[SSV_DATEBIN_TYPE] = "date_bin: source type",
-		[SSV_WIN_FUNC] = "window: function",
-		[SSV_WIN_TYPE] = "window: argument type",
-		[SSV_WIN_FRAME] = "window: mode or frame",
-		[SSV_WIN_TOO_MANY] = "window: too many functions",
-		[SSV_WIN_NO_NEED] = "window: the executor of agg/window.h has it",
-	};
-
-	return (unsigned) v < lengthof(names) ? names[v] : "unknown";
-}
-
 /* ---- FILTER ---- */
 
 struct SiftFilterReg
@@ -72,20 +35,6 @@ sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len)
 		memcpy(r->bytes[r->n], canon, len);
 	r->len[r->n] = len;
 	return r->n++;
-}
-
-int
-sift_freg_count(const SiftFilterReg *r)
-{
-	return r->n;
-}
-
-void
-sift_freg_free(SiftFilterReg *r)
-{
-	for (int i = 0; i < r->n; i++)
-		pfree(r->bytes[i]);
-	pfree(r);
 }
 
 /* ---- Grace join ---- */

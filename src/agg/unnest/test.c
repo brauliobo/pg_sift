@@ -268,12 +268,6 @@ row_tests_open_exec(MemoryContext cx, const SiftAggExt *x, ParamListInfo params,
 }
 
 SiftAggRowTests *
-sift_agg_row_tests_open(MemoryContext cx, const SiftAggExt *x)
-{
-	return row_tests_open_exec(cx, x, NULL, NULL);
-}
-
-SiftAggRowTests *
 sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec)
 {
 	EState	   *estate = spec->exec != NULL && spec->exec->ps != NULL ? spec->exec->ps->state : NULL;

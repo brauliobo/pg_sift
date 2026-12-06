@@ -308,12 +308,6 @@ sift_proj_topk_add(SiftProjTopK *t, uint64 tid, const SiftCell *row)
 	return !t->over;
 }
 
-int
-sift_proj_topk_count(const SiftProjTopK *t)
-{
-	return t->n;
-}
-
 static bool
 topk_next(void *arg, uint64 *tid, const SiftCell **row)
 {

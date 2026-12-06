@@ -232,12 +232,6 @@ f2_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool 
 	return (in->is_table ? sift_f2_agg_source_open : sift_f2_agg_index_open) (estate, in, quals, sorted);
 }
 
-SiftAggSource *
-sift_f2_ops_open(EState *estate, const SiftAggInput *in, const SiftAggVexpr *quals, bool sorted)
-{
-	return f2_open(estate, in, quals, sorted);
-}
-
 static bool
 f2_cached_open(Oid relid)
 {
@@ -270,9 +264,3 @@ const SiftStoreOps sift_f2_store_ops = {
 	.par = &sift_f2_par_ops,
 	.jsonb = &sift_f2_jsonb_ops
 };
-
-bool
-sift_f2_ops_owns_rel(Oid relid, bool is_table)
-{
-	return f2_owns_rel(relid, is_table);
-}

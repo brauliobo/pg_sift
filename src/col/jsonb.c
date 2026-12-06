@@ -617,33 +617,3 @@ sift_col_shred_row(SiftColShredAdapter *a, const Datum *values, const bool *isnu
 {
 	sift_col_shred_row_rc(a, values, isnull, row, first, mcxt, NULL);
 }
-
-/* The recheck of the rows of the adapter's spec (col/shred/pg.h): how the query reads leaf i of attribute attno, a column or a list of the shredder */
-SiftShredRecheck *
-sift_col_shred_recheck_create(MemoryContext mcxt, const SiftColShredAdapter *a)
-{
-	return sift_shred_recheck_create(mcxt, a->spec);
-}
-
-void
-sift_col_shred_recheck_set(SiftShredRecheck *rc, const SiftColShredAdapter *a, int attno, int i, uint8 mode)
-{
-	const ShredLeaf *l = &a->attr[attno].leaf[i - a->attr[attno].base];
-
-	if (l->kind == LEAF_GROUP)
-		rc->grp[l->group] = mode;
-	else if (l->kind != LEAF_MAP_KEY && l->kind != LEAF_PRESENT)
-		rc->col[l->col] = mode;
-}
-
-void
-sift_col_shred_recheck_haskey(SiftShredRecheck *rc, const SiftColShredAdapter *a, int attno, int i, const char *key)
-{
-	sift_shred_recheck_haskey(rc, a->attr[attno].leaf[i - a->attr[attno].base].col, key);
-}
-
-void
-sift_col_shred_recheck_member(SiftShredRecheck *rc, const SiftColShredAdapter *a, int attno, int i, const char *key, Oid cast)
-{
-	sift_shred_recheck_member(rc, a->attr[attno].leaf[i - a->attr[attno].base].col, key, cast);
-}

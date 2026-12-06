@@ -173,14 +173,6 @@ sift_agg_star_emit_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k,
 	return true;
 }
 
-bool
-sift_agg_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n)
-{
-	SiftStarPush push;
-
-	return sift_agg_star_fit_push(xd, d, k, &push) && sift_agg_star_emit_push_keys(xd, d, k, &push, index, in_max, out, n);
-}
-
 ScanKey
 sift_agg_star_scan_keys(SiftAggStarRun *r, Relation index, ScanKey keys, int nkeys, uint32 in_max, int *n)
 {

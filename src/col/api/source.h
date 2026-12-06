@@ -315,11 +315,6 @@ extern void sift_col_drop_batches(SiftColSource *src, uint32 sb_lo, uint32 sb_hi
 struct SiftScopeRead;
 extern void sift_col_scope_delta(SiftColSource *src, const struct SiftScopeRead *rd);
 
-/*
- * A batch (one SB, rows in key order, all live) as the unit the source is at, in place of the one it was at. Invalidates the vectors of the
- * previous unit like sift_col_next; the batch must stay until the next unit. Its rows are checked against the snapshot like those of a stored unit.
- */
-extern void sift_col_unit_batch(SiftColSource *src, struct SiftColBatch *b, SiftColUnit *unit);
 struct SiftColSchema;
 
 /* The next candidate unit: ascending SB, immutable segments in directory order then the write buffer; false at the end. Invalidates the vectors of the previous unit. */
@@ -497,9 +492,6 @@ extern bool sift_col_shape_apply(const SiftColUnit *unit, const SiftColWTest *t,
  */
 extern bool sift_col_filter_types(const SiftColUnit *unit, int col, uint32 tagmask, uint8 deftag, bool mixed, SiftColSel *sel, bool *known);
 
-/* out[0..nrows) = the type of every row of the unit as above (0 where it is not known); false when some row's is not */
-extern bool sift_col_row_types(const SiftColUnit *unit, int col, uint8 deftag, bool mixed, uint8 *out);
-
 /*
  * The JSON nulls among the slots of the leaf col (a NULL slot whose chunk kept the kind SIFT_COLTAG_JNULL, which a missing key does not have):
  * bit k of bits is set for the k-th slot in the numbering of sift_col_read_idx (idx, m: the compacted rows of a match set, NULL: the unit as
@@ -669,4 +661,3 @@ typedef struct SiftArrQuery
 
 extern SiftArrQuery *sift_arr_query_text(const uint8 *const *elem, const uint32 *len, const bool *isnull, int n);
 extern SiftArrQuery *sift_arr_query_int(SiftArrKind kind, const int64 *val, const bool *isnull, int n);
-extern void sift_arr_query_free(SiftArrQuery *q);

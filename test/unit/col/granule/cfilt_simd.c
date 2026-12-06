@@ -1,5 +1,5 @@
 /*
- * col/granule/cfilt_simd.c - bit-for-bit SIMD vs scalar verification for horizontal bitpacked range, set, dict, delta and NULL-mask scatter across bit widths 1..32, tail lengths and signed/unsigned boundaries.
+ * col/granule/cfilt_simd.c - bit-for-bit SIMD vs scalar verification for horizontal bitpacked range, set and dict across bit widths 1..32, tail lengths and signed/unsigned boundaries.
  */
 #include "postgres.h"
 
@@ -254,164 +254,6 @@ test_dict_all_widths(SiftSimdLevel simd_lvl)
 	}
 }
 
-static void
-check_delta_case(const SiftCfDelta *c, const SiftCfTest *t, SiftSimdLevel simd_lvl)
-{
-	uint32		nw = Max(words_of(c->n), 1);
-	GuardedBuf	g_sc = guarded_alloc(nw * sizeof(uint64));
-	GuardedBuf	g_vec = guarded_alloc(nw * sizeof(uint64));
-	SiftCfResult r_sc,
-				r_vec;
-
-	sift_cpu.active = SIFT_SIMD_SCALAR;
-	r_sc = sift_cf_delta(c, t, (uint64 *) g_sc.ptr);
-	sift_cpu.active = simd_lvl;
-	r_vec = sift_cf_delta(c, t, (uint64 *) g_vec.ptr);
-	assert_same_result(r_sc, (const uint64 *) g_sc.ptr, r_vec, (const uint64 *) g_vec.ptr, c->n);
-	guarded_free(&g_sc);
-	guarded_free(&g_vec);
-}
-
-static void
-test_delta_all_widths(SiftSimdLevel simd_lvl)
-{
-	for (uint32 bits = 1; bits <= 32; bits++)
-	{
-		uint64		wmask = width_mask(bits);
-
-		for (size_t ni = 0; ni < lengthof(test_ns); ni++)
-		{
-			uint32		n = test_ns[ni];
-			uint32		nd = n > 0 ? n - 1 : 0;
-			uint64	   *diffs = palloc(Max(nd, 1) * sizeof(uint64));
-			size_t		nbytes = ((size_t) nd * bits + 7) / 8;
-			GuardedBuf	g_in = guarded_alloc(nbytes);
-
-			for (uint32 i = 0; i < nd; i++)
-				diffs[i] = (next_u64() & Min(wmask, 31));
-			pack_bits((uint8 *) g_in.ptr, bits, nd, diffs);
-
-			for (int mono = 0; mono <= 1; mono++)
-			{
-				int64		firsts[] = {0, -500, INT64_MIN + 1000, INT64_MAX - 50000};
-
-				for (size_t fi = 0; fi < lengthof(firsts); fi++)
-				{
-					int64		f = firsts[fi];
-					SiftCfDelta c = {.first = f,.bits = (uint8) bits,.monotone = mono != 0,.n = n,.packed = (const uint8 *) g_in.ptr};
-					int64		lo = f - 50;
-					int64		hi = f + 300;
-					int64		set_vals[8];
-					uint32		ns;
-
-					if (f == INT64_MIN + 1000)
-					{
-						lo = INT64_MIN;
-						hi = INT64_MIN + 1500;
-					}
-					else if (f == INT64_MAX - 50000)
-					{
-						lo = f - 200;
-						hi = INT64_MAX;
-					}
-					check_delta_case(&c, &(SiftCfTest) {.kind = SIFT_CFT_RANGE,.lo = lo,.hi = hi}, simd_lvl);
-					check_delta_case(&c, &(SiftCfTest) {.kind = SIFT_CFT_NRANGE,.lo = lo,.hi = hi}, simd_lvl);
-					check_delta_case(&c, &(SiftCfTest) {.kind = SIFT_CFT_RANGE,.lo = f + 5,.hi = f + 2}, simd_lvl);
-
-					for (uint32 k = 0; k < 8; k++)
-						set_vals[k] = f + (int64) k * 7;
-					ns = sort_unique_i64(set_vals, 8);
-					check_delta_case(&c, &(SiftCfTest) {.kind = SIFT_CFT_SET,.set = set_vals,.nset = ns}, simd_lvl);
-					check_delta_case(&c, &(SiftCfTest) {.kind = SIFT_CFT_NSET,.set = set_vals,.nset = ns}, simd_lvl);
-				}
-			}
-			guarded_free(&g_in);
-			pfree(diffs);
-		}
-	}
-}
-
-static void
-test_scatter_null_masks(SiftSimdLevel simd_lvl)
-{
-	uint32		nrows = 1029;
-	uint32		nbytes = (nrows + 7) / 8;
-	uint8	   *validity = palloc0(nbytes);
-	uint32		nn = 0;
-	uint64	   *vals;
-	uint8	   *packed;
-	uint64	   *dense_sc,
-			   *dense_vec,
-			   *out_sc,
-			   *out_vec;
-
-	for (uint32 r = 0; r < nrows; r++)
-		if (r % 3 != 0)
-		{
-			validity[r >> 3] |= (uint8) (1U << (r & 7));
-			nn++;
-		}
-	vals = palloc(nn * sizeof(uint64));
-	for (uint32 i = 0; i < nn; i++)
-		vals[i] = next_u64() & 0x7FFF;
-	packed = palloc(((size_t) nn * 15 + 7) / 8);
-	pack_bits(packed, 15, nn, vals);
-
-	dense_sc = palloc0(words_of(nn) * sizeof(uint64));
-	dense_vec = palloc0(words_of(nn) * sizeof(uint64));
-	out_sc = palloc0(words_of(nrows) * sizeof(uint64));
-	out_vec = palloc0(words_of(nrows) * sizeof(uint64));
-
-	{
-		SiftCfFor	c = {.base = 100,.bits = 15,.n = nn,.packed = packed};
-		SiftCfTest	t = {.kind = SIFT_CFT_RANGE,.lo = 5000,.hi = 15000};
-		SiftCfResult r_sc,
-					r_vec;
-
-		sift_cpu.active = SIFT_SIMD_SCALAR;
-		r_sc = sift_cf_for(&c, &t, dense_sc);
-		sift_cf_scatter(dense_sc, validity, nrows, out_sc);
-
-		sift_cpu.active = simd_lvl;
-		r_vec = sift_cf_for(&c, &t, dense_vec);
-		sift_cf_scatter(dense_vec, validity, nrows, out_vec);
-
-		assert_same_result(r_sc, dense_sc, r_vec, dense_vec, nn);
-		for (uint32 w = 0; w < words_of(nrows); w++)
-			SIFT_CHECK(out_sc[w] == out_vec[w]);
-	}
-	pfree(validity);
-	pfree(vals);
-	pfree(packed);
-	pfree(dense_sc);
-	pfree(dense_vec);
-	pfree(out_sc);
-	pfree(out_vec);
-}
-
-/* A monotone run that climbs from negative values through the bound: the vector range reads the negative ones as under it (a signed compare) and stops at the group of 8 that passes it */
-static void
-test_delta_signed_stop(SiftSimdLevel simd_lvl)
-{
-	enum { ND = 1024, START = -100, HI = 200, STOP = (HI - START) / 8 * 8 };
-	uint8	   *packed = palloc0(ND / 8 + 64);
-	uint64	   *out = palloc0((ND / 64 + 2) * sizeof(uint64));
-	uint64		v = (uint64) (int64) START;
-	bool		stopped;
-	uint32		done;
-
-	if (simd_lvl < SIFT_SIMD_AVX2)
-		return;
-	memset(packed, 0xFF, ND / 8);
-	sift_cpu.active = simd_lvl;
-	done = sift_cf_simd_delta_range(packed, 1, ND, true, false, -150, HI + 150, &v, out, &stopped);
-	SIFT_CHECKF(done == STOP && (int64) v == START + STOP, "the range stopped after %u of %d deltas at %lld", done, ND, (long long) (int64) v);
-	for (uint32 i = 0; i < ND + 64; i++)
-		SIFT_CHECKF(((out[i / 64] >> (i % 64)) & 1) == (i >= 1 && i <= STOP), "bit %u", i);
-	pfree(packed);
-	pfree(out);
-}
-
 /* a vertical delta wider than the kernel takes is refused before its step range is computed (a shift by 64 is undefined) */
 static void
 test_delta_vert_wide_refused(void)
@@ -434,9 +276,6 @@ main(void)
 
 	test_for_all_widths(simd_lvl);
 	test_dict_all_widths(simd_lvl);
-	test_delta_all_widths(simd_lvl);
-	test_scatter_null_masks(simd_lvl);
-	test_delta_signed_stop(simd_lvl);
 	test_delta_vert_wide_refused();
 	sift_cpu.active = simd_lvl;
 	return sift_check_summary();

@@ -35,25 +35,6 @@ sift_like_needle_borrow(SiftLikeNeedle *nd, const uint8 *folded, uint32 len, boo
 	}
 }
 
-SiftLikeNeedle *
-sift_like_needle_new(const uint8 *s, uint32 len, bool fold)
-{
-	SiftLikeNeedle *nd = palloc0(sizeof(SiftLikeNeedle));
-	uint8	   *own = palloc(len ? len : 1);
-
-	for (uint32 i = 0; i < len; i++)
-		own[i] = fold ? ascii_lower(s[i]) : s[i];
-	sift_like_needle_borrow(nd, own, len, fold);
-	return nd;
-}
-
-void
-sift_like_needle_free(SiftLikeNeedle *nd)
-{
-	pfree(nd->bytes);
-	pfree(nd);
-}
-
 /* The bytes between the first and the last of the needle, at the position of its first byte in the haystack */
 bool
 sift_like_verify(const SiftLikeNeedle *nd, const uint8 *at)

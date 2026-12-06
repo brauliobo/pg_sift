@@ -245,21 +245,3 @@ kview_release(ViewPin *pin)
 {
 	view_pin_release(pin);
 }
-
-#ifdef SIFT_TESTING
-void
-sift_keystore_forget_views(void)
-{
-	HASH_SEQ_STATUS seq;
-	KeyStoreView *v;
-
-	if (views == NULL)
-		return;
-	hash_seq_init(&seq, views);
-	while ((v = hash_seq_search(&seq)) != NULL)
-	{
-		view_unlink(v);
-		v->loaded = false;
-	}
-}
-#endif

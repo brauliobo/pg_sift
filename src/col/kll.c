@@ -260,17 +260,6 @@ sift_kll_add(SiftKll *s, double v)
 	return true;
 }
 
-uint32
-sift_kll_add_batch(SiftKll *s, const double *vals, const bool *isnull, uint32 n)
-{
-	uint32		added = 0;
-
-	for (uint32 i = 0; i < n; i++)
-		if ((isnull == NULL || !isnull[i]) && sift_kll_add(s, vals[i]))
-			added++;
-	return added;
-}
-
 /* The items of two ascending runs as one */
 static void
 merge_runs(double *out, const double *a, uint32 na, const double *b, uint32 nb)
@@ -421,58 +410,6 @@ sift_kll_quantiles(const SiftKll *s, const double *ps, uint32 np, double *out)
 }
 
 bool
-sift_kll_quantile(const SiftKll *s, double p, double *out)
-{
-	return sift_kll_quantiles(s, &p, 1, out);
-}
-
-static double
-rank_of(const SiftKll *s, const WItem *v, uint32 m, double x)
-{
-	uint32		lo = 0,
-				hi = m;
-
-	if (x < s->min)
-		return 0.0;
-	if (x >= s->max)
-		return 1.0;
-	while (lo < hi)
-	{
-		uint32		mid = lo + (hi - lo) / 2;
-
-		if (v[mid].v <= x)
-			lo = mid + 1;
-		else
-			hi = mid;
-	}
-	return lo == 0 ? 0.0 : (double) v[lo - 1].w / (double) s->n;
-}
-
-bool
-sift_kll_cdf(const SiftKll *s, const double *splits, uint32 ns, double *out)
-{
-	uint32		m;
-	WItem	   *v;
-
-	for (uint32 i = 0; i < ns; i++)
-		if (isnan(splits[i]) || (i > 0 && !(splits[i - 1] < splits[i])))
-			return false;
-	if (s->n == 0)
-		return false;
-	v = weighted_view(s, &m);
-	for (uint32 i = 0; i < ns; i++)
-		out[i] = rank_of(s, v, m, splits[i]);
-	pfree(v);
-	return true;
-}
-
-bool
-sift_kll_rank(const SiftKll *s, double x, double *out)
-{
-	return sift_kll_cdf(s, &x, 1, out);
-}
-
-bool
 sift_kll_dirty_ok(uint64 rows, uint64 dirty, uint32 ppm)
 {
 	return dirty <= rows / 1000000 * ppm + (rows % 1000000) * ppm / 1000000;
@@ -525,12 +462,6 @@ crc_update(uint32 crc, const uint8 *p, uint32 len)
 			crc = (crc >> 1) ^ (UINT32_C(0x82F63B78) & (0 - (crc & 1)));
 	}
 	return crc;
-}
-
-uint32
-sift_kll_crc32c(const void *data, uint32 len)
-{
-	return ~crc_update(~UINT32_C(0), data, len);
 }
 
 /* The checksum of a header and what follows it, the checksum field of the header (at crc_off) taken as zero */

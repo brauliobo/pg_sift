@@ -390,9 +390,3 @@ sift_cfstr_bits_live(const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *
 {
 	return sift_cfstr_bits_live_in(sift_cfstr_memo_active(), cp, c, dense_live, live_nn, dense);
 }
-
-bool
-sift_cfstr_bits(const SiftCfiltPred *cp, const SiftChunk *c, uint64 *dense)
-{
-	return sift_cfstr_bits_live(cp, c, NULL, 0, dense);
-}

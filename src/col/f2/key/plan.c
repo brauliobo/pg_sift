@@ -527,19 +527,6 @@ sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *preds, int npred
 	build_ranges(spec, preds, npreds, 0, plan);
 }
 
-bool
-sift_mark_range_has(const SiftMarkRange *r, const uint8 *key, uint8 key_bytes)
-{
-	int			c;
-
-	if (r->has_lo && memcmp(key, r->lo, key_bytes) < 0)
-		return false;
-	if (!r->has_hi)
-		return true;
-	c = memcmp(key, r->hi, key_bytes);
-	return c < 0 || (c == 0 && !r->hi_exact);
-}
-
 /* The mark compared is the last key of the granule, or where there are first keys only the next granule's first: no row of the granule is above it */
 static bool
 below_range(const SiftKeyMarks *km, uint32 g, const SiftMarkRange *r)

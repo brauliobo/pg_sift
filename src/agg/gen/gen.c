@@ -812,12 +812,6 @@ agg_gen_restart(AggGen *gen)
 	MemoryContextSwitchTo(old);
 }
 
-uint64
-agg_gen_limit(const AggGen *gen)
-{
-	return gen->limit;
-}
-
 /* The bytes of the contexts of the states, each read at once; their child contexts are walked on every 64th call, or when the sum nears the limit */
 uint64
 agg_gen_bytes(AggGen *gen)

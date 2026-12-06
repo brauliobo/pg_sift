@@ -301,18 +301,6 @@ sift_f1_check_build_features(Relation heap, Relation index)
 		sift_conn_route_check_parents(heap, index, SIFT_FORMAT_MAJOR);
 }
 
-/* Are the units of the sift_col index cut by the order key? (the planner keeps a ctid range, which selects units by heap superblock, on the normal plan for such an index) */
-bool
-sift_col_index_keyed(Oid indexoid)
-{
-	Relation	index = index_open(indexoid, AccessShareLock);
-	SiftColRel *r = sift_col_is_index(index) ? sift_col_rel(index) : NULL;
-	bool		keyed = r && r->f1 && r->f1->ncut > 0;
-
-	index_close(index, AccessShareLock);
-	return keyed;
-}
-
 uint32
 sift_col_pagg_hash(Relation index)
 {

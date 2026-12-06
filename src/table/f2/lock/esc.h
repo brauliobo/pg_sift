@@ -179,7 +179,6 @@ extern MemoryContext sift_rowlock_txn_cx(void);
 
 /* The table in shared memory of this backend; NULL where /dev/shm has no room, and the whole of the locking is in the lock manager of the server */
 extern SiftRowLockShmLayout *sift_lock_shm_attach(void);
-extern bool sift_lock_pglm_only(void);
 
 /*
  * Before an entry is taken: *covered when a lock held already holds the row (take no entry). Otherwise the intention locks of the relation and partition. *reread: a lock was waited for or
@@ -216,8 +215,7 @@ extern void sift_esc_xact_end(XactEvent event);
 extern void sift_esc_subxact_event(SubXactEvent event, SubTransactionId mysubid, SubTransactionId parentsubid);
 extern void sift_esc_drop_rel(const RelFileLocator *loc);
 
-/* The holders in the directory, after those of ended prepared transactions are reclaimed; the one in the way of a request for the mode of the partition, or InvalidTransactionId */
-extern uint32 sift_esc_live_count(void);
+/* The holder in the way of a request for the mode of the partition, or InvalidTransactionId */
 extern TransactionId sift_esc_find_conflicting_xid(const RelFileLocator *loc, uint64 part_id, LockTupleMode mode);
 
 /*

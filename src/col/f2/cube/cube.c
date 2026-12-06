@@ -786,13 +786,6 @@ sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key)
 	return found ? (const SiftScopeGroup *) sift_dim_rec(&a->shape, &a->dim[dim], at) : NULL;
 }
 
-const SiftScopeGroup *
-sift_scube_group_at(const SiftScopeCubeAcc *a, uint32 dim, uint32 i)
-{
-	sift_sdim_sort(&a->shape, (SiftScopeDim *) &a->dim[dim]);
-	return (const SiftScopeGroup *) sift_dim_rec(&a->shape, &a->dim[dim], i);
-}
-
 uint32
 sift_scube_rollup_cells(const SiftScopeCubeAcc *a, uint32 r)
 {
@@ -987,13 +980,4 @@ Size
 sift_smonth_bytes(const SiftScopeMonthTable *t)
 {
 	return t->bytes + (Size) t->ht_cap * sizeof(*t->ht);
-}
-/* What sift_smonth_bytes must equal: the sum over the cubes, for the tests of the accounting */
-Size
-sift_smonth_bytes_sum(const SiftScopeMonthTable *t)
-{
-	Size		n = (Size) t->cap * sizeof(*t->e) + (Size) t->ht_cap * sizeof(*t->ht);
-	for (uint32 i = 0; i < t->n; i++)
-		n += sift_scube_bytes(&t->e[i].cube) - sizeof(t->e[i].cube);
-	return n;
 }

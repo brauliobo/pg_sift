@@ -143,8 +143,6 @@ extern void sift_f2_build_fuse_attach(SiftF2Build *bs, void *at, FileSet *fs, in
 extern void sift_f2_build_fuse_end(SiftF2Build *bs, bool leader, bool concurrent);
 /* The summaries and the stage dropped unfinished; unwind: in a PG_CATCH after sift_error_take (core/tempfile.h), their files closed quietly */
 extern void sift_f2_build_drop(SiftF2Build *bs, bool unwind);
-extern void sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
-									  const SiftPendDelRec *ended, int nended);
 extern void sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs, int nparts,
 									   const SiftPendDelRec *ended, int nended);
 extern bool sift_f2_build_commit_ranged(SiftF2Build *bs);

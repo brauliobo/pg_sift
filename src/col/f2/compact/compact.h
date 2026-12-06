@@ -130,8 +130,6 @@ extern PGDLLIMPORT bool sift_compact_dict_remap;
 
 /* keep_strings (per leaf, NULL for none): the columns whose strings the compaction reads as strings, because its host writes values into them. The dictionaries of the columns that are merged
  * hold at most max_bytes together (what the parts' dictionaries and the maps of their codes take): the columns after that are read as strings */
-extern SiftDictMerge *sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, const SiftPartSpec *spec, const bool *keep_strings,
-											const SiftColRemap *const *remaps, Size max_bytes);
 extern SiftDictMerge *sift_dict_merge_plan_from(Relation rel, uint32 part_id, const SiftPartDesc *const *at, SiftPart *const *opened, int nparts, const SiftPartSpec *spec,
 												 const bool *keep_strings, const SiftColRemap *const *remaps, Size max_bytes);
 
@@ -145,7 +143,7 @@ typedef struct SiftCompactGroup
 {
 	uint64	   *gens;
 	int			n;
-	bool		join;			/* the parts are joined as they are (sift_partition_join_online), their rows not read */
+	bool		join;			/* the parts are joined as they are (sift_partition_join_cut_online), their rows not read */
 } SiftCompactGroup;
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
@@ -207,11 +205,9 @@ extern SiftCompactGroup *sift_compact_plan_chained_cut(const SiftPartDesc *parts
  * What a merge someone forces takes (sift.merge with force): every part of a tier, of any level, as one group, the smallest first and as many as budget holds; a tier of one part when it has dead
  * rows. Compacted once, the group drops its dead rows and its outputs get the pre-aggregates the spec asks for now.
  */
-extern SiftCompactGroup *sift_compact_plan_all(const SiftPartDesc *parts, int nparts, uint64 budget, int *ngroups);
 extern SiftCompactGroup *sift_compact_plan_all_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 /* What the VACUUM of a table adds to the parts it chose itself (those with dead rows, old or of level 0): the small parts that are not frozen merged, the parts of a bulk insert re-tiered, the parts joined */
-extern SiftCompactGroup *sift_compact_plan_rewrites(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, int *ngroups);
 extern SiftCompactGroup *sift_compact_plan_rewrites_cut(const SiftPartDesc *parts, int nparts, const SiftPartDesc *before, int nbefore, uint64 budget, const SiftCompactCut *cut, int *ngroups);
 
 extern bool sift_compact_should_reorder(const SiftPartDesc *const *at, int n);
@@ -256,13 +252,6 @@ extern PGDLLIMPORT const SiftCompactFold *sift_compact_fold;
  */
 extern bool sift_partition_compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, int64 hot_cut, FullTransactionId horizon,
 								   SiftCompactResult *res);
-
-/*
- * The parts of gens of the partition as one part of the level above, their granules copied as they are: no row is read, so the memory held is that of one granule. true with nothing
- * written (res->bytes_out 0) when they cannot be joined (their keys overlap, their dictionaries differ...); false, as for sift_partition_compact_online, when it has to wait.
- */
-extern bool sift_partition_join_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, int64 hot_cut, FullTransactionId horizon,
-									   SiftCompactResult *res);
 
 /* sift_partition_compact_online with the rows cut at cut: a part that holds rows on both sides of it is rewritten as one part of each side */
 extern bool sift_partition_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,

@@ -137,7 +137,6 @@ typedef struct SiftTournStats
 } SiftTournStats;
 
 extern const SiftTournStats *sift_tourn_stats(const SiftTournament *t);
-extern void sift_tourn_add_strides_skipped(SiftTournament *t, uint64 n);
 
 /* float8 to int64 in the order of PostgreSQL: -Infinity < numbers < +Infinity < NaN, and -0 = 0 */
 static inline int64

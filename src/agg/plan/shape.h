@@ -52,8 +52,6 @@ typedef enum SiftShapeVerdict
 	SSV_WIN_NO_NEED				/* every function is of the executor of agg/window.h: it stays */
 } SiftShapeVerdict;
 
-extern const char *sift_shape_name(SiftShapeVerdict v);
-
 /* ---- FILTER ---- */
 
 typedef struct SiftFilterReg SiftFilterReg;
@@ -61,8 +59,6 @@ typedef struct SiftFilterReg SiftFilterReg;
 extern SiftFilterReg *sift_freg_create(MemoryContext cx);
 /* The number of the clause whose canonical bytes are given (the same bytes: the same number), -1 when it would be the 65th distinct clause */
 extern int	sift_freg_add(SiftFilterReg *r, const void *canon, uint32 len);
-extern int	sift_freg_count(const SiftFilterReg *r);
-extern void sift_freg_free(SiftFilterReg *r);
 
 /* ---- Grace join ---- */
 

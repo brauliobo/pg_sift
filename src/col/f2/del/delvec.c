@@ -118,41 +118,6 @@ marks_run(Tup *t, int *i, int n, uint32 gid, Tup **run)
 	return m;
 }
 
-/* The marks are sorted by granule and row alone (a mark of a row already dead keeps the first); the granules of base that no mark names are copied, and the others merged row by row */
-SiftDv *
-sift_dv_merge(const SiftDv *base, const SiftDvMark *marks, int n, uint64 part_gen, uint64 dv_gen, uint32 ngranules, const uint16 *granule_rows)
-{
-	int			nbase = base != NULL ? base->ndirty : 0,
-				b = 0,
-				i = 0;
-	Tup		   *t = marks_sorted(marks, n, ngranules, granule_rows);
-	SiftDv	   *dv = palloc0(sizeof(SiftDv));
-	FullTransactionId next = ReadNextFullTransactionId(),
-				lo;
-
-	dv->part_gen = part_gen;
-	dv->dv_gen = dv_gen;
-	dv->ngranules = ngranules;
-	/* check-memory: allow one granule slot per granule of the part being merged */
-	dv->gran = MemoryContextAllocHuge(CurrentMemoryContext, ((Size) ngranules + 1) * sizeof(SiftDvGran));
-	memset(dv->gran, 0, ((Size) ngranules + 1) * sizeof(SiftDvGran));
-	while (b < nbase || i < n)
-	{
-		uint32		gid = b == nbase ? t[i].granule : i == n ? base->gran[b].granule_id : Min(base->gran[b].granule_id, t[i].granule);
-		const SiftDvGran *bg = b < nbase && base->gran[b].granule_id == gid ? &base->gran[b++] : NULL;
-		SiftDvGran *g = &dv->gran[dv->ndirty++];
-		Tup		   *run;
-		int			m = marks_run(t, &i, n, gid, &run);
-
-		g->granule_id = gid;
-		g->granule_rows = granule_rows[gid];
-		merge_rows(g, bg, run, m);
-		xmax_bounds(g, next, &lo, &g->xid_max);
-	}
-	pfree(t);
-	return dv;
-}
-
 const SiftDvGran *
 sift_dv_granule(const SiftDv *dv, uint32 granule)
 {
@@ -205,14 +170,6 @@ sift_dv_find(const SiftDvGran *g, uint16 row, bool *dead)
 	}
 	*dead = false;
 	return NULL;
-}
-
-void
-sift_dv_mask(const SiftDvGran *g, uint8 *bitmap)
-{
-	memset(bitmap, 0, SIFT_DV_BITMAP_BYTES);
-	for (int i = 0; i < g->ndead; i++)
-		bitmap[g->rows[i] >> 3] |= 1 << (g->rows[i] & 7);
 }
 
 /* The deleters of an unsettled granule are a handful of transactions for thousands of rows: the log is asked once for each (xc, made for snap, is not used for a settled granule or no snapshot) */

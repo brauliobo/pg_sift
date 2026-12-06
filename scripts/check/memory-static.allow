@@ -96,7 +96,6 @@ toplevel	col/names.c	1
 toplevel	col/types.c	1
 toplevel	col/f1/build/build.c	3
 toplevel	col/f1/maint/merge_pick.c	1
-toplevel	col/f1/scope/paid.c	1
 toplevel	col/f1/track/drop.c	1
 toplevel	col/f1/wbuf/pending.c	1
 toplevel	col/f1/wbuf_test.c	2

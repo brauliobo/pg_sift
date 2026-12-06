@@ -217,13 +217,6 @@ sift_f2_build_record_parts(SiftF2Build *bs, int range, const SiftPartDesc *descs
 }
 
 void
-sift_f2_build_record_part(SiftF2Build *bs, int range, const SiftPartDesc *desc,
-						  const SiftPendDelRec *ended, int nended)
-{
-	sift_f2_build_record_parts(bs, range, desc, 1, ended, nended);
-}
-
-void
 sift_f2_build_fuse_begin(SiftF2Build *bs)
 {
 	if (bs->index->rd_index != NULL && !bs->index->rd_index->indisvalid &&

@@ -708,12 +708,6 @@ get_linear(const SiftChunk *c, int n, int w, uint32 max_off, int64 *scratch, uin
 }
 
 void
-sift_chunk_tids(const SiftChunk *c, int n, uint64 *out)
-{
-	sift_chunk_tids_head(c, n, n, out);
-}
-
-void
 sift_chunk_tids_head(const SiftChunk *c, int n, int w, uint64 *out)
 {
 	SiftTidBlockHeader h;

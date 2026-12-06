@@ -16,7 +16,7 @@
  * Rewrite eligible EXISTS (SELECT ... FROM jsonb_to_recordset(...) e ...) subqueries that filter against a lookup table
  * (JOIN, strict LEFT JOIN, IN (SELECT ...)) into e.col = ANY(ARRAY(SELECT ...)). Returns true if any rewrite applies.
  */
-extern bool sift_agg_exists_lookup_rewrite(Query *q, bool apply);
+extern bool sift_agg_exists_lookup_rewrite(Query *q);
 
 /*
  * True if node n contains a PARAM_EXEC that belongs to sp->parParam (a column/expression of the outer fact row).

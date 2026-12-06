@@ -337,9 +337,3 @@ sift_srcwide_build(SiftSrcWide *w, const SiftColDef *def, const SiftColVec *lane
 		w->codes[i] = e - 1;
 	}
 }
-
-Datum
-sift_srcwide_datum(Oid typid, const char *bytes, uint32 len)
-{
-	return PointerGetDatum(bytes);
-}

@@ -840,12 +840,6 @@ sift_scope_stamp_key(Relation index)
 	return false;
 }
 
-bool
-sift_scope_member_text(Relation index, int scope)
-{
-	return column_is_text(index, sift_scope_specs(index)->s[scope], false);
-}
-
 int
 sift_scope_leaves(Relation index, SiftColDef *defs, int n, int max, int *leaf, int *nscope, bool (*kept)[SIFT_COL_MAX_COLS])
 {
@@ -875,35 +869,6 @@ sift_scope_leaves(Relation index, SiftColDef *defs, int n, int max, int *leaf, i
 	for (int c = 0; c < *nscope; c++)
 		scope_kept(index, specs->s[c], leaf[c], time, defs, n, kept[c]);
 	return n;
-}
-
-int
-sift_scope_find(Relation heap, Relation index, AttrNumber fk, Oid rel, AttrNumber member, AttrNumber scope_key, int *leaf, Oid *btree)
-{
-	SiftScopeSpecs *specs = sift_scope_specs(index);
-	const SiftColIndexMeta *meta = sift_col_index_defs(index);
-
-	for (int c = 0; specs != NULL && c < specs->n; c++)
-	{
-		const SiftScopeSpec *s = specs->s[c];
-		Relation	scope_rel;
-		AttrNumber	m,
-					k;
-		char	   *name = psprintf("%s#scope", s->key_name);
-
-		/* the pairs of a scope of two paths are not the rows of one relation */
-		if (s->joined != NULL || sift_conn_index_column(index, get_attnum(RelationGetRelid(heap), s->fk)) != fk ||
-			sift_conn_relation_oid(RelationGetRelid(heap), s->rel.schema, s->rel.name, NoLock, false) != rel ||
-			get_attnum(rel, s->rel.a) != member || get_attnum(rel, s->rel.b) != scope_key)
-			continue;
-		for (int i = 0; i < meta->ncols; i++)
-			if ((meta->cols[i].flags & SIFT_COLD_SCOPE) && strcmp(meta->cols[i].path, name) == 0)
-				*leaf = i;
-		*btree = sift_scope_relation_index(heap, index, s, &scope_rel, &m, &k);
-		table_close(scope_rel, NoLock);
-		return c;
-	}
-	return -1;
 }
 
 bool

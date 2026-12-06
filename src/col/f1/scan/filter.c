@@ -365,28 +365,6 @@ sift_col_filter_types(const SiftColUnit *unit, int col, uint32 tagmask, uint8 de
 }
 
 bool
-sift_col_row_types(const SiftColUnit *unit, int col, uint8 deftag, bool mixed, uint8 *out)
-{
-	ColUnit    *cu = unit->priv;
-	SiftCChunk	c;
-
-	SIFT_INVARIANT(cu->src->schema->cols[col].parent < 0, "sift_col: leaf %d is an element column, its types are not read per row", col);
-	if (!unit_chunk(cu, col, &c))
-	{
-		memset(out, SIFT_COLTAG_NONE, unit->nrows);
-		return true;
-	}
-	if (c.n != unit->nrows)
-		corrupt("The chunk of leaf %d holds %u values, %u expected.", col, c.n, unit->nrows);
-	if (!sift_cchunk_tags(&c, out))
-		memset(out, 0, c.n);
-	for (uint32 i = 0; i < c.n; i++)
-		if (out[i] == SIFT_COLTAG_UNKNOWN && !sift_col_bit_test(c.ovf, i))
-			out[i] = sift_col_bit_test(c.nulls, i) ? SIFT_COLTAG_NONE : deftag;
-	return types_known(cu, &c, 1U << SIFT_COLTAG_NONE | 1U << SIFT_COLTAG_STRING, mixed, NULL);
-}
-
-bool
 sift_col_ovf_bits(const SiftColUnit *unit, int col, uint64 *bits)
 {
 	ColUnit    *cu = unit->priv;

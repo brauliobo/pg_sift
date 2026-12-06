@@ -82,12 +82,6 @@ sift_lock_shm_attach(void)
 	return shm;
 }
 
-bool
-sift_lock_pglm_only(void)
-{
-	return sift_lock_shm_attach() == NULL;
-}
-
 /* ---- the directory of the coarse holders ---- */
 
 uint32
@@ -162,23 +156,6 @@ dir_apply(DirOp op, const DirArg *a)
 	}
 	LWLockRelease(&shm->esc[si].lock);
 	return ok;
-}
-
-uint32
-sift_esc_live_count(void)
-{
-	uint32		n = 0;
-
-	if (shm == NULL)
-		return 0;
-	for (int si = 0; si < SIFT_ESC_STRIPES; si++)
-	{
-		sift_esc_dir_reap(shm, si);
-		LWLockAcquire(&shm->esc[si].lock, LW_SHARED);
-		n += shm->esc[si].n;
-		LWLockRelease(&shm->esc[si].lock);
-	}
-	return n;
 }
 
 static TransactionId

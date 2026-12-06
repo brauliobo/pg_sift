@@ -185,9 +185,7 @@ typedef struct SiftTidBlockHeader
 
 StaticAssertDecl(sizeof(SiftTidBlockHeader) == 8, "SiftTidBlockHeader must be 8 bytes");
 
-/* The _tid chunk (SIFT_CENC_TID_BLOCK) of a granule of n rows */
-extern void sift_chunk_tids(const SiftChunk *c, int n, uint64 *out);
-/* The same for the first w of the n rows: out[w..n) is not written */
+/* The _tid chunk (SIFT_CENC_TID_BLOCK) of a granule of n rows, for the first w of them: out[w..n) is not written */
 extern void sift_chunk_tids_head(const SiftChunk *c, int n, int w, uint64 *out);
 
 /* Encoding of one column (granule_enc.c) */

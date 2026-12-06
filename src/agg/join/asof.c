@@ -23,20 +23,6 @@ struct SiftAsofStream
 	SiftAsofStats st;
 };
 
-int64
-sift_asof_i64_of_f64(double v)
-{
-	int64		bits;
-
-	if (v != v)
-		bits = INT64_C(0x7FF8000000000000);
-	else if (v == 0)
-		bits = 0;
-	else
-		memcpy(&bits, &v, sizeof(bits));
-	return bits < 0 ? bits ^ INT64_C(0x7FFFFFFFFFFFFFFF) : bits;
-}
-
 SiftAsofStream *
 sift_asof_open(MemoryContext cx, SiftAsofSpec spec, SiftAsofNext next, SiftAsofRetain retain, void *ctx)
 {

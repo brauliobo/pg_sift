@@ -24,10 +24,4 @@ extern bool sift_agg_star_fit_push(const SiftAggXDim *xd, const SiftStarDim *d, 
  */
 extern bool sift_agg_star_emit_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, const SiftStarPush *push, Relation index, uint32 in_max, ScanKey out, int *n);
 
-/*
- * The scan keys of the fact column of key k of xd (of the index) that the keys of its table d prove, added at out[*n], with at most in_max integers in an IN list (SiftZoneOps.in_keys_max);
- * false when none: a type the zones or an IN list do not hold
- */
-extern bool sift_agg_star_push_keys(const SiftAggXDim *xd, const SiftStarDim *d, int k, Relation index, uint32 in_max, ScanKey out, int *n);
-
 #endif							/* SIFT_AGG_STAR_KEYS_H */

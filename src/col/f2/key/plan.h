@@ -86,9 +86,6 @@ extern void sift_key_plan_build(const SiftKeySpec *spec, const SiftKeyPred *pred
  */
 extern void sift_key_plan_row_bound(const SiftKeySpec *spec, SiftKeyPlan *plan, int op, const SiftKeyVal *vals, int n);
 
-/* Whether a key (key_bytes of an encoded tuple) is inside the range: the check of a plan against the rows */
-extern bool sift_mark_range_has(const SiftMarkRange *r, const uint8 *key, uint8 key_bytes);
-
 /*
  * The granules of the part that the ranges of the plan can reach, as ascending disjoint spans [spans[i][0], spans[i][1]): each range is two binary searches over the marks, the first granule whose
  * last key is not below the range and the first whose first key is above it. Returns the number of spans. A plan that is FULL gives the whole part, an EMPTY one none.

@@ -312,22 +312,6 @@ sift_cseg_run_bytes_read(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint
 	seg_read(seg, at + SIFT_CRUN_HDR + (uint64) pos * r->width, (Size) cnt * r->width, dst);
 }
 
-void
-sift_cseg_run_read(SiftColSegment *seg, uint64 at, const SiftCRun *r, uint32 pos, uint32 cnt, uint32 *out)
-{
-	uint8	   *buf = NULL;
-
-	if (r->kind == SIFT_CRUN_ORD)
-	{
-		buf = palloc((Size) cnt * r->width + 1);
-		seg_read(seg, at + SIFT_CRUN_HDR + (uint64) pos * r->width, (Size) cnt * r->width, buf);
-	}
-	if (!sift_crun_entries(r, buf, pos, cnt, out))
-		corrupt(seg, "The sorted run entries %u to %u are not rows of its unit of %u.", pos, pos + cnt, r->n);
-	if (buf)
-		pfree(buf);
-}
-
 #define SET_PROBE_KEYS	64				/* a LUT of more matches is tested through the summaries that list their keys, not probed key by key */
 
 #define SET_PROBE_WORK	(4 * 1024 * 1024)	/* IN members times the units to test, past which the summaries are not read */

@@ -10,7 +10,7 @@
  *
  * The answer of PostgreSQL, row for row: a NULL k or ts on either side never matches (a fact row with one is a row of no match: its LEFT row has NULLs, the INNER join has none); a dim row with a NULL k
  * or ts is never read. Among the dim rows of the same k whose ts ties, the one a backward index scan of (k, ts) returns first is the last in the order of the parts for <=, <, and the first for >=, >.
- * Types: k and ts are int8, int4, date, timestamp and timestamptz, which are one int64 whose order is the type's; a float8 ts is sift_asof_i64_of_f64 (NaN above everything, -0 equal to 0).
+ * Types: k and ts are int8, int4, date, timestamp and timestamptz, which are one int64 whose order is the type's.
  */
 #ifndef SIFT_AGG_JOIN_ASOF_H
 #define SIFT_AGG_JOIN_ASOF_H
@@ -77,8 +77,5 @@ typedef struct SiftAsofArrays
 } SiftAsofArrays;
 
 extern void sift_asof_match_arrays(SiftAsofSpec spec, const SiftAsofArrays *dim, uint32 nfact, const int64 *key, const int64 *ts, const uint64 *key_valid, const uint64 *ts_valid, SiftAsofHit *hits);
-
-/* A float8 ts or k as the int64 whose order is the float8 order of PostgreSQL */
-extern int64 sift_asof_i64_of_f64(double v);
 
 #endif							/* SIFT_AGG_JOIN_ASOF_H */

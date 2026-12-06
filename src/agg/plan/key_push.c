@@ -218,7 +218,7 @@ keys_of(Query *q, List *quals, Index a, Index d)
 }
 
 bool
-sift_agg_key_push(Query *q, bool apply)
+sift_agg_key_push(Query *q)
 {
 	List	   *rtis = NIL,
 			   *quals = NIL;
@@ -241,8 +241,6 @@ sift_agg_key_push(Query *q, bool apply)
 			if (sl == NULL)
 				continue;
 			changed = true;
-			if (!apply)
-				return true;
 			sub->jointree->quals = sub->jointree->quals == NULL ? (Node *) sl : (Node *) makeBoolExpr(AND_EXPR, list_make2(sub->jointree->quals, sl), -1);
 			sub->hasSubLinks = true;
 		}

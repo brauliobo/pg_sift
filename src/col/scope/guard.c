@@ -108,15 +108,6 @@ sift_scope_journal_index(Relation rel, AttrNumber member, AttrNumber scope_key, 
 	return journal_scan(rel, member, scope_key, pair_btree);
 }
 
-/* The journal index whose leaves list exactly the pairs (its predicate and the one of the btree imply each other): a plain journal of a partial btree holds the soft deleted rows too */
-Oid
-sift_scope_pairs_journal(Relation rel, AttrNumber member, AttrNumber scope_key, Oid pair_btree)
-{
-	Oid			journal = sift_scope_journal_index(rel, member, scope_key, pair_btree);
-
-	return OidIsValid(journal) && predicate_implied_by(sift_scope_index_predicate(pair_btree), sift_scope_index_predicate(journal), false) ? journal : InvalidOid;
-}
-
 Oid
 sift_scope_hop_journal(Relation rel, int hop, AttrNumber a, AttrNumber b, Oid btree)
 {

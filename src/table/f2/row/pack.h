@@ -95,9 +95,6 @@ extern SiftRowPackBlk *sift_row_pack_read_block(Relation rel, const SiftPart *pa
 /* Every block of the pack of the part (nrows rows) decodes, and its rows are the rows of the part: SIFT_DAMAGE_DATA otherwise */
 extern void sift_row_pack_check(Relation rel, const SiftPart *part, uint64 nrows);
 
-/* The size of a decoded block, for the budget of the cache */
-extern Size sift_row_pack_blk_bytes(const SiftRowPackBlk *b);
-
 /* Whether the row of the block holds the address (the tag of the hash is no proof of it) */
 extern bool sift_row_pack_holds(const SiftRowPackBlk *b, uint32 row, uint64 tid);
 

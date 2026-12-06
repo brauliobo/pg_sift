@@ -579,8 +579,6 @@ extern bool sift_agg_json_member(const Expr *e, bool as_text, const Var **doc, c
 extern const Var *sift_agg_doc_chain(const Expr *e, List **path);
 /* e is a shredded jsonb attribute of the relation: the column of the index (1-based) or the attribute of the table that holds it */
 extern bool sift_agg_json_doc_att(const SiftAggRel *rel, const Expr *e, int *att);
-/* keys and nkeys with the scan keys of spec->jsonqual appended, in a new array: for keys that no IndexRuntimeKeyInfo points into */
-extern void sift_agg_json_scankeys(const SiftAggSpec *spec, Relation index, ScanKey *keys, int *nkeys);
 
 typedef enum SiftAggJsonExc
 {
@@ -726,7 +724,6 @@ extern bool sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from);
 /* A row of a COUNT(DISTINCT) of a participant of a parallel run: the bytes of its key (the group and the value, or the value of a set of no keys) */
 typedef void (*SiftAggDistPut) (void *arg, uint32 set_idx, uint32 slot, const void *bytes, uint32 len);
 extern void sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg);
-extern Datum sift_agg_i128_numeric(SiftI128 v);
 /* v * 10^-scale as the numeric PostgreSQL makes of the digits: the scale is its display scale */
 extern Datum sift_agg_scaled_numeric(SiftI128 v, int scale);
 extern const char *sift_agg_group_mode(const SiftAggGroup *g);

@@ -325,10 +325,10 @@ hoist_cols(Index rti, RangeTblEntry *rte, Inline *in)
 
 /*
  * The join at *at of the FROM list of q, or one of the inner joins and left sides below it, whose right side is a one-row sub-select: one without FROM inlined, one with outputs that may
- * raise with those outputs computed by the query (apply)
+ * raise with those outputs computed by the query
  */
 static bool
-inline_in(Query *q, Node **at, bool apply)
+inline_in(Query *q, Node **at)
 {
 	JoinExpr   *j = (JoinExpr *) *at;
 	Index		rti;
@@ -338,7 +338,7 @@ inline_in(Query *q, Node **at, bool apply)
 
 	if (!IsA(*at, JoinExpr) || (j->jointype != JOIN_INNER && j->jointype != JOIN_LEFT))
 		return false;
-	if (inline_in(q, &j->larg, apply) || (j->jointype == JOIN_INNER && inline_in(q, &j->rarg, apply)))
+	if (inline_in(q, &j->larg) || (j->jointype == JOIN_INNER && inline_in(q, &j->rarg)))
 		return true;
 	if (!IsA(j->rarg, RangeTblRef))
 		return false;
@@ -358,8 +358,6 @@ inline_in(Query *q, Node **at, bool apply)
 	in.read = NULL;
 	if (!raising_inline_ok(q, &in, j))
 		return false;
-	if (!apply)
-		return true;
 	if (!fromless)
 		hoist_cols(rti, rte, &in);
 	else
@@ -383,7 +381,7 @@ inline_in(Query *q, Node **at, bool apply)
 }
 
 bool
-sift_agg_inline_laterals(Query *q, bool apply)
+sift_agg_inline_laterals(Query *q)
 {
 	bool		found = false;
 	ListCell   *lc;
@@ -391,12 +389,8 @@ sift_agg_inline_laterals(Query *q, bool apply)
 	if (q->commandType != CMD_SELECT || q->rowMarks != NIL || q->setOperations != NULL)
 		return false;
 	foreach(lc, q->jointree->fromlist)
-		while (inline_in(q, (Node **) &lfirst(lc), apply))
-		{
-			if (!apply)
-				return true;
+		while (inline_in(q, (Node **) &lfirst(lc)))
 			found = true;
-		}
 	return found;
 }
 
@@ -483,7 +477,7 @@ reads_table_column(List *stack, const Var *v)
  * its ON can read both below a nullable input. stack: q, then the queries around it
  */
 static bool
-inline_mapping(List *stack, bool apply)
+inline_mapping(List *stack)
 {
 	Query	   *q = linitial(stack);
 	JoinExpr   *outer;
@@ -527,8 +521,6 @@ inline_mapping(List *stack, bool apply)
 	query_tree_walker(q, cols_walker, &in, QTW_IGNORE_JOINALIASES);
 	if (in.whole)
 		return false;
-	if (!apply)
-		return true;
 
 	s = copyObject(s);
 	OffsetVarNodes((Node *) s, list_length(q->rtable), 0);
@@ -547,7 +539,6 @@ inline_mapping(List *stack, bool apply)
 
 typedef struct MappingWalk
 {
-	bool apply;
 	bool found;
 	List *stack;	/* the query walked, then the queries around it */
 } MappingWalk;
@@ -563,15 +554,15 @@ mapping_walker(Node *n, MappingWalk *w)
 	w->stack = lcons(n, w->stack);
 	if (query_tree_walker((Query *) n, mapping_walker, w, QTW_IGNORE_JOINALIASES))
 		return true;
-	w->found |= inline_mapping(w->stack, w->apply);
+	w->found |= inline_mapping(w->stack);
 	w->stack = list_delete_first(w->stack);
-	return w->found && !w->apply;
+	return false;
 }
 
 bool
-sift_agg_inline_mappings(Query *q, bool apply)
+sift_agg_inline_mappings(Query *q)
 {
-	MappingWalk w = {.apply = apply};
+	MappingWalk w = {0};
 
 	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
 		mapping_walker((Node *) q, &w);
@@ -579,7 +570,7 @@ sift_agg_inline_mappings(Query *q, bool apply)
 }
 
 static bool
-place_dimension_unnest(Query *q, Node **at, bool apply)
+place_dimension_unnest(Query *q, Node **at)
 {
 	JoinExpr   *j = (JoinExpr *) *at;
 	const RangeTblEntry *rte;
@@ -601,18 +592,15 @@ place_dimension_unnest(Query *q, Node **at, bool apply)
 		rt_fetch(array->varno, q->rtable)->rtekind != RTE_RELATION || (member = inner_member(&j->larg, array->varno)) == NULL ||
 		contain_volatile_functions((Node *) q))
 		return false;
-	if (apply)
-	{
-		*at = j->larg;
-		j->larg = *member;
-		*member = (Node *) j;
-	}
+	*at = j->larg;
+	j->larg = *member;
+	*member = (Node *) j;
 	return true;
 }
 
 /* An array unnest reads only its own lookup row. Associate the LEFT JOIN with that input, so the lookup can be built with its expanded rows. */
 bool
-sift_agg_place_dimension_unnests(Query *q, bool apply)
+sift_agg_place_dimension_unnests(Query *q)
 {
 	bool		found = false;
 	ListCell   *lc;
@@ -620,6 +608,6 @@ sift_agg_place_dimension_unnests(Query *q, bool apply)
 	if (q->commandType != CMD_SELECT || q->rowMarks != NIL || (!q->hasAggs && q->groupClause == NIL))
 		return false;
 	foreach(lc, q->jointree->fromlist)
-		found |= place_dimension_unnest(q, (Node **) &lfirst(lc), apply);
+		found |= place_dimension_unnest(q, (Node **) &lfirst(lc));
 	return found;
 }

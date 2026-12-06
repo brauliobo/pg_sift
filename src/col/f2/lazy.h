@@ -40,7 +40,7 @@ typedef struct SiftLfOps
 typedef enum SiftLfMode
 {
 	SIFT_LF_SKIP,				/* no row is left: nothing of the payload is read */
-	SIFT_LF_SPARSE,				/* few rows are: decode them by their index (sift_lf_sparse_rows) */
+	SIFT_LF_SPARSE,				/* few rows are: decode them by their index */
 	SIFT_LF_DENSE				/* decode the granule */
 } SiftLfMode;
 
@@ -92,16 +92,7 @@ sift_lf_part_is_cold(uint8 level, uint8 ext_flags)
  */
 extern SiftLfResult sift_lf_granule(SiftLazyFilter *lf, uint32 g, uint32 nrows, uint64 *active);
 
-/* The columns of the payload of granule g, unless no row is left: the bytes read (0 for SIFT_LF_SKIP, which counts them as saved) */
-extern uint64 sift_lf_load_payload(SiftLazyFilter *lf, uint32 g, const int *cols, int ncols, const SiftLfResult *r);
-
-/* The indexes of the rows of active in ascending order: how many (at most nrows) */
-extern uint32 sift_lf_sparse_rows(const uint64 *active, uint32 nrows, uint32 *idx);
-
 /* The rows of active */
 extern uint32 sift_lf_count(const uint64 *active, uint32 nrows);
-
-/* What a predicate of a column is expected to do before anything is measured, from the statistics of the part: the prior of the conjunct */
-extern SiftConjunctInit sift_lf_prior(int col, uint8 barrier_group, const SiftPartColStat *st, uint64 nrows, uint64 nnull, SiftPredShape shape, int nvals, SiftCostClass cost);
 
 #endif							/* SIFT_F2_LAZY_H */

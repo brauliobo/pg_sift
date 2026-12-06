@@ -37,7 +37,7 @@ extern SiftDistinct *sift_distinct_create(MemoryContext cx, uint64 budget_bytes)
 
 /*
  * A grouped set: the groups of a GROUP BY are too many to give each a slot, and a group that leaves the table of the aggregate for a temporary file has no stable number. A key is then the bytes
- * of its group (the prefix, which the caller encodes as it likes) and of its value, built with sift_dkey_group and the sift_dkey_* of the value, and the slot is the number of the aggregate in
+ * of its group (the prefix, which the caller encodes as it likes) and of its value, and the slot is the number of the aggregate in
  * the query (COUNT(DISTINCT a), COUNT(DISTINCT (b, c)) in one statement are slot 0 and 1). The set keeps no count: sift_distinct_finish hands emit the count of each (slot, prefix) as it counts the
  * keys of the table and of each partition it reads back, in pieces (the same prefix may come again from another partition): the counts of a group are the sum of its pieces, the answer that
  * sorting every (group, value) would give. emit may add to a table that spills, which is why a piece goes out as soon as a few hundred groups have one.
@@ -80,10 +80,8 @@ extern void sift_dkey_uuid(SiftDistinctKey *k, const SiftUuid16 *u);
 /* A value of a type the set takes as datums (sift_dkey_datum_type): bytes that are equal exactly when the values are, a numeric without the trailing zeros of its scale (1.0 is 1.00) */
 extern bool sift_dkey_datum_type(Oid typid);
 extern void sift_dkey_datum(SiftDistinctKey *k, Oid typid, Datum d);
-/* Starts the key of a grouped set: the prefix of the group (the key is cleared first) */
-extern void sift_dkey_group(SiftDistinctKey *k, const void *prefix, uint32 plen);
 /* The value of a row of a vector (SVEC_I32, SVEC_I64, SVEC_NUM64, SVEC_BOOL, SVEC_F64, SVEC_UUID, SVEC_STRVIEW, SVEC_DICT32 whose dict is a SiftDictSrc, SVEC_DATUM of a
- * sift_dkey_datum_type; slab as for sift_distinct_add_str); a NULL is sift_dkey_null */
+ * sift_dkey_datum_type; slab is the base for long string offsets, or NULL for pointers); a NULL is sift_dkey_null */
 extern void sift_dkey_vec(SiftDistinctKey *k, const SiftVec *v, uint32 row, const char *slab);
 extern void sift_distinct_add_dkey(SiftDistinct *d, uint32 slot, const SiftDistinctKey *k);
 typedef void (*SiftDistinctVisit) (void *arg, uint32 slot, const void *key, uint32 len);
@@ -92,14 +90,5 @@ extern void sift_distinct_visit_values(SiftDistinct *d, const uint64 *slots, uin
 /* The same with the hash each key was added with */
 typedef void (*SiftDistinctVisitHashed) (void *arg, uint32 slot, const void *key, uint32 len, uint64 hash);
 extern void sift_distinct_foreach_hashed(const SiftDistinct *d, SiftDistinctVisitHashed visit, void *arg);
-
-/*
- * The rows of a batch: every active row whose value is not NULL goes to the slot slot_base + gid[row] (gid NULL: slot_base). COUNT(DISTINCT x) does not count NULLs. slab: the base the offsets of the
- * long strings of a string vector are from (NULL when they are pointers).
- */
-extern void sift_distinct_add_i64(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v);
-extern void sift_distinct_add_i32(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v);
-extern void sift_distinct_add_uuid(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v);
-extern void sift_distinct_add_str(SiftDistinct *d, const SiftBatchSel *bs, const uint32 *gid, uint32 slot_base, const SiftVec *v, const char *slab);
 
 #endif							/* SIFT_AGG_DISTINCT_DISTINCT_H */

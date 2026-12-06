@@ -236,20 +236,6 @@ chain_invalidate(uint32 hashvalue)
 	}
 }
 
-void
-sift_chain_cache_forget_rel(Oid relid)
-{
-	dlist_mutable_iter it;
-
-	dlist_foreach_modify(it, &chain_lru)
-	{
-		Slot	   *s = dlist_container(Slot, lru, it.cur);
-
-		if (s->relid == relid)
-			slot_drop(s);
-	}
-}
-
 static void
 chain_init(void)
 {

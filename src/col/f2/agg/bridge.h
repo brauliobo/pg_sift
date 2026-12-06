@@ -240,16 +240,4 @@ extern bool sift_f2_agg_topn_open(EState *estate, const SiftAggTopNSpec *spec, c
 extern double sift_f2_agg_range_prune(Oid indexoid, const List *quals);
 extern const SiftCardStatsView *sift_f2_agg_card_view(Oid relid, bool is_table);
 
-/*
- * The leaf of the index that holds the key path of a jsonb attribute (doc->>'key' read as a scalar of class cls); false when the index shredded no such leaf. For the operators that read
- * a key of a document apart from the document.
- */
-extern bool sift_f2_agg_resolve_path(Oid indexoid, int att, const char *path, SiftAggClass cls, int *leaf_out);
-
-/*
- * The attributes atts[0 .. n-1] of the index against the order its parts keep (ascending, NULLs last: the sort the operators of Sift Aggregate ask for), as the number of leading attributes
- * that match, and for the leading key the direction and the place of its NULLs (want_desc, want_nulls_first) against the parts': a Top-N or a window may read a part backwards.
- */
-extern SiftF2OrderMatch sift_f2_agg_order_match(Oid indexoid, int att, bool want_desc, bool want_nulls_first);
-
 #endif							/* SIFT_COL_F2_AGG_BRIDGE_H */

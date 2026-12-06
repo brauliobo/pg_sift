@@ -318,48 +318,6 @@ sift_defaults_val_equal(const SiftDefaultVal *a, const SiftDefaultVal *b)
 }
 
 SiftDefaultsStatus
-sift_defaults_merge(const SiftSchemaDefaults *newer, const SiftSchemaDefaults *older, SiftSchemaDefaults **out)
-{
-	SiftSchemaDefaults *m = sift_defaults_new();
-	SiftDefaultsStatus st = SIFT_DEFAULTS_OK;
-	int			a = 0,
-				b = 0,
-				da = 0,
-				db = 0;
-
-	*out = NULL;
-	for (int i = 0; i < newer->n && st == SIFT_DEFAULTS_OK; i++)
-		st = sift_defaults_is_dropped(older, newer->e[i].attnum) ? SIFT_DEFAULTS_MISMATCH : SIFT_DEFAULTS_OK;
-	while (st == SIFT_DEFAULTS_OK && (a < newer->n || b < older->n))
-	{
-		bool		from_newer = b == older->n || (a < newer->n && newer->e[a].attnum <= older->e[b].attnum);
-		const SiftDefaultVal *pick = from_newer ? &newer->e[a] : &older->e[b];
-
-		if (from_newer && b < older->n && older->e[b].attnum == pick->attnum)
-			b++;
-		a += from_newer;
-		b += !from_newer;
-		if (!sift_defaults_is_dropped(newer, pick->attnum) && !sift_defaults_is_dropped(older, pick->attnum))
-			st = sift_defaults_add(m, pick);
-	}
-	while (st == SIFT_DEFAULTS_OK && (da < newer->ndropped || db < older->ndropped))
-	{
-		bool		from_newer = db == older->ndropped || (da < newer->ndropped && newer->dropped[da] <= older->dropped[db]);
-		int16		x = from_newer ? newer->dropped[da++] : older->dropped[db++];
-
-		if (m->ndropped == 0 || m->dropped[m->ndropped - 1] != x)
-			st = sift_defaults_add_dropped(m, x);
-	}
-	if (st != SIFT_DEFAULTS_OK)
-	{
-		sift_defaults_free(m);
-		return st;
-	}
-	*out = m;
-	return SIFT_DEFAULTS_OK;
-}
-
-SiftDefaultsStatus
 sift_defaults_check(const SiftSchemaDefaults *part, const SiftSchemaDefaults *catalog, int16 *bad_attnum)
 {
 	for (int i = 0; i < part->n; i++)
@@ -404,18 +362,5 @@ const char *
 sift_defaults_status_text(SiftDefaultsStatus st)
 {
 	return status_text[st];
-}
-
-void
-sift_defaults_map_columns(const int16 *part_attnums, int npart, const int16 *cur_attnums, int ncur, int16 *phys)
-{
-	int			p = 0;
-
-	for (int c = 0; c < ncur; c++)
-	{
-		while (p < npart && part_attnums[p] < cur_attnums[c])
-			p++;
-		phys[c] = p < npart && part_attnums[p] == cur_attnums[c] ? (int16) p : -1;
-	}
 }
 

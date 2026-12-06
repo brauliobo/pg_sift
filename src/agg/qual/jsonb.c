@@ -976,17 +976,3 @@ sift_agg_json_append_scankeys(List *jsonqual, Oid reloid, bool is_table, ScanKey
 			(ScanKeyData) {.sk_attno = att,.sk_strategy = COL_STRAT_JSONB_TYPE,.sk_argument = Int64GetDatum(COL_JSON_TYPE_ARG(leaf, (uint32) intVal(lfourth(q))))};
 	}
 }
-
-void
-sift_agg_json_scankeys(const SiftAggSpec *spec, Relation index, ScanKey *keys, int *nkeys)
-{
-	ScanKey		all;
-
-	if (spec->jsonqual == NIL)
-		return;
-	all = palloc((*nkeys + list_length(spec->jsonqual)) * sizeof(ScanKeyData));
-	if (*nkeys > 0)
-		memcpy(all, *keys, *nkeys * sizeof(ScanKeyData));
-	sift_agg_json_append_scankeys(spec->jsonqual, RelationGetRelid(index), false, all, nkeys);
-	*keys = all;
-}

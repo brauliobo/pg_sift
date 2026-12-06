@@ -21,15 +21,6 @@
 #include "agg/ht/rawkey.h"
 #include "core/memtrack.h"
 
-void
-sift_datum_out_init(SiftDatumOut *o, MemoryContext cx, Oid typid)
-{
-	*o = (SiftDatumOut) {0};
-	o->vals = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(Datum) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-	o->vec = (SiftVec) {.data = o->vals,.valid = o->valid,.dense = true,.type = SVEC_DATUM,.typid = typid};
-	get_typlenbyval(typid, &o->vec.typlen, &o->vec.typbyval);
-}
-
 bool
 sift_agg_type_native(Oid typid)
 {

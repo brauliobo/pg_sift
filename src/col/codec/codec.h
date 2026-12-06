@@ -240,7 +240,6 @@ extern void sift_cc_decode_bits(const uint8 *blob, Size len, uint32 nbits, uint6
  * The same reads for a worker (col/codec/a.c): the memory is the arena, a failure is false with the SiftErr (SIFT_ERR_CORRUPT, SIFT_ERR_UNSUPPORTED, SIFT_ERR_ARENA_FULL), and the
  * result goes through the last pointers. A chunk opened here lives in the arena until the caller rewinds it; the other calls rewind their scratch, and a failed call leaves its scratch to the caller.
  */
-extern bool sift_cc_open_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, SiftCc **cc);
 extern bool sift_cc_open_rows_a(SiftArena *a, SiftErr *err, const uint8 *blob, Size len, bool verify, uint32 nrows, SiftCc **cc);
 extern bool sift_cc_decode_a(SiftArena *a, SiftErr *err, const SiftCc *c, int64 *dst);
 extern bool sift_cc_decode_head_a(SiftArena *a, SiftErr *err, const SiftCc *c, uint32 w, int64 *dst);

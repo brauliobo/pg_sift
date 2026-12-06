@@ -160,7 +160,6 @@ extern void agg_gen_restart(AggGen *gen);
 extern void agg_gen_unbound(AggGen *gen);
 /* why the aggregate a of the statement cannot run in workers, naming it (NULL: it does not sort its inputs, has a combine function and, for an internal state, serial and deserial functions, and all are parallel safe) */
 extern const char *sift_agg_gen_serial_why(PlannerInfo *root, const Aggref *a);
-extern uint64 agg_gen_limit(const AggGen *gen);
 /* the memory the states and the results of all groups hold */
 extern uint64 agg_gen_bytes(AggGen *gen);
 /* the states of the groups can leave for a spill and come back: every aggregate takes its inputs as they come and has a combine function and, for an internal state, serial and deserial ones */

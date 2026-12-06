@@ -970,13 +970,6 @@ sift_partition_compact_online(Relation rel, uint64 part_id, const uint8 *key_lo,
 }
 
 bool
-sift_partition_join_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, int64 hot_cut, FullTransactionId horizon,
-						   SiftCompactResult *res)
-{
-	return compact_budgeted(rel, part_id, key_lo, gens, ngens, spec, SIFT_COMPACT_HOT_CUT(hot_cut), horizon, true, res);
-}
-
-bool
 sift_partition_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
 						  SiftCompactResult *res)
 {

@@ -244,13 +244,6 @@ sift_dict_merge_plan_from(Relation rel, uint32 part_id, const SiftPartDesc *cons
 	return m;
 }
 
-SiftDictMerge *
-sift_dict_merge_plan(Relation rel, uint32 part_id, const SiftPartDesc *const *at, int nparts, const SiftPartSpec *spec, const bool *keep_strings,
-					 const SiftColRemap *const *remaps, Size max_bytes)
-{
-	return sift_dict_merge_plan_from(rel, part_id, at, NULL, nparts, spec, keep_strings, remaps, max_bytes);
-}
-
 SiftPartSpec
 sift_dict_merge_spec(const SiftDictMerge *m, const SiftPartSpec *spec)
 {

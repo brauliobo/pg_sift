@@ -73,7 +73,6 @@ typedef struct SiftNdvSketch
 extern void sift_ndv_add_hash(SiftNdvSketch *s, uint64 h);
 extern void sift_ndv_add_i64(SiftNdvSketch *s, int64 v);
 extern void sift_ndv_add_bytes(SiftNdvSketch *s, const void *p, uint32 len);
-extern void sift_ndv_merge(SiftNdvSketch *into, const SiftNdvSketch *from);
 extern uint64 sift_ndv_estimate(const SiftNdvSketch *s);
 
 /* ---- the writer ---- */

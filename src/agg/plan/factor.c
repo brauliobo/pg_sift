@@ -114,26 +114,13 @@ factor_mutator(Node *n, bool *changed)
 	return (Node *) product;
 }
 
-static bool
-factor_walker(Node *n, void *cx)
-{
-	OpExpr	   *mul;
-	Node	   *column;
-
-	if (n == NULL || IsA(n, Query))
-		return false;
-	return (IsA(n, Aggref) && factor_of((Aggref *) n, &mul, &column) != NULL) || expression_tree_walker(n, factor_walker, cx);
-}
-
 bool
-sift_agg_factor_constants(Query *q, bool apply)
+sift_agg_factor_constants(Query *q)
 {
 	bool		changed = false;
 
 	if (q->commandType != CMD_SELECT || !q->hasAggs)
 		return false;
-	if (!apply)
-		return factor_walker((Node *) q->targetList, NULL) || factor_walker(q->havingQual, NULL);
 	q->targetList = (List *) factor_mutator((Node *) q->targetList, &changed);
 	q->havingQual = factor_mutator(q->havingQual, &changed);
 	return changed;

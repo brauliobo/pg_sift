@@ -1,6 +1,6 @@
 /*
  * col/granule/cfilt/kern.h - the test of a predicate on a column of integers as it is stored, with no column materialized: the rows that pass come out as a bit for each value of the chunk
- * (the dense bits of the non-null values; sift_cf_scatter lays them over the rows). What the stored form gives for free is used before any value is looked at.
+ * (the dense bits of the non-null values). What the stored form gives for free is used before any value is looked at.
  *
  *   frame of reference    base + unsigned offsets of `bits` bits (SIFT_CF_FOR; the widths 8, 16, 32 and 64 are arrays and run as vector compares, the others unpack 64 offsets at a time):
  *                         the range is moved to offset space once, so a value costs one subtraction and one unsigned compare; a range that holds no offset or all of them ends it at once
@@ -68,16 +68,6 @@ typedef struct SiftCfFor
 	SiftCfBounds range;
 } SiftCfFor;
 
-typedef struct SiftCfDelta
-{
-	int64		first;
-	uint8		bits;			/* of each of the n - 1 differences */
-	bool		monotone;		/* the differences are not negative and are stored as they are; else zigzag coded */
-	uint32		n;
-	const uint8 *packed;
-	SiftCfBounds range;
-} SiftCfDelta;
-
 typedef struct SiftCfRle
 {
 	uint32		nruns;
@@ -131,20 +121,13 @@ extern SiftCfResult sift_cf_for(const SiftCfFor *c, const SiftCfTest *t, uint64 
 extern SiftCfResult sift_cf_for_vert(const SiftCfForVert *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_delta_vert(const SiftCfDeltaVert *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_dict_vert(const SiftCfDictVert *c, uint64 *out);
-extern SiftCfResult sift_cf_delta(const SiftCfDelta *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_rle(const SiftCfRle *c, const SiftCfTest *t, uint64 *out);
 extern SiftCfResult sift_cf_dict(const SiftCfDict *c, uint64 *out);
 
-/* The entries of a dictionary of integers that pass the test, as the bits of match (ceil(n / 64) words); how many pass */
-extern uint32 sift_cf_dict_match(const int64 *dict, uint32 n, const SiftCfTest *t, uint64 *match);
-
-/* The same for a dictionary whose entries ascend (that of the codec): the entries a range or a set takes are found by binary search, not tested one by one */
+/* The entries of a sorted dictionary of integers that pass the test, as the bits of match (ceil(n / 64) words); how many pass; a range or a set is found by binary search */
 extern uint32 sift_cf_dict_match_sorted(const int64 *dict, uint32 n, const SiftCfTest *t, uint64 *match);
 
 /* The n bits of a boolean chunk tested by what each value does (pass0, pass1) */
 extern SiftCfResult sift_cf_bool(const uint8 *bits, uint32 n, bool pass0, bool pass1, uint64 *out);
-
-/* The dense bits of the non-null values laid over nrows rows: row r takes the bit of the value it holds, 0 when it has none; validity is a bit for each row; out has ceil(nrows / 64) words */
-extern void sift_cf_scatter(const uint64 *dense, const uint8 *validity, uint32 nrows, uint64 *out);
 
 #endif							/* SIFT_CFILT_KERN_H */

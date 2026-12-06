@@ -405,12 +405,6 @@ sift_row_pack_check(Relation rel, const SiftPart *part, uint64 nrows)
 		SIFT_DAMAGE_DATA(rel, errmsg("sift: the blocks of a row pack hold %llu rows, its part %llu", (unsigned long long) seen, (unsigned long long) nrows));
 }
 
-Size
-sift_row_pack_blk_bytes(const SiftRowPackBlk *b)
-{
-	return sizeof(SiftRowPackBlk) + (Size) b->ncols * sizeof(SiftRowPackCol) + b->len;
-}
-
 static inline uint64
 load_uint(const char *p, int width)
 {

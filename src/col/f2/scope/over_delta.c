@@ -674,22 +674,6 @@ free_dv_entry(SiftDvDeltaEntry *e)
 		}
 }
 
-bool
-sift_f2s_dv_delta_cube(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out, bool *have)
-{
-	SiftF2sSink k = sift_f2s_sink_one(out, p->sc);
-
-	if (!sift_f2s_dv_delta_sink(p, scope_key, span, &k))
-	{
-		sift_scube_free(out);
-		return false;
-	}
-	*have = out->row_count > 0;
-	if (!*have)
-		sift_scube_free(out);
-	return true;
-}
-
 /* The rows of the dirty parts' delete deltas the key owns in span, into k; false when a part keeps none (the caller reads the gone rows instead) */
 bool
 sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)

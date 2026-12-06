@@ -85,9 +85,6 @@ keep_all(const ColCursor *c, uint32 first, uint32 n)
 /* a cursor moved, or its kept units changed, other than by the unit sift_col_next read from it: the heap of heads is made again */
 #define COL_HEAD_RESET(src)	((src)->hvalid = false)
 
-/* the ids of the in-memory units of sift_col_unit_batch start here, above any write buffer batch */
-#define MEM_BATCH_ID	0x40000000
-
 typedef struct ColMem
 {
 	SiftColBatch *b;
@@ -308,7 +305,6 @@ struct SiftColSource
 	ColUnit		cu;
 	SiftColSegment *unit_seg;	/* the segment whose unit record buffer holds the unit last returned: the next unit of another segment gives it back */
 	uint64		inl_seq;		/* ids of the dictionaries of inline chunks */
-	uint32		batch_seq;		/* in-memory units made by sift_col_unit_batch, for their dictionary ids */
 	MemoryContext sigcx;		/* the predicates of the last begin and the bitmaps the cursors made under them */
 	SiftColPred *sig;
 	int			nsig;

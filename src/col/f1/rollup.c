@@ -160,30 +160,6 @@ register_worker(void)
 	return sift_worker_register(SIFT_WK_COL_ROLLUP, sift_worker_subject_db(), (Datum) 0);
 }
 
-static void
-launch_worker(void)
-{
-	RollupShared *sh = shared();
-	TimestampTz now = GetCurrentTimestamp();
-	int			slot = -1;
-
-	SpinLockAcquire(&sh->lock);
-	for (int i = 0; i < sh->nworkers; i++)
-		if (sh->worker_db[i] == MyDatabaseId)
-			slot = i;
-	if (slot < 0 && sh->nworkers < ROLLUP_WORKERS)
-	{
-		slot = sh->nworkers++;
-		sh->worker_db[slot] = MyDatabaseId;
-		sh->last_launch[slot] = now;
-	}
-	else
-		slot = -1;
-	SpinLockRelease(&sh->lock);
-	if (slot >= 0 && !register_worker())
-		release_worker(MyDatabaseId);
-}
-
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_col_rollup_worker);
 
@@ -684,47 +660,6 @@ sift_col_f1_refresh(PG_FUNCTION_ARGS)
 	v[0] = Int32GetDatum(done);
 	v[1] = Int32GetDatum(n - visited);
 	PG_RETURN_DATUM(sift_result_row(fcinfo, v, nulls));
-}
-
-bool
-sift_col_rollup_request(Relation index, uint64 gen)
-{
-	RollupShared *sh;
-	uint32		hash;
-	TimestampTz now = GetCurrentTimestamp();
-	bool		queued = false;
-
-	/* the worker refreshes the segments of an index: the options of a sift_table are the heap's, which are not a SiftColOptions */
-	if (!sift_col_is_index(index))
-		return false;
-	/* a server that writes minor 3 (sift.col_format_minor, for readers of 3.0) is not rewritten to minor 4 behind its back */
-	if (!sift_col_rollup_on_demand || !sift_col_options(index)->rollup_on_demand || RecoveryInProgress() || sift_col_format_minor < SIFT_COL_FORMAT_TAGS)
-		return false;
-	if ((sh = try_shared()) == NULL)
-		return false;
-	hash = options_hash(index);
-	SpinLockAcquire(&sh->lock);
-	if (is_done(sh, RelationGetRelid(index), gen, hash))
-		sh->skipped++;
-	else
-	{
-		int			i = 0;
-
-		while (i < sh->nreq && !(sh->req[i].db == MyDatabaseId && sh->req[i].index == RelationGetRelid(index) && sh->req[i].gen == gen))
-			i++;
-		sh->requested++;
-		if (i < sh->nreq)
-			sh->req[i].units++;
-		else if (sh->nreq < ROLLUP_QUEUE)
-			sh->req[sh->nreq++] = (RollupReq) {MyDatabaseId, RelationGetRelid(index), gen, hash, 1, false, now};
-		else
-			sh->dropped++;
-		queued = i < sh->nreq;
-	}
-	SpinLockRelease(&sh->lock);
-	if (queued && sift_async_maintenance)
-		launch_worker();
-	return queued;
 }
 
 PG_FUNCTION_INFO_V1(sift_col_rollup_counters);
