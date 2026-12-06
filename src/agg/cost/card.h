@@ -134,6 +134,9 @@ extern Cost sift_agg_dim_cost(const Path *child);
  */
 extern Cost sift_agg_read_cost(const Path *child);
 
+/* The price of the fallback join of a scope scan (fact_relid: the fact table relation, never discounted as a cached dimension; Hash/Merge joins keep PostgreSQL's plan price) */
+extern Cost sift_agg_scope_join_cost(const Path *child, Index fact_relid);
+
 /* What one run of the inner side of a nested loop costs when it probes an index for the row of its outer side (a sub-select run for each row: its plan started again as well); -1 when it does not */
 extern Cost sift_agg_probe_run_cost(const Path *inner);
 

@@ -234,10 +234,36 @@ eval_bound(ExprContext *ec, Oid coltype, ExprState *e, Oid btype, int strat, boo
 	}
 }
 
+int32
+sift_scope_quarter_of(int32 month_id)
+{
+	int32		q = month_id / 3;
+
+	return (month_id % 3 != 0 && month_id < 0) ? q - 1 : q;
+}
+
+int64
+sift_scope_quarter_start(int32 quarter_id)
+{
+	return sift_scope_month_start(quarter_id * 3);
+}
+
+int64
+sift_scope_quarter_end(int32 quarter_id)
+{
+	return sift_scope_month_end(quarter_id * 3 + 2);
+}
+
 static int64
 bucket_start(ScopeTimeGrain grain, int32 bucket)
 {
-	return grain == SCOPE_GRAIN_YEAR ? sift_scope_year_start(bucket) : grain == SCOPE_GRAIN_DAY ? sift_scope_day_start(bucket) : sift_scope_month_start(bucket);
+	if (grain == SCOPE_GRAIN_YEAR)
+		return sift_scope_year_start(bucket);
+	if (grain == SCOPE_GRAIN_QUARTER)
+		return sift_scope_quarter_start(bucket);
+	if (grain == SCOPE_GRAIN_DAY)
+		return sift_scope_day_start(bucket);
+	return sift_scope_month_start(bucket);
 }
 
 bool
@@ -247,13 +273,58 @@ sift_f2_scope_bucket_ok(Oid time_type, ScopeTimeGrain grain, int32 bucket)
 }
 
 Datum
-sift_f2_scope_bucket_datum(Oid type, ScopeTimeGrain grain, int32 bucket)
+sift_f2_scope_bucket_datum(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket)
 {
 	const int64 start = bucket_start(grain, bucket);
 
-	if (type != DATEOID)
-		return TimestampTzGetDatum(start);
-	return DateADTGetDatum(start == DT_NOBEGIN ? DATEVAL_NOBEGIN : start == DT_NOEND ? DATEVAL_NOEND : (DateADT) (start / USECS_PER_DAY));
+	if (sp->month_type == DATEOID)
+		return DateADTGetDatum(start == DT_NOBEGIN ? DATEVAL_NOBEGIN : start == DT_NOEND ? DATEVAL_NOEND : (DateADT) (start / USECS_PER_DAY));
+	if (sp->month_type == TIMESTAMPTZOID && sp->time_type == DATEOID && !sp->month_utc)
+	{
+		const DateADT d = start == DT_NOBEGIN ? DATEVAL_NOBEGIN : start == DT_NOEND ? DATEVAL_NOEND : (DateADT) (start / USECS_PER_DAY);
+
+		return DirectFunctionCall1(date_timestamptz, DateADTGetDatum(d));
+	}
+	return TimestampTzGetDatum(start);
+}
+
+bool
+sift_f2_scope_date_utc_bucket_safe(ScopeTimeGrain grain, int32 bucket)
+{
+	int64		start,
+				end;
+	DateADT		d0,
+				d1;
+	int			ovf0 = 0,
+				ovf1 = 0;
+	TimestampTz t0,
+				t1;
+
+	if (zone_is_utc(session_timezone))
+		return true;
+	if (grain == SCOPE_GRAIN_DAY)
+	{
+		if (bucket <= sift_scope_day_of(PG_INT64_MIN) || bucket >= sift_scope_day_of(PG_INT64_MAX))
+			return true;
+		t0 = date_to_tz_ovf((DateADT) bucket, &ovf0);
+		return ovf0 == 0 && sift_scope_day_of(t0) == bucket;
+	}
+	start = bucket_start(grain, bucket);
+	end = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_end(bucket) :
+		grain == SCOPE_GRAIN_QUARTER ? sift_scope_quarter_end(bucket) : sift_scope_month_end(bucket);
+	if (start <= PG_INT64_MIN || start >= END_TIMESTAMP || end > END_TIMESTAMP)
+		return start <= PG_INT64_MIN || start >= END_TIMESTAMP;
+	d0 = (DateADT) (start / USECS_PER_DAY);
+	d1 = (DateADT) (end / USECS_PER_DAY - 1);
+	t0 = date_to_tz_ovf(d0, &ovf0);
+	t1 = date_to_tz_ovf(d1, &ovf1);
+	if (ovf0 != 0 || ovf1 != 0)
+		return false;
+	if (grain == SCOPE_GRAIN_YEAR)
+		return sift_scope_year_of(sift_scope_month_of(t0)) == bucket && sift_scope_year_of(sift_scope_month_of(t1)) == bucket;
+	if (grain == SCOPE_GRAIN_QUARTER)
+		return sift_scope_quarter_of(sift_scope_month_of(t0)) == bucket && sift_scope_quarter_of(sift_scope_month_of(t1)) == bucket;
+	return sift_scope_month_of(t0) == bucket && sift_scope_month_of(t1) == bucket;
 }
 
 bool

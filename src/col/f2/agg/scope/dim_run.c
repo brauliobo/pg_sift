@@ -242,7 +242,7 @@ emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, Datum key, int32 month,
 		if (c == SCOPE_COL_KEY)
 			v[i] = key;
 		else if (c == SCOPE_COL_MONTH)
-			v[i] = sift_f2_scope_bucket_datum(sp->month_type, SCOPE_GRAIN_MONTH, month);
+			v[i] = sift_f2_scope_bucket_datum(sp, SCOPE_GRAIN_MONTH, month);
 		else if (c == SCOPE_COL_DIM)
 			v[i] = dim_group_datum(sp, sc, b->gkey, &n[i]);
 		else

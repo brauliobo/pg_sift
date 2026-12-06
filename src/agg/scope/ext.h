@@ -29,7 +29,8 @@ typedef enum ScopeTimeGrain
 {
 	SCOPE_GRAIN_MONTH = 0,
 	SCOPE_GRAIN_YEAR = 1,
-	SCOPE_GRAIN_DAY = 2
+	SCOPE_GRAIN_DAY = 2,
+	SCOPE_GRAIN_QUARTER = 3
 } ScopeTimeGrain;
 
 /* window.c */

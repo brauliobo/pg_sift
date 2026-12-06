@@ -49,7 +49,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 	const double parts = ix == NULL ? 0 : sift_agg_index_parts(ix);
 	const Cost part_cpu = SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	const Cost part_cost = ix == NULL ? 0 : part_cpu + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
-	const Cost join = sift_agg_read_cost(input_rel->cheapest_total_path) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
+	const Cost join = sift_agg_scope_join_cost(input_rel->cheapest_total_path, p->fact->relid) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	if (ix != NULL)
 		sift_agg_scan_price(p->root, rel, ix, 0, p->scan_spec.vqual, &open, &scan);
@@ -334,7 +334,18 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	cp->path.parent = out;
 	cp->path.pathtarget = out->reltarget;
 	cp->path.rows = clamp_row_est(groups * (extra->havingQual == NULL ? 1.0 : sift_agg_quals_sel(p->root, (List *) extra->havingQual, 0)));
-	cp->custom_paths = list_make1(sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups));
+	{
+		Path	   *fb = sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups);
+
+		if (!p->spec.scan && !p->spec.has_dim_usage && p->spec.nperiods == 0 && p->spec.by_month && !p->spec.by_key &&
+			sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec) && list_length(p->root->group_pathkeys) == 1)
+		{
+			cp->path.pathkeys = p->root->group_pathkeys;
+			if (!pathkeys_contained_in(cp->path.pathkeys, fb->pathkeys))
+				fb = (Path *) create_sort_path(p->root, out, fb, cp->path.pathkeys, -1.0);
+		}
+		cp->custom_paths = list_make1(fb);
+	}
 	if (p->ndim_rels > 0)
 		cp->custom_paths = list_concat(cp->custom_paths, sift_agg_scope_dim_join_paths(p));
 	if (p->key_path != NULL)

@@ -449,7 +449,7 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 		if (c == SCOPE_COL_KEY)
 			v[i] = key;
 		else if (c == SCOPE_COL_MONTH)
-			v[i] = sift_f2_scope_bucket_datum(sp->month_type, grain, bucket);
+			v[i] = sift_f2_scope_bucket_datum(sp, grain, bucket);
 		else if (c == SCOPE_COL_DIM)
 		{
 			if (ext->out_join_idx >= 0)

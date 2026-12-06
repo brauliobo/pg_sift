@@ -282,7 +282,7 @@ SELECT label, (wd_check(q)).* FROM (VALUES
 ) v(label, q) ORDER BY label;
         label         | planned | summary | same 
 ----------------------+---------+---------+------
- ny date::date        | t       | f       | t
+ ny date::date        | t       | t       | t
  ny date::ts::date    | t       | t       | t
  ny ts::date          | t       | t       | t
  ny tz at utc::date   | t       | f       | t

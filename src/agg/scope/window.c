@@ -35,6 +35,8 @@ parse_grain(const Node *unit, ScopeTimeGrain *out)
 	s = TextDatumGetCString(((const Const *) unit)->constvalue);
 	if (pg_strcasecmp(s, "month") == 0)
 		*out = SCOPE_GRAIN_MONTH;
+	else if (pg_strcasecmp(s, "quarter") == 0)
+		*out = SCOPE_GRAIN_QUARTER;
 	else if (pg_strcasecmp(s, "year") == 0)
 		*out = SCOPE_GRAIN_YEAR;
 	else if (pg_strcasecmp(s, "day") == 0)
@@ -102,10 +104,21 @@ ts_unit_bounds(Timestamp ts, ScopeTimeGrain grain, Timestamp *floor_out, Timesta
 		tm.tm_sec = 0;
 		if (grain == SCOPE_GRAIN_YEAR)
 			tm.tm_mon = 1;
+		else if (grain == SCOPE_GRAIN_QUARTER)
+			tm.tm_mon = ((tm.tm_mon - 1) / 3) * 3 + 1;
 		if (tm2timestamp(&tm, 0, NULL, floor_out) != 0)
 			return false;
 		if (grain == SCOPE_GRAIN_YEAR)
 			tm.tm_year++;
+		else if (grain == SCOPE_GRAIN_QUARTER)
+		{
+			tm.tm_mon += 3;
+			if (tm.tm_mon > 12)
+			{
+				tm.tm_mon = 1;
+				tm.tm_year++;
+			}
+		}
 		else if (++tm.tm_mon > 12)
 		{
 			tm.tm_mon = 1;
@@ -361,7 +374,6 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	zone = nargs == 3 ? lthird(fe->args) : NULL;
 	if (nargs == 3 && (!IsA(zone, Const) || zone->constisnull || pg_strcasecmp(TextDatumGetCString(zone->constvalue), "UTC") != 0))
 		return false;
-	p->spec.month_utc = nargs == 3 && IsA(arg, Var) && outer_type == InvalidOid;
 	if (IsA(arg, FuncExpr) && list_length(((const FuncExpr *) arg)->args) == 1 &&
 		(((const FuncExpr *) arg)->funcid == F_TIMESTAMP_DATE || ((const FuncExpr *) arg)->funcid == F_TIMESTAMPTZ_DATE))
 	{
@@ -372,8 +384,9 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 		return false;
 	p->month_expr = (Expr *) g;
 	p->spec.by_month = true;
-	p->spec.month_type = outer_type != InvalidOid ? outer_type : fe->funcresulttype;
-	p->spec.month_zoned = (fe->funcresulttype == TIMESTAMPTZOID) || cast_tz;
 	p->spec.time_type = ((const Var *) arg)->vartype;
+	p->spec.month_type = outer_type != InvalidOid ? outer_type : fe->funcresulttype;
+	p->spec.month_utc = nargs == 3 && outer_type == InvalidOid;
+	p->spec.month_zoned = (p->spec.time_type == DATEOID) ? (nargs == 3 && outer_type == DATEOID) : ((fe->funcresulttype == TIMESTAMPTZOID) || cast_tz);
 	return true;
 }

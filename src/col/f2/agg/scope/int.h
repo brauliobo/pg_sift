@@ -30,10 +30,16 @@ typedef struct SiftScopeMonthWindow
 	int32		last;
 } SiftScopeMonthWindow;
 
+/* Quarter bucket helpers (rolled up from 3 monthly slices) */
+extern int32 sift_scope_quarter_of(int32 month_id);
+extern int64 sift_scope_quarter_start(int32 quarter_id);
+extern int64 sift_scope_quarter_end(int32 quarter_id);
 /* The value of the time bucket a row of the summary is in: its start as a date or a timestamp, an infinity for the bucket of the infinite rows */
-extern Datum sift_f2_scope_bucket_datum(Oid type, ScopeTimeGrain grain, int32 bucket);
+extern Datum sift_f2_scope_bucket_datum(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket);
 /* A bucket of a date leaf that starts at 294277-01-01 or later holds dates that are no timestamp: date_trunc raises on them, and so the bucket has no label */
 extern bool sift_f2_scope_bucket_ok(Oid time_type, ScopeTimeGrain grain, int32 bucket);
+/* True when date::timestamptz stays in the same UTC bucket as the stored DATE across the entire bucket in session_timezone */
+extern bool sift_f2_scope_date_utc_bucket_safe(ScopeTimeGrain grain, int32 bucket);
 
 extern bool sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
 									   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w);

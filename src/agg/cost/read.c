@@ -109,7 +109,7 @@ sift_agg_probe_run_cost(const Path *inner)
 	return cached_index_cost(probe, Min(inner->rows, probe->rows), 1) + (probe != inner ? SIFT_SUBSELECT_RUN_OPS * cpu_operator_cost : 0);
 }
 
-/* the path whose rows child passes on, projected, sorted or gathered from workers; NULL for any other */
+/* the path whose rows child passes on, projected, sorted, gathered, scanned from a subquery, or deduplicated; NULL for any other */
 static const Path *
 passed_on(const Path *child)
 {
@@ -121,6 +121,12 @@ passed_on(const Path *child)
 		return ((const GatherPath *) child)->subpath;
 	if (IsA(child, GatherMergePath))
 		return ((const GatherMergePath *) child)->subpath;
+	if (IsA(child, SubqueryScanPath))
+		return ((const SubqueryScanPath *) child)->subpath;
+	if (IsA(child, AggPath))
+		return ((const AggPath *) child)->subpath;
+	if (IsA(child, UniquePath))
+		return ((const UniquePath *) child)->subpath;
 	return NULL;
 }
 
@@ -148,9 +154,9 @@ in_list_keys(const IndexPath *ip)
 	return keys;
 }
 
-/* the price of a dimension read with child (sift_agg_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_agg_read_cost) */
+/* the price of a dimension read with child (sift_agg_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_agg_read_cost); fact_relid > 0: fallback join of a scope scan, where fact_relid and hash/merge joins of the fact table are not discounted as cached dimensions */
 static Cost
-dim_price(const Path *child, bool keyed)
+dim_price(const Path *child, bool keyed, Index fact_relid)
 {
 	const RelOptInfo *rel = child->parent;
 	const Path *sub = passed_on(child);
@@ -158,8 +164,15 @@ dim_price(const Path *child, bool keyed)
 	Cost		spc_seq;
 
 	if (sub != NULL)
-		return dim_price(sub, keyed) + child->total_cost - sub->total_cost;
-	if (IsA(child, NestPath) || IsA(child, MergePath) || IsA(child, HashPath))
+	{
+		const Cost	sc = dim_price(sub, keyed, fact_relid);
+		Cost		disc = Max(sub->total_cost - sc, 0.0);
+
+		if (child->total_cost < sub->total_cost && sub->total_cost > 0)
+			disc *= child->total_cost / sub->total_cost;
+		return Max(child->total_cost - disc, 0.0);
+	}
+	if (IsA(child, NestPath) || (fact_relid == 0 && (IsA(child, MergePath) || IsA(child, HashPath))))
 	{
 		const JoinPath *jp = (const JoinPath *) child;
 		const Path *outer = jp->outerjoinpath,
@@ -167,9 +180,22 @@ dim_price(const Path *child, bool keyed)
 		const Cost	run = IsA(child, NestPath) ? sift_agg_probe_run_cost(inner) : -1;
 
 		if (run >= 0)
-			return dim_price(outer, keyed) + outer->rows * run + child->rows * cpu_tuple_cost;
-		return dim_price(outer, keyed) + dim_price(inner, keyed) + child->total_cost - outer->total_cost - inner->total_cost;
+			return dim_price(outer, keyed, fact_relid) + outer->rows * run + child->rows * cpu_tuple_cost;
+		if (fact_relid != 0)
+			return child->total_cost;
+		{
+			const Cost	oc = dim_price(outer, keyed, fact_relid),
+						ic = dim_price(inner, keyed, fact_relid),
+						sum = outer->total_cost + inner->total_cost;
+			Cost		disc = Max(outer->total_cost - oc, 0.0) + Max(inner->total_cost - ic, 0.0);
+
+			if (child->total_cost < sum && sum > 0)
+				disc *= child->total_cost / sum;
+			return Max(child->total_cost - disc, 0.0);
+		}
 	}
+	if (fact_relid != 0 && rel->relid == fact_relid)
+		return child->total_cost;
 	if (ip != NULL && in_list_keys(ip) > 1)
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
 	if (ip != NULL && whole_index_only(ip))
@@ -177,17 +203,23 @@ dim_price(const Path *child, bool keyed)
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
 	get_tablespace_page_costs(rel->reltablespace, NULL, &spc_seq);
-	return child->total_cost - (1.0 - sift_agg_cold_share(rel->pages)) * rel->pages * spc_seq;
+	return Max(child->total_cost - (1.0 - sift_agg_cold_share(rel->pages)) * rel->pages * spc_seq, 0.0);
 }
 
 Cost
 sift_agg_dim_cost(const Path *child)
 {
-	return dim_price(child, false);
+	return dim_price(child, false, 0);
 }
 
 Cost
 sift_agg_read_cost(const Path *child)
 {
-	return dim_price(child, true);
+	return dim_price(child, true, 0);
+}
+
+Cost
+sift_agg_scope_join_cost(const Path *child, Index fact_relid)
+{
+	return dim_price(child, true, fact_relid);
 }

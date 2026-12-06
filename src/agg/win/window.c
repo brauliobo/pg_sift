@@ -517,7 +517,8 @@ distinct_try(WinPlan *p, const List *keys, const List *rest, WinPartMode mode)
 	foreach_node(TargetEntry, te, p->scan_tlist)
 		if (((Var *) te->expr)->varattno <= 0)
 			return false;
-	return window_finish(p, sorted ? p->root->distinct_pathkeys : NIL, estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL));
+	return window_finish(p, sorted ? (p->root->sort_pathkeys != NIL ? p->root->sort_pathkeys : p->root->distinct_pathkeys) : NIL,
+						 estimate_num_groups(p->root, p->part, p->rel->rows, NULL, NULL));
 }
 
 static void

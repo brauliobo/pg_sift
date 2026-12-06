@@ -237,7 +237,7 @@ compile_walk(Node *n, ScopePlan *p)
 {
 	if (n == NULL)
 		return false;
-	if (IsA(n, GroupingFunc))
+	if (IsA(n, GroupingFunc) || IsA(n, WindowFunc))
 		return true;
 	if (IsA(n, Aggref))
 		return !compile_agg(p, (Aggref *) n);
@@ -429,7 +429,7 @@ shape_ok(PlannerInfo *root)
 {
 	Query	   *parse = root->parse;
 
-	return sift_enable_agg && parse->hasAggs && !parse->hasRowSecurity && root->qual_security_level == 0 && !parse->hasDistinctOn && !parse->hasTargetSRFs && !parse->hasWindowFuncs &&
+	return sift_enable_agg && parse->hasAggs && !parse->hasRowSecurity && root->qual_security_level == 0 && !parse->hasDistinctOn && !parse->hasTargetSRFs &&
 		parse->groupingSets == NIL;
 }
 

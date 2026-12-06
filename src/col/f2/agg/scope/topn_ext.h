@@ -79,6 +79,9 @@ typedef void (*SiftScopeEmitBucket) (void *arg, const SiftScopeCubeAcc *cube, in
 extern bool sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
 									 SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
 									 SiftScopeEmitBucket emit, void *arg, bool *inexact);
+extern bool sift_f2_scope_read_quarters(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+										SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+										SiftScopeEmitBucket emit, void *arg, bool *inexact);
 extern bool sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
 									SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
 									SiftScopeEmitBucket emit, void *arg, bool *inexact);

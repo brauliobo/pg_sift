@@ -283,15 +283,15 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 	}
 }
 
-bool
-sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
-						 SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
-						 SiftScopeEmitBucket emit, void *arg, bool *inexact)
+static bool
+read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+				  SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, ScopeTimeGrain grain,
+				  SiftScopeEmitBucket emit, void *arg, bool *inexact)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
 	int32	   *months = NULL;
 	uint32		nm;
-	uint64		in_years = 0;
+	uint64		in_buckets = 0;
 	uint32		key_ord = root != NULL ? sift_scope_root_ordinal(&sc->meta, root) : UINT32_MAX;
 
 	if (w->empty)
@@ -301,32 +301,39 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 		return false;
 	for (uint32 i = 0; i < nm;)
 	{
-		const int32 yr = sift_scope_year_of(months[i]);
+		const int32 bk = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_of(months[i]) : sift_scope_quarter_of(months[i]);
 		uint32		j = i;
-		const int64 ystart = sift_scope_month_first((yr - 2000) * 12);
-		const int64 yend = sift_scope_year_end(yr);
-		const bool	yr_whole = !w->ranged || (w->lo <= ystart && (w->hi_max || sift_scope_ends_by(yend, w->hi)));
+		const int64 bstart = sift_scope_month_first(grain == SCOPE_GRAIN_YEAR ? (bk - 2000) * 12 : bk * 3);
+		const int64 bend = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_end(bk) : sift_scope_quarter_end(bk);
+		const bool	bk_whole = !w->ranged || (w->lo <= bstart && (w->hi_max || sift_scope_ends_by(bend, w->hi)));
 		SiftScopeCubeAcc acc;
 		bool		have = false;
 
-		while (j < nm && sift_scope_year_of(months[j]) == yr)
+		while (j < nm && (grain == SCOPE_GRAIN_YEAR ? sift_scope_year_of(months[j]) : sift_scope_quarter_of(months[j])) == bk)
 			j++;
-		if (w->ranged && ((w->has_lo && sift_scope_ends_by(yend, w->lo)) || (!w->hi_max && ystart >= w->hi)))
+		if (w->ranged && ((w->has_lo && sift_scope_ends_by(bend, w->lo)) || (!w->hi_max && bstart >= w->hi)))
 		{
 			i = j;
 			continue;
 		}
-		if (yr_whole && !sp->has_dim_usage && sc->nchanged == 0 && !p->any_dirty && !p->need_summary_excl &&
+		if (sp->time_type == DATEOID && sp->month_utc && !sift_f2_scope_date_utc_bucket_safe(grain, bk))
+		{
+			if (months != NULL)
+				pfree(months);
+			*inexact = true;
+			return false;
+		}
+		if (grain == SCOPE_GRAIN_YEAR && bk_whole && !sp->has_dim_usage && sc->nchanged == 0 && !p->any_dirty && !p->need_summary_excl &&
 			sc->meta.l2_year.len > 0 && key_ord != UINT32_MAX)
 		{
 			SiftScopeCubeAcc c;
 
-			if (sift_scope_key_year_cube(&sc->meta, key_ord, yr, &c))
+			if (sift_scope_key_year_cube(&sc->meta, key_ord, bk, &c))
 			{
 				acc = c;
 				have = true;
 			}
-			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, yr, &c))
+			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, bk, &c))
 			{
 				if (have)
 				{
@@ -340,7 +347,7 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 				}
 			}
 			if (sc->entity.added_cube != NULL &&
-				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((yr - 2000) * 12, (yr - 2000) * 12 + 11), &c))
+				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11), &c))
 			{
 				sift_scube_flatten_leaves(&c);
 				if (have)
@@ -404,8 +411,8 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 		}
 		if (have && acc.row_count > 0)
 		{
-			in_years += acc.row_count;
-			emit(arg, &acc, key, yr);
+			in_buckets += acc.row_count;
+			emit(arg, &acc, key, bk);
 		}
 		if (have)
 			sift_scube_free(&acc);
@@ -430,11 +437,27 @@ sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2
 			return false;
 		}
 		if (!has)
-			return in_years == 0;
-		in_years = (all.row_count == in_years);
+			return in_buckets == 0;
+		in_buckets = (all.row_count == in_buckets);
 		sift_scube_free(&all);
-		return in_years != 0;
+		return in_buckets != 0;
 	}
+}
+
+bool
+sift_f2_scope_read_years(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+						 SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+						 SiftScopeEmitBucket emit, void *arg, bool *inexact)
+{
+	return read_month_rollup(sc, sp, root, key, q, w, SCOPE_GRAIN_YEAR, emit, arg, inexact);
+}
+
+bool
+sift_f2_scope_read_quarters(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+							SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+							SiftScopeEmitBucket emit, void *arg, bool *inexact)
+{
+	return read_month_rollup(sc, sp, root, key, q, w, SCOPE_GRAIN_QUARTER, emit, arg, inexact);
 }
 
 /* c into acc: the first one taken, the next merged */
@@ -545,6 +568,13 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	d_hi = sift_scope_day_of(c_hi - 1);
 	if ((int64) d_hi - d_lo > SIFT_SCOPE_DAY_GROUP_MAX)
 		return false;
+	if (sp->time_type == DATEOID && sp->month_utc)
+		for (int32 d = d_lo; d <= d_hi; d++)
+			if (!sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_DAY, d))
+			{
+				*inexact = true;
+				return false;
+			}
 	key_ord = root != NULL ? sift_scope_root_ordinal(m, root) : UINT32_MAX;
 	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, inexact);
 	if (*inexact)

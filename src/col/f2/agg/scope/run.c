@@ -213,7 +213,7 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 		if (sp->col[i] >= 0 && sp->agg[sp->col[i]].fclause > 0 && c->row_count > 0 && !(c->leaf[sp->agg[sp->col[i]].arg.attno].zflags & SIFT_SLA_BINS))
 			st->inexact = true;
 		n[i] = label != NULL && label->constisnull;
-		v[i] = label != NULL ? label->constvalue : sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp->month_type, st->time_grain, month) :
+		v[i] = label != NULL ? label->constvalue : sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp, st->time_grain, month) :
 			sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : sift_f2_scope_agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 	}
 	push_row(st, v, n);
@@ -383,6 +383,8 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 
 	st->keys_read++;
 	if (st->time_grain == SCOPE_GRAIN_YEAR)
 		return sift_f2_scope_read_years(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
+	if (st->time_grain == SCOPE_GRAIN_QUARTER)
+		return sift_f2_scope_read_quarters(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
 	if (st->time_grain == SCOPE_GRAIN_DAY)
 		return sift_f2_scope_read_days(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
 	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, &st->inexact);
@@ -395,6 +397,13 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 
 		CHECK_FOR_INTERRUPTS();
 		if (w->ranged && (months[i] < w->first || months[i] > w->last))
 			continue;
+		if (st->spec->time_type == DATEOID && st->spec->month_utc && !sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_MONTH, months[i]))
+		{
+			pfree(months);
+			st->fallback = "the months of the summary are those of UTC, not of the session time zone";
+			st->inexact = true;
+			return false;
+		}
 		if (!window_month_cube(st, sc, root, key, q, w, months[i], &c))
 			continue;
 		in_months += c.row_count;
