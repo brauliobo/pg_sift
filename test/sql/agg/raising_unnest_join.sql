@@ -747,6 +747,88 @@ SELECT c.* FROM unnest(ARRAY['fe_ord', 'fe_ord1']) t, (VALUES
  ('quiet WHERE', 'SELECT f.id FROM %s f WHERE f.v > 1 ORDER BY f.id LIMIT 3')) v(name, q),
  check_plan(t || ': ordered granules, Top-N of a raising WHERE, ' || v.name, format(v.q, t)) c;
 
+-- sift.score and sift.max_score are computed by the BM25 scan of the one table of a query whose conditions all match it: not of a table sampled, nor beside a join, nor under an OR
+CREATE TABLE dims_tx (id int PRIMARY KEY, body text);
+INSERT INTO dims_tx SELECT g, CASE WHEN g % 2 = 0 THEN 'word ' ELSE 'other ' END || g FROM generate_series(1, 200) g;
+CREATE INDEX ON dims_tx USING sift (body);
+VACUUM (FREEZE, ANALYZE) dims_tx;
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('score of a sampled table, NOT IN', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_tx d TABLESAMPLE SYSTEM (100)
+   WHERE d.body @@> 'word' AND sift.score(d.ctid) >= 0)$q$),
+ ('score of a sampled table, IN', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id IN (SELECT id FROM dims_tx d TABLESAMPLE SYSTEM (100)
+   WHERE d.body @@> 'word' AND sift.score(d.ctid) >= 0 OFFSET 0)$q$),
+ ('max_score of a join, NOT IN', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT d.id FROM dims_tx d JOIN dims_e a ON a.id = d.id
+   WHERE d.body @@> 'word' AND CASE WHEN a.id > 0 THEN sift.max_score(d.ctid) >= 0 ELSE true END)$q$),
+ ('score under an OR of a FULL join, NOT IN', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT d.id FROM dims_tx d FULL JOIN dims_e a
+   ON a.id = d.id WHERE (d.body @@> 'word' OR a.id = 1) AND (sift.score(d.ctid) >= 0 OR a.id = 1))$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- PostgreSQL computes no call of a function that returns a record when it plans the query, whatever its volatility: the call raises where the plan runs it
+CREATE FUNCTION raising_record(x int) RETURNS record LANGUAGE plpgsql IMMUTABLE AS $f$BEGIN RAISE EXCEPTION 'raising_record'; END$f$;
+CREATE FUNCTION raising_out(x int, OUT a int, OUT b int) LANGUAGE plpgsql IMMUTABLE AS $f$BEGIN RAISE EXCEPTION 'raising_out'; END$f$;
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('immutable record, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_e d WHERE raising_record(1) IS NULL)'),
+ ('immutable OUT parameters, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_e d WHERE (raising_out(1)).a = 1)'),
+ ('immutable record, Top-N', $q$SELECT f.id FROM %s f WHERE CASE WHEN f.id = 90012 THEN raising_record(1) IS NULL ELSE true END ORDER BY f.id LIMIT 1$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Arrays, composites and records of a raising range compare by the comparison of its subtype, as the range does
+CREATE TYPE raising_box AS (r raising_range);
+CREATE TABLE dims_ua (id int PRIMARY KEY, r_arr raising_range[], far_arr raising_range[], mr_arr raising_multirange[], far_mr_arr raising_multirange[],
+  b raising_box, far_b raising_box, r raising_range, far raising_range);
+INSERT INTO dims_ua SELECT id, ARRAY[r], ARRAY[far], ARRAY[multirange(r)], ARRAY[multirange(far)], ROW(r)::raising_box, ROW(far)::raising_box, r, far FROM dims_ur;
+VACUUM (FREEZE, ANALYZE) dims_ua;
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('array of ranges, LEFT join', 'SELECT d.id, count(*) FROM %s f LEFT JOIN dims_ua d ON d.id = f.dim_id AND d.r_arr = d.far_arr WHERE f.id + f.v < 0 GROUP BY 1'),
+ ('array of ranges, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_ua d WHERE d.r_arr < d.far_arr)'),
+ ('array of multiranges, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_ua d WHERE d.mr_arr = d.far_mr_arr)'),
+ ('composite of a range, LEFT join', 'SELECT d.id, count(*) FROM %s f LEFT JOIN dims_ua d ON d.id = f.dim_id AND d.b = d.far_b WHERE f.id + f.v < 0 GROUP BY 1'),
+ ('composite of a range, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_ua d WHERE d.b < d.far_b)'),
+ ('array of records, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_ua d WHERE ARRAY[ROW(d.r)] = ARRAY[ROW(d.far)])'),
+ ('row comparison, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_ua d WHERE ROW(d.r, d.id) < ROW(d.far, d.id))')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- CTEs of nested WITH queries and of CTEs several scans read; an XMLTABLE in a dimension; a sub-select of an outer CTE planned as an init plan or a hashed NOT IN
+CREATE TABLE dims_bad (id int, d int);
+INSERT INTO dims_bad VALUES (1, 0);
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t,
+ check_plan(t || ': nested WITH of a safe CTE', format($q$WITH a AS MATERIALIZED (SELECT id, kind FROM dims_e) SELECT * FROM (WITH b AS MATERIALIZED (SELECT id, kind FROM a)
+   SELECT d.kind, count(*) FROM %s f LEFT JOIN (SELECT id, kind FROM b OFFSET 0) d ON d.id = f.dim_id GROUP BY 1) s ORDER BY 1$q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('XMLTABLE in a sub-select', $q$SELECT count(*) FROM %s f LEFT JOIN (SELECT x FROM XMLTABLE('/r/x' PASSING '<r><x>a</x></r>' COLUMNS x int PATH '.')
+   OFFSET 0) d ON d.x = f.dim_id WHERE f.id + f.v < 0$q$),
+ ('XMLTABLE in a UNION ALL', $q$SELECT count(*) FROM %s f LEFT JOIN (SELECT id AS x FROM dims_e UNION ALL SELECT x FROM XMLTABLE('/r/x'
+   PASSING '<r><x>a</x></r>' COLUMNS x int PATH '.')) d ON d.x = f.dim_id WHERE f.id + f.v < 0$q$),
+ ('XMLTABLE in a CTE', $q$WITH d AS MATERIALIZED (SELECT x FROM XMLTABLE('/r/x' PASSING '<r><x>a</x></r>' COLUMNS x int PATH '.'))
+   SELECT count(*) FROM %s f LEFT JOIN d ON d.x = f.dim_id WHERE f.id + f.v < 0$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+-- whether the scan of the fact table tests the sub-select of a raising outer CTE before its other condition depends on the format of the table: the answers agree
+SELECT c.label, c.same FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('NOT IN of a raising outer CTE', $q$WITH bad AS MATERIALIZED (SELECT id + 100 / d AS id FROM dims_bad)
+   SELECT count(*) FROM %s f WHERE f.v = 999 AND f.dim_id NOT IN (SELECT id FROM bad)$q$),
+ ('init plan of a raising outer CTE', $q$WITH bad AS MATERIALIZED (SELECT id + 100 / d AS id FROM dims_bad)
+   SELECT count(*) FROM %s f WHERE f.v = 999 AND f.dim_id < (SELECT max(id) FROM bad)$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+-- a diamond of 24 CTEs, each reading the one before twice, plans in time linear in their number
+SELECT format('WITH c0 AS MATERIALIZED (SELECT id, kind FROM dims_e), %s SELECT d.kind, count(*) FROM fe_late_c f JOIN c24 d ON d.id = f.dim_id GROUP BY 1',
+  string_agg(format('c%s AS MATERIALIZED (SELECT a.id, a.kind FROM c%s a JOIN c%s b USING (id))', g, g - 1, g - 1), ', ')) AS diamond FROM generate_series(1, 24) g \gset
+SET statement_timeout = '20s';
+SELECT * FROM check_plan('diamond of CTEs', :'diamond');
+RESET statement_timeout;
+
+-- A join of two or three dimensions whose equality may raise (merged into an equivalence class) or whose condition of no column may raise, the fact table of no row
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('raising equality of a joined dimension', $q$SELECT b.kind, count(*) FROM %s f LEFT JOIN (dims_e a JOIN dims_b b ON a.id = 100 / (b.id - 5)) ON a.id = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('raising equality of three joined dimensions', $q$SELECT b.kind, count(*) FROM %s f LEFT JOIN (dims_e a JOIN dims_b b ON a.id = b.id JOIN dims_e e
+   ON e.id = 100 / (b.id - 5)) ON a.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('raising equality of an anti join', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0
+   AND NOT EXISTS (SELECT 1 FROM dims_e a JOIN dims_b b ON a.id = 100 / (b.id - 5) WHERE a.id = f.dim_id)$q$),
+ ('raising constant condition of a joined dimension', $q$SELECT b.kind, count(*) FROM %s f LEFT JOIN (dims_e a JOIN dims_b b
+   ON a.id = b.id AND 100 / (length(current_setting('application_name')) - length(current_setting('application_name'))) > 0) ON a.id = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

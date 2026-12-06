@@ -435,6 +435,16 @@ scanned_exprs(RangeTblEntry *rte)
 	}
 }
 
+/* the conditions PostgreSQL tests within the dimension rels: those of their rows and joins, pseudo-constants too, which a join of the nullable side runs only for the rows it reads */
+static List *
+dim_clauses(const List *rinfos, Relids rels, List *clauses)
+{
+	foreach_node(RestrictInfo, ri, rinfos)
+		if (bms_is_subset(ri->clause_relids, rels) && (!ri->pseudoconstant || bms_is_subset(ri->required_relids, rels)))
+			clauses = lappend(clauses, ri->clause);
+	return clauses;
+}
+
 /*
  * what PostgreSQL computes for the rows of a relation of the dimension rels: its conditions and those of its joins to the others of rels, the document of a JSON_TABLE or XMLTABLE, and
  * the whole sub-select (as planned, or the UNION ALL of an append relation, whose branches are its children), VALUES lists, functions or CTE it scans
@@ -443,21 +453,36 @@ static bool
 rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels)
 {
 	RangeTblEntry *rte = root->simple_rte_array[rel->relid];
-	List	   *joined = NIL;
 
-	foreach_node(RestrictInfo, ri, rel->joininfo)
-		if (bms_is_subset(ri->clause_relids, rels))
-			joined = lappend(joined, ri);
-	return rte->rtekind == RTE_TABLEFUNC || agg_planned_rinfos_may_raise(root, rel->baserestrictinfo) || agg_planned_rinfos_may_raise(root, joined) ||
+	return rte->rtekind == RTE_TABLEFUNC || agg_planned_clauses_may_raise(root, dim_clauses(rel->joininfo, rels, dim_clauses(rel->baserestrictinfo, rels, NIL))) ||
 		agg_planned_expr_may_raise(root, scanned_exprs(rte)) ||
 		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_query_may_raise(rel->subroot) :
 										  agg_planned_expr_may_raise(root, (Node *) rte->subquery)));
 }
 
+/*
+ * the members within rels of the equivalence classes conditions were merged into (not those of an order or a grouping alone), which PostgreSQL computes for the rows of rels, and
+ * the conditions merged
+ */
+static bool
+eclasses_raise(PlannerInfo *root, Relids rels)
+{
+	List	   *clauses = NIL;
+
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		foreach_node(EquivalenceMember, em, ec->ec_sources != NIL ? sift_ec_parent_members(ec) : NIL)
+			if (!bms_is_empty(em->em_relids) && bms_is_subset(em->em_relids, rels))
+				clauses = lappend(clauses, em->em_expr);
+		clauses = dim_clauses(ec->ec_sources, rels, clauses);
+	}
+	return agg_planned_clauses_may_raise(root, clauses);
+}
+
 bool
 sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 {
-	bool		raises = false;
+	bool		raises = eclasses_raise(root, rels);
 	int			r = -1;
 
 	while ((r = bms_next_member(rels, r)) >= 0)

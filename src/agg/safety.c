@@ -285,6 +285,7 @@ typedef struct RaiseWalk
 	Node	   *quals;			/* the conditions of the rows of the expression of agg_query_expr_may_raise, outside its sub-selects and functions */
 	PlannerGlobal *glob;		/* agg_planned_rinfos_may_raise: a sub-plan raises through the sub-select it was planned from; NULL: any sub-plan raises */
 	PlannerInfo *planned;		/* the planner of the first of queries, whose parents own the CTEs of the levels above it (cte_raises) */
+	List	   *quiet_ctes;		/* the queries of the CTEs the walk found raise for no row: a CTE several scans read is walked once */
 } RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
@@ -549,14 +550,14 @@ constant_pattern_match(const RaiseCall *c, const char *name)
 	return rc == 0;
 }
 
-/* PostgreSQL computes an immutable call of constants when it plans the query (evaluate_function): it raises there for every plan alike */
+/* PostgreSQL computes an immutable call of constants when it plans the query (evaluate_function), but one that returns a set or a record: it raises there for every plan alike */
 static bool
 planned_constant(const RaiseCall *c)
 {
 	foreach_ptr(Node, a, c->args)
 		if (!IsA(a, Const))
 			return false;
-	return func_volatile(c->fid) == PROVOLATILE_IMMUTABLE && !get_func_retset(c->fid);
+	return func_volatile(c->fid) == PROVOLATILE_IMMUTABLE && !get_func_retset(c->fid) && get_func_rettype(c->fid) != RECORDOID;
 }
 
 /*
@@ -611,6 +612,21 @@ node_call_raises(Node *n, RaiseWalk *w)
 		c = (RaiseCall) {sa->opfuncid, sa->args, BOOLOID, InvalidOid, sa->inputcollid, false};
 	}
 	return OidIsValid(c.fid) && raising_call(&c, w);
+}
+
+/* a row comparison calls the operator of each pair of columns up to the first that differs */
+static bool
+row_compare_raises(const RowCompareExpr *rc, RaiseWalk *w)
+{
+	ListCell   *o,
+			   *l,
+			   *r,
+			   *ic;
+	bool		raises = false;
+
+	forfour(o, rc->opnos, l, rc->largs, r, rc->rargs, ic, rc->inputcollids)
+		raises = raises || raising_call(&(RaiseCall) {get_opcode(lfirst_oid(o)), list_make2(lfirst(l), lfirst(r)), BOOLOID, InvalidOid, lfirst_oid(ic), true}, w);
+	return raises;
 }
 
 /* the one table whose columns n reads, at a level of the walk; 0 for a node that reads another level or table, or a node other than an expression of columns */
@@ -724,12 +740,15 @@ raising_walker(Node *n, RaiseWalk *w)
 	if (n == NULL)
 		return false;
 	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w);
+		return ((RangeTblEntry *) n)->rtekind == RTE_TABLEFUNC || (((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w));
+	if (IsA(n, TableFunc))
+		return true;
 	if (IsA(n, Query))
 	{
 		Query	   *q = (Query *) n;
 		bool		r;
 
+		check_stack_depth();
 		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || limit_raises(q->limitCount) || limit_raises(q->limitOffset) ||
 			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q))
 			return true;
@@ -747,6 +766,8 @@ raising_walker(Node *n, RaiseWalk *w)
 	if ((IsA(n, Aggref) && aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
 		return true;
 	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
+		return true;
+	if (IsA(n, RowCompareExpr) && row_compare_raises((RowCompareExpr *) n, w))
 		return true;
 	return node_call_raises(n, w) ? !indexed_expr(n, w) : expression_tree_walker(n, raising_walker, w);
 }
@@ -785,8 +806,10 @@ static bool
 cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
 {
 	int			level = list_length(w->queries) - 1 - (int) rte->ctelevelsup;
-	PlannerInfo *root = w->planned;
+	PlannerInfo *planned = w->planned;
+	PlannerInfo *root = planned;
 	List	   *queries = w->queries;
+	Node	   *cte;
 	bool		raises;
 
 	if (rte->self_reference)
@@ -795,10 +818,17 @@ cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
 		root = root->parent_root;
 	if (level < 0 && root == NULL)
 		return false;
+	cte = cte_query(level >= 0 ? list_nth(queries, level) : root->parse, rte->ctename);
+	if (list_member_ptr(w->quiet_ctes, cte))
+		return false;
 	w->queries = level >= 0 ? list_copy_head(queries, level + 1) : list_make1(root->parse);
-	raises = raising_walker(cte_query(llast(w->queries), rte->ctename), w);
+	w->planned = level >= 0 ? w->planned : root;
+	raises = raising_walker(cte, w);
 	list_free(w->queries);
 	w->queries = queries;
+	w->planned = planned;
+	if (!raises)
+		w->quiet_ctes = lappend(w->quiet_ctes, cte);
 	return raises;
 }
 
@@ -885,27 +915,38 @@ agg_rinfos_may_raise(const List *rinfos)
 }
 
 bool
-agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
+agg_planned_clauses_may_raise(PlannerInfo *root, List *clauses)
 {
 	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root};
-	bool		raises = false;
+
+	return raising_walker((Node *) clauses, &w);
+}
+
+bool
+agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
+{
+	List	   *clauses = NIL;
 
 	foreach_node(RestrictInfo, ri, rinfos)
-		raises |= !ri->pseudoconstant && raising_walker((Node *) ri->clause, &w);
-	return raises;
+		if (!ri->pseudoconstant)
+			clauses = lappend(clauses, ri->clause);
+	return agg_planned_clauses_may_raise(root, clauses);
 }
 
 static bool
 subplan_runs_at_start(PlannerInfo *root, SubPlan *sp)
 {
 	PlannerGlobal *glob = root->glob;
+	PlannerInfo *sub;
 	Query	   *q;
 	OuterRef	oref = {root, 0, 0};
-	RaiseWalk	w = {.root = root};
+	RaiseWalk	w = {.root = root,.glob = glob};
 
 	if (sp->plan_id < 1 || sp->plan_id > list_length(glob->subroots))
 		return false;
-	q = ((PlannerInfo *) list_nth(glob->subroots, sp->plan_id - 1))->parse;
+	sub = list_nth(glob->subroots, sp->plan_id - 1);
+	q = sub->parse;
+	w.planned = sub;
 	return q->rowMarks == NIL && !contain_volatile_functions((Node *) q) && !raising_walker((Node *) q, &w) &&
 		!query_tree_walker(q, outer_ref_walker, &oref, QTW_EXAMINE_RTES_BEFORE);
 }
