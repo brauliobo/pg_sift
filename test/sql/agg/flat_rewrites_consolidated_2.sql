@@ -299,7 +299,9 @@ SELECT * FROM check_query('right join', $q$
  RIGHT JOIN sources z ON z.id = e.foreign_id + 10
  GROUP BY 1, 2
 $q$);
--- a sub-select that reads the columns of an earlier one
+-- a sub-select that reads the columns of an earlier one, priced as the scan always (agg_force): its plan reads labels in a loop whose disabled scans PostgreSQL 17
+-- prices once a row, which drowns the price of either plan in disable_cost
+SET sift.agg_force = on;
 SELECT * FROM check_query('chained', $q$
  WITH parsed AS (
    SELECT e.id, e.day, s.category, s2.k2
@@ -311,6 +313,7 @@ SELECT * FROM check_query('chained', $q$
  FROM (SELECT DISTINCT day FROM entries) d LEFT JOIN parsed p ON p.day = d.day
  GROUP BY 1, 2, 3
 $q$);
+RESET sift.agg_force;
 -- A sub-select with a LIMIT is not pulled up: it stays a correlated child, with the same results.
 SELECT * FROM check_query('limit', $q$
  WITH parsed AS (

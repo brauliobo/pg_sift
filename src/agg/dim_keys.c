@@ -7,6 +7,7 @@
 #include "access/stratnum.h"
 #include "access/table.h"
 #include "catalog/pg_am_d.h"
+#include "catalog/pg_class.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
@@ -265,10 +266,27 @@ sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key,
 	return best;
 }
 
+/*
+ * a read of the whole table when it costs less than best: add_path drops it for an index path of a cost the same within its fuzz and an order the node does not use,
+ * which PostgreSQL 17 does whenever both scans are disabled (each pays disable_cost)
+ */
+static Path *
+whole_read(PlannerInfo *root, RelOptInfo *dim, Path *best)
+{
+	const RangeTblEntry *rte = planner_rt_fetch(dim->relid, root);
+	Path	   *seq;
+
+	if (dim->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_RELATION || rte->inh || rte->tablesample != NULL || dim->lateral_relids != NULL ||
+		(rte->relkind != RELKIND_RELATION && rte->relkind != RELKIND_MATVIEW))
+		return best;
+	seq = create_seqscan_path(root, dim, NULL, 0);
+	return compare_path_costs(seq, best, TOTAL_COST) < 0 ? seq : best;
+}
+
 Path *
 sift_agg_dim_path(PlannerInfo *root, const RelOptInfo *fact, RelOptInfo *dim, SiftAggJoinMode mode, int nkeys, const AttrNumber *probe_attno, const Var *const *key)
 {
-	Path	   *best = cheapest_serial(dim, dim->cheapest_total_path);
+	Path	   *best = whole_read(root, dim, cheapest_serial(dim, dim->cheapest_total_path));
 	List	   *conds = NIL;
 
 	if (dim->reloptkind != RELOPT_BASEREL || dim->indexlist == NIL || planner_rt_fetch(dim->relid, root)->rtekind != RTE_RELATION ||

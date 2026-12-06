@@ -85,6 +85,8 @@ agg/hybrid/semi_plan.c
 agg/hybrid/state.h
 agg/hybrid/store.c
 agg/inset/
+agg/int_bounds.c
+agg/int_bounds.h
 agg/join/
 agg/jsonb_order.c
 agg/jsonpath.c
