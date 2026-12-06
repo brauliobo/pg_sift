@@ -139,8 +139,41 @@ CREATE AGGREGATE boom_agg(int) (sfunc = boom_step, stype = int, initcond = '0');
 SELECT * FROM check_query('sub-select of a negative LIMIT', $q$ SELECT sum(f.id * (SELECT count(*)::numeric FROM dims LIMIT -1)) FROM facts f WHERE f.id < 0 $q$);
 SELECT * FROM check_query('sub-select of a negative OFFSET', $q$ SELECT sum((SELECT count(*)::numeric FROM dims OFFSET -1) * f.id) FROM facts f WHERE f.id < 0 $q$);
 SELECT * FROM check_query('sub-select of a user aggregate', $q$ SELECT sum(f.id * (SELECT boom_agg(id)::numeric FROM dims)) FROM facts f WHERE f.id < 0 $q$);
+-- builtin aggregates that raise: a float or an unbounded numeric sum past the largest value, min and max of records and arrays whose fields have no comparison. The
+-- shared copy of a CTE read twice computes all its columns, where its inline plan drops a column no reader reads; a numeric of a bounded precision cannot overflow
+CREATE TYPE pt_row AS (p point);
+CREATE TABLE nums (k int, v numeric, b numeric(12, 2), w float8);
+INSERT INTO nums SELECT g % 200 + 1, g, g, g FROM generate_series(1, 20000) g;
+INSERT INTO nums VALUES (500, '9e131071', 1, 1.7e308), (500, '9e131071', 1, 1.7e308);
+CREATE INDEX nums_col ON nums USING sift_col (k, v, b, w);
+VACUUM (FREEZE, ANALYZE) nums;
+SELECT * FROM check_query('unread CTE column of an overflowing float sum', $q$ WITH s AS (SELECT k, count(*) c, sum(w) a FROM nums GROUP BY 1)
+ SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of an overflowing numeric sum', $q$ WITH s AS (SELECT k, count(*) c, sum(v) a FROM nums GROUP BY 1)
+ SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of an overflowing numeric average', $q$ WITH s AS (SELECT k, count(*) c, avg(v) a FROM nums GROUP BY 1)
+ SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of max of a record', $q$ WITH s AS (SELECT k, count(*) c, max(CASE WHEN k = 500 THEN ROW(point(k, 0))::pt_row END) a
+ FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of min of an array of records', $q$ WITH s AS (SELECT k, count(*) c,
+ min(CASE WHEN k = 500 THEN ARRAY[ROW(point(k, 0))::pt_row] END) a FROM nums GROUP BY 1) SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+SELECT * FROM check_query('unread CTE column of a bounded numeric sum', $q$ WITH s AS (SELECT k, count(*) c, sum(b) a FROM nums GROUP BY 1)
+ SELECT (SELECT sum(c) FROM s), (SELECT max(c) FROM s WHERE k = 5) $q$);
+-- a frame offset of a window raises when it is negative, NULL or NaN; a step of 0 raises in generate_series
+SELECT * FROM check_query('window of a negative ROWS offset', $q$ SELECT sum(f.id * (SELECT max(c)::numeric FROM (SELECT count(*) OVER (ORDER BY id ROWS BETWEEN -1 PRECEDING AND CURRENT ROW) c
+ FROM dims) w)) FROM facts f WHERE f.id < 0 $q$);
+SELECT * FROM check_query('window of a NULL ROWS offset', $q$ SELECT sum(f.id * (SELECT max(c)::numeric FROM (SELECT count(*) OVER (ORDER BY id ROWS BETWEEN NULL PRECEDING AND CURRENT ROW) c
+ FROM dims) w)) FROM facts f WHERE f.id < 0 $q$);
+SELECT * FROM check_query('window of a NaN RANGE offset', $q$ SELECT sum(f.id * (SELECT max(c)::numeric FROM (SELECT count(*) OVER (ORDER BY score RANGE BETWEEN 'NaN'::float8 PRECEDING
+ AND CURRENT ROW) c FROM dims) w)) FROM facts f WHERE f.id < 0 $q$);
+SELECT * FROM check_query('window of a ROWS offset of 1', $q$ SELECT sum(f.id * (SELECT max(c)::numeric FROM (SELECT count(*) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) c
+ FROM dims) w)) FROM facts f WHERE f.id < 0 $q$);
+SELECT * FROM check_query('generate_series of a step of 0', $q$ SELECT sum(f.id * (SELECT count(*)::numeric FROM generate_series(1, 30, 0))) FROM facts f WHERE f.id < 0 $q$);
+SELECT * FROM check_query('generate_series of a step of 2', $q$ SELECT sum(f.id * (SELECT count(*)::numeric FROM generate_series(1, 30, 2))) FROM facts f WHERE f.id < 0 $q$);
 -- a pattern that compiles may still fail to match, an array of patterns is no pattern
-SELECT * FROM check_query('nested bounded repetition', $q$ SELECT c.category, count(*) FROM facts f
+-- (the error is the regular expression's: too complex, or a request of memory past the limit, as the build of PostgreSQL runs it)
+SELECT label, scan, same, regexp_replace(outcome, '^(XX000 invalid memory alloc request size|2201B invalid regular expression).*', 'regular expression error') AS outcome
+FROM check_query('nested bounded repetition', $q$ SELECT c.category, count(*) FROM facts f
  JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN (f.metrics ->> 'main') ~ '^(a{1,250}){1,250}b$' THEN 'n' ELSE 'x' END) c ON true
  WHERE c.category <> 'none' AND f.id < 2000 GROUP BY 1 $q$);
 SELECT * FROM check_query('array of patterns', $q$ SELECT c.category, count(*) FROM facts f
@@ -153,6 +186,21 @@ SELECT * FROM check_query('lateral UNION ON a LEFT JOINed function', $q$ SELECT 
  JOIN LATERAL (SELECT 1 AS v UNION SELECT 100 / (f.id - 2)) u ON s.k IS NOT NULL WHERE f.id < 10 GROUP BY 1 $q$);
 SELECT * FROM check_query('lateral ON a LEFT JOINed function', $q$ SELECT u.v, count(*) FROM facts f LEFT JOIN LATERAL jsonb_array_elements(f.items) s(k) ON true
  JOIN LATERAL (SELECT 100 / (f.id - 2) AS v) u ON s.k IS NOT NULL WHERE f.id < 10 GROUP BY 1 $q$);
+
+-- a CTE of aggregates read twice: a reader whose condition reads an aggregate keeps every group the body folds (HAVING), one whose condition reads a key folds only its groups
+CREATE TABLE fl (k int, v float8);
+INSERT INTO fl SELECT g % 20, g FROM generate_series(1, 2000) g;
+INSERT INTO fl VALUES (3, 1.7e308), (3, 1.7e308);
+CREATE INDEX fl_col ON fl USING sift_col (k, v);
+VACUUM (FREEZE, ANALYZE) fl;
+SELECT * FROM check_query('CTE of an overflowing sum read by its aggregate', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT max(a) FROM s), (SELECT count(*) FROM s WHERE a > 100) $q$);
+SELECT * FROM check_query('CTE of an overflowing sum read by its key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT max(a) FROM s WHERE k = 5), (SELECT count(*) FROM s WHERE k = 5) $q$);
+DELETE FROM fl WHERE v > 1e300;
+VACUUM (FREEZE, ANALYZE) fl;
+SELECT * FROM check_query('CTE of a sum read by its aggregate', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT (SELECT max(a) FROM s), (SELECT count(*) FROM s WHERE a > 100) $q$);
 
 SET client_min_messages = warning;
 DROP SCHEMA rsafe CASCADE;

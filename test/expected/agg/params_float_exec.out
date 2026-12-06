@@ -192,12 +192,12 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT d.label, count(*) FROM fp f JOIN fd d ON d.k = f.n WHERE d.region = 1 AND f.f > (SELECT avg(f) FROM fp WHERE f < ''Infinity'') GROUP BY d.label',
 	'SELECT g, count(*) FROM fp WHERE f > (SELECT f FROM fp WHERE id = 0) GROUP BY g'
 ]) q;
-                                                                              same                                                                              
-----------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                             same                                                                              
+---------------------------------------------------------------------------------------------------------------------------------------------------------------
  same node SELECT g, count(*) FROM fp WHERE f > (SELECT avg(f) FROM fp WHERE f < 'Infinity') GROUP BY g
  same node SELECT g, count(*) FROM fp WHERE n > (SELECT max(n) / 2 FROM fp) GROUP BY g ORDER BY 2 DESC, 1 LIMIT 3
  same node SELECT d.label, count(*) FROM fp f JOIN fd d ON d.k = f.n WHERE d.region = 1 AND f.v > (SELECT max(v) / 2 FROM fp) GROUP BY d.label
- same node SELECT d.label, count(*) FROM fp f JOIN fd d ON d.k = f.n WHERE d.region = 1 AND f.f > (SELECT avg(f) FROM fp WHERE f < 'Infinity') GROUP BY d.label
+ same sip SELECT d.label, count(*) FROM fp f JOIN fd d ON d.k = f.n WHERE d.region = 1 AND f.f > (SELECT avg(f) FROM fp WHERE f < 'Infinity') GROUP BY d.label
  same node SELECT g, count(*) FROM fp WHERE f > (SELECT f FROM fp WHERE id = 0) GROUP BY g
 (5 rows)
 

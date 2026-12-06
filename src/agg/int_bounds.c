@@ -1,7 +1,7 @@
 /*
  * agg/int_bounds.c - the range of the values an integer expression takes, from its constants (agg/int_bounds.h): a constant, generate_series of constant
- * bounds, a remainder by a constant, a widening cast, and sums, differences and products of those. An operation whose result range stays in its type
- * does not overflow.
+ * bounds, a remainder by a constant, a widening cast, and sums, differences and products of those; any other expression of an integer type takes all the
+ * values of its type (x + 0, x * 1), and x - x of no volatile x is 0. An operation whose result range stays in its type does not overflow.
  */
 #include "postgres.h"
 
@@ -10,6 +10,7 @@
 #include "common/int.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
+#include "optimizer/optimizer.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
@@ -60,6 +61,11 @@ op_range(const char *op, List *args, Range *r)
 		return false;
 	if (strcmp(op, "pl") == 0)
 		return !pg_add_s64_overflow(a.lo, b.lo, &r->lo) && !pg_add_s64_overflow(a.hi, b.hi, &r->hi);
+	if (strcmp(op, "mi") == 0 && equal(linitial(args), lsecond(args)) && !contain_volatile_functions(linitial(args)))
+	{
+		*r = (Range) {0, 0};
+		return true;
+	}
 	if (strcmp(op, "mi") == 0)
 		return !pg_sub_s64_overflow(a.lo, b.hi, &r->lo) && !pg_sub_s64_overflow(a.hi, b.lo, &r->hi);
 	if (strcmp(op, "mul") != 0)
@@ -100,6 +106,19 @@ call_range(Oid fid, List *args, Range *r)
 	return ok;
 }
 
+/* the values of an integer type: those of any expression of it whose range nothing narrows */
+static bool
+type_range(Oid type, Range *r)
+{
+	if (type == INT2OID)
+		*r = (Range) {PG_INT16_MIN, PG_INT16_MAX};
+	else if (type == INT4OID)
+		*r = (Range) {PG_INT32_MIN, PG_INT32_MAX};
+	else if (type == INT8OID)
+		*r = (Range) {PG_INT64_MIN, PG_INT64_MAX};
+	return type == INT2OID || type == INT4OID || type == INT8OID;
+}
+
 static bool
 range_of(Node *n, Range *r)
 {
@@ -113,11 +132,10 @@ range_of(Node *n, Range *r)
 		*r = (Range) {v, v};
 		return true;
 	}
-	if (IsA(n, FuncExpr))
-		return call_range(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args, r);
-	if (IsA(n, OpExpr))
-		return call_range(get_opcode(((OpExpr *) n)->opno), ((OpExpr *) n)->args, r);
-	return false;
+	if ((IsA(n, FuncExpr) && call_range(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args, r)) ||
+		(IsA(n, OpExpr) && call_range(get_opcode(((OpExpr *) n)->opno), ((OpExpr *) n)->args, r)))
+		return true;
+	return type_range(exprType(n), r);
 }
 
 bool
@@ -137,4 +155,28 @@ agg_int_op_overflows(const char *name, List *args)
 	for (int i = 0; w != 0 && i < lengthof(ops); i++)
 		hit |= strcmp(op, ops[i]) == 0;
 	return hit && !(op_range(op, args, &r) && r.lo >= -max - 1 && r.hi <= max);
+}
+
+bool
+agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok)
+{
+	const Const *c;
+	int64		v;
+
+	if (n != NULL && IsA(n, FuncExpr) && ((FuncExpr *) n)->funcid == F_INT8_INT4)
+		n = linitial(((FuncExpr *) n)->args);
+	c = (const Const *) n;
+	if (c == NULL || !IsA(c, Const) || (c->consttype != INT4OID && c->consttype != INT8OID))
+		return false;
+	v = c->consttype == INT4OID ? DatumGetInt32(c->constvalue) : DatumGetInt64(c->constvalue);
+	return c->constisnull ? null_ok : v >= lo && v <= hi;
+}
+
+bool
+agg_series_raises(List *args)
+{
+	const Oid	t = exprType(linitial(args));
+	Node	   *step = list_length(args) == 3 ? lthird(args) : NULL;
+
+	return (t != INT4OID && t != INT8OID) || (step != NULL && !agg_int_const_in(step, 1, PG_INT64_MAX, false) && !agg_int_const_in(step, PG_INT64_MIN, -1, false));
 }
