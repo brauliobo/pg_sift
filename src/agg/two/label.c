@@ -80,6 +80,15 @@ add_label(StringInfo buf, const char *label)
 	appendStringInfo(buf, "%s%s", buf->len ? ", " : "", label);
 }
 
+static bool
+dim_var_in_plan(const TwoPlan *t, Index varno)
+{
+	for (int d = 0; d < t->ndims; d++)
+		if (bms_is_member(varno, t->dim[d].rels))
+			return true;
+	return false;
+}
+
 static List *
 keys_label(const TwoPlan *t)
 {
@@ -90,7 +99,7 @@ keys_label(const TwoPlan *t)
 		Node	   *c = arm_col(t, &t->arm[0], e);
 		const Var  *v = (const Var *) e;
 
-		if (IsA(e, Var) && t->spine.rel != NULL && v->varno == t->spine.rel->relid)
+		if (IsA(e, Var) && dim_var_in_plan(t, v->varno))
 		{
 			RangeTblEntry *rte = planner_rt_fetch(v->varno, t->root);
 

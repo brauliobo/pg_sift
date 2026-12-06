@@ -1,13 +1,12 @@
 /*
- * agg/two/spine.c - the input of the outer aggregate of a two-level aggregate (agg/two/two.h): the FROM item of the arms alone, or joined to a spine (a VALUES list, a series, a
- * small table) by an inner join or a LEFT JOIN that keeps the spine's rows, on equalities of an expression of the arms and one of the spine (=, IS NOT DISTINCT FROM). The node
- * hashes the spine's rows on their side of the equalities and adds each cell to the groups of every spine row it equals and the other conditions of the join hold for
- * (agg/two/hash.h); the conditions of the WHERE above a LEFT JOIN are tested on each joined row, the rows of the spine no cell matched included.
+ * agg/two/spine.c - the input of the outer aggregate of a two-level aggregate (agg/two/two.h): the FROM item of the arms alone, or joined to outer dimension relations by inner joins,
+ * arms-preserving LEFT JOINs, or a single preserved spine (a VALUES list, a series, a small table or a join of them) LEFT JOIN arms, on equalities (=, IS NOT DISTINCT FROM).
  */
-/* check-memory: allow-allocs the lists follow the equalities of one join */
+/* check-memory: allow-allocs the lists follow the outer dimensions and equalities of one statement */
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
@@ -19,6 +18,7 @@
 #include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/two/plan_int.h"
+#include "core/compat.h"
 
 int
 sift_two_side(const TwoPlan *t, Node *e)
@@ -27,13 +27,70 @@ sift_two_side(const TwoPlan *t, Node *e)
 
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
 	{
-		const int	s = v->varlevelsup != 0 || v->varattno <= 0 ? -2 : v->varno == t->srti ? 0 : t->spine.rel != NULL && v->varno == t->spine.rel->relid ? 1 : -2;
+		int			s = -2;
 
+		if (v->varlevelsup == 0 && v->varattno > 0)
+		{
+			if (v->varno == t->srti)
+				s = 0;
+			else
+				for (int d = 0; d < t->ndims; d++)
+					if (bms_is_member(v->varno, t->dim[d].rels))
+					{
+						s = d + 1;
+						break;
+					}
+		}
 		if (s == -2 || (side >= 0 && s != side))
 			return -1;
 		side = s;
 	}
 	return side < 0 ? 0 : side;
+}
+
+/* 0 if all Vars belong to arms or dims < dim_idx; 1 if all belong to dim[dim_idx]; -1 if mixed or unknown */
+static int
+step_side(const TwoPlan *t, int dim_idx, Node *e)
+{
+	int			side = -1;
+
+	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
+	{
+		int			s = -2;
+
+		if (v->varlevelsup == 0 && v->varattno > 0)
+		{
+			if (bms_is_member(v->varno, t->dim[dim_idx].rels))
+				s = 1;
+			else if (v->varno == t->srti)
+				s = 0;
+			else
+				for (int d = 0; d < dim_idx; d++)
+					if (bms_is_member(v->varno, t->dim[d].rels))
+					{
+						s = 0;
+						break;
+					}
+		}
+		if (s == -2 || (side >= 0 && s != side))
+			return -1;
+		side = s;
+	}
+	return side < 0 ? 0 : side;
+}
+
+static bool
+in_step_rels(const TwoPlan *t, int dim_idx, Node *e)
+{
+	if (sift_two_has_phv(e, NULL))
+		return false;
+	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
+		if (v->varlevelsup != 0 || v->varattno <= 0 ||
+			(v->varno != t->srti && sift_two_side(t, (Node *) v) - 1 > dim_idx) ||
+			sift_two_side(t, (Node *) v) < 0)
+			return false;
+	return !contain_agg_clause(e) && !contain_subplans(e) && !agg_node_has_exec_param(e) &&
+		!contain_volatile_functions(e) && !contain_window_function(e);
 }
 
 /* a sub-select the outer statement reads alone: the FROM item of arms */
@@ -43,16 +100,18 @@ arms_rel(PlannerInfo *root, RelOptInfo *rel)
 	return rel->reloptkind == RELOPT_BASEREL && planner_rt_fetch(rel->relid, root)->rtekind == RTE_SUBQUERY && rel->lateral_relids == NULL && !IS_DUMMY_REL(rel);
 }
 
-/* an equality of the join: `cell = spine` or `cell IS NOT DISTINCT FROM spine` (either way round) of an operator that hashes, no volatile function */
+/* an equality of the join at step dim_idx: `cell_or_earlier = dim` or `IS NOT DISTINCT FROM` of an operator that hashes, no volatile function */
 static bool
-spine_pair(TwoPlan *t, const RestrictInfo *ri)
+dim_pair(TwoPlan *t, int dim_idx, const RestrictInfo *ri)
 {
 	Node	   *c = (Node *) ri->clause;
 	bool		null_safe = is_notclause(c) && IsA(get_notclausearg((Expr *) c), DistinctExpr);
 	const OpExpr *op = null_safe ? (const OpExpr *) get_notclausearg((Expr *) c) : IsA(c, OpExpr) ? (const OpExpr *) c : NULL;
 	Node	   *l,
 			   *r;
-	int			ls;
+	int			ls,
+				rs;
+	TwoDim	   *d = &t->dim[dim_idx];
 
 	if (op == NULL || list_length(op->args) != 2 || !agg_node_alone(c) ||
 		!op_hashjoinable(op->opno, exprType(linitial(op->args))))
@@ -61,86 +120,269 @@ spine_pair(TwoPlan *t, const RestrictInfo *ri)
 	r = sift_two_phvs(lsecond(op->args), t);
 	if (sift_two_has_phv(l, NULL) || sift_two_has_phv(r, NULL))
 		return false;
-	ls = sift_two_side(t, l);
-	if (ls < 0 || ls == sift_two_side(t, r) || sift_two_side(t, r) < 0 || pull_var_clause(l, PVC_RECURSE_PLACEHOLDERS) == NIL || pull_var_clause(r, PVC_RECURSE_PLACEHOLDERS) == NIL)
+	ls = step_side(t, dim_idx, l);
+	rs = step_side(t, dim_idx, r);
+	if (ls < 0 || rs < 0 || ls == rs || pull_var_clause(l, PVC_RECURSE_PLACEHOLDERS) == NIL || pull_var_clause(r, PVC_RECURSE_PLACEHOLDERS) == NIL)
 		return false;
-	t->spine.cell_keys = lappend(t->spine.cell_keys, ls == 0 ? l : r);
-	t->spine.spine_keys = lappend(t->spine.spine_keys, ls == 0 ? r : l);
-	t->spine.ops = lappend_oid(t->spine.ops, ls == 0 ? op->opno : get_commutator(op->opno));
-	t->spine.colls = lappend_oid(t->spine.colls, op->inputcollid);
-	t->spine.null_safe = lappend_int(t->spine.null_safe, null_safe);
-	return OidIsValid(llast_oid(t->spine.ops));
+	d->cell_keys = lappend(d->cell_keys, ls == 0 ? l : r);
+	d->spine_keys = lappend(d->spine_keys, ls == 0 ? r : l);
+	d->ops = lappend_oid(d->ops, ls == 0 ? op->opno : get_commutator(op->opno));
+	d->colls = lappend_oid(d->colls, op->inputcollid);
+	d->null_safe = lappend_int(d->null_safe, null_safe);
+	return OidIsValid(llast_oid(d->ops));
 }
 
-/* a join path of the rel, under the projection of the scan/join target */
-static const JoinPath *
-join_path(const RelOptInfo *rel)
+typedef struct JoinStep
 {
-	foreach_ptr(Path, p, rel->pathlist)
-	{
-		const Path *q = p;
+	const JoinPath *jp;
+	RelOptInfo *dim;
+	TwoDimKind	kind;
+} JoinStep;
 
-		while (IsA(q, ProjectionPath))
-			q = ((const ProjectionPath *) q)->subpath;
-		if (IsA(q, NestPath) || IsA(q, MergePath) || IsA(q, HashPath))
-			return (const JoinPath *) q;
-	}
-	return NULL;
+static const Path *
+strip_proj(const Path *p)
+{
+	while (IsA(p, ProjectionPath))
+		p = ((const ProjectionPath *) p)->subpath;
+	return p;
 }
 
-/* spine JOIN arms, or spine LEFT JOIN arms (the spine on the preserved side of a left or of a right join) */
 static bool
-spine_join(TwoPlan *t, const JoinPath *jp)
+decompose_join(const TwoPlan *t, const Path *p, JoinStep *steps, int *nsteps, int depth)
 {
-	const bool	spine_outer = bms_equal(jp->outerjoinpath->parent->relids, t->spine.rel->relids);
+	const JoinPath *jp;
+	bool		in_outer,
+				in_inner;
+	const Path *arms_child,
+			   *dim_child;
+	TwoDimKind	kind;
 
-	t->spine.left = jp->jointype != JOIN_INNER;
-	if (!(jp->jointype == JOIN_INNER || (jp->jointype == JOIN_LEFT && spine_outer) || (jp->jointype == JOIN_RIGHT && !spine_outer)))
+	p = strip_proj(p);
+	if (p->parent == t->rel)
+		return true;
+	if (!(IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)) || *nsteps >= SIFT_STAR_MAX_DIMS)
 		return false;
+	jp = (const JoinPath *) p;
+	in_outer = bms_is_subset(t->rel->relids, jp->outerjoinpath->parent->relids);
+	in_inner = bms_is_subset(t->rel->relids, jp->innerjoinpath->parent->relids);
+	if (in_outer == in_inner)
+		return false;
+	arms_child = in_outer ? jp->outerjoinpath : jp->innerjoinpath;
+	dim_child = in_outer ? jp->innerjoinpath : jp->outerjoinpath;
+	if (jp->jointype == JOIN_INNER)
+		kind = TWO_DIM_INNER;
+	else if ((jp->jointype == JOIN_LEFT && in_outer) || (jp->jointype == JOIN_RIGHT && in_inner))
+		kind = TWO_DIM_LEFT;
+	else if (depth == 0 && strip_proj(arms_child)->parent == t->rel &&
+			 ((jp->jointype == JOIN_LEFT && in_inner) || (jp->jointype == JOIN_RIGHT && in_outer)))
+		kind = TWO_DIM_SPINE_LEFT;
+	else
+		return false;
+	if (!decompose_join(t, arms_child, steps, nsteps, depth + 1))
+		return false;
+	steps[(*nsteps)++] = (JoinStep) {.jp = jp,.dim = dim_child->parent,.kind = kind};
+	return true;
+}
+
+static bool
+dim_join(TwoPlan *t, int dim_idx, const JoinPath *jp)
+{
+	TwoDim	   *d = &t->dim[dim_idx];
+
 	foreach_node(RestrictInfo, ri, jp->joinrestrictinfo)
 	{
-		const bool	post = t->spine.left && ri->is_pushed_down;
+		const bool	post = d->kind != TWO_DIM_INNER && ri->is_pushed_down;
 		Node	   *e;
 
-		if (!post && spine_pair(t, ri))
+		if (!post && dim_pair(t, dim_idx, ri))
 			continue;
 		e = sift_two_phvs((Node *) ri->clause, t);
-		if (!sift_two_cell_expr(t, e))
+		if (!in_step_rels(t, dim_idx, e))
 			return false;
 		if (post)
-			t->spine.post_quals = lappend(t->spine.post_quals, e);
+			t->post_quals = lappend(t->post_quals, e);
 		else
-			t->spine.match_quals = lappend(t->spine.match_quals, e);
+			d->match_quals = lappend(d->match_quals, e);
 	}
-	return t->spine.cell_keys != NIL;
+	return d->cell_keys != NIL;
+}
+
+static bool
+try_join_path(TwoPlan *t, const Path *p)
+{
+	JoinStep	steps[SIFT_STAR_MAX_DIMS];
+	int			nsteps = 0;
+	double		total_bytes = 0;
+
+	if (!decompose_join(t, p, steps, &nsteps, 0) || nsteps == 0)
+		return false;
+	t->ndims = nsteps;
+	t->post_quals = NIL;
+	for (int d = 0; d < nsteps; d++)
+	{
+		TwoDim	   *dim = &t->dim[d];
+
+		memset(dim, 0, sizeof(*dim));
+		dim->rel = steps[d].dim;
+		dim->rels = sift_agg_plan_base_relids(t->root, dim->rel);
+		dim->path = dim->rel->cheapest_total_path;
+		dim->kind = steps[d].kind;
+		if (dim->path == NULL || dim->path->param_info != NULL || dim->rel->lateral_relids != NULL)
+			return false;
+		total_bytes += dim->path->rows * (dim->path->pathtarget->width + 64);
+		if (total_bytes > (double) sift_hash_budget() || !dim_join(t, d, steps[d].jp))
+			return false;
+	}
+	return true;
 }
 
 bool
 sift_two_from(TwoPlan *t)
 {
 	PlannerInfo *root = t->root;
-	const JoinPath *jp = NULL;
 	Relids		base;
 	int			i = -1;
 
 	if (t->input->reloptkind == RELOPT_BASEREL)
+	{
 		t->rel = arms_rel(root, t->input) ? t->input : NULL;
-	else if (t->input->reloptkind == RELOPT_JOINREL && (jp = join_path(t->input)) != NULL && bms_num_members(base = sift_agg_plan_base_relids(root, t->input)) == 2)
-		while ((i = bms_next_member(base, i)) >= 0)
-		{
-			RelOptInfo *rel = find_base_rel(root, i);
+		t->srti = t->rel != NULL ? t->rel->relid : 0;
+		return t->rel != NULL;
+	}
+	if (t->input->reloptkind != RELOPT_JOINREL)
+		return false;
+	base = sift_agg_plan_base_relids(root, t->input);
+	while ((i = bms_next_member(base, i)) >= 0)
+	{
+		RelOptInfo *rel = find_base_rel(root, i);
 
-			if (t->rel == NULL && arms_rel(root, rel) && (planner_rt_fetch(i, root)->inh || planner_rt_fetch(i, root)->subquery->hasAggs))
-				t->rel = rel;
-			else
-				t->spine.rel = rel;
+		if (arms_rel(root, rel) && (planner_rt_fetch(i, root)->inh || planner_rt_fetch(i, root)->subquery->hasAggs))
+		{
+			if (t->rel != NULL)
+				return false;
+			t->rel = rel;
 		}
+	}
 	if (t->rel == NULL)
 		return false;
 	t->srti = t->rel->relid;
-	if (t->spine.rel == NULL)
-		return t->input->reloptkind == RELOPT_BASEREL;
-	t->spine.path = t->spine.rel->cheapest_total_path;
-	return t->spine.path != NULL && t->spine.path->param_info == NULL && t->spine.rel->lateral_relids == NULL &&
-		t->spine.path->rows * (t->spine.path->pathtarget->width + 64) <= (double) sift_hash_budget() && spine_join(t, jp);
+	foreach_ptr(Path, p, t->input->pathlist)
+	{
+		TwoPlan		trial = *t;
+
+		if (try_join_path(&trial, p))
+		{
+			*t = trial;
+			return true;
+		}
+	}
+	return false;
+}
+
+typedef struct DimSlotMap
+{
+	Relids		rels;
+	List	   *tlist;
+	int			offset;
+} DimSlotMap;
+
+typedef struct DimVarCtx
+{
+	int			ndims;
+	const DimSlotMap *map;
+	int			outer_dim;		/* index of dim mapped to OUTER_VAR, -1 = all dims using combined offsets */
+	bool		earlier_inner;	/* when outer_dim >= 0, map dims < outer_dim to INNER_VAR with combined offsets */
+} DimVarCtx;
+
+static Node *
+dim_vars_mutator(Node *n, DimVarCtx *ctx)
+{
+	const Var  *vn;
+
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var) && (vn = (const Var *) n)->varlevelsup == 0 && vn->varattno > 0)
+	{
+		for (int d = 0; d < ctx->ndims; d++)
+		{
+			if (!bms_is_member(vn->varno, ctx->map[d].rels))
+				continue;
+			if (ctx->outer_dim >= 0 && d != ctx->outer_dim && !(ctx->earlier_inner && d < ctx->outer_dim))
+				continue;
+			foreach_node(TargetEntry, te, ctx->map[d].tlist)
+			{
+				const Node *e = (const Node *) te->expr;
+
+				while (IsA(e, PlaceHolderVar))
+					e = (const Node *) ((const PlaceHolderVar *) e)->phexpr;
+				if (IsA(e, Var) && ((const Var *) e)->varno == vn->varno && ((const Var *) e)->varattno == vn->varattno)
+				{
+					Var		   *v = copyObject((Var *) vn);
+					const bool	local = ctx->outer_dim >= 0 && d == ctx->outer_dim;
+
+					v->varno = local ? OUTER_VAR : (ctx->outer_dim >= 0 ? INNER_VAR : OUTER_VAR);
+					v->varattno = (local ? 0 : ctx->map[d].offset) + te->resno;
+					v->varnullingrels = NULL;
+					return (Node *) v;
+				}
+			}
+		}
+	}
+	return expression_tree_mutator(n, dim_vars_mutator, ctx);
+}
+
+static Relids
+intlist_to_relids(const List *il)
+{
+	Relids		r = NULL;
+
+	foreach_int(i, il)
+		r = bms_add_member(r, i);
+	return r;
+}
+
+List *
+sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, List **inputs)
+{
+	List	   *raw_list;
+	Node	   *post;
+	DimSlotMap	map[SIFT_STAR_MAX_DIMS] = {0};
+	int			ndims,
+				offset = 0;
+	List	   *packed = NIL;
+	DimVarCtx	all_ctx;
+
+	if (dims_raw == NIL)
+		return NIL;
+	raw_list = linitial(dims_raw);
+	post = lsecond(dims_raw);
+	ndims = list_length(raw_list);
+	for (int d = 0; d < ndims; d++)
+	{
+		List	   *entry = list_nth(raw_list, d);
+		Plan	   *dp = (Plan *) list_nth(custom_plans, narms + d);
+
+		map[d].rels = intlist_to_relids(lsecond(entry));
+		map[d].tlist = dp->targetlist;
+		map[d].offset = offset;
+		offset += list_length(dp->targetlist);
+	}
+	all_ctx = (DimVarCtx) {.ndims = ndims,.map = map,.outer_dim = -1,.earlier_inner = false};
+	*inputs = (List *) dim_vars_mutator((Node *) *inputs, &all_ctx);
+	post = dim_vars_mutator(post, &all_ctx);
+	for (int d = 0; d < ndims; d++)
+	{
+		List	   *entry = list_nth(raw_list, d);
+		List	   *ops = list_nth(entry, 4);
+		DimVarCtx	cell_ctx = {.ndims = ndims,.map = map,.outer_dim = -1,.earlier_inner = false};
+		DimVarCtx	dim_ctx = {.ndims = ndims,.map = map,.outer_dim = d,.earlier_inner = false};
+		DimVarCtx	match_ctx = {.ndims = ndims,.map = map,.outer_dim = d,.earlier_inner = true};
+
+		packed = lappend(packed, list_make4(linitial(entry),
+											dim_vars_mutator(lthird(entry), &cell_ctx),
+											dim_vars_mutator(lfourth(entry), &dim_ctx),
+											list_make4(linitial(ops), lsecond(ops), lthird(ops),
+													   dim_vars_mutator(lfourth(ops), &match_ctx))));
+	}
+	return list_make2(packed, post);
 }

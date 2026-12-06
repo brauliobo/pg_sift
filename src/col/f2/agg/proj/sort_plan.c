@@ -541,39 +541,35 @@ pick_projection(SortPlan *p, const SiftProjPred *preds)
 	return true;
 }
 
-/* No ORDER BY and no LIMIT: the rows the statement's predicates on the leading sort columns select, in any order */
 static bool
-is_lookup(const PlannerInfo *root)
-{
-	return root->query_pathkeys == NIL && root->parse->limitCount == NULL && root->parse->limitOffset == NULL;
-}
-
-static bool
-ordered_limit(PlannerInfo *root)
+limit_ok(PlannerInfo *root)
 {
 	Query	   *q = root->parse;
 
-	return root->query_pathkeys != NIL && root->query_pathkeys == root->sort_pathkeys && q->limitCount != NULL &&
-		sift_agg_sort_bound_fixed(q->limitCount) && sift_agg_sort_bound_fixed(q->limitOffset) && sift_agg_sort_plan_limit(root, q, SORT_LIMIT_GUESS) > 0 && q->limitOption == LIMIT_OPTION_COUNT;
+	return q->limitCount != NULL && sift_agg_sort_bound_fixed(q->limitCount) && sift_agg_sort_bound_fixed(q->limitOffset) &&
+		sift_agg_sort_plan_limit(root, q, SORT_LIMIT_GUESS) > 0 && q->limitOption == LIMIT_OPTION_COUNT;
 }
 
 static bool
 shape_ok(PlannerInfo *root, RelOptInfo *rel, RangeTblEntry *rte)
 {
 	Query	   *q = root->parse;
+	const bool	lookup = root->query_pathkeys == NIL && q->limitCount == NULL && q->limitOffset == NULL;
+	const bool	ordered = root->query_pathkeys != NIL && root->query_pathkeys == root->sort_pathkeys && limit_ok(root);
+	const bool	ulim = root->query_pathkeys == NIL && limit_ok(root);
 
-	return q->commandType == CMD_SELECT && (is_lookup(root) || ordered_limit(root)) && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs &&
+	return q->commandType == CMD_SELECT && (lookup || ordered || ulim) && !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs &&
 		q->groupClause == NIL && q->distinctClause == NIL && q->setOperations == NULL && !agg_query_has_rls(root) && q->rowMarks == NIL && rel->reloptkind == RELOPT_BASEREL &&
 		bms_membership(root->all_baserels) == BMS_SINGLETON && rel->lateral_relids == NULL && rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !rte->inh &&
 		rte->tablesample == NULL && agg_rel_security_ok(root, rel);
 }
 
-/* The statement on one owner (the table or one index); false when the owner cannot serve it */
 static bool
 compile_on(SortPlan *p)
 {
 	SiftProjPred *preds;
-	const bool	lookup = is_lookup(p->root);
+	const bool	lookup = p->root->query_pathkeys == NIL && p->root->parse->limitCount == NULL && p->root->parse->limitOffset == NULL;
+	const bool	ulim = !lookup && p->root->query_pathkeys == NIL;
 
 	if (!sift_proj_relation_has(p->owner) || (lookup && p->rel->rows > SORT_LOOKUP_MAX_ROWS))
 		return false;
@@ -585,7 +581,7 @@ compile_on(SortPlan *p)
 	foreach_ptr(PathKey, pk, p->root->query_pathkeys)
 		if (!add_order(p, pk))
 			return false;
-	if (!compile_quals(p))
+	if (!compile_quals(p) || (ulim && p->keys == NIL))
 		return false;
 	sort_keys(&p->spec, p->keys, NULL);
 	if (!sift_agg_proj_preds_of_keys(p->store, RelationGetDescr(p->owner), p->spec.key, p->spec.nkeys, &preds, CurrentMemoryContext))

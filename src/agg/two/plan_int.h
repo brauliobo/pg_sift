@@ -9,6 +9,7 @@
 #include "nodes/pathnodes.h"
 
 #include "agg/engine.h"
+#include "agg/ext.h"
 #include "agg/fuse/fuse.h"
 
 typedef struct TwoArm
@@ -20,28 +21,37 @@ typedef struct TwoArm
 	Path	   *path;			/* the subquery scan of the arm over its Sift Aggregate path, whose tuple is a cell */
 } TwoArm;
 
-/* A relation the outer statement joins the arms to (spine JOIN arms, spine LEFT JOIN arms) on equalities of an expression of the arms and one of the spine */
-typedef struct TwoSpine
+typedef enum TwoDimKind
 {
-	RelOptInfo *rel;			/* NULL: no spine */
+	TWO_DIM_INNER = 0,
+	TWO_DIM_SPINE_LEFT = 1,
+	TWO_DIM_LEFT = 2
+} TwoDimKind;
+
+/* One outer dimension relation (or combined preserved spine) joined to the arms */
+typedef struct TwoDim
+{
+	RelOptInfo *rel;			/* base rel or JoinRel of this outer dimension */
+	Relids		rels;			/* base relids contained in this dimension */
 	Path	   *path;
-	bool		left;			/* the spine rows no cell matches are a row of NULL arm columns each */
-	List	   *cell_keys;		/* the expressions of the arms (the FROM item) of the equalities */
-	List	   *spine_keys;		/* ... and those of the spine */
+	TwoDimKind	kind;
+	List	   *cell_keys;		/* the expressions of the arms / earlier dims of the equalities */
+	List	   *spine_keys;		/* ... and those of this dimension */
 	List	   *ops;			/* the equality operator of each, its left operand the cell's */
 	List	   *colls;
 	List	   *null_safe;		/* IS NOT DISTINCT FROM: a NULL equals a NULL */
-	List	   *match_quals;	/* the other conditions of the join: a cell and a spine row match when they hold */
-	List	   *post_quals;		/* the WHERE above a LEFT JOIN: tested on each joined row */
-} TwoSpine;
+	List	   *match_quals;	/* the other conditions of this join: a cell and a dim row match when they hold */
+} TwoDim;
 
 typedef struct TwoPlan
 {
 	PlannerInfo *root;
-	RelOptInfo *input;			/* the input of the outer aggregate: the FROM item, or its join to the spine */
+	RelOptInfo *input;			/* the input of the outer aggregate: the FROM item, or its join to the outer dims */
 	RelOptInfo *rel;			/* the FROM item of the arms */
 	Index		srti;
-	TwoSpine	spine;
+	int			ndims;
+	TwoDim		dim[SIFT_STAR_MAX_DIMS];
+	List	   *post_quals;		/* the WHERE above LEFT JOINs: tested on each joined row */
 	int			ncols;
 	int			narms;
 	TwoArm		arm[SIFT_AGG_FUSE_MAX_ARMS];
@@ -55,10 +65,12 @@ typedef struct TwoPlan
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
 
-/* The FROM item of the arms and the spine of the input of the outer aggregate (agg/two/spine.c): false when it is neither a sub-select nor its join to one relation on equalities */
+/* The FROM item of the arms and the outer dimensions of the input of the outer aggregate (agg/two/spine.c) */
 extern bool sift_two_from(TwoPlan *t);
-/* the Vars of e are columns of the FROM item (side 0) or of the spine (side 1); -1: of both, of neither, or of another relation */
+/* the Vars of e are columns of the FROM item (0), of dim k (k + 1), or -1 if mixed / unknown */
 extern int	sift_two_side(const TwoPlan *t, Node *e);
+/* Rewrite plan references to outer dim Vars into OUTER_VAR / INNER_VAR slots and pack dims private list (agg/two/spine.c) */
+extern List *sift_two_pack_dims(List *dims_raw, int narms, List *custom_plans, List **inputs);
 
 /*
  * n with each placeholder the node computes as its expression: one that no outer join nulls (the grouping sets and pulled-up sub-selects mark them), or a strict expression of the

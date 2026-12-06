@@ -10,8 +10,9 @@
  *                       and over the columns of the spine's tuple (OUTER_VAR)
  *     labels          = TWOL_N String nodes for EXPLAIN
  *     sort            = NIL, or the groups leave in the order of the GROUP BY: of each key its column of the group tuple, sort operator, collation and nulls_first
- *     spine           = NIL, or list_make5(list_make2_int(left, relid), cell_keys, spine_keys, list_make3(ops, colls, null_safe), list_make2(match_quals, post_quals)):
- *                       the equalities and the other conditions of the join to the spine, and the WHERE above a LEFT JOIN (agg/two/hash.h)
+ *     dims            = NIL, or list_make2(dims_list, post_quals), where each item in dims_list is:
+ *                       list_make4(makeInteger(kind), cell_keys, spine_keys, list_make4(ops, colls, null_safe, match_quals))
+ *                       (kind: 0 = INNER, 1 = SPINE_LEFT [spine LEFT JOIN arms, ndims == 1], 2 = DIM_LEFT [arms LEFT JOIN dim])
  *   plan.qual         = the outer HAVING
  */
 #ifndef SIFT_AGG_TWO_INT_H

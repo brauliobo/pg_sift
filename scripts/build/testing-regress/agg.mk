@@ -300,6 +300,7 @@ TESTING_REGRESS += agg/vexpr_text_jsonb_tz
 TESTING_REGRESS += agg/vis_counts
 TESTING_REGRESS += agg/vk/churn
 TESTING_REGRESS += agg/vleaf_overflow_f1
+TESTING_REGRESS += agg/wave_i2_subqueries
 TESTING_REGRESS += agg/wide/batch_cols
 TESTING_REGRESS += agg/wide/forms
 TESTING_REGRESS += agg/wide/sum_dict

@@ -13,8 +13,8 @@
 typedef struct TwoHash TwoHash;
 typedef void (*SiftTwoPairFn) (void *arg, TupleTableSlot *cell, TupleTableSlot *spine);
 
-/* the hash of the rows of spine (PlanState) under cx, of the plan's equalities (the spine list of agg/two/int.h); econtext (the caller's, reset by the close) evaluates the keys, cell over the scan tuple and spine over the outer one */
-extern TwoHash *sift_two_hash_new(List *spine, PlanState *ps, ExprContext *econtext, MemoryContext cx);
+/* the hash of the rows of dim (PlanState) under cx, of the plan's equalities (an element of dims_list); econtext evaluates the keys, cell over scantuple and dim over outertuple */
+extern TwoHash *sift_two_hash_new(List *dim, PlanState *ps, ExprContext *econtext, MemoryContext cx, bool allow_spill);
 extern void sift_two_hash_close(TwoHash *h);
 extern bool sift_two_hash_left(const TwoHash *h);
 extern bool sift_two_hash_spilled(const TwoHash *h);

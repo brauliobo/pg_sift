@@ -632,6 +632,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		bool	  (*fn) (Query *q);
 		uint8		role;		/* 0: rows, 1: priced, 2: keyed, 3: scoped */
 	}			passes[] = {
+		{sift_agg_all_sublink_rewrite, 1},
 		{sift_agg_having_to_where, 0},
 		{sift_agg_inline_laterals, 0},
 		{sift_agg_inline_mappings, 1},

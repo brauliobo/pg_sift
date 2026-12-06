@@ -103,314 +103,6 @@ sift_agg_group_exprs(const Query *q)
 	return NULL;
 }
 
-/* EXISTS of a sub-select the planner pulls up as a semi join: any other is a sub-plan run for each row in WHERE */
-static bool
-semi_subselect(const Query *q)
-{
-	return !q->hasAggs && !q->hasWindowFuncs && !q->hasTargetSRFs && q->groupClause == NIL && q->havingQual == NULL && q->limitCount == NULL && q->limitOffset == NULL &&
-		q->setOperations == NULL && q->cteList == NIL;
-}
-
-/* the expression without the relabels that keep its collation: another cast of it is a function of the key that the rows of a group may not agree on */
-static Node *
-strip_key(Node *n)
-{
-	while (IsA(n, RelabelType) && ((RelabelType *) n)->resultcollid == exprCollation((Node *) ((RelabelType *) n)->arg))
-		n = (Node *) ((RelabelType *) n)->arg;
-	return n;
-}
-
-/* the grouping clause of the key that is the column v (the key as it is or relabeled) */
-static SortGroupClause *
-key_clause(Query *q, const Var *v)
-{
-	foreach_node(SortGroupClause, sgc, q->groupClause)
-	{
-		Node	   *e = strip_key(sift_agg_ungroup_expr(q, get_sortgroupclause_expr(sgc, q->targetList)));
-
-		if (IsA(e, Var) && ((Var *) e)->varno == v->varno && ((Var *) e)->varattno == v->varattno)
-			return sgc;
-	}
-	return NULL;
-}
-
-/* is op an equality the rows of a group agree by on the key column v: one of the family of the key's, in the key's collation (citext's, not text's) */
-static bool
-group_equality(Query *q, const OpExpr *op, const Var *v)
-{
-	SortGroupClause *sgc = key_clause(q, v);
-
-	return sgc != NULL && equality_ops_are_compatible(op->opno, sgc->eqop) && op->inputcollid == v->varcollid;
-}
-
-/* are the rows of a group of the key column v alike in every function of it: its equality is image equality (an int, a text of a deterministic collation; not a numeric's scale) */
-static bool
-image_key(Query *q, const Var *v)
-{
-	return key_clause(q, v) != NULL && agg_type_equal_image(v->vartype, v->varcollid);
-}
-
-typedef struct KeyReads
-{
-	Query	   *q;
-	int			depth;			/* how far the walk is below the query */
-} KeyReads;
-
-/* does the sub-select read the query other than as a key alike in every row of a group, or as an operand of an equality of a key: a function of a numeric key (its scale) is not */
-static bool
-reads_beyond_keys(Node *n, KeyReads *k)
-{
-	bool		r;
-
-	if (n == NULL)
-		return false;
-	if (IsA(n, Var))
-		return ((Var *) n)->varlevelsup == k->depth && !image_key(k->q, (Var *) n);
-	if (IsA(n, OpExpr))
-	{
-		foreach_ptr(Node, a, ((OpExpr *) n)->args)
-		{
-			Node	   *key = strip_key(a);
-
-			if (!(IsA(key, Var) && ((Var *) key)->varlevelsup == k->depth && group_equality(k->q, (OpExpr *) n, (Var *) key)) && reads_beyond_keys(a, k))
-				return true;
-		}
-		return false;
-	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, reads_beyond_keys, k);
-	k->depth++;
-	r = query_tree_walker((Query *) n, reads_beyond_keys, k, 0);
-	k->depth--;
-	return r;
-}
-
-/*
- * `column IN (sub-select)` by the equality of the column's key, the column as it is, and a sub-select that does not read the query, or EXISTS of a semi join that reads the query
- * only through equalities of its keys; no aggregate of this query and nothing volatile. NOT IN, NOT EXISTS and an expression of the key stay on the groups, where the rows form
- * would test every row.
- */
-static bool
-row_condition(Query *q, Node *c)
-{
-	SubLink    *sl = (SubLink *) c;
-	OpExpr	   *op = (OpExpr *) sl->testexpr;
-	KeyReads	k = {q, 0};
-	Node	   *key;
-
-	if (!IsA(c, SubLink) || contain_aggs_of_level(c, 0) || contain_volatile_functions(c))
-		return false;
-	if (sl->subLinkType == EXISTS_SUBLINK)
-		return semi_subselect(castNode(Query, sl->subselect)) && !reads_beyond_keys(sift_agg_ungroup_expr(q, c), &k);
-	if (sl->subLinkType != ANY_SUBLINK || !IsA(op, OpExpr) || contain_vars_of_level(sl->subselect, 1))
-		return false;
-	key = strip_key(sift_agg_ungroup_expr(q, linitial(op->args)));
-	return IsA(key, Var) && group_equality(q, op, (Var *) key);
-}
-
-/* the conditions of the rows of the HAVING moved to WHERE, or whether there is one */
-static bool
-having_to_where(Query *q)
-{
-	List	   *keep = NIL,
-			   *rows = NIL;
-
-	if (q->commandType != CMD_SELECT || q->havingQual == NULL || !q->hasSubLinks || q->groupClause == NIL || q->groupingSets != NIL)
-		return false;
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) q->havingQual))
-	{
-		if (row_condition(q, c))
-			rows = lappend(rows, sift_agg_ungroup_expr(q, c));
-		else
-			keep = lappend(keep, c);
-	}
-	if (rows == NIL)
-		return false;
-	q->havingQual = keep == NIL ? NULL : (Node *) make_ands_explicit(keep);
-	q->jointree->quals = (Node *) make_ands_explicit(list_concat(make_ands_implicit((Expr *) q->jointree->quals), rows));
-	return true;
-}
-
-/*
- * A condition of the WHERE that PostgreSQL runs as a sub-plan for each row and that reads the query only as keys alike in every row of a group (a scalar sub-select of the key): it
- * holds for every row of a group or for none, so it is tested once for each group. A top-level EXISTS or IN stays a condition of the rows: the planner makes a join of it.
- */
-static bool
-group_condition(Query *q, Node *c)
-{
-	KeyReads	k = {q, 0};
-	const Node *test = is_notclause(c) ? (Node *) get_notclausearg((Expr *) c) : c;
-
-	return !IsA(test, SubLink) && checkExprHasSubLink(c) && contain_vars_of_level(c, 0) && !contain_volatile_functions(c) && !reads_beyond_keys(c, &k);
-}
-
-/* the conditions of the groups of the WHERE moved to HAVING, or whether there is one: the aggregates then read the rows of the groups the conditions drop, so none may raise */
-static bool
-where_to_having(Query *q)
-{
-	List	   *keep = NIL,
-			   *groups = NIL;
-
-	if (q->commandType != CMD_SELECT || q->jointree->quals == NULL || !q->hasSubLinks || q->groupClause == NIL || q->groupingSets != NIL ||
-		agg_node_may_raise((Node *) list_make2(q->targetList, q->havingQual)))
-		return false;
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) q->jointree->quals))
-	{
-		if (group_condition(q, c))
-			groups = lappend(groups, c);
-		else
-			keep = lappend(keep, c);
-	}
-	if (groups == NIL)
-		return false;
-	q->jointree->quals = keep == NIL ? NULL : (Node *) make_ands_explicit(keep);
-	q->havingQual = (Node *) make_ands_explicit(list_concat(make_ands_implicit((Expr *) q->havingQual), groups));
-	return true;
-}
-
-static bool
-having_walker(Node *n, bool *found)
-{
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, having_walker, found);
-	*found |= having_to_where((Query *) n);
-	*found |= where_to_having((Query *) n);
-	return query_tree_walker((Query *) n, having_walker, found, 0);
-}
-
-typedef struct Reads
-{
-	Index		rti;			/* the sub-select's entry */
-	Index		jrti;			/* the join's entry (0: none); around: the entries of the joins around it, whose aliases hold the sub-select's columns */
-	Bitmapset  *around;
-	int			level;
-	bool		found;
-} Reads;
-
-static bool
-reads_walker(Node *n, Reads *c)
-{
-	bool		r;
-
-	if (n == NULL || c->found)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var))
-	{
-		Var		   *v = (Var *) n;
-
-		c->found = v->varlevelsup == c->level && (v->varno == c->rti || (c->jrti != 0 && v->varno == c->jrti) || bms_is_member(v->varno, c->around));
-		return false;
-	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, reads_walker, c);
-	c->level++;
-	r = query_tree_walker((Query *) n, reads_walker, c, QTW_IGNORE_JOINALIASES);
-	c->level--;
-	return r;
-}
-
-/* does anything of the query but the join's own condition read the sub-select, or a join around it; the range table too: a later lateral sub-select reads it from its own entry */
-static bool
-is_read(Query *q, JoinExpr *j, Index rti, Bitmapset *around)
-{
-	Reads		c = {rti, j->rtindex, around, 0, false};
-	Node	   *quals = j->quals;
-
-	j->quals = NULL;
-	query_tree_walker(q, reads_walker, &c, QTW_IGNORE_JOINALIASES);
-	j->quals = quals;
-	return c.found;
-}
-
-bool
-sift_agg_one_row_query(Query *sq)
-{
-	Const	   *limit;
-
-	if (sq->commandType != CMD_SELECT || sq->limitOption != LIMIT_OPTION_COUNT || sq->limitCount == NULL || sq->rowMarks != NIL || sq->hasModifyingCTE ||
-		contain_volatile_functions((Node *) sq))
-		return false;
-	limit = (Const *) eval_const_expressions(NULL, sq->limitCount);
-	return IsA(limit, Const) && !limit->constisnull && limit->consttype == INT8OID && DatumGetInt64(limit->constvalue) == 1;
-}
-
-/* the joins of jt with an unread one-row lateral dropped, when nothing of it can raise or has an effect: the normal plan runs its sub-select and ON condition for each left row */
-static Node *
-drop_in(Query *q, Node *jt, Bitmapset *around)
-{
-	JoinExpr   *j = (JoinExpr *) jt;
-	Bitmapset  *inner;
-	RangeTblEntry *rte;
-
-	if (IsA(jt, FromExpr))
-	{
-		ListCell   *lc;
-
-		foreach(lc, ((FromExpr *) jt)->fromlist)
-			lfirst(lc) = drop_in(q, lfirst(lc), around);
-		return jt;
-	}
-	if (!IsA(jt, JoinExpr))
-		return jt;
-	inner = j->rtindex != 0 ? bms_add_member(bms_copy(around), j->rtindex) : around;
-	j->larg = drop_in(q, j->larg, inner);
-	j->rarg = drop_in(q, j->rarg, inner);
-	if (j->jointype != JOIN_LEFT || !IsA(j->rarg, RangeTblRef))
-		return jt;
-	rte = rt_fetch(((RangeTblRef *) j->rarg)->rtindex, q->rtable);
-	if (rte->rtekind != RTE_SUBQUERY || !sift_agg_one_row_query(rte->subquery) || contain_volatile_functions(j->quals) ||
-		agg_query_dropped_may_raise(q, (Node *) list_make2(j->quals, rte->subquery)) ||
-		is_read(q, j, ((RangeTblRef *) j->rarg)->rtindex, around))
-		return jt;
-	/* the planner counts the outer joins of the range table and expects each in the join tree */
-	if (j->rtindex != 0)
-		rt_fetch(j->rtindex, q->rtable)->jointype = JOIN_INNER;
-	return j->larg;
-}
-
-static void drop_level(Query *q);
-
-static bool
-drop_sublinks(Node *n, void *cx)
-{
-	if (n == NULL)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query))
-	{
-		drop_level((Query *) n);
-		return false;
-	}
-	return expression_tree_walker(n, drop_sublinks, cx);
-}
-
-/* the arms of a set operation stay alike (the two-level scan joins arms of one shape), and so do a security_barrier view and a statement that locks rows */
-static void
-drop_level(Query *q)
-{
-	if (q->commandType != CMD_SELECT || q->rowMarks != NIL)
-		return;
-	foreach_node(CommonTableExpr, cte, q->cteList)
-		drop_level(castNode(Query, cte->ctequery));
-	if (q->setOperations == NULL)
-		foreach_node(RangeTblEntry, rte, q->rtable)
-			if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier)
-				drop_level(rte->subquery);
-	if (q->hasSubLinks)
-		query_tree_walker(q, drop_sublinks, NULL, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
-	q->jointree = (FromExpr *) drop_in(q, (Node *) q->jointree, NULL);
-}
-
-void
-sift_agg_drop_unused_laterals(Query *q)
-{
-	drop_level(q);
-}
-
 /* an aggregate of pg_catalog whose value over no row is NULL, as a LEFT JOIN gives for a key with no group */
 static bool
 null_on_empty(const Aggref *a)
@@ -424,6 +116,16 @@ null_on_empty(const Aggref *a)
 		if (strcmp(name, names[i]) == 0)
 			return true;
 	return false;
+}
+
+static bool
+count_agg(const Aggref *a)
+{
+	const char *name = get_func_name(a->aggfnoid);
+
+	return a->agglevelsup == 0 && a->aggkind == AGGKIND_NORMAL && name != NULL &&
+		get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE && strcmp(name, "count") == 0 &&
+		!contain_vars_of_level((Node *) a, 1);
 }
 
 /* A tie between the inner and outer columns, using the inner type's grouping equality or its integer cross-type equivalent, in the collation the inner column groups by. */
@@ -498,6 +200,72 @@ null_on_empty_tlist(const Query *s)
 	return true;
 }
 
+static bool
+count_on_empty_tlist(const Query *s)
+{
+	const TargetEntry *te;
+
+	return list_length(s->targetList) == 1 && !(te = linitial_node(TargetEntry, s->targetList))->resjunk &&
+		IsA(te->expr, Aggref) && count_agg((const Aggref *) te->expr);
+}
+
+static Node *
+empty_agg_mutator(Node *n, bool *ok)
+{
+	if (n == NULL || !*ok)
+		return NULL;
+	if (IsA(n, Aggref))
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (null_on_empty(a))
+			return (Node *) makeNullConst(a->aggtype, -1, a->aggcollid);
+		if (count_agg(a))
+			return (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true);
+		*ok = false;
+		return n;
+	}
+	return expression_tree_mutator(n, empty_agg_mutator, ok);
+}
+
+/* for an ungrouped aggregate subquery s, the constant value of each non-junk target entry on 0 rows (NULL when already NULL on LEFT JOIN); ok = false if any column cannot be evaluated */
+static List *
+lateral_empty_defaults(const Query *s, bool *ok, bool *any_nonnull)
+{
+	List	   *defs = NIL;
+
+	*ok = true;
+	*any_nonnull = false;
+	foreach_node(TargetEntry, te, s->targetList)
+	{
+		Node	   *rep;
+		Const	   *c;
+
+		if (te->resjunk)
+		{
+			defs = lappend(defs, NULL);
+			continue;
+		}
+		rep = empty_agg_mutator(copyObject((Node *) te->expr), ok);
+		if (!*ok)
+			return NIL;
+		c = (Const *) eval_const_expressions(NULL, rep);
+		if (!IsA(c, Const))
+		{
+			*ok = false;
+			return NIL;
+		}
+		if (c->constisnull)
+			defs = lappend(defs, NULL);
+		else
+		{
+			defs = lappend(defs, c);
+			*any_nonnull = true;
+		}
+	}
+	return defs;
+}
+
 /* the WHERE of s split into the equalities that tie it to the query a level up and the rest, which reads only its table */
 bool
 sift_agg_split_ties(const Query *s, List **eqs, List **rest)
@@ -559,11 +327,12 @@ topk_ties(const Query *s, List **eqs, List **rest)
 
 /* a sub-select of one aggregate, a lookup by a unique key, or an EXISTS, over one table tied to the query by equalities */
 static bool
-decor_subselect(const SubLink *sl, List **eqs, List **rest, bool *lookup)
+decor_subselect(const SubLink *sl, List **eqs, List **rest, bool *lookup, bool *zero)
 {
 	Query	   *s = (Query *) sl->subselect;
 
 	*lookup = false;
+	*zero = false;
 	if (sl->subLinkType == EXPR_SUBLINK && sift_agg_topk_limit(s, NULL) == 1 && count_nonjunk_tlist_entries(s->targetList) == 1)
 		return topk_ties(s, eqs, rest);
 	if (!sift_agg_one_table(s) || s->groupClause != NIL)
@@ -573,22 +342,70 @@ decor_subselect(const SubLink *sl, List **eqs, List **rest, bool *lookup)
 	if (sl->subLinkType != EXPR_SUBLINK || list_length(s->targetList) != 1 || !sift_agg_split_ties(s, eqs, rest))
 		return false;
 	*lookup = unique_lookup(s, *eqs);
-	return *lookup || (null_on_empty_tlist(s) && !agg_node_may_raise((Node *) s->targetList));
+	if (*lookup)
+		return true;
+	if (agg_node_may_raise((Node *) s->targetList))
+		return false;
+	if (null_on_empty_tlist(s))
+		return true;
+	if (count_on_empty_tlist(s))
+		return *zero = true;
+	return false;
 }
 
-/* the sub-select of a LATERAL item of the query that is aggregates of one table tied to it by equalities: its groups, or one row of aggregates that are NULL over no row (a copy, ungrouped) */
+typedef struct WholeRowWalk
+{
+	Index		rti;
+	bool		found;
+} WholeRowWalk;
+
+static bool
+whole_row_walker(Node *n, WholeRowWalk *w)
+{
+	if (n == NULL || w->found)
+		return false;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		w->found |= v->varlevelsup == 0 && v->varno == w->rti && v->varattno <= 0;
+		return false;
+	}
+	if (IsA(n, Query))
+		return query_tree_walker((Query *) n, whole_row_walker, w, QTW_IGNORE_JOINALIASES);
+	return expression_tree_walker(n, whole_row_walker, w);
+}
+
+/* the sub-select of a LATERAL item of the query that is aggregates of one table tied to it by equalities: its groups, or one row of aggregates (a copy, ungrouped) */
 static Query *
-decor_lateral(const RangeTblEntry *rte, List **eqs, List **rest)
+decor_lateral(const Query *q, Index lrti, const RangeTblEntry *rte, List **eqs, List **rest)
 {
 	Query	   *s;
+	bool		ok,
+				any_nonnull;
 
 	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral)
 		return NULL;
 	s = ungrouped(copyObject(rte->subquery));
 	if (sift_agg_topk_limit(s, NULL) > 0 && topk_ties(s, eqs, rest))
 		return s;
-	if (!sift_agg_one_table(s) || agg_node_may_raise((Node *) s->targetList) || !s->hasAggs || (s->groupClause == NIL && !null_on_empty_tlist(s)) || contain_vars_of_level((Node *) s->targetList, 1) || !sift_agg_split_ties(s, eqs, rest))
+	if (!sift_agg_one_table(s) || agg_node_may_raise((Node *) s->targetList) || !s->hasAggs ||
+		contain_vars_of_level((Node *) s->targetList, 1) || !sift_agg_split_ties(s, eqs, rest))
 		return NULL;
+	if (s->groupClause == NIL)
+	{
+		(void) lateral_empty_defaults(s, &ok, &any_nonnull);
+		if (!ok)
+			return NULL;
+		if (any_nonnull)
+		{
+			WholeRowWalk w = {.rti = lrti};
+
+			whole_row_walker((Node *) q, &w);
+			if (w.found)
+				return NULL;
+		}
+	}
 	return s;
 }
 
@@ -779,12 +596,24 @@ lookup_expr(Expr *e, LookupCols *c, Var *key)
 	return (Node *) ce;
 }
 
+static Node *
+coalesce_const(Node *e, const Const *def)
+{
+	CoalesceExpr *ce = makeNode(CoalesceExpr);
+
+	ce->coalescetype = def->consttype;
+	ce->coalescecollid = def->constcollid;
+	ce->args = list_make2(e, copyObject((Node *) def));
+	ce->location = -1;
+	return (Node *) ce;
+}
+
 /*
  * The sub-select grouped by the columns of its equalities (a lookup by a unique key: not grouped), and the LEFT JOIN of the query to it on them, around the join tree of the query: for an
- * aggregate its column, for a lookup its expression, for an EXISTS whether the outer row has a group (the key of a group is not NULL, the equality took no NULL)
+ * aggregate its column (coalesced to 0 for count), for a lookup its expression, for an EXISTS whether the outer row has a group (the key of a group is not NULL, the equality took no NULL)
  */
 static Node *
-decorrelate(Decor *d, SubLink *sl, List *eqs, List *rest, bool lookup)
+decorrelate(Decor *d, SubLink *sl, List *eqs, List *rest, bool lookup, bool zero)
 {
 	Query	   *q = d->q,
 			   *g = (Query *) sl->subselect;
@@ -811,6 +640,12 @@ decorrelate(Decor *d, SubLink *sl, List *eqs, List *rest, bool lookup)
 	d->changed = true;
 	if (lookup)
 		return lookup_expr(e, &c, col);
+	if (zero)
+	{
+		Const	   *z = makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true);
+
+		return coalesce_const((Node *) col, z);
+	}
 	return sl->subLinkType == EXISTS_SUBLINK ? not_null((Expr *) col) : (Node *) col;
 }
 
@@ -819,7 +654,8 @@ decor_mutator(Node *n, Decor *d)
 {
 	List	   *eqs,
 			   *rest;
-	bool		lookup;
+	bool		lookup,
+				zero;
 	const bool	here = d->here;
 	Node	   *r;
 
@@ -828,10 +664,10 @@ decor_mutator(Node *n, Decor *d)
 	for (int i = 0; IsA(n, SubLink) && i < list_length(d->done); i += 2)
 		if (equal(n, list_nth(d->done, i)))
 			return copyObject(list_nth(d->done, i + 1));
-	if (IsA(n, SubLink) && d->here && !(d->in_where && ((SubLink *) n)->subLinkType == EXISTS_SUBLINK) && decor_subselect((SubLink *) n, &eqs, &rest, &lookup))
+	if (IsA(n, SubLink) && d->here && !(d->in_where && ((SubLink *) n)->subLinkType == EXISTS_SUBLINK) && decor_subselect((SubLink *) n, &eqs, &rest, &lookup, &zero))
 	{
 		d->done = lappend(d->done, copyObject(n));
-		r = decorrelate(d, (SubLink *) n, eqs, rest, lookup);
+		r = decorrelate(d, (SubLink *) n, eqs, rest, lookup, zero);
 		d->done = lappend(d->done, r);
 		return r;
 	}
@@ -877,33 +713,100 @@ decorrelate_level(Query *q)
 	d.in_where = true;
 	q->jointree->quals = decor_at(&d, q->jointree->quals, true);
 	d.in_where = false;
+	q->havingQual = decor_at(&d, q->havingQual, false);
 	q->targetList = (List *) decor_at(&d, (Node *) q->targetList, flat_level(q));
 	return d.changed;
 }
 
-/* the join of the query whose right side is its last FROM item, `x, LATERAL (..)` (NULL: the comma form) or `x [LEFT] JOIN LATERAL (..) ON true`; 0: none */
-static Index
-lateral_item(const Query *q, JoinExpr **j)
+typedef struct WrapCols
 {
-	Node	   *last = llast(q->jointree->fromlist);
+	Index		lrti;
+	List	   *defs;
+} WrapCols;
 
-	*j = NULL;
-	if (IsA(last, RangeTblRef))
-		return list_length(q->jointree->fromlist) > 1 ? ((RangeTblRef *) last)->rtindex : 0;
-	*j = (JoinExpr *) last;
-	if (list_length(q->jointree->fromlist) != 1 || !IsA(last, JoinExpr) || ((*j)->jointype != JOIN_INNER && (*j)->jointype != JOIN_LEFT) || !IsA((*j)->rarg, RangeTblRef) ||
-		((*j)->quals != NULL && !(IsA((*j)->quals, Const) && DatumGetBool(((Const *) (*j)->quals)->constvalue) && !((Const *) (*j)->quals)->constisnull)))
+static Node *
+wrap_lateral_mutator(Node *n, WrapCols *wc)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup == 0 && v->varno == wc->lrti && v->varattno >= 1 && v->varattno <= (AttrNumber) list_length(wc->defs))
+		{
+			const Const *def = (const Const *) list_nth(wc->defs, v->varattno - 1);
+
+			if (def != NULL)
+				return coalesce_const(copyObject(n), def);
+		}
+		return n;
+	}
+	return expression_tree_mutator(n, wrap_lateral_mutator, wc);
+}
+
+static bool
+decor_from_level(const Query *q)
+{
+	return q->commandType == CMD_SELECT && q->rowMarks == NIL && q->setOperations == NULL &&
+		!q->hasWindowFuncs && !q->hasTargetSRFs && !q->hasDistinctOn && q->jointree->fromlist != NIL;
+}
+
+static bool
+on_true_const(const Node *quals)
+{
+	const Const *c = (const Const *) quals;
+
+	return c == NULL || (IsA(c, Const) && !c->constisnull && DatumGetBool(c->constvalue));
+}
+
+/* a decorrelatable LATERAL item in jt, `x, LATERAL (..)` or `x [LEFT] JOIN LATERAL (..) ON true`, walking down larg of INNER/LEFT joins */
+static Index
+lateral_in_tree(const Query *q, Node *jt, JoinExpr **j, List **eqs, List **rest, Query **g)
+{
+	JoinExpr   *cur;
+	Index		lrti;
+
+	if (IsA(jt, RangeTblRef))
+	{
+		if (list_length(q->jointree->fromlist) <= 1)
+			return 0;
+		lrti = ((const RangeTblRef *) jt)->rtindex;
+		if ((*g = decor_lateral(q, lrti, rt_fetch(lrti, q->rtable), eqs, rest)) == NULL)
+			return 0;
+		*j = NULL;
+		return lrti;
+	}
+	if (!IsA(jt, JoinExpr))
 		return 0;
-	return ((RangeTblRef *) (*j)->rarg)->rtindex;
+	cur = (JoinExpr *) jt;
+	if ((cur->jointype == JOIN_INNER || cur->jointype == JOIN_LEFT) && IsA(cur->rarg, RangeTblRef) && on_true_const(cur->quals))
+	{
+		lrti = ((const RangeTblRef *) cur->rarg)->rtindex;
+		if ((*g = decor_lateral(q, lrti, rt_fetch(lrti, q->rtable), eqs, rest)) != NULL)
+		{
+			*j = cur;
+			return lrti;
+		}
+	}
+	if (cur->jointype == JOIN_INNER || cur->jointype == JOIN_LEFT)
+		return lateral_in_tree(q, cur->larg, j, eqs, rest, g);
+	return 0;
 }
 
 /*
  * The lateral sub-select g tied to the query by eqs becomes g grouped by the tied columns as well, joined to the rest of the FROM list on the ties: an inner join keeps it for its groups; one row
- * of aggregates of every outer row is a left join, whose columns the conditions and the select list above it read as nulled by it
+ * of aggregates of every outer row is a left join, whose columns the conditions and the select list above it read as nulled by it (and count/non-null-on-empty columns wrapped with COALESCE)
  */
 static void
 decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List *rest)
 {
+	List	   *defs = NIL;
+	bool		ok = false,
+				any_nonnull = false;
+
+	if (g->groupClause == NIL && g->limitCount == NULL && g->hasAggs)
+		defs = lateral_empty_defaults(g, &ok, &any_nonnull);
 	if (j == NULL)
 	{
 		j = make_join(q, JOIN_INNER, list_length(q->jointree->fromlist) == 2 ? linitial(q->jointree->fromlist) :
@@ -918,8 +821,30 @@ decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List
 
 		q->targetList = (List *) add_nulling_relids((Node *) q->targetList, l, nulled);
 		q->jointree->quals = add_nulling_relids(q->jointree->quals, l, nulled);
+		q->havingQual = add_nulling_relids(q->havingQual, l, nulled);
 		jrte->joinaliasvars = (List *) add_nulling_relids((Node *) jrte->joinaliasvars, l, nulled);
+#if PG_VERSION_NUM >= 180000
+		foreach_node(RangeTblEntry, rte, q->rtable)
+			if (rte->rtekind == RTE_GROUP)
+				rte->groupexprs = (List *) add_nulling_relids((Node *) rte->groupexprs, l, nulled);
+#endif
 		j->jointype = jrte->jointype = JOIN_LEFT;
+	}
+	if (ok && any_nonnull)
+	{
+		WrapCols	wc = {.lrti = lrti,.defs = defs};
+		RangeTblEntry *jrte = j->rtindex != 0 ? rt_fetch(j->rtindex, q->rtable) : NULL;
+
+		q->targetList = (List *) wrap_lateral_mutator((Node *) q->targetList, &wc);
+		q->jointree->quals = wrap_lateral_mutator(q->jointree->quals, &wc);
+		q->havingQual = wrap_lateral_mutator(q->havingQual, &wc);
+		if (jrte != NULL)
+			jrte->joinaliasvars = (List *) wrap_lateral_mutator((Node *) jrte->joinaliasvars, &wc);
+#if PG_VERSION_NUM >= 180000
+		foreach_node(RangeTblEntry, rte, q->rtable)
+			if (rte->rtekind == RTE_GROUP)
+				rte->groupexprs = (List *) wrap_lateral_mutator((Node *) rte->groupexprs, &wc);
+#endif
 	}
 	j->quals = (Node *) make_ands_explicit(group_by_ties(g, rt_fetch(lrti, q->rtable), lrti, eqs, rest, true));
 }
@@ -933,20 +858,11 @@ decorrelate_from(Query *q)
 			   *rest;
 	Query	   *g;
 
-	if (!flat_level(q) || (lrti = lateral_item(q, &j)) == 0 || (g = decor_lateral(rt_fetch(lrti, q->rtable), &eqs, &rest)) == NULL)
+	if (!decor_from_level(q) || q->jointree->fromlist == NIL ||
+		(lrti = lateral_in_tree(q, llast(q->jointree->fromlist), &j, &eqs, &rest, &g)) == 0)
 		return false;
 	decorrelate_lateral(q, lrti, j, g, eqs, rest);
 	return true;
-}
-
-bool
-sift_agg_having_to_where(Query *q)
-{
-	bool		found = false;
-
-	if (q->commandType == CMD_SELECT && q->rowMarks == NIL)
-		having_walker((Node *) q, &found);
-	return found;
 }
 
 bool

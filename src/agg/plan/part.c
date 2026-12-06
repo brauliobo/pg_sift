@@ -476,7 +476,6 @@ static bool
 compile_source(const PartPlan *pp, const SiftAggRelSource *s, AggPlan *p)
 {
 	const bool	ok = pp->compile(p, pp->stmt) && (s->part_att == NULL || sift_agg_spec_renames(&p->spec));
-
 	p->spec.may_raise = ok && !sift_agg_fuse_plan_ok(p->root, &p->spec);
 	return ok;
 }
@@ -486,7 +485,6 @@ static List *
 layout_of(const AggPlan *p)
 {
 	SiftAggSpec	spec = p->spec;
-
 	spec.relid = InvalidOid;
 	spec.is_table = false;
 	return list_make2(sift_agg_spec_pack(&spec), p->scan_tlist);
@@ -990,11 +988,9 @@ sift_agg_add_rows_partition_paths(PlannerInfo *root, RelOptInfo *input_rel, RelO
 {
 	const PartStmt stmt = {.topk = k};
 	AggPlan		first;
-	Cost		open,
-				scan;
+	Cost		open, scan;
 	double		fed;
 	List	   *leaves = sift_agg_live_leaves(root, input_rel);
-
 	if (!sift_agg_compile_partitions(root, input_rel, output_rel, part_compile, &stmt, leaves, &first))
 		return;
 	first.part_leaves = leaves;

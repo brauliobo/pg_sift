@@ -569,16 +569,33 @@ cheapest_total(const RelOptInfo *rel, double *rows)
 	return c;
 }
 
-/* the spine of the plan (agg/two/int.h), NIL for none */
+static List *
+relids_intlist(Relids r)
+{
+	List	   *l = NIL;
+	int			i = -1;
+
+	while ((i = bms_next_member(r, i)) >= 0)
+		l = lappend_int(l, i);
+	return l;
+}
+
+/* the outer dimensions of the plan (agg/two/int.h), NIL for none */
 static List *
 spine_private(const TwoPlan *t)
 {
-	const TwoSpine *sp = &t->spine;
+	List	   *dims = NIL;
 
-	if (sp->rel == NULL)
+	if (t->ndims == 0)
 		return NIL;
-	return list_make5(list_make2_int(sp->left, sp->rel->relid), sp->cell_keys, sp->spine_keys, list_make3(sp->ops, sp->colls, sp->null_safe),
-					  list_make2(sp->match_quals, sp->post_quals));
+	for (int d = 0; d < t->ndims; d++)
+	{
+		const TwoDim *dm = &t->dim[d];
+
+		dims = lappend(dims, list_make5(makeInteger((int) dm->kind), relids_intlist(dm->rels), dm->cell_keys, dm->spine_keys,
+										list_make4(dm->ops, dm->colls, dm->null_safe, dm->match_quals)));
+	}
+	return list_make2(dims, t->post_quals);
 }
 
 /* 1-based output column of arm 0 that is a single non-null unique row id, or 0 */
@@ -640,19 +657,20 @@ sort_op_parallel_safe(Oid op)
 	return OidIsValid(cmp) && func_parallel(cmp) == PROPARALLEL_SAFE && (!OidIsValid(support) || func_parallel(support) == PROPARALLEL_SAFE);
 }
 
-/* the equalities of the spine join and their hash functions, and the sort operators of the groups, which the node calls by Oid */
+/* the equalities of the dim joins and their hash functions, and the sort operators of the groups, which the node calls by Oid */
 static bool
 ops_parallel_safe(const TwoPlan *t)
 {
-	foreach_oid(op, t->spine.ops)
-	{
-		Oid			lhs,
-					rhs;
+	for (int d = 0; d < t->ndims; d++)
+		foreach_oid(op, t->dim[d].ops)
+		{
+			Oid			lhs,
+						rhs;
 
-		if (!op_parallel_safe(op) || !get_op_hash_functions(op, &lhs, &rhs) || func_parallel(lhs) != PROPARALLEL_SAFE ||
-			func_parallel(rhs) != PROPARALLEL_SAFE)
-			return false;
-	}
+			if (!op_parallel_safe(op) || !get_op_hash_functions(op, &lhs, &rhs) || func_parallel(lhs) != PROPARALLEL_SAFE ||
+				func_parallel(rhs) != PROPARALLEL_SAFE)
+				return false;
+		}
 	if (t->sorted)
 		foreach_ptr(List, s, t->sort)
 			if (!sort_op_parallel_safe((Oid) lsecond_int(s)))
@@ -660,19 +678,22 @@ ops_parallel_safe(const TwoPlan *t)
 	return true;
 }
 
-/* Whether the outer aggregate's inputs, output, HAVING, join to the spine and the operators it calls may run in a parallel worker */
+/* Whether the outer aggregate's inputs, output, HAVING, join to the dims and the operators it calls may run in a parallel worker */
 static bool
 outer_parallel_safe(const TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
 	PlannerInfo *root = t->root;
 
-	return root->glob->parallelModeOK && is_parallel_safe(root, (Node *) t->inputs) && is_parallel_safe(root, (Node *) having) &&
-		is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) &&
-		is_parallel_safe(root, (Node *) list_make4(t->spine.cell_keys, t->spine.spine_keys, t->spine.match_quals, t->spine.post_quals)) &&
-		ops_parallel_safe(t);
+	if (!root->glob->parallelModeOK || !is_parallel_safe(root, (Node *) t->inputs) || !is_parallel_safe(root, (Node *) having) ||
+		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) t->post_quals) || !ops_parallel_safe(t))
+		return false;
+	for (int d = 0; d < t->ndims; d++)
+		if (!is_parallel_safe(root, (Node *) list_make3(t->dim[d].cell_keys, t->dim[d].spine_keys, t->dim[d].match_quals)))
+			return false;
+	return true;
 }
 
-/* What the fold of the cells pays beyond its lookups: the conditions of the join to the spine on each joined cell, the HAVING of each group it folds (groups: those the HAVING keeps), and
+/* What the fold of the cells pays beyond its lookups: the conditions of the join to the dims on each joined cell, the HAVING of each group it folds (groups: those the HAVING keeps), and
  * the spill of the groups the hash memory does not hold */
 static Cost
 fold_cost(const TwoPlan *t, List *having, double cells, double groups)
@@ -680,8 +701,11 @@ fold_cost(const TwoPlan *t, List *having, double cells, double groups)
 	QualCost	join,
 				test;
 	double		need;
+	List	   *jquals = list_copy(t->post_quals);
 
-	cost_qual_eval(&join, list_concat_copy(t->spine.match_quals, t->spine.post_quals), t->root);
+	for (int d = 0; d < t->ndims; d++)
+		jquals = list_concat(jquals, list_copy(t->dim[d].match_quals));
+	cost_qual_eval(&join, jquals, t->root);
 	cost_qual_eval(&test, having, t->root);
 	groups /= having == NIL ? 1.0 : Max(sift_agg_quals_sel(t->root, having, 0), 1.0 / Max(cells, 1.0));
 	groups = Min(groups, Max(cells, 1.0));
@@ -870,15 +894,16 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
-	if (t->spine.rel != NULL)
+	for (int d = 0; d < t->ndims; d++)
 	{
-		const int	npairs = list_length(t->spine.cell_keys);
+		const int	npairs = list_length(t->dim[d].cell_keys);
 
-		startup += t->spine.path->total_cost + (t->spine.path->rows + cells) * cpu_operator_cost * npairs;
-		parallel_safe &= t->spine.path->parallel_safe;
-		arms = lappend(arms, t->spine.path);
-		cells = t->input->rows * cells / Max(pg_cells, 1.0);
+		startup += t->dim[d].path->total_cost + (t->dim[d].path->rows + cells) * cpu_operator_cost * npairs;
+		parallel_safe &= t->dim[d].path->parallel_safe;
+		arms = lappend(arms, t->dim[d].path);
 	}
+	if (t->ndims > 0)
+		cells = t->input->rows * cells / Max(pg_cells, 1.0);
 	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !two_gen_fits(t, cells, groups))
 		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
 	startup += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, cells, groups);
@@ -930,60 +955,23 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 	compile_two_path(&t, output_rel, extra != NULL ? (List *) ((GroupPathExtraData *) extra)->havingQual : NIL);
 }
 
-typedef struct OuterVars
-{
-	Index		spine;
-	List	   *tlist;
-} OuterVars;
-
-/* a column of the spine as the column of the spine's tuple it is (OUTER_VAR) */
-static Node *
-outer_vars(Node *n, OuterVars *o)
-{
-	if (n == NULL)
-		return NULL;
-	if (IsA(n, Var) && ((Var *) n)->varno == o->spine)
-		foreach_node(TargetEntry, te, o->tlist)
-		{
-			const Node *e = (Node *) te->expr;
-
-			while (IsA(e, PlaceHolderVar))
-				e = (Node *) ((const PlaceHolderVar *) e)->phexpr;
-			if (IsA(e, Var) && ((const Var *) e)->varno == o->spine && ((const Var *) e)->varattno == ((Var *) n)->varattno)
-			{
-				Var		   *v = copyObject((Var *) n);
-
-				v->varno = OUTER_VAR;
-				v->varattno = te->resno;
-				v->varnullingrels = NULL;
-				return (Node *) v;
-			}
-		}
-	return expression_tree_mutator(n, outer_vars, o);
-}
-
 static Plan *
 two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans)
 {
 	CustomScan *cs = makeNode(CustomScan);
 	List	   *rest = list_nth(best->custom_private, 4);
-	List	   *spine = lthird(rest);
+	List	   *dims = lthird(rest);
 	List	   *inputs = lfourth(best->custom_private);
+	const int	narms = list_length(custom_plans) - (dims != NIL ? list_length(linitial(dims)) : 0);
 
 	sift_agg_arm_used(TWO_ARM);
-	if (spine != NIL)
-	{
-		OuterVars	o = {lsecond_int(linitial(spine)), ((Plan *) llast(custom_plans))->targetlist};
-
-		inputs = (List *) outer_vars((Node *) inputs, &o);
-		spine = list_make5(linitial(spine), lsecond(spine), outer_vars(lthird(spine), &o), lfourth(spine), outer_vars(list_nth(spine, 4), &o));
-	}
+	dims = sift_two_pack_dims(dims, narms, custom_plans, &inputs);
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_plans = custom_plans;
-	cs->custom_private = lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), spine), lfourth(rest));
+	cs->custom_private = lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), dims), lfourth(rest));
 	cs->scan.plan.qual = lthird(best->custom_private);
 	cs->methods = &sift_agg_two_plan_methods;
 	return &cs->scan.plan;

@@ -26,6 +26,9 @@ extern bool sift_agg_inline_laterals(Query *q);
 extern bool sift_agg_inline_mappings(Query *q);
 extern bool sift_agg_place_dimension_unnests(Query *q);
 
+/* ... a <> ALL (SELECT ..) sub-select made NOT (x = ANY (SELECT ..)) or NOT EXISTS (when correlated and non-nullable) (agg/plan/all_rewrite.c) */
+extern bool sift_agg_all_sublink_rewrite(Query *q);
+
 /* ... a scalar sub-select of one aggregate, an EXISTS or a LATERAL sub-select of aggregates tied to the query by equalities of columns made a join to the table grouped by them, taken when it costs less */
 extern bool sift_agg_flat_decorrelate(Query *q);
 

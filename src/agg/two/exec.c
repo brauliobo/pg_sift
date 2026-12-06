@@ -34,12 +34,17 @@ typedef struct TwoState
 	List	   *inputs;
 	List	   *labels;
 	List	   *sort;
-	List	   *spine;			/* the equalities of the join to the spine (agg/two/int.h), NIL for none */
-	ExprState  *post;			/* the WHERE above a LEFT JOIN to the spine, tested on each joined row (NULL: none) */
+	List	   *dims;			/* packed dims list (dims_list, post_quals), NIL for none */
+	int			ndims;
+	int			dim_kind[SIFT_STAR_MAX_DIMS];
+	int			dim_off[SIFT_STAR_MAX_DIMS];
+	int			dim_ncols[SIFT_STAR_MAX_DIMS];
+	TupleTableSlot *dim_slot;	/* combined virtual slot for all dims when ndims >= 2 || dim_kind[0] == TWO_DIM_LEFT */
+	ExprState  *post;			/* the WHERE above a LEFT JOIN to the dims, tested on each joined row (NULL: none) */
 	ExprContext *post_cx;
-	ExprContext *fold_cx;		/* the inputs of the fold, and the keys of the spine's hash: made once, every run of a rescan uses them */
+	ExprContext *fold_cx;		/* the inputs of the fold, and the keys of the dim hashes: made once, every run of a rescan uses them */
 	ExprContext *hash_cx;
-	List	   *arms;			/* the PlanState of each arm, which are not the node's custom_ps: EXPLAIN shows no node of them; the spine's is */
+	List	   *arms;			/* the PlanState of each arm, which are not the node's custom_ps: EXPLAIN shows no node of them; the dims' are */
 	MemoryContext gcx;
 	SiftAggGroup *group;
 	Tuplesortstate *sorted;		/* the groups in the order of the GROUP BY, when the plan asks for it */
@@ -56,30 +61,69 @@ two_begin(CustomScanState *node, EState *estate, int eflags)
 	TwoState   *st = (TwoState *) node;
 	const CustomScan *cs = (const CustomScan *) node->ss.ps.plan;
 
+	List	   *dims_priv = (List *) list_nth(cs->custom_private, 4);
+	int			narms,
+				tot_cols = 0;
+
 	st->spec = sift_agg_spec_unpack(linitial(cs->custom_private), estate->es_param_list_info);
 	st->inputs = copyObject(lsecond(cs->custom_private));
 	st->labels = lthird(cs->custom_private);
 	st->sort = lfourth(cs->custom_private);
-	st->spine = copyObject((List *) list_nth(cs->custom_private, 4));
+	st->dims = dims_priv != NIL ? copyObject(linitial(dims_priv)) : NIL;
+	st->ndims = list_length(st->dims);
 	st->id_attno = list_length(cs->custom_private) >= 6 ? intVal(list_nth(cs->custom_private, 5)) : 0;
 	fix_opfuncids((Node *) st->inputs);
-	if (st->spine != NIL)
+	if (dims_priv != NIL)
 	{
-		fix_opfuncids(lsecond(st->spine));
-		fix_opfuncids(lthird(st->spine));
-		fix_opfuncids(list_nth(st->spine, 4));
-		st->post = ExecInitQual(lsecond(list_nth(st->spine, 4)), NULL);
+		Node	   *post = copyObject(lsecond(dims_priv));
+
+		foreach_node(List, dm, st->dims)
+		{
+			List	   *ops = lfourth(dm);
+
+			fix_opfuncids(lsecond(dm));
+			fix_opfuncids(lthird(dm));
+			fix_opfuncids(lfourth(ops));
+			st->dim_kind[foreach_current_index(dm)] = intVal(linitial(dm));
+		}
+		fix_opfuncids(post);
+		st->post = ExecInitQual((List *) post, NULL);
 		st->post_cx = CreateExprContext(estate);
 		st->hash_cx = CreateExprContext(estate);
 	}
 	st->fold_cx = CreateExprContext(estate);
 	if (st->sort != NIL)
 		st->sorted_slot = ExecInitExtraTupleSlot(estate, node->ss.ss_ScanTupleSlot->tts_tupleDescriptor, &TTSOpsMinimalTuple);
+	narms = list_length(cs->custom_plans) - st->ndims;
 	foreach_ptr(Plan, arm, cs->custom_plans)
-		if (st->spine != NIL && arm == llast(cs->custom_plans))
-			node->custom_ps = list_make1(ExecInitNode(arm, estate, eflags));
+		if (foreach_current_index(arm) >= narms)
+			node->custom_ps = lappend(node->custom_ps, ExecInitNode(arm, estate, eflags));
 		else
 			st->arms = lappend(st->arms, ExecInitNode(arm, estate, eflags));
+	if (st->ndims >= 2 || (st->ndims == 1 && st->dim_kind[0] == 2))
+	{
+		TupleDesc	td;
+		AttrNumber	attno = 1;
+
+		for (int d = 0; d < st->ndims; d++)
+		{
+			TupleDesc	dt = ExecGetResultType((PlanState *) list_nth(node->custom_ps, d));
+
+			st->dim_off[d] = tot_cols;
+			st->dim_ncols[d] = dt->natts;
+			tot_cols += dt->natts;
+		}
+		td = CreateTemplateTupleDesc(Max(tot_cols, 1));
+		for (int d = 0; d < st->ndims; d++)
+		{
+			TupleDesc	dt = ExecGetResultType((PlanState *) list_nth(node->custom_ps, d));
+
+			for (int c = 0; c < dt->natts; c++)
+				TupleDescCopyEntry(td, attno++, dt, c + 1);
+		}
+		sift_tupdesc_finalize(td);
+		st->dim_slot = ExecInitExtraTupleSlot(estate, td, &TTSOpsVirtual);
+	}
 }
 
 /* a pair of a cell and a spine row (NULL: no spine) the WHERE above the join holds for, into the groups */
@@ -158,27 +202,89 @@ fold_hashed(TwoState *st, TwoFold *fold, TwoHash *hash)
 		fold_unmatched(st, fold, hash);
 }
 
-/* every cell of the arms, and with a spine every pair of a cell and a spine row it matches; the hash of the spine and its spill files go whichever way the fold ends */
+static void
+probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, int d)
+{
+	TupleTableSlot *sp;
+	const int	off = st->dim_off[d];
+	const int	nc = st->dim_ncols[d];
+	bool		matched = false;
+
+	if (d == st->ndims)
+	{
+		ExecStoreVirtualTuple(st->dim_slot);
+		fold_pair(st, fold, cell, st->dim_slot);
+		return;
+	}
+	st->hash_cx->ecxt_outertuple = st->dim_slot;
+	st->hash_cx->ecxt_innertuple = st->dim_slot;
+	sift_two_hash_probe(hashes[d], cell);
+	while ((sp = sift_two_hash_next(hashes[d])) != NULL)
+	{
+		matched = true;
+		slot_getallattrs(sp);
+		for (int c = 0; c < nc; c++)
+		{
+			st->dim_slot->tts_values[off + c] = sp->tts_values[c];
+			st->dim_slot->tts_isnull[off + c] = sp->tts_isnull[c];
+		}
+		probe_dims(st, fold, hashes, cell, d + 1);
+	}
+	if (!matched && st->dim_kind[d] == 2)
+	{
+		for (int c = 0; c < nc; c++)
+		{
+			st->dim_slot->tts_values[off + c] = (Datum) 0;
+			st->dim_slot->tts_isnull[off + c] = true;
+		}
+		probe_dims(st, fold, hashes, cell, d + 1);
+	}
+}
+
+/* every cell of the arms, and with outer dims every pair of a cell and matched dim rows; the hashes and their spill files go whichever way the fold ends */
 static void
 fold_arms(TwoState *st, TwoFold *fold)
 {
-	TwoHash    *hash;
+	TwoHash    *hashes[SIFT_STAR_MAX_DIMS] = {0};
 
-	if (st->spine == NIL)
+	if (st->ndims == 0)
 	{
 		foreach_ptr(PlanState, arm, st->arms)
 			for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
 				fold_pair(st, fold, cell, NULL);
 		return;
 	}
-	hash = sift_two_hash_new(st->spine, linitial(st->css.custom_ps), st->hash_cx, st->gcx);
+	if (st->ndims == 1 && st->dim_kind[0] != 2)
+	{
+		TwoHash    *hash = sift_two_hash_new(linitial(st->dims), linitial(st->css.custom_ps), st->hash_cx, st->gcx, true);
+
+		PG_TRY();
+		{
+			fold_hashed(st, fold, hash);
+		}
+		PG_FINALLY();
+		{
+			sift_two_hash_close(hash);
+		}
+		PG_END_TRY();
+		return;
+	}
 	PG_TRY();
 	{
-		fold_hashed(st, fold, hash);
+		for (int d = 0; d < st->ndims; d++)
+			hashes[d] = sift_two_hash_new(list_nth(st->dims, d), list_nth(st->css.custom_ps, d), st->hash_cx, st->gcx, false);
+		foreach_ptr(PlanState, arm, st->arms)
+			for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
+			{
+				ExecClearTuple(st->dim_slot);
+				probe_dims(st, fold, hashes, cell, 0);
+			}
 	}
 	PG_FINALLY();
 	{
-		sift_two_hash_close(hash);
+		for (int d = 0; d < st->ndims; d++)
+			if (hashes[d] != NULL)
+				sift_two_hash_close(hashes[d]);
 	}
 	PG_END_TRY();
 }
@@ -242,7 +348,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	TwoFold    *fold;
 	uint64		grans0;
 
-	if (st->spine != NIL || list_length(st->arms) != 1)
+	if (st->ndims != 0 || list_length(st->arms) != 1)
 		return false;
 	arm = linitial(st->arms);
 	if (IsA(arm, SubqueryScanState))

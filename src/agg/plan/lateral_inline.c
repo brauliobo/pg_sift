@@ -37,6 +37,8 @@ typedef struct Inline
 {
 	Index		rti;			/* the sub-select's entry, and the join's (0: none), whose columns name the sub-select's */
 	Index		jrti;
+	Index		outer_oj;		/* for inlined LEFT JOIN LATERAL mapping: outer->rtindex removed from dim vars, kept on elem vars */
+	Index		dim_rti;		/* mapped dimension relid after OffsetVarNodes (0 when none) */
 	List	   *cols;			/* the expression each column of it becomes, in the terms of the query; NULL: the column stays */
 	int			depth;
 	bool		whole;			/* a whole-row reference of the entry, or a column of the join's */
@@ -44,6 +46,28 @@ typedef struct Inline
 	Bitmapset  *read;			/* the raising columns read, and those read where every row reaching the read evaluates them */
 	Bitmapset  *always;
 } Inline;
+
+typedef struct SplitNull
+{
+	Index		dim_rti;
+	Bitmapset  *elem_null;
+	Bitmapset  *dim_null;
+} SplitNull;
+
+static Node *
+split_null_mutator(Node *n, SplitNull *sn)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var		   *v = (Var *) copyObject(n);
+
+		v->varnullingrels = bms_union(v->varnullingrels, v->varno == (int) sn->dim_rti ? sn->dim_null : sn->elem_null);
+		return (Node *) v;
+	}
+	return expression_tree_mutator(n, split_null_mutator, sn);
+}
 
 static Node *
 inline_mutator(Node *n, Inline *in)
@@ -54,7 +78,21 @@ inline_mutator(Node *n, Inline *in)
 		return NULL;
 	if (IsA(n, Var) && ((Var *) n)->varlevelsup == in->depth && ((Var *) n)->varno == in->rti && list_nth(in->cols, ((Var *) n)->varattno - 1) != NULL)
 	{
-		r = add_nulling_relids(copyObject(list_nth(in->cols, ((Var *) n)->varattno - 1)), bms_make_singleton(in->rti), ((Var *) n)->varnullingrels);
+		Node	   *col = copyObject(list_nth(in->cols, ((Var *) n)->varattno - 1));
+		Bitmapset  *vnull = ((Var *) n)->varnullingrels;
+
+		if (in->dim_rti != 0 && in->outer_oj != 0)
+		{
+			SplitNull	sn = {
+				.dim_rti = in->dim_rti,
+				.elem_null = bms_del_member(bms_copy(vnull), in->rti),
+				.dim_null = bms_del_member(bms_del_member(bms_copy(vnull), in->rti), in->outer_oj)
+			};
+
+			r = split_null_mutator(col, &sn);
+		}
+		else
+			r = add_nulling_relids(col, bms_make_singleton(in->rti), vnull);
 		IncrementVarSublevelsUp(r, in->depth, 0);
 		return r;
 	}
@@ -472,12 +510,51 @@ reads_table_column(List *stack, const Var *v)
 	return false;
 }
 
+/* At least one top-level conjunct in ON fails (evaluates to NULL/FALSE) whenever elem produced no row (all elem columns NULL). */
+static bool
+elem_null_fails_on(const Node *quals, Index elem_rti)
+{
+	if (quals == NULL)
+		return false;
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
+		if (!agg_node_nonstrict(c) && bms_is_member(elem_rti, pull_varnos(NULL, c)))
+			return true;
+	return false;
+}
+
+static bool
+left_mapping_target_ok(const SiftAggElemRte *exp, const Query *s)
+{
+	if (exp->fn == SAGG_E_EACH || exp->fn == SAGG_E_EACH_TEXT)
+		return true;
+	foreach_node(TargetEntry, te, s->targetList)
+		if (!IsA(te->expr, Var) && !agg_node_null_on_null((Node *) te->expr))
+			return false;
+	return true;
+}
+
+static Expr *
+gate_each_expr(Index elem_rti, Expr *e)
+{
+	NullTest   *nt;
+	Var		   *k;
+
+	if (IsA(e, Var) || agg_node_null_on_null((Node *) e))
+		return e;
+	k = makeVar(elem_rti, 1, TEXTOID, -1, DEFAULT_COLLATION_OID, 0);
+	nt = makeNode(NullTest);
+	nt->arg = (Expr *) k;
+	nt->nulltesttype = IS_NOT_NULL;
+	nt->location = -1;
+	return (Expr *) sift_agg_case_when((Node *) nt, (Node *) e);
+}
+
 /*
  * Associate the mapping LEFT JOIN of an expansion the aggregate scan unnests (sift_agg_unnest_rte_function: jsonb_each, jsonb_to_recordset ...) of one document with its fact and members, so
- * its ON can read both below a nullable input. stack: q, then the queries around it
+ * its ON can read both below a nullable input (INNER or LEFT JOIN LATERAL). stack: q, then the queries around it
  */
 static bool
-inline_mapping(List *stack)
+inline_mapping_at(List *stack, Node **at)
 {
 	Query	   *q = linitial(stack);
 	JoinExpr   *outer;
@@ -488,12 +565,18 @@ inline_mapping(List *stack)
 	Query	   *s;
 	Inline		in = {0};
 	SiftAggElemRte expansion;
+	Index		elem_rti;
 
-	if (!joined_rows(q) || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
+	if (!IsA(*at, JoinExpr))
 		return false;
-	outer = linitial(q->jointree->fromlist);
+	outer = (JoinExpr *) *at;
+	if ((outer->jointype == JOIN_INNER || outer->jointype == JOIN_LEFT) && inline_mapping_at(stack, &outer->larg))
+		return true;
+	if (outer->jointype == JOIN_INNER && inline_mapping_at(stack, &outer->rarg))
+		return true;
 	rte = from_rte(q, outer->rarg);
-	if (outer->jointype != JOIN_INNER || !on_true(outer) || rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
+	if ((outer->jointype != JOIN_INNER && outer->jointype != JOIN_LEFT) || !on_true(outer) ||
+		rte == NULL || rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->security_barrier)
 		return false;
 	s = rte->subquery;
 	if (!plain_rows(s) || list_length(s->rtable) != 3 || s->jointree->quals != NULL ||
@@ -505,9 +588,14 @@ inline_mapping(List *stack)
 	if (map->jointype != JOIN_LEFT || elem == NULL || elem->rtekind != RTE_FUNCTION || list_length(elem->functions) != 1 ||
 		dim == NULL || dim->rtekind != RTE_RELATION || agg_query_rte_has_rls(s, dim))
 		return false;
+	elem_rti = ((const RangeTblRef *) map->larg)->rtindex;
+	if (outer->jointype == JOIN_LEFT && !elem_null_fails_on(map->quals, elem_rti))
+		return false;
 	fn = (const FuncExpr *) linitial_node(RangeTblFunction, elem->functions)->funcexpr;
 	if (!IsA(fn, FuncExpr) || list_length(fn->args) != 1 || pull_vars_of_level(linitial(fn->args), 0) != NIL ||
 		list_length(pull_vars_of_level(linitial(fn->args), 1)) != 1 || !sift_agg_unnest_rte_function(linitial(elem->functions), linitial(fn->args), &expansion))
+		return false;
+	if (outer->jointype == JOIN_LEFT && !left_mapping_target_ok(&expansion, s))
 		return false;
 	doc = linitial(pull_vars_of_level(linitial(fn->args), 1));
 	if (!reads_table_column(stack, doc) || inner_member(&outer->larg, doc->varno) == NULL ||
@@ -522,19 +610,39 @@ inline_mapping(List *stack)
 	if (in.whole)
 		return false;
 
-	s = copyObject(s);
-	OffsetVarNodes((Node *) s, list_length(q->rtable), 0);
-	IncrementVarSublevelsUp((Node *) s, -1, 1);
-	map = linitial(s->jointree->fromlist);
-	foreach_node(TargetEntry, te, s->targetList)
-		in.cols = lappend(in.cols, te->expr);
-	outer->rarg = map->larg;
-	map->larg = (Node *) outer;
-	linitial(q->jointree->fromlist) = map;
-	CombineRangeTables(&q->rtable, &q->rteperminfos, s->rtable, s->rteperminfos);
-	rt_fetch(((RangeTblRef *) outer->rarg)->rtindex, q->rtable)->lateral = true;
-	*q = *(Query *) query_tree_mutator(q, inline_mutator, &in, QTW_IGNORE_RT_SUBQUERIES);
+	{
+		const int	rtoff = list_length(q->rtable);
+
+		s = copyObject(s);
+		OffsetVarNodes((Node *) s, rtoff, 0);
+		IncrementVarSublevelsUp((Node *) s, -1, 1);
+		map = linitial(s->jointree->fromlist);
+		elem_rti = ((RangeTblRef *) map->larg)->rtindex;
+		if (outer->jointype == JOIN_LEFT)
+		{
+			in.outer_oj = outer->rtindex;
+			in.dim_rti = ((RangeTblRef *) map->rarg)->rtindex;
+		}
+		foreach_node(TargetEntry, te, s->targetList)
+			in.cols = lappend(in.cols, outer->jointype == JOIN_LEFT ? gate_each_expr(elem_rti, te->expr) : te->expr);
+		outer->rarg = map->larg;
+		map->larg = (Node *) outer;
+		*at = (Node *) map;
+		CombineRangeTables(&q->rtable, &q->rteperminfos, s->rtable, s->rteperminfos);
+		rt_fetch(elem_rti, q->rtable)->lateral = true;
+		*q = *(Query *) query_tree_mutator(q, inline_mutator, &in, QTW_IGNORE_RT_SUBQUERIES);
+	}
 	return true;
+}
+
+static bool
+inline_mapping(List *stack)
+{
+	Query	   *q = linitial(stack);
+
+	if (!joined_rows(q) || list_length(q->jointree->fromlist) != 1)
+		return false;
+	return inline_mapping_at(stack, (Node **) &linitial(q->jointree->fromlist));
 }
 
 typedef struct MappingWalk
@@ -569,16 +677,64 @@ sift_agg_inline_mappings(Query *q)
 	return w.found;
 }
 
+/* Find relation rti inside INNER/LEFT join tree *at; accumulate LEFT join rtindexes crossed on nullable rarg paths into *crossed. */
+static Node **
+dim_target_member(Node **at, Index rti, Relids *crossed)
+{
+	JoinExpr   *j = (JoinExpr *) *at;
+	Node	  **member;
+
+	if (IsA(j, RangeTblRef))
+		return ((RangeTblRef *) j)->rtindex == rti ? at : NULL;
+	if (!IsA(j, JoinExpr) || (j->jointype != JOIN_INNER && j->jointype != JOIN_LEFT) || j->alias != NULL || j->usingClause != NIL)
+		return NULL;
+	member = dim_target_member(&j->larg, rti, crossed);
+	if (member != NULL)
+		return member;
+	member = dim_target_member(&j->rarg, rti, crossed);
+	if (member != NULL && j->jointype == JOIN_LEFT && j->rtindex != 0)
+		*crossed = bms_add_member(*crossed, j->rtindex);
+	return member;
+}
+
+static bool
+only_dim_and_laterals(const Query *q, const Node *n, Index dim_rti)
+{
+	if (IsA(n, RangeTblRef))
+	{
+		const Index rti = ((const RangeTblRef *) n)->rtindex;
+		const RangeTblEntry *rte = rt_fetch(rti, q->rtable);
+
+		return rti == dim_rti || (rte->rtekind == RTE_FUNCTION && rte->lateral);
+	}
+	if (!IsA(n, JoinExpr))
+		return false;
+	return only_dim_and_laterals(q, ((const JoinExpr *) n)->larg, dim_rti) &&
+		only_dim_and_laterals(q, ((const JoinExpr *) n)->rarg, dim_rti);
+}
+
 static bool
 place_dimension_unnest(Query *q, Node **at)
 {
 	JoinExpr   *j = (JoinExpr *) *at;
 	const RangeTblEntry *rte;
 	const Node *fn;
-	const Var  *array;
+	Var		   *array;
 	Node	  **member;
+	Relids		crossed = NULL;
+	bool		found = false;
 
-	if (!IsA(j, JoinExpr) || j->jointype != JOIN_LEFT || j->alias != NULL || j->usingClause != NIL || !on_every_row(j) ||
+	if (!IsA(j, JoinExpr))
+		return false;
+	if (j->jointype == JOIN_INNER || j->jointype == JOIN_LEFT)
+	{
+		found |= place_dimension_unnest(q, &j->larg);
+		if (j->jointype == JOIN_INNER)
+			found |= place_dimension_unnest(q, &j->rarg);
+		if (found)
+			return true;
+	}
+	if (j->jointype != JOIN_LEFT || j->alias != NULL || j->usingClause != NIL || !on_every_row(j) ||
 		!IsA(j->larg, JoinExpr) || !IsA(j->rarg, RangeTblRef))
 		return false;
 	rte = rt_fetch(((RangeTblRef *) j->rarg)->rtindex, q->rtable);
@@ -588,13 +744,32 @@ place_dimension_unnest(Query *q, Node **at)
 	if (!IsA(fn, FuncExpr) || ((const FuncExpr *) fn)->funcid != F_UNNEST_ANYARRAY)
 		return false;
 	array = linitial(((const FuncExpr *) fn)->args);
-	if (!IsA(array, Var) || array->varlevelsup != 0 || array->varnullingrels != NULL ||
-		rt_fetch(array->varno, q->rtable)->rtekind != RTE_RELATION || (member = inner_member(&j->larg, array->varno)) == NULL ||
+	if (!IsA(array, Var) || array->varlevelsup != 0 ||
+		rt_fetch(array->varno, q->rtable)->rtekind != RTE_RELATION ||
+		only_dim_and_laterals(q, j->larg, array->varno) ||
+		(member = dim_target_member(&j->larg, array->varno, &crossed)) == NULL ||
+		!bms_is_subset(array->varnullingrels, crossed) ||
 		contain_volatile_functions((Node *) q))
 		return false;
-	*at = j->larg;
-	j->larg = *member;
-	*member = (Node *) j;
+	{
+		const Index urti = ((RangeTblRef *) j->rarg)->rtindex;
+
+		array->varnullingrels = bms_del_members(bms_copy(array->varnullingrels), crossed);
+		*at = j->larg;
+		j->larg = *member;
+		*member = (Node *) j;
+		if (!bms_is_empty(crossed))
+		{
+			Relids		utarg = bms_make_singleton(urti);
+
+			q->targetList = (List *) add_nulling_relids((Node *) q->targetList, utarg, crossed);
+			q->havingQual = add_nulling_relids(q->havingQual, utarg, crossed);
+			q->jointree->quals = add_nulling_relids(q->jointree->quals, utarg, crossed);
+			foreach_node(RangeTblEntry, grte, q->rtable)
+				if (grte->rtekind == RTE_GROUP && grte->groupexprs != NIL)
+					grte->groupexprs = (List *) add_nulling_relids((Node *) grte->groupexprs, utarg, crossed);
+		}
+	}
 	return true;
 }
 
@@ -608,6 +783,133 @@ sift_agg_place_dimension_unnests(Query *q)
 	if (q->commandType != CMD_SELECT || q->rowMarks != NIL || (!q->hasAggs && q->groupClause == NIL))
 		return false;
 	foreach(lc, q->jointree->fromlist)
-		found |= place_dimension_unnest(q, (Node **) &lfirst(lc));
+		while (place_dimension_unnest(q, (Node **) &lfirst(lc)))
+			found = true;
 	return found;
+}
+
+typedef struct Reads
+{
+	Index		rti;			/* the sub-select's entry */
+	Index		jrti;			/* the join's entry (0: none); around: the entries of the joins around it, whose aliases hold the sub-select's columns */
+	Bitmapset  *around;
+	int			level;
+	bool		found;
+} Reads;
+
+static bool
+reads_walker(Node *n, Reads *c)
+{
+	bool		r;
+
+	if (n == NULL || c->found)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Var))
+	{
+		Var		   *v = (Var *) n;
+
+		c->found = v->varlevelsup == c->level && (v->varno == c->rti || (c->jrti != 0 && v->varno == c->jrti) || bms_is_member(v->varno, c->around));
+		return false;
+	}
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, reads_walker, c);
+	c->level++;
+	r = query_tree_walker((Query *) n, reads_walker, c, QTW_IGNORE_JOINALIASES);
+	c->level--;
+	return r;
+}
+
+static bool
+is_read(Query *q, JoinExpr *j, Index rti, Bitmapset *around)
+{
+	Reads		c = {rti, j->rtindex, around, 0, false};
+	Node	   *quals = j->quals;
+
+	j->quals = NULL;
+	query_tree_walker(q, reads_walker, &c, QTW_IGNORE_JOINALIASES);
+	j->quals = quals;
+	return c.found;
+}
+
+bool
+sift_agg_one_row_query(Query *sq)
+{
+	Const	   *limit;
+
+	if (sq->commandType != CMD_SELECT || sq->limitOption != LIMIT_OPTION_COUNT || sq->limitCount == NULL || sq->rowMarks != NIL || sq->hasModifyingCTE ||
+		contain_volatile_functions((Node *) sq))
+		return false;
+	limit = (Const *) eval_const_expressions(NULL, sq->limitCount);
+	return IsA(limit, Const) && !limit->constisnull && limit->consttype == INT8OID && DatumGetInt64(limit->constvalue) == 1;
+}
+
+static Node *
+drop_in(Query *q, Node *jt, Bitmapset *around)
+{
+	JoinExpr   *j = (JoinExpr *) jt;
+	Bitmapset  *inner;
+	RangeTblEntry *rte;
+
+	if (IsA(jt, FromExpr))
+	{
+		ListCell   *lc;
+
+		foreach(lc, ((FromExpr *) jt)->fromlist)
+			lfirst(lc) = drop_in(q, lfirst(lc), around);
+		return jt;
+	}
+	if (!IsA(jt, JoinExpr))
+		return jt;
+	inner = j->rtindex != 0 ? bms_add_member(bms_copy(around), j->rtindex) : around;
+	j->larg = drop_in(q, j->larg, inner);
+	j->rarg = drop_in(q, j->rarg, inner);
+	if (j->jointype != JOIN_LEFT || !IsA(j->rarg, RangeTblRef))
+		return jt;
+	rte = rt_fetch(((RangeTblRef *) j->rarg)->rtindex, q->rtable);
+	if (rte->rtekind != RTE_SUBQUERY || !sift_agg_one_row_query(rte->subquery) || contain_volatile_functions(j->quals) ||
+		agg_query_dropped_may_raise(q, (Node *) list_make2(j->quals, rte->subquery)) ||
+		is_read(q, j, ((RangeTblRef *) j->rarg)->rtindex, around))
+		return jt;
+	if (j->rtindex != 0)
+		rt_fetch(j->rtindex, q->rtable)->jointype = JOIN_INNER;
+	return j->larg;
+}
+
+static void drop_level(Query *q);
+
+static bool
+drop_sublinks(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		drop_level((Query *) n);
+		return false;
+	}
+	return expression_tree_walker(n, drop_sublinks, cx);
+}
+
+static void
+drop_level(Query *q)
+{
+	if (q->commandType != CMD_SELECT || q->rowMarks != NIL)
+		return;
+	foreach_node(CommonTableExpr, cte, q->cteList)
+		drop_level(castNode(Query, cte->ctequery));
+	if (q->setOperations == NULL)
+		foreach_node(RangeTblEntry, rte, q->rtable)
+			if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier)
+				drop_level(rte->subquery);
+	if (q->hasSubLinks)
+		query_tree_walker(q, drop_sublinks, NULL, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+	q->jointree = (FromExpr *) drop_in(q, (Node *) q->jointree, NULL);
+}
+
+void
+sift_agg_drop_unused_laterals(Query *q)
+{
+	drop_level(q);
 }

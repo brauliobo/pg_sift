@@ -45,6 +45,7 @@ struct TwoHash
 	int16	   *key_len;		/* of the spine's side of each key */
 	bool	   *key_byval;
 	bool		left;
+	bool		allow_spill;
 	ExprState  *match;			/* the other conditions of the join (NULL: none) */
 	ExprContext *econtext;
 	TupleTableSlot *slot;		/* the spine's tuple */
@@ -197,7 +198,7 @@ add_row(TwoHash *h, TupleTableSlot *s, int64 *cap, uint64 budget, const PlanStat
 			bytes = add_size(bytes, datumGetSize(row.key[k], false, h->key_len[k]));
 
 	MemoryContextSwitchTo(h->cx);
-	if (h->spill == NULL && h->bytes + bytes > budget)
+	if (h->allow_spill && h->spill == NULL && h->bytes + bytes > budget)
 		spill_begin(h, budget, ps);
 	if (h->spill != NULL)
 		spill_row(h, &row);
@@ -241,22 +242,24 @@ build_buckets(TwoHash *h)
 }
 
 TwoHash *
-sift_two_hash_new(List *spine, PlanState *ps, ExprContext *econtext, MemoryContext cx)
+sift_two_hash_new(List *dim, PlanState *ps, ExprContext *econtext, MemoryContext cx, bool allow_spill)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	TwoHash    *h = palloc0(sizeof(TwoHash));
 	int64		cap = 64;
 	const uint64 budget = sift_hash_budget();
+	List	   *ops_list = lfourth(dim);
 
-	h->left = linitial_int(linitial(spine)) != 0;
+	h->left = intVal(linitial(dim)) == 1;
+	h->allow_spill = allow_spill;
 	h->budget = budget;
 	h->cx = cx;
 	h->rows_cx = sift_mem_allocset_create(cx, "sift spine rows");
 	h->eval_cx = AllocSetContextCreate(cx, "sift spine keys", ALLOCSET_SMALL_SIZES);
 	h->probe_cx = AllocSetContextCreate(cx, "sift spine probe", ALLOCSET_SMALL_SIZES);
 	h->econtext = econtext;
-	init_keys(h, lsecond(spine), lthird(spine), linitial(lfourth(spine)), lsecond(lfourth(spine)), lthird(lfourth(spine)));
-	h->match = ExecInitQual(linitial(list_nth(spine, 4)), NULL);
+	init_keys(h, lsecond(dim), lthird(dim), linitial(ops_list), lsecond(ops_list), lthird(ops_list));
+	h->match = ExecInitQual(lfourth(ops_list), NULL);
 	h->slot = MakeSingleTupleTableSlot(ExecGetResultType(ps), &TTSOpsMinimalTuple);
 	h->keys = palloc0(h->nkeys * sizeof(Datum));
 	h->key_nulls = palloc(h->nkeys * sizeof(bool));
