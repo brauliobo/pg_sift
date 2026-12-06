@@ -59,7 +59,7 @@ INSERT INTO nm_q VALUES
 	('b_asc',          $q$SELECT id, b FROM nm ORDER BY b, id LIMIT 25$q$),
 	('b_desc',         $q$SELECT id, b FROM nm ORDER BY b DESC NULLS LAST, id LIMIT 25$q$),
 	('b_offset',       $q$SELECT id, b FROM nm ORDER BY b DESC, id LIMIT 20 OFFSET 1500$q$),
-	-- c::text: an output cast (the I/O cast of the planner may raise) that the scan computes for the best rows alone and PostgreSQL for every row keeps the normal plan
+	-- c::text: the output cast of a builtin type raises for no value, so the scan computes it for the best rows alone
 	('c_asc',          $q$SELECT id, c, c::text AS t FROM nm ORDER BY c, id LIMIT 40$q$),
 	('c_desc',         $q$SELECT id, c, c::text AS t FROM nm ORDER BY c DESC, id LIMIT 40$q$),
 	('c_nulls_first',  $q$SELECT id, c FROM nm ORDER BY c NULLS FIRST, id LIMIT 25$q$),
@@ -95,8 +95,8 @@ NOTICE:  table "nm_b" does not exist, skipping
  build | b_asc         | same+topn 25
  build | b_desc        | same+topn 25
  build | b_offset      | same+topn 20
- build | c_asc         | same 40
- build | c_desc        | same 40
+ build | c_asc         | same+topn 40
+ build | c_desc        | same+topn 40
  build | c_filter      | same+topn 30
  build | c_nulls_first | same+topn 25
  build | c_offset      | same+topn 30
@@ -111,7 +111,7 @@ SELECT tag, nm_check(q, 2) FROM nm_q WHERE tag IN ('a_asc', 'a_desc', 'c_asc', '
 ----------+--------------
  a_asc    | same+topn 25
  a_desc   | same+topn 25
- c_asc    | same 40
+ c_asc    | same+topn 40
  two_keys | same+topn 30
 (4 rows)
 
@@ -158,8 +158,8 @@ SELECT * FROM nm_stage('segments');
  segments | b_asc         | same+topn 25
  segments | b_desc        | same+topn 25
  segments | b_offset      | same+topn 20
- segments | c_asc         | same 40
- segments | c_desc        | same 40
+ segments | c_asc         | same+topn 40
+ segments | c_desc        | same+topn 40
  segments | c_filter      | same+topn 30
  segments | c_nulls_first | same+topn 25
  segments | c_offset      | same+topn 30
@@ -204,8 +204,8 @@ SELECT * FROM nm_stage('buffer');
  buffer | b_asc         | same+topn 25
  buffer | b_desc        | same+topn 25
  buffer | b_offset      | same+topn 20
- buffer | c_asc         | same 40
- buffer | c_desc        | same 40
+ buffer | c_asc         | same+topn 40
+ buffer | c_desc        | same+topn 40
  buffer | c_filter      | same+topn 30
  buffer | c_nulls_first | same+topn 25
  buffer | c_offset      | same+topn 30
@@ -238,7 +238,7 @@ SELECT tag, nm_check(q) FROM nm_q WHERE tag IN ('a_asc', 'a_filter', 'b_desc', '
  a_asc    | same+topn 25
  a_filter | same+topn 30
  b_desc   | same+topn 25
- c_desc   | same 40
+ c_desc   | same+topn 40
  two_keys | same+topn 30
 (5 rows)
 
@@ -267,8 +267,8 @@ SELECT * FROM nm_stage('merged');
  merged | b_asc         | same+topn 25
  merged | b_desc        | same+topn 25
  merged | b_offset      | same+topn 20
- merged | c_asc         | same 40
- merged | c_desc        | same 40
+ merged | c_asc         | same+topn 40
+ merged | c_desc        | same+topn 40
  merged | c_filter      | same+topn 30
  merged | c_nulls_first | same+topn 25
  merged | c_offset      | same+topn 30
@@ -297,8 +297,8 @@ SELECT * FROM nm_stage('vacuumed');
  vacuumed | b_asc         | same+topn 25
  vacuumed | b_desc        | same+topn 25
  vacuumed | b_offset      | same+topn 20
- vacuumed | c_asc         | same 40
- vacuumed | c_desc        | same 40
+ vacuumed | c_asc         | same+topn 40
+ vacuumed | c_desc        | same+topn 40
  vacuumed | c_filter      | same+topn 30
  vacuumed | c_nulls_first | same+topn 25
  vacuumed | c_offset      | same+topn 30
@@ -332,7 +332,7 @@ SELECT tag, nm_check(replace(q, 'FROM nm ', 'FROM np ')) FROM nm_q WHERE tag IN 
  a_desc   | same+topn 25
  a_filter | same+topn 30
  b_desc   | same+topn 25
- c_asc    | same 40
+ c_asc    | same+topn 40
  two_keys | same+topn 30
 (6 rows)
 
@@ -344,9 +344,9 @@ SELECT nm_check($q$SELECT id, a FROM nt ORDER BY a, id LIMIT 25$q$) AS table_a_a
 	   nm_check($q$SELECT id, a FROM nt ORDER BY a DESC NULLS LAST, id LIMIT 25$q$) AS table_a_desc,
 	   nm_check($q$SELECT id, c, c::text AS t FROM nt ORDER BY c, id LIMIT 40$q$) AS table_c_asc,
 	   nm_check($q$SELECT id, a FROM nt WHERE g = 3 ORDER BY a DESC, id LIMIT 30 OFFSET 100$q$) AS table_filter;
- table_a_asc  | table_a_desc | table_c_asc | table_filter 
---------------+--------------+-------------+--------------
- same+topn 25 | same+topn 25 | same 40     | same+topn 30
+ table_a_asc  | table_a_desc | table_c_asc  | table_filter 
+--------------+--------------+--------------+--------------
+ same+topn 25 | same+topn 25 | same+topn 40 | same+topn 30
 (1 row)
 
 -- a numeric the lanes cannot hold in their index (the byte budget of a unit lowered to 64 kB): the unit keeps the value as overflow

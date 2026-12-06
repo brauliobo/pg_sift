@@ -54,12 +54,14 @@ extern bool agg_node_has_param(const Node *node);
 
 /* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
+/* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */
 extern bool agg_query_expr_may_raise(Query *q, Node *n);
 /* An aggregate of q may raise for the rows it folds: PostgreSQL folds the rows of every group before it gives the first, so the rows of no group may be left unread */
 extern bool agg_query_aggs_may_raise(Query *q);
 extern bool agg_query_one_row(const Query *q);
-/* A condition of the table may raise (agg_node_may_raise): PostgreSQL tests it on every row of the table before a join drops one, so no key of a joined table may narrow the rows ahead of it */
-extern bool agg_rel_quals_may_raise(const RelOptInfo *rel);
+/* A condition (RestrictInfo, other than a pseudo-constant) may raise (agg_node_may_raise): PostgreSQL tests those of a table on every row of it before a join drops one, so no key of a joined
+ * table may narrow the rows ahead of them */
+extern bool agg_rinfos_may_raise(const List *rinfos);
 
 /* The expression may be non-NULL, or raise, where its columns are NULL: contain_nonstrict_functions, and the JSON queries and domain coercions it takes for strict */
 extern bool agg_node_nonstrict(Node *n);

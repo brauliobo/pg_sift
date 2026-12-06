@@ -38,6 +38,12 @@ extern bool sift_agg_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const
 extern List *sift_agg_exists_split_values(const SiftAggExistsSplit *sx);
 extern const Const *sift_agg_exists_split_else(const SiftAggExistsSplit *sx);
 
+/*
+ * A key of the groups or an aggregate of exprs (the outputs and the HAVING of the statement) that may raise beside an EXISTS of the FILTERs, which PostgreSQL may compute for a row first, or a
+ * CASE of an argument of an aggregate with an EXISTS out of its first WHEN, which PostgreSQL tests for the rows the arms before it leave alone: the normal plan keeps those orders
+ */
+extern bool sift_agg_exists_filters_late(const List *filters, Node *exprs);
+
 /* The rows of the statement's own join come once for each row of the fact table, which the count of a row once needs: each dimension keeps one row for a key. A RIGHT or FULL dimension
  * is probed by the row once it passed (agg/pipe.h): it may repeat a key */
 extern bool sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh);

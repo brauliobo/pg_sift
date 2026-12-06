@@ -158,28 +158,33 @@ output_late(PlannerInfo *root, Node *e)
 	return cost.per_tuple > 10 * cpu_operator_cost;
 }
 
-/* n may raise for one row of the table and not another */
+/* n, an output or a sort key of q, may raise for one row its WHERE keeps and not another; for any row of them when the scan skips the rows of an OFFSET, which PostgreSQL computes */
 static bool
-row_raises(Node *n)
+row_raises(Query *q, Node *n)
 {
-	return agg_node_may_raise(row_part(n, NULL));
+	return agg_query_expr_may_raise(q, q->limitOffset != NULL ? n : row_part(n, NULL));
 }
 
 /*
- * PostgreSQL computes the outputs and the sort keys of every row it sorts; the scan computes the outputs other than the keys for the best K alone, and the keys of none of the rows of the
- * granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c): none of those may raise
+ * PostgreSQL computes the outputs and the sort keys of every row it sorts, and of the rows of its OFFSET; the scan computes the outputs other than the keys for the best K alone, the keys
+ * of none of the rows of the granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c), those after the ones it sorts by for the rows that tie
+ * on them, and none of the rows of the OFFSET: none of those may raise
  */
 static bool
 rows_quiet(AggPlan *p)
 {
-	const Query *q = p->root->parse;
+	Query	   *q = p->root->parse;
 	const SiftAggCol *lead = &p->spec.key[p->spec.topk_item[0].pos];
 	const bool	bounded = lead->derive == 0 && lead->src != SAGG_SRC_DIM;
+	const List *tied = list_copy_tail(q->sortClause, p->spec.ntopk);
 	bool		raises = false;
 
 	foreach_node(TargetEntry, te, q->targetList)
-		raises |= (get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause) != NULL ? bounded : !output_late(p->root, (Node *) te->expr)) &&
-			row_raises((Node *) te->expr);
+	{
+		const SortGroupClause *key = get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause);
+
+		raises |= (key != NULL ? bounded || list_member_ptr(tied, key) : q->limitOffset != NULL || !output_late(p->root, (Node *) te->expr)) && row_raises(q, (Node *) te->expr);
+	}
 	return !raises || agg_refused_at(p, AGG_REFUSE_TOPN_SHAPE, NULL);
 }
 

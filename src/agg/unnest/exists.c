@@ -120,34 +120,24 @@ cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictI
 	return c;
 }
 
-typedef struct FilterWalk
-{
-	List	   *filters;
-} FilterWalk;
-
 /* the conditions of the CASE of an argument of an aggregate, which the plan makes FILTERs of (an aggregate of CASE WHEN c THEN x ELSE y END is a FILTER on c and one on c IS NOT TRUE) */
 static bool
-case_conds(Node *n, FilterWalk *w)
+case_conds(Node *n, List **filters)
 {
 	if (n != NULL && IsA(n, CaseExpr))
 		foreach_node(CaseWhen, when, ((CaseExpr *) n)->args)
-			w->filters = lappend(w->filters, when->expr);
-	return n != NULL && expression_tree_walker(n, case_conds, w);
+			*filters = lappend(*filters, when->expr);
+	return n != NULL && expression_tree_walker(n, case_conds, filters);
 }
 
 static bool
-collect_filters(Node *n, FilterWalk *w)
+collect_filters(Node *n, List **filters)
 {
-	if (n == NULL)
-		return false;
-	if (IsA(n, Aggref))
-	{
-		if (((Aggref *) n)->aggfilter != NULL)
-			w->filters = lappend(w->filters, ((Aggref *) n)->aggfilter);
-		(void) case_conds((Node *) ((Aggref *) n)->args, w);
-		return false;
-	}
-	return expression_tree_walker(n, collect_filters, w);
+	if (n == NULL || !IsA(n, Aggref))
+		return n != NULL && expression_tree_walker(n, collect_filters, filters);
+	if (((Aggref *) n)->aggfilter != NULL)
+		*filters = lappend(*filters, ((Aggref *) n)->aggfilter);
+	return case_conds((Node *) ((Aggref *) n)->args, filters) && false;
 }
 
 static List *member_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const SiftAggRel *aggrel);
@@ -200,25 +190,13 @@ typedef enum
 
 #define TV_BIT(v)	(1 << (v))
 
+/* x passes the test t (IS [NOT] TRUE, FALSE or UNKNOWN) */
 static bool
 boolean_test(BoolTestType t, TruthValue x)
 {
-	switch (t)
-	{
-		case IS_TRUE:
-			return x == TV_TRUE;
-		case IS_NOT_TRUE:
-			return x != TV_TRUE;
-		case IS_FALSE:
-			return x == TV_FALSE;
-		case IS_NOT_FALSE:
-			return x != TV_FALSE;
-		case IS_UNKNOWN:
-			return x == TV_NULL;
-		case IS_NOT_UNKNOWN:
-			return x != TV_NULL;
-	}
-	return false;
+	static const TruthValue of[] = {[IS_TRUE] = TV_TRUE, [IS_NOT_TRUE] = TV_TRUE, [IS_FALSE] = TV_FALSE, [IS_NOT_FALSE] = TV_FALSE, [IS_UNKNOWN] = TV_NULL, [IS_NOT_UNKNOWN] = TV_NULL};
+
+	return (x == of[t]) == (t == IS_TRUE || t == IS_FALSE || t == IS_UNKNOWN);
 }
 
 /* the clause under its NOTs and IS [NOT] TRUE, FALSE or UNKNOWN, and in v the value of the whole for each value of it */
@@ -302,42 +280,46 @@ split_cands(PlannerInfo *root, const List *splits, bool table, List *cands, cons
 	return cands;
 }
 
-/* a sub-plan as the constant false: the scan tests it as its FILTER reaches it */
-static Node *
-no_subplans(Node *n, void *cx)
-{
-	return n != NULL && IsA(n, SubPlan) ? (Node *) makeBoolConst(false, false) : expression_tree_mutator(n, no_subplans, cx);
-}
-
-/* a key of the groups or an aggregate (its argument, its FILTER) that may raise, which PostgreSQL may compute for a row before the EXISTS of the FILTER of another aggregate */
+/* the unnest of the EXISTS n (under a NOT, an IS TRUE), and whether its own conditions may raise; false for any other arm */
 static bool
-raises_beside_exists(Node *n, void *cx)
+exists_unnest(const PlannerInfo *root, const Node *n, SiftAggElemRte *one, bool *raises)
 {
-	if (n != NULL && (IsA(n, Aggref) || !contain_agg_clause(n)))
-		return agg_node_may_raise(no_subplans(n, NULL));
-	return n != NULL && expression_tree_walker(n, raises_beside_exists, cx);
-}
-
-/* the FILTER f tests its one sub-plan first: f is the test, or an AND or an OR whose first arm does and whose other arms hold none (PostgreSQL tests the arms from the left) */
-static bool
-test_first(const Node *f)
-{
+	const PlannerInfo *sub;
+	const SubPlan *sp;
 	bool		negated;
 
-	if (is_andclause(f) || is_orclause(f))
-		return test_first(linitial(((const BoolExpr *) f)->args)) && !contain_subplans((Node *) list_delete_first(list_copy(((const BoolExpr *) f)->args)));
-	return test_node(f, false, &negated) != NULL;
+	if ((n = test_node(n, false, &negated)) == NULL || (sp = exists_subplan(root, n, &sub)) == NULL)
+		return false;
+	*raises = agg_rinfos_may_raise(sub_rel(sub)->baserestrictinfo);
+	return sift_agg_unnest_exists_rte(planner_rt_fetch(sub_rel(sub)->relid, (PlannerInfo *) sub), sp, one);
+}
+
+/* the FILTER f tests its sub-plans first: f is the test, or an AND or an OR (tested from the left) whose first arm does, and whose other arms hold none but EXISTS over the unnest of the
+ * first, whose function raised for the row there, with conditions that cannot raise */
+static bool
+test_first(const PlannerInfo *root, const Node *f)
+{
+	const List *args = is_andclause(f) || is_orclause(f) ? ((const BoolExpr *) f)->args : NIL;
+	SiftAggElemRte first, one;
+	bool		negated, raises;
+	const bool	unnest = args != NIL && exists_unnest(root, linitial(args), &first, &raises);
+	bool		ok = args == NIL ? test_node(f, false, &negated) != NULL : test_first(root, linitial(args));
+
+	for (int i = 1; i < list_length(args); i++)
+		ok &= !contain_subplans(list_nth(args, i)) || (unnest && exists_unnest(root, list_nth(args, i), &one, &raises) && !raises && one.fn == first.fn &&
+													   equal(one.array, first.array) && equal(one.names, first.names) && equal(one.types, first.types));
+	return ok;
 }
 
 /* the error of the function of an EXISTS of a FILTER is raised when the pair reaches the groups, after their keys and before the arguments of the aggregates: PostgreSQL tests the arms of the
- * FILTER from the left and computes the keys and aggregates of the row in their order, so an EXISTS after another arm, or beside a key or an aggregate that may raise, keeps the normal plan */
+ * FILTER from the left, so an EXISTS after another arm keeps the normal plan, as one beside a key or an aggregate that may raise does (sift_agg_exists_filters_late) */
 static bool
-filter_exists_ordered(const List *filters, const List *exprs)
+filter_exists_ordered(const PlannerInfo *root, const List *filters, Node *exprs)
 {
-	bool		ordered = !(contain_subplans((Node *) filters) && raises_beside_exists((Node *) exprs, NULL));
+	bool		ordered = !sift_agg_exists_filters_late(filters, exprs);
 
 	foreach_ptr(Node, f, filters)
-		ordered &= !contain_subplans(f) || test_first(f);
+		ordered &= !contain_subplans(f) || test_first(root, f);
 	return ordered;
 }
 
@@ -347,7 +329,7 @@ static List *
 collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, bool or_arms, bool table, const List *splits, const SiftAggRel *aggrel)
 {
 	List	   *cands = NIL;
-	FilterWalk	w = {0};
+	List	   *filters = NIL;
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 	{
@@ -360,14 +342,14 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		else if (or_arms && !ri->pseudoconstant)
 			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel);
 	}
-	collect_filters((Node *) out->reltarget->exprs, &w);
+	collect_filters((Node *) out->reltarget->exprs, &filters);
 	if (extra != NULL)
-		collect_filters(extra->havingQual, &w);
-	foreach_ptr(Expr, filter, w.filters)
+		collect_filters(extra->havingQual, &filters);
+	foreach_ptr(Expr, filter, filters)
 		cands = member_cands(root, (Node *) filter, table, filter_cands(root, (Node *) filter, table, cands, aggrel), aggrel);
 	if (splits != NIL && (cands = split_cands(root, splits, table, cands, aggrel)) == NIL)
 		return NIL;
-	return filter_exists_ordered(w.filters, out->reltarget->exprs) && (aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS) ? cands : NIL;
+	return filter_exists_ordered(root, filters, (Node *) list_make2(out->reltarget->exprs, extra != NULL ? extra->havingQual : NULL)) && (aggrel == NULL || list_length(cands) <= SIFT_AGG_XTESTS) ? cands : NIL;
 }
 
 /* ---- the columns of the elements the tests of the plan read, and one test's comparisons with the columns of its row ---- */

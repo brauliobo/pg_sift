@@ -1,18 +1,22 @@
 /*
  * agg/int_bounds.c - the range of the values an integer expression takes, from its constants (agg/int_bounds.h): a constant, generate_series of constant
  * bounds, a remainder by a constant, a widening cast, and sums, differences and products of those; any other expression of an integer type takes all the
- * values of its type (x + 0, x * 1), and x - x of no volatile x is 0. An operation whose result range stays in its type does not overflow.
+ * values of its type (x + 0, x * 1) but a column the conditions of the rows compare with constants (or a list of them), and the length of a text, and x - x of no
+ * volatile x is 0. An operation whose result range stays in its type does not overflow.
  */
 #include "postgres.h"
 
 #include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
 #include "optimizer/optimizer.h"
+#include "utils/array.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 
 #include "agg/int_bounds.h"
 
@@ -22,7 +26,7 @@ typedef struct Range
 	int64		hi;
 } Range;
 
-static bool range_of(Node *n, Range *r);
+static bool range_of(Node *n, Range *r, Node *quals);
 
 /* the width of an integer operation's name (int48pl: 2 digits) and its operation after them; 0 for another name */
 static size_t
@@ -36,19 +40,19 @@ int_op(const char *name, const char **op)
 
 /* the range of the operation op of the arguments args */
 static bool
-op_range(const char *op, List *args, Range *r)
+op_range(const char *op, List *args, Range *r, Node *quals)
 {
 	Range		a,
 				b;
 	int64		p[4];
 	bool		over = false;
 
-	if (strcmp(op, "mod") == 0 && list_length(args) == 2 && IsA(lsecond(args), Const) && range_of(lsecond(args), &b) && b.lo != 0 && b.lo != PG_INT64_MIN)
+	if (strcmp(op, "mod") == 0 && list_length(args) == 2 && IsA(lsecond(args), Const) && range_of(lsecond(args), &b, NULL) && b.lo != 0 && b.lo != PG_INT64_MIN)
 	{
 		*r = (Range) {-(i64abs(b.lo) - 1), i64abs(b.lo) - 1};
 		return true;
 	}
-	if (!range_of(linitial(args), &a) || (list_length(args) == 2 && !range_of(lsecond(args), &b)))
+	if (!range_of(linitial(args), &a, quals) || (list_length(args) == 2 && !range_of(lsecond(args), &b, quals)))
 		return false;
 	if (strcmp(op, "um") == 0 || strcmp(op, "abs") == 0)
 	{
@@ -80,7 +84,7 @@ op_range(const char *op, List *args, Range *r)
 
 /* the range of a call of the builtin fid: generate_series of constant bounds, a widening cast, an integer operation */
 static bool
-call_range(Oid fid, List *args, Range *r)
+call_range(Oid fid, List *args, Range *r, Node *quals)
 {
 	const char *op;
 	char	   *name;
@@ -92,15 +96,20 @@ call_range(Oid fid, List *args, Range *r)
 		return false;
 	if (fid == F_GENERATE_SERIES_INT4_INT4 || fid == F_GENERATE_SERIES_INT4_INT4_INT4 || fid == F_GENERATE_SERIES_INT8_INT8 || fid == F_GENERATE_SERIES_INT8_INT8_INT8)
 	{
-		if (!IsA(linitial(args), Const) || !IsA(lsecond(args), Const) || !range_of(linitial(args), &a) || !range_of(lsecond(args), &b))
+		if (!IsA(linitial(args), Const) || !IsA(lsecond(args), Const) || !range_of(linitial(args), &a, NULL) || !range_of(lsecond(args), &b, NULL))
 			return false;
 		*r = (Range) {Min(a.lo, b.lo), Max(a.hi, b.hi)};
 		return true;
 	}
 	if (fid == F_INT8_INT4 || fid == F_INT8_INT2 || fid == F_INT4_INT2)
-		return range_of(linitial(args), r);
+		return range_of(linitial(args), r, quals);
+	if (fid == F_LENGTH_TEXT || fid == F_CHAR_LENGTH_TEXT || fid == F_CHARACTER_LENGTH_TEXT || fid == F_OCTET_LENGTH_TEXT || fid == F_LENGTH_BPCHAR)
+	{
+		*r = (Range) {0, MaxAllocSize};
+		return true;
+	}
 	name = get_func_name(fid);
-	ok = name != NULL && int_op(name, &op) != 0 && op_range(op, args, r);
+	ok = name != NULL && int_op(name, &op) != 0 && op_range(op, args, r, quals);
 	if (name != NULL)
 		pfree(name);
 	return ok;
@@ -119,11 +128,79 @@ type_range(Oid type, Range *r)
 	return type == INT2OID || type == INT4OID || type == INT8OID;
 }
 
+/* the comparison op (lt, le, gt, ge, eq) of a column with a constant of the range b, the column on its right when right, narrows the range r of the column */
+static void
+narrow_by(const char *op, bool right, Range b, Range *r)
+{
+	const bool	lt = strcmp(op, right ? "gt" : "lt") == 0;
+	const bool	gt = strcmp(op, right ? "lt" : "gt") == 0;
+	const bool	eq = strcmp(op, "eq") == 0;
+
+	if (lt || eq || strcmp(op, right ? "ge" : "le") == 0)
+		r->hi = Min(r->hi, lt && b.lo > PG_INT64_MIN ? b.lo - 1 : b.lo);
+	if (gt || eq || strcmp(op, right ? "le" : "ge") == 0)
+		r->lo = Max(r->lo, gt && b.hi < PG_INT64_MAX ? b.hi + 1 : b.hi);
+}
+
+/* the comparison c of the column v with a constant (v < 10, 10 > v, v = 3) narrows the range r of v */
+static void
+narrow(const Node *c, const Var *v, Range *r)
+{
+	const OpExpr *o = (const OpExpr *) c;
+	const bool	right = IsA(c, OpExpr) && list_length(o->args) == 2 && equal(lsecond(o->args), v);
+	const Node *k = !IsA(c, OpExpr) || list_length(o->args) != 2 ? NULL : right ? linitial(o->args) : equal(linitial(o->args), v) ? lsecond(o->args) : NULL;
+	char	   *name = k != NULL && IsA(k, Const) && !((const Const *) k)->constisnull ? get_func_name(get_opcode(o->opno)) : NULL;
+	const char *op;
+	Range		b;
+
+	if (name != NULL && int_op(name, &op) != 0 && range_of(unconstify(Node *, k), &b, NULL))
+		narrow_by(op, right, b, r);
+	if (name != NULL)
+		pfree(name);
+}
+
+/* v = ANY (a constant array of integers) narrows the range r of v to that of the elements other than NULL (none: it narrows nothing) */
+static void
+narrow_any(const ScalarArrayOpExpr *s, const Var *v, Range *r)
+{
+	const Const *a = list_length(s->args) == 2 && equal(linitial(s->args), v) ? lsecond(s->args) : NULL;
+	const Oid	t = a != NULL && IsA(a, Const) && !a->constisnull && s->useOr ? ARR_ELEMTYPE(DatumGetArrayTypeP(a->constvalue)) : InvalidOid;
+	char	   *name = t == INT2OID || t == INT4OID || t == INT8OID ? get_func_name(get_opcode(s->opno)) : NULL;
+	const char *op;
+	Datum	   *elems;
+	bool	   *nulls;
+	int			n = 0;
+	Range		b = {PG_INT64_MAX, PG_INT64_MIN};
+
+	if (name != NULL && int_op(name, &op) != 0 && strcmp(op, "eq") == 0)
+		deconstruct_array_builtin(DatumGetArrayTypeP(a->constvalue), t, &elems, &nulls, &n);
+	for (int i = 0; i < n; i++)
+		if (!nulls[i])
+		{
+			const int64 x = t == INT2OID ? DatumGetInt16(elems[i]) : t == INT4OID ? DatumGetInt32(elems[i]) : DatumGetInt64(elems[i]);
+
+			b = (Range) {Min(b.lo, x), Max(b.hi, x)};
+		}
+	if (b.lo <= b.hi)
+		*r = (Range) {Max(r->lo, b.lo), Min(r->hi, b.hi)};
+	if (name != NULL)
+		pfree(name);
+}
+
 static bool
-range_of(Node *n, Range *r)
+range_of(Node *n, Range *r, Node *quals)
 {
 	if (IsA(n, RelabelType))
-		return range_of((Node *) ((RelabelType *) n)->arg, r);
+		return range_of((Node *) ((RelabelType *) n)->arg, r, quals);
+	if (IsA(n, Var) && quals != NULL && type_range(exprType(n), r))
+	{
+		foreach_ptr(Node, c, IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
+			if (IsA(c, ScalarArrayOpExpr))
+				narrow_any((const ScalarArrayOpExpr *) c, (const Var *) n, r);
+			else
+				narrow(c, (const Var *) n, r);
+		return true;
+	}
 	if (IsA(n, Const) && (((Const *) n)->consttype == INT2OID || ((Const *) n)->consttype == INT4OID || ((Const *) n)->consttype == INT8OID))
 	{
 		const Const *c = (const Const *) n;
@@ -132,14 +209,14 @@ range_of(Node *n, Range *r)
 		*r = (Range) {v, v};
 		return true;
 	}
-	if ((IsA(n, FuncExpr) && call_range(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args, r)) ||
-		(IsA(n, OpExpr) && call_range(get_opcode(((OpExpr *) n)->opno), ((OpExpr *) n)->args, r)))
+	if ((IsA(n, FuncExpr) && call_range(((FuncExpr *) n)->funcid, ((FuncExpr *) n)->args, r, quals)) ||
+		(IsA(n, OpExpr) && call_range(get_opcode(((OpExpr *) n)->opno), ((OpExpr *) n)->args, r, quals)))
 		return true;
 	return type_range(exprType(n), r);
 }
 
 bool
-agg_int_op_overflows(const char *name, List *args)
+agg_int_op_overflows(const char *name, List *args, Node *quals)
 {
 	static const char *const ops[] = {"pl", "mi", "mul", "um", "abs"};
 	const char *op;
@@ -154,7 +231,7 @@ agg_int_op_overflows(const char *name, List *args)
 	max = widest == '8' ? PG_INT64_MAX : widest == '4' ? PG_INT32_MAX : PG_INT16_MAX;
 	for (int i = 0; w != 0 && i < lengthof(ops); i++)
 		hit |= strcmp(op, ops[i]) == 0;
-	return hit && !(op_range(op, args, &r) && r.lo >= -max - 1 && r.hi <= max);
+	return hit && !(op_range(op, args, &r, quals) && r.lo >= -max - 1 && r.hi <= max);
 }
 
 bool

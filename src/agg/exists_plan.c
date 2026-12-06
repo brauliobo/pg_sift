@@ -389,3 +389,54 @@ sift_agg_exists_split_else(const SiftAggExistsSplit *sx)
 {
 	return sx->cx->defresult != NULL ? (const Const *) sx->cx->defresult : makeNullConst(sx->cx->casetype, -1, sx->cx->casecollid);
 }
+
+/* a sub-plan as the constant false: the scan tests it as its FILTER reaches it */
+static Node *
+no_subplans(Node *n, void *cx)
+{
+	return n != NULL && IsA(n, SubPlan) ? (Node *) makeBoolConst(false, false) : expression_tree_mutator(n, no_subplans, cx);
+}
+
+static bool
+raises_beside_exists(Node *n, void *cx)
+{
+	if (n != NULL && (IsA(n, Aggref) || !contain_agg_clause(n)))
+		return agg_node_may_raise(no_subplans(n, NULL));
+	return n != NULL && expression_tree_walker(n, raises_beside_exists, cx);
+}
+
+static bool
+case_subplans(Node *n, void *cx)
+{
+	return n != NULL && (IsA(n, CaseExpr) ? contain_subplans(n) : expression_tree_walker(n, case_subplans, cx));
+}
+
+/* the CASE holds a sub-plan out of the condition of its first WHEN */
+static bool
+case_arms_late(const CaseExpr *c)
+{
+	bool		late = contain_subplans((Node *) c->arg) || contain_subplans((Node *) c->defresult);
+
+	foreach_node(CaseWhen, w, c->args)
+		late |= (foreach_current_index(w) > 0 && contain_subplans((Node *) w->expr)) || contain_subplans((Node *) w->result);
+	return late;
+}
+
+/* an argument of an aggregate that is a CASE holds a sub-plan out of its first WHEN, or one that is not holds a CASE with one */
+static bool
+case_late(Node *n, void *cx)
+{
+	bool		late = false;
+
+	if (n == NULL || !IsA(n, Aggref))
+		return n != NULL && expression_tree_walker(n, case_late, cx);
+	foreach_node(TargetEntry, te, ((Aggref *) n)->args)
+		late |= IsA(te->expr, CaseExpr) ? case_arms_late((const CaseExpr *) te->expr) : case_subplans((Node *) te->expr, NULL);
+	return late;
+}
+
+bool
+sift_agg_exists_filters_late(const List *filters, Node *exprs)
+{
+	return contain_subplans((Node *) filters) && (raises_beside_exists(exprs, NULL) || case_late(exprs, NULL));
+}

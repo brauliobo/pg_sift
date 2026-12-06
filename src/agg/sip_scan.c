@@ -407,7 +407,7 @@ void
 sift_agg_sip_rel_paths(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
 {
 	if (!sift_enable_agg || rte->rtekind != RTE_RELATION || rel->reloptkind != RELOPT_BASEREL || !sift_agg_base_rel_ok(root, rel) ||
-		agg_rel_quals_may_raise(rel))
+		agg_rinfos_may_raise(rel->baserestrictinfo))
 		return;
 	(void) sip_joins(root, rel);
 }

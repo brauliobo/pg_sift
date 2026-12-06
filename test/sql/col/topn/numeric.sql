@@ -58,7 +58,7 @@ INSERT INTO nm_q VALUES
 	('b_asc',          $q$SELECT id, b FROM nm ORDER BY b, id LIMIT 25$q$),
 	('b_desc',         $q$SELECT id, b FROM nm ORDER BY b DESC NULLS LAST, id LIMIT 25$q$),
 	('b_offset',       $q$SELECT id, b FROM nm ORDER BY b DESC, id LIMIT 20 OFFSET 1500$q$),
-	-- c::text: an output cast (the I/O cast of the planner may raise) that the scan computes for the best rows alone and PostgreSQL for every row keeps the normal plan
+	-- c::text: the output cast of a builtin type raises for no value, so the scan computes it for the best rows alone
 	('c_asc',          $q$SELECT id, c, c::text AS t FROM nm ORDER BY c, id LIMIT 40$q$),
 	('c_desc',         $q$SELECT id, c, c::text AS t FROM nm ORDER BY c DESC, id LIMIT 40$q$),
 	('c_nulls_first',  $q$SELECT id, c FROM nm ORDER BY c NULLS FIRST, id LIMIT 25$q$),

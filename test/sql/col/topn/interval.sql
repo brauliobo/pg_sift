@@ -55,7 +55,7 @@ INSERT INTO iv_q VALUES
 	('a_filter',       $q$SELECT id, a FROM iv WHERE g IN (1, 3) AND id > 2000 ORDER BY a DESC, id LIMIT 30$q$),
 	('a_same_leaf',    $q$SELECT id, a FROM iv WHERE a > interval '1 day' ORDER BY a, id LIMIT 25$q$),
 	('a_ties',         $q$SELECT id, g, a FROM iv ORDER BY g, a, id LIMIT 40 OFFSET 11$q$),
-	-- a::text: an output cast (the I/O cast of the planner may raise) that the scan computes for the best rows alone and PostgreSQL for every row keeps the normal plan
+	-- a::text: the output cast of a builtin type raises for no value, so the scan computes it for the best rows alone
 	('a_text',         $q$SELECT id, a::text AS t FROM iv ORDER BY a, id LIMIT 60$q$),
 	('a_other_cols',   $q$SELECT id, a, w, g FROM iv ORDER BY a DESC NULLS LAST, id LIMIT 25$q$),
 	('w_few_asc',      $q$SELECT id, w FROM iv ORDER BY w, id LIMIT 30$q$),

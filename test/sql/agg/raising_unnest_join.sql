@@ -367,6 +367,66 @@ SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
  ('one table, quiet output', $q$SELECT id, metrics ->> 'b' AS b FROM %s ORDER BY id LIMIT 5$q$)) v(name, q),
  check_query(t || ': Top-N, ' || v.name, format(v.q, t)) c;
 
+-- The arms of a FILTER after an EXISTS over the same unnest, which raised for the row first, and conditions that cannot raise: the scan keeps them; another unnest, or a condition of
+-- its own that may raise, keeps the normal plan, as a CASE whose EXISTS is not its first WHEN, a raising aggregate of the HAVING, and a raising key of a dimension; an ON clause
+-- PostgreSQL proved true by a constant of the WHERE raises nothing
+SELECT c.* FROM unnest(ARRAY['p3r', 'p3r1']) t, (VALUES
+ ('FILTER, EXISTS AND NOT EXISTS of one unnest', $q$SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')
+   AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'w')) AS n FROM %s WHERE id < 300$q$),
+ ('FILTER, EXISTS OR EXISTS of one unnest, raising row', $q$SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')
+   OR EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'y')) AS n FROM %s WHERE id < 300 OR id = 90012$q$),
+ ('FILTER, EXISTS of another unnest after one', $q$SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')
+   AND EXISTS (SELECT 1 FROM jsonb_array_elements(metrics -> 'main') x)) AS n FROM %s WHERE id < 300$q$),
+ ('FILTER, raising condition of the second EXISTS', $q$SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')
+   AND EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE (x ->> 'kind')::int > 0)) AS n FROM %s WHERE id < 300$q$),
+ ('CASE, EXISTS of the second WHEN', $q$SELECT count(CASE WHEN id > 90011 THEN 1 WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x') THEN 1 END) AS n FROM %s$q$),
+ ('CASE, EXISTS of the ELSE', $q$SELECT count(CASE WHEN id > 90011 THEN 1 ELSE CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x') THEN 1 END END) AS n
+   FROM %s$q$),
+ ('HAVING, raising FILTER beside a FILTER EXISTS', $q$SELECT dim_id FROM %s GROUP BY dim_id HAVING count(*) FILTER (WHERE 100 / (id - 90012) > 0) >= 0
+   AND count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(items) x WHERE x ->> 'kind' = 'x')) >= 0$q$),
+ ('RIGHT JOIN keyed on a cast beside an inner join that drops the row', $q$SELECT d1.kind, d2.name, count(*) FROM %s f JOIN dims d1 ON d1.id = f.dim_id AND d1.score > f.id
+   RIGHT JOIN dims2 d2 ON d2.id = (f.metrics ->> 'x')::int GROUP BY 1, 2$q$),
+ ('two LEFT JOINs keyed on raising expressions', $q$SELECT a.name, b.name AS bn, count(*) FROM %s f LEFT JOIN dims2 a ON a.id = (f.metrics ->> 'x')::int
+   LEFT JOIN dims2 b ON b.id = 100 / (f.id - 90012) GROUP BY 1, 2$q$),
+ ('raising key of a dimension, no fact row', 'SELECT d1.kind, count(*) FROM %s f JOIN dims d1 ON 100 / (d1.id - 5) = f.dim_id WHERE f.id < 0 GROUP BY 1'),
+ ('WHERE EXISTS beside an inner join PostgreSQL may run first', $q$SELECT d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id
+   WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x') AND d.kind = 'k1' GROUP BY 1$q$),
+ ('WHERE NOT EXISTS beside an inner join PostgreSQL may run first', $q$SELECT d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id
+   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' = 'x') AND d.kind = 'k1' GROUP BY 1$q$),
+ ('LEFT JOIN of a UNION, a key the WHERE makes constant', $q$SELECT s.kind, count(*) FROM %s f LEFT JOIN (SELECT id, kind FROM dims WHERE id < 10 UNION SELECT id, kind FROM dims WHERE id > 30) s
+   ON s.id = f.dim_id WHERE f.dim_id = 7 GROUP BY 1$q$),
+ ('JOIN of a UNION, a key the WHERE makes constant', $q$SELECT s.kind, count(*) FROM %s f JOIN (SELECT id, kind FROM dims WHERE id < 10 UNION SELECT id, kind FROM dims WHERE id > 30) s
+   ON s.id = f.dim_id WHERE f.dim_id = 7 GROUP BY 1$q$)) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A row Top-N: a key the WHERE bounds cannot overflow; with an OFFSET, PostgreSQL computes every output of the rows it skips, a costly one too
+CREATE FUNCTION slow_div(x int) RETURNS int LANGUAGE plpgsql IMMUTABLE COST 1000 AS $$ BEGIN RETURN 100 / (x - 90012); END $$;
+SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
+ ('Top-N, a key after a column the WHERE bounds', 'SELECT id, dim_id FROM %s WHERE id BETWEEN 1 AND 20000 ORDER BY dim_id, id * 2 DESC LIMIT 5'),
+ ('Top-N, OFFSET past a raising costly output', 'SELECT id, slow_div(id) AS q FROM %s ORDER BY id DESC OFFSET 1 LIMIT 3'),
+ ('Top-N, OFFSET past a raising output of many operators', $q$SELECT id, 100 / (id - 90012) + id * 2 + id * 3 + id * 4 + id * 5 + id * 6 + id * 7 + id * 8 + id * 9 + id * 10 + id * 11 AS q
+   FROM %s ORDER BY id DESC OFFSET 1 LIMIT 3$q$)) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A condition of the fact table that may raise, beside an inner join by a key of an index of it: PostgreSQL may scan the fact table by that index for the rows of the dimension
+-- alone and never test the row that raises, so the normal plan stays; a condition the WHERE bounds (a list of keys, the length of a text) cannot raise and keeps the scan
+CREATE TABLE facts_pk (id int PRIMARY KEY, v int, metrics jsonb, kind text);
+INSERT INTO facts_pk SELECT i, i % 7 + 2, jsonb_build_object('x', i % 5), 'k' || i % 3 FROM generate_series(1, 20000) i;
+INSERT INTO facts_pk VALUES (90012, 1, '{"x": "bad"}', 'k1');
+CREATE TABLE facts_pk1 (LIKE facts_pk INCLUDING INDEXES);
+INSERT INTO facts_pk1 SELECT * FROM facts_pk;
+CREATE INDEX ON facts_pk USING sift_col (id, v, metrics, kind) WITH (paths = 'metrics.* float8');
+SET sift.test_create_format1 = on;
+CREATE INDEX ON facts_pk1 USING sift_col (id, v, metrics, kind) WITH (paths = 'metrics.* float8');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) facts_pk, facts_pk1;
+SELECT c.* FROM unnest(ARRAY['facts_pk', 'facts_pk1']) t, (VALUES
+ ('raising division of the fact table beside an inner join by its key', $q$SELECT d.tag, count(*) FROM %s f JOIN dims_f d ON d.id = f.id WHERE 100 / (f.v - 1) > 0 AND d.tag = 'f1' GROUP BY 1$q$),
+ ('raising cast of the fact table beside an inner join by its key', $q$SELECT d.tag, count(*) FROM %s f JOIN dims_f d ON d.id = f.id WHERE (f.metrics ->> 'x')::int >= 0 AND d.tag = 'f1' GROUP BY 1$q$),
+ ('bounded sum of the fact table beside an inner join by its key', $q$SELECT d.tag, count(*) FROM %s f JOIN dims_f d ON d.id = f.id WHERE f.id IN (1, 5, 9, 13, 90012)
+   AND (f.id + length(f.kind)) %% 3 <> 1 AND d.tag = 'f1' GROUP BY 1$q$)) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

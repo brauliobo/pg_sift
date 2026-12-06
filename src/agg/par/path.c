@@ -452,6 +452,16 @@ sift_agg_par_rows_serial_why(PlannerInfo *root, const RelOptInfo *rel, bool join
 	return joins ? LOOKUP_LOADED : "a Top-N of rows reads its units in one process";
 }
 
+static bool
+quals_hold_subplans(const List *rinfos)
+{
+	bool		holds = false;
+
+	foreach_node(RestrictInfo, ri, rinfos)
+		holds |= contain_subplans((Node *) ri->clause);
+	return holds;
+}
+
 /*
  * A plan only the leader runs: the leader reads each lookup table once and publishes it before the workers start, and a worker starts no plan of a lookup table (agg/exec.c begin_star). A CTE or
  * a sub-select that PostgreSQL keeps out of workers (a CTE scan, a LIMIT or OFFSET) is such a plan: what a worker may not run in it, a function that is not parallel safe, keeps the statement
@@ -463,7 +473,7 @@ leader_plan(const Path *p)
 {
 	if (p->parallel_safe)
 		return true;
-	if (p->parent->reloptkind != RELOPT_BASEREL || contain_subplans((Node *) get_actual_clauses(p->parent->baserestrictinfo)) ||
+	if (p->parent->reloptkind != RELOPT_BASEREL || quals_hold_subplans(p->parent->baserestrictinfo) ||
 		contain_subplans((Node *) p->pathtarget->exprs))
 		return false;
 	return p->parent->rtekind == RTE_CTE || (IsA(p, SubqueryScanPath) && ((const SubqueryScanPath *) p)->subpath->parallel_safe);
