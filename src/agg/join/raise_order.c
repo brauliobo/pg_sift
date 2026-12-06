@@ -124,13 +124,68 @@ drops_beside(const SiftAggJoinShape *sh, Relids reads)
 }
 
 /*
+ * The relations of lateral and every dimension that must follow it: one whose keys or ON clause read lateral (or an earlier such dimension), or a RIGHT/FULL join with lateral under it.
+ */
+static Relids
+post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	Relids		after = bms_add_member(bms_copy(sh->elem_nest), sh->elem->relid);
+	bool		changed = true;
+
+	while (changed)
+	{
+		changed = false;
+		for (int d = 0; d < sh->nd; d++)
+		{
+			const SiftAggJoinDim *jd = &sh->dim[d];
+			bool		dep = bms_overlap(jd->rels, after) ||
+							  (sift_star_preserves_dim(jd->mode) && bms_is_member(sh->elem->relid, jd->under));
+
+			for (int k = 0; !dep && k < jd->nkeys; k++)
+				dep = bms_overlap(pull_varnos(root, unconstify(Node *, jd->probe[k])), after);
+			foreach_node(RestrictInfo, ri, jd->on)
+				dep |= bms_overlap(ri->clause_relids, after);
+			if (dep && !bms_is_subset(jd->rels, after))
+			{
+				after = bms_add_members(after, jd->rels);
+				if (jd->ojrelid != 0)
+					after = bms_add_member(after, jd->ojrelid);
+				changed = true;
+			}
+		}
+	}
+	return after;
+}
+
+/*
+ * A CROSS JOIN LATERAL (not LEFT, not under a RIGHT/FULL join) drops fact rows whose array is empty, NULL, or filtered by element quals before probing dimensions or testing pre-lateral
+ * conditions, whereas PostgreSQL's plan evaluates pre-lateral joins and conditions before the lateral function.
+ */
+static bool
+lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	Relids		after;
+
+	if (sh->elem == NULL || sh->semi || sh->elem_left)
+		return false;
+	after = post_lateral_rels(root, sh);
+	foreach_node(RestrictInfo, ri, sh->resid)
+		if (!bms_overlap(ri->clause_relids, after) && agg_node_may_raise((Node *) ri->clause))
+			return true;
+	for (int d = 0; d < sh->nd; d++)
+		if (!bms_overlap(sh->dim[d].rels, after) && dim_raises(&sh->dim[d]))
+			return true;
+	return false;
+}
+
+/*
  * a key, ON clause or condition of the join that may raise, beside a join of another dimension that drops fact rows (the pairs test the conditions of the other joins of a RIGHT or FULL
  * one on its own pairs), or beside another dimension whose key or ON clause may raise too: which of them PostgreSQL runs first is its choice
  */
 static bool
-raising_reordered(const SiftAggJoinShape *sh)
+raising_reordered(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
-	bool		raises = false;
+	bool		raises = lateral_drops_raising(root, sh);
 	int			raising = 0;
 
 	foreach_node(RestrictInfo, ri, sh->resid)
@@ -656,7 +711,7 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
-	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(sh) || sift_agg_join_fact_probed_raises(p->root, p->out, cut, sh->fact) ||
+	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(p->root, sh) || sift_agg_join_fact_probed_raises(p->root, p->out, cut, sh->fact) ||
 		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)

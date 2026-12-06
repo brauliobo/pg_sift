@@ -87,7 +87,7 @@ SELECT * FROM check_query('LEFT JOIN ON cast of an unmatched row, lateral', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1 $q$);
                      label                      | scan | same |                                          outcome                                           
 ------------------------------------------------+------+------+--------------------------------------------------------------------------------------------
- LEFT JOIN ON cast of an unmatched row, lateral | t    | t    | [{"k": "w", "max": "-", "count": 1}, {"k": "x", "max": "k0", "count": 34}, {"k": "y", "max
+ LEFT JOIN ON cast of an unmatched row, lateral | f    | t    | [{"k": "w", "max": "-", "count": 1}, {"k": "x", "max": "k0", "count": 34}, {"k": "y", "max
 (1 row)
 
 SELECT * FROM check_query('LEFT JOIN ON cast of an unmatched row, lateral, no column of the join', $q$
@@ -103,7 +103,7 @@ SELECT * FROM check_query('FULL JOIN ON cast of an unmatched row, lateral', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
                      label                      | scan | same |                                          outcome                                           
 ------------------------------------------------+------+------+--------------------------------------------------------------------------------------------
- FULL JOIN ON cast of an unmatched row, lateral | t    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
+ FULL JOIN ON cast of an unmatched row, lateral | f    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
 (1 row)
 
 -- ... and the cast of another column of the row that the groups read raises

@@ -62,7 +62,7 @@ SELECT * FROM check_query('LEFT JOIN, ON-only cast, unmatched row', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
                  label                  | scan | same |                                          outcome                                           
 ----------------------------------------+------+------+--------------------------------------------------------------------------------------------
- LEFT JOIN, ON-only cast, unmatched row | t    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
+ LEFT JOIN, ON-only cast, unmatched row | f    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
 (1 row)
 
 SELECT * FROM check_query('LEFT JOIN, ON-only cast, matched row', $q$
@@ -70,7 +70,7 @@ SELECT * FROM check_query('LEFT JOIN, ON-only cast, matched row', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 100 GROUP BY 1, 2 $q$);
                 label                 | scan | same |                         outcome                         
 --------------------------------------+------+------+---------------------------------------------------------
- LEFT JOIN, ON-only cast, matched row | t    | t    | 22023 cannot cast jsonb string to type double precision
+ LEFT JOIN, ON-only cast, matched row | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('LEFT JOIN, ON and grouped cast, unmatched row', $q$
@@ -78,7 +78,7 @@ SELECT * FROM check_query('LEFT JOIN, ON and grouped cast, unmatched row', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
                      label                     | scan | same |                         outcome                         
 -----------------------------------------------+------+------+---------------------------------------------------------
- LEFT JOIN, ON and grouped cast, unmatched row | t    | t    | 22023 cannot cast jsonb string to type double precision
+ LEFT JOIN, ON and grouped cast, unmatched row | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('FULL JOIN, ON-only cast, unmatched row', $q$
@@ -86,7 +86,7 @@ SELECT * FROM check_query('FULL JOIN, ON-only cast, unmatched row', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
                  label                  | scan | same |                                          outcome                                           
 ----------------------------------------+------+------+--------------------------------------------------------------------------------------------
- FULL JOIN, ON-only cast, unmatched row | t    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
+ FULL JOIN, ON-only cast, unmatched row | f    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
 (1 row)
 
 SELECT * FROM check_query('LEFT LATERAL of no element, ON-only cast', $q$
@@ -137,7 +137,7 @@ SELECT * FROM check_query('LEFT JOIN, cheaper condition before the cast', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 100 GROUP BY 1, 2 $q$);
                     label                     | scan | same |                                          outcome                                           
 ----------------------------------------------+------+------+--------------------------------------------------------------------------------------------
- LEFT JOIN, cheaper condition before the cast | t    | t    | [{"k": "x", "kind": null, "count": 34}, {"k": "y", "kind": null, "count": 66}, {"k": "z", 
+ LEFT JOIN, cheaper condition before the cast | f    | t    | [{"k": "x", "kind": null, "count": 34}, {"k": "y", "kind": null, "count": 66}, {"k": "z", 
 (1 row)
 
 SELECT * FROM check_query('FULL JOIN, cheaper condition before the cast', $q$
@@ -264,7 +264,7 @@ SELECT * FROM check_query('lateral LEFT JOIN, cast after 255 conditions', (SELEC
  FROM generate_series(1, 255) k));
                     label                     | scan | same |                         outcome                         
 ----------------------------------------------+------+------+---------------------------------------------------------
- lateral LEFT JOIN, cast after 255 conditions | t    | t    | 22023 cannot cast jsonb string to type double precision
+ lateral LEFT JOIN, cast after 255 conditions | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('LEFT JOIN, cast after 256 conditions, one false', (SELECT format($q$
@@ -282,7 +282,7 @@ SELECT * FROM check_query('lateral LEFT JOIN, cast after 256 conditions, one fal
  string_agg(format('d.score > f.id - %s', CASE WHEN k = 7 THEN 1000 ELSE 100000 + k END), ' AND ')) FROM generate_series(1, 256) k));
                           label                          | scan | same |                                          outcome                                           
 ---------------------------------------------------------+------+------+--------------------------------------------------------------------------------------------
- lateral LEFT JOIN, cast after 256 conditions, one false | t    | t    | [{"k": "x", "kind": "k0", "count": 2}, {"k": "x", "kind": null, "count": 15}, {"k": "y", "
+ lateral LEFT JOIN, cast after 256 conditions, one false | f    | t    | [{"k": "x", "kind": "k0", "count": 2}, {"k": "x", "kind": null, "count": 15}, {"k": "y", "
 (1 row)
 
 -- Two casts of a row raise: the error is that of the cast PostgreSQL meets first, the ON clause before the groups when a key matches the row
@@ -305,7 +305,7 @@ SELECT * FROM check_query('lateral, two casts, ON before the groups, matched', $
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$);
                        label                       | scan | same |                         outcome                         
 ---------------------------------------------------+------+------+---------------------------------------------------------
- lateral, two casts, ON before the groups, matched | t    | t    | 22023 cannot cast jsonb string to type double precision
+ lateral, two casts, ON before the groups, matched | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('two casts, non-strict ON before the groups, matched', $q$
@@ -321,7 +321,7 @@ SELECT * FROM check_query('lateral, two casts, non-strict ON before the groups, 
  AND d.score IS DISTINCT FROM (f.metrics -> 'b')::float8 CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$);
                             label                             | scan | same |                         outcome                         
 --------------------------------------------------------------+------+------+---------------------------------------------------------
- lateral, two casts, non-strict ON before the groups, matched | t    | t    | 22023 cannot cast jsonb string to type double precision
+ lateral, two casts, non-strict ON before the groups, matched | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('two casts, non-strict ON condition first, matched', $q$
@@ -345,7 +345,7 @@ SELECT * FROM check_query('lateral, two casts, ON never runs, unmatched', $q$
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 50 GROUP BY 1, 2 $q$);
                     label                     | scan | same |                             outcome                             
 ----------------------------------------------+------+------+-----------------------------------------------------------------
- lateral, two casts, ON never runs, unmatched | t    | t    | 22P02 invalid input syntax for type double precision: "bad_int"
+ lateral, two casts, ON never runs, unmatched | f    | t    | 22P02 invalid input syntax for type double precision: "bad_int"
 (1 row)
 
 -- A lateral function that raises for a row (a scalar, not an array) runs after the join: a key or a condition that drops the row raises nothing, a cast an ON clause reads raises first
@@ -385,7 +385,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': la
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
                                 label                                 | scan | same |                         outcome                         
 ----------------------------------------------------------------------+------+------+---------------------------------------------------------
- facts_fn: lateral function, matched LEFT JOIN, ON cast raises first  | t    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_fn: lateral function, matched LEFT JOIN, ON cast raises first  | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_fn1: lateral function, matched LEFT JOIN, ON cast raises first | f    | t    | 22023 cannot cast jsonb string to type double precision
 (2 rows)
 
@@ -403,7 +403,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': la
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90013 GROUP BY 1, 2 $q$, t)) c;
                                  label                                 | scan | same |                   outcome                   
 -----------------------------------------------------------------------+------+------+---------------------------------------------
- facts_fn: lateral function, unmatched LEFT JOIN, the function raises  | t    | t    | 22023 cannot extract elements from a scalar
+ facts_fn: lateral function, unmatched LEFT JOIN, the function raises  | f    | t    | 22023 cannot extract elements from a scalar
  facts_fn1: lateral function, unmatched LEFT JOIN, the function raises | f    | t    | 22023 cannot extract elements from a scalar
 (2 rows)
 
@@ -1946,6 +1946,76 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
  fe_late_c1: LEFT JOIN, raising post-join derivation then raising array_agg | f    | t    | ERR 22012 division by zero
  fe_late_c1: LEFT JOIN, raising array_agg then raising post-join derivation | f    | t    | ERR 22012 division by zero
 (32 rows)
+
+-- A CROSS JOIN LATERAL drops empty/filtered arrays before probing pre-lateral dimensions or conditions, whereas PostgreSQL runs those joins and conditions first
+CREATE TABLE facts_le (LIKE facts_fn);
+INSERT INTO facts_le SELECT * FROM facts_fn WHERE id <= 300;
+INSERT INTO facts_le VALUES
+  (91001, 5, '{"main": "bad", "x": "bad", "b": 1}', '[]', '{}'),
+  (91002, 5, '{"main": "bad", "x": "bad", "b": 1}', '[{"kind": "x"}]', '{}'),
+  (91003, 5, '{"main": "bad", "x": 1, "b": 1}', '7', '{}');
+CREATE TABLE facts_le1 (LIKE facts_le);
+INSERT INTO facts_le1 SELECT * FROM facts_le;
+CREATE INDEX ON facts_le USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+SET sift.test_create_format1 = on;
+CREATE INDEX ON facts_le1 USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) facts_le, facts_le1;
+SELECT c.* FROM unnest(ARRAY['facts_le', 'facts_le1']) t, (VALUES
+ ('empty array, matched JOIN, ON cast raises',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+    CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('empty array, matched LEFT JOIN, ON cast raises',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+    CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('elem qual drops elements, ON cast raises',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+    CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE (f.id < 10 OR f.id = 91002) AND x ->> 'kind' = 'z' GROUP BY 1, 2$q$),
+ ('empty array, JOIN, element equality then cast',
+  $q$SELECT d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    WHERE (f.id < 10 OR f.id = 91001) AND d.kind = x ->> 'kind' AND d.score < (f.metrics -> 'x')::float8 GROUP BY 1$q$),
+ ('empty array, d1 ON cast raises before d2 element key',
+  $q$SELECT d1.kind, d2.name, count(*) FROM %s f JOIN dims d1 ON d1.id = f.dim_id AND d1.score < (f.metrics -> 'x')::float8
+    CROSS JOIN LATERAL jsonb_array_elements(f.items) x LEFT JOIN dims_k d2 ON d2.kind = x ->> 'kind' WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('empty array, WHERE cheaper condition true before cast',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    WHERE (f.id = 91001 OR f.id < 10) AND d.score > f.id - 91000 AND d.score < (f.metrics -> 'main')::float8 GROUP BY 1, 2$q$),
+ ('empty array, JOIN ON div-by-zero',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
+    CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('empty array, LEFT JOIN ON div-by-zero',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
+    CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('empty array, lateral under FULL JOIN simplified to LEFT by WHERE',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x
+    FULL JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8 WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$),
+ ('LEFT LATERAL, empty array, JOIN ON div-by-zero',
+  $q$SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score < 100 / (f.id - 91001)
+    LEFT JOIN LATERAL jsonb_array_elements(f.items) x ON true WHERE f.id < 10 OR f.id = 91001 GROUP BY 1, 2$q$)) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+                                    label                                    | scan | same |                         outcome                         
+-----------------------------------------------------------------------------+------+------+---------------------------------------------------------
+ facts_le: empty array, matched JOIN, ON cast raises                         | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: empty array, matched LEFT JOIN, ON cast raises                    | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: elem qual drops elements, ON cast raises                          | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: empty array, JOIN, element equality then cast                     | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: empty array, d1 ON cast raises before d2 element key              | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: empty array, WHERE cheaper condition true before cast             | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: empty array, JOIN ON div-by-zero                                  | f    | t    | 22012 division by zero
+ facts_le: empty array, LEFT JOIN ON div-by-zero                             | f    | t    | 22012 division by zero
+ facts_le: empty array, lateral under FULL JOIN simplified to LEFT by WHERE  | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le: LEFT LATERAL, empty array, JOIN ON div-by-zero                    | t    | t    | 22012 division by zero
+ facts_le1: empty array, matched JOIN, ON cast raises                        | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: empty array, matched LEFT JOIN, ON cast raises                   | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: elem qual drops elements, ON cast raises                         | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: empty array, JOIN, element equality then cast                    | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: empty array, d1 ON cast raises before d2 element key             | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: empty array, WHERE cheaper condition true before cast            | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: empty array, JOIN ON div-by-zero                                 | f    | t    | 22012 division by zero
+ facts_le1: empty array, LEFT JOIN ON div-by-zero                            | f    | t    | 22012 division by zero
+ facts_le1: empty array, lateral under FULL JOIN simplified to LEFT by WHERE | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_le1: LEFT LATERAL, empty array, JOIN ON div-by-zero                   | t    | t    | 22012 division by zero
+(20 rows)
 
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
