@@ -13,7 +13,10 @@ CREATE TABLE ul_map (id serial PRIMARY KEY, kind int NOT NULL, label text NOT NU
 INSERT INTO ul_map (kind, label) SELECT k, 'label ' || k || '/' || n FROM generate_series(1, 30) k, generate_series(1, 2) n;
 CREATE INDEX ul_map_kind ON ul_map (kind);
 CREATE INDEX ul_fact_col ON ul_fact USING sift_col (id, dim_a_id, kind, v);
+CREATE TABLE ul_tbl (LIKE ul_fact) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO ul_tbl SELECT * FROM ul_fact;
 ANALYZE ul_fact;
+ANALYZE ul_tbl;
 ANALYZE ul_map;
 
 -- the plan keeps the map table or not: the number of plan lines that name it
@@ -66,7 +69,14 @@ INSERT INTO ul_case VALUES
  ('read_join_on',  $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true JOIN ul_fact g ON g.id = f.id AND x.label IS NOT NULL GROUP BY f.dim_a_id$q$),
  ('union_arms',    $q$SELECT n FROM (SELECT count(x.label) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true UNION ALL SELECT count(*) FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true) t$q$),
  ('union_unread',  $q$SELECT n FROM (SELECT count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true UNION ALL SELECT count(*) FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true) t$q$),
- ('volatile',      $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind AND random() < 2 LIMIT 1) x ON true GROUP BY f.dim_a_id$q$);
+ ('volatile',      $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind AND random() < 2 LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('whole_row',     $q$SELECT f.dim_a_id, count(x) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('whole_having',  $q$SELECT f.dim_a_id, count(*) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id HAVING count(x) > 0$q$),
+ ('whole_filter',  $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('whole_zero',    $q$SELECT f.dim_a_id, count(x) AS n FROM ul_fact f LEFT JOIN LATERAL (SELECT FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('tbl_whole_row', $q$SELECT f.dim_a_id, count(x) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$),
+ ('tbl_having',    $q$SELECT f.dim_a_id, count(*) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id HAVING count(x) > 0$q$),
+ ('tbl_filter',    $q$SELECT f.dim_a_id, count(x) FILTER (WHERE f.v > 50) AS n FROM ul_tbl f LEFT JOIN LATERAL (SELECT m.label FROM ul_map m WHERE m.kind = f.kind LIMIT 1) x ON true GROUP BY f.dim_a_id$q$);
 
 SELECT name, ul_lines(q) = 0 AS dropped FROM ul_case ORDER BY name;
 -- the dropped and the kept answer as the statement without the extension (and none is empty)
@@ -84,5 +94,5 @@ DROP TABLE ul_dml;
 DROP VIEW ul_plain_view, ul_barrier_view;
 DROP TABLE ul_case;
 DROP FUNCTION ul_lines(text), ul_same(text);
-DROP TABLE ul_fact, ul_map;
+DROP TABLE ul_fact, ul_tbl, ul_map;
 DROP EXTENSION pg_sift CASCADE;

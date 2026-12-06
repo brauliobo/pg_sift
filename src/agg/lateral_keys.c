@@ -157,7 +157,9 @@ sift_agg_sort_clause(Query *q, TargetEntry *tle)
 {
 	SortGroupClause *sgc = makeNode(SortGroupClause);
 
-	get_sort_group_operators(exprType((Node *) tle->expr), true, true, false, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
+	get_sort_group_operators(exprType((Node *) tle->expr), true, true, true, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
+	if (!OidIsValid(sgc->sortop) || !OidIsValid(sgc->eqop))
+		return NULL;
 	sgc->tleSortGroupRef = assignSortGroupRef(tle, q->targetList);
 	return sgc;
 }
@@ -220,9 +222,12 @@ sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 	{
 		TargetEntry *te = makeTargetEntry((Expr *) makeVar(map[c->varno], c->varattno, c->vartype, c->vartypmod, c->varcollid, 0), foreach_current_index(c) + 1,
 										  psprintf("sift_col%d", foreach_current_index(c) + 1), false);
+		SortGroupClause *sgc;
 
 		q->targetList = lappend(q->targetList, te);
-		q->distinctClause = lappend(q->distinctClause, sift_agg_sort_clause(q, te));
+		if ((sgc = sift_agg_sort_clause(q, te)) == NULL)
+			return NULL;
+		q->distinctClause = lappend(q->distinctClause, sgc);
 	}
 	return q;
 }
