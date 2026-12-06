@@ -672,6 +672,10 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	if (!joins_ok(root, dims, nd) || !equivalence_keys(root, base, fact->relid, dims, nd) || !join_clause_keys(root, base, fact->relid, dims, nd))
 		return;
 	for (int d = 0; d < nd; d++)
+		for (int k = 0; !dims[d].left && k < dims[d].nkeys; k++)
+			if (sift_agg_join_fact_probed_raises(root, fact, (const Node *) dims[d].fvar[k]))
+				return;
+	for (int d = 0; d < nd; d++)
 		if (dims[d].nkeys == 0)
 			return;
 		else if (!dim_fits(root, &dims[d], budget))

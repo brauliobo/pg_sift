@@ -10,6 +10,8 @@
 
 /* A sort or grouping of expressions of tlist may raise: one of a type but a builtin scalar one (a record, array or range compares its members by their own operators), or by a user's operator */
 extern bool agg_sort_raises(List *clauses, List *tlist);
+/* The cast through text c may raise: any but one to text of a builtin scalar type, whose output function raises for no value */
+extern bool agg_cast_raises(const CoerceViaIO *c);
 /* A window, grouping, DISTINCT, ORDER BY or set operation of the query may raise: by its comparison, or a frame offset out of range */
 extern bool agg_query_sorts_raise(const Query *q);
 

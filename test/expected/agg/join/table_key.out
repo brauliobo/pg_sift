@@ -110,8 +110,18 @@ SELECT * FROM each_join('d.n4 = f.k AND d.at::date = f.ts');
  inner     | t
 (3 rows)
 
--- not keys: an expression that can raise (an addition overflows), a timestamp with a time zone (it depends on the setting), a function of a fact's column too
-SELECT * FROM each_join('d.n4 + 1 = f.k');
+-- an addition that can overflow keeps the normal plan: the node computes it for every loaded row before the first fact row (one of a smallint cannot);
+-- not keys: a timestamp with a time zone (it depends on the setting), a function of a fact's column too
+SELECT j, pushed(q) AS scan, runq(q, false) = runq(q, true) AS same_rows FROM (VALUES ('preserved', report(true, 'LEFT JOIN', 'd.n4 + 1 = f.k')),
+	('lookup', report(false, 'LEFT JOIN', 'd.n4 + 1 = f.k', 'd.label, f.ts')), ('inner', report(false, 'JOIN', 'd.n4 + 1 = f.k'))) v(j, q);
+     j     | scan | same_rows 
+-----------+------+-----------
+ preserved | f    | t
+ lookup    | f    | t
+ inner     | f    | t
+(3 rows)
+
+SELECT * FROM each_join('d.n2 + 1 = f.k');
    shape   | ok 
 -----------+----
  preserved | t
@@ -154,7 +164,7 @@ BEGIN
 	END LOOP;
 	RETURN r;
 END $$;
-SELECT key_filters('d.at::date = f.ts') AS cast_key, key_filters('d.n2::int = f.k') AS widened_key, key_filters('d.n4 + 1 = f.k') AS expression_key;
+SELECT key_filters('d.at::date = f.ts') AS cast_key, key_filters('d.n2::int = f.k') AS widened_key, key_filters('d.n2 + 1 = f.k') AS expression_key;
  cast_key | widened_key | expression_key 
 ----------+-------------+----------------
         1 |           1 |              1

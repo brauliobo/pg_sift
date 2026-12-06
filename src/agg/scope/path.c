@@ -124,7 +124,7 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 	AggPlan		fact = {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
 	bool		ok;
 
-	if (agg_rel_quals_may_raise(p->fact))
+	if (agg_rinfos_may_raise(p->fact->baserestrictinfo))
 		return false;
 	if (p->spec.is_table)
 		fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);

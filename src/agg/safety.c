@@ -368,7 +368,7 @@ field_raises(List *args)
 }
 
 static bool
-raising_name(const char *name, List *args)
+raising_name(const char *name, List *args, Node *quals)
 {
 	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
 		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
@@ -388,7 +388,7 @@ raising_name(const char *name, List *args)
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
 			return !safe_int_divisor(name, args);
-	return agg_int_op_overflows(name, args) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
+	return agg_int_op_overflows(name, args, quals) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args));
 }
 
@@ -399,6 +399,7 @@ typedef struct RaiseWalk
 	Oid			active[8];
 	int			depth;
 	List	   *queries;		/* the queries the walk is in, innermost last: the levels of its Vars */
+	Node	   *quals;			/* the conditions of the rows of the expression of agg_query_expr_may_raise, outside its sub-selects and functions */
 } RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
@@ -669,6 +670,7 @@ constant_pattern_match(const RaiseCall *c, const char *name)
 static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
 {
+	Node	   *quals = list_length(w->queries) == 1 && w->depth == 0 ? w->quals : NULL;
 	HeapTuple	tup;
 	char	   *src;
 	bool		r;
@@ -678,7 +680,7 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = !constant_pattern_match(c, src) && (raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), c->args) || raising_name(src, c->args));
+	r = !constant_pattern_match(c, src) && (raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), c->args, quals) || raising_name(src, c->args, quals));
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
@@ -815,7 +817,7 @@ indexed_expr(Node *n, const RaiseWalk *w)
 /*
  * A query raises unless it only reads, within a limit of no negative count, under the privileges of the invoker when it is a statement of a user's function (the statement it is in had
  * them checked). Functions that raise an error for some values of their input (raising_call, a user's function, an aggregate or window function but the plain ones of agg_fn_raises, a
- * domain's check, a JSON query, a cast through text); a sub-plan, and a sub-select of a value or a row, may raise too (more than one row, unless it is one aggregate row), and with a
+ * domain's check, a JSON query, a cast through text (agg_cast_raises)); a sub-plan, and a sub-select of a value or a row, may raise too (more than one row, unless it is one aggregate row), and with a
  * query the parameter of an init plan, where a sub-select that is an EXISTS, an IN or an ARRAY raises only through what it contains, which is walked. Without one a parameter is taken for
  * a correlated one, which reads a column of the query above. A call an index holds (indexed_expr) raises for no row of its table.
  */
@@ -837,7 +839,7 @@ raising_walker(Node *n, RaiseWalk *w)
 		w->queries = list_delete_last(w->queries);
 		return r;
 	}
-	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (w->root && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
+	if ((IsA(n, CoerceViaIO) && agg_cast_raises((CoerceViaIO *) n)) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (w->root && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
 		return true;
 	if ((IsA(n, Aggref) && aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
 		return true;
@@ -846,11 +848,11 @@ raising_walker(Node *n, RaiseWalk *w)
 	return node_call_raises(n, w) ? !indexed_expr(n, w) : expression_tree_walker(n, raising_walker, w);
 }
 
-/* n, an expression of query q, may raise (agg_node_may_raise): its columns are those of q's range table */
+/* n, an expression of query q that its WHERE runs before, may raise (agg_node_may_raise): its columns are those of q's range table */
 bool
 agg_query_expr_may_raise(Query *q, Node *n)
 {
-	RaiseWalk	w = {.queries = list_make1(q)};
+	RaiseWalk	w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL};
 
 	return raising_walker(n, &w);
 }
@@ -902,9 +904,13 @@ agg_node_null_on_null(Node *n)
 }
 
 bool
-agg_rel_quals_may_raise(const RelOptInfo *rel)
+agg_rinfos_may_raise(const List *rinfos)
 {
-	return agg_node_may_raise((Node *) extract_actual_clauses(rel->baserestrictinfo, false));
+	bool		raises = false;
+
+	foreach_node(RestrictInfo, ri, rinfos)
+		raises |= !ri->pseudoconstant && agg_node_may_raise((Node *) ri->clause);
+	return raises;
 }
 
 static bool

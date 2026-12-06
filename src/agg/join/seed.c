@@ -168,6 +168,6 @@ SiftAggExt *
 sift_agg_spec_ext(AggPlan *p)
 {
 	if (p->xseed != NULL)
-		p->xseed->quals_first = agg_rel_quals_may_raise(p->rel);
+		p->xseed->quals_first = agg_rinfos_may_raise(p->rel->baserestrictinfo);
 	return p->xseed;
 }

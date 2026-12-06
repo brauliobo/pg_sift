@@ -1,6 +1,6 @@
 /*
  * agg/sort_raises.c - whether a sort, grouping or window of a query may raise for its rows (agg/sort_raises.h): PostgreSQL compares their values by operators it resolves at run time
- * for a record, an array or a range (of a set operation too), and a frame offset of a window may be out of range.
+ * for a record, an array or a range (of a set operation too), and a frame offset of a window may be out of range; and whether a cast through text may.
  */
 #include "postgres.h"
 
@@ -21,13 +21,26 @@ frame_raises(const WindowClause *wc)
 		(wc->endOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->endOffset, 0, PG_INT64_MAX, false)));
 }
 
+/* a builtin scalar type (of a domain too): not a user's, a record, an array or a range, whose functions run those of its members */
+static bool
+builtin_scalar(Oid type)
+{
+	Oid			t = getBaseType(type);
+
+	return t < FirstNormalObjectId && get_typtype(t) == TYPTYPE_BASE && !type_is_array(t);
+}
+
 /* a comparison of values of the type by the sort and equality operators of sgc */
 static bool
 compare_raises(Oid type, const SortGroupClause *sgc)
 {
-	Oid			t = getBaseType(type);
+	return !builtin_scalar(type) || sgc->sortop >= FirstNormalObjectId || sgc->eqop >= FirstNormalObjectId;
+}
 
-	return t >= FirstNormalObjectId || get_typtype(t) != TYPTYPE_BASE || type_is_array(t) || sgc->sortop >= FirstNormalObjectId || sgc->eqop >= FirstNormalObjectId;
+bool
+agg_cast_raises(const CoerceViaIO *c)
+{
+	return c->resulttype != TEXTOID || !builtin_scalar(exprType((const Node *) c->arg));
 }
 
 bool

@@ -95,7 +95,7 @@ raising_unordered(PlannerInfo *root, List *conds)
 static bool
 dim_raises(const SiftAggJoinDim *d)
 {
-	bool		raises = agg_node_may_raise((Node *) get_actual_clauses(d->on));
+	bool		raises = agg_rinfos_may_raise(d->on);
 
 	for (int k = 0; k < d->nkeys; k++)
 		raises |= agg_node_may_raise(unconstify(Node *, d->probe[k]));
@@ -114,25 +114,61 @@ drops_beside(const SiftAggJoinShape *sh, Relids reads)
 }
 
 /*
- * a key, ON clause or condition of the join that may raise, beside a join of another dimension that drops fact rows: which of them PostgreSQL runs first is its choice (but the ON clause of
- * a RIGHT or FULL join, which runs above the joins of its other side)
+ * a key, ON clause or condition of the join that may raise, beside a join of another dimension that drops fact rows (the pairs test the conditions of the other joins of a RIGHT or FULL
+ * one on its own pairs), or beside another dimension whose key or ON clause may raise too: which of them PostgreSQL runs first is its choice
  */
 static bool
 raising_reordered(const SiftAggJoinShape *sh)
 {
 	bool		raises = false;
+	int			raising = 0;
 
 	foreach_node(RestrictInfo, ri, sh->resid)
 		raises |= agg_node_may_raise((Node *) ri->clause) && drops_beside(sh, ri->clause_relids);
 	for (int d = 0; d < sh->nd; d++)
-		raises |= !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(&sh->dim[d]) && drops_beside(sh, sh->dim[d].rels);
+		if (dim_raises(&sh->dim[d]))
+			raises |= ++raising > 1 || drops_beside(sh, sh->dim[d].rels);
+	return raises;
+}
+
+bool
+sift_agg_join_fact_probed_raises(PlannerInfo *root, const RelOptInfo *fact, const Node *key)
+{
+	bool		raises = false;
+
+	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
+		raises |= !ri->pseudoconstant && agg_query_expr_may_raise(root->parse, (Node *) ri->clause);
+	return raises && index_key(root, unconstify(Node *, key));
+}
+
+/* a condition of the fact table that may raise, beside a dimension that drops fact rows (sift_agg_join_fact_probed_raises) */
+static bool
+fact_quals_reordered(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	bool		probed = false;
+
+	for (int d = 0; d < sh->nd; d++)
+		for (int k = 0; k < sh->dim[d].nkeys; k++)
+			probed |= !sift_star_keeps_fact(sh->dim[d].mode) && !sift_star_preserves_dim(sh->dim[d].mode) && sift_agg_join_fact_probed_raises(root, sh->fact, sh->dim[d].probe[k]);
+	return probed;
+}
+
+/* the expression of the columns of a dimension that its key is may raise: the node computes it for every row of the dimension before it reads the first fact row */
+static bool
+dim_key_raises(const SiftAggJoinShape *sh)
+{
+	bool		raises = false;
+
+	for (int d = 0; d < sh->nd; d++)
+		for (int k = 0; k < sh->dim[d].nkeys; k++)
+			raises |= sh->dim[d].kexpr[k] != NULL && agg_node_may_raise(unconstify(Node *, sh->dim[d].kexpr[k]));
 	return raises;
 }
 
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(sh);
+	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(sh) || fact_quals_reordered(p->root, sh) || dim_key_raises(sh);
 
 	for (int d = 0; d < sh->nd; d++)
 		raises |= raising_unordered(p->root, sh->dim[d].on);
@@ -145,7 +181,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 bool
 sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	bool		raises = agg_node_may_raise((Node *) get_actual_clauses(sh->resid));
+	bool		raises = agg_rinfos_may_raise(sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
 		raises |= dim_raises(&sh->dim[d]);
