@@ -104,6 +104,26 @@ sift_rowbuf_is_group(const SiftRowBuf *rb, int c)
 	return rb->estart != NULL && rb->estart[c] != NULL;
 }
 
+typedef void (*SiftRowBufTopTagVisit) (const SiftRowBuf *rb, int col, int row, void *arg);
+
+/* Calls visit for every cell in top-level columns (never element child columns) whose tag equals tag in rows [r0, r1). */
+static inline void
+sift_rowbuf_visit_top_tag(const SiftRowBuf *rb, uint8 tag, int r0, int r1, SiftRowBufTopTagVisit visit, void *arg)
+{
+	if (rb == NULL || rb->tag == NULL)
+		return;
+	r0 = Max(r0, 0);
+	r1 = Min(r1, rb->n);
+	for (int c = 0; c < rb->ncols; c++)
+	{
+		if (sift_rowbuf_is_child(rb, c) || rb->tag[c] == NULL)
+			continue;
+		for (int r = r0; r < r1; r++)
+			if (rb->tag[c][r] == tag)
+				visit(rb, c, r, arg);
+	}
+}
+
 extern SiftRowBuf *sift_rowbuf_new(const SiftPartSpec *spec);
 /* A buffer whose memory context has that name: "sift cache ..." for one a backend cache keeps beyond the statement (core/leak_test.c) */
 extern SiftRowBuf *sift_rowbuf_new_named(const SiftPartSpec *spec, const char *name);

@@ -169,7 +169,7 @@ bool
 sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPartitionEntry *entry, uint64 manifest_ver, bool *retry)
 {
 	uint64		tid = sift_f2_gbuf_tids(gb)[row];
-	bool		dead;
+	bool		dead = false;
 
 	*retry = false;
 	v->snap->xmin = v->snap->xmax = InvalidTransactionId;
@@ -185,13 +185,18 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 	{
 		PG_TRY();
 		{
-			dead = dirty_dead(v, gb, row, entry, tid);
+			if (sift_vis_f2_manifest_now(v->rel) != manifest_ver)
+				*retry = true;
+			else
+				dead = dirty_dead(v, gb, row, entry, tid);
 		}
 		PG_FINALLY();
 		{
 			sift_horizon_read_unguard(v->rel, true);
 		}
 		PG_END_TRY();
+		if (*retry)
+			return false;
 	}
 	else
 		dead = dirty_dead(v, gb, row, entry, tid);
@@ -211,14 +216,11 @@ row_visible(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftPendDelIn
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	uint64		tid = sift_f2_gbuf_tids(gb)[row];
 
-	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
-		v->snap->xmin = v->snap->xmax = InvalidTransactionId;
+	SIFT_INVARIANT(v->snap->snapshot_type != SNAPSHOT_DIRTY, "dirty snapshot visibility must use sift_tbl_f2_vis_dirty_point");
 	if (!row_inserted(v, gb, row))
 		return false;
 	if (dvg != NULL && row_dead_in_dv(v, dvg, row))
 		return false;
-	if (v->snap->snapshot_type == SNAPSHOT_DIRTY)
-		sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
 	return !(entry != NULL ? sift_tbl_f2_pending_dead(v, entry, tid) : pdel != NULL && sift_pdel_idx_has(pdel, tid));
 }
 
@@ -307,6 +309,8 @@ sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIn
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	bool		fast = v->snap->snapshot_type == SNAPSHOT_MVCC && !v->serializable;
+
+	SIFT_INVARIANT(v->snap->snapshot_type != SNAPSHOT_DIRTY, "dirty snapshot delete visibility must use sift_tbl_f2_vis_dirty_point");
 
 	if (dvg != NULL && fast)
 	{
@@ -531,31 +535,64 @@ sift_tbl_f2_filter_page(SiftTblVis *vis, BlockNumber vblock, uint64 *offmask, Si
 }
 
 bool
+sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
+						   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting)
+{
+	Snapshot	snapshot = vis->snap;
+
+	*waiting = false;
+	memset(loc, 0, sizeof(*loc));
+	for (;;)
+	{
+		uint64		ver;
+		bool		retry = false;
+		bool		ok;
+
+		*store = sift_f2_store_open(rel);
+		ver = sift_vis_f2_manifest_now(rel);
+		if (!sift_tbl_f2_locate_or_wait(rel, *store, tid, snapshot, loc, waiting))
+			return *waiting;
+		if (hold_gb)
+			loc->gb = sift_f2_gbuf_hold(loc->gb);
+		SIFT_POINT("sift-fetch-located");
+		ok = snapshot->snapshot_type == SNAPSHOT_DIRTY ?
+			sift_tbl_f2_vis_dirty_point(vis, loc->gb, loc->row, &loc->entry, ver, &retry) :
+			sift_tbl_f2_vis_point(vis, loc->gb, loc->row, &loc->entry);
+		if (!ok)
+		{
+			if (hold_gb)
+				sift_f2_gbuf_unhold(loc->gb);
+			else
+				sift_f2_gbuf_unref(loc->gb);
+			loc->gb = NULL;
+			if (retry)
+			{
+				CHECK_FOR_INTERRUPTS();
+				continue;
+			}
+			return false;
+		}
+		if (manifest_ver != NULL)
+			*manifest_ver = ver;
+		return true;
+	}
+}
+
+bool
 sift_tbl_f2_tuple_satisfies_snapshot(Relation rel, TupleTableSlot *slot, Snapshot snapshot)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	uint64		tid = sift_tbl_tid_pack(&slot->tts_tid);
+	SiftTblVis	v;
+	SiftF2Loc	loc;
+	bool		waiting;
+	bool		ok;
 
 	sift_stage_flush(rel);
 	sift_tbl_f2_predicate_point(rel, tid, snapshot);
-	for (;;)
-	{
-		SiftF2Loc	loc;
-		SiftTblVis	v;
-		bool		waiting;
-		bool		retry = false;
-		bool		ok;
-		uint64		ver = sift_vis_f2_manifest_now(rel);
-
-		if (!sift_tbl_f2_locate_or_wait(rel, store, tid, snapshot, &loc, &waiting))
-			return waiting;
-		sift_tbl_f2_vis_begin(&v, rel, snapshot);
-		ok = snapshot->snapshot_type == SNAPSHOT_DIRTY ?
-			sift_tbl_f2_vis_dirty_point(&v, loc.gb, loc.row, &loc.entry, ver, &retry) :
-			sift_tbl_f2_vis_point(&v, loc.gb, loc.row, &loc.entry);
+	sift_tbl_f2_vis_begin(&v, rel, snapshot);
+	ok = sift_tbl_f2_locate_visible(rel, &store, tid, &v, false, &loc, NULL, &waiting);
+	if (ok && !waiting)
 		sift_f2_gbuf_unref(loc.gb);
-		if (!retry)
-			return ok;
-		CHECK_FOR_INTERRUPTS();
-	}
+	return ok;
 }

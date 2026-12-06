@@ -240,23 +240,15 @@ check_zone(const SiftChunkCheck *cc, uint32 g, int c, const SiftChunk *ck, const
 }
 
 /* The wide values of a column of a sift_table read back from their extents: their checksum, their length, their compression */
-static void
-check_wide(const SiftChunkCheck *cc, const SiftGranuleView *v, int c, int nvals)
+static bool
+check_wide_cb(const SiftGranuleView *v pg_attribute_unused(), int col pg_attribute_unused(), uint16 row pg_attribute_unused(),
+			  const char *ref, uint32 len, void *arg)
 {
-	uint8	   *tag = palloc(Max(nvals, 1));
-	SiftExcReader er = {0};
+	const SiftChunkCheck *cc = arg;
 
-	sift_granule_tags(v, c, tag);
-	for (int r = 0; r < nvals; r++)
-		if (tag[r] == SIFT_COLTAG_WIDE_BLOB)
-		{
-			uint32		len;
-			const char *ref = sift_granule_exc_payload_in(v, c, r, &er, &len);
-
-			CHECK_FOR_INTERRUPTS();
-			pfree(DatumGetPointer(cc->read_wide(cc->rel, ref, len, InvalidOid, -1, CurrentMemoryContext)));
-		}
-	sift_exc_reader_close(&er);
+	CHECK_FOR_INTERRUPTS();
+	pfree(DatumGetPointer(cc->read_wide(cc->rel, ref, len, InvalidOid, -1, CurrentMemoryContext)));
+	return false;
 }
 
 static void
@@ -273,8 +265,8 @@ check_column(SiftChunkCheck *cc, const SiftGranuleView *v, uint32 g, int c)
 	check_exceptions(cc, g, c, &ck);
 	if (cc->zones != NULL)
 		check_zone(cc, g, c, &ck, &vals);
-	if (cc->read_wide != NULL && ck.exc != NULL && !(ck.ref->flags & SIFT_CHUNK_ELEMS))
-		check_wide(cc, v, c, ck.nrows);
+	if (cc->read_wide != NULL && ck.exc != NULL)
+		(void) sift_granule_visit_wide(v, c, c + 1, NULL, 0, ck.nrows, check_wide_cb, cc);
 	sift_chunk_close(&ck);
 }
 

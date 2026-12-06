@@ -175,3 +175,13 @@ TESTS += col/f2/preagg/elem_priority
 AUTOSTUB += col/f2/preagg/elem_priority
 XFLAGS_col/f2/preagg/elem_priority = $(XFLAGS_BASE)
 LIB_col/f2/preagg/elem_priority = col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c
+
+TESTS += col/f2/wide_visit
+AUTOSTUB += col/f2/wide_visit
+XFLAGS_col/f2/wide_visit = $(XFLAGS_BASE)
+LIB_col/f2/wide_visit = $(GRANULE_LIB)
+FX_col/f2/wide_visit = $(GRANULE_FX)
+
+TESTS += table/f2/dirty_skew
+AUTOSTUB += table/f2/dirty_skew
+XFLAGS_table/f2/dirty_skew = $(XFLAGS_BASE)

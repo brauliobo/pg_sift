@@ -17,46 +17,62 @@ wide_host(Relation rel)
 	return rel->rd_rel->relkind == RELKIND_INDEX ? NULL : sift_f2_store_open(rel)->host;
 }
 
+typedef struct WideDropCtx
+{
+	Relation	rel;
+	const SiftF2HostOps *host;
+	SiftExtVec *v;
+} WideDropCtx;
+
+static void
+drop_row_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg)
+{
+	WideDropCtx *ctx = arg;
+
+	if (rb->xpay != NULL && rb->xpay[col] != NULL && rb->xpay[col][row] != NULL)
+		ctx->host->release_wide_ref(ctx->rel, rb->xpay[col][row], rb->xplen[col][row], ctx->v);
+}
+
 void
 sift_compact_drop_row_wide(Relation rel, const SiftRowBuf *rb, int r, SiftExtVec *v)
 {
 	const SiftF2HostOps *host = wide_host(rel);
+	WideDropCtx ctx = {.rel = rel,.host = host,.v = v};
 
-	if (host == NULL)
+	if (host == NULL || host->release_wide_ref == NULL)
 		return;
-	for (int c = 0; c < rb->ncols; c++)
-		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL && rb->xpay[c] != NULL && rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB && rb->xpay[c][r] != NULL)
-			host->release_wide_ref(rel, rb->xpay[c][r], rb->xplen[c][r], v);
+	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_BLOB, r, r + 1, drop_row_wide_cb, &ctx);
+}
+
+static bool
+drop_cols_wide_cb(const SiftGranuleView *v pg_attribute_unused(), int col pg_attribute_unused(), uint16 row pg_attribute_unused(),
+				  const char *ref, uint32 len, void *arg)
+{
+	WideDropCtx *ctx = arg;
+
+	ctx->host->release_wide_ref(ctx->rel, ref, len, ctx->v);
+	return false;
 }
 
 void
 sift_compact_drop_cols_wide(Relation rel, const SiftGranuleView *v, const SiftColRemap *remap, int r0, int r1, SiftExtent **rel_ext, int *nrel)
 {
+	const SiftF2HostOps *host = wide_host(rel);
 	int			ncols = v->hdr->nchunks - 1;
-	bool	   *kept = palloc0(Max(ncols, 1) * sizeof(bool));
-	uint8	   *tag = palloc(v->hdr->nrows);
+	bool	   *drop;
 	SiftExtVec	ev = {0};
+	WideDropCtx ctx = {.rel = rel,.host = host,.v = &ev};
 
+	if (host == NULL || host->release_wide_ref == NULL)
+		return;
+	drop = palloc(Max(ncols, 1) * sizeof(bool));
+	memset(drop, 1, Max(ncols, 1) * sizeof(bool));
 	for (int c = 0; c < remap->ncols; c++)
-		if (remap->phys[c] >= 0)
-			kept[remap->phys[c]] = true;
-	for (int c = 0; c < ncols; c++)
-	{
-		if (kept[c] || (v->hdr->chunks[c + 1].flags & SIFT_CHUNK_ELEMS))
-			continue;
-		sift_granule_tags(v, c, tag);
-		for (int r = r0; r < r1; r++)
-			if (tag[r] == SIFT_COLTAG_WIDE_BLOB)
-			{
-				uint32		len;
-				const char *ref = sift_granule_exc_payload(v, c, r, &len);
-
-				wide_host(rel)->release_wide_ref(rel, ref, len, &ev);
-			}
-	}
+		if (remap->phys[c] >= 0 && remap->phys[c] < ncols)
+			drop[remap->phys[c]] = false;
+	(void) sift_granule_visit_wide(v, 0, ncols, drop, r0, r1, drop_cols_wide_cb, &ctx);
 	sift_ext_vec_drain(&ev, rel_ext, nrel);
 	if (ev.ext != NULL)
 		pfree(ev.ext);
-	pfree(tag);
-	pfree(kept);
+	pfree(drop);
 }

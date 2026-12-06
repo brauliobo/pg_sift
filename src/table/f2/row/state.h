@@ -28,6 +28,7 @@ typedef struct SiftRowState
 
 extern SiftRowState sift_row_state_read(Relation rel, uint64 tid);
 extern SiftRowState sift_row_state_at(Relation rel, uint64 tid, const SiftF2Loc *loc);
+extern SiftRowState sift_tbl_f2_row_raw_versions(Relation rel, uint64 tid, const SiftF2Loc *loc, uint64 manifest_ver, bool *retry);
 
 /* What the system columns of the row say to the snapshot: its inserter (a row only staged included) or the writer of the newest column delta it sees, and its deleter, the writer of a newer column delta, or its last locker */
 extern SiftRowState sift_row_sysattr_read(Relation rel, uint64 tid, Snapshot snap);

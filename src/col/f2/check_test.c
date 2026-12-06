@@ -124,6 +124,20 @@ first_scope_part(Relation rel)
 	pg_unreachable();
 }
 
+static bool
+first_wide_block_cb(const SiftGranuleView *v pg_attribute_unused(), int col pg_attribute_unused(), uint16 row pg_attribute_unused(),
+					const char *bytes, uint32 len pg_attribute_unused(), void *arg)
+{
+	const SiftTblBlobRef *ref = (const SiftTblBlobRef *) bytes;
+
+	if (ref != NULL && ref->nextents > 0)
+	{
+		*(BlockNumber *) arg = ref->ext[0].start;
+		return true;
+	}
+	return false;
+}
+
 /* The first block of the first wide value of the first granule of the part */
 static BlockNumber
 first_wide_block(const SiftPart *part, Relation rel)
@@ -131,23 +145,10 @@ first_wide_block(const SiftPart *part, Relation rel)
 	SiftGranuleDesc gd;
 	char	   *rec = sift_part_read_granule(rel, part, 0, &gd);
 	SiftGranuleView v = sift_granule_open_part(rel, part, rec, gd.data_len, &gd);
-	uint8	   *tag = palloc(gd.nrows);
+	BlockNumber blk = InvalidBlockNumber;
 
-	for (int c = 0; c + 1 < v.hdr->nchunks; c++)
-	{
-		if (v.hdr->chunks[c + 1].flags & SIFT_CHUNK_ELEMS)
-			continue;
-		sift_granule_tags(&v, c, tag);
-		for (int r = 0; r < gd.nrows; r++)
-			if (tag[r] == SIFT_COLTAG_WIDE_BLOB)
-			{
-				uint32		len;
-				const SiftTblBlobRef *ref = (const SiftTblBlobRef *) sift_granule_exc_payload(&v, c, r, &len);
-
-				if (ref->nextents > 0)
-					return ref->ext[0].start;
-			}
-	}
+	if (sift_granule_visit_wide(&v, 0, v.hdr->nchunks - 1, NULL, 0, gd.nrows, first_wide_block_cb, &blk))
+		return blk;
 	elog(ERROR, "the first granule holds no wide value in an extent");
 	pg_unreachable();
 }

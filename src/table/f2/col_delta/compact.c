@@ -591,6 +591,7 @@ sift_col_delta_fold_apply(SiftRowBuf *rb, int leaf, const SiftColDeltaPatch *p, 
 	int			r = p->row_ordinal;
 	bool		replaced_wide = false;
 
+	SIFT_INVARIANT(!sift_rowbuf_is_child(rb, leaf), "a column delta cannot target element child column %d", leaf);
 	SIFT_INVARIANT(SIFT_CDCOL_KIND(p->flags) == rb->kinds[leaf], "a column delta of attribute %d is of another kind than its column", p->attnum);
 	if (rb->tag[leaf][r] == SIFT_COLTAG_WIDE_BLOB && rb->xpay != NULL && rb->xpay[leaf] != NULL && rb->xpay[leaf][r] != NULL)
 	{

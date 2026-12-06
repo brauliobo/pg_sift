@@ -266,8 +266,13 @@ extern void sift_tbl_f2_bulk_end(SiftTblF2Bulk *b);
 /* ---- granules and parts (col/f2/gbuf/gbuf.h, f2_scan.c) ---- */
 
 
+typedef struct SiftTblVis SiftTblVis;
+
 /* Finds the row at an address; for a dirty snapshot and an address a running insert has staged: false with *waiting set and the snapshot told whom to wait for (table/f2/spec.h) */
 extern bool sift_tbl_f2_locate_or_wait(Relation rel, SiftF2Store *store, uint64 tid, Snapshot snapshot, SiftF2Loc *loc, bool *waiting);
+/* Locates tid and checks visibility under vis (retrying on manifest skew for SNAPSHOT_DIRTY); returns true if visible or waiting on a staged insert (*waiting). */
+extern bool sift_tbl_f2_locate_visible(Relation rel, SiftF2Store **store, uint64 tid, SiftTblVis *vis,
+									   bool hold_gb, SiftF2Loc *loc, uint64 *manifest_ver, bool *waiting);
 
 /* The slot of a row a running insert staged and has not written: every attribute null, the address set (the check of a unique index looks at whether the row is there) */
 extern void sift_tbl_f2_staged_stub(TupleTableSlot *slot, uint64 tid);
@@ -277,7 +282,7 @@ extern bool sift_tbl_f2_scan_analyze_next(TableScanDesc scan, TupleTableSlot *sl
 
 /* ---- visibility (f2_mvcc.c) ---- */
 
-typedef struct SiftTblVis
+struct SiftTblVis
 {
 	Relation	rel;
 	Snapshot	snap;
@@ -286,7 +291,7 @@ typedef struct SiftTblVis
 	bool		serializable;	/* a row the snapshot cannot see may be a conflict out */
 	uint64		pd_epoch;		/* of an MVCC snapshot: the epoch of its reads of the pending deletes (sift_pend_del_log), 0 for another kind */
 	CommandId	pd_cid;			/* the command the epoch sees to: a snapshot moved to a later one checks again */
-} SiftTblVis;
+};
 
 extern void sift_tbl_f2_vis_begin(SiftTblVis *v, Relation rel, Snapshot snap);
 

@@ -350,12 +350,28 @@ hold_part(Sweep *s, const SiftPartDesc *d, uint32 part_id)
 	return true;
 }
 
+typedef struct SlabWideCtx
+{
+	Relation	rel;
+	SiftExtVec *wide;
+} SlabWideCtx;
+
+static void
+hold_slab_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg)
+{
+	SlabWideCtx *ctx = arg;
+
+	if (rb->xpay != NULL && rb->xpay[col] != NULL && rb->xpay[col][row] != NULL)
+		sift_tbl_blob_release_ref(ctx->rel, rb->xpay[col][row], rb->xplen[col][row], ctx->wide);
+}
+
 /* The wide values the rows of the micro-slab refer to: they are written before the rows are, and a part takes the references over when the slab is flushed */
 static bool
 hold_slab_wide(Sweep *s, const SiftPartitionEntry *e)
 {
 	SiftF2Store *store = wide_store(s);
 	SiftExtVec	wide = {0};
+	SlabWideCtx ctx = {.rel = s->rel,.wide = &wide};
 	SiftRowBuf *rb;
 	BlockNumber *pages;
 	int			npages;
@@ -366,11 +382,7 @@ hold_slab_wide(Sweep *s, const SiftPartitionEntry *e)
 	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
 	rb = sift_rowbuf_new(&store->spec);
 	sift_l0_slab_read(s->rel, e->part_id, e->l0_slab_blk, rb, &store->spec, InvalidSnapshot, &pages, &npages);
-	for (int c = 0; c < rb->ncols; c++)
-		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL)
-			for (int r = 0; r < rb->n; r++)
-				if (rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB)
-					sift_tbl_blob_release_ref(s->rel, rb->xpay[c][r], rb->xplen[c][r], &wide);
+	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_BLOB, 0, rb->n, hold_slab_wide_cb, &ctx);
 	sift_rowbuf_free(rb);
 	hold_wide(s, &wide);
 	return true;

@@ -342,48 +342,30 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 		!sift_stage_holds_in(rel, tid, tid) && f->gb_version == sift_vis_f2_manifest_now(rel) ? row_in_granule(f->gb, tid) : -1;
 	ExecClearTuple(slot);
 	MemoryContextReset(f->rowcx);
-	for (;;)
+	if (row >= 0)
 	{
-		bool		retry = false;
-
-		if (row < 0)
-		{
-			SiftF2Loc	loc;
-			bool		waiting;
-
-			if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, snapshot, slot))
-				return true;
-			fetch_drop_granule(f);
-			f->store = sift_f2_store_open(rel);
-			f->gb_version = sift_vis_f2_manifest_now(rel);
-			if (!sift_tbl_f2_locate_or_wait(rel, f->store, tid, snapshot, &loc, &waiting))
-			{
-				if (waiting)
-					sift_tbl_f2_staged_stub(slot, tid);
-				return waiting;
-			}
-			f->gb = f->held ? sift_f2_gbuf_hold(loc.gb) : loc.gb;
-			f->entry = loc.entry;
-			row = loc.row;
-		}
 		SIFT_POINT("sift-fetch-located");
-		if (snapshot->snapshot_type == SNAPSHOT_DIRTY)
-		{
-			if (!sift_tbl_f2_vis_dirty_point(&f->vis, f->gb, (uint16) row, &f->entry, f->gb_version, &retry))
-			{
-				if (retry)
-				{
-					fetch_drop_granule(f);
-					row = -1;
-					CHECK_FOR_INTERRUPTS();
-					continue;
-				}
-				return false;
-			}
-		}
-		else if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
+		if (!sift_tbl_f2_vis_point(&f->vis, f->gb, (uint16) row, &f->entry))
 			return false;
-		break;
+	}
+	else
+	{
+		SiftF2Loc	loc;
+		bool		waiting;
+
+		if (snapshot->snapshot_type == SNAPSHOT_MVCC && fetch_packed(f, tid, snapshot, slot))
+			return true;
+		fetch_drop_granule(f);
+		if (!sift_tbl_f2_locate_visible(rel, &f->store, tid, &f->vis, f->held, &loc, &f->gb_version, &waiting))
+			return false;
+		if (waiting)
+		{
+			sift_tbl_f2_staged_stub(slot, tid);
+			return true;
+		}
+		f->gb = loc.gb;
+		f->entry = loc.entry;
+		row = loc.row;
 	}
 	gm = sift_col_delta_scan_map(f->delta, &f->entry, f->gb);
 	sift_f2_slot_store(slot, rel, f->store, f->gb, (uint16) row, sift_col_delta_scan_part_map(f->delta), gm, f->rowcx, f->frames);

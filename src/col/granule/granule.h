@@ -375,6 +375,10 @@ extern uint8 sift_granule_point_tag(const SiftGranuleView *v, int col, uint16 ro
 /* The SIFT_COLTAG_* of the values whose value the column could not hold (0 for the others): one for each value of the chunk (sift_granule_chunk_len), their count */
 extern int	sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag);
 
+/* Visits every SIFT_COLTAG_WIDE_BLOB cell in top-level columns [c0, c1) (skipping SIFT_CHUNK_ELEMS) and rows [r0, r1); cols, if non-NULL, filters columns; stops early if visit returns true. */
+typedef bool (*SiftGranuleWideVisit) (const SiftGranuleView *v, int col, uint16 row, const char *ref, uint32 len, void *arg);
+extern bool sift_granule_visit_wide(const SiftGranuleView *v, int c0, int c1, const bool *cols, int r0, int r1, SiftGranuleWideVisit visit, void *arg);
+
 /* A row of the leaf of a key of a jsonb document has the key when it holds a value or its tag says the key is there: a JSON null, a value of another type, a document that is an array or a string that holds it */
 extern bool sift_key_row_present(bool isnull, uint8 tag);
 

@@ -196,16 +196,38 @@ write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uin
 	pfree(cut);
 }
 
+static void
+count_wide_cb(const SiftRowBuf *rb pg_attribute_unused(), int col pg_attribute_unused(), int row pg_attribute_unused(), void *arg)
+{
+	(*(uint32 *) arg)++;
+}
+
 static uint32
 count_wide(const SiftRowBuf *rb)
 {
 	uint32		n = 0;
 
-	for (int c = 0; c < rb->ncols; c++)
-		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL)
-			for (int r = 0; r < rb->n; r++)
-				n += rb->tag[c][r] == SIFT_COLTAG_WIDE_RAW;
+	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_RAW, 0, rb->n, count_wide_cb, &n);
 	return n;
+}
+
+typedef struct SpillCollectCtx
+{
+	WideValue  *vals;
+	int			n;
+	uint64		gen;
+	uint64		npages;
+} SpillCollectCtx;
+
+static void
+collect_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg)
+{
+	SpillCollectCtx *ctx = arg;
+	WideValue  *v = &ctx->vals[ctx->n++];
+
+	*v = (WideValue) {.col = col,.row = row,.gen = ctx->gen++};
+	v->stored = compressed(rb->xpay[col][row], rb->xplen[col][row], &v->stored_len, &v->flags);
+	ctx->npages += out_of_line(v) ? SIFT_PAYLOAD_PAGES(v->stored_len) : 0;
 }
 
 void
@@ -216,22 +238,16 @@ sift_tbl_blob_spill_rows(Relation rel, SiftRowBuf *rb)
 	uint64		gen,
 				npages = 0;
 	int			n = 0;
+	SpillCollectCtx ctx;
 
 	if (nwide == 0)
 		return;
 	vals = palloc(sizeof(WideValue) * nwide);
 	gen = sift_manifest_new_gen(rel, nwide);
-	for (int c = 0; c < rb->ncols; c++)
-		if (!sift_rowbuf_is_child(rb, c) && rb->tag[c] != NULL)
-			for (int r = 0; r < rb->n; r++)
-				if (rb->tag[c][r] == SIFT_COLTAG_WIDE_RAW)
-			{
-				WideValue  *v = &vals[n++];
-
-				*v = (WideValue) {.col = c,.row = r,.gen = gen++};
-				v->stored = compressed(rb->xpay[c][r], rb->xplen[c][r], &v->stored_len, &v->flags);
-				npages += out_of_line(v) ? SIFT_PAYLOAD_PAGES(v->stored_len) : 0;
-			}
+	ctx = (SpillCollectCtx) {.vals = vals,.gen = gen};
+	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_RAW, 0, rb->n, collect_wide_cb, &ctx);
+	n = ctx.n;
+	npages = ctx.npages;
 	if (npages > 0)
 		write_values(rel, rb, vals, n, npages);
 	for (WideValue *v = vals; v < vals + n; v++)
@@ -333,28 +349,29 @@ sift_tbl_blob_release_ref(Relation rel, const char *ref_bytes, uint32 ref_len, S
 	pfree(ref);
 }
 
+typedef struct BlobReclaimCtx
+{
+	Relation	rel;
+	const uint64 *dropped_mask;
+	SiftExtVec *release;
+} BlobReclaimCtx;
+
+static bool
+blob_reclaim_cb(const SiftGranuleView *v pg_attribute_unused(), int col pg_attribute_unused(), uint16 row,
+				const char *bytes, uint32 len, void *arg)
+{
+	BlobReclaimCtx *ctx = arg;
+
+	if ((ctx->dropped_mask[row / 64] & (UINT64CONST(1) << (row % 64))) != 0)
+		sift_tbl_blob_release_ref(ctx->rel, bytes, len, ctx->release);
+	return false;
+}
+
 /* The columns are those the granule was written with: a column dropped since keeps its values' pages until the rows go, and one added since has no chunk */
 void
 sift_tbl_blob_reclaim(Relation rel, const SiftF2Store *store pg_attribute_unused(), const SiftGranuleView *v, const uint64 *dropped_mask, SiftExtVec *release)
 {
-	uint16		nrows = v->hdr->nrows;
-	uint8	   *tag = palloc(nrows);
+	BlobReclaimCtx ctx = {.rel = rel,.dropped_mask = dropped_mask,.release = release};
 
-	for (int c = 0; c < v->hdr->nchunks - 1; c++)
-	{
-		if (v->hdr->chunks[c + 1].flags & SIFT_CHUNK_ELEMS)
-			continue;
-		sift_granule_tags(v, c, tag);
-		for (uint16 r = 0; r < nrows; r++)
-		{
-			uint32		len;
-			const char *bytes;
-
-			if (tag[r] != SIFT_COLTAG_WIDE_BLOB || (dropped_mask[r / 64] & (UINT64CONST(1) << (r % 64))) == 0)
-				continue;
-			bytes = sift_granule_exc_payload(v, c, r, &len);
-			sift_tbl_blob_release_ref(rel, bytes, len, release);
-		}
-	}
-	pfree(tag);
+	(void) sift_granule_visit_wide(v, 0, v->hdr->nchunks - 1, NULL, 0, v->hdr->nrows, blob_reclaim_cb, &ctx);
 }

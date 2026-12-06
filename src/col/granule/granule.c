@@ -271,6 +271,52 @@ sift_granule_tags(const SiftGranuleView *v, int col, uint8 *tag)
 	return n;
 }
 
+bool
+sift_granule_visit_wide(const SiftGranuleView *v, int c0, int c1, const bool *cols, int r0, int r1, SiftGranuleWideVisit visit, void *arg)
+{
+	const int	ncols = (int) v->hdr->nchunks - 1;
+	uint8	   *tag = NULL;
+	bool		stopped = false;
+
+	c0 = Max(c0, 0);
+	c1 = Min(c1, ncols);
+	r0 = Max(r0, 0);
+	r1 = Min(r1, (int) v->hdr->nrows);
+	if (c0 >= c1 || r0 >= r1)
+		return false;
+	for (int c = c0; c < c1 && !stopped; c++)
+	{
+		const SiftChunkRef *ref = &v->hdr->chunks[c + 1];
+		SiftExcReader er = {0};
+
+		if ((cols != NULL && !cols[c]) ||
+			(ref->flags & SIFT_CHUNK_ELEMS) != 0 ||
+			(ref->flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0)
+			continue;
+		if (tag == NULL)
+			tag = sift_alloc(v->hdr->nrows);
+		sift_granule_tags(v, c, tag);
+		for (int r = r0; r < r1; r++)
+		{
+			if (tag[r] == SIFT_COLTAG_WIDE_BLOB)
+			{
+				uint32		len;
+				const char *pay = sift_granule_exc_payload_in(v, c, r, &er, &len);
+
+				if (visit(v, c, (uint16) r, pay, len, arg))
+				{
+					stopped = true;
+					break;
+				}
+			}
+		}
+		sift_exc_reader_close(&er);
+	}
+	if (tag != NULL)
+		sift_free(tag);
+	return stopped;
+}
+
 int
 sift_granule_chunk_len(const SiftGranuleView *v, int col)
 {
