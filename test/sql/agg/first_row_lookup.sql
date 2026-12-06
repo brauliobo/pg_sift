@@ -151,6 +151,11 @@ SELECT * FROM check_first($q$
 $q$);
 SELECT * FROM check_first($q$
  SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
+ FROM facts f LEFT JOIN LATERAL (SELECT score FROM vers x WHERE x.a = f.a AND x.b = f.b ORDER BY greatest(x.ts, 1) DESC LIMIT 1) d ON true GROUP BY 1
+$q$);
+-- an order that may raise (x.ts + 1 overflows): PostgreSQL computes it only for the rows of the keys it reads, the node for every row of the table; the normal plan
+SELECT * FROM check_first($q$
+ SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
  FROM facts f LEFT JOIN LATERAL (SELECT score FROM vers x WHERE x.a = f.a AND x.b = f.b ORDER BY x.ts + 1 DESC LIMIT 1) d ON true GROUP BY 1
 $q$);
 SELECT * FROM check_first($q$
@@ -226,6 +231,11 @@ SELECT * FROM check_first($q$
 $q$);
 -- a key that is an expression of the outer row, a key some rows repeat, a unique index on other columns, an order under a unique key, an offset
 -- (PostgreSQL's plan), a column that is not the table's
+SELECT * FROM check_first($q$
+ SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
+ FROM facts f LEFT JOIN LATERAL (SELECT label, score FROM dims WHERE dims.a = f.a AND dims.b = greatest(f.b, 1) LIMIT 1) d ON true GROUP BY 1
+$q$);
+-- a key that may raise (f.b + 1 overflows): PostgreSQL computes it only for the rows of the table it reads; the normal plan
 SELECT * FROM check_first($q$
  SELECT d.score % 10 AS g, count(*) AS n, sum(d.score) AS s
  FROM facts f LEFT JOIN LATERAL (SELECT label, score FROM dims WHERE dims.a = f.a AND dims.b = f.b + 1 LIMIT 1) d ON true GROUP BY 1

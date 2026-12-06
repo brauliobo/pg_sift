@@ -174,3 +174,4 @@ src/col/am/conn_route.c	route_parent	guarded	the relation is open (a valid OID);
 src/col/am/conn_route.c	sift_conn_serving_index	guarded	the index OID comes from RelationGetIndexList of a heap the caller holds open with a lock; DROP INDEX waits for the lock on the heap
 src/col/f1/conn/conn.c	sift_conn_children	guarded	pg_depend is a system catalog: it always exists
 src/col/f2/track.c	ctx_copies	guarded	the NULL of get_rel_name and of try_relation_open (an index dropped meanwhile) is tested before any use: the candidate is skipped
+src/agg/safety.c	indexed_expr	guarded	the OID is the relid of an RTE_RELATION of a query the planner proves (the statement, a CTE of it or the body of one of its SQL functions), which parse analysis locked: it cannot be dropped before the statement ends; table_open raises for a missing relation

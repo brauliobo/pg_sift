@@ -71,6 +71,21 @@ SELECT * FROM check_query('LEFT JOIN period, then bound', $q$
 SELECT * FROM check_query('unkeyed inner join, raising equality', $q$
  SELECT d.kind, count(*) FROM facts f JOIN dims d ON d.score > f.id AND d.score = 100.0 / (f.id - 2) GROUP BY 1 $q$);
 
+-- What may not raise: a match of a constant pattern that compiles, a SQL function PostgreSQL does not inline whose statements do not raise, a sum whose
+-- operands' constants keep it in its type; what may: a pattern that does not compile, a statement that divides, a sum past its type
+CREATE FUNCTION dim_count() RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT count(*) FROM dims $$;
+CREATE FUNCTION dim_ratio() RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT 100 / (count(*) - 40) FROM dims $$;
+SELECT * FROM check_query('constant pattern', $q$ SELECT c.category, count(*) FROM facts f
+ JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN (f.metrics ->> 'main') ~ '^[0-9]+$' THEN 'n' ELSE 'x' END) c ON true
+ WHERE c.category <> 'none' AND f.id < 2000 GROUP BY 1 $q$);
+SELECT * FROM check_query('pattern that does not compile', $q$ SELECT c.category, count(*) FROM facts f
+ JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN (f.metrics ->> 'main') ~ '(' THEN 'n' ELSE 'x' END) c ON true
+ WHERE c.category <> 'none' AND f.id < 2000 GROUP BY 1 $q$);
+SELECT * FROM check_query('SQL function of a table in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT id FROM dims WHERE dim_count() > 0 AND id % 7 = 0) GROUP BY d $q$);
+SELECT * FROM check_query('SQL function that divides in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT id FROM dims WHERE dim_ratio() > 0 AND id % 7 = 0) GROUP BY d $q$);
+SELECT * FROM check_query('bounded sum in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT i % 7 + 2147483640 FROM generate_series(1, 30) i) GROUP BY d $q$);
+SELECT * FROM check_query('sum past int in a lookup', $q$ SELECT d, count(*) FROM facts WHERE dim_id NOT IN (SELECT i % 7 + 2147483647 FROM generate_series(1, 30) i) GROUP BY d $q$);
+
 SET client_min_messages = warning;
 DROP SCHEMA rsafe CASCADE;
 RESET ALL;

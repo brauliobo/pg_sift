@@ -67,11 +67,13 @@ INSERT INTO stmts VALUES
 -- a correlated lateral LIMIT 1 of a unique key and of a key with ties, inner and left, with keys that match no row and NULL keys
 (16, 'SELECT w2.c, count(*) FROM o LEFT JOIN LATERAL (SELECT c FROM w WHERE w.id = o.tenant LIMIT 1) w2 ON true GROUP BY w2.c'),
 (17, 'SELECT w2.c, count(*) FROM o JOIN LATERAL (SELECT c FROM w WHERE w.id = o.tenant LIMIT 1) w2 ON true GROUP BY w2.c'),
-(18, 'SELECT w2.c, count(*) FROM o LEFT JOIN LATERAL (SELECT c FROM w WHERE w.id = o.tenant + 30 LIMIT 1) w2 ON true GROUP BY w2.c'),
+(18, 'SELECT w2.c, count(*) FROM o LEFT JOIN LATERAL (SELECT c FROM w WHERE w.id = greatest(o.tenant, 30) LIMIT 1) w2 ON true GROUP BY w2.c'),
 (19, 'SELECT w2.b, count(*) FROM o LEFT JOIN LATERAL (SELECT b FROM w WHERE w.a = o.tenant % 9 ORDER BY b LIMIT 1) w2 ON true GROUP BY w2.b'),
 (20, 'SELECT w2.kind, count(*) FROM o LEFT JOIN LATERAL (SELECT kind FROM t WHERE t.id = o.tenant LIMIT 1) w2 ON true GROUP BY w2.kind'),
 -- an aggregate in the HAVING and in the ORDER BY of a join: a member of an equivalence class that is no key
-(21, 'SELECT t.country, sum(o.total) FROM o JOIN t ON t.id = o.tenant GROUP BY 1 HAVING sum(o.total) > 100 ORDER BY 2 DESC LIMIT 3');
+(21, 'SELECT t.country, sum(o.total) FROM o JOIN t ON t.id = o.tenant GROUP BY 1 HAVING sum(o.total) > 100 ORDER BY 2 DESC LIMIT 3'),
+-- a key of a lateral LIMIT 1 that may raise (o.tenant + 30 overflows): PostgreSQL computes it only for the rows of the table it reads; the normal plan
+(22, 'SELECT w2.c, count(*) FROM o LEFT JOIN LATERAL (SELECT c FROM w WHERE w.id = o.tenant + 30 LIMIT 1) w2 ON true GROUP BY w2.c');
 SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
  id |     engine     | result_rows | vs_heap 
 ----+----------------+-------------+---------
@@ -92,11 +94,12 @@ SELECT s.id, r.* FROM stmts s, LATERAL same(s.q) r ORDER BY s.id;
  15 | Sift Aggregate |           4 |       0
  16 | Sift Aggregate |           4 |       0
  17 | Sift Aggregate |           4 |       0
- 18 | Sift Aggregate |           5 |       0
+ 18 | Sift Aggregate |           4 |       0
  19 | Sift Aggregate |           3 |       0
  20 | Sift Aggregate |           4 |       0
  21 | Sift Aggregate |           3 |       0
-(21 rows)
+ 22 | normal         |           5 |       0
+(22 rows)
 
 DROP FUNCTION same(text);
 DROP TABLE stmts, o, t, w, cm;

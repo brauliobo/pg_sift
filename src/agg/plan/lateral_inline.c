@@ -122,19 +122,51 @@ agg_args_walker(Node *n, Inline *in)
 	return expression_tree_walker(n, agg_args_walker, in);
 }
 
+/* the rows of a set-returning function of the row, or of a sub-select that only selects columns of one */
+static bool
+function_rows(const RangeTblEntry *rte)
+{
+	const Query *s = rte->subquery;
+
+	if (rte->rtekind == RTE_FUNCTION)
+		return true;
+	return rte->rtekind == RTE_SUBQUERY && list_length(s->rtable) == 1 && list_length(s->jointree->fromlist) == 1 && s->jointree->quals == NULL &&
+		IsA(linitial(s->jointree->fromlist), RangeTblRef) && linitial_node(RangeTblEntry, s->rtable)->rtekind == RTE_FUNCTION && !s->hasAggs &&
+		!s->hasWindowFuncs && !s->hasTargetSRFs && !s->hasSubLinks && s->groupClause == NIL && s->havingQual == NULL && s->distinctClause == NIL &&
+		s->sortClause == NIL && s->limitCount == NULL && s->limitOffset == NULL && s->setOperations == NULL && s->cteList == NIL;
+}
+
 /*
- * May the sub-select's columns that can raise move to where the query reads them: the lateral is the one other item of the FROM list of a grouped query (the filters of the table run before it
- * in both plans), no condition of the query reads them, and each one read is read by a key or an aggregate of every row, as the sub-select evaluates it for every row that reaches it
+ * a left side that gives every row of its table, whatever the order of its joins: the table, or the table LEFT JOINed to set-returning functions of its row (function_rows), which a lateral of their columns
+ * stays above in every plan (items: those functions and their joins)
+ */
+static bool
+table_rows(const Query *q, Node *n, Relids *items)
+{
+	const JoinExpr *j = (const JoinExpr *) n;
+
+	if (IsA(n, RangeTblRef))
+		return rt_fetch(((RangeTblRef *) n)->rtindex, q->rtable)->rtekind == RTE_RELATION;
+	if (!IsA(n, JoinExpr) || j->jointype != JOIN_LEFT || !IsA(j->rarg, RangeTblRef) || !function_rows(rt_fetch(((RangeTblRef *) j->rarg)->rtindex, q->rtable)))
+		return false;
+	*items = bms_add_members(bms_add_member(*items, ((RangeTblRef *) j->rarg)->rtindex), j->rtindex != 0 ? bms_make_singleton(j->rtindex) : NULL);
+	return table_rows(q, j->larg, items);
+}
+
+/*
+ * May the sub-select's columns that can raise move to where the query reads them: the lateral joins the rows of the table (table_rows) in a grouped query whose WHERE reads none of its
+ * functions (the filters of the table run before it in both plans), no condition of the query reads them, and each one read is read by a key or an aggregate of every row, as the sub-select
+ * evaluates it for every row that reaches it
  */
 static bool
 raising_inline_ok(Query *q, Inline *in, JoinExpr *j)
 {
-	Node	   *left = j->larg;
+	Relids		items = NULL;
 
 	if (bms_is_empty(in->raising))
 		return true;
-	if (list_length(q->jointree->fromlist) != 1 || linitial(q->jointree->fromlist) != j || !IsA(left, RangeTblRef) ||
-		rt_fetch(((RangeTblRef *) left)->rtindex, q->rtable)->rtekind != RTE_RELATION || (!q->hasAggs && q->groupClause == NIL) || q->hasWindowFuncs ||
+	if (list_length(q->jointree->fromlist) != 1 || linitial(q->jointree->fromlist) != j || !table_rows(q, j->larg, &items) ||
+		bms_overlap(pull_varnos(NULL, q->jointree->quals), items) || (!q->hasAggs && q->groupClause == NIL) || q->hasWindowFuncs ||
 		q->hasTargetSRFs || q->groupingSets != NIL || checkExprHasSubLink(q->jointree->quals))
 		return false;
 	cols_walker(q->jointree->quals, in);
