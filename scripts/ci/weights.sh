@@ -7,6 +7,9 @@ SLOW_REGRESS="agg/parent_child agg/parallel_2stage_robust table/f2/col_delta
 	col/preagg/elem table/writepath col/array/elems table/preagg/calendar agg/group/stream bm25/facets bm25/filter/pushdown bm25/index/build_postings"
 JOB_WEIGHT_DEFAULT=10
 REGRESS_BATCH_SECS=50 REGRESS_TEST_SECS=1
+# a regression batch (about 32 tests in one database) peaks at 650 MB (the median of the 34 batches the quick shards of ci/6.0-rc3 measured), 6.5 times JOB_MB of scripts/ci/jobs.sh: the
+# batches are cut anew by every plan, so the row of a batch that no run has measured is this, not JOB_MB; scripts/pgtest.sh regress runs as many batches at once as free memory holds of it
+BATCH_MB=650
 declare -A REGRESS_SECS=()
 while IFS=$'\t' read -r t s; do [[ $t == '#'* || -z $t ]] || REGRESS_SECS[$t]=$s; done <"$REPO/scripts/ci/regress-times.tsv"
 if [[ -n ${SIFT_CI_ASSERT:-} ]]; then

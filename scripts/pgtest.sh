@@ -16,11 +16,14 @@
 #                                with a leak or a leftover is cut in halves, each in a fresh database, until the failing tests are named, at most SIFT_BISECT_REDS (4) of them. A crashed
 #                                backend (TRAP, PANIC, a signal) stops at once and names the test that crashed it; SIFT_REGRESS_NO_BISECT=1 never runs a test again: the findings of the batch, exit 1
 #                                (SIFT_REGRESS_DIR: another directory of sql/ and expected/, for scripts/test/regress-batch.sh)
+#                                A list longer than one batch of scripts/ci.sh (all of test/sql) runs in batches side by side, each on a cluster of its own under $SIFT_TMP/par (regress_par):
+#                                SIFT_REGRESS_JOBS (else SIFT_JOBS, else every core while free memory holds BATCH_MB for each) at a time; 1 is the single run above
 #                                Run the tests that compare heap-free reads (col_heapfree_*, col_track_*, col_tomb_*, col_stmt_cid*) on a quiet cluster: a session
 #                                of another test holds back the xmin horizon, and what a read may take from the log without the heap (free_reads_heap) changes by design
 #   scripts/pgtest.sh fresh [t...]    regress with a NEW backend for every statement outside a transaction (scripts/run/fresh-psql.py, test/fresh/README.md)
 #   scripts/pgtest.sh leftovers [t...]  each test alone in a database of its own; lists what it left behind (scripts/run/leftovers.sql)
-#   scripts/pgtest.sh tap [t]    TAP shell tests test/t/*.sh (or test/t/<t>.sh), own clusters (SIFT_TAP_KEEP=1 keeps the data directories of a failed test)
+#   scripts/pgtest.sh tap [t...] TAP shell tests test/t/*.sh (or test/t/<t>.sh), own clusters (SIFT_TAP_KEEP=1 keeps the data directories of a failed test); several run
+#                                SIFT_TAP_JOBS (else SIFT_JOBS, else every core) at a time, each in a slot of its own under $SIFT_TMP/tap-slot
 #   scripts/pgtest.sh ready      wait until the cluster accepts connections (recovery after a crashed backend)
 #   scripts/pgtest.sh clean      drop the databases a job left in the cluster (all but postgres and the test database), once it is ready
 #   scripts/pgtest.sh run CMD... CMD against a cluster of its own (SIFT_FORMAT, port SIFT_PORT + 1: the lane of scripts/ci.sh keeps SIFT_PORT), then the leak gate of stop
@@ -53,6 +56,7 @@
 # Every cluster is under the leak gate of scripts/mem/leakcheck.sh: start records the memory of the
 # long-lived processes, stop checks the cluster, stops it cleanly (fast, so that LeakSanitizer
 # reports) and scans the logs. Exit 1 on a finding.
+((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }   # first: bash 3.2 (stock macOS) fails on the syntax below
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
@@ -70,6 +74,7 @@ SHAREDIR=$ROOT$(pg_config --sharedir)
 PKGLIBDIR=$ROOT$(pg_config --pkglibdir)
 . "$(dirname "$0")/mem/leakcheck.sh"
 . "$(dirname "$0")/build/ccache-env.sh"
+. "$(dirname "$0")/ci/weights.sh"   # regress cuts a long list as the lanes of scripts/ci.sh do (regress_pack)
 PG_MAJOR=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 # the cluster is this one and no other: a default of the caller (a service, a database) must not send a client to the system PostgreSQL
 unset PGDATABASE PGSERVICE PGSERVICEFILE
@@ -336,7 +341,9 @@ all_regress_tests() {
 # directory of the lane (the watchdog of scripts/ci/scratch.sh stops every server of the run when it passes its cap).
 regress() {
 	if (( ! $# )); then set -- $(all_regress_tests); fi
-	local t pre=() clean=() rc=0
+	local t pre=() clean=() rc=0 jobs
+	jobs=$(par_jobs "${SIFT_REGRESS_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")
+	if (( jobs > 1 )) && (( $(regress_part_secs 1 "$@") > REGRESS_BATCH_SECS )); then regress_par "$jobs" "$@"; return; fi
 	for t in "$@"; do
 		if test_needs_preinstall "$t"; then pre+=("$t"); else clean+=("$t"); fi
 	done
@@ -531,13 +538,103 @@ leftovers() {
 	return $bad
 }
 
+# par_jobs JOBS MB: JOBS when it is set, else every core (nproc), and fewer only when free memory or free space in $TMP (a tmpfs is both) holds less than MB for each; at least 1
+par_jobs() {
+	[[ -z $1 ]] || { echo "$1"; return; }
+	local mem disk
+	mem=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null || echo $(( $(sysctl -n hw.memsize) / 1048576 )))
+	disk=$(df -Pm "$TMP" 2>/dev/null | awk 'NR == 2 { print $4 }')
+	awk -v c="$(nproc 2>/dev/null || sysctl -n hw.ncpu)" -v m="$mem" -v d="${disk:-$mem}" -v mb="$2" \
+		'BEGIN { n = c; if (m / mb < n) n = int(m / mb); if (d / mb < n) n = int(d / mb); print n < 1 ? 1 : n }'
+}
+
+# regress_par JOBS TEST...: the tests packed into batches by their measured seconds (regress_pack of scripts/ci/weights.sh, as the lanes of scripts/ci.sh cut them; regress_solo tests
+# alone), about two batches for each job, the heaviest first, JOBS at a time. A batch is one `regress` (one pg_regress run, its leak and leftover checks and its cuts) on a cluster of its own,
+# started from one initdb (SIFT_INITDB_TEMPLATE) and stopped through the leak gate of stop: no batch sees the xmin, the locks or the shared buffers of another, as on a lane of scripts/ci.sh.
+# The output of each batch is printed whole when it ends. A batch that passed leaves its logs in $TMP/par/<n>, one that failed its cluster too; INT and TERM stop every cluster
+regress_par() {
+	local jobs=$1 dir=$TMP/par t line slot n=0 tests solo=() sel=() batches=() free=() failed=()
+	local -A slot_of=() batch_of=()
+	shift
+	(( BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 501 )) || { echo "pgtest: regress: SIFT_REGRESS_JOBS > 1 needs bash 5.1 (wait -p)" >&2; return 1; }
+	tests=$#
+	for t; do if regress_solo "$t"; then solo+=("0 $t"); else sel+=("$t"); fi; done
+	mapfile -t batches < <(REGRESS_BATCH_SECS=$(regress_part_secs $(( 2 * jobs )) "${sel[@]}") regress_pack "${sel[@]}"; (( ! ${#solo[@]} )) || printf '%s\n' "${solo[@]}")
+	(( jobs <= ${#batches[@]} )) || jobs=${#batches[@]}
+	rm -rf "$dir" && mkdir -p "$dir"
+	. "$REPO/scripts/ci/procs.sh"
+	trap par_abort EXIT
+	trap 'exit 130' INT TERM
+	[[ -n ${SIFT_INITDB_TEMPLATE:-} ]] || { initdb_template "$dir/template"; export SIFT_INITDB_TEMPLATE=$dir/template; }
+	echo "pgtest: regress: $tests tests in ${#batches[@]} batches, $jobs at a time, each on a cluster of its own in $dir (SIFT_REGRESS_JOBS)" >&2
+	for ((slot = jobs; slot >= 1; slot--)); do free+=("$slot"); done
+	for line in "${batches[@]}"; do
+		(( ${#free[@]} )) || par_reap
+		slot=${free[-1]}
+		unset 'free[-1]'
+		n=$((n + 1))
+		par_batch "$n" "$slot" ${line#* } &
+		slot_of[$!]=$slot batch_of[$!]=$n
+	done
+	while (( ${#slot_of[@]} )); do par_reap; done
+	trap - EXIT INT TERM
+	[[ -n ${SIFT_KEEP_DB:-} ]] || rm -rf "$dir/template"
+	(( ! ${#failed[@]} )) || { echo "pgtest: regress: ${#failed[@]} of ${#batches[@]} batches failed (their clusters and output: ${failed[*]})" >&2; return 1; }
+	echo "pgtest: regress: all $tests tests passed in ${#batches[@]} batches" >&2
+}
+
+# par_abort: a regress_par that did not finish (INT, TERM, an error) stops its batches and their clusters
+par_abort() {
+	kill $(for pid in "${!slot_of[@]}"; do descendants "$pid"; echo "$pid"; done) 2>/dev/null
+	wait
+	stop_postmasters "$dir"
+}
+
+# par_reap: waits for a batch of regress_par, prints its output and frees its slot
+par_reap() {
+	local done_pid brc=0
+	wait -n -p done_pid || brc=$?
+	free+=("${slot_of[$done_pid]}")
+	cat "$dir/${batch_of[$done_pid]}.log"
+	(( ! brc )) || failed+=("$dir/${batch_of[$done_pid]}")
+	unset "slot_of[$done_pid]" "batch_of[$done_pid]"
+}
+
+# par_batch N SLOT TEST...: the batch N on a cluster of its own in $TMP/par/N (port PORT + SLOT, run as SIFT_REGRESS_JOBS=1); its data goes when it passed and SIFT_KEEP_DB is unset
+par_batch() {
+	local w=$TMP/par/$1 port=$((PORT + $2)) rc=0
+	shift 2
+	( export SIFT_TMP=$w SIFT_PORT=$port SIFT_REGRESS_JOBS=1
+	  "$0" start && "$0" regress "$@" || rc=1
+	  "$0" stop || rc=1
+	  exit $rc ) >"$w.log" 2>&1 || rc=1
+	(( rc )) || [[ -n ${SIFT_KEEP_DB:-} ]] || rm -rf "$w/data"
+	return $rc
+}
+
+# tap [TEST...]: test/t/TEST.sh (every one without names) under prove. Several run SIFT_TAP_JOBS at a time (default SIFT_JOBS, else every core while free memory holds BATCH_MB for each),
+# each in a slot of its own (tap-slot): its SIFT_TMP and a block of 10 ports (the mock object stores listen on TCP at SIFT_PORT + 8), as the lanes of scripts/ci.sh
 tap() {
-	local tests
+	local tests=() t jobs=1 exec=("$REPO/scripts/run/budget.sh" tap)
 	cd "$REPO"
-	if [[ -n $1 ]]; then tests=("test/t/$1.sh"); else tests=($(find test/t -name '*.sh' | LC_ALL=C sort)); fi
+	for t; do tests+=("test/t/$t.sh"); done
+	(( ${#tests[@]} )) || tests=($(find test/t -name '*.sh' | LC_ALL=C sort))
+	if (( ${#tests[@]} > 1 )); then
+		jobs=$(par_jobs "${SIFT_TAP_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")
+		(( PORT + 10 * jobs <= 56999 )) || jobs=$(( (56999 - PORT) / 10 ))
+		(( jobs > 1 )) && exec=("$0" tap-slot "$jobs") && rm -rf "$TMP/tap-slot" && mkdir -p "$TMP/tap-slot"
+	fi
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
 	( sanitizer_env; SIFT_PRELOAD=${LD_PRELOAD:-}; unset LD_PRELOAD; export SIFT_PRELOAD
-	  SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove ${PROVE_FLAGS:---failures --comments} --exec "$REPO/scripts/run/budget.sh tap" "${tests[@]}" )
+	  SIFT_REPO=$REPO SIFT_TMP=$TMP SIFT_ROOT=$ROOT SIFT_PORT=$PORT prove -j "$jobs" ${PROVE_FLAGS:---failures --comments} --exec "${exec[*]}" "${tests[@]}" )
+}
+
+# tap_slot JOBS FILE: FILE (prove --exec of tap) in the first free of JOBS slots: SIFT_TMP $TMP/tap-slot/K, ports SIFT_PORT + 10 K and up. prove runs at most JOBS at once, so one is free
+tap_slot() {
+	for ((SLOT = 1; SLOT <= $1; SLOT++)); do mkdir "$TMP/tap-slot/$SLOT.lock" 2>/dev/null && break; done
+	(( SLOT <= $1 )) || { echo "pgtest: tap: no free slot of $1 in $TMP/tap-slot" >&2; return 1; }
+	trap 'rm -rf "$TMP/tap-slot/$SLOT.lock"' EXIT
+	SIFT_TMP=$TMP/tap-slot/$SLOT SIFT_PORT=$((PORT + 10 * SLOT)) "$REPO/scripts/run/budget.sh" tap "$2"
 }
 
 case ${1:-} in
@@ -563,16 +660,18 @@ case ${1:-} in
 			if flock -n 9; then got=1; break; fi
 		done
 		[[ -n $got ]] || { echo "pgtest: ${SIFT_FRESH_RUNS:-1} fresh run(s) are at work (SIFT_FRESH_RUNS, at most 4)" >&2; exit 1; }
-		SIFT_FRESH=1 regress "$@" ;;
+		# one run: SIFT_FRESH_RUNS counts runs, and each batch of a parallel one would be another
+		SIFT_REGRESS_JOBS=${SIFT_REGRESS_JOBS:-1} SIFT_FRESH=1 regress "$@" ;;
 	leftovers) shift; leftovers "$@" ;;
 	reset-auto-conf) reset_auto_conf "$2" ;;
 	initdb-template) initdb_template "$2" ;;
 	new-data) new_data "$2" "${3:-}" ;;
-	tap) tap "${2:-}" ;;
+	tap) shift; tap "$@" ;;
+	tap-slot) tap_slot "$2" "$3" ;;
 	ready) ready ;;
 	clean) clean ;;
 	destroy) stop && rm -rf "$TMP" ;;
 	clean-build) clean_build ;;
 	sanitizer-report) leak_scan "$SANDIR" ;;
-	*) sed -n "2,32p" "$0"; exit 1 ;;
+	*) sed -n "2,36p" "$0"; exit 1 ;;
 esac
