@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `scripts/pgtest.sh regress` runs a batch of tests in one pg_regress run with one leak and one leftover check, and names the guilty test when the batch fails: a batch
 # of 20 tests with one that leaves a table behind, one whose output differs and one that leaves a table another test creates must each name exactly those tests,
-# and a clean batch passes; the same holds for tests in folders (sub/a, a name past the 44 bytes of a database name); a batch of many reds is cut only until SIFT_BISECT_REDS of them are named. The tests are small fixtures in a directory of their own (SIFT_REGRESS_DIR) on a cluster of this script's own.
+# and a clean batch passes; a list longer than one batch runs in batches side by side and names the same test; the same holds for tests in folders (sub/a, a name past the 44 bytes of a database name); a batch of many reds is cut only until SIFT_BISECT_REDS of them are named. The tests are small fixtures in a directory of their own (SIFT_REGRESS_DIR) on a cluster of this script's own.
 #
 #   scripts/test/regress-batch.sh        (SIFT_PORT in 56100-56999, default 56100 + 7)
 set -uo pipefail
@@ -123,6 +123,20 @@ printf 'SELECT 3 AS two;\n two \n-----\n   3\n(1 row)\n\n' >>"$SIFT_REGRESS_DIR/
 grep -qE '^diff .*/expected/sub/a\.out' "$tmp/out" || { echo "FAIL: the diff is not attributed to sub/a"; tail -n 20 "$tmp/out"; fail=1; }
 [[ -s $SIFT_TMP/regress/sub__a/regression.diffs ]] || { echo "FAIL: the first pass of the failed batch in folders lost its regression.diffs"; fail=1; }
 nested_fixture sub/a tbl_n2
+
+# a list longer than one batch runs in batches side by side (SIFT_REGRESS_JOBS), each on a cluster of its own: a clean list passes, a diff names its test and no other, and no cluster is left
+par=()
+for i in $(seq -w 1 60); do par+=("p$i"); nested_fixture "p$i" "tbl_p$i"; done
+SIFT_REGRESS_JOBS=3 "$pg" regress "${par[@]}" >"$tmp/out" 2>&1 || { echo "FAIL: a clean parallel list failed"; tail -n 20 "$tmp/out"; fail=1; }
+grep -q 'all 60 tests passed in [0-9]* batches' "$tmp/out" || { echo "FAIL: a list of 60 did not run in parallel batches"; tail -n 5 "$tmp/out"; fail=1; }
+printf 'SELECT 2 AS two;\n' >>"$SIFT_REGRESS_DIR/sql/p33.sql"
+printf 'SELECT 3 AS two;\n two \n-----\n   3\n(1 row)\n\n' >>"$SIFT_REGRESS_DIR/expected/p33.out"
+SIFT_REGRESS_JOBS=3 "$pg" regress "${par[@]}" >"$tmp/out" 2>&1 && { echo "FAIL: a parallel list with a diff passed"; fail=1; }
+grep -qE '^diff .*/expected/p33\.out' "$tmp/out" || { echo "FAIL: the diff of the parallel list is not attributed to p33"; tail -n 20 "$tmp/out"; fail=1; }
+[[ -z $(grep -E '^not ok' "$tmp/out" | grep -v ' p33 ') ]] || { echo "FAIL: the parallel list names a test that is not guilty"; grep -E '^not ok' "$tmp/out"; fail=1; }
+grep -q '1 of [0-9]* batches failed' "$tmp/out" || { echo "FAIL: the parallel list does not name its failed batch"; tail -n 5 "$tmp/out"; fail=1; }
+[[ -z $(find "$SIFT_TMP/par" -name postmaster.pid) ]] || { echo "FAIL: the parallel list left a cluster running"; fail=1; }
+nested_fixture p33 tbl_p33
 
 # the server is gone (the watchdog of the run stopped it at its cap): the cut says so once and stops, it does not run every half into a refused connection
 "$pg" stop >/dev/null 2>&1
