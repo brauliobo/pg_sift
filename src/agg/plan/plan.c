@@ -641,7 +641,7 @@ sift_agg_compile_head(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 	List	   *consts = NIL;
 	Node	   *having = extra != NULL ? extra->havingQual : NULL;
 
-	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.ext = sift_agg_spec_ext(p)};
+	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.ext = sift_agg_spec_ext(p),.jmembers = p->spec.jmembers};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
 	p->scan_tlist = NIL;

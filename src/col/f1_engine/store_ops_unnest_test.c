@@ -228,7 +228,7 @@ sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 	{
 		for (int c = 0; c < u->nel; c++)
 			none[c].type = u->st[0].etype[c];
-		sift_f1_unnest_emit_late_row(u, none, row, err);
+		sift_f1_unnest_emit_late_row(u, none, row, err, true);
 		kept = false;
 	}
 	for (int k = 0; kept && k < u->ntests; k++)

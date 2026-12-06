@@ -365,12 +365,12 @@ heap_row_reads(UnRun *u, uint32 row)
 
 /*
  * the same, the data exception of each read held for its column (made in the context of the call), for the row to raise in the join as sift_un_late_row_gate says: NULL when no read raised, else
- * [ncols] the first error of each column (NULL: none)
+ * [ncols + 1] the first error of each column (NULL: none), and at [ncols] NULL for the function of the row
  */
 static ErrorData **
 held_row_reads(UnRun *u, uint32 row)
 {
-	ErrorData **read = palloc0(Max(u->ncols, 1) * sizeof(ErrorData *));
+	ErrorData **read = palloc0((u->ncols + 1) * sizeof(ErrorData *));
 	bool		any = false;
 
 	for (int p = 0; p < 2 * u->ncols; p++)
@@ -456,13 +456,13 @@ heap_next(UnRun *u, HeapElems *h, SiftVec *ev)
 	return n;
 }
 
-/* the row of an EXISTS whose function raised: one pair with no element, which raises the error as sift_un_late_exists_gate says */
+/* the row whose function raised err (of an EXISTS: exists), and whose reads raised read: one pair with no element, which raises as sift_un_late_fn_gate says */
 static void
-emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *err)
+emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, bool exists)
 {
 	const SiftUnDeriveIns di = derive_ins(u);
 	bool		on[SIFT_AGG_MAX_DERIVE];
-	const SiftAggPipeGate g = sift_un_late_exists_gate(u->pipe, &di, err, on);
+	const SiftAggPipeGate g = sift_un_late_fn_gate(u->pipe, &di, read, err, exists, on);
 
 	u->pidx[0] = row;
 	u->eidx[0] = SIFT_GATHER_NONE;
@@ -481,11 +481,11 @@ chunk_kept(const uint64 *keep, ErrorData *const *late, uint32 nel)
 }
 
 /*
- * the elements of the heap row the quals of the table keep, a chunk at a time into ev: their pairs (count: only how many the row would make, chunk_kept) in *kept. false when the function of its
- * EXISTS raised, which its pair raises
+ * the elements of the heap row the quals of the table keep, a chunk at a time into ev: their pairs (count: only how many the row would make, chunk_kept) in *kept. false when its function
+ * raised, which its pair raises with the errors of its reads (read)
  */
 static bool
-heap_chunks(UnRun *u, const SiftVec *fact, uint32 row, bool count, SiftVec *ev, uint32 *kept)
+heap_chunks(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *const *read, bool count, SiftVec *ev, uint32 *kept)
 {
 	HeapElems	h;
 	uint32		nel;
@@ -495,10 +495,10 @@ heap_chunks(UnRun *u, const SiftVec *fact, uint32 row, bool count, SiftVec *ev, 
 	*kept = 0;
 	for (int c = 0; c < u->nel; c++)
 		ev[c].type = u->st[0].etype[c];
-	heap_open(u, 0, &h, u->x->elem.semi ? &err : NULL);
+	heap_open(u, 0, &h, sift_un_fn_late(u->x) ? &err : NULL);
 	if (err != NULL)
 	{
-		emit_late_row(u, fact, ev, row, err);
+		emit_late_row(u, fact, ev, row, read, err, u->x->elem.semi);
 		return false;
 	}
 	old = MemoryContextSwitchTo(u->ccx);
@@ -520,7 +520,7 @@ heap_emit(UnRun *u, const SiftVec *fact, uint32 row)
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	uint32		kept;
 
-	if (heap_chunks(u, fact, row, false, ev, &kept) && u->x->elem.left && kept == 0)
+	if (heap_chunks(u, fact, row, NULL, false, ev, &kept) && u->x->elem.left && kept == 0)
 	{
 		u->pidx[0] = row;
 		u->eidx[0] = SIFT_GATHER_NONE;
@@ -534,6 +534,7 @@ typedef struct HeapRow
 	UnRun	   *u;
 	const SiftVec *fact;
 	uint32		row;
+	ErrorData  *const *read;
 	bool		whole;
 } HeapRow;
 
@@ -544,7 +545,7 @@ heap_reaches(const HeapRow *hr)
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	uint32		kept;
 
-	return hr->whole || (heap_chunks(hr->u, hr->fact, hr->row, true, ev, &kept) && (kept > 0 || hr->u->x->elem.left));
+	return hr->whole || (heap_chunks(hr->u, hr->fact, hr->row, hr->read, true, ev, &kept) && (kept > 0 || hr->u->x->elem.left));
 }
 
 static void
@@ -591,7 +592,7 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *const *read, bo
 {
 	bool		on[SIFT_AGG_MAX_DERIVE];
 	const SiftAggPipeGate g = {.derive_on = on};
-	HeapRow		hr = {u, fact, row, whole};
+	HeapRow		hr = {u, fact, row, read, whole};
 
 	if (read == NULL)
 		heap_row_run(&hr);
@@ -733,7 +734,7 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	{
 		for (int c = 0; c < u->nel; c++)
 			none[c].type = u->st[0].etype[c];
-		emit_late_row(u, u->fv, none, row, err);
+		emit_late_row(u, u->fv, none, row, read, err, true);
 		kept = false;
 	}
 	for (int k = 0; kept && k < u->ntests; k++)

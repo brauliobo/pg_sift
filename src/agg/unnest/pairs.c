@@ -89,12 +89,13 @@ mark_slot(const SiftUnDeriveIns *di, bool *on, int slot)
 		on[k] = true;
 }
 
-/* the first column of the row whose read raised (read[c]) the slot holds, or a derivation of it reads (-1: none) */
+/* the first column of the row whose read raised (read[c]) the slot holds, or a derivation of it reads (-1: none); a column of the element reads read[ncols], the function of the row */
 static int
 slot_raising(const SiftUnDeriveIns *di, int slot, ErrorData *const *read)
 {
 	const int	k = slot - di->ncols - di->nel;
-	int			col = slot >= 0 && slot < di->ncols && read[slot] != NULL ? slot : -1;
+	const bool	elem = slot >= di->ncols && slot < di->ncols + di->nel;
+	int			col = elem ? (read[di->ncols] != NULL ? di->ncols : -1) : slot >= 0 && slot < di->ncols && read[slot] != NULL ? slot : -1;
 
 	for (int c = 0; col < 0 && k >= 0 && k < di->nderive && c < di->nin[k]; c++)
 		col = slot_raising(di, di->in[k][c], read);
@@ -205,13 +206,6 @@ join_on(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, bool *on)
 }
 
 SiftAggPipeGate
-sift_un_late_exists_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *err, bool *on)
-{
-	join_on(pipe, di, on);
-	return (SiftAggPipeGate) {.late_row = err,.derive_on = on};
-}
-
-SiftAggPipeGate
 sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
 {
 	const SiftAggExt *x = pipe->spec->ext;
@@ -252,4 +246,34 @@ sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const Sif
 		j++;
 	}
 	return (SiftAggPipeGate) {.joined_off = off,.derive_on = on};
+}
+
+SiftAggPipeGate
+sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, bool exists, bool *on)
+{
+	ErrorData **all = palloc0((di->ncols + 1) * sizeof(ErrorData *));
+	SiftAggPipeGate g;
+
+	if (read != NULL)
+		memcpy(all, read, di->ncols * sizeof(ErrorData *));
+	all[di->ncols] = exists ? NULL : err;
+	g = sift_un_late_row_gate(pipe, di, all, on);
+	all[di->ncols] = err;
+	if (exists && pipe->spec->ext->resid != NIL)
+	{
+		g.first[0] = 1;
+		g.first_col[0] = di->ncols;
+	}
+	g.late_row = err;
+	return g;
+}
+
+bool
+sift_un_fn_late(const SiftAggExt *x)
+{
+	bool		late = x->elem.semi || x->ndims > 0;
+
+	for (int d = 0; d < x->ndims; d++)
+		late &= x->elem.semi || !sift_star_preserves_dim(x->dim[d].mode);
+	return late;
 }
