@@ -312,6 +312,13 @@ reads_volatile(PlannerInfo *root, const RelOptInfo *b, bool *limited)
  * a sub-select with LIMIT or OFFSET fits twice over, so that it is read once
  */
 static bool
+base_rel_readable(PlannerInfo *root, RelOptInfo *rel, bool *limited)
+{
+	return (rel->rtekind == RTE_RELATION || rel->rtekind == RTE_VALUES || rel->rtekind == RTE_CTE || rel->rtekind == RTE_SUBQUERY || rel->rtekind == RTE_FUNCTION) &&
+		!reads_volatile(root, rel, limited);
+}
+
+static bool
 dim_rel_readable(PlannerInfo *root, RelOptInfo *rel, bool *limited)
 {
 	int			r = -1;
@@ -319,15 +326,11 @@ dim_rel_readable(PlannerInfo *root, RelOptInfo *rel, bool *limited)
 	if (rel->lateral_relids != NULL || rel->cheapest_total_path == NULL || rel->cheapest_total_path->param_info != NULL)
 		return false;
 	if (rel->reloptkind == RELOPT_BASEREL)
-	{
-		if ((rel->rtekind != RTE_RELATION && rel->rtekind != RTE_VALUES && rel->rtekind != RTE_CTE && rel->rtekind != RTE_SUBQUERY && rel->rtekind != RTE_FUNCTION) ||
-			reads_volatile(root, rel, limited))
-			return false;
-	}
-	else if (rel->reloptkind != RELOPT_JOINREL)
+		return base_rel_readable(root, rel, limited);
+	if (rel->reloptkind != RELOPT_JOINREL)
 		return false;
-	while (rel->reloptkind == RELOPT_JOINREL && (r = bms_next_member(rel->relids, r)) >= 0)
-		if (root->simple_rel_array[r] != NULL && reads_volatile(root, root->simple_rel_array[r], limited))
+	while ((r = bms_next_member(rel->relids, r)) >= 0)
+		if (root->simple_rel_array[r] != NULL && !base_rel_readable(root, root->simple_rel_array[r], limited))
 			return false;
 	return true;
 }

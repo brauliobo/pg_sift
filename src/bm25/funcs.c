@@ -11,6 +11,7 @@
 #include "catalog/pg_index.h"
 #include "funcapi.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/pathnodes.h"
 #include "nodes/supportnodes.h"
 #include "optimizer/optimizer.h"
@@ -330,15 +331,57 @@ query_quiet(text *q, Oid index)
 	return quiet;
 }
 
+/* a match of the table varno: @@> or sift.match_idx of an expression of its columns, at the top of the conditions (not in a sub-select) */
+static bool
+matches_walker(Node *n, Index *varno)
+{
+	const SiftCatalog *cat = sift_catalog();
+	Oid			fid = InvalidOid;
+	List	   *args = NIL;
+
+	if (n == NULL || IsA(n, Query))
+		return false;
+	if (IsA(n, OpExpr))
+	{
+		set_opfuncid((OpExpr *) n);
+		fid = ((OpExpr *) n)->opfuncid;
+		args = ((OpExpr *) n)->args;
+	}
+	else if (IsA(n, FuncExpr))
+	{
+		fid = ((FuncExpr *) n)->funcid;
+		args = ((FuncExpr *) n)->args;
+	}
+	if (fid == cat->match_func || fid == cat->match_idx_func)
+		foreach_node(Var, v, pull_vars_of_level(linitial(args), 0))
+			if (v->varno == *varno)
+				return true;
+	return expression_tree_walker(n, matches_walker, varno);
+}
+
+/* sift.score or sift.max_score of the row of a table the conditions of q match: the BM25 scan of the table computes it */
+static bool
+scored_by_match(List *args, const Query *q)
+{
+	const Var  *v = linitial(args);
+	Index		varno;
+
+	if (q == NULL || q->jointree == NULL || !IsA(v, Var) || v->varlevelsup != 0 || v->varattno != SelfItemPointerAttributeNumber ||
+		rt_fetch(v->varno, q->rtable)->rtekind != RTE_RELATION)
+		return false;
+	varno = v->varno;
+	return matches_walker(q->jointree->quals, &varno);
+}
+
 bool
-sift_bm25_call_quiet(Oid fid, List *args)
+sift_bm25_call_quiet(Oid fid, List *args, const Query *in)
 {
 	const SiftCatalog *cat = sift_catalog();
 	const Const *q = list_length(args) >= 2 ? lsecond(args) : NULL;
 	const Const *index = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
 
 	if (fid == cat->score_func || fid == cat->max_score_func)
-		return true;
+		return scored_by_match(args, in);
 	if ((fid != cat->match_func && index == NULL) || !IsA(q, Const) || q->consttype != TEXTOID || (index != NULL && (!IsA(index, Const) || index->constisnull || index->consttype != OIDOID)) ||
 		IsInParallelMode())
 		return false;

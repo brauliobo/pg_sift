@@ -46,9 +46,9 @@ INSERT INTO tq SELECT row_number() OVER (), q FROM unnest(ARRAY[
  'SELECT id FROM @ WHERE COALESCE(nb, true) ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE u <> 5 AND gone IS NULL ORDER BY k, id LIMIT 20',
  -- not immutable comparisons of integers: volatile (the scan is refused), a scalar sub-select that gives one row at most (a constant of the scan when the walk is cheaper than the units), a text column (a string against a constant is tested on the heap row when the walk is cheaper than the units)
  'SELECT id FROM @ WHERE gone IS NULL AND random() < 2 ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE u < (SELECT 9000) ORDER BY k, id LIMIT 20',
- 'SELECT id FROM @ WHERE u < (SELECT max(u) FROM tp) - 100 ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE tx = ''v3'' ORDER BY k, id LIMIT 20',
+ 'SELECT id FROM @ WHERE u < (SELECT max(u) FROM tp) ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE tx = ''v3'' ORDER BY k, id LIMIT 20',
  'SELECT id FROM @ WHERE tx < ''v5'' COLLATE "C" ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE tx LIKE ''v1%'' ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE lower(tx) = ''v2'' ORDER BY k, id LIMIT 20',
- 'SELECT id FROM @ WHERE u + st < 9000 ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE gone IS NULL AND (u < 100 OR st = 3) ORDER BY k, id LIMIT 20',
+ 'SELECT id FROM @ WHERE u::int8 + st < 9000 ORDER BY k, id LIMIT 20', 'SELECT id FROM @ WHERE gone IS NULL AND (u < 100 OR st = 3) ORDER BY k, id LIMIT 20',
  'SELECT id FROM @ WHERE gone IS NULL OR gone > now() ORDER BY k, id LIMIT 20']) q;
 SELECT n, global_order(replace(q, '@', 'tt')) AS global_order, same(q) AS answers FROM tq ORDER BY n;
 
