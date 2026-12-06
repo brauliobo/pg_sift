@@ -418,24 +418,9 @@ sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut,
 					  (reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL)));
 }
 
-/* the query of the CTE a scan of rte reads, in the query ctelevelsup levels above root */
+/* the VALUES lists or functions a relation scans, or its scan of a CTE; NULL for another kind */
 static Node *
-cte_query(PlannerInfo *root, const RangeTblEntry *rte)
-{
-	CommonTableExpr *found = NULL;
-
-	for (Index up = 0; up < rte->ctelevelsup; up++)
-		root = root->parent_root;
-	foreach_node(CommonTableExpr, cte, root->parse->cteList)
-		if (strcmp(cte->ctename, rte->ctename) == 0)
-			found = cte;
-	SIFT_INVARIANT(found != NULL, "the CTE \"%s\" a scan reads is one of its query", rte->ctename);
-	return found->ctequery;
-}
-
-/* the VALUES lists, functions or CTE query a relation scans; NULL for another kind */
-static Node *
-scanned_exprs(PlannerInfo *root, const RangeTblEntry *rte)
+scanned_exprs(RangeTblEntry *rte)
 {
 	switch (rte->rtekind)
 	{
@@ -444,23 +429,28 @@ scanned_exprs(PlannerInfo *root, const RangeTblEntry *rte)
 		case RTE_FUNCTION:
 			return (Node *) rte->functions;
 		case RTE_CTE:
-			return cte_query(root, rte);
+			return (Node *) rte;
 		default:
 			return NULL;
 	}
 }
 
 /*
- * what PostgreSQL computes for the rows of a relation: its conditions, and the whole sub-select (as planned, or the UNION ALL of an append relation, whose branches are its children),
- * VALUES lists, functions or CTE it scans
+ * what PostgreSQL computes for the rows of a relation of the dimension rels: its conditions and those of its joins to the others of rels, the document of a JSON_TABLE or XMLTABLE, and
+ * the whole sub-select (as planned, or the UNION ALL of an append relation, whose branches are its children), VALUES lists, functions or CTE it scans
  */
 static bool
-rel_raises(PlannerInfo *root, const RelOptInfo *rel)
+rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels)
 {
-	const RangeTblEntry *rte = root->simple_rte_array[rel->relid];
+	RangeTblEntry *rte = root->simple_rte_array[rel->relid];
+	List	   *joined = NIL;
 
-	return agg_planned_rinfos_may_raise(root, rel->baserestrictinfo) || agg_planned_expr_may_raise(root, scanned_exprs(root, rte)) ||
-		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_expr_may_raise(rel->subroot, (Node *) rel->subroot->parse) :
+	foreach_node(RestrictInfo, ri, rel->joininfo)
+		if (bms_is_subset(ri->clause_relids, rels))
+			joined = lappend(joined, ri);
+	return rte->rtekind == RTE_TABLEFUNC || agg_planned_rinfos_may_raise(root, rel->baserestrictinfo) || agg_planned_rinfos_may_raise(root, joined) ||
+		agg_planned_expr_may_raise(root, scanned_exprs(rte)) ||
+		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_query_may_raise(rel->subroot) :
 										  agg_planned_expr_may_raise(root, (Node *) rte->subquery)));
 }
 
@@ -471,11 +461,14 @@ sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 	int			r = -1;
 
 	while ((r = bms_next_member(rels, r)) >= 0)
-		raises |= root->simple_rel_array[r] != NULL && rel_raises(root, root->simple_rel_array[r]);
+		raises |= root->simple_rel_array[r] != NULL && rel_raises(root, root->simple_rel_array[r], rels);
 	return raises;
 }
 
-/* the expression of the columns of a dimension that its key is may raise: the node computes it for every row of the dimension before it reads the first fact row */
+/*
+ * the expression of the columns of a dimension that its key is may raise: the node computes it for every row of the dimension before it reads the first fact row. The range of the
+ * bounds of periods is NULL where its constructor would raise (agg/join/period.c)
+ */
 static bool
 dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
@@ -483,7 +476,7 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 
 	for (int d = 0; d < sh->nd; d++)
 		for (int k = 0; k < sh->dim[d].nkeys; k++)
-			raises |= sh->dim[d].kexpr[k] != NULL && agg_query_expr_may_raise(root->parse, unconstify(Node *, sh->dim[d].kexpr[k]));
+			raises |= sh->dim[d].kexpr[k] != NULL && !sift_star_period(sh->dim[d].mode) && agg_query_expr_may_raise(root->parse, unconstify(Node *, sh->dim[d].kexpr[k]));
 	return raises;
 }
 

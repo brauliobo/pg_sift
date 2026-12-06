@@ -70,7 +70,7 @@ SELECT 'multi_ts_inner' AS c, c.pushed, c.scanned = 2 AS two_grans, c.pruned >= 
 FROM rjp_check('SELECT v, count(*), sum(k) FROM rjp_fact f JOIN (VALUES (tsrange(timestamp ''2025-01-01 00:00:00'' + 9000 * interval ''1 hour'', timestamp ''2025-01-01 00:00:00'' + 9500 * interval ''1 hour'', ''[]'')), (tsrange(timestamp ''2025-01-01 00:00:00'' + 34000 * interval ''1 hour'', timestamp ''2025-01-01 00:00:00'' + 34500 * interval ''1 hour'', ''[]''))) p(r) ON f.t <@ p.r GROUP BY v') c;
 
 SELECT 'multi_tstz_inner' AS c, c.pushed, c.scanned = 2 AS two_grans, c.pruned >= 4 AS pruned_gaps, c.parity
-FROM rjp_check('SELECT v, count(*), sum(k) FROM rjp_fact f JOIN (VALUES (tstzrange(timestamptz ''2025-01-01 00:00:00+00'' + 9000 * interval ''1 hour'', timestamptz ''2025-01-01 00:00:00+00'' + 9500 * interval ''1 hour'', ''[]'')), (tstzrange(timestamptz ''2025-01-01 00:00:00+00'' + 34000 * interval ''1 hour'', timestamptz ''2025-01-01 00:00:00+00'' + 34500 * interval ''1 hour'', ''[]''))) p(r) ON f.z <@ p.r GROUP BY v') c;
+FROM rjp_check('SELECT v, count(*), sum(k) FROM rjp_fact f JOIN (VALUES (tstzrange(timestamptz ''2026-01-11 00:00:00+00'', timestamptz ''2026-01-31 20:00:00+00'', ''[]'')), (tstzrange(timestamptz ''2028-11-17 16:00:00+00'', timestamptz ''2028-12-08 12:00:00+00'', ''[]''))) p(r) ON f.z <@ p.r GROUP BY v') c;
 
 -- Semi-join (EXISTS) with CTE and base table dimension
 SELECT 'multi_int4_semi' AS c, c.pushed, c.scanned = 2 AS two_grans, c.pruned >= 4 AS pruned_gaps, c.parity

@@ -17,6 +17,8 @@ agg/batch_source.h
 agg/bounds.c
 agg/bridge_test.c
 agg/bytes.h
+agg/call_raises.c
+agg/call_raises.h
 agg/core_test.c
 agg/cost/
 agg/cube.c

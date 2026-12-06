@@ -38,8 +38,8 @@
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
+#include "agg/call_raises.h"
 #include "agg/int_bounds.h"
-#include "agg/jsonpath.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "agg/unique_key.h"
@@ -274,125 +274,6 @@ outer_ref_walker(Node *n, OuterRef *o)
 	return expression_tree_walker(n, outer_ref_walker, o);
 }
 
-/* an integer division or remainder by a constant other than 0 and -1 (the overflow of the smallest value) cannot raise */
-static bool
-safe_int_divisor(const char *name, List *args)
-{
-	Const	   *k;
-
-	if (strncmp(name, "int", 3) != 0 || (!strstr(name, "div") && !strstr(name, "mod")) || list_length(args) != 2)
-		return false;
-	k = (Const *) lsecond(args);
-	if (!IsA(k, Const) || k->constisnull || (k->consttype != INT2OID && k->consttype != INT4OID && k->consttype != INT8OID))
-		return false;
-	return k->consttype == INT2OID ? DatumGetInt16(k->constvalue) != 0 && DatumGetInt16(k->constvalue) != -1 :
-		k->consttype == INT4OID ? DatumGetInt32(k->constvalue) != 0 && DatumGetInt32(k->constvalue) != -1 :
-		DatumGetInt64(k->constvalue) != 0 && DatumGetInt64(k->constvalue) != -1;
-}
-
-/* a jsonpath item that raises for some document in lax mode: arithmetic, an item method, a variable, a subscript */
-static bool
-jsp_raises(JsonPathItem *v)
-{
-	JsonPathItem a;
-
-	switch (v->type)
-	{
-		case jpiRoot:
-		case jpiCurrent:
-		case jpiKey:
-		case jpiAnyArray:
-		case jpiAnyKey:
-		case jpiAny:
-		case jpiNull:
-		case jpiString:
-		case jpiNumeric:
-		case jpiBool:
-			break;
-		case jpiAnd:
-		case jpiOr:
-		case jpiEqual:
-		case jpiNotEqual:
-		case jpiLess:
-		case jpiGreater:
-		case jpiLessOrEqual:
-		case jpiGreaterOrEqual:
-		case jpiStartsWith:
-			jspGetLeftArg(v, &a);
-			if (jsp_raises(&a))
-				return true;
-			jspGetRightArg(v, &a);
-			if (jsp_raises(&a))
-				return true;
-			break;
-		case jpiNot:
-		case jpiIsUnknown:
-		case jpiExists:
-		case jpiFilter:
-			jspGetArg(v, &a);
-			if (jsp_raises(&a))
-				return true;
-			break;
-		default:
-			return true;
-	}
-	return jspGetNext(v, &a) && jsp_raises(&a);
-}
-
-/*
- * jsonb_path_exists and the queries raise on vars that are no object even when silent; else, unless silent, only on a structural error of a strict path or an item that raises (jsp_raises): a
- * constant lax path of comparisons raises for no document
- */
-static bool
-path_call_raises(List *args)
-{
-	const Const *path = list_length(args) >= 2 ? lsecond(args) : NULL;
-	const Const *vars = list_length(args) >= 3 ? lthird(args) : NULL;
-	const Const *silent = list_length(args) >= 4 ? lfourth(args) : NULL;
-	const bool	no_object = vars != NULL && !(IsA(vars, Const) && (vars->constisnull || JB_ROOT_IS_OBJECT(DatumGetJsonbP(vars->constvalue))));
-	const bool	quiet = silent != NULL && IsA(silent, Const) && !silent->constisnull && DatumGetBool(silent->constvalue);
-	const bool	lax = path != NULL && IsA(path, Const) && !path->constisnull && (DatumGetJsonPathP(path->constvalue)->header & JSONPATH_LAX);
-	JsonPathItem v;
-
-	if (lax)
-		jspInit(&v, DatumGetJsonPathP(path->constvalue));
-	return no_object || (!quiet && (!lax || jsp_raises(&v)));
-}
-
-/* split_part raises for a field position of 0 */
-static bool
-field_raises(List *args)
-{
-	const Const *k = list_length(args) == 3 ? lthird(args) : NULL;
-
-	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
-}
-
-static bool
-raising_name(const char *name, List *args, Node *quals, List *rtable)
-{
-	static const char *const names[] = {"int2div", "int4div", "int8div", "int24div", "int42div", "int28div", "int82div", "int48div", "int84div",
-		"int2mod", "int4mod", "int8mod", "numeric_div", "numeric_mod", "numeric_div_trunc", "float8div", "float4div", "float48div",
-		"float84div", "float4pl", "float4mi", "float4mul", "float8pl", "float8mi", "float8mul", "float48pl", "float48mi", "float48mul",
-		"float84pl", "float84mi", "float84mul", "dpow", "numeric_power", "dexp", "numeric_exp", "dlog1", "dlog10", "numeric_ln",
-		"numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos", "asin", "acosh", "atanh", "int84", "int82", "i4toi2", "dtoi2", "dtoi4",
-		"dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof", "numeric_int2", "numeric_int4", "numeric_int8", "numeric_float4", "numeric_float8",
-		"jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8", "jsonb_numeric", "jsonb_bool", "jsonb_array_length",
-		"date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz", "to_number", "numeric_to_number",
-		"textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq", "nameregexne", "nameicregexeq", "nameicregexne",
-		"regexp_match", "regexp_matches", "regexp_replace", "textregexreplace", "textregexreplace_noopt", "regexp_like", "regexp_count",
-		"regexp_instr", "regexp_substr", "regexp_split_to_array", "textregexsubstr"};
-
-	if (strncmp(name, "jsonb_path_", 11) == 0)
-		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
-	for (int i = 0; i < lengthof(names); i++)
-		if (strcmp(name, names[i]) == 0)
-			return !safe_int_divisor(name, args);
-	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
-		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
-		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
-}
-
 /* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
 typedef struct RaiseWalk
 {
@@ -403,6 +284,7 @@ typedef struct RaiseWalk
 	List	   *queries;		/* the queries the walk is in, innermost last: the levels of its Vars */
 	Node	   *quals;			/* the conditions of the rows of the expression of agg_query_expr_may_raise, outside its sub-selects and functions */
 	PlannerGlobal *glob;		/* agg_planned_rinfos_may_raise: a sub-plan raises through the sub-select it was planned from; NULL: any sub-plan raises */
+	PlannerInfo *planned;		/* the planner of the first of queries, whose parents own the CTEs of the levels above it (cte_raises) */
 } RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
@@ -473,6 +355,7 @@ typedef struct RaiseCall
 
 static bool raising_walker(Node *n, RaiseWalk *w);
 static bool subplan_raises(SubPlan *sp, RaiseWalk *w);
+static bool cte_raises(const RangeTblEntry *rte, RaiseWalk *w);
 
 /* the conditions of inline_function that pg_proc holds: a plain SQL function of its own settings, no set, no support function, called with every argument */
 static bool
@@ -666,9 +549,19 @@ constant_pattern_match(const RaiseCall *c, const char *name)
 	return rc == 0;
 }
 
+/* PostgreSQL computes an immutable call of constants when it plans the query (evaluate_function): it raises there for every plan alike */
+static bool
+planned_constant(const RaiseCall *c)
+{
+	foreach_ptr(Node, a, c->args)
+		if (!IsA(a, Const))
+			return false;
+	return func_volatile(c->fid) == PROVOLATILE_IMMUTABLE && !get_func_retset(c->fid);
+}
+
 /*
- * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin whose name or C function is a zero
- * divisor, a negative root, an overflow of the ranges of its Vars, a narrowing cast (int4(int8) is int84), a text that is no date, number or pattern, a JSON path
+ * a call that raises for some values of its input: a user's function that PostgreSQL does not inline into a body that cannot raise, or a builtin of agg_builtin_call_raises; none
+ * of constants it computes when it plans the query
  */
 static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
@@ -680,11 +573,11 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	bool		r;
 
 	if (c->fid >= FirstNormalObjectId)
-		return !sift_bm25_call_quiet(c->fid, c->args) && user_call_raises(c, w);
+		return !planned_constant(c) && !sift_bm25_call_quiet(c->fid, c->args, w->queries != NIL ? llast(w->queries) : NULL) && user_call_raises(c, w);
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = !constant_pattern_match(c, src) && (raising_name(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), c->args, quals, rtable) || raising_name(src, c->args, quals, rtable));
+	r = !planned_constant(c) && !constant_pattern_match(c, src) && agg_builtin_call_raises(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, quals, rtable);
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
@@ -830,6 +723,8 @@ raising_walker(Node *n, RaiseWalk *w)
 {
 	if (n == NULL)
 		return false;
+	if (IsA(n, RangeTblEntry))
+		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w);
 	if (IsA(n, Query))
 	{
 		Query	   *q = (Query *) n;
@@ -839,7 +734,7 @@ raising_walker(Node *n, RaiseWalk *w)
 			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q))
 			return true;
 		w->queries = lappend(w->queries, n);
-		r = query_tree_walker((Query *) n, raising_walker, w, 0);
+		r = query_tree_walker((Query *) n, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
 		w->queries = list_delete_last(w->queries);
 		return r;
 	}
@@ -870,6 +765,43 @@ subplan_raises(SubPlan *sp, RaiseWalk *w)
 	return raises || expression_tree_walker((Node *) sp, raising_walker, w);
 }
 
+static Node *
+cte_query(const Query *q, const char *name)
+{
+	Node	   *found = NULL;
+
+	foreach_node(CommonTableExpr, cte, q->cteList)
+		if (strcmp(cte->ctename, name) == 0)
+			found = cte->ctequery;
+	SIFT_INVARIANT(found != NULL, "the CTE \"%s\" a scan reads is one of its query", name);
+	return found;
+}
+
+/*
+ * a scan of a CTE raises through the query of the CTE, walked from the query that owns it: one of queries, else a parent of planned. A walk of a CTE's own query with neither
+ * (agg_node_may_raise in agg/plan/cte.c) leaves the CTEs beside it to its caller, which walks each CTE of the WITH. A recursive CTE's scan of itself is in the query of the CTE, walked already.
+ */
+static bool
+cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
+{
+	int			level = list_length(w->queries) - 1 - (int) rte->ctelevelsup;
+	PlannerInfo *root = w->planned;
+	List	   *queries = w->queries;
+	bool		raises;
+
+	if (rte->self_reference)
+		return false;
+	for (int up = level; up < 0 && root != NULL; up++)
+		root = root->parent_root;
+	if (level < 0 && root == NULL)
+		return false;
+	w->queries = level >= 0 ? list_copy_head(queries, level + 1) : list_make1(root->parse);
+	raises = raising_walker(cte_query(llast(w->queries), rte->ctename), w);
+	list_free(w->queries);
+	w->queries = queries;
+	return raises;
+}
+
 /* n, an expression of query q that its WHERE runs before, may raise (agg_node_may_raise): its columns are those of q's range table */
 bool
 agg_query_expr_may_raise(Query *q, Node *n)
@@ -882,9 +814,18 @@ agg_query_expr_may_raise(Query *q, Node *n)
 bool
 agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
 {
-	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob};
+	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob,
+	.planned = root};
 
 	return raising_walker(n, &w);
+}
+
+bool
+agg_planned_query_may_raise(PlannerInfo *root)
+{
+	RaiseWalk	w = {.inits = root,.glob = root->glob,.planned = root};
+
+	return raising_walker((Node *) root->parse, &w);
 }
 
 static bool
@@ -946,7 +887,7 @@ agg_rinfos_may_raise(const List *rinfos)
 bool
 agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
 {
-	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob};
+	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root};
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, rinfos)

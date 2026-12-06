@@ -421,7 +421,7 @@ order_walk_rows(const SiftAggSpec *spec, double sel)
 	SiftF1GWalkShape sh;
 	double		walked;
 
-	if (spec->is_table || spec->naggs > 0 || spec->nderive > 0 || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->jsonqual != NIL)
+	if (spec->is_table || spec->rows_unbounded || spec->naggs > 0 || spec->nderive > 0 || spec->ext != NULL || OidIsValid(spec->text_indexoid) || spec->jsonqual != NIL)
 		return -1;
 	sh = rows_shape(spec);
 	sh.clauses = spec->vqual;
@@ -435,7 +435,7 @@ static void
 order_scan_rows(const SiftAggSpec *spec, SiftAggRows *rows, SiftAggGroup *totals, struct SiftAggStarRun *star, Relation heap, Relation index, ScanKey keys, int nkeys,
 				const struct SiftStoreQuals *quals, Snapshot snap, const struct SiftScopeRouter *router, SiftAggScanStats *stats, SiftAggChunkFn next_chunk, void *chunk_arg, SiftRowsKeep *keep)
 {
-	if (totals == NULL && star == NULL && next_chunk == NULL && spec->nderive == 0 && gorder_rows(spec, rows, heap, index, keys, nkeys, snap, stats, keep))
+	if (totals == NULL && star == NULL && next_chunk == NULL && spec->nderive == 0 && !spec->rows_unbounded && gorder_rows(spec, rows, heap, index, keys, nkeys, snap, stats, keep))
 		return;
 	rows_fold(spec, rows, totals, star, heap, index, keys, nkeys, quals, snap, stats, next_chunk, chunk_arg);
 }

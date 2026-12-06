@@ -670,6 +670,83 @@ RESET enable_sort;
 RESET enable_hashjoin;
 RESET enable_mergejoin;
 
+-- sift.score and sift.max_score outside the scan of a bm25 index raise for each row they are computed for: in a sub-select of an IN, PostgreSQL computes them for no row when no fact
+-- row reaches the IN, and for every row of the sub-select when it does
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('score, IN', 'SELECT count(*) FROM %s f WHERE f.id %% 2 = 3 AND f.dim_id IN (SELECT id FROM (SELECT id, ctid FROM dims_e OFFSET 0) s WHERE sift.score(s.ctid) >= 0)'),
+ ('score, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id %% 2 = 3 AND f.dim_id NOT IN (SELECT id FROM (SELECT id, ctid FROM dims_e OFFSET 0) s WHERE sift.score(s.ctid) >= 0)'),
+ ('max_score, IN', $q$SELECT count(*) FROM %s f WHERE f.id %% 2 = 3 AND f.dim_id IN (SELECT id FROM (SELECT id, ctid FROM dims_e OFFSET 0) s
+   WHERE sift.max_score(s.ctid) >= 0)$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A builtin range operator compares the bounds of a range of a user's type by the comparison of its subtype, which may raise; a builtin range constructor raises for bounds out of
+-- order, a union or difference of ranges for a result that is not contiguous, a multirange constructor for a NULL range: a dimension of them raises as one of a division
+CREATE FUNCTION raising_int4_cmp(a int, b int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT btint4cmp(a, b) + 0 / (abs(a - b) < 1000)::int';
+CREATE OPERATOR CLASS raising_int4_ops FOR TYPE int4 USING btree AS
+  OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >, FUNCTION 1 raising_int4_cmp(int, int);
+CREATE TYPE raising_range AS RANGE (subtype = int4, subtype_opclass = raising_int4_ops);
+-- r and far compare by a division by zero: their bounds are 5,000 apart
+CREATE TABLE dims_ur (id int PRIMARY KEY, r raising_range, far raising_range);
+INSERT INTO dims_ur SELECT g, raising_range(g, g + 1), raising_range(g + 5000, g + 5001) FROM generate_series(1, 200) g;
+VACUUM (FREEZE, ANALYZE) dims_ur;
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('user range overlap, LEFT join', 'SELECT d.id, count(*) FROM %s f LEFT JOIN dims_ur d ON d.id = f.dim_id AND d.r && d.far WHERE f.id + f.v < 0 GROUP BY 1'),
+ ('user range equality, semi join', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND EXISTS (SELECT 1 FROM dims_ur d WHERE d.id = f.dim_id
+   AND d.r = d.far)$q$),
+ ('user range equality, anti join', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND NOT EXISTS (SELECT 1 FROM dims_ur d WHERE d.id = f.dim_id
+   AND d.r = d.far)$q$),
+ ('user range containment, IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id IN (SELECT id FROM dims_ur d WHERE d.r @> d.id + 5000)'),
+ ('user range containment, NOT IN', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND f.dim_id NOT IN (SELECT id FROM dims_ur d WHERE d.r @> d.id + 5000)'),
+ ('int4range bounds out of order', $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_rng d ON d.id = f.dim_id AND NOT isempty(int4range(d.id, 3))
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('int4range union not contiguous', $q$SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_rng d ON d.id = f.dim_id AND NOT isempty(d.r + int4range(0, 1))
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('int4range difference not contiguous', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0
+   AND NOT EXISTS (SELECT 1 FROM dims_rng d WHERE d.id = f.dim_id AND NOT isempty(int4range(0, 5000) - d.r))$q$),
+ ('multirange of a NULL range', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0
+   AND NOT EXISTS (SELECT 1 FROM dims_rng d WHERE d.id = f.dim_id AND NOT isempty(int4multirange(VARIADIC ARRAY[NULL::int4range, d.r])))$q$),
+ ('builtin int4range overlap', 'SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_rng d ON d.id = f.dim_id AND d.r && int4range(5, 50) GROUP BY 1')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A CTE a dimension reads through another CTE or a sub-select raises as the CTE it reads; a join of two dimensions raises through its condition, a JSON_TABLE in it through its document
+CREATE TABLE dims_b (id int, kind text);
+INSERT INTO dims_b SELECT id, kind FROM dims_e;
+VACUUM (FREEZE, ANALYZE) dims_b;
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('chained CTE', $q$WITH a AS MATERIALIZED (SELECT id, 100 / (id - 5) AS x FROM dims_e), b AS MATERIALIZED (SELECT id, x FROM a)
+   SELECT b.x, count(*) FROM %s f JOIN b ON b.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('chained CTE, LEFT join', $q$WITH a AS MATERIALIZED (SELECT id, 100 / (id - 5) AS x FROM dims_e), b AS MATERIALIZED (SELECT id, x FROM a)
+   SELECT b.x, count(*) FROM %s f LEFT JOIN b ON b.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('sub-select of a CTE', $q$WITH a AS MATERIALIZED (SELECT id, 100 / (id - 5) AS x FROM dims_e)
+   SELECT d.x, count(*) FROM %s f LEFT JOIN (SELECT id, x FROM a OFFSET 0) d ON d.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('CTE of a safe CTE', $q$WITH a AS MATERIALIZED (SELECT id, kind FROM dims_e), b AS MATERIALIZED (SELECT id, kind FROM a)
+   SELECT b.kind, count(*) FROM %s f JOIN b ON b.id = f.dim_id GROUP BY 1$q$),
+ ('LEFT join of a raising join', $q$SELECT b.kind, count(*) FROM %s f LEFT JOIN (dims_e a JOIN dims_b b ON a.id = b.id AND 100 / (a.id + b.id - 10) > 0) ON a.id = f.dim_id
+   WHERE f.id + f.v < 0 GROUP BY 1$q$),
+ ('semi join of a raising join', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0
+   AND EXISTS (SELECT 1 FROM dims_e a JOIN dims_b b ON a.id = b.id AND 100 / (a.id + b.id - 10) > 0 WHERE a.id = f.dim_id)$q$),
+ ('anti join of a raising join', $q$SELECT count(*) FROM %s f WHERE f.id + f.v < 0
+   AND NOT EXISTS (SELECT 1 FROM dims_e a JOIN dims_b b ON a.id = b.id AND 100 / (a.id + b.id - 10) > 0 WHERE a.id = f.dim_id)$q$),
+ ('LEFT join of a JSON_TABLE join', $q$SELECT count(*) FROM %s f LEFT JOIN (dims_e a JOIN JSON_TABLE(('[' || current_setting('application_name') || ']')::jsonb, '$[*]'
+   COLUMNS (x int PATH '$')) j ON j.x = a.id) ON a.id = f.dim_id WHERE f.id + f.v < 0$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A row Top-N whose WHERE may raise, by an index whose granules are in the order of its first key (order_array_columns): PostgreSQL sorts every row, so it tests the WHERE of each
+CREATE TABLE fe_ord (LIKE fe_pk);
+INSERT INTO fe_ord SELECT * FROM fe_pk;
+CREATE TABLE fe_ord1 (LIKE fe_pk);
+INSERT INTO fe_ord1 SELECT * FROM fe_pk;
+CREATE INDEX ON fe_ord USING sift_col (id, dim_id, v) WITH (order_array_columns = 'id');
+SET sift.test_create_format1 = on;
+CREATE INDEX ON fe_ord1 USING sift_col (id, dim_id, v) WITH (order_array_columns = 'id');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) fe_ord, fe_ord1;
+SELECT c.* FROM unnest(ARRAY['fe_ord', 'fe_ord1']) t, (VALUES
+ ('alone', 'SELECT f.id FROM %s f WHERE 100 / (f.v - 1) > 0 ORDER BY f.id LIMIT 1'),
+ ('alone, descending', 'SELECT f.id FROM %s f WHERE 100 / (f.v - 1) > 0 ORDER BY f.id DESC LIMIT 1'),
+ ('quiet WHERE', 'SELECT f.id FROM %s f WHERE f.v > 1 ORDER BY f.id LIMIT 3')) v(name, q),
+ check_plan(t || ': ordered granules, Top-N of a raising WHERE, ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;
