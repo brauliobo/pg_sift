@@ -253,6 +253,7 @@ TESTING_REGRESS += agg/spill/tight_work_mem
 TESTING_REGRESS += agg/spill/wide_generic_keys
 TESTING_REGRESS += agg/spill/wide_string
 TESTING_REGRESS += agg/spill_context
+TESTING_REGRESS += agg/star/dim_leaves_push
 TESTING_REGRESS += agg/star/range
 TESTING_REGRESS += agg/star_jsonb_unnest
 TESTING_REGRESS += agg/star_multipass_preserved

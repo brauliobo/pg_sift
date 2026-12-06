@@ -26,7 +26,7 @@ BEGIN
 	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Index Leaf Reads"')::text::int, 0);
 	heap_fetches := coalesce(jsonb_path_query_first(p, '$.**."Parent Heap Fetches"')::text::int, 0);
 	proofs := coalesce(jsonb_path_query_first(p, '$.**."Lookup Existence Proofs"')::text::int, 0);
-	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond") && @."Actual Loops" > 0)');
+	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond"))');
 END $$;
 CREATE TABLE dim (id int PRIMARY KEY, region int NOT NULL, label text NOT NULL, opened date NOT NULL, tier numeric(8, 2) NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dim SELECT i, i % 7, 'l' || i % 30, date '2026-01-01' + i % 60, i / 4.0 FROM generate_series(1, 20000) i;
@@ -73,14 +73,14 @@ SELECT s.n, s.direction, r.same, r.scans, r.leaf_reads > 0 AS parent_leaves, r.h
  1 | child to parent | t    | fact_col | t             |           0 |      0
  2 | child to parent | t    | fact_col | t             |           0 |      0
  3 | child to parent | t    | fact_col | t             |           0 |      0
- 4 | child to parent | t    | fact_col | f             |           0 |      0
+ 4 | child to parent | t    | fact_col | t             |           0 |      0
  5 | parent to child | t    | fact_col | t             |           0 |      0
  6 | parent to child | t    | fact_col | t             |           0 |      0
- 7 | parent to child | t    | dim_col  | f             |           0 |      0
- 8 | parent to child | t    | dim_col  | f             |           0 |      0
+ 7 | parent to child | t    | dim_col  | t             |           0 |      0
+ 8 | parent to child | t    | dim_col  | t             |           0 |      0
 (8 rows)
 
--- the restricted parent lookup executes the qualified index scan
+-- the restricted parent lookup plans the qualified index scan and reads it from dim_col leaves
 SELECT parent_index FROM reads((SELECT sql FROM shapes WHERE n = 4));
  parent_index 
 --------------

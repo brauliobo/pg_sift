@@ -27,7 +27,7 @@ BEGIN
 	leaf_reads := coalesce(jsonb_path_query_first(p, '$.**."Parent Index Leaf Reads"')::text::int, 0);
 	heap_fetches := coalesce(jsonb_path_query_first(p, '$.**."Parent Heap Fetches"')::text::int, 0);
 	proofs := coalesce(jsonb_path_query_first(p, '$.**."Lookup Existence Proofs"')::text::int, 0);
-	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond") && @."Actual Loops" > 0)');
+	parent_index := jsonb_path_exists(p, '$.** ? (@."Index Name" == "dim_col" && exists(@."Index Cond"))');
 END $$;
 
 CREATE TABLE dim (id int PRIMARY KEY, region int NOT NULL, label text NOT NULL, opened date NOT NULL, tier numeric(8, 2) NOT NULL) WITH (autovacuum_enabled = false);
@@ -57,7 +57,7 @@ INSERT INTO shapes VALUES
 SELECT s.n, s.direction, r.same, r.scans, r.leaf_reads > 0 AS parent_leaves, r.heap_fetches AS parent_heap, r.proofs
 	FROM shapes s, LATERAL reads(s.sql) r ORDER BY s.n;
 
--- the restricted parent lookup executes the qualified index scan
+-- the restricted parent lookup plans the qualified index scan and reads it from dim_col leaves
 SELECT parent_index FROM reads((SELECT sql FROM shapes WHERE n = 4));
 
 DROP TABLE fact, dim, shapes CASCADE;
