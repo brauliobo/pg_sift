@@ -32,6 +32,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 	p->heap = heap;
 	p->index = index;
 	sift_f2_unnest_open(&p->u, spec, NULL, heap, index, keys, nkeys, snap, stats, star);
+	p->u.star = NULL;
 	p->map = spec->scope_weights == NULL ? sift_agg_map_preagg_begin(&p->u) : NULL;
 	p->u.ps.gran_sink = p->map != NULL ? sift_agg_map_preagg_try_granule : NULL;
 	p->u.ps.gran_arg = p->map;

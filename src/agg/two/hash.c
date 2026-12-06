@@ -332,9 +332,9 @@ sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell)
 	MemoryContext old;
 
 	MemoryContextReset(h->probe_cx);
+	old = MemoryContextSwitchTo(h->probe_cx);
 	h->econtext->ecxt_scantuple = cell;
 	h->probe_hash = keys_hash(h, h->cell_key, h->cell_hash, h->probe, h->probe_null);
-	old = MemoryContextSwitchTo(h->probe_cx);
 	for (int k = 0; k < h->nkeys; k++)
 		if (!h->probe_null[k] && !h->cell_byval[k])
 			h->probe[k] = datumCopy(h->probe[k], false, h->cell_len[k]);

@@ -262,6 +262,108 @@ SELECT c.label, c.same FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_
   check_q(t || ': F6 unary prefix op in join ON',
           format($q$SELECT count(*) FROM %s f LEFT JOIN dim_e d ON f.dim_id = d.id AND (?- lseg(point(f.dim_id, 0), point(d.id, 0)))$q$, t)) c;
 
+-- Finding 9 (Wave I2 #2): subsequent LATERAL RTE_SUBQUERY referencing inlined jsonb_each_text mapping across all 4 flavors
+CREATE TABLE lat_rules (k text, fk int);
+INSERT INTO lat_rules VALUES ('x', 1), ('x', 2), ('x', 99);
+VACUUM ANALYZE lat_rules;
+
+SET sift.agg_force = on;
+SELECT c.* FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
+ ('F9 lateral mr + l2 referencing mr.fk',
+  $q$SELECT f.i4, l2.kind, count(*) FROM %s f
+     LEFT JOIN LATERAL (SELECT e.key, m.fk FROM jsonb_each_text(f.metrics) e LEFT JOIN lat_rules m ON m.k = e.key) mr ON true
+     LEFT JOIN LATERAL (SELECT d.kind FROM dim_e d WHERE d.id = mr.fk) l2 ON true
+     WHERE f.id <= 40 GROUP BY 1, 2$q$),
+ ('F9 lateral mr + l2 with CTE',
+  $q$WITH cte AS (SELECT id, kind FROM dim_e WHERE id <= 10)
+     SELECT f.i4, l2.kind, count(*) FROM %s f
+     LEFT JOIN LATERAL (SELECT e.key, m.fk FROM jsonb_each_text(f.metrics) e LEFT JOIN lat_rules m ON m.k = e.key) mr ON true
+     LEFT JOIN LATERAL (SELECT d.kind FROM cte d WHERE d.id = mr.fk LIMIT 1) l2 ON true
+     WHERE f.id <= 40 GROUP BY 1, 2$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+RESET sift.agg_force;
+
+-- Finding 10 (Fix 3 + Fix 4b): FULL/RIGHT JOIN with NULL dim join keys + LATERAL jsonb_array_elements across F2 & F1 (including empty-fact, multipass, and Distinct Row Key gate)
+CREATE TABLE dim_nulls (id int, tag text);
+INSERT INTO dim_nulls VALUES (NULL, 'null_a'), (NULL, 'null_b'), (5, 'k5'), (9999, 'unmatched_9999');
+CREATE TABLE dim_nulls_big (id int, tag text, pad text);
+INSERT INTO dim_nulls_big VALUES (NULL, 'null_big1', repeat('p', 256)), (NULL, 'null_big2', repeat('q', 256)), (5, 'k5', 'ok');
+INSERT INTO dim_nulls_big SELECT 1000 + g, 'pad_' || g, repeat('z', 256) FROM generate_series(1, 350) g;
+VACUUM ANALYZE dim_nulls, dim_nulls_big;
+
+CREATE TABLE rj_t2 (id int PRIMARY KEY, dim_id int, items jsonb) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO rj_t2 SELECT i, CASE WHEN i % 15 = 0 THEN NULL ELSE 1 + i % 10 END,
+  CASE WHEN i % 5 = 0 THEN '[]'::jsonb WHEN i % 7 = 0 THEN NULL ELSE '[{"k":"a"},{"k":"b"}]'::jsonb END
+FROM generate_series(1, 100) i;
+SET sift.test_create_format1 = on;
+CREATE TABLE rj_t1 (LIKE rj_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+SET sift.test_create_format1 = off;
+INSERT INTO rj_t1 SELECT * FROM rj_t2;
+CREATE TABLE rj_c2 (LIKE rj_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO rj_c2 SELECT * FROM rj_t2;
+CREATE INDEX rj_c2_col ON rj_c2 USING sift_col (id, dim_id, items) WITH (paths = 'items[]{k text}');
+CREATE TABLE rj_c1 (LIKE rj_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO rj_c1 SELECT * FROM rj_t2;
+SET sift.test_create_format1 = on;
+CREATE INDEX rj_c1_col ON rj_c1 USING sift_col (id, dim_id, items) WITH (paths = 'items[]{k text}');
+SET sift.test_create_format1 = off;
+
+VACUUM (FREEZE, ANALYZE) rj_t2, rj_t1, rj_c2, rj_c1;
+
+SET sift.agg_force = on;
+SELECT c.* FROM unnest(ARRAY['rj_t2', 'rj_t1', 'rj_c2', 'rj_c1']) t, (VALUES
+ ('F10 RIGHT JOIN NULL dim + LATERAL elements',
+  $q$SELECT d.tag, count(*), count(f.id), count(x ->> 'k') FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x RIGHT JOIN dim_nulls d ON d.id = f.dim_id GROUP BY d.tag$q$),
+ ('F10 FULL JOIN NULL dim + LATERAL elements',
+  $q$SELECT d.tag, count(*), count(f.id), count(x ->> 'k') FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x FULL JOIN dim_nulls d ON d.id = f.dim_id GROUP BY d.tag$q$),
+ ('F10 FULL JOIN NULL dim + count(DISTINCT f.id)',
+  $q$SELECT d.tag, count(DISTINCT f.id) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x FULL JOIN dim_nulls d ON d.id = f.dim_id GROUP BY d.tag$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Empty-fact (0 live rows with non-empty stats so planner picks Sift Aggregate)
+BEGIN;
+DELETE FROM rj_t2; DELETE FROM rj_t1; DELETE FROM rj_c2; DELETE FROM rj_c1;
+SELECT c.* FROM unnest(ARRAY['rj_t2', 'rj_t1', 'rj_c2', 'rj_c1']) t, (VALUES
+ ('F10 empty-fact RIGHT JOIN NULL dim + LATERAL',
+  $q$SELECT d.tag, count(*), count(f.id), count(x ->> 'k') FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x RIGHT JOIN dim_nulls d ON d.id = f.dim_id GROUP BY d.tag$q$),
+ ('F10 empty-fact FULL JOIN NULL dim + LATERAL',
+  $q$SELECT d.tag, count(*), count(f.id), count(x ->> 'k') FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x FULL JOIN dim_nulls d ON d.id = f.dim_id GROUP BY d.tag$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+ROLLBACK;
+
+SET work_mem = '64kB';
+SELECT c.label, c.scan, c.same FROM unnest(ARRAY['rj_t2', 'rj_t1', 'rj_c2', 'rj_c1']) t, (VALUES
+ ('F10 multipass FULL JOIN NULL dim + LATERAL',
+  $q$SELECT d.tag, count(*), count(f.id) FROM %s f CROSS JOIN LATERAL jsonb_array_elements(f.items) x FULL JOIN dim_nulls_big d ON d.id = f.dim_id GROUP BY d.tag$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+RESET work_mem;
+
+-- Fix 4b: EXPLAIN (ANALYZE, VERBOSE) must omit Distinct Row Key when streams_nulls forces SAGG_COUNT_DISTINCT
+CREATE FUNCTION has_distinct_row_key(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; found bool := false;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  PERFORM set_config(s, 'false', true) FROM unnest(ARRAY['enable_seqscan', 'enable_indexscan', 'enable_bitmapscan', 'enable_indexonlyscan']) s;
+  FOR l IN EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
+    IF l LIKE '%Distinct Row Key:%' THEN found := true; END IF;
+  END LOOP;
+  RETURN found;
+END $$;
+SELECT t, has_distinct_row_key(format($q$SELECT d.tag, count(DISTINCT f.id) FROM %s f RIGHT JOIN dim_nulls d ON d.id = f.dim_id GROUP BY d.tag$q$, t)) AS distinct_row_key_shown
+FROM unnest(ARRAY['rj_t2', 'rj_t1', 'rj_c2', 'rj_c1']) t;
+
+-- Finding 11 (Fix 4a): INT64_MIN / INT64_MAX dim keys in star join (must not overflow float-to-uint64 in sift_star_dense_est)
+CREATE TABLE dim_extreme (id bigint, tag text);
+INSERT INTO dim_extreme VALUES (-9223372036854775808, 'min'), (9223372036854775807, 'max'), (2, 'two'), (NULL, 'null');
+VACUUM ANALYZE dim_extreme;
+SELECT c.* FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
+ ('F11 INT64_MIN/INT64_MAX dim keys JOIN',
+  $q$SELECT d.tag, count(*), sum(f.i4) FROM %s f JOIN dim_extreme d ON d.id = f.di8 GROUP BY d.tag$q$),
+ ('F11 INT64_MIN/INT64_MAX dim keys FULL JOIN',
+  $q$SELECT d.tag, count(*), sum(f.i4) FROM %s f FULL JOIN dim_extreme d ON d.id = f.di8 GROUP BY d.tag$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+RESET sift.agg_force;
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

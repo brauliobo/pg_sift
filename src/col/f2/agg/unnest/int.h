@@ -109,6 +109,7 @@ typedef struct UnRun
 	SiftAggScanStats *stats;
 	SiftAggVet	vet;
 	AggVisMap	vis;			/* fenced for an index: the map is trusted for the rows of the part of the batch while it is current */
+	SiftAggStarRun *star;
 	SiftAggPipe *pipe;
 	SiftBatchSel bs;
 	SiftBatchSel obs;			/* the pairs of a call of emit_pairs */

@@ -254,8 +254,12 @@ exec_agg_scan(SiftAggState *st, Snapshot snap)
 	if (spec->ext != NULL && st->star != NULL)
 	{
 		pass0 = sift_agg_star_open(st->star, 0, st->nsources);
-		if (pass0 != SSO_DONE && !sift_agg_star_one_pass(st->star) && has_count_rows(spec))
-			spec = rewrite_count_rows_spec(spec, st->gcx);
+		if (pass0 != SSO_DONE && !sift_agg_star_one_pass(st->star))
+		{
+			st->star_multipass = true;
+			if (has_count_rows(spec))
+				spec = rewrite_count_rows_spec(spec, st->gcx);
+		}
 	}
 	if (spec->nparts == 0 && spec->ext == NULL && !OidIsValid(spec->text_indexoid))
 		st->group = sift_agg_gpu_agg(spec, st->sources[0].heap, st->sources[0].index, snap, st->css.ss.ps.plan->plan_rows, st->css.ss.ps.qual != NULL, st->gcx, desc, &st->gpu);

@@ -573,6 +573,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
 	if ((inner_spec->ext->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
 	{
+		u->star = NULL;
 		sift_f2_unnest_close(u);
 		return false;
 	}

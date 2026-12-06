@@ -74,6 +74,7 @@ typedef struct UnRun
 	const SiftAggExt *x;
 	Relation	index;
 	SiftAggScanStats *stats;
+	SiftAggStarRun *star;
 	SiftAggPipe *pipe;
 	SiftAggSource *src;
 	uint64		reread_unit;	/* the unit of the source (its units decoded so far) of the last row read again from the heap: grans_reread counts each once */
@@ -201,7 +202,7 @@ extern void sift_f1_unnest_emit_tested(UnRun *u, const SiftAggBatch *b);
 extern void sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row);
 extern void sift_f1_unnest_setup_tests(UnRun *u);
 /* the run of spec (its source not opened: u->in its columns, u->espec its elements when u->has_elems), one batch of a source with the elements of its rows, its end */
-extern void sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, const SiftAggStarRun *star);
+extern void sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, SiftAggStarRun *star);
 extern void sift_f1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *const *eb);
 /* the rows of the superblocks of range (NULL: every row) into the groups of the open run; keys: those of the dimensions of a star join, which prune the units it reads */
 extern void sift_f1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const SiftF1Range *range);

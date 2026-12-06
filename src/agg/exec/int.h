@@ -44,6 +44,7 @@ typedef struct SiftAggState
 	SiftAggStarRun *star;		/* the dimensions of a star join */
 	uint32		star_passes;
 	uint32		star_shared;
+	bool		star_multipass;
 	SiftAggTopKRun *topk;
 	SiftAggOrder *order;		/* the groups sorted for the pathkeys of the path (agg/group/order.h) */
 	SiftAggSweep *sweep;		/* the groups read in the order of the zones of the first order key, a band at a time (agg/sweep.h) */

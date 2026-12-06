@@ -669,7 +669,7 @@ inline_mapping_at(List *stack, Node **at)
 		*at = (Node *) map;
 		CombineRangeTables(&q->rtable, &q->rteperminfos, s->rtable, s->rteperminfos);
 		rt_fetch(elem_rti, q->rtable)->lateral = true;
-		*q = *(Query *) query_tree_mutator(q, inline_mutator, &in, 0);
+		*q = *(Query *) query_tree_mutator(q, inline_mutator, &in, QTW_IGNORE_CTE_SUBQUERIES);
 	}
 	return true;
 }

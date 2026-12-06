@@ -818,7 +818,10 @@ sift_f2_unnest_close(UnRun *u)
 {
 	sift_f2_unnest_xtest_close(u);
 	sift_f2_unnest_dict_close(u);
-	sift_agg_pipe_finish(u->pipe);
+	if (u->star != NULL)
+		sift_agg_star_scan_end(u->star, u->pipe);
+	else
+		sift_agg_pipe_finish(u->pipe);
 	sift_agg_vet_end(&u->vet);
 	sift_agg_vis_free(&u->vis);
 	if (u->estate != NULL)
@@ -852,7 +855,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 {
 	UnLeaves	r;
 
-	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap};
+	*u = (UnRun) {.host = index != NULL ? index : heap,.table = index == NULL,.snap = snap,.star = star};
 	r = host_leaves(u->host, u->table);
 	unrun_init(u, spec, heap, stats);
 	sift_f2_unnest_setup_cols(u, &r);

@@ -82,9 +82,15 @@ double
 sift_star_dense_est(const SiftStarShape *sh, double nrows, double span, double str_bytes)
 {
 	const double cap = Max(span * 1.5, 64.0);
-	const double dense = (double) sift_star_dense_bytes(sh, (uint64) cap, 0) + (str_bytes > 0 ? exp2(ceil(log2(Max(nrows * str_bytes, 1024.0)))) : 0);
+	const int64 limit = sift_limit_or(lookup_dense_max, PG_UINT32_MAX / 2);
 
-	return sift_star_dense_shape(sh) && cap <= sift_limit_or(lookup_dense_max, PG_UINT32_MAX / 2) && dense <= (double) Min(sh->budget, MaxAllocSize) ? dense : -1;
+	if (!sift_star_dense_shape(sh) || limit <= 0 || !(cap >= 0.0 && cap <= (double) limit))
+		return -1;
+	{
+		const double dense = (double) sift_star_dense_bytes(sh, (uint64) cap, 0) + (str_bytes > 0 ? exp2(ceil(log2(Max(nrows * str_bytes, 1024.0)))) : 0);
+
+		return dense <= (double) Min(sh->budget, MaxAllocSize) ? dense : -1;
+	}
 }
 
 static void

@@ -598,9 +598,9 @@ elem_zone(const UnRun *u)
 }
 
 void
-sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, const SiftAggStarRun *star)
+sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Relation index, SiftAggScanStats *stats, SiftAggStarRun *star)
 {
-	*u = (UnRun) {.spec = spec};
+	*u = (UnRun) {.spec = spec,.star = star};
 	u->row_slot = -1;
 	u->x = spec->ext;
 	u->index = index;
@@ -668,7 +668,10 @@ sift_f1_unnest_read(UnRun *u, Relation heap, Relation index, ScanKey keys, int n
 void
 sift_f1_unnest_close(UnRun *u)
 {
-	sift_agg_pipe_finish(u->pipe);
+	if (u->star != NULL)
+		sift_agg_star_scan_end(u->star, u->pipe);
+	else
+		sift_agg_pipe_finish(u->pipe);
 	sift_f1_unnest_heap_close(u);
 	MemoryContextDelete(u->bcx);
 }

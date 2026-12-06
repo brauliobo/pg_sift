@@ -26,6 +26,7 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 	SIFT_INVARIANT(index != NULL, "a parallel unnest reads a sift_col index");
 	*p = (F1UnPar) {.heap = heap,.index = index,.snap = snap,.cx = cx,.morsel_cx = sift_mem_allocset_create(cx, "sift f1 unnest parallel morsel")};
 	sift_f1_unnest_open(&p->u, spec, NULL, heap, index, stats, star);
+	p->u.star = NULL;
 	MemoryContextSwitchTo(old);
 	return (struct SiftAggScan *) p;
 }
