@@ -709,8 +709,7 @@ bool
 sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
 	for (int d = 0; r->x->empty_reads != SAGG_EMPTY_ALL && d < r->x->ndims && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
-		if (r->found[d] == NULL && r->dim[d].nrows == 0 &&
-			(r->x->dim[d].mode == SAGG_J_INNER_EQUI || r->x->dim[d].mode == SAGG_J_SEMI_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_SEMI))
+		if (r->found[d] == NULL && r->dim[d].nrows == 0 && sift_star_emptied_by_dim(r->x->dim[d].mode))
 			return true;
 	return false;
 }
@@ -926,12 +925,10 @@ sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 static bool
 filters_fact(const SiftAggStarRun *r, int d)
 {
-	const SiftAggJoinMode mode = r->x->dim[d].mode;
-
 	for (int e = 0; e <= d; e++)
 		if (sift_star_preserves_dim(r->x->dim[e].mode))
 			return false;
-	return r->found[d] == NULL && !r->x->quals_first && (mode == SAGG_J_INNER_EQUI || mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_RANGE_SMALL || mode == SAGG_J_RANGE_SEMI);
+	return r->found[d] == NULL && !r->x->quals_first && sift_star_emptied_by_dim(r->x->dim[d].mode);
 }
 
 static int

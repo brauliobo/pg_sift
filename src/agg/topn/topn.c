@@ -341,6 +341,7 @@ compile_outputs(TopNPlan *p)
 	return p->scan_tlist != NIL;
 }
 
+/* the tournament tests the WHERE on the rows of the granules it reads alone, PostgreSQL on every row it sorts or reads in the order of an index: a WHERE that may raise keeps its plan */
 static bool
 compile_quals(TopNPlan *p)
 {
@@ -352,7 +353,7 @@ compile_quals(TopNPlan *p)
 			return false;
 		p->quals = lappend(p->quals, ri->clause);
 	}
-	return sift_agg_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &p->in, &probe);
+	return !agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo) && sift_agg_vexpr_quals(CurrentMemoryContext, p->quals, p->rel->relid, NULL, &p->in, &probe);
 }
 
 const CustomPathMethods sift_agg_topn_path_methods = {"Sift Top-N", sift_agg_topn_plan_path, NULL};

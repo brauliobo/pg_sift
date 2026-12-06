@@ -249,7 +249,7 @@ ORDER BY section, name COLLATE "C";
 ---------+---------------------------------------------+--------+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  1_cte   | neg: LIMIT in CTE shared                    | t      | Append | ->  Custom Scan (Sift Ordered Scan) | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s_1
  1_cte   | neg: MATERIALIZED CTE shared                | t      | Append | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s_1
- 1_cte   | neg: RECURSIVE CTE                          | t      | Append | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s_1
+ 1_cte   | neg: RECURSIVE CTE                          | t      | Append | ->  Hash Join | ->  CTE Scan on scoped s | ->  Hash Join | ->  CTE Scan on scoped s_1
  1_cte   | neg: SRF in CTE shared                      | t      | Append | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s_1
  1_cte   | neg: volatile in CTE shared                 | t      | Append | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s | ->  Custom Scan (Sift Aggregate) | ->  CTE Scan on scoped s_1
  1_cte   | pos: non-scannable filter CTE shared        | t      | Append | ->  Custom Scan (Sift Aggregate) | Lookup Joins: dims | ->  Custom Scan (Sift Aggregate) | Lookup Joins: dims

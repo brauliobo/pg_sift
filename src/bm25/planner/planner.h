@@ -85,9 +85,10 @@ extern bool sift_match_clause(Node *clause, IndexOptInfo *index, Expr **query);
 
 /*
  * The call of fid with args is sift.match (the @@> operator) or sift.match_idx of a constant index, of a constant query that parses under its analyzer to one with no regular
- * expression, or of NULL: it raises for no document
+ * expression, or of NULL: it raises for no document; or sift.score or sift.max_score, which the plan computes in the scan of their relation (a plan that does not raises for
+ * every row alike, whatever the document)
  */
-extern bool sift_match_quiet(Oid fid, List *args);
+extern bool sift_bm25_call_quiet(Oid fid, List *args);
 
 /* Does the index answer queries as the analyzer of index `analyzer` (InvalidOid: the default one) does? */
 extern bool sift_index_serves(Oid indexoid, Oid analyzer);

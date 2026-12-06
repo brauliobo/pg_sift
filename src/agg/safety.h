@@ -56,7 +56,7 @@ extern bool agg_node_has_param(const Node *node);
 extern bool agg_node_may_raise(Node *n);
 /* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */
 extern bool agg_query_expr_may_raise(Query *q, Node *n);
-/* The same for n, an expression of the query root plans, where the parameter of an init plan of it raises as its sub-select does, a correlated one never */
+/* The same for n, an expression of the query root plans, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
 /* An aggregate of q may raise for the rows it folds: PostgreSQL folds the rows of every group before it gives the first, so the rows of no group may be left unread */
 extern bool agg_query_aggs_may_raise(Query *q);

@@ -156,6 +156,13 @@ sift_index_nulls_not_distinct(const IndexOptInfo *ix)
 #endif
 }
 
+/* A path an enable_ setting disabled: 18 counts its disabled nodes, 17 adds disable_cost to its startup cost */
+#if PG_VERSION_NUM >= 180000
+#define sift_path_disabled(p)	((p)->disabled_nodes > 0)
+#else
+#define sift_path_disabled(p)	((p)->startup_cost >= disable_cost)
+#endif
+
 /* The penalty in the cost of a Sort path an enable_sort that is off adds: 17 adds disable_cost to its startup cost, 18 counts it in disabled_nodes */
 #if PG_VERSION_NUM >= 180000
 #define sift_sort_disabled_cost()	0.0

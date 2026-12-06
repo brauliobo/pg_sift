@@ -331,12 +331,14 @@ query_quiet(text *q, Oid index)
 }
 
 bool
-sift_match_quiet(Oid fid, List *args)
+sift_bm25_call_quiet(Oid fid, List *args)
 {
 	const SiftCatalog *cat = sift_catalog();
 	const Const *q = list_length(args) >= 2 ? lsecond(args) : NULL;
 	const Const *index = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
 
+	if (fid == cat->score_func || fid == cat->max_score_func)
+		return true;
 	if ((fid != cat->match_func && index == NULL) || !IsA(q, Const) || q->consttype != TEXTOID || (index != NULL && (!IsA(index, Const) || index->constisnull || index->consttype != OIDOID)) ||
 		IsInParallelMode())
 		return false;

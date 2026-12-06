@@ -53,7 +53,7 @@ SELECT * FROM check_query($q$
 $q$);
  pushed | eligible | differences 
 --------+----------+-------------
- t      | t        |           0
+ f      | f        |           0
 (1 row)
 
 -- A jsonpath test as the condition of the derived table and as the filter of an aggregate, over days that have no row.

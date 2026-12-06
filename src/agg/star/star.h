@@ -87,6 +87,13 @@ sift_star_only_marks(SiftAggJoinMode mode)
 	return mode == SAGG_J_RIGHT_ANTI;
 }
 
+/* A dimension of no row leaves no fact row: an inner or semi join, by keys or periods */
+static inline bool
+sift_star_emptied_by_dim(SiftAggJoinMode mode)
+{
+	return mode == SAGG_J_INNER_EQUI || mode == SAGG_J_SEMI_EQUI || mode == SAGG_J_RANGE_SMALL || mode == SAGG_J_RANGE_SEMI;
+}
+
 /* The fact rows that match nothing stay, with a NULL dimension side */
 static inline bool
 sift_star_keeps_fact(SiftAggJoinMode mode)

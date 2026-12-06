@@ -338,7 +338,7 @@ sift_agg_rows_new(MemoryContext cx, const SiftAggSpec *spec)
 		rows_sort_begin(r, desc);
 	else
 		r->run = sift_agg_topk_run_new(cx, spec, desc);
-	r->bounded = key0->derive == 0 && key0->src != SAGG_SRC_DIM && bound_type(key0->typid);
+	r->bounded = !spec->rows_unbounded && key0->derive == 0 && key0->src != SAGG_SRC_DIM && bound_type(key0->typid);
 	r->by_code = by_code(spec);
 	if (r->bounded || r->by_code)
 	{
