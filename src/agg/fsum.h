@@ -31,6 +31,8 @@
 #define SIFT_AGG_FSUM_POS_ZERO		8
 #define SIFT_AGG_FSUM_FLAG_MASK		(UINT64CONST(15) << SIFT_AGG_FSUM_FLAG_SHIFT)
 #define SIFT_AGG_FSUM_MAX_ROWS		137438953472	/* 2^37 */
+#define SIFT_AGG_FSUM_F8_SAFE_TOP	79			/* SIFT_AGG_FSUM_MAX_ROWS numbers below this anchor bin (2^980) sum below DBL_MAX */
+#define SIFT_AGG_FSUM_F4_SAFE_TOP	44			/* ... and below this one (2^70) below FLT_MAX */
 
 static inline int64
 fsum_count(const AggAcc *a)
@@ -183,6 +185,13 @@ fsum_of_double(double sum, int64 count)
 	if (count > 0)
 		fsum_add(&a, sum);
 	return a;
+}
+
+/* whether the sum may be past the range of a float8, or of a float4: only then is its value worth computing before it is asked for */
+static inline bool
+fsum_may_overflow(const AggAcc *a, bool float4)
+{
+	return fsum_top(a) >= (float4 ? SIFT_AGG_FSUM_F4_SAFE_TOP : SIFT_AGG_FSUM_F8_SAFE_TOP);
 }
 
 /* the sum as the double nearest to what the three bins hold */

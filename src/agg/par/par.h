@@ -268,6 +268,7 @@ typedef struct SiftAggParDsmHdr
 	pg_atomic_uint32 keeper pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* the participant that keeps its table (two-stage) */
 	pg_atomic_uint32 final_emitter pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the one that emits the single row (distinct) */
 	pg_atomic_uint32 escalated pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* the two-stage run turned into a radix one */
+	pg_atomic_uint32 overflow_risk pg_attribute_aligned(PG_CACHE_LINE_SIZE);	/* a state handed to the partitions may overflow: each participant reads them all before it emits */
 	pg_atomic_uint32 aborted pg_attribute_aligned(PG_CACHE_LINE_SIZE);		/* a participant aborted: no survivor emits partial rows */
 	SiftParPartialRing ring;
 } pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftAggParDsmHdr;
@@ -369,6 +370,7 @@ typedef struct SiftAggParRun
 	void	   *local;				/* the state the scan folds into; the kept table, or the one of the final row */
 	void	   *plocal;				/* the state of the partitions: holds the one being emitted while emitting, else it is empty */
 	bool		emitting;
+	bool		overflow_read;	/* the partitions were all finished once for the overflow of their states (sift_agg_par_emit_parts) */
 	SiftRadixLocal *rl;
 	uint32		parts_seen;
 	SiftAggParWorkerStats stats;

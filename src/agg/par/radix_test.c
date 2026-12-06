@@ -238,7 +238,7 @@ merge_part(SiftParCoord *c, uint32 part, const SiftRadixShape *sh, SiftSaltedHT 
 	SiftRecMerge m = {.shape = sh,.ht = ht};
 
 	sift_rec_table_init(ht, SIFT_HT_MIN_SLOTS, sh);
-	sift_radix_scan_part(c, part, merge_block, &m);
+	sift_radix_scan_part(c, part, false, merge_block, &m);
 }
 
 /* Phase 2 of a participant: the partitions it claims, merged and emitted */

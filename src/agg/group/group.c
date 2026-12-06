@@ -765,6 +765,8 @@ sift_agg_group_new_within(const SiftAggSpec *spec, MemoryContext cx, TupleDesc d
 	g->nsets = Max(spec->nsets, 1);
 	g->set = palloc0(g->nsets * sizeof(AggSet));
 	g->fold = sift_agg_spec_fold_set(spec);
+	for (int j = 0; j < g->spec->naggs; j++)
+		g->may_overflow |= group_call_may_overflow(&g->spec->agg[j]);
 	sift_hbytes_init(&g->kbuf, cx);
 	for (int s = 0; s < g->nsets; s++)
 		set_init(g, &g->set[s], spec->nsets == 0 ? all : spec->set_mask[s]);
@@ -799,6 +801,45 @@ sift_agg_group_finish(SiftAggGroup *g)
 	MemoryContextSwitchTo(old);
 }
 
+/* fn on the states of each group the tables hold (not the spill's) until it returns true */
+static bool
+held_any(const SiftAggGroup *g, GroupAccFn fn)
+{
+	for (int s = 0; s < g->nsets; s++)
+	{
+		const AggSet *set = &g->set[s];
+
+		if (set->nk == 0 ? set->plain_row && fn(g, set->mask, set->plain) :
+			set->cmp != NULL ? group_compact_any(g, set, fn) : group_ht_any(g, set->mask, &set->ht, fn))
+			return true;
+	}
+	return group_bulk_any(g, fn);
+}
+
+bool
+sift_agg_group_may_overflow(const SiftAggGroup *g)
+{
+	return g->may_overflow && (g->spill_overflow || held_any(g, group_acc_may_overflow));
+}
+
+/* The overflow PostgreSQL raises as it folds the rows, raised before the first group leaves: of the groups in the tables, and of those in the partitions when a spilled state may overflow */
+static void
+raise_overflow(SiftAggGroup *g)
+{
+	if (!g->may_overflow)
+		return;
+	held_any(g, group_raise_overflow);
+	for (int s = 0; s < g->nsets && g->spill_overflow; s++)
+		if (g->set[s].spill != NULL)
+		{
+			SiftGroupSpillIter *it = sift_gspill_iter_begin(g->set[s].spill, g->budget / 4 * 3, false);
+
+			for (const SiftSaltedHT *ht; (ht = sift_gspill_iter_next(it)) != NULL;)
+				group_ht_any(g, g->set[s].mask, ht, group_raise_overflow);
+			sift_gspill_iter_end(it);
+		}
+}
+
 static void
 finish_in_cx(SiftAggGroup *g)
 {
@@ -811,9 +852,11 @@ finish_in_cx(SiftAggGroup *g)
 		set->emit_at = 0;
 		set->emitted = false;
 	}
+	if (g->spilled)
+		group_spill_all(g);
+	raise_overflow(g);
 	if (!g->spilled)
 		return;
-	group_spill_all(g);
 	/* MEM[MEM-AGG-02]: SiftAggGroup spill-emit peak (the tables are destroyed before the partitions are read, a budget * 3/4 table at a time; no store of the groups: each partition's are returned, and its file is gone) */
 	group_spill_open(g);
 }

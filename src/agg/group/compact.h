@@ -26,6 +26,8 @@ extern void group_compact_free(AggSet *set);
 typedef void (*AggCompactFn) (void *arg, const uint64 *slot);
 extern void group_compact_each(const AggSet *set, AggCompactFn fn, void *arg);
 extern const AggAcc *group_compact_next(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull);
+/* fn on the states of each group of the table until it returns true (group_ht_any) */
+extern bool group_compact_any(const SiftAggGroup *g, const AggSet *set, GroupAccFn fn);
 /* The rows of the group of a slot */
 extern uint64 group_compact_count(const AggSet *set, const uint64 *slot);
 /* The state of each aggregate (g->spec->naggs of them) of the group of a slot, as the group table would hold it */

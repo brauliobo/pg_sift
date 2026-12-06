@@ -100,6 +100,13 @@ sift_mom_merge(SiftMom *d, const SiftMom *s)
 	d->sxx = sxx;
 }
 
+/* whether the state overflowed, or merges with others may: states whose Sx is below 2^400 and Sxx below 2^800 merge below DBL_MAX for any count of rows an int64 holds */
+static inline bool
+sift_mom_may_overflow(const SiftMom *a)
+{
+	return (a->flags & SIFT_MOM_OVERFLOW) || !(fabs(a->sx) < 0x1p400 && a->sxx < 0x1p800);
+}
+
 /* false: the aggregate is NULL (no row, or one row of a sample statistic) */
 static inline bool
 sift_mom_final(SiftMomFinal kind, const SiftMom *a, double *out)

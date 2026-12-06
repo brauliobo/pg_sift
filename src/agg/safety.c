@@ -855,6 +855,18 @@ agg_query_expr_may_raise(Query *q, Node *n)
 	return raising_walker(n, &w);
 }
 
+static bool
+aggs_raise_walker(Node *n, Query *q)
+{
+	return n != NULL && (IsA(n, Aggref) ? agg_query_expr_may_raise(q, n) : expression_tree_walker(n, aggs_raise_walker, q));
+}
+
+bool
+agg_query_aggs_may_raise(Query *q)
+{
+	return aggs_raise_walker((Node *) q->targetList, q);
+}
+
 bool
 agg_node_may_raise(Node *n)
 {

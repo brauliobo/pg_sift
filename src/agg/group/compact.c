@@ -437,6 +437,23 @@ group_compact_each(const AggSet *set, AggCompactFn fn, void *arg)
 		fn(arg, slot);
 }
 
+bool
+group_compact_any(const SiftAggGroup *g, const AggSet *set, GroupAccFn fn)
+{
+	AggAcc	   *acc = palloc(Max(g->spec->naggs, 1) * sizeof(AggAcc));
+	uint64		at = 0;
+	const uint64 *slot;
+	bool		found = false;
+
+	while (!found && (slot = compact_next_slot(set->cmp, &at)) != NULL)
+	{
+		group_compact_acc(g, set, slot, acc);
+		found = fn(g, set->mask, acc);
+	}
+	pfree(acc);
+	return found;
+}
+
 const AggAcc *
 group_compact_next(SiftAggGroup *g, AggSet *set, Datum *values, bool *isnull)
 {

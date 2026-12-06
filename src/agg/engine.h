@@ -200,6 +200,15 @@ group_is_gen(const SiftAggCall *a)
 	return a->kind == SAGG_GEN_PG || a->kind == SAGG_OSA;
 }
 
+/* PostgreSQL's transition of the aggregate raises the overflow of finite floats (float8pl, float4pl, float8_accum): a row of any group raises it before the first group is out */
+static inline bool
+sift_agg_folds_overflow(const SiftAggCall *a)
+{
+	const SiftAggKind base = sift_agg_kind_base(a->kind);
+
+	return (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
+}
+
 /* A numeric NaN is not NULL: these aggregates fold it. It counts, and makes a sum or an average NaN, a maximum NaN and a minimum NaN when no other row has a value, and is one more distinct value */
 static inline bool
 sift_agg_agg_takes_nan(const SiftAggCall *a)
@@ -695,6 +704,8 @@ extern bool sift_agg_spec_count_only(const SiftAggSpec *spec);
 extern int	sift_agg_spec_fold_set(const SiftAggSpec *spec);
 extern void sift_agg_group_add_rows(SiftAggGroup *g, uint64 n);
 extern void sift_agg_group_finish(SiftAggGroup *g);
+/* A state of a group may hold the overflow of a float sum or of a variance, which sift_agg_group_finish raises (agg/group/int.h: group_acc_may_overflow) */
+extern bool sift_agg_group_may_overflow(const SiftAggGroup *g);
 /* The next group as the Datums of the keys then the aggregates; false after the last */
 extern bool sift_agg_group_next(SiftAggGroup *g, Datum *values, bool *isnull);
 extern uint64 sift_agg_group_bytes(const SiftAggGroup *g);

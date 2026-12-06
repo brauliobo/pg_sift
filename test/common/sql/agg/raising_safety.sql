@@ -230,6 +230,43 @@ INSERT INTO fl SELECT g % 20, g FROM generate_series(1, 2000) g;
 INSERT INTO fl VALUES (3, 1.7e308), (3, 1.7e308);
 CREATE INDEX fl_col ON fl USING sift_col (k, v);
 VACUUM (FREEZE, ANALYZE) fl;
+-- PostgreSQL folds the rows of every group before it gives the first: the overflow of a float sum, average or variance raises under a LIMIT, EXISTS or HAVING that keeps one group
+-- (a HAVING on a key alone is a WHERE to PostgreSQL), unless WHERE drops the rows; a sum of an infinity does not overflow
+SELECT * FROM check_query('LIMIT of an overflowing float sum', $q$ SELECT k, sum(v) FROM fl GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of an overflowing float average', $q$ SELECT k, avg(v) FROM fl GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of an overflowing variance', $q$ SELECT k, var_pop(v), stddev(v) FROM fl GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of a sum whose argument cast overflows', $q$ SELECT k, sum(v::float4) FROM fl GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('CTE of an overflowing float sum read by EXISTS', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s), EXISTS (SELECT a FROM s) $q$);
+SELECT * FROM check_query('MATERIALIZED CTE of an overflowing float sum read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$);
+SELECT * FROM check_query('HAVING of a key over an overflowing float sum', $q$ SELECT k, sum(v) FROM fl GROUP BY 1 HAVING k = 5 $q$);
+SELECT * FROM check_query('HAVING of an overflowing float sum under a LIMIT', $q$ SELECT k, count(*) FROM fl GROUP BY 1 HAVING sum(v) > 0 LIMIT 1 $q$);
+SELECT * FROM check_query('ORDER BY a key LIMIT of an overflowing float sum', $q$ SELECT k, sum(v) FROM fl GROUP BY 1 ORDER BY k LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of a float sum whose overflowing rows WHERE drops', $q$ SELECT k, sum(v) FROM fl WHERE k <> 3 GROUP BY 1 ORDER BY k LIMIT 1 $q$);
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET sift.test_agg_par_min_rows = 0;
+SELECT * FROM check_query('parallel CTE of an overflowing float sum read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(v) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$);
+-- a COUNT(DISTINCT) repartitions the groups, and a participant emits its partitions as the Gather asks (PostgreSQL sorts for it, and its GroupAggregate gives a group before it folds the next)
+\set VERBOSITY sqlstate
+SET enable_seqscan = off;
+WITH s AS MATERIALIZED (SELECT k, sum(v) a, count(DISTINCT v) d FROM fl GROUP BY 1) SELECT EXISTS (SELECT a FROM s);
+RESET enable_seqscan;
+\set VERBOSITY default
+RESET sift.test_agg_par_min_rows;
+RESET parallel_tuple_cost;
+RESET parallel_setup_cost;
+SET max_parallel_workers_per_gather = 0;
+CREATE TABLE fbig (k int, v float8, f float4);
+INSERT INTO fbig VALUES (1, 1e308, 3e38), (2, 1e308, 3e38), (3, 'Infinity', 1), (3, 1, 1), (4, 1, 1);
+CREATE INDEX fbig_col ON fbig USING sift_col (k, v, f);
+VACUUM (FREEZE, ANALYZE) fbig;
+SELECT * FROM check_query('LIMIT of a ROLLUP whose total overflows', $q$ SELECT k, sum(v) FROM fbig WHERE k < 3 GROUP BY ROLLUP (k) LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of an overflowing float4 sum', $q$ SELECT k > 2, sum(f) FROM fbig GROUP BY 1 LIMIT 1 $q$);
+SELECT * FROM check_query('LIMIT of a float sum of an infinity', $q$ SELECT k, sum(v) FROM fbig WHERE k > 2 GROUP BY 1 LIMIT 2 $q$);
 SELECT * FROM check_query('CTE of an overflowing sum read by its aggregate', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT (SELECT max(a) FROM s), (SELECT count(*) FROM s WHERE a > 100) $q$);
 SELECT * FROM check_query('CTE of an overflowing sum read by its key', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)

@@ -229,6 +229,54 @@ group_agg_datum(const SiftAggGroup *g, const SiftAggCall *a, const AggAcc *acc, 
 	}
 }
 
+/* under sift.agg_exact_float a sum raises as it folds, as float8pl does */
+bool
+group_call_may_overflow(const SiftAggCall *a)
+{
+	return sift_agg_folds_overflow(a) && (group_is_ext(a) || !sift_agg_exact_float);
+}
+
+static bool
+state_may_overflow(const SiftAggCall *a, const AggAcc *acc)
+{
+	if (!group_call_may_overflow(a))
+		return false;
+	if (group_is_ext(a))
+		return sift_mom_may_overflow((const SiftMom *) acc);
+	return fsum_may_overflow(acc, a->arg.typid == FLOAT4OID && sift_agg_kind_base(a->kind) == SAGG_SUM);
+}
+
+bool
+group_acc_may_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)
+{
+	for (int j = 0; j < g->spec->naggs; j++)
+		if (state_may_overflow(&g->spec->agg[j], &acc[j]))
+			return true;
+	return false;
+}
+
+bool
+group_raise_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc)
+{
+	bool		isnull;
+
+	for (int j = 0; j < g->spec->naggs; j++)
+		if (state_may_overflow(&g->spec->agg[j], &acc[j]))
+			(void) group_agg_datum(g, &g->spec->agg[j], &acc[j], mask, &isnull);
+	return false;
+}
+
+bool
+group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn)
+{
+	const SiftAggSlot64 *s;
+
+	SIFT_HT_FOREACH(ht, s)
+		if (fn(g, mask, (const AggAcc *) sift_ht_ext(ht, s)))
+			return true;
+	return false;
+}
+
 static void
 raw_key_datums(const SiftAggGroup *g, const AggSet *set, const SiftSaltedHT *ht, const SiftAggSlot64 *s, Datum *values, bool *isnull, uint32 want)
 {
