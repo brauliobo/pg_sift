@@ -598,7 +598,7 @@ plan_may_raise(EState *estate, const PlannedStmt *planned, const Plan *plan, boo
 				const int	id = ((const CteScan *) plan)->ctePlanId;
 
 				if (planned == NULL || id < 1 || id > list_length(planned->subplans) ||
-					plan_may_raise(estate, planned, list_nth_node(Plan, planned->subplans, id - 1), target_date_range_only))
+					plan_may_raise(estate, planned, (const Plan *) list_nth(planned->subplans, id - 1), target_date_range_only))
 					return true;
 				break;
 			}

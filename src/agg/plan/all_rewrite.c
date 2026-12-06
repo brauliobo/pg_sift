@@ -273,8 +273,10 @@ walk_expr(Node *n, AllWalk *w)
 			{
 				if (rte->rtekind == RTE_SUBQUERY && !rte->security_barrier)
 					rte->subquery = (Query *) walk_expr((Node *) rte->subquery, w);
+#if PG_VERSION_NUM >= 180000
 				else if (rte->rtekind == RTE_GROUP)
 					rte->groupexprs = (List *) walk_expr((Node *) rte->groupexprs, w);
+#endif
 			}
 			if (q->setOperations != NULL)
 				q->setOperations = walk_expr(q->setOperations, w);
