@@ -133,7 +133,7 @@ sift_bm25_scans_only(Path *path)
 	foreach_ptr(Path, sub, subpaths)
 		if (!sift_bm25_scans_only(sub))
 			return false;
-	return true;
+	return subpaths != NIL;
 }
 
 static bool

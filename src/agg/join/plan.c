@@ -739,17 +739,6 @@ join_key_equality(const RestrictInfo *ri)
 	return ri->can_join && (OidIsValid(ri->hashjoinoperator) || ri->mergeopfamilies != NIL);
 }
 
-/* a key column of the index is the column v, or a key expression is e */
-static bool
-index_has(const IndexOptInfo *ix, const Var *v, Node *e)
-{
-	bool		has = list_member(ix->indexprs, e);
-
-	for (int k = 0; !has && v != NULL && k < ix->nkeycolumns; k++)
-		has = v->varno == ix->rel->relid && v->varlevelsup == 0 && v->varattno != 0 && ix->indexkeys[k] == v->varattno;
-	return has;
-}
-
 /* a key column or expression of an index of rel, or of a partition or inheritance child of it, whose expressions name its own columns */
 static bool
 rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
@@ -759,35 +748,29 @@ rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
 	if (rel->indexlist != NIL && rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
 		e = adjust_appendrel_attrs_multilevel(root, e, rel, rel->top_parent);
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		key |= index_has(ix, IsA(e, Var) ? (const Var *) e : NULL, e);
+		for (int k = 0; !key && k < ix->nkeycolumns; k++)
+			key = match_index_to_operand(e, k, ix);
 	return key;
 }
 
-/* a key column or expression of an index of a relation other than the fact table or one of its partitions */
+/* a key column or expression of an index of a relation of the join: PostgreSQL may parameterize a scan of the fact table too, by a dimension on the outer side */
 static bool
-index_key(PlannerInfo *root, Index fact, Node *e)
+index_key(PlannerInfo *root, Node *e)
 {
 	bool		key = false;
 
-	while (IsA(e, RelabelType))
-		e = (Node *) ((RelabelType *) e)->arg;
 	for (int r = 1; !key && r < root->simple_rel_array_size; r++)
-	{
-		RelOptInfo *rel = root->simple_rel_array[r];
-
-		if (rel != NULL && r != (int) fact && !bms_is_member(fact, rel->top_parent_relids))
-			key = rel_index_key(root, rel, e);
-	}
+		key = root->simple_rel_array[r] != NULL && rel_index_key(root, root->simple_rel_array[r], e);
 	return key;
 }
 
 static bool
-any_index_key(PlannerInfo *root, Index fact, List *args)
+any_index_key(PlannerInfo *root, List *args)
 {
 	bool		key = false;
 
 	foreach_ptr(Node, a, args)
-		key |= index_key(root, fact, a);
+		key |= index_key(root, a);
 	return key;
 }
 
@@ -796,30 +779,30 @@ any_index_key(PlannerInfo *root, Index fact, List *args)
  * comparison, or an arm of an AND or an OR (each arm of a BitmapOr is an index scan)
  */
 static bool
-index_comparison(PlannerInfo *root, Index fact, Node *e)
+index_comparison(PlannerInfo *root, Node *e)
 {
 	bool		cmp = false;
 
 	if (IsA(e, OpExpr))
-		return list_length(((OpExpr *) e)->args) == 2 && any_index_key(root, fact, ((OpExpr *) e)->args);
+		return list_length(((OpExpr *) e)->args) == 2 && any_index_key(root, ((OpExpr *) e)->args);
 	if (IsA(e, ScalarArrayOpExpr))
-		return index_key(root, fact, linitial(((ScalarArrayOpExpr *) e)->args));
+		return index_key(root, linitial(((ScalarArrayOpExpr *) e)->args));
 	if (IsA(e, RowCompareExpr))
-		return any_index_key(root, fact, ((RowCompareExpr *) e)->largs) || any_index_key(root, fact, ((RowCompareExpr *) e)->rargs);
+		return any_index_key(root, ((RowCompareExpr *) e)->largs) || any_index_key(root, ((RowCompareExpr *) e)->rargs);
 	if (is_andclause(e) || is_orclause(e))
 		foreach_ptr(Node, a, ((BoolExpr *) e)->args)
-			cmp |= index_comparison(root, fact, a);
+			cmp |= index_comparison(root, a);
 	return cmp;
 }
 
 /* one of the conditions (RestrictInfo) that may raise is one PostgreSQL may compute for rows other than the pairs: an equality it hashes or merges by, or a comparison of an index key */
 static bool
-raising_unordered(PlannerInfo *root, Index fact, List *conds)
+raising_unordered(PlannerInfo *root, List *conds)
 {
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, conds)
-		raises |= (join_key_equality(ri) || index_comparison(root, fact, (Node *) ri->clause)) && agg_node_may_raise((Node *) ri->clause);
+		raises |= (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause)) && agg_node_may_raise((Node *) ri->clause);
 	return raises;
 }
 
@@ -831,10 +814,10 @@ raising_unordered(PlannerInfo *root, Index fact, List *conds)
 static bool
 resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	bool		raises = raising_unordered(p->root, sh->fact->relid, sh->resid);
+	bool		raises = raising_unordered(p->root, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
-		raises |= raising_unordered(p->root, sh->fact->relid, sh->dim[d].on);
+		raises |= raising_unordered(p->root, sh->dim[d].on);
 	if (!raises)
 		return true;
 	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
