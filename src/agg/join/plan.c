@@ -750,21 +750,17 @@ raising_equality(List *conds)
 }
 
 /*
- * an equality of the join no key says that may raise is tested on the pairs the keys matched (of its own dimension for an ON clause, of an inner or semi dimension for the others), where
- * PostgreSQL hashes it for each fact row: the scan would drop a row by its keys without the error PostgreSQL raises for it, and is refused for that. The conditions are the statement's, as the
- * pairs read them only once rewritten
+ * PostgreSQL hashes an equality of the join no key says for each row of the side it probes, even with nothing on the other: one that may raise would raise for other rows than the pairs the scan
+ * tests, and refuses it. The conditions are the statement's, as the pairs read them only once rewritten
  */
 static bool
 resid_order_ok(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	bool		keyed = false,
-				raises = false;
+	bool		raises = raising_equality(sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
-		keyed |= sh->dim[d].nkeys > 0 && !sift_star_preserves_dim(sh->dim[d].mode);
-	for (int d = 0; d < sh->nd; d++)
-		raises |= (sh->dim[d].nkeys > 0 || keyed || list_length(sh->dim[d].on) > 1) && raising_equality(sh->dim[d].on);
-	if (!raises && !((keyed || list_length(sh->resid) > 1) && raising_equality(sh->resid)))
+		raises |= raising_equality(sh->dim[d].on);
+	if (!raises)
 		return true;
 	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
 	return agg_refused_at(p, AGG_REFUSE_JOIN, NULL);

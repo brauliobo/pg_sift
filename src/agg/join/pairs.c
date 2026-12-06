@@ -223,10 +223,11 @@ sift_agg_join_placeholder_in_quals(PlannerInfo *root, Relids base)
 	return false;
 }
 
+/* the conditions of a join as the pairs test them: in the order of PostgreSQL's join filter, the cheapest first (order_qual_clauses) */
 static bool
-seed_conditions(AggPlan *p, const List *quals, List **out)
+seed_conditions(AggPlan *p, List *quals, List **out)
 {
-	foreach_node(RestrictInfo, ri, quals)
+	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, quals))
 	{
 		Node	   *e;
 

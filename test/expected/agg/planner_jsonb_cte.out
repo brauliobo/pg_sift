@@ -442,7 +442,7 @@ SELECT * FROM check_query('cast join key alone', $q$
 $q$);
         label        | scan | same |                           outcome                           
 ---------------------+------+------+-------------------------------------------------------------
- cast join key alone | t    | t    | 22P02 invalid input syntax for type double precision: "bad"
+ cast join key alone | f    | t    | 22P02 invalid input syntax for type double precision: "bad"
 (1 row)
 
 -- a parallel scan whose row raises and is dropped by the join keeps every later row of its worker
