@@ -19,5 +19,9 @@ extern bool agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok);
 /* generate_series of the arguments args raises for some of their values: a step of 0, a NaN or an infinity of numeric or timestamp bounds; only an integer series of a
  * constant step other than 0 cannot */
 extern bool agg_series_raises(List *args);
+/* true when DATE expression n stays within [lo, hi] (or is NULL, or infinite when allow_inf) under quals */
+extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals);
+/* true when TIMESTAMP/TIMESTAMPTZ/DATE expression n stays within [lo_us, hi_us] microseconds since 2000-01-01 (or is NULL, or infinite when allow_inf) under quals */
+extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals);
 
 #endif

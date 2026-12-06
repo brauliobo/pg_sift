@@ -133,9 +133,9 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
-/* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, the 3-arg timezone is a valid constant, and any trunc unit that can move below MIN_TIMESTAMP has a safe in-range constant */
+/* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, the 3-arg timezone is a valid constant, and any trunc unit that can move below MIN_TIMESTAMP has a safe in-range constant or bounded expression */
 static bool
-cal_unit_raises(const char *src, List *args, bool part)
+cal_unit_raises(const char *src, List *args, bool part, Node *quals)
 {
 	static const char *const base[] = {"microsecond", "microseconds", "millisecond", "milliseconds", "second", "seconds",
 		"minute", "minutes", "hour", "hours", "day", "days", "week", "weeks", "month", "months", "quarter", "quarters",
@@ -183,25 +183,7 @@ cal_unit_raises(const char *src, List *args, bool part)
 			return true;
 	}
 	if (!part && idx >= (strcmp(src, "timestamp_trunc") == 0 ? 14 : 6))
-	{
-		const Node *ts_arg = lsecond(args);
-
-		while (IsA(ts_arg, RelabelType))
-			ts_arg = (const Node *) ((const RelabelType *) ts_arg)->arg;
-		if (!IsA(ts_arg, Const))
-			return true;
-		{
-			const Const *c = (const Const *) ts_arg;
-			Timestamp	ts;
-
-			if (c->constisnull)
-				return false;
-			if (c->consttype != TIMESTAMPOID && c->consttype != TIMESTAMPTZOID)
-				return true;
-			ts = DatumGetTimestamp(c->constvalue);
-			return !TIMESTAMP_NOT_FINITE(ts) && ts < MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY;
-		}
-	}
+		return !agg_time_in_range(lsecond(args), MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY, END_TIMESTAMP - 1, true, quals);
 	return false;
 }
 
@@ -250,6 +232,40 @@ build_object_raises(List *args)
 	return false;
 }
 
+/* date + int4, date - int4, int4 + date, date::timestamp, date::timestamptz cannot raise when bounded in range by quals */
+static bool
+date_op_safe(const char *name, List *args, Node *quals)
+{
+	if ((strcmp(name, "date_timestamp") == 0 || strcmp(name, "date_timestamptz") == 0) && list_length(args) == 1)
+	{
+		const int32 margin = strcmp(name, "date_timestamptz") == 0 ? 1 : 0;
+
+		return agg_date_in_range(linitial(args), (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + margin,
+								 (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - margin, true, quals);
+	}
+	if ((strcmp(name, "date_pli") == 0 || strcmp(name, "date_mii") == 0 || strcmp(name, "integer_pl_date") == 0) && list_length(args) == 2)
+	{
+		const bool	int_first = strcmp(name, "integer_pl_date") == 0;
+		const Const *k = int_first ? linitial(args) : lsecond(args);
+		Node	   *d = int_first ? lsecond(args) : linitial(args);
+		int64		delta;
+		const int32 min_d = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
+					max_d = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
+		int64		lo,
+					hi;
+
+		if (!IsA(k, Const) || k->consttype != INT4OID)
+			return false;
+		if (k->constisnull)
+			return true;
+		delta = strcmp(name, "date_mii") == 0 ? -(int64) DatumGetInt32(k->constvalue) : (int64) DatumGetInt32(k->constvalue);
+		lo = Max((int64) min_d, (int64) min_d - delta);
+		hi = Min((int64) max_d, (int64) max_d - delta);
+		return lo <= hi && agg_date_in_range(d, (int32) lo, (int32) hi, true, quals);
+	}
+	return false;
+}
+
 static bool
 name_raises(const char *name, List *args, Node *quals, List *rtable)
 {
@@ -267,7 +283,16 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		"textregexreplace_noopt", "regexp_like", "regexp_count", "regexp_instr", "regexp_substr", "regexp_split_to_array",
 		"textregexsubstr", "range_union", "range_minus", "range_constructor2", "range_constructor3", "multirange_constructor2", "nextval",
 		"currval", "setval", "lastval", "set_config", "pg_notify", "pg_convert", "pg_convert_from", "pg_convert_to",
-		"pg_current_xact_id", "txid_current", "chr", "jsonb_object", "json_object"};
+		"pg_current_xact_id", "txid_current", "chr", "jsonb_object", "json_object",
+		"date_pli", "date_mii", "integer_pl_date", "date_mi", "date_pl_interval", "date_mi_interval", "interval_pl_date",
+		"date_timestamp", "date_timestamptz", "datetime_timestamp", "datetimetz_timestamptz", "timedate_pl", "timetzdate_pl",
+		"timestamp_pl_interval", "timestamp_mi_interval", "interval_pl_timestamp", "timestamp_mi", "timestamp_timestamptz",
+		"timestamp_zone", "timestamp_izone", "timestamp_at_local", "overlaps_timestamp",
+		"timestamptz_pl_interval", "timestamptz_mi_interval", "interval_pl_timestamptz", "timestamptz_pl_interval_at_zone",
+		"timestamptz_mi_interval_at_zone", "timestamptz_mi", "timestamptz_timestamp", "timestamptz_zone", "timestamptz_izone",
+		"timestamptz_at_local", "timetz_zone",
+		"interval_pl", "interval_mi", "interval_um", "interval_mul", "interval_div", "mul_d_interval",
+		"justify_days", "justify_hours", "interval_justify_days", "interval_justify_hours"};
 
 	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
 		return true;
@@ -275,15 +300,15 @@ name_raises(const char *name, List *args, Node *quals, List *rtable)
 		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
-			return !safe_int_divisor(name, args);
+			return !safe_int_divisor(name, args) && !date_op_safe(name, args, quals);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
 		((strcmp(name, "jsonb_build_object") == 0 || strcmp(name, "json_build_object") == 0) && build_object_raises(args)) ||
 		((strcmp(name, "timestamp_trunc") == 0 || strcmp(name, "timestamptz_trunc") == 0 || strcmp(name, "timestamptz_trunc_zone") == 0 ||
-		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false)) ||
+		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false, quals)) ||
 		((strcmp(name, "timestamp_part") == 0 || strcmp(name, "timestamptz_part") == 0 || strcmp(name, "interval_part") == 0 ||
-		  strcmp(name, "time_part") == 0 || strcmp(name, "timetz_part") == 0) && cal_unit_raises(name, args, true)) ||
+		  strcmp(name, "time_part") == 0 || strcmp(name, "timetz_part") == 0) && cal_unit_raises(name, args, true, quals)) ||
 		((strcmp(name, "text_substr") == 0 || strcmp(name, "bytea_substr") == 0) && !agg_int_const_in(llast(args), 0, PG_INT32_MAX, true));
 }
 

@@ -145,7 +145,7 @@ SELECT * FROM check_query('unkeyed inner join, raising equality', $q$
  SELECT d.kind, count(*) FROM facts f JOIN dims d ON d.score > f.id AND d.score = 100.0 / (f.id - 2) GROUP BY 1 $q$);
                 label                 | scan | same |        outcome         
 --------------------------------------+------+------+------------------------
- unkeyed inner join, raising equality | f    | t    | 22012 division by zero
+ unkeyed inner join, raising equality | t    | t    | 22012 division by zero
 (1 row)
 
 -- What may not raise: a match of a constant pattern that compiles, a SQL function PostgreSQL does not inline whose statements do not raise, a sum whose

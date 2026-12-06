@@ -535,13 +535,15 @@ typedef struct JoinClauseCtx
 {
 	PlannerInfo *root;
 	SiftAggJoinShape *sh;
+	List	   *seen;
 } JoinClauseCtx;
 
 static bool
 place_join_clause(RestrictInfo *ri, void *arg)
 {
-	const JoinClauseCtx *ctx = arg;
+	JoinClauseCtx *ctx = arg;
 
+	ctx->seen = lappend(ctx->seen, ri);
 	return sift_agg_exists_clause(ri) ? (sift_agg_exists_join(ctx->root, ctx->sh, ri) || sift_agg_exists_split(ctx->root, ctx->sh, ri)) : place_clause(ctx->root, ctx->sh, ri);
 }
 
@@ -550,11 +552,11 @@ place_join_clause(RestrictInfo *ri, void *arg)
 static bool
 join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
-	JoinClauseCtx ctx = {root, sh};
+	JoinClauseCtx ctx = {root, sh, NIL};
 
 	if (!sift_agg_join_for_clauses(root, base, place_join_clause, &ctx))
 		return false;
-	if (!sift_agg_join_make_periods(root, sh, place_other))
+	if (!sift_agg_join_make_periods(root, sh, place_other, ctx.seen))
 		return false;
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{

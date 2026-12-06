@@ -707,14 +707,14 @@ sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 	return *hits + *built > 0;
 }
 
-/* the inner and semi dimensions whose keys filter the fact rows: those ahead of the first RIGHT or FULL one, which marks its rows by the fact rows the others keep, when no qual of the fact table may raise */
+/* the inner and semi dimensions whose keys filter the fact rows: those ahead of the first RIGHT or FULL one, which marks its rows by the fact rows the others keep, when no qual or key probe of the fact table may raise */
 static bool
 filters_fact(const SiftAggStarRun *r, int d)
 {
 	for (int e = 0; e <= d; e++)
 		if (sift_star_preserves_dim(r->x->dim[e].mode))
 			return false;
-	return r->found[d] == NULL && !r->x->quals_first && sift_star_emptied_by_dim(r->x->dim[d].mode);
+	return r->found[d] == NULL && !r->x->quals_first && !r->x->key_raises && sift_star_emptied_by_dim(r->x->dim[d].mode);
 }
 
 static int

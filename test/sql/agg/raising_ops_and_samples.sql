@@ -244,6 +244,21 @@ SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
  ('dropped LATERAL const BC tstz', $q$SELECT count(*) FROM %s f LEFT JOIN LATERAL (SELECT id FROM dims_e d WHERE d.id = f.dim_id AND date_trunc('minute', '4714-11-24 00:00:00+00 BC'::timestamptz, 'America/Los_Angeles') IS NOT NULL LIMIT 1) s ON true$q$)) v(name, q),
  check_plan(t || ': ' || v.name, format(v.q, t)) c;
 
+-- Wave H4: temporal overflow arithmetic/casts (date_pli, ts + interval, date::timestamp) across all 4 flavors
+CREATE TABLE dims_tovf (id int, d date, ts timestamp);
+INSERT INTO dims_tovf VALUES (1, '5874897-12-31', '294276-12-31 00:00:00');
+VACUUM (FREEZE, ANALYZE) dims_tovf;
+SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, unnest(ARRAY[
+ 'b.d + 30',
+ 'b.ts + interval ''7 days''',
+ 'b.d::timestamp'
+]) e, (VALUES
+ ('dropped LATERAL', 'SELECT count(*) FROM %1$s f LEFT JOIN LATERAL (SELECT id FROM dims_tovf b WHERE b.id = f.dim_id AND (%2$s) IS NOT NULL LIMIT 1) s ON true'),
+ ('empty-fact LEFT JOIN', 'SELECT count(*) FROM %1$s f LEFT JOIN dims_tovf b ON b.id = f.dim_id AND (%2$s) IS NOT NULL WHERE f.id + f.v < 0'),
+ ('CTE LEFT JOIN', 'WITH c AS MATERIALIZED (SELECT id, (%2$s) AS x FROM dims_tovf b) SELECT count(*) FROM %1$s f LEFT JOIN c ON c.id = f.dim_id WHERE f.id + f.v < 0'),
+ ('Top-N CASE SubPlan', 'SELECT f.id, CASE WHEN f.id = 20000 THEN f.dim_id NOT IN (SELECT CASE WHEN (%2$s) IS NOT NULL THEN 1 ELSE 2 END FROM dims_tovf b) END FROM %1$s f ORDER BY f.id LIMIT 3')) v(name, q),
+ check_plan(t || ': ' || v.name || ' ' || e, format(v.q, t, e)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runops CASCADE;
 RESET ALL;

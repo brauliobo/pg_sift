@@ -356,12 +356,29 @@ has_on(const SiftAggJoinDim *d)
 	return d->on != NIL || (d->bound[0] != NULL && !d->bound[0]->is_pushed_down) || (d->bound[1] != NULL && !d->bound[1]->is_pushed_down);
 }
 
+/* keep any unpaired bound or unperiodized range in its original joininfo order relative to other ON/residual clauses */
+static List *
+order_by_seen(List *list, const List *seen)
+{
+	List	   *ordered = NIL;
+
+	if (list_length(list) < 2)
+		return list;
+	foreach_node(RestrictInfo, ri, seen)
+		if (list_member_ptr(list, ri))
+			ordered = lappend(ordered, ri);
+	list_free(list);
+	return ordered;
+}
+
 /*
  * the periods of the dimensions. A range with conditions of its own in the ON clause is a join again, and those conditions are placed again: an equality a period kept from being a key is one
  */
 bool
-sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri))
+sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri), const List *seen)
 {
+	bool		reordered = false;
+
 	for (int i = 0; i < sh->nd; i++)
 	{
 		SiftAggJoinDim *d = &sh->dim[i];
@@ -380,6 +397,13 @@ sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place
 				return false;
 		if ((range != NULL && !place(sh, range)) || (lo != NULL && !place(sh, lo)) || (hi != NULL && !place(sh, hi)))
 			return false;
+		reordered |= range != NULL || lo != NULL || hi != NULL;
+	}
+	if (reordered && seen != NIL)
+	{
+		sh->resid = order_by_seen(sh->resid, seen);
+		for (int i = 0; i < sh->nd; i++)
+			sh->dim[i].on = order_by_seen(sh->dim[i].on, seen);
 	}
 	return true;
 }

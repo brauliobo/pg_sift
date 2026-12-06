@@ -135,5 +135,34 @@ FROM wants w,
      LATERAL pg_temp.tw_check('tw_unan', w.q, NULL, w.want_sig) c
 ORDER BY w.tag;
 
-DROP TABLE tw_unan, tw_f2t, tw_f2c, tw_f1t, tw_f1c;
+-- 4. Frozen multi-set generic-key spill where set[1] has ht.count == 0 when set[0] freezes
+CREATE TABLE tw_mset (id int NOT NULL, k1 numeric, k2 numeric, vn numeric) WITH (autovacuum_enabled = false);
+INSERT INTO tw_mset
+SELECT g,
+       (rpad('1', 2000, '9') || '.' || lpad(g::text, 6, '0'))::numeric,
+       CASE WHEN g > 1500 THEN (rpad('2', 2000, '8') || '.' || lpad(g::text, 6, '0'))::numeric END,
+       g * 1.5
+FROM generate_series(1, 2000) g;
+CREATE INDEX tw_mset_ix ON tw_mset USING sift_col (id, k1, k2, vn);
+VACUUM (FREEZE, ANALYZE) tw_mset;
+SET work_mem = '64kB';
+CREATE FUNCTION pg_temp.mset_sig(q text, agg_on bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', agg_on::text, true);
+	IF agg_on THEN SET LOCAL enable_seqscan = off; ELSE SET LOCAL enable_seqscan = on; END IF;
+	EXECUTE format('SELECT count(*) || '':'' || coalesce(sum(cnt), 0) || '':'' || coalesce(sum(sv), 0) FROM (%s) r(k1, k2, cnt, sv)', q) INTO r;
+	RETURN r;
+END $$;
+
+SELECT tag,
+       pg_temp.mset_sig(q, true) = pg_temp.mset_sig(q, false) AS same,
+       pg_temp.mset_sig(q, true) AS sig
+FROM (VALUES
+	('mset_disjoint_sets', 'SELECT k1, k2, count(*), sum(vn) FROM tw_mset GROUP BY GROUPING SETS ((k1), (k2), ())'),
+	('mset_folded_rollup', 'SELECT k1, k2, count(*), avg(vn) FROM tw_mset GROUP BY GROUPING SETS ((k1, k2), (k2), ())')
+) t(tag, q) ORDER BY tag;
+RESET work_mem;
+
+DROP TABLE tw_mset, tw_unan, tw_f2t, tw_f2c, tw_f1t, tw_f1c;
 RESET ALL;

@@ -6,18 +6,23 @@
  */
 #include "postgres.h"
 
+#include "access/nbtree.h"
 #include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
+#include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
+#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/timestamp.h"
+#include "utils/typcache.h"
 
 #include "agg/int_bounds.h"
 
@@ -313,4 +318,166 @@ agg_series_raises(List *args)
 	Node	   *step = list_length(args) == 3 ? lthird(args) : NULL;
 
 	return (t != INT4OID && t != INT8OID) || (step != NULL && !agg_int_const_in(step, 1, PG_INT64_MAX, false) && !agg_int_const_in(step, PG_INT64_MIN, -1, false));
+}
+
+static bool
+time_cmp_bound(const Node *c, const Var *v, Oid typid, int *strategy, Const **k)
+{
+	const OpExpr *o = (const OpExpr *) c;
+	bool		right;
+	Node	   *other;
+	Oid			opf;
+
+	if (!IsA(c, OpExpr) || list_length(o->args) != 2 || o->opno >= FirstNormalObjectId)
+		return false;
+	right = equal(lsecond(o->args), v);
+	if (!right && !equal(linitial(o->args), v))
+		return false;
+	other = right ? linitial(o->args) : lsecond(o->args);
+	if (!IsA(other, Const) || ((const Const *) other)->constisnull || ((const Const *) other)->consttype != typid)
+		return false;
+	opf = lookup_type_cache(typid, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+	*strategy = OidIsValid(opf) ? get_op_opfamily_strategy(o->opno, opf) : 0;
+	if (right && *strategy != 0)
+		*strategy = BTCommuteStrategyNumber(*strategy);
+	*k = (Const *) other;
+	return *strategy >= BTLessStrategyNumber && *strategy <= BTGreaterStrategyNumber;
+}
+
+bool
+agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals)
+{
+	int32		dlo = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
+				dhi = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
+	bool		no_lo_inf = false,
+				no_hi_inf = false;
+
+	while (n != NULL && IsA(n, RelabelType))
+		n = (Node *) ((RelabelType *) n)->arg;
+	if (n == NULL)
+		return false;
+	if (IsA(n, Const))
+	{
+		const Const *c = (const Const *) n;
+		DateADT		d;
+
+		if (c->constisnull)
+			return true;
+		if (c->consttype != DATEOID)
+			return false;
+		d = DatumGetDateADT(c->constvalue);
+		return DATE_NOT_FINITE(d) ? allow_inf : d >= lo && d <= hi;
+	}
+	if (!IsA(n, Var) || exprType(n) != DATEOID || quals == NULL)
+		return false;
+	foreach_ptr(Node, c, IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
+	{
+		int			strat;
+		Const	   *k;
+		DateADT		d;
+
+		if (!time_cmp_bound(c, (const Var *) n, DATEOID, &strat, &k))
+			continue;
+		d = DatumGetDateADT(k->constvalue);
+		if (DATE_NOT_FINITE(d))
+		{
+			if ((strat == BTGreaterStrategyNumber && DATE_IS_NOBEGIN(d)) || (strat == BTGreaterEqualStrategyNumber && !DATE_IS_NOBEGIN(d)))
+				no_lo_inf = true;
+			if ((strat == BTLessStrategyNumber && DATE_IS_NOEND(d)) || (strat == BTLessEqualStrategyNumber && !DATE_IS_NOEND(d)))
+				no_hi_inf = true;
+			continue;
+		}
+		if (strat == BTEqualStrategyNumber || strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
+		{
+			no_lo_inf = true;
+			if (strat != BTGreaterStrategyNumber || d < PG_INT32_MAX)
+				dlo = Max(dlo, d + (strat == BTGreaterStrategyNumber));
+		}
+		if (strat == BTEqualStrategyNumber || strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
+		{
+			no_hi_inf = true;
+			if (strat != BTLessStrategyNumber || d > PG_INT32_MIN)
+				dhi = Min(dhi, d - (strat == BTLessStrategyNumber));
+		}
+	}
+	return (allow_inf || (no_lo_inf && no_hi_inf)) && dlo <= dhi && dlo >= lo && dhi <= hi;
+}
+
+bool
+agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals)
+{
+	Oid			t;
+	int64		vlo = MIN_TIMESTAMP,
+				vhi = END_TIMESTAMP - 1;
+	bool		no_lo_inf = false,
+				no_hi_inf = false;
+
+	while (n != NULL && IsA(n, RelabelType))
+		n = (Node *) ((RelabelType *) n)->arg;
+	if (n == NULL)
+		return false;
+	t = exprType(n);
+	if (t == DATEOID)
+	{
+		const int32 min_d = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
+					max_d = TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
+		const int64 dlo = lo_us / USECS_PER_DAY + (lo_us % USECS_PER_DAY > 0),
+					dhi = hi_us / USECS_PER_DAY - (hi_us % USECS_PER_DAY < 0);
+
+		return dlo <= dhi && agg_date_in_range(n, (int32) Max(dlo, min_d), (int32) Min(dhi, max_d), allow_inf, quals);
+	}
+	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 &&
+		(((FuncExpr *) n)->funcid == F_TIMESTAMP_DATE || ((FuncExpr *) n)->funcid == F_TIMESTAMPTZ_DATE))
+	{
+		const int64 margin = ((FuncExpr *) n)->funcid == F_TIMESTAMPTZ_DATE ? USECS_PER_DAY : 0;
+		const int64 nlo = Max(lo_us, MIN_TIMESTAMP) + margin,
+					nhi = Min(hi_us, END_TIMESTAMP - 1) - margin;
+
+		return nlo <= nhi && agg_time_in_range(linitial(((FuncExpr *) n)->args), nlo, nhi, allow_inf, quals);
+	}
+	if (IsA(n, Const))
+	{
+		const Const *c = (const Const *) n;
+		Timestamp	ts;
+
+		if (c->constisnull)
+			return true;
+		if (c->consttype != TIMESTAMPOID && c->consttype != TIMESTAMPTZOID)
+			return false;
+		ts = DatumGetTimestamp(c->constvalue);
+		return TIMESTAMP_NOT_FINITE(ts) ? allow_inf : ts >= lo_us && ts <= hi_us;
+	}
+	if (!IsA(n, Var) || (t != TIMESTAMPOID && t != TIMESTAMPTZOID) || quals == NULL)
+		return false;
+	foreach_ptr(Node, c, IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
+	{
+		int			strat;
+		Const	   *k;
+		Timestamp	ts;
+
+		if (!time_cmp_bound(c, (const Var *) n, t, &strat, &k))
+			continue;
+		ts = DatumGetTimestamp(k->constvalue);
+		if (TIMESTAMP_NOT_FINITE(ts))
+		{
+			if ((strat == BTGreaterStrategyNumber && TIMESTAMP_IS_NOBEGIN(ts)) || (strat == BTGreaterEqualStrategyNumber && !TIMESTAMP_IS_NOBEGIN(ts)))
+				no_lo_inf = true;
+			if ((strat == BTLessStrategyNumber && TIMESTAMP_IS_NOEND(ts)) || (strat == BTLessEqualStrategyNumber && !TIMESTAMP_IS_NOEND(ts)))
+				no_hi_inf = true;
+			continue;
+		}
+		if (strat == BTEqualStrategyNumber || strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
+		{
+			no_lo_inf = true;
+			if (strat != BTGreaterStrategyNumber || ts < PG_INT64_MAX)
+				vlo = Max(vlo, ts + (strat == BTGreaterStrategyNumber));
+		}
+		if (strat == BTEqualStrategyNumber || strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
+		{
+			no_hi_inf = true;
+			if (strat != BTLessStrategyNumber || ts > PG_INT64_MIN)
+				vhi = Min(vhi, ts - (strat == BTLessStrategyNumber));
+		}
+	}
+	return (allow_inf || (no_lo_inf && no_hi_inf)) && vlo <= vhi && vlo >= lo_us && vhi <= hi_us;
 }

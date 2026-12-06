@@ -156,23 +156,31 @@ SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'Sift Aggregate') AS agg_plan FRO
 (11 rows)
 
 -- 3. bound_of() dimension expressions + safety guards
-SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'daterange\(|tsrange\(', true) AS range_plan FROM (VALUES
+SELECT label, (h4_parity(q)).*, h4_has_plan(q, 'daterange\(|tsrange\(|int4range\(', true) AS range_plan FROM (VALUES
 	('date_plus', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.d BETWEEN d.d AND d.d + 30 WHERE d.id <= 4 GROUP BY 1'),
 	('date_plus_left_commuted', 'SELECT d.id, count(d.val) AS cd, count(*) AS ct FROM h4_f f LEFT JOIN h4_d d ON d.d + 30 >= f.d AND d.d <= f.d AND d.id <= 4 GROUP BY 1'),
 	('ts_plus_interval', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.ts BETWEEN d.ts AND d.ts + interval ''7 days'' WHERE d.id <= 4 GROUP BY 1'),
+	('date_bounded_plus', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.d BETWEEN d.d AND d.d + 30 WHERE d.d BETWEEN ''2024-01-01'' AND ''2024-06-01'' GROUP BY 1'),
+	('date_coalesce', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.d BETWEEN COALESCE(d.d, ''2024-01-01''::date) AND LEAST(COALESCE(d.d, ''2024-01-01''::date), ''2024-03-01''::date) WHERE d.id <= 4 GROUP BY 1'),
+	('ts_coalesce', 'SELECT d.id, count(*), sum(f.g) FROM h4_f f JOIN h4_d d ON f.ts BETWEEN COALESCE(d.ts, ''2024-01-01''::timestamp) AND GREATEST(d.ts, ''2024-01-15''::timestamp) WHERE d.id <= 4 GROUP BY 1'),
+	('int_bounded_plus', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.id BETWEEN d.id AND d.id + 30 WHERE d.id BETWEEN 1 AND 4 GROUP BY 1'),
 	('expr_raising_guard', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.id BETWEEN 1 AND 100 / d.z WHERE d.z > 0 GROUP BY 1'),
 	('expr_volatile_guard', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.id BETWEEN d.id AND d.id + (random() * 0)::int GROUP BY 1'),
 	('expr_multirel_guard', 'SELECT d.id, count(*) FROM h4_f f JOIN h4_d d ON f.d >= d.d AND f.d <= d.d + f.g AND d.id <= 4 GROUP BY 1')
 ) t(label, q) ORDER BY label;
           label          | rows_on | diff | range_plan 
 -------------------------+---------+------+------------
- date_plus               |       4 |    0 | t
- date_plus_left_commuted |       5 |    0 | t
+ date_bounded_plus       |       3 |    0 | t
+ date_coalesce           |       3 |    0 | t
+ date_plus               |       4 |    0 | f
+ date_plus_left_commuted |       5 |    0 | f
  expr_multirel_guard     |       4 |    0 | f
  expr_raising_guard      |       4 |    0 | f
  expr_volatile_guard     |       4 |    0 | f
- ts_plus_interval        |       4 |    0 | t
-(6 rows)
+ int_bounded_plus        |       4 |    0 | t
+ ts_coalesce             |       4 |    0 | t
+ ts_plus_interval        |       4 |    0 | f
+(10 rows)
 
 -- 4. SIP on text, varchar, uuid, deterministic ICU vs non-deterministic ICU (20k rows)
 CREATE TABLE h4_sip_f (
@@ -284,9 +292,58 @@ RESET parallel_setup_cost;
 RESET parallel_tuple_cost;
 RESET min_parallel_table_scan_size;
 RESET min_parallel_index_scan_size;
+-- 5. Wave H4 bound_dim() 22008 overflow parity + positive raise + non-finite sift_table GROUP BY
+CREATE TABLE h4_dim_ovf (id int PRIMARY KEY, d date, ts timestamp) WITH (autovacuum_enabled = false);
+INSERT INTO h4_dim_ovf VALUES (1, '2024-01-10', '2024-01-10 00:00:00'), (2, '5874897-12-31', '294276-12-31 00:00:00');
+VACUUM (FREEZE, ANALYZE) h4_dim_ovf;
+CREATE FUNCTION h4_outcome(q text, agg_on bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r text;
+BEGIN
+	PERFORM set_config('sift.agg_force', 'on', true);
+	PERFORM set_config('sift.enable_agg', agg_on::text, true);
+	EXECUTE format('SELECT coalesce(string_agg(x::text, '','' ORDER BY x::text), ''<empty>'') FROM (%s) x', q) INTO r;
+	RETURN 'OK:' || r;
+EXCEPTION WHEN OTHERS THEN
+	RETURN 'ERR:' || SQLSTATE;
+END $$;
+SELECT tbl || ':' || label AS case_name,
+       h4_outcome(format(q, tbl), true) = h4_outcome(format(q, tbl), false) AS same,
+       h4_outcome(format(q, tbl), true) AS outcome
+FROM unnest(ARRAY['h4_f', 'h4_ft']) tbl, (VALUES
+	('ovf_left_date_pli', 'SELECT d.id, count(*) FROM %s f LEFT JOIN h4_dim_ovf d ON f.d >= d.d AND f.d <= d.d + 30 WHERE f.d < date ''2025-01-01'' GROUP BY 1'),
+	('ovf_empty_date_pli', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.d >= d.d AND f.d <= d.d + 30 WHERE f.g = -999 GROUP BY 1'),
+	('ovf_empty_ts_pl_iv', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.ts >= d.ts AND f.ts <= d.ts + interval ''7 days'' WHERE f.g = -999 GROUP BY 1'),
+	('ovf_empty_date_ts', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.ts >= d.ts AND f.ts <= d.d::timestamp WHERE f.g = -999 GROUP BY 1'),
+	('ovf_hit_raises_22008', 'SELECT d.id, count(*) FROM %s f LEFT JOIN h4_dim_ovf d ON f.d >= d.d AND f.d <= d.d + 30 GROUP BY 1')
+) v(label, q) ORDER BY 1;
+         case_name          | same |       outcome       
+----------------------------+------+---------------------
+ h4_f:ovf_empty_date_pli    | t    | OK:<empty>
+ h4_f:ovf_empty_date_ts     | t    | OK:<empty>
+ h4_f:ovf_empty_ts_pl_iv    | t    | OK:<empty>
+ h4_f:ovf_hit_raises_22008  | t    | ERR:22008
+ h4_f:ovf_left_date_pli     | t    | OK:(,1117),(1,1376)
+ h4_ft:ovf_empty_date_pli   | t    | OK:<empty>
+ h4_ft:ovf_empty_date_ts    | t    | OK:<empty>
+ h4_ft:ovf_empty_ts_pl_iv   | t    | OK:<empty>
+ h4_ft:ovf_hit_raises_22008 | t    | ERR:22008
+ h4_ft:ovf_left_date_pli    | t    | OK:(,1117),(1,1376)
+(10 rows)
+
+-- Non-finite floats in sift_table after VACUUM FREEZE (covers F1 exceptions + F2)
+SELECT label, (h4_parity(q)).* FROM (VALUES
+	('tbl_groupby_f4_nan', 'SELECT f4, count(*) FROM h4_ft GROUP BY 1'),
+	('tbl_groupby_f8_nan', 'SELECT f8, count(*) FROM h4_ft GROUP BY 1')
+) t(label, q) ORDER BY label;
+       label        | rows_on | diff 
+--------------------+---------+------
+ tbl_groupby_f4_nan |       8 |    0
+ tbl_groupby_f8_nan |      11 |    0
+(2 rows)
+
 RESET enable_indexscan;
 RESET enable_bitmapscan;
 RESET enable_seqscan;
-DROP FUNCTION h4_parity(text), h4_has_plan(text, text, bool);
-DROP TABLE h4_sip_f, h4_sip_ft, h4_sip_d, h4_u_nnd, h4_u_nulls, h4_f, h4_ft, h4_d;
+DROP FUNCTION h4_parity(text), h4_has_plan(text, text, bool), h4_outcome(text, bool);
+DROP TABLE h4_sip_f, h4_sip_ft, h4_sip_d, h4_u_nnd, h4_u_nulls, h4_f, h4_ft, h4_d, h4_dim_ovf;
 DROP COLLATION h4_nd_icu;

@@ -16,6 +16,7 @@
 #include "nodes/nodeFuncs.h"
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
+#include "utils/float.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -469,9 +470,9 @@ datum_of(SiftF1Src *s, int i, const SiftSrcVec *v, uint32 r)
 		case DATEOID:
 			return Int32GetDatum((int32) sift_src_int(v->data, l->vtype, r));
 		case FLOAT4OID:
-			return Float4GetDatum((float4) ((const double *) v->data)[r]);
+			return Float4GetDatum(s->in.is_table && v->ovf != NULL && sift_src_bit(v->ovf, r) ? get_float4_nan() : (float4) ((const double *) v->data)[r]);
 		case FLOAT8OID:
-			return Float8GetDatum(((const double *) v->data)[r]);
+			return Float8GetDatum(s->in.is_table && v->ovf != NULL && sift_src_bit(v->ovf, r) ? get_float8_nan() : ((const double *) v->data)[r]);
 		default:
 			return get_typtype(typid) == TYPTYPE_ENUM ? ObjectIdGetDatum((Oid) sift_src_int(v->data, l->vtype, r)) : Int64GetDatum(sift_src_int(v->data, l->vtype, r));
 	}
@@ -486,8 +487,9 @@ put_col(SiftF1Src *s, int i, uint32 r, int n)
 	const bool	ovf = v->ovf != NULL && sift_src_bit(v->ovf, r);
 	const bool	keyed = ovf && s->jkind[i] != 0;
 	const bool	exc = keyed && s->jkind[i] == SIFT_F1_JSON_VALUE;
-	const bool	nan = ovf && !keyed && !datum;
-	const bool	valid = (v->isnull == NULL || !v->isnull[r]) && !keyed && !nan;
+	const bool	float_nan = ovf && s->in.is_table && (l->typid == FLOAT4OID || l->typid == FLOAT8OID);
+	const bool	nan = ovf && !keyed && !datum && !float_nan;
+	const bool	valid = (v->isnull == NULL || !v->isnull[r] || float_nan) && !keyed && !nan;
 
 	if (nan && !sift_src_nan_leaf(l))
 		unreadable(s, l);
@@ -512,7 +514,7 @@ put_col(SiftF1Src *s, int i, uint32 r, int n)
 			((int64 *) s->data[i])[n] = valid ? sift_src_int(v->data, l->vtype, r) : 0;
 			break;
 		case SVEC_F64:
-			((double *) s->data[i])[n] = valid ? ((const double *) v->data)[r] : 0;
+			((double *) s->data[i])[n] = float_nan ? get_float8_nan() : valid ? ((const double *) v->data)[r] : 0;
 			break;
 		case SVEC_STRVIEW:
 			put_strview(s, &((SiftStrView *) s->data[i])[n], v, r, valid);

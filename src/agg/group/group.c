@@ -492,8 +492,12 @@ wide_row_bytes(const AggSet *set, SiftVec *const *keyvec, uint16 r)
 static void
 grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, SiftVec *const *raw_keyvec, SiftVec *const *argvec)
 {
-	const uint64 *hash = group_grouped_slots(g, set, n, keyvec);
+	const uint64 *hash = NULL;
 
+	if (set->frozen && set->ht.count == 0)
+		memset(g->slots, 0, n * sizeof(*g->slots));
+	else
+		hash = group_grouped_slots(g, set, n, keyvec);
 	if (set->frozen)
 		n = group_rows_split(g, set, raw_keyvec, argvec, hash, n);
 	else if (locked(set))

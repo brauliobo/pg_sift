@@ -210,7 +210,8 @@ sift_agg_spec_ext(AggPlan *p)
 		x->empty_reads = (x->quals_first || x->elem.fn != SAGG_E_UNNEST || x->elem_array != NIL) ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE;
 	else
 		x->empty_reads = x->quals_first && x->nmain > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
-	x->probe_empty = ext_key_probes_raise(x) && x->ndims > 0 ?
+	x->key_raises = ext_key_probes_raise(x);
+	x->probe_empty = x->key_raises && x->ndims > 0 ?
 		sift_agg_join_probe_empty_reads(p->root, p->out, p->rel->relid, p->elem_rel != NULL ? p->elem_rel->relids : NULL, true) : SAGG_EMPTY_NONE;
 	x->first_quals = x->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;
 	return x;

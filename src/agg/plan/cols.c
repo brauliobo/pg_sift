@@ -687,6 +687,12 @@ sift_agg_piped_keeps_fact(const AggPlan *p)
 	return true;
 }
 
+static bool
+expr_may_raise(const AggPlan *p, const Expr *e)
+{
+	return p->root != NULL ? agg_planned_expr_may_raise(p->root, (Node *) e) : agg_node_may_raise((Node *) e);
+}
+
 /*
  * the derivations the scan computes before the pipe of a join are those of PostgreSQL's evaluator (agg/expr/pg.h) over columns of the fact table and of the element of its unnest: the pipe has a vector
  * for each, which the rows of a RIGHT or FULL join's dimension that no fact row matched have NULL, as an expression that is NULL on NULL inputs has them. Any other is one of the joined rows
@@ -700,7 +706,7 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 
 	if (x == NULL)
 		return true;
-	if (sift_agg_ext_piped(x) && !sift_agg_piped_keeps_fact(p) && agg_node_may_raise((Node *) e))
+	if (sift_agg_ext_piped(x) && !sift_agg_piped_keeps_fact(p) && expr_may_raise(p, e))
 		return false;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
@@ -730,7 +736,7 @@ sift_agg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 
 	if (p->pg_derive || !join_derive_ok(p, e) || !sift_agg_derive_of(&rs, e, key, &d, &restype) || !pipe_carries(p, &d) || (at = add_derive(p, &d)) == 0)
 		return false;
-	p->derive_raises |= agg_node_may_raise((Node *) e);
+	p->derive_raises |= expr_may_raise(p, e);
 	*col = (SiftAggCol) {.attno = d.src.attno,.typid = restype,.scale = d.kind == SVD_NUM_EXPR ? (int) d.aux : 0,.derive = at};
 	return true;
 }
@@ -838,7 +844,7 @@ sift_agg_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 	datum = !key && !sift_agg_type_native(restype) && sift_dkey_datum_type(restype);
 	if (!(sift_agg_type_native(restype) || datum || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))) || (at = add_derive(p, &d)) == 0)
 		return false;
-	p->derive_raises |= agg_node_may_raise((Node *) e);
+	p->derive_raises |= expr_may_raise(p, e);
 	*col = (SiftAggCol) {.attno = d.src.attno,.typid = restype,.scale = datum ? SIFT_AGG_SCALE_DATUM : 0,.derive = at,.collid = exprCollation((Node *) e)};
 	return true;
 }
