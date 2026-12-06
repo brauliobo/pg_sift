@@ -32,7 +32,7 @@ EXCEPTION WHEN OTHERS THEN
 	RETURN SQLSTATE || ': ' || SQLERRM;
 END $$;
 
--- 1. Invalid values for scope, key_order, connect, sketches, skip_index must reject cleanly without bricking f2_opt
+-- 1. Invalid values for scope, key_order, connect, sketches, skip_index, compression must reject cleanly without bricking f2_opt
 SELECT
 	left(try_set_opt('f2_opt', 'scope', 'bad syntax'), 5) AS bad_scope,
 	left(try_set_opt('f2_opt', 'scope', 'k: missing_col -> r(m, k)'), 5) AS scope_missing_col,
@@ -46,7 +46,10 @@ SELECT
 	left(try_set_opt('f2_opt', 'sketches', 'kll(num)'), 5) AS wide_num_sketches,
 	left(try_set_opt('f2_opt', 'sketches', 'kll(missing_col)'), 5) AS missing_col_sketches,
 	left(try_set_opt('f2_opt', 'skip_index', 'a: bogus'), 5) AS bad_skip_kind,
-	left(try_set_opt('f2_opt', 'skip_index', 'no_colon'), 5) AS bad_skip_syntax;
+	left(try_set_opt('f2_opt', 'skip_index', 'no_colon'), 5) AS bad_skip_syntax,
+	left(try_set_opt('f2_opt', 'skip_index', ': bloom'), 5) AS empty_skip_col,
+	left(try_set_opt('f2_opt', 'skip_index', 'a: bloom,'), 5) AS trailing_comma_skip,
+	left(try_set_opt('f2_opt', 'compression', 'lz4; zstd'), 5) AS dup_comp_defaults;
 
 -- Table remains completely usable after all rejected option attempts
 INSERT INTO f2_opt (id, a, b, c, d, e, f, g, h, t, num) VALUES (2, 11, 21, 31, 41, 51, 61, 71, 81, 'yo', 56.78);

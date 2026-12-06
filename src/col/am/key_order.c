@@ -105,8 +105,11 @@ sift_skip_index_syntax(const char *value)
 
 	while (*p != '\0')
 	{
-		pfree(sift_ident_take(&p, ":,"));
-		if (*p++ != ':')
+		char	   *name = sift_ident_take(&p, ":,");
+		bool		empty = name[0] == '\0';
+
+		pfree(name);
+		if (empty || *p++ != ':')
 			return "an item is 'column: bloom' or 'column: trigram'";
 		while (isspace((unsigned char) *p))
 			p++;
@@ -119,7 +122,10 @@ sift_skip_index_syntax(const char *value)
 		while (isspace((unsigned char) *p))
 			p++;
 		if (*p == ',')
-			p++;
+		{
+			if (*++p == '\0')
+				return "an item is 'column: bloom' or 'column: trigram'";
+		}
 		else if (*p != '\0')
 			return "the items are separated by commas";
 	}

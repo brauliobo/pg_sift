@@ -139,15 +139,7 @@ entry_eq(char *ent)
 const char *
 sift_cc_policy_validate_list(const char *spec)
 {
-	char	   *copy = pstrdup(spec),
-			   *pos = copy;
-	const char *err = NULL;
-	SiftCcPolicy policy;
-
-	for (char *item = next_entry(&pos), *eq; item && !err; item = next_entry(&pos))
-		err = sift_cc_policy_parse((eq = entry_eq(item)) != NULL ? eq + 1 : item, &policy);
-	pfree(copy);
-	return err;
+	return sift_cc_policy_for_columns(spec, NULL, 0, NULL, NULL);
 }
 
 typedef struct ColPolEntry
