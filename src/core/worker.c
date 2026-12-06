@@ -17,6 +17,7 @@
 
 #include "core/shm/dsmreg.h"
 #include "core/errctx.h"
+#include "core/maint/pace.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/sift.h"
@@ -402,7 +403,11 @@ sift_worker_main(Datum main_arg)
 	BackgroundWorkerUnblockSignals();
 	BackgroundWorkerInitializeConnectionByOid(extra.db, InvalidOid, 0);
 	if (sift_worker_paced())
+	{
 		sift_maint_ring_open();
+		sift_f2_pace_reset();
+		sift_f2_pace_begin();
+	}
 	pgstat_report_activity(STATE_RUNNING, psprintf("%s of %s", MyBgworkerEntry->bgw_type, sift_worker_target()));
 	SIFT_INVARIANT(mains[extra.kind] != NULL, "sift: no main for the worker kind %d", (int) extra.kind);
 	mains[extra.kind](main_arg);
@@ -435,6 +440,8 @@ sift_worker_queue_enter(void)
 {
 	queue_tier = SIFT_TIER_P0;
 	sift_maint_ring_open();
+	sift_f2_pace_reset();
+	sift_f2_pace_begin();
 }
 
 void
@@ -454,7 +461,7 @@ sift_worker_paced(void)
 {
 	SiftJob		job = sift_worker_job();
 
-	return sift_worker_in_queue() || (job != SIFT_JOB_NONE && job != SIFT_JOB_ROLLUP);
+	return sift_worker_in_queue() || job != SIFT_JOB_NONE;
 }
 
 int

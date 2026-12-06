@@ -7,6 +7,7 @@
 #include "access/relation.h"
 #include "access/xact.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_database.h"
 #include "funcapi.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
@@ -46,9 +47,9 @@ file_current(const QuarEntry *e)
  * itself and not committed: the catalog it reads is not the one every other backend reads, so it reaps nothing (a ROLLBACK would leave the damaged index out of the registry)
  */
 static int
-reap_gone(QuarShm *q, QuarEntry *copy, int n)
+reap_gone(QuarShm *q, QuarEntry *copy, int n, int nforeign, const QuarEntry *foreign, bool *reaped)
 {
-	QuarEntry  *gone = palloc(sizeof(QuarEntry) * Max(n, 1));
+	QuarEntry  *gone = palloc(sizeof(QuarEntry) * Max(n + nforeign, 1));
 	int			live = 0,
 				ngone = 0;
 
@@ -57,10 +58,44 @@ reap_gone(QuarShm *q, QuarEntry *copy, int n)
 			copy[live++] = copy[i];
 		else
 			gone[ngone++] = copy[i];
+	for (int i = 0; i < nforeign; i++)
+		if (!SearchSysCacheExists1(DATABASEOID, ObjectIdGetDatum(foreign[i].file.db)))
+			gone[ngone++] = foreign[i];
 	if (ngone > 0 && !TransactionIdIsValid(GetTopTransactionIdIfAny()))
+	{
 		sift_quar_reap(q, gone, ngone);
+		if (reaped != NULL)
+			*reaped = true;
+	}
 	pfree(gone);
 	return live;
+}
+
+static int
+collect_rows(QuarShm *q, QuarEntry *copy, QuarEntry *foreign, int *nforeign)
+{
+	int n = 0;
+
+	*nforeign = 0;
+	if (q != NULL)
+	{
+		LWLockAcquire(&q->lock, LW_SHARED);
+		for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
+		{
+			if (!q->entry[i].used)
+				continue;
+			if (q->entry[i].file.db == MyDatabaseId)
+				copy[n++] = q->entry[i];
+			else if (foreign != NULL)
+				foreign[(*nforeign)++] = q->entry[i];
+		}
+		LWLockRelease(&q->lock);
+	}
+	else
+		for (int i = 0; i < QUAR_LOCAL; i++)
+			if (sift_quar_local[i].used && sift_quar_local[i].file.db == MyDatabaseId)
+				copy[n++] = sift_quar_local[i];
+	return n;
 }
 
 /* sift._quarantine(): the files of this database the registry knows that are still their index's, one row each (the view sift.quarantine joins them to their indexes); the others leave it */
@@ -69,24 +104,27 @@ sift_quarantine_rows(PG_FUNCTION_ARGS)
 {
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 	QuarEntry  *copy = palloc(sizeof(QuarEntry) * QUAR_ENTRIES);
+	QuarEntry  *foreign = palloc(sizeof(QuarEntry) * QUAR_ENTRIES);
 	QuarShm    *q;
-	int			n = 0;
+	int			n,
+				nforeign,
+				live;
+	bool		reaped = false;
 
 	InitMaterializedSRF(fcinfo, 0);
 	sift_quar_publish(sift_quar_table());
-	if ((q = sift_quar_table()) != NULL)
+	q = sift_quar_table();
+	n = collect_rows(q, copy, foreign, &nforeign);
+	live = reap_gone(q, copy, n, nforeign, foreign, &reaped);
+	if (q != NULL && reaped && !TransactionIdIsValid(GetTopTransactionIdIfAny()) &&
+		pg_atomic_read_u32(&q->overflowed) > 0)
 	{
-		LWLockAcquire(&q->lock, LW_SHARED);
-		for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
-			if (q->entry[i].used && q->entry[i].file.db == MyDatabaseId)
-				copy[n++] = q->entry[i];
-		LWLockRelease(&q->lock);
+		sift_quar_publish(q);
+		n = collect_rows(q, copy, foreign, &nforeign);
+		live = reap_gone(q, copy, n, nforeign, foreign, NULL);
 	}
-	else
-		for (int i = 0; i < QUAR_LOCAL; i++)
-			if (sift_quar_local[i].used && sift_quar_local[i].file.db == MyDatabaseId)
-				copy[n++] = sift_quar_local[i];
-	n = reap_gone(q, copy, n);
+	pfree(foreign);
+	n = live;
 	for (int i = 0; i < n; i++)
 	{
 		Datum		v[11];
@@ -127,6 +165,27 @@ sift_meta_quarantined(PG_FUNCTION_ARGS)
 	PG_RETURN_BOOL(flagged);
 }
 
+
+void
+sift_quar_spill_add(QuarShm *q, const QuarKey *key)
+{
+	for (uint32 i = 0; i < q->nspill; i++)
+		if (q->spill[i].rel == key->rel && q->spill[i].db == key->db && q->spill[i].spc == key->spc)
+			return;
+	if (q->nspill < QUAR_SPILL)
+		q->spill[q->nspill++] = *key;
+}
+
+void
+sift_quar_spill_del(QuarShm *q, const QuarKey *key)
+{
+	for (uint32 i = 0; i < q->nspill; i++)
+		if (q->spill[i].rel == key->rel && q->spill[i].db == key->db && q->spill[i].spc == key->spc)
+		{
+			q->spill[i] = q->spill[--q->nspill];
+			return;
+		}
+}
 
 #ifdef SIFT_TESTING
 PG_FUNCTION_INFO_V1(sift_test_quarantine_active);

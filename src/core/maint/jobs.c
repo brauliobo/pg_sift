@@ -17,7 +17,7 @@ static const struct
 	SiftPacerTier tier;
 	uint32		urgency;
 }			kinds[SIFT_MK_N] = {
-	[SIFT_MK_QUARANTINE_MARK] = {"quarantine", SIFT_TIER_P0, 10000},
+	[SIFT_MK_QUARANTINE_MARK] = {"quarantine", SIFT_TIER_P0, 19999},
 	[SIFT_MK_SLAB_FLUSH] = {"slab_flush", SIFT_TIER_P0, 0},
 	[SIFT_MK_PEND_DEL_FOLD] = {"pend_del", SIFT_TIER_P0, 0},
 	[SIFT_MK_COMPACT_PART] = {"compact_l1", SIFT_TIER_P1, 0},

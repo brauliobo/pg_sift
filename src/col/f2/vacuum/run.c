@@ -182,6 +182,7 @@ seal_partition(Relation rel, const SiftPartitionEntry *entry, SiftXidHorizonCach
 	if (has_unsealed(rel, entry, hc, &sealable, &nsealable))
 		sift_f2_vac_settle_or_seal_parts(rel, entry, true, NULL, 0, true, hc->horizon, NULL, sealable, nsealable);
 	pfree(sealable);
+	sift_f2_pace_pay();
 }
 
 /*
@@ -224,6 +225,7 @@ settle_due(Relation rel, const SiftPartSpec *spec, FullTransactionId horizon)
 		if (e->l0_slab_blk != InvalidBlockNumber && sift_l0_href_flush_due(rel, e->l0_slab_blk, horizon))
 			(void) sift_l0_slab_flush(rel, e->part_id, e->key_lo, spec);
 		(void) sift_dv_consolidate(rel, e->part_id, e->key_lo);
+		sift_f2_pace_pay();
 	}
 	pfree(mr.entries);
 }
@@ -569,6 +571,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 		return stats;
 	if (!sift_worker_paced())
 		VacuumUpdateCosts();
+	if (AmAutoVacuumWorkerProcess())
+		sift_f2_pace_begin();
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift compaction");
 	prev_ring = sift_maint_ring;
 	sift_maint_ring_open();
@@ -614,6 +618,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 					(void) sift_compact_merge_neighbours(rel);
 				else if (!within)
 					sift_vacuum_say_deferred(info->message_level, written);
+				sift_f2_pace_pay();
 				if (sift_f2_scoped(rel))
 				{
 					if (backpressure)
@@ -664,6 +669,8 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_horizon_vacuum_read_end(rel);
 		if (vac_hold && !vac_owed)
 			sift_maint_rel_vacuum_end(RelationGetRelid(rel));
+		if (AmAutoVacuumWorkerProcess())
+			sift_f2_pace_reset();
 		sift_maint_ring = prev_ring;
 		MemoryContextDelete(cx);
 	}

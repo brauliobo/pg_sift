@@ -75,6 +75,7 @@ extern void sift_standby_horizon_heartbeat(void);
  */
 extern void sift_f2_pace_pages(uint64 npages);
 extern void sift_f2_pace_pay(void);
+extern void sift_f2_pace_begin(void);
 extern void sift_f2_pace_reset(void);
 #endif
 

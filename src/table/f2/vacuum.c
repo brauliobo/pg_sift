@@ -341,6 +341,7 @@ collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, FullTran
 		sift_vacuum_delay_point();
 		collect_partition(vc, store, &mr->entries[i], oldest_fx, raw_oldest_fx, aggressive);
 		MemoryContextReset(cx);
+		sift_f2_pace_pay();
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
@@ -718,6 +719,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 		LockPage(rel, SIFT_COMPACT_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 		settle_partition(rel, store, cand, oldest_fx, raw_oldest_fx, target_fx, aggressive, &rewrite_left);
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(cand->part_id), ExclusiveLock);
+		sift_f2_pace_pay();
 		pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_VACUUMED, (int64) nblocks * (k + 1) / mr->n);
 		after = oldest_held(rel, cand, oldest_fx);
 		settled = FullTransactionIdPrecedes(after, settled) ? after : settled;
@@ -812,6 +814,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	const bool	truncate = params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
 	bool		vac_hold = (!AmAutoVacuumWorkerProcess() || aggressive) ? sift_maint_rel_vacuum_begin(RelationGetRelid(rel)) : false;
 
+	if (AmAutoVacuumWorkerProcess())
+		sift_f2_pace_begin();
 	sift_f2_vacuum_progress_begin(rel);
 	if (elevel == INFO)
 		sift_f2_table_trace_begin(&trace, rel);
@@ -885,6 +889,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 	sift_f2_say_table_vacuum(&trace, rel, elevel, vc.total_dead, vc.batches, (double) (meta.total_rows - meta.total_dead), (double) meta.total_dead);
 	sift_f2_vacuum_progress_end();
+	if (AmAutoVacuumWorkerProcess())
+		sift_f2_pace_reset();
 	sift_mem_trim_os();
 }
 

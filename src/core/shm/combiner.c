@@ -116,7 +116,8 @@ resolve(const SiftCombArena *a, CombLead *ld, uint32 own_idx)
 		int32		procno = hdr->procno;
 
 		/* a full barrier: the read of procno and the writes of the batch come before the state that gives the slot back to its writer, who may reuse it */
-		pg_atomic_write_membarrier_u32(&hdr->state, ld->fin[i] == SIFT_COMB_WAITING ? SIFT_COMB_RETRY : ld->fin[i]);
+		pg_atomic_write_membarrier_u32(&hdr->state,
+										 (ld->fin[i] == SIFT_COMB_WAITING || ld->fin[i] == SIFT_COMB_CANCELLED) ? SIFT_COMB_RETRY : ld->fin[i]);
 		if (ld->idx[i] != own_idx)
 			sift_shm_wake(procno);
 	}
@@ -146,7 +147,7 @@ select_group(const SiftCombArena *a, CombLead *ld, const SiftCombOps *ops, SiftC
 	{
 		SiftCombHdr *s = slot_at(a, ld->idx[i]);
 
-		if (ld->fin[i] == SIFT_COMB_RETRY && ops->same_group(key, s))
+		if (ld->fin[i] == SIFT_COMB_RETRY && (s == key || pg_atomic_read_u32(&s->state) != SIFT_COMB_CANCELLED) && ops->same_group(key, s))
 		{
 			sel[nb] = i;
 			batch[nb++] = s;
@@ -175,6 +176,12 @@ requeue(const SiftCombArena *a, SiftCombQueue *q, CombLead *ld)
 		{
 			ld->idx[kept] = ld->idx[i];
 			ld->fin[kept++] = ld->fin[i];
+			continue;
+		}
+		if (pg_atomic_read_u32(&s->state) == SIFT_COMB_CANCELLED)
+		{
+			ld->idx[kept] = ld->idx[i];
+			ld->fin[kept++] = SIFT_COMB_CANCELLED;
 			continue;
 		}
 		if (push(q, s, ld->idx[i]) == SIFT_COMB_NONE && bottom && q->appliers == 0)
@@ -229,7 +236,25 @@ leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, v
 		return;
 	}
 	for (uint32 b = key_local ? 1 : 0; b < nb; b++)
-		ld->fin[sel[b]] = SIFT_COMB_WAITING;
+	{
+		if (batch[b] == key)
+			ld->fin[sel[b]] = SIFT_COMB_WAITING;
+		else
+		{
+			uint32		exp = SIFT_COMB_WAITING;
+
+			if (pg_atomic_compare_exchange_u32(&batch[b]->state, &exp, SIFT_COMB_APPLYING))
+				ld->fin[sel[b]] = SIFT_COMB_WAITING;
+			else
+				ld->fin[sel[b]] = SIFT_COMB_CANCELLED;
+		}
+	}
+	uint32		applied = 0;
+
+	for (uint32 b = 0; b < nb && applied < SIFT_COMB_BATCH_MAX; b++)
+		if (batch[b] == key || ld->fin[sel[b]] == SIFT_COMB_WAITING)
+			batch[applied++] = batch[b];
+	nb = applied;
 	if (ops->apply_unlocked)
 	{
 		q->appliers++;
@@ -241,7 +266,8 @@ leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, v
 		let_go(q, ld);
 	ops->apply(ctx, batch, nb);
 	for (uint32 i = 0; i < ld->n; i++)
-		ld->fin[i] = SIFT_COMB_DONE;
+		if (ld->fin[i] == SIFT_COMB_WAITING)
+			ld->fin[i] = SIFT_COMB_DONE;
 }
 
 /* The batch applied with the lock let go is over (or failed): where it was the last one, the requests that parked while it ran go back on the stack, the oldest told to lead them as one batch */
@@ -264,18 +290,27 @@ end_apply(const SiftCombArena *a, CombLead *ld)
 }
 
 static void
-wait_slot(SiftCombHdr *slot)
+wait_slot(SiftCombHdr *slot, bool interruptible)
 {
 	bool		waited = false;
+	uint32		st;
 
-	SIFT_SHM_HOLD_INTERRUPTS();
-	while (pg_atomic_read_u32(&slot->state) == SIFT_COMB_WAITING)
+	if (!interruptible)
+		SIFT_SHM_HOLD_INTERRUPTS();
+	while ((st = pg_atomic_read_u32(&slot->state)) == SIFT_COMB_WAITING || st == SIFT_COMB_APPLYING || st == SIFT_COMB_CANCELLED)
 	{
+		if (interruptible && st == SIFT_COMB_WAITING && sift_shm_interrupts_pending())
+		{
+			uint32		exp = SIFT_COMB_WAITING;
+
+			(void) pg_atomic_compare_exchange_u32(&slot->state, &exp, SIFT_COMB_CANCELLED);
+		}
 		sift_shm_wait();
 		waited = true;
 	}
 	pg_read_barrier();
-	SIFT_SHM_RESUME_INTERRUPTS();
+	if (!interruptible)
+		SIFT_SHM_RESUME_INTERRUPTS();
 	if (waited)
 		sift_shm_wait_done();
 }
@@ -294,7 +329,7 @@ lead_exit(int code, Datum arg)
 	end_apply(&ld->arena, ld);
 	if (ld->own != SIFT_COMB_NONE)
 	{
-		wait_slot(slot_at(&ld->arena, ld->own));
+		wait_slot(slot_at(&ld->arena, ld->own), false);
 		pool_release(ld->arena.pool, ld->own);
 		ld->own = SIFT_COMB_NONE;
 	}
@@ -333,7 +368,7 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 		end_apply(a, ld);
 		if (!key_local)
 		{
-			wait_slot(key);
+			wait_slot(key, false);
 			pool_release(a->pool, key_idx);
 		}
 		ld->own = SIFT_COMB_NONE;
@@ -371,9 +406,55 @@ leader_parked(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, 
 	if (pg_atomic_read_u32(&slot->state) == SIFT_COMB_WAITING && q->appliers == 0)
 		run_leader(a, q, ops, ctx, slot, idx);
 	else
+	{
+		CombLead   *ld = &lead_state;
+
+		if (pg_atomic_read_u32(&slot->state) == SIFT_COMB_CANCELLED && q->appliers == 0)
+		{
+			ld->n = 0;
+			ld->handoff = -1;
+			detach(a, q, ld);
+			for (uint32 i = 0; i < ld->n; i++)
+				if (ld->idx[i] == idx)
+					ld->fin[i] = SIFT_COMB_CANCELLED;
+			requeue(a, q, ld);
+			sift_shm_unlock(&q->lock);
+			resolve(a, ld, idx);
+			return;
+		}
 		sift_shm_unlock(&q->lock);
+	}
 	/* an earlier lock holder may have detached this slot and not resolved it yet (it does so without the lock), or a batch is applied: its leader hands the stack on when it ends */
-	wait_slot(slot);
+	wait_slot(slot, true);
+}
+
+/* Hands off any queued requests when an interrupted writer was told to lead */
+static void
+cancel_lead(const SiftCombArena *a, SiftCombQueue *q, SiftCombHdr *slot, uint32 idx)
+{
+	CombLead   *ld = &lead_state;
+
+	sift_shm_lock(&q->lock);
+	if (pg_atomic_read_u32(&slot->state) == SIFT_COMB_WAITING && q->appliers == 0)
+	{
+		ld->n = 0;
+		ld->handoff = -1;
+		detach(a, q, ld);
+		for (uint32 i = 0; i < ld->n; i++)
+			if (ld->idx[i] == idx)
+				ld->fin[i] = SIFT_COMB_CANCELLED;
+		requeue(a, q, ld);
+		sift_shm_unlock(&q->lock);
+		resolve(a, ld, idx);
+	}
+	else
+	{
+		uint32		exp = SIFT_COMB_WAITING;
+
+		(void) pg_atomic_compare_exchange_u32(&slot->state, &exp, SIFT_COMB_CANCELLED);
+		sift_shm_unlock(&q->lock);
+		wait_slot(slot, false);
+	}
 }
 
 /* A writer told to lead (LEAD) waits again where a leader resolved its request meanwhile, else it leads it as one that pushed on an empty stack */
@@ -405,9 +486,16 @@ park(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, void *ctx
 		if (lead)
 			leader_parked(a, q, ops, ctx, slot, idx);
 		else
-			wait_slot(slot);
+			wait_slot(slot, true);
 		lead = true;
-	} while (take_lead(slot));
+		if (!take_lead(slot))
+			break;
+		if (sift_shm_interrupts_pending())
+		{
+			cancel_lead(a, q, slot, idx);
+			break;
+		}
+	} while (true);
 	return pg_atomic_read_u32(&slot->state);
 }
 
@@ -450,8 +538,25 @@ sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *op
 		leader_locked(a, q, ops, ctx, req);
 		return;
 	}
-	while ((state = park(a, q, ops, ctx, req, used, idx)) == SIFT_COMB_RETRY)
-		;
+	for (int retries = 0;; retries++)
+	{
+		state = park(a, q, ops, ctx, req, used, idx);
+		if (state != SIFT_COMB_RETRY)
+			break;
+		if (sift_shm_interrupts_pending())
+		{
+			pool_release(a->pool, idx);
+			sift_shm_check_interrupts();
+		}
+		if (retries >= SIFT_COMB_MAX_RETRIES)
+		{
+			pool_release(a->pool, idx);
+			sift_shm_lock(&q->lock);
+			leader_locked(a, q, ops, ctx, req);
+			return;
+		}
+		sift_shm_backoff(retries);
+	}
 	Assert(state == SIFT_COMB_DONE);
 	slot = slot_at(a, idx);
 	req->result = slot->result;

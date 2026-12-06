@@ -34,8 +34,10 @@ extern int	sift_par_pool_threads(void);
  * the backend's alone); a job is started only when the one before it was waited for
  */
 extern void sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx);
-/* Returns when every helper of the job has returned from fn: none touches the job's memory after that */
+/* Returns when every helper of the job has returned from fn: none touches the job's memory after that; checks interrupts while waiting */
 extern void sift_par_pool_wait(void);
+/* Drains helpers after stop without throwing on a second interrupt (PG_FINALLY / before_shmem_exit) */
+extern void sift_par_pool_drain(void);
 extern bool sift_par_pool_busy(void);
 
 #endif							/* SIFT_CORE_PAR_POOL_H */

@@ -317,12 +317,12 @@ refresh_projection(Relation rel, const SiftF2Store *store, const SiftProjColumns
 		const SiftPartDesc *base_part = sift_part_gen_idx_find(&by_gen, plan.build_gens[i]);
 
 		sift_vacuum_delay_point();
-		sift_f2_pace_pay();
 		if (has_schema_of_store(rel, store, base_part, (uint32) base_part_id))
 			write_part(rel, store, ref, spec, cols, pps, base_part, (uint32) base_part_id, budget, out);
 
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(part_cx);
+		sift_f2_pace_pay();
 	}
 	MemoryContextDelete(part_cx);
 	sift_part_gen_idx_free(&by_gen);
@@ -627,6 +627,7 @@ sift_proj_refresh(Relation rel, const SiftF2Store *store)
 		built += refresh_partition(rel, store, &cols, defs, ndefs, &mr.entries[i]);
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(partition_cx);
+		sift_f2_pace_pay();
 	}
 	MemoryContextDelete(partition_cx);
 	ready_built(rel);

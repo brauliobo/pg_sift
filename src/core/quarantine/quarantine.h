@@ -70,6 +70,8 @@ extern void sift_quarantine_stopped(Relation index, SiftQuarSkip kind);
 extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
 /* The step of the queue (SIFT_MK_QUARANTINE_MARK): flags the metapage of an index the registry holds out of service, the work of the worker of core/quarantine/quarantine.c, in the transaction of the caller */
 extern void sift_quarantine_mark(Relation index);
+/* Whether a quarantined index still needs SIFT_MK_QUARANTINE_MARK (confirmed in QuarShm/spill, !persisted, !unflaggable, and metapage not yet flagged) */
+extern bool sift_quarantine_needs_mark(Relation index);
 extern bool sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg);
 
 /*

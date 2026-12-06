@@ -23,6 +23,9 @@
 #include "core/page_io.h"
 #include "core/shm/lease.h"
 #include "core/sift.h"
+#include "core/waits.h"
+
+#define SIFT_MF_RETRY_MAX	10000
 
 void
 sift_mf_blk_add(BlkVec *b, BlockNumber blk)
@@ -458,15 +461,23 @@ sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitio
 static Buffer
 lock_with_release_room(Relation rel, int n)
 {
-	for (;;)
+	for (int tries = 0;; tries++)
 	{
 		Buffer		buf0;
 
+		CHECK_FOR_INTERRUPTS();
 		sift_fsm_prepare_release(rel, n);
 		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 		if (sift_fsm_release_room(rel, n))
 			return buf0;
 		UnlockReleaseBuffer(buf0);
+		if (tries + 1 >= SIFT_MF_RETRY_MAX)
+			ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
+							errmsg("sift index \"%s\": could not reserve release queue room after %d attempts",
+								   RelationGetRelationName(rel), tries + 1),
+							errhint("Concurrent manifest commits contended for the release queue; retry the statement.")));
+		if (tries >= 8)
+			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
 	}
 }
 
@@ -755,12 +766,15 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			locked++;
 		}
 		MemoryContextSwitchTo(scratch);
-		for (;;)
+		for (int tries = 0;; tries++)
 		{
-			SiftColMetaPageData meta = sift_col_meta_read(rel);
-			Tree	   *t = path_key != NULL ? sift_mf_read_tree_path(rel, &meta, path_key) : sift_mf_read_tree(rel, &meta);
+			SiftColMetaPageData meta;
+			Tree	   *t;
 			Change		ch = {0};
 
+			CHECK_FOR_INTERRUPTS();
+			meta = sift_col_meta_read(rel);
+			t = path_key != NULL ? sift_mf_read_tree_path(rel, &meta, path_key) : sift_mf_read_tree(rel, &meta);
 			*created = (BlkVec) {0};
 			build(rel, t, &ch, created, arg);
 			if (combine && sift_mf_commit_combined(rel, &ch, lock_ids[0], path_key, &version))
@@ -773,6 +787,13 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			sift_mf_free_created(rel, created);
 			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
+			if (tries + 1 >= SIFT_MF_RETRY_MAX)
+				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+								errmsg("sift index \"%s\": manifest commit failed after %d concurrent retries",
+									   RelationGetRelationName(rel), tries + 1),
+								errhint("Retry the statement.")));
+			if (tries >= 8)
+				sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
 		}
 	}
 	PG_CATCH();

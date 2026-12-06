@@ -23,6 +23,7 @@ bool		sift_parallel_scan = true;
 volatile int par_host_cancels_taken;
 volatile sig_atomic_t InterruptPending = false;
 volatile sig_atomic_t QueryCancelPending = false;
+volatile uint32 InterruptHoldoffCount = 0;
 sigjmp_buf *PG_exception_stack = NULL;
 ErrorContextCallback *error_context_stack = NULL;
 
@@ -78,6 +79,8 @@ par_host_proc_exit(void)
 void
 ProcessInterrupts(void)
 {
+	if (InterruptHoldoffCount != 0)
+		return;
 	InterruptPending = false;
 	if (QueryCancelPending)
 	{

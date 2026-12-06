@@ -389,12 +389,20 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					break;
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+					{
 						(void) sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
+						sift_vacuum_delay_point();
+						sift_f2_pace_pay();
+					}
 				break;
 			case SIFT_MK_PEND_DEL_FOLD:
 				for (int i = 0; i < mr.n; i++)
 					if (claimed(claim, &mr.entries[i]) && mr.entries[i].pend_del_blk != InvalidBlockNumber)
+					{
 						(void) sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec);
+						sift_vacuum_delay_point();
+						sift_f2_pace_pay();
+					}
 				mr = sift_manifest_read_range(rel, NULL, NULL);
 				sift_f2_maint_note_parts(rel, mr.entries, mr.n, claimed_wanted, (void *) claim);
 				break;
@@ -408,7 +416,9 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					break;
 				}
 				(void) sift_compact_merge_neighbours(rel);
+				sift_f2_pace_pay();
 				sift_f2_vac_refresh_projections(rel);
+				sift_f2_pace_pay();
 				(void) sift_compact_pack_tails(rel);
 				break;
 			case SIFT_MK_SCOPE_REFRESH:

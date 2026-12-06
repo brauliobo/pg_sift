@@ -83,6 +83,23 @@ sift_shm_wait_done(void)
 
 #define SIFT_SHM_HOLD_INTERRUPTS()
 #define SIFT_SHM_RESUME_INTERRUPTS()
+#ifndef SIFT_SHM_INTERRUPTS_HOOK
+static inline bool
+sift_shm_interrupts_pending(void)
+{
+	return false;
+}
+
+static inline void
+sift_shm_check_interrupts(void)
+{
+}
+#endif
+static inline void
+sift_shm_backoff(int tries)
+{
+	(void) tries;
+}
 #define SIFT_SHM_TRY()		do { sigjmp_buf *sift_shm_save = sift_shm_jmp; sigjmp_buf sift_shm_here; if (sigsetjmp(sift_shm_here, 0) == 0) { sift_shm_jmp = &sift_shm_here;
 #define SIFT_SHM_CATCH()	sift_shm_jmp = sift_shm_save; } else { sift_shm_jmp = sift_shm_save;
 #define SIFT_SHM_END_TRY()	} } while (0)
@@ -151,8 +168,33 @@ sift_shm_wait(void)
 
 	if (wait_event == 0)
 		wait_event = WaitEventExtensionNew("SiftShmCombiner");
-	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_EXIT_ON_PM_DEATH, 0, wait_event);
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 10, wait_event);
 	ResetLatch(MyLatch);
+}
+
+static inline void
+sift_shm_backoff(int tries)
+{
+	static uint32 wait_event;
+
+	if (tries < 8)
+		return;
+	if (wait_event == 0)
+		wait_event = WaitEventExtensionNew("SiftShmCombiner");
+	(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, Min(tries - 7, 10), wait_event);
+	ResetLatch(MyLatch);
+}
+
+static inline bool
+sift_shm_interrupts_pending(void)
+{
+	return InterruptPending && InterruptHoldoffCount == 0;
+}
+
+static inline void
+sift_shm_check_interrupts(void)
+{
+	CHECK_FOR_INTERRUPTS();
 }
 
 static inline void

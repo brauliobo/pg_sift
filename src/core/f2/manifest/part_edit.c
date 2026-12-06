@@ -9,6 +9,9 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
 #include "core/part_lock.h"
+#include "core/waits.h"
+
+#define SIFT_PART_LOCK_RETRIES	10000
 
 void
 sift_manifest_find_key(Relation rel, const uint8 *key, SiftPartitionEntry *out)
@@ -39,8 +42,9 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 	uint8		key[SIFT_BOUND_BYTES];
 
 	memcpy(key, *key_lo, sizeof(key));
-	for (;;)
+	for (int tries = 0;; tries++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		LockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
 		sift_manifest_find_key(rel, key, entry);
 		if (entry->part_id == *part_id && bound_cmp(entry->key_lo, key) == 0)
@@ -51,6 +55,13 @@ sift_manifest_lock_part(Relation rel, uint64 *part_id, const uint8 **key_lo, Sif
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(*part_id), ExclusiveLock);
 		*part_id = entry->part_id;
 		memcpy(key, entry->key_lo, sizeof(key));
+		if (tries + 1 >= SIFT_PART_LOCK_RETRIES)
+			ereport(ERROR, (errcode(ERRCODE_LOCK_NOT_AVAILABLE),
+							errmsg("sift index \"%s\": could not lock partition after %d split/merge retries",
+								   RelationGetRelationName(rel), tries + 1),
+							errhint("Concurrent splits or merges contended with the partition lock; retry the statement.")));
+		if (tries >= 8)
+			sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
 	}
 }
 

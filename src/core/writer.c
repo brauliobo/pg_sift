@@ -22,6 +22,7 @@
 #include "core/f1/store/int.h"
 #include "core/visibility/visibility.h"
 #include "core/maint/pacer.h"
+#include "core/maint/sched.h"
 #include "core/waits.h"
 #include "core/worker.h"
 
@@ -274,13 +275,40 @@ sift_nap(long ms)
 static void
 wt_wal_wait(SiftWriteTarget *wt)
 {
+	if (wt->wal_t0 == 0)
+	{
+		wt->wal_t0 = GetCurrentTimestamp();
+		wt->wal_base = pgWalUsage.wal_bytes;
+		return;
+	}
 	for (;;)
 	{
-		uint64		due_ms = (pgWalUsage.wal_bytes - wt->wal_base) * 1000 / ((uint64) wt->wal_kbps * 1024);
-		int64		ahead = (int64) due_ms - (GetCurrentTimestamp() - wt->wal_t0) / 1000;
+		TimestampTz now = GetCurrentTimestamp();
+		uint64		wal_bytes = pgWalUsage.wal_bytes - wt->wal_base;
+		int64		elapsed_ms = Max((now - wt->wal_t0) / 1000, 0);
+		int			kbps = wt->wal_kbps > 0 ? wt->wal_kbps : (wt->paced ? sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms) : 0);
+		uint64		due_ms;
+		int64		ahead;
 
-		if (ahead <= 0)
+		if (kbps <= 0)
+		{
+			wt->wal_t0 = now;
+			wt->wal_base = pgWalUsage.wal_bytes;
 			return;
+		}
+		due_ms = wal_bytes * 1000 / ((uint64) kbps * 1024);
+		ahead = (int64) due_ms - elapsed_ms;
+		if (ahead <= 0)
+		{
+			uint64		earned = (uint64) elapsed_ms * (uint64) kbps * 1024 / 1000;
+
+			if (elapsed_ms > 0 && wal_bytes <= earned)
+			{
+				wt->wal_t0 = now;
+				wt->wal_base = pgWalUsage.wal_bytes;
+			}
+			return;
+		}
 		sift_wait(SIFT_WAIT_MAINT_PACE, Min(ahead, 1000));
 	}
 }
@@ -292,7 +320,7 @@ static uint64 charged;
 void
 sift_wt_charge(SiftWriteTarget *wt, uint64 pages)
 {
-	if (wt->wal_kbps > 0)
+	if (wt->wal_kbps > 0 || wt->paced)
 		wt_wal_wait(wt);
 	if (!wt->paced)
 		return;

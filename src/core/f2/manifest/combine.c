@@ -21,8 +21,10 @@
 #include "core/f2/manifest/int.h"
 #include "core/manifest_combiner.h"
 #include "core/memtrack.h"
+#include "core/waits.h"
 
-#define MC_NAME		"sift_shm_mc"
+#define MC_NAME			"sift_shm_mc"
+#define MC_PUBLISH_RETRIES	10000
 
 StaticAssertDecl(sizeof(SiftPartitionEntry) == SIFT_MC_ENTRY_BYTES, "the entry of a partition is what the combiner carries");
 
@@ -161,13 +163,19 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	PG_TRY();
 	{
 		MemoryContextSwitchTo(scratch);
-		for (;;)
+		for (int tries = 0;; tries++)
 		{
-			SiftColMetaPageData meta = sift_col_meta_read(rel);
-			Tree	   *t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
+			SiftColMetaPageData meta;
+			Tree	   *t;
 			Change		ch = {0};
-			SiftExtent *freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
-			int			nleaves = dirty_leaves(t, deltas, n, leaves);
+			SiftExtent *freed;
+			int			nleaves;
+
+			CHECK_FOR_INTERRUPTS();
+			meta = sift_col_meta_read(rel);
+			t = sift_mf_read_tree_paths(rel, &meta, keys[0], n);
+			freed = palloc(Max(nrelease, 1) * sizeof(SiftExtent));
+			nleaves = dirty_leaves(t, deltas, n, leaves);
 
 			*created = (BlkVec) {0};
 			read_dirty_leaves(rel, t, leaves, nleaves, &ch);
@@ -194,6 +202,13 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 			sift_mf_free_created(rel, created);
 			*created = (BlkVec) {0};
 			MemoryContextReset(scratch);
+			if (tries + 1 >= MC_PUBLISH_RETRIES)
+				ereport(ERROR, (errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
+								errmsg("sift index \"%s\": combined manifest commit failed after %d concurrent retries",
+									   RelationGetRelationName(rel), tries + 1),
+								errhint("Retry the statement.")));
+			if (tries >= 8)
+				sift_wait(SIFT_WAIT_NAP, Min(tries - 7, 10));
 		}
 	}
 	PG_CATCH();

@@ -351,6 +351,8 @@ sift_maint_evict_victim(const SiftMaintShmem *m, uint32 score)
 	if (m->nevict == 0)
 		return -1;
 	v = m->evict_heap[0];
+	if (m->slot[v].kind == SIFT_MK_QUARANTINE_MARK)
+		return -1;
 	return m->slot[v].score < score ? v : -1;
 }
 

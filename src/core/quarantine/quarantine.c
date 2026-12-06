@@ -26,6 +26,7 @@
 #include "core/cachebudget.h"
 #include "core/errctx.h"
 #include "core/limits.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/progress.h"
 #include "core/meta_peek.h"
@@ -79,6 +80,7 @@ quar_init(SIFT_DSM_INIT_ARGS)
 	memset(q, 0, sizeof(*q));
 	LWLockInitialize(&q->lock, sift_tranche_new(QUAR_NAME));
 	pg_atomic_init_u32(&q->active_count, 0);
+	pg_atomic_init_u32(&q->overflowed, 0);
 	pg_atomic_init_u64(&q->gen, 1);
 }
 
@@ -106,18 +108,10 @@ sift_quar_is_sift_index(Relation rel)
 	return rel->rd_rel->relam == cat->am || rel->rd_rel->relam == cat->col_am;
 }
 
-static bool
-same_file(const QuarEntry *e, const QuarKey *key)
-{
-	return e->used && e->file.rel == key->rel && e->file.db == key->db && e->file.spc == key->spc;
-}
+static bool same_file(const QuarEntry *e, const QuarKey *key) { return e->used && e->file.rel == key->rel && e->file.db == key->db && e->file.spc == key->spc; }
 
 /* The entries of the registry in use: the flag in the metapage of a persisted index holds it out of service when its entry is taken, an unpersisted one has only the entry */
-int
-sift_quar_entries(void)
-{
-	return (int) sift_limit(quarantine_entries, QUAR_ENTRIES);
-}
+int sift_quar_entries(void) { return (int) sift_limit(quarantine_entries, QUAR_ENTRIES); }
 
 static uint32
 quar_hash(const QuarKey *key)
@@ -127,11 +121,7 @@ quar_hash(const QuarKey *key)
 	return (uint32) (x >> 40) & (QUAR_HASH_SLOTS - 1);
 }
 
-static uint32
-quar_next(uint32 p)
-{
-	return (p + 1) & (QUAR_HASH_SLOTS - 1);
-}
+static uint32 quar_next(uint32 p) { return (p + 1) & (QUAR_HASH_SLOTS - 1); }
 
 static uint32
 quar_probe(const QuarShm *q, const QuarKey *key)
@@ -144,11 +134,19 @@ quar_probe(const QuarShm *q, const QuarKey *key)
 }
 
 static QuarEntry *
-quar_find(QuarShm *q, const QuarKey *key)
+quar_find_raw(QuarShm *q, const QuarKey *key)
 {
 	int i = q->index[quar_probe(q, key)] - 1;
 
-	return i >= 0 && i < sift_quar_entries() ? &q->entry[i] : NULL;
+	return i >= 0 && i < q->nused ? &q->entry[i] : NULL;
+}
+
+static QuarEntry *
+quar_find(QuarShm *q, const QuarKey *key)
+{
+	QuarEntry *e = quar_find_raw(q, key);
+
+	return e != NULL && (e - q->entry) < sift_quar_entries() ? e : NULL;
 }
 
 static void
@@ -170,12 +168,12 @@ quar_unindex(QuarShm *q, QuarEntry *e)
 	q->index[hole] = 0;
 }
 
-/* The entry of the file in the n entries of list, or the one to take: a free one, else the oldest persisted, else the oldest. No allocation and no error: it also runs inside an error */
+/* The entry of the file in the n entries of list, or the one to take: a free one, else the oldest persisted, else the oldest (only when allow_unpersisted). No allocation and no error: it also runs inside an error */
 static QuarEntry *
-slot(QuarEntry *list, int n, const QuarKey *key)
+slot_for(QuarEntry *list, int n, const QuarKey *key, bool allow_unpersisted)
 {
 	QuarEntry  *free = NULL,
-			   *oldest = &list[0],
+			   *oldest = NULL,
 			   *oldest_persisted = NULL;
 
 	for (int i = 0; i < n; i++)
@@ -184,12 +182,19 @@ slot(QuarEntry *list, int n, const QuarKey *key)
 			return &list[i];
 		if (!list[i].used && free == NULL)
 			free = &list[i];
-		if (list[i].used && list[i].detected_at < oldest->detected_at)
+		if (list[i].used && (oldest == NULL || list[i].detected_at < oldest->detected_at))
 			oldest = &list[i];
-		if (list[i].used && list[i].persisted && (oldest_persisted == NULL || list[i].detected_at < oldest_persisted->detected_at))
+		if (list[i].used && list[i].persisted && !list[i].unflaggable &&
+			(oldest_persisted == NULL || list[i].detected_at < oldest_persisted->detected_at))
 			oldest_persisted = &list[i];
 	}
-	return free ? free : oldest_persisted ? oldest_persisted : oldest;
+	return free ? free : oldest_persisted ? oldest_persisted : (allow_unpersisted ? oldest : NULL);
+}
+
+static QuarEntry *
+slot(QuarEntry *list, int n, const QuarKey *key)
+{
+	return slot_for(list, n, key, true);
 }
 
 /* Takes what src holds into the list: a first sighting, another one of the same file, or the counters of the skips since the last hand-over (src's are left zero); true if the file is in force.
@@ -228,11 +233,13 @@ has_counts(const QuarEntry *e)
 static QuarEntry *
 quar_slot(QuarShm *q, const QuarKey *key)
 {
-	QuarEntry *e = quar_find(q, key);
+	QuarEntry *e = quar_find_raw(q, key);
 
 	if (e != NULL)
 		return e;
-	e = q->nused < sift_quar_entries() ? &q->entry[q->nused++] : slot(q->entry, sift_quar_entries(), key);
+	e = q->nused < sift_quar_entries() ? &q->entry[q->nused++] : slot_for(q->entry, sift_quar_entries(), key, false);
+	if (e == NULL)
+		return NULL;
 	if (e->used)
 		quar_unindex(q, e);
 	q->index[quar_probe(q, key)] = e - q->entry + 1;
@@ -263,8 +270,9 @@ sift_quar_reap(QuarShm *q, const QuarEntry *gone, int n)
 	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
 	for (int i = 0; i < n; i++)
 	{
-		QuarEntry  *e = quar_find(q, &gone[i].file);
+		QuarEntry  *e = quar_find_raw(q, &gone[i].file);
 
+		sift_quar_spill_del(q, &gone[i].file);
 		if (e == NULL || e->indexoid != gone[i].indexoid)
 			continue;
 		delta -= e->confirmed;
@@ -282,7 +290,7 @@ void
 sift_quar_publish(QuarShm *q)
 {
 	bool		recovery = RecoveryInProgress();
-	bool		changed = false;
+	bool		changed = false, any_unpub = false;
 	int			delta = 0;
 
 	if (q == NULL || !unpublished)
@@ -293,8 +301,17 @@ sift_quar_publish(QuarShm *q)
 		{
 			QuarEntry	copy = sift_quar_local[i];
 			QuarEntry  *e = quar_slot(q, &copy.file);
-			bool		before = e->confirmed;
+			bool		before;
 
+			if (e == NULL)
+			{
+				pg_atomic_fetch_add_u32(&q->overflowed, 1);
+				sift_quar_spill_add(q, &copy.file);
+				any_unpub = true;
+				continue;
+			}
+			before = e->confirmed;
+			sift_quar_spill_del(q, &copy.file);
 			delta += (int) take(e, &copy, recovery, &changed) - before;
 			sift_quar_local[i].detections = 0;
 			sift_quar_local[i].skipped_writes = sift_quar_local[i].skipped_vacuums = sift_quar_local[i].refused_scans = 0;
@@ -302,7 +319,7 @@ sift_quar_publish(QuarShm *q)
 	if (changed)
 		set_changed(q, delta);
 	LWLockRelease(&q->lock);
-	unpublished = false;
+	unpublished = any_unpub;
 }
 
 /*
@@ -344,8 +361,9 @@ ask_due(const QuarKey *key)
 		return true;
 	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
 	e = quar_find(q, key);
-	due = e != NULL && e->confirmed && !e->persisted && !e->unflaggable && now - e->asked_at >= QUAR_ASK_RETRY_US;
-	if (due)
+	due = e != NULL ? (e->confirmed && !e->persisted && !e->unflaggable && now - e->asked_at >= QUAR_ASK_RETRY_US)
+		: sift_quar_spill_has(q, key);
+	if (due && e != NULL)
 		e->asked_at = now;
 	LWLockRelease(&q->lock);
 	return due;
@@ -359,8 +377,8 @@ quarantine_xact(XactEvent event, void *arg)
 		return;
 	sift_quar_publish(sift_quar_table());
 	for (int i = 0; i < nasks; i++)
-		if (ask_due(&asks[i].file))
-			(void) sift_maint_register_worker_oid(asks[i].index, SIFT_WK_QUARANTINE, asks[i].subject);
+		if (ask_due(&asks[i].file) && !sift_maint_register_worker_oid(asks[i].index, SIFT_WK_QUARANTINE, asks[i].subject))
+			(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = asks[i].index,.kind = SIFT_MK_QUARANTINE_MARK,.tier = SIFT_MAINT_TIER_DEFAULT});
 	nasks = 0;
 }
 
@@ -395,36 +413,23 @@ ask_persist(Relation index)
 }
 
 static bool
-shared_persisted(const QuarKey *key)
+shared_flag(const QuarKey *key, bool unflaggable)
 {
 	QuarShm    *q = sift_quar_table();
 	QuarEntry  *e;
-	bool		done;
+	bool		v;
 
 	if (q == NULL)
 		return false;
 	LWLockAcquire(&q->lock, LW_SHARED);
 	e = quar_find(q, key);
-	done = e != NULL && e->persisted;
+	v = e != NULL && (unflaggable ? e->unflaggable : e->persisted);
 	LWLockRelease(&q->lock);
-	return done;
+	return v;
 }
 
-static bool
-shared_unflaggable(const QuarKey *key)
-{
-	QuarShm    *q = sift_quar_table();
-	QuarEntry  *e;
-	bool		unflaggable;
-
-	if (q == NULL)
-		return false;
-	LWLockAcquire(&q->lock, LW_SHARED);
-	e = quar_find(q, key);
-	unflaggable = e != NULL && e->unflaggable;
-	LWLockRelease(&q->lock);
-	return unflaggable;
-}
+static bool shared_persisted(const QuarKey *key) { return shared_flag(key, false); }
+static bool shared_unflaggable(const QuarKey *key) { return shared_flag(key, true); }
 
 static bool
 local_persisted(const QuarKey *key)
@@ -446,15 +451,18 @@ mark_persisted(Relation index)
 		return;
 	key_of(index, &key);
 	LWLockAcquire(&q->lock, LW_EXCLUSIVE);
-	e = quar_slot(q, &key);
-	if (!same_file(e, &key))
+	sift_quar_spill_del(q, &key);
+	if ((e = quar_slot(q, &key)) != NULL)
 	{
-		int delta = !e->confirmed;
+		if (!same_file(e, &key))
+		{
+			int delta = !e->confirmed;
 
-		*e = (QuarEntry) {.used = true,.confirmed = true,.file = key,.indexoid = RelationGetRelid(index),.detected_at = GetCurrentTimestamp()};
-		set_changed(q, delta);
+			*e = (QuarEntry) {.used = true,.confirmed = true,.file = key,.indexoid = RelationGetRelid(index),.detected_at = GetCurrentTimestamp()};
+			set_changed(q, delta);
+		}
+		e->persisted = true;
 	}
-	e->persisted = true;
 	LWLockRelease(&q->lock);
 }
 
@@ -565,7 +573,7 @@ sift_quarantine_main(Datum main_arg)
 	StartTransactionCommand();
 	if ((index = sift_try_open_index(indexoid, RowExclusiveLock)) != NULL)
 	{
-		if (sift_quar_is_sift_index(index) && overlay_has(index))
+		if (sift_quar_is_sift_index(index) && (overlay_has(index) || sift_quar_is_spilled(index)))
 		{
 			QuarKey		file;
 			char	   *name = MemoryContextStrdup(cx, RelationGetRelationName(index));
@@ -606,9 +614,7 @@ void
 sift_damage_prepare(void)
 {
 	if (sift_on_corruption == SIFT_ON_CORRUPTION_QUARANTINE)
-	{
 		sift_quar_publish(sift_quar_table());
-	}
 }
 
 static void
@@ -791,30 +797,14 @@ sift_quarantine_planned(Relation index)
 		ask_persist(index);
 }
 
-bool
-sift_index_known_out(Relation index)
-{
-	return overlay_has(index);
-}
-
-bool
-sift_index_out(Relation index, uint32 meta_flags)
-{
-	return (meta_flags & SIFT_META_QUARANTINED) != 0 || overlay_has(index);
-}
+bool sift_index_known_out(Relation index) { return overlay_has(index); }
+bool sift_index_out(Relation index, uint32 meta_flags) { return (meta_flags & SIFT_META_QUARANTINED) != 0 || overlay_has(index); }
 
 /* The relations the quarantine is about: a sift or sift_col index in service (a sift_table, or anything else, is never quarantined). sift.on_corruption does not ask: an index that is out of service stays out until REINDEX */
-static bool
-guarded(Relation rel)
-{
-	return sift_quar_is_sift_index(rel) && rel->rd_index->indisready;
-}
+static bool guarded(Relation rel) { return sift_quar_is_sift_index(rel) && rel->rd_index->indisready; }
 
-bool
-sift_index_quarantined(Relation index)
-{
-	return guarded(index) && (overlay_has(index) || sift_quar_meta_flagged(index));
-}
+/* The index is out of service: recorded in this backend, shared registry, or metapage */
+bool sift_index_quarantined(Relation index) { return guarded(index) && (overlay_has(index) || sift_quar_meta_flagged(index)); }
 
 bool
 sift_quarantine_cost(Relation index, double index_pages, Cost *startup, Cost *total, Selectivity *selectivity, double *correlation, double *pages)
@@ -911,17 +901,30 @@ meta_flagged_now(Relation index)
 void
 sift_quarantine_mark(Relation index)
 {
-	if (sift_quar_is_sift_index(index) && overlay_has(index))
-		flag_index(index);
-}
+	QuarKey			key;
+	MemoryContext	cx = CurrentMemoryContext;
 
-bool
-sift_quarantine_skips(Relation index, SiftQuarSkip kind)
-{
-	if (!sift_index_quarantined(index))
-		return false;
-	sift_quarantine_stopped(index, kind);
-	return true;
+	if (!sift_quar_is_sift_index(index) || (!overlay_has(index) && !sift_quar_is_spilled(index)))
+		return;
+	key_of(index, &key);
+	if (shared_unflaggable(&key))
+		return;
+	PG_TRY();
+	{
+		flag_index(index);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *e;
+
+		MemoryContextSwitchTo(cx);
+		e = CopyErrorData();
+		if (sift_damage_caught(e))
+			mark_unflaggable(&key);
+		FreeErrorData(e);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 }
 
 bool
@@ -939,19 +942,15 @@ sift_quarantine_run(Relation index, SiftQuarSkip kind, SiftGuarded fn, void *arg
 bool
 sift_damage_caught(const ErrorData *e)
 {
-	bool		damage = damaged(e);
+	bool damage = damaged(e);
 
 	if (damage)
 		damage_unseen = false;
 	return damage;
 }
 
-void
-sift_quarantine_stopped(Relation index, SiftQuarSkip kind)
-{
-	sift_quarantine_skip(index, kind);
-	warn_skipped(index, kind);
-}
+void sift_quarantine_stopped(Relation index, SiftQuarSkip kind) { sift_quarantine_skip(index, kind); warn_skipped(index, kind); }
+bool sift_quarantine_skips(Relation index, SiftQuarSkip kind) { if (!sift_index_quarantined(index)) return false; sift_quarantine_stopped(index, kind); return true; }
 
 void
 sift_quarantine_require(Relation index, const char *what)

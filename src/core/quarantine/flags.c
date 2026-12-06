@@ -10,6 +10,8 @@
 #include "core/cachebudget.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/flags.h"
+#include "core/quarantine/int.h"
+#include "core/quarantine/quarantine.h"
 #include "core/sift.h"
 
 typedef struct FlagMemo
@@ -87,4 +89,53 @@ sift_quar_meta_flagged(Relation index)
 		MemoryContextRegisterResetCallback(index->rd_indexcxt, &f->cb);
 	}
 	return flagged;
+}
+
+bool
+sift_quar_spill_has(const QuarShm *q, const QuarKey *key)
+{
+	for (uint32 i = 0; i < q->nspill; i++)
+		if (q->spill[i].rel == key->rel && q->spill[i].db == key->db && q->spill[i].spc == key->spc)
+			return true;
+	return false;
+}
+
+bool
+sift_quar_is_spilled(Relation index)
+{
+	QuarShm    *q = sift_quar_table();
+	QuarKey		key = {.db = index->rd_locator.dbOid,.spc = index->rd_locator.spcOid,.rel = index->rd_locator.relNumber};
+	bool		found;
+
+	if (q == NULL)
+		return false;
+	LWLockAcquire(&q->lock, LW_SHARED);
+	found = sift_quar_spill_has(q, &key);
+	LWLockRelease(&q->lock);
+	return found;
+}
+
+bool
+sift_quarantine_needs_mark(Relation index)
+{
+	QuarShm    *q;
+	QuarKey		key;
+	bool		needs = false;
+
+	if (!sift_quar_is_sift_index(index) || RecoveryInProgress() || index->rd_rel->relpersistence == RELPERSISTENCE_TEMP)
+		return false;
+	if ((q = sift_quar_table()) == NULL)
+		return false;
+	key = (QuarKey) {.db = index->rd_locator.dbOid,.spc = index->rd_locator.spcOid,.rel = index->rd_locator.relNumber};
+	LWLockAcquire(&q->lock, LW_SHARED);
+	for (int i = 0; i < Min(q->nused, sift_quar_entries()); i++)
+		if (q->entry[i].used && q->entry[i].file.rel == key.rel && q->entry[i].file.db == key.db && q->entry[i].file.spc == key.spc)
+		{
+			needs = q->entry[i].confirmed && !q->entry[i].persisted && !q->entry[i].unflaggable;
+			break;
+		}
+	if (!needs)
+		needs = sift_quar_spill_has(q, &key);
+	LWLockRelease(&q->lock);
+	return needs && (sift_meta_peek_format(index).flags & SIFT_META_QUARANTINED) == 0;
 }

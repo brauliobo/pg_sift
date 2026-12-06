@@ -221,9 +221,14 @@ refuse(SiftMaintShmem *m, const SiftMaintReq *r, SiftPacerTier tier, uint32 scor
 		if (m->refused[k].db == r->db && m->refused[k].rel == r->rel && m->refused[k].kind == r->kind && partition_key(r->kind, m->refused[k].part_id) == partition_key(r->kind, r->part_id))
 			return;
 	if (m->nrefused == SIFT_MAINT_REFUSED)
-		memmove(&m->refused[0], &m->refused[1], (SIFT_MAINT_REFUSED - 1) * sizeof(SiftMaintRefused));
-	else
-		m->nrefused++;
+	{
+		uint32 v = 0;
+		for (uint32 k = 1; k < m->nrefused; k++)
+			if (m->refused[k].score < m->refused[v].score || (m->refused[k].score == m->refused[v].score && m->refused[k].refused_at < m->refused[v].refused_at))
+				v = k;
+		if (score < m->refused[v].score) return;
+		memmove(&m->refused[v], &m->refused[v + 1], (SIFT_MAINT_REFUSED - 1 - v) * sizeof(SiftMaintRefused));
+	} else m->nrefused++;
 	m->refused[m->nrefused - 1] = (SiftMaintRefused) {.db = r->db,.rel = r->rel,.kind = r->kind,.tier = tier,.score = score,.part_id = r->part_id,.refused_at = now};
 }
 
@@ -541,7 +546,7 @@ sift_maint_complete(SiftMaintShmem *m, const SiftMaintHost *host, const SiftMain
 		case SIFT_MSTEP_MORE:
 			m->stats.completed++;
 			s->failures = s->crashes = 0;
-			sift_maint_requeue(m, s, 0);
+			s->enqueued_at = now; sift_maint_requeue(m, s, 0);
 			break;
 		case SIFT_MSTEP_BUSY:
 			sift_maint_requeue(m, s, now + SIFT_MAINT_BUSY_US);

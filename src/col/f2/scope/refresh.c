@@ -545,9 +545,9 @@ sift_f2_scope_refresh(Relation rel)
 					if (!needs_refresh[s])
 						continue;
 					sift_vacuum_delay_point();
-					sift_f2_pace_pay();
 					sift_f2s_cfg(rel, store, s, &sc);
 					ref = sift_f2s_build_scratch(refresh_one, heap, rel, store, &sc, &mr, snap);
+					sift_f2_pace_pay();
 					if (ref.flags & SIFT_SCOPEREF_ACTIVE)
 					{
 						expect[nbuilt] = expect_all[s];

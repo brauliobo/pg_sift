@@ -6,6 +6,7 @@
  */
 #include "core/host.h"
 
+#include "commands/vacuum.h"
 #include "port/pg_bitutils.h"
 #include "storage/lmgr.h"
 
@@ -15,6 +16,7 @@
 #include "core/cmp.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"
+#include "core/maint/pace.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "utils/memutils.h"
@@ -388,6 +390,8 @@ pack_batch(Relation rel, PackCand *cands, const PackBin *bins, int nbins)
 			packed += pack_bin(rel, cands + at, bins[b].n, &live, &live_valid, live_cx);
 			MemoryContextSwitchTo(old);
 			MemoryContextReset(tmp);
+			sift_vacuum_delay_point();
+			sift_f2_pace_pay();
 		}
 	if (live_valid)
 		sift_live_packed_set_free(&live);

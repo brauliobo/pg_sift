@@ -31,6 +31,7 @@
 
 #define POOL_STACK_BYTES	(1024 * 1024)
 #define POOL_IDLE_SECONDS	45
+#define POOL_WAIT_POLL_NS	(10 * 1000 * 1000L)
 
 #ifdef SIFT_TESTING
 static int idle_seconds = POOL_IDLE_SECONDS;
@@ -181,6 +182,48 @@ pool_main(void *p)
 	return NULL;
 }
 
+static void
+pool_wait(bool check_interrupts)
+{
+	bool		stopped = false;
+	int			leased;
+
+	pthread_mutex_lock(&pool.mu);
+	while (pool.finished_n < pool.active_n - 1)
+	{
+		struct timespec until;
+
+		clock_gettime(CLOCK_REALTIME, &until);
+		until.tv_nsec += POOL_WAIT_POLL_NS;
+		if (until.tv_nsec >= 1000000000L)
+		{
+			until.tv_sec += 1;
+			until.tv_nsec -= 1000000000L;
+		}
+		(void) pthread_cond_timedwait(&pool.cv_done, &pool.mu, &until);
+		if (check_interrupts && InterruptPending && InterruptHoldoffCount == 0 && !stopped && pool.finished_n < pool.active_n - 1)
+		{
+			SiftParStopFn stop = pool.stop;
+			void	   *ctx = pool.ctx;
+
+			stopped = true;
+			if (stop != NULL)
+			{
+				pthread_mutex_unlock(&pool.mu);
+				stop(ctx);
+				pthread_mutex_lock(&pool.mu);
+			}
+		}
+	}
+	pool.busy = false;
+	leased = pool.leased;
+	pool.leased = 0;
+	pthread_mutex_unlock(&pool.mu);
+	lease_give(leased);
+	if (check_interrupts)
+		CHECK_FOR_INTERRUPTS();
+}
+
 /* before_shmem_exit callbacks run last registered first: this one stops the job before ShutdownPostgres frees the memory the threads work in */
 static void
 pool_drain(int code, Datum arg)
@@ -188,7 +231,7 @@ pool_drain(int code, Datum arg)
 	if (!pool.busy)
 		return;
 	pool.stop(pool.ctx);
-	sift_par_pool_wait();
+	pool_wait(false);
 }
 
 static void
@@ -315,13 +358,13 @@ sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx
 void
 sift_par_pool_wait(void)
 {
-	pthread_mutex_lock(&pool.mu);
-	while (pool.finished_n < pool.active_n - 1)
-		pthread_cond_wait(&pool.cv_done, &pool.mu);
-	pool.busy = false;
-	pthread_mutex_unlock(&pool.mu);
-	lease_give(pool.leased);
-	pool.leased = 0;
+	pool_wait(true);
+}
+
+void
+sift_par_pool_drain(void)
+{
+	pool_wait(false);
 }
 
 bool

@@ -492,6 +492,7 @@ paced_step(const SiftMaintClaim *claim, void *arg)
 
 	sift_worker_queue_tier(claim->tier);
 	sift_pacer_queue_relation(claim->rel);
+	sift_f2_pace_begin();
 	step_claim = *claim;
 	step_skip = SIFT_SKIP_NONE;
 	stepping = true;
@@ -626,7 +627,12 @@ sift_maint_sched_worker_main(Datum main_arg)
 		if (idle >= SIFT_MAINT_IDLE_NAPS || yielded)
 			break;
 		if (ran == 0 && nap(m->naptime_ms))
+		{
+			sift_f2_pace_reset();
 			idle++;
+		}
+		else if (ran == 0)
+			sift_f2_pace_reset();
 	}
 	proc_exit(0);
 }

@@ -195,6 +195,12 @@ sift_standby_horizon_heartbeat(void)
 static uint64 wal_base;
 static TimestampTz wal_t0;
 
+static bool
+pace_active(void)
+{
+	return sift_worker_paced() || AmAutoVacuumWorkerProcess();
+}
+
 static void
 wal_pace(void)
 {
@@ -208,24 +214,45 @@ wal_pace(void)
 	}
 	for (;;)
 	{
+		TimestampTz now = GetCurrentTimestamp();
 		uint64		wal_bytes = pgWalUsage.wal_bytes - wal_base;
-		int64		elapsed_ms = Max((GetCurrentTimestamp() - wal_t0) / 1000, 0);
+		int64		elapsed_ms = Max((now - wal_t0) / 1000, 0);
 		int			kbps = sift_pacer_wal_rate_kbps(wal_bytes, elapsed_ms);
 
+		if (kbps <= 0)
+		{
+			wal_t0 = now;
+			wal_base = pgWalUsage.wal_bytes;
+			return;
+		}
 		wait = sift_f2_wal_deficit_ms(wal_bytes, kbps, elapsed_ms);
 		if (wait <= 0)
+		{
+			uint64		earned = (uint64) elapsed_ms * (uint64) kbps * 1024 / 1000;
+
+			if (elapsed_ms > 0 && wal_bytes <= earned)
+			{
+				wal_t0 = now;
+				wal_base = pgWalUsage.wal_bytes;
+			}
 			break;
+		}
 		sift_wait(SIFT_WAIT_MAINT_PACE, (long) Min(wait, 1000));
-	}
-	if (GetCurrentTimestamp() - wal_t0 > (TimestampTz) SIFT_F2_PACE_WINDOW_SECS * USECS_PER_SEC)
-	{
-		wal_t0 = GetCurrentTimestamp();
-		wal_base = pgWalUsage.wal_bytes;
 	}
 }
 
 static uint64 charged;
 static uint32 owed;
+
+void
+sift_f2_pace_begin(void)
+{
+	if (pace_active() && wal_t0 == 0)
+	{
+		wal_t0 = GetCurrentTimestamp();
+		wal_base = pgWalUsage.wal_bytes;
+	}
+}
 
 void
 sift_f2_pace_reset(void)
@@ -239,20 +266,23 @@ sift_f2_pace_reset(void)
 void
 sift_f2_pace_pay(void)
 {
-	if (!sift_worker_paced())
+	SiftPacerTier tier;
+
+	if (!pace_active())
 		return;
 	wal_pace();
+	tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
 	for (; owed > 0; owed--)
-		sift_pacer_pause((SiftPacerTier) sift_worker_tier(), InvalidOid);
+		sift_pacer_pause(tier, InvalidOid);
 }
 
 void
 sift_f2_pace_pages(uint64 npages)
 {
-	if (!sift_worker_paced())
+	if (!pace_active())
 		return;
 	owed += sift_f2_pace_units(&charged, npages);
-	if (!sift_worker_in_queue())
+	if (!sift_worker_in_queue() && !AmAutoVacuumWorkerProcess())
 		sift_f2_pace_pay();
 }
 #endif

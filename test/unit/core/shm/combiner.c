@@ -6,6 +6,7 @@
  * exits in apply() gives its slot back, and a leader that exits after it handed requests back to the stack wakes the one it told to lead them.
  */
 #define SIFT_SHM_STANDALONE 1
+#define SIFT_SHM_INTERRUPTS_HOOK 1
 
 #include "postgres.h"
 
@@ -15,9 +16,15 @@
 #undef qsort
 
 #include <errno.h>
+#include <setjmp.h>
 #include <time.h>
 
 #include "test/common/bench.h"
+
+static __thread bool test_intr_pending;
+extern __thread sigjmp_buf *sift_shm_jmp;
+static inline bool sift_shm_interrupts_pending(void) { return test_intr_pending; }
+static inline void sift_shm_check_interrupts(void) { if (test_intr_pending) { test_intr_pending = false; siglongjmp(*sift_shm_jmp, 1); } }
 
 #include "core/shm/combiner.c"
 #include "core/manifest_combiner.h"
@@ -595,12 +602,80 @@ test_manifest_queue_routing(void)
 	SIFT_CHECK(queues >= 160);
 }
 
+static int retry_calls;
+
+static void
+apply_retry_bound(void *ctx, SiftCombHdr *const *batch, uint32 n)
+{
+	int		   *fail_until = ctx;
+
+	retry_calls++;
+	if (sift_shm_procno == F && retry_calls <= *fail_until)
+		SIFT_SHM_RETHROW();
+	for (uint32 i = 0; i < n; i++)
+		batch[i]->out = (uint64) retry_calls;
+}
+
+static void *
+retry_follower_main(void *arg)
+{
+	TestSlot	req = {.who = F};
+	int			fail_until = *(int *) arg;
+	const SiftCombOps ops = {.same_group = same_group,.apply = apply_retry_bound,.max_batch = 8};
+
+	sift_shm_procno = F;
+	SIFT_SHM_TRY();
+	{
+		sift_comb_submit(&arena, &queue, &ops, &fail_until, &req.hdr, sizeof(req));
+	}
+	SIFT_SHM_CATCH();
+	{
+		f_threw = true;
+	}
+	SIFT_SHM_END_TRY();
+	pg_atomic_write_u32(&f_done, (uint32) req.hdr.out);
+	return NULL;
+}
+
+static void
+test_wait_slot_cancel_and_retry_bound(void)
+{
+	/* Case 1: parked follower interrupted in wait_slot before apply() starts cancels cleanly without leaking slot */
+	reset(10);
+	SIFT_CHECK(sift_shm_lock_try(&queue.lock));
+	start_f(&ops_fail);
+	/* Simulate follower interrupt while still WAITING on stack: leader_parked sees CANCELLED, detaches and resolves to RETRY */
+	pg_atomic_write_u32(&slots[f_idx].hdr.state, SIFT_COMB_CANCELLED);
+	sift_shm_unlock(&queue.lock);
+	SIFT_CHECK(join_f());
+	SIFT_CHECKF(slot_free(f_idx) && queue_lock_free(), "cancelled waiter slot must be released and queue lock free");
+
+	/* Case 2: boundary test at SIFT_COMB_MAX_RETRIES vs SIFT_COMB_MAX_RETRIES + 1 fallback to leader_locked */
+	for (int limit_delta = 0; limit_delta <= 1; limit_delta++)
+	{
+		int			fail_until = SIFT_COMB_MAX_RETRIES + limit_delta;
+
+		reset(11);
+		retry_calls = 0;
+		SIFT_CHECK(sift_shm_lock_try(&queue.lock));
+		SIFT_CHECK(pthread_create(&f_thread, NULL, retry_follower_main, &fail_until) == 0);
+		while (pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE)
+			sched_yield();
+		sift_shm_unlock(&queue.lock);
+		SIFT_CHECK(pthread_join(f_thread, NULL) == 0);
+		SIFT_CHECKF(f_threw, "parked leader failure throws on leader's own apply()");
+		for (int i = 0; i < SIFT_COMB_MAX_SLOTS; i++)
+			SIFT_CHECK(slot_free(i));
+	}
+}
+
 int
 main(void)
 {
 #ifndef __SANITIZE_THREAD__
 	/* ThreadSanitizer cannot follow the longjmp of an error out of apply() */
 	test_failed_parked_leader();
+	test_wait_slot_cancel_and_retry_bound();
 #endif
 	test_detached_parked_leader();
 	test_leader_keeps_applied_batch();

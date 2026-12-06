@@ -636,7 +636,7 @@ sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParAre
 		if (r.nthreads > 1 && sift_par_pool_busy())
 		{
 			job_stop(&r);
-			sift_par_pool_wait();
+			sift_par_pool_drain();
 		}
 		if (r.mode == SIFT_PAR_RING && !(r.completed && overflowed(&r, &err)))
 			ring_close(&r, false);

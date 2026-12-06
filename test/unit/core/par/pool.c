@@ -591,6 +591,85 @@ test_pool_stop(void)
 	}
 }
 
+#ifndef __SANITIZE_THREAD__
+typedef struct WaitCancelArg
+{
+	PoolJob    *j;
+	uint32		delay_ms;
+} WaitCancelArg;
+
+static void *
+fire_cancel_after(void *arg)
+{
+	WaitCancelArg *w = arg;
+	struct timespec ts = {.tv_sec = 0,.tv_nsec = (long) w->delay_ms * 1000000L};
+
+	while (atomic_load(&w->j->started) < 3)
+		sched_yield();
+	nanosleep(&ts, NULL);
+	QueryCancelPending = true;
+	InterruptPending = true;
+	return NULL;
+}
+
+static void
+test_pool_wait_interrupt(void)
+{
+	static PoolJob j;
+	pthread_t	canceler;
+	WaitCancelArg wa = {.j = &j,.delay_ms = 25};
+	struct timespec t0,
+				t1;
+	long		elapsed_ms;
+	bool		caught = false;
+	size_t		bytes0;
+	int			cancels0 = par_host_cancels_taken;
+
+	pgshim_reset();
+	bytes0 = pgshim_live_bytes();
+
+	/* Boundary: InterruptHoldoffCount > 0 prevents cancellation inside sift_par_pool_wait */
+	memset(&j, 0, sizeof(j));
+	InterruptHoldoffCount = 1;
+	InterruptPending = QueryCancelPending = true;
+	sift_par_pool_start(4, job_count, job_stop, &j);
+	sift_par_pool_wait();
+	InterruptHoldoffCount = 0;
+	InterruptPending = QueryCancelPending = false;
+	SIFT_CHECKF(!sift_par_pool_busy() && atomic_load(&j.ran[1]) == 1 && atomic_load(&j.ran[3]) == 1 && par_host_cancels_taken == cancels0,
+				"holdoff must defer cancel in sift_par_pool_wait");
+
+	/* Active wait with spinning helpers: cancel arrives mid-wait, invokes job_stop, drains all helpers, unwinds cleanly */
+	memset(&j, 0, sizeof(j));
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	sift_par_pool_start(4, job_spin, job_stop, &j);
+	SIFT_CHECK(pthread_create(&canceler, NULL, fire_cancel_after, &wa) == 0);
+	PG_TRY();
+	{
+		sift_par_pool_wait();
+	}
+	PG_CATCH();
+	{
+		caught = true;
+	}
+	PG_END_TRY();
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	SIFT_CHECK(pthread_join(canceler, NULL) == 0);
+	elapsed_ms = (t1.tv_sec - t0.tv_sec) * 1000L + (t1.tv_nsec - t0.tv_nsec) / 1000000L;
+	SIFT_CHECKF(caught && par_host_cancels_taken == cancels0 + 1, "sift_par_pool_wait must unwind on cancel");
+	SIFT_CHECKF(elapsed_ms < 500, "pool wait cancel took %ld ms (expected < 500 ms)", elapsed_ms);
+	SIFT_CHECKF(atomic_load(&j.stop) == 1 && !sift_par_pool_busy(), "pool must stop and clear busy flag");
+	SIFT_CHECKF(atomic_load(&j.ran[1]) == 1 && atomic_load(&j.ran[2]) == 1 && atomic_load(&j.ran[3]) == 1,
+				"all helpers must exit fn before sift_par_pool_wait throws");
+	/* Subsequent pool start reuses all 4 threads and leaks 0 bytes */
+	memset(&j, 0, sizeof(j));
+	sift_par_pool_start(4, job_count, job_stop, &j);
+	sift_par_pool_wait();
+	SIFT_CHECK(atomic_load(&j.ran[1]) == 1 && atomic_load(&j.ran[2]) == 1 && atomic_load(&j.ran[3]) == 1);
+	SIFT_CHECKF(pgshim_live_bytes() == bytes0, "zero leaked bytes after cancel (%zu vs %zu)", pgshim_live_bytes(), bytes0);
+}
+#endif
+
 static void
 test_pool_exit(void)
 {
@@ -892,6 +971,7 @@ main(void)
 	test_run_drain();
 #ifndef __SANITIZE_THREAD__
 	test_run_cancel();
+	test_pool_wait_interrupt();
 #endif
 	test_pool_exit();
 	puts("par_core: ok");

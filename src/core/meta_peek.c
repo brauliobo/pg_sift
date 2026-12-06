@@ -173,7 +173,12 @@ sift_maint_rescan_db(void)
 		rel = try_relation_open(relid, NoLock);
 		if (rel != NULL)
 		{
-			if (!sift_index_quarantined(rel))
+			if (sift_index_quarantined(rel))
+			{
+				if (sift_quarantine_needs_mark(rel))
+					(void) sift_maint_enqueue_here(&(SiftMaintReq) {.db = MyDatabaseId,.rel = relid,.kind = SIFT_MK_QUARANTINE_MARK,.tier = SIFT_MAINT_TIER_DEFAULT});
+			}
+			else
 			{
 				SiftMetaPeek peek = sift_meta_peek_format(rel);
 

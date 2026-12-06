@@ -29,6 +29,9 @@
 #define SIFT_COMB_DONE			2U
 #define SIFT_COMB_RETRY			3U	/* the leader failed or exited before it applied the request: its writer parks it again */
 #define SIFT_COMB_LEAD			4U	/* the request is at the bottom of the stack again: its writer leads it */
+#define SIFT_COMB_APPLYING		5U	/* the leader is applying this slot's batch: do not cancel until resolved */
+#define SIFT_COMB_CANCELLED		6U	/* a waiting follower was interrupted before apply started */
+#define SIFT_COMB_MAX_RETRIES	64
 
 /* First member of every request slot */
 typedef struct SiftCombHdr
