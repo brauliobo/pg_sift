@@ -255,7 +255,7 @@ struct SiftConnStale
 	struct
 	{
 		Relation	heap,
-					index;
+					index;		/* NULL: no index of the parent serves the connection in format major 1 now, so nothing vouches for its flags */
 		SiftConnStamp now;
 		uint32		horizon;
 		bool		vouches;
@@ -281,7 +281,11 @@ sift_conn_stale_begin(Relation index, MemoryContext mcxt)
 	s->snap = IsInParallelMode() ? GetActiveSnapshot() : GetTransactionSnapshot();
 	for (int i = 0; i < s->n; i++)
 	{
-		s->c[i].index = index_open(sift_conn_route_parent(heap, index, specs->c[i], &s->c[i].heap), AccessShareLock);
+		const Oid	pidx = sift_conn_route_serving(heap, index, specs->c[i], &s->c[i].heap);
+
+		if (!OidIsValid(pidx))
+			continue;
+		s->c[i].index = index_open(pidx, AccessShareLock);
 #ifdef SIFT_TESTING
 		sift_col_test_inval(index);
 #endif
@@ -331,7 +335,8 @@ sift_conn_stale_end(SiftConnStale *s)
 {
 	for (int i = 0; i < s->n; i++)
 	{
-		index_close(s->c[i].index, NoLock);
+		if (s->c[i].index != NULL)
+			index_close(s->c[i].index, NoLock);
 		table_close(s->c[i].heap, NoLock);
 	}
 }

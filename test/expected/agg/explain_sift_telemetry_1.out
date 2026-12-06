@@ -52,12 +52,13 @@ CREATE FUNCTION window_q(lo text, hi text, aggs text DEFAULT 'sum(v)') RETURNS t
 $$;
 -- the summary as built: a year, two months and the days of the window's last month from the stored cubes; plain EXPLAIN (ANALYZE) says nothing of it
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, ');
-            sift_lines            
-----------------------------------
+                           sift_lines                           
+----------------------------------------------------------------
  Custom Scan (Sift Scope Summary)
  Scope Source: Stored summary
  Summary Coverage: Current
-(3 rows)
+ ->  Custom Scan (Sift Join Filter) on facts f (never executed)
+(4 rows)
 
 SELECT * FROM sift_lines(window_q('2025-01-01', '2026-03-15'), 'ANALYZE, SIFT, ');
              sift_lines             

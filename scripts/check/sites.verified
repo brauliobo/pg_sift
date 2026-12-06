@@ -172,7 +172,7 @@ src/agg/exec.c	open_table	guarded	the OID is a relation of the plan of Sift Aggr
 src/agg/join/period.c	bound_of	guarded	the type is one of the built-in types range_of names (date, int4, int8, timestamp, timestamptz): lookup_type_cache never returns NULL and each has its btree opfamily with every comparison strategy
 src/agg/join/period.c	compare	guarded	the type is one of the built-in types range_of names (date, int4, int8, timestamp, timestamptz): lookup_type_cache never returns NULL and each has its btree opfamily with every comparison strategy
 src/col/am/conn_route.c	listed_parent	guarded	the parent table is looked up with missing_ok true and OidIsValid tested; the parent attribute is tested for InvalidAttrNumber
-src/col/am/conn_route.c	route_parent	guarded	the relation is open (a valid OID); get_attnum returns InvalidAttrNumber for an unknown column and the function tests it right after
+src/col/am/conn_route.c	serving_parent	guarded	the relation is open (a valid OID); get_attnum returns InvalidAttrNumber for an unknown column and the function tests it right after
 src/col/am/conn_route.c	sift_conn_serving_index	guarded	the index OID comes from RelationGetIndexList of a heap the caller holds open with a lock; DROP INDEX waits for the lock on the heap
 src/col/f1/conn/conn.c	sift_conn_children	guarded	pg_depend is a system catalog: it always exists
 src/col/f2/track.c	ctx_copies	guarded	the NULL of get_rel_name and of try_relation_open (an index dropped meanwhile) is tested before any use: the candidate is skipped

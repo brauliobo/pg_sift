@@ -46,15 +46,15 @@ test/expected/agg/explain_sift_1.out	df3ae642918652e8f74e9d4f55af3adc1b0215cd	17
 test/expected/agg/explain_sift_1.out	e70e54a335cde70ccc9def63921b30deb4e20cfa	17	sift_lines
 test/expected/agg/explain_sift_1.out	f7480ee6316af30a0e7029c5b8f0b129ab9339f6	17	t              | t
 test/expected/agg/explain_sift_telemetry_1.out	18d9ed51dfa24c1aa3f6c552dcd5f201bd208275	17	sift_lines
-test/expected/agg/explain_sift_telemetry_1.out	4c2d17160df337da9eb241fc56c6b547356a86fb	17	
+test/expected/agg/explain_sift_telemetry_1.out	244b7193d26ff09df9f681c33d05c667fec819d6	17	
+test/expected/agg/explain_sift_telemetry_1.out	26f0a5199c53b5145db3ed454b07cc4a6edac445	17	
 test/expected/agg/explain_sift_telemetry_1.out	4cc39a0ebeec01ba4d10f438a3870ff10d671694	17	sift_lines
-test/expected/agg/explain_sift_telemetry_1.out	4ce4e55ff5385ff8330e3805afc310b7142ad300	17	
+test/expected/agg/explain_sift_telemetry_1.out	4e0030795ad794b3872d3853b00c4ae60a45b9f2	17	
+test/expected/agg/explain_sift_telemetry_1.out	79cd3d8c523c6ea593602574026f547aef31d42d	17	
 test/expected/agg/explain_sift_telemetry_1.out	88688399a4a125fc8f86eb56ac429a79a2c331f3	17	3           | 400          | 0
 test/expected/agg/explain_sift_telemetry_1.out	8b095b3d8276f1102b4317e76abdaf029d8702d7	17	
-test/expected/agg/explain_sift_telemetry_1.out	8dec4f4091e1ff1b5eb776576b74edc4071ebfaf	17	
-test/expected/agg/explain_sift_telemetry_1.out	bdbf1072c82c9945ddcc2ea090ac9209f129a4da	17	
+test/expected/agg/explain_sift_telemetry_1.out	d2fdc6cef89bbbfd2bb26e60b11d91db219b2d11	17	
 test/expected/agg/explain_sift_telemetry_1.out	d6a35b8c065ed5f65d0c5ba236cdf8f5dc6cb72b	17	
-test/expected/agg/explain_sift_telemetry_1.out	eb8a7adaf57fbd208763186cd6ac6c690ccae7d1	17	
 test/expected/agg/explain_sift_telemetry_1.out	f93460c8611552764ffb8eca9ea93be298d27bb4	17	
 test/expected/agg/first_row_dup_1.out	a58f6662c4ab61b31097259e2c3489cdf00ad151	17	t      |           0 | t
 test/expected/agg/fuse/arms_1.out	e8bcc6d18e007b972769812b3c4da0722a579439	18	3 | t                  | t                    | t
