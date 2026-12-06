@@ -188,9 +188,10 @@ rcol_in_kexpr_walker(Node *n, void *attno)
 }
 
 static bool
-ext_key_probes_raise(const SiftAggExt *x)
+ext_key_probes_raise(PlannerInfo *root, const SiftAggExt *x)
 {
-	bool		raises = agg_node_may_raise((Node *) x->kexpr);
+	bool		raises = x->kexpr != NIL &&
+		(root != NULL ? agg_planned_virtual_expr_may_raise(root, (Node *) x->kexpr) : agg_node_may_raise((Node *) x->kexpr));
 
 	for (int i = 0; !raises && i < x->nrcol; i++)
 	{
@@ -215,7 +216,7 @@ sift_agg_spec_ext(AggPlan *p)
 		x->empty_reads = (x->quals_first || x->elem.fn != SAGG_E_UNNEST || x->elem_array != NIL) ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE;
 	else
 		x->empty_reads = x->quals_first && x->nmain > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
-	x->key_raises = ext_key_probes_raise(x);
+	x->key_raises = ext_key_probes_raise(p->root, x);
 	x->probe_empty = x->key_raises && x->ndims > 0 ?
 		sift_agg_join_probe_empty_reads(p->root, p->out, p->rel->relid, p->elem_rel != NULL ? p->elem_rel->relids : NULL, true) : SAGG_EMPTY_NONE;
 	x->first_quals = x->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;

@@ -669,6 +669,12 @@ probe_raises_unsafe(PlannerInfo *root, RelOptInfo *out, Relids cut, const SiftAg
 }
 
 static bool
+virtual_expr_may_raise(PlannerInfo *root, const Node *expr)
+{
+	return expr != NULL && (root != NULL ? agg_planned_virtual_expr_may_raise(root, unconstify(Node *, expr)) : agg_node_may_raise(unconstify(Node *, expr)));
+}
+
+static bool
 pre_derive_raises(const AggPlan *p)
 {
 	if (p->derive_raises)
@@ -684,7 +690,7 @@ pre_derive_raises(const AggPlan *p)
 			SiftAggPgItem it;
 
 			sift_agg_pgexpr_item(&p->spec, d, &it);
-			if (agg_node_may_raise((Node *) it.expr))
+			if (virtual_expr_may_raise(p->root, (const Node *) it.expr))
 				return true;
 		}
 	}
@@ -699,20 +705,20 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 
 	if (!sift_agg_ext_piped(x))
 		return false;
-	if (gen_raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr))
+	if (gen_raises && x->jexpr != NIL && virtual_expr_may_raise(p->root, (const Node *) x->jexpr))
 		return true;
 	for (int d = 0; d < sh->nd; d++)
 		if (sift_star_keeps_fact(x->dim[d].mode) && x->on[d] != NIL)
 		{
-			if (gen_raises || (x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)) ||
-				agg_rinfos_may_raise(sh->resid) || (x->resid != NIL && agg_node_may_raise((Node *) x->resid)))
+			if (gen_raises || (x->jexpr != NIL && virtual_expr_may_raise(p->root, (const Node *) x->jexpr)) ||
+				agg_rinfos_may_raise(sh->resid) || (x->resid != NIL && virtual_expr_may_raise(p->root, (const Node *) x->resid)))
 				return true;
 			for (int j = d + 1; j < sh->nd; j++)
 			{
-				if (dim_raises(&sh->dim[j]) || (x->on[j] != NIL && agg_node_may_raise((Node *) x->on[j])))
+				if (dim_raises(&sh->dim[j]) || (x->on[j] != NIL && virtual_expr_may_raise(p->root, (const Node *) x->on[j])))
 					return true;
 				for (int k = 0; k < x->dim[j].nkeys; k++)
-					if (x->dim[j].kx[k] > 0 && agg_node_may_raise((Node *) list_nth(x->kexpr, x->dim[j].kx[k] - 1)))
+					if (x->dim[j].kx[k] > 0 && virtual_expr_may_raise(p->root, (const Node *) list_nth(x->kexpr, x->dim[j].kx[k] - 1)))
 						return true;
 			}
 		}

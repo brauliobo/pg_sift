@@ -500,7 +500,7 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 {
 	SiftAggExt  *x = p->spec.ext;
 	const Oid	restype = getBaseType(exprType((Node *) e));
-	const bool	raises = agg_node_may_raise((Node *) e);
+	const bool	raises = p->root != NULL ? agg_planned_virtual_expr_may_raise(p->root, (Node *) e) : agg_node_may_raise((Node *) e);
 	Node	   *je;
 
 	if (!sift_agg_ext_piped(x) ||
@@ -516,7 +516,8 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 			p->jexpr_unordered = true;
 		p->jexpr_last_order = p->jexpr_order;
 	}
-	x->jexpr_row |= raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr);
+	x->jexpr_row |= raises && x->jexpr != NIL &&
+		(p->root != NULL ? agg_planned_virtual_expr_may_raise(p->root, (Node *) x->jexpr) : agg_node_may_raise((Node *) x->jexpr));
 	x->jexpr = lappend(x->jexpr, je);
 	*out = (SiftAggCol) {.typid = restype,.scale = sift_agg_type_native(restype) ? 0 : SIFT_AGG_SCALE_DATUM,.src = SAGG_SRC_DIM,.dim = SIFT_AGG_JOINED_DIM,
 	.slot = list_length(x->jexpr) - 1,.collid = exprCollation((Node *) e)};

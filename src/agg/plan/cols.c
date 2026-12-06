@@ -677,7 +677,7 @@ sift_agg_piped_keeps_fact(const AggPlan *p)
 	const SiftAggExt *x = p->xseed;
 
 	if (x->series.lo > 0 || x->resid != NIL || x->kexpr != NIL ||
-		(x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)) ||
+		(x->jexpr != NIL && (p->root != NULL ? agg_planned_virtual_expr_may_raise(p->root, (Node *) x->jexpr) : agg_node_may_raise((Node *) x->jexpr))) ||
 		sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref))
 		return false;
 	for (int d = 0; d < x->ndims; d++)

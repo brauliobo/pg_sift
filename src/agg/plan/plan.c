@@ -235,7 +235,7 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 				break;
 		}
 		const bool	score = !two && !string_agg && !sift_agg_kind_distinct(g.kind) && sift_agg_score_col(p, arg, &g.arg);
-		const bool	derived_ok = !two && !sift_agg_kind_valued(g.kind) && !(g.fclause != 0 && sift_agg_ext_piped(p->xseed) && agg_node_may_raise((Node *) arg));
+		const bool	derived_ok = !two && !sift_agg_kind_valued(g.kind) && !(g.fclause != 0 && sift_agg_ext_piped(p->xseed) && (p->root != NULL ? agg_planned_expr_may_raise(p->root, (Node *) arg) : agg_node_may_raise((Node *) arg)));
 
 		if (list_length(unfiltered.args) != (two || string_agg ? 2 : 1) ||
 			!(score || ((sift_agg_read_of(p, arg, !two, &g.arg) || sift_agg_read_numeric_path(p, arg, &g.arg) ||
@@ -270,7 +270,7 @@ compile_agg_gen(AggPlan *p, Aggref *a)
 
 	unfiltered.aggfilter = NULL;
 	if ((sift_agg_ext_piped(p->xseed) && sift_agg_gen_raises(list_make1(a)) &&
-		 (p->derive_raises || (p->xseed->jexpr != NIL && agg_node_may_raise((Node *) p->xseed->jexpr)) ||
+		 (p->derive_raises || (p->xseed->jexpr != NIL && agg_planned_virtual_expr_may_raise(p->root, (Node *) p->xseed->jexpr)) ||
 		  sift_agg_gen_raises(p->spec.gen_written))) ||
 		!sift_agg_placeholder_values(p, (Node *) a->args, (Node **) &unfiltered.args) ||
 		!sift_agg_placeholder_values(p, (Node *) a->aggdirectargs, (Node **) &unfiltered.aggdirectargs) || (ref = sift_agg_gen_compile(p, &unfiltered, &g)) == NULL || (a->aggfilter != NULL && !sift_agg_compile_filter(p, a->aggfilter, &g.fclause)))
