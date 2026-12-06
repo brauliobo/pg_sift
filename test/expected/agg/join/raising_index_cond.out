@@ -91,7 +91,73 @@ SELECT q, (check_q(q)).* FROM (VALUES
 (2 rows)
 
 RESET enable_seqscan;
+-- a key of an index of the fact table (rs_dim_score, the ones of its partitions in rsp): PostgreSQL may parameterize the scan of the fact by the dimension on the outer side of an inner or
+-- a right join, and test it for every dimension row (dimension row 900 divides by zero and matches no fact row)
+CREATE TABLE rs (id int NOT NULL, dim_id int NOT NULL, kind text NOT NULL, score numeric NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO rs SELECT id, dim_id, kind, id % 7 FROM rf;
+CREATE INDEX rs_col ON rs USING sift_col (id, dim_id, kind, score);
+CREATE INDEX rs_dim_score ON rs (dim_id, score);
+CREATE TABLE rsp (id int NOT NULL, dim_id int NOT NULL, kind text NOT NULL, score numeric NOT NULL) PARTITION BY RANGE (id);
+CREATE TABLE rsp_0 PARTITION OF rsp FOR VALUES FROM (MINVALUE) TO (1500) WITH (autovacuum_enabled = false);
+CREATE TABLE rsp_1 PARTITION OF rsp FOR VALUES FROM (1500) TO (MAXVALUE) WITH (autovacuum_enabled = false);
+INSERT INTO rsp SELECT * FROM rs;
+CREATE INDEX rsp_col ON rsp USING sift_col (id, dim_id, kind, score);
+CREATE INDEX rsp_dim_score ON rsp (dim_id, score);
+CREATE TABLE rz (id int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO rz SELECT i FROM generate_series(1, 50) i UNION ALL SELECT 900;
+-- an index of binary-coercible cast expressions: on varchar of a text column (rx, and the partitions of rxp) and on text of a varchar one (rv)
+CREATE TABLE rx (id int NOT NULL, kind varchar(20) NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO rx SELECT id, kind FROM rd;
+CREATE INDEX rx_id_kind ON rx (id, (kind::text));
+CREATE TABLE rxp (id int NOT NULL, kind varchar(20) NOT NULL) PARTITION BY HASH (id);
+CREATE TABLE rxp_0 PARTITION OF rxp FOR VALUES WITH (MODULUS 2, REMAINDER 0) WITH (autovacuum_enabled = false);
+CREATE TABLE rxp_1 PARTITION OF rxp FOR VALUES WITH (MODULUS 2, REMAINDER 1) WITH (autovacuum_enabled = false);
+INSERT INTO rxp SELECT id, kind FROM rd;
+CREATE INDEX rxp_0_id_kind ON rxp_0 (id, (kind::text));
+CREATE INDEX rxp_1_id_kind ON rxp_1 (id, (kind::text));
+CREATE TABLE rv (id int NOT NULL, kind text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO rv SELECT id, upper(kind) FROM rd;
+CREATE INDEX rv_id_kind ON rv (id, (lower(kind)::varchar));
+-- arms of a UNION ALL that cast varchar to text, over tables with a plain index
+CREATE TABLE ru1 (id int NOT NULL, kind varchar(20) NOT NULL) WITH (autovacuum_enabled = false);
+CREATE TABLE ru2 (id int NOT NULL, kind varchar(20) NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO ru1 SELECT id, kind FROM rd WHERE id <= 25;
+INSERT INTO ru2 SELECT id, kind FROM rd WHERE id > 25;
+CREATE INDEX ru1_id_kind ON ru1 (id, kind);
+CREATE INDEX ru2_id_kind ON ru2 (id, kind);
+VACUUM ANALYZE rs, rsp, rz, rx, rxp, rv, ru1, ru2;
+SELECT q, (check_q(q)).* FROM (VALUES
+	($$SELECT f.kind, count(*) FROM rs f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*) FROM rs f RIGHT JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*) FROM rsp f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*) FROM rsp f RIGHT JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rx d ON d.id = f.dim_id AND d.kind::text < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rxp d ON d.id = f.dim_id AND d.kind::text < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rv d ON d.id = f.dim_id AND lower(d.kind)::varchar < (100.0 / (f.id - 900))::text
+		GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d
+		ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind$$),
+	-- conditions that cannot raise are still the node's
+	($$SELECT f.kind, count(*) FROM rs f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 + d.id GROUP BY f.kind$$),
+	($$SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rx d ON d.id = f.dim_id AND d.kind::text < f.kind GROUP BY f.kind$$)
+) v(q);
+                                                                          q                                                                           |      node      | same |                                       got                                        
+------------------------------------------------------------------------------------------------------------------------------------------------------+----------------+------+----------------------------------------------------------------------------------
+ SELECT f.kind, count(*) FROM rs f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind                                    | none           | t    | error: division by zero
+ SELECT f.kind, count(*) FROM rs f RIGHT JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind                              | none           | t    | error: division by zero
+ SELECT f.kind, count(*) FROM rsp f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind                                   | none           | t    | error: division by zero
+ SELECT f.kind, count(*) FROM rsp f RIGHT JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 / (d.id - 900) GROUP BY f.kind                             | none           | t    | error: division by zero
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rx d ON d.id = f.dim_id AND d.kind::text < (100.0 / (f.id - 900))::text GROUP BY f.kind     | none           | t    | error: division by zero
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rxp d ON d.id = f.dim_id AND d.kind::text < (100.0 / (f.id - 900))::text GROUP BY f.kind    | none           | t    | error: division by zero
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rv d ON d.id = f.dim_id AND lower(d.kind)::varchar < (100.0 / (f.id - 900))::text          +| none           | t    | error: division by zero
+                 GROUP BY f.kind                                                                                                                      |                |      | 
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d+| none           | t    | error: division by zero
+                 ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind                                                         |                |      | 
+ SELECT f.kind, count(*) FROM rs f JOIN rz d ON f.dim_id = d.id AND f.score < 100.0 + d.id GROUP BY f.kind                                            | Sift Aggregate | t    | (k0,599) | (k1,600) | (k2,600) | (k3,600) | (k4,600)
+ SELECT f.kind, count(*), count(d.id) FROM rf f LEFT JOIN rx d ON d.id = f.dim_id AND d.kind::text < f.kind GROUP BY f.kind                           | Sift Aggregate | t    | (k0,599,0) | (k1,600,180) | (k2,600,420) | (k3,600,600) | (k4,600,600) | (z,1,0)
+(10 rows)
+
 RESET enable_hashjoin;
 RESET enable_mergejoin;
-DROP TABLE rf, rd, ro, rh, ri_c, ri;
+DROP TABLE rf, rd, ro, rh, ri_c, ri, rs, rsp, rz, rx, rxp, rv, ru1, ru2;
 DROP FUNCTION check_q(text), node_of(text), answer(text);
