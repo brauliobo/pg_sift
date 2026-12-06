@@ -9,6 +9,7 @@
 #include "access/table.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_index.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
@@ -18,6 +19,7 @@
 #include "utils/relcache.h"
 #include "utils/snapmgr.h"
 #include "utils/syscache.h"
+#include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
 #include "agg/plan/int.h"
@@ -224,4 +226,48 @@ sift_agg_rel_unique_on(const RelOptInfo *rel, int n, const SiftAggKey *keys)
 			return true;
 	}
 	return false;
+}
+
+bool
+sift_agg_query_one_row_at_most(const Query *q)
+{
+	RangeTblEntry *t;
+	SiftAggKey	keys[64];
+	int			n = 0;
+
+	if (q->setOperations != NULL || q->hasTargetSRFs || q->groupingSets != NIL || q->hasWindowFuncs || q->limitOffset != NULL)
+		return false;
+	if (list_length(q->rtable) == 1 && linitial_node(RangeTblEntry, q->rtable)->rtekind == RTE_RESULT)
+		return true;
+	if (q->hasAggs)
+		return q->groupClause == NIL;
+	if (q->groupClause != NIL || q->distinctClause != NIL || q->jointree == NULL || list_length(q->rtable) != 1 || q->jointree->quals == NULL)
+		return false;
+	t = linitial_node(RangeTblEntry, q->rtable);
+	if (t->rtekind != RTE_RELATION || t->relkind != RELKIND_RELATION)
+		return false;
+	foreach_ptr(Node, cl, IsA(q->jointree->quals, List) ? (List *) q->jointree->quals : make_ands_implicit((Expr *) q->jointree->quals))
+	{
+		OpExpr	   *op;
+		Node	   *l,
+				   *r;
+		TypeCacheEntry *tc;
+
+		if (!IsA(cl, OpExpr) || list_length((op = (OpExpr *) cl)->args) != 2)
+			continue;
+		l = strip_relabel(linitial(op->args));
+		r = strip_relabel(lsecond(op->args));
+		if (IsA(r, Var))
+		{
+			Node	   *x = l;
+
+			l = r;
+			r = x;
+		}
+		if (!IsA(l, Var) || ((Var *) l)->varlevelsup != 0 || ((Var *) l)->varattno < 1 || !IsA(r, Const) || ((Const *) r)->constisnull ||
+			(tc = lookup_type_cache(((Var *) l)->vartype, TYPECACHE_EQ_OPR))->eq_opr != op->opno || exprType(r) != ((Var *) l)->vartype || n >= lengthof(keys))
+			continue;
+		keys[n++] = (SiftAggKey) {.expr = l,.opno = op->opno,.collid = op->inputcollid};
+	}
+	return n > 0 && sift_agg_unique_key(t->relid, 1, n, 0, keys);
 }

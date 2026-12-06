@@ -37,9 +37,9 @@ BEGIN
 END $$;
 
 -- a join on an expression of the columns of the dimension: IN, an inner join, a left join and its ON clause
-SELECT * FROM check_q($$SELECT kind, count(*) AS n, sum(amount) AS total FROM t WHERE parent_id IN (SELECT id + 1 FROM dims WHERE active) AND gone IS NULL GROUP BY 1 ORDER BY 1$$);
-SELECT * FROM check_q($$SELECT d.tier, count(*) AS n, sum(t.qty) AS q FROM t JOIN dims d ON d.id * 2 = t.parent_id WHERE t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
-SELECT * FROM check_q($$SELECT t.kind, count(d.id) AS n FROM t LEFT JOIN dims d ON d.id + 3 = t.parent_id AND d.active WHERE t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
+SELECT * FROM check_q($$SELECT kind, count(*) AS n, sum(amount) AS total FROM t WHERE parent_id IN (SELECT (id % 100000) + 1 FROM dims WHERE active) AND gone IS NULL GROUP BY 1 ORDER BY 1$$);
+SELECT * FROM check_q($$SELECT d.tier, count(*) AS n, sum(t.qty) AS q FROM t JOIN dims d ON (d.id % 100000) * 2 = t.parent_id WHERE t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
+SELECT * FROM check_q($$SELECT t.kind, count(d.id) AS n FROM t LEFT JOIN dims d ON (d.id % 100000) + 3 = t.parent_id AND d.active WHERE t.gone IS NULL GROUP BY 1 ORDER BY 1$$);
 
 -- the month of a date and of a timestamp, and the keys PostgreSQL computes, under a join
 SELECT * FROM check_q($$SELECT d.tier, date_trunc('month', t.ts)::date AS month, count(*) AS n FROM t JOIN dims d ON d.id = t.parent_id WHERE t.gone IS NULL GROUP BY 1, 2 ORDER BY 1, 2$$);

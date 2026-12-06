@@ -267,7 +267,7 @@ sift_agg_join_fact_probed_raises(PlannerInfo *root, Relids cut, const RelOptInfo
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
-		raises |= !ri->pseudoconstant && agg_query_expr_may_raise(root->parse, (Node *) ri->clause);
+		raises |= !ri->pseudoconstant && agg_node_may_raise((Node *) ri->clause);
 	return raises && bms_is_member(fact->relid, cut);
 }
 

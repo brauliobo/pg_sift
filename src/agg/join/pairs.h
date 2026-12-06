@@ -39,7 +39,7 @@ extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh,
  */
 extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
 /*
- * fact has a condition that may raise for a row the WHERE keeps (agg_query_expr_may_raise), and PostgreSQL's plan may not test it on every fact row (fact is in cut, of
+ * fact has a condition that may raise (agg_node_may_raise: its sibling conditions need not run before it), and PostgreSQL's plan may not test it on every fact row (fact is in cut, of
  * sift_agg_join_cut_rels): the scan of a plan of sift tests every row
  */
 extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, Relids cut, const RelOptInfo *fact);

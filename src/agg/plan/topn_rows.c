@@ -135,16 +135,28 @@ rows_quals(AggPlan *p)
 	return ok;
 }
 
+/* n with no window function: the scan computes those over the whole set from every row */
+static Node *
+no_windows(Node *n, void *cx)
+{
+	if (n != NULL && IsA(n, WindowFunc))
+		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+	return expression_tree_mutator(n, no_windows, cx);
+}
+
 /*
- * what of n may raise for one row and not another, the rest NULL: a window function, which the scan computes over the whole set from every row, what reads no column of the row (a
- * parameter, an outer value), which raises for every row alike, and a hashed sub-plan, which runs once and tests each row by its comparison
+ * what of n may raise for one row and not another, the rest NULL: a window function, what reads no column of the row (a parameter, an outer value), which raises for every row alike,
+ * and a hashed sub-plan, which runs once and tests each row by its comparison; but in a branch PostgreSQL may skip (CASE, AND, OR, COALESCE) all of it, which it computes for the rows
+ * that enter the branch alone
  */
 static Node *
 row_part(Node *n, void *cx)
 {
+	if (n != NULL && (IsA(n, CaseExpr) || (IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop != NOT_EXPR) || IsA(n, CoalesceExpr)))
+		return no_windows(n, cx);
 	if (n != NULL && IsA(n, SubPlan) && ((SubPlan *) n)->useHashTable)
 		return row_part(((SubPlan *) n)->testexpr, cx);
-	if (n != NULL && (IsA(n, WindowFunc) || (!IsA(n, List) && !IsA(n, TargetEntry) && !IsA(n, CaseWhen) && !IsA(n, Const) && !contain_var_clause(n))))
+	if (n != NULL && (IsA(n, WindowFunc) || (!IsA(n, List) && !IsA(n, TargetEntry) && !IsA(n, Const) && !contain_var_clause(n))))
 		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
 	return expression_tree_mutator(n, row_part, cx);
 }
@@ -159,17 +171,18 @@ output_late(PlannerInfo *root, Node *e)
 	return cost.per_tuple > 10 * cpu_operator_cost;
 }
 
-/* n, an output or a sort key of q, may raise for one row its WHERE keeps and not another; for any row of them when the scan skips the rows of an OFFSET, which PostgreSQL computes */
+/* n, an output or a sort key of the query, may raise for one row its WHERE keeps and not another; for any row of them, an init plan's parameter too, when the scan skips the rows of an OFFSET,
+ * which PostgreSQL computes */
 static bool
-row_raises(Query *q, Node *n)
+row_raises(PlannerInfo *root, Node *n)
 {
-	return agg_query_expr_may_raise(q, q->limitOffset != NULL ? n : row_part(n, NULL));
+	return agg_planned_expr_may_raise(root, root->parse->limitOffset != NULL ? n : row_part(n, NULL));
 }
 
 /*
  * PostgreSQL computes the outputs and the sort keys of every row it sorts, and of the rows of its OFFSET; the scan computes the outputs other than the keys for the best K alone, the keys
  * of none of the rows of the granules it skips past the bound of its first key when that is a column of the table (agg/topn/rows.c), those after the ones it sorts by for the rows that tie
- * on them, and none of the rows of the OFFSET: none of those may raise
+ * on them, and none of the rows of the OFFSET, nor of the row past the K-th that the Limit of WITH TIES reads: none of those may raise
  */
 static bool
 rows_quiet(AggPlan *p)
@@ -184,7 +197,8 @@ rows_quiet(AggPlan *p)
 	{
 		const SortGroupClause *key = get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause);
 
-		raises |= (key != NULL ? bounded || list_member_ptr(tied, key) : q->limitOffset != NULL || !output_late(p->root, (Node *) te->expr)) && row_raises(q, (Node *) te->expr);
+		raises |= (key != NULL ? bounded || list_member_ptr(tied, key) : q->limitOffset != NULL || q->limitOption == LIMIT_OPTION_WITH_TIES || !output_late(p->root, (Node *) te->expr)) &&
+			row_raises(p->root, (Node *) te->expr);
 	}
 	return !raises || agg_refused_at(p, AGG_REFUSE_TOPN_SHAPE, NULL);
 }
