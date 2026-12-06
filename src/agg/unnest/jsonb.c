@@ -24,6 +24,7 @@
 #include "agg/ht/ht.h"
 #include "agg/gather.h"
 #include "agg/plan/int.h"
+#include "agg/plan/unnest.h"
 #include "agg/datum.h"
 #include "agg/expr/pg.h"
 #include "agg/unnest/jsonb.h"

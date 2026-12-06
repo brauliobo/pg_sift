@@ -18,85 +18,10 @@
 #include "utils/lsyscache.h"
 
 #include "agg/ht/ht.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/exists_lookup.h"
-
-typedef struct OuterRefCheck
-{
-	int			depth;
-	bool		found;
-} OuterRefCheck;
-
-static bool
-outer_ref_walk(Node *n, OuterRefCheck *c)
-{
-	bool		r;
-
-	if (n == NULL || c->found)
-		return false;
-	if (IsA(n, Var))
-	{
-		if (((const Var *) n)->varlevelsup > c->depth)
-			c->found = true;
-		return false;
-	}
-	if (IsA(n, Aggref))
-	{
-		if (((const Aggref *) n)->agglevelsup > c->depth)
-			c->found = true;
-		return false;
-	}
-	if (IsA(n, GroupingFunc))
-	{
-		if (((const GroupingFunc *) n)->agglevelsup > c->depth)
-			c->found = true;
-		return false;
-	}
-	if (IsA(n, PlaceHolderVar))
-	{
-		if (((const PlaceHolderVar *) n)->phlevelsup > c->depth)
-			c->found = true;
-		return false;
-	}
-	if (IsA(n, RangeTblEntry))
-	{
-		const RangeTblEntry *rte = (const RangeTblEntry *) n;
-
-		if (rte->rtekind == RTE_CTE && rte->ctelevelsup > c->depth)
-		{
-			c->found = true;
-			return false;
-		}
-		return false;
-	}
-	if (IsA(n, Query))
-	{
-		c->depth++;
-		r = query_tree_walker((Query *) n, outer_ref_walk, c, QTW_EXAMINE_RTES_BEFORE);
-		c->depth--;
-		return r;
-	}
-	return expression_tree_walker(n, outer_ref_walk, c);
-}
-
-static bool
-has_outer_refs(Node *n, int depth)
-{
-	OuterRefCheck c = {.depth = depth};
-
-	(void) outer_ref_walk(n, &c);
-	return c.found;
-}
-
-static bool
-query_has_outer_refs(const Query *q)
-{
-	OuterRefCheck c = {.depth = 0};
-
-	(void) query_tree_walker(unconstify(Query *, q), outer_ref_walk, &c, QTW_EXAMINE_RTES_BEFORE);
-	return c.found;
-}
 
 typedef struct TablesampleWalk
 {
@@ -223,7 +148,7 @@ fn_rte_ok(const RangeTblEntry *rte)
 	if (fe->funcid != F_JSONB_TO_RECORDSET || list_length(fe->args) != 1)
 		return false;
 	arg = linitial(fe->args);
-	if (checkExprHasSubLink(unconstify(Node *, arg)) || has_outer_refs(unconstify(Node *, arg), 1))
+	if (checkExprHasSubLink(unconstify(Node *, arg)) || agg_node_has_outer_ref(unconstify(Node *, arg), 1))
 		return false;
 	return bms_is_empty(pull_varnos_of_level(NULL, unconstify(Node *, arg), 0));
 }
@@ -412,9 +337,8 @@ static ScalarArrayOpExpr *
 build_array_saop(const Var *e_var, Oid eq_opno, Oid inputcollid, const Node *lk_expr, RangeTblEntry *lk_rte,
 				 const Query *sub, Index lk_rti, Index join_rti, List *lk_quals)
 {
-	Query	   *arr_q = makeNode(Query);
+	Query	   *arr_q;
 	RangeTblEntry *lk_copy = copyObject(lk_rte);
-	RangeTblRef *rtr = makeNode(RangeTblRef);
 	List	   *quals = (List *) copyObject(lk_quals);
 	Node	   *target = (Node *) copyObject(lk_expr);
 	StripNullingCtx sn = {.join_rti = join_rti};
@@ -433,15 +357,10 @@ build_array_saop(const Var *e_var, Oid eq_opno, Oid inputcollid, const Node *lk_
 
 	lk_copy->inFromCl = true;
 	lk_copy->perminfoindex = lk_rte->perminfoindex == 0 ? 0 : 1;
-	rtr->rtindex = 1;
-	arr_q->commandType = CMD_SELECT;
-	arr_q->querySource = QSRC_ORIGINAL;
-	arr_q->canSetTag = true;
-	arr_q->rtable = list_make1(lk_copy);
-	arr_q->rteperminfos = lk_rte->perminfoindex == 0 ? NIL :
-		list_make1(copyObject(getRTEPermissionInfo(sub->rteperminfos, lk_rte)));
-	arr_q->jointree = makeFromExpr(list_make1(rtr), (Node *) make_ands_explicit(quals));
-	arr_q->targetList = list_make1(makeTargetEntry((Expr *) target, 1, "k", false));
+	arr_q = sift_agg_single_rel_query(lk_copy,
+		lk_rte->perminfoindex == 0 ? NIL : list_make1(copyObject(getRTEPermissionInfo(sub->rteperminfos, lk_rte))),
+		(Node *) make_ands_explicit(quals),
+		list_make1(makeTargetEntry((Expr *) target, 1, "k", false)));
 	return make_array_saop(e_var, eq_opno, inputcollid, arr_q, -1);
 }
 
@@ -456,7 +375,7 @@ match_join_eq(Node *c, Index fn_rti, Index lk_rti, const Var **e_var, const Node
 	Oid			opno;
 
 	if (!IsA(c, OpExpr) || list_length(op->args) != 2 || checkExprHasSubLink(c) ||
-		contain_volatile_functions(c) || has_outer_refs(c, 0) || agg_node_may_raise(c))
+		agg_node_has_outer_ref(c, 0) || !agg_node_quiet(c))
 		return false;
 	l = linitial(op->args);
 	r = lsecond(op->args);
@@ -593,7 +512,7 @@ try_rewrite_join(Query *sub)
 		if (checkExprHasSubLink(c))
 			return false;
 		(void) rel_use_walker(c, &ru);
-		if (ru.has_join || has_outer_refs(c, 1))
+		if (ru.has_join || agg_node_has_outer_ref(c, 1))
 			return false;
 		if (ru.has_lk)
 		{
@@ -604,7 +523,7 @@ try_rewrite_join(Query *sub)
 			}
 			else
 			{
-				if (has_outer_refs(c, 0) ||
+				if (agg_node_has_outer_ref(c, 0) ||
 					contain_volatile_functions(c) || agg_query_expr_may_raise(sub, c))
 					return false;
 				lk_quals = lappend(lk_quals, c);
@@ -698,7 +617,7 @@ rewrite_in_sublink(Query *sub, SubLink *sl, Index fn_rti)
 		return NULL;
 	if (is_text_type(e_var->vartype) && !sift_text_bytes_equal(op->inputcollid))
 		return NULL;
-	if (query_has_outer_refs(lk_q) || contain_volatile_functions((Node *) lk_q) ||
+	if (agg_query_has_outer_refs(lk_q) || contain_volatile_functions((Node *) lk_q) ||
 		agg_query_expr_may_raise(sub, (Node *) lk_q) || agg_query_reads_rls(lk_q) ||
 		query_has_tablesample(lk_q, NULL, NULL))
 		return NULL;
@@ -750,7 +669,7 @@ rewrite_exists_sublink(Query *sub)
 		sub->limitCount != NULL || sub->limitOffset != NULL || sub->distinctClause != NIL ||
 		sub->rowMarks != NIL || sub->setOperations != NULL || sub->cteList != NIL || sub->jointree == NULL)
 		return false;
-	if (checkExprHasSubLink((Node *) sub->targetList) || has_outer_refs((Node *) sub->targetList, 1) ||
+	if (checkExprHasSubLink((Node *) sub->targetList) || agg_node_has_outer_ref((Node *) sub->targetList, 1) ||
 		contain_volatile_functions((Node *) sub->targetList) ||
 		agg_query_expr_may_raise(sub, (Node *) sub->targetList))
 		return false;

@@ -31,7 +31,7 @@
 #include "utils/typcache.h"
 
 #include "agg/explain.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "core/compat.h"
@@ -493,7 +493,6 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 	int			g,
 				m;
 	Cond		c;
-	Query	   *s;
 	Oid			type;
 	int32		typmod;
 	Oid			coll;
@@ -519,19 +518,14 @@ match_left(const Query *q, const SiftScopeLeg legs[2])
 		!holds_predicate(legs[1].pred, c.rest, g) || !paths_exclusive(legs))
 		return NULL;
 	get_atttypetypmodcoll(legs[0].rel, legs[0].member, &type, &typmod, &coll);
-	s = makeNode(Query);
-	s->commandType = CMD_SELECT;
-	s->rtable = list_make1(copyObject(rt_fetch(g, q->rtable)));
-	s->jointree = makeFromExpr(list_make1(makeNode(RangeTblRef)), NULL);
-	((RangeTblRef *) linitial(s->jointree->fromlist))->rtindex = 1;
-	s->targetList = list_make1(makeTargetEntry((Expr *) makeVar(1, legs[0].member, type, typmod, coll, 0), 1, NULL, false));
 	{
 		List	   *quals = copyObject(lcons(c.clause, c.rest));
 
 		ChangeVarNodes((Node *) quals, g, 1, 0);
-		s->jointree->quals = (Node *) make_ands_explicit(quals);
+		return sift_agg_single_rel_query(copyObject(rt_fetch(g, q->rtable)), NIL,
+										 (Node *) make_ands_explicit(quals),
+										 list_make1(makeTargetEntry((Expr *) makeVar(1, legs[0].member, type, typmod, coll, 0), 1, NULL, false)));
 	}
-	return s;
 }
 
 Query *

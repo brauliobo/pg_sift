@@ -32,6 +32,7 @@
 #include "agg/par/pg.h"
 #include "agg/pipe.h"
 #include "agg/test_gucs.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/rewrite.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
@@ -576,8 +577,7 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 	workers = (int) Min(max_parallel_workers_per_gather, granule_worker_budget(root, rel, &spec, 0));
 	if (workers < 1)
 		return "it reads too few granules to share with workers";
-	local = makeNode(CustomPath);
-	*local = *path;
+	local = sift_agg_copy_custom_path(path);
 	spec.par_strategy = SAGG_P_ROWS;
 	spec.par_workers = workers;
 	local->path.parallel_aware = true;
@@ -688,28 +688,23 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	spec.par_workers = nworkers;
 	spec.part_finish = false;
 	spec.serial_because = NULL;
-	cp = makeNode(CustomPath);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = output_rel;
-	cp->path.pathtarget = output_rel->reltarget;
-	cp->path.parallel_aware = true;
-	cp->path.parallel_safe = true;
-	cp->path.parallel_workers = nworkers;
-	cp->path.startup_cost = cp->path.total_cost = par_total(&pick, nworkers, in.force);
-	cp->path.rows = clamp_row_est(total_groups / participants(nworkers));
-	cp->methods = methods;
-	cp->custom_paths = sift_agg_spec_path_avgs(&spec) > 0 ?
-		list_make1(sift_agg_postgres_path(root, rel, output_rel, output_rel->reltarget, having, groups)) : child_paths;
-	cp->custom_private = list_make3(sift_agg_spec_pack(&spec), scan_tlist, having);
+	{
+		const Cost	ptotal = par_total(&pick, nworkers, in.force);
+		List	   *cpaths = sift_agg_spec_path_avgs(&spec) > 0 ?
+			list_make1(sift_agg_postgres_path(root, rel, output_rel, output_rel->reltarget, having, groups)) : child_paths;
+
+		cp = (CustomPath *) sift_agg_make_parallel_path(output_rel, methods, ptotal, ptotal,
+			total_groups / participants(nworkers), nworkers, NIL,
+			list_make3(sift_agg_spec_pack(&spec), scan_tlist, having), cpaths);
+	}
 	gather = create_gather_path(root, output_rel, &cp->path, output_rel->reltarget, NULL, &total_groups);
 	gather->path.startup_cost = gather->path.total_cost = cp->path.total_cost;
 	add_path(output_rel, (Path *) gather);
 	if (spec.topk > 0 && spec.topk_count == NIL && root->sort_pathkeys != NIL && sift_agg_spec_path_avgs(&spec) == 0)
 	{
-		CustomPath *ordered = makeNode(CustomPath);
+		CustomPath *ordered = sift_agg_copy_custom_path(cp);
 		GatherMergePath *merge;
 
-		*ordered = *cp;
 		ordered->path.pathkeys = root->sort_pathkeys;
 		merge = create_gather_merge_path(root, output_rel, &ordered->path, output_rel->reltarget, root->sort_pathkeys, NULL, &total_groups);
 		merge->path.startup_cost = cp->path.total_cost;

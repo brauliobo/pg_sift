@@ -28,6 +28,7 @@ agg/kern/neon_fold.c
 agg/kern/neon_cmp.c
 agg/kern/sbbf.c
 agg/nth.h
+agg/scalar.h
 agg/stream_exec.h
 agg/vec.h
 agg/vexpr/vexpr.h

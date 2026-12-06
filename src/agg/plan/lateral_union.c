@@ -14,6 +14,7 @@
 #include "utils/fmgroids.h"
 
 #include "agg/agg.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/safety.h"
@@ -141,9 +142,8 @@ distinct_from_earlier(const List *cols, int k, const SetOperationStmt *top)
 static Query *
 numbered(const List *cols, const List *types, const List *colls, const List *names, Node *keep)
 {
-	Query	   *q = makeNode(Query);
 	RangeTblEntry *values = makeNode(RangeTblEntry);
-	RangeTblRef *ref = makeNode(RangeTblRef);
+	List	   *tlist = NIL;
 
 	values->rtekind = RTE_VALUES;
 	for (int k = 1; k <= list_length(cols); k++)
@@ -153,20 +153,15 @@ numbered(const List *cols, const List *types, const List *colls, const List *nam
 	values->colcollations = list_make1_oid(InvalidOid);
 	values->eref = makeAlias("arms", list_make1(makeString("i")));
 	values->inFromCl = true;
-	q->commandType = CMD_SELECT;
-	q->canSetTag = true;
-	q->rtable = list_make1(values);
 	for (int c = 0; c < list_length(names); c++)
 	{
 		List	   *v = NIL;
 
 		foreach_ptr(List, arm, cols)
 			v = lappend(v, copyObject(list_nth(arm, c)));
-		q->targetList = lappend(q->targetList, makeTargetEntry(by_arm(v, list_nth_oid(types, c), list_nth_oid(colls, c)), c + 1, list_nth(names, c), false));
+		tlist = lappend(tlist, makeTargetEntry(by_arm(v, list_nth_oid(types, c), list_nth_oid(colls, c)), c + 1, list_nth(names, c), false));
 	}
-	ref->rtindex = 1;
-	q->jointree = makeFromExpr(list_make1(ref), keep);
-	return q;
+	return sift_agg_single_rel_query(values, NIL, keep, tlist);
 }
 
 /* the sub-select of the arms' numbers of the set operation setop, which a UNION filters to the arms whose row is new */

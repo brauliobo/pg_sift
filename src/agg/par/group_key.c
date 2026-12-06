@@ -167,7 +167,7 @@ pgk_add(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, co
 
 					memcpy(&sv, &r->sum[m + 1], sizeof(sv));
 					memcpy(&dv, &s[c->sum0 + m + 1], sizeof(dv));
-					if (s[c->sum0 + m] == 0 || (is_min ? ak_f8_cmp(sv, dv) < 0 : ak_f8_cmp(sv, dv) > 0))
+					if (s[c->sum0 + m] == 0 || (is_min ? sift_f8_cmp(sv, dv) < 0 : sift_f8_cmp(sv, dv) > 0))
 					{
 						s[c->sum0 + m] = 1;
 						s[c->sum0 + m + 1] = r->sum[m + 1];

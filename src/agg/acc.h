@@ -19,6 +19,7 @@
 #include "agg/acc_type.h"
 #include "agg/acc_wide.h"
 #include "agg/fsum.h"
+#include "agg/scalar.h"
 
 
 /* How an aggregate combines: the operation is chosen once per aggregate of the statement, from its kind and the class of its argument */
@@ -74,15 +75,6 @@ acc_set_i128(AggAcc *a, SiftI128 s)
 	a->v1 = s.hi;
 }
 
-/* float8 order: every NaN equals every NaN and is above every number */
-static inline int
-acc_f8_cmp(double a, double b)
-{
-	if (isnan(a))
-		return isnan(b) ? 0 : 1;
-	return isnan(b) ? -1 : (a < b ? -1 : a > b);
-}
-
 static inline void
 sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 {
@@ -131,7 +123,7 @@ sift_agg_acc_combine(AggAccOp op, AggAcc *d, const AggAcc *s)
 			d->aux += s->aux;
 			if (s->n == 0)
 				break;
-			if (d->n == 0 || (op == AGGA_MIN_F64 ? acc_f8_cmp(acc_f64(s), acc_f64(d)) < 0 : acc_f8_cmp(acc_f64(s), acc_f64(d)) > 0))
+			if (d->n == 0 || (op == AGGA_MIN_F64 ? sift_f8_cmp(acc_f64(s), acc_f64(d)) < 0 : sift_f8_cmp(acc_f64(s), acc_f64(d)) > 0))
 				d->v0 = s->v0;
 			d->n += s->n;
 			break;

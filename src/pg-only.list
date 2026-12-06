@@ -127,6 +127,7 @@ agg/refuse.h
 agg/rescan.h
 agg/safety.c
 agg/safety.h
+agg/safety_rls.c
 agg/scan_src.h
 agg/scope/dim_compose.c
 agg/scope/dim_set.c
@@ -477,7 +478,6 @@ col/f2/agg/scan_arms.c
 col/f2/agg/scan_fill.c
 col/f2/agg/scan_int.h
 col/f2/agg/scan_table.c
-col/f2/agg/scope/dim_run.c
 col/f2/agg/scope/dim_set.c
 col/f2/agg/scope/int.h
 col/f2/agg/scope/keys.c

@@ -27,6 +27,7 @@
 #include "agg/agg.h"
 #include "agg/cscan.h"
 #include "agg/ht/state.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/cost.h"
@@ -505,7 +506,7 @@ tlist_add(StreamPlan *p, Expr *e)
 	foreach_node(TargetEntry, te, p->scan_tlist)
 		if (equal(te->expr, e))
 			return;
-	p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(e, list_length(p->scan_tlist) + 1, NULL, false));
+	sift_agg_tlist_add(&p->scan_tlist, e, NULL, false);
 }
 
 /* The entries the node emits: the keys and the aggregates of the target and of HAVING, and nothing else */

@@ -32,6 +32,7 @@
 #include "agg/ht/ht.h"
 #include "agg/group/nan.h"
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
 #include "agg/gen/gen.h"
 #include "agg/gen/sort.h"
 #include "agg/osa/ship.h"

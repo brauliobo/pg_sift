@@ -15,6 +15,7 @@
 #include "utils/typcache.h"
 
 #include "agg/lateral_keys.h"
+#include "agg/plan/ast.h"
 
 /* the columns of the relations one level up that a sub-select reads; ok unset when it reads a system column or a relation further up */
 typedef struct OuterCols
@@ -177,23 +178,6 @@ sift_agg_remap_columns(Node *n, const Index *map, bool *ok)
 	return out;
 }
 
-SortGroupClause *
-sift_agg_sort_clause(Query *q, TargetEntry *tle)
-{
-	const TypeCacheEntry *tc = lookup_type_cache(exprType((Node *) tle->expr),
-												 TYPECACHE_EQ_OPR | TYPECACHE_LT_OPR | TYPECACHE_HASH_PROC);
-	SortGroupClause *sgc;
-
-	if (!OidIsValid(tc->lt_opr) || !OidIsValid(tc->eq_opr))
-		return NULL;
-	sgc = makeNode(SortGroupClause);
-	sgc->sortop = tc->lt_opr;
-	sgc->eqop = tc->eq_opr;
-	sgc->hashable = OidIsValid(tc->hash_proc);
-	sgc->tleSortGroupRef = assignSortGroupRef(tle, q->targetList);
-	return sgc;
-}
-
 /* the relation of root as the relation at of the query of the keys: its columns and those of the function it calls as map names them; NULL when the function reads another relation */
 static RangeTblEntry *
 keys_rte(PlannerInfo *root, Query *q, const RelOptInfo *rel, const Index *map)
@@ -214,28 +198,23 @@ keys_rte(PlannerInfo *root, Query *q, const RelOptInfo *rel, const Index *map)
 Query *
 sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 {
-	Query	   *q = makeNode(Query);
+	Query	   *q = sift_agg_make_query(NIL, NIL, NIL, NULL, NIL);
 	Index	   *map = palloc0(root->simple_rel_array_size * sizeof(Index));
 	List	   *from = NIL,
 			   *conds = NIL;
 
 	quals = list_copy(quals);
 
-	q->commandType = CMD_SELECT;
-	q->querySource = QSRC_ORIGINAL;
-	q->canSetTag = true;
 	foreach_node(RelOptInfo, rel, rels)
 		map[rel->relid] = foreach_current_index(rel) + 1;
 	foreach_node(RelOptInfo, rel, rels)
 	{
 		RangeTblEntry *rte = keys_rte(root, q, rel, map);
-		RangeTblRef *ref = makeNode(RangeTblRef);
 
 		if (rte == NULL)
 			return NULL;
 		q->rtable = lappend(q->rtable, rte);
-		ref->rtindex = list_length(q->rtable);
-		from = lappend(from, ref);
+		from = lappend(from, sift_agg_rtr(list_length(q->rtable)));
 		foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 			quals = lappend(quals, ri->clause);
 	}
@@ -250,11 +229,11 @@ sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 	q->jointree = makeFromExpr(from, conds == NIL ? NULL : (Node *) make_ands_explicit(conds));
 	foreach_node(Var, c, cols)
 	{
-		TargetEntry *te = makeTargetEntry((Expr *) makeVar(map[c->varno], c->varattno, c->vartype, c->vartypmod, c->varcollid, 0), foreach_current_index(c) + 1,
-										  psprintf("sift_col%d", foreach_current_index(c) + 1), false);
+		TargetEntry *te = sift_agg_tlist_add(&q->targetList,
+			(Expr *) makeVar(map[c->varno], c->varattno, c->vartype, c->vartypmod, c->varcollid, 0),
+			psprintf("sift_col%d", foreach_current_index(c) + 1), false);
 		SortGroupClause *sgc;
 
-		q->targetList = lappend(q->targetList, te);
 		if ((sgc = sift_agg_sort_clause(q, te)) == NULL)
 			return NULL;
 		q->distinctClause = lappend(q->distinctClause, sgc);

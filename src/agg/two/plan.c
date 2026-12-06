@@ -38,6 +38,7 @@
 #include "agg/gen/gen.h"
 #include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
@@ -45,6 +46,7 @@
 #include "agg/two/int.h"
 #include "agg/two/plan_int.h"
 #include "agg/two/two.h"
+#include "agg/vexpr.h"
 #include "core/compat.h"
 
 #define TWO_ARM		"two_level"
@@ -320,7 +322,7 @@ sift_two_cell_expr(TwoPlan *t, Node *e)
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS))
 		if (sift_two_side(t, (Node *) v) < 0)
 			return false;
-	return !contain_agg_clause(e) && !contain_subplans(e) && !agg_node_has_exec_param(e) && !contain_volatile_functions(e) && !contain_window_function(e);
+	return agg_node_alone(e) && !contain_agg_clause(e) && !contain_window_function(e);
 }
 
 static SiftAggCol
@@ -361,7 +363,7 @@ compile_keys(TwoPlan *t)
 		if (t->spec->nkeys == SIFT_AGG_MAX_KEYS || !compile_key(t, e, &t->spec->key[t->spec->nkeys]))
 			return refused(t, psprintf("the outer key %d is not one the node groups by", t->spec->nkeys + 1));
 		t->spec->nkeys++;
-		t->scan_tlist = lappend(t->scan_tlist, makeTargetEntry(e, list_length(t->scan_tlist) + 1, NULL, false));
+		sift_agg_tlist_add(&t->scan_tlist, e, NULL, false);
 		t->sorted &= sgc == NULL || OidIsValid(sgc->sortop);
 		if (sgc != NULL)
 			t->sort = lappend(t->sort, list_make4_int(t->spec->nkeys, (int) sgc->sortop, (int) exprCollation((Node *) e), sgc->nulls_first));
@@ -541,7 +543,7 @@ compile_aggs(TwoPlan *t, List *exprs)
 			continue;
 		if (IsA(n, Aggref) ? !compile_agg(t, (Aggref *) n) : !compile_grouping(t, (GroupingFunc *) n))
 			return refused(t, psprintf("the outer aggregate %d is not one the node folds the cells into", foreach_current_index(n) + 1));
-		t->scan_tlist = lappend(t->scan_tlist, makeTargetEntry((Expr *) n, list_length(t->scan_tlist) + 1, NULL, false));
+		sift_agg_tlist_add(&t->scan_tlist, (Expr *) n, NULL, false);
 	}
 	return true;
 }
@@ -821,49 +823,46 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 static bool
 add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 {
-	CustomPath *cp = makeNode(CustomPath);
+	CustomPath *cp;
 	double		cells = 0,
 				pg_cells = 0,
-				groups = 1;
+				groups = 1,
+				startup = 0;
 	const double normal = cheapest_total(output_rel, &groups);
 	List	   *arms = NIL;
 	const bool	sorted = t->sorted && t->sort != NIL;
+	bool		parallel_safe = outer_parallel_safe(t, output_rel, having);
 
-	cp->path.parallel_safe = outer_parallel_safe(t, output_rel, having);
 	for (int i = 0; i < t->narms; i++)
 	{
 		cells += t->arm[i].path->rows;
 		pg_cells += t->arm[i].rel->rows;
-		cp->path.startup_cost += t->arm[i].path->total_cost;
-		cp->path.parallel_safe &= t->arm[i].path->parallel_safe;
+		startup += t->arm[i].path->total_cost;
+		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
 	if (t->spine.rel != NULL)
 	{
 		const int	npairs = list_length(t->spine.cell_keys);
 
-		cp->path.startup_cost += t->spine.path->total_cost + (t->spine.path->rows + cells) * cpu_operator_cost * npairs;
-		cp->path.parallel_safe &= t->spine.path->parallel_safe;
+		startup += t->spine.path->total_cost + (t->spine.path->rows + cells) * cpu_operator_cost * npairs;
+		parallel_safe &= t->spine.path->parallel_safe;
 		arms = lappend(arms, t->spine.path);
 		cells = t->input->rows * cells / Max(pg_cells, 1.0);
 	}
 	if (sift_agg_spec_has_gen(t->spec) && !two_gen_can_spill(t->spec) && !two_gen_fits(t, cells, groups))
 		return refused(t, pstrdup("the states of a generic aggregate for the groups pass the hash memory limit"));
-	cp->path.startup_cost += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, cells, groups);
+	startup += cells * cpu_operator_cost * (t->spec->nkeys + t->spec->naggs) + fold_cost(t, having, cells, groups);
 	if (sorted && groups > 1)
-		cp->path.startup_cost += 2.0 * cpu_operator_cost * groups * log2(groups);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = output_rel;
-	cp->path.pathtarget = output_rel->reltarget;
-	cp->path.rows = groups;
-	cp->path.total_cost = cp->path.startup_cost + groups * cpu_tuple_cost;
-	cp->path.pathkeys = sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL;
-	cp->methods = &sift_agg_two_path_methods;
-	cp->custom_paths = arms;
+		startup += 2.0 * cpu_operator_cost * groups * log2(groups);
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
-	cp->custom_private = list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs,
-									list_make4(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t),
-											   makeInteger(arm_id_attno(t))));
+	cp = (CustomPath *) sift_agg_make_path(output_rel, &sift_agg_two_path_methods, startup, startup + groups * cpu_tuple_cost,
+		groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL,
+		list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs,
+				   list_make4(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t),
+							  makeInteger(arm_id_attno(t)))),
+		arms);
+	cp->path.parallel_safe = parallel_safe;
 	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
 	sift_agg_force_price(&cp->path);
 	add_path(output_rel, &cp->path);

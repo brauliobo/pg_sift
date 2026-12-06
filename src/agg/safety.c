@@ -33,7 +33,6 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/resowner.h"
-#include "utils/rls.h"
 #include "utils/syscache.h"
 #include "utils/typcache.h"
 
@@ -45,77 +44,6 @@
 #include "bm25/planner/planner.h"
 #include "core/host.h"
 #include "core/sift.h"
-
-typedef struct RlsWalk
-{
-	const Query *query;			/* whose range table the entries are of: the one that holds their permission info */
-} RlsWalk;
-
-static bool query_has_rls(const Query *q);
-
-/*
- * the role the policies of the entry apply to is the owner of the view it is read through, else the invoking one. A scan of the columns of an index refuses a table with row security
- * for the invoking role whoever owns the view (invoker_too); a read of the scope indexes alone is the view's own rows, and PostgreSQL applies the policies of the owner only.
- */
-static bool
-rte_has_rls(const Query *q, const RangeTblEntry *rte, bool invoker_too)
-{
-	Oid			view_owner = InvalidOid;
-
-	if (rte == NULL)
-		return true;
-	if (rte->security_barrier || rte->securityQuals != NIL)
-		return true;
-	if (rte->rtekind != RTE_RELATION)
-		return false;
-	if (rte->perminfoindex > 0 && rte->perminfoindex <= list_length(q->rteperminfos))
-		view_owner = getRTEPermissionInfo(q->rteperminfos, (RangeTblEntry *) rte)->checkAsUser;
-	return check_enable_rls(rte->relid, view_owner, true) == RLS_ENABLED ||
-		(invoker_too && OidIsValid(view_owner) && check_enable_rls(rte->relid, InvalidOid, true) == RLS_ENABLED);
-}
-
-static bool
-rls_walker(Node *node, RlsWalk *w)
-{
-	if (node == NULL)
-		return false;
-	if (IsA(node, RangeTblEntry))
-		return rte_has_rls(w->query, (RangeTblEntry *) node, true);
-	if (IsA(node, Query))
-		return query_has_rls((Query *) node);
-	return expression_tree_walker(node, rls_walker, w);
-}
-
-static bool
-query_has_rls(const Query *q)
-{
-	RlsWalk		w = {.query = q};
-
-	return q->hasRowSecurity || query_tree_walker((Query *) q, rls_walker, &w, QTW_EXAMINE_RTES_BEFORE);
-}
-
-bool
-agg_query_rte_has_rls(const Query *q, const RangeTblEntry *rte)
-{
-	return rte_has_rls(q, rte, false);
-}
-
-bool
-agg_rte_has_rls(PlannerInfo *root, const RangeTblEntry *rte)
-{
-	return root == NULL || root->parse == NULL || rte_has_rls(root->parse, rte, true);
-}
-
-bool
-agg_rel_security_ok(PlannerInfo *root, RelOptInfo *rel)
-{
-	if (agg_rte_has_rls(root, planner_rt_fetch(rel->relid, root)) || root->qual_security_level > 0)
-		return false;
-	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-		if (ri->security_level > 0)
-			return false;
-	return true;
-}
 
 bool
 agg_type_equal_image(Oid typid, Oid coll)
@@ -139,34 +67,38 @@ agg_op_strategy(Oid opno, Oid type)
 	return OidIsValid(neg) && get_op_opfamily_strategy(neg, opf) == BTEqualStrategyNumber ? AGG_OP_NE : 0;
 }
 
-bool
-agg_query_has_rls(PlannerInfo *root)
+typedef struct ParamWalk
 {
-	return root == NULL || root->parse == NULL || query_has_rls(root->parse);
-}
-
-bool
-agg_query_reads_rls(const Query *q)
-{
-	return query_has_rls(q);
-}
+	ParamKind	kind;
+	bool		in_query;
+} ParamWalk;
 
 static bool
-param_walker(Node *node, void *kind)
+param_walker(Node *node, const ParamWalk *w)
 {
 	if (node == NULL)
 		return false;
 	if (IsA(node, Param))
-		return ((Param *) node)->paramkind == *(const ParamKind *) kind;
-	return expression_tree_walker(node, param_walker, kind);
+		return ((Param *) node)->paramkind == w->kind;
+	if (w->in_query && IsA(node, Query))
+		return query_tree_walker((Query *) node, param_walker, (void *) w, 0);
+	return expression_tree_walker(node, param_walker, (void *) w);
 }
 
 bool
 agg_node_has_extern_param(const Node *node)
 {
-	const ParamKind kind = PARAM_EXTERN;
+	const ParamWalk w = {PARAM_EXTERN, false};
 
-	return param_walker((Node *) node, (void *) &kind);
+	return param_walker((Node *) node, &w);
+}
+
+bool
+agg_query_has_extern_param(const Node *node)
+{
+	const ParamWalk w = {PARAM_EXTERN, true};
+
+	return param_walker((Node *) node, &w);
 }
 
 bool
@@ -178,9 +110,9 @@ agg_node_alone(Node *node)
 bool
 agg_node_has_exec_param(const Node *node)
 {
-	const ParamKind kind = PARAM_EXEC;
+	const ParamWalk w = {PARAM_EXEC, false};
 
-	return param_walker((Node *) node, (void *) &kind);
+	return param_walker((Node *) node, &w);
 }
 
 static bool
@@ -250,6 +182,9 @@ outer_ref_walker(Node *n, OuterRef *o)
 		return ((Var *) n)->varlevelsup > o->depth + o->skip;
 	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > o->depth + o->skip)
 		return true;
+	if (o->root == NULL && ((IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > o->depth + o->skip) ||
+						   (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > o->depth + o->skip)))
+		return true;
 	if (IsA(n, RangeTblEntry))
 	{
 		RangeTblEntry *e = (RangeTblEntry *) n;
@@ -257,6 +192,8 @@ outer_ref_walker(Node *n, OuterRef *o)
 
 		if (e->rtekind != RTE_CTE || e->ctelevelsup <= o->depth + o->skip)
 			return false;
+		if (owner == NULL)
+			return true;
 		for (int up = e->ctelevelsup - o->depth - 1; up > 0 && owner != NULL; up--)
 			owner = owner->parent_root;
 		return owner == NULL || cte_owner_correlated(owner);
@@ -271,6 +208,22 @@ outer_ref_walker(Node *n, OuterRef *o)
 		return r;
 	}
 	return expression_tree_walker(n, outer_ref_walker, o);
+}
+
+bool
+agg_node_has_outer_ref(const Node *node, int depth)
+{
+	OuterRef	o = {NULL, depth, 0};
+
+	return outer_ref_walker((Node *) node, &o);
+}
+
+bool
+agg_query_has_outer_refs(const Query *q)
+{
+	OuterRef	o = {NULL, 0, 0};
+
+	return query_tree_walker((Query *) q, outer_ref_walker, &o, QTW_EXAMINE_RTES_BEFORE);
 }
 
 /* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
@@ -871,6 +824,12 @@ agg_node_may_raise(Node *n)
 	RaiseWalk	w = {0};
 
 	return raising_walker(n, &w);
+}
+
+bool
+agg_node_quiet(Node *n)
+{
+	return !contain_volatile_functions(n) && !contain_subplans(n) && !agg_node_may_raise(n);
 }
 
 bool

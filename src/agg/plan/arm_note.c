@@ -11,6 +11,7 @@
 
 #include "agg/cost/card.h"
 #include "agg/plan/int.h"
+#include "agg/plan/part.h"
 #include "agg/refuse.h"
 #include "agg/scope/route.h"
 

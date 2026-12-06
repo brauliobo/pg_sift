@@ -60,7 +60,7 @@ key_cmp(const Part *p, int k, uint32 a, uint32 b)
 
 	if (na | nb)
 		return na == nb ? 0 : ((na != 0) == key->nulls_first ? -1 : 1);
-	r = key->f64 ? ak_f8_cmp(bits_f8(x), bits_f8(y)) : (x < y ? -1 : x > y);
+	r = key->f64 ? sift_f8_cmp(bits_f8(x), bits_f8(y)) : (x < y ? -1 : x > y);
 	return key->desc ? -r : r;
 }
 
@@ -297,7 +297,7 @@ fold_row(const Part *p, int f, WinFold *s, uint32 row)
 			s->mm = x;
 		else if (flt)
 		{
-			const int	c = ak_f8_cmp(s->mm.f, x.f);
+			const int	c = sift_f8_cmp(s->mm.f, x.f);
 
 			if (mn ? !(c < 0) : !(c > 0))
 				s->mm = x;

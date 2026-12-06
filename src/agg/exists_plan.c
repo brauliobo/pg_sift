@@ -13,7 +13,7 @@
 #include "parser/parsetree.h"
 
 #include "agg/agg.h"
-#include "agg/plan/int.h"
+#include "agg/plan/join.h"
 #include "agg/exists_plan.h"
 #include "agg/lateral_plan.h"
 #include "agg/safety.h"
@@ -343,7 +343,7 @@ split_walk(Node *n, SplitWalk *w)
 			consts &= IsA(cw->result, Const);
 		if (consts && !bms_is_subset(pull_varnos(w->root, e), w->sh->fact->relids))
 		{
-			w->ok &= (w->inner == NULL || equal(w->inner, cx)) && !contain_volatile_functions(e) && !contain_subplans(e) && !agg_node_may_raise(e);
+			w->ok &= (w->inner == NULL || equal(w->inner, cx)) && agg_node_quiet(e);
 			w->inner = cx;
 			return false;
 		}

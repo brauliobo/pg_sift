@@ -176,8 +176,7 @@ rte_is_plain_entity(const RangeTblEntry *rte)
 {
 	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
 		!(rte->inh && has_subclass(rte->relid)) && rte->tablesample == NULL &&
-		rte->securityQuals == NIL && !rte->lateral &&
-		check_enable_rls(rte->relid, InvalidOid, true) == RLS_NONE;
+		rte->securityQuals == NIL && !rte->lateral && !agg_relid_has_rls(rte->relid);
 }
 
 static bool

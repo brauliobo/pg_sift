@@ -13,6 +13,7 @@
 
 #include "agg/engine.h"
 #include "agg/ext.h"
+#include "agg/plan/ast.h"
 #include "agg/scope/route.h"
 #include "agg/vexpr.h"
 #include "core/explain.h"
@@ -53,6 +54,17 @@ sift_agg_make_path(RelOptInfo *output_rel, const CustomPathMethods *methods, dou
 	cp->custom_private = custom_private;
 	cp->custom_paths = custom_paths;
 	return &cp->path;
+}
+
+Path *
+sift_agg_make_parallel_path(RelOptInfo *output_rel, const CustomPathMethods *methods, double startup, double total, double rows, int nworkers, List *pathkeys, List *custom_private, List *custom_paths)
+{
+	Path	   *p = sift_agg_make_path(output_rel, methods, startup, total, rows, pathkeys, custom_private, custom_paths);
+
+	p->parallel_aware = true;
+	p->parallel_safe = true;
+	p->parallel_workers = nworkers;
+	return p;
 }
 
 void
@@ -120,7 +132,7 @@ sift_agg_scan_tlist(const List *exprs, Index relid, NodeTag extra)
 		if (var ? bms_is_member(bit, seen_vars) : tlist_member((Expr *) n, tlist) != NULL)
 			continue;
 		seen_vars = var ? bms_add_member(seen_vars, bit) : seen_vars;
-		tlist = lappend(tlist, makeTargetEntry((Expr *) copyObject(n), list_length(tlist) + 1, NULL, false));
+		sift_agg_tlist_add(&tlist, (Expr *) copyObject(n), NULL, false);
 	}
 	return tlist;
 }

@@ -32,6 +32,7 @@
 #include "utils/selfuncs.h"
 
 #include "agg/agg.h"
+#include "agg/plan/ast.h"
 #include "agg/source_rel.h"
 #include "agg/hybrid/core.h"
 #include "agg/hybrid/int.h"
@@ -294,12 +295,6 @@ close_store(HybridPlan *h)
 }
 
 static bool
-runtime_query(Expr *q)
-{
-	return !contain_var_clause((Node *) q) && !contain_volatile_functions((Node *) q) && !contain_subplans((Node *) q) && !(IsA(q, Const) && ((Const *) q)->constisnull);
-}
-
-static bool
 find_match(HybridPlan *h)
 {
 	foreach_ptr(IndexOptInfo, ix, h->rel->indexlist)
@@ -312,7 +307,7 @@ find_match(HybridPlan *h)
 		foreach_node(RestrictInfo, ri, h->rel->baserestrictinfo)
 			if (sift_match_clause((Node *) ri->clause, ix, &q))
 			{
-				if (found || !runtime_query(q))
+				if (found || !sift_hybrid_runtime_value((Node *) q))
 					return false;
 				found = ri;
 				h->query = q;
@@ -654,7 +649,6 @@ estimate_consts(const HybridPlan *h, const SiftHybridEst *e)
 static void
 add_path_of(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cost)
 {
-	CustomPath *cp = makeNode(CustomPath);
 	List	   *ints = list_make5_int(dir, h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL, (int) h->text->indexoid,
 									   (int) (h->store.is_table ? h->store.relid : h->store.index->indexoid), (int) h->k);
 
@@ -662,18 +656,11 @@ add_path_of(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cos
 	ints = lappend_int(ints, 0);
 	ints = lappend_int(ints, e->covered);
 	ints = lappend_int(ints, h->residual);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = h->rel;
-	cp->path.pathtarget = h->rel->reltarget;
-	cp->path.rows = clamp_row_est(e->rows * (dir == SIFT_HYB_OR ? e->sel_bm25 + e->sel_col - e->sel_bm25 * e->sel_col : e->sel_bm25 * e->sel_col));
-	cp->path.startup_cost = dir == SIFT_HYB_COL_TO_BM25 || dir == SIFT_HYB_OR ? cost : cost * 0.5;
-	cp->path.total_cost = cost;
-	cp->path.pathkeys = h->ranked ? list_make1(h->pk) : NIL;
-	cp->path.parallel_safe = false;
-	cp->path.parallel_aware = false;
-	cp->methods = &sift_hybrid_path_methods;
-	cp->custom_private = list_make5(ints, h->qinfo, lcons(h->query, h->quals), h->clauses, estimate_consts(h, e));
-	add_path(h->rel, &cp->path);
+	sift_agg_add_path(h->rel, &sift_hybrid_path_methods,
+		dir == SIFT_HYB_COL_TO_BM25 || dir == SIFT_HYB_OR ? cost : cost * 0.5, cost,
+		e->rows * (dir == SIFT_HYB_OR ? e->sel_bm25 + e->sel_col - e->sel_bm25 * e->sel_col : e->sel_bm25 * e->sel_col),
+		h->ranked ? list_make1(h->pk) : NIL,
+		list_make5(ints, h->qinfo, lcons(h->query, h->quals), h->clauses, estimate_consts(h, e)), NIL);
 }
 
 /* The cost of a bound query is known only at execution: the adaptive scan is priced just under the best path the planner has for a guessed one (of the rel it adds its path to) */
@@ -823,7 +810,7 @@ agg_scan_tlist(RelOptInfo *rel, List *scan_tlist, List *exprs)
 
 	foreach_node(Var, v, pull_var_clause((Node *) exprs, PVC_RECURSE_PLACEHOLDERS))
 		if ((Index) v->varno == rel->relid && tlist_member((Expr *) v, tlist) == NULL)
-			tlist = lappend(tlist, makeTargetEntry((Expr *) copyObject(v), list_length(tlist) + 1, NULL, false));
+			sift_agg_tlist_add(&tlist, (Expr *) copyObject(v), NULL, false);
 	return tlist;
 }
 
@@ -841,13 +828,13 @@ score_outside_aggs(Node *n, Index *relid)
 static void
 add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double cost, RelOptInfo *out, const SiftAggSpec *spec, List *scan_tlist, List *group_exprs, List *having)
 {
-	CustomPath *cp = makeNode(CustomPath);
 	List	   *ints = list_make5_int(dir == SIFT_HYB_NONE ? SIFT_HYB_BM25_TO_COL : dir, h->store.is_table ? SIFT_HYB_HOST_TABLE : SIFT_HYB_HOST_COL, (int) h->text->indexoid,
 									   (int) (h->store.is_table ? h->store.relid : h->store.index->indexoid), 0),
 			   *qinfo = list_copy(h->qinfo),
 			   *exprs = lcons(h->query, list_copy(h->quals)),
 			   *priv_base, *agg_tlist;
 	const double groups = clamp_row_est((spec->nkeys == 0 ? 1.0 : estimate_num_groups(h->root, group_exprs, e->rows * e->sel_bm25 * e->sel_col, NULL, NULL)) * Max(spec->nsets, 1));
+	const Cost	total = cost + cpu_tuple_cost * groups;
 
 	ints = lappend_int(lappend_int(lappend_int(lappend_int(ints, false), 0), true), h->residual);
 	foreach_ptr(Expr, c, h->residuals)
@@ -857,15 +844,9 @@ add_agg_path(HybridPlan *h, const SiftHybridEst *e, SiftHybridDir dir, double co
 	}
 	priv_base = list_make3(ints, qinfo, estimate_consts(h, e));
 	agg_tlist = agg_scan_tlist(h->rel, scan_tlist, exprs);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = out;
-	cp->path.pathtarget = out->reltarget;
-	cp->path.rows = groups;
-	cp->path.startup_cost = cp->path.total_cost = cost + cpu_tuple_cost * groups;
-	cp->methods = &sift_hybrid_agg_path_methods;
-	cp->custom_private = list_make5(priv_base, exprs, sift_agg_spec_pack(spec), agg_tlist, list_make2(having, makeInteger(list_length(scan_tlist))));
 	if (dir != SIFT_HYB_NONE)
-		add_path(out, &cp->path);
+		sift_agg_add_path(out, &sift_hybrid_agg_path_methods, total, total, groups, NIL,
+			list_make5(priv_base, exprs, sift_agg_spec_pack(spec), agg_tlist, list_make2(having, makeInteger(list_length(scan_tlist)))), NIL);
 	sift_hybrid_agg_add_par_path(h->root, h->rel, out, e, dir == SIFT_HYB_NONE ? SIFT_HYB_BM25_TO_COL : dir, cost, spec, groups, priv_base, exprs, agg_tlist, having, list_length(scan_tlist), &sift_hybrid_agg_path_methods);
 }
 

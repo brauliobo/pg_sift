@@ -31,7 +31,8 @@
 #include "utils/selfuncs.h"
 
 #include "agg/plan_id.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
+#include "agg/plan/part.h"
 #include "agg/plan/rewrite.h"
 #include "agg/agg.h"
 #include "agg/cost/card.h"
@@ -118,7 +119,7 @@ add_col(ScopePlan *p, Expr *e, int what)
 	foreach_node(TargetEntry, te, p->scan_tlist)
 		if (equal(te->expr, e))
 			return;
-	p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(copyObject(e), list_length(p->scan_tlist) + 1, NULL, false));
+	sift_agg_tlist_add(&p->scan_tlist, copyObject(e), NULL, false);
 	if (p->spec.ncols == p->cap_cols)
 	{
 		p->cap_cols = p->cap_cols == 0 ? 16 : p->cap_cols * 2;
@@ -660,7 +661,7 @@ topk_output(ScopePlan *p, const PathTarget *target)
 		if (p->scan_spec.nkeys == SIFT_AGG_MAX_KEYS)
 			return false;
 		p->scan_spec.key[p->scan_spec.nkeys++] = (SiftAggCol) {.attno = what,.typid = exprType((const Node *) e)};
-		p->fact_tlist = lappend(p->fact_tlist, makeTargetEntry(copyObject(e), list_length(p->fact_tlist) + 1, NULL, false));
+		sift_agg_tlist_add(&p->fact_tlist, copyObject(e), NULL, false);
 	}
 	return !fetch || topk_fetch_key(p);
 }
@@ -740,17 +741,12 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 			p.index = ix;
 			if (!index_usable(&p, ix) || !compile_topk(&p, target) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
 				continue;
-			cp = makeNode(CustomPath);
-			cp->path.pathtype = T_CustomScan;
-			cp->path.parent = out;
+			cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_scope_path_methods, 0, 0,
+				p.spec.limit > 0 ? p.spec.limit : join->rows, root->sort_pathkeys, NIL, list_make1(join));
 			cp->path.pathtarget = target;
-			cp->path.rows = p.spec.limit > 0 ? p.spec.limit : join->rows;
 			sift_agg_scope_read_price(&p, &cp->path);
 			sift_agg_scope_out_price(&p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);
-			cp->path.pathkeys = root->sort_pathkeys;
-			cp->methods = &sift_agg_scope_path_methods;
 			p.spec.once = p.once;
-			cp->custom_paths = list_make1(join);
 			cp->custom_private = list_make5(list_make1(sift_agg_scope_spec_pack(&p.spec)), p.fact_tlist, NIL, sift_agg_scope_exprs(&p), sift_agg_spec_pack(&p.scan_spec));
 			sift_agg_force_price(&cp->path);
 			add_path(out, &cp->path);

@@ -25,7 +25,12 @@
 #include "utils/selfuncs.h"
 
 #include "agg/ht/ht.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/join.h"
+#include "agg/plan/part.h"
+#include "agg/plan/qual.h"
+#include "agg/plan/rows.h"
 #include "agg/refuse.h"
 #include "agg/unnest/exists.h"
 #include "agg/cost/card.h"
@@ -57,14 +62,6 @@ typedef struct StarDim
 	const Var  *fvar[SIFT_STAR_MAX_KEYS];
 	const Var  *dvar[SIFT_STAR_MAX_KEYS];
 } StarDim;
-
-const Var *
-sift_agg_plain_var(const Node *n)
-{
-	while (n != NULL && (IsA(n, RelabelType) || (IsA(n, PlaceHolderVar) && bms_is_empty(((const PlaceHolderVar *) n)->phnullingrels))))
-		n = IsA(n, RelabelType) ? (const Node *) ((const RelabelType *) n)->arg : (const Node *) ((const PlaceHolderVar *) n)->phexpr;
-	return n != NULL && IsA(n, Var) && ((const Var *) n)->varlevelsup == 0 ? (const Var *) n : NULL;
-}
 
 static bool
 int_type(Oid t)

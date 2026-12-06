@@ -175,7 +175,7 @@ exists_key_set(Query *parse, SubLink *sl, int nquals)
 		if (q != (Node *) join)
 			rest = lappend(rest, q);
 	count_outer_refs((Node *) rest, &outer_refs);
-	if (outer_refs > 0 || contain_volatile_functions((Node *) rest) || agg_node_may_raise((Node *) rest) || outer->varlevelsup != 1)
+	if (outer_refs > 0 || !agg_node_quiet((Node *) rest) || outer->varlevelsup != 1)
 		return NULL;
 	orte = rt_fetch(outer->varno, parse->rtable);
 	if (orte->rtekind != RTE_RELATION || orte->securityQuals != NIL || !col_key_indexed(orte->relid, outer->varattno))
@@ -284,16 +284,6 @@ is_hybrid_node(Plan *plan)
 	return is_hybrid_node(plan->lefttree) || is_hybrid_node(plan->righttree);
 }
 
-static bool
-has_extern_param(Node *node, void *context)
-{
-	if (node == NULL)
-		return false;
-	if (IsA(node, Param))
-		return ((Param *) node)->paramkind == PARAM_EXTERN;
-	return IsA(node, Query) ? query_tree_walker((Query *) node, has_extern_param, context, 0) : expression_tree_walker(node, has_extern_param, context);
-}
-
 PlannedStmt *
 sift_hybrid_plan_base(SIFT_PLANNER_PARAMS)
 {
@@ -337,7 +327,7 @@ semi_planner(SIFT_PLANNER_PARAMS)
 {
 	Query	   *alt = sift_enable_scan && parse->commandType == CMD_SELECT && parse->hasSubLinks && parse->rowMarks == NIL ?
 		exists_as_arrays(parse) : NULL;
-	const bool	generic = alt != NULL && boundParams == NULL && has_extern_param((Node *) parse, NULL);
+	const bool	generic = alt != NULL && boundParams == NULL && agg_query_has_extern_param((const Node *) parse);
 	PlannedStmt *std = generic ? NULL : sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 	PlannedStmt *hyb;
 

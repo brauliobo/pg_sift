@@ -30,6 +30,7 @@
 #include "agg/cost/card.h"
 #include "agg/expr/pg.h"
 #include "agg/join/join.h"
+#include "agg/plan/join.h"
 #include "agg/sip_scan.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/vexpr.h"

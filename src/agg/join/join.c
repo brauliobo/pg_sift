@@ -308,17 +308,11 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	spill_build = seq_page_cost * spilled * (build_bytes / BLCKSZ);
 	spill_probe = seq_page_cost * spilled * ((double) sift_shape_build_bytes(op->rows, op->pathtarget->width) / BLCKSZ);
 	startup = ip->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * ip->rows + spill_build;
-	cp = makeNode(CustomPath);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = joinrel;
-	cp->path.pathtarget = joinrel->reltarget;
-	cp->path.rows = joinrel->rows;
-	cp->path.startup_cost = startup;
-	cp->path.total_cost = startup + op->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * op->rows + cpu_tuple_cost * joinrel->rows +
-		spill_build + 2.0 * spill_probe;
-	cp->custom_paths = list_make2((Path *) op, (Path *) ip);
-	cp->custom_private = list_make3(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes, (int) (uint32) ((uint64) build_bytes >> 32)), okeys, ikeys);
-	cp->methods = &sift_agg_join_path_methods;
+	cp = (CustomPath *) sift_agg_make_path(joinrel, &sift_agg_join_path_methods, startup,
+		startup + op->total_cost + (cpu_tuple_cost + cpu_operator_cost * shape.nequi) * op->rows + cpu_tuple_cost * joinrel->rows + spill_build + 2.0 * spill_probe,
+		joinrel->rows, NIL,
+		list_make3(list_make3_int((int) type, (int) (uint32) (uint64) build_bytes, (int) (uint32) ((uint64) build_bytes >> 32)), okeys, ikeys),
+		list_make2((Path *) op, (Path *) ip));
 	sift_agg_force_price(&cp->path);
 	add_path(joinrel, &cp->path);
 }

@@ -18,7 +18,7 @@
 #include "agg/agg.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/flat_rewrite.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/unnest/jsonb.h"
 

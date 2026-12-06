@@ -31,7 +31,7 @@
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/cscan.h"
-#include "agg/plan/int.h"
+#include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/cost/card.h"
@@ -426,22 +426,10 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 
 		if (nworkers > 0)
 		{
-			CustomPath *cp = makeNode(CustomPath);
-			double		div;
+			double		div = 1.0 + 0.5 * (nworkers + Max(1.0 - 0.3 * nworkers, 0.0) * parallel_leader_participation - 1.0);
 
-			cp->path.pathtype = T_CustomScan;
-			cp->path.parent = rel;
-			cp->path.pathtarget = rel->reltarget;
-			cp->path.parallel_aware = true;
-			cp->path.parallel_safe = true;
-			cp->path.parallel_workers = nworkers;
-			div = 1.0 + 0.5 * (nworkers + Max(1.0 - 0.3 * nworkers, 0.0) * parallel_leader_participation - 1.0);
-			cp->path.rows = clamp_row_est(rows / div);
-			cp->path.startup_cost = open;
-			cp->path.total_cost = open + dim_cost + (total - dim_cost - open) / div;
-			cp->custom_private = priv;
-			cp->methods = &sift_agg_sip_path_methods;
-			add_partial_path(rel, &cp->path);
+			add_partial_path(rel, sift_agg_make_parallel_path(rel, &sift_agg_sip_path_methods, open,
+				open + dim_cost + (total - dim_cost - open) / div, rows / div, nworkers, NIL, priv, NIL));
 		}
 	}
 	return true;

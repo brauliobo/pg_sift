@@ -18,6 +18,7 @@
 
 #include "agg/agg.h"
 #include "agg/join/push.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/settings.h"
@@ -162,9 +163,7 @@ build_begin(OrderBuild *b, const Path *path)
 static CustomPath *
 ordered_copy(PlannerInfo *root, const CustomPath *cp, OrderBuild *b, List *pathkeys)
 {
-	CustomPath *top = makeNode(CustomPath);
-
-	*top = *cp;
+	CustomPath *top = sift_agg_copy_custom_path(cp);
 	top->path.pathkeys = pathkeys;
 	if (!b->paid)
 	{

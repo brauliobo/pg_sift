@@ -14,7 +14,7 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"

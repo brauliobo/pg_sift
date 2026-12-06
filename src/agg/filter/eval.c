@@ -4,6 +4,7 @@
 #include "agg/filter/eval.h"
 #include "agg/datum.h"
 #include "agg/batch.h"
+#include "agg/scalar.h"
 
 #include <math.h>
 
@@ -31,12 +32,6 @@ op_holds(SiftPredOp op, int c)
 		default:
 			return c >= 0;
 	}
-}
-
-static inline int
-cmp_i64(int64 a, int64 b)
-{
-	return a < b ? -1 : a > b;
 }
 
 static inline int64
@@ -92,7 +87,7 @@ value_cmp(const void *a, const void *b, void *arg)
 	switch (*(const SiftPredKind *) arg)
 	{
 		case SPK_INT:
-			return cmp_i64(x->i, y->i);
+			return sift_i64_cmp(x->i, y->i);
 		case SPK_F64:
 			return sift_f8_cmp(x->f, y->f);
 		case SPK_WIDE:
@@ -100,7 +95,7 @@ value_cmp(const void *a, const void *b, void *arg)
 		case SPK_NUM:
 			return DatumGetInt32(DirectFunctionCall2(numeric_cmp, x->num, y->num));
 		default:
-			return x->s.len != y->s.len ? cmp_i64(x->s.len, y->s.len) : x->s.len == 0 ? 0 : memcmp(x->s.bytes, y->s.bytes, x->s.len);
+			return x->s.len != y->s.len ? sift_i64_cmp(x->s.len, y->s.len) : x->s.len == 0 ? 0 : memcmp(x->s.bytes, y->s.bytes, x->s.len);
 	}
 }
 
@@ -244,7 +239,7 @@ pred_holds(const SiftPred *p, const SiftVec *v, uint32 r)
 	if (!valid)
 		return false;
 	if (p->kind == SPK_INT)
-		return op_holds(p->op, cmp_i64(int_at(v, r), p->i));
+		return op_holds(p->op, sift_i64_cmp(int_at(v, r), p->i));
 	if (p->kind == SPK_F64)
 		return op_holds(p->op, sift_f8_cmp(((const double *) v->data)[r], p->f));
 	const SiftStrView *s = &((const SiftStrView *) v->data)[r];

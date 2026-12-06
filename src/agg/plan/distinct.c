@@ -10,6 +10,7 @@
 
 #include "agg/join/plan.h"
 #include "agg/plan/int.h"
+#include "agg/plan/part.h"
 #include "agg/vexpr.h"
 
 /* a DISTINCT over a grouped, windowed or aggregated query is above that stage's own paths: not the scan's */

@@ -29,7 +29,8 @@
 
 #include "agg/safety.h"
 #include "agg/agg.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
+#include "agg/plan/join.h"
 #include "agg/cost/card.h"
 #include "agg/lateral_keys.h"
 #include "agg/lateral_plan.h"
@@ -518,13 +519,12 @@ rank_bound(Var *rank, StrategyNumber strategy, int64 n)
 static Query *
 ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 from, int64 to, Levels *r)
 {
-	Query	   *in = (Query *) copyObject(sub), *q = makeNode(Query);
-	List	   *junk = NIL, *cols = NIL;
+	Query	   *in = (Query *) copyObject(sub), *q = NULL;
+	List	   *junk = NIL, *cols = NIL, *tlist = NIL;
 	WindowClause *wc = makeNode(WindowClause);
 	WindowFunc *rank = makeNode(WindowFunc);
 	TargetEntry *tid = makeTargetEntry((Expr *) makeVar(1, SelfItemPointerAttributeNumber, TIDOID, -1, InvalidOid, 0), 0, "sift_tid", true);
 	RangeTblEntry *rte = makeNode(RangeTblEntry);
-	RangeTblRef *ref = makeNode(RangeTblRef);
 	SortGroupClause *sgc;
 	Var		   *rv;
 	int			k = 0, first_key, resno = 0;
@@ -560,21 +560,16 @@ ranked_query(const RelOptInfo *lateral, const Query *sub, const Ties *t, int64 f
 		{
 			cols = lappend(cols, makeString(pstrdup(te->resname != NULL ? te->resname : "c")));
 			if (te->expr != (Expr *) rank)
-				q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) makeVarFromTargetEntry(1, te), list_length(q->targetList) + 1, te->resname, false));
+				sift_agg_tlist_add(&tlist, (Expr *) makeVarFromTargetEntry(1, te), te->resname, false);
 		}
 	}
 	rte->rtekind = RTE_SUBQUERY;
 	rte->subquery = in;
 	rte->eref = makeAlias("sift_ranked", cols);
 	rte->inFromCl = true;
-	q->commandType = CMD_SELECT;
-	q->querySource = QSRC_ORIGINAL;
-	q->canSetTag = true;
-	q->rtable = list_make1(rte);
-	rv = makeVar(1, list_length(q->targetList) + 1, INT8OID, -1, InvalidOid, 0);
-	ref->rtindex = 1;
-	q->jointree = makeFromExpr(list_make1(ref), (Node *) make_andclause(list_make2(rank_bound(rv, BTGreaterStrategyNumber, from),
-																									  rank_bound(rv, BTLessEqualStrategyNumber, to))));
+	rv = makeVar(1, list_length(tlist) + 1, INT8OID, -1, InvalidOid, 0);
+	q = sift_agg_single_rel_query(rte, NIL, (Node *) make_andclause(list_make2(rank_bound(rv, BTGreaterStrategyNumber, from),
+																									  rank_bound(rv, BTLessEqualStrategyNumber, to))), tlist);
 	return q;
 }
 
@@ -756,28 +751,21 @@ sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, Rel
 static Query *
 keyed_query(const RelOptInfo *lateral, const Query *sub, Query *keys, const Ties *t, List *cols)
 {
-	Query	   *q = makeNode(Query);
 	Query	   *s = sift_agg_key_cols_query(sub, cols);
-	RangeTblRef *refs[2] = {makeNode(RangeTblRef), makeNode(RangeTblRef)};
+	Query	   *q = sift_agg_make_query(list_make2(sift_agg_subquery_rte(keys, "sift_keys", false), sift_agg_subquery_rte(s, "sift_probe", true)),
+									NIL, list_make2(sift_agg_rtr(1), sift_agg_rtr(2)), NULL, NIL);
 	int			k = 0;
 
-	q->commandType = CMD_SELECT;
-	q->querySource = QSRC_ORIGINAL;
-	q->canSetTag = true;
-	q->rtable = list_make2(sift_agg_subquery_rte(keys, "sift_keys", false), sift_agg_subquery_rte(s, "sift_probe", true));
-	refs[0]->rtindex = 1;
-	refs[1]->rtindex = 2;
-	q->jointree = makeFromExpr(list_make2(refs[0], refs[1]), NULL);
 	foreach_node(TargetEntry, te, s->targetList)
 		if (!te->resjunk)
 		{
 			Expr	   *e = needed_column(lateral, te->resno) ? (Expr *) makeVarFromTargetEntry(2, te) :
 				(Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
 
-			q->targetList = lappend(q->targetList, makeTargetEntry(e, list_length(q->targetList) + 1, te->resname, false));
+			sift_agg_tlist_add(&q->targetList, e, te->resname, false);
 		}
 	foreach_ptr(Node, probe, t->probes)
-		q->targetList = lappend(q->targetList, makeTargetEntry((Expr *) sift_agg_key_cols((Node *) probe, cols), list_length(q->targetList) + 1, psprintf("sift_key%d", ++k), false));
+		sift_agg_tlist_add(&q->targetList, (Expr *) sift_agg_key_cols((Node *) probe, cols), psprintf("sift_key%d", ++k), false);
 	return q;
 }
 

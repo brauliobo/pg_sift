@@ -20,6 +20,7 @@
 
 #include "agg/agg.h"
 #include "agg/ht/ht.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/union_partial.h"
 
@@ -400,7 +401,7 @@ over_arms(const Partial *p, const Aggref *part, AttrNumber attno, bool sum)
 	Var		   *v = makeVar(p->rti, attno, part->aggtype, -1, part->aggcollid, 0);
 	Aggref	   *c = (Aggref *) copyObjectImpl(part);
 
-	c->args = list_make1(makeTargetEntry((Expr *) v, 1, NULL, false));
+	c->args = sift_agg_arg_list((Expr *) v);
 	c->aggfilter = NULL;
 	c->aggstar = false;
 	c->aggdistinct = NIL;

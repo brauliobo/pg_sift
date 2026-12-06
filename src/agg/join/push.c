@@ -305,11 +305,6 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 		return;
 	group_exprs = sift_agg_group_exprs_of(root);
 	groups = spec.nkeys == 0 ? 1.0 : estimate_num_groups(root, group_exprs, j->rows, NULL, NULL);
-	cp = makeNode(CustomPath);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = out;
-	cp->path.pathtarget = out->reltarget;
-	cp->path.rows = clamp_row_est(groups * (having == NIL ? 1.0 : sift_agg_quals_sel(root, having, 0)));
 	if (ix != NULL)
 	{
 		key_prune(root, j, ix, &spec);
@@ -318,15 +313,15 @@ add_push_path(PlannerInfo *root, const PushJoin *j, RelOptInfo *out, void *extra
 	else
 		sift_agg_table_spec_cost(root, j->fact, planner_rt_fetch(j->fact->relid, root)->relid, &spec, groups, &open, &scan);
 	spill = sift_agg_group_spill_cost(&spec, groups, j->rows, &need);
-	cp->path.startup_cost = dim_path->total_cost + open + spill;
-	cp->path.total_cost = dim_path->total_cost + scan + spill + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows * (spec.key_runs > 0 ? spec.key_share : 1.0)) +
-		sift_agg_aggs_row_cost(root, &spec) * j->rows;
-	cp->methods = &sift_agg_push_path_methods;
-	cp->custom_paths = list_make1((Path *) dim_path);
-	cp->custom_private = list_make5(sift_agg_spec_pack(&spec), scan_tlist, having,
-									list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),
-											  makeBoolean(j->semi)),
-									scope_route(root, j, ix));
+	cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_push_path_methods, dim_path->total_cost + open + spill,
+		dim_path->total_cost + scan + spill + cpu_operator_cost * (dim_path->rows + 2.0 * j->fact->rows * (spec.key_runs > 0 ? spec.key_share : 1.0)) +
+		sift_agg_aggs_row_cost(root, &spec) * j->rows,
+		groups * (having == NIL ? 1.0 : sift_agg_quals_sel(root, having, 0)), NIL,
+		list_make5(sift_agg_spec_pack(&spec), scan_tlist, having,
+				   list_make3(key_template(j, int_col, get_atttype(planner_rt_fetch(j->fact->relid, root)->relid, j->fact_attno)), copyObject(j->dim_var),
+							  makeBoolean(j->semi)),
+				   scope_route(root, j, ix)),
+		list_make1((Path *) dim_path));
 	sift_agg_force_price(&cp->path);
 	sift_agg_order_push_paths(root, out, cp);
 	add_path(out, &cp->path);

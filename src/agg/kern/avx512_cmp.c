@@ -75,7 +75,7 @@ cmp_f64_k(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 	const __m512d cv = _mm512_set1_pd(c);
 	const __mmask8 cn = c != c ? 0xFF : 0;
 
-	PRED_BITS(out, n, 8, bits_f64(op, LDPD(v + j), cv, cn), ak_op_holds(op, ak_f8_cmp(v[j], c)));
+	PRED_BITS(out, n, 8, bits_f64(op, LDPD(v + j), cv, cn), ak_op_holds(op, sift_f8_cmp(v[j], c)));
 }
 
 K5 void
@@ -94,7 +94,7 @@ K5 void
 cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
 	PRED_BITS(out, n, 8, bits_f64(op, LDPD(a + j), LDPD(b + j), _mm512_cmp_pd_mask(LDPD(b + j), LDPD(b + j), _CMP_UNORD_Q)),
-			  ak_op_holds(op, ak_f8_cmp(a[j], b[j])));
+			  ak_op_holds(op, sift_f8_cmp(a[j], b[j])));
 }
 
 X5 void
@@ -183,7 +183,7 @@ cmp_i128_k(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
 	const __m512i cv = _mm512_broadcast_i32x4(_mm_loadu_si128((const __m128i *) &c));
 
-	PRED_BITS(out, n, 4, bits_i128(op, LD(v + j), cv), ak_op_holds(op, ak_i128_cmp(v[j], c)));
+	PRED_BITS(out, n, 4, bits_i128(op, LD(v + j), cv), ak_op_holds(op, sift_i128_cmp(v[j], c)));
 }
 
 X5 void

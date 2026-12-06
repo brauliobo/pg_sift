@@ -35,6 +35,7 @@
 
 #include "agg/jsonpath.h"
 #include "agg/agg.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/order/order.h"
 #include "agg/safety.h"
@@ -656,7 +657,6 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 	{
 		Var		   *in,
 				   *out;
-		SortGroupClause *sgc = group ? makeNode(SortGroupClause) : NULL;
 		const int	resno = list_length(g->targetList) + 1;
 		bool		inner_left;
 		Node	   *inner,
@@ -669,15 +669,9 @@ group_by_ties(Query *g, RangeTblEntry *rte, Index rti, List *eqs, List *rest, bo
 		inner = list_nth(eq->args, !inner_left);
 		outer = copyObject((Node *) list_nth(eq->args, inner_left));
 		IncrementVarSublevelsUp(outer, -1, 1);
-		key = makeTargetEntry((Expr *) copyObject(inner), resno, psprintf("k%d", resno), false);
-		g->targetList = lappend(g->targetList, key);
+		key = sift_agg_tlist_add(&g->targetList, (Expr *) copyObject(inner), psprintf("k%d", resno), false);
 		if (group)
-		{
-			get_sort_group_operators(exprType(inner), true, true, false, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
-			assignSortGroupRef(key, list_concat_copy(g->targetList, junk));
-			sgc->tleSortGroupRef = key->ressortgroupref;
-			g->groupClause = lappend(g->groupClause, sgc);
-		}
+			g->groupClause = lappend(g->groupClause, sift_agg_add_sort_clause(key, list_concat_copy(g->targetList, junk), true));
 		v = (Expr *) makeVarFromTargetEntry(rti, key);
 		on = lappend(on, make_opclause(eq->opno, BOOLOID, false, inner_left ? v : (Expr *) outer,
 									  inner_left ? (Expr *) outer : v, InvalidOid, eq->inputcollid));

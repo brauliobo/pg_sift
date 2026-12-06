@@ -17,6 +17,8 @@
 
 #include "agg/cost/card.h"
 #include "agg/ext.h"
+#include "agg/scalar.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
@@ -78,12 +80,6 @@ is_int_oid(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
 }
 
-static int
-cmp_i64(const void *a, const void *b)
-{
-	return pg_cmp_s64(*(const int64 *) a, *(const int64 *) b);
-}
-
 /* Constant integer key or 1-D integer array of keys, sorted and deduplicated; returns count, or -1 when not constant integer keys */
 static int
 const_int_keys(const Expr *expr, int64 *stk, int stk_cap, int64 **out)
@@ -123,9 +119,9 @@ const_int_keys(const Expr *expr, int64 *stk, int stk_cap, int64 **out)
 			keys[k++] = int_key_of(elem, vals[i]);
 	pfree(vals);
 	pfree(nulls);
-	qsort(keys, k, sizeof(int64), cmp_i64);
+	qsort(keys, k, sizeof(int64), sift_cmp_i64);
 	*out = keys;
-	return (int) qunique(keys, k, sizeof(int64), cmp_i64);
+	return (int) qunique(keys, k, sizeof(int64), sift_cmp_i64);
 }
 
 /*

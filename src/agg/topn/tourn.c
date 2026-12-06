@@ -13,6 +13,7 @@
 #include "storage/buffile.h"
 #include "utils/memutils.h"
 
+#include "agg/scalar.h"
 #include "agg/topn/tourn.h"
 #include "core/compat.h"
 
@@ -90,12 +91,6 @@ sift_tourn_stats(const SiftTournament *t)
 
 /* ---- the order of the keys ---- */
 
-static inline int
-cmp_i64(int64 a, int64 b)
-{
-	return (a > b) - (a < b);
-}
-
 /* negative: a sorts before b on key j */
 static int
 key_cmp(const SiftTournKey *k, const SiftTopNWinRow *a, const SiftTopNWinRow *b, int j)
@@ -107,7 +102,7 @@ key_cmp(const SiftTournKey *k, const SiftTopNWinRow *a, const SiftTopNWinRow *b,
 		return an == k->nulls_first ? -1 : 1;
 	if (an)
 		return 0;
-	return k->desc ? cmp_i64(b->key[j], a->key[j]) : cmp_i64(a->key[j], b->key[j]);
+	return k->desc ? sift_i64_cmp(b->key[j], a->key[j]) : sift_i64_cmp(a->key[j], b->key[j]);
 }
 
 static int
@@ -170,7 +165,7 @@ bound_cmp(const SiftTournKey *k, uint8 prio, int64 val, bool row_null, int64 row
 		return prio < row_prio ? -1 : 1;
 	if (prio != 1)
 		return 0;
-	return k->desc ? cmp_i64(val, row_val) : cmp_i64(row_val, val);
+	return k->desc ? sift_i64_cmp(val, row_val) : sift_i64_cmp(row_val, val);
 }
 
 /* the class and value of a leading key as one integer that grows with the key's rank, 0 = worst possible (used by the participants that share a bound) */

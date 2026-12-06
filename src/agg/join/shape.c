@@ -18,7 +18,8 @@
 #include "agg/dim_keys.h"
 #include "agg/join/push.h"
 #include "agg/join/shape.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
+#include "agg/plan/join.h"
 #include "agg/safety.h"
 
 bool

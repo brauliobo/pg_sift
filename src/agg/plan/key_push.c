@@ -20,6 +20,7 @@
 #include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/safety.h"
@@ -105,25 +106,20 @@ join_equality(Node *c, Index d, Index a, Var **dv, Var **av)
 SubLink *
 sift_agg_key_sublink(Query *q, RangeTblEntry *drte, Index d, Var *dv, Node *key, OpExpr *eq, List *dconds)
 {
-	Query	   *k = makeNode(Query);
+	Query	   *k;
 	SubLink    *sl = makeNode(SubLink);
 	OpExpr	   *op = copyObject(eq);
 	Param	   *p = makeNode(Param);
 	RangeTblEntry *rte = copyObject(drte);
 	Var		   *out = copyObject(dv);
 	List	   *quals = copyObject(dconds);
-	RangeTblRef *ref = makeNode(RangeTblRef);
 
 	ChangeVarNodes((Node *) quals, d, 1, 0);
-	out->varno = out->varnosyn = ref->rtindex = 1;
+	out->varno = out->varnosyn = 1;
 	rte->perminfoindex = drte->perminfoindex == 0 ? 0 : 1;
-	k->commandType = CMD_SELECT;
-	k->querySource = QSRC_ORIGINAL;
-	k->canSetTag = true;
-	k->rtable = list_make1(rte);
-	k->rteperminfos = drte->perminfoindex == 0 ? NIL : list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, drte)));
-	k->jointree = makeFromExpr(list_make1(ref), (Node *) make_ands_explicit(quals));
-	k->targetList = list_make1(makeTargetEntry((Expr *) out, 1, "k", false));
+	k = sift_agg_single_rel_query(rte, drte->perminfoindex == 0 ? NIL : list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, drte))),
+								  (Node *) make_ands_explicit(quals),
+								  list_make1(makeTargetEntry((Expr *) out, 1, "k", false)));
 	p->paramkind = PARAM_SUBLINK;
 	p->paramid = 1;
 	p->paramtype = dv->vartype;

@@ -31,7 +31,7 @@
 #include "agg/cost/model.h"
 #include "agg/dim_keys.h"
 #include "agg/join/shape.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "bm25/planner/planner.h"
 #include "core/compat.h"
@@ -192,7 +192,7 @@ sample_entries(Oid relid, const IndexOptInfo *ix, const ScalarArrayOpExpr *sa, A
 static bool
 key_index(const IndexOptInfo *ix, const Var *key, const ScalarArrayOpExpr *sa)
 {
-	return ix->relam == BTREE_AM_OID && !ix->hypothetical && (ix->indpred == NIL || ix->predOK) &&
+	return ix->relam == BTREE_AM_OID && agg_index_complete(ix) &&
 		ix->indexkeys[0] == key->varattno && ix->indexcollations[0] == key->varcollid &&
 		get_op_opfamily_strategy(sa->opno, ix->opfamily[0]) == BTEqualStrategyNumber;
 }
@@ -351,8 +351,6 @@ static Query *
 keys_query(PlannerInfo *root, const RelOptInfo *rel, const Var *key)
 {
 	RangeTblEntry *rte = copyObject(planner_rt_fetch(rel->relid, root));
-	Query	   *q = makeNode(Query);
-	RangeTblRef *ref = makeNode(RangeTblRef);
 	Var		   *col = makeVar(1, key->varattno, key->vartype, key->vartypmod, key->varcollid, 0);
 	List	   *quals = NIL;
 
@@ -367,15 +365,14 @@ keys_query(PlannerInfo *root, const RelOptInfo *rel, const Var *key)
 		ChangeVarNodes(c, rel->relid, 1, 0);
 		quals = lappend(quals, c);
 	}
-	q->rteperminfos = list_make1(copyObject(getRTEPermissionInfo(root->parse->rteperminfos, rte)));
-	rte->perminfoindex = 1;
-	ref->rtindex = 1;
-	q->commandType = CMD_SELECT;
-	q->canSetTag = true;
-	q->rtable = list_make1(rte);
-	q->jointree = makeFromExpr(list_make1(ref), quals == NIL ? NULL : (Node *) make_ands_explicit(quals));
-	q->targetList = list_make1(makeTargetEntry((Expr *) col, 1, pstrdup("key"), false));
-	return q;
+	{
+		RTEPermissionInfo *perm = copyObject(getRTEPermissionInfo(root->parse->rteperminfos, rte));
+
+		rte->perminfoindex = 1;
+		return sift_agg_single_rel_query(rte, list_make1(perm),
+										 quals == NIL ? NULL : (Node *) make_ands_explicit(quals),
+										 list_make1(makeTargetEntry((Expr *) col, 1, pstrdup("key"), false)));
+	}
 }
 
 /* the plan of dim by the keys of the relation from (its column from_key) when cheaper than best: its rows a share of the table, the read of the keys charged to it */

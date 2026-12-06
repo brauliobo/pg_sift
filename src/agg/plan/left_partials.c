@@ -32,6 +32,7 @@
 #include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/safety.h"
@@ -518,7 +519,7 @@ make_agg(Oid fn, Oid type, Expr *arg, Expr *filter)
 	a->aggcollid = exprCollation((Node *) arg);
 	a->inputcollid = a->aggcollid;
 	a->aggargtypes = list_make1_oid(exprType((Node *) arg));
-	a->args = list_make1(makeTargetEntry(arg, 1, NULL, false));
+	a->args = sift_agg_arg_list(arg);
 	a->aggfilter = filter;
 	a->aggkind = AGGKIND_NORMAL;
 	a->aggsplit = AGGSPLIT_SIMPLE;
@@ -727,16 +728,11 @@ group_sub(Partials *p)
 	}
 	foreach_node(Var, rv, p->key_vars)
 	{
-		SortGroupClause *g = makeNode(SortGroupClause);
 		TargetEntry *te;
 
 		resno++;
-		te = makeTargetEntry((Expr *) copyObject(get_tle_by_resno(s->targetList, rv->varattno)->expr), resno, psprintf("k%d", resno), false);
-
-		tl = lappend(tl, te);
-		get_sort_group_operators(exprType((Node *) te->expr), false, true, false, &g->sortop, &g->eqop, NULL, &g->hashable);
-		g->tleSortGroupRef = assignSortGroupRef(te, tl);
-		s->groupClause = lappend(s->groupClause, g);
+		te = sift_agg_tlist_add(&tl, (Expr *) copyObject(get_tle_by_resno(s->targetList, rv->varattno)->expr), psprintf("k%d", resno), false);
+		s->groupClause = lappend(s->groupClause, sift_agg_add_sort_clause(te, tl, false));
 		rv->varattno = resno;
 	}
 	foreach_ptr(Node, e, p->groups)

@@ -36,13 +36,13 @@ ak_cmp_i64_scalar(uint64 *out, const int64 *v, uint16 n, SiftCmpOp op, int64 c)
 void
 ak_cmp_f64_scalar(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 {
-	WORDS(out, n, i, ak_op_holds(op, ak_f8_cmp(v[i], c)));
+	WORDS(out, n, i, ak_op_holds(op, sift_f8_cmp(v[i], c)));
 }
 
 void
 ak_cmp_i128_scalar(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
-	WORDS(out, n, i, ak_op_holds(op, ak_i128_cmp(v[i], c)));
+	WORDS(out, n, i, ak_op_holds(op, sift_i128_cmp(v[i], c)));
 }
 
 void
@@ -60,7 +60,7 @@ ak_cmp2_i64_scalar(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCm
 void
 ak_cmp2_f64_scalar(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
-	WORDS(out, n, i, ak_op_holds(op, ak_f8_cmp(a[i], b[i])));
+	WORDS(out, n, i, ak_op_holds(op, sift_f8_cmp(a[i], b[i])));
 }
 
 void

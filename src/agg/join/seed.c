@@ -19,7 +19,10 @@
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/join.h"
+#include "agg/plan/unnest.h"
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
 #include "agg/ext.h"

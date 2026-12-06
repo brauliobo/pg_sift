@@ -19,6 +19,8 @@
 #include "utils/lsyscache.h"
 
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
+#include "agg/plan/unnest.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
 #include "agg/safety.h"

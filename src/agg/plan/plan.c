@@ -38,12 +38,15 @@
 #include "agg/agg.h"
 #include "agg/ht/ht.h"
 #include "agg/distinct/distinct.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/join.h"
+#include "agg/plan/part.h"
+#include "agg/plan/qual.h"
+#include "agg/plan/rows.h"
+#include "agg/plan/unnest.h"
 #include "agg/par/pg.h"
-#include "agg/ext.h"
-#include "agg/engine.h"
 #include "agg/join/push.h"
-#include "agg/vexpr.h"
 #include "agg/expr/num.h"
 #include "agg/argext/argext.h"
 #include "agg/argext/sql.h"
@@ -56,14 +59,12 @@
 #include "agg/order/cut.h"
 #include "agg/settings.h"
 #include "agg/plan/rewrite.h"
-#include "agg/refuse.h"
 #include "agg/scope/route.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/join/plan.h"
 #include "agg/lateral_plan.h"
 #include "agg/dim_keys.h"
-#include "agg/plan/shape.h"
 #include "agg/datum.h"
 #include "agg/open_scan.h"
 #include "agg/expr/pg.h"
@@ -143,7 +144,7 @@ add_scan_var(AggPlan *p, Expr *e)
 		entry->exprs = NIL;
 	copy = copyObject(e);
 	entry->exprs = lappend(entry->exprs, copy);
-	p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(copy, list_length(p->scan_tlist) + 1, NULL, false));
+	sift_agg_tlist_add(&p->scan_tlist, copy, NULL, false);
 }
 
 /* Room for one more aggregate and function in the spec: the arrays double */
@@ -713,7 +714,7 @@ format_lacks(const AggPlan *p)
 void
 sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_paths, Cost extra_startup, Cost extra_total, double pg_rows)
 {
-	CustomPath *cp = makeNode(CustomPath);
+	CustomPath *cp;
 	Cost		serial_total, passes_extra, spill;
 	double		passes = 1, need, agg_rows, held;
 	char		proj_name[SIFT_PROJ_SERVE_NAME_LEN];
@@ -742,10 +743,9 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		sift_agg_refuse("search", AGG_REFUSE_COST, "a scan of a btree on the other conditions reads fewer rows than the scan walks postings", 0, -1);
 		return;
 	}
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = p->out;
-	cp->path.pathtarget = p->out->reltarget;
-	cp->path.rows = clamp_row_est(sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)));
+	cp = (CustomPath *) sift_agg_make_path(p->out, &sift_agg_group_path_methods, 0, 0,
+		sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)),
+		NIL, NIL, postgres ? list_make1(sift_agg_postgres_path(p->root, p->rel, p->out, p->out->reltarget, having, groups)) : child_paths);
 	agg_rows = input_rows;
 	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres &&
 		sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
@@ -760,8 +760,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	spill = sift_agg_group_spill_cost(&p->spec, held, agg_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
-	cp->methods = &sift_agg_group_path_methods;
-	cp->custom_paths = postgres ? list_make1(sift_agg_postgres_path(p->root, p->rel, p->out, p->out->reltarget, having, groups)) : child_paths;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
 	sift_agg_scope_route_attach(p);
 	serial_total = sift_agg_forced(cp->path.total_cost);

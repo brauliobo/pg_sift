@@ -8,6 +8,7 @@
 #include <stdalign.h>
 
 #include "agg/batch.h"
+#include "agg/scalar.h"
 #include "agg/win/par.h"
 #include "agg/win/spill.h"
 
@@ -293,29 +294,13 @@ cell_cmp(const Regroup *g, int c, uint32 i, uint32 j)
 	switch (g->spec.type[c])
 	{
 		case SVEC_I32:
-		{
-			const int32 *p = (const int32 *) g->data[c];
-
-			return p[i] < p[j] ? -1 : p[i] > p[j];
-		}
+			return sift_i32_cmp(((const int32 *) g->data[c])[i], ((const int32 *) g->data[c])[j]);
 		case SVEC_F64:
-		{
-			const double *p = (const double *) g->data[c];
-
-			return isnan(p[i]) || isnan(p[j]) ? (int) isnan(p[i]) - (int) isnan(p[j]) : p[i] < p[j] ? -1 : p[i] > p[j];
-		}
+			return sift_f8_cmp(((const double *) g->data[c])[i], ((const double *) g->data[c])[j]);
 		case SVEC_NUM128:
-		{
-			const SiftI128 *p = (const SiftI128 *) g->data[c];
-
-			return p[i].hi != p[j].hi ? (p[i].hi < p[j].hi ? -1 : 1) : p[i].lo < p[j].lo ? -1 : p[i].lo > p[j].lo;
-		}
+			return sift_i128_cmp(((const SiftI128 *) g->data[c])[i], ((const SiftI128 *) g->data[c])[j]);
 		default:
-		{
-			const int64 *p = (const int64 *) g->data[c];
-
-			return p[i] < p[j] ? -1 : p[i] > p[j];
-		}
+			return sift_i64_cmp(((const int64 *) g->data[c])[i], ((const int64 *) g->data[c])[j]);
 	}
 }
 

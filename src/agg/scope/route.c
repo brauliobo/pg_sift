@@ -15,6 +15,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
+#include "agg/scalar.h"
 #include "agg/scope/marker.h"
 #include "agg/scope/route.h"
 #include "col/scope/scope.h"
@@ -24,12 +25,6 @@ static int64
 key_of(Oid typid, Datum d)
 {
 	return typid == INT2OID ? (int64) DatumGetInt16(d) : typid == INT4OID ? (int64) DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-static int
-cmp_int64(const void *a, const void *b)
-{
-	return pg_cmp_s64(*(const int64 *) a, *(const int64 *) b);
 }
 
 /* The keys of d (one, or the elements of an array that are not NULL), ascending and distinct */
@@ -59,8 +54,8 @@ keys_of(Oid typid, Datum d, int *n)
 	for (int i = 0; i < nvals; i++)
 		if (!nulls[i])
 			keys[k++] = key_of(elem, vals[i]);
-	qsort(keys, k, sizeof(int64), cmp_int64);
-	*n = (int) qunique(keys, k, sizeof(int64), cmp_int64);
+	qsort(keys, k, sizeof(int64), sift_cmp_i64);
+	*n = (int) qunique(keys, k, sizeof(int64), sift_cmp_i64);
 	return keys;
 }
 

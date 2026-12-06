@@ -22,7 +22,7 @@
 #include "utils/typcache.h"
 
 #include "agg/jsonpath.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 #include "agg/unique_key.h"
 
 /* a column of a relation one of its conditions ties to a constant or a parameter, with the operator and the collation it compares them with */

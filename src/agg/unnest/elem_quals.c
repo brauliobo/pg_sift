@@ -16,6 +16,8 @@
 #include "agg/ht/ht.h"
 #include "agg/filter/pg.h"
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
+#include "agg/plan/unnest.h"
 #include "agg/refuse.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"

@@ -13,10 +13,10 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
-#include "utils/rls.h"
 #include "utils/syscache.h"
 
 #include "agg/dim_cache.h"
+#include "agg/safety.h"
 #include "agg/scan_src.h"
 #include "col/am.h"
 #include "col/am/conn_route.h"
@@ -310,7 +310,7 @@ sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh,
 	bool		stamped;
 
 	if (!plain_scan(ps, &s) || unstable(s.filters) || unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
-		check_enable_rls(RelationGetRelid(s.heap), InvalidOid, true) != RLS_NONE)
+		agg_relid_has_rls(RelationGetRelid(s.heap)))
 		return NULL;
 	if (!OidIsValid(ioid = journal_index(s.heap)))
 		return NULL;

@@ -27,6 +27,8 @@ extern bool agg_query_rte_has_rls(const Query *q, const RangeTblEntry *rte);
 extern bool agg_query_has_rls(PlannerInfo *root);
 /* Does the query read a relation with row-level security, or a security barrier view, at any level */
 extern bool agg_query_reads_rls(const Query *q);
+/* Does relation relid have row-level security enabled for the current session (not RLS_NONE)? */
+extern bool agg_relid_has_rls(Oid relid);
 
 /* Values equal under the collation are the same bytes: a deterministic collation, or none (a type that is not collatable) */
 static inline bool
@@ -45,6 +47,11 @@ extern int	agg_op_strategy(Oid opno, Oid type);
 
 /* A PARAM_EXTERN is in the tree: a generic plan keeps it, so no plan-time value, zone proof or constant may stand for it */
 extern bool agg_node_has_extern_param(const Node *node);
+/* Same, descending into nested Query nodes as well */
+extern bool agg_query_has_extern_param(const Node *node);
+/* An expression or Query references a Var/Aggref/GroupingFunc/PlaceHolderVar/RTE_CTE above depth */
+extern bool agg_node_has_outer_ref(const Node *node, int depth);
+extern bool agg_query_has_outer_refs(const Query *q);
 /* A node evaluates the tree by itself, and as often as it likes: no volatile function, no sub-select, no value of an initplan or of an outer row */
 extern bool agg_node_alone(Node *node);
 /* A PARAM_EXEC is in the tree: an initplan's or a correlated outer value, which only the node of the plan that owns it evaluates, and that changes on rescan */
@@ -54,6 +61,8 @@ extern bool agg_node_has_param(const Node *node);
 
 /* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
+/* Non-volatile, no sub-plans, and cannot raise */
+extern bool agg_node_quiet(Node *n);
 /* The same for the query of a CTE, whose scans of the CTEs of the levels above it the caller walks itself (agg/plan/cte.c); agg_node_may_raise takes those for raising */
 extern bool agg_cte_query_may_raise(Node *n);
 /* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */

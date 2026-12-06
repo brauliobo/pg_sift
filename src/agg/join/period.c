@@ -21,7 +21,7 @@
 
 #include "agg/expr/pg.h"
 #include "agg/join/period.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 
 /* the range type of the elements whose bounds and probes fit in int64 (InvalidOid: none), and its constructor of two bounds and their flags */
 static Oid

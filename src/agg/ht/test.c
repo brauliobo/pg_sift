@@ -18,6 +18,7 @@
 #include "agg/ht/ht.h"
 #include "agg/ht/rec.h"
 #include "agg/ht/state.h"
+#include "agg/scalar.h"
 #include "core/memtrack.h"
 #include "core/testrng.h"
 
@@ -475,15 +476,6 @@ sift_test_ht_ext(PG_FUNCTION_ARGS)
 	PG_RETURN_INT64(bad);
 }
 
-static int
-u64_cmp(const void *a, const void *b)
-{
-	const uint64 x = *(const uint64 *) a,
-				y = *(const uint64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 static bool
 dist_case(void)
 {
@@ -504,7 +496,7 @@ dist_case(void)
 		vals[i] = rnd() % range;
 		sift_dist_add(i % 2 ? a : b, vals[i]);
 	}
-	qsort(vals, n, sizeof(uint64), u64_cmp);
+	qsort(vals, n, sizeof(uint64), sift_cmp_u64);
 	for (uint32 i = 0; i < n; i++)
 		uniq += i == 0 || vals[i] != vals[i - 1];
 	sift_dist_merge(a, b);
@@ -512,7 +504,7 @@ dist_case(void)
 	while (sift_dist_next(a, &pos, &v) && k < n + 1)
 		got[k++] = v;
 	ok = ok && k == uniq;
-	qsort(got, k, sizeof(uint64), u64_cmp);
+	qsort(got, k, sizeof(uint64), sift_cmp_u64);
 	for (uint32 i = 0, j = 0; ok && i < n; i++)
 		if (i == 0 || vals[i] != vals[i - 1])
 			ok = got[j++] == vals[i];

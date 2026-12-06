@@ -24,6 +24,7 @@
 
 #include "agg/expr/num.h"
 #include "agg/group/topk.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/rewrite.h"
 #include "agg/safety.h"
 #include "agg/settings.h"
@@ -108,14 +109,14 @@ collapsed(const Aggref *a, const Var *x, int64 delta)
 
 	sum->aggfnoid = F_SUM_INT2;
 	sum->aggargtypes = list_make1_oid(INT2OID);
-	sum->args = list_make1(makeTargetEntry((Expr *) copyObject(x), 1, NULL, false));
+	sum->args = sift_agg_arg_list((Expr *) copyObject(x));
 	sum->aggno = sum->aggtransno = 0;
 	cnt->aggno = cnt->aggtransno = 1;
 	cnt->aggfnoid = F_COUNT_ANY;
 	cnt->aggtype = INT8OID;
 	cnt->aggtranstype = INT8OID;
 	cnt->aggargtypes = list_make1_oid(INT2OID);
-	cnt->args = list_make1(makeTargetEntry((Expr *) copyObject(x), 1, NULL, false));
+	cnt->args = sift_agg_arg_list((Expr *) copyObject(x));
 	w->expr = int8_opexpr("=", (Expr *) copyObject(cnt), (Expr *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true), BOOLOID);
 	w->result = (Expr *) makeNullConst(INT8OID, -1, InvalidOid);
 	c->casetype = INT8OID;
@@ -904,8 +905,7 @@ ordered_group_path(PlannerInfo *root, Path *path, RelOptInfo *out, PathTarget *t
 	s->having = lthird(cp->custom_private) != NIL;
 	if (!order_items(root->parse, clauses, lsecond(cp->custom_private), s))
 		return NULL;
-	top = makeNode(CustomPath);
-	*top = *cp;
+	top = sift_agg_copy_custom_path(cp);
 	top->path.parent = out;
 	top->path.pathtarget = target;
 	top->path.pathkeys = pathkeys;

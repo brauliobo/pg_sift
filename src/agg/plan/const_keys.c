@@ -12,7 +12,9 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/tlist.h"
 
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
 
 static GroupingFunc *
 const_key_grouping(Index ref, const Const *c)

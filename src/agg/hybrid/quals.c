@@ -87,10 +87,16 @@ store_column(IndexOptInfo *ix, Node *e)
 }
 
 /* A value the scan evaluates when it starts: no column of the row, nothing that changes within a statement but a parameter, no sub-select (its SubPlan needs a parent the store's keys have not) */
+bool
+sift_hybrid_runtime_value(Node *e)
+{
+	return e != NULL && !contain_var_clause(e) && !contain_volatile_functions(e) && !contain_subplans(e) && !(IsA(e, Const) && ((Const *) e)->constisnull);
+}
+
 static bool
 runtime_value(Node *e)
 {
-	return e != NULL && !contain_var_clause(e) && !contain_volatile_functions(e) && !contain_subplans(e) && !(IsA(e, Const) && ((Const *) e)->constisnull);
+	return sift_hybrid_runtime_value(e);
 }
 
 static const SiftColDef *

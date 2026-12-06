@@ -3,6 +3,7 @@
  */
 #include "agg/win/datebin.h"
 
+#include "agg/scalar.h"
 #include "agg/tseries_fast.h"
 
 /* ---- date_bin ---- */
@@ -524,16 +525,6 @@ winx_fill(const SiftWinx *w, int f, WinxState *s, SiftWinxVal *v)
 	}
 }
 
-static inline int
-f8_cmp(double a, double b)
-{
-	bool		an = a != a, bn = b != b;
-
-	if (an || bn)
-		return an == bn ? 0 : (an ? 1 : -1);
-	return a < b ? -1 : a > b;
-}
-
 static void
 winx_fold(WinxState *s, SiftWinxKind kind, SiftVecType type, const SiftVec *v, uint32 r)
 {
@@ -558,7 +549,7 @@ winx_fold(WinxState *s, SiftWinxKind kind, SiftVecType type, const SiftVec *v, u
 				if (!sift_win_f8_add(&s->f, x))
 					ereport(ERROR, (errcode(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), errmsg("value out of range: overflow")));
 			}
-			else if (s->n == 0 || (min ? f8_cmp(x, s->f) < 0 : f8_cmp(x, s->f) > 0))
+			else if (s->n == 0 || (min ? sift_f8_cmp(x, s->f) < 0 : sift_f8_cmp(x, s->f) > 0))
 				s->f = x;
 			break;
 		}

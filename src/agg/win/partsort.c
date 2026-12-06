@@ -8,6 +8,7 @@
 #include <stdalign.h>
 
 #include "agg/batch.h"
+#include "agg/scalar.h"
 #include "agg/win/partsort.h"
 #include "agg/win/spill.h"
 #include "core/memtrack.h"
@@ -101,17 +102,6 @@ sv_cmp(const SiftStrView *a, const SiftStrView *b)
 	return r != 0 ? r : (a->len < b->len ? -1 : a->len > b->len);
 }
 
-static int
-f8_cmp(double a, double b)
-{
-	const bool	an = isnan(a),
-				bn = isnan(b);
-
-	if (an || bn)
-		return an == bn ? 0 : (an ? 1 : -1);
-	return a < b ? -1 : a > b;
-}
-
 /* the order of the cells i and j of a column: the values only, both valid */
 static int
 cell_cmp(const PsCol *c, uint32 i, uint32 j)
@@ -119,33 +109,15 @@ cell_cmp(const PsCol *c, uint32 i, uint32 j)
 	switch (c->type)
 	{
 		case SVEC_I32:
-		{
-			const int32 *p = (const int32 *) c->data;
-
-			return p[i] < p[j] ? -1 : p[i] > p[j];
-		}
+			return sift_i32_cmp(((const int32 *) c->data)[i], ((const int32 *) c->data)[j]);
 		case SVEC_F64:
-		{
-			const double *p = (const double *) c->data;
-
-			return f8_cmp(p[i], p[j]);
-		}
+			return sift_f8_cmp(((const double *) c->data)[i], ((const double *) c->data)[j]);
 		case SVEC_NUM128:
-		{
-			const SiftI128 *p = (const SiftI128 *) c->data;
-			const __int128 x = (__int128) (((unsigned __int128) (uint64) p[i].hi << 64) | p[i].lo),
-						y = (__int128) (((unsigned __int128) (uint64) p[j].hi << 64) | p[j].lo);
-
-			return x < y ? -1 : x > y;
-		}
+			return sift_i128_cmp(((const SiftI128 *) c->data)[i], ((const SiftI128 *) c->data)[j]);
 		case SVEC_STRVIEW:
 			return sv_cmp(&((const SiftStrView *) c->data)[i], &((const SiftStrView *) c->data)[j]);
 		default:
-		{
-			const int64 *p = (const int64 *) c->data;
-
-			return p[i] < p[j] ? -1 : p[i] > p[j];
-		}
+			return sift_i64_cmp(((const int64 *) c->data)[i], ((const int64 *) c->data)[j]);
 	}
 }
 
@@ -286,7 +258,7 @@ same_partition(const PartSort *ps, uint32 r)
 					return false;
 				break;
 			case SVEC_F64:
-				if (f8_cmp(((const double *) v->data)[r], ((const double *) c->data)[0]) != 0)
+				if (sift_f8_cmp(((const double *) v->data)[r], ((const double *) c->data)[0]) != 0)
 					return false;
 				break;
 			case SVEC_NUM128:

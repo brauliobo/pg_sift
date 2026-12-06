@@ -31,6 +31,7 @@
 #include "agg/order/cut.h"
 #include "agg/order/order.h"
 #include "agg/ht/ht.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
@@ -142,7 +143,7 @@ array_of(Expr *e, List *order, List *tlist)
 	a->aggtype = get_array_type(t);
 	a->aggcollid = a->inputcollid = exprCollation((Node *) e);
 	a->aggargtypes = list_make1_oid(t);
-	a->args = list_make1(makeTargetEntry(copyObject(e), 1, NULL, false));
+	a->args = sift_agg_arg_list(copyObject(e));
 	a->aggkind = AGGKIND_NORMAL;
 	a->aggsplit = AGGSPLIT_SIMPLE;
 	a->aggno = a->aggtransno = -1;
@@ -350,7 +351,7 @@ grouped(const Cut *c)
 		g->targetList = lappend(g->targetList, te);
 		names = lappend(names, makeString(te->resname));
 	}
-	g->targetList = lappend(g->targetList, makeTargetEntry(array_column(element_of(c), c->w, c->sub->targetList, c->cut), list_length(g->targetList) + 1, pstrdup("a"), false));
+	sift_agg_tlist_add(&g->targetList, array_column(element_of(c), c->w, c->sub->targetList, c->cut), pstrdup("a"), false);
 	names = lappend(names, makeString(pstrdup("a")));
 	g->windowClause = NIL;
 	g->hasWindowFuncs = false;
@@ -413,9 +414,8 @@ column_of(const Cut *c, const Expr *e)
 static Query *
 cut_query(const Cut *c)
 {
-	Query	   *top = makeNode(Query);
-	RangeTblRef *g = makeNode(RangeTblRef),
-			   *u = makeNode(RangeTblRef);
+	Query	   *top = sift_agg_make_query(list_make2(grouped(c), unnested(c)), NIL,
+										  list_make2(sift_agg_rtr(1), sift_agg_rtr(2)), NULL, NIL);
 
 	foreach_node(TargetEntry, te, c->sub->targetList)
 	{
@@ -430,12 +430,6 @@ cut_query(const Cut *c)
 		t->ressortgroupref = c->cut.kind == SIFT_CUT_ROWS ? 0 : te->ressortgroupref;
 		top->targetList = lappend(top->targetList, t);
 	}
-	g->rtindex = 1;
-	u->rtindex = 2;
-	top->commandType = CMD_SELECT;
-	top->canSetTag = true;
-	top->rtable = list_make2(grouped(c), unnested(c));
-	top->jointree = makeFromExpr(list_make2(g, u), NULL);
 	if (c->cut.kind != SIFT_CUT_ROWS)
 	{
 		top->windowClause = list_make1(copyObject(c->w));
@@ -649,11 +643,7 @@ sift_agg_grouped_topk(Query *sub, int32 k, bool unique)
 		if (key != NULL && key->eqop == eq)
 			continue;
 		Assert(key == NULL);
-		key = makeNode(SortGroupClause);
-		key->tleSortGroupRef = assignSortGroupRef(te, sub->targetList);
-		key->sortop = lt;
-		key->eqop = eq;
-		w->orderClause = lappend(w->orderClause, key);
+		w->orderClause = lappend(w->orderClause, sift_agg_add_sort_clause(te, sub->targetList, true));
 	}
 	sub->groupClause = sub->sortClause = NIL;
 	sub->limitCount = NULL;

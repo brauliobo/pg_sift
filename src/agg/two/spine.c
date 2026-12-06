@@ -16,7 +16,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/budget.h"
-#include "agg/plan/int.h"
+#include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/two/plan_int.h"
 
@@ -54,8 +54,8 @@ spine_pair(TwoPlan *t, const RestrictInfo *ri)
 			   *r;
 	int			ls;
 
-	if (op == NULL || list_length(op->args) != 2 || contain_volatile_functions(c) ||
-		contain_subplans(c) || agg_node_has_exec_param(c) || !op_hashjoinable(op->opno, exprType(linitial(op->args))))
+	if (op == NULL || list_length(op->args) != 2 || !agg_node_alone(c) ||
+		!op_hashjoinable(op->opno, exprType(linitial(op->args))))
 		return false;
 	l = sift_two_phvs(linitial(op->args), t);
 	r = sift_two_phvs(lsecond(op->args), t);

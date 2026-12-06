@@ -23,6 +23,7 @@
 #include "agg/budget.h"
 #include "agg/cscan.h"
 #include "agg/plan/int.h"
+#include "agg/plan/rows.h"
 #include "agg/scan_src.h"
 #include "agg/first/first.h"
 #include "agg/first/node.h"
@@ -206,22 +207,15 @@ first_path(PlannerInfo *root, RelOptInfo *rel, Path *child, int bound)
 	for (int i = 0; i < keys.nkey; i++)
 		key_exprs = lappend(key_exprs, list_nth(child->pathtarget->exprs, keys.key_att[i] - 1));
 	first_cost(root, child, &keys, key_exprs, bound, &total, &groups);
-	cp = makeNode(CustomPath);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = rel;
+	cp = (CustomPath *) sift_agg_make_path(rel, &sift_agg_first_path_methods, total, total,
+		bound > 0 ? Min(groups, bound) : groups, root->sort_pathkeys,
+		list_make2(keys_pack(&keys), makeInteger(bound)), list_make1(child));
 	cp->path.pathtarget = child->pathtarget;
 	cp->path.parallel_safe = child->parallel_safe;
 	cp->path.parallel_workers = bound > 0 ? child->parallel_workers : 0;
 #if PG_VERSION_NUM >= 180000
 	cp->path.disabled_nodes = child->disabled_nodes;
 #endif
-	cp->path.pathkeys = root->sort_pathkeys;
-	cp->path.rows = clamp_row_est(bound > 0 ? Min(groups, bound) : groups);
-	cp->path.startup_cost = total;
-	cp->path.total_cost = total;
-	cp->custom_paths = list_make1(child);
-	cp->custom_private = list_make2(keys_pack(&keys), makeInteger(bound));
-	cp->methods = &sift_agg_first_path_methods;
 	return cp;
 }
 

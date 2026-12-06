@@ -11,6 +11,7 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 
+#include "agg/scalar.h"
 #include "agg/vexpr.h"
 
 typedef enum ArrayRes
@@ -37,15 +38,6 @@ static int64
 as_int(Oid t, Datum d)
 {
 	return t == INT2OID ? DatumGetInt16(d) : t == INT4OID || t == DATEOID ? DatumGetInt32(d) : DatumGetInt64(d);
-}
-
-static int
-cmp_int64(const void *a, const void *b)
-{
-	const int64 x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return x < y ? -1 : x > y;
 }
 
 /* the array a constant or this execution's parameter holds */
@@ -140,7 +132,7 @@ sift_agg_array_ints(MemoryContext keep, const Node *arr, Oid vartype, ParamListI
 	pfree(nulls);
 	if ((Pointer) a != DatumGetPointer(d))
 		pfree(a);
-	qsort(v, out, sizeof(int64), cmp_int64);
+	qsort(v, out, sizeof(int64), sift_cmp_i64);
 	cnt = 0;
 	for (int i = 0; i < out; i++)
 		if (cnt == 0 || v[i] != v[cnt - 1])

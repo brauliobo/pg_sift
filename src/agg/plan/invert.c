@@ -22,6 +22,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/jsonpath.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
 #include "agg/unique_key.h"
@@ -108,15 +109,11 @@ invert_of(Query *q, Invert *iv)
 static Query *
 new_select(const Query *like, List *rtable, List *perms, List *from, List *quals, Expr *out, char *name)
 {
-	Query	   *r = makeNode(Query);
+	Query	   *r = sift_agg_make_query(copyObject(rtable), copyObject(perms), copyObject(from),
+										(Node *) make_ands_explicit(quals),
+										list_make1(makeTargetEntry(out, 1, name, false)));
 
-	r->commandType = CMD_SELECT;
-	r->querySource = QSRC_ORIGINAL;
 	r->canSetTag = like->canSetTag;
-	r->rtable = copyObject(rtable);
-	r->rteperminfos = copyObject(perms);
-	r->jointree = makeFromExpr(copyObject(from), (Node *) make_ands_explicit(quals));
-	r->targetList = list_make1(makeTargetEntry(out, 1, name, false));
 	return r;
 }
 
@@ -137,14 +134,13 @@ count_distinct(const Var *col)
 {
 	Aggref	   *a = makeNode(Aggref);
 	TargetEntry *arg = makeTargetEntry((Expr *) copyObject(col), 1, NULL, false);
-	SortGroupClause *g = makeNode(SortGroupClause);
+	List	   *args = list_make1(arg);
+	SortGroupClause *g = sift_agg_add_sort_clause(arg, args, true);
 
-	arg->ressortgroupref = g->tleSortGroupRef = 1;
-	get_sort_group_operators(col->vartype, true, true, false, &g->sortop, &g->eqop, NULL, &g->hashable);
 	a->aggfnoid = F_COUNT_ANY;
 	a->aggtype = INT8OID;
 	a->aggargtypes = list_make1_oid(col->vartype);
-	a->args = list_make1(arg);
+	a->args = args;
 	a->aggdistinct = list_make1(g);
 	a->aggkind = AGGKIND_NORMAL;
 	a->aggsplit = AGGSPLIT_SIMPLE;

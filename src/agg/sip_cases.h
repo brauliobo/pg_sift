@@ -1,6 +1,7 @@
 #ifndef SIFT_SIP_CASES_H
 #define SIFT_SIP_CASES_H
 
+#include "agg/scalar.h"
 #include "agg/sip.h"
 #include "core/testrng.h"
 
@@ -10,15 +11,6 @@ static uint64
 rnd(void)
 {
 	return sift_rng_next(&rng);
-}
-
-static int
-i64_cmp(const void *a, const void *b)
-{
-	const int64 x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return x < y ? -1 : x > y;
 }
 
 /* is there a key of the sorted array in [lo, hi] */
@@ -108,7 +100,7 @@ sip_case(void)
 		sift_sip_insert_i64(parts[i % 4], keys[i]);
 	}
 	memcpy(uniq, keys, ndv * sizeof(int64));
-	qsort(uniq, ndv, sizeof(int64), i64_cmp);
+	qsort(uniq, ndv, sizeof(int64), sift_cmp_i64);
 	for (int i = 0; i < ndv; i++)
 		if (i == 0 || uniq[i] != uniq[i - 1])
 			uniq[nuniq++] = uniq[i];

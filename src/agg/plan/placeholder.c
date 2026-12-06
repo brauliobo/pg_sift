@@ -16,7 +16,9 @@
 
 #include "agg/ext.h"
 #include "agg/join/pairs.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
@@ -350,21 +352,4 @@ sift_agg_placeholder_key(AggPlan *p, Node *n, Node **out, bool *unmatched)
 	*out = contents_mutator(n, &c);
 	*unmatched = c.unmatched;
 	return c.ok && (!c.unmatched || !agg_node_nonstrict(sift_agg_placeholder_above_join(contents_mutator(n, &o))));
-}
-
-Node *
-sift_agg_case_when(Node *cond, Node *e)
-{
-	CaseExpr   *c = makeNode(CaseExpr);
-	CaseWhen   *w = makeNode(CaseWhen);
-
-	w->expr = (Expr *) cond;
-	w->result = (Expr *) e;
-	w->location = -1;
-	c->casetype = exprType(e);
-	c->casecollid = exprCollation(e);
-	c->args = list_make1(w);
-	c->defresult = (Expr *) makeNullConst(c->casetype, exprTypmod(e), c->casecollid);
-	c->location = -1;
-	return (Node *) c;
 }

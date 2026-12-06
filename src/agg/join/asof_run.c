@@ -41,6 +41,7 @@
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/cscan.h"
+#include "agg/plan/ast.h"
 #include "agg/safety.h"
 #include "agg/join/asof.h"
 #include "agg/batch.h"
@@ -301,20 +302,15 @@ sift_agg_asof_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 	n = Max(fact->rows, 1.0);
 	m = find_base_rel(innerrel->subroot, 1)->tuples;
 	startup = fact->total_cost + 2.0 * cpu_operator_cost * n * ceil(log2(n + 1.0));
-	cp = makeNode(CustomPath);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = joinrel;
-	cp->path.pathtarget = joinrel->reltarget;
-	cp->path.rows = joinrel->rows;
-	cp->path.startup_cost = startup;
-	cp->path.total_cost = startup + cpu_tuple_cost * 0.05 * Max(m, 1.0) + (cpu_tuple_cost + cpu_index_tuple_cost) * n + cpu_tuple_cost * joinrel->rows;
-	cp->custom_paths = list_make1((Path *) fact);
 	const bool lookahead = outerrel->reloptkind == RELOPT_BASEREL && outerrel->baserestrictinfo == NIL &&
 		sift_agg_rte_stored(planner_rt_fetch(outerrel->relid, root)) && !agg_rte_has_rls(root, planner_rt_fetch(outerrel->relid, root));
 
-	cp->custom_private = list_make4(lappend_int(list_make5_int((int) spec.dir, spec.strict, jointype == JOIN_LEFT, (int) host.oid, (int) innerrel->relid), host.is_table),
-									list_make4(id.dim_k, id.dim_ts, id.fact_k, id.fact_ts), id.sub_attno, makeInteger(lookahead));
-	cp->methods = &sift_agg_asof_path_methods;
+	cp = (CustomPath *) sift_agg_make_path(joinrel, &sift_agg_asof_path_methods, startup,
+		startup + cpu_tuple_cost * 0.05 * Max(m, 1.0) + (cpu_tuple_cost + cpu_index_tuple_cost) * n + cpu_tuple_cost * joinrel->rows,
+		joinrel->rows, NIL,
+		list_make4(lappend_int(list_make5_int((int) spec.dir, spec.strict, jointype == JOIN_LEFT, (int) host.oid, (int) innerrel->relid), host.is_table),
+				   list_make4(id.dim_k, id.dim_ts, id.fact_k, id.fact_ts), id.sub_attno, makeInteger(lookahead)),
+		list_make1((Path *) fact));
 	sift_agg_force_price(&cp->path);
 	add_path(joinrel, &cp->path);
 }

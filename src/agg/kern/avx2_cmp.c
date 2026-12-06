@@ -83,7 +83,7 @@ cmp_f64_k(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 	const __m256d cv = _mm256_set1_pd(c),
 				cn = _mm256_cmp_pd(cv, cv, _CMP_UNORD_Q);
 
-	PRED_BITS(out, n, 4, bits_f64(op, LDPD(v + j), cv, cn), ak_op_holds(op, ak_f8_cmp(v[j], c)));
+	PRED_BITS(out, n, 4, bits_f64(op, LDPD(v + j), cv, cn), ak_op_holds(op, sift_f8_cmp(v[j], c)));
 }
 
 K2 void
@@ -103,7 +103,7 @@ cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op
 {
 	PRED_BITS(out, n, 4,
 			  bits_f64(op, LDPD(a + j), LDPD(b + j), _mm256_cmp_pd(LDPD(b + j), LDPD(b + j), _CMP_UNORD_Q)),
-			  ak_op_holds(op, ak_f8_cmp(a[j], b[j])));
+			  ak_op_holds(op, sift_f8_cmp(a[j], b[j])));
 }
 
 X2 void
@@ -198,7 +198,7 @@ cmp_i128_k(uint64 *out, const SiftI128 *v, uint16 n, SiftCmpOp op, SiftI128 c)
 {
 	const __m256i cv = _mm256_broadcastsi128_si256(_mm_loadu_si128((const __m128i *) &c));
 
-	PRED_BITS(out, n, 2, bits_i128(op, LD(v + j), cv), ak_op_holds(op, ak_i128_cmp(v[j], c)));
+	PRED_BITS(out, n, 2, bits_i128(op, LD(v + j), cv), ak_op_holds(op, sift_i128_cmp(v[j], c)));
 }
 
 X2 void

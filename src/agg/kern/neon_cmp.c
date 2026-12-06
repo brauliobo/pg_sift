@@ -128,7 +128,7 @@ cmp_f64_k(uint64 *out, const double *v, uint16 n, SiftCmpOp op, double c)
 	const float64x2_t cv = vdupq_n_f64(c);
 	const uint64x2_t cn = not64(vceqq_f64(cv, cv));
 
-	PRED_WORDS(out, n, SIFT_NEON_WORD(64, LDF64, v + base, CF64), ak_op_holds(op, ak_f8_cmp(v[j], c)));
+	PRED_WORDS(out, n, SIFT_NEON_WORD(64, LDF64, v + base, CF64), ak_op_holds(op, sift_f8_cmp(v[j], c)));
 }
 
 /* Between two arrays: the masks of the four (two) rows at base + k */
@@ -180,7 +180,7 @@ cmp2_i64_k(uint64 *out, const int64 *a, const int64 *b, uint16 n, SiftCmpOp op)
 NK void
 cmp2_f64_k(uint64 *out, const double *a, const double *b, uint16 n, SiftCmpOp op)
 {
-	PRED_WORDS(out, n, WORD2(64, nm2_f64, a, b, base), ak_op_holds(op, ak_f8_cmp(a[j], b[j])));
+	PRED_WORDS(out, n, WORD2(64, nm2_f64, a, b, base), ak_op_holds(op, sift_f8_cmp(a[j], b[j])));
 }
 
 #define DEF_CMP(name, ARGS, CALLARGS) \

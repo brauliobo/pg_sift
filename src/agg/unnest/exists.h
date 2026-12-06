@@ -15,6 +15,7 @@
 #include "nodes/pathnodes.h"
 
 #include "agg/plan/int.h"
+#include "agg/plan/unnest.h"
 #include "agg/unnest/jsonb.h"
 
 /* The arrays whose elements the tests of a plan read: rte[s] is stream s of its Ext (sift_agg_ext_stream), the first nfixed of them the plan's own (a lateral relation's), which no test joins */

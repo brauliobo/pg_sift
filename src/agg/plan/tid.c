@@ -12,6 +12,7 @@
 #include "storage/itemptr.h"
 
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
 #include "agg/ext.h"
 
 static uint64

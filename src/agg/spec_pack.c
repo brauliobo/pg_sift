@@ -14,7 +14,7 @@
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "agg/part_prune.h"
-#include "agg/plan/int.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/rewrite.h"
 #include "agg/qual/bqual.h"
 #include "agg/scope/marker.h"

@@ -13,7 +13,6 @@
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
-#include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "col/api/rel.h"
@@ -158,8 +157,7 @@ dim_out_walk(Node *n, DimOutCheck *ctx)
 		{
 			Relids		frels = pull_varnos(NULL, (Node *) a->aggfilter);
 
-			if (bms_num_members(frels) != 1 || contain_volatile_functions((Node *) a->aggfilter) ||
-				contain_subplans((Node *) a->aggfilter) || agg_node_may_raise((Node *) a->aggfilter))
+			if (bms_num_members(frels) != 1 || !agg_node_quiet((Node *) a->aggfilter))
 			{
 				ctx->bad = true;
 				return true;
@@ -236,8 +234,7 @@ sift_agg_scope_compile_dim_join_filter(ScopePlan *p, const Node *filter, int *fc
 	if (p->ndim_rels == 0 || filter == NULL || exprType(filter) != BOOLOID)
 		return false;
 	frels = pull_varnos(NULL, (Node *) filter);
-	if (bms_num_members(frels) != 1 || contain_volatile_functions((Node *) filter) ||
-		contain_subplans((Node *) filter) || agg_node_may_raise((Node *) filter))
+	if (bms_num_members(frels) != 1 || !agg_node_quiet((Node *) filter))
 		return false;
 	rid = bms_singleton_member(frels);
 	for (int k = 0; k < p->ndim_rels; k++)

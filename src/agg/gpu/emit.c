@@ -7,6 +7,7 @@
 
 #include "agg/gpu/dict.h"
 #include "agg/gpu/emit.h"
+#include "agg/scalar.h"
 #include "agg/vk/layout.h"
 #include "agg/settings.h"
 
@@ -197,15 +198,6 @@ emit_prog(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftVexprProg *p, uint32 
 	return rename_field(p->out_is_bool ? 'S' : 'R', p->out, &m);
 }
 
-static int
-int64_cmp(const void *a, const void *b)
-{
-	int64		x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return x < y ? -1 : x > y;
-}
-
 /* column [NOT] IN (set): the device searches the sorted values */
 static uint32
 emit_in(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftGpuIn *in)
@@ -222,7 +214,7 @@ emit_in(SiftGpuEmit *b, const SiftGpuQuery *q, const SiftGpuIn *in)
 		int64	   *s = palloc(in->n * sizeof(int64));
 
 		memcpy(s, in->vals, in->n * sizeof(int64));
-		qsort(s, in->n, sizeof(int64), int64_cmp);
+		qsort(s, in->n, sizeof(int64), sift_cmp_i64);
 		for (uint32 i = 0; i < in->n; i++)
 			if (i == 0 || s[i] != s[i - 1])
 			{

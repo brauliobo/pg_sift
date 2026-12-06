@@ -47,6 +47,8 @@ extern bool sift_hybrid_type_usable(Oid typid);
 
 /* The types a qual is tested in: those above, and a numeric, which its leaf compares as a scaled integer */
 extern bool sift_hybrid_filter_type(Oid typid);
+/* A value the scan evaluates when it starts: no Var, no volatile function, no sub-plan, and not a NULL Const */
+extern bool sift_hybrid_runtime_value(Node *e);
 
 /*
  * Whether the store of index ix (open as indexrel) decides the clause exactly, with qual describing it; *norm gets the clause with its column on the left. A text column compares by bytes only

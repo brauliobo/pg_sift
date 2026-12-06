@@ -12,6 +12,8 @@
 #include "utils/lsyscache.h"
 
 #include "agg/plan/int.h"
+#include "agg/plan/qual.h"
+#include "agg/plan/unnest.h"
 #include "agg/filter/pg.h"
 #include "agg/qual/contains.h"
 #include "agg/qual/qual.h"

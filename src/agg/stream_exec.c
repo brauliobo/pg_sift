@@ -7,6 +7,7 @@
 
 #include "agg/batch.h"
 #include "agg/ht/state.h"
+#include "agg/scalar.h"
 #include "agg/stream_exec.h"
 
 void
@@ -60,17 +61,6 @@ static inline bool
 row_active(const SiftStreamBatch *b, uint32 r)
 {
 	return b->mask == NULL || ((b->mask[r >> 6] >> (r & 63)) & 1);
-}
-
-static int
-f8_cmp(double a, double b)
-{
-	const bool	an = a != a,
-				bn = b != b;
-
-	if (an || bn)
-		return an == bn ? 0 : (an ? 1 : -1);
-	return a < b ? -1 : a > b;
 }
 
 static void
@@ -160,9 +150,9 @@ fold_f64(SiftStreamVal *v, double x)
 
 		v->fsum_overflow |= isinf(sum) && !isinf(v->fsum) && !isinf(x);
 		v->fsum = sum;
-		if (f8_cmp(x, v->fmin) < 0)
+		if (sift_f8_cmp(x, v->fmin) < 0)
 			v->fmin = x;
-		if (f8_cmp(x, v->fmax) > 0)
+		if (sift_f8_cmp(x, v->fmax) > 0)
 			v->fmax = x;
 	}
 	v->n++;

@@ -400,7 +400,7 @@ accumulate(SiftWindowExec *w, int f, SiftWinVal arg, bool null)
 			s->mm = arg;
 		else if (flt)
 		{
-			const int	c = ak_f8_cmp(s->mm.f, arg.f);
+			const int	c = sift_f8_cmp(s->mm.f, arg.f);
 
 			if (mn ? !(c < 0) : !(c > 0))
 				s->mm = arg;

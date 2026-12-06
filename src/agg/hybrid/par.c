@@ -30,6 +30,7 @@
 #include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/test_gucs.h"
+#include "agg/vexpr.h"
 #include "bm25/eval/eval.h"
 #include "core/sift.h"
 
@@ -169,17 +170,8 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 	par_spec.par_workers = nworkers;
 	par_spec.part_finish = false;
 	par_spec.serial_because = NULL;
-	cp = makeNode(CustomPath);
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = out;
-	cp->path.pathtarget = out->reltarget;
-	cp->path.parallel_aware = true;
-	cp->path.parallel_safe = true;
-	cp->path.parallel_workers = nworkers;
-	cp->path.rows = clamp_row_est(groups / part);
-	cp->path.startup_cost = cp->path.total_cost = par_cost;
-	cp->methods = methods;
-	cp->custom_private = list_make5(priv_base, exprs, sift_agg_spec_pack(&par_spec), scan_tlist, list_make2(having, makeInteger(ngroup)));
+	cp = (CustomPath *) sift_agg_make_parallel_path(out, methods, par_cost, par_cost, groups / part, nworkers, NIL,
+		list_make5(priv_base, exprs, sift_agg_spec_pack(&par_spec), scan_tlist, list_make2(having, makeInteger(ngroup))), NIL);
 	gather = create_gather_path(root, out, &cp->path, out->reltarget, NULL, &groups);
 	gather->path.startup_cost = gather->path.total_cost = par_cost;
 	add_path(out, (Path *) gather);

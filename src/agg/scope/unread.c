@@ -13,10 +13,10 @@
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/rls.h"
 
 #include "agg/plan_id.h"
 #include "agg/agg.h"
+#include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "core/catname.h"
@@ -294,7 +294,7 @@ static bool
 reads_rls(const PlannedStmt *ps)
 {
 	foreach_node(RangeTblEntry, rte, ps->rtable)
-		if (rte->rtekind == RTE_RELATION && check_enable_rls(rte->relid, InvalidOid, true) != RLS_NONE)
+		if (rte->rtekind == RTE_RELATION && agg_relid_has_rls(rte->relid))
 			return true;
 	return false;
 }

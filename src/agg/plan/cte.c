@@ -21,6 +21,7 @@
 #include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/distinct_scope.h"
 #include "agg/plan/flat_rewrite.h"
@@ -352,8 +353,7 @@ scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMe
 	{
 		if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_RELATION ||
 			(rte->inh && has_subclass(rte->relid)) || rte->tablesample != NULL ||
-			rte->securityQuals != NIL || rte->lateral ||
-			check_enable_rls(rte->relid, InvalidOid, true) != RLS_NONE)
+			rte->securityQuals != NIL || rte->lateral || agg_relid_has_rls(rte->relid))
 			return false;
 	}
 	scope_cte_refs_walker((Node *) top, &rw);
@@ -405,9 +405,8 @@ hoist(SubLink *sl, int n)
 {
 	CommonTableExpr *cte = makeNode(CommonTableExpr);
 	Query	   *sub = castNode(Query, sl->subselect);
-	Query	   *reader = makeNode(Query);
 	RangeTblEntry *rte = makeNode(RangeTblEntry);
-	RangeTblRef *rtr = makeNode(RangeTblRef);
+	List	   *tlist = NIL;
 
 	IncrementVarSublevelsUp((Node *) sub, -1, 1);
 	cte->ctename = psprintf("sift_hoisted_%d", n);
@@ -432,20 +431,13 @@ hoist(SubLink *sl, int n)
 		cte->ctecoltypes = lappend_oid(cte->ctecoltypes, type);
 		cte->ctecoltypmods = lappend_int(cte->ctecoltypmods, typmod);
 		cte->ctecolcollations = lappend_oid(cte->ctecolcollations, coll);
-		reader->targetList = lappend(reader->targetList, makeTargetEntry((Expr *) makeVar(1, list_length(reader->targetList) + 1, type, typmod, coll, 0),
-																		 list_length(reader->targetList) + 1, name, false));
+		sift_agg_tlist_add(&tlist, (Expr *) makeVar(1, list_length(tlist) + 1, type, typmod, coll, 0), name, false);
 	}
 	rte->eref->colnames = cte->ctecolnames;
 	rte->coltypes = cte->ctecoltypes;
 	rte->coltypmods = cte->ctecoltypmods;
 	rte->colcollations = cte->ctecolcollations;
-	rtr->rtindex = 1;
-	reader->commandType = CMD_SELECT;
-	reader->querySource = QSRC_ORIGINAL;
-	reader->canSetTag = true;
-	reader->rtable = list_make1(rte);
-	reader->jointree = makeFromExpr(list_make1(rtr), NULL);
-	sl->subselect = (Node *) reader;
+	sl->subselect = (Node *) sift_agg_single_rel_query(rte, NIL, NULL, tlist);
 	return cte;
 }
 

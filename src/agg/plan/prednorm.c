@@ -18,7 +18,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/jsonpath.h"
-#include "agg/plan/int.h"
+#include "agg/plan/qual.h"
 #include "col/am/preds.h"
 #include "core/compat.h"
 

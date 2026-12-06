@@ -19,6 +19,7 @@
 #include "utils/builtins.h"
 
 #include "agg/cost/card_est.h"
+#include "agg/scalar.h"
 
 PG_FUNCTION_INFO_V1(sift_test_card_est);
 
@@ -32,15 +33,6 @@ typedef struct Table
 	bool	   *doc_null;
 	bool	   *present;
 } Table;
-
-static int
-cmp_i64(const void *a, const void *b)
-{
-	const int64 x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return (x > y) - (x < y);
-}
 
 typedef struct Count
 {
@@ -73,7 +65,7 @@ fold_col(const Table *t, int c, SiftColCardStats *cs, double *distinct)
 			cs->null_rows++;
 		else
 			vals[nn++] = DatumGetInt64(t->v[c][i]);
-	qsort(vals, nn, sizeof(int64), cmp_i64);
+	qsort(vals, nn, sizeof(int64), sift_cmp_i64);
 	for (int i = 0; i < nn; i++)
 		if (nd > 0 && counts[nd - 1].v == vals[i])
 			counts[nd - 1].n++;
@@ -348,7 +340,7 @@ sift_test_card_est(PG_FUNCTION_ARGS)
 	keys = palloc(sizeof(int64) * Max(t.n, 1));
 	for (int i = 0; i < t.n; i++)
 		keys[i] = t.null[0][i] ? INT64_MIN : DatumGetInt64(t.v[0][i]);
-	qsort(keys, t.n, sizeof(int64), cmp_i64);
+	qsort(keys, t.n, sizeof(int64), sift_cmp_i64);
 	scope = palloc(sizeof(SiftCardScopeRoot) * Max(t.n, 1));
 	for (int i = 0; i < t.n; i++)
 		if (keys[i] != INT64_MIN)

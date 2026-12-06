@@ -13,6 +13,7 @@
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
+#include "agg/plan/qual.h"
 #include "agg/safety.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"

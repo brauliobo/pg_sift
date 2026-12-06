@@ -15,6 +15,7 @@
 #include "utils/jsonb.h"
 
 #include "agg/plan/int.h"
+#include "agg/plan/unnest.h"
 #include "agg/ext.h"
 #include "agg/filter/pg.h"
 

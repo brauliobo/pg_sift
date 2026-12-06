@@ -15,6 +15,7 @@
 #include "agg/expr/pg.h"
 #include "agg/part_prune.h"
 #include "agg/plan_id.h"
+#include "agg/plan/part.h"
 #include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
@@ -320,7 +321,6 @@ void
 sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
 {
 	ScopePlan  *p = linitial(parts);
-	CustomPath *cp = makeNode(CustomPath);
 	List	   *scopes = NIL,
 			   *scans = NIL,
 			   *prices = NIL;
@@ -329,11 +329,9 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 	List	   *gexprs = p->spec.scan && p->scan_spec.nkeys > 0 ? sift_agg_group_exprs_of(p->root) : NIL;
 	const double groups = p->spec.scan ? (gexprs == NIL ? 1.0 : clamp_row_est(estimate_num_groups(p->root, gexprs, input_rel->rows, NULL, NULL))) :
 		sift_agg_scope_summary_groups(p);
+	CustomPath *cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_scope_path_methods, 0, 0,
+		groups * (extra->havingQual == NULL ? 1.0 : sift_agg_quals_sel(p->root, (List *) extra->havingQual, 0)), NIL, NIL, NIL);
 
-	cp->path.pathtype = T_CustomScan;
-	cp->path.parent = out;
-	cp->path.pathtarget = out->reltarget;
-	cp->path.rows = clamp_row_est(groups * (extra->havingQual == NULL ? 1.0 : sift_agg_quals_sel(p->root, (List *) extra->havingQual, 0)));
 	{
 		Path	   *fb = sift_agg_postgres_path(p->root, input_rel, out, make_pathtarget_from_tlist(p->spec.scan ? p->fact_tlist : p->scan_tlist), (List *) extra->havingQual, groups);
 
@@ -350,7 +348,6 @@ sift_agg_scope_add_path(List *parts, RelOptInfo *input_rel, RelOptInfo *out, Gro
 		cp->custom_paths = list_concat(cp->custom_paths, sift_agg_scope_dim_join_paths(p));
 	if (p->key_path != NULL)
 		cp->custom_paths = lappend(cp->custom_paths, p->key_path);
-	cp->methods = &sift_agg_scope_path_methods;
 	prune = scope_prune(parts);
 	foreach_ptr(ScopePlan, part, parts)
 	{

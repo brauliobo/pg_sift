@@ -18,6 +18,7 @@
 #include "utils/tuplesort.h"
 
 #include "agg/batch.h"
+#include "agg/scalar.h"
 #include "agg/win/spill.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
@@ -175,7 +176,7 @@ key_same(KeyKind kind, Datum a, Datum b)
 		case KEY_INT8:
 			return DatumGetInt64(a) == DatumGetInt64(b);
 		case KEY_FLOAT8:
-			return DatumGetFloat8(a) == DatumGetFloat8(b) || (isnan(DatumGetFloat8(a)) && isnan(DatumGetFloat8(b)));
+			return sift_f8_eq(DatumGetFloat8(a), DatumGetFloat8(b));
 		default:
 			return VARSIZE_ANY_EXHDR(DatumGetPointer(a)) == VARSIZE_ANY_EXHDR(DatumGetPointer(b))
 				&& memcmp(VARDATA_ANY(DatumGetPointer(a)), VARDATA_ANY(DatumGetPointer(b)), VARSIZE_ANY_EXHDR(DatumGetPointer(a))) == 0;

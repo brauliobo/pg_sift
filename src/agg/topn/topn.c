@@ -29,6 +29,7 @@
 
 #include "agg/agg.h"
 #include "agg/jsonpath.h"
+#include "agg/plan/ast.h"
 #include "core/compat.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
@@ -572,7 +573,7 @@ push_offsets(RelOptInfo *final_rel)
 
 		if (!IsA(path, LimitPath) || lp->limitOffset == NULL || !agg_node_alone(lp->limitOffset) || (cp = topn_under(lp->subpath)) == NULL || (spec = offset_spec(cp, lp->limitOffset)) == NIL)
 			continue;
-		pushed = memcpy(makeNode(CustomPath), cp, sizeof(CustomPath));
+		pushed = sift_agg_copy_custom_path(cp);
 		pushed->custom_private = lcons(spec, list_copy_tail(cp->custom_private, 1));
 		if (IsA(lp->subpath, ProjectionPath))
 			lp->subpath = memcpy(makeNode(ProjectionPath), lp->subpath, sizeof(ProjectionPath));

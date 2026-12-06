@@ -5,6 +5,7 @@
 
 #include "core/cmp.h"
 
+#include "agg/scalar.h"
 #include "agg/star/dense.h"
 #include "agg/star/star.h"
 
@@ -19,15 +20,6 @@ typedef struct GapSpan
 	uint64		gap;
 	int			idx;
 } GapSpan;
-
-static int
-i64_cmp(const void *a, const void *b)
-{
-	const int64 x = *(const int64 *) a,
-				y = *(const int64 *) b;
-
-	return x < y ? -1 : x > y;
-}
 
 static int
 gap_cmp_desc(const void *a, const void *b)
@@ -84,7 +76,7 @@ key_cmp(const void *a, const void *b, void *arg)
 				j = *(const uint32 *) b;
 
 	if (d->shape.kcls[k] != SSC_STR)
-		return i64_cmp(&d->col[k][i], &d->col[k][j]);
+		return sift_i64_cmp(d->col[k][i], d->col[k][j]);
 	const uint32 ni = d->len[k][i],
 				nj = d->len[k][j];
 

@@ -16,7 +16,10 @@
 #include "utils/ruleutils.h"
 
 #include "agg/explain.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/plan/join.h"
+#include "agg/plan/rows.h"
 #include "agg/topn/rows.h"
 
 /* a window that frames the whole set: no partition, no order, and a frame from the first row to the last (or to the peers of the current row, which are all of them without an order) */
@@ -232,7 +235,7 @@ sift_agg_rows_outputs(AggPlan *p)
 		if (!row_out(p, n, &out))
 			return false;
 		p->spec.out[p->spec.nout++] = out;
-		p->scan_tlist = lappend(p->scan_tlist, makeTargetEntry(entry, p->spec.nout, NULL, false));
+		sift_agg_tlist_add(&p->scan_tlist, entry, NULL, false);
 	}
 	return p->scan_tlist != NIL;
 }

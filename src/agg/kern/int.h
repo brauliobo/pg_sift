@@ -5,6 +5,7 @@
 #define SIFT_AGGKERN_INT_H
 
 #include "agg/kern/kern.h"
+#include "agg/scalar.h"
 #include "core/popcount.h"
 
 extern const SiftAggKernels sift_aggkern_avx2;
@@ -138,16 +139,6 @@ ak_f8_of_key(int64 k)
 	return d;
 }
 
-static inline int
-ak_f8_cmp(double a, double b)
-{
-	if (a != a)
-		return b != b ? 0 : 1;
-	if (b != b)
-		return -1;
-	return a < b ? -1 : a > b;
-}
-
 /* ---- predicates ---- */
 
 static inline bool
@@ -189,15 +180,6 @@ ak_cmp_sel(SiftCmpOp op, uint64 lt, uint64 eq, uint64 full)
 		default:
 			return ~lt & full;
 	}
-}
-
-static inline int
-ak_i128_cmp(SiftI128 a, SiftI128 b)
-{
-	const __int128 x = (__int128) ak_u128_of(a),
-				y = (__int128) ak_u128_of(b);
-
-	return x < y ? -1 : x > y;
 }
 
 /* Row i of the bitmap valid (NULL: every row) */
