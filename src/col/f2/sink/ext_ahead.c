@@ -1,0 +1,91 @@
+/*
+ * col/f2/sink/ext_ahead.c - the granules of the open part of an index that a pull reads next (col/f2/sink/ext_int.h): a window of those the predicates leave, each offered to the sink of the
+ * spec first, and the chunks the pull reads of the others asked of the storage in one batch ahead of the read, as the aggregate scan of the columns does (col/f2/scan/part_answer.c).
+ */
+#include "postgres.h"
+
+#include "col/am.h"
+#include "col/f2/del/delvec.h"
+#include "col/f2/marks.h"
+#include "col/f2/sink/ext_int.h"
+#include "col/granule/granule.h"
+
+/* Whether the sink of the spec answered granule g from what its part stores */
+static bool
+granule_answered(const SiftF2Pull *p, uint32 g)
+{
+	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, g) : NULL;
+
+	return p->spec.gran_sink != NULL &&
+		p->spec.gran_sink(p->spec.gran_arg, &(SiftF2GranOffer) {.rel = p->index,.part = p->part,.desc = p->pd,.schema = sift_col_rel(p->index)->schema,.g = g,.gd = &p->dir[g],.dead = dg,.snap = p->snap,
+							.patch = p->cd != NULL ? sift_col_delta_gran_map(p->cd, g) : NULL,.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[g]),.px = p->px,.vis = SIFT_GVIS_HEAP,.rows_pass = sift_f2_pull_prune_all(&p->prune, g)});
+}
+
+/* the chunk of a leaf of the spec; -1 (no leaf) reads the _tid alone, which every granule reads */
+static void
+want_leaf(bool *want, int leaf)
+{
+	if (leaf >= 0)
+		want[leaf] = true;
+}
+
+/* the chunks of the granules of the window: the _tid, the lengths and the elements of the arrays, the columns and the keys of the masks */
+static void
+read_ahead(SiftF2Pull *p)
+{
+	uint32		spans[SIFT_PF_WINDOW_GRANULES][2];
+	int			ns = 0;
+	bool	   *want = palloc0(Max(p->part->hdr.ncols, 1) * sizeof(bool));
+	uint64		pf;
+
+	for (int i = 0; i < p->ahead_n; i++)
+		if (ns > 0 && spans[ns - 1][1] == p->ahead[i])
+			spans[ns - 1][1]++;
+		else
+		{
+			spans[ns][0] = p->ahead[i];
+			spans[ns++][1] = p->ahead[i] + 1;
+		}
+	for (int i = 0; i < p->spec.ncols; i++)
+		want_leaf(want, p->spec.col[i].leaf);
+	for (int m = 0; m < p->spec.nmasks; m++)
+		want_leaf(want, p->spec.mask[m].leaf);
+	for (int g = 0; g < p->spec.ngroups; g++)
+	{
+		want_leaf(want, p->spec.group[g].leaf);
+		for (int c = 0; !p->spec.group[g].image && c < p->spec.group[g].nchild; c++)
+			want_leaf(want, p->spec.group[g].child[c].leaf);
+	}
+	pf = sift_f2_prefetch_cols(p->index, p->part, p->dir, (const uint32 (*)[2]) spans, ns, want, true);
+	pfree(want);
+	if (pf > 0)
+	{
+		p->stats.aio_batches++;
+		p->stats.aio_blocks += (int64) pf;
+	}
+}
+
+bool
+sift_f2_pull_next_granule(SiftF2Pull *p)
+{
+	uint32		g;
+
+	if (p->ahead_at == p->ahead_n)
+	{
+		p->ahead_at = p->ahead_n = 0;
+		while (p->ahead_n < SIFT_PF_WINDOW_GRANULES && sift_f2_pull_prune_next(&p->prune, &g, &p->stats))
+			if (!granule_answered(p, g))
+				p->ahead[p->ahead_n++] = g;
+		if (p->ahead_n == 0)
+			return false;
+		read_ahead(p);
+	}
+	p->g = p->ahead[p->ahead_at++];
+	return true;
+}
+
+void
+sift_f2_pull_ahead_reset(SiftF2Pull *p)
+{
+	p->ahead_n = p->ahead_at = 0;
+}

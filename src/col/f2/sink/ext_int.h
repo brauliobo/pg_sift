@@ -10,6 +10,7 @@
 
 #include "col/f2/col_delta/idx.h"
 #include "col/f2/del/pend.h"
+#include "col/f2/prefetch/prefetch.h"
 #include "col/f2/pull_prune.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/sink/ext.h"
@@ -78,6 +79,9 @@ struct SiftF2Pull
 	const SiftColDeltaGranMap *gm;	/* of the granule being read: NULL when the snapshot sees no patch of it, and for a slab */
 	uint32		g;				/* the granule being read */
 	SiftF2PullPrune prune;
+	uint32		ahead[SIFT_PF_WINDOW_GRANULES];	/* the granules of the open part read next, that the predicates leave and the sink did not answer */
+	int			ahead_n;
+	int			ahead_at;
 	SiftPartitionEntry unit_e;	/* a pull of units: the partition and the part of the unit being read, the part kept open for the next unit of it */
 	SiftPlanPartList unit_list;
 	SiftPartDesc unit_pd;
@@ -146,6 +150,13 @@ extern void sift_f2_pull_child_ints(SiftF2Pull *p, int g, int c);
 /* ext_image.c: the layout and the elements of image group g of the granule (SiftF2PullGroup.image), from its head chunk loaded or from the images of the head and their tags */
 extern void sift_f2_pull_image_group(SiftF2Pull *p, int g);
 extern void sift_f2_pull_image_elems(SiftF2Pull *p, int g, const SiftStrCell *img, const uint8 *tag);
+
+/*
+ * ext_ahead.c: the next granule of the open part to read (p->g), false after the last. A window of the granules the predicates leave is offered to the sink of the spec first, and the chunks of
+ * those it did not answer are asked of the storage ahead of the read; ahead_reset forgets the window when the part or the range of granules to read changes
+ */
+extern bool sift_f2_pull_next_granule(SiftF2Pull *p);
+extern void sift_f2_pull_ahead_reset(SiftF2Pull *p);
 
 /* ext_table.c: the host of a sift_table (p->host), its store scan opened on the leaves of the spec */
 extern void sift_f2_pull_table_begin(SiftF2Pull *p);
