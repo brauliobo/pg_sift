@@ -234,6 +234,14 @@ server_effective_max(SiftMaintShmem *m)
 }
 
 int
+sift_maint_other_bgworkers(void)
+{
+	SiftMaintShmem *m = sift_maint_table();
+
+	return m != NULL ? cached_other_bgworkers(m) : Max(0, sift_backends_visit(bgworker_but, &(int) {0}) - sift_worker_legacy_active());
+}
+
+int
 sift_maint_active_workers(void)
 {
 	SiftMaintShmem *m = sift_maint_table();
@@ -333,8 +341,14 @@ sift_maint_rel_vacuum_begin(Oid relid)
 		hooked = true;
 	}
 	sift_xact_touch();
-	if (n_rel_held >= REL_HELD_MAX || !sift_maint_rel_hold(m, &sift_maint_server_host, MyDatabaseId, relid, MyProcNumber))
+	if (n_rel_held >= REL_HELD_MAX)
 		return false;
+	if (!sift_maint_rel_hold(m, &sift_maint_server_host, MyDatabaseId, relid, MyProcNumber))
+	{
+		(void) sift_maint_reap(m, &sift_maint_server_host);
+		if (!sift_maint_rel_hold(m, &sift_maint_server_host, MyDatabaseId, relid, MyProcNumber))
+			return false;
+	}
 	rel_held[n_rel_held++] = (HeldRel) {MyDatabaseId, relid};
 	sift_maint_rel_purge(m, MyDatabaseId, relid);
 	while (sift_maint_rel_claimed(m, MyDatabaseId, relid))

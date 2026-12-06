@@ -11,6 +11,7 @@
 #include "storage/lmgr.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
+#include "utils/timestamp.h"
 
 #include "core/maint/maint.h"
 #include "core/maint/pacer.h"
@@ -83,7 +84,8 @@ sift_maint_step(const SiftMaintClaim *claim, void *arg pg_attribute_unused())
 
 	if (m != NULL && sift_maint_rel_held_locked(m, claim->db, claim->rel))
 		return SIFT_MSTEP_BUSY;
-	if (claim->tier >= SIFT_TIER_P2 && sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
+	if (claim->tier >= SIFT_TIER_P2 && GetCurrentTimestamp() - claim->enqueued_at < SIFT_MAINT_DEFER_STARVE_US &&
+		sift_pacer_defer_db(claim->db, claim->tier, claim->rel))
 		return SIFT_MSTEP_DEFERRED;
 	StartTransactionCommand();
 	if (!lock_table(claim))

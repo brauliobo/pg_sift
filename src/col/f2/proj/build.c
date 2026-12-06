@@ -350,27 +350,38 @@ base_snap(Relation rel, SiftPartDesc *parts, int nparts)
 	return s;
 }
 
+typedef struct NameRefIdx
+{
+	const char *name;
+	int			idx;
+} NameRefIdx;
+
+static int
+name_idx_cmp(const void *a, const void *b)
+{
+	return strcmp(((const NameRefIdx *) a)->name, ((const NameRefIdx *) b)->name);
+}
+
+static int
+part_gen_cmp(const void *a, const void *b)
+{
+	uint64		x = ((const SiftPartDesc *) a)->part_gen,
+				y = ((const SiftPartDesc *) b)->part_gen;
+
+	return x < y ? -1 : x > y;
+}
+
 static bool
 base_unchanged(const BaseSnap *was, const BaseSnap *now, uint64 src_gen)
 {
-	const SiftPartDesc *w = NULL,
-			   *n = NULL;
-	int			wi = 0,
-				ni = 0;
+	SiftPartDesc key = {.part_gen = src_gen};
+	const SiftPartDesc *w = was->nparts > 0 ? bsearch(&key, was->parts, (size_t) was->nparts, sizeof(SiftPartDesc), part_gen_cmp) : NULL;
+	const SiftPartDesc *n = now->nparts > 0 ? bsearch(&key, now->parts, (size_t) now->nparts, sizeof(SiftPartDesc), part_gen_cmp) : NULL;
 
-	for (int i = 0; i < was->nparts && w == NULL; i++)
-		if (was->parts[i].part_gen == src_gen)
-		{
-			w = &was->parts[i];
-			wi = i;
-		}
-	for (int i = 0; i < now->nparts && n == NULL; i++)
-		if (now->parts[i].part_gen == src_gen)
-		{
-			n = &now->parts[i];
-			ni = i;
-		}
-	return w != NULL && n != NULL && w->dv_gen == n->dv_gen && w->dv_blk == n->dv_blk && was->dv_len[wi] == now->dv_len[ni];
+	if (w == NULL || n == NULL)
+		return false;
+	return w->dv_gen == n->dv_gen && w->dv_blk == n->dv_blk &&
+		was->dv_len[w - was->parts] == now->dv_len[n - now->parts];
 }
 
 static void
@@ -542,67 +553,134 @@ register_projection(Relation rel, const char *name, const SiftProjSpec *spec, ui
 	commit_directory(rel, &upd);
 }
 
-static void
-set_ready(Relation rel, uint16 proj_id)
+static uint16
+next_free_proj_id(const SiftManifestProjRef *refs, int nrefs, uint16 start_id, int *cursor)
 {
-	SiftProjDelta d = {.proj_id = proj_id, .set_state = true, .state = SIFT_PROJ_READY};
-	SiftManifestProjUpdate upd = {.deltas = &d, .ndeltas = 1};
+	uint16		id = start_id;
+	int			i = *cursor;
 
-	SIFT_CRASH_POINT(f2_proj_build_pre_commit);
-	commit_directory(rel, &upd);
+	while (i < nrefs)
+	{
+		if (refs[i].proj_id < id)
+		{
+			i++;
+			continue;
+		}
+		if (refs[i].proj_id == id)
+		{
+			id++;
+			i++;
+			continue;
+		}
+		break;
+	}
+	if (id > SIFT_PROJ_ID_MAX)
+		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: the relation has the most projections there can be (%d)", SIFT_PROJ_ID_MAX),
+				errhint("Drop a projection with sift.drop_projection() before creating another.")));
+	*cursor = i;
+	return id;
 }
 
 /*
- * The directory follows sift.projection_defs, which is transactional and the directory is not: a projection that no definition names is what a rolled-back sift.create_projection or a
- * dropped definition leaves, and one whose definition parses to another spec or layout (the table changed a column it keeps) is a different projection. Both are dropped; the second is
- * entered again below.
+ * The directory follows sift.projection_defs, which is transactional and the directory is not: unmatched or schema-stale projections are dropped and missing ones entered in one
+ * coalesced directory commit instead of O(P) commits.
  */
 static void
-drop_unmatched(Relation rel, const SiftProjDef *defs, int ndefs)
+register_lost(Relation rel, const SiftProjDef *defs, int ndefs)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			nrefs;
 	const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+	NameRefIdx *def_idx = palloc(Max(ndefs, 1) * sizeof(NameRefIdx));
+	NameRefIdx *ref_idx = palloc(Max(nrefs, 1) * sizeof(NameRefIdx));
+	bool	   *dropping = palloc0(Max(nrefs, 1) * sizeof(bool));
+	uint16	   *drop_ids = palloc(Max(nrefs, 1) * sizeof(uint16));
+	SiftProjDelta *deltas = palloc0(Max(ndefs, 1) * sizeof(SiftProjDelta));
+	int			ndrop = 0,
+				ndeltas = 0,
+				cursor = 0;
+	uint16		next_id = 1;
 
+	for (int k = 0; k < ndefs; k++)
+		def_idx[k] = (NameRefIdx) {defs[k].name, k};
+	for (int i = 0; i < nrefs; i++)
+		ref_idx[i] = (NameRefIdx) {refs[i].name, i};
+	qsort(def_idx, ndefs, sizeof(NameRefIdx), name_idx_cmp);
+	qsort(ref_idx, nrefs, sizeof(NameRefIdx), name_idx_cmp);
 	for (int i = 0; i < nrefs; i++)
 	{
-		const SiftProjDef *def = NULL;
+		NameRefIdx	key = {.name = refs[i].name};
+		const NameRefIdx *found = ndefs > 0 ? bsearch(&key, def_idx, (size_t) ndefs, sizeof(NameRefIdx), name_idx_cmp) : NULL;
+		const SiftProjDef *def = found != NULL ? &defs[found->idx] : NULL;
 
-		for (int k = 0; k < ndefs; k++)
-			if (strcmp(defs[k].name, refs[i].name) == 0)
-				def = &defs[k];
 		if (def == NULL || (def->spec_ok && def->hash != refs[i].spec_hash))
-			(void) sift_proj_drop(rel, refs[i].name);
+		{
+			dropping[i] = true;
+			drop_ids[ndrop++] = refs[i].proj_id;
+		}
 	}
-}
-
-/* The definitions of sift.projection_defs the directory has no projection of (a restore, a REINDEX or a rewrite of the relation, the reset of an unlogged one: the directory starts empty) are entered again, building */
-static void
-register_lost(Relation rel, const SiftProjDef *defs, int ndefs)
-{
-	SiftColMetaPageData meta;
-	int			nrefs;
-	const SiftManifestProjRef *refs;
-
-	drop_unmatched(rel, defs, ndefs);
-	meta = sift_col_meta_read(rel);
-	refs = sift_manifest_read_projs(rel, &meta, &nrefs);
 	for (int i = 0; i < ndefs; i++)
-		if (defs[i].spec_ok && sift_proj_find(refs, nrefs, defs[i].name) == NULL)
-			register_projection(rel, defs[i].name, &defs[i].spec, defs[i].hash);
+	{
+		NameRefIdx	key = {.name = defs[i].name};
+		const NameRefIdx *found;
+		bool		keep;
+
+		if (!defs[i].spec_ok)
+			continue;
+		found = nrefs > 0 ? bsearch(&key, ref_idx, (size_t) nrefs, sizeof(NameRefIdx), name_idx_cmp) : NULL;
+		keep = found != NULL && !dropping[found->idx];
+		if (!keep)
+		{
+			uint16		pid = next_free_proj_id(refs, nrefs, next_id, &cursor);
+			SiftProjDelta *d = &deltas[ndeltas++];
+
+			next_id = pid + 1;
+			d->create = true;
+			d->proj_id = pid;
+			d->ref.proj_id = pid;
+			d->ref.kind = defs[i].spec.kind;
+			d->ref.state = SIFT_PROJ_BUILDING;
+			d->ref.spec_hash = defs[i].hash;
+			d->ref.flags = sift_proj_spec_flags(&defs[i].spec);
+			strlcpy(d->ref.name, defs[i].name, sizeof(d->ref.name));
+		}
+	}
+	if (ndrop > 0 || ndeltas > 0)
+	{
+		SiftManifestProjUpdate upd = {.drop_ids = drop_ids, .ndrop = ndrop, .deltas = deltas, .ndeltas = ndeltas};
+
+		commit_directory(rel, &upd);
+		if (ndrop > 0)
+			SIFT_CRASH_POINT(f2_proj_drop_post_p2);
+	}
+	pfree(def_idx);
+	pfree(ref_idx);
+	pfree(dropping);
+	pfree(drop_ids);
+	pfree(deltas);
 }
 
-/* Every projection still building once all partitions are refreshed is ready: one whose first refresh failed (an error, a crash) is finished by the next */
+/* Every projection still building once all partitions are refreshed is made ready in one coalesced directory commit */
 static void
 ready_built(Relation rel)
 {
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	int			nrefs;
 	const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+	SiftProjDelta *deltas = palloc0(Max(nrefs, 1) * sizeof(SiftProjDelta));
+	int			nd = 0;
 
 	for (int i = 0; i < nrefs; i++)
 		if (refs[i].state == SIFT_PROJ_BUILDING)
-			set_ready(rel, refs[i].proj_id);
+			deltas[nd++] = (SiftProjDelta) {.proj_id = refs[i].proj_id, .set_state = true, .state = SIFT_PROJ_READY};
+	if (nd > 0)
+	{
+		SiftManifestProjUpdate upd = {.deltas = deltas, .ndeltas = nd};
+
+		SIFT_CRASH_POINT(f2_proj_build_pre_commit);
+		commit_directory(rel, &upd);
+	}
+	pfree(deltas);
 }
 
 int

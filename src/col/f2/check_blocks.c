@@ -226,7 +226,7 @@ claim_wide(BlockMap *m, const SiftPartDesc *d, uint32 part_id)
 	SiftExtVec	wide = {0};
 	SiftF2PartPin *pin;
 
-	if (m->rel->rd_rel->relkind == RELKIND_INDEX || !sift_tbl_extra(store)->has_wide)
+	if (m->rel->rd_rel->relkind == RELKIND_INDEX || store->host->reclaim_dead_blobs == NULL)
 		return;
 	pin = sift_f2_pin_hold(sift_f2_pin_open(m->rel, store, d, part_id));
 	sift_part_wide_extents(m->rel, store, pin, &wide);
@@ -283,6 +283,50 @@ claim_dir_page(void *ctx, BlockNumber blk, const char *pg)
 	claim(ctx, SiftPageGetOpaque((Page) pg)->type == SIFT_PT_PEND_DEL ? OWN_PEND : OWN_SLAB, blk, 1);
 }
 
+typedef struct SlabWideClaim
+{
+	Relation	rel;
+	SiftExtVec *wide;
+} SlabWideClaim;
+
+static void
+claim_slab_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg)
+{
+	SlabWideClaim *ctx = arg;
+
+	if (rb->xpay != NULL && rb->xpay[col] != NULL && rb->xpay[col][row] != NULL)
+		sift_tbl_blob_release_ref(ctx->rel, rb->xpay[col][row], rb->xplen[col][row], ctx->wide);
+}
+
+static void
+claim_slab_wide(BlockMap *m, const SiftPartitionEntry *e)
+{
+	SiftF2Store *store = sift_f2_store_open(m->rel);
+	SiftExtVec	wide = {0};
+	SlabWideClaim ctx = {.rel = m->rel, .wide = &wide};
+	MemoryContext old;
+	SiftRowBuf *rb;
+	BlockNumber *pages = NULL;
+	int			npages = 0;
+
+	if (m->rel->rd_rel->relkind == RELKIND_INDEX || store->host->reclaim_dead_blobs == NULL || e->l0_slab_blk == InvalidBlockNumber)
+		return;
+	old = MemoryContextSwitchTo(m->open_cx);
+	rb = sift_rowbuf_new(&store->spec);
+	sift_l0_slab_read(m->rel, e->part_id, e->l0_slab_blk, rb, &store->spec, InvalidSnapshot, &pages, &npages);
+	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_BLOB, 0, rb->n, claim_slab_wide_cb, &ctx);
+	sift_rowbuf_free(rb);
+	MemoryContextSwitchTo(old);
+	claim_extents(m, OWN_WIDE, wide.ext, wide.n);
+	{
+		uint64		slab_mem = MemoryContextMemAllocated(m->open_cx, true);
+
+		MemoryContextReset(m->open_cx);
+		if (slab_mem > 0)
+			sift_mem_release_os(slab_mem);
+	}
+}
+
 /* The micro-slab of a partition: a chain, or a shard directory with the chains of its shards */
 static void
 claim_slab(BlockMap *m, const SiftPartitionEntry *e)
@@ -291,6 +335,7 @@ claim_slab(BlockMap *m, const SiftPartitionEntry *e)
 		sift_l0_dir_pages_frozen(m->rel, e->part_id, e->l0_slab_blk, claim_dir_page, m);
 	else
 		claim_chain(m, OWN_SLAB, e->l0_slab_blk, &L0_SLAB);
+	claim_slab_wide(m, e);
 }
 
 typedef struct ListVisit

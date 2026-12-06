@@ -118,10 +118,14 @@ typedef struct SiftColDeltaDiskChain
 	uint64		gen_next;		/* generations reserved ahead for the pages of all the batches of a chain */
 	uint32		gen_left;
 	SiftNewPageLog new_pages;
+	BlockNumber *alloc_blks;
+	int			nalloc;
+	int			alloc_cap;
 } SiftColDeltaDiskChain;
 
 /* The protocol's host for a chain on disk, under the partition lock; the pages are written with generic WAL and the anchor is the manifest's, or the caller's to publish (capture) */
 extern SiftColDeltaWriter sift_col_delta_disk_writer(SiftColDeltaDiskChain *d);
+extern void sift_col_delta_disk_abort(SiftColDeltaDiskChain *d);
 
 /* All the records of b appended in place to the newest page of the chain of anchor a, which they leave as it is (its flags, its pages); false, and nothing written, when they would change it */
 extern bool sift_col_delta_disk_append_in_place(SiftColDeltaDiskChain *d, const SiftColDeltaAnchor *a, SiftColDeltaBatch *b, FullTransactionId next);

@@ -86,6 +86,7 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) SiftRowLockShmLayout
 	SiftFastCounts fast[SIFT_FAST_SHARDS];
 	pg_atomic_uint32 prepared_epoch;	/* the PREPAREs of transactions that held row locks: a backend that found no prepared one asks again when it moved */
 	uint32		esc_buckets;
+	pg_atomic_uint64 dir_overflows;		/* DIR_PUBLISH stripe-full fallback count */
 } SiftRowLockShmLayout;
 
 StaticAssertDecl(sizeof(SiftRowLockShmLayout) % PG_CACHE_LINE_SIZE == 0, "SiftRowLockShmLayout must end on a cache line");

@@ -557,7 +557,8 @@ pick_eligible(const PickCtx *ctx, int i)
 		sift_maint_rel_held(ctx->m, s->db, s->rel) ||
 		stepped(ctx->m, ctx->claims, ctx->mask, s))
 		return false;
-	if (s->tier > SIFT_TIER_P1 && sift_maint_defer_has(ctx->defer, s->db))
+	if (s->tier > SIFT_TIER_P1 && (ctx->now - s->enqueued_at < SIFT_MAINT_DEFER_STARVE_US) &&
+		sift_maint_defer_has(ctx->defer, s->db))
 		return false;
 	if (ctx->spawn && (ctx->dbs[db_index(ctx->dbs, s->db)] != InvalidOid || (ctx->mode == PICK_STARVED && s->db == ctx->db) || s->db == ctx->defer->skip))
 		return false;
@@ -779,8 +780,22 @@ sift_maint_pick(const SiftMaintShmem *m, Oid db, bool allow_cold, TimestampTz no
 	uint32		best_score = 0;
 	bool		ok = true;
 
-	if (OidIsValid(db) && mode != PICK_STARVED && sift_maint_defer_has(defer, db))
-		allow_cold = false;
+	if (OidIsValid(db) && mode != PICK_STARVED && defer != NULL && !defer->cold_exhausted && sift_maint_defer_has(defer, db))
+	{
+		bool		has_starved = false;
+
+		if (m->db_dir_overflow == 0)
+		{
+			int			d = sift_maint_db_dir_find(m, db);
+
+			for (int i = d >= 0 ? m->db_dir[d].head : -1; i >= 0 && !has_starved; i = m->slot[i].db_next)
+				has_starved = m->slot[i].tier > SIFT_TIER_P1 && (now - m->slot[i].enqueued_at >= SIFT_MAINT_DEFER_STARVE_US);
+		}
+		else
+			has_starved = true;
+		if (!has_starved)
+			allow_cold = false;
+	}
 	if (m->nqueued == 0 || (!allow_cold && m->queued_tier[SIFT_TIER_P0] + m->queued_tier[SIFT_TIER_P1] == 0))
 		return -1;
 

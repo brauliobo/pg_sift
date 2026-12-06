@@ -117,7 +117,17 @@ append_locked(Relation rel, const SiftPartitionEntry *e, SiftColDeltaBatch *b, F
 
 	if ((uint32) a.npages + need > max_pages || (uint32) a.npages + need > PG_UINT16_MAX)
 		return false;
-	sift_col_delta_chain_append(&w, &a, b, next);
+	PG_TRY();
+	{
+		sift_col_delta_chain_append(&w, &a, b, next);
+	}
+	PG_CATCH();
+	{
+		sift_col_delta_disk_abort(&d);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	SIFT_INVARIANT(a.npages <= max_pages && a.npages <= PG_UINT16_MAX,
 				   "column delta chain page count %u exceeded limit %u", a.npages, max_pages);
 	*npages = a.npages;

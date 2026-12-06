@@ -906,13 +906,6 @@ sweep_in_own_context(Relation rel)
 bool
 sift_fsm_names_all_extents(Relation rel)
 {
-	TupleDesc	desc = RelationGetDescr(rel);
-
-	if (rel->rd_rel->relkind == RELKIND_INDEX)
-		return true;
-	for (int i = 0; i < desc->natts; i++)
-		if (TupleDescAttr(desc, i)->attlen < 0)
-			return false;
 	return true;
 }
 

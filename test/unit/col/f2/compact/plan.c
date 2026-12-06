@@ -114,7 +114,20 @@ test_group_waits_or_takes(void)
 	fixture(&ps, 1 * MB);
 	ps.d[3].ndead = ps.d[3].nrows;
 	g = planned(&ps);
-	SIFT_CHECK(levels_in(&ps, g, 1) == SIFT_COMPACT_FANOUT && levels_in(&ps, g, 2) == 2);
+	SIFT_CHECK(g != NULL && g->keep_level && levels_in(&ps, g, 1) == SIFT_COMPACT_FANOUT && levels_in(&ps, g, 2) == 0);
+
+	/* At SIFT_COMPACT_L2_SHARE (16 MB L1 * 8 == 128 MB L2) with dead rows, L2 is attached and promoted. */
+	fixture(&ps, 4 * MB);
+	ps.d[3].ndead = ps.d[3].nrows;
+	g = planned(&ps);
+	SIFT_CHECK(g != NULL && !g->keep_level && levels_in(&ps, g, 1) == SIFT_COMPACT_FANOUT && levels_in(&ps, g, 2) == 2);
+
+	/* Single dead L1 part beside huge L2 must rewrite at L1 without dragging overlapping L2. */
+	memset(&ps, 0, sizeof(ps));
+	add_part(&ps, 2, 64 * MB, 0, 1999);
+	add_part(&ps, 1, 1 * MB, 10, 1500)->ndead = (1 * MB) / 64;
+	g = planned(&ps);
+	SIFT_CHECK(g != NULL && g->n == 1 && g->keep_level && levels_in(&ps, g, 1) == 1 && levels_in(&ps, g, 2) == 0);
 
 	fixture(&ps, 4 * MB);
 	g = planned(&ps);
@@ -141,7 +154,7 @@ apply(Parts *ps, const SiftCompactGroup *g, uint64 *written)
 	SiftPartDesc out = {0};
 	int			keep = 0;
 
-	out.level = SIFT_MAX_PART_LEVEL;
+	out.level = g->keep_level ? 1 : SIFT_MAX_PART_LEVEL;
 	out.flags = SIFT_PART_FLAG_BUILT;
 	out.part_gen = ++ps->next_gen;
 	memset(out.key_lo, 0xff, SIFT_BOUND_BYTES);

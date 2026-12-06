@@ -14,6 +14,7 @@
 #ifdef SIFT_SHM_STANDALONE
 
 #include <pthread.h>
+#include <sched.h>
 #include <semaphore.h>
 #include <setjmp.h>
 
@@ -108,6 +109,7 @@ sift_shm_backoff(int tries)
 #else
 
 #include "miscadmin.h"
+#include "storage/s_lock.h"
 #include "storage/ipc.h"
 #include "storage/latch.h"
 #include "storage/lwlock.h"
@@ -218,5 +220,30 @@ sift_shm_wait_done(void)
 #define SIFT_SHM_RETHROW()				PG_RE_THROW()
 
 #endif							/* SIFT_SHM_STANDALONE */
+
+/* Bounded exponential backoff with interrupt check for SHM spin/CAS/seqlock loops. */
+static inline void
+sift_spin_backoff(uint32 *spins)
+{
+	uint32		n = *spins;
+	uint32		delay;
+
+#ifndef SIFT_SHM_STANDALONE
+	CHECK_FOR_INTERRUPTS();
+#endif
+	delay = UINT32_C(1) << (n < 6 ? n : 6);
+	for (uint32 k = 0; k < delay; k++)
+#ifndef SIFT_SHM_STANDALONE
+		pg_spin_delay();
+#else
+		sched_yield();
+#endif
+#ifndef SIFT_SHM_STANDALONE
+	if (n >= 10)
+		pg_usleep(10);
+	CHECK_FOR_INTERRUPTS();
+#endif
+	*spins = n + 1;
+}
 
 #endif							/* SIFT_SHM_PORT_H */

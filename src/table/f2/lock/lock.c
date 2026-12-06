@@ -30,6 +30,7 @@
 
 #include "core/compat.h"
 #include "core/dispatch.h"
+#include "core/shm/port.h"
 #include "core/xid_cache.h"
 #include "table/f2/lock/2pc.h"
 #include "table/f2/lock/esc.h"
@@ -668,7 +669,7 @@ sift_tbl_rowlock_acquire(Relation rel, uint64 tid, uint64 part_id, LockTupleMode
 	sift_xact_touch();
 	SIFT_INVARIANT(tier1_ready(), "the row lock table of sift_table is mapped in every backend that locks a row");
 	(void) GetCurrentTransactionId();
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		sift_rowlock_stripe_acquire(rows, si, LW_EXCLUSIVE);
 		r = try_acquire(rel, &k, si, part_id, mode, &o, &out);
@@ -679,6 +680,13 @@ sift_tbl_rowlock_acquire(Relation rel, uint64 tid, uint64 part_id, LockTupleMode
 			break;
 		else
 			sift_hold_do(&o, mode, &rows->grow_lock[si]);
+		if (spins > 0)
+			sift_spin_backoff(&spins);
+		else
+		{
+			CHECK_FOR_INTERRUPTS();
+			spins++;
+		}
 	}
 	sift_rowlock_chunks_release();
 	sift_hold_done(&o);
@@ -735,6 +743,7 @@ held_entry(const SiftRowLockKey *k, int *si)
 			e = NULL;
 			break;
 		}
+		CHECK_FOR_INTERRUPTS();
 		sift_mx_read(&seen, unread);
 	}
 	sift_mx_free(&seen);
@@ -822,6 +831,7 @@ set_staged(Relation rel, uint64 tid, uint32 token, uint64 bounds, FullTransactio
 		stripe_unlock(si);
 		if (!needs_outside(&out))
 			break;
+		CHECK_FOR_INTERRUPTS();
 		provide(&out);
 	}
 	sift_rowlock_chunks_release();

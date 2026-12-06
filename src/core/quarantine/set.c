@@ -17,6 +17,7 @@
 #include "core/shm/dsmreg.h"
 #include "core/cachebudget.h"
 #include "core/quarantine/set.h"
+#include "core/shm/port.h"
 
 #define QSET_NAME		"sift_quarantine_set_2"
 #define QSET_TRANCHE	"sift_qset"
@@ -192,7 +193,7 @@ qset_ensure_dsa_lock(SiftQSet *q)
 	if (qset_tranche_registered)
 		return;
 	tranche = sift_tranche_shared(QSET_TRANCHE);
-	while (pg_atomic_read_u32(&q->dsa_state) != 2)
+	for (uint32 spins = 0; pg_atomic_read_u32(&q->dsa_state) != 2;)
 	{
 		uint32		expected = 0;
 
@@ -204,8 +205,7 @@ qset_ensure_dsa_lock(SiftQSet *q)
 			pg_atomic_write_u32(&q->dsa_state, 2);
 			break;
 		}
-		pg_spin_delay();
-		CHECK_FOR_INTERRUPTS();
+		sift_spin_backoff(&spins);
 	}
 	pg_read_barrier();
 	qset_tranche_registered = true;
@@ -252,13 +252,14 @@ qset_map(SiftQSet *q, bool create)
 static dsa_area *
 qset_lock(SiftQSet *q, LWLockMode mode, bool create)
 {
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		qset_map(q, create);
 		LWLockAcquire(&q->dsa_lock, mode);
 		if (qset_dsa != NULL || q->area_handle == DSA_HANDLE_INVALID)
 			return qset_dsa;
 		LWLockRelease(&q->dsa_lock);
+		sift_spin_backoff(&spins);
 	}
 }
 
@@ -483,7 +484,7 @@ refresh(SiftQSet *q)
 	}
 
 	qset_ensure_dsa_lock(q);
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		uint32		need;
 		dsa_area   *a = qset_lock(q, LW_SHARED, false);
@@ -514,6 +515,13 @@ refresh(SiftQSet *q)
 		need = n;
 		LWLockRelease(&q->dsa_lock);
 		mirror_ensure(need);
+		if (spins > 0)
+			sift_spin_backoff(&spins);
+		else
+		{
+			CHECK_FOR_INTERRUPTS();
+			spins++;
+		}
 	}
 }
 

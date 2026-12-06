@@ -329,7 +329,7 @@ group_clean_l0(Relation rel, const SiftPartDesc *parts, int np, const uint64 *ge
 
 bool
 sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np,
-						  const uint64 *gens, int ngens, bool join, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
+						  const uint64 *gens, int ngens, bool join, bool keep_level, bool scoped, FullTransactionId horizon, SiftCompactCut cut,
 						  MemoryContext cx, SiftCompactResult *res, bool *progress)
 {
 	int			bslot = -1;
@@ -355,7 +355,7 @@ sift_f2_vac_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPart
 	}
 	PG_TRY();
 	{
-		ok = (join ? sift_partition_join_cut_online : sift_partition_cut_online) (rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon, res);
+		ok = (join ? sift_partition_join_cut_at_level : sift_partition_cut_at_level) (rel, e->part_id, e->key_lo, gens, ngens, spec, cut, horizon, keep_level, res);
 	}
 	PG_CATCH();
 	{
@@ -424,7 +424,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 		if (*written >= budget || (paced != NULL && *written > 0 && sift_pacer_should_yield(paced->tier, GetCurrentTimestamp())))
 			return SIFT_MSTEP_MORE;
 		sift_vacuum_delay_point();
-		ok = sift_f2_vac_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, scoped, horizon, cut, cx, &res, progress);
+		ok = sift_f2_vac_compact_group(rel, spec, e, parts, np, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, scoped, horizon, cut, cx, &res, progress);
 		/* When one young L0 part holds an unsettled delete, still drain the clean settled L0 subset so burst writes do not starve */
 		if (!ok && paced != NULL && !groups[k].join && groups[k].n > SIFT_COMPACT_L0_FANOUT)
 		{
@@ -438,7 +438,7 @@ sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const Sift
 				int			nclean = group_clean_l0(rel, fparts, fnp, groups[k].gens, groups[k].n, horizon, clean);
 
 				if (nclean >= SIFT_COMPACT_L0_FANOUT && nclean < groups[k].n)
-					ok = sift_f2_vac_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, scoped, horizon, cut, cx, &res, progress);
+					ok = sift_f2_vac_compact_group(rel, spec, &fresh, fparts, fnp, clean, nclean, false, false, scoped, horizon, cut, cx, &res, progress);
 			}
 		}
 		if (!ok && paced != NULL)

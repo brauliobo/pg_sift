@@ -140,6 +140,8 @@ extern BlockNumber sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumbe
 
 /* Unsettled records chained above below before committing the manifest, avoiding a crash window between clearing old pending deletes and re-appending waiting ones */
 extern BlockNumber sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n);
+extern void sift_pend_del_release_until(Relation rel, uint64 part_id, BlockNumber head, BlockNumber stop);
+extern void sift_pend_del_release_trimmed(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber settled, const BlockNumber *pages, int n, bool quiet);
 #ifdef SIFT_TESTING
 extern uint64 sift_pend_del_reads;
 #endif

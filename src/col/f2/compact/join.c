@@ -84,8 +84,8 @@ carry_deletes(Relation rel, uint64 part_id, SiftPart *const *src, const SiftPart
 }
 
 static bool
-join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, SiftExtent **rel_ext, int *nrel,
-		   SiftCompactResult *res, SiftPartDesc *out)
+join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon, bool keep_level,
+		   SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
 {
 	bool		split = sift_epoch_cut_splits(cut, spec);
 	int64		ep0 = 0;
@@ -139,7 +139,7 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 				return false;
 			}
 	}
-	*out = sift_part_write_joined(rel, (uint32) part_id, res->new_gen, Min(level + 1, SIFT_MAX_PART_LEVEL), src, sorted, n, freeze,
+	*out = sift_part_write_joined(rel, (uint32) part_id, res->new_gen, keep_level ? level : Min(level + 1, SIFT_MAX_PART_LEVEL), src, sorted, n, freeze,
 								  spec->preagg_decl, kll, &ngranules, &writer_bytes);
 	for (int i = 0; i < n; i++)
 	{
@@ -161,14 +161,21 @@ join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const S
 
 
 bool
-sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
-						SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
+sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
+								 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
 {
 	MemoryContext scratch = sift_mem_allocset_create(CurrentMemoryContext, "sift compact join inputs");
 	MemoryContext old = MemoryContextSwitchTo(scratch);
-	bool		joined = join_parts(rel, part_id, memcpy(palloc(n * sizeof(*at)), at, n * sizeof(*at)), n, spec, cut, bounds_hold, horizon, rel_ext, nrel, res, out);
+	bool		joined = join_parts(rel, part_id, memcpy(palloc(n * sizeof(*at)), at, n * sizeof(*at)), n, spec, cut, bounds_hold, horizon, keep_level, rel_ext, nrel, res, out);
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	return joined;
+}
+
+bool
+sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
+						SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out)
+{
+	return sift_compact_join_parts_at_level(rel, part_id, at, n, spec, cut, bounds_hold, horizon, false, rel_ext, nrel, res, out);
 }

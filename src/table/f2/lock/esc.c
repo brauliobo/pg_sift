@@ -56,6 +56,7 @@ shm_init(SIFT_DSM_INIT_ARGS)
 		pg_atomic_init_u32(&s->esc[i].coarse_active, 0);
 	}
 	pg_atomic_init_u32(&s->prepared_epoch, 0);
+	pg_atomic_init_u64(&s->dir_overflows, 0);
 	sift_fast_intent_init(s);
 }
 
@@ -125,18 +126,29 @@ dir_apply(DirOp op, const DirArg *a)
 				cap;
 	SiftPartEscEntry *e = NULL;
 	bool		ok = true;
+	bool		reaped = false;
 
 	if (shm == NULL)
 		return false;
 	entries = sift_esc_entries(shm, si);
 	n = &shm->esc[si].n;
 	cap = sift_esc_dir_cap(shm);
-	if (op == DIR_PUBLISH && *n >= cap)
-		sift_esc_dir_reap(shm, si);
-	LWLockAcquire(&shm->esc[si].lock, LW_EXCLUSIVE);
-	for (uint32 i = 0; i < *n && e == NULL; i++)
-		if (dir_match(&entries[i], a->loc, a->part_id, a->top))
-			e = &entries[i];
+	for (;;)
+	{
+		e = NULL;
+		LWLockAcquire(&shm->esc[si].lock, LW_EXCLUSIVE);
+		for (uint32 i = 0; i < *n && e == NULL; i++)
+			if (dir_match(&entries[i], a->loc, a->part_id, a->top))
+				e = &entries[i];
+		if (op == DIR_PUBLISH && e == NULL && *n >= cap && !reaped)
+		{
+			LWLockRelease(&shm->esc[si].lock);
+			sift_esc_dir_reap(shm, si);
+			reaped = true;
+			continue;
+		}
+		break;
+	}
 	if (op == DIR_PUBLISH && e == NULL)
 	{
 		ok = *n < cap;
@@ -804,14 +816,26 @@ absorb_partitions(const SiftLocalLock *rl)
 	}
 }
 
-static void
+static bool
 publish(SiftLocalLock *t)
 {
 	DirArg		a = dir_arg(t);
 
+	if (shm == NULL)
+	{
+		t->published = false;
+		return true;
+	}
 	a.cur = GetCurrentTransactionId();
-	/* If the directory stripe is full, take_coarse already holds PG heavyweight LOCKTAG_PAGE locks and coarse_active > 0. */
 	t->published = dir_apply(DIR_PUBLISH, &a);
+	if (!t->published)
+	{
+		SIFT_INVARIANT(t->coarse_counted, "coarse lock without directory entry must keep coarse_active > 0");
+		pg_atomic_fetch_add_u64(&shm->dir_overflows, 1);
+		ereport(LOG, (errmsg("sift: row-lock directory stripe %u is full (%u buckets); coarse lock held via lock manager fallback",
+							 sift_esc_stripe_of(&t->loc, t->part_id), sift_esc_dir_cap(shm))));
+	}
+	return t->published;
 }
 
 TM_Result
@@ -853,7 +877,7 @@ sift_esc_promote(Relation rel, uint64 part_id, uint32 nparts, LockTupleMode mode
 		rl->n_esc_parts++;
 	t->esc_mode = esc_mode;
 	t->esc_sub = GetCurrentSubTransactionId();
-	publish(t);
+	(void) publish(t);
 	if (whole)
 		absorb_partitions(rl);
 	release_cb(&t->loc, t->part_id, GetCurrentSubTransactionId());
@@ -921,7 +945,7 @@ sift_esc_pre_prepare(SiftTier1ReleaseCb release_cb)
 				l->esc_mode = mode;
 				l->esc_sub = GetCurrentSubTransactionId();
 				rl->n_esc_parts++;
-				publish(l);
+				(void) publish(l);
 				release_cb(&l->loc, l->part_id, GetCurrentSubTransactionId());
 			}
 		}

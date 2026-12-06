@@ -706,23 +706,29 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 		uint8		cflags = 0;
 		const bool	elements = (b->plan.cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
 		bool		ok;
-
+		uint64		used_all = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc) +
+			(uint64) b->plan.ncubes * dir_bytes + b->dist.len;
 		const bool	budgeted = !((b->plan.exempt >> k) & 1);
 
-		ok = (!budgeted || sift_preagg_v2_fits(b->budget, elements, nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0)) &&
+		for (int j = 0; j < b->plan.ncubes; j++)
+			used_all += b->cells[j].len;
+		ok = (!budgeted ? sift_preagg_v2_exempt_fits(b->budget, used_all, nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0)
+						: sift_preagg_v2_fits(b->budget, elements, nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0)) &&
 			cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
 			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
 			b->dist.len + dist.len <= off_max &&
-			(!budgeted || sift_preagg_v2_fits(b->budget, elements, cells.len + dist.len));
+			used_all + cells.len + dist.len <= SIFT_PAG_AGG_CAP &&
+			(budgeted ? sift_preagg_v2_fits(b->budget, elements, cells.len + dist.len)
+					  : sift_preagg_v2_exempt_fits(b->budget, used_all, cells.len + dist.len));
 		if (ok)
 		{
 			uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc);
 
 			for (int j = 0; j < b->plan.ncubes - 1; j++)
-				dir_off += dir_bytes + b->cells[j].len;
+				dir_off += dir_bytes + (j == k ? cells.len : b->cells[j].len);
 			if (k < b->plan.ncubes - 1)
-				dir_off += cells.len;
-			ok = dir_off <= off_max;
+				dir_off += b->cells[k].len;
+			ok = dir_off <= off_max && used_all + cells.len + dist.len <= PG_UINT32_MAX;
 		}
 		b->first[k][g] = b->ncells[k];
 		if (ok)

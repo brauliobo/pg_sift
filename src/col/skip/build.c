@@ -483,7 +483,8 @@ write_section(Builder *b, const bool *const *empty, SiftPartBuf *out)
 	SiftSkipIndexHeader h = {.magic = SIFT_SKIP_MAGIC,.version = SIFT_SKIP_VERSION,.ngranules = b->ng};
 	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 	const uint64 auto_cap = Min(b->budget, off_max);
-	const uint64 exp_cap = Min(Max(b->budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
+	const uint64 agg_cap = Min(off_max, SIFT_AUX_SKIP_AGG_CAP);
+	const uint64 exp_cap = Max(Min(Max(b->budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), auto_cap);
 	uint64		at = sizeof(h) + (uint64) b->ns * sizeof(SiftSkipColDesc);
 	uint64		meta = MAXALIGN(((uint64) b->ng + 1) * sizeof(uint32) + b->ng);
 	uint64		auto_used = 0;
@@ -503,7 +504,7 @@ write_section(Builder *b, const bool *const *empty, SiftPartBuf *out)
 			if (at + body.len + stream_bytes > exp_cap)
 				continue;
 		}
-		else if (at + auto_used + stream_bytes > auto_cap || at + body.len + stream_bytes > off_max)
+		else if (at + auto_used + stream_bytes > auto_cap || at + body.len + stream_bytes > off_max || at + body.len + stream_bytes > exp_cap)
 			continue;
 		else
 			auto_used += stream_bytes;
@@ -578,13 +579,17 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 {
 	Builder		b = {.ng = ng,.budget = sift_aux_skip_budget(aux)};
 	const uint64 off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
-	const uint64 exp_cap = Min(Max(b.budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
+	const uint64 auto_cap = Min(b.budget, off_max);
+	const uint64 agg_cap = Min(off_max, SIFT_AUX_SKIP_AGG_CAP);
+	const uint64 exp_cap = Max(Min(Max(b.budget, SIFT_AUX_EXPLICIT_SKIP_CAP), agg_cap), auto_cap);
 	bool	  **empty = palloc0(Max(rows->ncols, 1) * sizeof(bool *));
 	Candidate  *cand = palloc(Max(rows->ncols, 1) * 2 * sizeof(Candidate));
 	int			ncand = 0;
 	uint64		weight = 0;
 	int			lead = rows->nsort > 0 ? rows->sort_cols[0] : -1;
 	bool		has_explicit = false;
+	uint64		meta = MAXALIGN(((uint64) ng + 1) * sizeof(uint32) + ng);
+	uint64		exact_used = sizeof(SiftSkipIndexHeader);
 
 	for (int c = 0; rows->skip_decl != NULL && c < rows->ncols; c++)
 		has_explicit |= rows->skip_decl[c] != 0;
@@ -605,6 +610,7 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 				   *text;
 		bool		small_dict;
 		SiftColIn	coded;
+		int			prev_ns = b.ns;
 
 		if (!col_eligible(col))
 			continue;
@@ -622,7 +628,7 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			SiftColIn	slice = sift_colin_slice(&coded, gstart[g]);
 			int			n = gstart[g + 1] - gstart[g];
 
-			if (b.budget > 0)
+			if (b.budget > 0 && exact_used < auto_cap)
 				wide[g] = col->kind == SIFT_CELL_INT ? int_granule(&b, c, g, &slice, n, &empty[c][g]) :
 					str_granule(&b, c, g, &slice, n, dicts != NULL ? dicts[c] : NULL, &empty[c][g]);
 			else
@@ -632,6 +638,8 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			}
 			text[g] = col->kind == SIFT_CELL_STR && !empty[c][g] && (exp_trigram || !small_dict);
 		}
+		for (int i = prev_ns; i < b.ns; i++)
+			exact_used += sizeof(SiftSkipColDesc) + meta + b.s[i]->data.len;
 		if (exp_bloom)
 			cand[ncand++] = (Candidate) {.col = c,.kind = SIFT_SKIP_BLOOM_SB,.want = wide,.is_explicit = true};
 		else if (b.budget > 0 && (c != lead || col->kind == SIFT_CELL_STR) && sift_aux_bloom_ok(aux, dicts != NULL && dicts[c] != NULL ? dicts[c]->n : UINT64_MAX))
@@ -653,14 +661,10 @@ sift_skip_build(const SiftRows *rows, const int *gstart, int ng, const SiftDictE
 			cand[i].weight += cand[i].want[g] && gstart[g + 1] - gstart[g] >= SIFT_SKIP_FILTER_MIN_ROWS;
 		weight += cand[i].weight;
 	}
-	{
-		uint64		meta = MAXALIGN(((uint64) ng + 1) * sizeof(uint32) + ng);
-
-		b.bytes = sizeof(SiftSkipIndexHeader);
-		for (int i = 0; i < b.ns; i++)
-			b.bytes += sizeof(SiftSkipColDesc) + meta + b.s[i]->data.len;
-		b.explicit_bytes = sizeof(SiftSkipIndexHeader);
-	}
+	b.bytes = sizeof(SiftSkipIndexHeader);
+	for (int i = 0; i < b.ns; i++)
+		b.bytes += sizeof(SiftSkipColDesc) + meta + b.s[i]->data.len;
+	b.explicit_bytes = sizeof(SiftSkipIndexHeader);
 	/* User-declared skip_index columns are built first, exempt from the 0.5-1% auto-budget cap. */
 	for (int i = 0; i < ncand; i++)
 	{

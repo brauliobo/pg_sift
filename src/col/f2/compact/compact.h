@@ -138,12 +138,13 @@ extern SiftPart *sift_compact_open_input(Relation rel, const SiftPartDesc *d, ui
 extern SiftPartSpec sift_dict_merge_spec(const SiftDictMerge *m, const SiftPartSpec *spec);
 extern void sift_dict_merge_finish(const SiftDictMerge *m, const SiftRowBuf *rb, SiftColIn *cols, SiftCompactResult *res);
 
-/* The parts one compaction takes: of one level, all together, they become one part of the level above */
+/* The parts one compaction takes: of one level, all together, they become one part of the level above (unless keep_level stays at the input level) */
 typedef struct SiftCompactGroup
 {
 	uint64	   *gens;
 	int			n;
 	bool		join;			/* the parts are joined as they are (sift_partition_join_cut_online), their rows not read */
+	bool		keep_level;		/* rewrite at the input level without promoting or pulling large L2 overlaps */
 } SiftCompactGroup;
 
 /* The blocks of a part, added to those a commit releases: its deletion vector is not among them, the commit releases the one the manifest holds when it is made */
@@ -164,6 +165,8 @@ extern uint64 sift_compact_preagg_slack(const SiftPartDesc *parts, int nparts, c
  * The parts at[0 .. n) as one part of the level above, their granules copied as they are, the blocks of the parts added to *rel_ext: possible when no row is dead, the parts follow one
  * another, share a schema and their dictionaries and have all rows frozen (so that the horizon has nothing to drop or freeze). false: nothing is written and the rows have to be read.
  */
+extern bool sift_compact_join_parts_at_level(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
+											 bool keep_level, SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 extern bool sift_compact_join_parts(Relation rel, uint64 part_id, const SiftPartDesc **at, int n, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, FullTransactionId horizon,
 									SiftExtent **rel_ext, int *nrel, SiftCompactResult *res, SiftPartDesc *out);
 
@@ -257,8 +260,12 @@ extern bool sift_partition_compact_online(Relation rel, uint64 part_id, const ui
 /* sift_partition_compact_online with the rows cut at cut: a part that holds rows on both sides of it is rewritten as one part of each side */
 extern bool sift_partition_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
 									  SiftCompactResult *res);
+extern bool sift_partition_cut_at_level(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
+										bool keep_level, SiftCompactResult *res);
 extern bool sift_partition_join_cut_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
 										   SiftCompactResult *res);
+extern bool sift_partition_join_cut_at_level(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *gens, int ngens, const SiftPartSpec *spec, SiftCompactCut cut, FullTransactionId horizon,
+											 bool keep_level, SiftCompactResult *res);
 
 /*
  * Neighbouring partitions that hold less than SIFT_PARTITION_MERGE_BYTES together and have no slab and no pending deletes become one partition (the manifest keeps the lower one), the

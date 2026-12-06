@@ -500,6 +500,31 @@ test_p1_4_bulk_run_abort_safe(void)
 	mock_bulk_finish_throws = false;
 }
 
+/* Aggregate safety caps on preagg v2 and skip_index build/join footprint. */
+static void
+test_preagg_and_skip_agg_caps(void)
+{
+	SiftPreaggBudget b = {.data = UINT64_C(100) << 30, .slack = SIFT_PAG_BUDGET_SLACK};
+
+	/* Implicit cube: bounded at SIFT_PAG_AGG_CAP (64 MiB) even with 100 GiB base data */
+	b.used[0] = SIFT_PAG_AGG_CAP - 1024;
+	b.used[1] = 0;
+	SIFT_CHECK(sift_preagg_v2_fits(&b, false, 1024));
+	SIFT_CHECK(!sift_preagg_v2_fits(&b, false, 1025));
+
+	/* Declared/exempt cube: fits up to min(50% data, SIFT_PAG_AGG_CAP) = 64 MiB */
+	SIFT_CHECK(sift_preagg_v2_exempt_fits(&b, SIFT_PAG_AGG_CAP - 1024, 1024));
+	SIFT_CHECK(!sift_preagg_v2_exempt_fits(&b, SIFT_PAG_AGG_CAP - 1024, 1025));
+
+	/* Small table declared preagg uses 4 MiB slack floor rather than 0 */
+	b.data = 4096;
+	SIFT_CHECK(sift_preagg_v2_exempt_fits(&b, SIFT_PAG_EXPLICIT_SLACK - 64, 64));
+	SIFT_CHECK(!sift_preagg_v2_exempt_fits(&b, SIFT_PAG_EXPLICIT_SLACK - 64, 65));
+
+	/* Skip aggregate ceiling matches 64 MiB cap */
+	SIFT_CHECK(SIFT_AUX_SKIP_AGG_CAP == (UINT64_C(64) << 20));
+}
+
 int
 main(void)
 {
@@ -514,6 +539,7 @@ main(void)
 	test_p0_4_bulk_run_locks_and_invalid_buf();
 	test_p0_5_float8_nan_order();
 	test_p1_4_bulk_run_abort_safe();
+	test_preagg_and_skip_agg_caps();
 
 	return sift_check_summary();
 }

@@ -99,6 +99,7 @@ TESTING_REGRESS += col/f2/proj_bytea_key
 TESTING_REGRESS += col/f2/proj_ddl_acid
 TESTING_REGRESS += col/f2/proj_leaves_indexes
 TESTING_REGRESS += col/f2/proj_rebuild
+TESTING_REGRESS += col/f2/proj_refresh_coalesce
 TESTING_REGRESS += col/f2/proj_tiered
 TESTING_REGRESS += col/f2/projections
 TESTING_REGRESS += col/f2/prune

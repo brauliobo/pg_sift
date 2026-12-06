@@ -218,9 +218,13 @@ slot_lapsed(uint64 word, TimestampTz now)
 static int slots_taken(void);
 
 static int
-workers_cap(void)
+workers_cap(SiftPacerTier tier)
 {
-	return sift_maint_workers_cap(sift_max_maint_workers, max_worker_processes);
+	int			cap = sift_maint_effective_max(sift_max_maint_workers, max_worker_processes, sift_maint_other_bgworkers());
+
+	if (tier > SIFT_TIER_P1 && cap >= 2)
+		cap--;
+	return cap;
 }
 
 int
@@ -230,12 +234,15 @@ sift_worker_legacy_active(void)
 }
 
 static int
-slot_claim(uint64 *claim)
+slot_claim(SiftPacerTier tier, uint64 *claim)
 {
 	WorkerSlots *w = worker_slots();
 	TimestampTz now = GetCurrentTimestamp();
+	int			cap = workers_cap(tier);
 
-	for (int i = 0; i < workers_cap(); i++)
+	if (cap <= 0 || slots_taken() + sift_maint_active_workers() >= cap)
+		return -1;
+	for (int i = 0; i < cap; i++)
 	{
 		uint64		seen = pg_atomic_read_u64(&w->claim[i]);
 
@@ -246,7 +253,7 @@ slot_claim(uint64 *claim)
 		{
 			uint64		mine = *claim;
 
-			if (slots_taken() + sift_maint_active_workers() <= workers_cap())
+			if (slots_taken() + sift_maint_active_workers() <= cap)
 				return i;
 			pg_atomic_compare_exchange_u64(&w->claim[i], &mine, 0);
 			return -1;
@@ -317,7 +324,7 @@ sift_worker_test_hold(int n)
 		nheld--;
 		slot_give_back(held[nheld].slot, held[nheld].claim);
 	}
-	while (nheld < n && (held[nheld].slot = slot_claim(&held[nheld].claim)) >= 0)
+	while (nheld < n && (held[nheld].slot = slot_claim(SIFT_TIER_P0, &held[nheld].claim)) >= 0)
 		nheld++;
 	return nheld;
 }
@@ -366,7 +373,7 @@ sift_worker_register(SiftWorkerKind kind, const char *subject, Datum main_arg)
 	snprintf(bw.bgw_name, BGW_MAXLEN, "sift %s %s", job_names[job], subject);
 	snprintf(bw.bgw_type, BGW_MAXLEN, "sift %s", job_names[job]);
 	bw.bgw_main_arg = main_arg;
-	if ((extra.slot = slot_claim(&extra.claim)) < 0)
+	if ((extra.slot = slot_claim(kinds[kind].tier, &extra.claim)) < 0)
 	{
 		sift_pacer_note_starved(kinds[kind].tier, GetCurrentTimestamp());
 		refused(job, subject);

@@ -383,7 +383,9 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 			if (bytes == 0)
 				continue;
 			if (!sift_preagg_v2_cells_fit(ncubes, ng, cells, &dist, cells[k].len / csize) ||
-				(budgeted && !((hx->pa_plan.exempt >> k) & 1) && !sift_preagg_v2_fits(&budget, elements, bytes)))
+				(budgeted && !(((hx->pa_plan.exempt >> k) & 1)
+							   ? sift_preagg_v2_exempt_fits(&budget, budget.used[0] + budget.used[1], bytes)
+							   : sift_preagg_v2_fits(&budget, elements, bytes))))
 			{
 				cells[k].len = at;
 				dist.len = dat;
@@ -620,7 +622,7 @@ sift_hybrid_splice_skip_index(const SiftHybridCtx *hx, const SiftHybridOutGran *
 	off_max = (uint64) sift_limit(skip_off_max, SIFT_SKIP_MAX_OFF);
 	budget = aux != NULL ? sift_aux_skip_budget(aux) : PG_UINT32_MAX;
 	auto_cap = Min(budget, off_max);
-	exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
+	exp_cap = Max(Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), Min(off_max, SIFT_AUX_SKIP_AGG_CAP)), auto_cap);
 	at = sizeof(oh) + (uint64) nkeys * sizeof(SiftSkipColDesc);
 	meta = MAXALIGN((ng + 1) * 4 + ng);
 	odesc = palloc0(nkeys * sizeof(SiftSkipColDesc));

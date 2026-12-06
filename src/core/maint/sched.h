@@ -59,6 +59,7 @@ typedef enum SiftPacerTier
 #define SIFT_MAINT_L0_WATCHDOG_HITS	16
 #define SIFT_MAINT_IDLE_NAPS		2
 #define SIFT_MAINT_DEFER_US			(5 * USECS_PER_SEC)
+#define SIFT_MAINT_DEFER_STARVE_US	(300 * USECS_PER_SEC)
 #define SIFT_MAINT_TIER_DEFAULT		(-1)
 #define SIFT_MAINT_HASH_SIZE		(2 * SIFT_MAINT_SLOTS)
 #define SIFT_MAINT_FREE_WORDS		(SIFT_MAINT_SLOTS / 64)
@@ -485,6 +486,7 @@ sift_maint_workers_cap(int configured, int max_worker_processes)
 
 /* The cap on workers of sift: Min(sift_maint_workers_cap, max_worker_processes - Max(2, max_worker_processes / 4) - the bgworkers that are not ours); the reserve is left to parallel queries */
 extern int	sift_maint_effective_max(int configured, int max_worker_processes, int bgworkers_other);
+extern int	sift_maint_other_bgworkers(void);
 extern SiftMaintMode sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int effective_max);
 extern SiftMaintTicket sift_maint_worker_reserve(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, SiftPacerTier tier);
 /* False when the slot was given up (its lease lapsed) and reserved again since: the worker must exit; a slot no one took again runs the worker for db */

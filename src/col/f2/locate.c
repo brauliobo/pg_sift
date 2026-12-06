@@ -25,6 +25,7 @@
 #include "col/f2/tid/hash.h"
 #include "col/f2/l0/stage.h"
 #include "core/cachebudget.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
 #include "table/f2/gcache.h"
 
@@ -928,9 +929,10 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 	if (sift_stage_holds_in(rel, tid, tid))
 		sift_stage_flush(rel);
 	pins = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 visit");
-	for (;;)
+	for (uint32 tries = 0;; tries++)
 	{
 		uint64		ver;
+		uint32		backoff_us;
 
 		v = sift_plan_cache_get(rel, pins);
 		ver = v->manifest_version;
@@ -942,6 +944,9 @@ sift_f2_locate_read(Relation rel, SiftF2Store *store, uint64 tid, SiftF2GranuleL
 		if (a.found || sift_f2_manifest_meta(rel).manifest_version == ver)
 			break;
 		MemoryContextReset(pins);
+		CHECK_FOR_INTERRUPTS();
+		backoff_us = Min(100U << Min(tries, 7U), 10000U);
+		pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));
 		CHECK_FOR_INTERRUPTS();
 	}
 	MemoryContextDelete(pins);

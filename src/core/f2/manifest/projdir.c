@@ -319,6 +319,31 @@ base_gen_bit(uint64 gen)
 	return UINT32_C(1) << (sift_fmix64(gen) % 32);
 }
 
+static uint32
+base_gen_hi_bit(uint64 gen)
+{
+	return UINT32_C(1) << (sift_fmix64(gen ^ UINT64CONST(0x9E3779B97F4A7C15)) % SIFT_PROJREF_BLOOM_HI_BITS);
+}
+
+static bool
+ref_bloom_may_match(const SiftManifestProjRef *ref, const uint64 *drop_gens, int ndrop)
+{
+	const bool	has_hi = (ref->flags & SIFT_PROJREF_FLAG_BLOOM_HI) != 0;
+	const uint32 hi_bloom = ref->flags >> SIFT_PROJREF_BLOOM_HI_SHIFT;
+
+	if (ref->nlinks == 0 || ndrop <= 0)
+		return false;
+	if (ref->base_gen_bloom == 0)
+		return true;
+	for (int i = 0; i < ndrop; i++)
+	{
+		if ((ref->base_gen_bloom & base_gen_bit(drop_gens[i])) != 0 &&
+			(!has_hi || (hi_bloom & base_gen_hi_bit(drop_gens[i])) != 0))
+			return true;
+	}
+	return false;
+}
+
 static void
 write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, const SiftProjParts *p, BlkVec *created)
 {
@@ -355,10 +380,17 @@ write_parts(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, 
 static void
 write_links(Relation rel, SiftManifestProjRef *ref, uint64 gen, uint64 version, const SiftProjParts *p, BlkVec *created)
 {
+	uint32		hi_bloom = 0;
+
 	ref->link_gen = gen;
 	ref->base_gen_bloom = 0;
 	for (int i = 0; i < p->nlinks; i++)
+	{
 		ref->base_gen_bloom |= base_gen_bit(p->links[i].src_gen);
+		hi_bloom |= base_gen_hi_bit(p->links[i].src_gen);
+	}
+	ref->flags = (ref->flags & SIFT_PROJREF_SPEC_FLAGS) |
+		(p->nlinks > 0 ? SIFT_PROJREF_FLAG_BLOOM_HI | (hi_bloom << SIFT_PROJREF_BLOOM_HI_SHIFT) : 0);
 	ref->nlinks = p->nlinks;
 	ref->link_blk = write_chain(rel, gen, version, ref->proj_id, (const char *) p->links, sizeof(SiftProjLink), SIFT_PROJDIR_LINK_CAP, p->nlinks, created);
 }
@@ -672,7 +704,6 @@ void
 sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifestProjUpdate *u, const uint64 *drop_gens, int ndrop, BlkVec *created)
 {
 	const SiftManifestProjUpdate empty = {0};
-	uint32		dropped_bloom = 0;
 	const int old_start = ch->old.n;
 	int			n,
 				nall = 0,
@@ -688,8 +719,6 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 		return;
 	if (u == NULL)
 		u = &empty;
-	for (int i = 0; i < ndrop; i++)
-		dropped_bloom |= base_gen_bit(drop_gens[i]);
 	cur = read_ref_chain(rel, &t->meta, &n, &ch->old, &t->pages);
 	all = palloc((n + u->ndeltas + 1) * sizeof(SiftManifestProjRef));
 
@@ -697,8 +726,7 @@ sift_mf_build_commit_projs(Relation rel, Tree *t, Change *ch, const SiftManifest
 	{
 		const SiftProjDelta *d = find_delta(u, cur[i].proj_id);
 		const bool drop = dropped(u, cur[i].proj_id);
-		const bool derive = cur[i].nlinks > 0 && dropped_bloom != 0 &&
-			(cur[i].base_gen_bloom == 0 || (cur[i].base_gen_bloom & dropped_bloom) != 0);
+		const bool derive = ndrop > 0 && ref_bloom_may_match(&cur[i], drop_gens, ndrop);
 		const int old_parts = ch->old.n;
 		SiftProjParts parts = {.nparts = cur[i].nparts,.nlinks = cur[i].nlinks};
 		SiftProjDelta merged;

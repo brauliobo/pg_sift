@@ -13,14 +13,35 @@
 #include "storage/fd.h"
 
 #include "col/f2/tier/int.h"
+#include "core/hash.h"
+#ifndef SIFT_S49_STANDALONE
+#include "core/shm/dsmreg.h"
+#include "storage/spin.h"
+#endif
 
 #define CHUNK_MAGIC		0x4B434653U		/* "SFCK" */
 #define MIN_BUCKETS		64
 #define MAX_FIRST_BUCKETS	(UINT32_C(1) << 20)
 #define MAX_BUCKETS		(UINT32_C(1) << 26)
 #define CACHE_FDS 8
+#define TIER_QUOTA_SLOTS	32
 
 StaticAssertDecl((Size) MAX_BUCKETS * sizeof(void *) <= MaxAllocSize, "the chains of the most buckets are one allocation");
+
+typedef struct TierQuotaSlot
+{
+	uint64		hash;
+	uint64		bytes;
+	bool		inited;
+} TierQuotaSlot;
+
+typedef struct TierQuotaTable
+{
+#ifndef SIFT_S49_STANDALONE
+	slock_t		lock;
+#endif
+	TierQuotaSlot slots[TIER_QUOTA_SLOTS];
+} TierQuotaTable;
 
 typedef struct Chunk
 {
@@ -59,6 +80,7 @@ struct SiftTierCache
 	MemoryContext cx;			/* where the cache was opened: the index of chunks lives there, whatever statement reads */
 	TierCacheCleanup *cleanup;
 	char		dir[480];
+	uint64		dir_hash;
 	uint64		budget;
 	uint32		chunk_bytes;
 	Chunk	   *mru;
@@ -72,6 +94,145 @@ struct SiftTierCache
 	ChunkFd		fds[CACHE_FDS];
 	uint8		shard;
 };
+
+#ifndef SIFT_S49_STANDALONE
+static void
+quota_table_init(SIFT_DSM_INIT_ARGS)
+{
+	TierQuotaTable *qt = ptr;
+
+	memset(qt, 0, sizeof(*qt));
+	SpinLockInit(&qt->lock);
+}
+#endif
+
+static TierQuotaTable *
+quota_table(void)
+{
+#ifndef SIFT_S49_STANDALONE
+	static TierQuotaTable *qt = NULL;
+
+	if (qt == NULL)
+		qt = sift_dsm_try("sift_tier_quota_1", sizeof(TierQuotaTable), quota_table_init);
+	return qt;
+#else
+	static TierQuotaTable qt;
+
+	return &qt;
+#endif
+}
+
+static uint64
+hash_dir_path(const char *dir)
+{
+	uint64		h = UINT64CONST(0xCBF29CE484222325);
+
+	for (const unsigned char *p = (const unsigned char *) dir; *p; p++)
+	{
+		h ^= *p;
+		h *= UINT64CONST(0x100000001B3);
+	}
+	h = sift_fmix64(h);
+	return h != 0 ? h : 1;
+}
+
+static TierQuotaSlot *
+quota_slot_find(TierQuotaTable *qt, uint64 hash, bool create)
+{
+	uint32		start = (uint32) hash % TIER_QUOTA_SLOTS;
+
+	for (uint32 k = 0; k < TIER_QUOTA_SLOTS; k++)
+	{
+		TierQuotaSlot *s = &qt->slots[(start + k) % TIER_QUOTA_SLOTS];
+
+		if (s->hash == hash)
+			return s;
+		if (s->hash == 0)
+		{
+			if (!create)
+				return NULL;
+			s->hash = hash;
+			s->bytes = 0;
+			s->inited = false;
+			return s;
+		}
+	}
+	return NULL;
+}
+
+static uint64
+quota_total(const SiftTierCache *c)
+{
+	TierQuotaTable *qt = quota_table();
+	uint64		bytes = c->st.resident_bytes;
+
+	if (qt == NULL)
+		return bytes;
+#ifndef SIFT_S49_STANDALONE
+	SpinLockAcquire(&qt->lock);
+#endif
+	{
+		const TierQuotaSlot *s = quota_slot_find(qt, c->dir_hash, false);
+
+		if (s != NULL && s->inited)
+			bytes = Max(s->bytes, c->st.resident_bytes);
+	}
+#ifndef SIFT_S49_STANDALONE
+	SpinLockRelease(&qt->lock);
+#endif
+	return bytes;
+}
+
+static void
+quota_add(const SiftTierCache *c, int64 delta)
+{
+	TierQuotaTable *qt = quota_table();
+
+	if (qt == NULL || delta == 0)
+		return;
+#ifndef SIFT_S49_STANDALONE
+	SpinLockAcquire(&qt->lock);
+#endif
+	{
+		TierQuotaSlot *s = quota_slot_find(qt, c->dir_hash, true);
+
+		if (s != NULL)
+		{
+			s->inited = true;
+			if (delta > 0)
+				s->bytes += (uint64) delta;
+			else
+				s->bytes = s->bytes > (uint64) (-delta) ? s->bytes - (uint64) (-delta) : 0;
+		}
+	}
+#ifndef SIFT_S49_STANDALONE
+	SpinLockRelease(&qt->lock);
+#endif
+}
+
+static void
+quota_recalibrate(const SiftTierCache *c, uint64 bytes)
+{
+	TierQuotaTable *qt = quota_table();
+
+	if (qt == NULL)
+		return;
+#ifndef SIFT_S49_STANDALONE
+	SpinLockAcquire(&qt->lock);
+#endif
+	{
+		TierQuotaSlot *s = quota_slot_find(qt, c->dir_hash, true);
+
+		if (s != NULL)
+		{
+			s->inited = true;
+			s->bytes = bytes;
+		}
+	}
+#ifndef SIFT_S49_STANDALONE
+	SpinLockRelease(&qt->lock);
+#endif
+}
 
 static uint32
 hash_of(uint64 hi, uint64 lo, uint32 idx)
@@ -164,7 +325,8 @@ drop(SiftTierCache *c, Chunk *e)
 	lru_unlink(c, e);
 	close_chunk(c, e);
 	chunk_path(c, e, path, sizeof(path));
-	unlink(path);
+	if (unlink(path) == 0)
+		quota_add(c, -(int64) (e->bytes + sizeof(ChunkTrailer)));
 	c->st.resident_bytes -= e->bytes + sizeof(ChunkTrailer);
 	c->st.resident_chunks--;
 	pfree(e);
@@ -236,10 +398,31 @@ evict_down_to(SiftTierCache *c, uint64 bytes)
 	}
 }
 
+static void sync_directory(SiftTierCache *c, bool initial);
+
+static void
+evict_for_quota(SiftTierCache *c, uint64 extra_bytes, bool allow_sync)
+{
+	uint64		total = quota_total(c);
+	uint64		peer;
+	uint64		local_cap;
+
+	if (total + extra_bytes <= c->budget)
+		return;
+	peer = total > c->st.resident_bytes ? total - c->st.resident_bytes : 0;
+	local_cap = c->budget > peer + extra_bytes ? c->budget - peer - extra_bytes : 0;
+	evict_down_to(c, local_cap);
+	if (allow_sync && quota_total(c) + extra_bytes > c->budget)
+	{
+		sync_directory(c, true);
+		evict_down_to(c, c->budget > extra_bytes ? c->budget - extra_bytes : 0);
+	}
+}
+
 static void
 evict_to_budget(SiftTierCache *c)
 {
-	evict_down_to(c, c->budget);
+	evict_for_quota(c, 0, false);
 }
 
 /* A temporary file of the cache that no live backend writes: the process whose id it names is gone (a name that does not carry one is nobody's) */
@@ -356,6 +539,8 @@ adopt_shards(SiftTierCache *c, DIR *root, bool initial)
 	}
 	if (f != NULL)
 		pfree(f);
+	if (initial)
+		quota_recalibrate(c, c->st.resident_bytes);
 	evict_to_budget(c);
 }
 
@@ -394,10 +579,9 @@ static void
 fetched(SiftTierCache *c, uint64 bytes)
 {
 	c->unsynced_bytes += bytes;
+	evict_for_quota(c, 0, true);
 	if (c->unsynced_bytes >= Max((uint64) c->chunk_bytes, c->budget / 4))
 		sync_directory(c, false);
-	else
-		evict_to_budget(c);
 }
 
 static void
@@ -427,6 +611,7 @@ sift_tier_cache_open(const char *dir, uint64 budget_bytes, uint32 chunk_bytes, S
 	c = palloc0(sizeof(SiftTierCache));
 	c->cx = CurrentMemoryContext;
 	snprintf(c->dir, sizeof(c->dir), "%s", dir);
+	c->dir_hash = hash_dir_path(c->dir);
 	c->budget = budget_bytes;
 	c->chunk_bytes = chunk_bytes;
 	c->nbuckets = pg_nextpower2_32(Max(MIN_BUCKETS, (uint32) Min(budget_bytes / chunk_bytes * 2, MAX_FIRST_BUCKETS)));
@@ -582,8 +767,11 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 				tmp[700];
 	ChunkTrailer t = {sift_tier_crc32c_extend(0, payload, bytes), CHUNK_MAGIC};
 	static uint32 serial;
+	struct stat st_existing;
+	bool		existed;
 	bool		ok;
 
+	evict_for_quota(c, bytes + sizeof(ChunkTrailer), true);
 	snprintf(dir, sizeof(dir), "%s/%02x", c->dir, chunk_shard(&probe));
 	if (mkdir(dir, 0700) != 0 && errno != EEXIST)
 	{
@@ -591,6 +779,7 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 		return;
 	}
 	chunk_path(c, &probe, path, sizeof(path));
+	existed = stat(path, &st_existing) == 0;
 	snprintf(tmp, sizeof(tmp), "%s.tmp.%d.%u", path, (int) getpid(), serial++);
 	ok = write_chunk_file(tmp, path, payload, bytes, &t);
 	if (!ok && (errno == ENOSPC || errno == EDQUOT))
@@ -603,6 +792,8 @@ store_chunk(SiftTierCache *c, uint64 hi, uint64 lo, uint32 idx, const char *payl
 		c->store_errors++;
 		return;
 	}
+	if (!existed && find(c, hi, lo, idx) == NULL)
+		quota_add(c, (int64) (bytes + sizeof(ChunkTrailer)));
 	add(c, hi, lo, idx, bytes)->fresh = true;
 }
 
@@ -741,6 +932,8 @@ sift_tier_cache_prime(SiftTierCache *c, SiftTierBackend *be, const char *const *
 			pfree(gets[i].dst);
 		return SIFT_TIER_OK;
 	}
+	if (count > 0)
+		evict_for_quota(c, bytes + (uint64) count * sizeof(ChunkTrailer), true);
 	if (count > 0)
 		st = count == 1 ? be->ops->get(be, gets[0].key, 0, gets[0].len, gets[0].dst, err) : be->ops->get_batch(be, gets, count, err);
 	for (int i = 0; i < count; i++)

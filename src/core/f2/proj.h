@@ -70,6 +70,10 @@ StaticAssertDecl(sizeof(SiftManifestProjRef) == 128, "SiftManifestProjRef must b
 #define SIFT_PROJREF_FLAG_PARTIAL	(UINT32_C(1) << 0)	/* the spec has a WHERE: the projection holds the rows that satisfy it */
 #define SIFT_PROJREF_FLAG_DISTINCT	(UINT32_C(1) << 1)	/* an AGG spec that keeps a distinct-value column as its last group key (count(DISTINCT)) */
 #define SIFT_PROJREF_FLAG_FILTERED	(UINT32_C(1) << 2)	/* an AGG spec with a measure that has a FILTER */
+#define SIFT_PROJREF_FLAG_BLOOM_HI	(UINT32_C(1) << 3)	/* Format 2.0 wire-compatible: bits 4..31 hold a 28-bit second base_gen bloom word */
+#define SIFT_PROJREF_SPEC_FLAGS		(SIFT_PROJREF_FLAG_PARTIAL | SIFT_PROJREF_FLAG_DISTINCT | SIFT_PROJREF_FLAG_FILTERED)
+#define SIFT_PROJREF_BLOOM_HI_SHIFT	4
+#define SIFT_PROJREF_BLOOM_HI_BITS	28
 
 /* A projection part and the base part it reflects (see the header of this file); src_gen is the key of the chain */
 #define SIFT_PROJLINK_INVERTIBLE	(UINT32_C(1) << 0)	/* an AGG part that holds no minimum or maximum: a dead row of the base part may be subtracted from its cells */

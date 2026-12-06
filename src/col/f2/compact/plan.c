@@ -283,7 +283,7 @@ hosts(const SiftPartDesc *const *at, int n, const SiftPartDesc *stray, const Str
 
 /* The first taken of the parts as the next group of out, with the free strays of sx (NULL: none) they host */
 static void
-add_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, Strays *sx)
+add_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, bool keep_level, Strays *sx)
 {
 	SiftCompactGroup *g;
 	int			hosted = 0;
@@ -311,6 +311,13 @@ add_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *co
 			sx->free[s] = false;
 		}
 	g->join = join && hosted == 0;
+	g->keep_level = keep_level;
+}
+
+static void
+add_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int taken, bool join, Strays *sx)
+{
+	add_group_ex(out, ngroups, cap, at, taken, join, false, sx);
 }
 
 static bool
@@ -343,11 +350,11 @@ plan_overlap(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc 
 
 /* The first of the parts that fit the budget (at least one) as the next group of out; how many it took */
 static int
-append_group(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int n, uint64 budget, Strays *sx)
+append_group_ex(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *const *at, int n, uint64 budget, bool keep_level, Strays *sx)
 {
 	int			taken = fit_budget(at, n, budget, 1);
 
-	add_group(out, ngroups, cap, at, taken, false, sx);
+	add_group_ex(out, ngroups, cap, at, taken, false, keep_level, sx);
 	return taken;
 }
 
@@ -454,12 +461,13 @@ l2_overlaps_box(const SiftPartDesc *parts, const SiftPartDesc *cand, bool cold, 
 }
 
 /*
- * The last-level parts the keys of a level-1 group overlap join it, so that its output overlaps none of them. A group that may wait (none of its parts must be rewritten now) beside
- * overlapped parts over SIFT_COMPACT_L2_SHARE times its bytes waits whole: its parts are given back and *n is 0.
+ * The last-level parts the keys of a level-1 group overlap join it, so that its output overlaps none of them. A group beside overlapped parts over SIFT_COMPACT_L2_SHARE times its
+ * bytes (or exceeding budget with overlaps) never pulls in huge L2 writes: one that may wait waits whole (*n = 0), while one with parts that must be rewritten now stays at level 1
+ * (keep_level = true) without attaching L2 parts.
  */
 static void
 attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken,
-				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef, bool may_wait)
+				   const SiftPartDesc **at, int *n, uint64 budget, const EpochFilter *ef, bool may_wait, bool *keep_level)
 {
 	bool		keyed = true;
 	GroupBox	box = {.tmin = PG_INT64_MAX,.tmax = PG_INT64_MIN};
@@ -467,6 +475,7 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 				ov_bytes = 0;
 	int			nov = 0;
 
+	*keep_level = false;
 	if (*n == 0)
 		return;
 	memcpy(box.lo, at[0]->key_lo, SIFT_BOUND_BYTES);
@@ -492,13 +501,18 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 			ov_bytes += parts[i].nbytes;
 			nov++;
 		}
-	if (nov == 0 || grp_bytes + ov_bytes > budget)
+	if (nov == 0)
 		return;
-	if (may_wait && *n < SIFT_COMPACT_L1_MAX && ov_bytes > grp_bytes * SIFT_COMPACT_L2_SHARE)
+	if (grp_bytes + ov_bytes > budget || (*n < SIFT_COMPACT_L1_MAX && ov_bytes > grp_bytes * SIFT_COMPACT_L2_SHARE))
 	{
-		for (int i = 0; i < *n; i++)
-			taken[at[i] - parts] = false;
-		*n = 0;
+		if (may_wait)
+		{
+			for (int i = 0; i < *n; i++)
+				taken[at[i] - parts] = false;
+			*n = 0;
+		}
+		else
+			*keep_level = true;
 		return;
 	}
 	for (int i = 0; i < nparts; i++)
@@ -579,10 +593,14 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 				at[n++] = &parts[i];
 			}
 		qsort(at, n, sizeof(SiftPartDesc *), by_size);
-		if (!rewrites && level == 1 && maxlevel >= SIFT_MAX_PART_LEVEL)
-			attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget, ef, dead + aged + chained + straddle == 0);
-		if (n > 0)
-			(void) append_group(out, ngroups, cap, at, n, budget, sx);
+		{
+			bool		keep_level = false;
+
+			if (!rewrites && level == 1 && maxlevel >= SIFT_MAX_PART_LEVEL)
+				attach_l2_overlaps(parts, nparts, cold, taken, at, &n, budget, ef, dead + aged + chained + straddle == 0, &keep_level);
+			if (n > 0)
+				(void) append_group_ex(out, ngroups, cap, at, n, budget, keep_level, sx);
+		}
 	}
 	{
 		int			before_join = *ngroups;

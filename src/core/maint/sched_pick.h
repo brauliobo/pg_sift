@@ -1,6 +1,7 @@
 #ifndef SIFT_MAINT_SCHED_PICK_H
 #define SIFT_MAINT_SCHED_PICK_H
 
+#include "core/hash.h"
 #include "core/maint/sched.h"
 
 #include "datatype/timestamp.h"
@@ -19,6 +20,10 @@ typedef struct SiftMaintDeferDbs
 {
 	Oid			db[SIFT_MAINT_DEFER_DBS_MAX];
 	int			n;
+	bool		overflow;
+	bool		cold_exhausted;
+	uint32		overflow_probes;
+	uint64		overflow_bloom[8];
 	Oid			skip;			/* a database that gets no new worker, whatever its tier */
 } SiftMaintDeferDbs;
 
@@ -30,7 +35,39 @@ sift_maint_defer_has(const SiftMaintDeferDbs *d, Oid db)
 	for (int k = 0; k < d->n; k++)
 		if (d->db[k] == db)
 			return true;
+	if (d->cold_exhausted)
+		return true;
+	if (d->overflow)
+	{
+		uint32		h1 = sift_fmix32(db) & 511U;
+		uint32		h2 = sift_fmix32(db ^ UINT32_C(0x9E3779B9)) & 511U;
+
+		return ((d->overflow_bloom[h1 >> 6] >> (h1 & 63)) & 1) != 0 &&
+			   ((d->overflow_bloom[h2 >> 6] >> (h2 & 63)) & 1) != 0;
+	}
 	return false;
+}
+
+static inline void
+sift_maint_defer_add(SiftMaintDeferDbs *d, Oid db)
+{
+	uint32		h1,
+				h2;
+
+	if (sift_maint_defer_has(d, db))
+		return;
+	if (d->n < SIFT_MAINT_DEFER_DBS_MAX)
+	{
+		d->db[d->n++] = db;
+		return;
+	}
+	d->overflow = true;
+	h1 = sift_fmix32(db) & 511U;
+	h2 = sift_fmix32(db ^ UINT32_C(0x9E3779B9)) & 511U;
+	d->overflow_bloom[h1 >> 6] |= UINT64CONST(1) << (h1 & 63);
+	d->overflow_bloom[h2 >> 6] |= UINT64CONST(1) << (h2 & 63);
+	if (++d->overflow_probes >= SIFT_MAINT_DEFER_DBS_MAX)
+		d->cold_exhausted = true;
 }
 
 extern bool sift_maint_runnable(const SiftMaintSlot *s, Oid db, bool allow_cold, TimestampTz now);
@@ -106,7 +143,8 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 
 		if (fair_out != NULL)
 			*fair_out = fair;
-		if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || defer == NULL || defer->n >= SIFT_MAINT_DEFER_DBS_MAX)
+		if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || defer == NULL ||
+			now - m->slot[i].enqueued_at >= SIFT_MAINT_DEFER_STARVE_US)
 			return i;
 		{
 			Oid			cand_db = m->slot[i].db;
@@ -123,11 +161,12 @@ sift_maint_pick_paced(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool
 				if (fair_out != NULL)
 					*fair_out = fair;
 				i = sift_maint_pick(m, db, cold, now, fair ? PICK_FAIR : mode, defer);
-				if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || m->slot[i].db == cand_db)
+				if (i < 0 || m->slot[i].tier <= SIFT_TIER_P1 || m->slot[i].db == cand_db ||
+					now - m->slot[i].enqueued_at >= SIFT_MAINT_DEFER_STARVE_US)
 					return i;
 			}
-			else if (!sift_maint_defer_has(defer, cand_db))
-				defer->db[defer->n++] = cand_db;
+			else
+				sift_maint_defer_add(defer, cand_db);
 		}
 	}
 }

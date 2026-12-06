@@ -185,12 +185,28 @@ skip_stream_of(SiftPartStreamWriter *w, int col, SiftSkipKind kind, int param)
 	return s;
 }
 
-static void
-skip_put(SkipStreamCol *s, uint32 g, const void *payload, uint32 len)
+typedef struct SkipCapCheck
 {
+	uint64		exact_bytes;
+} SkipCapCheck;
+
+static void
+skip_put(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const void *payload, uint32 len, bool charge_auto)
+{
+	bool		new_stream = s->data.len == 0;
+	uint64		meta = new_stream ? MAXALIGN(((uint64) Max(w->gcap, 1) + 1) * sizeof(uint32) + Max(w->gcap, 1)) + sizeof(SiftSkipColDesc) : 0;
+
 	s->flags[g] = SIFT_SKIP_GRAN_PRESENT;
 	s->plen[g] = len;
 	sift_part_buf_append(&s->data, payload, len);
+	if (charge_auto)
+		w->skip_filter_bytes += len + meta;
+}
+
+static bool
+skip_auto_room(const SiftPartStreamWriter *w, uint64 stream_cap)
+{
+	return w->skip_filter_bytes < stream_cap && w->skip_filter_bytes + w->skip_explicit_bytes < SIFT_AUX_SKIP_AGG_CAP;
 }
 
 /* A scan of the distinct hashes of a column of one granule into skip_tab, which a later call with a greater cap resumes where it stopped */
@@ -238,14 +254,14 @@ skip_distinct_hashes(SiftPartStreamWriter *w, const SiftColIn *c, int n, int cap
 
 /* The exact set of the n distinct 8-byte values of a column in granule g, sorted */
 static void
-skip_put_exact(SkipStreamCol *s, uint32 g, const void *vals, uint32 n)
+skip_put_exact(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const void *vals, uint32 n)
 {
 	uint8		buf[8 + SIFT_SKIP_EXACT_MAX * 8] = {0};
 
 	Assert(n <= SIFT_SKIP_EXACT_MAX);
 	memcpy(buf, &n, 4);
 	memcpy(buf + 8, vals, (Size) n * 8);
-	skip_put(s, g, buf, 8 + n * 8);
+	skip_put(w, s, g, buf, 8 + n * 8, true);
 }
 
 static void
@@ -253,6 +269,7 @@ skip_put_unsaturated(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const 
 {
 	uint64		set = 0,
 				len = (uint64) nb * SIFT_SBBF_BLOCK_BYTES;
+	uint64		meta = s->data.len == 0 ? MAXALIGN(((uint64) Max(w->gcap, 1) + 1) * sizeof(uint32) + Max(w->gcap, 1)) + sizeof(SiftSkipColDesc) : 0;
 
 	for (uint64 i = 0; i < len; i += 8)
 	{
@@ -263,14 +280,12 @@ skip_put_unsaturated(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const 
 	}
 	if (set * 100 < len * 8 * SIFT_SKIP_SATURATED_PCT)
 	{
-		skip_put(s, g, blocks, (uint32) len);
+		skip_put(w, s, g, blocks, (uint32) len, !is_explicit);
 		if (is_explicit)
 		{
 			s->is_explicit = true;
-			w->skip_explicit_bytes += len;
+			w->skip_explicit_bytes += len + meta;
 		}
-		else
-			w->skip_filter_bytes += len;
 	}
 }
 
@@ -364,12 +379,15 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 				}
 			if ((uint64) max - (uint64) min < SIFT_SKIP_SPAN)
 			{
-				SiftSkipIntBitset64 bs = {.base = min};
+				if (skip_auto_room(w, stream_cap))
+				{
+					SiftSkipIntBitset64 bs = {.base = min};
 
-				for (int r = 0; r < cnt; r++)
-					if (col->isnull == NULL || !col->isnull[r])
-						bs.bits |= UINT64CONST(1) << (col->i[r] - min);
-				skip_put(skip_stream_of(w, c, SIFT_SKIP_INT_BITSET64, 0), g, &bs, sizeof(bs));
+					for (int r = 0; r < cnt; r++)
+						if (col->isnull == NULL || !col->isnull[r])
+							bs.bits |= UINT64CONST(1) << (col->i[r] - min);
+					skip_put(w, skip_stream_of(w, c, SIFT_SKIP_INT_BITSET64, 0), g, &bs, sizeof(bs), true);
+				}
 				exact_done = true;
 			}
 			else
@@ -391,8 +409,11 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 				}
 				if (few)
 				{
-					sift_sort_i64(vals, (uint32) nd);
-					skip_put_exact(skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, 0), g, vals, (uint32) nd);
+					if (skip_auto_room(w, stream_cap))
+					{
+						sift_sort_i64(vals, (uint32) nd);
+						skip_put_exact(w, skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, 0), g, vals, (uint32) nd);
+					}
 					exact_done = true;
 				}
 			}
@@ -403,20 +424,23 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 
 			if (dict != NULL && dict->n <= SIFT_SKIP_DICT_MAX)
 			{
-				uint32		nwords = (dict->n + 63) / 64;
-				uint64		bits[SIFT_SKIP_DICT_MAX / 64] = {0};
-
-				for (int r = 0; r < cnt; r++)
+				if (skip_auto_room(w, stream_cap))
 				{
-					uint32		code;
+					uint32		nwords = (dict->n + 63) / 64;
+					uint64		bits[SIFT_SKIP_DICT_MAX / 64] = {0};
 
-					if (col->isnull != NULL && col->isnull[r])
-						continue;
-					code = col->dcode != NULL ? col->dcode[r] : sift_shared_dict_code(w->shared, c, col->s[r], col->slen[r]);
-					SIFT_INVARIANT(code < dict->n, "sift: dictionary code out of range in stream skip");
-					bits[code >> 6] |= UINT64CONST(1) << (code & 63);
+					for (int r = 0; r < cnt; r++)
+					{
+						uint32		code;
+
+						if (col->isnull != NULL && col->isnull[r])
+							continue;
+						code = col->dcode != NULL ? col->dcode[r] : sift_shared_dict_code(w->shared, c, col->s[r], col->slen[r]);
+						SIFT_INVARIANT(code < dict->n, "sift: dictionary code out of range in stream skip");
+						bits[code >> 6] |= UINT64CONST(1) << (code & 63);
+					}
+					skip_put(w, skip_stream_of(w, c, SIFT_SKIP_DICT_BITSET, (int) nwords), g, bits, nwords * 8, true);
 				}
-				skip_put(skip_stream_of(w, c, SIFT_SKIP_DICT_BITSET, (int) nwords), g, bits, nwords * 8);
 				exact_done = true;
 			}
 			else
@@ -424,14 +448,17 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 				nd = skip_distinct_hashes(w, col, cnt, SIFT_SKIP_EXACT_MAX, &distinct);
 				if (nd <= SIFT_SKIP_EXACT_MAX)
 				{
-					uint64		h[SIFT_SKIP_EXACT_MAX];
-					uint32		m = 0;
+					if (skip_auto_room(w, stream_cap))
+					{
+						uint64		h[SIFT_SKIP_EXACT_MAX];
+						uint32		m = 0;
 
-					for (uint32 i = 0; i < SKIP_TAB_N && m < lengthof(h); i++)
-						if (w->skip_tab_gen[i] == w->skip_gen)
-							h[m++] = w->skip_tab[i];
-					sift_sort_u64(h, m);
-					skip_put_exact(skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, SIFT_SKIP_EXACT_HASHES), g, h, m);
+						for (uint32 i = 0; i < SKIP_TAB_N && m < lengthof(h); i++)
+							if (w->skip_tab_gen[i] == w->skip_gen)
+								h[m++] = w->skip_tab[i];
+						sift_sort_u64(h, m);
+						skip_put_exact(w, skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, SIFT_SKIP_EXACT_HASHES), g, h, m);
+					}
 					exact_done = true;
 				}
 			}
@@ -440,10 +467,10 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 			skip_add_trigram(w, c, g, col, cnt);
 		if (exact_done && !exp_bloom)
 			continue;
-		if ((exp_bloom && w->skip_explicit_bytes < SIFT_AUX_EXPLICIT_SKIP_CAP) ||
+		if ((exp_bloom && w->skip_explicit_bytes < SIFT_AUX_EXPLICIT_SKIP_CAP && w->skip_filter_bytes + w->skip_explicit_bytes < SIFT_AUX_SKIP_AGG_CAP) ||
 			(!exact_done && cnt >= SIFT_SKIP_FILTER_MIN_ROWS && (c != lead || col->kind == SIFT_CELL_STR) &&
 			 (c >= 64 || w->shared == NULL || (w->shared->skip_colmask & (UINT64CONST(1) << c))) &&
-			 w->skip_filter_bytes < stream_cap))
+			 skip_auto_room(w, stream_cap)))
 		{
 			uint32		bpk = exp_bloom ? SIFT_SBBF_BPK : SIFT_SBBF_BPK_LEAN;
 			uint32		nd = (uint32) skip_distinct_hashes(w, col, cnt, SKIP_TAB_N, &distinct);
@@ -487,7 +514,10 @@ sift_stream_skip_finish(SiftPartStreamWriter *w, const SiftAuxBudget *aux, SiftP
 	if (!w->want_skip || w->nskip_streams == 0 || (budget == 0 && !w->has_explicit_skip))
 		return false;
 	auto_cap = Min(budget, off_max);
-	exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), off_max);
+	exp_cap = Min(Max(budget, SIFT_AUX_EXPLICIT_SKIP_CAP), Min(off_max, SIFT_AUX_SKIP_AGG_CAP));
+	exp_cap = Max(exp_cap, auto_cap);
+	if (off_max < SIFT_AUX_SKIP_AGG_CAP)
+		exp_cap = Min(exp_cap, off_max);
 	list = palloc((Size) w->nskip_streams * sizeof(SkipStreamCol *));
 	for (int i = 0; i < w->nskip_streams; i++)
 		list[i] = &w->skip_streams[i];

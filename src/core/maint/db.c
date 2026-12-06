@@ -206,6 +206,8 @@ sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid re
 	int			pid = host->self_pid();
 	int			free_idx = -1;
 
+	if (!OidIsValid(db) || !OidIsValid(rel))
+		return false;
 	sift_maint_begin(m);
 	for (int i = 0; i < SIFT_MAINT_REL_HOLDS; i++)
 	{
@@ -221,13 +223,15 @@ sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid re
 		if (h->count == 0 && free_idx < 0)
 			free_idx = i;
 	}
-	if (free_idx >= 0)
+	if (free_idx >= 0 && m->rel_holds_active < SIFT_MAINT_REL_HOLDS)
 	{
 		m->rel_holds[free_idx] = (SiftMaintRelHold) {.db = db,.rel = rel,.pid = pid,.procno = procno,.count = 1};
 		m->rel_holds_active++;
+		sift_maint_end(m);
+		return true;
 	}
 	sift_maint_end(m);
-	return free_idx >= 0;
+	return false;
 }
 
 void

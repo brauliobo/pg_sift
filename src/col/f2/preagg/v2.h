@@ -415,6 +415,9 @@ typedef struct SiftPreaggBuild SiftPreaggBuild;
  */
 #define SIFT_PAG_BUDGET_PERCENT	4
 #define SIFT_PAG_BUDGET_SLACK	65536
+#define SIFT_PAG_EXPLICIT_PCT	50
+#define SIFT_PAG_EXPLICIT_SLACK	(UINT64_C(4) << 20)
+#define SIFT_PAG_AGG_CAP		(UINT64_C(64) << 20)
 
 typedef struct SiftPreaggBudget
 {
@@ -426,7 +429,17 @@ typedef struct SiftPreaggBudget
 static inline bool
 sift_preagg_v2_fits(const SiftPreaggBudget *b, bool elements, uint64 bytes)
 {
-	return b->used[elements] + bytes <= b->data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack;
+	return b->used[elements] + bytes <= b->data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack &&
+		b->used[0] + b->used[1] + bytes <= SIFT_PAG_AGG_CAP;
+}
+
+static inline bool
+sift_preagg_v2_exempt_fits(const SiftPreaggBudget *b, uint64 used_total, uint64 add_bytes)
+{
+	uint64		cap = Max(SIFT_PAG_EXPLICIT_SLACK, b->data / 100 * SIFT_PAG_EXPLICIT_PCT);
+
+	cap = Min(cap, SIFT_PAG_AGG_CAP);
+	return used_total + add_bytes <= cap;
 }
 
 /*

@@ -22,6 +22,7 @@
 #include "core/shm/lease_int.h"
 #include "core/shm/lease_retired.h"
 #include "core/shm/manifest_int.h"
+#include "core/shm/port.h"
 
 uint32
 sift_lease_slot_count(int max_backends)
@@ -323,7 +324,7 @@ sift_lease_invalidate_db(Oid db)
 static bool
 chunk_take(pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, uint64 *first, uint64 *got)
 {
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		uint64		e = pg_atomic_read_u64(end),
 					c,
@@ -340,6 +341,7 @@ chunk_take(pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, u
 			*got = k;
 			return true;
 		}
+		sift_spin_backoff(&spins);
 	}
 }
 
@@ -400,7 +402,7 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 	SiftMetaLeaseTable *t = lease_registry();
 	uint64		chunk = kind == SIFT_LEASE_GEN ? SIFT_LEASE_GEN_CHUNK : SIFT_LEASE_VBLOCK_CHUNK;
 
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		SiftMetaLeaseSlot *s;
 		uint64		seq,
@@ -423,10 +425,12 @@ sift_lease_take(SiftLeaseKind kind, const RelFileLocator *loc, uint64 n, uint64 
 				tick_sample(s);
 				return first;
 			}
+			sift_spin_backoff(&spins);
 			continue;
 		}
 		if (chunk_grow(s, seq, cur, end, n, min, chunk, grow, arg, &first, got) && *got > 0)
 			return first;
+		sift_spin_backoff(&spins);
 	}
 }
 
@@ -474,7 +478,7 @@ sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n)
 	if (t == NULL || (s = slot_find(t, loc, &seq)) == NULL)
 		return false;
 	w = pg_atomic_read_u64(&s->pool.word);
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		uint32		mask = POOL_MASK(w),
 					left = mask;
@@ -489,6 +493,7 @@ sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n)
 			tick_sample(s);
 			return true;
 		}
+		sift_spin_backoff(&spins);
 	}
 }
 
@@ -581,8 +586,9 @@ sift_lease_page_fill(const BlockNumber *blks, int n)
 			pg_atomic_write_u32(&s->pool.page[i], blks[kept++]);
 			fresh |= UINT32_C(1) << i;
 		}
-		while (fresh != 0 && !pg_atomic_compare_exchange_u64(&s->pool.word, &w, POOL_WORD(POOL_CLAIM(w), POOL_FILLS_NEXT(w), POOL_MASK(w) | fresh)))
-			;
+		for (uint32 spins = 0;
+			 fresh != 0 && !pg_atomic_compare_exchange_u64(&s->pool.word, &w, POOL_WORD(POOL_CLAIM(w), POOL_FILLS_NEXT(w), POOL_MASK(w) | fresh));)
+			sift_spin_backoff(&spins);
 		pg_atomic_write_u64(&s->tick, (uint64) GetCurrentTimestamp());
 	}
 	(void) pg_atomic_compare_exchange_u32(&s->pool.filling, &flag, 0);
@@ -889,7 +895,7 @@ tid_floor_scan_slot(Table *t, SiftMetaLeaseTable *lt, int i, const RelFileLocato
 {
 	SiftShmTidLease *l = &t->lease[i];
 
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		uint64		seq = pg_atomic_read_u64(&l->seq), lo;
 		uint32		owner;
@@ -904,13 +910,16 @@ tid_floor_scan_slot(Table *t, SiftMetaLeaseTable *lt, int i, const RelFileLocato
 		pg_read_barrier();
 		if (owner == SIFT_TID_LEASE_CLAIMING || pg_atomic_read_u64(&l->seq) != seq)
 		{
-			CHECK_FOR_INTERRUPTS();
+			sift_spin_backoff(&spins);
 			continue;
 		}
 		if (mine && lease_is_idle(owner))
 		{
 			if (!pg_atomic_compare_exchange_u32(&l->owner, &owner, SIFT_TID_LEASE_CLAIMING))
+			{
+				sift_spin_backoff(&spins);
 				continue;
+			}
 			tid_clear_overflow_locked(lt, i);
 			pg_write_barrier();
 			pg_atomic_write_u32(&l->owner, 0);

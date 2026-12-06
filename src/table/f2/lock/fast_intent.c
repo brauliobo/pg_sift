@@ -24,6 +24,7 @@
 #include "storage/procarray.h"
 
 #include "core/locator.h"
+#include "core/shm/port.h"
 #include "table/f2/lock/esc.h"
 
 #define FAST_PER_PROC	128
@@ -262,16 +263,20 @@ static SiftFastSeen
 slot_read(SiftFastIntent *i)
 {
 	SiftFastSeen seen;
-	uint32		seq;
+	uint32		seq,
+				spins = 0;
 
 	do
 	{
 		while ((seq = pg_atomic_read_membarrier_u32(&i->seq)) % 2 != 0)
-			pg_spin_delay();
+			sift_spin_backoff(&spins);
 		seen = (SiftFastSeen) {sift_locator_load_relaxed(&i->locator), __atomic_load_n(&i->xid, __ATOMIC_RELAXED),
 		__atomic_load_n(&i->part_id, __ATOMIC_RELAXED), pg_atomic_read_u32(&i->mode)};
 		pg_read_barrier();
-	} while (pg_atomic_read_u32(&i->seq) != seq);
+		if (pg_atomic_read_u32(&i->seq) == seq)
+			break;
+		sift_spin_backoff(&spins);
+	} while (true);
 	return seen;
 }
 

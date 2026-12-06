@@ -19,6 +19,7 @@
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/manifest/int.h"
+#include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/shm/lease.h"
@@ -943,8 +944,10 @@ sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit)
 	uint64		locked;
 	uint64 volatile version = 0;
 
-	for (;;)
+	for (uint32 tries = 0;; tries++)
 	{
+		uint32		backoff_us;
+
 		sift_manifest_find_key(rel, first_key, &ent);
 		locked = ent.part_id;
 		sift_manifest_lock_pair(rel, locked, locked, true);
@@ -952,6 +955,9 @@ sift_manifest_commit_directory(Relation rel, SiftManifestEdit *edit)
 		if (ent.part_id == locked)
 			break;
 		sift_manifest_lock_pair(rel, locked, locked, false);
+		CHECK_FOR_INTERRUPTS();
+		backoff_us = Min(100U << Min(tries, 7U), 10000U);
+		pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));
 		CHECK_FOR_INTERRUPTS();
 	}
 	edit->part_id = ent.part_id;

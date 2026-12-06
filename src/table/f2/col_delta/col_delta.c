@@ -829,6 +829,19 @@ drop_sub_tail(SiftColDeltaStage *st, SubTransactionId sub)
 		if (st->items[k].rec != NULL)
 			sift_col_delta_stage_release(st, k);
 	st->n = i;
+	if (st->tids != NULL)
+	{
+		st->tids_n = 0;
+		memset(st->tids, 0, sizeof(uint64) * st->tids_cap);
+		for (int k = 0; k < st->n; k++)
+			if (st->items[k].rec != NULL)
+			{
+				SiftColDeltaEntryHdr h;
+
+				memcpy(&h, st->items[k].rec, sizeof(h));
+				tids_add(st, sift_col_delta_hdr_tid(&h));
+			}
+	}
 }
 
 void

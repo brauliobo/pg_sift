@@ -13,6 +13,7 @@
 #include "core/dispatch.h"
 #include "core/shm/dsmreg.h"
 #include "core/shm/budget.h"
+#include "core/shm/port.h"
 
 #define LEDGER_NAME		"sift_shm_ledger"
 
@@ -127,8 +128,8 @@ note_peak(pg_atomic_uint64 *peak, uint64 used)
 {
 	uint64		seen = pg_atomic_read_u64(peak);
 
-	while (used > seen && !pg_atomic_compare_exchange_u64(peak, &seen, used))
-		;
+	for (uint32 spins = 0; used > seen && !pg_atomic_compare_exchange_u64(peak, &seen, used);)
+		sift_spin_backoff(&spins);
 }
 
 static void
@@ -136,8 +137,8 @@ atomic_sub_sat(pg_atomic_uint64 *v, Size bytes)
 {
 	uint64		cur = pg_atomic_read_u64(v);
 
-	while (!pg_atomic_compare_exchange_u64(v, &cur, cur > bytes ? cur - bytes : 0))
-		;
+	for (uint32 spins = 0; !pg_atomic_compare_exchange_u64(v, &cur, cur > bytes ? cur - bytes : 0);)
+		sift_spin_backoff(&spins);
 }
 
 static void
@@ -206,12 +207,13 @@ ledger_take(SiftShmLedger *l, SiftShmPoolId pool, Size bytes)
 	uint64		fixed = pg_atomic_read_u64(&l->fixed_total);
 	uint64		used = pg_atomic_read_u64(&l->total);
 
-	for (;;)
+	for (uint32 spins = 0;;)
 	{
 		if (bytes > limit || fixed > limit - bytes || used > limit - fixed - bytes)
 			return false;
 		if (pg_atomic_compare_exchange_u64(&l->total, &used, used + bytes))
 			break;
+		sift_spin_backoff(&spins);
 		fixed = pg_atomic_read_u64(&l->fixed_total);
 	}
 	note_peak(&s->peak_bytes, pg_atomic_add_fetch_u64(&s->bytes_used, bytes) + pg_atomic_read_u64(&s->fixed_bytes));

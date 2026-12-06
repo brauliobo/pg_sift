@@ -26,7 +26,10 @@ static TimestampTz clock_now = 1000000;
 static int	spawns;
 static int	starved_by_tier[SIFT_TIERS];
 static Oid	deferred_db = InvalidOid;
+static Oid	deferred_lo = InvalidOid;
+static Oid	deferred_hi = InvalidOid;
 static Oid	last_defer_db = InvalidOid;
+static int	defer_calls = 0;
 static SiftMaintShmem *m;
 
 void sift_horizon_ring_init(SiftStandbyHorizon *r) { memset(r, 0, sizeof(*r)); }
@@ -38,7 +41,15 @@ static int host_pid(void) { return 4242; }
 static bool host_alive(int pid) { return true; }
 static bool host_spawn(Oid db, SiftMaintTicket t) { spawns++; return true; }
 static void host_wake(int procno) {}
-static bool host_defer_cold(Oid db) { last_defer_db = db; return OidIsValid(deferred_db) && db == deferred_db; }
+static bool
+host_defer_cold(Oid db)
+{
+	last_defer_db = db;
+	defer_calls++;
+	if (OidIsValid(deferred_db) && db == deferred_db)
+		return true;
+	return OidIsValid(deferred_lo) && db >= deferred_lo && db <= deferred_hi;
+}
 static void host_starved(SiftPacerTier tier, TimestampTz now) { starved_by_tier[tier]++; }
 static bool host_yield(SiftPacerTier tier, TimestampTz now) { return false; }
 static int host_bgw(void) { return 0; }
@@ -56,7 +67,10 @@ fresh(uint32 max_workers)
 	SIFT_CHECK(posix_memalign((void **) &m, PG_CACHE_LINE_SIZE, sizeof(SiftMaintShmem)) == 0);
 	sift_maint_shmem_init(m, 1, max_workers, 1000);
 	spawns = 0;
+	defer_calls = 0;
 	deferred_db = InvalidOid;
+	deferred_lo = InvalidOid;
+	deferred_hi = InvalidOid;
 	last_defer_db = InvalidOid;
 	memset(starved_by_tier, 0, sizeof(starved_by_tier));
 }
@@ -220,6 +234,77 @@ test_unserved_db_p0_preemption(void)
 				starved_by_tier[SIFT_TIER_P0]);
 }
 
+/* DB #65+ bypass guard (SIFT_MAINT_DEFER_DBS_MAX), starvation override, and bounded probing. */
+static void
+test_defer_dbs_cap_and_starvation(void)
+{
+	SiftMaintKick k;
+
+	/* Exact boundary check: at_limit (64 deferred DBs) + DB #65 (over_limit) + quiet DB 5000. */
+	fresh(2);
+	deferred_lo = 100;
+	deferred_hi = 100 + SIFT_MAINT_DEFER_DBS_MAX;	/* 65 deferred DBs: 100..164 */
+	for (Oid db = deferred_lo; db <= deferred_hi; db++)
+		SIFT_CHECK(enq(db, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(enq(5000, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+
+	/* Quiet DB 5000 must be picked unless bloom collides; DB #65 (164) must never bypass defer_cold. */
+	k = sift_maint_kick(m, &host);
+	SIFT_CHECKF(k == SIFT_KICK_SPAWNED && spawns == 1 && last_defer_db == 5000,
+				"quiet DB 5000 must run past 65 deferred DBs without #65 bypassing (k=%d, spawns=%d, last=%u)",
+				(int) k, spawns, last_defer_db);
+
+	/* Bounded probe scaling: 2*SIFT_MAINT_DEFER_DBS_MAX deferred DBs hits cold_exhausted in bounded calls. */
+	fresh(2);
+	deferred_lo = 100;
+	deferred_hi = 100 + 2 * SIFT_MAINT_DEFER_DBS_MAX + 5;
+	for (Oid db = deferred_lo; db <= deferred_hi; db++)
+		SIFT_CHECK(enq(db, 1, SIFT_MK_TAIL_SHRINK) == SIFT_ENQ_QUEUED);
+	k = sift_maint_kick(m, &host);
+	SIFT_CHECK(k == SIFT_KICK_DEFERRED && spawns == 0);
+	SIFT_CHECKF(defer_calls <= 2 * SIFT_MAINT_DEFER_DBS_MAX + 16,
+				"defer_cold probes must stay bounded (calls=%d)", defer_calls);
+
+	/* Starvation override: deferred cold work runs once age >= SIFT_MAINT_DEFER_STARVE_US. */
+	clock_now += SIFT_MAINT_DEFER_STARVE_US - 10;
+	k = sift_maint_kick(m, &host);
+	SIFT_CHECKF(k == SIFT_KICK_DEFERRED && spawns == 0, "below starvation age must remain deferred");
+	clock_now += 20;
+	k = sift_maint_kick(m, &host);
+	SIFT_CHECKF(k == SIFT_KICK_SPAWNED && spawns == 1,
+				"aged cold job past SIFT_MAINT_DEFER_STARVE_US must override deferral (k=%d, spawns=%d)",
+				(int) k, spawns);
+}
+
+/* SIFT_MAINT_REL_HOLDS (64) cap enforcement: at_limit vs over_limit, refcounting, and slot reuse. */
+static void
+test_rel_hold_bounds(void)
+{
+	fresh(2);
+	SIFT_CHECK(!sift_maint_rel_hold(m, &host, InvalidOid, 1, 0));
+	SIFT_CHECK(!sift_maint_rel_hold(m, &host, 5, InvalidOid, 0));
+	for (Oid r = 1; r <= SIFT_MAINT_REL_HOLDS; r++)
+		SIFT_CHECKF(sift_maint_rel_hold(m, &host, 5, r, (int) r),
+					"hold %u within SIFT_MAINT_REL_HOLDS must succeed", r);
+	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS);
+
+	/* 65th distinct relation over_limit fails cleanly without overflow. */
+	SIFT_CHECK(!sift_maint_rel_hold(m, &host, 5, SIFT_MAINT_REL_HOLDS + 1, 99));
+	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS);
+
+	/* Existing (db, rel, pid) re-hold succeeds at capacity and preserves count. */
+	SIFT_CHECK(sift_maint_rel_hold(m, &host, 5, 1, 1));
+	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS);
+	sift_maint_rel_release(m, &host, 5, 1);
+	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS);
+	sift_maint_rel_release(m, &host, 5, 1);
+	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS - 1);
+
+	/* Released slot becomes available for rel #65. */
+	SIFT_CHECK(sift_maint_rel_hold(m, &host, 5, SIFT_MAINT_REL_HOLDS + 1, 99));
+	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS);
+}
+
 int
 main(void)
 {
@@ -228,6 +313,8 @@ main(void)
 	test_per_db_defer_cold_isolation();
 	test_dynamic_deferred_starts_worker();
 	test_unserved_db_p0_preemption();
+	test_defer_dbs_cap_and_starvation();
+	test_rel_hold_bounds();
 	free(m);
 	return sift_check_summary();
 }

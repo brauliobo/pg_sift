@@ -466,6 +466,7 @@ stage_record(SiftTxnStage *st, CdCacheEntry *ent, const SiftPartitionEntry *e, c
 	sift_col_delta_stage_add(st->host_stage, e->part_id, e->key_lo, GetCurrentSubTransactionId(), rec);
 	ent->staged_bytes += h.rec_bytes;
 	st->host_pending++;
+	sift_stage_host_staged(st, ((const SiftColDeltaStage *) st->host_stage)->bytes);
 }
 
 static void

@@ -263,11 +263,15 @@ bool
 sift_preagg_v2_cells_fit(int ncubes, uint32 ng, const SiftPartBuf *cells, const SiftPartBuf *dist, uint64 ncells)
 {
 	const uint64 off_max = (uint64) sift_limit(preagg_off_max, SIFT_PREAGG_MAX_OFF);
+	const uint64 dir_bytes = MAXALIGN(((uint64) ng + 1) * sizeof(uint32));
 	uint64		dir_off = sizeof(SiftPreaggSecHdr) + (uint64) ncubes * sizeof(SiftPreaggCubeDesc);
+	uint64		total;
 
 	for (int j = 0; j < ncubes - 1; j++)
-		dir_off += MAXALIGN(((uint64) ng + 1) * sizeof(uint32)) + cells[j].len;
-	return ncells <= PG_UINT32_MAX && dist->len <= off_max && dir_off <= off_max;
+		dir_off += dir_bytes + cells[j].len;
+	total = dir_off + (ncubes > 0 ? dir_bytes + cells[ncubes - 1].len : 0) + dist->len;
+	return ncells <= PG_UINT32_MAX && dist->len <= off_max && dir_off <= off_max &&
+		total <= PG_UINT32_MAX && total <= SIFT_PAG_AGG_CAP;
 }
 
 void *
@@ -343,7 +347,10 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 				if (pf[g] == pf[g + 1])
 					continue;
 				bytes = copy_cells(rel, src[i], sec, slen, &cd[k], pf, g, &cells[k], &dist);
-				if (!sift_preagg_v2_cells_fit(h0.ncubes, ng, cells, &dist, at / csize + (pf[g + 1] - pf[g])) || (i > 0 && !sift_preagg_cube_declared(decl, &cd[k]) && !sift_preagg_v2_fits(&budget, elements, bytes)))
+				if (!sift_preagg_v2_cells_fit(h0.ncubes, ng, cells, &dist, at / csize + (pf[g + 1] - pf[g])) ||
+					(i > 0 && !(sift_preagg_cube_declared(decl, &cd[k])
+								? sift_preagg_v2_exempt_fits(&budget, budget.used[0] + budget.used[1], bytes)
+								: sift_preagg_v2_fits(&budget, elements, bytes))))
 				{
 					cells[k].len = at;
 					dist.len = dat;

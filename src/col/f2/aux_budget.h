@@ -22,6 +22,7 @@
 #define SIFT_AUX_BLOOM_MIN_NDV		65		/* fewer distinct values are exact in the dictionary, the zones or a set */
 #define SIFT_AUX_TRIGRAM_MIN_AVG	12
 #define SIFT_AUX_EXPLICIT_SKIP_CAP	(UINT64_C(64) << 20)	/* safety cap for user-declared skip_index, exempt from auto 0.5-1% cap */
+#define SIFT_AUX_SKIP_AGG_CAP		(UINT64_C(64) << 20)	/* aggregate ceiling on total skip_index section/build footprint */
 
 typedef struct SiftAuxBudget
 {

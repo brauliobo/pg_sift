@@ -837,6 +837,12 @@ void
 sift_col_delta_chain_out_end(SiftColDeltaChainOut *o)
 {
 	sift_col_delta_carry_end(o->carry);
+	if (o->d.alloc_blks != NULL)
+	{
+		pfree(o->d.alloc_blks);
+		o->d.alloc_blks = NULL;
+	}
+	o->d.nalloc = o->d.alloc_cap = 0;
 	pfree(o);
 }
 
@@ -844,10 +850,20 @@ void
 sift_col_delta_write_carry(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaCompactPlan *plan, const SiftColDeltaPageSource *src, FullTransactionId next,
 						   const SiftColDeltaRemap *remap, SiftColDeltaAnchor *anchor)
 {
-	SiftColDeltaChainOut *o = sift_col_delta_chain_out_begin(rel, entry, anchor);
+	SiftColDeltaChainOut * volatile o = sift_col_delta_chain_out_begin(rel, entry, anchor);
 
-	sift_col_delta_chain_out_feed(o, plan, src, next, remap);
-	sift_col_delta_chain_out_end(o);
+	PG_TRY();
+	{
+		sift_col_delta_chain_out_feed(o, plan, src, next, remap);
+		sift_col_delta_chain_out_end(o);
+	}
+	PG_CATCH();
+	{
+		sift_col_delta_disk_abort(&o->d);
+		sift_fsm_note_orphans(&rel->rd_locator);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 }
 
 /* ---- vacuum ---- */

@@ -404,14 +404,18 @@ static SiftManifestRead
 read_directory_of(Relation rel, SiftShmIndexMeta *meta, bool *shared, SiftManifestScopeRef **scopes, int *nscopes)
 {
 	SiftManifestRead mr = read_directory(rel, meta, shared, scopes, nscopes);
+	uint32		backoff_us = 100;
 
-	while (mr.version != meta->manifest_version)
+	for (uint32 retry = 0; mr.version != meta->manifest_version; retry++)
 	{
 		SiftColMetaPageData page;
+		uint32		jitter = (uint32) sift_fmix64((uint64) MyProcPid ^ retry);
 
 		CHECK_FOR_INTERRUPTS();
+		pg_usleep((long) (backoff_us / 2 + jitter % (backoff_us / 2 + 1)));
+		backoff_us = Min(backoff_us * 2, 10000U);
+		CHECK_FOR_INTERRUPTS();
 		page = sift_col_meta_read(rel);
-
 		*meta = sift_col_meta_shm(rel, &page);
 		mr = read_directory(rel, meta, shared, scopes, nscopes);
 	}

@@ -25,6 +25,7 @@
 #include "core/cachebudget.h"
 #include "core/shm/manifest_int.h"
 #include "core/shm/budget.h"
+#include "core/shm/port.h"
 
 #define REGISTRY_NAME	"sift_shm_manifest"
 #define TRANCHE_NAME	"sift_shm_manifest"
@@ -513,12 +514,12 @@ slot_lookup(Table *t, const RelFileLocator *loc, SiftShmIndexMeta *meta)
 		SiftShmIndexMeta tmp;
 		uint64		seq;
 
-		for (;;)
+		for (uint32 spins = 0;;)
 		{
 			seq = pg_atomic_read_u64(&s->seq);
 			if (seq & 1)
 			{
-				pg_spin_delay();
+				sift_spin_backoff(&spins);
 				continue;
 			}
 			pg_read_barrier();
@@ -526,6 +527,7 @@ slot_lookup(Table *t, const RelFileLocator *loc, SiftShmIndexMeta *meta)
 			pg_read_barrier();
 			if (pg_atomic_read_u64(&s->seq) == seq)
 				break;
+			sift_spin_backoff(&spins);
 		}
 		if (tmp.state_flags == SIFT_SHM_SLOT_EMPTY)
 			return NULL;
@@ -594,6 +596,7 @@ pin_in_epoch(Table *t, SiftShmIndexSlot *s, dsa_area *a)
 	pg_atomic_uint64 *mine = &t->epoch[MyProcNumber].epoch;
 	SiftShmManifestSnap *snap;
 	bool		retired;
+	uint32		spins = 0;
 
 	epoch_register(t);
 	do
@@ -620,7 +623,12 @@ pin_in_epoch(Table *t, SiftShmIndexSlot *s, dsa_area *a)
 		}
 		PG_END_TRY();
 		if (retired)
+		{
 			snap_decref(a, snap->self_dp);
+			if (spins >= 64)
+				return pin_locked(s, a);
+			sift_spin_backoff(&spins);
+		}
 	} while (retired);
 	return snap;
 }

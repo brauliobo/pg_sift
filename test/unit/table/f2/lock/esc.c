@@ -53,10 +53,51 @@ GetCurrentTransactionId(void)
 	return 100;
 }
 
+static TransactionId cur_top_xid = 100;
+
 TransactionId
 GetTopTransactionIdIfAny(void)
 {
-	return 100;
+	return cur_top_xid;
+}
+
+static SiftRowLockShmLayout mock_shm;
+static SiftPartEscEntry mock_entries[SIFT_ESC_STRIPES][4];
+static bool mock_reap_frees = false;
+
+void
+LWLockInitialize(LWLock *lock, int tranche_id)
+{
+}
+
+bool
+LWLockAcquire(LWLock *lock, LWLockMode mode)
+{
+	return true;
+}
+
+void
+LWLockRelease(LWLock *lock)
+{
+}
+
+uint32
+sift_esc_dir_cap(const SiftRowLockShmLayout *s)
+{
+	return 4;
+}
+
+SiftPartEscEntry *
+sift_esc_entries(SiftRowLockShmLayout *s, uint32 si)
+{
+	return mock_entries[si];
+}
+
+void
+sift_esc_dir_reap(SiftRowLockShmLayout *s, uint32 si)
+{
+	if (mock_reap_frees && s->esc[si].n > 0)
+		s->esc[si].n--;
 }
 
 static void
@@ -97,6 +138,62 @@ fail_once(void (*fn) (void *), int last, int fail_at, const char *what)
 	SIFT_CHECK(pgshim_try(fn, &rels[last]));
 }
 
+static void
+test_dir_publish_overflow(void)
+{
+	RelFileLocator loc = {.spcOid = 1663, .dbOid = 5, .relNumber = 9999};
+	SiftLocalLock t;
+	uint32		si = sift_esc_stripe_of(&loc, SIFT_ESC_PART_ALL);
+
+	memset(&mock_shm, 0, sizeof(mock_shm));
+	memset(mock_entries, 0, sizeof(mock_entries));
+	LWLockInitialize(&mock_shm.esc[si].lock, 0);
+	pg_atomic_init_u64(&mock_shm.dir_overflows, 0);
+	shm = &mock_shm;
+
+	/* Fill stripe to exact cap=4 (at_limit): all 4 publish, 0 overflows. */
+	for (TransactionId x = 201; x <= 204; x++)
+	{
+		cur_top_xid = x;
+		memset(&t, 0, sizeof(t));
+		t.loc = loc;
+		t.part_id = SIFT_ESC_PART_ALL;
+		t.esc_mode = LockTupleKeyShare;
+		t.coarse_counted = true;
+		SIFT_CHECK(publish(&t));
+		SIFT_CHECK(t.published);
+	}
+	SIFT_CHECK(mock_shm.esc[si].n == 4);
+	SIFT_CHECK(pg_atomic_read_u64(&mock_shm.dir_overflows) == 0);
+
+	/* 5th entry (over_limit) when reap frees nothing: returns false, increments dir_overflows, keeps coarse_counted. */
+	cur_top_xid = 205;
+	mock_reap_frees = false;
+	memset(&t, 0, sizeof(t));
+	t.loc = loc;
+	t.part_id = SIFT_ESC_PART_ALL;
+	t.esc_mode = LockTupleKeyShare;
+	t.coarse_counted = true;
+	SIFT_CHECK(!publish(&t));
+	SIFT_CHECK(!t.published && t.coarse_counted);
+	SIFT_CHECK(pg_atomic_read_u64(&mock_shm.dir_overflows) == 1);
+
+	/* Reap TOCTOU recovery: reap frees one slot and re-acquire succeeds without counting overflow. */
+	mock_reap_frees = true;
+	cur_top_xid = 206;
+	memset(&t, 0, sizeof(t));
+	t.loc = loc;
+	t.part_id = SIFT_ESC_PART_ALL;
+	t.esc_mode = LockTupleKeyShare;
+	t.coarse_counted = true;
+	SIFT_CHECK(publish(&t));
+	SIFT_CHECK(t.published);
+	SIFT_CHECK(pg_atomic_read_u64(&mock_shm.dir_overflows) == 1);
+
+	cur_top_xid = 100;
+	shm = NULL;
+}
+
 int
 main(void)
 {
@@ -111,5 +208,6 @@ main(void)
 		SIFT_CHECKF(sub_find(SUB, &rels[i].rd_locator, SIFT_ESC_PART_ALL) != NULL, "the record of relation %d is found", i);
 	SIFT_CHECKF(pgshim_try(abort_sub, NULL) && nsub == 0, "the rollback of the subtransaction undoes its records: %d left", nsub);
 	SIFT_CHECKF(pgshim_try(end_xact, NULL) && nlocks == 0, "the end of the transaction lets every lock go");
+	test_dir_publish_overflow();
 	return sift_check_summary();
 }

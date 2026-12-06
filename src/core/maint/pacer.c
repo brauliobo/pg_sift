@@ -34,6 +34,7 @@
 #define LAT_FLOOR_US		1000						/* the slow average is never taken below 1 ms: a faster scan is not a spike */
 #define DEFER_MIN_MS		5000						/* the backoff of a deferred step, by how far into the heavy regime the load is */
 #define DEFER_SPAN_MS		25000
+#define DEFER_CAP_US		(120 * USECS_PER_SEC)		/* maximum uninterrupted deferral before allowing one cold pass */
 #define DEFER_LOG_AFTER_US	(60 * USECS_PER_SEC)		/* the deferral is said at LOG after this long without a quiet moment, once per DEFER_LOG_EVERY_US */
 #define DEFER_LOG_EVERY_US	(10 * USECS_PER_MINUTE)
 #define FOREGROUND_EVERY	64
@@ -524,8 +525,16 @@ sift_pacer_defer_db(Oid db, SiftPacerTier tier, Oid rel)
 	(void) slot_ptrs(t, db, true, &fg, &w);
 	if (now >= (TimestampTz) pg_atomic_read_u64(&w->defer_until))
 	{
+		uint64		since = pg_atomic_read_u64(&w->deferred_since);
+
 		if (d.mode != SIFT_PACE_THROTTLED)
 			return false;
+		if (since != 0 && now - (TimestampTz) since >= DEFER_CAP_US)
+		{
+			pg_atomic_write_u64(&w->deferred_since, now);
+			pg_atomic_write_u64(&w->defer_until, 0);
+			return false;
+		}
 		pg_atomic_write_u64(&w->defer_until, now + (int64) (DEFER_MIN_MS + (int64) DEFER_SPAN_MS * d.share_pm / 1000) * 1000);
 	}
 	pg_atomic_write_u32(&w->pacer_mode, SIFT_PACE_DEFERRED);

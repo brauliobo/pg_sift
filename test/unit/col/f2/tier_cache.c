@@ -494,6 +494,96 @@ test_chunk_files_are_written_whole(void)
 	SIFT_CHECK(unlink(path) == 0 && rmdir(dir) == 0);
 }
 
+static uint64
+dir_chunk_bytes(const char *dir)
+{
+	uint64		total = 0;
+
+	for (int s = 0; s < 256; s++)
+	{
+		char		sub[600];
+		DIR		   *d;
+		struct dirent *de;
+
+		snprintf(sub, sizeof(sub), "%s/%02x", dir, s);
+		if ((d = opendir(sub)) == NULL)
+			continue;
+		while ((de = readdir(d)) != NULL)
+		{
+			char		path[700];
+			struct stat st;
+
+			if (strstr(de->d_name, ".chk") != NULL &&
+				snprintf(path, sizeof(path), "%s/%s", sub, de->d_name) < (int) sizeof(path) &&
+				stat(path, &st) == 0)
+				total += (uint64) st.st_size;
+		}
+		closedir(d);
+	}
+	return total;
+}
+
+static void
+test_multi_backend_shared_quota(void)
+{
+	char		dir[] = "/tmp/sift-unit-tier-quota-XXXXXX";
+	const int	budget_chunks = 8;
+	const uint64 disk_per_chunk = CHUNK + sizeof(ChunkTrailer);
+	const uint64 budget_bytes = (uint64) budget_chunks * disk_per_chunk;
+	SiftTierCache *be[4];
+	SiftTierBackend s3 = {.ops = &fake_ops};
+	SiftTierErr err = {0};
+	uint8		out = 0;
+	uint64		k1_bytes,
+				k4_bytes;
+
+	SIFT_CHECK(mkdtemp(dir) != NULL);
+
+	/* K=1 backend at_limit (8 chunks == budget) vs over_limit (10 chunks evicted down to <= budget) */
+	be[0] = sift_tier_cache_open(dir, budget_bytes, CHUNK, &err);
+	SIFT_CHECK(be[0] != NULL);
+	for (int i = 0; i < budget_chunks; i++)
+	{
+		SiftTierPartRef ref = {.byte_len = CHUNK, .obj_hash = {10, (uint64) i + 1}};
+		SIFT_CHECK(sift_tier_cache_read(be[0], &s3, "k", &ref, 0, 1, &out, &err) == SIFT_TIER_OK);
+	}
+	SIFT_CHECKF(dir_chunk_bytes(dir) == budget_bytes,
+				"at_limit under quota must keep all 8 chunks (got %llu)", (unsigned long long) dir_chunk_bytes(dir));
+	for (int i = budget_chunks; i < budget_chunks + 2; i++)
+	{
+		SiftTierPartRef ref = {.byte_len = CHUNK, .obj_hash = {10, (uint64) i + 1}};
+		SIFT_CHECK(sift_tier_cache_read(be[0], &s3, "k", &ref, 0, 1, &out, &err) == SIFT_TIER_OK);
+	}
+	k1_bytes = dir_chunk_bytes(dir);
+	SIFT_CHECKF(k1_bytes <= budget_bytes,
+				"K=1 over_limit must stay within budget (got %llu)", (unsigned long long) k1_bytes);
+	sift_tier_cache_close(be[0]);
+
+	/* K=4 independent backends sharing the same cache dir must bound aggregate disk <= 1x budget (not 4x budget) */
+	quota_recalibrate(&(SiftTierCache) {.dir_hash = hash_dir_path(dir)}, 0);
+	for (int k = 0; k < 4; k++)
+		SIFT_CHECK((be[k] = sift_tier_cache_open(dir, budget_bytes, CHUNK, &err)) != NULL);
+	for (int round = 0; round < 4; round++)
+		for (int k = 0; k < 4; k++)
+		{
+			SiftTierPartRef ref = {.byte_len = CHUNK, .obj_hash = {20 + (uint64) k, (uint64) round + 1}};
+			SIFT_CHECK(sift_tier_cache_read(be[k], &s3, "k", &ref, 0, 1, &out, &err) == SIFT_TIER_OK);
+		}
+	k4_bytes = dir_chunk_bytes(dir);
+	SIFT_CHECKF(k4_bytes <= budget_bytes,
+				"K=4 shared tier quota must stay within 1x budget (got %llu vs k1=%llu, limit=%llu)",
+				(unsigned long long) k4_bytes, (unsigned long long) k1_bytes,
+				(unsigned long long) budget_bytes);
+	for (int k = 0; k < 4; k++)
+		sift_tier_cache_close(be[k]);
+	{
+		char		cmd[128];
+
+		snprintf(cmd, sizeof(cmd), "rm -rf %s", dir);
+		SIFT_CHECK(system(cmd) == 0);
+	}
+}
+
 int
 main(void)
 {
@@ -506,5 +596,6 @@ main(void)
 	test_adjacent_fill_and_slice_hits();
 	test_multi_part_prime();
 	test_fd_hygiene_on_error_and_context_reset();
+	test_multi_backend_shared_quota();
 	return sift_check_summary();
 }

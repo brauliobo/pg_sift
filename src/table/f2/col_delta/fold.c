@@ -739,8 +739,16 @@ fold_prepare(void *fold, uint64 part_id, const uint8 *key_lo, const SiftPartDesc
 	}
 	f->out = sift_col_delta_chain_out_begin(f->rel, &f->pre_entry, &f->new_anchor);
 	f->stripped = plan.stripped;
-	if (!carry_plan(f, part_id, out, nout, &plan, &src, ReadNextFullTransactionId()))
-		fold_forget(f);
+	PG_TRY();
+	{
+		if (!carry_plan(f, part_id, out, nout, &plan, &src, ReadNextFullTransactionId()))
+			fold_forget(f);
+	}
+	PG_CATCH();
+	{
+		fold_forget(f); sift_fsm_note_orphans(&f->rel->rd_locator); PG_RE_THROW();
+	}
+	PG_END_TRY();
 	sift_col_delta_compact_plan_free(&plan);
 }
 

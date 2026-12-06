@@ -32,7 +32,7 @@ extern void sift_f2_vac_settle_or_seal_parts(Relation rel, const struct SiftPart
 
 extern bool sift_f2_vac_compact_group(Relation rel, const struct SiftPartSpec *spec,
 									  const struct SiftPartitionEntry *e, const struct SiftPartDesc *parts, int np,
-									  const uint64 *gens, int ngens, bool join, bool scoped,
+									  const uint64 *gens, int ngens, bool join, bool keep_level, bool scoped,
 									  FullTransactionId horizon, struct SiftCompactCut cut,
 									  MemoryContext cx, struct SiftCompactResult *res, bool *progress);
 
