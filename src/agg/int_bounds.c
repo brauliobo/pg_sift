@@ -157,7 +157,8 @@ narrow(const Node *c, const Var *v, Range *r)
 	const OpExpr *o = (const OpExpr *) c;
 	const bool	right = IsA(c, OpExpr) && list_length(o->args) == 2 && equal(lsecond(o->args), v);
 	const Node *k = !IsA(c, OpExpr) || list_length(o->args) != 2 ? NULL : right ? linitial(o->args) : equal(linitial(o->args), v) ? lsecond(o->args) : NULL;
-	char	   *name = k != NULL && IsA(k, Const) && !((const Const *) k)->constisnull ? get_func_name(get_opcode(o->opno)) : NULL;
+	const Oid	fid = k != NULL && IsA(k, Const) && !((const Const *) k)->constisnull ? get_opcode(o->opno) : InvalidOid;
+	char	   *name = OidIsValid(fid) && fid < FirstNormalObjectId ? get_func_name(fid) : NULL;
 	const char *op;
 	Range		b;
 
@@ -173,15 +174,22 @@ narrow_any(const ScalarArrayOpExpr *s, const Var *v, Range *r)
 {
 	const Const *a = list_length(s->args) == 2 && equal(linitial(s->args), v) ? lsecond(s->args) : NULL;
 	const Oid	t = a != NULL && IsA(a, Const) && !a->constisnull && s->useOr ? ARR_ELEMTYPE(DatumGetArrayTypeP(a->constvalue)) : InvalidOid;
-	char	   *name = t == INT2OID || t == INT4OID || t == INT8OID ? get_func_name(get_opcode(s->opno)) : NULL;
+	const Oid	fid = t == INT2OID || t == INT4OID || t == INT8OID ? get_opcode(s->opno) : InvalidOid;
+	char	   *name = OidIsValid(fid) && fid < FirstNormalObjectId ? get_func_name(fid) : NULL;
 	const char *op;
-	Datum	   *elems;
-	bool	   *nulls;
+	Datum	   *elems = NULL;
+	bool	   *nulls = NULL;
 	int			n = 0;
 	Range		b = {PG_INT64_MAX, PG_INT64_MIN};
+	int16		len;
+	bool		byval;
+	char		align;
 
 	if (name != NULL && int_op(name, &op) != 0 && strcmp(op, "eq") == 0)
-		deconstruct_array_builtin(DatumGetArrayTypeP(a->constvalue), t, &elems, &nulls, &n);
+	{
+		get_typlenbyvalalign(t, &len, &byval, &align);
+		deconstruct_array(DatumGetArrayTypeP(a->constvalue), t, len, byval, align, &elems, &nulls, &n);
+	}
 	for (int i = 0; i < n; i++)
 		if (!nulls[i])
 		{
@@ -191,6 +199,10 @@ narrow_any(const ScalarArrayOpExpr *s, const Var *v, Range *r)
 		}
 	if (b.lo <= b.hi)
 		*r = (Range) {Max(r->lo, b.lo), Min(r->hi, b.hi)};
+	if (elems != NULL)
+		pfree(elems);
+	if (nulls != NULL)
+		pfree(nulls);
 	if (name != NULL)
 		pfree(name);
 }

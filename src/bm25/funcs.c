@@ -7,6 +7,7 @@
 
 #include "access/genam.h"
 #include "access/relation.h"
+#include "access/xact.h"
 #include "catalog/pg_index.h"
 #include "funcapi.h"
 #include "nodes/makefuncs.h"
@@ -277,6 +278,61 @@ Datum
 sift_match_idx(PG_FUNCTION_ARGS)
 {
 	PG_RETURN_BOOL(match(fcinfo, PG_GETARG_OID(2)));
+}
+
+/* a regular expression leaf, whose match of a term may fail (regex_match) */
+static bool
+has_regex(const SiftQNode *n)
+{
+	bool		r = n->kind == SQ_REGEX;
+
+	check_stack_depth();
+	for (int i = 0; i < n->nchild && !r; i++)
+		r = has_regex(n->child[i]);
+	return r;
+}
+
+/* the query parses under the analyzer of index (InvalidOid: the default one) to one with no regular expression: run in a subtransaction, which an error of the parse rolls back */
+static bool
+query_quiet(text *q, Oid index)
+{
+	const MemoryContext cx = CurrentMemoryContext;
+	const ResourceOwner owner = CurrentResourceOwner;
+	volatile bool quiet = false;
+
+	BeginInternalSubTransaction(NULL);
+	MemoryContextSwitchTo(cx);
+	SIFT_PG_TRY_QUIET();
+	{
+		SiftAnalyzerConfig cfg;
+
+		analyzer_config(index, &cfg);
+		quiet = !has_regex(query_from_text(q, sift_analyzer_create(&cfg, cx))->root);
+		ReleaseCurrentSubTransaction();
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		if (geterrcode() == ERRCODE_QUERY_CANCELED)
+			PG_RE_THROW();
+		FlushErrorState();
+		RollbackAndReleaseCurrentSubTransaction();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	MemoryContextSwitchTo(cx);
+	CurrentResourceOwner = owner;
+	return quiet;
+}
+
+bool
+sift_match_quiet(Oid fid, List *args)
+{
+	const SiftCatalog *cat = sift_catalog();
+	const Const *q = list_length(args) >= 2 ? lsecond(args) : NULL;
+	const Const *index = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
+
+	if ((fid != cat->match_func && index == NULL) || !IsA(q, Const) || (index != NULL && (!IsA(index, Const) || index->constisnull)) || IsInParallelMode())
+		return false;
+	return q->constisnull || query_quiet(DatumGetTextPP(q->constvalue), index != NULL ? DatumGetObjectId(index->constvalue) : InvalidOid);
 }
 
 static Oid	bind_analyzer(List *indexes, bool *contested);

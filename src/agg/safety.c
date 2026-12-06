@@ -43,6 +43,7 @@
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "agg/unique_key.h"
+#include "bm25/planner/planner.h"
 #include "core/host.h"
 #include "core/sift.h"
 
@@ -396,6 +397,7 @@ raising_name(const char *name, List *args, Node *quals, List *rtable)
 typedef struct RaiseWalk
 {
 	PlannerInfo *root;
+	PlannerInfo *inits;			/* the query of the expression of agg_planned_expr_may_raise, whose init plans' parameters raise unless initplan_ok */
 	Oid			active[8];
 	int			depth;
 	List	   *queries;		/* the queries the walk is in, innermost last: the levels of its Vars */
@@ -676,7 +678,7 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	bool		r;
 
 	if (c->fid >= FirstNormalObjectId)
-		return user_call_raises(c, w);
+		return !sift_match_quiet(c->fid, c->args) && user_call_raises(c, w);
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
@@ -839,7 +841,9 @@ raising_walker(Node *n, RaiseWalk *w)
 		w->queries = list_delete_last(w->queries);
 		return r;
 	}
-	if ((IsA(n, CoerceViaIO) && agg_cast_raises((CoerceViaIO *) n)) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (w->root && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
+	if ((IsA(n, CoerceViaIO) && agg_cast_raises((CoerceViaIO *) n)) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan))
+		return true;
+	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC && (w->root || (w->inits != NULL && initplan_of(w->inits, (Param *) n) != NULL && !initplan_ok(w->inits, (Param *) n))))
 		return true;
 	if ((IsA(n, Aggref) && aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
 		return true;
@@ -853,6 +857,14 @@ bool
 agg_query_expr_may_raise(Query *q, Node *n)
 {
 	RaiseWalk	w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL};
+
+	return raising_walker(n, &w);
+}
+
+bool
+agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
+{
+	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL};
 
 	return raising_walker(n, &w);
 }
@@ -935,66 +947,21 @@ lut_subplan_ok(PlannerInfo *root, SubPlan *sp)
 		sp->setParam == NIL && subplan_runs_at_start(root, sp);
 }
 
-/*
- * does the sub-select give one row at most whatever the data? one without FROM (the planner reads it from an RTE_RESULT) gives one or none; aggregates with no GROUP BY give one; a table
- * read by equalities to constants that hold a whole unique key gives one or none
- */
-static bool
-one_row_query(Query *q)
+SubPlan *
+initplan_of(PlannerInfo *root, const Param *prm)
 {
-	RangeTblEntry *t;
-	SiftAggKey	keys[64];
-	int			n = 0;
-
-	if (q->setOperations != NULL || q->hasTargetSRFs || q->groupingSets != NIL || q->hasWindowFuncs || q->limitOffset != NULL)
-		return false;
-	if (list_length(q->rtable) == 1 && linitial_node(RangeTblEntry, q->rtable)->rtekind == RTE_RESULT)
-		return true;
-	if (q->hasAggs)
-		return q->groupClause == NIL;
-	if (q->groupClause != NIL || q->distinctClause != NIL || q->jointree == NULL || list_length(q->rtable) != 1 || q->jointree->quals == NULL)
-		return false;
-	t = linitial_node(RangeTblEntry, q->rtable);
-	if (t->rtekind != RTE_RELATION || t->relkind != RELKIND_RELATION)
-		return false;
-	foreach_ptr(Node, cl, IsA(q->jointree->quals, List) ? (List *) q->jointree->quals : make_ands_implicit((Expr *) q->jointree->quals))
-	{
-		OpExpr	   *op;
-		Node	   *l,
-				   *r;
-		TypeCacheEntry *tc;
-
-		if (!IsA(cl, OpExpr) || list_length((op = (OpExpr *) cl)->args) != 2)
-			continue;
-		l = strip_relabel(linitial(op->args));
-		r = strip_relabel(lsecond(op->args));
-		if (IsA(r, Var))
-		{
-			Node	   *x = l;
-
-			l = r;
-			r = x;
-		}
-		if (!IsA(l, Var) || ((Var *) l)->varlevelsup != 0 || ((Var *) l)->varattno < 1 || !IsA(r, Const) || ((Const *) r)->constisnull ||
-			(tc = lookup_type_cache(((Var *) l)->vartype, TYPECACHE_EQ_OPR))->eq_opr != op->opno || exprType(r) != ((Var *) l)->vartype || n >= lengthof(keys))
-			continue;
-		keys[n++] = (SiftAggKey) {.expr = l,.opno = op->opno,.collid = op->inputcollid};
-	}
-	return n > 0 && sift_agg_unique_key(t->relid, 1, n, 0, keys);
+	foreach_ptr(SubPlan, sp, root->init_plans)
+		if (list_member_int(sp->setParam, prm->paramid))
+			return sp;
+	return NULL;
 }
 
 bool
 initplan_ok(PlannerInfo *root, Param *prm)
 {
-	foreach_ptr(SubPlan, sp, root->init_plans)
-		if (list_member_int(sp->setParam, prm->paramid))
-		{
-			Query	   *q;
+	SubPlan    *sp = initplan_of(root, prm);
 
-			if (sp->parParam != NIL || sp->args != NIL || !subplan_runs_at_start(root, sp))
-				return false;
-			q = ((PlannerInfo *) list_nth(root->glob->subroots, sp->plan_id - 1))->parse;
-			return sp->subLinkType == ARRAY_SUBLINK || (sp->subLinkType == EXPR_SUBLINK && one_row_query(q));
-		}
-	return false;
+	if (sp == NULL || sp->parParam != NIL || sp->args != NIL || !subplan_runs_at_start(root, sp))
+		return false;
+	return sp->subLinkType == ARRAY_SUBLINK || (sp->subLinkType == EXPR_SUBLINK && sift_agg_query_one_row_at_most(((PlannerInfo *) list_nth(root->glob->subroots, sp->plan_id - 1))->parse));
 }

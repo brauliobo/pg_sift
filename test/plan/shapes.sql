@@ -130,7 +130,7 @@ WHERE parent_id IN (SELECT id FROM dims WHERE active) AND deleted_at IS NULL AND
 -- name: in_expr_key
 -- area: star
 SELECT kind, count(*) AS n, sum(amount) AS total FROM events
-WHERE parent_id IN (SELECT id + 1 FROM dims WHERE active) AND deleted_at IS NULL GROUP BY 1 ORDER BY 1;
+WHERE parent_id IN (SELECT (id % 100000) + 1 FROM dims WHERE active) AND deleted_at IS NULL GROUP BY 1 ORDER BY 1;
 
 -- name: join_two_lookups
 -- area: star coexist

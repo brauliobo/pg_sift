@@ -44,4 +44,8 @@ extern bool sift_agg_unique_key_under(Oid relid, Index varno, int nkey, const Si
  */
 extern bool sift_agg_rel_unique_on(const RelOptInfo *rel, int n, const SiftAggKey *keys);
 
+/* the sub-select gives one row at most whatever the data: one without FROM (the planner reads it from an RTE_RESULT), aggregates of no group, or a table read by equalities to constants
+ * that hold a whole unique key */
+extern bool sift_agg_query_one_row_at_most(const Query *q);
+
 #endif							/* SIFT_AGG_UNIQUE_KEY_H */

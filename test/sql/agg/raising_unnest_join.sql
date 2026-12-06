@@ -408,6 +408,39 @@ SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
    FROM %s ORDER BY id DESC OFFSET 1 LIMIT 3$q$)) v(name, q),
  check_query(t || ': ' || v.name, format(v.q, t)) c;
 
+-- A row Top-N that may skip a row PostgreSQL computes: the row past the K-th that the Limit of WITH TIES reads, the rows of an OFFSET with an init plan's output, what a branch
+-- (CASE, AND, COALESCE) computes for one row alone; a user's function named as a builtin bounds no column; a list of bigint keys bounds the column
+CREATE FUNCTION int4eq(a int, b int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN true; END $$;
+CREATE OPERATOR === (FUNCTION = runjoin.int4eq, LEFTARG = int, RIGHTARG = int);
+CREATE TABLE t_int8 (id bigint, b bigint);
+INSERT INTO t_int8 SELECT i, i % 7 FROM generate_series(1, 20000) i;
+CREATE TABLE t_int81 (LIKE t_int8);
+INSERT INTO t_int81 SELECT * FROM t_int8;
+CREATE INDEX ON t_int8 USING sift_col (id, b);
+SET sift.test_create_format1 = on;
+CREATE INDEX ON t_int81 USING sift_col (id, b);
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) t_int8, t_int81;
+SET application_name = 'abcd';
+SELECT c.* FROM unnest(ARRAY['', '1']) t, (VALUES
+ ('Top-N, WITH TIES, costly output of the row past the K-th', 'SELECT id, slow_div(id) AS q FROM facts_tn%s WHERE id > 19990 ORDER BY id FETCH FIRST 10 ROWS WITH TIES'),
+ ('Top-N, OFFSET, raising init plan output', 'SELECT id, (SELECT 100 / (count(*) - 40) FROM dims) AS q FROM facts_tn%s WHERE id = 1 ORDER BY id OFFSET 1 LIMIT 3'),
+ ('Top-N, CASE of a raising init plan', 'SELECT id, CASE WHEN id = 90012 THEN (SELECT 100 / (count(*) - 40) FROM dims) ELSE 0 END AS q FROM facts_tn%s ORDER BY dim_id, id LIMIT 5'),
+ ('Top-N, CASE of a raising hashed sub-plan', 'SELECT id, CASE WHEN id = 90012 THEN id IN (SELECT 100 / (id - 5) FROM dims) ELSE false END AS q FROM facts_tn%s ORDER BY dim_id, id LIMIT 5'),
+ ('Top-N, AND of a raising constant division', $q$SELECT id, (id = 90012 AND 100 / (length(current_setting('application_name')) - 4) > 0) AS q FROM facts_tn%s ORDER BY dim_id, id LIMIT 5$q$),
+ ('Top-N, COALESCE of a raising constant division', $q$SELECT id, COALESCE(NULLIF(id, 90012), 100 / (length(current_setting('application_name')) - 4)) AS q FROM facts_tn%s
+   ORDER BY dim_id, id LIMIT 5$q$)) v(name, q),
+ check_query('facts_tn' || t || ': ' || v.name, format(v.q, t)) c;
+SELECT c.label, c.scan, c.same FROM unnest(ARRAY['', '1']) t, (VALUES
+ ('ANY', 'd.id === ANY (ARRAY[5])'), ('one key', 'd.id === 5')) v(name, q),
+ check_query('facts_tn' || t || ': a user operator named int4eq bounds no key of a dimension, ' || v.name,
+  format('SELECT d.tag, count(*) FROM facts_tn%s f JOIN dims_f d ON d.id * 100000 = f.dim_id WHERE f.id < 0 AND %s GROUP BY 1', t, v.q)) c;
+SELECT c.* FROM unnest(ARRAY['', '1']) t, (VALUES
+ ('Top-N, bigint IN list', 'SELECT id, b + 1 AS q FROM t_int8%s WHERE b IN (1, 2, 3) ORDER BY id LIMIT 5'),
+ ('Top-N, bigint ANY array', 'SELECT id, b + 1 AS q FROM t_int8%s WHERE id = ANY (ARRAY[1, 2, 3]::bigint[]) ORDER BY id LIMIT 5')) v(name, q),
+ check_query('t_int8' || t || ': ' || v.name, format(v.q, t)) c;
+RESET application_name;
+
 -- A condition of the fact table that may raise, beside an inner join by a key of an index of it: PostgreSQL may scan the fact table by that index for the rows of the dimension
 -- alone and never test the row that raises, so the normal plan stays; a condition the WHERE bounds (a list of keys, the length of a text) cannot raise and keeps the scan
 CREATE TABLE facts_pk (id int PRIMARY KEY, v int, metrics jsonb, kind text);
