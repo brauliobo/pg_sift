@@ -157,7 +157,22 @@ row_id(PlannerInfo *sub)
 	return best;
 }
 
-/* the relations the arm joins, sorted: a table by its Oid, a sub-select, function or VALUES list by its kind; the arms of one scan join the same */
+/* the relation an entry of the FROM of an arm stands for: a table by its Oid, a sub-select of one table (which PostgreSQL pulls up in one arm and not in another) by that table's */
+static Oid
+from_table(const Query *q, Index rti)
+{
+	const RangeTblEntry *rte = rt_fetch(rti, q->rtable);
+	const Query *sq = rte->subquery;
+
+	if (rte->rtekind == RTE_SUBQUERY && sq->setOperations == NULL && list_length(sq->jointree->fromlist) == 1 && IsA(linitial(sq->jointree->fromlist), RangeTblRef))
+		return from_table(sq, linitial_node(RangeTblRef, sq->jointree->fromlist)->rtindex);
+	return rte->rtekind == RTE_RELATION ? rte->relid : (Oid) rte->rtekind;
+}
+
+/*
+ * the relations the arm joins, sorted: its base relations, and the tables the planner removed from it (a LEFT JOIN of a unique key the arm does not read), whose entries keep no relation;
+ * the arms of one scan join the same
+ */
 static List *
 arm_tables(PlannerInfo *sub)
 {
@@ -166,18 +181,18 @@ arm_tables(PlannerInfo *sub)
 	for (int i = 1; i < sub->simple_rel_array_size; i++)
 	{
 		const RelOptInfo *r = sub->simple_rel_array[i];
-		const RangeTblEntry *rte;
 
-		if (r == NULL || r->reloptkind != RELOPT_BASEREL)
-			continue;
-		rte = planner_rt_fetch(i, sub);
-		rels = lappend_oid(rels, rte->rtekind == RTE_RELATION ? rte->relid : (Oid) rte->rtekind);
+		if (r == NULL ? planner_rt_fetch(i, sub)->rtekind == RTE_RELATION : r->reloptkind == RELOPT_BASEREL)
+			rels = lappend_oid(rels, from_table(sub->parse, i));
 	}
 	list_sort(rels, list_oid_cmp);
 	return rels;
 }
 
-/* The target of the subquery scan of an arm: the columns of the FROM item in order, as the arm's rel names them (cols) */
+/*
+ * The target of the subquery scan of an arm: the columns of the FROM item in order, as the arm's rel names them (cols). When the arm's statement has no other column, setrefs.c
+ * removes the scan and the node reads the cells from the arm itself: the scan costs nothing (trivial_pathtarget)
+ */
 static PathTarget *
 cell_target(PlannerInfo *root, List *vars)
 {
@@ -212,7 +227,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 		return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
 	foreach_ptr(Var, v, vars)
 		a->cols = lappend(a->cols, get_tle_by_resno(q->targetList, v->varattno)->expr);
-	a->path = &create_subqueryscan_path(t->root, rel, path, false, NIL, NULL)->path;
+	a->path = &create_subqueryscan_path(t->root, rel, path, list_length(a->sub->processed_tlist) == t->ncols, NIL, NULL)->path;
 	a->path->pathtarget = cell_target(t->root, vars);
 	a->path->rows = path->rows;
 	t->narms++;

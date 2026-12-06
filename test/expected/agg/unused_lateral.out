@@ -1,6 +1,7 @@
 -- A LEFT JOIN LATERAL (.. LIMIT 1) whose columns nothing reads keeps every row of its left side once, so it is not run (agg/flat/unused.c). The shapes where it must stay:
 -- a column read, LIMIT 2 (a row more), an INNER join (it drops rows), WITH TIES, a volatile function, a read through a later lateral sub-select or a join alias, in a HAVING, window, ORDER BY, join condition or sub-select of the select list, an arm of a set operation (the arms stay alike for the two-level scan), a
--- DELETE or UPDATE, and the body of a security_barrier view. The fixture has NULL join keys, keys with no row in the map, keys with two rows (duplicates) and an ORDER BY
+-- DELETE or UPDATE, and the body of a security_barrier view. Where the rewrite keeps it, the aggregate scan still reads an unread one as a dimension of no row (agg/lateral_plan.c): an
+-- arm of a set operation, or a sub-select whose columns its outer query does not read (read_star), reads no row of the map. The fixture has NULL join keys, keys with no row in the map, keys with two rows (duplicates) and an ORDER BY
 -- inside the LIMIT 1; every statement answers as the one planned without the extension's rewrite (sift.enable_agg off).
 CREATE EXTENSION pg_sift;
 SET client_min_messages = warning;
@@ -78,13 +79,13 @@ SELECT name, ul_lines(q) = 0 AS dropped FROM ul_case ORDER BY name;
  read_later    | f
  read_order    | f
  read_select   | f
- read_star     | f
+ read_star     | t
  read_sublink  | f
  read_where    | f
  read_window   | f
  rows_unread   | t
  union_arms    | f
- union_unread  | f
+ union_unread  | t
  unread        | t
  unread_in_on  | t
  volatile      | f
