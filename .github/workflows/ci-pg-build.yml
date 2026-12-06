@@ -29,6 +29,8 @@ jobs:
     name: Build ${{ inputs.bin }} ${{ matrix.name }}
     if: ${{ inputs.builds != '[]' }}
     runs-on: ${{ inputs.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # the CI image of the major (scripts/ci/image.sh) when ci.yml found it published, else the runner itself and apt below
+    container: ${{ matrix.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001"}}', matrix.image)) || '' }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -45,6 +47,7 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: ./.github/actions/apt-limits
+        if: ${{ !matrix.image }}
 
       - id: day
         run: |
@@ -53,6 +56,7 @@ jobs:
           echo "CCACHE_DIR=$HOME/.cache/ccache" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
+        if: ${{ !matrix.image }}
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
@@ -61,21 +65,25 @@ jobs:
             apt-pg${{ env.BUILD_PG }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: PGDG repository
+        if: ${{ !matrix.image }}
         timeout-minutes: 5
         run: scripts/build/pgdg-repo.sh
 
+      # the CI image has the major of the entry and the one before it (prev-pg)
       - name: Install PostgreSQL ${{ env.BUILD_PG }}
         id: postgres
         timeout-minutes: 10
+        env:
+          IMAGE: ${{ matrix.image }}
         run: |
-          if ! scripts/build/apt-install.sh "postgresql-$BUILD_PG" "postgresql-server-dev-$BUILD_PG" liblz4-dev libzstd-dev libicu-dev ccache zstd lld; then
+          if [[ -z $IMAGE ]] && ! scripts/build/apt-install.sh "postgresql-$BUILD_PG" "postgresql-server-dev-$BUILD_PG" liblz4-dev libzstd-dev libicu-dev ccache zstd lld; then
             [[ "${{ matrix.name }}" == prev-pg ]] || exit 1
             echo "::warning::PostgreSQL $BUILD_PG is not available for pg_upgrade"
             exit 0
           fi
           echo "/usr/lib/postgresql/$BUILD_PG/bin" >> "$GITHUB_PATH"
           echo "available=true" >> "$GITHUB_OUTPUT"
-          if [[ "${{ matrix.name }}" != prev-pg ]]; then
+          if [[ -z $IMAGE && "${{ matrix.name }}" != prev-pg ]]; then
             extra=(libipc-run-perl)
             [[ "$BUILD_PG" != 18 ]] || extra+=(postgresql-18-squeeze postgresql-18-repack)
             # shellcheck disable=SC1091

@@ -41,6 +41,8 @@ jobs:
     name: PostgreSQL ${{ matrix.pg }}${{ matrix.arm && ' arm64' || '' }}${{ matrix.format == 1 && ' Format 1' || '' }}${{ matrix.tier == 'fast' && ' (fast)' || '' }}${{ (matrix.disp_n || matrix.n) > 1 && format(' ({0}/{1})', matrix.disp_shard || matrix.shard, matrix.disp_n || matrix.n) || '' }}
     if: ${{ inputs.tests != '[]' }}
     runs-on: ${{ matrix.arm && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # the CI image of the major (scripts/ci/image.sh) when ci.yml found it published, with a /dev/shm the size of the runner's and executable (the scratch below holds the installed library; docker's own is 64 MB and noexec); else the runner itself and apt
+    container: ${{ matrix.image && fromJSON(format('{{"image":"{0}","options":"--user 1001:1001 --tmpfs /dev/shm:rw,nosuid,nodev,exec,size=7g"}}', matrix.image)) || '' }}
     timeout-minutes: ${{ matrix.long && 90 || 40 }}
     strategy:
       fail-fast: false
@@ -124,15 +126,18 @@ jobs:
         run: git fetch --quiet --tags --unshallow
 
       - uses: ./.github/actions/apt-limits
+        if: ${{ !matrix.image }}
 
       # one cache for each major and flavour of the entry, renewed every day (a package that left the mirror is no longer asked for); the build job populates it first
       # the packages apt downloads (scripts/build/apt-install.sh) are kept there: a mirror that stalls holds an install for minutes, and the server with its development files is 90 MB of it
       - id: day
+        if: ${{ !matrix.image }}
         run: |
           echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
           echo "APT_ARCHIVES=$HOME/apt-debs" >> "$GITHUB_ENV"
 
       - name: Cache the apt packages
+        if: ${{ !matrix.image }}
         uses: actions/cache@v5
         with:
           path: ~/apt-debs
@@ -142,14 +147,20 @@ jobs:
 
       # PGDG also serves the previous major of the pg_upgrade test (below)
       - name: PGDG repository
+        if: ${{ !matrix.image }}
         timeout-minutes: 5
         run: |
           scripts/build/pgdg-repo.sh
 
+      # the CI image has all of it, the development files included
       - name: Install PostgreSQL ${{ matrix.pg }}
+        if: ${{ !matrix.image }}
         timeout-minutes: 10
         run: |
           scripts/build/apt-install.sh postgresql-${{ matrix.pg }} libipc-run-perl zstd ${{ steps.needs.outputs.toolchain == 'yes' && format('postgresql-server-dev-{0} liblz4-dev libzstd-dev libicu-dev ccache lld', matrix.pg) || '' }} ${{ matrix.pg == 18 && 'postgresql-18-squeeze postgresql-18-repack' || '' }}
+
+      - name: Paths
+        run: |
           echo /usr/lib/postgresql/${{ matrix.pg }}/bin >> "$GITHUB_PATH"
           ${{ steps.needs.outputs.toolchain == 'yes' && 'echo /usr/lib/ccache >> "$GITHUB_PATH"' || '' }}
 
@@ -196,7 +207,7 @@ jobs:
           archives+=("$RUNNER_TEMP"/bin-archive/*/sift-bin.tar.zst)
           (( ${#archives[@]} > 0 )) || { echo "no staged archives in $RUNNER_TEMP/bin-archive" >&2; exit 1; }
           for a in "${archives[@]}"; do zstd -dc "$a" | tar -C "$RUNNER_TEMP/bin" -xf -; done
-          if [[ "${{ steps.needs.outputs.toolchain }}" != yes ]]; then
+          if [[ "${{ steps.needs.outputs.toolchain }}" != yes && -z "${{ matrix.image }}" ]]; then
             [[ -d "$RUNNER_TEMP/bin/pgtools" ]] || { echo "missing bundled pgtools in staged testing archive" >&2; exit 1; }
             tar -C "$RUNNER_TEMP/bin/pgtools" -cf - . | sudo tar -C / --no-same-owner --no-overwrite-dir -xf -
             pgxs_src=$(dirname "$(dirname "$(pg_config --pgxs)")")
@@ -215,8 +226,9 @@ jobs:
         timeout-minutes: 10
         env:
           PREVIOUS: ${{ steps.needs.outputs.previous }}
+          IMAGE: ${{ matrix.image }}
         run: |
-          if scripts/build/apt-install.sh "postgresql-$PREVIOUS" "postgresql-server-dev-$PREVIOUS"; then
+          if [[ -n $IMAGE ]] || scripts/build/apt-install.sh "postgresql-$PREVIOUS" "postgresql-server-dev-$PREVIOUS"; then
             bin=/usr/lib/postgresql/$PREVIOUS/bin
             echo "SIFT_PG_OLD_BIN=$bin" >> "$GITHUB_ENV"
             echo "abi=$("$bin/pg_config" --version --configure | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
