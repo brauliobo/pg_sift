@@ -368,11 +368,18 @@ conjunct_matches(Node *n, Index varno)
 	return vars != NIL;
 }
 
-/* the entry reads only tables and materialized views, whose rows a sift scan serves: no foreign table is one of the tables that inherit it, partitions at any level */
+/*
+ * the entry reads only tables and materialized views, whose rows a sift scan serves: no foreign table is one of the tables that inherit it, partitions at any level; one table alone
+ * for sift.max_score, which PostgreSQL refuses through a partitioned or inheritance parent when it plans the scan of a child (bm25/planner/planner.c)
+ */
 static bool
-scanned_relkinds(const RangeTblEntry *rte)
+scanned_relkinds(const RangeTblEntry *rte, bool one_table)
 {
-	foreach_oid(rel, rte->inh ? find_all_inheritors(rte->relid, AccessShareLock, NULL) : list_make1_oid(rte->relid))
+	List	   *rels = rte->inh ? find_all_inheritors(rte->relid, AccessShareLock, NULL) : list_make1_oid(rte->relid);
+
+	if (one_table && list_length(rels) > 1)
+		return false;
+	foreach_oid(rel, rels)
 	{
 		const char	kind = get_rel_relkind(rel);
 
@@ -387,7 +394,7 @@ scanned_relkinds(const RangeTblEntry *rte)
  * table computes it
  */
 static bool
-scored_by_match(List *args, const Query *q)
+scored_by_match(List *args, const Query *q, bool max_score)
 {
 	const Var  *v = linitial(args);
 	const RangeTblRef *only;
@@ -398,7 +405,7 @@ scored_by_match(List *args, const Query *q)
 		return false;
 	only = linitial(q->jointree->fromlist);
 	rte = rt_fetch(v->varno, q->rtable);
-	return IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && rte->rtekind == RTE_RELATION && rte->tablesample == NULL && scanned_relkinds(rte) &&
+	return IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && rte->rtekind == RTE_RELATION && rte->tablesample == NULL && scanned_relkinds(rte, max_score) &&
 		conjunct_matches(q->jointree->quals, v->varno);
 }
 
@@ -410,7 +417,7 @@ sift_bm25_call_quiet(Oid fid, List *args, const Query *in)
 	const Const *index = fid == cat->match_idx_func && list_length(args) == 3 ? lthird(args) : NULL;
 
 	if (fid == cat->score_func || fid == cat->max_score_func)
-		return scored_by_match(args, in);
+		return scored_by_match(args, in, fid == cat->max_score_func);
 	if ((fid != cat->match_func && index == NULL) || !IsA(q, Const) || q->consttype != TEXTOID || (index != NULL && (!IsA(index, Const) || index->constisnull || index->consttype != OIDOID)) ||
 		IsInParallelMode())
 		return false;

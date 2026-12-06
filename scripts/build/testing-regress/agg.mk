@@ -164,6 +164,7 @@ TESTING_REGRESS += agg/push_semi_keys
 TESTING_REGRESS += agg/qual/caps
 TESTING_REGRESS += agg/query_stream_join
 TESTING_REGRESS += agg/r10_4_planner_safety
+TESTING_REGRESS += agg/raising_hidden_calls
 TESTING_REGRESS += agg/raising_safety
 TESTING_REGRESS += agg/raising_safety_f1
 TESTING_REGRESS += agg/raising_support_calls

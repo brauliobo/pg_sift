@@ -57,3 +57,4 @@ src/agg/two/label.c	elem_label	list-first	the column a Var of a function RTE nam
 src/agg/part_prune.c	sift_agg_part_prune_start_share	planner-array	the rtindex of a PartitionedRelPruneInfo is a partitioned table of the query that sift_make_partition_pruneinfo built the steps of: it has an entry
 src/agg/join/shape.c	joined_to	planner-array	r is a relation of an inner dimension, a base relation of the query (sift_agg_join_make_dims takes it from rest, the base relations less the special joins' and the functions)
 src/agg/safety.c	subplan_raises	list-first	the planner keeps one subroot for each sub-plan it made (PlannerGlobal.subroots, as subplans), and plan_id is the 1-based place of the sub-plan there
+src/agg/safety.c	sublink_raises	list-first	the parser gives the sub-select of an ARRAY exactly one output column (transformSubLink raises "subquery must return only one column" otherwise)

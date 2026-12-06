@@ -2,7 +2,8 @@
  * agg/join/join.c - the partitioned (Grace) hash join of Sift Aggregate: the path of an inner, left, semi or anti join of columns compared for equality whose build side does not fit in half of work_mem, and
  * the node that runs it through agg/join/grace.h instead of the batches of PostgreSQL's hash join.
  *
- * The path takes the cheapest unparameterized paths of the two sides as its children (PostgreSQL plans them, with every scan and filter of its own), the outer side is probed and the inner one built. The
+ * The path takes the cheapest unparameterized paths of the two sides as its children (PostgreSQL plans them, with every scan and filter of its own), the outer side is probed and the inner one built
+ * before the first outer row is read, which PostgreSQL's hash join may never do: an inner side that may raise (sift_agg_join_dim_quals_raise) keeps PostgreSQL's join. The
  * keys are plain columns of the children, which the node encodes as the exact bytes of agg/distinct/pg.h (the integer types are one key type, the float types another: two columns of other types are no
  * key); a join clause that is anything else is no join for this node and the path is not offered. Each child tuple is the payload of its row, a minimal tuple the node stores in the join's files and
  * reads back, so the join holds no more than its share of work_mem whatever the rows. The rows it makes are the tuple of the scan the planner asked for: the columns of the outer child and then those of
@@ -31,6 +32,7 @@
 #include "core/catalog.h"
 #include "agg/distinct/pg.h"
 #include "agg/join/grace.h"
+#include "agg/join/pairs.h"
 #include "agg/spill.h"
 #include "agg/join/join.h"
 #include "agg/plan/int.h"
@@ -287,7 +289,8 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 				spill_probe;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL || outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
-		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids))
+		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids) ||
+		sift_agg_join_dim_quals_raise(root, innerrel->relids))
 		return;
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;

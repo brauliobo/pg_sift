@@ -25,7 +25,6 @@
 #include "optimizer/restrictinfo.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
-#include "regex/regex.h"
 #include "rewrite/rewriteHandler.h"
 #include "tcop/tcopprot.h"
 #include "utils/acl.h"
@@ -288,6 +287,8 @@ typedef struct RaiseWalk
 	List	   *quiet_ctes;		/* the queries of the CTEs the walk found raise for no row: a CTE several scans read is walked once */
 	int			in_body;		/* the statements of SQL functions PostgreSQL does not inline it is in, which fmgr_sql plans (and folds) only when the call runs */
 	bool		outer_ctes_walked;	/* agg_cte_query_may_raise: the caller walks the CTEs of the levels above the walk's first query */
+	bool		unrun;			/* what PostgreSQL may never run (a dimension, a sub-plan run at the start, a dropped LATERAL): a volatile builtin raises or has an effect */
+	bool		unplanned;		/* what a rewrite drops before PostgreSQL plans it (a LATERAL), which then folds no constant of it */
 } RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
@@ -325,6 +326,7 @@ typedef struct RaiseCall
 } RaiseCall;
 
 static bool raising_walker(Node *n, RaiseWalk *w);
+static bool support_call_raises(Oid fid, List *args, Oid type, Oid inputcollid, void *w);
 static bool subplan_raises(SubPlan *sp, RaiseWalk *w);
 static bool cte_raises(const RangeTblEntry *rte, RaiseWalk *w);
 
@@ -489,49 +491,13 @@ user_call_raises(const RaiseCall *c, RaiseWalk *w)
 }
 
 /*
- * a regular expression match (~, ~*, !~, !~*) of a constant pattern of a bounded length that compiles under a deterministic collation, with no bounded repetition, back reference or
- * lookaround, whose state pg_regexec may fail to allocate: the match raises for no input
- */
-#define PATTERN_MAX 4096
-
-static bool
-constant_pattern_match(const RaiseCall *c, const char *name)
-{
-	static const char *const ops[] = {"textregexeq", "textregexne", "nameregexeq", "nameregexne", "texticregexeq", "texticregexne", "nameicregexeq", "nameicregexne"};
-	const Const *p = list_length(c->args) == 2 ? lsecond(c->args) : NULL;
-	int			op = -1;
-	text	   *t;
-	pg_wchar   *wide;
-	regex_t		re;
-	int			rc;
-
-	for (int i = 0; i < lengthof(ops); i++)
-		op = strcmp(name, ops[i]) == 0 ? i : op;
-	if (op < 0 || p == NULL || !IsA(p, Const) || p->consttype != TEXTOID || !OidIsValid(c->inputcollid) || !get_collation_isdeterministic(c->inputcollid))
-		return false;
-	if (p->constisnull)
-		return true;
-	t = DatumGetTextPP(p->constvalue);
-	if (VARSIZE_ANY_EXHDR(t) > PATTERN_MAX)
-		return false;
-	wide = palloc_array(pg_wchar, VARSIZE_ANY_EXHDR(t) + 1);
-	rc = pg_regcomp(&re, wide, pg_mb2wchar_with_len(VARDATA_ANY(t), wide, VARSIZE_ANY_EXHDR(t)), REG_ADVANCED | REG_NOSUB | (op >= 4 ? REG_ICASE : 0), c->inputcollid);
-	pfree(wide);
-	if (rc != REG_OKAY)
-		return false;
-	rc = re.re_info & (REG_UBOUNDS | REG_UBACKREF | REG_ULOOKAROUND);
-	pg_regfree(&re);
-	return rc == 0;
-}
-
-/*
  * PostgreSQL computes an immutable call of constants when it plans the query (evaluate_function), but one that returns a set or a record: it raises there for every plan alike. The
  * statements of a SQL function it does not inline are planned when the call runs
  */
 static bool
 planned_constant(const RaiseCall *c, const RaiseWalk *w)
 {
-	if (c->unfolded || w->in_body > 0)
+	if (c->unfolded || w->in_body > 0 || w->unplanned)
 		return false;
 	foreach_ptr(Node, a, c->args)
 		if (!IsA(a, Const))
@@ -557,7 +523,8 @@ raising_call(const RaiseCall *c, RaiseWalk *w)
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
-	r = !planned_constant(c, w) && !constant_pattern_match(c, src) && agg_builtin_call_raises(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, quals, rtable);
+	r = (w->unrun && func_volatile(c->fid) == PROVOLATILE_VOLATILE && !agg_volatile_call_quiet(src, c->args)) ||
+		(!planned_constant(c, w) && agg_builtin_call_raises(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable));
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
@@ -590,12 +557,12 @@ node_call_raises(Node *n, RaiseWalk *w)
 		set_sa_opfuncid(sa);
 		c = (RaiseCall) {sa->opfuncid, sa->args, BOOLOID, InvalidOid, sa->inputcollid, false};
 	}
-	return OidIsValid(c.fid) && raising_call(&c, w);
+	return (OidIsValid(c.fid) && raising_call(&c, w)) || (IsA(n, OpExpr) && agg_op_support_raises((OpExpr *) n, support_call_raises, w));
 }
 
 /* a support function PostgreSQL calls by fmgr on args; one it does not find raises */
 static bool
-support_call_raises(Oid fid, List *args, Oid type, Oid inputcollid, RaiseWalk *w)
+support_call_raises(Oid fid, List *args, Oid type, Oid inputcollid, void *w)
 {
 	return !OidIsValid(fid) || raising_call(&(RaiseCall) {fid, args, type, InvalidOid, inputcollid, false, true}, w);
 }
@@ -720,6 +687,15 @@ indexed_expr(Node *n, const RaiseWalk *w)
 	return held;
 }
 
+/* an ARRAY of arrays, or an IN whose hashed test PostgreSQL may run (agg_hashed_test_raises) */
+static bool
+sublink_raises(SubLink *sl, RaiseWalk *w)
+{
+	return (sl->subLinkType == ARRAY_SUBLINK &&
+			agg_sublink_accumulates_arrays(ARRAY_SUBLINK, exprType((Node *) linitial_node(TargetEntry, castNode(Query, sl->subselect)->targetList)->expr))) ||
+		(sl->subLinkType == ANY_SUBLINK && agg_hashed_test_raises(sl->testexpr, support_call_raises, w));
+}
+
 /*
  * A query raises unless it only reads, within a limit of no negative count, under the privileges of the invoker when it is a statement of a user's function (the statement it is in had
  * them checked). Functions that raise an error for some values of their input (raising_call, a user's function, an aggregate or window function but the plain ones of agg_fn_raises, a
@@ -733,7 +709,7 @@ raising_walker(Node *n, RaiseWalk *w)
 	if (n == NULL)
 		return false;
 	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_TABLEFUNC || (((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w));
+		return agg_rte_raises_itself((RangeTblEntry *) n) || (((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w));
 	if (agg_node_raises_itself(n))
 		return true;
 	if (IsA(n, Query))
@@ -743,7 +719,7 @@ raising_walker(Node *n, RaiseWalk *w)
 
 		check_stack_depth();
 		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || limit_raises(q->limitCount) || limit_raises(q->limitOffset) ||
-			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q))
+			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q) || agg_query_derives_raising(q))
 			return true;
 		w->queries = lappend(w->queries, n);
 		r = query_tree_walker((Query *) n, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
@@ -756,7 +732,7 @@ raising_walker(Node *n, RaiseWalk *w)
 		return true;
 	if ((IsA(n, Aggref) && agg_aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
 		return true;
-	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
+	if (IsA(n, SubLink) && ((row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect))) || sublink_raises((SubLink *) n, w)))
 		return true;
 	if ((IsA(n, RowCompareExpr) && row_compare_raises((RowCompareExpr *) n, w)) ||
 		(IsA(n, MinMaxExpr) && support_call_raises(lookup_type_cache(((MinMaxExpr *) n)->minmaxtype, TYPECACHE_CMP_PROC)->cmp_proc, ((MinMaxExpr *) n)->args, INT4OID,
@@ -771,7 +747,8 @@ subplan_raises(SubPlan *sp, RaiseWalk *w)
 {
 	PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
 	PlannerInfo *inits = w->inits;
-	bool		raises = sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse));
+	bool		raises = sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse)) || agg_sublink_accumulates_arrays(sp->subLinkType, sp->firstColType) ||
+		(sp->useHashTable && agg_hashed_test_raises(sp->testexpr, support_call_raises, w));
 
 	w->inits = sub;
 	raises = raises || raising_walker((Node *) sub->parse, w);
@@ -844,9 +821,25 @@ agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
 }
 
 bool
+agg_query_dropped_may_raise(Query *q, Node *n)
+{
+	RaiseWalk	w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL,.unrun = true,.unplanned = true};
+
+	return raising_walker(n, &w);
+}
+
+bool
+agg_planned_dim_may_raise(PlannerInfo *root, Node *n)
+{
+	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root,.unrun = true};
+
+	return raising_walker(n, &w);
+}
+
+bool
 agg_planned_query_may_raise(PlannerInfo *root)
 {
-	RaiseWalk	w = {.inits = root,.glob = root->glob,.planned = root};
+	RaiseWalk	w = {.inits = root,.glob = root->glob,.planned = root,.unrun = true};
 
 	return raising_walker((Node *) root->parse, &w);
 }
@@ -949,7 +942,7 @@ subplan_runs_at_start(PlannerInfo *root, SubPlan *sp)
 	PlannerInfo *sub;
 	Query	   *q;
 	OuterRef	oref = {root, 0, 0};
-	RaiseWalk	w = {.root = root,.glob = glob};
+	RaiseWalk	w = {.root = root,.glob = glob,.unrun = true};
 
 	if (sp->plan_id < 1 || sp->plan_id > list_length(glob->subroots))
 		return false;
@@ -983,5 +976,5 @@ initplan_ok(PlannerInfo *root, Param *prm)
 
 	if (sp == NULL || sp->parParam != NIL || sp->args != NIL || !subplan_runs_at_start(root, sp))
 		return false;
-	return sp->subLinkType == ARRAY_SUBLINK || (sp->subLinkType == EXPR_SUBLINK && sift_agg_query_one_row_at_most(((PlannerInfo *) list_nth(root->glob->subroots, sp->plan_id - 1))->parse));
+	return (sp->subLinkType == ARRAY_SUBLINK && !agg_sublink_accumulates_arrays(sp->subLinkType, sp->firstColType)) || (sp->subLinkType == EXPR_SUBLINK && sift_agg_query_one_row_at_most(((PlannerInfo *) list_nth(root->glob->subroots, sp->plan_id - 1))->parse));
 }

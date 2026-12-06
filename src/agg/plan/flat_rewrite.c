@@ -367,8 +367,9 @@ drop_in(Query *q, Node *jt, Bitmapset *around)
 	if (j->jointype != JOIN_LEFT || !IsA(j->rarg, RangeTblRef))
 		return jt;
 	rte = rt_fetch(((RangeTblRef *) j->rarg)->rtindex, q->rtable);
-	if (rte->rtekind != RTE_SUBQUERY || !sift_agg_one_row_query(rte->subquery) || contain_volatile_functions(j->quals) || agg_query_expr_may_raise(q, j->quals) ||
-		agg_query_expr_may_raise(q, (Node *) rte->subquery) || is_read(q, j, ((RangeTblRef *) j->rarg)->rtindex, around))
+	if (rte->rtekind != RTE_SUBQUERY || !sift_agg_one_row_query(rte->subquery) || contain_volatile_functions(j->quals) ||
+		agg_query_dropped_may_raise(q, (Node *) list_make2(j->quals, rte->subquery)) ||
+		is_read(q, j, ((RangeTblRef *) j->rarg)->rtindex, around))
 		return jt;
 	/* the planner counts the outer joins of the range table and expects each in the join tree */
 	if (j->rtindex != 0)
