@@ -461,23 +461,27 @@ rel_raises(PlannerInfo *root, const RelOptInfo *rel, Relids rels)
 {
 	RangeTblEntry *rte = root->simple_rte_array[rel->relid];
 
-	return rte->rtekind == RTE_TABLEFUNC || agg_planned_clauses_may_raise(root, dim_clauses(rel->joininfo, rels, dim_clauses(rel->baserestrictinfo, rels, NIL))) ||
-		agg_planned_expr_may_raise(root, scanned_exprs(rte)) ||
-		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_query_may_raise(rel->subroot) :
-										  agg_planned_expr_may_raise(root, (Node *) rte->subquery)));
+	return rte->rtekind == RTE_TABLEFUNC ||
+		agg_planned_dim_may_raise(root, (Node *) list_make2(dim_clauses(rel->joininfo, rels, dim_clauses(rel->baserestrictinfo, rels, NIL)), scanned_exprs(rte))) ||
+		(rte->rtekind == RTE_SUBQUERY && (rel->subroot != NULL ? agg_planned_query_may_raise(rel->subroot) : agg_planned_dim_may_raise(root, (Node *) rte->subquery)));
 }
 
-/* the btree family opf compares lt and rt by a function of a user's: its equality operator or its comparison, which a merge join calls */
+/* the btree family opf compares lt and rt by a function of a user's: its equality operator, the hash functions a hash join by it calls, or its comparison, which a merge join calls */
 static bool
 user_btree_pair(Oid opf, Oid lt, Oid rt)
 {
 	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
 	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
 	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
+	Oid			lhash = InvalidOid,
+				rhash = InvalidOid;
 
 	if (HeapTupleIsValid(tup))
 		ReleaseSysCache(tup);
-	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
+	if (OidIsValid(eq))
+		get_op_hash_functions(eq, &lhash, &rhash);
+	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || lhash >= FirstNormalObjectId || rhash >= FirstNormalObjectId ||
+					 get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
 }
 
 /*
@@ -522,7 +526,7 @@ eclasses_raise(PlannerInfo *root, Relids rels)
 		clauses = dim_clauses(ec->ec_sources, rels, clauses);
 		raises |= derived_raises(ec, members, inside);
 	}
-	return raises || agg_planned_clauses_may_raise(root, clauses);
+	return raises || agg_planned_dim_may_raise(root, (Node *) clauses);
 }
 
 bool

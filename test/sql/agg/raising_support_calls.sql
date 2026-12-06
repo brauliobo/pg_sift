@@ -165,12 +165,10 @@ INSERT INTO d_mc_big SELECT g, g % 100 FROM generate_series(1, 5000) g;
 INSERT INTO d_ma_small SELECT g FROM generate_series(1, 3) g;
 INSERT INTO d_mb_small SELECT g FROM generate_series(1, 3) g;
 VACUUM (FREEZE, ANALYZE) d_mc_big, d_ma_small, d_mb_small;
--- joined in the order written, a and b first by the equality derived from their conditions with c, whose merge join calls the comparison of int4 and int8 of the family
-SET join_collapse_limit = 1;
+-- a and b of 3 rows each are joined first, by the equality derived from their conditions with c, whose merge join calls the comparison of int4 and int8 of the family
 SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t,
  check_plan(t || ': derived equality of a family of a user''s', format($q$SELECT c.k, count(*) FROM %s f LEFT JOIN (d_ma_small a JOIN d_mb_small b ON true
    JOIN d_mc_big c ON a.k === c.k AND b.k === c.k) ON c.id = f.dim_id WHERE f.id + f.v < 0 GROUP BY 1$q$, t)) c;
-RESET join_collapse_limit;
 
 -- XML expressions, JSON constructors and the next value of a sequence raise by themselves
 SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
