@@ -53,6 +53,12 @@ SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM 
  t         | t
 (1 row)
 
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM attrs a WHERE a.id IN (SELECT attr_id FROM members WHERE grp_id = 1) AND a.label <> ''zzz''');
+ pk_probes | parity_ok 
+-----------+-----------
+ t         | t
+(1 row)
+
 COMMIT;
 -- 2. many keys: the filter reads id and kind from entities_col, no row read again from the heap
 CREATE TABLE entities (id int PRIMARY KEY, kind text NOT NULL, w numeric(10, 2), pad text NOT NULL) WITH (autovacuum_enabled = false);
@@ -126,6 +132,28 @@ SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM 
  t         | t
 (1 row)
 
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1) AND a.label <> ''zzz''');
+ pk_probes | parity_ok 
+-----------+-----------
+ t         | t
+(1 row)
+
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, length(a.pad) FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1) AND a.label <> ''zzz''');
+ pk_probes | parity_ok 
+-----------+-----------
+ t         | t
+(1 row)
+
+BEGIN;
+SET LOCAL seq_page_cost = 100;
+SET LOCAL random_page_cost = 4;
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1) AND a.label <> ''zzz''');
+ pk_probes | parity_ok 
+-----------+-----------
+ t         | t
+(1 row)
+
+COMMIT;
 SELECT sip AS parallel_sip, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 2)');
  parallel_sip | parity_ok 
 --------------+-----------

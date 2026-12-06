@@ -379,6 +379,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	const double rows = clamp_row_est(rel->rows * j->kept);
 	Cost		open,
 				scan,
+				dim_cost,
 				total,
 				cover_open,
 				cover_scan;
@@ -393,24 +394,28 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 	if ((cover = rel_covered(root, rel, src)))
 		sift_agg_source_scan_price(root, rel, src, j->fact_key->varattno, &cover_open, &cover_scan);
 	if (!cover || src->is_table)
-	{
 		sift_agg_source_filter_price(root, rel, src, j->fact_key->varattno, &open, &scan);
-		scan += sip_fetch_cost(rel, src->is_table, rows);
+	if (!src->is_table && sift_agg_lead_heap_att(src->ix) != j->fact_key->varattno)
+	{
+		const double prune = rel->baserestrictinfo == NIL ? 1.0 : sift_agg_index_prune(root, rel, src->ix, rel->baserestrictinfo);
+		const Cost	floor = Max(cover ? cover_open : open,
+								prune * (sift_agg_cold_share(src->ix->pages) * Max((double) src->ix->pages, 1.0) * seq_page_cost +
+										 SIFT_TABLE_VET_OPS * cpu_operator_cost * Max(rel->tuples, 1.0)));
+
+		if (cover)
+			cover_scan = Max(cover_scan, floor);
+		else
+			scan = Max(scan, floor);
 	}
+	if (!cover || src->is_table)
+		scan += sip_fetch_cost(rel, src->is_table, rows);
 	if (cover && (!src->is_table || cover_scan < scan))
 		open = cover_open, scan = cover_scan;
 	else
 		cover = false;
-	if (!src->is_table && sift_agg_lead_heap_att(src->ix) != j->fact_key->varattno && rel->baserestrictinfo == NIL)
-	{
-		const Cost	floor = open + Max((double) src->ix->pages, 1.0) * seq_page_cost +
-			(SIFT_TABLE_VET_OPS * cpu_operator_cost + 0.5 * cpu_tuple_cost) * Max(rel->tuples, 1.0);
-
-		if (scan < floor)
-			scan = floor;
-	}
 	ints = lappend_int(lappend_int(ints, src->is_table), cover);
-	total = scan + sift_agg_rel_read_cost(j->dim) + cpu_operator_cost * rel->rows;
+	dim_cost = sift_agg_rel_read_cost(j->dim);
+	total = scan + dim_cost + cpu_operator_cost * rel->rows;
 	priv = list_make3(ints, pushable(rel, &src->input), clauses_of(j->dim->baserestrictinfo));
 	sift_agg_add_path(rel, &sift_agg_sip_path_methods, open, total, rows, NIL, priv, NIL);
 	if (rel->consider_parallel && j->dim->consider_parallel && root->glob->parallelModeOK &&
@@ -437,9 +442,10 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 				if (leader > 0.0)
 					div += leader;
 			}
+			div = 1.0 + 0.5 * (div - 1.0);
 			cp->path.rows = clamp_row_est(rows / div);
 			cp->path.startup_cost = open;
-			cp->path.total_cost = open + (total - open) / div;
+			cp->path.total_cost = open + dim_cost + (total - dim_cost - open) / div;
 			cp->custom_private = priv;
 			cp->methods = &sift_agg_sip_path_methods;
 			add_partial_path(rel, &cp->path);

@@ -46,6 +46,7 @@ SET LOCAL seq_page_cost = 100;
 SET LOCAL random_page_cost = 4;
 SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT f.id FROM facts f JOIN attrs a ON a.id = f.attr_id WHERE f.attr_id IN (SELECT attr_id FROM members WHERE grp_id = 1) ORDER BY f.dt DESC, f.id DESC LIMIT 20');
 SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM attrs a WHERE a.id IN (SELECT attr_id FROM members WHERE grp_id = 1)');
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM attrs a WHERE a.id IN (SELECT attr_id FROM members WHERE grp_id = 1) AND a.label <> ''zzz''');
 COMMIT;
 
 -- 2. many keys: the filter reads id and kind from entities_col, no row read again from the heap
@@ -90,6 +91,13 @@ VACUUM (FREEZE, ANALYZE) wide_attrs, wide_members;
 
 RESET max_parallel_workers_per_gather;
 SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1)');
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1) AND a.label <> ''zzz''');
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, length(a.pad) FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1) AND a.label <> ''zzz''');
+BEGIN;
+SET LOCAL seq_page_cost = 100;
+SET LOCAL random_page_cost = 4;
+SELECT NOT sip AS pk_probes, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 1) AND a.label <> ''zzz''');
+COMMIT;
 SELECT sip AS parallel_sip, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 2)');
 SET max_parallel_workers_per_gather = 0;
 SELECT sip, rereads = 0 AS zero_rereads, parity_ok FROM sip_plan('SELECT a.id, a.label FROM wide_attrs a WHERE a.id IN (SELECT attr_id FROM wide_members WHERE grp_id = 2)');
