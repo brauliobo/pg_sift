@@ -79,6 +79,9 @@ typedef struct ArmPrice
 
 static List *arms;
 
+/* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): add_path takes paths this close as costing the same */
+#define PG_COST_FUZZ	1.01
+
 #define AGG_REFUSAL_ROW(id, slug, text, limit, by_design, action) {slug, text, limit, by_design, action},
 static const struct
 {
@@ -335,14 +338,18 @@ arm_why(const ArmPrice *a)
 	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
 }
 
-/* what the row of the arm names beside its reason; EXPLAIN (SIFT) names the costs of a cost refusal and what the scan's was priced from */
+/*
+ * what the row of the arm names beside its reason; EXPLAIN (SIFT) names the costs of a cost refusal and what the scan's was priced from. A scan PostgreSQL dropped although it priced
+ * below the normal plan was within its fuzz factor (STD_FUZZ_FACTOR), where the normal plan wins by its order, rows or parallel safety
+ */
 static const char *
 arm_detail(const ArmPrice *a)
 {
 	const AggRefusal why = arm_why(a);
 
 	if (why == AGG_REFUSE_COST && why != a->why && explaining && a->normal >= 0)
-		return psprintf("sift_cost=%.2f vs pg_cost=%.2f%s%s", a->scan, a->normal, a->cost_note != NULL ? ", " : "", a->cost_note != NULL ? a->cost_note : "");
+		return psprintf("sift_cost=%.2f vs pg_cost=%.2f%s%s%s", a->scan, a->normal, a->scan < a->normal && a->scan * PG_COST_FUZZ >= a->normal ? ", equal within PostgreSQL's fuzz factor of 1%" : "",
+						a->cost_note != NULL ? ", " : "", a->cost_note != NULL ? a->cost_note : "");
 	return why == AGG_REFUSE_GROUP_MEMORY ? a->spill_detail : why == a->why ? a->detail : NULL;
 }
 

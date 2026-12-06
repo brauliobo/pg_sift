@@ -36,11 +36,14 @@ typedef struct SiftAggLateralDim
 
 /*
  * The dimension of the lateral relation of home, as relation relid of root. home is root, or the planner of an EXISTS sub-select of root, whose relations map (indexed by their relid in home)
- * names in root. false when the sub-select is not of the shape above.
+ * names in root; unread: one with no row, which a LEFT JOIN whose outputs no one reads keeps every row through. false when the sub-select is not of the shape above.
  */
-extern bool sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggLateralDim *out);
+extern bool sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, bool unread, SiftAggLateralDim *out);
 
-/* The same as dimension at in sh: the keys probe the columns of the relations before it (a column of the fact table, of the element or of an earlier dimension), or an expression of them */
+/*
+ * The same as dimension at in sh: the keys probe the columns of the relations before it (a column of the fact table, of the element or of an earlier dimension), or an expression of them. A
+ * LEFT JOIN whose outputs no one reads has a dimension of no row; the dimension of one whose keys are columns of those relations may be read by probes for the keys their rows hold
+ */
 extern bool sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at);
 
 /* The plan of the node is made: the relations of its dimensions stand for the sub-selects they replace (their plans are read by set_plan_references) */

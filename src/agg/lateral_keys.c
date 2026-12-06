@@ -1,6 +1,6 @@
 /*
- * agg/lateral_keys.c - the parts of the query that runs a lateral sub-select for each key of the fact rows (agg/lateral_keys.h): the columns of the fact table it reads, those columns as the
- * columns of the query of the keys, the relation of a sub-select and the keys the rows of the fact table hold.
+ * agg/lateral_keys.c - the parts of the query that runs a lateral sub-select for each key of the rows before it (agg/lateral_keys.h): the outer columns it reads, those columns as the
+ * columns of the query of the keys, that query, the relation of a sub-select and the keys the rows hold.
  */
 #include "postgres.h"
 
@@ -8,20 +8,29 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "parser/parse_clause.h"
+#include "parser/parse_oper.h"
+#include "parser/parse_relation.h"
+#include "parser/parsetree.h"
 #include "utils/selfuncs.h"
 
 #include "agg/lateral_keys.h"
 
-/* the columns of the fact table that a sub-select reads one level up; ok unset when it reads another relation outside itself */
-typedef struct FactCols
+/* the columns of the relations one level up that a sub-select reads; ok unset when it reads a system column or a relation further up */
+typedef struct OuterCols
 {
-	Index		fact;
 	List	   *cols;
 	bool		ok;
-} FactCols;
+} OuterCols;
 
 static bool
-fact_cols_walker(Node *n, FactCols *f)
+same_col(const Var *a, const Var *b)
+{
+	return a->varno == b->varno && a->varattno == b->varattno;
+}
+
+static bool
+outer_cols_walker(Node *n, OuterCols *f)
 {
 	if (n == NULL)
 		return false;
@@ -30,20 +39,19 @@ fact_cols_walker(Node *n, FactCols *f)
 		const Var  *v = (const Var *) n;
 		bool		seen = false;
 
-		f->ok &= v->varlevelsup == 1 && v->varno == f->fact && v->varattno > 0;
+		f->ok &= v->varlevelsup == 1 && v->varattno > 0;
 		foreach_node(Var, c, f->cols)
-			seen |= c->varattno == v->varattno;
+			seen |= same_col(c, v);
 		if (f->ok && !seen)
 			f->cols = lappend(f->cols, copyObject((Var *) v));
 		return false;
 	}
-	return expression_tree_walker(n, fact_cols_walker, f);
+	return expression_tree_walker(n, outer_cols_walker, f);
 }
 
-/* the column of the fact table as the column of the keys at the level up levels above: its place among cols */
+/* a column of cols as the column of the keys at the level up levels above: its place among cols */
 typedef struct KeyCols
 {
-	Index		fact;
 	List	   *cols;
 	int			up;
 } KeyCols;
@@ -53,46 +61,41 @@ key_cols_mutator(Node *n, KeyCols *k)
 {
 	if (n == NULL)
 		return NULL;
-	if (IsA(n, Var) && ((const Var *) n)->varno == k->fact && ((const Var *) n)->varlevelsup == k->up)
-	{
-		Var		   *v = copyObject((Var *) n);
-		int			at = 0;
-
+	if (IsA(n, Var) && ((const Var *) n)->varlevelsup == k->up)
 		foreach_node(Var, c, k->cols)
-		{
-			at++;
-			if (c->varattno == v->varattno)
-				break;
-		}
-		v->varno = v->varnosyn = 1;
-		v->varattno = v->varattnosyn = at;
-		v->varnullingrels = NULL;
-		return (Node *) v;
-	}
+			if (same_col(c, (const Var *) n))
+			{
+				Var		   *v = copyObject((Var *) n);
+
+				v->varno = v->varnosyn = 1;
+				v->varattno = v->varattnosyn = foreach_current_index(c) + 1;
+				v->varnullingrels = NULL;
+				return (Node *) v;
+			}
 	return expression_tree_mutator(n, key_cols_mutator, k);
 }
 
 List *
-sift_agg_fact_cols(Query *sub, Index fact)
+sift_agg_outer_cols(Query *sub)
 {
-	FactCols	f = {fact, NIL, true};
+	OuterCols	f = {NIL, true};
 
-	query_tree_walker(sub, fact_cols_walker, &f, 0);
+	query_tree_walker(sub, outer_cols_walker, &f, 0);
 	return f.ok ? f.cols : NIL;
 }
 
 Query *
-sift_agg_key_cols_query(const Query *sub, Index fact, List *cols)
+sift_agg_key_cols_query(const Query *sub, List *cols)
 {
-	KeyCols		k = {fact, cols, 1};
+	KeyCols		k = {cols, 1};
 
 	return query_tree_mutator((Query *) copyObject(sub), key_cols_mutator, &k, 0);
 }
 
 Node *
-sift_agg_key_cols(Node *n, Index fact, List *cols)
+sift_agg_key_cols(Node *n, List *cols)
 {
-	KeyCols		k = {fact, cols, 0};
+	KeyCols		k = {cols, 0};
 
 	return key_cols_mutator(n, &k);
 }
@@ -114,23 +117,140 @@ sift_agg_subquery_rte(Query *sub, const char *name, bool lateral)
 	return rte;
 }
 
-/* the keys of the fact rows the sub-select is run for: the rows of the fact table its own conditions keep (not those of the joins above it), at most the distinct values of its columns cols */
-double
-sift_agg_fact_keys(PlannerInfo *root, const RelOptInfo *fact, List *cols)
+typedef struct Remap
 {
-	double		keys = 1;
+	const Index *map;
+	bool		ok;
+} Remap;
 
+static Node *
+remap_mutator(Node *n, Remap *m)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var		   *v = copyObject((Var *) n);
+
+		m->ok &= v->varlevelsup == 0 && m->map[v->varno] != 0;
+		v->varno = v->varnosyn = m->map[v->varno];
+		v->varnullingrels = NULL;
+		return (Node *) v;
+	}
+	if (IsA(n, Param) || IsA(n, SubPlan) || IsA(n, PlaceHolderVar))
+		m->ok = false;
+	return expression_tree_mutator(n, remap_mutator, m);
+}
+
+Node *
+sift_agg_remap_columns(Node *n, const Index *map, bool *ok)
+{
+	Remap		m = {map, true};
+	Node	   *out = remap_mutator(n, &m);
+
+	*ok &= m.ok;
+	return out;
+}
+
+SortGroupClause *
+sift_agg_sort_clause(Query *q, TargetEntry *tle)
+{
+	SortGroupClause *sgc = makeNode(SortGroupClause);
+
+	get_sort_group_operators(exprType((Node *) tle->expr), true, true, false, &sgc->sortop, &sgc->eqop, NULL, &sgc->hashable);
+	sgc->tleSortGroupRef = assignSortGroupRef(tle, q->targetList);
+	return sgc;
+}
+
+/* the relation of root as the relation at of the query of the keys: its columns and those of the function it calls as map names them; NULL when the function reads another relation */
+static RangeTblEntry *
+keys_rte(PlannerInfo *root, Query *q, const RelOptInfo *rel, const Index *map)
+{
+	RangeTblEntry *rte = copyObject(planner_rt_fetch(rel->relid, root));
+	bool		ok = true;
+
+	if (rte->perminfoindex != 0)
+	{
+		q->rteperminfos = lappend(q->rteperminfos, copyObject(getRTEPermissionInfo(root->parse->rteperminfos, rte)));
+		rte->perminfoindex = list_length(q->rteperminfos);
+	}
+	rte->securityQuals = NIL;
+	rte->functions = (List *) sift_agg_remap_columns((Node *) rte->functions, map, &ok);
+	return ok ? rte : NULL;
+}
+
+Query *
+sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
+{
+	Query	   *q = makeNode(Query);
+	Index	   *map = palloc0(root->simple_rel_array_size * sizeof(Index));
+	List	   *from = NIL,
+			   *conds = NIL;
+
+	quals = list_copy(quals);
+
+	q->commandType = CMD_SELECT;
+	q->querySource = QSRC_ORIGINAL;
+	q->canSetTag = true;
+	foreach_node(RelOptInfo, rel, rels)
+		map[rel->relid] = foreach_current_index(rel) + 1;
+	foreach_node(RelOptInfo, rel, rels)
+	{
+		RangeTblEntry *rte = keys_rte(root, q, rel, map);
+		RangeTblRef *ref = makeNode(RangeTblRef);
+
+		if (rte == NULL)
+			return NULL;
+		q->rtable = lappend(q->rtable, rte);
+		ref->rtindex = list_length(q->rtable);
+		from = lappend(from, ref);
+		foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+			quals = lappend(quals, ri->clause);
+	}
+	foreach_ptr(Node, c, quals)
+	{
+		bool		ok = true;
+		Node	   *r = sift_agg_remap_columns(c, map, &ok);
+
+		if (ok)
+			conds = lappend(conds, r);
+	}
+	q->jointree = makeFromExpr(from, conds == NIL ? NULL : (Node *) make_ands_explicit(conds));
+	foreach_node(Var, c, cols)
+	{
+		TargetEntry *te = makeTargetEntry((Expr *) makeVar(map[c->varno], c->varattno, c->vartype, c->vartypmod, c->varcollid, 0), foreach_current_index(c) + 1,
+										  psprintf("sift_col%d", foreach_current_index(c) + 1), false);
+
+		q->targetList = lappend(q->targetList, te);
+		q->distinctClause = lappend(q->distinctClause, sift_agg_sort_clause(q, te));
+	}
+	return q;
+}
+
+/*
+ * the keys the sub-select is run for: the rows of the first relation (the fact table) its own conditions keep (not those of the joins above it), crossed with the rows of the others, at most the
+ * distinct values of the columns cols
+ */
+double
+sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
+{
+	const RelOptInfo *fact = linitial_node(RelOptInfo, rels);
+	double		keys = 1;
+	double		rows = clamp_row_est(fact->tuples * clauselist_selectivity(root, fact->baserestrictinfo, 0, JOIN_INNER, NULL));
+
+	foreach_node(RelOptInfo, rel, rels)
+		if (rel != fact)
+			rows *= Max(rel->rows, 1.0);
 	foreach_node(Var, c, cols)
 	{
 		Var		   *v = copyObject(c);
 		VariableStatData vd;
 		bool		isdefault;
 
-		v->varno = v->varnosyn = fact->relid;
 		v->varlevelsup = 0;
 		examine_variable(root, (Node *) v, 0, &vd);
 		keys *= get_variable_numdistinct(&vd, &isdefault);
 		ReleaseVariableStats(vd);
 	}
-	return Min(clamp_row_est(fact->tuples * clauselist_selectivity(root, fact->baserestrictinfo, 0, JOIN_INNER, NULL)), keys);
+	return Min(rows, keys);
 }
