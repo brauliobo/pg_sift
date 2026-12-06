@@ -660,6 +660,21 @@ add_derive(AggPlan *p, const SiftAggDerive *d)
 }
 
 /*
+ * A piped join keeps every fact row (no series, residual or ON conditions, computed keys, or non-LEFT/lateral dimensions) and has no raising post-join expression that would reorder errors against a pre-join derivation.
+ */
+static bool
+piped_keeps_fact(const SiftAggExt *x)
+{
+	if (x->series.lo > 0 || x->resid != NIL || x->kexpr != NIL || (x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)))
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+		if ((x->dim[d].mode != SAGG_J_LEFT_EQUI && x->dim[d].mode != SAGG_J_RANGE_LEFT) ||
+			x->on[d] != NIL || x->dim[d].first_row || x->dim[d].probed)
+			return false;
+	return true;
+}
+
+/*
  * the derivations the scan computes before the pipe of a join are those of PostgreSQL's evaluator (agg/expr/pg.h) over columns of the fact table and of the element of its unnest: the pipe has a vector
  * for each, which the rows of a RIGHT or FULL join's dimension that no fact row matched have NULL, as an expression that is NULL on NULL inputs has them. Any other is one of the joined rows
  * (sift_agg_star_joined_col)
@@ -672,7 +687,7 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 
 	if (x == NULL)
 		return true;
-	if (sift_agg_ext_piped(x) && agg_node_may_raise((Node *) e))
+	if (sift_agg_ext_piped(x) && !piped_keeps_fact(x) && agg_node_may_raise((Node *) e))
 		return false;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
@@ -702,6 +717,7 @@ sift_agg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 
 	if (p->pg_derive || !join_derive_ok(p, e) || !sift_agg_derive_of(&rs, e, key, &d, &restype) || !pipe_carries(p, &d) || (at = add_derive(p, &d)) == 0)
 		return false;
+	p->derive_raises |= agg_node_may_raise((Node *) e);
 	*col = (SiftAggCol) {.attno = d.src.attno,.typid = restype,.scale = d.kind == SVD_NUM_EXPR ? (int) d.aux : 0,.derive = at};
 	return true;
 }
@@ -809,6 +825,7 @@ sift_agg_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 	datum = !key && !sift_agg_type_native(restype) && sift_dkey_datum_type(restype);
 	if (!(sift_agg_type_native(restype) || datum || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))) || (at = add_derive(p, &d)) == 0)
 		return false;
+	p->derive_raises |= agg_node_may_raise((Node *) e);
 	*col = (SiftAggCol) {.attno = d.src.attno,.typid = restype,.scale = datum ? SIFT_AGG_SCALE_DATUM : 0,.derive = at,.collid = exprCollation((Node *) e)};
 	return true;
 }

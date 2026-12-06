@@ -39,6 +39,7 @@
 #include "agg/join/pairs.h"
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
+#include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
@@ -796,7 +797,8 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	const Oid	restype = getBaseType(exprType((Node *) e));
 	Node	   *je;
 
-	if (!sift_agg_ext_piped(x) || !sift_agg_pgexpr_plan_ok(p->root, (Expr *) sift_agg_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
+	if (!sift_agg_ext_piped(x) || (p->derive_raises && agg_node_may_raise((Node *) e)) ||
+		!sift_agg_pgexpr_plan_ok(p->root, (Expr *) sift_agg_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
 		!(sift_agg_type_native(restype) || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))))
 		return false;
 	if ((je = sift_agg_pair_expr(p, (Node *) e)) == NULL)

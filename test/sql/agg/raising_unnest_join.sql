@@ -366,6 +366,15 @@ SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
  ('one table, raising cast output', $q$SELECT id, (metrics -> 'b')::bigint AS b FROM %s ORDER BY id LIMIT 5$q$),
  ('one table, quiet output', $q$SELECT id, metrics ->> 'b' AS b FROM %s ORDER BY id LIMIT 5$q$)) v(name, q),
  check_query(t || ': Top-N, ' || v.name, format(v.q, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
+ ('outer WHERE drops raising row', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id WHERE d.kind = 'k1' ORDER BY f.id, (f.metrics -> 'x')::float8 LIMIT 5$q$),
+ ('outer OR WHERE drops raising row', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id WHERE d.kind IS NULL OR d.kind = 'k1' ORDER BY f.id, (f.metrics -> 'x')::float8 LIMIT 5$q$),
+ ('raising cast then raising dim key', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY (f.metrics -> 'x')::float8, 100.0 / (d.id - 5) LIMIT 5$q$),
+ ('raising dim key then raising cast', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY 100.0 / (d.id - 5), (f.metrics -> 'x')::float8 LIMIT 5$q$)) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+SELECT c.label, c.same FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t,
+ check_query(t || ': FILTER excludes raising row',
+  format($q$SELECT d.kind, sum((f.metrics -> 'x')::float8) FILTER (WHERE f.id < 300) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id GROUP BY 1$q$, t)) c;
 
 -- The arms of a FILTER after an EXISTS over the same unnest, which raised for the row first, and conditions that cannot raise: the scan keeps them; another unnest, or a condition of
 -- its own that may raise, keeps the normal plan, as a CASE whose EXISTS is not its first WHEN, a raising aggregate of the HAVING, and a raising key of a dimension; an ON clause

@@ -818,6 +818,33 @@ SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
  facts_tn1: Top-N, one table, quiet output        | t    | t    | [{"b": "2", "id": 1}, {"b": "3", "id": 2}, {"b": "4", "id": 3}, {"b": "5", "id": 4}, {"b":
 (16 rows)
 
+SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
+ ('outer WHERE drops raising row', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id WHERE d.kind = 'k1' ORDER BY f.id, (f.metrics -> 'x')::float8 LIMIT 5$q$),
+ ('outer OR WHERE drops raising row', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id WHERE d.kind IS NULL OR d.kind = 'k1' ORDER BY f.id, (f.metrics -> 'x')::float8 LIMIT 5$q$),
+ ('raising cast then raising dim key', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY (f.metrics -> 'x')::float8, 100.0 / (d.id - 5) LIMIT 5$q$),
+ ('raising dim key then raising cast', $q$SELECT f.id, d.kind FROM %s f LEFT JOIN dims d ON d.id = f.dim_id ORDER BY 100.0 / (d.id - 5), (f.metrics -> 'x')::float8 LIMIT 5$q$)) v(name, q),
+ check_query(t || ': ' || v.name, format(v.q, t)) c;
+                    label                     | scan | same |                                          outcome                                           
+----------------------------------------------+------+------+--------------------------------------------------------------------------------------------
+ facts_tn: outer WHERE drops raising row      | t    | t    | [{"id": 12, "kind": "k1"}, {"id": 15, "kind": "k1"}, {"id": 3, "kind": "k1"}, {"id": 6, "k
+ facts_tn: outer OR WHERE drops raising row   | f    | t    | [{"id": 12, "kind": "k1"}, {"id": 15, "kind": "k1"}, {"id": 3, "kind": "k1"}, {"id": 6, "k
+ facts_tn: raising cast then raising dim key  | f    | t    | 22012 division by zero
+ facts_tn: raising dim key then raising cast  | f    | t    | 22012 division by zero
+ facts_tn1: outer WHERE drops raising row     | t    | t    | [{"id": 12, "kind": "k1"}, {"id": 15, "kind": "k1"}, {"id": 3, "kind": "k1"}, {"id": 6, "k
+ facts_tn1: outer OR WHERE drops raising row  | f    | t    | [{"id": 12, "kind": "k1"}, {"id": 15, "kind": "k1"}, {"id": 3, "kind": "k1"}, {"id": 6, "k
+ facts_tn1: raising cast then raising dim key | f    | t    | 22012 division by zero
+ facts_tn1: raising dim key then raising cast | f    | t    | 22012 division by zero
+(8 rows)
+
+SELECT c.label, c.same FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t,
+ check_query(t || ': FILTER excludes raising row',
+  format($q$SELECT d.kind, sum((f.metrics -> 'x')::float8) FILTER (WHERE f.id < 300) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id GROUP BY 1$q$, t)) c;
+                 label                  | same 
+----------------------------------------+------
+ facts_tn: FILTER excludes raising row  | t
+ facts_tn1: FILTER excludes raising row | t
+(2 rows)
+
 -- The arms of a FILTER after an EXISTS over the same unnest, which raised for the row first, and conditions that cannot raise: the scan keeps them; another unnest, or a condition of
 -- its own that may raise, keeps the normal plan, as a CASE whose EXISTS is not its first WHEN, a raising aggregate of the HAVING, and a raising key of a dimension; an ON clause
 -- PostgreSQL proved true by a constant of the WHERE raises nothing
