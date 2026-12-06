@@ -222,7 +222,7 @@ wal_pace(void)
 		int64		elapsed_ms;
 		int			kbps;
 
-		if (ConfigReloadPending && MyBackendType == B_BG_WORKER)
+		if (ConfigReloadPending && (MyBackendType == B_BG_WORKER || AmAutoVacuumWorkerProcess()))
 		{
 			ConfigReloadPending = false;
 			ProcessConfigFile(PGC_SIGHUP);

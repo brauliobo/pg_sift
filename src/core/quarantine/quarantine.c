@@ -307,7 +307,8 @@ sift_quar_publish(QuarShm *q)
 			if (e == NULL)
 			{
 				pg_atomic_fetch_add_u32(&q->overflowed, 1);
-				sift_quar_spill_add(q, &copy.file);
+				if (copy.confirmed || !recovery)
+					sift_quar_spill_add(q, &copy.file);
 				any_unpub = true;
 				continue;
 			}

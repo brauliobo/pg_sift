@@ -591,16 +591,6 @@ test_pool_stop(void)
 	}
 }
 
-static void
-job_delay(int worker, void *arg)
-{
-	PoolJob    *j = arg;
-
-	atomic_fetch_add(&j->started, 1);
-	nanosleep(&(struct timespec) {.tv_sec = 0,.tv_nsec = 30 * 1000000L}, NULL);
-	atomic_store(&j->ran[worker], 1);
-}
-
 #ifndef __SANITIZE_THREAD__
 typedef struct WaitCancelArg
 {
@@ -621,6 +611,16 @@ fire_cancel_after(void *arg)
 		QueryCancelPending = true;
 	InterruptPending = true;
 	return NULL;
+}
+
+static void
+job_delay(int worker, void *arg)
+{
+	PoolJob    *j = arg;
+
+	atomic_fetch_add(&j->started, 1);
+	nanosleep(&(struct timespec) {.tv_sec = 0,.tv_nsec = 30 * 1000000L}, NULL);
+	atomic_store(&j->ran[worker], 1);
 }
 
 static void

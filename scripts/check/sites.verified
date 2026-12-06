@@ -182,3 +182,4 @@ src/agg/call_raises.c	own_comparison	guarded	the type is a member type of a comp
 src/agg/call_raises.c	family_of_user	guarded	the family is one get_mergejoin_opfamilies found for an operator of the statement being planned, which the parser resolved; a list of the syscache is empty for a family of no member, never NULL
 src/agg/plan/ast.c	sift_agg_sort_clause	guarded	the type is exprType of a TargetEntry of the statement being planned, which the parser resolved; lookup_type_cache never returns NULL and both lt_opr and eq_opr are tested with OidIsValid on the next line
 src/agg/lateral_plan.c	dimension_rel	guarded	ktype is exprType of a key TargetEntry of the statement being planned, which the parser resolved; lookup_type_cache never returns NULL and eq_opr is tested with OidIsValid on the next line
+src/core/quarantine/sql.c	spill_live	unreachable	pg_class (RelationRelationId) always exists
