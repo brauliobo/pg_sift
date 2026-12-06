@@ -178,20 +178,8 @@ preagg_ok(Relation rel, const char *value, const char **why)
 static void
 paths_check_set(Relation rel, const char *value)
 {
-	const char *p = value;
-
-	if (strncmp(p, "auto", 4) == 0 && (p[4] == '\0' || p[4] == ':'))
-		p = p[4] == ':' ? p + 5 + strspn(p + 5, " ") : "";
-	if (p[0] != '\0')
-	{
-		MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths opt check", ALLOCSET_SMALL_SIZES);
-		MemoryContext old = MemoryContextSwitchTo(cx);
-
-		(void) sift_col_shred_create_for(cx, RelationGetDescr(rel), RelationGetDescr(rel)->natts, p);
-		MemoryContextSwitchTo(old);
-		MemoryContextDelete(cx);
-	}
-	sift_tbl_f2_flush_all_slabs(rel);
+	sift_tbl_f2_paths_check_opt(rel, value);
+	sift_tbl_f2_paths_changed(rel);
 }
 
 bool

@@ -200,6 +200,8 @@ extern const SiftTxnStage *sift_stage_peek(Relation rel);
 
 /* Writes everything the transaction staged for the relation; the rows staged afterwards start a new stage */
 extern void sift_stage_flush(Relation rel);
+/* Records that the relation changed its leaf layout in the current (sub)transaction: staged rows flush as self-describing parts instead of L0 slabs until commit or abort */
+extern void sift_stage_note_uncommitted_layout(Relation rel);
 #ifdef SIFT_TESTING
 extern uint64 sift_stage_flushes;
 extern uint64 sift_stage_sub_scans;		/* the stages whose rows and deletes the end of a subtransaction read */

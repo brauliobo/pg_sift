@@ -1,0 +1,73 @@
+Parsed test spec with 2 sessions
+
+starting permutation: s1_set s2_insert s1_commit s2_vac s2_check
+step s1_set: BEGIN; SELECT sift.table_set_option('iso_paths', 'paths', 'doc.a int4, doc.b text');
+table_set_option
+----------------
+                
+(1 row)
+
+step s2_insert: INSERT INTO iso_paths VALUES (100, jsonb_build_object('a', 100, 'b', 's2')); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s2_vac: VACUUM iso_paths;
+step s2_check: SELECT count(*) AS n, sum((doc->>'a')::int) AS sum_a, (SELECT count(*) FROM sift.check('iso_paths'::regclass, true)) AS problems FROM iso_paths;
+n|sum_a|problems
+-+-----+--------
+6|  115|       0
+(1 row)
+
+
+starting permutation: s1_set s2_insert s1_abort s2_vac s2_check
+step s1_set: BEGIN; SELECT sift.table_set_option('iso_paths', 'paths', 'doc.a int4, doc.b text');
+table_set_option
+----------------
+                
+(1 row)
+
+step s2_insert: INSERT INTO iso_paths VALUES (100, jsonb_build_object('a', 100, 'b', 's2')); <waiting ...>
+step s1_abort: ROLLBACK;
+step s2_insert: <... completed>
+step s2_vac: VACUUM iso_paths;
+step s2_check: SELECT count(*) AS n, sum((doc->>'a')::int) AS sum_a, (SELECT count(*) FROM sift.check('iso_paths'::regclass, true)) AS problems FROM iso_paths;
+n|sum_a|problems
+-+-----+--------
+6|  115|       0
+(1 row)
+
+
+starting permutation: s1_reset s2_insert s1_commit s2_vac s2_check
+step s1_reset: BEGIN; SELECT sift.table_reset_option('iso_paths', 'paths');
+table_reset_option
+------------------
+                  
+(1 row)
+
+step s2_insert: INSERT INTO iso_paths VALUES (100, jsonb_build_object('a', 100, 'b', 's2')); <waiting ...>
+step s1_commit: COMMIT;
+step s2_insert: <... completed>
+step s2_vac: VACUUM iso_paths;
+step s2_check: SELECT count(*) AS n, sum((doc->>'a')::int) AS sum_a, (SELECT count(*) FROM sift.check('iso_paths'::regclass, true)) AS problems FROM iso_paths;
+n|sum_a|problems
+-+-----+--------
+6|  115|       0
+(1 row)
+
+
+starting permutation: s1_reset s2_insert s1_abort s2_vac s2_check
+step s1_reset: BEGIN; SELECT sift.table_reset_option('iso_paths', 'paths');
+table_reset_option
+------------------
+                  
+(1 row)
+
+step s2_insert: INSERT INTO iso_paths VALUES (100, jsonb_build_object('a', 100, 'b', 's2')); <waiting ...>
+step s1_abort: ROLLBACK;
+step s2_insert: <... completed>
+step s2_vac: VACUUM iso_paths;
+step s2_check: SELECT count(*) AS n, sum((doc->>'a')::int) AS sum_a, (SELECT count(*) FROM sift.check('iso_paths'::regclass, true)) AS problems FROM iso_paths;
+n|sum_a|problems
+-+-----+--------
+6|  115|       0
+(1 row)
+

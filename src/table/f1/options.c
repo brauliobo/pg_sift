@@ -448,20 +448,20 @@ sift_table_set_option(PG_FUNCTION_ARGS)
 		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("the value of an option must not be NULL"),
 						errhint("sift.table_reset_option takes the option off the table.")));
 	relid = PG_GETARG_OID(0);
-	rel = opt_open_owned(relid, ShareUpdateExclusiveLock, "sift.table_set_option()");
+	name = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	rel = opt_open_owned(relid, strcmp(name, "paths") == 0 ? AccessExclusiveLock : ShareUpdateExclusiveLock, "sift.table_set_option()");
 	ops = sift_tbl_ops(rel);
 	if (ops->option_check_set != NULL)
 	{
 		const char *why;
 
-		name = text_to_cstring(PG_GETARG_TEXT_PP(1));
 		canon = text_to_cstring(PG_GETARG_TEXT_PP(2));
 		if (!ops->option_check_set(rel, name, canon, &why))
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("option \"%s\" of sift_table \"%s\": %s", name, RelationGetRelationName(rel), why)));
 	}
 	else
 	{
-		id = opt_require(text_to_cstring(PG_GETARG_TEXT_PP(1)));
+		id = opt_require(name);
 		name = opt_desc[id].name;
 		/* the columns of a key_order are the table's: checked against it, not by the setting */
 		canon = id == SIFT_TBLOPT_KEY_ORDER ? sift_tbl_key_order_check(rel, text_to_cstring(PG_GETARG_TEXT_PP(2))) :
@@ -495,13 +495,12 @@ sift_table_reset_option(PG_FUNCTION_ARGS)
 	if (PG_ARGISNULL(0))
 		ereport(ERROR, (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("the table must not be NULL")));
 	relid = PG_GETARG_OID(0);
-	rel = opt_open_owned(relid, ShareUpdateExclusiveLock, "sift.table_reset_option()");
-	ops = sift_tbl_ops(rel);
 	if (!PG_ARGISNULL(1))
-	{
 		name = text_to_cstring(PG_GETARG_TEXT_PP(1));
+	rel = opt_open_owned(relid, name == NULL || strcmp(name, "paths") == 0 ? AccessExclusiveLock : ShareUpdateExclusiveLock, "sift.table_reset_option()");
+	ops = sift_tbl_ops(rel);
+	if (name != NULL)
 		opt_require_known(rel, name);
-	}
 	if ((name == NULL || strcmp(name, "paths") == 0) && ops->paths_changed != NULL && config_get(relid, "paths") != NULL)
 		ops->paths_changed(rel);
 	cfg = config_open();

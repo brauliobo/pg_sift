@@ -21,9 +21,74 @@
 #include "col/f2/l0/stage_int.h"
 #include "col/f2/uniq/shm.h"
 #include "col/pg.h"
+#include "core/dispatch.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
+
+typedef struct UncommittedLayout
+{
+	RelFileLocator locator;
+	SubTransactionId subid;
+} UncommittedLayout;
+
+static List *uncommitted_layouts = NIL;
+static bool layout_cb_registered = false;
+
+static void
+layout_xact(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT ||
+		event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT)
+		uncommitted_layouts = NIL;
+}
+
+static void
+layout_subxact(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)
+		return;
+	foreach_ptr(UncommittedLayout, u, uncommitted_layouts)
+	{
+		if (event == SUBXACT_EVENT_ABORT_SUB && u->subid >= mySubid)
+			uncommitted_layouts = foreach_delete_current(uncommitted_layouts, u);
+		else if (event == SUBXACT_EVENT_COMMIT_SUB && u->subid == mySubid)
+			u->subid = parentSubid;
+	}
+}
+
+void
+sift_stage_note_uncommitted_layout(Relation rel)
+{
+	SubTransactionId sub = GetCurrentSubTransactionId();
+	MemoryContext old;
+	UncommittedLayout *u;
+
+	sift_xact_touch();
+	if (!layout_cb_registered)
+	{
+		sift_xact_callback(layout_xact, NULL);
+		sift_subxact_callback(layout_subxact, NULL);
+		layout_cb_registered = true;
+	}
+	foreach_ptr(UncommittedLayout, cur, uncommitted_layouts)
+		if (RelFileLocatorEquals(cur->locator, rel->rd_locator) && cur->subid == sub)
+			return;
+	old = MemoryContextSwitchTo(TopTransactionContext);
+	u = palloc(sizeof(UncommittedLayout));
+	*u = (UncommittedLayout) {.locator = rel->rd_locator,.subid = sub};
+	uncommitted_layouts = lcons(u, uncommitted_layouts);
+	MemoryContextSwitchTo(old);
+}
+
+static bool
+layout_uncommitted(Relation rel)
+{
+	foreach_ptr(UncommittedLayout, u, uncommitted_layouts)
+		if (RelFileLocatorEquals(u->locator, rel->rd_locator))
+			return true;
+	return false;
+}
 
 /* The times a flush reads the partitions again after a split or a merge took one it was about to write */
 #define SIFT_STAGE_ROUTE_TRIES	8
@@ -370,7 +435,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		PG_TRY();
 		{
 			spill_wide_blobs(rel, p->rb);
-			if (p->rb->n < SIFT_L0_MICRO_MIN)
+			if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
 				done = append_slab(rel, st, p, run, key_hi);
 			if (done == SIFT_L0_NO_ROOM)
 				done = write_part(rel, st, p, key_hi);

@@ -410,14 +410,22 @@ sift_tbl_f2_build_col_map(const SiftF2Store *store, Relation rel, const SiftPart
 void
 sift_tbl_f2_flush_all_slabs(Relation rel)
 {
-	SiftF2Store *store = sift_f2_store_open(rel);
 	SiftManifestRead mr;
+	SiftF2Store *store = NULL;
 
 	sift_stage_flush(rel);
+	if (sift_meta_peek_format(rel).status == SIFT_FMT_EMPTY)
+		return;
 	mr = sift_manifest_read_range(rel, NULL, NULL);
 	for (int i = 0; i < mr.n; i++)
 		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
+		{
+			if (store == NULL)
+				store = sift_f2_store_open(rel);
 			sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, &store->spec);
+		}
+	if (mr.entries != NULL)
+		pfree(mr.entries);
 }
 
 void

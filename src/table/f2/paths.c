@@ -47,22 +47,20 @@ explicit_paths_opt(const char *opt)
 	return opt[0] != '\0' ? opt : NULL;
 }
 
-/* The paths the table declares for its jsonb columns, with spec in place of the declaration of column attno when attno is valid */
-char *
-sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec_of, MemoryContext cx)
+/* Appends the paths declared in sift.table_paths for paths_relid, replacing column attno with spec_of when attno is valid */
+static void
+append_table_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec_of, StringInfo spec)
 {
 	Oid			nsp = get_namespace_oid("sift", true);
 	Oid			reloid = OidIsValid(nsp) ? get_relname_relid("table_paths", nsp) : InvalidOid;
 	TupleDesc	desc = RelationGetDescr(rel);
-	StringInfoData spec;
 	Relation	pr;
 	SysScanDesc scan;
 	ScanKeyData key;
 	HeapTuple	tup;
 
 	if (!OidIsValid(reloid))
-		return NULL;
-	initStringInfo(&spec);
+		return;
 	pr = table_open(reloid, AccessShareLock);
 	ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(paths_relid));
 	scan = systable_beginscan(pr, InvalidOid, false, NULL, 1, &key);
@@ -76,14 +74,24 @@ sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, cons
 			Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 
 			if (a != attno && sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
-				appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isnull)));
+				appendStringInfo(spec, "%s%s", spec->len ? ", " : "", TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isnull)));
 		}
 	}
 	systable_endscan(scan);
 	table_close(pr, AccessShareLock);
 	if (AttributeNumberIsValid(attno) && spec_of != NULL && spec_of[0] != '\0')
-		appendStringInfo(&spec, "%s%s", spec.len ? ", " : "", spec_of);
-	else if (spec.len == 0 && !AttributeNumberIsValid(attno))
+		appendStringInfo(spec, "%s%s", spec->len ? ", " : "", spec_of);
+}
+
+/* The paths the table declares for its jsonb columns, with spec in place of the declaration of column attno when attno is valid */
+char *
+sift_tbl_f2_declared_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *spec_of, MemoryContext cx)
+{
+	StringInfoData spec;
+
+	initStringInfo(&spec);
+	append_table_paths(rel, paths_relid, attno, spec_of, &spec);
+	if (spec.len == 0 && !AttributeNumberIsValid(attno))
 	{
 		PathsOptionVal po = {0};
 		const char *opt;
@@ -161,12 +169,11 @@ attr_paths_distinct(Relation rel, SiftColShredAdapter *shred, AttrNumber a)
 	return k;
 }
 
-void
-sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
+static void
+validate_paths_spec(Relation rel, const char *paths)
 {
 	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths check", ALLOCSET_SMALL_SIZES);
 	MemoryContext old = MemoryContextSwitchTo(cx);
-	const char *paths = sift_tbl_f2_declared_paths(rel, RelationGetRelid(rel), attno, spec, cx);
 	TupleDesc	desc = RelationGetDescr(rel);
 	SiftColShredAdapter *shred = paths != NULL ? sift_col_shred_create_for(cx, desc, desc->natts, paths) : NULL;
 	int			n = 0;
@@ -177,6 +184,35 @@ sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	sift_tbl_f2_check_ncols(rel, n);
+}
+
+void
+sift_tbl_f2_paths_check(Relation rel, AttrNumber attno, const char *spec)
+{
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths check", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	const char *paths = sift_tbl_f2_declared_paths(rel, RelationGetRelid(rel), attno, spec, cx);
+
+	MemoryContextSwitchTo(old);
+	validate_paths_spec(rel, paths);
+	MemoryContextDelete(cx);
+}
+
+void
+sift_tbl_f2_paths_check_opt(Relation rel, const char *value)
+{
+	StringInfoData declared;
+
+	initStringInfo(&declared);
+	append_table_paths(rel, RelationGetRelid(rel), InvalidAttrNumber, NULL, &declared);
+	if (declared.len > 0)
+		ereport(ERROR, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+						errmsg("cannot set option \"paths\" on sift_table \"%s\" while sift.table_paths has declarations for it",
+							   RelationGetRelationName(rel)),
+						errhint("Clear them first with SELECT sift.table_set_paths('%s'::regclass, column_name, NULL).",
+								RelationGetRelationName(rel))));
+	pfree(declared.data);
+	validate_paths_spec(rel, explicit_paths_opt(value));
 }
 
 void
@@ -193,6 +229,7 @@ sift_tbl_f2_paths_changed(Relation rel)
 {
 	sift_tbl_f2_flush_all_slabs(rel);
 	sift_f2_rel_invalidate(RelationGetRelid(rel));
+	sift_stage_note_uncommitted_layout(rel);
 }
 
 int
