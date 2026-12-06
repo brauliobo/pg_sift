@@ -51,12 +51,13 @@ kept_in(Relids l, Relids rest)
  * a lateral relation the statement joins above it (f RIGHT JOIN d .. CROSS JOIN LATERAL x) runs after the join, on its rows of no fact row too, and is no such side
  */
 static bool
-preserved_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode, const SpecialJoinInfo *sj, bool closing)
+preserved_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode, const SpecialJoinInfo *sj, Relids under, bool closing)
 {
 	if ((sh->elem != NULL && !bms_is_member(sh->elem->relid, bms_union(sj->syn_lefthand, sj->syn_righthand))) || !sift_agg_join_add_dim(sh, rels, mode))
 		return false;
 	sh->dim[sh->nd - 1].closing = closing;
 	sh->dim[sh->nd - 1].ojrelid = sj->ojrelid;
+	sh->dim[sh->nd - 1].under = under;
 	return true;
 }
 
@@ -85,6 +86,24 @@ inner_join_in(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
 	return true;
 }
 
+static bool dim_function_left_join(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest);
+
+/* the nullable side of sj plus the right sides of JOIN_LEFT dims that commute below sj into its nullable side */
+static Relids
+commuted_rhs(PlannerInfo *root, const SpecialJoinInfo *sj, Relids rest)
+{
+	Relids		rhs = bms_copy(sj->syn_righthand);
+
+	if (bms_is_empty(sj->commute_above_l) && bms_is_empty(sj->commute_above_r))
+		return rhs;
+	foreach_node(SpecialJoinInfo, o, root->join_info_list)
+		if ((bms_is_member(o->ojrelid, sj->commute_above_l) || bms_is_member(o->ojrelid, sj->commute_above_r)) &&
+			o->jointype == JOIN_LEFT && bms_is_empty(o->commute_below_r) && !dim_function_left_join(root, o, rest) &&
+			(single_in(o->min_righthand, rest) || inner_join_in(root, o, rest)) && bms_is_subset(o->min_lefthand, rhs))
+			rhs = bms_add_members(rhs, o->min_righthand);
+	return rhs;
+}
+
 /* the special join of the statement as a dimension: a left join to a relation or an inner join of relations, the relation a RIGHT or FULL join keeps, the relations under a semi or anti join; false for any other */
 static bool
 special_dim(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *sj, Relids rest)
@@ -99,16 +118,16 @@ special_dim(PlannerInfo *root, SiftAggJoinShape *sh, const SpecialJoinInfo *sj, 
 		case JOIN_LEFT:
 			if (single_in(r, rest) || inner_join_in(root, sj, rest))
 				return sift_agg_join_add_dim(sh, r, SAGG_J_LEFT_EQUI);
-			if (single_in(l, rest) && bms_equal(bms_intersect(sj->syn_righthand, before), bms_del_members(bms_copy(before), l)))
-				return preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, true);
-			return bms_equal(r, fact) && kept_in(l, rest) && preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, false);
+			if (single_in(l, rest) && bms_equal(bms_intersect(commuted_rhs(root, sj, rest), before), bms_del_members(bms_copy(before), l)))
+				return preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, sj->syn_righthand, true);
+			return bms_equal(r, fact) && kept_in(l, rest) && preserved_dim(sh, l, SAGG_J_RIGHT_EQUI, sj, sj->syn_righthand, false);
 		case JOIN_FULL:
 			if (single_in(r, rest) && bms_equal(bms_intersect(sj->syn_lefthand, before), bms_del_members(bms_copy(before), r)))
-				return preserved_dim(sh, r, SAGG_J_FULL_EQUI, sj, true);
-			return bms_equal(r, fact) && kept_in(l, rest) && preserved_dim(sh, l, SAGG_J_FULL_EQUI, sj, false);
+				return preserved_dim(sh, r, SAGG_J_FULL_EQUI, sj, sj->syn_lefthand, true);
+			return bms_equal(r, fact) && kept_in(l, rest) && preserved_dim(sh, l, SAGG_J_FULL_EQUI, sj, sj->syn_righthand, false);
 		case JOIN_ANTI:
 			if (bms_equal(bms_difference(r, root->outer_join_rels), fact) && single_in(l, rest))
-				return preserved_dim(sh, l, SAGG_J_RIGHT_ANTI, sj, false);
+				return preserved_dim(sh, l, SAGG_J_RIGHT_ANTI, sj, sj->syn_righthand, false);
 			sift_fallthrough;
 		case JOIN_SEMI:
 			return bms_is_subset(bms_difference(r, root->outer_join_rels), rest) && sift_agg_join_add_dim(sh, r, sj->jointype == JOIN_SEMI ? SAGG_J_SEMI_EQUI : SAGG_J_ANTI_EQUI);
@@ -294,6 +313,22 @@ order_by_reach(PlannerInfo *root, const SiftAggJoinShape *sh, const int *rs, int
 	}
 }
 
+static void
+move_closing_last(SiftAggJoinShape *sh)
+{
+	int			p = 0;
+
+	while (p + 1 < sh->nd && !(sift_star_preserves_dim(sh->dim[p].mode) && sh->dim[p].closing))
+		p++;
+	if (p + 1 < sh->nd)
+	{
+		SiftAggJoinDim keep = sh->dim[p];
+
+		memmove(&sh->dim[p], &sh->dim[p + 1], (sh->nd - 1 - p) * sizeof(SiftAggJoinDim));
+		sh->dim[sh->nd - 1] = keep;
+	}
+}
+
 bool
 sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
@@ -312,7 +347,7 @@ sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 		rest = bms_del_member(rest, sh->elem->relid);
 	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
 	{
-		if (!bms_is_empty(sj->commute_above_r) || !bms_is_empty(sj->commute_below_r))
+		if (!bms_is_empty(sj->commute_below_r) || (sj->jointype != JOIN_LEFT && !bms_is_empty(sj->commute_above_r)))
 			return false;
 		if (dim_function_left_join(root, sj, rest))
 			ojs = bms_add_member(ojs, foreach_current_index(sj));
@@ -354,6 +389,7 @@ sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	memmove(&sh->dim[ni], &sh->dim[0], sh->nd * sizeof(SiftAggJoinDim));
 	memcpy(&sh->dim[0], inner, ni * sizeof(SiftAggJoinDim));
 	sh->nd += ni;
+	move_closing_last(sh);
 	return (sh->nd > 0 || sh->elem != NULL) && fold_dim_functions(root, sh, funcs, ojs);
 }
 

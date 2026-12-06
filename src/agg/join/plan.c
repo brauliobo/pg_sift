@@ -422,25 +422,37 @@ matches_once(const SiftAggJoinShape *sh, Relids rels)
 	return false;
 }
 
-/* the dimension an ON clause belongs to: the last of the dimensions it names, which is the outer join it is the clause of; -1 when no dimension of an outer join */
+/* the last dimension in sh whose relations overlap rels; -1 when none */
 static int
-on_dim(const SiftAggJoinShape *sh, Relids rels)
+dim_of_rels(const SiftAggJoinShape *sh, Relids rels)
 {
 	int			last = -1;
 
 	for (int i = 0; i < sh->nd; i++)
 		if (bms_overlap(sh->dim[i].rels, rels))
 			last = i;
-	if (last < 0 || (!sift_star_keeps_fact(sh->dim[last].mode) && !sift_star_preserves_dim(sh->dim[last].mode)))
+	return last;
+}
+
+/* the dimension an ON clause belongs to: the RHS dim when outer_relids names the LHS, else the last dim its relids name; -1 when not an outer, semi or anti join */
+static int
+on_dim(const SiftAggJoinShape *sh, const RestrictInfo *ri)
+{
+	int			last = ri->outer_relids != NULL ? dim_of_rels(sh, bms_difference(ri->required_relids, ri->outer_relids)) : -1;
+
+	if (last < 0)
+		last = dim_of_rels(sh, ri->required_relids);
+	if (last < 0 || (!sift_star_keeps_fact(sh->dim[last].mode) && !sift_star_preserves_dim(sh->dim[last].mode) &&
+					 !sift_star_filters(sh->dim[last].mode)))
 		return -1;
 	return last;
 }
 
-/* a condition of the ON clause of a LEFT, RIGHT or FULL join that no key says: it decides which pairs match, so it runs on them before the join keeps or completes the rows */
+/* a condition of the ON clause of a LEFT, RIGHT, FULL, SEMI or ANTI join that no key says: it decides which pairs match, so it runs on them before the join keeps or completes the rows */
 static bool
 place_on(SiftAggJoinShape *sh, RestrictInfo *ri)
 {
-	const int	d = on_dim(sh, ri->required_relids);
+	const int	d = on_dim(sh, ri);
 
 	if (d < 0)
 		return false;
@@ -448,13 +460,13 @@ place_on(SiftAggJoinShape *sh, RestrictInfo *ri)
 	return true;
 }
 
-/* the RIGHT or FULL join a condition of the relations it nulls is under (it reads them, and its relations do not name the outer join): it drops their rows before the join; -1 for none */
+/* the RIGHT or FULL join a condition of the relations under its nullable side belongs to (it reads them, and its relations do not name the outer join): it drops their rows before the join; -1 for none */
 static int
 preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	for (int i = 0; i < sh->nd; i++)
-		if (sift_star_preserves_dim(sh->dim[i].mode) && !bms_is_empty(ri->clause_relids) && !bms_overlap(ri->clause_relids, sh->dim[i].rels) &&
-			!bms_is_member(sh->dim[i].ojrelid, ri->clause_relids))
+		if (sift_star_preserves_dim(sh->dim[i].mode) && !bms_is_empty(ri->clause_relids) &&
+			bms_is_subset(ri->clause_relids, sh->dim[i].under) && !bms_is_member(sh->dim[i].ojrelid, ri->clause_relids))
 			return i;
 	return -1;
 }
@@ -473,7 +485,8 @@ place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 	if (!ri->is_pushed_down)
 		return place_on(sh, ri);
 	if (matches_once(sh, ri->required_relids))
-		return false;
+		return (d = on_dim(sh, ri)) >= 0 && sh->dim[d].mode == SAGG_J_SEMI_EQUI &&
+			(sh->dim[d].on = lappend(sh->dim[d].on, ri), true);
 	d = preserved_over(sh, ri);
 	if (d < 0)
 		sh->resid = lappend(sh->resid, ri);
@@ -638,7 +651,7 @@ preserved_ok(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return true;
 }
 
-/* a dimension no key joins, or one with a condition on its pairs, is read by the node's own pairs of (row, dimension row): not with the rows of an unnest, and a dimension of a semi or anti join is matched by its keys */
+/* a dimension no key joins, or a period with a condition on its pairs, or a semi/anti join with no key, is refused */
 static bool
 pairs_ok(const SiftAggJoinShape *sh)
 {
@@ -647,7 +660,8 @@ pairs_ok(const SiftAggJoinShape *sh)
 		const SiftAggJoinDim *d = &sh->dim[i];
 
 		Assert(!sift_star_period(d->mode) || d->nkeys == 1);
-		if ((d->nkeys == 0 || d->on != NIL) && (sift_star_filters(d->mode) || sift_star_period(d->mode)))
+		if ((d->nkeys == 0 && (sift_star_filters(d->mode) || sift_star_period(d->mode))) ||
+			(d->on != NIL && sift_star_period(d->mode)))
 			return false;
 	}
 	return true;

@@ -55,7 +55,7 @@ SELECT slug, plan_of(sql) AS plan, answer(sql, true) = answer(sql, false) AS sam
  not_exists_childless_count            | children scanned | t
  not_exists_childless_filtered_parents | children scanned | t
  not_exists_null_parent_key            | children scanned | t
- not_exists_on_both_tables             | children scanned | t
+ not_exists_on_both_tables             | parents scanned  | t
 (6 rows)
 
 DROP FUNCTION plan_of(text), answer(text, bool);

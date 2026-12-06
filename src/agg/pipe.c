@@ -517,6 +517,7 @@ static void
 expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 {
 	const SiftAggJoinMode mode = p->dim[d]->shape.mode;
+	const bool	filters = sift_star_filters(mode);
 	SiftStarCursor cur;
 	uint32	   *idx = palloc(SIFT_VEC_LEN * sizeof(uint32));
 	uint8	   *hit = palloc0(pr->n);
@@ -542,10 +543,23 @@ expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 			hit[idx[i]] |= (nb->own.mask[i >> 6] >> (i & 63)) & 1;
 		if (p->dim[d]->matched != NULL)
 			mark_kept(p, d, nb, p->dim_row, m);
-		if (!sift_star_only_marks(p->dim[d]->shape.mode))
+		if (!filters && !sift_star_only_marks(mode))
 			stage(p, d + 1, nb);
 	}
 	sift_star_cursor_free(&cur);
+	if (filters)
+	{
+		const bool	want = mode == SAGG_J_SEMI_EQUI;
+
+		for (uint32 r = 0; r < pr->n; r++)
+			if (((b->bs->mask[r >> 6] >> (r & 63)) & 1) && (hit[r] != 0) != want)
+				b->bs->mask[r >> 6] &= ~(UINT64CONST(1) << (r & 63));
+		count_active(b->bs);
+		pfree(idx);
+		pfree(hit);
+		stage(p, d + 1, b);
+		return;
+	}
 	if (sift_star_keeps_fact(mode))
 		keep_unmatched(p, d, b, pr, hit);
 	pfree(idx);
