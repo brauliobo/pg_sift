@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/detoast.h"
 #include "access/tupdesc.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
@@ -14,8 +15,10 @@
 #include "utils/memutils.h"
 #include "utils/tuplesort.h"
 
+#include "agg/datum.h"
 #include "agg/fifo.h"
 #include "agg/ht/ht.h"
+#include "agg/kern/kern.h"
 #include "agg/group/int.h"
 #include "agg/group/compact.h"
 #include "agg/gen/gen.h"
@@ -214,10 +217,25 @@ put_slot(SiftHugeBytes *b, const SiftVec *v, uint16 r)
 	else if (v->type == SVEC_DATUM)
 	{
 		const Datum d = ((const Datum *) v->data)[r];
-		const uint32 len = v->typbyval ? (uint32) sizeof(Datum) : (uint32) datumGetSize(d, false, v->typlen);
 
-		put_u32(b, len);
-		put_bytes(b, v->typbyval ? (const void *) &d : DatumGetPointer(d), len);
+		if (v->typbyval)
+		{
+			const uint32 len = (uint32) sizeof(Datum);
+
+			put_u32(b, len);
+			put_bytes(b, (const void *) &d, len);
+		}
+		else
+		{
+			struct varlena *flat = v->typlen == -1 && VARATT_IS_EXTERNAL(DatumGetPointer(d)) ? pg_detoast_datum((struct varlena *) DatumGetPointer(d)) : NULL;
+			const void *p = flat != NULL ? (const void *) flat : DatumGetPointer(d);
+			const uint32 len = (uint32) datumGetSize(PointerGetDatum(p), false, v->typlen);
+
+			put_u32(b, len);
+			put_bytes(b, p, len);
+			if (flat != NULL && (Pointer) flat != DatumGetPointer(d))
+				pfree(flat);
+		}
 	}
 	else
 		put_bytes(b, (const uint8 *) v->data + (Size) r * sift_vec_cell_size(v->type), (uint32) sift_vec_cell_size(v->type));
@@ -300,6 +318,51 @@ group_rows_stats(const SiftAggGroup *g, uint64 *puts, uint64 *bytes)
 	*bytes += g->rows != NULL ? g->rows->bytes : 0;
 }
 
+static uint64
+rows_key_hash(SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, uint16 r)
+{
+	uint64		nulls = 0;
+	uint64		hash;
+
+	for (int i = 0; i < set->nk; i++)
+	{
+		const int	k = set->kidx[i];
+		const SiftVec *v = keyvec[k];
+
+		if (!is_valid(v, r) && !(sift_agg_genkeys_is(g->gkeys, k) && sift_vec_nan_at(v, r)))
+			nulls |= UINT64CONST(1) << i;
+	}
+	hash = sift_aggk_hash1(nulls);
+	for (int i = 0; i < set->nk; i++)
+	{
+		const int	k = set->kidx[i];
+		const SiftVec *v = keyvec[k];
+		uint64		kh;
+
+		if ((nulls >> i) & 1)
+			continue;
+		if (sift_agg_genkeys_is(g->gkeys, k))
+			kh = sift_agg_genkeys_vec_hash(g->gkeys, k, v, r);
+		else if (v->type == SVEC_STRVIEW)
+		{
+			const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+
+			kh = sift_aggk_hash_bytes(sift_strview_bytes(s), s->len);
+		}
+		else if (v->type == SVEC_DICT32)
+		{
+			const SiftGranuleDict *d = v->dict;
+			const uint32 c = ((const uint32 *) v->data)[r];
+
+			kh = sift_aggk_hash_bytes(d->bytes + d->off[c], d->off[c + 1] - d->off[c]);
+		}
+		else
+			kh = sift_aggk_hash1((uint64) int_at(v, r));
+		hash = sift_aggk_hash1(hash ^ kh);
+	}
+	return hash;
+}
+
 uint16
 group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, const uint64 *hash, uint16 n)
 {
@@ -308,7 +371,7 @@ group_rows_split(SiftAggGroup *g, AggSet *set, SiftVec *const *keyvec, SiftVec *
 	for (uint16 k = 0; k < n; k++)
 	{
 		if (g->slots[k] == NULL)
-			put_row(g, g->rows, set, keyvec, argvec, hash[k], g->sel[k]);
+			put_row(g, g->rows, set, keyvec, argvec, g->gkeys != NULL ? rows_key_hash(g, set, keyvec, g->sel[k]) : hash[k], g->sel[k]);
 		else
 		{
 			g->sel[kept] = g->sel[k];
@@ -325,7 +388,7 @@ group_can_freeze(const SiftAggGroup *g)
 
 	for (int s = 0; s < g->nsets; s++)
 		keyed |= g->set[s].nk > 0;
-	return keyed && g->gkeys == NULL;
+	return keyed;
 }
 
 /* Nothing folds the partial states of a thread into the table beside the rows (a granule of cells is scanned when the table is frozen): the threads need a pool and take no float sum added in the
@@ -339,7 +402,7 @@ rows_only(const SiftAggSpec *spec, bool row_order)
 bool
 group_rows_cheaper(const SiftAggGroup *g)
 {
-	bool		slots = g->gen == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0;
+	bool		slots = g->gen == NULL && g->gkeys == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0;
 	bool		row_order = false;
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
@@ -815,12 +878,18 @@ rows_deferred(const AggRows *rs)
 }
 
 static TupleDesc
-held_desc(const SiftAggSpec *spec)
+held_desc(const SiftAggGroup *g)
 {
+	const SiftAggSpec *spec = g->spec;
 	TupleDesc	d = CreateTemplateTupleDesc(spec->nkeys + spec->naggs);
 
 	for (int i = 0; i < spec->nkeys; i++)
-		TupleDescInitEntry(d, i + 1, NULL, spec->key[i].typid, -1, 0);
+	{
+		const Oid	typid = g->gkeys != NULL && sift_agg_genkeys_is(g->gkeys, i)
+			? sift_agg_genkeys_typid(g->gkeys, i) : spec->key[i].typid;
+
+		TupleDescInitEntry(d, i + 1, NULL, typid, -1, 0);
+	}
 	for (int j = 0; j < spec->naggs; j++)
 		TupleDescInitEntry(d, spec->nkeys + j + 1, NULL, spec->agg[j].restype, -1, 0);
 	sift_tupdesc_finalize(d);
@@ -831,7 +900,7 @@ static void
 hold_groups(SiftAggGroup *g, AggRows *rs, Datum *values, bool *isnull)
 {
 	MemoryContext old = MemoryContextSwitchTo(rs->cx);
-	TupleDesc	desc = held_desc(g->spec);
+	TupleDesc	desc = held_desc(g);
 
 	/* MEM[MEM-AGG-02]: SiftAggGroup held groups (a tuplestore of work_mem: every group of the table and of its partitions, made before the first leaves) */
 	sift_agg_fifo_open(&rs->held, rs->cx);

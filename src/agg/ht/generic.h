@@ -20,6 +20,10 @@ extern bool sift_genkey_supported(Oid typid);
 extern SiftGenKey *sift_genkey_new(MemoryContext cx, Oid typid, Oid collid);
 /* The code of the value: that of an equal value met before, else a new one (the value is copied then). Codes are 1, 2, ...; a NULL has none: the caller keeps it out of the table's key */
 extern uint32 sift_genkey_intern(SiftGenKey *k, Datum value);
+/* The existing code of the value, or 0 if not present (allocates nothing) */
+extern uint32 sift_genkey_find(SiftGenKey *k, Datum value);
+/* The hash value_hash computes for value */
+extern uint32 sift_genkey_value_hash(SiftGenKey *k, Datum value);
 /* The value of a code the interner gave */
 extern Datum sift_genkey_datum(const SiftGenKey *k, uint32 code);
 /* Whether two values are equal under the type's equality */

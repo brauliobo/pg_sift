@@ -490,12 +490,12 @@ wide_row_bytes(const AggSet *set, SiftVec *const *keyvec, uint16 r)
 }
 
 static void
-grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, SiftVec *const *argvec)
+grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, SiftVec *const *raw_keyvec, SiftVec *const *argvec)
 {
 	const uint64 *hash = group_grouped_slots(g, set, n, keyvec);
 
 	if (set->frozen)
-		n = group_rows_split(g, set, keyvec, argvec, hash, n);
+		n = group_rows_split(g, set, raw_keyvec, argvec, hash, n);
 	else if (locked(set))
 		n = sift_lock_compact(g->sel, g->slots, n);
 	for (int d = 0; d < g->ndist; d++)
@@ -508,7 +508,7 @@ grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, Si
 }
 
 static void
-grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
+grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *raw_keyvec, SiftVec *const *argvec)
 {
 	uint16		n;
 
@@ -544,7 +544,7 @@ grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *con
 					chunk++;
 				}
 				memcpy(g->sel, saved + off, chunk * sizeof(uint16));
-				grouped_slice(g, set, chunk, keyvec, argvec);
+				grouped_slice(g, set, chunk, keyvec, raw_keyvec, argvec);
 				off += chunk;
 				if (off < n)
 					group_rows_if_over(g, arena_cap);
@@ -552,7 +552,7 @@ grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *con
 			return;
 		}
 	}
-	grouped_slice(g, set, n, keyvec, argvec);
+	grouped_slice(g, set, n, keyvec, raw_keyvec, argvec);
 }
 
 bool
@@ -579,10 +579,11 @@ update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *
 {
 	const uint64 arena_cap = g->tx.cap;
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
+	SiftVec *const *raw_keyvec = keyvec;
 
 	group_filter_use(g, bs, argvec);
 	if (g->gkeys != NULL)
-		keyvec = sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
+		keyvec = sift_agg_genkeys_apply(g->gkeys, bs, keyvec, !g->frozen);
 	g->codes_in_flight = g->gkeys != NULL;
 	if (only < 0 && g->fold >= 0 && !g->fold_off)
 	{
@@ -598,7 +599,7 @@ update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *
 			plain_batch(g, &g->set[s], bs, argvec);
 		}
 		else
-			grouped_batch(g, &g->set[s], bs, keyvec, argvec);
+			grouped_batch(g, &g->set[s], bs, keyvec, raw_keyvec, argvec);
 	if (g->gen != NULL)
 		ResetExprContext(g->gen->tmp);
 	g->codes_in_flight = false;

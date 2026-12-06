@@ -725,6 +725,43 @@ two_gen_can_spill(const SiftAggSpec *spec)
 	return true;
 }
 
+static int32
+input_avg_width(const TwoPlan *t, const Expr *e, Oid typid)
+{
+	int32		w = get_typavgwidth(typid, exprTypmod((Node *) e));
+	const Node *n = (const Node *) e;
+
+	while (IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	if (!IsA(n, Var))
+		return w;
+	{
+		const Var  *v = (const Var *) n;
+		const RelOptInfo *rel = v->varno > 0 && v->varno < t->root->simple_rel_array_size ? t->root->simple_rel_array[v->varno] : NULL;
+
+		if (rel != NULL && v->varattno >= rel->min_attr && v->varattno <= rel->max_attr && rel->attr_widths[v->varattno - rel->min_attr] > 0)
+			w = Max(w, rel->attr_widths[v->varattno - rel->min_attr]);
+		if (v->varno == t->srti)
+			for (int i = 0; i < t->narms; i++)
+				if (v->varattno >= 1 && v->varattno <= list_length(t->arm[i].cols))
+				{
+					const Node *ce = list_nth(t->arm[i].cols, v->varattno - 1);
+
+					while (IsA(ce, RelabelType))
+						ce = (const Node *) ((const RelabelType *) ce)->arg;
+					if (IsA(ce, Var))
+					{
+						const Var  *cv = (const Var *) ce;
+						const RelOptInfo *sr = cv->varno > 0 && cv->varno < t->arm[i].sub->simple_rel_array_size ? t->arm[i].sub->simple_rel_array[cv->varno] : NULL;
+
+						if (sr != NULL && cv->varattno >= sr->min_attr && cv->varattno <= sr->max_attr && sr->attr_widths[cv->varattno - sr->min_attr] > 0)
+							w = Max(w, sr->attr_widths[cv->varattno - sr->min_attr]);
+					}
+				}
+	}
+	return w;
+}
+
 /* Whether the non-spillable generic aggregates of a two-level plan fit the hash memory limit without hitting ERROR 54000 */
 static bool
 two_gen_fits(const TwoPlan *t, double cells, double groups)
@@ -753,25 +790,15 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 	if (keyed_sets == 0)
 		return 1024.0 + (double) list_length(spec->genref) * 8192.0 + (double) Max(spec->nsets, 1) * 128.0 <= avail &&
 			sift_agg_gen_fits(spec, (double) Max(spec->nsets, 1));
-
-	/* Native keys (g->gkeys == NULL) can freeze and spill rows via AggRows; check pre-HAVING group estimate */
 	if (!has_gen_key)
 	{
 		const double pre_having = estimate_num_groups(t->root, t->group_exprs, Max(cells, 1.0), NULL, NULL) * Max(spec->nsets, 1);
 
 		return sift_agg_gen_fits(spec, Max(groups, pre_having));
 	}
-
-	/*
-	 * Generic keys (g->gkeys != NULL) cannot freeze (group_can_freeze == false) and cannot spill states here
-	 * (!two_gen_can_spill), so any underestimation that overflows (budget - dist_budget) at runtime aborts with
-	 * ERROR 54000. Gate against the upper bound (cells per keyed set), accounting for hash-table doubling headroom,
-	 * extended state blocks, generic-key interners, wide-key arenas, and distinct budget.
-	 */
 	g_set = Max(Max(cells, 1.0), groups / keyed_sets);
 	if (g_set >= (double) (1ULL << 30))
 		return false;
-
 	{
 		const uint64 need_slots = Max((uint64) ceil(g_set * SIFT_HT_MAX_LOAD_DEN / SIFT_HT_MAX_LOAD_NUM), (uint64) SIFT_HT_MIN_SLOTS);
 		const uint64 ht_cap = pg_nextpower2_64(need_slots);
@@ -791,7 +818,7 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 				const Oid	typid = getBaseType(exprType((Node *) e));
 
 				wide_per_group += !sift_agg_key_generic(spec, &spec->key[i]) && sift_agg_class(typid) == SAGG_C_TEXT
-					? 4.0 + (double) Max(get_typavgwidth(typid, exprTypmod((Node *) e)), 16)
+					? 4.0 + (double) Max(input_avg_width(t, e, typid), 16)
 					: (double) sizeof(int64);
 			}
 		bytes = (double) keyed_sets * (set_bytes + (spec->nkeys > 1 ? g_set * wide_per_group : 0.0));
@@ -801,6 +828,7 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 			Oid			typid;
 			int16		typlen;
 			bool		typbyval;
+			int32		avgw;
 			double		w,
 						raw_w;
 
@@ -809,8 +837,9 @@ two_gen_fits(const TwoPlan *t, double cells, double groups)
 			e = list_nth_node(Expr, t->inputs, spec->key[i].attno - 1);
 			typid = getBaseType(exprType((Node *) e));
 			get_typlenbyval(typid, &typlen, &typbyval);
-			w = typbyval ? 0.0 : (double) Max(get_typavgwidth(typid, exprTypmod((Node *) e)), 24);
-			raw_w = (double) Max(get_typavgwidth(typid, exprTypmod((Node *) e)), 8);
+			avgw = input_avg_width(t, e, typid);
+			w = typbyval ? 0.0 : (double) Max(avgw, 24);
+			raw_w = (double) Max(avgw, 8);
 			bytes += (double) SIFT_VEC_LEN * sizeof(int64) +
 				g_set * w + (double) vcap * (sizeof(Datum) + sizeof(uint32)) + (double) tslots * sizeof(uint32) +
 				(raw_w > 8.0 ? g_set * raw_w : 0.0) + (double) vcap * 24.0 + (double) tslots * sizeof(uint32);

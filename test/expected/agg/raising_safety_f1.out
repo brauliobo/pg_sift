@@ -157,7 +157,7 @@ SELECT * FROM check_query('constant pattern', $q$ SELECT c.category, count(*) FR
  WHERE c.category <> 'none' AND f.id < 2000 GROUP BY 1 $q$);
       label       | scan | same |                                outcome                                 
 ------------------+------+------+------------------------------------------------------------------------
- constant pattern | f    | t    | [{"count": 1999, "category": "all"}, {"count": 1999, "category": "n"}]
+ constant pattern | t    | t    | [{"count": 1999, "category": "all"}, {"count": 1999, "category": "n"}]
 (1 row)
 
 SELECT * FROM check_query('pattern that does not compile', $q$ SELECT c.category, count(*) FROM facts f

@@ -417,7 +417,7 @@ key_raw_bytes(const SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r, uint32
 }
 
 static uint32
-key_native_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
+key_native_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r, bool insert)
 {
 	uint32		len;
 	const void *p = key_raw_bytes(g, k, v, r, &len);
@@ -425,7 +425,10 @@ key_native_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
 	uint32	   *code;
 
 	if (p == NULL)
-		return sift_genkey_intern(g->gen[k], ((const Datum *) v->data)[r]);
+		return insert ? sift_genkey_intern(g->gen[k], ((const Datum *) v->data)[r])
+			: sift_genkey_find(g->gen[k], ((const Datum *) v->data)[r]);
+	if (!insert)
+		return sift_genkey_find(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], scale));
 	if (g->raw[k][v->type] == NULL)
 		g->raw[k][v->type] = sift_rawkeys_new(g->cx);
 	else if (g->raw_scale[k][v->type] != scale)
@@ -466,11 +469,11 @@ key_dict_epoch(SiftAggGenKeys *g)
 
 /* the code of row r of key k: a dictionary code once per batch, the bytes of a value once per interner */
 static uint32
-key_row_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
+key_row_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r, bool insert)
 {
 	if (sift_vec_nan_at(v, r))
 	{
-		if (g->nan_code[k] == 0)
+		if (insert && g->nan_code[k] == 0)
 			g->nan_code[k] = sift_genkey_intern(g->gen[k], sift_agg_numeric_nan());
 		return g->nan_code[k];
 	}
@@ -480,16 +483,16 @@ key_row_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
 
 		if (g->dict_seen[c] != g->epoch)
 		{
-			g->dict_code[c] = key_native_code(g, k, v, r);
+			g->dict_code[c] = key_native_code(g, k, v, r, insert);
 			g->dict_seen[c] = g->epoch;
 		}
 		return g->dict_code[c];
 	}
-	return key_native_code(g, k, v, r);
+	return key_native_code(g, k, v, r, insert);
 }
 
 static void
-key_codes(SiftAggGenKeys *g, int k, const SiftVec *v, const SiftBatchSel *bs)
+key_codes(SiftAggGenKeys *g, int k, const SiftVec *v, const SiftBatchSel *bs, bool insert)
 {
 	MemoryContext old = MemoryContextSwitchTo(g->scratch);
 	int64	   *codes = g->codes[k];
@@ -508,26 +511,53 @@ key_codes(SiftAggGenKeys *g, int k, const SiftVec *v, const SiftBatchSel *bs)
 
 			if (!sift_vec_nan_at(v, r) && !sift_vec_valid_at(v, r))
 				continue;
-			codes[r] = key_row_code(g, k, v, r);
+			codes[r] = key_row_code(g, k, v, r, insert);
 			valid[r >> 6] |= UINT64CONST(1) << (r & 63);
 		}
 	MemoryContextSwitchTo(old);
 }
 
 SiftVec *const *
-sift_agg_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec)
+sift_agg_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec, bool insert)
 {
 	for (int i = 0; i < g->nkeys; i++)
 	{
 		g->out[i] = keyvec[i];
 		if (g->gen[i] == NULL)
 			continue;
-		key_codes(g, i, keyvec[i], bs);
+		key_codes(g, i, keyvec[i], bs, insert);
 		g->vec[i] = (SiftVec) {.data = g->codes[i],.valid = g->valid[i],.len = bs->n_raw,.dense = true,.type = SVEC_I64};
 		g->out[i] = &g->vec[i];
 	}
 	MemoryContextReset(g->scratch);
 	return g->out;
+}
+
+uint32
+sift_agg_genkeys_vec_hash(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r)
+{
+	MemoryContext old;
+	uint32		hash;
+
+	if (sift_vec_nan_at(v, r))
+	{
+		if (g->nan_code[k] != 0)
+			return sift_genkey_code_hash(g->gen[k], g->nan_code[k]);
+		old = MemoryContextSwitchTo(g->scratch);
+		hash = sift_genkey_value_hash(g->gen[k], sift_agg_numeric_nan());
+	}
+	else if (g->codes[k][r] != 0)
+		return sift_genkey_code_hash(g->gen[k], (uint32) g->codes[k][r]);
+	else
+	{
+		const int	scale = g->scale[k] == SIFT_AGG_SCALE_DATUM ? v->scale : g->scale[k];
+
+		old = MemoryContextSwitchTo(g->scratch);
+		hash = sift_genkey_value_hash(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], scale));
+	}
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(g->scratch);
+	return hash;
 }
 
 void
@@ -604,6 +634,12 @@ bool
 sift_agg_genkeys_is(const SiftAggGenKeys *g, int k)
 {
 	return g->gen[k] != NULL;
+}
+
+Oid
+sift_agg_genkeys_typid(const SiftAggGenKeys *g, int k)
+{
+	return g->typid[k];
 }
 
 uint32

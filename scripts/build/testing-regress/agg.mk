@@ -272,6 +272,7 @@ TESTING_REGRESS += agg/topn/plan_keys
 TESTING_REGRESS += agg/topn_card_vexpr
 TESTING_REGRESS += agg/topn_window_limits
 TESTING_REGRESS += agg/two/numeric_rollup
+TESTING_REGRESS += agg/two/wide_numeric_spill
 TESTING_REGRESS += agg/two_level_cell_qual
 TESTING_REGRESS += agg/two_level_rows_consolidated
 TESTING_REGRESS += agg/two_level_rows_consolidated_2

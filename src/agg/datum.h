@@ -64,8 +64,10 @@ typedef struct SiftAggGenKeys SiftAggGenKeys;
 /* NULL when no key of the spec is generic */
 extern SiftAggGenKeys *sift_agg_genkeys_new(MemoryContext cx, const SiftAggSpec *spec);
 extern const SiftAggSpec *sift_agg_genkeys_spec(const SiftAggGenKeys *g);
-/* keyvec with the keys that are generic replaced by their codes for the active rows of bs; valid until the next call */
-extern SiftVec *const *sift_agg_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec);
+/* keyvec with the keys that are generic replaced by their codes for the active rows of bs; valid until the next call (insert false: lookup only, 0 on miss) */
+extern SiftVec *const *sift_agg_genkeys_apply(SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec, bool insert);
+/* The value hash of row r of raw key vector v for generic key k */
+extern uint32 sift_agg_genkeys_vec_hash(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r);
 /* The next rows of the batch from it whose generic keys intern into at most cap bytes (at least one row) as out: false once the batch is done */
 extern bool sift_agg_genkeys_slice(const SiftAggGenKeys *g, const SiftBatchSel *bs, SiftVec *const *keyvec, uint64 cap, struct SiftBatchIter *it, SiftBatchSel *out);
 /* values[k] of a key that is generic and not NULL: the value of the code the table holds there (only the keys whose bit of want is set) */
@@ -77,6 +79,7 @@ extern uint64 sift_agg_genkeys_bytes(const SiftAggGenKeys *g);
  * (sift_agg_genkeys_reset): no table holds a code of it.
  */
 extern bool sift_agg_genkeys_is(const SiftAggGenKeys *g, int k);
+extern Oid	sift_agg_genkeys_typid(const SiftAggGenKeys *g, int k);
 extern uint32 sift_agg_genkeys_hash(const SiftAggGenKeys *g, int k, int64 code);
 extern void sift_agg_genkeys_put(const SiftAggGenKeys *g, int k, int64 code, SiftHugeBytes *out);
 extern int64 sift_agg_genkeys_get(SiftAggGenKeys *g, int k, const char **p);

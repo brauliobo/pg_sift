@@ -15,6 +15,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_opfamily.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "mb/pg_wchar.h"
 #include "nodes/nodeFuncs.h"
 #include "regex/regex.h"
@@ -130,7 +131,7 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
-/* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, and the 3-arg timezone is a valid constant */
+/* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, the 3-arg timezone is a valid constant, and any trunc unit that can move below MIN_TIMESTAMP has a safe in-range constant */
 static bool
 cal_unit_raises(const char *src, List *args, bool part)
 {
@@ -141,6 +142,7 @@ cal_unit_raises(const char *src, List *args, bool part)
 	const Const *u = list_length(args) >= 1 ? linitial(args) : NULL;
 	const Const *z = !part && list_length(args) == 3 ? lthird(args) : NULL;
 	char	   *s;
+	int			idx = -1;
 	bool		ok = false;
 
 	if (strcmp(src, "timestamp_trunc") != 0 && strcmp(src, "timestamptz_trunc") != 0 && strcmp(src, "timestamptz_trunc_zone") != 0 &&
@@ -154,7 +156,11 @@ cal_unit_raises(const char *src, List *args, bool part)
 		return true;
 	s = TextDatumGetCString(u->constvalue);
 	for (int i = 0; i < lengthof(base) && !ok; i++)
-		ok = pg_strcasecmp(s, base[i]) == 0;
+		if (pg_strcasecmp(s, base[i]) == 0)
+		{
+			ok = true;
+			idx = i;
+		}
 	for (int i = 0; part && i < lengthof(pext) - (strcmp(src, "timestamptz_part") == 0 ? 0 : 3) && !ok; i++)
 		ok = pg_strcasecmp(s, pext[i]) == 0;
 	pfree(s);
@@ -171,7 +177,28 @@ cal_unit_raises(const char *src, List *args, bool part)
 		s = TextDatumGetCString(z->constvalue);
 		ok = sift_agg_resolve_tz(s) != NULL;
 		pfree(s);
-		return !ok;
+		if (!ok)
+			return true;
+	}
+	if (!part && idx >= (strcmp(src, "timestamp_trunc") == 0 ? 14 : 6))
+	{
+		const Node *ts_arg = lsecond(args);
+
+		while (IsA(ts_arg, RelabelType))
+			ts_arg = (const Node *) ((const RelabelType *) ts_arg)->arg;
+		if (!IsA(ts_arg, Const))
+			return true;
+		{
+			const Const *c = (const Const *) ts_arg;
+			Timestamp	ts;
+
+			if (c->constisnull)
+				return false;
+			if (c->consttype != TIMESTAMPOID && c->consttype != TIMESTAMPTZOID)
+				return true;
+			ts = DatumGetTimestamp(c->constvalue);
+			return !TIMESTAMP_NOT_FINITE(ts) && ts < MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY;
+		}
 	}
 	return false;
 }

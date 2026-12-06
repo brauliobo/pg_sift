@@ -1036,6 +1036,46 @@ SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, unnest(ARRAY
  fs8_c1: Top-N CASE SubPlan json_array_length((b.id)::text::json)              | t    | ERR 22023 cannot get array length of a scalar
 (128 rows)
 
+-- Re-audit Batch 1 #2: BC timestamp/timestamptz date_trunc 22008 across all 4 flavors
+CREATE TABLE dims_dt (id int, ts timestamp, tstz timestamptz);
+INSERT INTO dims_dt VALUES (1, '4713-01-01 BC'::timestamp, '4714-11-24 00:00:00+00 BC'::timestamptz);
+VACUUM (FREEZE, ANALYZE) dims_dt;
+SELECT c.* FROM unnest(ARRAY['fs8', 'fs8_c', 'fs8_1', 'fs8_c1']) t, (VALUES
+ ('dropped LATERAL ts millennium', $q$SELECT count(*) FROM %s f LEFT JOIN LATERAL (SELECT id FROM dims_dt b WHERE b.id = f.dim_id AND date_trunc('millennium', b.ts) IS NOT NULL LIMIT 1) s ON true$q$),
+ ('empty-fact LEFT JOIN tstz LA day', $q$SELECT count(*) FROM %s f LEFT JOIN dims_dt b ON b.id = f.dim_id AND date_trunc('day', b.tstz, 'America/Los_Angeles') IS NOT NULL WHERE f.id + f.v < 0$q$),
+ ('CTE LEFT JOIN ts century', $q$WITH c AS MATERIALIZED (SELECT id, date_trunc('century', b.ts) AS x FROM dims_dt b) SELECT count(*) FROM %s f LEFT JOIN c ON c.id = f.dim_id WHERE f.id + f.v < 0$q$),
+ ('Top-N CASE SubPlan ts decade', $q$SELECT f.id, CASE WHEN f.id = 20000 THEN f.dim_id NOT IN (SELECT CASE WHEN date_trunc('decade', b.ts) IS NOT NULL THEN 1 ELSE 2 END FROM dims_dt b) END FROM %s f ORDER BY f.id LIMIT 3$q$),
+ ('dropped LATERAL const BC ts', $q$SELECT count(*) FROM %s f LEFT JOIN LATERAL (SELECT id FROM dims_e d WHERE d.id = f.dim_id AND date_trunc('millennium', '4713-01-01 BC'::timestamp) IS NOT NULL LIMIT 1) s ON true$q$),
+ ('dropped LATERAL const BC tstz', $q$SELECT count(*) FROM %s f LEFT JOIN LATERAL (SELECT id FROM dims_e d WHERE d.id = f.dim_id AND date_trunc('minute', '4714-11-24 00:00:00+00 BC'::timestamptz, 'America/Los_Angeles') IS NOT NULL LIMIT 1) s ON true$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+                  label                   | same |             outcome              
+------------------------------------------+------+----------------------------------
+ fs8: dropped LATERAL ts millennium       | t    | ERR 22008 timestamp out of range
+ fs8: empty-fact LEFT JOIN tstz LA day    | t    | [{"count": 0}]
+ fs8: CTE LEFT JOIN ts century            | t    | [{"count": 0}]
+ fs8: Top-N CASE SubPlan ts decade        | t    | ERR 22008 timestamp out of range
+ fs8: dropped LATERAL const BC ts         | t    | ERR 22008 timestamp out of range
+ fs8: dropped LATERAL const BC tstz       | t    | ERR 22008 timestamp out of range
+ fs8_c: dropped LATERAL ts millennium     | t    | ERR 22008 timestamp out of range
+ fs8_c: empty-fact LEFT JOIN tstz LA day  | t    | [{"count": 0}]
+ fs8_c: CTE LEFT JOIN ts century          | t    | [{"count": 0}]
+ fs8_c: Top-N CASE SubPlan ts decade      | t    | ERR 22008 timestamp out of range
+ fs8_c: dropped LATERAL const BC ts       | t    | ERR 22008 timestamp out of range
+ fs8_c: dropped LATERAL const BC tstz     | t    | ERR 22008 timestamp out of range
+ fs8_1: dropped LATERAL ts millennium     | t    | ERR 22008 timestamp out of range
+ fs8_1: empty-fact LEFT JOIN tstz LA day  | t    | [{"count": 0}]
+ fs8_1: CTE LEFT JOIN ts century          | t    | [{"count": 0}]
+ fs8_1: Top-N CASE SubPlan ts decade      | t    | ERR 22008 timestamp out of range
+ fs8_1: dropped LATERAL const BC ts       | t    | ERR 22008 timestamp out of range
+ fs8_1: dropped LATERAL const BC tstz     | t    | ERR 22008 timestamp out of range
+ fs8_c1: dropped LATERAL ts millennium    | t    | ERR 22008 timestamp out of range
+ fs8_c1: empty-fact LEFT JOIN tstz LA day | t    | [{"count": 0}]
+ fs8_c1: CTE LEFT JOIN ts century         | t    | [{"count": 0}]
+ fs8_c1: Top-N CASE SubPlan ts decade     | t    | ERR 22008 timestamp out of range
+ fs8_c1: dropped LATERAL const BC ts      | t    | ERR 22008 timestamp out of range
+ fs8_c1: dropped LATERAL const BC tstz    | t    | ERR 22008 timestamp out of range
+(24 rows)
+
 SET client_min_messages = warning;
 DROP SCHEMA runops CASCADE;
 RESET ALL;

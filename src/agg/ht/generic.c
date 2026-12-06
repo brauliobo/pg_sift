@@ -156,12 +156,10 @@ grow_values(SiftGenKey *k)
 	k->cap = cap;
 }
 
-uint32
-sift_genkey_intern(SiftGenKey *k, Datum value)
+static uint32
+genkey_find_slot(SiftGenKey *k, Datum value, uint32 hash, uint32 *at_out)
 {
-	const uint32 hash = value_hash(k, value);
 	uint32		at = slot_of(hash, k->slots);
-	MemoryContext old;
 
 	for (uint32 c = k->tab[at]; c != 0; c = k->tab[at])
 	{
@@ -169,6 +167,34 @@ sift_genkey_intern(SiftGenKey *k, Datum value)
 			return c;
 		at = (at + 1) & (k->slots - 1);
 	}
+	*at_out = at;
+	return 0;
+}
+
+uint32
+sift_genkey_find(SiftGenKey *k, Datum value)
+{
+	uint32		at;
+
+	return genkey_find_slot(k, value, value_hash(k, value), &at);
+}
+
+uint32
+sift_genkey_value_hash(SiftGenKey *k, Datum value)
+{
+	return value_hash(k, value);
+}
+
+uint32
+sift_genkey_intern(SiftGenKey *k, Datum value)
+{
+	const uint32 hash = value_hash(k, value);
+	uint32		at;
+	uint32		found;
+	MemoryContext old;
+
+	if ((found = genkey_find_slot(k, value, hash, &at)) != 0)
+		return found;
 	if (k->count == k->cap)
 		grow_values(k);
 	old = MemoryContextSwitchTo(k->vcx);

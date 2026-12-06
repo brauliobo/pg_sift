@@ -22,7 +22,7 @@ all_rows(SiftBatchSel *bs, uint16 n)
 static SiftVec *const *
 cell_keys(SiftAggGroup *g, SiftVec *const *keyvec, const SiftBatchSel *bs)
 {
-	return g->gkeys == NULL ? keyvec : sift_agg_genkeys_apply(g->gkeys, bs, keyvec);
+	return g->gkeys == NULL ? keyvec : sift_agg_genkeys_apply(g->gkeys, bs, keyvec, true);
 }
 
 /* The NaN rows of the argument of a distinct aggregate (agg/group/nan.h): the rows of a batch fold them before their distinct values, and so do the cells; a set of keys folds the n
