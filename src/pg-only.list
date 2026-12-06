@@ -153,6 +153,8 @@ agg/sip_cases.h
 agg/sip_scan.c
 agg/sip_scan.h
 agg/sip_test.c
+agg/sort_raises.c
+agg/sort_raises.h
 agg/source_quals.c
 agg/source_quals.h
 agg/source_rel.c
