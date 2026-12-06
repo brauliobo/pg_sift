@@ -12,6 +12,7 @@
 #include "agg/filter/pg.h"
 #include "agg/gather.h"
 #include "agg/expr/pg.h"
+#include "agg/pg_exec.h"
 #include "agg/unnest/unnest.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
@@ -40,9 +41,9 @@ struct SiftAggElemEval
 };
 
 static void
-open_native(MemoryContext cx, Expr *qual, ElemStep *st)
+open_native(MemoryContext cx, Expr *qual, ParamListInfo params, EState *estate, ElemStep *st)
 {
-	const bool	bound = sift_agg_unnest_elem_clause(cx, list_make1(qual), &st->clause, st->ecol, &st->nvec);
+	const bool	bound = sift_agg_unnest_elem_clause_exec(cx, list_make1(qual), params, estate, false, &st->clause, st->ecol, &st->nvec);
 
 	SIFT_INVARIANT(bound, "the clause of the element of the aggregate scan of an unnest compiled when it was planned");
 }
@@ -62,8 +63,8 @@ open_pg(MemoryContext cx, const List *step, ElemStep *st)
 	st->pg = sift_agg_pgexpr_open(cx, NULL, linitial(step), nin, in);
 }
 
-SiftAggElemEval *
-sift_agg_elem_eval_open(MemoryContext cx, const List *quals)
+static SiftAggElemEval *
+elem_eval_open_exec(MemoryContext cx, const List *quals, ParamListInfo params, EState *estate)
 {
 	SiftAggElemEval *ee = MemoryContextAllocZero(cx, sizeof(SiftAggElemEval));
 	int			k = 0,
@@ -77,7 +78,7 @@ sift_agg_elem_eval_open(MemoryContext cx, const List *quals)
 		if (IsA(q, List))
 			open_pg(cx, (const List *) q, &ee->step[k]);
 		else
-			open_native(cx, (Expr *) q, &ee->step[k]);
+			open_native(cx, (Expr *) q, params, estate, &ee->step[k]);
 		ee->has_pg |= ee->step[k].pg != NULL;
 		nvec = Max(nvec, ee->step[k].nvec);
 		k++;
@@ -85,6 +86,12 @@ sift_agg_elem_eval_open(MemoryContext cx, const List *quals)
 	for (int v = 0; v < nvec; v++)
 		ee->inp[v] = &ee->in[v];
 	return ee;
+}
+
+SiftAggElemEval *
+sift_agg_elem_eval_open(MemoryContext cx, const List *quals)
+{
+	return elem_eval_open_exec(cx, quals, NULL, NULL);
 }
 
 bool
@@ -239,8 +246,8 @@ struct SiftAggRowTests
 	uint64		gvalid[SIFT_VEC_WORDS];
 };
 
-SiftAggRowTests *
-sift_agg_row_tests_open(MemoryContext cx, const SiftAggExt *x)
+static SiftAggRowTests *
+row_tests_open_exec(MemoryContext cx, const SiftAggExt *x, ParamListInfo params, EState *estate)
 {
 	SiftAggRowTests *t = MemoryContextAllocZero(cx, sizeof(SiftAggRowTests));
 	int			k = 0;
@@ -251,12 +258,27 @@ sift_agg_row_tests_open(MemoryContext cx, const SiftAggExt *x)
 	foreach_ptr(List, tq, x->test_quals)
 	{
 		foreach_ptr(List, quals, (List *) linitial(tq))
-			t->ee[k][t->nparts[k]++] = quals != NIL ? sift_agg_elem_eval_open(cx, quals) : NULL;
+			t->ee[k][t->nparts[k]++] = quals != NIL ? elem_eval_open_exec(cx, quals, params, estate) : NULL;
 		foreach_ptr(List, arms, lthird(tq))
-			t->ors[k] = lappend(t->ors[k], arms != NIL ? sift_agg_elem_eval_open(cx, list_make1(sift_agg_unnest_or_arms(arms))) : NULL);
+			t->ors[k] = lappend(t->ors[k], arms != NIL ? elem_eval_open_exec(cx, list_make1(sift_agg_unnest_or_arms(arms)), params, estate) : NULL);
 		k++;
 	}
 	return t;
+}
+
+SiftAggRowTests *
+sift_agg_row_tests_open(MemoryContext cx, const SiftAggExt *x)
+{
+	return row_tests_open_exec(cx, x, NULL, NULL);
+}
+
+SiftAggRowTests *
+sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec)
+{
+	EState	   *estate = spec->exec != NULL && spec->exec->ps != NULL ? spec->exec->ps->state : NULL;
+	ParamListInfo params = estate != NULL ? estate->es_param_list_info : NULL;
+
+	return row_tests_open_exec(cx, spec->ext, params, estate);
 }
 
 static void

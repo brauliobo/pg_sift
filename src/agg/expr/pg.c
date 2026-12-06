@@ -16,6 +16,7 @@
 
 #include "agg/safety.h"
 #include "agg/datum.h"
+#include "agg/ext.h"
 #include "agg/pg_exec.h"
 #include "agg/expr/pg.h"
 #include "core/memtrack.h"
@@ -357,6 +358,7 @@ sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 		if (leader_only(root, linitial(item)))
 			return "an expression it computes reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->vqual) || leader_only(root, (Node *) s->filter) || leader_only(root, (Node *) s->prune_array) ||
+		(s->ext != NULL && leader_only(root, (Node *) s->ext->test_quals)) ||
 		!is_parallel_safe(root, (Node *) s->indexqual))
 		return "a condition it tests reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->topk_count) || leader_only(root, s->skip))

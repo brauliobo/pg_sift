@@ -100,14 +100,14 @@ each_jnull_qual(const AggPlan *p, const OpExpr *op)
  * jsonb_each for a JSON null; or an AND, OR or NOT of such tests
  */
 static Expr *
-elem_qual(const AggPlan *p, Node *clause)
+elem_qual(const AggPlan *p, Node *clause, bool allow_param)
 {
 	Expr	   *tests = IsA(clause, OpExpr) ? each_jnull_qual(p, (const OpExpr *) clause) : NULL;
 
 	if (tests != NULL)
 		return tests;
 	if (IsA(clause, DistinctExpr) && (tests = sift_agg_distinct_tests((const DistinctExpr *) clause)) != NULL)
-		return elem_qual(p, (Node *) tests);
+		return elem_qual(p, (Node *) tests, allow_param);
 	if (IsA(clause, BoolExpr))
 	{
 		BoolExpr   *q = copyObject((BoolExpr *) clause);
@@ -115,7 +115,7 @@ elem_qual(const AggPlan *p, Node *clause)
 
 		foreach_ptr(Node, a, q->args)
 		{
-			Expr	   *t = elem_qual(p, a);
+			Expr	   *t = elem_qual(p, a, allow_param);
 
 			if (t == NULL)
 				return NULL;
@@ -149,8 +149,11 @@ elem_qual(const AggPlan *p, Node *clause)
 	{
 		ScalarArrayOpExpr *q = copyObject((ScalarArrayOpExpr *) clause);
 		Expr	   *var = elem_var(p, linitial(q->args), true);
+		const Node *rhs = lsecond(q->args);
 
-		if (var == NULL || !IsA(lsecond(q->args), Const) || !text_compares_bytes(linitial(q->args), q->inputcollid))
+		if (var == NULL || !text_compares_bytes(linitial(q->args), q->inputcollid))
+			return NULL;
+		if (!IsA(rhs, Const) && !(allow_param && q->useOr && IsA(rhs, Param)))
 			return NULL;
 		linitial(q->args) = var;
 		return (Expr *) q;
@@ -171,7 +174,13 @@ elem_qual(const AggPlan *p, Node *clause)
 Expr *
 sift_agg_unnest_elem_qual(const AggPlan *p, Node *clause)
 {
-	return elem_qual(p, clause);
+	return elem_qual(p, clause, false);
+}
+
+Expr *
+sift_agg_unnest_exists_qual(const AggPlan *p, Node *clause)
+{
+	return elem_qual(p, clause, true);
 }
 
 /*
@@ -214,7 +223,7 @@ elem_pg_step(const AggPlan *p, Expr *clause)
 static Node *
 elem_native_step(const AggPlan *p, Node *clause, bool *late)
 {
-	Expr	   *q = elem_qual(p, clause);
+	Expr	   *q = elem_qual(p, clause, false);
 	SiftClause *compiled = palloc(sizeof(SiftClause));
 	int			col[SIFT_AGG_MAX_FCOLS],
 				nvec;
@@ -284,15 +293,22 @@ sift_agg_unnest_elem_quals(AggPlan *p)
 }
 
 bool
-sift_agg_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec)
+sift_agg_unnest_elem_clause_exec(MemoryContext cx, const List *quals, ParamListInfo params, EState *estate, bool allow_unbound,
+								 SiftClause *out, int *col, int *nvec)
 {
 	SiftAggSpec	tmp = {0};
 
-	if (!sift_agg_clause_make(cx, quals, &tmp, out, NULL))
+	if (!sift_agg_clause_make_exec(cx, quals, &tmp, params, estate, allow_unbound, out))
 		return false;
 	for (int i = 0; i < tmp.nfcols; i++)
 		col[i] = tmp.fcol[i].attno - SIFT_AGG_ELEM_VATT;
 	*nvec = tmp.nfcols;
 	return true;
+}
+
+bool
+sift_agg_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec)
+{
+	return sift_agg_unnest_elem_clause_exec(cx, quals, NULL, NULL, false, out, col, nvec);
 }
 

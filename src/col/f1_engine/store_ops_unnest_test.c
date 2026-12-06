@@ -14,7 +14,7 @@ sift_f1_unnest_setup_tests(UnRun *u)
 
 	if (u->ntests == 0)
 		return;
-	u->tests = sift_agg_row_tests_open(CurrentMemoryContext, u->x);
+	u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)

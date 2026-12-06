@@ -77,6 +77,8 @@ sift_agg_bind_params(SiftAggSpec *spec, ParamListInfo params)
 		return;
 	spec->ext->where = (List *) bind_param((Node *) spec->ext->where, params);
 	spec->ext->heap_where = (List *) bind_param((Node *) spec->ext->heap_where, params);
+	spec->ext->test_quals = (List *) bind_param((Node *) spec->ext->test_quals, params);
+	spec->ext->elem_where = (List *) bind_param((Node *) spec->ext->elem_where, params);
 }
 
 /* ---- the bounds the conjuncts put on the columns, for the source to leave granules unread ---- */

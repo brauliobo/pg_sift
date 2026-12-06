@@ -56,6 +56,8 @@ extern bool sift_agg_unnest_elem_seed(AggPlan *p, const SiftAggElemRte *rte, boo
 extern bool sift_agg_unnest_elem_quals(AggPlan *p);
 /* A comparison, an IN list or a null test of a column of the element with constants, over the virtual attribute of the column; NULL when the clause is not one */
 extern Expr *sift_agg_unnest_elem_qual(const AggPlan *p, Node *clause);
+/* Same as sift_agg_unnest_elem_qual, also allowing ScalarArrayOpExpr (= ANY) with a runtime array Param for EXISTS pushdown */
+extern Expr *sift_agg_unnest_exists_qual(const AggPlan *p, Node *clause);
 /* n is the jsonb value of the members of jsonb_each, which is never NULL (a JSON null is the jsonb 'null') */
 extern bool sift_agg_each_value(const AggPlan *p, const Node *n);
 /* the column of the element that is the kind of that value (SIFT_ELEM_KIND_VALUE or _JNULL) the leaf of the map gives, added at its first read; -1 when n is not the value or there is no room */
@@ -132,6 +134,8 @@ extern bool sift_agg_json_text_unambiguous(const char *s);
 
 /* The clause of the quals of the element, and for each vector it reads the column of the element it is */
 extern bool sift_agg_unnest_elem_clause(MemoryContext cx, const List *quals, SiftClause *out, int *col, int *nvec);
+extern bool sift_agg_unnest_elem_clause_exec(MemoryContext cx, const List *quals, ParamListInfo params, EState *estate, bool allow_unbound,
+											 SiftClause *out, int *col, int *nvec);
 
 /* The evaluation of jsonb_to_recordset on the document of a row, for the rows the leaves cannot hold */
 typedef struct SiftAggRecFn

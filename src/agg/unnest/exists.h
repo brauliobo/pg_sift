@@ -45,5 +45,7 @@ extern Cost sift_agg_unnest_exists_cost(const AggPlan *p);
 extern bool sift_agg_unnest_match_type(Oid typid);
 /* The path of the scan of the statement over one table when a qual of the table or a FILTER is such a test; nothing when the statement is not of that shape */
 extern void sift_agg_unnest_exists_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, List *group_exprs);
+/* Move adopted EXISTS InitPlans from ext->test_inits onto root->init_plans and clear ext->test_inits. */
+extern void sift_agg_exists_adopt_inits(PlannerInfo *root, SiftAggExt *ext);
 
 #endif							/* SIFT_AGG_UNNEST_EXISTS_H */

@@ -652,7 +652,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 		u->eev = sift_agg_elem_eval_open(CurrentMemoryContext, u->x->elem_where);
 	if (u->ntests == 0)
 		return;
-	u->tests = sift_agg_row_tests_open(CurrentMemoryContext, u->x);
+	u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
 	u->path_bounds = sift_f2_unnest_path_bounds(u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{

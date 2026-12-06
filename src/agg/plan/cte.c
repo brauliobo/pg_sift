@@ -35,6 +35,7 @@
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
+#include "agg/unnest/exists_lookup.h"
 #include "col/am.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
@@ -634,6 +635,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	priced |= sift_agg_inline_mappings(alt, true);
 	priced |= sift_agg_place_dimension_unnests(alt, true);
 	priced |= sift_agg_flat_decorrelate(alt, true);
+	priced |= sift_agg_exists_lookup_rewrite(alt, true);
 	priced |= sift_agg_invert_parents(alt, true);
 	priced |= sift_agg_left_join_partials(alt, true);
 	priced |= sift_agg_factor_constants(alt, true);

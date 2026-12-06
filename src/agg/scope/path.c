@@ -144,6 +144,7 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 				return false;
 			ok = fact.ops != NULL && fact.ops->jsonb != NULL && fact.ops->jsonb->unnest_run != NULL &&
 				sift_agg_unnest_exists_seed(&fact, extra) &&
+				(fact.spec.ext == NULL || fact.spec.ext->test_inits == NIL) &&
 				sift_agg_unnest_exists_compile(&fact, extra, sift_agg_group_exprs_of(p->root));
 		}
 	}

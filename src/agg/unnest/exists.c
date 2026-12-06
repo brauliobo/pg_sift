@@ -23,6 +23,7 @@
 #include "agg/safety.h"
 #include "agg/source_rel.h"
 #include "agg/unnest/exists.h"
+#include "agg/unnest/exists_lookup.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/path.h"
 #include "agg/unnest/test.h"
@@ -88,7 +89,7 @@ exists_subplan(const PlannerInfo *root, const Node *n, const PlannerInfo **sub)
 		return NULL;
 	*sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	q = (*sub)->parse;
-	if (sub_rel(*sub) == NULL || q->hasAggs || q->hasWindowFuncs || q->hasTargetSRFs || q->hasSubLinks || q->groupClause != NIL || q->havingQual != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
+	if (sub_rel(*sub) == NULL || q->hasAggs || q->hasWindowFuncs || q->hasTargetSRFs || q->groupClause != NIL || q->havingQual != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->distinctClause != NIL || q->rowMarks != NIL || q->setOperations != NULL || q->cteList != NIL)
 		return NULL;
 	return sp;
@@ -290,7 +291,7 @@ exists_unnest(const PlannerInfo *root, const Node *n, SiftAggElemRte *one, bool 
 
 	if ((n = test_node(n, false, &negated)) == NULL || (sp = exists_subplan(root, n, &sub)) == NULL)
 		return false;
-	*raises = agg_rinfos_may_raise(sub_rel(sub)->baserestrictinfo);
+	*raises = agg_planned_rinfos_may_raise((PlannerInfo *) sub, sub_rel(sub)->baserestrictinfo);
 	return sift_agg_unnest_exists_rte(planner_rt_fetch(sub_rel(sub)->relid, (PlannerInfo *) sub), sp, one);
 }
 
@@ -428,7 +429,7 @@ elem_clause_ok(Expr *q)
 	int			col[SIFT_AGG_MAX_FCOLS],
 				nvec;
 
-	return sift_agg_unnest_elem_clause(CurrentMemoryContext, list_make1(q), &clause, col, &nvec);
+	return sift_agg_unnest_elem_clause_exec(CurrentMemoryContext, list_make1(q), NULL, NULL, true, &clause, col, &nvec);
 }
 
 /* a comparison with a column of the row of test b, a conjunct (group 0) or an arm of disjunction group */
@@ -452,8 +453,11 @@ add_or(AggPlan *p, TestBuilt *b, const BoolExpr *or)
 
 	foreach_ptr(Node, arm, or->args)
 	{
-		Expr	   *q = agg_node_has_param(arm) ? NULL : sift_agg_unnest_elem_qual(p, arm);
+		Expr	   *q = NULL;
 
+		if (!sift_agg_exists_has_subplan_param(arm, b->cand->sp) &&
+			sift_agg_exists_collect_inits(p, b->cand->sub, b->cand->sp, arm, &p->xseed->test_inits))
+			q = sift_agg_unnest_exists_qual(p, arm);
 		if (q == NULL && !add_cmp(p, b, arm, group))
 			return false;
 		if (q != NULL)
@@ -489,13 +493,14 @@ exists_quals(AggPlan *p, TestBuilt *b)
 
 		if (ri->pseudoconstant)
 			return false;
-		if (agg_node_has_param(clause))
+		if (sift_agg_exists_has_subplan_param(clause, b->cand->sp))
 		{
 			if (!(is_orclause(clause) ? add_or(p, b, (const BoolExpr *) clause) : add_cmp(p, b, clause, 0)))
 				return false;
 			continue;
 		}
-		if ((q = sift_agg_unnest_elem_qual(p, clause)) == NULL)
+		if (!sift_agg_exists_collect_inits(p, b->cand->sub, b->cand->sp, clause, &p->xseed->test_inits) ||
+			(q = sift_agg_unnest_exists_qual(p, clause)) == NULL || !elem_clause_ok(q))
 			return false;
 		b->quals = lappend(b->quals, q);
 	}
@@ -706,7 +711,7 @@ sift_agg_unnest_tests_beside(AggPlan *p, const SiftAggElemRte *own, RelOptInfo *
 		return;
 	p->tests = NIL;
 	x->nstreams = x->ntests = 0;
-	x->stream_names = x->stream_arrays = x->test_quals = NIL;
+	x->stream_names = x->stream_arrays = x->test_quals = x->test_inits = NIL;
 }
 
 /* the test of the plan whose flag a FILTER reads that the node is, -1: none */
@@ -913,7 +918,8 @@ sift_agg_unnest_exists_cost(const AggPlan *p)
 		ops = Max(ops, test_ops);
 		predicates += list_length(b->parts);
 	}
-	return sift_agg_unnest_read_share(p, p->rel->rows) * p->rel->tuples * cpu_operator_cost * (ops + Max(predicates - 1, 0));
+	return sift_agg_unnest_read_share(p, p->rel->rows) * p->rel->tuples * cpu_operator_cost * (ops + Max(predicates - 1, 0)) +
+		(p->xseed != NULL ? sift_agg_exists_inits_cost(p->root, p->xseed->test_inits) : 0);
 }
 
 bool

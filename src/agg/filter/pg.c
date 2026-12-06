@@ -6,6 +6,8 @@
 
 #include "access/stratnum.h"
 #include "catalog/pg_type_d.h"
+#include "executor/executor.h"
+#include "executor/nodeSubplan.h"
 #include "mb/pg_wchar.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -19,6 +21,7 @@
 #include "agg/filter/pg.h"
 #include "agg/expr/pg.h"
 #include "agg/unnest/jsonb.h"
+#include "agg/vexpr.h"
 #include "col/am.h"
 
 typedef struct Build
@@ -28,6 +31,10 @@ typedef struct Build
 	int		   *nfcols;
 	bool		add;
 	bool		params;			/* $n stands for a constant of its type (param_operand) */
+	bool		exec_params;	/* runtime array Param (PARAM_EXEC / PARAM_EXTERN) resolved in pred_in */
+	bool		allow_unbound;	/* plan-time check: validate Param types without evaluating */
+	ParamListInfo param_list;
+	EState	   *estate;
 	int			ngroups;
 	SiftBytes  *canon;
 } Build;
@@ -334,11 +341,47 @@ pred_compare(Build *b, const OpExpr *op, SiftPred *p)
 	return set_const(b, p, v->vartype, b->fcol[p->vec].scale, (const Const *) c);
 }
 
+/* Resolve a runtime array Param (PARAM_EXEC InitPlan or PARAM_EXTERN) for pred_in; returns true with isnull/val set, or (if allow_unbound) unbound_ok=true. */
+static bool
+exec_array_param(const Build *b, const Param *pr, Datum *val, bool *isnull, bool *unbound_ok)
+{
+	*unbound_ok = false;
+	if (pr->paramkind == PARAM_EXEC)
+	{
+		ParamExecData *prm;
+
+		if (b->estate == NULL || b->estate->es_param_exec_vals == NULL)
+		{
+			*unbound_ok = b->allow_unbound;
+			return b->allow_unbound;
+		}
+		prm = &b->estate->es_param_exec_vals[pr->paramid];
+		if (prm->execPlan != NULL)
+			ExecSetParamPlan(prm->execPlan, GetPerTupleExprContext(b->estate));
+		*val = prm->value;
+		*isnull = prm->isnull;
+		return true;
+	}
+	if (pr->paramkind == PARAM_EXTERN)
+	{
+		if (b->param_list == NULL)
+		{
+			*unbound_ok = b->allow_unbound;
+			return b->allow_unbound;
+		}
+		return sift_agg_param_value(b->param_list, pr, val, isnull);
+	}
+	return false;
+}
+
 static bool
 pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 {
 	const Var  *v;
 	const Const *c;
+	Datum		arr_datum = (Datum) 0;
+	bool		arr_isnull = false;
+	bool		detoast_free = false;
 	ArrayType  *arr;
 	Datum	   *elems;
 	bool	   *nulls;
@@ -357,15 +400,40 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 	p->op = sa->useOr ? SPO_IN : SPO_NOT_IN;
 	if (param_operand(b, lsecond(sa->args)))
 		return pred_kind(v->vartype, get_element_type(exprType(lsecond(sa->args))), SPO_EQ, &p->kind);
-	if (!IsA(lsecond(sa->args), Const))
-		return false;
-	c = lsecond(sa->args);
-	if (c->constisnull)
+	if (b->exec_params && IsA(lsecond(sa->args), Param))
 	{
-		set_no_row(p);
-		return pred_kind(v->vartype, get_element_type(c->consttype), SPO_EQ, &p->kind);
+		const Param *pr = (const Param *) lsecond(sa->args);
+		const Oid	elem_type = get_element_type(pr->paramtype);
+		bool		unbound_ok = false;
+
+		if (!sa->useOr || !OidIsValid(elem_type) || v->vartype == NUMERICOID ||
+			!pred_kind(v->vartype, elem_type, SPO_EQ, &p->kind))
+			return false;
+		if (!exec_array_param(b, pr, &arr_datum, &arr_isnull, &unbound_ok))
+			return false;
+		if (unbound_ok)
+			return true;
+		if (arr_isnull)
+		{
+			set_no_row(p);
+			p->empty_array = true;
+			return true;
+		}
+		detoast_free = true;
 	}
-	arr = DatumGetArrayTypeP(c->constvalue);
+	else if (IsA(lsecond(sa->args), Const))
+	{
+		c = lsecond(sa->args);
+		if (c->constisnull)
+		{
+			set_no_row(p);
+			return pred_kind(v->vartype, get_element_type(c->consttype), SPO_EQ, &p->kind);
+		}
+		arr_datum = c->constvalue;
+	}
+	else
+		return false;
+	arr = DatumGetArrayTypeP(arr_datum);
 	get_typlenbyvalalign(ARR_ELEMTYPE(arr), &typlen, &typbyval, &typalign);
 	deconstruct_array(arr, ARR_ELEMTYPE(arr), typlen, typbyval, typalign, &elems, &nulls, &n);
 	p->set.values = MemoryContextAlloc(b->cx, sizeof(SiftPredValue) * Max(n, 1));
@@ -378,6 +446,13 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 		if (nulls[i] && !sa->useOr)
 		{
 			set_no_row(p);
+			if (detoast_free)
+			{
+				pfree(elems);
+				pfree(nulls);
+				if ((Pointer) arr != DatumGetPointer(arr_datum))
+					pfree(arr);
+			}
 			return pred_kind(v->vartype, ARR_ELEMTYPE(arr), SPO_EQ, &p->kind);
 		}
 		if (nulls[i])
@@ -388,12 +463,28 @@ pred_in(Build *b, const ScalarArrayOpExpr *sa, SiftPred *p)
 			continue;
 		}
 		if (!set_const(b, &one, v->vartype, b->fcol[p->vec].scale, &e) || (one.op != SPO_EQ && one.op != SPO_IN))
+		{
+			if (detoast_free)
+			{
+				pfree(elems);
+				pfree(nulls);
+				if ((Pointer) arr != DatumGetPointer(arr_datum))
+					pfree(arr);
+			}
 			return false;
+		}
 		if (one.op == SPO_IN)
 			continue;
 		p->kind = one.kind;
 		p->set.values[k++] = one.kind == SPK_INT ? (SiftPredValue) {.i = one.i} :
 			one.kind == SPK_F64 ? (SiftPredValue) {.f = one.f} : (SiftPredValue) {.s = one.s};
+	}
+	if (detoast_free)
+	{
+		pfree(elems);
+		pfree(nulls);
+		if ((Pointer) arr != DatumGetPointer(arr_datum))
+			pfree(arr);
 	}
 	p->set.n = k;
 	if (k == 0)
@@ -532,6 +623,14 @@ bool
 sift_agg_clause_make_params(MemoryContext cx, const List *quals, SiftAggSpec *spec, SiftClause *out, SiftBytes *canon)
 {
 	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.params = true,.canon = canon};
+
+	return build(&b, quals, out);
+}
+
+bool
+sift_agg_clause_make_exec(MemoryContext cx, const List *quals, SiftAggSpec *spec, ParamListInfo params, EState *estate, bool allow_unbound, SiftClause *out)
+{
+	Build		b = {.cx = cx,.fcol = spec->fcol,.nfcols = &spec->nfcols,.add = true,.exec_params = true,.allow_unbound = allow_unbound,.param_list = params,.estate = estate};
 
 	return build(&b, quals, out);
 }

@@ -320,7 +320,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 	for (int d = 0; d < x->ndims; d++)
 		on = lappend(on, x->on[d]);
 	return list_concat(lappend(lappend(lappend(list_make5(ints, x->where, x->elem_where, x->elem_names, x->heap_where), x->resid), x->elem_array), x->kexpr),
-					   lappend(lappend(lappend(list_make5(x->test_quals, on, x->late_probe, x->stream_names, x->stream_arrays), x->jexpr), x->late_where), x->first_quals));
+					   lappend(lappend(lappend(lappend(list_make5(x->test_quals, on, x->late_probe, x->stream_names, x->stream_arrays), x->jexpr), x->late_where), x->first_quals), x->test_inits));
 }
 
 typedef struct SourceVars
@@ -537,6 +537,7 @@ sift_agg_ext_unpack(const List *l)
 	x->first_quals = list_nth(l, 15);
 	x->stream_names = list_nth(l, 11);
 	x->stream_arrays = list_nth(l, 12);
+	x->test_inits = list_length(l) > 16 ? list_nth(l, 16) : NIL;
 	return x;
 }
 

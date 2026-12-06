@@ -980,6 +980,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	cs->custom_plans = custom_plans;
 	if (spec->ext != NULL)
 	{
+		sift_agg_exists_adopt_inits(root, spec->ext);
 		sift_agg_lateral_adopt(root, best->custom_paths);
 		sift_agg_dim_keys_plan(root, best->custom_paths);
 		sift_agg_ext_resolve(spec->ext, custom_plans);
