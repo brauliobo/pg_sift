@@ -338,7 +338,7 @@ rows_only(const SiftAggSpec *spec)
 bool
 group_rows_cheaper(const SiftAggGroup *g)
 {
-	bool		slots = g->gen == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0 && rows_only(g->spec);
+	bool		slots = g->gen == NULL && !(group_may_raise(g) && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0 && rows_only(g->spec);
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)
 		slots = !group_is_text_mm(&g->spec->agg[j]);
@@ -846,7 +846,7 @@ group_rows_hold(SiftAggGroup *g, Datum *values, bool *isnull)
 		return false;
 	if (rs->hold == 0)
 	{
-		rs->hold = (g->gen != NULL || g->may_overflow) && rows_deferred(rs) ? 1 : -1;
+		rs->hold = (g->gen != NULL || group_may_raise(g)) && rows_deferred(rs) ? 1 : -1;
 		if (rs->hold > 0)
 			hold_groups(g, rs, values, isnull);
 	}

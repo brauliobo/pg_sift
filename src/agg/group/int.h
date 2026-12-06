@@ -220,6 +220,12 @@ extern bool group_acc_may_overflow(const SiftAggGroup *g, uint32 mask, const Agg
 extern bool group_raise_overflow(const SiftAggGroup *g, uint32 mask, const AggAcc *acc);
 extern bool group_ht_any(const SiftAggGroup *g, uint32 mask, const SiftSaltedHT *ht, GroupAccFn fn);
 extern bool group_bulk_any(const SiftAggGroup *g, GroupAccFn fn);
+/* A group may raise before the first leaves: a state may overflow, or two may raise as they merge (the spill, the rows of a frozen table) */
+static inline bool
+group_may_raise(const SiftAggGroup *g)
+{
+	return g->may_overflow || g->merge_raises;
+}
 /* The next group of the tables, then of the partitions of their spill or of their rows (sift_agg_group_next, but for the groups of a bulk table or held ones) */
 extern bool group_tables_next(SiftAggGroup *g, Datum *values, bool *isnull);
 

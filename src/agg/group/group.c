@@ -825,14 +825,14 @@ sift_agg_group_may_overflow(const SiftAggGroup *g)
 	return g->merge_raises || (g->may_overflow && (g->spill_overflow || held_any(g, group_acc_may_overflow)));
 }
 
-/* The overflow PostgreSQL raises as it folds the rows, raised before the first group leaves: of the groups in the tables, and of those in the partitions when a spilled state may overflow */
+/* The overflow PostgreSQL raises as it folds the rows, raised before the first group leaves: of the groups in the tables, and of those in the partitions when a spilled state may overflow
+ * or two may raise as they merge (each pass of the partitions merges their records into tables of its own) */
 static void
 raise_overflow(SiftAggGroup *g)
 {
-	if (!g->may_overflow)
-		return;
-	held_any(g, group_raise_overflow);
-	for (int s = 0; s < g->nsets && g->spill_overflow; s++)
+	if (g->may_overflow)
+		held_any(g, group_raise_overflow);
+	for (int s = 0; s < g->nsets && (g->spill_overflow || g->merge_raises); s++)
 		if (g->set[s].spill != NULL)
 		{
 			SiftGroupSpillIter *it = sift_gspill_iter_begin(g->set[s].spill, g->budget / 4 * 3, false);

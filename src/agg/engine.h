@@ -16,6 +16,7 @@
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
 
+#include "agg/settings.h"
 #include "agg/vclass.h"
 #include "agg/vec.h"
 #include "agg/win/datebin.h"
@@ -209,11 +210,12 @@ sift_agg_folds_overflow(const SiftAggCall *a)
 	return (base == SAGG_SUM || base == SAGG_AVG || (a->kind >= SAGG_STDDEV_POP && a->kind <= SAGG_VAR_SAMP)) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
 }
 
-/* The merge of two states of the aggregate may raise whatever their values: the combine of a generic aggregate, the sum of the distinct floats of a group (its values are no state until merged) */
+/* The merge of two states of the aggregate may raise whatever their values: the combine of a generic aggregate, the sum of the distinct floats of a group (its values are no state until
+ * merged), a float sum or average under sift.agg_exact_float (float8pl of the two partial sums) */
 static inline bool
 sift_agg_merge_may_raise(const SiftAggCall *a)
 {
-	return group_is_gen(a) || (sift_agg_kind_valued(a->kind) && sift_agg_folds_overflow(a));
+	return group_is_gen(a) || (sift_agg_folds_overflow(a) && (sift_agg_kind_valued(a->kind) || sift_agg_exact_float));
 }
 
 /* A numeric NaN is not NULL: these aggregates fold it. It counts, and makes a sum or an average NaN, a maximum NaN and a minimum NaN when no other row has a value, and is one more distinct value */
