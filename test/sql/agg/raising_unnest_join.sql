@@ -167,6 +167,47 @@ SELECT * FROM check_query('lateral, two casts, ON never runs, unmatched', $q$
  SELECT x ->> 'kind' AS k, d.kind, sum((f.metrics ->> 'a')::float8) FROM facts_ab f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'b')::float8
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 50 GROUP BY 1, 2 $q$);
 
+-- A lateral function that raises for a row (a scalar, not an array) runs after the join: a key or a condition that drops the row raises nothing, a cast an ON clause reads raises first
+CREATE TABLE dims2 (id int PRIMARY KEY, name text);
+INSERT INTO dims2 SELECT g, 'n' || g FROM generate_series(1, 20) g;
+CREATE TABLE facts_fn (LIKE facts);
+INSERT INTO facts_fn SELECT id, dim_id, metrics || jsonb_build_object('x', id % 7, 'b', id % 20 + 1), items, tags FROM facts WHERE id <= 300;
+INSERT INTO facts_fn VALUES (90011, 5, '{"main": 1, "x": 1, "b": 3}', '7', '{}'), (90012, 5, '{"main": 1, "x": "bad", "b": "bad"}', '7', '{}'),
+  (90013, 999, '{"main": 1, "x": "bad", "b": 2}', '7', '{}');
+CREATE INDEX facts_fn_col ON facts_fn USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+CREATE TABLE facts_fn1 (LIKE facts_fn);
+INSERT INTO facts_fn1 SELECT * FROM facts_fn;
+SET sift.test_create_format1 = on;
+CREATE INDEX facts_fn1_col ON facts_fn1 USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) facts_fn, facts_fn1, dims2;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': lateral function, condition of an inner join drops the row', format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score > f.id
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90011 GROUP BY 1, 2 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': lateral function, inner join key drops the row', format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90013 GROUP BY 1, 2 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': lateral function, matched LEFT JOIN, ON cast raises first', format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': lateral function, matched JOIN, ON cast raises first', format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': lateral function, unmatched LEFT JOIN, the function raises', format($q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90013 GROUP BY 1, 2 $q$, t)) c;
+
+-- A dimension keyed on a cast of a member of a document
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': LEFT JOIN keyed on ->> int cast', format($q$
+ SELECT d2.name, count(*) FROM %s f LEFT JOIN dims2 d2 ON d2.id = (f.metrics ->> 'b')::int WHERE f.id < 50 GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': LEFT JOIN keyed on -> bigint cast', format($q$
+ SELECT d2.name, count(*) FROM %s f LEFT JOIN dims2 d2 ON d2.id = (f.metrics -> 'b')::bigint WHERE f.id < 50 GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': LEFT JOIN keyed on -> bigint cast, raising row', format($q$
+ SELECT d2.name, count(*) FROM %s f LEFT JOIN dims2 d2 ON d2.id = (f.metrics -> 'b')::bigint WHERE f.id < 50 OR f.id = 90012 GROUP BY 1 $q$, t)) c;
+SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': two dimensions, keyed on ->> int cast, raising row', format($q$
+ SELECT d.kind, d2.name, sum((f.metrics -> 'main')::float8) FROM %s f LEFT JOIN dims d ON d.id = f.dim_id LEFT JOIN dims2 d2 ON d2.id = (f.metrics ->> 'b')::int
+ WHERE f.id < 50 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

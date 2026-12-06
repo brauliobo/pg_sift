@@ -166,6 +166,7 @@ TESTING_REGRESS += agg/query_stream_join
 TESTING_REGRESS += agg/r10_4_planner_safety
 TESTING_REGRESS += agg/raising_safety
 TESTING_REGRESS += agg/raising_safety_f1
+TESTING_REGRESS += agg/raising_unnest_join
 TESTING_REGRESS += agg/raw_value_children_f1
 TESTING_REGRESS += agg/recordset_nonobject
 TESTING_REGRESS += agg/root_key_exists

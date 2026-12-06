@@ -519,14 +519,15 @@ expand_on(SiftAggPipe *p, int d, SiftAggPipeBatch *b, const SiftStarProbe *pr)
 	pfree(hit);
 }
 
-/* the conditions of the join no key says, and of the pairs of a row of an EXISTS the first that passed them (not of a raising row, whose pairs run again): false when no pair is left */
+/*
+ * the conditions of the join no key says, and of the pairs of a row of an EXISTS the first that passed them (not of a raising row, whose pairs run again): false when no pair is left. A pair
+ * that passed them all raises the error of the function of its row (late_row)
+ */
 static bool
 pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
 	SiftBatchSel *bs = b->bs;
 
-	if (p->gate->late_row != NULL)
-		ThrowErrorData(p->gate->late_row);
 	if (sift_agg_resid_has(p->resid, SIFT_AGG_RESID_JOIN))
 	{
 		const SiftVec *rv[SIFT_AGG_RESID_COLS];
@@ -537,6 +538,8 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 		sift_agg_resid_filter(p->resid, SIFT_AGG_RESID_JOIN, rv, bs);
 		count_active(bs);
 	}
+	if (p->gate->late_row != NULL && bs->n_active > 0)
+		ThrowErrorData(p->gate->late_row);
 	if (p->semi_seen != NULL && bs->n_active > 0 && p->gate->raise == NULL)
 		semi_once(p, b);
 	return bs->n_active > 0;

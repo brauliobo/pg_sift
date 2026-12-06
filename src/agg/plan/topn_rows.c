@@ -135,7 +135,8 @@ rows_quals(AggPlan *p)
 bool
 sift_agg_rows_compile(AggPlan *p, uint32 k)
 {
-	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_agg_rows_count_of(p->root->parse),.ext = sift_agg_spec_ext(p)};
+	p->spec = (SiftAggSpec) {.relid = p->relid,.is_table = p->is_table,.rows = true,.topk = k,.topk_count = sift_agg_rows_count_of(p->root->parse),
+		.ext = sift_agg_spec_ext(p),.jmembers = p->spec.jmembers};
 	p->freg = sift_freg_create(CurrentMemoryContext);
 	p->cap_aggs = p->cap_funcs = 0;
 	p->why = AGG_REFUSE_NONE;
