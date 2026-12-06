@@ -25,8 +25,9 @@ probe() {
 smoke() {
 	docker run --rm "${OPTIONS[@]}" -w /tmp "$1" bash -euo pipefail -c '
 		pgxs=$(dirname "$(dirname "$(pg_config --pgxs)")")
-		for t in pg_config postgres initdb pg_ctl psql pgbench ccache ld.lld zstd lz4 gcc make git python3 jq bc gdb sudo; do command -v "$t" >/dev/null || { echo "missing $t"; exit 1; }; done
+		for t in pg_config postgres initdb pg_ctl psql pgbench ccache ld.lld zstd lz4 gcc make git python3 jq bc gdb sudo column clang; do command -v "$t" >/dev/null || { echo "missing $t"; exit 1; }; done
 		for t in test/regress/pg_regress test/isolation/pg_isolation_regress test/isolation/isolationtester; do [[ -x $pgxs/$t ]] || { echo "missing $pgxs/$t"; exit 1; }; done
+		echo "int LLVMFuzzerTestOneInput(const unsigned char *d, unsigned long n) { return 0; }" | clang -fsanitize=fuzzer -x c - -o /tmp/fz_probe && rm -f /tmp/fz_probe
 		PERL5LIB=$pgxs/test/perl perl -MIPC::Run -MPostgreSQL::Test::Cluster -e 1
 		(( $(df -Pm /dev/shm | awk "NR == 2 { print \$4 }") >= 6000 )) || { echo "/dev/shm under 6000 MB"; exit 1; }
 		cp /bin/true /dev/shm/exec-probe && /dev/shm/exec-probe || { echo "/dev/shm is noexec: the library the shards install there does not load"; exit 1; }

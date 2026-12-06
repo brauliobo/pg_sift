@@ -110,6 +110,15 @@ bench_on() {
 
 analyze() { "$BIN/analyze-$HARNESS_KEY" fuzz "${FZ_ANALYZE_ITERS:-$((20000 * SCALE))}" "$SEED"; }
 
+# cp_new DIR FILE...: each FILE that exists and DIR does not hold yet copied into it (cp -n of coreutils 9.4 warns and fails on a file it skips)
+cp_new() {
+	local dst=$1 f
+	shift
+	for f; do
+		[[ ! -e $f || -e $dst/${f##*/} ]] || cp "$f" "$dst/"
+	done
+}
+
 # libfuzz TARGET [NAME [SECS]]: a test/fuzz target for 6 s per scale step (FZ_SECS, else SECS: that many seconds instead; the seeds and the inputs of the fixed findings run first either way); a kept corpus in $OUT/lf-NAME (default TARGET), crash files in $OUT/lf-NAME/artifacts.
 # FZ_SLICE=M keeps only the seeds and fixed findings whose mode byte (the first) is M
 libfuzz() {
@@ -117,11 +126,12 @@ libfuzz() {
 	[[ -z ${FZ_NO_SUPP:-} ]] || supp=/dev/null
 	rm -rf "$d/seeds" && mkdir -p "$d/corpus" "$d/artifacts"
 	FZ_GEN="$d/seeds" "$BIN/lf/$t" >/dev/null 2>&1 || { echo "no seeds"; return 1; }
-	find "$REPO/test/fuzz/regress" -name "$t-*" -exec cp -n {} "$d/seeds/" \;		# the inputs of the fixed findings run first
+	cp_new "$d/seeds" "$REPO/test/fuzz/regress/$t"-*		# the inputs of the fixed findings run first
 	if [[ -n ${FZ_SLICE-} ]]; then
 		for f in "$d"/seeds/*; do (( $(od -An -tu1 -N1 "$f") == FZ_SLICE )) || rm "$f"; done
 	fi
-	cp -n "$d"/seeds/* "$d/corpus/" 2>/dev/null || { echo "no seeds of mode ${FZ_SLICE-}"; return 1; }
+	compgen -G "$d/seeds/*" >/dev/null || { echo "no seeds of mode ${FZ_SLICE-}"; return 1; }
+	cp_new "$d/corpus" "$d"/seeds/*
 	env FZ_SKIP="$known" ${FZ_MODE:+FZ_MODE=$FZ_MODE} UBSAN_OPTIONS="suppressions=$supp:print_stacktrace=1" \
 		"$BIN/lf/$t" -max_total_time="$secs" -seed="$SEED" -timeout=10 -rss_limit_mb=4096 -artifact_prefix="$d/artifacts/" "$d/corpus" 2>&1 |
 		grep -v -E '^(#[0-9]+\s+(NEW|REDUCE|pulse)|MS:|stat::|\s*$|"|#+ )'
@@ -133,7 +143,7 @@ sliced() {
 	local t=$1 n=$2 m rc=0 secs=${FZ_SECS:-$((6 * SCALE))}
 	for ((m = 0; m < n; m++)); do
 		echo "-- $t mode $m"
-		FZ_SECS= FZ_MODE=$m FZ_SLICE=$m libfuzz "$t" "$t-$m" $(( secs / n > 0 ? secs / n : 1 )) || rc=1
+		FZ_SECS= FZ_MODE=$m FZ_SLICE=$m libfuzz "$t" "$t-$m" $(( secs / n > 0 ? secs / n : 1 )) || { rc=$?; echo "FAIL $t mode $m (rc=$rc)"; }
 	done
 	return $rc
 }
@@ -197,8 +207,14 @@ report() {
 	local t
 	for t in "$@"; do
 		echo "== fuzz $t (seed $SEED)"
-		tail -25 "$OUT/log/$t"
-		if [[ $(<"$OUT/log/$t.rc") == 0 ]]; then echo "PASS fuzz $t"; else echo "FAIL fuzz $t"; status=1; fi
+		if [[ $(<"$OUT/log/$t.rc") == 0 ]]; then
+			tail -25 "$OUT/log/$t"
+			echo "PASS fuzz $t"
+		else
+			cat "$OUT/log/$t"
+			echo "FAIL fuzz $t"
+			status=1
+		fi
 	done
 }
 run() {
