@@ -243,6 +243,17 @@ SELECT * FROM check_query('CTE reader condition folding to true', $q$ WITH s AS 
  SELECT (SELECT count(*) FROM s WHERE true OR a > 100), (SELECT count(*) FROM s WHERE true OR a > 100) $q$);
 SELECT * FROM check_query('CTE reader COALESCE folding to true', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT (SELECT count(*) FROM s WHERE COALESCE(true, a > 100)), (SELECT count(*) FROM s WHERE COALESCE(true, a > 100)) $q$);
+-- EXISTS drops the outputs of its sub-select and stops at its first row, ANY at the first match: a body column that raises while the body folds is not computed inline
+SELECT * FROM check_query('CTE read by EXISTS', $q$ WITH s AS (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s), EXISTS (SELECT a FROM s) $q$);
+SELECT * FROM check_query('CTE read by NOT EXISTS', $q$ WITH s AS (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT NOT EXISTS (SELECT a FROM s), NOT EXISTS (SELECT a FROM s) $q$);
+SELECT * FROM check_query('MATERIALIZED CTE read by EXISTS', $q$ WITH s AS MATERIALIZED (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s) $q$);
+SELECT * FROM check_query('CTE read by IN', $q$ WITH s AS (SELECT k, sum(100 / (k - 3)) a FROM fl GROUP BY 1)
+ SELECT 1 IN (SELECT k FROM s), 1 IN (SELECT a FROM s) $q$);
+SELECT * FROM check_query('CTE of a numeric sum read by EXISTS', $q$ WITH s AS (SELECT k, sum(v::numeric * 1e131060) a FROM fl GROUP BY 1)
+ SELECT EXISTS (SELECT a FROM s), NOT EXISTS (SELECT a FROM s) $q$);
 -- a reader in a branch PostgreSQL drops is not folded, an aggregate it drops is not computed, and a HAVING it folds to a key condition drops groups
 SELECT * FROM check_query('CTE reader of a division by zero in a dead branch', $q$ WITH s AS (SELECT k, sum(v) a FROM fl GROUP BY 1)
  SELECT CASE WHEN false THEN (SELECT count(*) FROM s WHERE a > 1 / 0) END, (SELECT count(*) FROM s WHERE a > 0) $q$);

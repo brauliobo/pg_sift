@@ -739,6 +739,12 @@ join_key_equality(const RestrictInfo *ri)
 	return ri->can_join && (OidIsValid(ri->hashjoinoperator) || ri->mergeopfamilies != NIL);
 }
 
+static bool
+nulled_var(Node *n, void *cx)
+{
+	return n != NULL && ((IsA(n, Var) && ((Var *) n)->varnullingrels != NULL) || expression_tree_walker(n, nulled_var, cx));
+}
+
 /* a key column or expression of an index of rel, or of a partition or inheritance child of it, whose expressions name its own columns */
 static bool
 rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
@@ -753,14 +759,18 @@ rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
 	return key;
 }
 
-/* a key column or expression of an index of a relation of the join: PostgreSQL may parameterize a scan of the fact table too, by a dimension on the outer side */
+/*
+ * a key column or expression of an index of a relation of the join: PostgreSQL may parameterize a scan of the fact table too, by a dimension on the outer side. A column an outer join
+ * nulls is read above that join, never by a scan of its relation
+ */
 static bool
 index_key(PlannerInfo *root, Node *e)
 {
 	bool		key = false;
 
-	for (int r = 1; !key && r < root->simple_rel_array_size; r++)
-		key = root->simple_rel_array[r] != NULL && rel_index_key(root, root->simple_rel_array[r], e);
+	if (!nulled_var(e, NULL))
+		for (int r = 1; !key && r < root->simple_rel_array_size; r++)
+			key = root->simple_rel_array[r] != NULL && rel_index_key(root, root->simple_rel_array[r], e);
 	return key;
 }
 
@@ -802,7 +812,7 @@ raising_unordered(PlannerInfo *root, List *conds)
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, conds)
-		raises |= (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause)) && agg_node_may_raise((Node *) ri->clause);
+		raises |= agg_node_may_raise((Node *) ri->clause) && (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause));
 	return raises;
 }
 
