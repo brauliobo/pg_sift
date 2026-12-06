@@ -1,0 +1,136 @@
+-- A row of a LATERAL unnest or an EXISTS whose read of a column raised, beside an outer join that reads the column, and the conditions of a join that may raise
+-- requires: build col
+SET client_min_messages = warning;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET max_parallel_workers_per_gather = 0;
+CREATE SCHEMA runjoin;
+SET search_path = runjoin, public;
+\ir test/common/sql/agg/base.sql
+\set ECHO none
+CREATE FUNCTION check_query(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE sql AS $$
+  SELECT name, runs_in_scan(q), outcome(q, false) = outcome(q, true), left(outcome(q, true), 90)
+$$;
+CREATE TABLE dims (id int PRIMARY KEY, kind text, score float8);
+INSERT INTO dims SELECT g, 'k' || g % 3, g % 9 + 1 FROM generate_series(1, 40) g;
+CREATE TABLE facts (id int, dim_id int, metrics jsonb, items jsonb, tags int[]);
+INSERT INTO facts SELECT i, 1 + i % 40, jsonb_build_object('main', i % 9 + 1, 'side', i % 5),
+  CASE WHEN i % 3 = 0 THEN '[{"kind": "x"}]'::jsonb ELSE '[{"kind": "y"}, {"kind": "z"}]'::jsonb END, ARRAY[50 + i % 3, 60]
+FROM generate_series(1, 3000) i;
+-- rows whose main holds no number: one no dimension matches (and no tag), one a dimension matches, one with no tag
+INSERT INTO facts VALUES (90001, 999, '{"main": "bad", "side": 1}', '[{"kind": "x"}, {"kind": "w"}]', ARRAY[70, 71]),
+  (90002, 5, '{"main": "bad", "side": 1}', '[{"kind": "x"}]', ARRAY[1, 70]),
+  (90003, 999, '{"main": "bad", "side": 1}', '[]', '{}');
+CREATE INDEX facts_col ON facts USING sift_col (id, dim_id, metrics, items, tags) WITH (paths = 'metrics.* float8, items[]{kind text}');
+VACUUM (FREEZE, ANALYZE) facts, dims;
+-- An EXISTS of the row beside a LEFT join no key matches, whose ON clause alone reads the cast: the row counts once
+SELECT * FROM check_query('EXISTS jsonb, unmatched LEFT JOIN, ON-only cast', $q$
+ SELECT count(*) AS n, count(d.kind) AS nd FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' IN ('x', 'w')) AND (f.id = 90001 OR f.id < 72) $q$);
+                      label                      | scan | same |       outcome        
+-------------------------------------------------+------+------+----------------------
+ EXISTS jsonb, unmatched LEFT JOIN, ON-only cast | t    | t    | [{"n": 24, "nd": 7}]
+(1 row)
+
+SELECT * FROM check_query('EXISTS unnest, unmatched LEFT JOIN, ON-only cast', $q$
+ SELECT count(*) AS n, count(d.kind) AS nd FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ WHERE EXISTS (SELECT 1 FROM unnest(f.tags) t WHERE t IN (50, 70)) AND (f.id = 90001 OR f.id < 72) $q$);
+                      label                       | scan | same |       outcome        
+--------------------------------------------------+------+------+----------------------
+ EXISTS unnest, unmatched LEFT JOIN, ON-only cast | t    | t    | [{"n": 24, "nd": 7}]
+(1 row)
+
+-- A join keyed on an element of the row: probed with the elements the row has
+SELECT * FROM check_query('element-keyed LEFT JOIN, ON-only cast, matched', $q$
+ SELECT u.tk, d.kind, count(*) FROM facts f CROSS JOIN LATERAL unnest(f.tags) AS u(tk)
+ LEFT JOIN dims d ON d.id = u.tk AND d.score < (f.metrics -> 'main')::float8 WHERE f.id = 90002 OR f.id < 50 GROUP BY 1, 2 $q$);
+                     label                      | scan | same |                         outcome                         
+------------------------------------------------+------+------+---------------------------------------------------------
+ element-keyed LEFT JOIN, ON-only cast, matched | t    | t    | 22023 cannot cast jsonb string to type double precision
+(1 row)
+
+SELECT * FROM check_query('element-keyed LEFT JOIN, ON-only cast, unmatched', $q$
+ SELECT u.tk, d.kind, count(*) FROM facts f CROSS JOIN LATERAL unnest(f.tags) AS u(tk)
+ LEFT JOIN dims d ON d.id = u.tk AND d.score < (f.metrics -> 'main')::float8 WHERE f.id = 90001 OR f.id < 50 GROUP BY 1, 2 $q$);
+                      label                       | scan | same |                                          outcome                                           
+--------------------------------------------------+------+------+--------------------------------------------------------------------------------------------
+ element-keyed LEFT JOIN, ON-only cast, unmatched | t    | t    | [{"tk": 50, "kind": null, "count": 16}, {"tk": 51, "kind": null, "count": 17}, {"tk": 52, 
+(1 row)
+
+-- An outer join beside a lateral whose ON clause reads the cast of the row: raised only when a key matches it, or when the groups read it
+SELECT * FROM check_query('LEFT JOIN, ON-only cast, unmatched row', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
+                 label                  | scan | same |                                          outcome                                           
+----------------------------------------+------+------+--------------------------------------------------------------------------------------------
+ LEFT JOIN, ON-only cast, unmatched row | t    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
+(1 row)
+
+SELECT * FROM check_query('LEFT JOIN, ON-only cast, matched row', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90002 OR f.id < 100 GROUP BY 1, 2 $q$);
+                label                 | scan | same |                         outcome                         
+--------------------------------------+------+------+---------------------------------------------------------
+ LEFT JOIN, ON-only cast, matched row | t    | t    | 22023 cannot cast jsonb string to type double precision
+(1 row)
+
+SELECT * FROM check_query('LEFT JOIN, ON and grouped cast, unmatched row', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*), sum((f.metrics -> 'main')::float8) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
+                     label                     | scan | same |                         outcome                         
+-----------------------------------------------+------+------+---------------------------------------------------------
+ LEFT JOIN, ON and grouped cast, unmatched row | t    | t    | 22023 cannot cast jsonb string to type double precision
+(1 row)
+
+SELECT * FROM check_query('FULL JOIN, ON-only cast, unmatched row', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f FULL JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id = 90001 OR f.id < 100 GROUP BY 1, 2 $q$);
+                 label                  | scan | same |                                          outcome                                           
+----------------------------------------+------+------+--------------------------------------------------------------------------------------------
+ FULL JOIN, ON-only cast, unmatched row | t    | t    | [{"k": "w", "kind": null, "count": 1}, {"k": "x", "kind": "k0", "count": 9}, {"k": "x", "k
+(1 row)
+
+SELECT * FROM check_query('LEFT LATERAL of no element, ON-only cast', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'main')::float8
+ LEFT JOIN LATERAL jsonb_array_elements(f.items) x ON true WHERE f.id = 90003 OR f.id < 100 GROUP BY 1, 2 $q$);
+                  label                   | scan | same |                                          outcome                                           
+------------------------------------------+------+------+--------------------------------------------------------------------------------------------
+ LEFT LATERAL of no element, ON-only cast | t    | t    | [{"k": "x", "kind": "k0", "count": 9}, {"k": "x", "kind": null, "count": 24}, {"k": "y", "
+(1 row)
+
+SELECT * FROM check_query('LEFT LATERAL of no element, grouped cast', $q$
+ SELECT x ->> 'kind' AS k, d.kind, count(*), sum((f.metrics -> 'main')::float8) FROM facts f LEFT JOIN dims d ON d.id = f.dim_id
+ LEFT JOIN LATERAL jsonb_array_elements(f.items) x ON true WHERE f.id = 90003 OR f.id < 100 GROUP BY 1, 2 $q$);
+                  label                   | scan | same |                         outcome                         
+------------------------------------------+------+------+---------------------------------------------------------
+ LEFT LATERAL of no element, grouped cast | t    | t    | 22023 cannot cast jsonb string to type double precision
+(1 row)
+
+-- Conditions of a join that may raise are tested in the order of PostgreSQL's plan, and an equality it hashes for every row of one side
+SELECT * FROM check_query('unkeyed inner join, raising condition beside another', $q$
+ SELECT d.kind, count(*) FROM facts f JOIN dims d ON d.score < 100.0 / (f.id - 2) AND d.score > f.id + 100 GROUP BY 1 $q$);
+                        label                         | scan | same | outcome 
+------------------------------------------------------+------+------+---------
+ unkeyed inner join, raising condition beside another | t    | t    | no rows
+(1 row)
+
+SELECT * FROM check_query('unkeyed inner join, raising condition after another', $q$
+ SELECT d.kind, count(*) FROM facts f JOIN dims d ON d.score > f.id + 100 AND d.score < 100.0 / (f.id - 2) GROUP BY 1 $q$);
+                        label                        | scan | same | outcome 
+-----------------------------------------------------+------+------+---------
+ unkeyed inner join, raising condition after another | t    | t    | no rows
+(1 row)
+
+CREATE TABLE empty_dims (id int, kind text, score numeric);
+INSERT INTO empty_dims SELECT g, 'k', g FROM generate_series(1, 5000) g;
+ANALYZE empty_dims;
+DELETE FROM empty_dims;
+SELECT * FROM check_query('FULL JOIN of an emptied dimension, raising equality', $q$
+ SELECT d.kind, count(*) FROM facts f FULL JOIN empty_dims d ON d.score = 100.0 / (f.id - 2) GROUP BY 1 $q$);
+                        label                        | scan | same |        outcome         
+-----------------------------------------------------+------+------+------------------------
+ FULL JOIN of an emptied dimension, raising equality | f    | t    | 22012 division by zero
+(1 row)
+
+SET client_min_messages = warning;
+DROP SCHEMA runjoin CASCADE;
+RESET ALL;
