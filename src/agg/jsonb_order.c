@@ -14,12 +14,14 @@
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/plan/int.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
+#include "agg/safety.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
 
@@ -579,6 +581,58 @@ tests_after_casts(const AggPlan *p, const List *casts)
 	return after;
 }
 
+static bool
+window_raises_walker(Node *n, void *ctx)
+{
+	AggPlan	   *p = ctx;
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, WindowFunc))
+		return agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, (Expr *) n, true));
+	return expression_tree_walker(n, window_raises_walker, ctx);
+}
+
+static bool
+same_other_type(const SiftAggCol *c, const Bitmapset *other, Oid *typid)
+{
+	const int	r = raising_read(c);
+
+	if (r < 0 || !bms_is_member(r, other))
+		return true;
+	if (!OidIsValid(*typid))
+		*typid = c->typid;
+	return c->typid == *typid;
+}
+
+/*
+ * A row Top-N (SiftAggSpec.rows) evaluates shredded JSON casts in batch/column order before derived expressions, while PostgreSQL evaluates sort keys, window functions and WHERE quals in its own order.
+ * Refuse when more than one raising JSON conversion/type is read or any sort key, window function or batch qual still may raise outside those shredded JSON casts.
+ */
+static bool
+rows_other_safe(AggPlan *p, const Bitmapset *other, const List *casts)
+{
+	const Query *q = p->root->parse;
+	const SiftAggSpec *s = &p->spec;
+	Oid			typid = InvalidOid;
+
+	if (bms_num_members(conversions(s, other)) > 1)
+		return false;
+	for (int i = 0; i < s->nkeys; i++)
+		if (!same_other_type(&s->key[i], other, &typid))
+			return false;
+	for (int a = 0; a < s->naggs; a++)
+		if (!same_other_type(&s->agg[a].arg, other, &typid))
+			return false;
+	foreach_node(SortGroupClause, sgc, list_copy_head(q->sortClause, s->ntopk))
+		if (agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, (Expr *) get_sortgroupclause_expr(sgc, q->targetList), true)))
+			return false;
+	foreach_node(TargetEntry, te, q->targetList)
+		if (window_raises_walker((Node *) te->expr, p))
+			return false;
+	return casts != NIL || s->vqual == NIL || !agg_planned_expr_may_raise(p->root, (Node *) s->vqual);
+}
+
 bool
 sift_agg_json_cast_order_ok(AggPlan *p)
 {
@@ -614,6 +668,8 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
 		return false;
 	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts))
+		return false;
+	if (s->rows && (other != NULL || casts != NIL) && !rows_other_safe(p, other, casts))
 		return false;
 	if (casts == NIL)
 		return other == NULL || (!filtered && !computed && (s->vqual == NIL || p->ops->jsonb->raise_after_quals));

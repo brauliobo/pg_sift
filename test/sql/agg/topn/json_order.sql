@@ -107,10 +107,42 @@ SELECT t, jo_check(replace(q, '@T', t)) AS verdict FROM jo_q, unnest(ARRAY['jo_c
 ROLLBACK;
 
 -- the headline query reads the member in Sift at its own cost (no forcing), with no sort of every row above it
-SELECT sift_helpers.plan_pushed(p) AS sift, p !~ '->  Sort' AS no_sort
+SELECT sift_helpers.plan_pushed(p) AS sift, p ~ 'Custom Scan \(Sift Ordered Scan\)' AS ordered_scan, p !~ '->  Sort' AS no_sort
 FROM sift_helpers.plan_text($q$SELECT id, (metrics->>'overall')::float8 AS sc FROM jo_c WHERE deleted_at IS NULL AND member_id < 40
 	ORDER BY (metrics->>'overall')::float8 DESC NULLS LAST, id DESC LIMIT 10$q$) p;
-DROP TABLE jo_c, jo_u, jo_t, jo_q;
+
+-- short-circuiting CASE/COALESCE/OR, unmatched INNER JOIN rows, and multi-key raising SQLSTATE ordering on both F2 and F1
+CREATE TABLE jo_dim (id int PRIMARY KEY, label text);
+INSERT INTO jo_dim SELECT g, 'd' || g FROM generate_series(1, 20) g;
+CREATE TABLE jo_repro_f2 (id int, grp int, dim_id int, doc jsonb);
+INSERT INTO jo_repro_f2 SELECT i, i % 10, 1 + i % 20, jsonb_build_object('a', i % 5, 'b', (i % 7) + 0.5) FROM generate_series(1, 5000) i;
+INSERT INTO jo_repro_f2 VALUES
+	(20001, 99, 999, '{"a": "bad_a", "b": "1e400"}'),
+	(20002, 100, 999, '{"a": 1, "b": "bad_unmatched"}');
+CREATE TABLE jo_repro_f1 (LIKE jo_repro_f2);
+INSERT INTO jo_repro_f1 SELECT * FROM jo_repro_f2;
+SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
+CREATE INDEX jo_repro_f2_col ON jo_repro_f2 USING sift_col (id, grp, dim_id, doc) WITH (paths = 'doc.a int8, doc.b float8');
+SET sift.test_create_format1 = on;
+CREATE INDEX jo_repro_f1_col ON jo_repro_f1 USING sift_col (id, grp, dim_id, doc) WITH (paths = 'doc.a int8, doc.b float8');
+RESET sift.test_create_format1;
+RESET client_min_messages;
+VACUUM ANALYZE jo_dim, jo_repro_f2, jo_repro_f1;
+
+SELECT tag, t, jo_check(replace(q, '@T', t)) AS verdict
+FROM (VALUES
+	('case_order',     $q$SELECT id FROM @T WHERE grp IN (1, 99) ORDER BY CASE WHEN grp = 1 THEN (doc->>'b')::float8 ELSE 0 END DESC, id DESC LIMIT 5$q$),
+	('coalesce_order', $q$SELECT id FROM @T WHERE grp IN (1, 99) ORDER BY COALESCE(NULLIF(grp, 1)::float8, (doc->>'b')::float8) DESC, id DESC LIMIT 5$q$),
+	('or_where',       $q$SELECT id FROM @T WHERE grp IN (1, 99) AND (grp = 99 OR (doc->>'b')::float8 > 0) ORDER BY id DESC LIMIT 5$q$),
+	('inner_join',     $q$SELECT f.id, d.label FROM @T f JOIN jo_dim d ON f.dim_id = d.id ORDER BY (f.doc->>'b')::float8 DESC, f.id DESC LIMIT 5$q$),
+	('multi_div',      $q$SELECT id FROM @T WHERE grp IN (1, 99) ORDER BY (1 / (id - 20001)), (doc->>'a')::int8 LIMIT 5$q$),
+	('multi_div_b',    $q$SELECT id FROM @T WHERE grp IN (1, 99) ORDER BY (1 / (id - 20001)), (doc->>'b')::float8 LIMIT 5$q$),
+	('multi_ab',       $q$SELECT id FROM @T WHERE grp IN (1, 99) ORDER BY (doc->>'a')::int8, (doc->>'b')::float8 LIMIT 5$q$)) v(tag, q),
+	unnest(ARRAY['jo_repro_f2', 'jo_repro_f1']) t
+ORDER BY tag, t;
+
+DROP TABLE jo_c, jo_u, jo_t, jo_q, jo_dim, jo_repro_f2, jo_repro_f1;
 DROP FUNCTION jo_check(text), jo_run(text, bool);
 DROP EXTENSION pg_sift_helpers;
 DROP EXTENSION pg_sift_test, pg_sift;

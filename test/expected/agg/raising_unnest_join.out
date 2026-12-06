@@ -803,16 +803,16 @@ SELECT c.* FROM unnest(ARRAY['facts_tn', 'facts_tn1']) t, (VALUES
  facts_tn: Top-N, raising output                  | f    | t    | 22012 division by zero
  facts_tn: Top-N, raising cast output             | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_tn: Top-N, raising output of a dimension   | f    | t    | 22012 division by zero
- facts_tn: Top-N, raising second sort key         | f    | t    | 22012 division by zero
- facts_tn: Top-N, raising cast second sort key    | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_tn: Top-N, raising second sort key         | t    | t    | 22012 division by zero
+ facts_tn: Top-N, raising cast second sort key    | t    | t    | 22023 cannot cast jsonb string to type double precision
  facts_tn: Top-N, quiet output                    | t    | t    | [{"q": 1, "id": 1, "kind": "k2"}, {"q": 2, "id": 2, "kind": "k0"}, {"q": 3, "id": 3, "kind
  facts_tn: Top-N, one table, raising cast output  | f    | t    | 22023 cannot cast jsonb string to type bigint
  facts_tn: Top-N, one table, quiet output         | t    | t    | [{"b": "2", "id": 1}, {"b": "3", "id": 2}, {"b": "4", "id": 3}, {"b": "5", "id": 4}, {"b":
  facts_tn1: Top-N, raising output                 | f    | t    | 22012 division by zero
  facts_tn1: Top-N, raising cast output            | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_tn1: Top-N, raising output of a dimension  | f    | t    | 22012 division by zero
- facts_tn1: Top-N, raising second sort key        | f    | t    | 22012 division by zero
- facts_tn1: Top-N, raising cast second sort key   | f    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_tn1: Top-N, raising second sort key        | t    | t    | 22012 division by zero
+ facts_tn1: Top-N, raising cast second sort key   | t    | t    | 22023 cannot cast jsonb string to type double precision
  facts_tn1: Top-N, quiet output                   | t    | t    | [{"q": 1, "id": 1, "kind": "k2"}, {"q": 2, "id": 2, "kind": "k0"}, {"q": 3, "id": 3, "kind
  facts_tn1: Top-N, one table, raising cast output | f    | t    | 22023 cannot cast jsonb string to type bigint
  facts_tn1: Top-N, one table, quiet output        | t    | t    | [{"b": "2", "id": 1}, {"b": "3", "id": 2}, {"b": "4", "id": 3}, {"b": "5", "id": 4}, {"b":

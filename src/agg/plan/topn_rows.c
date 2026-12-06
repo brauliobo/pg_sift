@@ -238,7 +238,9 @@ sift_agg_rows_compile(AggPlan *p, uint32 k)
 	p->cap_aggs = p->cap_funcs = 0;
 	p->why = AGG_REFUSE_NONE;
 	p->why_at = NULL;
-	return p->ops != NULL && sift_agg_index_complete(p) && rows_keys(p) && sift_agg_rows_outputs(p) && rows_quals(p) && rows_quiet(p) && rows_served(p);
+	return p->ops != NULL && sift_agg_index_complete(p) && rows_keys(p) && sift_agg_rows_outputs(p) && rows_quals(p) && rows_quiet(p) && rows_served(p) &&
+		(!sift_agg_json_type_clash(&p->spec) || agg_refused_at(p, AGG_REFUSE_JSONB, NULL)) &&
+		(sift_agg_json_cast_order_ok(p) || agg_refused_at(p, AGG_REFUSE_JSON_ORDER, NULL));
 }
 
 /* the rows of the node in the order of the statement: a node that keeps the rows tying on the keys it reads is sorted on the others above it */
