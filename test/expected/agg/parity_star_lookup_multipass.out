@@ -165,5 +165,56 @@ $q$);
 case_name|matching|uses_sift|multipass
 b2_b3_genuine_multipass|t|t|t
 (1 row)
+-- 4. 2-table RELOPT_JOINREL dim (entity_clusters JOIN entities with sparse e.id span) beside 150-row LEFT JOIN key_maps at work_mem = 4MB stays single-pass.
+DELETE FROM key_maps WHERE src_key LIKE 'pad_key_%';
+INSERT INTO key_maps
+SELECT 2 + (g % 2), 'extra_key_' || g, 'cat_' || (g % 4), 'sub_' || (g % 5)
+FROM generate_series(1, 13) g;
+INSERT INTO entities
+SELECT g, 'loc_' || (g % 5), repeat('C', 100) || (g % 3)
+FROM generate_series(21, 2000) g;
+INSERT INTO entity_clusters
+SELECT id, 2, NULL FROM entities WHERE id <= 8 OR id = 341500;
+CREATE INDEX entity_clusters_cluster
+    ON entity_clusters (cluster_id, entity_id) WHERE deleted_at IS NULL;
+INSERT INTO facts
+SELECT g,
+       CASE WHEN g % 20 = 0 THEN 341500 ELSE 1 + (g % 19) END,
+       1,
+       DATE '2025-01-01' + (g % 60),
+       NULL,
+       jsonb_build_object(
+           'total', (5 + (g % 5))::float8,
+           'total_a1', (6 + (g % 4))::float8,
+           'total_a2', (7 + (g % 3))::float8,
+           'total_sub1', (4 + (g % 6))::float8,
+           'alt_key', (7 + (g % 3))::float8
+       )
+FROM generate_series(201, 2000) g;
+VACUUM (FREEZE, ANALYZE) entities;
+VACUUM (FREEZE, ANALYZE) entity_clusters;
+VACUUM (FREEZE, ANALYZE) key_maps;
+VACUUM (FREEZE, ANALYZE) facts;
+SET work_mem = '4MB';
+SELECT 'joinrel_sparse_4mb' AS case_name, * FROM pg_temp.check_case($q$
+    SELECT coalesce(km.mapped_cat, split_part(r.key, '_', 1)) AS cat,
+           coalesce(km.mapped_sub, nullif(split_part(r.key, '_', 2), '')) AS sub,
+           date_trunc('month', f.event_date)::date AS dt,
+           jsonb_build_object('loc', e.loc) AS dim,
+           round(avg((r.value #>> '{}')::float)::numeric, 6) AS avg_val,
+           count(DISTINCT f.id) AS cnt_id,
+           count(DISTINCT f.entity_id) AS cnt_ent,
+           count(DISTINCT f.id) FILTER (WHERE (r.value #>> '{}')::float >= 8.0) AS hi_cnt
+    FROM facts f
+    JOIN entities e ON e.id = f.entity_id
+    JOIN entity_clusters ec ON ec.entity_id = e.id AND ec.deleted_at IS NULL AND ec.cluster_id = 2
+    CROSS JOIN LATERAL jsonb_each(f.scores) AS r(key, value)
+    LEFT JOIN key_maps km ON km.source_id = f.source_id AND km.src_key = r.key
+    WHERE f.deleted_at IS NULL
+    GROUP BY 1, 2, 3, 4
+$q$);
+case_name|matching|uses_sift|single_pass
+joinrel_sparse_4mb|t|t|t
+(1 row)
 DROP TABLE facts, key_maps, entity_clusters, entities;
 DROP EXTENSION pg_sift_helpers, pg_sift;

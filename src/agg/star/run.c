@@ -23,6 +23,7 @@
 #include "agg/star/row.h"
 #include "agg/star/run.h"
 #include "agg/star/cost.h"
+#include "agg/star/dense.h"
 #include "core/memtrack.h"
 
 #define STAR_MAX_PARTS	(1 << 16)
@@ -83,16 +84,44 @@ dim_min_hash_bytes(const SiftAggStarRun *r, int d)
 	return sift_star_min_hash_bytes(&sh);
 }
 
-/* Remaining budget for dimension d after accounting for already-resident dims and a 2x 1-row hash reserve per unbuilt dim */
+/*
+ * Remaining budget for dimension d after accounting for already-resident dims and a 2x 1-row hash reserve per unbuilt dim.
+ * While sibling dims remain unbuilt, cap a dense-capable dim to an equal share of the remaining budget so an unknown sparse span cannot starve them.
+ */
 static uint64
 dim_budget(const SiftAggStarRun *r, int d)
 {
-	uint64		used = 0;
+	uint64		resident = 0,
+				used = 0,
+				avail;
+	int			unbuilt = 1;
 
 	for (int e = 0; e < r->x->ndims; e++)
 		if (e != d)
-			used += r->have[e] ? r->dim[e].bytes : r->found[e] == NULL ? Max(4096, 2 * dim_min_hash_bytes(r, e)) : 0;
-	return Min(r->budget > used ? Max(r->budget - used, 4096) : 4096, MaxAllocSize);
+		{
+			if (r->have[e])
+				resident += r->dim[e].bytes;
+			else if (r->found[e] == NULL)
+			{
+				used += Max(4096, 2 * dim_min_hash_bytes(r, e));
+				unbuilt++;
+			}
+		}
+	used += resident;
+	avail = r->budget > used ? Max(r->budget - used, 4096) : 4096;
+	if (unbuilt > 1)
+	{
+		SiftStarShape sh;
+
+		sift_star_shape_of(r->x, d, 0, &sh);
+		if (sift_star_dense_shape(&sh))
+		{
+			const uint64 share = r->budget > resident ? Max((r->budget - resident) / unbuilt, 4096) : 4096;
+
+			avail = Min(avail, share);
+		}
+	}
+	return Min(avail, MaxAllocSize);
 }
 
 SiftAggStarRun *

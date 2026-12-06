@@ -274,8 +274,12 @@ sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMo
 	double		bytes = hash_bytes;
 
 	if (nkeys == 1 && !sift_star_period(mode) && !sift_star_preserves_dim(mode) &&
-		rel->reloptkind == RELOPT_BASEREL && rel->rtekind == RTE_RELATION &&
-		dvar != NULL && IsA(dvar, Var) && dvar->varattno > 0 && ftype == dvar->vartype &&
+		(rel->reloptkind == RELOPT_BASEREL || rel->reloptkind == RELOPT_JOINREL) &&
+		dvar != NULL && IsA(dvar, Var) && dvar->varattno > 0 &&
+		dvar->varno > 0 && dvar->varno < (Index) root->simple_rel_array_size &&
+		root->simple_rte_array[dvar->varno] != NULL &&
+		root->simple_rte_array[dvar->varno]->rtekind == RTE_RELATION &&
+		ftype == dvar->vartype &&
 		(dvar->vartype == INT2OID || dvar->vartype == INT4OID || dvar->vartype == INT8OID || dvar->vartype == DATEOID))
 	{
 		int64		lo,
@@ -291,7 +295,7 @@ sift_agg_dim_dense_bytes(PlannerInfo *root, const RelOptInfo *rel, SiftAggJoinMo
 		double		dense;
 
 		foreach_ptr(Node, n, rel->reltarget->exprs)
-			if (npay < SIFT_STAR_MAX_PAY && !(IsA(n, Var) && ((const Var *) n)->varattno == dvar->varattno))
+			if (npay < SIFT_STAR_MAX_PAY && !(IsA(n, Var) && ((const Var *) n)->varno == dvar->varno && ((const Var *) n)->varattno == dvar->varattno))
 				ptypes[npay++] = exprType(n);
 		dense = sift_agg_star_dim_bytes(mode, dvar->vartype, ptypes, npay, rel->rows, rel->reltarget->width, span, budget);
 		sparse = dense < 0 || dense > hash_bytes * 2;
