@@ -237,6 +237,7 @@ begin_part(SiftF2Pull *p)
 			SIFT_SEG_CORRUPT(p->index, p->part->hdr.part_gen, "The part has no usable TID index.");
 	}
 	sift_f2_pull_prune_open(&p->prune, p->index, p->part, p->dir, p->cd, &p->stats);
+	sift_f2_pull_ahead_reset(p);
 	MemoryContextSwitchTo(old);
 }
 
@@ -273,6 +274,7 @@ sift_f2_pull_unit(SiftF2Pull *p, const SiftParPartRef *ref, uint32 first, uint32
 	}
 	p->part = p->unit_part;
 	sift_f2_pull_prune_range(&p->prune, ref->g_base + first, ref->g_base + first + n);
+	sift_f2_pull_ahead_reset(p);
 }
 
 /* the leaves a granule is first read for: the _tid and the lengths of the arrays, which say which rows are live and where the elements are before any column is read */
@@ -679,26 +681,15 @@ begin_slab(SiftF2Pull *p)
 	MemoryContextSwitchTo(old);
 }
 
-/* Whether the sink of the spec answered the granule from what its part stores */
-static bool
-granule_answered(const SiftF2Pull *p)
-{
-	const SiftDvGran *dg = p->dv != NULL ? sift_dv_granule(p->dv, p->g) : NULL;
-
-	return p->spec.gran_sink != NULL &&
-		p->spec.gran_sink(p->spec.gran_arg, &(SiftF2GranOffer) {.rel = p->index,.part = p->part,.desc = p->pd,.schema = sift_col_rel(p->index)->schema,.g = p->g,.gd = &p->dir[p->g],.dead = dg,.snap = p->snap,
-							.patch = p->cd != NULL ? sift_col_delta_gran_map(p->cd, p->g) : NULL,.pend_hit = p->px != NULL && sift_pdel_idx_may_hit_granule(p->px, &p->tix[p->g]),.px = p->px,.vis = SIFT_GVIS_HEAP,.rows_pass = sift_f2_pull_prune_all(&p->prune, p->g)});
-}
-
 /* the next granule, slab or part; false at the end of the index */
 static bool
 advance(SiftF2Pull *p)
 {
 	for (;;)
 	{
-		if (p->part != NULL && sift_f2_pull_prune_next(&p->prune, &p->g, &p->stats))
+		if (p->part != NULL && sift_f2_pull_next_granule(p))
 		{
-			if (!granule_answered(p) && begin_granule(p))
+			if (begin_granule(p))
 				return true;
 			continue;
 		}

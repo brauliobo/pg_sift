@@ -42,8 +42,11 @@
 
 static planner_hook_type prev_planner_hook;
 
-/* the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level */
-#define CTE_MAX_COPIES	4
+/*
+ * the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level.
+ * Eight covers the five to eight sibling aggregates of one fact CTE an analytics statement writes, and three levels of two readers; planning grows linearly in it
+ */
+#define CTE_MAX_COPIES	8
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
 #define CTE_COST_FUZZ	1.01
@@ -228,7 +231,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 
 /*
  * a CTE that PostgreSQL keeps as a shared copy, over a table an aggregate scan reads, that locks no row and whose inline plan raises what the copy raises (agg/plan/cte_read.h);
- * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, inline; a third level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
+ * inlined with the shared CTEs below it, its readers make at most CTE_MAX_COPIES copies of a body (c1 read twice, by c2 read twice, by c3 read twice, inline; a fourth level does not). PostgreSQL itself refuses to inline the volatile, writing and self-referencing ones.
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool

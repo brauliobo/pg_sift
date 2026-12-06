@@ -272,6 +272,7 @@ TESTING_REGRESS += agg/unnest/all_null_granule_uaf
 TESTING_REGRESS += agg/unnest/array_reread_hygiene
 TESTING_REGRESS += agg/unnest/audit_wave_b
 TESTING_REGRESS += agg/unnest/each_null_and_number_guards
+TESTING_REGRESS += agg/unnest/lateral_read_ahead
 TESTING_REGRESS += agg/unnest/map_member_casts
 TESTING_REGRESS += agg/unnest/r91_mem_safety
 TESTING_REGRESS += agg/unnest/table_doc_exists_group

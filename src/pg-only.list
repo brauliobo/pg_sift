@@ -868,6 +868,7 @@ col/f2/scope/unnamed.c
 col/f2/scope/xstats.c
 col/f2/scope/xstats.h
 col/f2/sink/ext.c
+col/f2/sink/ext_ahead.c
 col/f2/sink/ext.h
 col/f2/sink/ext_child.c
 col/f2/sink/ext_image.c

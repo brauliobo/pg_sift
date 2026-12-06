@@ -132,6 +132,8 @@ typedef struct SiftF2PullStats
 	int64		child_dict_granules;	/* element columns decoded as dictionary codes, and as strings in a granule whose chunk is no dictionary */
 	int64		child_str_granules;
 	int64		dirty_rows;
+	int64		aio_batches;			/* the read-ahead batches asked of the storage for the granules about to be read, and their blocks */
+	int64		aio_blocks;
 } SiftF2PullStats;
 
 typedef struct SiftF2Pull SiftF2Pull;
