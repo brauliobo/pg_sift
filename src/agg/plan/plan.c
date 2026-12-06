@@ -715,7 +715,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 {
 	CustomPath *cp = makeNode(CustomPath);
 	Cost		serial_total, passes_extra, spill;
-	double		passes = 1, need, agg_rows;
+	double		passes = 1, need, agg_rows, held;
 	char		proj_name[SIFT_PROJ_SERVE_NAME_LEN];
 	const double floor_groups = sift_agg_unnest_floor_groups(p, pg_rows),
 				input_rows = sift_agg_unnest_rows(p, pg_rows),
@@ -755,7 +755,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	passes_extra = sift_agg_star_pass_cost(p->spec.ext, child_paths, cp->path.total_cost, &passes);
 	if (passes_extra < 0)
 		return;
-	spill = sift_agg_group_spill_cost(&p->spec, groups, agg_rows, &need);
+	held = Min(groups, estimate_num_groups(p->root, group_exprs, input_rows, NULL, NULL) * Max(p->spec.nsets, 1));
+	spill = sift_agg_group_spill_cost(&p->spec, held, agg_rows, &need);
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
 	cp->methods = &sift_agg_group_path_methods;
@@ -771,7 +772,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.proj = p->spec.serial_because = NULL;
 	p->spec.lock_k = 0;
 	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ?
-							  psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", groups, need / 1024, get_hash_memory_limit() / 1024) : NULL);
+							  psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note("single", p, cp->path.total_cost, groups, input_rows);
 	sift_agg_force_price(&cp->path);
 	add_path(p->out, &cp->path);
