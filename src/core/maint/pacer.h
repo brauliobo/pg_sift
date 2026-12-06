@@ -123,6 +123,7 @@ typedef struct SiftBackendActivity
 	BackendState state;
 	Oid db;
 	int pid;
+	TimestampTz activity_at;
 } SiftBackendActivity;
 
 typedef bool (*SiftBackendVisit) (const SiftBackendActivity *s, void *arg);

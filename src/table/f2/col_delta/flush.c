@@ -411,19 +411,22 @@ run_stable(Relation rel, const SiftPartitionEntry *e, const SiftColDeltaStage *c
  * ExclusiveLock does. *npages: the pages of the chain
  */
 static bool
-append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages)
+append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int hi, const SiftPartitionEntry *e, SiftColDeltaBatch *b, FullTransactionId next, uint32 *npages, bool *stable_out)
 {
 	SiftPartitionEntry locked;
 	bool		done = false;
+	bool		stable = false;
 
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(e->part_id), ShareLock);
-	if (b->nentries > 0 && run_stable(rel, e, cd, ord, lo, hi, &locked))
+	if (b->nentries > 0 && (stable = run_stable(rel, e, cd, ord, lo, hi, &locked)))
 	{
 		SiftColDeltaAnchor a = sift_manifest_read_col_delta(rel, &locked);
 
 		done = sift_col_delta_disk_append_in_place(&(SiftColDeltaDiskChain) {.rel = rel,.entry = &locked}, &a, b, next);
 		*npages = a.npages;
 	}
+	else if (b->nentries == 0)
+		stable = true;
 	if (done)
 	{
 		release_run(cd, ord, lo, hi);
@@ -431,6 +434,7 @@ append_shared(Relation rel, SiftColDeltaStage *cd, const int *ord, int lo, int h
 		SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA);
 	}
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(e->part_id), ShareLock);
+	*stable_out = stable;
 	return done;
 }
 
@@ -462,35 +466,38 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 			break;
 		b = run_batch(cd, ord, lo, hi, next);
 		SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA_RUN);
-		if (append_shared(rel, cd, ord, lo, hi, &e, &b, next, &npages))
+		if (append_shared(rel, cd, ord, lo, hi, &e, &b, next, &npages, &stable))
 		{
 			sift_col_delta_batch_free(&b);
 			pfree(parts);
 			break;
 		}
-		LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		stable = run_stable(rel, &e, cd, ord, lo, hi, &locked);
 		if (stable)
 		{
-			bool		appended = b.nentries == 0 || append_locked(rel, &locked, &b, next, &npages);
-
-			if (!appended)
+			LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+			stable = run_stable(rel, &e, cd, ord, lo, hi, &locked);
+			if (stable)
 			{
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-				sift_col_delta_batch_free(&b);
-				pfree(parts);
-				if (rel->rd_rel->relkind == RELKIND_INDEX)
-					sift_cdi_fallback(rel, cd, ord, lo, hi);
-				else
-					table_fallback(rel, store, cd, ord, lo, hi);
+				bool		appended = b.nentries == 0 || append_locked(rel, &locked, &b, next, &npages);
+
+				if (!appended)
+				{
+					UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+					sift_col_delta_batch_free(&b);
+					pfree(parts);
+					if (rel->rd_rel->relkind == RELKIND_INDEX)
+						sift_cdi_fallback(rel, cd, ord, lo, hi);
+					else
+						table_fallback(rel, store, cd, ord, lo, hi);
+					release_run(cd, ord, lo, hi);
+					return 0;
+				}
 				release_run(cd, ord, lo, hi);
-				return 0;
+				SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
+				SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA);
 			}
-			release_run(cd, ord, lo, hi);
-			SIFT_CRASH_POINT(f2_col_delta_post_append_pre_commit);
-			SIFT_F2_GATE(SIFT_F2_GATE_COL_DELTA);
+			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		}
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		sift_col_delta_batch_free(&b);
 		pfree(parts);
 		if (stable)
@@ -500,7 +507,7 @@ flush_part(Relation rel, SiftF2Store *store, SiftTxnStage *st, SiftColDeltaStage
 #endif
 	}
 	if (npages >= SIFT_COL_DELTA_FOLD_PAGES)
-		(void) sift_f2_maint_request(rel, SIFT_MK_COMPACT_PART, part_id);
+		(void) sift_f2_maint_request_tier(rel, SIFT_MK_COMPACT_PART, SIFT_TIER_P2, part_id);
 	return moved;
 }
 

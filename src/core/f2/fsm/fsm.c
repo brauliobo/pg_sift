@@ -868,7 +868,7 @@ sift_fsm_scanned_here(Relation rel)
 static bool
 try_lock_truncate(Relation rel, bool foreground)
 {
-	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
+	int			attempts = foreground ? SIFT_TAIL_SHRINK_FOREGROUND_TRIES : (MyBgworkerEntry != NULL && !AmAutoVacuumWorkerProcess()) ? 1 : SIFT_TAIL_SHRINK_BACKGROUND_TRIES;
 
 	if (sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
 		return false;

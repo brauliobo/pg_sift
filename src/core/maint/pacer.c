@@ -27,7 +27,7 @@
 #include "core/cachebudget.h"
 
 #define TELEMETRY_NAME		"sift_pacer_1"
-#define SAMPLE_US			(250 * INT64CONST(1000))
+#define SAMPLE_US			(20 * INT64CONST(1000))
 #define LOCK_YIELD_US		(2 * USECS_PER_SEC)
 #define LOCK_YIELD_SLOTS	64
 #define PACER_DB_SLOTS		64
@@ -210,7 +210,7 @@ sift_backends_visit(SiftBackendVisit visit, void *arg)
 		do
 		{
 			pgstat_begin_read_activity(s, before);
-			activity = (SiftBackendActivity) {s->st_backendType, s->st_state, s->st_databaseid, s->st_procpid};
+			activity = (SiftBackendActivity) {s->st_backendType, s->st_state, s->st_databaseid, s->st_procpid, s->st_activity_start_timestamp};
 			pgstat_end_read_activity(s, after);
 			CHECK_FOR_INTERRUPTS();
 		} while (!pgstat_read_activity_complete(before, after));
@@ -226,6 +226,21 @@ running_in(const SiftBackendActivity *s, void *arg)
 	Oid			db = *(const Oid *) arg;
 
 	return s->type == B_BACKEND && (!OidIsValid(db) || s->db == db) && s->state == STATE_RUNNING;
+}
+
+typedef struct RecentOltpArg
+{
+	Oid			db;
+	TimestampTz since;
+} RecentOltpArg;
+
+static bool
+recent_oltp_in(const SiftBackendActivity *s, void *arg)
+{
+	const RecentOltpArg *a = arg;
+
+	return s->type == B_BACKEND && (!OidIsValid(a->db) || s->db == a->db) &&
+		(s->state == STATE_RUNNING || (s->activity_at != 0 && s->activity_at >= a->since));
 }
 
 int
@@ -311,8 +326,11 @@ current_for_db(SiftPacerTelemetry *t, Oid db, bool observer)
 	last = pg_atomic_read_u64(&w->last_sample_ts);
 	if (now - (TimestampTz) last >= SAMPLE_US && pg_atomic_compare_exchange_u64(&w->last_sample_ts, &last, now))
 	{
-		uint32		running = (uint32) sift_pacer_running_backends(db);
-		uint32		active = running - (observer && running > 0);
+		RecentOltpArg arg = {.db = db,.since = now - SAMPLE_US};
+		uint32		running = (uint32) sift_backends_visit(recent_oltp_in, &arg);
+		uint32		raw = running - (observer && running > 0);
+		uint32		prev = pg_atomic_read_u32(&w->active_oltp);
+		uint32		active = raw >= prev ? raw : (prev + raw) / 2;
 		int			cpus = cpu_slots();
 		SiftPaceLoad load;
 		SiftPaceDecision d;

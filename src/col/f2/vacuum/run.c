@@ -48,6 +48,7 @@
 #include "core/f2/progress.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/horizon.h"
+#include "core/maint/maint.h"
 #include "core/maint/pacer.h"
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
@@ -361,6 +362,9 @@ run_compact_group(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 	return true;
 }
 
+static int	compact_tier_for(const SiftPartitionEntry *e);
+static bool request_compact(Relation rel, const SiftPartitionEntry *e);
+
 static SiftMaintStep
 compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 budget, uint64 *written, const SiftMaintClaim *paced,
 				  bool all, bool *progress)
@@ -412,7 +416,17 @@ compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEnt
 		MemoryContextReset(cx);
 		sift_f2_pace_pay();
 	}
-	return r == SIFT_MSTEP_DONE && paced != NULL && *written > before && replan_due(rel, e, horizon, cut) ? SIFT_MSTEP_MORE : r;
+	if (r == SIFT_MSTEP_DONE && paced != NULL && *written > before && replan_due(rel, e, horizon, cut))
+	{
+		SiftPartitionEntry fresh;
+
+		if (paced->tier < SIFT_TIER_P2 && sift_manifest_find_entry(rel, e->part_id, e->key_lo, &fresh) &&
+			compact_tier_for(&fresh) >= SIFT_TIER_P2 && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
+			(void) request_compact(rel, &fresh);
+		else
+			r = SIFT_MSTEP_MORE;
+	}
+	return r;
 }
 
 static SiftMaintStep
@@ -719,6 +733,12 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 				uint64		before = *written;
 				bool		here = false;
 
+				if (claim->tier < SIFT_TIER_P2 && compact_tier_for(&mr->entries[i]) >= SIFT_TIER_P2 &&
+					!sift_f2_l0_crowded(rel) && sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P2, RelationGetRelid(rel)))
+				{
+					r = later_of(r, SIFT_MSTEP_DEFERRED);
+					continue;
+				}
 				r = later_of(r, compact_partition(rel, spec, &mr->entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, &here));
 				*progress |= here;
 				if (claim->part_id == 0 && (*written > before || here))
@@ -821,9 +841,21 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 					(void) sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 				break;
 			case SIFT_MK_TAIL_SHRINK:
+				if (sift_worker_paced() && sift_pacer_defer(SIFT_TIER_P3, RelationGetRelid(rel)))
+				{
+					r = SIFT_MSTEP_DEFERRED;
+					break;
+				}
+				if (sift_worker_paced() && sift_pacer_running_backends(MyDatabaseId) > 0)
+				{
+					r = SIFT_MSTEP_BUSY;
+					break;
+				}
 				if (index || sift_f2_store_open(rel)->opts.vacuum_truncate)
 				{
 					shrink = shrink_tail(rel, horizon, hot_cut);
+					if (shrink.lock_skipped && sift_worker_paced() && (!sift_standby_conflicts || !sift_maint_standby_streams()))
+						sift_pacer_note_lock_yield(RelationGetRelid(rel));
 					r = shrink.lock_skipped ? SIFT_MSTEP_BUSY : SIFT_MSTEP_DONE;
 				}
 				break;

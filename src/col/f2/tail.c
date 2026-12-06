@@ -773,12 +773,19 @@ rehome_run(Relation rel)
 	BlockNumber	top;
 	Tail		t;
 
-	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel))
+	if (sift_maint_standby_streams() || sift_fsm_scanned_here(rel) || sift_horizon_vacuum_reading(rel) ||
+		(sift_worker_paced() && sift_pacer_running_backends(MyDatabaseId) > 0))
 		return;
 	meta = sift_col_meta_read(rel);
 	top = sift_fsm_slab_rehome_start(rel, meta.high_water);
-	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta) || !ConditionalLockRelation(rel, AccessExclusiveLock))
+	if (top == InvalidBlockNumber || !reclaimable_significant(rel, &meta))
 		return;
+	if (!ConditionalLockRelation(rel, AccessExclusiveLock))
+	{
+		if (sift_worker_paced())
+			sift_pacer_note_lock_yield(RelationGetRelid(rel));
+		return;
+	}
 	if (sift_horizon_vacuum_reading(rel))
 	{
 		UnlockRelation(rel, AccessExclusiveLock);

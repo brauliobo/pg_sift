@@ -640,7 +640,7 @@ place_rows(Relation rel, uint64 part_id, const SiftPartDesc *out, int nout, cons
 		MemoryContextSwitchTo(pcx);
 		part = sift_part_open(rel, out[k].header_blk, out[k].part_gen, (uint32) part_id);
 		dir = sift_part_granule_dir(rel, part);
-		if (sift_part_section(part, SEC_TID_HASH) != NULL && nwant < part->hdr.ngranules)
+		if (sift_part_section(part, SEC_TID_HASH) != NULL && nwant <= Max((int) part->hdr.ngranules * 4, 16))
 		{
 			twice = place_hashed(rel, &out[k], part, dir, want, nwant, pl);
 			MemoryContextSwitchTo(outer);
