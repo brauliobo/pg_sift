@@ -150,8 +150,11 @@ ORDER BY tag, t;
 -- raising WindowFunc in the targetlist alongside a raising ORDER BY key must preserve PG SQLSTATE ordering on both sift_col and sift_table (F2 and F1)
 SELECT tag, t, jo_check(replace(q, '@T', t)) AS verdict
 FROM (VALUES
-	('win_json_a', $q$SELECT id, sum((doc->>'a')::int8) OVER () FROM @T WHERE grp IN (1, 98) ORDER BY (doc->>'a')::float8 LIMIT 5$q$),
-	('win_div_ln', $q$SELECT id, sum(1 / (id - 20001)) OVER () FROM @T WHERE grp IN (1, 99) ORDER BY ln(20001 - id) LIMIT 5$q$)) v(tag, q),
+	('win_json_a',     $q$SELECT id, sum((doc->>'a')::int8) OVER () FROM @T WHERE grp IN (1, 98) ORDER BY (doc->>'a')::float8 LIMIT 5$q$),
+	('win_div_ln',     $q$SELECT id, sum(1 / (id - 20001)) OVER () FROM @T WHERE grp IN (1, 99) ORDER BY ln(20001 - id) LIMIT 5$q$),
+	('win_cnt_div_b',  $q$SELECT id, 1 / (count(*) OVER () - 501) FROM @T WHERE grp IN (1, 99) ORDER BY (doc->>'b')::float8 LIMIT 5$q$),
+	('win_cnt_div_ln', $q$SELECT id, 1 / (count(*) OVER () - 501) FROM @T WHERE grp IN (1, 99) ORDER BY ln(20001 - id) LIMIT 5$q$),
+	('win_cnt_ok',     $q$SELECT id, count(*) OVER () FROM @T WHERE grp IN (1, 99) ORDER BY ln(20002 - id) LIMIT 5$q$)) v(tag, q),
 	unnest(ARRAY['jo_repro_f2', 'jo_repro_f1', 'jo_repro_tbl_f2', 'jo_repro_tbl_f1']) t
 ORDER BY tag, t;
 

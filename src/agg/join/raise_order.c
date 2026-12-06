@@ -17,6 +17,7 @@
 #include "utils/syscache.h"
 
 #include "agg/call_raises.h"
+#include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
@@ -565,11 +566,54 @@ probe_raises_unsafe(PlannerInfo *root, RelOptInfo *out, Relids cut, const SiftAg
 	return raises && (bms_is_member(sh->fact->relid, cut) || sift_agg_join_empty_reads(root, out, sh->fact->relid) == SAGG_EMPTY_UNKNOWN);
 }
 
+static bool
+pre_derive_raises(const AggPlan *p)
+{
+	if (p->derive_raises)
+		return true;
+	for (int k = 0; k < p->spec.nderive; k++)
+	{
+		const SiftAggDerive *d = &p->spec.derive[k];
+
+		if (d->kind == SVD_ARITH || d->kind == SVD_NUM_EXPR)
+			return true;
+		if (d->kind == SVD_PG_EXPR)
+		{
+			SiftAggPgItem it;
+
+			sift_agg_pgexpr_item(&p->spec, d, &it);
+			if (agg_node_may_raise((Node *) it.expr))
+				return true;
+		}
+	}
+	return false;
+}
+
+static bool
+piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
+{
+	const SiftAggExt *x = p->xseed;
+	const bool	gen_raises = sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref);
+
+	if (!sift_agg_ext_piped(x))
+		return false;
+	if (gen_raises && x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr))
+		return true;
+	if (!pre_derive_raises(p))
+		return false;
+	if (!sift_agg_piped_keeps_fact(p) || sh->series != NULL || sh->resid != NIL || sh->splits != NIL)
+		return true;
+	for (int d = 0; d < sh->nd; d++)
+		if ((sh->dim[d].mode != SAGG_J_LEFT_EQUI && sh->dim[d].mode != SAGG_J_RANGE_LEFT) || sh->dim[d].on != NIL)
+			return true;
+	return false;
+}
+
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
 	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(sh) || sift_agg_join_fact_probed_raises(p->root, p->out, cut, sh->fact) ||
-		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh);
+		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)
 		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && sift_agg_join_dim_quals_raise(p->root, sh->dim[d].rels));

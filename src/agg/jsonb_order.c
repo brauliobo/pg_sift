@@ -604,18 +604,6 @@ tests_after_casts(const AggPlan *p, const List *casts)
 }
 
 static bool
-window_raises_walker(Node *n, void *ctx)
-{
-	AggPlan	   *p = ctx;
-
-	if (n == NULL)
-		return false;
-	if (IsA(n, WindowFunc))
-		return agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, (Expr *) n, true));
-	return expression_tree_walker(n, window_raises_walker, ctx);
-}
-
-static bool
 same_other_type(const SiftAggCol *c, const Bitmapset *other, Oid *typid)
 {
 	const int	r = raising_read(c);
@@ -650,7 +638,8 @@ rows_other_safe(AggPlan *p, const Bitmapset *other, const List *casts)
 		if (agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, (Expr *) get_sortgroupclause_expr(sgc, q->targetList), true)))
 			return false;
 	foreach_node(TargetEntry, te, q->targetList)
-		if (window_raises_walker((Node *) te->expr, p))
+		if (contain_window_function((Node *) te->expr) &&
+			agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, te->expr, true)))
 			return false;
 	return casts != NIL || s->vqual == NIL || !agg_planned_expr_may_raise(p->root, (Node *) s->vqual);
 }

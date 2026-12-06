@@ -9,6 +9,7 @@
 #include "access/genam.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
@@ -171,13 +172,6 @@ output_late(PlannerInfo *root, Node *e)
 	return cost.per_tuple > 10 * cpu_operator_cost;
 }
 
-/* n contains a window function that may raise for some row */
-static bool
-window_raises_walker(Node *n, void *root)
-{
-	return n != NULL && (IsA(n, WindowFunc) ? agg_planned_expr_may_raise(root, n) : expression_tree_walker(n, window_raises_walker, root));
-}
-
 /* n, an output or a sort key of the query, may raise for one row its WHERE keeps and not another; for any row of them, an init plan's parameter too, when the scan skips the rows of an OFFSET,
  * which PostgreSQL computes */
 static bool
@@ -230,7 +224,7 @@ rows_quiet(AggPlan *p)
 	{
 		const SortGroupClause *key = get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause);
 
-		raises |= (unbounded && window_raises_walker((Node *) te->expr, p->root)) ||
+		raises |= (unbounded && contain_window_function((Node *) te->expr) && agg_planned_expr_may_raise(p->root, (Node *) te->expr)) ||
 			((key != NULL ? bounded || list_member_ptr(tied, key) : q->limitOffset != NULL || q->limitOption == LIMIT_OPTION_WITH_TIES || !output_late(p->root, (Node *) te->expr)) &&
 			 row_raises(p->root, (Node *) te->expr));
 	}

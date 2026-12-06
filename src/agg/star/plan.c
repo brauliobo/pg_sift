@@ -797,7 +797,8 @@ sift_agg_star_joined_col(AggPlan *p, Expr *e, bool key, SiftAggCol *out)
 	const Oid	restype = getBaseType(exprType((Node *) e));
 	Node	   *je;
 
-	if (!sift_agg_ext_piped(x) || (p->derive_raises && agg_node_may_raise((Node *) e)) ||
+	if (!sift_agg_ext_piped(x) ||
+		((p->derive_raises || sift_agg_gen_raises(p->spec.gen_written)) && agg_node_may_raise((Node *) e)) ||
 		!sift_agg_pgexpr_plan_ok(p->root, (Expr *) sift_agg_placeholder_above_join((Node *) e)) || !contain_var_clause((Node *) e) ||
 		!(sift_agg_type_native(restype) || (key && sift_agg_type_generic(restype) && sift_genkey_supported(restype))))
 		return false;

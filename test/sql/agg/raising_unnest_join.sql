@@ -838,6 +838,19 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
    WHERE f.id + f.v < 0 GROUP BY 1$q$)) v(name, q),
  check_plan(t || ': ' || v.name, format(v.q, t)) c;
 
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('LEFT JOIN, residual WHERE drops raising pre-join derivation',
+  'SELECT d.kind, sum(1 / (f.v - 1)) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id WHERE d.kind IS NULL OR d.kind = ''k1'' GROUP BY 1'),
+ ('LEFT JOIN, raising ON before raising pre-join derivation',
+  'SELECT d.kind, avg((f.id * 1e37)::float4) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id AND 1 / (d.id + f.id - f.id - 2) > 0 GROUP BY 1'),
+ ('LEFT JOIN, raising array_agg then raising pre-join derivation',
+  'SELECT d.kind, array_agg(1 / (d.id - 2)), avg((f.id * 1e37)::float4) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id GROUP BY 1'),
+ ('LEFT JOIN, raising pre-join derivation then raising array_agg',
+  'SELECT d.kind, avg((f.id * 1e37)::float4), array_agg(1 / (d.id - 2)) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id GROUP BY 1'),
+ ('LEFT JOIN, raising jsonb_agg then raising pre-join derivation',
+  'SELECT d.kind, jsonb_agg(1 / (d.id - 2)), avg((f.id * 1e37)::float4) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id GROUP BY 1')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

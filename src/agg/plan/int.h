@@ -195,6 +195,8 @@ extern bool sift_agg_kind_takes_col(const SiftAggCall *a, bool check_path_avg);
 extern bool sift_agg_read_numeric_path(AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_read_of(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
 extern bool sift_agg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col);
+extern bool sift_agg_piped_keeps_fact(const AggPlan *p);
+extern bool sift_agg_gen_raises(const List *aggs);
 /* the resolver of the columns of an expression of the scan for agg/plan/rewrite.h */
 extern bool sift_agg_resolve_column(void *ctx, const Expr *e, bool numeric_ok, SiftAggCol *out);
 /* A sort key of a row Top-N: a column or an expression of the scan under any collation, since the heap of the best rows compares by the sort operator */

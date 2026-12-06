@@ -168,7 +168,7 @@ SELECT * FROM check_query('WHERE, cheaper condition before the cast', $q$
  WHERE (f.id = 90002 OR f.id < 100) AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8 GROUP BY 1, 2 $q$);
                   label                   | scan | same | outcome 
 ------------------------------------------+------+------+---------
- WHERE, cheaper condition before the cast | t    | t    | no rows
+ WHERE, cheaper condition before the cast | f    | t    | no rows
 (1 row)
 
 SELECT * FROM check_query('EXISTS, cheaper condition before the cast', $q$
@@ -394,7 +394,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': la
  CROSS JOIN LATERAL jsonb_array_elements(f.items) x WHERE f.id < 10 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
                               label                              | scan | same |                         outcome                         
 -----------------------------------------------------------------+------+------+---------------------------------------------------------
- facts_fn: lateral function, matched JOIN, ON cast raises first  | t    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_fn: lateral function, matched JOIN, ON cast raises first  | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_fn1: lateral function, matched JOIN, ON cast raises first | f    | t    | 22023 cannot cast jsonb string to type double precision
 (2 rows)
 
@@ -521,7 +521,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': ca
  LEFT JOIN dims_k d2 ON d2.kind = x ->> 'kind' WHERE f.id < 10 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
                                label                                | scan | same |                         outcome                         
 --------------------------------------------------------------------+------+------+---------------------------------------------------------
- facts_fn: cast of a dimension raises before the element key after  | t    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_fn: cast of a dimension raises before the element key after  | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_fn1: cast of a dimension raises before the element key after | f    | t    | 22023 cannot cast jsonb string to type double precision
 (2 rows)
 
@@ -567,7 +567,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': WH
  WHERE (f.id < 10 OR f.id = 90012) AND d.kind = x ->> 'kind' AND d.score < (f.metrics -> 'x')::float8 GROUP BY 1 $q$, t)) c;
                      label                      | scan | same |                         outcome                         
 ------------------------------------------------+------+------+---------------------------------------------------------
- facts_fn: WHERE, element equality then a cast  | t    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_fn: WHERE, element equality then a cast  | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_fn1: WHERE, element equality then a cast | f    | t    | 22023 cannot cast jsonb string to type double precision
 (2 rows)
 
@@ -1892,6 +1892,42 @@ SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) 
  fe_late1: raising constant condition of a joined dimension   | f    | t    | []
  fe_late_c1: raising constant condition of a joined dimension | f    | t    | []
 (16 rows)
+
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('LEFT JOIN, residual WHERE drops raising pre-join derivation',
+  'SELECT d.kind, sum(1 / (f.v - 1)) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id WHERE d.kind IS NULL OR d.kind = ''k1'' GROUP BY 1'),
+ ('LEFT JOIN, raising ON before raising pre-join derivation',
+  'SELECT d.kind, avg((f.id * 1e37)::float4) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id AND 1 / (d.id + f.id - f.id - 2) > 0 GROUP BY 1'),
+ ('LEFT JOIN, raising array_agg then raising pre-join derivation',
+  'SELECT d.kind, array_agg(1 / (d.id - 2)), avg((f.id * 1e37)::float4) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id GROUP BY 1'),
+ ('LEFT JOIN, raising pre-join derivation then raising array_agg',
+  'SELECT d.kind, avg((f.id * 1e37)::float4), array_agg(1 / (d.id - 2)) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id GROUP BY 1'),
+ ('LEFT JOIN, raising jsonb_agg then raising pre-join derivation',
+  'SELECT d.kind, jsonb_agg(1 / (d.id - 2)), avg((f.id * 1e37)::float4) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id GROUP BY 1')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+                                   label                                   | scan | same |           outcome            
+---------------------------------------------------------------------------+------+------+------------------------------
+ fe_late: LEFT JOIN, residual WHERE drops raising pre-join derivation      | f    | t    | [{"sum": 999, "kind": "k1"}]
+ fe_late: LEFT JOIN, raising ON before raising pre-join derivation         | f    | t    | ERR 22012 division by zero
+ fe_late: LEFT JOIN, raising array_agg then raising pre-join derivation    | f    | t    | ERR 22012 division by zero
+ fe_late: LEFT JOIN, raising pre-join derivation then raising array_agg    | f    | t    | ERR 22012 division by zero
+ fe_late: LEFT JOIN, raising jsonb_agg then raising pre-join derivation    | f    | t    | ERR 22012 division by zero
+ fe_late_c: LEFT JOIN, residual WHERE drops raising pre-join derivation    | f    | t    | [{"sum": 999, "kind": "k1"}]
+ fe_late_c: LEFT JOIN, raising ON before raising pre-join derivation       | f    | t    | ERR 22012 division by zero
+ fe_late_c: LEFT JOIN, raising array_agg then raising pre-join derivation  | f    | t    | ERR 22012 division by zero
+ fe_late_c: LEFT JOIN, raising pre-join derivation then raising array_agg  | f    | t    | ERR 22012 division by zero
+ fe_late_c: LEFT JOIN, raising jsonb_agg then raising pre-join derivation  | f    | t    | ERR 22012 division by zero
+ fe_late1: LEFT JOIN, residual WHERE drops raising pre-join derivation     | f    | t    | [{"sum": 999, "kind": "k1"}]
+ fe_late1: LEFT JOIN, raising ON before raising pre-join derivation        | f    | t    | ERR 22012 division by zero
+ fe_late1: LEFT JOIN, raising array_agg then raising pre-join derivation   | f    | t    | ERR 22012 division by zero
+ fe_late1: LEFT JOIN, raising pre-join derivation then raising array_agg   | f    | t    | ERR 22012 division by zero
+ fe_late1: LEFT JOIN, raising jsonb_agg then raising pre-join derivation   | f    | t    | ERR 22012 division by zero
+ fe_late_c1: LEFT JOIN, residual WHERE drops raising pre-join derivation   | f    | t    | [{"sum": 999, "kind": "k1"}]
+ fe_late_c1: LEFT JOIN, raising ON before raising pre-join derivation      | f    | t    | ERR 22012 division by zero
+ fe_late_c1: LEFT JOIN, raising array_agg then raising pre-join derivation | f    | t    | ERR 22012 division by zero
+ fe_late_c1: LEFT JOIN, raising pre-join derivation then raising array_agg | f    | t    | ERR 22012 division by zero
+ fe_late_c1: LEFT JOIN, raising jsonb_agg then raising pre-join derivation | f    | t    | ERR 22012 division by zero
+(20 rows)
 
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;

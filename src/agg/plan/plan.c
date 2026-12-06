@@ -225,7 +225,6 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 	{
 		const bool	two = g.kind == SAGG_ARG_MAX || g.kind == SAGG_ARG_MIN;
 		const bool	string_agg = g.kind == SAGG_STRING_AGG;
-
 		Expr	   *arg = list_length(unfiltered.args) > 0 ? sift_agg_plan_json_vars(p, ((TargetEntry *) linitial(unfiltered.args))->expr, true) : NULL;
 		foreach_ptr(Var, y, g.kind == SAGG_COUNT ? sift_agg_count_present_vars(p->root, &unfiltered) : NIL)
 		{
@@ -268,7 +267,10 @@ compile_agg_gen(AggPlan *p, Aggref *a)
 	Aggref	   *ref;
 
 	unfiltered.aggfilter = NULL;
-	if (!sift_agg_placeholder_values(p, (Node *) a->args, (Node **) &unfiltered.args) ||
+	if ((sift_agg_ext_piped(p->xseed) && sift_agg_gen_raises(list_make1(a)) &&
+		 (p->derive_raises || (p->xseed->jexpr != NIL && agg_node_may_raise((Node *) p->xseed->jexpr)) ||
+		  sift_agg_gen_raises(p->spec.gen_written))) ||
+		!sift_agg_placeholder_values(p, (Node *) a->args, (Node **) &unfiltered.args) ||
 		!sift_agg_placeholder_values(p, (Node *) a->aggdirectargs, (Node **) &unfiltered.aggdirectargs) || (ref = sift_agg_gen_compile(p, &unfiltered, &g)) == NULL || (a->aggfilter != NULL && !sift_agg_compile_filter(p, a->aggfilter, &g.fclause)))
 		return false;
 	p->spec.genref = lappend(p->spec.genref, ref);
@@ -282,14 +284,12 @@ static bool
 compile_agg(AggPlan *p, Aggref *a)
 {
 	const int	nderive = p->spec.nderive;
-	Aggref	   *on_case = sift_vn_filter_to_case(a);
+	const bool	derive_raises = p->derive_raises;
+	Aggref	   *cand[2] = {a, sift_vn_filter_to_case(a)};
 
-	if (sift_agg_compile_agg_native(p, a))
-		return true;
-	p->spec.nderive = nderive;
-	if (on_case != NULL && sift_agg_compile_agg_native(p, on_case))
-		return true;
-	p->spec.nderive = nderive;
+	for (int i = 0; i < 2 && cand[i] != NULL; i++, p->spec.nderive = nderive, p->derive_raises = derive_raises)
+		if (sift_agg_compile_agg_native(p, cand[i]))
+			return true;
 	return compile_agg_gen(p, a);
 }
 
@@ -475,7 +475,6 @@ key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 	Expr	   *value = uncollated(source);
 	Expr	   *e = sift_agg_plan_json_vars(p, value, true);
 	const Oid	typid = getBaseType(exprType((Node *) e));
-
 	const SiftAggRel rel = sift_agg_plan_rel(p);
 
 	if ((p->xseed == NULL && sift_agg_json_group(&rel, e, k)) || sift_agg_read_of(p, e, false, k) || compile_bin(p, e, k) || sift_agg_derived_col(p, e, true, k) || sift_agg_pg_derived_col(p, e, true, k) ||

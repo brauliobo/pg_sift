@@ -62,6 +62,7 @@
 #include "agg/expr/pg.h"
 #include "agg/qual/qual.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 #include "col/am.h"
 #include "col/am/preds.h"
 #include "col/col.h"
@@ -659,13 +660,29 @@ add_derive(AggPlan *p, const SiftAggDerive *d)
 	return ++p->spec.nderive;
 }
 
-/*
- * A piped join keeps every fact row (no series, residual or ON conditions, computed keys, or non-LEFT/lateral dimensions) and has no raising post-join expression that would reorder errors against a pre-join derivation.
- */
-static bool
-piped_keeps_fact(const SiftAggExt *x)
+bool
+sift_agg_gen_raises(const List *aggs)
 {
-	if (x->series.lo > 0 || x->resid != NIL || x->kexpr != NIL || (x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)))
+	foreach_ptr(Aggref, a, aggs)
+		if (agg_node_may_raise((Node *) a->args) || agg_node_may_raise((Node *) a->aggdirectargs) ||
+			agg_node_may_raise((Node *) a->aggfilter) || agg_sort_raises(a->aggorder, a->args) ||
+			agg_sort_raises(a->aggdistinct, a->args) || a->aggfnoid >= FirstNormalObjectId ||
+			(a->aggkind != AGGKIND_NORMAL && a->aggdirectargs != NIL))
+			return true;
+	return false;
+}
+
+/*
+ * A piped join keeps every fact row (no series, residual or ON conditions, computed keys, or non-LEFT/lateral dimensions) and has no raising post-join expression or generic aggregate that would reorder errors against a pre-join derivation.
+ */
+bool
+sift_agg_piped_keeps_fact(const AggPlan *p)
+{
+	const SiftAggExt *x = p->xseed;
+
+	if (x->series.lo > 0 || x->resid != NIL || x->kexpr != NIL ||
+		(x->jexpr != NIL && agg_node_may_raise((Node *) x->jexpr)) ||
+		sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref))
 		return false;
 	for (int d = 0; d < x->ndims; d++)
 		if ((x->dim[d].mode != SAGG_J_LEFT_EQUI && x->dim[d].mode != SAGG_J_RANGE_LEFT) ||
@@ -687,7 +704,7 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 
 	if (x == NULL)
 		return true;
-	if (sift_agg_ext_piped(x) && !piped_keeps_fact(x) && agg_node_may_raise((Node *) e))
+	if (sift_agg_ext_piped(x) && !sift_agg_piped_keeps_fact(p) && agg_node_may_raise((Node *) e))
 		return false;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
