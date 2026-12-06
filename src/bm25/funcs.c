@@ -9,6 +9,7 @@
 #include "access/relation.h"
 #include "access/xact.h"
 #include "catalog/pg_index.h"
+#include "catalog/pg_inherits.h"
 #include "funcapi.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -367,6 +368,20 @@ conjunct_matches(Node *n, Index varno)
 	return vars != NIL;
 }
 
+/* the entry reads only tables and materialized views, whose rows a sift scan serves: no foreign table is one of the tables that inherit it, partitions at any level */
+static bool
+scanned_relkinds(const RangeTblEntry *rte)
+{
+	foreach_oid(rel, rte->inh ? find_all_inheritors(rte->relid, AccessShareLock, NULL) : list_make1_oid(rte->relid))
+	{
+		const char	kind = get_rel_relkind(rel);
+
+		if (kind != RELKIND_RELATION && kind != RELKIND_MATVIEW && kind != RELKIND_PARTITIONED_TABLE)
+			return false;
+	}
+	return true;
+}
+
 /*
  * sift.score or sift.max_score of the row of the one table a query reads, a table a sift scan serves (scannable in bm25/planner/planner.c), whose conditions match: the BM25 scan of the
  * table computes it
@@ -383,8 +398,8 @@ scored_by_match(List *args, const Query *q)
 		return false;
 	only = linitial(q->jointree->fromlist);
 	rte = rt_fetch(v->varno, q->rtable);
-	return IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && rte->rtekind == RTE_RELATION && rte->tablesample == NULL &&
-		(rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW || rte->relkind == RELKIND_PARTITIONED_TABLE) && conjunct_matches(q->jointree->quals, v->varno);
+	return IsA(only, RangeTblRef) && only->rtindex == (int) v->varno && rte->rtekind == RTE_RELATION && rte->tablesample == NULL && scanned_relkinds(rte) &&
+		conjunct_matches(q->jointree->quals, v->varno);
 }
 
 bool

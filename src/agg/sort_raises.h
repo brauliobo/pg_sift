@@ -1,5 +1,5 @@
 /*
- * agg/sort_raises.h - whether a sort, grouping or window of a query may raise for its rows (agg/sort_raises.c)
+ * agg/sort_raises.h - whether a sort, grouping, window or aggregate of a query may raise for its rows (agg/sort_raises.c)
  */
 #ifndef SIFT_AGG_SORT_RAISES_H
 #define SIFT_AGG_SORT_RAISES_H
@@ -12,6 +12,10 @@
 extern bool agg_sort_raises(List *clauses, List *tlist);
 /* The cast through text c may raise: any but one to text of a builtin scalar type, whose output function raises for no value */
 extern bool agg_cast_raises(const CoerceViaIO *c);
+/* An aggregate or window function of fid may raise for its input */
+extern bool agg_fn_raises(Oid fid);
+/* The aggregate may raise for its rows: by its function, its order or a numeric sum whose column has no bounded precision */
+extern bool agg_aggref_raises(const Aggref *a);
 /* A window, grouping, DISTINCT, ORDER BY or set operation of the query may raise: by its comparison, or a frame offset out of range */
 extern bool agg_query_sorts_raise(const Query *q);
 
