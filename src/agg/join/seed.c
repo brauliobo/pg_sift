@@ -167,7 +167,12 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 SiftAggExt *
 sift_agg_spec_ext(AggPlan *p)
 {
-	if (p->xseed != NULL)
-		p->xseed->quals_first = agg_rinfos_may_raise(p->rel->baserestrictinfo);
-	return p->xseed;
+	SiftAggExt *x = p->xseed;
+
+	if (x == NULL)
+		return NULL;
+	x->quals_first = agg_rinfos_may_raise(p->rel->baserestrictinfo);
+	x->empty_reads = x->quals_first && x->ndims > 0 ? sift_agg_join_empty_reads(p->root, p->out, p->rel->relid) : SAGG_EMPTY_NONE;
+	x->first_quals = x->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;
+	return x;
 }

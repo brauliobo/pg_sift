@@ -489,7 +489,7 @@ SELECT * FROM check_query('scope route, raising WHERE', $q$
 $q$);
            label            | scan | same |        outcome         
 ----------------------------+------+------+------------------------
- scope route, raising WHERE | t    | t    | 22012 division by zero
+ scope route, raising WHERE | f    | t    | 22012 division by zero
 (1 row)
 
 SELECT * FROM check_query('scope members scan, raising WHERE', $q$

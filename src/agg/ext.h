@@ -169,6 +169,15 @@ typedef struct SiftAggXTest
 
 #define SIFT_AGG_RESID_COLS	16
 
+/* What PostgreSQL's plan of a join reads of the fact table when a dimension of an inner or semi join has no row: the rows it tests the quals of the fact table on */
+typedef enum SiftAggEmptyReads
+{
+	SAGG_EMPTY_NONE,			/* none: it reads the dimension first */
+	SAGG_EMPTY_FIRST,			/* those up to the first its quals keep, in the order of the table: a hash join reads one outer row before it builds its table */
+	SAGG_EMPTY_ALL,				/* every row: a nested loop over the fact table, or a hash table of it built first */
+	SAGG_EMPTY_UNKNOWN			/* a plan not known here (the planner keeps the normal plan) */
+} SiftAggEmptyReads;
+
 typedef struct SiftAggExt
 {
 	int			ndims;
@@ -203,6 +212,8 @@ typedef struct SiftAggExt
 								 * as PostgreSQL evaluates the condition before the join can drop the pair */
 	bool		quals_first;	/* a qual of the fact table may raise: the keys of the dimensions narrow no fact row ahead of it (scan keys, a filter of an unnest, a scope route), as PostgreSQL tests it before the join */
 	List	   *late_where;		/* unnest: the quals of the element as the statement has them, over the member, when elem_where reads a late column (agg/unnest/late.h); NIL otherwise */
+	SiftAggEmptyReads empty_reads;	/* quals_first: what PostgreSQL's plan reads of the fact table when a dimension of an inner or semi join has no row */
+	List	   *first_quals;	/* SAGG_EMPTY_FIRST: the quals of the fact table over its own columns, in the order PostgreSQL's scan tests them; NIL otherwise */
 } SiftAggExt;
 
 extern SiftAggExt *sift_agg_ext_new(void);

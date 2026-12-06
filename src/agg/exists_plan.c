@@ -422,7 +422,8 @@ case_arms_late(const CaseExpr *c)
 	return late;
 }
 
-/* an argument of an aggregate that is a CASE holds a sub-plan out of its first WHEN, or one that is not holds a CASE with one */
+/* an argument of an aggregate that is a CASE holds a sub-plan out of its first WHEN, or one that is not holds a CASE with one; any sub-plan of the arguments of an aggregate with a FILTER,
+ * which PostgreSQL tests before it computes them */
 static bool
 case_late(Node *n, void *cx)
 {
@@ -430,6 +431,8 @@ case_late(Node *n, void *cx)
 
 	if (n == NULL || !IsA(n, Aggref))
 		return n != NULL && expression_tree_walker(n, case_late, cx);
+	if (((Aggref *) n)->aggfilter != NULL)
+		return contain_subplans((Node *) ((Aggref *) n)->args);
 	foreach_node(TargetEntry, te, ((Aggref *) n)->args)
 		late |= IsA(te->expr, CaseExpr) ? case_arms_late((const CaseExpr *) te->expr) : case_subplans((Node *) te->expr, NULL);
 	return late;

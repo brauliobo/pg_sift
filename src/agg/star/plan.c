@@ -672,10 +672,10 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	}
 	if (!joins_ok(root, dims, nd) || !equivalence_keys(root, base, fact->relid, dims, nd) || !join_clause_keys(root, base, fact->relid, dims, nd))
 		return;
-	if (sift_agg_join_fact_probed_raises(root, goal->cut, fact))
+	if (sift_agg_join_fact_probed_raises(root, output_rel, goal->cut, fact))
 		return;
 	for (int d = 0; d < nd; d++)
-		if (dims[d].nkeys == 0)
+		if (dims[d].nkeys == 0 || sift_agg_join_dim_quals_raise(root, dims[d].rel->relids))
 			return;
 		else if (!dim_fits(root, &dims[d], budget))
 		{

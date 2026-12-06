@@ -402,6 +402,7 @@ typedef struct RaiseWalk
 	int			depth;
 	List	   *queries;		/* the queries the walk is in, innermost last: the levels of its Vars */
 	Node	   *quals;			/* the conditions of the rows of the expression of agg_query_expr_may_raise, outside its sub-selects and functions */
+	PlannerGlobal *glob;		/* agg_planned_rinfos_may_raise: a sub-plan raises through the sub-select it was planned from; NULL: any sub-plan raises */
 } RaiseWalk;
 
 /* a sub-select whose value is its row: it raises when it gives more than one */
@@ -471,6 +472,7 @@ typedef struct RaiseCall
 } RaiseCall;
 
 static bool raising_walker(Node *n, RaiseWalk *w);
+static bool subplan_raises(SubPlan *sp, RaiseWalk *w);
 
 /* the conditions of inline_function that pg_proc holds: a plain SQL function of its own settings, no set, no support function, called with every argument */
 static bool
@@ -841,8 +843,10 @@ raising_walker(Node *n, RaiseWalk *w)
 		w->queries = list_delete_last(w->queries);
 		return r;
 	}
-	if ((IsA(n, CoerceViaIO) && agg_cast_raises((CoerceViaIO *) n)) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan))
+	if ((IsA(n, CoerceViaIO) && agg_cast_raises((CoerceViaIO *) n)) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr))
 		return true;
+	if (IsA(n, SubPlan))
+		return subplan_raises((SubPlan *) n, w);
 	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC && (w->root || (w->inits != NULL && initplan_of(w->inits, (Param *) n) != NULL && !initplan_ok(w->inits, (Param *) n))))
 		return true;
 	if ((IsA(n, Aggref) && aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
@@ -850,6 +854,16 @@ raising_walker(Node *n, RaiseWalk *w)
 	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
 		return true;
 	return node_call_raises(n, w) ? !indexed_expr(n, w) : expression_tree_walker(n, raising_walker, w);
+}
+
+/* a sub-plan raises through what its sub-select computes, and as a value or a row when it may give more than one row (as a SubLink); any one when the walk cannot see its sub-select */
+static bool
+subplan_raises(SubPlan *sp, RaiseWalk *w)
+{
+	const PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
+
+	return sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse)) || raising_walker((Node *) sub->parse, w) ||
+		expression_tree_walker((Node *) sp, raising_walker, w);
 }
 
 /* n, an expression of query q that its WHERE runs before, may raise (agg_node_may_raise): its columns are those of q's range table */
@@ -922,6 +936,17 @@ agg_rinfos_may_raise(const List *rinfos)
 
 	foreach_node(RestrictInfo, ri, rinfos)
 		raises |= !ri->pseudoconstant && agg_node_may_raise((Node *) ri->clause);
+	return raises;
+}
+
+bool
+agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
+{
+	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob};
+	bool		raises = false;
+
+	foreach_node(RestrictInfo, ri, rinfos)
+		raises |= !ri->pseudoconstant && raising_walker((Node *) ri->clause, &w);
 	return raises;
 }
 

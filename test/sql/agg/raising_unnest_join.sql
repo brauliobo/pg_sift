@@ -473,6 +473,109 @@ EXPLAIN (COSTS OFF) SELECT d.tag, count(*) FROM facts_one_key f JOIN one_dim d O
 SELECT * FROM check_query('raising division beside a one-row dimension probed by the sift_col index', $q$
  SELECT d.tag, count(*) FROM facts_one_key f JOIN one_dim d ON f.k = d.id WHERE 100 / (f.v - 1) > 0 GROUP BY 1 $q$);
 
+-- Each statement with the aggregate scan on and off as it is planned (the table scans on): whether the plan has a Sift node, the same answer, and the answer
+CREATE FUNCTION check_plan(name text, q text) RETURNS TABLE (label text, scan bool, same bool, outcome text) LANGUAGE sql AS $$
+  SELECT name, pushed(q), runq(q, true) = runq(q, false), left(runq(q, false), 90)
+$$;
+-- A dimension of no row (its condition keeps none, with fresh or stale statistics) beside a condition of the fact table that may raise. PostgreSQL's hash join reads the fact rows up to the
+-- first its WHERE keeps before it builds the table of the dimension (row 1 raises, a late row does not), a nested loop over the fact table reads every row, and one that reads the
+-- dimension first reads none
+CREATE TABLE fe_first (id int, dim_id int, v int, metrics jsonb, items jsonb) USING sift_table;
+CREATE TABLE fe_late (LIKE fe_first) USING sift_table;
+CREATE TABLE fe_first_c (LIKE fe_first);
+CREATE TABLE fe_late_c (LIKE fe_first);
+SET sift.test_create_format1 = on;
+CREATE TABLE fe_first1 (LIKE fe_first) USING sift_table;
+CREATE TABLE fe_late1 (LIKE fe_first) USING sift_table;
+CREATE TABLE fe_first_c1 (LIKE fe_first);
+CREATE TABLE fe_late_c1 (LIKE fe_first);
+RESET sift.test_create_format1;
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['', '_c', '1', '_c1'] LOOP
+    EXECUTE format($i$INSERT INTO fe_first%1$s VALUES (1, 5, 1, '{"x": "bad"}', '7');
+      INSERT INTO fe_first%1$s SELECT i, 1 + i %% 40, i %% 7 + 2, jsonb_build_object('x', i %% 5), '[{"k": 1}]' FROM generate_series(2, 20000) i;
+      INSERT INTO fe_late%1$s SELECT i, 1 + i %% 40, i %% 7 + 2, jsonb_build_object('x', i %% 5), '[{"k": 1}]' FROM generate_series(1, 20000) i;
+      INSERT INTO fe_late%1$s VALUES (90012, 5, 1, '{"x": "bad"}', '7')$i$, t);
+    IF t LIKE '_c%' THEN
+      PERFORM set_config('sift.test_create_format1', (t = '_c1')::text, true);
+      EXECUTE format($i$CREATE INDEX ON fe_first%1$s USING sift_col (id, dim_id, v, metrics, items) WITH (paths = 'metrics.* float8, items[]{k int}');
+        CREATE INDEX ON fe_late%1$s USING sift_col (id, dim_id, v, metrics, items) WITH (paths = 'metrics.* float8, items[]{k int}')$i$, t);
+      PERFORM set_config('sift.test_create_format1', 'off', true);
+    END IF;
+  END LOOP;
+END $$;
+CREATE TABLE dims_e (id int PRIMARY KEY, kind text, score float8);
+INSERT INTO dims_e SELECT g, 'k' || g % 3, g % 9 + 1 FROM generate_series(1, 2000) g;
+CREATE TABLE dims_stale (id int, kind text, score float8);
+INSERT INTO dims_stale SELECT * FROM dims_e;
+VACUUM (FREEZE, ANALYZE) fe_first, fe_late, fe_first_c, fe_late_c, fe_first1, fe_late1, fe_first_c1, fe_late_c1, dims_e, dims_stale;
+DELETE FROM dims_stale;
+SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', 'fe_first1', 'fe_late1', 'fe_first_c1', 'fe_late_c1']) t, (VALUES
+ ('hash join, fresh statistics', 'SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 AND d.score = 9.5 GROUP BY 1'),
+ ('hash join, stale statistics', 'SELECT d.kind, count(*) FROM %s f JOIN dims_stale d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 GROUP BY 1'),
+ ('hash join, EXISTS', 'SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x) AND d.score = 9.5 GROUP BY 1'),
+ ('hash join, NOT EXISTS', $q$SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id
+   WHERE NOT EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '9') AND d.score = 9.5 GROUP BY 1$q$),
+ ('semi join', 'SELECT count(*) FROM %s f WHERE 100 / (f.v - 1) > 0 AND f.dim_id IN (SELECT id FROM dims_e WHERE score = 9.5)'),
+ ('Top-N', 'SELECT f.id, d.kind FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 AND d.score = 9.5 ORDER BY f.id LIMIT 3'),
+ ('dimension read first', 'SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 AND f.id < 30 AND d.score = 9.5 GROUP BY 1')) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+SELECT c.label, c.same, c.outcome FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', 'fe_first1', 'fe_late1', 'fe_first_c1', 'fe_late_c1']) t,
+ check_plan(t || ': hash join, raising cast', format($q$SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE (f.metrics ->> 'x')::float8 >= 0 AND d.score > 999999
+  GROUP BY 1$q$, t)) c;
+SET enable_hashjoin = off;
+SET enable_mergejoin = off;
+SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_late', 'fe_first_c', 'fe_late_c', 'fe_first1', 'fe_late1', 'fe_first_c1', 'fe_late_c1']) t,
+ check_plan(t || ': nested loop over the fact table', format('SELECT d.kind, count(*) FROM %s f JOIN dims_stale d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 GROUP BY 1', t)) c;
+RESET enable_hashjoin;
+RESET enable_mergejoin;
+
+-- Under an EXISTS or an outer LIMIT, PostgreSQL may run the plan cheapest for the first groups: a nested loop that probes the fact table by its index and never reaches the row that raises
+CREATE TABLE dims_tf (id int PRIMARY KEY, kind text);
+INSERT INTO dims_tf SELECT g, 'k' || g % 3 FROM generate_series(1, 2000) g;
+CREATE INDEX ON dims_tf (kind);
+CREATE TABLE facts_tf (id int, dim_id int, v int);
+INSERT INTO facts_tf SELECT i, 1 + i % 2000, i % 7 + 2 FROM generate_series(1, 50000) i;
+INSERT INTO facts_tf VALUES (900012, 2, 1);
+CREATE TABLE facts_tf1 (LIKE facts_tf);
+INSERT INTO facts_tf1 SELECT * FROM facts_tf;
+CREATE INDEX ON facts_tf (dim_id);
+CREATE INDEX ON facts_tf1 (dim_id);
+CREATE INDEX ON facts_tf USING sift_col (id, dim_id, v);
+SET sift.test_create_format1 = on;
+CREATE INDEX ON facts_tf1 USING sift_col (id, dim_id, v);
+RESET sift.test_create_format1;
+VACUUM (FREEZE, ANALYZE) dims_tf, facts_tf, facts_tf1;
+SELECT c.* FROM unnest(ARRAY['facts_tf', 'facts_tf1']) t, (VALUES
+ ('EXISTS of the groups', 'SELECT EXISTS (SELECT d.kind, count(*) FROM %s f JOIN dims_tf d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 GROUP BY d.kind)'),
+ ('LIMIT over the ordered groups', $q$SELECT * FROM (SELECT d.kind, count(*) FROM %s f JOIN dims_tf d ON d.id = f.dim_id WHERE 100 / (f.v - 1) > 0 GROUP BY d.kind ORDER BY d.kind) s
+   LIMIT 1$q$)) v(name, q),
+ check_plan(t || ': ' || v.name, format(v.q, t)) c;
+
+-- A condition of a dimension that may raise, the fact table of no row: PostgreSQL's hash join reads no fact row and never reads the dimension
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('inner join', 'SELECT d.kind, count(*) FROM %s f JOIN dims_e d ON d.id = f.dim_id WHERE f.id + f.v < 0 AND 100 / (d.id - 5) > 0 GROUP BY 1'),
+ ('LEFT join', 'SELECT d.kind, count(*) FROM %s f LEFT JOIN dims_e d ON d.id = f.dim_id AND 100 / (d.id - 5) > 0 WHERE f.id + f.v < 0 GROUP BY 1'),
+ ('semi join', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND EXISTS (SELECT 1 FROM dims_e d WHERE d.id = f.dim_id AND 100 / (d.id - 5) > 0)'),
+ ('anti join', 'SELECT count(*) FROM %s f WHERE f.id + f.v < 0 AND NOT EXISTS (SELECT 1 FROM dims_e d WHERE d.id = f.dim_id AND 100 / (d.id - 5) > 0)')) v(name, q),
+ check_plan(t || ': raising dimension condition, ' || v.name, format(v.q, t)) c;
+
+-- An EXISTS in the argument of an aggregate with a FILTER: PostgreSQL tests the FILTER first, and never computes the EXISTS of a row it drops (row 90012 has a scalar for items)
+SELECT c.* FROM unnest(ARRAY['fe_late', 'fe_late_c', 'fe_late1', 'fe_late_c1']) t, (VALUES
+ ('count', $q$SELECT count(CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN 1 END) FILTER (WHERE f.id < 100) FROM %s f$q$),
+ ('sum', $q$SELECT sum(CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN f.v END) FILTER (WHERE f.id < 100) FROM %s f$q$),
+ ('count DISTINCT', $q$SELECT count(DISTINCT CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN f.v END) FILTER (WHERE f.id < 100)
+   FROM %s f$q$),
+ ('joined', $q$SELECT d.kind, count(CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN 1 END) FILTER (WHERE d.score > f.id)
+   FROM %s f JOIN dims_e d ON d.id = f.dim_id GROUP BY 1$q$),
+ ('GROUPING SETS', $q$SELECT f.dim_id %% 3 AS g, count(CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN 1 END) FILTER (WHERE f.id < 100)
+   FROM %s f GROUP BY GROUPING SETS ((f.dim_id %% 3), ())$q$),
+ ('HAVING', $q$SELECT f.dim_id %% 3 AS g, count(*) FROM %s f GROUP BY 1
+   HAVING count(CASE WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'k' = '1') THEN 1 END) FILTER (WHERE f.id < 100) > 0$q$)) v(name, q),
+ check_plan(t || ': EXISTS in the argument of an aggregate with a FILTER, ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA runjoin CASCADE;
 RESET ALL;

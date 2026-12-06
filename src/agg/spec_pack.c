@@ -304,7 +304,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 	ints = lappend_int(ints, x->nrcol);
 	for (int c = 0; c < x->nrcol; c++)
 		ints = put_col(ints, &x->rcol[c]);
-	ints = lappend_int(list_concat(ints, list_make5_int(x->unnest, x->row_tests, x->nstreams, x->ntests, x->late_joined)), x->quals_first);
+	ints = list_concat(list_concat(ints, list_make5_int(x->unnest, x->row_tests, x->nstreams, x->ntests, x->late_joined)), list_make2_int(x->quals_first, (int) x->empty_reads));
 	ints = put_int64(list_concat(ints, list_make2_int(x->series.lo, x->series.hi)), x->series.step);
 	ints = list_concat(ints, list_make2_int((int) x->series.type, x->series.left));
 	for (int s = 0; s <= x->nstreams; s++)
@@ -320,7 +320,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 	for (int d = 0; d < x->ndims; d++)
 		on = lappend(on, x->on[d]);
 	return list_concat(lappend(lappend(lappend(list_make5(ints, x->where, x->elem_where, x->elem_names, x->heap_where), x->resid), x->elem_array), x->kexpr),
-					   lappend(lappend(list_make5(x->test_quals, on, x->late_probe, x->stream_names, x->stream_arrays), x->jexpr), x->late_where));
+					   lappend(lappend(lappend(list_make5(x->test_quals, on, x->late_probe, x->stream_names, x->stream_arrays), x->jexpr), x->late_where), x->first_quals));
 }
 
 typedef struct SourceVars
@@ -498,7 +498,8 @@ sift_agg_ext_unpack(const List *l)
 	x->ntests = list_nth_int(ints, at + 3);
 	x->late_joined = list_nth_int(ints, at + 4) != 0;
 	x->quals_first = list_nth_int(ints, at + 5) != 0;
-	at += 6;
+	x->empty_reads = (SiftAggEmptyReads) list_nth_int(ints, at + 6);
+	at += 7;
 	x->series.lo = list_nth_int(ints, at);
 	x->series.hi = list_nth_int(ints, at + 1);
 	at += 2;
@@ -533,6 +534,7 @@ sift_agg_ext_unpack(const List *l)
 		x->on[d] = list_nth(list_nth(l, 9), d);
 	x->late_probe = list_nth(l, 10);
 	x->late_where = list_nth(l, 14);
+	x->first_quals = list_nth(l, 15);
 	x->stream_names = list_nth(l, 11);
 	x->stream_arrays = list_nth(l, 12);
 	return x;

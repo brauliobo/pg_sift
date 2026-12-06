@@ -22,7 +22,7 @@ WHERE o.tenant_id IN ({tenants})
   AND (length(coalesce(o.status, '')) + length(o.lang)) % 4 <> 1
   AND (length(coalesce(o.status, '')) + length(coalesce(o.country_code, ''))) % 5 <> 4
   AND (length(o.lang) + length(coalesce(o.country_code, ''))) % 3 <> 2
-  AND (o.tenant_id + length(o.lang)) % 9 <> 4
-  AND (o.tenant_id + length(coalesce(o.status, ''))) % 11 <> 5
+  AND (o.tenant_id::bigint + length(o.lang)) % 9 <> 4
+  AND (o.tenant_id::bigint + length(coalesce(o.status, ''))) % 11 <> 5
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 2 NULLS FIRST, 3, 4 NULLS FIRST

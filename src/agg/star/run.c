@@ -17,6 +17,7 @@
 #include "agg/datum.h"
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
+#include "agg/star/first_row.h"
 #include "agg/star/keys.h"
 #include "agg/star/leaves.h"
 #include "agg/star/run.h"
@@ -28,6 +29,7 @@
 struct SiftAggStarRun
 {
 	const SiftAggExt *x;
+	SiftAggFirstRow *first;		/* the fact rows PostgreSQL reads when a dimension has no row (agg/star/first_row.h) */
 	PlanState  *ps[SIFT_STAR_MAX_DIMS];
 	SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table (agg/star/leaves.h); NULL: from the plan */
 	SiftStarDim dim[SIFT_STAR_MAX_DIMS];
@@ -84,11 +86,12 @@ dim_budget(const SiftAggStarRun *r, int d)
 }
 
 SiftAggStarRun *
-sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, MemoryContext cx)
+sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, SiftAggFirstRow *first, MemoryContext cx)
 {
 	SiftAggStarRun *r = MemoryContextAllocZero(cx, sizeof(SiftAggStarRun));
 
 	r->x = x;
+	r->first = first;
 	r->qcx = cx;
 	r->cx = sift_mem_allocset_create(cx, "sift agg star dimensions");
 	r->rowcx = sift_mem_allocset_create(cx, "sift agg star row");
@@ -347,11 +350,11 @@ static bool
 next_taken(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 part, bool nulls, SiftStarRow *row)
 {
 	TupleTableSlot *slot;
+	bool		keep = false;
 
-	while ((slot = next_row(r, d)) != NULL && !TupIsNull(slot))
+	while (!keep && (slot = next_row(r, d)) != NULL && !TupIsNull(slot))
 	{
 		MemoryContext old;
-		bool		keep;
 
 		CHECK_FOR_INTERRUPTS();
 		MemoryContextReset(r->rowcx);
@@ -359,10 +362,8 @@ next_taken(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 p
 		*row = (SiftStarRow) {0};
 		keep = take_row(r, d, rd, slot, nparts, part, nulls, row);
 		MemoryContextSwitchTo(old);
-		if (keep)
-			return true;
 	}
-	return false;
+	return keep;
 }
 
 static void
@@ -693,10 +694,9 @@ sift_agg_star_fact(SiftAggStarRun *r, const SiftAggSpec *spec, const SiftAggFoun
 bool
 sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *col)
 {
-	if (r->found[d] == NULL)
-		return false;
-	*col = sift_agg_found_col(r->found[d]);
-	return true;
+	if (r->found[d] != NULL)
+		*col = sift_agg_found_col(r->found[d]);
+	return r->found[d] != NULL;
 }
 
 const SiftAggFoundStats *
@@ -708,7 +708,7 @@ sift_agg_star_found_stats(const SiftAggStarRun *r)
 bool
 sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
-	for (int d = 0; d < r->x->ndims && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
+	for (int d = 0; r->x->empty_reads != SAGG_EMPTY_ALL && d < r->x->ndims && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
 		if (r->found[d] == NULL && r->dim[d].nrows == 0 &&
 			(r->x->dim[d].mode == SAGG_J_INNER_EQUI || r->x->dim[d].mode == SAGG_J_SEMI_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_SEMI))
 			return true;
@@ -748,8 +748,8 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
 	for (int d = 0; d < r->x->ndims; d++)
 		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d))
-			return SSO_EMPTY;
-	return !preserves && sift_agg_star_joins_none(r) ? SSO_EMPTY : SSO_SCAN;
+			return sift_agg_first_row_open(r->x, r->first);
+	return !preserves && sift_agg_star_joins_none(r) ? sift_agg_first_row_open(r->x, r->first) : SSO_SCAN;
 }
 
 /* The rows of a NULL key of preserved dimension d, read from its plan in tables of a budget each, come out as rows no fact row matched */
@@ -875,8 +875,7 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 		r->have[d] = r->shared[d] = r->found[d] == NULL;
 		r->part[d] = r->chunk[d] = 0;
 		r->nparts[d] = 1;
-		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
-		r->dirty[d] = false;
+		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = r->dirty[d] = false;
 	}
 	r->passes = 1;
 }
@@ -920,7 +919,7 @@ sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 {
 	*hits = r->hits;
 	*built = r->built;
-	return r->hits + r->built > 0;
+	return *hits + *built > 0;
 }
 
 /* the inner and semi dimensions whose keys filter the fact rows: those ahead of the first RIGHT or FULL one, which marks its rows by the fact rows the others keep, when no qual of the fact table may raise */
