@@ -451,7 +451,7 @@ sip_materialize_semi	Sift Aggregate	single:t
 param_rescan_scalar	-	single:f:cost
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost
-param_rescan_lateral_group	Sift Join Key Aggregate	single:f:cost
+param_rescan_lateral_group	-	single:f:cost
 param_rescan_having	-	single:f:cost
 tbl_keyset_desc_first	Sift Ordered Scan	topn:t
 tbl_keyset_desc_next	Sift Ordered Scan	topn:t

@@ -5,7 +5,8 @@
  * with a NULL, and an aggregate there is not computed at all. A CTE PostgreSQL inlines is a level of the query that reads it, a kept one a level of its own. A reader evaluates a column
  * on every row when it has no WHERE, no LIMIT and no other relation (it takes every row of the CTE), it groups only when it runs whole (PostgreSQL pushes a condition of the query
  * around a sub-select on its group keys into it), and the column is a key of its GROUP BY or the argument of an aggregate without FILTER that it keeps: an aggregate evaluates its
- * arguments on each row it folds, wherever its result is used. A reader of any other shape takes a column on every row when the queries around the body keep every row they read and the reader computes the column, as an
+ * arguments on each row it folds, wherever its result is used. A column that is an aggregate of the body over inputs that raise nothing raises while the body folds its rows: a reader
+ * whose conditions each read such a column (PostgreSQL pushes them into the body's HAVING) evaluates it when it reads it at all. A reader of any other shape takes a column on every row when the queries around the body keep every row they read and the reader computes the column, as an
  * output or an aggregate argument without FILTER, in a part of its statement the planner keeps.
  */
 #include "postgres.h"
@@ -119,18 +120,53 @@ col_evaluated(const Query *q, Index rti, AttrNumber col, bool all, const Bitmaps
 	return agg_arg_walker(q->havingQual, &a);
 }
 
-/* the reader at rti takes every row of the CTE and evaluates each raising column on it; whole: no query around it pushes a condition into it */
+typedef struct ReadWalk
+{
+	const Query *owner;
+	const char *name;
+	const Bitmapset *raising;
+	const Bitmapset *folded;	/* the raising columns that are aggregates of the body over inputs that raise nothing */
+	SiftCteReaders how;
+	List	   *stack;			/* the query levels from the one walked up to the top */
+	List	   *seen;			/* the references of the CTE counted: an inlined CTE read twice walks its body twice */
+	int			readers;
+	bool		ok;
+} ReadWalk;
+
+/* every condition of the reader reads an aggregate column of the body (folded): PostgreSQL pushes it into the body's HAVING, where it drops groups, not the rows the body folds */
 static bool
-reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, bool whole, const Bitmapset *raising)
+conds_on_folded(Node *quals, Index rti, const Bitmapset *folded)
+{
+	foreach_ptr(Node, cond, make_ands_implicit((Expr *) quals))
+	{
+		ColRefs		c = {.varno = rti};
+
+		col_refs_walker(cond, &c);
+		if (!c.all && !bms_overlap(c.cols, folded))
+			return false;
+	}
+	return true;
+}
+
+/*
+ * the reader at rti takes every row of the CTE and evaluates each raising column on it; whole: no query around it pushes a condition into it. With conditions on its folded columns
+ * alone (conds_on_folded), every raising column is folded and read: the body folds all its rows into the aggregate, which raises there
+ */
+static bool
+reader_covers(const Query *q, Index rti, bool all, const Bitmapset *used, bool whole, const ReadWalk *rw)
 {
 	const List *from = q->jointree->fromlist;
+	const bool	conds = q->jointree->quals != NULL;
+	bool		sall;
+	const Bitmapset *read = cols_read((Query *) q, rti, all, used, &sall);
 	int			col = -1;
 
 	if (!(q->hasAggs || q->groupClause != NIL) || (!whole && q->groupClause != NIL) || q->groupingSets != NIL || q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
-		q->rowMarks != NIL || q->jointree->quals != NULL || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti)
+		q->rowMarks != NIL || list_length(from) != 1 || !IsA(linitial(from), RangeTblRef) || linitial_node(RangeTblRef, from)->rtindex != (int) rti ||
+		(conds && !(bms_is_subset(rw->raising, rw->folded) && conds_on_folded(q->jointree->quals, rti, rw->folded))))
 		return false;
-	while ((col = bms_next_member(raising, col)) >= 0)
-		if (!col_evaluated(q, rti, col, all, used))
+	while ((col = bms_next_member(rw->raising, col)) >= 0)
+		if (conds ? !sall && !bms_is_member(col, read) : !col_evaluated(q, rti, col, all, used))
 			return false;
 	return true;
 }
@@ -177,18 +213,6 @@ drops_rows(Node *n, const Query *body)
 		return expression_tree_walker(n, drops_rows, (void *) body);
 	return !keeps_rows((Query *) n) || query_tree_walker((Query *) n, drops_rows, (void *) body, 0);
 }
-
-typedef struct ReadWalk
-{
-	const Query *owner;
-	const char *name;
-	const Bitmapset *raising;
-	SiftCteReaders how;
-	List	   *stack;			/* the query levels from the one walked up to the top */
-	List	   *seen;			/* the references of the CTE counted: an inlined CTE read twice walks its body twice */
-	int			readers;
-	bool		ok;
-} ReadWalk;
 
 static void walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw);
 
@@ -243,7 +267,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 				rw->readers++;
 				rw->seen = lappend(rw->seen, rte);
 			}
-			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes(q, rti, all, used, rw->raising) : reader_covers(q, rti, all, used, whole, rw->raising));
+			rw->ok = rw->ok && (rw->how == SIFT_CTE_READERS_TAKE ? reader_takes(q, rti, all, used, rw->raising) : reader_covers(q, rti, all, used, whole, rw));
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
 			walk_level(rte->subquery, all || !union_all(q->setOperations), used, whole, rw);
@@ -267,12 +291,22 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, ReadWalk *rw)
 	rw->stack = list_delete_first(rw->stack);
 }
 
+/* an aggregate of the body whose inputs raise nothing: it raises only while it folds the rows of a group */
+static bool
+folds_safe_inputs(Query *body, Expr *e)
+{
+	const Aggref *a = (const Aggref *) e;
+
+	return IsA(e, Aggref) && a->agglevelsup == 0 && !agg_query_expr_may_raise(body, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter));
+}
+
 bool
 sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how)
 {
 	Query	   *body = castNode(Query, cte->ctequery);
 	Query		rest = *body;
-	Bitmapset  *raising = NULL;
+	Bitmapset  *raising = NULL,
+			   *folded = NULL;
 	ReadWalk	rw = {.owner = owner,.name = cte->ctename,.how = how,.ok = true};
 
 	rest.targetList = NIL;
@@ -280,12 +314,17 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		return false;
 	foreach_node(TargetEntry, te, body->targetList)
 		if (!te->resjunk && agg_query_expr_may_raise(body, (Node *) te->expr))
+		{
 			raising = bms_add_member(raising, te->resno);
+			if (folds_safe_inputs(body, te->expr))
+				folded = bms_add_member(folded, te->resno);
+		}
 	if (raising == NULL)
 		return true;
 	if (how == SIFT_CTE_READERS_TAKE && drops_rows((Node *) owner, body))
 		return false;
 	rw.raising = raising;
+	rw.folded = folded;
 	walk_level(top, true, NULL, true, &rw);
 	return rw.ok && rw.readers == cte->cterefcount;
 }

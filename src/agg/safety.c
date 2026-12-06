@@ -388,7 +388,7 @@ raising_name(const char *name, List *args)
 		if (strcmp(name, names[i]) == 0)
 			return !safe_int_divisor(name, args);
 	return agg_int_op_overflows(name, args) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
-		(strcmp(name, "split_part") == 0 && field_raises(args));
+		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args));
 }
 
 /* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
@@ -415,39 +415,50 @@ agg_query_one_row(const Query *q)
 		!q->hasWindowFuncs && q->limitCount == NULL && q->limitOffset == NULL;
 }
 
-/* a LIMIT or OFFSET that may be negative: anything but a constant of 0 or more, as written (an int4 constant widened to bigint) */
+/* a LIMIT or OFFSET that may be negative: anything but a constant of 0 or more */
 static bool
 limit_raises(Node *l)
 {
-	const Const *c;
-
-	if (l != NULL && IsA(l, FuncExpr) && ((FuncExpr *) l)->funcid == F_INT8_INT4)
-		l = linitial(((FuncExpr *) l)->args);
-	c = (const Const *) l;
-	return c != NULL && !(IsA(c, Const) && (c->constisnull || (c->consttype == INT4OID ? DatumGetInt32(c->constvalue) : DatumGetInt64(c->constvalue)) >= 0));
+	return l != NULL && !agg_int_const_in(l, 0, PG_INT64_MAX, true);
 }
 
-/* an aggregate or window function that may raise for its input: any but a builtin count, min, max, bool_and, bool_or, every, ranking, and integer or numeric sum or average */
+/* a frame offset of a window that may raise: any but a constant ROWS or GROUPS count of 0 or more (a NULL, a negative count, a RANGE offset NaN or negative) */
+static bool
+frame_raises(const WindowClause *wc)
+{
+	return (wc->startOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->startOffset, 0, PG_INT64_MAX, false))) ||
+		(wc->endOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->endOffset, 0, PG_INT64_MAX, false)));
+}
+
+/*
+ * an aggregate or window function that may raise for its input: any but a builtin count, bool_and, bool_or, every, ranking, integer sum or average (their sums are numeric or int8 of
+ * int4 rows), and min or max of a type whose comparison raises for no value (not the arrays and records of a user's comparison)
+ */
 static bool
 agg_fn_raises(Oid fid)
 {
 	static const Oid safe[] = {F_COUNT_, F_COUNT_ANY, F_BOOL_AND, F_BOOL_OR, F_EVERY, F_ROW_NUMBER, F_RANK_, F_DENSE_RANK_, F_PERCENT_RANK_, F_CUME_DIST_,
-		F_SUM_INT2, F_SUM_INT4, F_SUM_INT8, F_SUM_NUMERIC, F_AVG_INT2, F_AVG_INT4, F_AVG_INT8, F_AVG_NUMERIC};
-	HeapTuple	tup;
-	const char *name;
-	bool		r;
+		F_SUM_INT2, F_SUM_INT4, F_SUM_INT8, F_AVG_INT2, F_AVG_INT4, F_AVG_INT8,
+		F_MIN_INT2, F_MIN_INT4, F_MIN_INT8, F_MIN_OID, F_MIN_FLOAT4, F_MIN_FLOAT8, F_MIN_NUMERIC, F_MIN_DATE, F_MIN_TIME, F_MIN_TIMETZ, F_MIN_TIMESTAMP,
+		F_MIN_TIMESTAMPTZ, F_MIN_INTERVAL, F_MIN_MONEY, F_MIN_TEXT, F_MIN_BPCHAR, F_MIN_TID, F_MIN_INET, F_MIN_PG_LSN, F_MIN_XID8,
+		F_MAX_INT2, F_MAX_INT4, F_MAX_INT8, F_MAX_OID, F_MAX_FLOAT4, F_MAX_FLOAT8, F_MAX_NUMERIC, F_MAX_DATE, F_MAX_TIME, F_MAX_TIMETZ, F_MAX_TIMESTAMP,
+		F_MAX_TIMESTAMPTZ, F_MAX_INTERVAL, F_MAX_MONEY, F_MAX_TEXT, F_MAX_BPCHAR, F_MAX_TID, F_MAX_INET, F_MAX_PG_LSN, F_MAX_XID8};
 
 	for (int i = 0; i < lengthof(safe); i++)
 		if (fid == safe[i])
 			return false;
-	if (fid >= FirstNormalObjectId)
-		return true;
-	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(fid));
-	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an aggregate is in pg_proc", fid);
-	name = NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname);
-	r = strcmp(name, "min") != 0 && strcmp(name, "max") != 0;
-	ReleaseSysCache(tup);
-	return r;
+	return true;
+}
+
+/* an aggregate that may raise for its rows: a numeric sum or average overflows but over a column of a bounded precision, which would take more rows than a table holds */
+static bool
+aggref_raises(const Aggref *a)
+{
+	const Node *arg = list_length(a->args) == 1 ? (Node *) linitial_node(TargetEntry, a->args)->expr : NULL;
+
+	if (a->aggkind == AGGKIND_NORMAL && (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC))
+		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
+	return a->aggkind != AGGKIND_NORMAL || agg_fn_raises(a->aggfnoid);
 }
 
 /* a call of a function: the types its node resolved, and whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call) */
@@ -826,6 +837,9 @@ raising_walker(Node *n, RaiseWalk *w)
 		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || limit_raises(q->limitCount) || limit_raises(q->limitOffset) ||
 			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)))
 			return true;
+		foreach_node(WindowClause, wc, q->windowClause)
+			if (frame_raises(wc))
+				return true;
 		w->queries = lappend(w->queries, n);
 		r = query_tree_walker((Query *) n, raising_walker, w, 0);
 		w->queries = list_delete_last(w->queries);
@@ -833,8 +847,7 @@ raising_walker(Node *n, RaiseWalk *w)
 	}
 	if (IsA(n, CoerceViaIO) || IsA(n, CoerceToDomain) || IsA(n, JsonExpr) || IsA(n, SubPlan) || (w->root && IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC))
 		return true;
-	if ((IsA(n, Aggref) && (((Aggref *) n)->aggkind != AGGKIND_NORMAL || agg_fn_raises(((Aggref *) n)->aggfnoid))) ||
-		(IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
+	if ((IsA(n, Aggref) && aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
 		return true;
 	if (IsA(n, SubLink) && row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect)))
 		return true;
