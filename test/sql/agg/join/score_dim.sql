@@ -52,5 +52,19 @@ SELECT q, same(q), scored(q) FROM (VALUES
 ) t(q);
 SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE f.body @@> 'word1' GROUP BY f.kind ORDER BY 1;
 SELECT f.kind, count(*), max(sift.score(f.ctid)) FROM sd_big_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE s.id IN (1, 2, 3) GROUP BY f.kind ORDER BY 1;
+
+-- a partitioned dimension with an index of its own on the key (a partitioned index, which no scan reads), scored or not
+CREATE TABLE sd_part_ev (id int, dim_id int, kind text, body text) PARTITION BY RANGE (id);
+CREATE TABLE sd_part_ev_1 PARTITION OF sd_part_ev FOR VALUES FROM (0) TO (150);
+CREATE TABLE sd_part_ev_2 PARTITION OF sd_part_ev FOR VALUES FROM (150) TO (1000);
+INSERT INTO sd_part_ev SELECT i, 1 + i % 60, 'k' || i % 7, 'word' || i % 8 || ' common text' FROM generate_series(1, 300) i;
+CREATE INDEX ON sd_part_ev USING sift (body);
+CREATE INDEX ON sd_part_ev (dim_id);
+VACUUM ANALYZE sd_part_ev;
+SELECT q, same(q) FROM (VALUES
+	('SELECT f.kind, count(*) FROM sd_part_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE s.id IN (1, 2, 3) GROUP BY f.kind'),
+	('SELECT f.kind, count(*) FROM sd_part_ev f JOIN sd_big_ent2 s ON f.dim_id = s.id WHERE s.id IN (1, 2, 3) AND sift.score(f.ctid) >= 0 GROUP BY f.kind')
+) t(q);
+DROP TABLE sd_part_ev;
 DROP FUNCTION same(text), scored(text);
 DROP TABLE sd_big_ev, sd_big_ent2;

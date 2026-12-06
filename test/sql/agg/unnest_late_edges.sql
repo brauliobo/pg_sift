@@ -40,7 +40,7 @@ BEGIN
 END $$;
 
 -- elements of kind 'a' always cast; one element of kind 'b' in 50 has q = "x", whose r casts. The members of map m are int4 but for one b = "x" in 50
-CREATE TABLE eg (entity_id int NOT NULL, group_id int NOT NULL, flag_a bool NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
+CREATE TABLE eg (entity_id int NOT NULL, group_id int NOT NULL, flag_a bool NOT NULL, deleted_at timestamptz, tier int GENERATED ALWAYS AS (group_id) STORED) WITH (autovacuum_enabled = false);
 CREATE UNIQUE INDEX eg_live ON eg (entity_id, group_id) WHERE deleted_at IS NULL;
 INSERT INTO eg SELECT e, 1, e % 3 = 0, NULL FROM generate_series(1, 20) e;
 INSERT INTO eg SELECT e, 2, e % 3 = 0, NULL FROM generate_series(11, 32) e;
@@ -64,9 +64,14 @@ SELECT q, (check_q(q)).* FROM (VALUES
 	-- the key of a join reads the member that raises: PostgreSQL computes it for every pair
 	($$SELECT count(*), count(d.label) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e LEFT JOIN dim_a d ON d.id = e.value::int4$$),
 	-- an ON condition reads it beside a key of the row
+	($$SELECT count(*), count(g.tier) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e
+		LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.tier < e.value::int4$$),
+	-- a residual condition of an inner join reads it
+	($$SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e
+		WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.tier < e.value::int4$$),
+	-- ... compared to a key of eg_live: PostgreSQL may test it in the Index Cond of a parameterized scan of eg, for every pair, and plans the statement
 	($$SELECT count(*), count(g.group_id) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e
 		LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.group_id < e.value::int4$$),
-	-- a residual condition of an inner join reads it
 	($$SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e
 		WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.group_id < e.value::int4$$),
 	-- count(*) whose FILTER reads a dimension and the key of the member, which casts nothing, beside an aggregate that reads the value where it casts
@@ -82,7 +87,7 @@ SELECT q, (check_q(q)).* FROM (VALUES
 -- the error of the cast, raised for the pair the residual condition reads, is the statement's
 \set VERBOSITY terse
 SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e
-	WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.group_id < e.value::int4;
+	WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.tier < e.value::int4;
 \set VERBOSITY default
 RESET seq_page_cost;
 RESET random_page_cost;
