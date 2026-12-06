@@ -12,8 +12,8 @@ CREATE TABLE members (entity_id int NOT NULL, grp_id int NOT NULL, PRIMARY KEY (
 INSERT INTO members SELECT e, 1 + e % 3 FROM generate_series(1, 30) e;
 CREATE TABLE periods (bucket text PRIMARY KEY, rng daterange NOT NULL);
 INSERT INTO periods VALUES ('p1', daterange('2025-01-01', '2025-03-01')), ('p2', daterange('2025-03-01', '2025-06-01')), ('p3', daterange('2030-01-01', '2030-02-01')),
-                           ('p4', daterange('2026-01-01', '2026-02-01')), ('p5', daterange('2026-02-01', '2026-03-01'));
-CREATE TABLE spine (bucket text);
+                           ('p4', daterange('2026-01-01', '2026-02-01')), ('p5', daterange('2026-02-01', '2026-03-01')), ('p6', daterange('2026-03-01', '2026-04-01'));
+CREATE TABLE spine (bucket text UNIQUE);
 INSERT INTO spine VALUES ('p1'), ('p2'), ('p3'), ('p9'), (NULL);
 CREATE TABLE map_rules (raw_key text PRIMARY KEY, mapped_cat text);
 INSERT INTO map_rules VALUES ('a', 'alpha'), ('b', NULL), ('overall', 'x');
@@ -102,7 +102,7 @@ GROUP BY GROUPING SETS ((1), (1, 2), ())
 $q$);
                  case_name                  | scan | route | expanded | rereads | same 
 --------------------------------------------+------+-------+----------+---------+------
- mapping under sub-select and grouping sets | t    | f     | t        |       0 | t
+ mapping under sub-select and grouping sets | t    | t     | t        |       0 | t
 (1 row)
 
 -- jsonb_path_exists filters beside a range join of a list of overlapping periods under grouping sets
@@ -153,5 +153,193 @@ SELECT rows_of(spine_sql(1, ' OR f.id > 20000'), false) = rows_of(spine_sql(1, '
 (1 row)
 
 DELETE FROM spine WHERE bucket = 'p5';
-DROP FUNCTION check_plan(text), rows_of(text, bool), spine_sql(int, text, text);
-DROP TABLE facts, members, periods, spine, map_rules, item_rules;
+-- Finding #1: outer WHERE on the spine relation (table and VALUES) filters out p4 ('bad'), and raising ON guarded by outer WHERE keeps PG parity
+INSERT INTO facts VALUES (20004, 3, '2026-03-05', NULL, 'k0', '{"a": 1e308}', NULL);
+VACUUM (FREEZE, ANALYZE) facts;
+CREATE TABLE spine_act (bucket text PRIMARY KEY, active bool NOT NULL, note text);
+INSERT INTO spine_act VALUES ('p1', true, '1'), ('p2', true, '2'), ('p4', false, 'bad');
+CREATE TABLE spine_dup (bucket text);
+INSERT INTO spine_dup VALUES ('p6'), ('p6');
+CREATE TABLE spine_clean (bucket text PRIMARY KEY);
+INSERT INTO spine_clean VALUES ('p1'), ('p2'), ('p3'), ('p9');
+ANALYZE spine_act, spine_dup, spine_clean;
+CREATE FUNCTION flavor_sql(tbl text, agg_expr text, spine text, tail text DEFAULT '') RETURNS text LANGUAGE sql AS $$
+SELECT format($q$WITH expanded AS (
+  SELECT f.id, p.bucket, coalesce(m.mapped_cat, kv.key) AS cat, (kv.value #>> '{}')::float8 AS val
+  FROM %I f
+  JOIN periods p ON f.dt <@ p.rng
+  JOIN members g ON g.entity_id = f.entity_id AND g.grp_id = 1
+  CROSS JOIN LATERAL jsonb_each(f.metrics) AS kv(key, value)
+  LEFT JOIN map_rules m ON m.raw_key = kv.key
+  WHERE f.deleted_at IS NULL OR f.id > 20000
+)
+SELECT coalesce(e.cat, 'overall') AS cat, s.bucket, %s AS mean, count(DISTINCT e.id) AS ids
+FROM %s LEFT JOIN expanded e ON s.bucket = e.bucket%s
+GROUP BY 1, 2$q$, tbl, agg_expr, spine, tail) $$;
+SELECT 'where table spine' AS case_name,
+       rows_of(flavor_sql('facts', 'avg(e.val)', 'spine_act s'), false) = rows_of(flavor_sql('facts', 'avg(e.val)', 'spine_act s'), true) AS same,
+       rows_of(flavor_sql('facts', 'avg(e.val)', 'spine_act s'), true) AS outcome;
+     case_name     | same |                           outcome                            
+-------------------+------+--------------------------------------------------------------
+ where table spine | t    | 22P02: invalid input syntax for type double precision: "bad"
+(1 row)
+
+SELECT 'where active table spine' AS case_name, * FROM check_plan(replace(flavor_sql('facts', 'avg(e.val)', 'spine_act s'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
+        case_name         | scan | route | expanded | rereads | same 
+--------------------------+------+-------+----------+---------+------
+ where active table spine | t    | t     | t        |       1 | t
+(1 row)
+
+SELECT 'where active values spine' AS case_name, * FROM check_plan(replace(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p1'', true), (''p2'', true), (''p4'', false)) AS s(bucket, active)'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
+         case_name         | scan | route | expanded | rereads | same 
+---------------------------+------+-------+----------+---------+------
+ where active values spine | t    | t     | t        |       0 | t
+(1 row)
+
+SELECT 'raising ON guarded by outer WHERE' AS case_name,
+       rows_of(replace(flavor_sql('facts', 'avg(e.val)', 'spine_act s', ' AND s.note::int > 0'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'), false) =
+       rows_of(replace(flavor_sql('facts', 'avg(e.val)', 'spine_act s', ' AND s.note::int > 0'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'), true) AS same;
+             case_name             | same 
+-----------------------------------+------
+ raising ON guarded by outer WHERE | t
+(1 row)
+
+-- Finding #2: duplicate spine keys overflow avg(float8) with 22003 identically to PG, while PK and distinct VALUES spines still push avg(float8)
+SELECT 'dup table spine 22003' AS case_name,
+       rows_of(flavor_sql('facts', 'avg(e.val)', 'spine_dup s'), false) = rows_of(flavor_sql('facts', 'avg(e.val)', 'spine_dup s'), true) AS same,
+       rows_of(flavor_sql('facts', 'avg(e.val)', 'spine_dup s'), true) AS outcome;
+       case_name       | same |               outcome               
+-----------------------+------+-------------------------------------
+ dup table spine 22003 | t    | 22003: value out of range: overflow
+(1 row)
+
+SELECT 'dup values spine 22003' AS case_name,
+       rows_of(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'), false) =
+       rows_of(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'), true) AS same,
+       rows_of(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'), true) AS outcome;
+       case_name        | same |               outcome               
+------------------------+------+-------------------------------------
+ dup values spine 22003 | t    | 22003: value out of range: overflow
+(1 row)
+
+SELECT 'pk spine pushes avg(float8)' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val)', 'spine_clean s'));
+          case_name          | scan | route | expanded | rereads | same 
+-----------------------------+------+-------+----------+---------+------
+ pk spine pushes avg(float8) | t    | t     | t        |       1 | t
+(1 row)
+
+-- Finding #3: raising derivations avg(e.val::float4) / avg(e.val * 2.0) defer past lookup joins on excluded p5/p6 containing 1e308
+SELECT 'excluded 1e308 float4 cast' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val::float4)', 'spine_clean s'));
+         case_name          | scan | route | expanded | rereads | same 
+----------------------------+------+-------+----------+---------+------
+ excluded 1e308 float4 cast | t    | t     | t        |       1 | t
+(1 row)
+
+SELECT 'excluded 1e308 mul 2.0' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val * 2.0)', 'spine_clean s'));
+       case_name        | scan | route | expanded | rereads | same 
+------------------------+------+-------+----------+---------+------
+ excluded 1e308 mul 2.0 | t    | t     | t        |       1 | t
+(1 row)
+
+-- F2 sift_table and (when testing build) F1 sift_col + F1 sift_table parity across all 3 findings
+CREATE TABLE facts_f2t (LIKE facts) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_paths('facts_f2t', 'metrics', 'metrics.* float8') IS NOT NULL AS f2t_paths;
+ f2t_paths 
+-----------
+ t
+(1 row)
+
+INSERT INTO facts_f2t SELECT * FROM facts;
+VACUUM (FREEZE, ANALYZE) facts_f2t;
+SELECT 'f2_table dup 22003' AS case_name,
+       rows_of(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_dup s'), false) = rows_of(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_dup s'), true) AS same,
+       rows_of(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_dup s'), true) AS outcome;
+     case_name      | same |               outcome               
+--------------------+------+-------------------------------------
+ f2_table dup 22003 | t    | 22003: value out of range: overflow
+(1 row)
+
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+SELECT 'f2_table where active' AS case_name, * FROM check_plan(replace(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_act s'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
+       case_name       | scan | route | expanded | rereads | same 
+-----------------------+------+-------+----------+---------+------
+ f2_table where active | t    | f     | t        |       1 | t
+(1 row)
+
+SELECT 'f2_table where active values' AS case_name, * FROM check_plan(replace(flavor_sql('facts_f2t', 'avg(e.val)', '(VALUES (''p1'', true), (''p2'', true), (''p4'', false)) AS s(bucket, active)'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
+          case_name           | scan | route | expanded | rereads | same 
+------------------------------+------+-------+----------+---------+------
+ f2_table where active values | t    | f     | t        |       1 | t
+(1 row)
+
+SELECT 'f2_table excluded 1e308 float4' AS case_name, * FROM check_plan(flavor_sql('facts_f2t', 'avg(e.val::float4)', 'spine_clean s'));
+           case_name            | scan | route | expanded | rereads | same 
+--------------------------------+------+-------+----------+---------+------
+ f2_table excluded 1e308 float4 | t    | f     | t        |       1 | t
+(1 row)
+
+SELECT 'f2_table excluded 1e308 mul 2.0' AS case_name, * FROM check_plan(flavor_sql('facts_f2t', 'avg(e.val * 2.0)', 'spine_clean s'));
+            case_name            | scan | route | expanded | rereads | same 
+---------------------------------+------+-------+----------+---------+------
+ f2_table excluded 1e308 mul 2.0 | t    | f     | t        |       1 | t
+(1 row)
+
+RESET seq_page_cost;
+RESET random_page_cost;
+CREATE FUNCTION check_f1_flavors() RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE tbl text; q text; r record;
+BEGIN
+	IF current_setting('sift.test_create_format1', true) IS NULL THEN
+		RETURN true;
+	END IF;
+	PERFORM set_config('sift.test_create_format1', 'on', true);
+	CREATE TABLE facts_f1c (LIKE facts) WITH (autovacuum_enabled = false);
+	INSERT INTO facts_f1c SELECT * FROM facts;
+	CREATE INDEX facts_f1c_col ON facts_f1c USING sift_col (id, entity_id, dt, deleted_at, kind, metrics, notes)
+	WITH (key_order = 'entity_id, dt', paths = 'metrics.* float8, notes[]{kind text, n int}', scope = 'grp_id: entity_id -> members(entity_id, grp_id)', track_changes = 'ctid');
+	CREATE TABLE facts_f1t (LIKE facts) USING sift_table WITH (autovacuum_enabled = false);
+	PERFORM sift.table_set_paths('facts_f1t', 'metrics', 'metrics.* float8');
+	INSERT INTO facts_f1t SELECT * FROM facts;
+	PERFORM set_config('sift.test_create_format1', 'off', true);
+	EXECUTE 'ANALYZE facts_f1c, facts_f1t';
+	FOREACH tbl IN ARRAY ARRAY['facts_f1c', 'facts_f1t'] LOOP
+		IF tbl = 'facts_f1t' THEN
+			PERFORM set_config('seq_page_cost', '1000', true);
+			PERFORM set_config('random_page_cost', '1000', true);
+		END IF;
+		FOR q IN VALUES
+			(replace(flavor_sql(tbl, 'avg(e.val)', 'spine_act s'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2')),
+			(replace(flavor_sql(tbl, 'avg(e.val)', '(VALUES (''p1'', true), (''p2'', true), (''p4'', false)) AS s(bucket, active)'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2')),
+			(flavor_sql(tbl, 'avg(e.val)', 'spine_clean s')),
+			(flavor_sql(tbl, 'avg(e.val::float4)', 'spine_clean s')),
+			(flavor_sql(tbl, 'avg(e.val * 2.0)', 'spine_clean s'))
+		LOOP
+			SELECT * INTO r FROM check_plan(q);
+			IF NOT r.scan OR NOT r.same THEN
+				RAISE EXCEPTION 'F1 scan/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
+			END IF;
+		END LOOP;
+		PERFORM set_config('seq_page_cost', '1', true);
+		PERFORM set_config('random_page_cost', '4', true);
+		FOR q IN VALUES
+			(replace(flavor_sql(tbl, 'avg(e.val)', 'spine_act s', ' AND s.note::int > 0'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2')),
+			(flavor_sql(tbl, 'avg(e.val)', 'spine_dup s')),
+			(flavor_sql(tbl, 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'))
+		LOOP
+			IF rows_of(q, false) IS DISTINCT FROM rows_of(q, true) THEN
+				RAISE EXCEPTION 'F1 parity mismatch on %: % vs %', tbl, rows_of(q, false), rows_of(q, true);
+			END IF;
+		END LOOP;
+	END LOOP;
+	DROP TABLE facts_f1c, facts_f1t;
+	RETURN true;
+END $$;
+SELECT check_f1_flavors() AS f1_parity;
+ f1_parity 
+-----------
+ t
+(1 row)
+
+DROP FUNCTION check_f1_flavors(), flavor_sql(text, text, text, text), check_plan(text), rows_of(text, bool), spine_sql(int, text, text);
+DROP TABLE facts, facts_f2t, members, periods, spine, spine_act, spine_dup, spine_clean, map_rules, item_rules;

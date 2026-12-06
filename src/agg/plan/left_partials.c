@@ -14,6 +14,8 @@
 
 #include "catalog/namespace.h"
 #include "catalog/pg_aggregate_d.h"
+#include "catalog/pg_class_d.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
@@ -29,9 +31,11 @@
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
+#include "agg/jsonpath.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/safety.h"
+#include "agg/unique_key.h"
 
 typedef enum PartKind
 {
@@ -57,6 +61,7 @@ typedef struct Partials
 	List	   *groups;			/* the group keys of r alone, as the statement groups by them */
 	List	   *group_clauses;	/* their grouping clauses */
 	bool		left_only;		/* r runs what may raise or adds floats: only for the keys of l */
+	bool		need_unique_left;	/* non-DISTINCT float avg: l must be unique on the join key */
 	List	   *aggs;			/* the aggregates of the statement */
 	List	   *parts;			/* the partial aggregates, the columns of r after its keys */
 } Partials;
@@ -353,6 +358,7 @@ part_kind(Partials *p, const Aggref *a, PartKind *kind)
 	{
 		*kind = PART_MEAN;
 		p->left_only = true;
+		p->need_unique_left |= a->aggdistinct == NIL;
 	}
 	else
 		return false;
@@ -388,6 +394,22 @@ groups_of_r(Partials *p)
 	return true;
 }
 
+static bool
+outer_var_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var))
+		return ((Var *) n)->varlevelsup != 0;
+	return expression_tree_walker(n, outer_var_walker, cx);
+}
+
+static List *
+left_conds_of(const Partials *p)
+{
+	return list_concat(list_copy(p->left_conds), make_ands_implicit((Expr *) p->q->jointree->quals));
+}
+
 /* a list of values that reads nothing else and gives the same rows each time it runs */
 static bool
 values_list(const RangeTblEntry *l)
@@ -398,13 +420,78 @@ values_list(const RangeTblEntry *l)
 		!s->hasSubLinks && s->cteList == NIL && !contain_volatile_functions((Node *) s);
 }
 
-/* r only for the keys of l: one equality of a column of a table or of a list of values */
+/* r only for the keys of l: one equality of a column of a table or of a list of values, with safe ON and outer WHERE conditions */
 static bool
 restrictable(const Partials *p)
 {
-	const RangeTblEntry *l = IsA(p->join->larg, RangeTblRef) ? rt_fetch(((RangeTblRef *) p->join->larg)->rtindex, p->q->rtable) : NULL;
+	const Index lrti = IsA(p->join->larg, RangeTblRef) ? ((RangeTblRef *) p->join->larg)->rtindex : 0;
+	const RangeTblEntry *l = lrti != 0 ? rt_fetch(lrti, p->q->rtable) : NULL;
+	List	   *conds;
 
-	return l != NULL && list_length(p->ties) == 1 && l->securityQuals == NIL && ((l->rtekind == RTE_RELATION && l->tablesample == NULL) || values_list(l));
+	if (l == NULL || list_length(p->ties) != 1 || l->securityQuals != NIL ||
+		!((l->rtekind == RTE_RELATION && l->tablesample == NULL) || values_list(l)))
+		return false;
+	conds = left_conds_of(p);
+	return !outer_var_walker((Node *) conds, NULL) &&
+		bms_is_empty(bms_del_member(pull_varnos(NULL, (Node *) conds), lrti)) &&
+		!agg_node_may_raise((Node *) conds);
+}
+
+static bool
+values_unique(const RangeTblEntry *l, const Var *lv, const OpExpr *tie)
+{
+	const Query *s = l->subquery;
+	const RangeTblEntry *vrte = list_length(s->rtable) == 1 ? linitial_node(RangeTblEntry, s->rtable) : NULL;
+	const TargetEntry *te = get_tle_by_resno(s->targetList, lv->varattno);
+	const Var  *v = te != NULL ? (const Var *) strip_relabel((Node *) te->expr) : NULL;
+	List	   *seen = NIL;
+	Oid			eqfn;
+
+	if (vrte == NULL || vrte->rtekind != RTE_VALUES || v == NULL || !IsA(v, Var) || v->varno != 1 || v->varlevelsup != 0 || v->varattno < 1 ||
+		s->jointree == NULL || s->jointree->quals != NULL || s->hasAggs || s->groupClause != NIL ||
+		s->havingQual != NULL || s->distinctClause != NIL || s->limitCount != NULL || s->limitOffset != NULL ||
+		list_length(vrte->values_lists) > 256)
+		return false;
+	eqfn = get_opcode(tie->opno);
+	foreach_ptr(List, row, vrte->values_lists)
+	{
+		const Node *cell = strip_relabel(list_nth(row, v->varattno - 1));
+		const Const *c;
+
+		if (!IsA(cell, Const))
+			return false;
+		c = (const Const *) cell;
+		if (c->constisnull)
+			continue;
+		if (c->consttype != lv->vartype && !(IsA(te->expr, RelabelType) && c->consttype == v->vartype))
+			return false;
+		foreach_ptr(Const, prev, seen)
+			if (DatumGetBool(OidFunctionCall2Coll(eqfn, tie->inputcollid, prev->constvalue, c->constvalue)))
+				return false;
+		seen = lappend(seen, (void *) c);
+	}
+	return true;
+}
+
+static bool
+unique_left(const Partials *p)
+{
+	OpExpr	   *tie = linitial_node(OpExpr, p->ties);
+	Var		   *lv = linitial_node(Var, tie->args)->varno == p->rti ? lsecond_node(Var, tie->args) : linitial_node(Var, tie->args);
+	const RangeTblEntry *l = rt_fetch(lv->varno, p->q->rtable);
+
+	if (!op_strict(tie->opno))
+		return false;
+	if (l->rtekind == RTE_SUBQUERY)
+		return values_unique(l, lv, tie);
+	if ((l->relkind != RELKIND_RELATION && l->relkind != RELKIND_PARTITIONED_TABLE) ||
+		(l->relkind == RELKIND_RELATION && l->inh && has_subclass(l->relid)))
+		return false;
+	{
+		SiftAggKey	key = {.expr = (Node *) lv,.opno = tie->opno,.collid = tie->inputcollid};
+
+		return sift_agg_unique_key_under(l->relid, lv->varno, 1, &key, left_conds_of(p));
+	}
 }
 
 static bool
@@ -418,7 +505,7 @@ partials_of(Partials *p)
 	foreach_node(Aggref, a, p->aggs)
 		if (!part_kind(p, a, &kind))
 			return false;
-	return !p->left_only || restrictable(p);
+	return (!p->left_only || restrictable(p)) && (!p->need_unique_left || unique_left(p));
 }
 
 static Aggref *
@@ -609,14 +696,14 @@ groups_mutator(Node *n, Partials *p)
 	return expression_tree_mutator(n, groups_mutator, p);
 }
 
-/* `key IN (SELECT l.key FROM l WHERE <ON conditions of l>)`: r makes no group of a key l lacks */
+/* `key IN (SELECT l.key FROM l WHERE <ON and WHERE conditions of l>)`: r makes no group of a key l lacks */
 static Node *
 left_keys(Partials *p)
 {
 	OpExpr	   *tie = linitial_node(OpExpr, p->ties);
 	Var		   *lv = linitial_node(Var, tie->args)->varno == p->rti ? lsecond_node(Var, tie->args) : linitial_node(Var, tie->args);
 
-	return (Node *) sift_agg_key_sublink(p->q, rt_fetch(lv->varno, p->q->rtable), lv->varno, lv, into_sub(linitial(p->key_vars), p), tie, p->left_conds);
+	return (Node *) sift_agg_key_sublink(p->q, rt_fetch(lv->varno, p->q->rtable), lv->varno, lv, into_sub(linitial(p->key_vars), p), tie, left_conds_of(p));
 }
 
 /* r grouped by its keys and its group keys: the keys, the group keys, then the partials; the join reads them by position */

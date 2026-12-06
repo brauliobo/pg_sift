@@ -601,6 +601,19 @@ cheaper_join(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim
 	return best;
 }
 
+static bool
+unplaced_fact_join(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *e)
+{
+	Relids		base;
+
+	if (e->nkeys > 0 || bms_membership(e->rels) != BMS_SINGLETON)
+		return false;
+	base = bms_make_singleton(sh->fact->relid);
+	if (sh->elem != NULL)
+		base = bms_add_member(base, sh->elem->relid);
+	return joined_to(root, bms_singleton_member(e->rels), base);
+}
+
 /* joins one dimension not yet joined to the one it is chained to; false when none is */
 static bool
 chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows)
@@ -610,7 +623,7 @@ chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows)
 		{
 			Path	   *path;
 
-			if (d == e || joined[d] || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
+			if (d == e || joined[d] || unplaced_fact_join(root, sh, &sh->dim[e]) || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
 				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d], rows)) == NULL)
 				continue;
 			if (!scoping_dim(&sh->dim[e]))

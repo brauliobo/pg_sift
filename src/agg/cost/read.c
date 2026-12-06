@@ -159,12 +159,12 @@ dim_price(const Path *child, bool keyed)
 
 	if (sub != NULL)
 		return dim_price(sub, keyed) + child->total_cost - sub->total_cost;
-	if (IsA(child, NestPath))
+	if (IsA(child, NestPath) || IsA(child, MergePath) || IsA(child, HashPath))
 	{
 		const JoinPath *jp = (const JoinPath *) child;
 		const Path *outer = jp->outerjoinpath,
 				   *inner = jp->innerjoinpath;
-		const Cost	run = sift_agg_probe_run_cost(inner);
+		const Cost	run = IsA(child, NestPath) ? sift_agg_probe_run_cost(inner) : -1;
 
 		if (run >= 0)
 			return dim_price(outer, keyed) + outer->rows * run + child->rows * cpu_tuple_cost;

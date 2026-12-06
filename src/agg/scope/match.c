@@ -31,6 +31,7 @@
 #include "utils/typcache.h"
 
 #include "agg/explain.h"
+#include "agg/plan/int.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "core/compat.h"
@@ -580,9 +581,9 @@ joined_by_member(const ScopePlan *p, AttrNumber fk)
 		{
 			foreach_node(EquivalenceMember, em, members)
 			{
-				const Var  *v = (const Var *) sift_agg_strip_relabel((Node *) em->em_expr);
+				const Var  *v = sift_agg_plain_var((const Node *) em->em_expr);
 
-				if (!IsA(v, Var))
+				if (v == NULL || !bms_is_empty(v->varnullingrels))
 				{
 					is_vars = false;
 					break;

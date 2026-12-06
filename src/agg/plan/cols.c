@@ -672,6 +672,8 @@ join_derive_ok(const AggPlan *p, const Expr *e)
 
 	if (x == NULL)
 		return true;
+	if (sift_agg_ext_piped(x) && agg_node_may_raise((Node *) e))
+		return false;
 	for (int d = 0; d < x->ndims; d++)
 		preserved |= sift_star_preserves_dim(x->dim[d].mode);
 	if (preserved && !p->unmatched_null && agg_node_nonstrict(sift_agg_placeholder_above_join((Node *) e)))
@@ -799,7 +801,7 @@ sift_agg_pg_derived_col(AggPlan *p, Expr *e, bool key, SiftAggCol *col)
 	if (undeclared_doc_walker((Node *) e, p))
 		return false;
 	if (!join_derive_ok(p, e))
-		return !p->unmatched_null && sift_agg_star_joined_col(p, e, key, col);
+		return !p->unmatched_null && !sift_agg_placeholder_below_join((Node *) e) && sift_agg_star_joined_col(p, e, key, col);
 	below = !equal(e, sift_agg_placeholder_above_join((Node *) e));
 	e = (Expr *) sift_agg_placeholder_strip((Node *) e);
 	if (!sift_agg_pgexpr_derive_of(p->root, &rs, p->rel->relid, e, !below && (key || p->xseed != NULL), &d, &restype, &p->spec.pgexpr))

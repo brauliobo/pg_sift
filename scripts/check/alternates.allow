@@ -126,7 +126,6 @@ test/expected/agg/jsonb_map_keyread_1.out	a1d884e7164f7a95109acf72bc8a21bb08d521
 test/expected/agg/jsonb_map_keyread_1.out	dca4d93920e74ec2c453e930608bf5a86a9d5382	17	
 test/expected/agg/jsonb_map_keyread_1.out	f584e0bcf3fdc3c1a992f77226cbdd80a0ba34b0	17	QUERY PLAN
 test/expected/agg/lateral_flatten_f2_1.out	6f540c46750276a381d5c0b16ae5a727f774094b	17	cast of an excluded row | t    | t    | [{"n": 1, "day": "2026-02-01", "total":
-test/expected/agg/lateral_flatten_f2_1.out	7cad05d159a3133c605df37fe73d368993d77923	17	chained | t    | t    | [{"n": 0, "k2": null, "day": "2026-01-04", "category":
 test/expected/agg/lateral_flatten_f2_1.out	c898e7851734dc226ee26ee83ef2e75072874d9d	17	cast out of range | t    | t    | 22003 integer out of range
 test/expected/agg/lateral_table_params_1.out	dca3cde8c6c22a3c3bdec2ec717d22ab8d31e66d	17	5 | f1  | Sift Distinct On  |           4 |       0
 test/expected/agg/left_each_1.out	3390be55689957109a853f0e1bc134c2e93e046b	17	label   | scan | same |          outcome

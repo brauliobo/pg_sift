@@ -726,6 +726,33 @@ pg_derive_cost(PlannerInfo *root, const SiftAggSpec *spec, Bitmapset **cols)
 				if (it.col[k].src == SAGG_SRC_ATTR && it.col[k].attno > 0)
 					*cols = bms_add_member(*cols, it.col[k].attno - FirstLowInvalidHeapAttributeNumber);
 		}
+	if (spec->ext != NULL)
+		foreach_ptr(Expr, je, spec->ext->jexpr)
+		{
+			List	   *vars = pull_var_clause((Node *) je, 0);
+			QualCost	qc;
+			bool		has_dim = false;
+
+			foreach_node(Var, v, vars)
+				if (v->varattno >= 1 && v->varattno <= spec->ext->nrcol && spec->ext->rcol[v->varattno - 1].src == SAGG_SRC_DIM)
+				{
+					has_dim = true;
+					break;
+				}
+			if (has_dim)
+				continue;
+			cost_qual_eval_node(&qc, (Node *) je, root);
+			per_row += qc.per_tuple + list_length(vars) * cpu_operator_cost;
+			pg_exprs++;
+			foreach_node(Var, v, vars)
+				if (v->varattno >= 1 && v->varattno <= spec->ext->nrcol)
+				{
+					const SiftAggCol c = spec->ext->rcol[v->varattno - 1];
+
+					if (c.src == SAGG_SRC_ATTR && c.jleaf == 0 && c.attno > 0)
+						*cols = bms_add_member(*cols, c.attno - FirstLowInvalidHeapAttributeNumber);
+				}
+		}
 	return per_row + 2 * Max(pg_exprs - 1, 0) * cpu_operator_cost;
 }
 
