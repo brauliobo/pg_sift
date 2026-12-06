@@ -57,5 +57,7 @@ extern bool sift_agg_key_equality(Node *c, Var **in, Var **out);
 extern Node *sift_agg_ungroup_expr(Query *q, Node *n);
 /* the expressions of the grouping entry of 18, NULL for none */
 extern List **sift_agg_group_exprs(const Query *q);
+/* add added to varnullingrels of every Var referencing target_rti across q (including JoinExpr->quals, joinaliasvars, SubLinks, and RTE_SUBQUERY) */
+extern void sift_agg_add_nulling_relids(Query *q, Index target_rti, Bitmapset *added);
 
 #endif							/* SIFT_AGG_PLAN_FLAT_REWRITE_H */

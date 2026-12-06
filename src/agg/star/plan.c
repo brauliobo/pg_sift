@@ -537,6 +537,7 @@ sift_agg_compile_snap(const AggPlan *p)
 		.njmembers = list_length(p->spec.jmembers),
 		.jexpr_last_order = p->jexpr_last_order,
 		.jexpr_unordered = p->jexpr_unordered,
+		.heap_rows = p->heap_rows,
 	};
 
 	if (x != NULL)
@@ -566,6 +567,7 @@ sift_agg_compile_restore(AggPlan *p, const SiftAggCompileSnap *s)
 	p->spec.jmembers = list_truncate(p->spec.jmembers, s->njmembers);
 	p->jexpr_last_order = s->jexpr_last_order;
 	p->jexpr_unordered = s->jexpr_unordered;
+	p->heap_rows = s->heap_rows;
 	if (x != NULL)
 	{
 		x->jexpr = list_truncate(x->jexpr, s->njexpr);

@@ -75,6 +75,21 @@ SELECT check_parity($$SELECT count(*) c1, count(k) c2 FROM fact_col WHERE k <> A
        check_parity($$SELECT count(*) c1 FROM fact_st WHERE k <> ALL (SELECT d.k FROM dim_all d WHERE d.id = fact_st.id)$$) AS p1_corr_nullable_3vl,
        check_parity($$SELECT id, (k <> ALL (SELECT k FROM dim_all WHERE k IS NOT NULL)) AS flag FROM fact_col WHERE id <= 30$$) AS p1_select_3vl;
 
+-- 1b. PG18 NOT NULL ... NOT VALID on outer and inner columns containing NULLs
+CREATE TABLE nv_fact (id int PRIMARY KEY, k int) USING sift_table;
+INSERT INTO nv_fact VALUES (1, 10), (2, 20), (3, NULL);
+CREATE TABLE nv_dim (id int PRIMARY KEY, k int);
+INSERT INTO nv_dim VALUES (1, 10), (2, NULL);
+DO $$ BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
+    EXECUTE 'ALTER TABLE nv_fact ADD CONSTRAINT nv_fact_k_nn NOT NULL k NOT VALID';
+    EXECUTE 'ALTER TABLE nv_dim ADD CONSTRAINT nv_dim_k_nn NOT NULL k NOT VALID';
+  END IF;
+END $$;
+VACUUM ANALYZE nv_fact, nv_dim;
+SELECT check_parity($$SELECT count(*) c1 FROM nv_fact f WHERE f.k <> ALL (SELECT d.k FROM nv_dim d WHERE d.id = f.id)$$) AS p1_not_valid_nn,
+       NOT plan_has($$SELECT count(*) FROM nv_fact f WHERE f.k <> ALL (SELECT d.k FROM nv_dim d WHERE d.id = f.id)$$, 'Lookup Joins: d (anti)') AS p1_not_valid_no_anti;
+
 -- 2. Correlated scalar count(*) subqueries (0 on empty, HAVING, WHERE, SELECT)
 SELECT check_parity($$SELECT count(*) c1 FROM fact_col f WHERE (SELECT count(*) FROM dim_all d WHERE d.k = f.k) = 0$$) AS p2_where_count_zero,
        plan_has($$SELECT count(*) FROM fact_col f WHERE (SELECT count(*) FROM dim_all d WHERE d.k = f.k) = 0$$, 'Sift Aggregate') AS plan2_where,
@@ -96,7 +111,8 @@ SELECT check_parity($$SELECT k, grp, GROUPING(k, grp) g, count(*) c1, sum(v) s1,
        plan_has($$SELECT DISTINCT k, grp FROM (SELECT k, grp FROM arm1 UNION ALL SELECT k, grp FROM arm2) u$$, 'Sift Aggregate') AS plan3_distinct,
        check_parity($$SELECT grp, count(DISTINCT k) cd1, sum(DISTINCT k) sd1, count(*) c1, sum(v) s1 FROM (SELECT k, grp, v FROM arm1 UNION ALL SELECT k, grp, v FROM arm2) u GROUP BY grp$$) AS p3_count_dist,
        plan_has($$SELECT grp, count(DISTINCT k), sum(DISTINCT k), count(*), sum(v) FROM (SELECT k, grp, v FROM arm1 UNION ALL SELECT k, grp, v FROM arm2) u GROUP BY grp$$, 'Sift Aggregate') AS plan3_count_dist,
-       check_parity($$SELECT count(DISTINCT k) cd1, sum(DISTINCT k) sd1 FROM (SELECT k FROM arm1 WHERE id < 0 UNION ALL SELECT k FROM arm2 WHERE id < 0) u$$) AS p3_empty_dist;
+       check_parity($$SELECT count(DISTINCT k) cd1, sum(DISTINCT k) sd1 FROM (SELECT k FROM arm1 WHERE id < 0 UNION ALL SELECT k FROM arm2 WHERE id < 0) u$$) AS p3_empty_dist,
+       check_parity($$SELECT count(*) c1, count(k) c2, sum(v) s1 FROM (SELECT k, v FROM arm1 WHERE id < 0 UNION ALL SELECT k, v FROM arm2 WHERE id < 0) u$$) AS p3_empty_count;
 
 -- 4. LEFT JOIN LATERAL (jsonb_each(...) LEFT JOIN map_rules ...)
 CREATE TABLE map_rules (key text, grp text);
@@ -105,7 +121,8 @@ VACUUM ANALYZE map_rules;
 
 SELECT check_parity($$SELECT mr.g, count(*) c1 FROM fact_st f LEFT JOIN LATERAL (SELECT e.key, COALESCE(mr.grp, 'unmapped') AS g FROM jsonb_each_text(f.doc) e LEFT JOIN map_rules mr ON mr.key = e.key) mr ON true GROUP BY 1$$) AS p4_left_lat_coalesce,
        plan_has($$SELECT mr.g, count(*) FROM fact_st f LEFT JOIN LATERAL (SELECT e.key, COALESCE(mr.grp, 'unmapped') AS g FROM jsonb_each_text(f.doc) e LEFT JOIN map_rules mr ON mr.key = e.key) mr ON true GROUP BY 1$$, 'Expansion: Left lateral jsonb_each_text') AS plan4_left_lat,
-       check_parity($$SELECT f.k2, mr.grp, count(*) c1 FROM fact_st f LEFT JOIN LATERAL (SELECT e.key, mr.grp FROM jsonb_each(f.doc) e LEFT JOIN map_rules mr ON mr.key = e.key) mr ON true GROUP BY 1, 2$$) AS p4_left_each;
+       check_parity($$SELECT f.k2, mr.grp, count(*) c1 FROM fact_st f LEFT JOIN LATERAL (SELECT e.key, mr.grp FROM jsonb_each(f.doc) e LEFT JOIN map_rules mr ON mr.key = e.key) mr ON true GROUP BY 1, 2$$) AS p4_left_each,
+       check_parity($$SELECT f.k2, count(*) c1 FROM fact_st f LEFT JOIN LATERAL (SELECT e.key, COALESCE(mr.grp, 'unmapped') AS g FROM jsonb_each_text(f.doc) e LEFT JOIN map_rules mr ON mr.key = e.key) mr ON true WHERE EXISTS (SELECT 1 FROM map_rules mr2 WHERE mr2.grp = mr.g) GROUP BY 1$$) AS p4_left_lat_exists;
 
 -- 5. LEFT JOIN dims ... LEFT JOIN LATERAL unnest(d.categories)
 SELECT check_parity($$SELECT u.cat, count(*) c1, count(d.id) c2 FROM fact_st f LEFT JOIN dim_all d ON d.id = f.did LEFT JOIN LATERAL unnest(d.cats) u(cat) ON true GROUP BY 1$$) AS p5_left_dim_unnest,
@@ -116,7 +133,10 @@ SELECT check_parity($$SELECT u.cat, count(*) c1, count(d.id) c2 FROM fact_st f L
 SELECT check_parity($$SELECT f.k, count(*) c1, sum(lat.cnt) s1, sum(lat.tot) s2, min(lat.mn) m1, max(lat.mx) m2, round(avg(lat.av)::numeric, 6) a1 FROM fact_st f LEFT JOIN LATERAL (SELECT count(*) cnt, sum(id) tot, min(id) mn, max(id) mx, avg(id) av FROM dim_all d WHERE d.id = f.did) lat ON true GROUP BY f.k$$) AS p6_scalar_lat,
        plan_has($$SELECT f.k, count(*), sum(lat.cnt), sum(lat.tot), min(lat.mn), max(lat.mx), round(avg(lat.av)::numeric, 6) FROM fact_st f LEFT JOIN LATERAL (SELECT count(*) cnt, sum(id) tot, min(id) mn, max(id) mx, avg(id) av FROM dim_all d WHERE d.id = f.did) lat ON true GROUP BY f.k$$, 'Sift Aggregate') AS plan6_scalar_lat,
        check_parity($$SELECT f.k, count(*) c1, sum(lat.cnt) s1 FROM fact_st f LEFT JOIN LATERAL (SELECT count(*) cnt FROM dim_all d WHERE d.k = f.k HAVING count(*) > 1) lat ON true GROUP BY f.k$$) AS p6_left_having,
-       check_parity($$SELECT f.k, count(*) c1, sum(lat.cnt) s1 FROM fact_st f INNER JOIN LATERAL (SELECT count(*) cnt FROM dim_all d WHERE d.k = f.k HAVING count(*) > 1) lat ON true GROUP BY f.k$$) AS p6_inner_having;
+       check_parity($$SELECT f.k, count(*) c1, sum(lat.cnt) s1 FROM fact_st f INNER JOIN LATERAL (SELECT count(*) cnt FROM dim_all d WHERE d.k = f.k HAVING count(*) > 1) lat ON true GROUP BY f.k$$) AS p6_inner_having,
+       check_parity($$SELECT f.k, count(*) c1, sum(lat.c_null) sn1, sum(lat.n_null) sn2, count(lat.c_null) cn1, count(lat.n_null) cn2 FROM fact_st f LEFT JOIN LATERAL (SELECT CASE WHEN count(*) = 1 THEN NULL ELSE 42 END AS c_null, NULLIF(count(*), 1) AS n_null FROM dim_all d WHERE d.id = f.did) lat ON true GROUP BY f.k$$) AS p6_null_preserved,
+       check_parity($$SELECT f.k, count(*) c1, count(o.id) co1 FROM fact_st f LEFT JOIN LATERAL (SELECT count(*) cnt FROM dim_all d WHERE d.id = f.did) lat ON true JOIN dim_all o ON o.id = lat.cnt GROUP BY f.k$$) AS p6_enclosing_join,
+       check_parity($$SELECT f.k, count(*) c1 FROM fact_st f LEFT JOIN LATERAL (SELECT count(*) cnt FROM dim_all d WHERE d.id = f.did) lat ON true WHERE EXISTS (SELECT 1 FROM dim_all o WHERE o.id = lat.cnt) GROUP BY f.k$$) AS p6_enclosing_exists;
 RESET sift.agg_force;
 
 -- 7. Prefix-index unordered LIMIT 1 (key_order pruned Seq Scan & Sort Projection Scan + MVCC)
@@ -167,7 +187,8 @@ SET sift.agg_force = on;
 SELECT check_parity($$WITH arms AS (SELECT e.id, e.k1, e.k2, o.cat, avg(o.score) sc, count(*) n FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2, o.cat UNION ALL SELECT e.id, e.k1, e.k2, NULL::text, avg(o.score), count(*) FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2) SELECT td1.label1, td2.label2, m.cat, count(*) c1, count(DISTINCT m.id) cd1, sum(m.n) sn1 FROM arms m JOIN td1 ON td1.id = m.k1 JOIN td2 ON td2.id = m.k2 GROUP BY td1.label1, td2.label2, m.cat$$) AS p8_star2,
        plan_has($$WITH arms AS (SELECT e.id, e.k1, e.k2, o.cat, avg(o.score) sc, count(*) n FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2, o.cat UNION ALL SELECT e.id, e.k1, e.k2, NULL::text, avg(o.score), count(*) FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2) SELECT td1.label1, td2.label2, m.cat, count(*), count(DISTINCT m.id), sum(m.n) FROM arms m JOIN td1 ON td1.id = m.k1 JOIN td2 ON td2.id = m.k2 GROUP BY td1.label1, td2.label2, m.cat$$, 'Custom Scan (Sift Two-Level Aggregate)') AS plan8_star2,
        check_parity($$WITH arms AS (SELECT e.id, e.k1, e.k2, o.cat, avg(o.score) sc, count(*) n FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2, o.cat UNION ALL SELECT e.id, e.k1, e.k2, NULL::text, avg(o.score), count(*) FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2) SELECT td1.label1, COALESCE(td2.label2, 'none') l2, td3.tag, GROUPING(td1.label1, td3.tag) g, count(*) c1, sum(m.n) sn1 FROM arms m LEFT JOIN td1 ON td1.id = m.k1 LEFT JOIN td2 ON td2.id = td1.d2_id AND td2.weight > 15 LEFT JOIN td3 ON td3.id = m.k2 GROUP BY ROLLUP(td1.label1, COALESCE(td2.label2, 'none'), td3.tag)$$) AS p8_3dim_left,
-       check_parity($$WITH arms AS (SELECT e.id, e.k1, e.k2, o.cat, avg(o.score) sc, count(*) n FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2, o.cat UNION ALL SELECT e.id, e.k1, e.k2, NULL::text, avg(o.score), count(*) FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2) SELECT td1.label1, td2.label2, m.cat, count(*) c1, sum(m.n) sn1 FROM (td1 LEFT JOIN td2 ON td2.id = td1.d2_id) LEFT JOIN arms m ON m.k1 = td1.id AND m.k2 = td2.id GROUP BY td1.label1, td2.label2, m.cat$$) AS p8_spine_left2;
+       check_parity($$WITH arms AS (SELECT e.id, e.k1, e.k2, o.cat, avg(o.score) sc, count(*) n FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2, o.cat UNION ALL SELECT e.id, e.k1, e.k2, NULL::text, avg(o.score), count(*) FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2) SELECT td1.label1, td2.label2, m.cat, count(*) c1, sum(m.n) sn1 FROM (td1 LEFT JOIN td2 ON td2.id = td1.d2_id) LEFT JOIN arms m ON m.k1 = td1.id AND m.k2 = td2.id GROUP BY td1.label1, td2.label2, m.cat$$) AS p8_spine_left2,
+       check_parity($$WITH arms AS (SELECT e.id, e.k1, e.k2, o.cat, avg(o.score) sc, count(*) n FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2, o.cat UNION ALL SELECT e.id, e.k1, e.k2, NULL::text, avg(o.score), count(*) FROM ev2 e CROSS JOIN LATERAL jsonb_to_recordset(e.doc['parts']) o(cat text, score float8) GROUP BY e.id, e.k1, e.k2) SELECT td1.label1, COALESCE(td2.label2, 'none') l2, td3.tag, count(*) c1, sum(m.n) sn1 FROM arms m LEFT JOIN td1 ON td1.id = m.k1 LEFT JOIN td2 ON td2.id = td1.d2_id LEFT JOIN td3 ON td3.tag = ('T' || m.k2) GROUP BY 1, 2, 3$$) AS p8_text_key_left;
 
 SET max_parallel_workers_per_gather = 2;
 SET debug_parallel_query = on;
@@ -177,5 +198,5 @@ RESET max_parallel_workers_per_gather;
 RESET sift.agg_force;
 
 DROP FUNCTION check_parity(text), plan_has(text, text);
-DROP TABLE fact_st, fact_col, dim_all, empty_dim, arm1, arm2, map_rules, tbl_ko, tbl_proj, ev2, td1, td2, td3 CASCADE;
+DROP TABLE fact_st, fact_col, dim_all, empty_dim, nv_fact, nv_dim, arm1, arm2, map_rules, tbl_ko, tbl_proj, ev2, td1, td2, td3 CASCADE;
 DROP EXTENSION pg_sift_helpers;

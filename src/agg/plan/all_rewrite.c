@@ -9,6 +9,8 @@
 
 #include "access/transam.h"
 #include "catalog/pg_attribute.h"
+#include "catalog/pg_class_d.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -23,6 +25,7 @@
 #include "agg/agg.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/safety.h"
+#include "core/compat.h"
 
 /* Does outer join structure under jt potentially NULL relation rti? */
 static bool
@@ -54,20 +57,41 @@ may_be_nulled_in_tree(const Node *jt, Index rti, bool under_nulling)
 }
 
 static bool
-att_notnull(Oid relid, AttrNumber att)
+single_att_notnull(Oid relid, AttrNumber att)
 {
 	HeapTuple	tp;
 	bool		nn;
 
-	if (att < 0)
-		return true;
-	if (att == 0)
-		return false;
 	tp = SearchSysCache2(ATTNUM, ObjectIdGetDatum(relid), Int16GetDatum(att));
-	nn = HeapTupleIsValid(tp) && ((Form_pg_attribute) GETSTRUCT(tp))->attnotnull;
+	nn = HeapTupleIsValid(tp) && !((Form_pg_attribute) GETSTRUCT(tp))->attisdropped &&
+		((Form_pg_attribute) GETSTRUCT(tp))->attnotnull && sift_att_notnull_validated(relid, att);
 	if (HeapTupleIsValid(tp))
 		ReleaseSysCache(tp);
 	return nn;
+}
+
+static bool
+rel_att_notnull(const RangeTblEntry *rte, AttrNumber att)
+{
+	const char *colname;
+	List	   *rels;
+
+	if (att < 0)
+		return true;
+	if (att == 0 || (colname = get_attname(rte->relid, att, true)) == NULL)
+		return false;
+	rels = rte->inh ? find_all_inheritors(rte->relid, AccessShareLock, NULL) : list_make1_oid(rte->relid);
+	foreach_oid(oid, rels)
+	{
+		const char	relkind = get_rel_relkind(oid);
+		const AttrNumber catt = oid == rte->relid ? att : get_attnum(oid, colname);
+
+		if (relkind == RELKIND_FOREIGN_TABLE ||
+			(relkind != RELKIND_RELATION && relkind != RELKIND_PARTITIONED_TABLE && relkind != RELKIND_MATVIEW) ||
+			catt <= 0 || !single_att_notnull(oid, catt))
+			return false;
+	}
+	return true;
 }
 
 static bool
@@ -91,7 +115,7 @@ expr_proven_notnull(const Query *q, const Node *e)
 	if (may_be_nulled_in_tree((const Node *) q->jointree, v->varno, false))
 		return false;
 	rte = rt_fetch(v->varno, q->rtable);
-	if (rte->rtekind == RTE_RELATION && att_notnull(rte->relid, v->varattno))
+	if (rte->rtekind == RTE_RELATION && rel_att_notnull(rte, v->varattno))
 		return true;
 	if (q->jointree == NULL || q->jointree->quals == NULL)
 		return false;

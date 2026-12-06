@@ -151,7 +151,8 @@ sift_agg_key_equality(Node *c, Var **in, Var **out)
 	rv = (Var *) strip_relabel(r);
 	*in = lv->varlevelsup == 0 ? lv : rv;
 	*out = lv->varlevelsup == 0 ? rv : lv;
-	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0 || op->inputcollid != (*in)->varcollid)
+	if ((*in)->varlevelsup != 0 || (*in)->varno != 1 || (*in)->varattno <= 0 || (*out)->varlevelsup != 1 || (*out)->varattno <= 0 ||
+		op->inputcollid != (*in)->varcollid || !op_strict(op->opno))
 		return false;
 	lt = exprType(l);
 	rt = exprType(r);
@@ -356,29 +357,37 @@ decor_subselect(const SubLink *sl, List **eqs, List **rest, bool *lookup, bool *
 typedef struct WholeRowWalk
 {
 	Index		rti;
+	Index		jrti;
+	int			depth;
 	bool		found;
 } WholeRowWalk;
 
 static bool
 whole_row_walker(Node *n, WholeRowWalk *w)
 {
+	bool		r;
+
 	if (n == NULL || w->found)
 		return false;
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
 
-		w->found |= v->varlevelsup == 0 && v->varno == w->rti && v->varattno <= 0;
+		w->found |= v->varlevelsup == w->depth &&
+			(v->varno == w->rti || (w->jrti != 0 && v->varno == w->jrti)) && v->varattno <= 0;
 		return false;
 	}
-	if (IsA(n, Query))
-		return query_tree_walker((Query *) n, whole_row_walker, w, QTW_IGNORE_JOINALIASES);
-	return expression_tree_walker(n, whole_row_walker, w);
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, whole_row_walker, w);
+	w->depth++;
+	r = query_tree_walker((Query *) n, whole_row_walker, w, 0);
+	w->depth--;
+	return r;
 }
 
 /* the sub-select of a LATERAL item of the query that is aggregates of one table tied to it by equalities: its groups, or one row of aggregates (a copy, ungrouped) */
 static Query *
-decor_lateral(const Query *q, Index lrti, const RangeTblEntry *rte, List **eqs, List **rest)
+decor_lateral(const Query *q, Index lrti, Index jrti, const RangeTblEntry *rte, List **eqs, List **rest)
 {
 	Query	   *s;
 	bool		ok,
@@ -399,9 +408,9 @@ decor_lateral(const Query *q, Index lrti, const RangeTblEntry *rte, List **eqs, 
 			return NULL;
 		if (any_nonnull)
 		{
-			WholeRowWalk w = {.rti = lrti};
+			WholeRowWalk w = {.rti = lrti,.jrti = jrti,.depth = 0};
 
-			whole_row_walker((Node *) q, &w);
+			query_tree_walker((Query *) q, whole_row_walker, &w, 0);
 			if (w.found)
 				return NULL;
 		}
@@ -718,31 +727,108 @@ decorrelate_level(Query *q)
 	return d.changed;
 }
 
+typedef struct AddNullCtx
+{
+	Index		rti;
+	Bitmapset  *added;
+	int			depth;
+} AddNullCtx;
+
+static Node *
+add_null_mutator(Node *n, AddNullCtx *c)
+{
+	Node	   *r;
+
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var		   *v = copyObject((Var *) n);
+
+		if (v->varlevelsup == c->depth && v->varno == c->rti)
+			v->varnullingrels = bms_union(v->varnullingrels, c->added);
+		return (Node *) v;
+	}
+	if (!IsA(n, Query))
+		return expression_tree_mutator(n, add_null_mutator, c);
+	c->depth++;
+	r = (Node *) query_tree_mutator((Query *) n, add_null_mutator, c, 0);
+	c->depth--;
+	return r;
+}
+
+void
+sift_agg_add_nulling_relids(Query *q, Index target_rti, Bitmapset *added)
+{
+	AddNullCtx	c = {.rti = target_rti,.added = added,.depth = 0};
+
+	query_tree_mutator(q, add_null_mutator, &c, QTW_DONT_COPY_QUERY | QTW_IGNORE_CTE_SUBQUERIES);
+}
+
 typedef struct WrapCols
 {
 	Index		lrti;
 	List	   *defs;
+	const List *tlist;
+	const Var  *pres_key;
+	int			depth;
 } WrapCols;
+
+static Node *
+null_default_case(const Var *v, const Var *pres_key, const Const *def)
+{
+	NullTest   *nt = makeNode(NullTest);
+	Var		   *kv = copyObject((Var *) pres_key);
+	CaseWhen   *cw = makeNode(CaseWhen);
+	CaseExpr   *ce = makeNode(CaseExpr);
+
+	kv->varlevelsup = v->varlevelsup;
+	kv->varnullingrels = bms_copy(v->varnullingrels);
+	nt->arg = (Expr *) kv;
+	nt->nulltesttype = IS_NULL;
+	nt->location = -1;
+	cw->expr = (Expr *) nt;
+	cw->result = copyObject((Expr *) def);
+	ce->casetype = v->vartype;
+	ce->casecollid = v->varcollid;
+	ce->args = list_make1(cw);
+	ce->defresult = copyObject((Expr *) v);
+	ce->location = -1;
+	return (Node *) ce;
+}
 
 static Node *
 wrap_lateral_mutator(Node *n, WrapCols *wc)
 {
+	Node	   *r;
+
 	if (n == NULL)
 		return NULL;
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
 
-		if (v->varlevelsup == 0 && v->varno == wc->lrti && v->varattno >= 1 && v->varattno <= (AttrNumber) list_length(wc->defs))
+		if (v->varlevelsup == wc->depth && v->varno == wc->lrti && v->varattno >= 1 && v->varattno <= (AttrNumber) list_length(wc->defs))
 		{
 			const Const *def = (const Const *) list_nth(wc->defs, v->varattno - 1);
 
 			if (def != NULL)
-				return coalesce_const(copyObject(n), def);
+			{
+				const TargetEntry *te = list_nth_node(TargetEntry, wc->tlist, v->varattno - 1);
+
+				if (IsA(te->expr, Aggref) && count_agg((const Aggref *) te->expr))
+					return coalesce_const(copyObject(n), def);
+				return null_default_case(v, wc->pres_key, def);
+			}
 		}
 		return n;
 	}
-	return expression_tree_mutator(n, wrap_lateral_mutator, wc);
+	if (!IsA(n, Query))
+		return expression_tree_mutator(n, wrap_lateral_mutator, wc);
+	wc->depth++;
+	r = (Node *) query_tree_mutator((Query *) n, wrap_lateral_mutator, wc, 0);
+	wc->depth--;
+	return r;
 }
 
 static bool
@@ -772,7 +858,7 @@ lateral_in_tree(const Query *q, Node *jt, JoinExpr **j, List **eqs, List **rest,
 		if (list_length(q->jointree->fromlist) <= 1)
 			return 0;
 		lrti = ((const RangeTblRef *) jt)->rtindex;
-		if ((*g = decor_lateral(q, lrti, rt_fetch(lrti, q->rtable), eqs, rest)) == NULL)
+		if ((*g = decor_lateral(q, lrti, 0, rt_fetch(lrti, q->rtable), eqs, rest)) == NULL)
 			return 0;
 		*j = NULL;
 		return lrti;
@@ -783,7 +869,7 @@ lateral_in_tree(const Query *q, Node *jt, JoinExpr **j, List **eqs, List **rest,
 	if ((cur->jointype == JOIN_INNER || cur->jointype == JOIN_LEFT) && IsA(cur->rarg, RangeTblRef) && on_true_const(cur->quals))
 	{
 		lrti = ((const RangeTblRef *) cur->rarg)->rtindex;
-		if ((*g = decor_lateral(q, lrti, rt_fetch(lrti, q->rtable), eqs, rest)) != NULL)
+		if ((*g = decor_lateral(q, lrti, cur->rtindex, rt_fetch(lrti, q->rtable), eqs, rest)) != NULL)
 		{
 			*j = cur;
 			return lrti;
@@ -794,14 +880,42 @@ lateral_in_tree(const Query *q, Node *jt, JoinExpr **j, List **eqs, List **rest,
 	return 0;
 }
 
+static JoinExpr *
+find_join_for_rti(Node *jt, Index rti)
+{
+	JoinExpr   *j;
+	JoinExpr   *found;
+
+	if (jt == NULL)
+		return NULL;
+	if (IsA(jt, FromExpr))
+	{
+		foreach_ptr(Node, item, ((const FromExpr *) jt)->fromlist)
+			if ((found = find_join_for_rti(item, rti)) != NULL)
+				return found;
+		return NULL;
+	}
+	if (!IsA(jt, JoinExpr))
+		return NULL;
+	j = (JoinExpr *) jt;
+	if (IsA(j->rarg, RangeTblRef) && ((const RangeTblRef *) j->rarg)->rtindex == rti)
+		return j;
+	if ((found = find_join_for_rti(j->larg, rti)) != NULL)
+		return found;
+	return find_join_for_rti(j->rarg, rti);
+}
+
 /*
  * The lateral sub-select g tied to the query by eqs becomes g grouped by the tied columns as well, joined to the rest of the FROM list on the ties: an inner join keeps it for its groups; one row
- * of aggregates of every outer row is a left join, whose columns the conditions and the select list above it read as nulled by it (and count/non-null-on-empty columns wrapped with COALESCE)
+ * of aggregates of every outer row is a left join, whose columns the conditions and the select list above it read as nulled by it (and count/non-null-on-empty columns wrapped with defaults)
  */
 static void
 decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List *rest)
 {
-	List	   *defs = NIL;
+	List	   *defs = NIL,
+			   *orig_tlist = NIL,
+			   *on;
+	int			orig_len;
 	bool		ok = false,
 				any_nonnull = false;
 
@@ -815,40 +929,25 @@ decorrelate_lateral(Query *q, Index lrti, JoinExpr *j, Query *g, List *eqs, List
 	}
 	if (g->groupClause == NIL && g->limitCount == NULL && j->jointype != JOIN_LEFT)
 	{
-		const Bitmapset *l = bms_make_singleton(lrti),
-				   *nulled = bms_make_singleton(j->rtindex);
+		Relids		nulled = bms_make_singleton(j->rtindex);
 		RangeTblEntry *jrte = rt_fetch(j->rtindex, q->rtable);
 
-		q->targetList = (List *) add_nulling_relids((Node *) q->targetList, l, nulled);
-		q->jointree->quals = add_nulling_relids(q->jointree->quals, l, nulled);
-		q->havingQual = add_nulling_relids(q->havingQual, l, nulled);
-		jrte->joinaliasvars = (List *) add_nulling_relids((Node *) jrte->joinaliasvars, l, nulled);
-		{
-			List	  **ge = sift_agg_group_exprs(q);
-
-			if (ge != NULL)
-				*ge = (List *) add_nulling_relids((Node *) *ge, l, nulled);
-		}
 		j->jointype = jrte->jointype = JOIN_LEFT;
+		sift_agg_add_nulling_relids(q, lrti, nulled);
+		j = find_join_for_rti((Node *) q->jointree, lrti);
 	}
+	orig_len = list_length(g->targetList);
+	if (ok && any_nonnull)
+		orig_tlist = list_copy(g->targetList);
+	on = group_by_ties(g, rt_fetch(lrti, q->rtable), lrti, eqs, rest, true);
+	j->quals = (Node *) make_ands_explicit(on);
 	if (ok && any_nonnull)
 	{
-		WrapCols	wc = {.lrti = lrti,.defs = defs};
-		RangeTblEntry *jrte = j->rtindex != 0 ? rt_fetch(j->rtindex, q->rtable) : NULL;
+		Var		   *pres_key = makeVarFromTargetEntry(lrti, list_nth_node(TargetEntry, g->targetList, orig_len));
+		WrapCols	wc = {.lrti = lrti,.defs = defs,.tlist = orig_tlist,.pres_key = pres_key,.depth = 0};
 
-		q->targetList = (List *) wrap_lateral_mutator((Node *) q->targetList, &wc);
-		q->jointree->quals = wrap_lateral_mutator(q->jointree->quals, &wc);
-		q->havingQual = wrap_lateral_mutator(q->havingQual, &wc);
-		if (jrte != NULL)
-			jrte->joinaliasvars = (List *) wrap_lateral_mutator((Node *) jrte->joinaliasvars, &wc);
-		{
-			List	  **ge = sift_agg_group_exprs(q);
-
-			if (ge != NULL)
-				*ge = (List *) wrap_lateral_mutator((Node *) *ge, &wc);
-		}
+		query_tree_mutator(q, wrap_lateral_mutator, &wc, QTW_DONT_COPY_QUERY | QTW_IGNORE_CTE_SUBQUERIES);
 	}
-	j->quals = (Node *) make_ands_explicit(group_by_ties(g, rt_fetch(lrti, q->rtable), lrti, eqs, rest, true));
 }
 
 static bool

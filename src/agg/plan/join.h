@@ -39,6 +39,7 @@ typedef struct SiftAggCompileSnap
 	int			npay[SIFT_STAR_MAX_DIMS];
 	int			jexpr_last_order;
 	bool		jexpr_unordered;
+	bool		heap_rows;
 } SiftAggCompileSnap;
 
 extern SiftAggCompileSnap sift_agg_compile_snap(const struct AggPlan *p);

@@ -389,7 +389,7 @@ SELECT 'LEFT @> + equi' AS q, * FROM ta_check($$SELECT p.label, count(*), sum(f.
 SELECT 'NOT EXISTS @> + equi' AS q, * FROM ta_check($$SELECT f.k, count(*) FROM ta_f f WHERE NOT EXISTS (SELECT FROM ta_p p WHERE p.r @> f.d AND p.k = f.k) GROUP BY 1$$);
           q           | n | diff | sift 
 ----------------------+---+------+------
- NOT EXISTS @> + equi | 3 |    0 | f
+ NOT EXISTS @> + equi | 3 |    0 | t
 (1 row)
 
 SELECT 'RIGHT @> + equi' AS q, * FROM ta_check($$SELECT p.label, count(f.id) FROM ta_f f RIGHT JOIN ta_p p ON p.r @> f.d AND f.k = p.k GROUP BY 1$$);

@@ -146,7 +146,7 @@ extern bool sift_agg_float_factor_sum(const Aggref *a);
 extern bool sift_agg_agg_kind_with_constant(const Aggref *a, SiftAggCall *g);
 extern bool sift_agg_compile_agg_native(AggPlan *p, Aggref *a);
 
-/* plan_cols.c */
+/* plan/cols.c */
 extern bool sift_agg_plan_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol *out);
 extern bool sift_agg_plan_expr_column(AggPlan *p, const Expr *e, SiftAggCol *out);
 extern bool sift_agg_kind_takes_col(const SiftAggCall *a, bool check_path_avg);

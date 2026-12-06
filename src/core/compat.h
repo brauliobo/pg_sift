@@ -31,6 +31,7 @@
 #include "utils/tuplestore.h"
 
 #if PG_VERSION_NUM >= 180000
+#include "catalog/pg_constraint.h"
 #include "commands/explain_format.h"
 #include "commands/explain_state.h"
 #endif
@@ -63,8 +64,22 @@ sift_index_ready(Relation index)
 /* Does the CHECK constraint hold for the rows? 18 adds NOT ENFORCED constraints; 17 enforces every one it has */
 #if PG_VERSION_NUM >= 180000
 #define sift_check_enforced(c)	((c)->ccenforced)
+
+static inline bool
+sift_att_notnull_validated(Oid relid, AttrNumber att)
+{
+	HeapTuple	tup = findNotNullConstraintAttnum(relid, att);
+	bool		valid;
+
+	if (!HeapTupleIsValid(tup))
+		return false;
+	valid = ((Form_pg_constraint) GETSTRUCT(tup))->convalidated;
+	heap_freetuple(tup);
+	return valid;
+}
 #else
 #define sift_check_enforced(c)	true
+#define sift_att_notnull_validated(relid, att)	true
 #endif
 
 /*

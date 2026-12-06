@@ -68,7 +68,7 @@ SELECT n, scan = normal AS same_rows, plan ~ '[1-9]\d* answered from stored aggr
 FROM q1_cases, LATERAL (SELECT q1_rows(q, true) AS scan, q1_rows(q, false) AS normal, q1_plan(q) AS plan) r WHERE n IN (3, 4, 6, 7, 8, 10) ORDER BY n;
 
 -- 11-20 the arms of a UNION ALL: the average of integers and numerics as the sums of their sums and counts (the scale of the numeric quotient included), FILTER, HAVING, NULLs and an empty arm;
--- count(DISTINCT) summed when a key is a different constant in each arm, and not when two arms share the constant or no key tells them apart
+-- count(DISTINCT) summed when a key is a different constant in each arm, and pushed by adding the single distinct column to each arm's GROUP BY when arms share or lack a constant key
 CREATE TABLE q1_union (n int, q text);
 INSERT INTO q1_union VALUES
  (11, $q$SELECT region, avg(qty) AS a, count(*) AS c FROM (SELECT region, qty FROM q1 WHERE tier = 0 UNION ALL SELECT region, qty FROM q1 WHERE tier = 2) u GROUP BY 1$q$),

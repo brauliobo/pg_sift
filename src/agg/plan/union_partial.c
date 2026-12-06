@@ -501,6 +501,14 @@ over_arms(const Partial *p, const Aggref *part, AttrNumber attno, bool sum)
 	return c;
 }
 
+static bool
+is_count_agg(const Aggref *a)
+{
+	const char *name = get_func_name(a->aggfnoid);
+
+	return name != NULL && get_func_namespace(a->aggfnoid) == PG_CATALOG_NAMESPACE && strcmp(name, "count") == 0;
+}
+
 /* a over the values of its parts at attno: a sum in the type of a, an average the numeric quotient of the sums of the sums and the counts, a min or a max as it is, or DISTINCT over pushed arm key */
 static Node *
 combined(const Partial *p, Aggref *a, AttrNumber attno)
@@ -508,6 +516,7 @@ combined(const Partial *p, Aggref *a, AttrNumber attno)
 	const PartialKind kind = partial_kind(p, a);
 	const int	nkeycols = list_length(p->keys) + (p->dist_expr != NULL ? 1 : 0);
 	Aggref	   *c;
+	Node	   *res;
 
 	if (kind == PARTIAL_DISTINCT)
 	{
@@ -524,7 +533,20 @@ combined(const Partial *p, Aggref *a, AttrNumber attno)
 												over_arms(p, list_nth(p->parts, attno - nkeycols), attno + 1, true)),
 									 InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
 	c = over_arms(p, a, attno, kind == PARTIAL_SUM);
-	return kind == PARTIAL_SAME ? (Node *) c : coerce_to_target_type(NULL, (Node *) c, c->aggtype, a->aggtype, -1, COERCION_EXPLICIT, COERCE_IMPLICIT_CAST, -1);
+	if (kind == PARTIAL_SAME)
+		return (Node *) c;
+	res = coerce_to_target_type(NULL, (Node *) c, c->aggtype, a->aggtype, -1, COERCION_EXPLICIT, COERCE_IMPLICIT_CAST, -1);
+	if (is_count_agg(a))
+	{
+		CoalesceExpr *co = makeNode(CoalesceExpr);
+
+		co->coalescetype = INT8OID;
+		co->coalescecollid = InvalidOid;
+		co->args = list_make2(res, makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true));
+		co->location = -1;
+		return (Node *) co;
+	}
+	return res;
 }
 
 /* the position of the first element of l equal to n, -1 for none */

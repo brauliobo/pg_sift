@@ -44,6 +44,8 @@ struct TwoHash
 	bool	   *null_safe;
 	int16	   *key_len;		/* of the spine's side of each key */
 	bool	   *key_byval;
+	int16	   *cell_len;		/* of the cell's side of each key */
+	bool	   *cell_byval;
 	bool		left;
 	bool		allow_spill;
 	ExprState  *match;			/* the other conditions of the join (NULL: none) */
@@ -117,6 +119,8 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 	h->null_safe = palloc(h->nkeys * sizeof(bool));
 	h->key_len = palloc(h->nkeys * sizeof(int16));
 	h->key_byval = palloc(h->nkeys * sizeof(bool));
+	h->cell_len = palloc(h->nkeys * sizeof(int16));
+	h->cell_byval = palloc(h->nkeys * sizeof(bool));
 	h->probe = palloc(h->nkeys * sizeof(Datum));
 	h->probe_null = palloc(h->nkeys * sizeof(bool));
 	for (int k = 0; k < h->nkeys; k++)
@@ -128,6 +132,7 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 		h->cell_key[k] = ExecInitExpr(list_nth(cell_keys, k), NULL);
 		h->spine_key[k] = ExecInitExpr(list_nth(spine_keys, k), NULL);
 		get_typlenbyval(exprType(list_nth(spine_keys, k)), &h->key_len[k], &h->key_byval[k]);
+		get_typlenbyval(exprType(list_nth(cell_keys, k)), &h->cell_len[k], &h->cell_byval[k]);
 		fmgr_info(get_opcode(op), &h->eq[k]);
 		SIFT_INVARIANT(get_op_hash_functions(op, &lhs, &rhs), "an equality of the spine of a two-level aggregate has no hash function");
 		fmgr_info(lhs, &h->cell_hash[k]);
@@ -189,6 +194,7 @@ add_row(TwoHash *h, TupleTableSlot *s, int64 *cap, uint64 budget, const PlanStat
 	{
 		MemoryContextSwitchTo(old);
 		MemoryContextReset(h->eval_cx);
+		ResetExprContext(h->econtext);
 		return;
 	}
 	row.tuple = ExecCopySlotMinimalTuple(s);
@@ -222,6 +228,7 @@ add_row(TwoHash *h, TupleTableSlot *s, int64 *cap, uint64 budget, const PlanStat
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(h->eval_cx);
+	ResetExprContext(h->econtext);
 }
 
 static void
@@ -305,6 +312,7 @@ sift_two_hash_put_cell(TwoHash *h, TupleTableSlot *cell)
 	if (!keys_can_match(h, h->probe_null))
 	{
 		MemoryContextSwitchTo(old);
+		ResetExprContext(h->econtext);
 		return;
 	}
 	mtup = ExecFetchSlotMinimalTuple(cell, &should_free);
@@ -313,6 +321,7 @@ sift_two_hash_put_cell(TwoHash *h, TupleTableSlot *cell)
 		h->cell_spill = sift_spill_create(h->cx, h->nparts);
 	sift_spill_put(h->cell_spill, sift_spill_level_part(h->probe_hash, 0, h->nparts), h->probe_hash, mtup, mtup->t_len);
 	MemoryContextSwitchTo(old);
+	ResetExprContext(h->econtext);
 	if (should_free)
 		pfree(mtup);
 }
@@ -323,10 +332,14 @@ sift_two_hash_probe(TwoHash *h, TupleTableSlot *cell)
 	MemoryContext old;
 
 	MemoryContextReset(h->probe_cx);
-	old = MemoryContextSwitchTo(h->probe_cx);
 	h->econtext->ecxt_scantuple = cell;
 	h->probe_hash = keys_hash(h, h->cell_key, h->cell_hash, h->probe, h->probe_null);
+	old = MemoryContextSwitchTo(h->probe_cx);
+	for (int k = 0; k < h->nkeys; k++)
+		if (!h->probe_null[k] && !h->cell_byval[k])
+			h->probe[k] = datumCopy(h->probe[k], false, h->cell_len[k]);
 	MemoryContextSwitchTo(old);
+	ResetExprContext(h->econtext);
 	h->at = h->nrows == 0 ? -1 : h->bucket[h->probe_hash & h->mask];
 }
 

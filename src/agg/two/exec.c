@@ -228,6 +228,7 @@ probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, 
 			st->dim_slot->tts_values[off + c] = sp->tts_values[c];
 			st->dim_slot->tts_isnull[off + c] = sp->tts_isnull[c];
 		}
+		ExecStoreVirtualTuple(st->dim_slot);
 		probe_dims(st, fold, hashes, cell, d + 1);
 	}
 	if (!matched && st->dim_kind[d] == 2)
@@ -237,6 +238,7 @@ probe_dims(TwoState *st, TwoFold *fold, TwoHash **hashes, TupleTableSlot *cell, 
 			st->dim_slot->tts_values[off + c] = (Datum) 0;
 			st->dim_slot->tts_isnull[off + c] = true;
 		}
+		ExecStoreVirtualTuple(st->dim_slot);
 		probe_dims(st, fold, hashes, cell, d + 1);
 	}
 }

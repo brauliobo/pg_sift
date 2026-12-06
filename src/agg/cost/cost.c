@@ -105,7 +105,16 @@ sift_agg_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec)
 		{
 			List	   *vars = pull_var_clause((Node *) je, 0);
 			QualCost	qc;
+			bool		has_dim = false;
 
+			foreach_node(Var, v, vars)
+				if (v->varattno >= 1 && v->varattno <= spec->ext->nrcol && spec->ext->rcol[v->varattno - 1].src == SAGG_SRC_DIM)
+				{
+					has_dim = true;
+					break;
+				}
+			if (has_dim)
+				continue;
 			cost_qual_eval_node(&qc, (Node *) je, root);
 			trans.per_tuple += qc.per_tuple + list_length(vars) * cpu_operator_cost;
 		}
