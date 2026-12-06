@@ -138,6 +138,25 @@ grep -q '1 of [0-9]* batches failed' "$tmp/out" || { echo "FAIL: the parallel li
 [[ -z $(find "$SIFT_TMP/par" -name postmaster.pid) ]] || { echo "FAIL: the parallel list left a cluster running"; fail=1; }
 nested_fixture p33 tbl_p33
 
+# a block of ports that holds 2 batch clusters (SIFT_PORT_MAX, the block of a lane of scripts/ci.sh) runs 2 at a time, and one that holds none runs serially on the cluster
+SIFT_PORT_MAX=$(( SIFT_PORT + 2 )) SIFT_REGRESS_JOBS=3 "$pg" regress "${par[@]}" >"$tmp/out" 2>&1 || { echo "FAIL: a parallel list in a block of 2 ports failed"; tail -n 20 "$tmp/out"; fail=1; }
+grep -q ' 2 at a time' "$tmp/out" || { echo "FAIL: a parallel list in a block of 2 ports did not run 2 batches at a time"; tail -n 5 "$tmp/out"; fail=1; }
+SIFT_PORT_MAX=$SIFT_PORT SIFT_REGRESS_JOBS=3 "$pg" regress "${par[@]}" >"$tmp/out" 2>&1 || { echo "FAIL: a parallel list in a block of one port failed"; tail -n 20 "$tmp/out"; fail=1; }
+! grep -q 'at a time' "$tmp/out" || { echo "FAIL: a parallel list in a block of one port ran batches past it"; tail -n 5 "$tmp/out"; fail=1; }
+
+# par_abort (the EXIT trap of regress_par) under set -e stops the batch clusters under its directory when no batch was started yet and when the batches already ended
+abort_case() { # LABEL PID...: par_abort with slot_of holding PID... while a batch cluster runs under $tmp/abort
+	SIFT_TMP=$tmp/abort/1 SIFT_PORT=$(( SIFT_PORT + 1 )) "$pg" start >/dev/null 2>&1 || { echo "FAIL: $1: the batch cluster does not start"; fail=1; return; }
+	bash -c 'set -euo pipefail; . "$1/scripts/ci/procs.sh"; eval "$(sed -n "/^par_abort() {/,/^}/p" "$1/scripts/pgtest.sh")"
+		dir=$2; shift 2; slot_of=(); for p; do slot_of[$p]=1; done; par_abort' _ "$REPO" "$tmp/abort" "${@:2}" ||
+		{ echo "FAIL: $1: par_abort failed under set -e"; fail=1; }
+	[[ -z $(find "$tmp/abort" -name postmaster.pid) ]] || { echo "FAIL: $1: par_abort left the batch cluster running"; fail=1; SIFT_TMP=$tmp/abort/1 SIFT_PORT=$(( SIFT_PORT + 1 )) "$pg" stop >/dev/null 2>&1; }
+}
+abort_case 'no batch started'
+true & dead=$!; wait "$dead"
+abort_case 'the batches ended' "$dead"
+rm -rf "$tmp/abort"
+
 # the server is gone (the watchdog of the run stopped it at its cap): the cut says so once and stops, it does not run every half into a refused connection
 "$pg" stop >/dev/null 2>&1
 SIFT_READY_SECS=2 "$pg" regress "${names[@]:0:8}" >"$tmp/out" 2>&1 && { echo "FAIL: a batch on a stopped server passed"; fail=1; }

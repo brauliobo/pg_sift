@@ -37,7 +37,8 @@
 #
 # SIFT_FORMAT=2|1 (default 2): the format the clusters create (1 sets sift.test_create_format1 = on; testing library only).
 # SIFT_TMP (default /tmp/sift-arch) and SIFT_PORT (56100-56999, default
-# 56100) let several jobs run clusters side by side; SIFT_ROOT (default
+# 56100) let several jobs run clusters side by side, SIFT_PORT_MAX (default 56999) the last port of the block of the job: the batches of regress and tap run fewer at
+# once when their ports do not fit (port_slots); SIFT_ROOT (default
 # $SIFT_TMP/root) lets clusters in other SIFT_TMP directories share one install; TAP clusters use
 # SIFT_PORT + 1 and up. SIFT_TESTING=1 (default) builds the sift._test_*
 # functions; SIFT_TESTING= builds the release library.
@@ -64,6 +65,7 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 [[ $(uname) != Darwin ]] || export LC_ALL=en_US.UTF-8
 TMP=${SIFT_TMP:-/tmp/sift-arch}
 PORT=${SIFT_PORT:-56100}
+PORT_MAX=${SIFT_PORT_MAX:-56999}
 DB=${SIFT_DB:-sift}
 ROOT=${SIFT_PREBUILT_ROOT:-${SIFT_ROOT:-$TMP/root}}
 export SIFT_ROOT=$ROOT
@@ -82,7 +84,7 @@ export PGHOST=$SOCK PGPORT=$PORT
 export SIFT_TESTING=${SIFT_TESTING-1}
 FLAVOR="${SANITIZE:+asan }${SIFT_TESTING:+testing }${SIFT_HARDEN:+harden$SIFT_HARDEN${SIFT_UBSAN_SET:+(${SIFT_UBSAN_SET// /,})}${SIFT_POINTER_OVERFLOW:++ptr} }$([[ -n ${SIFT_LTO:-} ]] && echo lto || echo nolto)${VULKAN:+ vulkan} pg$PG_MAJOR"
 
-(( PORT >= 56100 && PORT <= 56999 )) || { echo "SIFT_PORT must be in 56100-56999" >&2; exit 1; }
+(( PORT >= 56100 && PORT <= PORT_MAX && PORT_MAX <= 56999 )) || { echo "SIFT_PORT must be in 56100-56999, at most SIFT_PORT_MAX ($PORT_MAX, at most 56999)" >&2; exit 1; }
 
 DLSUFFIX=.so; [[ $(uname) != Darwin ]] || DLSUFFIX=.dylib   # the suffix of a PostgreSQL module
 
@@ -342,7 +344,7 @@ all_regress_tests() {
 regress() {
 	if (( ! $# )); then set -- $(all_regress_tests); fi
 	local t pre=() clean=() rc=0 jobs
-	jobs=$(par_jobs "${SIFT_REGRESS_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")
+	jobs=$(port_slots "$(par_jobs "${SIFT_REGRESS_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")" 1)
 	if (( jobs > 1 )) && (( $(regress_part_secs 1 "$@") > REGRESS_BATCH_SECS )); then regress_par "$jobs" "$@"; return; fi
 	for t in "$@"; do
 		if test_needs_preinstall "$t"; then pre+=("$t"); else clean+=("$t"); fi
@@ -548,6 +550,13 @@ par_jobs() {
 		'BEGIN { n = c; if (m / mb < n) n = int(m / mb); if (d / mb < n) n = int(d / mb); print n < 1 ? 1 : n }'
 }
 
+# port_slots JOBS SPAN: JOBS, fewer when slot K (1 to JOBS) of SPAN ports from PORT + SPAN K would pass PORT_MAX; at least 1, which runs serially on PORT
+port_slots() {
+	local n=$(( (PORT_MAX - PORT - $2 + 1) / $2 ))
+	(( n >= 1 )) || n=1
+	echo $(( $1 < n ? $1 : n ))
+}
+
 # regress_par JOBS TEST...: the tests packed into batches by their measured seconds (regress_pack of scripts/ci/weights.sh, as the lanes of scripts/ci.sh cut them; regress_solo tests
 # alone), about two batches for each job, the heaviest first, JOBS at a time. A batch is one `regress` (one pg_regress run, its leak and leftover checks and its cuts) on a cluster of its own,
 # started from one initdb (SIFT_INITDB_TEMPLATE) and stopped through the leak gate of stop: no batch sees the xmin, the locks or the shared buffers of another, as on a lane of scripts/ci.sh.
@@ -585,8 +594,9 @@ regress_par() {
 
 # par_abort: a regress_par that did not finish (INT, TERM, an error) stops its batches and their clusters
 par_abort() {
-	kill $(for pid in "${!slot_of[@]}"; do descendants "$pid"; echo "$pid"; done) 2>/dev/null
-	wait
+	local pid
+	for pid in "${!slot_of[@]}"; do kill $(descendants "$pid") "$pid" 2>/dev/null || true; done   # a batch that already ended leaves its postmaster to stop_postmasters
+	wait || true
 	stop_postmasters "$dir"
 }
 
@@ -604,7 +614,7 @@ par_reap() {
 par_batch() {
 	local w=$TMP/par/$1 port=$((PORT + $2)) rc=0
 	shift 2
-	( export SIFT_TMP=$w SIFT_PORT=$port SIFT_REGRESS_JOBS=1
+	( export SIFT_TMP=$w SIFT_PORT=$port SIFT_PORT_MAX=$port SIFT_REGRESS_JOBS=1
 	  "$0" start && "$0" regress "$@" || rc=1
 	  "$0" stop || rc=1
 	  exit $rc ) >"$w.log" 2>&1 || rc=1
@@ -620,8 +630,7 @@ tap() {
 	for t; do tests+=("test/t/$t.sh"); done
 	(( ${#tests[@]} )) || tests=($(find test/t -name '*.sh' | LC_ALL=C sort))
 	if (( ${#tests[@]} > 1 )); then
-		jobs=$(par_jobs "${SIFT_TAP_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")
-		(( PORT + 10 * jobs <= 56999 )) || jobs=$(( (56999 - PORT) / 10 ))
+		jobs=$(port_slots "$(par_jobs "${SIFT_TAP_JOBS:-${SIFT_JOBS:-}}" "$BATCH_MB")" 10)
 		(( jobs > 1 )) && exec=("$0" tap-slot "$jobs") && rm -rf "$TMP/tap-slot" && mkdir -p "$TMP/tap-slot"
 	fi
 	# the sanitizer runtime goes into the servers (SIFT_PRELOAD) and not into prove, bash or psql
@@ -634,7 +643,7 @@ tap_slot() {
 	for ((SLOT = 1; SLOT <= $1; SLOT++)); do mkdir "$TMP/tap-slot/$SLOT.lock" 2>/dev/null && break; done
 	(( SLOT <= $1 )) || { echo "pgtest: tap: no free slot of $1 in $TMP/tap-slot" >&2; return 1; }
 	trap 'rm -rf "$TMP/tap-slot/$SLOT.lock"' EXIT
-	SIFT_TMP=$TMP/tap-slot/$SLOT SIFT_PORT=$((PORT + 10 * SLOT)) "$REPO/scripts/run/budget.sh" tap "$2"
+	SIFT_TMP=$TMP/tap-slot/$SLOT SIFT_PORT=$((PORT + 10 * SLOT)) SIFT_PORT_MAX=$((PORT + 10 * SLOT + 9)) "$REPO/scripts/run/budget.sh" tap "$2"
 }
 
 case ${1:-} in

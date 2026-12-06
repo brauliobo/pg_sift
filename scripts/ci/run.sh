@@ -31,6 +31,7 @@ if (( PG_MAJOR >= 18 )); then
 	done
 fi
 
+pool_lanes
 pids=()
 for (( n = 1; n <= LANES; n++ )); do
 	( lane "$n" ) &
