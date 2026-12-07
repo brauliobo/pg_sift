@@ -353,6 +353,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	TwoFold *volatile fold = NULL;
 	TwoHash *volatile hash = NULL;
 	uint64		grans0;
+	volatile bool bailed = false;
 
 	if (list_length(st->arms) != 1)
 		return false;
@@ -464,8 +465,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 					st->group = NULL;
 					sift_agg_group_free(sift_two_fold_group(fold));
 					MemoryContextReset(st->gcx);
-					arm_star_close(ist);
-					return false;
+					bailed = true;
+					break;
 				}
 				src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, keys, nkeys, estate->es_snapshot,
 											src->router, &ist->stats, ist->star);
@@ -511,16 +512,18 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			sift_agg_group_free(igroup);
 			MemoryContextDelete(icx);
 		}
-		if (hash != NULL && sift_two_hash_left(hash))
+		if (!bailed && hash != NULL && sift_two_hash_left(hash))
 			fold_unmatched(st, fold, hash);
 	}
 	PG_FINALLY();
 	{
 		if (hash != NULL)
 			sift_two_hash_close(hash);
+		arm_star_close(ist);
 	}
 	PG_END_TRY();
-	arm_star_close(ist);
+	if (bailed)
+		return false;
 	st->preagg_grans = ist->stats.grans_preagg - grans0;
 	*fold_out = fold;
 	return true;
