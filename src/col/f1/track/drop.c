@@ -499,34 +499,46 @@ drop_orphan(const TrackTrigger *t, Oid funcoid, MemoryContext cx)
 	return done;
 }
 
+static MemoryContext orphan_pass_cx;
+
 /* One pass over the orphans; true when none is left */
 static bool
 drop_orphans(Oid funcoid, MemoryContext cx)
 {
 	MemoryContext pass_cx = sift_mem_allocset_create(cx, "sift_col drop orphans");
 	MemoryContext old = MemoryContextSwitchTo(pass_cx);
-	List	   *orphans;
-	List	   *busy = NIL;
-	bool		all = true;
+	volatile bool all = true;
 
-	StartTransactionCommand();
-	MemoryContextSwitchTo(pass_cx);
-	orphans = orphan_triggers(funcoid);
-	CommitTransactionCommand();
-	MemoryContextSwitchTo(pass_cx);
-	foreach_ptr(TrackTrigger, t, orphans)
+	orphan_pass_cx = pass_cx;
+	PG_TRY();
 	{
-		if (list_member_oid(busy, t->relid))
-			continue;
-		if (!drop_orphan(t, funcoid, pass_cx))
+		List	   *orphans;
+		List	   *busy = NIL;
+
+		StartTransactionCommand();
+		MemoryContextSwitchTo(pass_cx);
+		orphans = orphan_triggers(funcoid);
+		CommitTransactionCommand();
+		MemoryContextSwitchTo(pass_cx);
+		foreach_ptr(TrackTrigger, t, orphans)
 		{
-			MemoryContextSwitchTo(pass_cx);
-			busy = lappend_oid(busy, t->relid);
-			all = false;
+			if (list_member_oid(busy, t->relid))
+				continue;
+			if (!drop_orphan(t, funcoid, pass_cx))
+			{
+				MemoryContextSwitchTo(pass_cx);
+				busy = lappend_oid(busy, t->relid);
+				all = false;
+			}
 		}
 	}
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(pass_cx);
+	PG_FINALLY();
+	{
+		MemoryContextSwitchTo(old);
+		orphan_pass_cx = NULL;
+		MemoryContextDelete(pass_cx);
+	}
+	PG_END_TRY();
 	return all;
 }
 
@@ -536,9 +548,19 @@ static int	my_slot_idx = -1;
 static void
 orphan_worker_exit(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
 {
-	OrphanShm  *shm = orphan_shm_get();
+	OrphanShm  *shm;
 	OrphanDbSlot *slot;
 
+	if (orphan_pass_cx != NULL)
+	{
+		MemoryContext cx = orphan_pass_cx;
+
+		orphan_pass_cx = NULL;
+		if (CurrentMemoryContext == cx && cx->parent != NULL)
+			MemoryContextSwitchTo(cx->parent);
+		MemoryContextDelete(cx);
+	}
+	shm = orphan_shm_get();
 	if (shm == NULL || !orphan_worker_owns_slot || my_slot_idx < 0)
 		return;
 	SpinLockAcquire(&shm->lock);
@@ -665,6 +687,8 @@ sift_col_track_orphans_main(Datum main_arg)
 			CommitTransactionCommand();
 			MemoryContextSwitchTo(cx);
 			npending = 0;
+			nap_ms = ORPHAN_NAP_START_MS;
+			deadline = GetCurrentTimestamp() + ORPHAN_RETRY_MAX_US;
 		}
 
 		all = drop_orphans(funcoid, cx);
