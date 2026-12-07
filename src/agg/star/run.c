@@ -355,10 +355,15 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 					last,
 					whole = true;
 
-		if (!keep && pass == 0 && r->nparts[d] == 1)
+		if (pass == 0 && r->nparts[d] == 1)
 		{
 			sift_star_shape_of(r->x, d, budget, &sh);
 			share = sift_agg_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
+			if (keep && !hit && share != NULL)
+			{
+				sift_agg_shared_dim_abort(share);
+				share = NULL;
+			}
 		}
 		if (hit)
 		{

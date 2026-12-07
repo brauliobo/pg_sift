@@ -250,20 +250,37 @@ scan_expr(const PlanState *ps, int col)
 	return (Node *) e;
 }
 
+static Node *
+renumber_varno(Node *n, const Index *scanrelid)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		Var		   *v = copyObject((Var *) n);
+
+		if (v->varlevelsup == 0 && v->varno == *scanrelid)
+			v->varno = v->varnosyn = 1;
+		return (Node *) v;
+	}
+	return expression_tree_mutator(n, renumber_varno, (void *) scanrelid);
+}
+
 /* the rows a table stands for: the table and the user, the plan's filters and index, and the columns it is read into (what a statement may find for it) */
 static char *
 identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const SiftStarShape *sh)
 {
 	StringInfoData id;
+	const Index scanrelid = ((const Scan *) s->scan->plan)->scanrelid;
 
 	initStringInfo(&id);
 	appendStringInfo(&id, "%u:%u:%u:%d:%d:%d:%d%d%d%d:%u:%u:%u", RelationGetRelid(s->heap), GetUserId(), s->indexid, sh->mode, sh->nkeys, sh->npay, sh->on, sh->lo_inc,
 					 sh->hi_inc, sh->sparse, sh->null_safe, sh->date_to_ts_mask, sh->dim_date_to_ts_mask);
 	for (int k = 0; k < sh->nkeys; k++)
-		appendStringInfo(&id, "|%d:%s", sh->kcls[k], nodeToString(scan_expr(ps, xd->kcol[k])));
+		appendStringInfo(&id, "|%d:%s", sh->kcls[k], nodeToString(renumber_varno(scan_expr(ps, xd->kcol[k]), &scanrelid)));
 	for (int c = 0; c < sh->npay; c++)
-		appendStringInfo(&id, "|%d:%d:%s", sh->pcls[c], sh->pwidth[c], nodeToString(scan_expr(ps, xd->pcol[c])));
-	appendStringInfo(&id, "|%s", nodeToString(s->filters));
+		appendStringInfo(&id, "|%d:%d:%s", sh->pcls[c], sh->pwidth[c], nodeToString(renumber_varno(scan_expr(ps, xd->pcol[c]), &scanrelid)));
+	appendStringInfo(&id, "|%s", nodeToString(renumber_varno((Node *) s->filters, &scanrelid)));
 	return id.data;
 }
 

@@ -464,7 +464,9 @@ sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_agg_plain_var(jd->probe[0]) : NULL;
 
-		atts[d] = (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) && jd->rel != NULL ? fact_probe_att(sh, v) : 0;
+		atts[d] = (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI ||
+				   jd->mode == SAGG_J_RANGE_SMALL || jd->mode == SAGG_J_RANGE_SEMI) &&
+			jd->rel != NULL ? fact_probe_att(sh, v) : 0;
 		rels[d] = jd->rel;
 	}
 	return sift_agg_lookups_guess(root, sh->fact, atts, rels, sh->nd, input_rows);

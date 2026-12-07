@@ -890,29 +890,33 @@ bool
 sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries)
 {
 	Query	   *body = castNode(Query, cte->ctequery);
-	Query		rest = *body;
+	Query	   *chk_body = sift_cte_resolve_values_rtes(body, list_make1((void *) owner));
+	Query		rest = *copyObject(chk_body);
+	int			depth = 0;
 	Bitmapset  *raising = NULL,
 			   *folded = NULL;
 	ReadWalk	rw = {.owner = owner,.name = cte->ctename,.safe_queries = safe_queries,.how = how,.all_covered = true};
 
+	/* Caller checked !read->raises_below: every outer CTE referenced inside body was already proven quiet. */
+	strip_sublink_ctes_walker((Node *) &rest, &depth);
 	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
 	if (rest.jointree != NULL)
-		rest.jointree = makeFromExpr(body->jointree->fromlist, NULL);
-	if (agg_query_sorts_raise(body) || agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), body, (Node *) &rest, safe_queries))
+		rest.jointree = makeFromExpr(chk_body->jointree->fromlist, NULL);
+	if (agg_query_sorts_raise(chk_body) || agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), chk_body, (Node *) &rest, safe_queries))
 		return false;
-	rw.where_raises = body->jointree != NULL && body->jointree->quals != NULL &&
-		agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), body, body->jointree->quals, safe_queries);
-	if (rw.where_raises && (body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL || body->havingQual != NULL ||
-		body->limitCount != NULL || body->limitOffset != NULL || body->setOperations != NULL || body->hasWindowFuncs || body->distinctClause != NIL))
+	rw.where_raises = chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
+		agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), chk_body, chk_body->jointree->quals, safe_queries);
+	if (rw.where_raises && (chk_body->hasAggs || chk_body->groupClause != NIL || chk_body->groupingSets != NIL || chk_body->havingQual != NULL ||
+		chk_body->limitCount != NULL || chk_body->limitOffset != NULL || chk_body->setOperations != NULL || chk_body->hasWindowFuncs || chk_body->distinctClause != NIL))
 		return false;
-	foreach_node(TargetEntry, te, body->targetList)
+	foreach_node(TargetEntry, te, chk_body->targetList)
 	{
-		if (!agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), body, (Node *) te->expr, safe_queries))
+		if (!agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), chk_body, (Node *) te->expr, safe_queries))
 			continue;
 		if (te->resjunk)
 			return false;
 		raising = bms_add_member(raising, te->resno);
-		if (folds_safe_inputs(body, te->expr))
+		if (folds_safe_inputs(chk_body, te->expr))
 			folded = bms_add_member(folded, te->resno);
 	}
 	if (raising == NULL && !rw.where_raises)
@@ -973,6 +977,24 @@ outer_selfref(Node *n, Index *depth)
 	r = query_tree_walker((Query *) n, outer_selfref, depth, QTW_EXAMINE_RTES_BEFORE);
 	(*depth)--;
 	return r;
+}
+
+bool
+sift_cte_body_may_raise(Query *chk)
+{
+	Query		rest;
+
+	if (!agg_cte_query_may_raise((Node *) chk))
+		return false;
+	if (chk->jointree == NULL || chk->jointree->quals == NULL)
+		return true;
+	if (agg_query_sorts_raise(chk))
+		return true;
+	rest = *chk;
+	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
+	rest.havingQual = NULL;
+	return agg_cte_query_may_raise((Node *) &rest) ||
+		agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
 }
 
 bool

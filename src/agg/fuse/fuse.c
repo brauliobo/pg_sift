@@ -23,6 +23,7 @@
 #include "agg/plan_id.h"
 #include "agg/safety.h"
 #include "agg/scan_src.h"
+#include "agg/scope/route.h"
 #include "agg/sort_raises.h"
 #include "agg/vec.h"
 #include "agg/vexpr.h"
@@ -180,12 +181,21 @@ nested(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
 }
 
 static bool
+same_route(const SiftAggSpec *a, const SiftAggSpec *b)
+{
+	if (a->marker != NULL || b->marker != NULL || (a->route == NULL) != (b->route == NULL))
+		return false;
+	return a->route == NULL ||
+		(a->route->ord == b->route->ord && a->route->once == b->route->once && equal(a->route->keys, b->route->keys));
+}
+
+static bool
 may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b)
 {
 	return b != lead && !b->started && !b->detached && !excluded(b) && b->indexoid == lead->indexoid &&
 		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
 		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
-		equal(b->jsonqual, lead->jsonqual) && !nested(lead, b);
+		same_route(lead->spec, b->spec) && equal(b->jsonqual, lead->jsonqual) && !nested(lead, b);
 }
 
 SiftAggFuseCohort *
@@ -478,7 +488,11 @@ elem_cast_ok(const SiftAggXElem *el, Bitmapset **exact_paths, Bitmapset **f8_pat
 	if ((el->fn == SAGG_E_RECORDSET || el->fn == SAGG_E_MEMBERS || el->fn == SAGG_E_EACH))
 		for (int c = 0; c < el->ncols; c++)
 			if (!el->col_kind[c] && el->col_leaf[c] >= 0 && el->col_type[c] != TEXTOID && el->col_type[c] != JSONBOID)
+			{
 				*exact_paths = bms_add_member(*exact_paths, el->col_leaf[c]);
+				if (el->fn == SAGG_E_RECORDSET && el->col_type[c] == FLOAT8OID)
+					*f8_paths = bms_add_member(*f8_paths, el->col_leaf[c]);
+			}
 	return true;
 }
 
@@ -502,9 +516,11 @@ agg_bounded_f8(const SiftAggSpec *spec, const SiftAggCall *a, const Bitmapset *f
 	if (a->arg.src == SAGG_SRC_ELEM && spec->ext != NULL && spec->ext->unnest)
 	{
 		const SiftAggXElem *el = &spec->ext->elem;
-		const int	vleaf = el->fn == SAGG_E_EACH && el->ncols > 1 ? el->col_leaf[1] : el->group_leaf;
+		const int	vleaf = el->fn == SAGG_E_RECORDSET && a->arg.slot < el->ncols &&
+			!el->col_kind[a->arg.slot] && el->col_type[a->arg.slot] == FLOAT8OID ? el->col_leaf[a->arg.slot] :
+			el->fn == SAGG_E_EACH && el->ncols > 1 ? el->col_leaf[1] : el->group_leaf;
 
-		return vleaf >= 0 && el->vread == SAGG_V_CAST && bms_is_member(vleaf, f8_paths);
+		return vleaf >= 0 && (el->fn == SAGG_E_RECORDSET || el->vread == SAGG_V_CAST) && bms_is_member(vleaf, f8_paths);
 	}
 	return false;
 }
@@ -610,7 +626,7 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, bool target_date_range_only)
 				uint8		state;
 				bool		raises;
 
-				if (planned == NULL || id < 1 || id > list_length(planned->subplans))
+				if (planned == NULL || w->sub_memo == NULL || id < 1 || id > list_length(planned->subplans))
 					return true;
 				state = (w->sub_memo[id - 1] >> shift) & 3;
 				if (state != 0)
@@ -668,7 +684,7 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, bool target_date_range_only)
 
 static bool
 plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
-						bool target_date_range_only)
+						bool target_date_range_only, bool check_siblings)
 {
 	if (plan == NULL)
 		return false;
@@ -678,42 +694,130 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 	{
 		case T_Result:
 			return ((const Result *) plan)->resconstantqual == NULL &&
-				plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only);
+				plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only, check_siblings);
 		case T_SubqueryScan:
-			return plan_exec_unconditional(w, ((const SubqueryScan *) plan)->subplan, target, target_date_range_only);
+			return plan_exec_unconditional(w, ((const SubqueryScan *) plan)->subplan, target,
+										   target_date_range_only, check_siblings);
 		case T_Agg:
 		case T_WindowAgg:
 		case T_Sort:
 		case T_Unique:
 		case T_Material:
 		case T_Hash:
-			return plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only);
+			return plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only, check_siblings);
 		case T_Append:
 			foreach_ptr(Plan, child, ((const Append *) plan)->appendplans)
 			{
-				if (plan_exec_unconditional(w, child, target, target_date_range_only))
+				if (plan_exec_unconditional(w, child, target, target_date_range_only, check_siblings))
 					return true;
-				if (plan_may_raise(w, child, target_date_range_only))
+				if (check_siblings && plan_may_raise(w, child, target_date_range_only))
 					return false;
 			}
 			return false;
 		case T_MergeAppend:
 			foreach_ptr(Plan, child, ((const MergeAppend *) plan)->mergeplans)
 			{
-				if (plan_exec_unconditional(w, child, target, target_date_range_only))
+				if (plan_exec_unconditional(w, child, target, target_date_range_only, check_siblings))
 					return true;
-				if (plan_may_raise(w, child, target_date_range_only))
+				if (check_siblings && plan_may_raise(w, child, target_date_range_only))
 					return false;
 			}
 			return false;
 		case T_MergeJoin:
 		case T_HashJoin:
 			return ((const Join *) plan)->jointype == JOIN_FULL &&
-				(plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only) ||
-				 plan_exec_unconditional(w, plan->righttree, target, target_date_range_only));
+				(plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only, check_siblings) ||
+				 plan_exec_unconditional(w, plan->righttree, target, target_date_range_only, check_siblings));
+		case T_CustomScan:
+		{
+			const CustomScan *cs = (const CustomScan *) plan;
+
+			if (cs->methods != NULL && cs->methods->CustomName != NULL &&
+				strcmp(cs->methods->CustomName, "Sift Two-Level Aggregate") == 0)
+			{
+				const List *dims = list_length(cs->custom_private) >= 5 ? (const List *) list_nth(cs->custom_private, 4) : NIL;
+				const int	ndims = dims != NIL ? list_length(linitial(dims)) : 0;
+				const int	narms = list_length(cs->custom_plans) - ndims;
+
+				if (ndims > 0 || narms > 1)
+					for (int i = 0; i < narms; i++)
+					{
+						const Plan *arm = list_nth(cs->custom_plans, i);
+
+						if (plan_exec_unconditional(w, arm, target, target_date_range_only, check_siblings))
+							return true;
+						if (check_siblings && plan_may_raise(w, arm, target_date_range_only))
+							return false;
+					}
+			}
+			return false;
+		}
 		default:
 			return false;
 	}
+}
+
+static void
+collect_init_plans(const Plan *p, List **inits)
+{
+	if (p == NULL)
+		return;
+	foreach_ptr(SubPlan, sp, p->initPlan)
+		if (sp->parParam == NIL && sp->args == NIL)
+			*inits = lappend(*inits, sp);
+	collect_init_plans(p->lefttree, inits);
+	if (!IsA(p, NestLoop))
+		collect_init_plans(p->righttree, inits);
+	if (IsA(p, SubqueryScan))
+		collect_init_plans(((const SubqueryScan *) p)->subplan, inits);
+	else if (IsA(p, Append))
+		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
+			collect_init_plans(c, inits);
+	else if (IsA(p, MergeAppend))
+		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
+			collect_init_plans(c, inits);
+	else if (IsA(p, CustomScan))
+		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
+			collect_init_plans(c, inits);
+}
+
+bool
+sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan)
+{
+	const PlannedStmt *planned = estate != NULL ? estate->es_plannedstmt : NULL;
+	PlanRaiseWalk w = {.estate = estate,.planned = planned};
+	List	   *inits = NIL;
+	Bitmapset  *const_params = NULL;
+	bool		changed = true;
+	bool		ok;
+
+	if (arm_plan == NULL || arm_plan->extParam == NULL)
+		return true;
+	if (planned == NULL || !plan_exec_unconditional(&w, planned->planTree, arm_plan, false, false))
+		return false;
+	collect_init_plans(planned->planTree, &inits);
+	while (changed)
+	{
+		changed = false;
+		foreach_ptr(SubPlan, sp, inits)
+		{
+			const Plan *sub = sp->plan_id >= 1 && sp->plan_id <= list_length(planned->subplans) ?
+				list_nth(planned->subplans, sp->plan_id - 1) : NULL;
+
+			if (sub == NULL || (sub->extParam != NULL && !bms_is_subset(sub->extParam, const_params)))
+				continue;
+			foreach_int(pid, sp->setParam)
+				if (!bms_is_member(pid, const_params))
+				{
+					const_params = bms_add_member(const_params, pid);
+					changed = true;
+				}
+		}
+	}
+	ok = bms_is_subset(arm_plan->extParam, const_params);
+	bms_free(const_params);
+	list_free(inits);
+	return ok;
 }
 
 bool
@@ -828,7 +932,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 	needs_uncond |= other_raise;
 	if (ok && needs_uncond)
 		ok = planned != NULL && arm_plan != NULL &&
-			plan_exec_unconditional(&w, planned->planTree, arm_plan, spec->date_range_raises && !other_raise);
+			plan_exec_unconditional(&w, planned->planTree, arm_plan, spec->date_range_raises && !other_raise, true);
 	if (may_raise_exec_out != NULL)
 		*may_raise_exec_out = spec->date_range_raises || other_raise;
 	if (date_range_only_out != NULL)

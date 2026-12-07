@@ -745,6 +745,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp = (CustomPath *) sift_agg_make_path(p->out, &sift_agg_group_path_methods, 0, 0,
 		sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)),
 		NIL, NIL, postgres ? list_make1(sift_agg_postgres_path(p->root, p->rel, p->out, p->out->reltarget, having, groups)) : child_paths);
+	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
 	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres &&
 		sift_agg_proj_plan_price(p->ops, p->relid, p->is_table, &p->spec, groups, proj_name, &cp->path.startup_cost, &cp->path.total_cost, &agg_rows))
@@ -760,7 +761,6 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	cp->path.startup_cost += extra_startup + passes_extra + spill;
 	cp->path.total_cost += extra_total + passes_extra + spill;
 	p->spec.groups_est = (uint32) Min(groups, (double) INT_MAX);
-	sift_agg_scope_route_attach(p);
 	serial_total = sift_agg_forced(cp->path.total_cost);
 	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
@@ -786,32 +786,6 @@ sift_agg_group_methods(void)
 	return &sift_agg_group_path_methods;
 }
 
-static int
-total_cost_order(const ListCell *a, const ListCell *b)
-{
-	return compare_path_costs(lfirst(a), lfirst(b), TOTAL_COST);
-}
-
-static void
-price_distinct_sorts(PlannerInfo *root, RelOptInfo *out)
-{
-	bool		priced = false;
-
-	foreach_ptr(Path, path, out->pathlist)
-		if (IsA(path, AggPath))
-		{
-			const AggPath *agg = (const AggPath *) path;
-			const double groups = Max(agg->numGroups, 1.0);
-			const Cost	cost = sift_agg_distinct_sort_cost(root, agg->subpath->rows / groups);
-
-			path->startup_cost += cost;
-			path->total_cost += groups * cost;
-			priced |= cost > 0;
-		}
-	if (priced)
-		list_sort(out->pathlist, total_cost_order);
-}
-
 /* The paths of the one relation of input_rel: its table, or each index of it that holds what the statement reads; extra is NULL below the grouping stage (SELECT DISTINCT) */
 void
 sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs)
@@ -822,7 +796,7 @@ sift_agg_scan_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output
 	if (nsrc == 0)
 		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
 	else if (extra != NULL && root->numOrderedAggs > 0)
-		price_distinct_sorts(root, output_rel);
+		sift_agg_price_distinct_sorts(root, output_rel);
 	for (int i = 0; i < nsrc; i++)
 		sift_agg_source_group_path(root, input_rel, output_rel, &src[i], extra, group_exprs);
 }

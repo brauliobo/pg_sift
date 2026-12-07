@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "access/transam.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -276,6 +277,26 @@ sift_two_from(TwoPlan *t)
 			return true;
 		}
 	}
+	return false;
+}
+
+bool
+sift_two_optional_lateral(const PlannerInfo *sub, Index rti)
+{
+	const RangeTblEntry *rte = planner_rt_fetch(rti, sub);
+	const Query *sq;
+	const Const *lim;
+
+	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || (sq = rte->subquery) == NULL ||
+		sq->commandType != CMD_SELECT || sq->setOperations != NULL || sq->hasModifyingCTE ||
+		sq->rowMarks != NIL || sq->limitOffset != NULL || sq->limitCount == NULL)
+		return false;
+	lim = (const Const *) eval_const_expressions(NULL, sq->limitCount);
+	if (lim == NULL || !IsA(lim, Const) || lim->constisnull || lim->consttype != INT8OID || DatumGetInt64(lim->constvalue) != 1)
+		return false;
+	foreach_node(SpecialJoinInfo, sj, sub->join_info_list)
+		if (sj->jointype == JOIN_LEFT && bms_membership(sj->syn_righthand) == BMS_SINGLETON && bms_is_member(rti, sj->syn_righthand))
+			return true;
 	return false;
 }
 

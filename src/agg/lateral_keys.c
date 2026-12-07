@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_inherits.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -229,6 +230,66 @@ keys_rte(PlannerInfo *root, Query *q, const RelOptInfo *rel, const Index *map)
 	return ok ? rte : NULL;
 }
 
+static bool
+tie_ok(PlannerInfo *root, Relids all, Relids rel_ids, const RestrictInfo *ri)
+{
+	const List *joins;
+	Node	   *c = (Node *) ri->clause;
+
+	if (!bms_is_subset(ri->required_relids, all) || !bms_overlap(ri->required_relids, rel_ids) ||
+		bms_num_members(ri->required_relids) < 2 || agg_node_may_raise(c) ||
+		contain_volatile_functions(c) || contain_subplans(c) || agg_node_has_param(c))
+		return false;
+	joins = pull_var_clause(c, PVC_RECURSE_PLACEHOLDERS);
+	foreach_node(Var, v, joins)
+		if (v->varlevelsup != 0 || !bms_is_member(v->varno, all))
+			return false;
+	return true;
+}
+
+void
+sift_agg_keys_add_scope_rel(PlannerInfo *root, int r, List **rels)
+{
+	RelOptInfo *rel = find_base_rel(root, r);
+	const RangeTblEntry *rte;
+	Relids		all = NULL;
+	List	   *ties;
+	bool		has_tie = false;
+
+	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL || list_member_ptr(*rels, rel))
+		return;
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (sj->jointype != JOIN_INNER && sj->jointype != JOIN_SEMI && bms_is_member(r, sj->syn_righthand))
+			return;
+	rte = planner_rt_fetch(r, root);
+	if (rte->rtekind != RTE_RELATION && (rte->rtekind != RTE_CTE || rte->self_reference) && rte->rtekind != RTE_VALUES)
+		return;
+	if (agg_rinfos_may_raise(rel->baserestrictinfo))
+		return;
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+		if (contain_volatile_functions((Node *) ri->clause) || contain_subplans((Node *) ri->clause) ||
+			agg_node_has_param((Node *) ri->clause))
+			return;
+	if (rte->rtekind == RTE_RELATION && (agg_rte_has_rls(root, rte) || has_subclass(rte->relid)))
+		return;
+	if (rte->rtekind == RTE_VALUES && (contain_volatile_functions((Node *) rte->values_lists) ||
+		agg_node_may_raise((Node *) rte->values_lists) || contain_var_clause((Node *) rte->values_lists) ||
+		contain_subplans((Node *) rte->values_lists) || agg_node_has_param((Node *) rte->values_lists)))
+		return;
+	foreach_node(RelOptInfo, prev, *rels)
+		all = bms_add_members(all, prev->relids);
+	all = bms_add_members(all, rel->relids);
+	ties = list_concat(generate_join_implied_equalities(root, all, bms_difference(all, rel->relids), rel, NULL), rel->joininfo);
+	foreach_node(RestrictInfo, ri, ties)
+		if (tie_ok(root, all, rel->relids, ri))
+		{
+			has_tie = true;
+			break;
+		}
+	if (has_tie)
+		*rels = lappend(*rels, rel);
+}
+
 Query *
 sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 {
@@ -287,8 +348,14 @@ sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
 	double		rows = clamp_row_est(fact->tuples * clauselist_selectivity(root, fact->baserestrictinfo, 0, JOIN_INNER, NULL));
 
 	foreach_node(RelOptInfo, rel, rels)
-		if (rel != fact)
+	{
+		if (rel == fact)
+			continue;
+		if (rel->rtekind == RTE_FUNCTION)
 			rows *= Max(rel->rows, 1.0);
+		else if (rel->rtekind == RTE_RELATION && rel->tuples > 0)
+			rows *= Min(Max(rel->rows, 1.0) / rel->tuples, 1.0);
+	}
 	foreach_node(Var, c, cols)
 	{
 		Var		   *v = copyObject(c);

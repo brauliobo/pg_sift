@@ -10,9 +10,11 @@
 
 #include "agg/fuse/fuse.h"
 #include "agg/qual/bqual.h"
+#include "agg/scope/route.h"
 #include "agg/star/run.h"
 #include "agg/vet.h"
 #include "col/f2/scan/int.h"
+#include "col/f2/scope/route.h"
 #include "col/f2/sink/sink.h"
 #include "col/f2/store/scan.h"
 #include "col/f2/store/store.h"
@@ -179,6 +181,8 @@ sift_agg_scan_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, Re
 		sift_agg_vis_open(&a.s[0].vis, &a.s[0].vet, index);
 		scan = sift_index_beginscan(heap, index, snap, nkeys);
 		index_rescan(scan, keys, nkeys, NULL, 0);
+		if (sift_agg_scope_router(arms[0].spec) != NULL)
+			sift_f2_scan_set_scope_router(scan, sift_agg_scope_router(arms[0].spec));
 		if (!cohort->same_keys && cohort->union_keys.n > 0)
 			((F2Scan *) scan->opaque)->union_keys = &cohort->union_keys;
 		sift_f2_scan_count_granules(scan, &a.s[0].grans);

@@ -67,6 +67,8 @@ typedef struct TwoPlan
 
 /* The FROM item of the arms and the outer dimensions of the input of the outer aggregate (agg/two/spine.c) */
 extern bool sift_two_from(TwoPlan *t);
+/* True when rti in sub is a single-subquery LEFT JOIN LATERAL (... LIMIT 1) with no OFFSET/setOps/rowMarks */
+extern bool sift_two_optional_lateral(const PlannerInfo *sub, Index rti);
 /* the Vars of e are columns of the FROM item (0), of dim k (k + 1), or -1 if mixed / unknown */
 extern int	sift_two_side(const TwoPlan *t, Node *e);
 /* Rewrite plan references to outer dim Vars into OUTER_VAR / INNER_VAR slots and pack dims private list (agg/two/spine.c) */

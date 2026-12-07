@@ -308,6 +308,21 @@ star_add_fn(AggPlan *p, const void *arg)
 	}
 	p->lift_rows = s->lift_rows;
 	key_prune(p, s->dims, s->nd);
+	if (s->goal->topk == 0)
+	{
+		sift_agg_scope_route_attach(p);
+		if (p->spec.route != NULL && p->spec.key_runs == 0)
+		{
+			const double denom = Max(p->rel->rows, 1.0);
+			const double rshare = sift_agg_scope_plan_route_share(p, Min(s->input_rows / denom, 1.0));
+
+			if (rshare < p->spec.key_share)
+			{
+				p->spec.key_share = rshare;
+				p->spec.key_runs = 1.0;
+			}
+		}
+	}
 	star_add(p, s->goal, s->input_rows, children, xs, xt + (p->xseed->row_tests ? sift_agg_unnest_exists_cost(p) : 0));
 }
 

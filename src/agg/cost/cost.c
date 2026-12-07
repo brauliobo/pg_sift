@@ -15,6 +15,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "optimizer/plancat.h"
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
@@ -143,6 +144,70 @@ sift_agg_distinct_sort_cost(PlannerInfo *root, double group_rows)
 	return cost;
 }
 
+static int
+total_cost_order(const ListCell *a, const ListCell *b)
+{
+	return compare_path_costs(lfirst(a), lfirst(b), TOTAL_COST);
+}
+
+static bool
+subpath_has_gather(const Path *p)
+{
+	while (p != NULL)
+	{
+		if (IsA(p, GatherPath) || IsA(p, GatherMergePath))
+			return true;
+		if (IsA(p, SortPath))
+			p = ((const SortPath *) p)->subpath;
+		else if (IsA(p, ProjectionPath))
+			p = ((const ProjectionPath *) p)->subpath;
+		else if (IsA(p, MaterialPath))
+			p = ((const MaterialPath *) p)->subpath;
+		else if (IsA(p, SubqueryScanPath))
+			p = ((const SubqueryScanPath *) p)->subpath;
+		else if (IsA(p, AppendPath))
+		{
+			foreach_ptr(Path, child, ((const AppendPath *) p)->subpaths)
+				if (subpath_has_gather(child))
+					return true;
+			return false;
+		}
+		else if (IsA(p, MergeAppendPath))
+		{
+			foreach_ptr(Path, child, ((const MergeAppendPath *) p)->subpaths)
+				if (subpath_has_gather(child))
+					return true;
+			return false;
+		}
+		else
+			return false;
+	}
+	return false;
+}
+
+void
+sift_agg_price_distinct_sorts(PlannerInfo *root, RelOptInfo *out)
+{
+	bool		priced = false;
+
+	foreach_ptr(Path, path, out->pathlist)
+		if (IsA(path, AggPath))
+		{
+			const AggPath *agg = (const AggPath *) path;
+			const double groups = Max(agg->numGroups, 1.0);
+			Cost		cost;
+
+			if (subpath_has_gather(agg->subpath))
+				continue;
+			cost = sift_agg_distinct_sort_cost(root, agg->subpath->rows / groups);
+			path->startup_cost += cost;
+			path->total_cost += groups * cost;
+			priced |= cost > 0;
+		}
+	if (priced)
+		list_sort(out->pathlist, total_cost_order);
+}
+
 double
 sift_agg_range_prune(Oid indexoid, const List *quals)
 {
@@ -200,12 +265,17 @@ row_search(Node *n, void *context)
 Cost
 sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table)
 {
+	const bool	warm_ok = spec->nparts == 0 && !spec->is_table &&
+		!OidIsValid(spec->text_indexoid) && spec->marker == NULL &&
+		!row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
+		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual);
 	const bool	direct = root->query_level == 1 && root->glob->boundParams == NULL &&
 		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
 		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(root, rel, is_table);
-	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
+	const bool	ext_warm = warm_ok && (spec->ext != NULL || ((root->query_level > 1 || root->init_plans != NIL) && !cheap_native_lookup(root, rel, is_table)));
+	const SiftStoreOps *ops = (direct || ext_warm) ? sift_store_ops_for_oid(relid, is_table) : NULL;
 
 	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;
 }
@@ -302,4 +372,34 @@ sift_agg_proj_plan_price(const SiftStoreOps *ops, Oid relid, bool is_table, cons
 	strlcpy(name_out, est.name, SIFT_PROJ_SERVE_NAME_LEN);
 	*eff_rows = rows_read;
 	return true;
+}
+
+/* Columnar scan savings when multiple arms in a Two-Level Aggregate fuse over one index scan. */
+Cost
+sift_agg_two_shared_savings(const List *arm_paths)
+{
+	Cost		saved = 0;
+
+	if (list_length(arm_paths) <= 1)
+		return 0;
+	for (int i = 1; i < list_length(arm_paths); i++)
+	{
+		const Path *p = (const Path *) list_nth(arm_paths, i);
+		const CustomPath *cp;
+		Cost		children = 0;
+		Cost		own;
+
+		while (p != NULL && (IsA(p, SubqueryScanPath) || IsA(p, ProjectionPath)))
+			p = IsA(p, SubqueryScanPath) ? ((const SubqueryScanPath *) p)->subpath : ((const ProjectionPath *) p)->subpath;
+		if (p == NULL || !IsA(p, CustomPath))
+			continue;
+		cp = (const CustomPath *) p;
+		if (cp->methods != sift_agg_group_methods() || cp->path.parallel_aware)
+			continue;
+		foreach_ptr(Path, ch, cp->custom_paths)
+			children += ch->total_cost;
+		own = Max(cp->path.total_cost - children, 0.0);
+		saved += own * 0.45;
+	}
+	return saved;
 }

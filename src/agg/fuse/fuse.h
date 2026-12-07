@@ -88,6 +88,8 @@ extern bool sift_agg_fuse_same_parts(const struct SiftAggSpec *a, int na, const 
 
 /* The arm joins the registry of the estate and is not started */
 extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
+/* True when arm_plan runs unconditionally and every PARAM_EXEC in its extParam is a statement-constant uncorrelated InitPlan/CTE param */
+extern bool sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan);
 
 /*
  * The arm is asked for its first tuple: the cohort it leads, with the arms that have not started and read with it (and marked started), or NULL when it runs alone. shared_keys_only: only

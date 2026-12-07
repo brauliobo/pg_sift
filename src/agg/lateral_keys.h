@@ -25,11 +25,10 @@ extern Node *sift_agg_key_cols(Node *n, List *cols);
 extern RangeTblEntry *sift_agg_subquery_rte(Query *sub, const char *name, bool lateral);
 /* The columns of a condition of root as the relations map (indexed by relid) names them; ok unset when it reads another relation, a parameter, a sub-plan or a placeholder */
 extern Node *sift_agg_remap_columns(Node *n, const Index *map, bool *ok);
-/*
- * SELECT DISTINCT cols FROM rels (the fact table first, a function of its rows, other relations) WHERE their own conditions and quals (in the terms of root), those that read rels alone:
- * the others keep more keys. NULL when a function of rels reads a relation outside them
- */
+/* SELECT DISTINCT cols FROM rels ... */
 extern Query *sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols);
+/* Add a filtering inner/semi base relation r from an earlier dimension to *rels if safe and tied to *rels */
+extern void sift_agg_keys_add_scope_rel(PlannerInfo *root, int r, List **rels);
 /* The keys of the rows of rels (the fact table first) the query of the keys gives: at most the distinct values of the columns cols */
 extern double sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols);
 /* Appends non-raising inner/semi filter dims of sh (other than at) whose join conditions depend only on rels */

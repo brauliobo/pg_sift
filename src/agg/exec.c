@@ -176,8 +176,10 @@ begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.is_table = sift_agg_spec_part_is_table(st->spec, 0),
 		.nparts = st->spec->nparts,.parts_sig = st->spec->nparts > 0 ? sift_agg_fuse_parts_sig(st->spec, st->nsources) : 0,
 		.snap = estate->es_snapshot,.scan_sig = scan_signature(st->spec),
-		.parallel = node->ss.ps.plan->parallel_aware,.param_exec = node->ss.ps.plan->extParam != NULL,.unnest = st->spec->ext != NULL && st->spec->ext->unnest,
-		.may_raise_exec = may_raise_exec,.date_range_only = date_range_only};
+		.parallel = node->ss.ps.plan->parallel_aware,
+		.param_exec = node->ss.ps.plan->extParam != NULL && !sift_agg_fuse_const_params(estate, node->ss.ps.plan),
+		.unnest = st->spec->ext != NULL && st->spec->ext->unnest,
+		.may_raise_exec = may_raise_exec, .date_range_only = date_range_only};
 	sift_agg_fuse_describe(&st->arm, source_host(src), src->index == NULL, src->spec);
 	sift_agg_fuse_arm_add(estate, &st->arm);
 }

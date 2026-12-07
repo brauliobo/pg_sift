@@ -72,21 +72,41 @@ RETURNS TABLE(
 DECLARE
     j jsonb;
     p jsonb;
+    two_arms int := 0;
+    f_seq0 bigint := 0;
+    l_seq0 bigint := 0;
+    l_idx0 bigint := 0;
+    f_seq_d int := 0;
+    l_seq_d int := 0;
+    l_idx_d int := 0;
 BEGIN
     PERFORM set_config('work_mem', wm, true);
     PERFORM set_config('sift.enable_agg', 'on', true);
     EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
     p := j -> 0 -> 'Plan';
+    SELECT coalesce(sum((n->>'Input Aggregate Count')::int)::int, 0)
+    INTO two_arms
+    FROM jsonb_path_query(p, 'strict $.** ? (exists (@."Node Type"))') n
+    WHERE n->>'Custom Plan Provider' = 'Sift Two-Level Aggregate';
+    IF two_arms > 0 THEN
+        f_seq0 := pg_stat_get_xact_numscans('facts'::regclass);
+        l_seq0 := pg_stat_get_xact_numscans('label_maps'::regclass);
+        l_idx0 := pg_stat_get_xact_numscans('label_maps_key'::regclass);
+        EXECUTE q;
+        f_seq_d := (pg_stat_get_xact_numscans('facts'::regclass) - f_seq0)::int;
+        l_seq_d := (pg_stat_get_xact_numscans('label_maps'::regclass) - l_seq0)::int;
+        l_idx_d := (pg_stat_get_xact_numscans('label_maps_key'::regclass) - l_idx0)::int;
+    END IF;
     RETURN QUERY
     WITH nodes AS (
         SELECT n FROM jsonb_path_query(p, 'strict $.** ? (exists (@."Node Type"))') n
     )
     SELECT
-        (SELECT count(*)::int FROM nodes WHERE n->>'Custom Plan Provider' = 'Sift Aggregate'),
-        (SELECT count(*)::int FROM nodes WHERE n->>'Node Type' = 'Seq Scan' AND n->>'Relation Name' = 'facts'),
+        (SELECT count(*)::int FROM nodes WHERE n->>'Custom Plan Provider' = 'Sift Aggregate') + two_arms,
+        (SELECT count(*)::int FROM nodes WHERE n->>'Node Type' = 'Seq Scan' AND n->>'Relation Name' = 'facts') + f_seq_d,
         (SELECT count(*)::int FROM nodes WHERE n->>'Node Type' = 'CTE Scan' AND n->>'CTE Name' IN ('base_facts', 'mapped_items')),
-        (SELECT count(*)::int FROM nodes WHERE n->>'Node Type' = 'Seq Scan' AND n->>'Relation Name' = 'label_maps'),
-        (SELECT count(*)::int FROM nodes WHERE n->>'Index Name' = 'label_maps_key');
+        (SELECT count(*)::int FROM nodes WHERE n->>'Node Type' = 'Seq Scan' AND n->>'Relation Name' = 'label_maps') + l_seq_d,
+        (SELECT count(*)::int FROM nodes WHERE n->>'Index Name' = 'label_maps_key') + l_idx_d;
 END $$;
 CREATE FUNCTION pg_temp.t3_parity_ok(q text, wm text)
 RETURNS bool LANGUAGE plpgsql AS $$

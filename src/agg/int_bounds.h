@@ -20,10 +20,13 @@ extern bool agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok);
  * constant step other than 0 cannot */
 extern bool agg_series_raises(List *args);
 /* true when DATE expression n stays within [lo, hi] (or is NULL, or infinite when allow_inf) under quals */
-extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals);
+extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List *rtable);
 /* true when TIMESTAMP/TIMESTAMPTZ/DATE expression n stays within [lo_us, hi_us] microseconds since 2000-01-01 (or is NULL, or infinite when allow_inf) under quals */
-extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals);
+extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals, List *rtable);
 extern bool agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi);
-extern bool agg_date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
+/* conservative [min_days, max_days] shift bounds for a constant or VALUES INTERVAL expression; false if unbounded */
+extern bool agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, int64 *max_days);
+/* calendar field bounds for extract(field FROM date)::int4 (numeric_int4); false if field not bounded */
+extern bool agg_extract_date_range(List *args, int64 *lo, int64 *hi);
 
 #endif

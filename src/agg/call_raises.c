@@ -189,8 +189,19 @@ cal_unit_raises(const char *src, List *args, bool part, Node *quals, List *rtabl
 			return true;
 	}
 	if (!ignore_bc_trunc && !part && idx >= (strcmp(src, "timestamp_trunc") == 0 ? 14 : 6))
-		return !agg_ts_arg_safe_in_quals(lsecond(args), quals, rtable, queries, false) &&
-			!agg_time_in_range(lsecond(args), MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY, END_TIMESTAMP - 1, true, quals);
+	{
+		const Node *ts_arg = lsecond(args);
+		int64		lo_us = MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY;
+
+		if (agg_ts_arg_safe_in_quals(ts_arg, quals, rtable, queries, false))
+			return false;
+		while (ts_arg != NULL && IsA(ts_arg, RelabelType))
+			ts_arg = (const Node *) ((const RelabelType *) ts_arg)->arg;
+		if (idx < 20 && ts_arg != NULL && IsA(ts_arg, FuncExpr) && list_length(((const FuncExpr *) ts_arg)->args) == 1 &&
+			(((const FuncExpr *) ts_arg)->funcid == F_TIMESTAMP_DATE || ((const FuncExpr *) ts_arg)->funcid == F_TIMESTAMPTZ_DATE))
+			lo_us = MIN_TIMESTAMP;
+		return !agg_time_in_range(lsecond(args), lo_us, END_TIMESTAMP - 1, true, quals, rtable);
+	}
 	return false;
 }
 
@@ -239,6 +250,75 @@ build_object_raises(List *args)
 	return false;
 }
 
+/* extract(field FROM date)::int for calendar fields bounded in [-4713, 5874897] cannot overflow int4 */
+static bool
+safe_extract_date_int4(List *args)
+{
+	return agg_extract_date_range(args, NULL, NULL);
+}
+
+/* date + int4, date - int4, int4 + date, date + interval, date::timestamp, date::timestamptz cannot raise when bounded in range by quals */
+static bool
+date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
+{
+	if ((strcmp(name, "date_timestamp") == 0 || strcmp(name, "date_timestamptz") == 0) && list_length(args) == 1)
+	{
+		const int32 margin = strcmp(name, "date_timestamptz") == 0 ? 1 : 0;
+
+		return ignore_bc_trunc ||
+			agg_date_in_range(linitial(args), (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + margin,
+							  (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - margin, true, quals, rtable) ||
+			agg_ts_arg_safe_in_quals(linitial(args), quals, rtable, queries, true);
+	}
+	if ((strcmp(name, "date_pli") == 0 || strcmp(name, "date_mii") == 0 || strcmp(name, "integer_pl_date") == 0) && list_length(args) == 2)
+	{
+		const bool	int_first = strcmp(name, "integer_pl_date") == 0;
+		const Const *k = int_first ? linitial(args) : lsecond(args);
+		Node	   *d = int_first ? lsecond(args) : linitial(args);
+		int64		delta;
+		const int32 min_d = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
+					max_d = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
+		int64		lo,
+					hi;
+
+		if (!IsA(k, Const) || k->consttype != INT4OID)
+			return false;
+		if (k->constisnull)
+			return true;
+		delta = strcmp(name, "date_mii") == 0 ? -(int64) DatumGetInt32(k->constvalue) : (int64) DatumGetInt32(k->constvalue);
+		lo = Max((int64) min_d, (int64) min_d - delta);
+		hi = Min((int64) max_d, (int64) max_d - delta);
+		return lo <= hi && agg_date_in_range(d, (int32) lo, (int32) hi, true, quals, rtable);
+	}
+	if ((strcmp(name, "date_pl_interval") == 0 || strcmp(name, "date_mi_interval") == 0 || strcmp(name, "interval_pl_date") == 0) &&
+		list_length(args) == 2)
+	{
+		const bool	iv_first = strcmp(name, "interval_pl_date") == 0;
+		Node	   *iv = iv_first ? linitial(args) : lsecond(args);
+		Node	   *d = iv_first ? lsecond(args) : linitial(args);
+		const int32 min_d = (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + 2,
+					max_d = (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - 2;
+		int64		iv_lo,
+					iv_hi,
+					dlo,
+					dhi;
+
+		if (!agg_interval_day_bounds(iv, rtable, queries, &iv_lo, &iv_hi))
+			return false;
+		if (strcmp(name, "date_mi_interval") == 0)
+		{
+			const int64 t = -iv_hi;
+
+			iv_hi = -iv_lo;
+			iv_lo = t;
+		}
+		dlo = Max((int64) min_d, (int64) min_d - iv_lo);
+		dhi = Min((int64) max_d, (int64) max_d - iv_hi);
+		return (dlo <= dhi && agg_date_in_range(d, (int32) dlo, (int32) dhi, true, quals, rtable)) ||
+			(iv_lo >= -200000 && iv_hi <= 200000 && agg_ts_arg_safe_in_quals(d, quals, rtable, queries, true));
+	}
+	return false;
+}
 static bool
 name_raises(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
@@ -272,9 +352,11 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		return true;
 	if (strncmp(name, "jsonb_path_", 11) == 0)
 		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
+	if (strcmp(name, "numeric_int4") == 0 && safe_extract_date_int4(args))
+		return false;
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
-			return !safe_int_divisor(name, args) && !agg_date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc);
+			return !safe_int_divisor(name, args) && !date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
@@ -662,6 +744,14 @@ agg_builtin_call_raises(const char *name, const char *src, List *args, Oid resul
 	return agg_builtin_call_raises_queries(name, src, args, result, inputcollid, quals, rtable, NIL, false);
 }
 
+static List *
+qual_conjuncts(Node *quals)
+{
+	if (quals == NULL)
+		return NIL;
+	return IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
+}
+
 Node *
 agg_inner_quals(Node *n)
 {
@@ -673,15 +763,9 @@ agg_inner_quals(Node *n)
 	{
 		const FromExpr *f = (const FromExpr *) n;
 
-		if (f->quals != NULL)
-			q = list_concat_copy(q, make_ands_implicit((Expr *) f->quals));
+		q = list_concat_copy(q, qual_conjuncts(f->quals));
 		foreach_ptr(Node, item, f->fromlist)
-		{
-			Node	   *sub = agg_inner_quals(item);
-
-			if (sub != NULL)
-				q = list_concat_copy(q, make_ands_implicit((Expr *) sub));
-		}
+			q = list_concat_copy(q, qual_conjuncts(agg_inner_quals(item)));
 	}
 	else if (IsA(n, JoinExpr))
 	{
@@ -689,15 +773,9 @@ agg_inner_quals(Node *n)
 
 		if (j->jointype == JOIN_INNER)
 		{
-			Node	   *l = agg_inner_quals(j->larg);
-			Node	   *r = agg_inner_quals(j->rarg);
-
-			if (l != NULL)
-				q = list_concat_copy(q, make_ands_implicit((Expr *) l));
-			if (r != NULL)
-				q = list_concat_copy(q, make_ands_implicit((Expr *) r));
-			if (j->quals != NULL)
-				q = list_concat_copy(q, make_ands_implicit((Expr *) j->quals));
+			q = list_concat_copy(q, qual_conjuncts(agg_inner_quals(j->larg)));
+			q = list_concat_copy(q, qual_conjuncts(agg_inner_quals(j->rarg)));
+			q = list_concat_copy(q, qual_conjuncts(j->quals));
 		}
 	}
 	return q == NIL ? NULL : list_length(q) == 1 ? linitial(q) : (Node *) makeBoolExpr(AND_EXPR, q, -1);

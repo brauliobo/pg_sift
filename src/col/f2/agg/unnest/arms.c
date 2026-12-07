@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "agg/fuse/fuse.h"
+#include "agg/scope/route.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/agg/unnest/run.h"
 
@@ -235,6 +236,7 @@ sift_agg_unnest_run_arms(SiftAggFuseCohort *cohort, const SiftAggScanArm *arms, 
 		}
 		alone[i] = !union_arm(&sh, &u[i], &m[i]);
 	}
+	sh.ps.router = sift_agg_scope_router(arms[0].spec);
 	pull = sift_f2_pull_begin(index, snap, &sh.ps);
 	for (int i = 0; i < n; i++)
 		u[i].pull = pull;

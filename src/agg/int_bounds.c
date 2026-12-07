@@ -18,6 +18,7 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
+#include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
@@ -87,6 +88,17 @@ op_range(const char *op, List *args, Range *r, const Rows *rows)
 	}
 	if (strcmp(op, "mi") == 0)
 		return !pg_sub_s64_overflow(a.lo, b.hi, &r->lo) && !pg_sub_s64_overflow(a.hi, b.lo, &r->hi);
+	if (strcmp(op, "div") == 0)
+	{
+		if ((b.lo <= 0 && b.hi >= 0) || (a.lo == PG_INT64_MIN && b.lo <= -1 && b.hi >= -1))
+			return false;
+		p[0] = a.lo / b.lo;
+		p[1] = a.lo / b.hi;
+		p[2] = a.hi / b.lo;
+		p[3] = a.hi / b.hi;
+		*r = (Range) {Min(Min(p[0], p[1]), Min(p[2], p[3])), Max(Max(p[0], p[1]), Max(p[2], p[3]))};
+		return true;
+	}
 	if (strcmp(op, "mul") != 0)
 		return false;
 	over |= pg_mul_s64_overflow(a.lo, b.lo, &p[0]);
@@ -121,6 +133,11 @@ call_range(Oid fid, List *args, Range *r, const Rows *rows)
 	if (fid == F_LENGTH_TEXT || fid == F_CHAR_LENGTH_TEXT || fid == F_CHARACTER_LENGTH_TEXT || fid == F_OCTET_LENGTH_TEXT || fid == F_LENGTH_BPCHAR)
 	{
 		*r = (Range) {0, MaxAllocSize};
+		return true;
+	}
+	if (fid == F_INT4_NUMERIC && agg_extract_date_range(args, &a.lo, &a.hi))
+	{
+		*r = a;
 		return true;
 	}
 	name = get_func_name(fid);
@@ -323,11 +340,10 @@ agg_series_raises(List *args)
 }
 
 static bool
-time_cmp_bound(const Node *c, const Var *v, Oid typid, int *strategy, Const **k)
+cmp_bound_other(const Node *c, const Var *v, Oid typid, int *strategy, const Node **other_out)
 {
 	const OpExpr *o = (const OpExpr *) c;
 	bool		right;
-	Node	   *other;
 	Oid			opf;
 
 	if (!IsA(c, OpExpr) || list_length(o->args) != 2 || o->opno >= FirstNormalObjectId)
@@ -335,19 +351,195 @@ time_cmp_bound(const Node *c, const Var *v, Oid typid, int *strategy, Const **k)
 	right = equal(lsecond(o->args), v);
 	if (!right && !equal(linitial(o->args), v))
 		return false;
-	other = right ? linitial(o->args) : lsecond(o->args);
-	if (!IsA(other, Const) || ((const Const *) other)->constisnull || ((const Const *) other)->consttype != typid)
-		return false;
+	*other_out = right ? linitial(o->args) : lsecond(o->args);
 	opf = lookup_type_cache(typid, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
 	*strategy = OidIsValid(opf) ? get_op_opfamily_strategy(o->opno, opf) : 0;
 	if (right && *strategy != 0)
 		*strategy = BTCommuteStrategyNumber(*strategy);
-	*k = (Const *) other;
 	return *strategy >= BTLessStrategyNumber && *strategy <= BTGreaterStrategyNumber;
 }
 
+static bool
+time_cmp_bound(const Node *c, const Var *v, Oid typid, int *strategy, Const **k)
+{
+	const Node *other;
+
+	if (!cmp_bound_other(c, v, typid, strategy, &other) ||
+		!IsA(other, Const) || ((const Const *) other)->constisnull || ((const Const *) other)->consttype != typid)
+		return false;
+	*k = (Const *) other;
+	return true;
+}
+
+static bool
+date_operand_bounds(const Node *other, List *rtable, int32 *lo_out, int32 *hi_out, bool *has_nobegin, bool *has_noend)
+{
+	*has_nobegin = *has_noend = false;
+	if (IsA(other, Const))
+	{
+		const Const *c = (const Const *) other;
+		DateADT		d;
+
+		if (c->constisnull || c->consttype != DATEOID)
+			return false;
+		d = DatumGetDateADT(c->constvalue);
+		if (DATE_NOT_FINITE(d))
+		{
+			*has_nobegin = DATE_IS_NOBEGIN(d);
+			*has_noend = DATE_IS_NOEND(d);
+			*lo_out = *hi_out = DATE_IS_NOBEGIN(d) ? PG_INT32_MIN : PG_INT32_MAX;
+			return true;
+		}
+		*lo_out = *hi_out = d;
+		return true;
+	}
+	if (IsA(other, Var) && rtable != NIL)
+	{
+		const Var  *v = (const Var *) other;
+		const RangeTblEntry *rte = v->varlevelsup == 0 && v->varno >= 1 && v->varno <= list_length(rtable) ?
+			rt_fetch(v->varno, rtable) : NULL;
+		int32		dlo = PG_INT32_MAX,
+					dhi = PG_INT32_MIN;
+		bool		any = false;
+
+		if (rte == NULL || rte->rtekind != RTE_VALUES || rte->values_lists == NIL || v->varattno < 1)
+			return false;
+		foreach_node(List, row, rte->values_lists)
+		{
+			const Const *c = v->varattno <= list_length(row) ? list_nth(row, v->varattno - 1) : NULL;
+			DateADT		d;
+
+			if (c == NULL || !IsA(c, Const) || c->consttype != DATEOID)
+				return false;
+			if (c->constisnull)
+				continue;
+			d = DatumGetDateADT(c->constvalue);
+			if (DATE_NOT_FINITE(d))
+			{
+				*has_nobegin |= DATE_IS_NOBEGIN(d);
+				*has_noend |= DATE_IS_NOEND(d);
+				continue;
+			}
+			dlo = Min(dlo, d);
+			dhi = Max(dhi, d);
+			any = true;
+		}
+		*lo_out = *has_nobegin ? PG_INT32_MIN : dlo;
+		*hi_out = *has_noend ? PG_INT32_MAX : dhi;
+		return any || *has_nobegin || *has_noend;
+	}
+	return false;
+}
+
+static bool
+date_cmp_bound(const Node *c, const Var *v, List *rtable, int *strategy, int32 *blo, int32 *bhi, bool *has_nobegin, bool *has_noend)
+{
+	const Node *other;
+
+	return cmp_bound_other(c, v, DATEOID, strategy, &other) &&
+		date_operand_bounds(other, rtable, blo, bhi, has_nobegin, has_noend);
+}
+
+static int
+trunc_unit_back_days(const Const *u)
+{
+	static const struct
+	{
+		const char *name;
+		int			days;
+	} map[] = {
+		{"microsecond", 1}, {"microseconds", 1}, {"millisecond", 1}, {"milliseconds", 1}, {"second", 1}, {"seconds", 1}, {"minute", 1}, {"minutes", 1}, {"hour", 1}, {"hours", 1}, {"day", 1}, {"days", 1},
+		{"week", 7}, {"weeks", 7}, {"month", 31}, {"months", 31}, {"quarter", 92}, {"quarters", 92}, {"year", 366}, {"years", 366},
+		{"decade", 366002}, {"decades", 366002}, {"century", 366002}, {"centuries", 366002}, {"millennium", 366002}, {"millennia", 366002},
+	};
+	char	   *s;
+	int			days = -1;
+
+	if (u == NULL || !IsA(u, Const) || u->constisnull || u->consttype != TEXTOID)
+		return -1;
+	s = TextDatumGetCString(u->constvalue);
+	for (int i = 0; i < lengthof(map) && days < 0; i++)
+		if (pg_strcasecmp(s, map[i].name) == 0)
+			days = map[i].days;
+	pfree(s);
+	return days;
+}
+
+static const Query *find_cte_values_query(const Var *rv, const List *rtable, const List *queries, int *att_out);
+
 bool
-agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals)
+agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, int64 *max_days)
+{
+	int64		mlo = PG_INT64_MAX,
+				mhi = PG_INT64_MIN;
+	bool		any = false;
+
+	while (n != NULL && IsA(n, RelabelType))
+		n = (Node *) ((RelabelType *) n)->arg;
+	if (n == NULL)
+		return false;
+	if (IsA(n, Const))
+	{
+		const Const *c = (const Const *) n;
+		const Interval *iv;
+		int64		lo_d,
+					hi_d;
+
+		if (c->consttype != INTERVALOID)
+			return false;
+		if (c->constisnull)
+		{
+			*min_days = *max_days = 0;
+			return true;
+		}
+		iv = DatumGetIntervalP(c->constvalue);
+		if (INTERVAL_NOT_FINITE(iv) || iv->month < -120000 || iv->month > 120000 ||
+			iv->day < -4000000 || iv->day > 4000000 ||
+			iv->time < -INT64CONST(4000000) * USECS_PER_DAY || iv->time > INT64CONST(4000000) * USECS_PER_DAY)
+			return false;
+		lo_d = (int64) iv->day + (iv->month >= 0 ? (int64) iv->month * 28 : (int64) iv->month * 31) +
+			(iv->time / USECS_PER_DAY) - (iv->time % USECS_PER_DAY < 0 ? 1 : 0);
+		hi_d = (int64) iv->day + (iv->month >= 0 ? (int64) iv->month * 31 : (int64) iv->month * 28) +
+			(iv->time / USECS_PER_DAY) + (iv->time % USECS_PER_DAY > 0 ? 1 : 0);
+		*min_days = lo_d;
+		*max_days = hi_d;
+		return true;
+	}
+	if (IsA(n, Var) && rtable != NIL)
+	{
+		const Var  *v = (const Var *) n;
+		int			att = 0;
+		const Query *vq = v->varlevelsup == 0 ? find_cte_values_query(v, rtable, queries, &att) : NULL;
+		const RangeTblEntry *vrte = vq != NULL && vq->rtable != NIL ? linitial_node(RangeTblEntry, vq->rtable) :
+			(vq == NULL && att > 0 && v->varno >= 1 && v->varno <= list_length(rtable) ? rt_fetch(v->varno, rtable) : NULL);
+
+		if (vrte == NULL || vrte->rtekind != RTE_VALUES || vrte->values_lists == NIL || att < 1)
+			return false;
+		foreach_node(List, row, vrte->values_lists)
+		{
+			Node	   *cell = att <= list_length(row) ? list_nth(row, att - 1) : NULL;
+			int64		clo,
+						chi;
+
+			if (cell == NULL || !IsA(cell, Const) || ((Const *) cell)->consttype != INTERVALOID)
+				return false;
+			if (((Const *) cell)->constisnull)
+				continue;
+			if (!agg_interval_day_bounds(cell, NIL, NIL, &clo, &chi))
+				return false;
+			mlo = Min(mlo, clo);
+			mhi = Max(mhi, chi);
+			any = true;
+		}
+		*min_days = any ? mlo : 0;
+		*max_days = any ? mhi : 0;
+		return true;
+	}
+	return false;
+}
+
+bool
+agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List *rtable)
 {
 	int32		dlo = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
 				dhi = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
@@ -358,6 +550,30 @@ agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals)
 		n = (Node *) ((RelabelType *) n)->arg;
 	if (n == NULL)
 		return false;
+	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 &&
+		(((FuncExpr *) n)->funcid == F_DATE_TIMESTAMPTZ || ((FuncExpr *) n)->funcid == F_DATE_TIMESTAMP))
+	{
+		const FuncExpr *tr = (const FuncExpr *) linitial(((FuncExpr *) n)->args);
+
+		if (IsA(tr, FuncExpr) && list_length(tr->args) == 2 &&
+			(tr->funcid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ || tr->funcid == F_DATE_TRUNC_TEXT_TIMESTAMP))
+		{
+			const int	back = trunc_unit_back_days(linitial(tr->args));
+			Node	   *ts_arg = lsecond(tr->args);
+
+			while (ts_arg != NULL && IsA(ts_arg, RelabelType))
+				ts_arg = (Node *) ((RelabelType *) ts_arg)->arg;
+			if (back >= 0 && ts_arg != NULL && IsA(ts_arg, FuncExpr) && list_length(((FuncExpr *) ts_arg)->args) == 1 &&
+				(((FuncExpr *) ts_arg)->funcid == F_TIMESTAMPTZ_DATE || ((FuncExpr *) ts_arg)->funcid == F_TIMESTAMP_DATE))
+			{
+				const int32 margin = ((FuncExpr *) ts_arg)->funcid == F_TIMESTAMPTZ_DATE ? 1 : 0;
+				const int64 nlo = Max((int64) lo + back, (int64) (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + margin),
+							nhi = Min((int64) hi, (int64) (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - margin);
+
+				return nlo <= nhi && agg_date_in_range(linitial(((FuncExpr *) ts_arg)->args), (int32) nlo, (int32) nhi, allow_inf, quals, rtable);
+			}
+		}
+	}
 	if (IsA(n, Const))
 	{
 		const Const *c = (const Const *) n;
@@ -370,43 +586,82 @@ agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals)
 		d = DatumGetDateADT(c->constvalue);
 		return DATE_NOT_FINITE(d) ? allow_inf : d >= lo && d <= hi;
 	}
-	if (!IsA(n, Var) || exprType(n) != DATEOID || quals == NULL)
+	if (!IsA(n, Var) || exprType(n) != DATEOID)
 		return false;
-	foreach_ptr(Node, c, IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
+	if (rtable != NIL)
+	{
+		int32		vlo,
+					vhi;
+		bool		has_nb,
+					has_ne;
+
+		if (date_operand_bounds(n, rtable, &vlo, &vhi, &has_nb, &has_ne))
+		{
+			if (!allow_inf && (has_nb || has_ne))
+				return false;
+			if (!has_nb && !has_ne && vlo >= lo && vhi <= hi)
+				return true;
+			if (!has_nb && !has_ne)
+			{
+				dlo = Max(dlo, vlo);
+				dhi = Min(dhi, vhi);
+				no_lo_inf = no_hi_inf = true;
+			}
+		}
+	}
+	if (quals == NULL && !(no_lo_inf && no_hi_inf))
+		return false;
+	foreach_ptr(Node, c, quals == NULL ? NIL : IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
 	{
 		int			strat;
-		Const	   *k;
-		DateADT		d;
+		int32		blo,
+					bhi;
+		bool		has_nb,
+					has_ne;
 
-		if (!time_cmp_bound(c, (const Var *) n, DATEOID, &strat, &k))
+		if (!date_cmp_bound(c, (const Var *) n, rtable, &strat, &blo, &bhi, &has_nb, &has_ne))
 			continue;
-		d = DatumGetDateADT(k->constvalue);
-		if (DATE_NOT_FINITE(d))
+		if (strat == BTEqualStrategyNumber)
 		{
-			if ((strat == BTGreaterStrategyNumber && DATE_IS_NOBEGIN(d)) || (strat == BTGreaterEqualStrategyNumber && !DATE_IS_NOBEGIN(d)))
+			if (!has_nb)
+			{
 				no_lo_inf = true;
-			if ((strat == BTLessStrategyNumber && DATE_IS_NOEND(d)) || (strat == BTLessEqualStrategyNumber && !DATE_IS_NOEND(d)))
+				dlo = Max(dlo, blo);
+			}
+			if (!has_ne)
+			{
 				no_hi_inf = true;
-			continue;
+				dhi = Min(dhi, bhi);
+			}
 		}
-		if (strat == BTEqualStrategyNumber || strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
+		if (strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
 		{
-			no_lo_inf = true;
-			if (strat != BTGreaterStrategyNumber || d < PG_INT32_MAX)
-				dlo = Max(dlo, d + (strat == BTGreaterStrategyNumber));
+			if (!has_nb)
+			{
+				no_lo_inf = true;
+				if (strat != BTGreaterStrategyNumber || blo < PG_INT32_MAX)
+					dlo = Max(dlo, blo + (strat == BTGreaterStrategyNumber));
+			}
+			else if (strat == BTGreaterStrategyNumber && !has_ne)
+				no_lo_inf = true;
 		}
-		if (strat == BTEqualStrategyNumber || strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
+		if (strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
 		{
-			no_hi_inf = true;
-			if (strat != BTLessStrategyNumber || d > PG_INT32_MIN)
-				dhi = Min(dhi, d - (strat == BTLessStrategyNumber));
+			if (!has_ne)
+			{
+				no_hi_inf = true;
+				if (strat != BTLessStrategyNumber || bhi > PG_INT32_MIN)
+					dhi = Min(dhi, bhi - (strat == BTLessStrategyNumber));
+			}
+			else if (strat == BTLessStrategyNumber && !has_nb)
+				no_hi_inf = true;
 		}
 	}
 	return (allow_inf || (no_lo_inf && no_hi_inf)) && dlo <= dhi && dlo >= lo && dhi <= hi;
 }
 
 bool
-agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals)
+agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals, List *rtable)
 {
 	Oid			t;
 	int64		vlo = MIN_TIMESTAMP,
@@ -426,16 +681,28 @@ agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals
 		const int64 dlo = lo_us / USECS_PER_DAY + (lo_us % USECS_PER_DAY > 0),
 					dhi = hi_us / USECS_PER_DAY - (hi_us % USECS_PER_DAY < 0);
 
-		return dlo <= dhi && agg_date_in_range(n, (int32) Max(dlo, min_d), (int32) Min(dhi, max_d), allow_inf, quals);
+		return dlo <= dhi && agg_date_in_range(n, (int32) Max(dlo, min_d), (int32) Min(dhi, max_d), allow_inf, quals, rtable);
 	}
 	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 &&
 		(((FuncExpr *) n)->funcid == F_TIMESTAMP_DATE || ((FuncExpr *) n)->funcid == F_TIMESTAMPTZ_DATE))
 	{
-		const int64 margin = ((FuncExpr *) n)->funcid == F_TIMESTAMPTZ_DATE ? USECS_PER_DAY : 0;
+		const int32 margin = ((FuncExpr *) n)->funcid == F_TIMESTAMPTZ_DATE ? 1 : 0;
+		const int32 min_d = (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + margin,
+					max_d = (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - margin;
+		const int64 dlo = lo_us / USECS_PER_DAY + (lo_us % USECS_PER_DAY > 0),
+					dhi = hi_us / USECS_PER_DAY - (hi_us % USECS_PER_DAY < 0);
+
+		return dlo <= dhi &&
+			agg_date_in_range(linitial(((FuncExpr *) n)->args), (int32) Max(dlo, min_d), (int32) Min(dhi, max_d), allow_inf, quals, rtable);
+	}
+	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 &&
+		(((FuncExpr *) n)->funcid == F_DATE_TIMESTAMP || ((FuncExpr *) n)->funcid == F_DATE_TIMESTAMPTZ))
+	{
+		const int64 margin = ((FuncExpr *) n)->funcid == F_DATE_TIMESTAMPTZ ? USECS_PER_DAY : 0;
 		const int64 nlo = Max(lo_us, MIN_TIMESTAMP) + margin,
 					nhi = Min(hi_us, END_TIMESTAMP - 1) - margin;
 
-		return nlo <= nhi && agg_time_in_range(linitial(((FuncExpr *) n)->args), nlo, nhi, allow_inf, quals);
+		return nlo <= nhi && agg_time_in_range(linitial(((FuncExpr *) n)->args), nlo, nhi, allow_inf, quals, rtable);
 	}
 	if (IsA(n, Const))
 	{
@@ -606,50 +873,6 @@ values_col_ranges_safe(const RangeTblEntry *vrte, int attno, Oid elem_type, bool
 	return vrte->values_lists != NIL;
 }
 
-static bool
-interval_const_small(const Node *e)
-{
-	const Const *c = (const Const *) e;
-	const Interval *iv;
-
-	if (e == NULL || !IsA(e, Const) || c->consttype != INTERVALOID)
-		return false;
-	if (c->constisnull)
-		return true;
-	iv = DatumGetIntervalP(c->constvalue);
-	return !INTERVAL_NOT_FINITE(iv) && iv->month >= -1200 && iv->month <= 1200 &&
-		iv->day >= -36600 && iv->day <= 36600 &&
-		iv->time >= -INT64CONST(36600) * USECS_PER_DAY && iv->time <= INT64CONST(36600) * USECS_PER_DAY;
-}
-
-static bool
-interval_small_safe(const Node *e, List *rtable, List *queries)
-{
-	const Var  *v;
-	int			att = 0;
-	const Query *vq;
-	const RangeTblEntry *vrte = NULL;
-
-	if (interval_const_small(e))
-		return true;
-	if (e == NULL || !IsA(e, Var))
-		return false;
-	v = (const Var *) e;
-	if (v->varlevelsup != 0)
-		return false;
-	vq = find_cte_values_query(v, rtable, queries, &att);
-	if (vq != NULL && vq->rtable != NIL)
-		vrte = linitial_node(RangeTblEntry, vq->rtable);
-	else if (vq == NULL && att > 0 && v->varno >= 1 && v->varno <= (Index) list_length(rtable))
-		vrte = rt_fetch(v->varno, rtable);
-	if (vrte == NULL || vrte->rtekind != RTE_VALUES || att < 1 || vrte->values_lists == NIL)
-		return false;
-	foreach_ptr(List, row, vrte->values_lists)
-		if (att > list_length(row) || !interval_const_small((const Node *) list_nth(row, att - 1)))
-			return false;
-	return true;
-}
-
 bool
 agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi)
 {
@@ -685,7 +908,7 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 	v = (const Var *) ts_arg;
 	if (v->varlevelsup != 0)
 		return false;
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
+	foreach_ptr(Node, c, IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals))
 	{
 		const OpExpr *op;
 		const Node *l,
@@ -731,44 +954,45 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 }
 
 bool
-agg_date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
+agg_extract_date_range(List *args, int64 *lo, int64 *hi)
 {
-	if ((strcmp(name, "date_timestamp") == 0 || strcmp(name, "date_timestamptz") == 0) && list_length(args) == 1)
+	static const struct
 	{
-		const int32 margin = strcmp(name, "date_timestamptz") == 0 ? 1 : 0;
+		const char *name;
+		int64		lo;
+		int64		hi;
+	} fields[] = {
+		{"month", 1, 12}, {"day", 1, 31}, {"doy", 1, 366}, {"dow", 0, 6},
+		{"isodow", 1, 7}, {"quarter", 1, 4}, {"week", 1, 53},
+		{"year", -4713, 5874897}, {"isoyear", -4713, 5874897},
+		{"decade", -472, 587489}, {"century", -48, 58749}, {"millennium", -5, 5875},
+	};
+	const Node *arg = list_length(args) == 1 ? linitial(args) : NULL;
+	const FuncExpr *f;
+	const Const *u;
+	char	   *s;
+	bool		ok = false;
 
-		return ignore_bc_trunc ||
-			agg_date_in_range(linitial(args), (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + margin,
-							  (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - margin, true, quals) ||
-			agg_ts_arg_safe_in_quals(linitial(args), quals, rtable, queries, true);
-	}
-	if ((strcmp(name, "date_pl_interval") == 0 || strcmp(name, "date_mi_interval") == 0 || strcmp(name, "interval_pl_date") == 0) && list_length(args) == 2)
-	{
-		const bool	iv_first = strcmp(name, "interval_pl_date") == 0;
-		const Node *d = iv_first ? lsecond(args) : linitial(args);
-		const Node *iv = iv_first ? linitial(args) : lsecond(args);
-
-		return interval_small_safe(iv, rtable, queries) && agg_ts_arg_safe_in_quals(d, quals, rtable, queries, true);
-	}
-	if ((strcmp(name, "date_pli") == 0 || strcmp(name, "date_mii") == 0 || strcmp(name, "integer_pl_date") == 0) && list_length(args) == 2)
-	{
-		const bool	int_first = strcmp(name, "integer_pl_date") == 0;
-		const Const *k = int_first ? linitial(args) : lsecond(args);
-		Node	   *d = int_first ? lsecond(args) : linitial(args);
-		int64		delta;
-		const int32 min_d = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
-					max_d = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
-		int64		lo,
-					hi;
-
-		if (!IsA(k, Const) || k->consttype != INT4OID)
-			return false;
-		if (k->constisnull)
-			return true;
-		delta = strcmp(name, "date_mii") == 0 ? -(int64) DatumGetInt32(k->constvalue) : (int64) DatumGetInt32(k->constvalue);
-		lo = Max((int64) min_d, (int64) min_d - delta);
-		hi = Min((int64) max_d, (int64) max_d - delta);
-		return lo <= hi && agg_date_in_range(d, (int32) lo, (int32) hi, true, quals);
-	}
-	return false;
+	while (arg != NULL && IsA(arg, RelabelType))
+		arg = (const Node *) ((const RelabelType *) arg)->arg;
+	if (arg == NULL || !IsA(arg, FuncExpr))
+		return false;
+	f = (const FuncExpr *) arg;
+	if (f->funcid != F_EXTRACT_TEXT_DATE || list_length(f->args) != 2)
+		return false;
+	u = linitial(f->args);
+	if (!IsA(u, Const) || u->constisnull || u->consttype != TEXTOID)
+		return false;
+	s = TextDatumGetCString(u->constvalue);
+	for (int i = 0; i < lengthof(fields) && !ok; i++)
+		if (pg_strcasecmp(s, fields[i].name) == 0)
+		{
+			if (lo != NULL)
+				*lo = fields[i].lo;
+			if (hi != NULL)
+				*hi = fields[i].hi;
+			ok = true;
+		}
+	pfree(s);
+	return ok;
 }

@@ -193,7 +193,8 @@ arm_tables(PlannerInfo *sub)
 	{
 		const RelOptInfo *r = sub->simple_rel_array[i];
 
-		if (r == NULL ? planner_rt_fetch(i, sub)->rtekind == RTE_RELATION : r->reloptkind == RELOPT_BASEREL)
+		if (r == NULL ? planner_rt_fetch(i, sub)->rtekind == RTE_RELATION :
+			(r->reloptkind == RELOPT_BASEREL && !sift_two_optional_lateral(sub, i)))
 			rels = lappend_oid(rels, from_table(sub->parse, i));
 	}
 	list_sort(rels, list_oid_cmp);
@@ -880,11 +881,15 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	double		cells = 0,
 				pg_cells = 0,
 				groups = 1,
-				startup = 0;
-	const double normal = cheapest_total(output_rel, &groups);
+				startup = 0,
+				normal;
 	List	   *arms = NIL;
 	const bool	sorted = t->sorted && t->sort != NIL;
 	bool		parallel_safe = outer_parallel_safe(t, output_rel, having);
+
+	if (t->root->numOrderedAggs > 0)
+		sift_agg_price_distinct_sorts(t->root, output_rel);
+	normal = cheapest_total(output_rel, &groups);
 
 	for (int i = 0; i < t->narms; i++)
 	{
@@ -894,6 +899,7 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 		parallel_safe &= t->arm[i].path->parallel_safe;
 		arms = lappend(arms, t->arm[i].path);
 	}
+	startup = Max(startup - sift_agg_two_shared_savings(arms), 0.0);
 	for (int d = 0; d < t->ndims; d++)
 	{
 		const int	npairs = list_length(t->dim[d].cell_keys);
