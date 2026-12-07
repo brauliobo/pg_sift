@@ -696,8 +696,7 @@ two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
 		{
 			if (!*used_fallback)
 			{
-				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0 &&
-					ctx->pb.bound && !ctx->pb.usable)
+				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0)
 				{
 					sift_f2_unnest_pull_end(u);
 					return false;

@@ -509,6 +509,95 @@ probe_hashed(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	return hits;
 }
 
+#define PROBE_MEMO_SLOTS 256
+
+typedef struct ProbeMemoKey
+{
+	uint64 word[SIFT_STAR_MAX_KEYS][2];
+	uint32 nulls;
+} ProbeMemoKey;
+
+typedef struct ProbeMemoEntry
+{
+	ProbeMemoKey key;
+	uint32 match;
+} ProbeMemoEntry;
+
+static bool
+probe_memo_eligible(const SiftStarDim *d, const SiftStarProbe *p)
+{
+	int codes = 0;
+
+	for (int k = 0; k < d->shape.nkeys; k++)
+	{
+		const SiftVec *v = p->key[k];
+
+		if (v->nan != NULL || (v->type != SVEC_DICT32 && v->type != SVEC_STRVIEW &&
+							  v->type != SVEC_I32 && v->type != SVEC_I64 && v->type != SVEC_BOOL))
+			return false;
+		codes += v->type == SVEC_DICT32;
+	}
+	return codes > 0 && d->shape.nkeys > 1;
+}
+
+static inline bool
+probe_memo_key(const SiftStarDim *d, const SiftStarProbe *p, uint32 row, ProbeMemoKey *key)
+{
+	for (int k = 0; k < d->shape.nkeys; k++)
+	{
+		const SiftVec *v = p->key[k];
+
+		if (!v->all_valid && !sift_star_bit_at(v->valid, row))
+		{
+			if (!((d->shape.null_safe >> k) & 1))
+				return false;
+			key->nulls |= UINT32_C(1) << k;
+		}
+		else if (v->type == SVEC_STRVIEW)
+			memcpy(key->word[k], &((const SiftStrView *) v->data)[row], sizeof(key->word[k]));
+		else if (v->type == SVEC_DICT32 || v->type == SVEC_I32)
+			key->word[k][0] = ((const uint32 *) v->data)[row];
+		else if (v->type == SVEC_I64)
+			key->word[k][0] = ((const uint64 *) v->data)[row];
+		else
+			key->word[k][0] = ((const uint8 *) v->data)[row];
+	}
+	return true;
+}
+
+/* Codes are local to the input vectors. Long string views keep their pointer identity within this probe. */
+static uint32
+probe_memo(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
+{
+	ProbeMemoEntry memo[PROBE_MEMO_SLOTS];
+	bool occupied[PROBE_MEMO_SLOTS] = {0};
+	uint32 hits = 0;
+
+	for (uint32 r = 0; r < p->n; r++)
+	{
+		ProbeMemoKey key = {0};
+
+		match[r] = 0;
+		if (!sift_star_bit_at(p->active, r) || !probe_memo_key(d, p, r, &key))
+			continue;
+		uint64 hash = key.nulls;
+
+		for (int k = 0; k < d->shape.nkeys; k++)
+			hash = (hash * 31 + key.word[k][0]) * UINT64CONST(0x9e3779b97f4a7c15) + key.word[k][1];
+		const uint32 slot = sift_star_mix64(hash) & (PROBE_MEMO_SLOTS - 1);
+		ProbeMemoEntry *e = &memo[slot];
+
+		if (!occupied[slot] || key.nulls != e->key.nulls || memcmp(key.word, e->key.word, sizeof(key.word)) != 0)
+		{
+			*e = (ProbeMemoEntry) {.key = key,.match = hash_first(d, p, r)};
+			occupied[slot] = true;
+		}
+		match[r] = e->match;
+		hits += e->match != 0;
+	}
+	return hits;
+}
+
 uint32
 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 {
@@ -517,7 +606,7 @@ sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match)
 	SiftStarCursor cur = {.hit_cap = 1,.hit = &first};
 
 	if (!sift_star_is_range(&d->shape) && !d->dense)
-		return probe_hashed(d, p, match);
+		return probe_memo_eligible(d, p) ? probe_memo(d, p, match) : probe_hashed(d, p, match);
 	for (uint32 r = 0; r < p->n; r++)
 	{
 		match[r] = first_match(d, p, p->active, r, &cur);

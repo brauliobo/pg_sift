@@ -162,7 +162,7 @@ jsonb_build_object('src', CASE WHEN f.src_id IN (SELECT id FROM t_sources) THEN 
 SET max_parallel_workers_per_gather = 0;
 SET enable_seqscan = off;
 SELECT set_config('max_parallel_workers_per_gather', pw::text, false) AS pw, dimension,
-       (two_stream_check(two_stream_query('day', dimension), 2, lookup_scan => 'Index Only Scan')).*
+       (two_stream_check(two_stream_query('day', dimension), 3, lookup_scan => 'Index Only Scan')).*
 FROM (VALUES (0), (2)) workers(pw)
 CROSS JOIN (VALUES
   ($$CASE WHEN f.src_id IN (SELECT id FROM t_sources)

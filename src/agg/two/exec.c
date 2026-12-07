@@ -694,7 +694,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						plans[pair_a0].pair_disjoint_ecol = pair_sub_ecol;
 						plans[pair_a0].pair_ok_grans = plans[pair_a1].pair_check_grans = pgs;
 					}
-					plans[a].bail_no_cube = defer && a == pair_a0 && rem_arms == NIL;
+					plans[a].bail_no_cube = defer && a == pair_a0;
 					run_preagg = run_preagg_arm(st, estate, subs[a], csss[a], ists[a], st->spec, &plans[a],
 											   hash, fold, plans[a].bail_no_cube);
 					if (!run_preagg)

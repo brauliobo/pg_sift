@@ -689,7 +689,7 @@ bounded_date_key(const StreamArm *arm, const Node *n, const SiftAggPipe *dims)
 	if (unit->constisnull || v->varattno <= 0 || v->varattno > x->nrcol)
 		return false;
 	char *name = TextDatumGetCString(unit->constvalue);
-	const bool supported = pg_strcasecmp(name, "day") == 0 || pg_strcasecmp(name, "month") == 0;
+	const bool supported = pg_strcasecmp(name, "day") == 0 || pg_strcasecmp(name, "week") == 0 || pg_strcasecmp(name, "month") == 0;
 
 	pfree(name);
 	if (!supported)
@@ -753,7 +753,7 @@ filter_dim(const SiftAggExt *x, const SiftStarDim *dim, int d)
 	const SiftAggXDim *xd = &x->dim[d];
 	const SiftAggJoinMode mode = xd->mode;
 
-	return x->on[d] == NIL && xd->nkeys == 1 && xd->kx[0] == 0 && xd->fsrc[0] == SAGG_SRC_ATTR &&
+	return x->on[d] == NIL && dim->shape.null_safe == 0 && xd->nkeys == 1 && xd->kx[0] == 0 && xd->fsrc[0] == SAGG_SRC_ATTR &&
 		(mode == SAGG_J_SEMI_EQUI || (mode == SAGG_J_INNER_EQUI && dim->unique_keys));
 }
 
@@ -822,7 +822,7 @@ bind_intersection(const StreamArm *arm, const StreamArm *base, const SiftStarDim
 		if (small == NULL || b->nrows < small->nrows)
 			small = b;
 	}
-	return n >= 2 && small->nrows <= 4096 && same_intersection(a, dims, n, small) ? mask : 0;
+	return n > 0 && small->nrows <= 4096 && same_intersection(a, dims, n, small) ? mask : 0;
 }
 
 static bool

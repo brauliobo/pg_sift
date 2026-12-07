@@ -390,6 +390,17 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 	stream_serial(f, bs, keys, args);
 }
 
+static void
+stream_lookup_codes(UnRun *u)
+{
+	const UnStream *st = &u->st[0];
+	SiftF2PullGroup *group = &u->ps.group[0];
+
+	for (int c = 0; c < group->nchild; c++)
+		if (group->child[c].type == SVEC_STRVIEW && !OidIsValid(st->el->col_valid_type[st->child_slot[c]]))
+			group->child[c].type = SVEC_DICT32;
+}
+
 static bool
 stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs, TwoHash *spine, TupleTableSlot *probe,
 			const List *spine_keys, MemoryContext cx)
@@ -421,6 +432,7 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	if (st->star != NULL && src->index != NULL)
 		keys = sift_agg_star_scan_keys(st->star, src->index, keys, 0, src->ops->zone->in_keys_max, &nkeys);
 	sift_f2_unnest_open(u, spec, NULL, src->heap, src->index, keys, nkeys, st->css.ss.ps.state->es_snapshot, &st->stats, st->star);
+	stream_lookup_codes(u);
 	u->stream_rejected = &f.rejected;
 	u->pipe->sink = stream_batch;
 	u->pipe->sink_arg = &f;
