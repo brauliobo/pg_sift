@@ -161,7 +161,7 @@ extern bool sift_cte_is_jsonb_srf_oid(Oid funcid);
 extern bool sift_cte_body_filters(const Query *body);
 extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
 										 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
-										 const List *stack, const List *parents_top_first, const Query *owner,
+										 bool inline_dimension, const List *stack, const List *parents_top_first, const Query *owner,
 										 const Query *body, const char *name, const List *safe_queries,
 										 List **fence_rtes, List **deferred_fence_rtes);
 extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,

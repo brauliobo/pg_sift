@@ -36,8 +36,8 @@ INSERT INTO cases VALUES
 		UNION ALL SELECT 'b', count(*) FROM facts f JOIN d ON d.id = f.dim1_id$q$),
 	(4, 'shared CTE, priced: both planned',
 	 $q$WITH scoped AS (SELECT entity_id FROM entity_groups WHERE group_id = 3)
-		SELECT a.c, b.s FROM (SELECT count(*) AS c FROM facts f JOIN scoped s ON s.entity_id = f.entity_id WHERE f.amount > plan_tick(0)) a,
-		(SELECT sum(f.amount) AS s FROM facts f JOIN scoped s ON s.entity_id = f.entity_id) b$q$),
+		SELECT a.c, b.s FROM (SELECT count(*) AS c FROM facts f JOIN scoped s ON s.entity_id = f.entity_id) a,
+		(SELECT sum(f.amount) AS s FROM facts f JOIN scoped s ON s.entity_id = f.entity_id) b LIMIT plan_tick(1)$q$),
 	(5, 'stripped key table, no aggregate scan: the original planned too',
 	 $q$SELECT f.id, f.amount FROM facts f JOIN entities e ON f.entity_id = e.id WHERE f.id < 5 AND f.amount > plan_tick(0)$q$),
 	(6, 'no rewrite: once',

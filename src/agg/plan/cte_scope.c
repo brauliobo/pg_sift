@@ -6,16 +6,21 @@
 #include "catalog/pg_class_d.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_proc_d.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
+#include "agg/call_raises.h"
+#include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_scope.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
+#include "agg/sort_raises.h"
 #include "core/compat.h"
 
 static bool
@@ -137,7 +142,7 @@ leader_only_call(Oid funcid, void *context)
 { return func_parallel(funcid) != PROPARALLEL_SAFE; }
 
 static bool
-unsafe_scope_node(Node *n, void *context)
+unsafe_scope_node(Node *n, List **relids)
 {
 	if (n == NULL)
 		return false;
@@ -146,15 +151,18 @@ unsafe_scope_node(Node *n, void *context)
 	{
 		Query	   *q = castNode(Query, n);
 
-		return !scope_body_shape(q) || contain_vars_of_level(n, 1) ||
-			query_tree_walker(q, unsafe_scope_node, context, QTW_EXAMINE_RTES_BEFORE);
+		return !scope_body_shape(q) || agg_query_has_outer_refs(q) ||
+			query_tree_walker(q, unsafe_scope_node, relids, QTW_EXAMINE_RTES_BEFORE);
 	}
 	if (IsA(n, RangeTblEntry))
 	{
 		const RangeTblEntry *rte = castNode(RangeTblEntry, n);
 
 		if (rte->rtekind == RTE_RELATION)
-			return !plain_scope_rel(rte) || sift_agg_rel_scannable(rte->relid);
+		{
+			*relids = list_append_unique_oid(*relids, rte->relid);
+			return !plain_scope_rel(rte);
+		}
 		return rte->lateral || (rte->rtekind != RTE_JOIN && rte->rtekind != RTE_SUBQUERY);
 	}
 	if (IsA(n, SubLink))
@@ -164,7 +172,7 @@ unsafe_scope_node(Node *n, void *context)
 		if (sub->subLinkType != ANY_SUBLINK && sub->subLinkType != EXISTS_SUBLINK)
 			return true;
 	}
-	return check_functions_in_node(n, leader_only_call, NULL) || expression_tree_walker(n, unsafe_scope_node, context);
+	return check_functions_in_node(n, leader_only_call, NULL) || expression_tree_walker(n, unsafe_scope_node, relids);
 }
 
 typedef struct ScopeUse
@@ -185,6 +193,7 @@ typedef struct ScopeReaders
 {
 	const CommonTableExpr *target;
 	List	   *stack;
+	List	   *dimension_relids;
 	HTAB	   *memo;
 } ScopeReaders;
 
@@ -203,7 +212,8 @@ static ScopeUse
 scope_rte_use(const RangeTblEntry *rte, ScopeReaders *w)
 {
 	if (rte->rtekind == RTE_RELATION)
-		return (ScopeUse) {.fact = sift_agg_rel_scannable(rte->relid)};
+		return (ScopeUse) {.fact = !list_member_oid(w->dimension_relids, rte->relid) &&
+			sift_agg_rel_scannable(rte->relid)};
 	if (rte->rtekind == RTE_SUBQUERY)
 		return scope_query_use(rte->subquery, w);
 	if (rte->rtekind != RTE_CTE || rte->self_reference)
@@ -286,37 +296,180 @@ scope_query_use(Query *q, ScopeReaders *w)
 	return use;
 }
 
+typedef struct ReaderScope
+{
+	List	   *queries;
+	const CommonTableExpr *dimension;
+} ReaderScope;
+
+static bool reader_dimension_input(Node *n, ReaderScope *scope);
+
+static bool
+reader_dimension_var(const Var *v, const ReaderScope *scope)
+{
+	const Query *q;
+	const RangeTblEntry *rte;
+	Query	   *sub = NULL;
+	int			level = v->varlevelsup;
+	Node	   *input = NULL;
+
+	if (level >= list_length(scope->queries) || v->varno == 0 || IS_SPECIAL_VARNO(v->varno))
+		return true;
+	q = list_nth_node(Query, scope->queries, level);
+	rte = rt_fetch(v->varno, q->rtable);
+	if (rte->rtekind == RTE_RELATION)
+		return false;
+	if (v->varattno <= 0)
+		return true;
+	if (rte->rtekind == RTE_CTE && !rte->self_reference)
+	{
+		level += rte->ctelevelsup;
+		if (level >= list_length(scope->queries))
+			return true;
+		q = list_nth_node(Query, scope->queries, level);
+		foreach_node(CommonTableExpr, cte, q->cteList)
+			if (strcmp(cte->ctename, rte->ctename) == 0)
+			{
+				if (cte == scope->dimension || cte->cterecursive)
+					return true;
+				sub = castNode(Query, cte->ctequery);
+				break;
+			}
+	}
+	else if (rte->rtekind == RTE_SUBQUERY)
+		sub = rte->subquery;
+	else if (rte->rtekind == RTE_JOIN)
+		input = list_nth(rte->joinaliasvars, v->varattno - 1);
+	else if (rte->rtekind == RTE_FUNCTION)
+		input = (Node *) rte->functions;
+
+	if (sub != NULL && sub->setOperations == NULL)
+	{
+		const TargetEntry *te = get_tle_by_resno(sub->targetList, v->varattno);
+
+		if (te != NULL)
+			input = (Node *) te->expr;
+	}
+	if (input == NULL)
+		return true;
+
+	ReaderScope source = {.queries = list_copy_tail(scope->queries, level), .dimension = scope->dimension};
+	bool		depends;
+
+	if (sub != NULL)
+		source.queries = lcons(sub, source.queries);
+	depends = reader_dimension_input(input, &source);
+	list_free(source.queries);
+	return depends;
+}
+
+static bool
+reader_dimension_input(Node *n, ReaderScope *scope)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	check_stack_depth();
+	if (IsA(n, Var))
+		return reader_dimension_var(castNode(Var, n), scope);
+	if (IsA(n, Query) || IsA(n, Param) || IsA(n, CaseTestExpr) || IsA(n, PlaceHolderVar))
+		return true;
+	return expression_tree_walker(n, reader_dimension_input, scope);
+}
+
+static bool reader_dimension_raises(Node *n, ReaderScope *scope);
+
+static bool
+reader_query_dimension_raises(Query *q, ReaderScope *scope)
+{
+	return agg_query_sorts_raise(q) || agg_query_derives_raising(q) ||
+		(agg_limit_raises(q->limitCount) && reader_dimension_input(q->limitCount, scope)) ||
+		(agg_limit_raises(q->limitOffset) && reader_dimension_input(q->limitOffset, scope)) ||
+		query_tree_walker(q, reader_dimension_raises, scope, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
+}
+
+static bool
+reader_dimension_raises(Node *n, ReaderScope *scope)
+{
+	Query	   *q = linitial_node(Query, scope->queries);
+
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	check_stack_depth();
+	CHECK_FOR_INTERRUPTS();
+	if (IsA(n, Query))
+	{
+		bool		raises;
+
+		q = castNode(Query, n);
+		scope->queries = lcons(q, scope->queries);
+		raises = reader_query_dimension_raises(q, scope);
+		scope->queries = list_delete_first(scope->queries);
+		return raises;
+	}
+	if (IsA(n, RangeTblEntry))
+		return castNode(RangeTblEntry, n)->rtekind == RTE_TABLEFUNC;
+	/* Check individual expressions without assuming a reader's quals run before them. */
+	if (IsA(n, FromExpr) || IsA(n, JoinExpr) || IsA(n, List) || IsA(n, BoolExpr) ||
+		IsA(n, TargetEntry) || IsA(n, CommonTableExpr) || IsA(n, RangeTblFunction))
+		return expression_tree_walker(n, reader_dimension_raises, scope);
+	return reader_dimension_input(n, scope) && agg_query_qual_may_raise(q, n);
+}
+
 /* A reader that needs an evaluation fence keeps its MATERIALIZED barrier. */
 static bool
 quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *cte, const List *safe_queries)
 {
 	List	   *fences = NIL,
 			   *deferred = NIL;
-	const bool	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, safe_queries, false,
+	List	   *independent = NIL;
+	bool		ok;
+
+	foreach_ptr(Query, q, safe_queries)
+	{
+		ReaderScope scope = {.queries = sift_cte_ancestors(top, q), .dimension = cte};
+
+		if (!reader_query_dimension_raises(q, &scope))
+			independent = lappend(independent, q);
+		list_free(scope.queries);
+	}
+	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_DIMENSION, independent, false,
 												NULL, NULL, &fences, &deferred) && fences == NIL && deferred == NIL;
 
+	list_free(independent);
 	list_free(fences);
 	list_free(deferred);
 	return ok;
 }
 
 bool
-sift_cte_priced_dimension(const CommonTableExpr *cte, Query *top, const Query *owner, const List *safe_queries)
+sift_cte_dimension_candidate(const CommonTableExpr *cte, Query *top)
 {
 	Query	   *body = castNode(Query, cte->ctequery);
-	HASHCTL		ctl = {.keysize = sizeof(cte), .entrysize = sizeof(ScopeReader)};
+	HASHCTL		ctl = {.keysize = sizeof(cte), .entrysize = sizeof(ScopeReader), .hcxt = CurrentMemoryContext};
 	ScopeReaders w = {.target = cte};
 	ScopeUse	use;
 
 	if (cte->cterecursive || cte->cterefcount < 1 || cte->cterefcount > CTE_MAX_COPIES ||
 		(cte->ctematerialized != CTEMaterializeAlways &&
-		 !(cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount > 1 && body->hasSubLinks)) ||
-		unsafe_scope_node((Node *) body, NULL) || contain_volatile_functions((Node *) body) ||
-		agg_cte_query_may_raise((Node *) body))
+		 !(cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount > 1 && body->hasSubLinks)))
 		return false;
-	w.memo = hash_create("sift scope dimension readers", 16, &ctl, HASH_ELEM | HASH_BLOBS);
+	if (unsafe_scope_node((Node *) body, &w.dimension_relids) ||
+		contain_volatile_functions((Node *) body) || agg_cte_query_may_raise((Node *) body))
+	{
+		list_free(w.dimension_relids);
+		return false;
+	}
+	w.memo = hash_create("sift scope dimension readers", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	use = scope_query_use(top, &w);
 	hash_destroy(w.memo);
-	return use.paired && use.copies <= CTE_MAX_COPIES &&
-		quiet_dimension_readers(top, owner, cte, safe_queries);
+	list_free(w.dimension_relids);
+	return use.paired && use.copies <= CTE_MAX_COPIES;
+}
+
+bool
+sift_cte_priced_dimension(const CommonTableExpr *cte, Query *top, const Query *owner, const List *safe_queries)
+{
+	return sift_cte_dimension_candidate(cte, top) && quiet_dimension_readers(top, owner, cte, safe_queries);
 }

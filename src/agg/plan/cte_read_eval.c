@@ -677,14 +677,14 @@ expr_has_preagg_raise(Node *n, PreaggRaiseCx *cx)
 }
 
 static bool
-tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bitmapset *reach_rtis,
+tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, bool inline_dimension, const Bitmapset *reach_rtis,
 				 const Bitmapset *jsonb_rtis, bool *need_fence, bool *only_jsonb)
 {
 	ListCell   *lc;
 	const bool	single_rel_no_qual = uncond && chk->hasAggs && chk->havingQual == NULL && chk->jointree != NULL &&
 		chk->jointree->quals == NULL && list_length(chk->jointree->fromlist) == 1 && IsA(linitial(chk->jointree->fromlist), RangeTblRef) &&
 		bms_is_member(linitial_node(RangeTblRef, chk->jointree->fromlist)->rtindex, reach_rtis);
-	PreaggRaiseCx pcx = {.chk = chk,.skip_plain_agg = single_rel_no_qual};
+	PreaggRaiseCx pcx = {.chk = chk,.skip_plain_agg = single_rel_no_qual && !inline_dimension};
 
 	*need_fence = false; *only_jsonb = true;
 	if (list_length(chk->targetList) != list_length(f->targetList)) return false;
@@ -711,7 +711,7 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 bool
 sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
 							 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
-							 const List *stack, const List *parents_top_first, const Query *owner,
+							 bool inline_dimension, const List *stack, const List *parents_top_first, const Query *owner,
 							 const Query *body, const char *name, const List *safe_queries,
 							 List **fence_rtes, List **deferred_fence_rtes)
 {
@@ -721,6 +721,8 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	Bitmapset  *reach_rtis, *jsonb_rtis = NULL;
 	bool		ok = true;
 	const bool	filters = sift_cte_body_filters(body);
+	/* Pull-up can substitute a dimension's projected constants before the reader runs. */
+	const bool	fence_raises = inline_dimension || filters;
 
 	if (f->setOperations != NULL || f->limitCount != NULL || f->limitOffset != NULL || f->rowMarks != NIL)
 		return false;
@@ -759,7 +761,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 			}
 			reach_rtis = bms_add_member(reach_rtis, rti);
 			if (is_jsonb) jsonb_rtis = bms_add_member(jsonb_rtis, rti);
-			if (fn_raises && filters) append_fence_rtis(q, all_read_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
+			if (fn_raises && fence_raises) append_fence_rtis(q, all_read_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
 		}
 		else if ((rte->rtekind != RTE_SUBQUERY && rte->rtekind != RTE_CTE && agg_rte_raises_itself(rte)) ||
 				 agg_query_expr_may_raise(&no_quals, (Node *) list_make4(rte->values_lists, rte->securityQuals,
@@ -772,7 +774,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis)) ok = false;
 		foreach_ptr(Node, c, make_ands_implicit((Expr *) chk->jointree->quals))
 			if (ok && agg_query_qual_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL)) ok = false;
-		if (ok && filters) append_fence_rtis(q, all_read_rtis, fence_rtes);
+		if (ok && fence_raises) append_fence_rtis(q, all_read_rtis, fence_rtes);
 	}
 	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual))))
 		ok = false;
@@ -781,9 +783,9 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		bool		need_fence = false, only_jsonb = true;
 
 		if (where_raises || bms_is_empty(uncond_reach_rtis) ||
-			!tlist_raising_ok(chk, f, uncond, filters, reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
+			!tlist_raising_ok(chk, f, uncond, filters, inline_dimension, reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
 			ok = false;
-		else if (need_fence && filters)
+		else if (need_fence && fence_raises)
 			append_fence_rtis(q, all_read_rtis, only_jsonb ? deferred_fence_rtes : fence_rtes);
 	}
 	bms_free(reach_rtis); bms_free(jsonb_rtis);

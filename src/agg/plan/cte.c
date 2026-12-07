@@ -438,11 +438,9 @@ reads_scannable_walker(Node *n, ScanWalk *w)
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo, const List *safe_queries, const List *hoisted_ctes, const List *keep_materialized, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, const CteRead *read, const List *safe_queries, const List *hoisted_ctes, const List *keep_materialized, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	const Query *body = castNode(Query, cte->ctequery);
-	const CteKey key = {owner, cte};
-	const CteRead *read = hash_search(memo->ctes, &key, HASH_FIND, NULL);
 	const int	cap = read != NULL && read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
 	List	   *eval_safe = NIL;
 	bool		force_where_raises = false;
@@ -453,6 +451,8 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 		cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
 		body->commandType != CMD_SELECT || body->rowMarks != NIL || read == NULL || !read->scannable ||
 		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
+		return false;
+	if (sift_cte_dimension_candidate(cte, top))
 		return false;
 	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, hoisted_ctes, &eval_safe, &force_where_raises))
 		return false;
@@ -493,11 +493,11 @@ mark_ctes(Query *q, CteWalk *w)
 		List	   *barriers = NIL,
 				   *fence = NIL,
 				   *deferred = NIL;
-		const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, w->memo, w->safe_queries, w->hoisted_ctes,
-														  w->keep_materialized, &w->serial_append_needed, &barriers,
-														  &fence, &deferred);
 		const CteKey key = {q, cte};
 		const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
+		const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, read, w->safe_queries, w->hoisted_ctes,
+														  w->keep_materialized, &w->serial_append_needed, &barriers,
+														  &fence, &deferred);
 		const bool	scope_key = !shared && (read == NULL || !read->scannable) && sift_cte_scope_key(cte, q, w->top);
 
 		if (shared || scope_key)
@@ -533,14 +533,13 @@ mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
 		const CteKey key = {q, cte};
 		const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
 
-		if (read == NULL || read->scannable || list_member_ptr(w->keep_materialized, cte) ||
+		if (read == NULL || list_member_ptr(w->keep_materialized, cte) ||
 			!sift_cte_priced_dimension(cte, w->top, q, w->safe_queries))
 			continue;
 		if (!mark)
 			return true;
 		cte->ctematerialized = CTEMaterializeNever;
 		w->found++;
-		w->safe_queries = lappend(w->safe_queries, cte->ctequery);
 		found = true;
 	}
 	return found;
@@ -571,7 +570,7 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 	foreach_ptr(Query, with, w->memo->with_queries)
 		mark_ctes(with, w);
 	/* Shared reader decisions determine which scans and copies the dimension will reach. */
-	if (!scope_only)
+	if (!scope_only && sift_agg_scope)
 		foreach_ptr(Query, with, w->memo->with_queries)
 			if (mark_scope_dimensions(with, w, mark_dimensions))
 			{
@@ -706,10 +705,11 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 }
 
 static Query *
-prepare_fences(Query *alt, List *deferred, List **fences)
+prepare_fences(Query *alt, CteWalk *w, List **fences)
 {
-	*fences = sift_cte_collect_deferred_fences(alt, deferred);
-	list_free(deferred);
+	*fences = sift_cte_collect_deferred_fences(alt, w->deferred_fence_rtes);
+	list_free(w->deferred_fence_rtes);
+	w->deferred_fence_rtes = NIL;
 	if (*fences == NIL)
 		return alt;
 	sift_cte_tag_deferred_fences(*fences, NULL);
@@ -726,7 +726,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 					 PlannedStmt **baseline)
 {
 	List	   *fences;
-	Query	   *alt = prepare_fences(alt_orig, w->deferred_fence_rtes, &fences);
+	Query	   *alt = prepare_fences(alt_orig, w, &fences);
 	PlannedStmt *plain, *rewritten;
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 
@@ -796,7 +796,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 {
 	MemoryContext caller = MemoryContextSwitchTo(cx);
 	List	   *fences;
-	Query	   *alt = prepare_fences(parse, w->deferred_fence_rtes, &fences);
+	Query	   *alt = prepare_fences(parse, w, &fences);
 	PlannedStmt *rewritten;
 	void	   *saved = sift_agg_arms_save();
 	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
@@ -804,12 +804,10 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 	rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
 								 &saved, plain->planTree->total_cost);
 	MemoryContextSwitchTo(caller);
-	/* Forced scan costs cannot establish savings between plans that already serve the same arm. */
-	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) && runs_agg_scan(rewritten) &&
+	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+		sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best) &&
 		no_costlier(rewritten->planTree, plain->planTree, CTE_COST_FUZZ) &&
-		no_costlier(rewritten->planTree, best->planTree, CTE_COST_FUZZ) &&
-		(!runs_agg_scan(best) || (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best)) ||
-		 (!sift_agg_force && !no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ))))
+		no_costlier(rewritten->planTree, best->planTree, CTE_COST_FUZZ))
 		return rewritten;
 	sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, best->planTree->total_cost);
 	MemoryContextDelete(cx);

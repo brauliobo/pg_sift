@@ -85,7 +85,7 @@ DROP TABLE facts, dim_a, dim_b;
 DROP FUNCTION checked(text);
 DROP EXTENSION pg_sift_helpers;
 -- Priced inlining of a materialized dimension filtered by a membership relation.
-CREATE TABLE dims (id int PRIMARY KEY, label text NOT NULL, divisor int NOT NULL);
+CREATE TABLE dims (id int PRIMARY KEY, name text NOT NULL, divisor int NOT NULL);
 INSERT INTO dims SELECT g, 'label ' || g, g % 2 FROM generate_series(1, 40) g;
 CREATE TABLE grp_dims (group_id int NOT NULL, dim_id int NOT NULL, deleted_at date);
 CREATE UNIQUE INDEX grp_dims_active ON grp_dims (group_id, dim_id) WHERE deleted_at IS NULL;
@@ -106,17 +106,19 @@ DECLARE
   errors text[] := '{}';
 BEGIN
   aggregate_scan := false; scope_routes := 0; cte_scan := false;
-  FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
-    aggregate_scan := aggregate_scan OR plan ~ 'Custom Scan \(Sift (Two-Level )?Aggregate\)';
-    scope_routes := scope_routes + (plan LIKE '%Scope Route:%')::int;
-    cte_scan := cte_scan OR plan ~ 'CTE Scan on dim_scope\M';
-  END LOOP;
   FOREACH scan_on IN ARRAY ARRAY[false, true] LOOP
     PERFORM set_config('sift.enable_agg', scan_on::text, true);
     BEGIN
+      IF scan_on THEN
+        FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+          aggregate_scan := aggregate_scan OR plan ~ 'Custom Scan \(Sift (Two-Level )?Aggregate\)';
+          scope_routes := scope_routes + (plan LIKE '%Scope Route:%')::int;
+          cte_scan := cte_scan OR plan ~ 'CTE Scan on dim_scope\M';
+        END LOOP;
+      END IF;
       EXECUTE format('SELECT array_agg(r::text ORDER BY r::text) FROM (%s) r', q) INTO result_rows;
       states := array_append(states, '00000');
-    EXCEPTION WHEN division_by_zero OR cardinality_violation THEN
+    EXCEPTION WHEN division_by_zero OR cardinality_violation OR datetime_field_overflow OR invalid_text_representation THEN
       states := array_append(states, SQLSTATE);
       errors := array_append(errors, SQLERRM);
       result_rows := NULL;
@@ -128,14 +130,14 @@ BEGIN
   result_state := states[2];
 END $$;
 \set members 'SELECT dim_id FROM grp_dims WHERE deleted_at IS NULL AND group_id IN (1)'
-\set body 'SELECT d.*, jsonb_build_object(''id'', d.id, ''label'', d.label) AS info FROM dims d WHERE d.id IN (' :members ')'
+\set body 'SELECT d.*, jsonb_build_object(''id'', d.id, ''label'', d.name) AS info FROM dims d WHERE d.id IN (' :members ')'
 \set join_query 'SELECT f.kind, count(*), sum(f.score) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1'
 \set sub_query 'SELECT f.kind, count(*), sum(f.score) FROM facts f WHERE f.dim_id IN (SELECT id FROM dim_scope) GROUP BY 1'
 \pset format unaligned
 -- Format 1 keeps the shared copy when the rewritten semi-join has no Sift aggregate path.
 WITH cases(name, routes, q) AS (VALUES
  ('one reader', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
-                    fact_rows AS (SELECT f.*, d.label FROM facts f JOIN dim_scope d ON d.id = f.dim_id)
+                    fact_rows AS (SELECT f.*, d.name FROM facts f JOIN dim_scope d ON d.id = f.dim_id)
                     SELECT kind, count(*), sum(score) FROM fact_rows GROUP BY 1'),
  ('two readers', 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
  ('implicit materialization', 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
@@ -144,6 +146,9 @@ WITH cases(name, routes, q) AS (VALUES
  ('raising scalar', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id = (' || :'members' || ')) ' || :'join_query'),
  ('outer error barrier', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
                              SELECT f.kind, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0 GROUP BY 1'),
+ ('raising fact reader', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+   fact_rows AS MATERIALIZED (SELECT f.* FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0)
+   SELECT kind, count(*), sum(score) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
  ('volatile', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' AND random() < 2) ' || :'join_query'),
  ('limited', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' ORDER BY id LIMIT 1) ' || :'join_query'),
  ('unrelated', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
@@ -164,10 +169,68 @@ limited|t|t|00000
 one reader|t|t|00000
 outer error barrier|t|t|00000
 raising IN|t|t|22012
+raising fact reader|t|t|00000
 raising qual|t|t|22012
 raising scalar|t|t|21000
 two readers|t|t|00000
 unrelated|t|t|00000
 volatile|t|t|00000
-(11 rows)
+(12 rows)
+CREATE INDEX dims_journal ON dims USING sift_col (id) WITH (track_changes = 'id');
+COMMENT ON INDEX grp_dims_dim_id_group_id_sift_journal IS 'user-managed scope journal';
+\set body 'SELECT d.id, jsonb_build_object(''id'', d.id, ''name'', d.name) AS info FROM dims d WHERE d.id IN (' :members ')'
+WITH cases(name, routes, q) AS (VALUES
+ ('journaled dimension', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+                             SELECT d.info, count(*), sum(f.score) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1'),
+ ('journaled dimension, two readers', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+                                          counts AS (SELECT f.dim_id, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1)
+                                          SELECT counts.*, d.info FROM counts JOIN dim_scope d ON d.id = counts.dim_id'),
+ ('dimension-dependent lateral reader', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+   fact_rows AS MATERIALIZED (
+     SELECT f.kind, f.score, j.item FROM facts f JOIN dim_scope d ON d.id = f.dim_id
+     CROSS JOIN LATERAL (
+       SELECT item FROM jsonb_to_recordset(jsonb_build_array(jsonb_build_object(''item'', d.id))) AS r(item int)
+     ) j
+   )
+   SELECT kind, count(*), sum(item) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
+ ('fact-only raising reader', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+   fact_rows AS MATERIALIZED (
+     SELECT f.kind, f.score, j.item FROM facts f JOIN dim_scope d ON d.id = f.dim_id
+     CROSS JOIN LATERAL jsonb_to_recordset(jsonb_build_array(jsonb_build_object(''item'', f.score))) AS j(item int)
+   )
+   SELECT kind, count(*), sum(item) FROM fact_rows GROUP BY 1 UNION ALL ' || :'join_query'),
+ ('same relation', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+                       SELECT count(*) FROM dims p JOIN dim_scope d ON d.id = p.id')
+)
+SELECT name, cte_scan = (expected_routes = 0) AND scope_routes = expected_routes
+             AND (expected_routes = 0 OR aggregate_scan) AS plan_ok, same_result, result_state
+FROM cases,
+  LATERAL (SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END) format(expected_routes),
+  LATERAL pg_temp.checked(q) ORDER BY name;
+name|plan_ok|same_result|result_state
+dimension-dependent lateral reader|t|t|00000
+fact-only raising reader|t|t|00000
+journaled dimension|t|t|00000
+journaled dimension, two readers|t|t|00000
+same relation|t|t|00000
+(5 rows)
+-- The dimension returns no rows. Its constants must stay behind the materialization boundary at planning time.
+WITH cases(name, projection, result_type, aggregate) AS (VALUES
+  ('division by zero', '0 AS z', 'bigint', 'sum(1 / z)'),
+  ('date overflow', 'DATE ''5874897-12-31'' AS dt', 'date', 'max(dt + 1)'),
+  ('invalid integer', '''bad''::text AS txt', 'bigint', 'sum(txt::int)')
+)
+SELECT name, cte_scan, same_result, result_state
+FROM cases, LATERAL pg_temp.checked(format(
+  'WITH dim_scope AS MATERIALIZED (
+     SELECT d.id, %s FROM dims d WHERE d.id > 40 AND d.id IN (%s)
+   )
+   SELECT count(*), NULL::%s FROM facts f JOIN dim_scope d ON d.id = f.dim_id
+   UNION ALL SELECT 0, %s FROM dim_scope', projection, :'members', result_type, aggregate))
+ORDER BY name;
+name|cte_scan|same_result|result_state
+date overflow|t|t|00000
+division by zero|t|t|00000
+invalid integer|t|t|00000
+(3 rows)
 DROP TABLE facts, grp_dims, dims;

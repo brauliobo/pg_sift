@@ -13,7 +13,12 @@
 
 #define SIFT_CTE_READ_MAX_STEPS	4096
 
-typedef enum { SIFT_CTE_READERS_TAKE, SIFT_CTE_READERS_TAKE_OR_EVALUATE } SiftCteReaders;
+typedef enum SiftCteReaders
+{
+	SIFT_CTE_READERS_TAKE,
+	SIFT_CTE_READERS_TAKE_OR_EVALUATE,
+	SIFT_CTE_READERS_DIMENSION
+} SiftCteReaders;
 
 /* top: the statement; owner: the query level whose WITH holds cte. True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader) */
 extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
