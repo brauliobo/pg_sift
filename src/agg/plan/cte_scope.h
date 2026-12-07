@@ -1,0 +1,11 @@
+#ifndef SIFT_AGG_PLAN_CTE_SCOPE_H
+#define SIFT_AGG_PLAN_CTE_SCOPE_H
+
+#include "nodes/parsenodes.h"
+
+#define CTE_MAX_COPIES 32
+
+extern bool sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top);
+extern bool sift_cte_priced_dimension(const CommonTableExpr *cte, Query *top, const Query *owner, const List *safe_queries);
+
+#endif

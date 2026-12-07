@@ -6,8 +6,6 @@
  */
 #include "postgres.h"
 
-#include "catalog/pg_class_d.h"
-#include "catalog/pg_inherits.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -25,6 +23,7 @@
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
+#include "agg/plan/cte_scope.h"
 #include "agg/plan/distinct_scope.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
@@ -50,7 +49,6 @@ static planner_hook_type prev_planner_hook;
  * the most copies of the body of a shared CTE that inlining the shared CTEs over it makes, as the product of their readers: a chain of them grows by that product a level.
  * Single-level fanout allows up to SIFT_AGG_FUSE_MAX_ARMS (32) sibling readers; nested chains remain capped at CTE_MAX_NESTED_COPIES (8) to prevent exponential expansion.
  */
-#define CTE_MAX_COPIES			32
 #define CTE_MAX_NESTED_COPIES	8
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): its planner takes plans this close as costing the same */
@@ -469,115 +467,6 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 	return ok;
 }
 
-typedef struct ScopeCteWalk
-{
-	const Query *owner;
-	const char *name;
-	List	   *stack;
-	int			cur_refs;
-	bool		twice;
-} ScopeCteWalk;
-
-static bool
-scope_cte_refs_walker(Node *n, ScopeCteWalk *w)
-{
-	Query	   *q;
-	int			saved_refs;
-
-	if (n == NULL || w->twice)
-		return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, SubLink))
-	{
-		const SubLink *sl = (const SubLink *) n;
-		const Query *sub = IsA(sl->subselect, Query) ? (const Query *) sl->subselect : NULL;
-		bool		own_scan = false;
-
-		if (sub != NULL)
-			foreach_node(RangeTblEntry, rte, sub->rtable)
-				if (rte->rtekind == RTE_RELATION && sift_agg_rel_scannable(rte->relid))
-					own_scan = true;
-		/* A non-scannable IN/EXISTS SubLink (e.g. `IN (SELECT id FROM cte)`) acts as a filter on the enclosing query. */
-		if (sub != NULL && !own_scan && (sl->subLinkType == ANY_SUBLINK || sl->subLinkType == EXISTS_SUBLINK))
-		{
-			w->stack = lcons(n, w->stack);
-			foreach_node(RangeTblEntry, rte, sub->rtable)
-			{
-				if (rte->rtekind == RTE_CTE && !rte->self_reference &&
-					strcmp(rte->ctename, w->name) == 0 && rte->ctelevelsup < (Index) list_length(w->stack) &&
-					list_nth(w->stack, rte->ctelevelsup) == w->owner)
-					w->cur_refs++;
-			}
-			if (w->cur_refs > 1)
-				w->twice = true;
-			w->stack = list_delete_first(w->stack);
-			return w->twice;
-		}
-		return expression_tree_walker(n, scope_cte_refs_walker, w);
-	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, scope_cte_refs_walker, w);
-	q = (Query *) n;
-	saved_refs = w->cur_refs;
-	w->cur_refs = 0;
-	w->stack = lcons(q, w->stack);
-	foreach_node(RangeTblEntry, rte, q->rtable)
-	{
-		if (rte->rtekind == RTE_CTE && !rte->self_reference &&
-			strcmp(rte->ctename, w->name) == 0 && rte->ctelevelsup < (Index) list_length(w->stack) &&
-			list_nth(w->stack, rte->ctelevelsup) == w->owner)
-			w->cur_refs++;
-		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
-			scope_cte_refs_walker((Node *) rte->subquery, w);
-	}
-	if (w->cur_refs > 1)
-		w->twice = true;
-	foreach_node(CommonTableExpr, cte, q->cteList)
-		scope_cte_refs_walker(cte->ctequery, w);
-	query_tree_walker(q, scope_cte_refs_walker, w, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
-	if (w->cur_refs > 1)
-		w->twice = true;
-	w->stack = list_delete_first(w->stack);
-	w->cur_refs = saved_refs;
-	return w->twice;
-}
-
-/*
- * Non-recursive, side-effect-free CTE producing a non-scannable scope-key / entity-group filter set (explicit MATERIALIZED is preserved).
- * Inlined across separate queries/UNION ALL arms so the downstream scope planner sees the base relation directly; scannable fact CTEs are
- * governed solely by shared_cte() and CTE_MAX_COPIES.
- */
-static bool
-scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo)
-{
-	const Query *body = castNode(Query, cte->ctequery);
-	const CteKey key = {owner, cte};
-	const CteRead *read = memo != NULL && memo->ctes != NULL ? hash_search(memo->ctes, &key, HASH_FIND, NULL) : NULL;
-	ScopeCteWalk rw = {.owner = owner, .name = cte->ctename};
-
-	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeDefault || cte->cterefcount <= 1 || cte->cterefcount > CTE_MAX_COPIES)
-		return false;
-	if (read != NULL && read->scannable)
-		return false;
-	if (body->commandType != CMD_SELECT || body->hasModifyingCTE || body->hasSubLinks || body->rowMarks != NIL || body->hasRowSecurity ||
-		body->limitCount != NULL || body->limitOffset != NULL || body->hasTargetSRFs || body->hasWindowFuncs ||
-		body->hasDistinctOn || body->hasAggs || body->groupClause != NIL ||
-		body->groupingSets != NIL || body->havingQual != NULL || body->setOperations != NULL || body->cteList != NIL ||
-		body->jointree == NULL || body->rtable == NIL)
-		return false;
-	if (contain_volatile_functions((Node *) body) || agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) body) || contain_vars_of_level((Node *) body, 1))
-		return false;
-	foreach_node(RangeTblEntry, rte, body->rtable)
-	{
-		if (rte->rtekind != RTE_RELATION || rte->relkind != RELKIND_RELATION ||
-			(rte->inh && has_subclass(rte->relid)) || rte->tablesample != NULL ||
-			rte->securityQuals != NIL || rte->lateral || agg_relid_has_rls(rte->relid))
-			return false;
-	}
-	scope_cte_refs_walker((Node *) top, &rw);
-	return !rw.twice;
-}
-
 typedef struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
@@ -587,6 +476,7 @@ typedef struct CteWalk
 	List	   *keep_materialized;	/* materialized CTEs relied on as outer-WHERE barriers */
 	List	   *fence_rtes;		/* RangeTblEntry *s to fence with OFFSET 0 */
 	List	   *deferred_fence_rtes;
+	bool		scope_dimensions;
 	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
@@ -609,7 +499,9 @@ mark_ctes(Query *q, CteWalk *w)
 		const bool	shared = !w->scope_only && shared_cte(cte, q, w->top, w->memo, w->safe_queries, w->hoisted_ctes,
 														  w->keep_materialized, &w->serial_append_needed, &barriers,
 														  &fence, &deferred);
-		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top, w->memo);
+		const CteKey key = {q, cte};
+		const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
+		const bool	scope_key = !shared && (read == NULL || !read->scannable) && sift_cte_scope_key(cte, q, w->top);
 
 		if (shared || scope_key)
 		{
@@ -618,14 +510,11 @@ mark_ctes(Query *q, CteWalk *w)
 			cte->ctematerialized = CTEMaterializeNever;
 			if (shared)
 			{
-				const CteKey key = {q, cte};
-				const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
-
 				w->safe_queries = lappend(w->safe_queries, body);
 				w->keep_materialized = list_concat_unique_ptr(w->keep_materialized, barriers);
 				w->fence_rtes = list_concat_unique_ptr(w->fence_rtes, fence);
 				w->deferred_fence_rtes = list_concat_unique_ptr(w->deferred_fence_rtes, deferred);
-				ctes = sift_cte_hoist_in_body_and_deps(w->top, q, cte, read != NULL ? read->deps : NIL,
+				ctes = sift_cte_hoist_in_body_and_deps(w->top, q, cte, read->deps,
 													   ctes, &w->hoisted, &w->hoisted_ctes);
 			}
 		}
@@ -635,6 +524,29 @@ mark_ctes(Query *q, CteWalk *w)
 		ctes = lappend(ctes, cte);
 	}
 	q->cteList = ctes;
+}
+
+static bool
+mark_scope_dimensions(Query *q, CteWalk *w, bool mark)
+{
+	bool		found = false;
+
+	foreach_node(CommonTableExpr, cte, q->cteList)
+	{
+		const CteKey key = {q, cte};
+		const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
+
+		if (read == NULL || read->scannable || list_member_ptr(w->keep_materialized, cte) ||
+			!sift_cte_priced_dimension(cte, w->top, q, w->safe_queries))
+			continue;
+		if (!mark)
+			return true;
+		cte->ctematerialized = CTEMaterializeNever;
+		w->found++;
+		w->safe_queries = lappend(w->safe_queries, cte->ctequery);
+		found = true;
+	}
+	return found;
 }
 
 static void
@@ -649,7 +561,7 @@ clear_cte_memo(ScanMemo *memo)
 
 /* mark the CTEs of every WITH of q that its plan inlines (scope_only: the scope-key ones alone) */
 static void
-inline_ctes(Query *q, CteWalk *w, bool scope_only)
+inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 {
 	ScanWalk	scan = {.memo = w->memo, .copies = 1};
 
@@ -659,6 +571,15 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only)
 	reads_scannable_walker((Node *) q, &scan);
 	foreach_ptr(Query, with, w->memo->with_queries)
 		mark_ctes(with, w);
+	/* Shared reader decisions determine which scans and copies the dimension will reach. */
+	if (!scope_only)
+		foreach_ptr(Query, with, w->memo->with_queries)
+			if (mark_scope_dimensions(with, w, mark_dimensions))
+			{
+				w->scope_dimensions = true;
+				if (!mark_dimensions)
+					break;
+			}
 	w->memo->with_queries = NIL;
 	list_free(w->keep_materialized);
 	w->keep_materialized = NIL;
@@ -746,7 +667,7 @@ plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
 	if (w->scope_keys == 0 || agg_query_reads_rls(parse))
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	keys = copyObject(parse);
-	inline_ctes(keys, &kw, true);
+	inline_ctes(keys, &kw, true, false);
 	stmt = plan_query(SIFT_PLANNER_ARGS(keys));
 	return runs_agg_scan(stmt) ? stmt : plan_query(SIFT_PLANNER_ARGS(parse));
 }
@@ -854,20 +775,125 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 	return rewritten;
 }
 
+static Query *
+prepare_fences(Query *alt, List *deferred, List **fences)
+{
+	*fences = sift_cte_collect_deferred_fences(alt, deferred);
+	list_free(deferred);
+	if (*fences == NIL)
+		return alt;
+	sift_cte_tag_deferred_fences(*fences, NULL);
+	{
+		Query	   *copy = copyObject(alt);
+
+		sift_cte_restore_deferred_fences(*fences);
+		return copy;
+	}
+}
+
+static PlannedStmt *
+plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryContext caller, MemoryContext cx,
+					 PlannedStmt **baseline)
+{
+	List	   *fences;
+	Query	   *alt = prepare_fences(alt_orig, w->deferred_fence_rtes, &fences);
+	PlannedStmt *plain, *rewritten;
+	bool		priced, rows, scoped, keyed, left_partials;
+
+	run_rewrite_passes(alt, w, &priced, &rows, &scoped, &keyed, &left_partials);
+	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
+	{
+		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
+
+		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w,
+									 &priced, &rows, &scoped, &keyed, &left_partials,
+									 saved != NULL ? &saved : NULL, 0);
+		MemoryContextSwitchTo(caller);
+		if (runs_agg_scan(rewritten))
+		{
+			if (baseline != NULL)
+				*baseline = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w);
+			return rewritten;
+		}
+		if (saved != NULL)
+			sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, 0);
+		MemoryContextDelete(cx);
+		plain = plan_query(SIFT_PLANNER_ARGS(parse));
+		if (baseline != NULL)
+			*baseline = plain;
+		return plain;
+	}
+	MemoryContextSwitchTo(caller);
+	plain = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w);
+	if (baseline != NULL)
+		*baseline = plain;
+	if (!priced || equal(alt, parse) ||
+		agg_query_reads_rls(parse) ||
+		(scoped && !keyed && w->found == 0 && sift_agg_scope_planned(plain)))
+	{
+		MemoryContextDelete(cx);
+		return plain;
+	}
+	{
+		void	   *saved = sift_agg_arms_save();
+		bool		agg_ok;
+
+		MemoryContextSwitchTo(cx);
+		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w,
+									 &priced, &rows, &scoped, &keyed, &left_partials,
+									 &saved, plain->planTree->total_cost);
+		MemoryContextSwitchTo(caller);
+		agg_ok = runs_agg_scan(rewritten) || (left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
+		if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+			(agg_ok ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
+			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree)))
+			return rewritten;
+		{
+			const bool	par_ok = !w->serial_append_needed || !has_parallel_append_stmt(rewritten);
+			const char *cost_arm = par_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
+				 agg_ok && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
+			sift_agg_arms_restore(saved, cost_arm, par_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
+		}
+	}
+	MemoryContextDelete(cx);
+	return plain;
+}
+
+static PlannedStmt *
+plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, PlannedStmt *best, const PlannedStmt *plain)
+{
+	MemoryContext caller = MemoryContextSwitchTo(cx);
+	List	   *fences;
+	Query	   *alt = prepare_fences(parse, w->deferred_fence_rtes, &fences);
+	PlannedStmt *rewritten;
+	void	   *saved = sift_agg_arms_save();
+	bool		priced, rows, scoped, keyed, left_partials;
+
+	run_rewrite_passes(alt, w, &priced, &rows, &scoped, &keyed, &left_partials);
+	rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &priced, &rows, &scoped, &keyed, &left_partials,
+								 &saved, plain->planTree->total_cost);
+	MemoryContextSwitchTo(caller);
+	/* Forced scan costs cannot establish savings between plans that already serve the same arm. */
+	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) && runs_agg_scan(rewritten) &&
+		no_costlier(rewritten->planTree, plain->planTree) && no_costlier(rewritten->planTree, best->planTree) &&
+		(!runs_agg_scan(best) || (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best)) ||
+		 (!sift_agg_force && !no_costlier(best->planTree, rewritten->planTree))))
+		return rewritten;
+	sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, best->planTree->total_cost);
+	MemoryContextDelete(cx);
+	return best;
+}
+
 static PlannedStmt *
 plan_statement(SIFT_PLANNER_PARAMS)
 {
 	ScanMemo	memo = {0};
 	ScanWalk	scan;
-	CteWalk		w = {.memo = &memo};
+	CteWalk		w = {.memo = &memo}, dw = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
-	MemoryContext cx;
-	Query	   *alt,
-			   *alt_orig = NULL;
-	List	   *fences = NIL;
-	PlannedStmt *plain,
-			   *rewritten;
-	bool		priced, rows, scoped, keyed, left_partials;
+	MemoryContext cx, dcx = NULL;
+	Query	   *alt, *dimensions = NULL;
+	PlannedStmt *best, *plain = NULL;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
@@ -899,70 +925,26 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	MemoryContextSwitchTo(cx);
 	alt = copyObject(parse);
 	if (has_cte)
-		inline_ctes(alt, &w, false);
-	if (w.deferred_fence_rtes != NIL)
+		inline_ctes(alt, &w, false, false);
+	if (w.scope_dimensions)
 	{
-		fences = sift_cte_collect_deferred_fences(alt, w.deferred_fence_rtes);
-		list_free(w.deferred_fence_rtes);
-		w.deferred_fence_rtes = NIL;
-		if (fences != NIL)
-		{
-			alt_orig = alt;
-			sift_cte_tag_deferred_fences(fences, NULL);
-			alt = copyObject(alt_orig);
-			sift_cte_restore_deferred_fences(fences);
-		}
-	}
-	run_rewrite_passes(alt, &w, &priced, &rows, &scoped, &keyed, &left_partials);
-	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
-	{
-		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
-
-		hash_destroy(memo.rels);
-		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, &w,
-									 &priced, &rows, &scoped, &keyed, &left_partials,
-									 saved != NULL ? &saved : NULL, 0);
-		MemoryContextSwitchTo(caller);
-		if (runs_agg_scan(rewritten))
-			return rewritten;
-		if (saved != NULL)
-			sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, 0);
-		MemoryContextDelete(cx);
-		return plan_query(SIFT_PLANNER_ARGS(parse));
-	}
-	MemoryContextSwitchTo(caller);
-	plain = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), &w);
-	hash_destroy(memo.rels);
-	if (!priced || equal(alt, parse) ||
-		agg_query_reads_rls(parse) ||
-		(scoped && !keyed && w.found == 0 && sift_agg_scope_planned(plain)))
-	{
-		MemoryContextDelete(cx);
-		return plain;
-	}
-	{
-		void	   *saved = sift_agg_arms_save();
-		bool		agg_ok;
-
+		dcx = sift_mem_allocset_create(caller, "sift inlined dimensions plan");
+		MemoryContextSwitchTo(dcx);
+		dimensions = copyObject(parse);
+		inline_ctes(dimensions, &dw, false, true);
 		MemoryContextSwitchTo(cx);
-		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, &w,
-									 &priced, &rows, &scoped, &keyed, &left_partials,
-									 &saved, plain->planTree->total_cost);
-		MemoryContextSwitchTo(caller);
-		agg_ok = runs_agg_scan(rewritten) || (left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
-		if ((!w.serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-			(agg_ok ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
-			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree)))
-			return rewritten;
-		{
-			const bool	par_ok = !w.serial_append_needed || !has_parallel_append_stmt(rewritten);
-			const char *cost_arm = par_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
-				 agg_ok && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
-			sift_agg_arms_restore(saved, cost_arm, par_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
-		}
 	}
-	MemoryContextDelete(cx);
-	return plain;
+	best = plan_cte_alternative(SIFT_PLANNER_ARGS(parse), alt, &w, caller, cx, dimensions != NULL ? &plain : NULL);
+	hash_destroy(memo.rels);
+	if (dimensions != NULL)
+	{
+		PlannedStmt *chosen = plan_dimension_alternative(SIFT_PLANNER_ARGS(dimensions), &dw, dcx, best, plain);
+
+		if (chosen != best && best != plain)
+			MemoryContextDelete(cx);
+		return chosen;
+	}
+	return best;
 }
 
 /* a planning validates the statistics of each column index once, and reads its directory only when it changed (sift_col_plan_begin) */

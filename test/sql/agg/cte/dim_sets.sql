@@ -62,3 +62,81 @@ SELECT 'parent dimension' AS shape, * FROM checked($q$
 DROP TABLE facts, dim_a, dim_b;
 DROP FUNCTION checked(text);
 DROP EXTENSION pg_sift_helpers;
+
+-- Priced inlining of a materialized dimension filtered by a membership relation.
+CREATE TABLE dims (id int PRIMARY KEY, label text NOT NULL, divisor int NOT NULL);
+INSERT INTO dims SELECT g, 'label ' || g, g % 2 FROM generate_series(1, 40) g;
+CREATE TABLE grp_dims (group_id int NOT NULL, dim_id int NOT NULL, deleted_at date);
+CREATE UNIQUE INDEX grp_dims_active ON grp_dims (group_id, dim_id) WHERE deleted_at IS NULL;
+INSERT INTO grp_dims VALUES (1, 1, NULL), (1, 3, NULL), (1, 5, '2025-01-01'), (2, 5, NULL);
+CREATE TABLE facts (id int NOT NULL, dim_id int NOT NULL, kind int NOT NULL, score int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO facts SELECT g, 1 + g % 40, g % 3, g % 97 FROM generate_series(1, 16384) g;
+CREATE INDEX facts_col ON facts USING sift_col (id, dim_id, kind, score)
+  WITH (scope = 'group_id: dim_id -> grp_dims(dim_id, group_id) using grp_dims_active max_multiplicity(3)');
+VACUUM (FREEZE, ANALYZE) dims, grp_dims, facts;
+
+CREATE FUNCTION pg_temp.checked(q text, OUT aggregate_scan bool, OUT scope_routes int, OUT cte_scan bool, OUT same_result bool, OUT result_state text)
+LANGUAGE plpgsql AS $$
+DECLARE
+  plan text;
+  scan_on bool;
+  result_rows text[];
+  pg_rows text[];
+  states text[] := '{}';
+  errors text[] := '{}';
+BEGIN
+  aggregate_scan := false; scope_routes := 0; cte_scan := false;
+  FOR plan IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+    aggregate_scan := aggregate_scan OR plan ~ 'Custom Scan \(Sift (Two-Level )?Aggregate\)';
+    scope_routes := scope_routes + (plan LIKE '%Scope Route:%')::int;
+    cte_scan := cte_scan OR plan ~ 'CTE Scan on dim_scope\M';
+  END LOOP;
+  FOREACH scan_on IN ARRAY ARRAY[false, true] LOOP
+    PERFORM set_config('sift.enable_agg', scan_on::text, true);
+    BEGIN
+      EXECUTE format('SELECT array_agg(r::text ORDER BY r::text) FROM (%s) r', q) INTO result_rows;
+      states := array_append(states, '00000');
+    EXCEPTION WHEN division_by_zero OR cardinality_violation THEN
+      states := array_append(states, SQLSTATE);
+      errors := array_append(errors, SQLERRM);
+      result_rows := NULL;
+    END;
+    IF NOT scan_on THEN pg_rows := result_rows; END IF;
+  END LOOP;
+  same_result := states[1] = states[2] AND pg_rows IS NOT DISTINCT FROM result_rows
+    AND (states[1] = '00000' OR errors[1] = errors[2]);
+  result_state := states[2];
+END $$;
+
+\set members 'SELECT dim_id FROM grp_dims WHERE deleted_at IS NULL AND group_id IN (1)'
+\set body 'SELECT d.*, jsonb_build_object(''id'', d.id, ''label'', d.label) AS info FROM dims d WHERE d.id IN (' :members ')'
+\set join_query 'SELECT f.kind, count(*), sum(f.score) FROM facts f JOIN dim_scope d ON d.id = f.dim_id GROUP BY 1'
+\set sub_query 'SELECT f.kind, count(*), sum(f.score) FROM facts f WHERE f.dim_id IN (SELECT id FROM dim_scope) GROUP BY 1'
+
+\pset format unaligned
+-- Format 1 keeps the shared copy when the rewritten semi-join has no Sift aggregate path.
+WITH cases(name, routes, q) AS (VALUES
+ ('one reader', 1, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+                    fact_rows AS (SELECT f.*, d.label FROM facts f JOIN dim_scope d ON d.id = f.dim_id)
+                    SELECT kind, count(*), sum(score) FROM fact_rows GROUP BY 1'),
+ ('two readers', 2, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
+ ('implicit materialization', 2, 'WITH dim_scope AS (' || :'body' || ') ' || :'join_query' || ' UNION ALL ' || :'sub_query'),
+ ('raising qual', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE 1 / divisor > 0) ' || :'join_query'),
+ ('raising IN', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id IN (SELECT 1 / group_id FROM grp_dims WHERE 1 / (1 - group_id) > 0)) ' || :'join_query'),
+ ('raising scalar', 0, 'WITH dim_scope AS MATERIALIZED (SELECT * FROM dims WHERE id = (' || :'members' || ')) ' || :'join_query'),
+ ('outer error barrier', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+                             SELECT f.kind, count(*) FROM facts f JOIN dim_scope d ON d.id = f.dim_id WHERE 1 / d.divisor > 0 GROUP BY 1'),
+ ('volatile', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' AND random() < 2) ' || :'join_query'),
+ ('limited', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ' ORDER BY id LIMIT 1) ' || :'join_query'),
+ ('unrelated', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || ')
+                   SELECT count(*) FROM facts UNION ALL SELECT count(*) FROM dim_scope'),
+ ('copy budget', 0, 'WITH dim_scope AS MATERIALIZED (' || :'body' || '),
+                     fact_rows AS NOT MATERIALIZED (SELECT f.* FROM facts f JOIN dim_scope d ON d.id = f.dim_id) ' ||
+                    (SELECT string_agg('SELECT count(*) FROM fact_rows', ' UNION ALL ') FROM generate_series(1, 33)))
+)
+SELECT name, cte_scan = (expected_routes = 0) AND scope_routes = expected_routes
+             AND (expected_routes = 0 OR aggregate_scan) AS plan_ok, same_result, result_state
+FROM cases,
+  LATERAL (SELECT CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END) format(expected_routes),
+  LATERAL pg_temp.checked(q) ORDER BY name;
+DROP TABLE facts, grp_dims, dims;
