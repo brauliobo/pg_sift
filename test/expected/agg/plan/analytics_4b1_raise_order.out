@@ -1,0 +1,353 @@
+-- Analytics Track 4B-1: raise-order exemptions for parameterized F2 unnest cuts (4B-1A)
+-- and aggregate/SELECT JSONB casts with row-dropping joins + LEFT JOIN LATERAL (4B-1B).
+-- Verifies F2 Custom Scan (Sift Aggregate) on facts_col with zero fallback scans,
+-- exact PG-vs-Sift result/error parity, outside-cut non-raising and inside-cut 22P02
+-- soundness guardrails, and Format 1 correctness/no-crash parity.
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+BEGIN;
+CREATE SCHEMA t4b1_ro;
+SET LOCAL search_path = t4b1_ro, sift, public;
+CREATE TABLE entities (
+  id   int PRIMARY KEY,
+  kind text NOT NULL
+);
+CREATE TABLE entity_clusters (
+  cluster_id int NOT NULL,
+  entity_id  int NOT NULL,
+  deleted_at timestamptz
+);
+CREATE INDEX entity_clusters_active ON entity_clusters (entity_id, cluster_id) WHERE deleted_at IS NULL;
+CREATE TABLE facts (
+  id          int PRIMARY KEY,
+  entity_id   int NOT NULL,
+  event_date  date NOT NULL,
+  deleted_at  timestamptz,
+  doc         jsonb,
+  items       jsonb
+) WITH (fillfactor = 40);
+INSERT INTO entities
+SELECT g, CASE WHEN g % 2 = 0 THEN 'type_a' ELSE 'type_b' END
+FROM generate_series(1, 50) g;
+-- cluster 1 = 10/50 entities (20%), cluster 99 = 2/50 entities (4%, parameterized probe into cut)
+INSERT INTO entity_clusters SELECT 1,  g, NULL FROM generate_series(1, 10) g;
+INSERT INTO entity_clusters SELECT 99, g, NULL FROM generate_series(1, 2) g;
+INSERT INTO entity_clusters SELECT 2 + (g % 10), g, NULL FROM generate_series(11, 50) g;
+INSERT INTO facts
+SELECT
+  g,
+  1 + (g % 50),
+  DATE '2024-07-01' + ((g * 7) % 720),
+  CASE WHEN g % 53 = 0 THEN TIMESTAMPTZ '2026-01-01 00:00:00+00' ELSE NULL END,
+  jsonb_build_object(
+    'overall', CASE WHEN g % 5 = 0 THEN 10 ELSE 6 + (g % 5) END,
+    'metric_a', 7 + (g % 4),
+    'metric_a_sub', 8
+  ),
+  CASE WHEN g % 2 = 0
+       THEN jsonb_build_object(
+              'entries', jsonb_build_array(
+                jsonb_build_object('cat', 'cat_1', 'sub', 'sub_1', 'pol', CASE WHEN g % 4 = 0 THEN 'neg' ELSE 'pos' END, 'score', 6 + (g % 5)),
+                jsonb_build_object('cat', 'cat_2', 'sub', 'sub_2', 'pol', 'neu', 'score', 7)
+              ))
+       ELSE jsonb_build_object(
+              'entries', jsonb_build_array(
+                jsonb_build_object('cat', 'raw_c1', 'sub', 'raw_s1', 'pol', 'neg', 'score', 5 + (g % 5))
+              ))
+  END
+FROM generate_series(1, 2500) g;
+CREATE INDEX facts_col ON facts USING sift_col (
+  id, entity_id, event_date, deleted_at, doc, items
+) WITH (
+  key_order = 'entity_id, event_date',
+  paths = 'doc.* float8, items.entries[]{cat astext, sub astext, pol astext, score float8}',
+  buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'
+);
+CREATE INDEX facts_btree ON facts (entity_id, event_date, deleted_at);
+CREATE TABLE facts_f1 (LIKE facts) WITH (fillfactor = 40);
+INSERT INTO facts_f1 SELECT * FROM facts;
+SET LOCAL sift.test_create_format1 = on;
+CREATE INDEX facts_f1_col ON facts_f1 USING sift_col (
+  id, entity_id, event_date, deleted_at, doc, items
+) WITH (
+  key_order = 'entity_id, event_date',
+  paths = 'doc.* float8, items.entries[]{cat astext, sub astext, pol astext, score float8}',
+  buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'
+);
+SET LOCAL sift.test_create_format1 = off;
+CREATE INDEX facts_f1_btree ON facts_f1 (entity_id, event_date, deleted_at);
+ANALYZE entities, entity_clusters, facts, facts_f1;
+CREATE FUNCTION check_case(case_id text, sql_text text)
+RETURNS TABLE(
+  id text,
+  plan_ok boolean,
+  parity_ok boolean,
+  has_facts_sift_agg boolean,
+  bad_nodes text,
+  why_used boolean,
+  why_slug text,
+  outcome text
+) LANGUAGE plpgsql AS $$
+DECLARE
+  plan_json jsonb;
+  pg_res    text;
+  sift_res  text;
+  bad_arr   text[];
+  w_used    boolean;
+  w_slug    text;
+BEGIN
+  BEGIN
+    PERFORM set_config('sift.enable_agg', 'off', true);
+    EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text), ''[]''::jsonb)::text FROM (%s) t', sql_text) INTO pg_res;
+  EXCEPTION WHEN OTHERS THEN
+    pg_res := 'ERR:' || SQLSTATE;
+  END;
+
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  EXECUTE format('EXPLAIN (FORMAT JSON) %s', sql_text) INTO plan_json;
+  BEGIN
+    EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text), ''[]''::jsonb)::text FROM (%s) t', sql_text) INTO sift_res;
+  EXCEPTION WHEN OTHERS THEN
+    sift_res := 'ERR:' || SQLSTATE;
+  END;
+
+  WITH RECURSIVE nodes(n) AS (
+    SELECT plan_json->0->'Plan'
+    UNION ALL
+    SELECT elem FROM nodes, jsonb_array_elements(coalesce(n->'Plans', '[]'::jsonb)) elem
+  )
+  SELECT
+    coalesce(bool_or(n->>'Custom Plan Provider' = 'Sift Aggregate' AND n->>'Index' = 'facts_col'), false),
+    array_agg(DISTINCT coalesce(n->>'Custom Plan Provider', n->>'Node Type') || coalesce('(' || coalesce(n->>'Index', n->>'Relation Name', n->>'CTE Name') || ')', ''))
+      FILTER (WHERE
+        (n->>'Relation Name' = 'facts' AND coalesce(n->>'Custom Plan Provider', '') <> 'Sift Aggregate')
+      )
+  INTO has_facts_sift_agg, bad_arr
+  FROM nodes;
+
+  SELECT a.used, coalesce(a.slug, '') INTO w_used, w_slug FROM sift.explain_why(sql_text) a WHERE a.arm = 'single' LIMIT 1;
+
+  id        := case_id;
+  parity_ok := (pg_res IS NOT DISTINCT FROM sift_res);
+  bad_nodes := coalesce(array_to_string(bad_arr, ', '), '');
+  plan_ok   := has_facts_sift_agg AND (bad_arr IS NULL OR cardinality(bad_arr) = 0);
+  why_used  := coalesce(w_used, false);
+  why_slug  := coalesce(w_slug, '');
+  outcome   := CASE WHEN sift_res LIKE 'ERR:%' THEN sift_res ELSE 'OK' END;
+  RETURN NEXT;
+END;
+$$;
+CREATE FUNCTION check_f1_parity(case_id text, sql_text text)
+RETURNS TABLE(id text, parity_ok boolean, outcome text) LANGUAGE plpgsql AS $$
+DECLARE
+  pg_res   text;
+  sift_res text;
+BEGIN
+  BEGIN
+    PERFORM set_config('sift.enable_agg', 'off', true);
+    EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text), ''[]''::jsonb)::text FROM (%s) t', sql_text) INTO pg_res;
+  EXCEPTION WHEN OTHERS THEN
+    pg_res := 'ERR:' || SQLSTATE;
+  END;
+  BEGIN
+    PERFORM set_config('sift.enable_agg', 'on', true);
+    EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text), ''[]''::jsonb)::text FROM (%s) t', sql_text) INTO sift_res;
+  EXCEPTION WHEN OTHERS THEN
+    sift_res := 'ERR:' || SQLSTATE;
+  END;
+  id := case_id;
+  parity_ok := (pg_res IS NOT DISTINCT FROM sift_res);
+  outcome := CASE WHEN sift_res LIKE 'ERR:%' THEN sift_res ELSE 'OK' END;
+  RETURN NEXT;
+END;
+$$;
+-- 4B-1A: JSONB float8 cast in WHERE beside selective semi-join (cluster 99 puts facts in cut) + periods + jsonb_each
+SELECT * FROM check_case('4B-1A_score_eq_10', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES
+      ('cur',  daterange('2025-07-01', '2026-06-30', '[]')),
+      ('prev', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, range)
+  )
+  SELECT p.period, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val,
+         count(DISTINCT f.id) AS n
+  FROM facts f
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, split_part(r.key, '_', 1)
+$$);
+        id         | plan_ok | parity_ok | has_facts_sift_agg | bad_nodes | why_used | why_slug | outcome 
+-------------------+---------+-----------+--------------------+-----------+----------+----------+---------
+ 4B-1A_score_eq_10 | t       | t         | t                  |           | t        |          | OK
+(1 row)
+
+-- 4B-1B: Aggregate JSONB float8 cast (max((doc->>'overall')::float8)) + LEFT JOIN LATERAL jsonb_to_recordset
+SELECT * FROM check_case('4B-1B_agg_cast_left_lat', $$
+  SELECT f.id, f.entity_id, e.kind,
+         round(max((f.doc ->> 'overall')::float8)::numeric, 4) AS doc_val,
+         round(avg(o.score)::numeric, 4) AS item_val
+  FROM facts f
+  JOIN entities e ON e.id = f.entity_id
+  LEFT JOIN LATERAL (
+    SELECT cat, sub, pol, score
+    FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text, sub text, pol text, score float8)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+  GROUP BY f.id, f.entity_id, e.kind
+$$);
+           id            | plan_ok | parity_ok | has_facts_sift_agg | bad_nodes | why_used | why_slug | outcome 
+-------------------------+---------+-----------+--------------------+-----------+----------+----------+---------
+ 4B-1B_agg_cast_left_lat | t       | t         | t                  |           | t        |          | OK
+(1 row)
+
+-- Soundness 1: malformed JSONB float8 OUTSIDE cluster 99 MUST NOT raise (matches PG) and uses facts_col
+UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;
+SELECT * FROM check_case('4B-1_sound_outside_cut', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2026-06-30', '[]'))) AS p(period, range)
+  )
+  SELECT p.period, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts f
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, split_part(r.key, '_', 1)
+$$);
+           id           | plan_ok | parity_ok | has_facts_sift_agg | bad_nodes | why_used | why_slug | outcome 
+------------------------+---------+-----------+--------------------+-----------+----------+----------+---------
+ 4B-1_sound_outside_cut | t       | t         | t                  |           | t        |          | OK
+(1 row)
+
+-- Soundness 1b: 4B-1B with bad JSONB inside cluster 1 and empty items.entries (LEFT raises 22P02, CROSS does not)
+UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb, items = '{"entries":[]}'::jsonb
+WHERE id = (SELECT id FROM facts WHERE deleted_at IS NULL AND entity_id = 2 AND event_date >= '2025-07-01' AND event_date <= '2026-06-30' LIMIT 1);
+SELECT * FROM check_case('4B-1B_sound_empty_left_err', $$
+  SELECT f.id, f.entity_id, e.kind,
+         max((f.doc ->> 'overall')::float8) AS doc_val,
+         avg(o.score) AS item_val
+  FROM facts f
+  JOIN entities e ON e.id = f.entity_id
+  LEFT JOIN LATERAL (
+    SELECT cat, sub, pol, score
+    FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text, sub text, pol text, score float8)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+  GROUP BY f.id, f.entity_id, e.kind
+$$);
+             id             | plan_ok | parity_ok | has_facts_sift_agg | bad_nodes | why_used | why_slug |  outcome  
+----------------------------+---------+-----------+--------------------+-----------+----------+----------+-----------
+ 4B-1B_sound_empty_left_err | t       | t         | t                  |           | t        |          | ERR:22P02
+(1 row)
+
+SELECT * FROM check_case('4B-1B_sound_empty_cross_ok', $$
+  SELECT f.id, f.entity_id, e.kind,
+         max((f.doc ->> 'overall')::float8) AS doc_val,
+         avg(o.score) AS item_val
+  FROM facts f
+  JOIN entities e ON e.id = f.entity_id
+  CROSS JOIN LATERAL (
+    SELECT cat, sub, pol, score
+    FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text, sub text, pol text, score float8)
+    WHERE o.score IS NOT NULL
+  ) o
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+  GROUP BY f.id, f.entity_id, e.kind
+$$);
+             id             | plan_ok | parity_ok | has_facts_sift_agg | bad_nodes | why_used | why_slug | outcome 
+----------------------------+---------+-----------+--------------------+-----------+----------+----------+---------
+ 4B-1B_sound_empty_cross_ok | t       | t         | t                  |           | t        |          | OK
+(1 row)
+
+-- Soundness 2: malformed JSONB float8 INSIDE cluster 99 MUST raise 22P02 identically to PG
+UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb
+WHERE id = (SELECT id FROM facts WHERE deleted_at IS NULL AND entity_id = 1 LIMIT 1);
+SELECT * FROM check_case('4B-1_sound_inside_cut_err', $$
+  SELECT count(*)
+  FROM facts f
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2024-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+$$);
+            id             | plan_ok | parity_ok | has_facts_sift_agg | bad_nodes | why_used | why_slug |  outcome  
+---------------------------+---------+-----------+--------------------+-----------+----------+----------+-----------
+ 4B-1_sound_inside_cut_err | t       | t         | t                  |           | t        |          | ERR:22P02
+(1 row)
+
+-- Format 1 parity (outside cut, inside cut, and aggregate cast)
+UPDATE facts_f1 SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;
+SELECT * FROM check_f1_parity('f1_outside_cut', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2026-06-30', '[]'))) AS p(period, range)
+  )
+  SELECT p.period, split_part(r.key, '_', 1) AS cat, round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts_f1 f
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, split_part(r.key, '_', 1)
+$$);
+       id       | parity_ok | outcome 
+----------------+-----------+---------
+ f1_outside_cut | t         | OK
+(1 row)
+
+SELECT * FROM check_f1_parity('f1_agg_cast_left_lat', $$
+  SELECT f.id, f.entity_id, e.kind,
+         round(max((f.doc ->> 'overall')::float8)::numeric, 4) AS doc_val,
+         round(avg(o.score)::numeric, 4) AS item_val
+  FROM facts_f1 f
+  JOIN entities e ON e.id = f.entity_id
+  LEFT JOIN LATERAL (
+    SELECT cat, sub, pol, score
+    FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text, sub text, pol text, score float8)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  WHERE f.deleted_at IS NULL AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+  GROUP BY f.id, f.entity_id, e.kind
+$$);
+          id          | parity_ok | outcome 
+----------------------+-----------+---------
+ f1_agg_cast_left_lat | t         | OK
+(1 row)
+
+UPDATE facts_f1 SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb
+WHERE id = (SELECT id FROM facts_f1 WHERE deleted_at IS NULL AND entity_id = 1 LIMIT 1);
+SELECT * FROM check_f1_parity('f1_inside_cut_err', $$
+  SELECT count(*)
+  FROM facts_f1 f
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND f.event_date >= '2024-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+$$);
+        id         | parity_ok |  outcome  
+-------------------+-----------+-----------
+ f1_inside_cut_err | t         | ERR:22P02
+(1 row)
+
+ROLLBACK;

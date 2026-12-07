@@ -501,7 +501,8 @@ static bool
 raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other)
 {
 	const SiftAggExt *x = p->xseed;
-	bool		held = x->row_tests && casts == NIL && x->resid == NIL && p->ops->jsonb->tests_raise_in_groups;
+	bool		held = casts == NIL && x->resid == NIL &&
+		(x->row_tests ? p->ops->jsonb->tests_raise_in_groups : p->ops->jsonb->unnest_raise_rows);
 
 	if (!x->unnest)
 		return p->ops->jsonb->raise_in_groups;

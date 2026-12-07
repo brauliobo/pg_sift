@@ -20,6 +20,7 @@
 #include "agg/call_raises.h"
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
+#include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
@@ -508,10 +509,12 @@ alternative_subplan(Node *n, void *cx)
 }
 
 static bool
-star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh)
+star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh, Relids *sf_rels)
 {
 	const SiftAggExt *x = p->xseed;
 
+	if (sf_rels != NULL)
+		*sf_rels = NULL;
 	if (x == NULL || !x->unnest || x->row_tests || x->elem.semi || x->resid != NIL)
 		return false;
 	for (int d = 0; d < x->nmain; d++)
@@ -524,10 +527,82 @@ star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh)
 			!sift_agg_dim_rel_ok(p->root, sh->dim[d].rel, sh->nd))
 			return false;
 		for (int k = 0; k < xd->nkeys; k++)
-			if (!sift_agg_xdim_key_is_col(xd, k) || xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0)
+			if (!sift_agg_xdim_key_is_col(xd, k) || xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 ||
+				xd->fatt[k] <= 0 || sift_agg_vatt_is_json(xd->fatt[k]) || xd->ftype[k] == JSONBOID)
 				return false;
+		if (sf_rels != NULL)
+			*sf_rels = bms_add_members(*sf_rels, sh->dim[d].rels);
 	}
 	return true;
+}
+
+/* True if path p only places fact_relid in cut via a parameterized single-rel scan, with identical ppi_req_outer across all occurrences. */
+static bool
+fact_cut_params(PlannerInfo *root, Path *p, Index fact_relid, Relids *req, bool *seen_param, bool *seen_unparam)
+{
+	Path	   *in = whole_input(p);
+
+	if (p == NULL)
+		return false;
+	if (p->param_info != NULL)
+	{
+		if (!bms_is_member(fact_relid, rels_of(p)))
+			return true;
+		if (bms_membership(rels_of(p)) != BMS_SINGLETON)
+			return false;
+		if (*seen_param && !bms_equal(*req, p->param_info->ppi_req_outer))
+			return false;
+		*req = p->param_info->ppi_req_outer;
+		*seen_param = true;
+		return true;
+	}
+	if (in != NULL)
+		return fact_cut_params(root, in, fact_relid, req, seen_param, seen_unparam);
+	if (scan_path(p))
+	{
+		if (bms_is_member(fact_relid, rels_of(p)))
+			*seen_unparam = true;
+		return true;
+	}
+	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
+	{
+		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((AppendPath *) p)->subpaths : ((MergeAppendPath *) p)->subpaths)
+			if (!fact_cut_params(root, sub, fact_relid, req, seen_param, seen_unparam))
+				return false;
+		return true;
+	}
+	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
+	{
+		const JoinPath *jp = (JoinPath *) p;
+		const JoinType jt = jp->jointype;
+		const bool	merge = IsA(p, MergePath);
+		const bool	outer_whole = !merge || merge_sorts_outer((MergePath *) p) || jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI;
+		const bool	inner_whole = IsA(p, HashPath) || (merge ? ((MergePath *) p)->innersortkeys != NIL || jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI :
+														!jp->inner_unique && jt != JOIN_SEMI && jt != JOIN_ANTI);
+
+		if ((!outer_whole && bms_is_member(fact_relid, rels_of(jp->outerjoinpath))) ||
+			(!inner_whole && bms_is_member(fact_relid, rels_of(jp->innerjoinpath))))
+			return false;
+		return fact_cut_params(root, jp->outerjoinpath, fact_relid, req, seen_param, seen_unparam) &&
+			fact_cut_params(root, jp->innerjoinpath, fact_relid, req, seen_param, seen_unparam);
+	}
+	return !IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, rels_of(p));
+}
+
+static bool
+cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids sf_rels)
+{
+	List	   *paths = own_paths(root, out);
+	Relids		req = NULL;
+	bool		seen_param = false,
+				seen_unparam = false;
+
+	if (paths == NIL || bms_is_empty(sf_rels))
+		return false;
+	foreach_ptr(Path, path, paths)
+		if (!fact_cut_params(root, path, fact_relid, &req, &seen_param, &seen_unparam))
+			return false;
+	return seen_param && !seen_unparam && bms_equal(req, sf_rels);
 }
 
 static bool
@@ -549,7 +624,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			if (contain_subplans((Node *) ri->clause) || agg_planned_expr_may_raise(root, (Node *) ri->clause))
 				tests = true;
 		}
-		else if (agg_planned_expr_may_raise(root, (Node *) ri->clause))
+		else if (agg_planned_expr_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
 	}
 	if (!nontest && !tests)
@@ -564,10 +639,16 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	reads = sift_agg_join_empty_reads(root, out, fact->relid);
 	if (bms_is_member(fact->relid, cut))
 	{
-		if (!nontest && tests && star_filter_covers_cut(p, sh))
+		Relids		sf_rels = NULL;
+
+		if (star_filter_covers_cut(p, sh, &sf_rels) &&
+			((!nontest && tests) ||
+			 (p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows &&
+			  (p->spec.indexqual == NIL || !agg_planned_expr_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) p->spec.indexqual))) &&
+			  cut_param_rels_match(root, out, fact->relid, sf_rels))))
 		{
 			p->xseed->quals_first = false;
-			p->xseed->empty_reads = SAGG_EMPTY_NONE;
+			p->xseed->empty_reads = (!nontest || reads == SAGG_EMPTY_NONE) ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
 			return false;
 		}
 		return true;

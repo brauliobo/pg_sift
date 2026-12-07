@@ -158,6 +158,7 @@ TESTING_REGRESS += agg/parity_workload
 TESTING_REGRESS += agg/partition_scale
 TESTING_REGRESS += agg/partitions
 TESTING_REGRESS += agg/partitions_many
+TESTING_REGRESS += agg/plan/analytics_4b1_raise_order
 TESTING_REGRESS += agg/plan/analytics_4b2_bool_qual
 TESTING_REGRESS += agg/plan/l2_planner_guards
 TESTING_REGRESS += agg/plan/lateral_union_caps
