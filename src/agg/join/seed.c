@@ -141,6 +141,8 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 	p->spec.ext = x;
 	x->nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
 	x->td_after = sh->td_split ? sh->td_after : x->nmain;
+	x->td_empty_none = sh->td_split ? sh->td_empty_none : 0;
+	x->td_empty_any_row = sh->td_split ? sh->td_empty_any_row : 0;
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];

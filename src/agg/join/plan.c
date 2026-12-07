@@ -913,7 +913,6 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	SiftAggJoinShape sh = {.fact = fact,.elem = elem};
 	JoinStmt	js = *stmt;
 	const Relids base = sift_agg_plan_base_relids(root, js.input_rel);
-	double		guess;
 	bool		need_split = false;
 
 	js.sh = &sh;
@@ -921,12 +920,16 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 		  sift_agg_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
 		(js.topk > 0 && !rows_shape_ok(root, &sh)))
 		return;
-	if (js.topk == 0 && !sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split) && need_split &&
-		(sh = (SiftAggJoinShape) {.fact = fact,.elem = elem,.rte = sh.rte,.series = sh.series,.split_semi = true}, shape_of(root, js.input_rel, base, &sh, false)))
+	if (js.topk == 0 && !sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split) && need_split)
+	{
+		sh = (SiftAggJoinShape) {.fact = fact,.elem = elem,.rte = sh.rte,.series = sh.series,.split_semi = true};
+		if (!shape_of(root, js.input_rel, base, &sh, false))
+			return;
 		(void) sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split);
+	}
 	plan_dims(root, &sh);
-	guess = sift_agg_join_guessed_keys(root, &sh, js.input_rel->rows);
-	js.lift_rows = sift_agg_join_charge_and_lift(fact, output_rel, guess, sift_agg_join_skew_keys(root, &sh, js.input_rel->rows), js.input_rel->rows, js.charge);
+	js.lift_rows = sift_agg_join_charge_and_lift(fact, output_rel, sift_agg_join_guessed_keys(root, &sh, js.input_rel->rows),
+												 sift_agg_join_skew_keys(root, &sh, js.input_rel->rows), js.input_rel->rows, js.charge);
 	sift_agg_fact_paths(root, fact, output_rel, join_compile, join_add, &js);
 }
 
@@ -966,18 +969,14 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 static void
 sift_agg_join_upper_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, GroupPathExtraData *extra, List *group_exprs, double *charge, Relids cut)
 {
-	const JoinStmt js = {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut};
-
 	if (sift_agg_plan_query_ok(root, output_rel))
-		try_facts(root, output_rel, &js);
+		try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.extra = extra,.group_exprs = group_exprs,.charge = charge,.cut = cut});
 }
 
 void
 sift_agg_join_rows_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, uint32 k, Relids cut)
 {
-	const JoinStmt js = {.input_rel = input_rel,.topk = k,.cut = cut};
-
-	try_facts(root, output_rel, &js);
+	try_facts(root, output_rel, &(const JoinStmt) {.input_rel = input_rel,.topk = k,.cut = cut});
 }
 
 void

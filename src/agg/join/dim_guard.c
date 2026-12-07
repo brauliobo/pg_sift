@@ -935,6 +935,32 @@ sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, co
 	return true;
 }
 
+static void
+fill_guard_dim(SiftAggGuardDim *gd, const SiftAggJoinDim *jd)
+{
+	*gd = (SiftAggGuardDim) {
+		.rels = jd->rels,
+		.mode = jd->mode,
+		.has_on = jd->on != NIL || jd->lateral,
+		.nkeys = sift_star_period(jd->mode) ? 0 : jd->nkeys
+	};
+	for (int k = 0; k < gd->nkeys; k++)
+	{
+		gd->keys[k] = jd->kexpr[k] != NULL ? jd->kexpr[k] : (const Node *) jd->key[k];
+		if (jd->null_safe[k])
+			gd->null_safe |= UINT32_C(1) << k;
+	}
+}
+
+bool
+sift_agg_join_strict_hash_covers(PlannerInfo *root, const SiftAggJoinDim *jd, const List *clauses)
+{
+	SiftAggGuardDim gd;
+
+	fill_guard_dim(&gd, jd);
+	return strict_clauses_cover_dim(root, &gd, clauses, true);
+}
+
 bool
 sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, int d, uint32 *guards, uint32 *any_row_guards)
 {
@@ -942,21 +968,6 @@ sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAgg
 	const int	nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
 
 	for (int i = 0; i < sh->nd; i++)
-	{
-		const SiftAggJoinDim *jd = &sh->dim[i];
-
-		dims[i] = (SiftAggGuardDim) {
-			.rels = jd->rels,
-			.mode = jd->mode,
-			.has_on = jd->on != NIL || jd->lateral,
-			.nkeys = sift_star_period(jd->mode) ? 0 : jd->nkeys
-		};
-		for (int k = 0; k < dims[i].nkeys; k++)
-		{
-			dims[i].keys[k] = jd->kexpr[k] != NULL ? jd->kexpr[k] : (const Node *) jd->key[k];
-			if (jd->null_safe[k])
-				dims[i].null_safe |= UINT32_C(1) << k;
-		}
-	}
+		fill_guard_dim(&dims[i], &sh->dim[i]);
 	return sift_agg_join_dim_guards(root, out, sh->dim[d].rels, dims, sh->nd, nmain, guards, any_row_guards);
 }

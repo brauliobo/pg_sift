@@ -598,8 +598,13 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
 	const int	n = r->x->elem.semi ? r->x->nmain : r->x->td_after;
 
-	for (int d = 0; r->x->empty_reads != SAGG_EMPTY_ALL && r->x->probe_empty != SAGG_EMPTY_ALL && d < n && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
-		if (r->found[d] == NULL && r->dim[d].nrows == 0 && sift_star_emptied_by_dim(r->x->dim[d].mode))
+	if (r->x->empty_reads == SAGG_EMPTY_ALL || r->x->probe_empty == SAGG_EMPTY_ALL)
+		return false;
+	for (int d = 0; d < r->x->nmain && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
+		if ((d < n || ((r->x->td_empty_none >> d) & 1)) &&
+			r->found[d] == NULL && r->dim[d].nrows == 0 &&
+			(d < n || ((r->x->td_empty_any_row >> d) & 1) == 0 || r->dim[d].nnull == 0) &&
+			sift_star_emptied_by_dim(r->x->dim[d].mode))
 			return true;
 	return false;
 }
@@ -643,9 +648,13 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	if (split > 1 && preserves)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("more than one star join dimension exceeded its work_mem budget"),
 						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
-	for (int d = 0; d < r->x->ndims; d++)
-		if (r->found[d] == NULL && r->dim[d].nrows == 0 && (r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d))
-			return sift_agg_first_row_open(r->x, r->first);
+	{
+		const int	n = r->x->elem.semi ? r->x->nmain : r->x->td_after;
+
+		for (int d = 0; d < n; d++)
+			if (r->found[d] == NULL && r->dim[d].nrows == 0 && (r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d))
+				return sift_agg_first_row_open(r->x, r->first);
+	}
 	return !preserves && sift_agg_star_joins_none(r) ? sift_agg_first_row_open(r->x, r->first) : SSO_SCAN;
 }
 

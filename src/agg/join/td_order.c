@@ -17,12 +17,24 @@ typedef struct TdWalk
 {
 	bool		found;
 	bool		unsafe;
-	bool		in_ppi;
+	bool		multi_empty_none;
+	Relids		ppi_outer;
 	Relids		below_rels;
 	Relids		above_rels;
+	Relids		empty_none_rels;
+	Relids		empty_any_row_rels;
+	Relids		empty_all_rels;
 	List	   *resid_above;
 	List	   *resid_below;
 } TdWalk;
+
+typedef enum TdEmptyKind
+{
+	TD_EMPTY_SAFE = 0,
+	TD_EMPTY_ALL,
+	TD_EMPTY_NONE,
+	TD_EMPTY_UNSAFE
+} TdEmptyKind;
 
 static bool
 test_dim_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggExistsTestDim *td)
@@ -52,13 +64,23 @@ clean_rels_of(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh)
 }
 
 static bool
+rinfo_list_member(const List *rinfos, const RestrictInfo *target)
+{
+	bool		found = false;
+
+	foreach_node(RestrictInfo, r, rinfos)
+		found |= r == target || equal(r->clause, target->clause);
+	return found;
+}
+
+static bool
 join_non_elem_resid(const JoinPath *jp, const SiftAggJoinShape *sh, List **list_out)
 {
 	bool		has = false;
 
 	foreach_node(RestrictInfo, sri, sh->resid)
 		if ((sh->elem == NULL || !bms_is_member(sh->elem->relid, sri->clause_relids)) &&
-			list_member_ptr(jp->joinrestrictinfo, sri))
+			rinfo_list_member(jp->joinrestrictinfo, sri))
 		{
 			has = true;
 			if (list_out != NULL)
@@ -67,12 +89,79 @@ join_non_elem_resid(const JoinPath *jp, const SiftAggJoinShape *sh, List **list_
 	return has;
 }
 
+static const SiftAggJoinDim *
+find_single_dim(const SiftAggJoinShape *sh, Relids co)
+{
+	for (int d = 0; d < sh->nmain; d++)
+		if (bms_equal(sh->dim[d].rels, co))
+			return &sh->dim[d];
+	return NULL;
+}
+
+static TdEmptyKind
+above_join_empty(PlannerInfo *root, const SiftAggJoinShape *sh, const JoinPath *jp, bool td_outer,
+				 const Path *other, Relids co, bool *any_row_out)
+{
+	const bool	provably_non_empty = other->param_info == NULL && sift_agg_join_dim_provably_non_empty(root, jp, co);
+
+	*any_row_out = false;
+	if (sift_agg_join_keeps_side(jp->jointype, td_outer))
+		return TD_EMPTY_SAFE;
+	if (IsA(jp, NestPath))
+	{
+		if (td_outer)
+			return TD_EMPTY_ALL;
+		*any_row_out = true;
+		return provably_non_empty ? TD_EMPTY_SAFE : TD_EMPTY_NONE;
+	}
+	if (IsA(jp, HashPath))
+	{
+		const HashPath *hp = (const HashPath *) jp;
+		const bool	outer_first = sift_agg_join_hash_outer_first(hp);
+
+		if (td_outer)
+		{
+			const SiftAggJoinDim *jd;
+
+			if (provably_non_empty)
+				return TD_EMPTY_SAFE;
+			if (outer_first)
+				return TD_EMPTY_UNSAFE;
+			jd = find_single_dim(sh, co);
+			*any_row_out = jd == NULL || !sift_agg_join_strict_hash_covers(root, jd, hp->path_hashclauses);
+			return TD_EMPTY_NONE;
+		}
+		if (!outer_first || (other->param_info == NULL && sift_agg_dim_provably_non_empty(root, co, true)))
+			return TD_EMPTY_ALL;
+		*any_row_out = true;
+		return TD_EMPTY_NONE;
+	}
+	if (IsA(jp, MergePath))
+	{
+		const MergePath *mp = (const MergePath *) jp;
+
+		if (td_outer)
+			return sift_agg_join_merge_sorts_outer(mp) ? TD_EMPTY_ALL : TD_EMPTY_UNSAFE;
+		if (mp->innersortkeys == NIL)
+			return TD_EMPTY_UNSAFE;
+		if (other->param_info == NULL && sift_agg_dim_provably_non_empty(root, co, true))
+			return TD_EMPTY_ALL;
+		*any_row_out = true;
+		return TD_EMPTY_NONE;
+	}
+	return TD_EMPTY_UNSAFE;
+}
+
 static void
 merge_td_walk(TdWalk *dst, const TdWalk *src)
 {
 	dst->unsafe |= src->unsafe;
+	dst->multi_empty_none |= src->multi_empty_none;
 	dst->below_rels = bms_add_members(dst->below_rels, src->below_rels);
 	dst->above_rels = bms_add_members(dst->above_rels, src->above_rels);
+	dst->empty_none_rels = bms_add_members(dst->empty_none_rels, src->empty_none_rels);
+	dst->empty_any_row_rels = bms_add_members(dst->empty_any_row_rels, src->empty_any_row_rels);
+	dst->empty_all_rels = bms_add_members(dst->empty_all_rels, src->empty_all_rels);
 	foreach_ptr(RestrictInfo, sri, src->resid_above)
 		dst->resid_above = list_append_unique_ptr(dst->resid_above, sri);
 	foreach_ptr(RestrictInfo, sri, src->resid_below)
@@ -96,11 +185,10 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 	{
 		if (p->param_info != NULL)
 		{
-			foreach_node(RestrictInfo, pri, p->param_info->ppi_clauses)
-				w->found |= pri == ri || equal(pri->clause, ri->clause);
+			w->found = rinfo_list_member(p->param_info->ppi_clauses, ri);
 			foreach_node(RestrictInfo, sri, sh->resid)
 				if ((sh->elem == NULL || !bms_is_member(sh->elem->relid, sri->clause_relids)) &&
-					list_member_ptr(p->param_info->ppi_clauses, sri))
+					rinfo_list_member(p->param_info->ppi_clauses, sri))
 				{
 					if (w->found)
 						w->unsafe = true;
@@ -110,7 +198,7 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 		}
 		if (w->found)
 		{
-			w->in_ppi = true;
+			w->ppi_outer = bms_copy(p->param_info->ppi_req_outer);
 			w->below_rels = clean_rels_of(root, p, sh);
 		}
 		return;
@@ -126,9 +214,18 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 			walk_td_path(root, sub, sh, ri, &sw);
 			merge_td_walk(w, &sw);
 			if (first)
-				w->found = sw.found, first = false;
-			else if (w->found != sw.found)
-				w->unsafe = true;
+			{
+				w->found = sw.found;
+				w->ppi_outer = sw.ppi_outer;
+				first = false;
+			}
+			else
+			{
+				if (w->found != sw.found)
+					w->unsafe = true;
+				w->ppi_outer = bms_add_members(w->ppi_outer, sw.ppi_outer);
+				bms_free(sw.ppi_outer);
+			}
 		}
 		return;
 	}
@@ -147,6 +244,8 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 		{
 			w->unsafe = true;
 			w->found = wo.found || wi.found;
+			bms_free(wo.ppi_outer);
+			bms_free(wi.ppi_outer);
 			return;
 		}
 		w->found = wo.found || wi.found;
@@ -154,8 +253,7 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 		ir = sift_agg_join_rels_of(jp->innerjoinpath);
 		if (!w->found)
 		{
-			foreach_node(RestrictInfo, jri, jp->joinrestrictinfo)
-				w->found |= jri == ri || equal(jri->clause, ri->clause);
+			w->found = rinfo_list_member(jp->joinrestrictinfo, ri);
 			has_resid = join_non_elem_resid(jp, sh, w->found ? NULL : &w->resid_below);
 			if (w->found)
 			{
@@ -174,33 +272,59 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 				}
 			}
 		}
-		else if (wi.found && wi.in_ppi && IsA(p, NestPath) && bms_overlap(ri->required_relids, or))
+		else if (!bms_is_empty(wo.ppi_outer) || !bms_is_empty(wi.ppi_outer))
 		{
-			has_resid = join_non_elem_resid(jp, sh, NULL);
-			if ((sh->elem != NULL && bms_overlap(or, sh->elem->relids)) || has_resid)
-				w->unsafe = true;
-			else
+			if (wi.found && !bms_is_empty(wi.ppi_outer) && IsA(p, NestPath) &&
+				jp->jointype != JOIN_ANTI && jp->jointype != JOIN_RIGHT_ANTI && jp->jointype != JOIN_RIGHT &&
+				jp->jointype != JOIN_FULL && bms_overlap(wi.ppi_outer, or))
 			{
-				Relids		co = clean_rels_of(root, jp->outerjoinpath, sh);
+				has_resid = join_non_elem_resid(jp, sh, NULL);
+				if ((sh->elem != NULL && bms_overlap(or, sh->elem->relids)) || has_resid)
+					w->unsafe = true;
+				else
+				{
+					Relids		co = clean_rels_of(root, jp->outerjoinpath, sh);
 
-				w->below_rels = bms_add_members(w->below_rels, co);
-				bms_free(co);
-				w->in_ppi = false;
+					w->below_rels = bms_add_members(w->below_rels, co);
+					bms_free(co);
+					w->ppi_outer = bms_difference(wi.ppi_outer, or);
+				}
 			}
+			else if (wo.found && !bms_is_empty(wo.ppi_outer) && IsA(p, NestPath) &&
+					 sh->elem != NULL && bms_equal(ir, sh->elem->relids) &&
+					 !join_non_elem_resid(jp, sh, NULL))
+			{
+				w->ppi_outer = bms_copy(wo.ppi_outer);
+			}
+			else
+				w->unsafe = true;
 		}
-		else if (!(sh->elem != NULL && (bms_equal(ir, sh->elem->relids) || bms_equal(or, sh->elem->relids))))
+		else if (!(IsA(p, NestPath) && wo.found && sh->elem != NULL && bms_equal(ir, sh->elem->relids)))
 		{
 			const Path *other = wo.found ? jp->innerjoinpath : jp->outerjoinpath;
 			Relids		co = clean_rels_of(root, other, sh);
+			bool		any_row = false;
+			TdEmptyKind ek = above_join_empty(root, sh, jp, wo.found, other, co, &any_row);
 
-			w->in_ppi = false;
 			has_resid = join_non_elem_resid(jp, sh, &w->resid_above);
+			if (ek == TD_EMPTY_UNSAFE)
+				w->unsafe = true;
+			else if (ek == TD_EMPTY_NONE)
+			{
+				w->empty_none_rels = bms_add_members(w->empty_none_rels, co);
+				if (any_row)
+					w->empty_any_row_rels = bms_add_members(w->empty_any_row_rels, co);
+				if (find_single_dim(sh, co) == NULL)
+					w->multi_empty_none = true;
+			}
+			else if (ek == TD_EMPTY_ALL)
+				w->empty_all_rels = bms_add_members(w->empty_all_rels, co);
 			w->above_rels = bms_add_members(w->above_rels, co);
 			(void) has_resid;
 			bms_free(co);
 		}
-		else
-			w->in_ppi = false;
+		bms_free(wo.ppi_outer);
+		bms_free(wi.ppi_outer);
 		bms_free(or);
 		bms_free(ir);
 	}
@@ -228,10 +352,19 @@ td_paths(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out)
 		foreach_ptr(Path, p, upper->pathlist)
 			if (!sift_agg_join_has_custom_path(p))
 				kept = lappend(kept, p);
+		if (upper->consider_parallel && upper->partial_pathlist != NIL)
+			foreach_ptr(Path, p, upper->partial_pathlist)
+				if (!sift_agg_join_has_custom_path(p))
+					kept = lappend(kept, p);
 		if (kept != NIL)
 			return kept;
 	}
-	return sift_agg_join_guard_paths(root, out);
+	kept = sift_agg_join_guard_paths(root, out);
+	if (out != NULL && out->consider_parallel && out->partial_pathlist != NIL)
+		foreach_ptr(Path, p, out->partial_pathlist)
+			if (!sift_agg_join_has_custom_path(p))
+				kept = lappend(kept, p);
+	return kept;
 }
 
 bool
@@ -241,17 +374,26 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	List	   *paths;
 	Relids		all_below = NULL,
 				all_above = NULL,
+				all_empty_none = NULL,
+				all_empty_any_row = NULL,
+				all_empty_all = NULL,
+				first_empty_none = NULL,
+				first_empty_any_row = NULL,
 				pre_rels = NULL,
 				post_rels = NULL;
 	List	   *res_above = NIL,
 			   *res_below = NIL;
 	bool		in_pre[SIFT_STAR_MAX_DIMS] = {0};
-	bool		has_post_drop = false;
+	bool		has_post_drop = false,
+				empty_disagree = false,
+				multi_empty_none = false;
 
 	*need_split = false;
 	sh->td_split = false;
 	sh->td_bad = false;
 	sh->td_after = sh->nmain;
+	sh->td_empty_none = 0;
+	sh->td_empty_any_row = 0;
 	if (sh->test_dims == NIL)
 		return true;
 	if (list_length(sh->test_dims) > 1)
@@ -278,13 +420,26 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 		TdWalk		w;
 
 		walk_td_path(root, path, sh, td->ri, &w);
-		if (!w.found || w.unsafe)
+		if (!w.found || w.unsafe || !bms_is_empty(w.ppi_outer))
 		{
+			bms_free(w.ppi_outer);
 			sh->td_bad = true;
 			return false;
 		}
+		if (foreach_current_index(path) == 0)
+		{
+			first_empty_none = bms_copy(w.empty_none_rels);
+			first_empty_any_row = bms_copy(w.empty_any_row_rels);
+		}
+		else if (!bms_equal(w.empty_none_rels, first_empty_none) ||
+				 !bms_equal(w.empty_any_row_rels, first_empty_any_row))
+			empty_disagree = true;
+		multi_empty_none |= w.multi_empty_none;
 		all_below = bms_add_members(all_below, w.below_rels);
 		all_above = bms_add_members(all_above, w.above_rels);
+		all_empty_none = bms_add_members(all_empty_none, w.empty_none_rels);
+		all_empty_any_row = bms_add_members(all_empty_any_row, w.empty_any_row_rels);
+		all_empty_all = bms_add_members(all_empty_all, w.empty_all_rels);
 		foreach_ptr(RestrictInfo, sri, w.resid_above)
 			res_above = list_append_unique_ptr(res_above, sri);
 		foreach_ptr(RestrictInfo, sri, w.resid_below)
@@ -323,6 +478,12 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	has_post_drop |= res_above != NIL;
 	if (!has_post_drop)
 		return true;
+	if (empty_disagree || multi_empty_none || bms_overlap(all_empty_none, all_empty_all) ||
+		!bms_is_subset(all_empty_none, post_rels))
+	{
+		sh->td_bad = true;
+		return false;
+	}
 	if (agg_planned_rinfos_may_raise(root, td->resid) || agg_planned_rinfos_may_raise(root, td->elem_quals))
 	{
 		sh->td_bad = true;
@@ -331,6 +492,12 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	for (int d = 0; d < sh->nmain; d++)
 	{
 		if (in_pre[d] && (sift_star_preserves_dim(sh->dim[d].mode) || sh->dim[d].closing || dim_depends_on(root, &sh->dim[d], post_rels)))
+		{
+			sh->td_bad = true;
+			return false;
+		}
+		if (!in_pre[d] && bms_overlap(sh->dim[d].rels, all_empty_none) &&
+			(!bms_is_subset(sh->dim[d].rels, all_empty_none) || !sift_star_emptied_by_dim(sh->dim[d].mode)))
 		{
 			sh->td_bad = true;
 			return false;
@@ -367,7 +534,15 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 		sh->td_after = n;
 		for (int d = 0; d < sh->nmain; d++)
 			if (!in_pre[d] && n < SIFT_STAR_MAX_DIMS)
+			{
+				if (bms_overlap(sh->dim[d].rels, all_empty_none))
+				{
+					sh->td_empty_none |= UINT32_C(1) << n;
+					if (bms_overlap(sh->dim[d].rels, all_empty_any_row))
+						sh->td_empty_any_row |= UINT32_C(1) << n;
+				}
 				reordered[n++] = sh->dim[d];
+			}
 		memcpy(sh->dim, reordered, (Size) sh->nmain * sizeof(SiftAggJoinDim));
 		sh->td_split = true;
 	}

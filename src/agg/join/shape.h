@@ -56,6 +56,8 @@ typedef struct SiftAggJoinShape
 	bool		td_split;		/* single raising test_dim runs after [0 .. td_after) and before [td_after .. nmain) */
 	bool		td_bad;			/* test_dims cannot safely share a Sift Aggregate plan */
 	int			td_after;
+	uint32		td_empty_none;	/* bit d (d >= td_after): every retained PG path skips td when dim d has 0 rows */
+	uint32		td_empty_any_row;	/* bit d: PG skips td only when dim d has 0 rows altogether (nnull == 0 too) */
 	int			nd;
 	int			nmain;			/* the dimensions of the statement's own join; those after them are the EXISTS' */
 	SiftAggJoinDim dim[SIFT_STAR_MAX_DIMS];

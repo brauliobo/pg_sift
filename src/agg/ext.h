@@ -236,6 +236,8 @@ typedef struct SiftAggExt
 	SiftAggEmptyReads empty_reads;	/* quals_first: what PostgreSQL's plan reads of the fact table when a dimension of an inner or semi join has no row */
 	int			nmain;			/* the main dimensions before an EXISTS (ndims when not semi) */
 	int			td_after;		/* main dims [0 .. td_after) run before raising test_dim; [td_after .. nmain) after */
+	uint32		td_empty_none;	/* bit d (d >= td_after): every retained PG path skips td when dim d is empty */
+	uint32		td_empty_any_row;	/* bit d: PG skips td only when dim d has 0 rows altogether (nnull == 0 too) */
 	SiftAggEmptyReads probe_empty;	/* what PostgreSQL's plan evaluates join probe keys on when a dimension has no row */
 	List	   *first_quals;	/* SAGG_EMPTY_FIRST: the quals of the fact table over its own columns, in the order PostgreSQL's scan tests them; NIL otherwise */
 	List	   *test_inits;		/* SubPlans (InitPlans) adopted from EXISTS sub-selects during planning, moved onto CustomScan.initPlan by sift_agg_plan_path */

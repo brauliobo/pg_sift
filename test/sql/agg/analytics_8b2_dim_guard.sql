@@ -841,6 +841,96 @@ JOIN (
 GROUP BY g.entity_id
 $$);
 
+-- Neon td_order fixes (F2 + F1, default GUCs):
+-- 1) need_split retry failure with non-equi SEMI filter returns [] vs PG (never drops joins)
+-- 2) empty correlated post-td_after INNER & SEMI dim with bad scalar row returns [] vs PG
+-- 3) 2-outer-dim parameterized composite index NestLoop(o, NestLoop(e, IndexScan(f))) skips bad row
+CREATE TABLE lm_td (id int PRIMARY KEY, kind text NOT NULL, cat text NOT NULL, mapped text NOT NULL);
+INSERT INTO lm_td VALUES (1, 'a', 'raw_a', 'cat_a'), (2, 'b', 'raw_b', 'cat_b');
+INSERT INTO lm_td SELECT 10 + g, CASE WHEN g % 2 = 0 THEN 'a' ELSE 'b' END, 'pad_' || g, 'p' || (g % 50) FROM generate_series(1, 12000) g;
+CREATE UNIQUE INDEX lm_td_uniq ON lm_td (kind, cat);
+
+CREATE TABLE ent_td (id int PRIMARY KEY, kind text NOT NULL, tier int NOT NULL);
+INSERT INTO ent_td SELECT g, CASE WHEN g % 2 = 0 THEN 'a' ELSE 'b' END, g FROM generate_series(1, 500) g;
+CREATE TABLE ec_td (id int PRIMARY KEY, tier int NOT NULL);
+INSERT INTO ec_td SELECT g, g FROM generate_series(1, 5000) g;
+CREATE TABLE o_td_corr (id int NOT NULL, v int NOT NULL, w int NOT NULL, pad text DEFAULT repeat('x', 800));
+INSERT INTO o_td_corr SELECT 1 + (g % 5000), g % 2, g % 2 FROM generate_series(1, 20000) g;
+
+CREATE TABLE f_td2_f2 (id int PRIMARY KEY, entity_id int NOT NULL, o_id int NOT NULL, doc jsonb NOT NULL, tags jsonb NOT NULL);
+INSERT INTO f_td2_f2 SELECT g, 1 + (g % 500), 1 + (g % 5000), '{"m1": 5.0}'::jsonb, '["raw_a"]'::jsonb FROM generate_series(1, 20000) g;
+INSERT INTO f_td2_f2 VALUES (99998, 2, 99998, '{"m1": 5.0}'::jsonb, '"not_an_array"'::jsonb);
+CREATE INDEX f_td2_f2_col ON f_td2_f2 USING sift_col (id, entity_id, o_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+CREATE TABLE f_td2_f1 (LIKE f_td2_f2 INCLUDING CONSTRAINTS);
+INSERT INTO f_td2_f1 SELECT * FROM f_td2_f2;
+SET sift.test_create_format1 = on;
+CREATE INDEX f_td2_f1_col ON f_td2_f1 USING sift_col (id, entity_id, o_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+SET sift.test_create_format1 = off;
+
+CREATE TABLE f_td3_f2 (id int PRIMARY KEY, entity_id int NOT NULL, o_id int NOT NULL, doc jsonb NOT NULL, tags jsonb NOT NULL, pad text DEFAULT repeat('x', 900));
+INSERT INTO f_td3_f2 (id, entity_id, o_id, doc, tags)
+SELECT g, 1 + (g % 1000), 1 + ((g / 1000) % 40), '{"m1": 5.0}'::jsonb, '["raw_a"]'::jsonb FROM generate_series(1, 40000) g;
+INSERT INTO f_td3_f2 (id, entity_id, o_id, doc, tags) VALUES (99998, 2, 99, '{"m1": 5.0}'::jsonb, '"not_an_array"'::jsonb);
+CREATE INDEX f_td3_f2_eo_idx ON f_td3_f2 (entity_id, o_id);
+CREATE INDEX f_td3_f2_col ON f_td3_f2 USING sift_col (id, entity_id, o_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+CREATE TABLE f_td3_f1 (LIKE f_td3_f2 INCLUDING CONSTRAINTS);
+INSERT INTO f_td3_f1 SELECT * FROM f_td3_f2;
+CREATE INDEX f_td3_f1_eo_idx ON f_td3_f1 (entity_id, o_id);
+SET sift.test_create_format1 = on;
+CREATE INDEX f_td3_f1_col ON f_td3_f1 USING sift_col (id, entity_id, o_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+SET sift.test_create_format1 = off;
+ANALYZE lm_td, ent_td, ec_td, o_td_corr, f_td2_f2, f_td2_f1, f_td3_f2, f_td3_f1;
+
+CREATE FUNCTION td_parity(label text, sql_text text)
+RETURNS TABLE(case_name text, parity_ok boolean) LANGUAGE plpgsql AS $$
+DECLARE s_out text; p_out text;
+BEGIN
+  BEGIN
+    EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text)::text, ''[]'') FROM (%s) t', sql_text) INTO s_out;
+    s_out := 'OK:' || s_out;
+  EXCEPTION WHEN OTHERS THEN s_out := 'ERR:' || SQLSTATE;
+  END;
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  BEGIN
+    EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text)::text, ''[]'') FROM (%s) t', sql_text) INTO p_out;
+    p_out := 'OK:' || p_out;
+  EXCEPTION WHEN OTHERS THEN p_out := 'ERR:' || SQLSTATE;
+  END;
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  case_name := label; parity_ok := (s_out = p_out); RETURN NEXT;
+END; $$;
+
+SELECT p.* FROM unnest(ARRAY['f_td2_f2', 'f_td2_f1']) tbl, (VALUES
+  ('td_need_split_nonequi_empty', $q$
+    SELECT d.key, count(*) FROM %I f JOIN ent_td e ON e.id = f.entity_id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE f.id <= 10 AND EXISTS (SELECT 1 FROM ec_td ec WHERE ec.tier > e.tier + 10000)
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY d.key
+  $q$),
+  ('td_post_inner_empty_corr', $q$
+    SELECT d.key, count(*) FROM %I f JOIN ent_td e ON e.id = f.entity_id JOIN o_td_corr o ON o.id = f.o_id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE e.tier <= 5 AND o.v = 0 AND o.w = 1
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY d.key
+  $q$),
+  ('td_post_semi_empty_corr', $q$
+    SELECT d.key, count(*) FROM %I f JOIN ent_td e ON e.id = f.entity_id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE e.tier <= 5 AND EXISTS (SELECT 1 FROM o_td_corr o WHERE o.id = f.o_id AND o.v = 0 AND o.w = 1)
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY d.key
+  $q$)
+) v(name, q), td_parity(tbl || '_' || v.name, format(v.q, tbl)) p;
+
+SELECT p.* FROM unnest(ARRAY['f_td3_f2', 'f_td3_f1']) tbl,
+  td_parity(tbl || '_2dim_ppi_indexscan', format($q$
+    SELECT o.tag, d.key, count(*) FROM %I f
+    JOIN (VALUES (2,'a'),(4,'a'),(6,'a'),(8,'a'),(10,'a'),(12,'a'),(14,'a'),(16,'a'),(18,'a'),(20,'a'),(22,'a'),(24,'a'),(26,'a'),(28,'a'),(30,'a'),(32,'a'),(34,'a'),(36,'a'),(38,'a'),(40,'a')) AS e(id, kind) ON e.id = f.entity_id
+    JOIN (VALUES (1,'keep'),(2,'keep'),(3,'keep'),(4,'keep'),(5,'keep')) AS o(id, tag) ON o.id = f.o_id
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY o.tag, d.key
+  $q$, tbl)) p;
+
 DROP SCHEMA t8b2_dg_comp CASCADE;
 RESET search_path;
 RESET client_min_messages;

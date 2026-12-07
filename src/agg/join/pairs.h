@@ -108,6 +108,7 @@ typedef struct SiftAggGuardDim
 /* Every PG path of out executes dim_rels either first or guarded by the same bitmask of quiet emptying dimensions; sets *guards and *any_row_guards */
 extern bool sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, const SiftAggGuardDim *dims, int nd, int nmain, uint32 *guards, uint32 *any_row_guards);
 extern bool sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, int d, uint32 *guards, uint32 *any_row_guards);
+extern bool sift_agg_join_strict_hash_covers(PlannerInfo *root, const SiftAggJoinDim *jd, const List *clauses);
 /* Helpers for path_always_read_first and dim_guard: whole-input unwrapping, nested CustomPath detection, whether a PathTarget or Path subtree may raise, whether root has post-join raising/limit, and whether a SubqueryScanPath is self-blocking */
 extern Path *sift_agg_join_whole_input(Path *p);
 extern bool sift_agg_join_scan_path(const Path *p);
