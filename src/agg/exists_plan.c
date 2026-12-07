@@ -9,6 +9,7 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
@@ -729,11 +730,57 @@ keys_covers_outer_filters(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 				continue;
 			if (same_srf && !ri->pseudoconstant && bms_is_member(sh->elem->relid, ri->clause_relids))
 				continue;
-			if ((ri->is_pushed_down || bms_overlap(ri->required_relids, root->outer_join_rels)) &&
+			if ((ri->is_pushed_down || bms_overlap(ri->required_relids, root->outer_join_rels) ||
+				 (!ri->pseudoconstant && bms_is_subset(ri->required_relids, included))) &&
 				((ri->pseudoconstant && !bms_is_member(rel->relid, included)) ||
 				 !clause_in_keys(ri, map, included)))
 				return false;
 		}
+	}
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		if (ec->ec_merged != NULL || ec->ec_sources == NIL)
+			continue;
+		if (ec->ec_has_volatile)
+			return false;
+		foreach_node(RestrictInfo, ri, ec->ec_sources)
+		{
+			if ((this_sp != NULL && ri->clause == (Expr *) this_sp) || ri->is_clone)
+				continue;
+			if ((ri->pseudoconstant && !bms_is_subset(ec->ec_relids, included)) ||
+				!clause_in_keys(ri, map, included))
+				return false;
+		}
+		foreach_node(EquivalenceMember, em, ec->ec_members)
+		{
+			bool		ok = true;
+
+			if (em->em_is_child)
+				continue;
+			if (!bms_is_subset(em->em_relids, included) ||
+				agg_node_may_raise((Node *) em->em_expr) ||
+				contain_volatile_functions((Node *) em->em_expr))
+				return false;
+			(void) sift_agg_remap_columns((Node *) em->em_expr, map, &ok);
+			if (!ok)
+				return false;
+		}
+	}
+	foreach_node(RelOptInfo, rel, rels)
+	{
+		Relids		outer;
+		List	   *eqs;
+
+		if (rel->rtekind == RTE_FUNCTION ||
+			rel->relid >= (Index) root->simple_rel_array_size ||
+			root->simple_rel_array[rel->relid] == NULL)
+			continue;
+		outer = bms_difference(included, rel->relids);
+		eqs = generate_join_implied_equalities(root, included, outer, rel, NULL);
+		bms_free(outer);
+		foreach_node(RestrictInfo, ri, eqs)
+			if (!clause_in_keys(ri, map, included))
+				return false;
 	}
 	return true;
 }

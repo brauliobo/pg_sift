@@ -181,7 +181,7 @@ typedef struct SiftStarDim
 	uint32	   *tail;
 	uint32	   *next;			/* the next row of the same key, 0 at the last */
 	uint32		ndistinct;
-	uint32		nnull;			/* a dimension of a RIGHT or FULL join: the rows of a NULL key its read passed over, which match nothing and are not held (agg/star/run.h) */
+	uint32		nnull;			/* the rows of a NULL key its read passed over, which match nothing and are not held (agg/star/run.h; all join modes) */
 	bool		shared_matches;
 	uint64	   *matched;		/* a dimension of RIGHT or FULL join (sift_star_preserves_dim): bit i = row i (0-based) was matched by a fact row; allocated by sift_star_dim_finish */
 	int64	   *exact;			/* the distinct values of an integer first key of an inner or semi join, sorted: while they fit the budget (sift_star_keep_exact) */

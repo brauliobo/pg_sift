@@ -1288,6 +1288,106 @@ FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
  probe_c1: F21 non-first raising probe key OK    | f    | t    | [{"count": 199}]
 (12 rows)
 
+-- Finding 22 (Track 4C-2 keys_covers_outer_filters): raising EC join equality must not use keyed_dim,
+-- while non-raising EC join equality retains the fast keyed_dim Sift plan (4 flavors, default GUCs)
+CREATE TABLE ent_ec (id int PRIMARY KEY, kind text NOT NULL, tier int NOT NULL);
+INSERT INTO ent_ec SELECT g, CASE WHEN g % 2 = 0 THEN 'a' ELSE 'b' END, g FROM generate_series(1, 20) g;
+CREATE TABLE lm_ec (id int PRIMARY KEY, kind text NOT NULL, cat text NOT NULL, mapped text NOT NULL);
+INSERT INTO lm_ec VALUES (1, 'a', 'raw_a', 'cat_a'), (2, 'b', 'raw_b', 'cat_b');
+INSERT INTO lm_ec SELECT 10 + g, CASE WHEN g % 2 = 0 THEN 'a' ELSE 'b' END, 'pad_' || g, 'p' || (g % 50) FROM generate_series(1, 15000) g;
+CREATE UNIQUE INDEX lm_ec_uniq ON lm_ec (kind, cat);
+CREATE TABLE o_ec_nonnull (id int, k int NOT NULL, v int NOT NULL, w int NOT NULL);
+INSERT INTO o_ec_nonnull VALUES (999999, 1, 0, 1);
+INSERT INTO o_ec_nonnull SELECT 900000 + g, 1, 0, 1 FROM generate_series(1, 500) g;
+CREATE TABLE o_ec_null (id int, k int NOT NULL, v int NOT NULL, w int NOT NULL);
+INSERT INTO o_ec_null SELECT NULL::int, 1, 0, 1 FROM generate_series(1, 500) g;
+CREATE TABLE ec_t2 (id int PRIMARY KEY, entity_id int NOT NULL, o_id int NOT NULL, k int NOT NULL, doc jsonb NOT NULL, tags jsonb NOT NULL)
+  USING sift_table WITH (autovacuum_enabled = false);
+DO $$ BEGIN PERFORM sift.table_set_option('ec_t2', 'paths', 'doc.* float8, tags[] astext'); END $$;
+INSERT INTO ec_t2 SELECT g, 1 + (g % 20), 1 + (g % 5000), 1 + (g % 5), '{"m1": 5.0}'::jsonb, '["raw_a"]'::jsonb FROM generate_series(1, 20000) g;
+INSERT INTO ec_t2 VALUES (99998, 2, 1, 1, '{"m1": 5.0}'::jsonb, '"not_an_array"'::jsonb);
+DO $$ BEGIN PERFORM sift.table_maintain('ec_t2'); END $$;
+SET sift.test_create_format1 = on;
+CREATE TABLE ec_t1 (LIKE ec_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+SET sift.test_create_format1 = off;
+INSERT INTO ec_t1 SELECT * FROM ec_t2;
+CREATE TABLE ec_c2 (LIKE ec_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO ec_c2 SELECT * FROM ec_t2;
+CREATE INDEX ec_c2_col ON ec_c2 USING sift_col (id, entity_id, o_id, k, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+CREATE TABLE ec_c1 (LIKE ec_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO ec_c1 SELECT * FROM ec_t2;
+SET sift.test_create_format1 = on;
+CREATE INDEX ec_c1_col ON ec_c1 USING sift_col (id, entity_id, o_id, k, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+SET sift.test_create_format1 = off;
+VACUUM (FREEZE, ANALYZE) ent_ec, lm_ec, o_ec_nonnull, o_ec_null, ec_t2, ec_t1, ec_c2, ec_c1;
+CREATE FUNCTION has_keyed_sift_agg(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE j jsonb; n int;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO j;
+  SELECT count(*) INTO n FROM jsonb_path_query(j, 'lax $.**."Custom Plan Provider"') p
+  WHERE p #>> '{}' = 'Sift Aggregate';
+  RETURN n >= 2;
+END $$;
+SELECT t || ': ' || v.name AS label,
+  runq(format(v.q, t, v.otbl), true) = runq(format(v.q, t, v.otbl), false) AS same,
+  runq(format(v.q, t, v.otbl), true) AS outcome,
+  CASE WHEN v.want_keyed AND t IN ('ec_t2', 'ec_c2') THEN has_keyed_sift_agg(format(v.q, t, v.otbl)) ELSE true END AS plan_ok
+FROM unnest(ARRAY['ec_t2', 'ec_t1', 'ec_c2', 'ec_c1']) t, (VALUES
+ ('F22 raising EC nonnull', 'o_ec_nonnull', false,
+  $q$SELECT o.id, o.v, count(*) FROM %s f JOIN ent_ec e ON e.id = f.entity_id JOIN %s o ON o.k = f.k AND o.id = f.o_id + 1
+     CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+     WHERE e.tier <= 5 AND o.v = 0 AND o.w = 1 AND f.o_id >= 1 AND f.o_id <= 100000
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_ec lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+     GROUP BY o.id, o.v$q$),
+ ('F22 raising EC all-null', 'o_ec_null', false,
+  $q$SELECT o.id, o.v, count(*) FROM %s f JOIN ent_ec e ON e.id = f.entity_id JOIN %s o ON o.k = f.k AND o.id = f.o_id + 1
+     CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+     WHERE e.tier <= 5 AND o.v = 0 AND o.w = 1 AND f.o_id >= 1 AND f.o_id <= 100000
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_ec lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+     GROUP BY o.id, o.v$q$),
+ ('F22 non-raising +0 nonnull', 'o_ec_nonnull', true,
+  $q$SELECT o.id, o.v, count(*) FROM %s f JOIN ent_ec e ON e.id = f.entity_id JOIN %s o ON o.id = f.o_id + 0
+     CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+     WHERE e.tier <= 5 AND o.v = 0 AND o.w = 1
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_ec lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+     GROUP BY o.id, o.v$q$),
+ ('F22 non-raising +0 all-null', 'o_ec_null', true,
+  $q$SELECT o.id, o.v, count(*) FROM %s f JOIN ent_ec e ON e.id = f.entity_id JOIN %s o ON o.id = f.o_id + 0
+     CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+     WHERE e.tier <= 5 AND o.v = 0 AND o.w = 1
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_ec lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+     GROUP BY o.id, o.v$q$),
+ ('F22 control non-raising =', 'o_ec_nonnull', true,
+  $q$SELECT o.id, o.v, count(*) FROM %s f JOIN ent_ec e ON e.id = f.entity_id JOIN %s o ON o.id = f.o_id
+     CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+     WHERE e.tier <= 5 AND o.v = 0 AND o.w = 1
+       AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_ec lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+     GROUP BY o.id, o.v$q$)) v(name, otbl, want_keyed, q);
+               label                | same |                     outcome                     | plan_ok 
+------------------------------------+------+-------------------------------------------------+---------
+ ec_t2: F22 raising EC nonnull      | t    | []                                              | t
+ ec_t2: F22 raising EC all-null     | t    | []                                              | t
+ ec_t2: F22 non-raising +0 nonnull  | t    | ERR 22023 cannot extract elements from a scalar | t
+ ec_t2: F22 non-raising +0 all-null | t    | []                                              | t
+ ec_t2: F22 control non-raising =   | t    | []                                              | t
+ ec_t1: F22 raising EC nonnull      | t    | []                                              | t
+ ec_t1: F22 raising EC all-null     | t    | []                                              | t
+ ec_t1: F22 non-raising +0 nonnull  | t    | ERR 22023 cannot extract elements from a scalar | t
+ ec_t1: F22 non-raising +0 all-null | t    | []                                              | t
+ ec_t1: F22 control non-raising =   | t    | []                                              | t
+ ec_c2: F22 raising EC nonnull      | t    | []                                              | t
+ ec_c2: F22 raising EC all-null     | t    | []                                              | t
+ ec_c2: F22 non-raising +0 nonnull  | t    | ERR 22023 cannot extract elements from a scalar | t
+ ec_c2: F22 non-raising +0 all-null | t    | []                                              | t
+ ec_c2: F22 control non-raising =   | t    | []                                              | t
+ ec_c1: F22 raising EC nonnull      | t    | []                                              | t
+ ec_c1: F22 raising EC all-null     | t    | []                                              | t
+ ec_c1: F22 non-raising +0 nonnull  | t    | ERR 22023 cannot extract elements from a scalar | t
+ ec_c1: F22 non-raising +0 all-null | t    | []                                              | t
+ ec_c1: F22 control non-raising =   | t    | []                                              | t
+(20 rows)
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;
