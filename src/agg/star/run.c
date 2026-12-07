@@ -15,6 +15,7 @@
 #include "agg/datum.h"
 #include "agg/dim_cache.h"
 #include "agg/join/lookup.h"
+#include "agg/safety.h"
 #include "agg/star/first_row.h"
 #include "agg/star/keys.h"
 #include "agg/star/leaves.h"
@@ -607,12 +608,22 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 	return false;
 }
 
+static void
+record_dim_bytes(SiftAggStarRun *r)
+{
+	uint64 live = 0;
+
+	for (int d = 0; d < r->x->ndims; d++)
+		if (r->have[d])
+			live += r->dim[d].bytes;
+	r->bytes = Max(r->bytes, live);
+}
+
 static SiftStarOpen
 star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 {
 	bool		preserves = false;
 	int			split = 0;
-	uint64		live = 0;
 
 	if (pass == 0)
 		for (int d = 0; d < r->x->ndims; d++)
@@ -640,11 +651,10 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	sift_mem_used(&r->mt);
 	for (int d = 0; d < r->x->ndims; d++)
 	{
-		live += r->have[d] ? r->dim[d].bytes : 0;
 		split += dim_split(r, d);
 		preserves |= sift_star_preserves_dim(r->x->dim[d].mode);
 	}
-	r->bytes = Max(r->bytes, live);
+	record_dim_bytes(r);
 	if (split > 1 && preserves)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("more than one star join dimension exceeded its work_mem budget"),
 						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
@@ -671,6 +681,8 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 SiftStarOpen
 sift_agg_star_open_deferred(SiftAggStarRun *r, uint32 scans, int d)
 {
+	if (d >= 0 && agg_plan_skip_unsafe(r->ps[d]->plan))
+		d = -1;
 	r->deferred = d;
 	if (d >= 0)
 		r->nparts[d] = 1;
@@ -689,7 +701,7 @@ sift_agg_star_open_raw(SiftAggStarRun *r)
 	else
 		skip_dim(r, d);
 	r->dirty[d] = false;
-	r->bytes = Max(r->bytes, r->dim[d].bytes);
+	record_dim_bytes(r);
 	sift_mem_used(&r->mt);
 }
 

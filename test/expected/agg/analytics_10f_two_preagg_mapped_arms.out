@@ -25,7 +25,10 @@ CREATE TABLE t_10f_lmap (
   src_cat text NOT NULL,
   src_sub text NOT NULL,
   mapped_cat text,
-  mapped_sub text
+  mapped_sub text,
+  bad_div int NOT NULL DEFAULT 0,
+  bad_txt text NOT NULL DEFAULT 'bad',
+  bad_i4 int NOT NULL DEFAULT 2147483647
 ) WITH (autovacuum_enabled = false);
 CREATE INDEX t_10f_lmap_idx ON t_10f_lmap (etype, src_cat, src_sub);
 INSERT INTO t_10f_lmap VALUES
@@ -214,6 +217,49 @@ BEGIN
   END IF;
   RETURN QUERY SELECT * FROM pg_temp.check_10f(tag, q, true, min_preagg, max_preagg, true, want_lookup);
 END $$;
+CREATE FUNCTION pg_temp.check_10f_lookup_error(qual text, expected_state text) RETURNS text
+LANGUAGE plpgsql
+SET enable_mergejoin = off SET enable_nestloop = off SET enable_memoize = off
+SET max_parallel_workers_per_gather = 2 SET min_parallel_table_scan_size = 0
+SET parallel_setup_cost = 0 SET parallel_tuple_cost = 0 SET sift.enable_agg = off AS $$
+DECLARE
+  enabled text;
+  observed_state text;
+  plan_json text;
+  q text := format($q$
+WITH per_fact AS (
+  SELECT f.id, CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.cat ELSE rm.mapped_cat END AS cat, avg(i.score) AS score
+  FROM t_10f_mapped_facts f
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS i(cat text, score float8)
+  LEFT JOIN (SELECT src_cat, mapped_cat FROM t_10f_lmap WHERE %s) rm
+    ON rm.src_cat = i.cat AND NOT jsonb_exists(f.doc, 'mapped')
+  WHERE i.score IS NOT NULL
+  GROUP BY 1, 2
+)
+SELECT cat, count(DISTINCT id), avg(score) FROM per_fact GROUP BY cat
+$q$, qual);
+BEGIN
+  FOREACH enabled IN ARRAY ARRAY['off', 'on'] LOOP
+    PERFORM set_config('sift.enable_agg', enabled, true);
+    EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO plan_json;
+    IF enabled = 'off' AND plan_json !~ '"Node Type": "Hash Join"[^{}]*"Join Type": "Left"' THEN
+      RAISE EXCEPTION 'expected a baseline hash left join for %', qual;
+    END IF;
+    IF enabled = 'on' AND plan_json !~ 'Sift Two-Level Aggregate' THEN
+      RAISE EXCEPTION 'expected Sift Two-Level Aggregate for %', qual;
+    END IF;
+    BEGIN
+      EXECUTE q;
+      observed_state := '00000';
+    EXCEPTION WHEN data_exception THEN
+      observed_state := SQLSTATE;
+    END;
+    IF observed_state <> expected_state THEN
+      RAISE EXCEPTION 'sift.enable_agg=% for %: expected %, got %', enabled, qual, expected_state, observed_state;
+    END IF;
+  END LOOP;
+  RETURN observed_state;
+END $$;
 CREATE TABLE t_10f_mapped_facts (LIKE t_10f_facts, PRIMARY KEY (id)) WITH (autovacuum_enabled = false);
 INSERT INTO t_10f_mapped_facts
   SELECT * FROM t_10f_facts WHERE jsonb_exists(doc, 'mapped');
@@ -243,6 +289,26 @@ label|parity_ok|plan_ok
 P1_f2_3arms_mixed_pw2|t|t
 (1 row)
 SET max_parallel_workers_per_gather = 0;
+SELECT 'F2' AS format, pg_temp.check_10f_lookup_error('1 / bad_div > 0', '22012') AS division,
+       pg_temp.check_10f_lookup_error('bad_txt::int > 0', '22P02') AS cast,
+       pg_temp.check_10f_lookup_error('bad_i4 + 1 > 0', '22003') AS overflow;
+format|division|cast|overflow
+F2|22012|22P02|22003
+(1 row)
+DROP INDEX t_10f_mapped_facts_sift;
+SET sift.test_create_format1 = on;
+CREATE INDEX t_10f_mapped_facts_sift ON t_10f_mapped_facts USING sift_col (id, entity_id, event_date, deleted_at, doc)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]',
+      scope = 'group_id: entity_id -> t_10f_group_members(entity_id, group_id) using t_10f_gm_active max_multiplicity(3)');
+SELECT 'F1' AS format, pg_temp.check_10f_lookup_error('1 / bad_div > 0', '22012') AS division,
+       pg_temp.check_10f_lookup_error('bad_txt::int > 0', '22P02') AS cast,
+       pg_temp.check_10f_lookup_error('bad_i4 + 1 > 0', '22003') AS overflow;
+format|division|cast|overflow
+F1|22012|22P02|22003
+(1 row)
+SET sift.test_create_format1 = off;
 \pset format aligned
 DROP TABLE t_10f_mapped_facts;
 -- N1 (Adversarial): doc = '{"mapped": null, "items": [...]}' -> jsonb_exists(doc, 'mapped') is TRUE even though doc->>'mapped' is NULL

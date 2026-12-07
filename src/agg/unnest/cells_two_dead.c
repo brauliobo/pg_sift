@@ -385,7 +385,7 @@ collect_static_qual(SiftTwoDeadLookupPlan *out, Node *qual, Index rti)
 {
 	Node *copy;
 
-	if (foreign_qual(qual, &rti) || contain_volatile_functions(qual))
+	if (foreign_qual(qual, &rti) || !agg_node_quiet(qual))
 		return false;
 	copy = copyObject(qual);
 	ChangeVarNodes(copy, rti, 1, 0);
@@ -414,7 +414,7 @@ collect_key_qual(SiftTwoDeadLookupPlan *out, PlanState *root, PlanState *join, c
 	const OpExpr *op = (const OpExpr *) qual;
 	const NestLoop *loop = join != NULL ? (const NestLoop *) join->plan : NULL;
 
-	if (!IsA(op, OpExpr) || list_length(op->args) != 2)
+	if (!IsA(op, OpExpr) || list_length(op->args) != 2 || !agg_coll_det(op->inputcollid))
 		return false;
 	for (int side = 0; side < 2; side++)
 	{
@@ -422,6 +422,7 @@ collect_key_qual(SiftTwoDeadLookupPlan *out, PlanState *root, PlanState *join, c
 		const NestLoopParam *param = key_param(loop, list_nth(op->args, 1 - side));
 
 		if (param == NULL || v == NULL || !IsA(v, Var) || v->varno != rti || v->varattno <= 0 ||
+			op->inputcollid != v->varcollid || param->paramval->vartype != v->vartype ||
 			op->opno != lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr)
 			continue;
 		foreach_node(TargetEntry, te, root->plan->targetlist)
@@ -488,7 +489,7 @@ sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
 				if (!mapped_gate(qual))
 					return false;
 		}
-		else if (!IsA(plan, SubqueryScan) && !IsA(plan, Sort) && !IsA(plan, Unique))
+		else if (!IsA(plan, SubqueryScan) && !IsA(plan, Unique) && !(IsA(plan, Sort) && !out->has_limit_one))
 			return false;
 		inner = lookup_child(inner);
 		if (inner == NULL)

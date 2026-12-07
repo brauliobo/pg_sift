@@ -18,6 +18,7 @@ typedef struct PlanRaiseWalk
 	EState	   *estate;
 	const PlannedStmt *planned;
 	uint8		target_mask;
+	bool		reject_volatile;
 	Bitmapset  *visiting;
 	uint8	   *sub_memo;		/* per subplan: 0x10/0x20 = valid/raises for mask 0; 0x01/0x02 = valid/raises for target_mask */
 } PlanRaiseWalk;

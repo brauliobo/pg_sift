@@ -356,9 +356,16 @@ window_agg_may_raise(const WindowAgg *wa)
 }
 
 static bool
-memoize_may_raise(const Memoize *m)
+plan_expr_unsafe(const PlanRaiseWalk *w, const Node *n)
 {
-	if (sift_agg_fuse_expr_may_raise(NULL, (const Node *) m->param_exprs))
+	return w->reject_volatile ? !agg_node_quiet(unconstify(Node *, n)) : sift_agg_fuse_virtual_expr_may_raise(NULL, n);
+}
+
+static bool
+memoize_may_raise(PlanRaiseWalk *w, const Memoize *m)
+{
+	if (w->reject_volatile ? plan_expr_unsafe(w, (const Node *) m->param_exprs) :
+		sift_agg_fuse_expr_may_raise(NULL, (const Node *) m->param_exprs))
 		return true;
 	if (m->numKeys <= 0)
 		return false;
@@ -384,8 +391,8 @@ agg_may_raise(PlanRaiseWalk *w, const Agg *a, uint8 target_raise_mask)
 		const Agg  *ca;
 		const Sort *s;
 
-		if (!IsA(ch, Agg) || sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ch->targetlist) ||
-			sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ch->qual) ||
+		if (!IsA(ch, Agg) || plan_expr_unsafe(w, (const Node *) ch->targetlist) ||
+			plan_expr_unsafe(w, (const Node *) ch->qual) ||
 			(ch->initPlan != NIL && initplans_may_raise(w, ch->initPlan)) || ch->righttree != NULL)
 			return true;
 		ca = (const Agg *) ch;
@@ -395,7 +402,7 @@ agg_may_raise(PlanRaiseWalk *w, const Agg *a, uint8 target_raise_mask)
 			continue;
 		s = IsA(ch->lefttree, Sort) && ch->lefttree->lefttree == NULL && ch->lefttree->righttree == NULL &&
 			ch->lefttree->qual == NIL && ch->lefttree->initPlan == NIL &&
-			!sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ch->lefttree->targetlist) ? (const Sort *) ch->lefttree : NULL;
+			!plan_expr_unsafe(w, (const Node *) ch->lefttree->targetlist) ? (const Sort *) ch->lefttree : NULL;
 		if (s != NULL ? cols_may_raise(a->plan.lefttree, s->numCols, s->sortColIdx, s->sortOperators) :
 			sift_agg_fuse_plan_may_raise(w, ch->lefttree, target_raise_mask))
 			return true;
@@ -430,9 +437,9 @@ single_child_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_ma
 		case T_GatherMerge:
 			return cols_may_raise(plan->lefttree, ((const GatherMerge *) plan)->numCols, ((const GatherMerge *) plan)->sortColIdx, ((const GatherMerge *) plan)->sortOperators);
 		case T_Memoize:
-			return memoize_may_raise((const Memoize *) plan);
+			return memoize_may_raise(w, (const Memoize *) plan);
 		case T_Hash:
-			return sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const Hash *) plan)->hashkeys);
+			return plan_expr_unsafe(w, (const Node *) ((const Hash *) plan)->hashkeys);
 		default:
 			return false;
 	}
@@ -446,35 +453,35 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 	if (plan == NULL)
 		return false;
 	check_stack_depth();
-	if (sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) plan->targetlist) ||
-		sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) plan->qual) ||
+	if (plan_expr_unsafe(w, (const Node *) plan->targetlist) ||
+		plan_expr_unsafe(w, (const Node *) plan->qual) ||
 		(plan->initPlan != NIL && initplans_may_raise(w, plan->initPlan)))
 		return true;
 	switch (nodeTag(plan))
 	{
 		case T_Result:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, ((const Result *) plan)->resconstantqual);
+			raises = plan_expr_unsafe(w, ((const Result *) plan)->resconstantqual);
 			break;
 		case T_HashJoin:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const HashJoin *) plan)->hashclauses) ||
-				sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const HashJoin *) plan)->join.joinqual);
+			raises = plan_expr_unsafe(w, (const Node *) ((const HashJoin *) plan)->hashclauses) ||
+				plan_expr_unsafe(w, (const Node *) ((const HashJoin *) plan)->join.joinqual);
 			break;
 		case T_MergeJoin:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const MergeJoin *) plan)->mergeclauses) ||
-				sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const MergeJoin *) plan)->join.joinqual);
+			raises = plan_expr_unsafe(w, (const Node *) ((const MergeJoin *) plan)->mergeclauses) ||
+				plan_expr_unsafe(w, (const Node *) ((const MergeJoin *) plan)->join.joinqual);
 			break;
 		case T_NestLoop:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const NestLoop *) plan)->join.joinqual);
+			raises = plan_expr_unsafe(w, (const Node *) ((const NestLoop *) plan)->join.joinqual);
 			break;
 		case T_IndexScan:
 			{
 				const IndexScan *is = (const IndexScan *) plan;
 
 				raises = index_oid_may_raise(is->indexid) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) is->indexqual) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) is->indexqualorig) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) is->indexorderby) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) is->indexorderbyorig);
+					plan_expr_unsafe(w, (const Node *) is->indexqual) ||
+					plan_expr_unsafe(w, (const Node *) is->indexqualorig) ||
+					plan_expr_unsafe(w, (const Node *) is->indexorderby) ||
+					plan_expr_unsafe(w, (const Node *) is->indexorderbyorig);
 				if (!raises)
 					foreach_oid(op, is->indexorderbyops)
 						if (win_op_raises(op))
@@ -486,9 +493,9 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 				const IndexOnlyScan *ios = (const IndexOnlyScan *) plan;
 
 				raises = index_oid_may_raise(ios->indexid) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ios->indexqual) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ios->recheckqual) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ios->indexorderby);
+					plan_expr_unsafe(w, (const Node *) ios->indexqual) ||
+					plan_expr_unsafe(w, (const Node *) ios->recheckqual) ||
+					plan_expr_unsafe(w, (const Node *) ios->indexorderby);
 				break;
 			}
 		case T_BitmapIndexScan:
@@ -496,12 +503,12 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 				const BitmapIndexScan *bis = (const BitmapIndexScan *) plan;
 
 				raises = index_oid_may_raise(bis->indexid) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) bis->indexqual) ||
-					sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) bis->indexqualorig);
+					plan_expr_unsafe(w, (const Node *) bis->indexqual) ||
+					plan_expr_unsafe(w, (const Node *) bis->indexqualorig);
 				break;
 			}
 		case T_BitmapHeapScan:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const BitmapHeapScan *) plan)->bitmapqualorig);
+			raises = plan_expr_unsafe(w, (const Node *) ((const BitmapHeapScan *) plan)->bitmapqualorig);
 			break;
 		case T_BitmapAnd:
 		case T_BitmapOr:
@@ -510,15 +517,15 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			break;
 		case T_TidScan:
 		case T_TidRangeScan:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, IsA(plan, TidScan) ?
+			raises = plan_expr_unsafe(w, IsA(plan, TidScan) ?
 														  (const Node *) ((const TidScan *) plan)->tidquals :
 														  (const Node *) ((const TidRangeScan *) plan)->tidrangequals);
 			break;
 		case T_FunctionScan:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const FunctionScan *) plan)->functions);
+			raises = plan_expr_unsafe(w, (const Node *) ((const FunctionScan *) plan)->functions);
 			break;
 		case T_ValuesScan:
-			raises = sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) ((const ValuesScan *) plan)->values_lists);
+			raises = plan_expr_unsafe(w, (const Node *) ((const ValuesScan *) plan)->values_lists);
 			break;
 		case T_Limit:
 			{
@@ -591,9 +598,11 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 				const SiftAggFuseArm *arm = find_fuse_arm(w->estate, plan);
 				bool		skip_kids = false;
 
+				if (w->reject_volatile)
+					return true;
 				if (arm != NULL)
 					return (arm->raise_mask & ~target_raise_mask) != 0;
-				if (sift_agg_fuse_virtual_expr_may_raise(NULL, (const Node *) cs->custom_scan_tlist))
+				if (plan_expr_unsafe(w, (const Node *) cs->custom_scan_tlist))
 					return true;
 				if (sift_has_agg_spec(cs) && cs->custom_private != NIL)
 					raises = sift_agg_fuse_spec_may_raise(sift_agg_spec_unpack(cs->custom_private, NULL), target_raise_mask, &skip_kids);
@@ -622,6 +631,13 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 	}
 	return raises || sift_agg_fuse_plan_may_raise(w, plan->lefttree, target_raise_mask) ||
 		sift_agg_fuse_plan_may_raise(w, plan->righttree, target_raise_mask);
+}
+bool
+agg_plan_skip_unsafe(const Plan *plan)
+{
+	PlanRaiseWalk w = {.reject_volatile = true};
+
+	return sift_agg_fuse_plan_may_raise(&w, plan, 0);
 }
 
 bool
