@@ -224,7 +224,11 @@ ldim_distinct_ok(const SiftAggMapPreagg *m)
 		for (int j = 0; j < np; j++)
 			seen |= pay[j] == k->slot;
 		if (!seen)
+		{
+			if (np >= SIFT_STAR_MAX_PAY)
+				return false;
 			pay[np++] = k->slot;
+		}
 	}
 	if (np == 0)
 		return false;
