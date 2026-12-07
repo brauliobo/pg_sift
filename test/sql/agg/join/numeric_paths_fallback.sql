@@ -274,6 +274,67 @@ SET LOCAL sift.enable_agg = off;
 EXPLAIN (COSTS OFF) :preserved_null_only;
 SELECT pushed(:'preserved_null_only') AS sift_plan,
        runq(:'preserved_null_only', false) AS postgres, runq(:'preserved_null_only', true) AS sift;
+CREATE TABLE preserved_col(j int, x float8, items jsonb);
+CREATE TABLE preserved_table(LIKE preserved_col) USING sift_table;
+INSERT INTO preserved_col SELECT i, 0, '[{"value":1}]' FROM generate_series(1, 512) i;
+INSERT INTO preserved_table SELECT * FROM preserved_col;
+CREATE INDEX preserved_idx ON preserved_col USING sift_col(j, x, items) WITH (paths = 'items[]{value float8}');
+ANALYZE preserved_col, preserved_table;
+
+CREATE FUNCTION pg_temp.native_join(statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
+  RETURN (SELECT concat(split_part(j->>'Node Type', ' ', 1), ' ', j->>'Join Type', ' Join')
+          FROM jsonb_path_query_first(plan, 'lax $.** ? (exists(@."Join Type"))') j);
+END $$;
+
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_hashjoin = on;
+SELECT $q$SELECT b.j, count(*) AS preserved, count(f.j) AS matched
+FROM empty_read_m2 b LEFT JOIN %I f ON f.j = b.j AND 1.0 / f.x = 0.5 GROUP BY b.j$q$ AS preserved_hash \gset
+SELECT fact, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('preserved_col'), ('preserved_table')) AS facts(fact)
+CROSS JOIN LATERAL (SELECT format(:'preserved_hash', fact) AS q) AS query
+ORDER BY fact;
+
+INSERT INTO empty_read_m2 SELECT NULL FROM generate_series(2, 5000);
+CREATE INDEX empty_read_m2_key ON empty_read_m2(j);
+ANALYZE empty_read_m2;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = on;
+SELECT $q$SELECT b.j, count(*) AS preserved, count(e.value) AS matched
+FROM empty_read_m2 b LEFT JOIN (%I f CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(value float8))
+ON f.j = b.j AND 1.0 / f.x = 0.5 GROUP BY b.j$q$ AS preserved_unnest \gset
+SELECT fact, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('preserved_col'), ('preserved_table')) AS facts(fact)
+CROSS JOIN LATERAL (SELECT format(:'preserved_unnest', fact) AS q) AS query
+ORDER BY fact;
+
+SELECT kind, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('left', :'preserved_hash'),
+             ('right', $q$SELECT b.j, count(*) AS preserved, count(f.j) AS matched
+FROM %I f RIGHT JOIN empty_read_m2 b ON f.j = b.j AND 1.0 / f.x = 0.5 GROUP BY b.j$q$),
+             ('anti', replace(:'preserved_hash', 'GROUP BY', 'WHERE f.j IS NULL GROUP BY'))) AS joins(kind, statement)
+CROSS JOIN LATERAL (SELECT format(statement, 'preserved_col') AS q) AS query
+ORDER BY kind;
+
+TRUNCATE empty_read_m2;
+INSERT INTO empty_read_m2 VALUES (NULL);
+ANALYZE empty_read_m2;
+UPDATE preserved_col SET items = '7';
+UPDATE preserved_table SET items = '7';
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_hashjoin = on;
+SELECT fact, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('preserved_col'), ('preserved_table')) AS facts(fact)
+CROSS JOIN LATERAL (SELECT format(replace(:'preserved_unnest', ' AND 1.0 / f.x = 0.5', ''), fact) AS q) AS query
+ORDER BY fact;
 ROLLBACK;
 
 SELECT dblink_disconnect('writer');

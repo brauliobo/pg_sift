@@ -46,6 +46,7 @@ extern SiftAggEmptyReads sift_agg_join_empty_reads_dims(PlannerInfo *root, RelOp
 /* Same over a caller-supplied list of retained paths and optional partial path */
 extern SiftAggEmptyReads sift_agg_join_empty_reads_paths(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels);
 extern SiftAggEmptyReads sift_agg_join_empty_reads_paths_dims(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels, Relids *none_rels_out);
+extern uint32 sift_agg_join_dim_null_skip_mask(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh);
 extern bool sift_agg_join_dim_none_mask(const SiftAggJoinShape *sh, Relids none_rels, uint32 *mask_out);
 /* What PostgreSQL's own plan of out evaluates join probes or filters on when a dimension has no row */
 extern SiftAggEmptyReads sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises);

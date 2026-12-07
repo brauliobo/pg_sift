@@ -161,6 +161,7 @@ typedef struct EmptyReads
 {
 	int			reads;
 	Relids		none_rels;
+	Index		merge_preserved;
 } EmptyReads;
 
 static EmptyReads empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_probe, bool key_raises, bool track_none);
@@ -239,11 +240,14 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		{
 			const List *clauses = ((const MergePath *) jp)->path_mergeclauses;
 			const bool	all_keys = clauses != NIL && list_difference_ptr(jp->joinrestrictinfo, clauses) == NIL;
+			const Index preserved = bms_singleton_member(o_rels);
 
 			bms_free(o_rels);
 			if (!all_keys || o->param_info != NULL)
 				return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
-			return non_empty ? in_s : same_state(in_s, SAGG_EMPTY_NONE);
+			if (non_empty)
+				return in_s;
+			return (EmptyReads) {.reads = same_reads(in_s.reads, SAGG_EMPTY_NONE),.merge_preserved = preserved};
 		}
 		if (non_empty)
 		{
@@ -303,11 +307,13 @@ empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_p
 static EmptyReads
 merge_empty_reads(EmptyReads a, EmptyReads b)
 {
+	if (a.merge_preserved != b.merge_preserved)
+		a.merge_preserved = 0;
 	return bms_equal(a.none_rels, b.none_rels) ? same_state(a, b.reads) : (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 }
 
 static SiftAggEmptyReads
-empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels, bool for_probe, bool key_raises, Relids *none_rels_out)
+empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels, bool for_probe, bool key_raises, Relids *none_rels_out, Index *merge_preserved)
 {
 	const bool	track_none = none_rels_out != NULL;
 	EmptyReads	acc = paths == NIL ? (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL} :
@@ -316,6 +322,8 @@ empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, 
 
 	if (track_none)
 		*none_rels_out = NULL;
+	if (merge_preserved != NULL)
+		*merge_preserved = 0;
 	for_each_from(lc, paths, 1)
 		acc = merge_empty_reads(acc, empty_reads(root, lfirst(lc), fact, elem_rels, for_probe, key_raises, track_none));
 	if (partial != NULL)
@@ -330,7 +338,9 @@ empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, 
 		return SAGG_EMPTY_UNKNOWN;
 	if (acc.reads == EMPTY_NEVER)
 		acc.reads = SAGG_EMPTY_NONE;
-	if (none_rels_out != NULL && acc.reads != SAGG_EMPTY_UNKNOWN)
+	if (merge_preserved != NULL && acc.reads == SAGG_EMPTY_NONE)
+		*merge_preserved = acc.merge_preserved;
+	if (track_none && acc.reads != SAGG_EMPTY_UNKNOWN)
 		*none_rels_out = acc.none_rels;
 	return (SiftAggEmptyReads) acc.reads;
 }
@@ -338,7 +348,7 @@ empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, 
 SiftAggEmptyReads
 sift_agg_join_empty_reads_dims(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, Relids *none_rels_out)
 {
-	return empty_reads_of(root, sift_agg_join_own_paths(root, out), NULL, fact, elem_rels, false, false, none_rels_out);
+	return empty_reads_of(root, sift_agg_join_own_paths(root, out), NULL, fact, elem_rels, false, false, none_rels_out, NULL);
 }
 
 SiftAggEmptyReads
@@ -350,13 +360,27 @@ sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids
 SiftAggEmptyReads
 sift_agg_join_empty_reads_paths_dims(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels, Relids *none_rels_out)
 {
-	return empty_reads_of(root, paths, partial, fact, elem_rels, false, false, none_rels_out);
+	return empty_reads_of(root, paths, partial, fact, elem_rels, false, false, none_rels_out, NULL);
 }
 
 SiftAggEmptyReads
 sift_agg_join_empty_reads_paths(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels)
 {
 	return sift_agg_join_empty_reads_paths_dims(root, paths, partial, fact, elem_rels, NULL);
+}
+
+uint32
+sift_agg_join_dim_null_skip_mask(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh)
+{
+	const int	d = sh->nd - 1;
+	int			dim_relid;
+	Index		preserved;
+
+	if (d < 0 || !sift_star_preserves_only_dim(sh->dim[d].mode) || !bms_get_singleton_member(sh->dim[d].rels, &dim_relid))
+		return 0;
+	(void) empty_reads_of(root, sift_agg_join_own_paths(root, out), NULL, sh->fact->relid, sh->elem != NULL ? sh->elem->relids : NULL,
+						  false, false, NULL, &preserved);
+	return preserved == (Index) dim_relid ? UINT32_C(1) << d : 0;
 }
 
 bool
@@ -389,7 +413,7 @@ sift_agg_join_dim_none_mask(const SiftAggJoinShape *sh, Relids none_rels, uint32
 SiftAggEmptyReads
 sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises)
 {
-	return empty_reads_of(root, sift_agg_join_own_paths(root, out), NULL, fact, elem_rels, true, key_raises, NULL);
+	return empty_reads_of(root, sift_agg_join_own_paths(root, out), NULL, fact, elem_rels, true, key_raises, NULL, NULL);
 }
 
 List *

@@ -188,6 +188,7 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		p->dim_rels = lappend(p->dim_rels, jd->rel);
 		x->ndims = d + 1;
 	}
+	x->dim_null_skips_fact = sift_agg_join_dim_null_skip_mask(p->root, p->out, sh);
 	if (p->test_dims != NIL && !sift_agg_unnest_seed_test_dims(p))
 		return false;
 	return true;

@@ -685,7 +685,10 @@ sift_f1_unnest_run(const SiftAggSpec *spec, SiftAggGroup *g, Relation heap, Rela
 	UnRun		run;
 
 	sift_f1_unnest_open(&run, spec, g, heap, index, stats, star);
-	run.cube = sift_f1_unnest_count_begin(&run, run.cube);
-	sift_f1_unnest_read(&run, heap, index, keys, nkeys, snap, NULL);
+	if (star == NULL || !sift_agg_star_joins_none(star))
+	{
+		run.cube = sift_f1_unnest_count_begin(&run, run.cube);
+		sift_f1_unnest_read(&run, heap, index, keys, nkeys, snap, NULL);
+	}
 	sift_f1_unnest_close(&run);
 }

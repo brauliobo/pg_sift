@@ -590,8 +590,7 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 		return false;
 	/* An outer-first merge can skip the fact scan and still emit the preserved NULL-key rows. */
 	for (int d = 0; d < n; d++)
-		if (sift_star_preserves_only_dim(r->x->dim[d].mode) &&
-			r->x->empty_reads == SAGG_EMPTY_NONE && !((r->x->dim_empty_none >> d) & 1) &&
+		if (((r->x->dim_null_skips_fact >> d) & 1) &&
 			r->nparts[d] == 1 && r->chunk[d] == 0 && r->dim[d].nrows == 0 && streams_nulls(r, d))
 			return true;
 	for (int d = 0; d < r->x->nmain && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
