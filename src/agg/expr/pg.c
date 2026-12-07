@@ -3,9 +3,11 @@
  */
 #include "postgres.h"
 
+#include "access/detoast.h"
 #include "access/tupdesc.h"
 #include "miscadmin.h"
 #include "catalog/pg_type_d.h"
+#include "common/hashfn.h"
 #include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -19,6 +21,7 @@
 #include "agg/safety.h"
 #include "agg/datum.h"
 #include "agg/ext.h"
+#include "agg/ht/ht.h"
 #include "agg/pg_exec.h"
 #include "agg/expr/pg.h"
 #include "agg/scope/route.h"
@@ -463,6 +466,87 @@ sift_agg_spec_pg_inputs(const SiftAggSpec *s)
 	return n;
 }
 
+typedef struct CacheOkCtx
+{
+	PlanState  *ps;
+	List	   *subparams;
+	bool		ok;
+} CacheOkCtx;
+
+static bool
+cache_input_ok(Oid typid)
+{
+	return typid == DATEOID || typid == INT2OID || typid == INT4OID ||
+		typid == INT8OID || typid == TEXTOID || typid == VARCHAROID ||
+		typid == BPCHAROID;
+}
+
+static bool
+cacheable_expr_walker(Node *n, CacheOkCtx *c)
+{
+	if (n == NULL)
+		return false;
+	switch (nodeTag(n))
+	{
+		case T_SubPlan:
+			{
+				const SubPlan *sp = (const SubPlan *) n;
+				const Plan *subp;
+
+				if (c->ps == NULL || c->ps->state == NULL || c->ps->state->es_plannedstmt == NULL ||
+					sp->subLinkType != ANY_SUBLINK || !sp->useHashTable || sp->testexpr == NULL ||
+					sp->parParam != NIL || sp->args != NIL || sp->setParam != NIL ||
+					sp->plan_id < 1 || sp->plan_id > list_length(c->ps->state->es_plannedstmt->subplans))
+				{
+					c->ok = false;
+					return true;
+				}
+				subp = list_nth_node(Plan, c->ps->state->es_plannedstmt->subplans, sp->plan_id - 1);
+				if (!bms_is_empty(subp->extParam))
+				{
+					c->ok = false;
+					return true;
+				}
+				c->subparams = list_concat(c->subparams, sp->paramIds);
+				return expression_tree_walker(n, cacheable_expr_walker, c);
+			}
+		case T_Param:
+			{
+				const Param *p = (const Param *) n;
+
+				if (p->paramkind == PARAM_EXTERN)
+					return false;
+				if (p->paramkind != PARAM_EXEC || !list_member_int(c->subparams, p->paramid))
+				{
+					c->ok = false;
+					return true;
+				}
+				return false;
+			}
+		case T_AlternativeSubPlan:
+		case T_SubLink:
+		case T_NextValueExpr:
+			c->ok = false;
+			return true;
+		default:
+			return expression_tree_walker(n, cacheable_expr_walker, c);
+	}
+}
+
+static SiftValCache *
+val_cache_new(MemoryContext cx, Oid typid)
+{
+	MemoryContext cache_cx = sift_mem_allocset_create(cx, "sift expr cache");
+	SiftValCache *vc = MemoryContextAllocZero(cache_cx, sizeof(SiftValCache));
+
+	vc->cache_cx = cache_cx;
+	vc->cap = SIFT_VAL_CACHE_INIT_CAP;
+	vc->slots = MemoryContextAllocZero(cache_cx, (Size) vc->cap * sizeof(SiftValSlot));
+	vc->mem_bytes = (Size) vc->cap * sizeof(SiftValSlot);
+	vc->is_text = (typid == TEXTOID || typid == VARCHAROID || typid == BPCHAROID);
+	return vc;
+}
+
 SiftAggPgExpr *
 sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in)
 {
@@ -489,16 +573,22 @@ sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Si
 	get_typlenbyval(exprType((Node *) e), &x->eval_typlen, &x->eval_byval);
 	if (!x->eval_byval)
 		x->result_cx = sift_mem_allocset_create(cx, "sift expression results");
+	sift_agg_coal_plan_init(x, e);
 	if (nin == 1 && (x->in[0].typid == TIMESTAMPOID || x->in[0].typid == TIMESTAMPTZOID))
 	{
 		const Var  *col;
 
 		sift_agg_step_open(cx, (const Node *) e, SIFT_AGG_PGX_RELID, &x->step, &col);
 	}
-	else if (nin == 1 && x->in[0].typid == DATEOID && !agg_node_has_param((const Node *) e) &&
-			 !contain_subplans((Node *) e) && !contain_volatile_functions((Node *) e))
-		x->date_cache = MemoryContextAllocZero(cx, sizeof(SiftDateCache));
-	sift_agg_coal_plan_init(x, e);
+	else if (nin == 1 && !x->coal.active && cache_input_ok(x->in[0].typid) && !contain_volatile_functions((Node *) e))
+	{
+		CacheOkCtx	c = {.ps = ps,.ok = true};
+
+		cacheable_expr_walker((Node *) e, &c);
+		list_free(c.subparams);
+		if (c.ok)
+			x->val_cache = val_cache_new(cx, x->in[0].typid);
+	}
 	MemoryContextSwitchTo(old);
 	return x;
 }
@@ -546,67 +636,227 @@ sift_agg_pgexpr_eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const Sift
 			sift_agg_pgexpr_eval_one(x, in, (uint16) (w * 64 + __builtin_ctzll(bits)));
 }
 
-static void
-eval_date_cached(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+static int64
+extract_int_key(const SiftAggPgExpr *x, const SiftVec *v, uint16 r)
 {
-	SiftDateCache *dc = x->date_cache;
+	if (v->type == SVEC_I32)
+		return ((const int32 *) v->data)[r];
+	if (v->type == SVEC_I64)
+		return ((const int64 *) v->data)[r];
+	{
+		bool		isnull = false;
+		Datum		d = sift_agg_vec_datum(v, r, x->in[0].typid, x->in[0].scale, &isnull);
+
+		switch (x->in[0].typid)
+		{
+			case INT2OID:
+				return DatumGetInt16(d);
+			case INT4OID:
+				return DatumGetInt32(d);
+			case DATEOID:
+				return DatumGetDateADT(d);
+			default:
+				return DatumGetInt64(d);
+		}
+	}
+}
+
+static bool
+extract_text_key(SiftAggPgExpr *x, const SiftVec *v, uint16 r, const char **ptr, uint32 *len)
+{
+	if (v->type == SVEC_STRVIEW)
+	{
+		const SiftStrView *sv = &((const SiftStrView *) v->data)[r];
+
+		*ptr = (const char *) sift_strview_bytes(sv);
+		*len = sv->len;
+		return *len <= SIFT_VAL_CACHE_MAX_KEY_LEN;
+	}
+	if (v->type == SVEC_DICT32)
+	{
+		const SiftGranuleDict *d = v->dict;
+		const uint32 code = ((const uint32 *) v->data)[r];
+
+		*ptr = d->bytes + d->off[code];
+		*len = d->off[code + 1] - d->off[code];
+		return *len <= SIFT_VAL_CACHE_MAX_KEY_LEN;
+	}
+	{
+		MemoryContext old = MemoryContextSwitchTo(x->econtext->ecxt_per_tuple_memory);
+		bool		isnull = false;
+		Datum		d = sift_agg_vec_datum(v, r, x->in[0].typid, x->in[0].scale, &isnull);
+		struct varlena *t = isnull ? NULL : pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d));
+
+		*ptr = t != NULL ? VARDATA_ANY(t) : NULL;
+		*len = t != NULL ? VARSIZE_ANY_EXHDR(t) : 0;
+		MemoryContextSwitchTo(old);
+		return t != NULL && *len <= SIFT_VAL_CACHE_MAX_KEY_LEN;
+	}
+}
+
+static bool
+val_cache_lookup(SiftValCache *vc, uint64 hash, int64 ikey, const char *sptr, uint32 slen, Datum *val, bool *isnull)
+{
+	const uint32 mask = vc->cap - 1;
+	uint32		idx = (uint32) hash & mask;
+
+	vc->probes++;
+	for (;;)
+	{
+		const SiftValSlot *s = &vc->slots[idx];
+
+		if (s->hash == 0)
+			return false;
+		if (s->hash == hash && (vc->is_text ? (s->slen == slen && (slen == 0 || memcmp(s->sptr, sptr, slen) == 0)) : s->ikey == ikey))
+		{
+			vc->hits++;
+			*val = s->val;
+			*isnull = s->isnull;
+			return true;
+		}
+		idx = (idx + 1) & mask;
+	}
+}
+
+static void
+val_cache_rehash(SiftValCache *vc)
+{
+	const uint32 new_cap = vc->cap << 1;
+	const Size	old_bytes = (Size) vc->cap * sizeof(SiftValSlot);
+	const Size	new_bytes = (Size) new_cap * sizeof(SiftValSlot);
+	SiftValSlot *old_slots = vc->slots;
+	SiftValSlot *new_slots;
+	const uint32 mask = new_cap - 1;
+
+	if (vc->cap >= SIFT_VAL_CACHE_MAX_CAP)
+		return;
+	new_slots = MemoryContextAllocZero(vc->cache_cx, new_bytes);
+	for (uint32 i = 0; i < vc->cap; i++)
+	{
+		uint32		idx;
+
+		if (old_slots[i].hash == 0)
+			continue;
+		idx = (uint32) old_slots[i].hash & mask;
+		while (new_slots[idx].hash != 0)
+			idx = (idx + 1) & mask;
+		new_slots[idx] = old_slots[i];
+	}
+	pfree(old_slots);
+	vc->slots = new_slots;
+	vc->cap = new_cap;
+	vc->mem_bytes += new_bytes - old_bytes;
+}
+
+static void
+val_cache_insert(SiftAggPgExpr *x, SiftValCache *vc, const SiftVec *const *in, uint16 r,
+				 uint64 hash, int64 ikey, const char *sptr, uint32 slen)
+{
+	const bool	need_grow = (vc->n_entries + 1) * 2 > vc->cap;
+	const char *kcopy = NULL;
+	Size		extra = 0;
+	bool		isnull = false;
+	Datum		val;
+	uint32		mask,
+				idx;
+
+	if (vc->n_entries >= SIFT_VAL_CACHE_MAX_ENTRIES || vc->mem_bytes >= SIFT_VAL_CACHE_MAX_BYTES ||
+		(need_grow && (vc->cap >= SIFT_VAL_CACHE_MAX_CAP || vc->mem_bytes + (Size) vc->cap * sizeof(SiftValSlot) > SIFT_VAL_CACHE_MAX_BYTES)))
+	{
+		vc->frozen = true;
+		x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+		return;
+	}
+	if (need_grow)
+		val_cache_rehash(vc);
+	/* Copy key before eval_one_row resets ecxt_per_tuple_memory (detoast fallback points there). */
+	if (vc->is_text)
+	{
+		char	   *copy = MemoryContextAlloc(vc->cache_cx, slen + 1);
+
+		if (slen > 0)
+			memcpy(copy, sptr, slen);
+		copy[slen] = '\0';
+		kcopy = copy;
+		extra += slen + 1;
+	}
+	val = eval_one_row(x, in, r, vc->cache_cx, &isnull);
+	if (!x->eval_byval && !isnull)
+		extra += datumGetSize(val, false, x->eval_typlen);
+	mask = vc->cap - 1;
+	idx = (uint32) hash & mask;
+	while (vc->slots[idx].hash != 0)
+		idx = (idx + 1) & mask;
+	vc->slots[idx] = (SiftValSlot) {.hash = hash,.ikey = ikey,.sptr = kcopy,.slen = slen,.isnull = isnull,.val = val};
+	vc->n_entries++;
+	vc->mem_bytes += extra;
+	vc->frozen = vc->n_entries >= SIFT_VAL_CACHE_MAX_ENTRIES || vc->mem_bytes >= SIFT_VAL_CACHE_MAX_BYTES;
+	x->vals[r] = val;
+	x->isnull[r] = isnull;
+}
+
+static void
+eval_val_cached(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+{
+	SiftValCache *vc = x->val_cache;
 	const SiftVec *v = in[0];
-	const uint32 gen = ++dc->gen;
-	const bool	direct = v->type == SVEC_I32 || v->type == SVEC_I64;
+	const bool	detoast_fallback = vc->is_text && v->type != SVEC_STRVIEW && v->type != SVEC_DICT32;
 
 	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
 		{
 			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-			bool		in_null = !v->all_valid && ((v->valid[w] >> (r & 63)) & 1) == 0;
-			int32		key = 0;
+			int64		ikey = 0;
+			const char *sptr = NULL;
+			uint32		slen = 0;
+			uint64		hash;
 
-			if (!in_null)
+			if (vc->disabled)
 			{
-				if (direct)
-					key = v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : (int32) ((const int64 *) v->data)[r];
-				else
-					key = DatumGetDateADT(sift_agg_vec_datum(v, r, DATEOID, 0, &in_null));
-			}
-			if (in_null)
-			{
-				if (!dc->null_valid)
-				{
-					dc->null_val = eval_one_row(x, in, r, x->cx, &dc->null_isnull);
-					dc->null_valid = true;
-				}
-				x->vals[r] = dc->null_val;
-				x->isnull[r] = dc->null_isnull;
+				x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
 				continue;
 			}
+			if (!sift_vec_valid_at(v, r))
 			{
-				SiftDateSlot *s = &dc->slots[(uint32) key & (SIFT_DATE_CACHE_SLOTS - 1)];
-
-				if (s->valid && s->key == key)
+				if (!vc->null_valid)
 				{
-					s->gen = gen;
-					x->vals[r] = s->val;
-					x->isnull[r] = s->isnull;
+					vc->null_val = eval_one_row(x, in, r, vc->cache_cx, &vc->null_isnull);
+					vc->null_valid = true;
+					if (!x->eval_byval && !vc->null_isnull)
+						vc->mem_bytes += datumGetSize(vc->null_val, false, x->eval_typlen);
 				}
-				else if (!s->valid || x->eval_byval || s->gen != gen)
-				{
-					bool		isnull;
-					Datum		val = eval_one_row(x, in, r, x->cx, &isnull);
-
-					if (!x->eval_byval && s->valid && !s->isnull)
-						pfree(DatumGetPointer(s->val));
-					s->key = key;
-					s->valid = true;
-					s->isnull = isnull;
-					s->gen = gen;
-					s->val = val;
-					x->vals[r] = val;
-					x->isnull[r] = isnull;
-				}
-				else
-					x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+				x->vals[r] = vc->null_val;
+				x->isnull[r] = vc->null_isnull;
+				continue;
 			}
+			if (vc->is_text)
+			{
+				if (!extract_text_key(x, v, r, &sptr, &slen))
+				{
+					x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+					continue;
+				}
+				hash = hash_bytes_extended(slen > 0 ? (const unsigned char *) sptr : (const unsigned char *) "",
+										   (int) slen, 0) | UINT64CONST(1);
+			}
+			else
+			{
+				ikey = extract_int_key(x, v, r);
+				hash = murmurhash64((uint64) ikey) | UINT64CONST(1);
+			}
+			if (val_cache_lookup(vc, hash, ikey, sptr, slen, &x->vals[r], &x->isnull[r]))
+				continue;
+			if (vc->frozen)
+			{
+				if (vc->probes >= SIFT_VAL_CACHE_MAX_ENTRIES && vc->hits * 10 < vc->probes)
+					vc->disabled = true;
+				x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+				continue;
+			}
+			val_cache_insert(x, vc, in, r, hash, ikey, sptr, slen);
 		}
+	if (detoast_fallback)
+		ResetExprContext(x->econtext);
 }
 
 void
@@ -618,9 +868,14 @@ sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 	CHECK_FOR_INTERRUPTS();
 	if (x->result_cx != NULL)
 		MemoryContextReset(x->result_cx);
-	if (x->date_cache != NULL)
+	if (x->val_cache != NULL && x->val_cache->disabled)
 	{
-		eval_date_cached(x, in, bs);
+		MemoryContextDelete(x->val_cache->cache_cx);
+		x->val_cache = NULL;
+	}
+	if (x->val_cache != NULL)
+	{
+		eval_val_cached(x, in, bs);
 		return;
 	}
 	if (x->step.us == 0)

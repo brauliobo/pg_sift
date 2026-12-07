@@ -331,4 +331,7 @@ CTE_MAX_COPIES	copies of a shared CTE body that inlining a chain of shared CTEs 
 CTE_MAX_NESTED_COPIES	copies of a shared CTE body allowed when nested shared CTEs multiply readers: prevents exponential expansion across levels
 TIER_QUOTA_SLOTS	slots of a fixed shared hash table of local tier cache directory quotas (col/f2/tier/cache.c): hashes beyond the table fall back to local directory sync without refusing reads
 PREAGG_QUAL_MAX_LEAVES	leaves (32) of a boolean tree of preagg batch quals (col/f2/agg/preagg_pred.c): quals with more do not read the cubes and the scan tests every row, the rows are the same
-SIFT_DATE_CACHE_SLOTS	direct-mapped memoization table slots (2048 in agg/expr/pg.h) for deterministic DATEOID expression evaluation: collisions recompute with identical results, never refuses statements
+SIFT_VAL_CACHE_MAX_ENTRIES	memoization cache entry cap (4096 in agg/expr/pg.h) for deterministic 1-input expression evaluation: beyond it or <10% hit rate, freezes or bypasses to per-row eval without refusing statements
+SIFT_VAL_CACHE_MAX_CAP	power-of-two hash table capacity cap (8192 in agg/expr/pg.h) keeping SiftValCache at <= 50% load factor at MAX_ENTRIES without refusing statements
+SIFT_VAL_CACHE_MAX_KEY_LEN	maximum cached text key byte length (256 in agg/expr/pg.h): longer keys bypass the cache and evaluate per row without refusing statements
+SIFT_VAL_CACHE_MAX_BYTES	hard memory cap (1 MiB in agg/expr/pg.h) for SiftValCache copied keys and result Datums: freezes inserts on fill without refusing statements

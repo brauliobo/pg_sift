@@ -21,25 +21,38 @@
 #include "agg/plan/rewrite.h"
 
 #define SIFT_AGG_PGX_RELID		1
-#define SIFT_DATE_CACHE_SLOTS	2048
+#define SIFT_VAL_CACHE_INIT_CAP		64
+#define SIFT_VAL_CACHE_MAX_ENTRIES	4096
+#define SIFT_VAL_CACHE_MAX_CAP		8192	/* <= 50% load at MAX_ENTRIES */
+#define SIFT_VAL_CACHE_MAX_KEY_LEN	256
+#define SIFT_VAL_CACHE_MAX_BYTES	(1024 * 1024)	/* 1 MB hard cap */
 
-typedef struct SiftDateSlot
+typedef struct SiftValSlot
 {
-	int32		key;
-	bool		valid;
-	bool		isnull;
-	uint32		gen;
-	Datum		val;
-} SiftDateSlot;
+	uint64		hash;			/* 0 means empty slot; computed hashes forced nonzero via | 1 */
+	int64		ikey;			/* DATE / INT2 / INT4 / INT8 key */
+	const char *sptr;			/* TEXT / VARCHAR / BPCHAR key bytes in cache_cx */
+	uint32		slen;
+	bool		isnull;			/* result is NULL */
+	Datum		val;			/* result Datum (if !eval_byval, datumCopy'd in cache_cx) */
+} SiftValSlot;
 
-typedef struct SiftDateCache
+typedef struct SiftValCache
 {
-	uint32		gen;
+	MemoryContext cache_cx;		/* child AllocSet via sift_mem_allocset_create(cx, "sift expr cache") */
+	SiftValSlot *slots;
+	uint32		cap;			/* power of two: 64 .. 8192 */
+	uint32		n_entries;
+	size_t		mem_bytes;
+	uint32		probes;
+	uint32		hits;
+	bool		is_text;
 	bool		null_valid;
 	bool		null_isnull;
 	Datum		null_val;
-	SiftDateSlot slots[SIFT_DATE_CACHE_SLOTS];
-} SiftDateCache;
+	bool		frozen;			/* cap or byte budget reached: still read hits, stop inserting */
+	bool		disabled;		/* <10% hit rate after 4096 probes: free on next batch & bypass */
+} SiftValCache;
 
 /* An input of the expression: the PostgreSQL type of its column and, for a numeric the scan holds as scaled integers, the digits after the point */
 typedef struct SiftAggPgIn
@@ -81,7 +94,7 @@ typedef struct SiftAggPgExpr
 	int			nin;
 	SiftAggPgIn	in[SIFT_AGG_MAX_COLS];
 	SiftAggStep	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
-	SiftDateCache *date_cache;	/* direct-mapped memoization cache for pure 1-input DATEOID expressions */
+	SiftValCache *val_cache;	/* memoization cache for pure or hashed-subplan 1-input scalar/text expressions */
 	SiftCoalescePlan coal;
 	Datum		vals[SIFT_VEC_LEN];
 	bool		isnull[SIFT_VEC_LEN];
