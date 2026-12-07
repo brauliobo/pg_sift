@@ -661,7 +661,7 @@ CREATE TABLE t4_3vl (
 
 INSERT INTO t4_3vl
 SELECT g, (g % 500) + 1, CASE WHEN (g % 500) + 1 = 1 THEN NULL ELSE 1 END, 2
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60k rows exceeds the small-table cost threshold without agg_force
 
 CREATE INDEX t4_3vl_sift ON t4_3vl USING sift_col (id, entity_id, a, b);
 CREATE TABLE t4_3vl_tbl (LIKE t4_3vl) USING sift_table WITH (autovacuum_enabled = false);
