@@ -21,31 +21,62 @@
 #include "agg/plan/lineage.h"
 #include "agg/safety.h"
 
-/* does a node of the sub-select read a level above it (depth is how far the walk went below the sub-select) */
+typedef struct HoistScope
+{
+	const Query *owner;
+	const CommonTableExpr *target;
+	int			depth;
+} HoistScope;
+
 static bool
-outer_ref_walker(Node *n, int *depth)
+hoistable_cte_ref(const RangeTblEntry *rte, const HoistScope *scope)
+{
+	const Index	body_level = scope->depth + 1;
+
+	if (rte->ctelevelsup < body_level)
+		return true;
+	if (rte->self_reference || rte->ctelevelsup == body_level)
+		return false;
+	if (rte->ctelevelsup > body_level + 1)
+		return true;
+	foreach_node(CommonTableExpr, sibling, scope->owner->cteList)
+	{
+		const Query *query = castNode(Query, sibling->ctequery);
+
+		if (sibling == scope->target)
+			break;
+		if (strcmp(sibling->ctename, rte->ctename) == 0)
+			return !sibling->cterecursive && query->commandType == CMD_SELECT && query->rowMarks == NIL &&
+				!query->hasModifyingCTE && !contain_volatile_functions(sibling->ctequery);
+	}
+	return false;
+}
+
+static bool
+outer_ref_walker(Node *n, HoistScope *scope)
 {
 	bool		r;
+	const int	depth = scope->depth;
 
 	if (n == NULL)
 		return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var) && ((Var *) n)->varlevelsup > *depth)
+	if (IsA(n, Var) && ((Var *) n)->varlevelsup > depth)
 		return true;
-	if (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > *depth)
+	if (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > depth)
 		return true;
-	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > *depth)
+	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > depth)
 		return true;
-	if (IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > *depth)
+	if (IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > depth)
 		return true;
 	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->ctelevelsup == *depth + 1;
+		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && !hoistable_cte_ref((RangeTblEntry *) n, scope);
 	if (!IsA(n, Query))
-		return expression_tree_walker(n, outer_ref_walker, depth);
-	(*depth)++;
-	r = query_tree_walker((Query *) n, outer_ref_walker, depth, QTW_EXAMINE_RTES_BEFORE);
-	(*depth)--;
+		return expression_tree_walker(n, outer_ref_walker, scope);
+	scope->depth++;
+	r = query_tree_walker((Query *) n, outer_ref_walker, scope, QTW_EXAMINE_RTES_BEFORE);
+	scope->depth--;
 	return r;
 }
 
@@ -97,18 +128,18 @@ query_has_agg_or_window(const Query *q, int depth)
 }
 
 bool
-sift_cte_hoistable(const SubLink *sl, bool restated)
+sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const CommonTableExpr *target)
 {
 	Query	   *sub = castNode(Query, sl->subselect);
-	int			depth = -1;
+	HoistScope	scope = {.owner = owner, .target = target, .depth = -1};
 
 	return sl->subLinkType == ANY_SUBLINK && sub->commandType == CMD_SELECT && sub->rowMarks == NIL &&
 		!sub->hasModifyingCTE && sub->cteList == NIL &&
 		(restated || query_has_agg_or_window(sub, 6)) &&
-		!contain_volatile_functions(sl->subselect) && !outer_ref_walker((Node *) sub, &depth);
+		!contain_volatile_functions(sl->subselect) && !outer_ref_walker((Node *) sub, &scope);
 }
 
-CommonTableExpr *
+static CommonTableExpr *
 sift_cte_hoist(SubLink *sl, int n)
 {
 	CommonTableExpr *cte = makeNode(CommonTableExpr);
@@ -217,10 +248,11 @@ find_cte_owner(const List *ancestors, const CommonTableExpr *dep, int *dist_out)
 }
 
 static bool
-hoistable_where_sublink(const List *parents_top_first, const Query *body, Node *qual, const List *safe_queries)
+hoistable_where_sublink(const List *parents_top_first, const CommonTableExpr *target,
+					   Query *body, Node *qual, const List *safe_queries)
 {
-	return IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false) &&
-		!agg_cte_body_expr_may_raise_stack(parents_top_first, unconstify(Query *, body), ((const SubLink *) qual)->testexpr, safe_queries);
+	return IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false, llast(parents_top_first), target) &&
+		!agg_cte_body_expr_may_raise_stack(parents_top_first, body, ((const SubLink *) qual)->testexpr, safe_queries);
 }
 
 static bool
@@ -410,7 +442,7 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 	chk_dq = sift_cte_resolve_values_rtes(unconstify(Query *, dq), dep_ancestors);
 	foreach_ptr(Node, qual, make_ands_implicit((Expr *) dq->jointree->quals))
 	{
-		if (hoistable_where_sublink(dep_parents, chk_dq, qual, safe_queries))
+		if (hoistable_where_sublink(dep_parents, dep, chk_dq, qual, safe_queries))
 		{
 			has_hoist = true;
 			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries);
@@ -476,8 +508,9 @@ sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query 
 
 bool
 sift_cte_body_only_hoist_where_raises(const List *parents_top_first, const List *ancestors,
-									  const Query *body, const List *safe_queries)
+									  const CommonTableExpr *target, const List *safe_queries)
 {
+	Query	   *body = castNode(Query, target->ctequery);
 	Query	   *chk_body;
 	List	   *keep = NIL;
 	Query		chk;
@@ -489,9 +522,9 @@ sift_cte_body_only_hoist_where_raises(const List *parents_top_first, const List 
 		body->setOperations != NULL || body->hasWindowFuncs || body->distinctClause != NIL ||
 		body->jointree == NULL)
 		return false;
-	chk_body = sift_cte_resolve_values_rtes(unconstify(Query *, body), ancestors);
+	chk_body = sift_cte_resolve_values_rtes(body, ancestors);
 	foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
-		if (!hoistable_where_sublink(parents_top_first, chk_body, qual, safe_queries))
+		if (!hoistable_where_sublink(parents_top_first, target, chk_body, qual, safe_queries))
 			keep = lappend(keep, qual);
 	chk = *chk_body;
 	chk.jointree = makeFromExpr(body->jointree->fromlist, keep == NIL ? NULL : (Node *) make_ands_explicit(keep));
@@ -566,14 +599,17 @@ next_hoisted_id(const Query *top, const List *hoisted_ctes, int *hoisted)
 }
 
 List *
-sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, Query *body, const List *deps,
+sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, const CommonTableExpr *target, const List *deps,
 								List *ctes, int *hoisted, List **hoisted_ctes)
 {
+	Query	   *body = castNode(Query, target->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
 
 	if (body->jointree != NULL)
 		foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
-			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
+			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual,
+													  body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes),
+													  owner, target))
 			{
 				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
 
@@ -591,7 +627,7 @@ sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, Query *body, con
 			dq->cteList != NIL || dq->jointree == NULL)
 			continue;
 		foreach_ptr(Node, qual, make_ands_implicit((Expr *) dq->jointree->quals))
-			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual, false))
+			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual, false, dep_owner, dep))
 			{
 				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
 

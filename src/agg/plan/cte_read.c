@@ -954,7 +954,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	}
 	rw.quiet_body = raising == NULL && !rw.where_raises && !rw.rest_raises;
 	rw.only_hoist_where = raising == NULL && rw.where_raises && !rw.rest_raises &&
-		sift_cte_body_only_hoist_where_raises(parents_top_first, ancestors, body, safe_queries);
+		sift_cte_body_only_hoist_where_raises(parents_top_first, ancestors, cte, safe_queries);
 	list_free(ancestors);
 	if (!rw.quiet_body && how == SIFT_CTE_READERS_TAKE && sift_cte_drops_rows((Node *) owner, body))
 	{

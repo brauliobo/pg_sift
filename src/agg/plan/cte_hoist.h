@@ -25,16 +25,13 @@ extern bool sift_cte_prepare_safe_queries(const Query *top, const Query *owner, 
 
 /* True when body's only raising expressions are hoistable uncorrelated WHERE ANY_SUBLINKs (with quiet testexpr) */
 extern bool sift_cte_body_only_hoist_where_raises(const List *parents_top_first, const List *ancestors,
-												  const Query *body, const List *safe_queries);
+												  const CommonTableExpr *target, const List *safe_queries);
 
-/* True when IN sub-select sl aggregates/windows (including nested top-N subqueries) or restated-drops, is non-volatile, and references nothing of its enclosing body */
-extern bool sift_cte_hoistable(const SubLink *sl, bool restated);
-
-/* Hoist sl->subselect into a CTEMaterializeAlways CTE named sift_hoisted_<n> and replace sl->subselect in-place with a scan of that CTE */
-extern CommonTableExpr *sift_cte_hoist(SubLink *sl, int n);
+/* A nonvolatile aggregate/window or restated IN sub-select that can move from target to just before it in owner's WITH */
+extern bool sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const CommonTableExpr *target);
 
 /* Hoist eligible ANY_SUBLINKs from body and its inlined dependencies (same or outer WITH), returning the updated ctes list for owner */
-extern List *sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, Query *body, const List *deps,
+extern List *sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, const CommonTableExpr *target, const List *deps,
 											 List *ctes, int *hoisted, List **hoisted_ctes);
 
 /* Propagate unconditional reachability across materialized CTE chains and verify every group in need_uncond_groups is covered */

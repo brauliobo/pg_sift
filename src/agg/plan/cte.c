@@ -141,7 +141,7 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 				  (key->cte->cterefcount > 1 || key->cte->ctematerialized == CTEMaterializeAlways)) ||
 				 body->cteList == NIL))
 				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
-					if (IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false))
+					if (IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false, key->owner, key->cte))
 						hoist_quals = lappend(hoist_quals, qual);
 		}
 		w.hoist_quals = hoist_quals;
@@ -625,7 +625,7 @@ mark_ctes(Query *q, CteWalk *w)
 				w->keep_materialized = list_concat_unique_ptr(w->keep_materialized, barriers);
 				w->fence_rtes = list_concat_unique_ptr(w->fence_rtes, fence);
 				w->deferred_fence_rtes = list_concat_unique_ptr(w->deferred_fence_rtes, deferred);
-				ctes = sift_cte_hoist_in_body_and_deps(w->top, q, body, read != NULL ? read->deps : NIL,
+				ctes = sift_cte_hoist_in_body_and_deps(w->top, q, cte, read != NULL ? read->deps : NIL,
 													   ctes, &w->hoisted, &w->hoisted_ctes);
 			}
 		}

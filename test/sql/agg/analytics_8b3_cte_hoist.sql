@@ -602,6 +602,76 @@ FROM pg_temp.plan_probe(
   $$
 );
 
+-- Sibling hoists use the format selected by the regression cluster.
+RESET sift.test_create_format1;
+CREATE TEMP TABLE sibling_facts (LIKE facts);
+INSERT INTO sibling_facts SELECT * FROM facts;
+CREATE INDEX sibling_facts_sift_idx ON sibling_facts USING sift_col (id, entity_id, ts, doc, items);
+ANALYZE sibling_facts;
+
+-- WITH RECURSIVE sorts a forward dependency before its reader during parse analysis.
+\pset format unaligned
+WITH cases (label, entities_sql, outer_ids, second_reader, forward_ref, body_with, want_hoist) AS (
+  VALUES
+    ('single_inline', 'NOT MATERIALIZED (SELECT id FROM entities WHERE tier = 1)', false, false, false, false, true),
+    ('single_materialized', 'MATERIALIZED (SELECT id FROM entities WHERE tier = 1)', false, false, false, false, true),
+    ('shared_inline', 'NOT MATERIALIZED (SELECT id FROM entities WHERE tier = 1)', false, true, false, false, true),
+    ('shared_materialized', 'MATERIALIZED (SELECT id FROM entities WHERE tier = 1)', false, true, false, false, true),
+    ('outer_scope', 'NOT MATERIALIZED (SELECT id FROM entities WHERE tier = 1)', true, true, false, false, true),
+    ('forward_reference', '(SELECT id FROM entities WHERE tier = 1)', false, true, true, false, true),
+    ('body_scope', '(SELECT id FROM entities WHERE tier = 1)', false, true, false, true, false),
+    ('recursive_sibling', '(SELECT 3 UNION ALL SELECT id + 3 FROM selected_entities WHERE id < 30)', false, true, false, false, false),
+    ('volatile_sibling', 'NOT MATERIALIZED (SELECT id FROM entities WHERE tier = 1 AND random() >= 0)', false, true, false, false, false)
+)
+SELECT case_name,
+       NOT want_hoist OR (sift_agg + sift_two >= 2 + second_reader::int AND cte_scan_cnt = 0) AS sift_ok,
+       hoisted_ctes = want_hoist::int AS hoist_ok,
+       parity_ok
+FROM cases
+CROSS JOIN LATERAL pg_temp.plan_probe(label, format($query$
+  %s
+  %s %s
+  f_base AS (
+    %s
+    SELECT f.id, f.entity_id, f.items
+    FROM sibling_facts f
+    WHERE f.ts >= DATE '2025-01-01' AND f.ts <= DATE '2025-12-31'
+      AND f.entity_id IN (
+        SELECT ranked.entity_id FROM (
+          SELECT f2.entity_id, row_number() OVER (ORDER BY count(*) DESC, f2.entity_id) AS rn
+          FROM sibling_facts f2
+          WHERE f2.ts >= DATE '2025-01-01' AND f2.ts <= DATE '2025-12-31'
+            AND f2.entity_id IN (SELECT id FROM selected_entities %s)
+          GROUP BY f2.entity_id
+        ) ranked WHERE ranked.rn <= 5
+      )
+  ),
+  %s
+  mapped_rows AS (
+    SELECT b.entity_id, b.id, e.cat, e.sub
+    FROM f_base b
+    CROSS JOIN LATERAL jsonb_to_recordset(b.items -> 'entries') AS e(cat text, sub text)
+  )
+  SELECT entity_id, cat, count(*) FROM (SELECT entity_id, id, cat FROM mapped_rows GROUP BY 1, 2, 3) a
+  GROUP BY 1, 2
+  UNION ALL
+  SELECT entity_id, sub, count(*) FROM (SELECT entity_id, id, sub FROM mapped_rows GROUP BY 1, 2, 3) b
+  GROUP BY 1, 2
+  %s
+  %s
+  $query$,
+  CASE WHEN outer_ids THEN 'WITH outer_ids AS MATERIALIZED (SELECT id FROM entities WHERE id <= 30) SELECT * FROM (' END,
+  CASE WHEN forward_ref OR label = 'recursive_sibling' THEN 'WITH RECURSIVE' ELSE 'WITH' END,
+  CASE WHEN NOT forward_ref THEN format('selected_entities(id) AS %s,', entities_sql) END,
+  CASE WHEN body_with THEN 'WITH selected_entities AS (SELECT id FROM entities WHERE id <= 3)' END,
+  CASE WHEN outer_ids THEN 'WHERE id IN (SELECT id FROM outer_ids)' END,
+  CASE WHEN forward_ref THEN format('selected_entities(id) AS %s,', entities_sql) END,
+  CASE WHEN second_reader THEN 'UNION ALL SELECT entity_id, ''__all__'', count(*) FROM f_base GROUP BY 1' END,
+  CASE WHEN outer_ids THEN ') q' END
+))
+ORDER BY case_name;
+\pset format aligned
+
 ROLLBACK;
 RESET sift.test_create_format1;
 RESET sift.agg_force;
