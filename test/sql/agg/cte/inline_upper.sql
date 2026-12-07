@@ -17,11 +17,11 @@ INSERT INTO dims SELECT g, 'cat_' || chr(97 + g % 4) FROM generate_series(1, 50)
 VACUUM (FREEZE, ANALYZE) events;
 ANALYZE dims;
 
-CREATE FUNCTION series_query(cte text) RETURNS text LANGUAGE sql AS $$
+CREATE FUNCTION series_query(cte text, bucket text DEFAULT '(date_trunc(''week'', e.ts)::date + periods.shift)::date') RETURNS text LANGUAGE sql AS $$
 	SELECT format($q$WITH periods AS (SELECT * FROM (VALUES ('cur', daterange(DATE '2025-06-01', DATE '2025-12-31', '[]'), interval '0 day'),
 	                                                        ('prev', daterange(DATE '2024-06-01', DATE '2024-12-31', '[]'), interval '1 year')) p(period, range, shift)),
 	  all_dates AS (SELECT period, generate_series(date_trunc('week', lower(range)::date)::date + shift, date_trunc('week', (upper(range) - 1)::date)::date + shift, interval '1 week')::date AS day FROM periods),
-	  base AS %s (SELECT e.*, periods.period AS bucket_period, (date_trunc('week', e.ts)::date + periods.shift)::date AS bucket_date
+	  base AS %s (SELECT e.*, periods.period AS bucket_period, %s AS bucket_date
 	              FROM events e JOIN periods ON e.ts <@ periods.range JOIN dims ON dims.id = e.parent_id AND dims.kind <> 'cat_d'),
 	  parts AS (SELECT b.id, b.parent_id, b.bucket_period, b.bucket_date, o.cat, avg(o.score) AS score
 	            FROM base b CROSS JOIN LATERAL jsonb_to_recordset(b.payload['parts']) o(cat text, score float8) WHERE o.score IS NOT NULL
@@ -39,7 +39,7 @@ CREATE FUNCTION series_query(cte text) RETURNS text LANGUAGE sql AS $$
 	        FROM a FULL JOIN b ON jsonb_build_array(a.cat, a.day, a.period) = jsonb_build_array(b.cat, b.day, b.period)),
 	  t AS (SELECT g.*, lag(g.value) OVER w AS prev, lag(g.n) OVER w AS prev_n FROM g WINDOW w AS (PARTITION BY day, cat ORDER BY period DESC))
 	SELECT cat, day, period, round(value::numeric, 6) AS value, n, round(a_value::numeric, 6) AS a_value, round(b_value::numeric, 6) AS b_value, round(prev::numeric, 6) AS prev, prev_n
-	FROM t WHERE period = 'cur'$q$, cte)
+	FROM t WHERE period = 'cur'$q$, cte, bucket)
 $$;
 
 -- the nodes of the scan in the plan, and the rows against the normal plan
@@ -62,8 +62,9 @@ BEGIN
 	RETURN d;
 END $$;
 
--- the CTE as PostgreSQL keeps it (read twice: materialized) and as written inline: both arms are scans, and the rows are the normal plan's
-SELECT scan_nodes(series_query('')) AS shared_cte_nodes, scan_nodes(series_query('NOT MATERIALIZED')) AS inline_nodes;
+-- The automatic rewrite keeps the guarded bucket calculation behind the shared CTE. A plain date column can inline.
+SELECT scan_nodes(series_query('')) AS shared_cte_nodes, scan_nodes(series_query('NOT MATERIALIZED')) AS inline_nodes,
+       scan_nodes(series_query('', 'e.ts')) AS plain_date_nodes;
 SELECT differences(series_query('')) AS shared_cte_differences, differences(series_query('NOT MATERIALIZED')) AS inline_differences;
 DROP FUNCTION differences, scan_nodes, series_query;
 DROP TABLE events, dims;

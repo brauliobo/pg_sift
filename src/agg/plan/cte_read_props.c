@@ -910,7 +910,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 		cq = rt_fetch(path_rtis[i], cq->rtable)->subquery;
 	rt_fetch(path_rtis[path_len - 1], cq->rtable)->functions = NIL;
 	return !contain_volatile_functions((Node *) chk_sq) && !agg_query_has_extern_param((Node *) chk_sq) &&
-		!agg_cte_body_expr_may_raise_stack(parents_top_first, unconstify(Query *, body), (Node *) list_make1(chk_sq), safe_queries);
+		!agg_cte_body_expr_may_raise_stack(parents_top_first, unconstify(Query *, body), (Node *) list_make1(chk_sq), safe_queries, false);
 }
 
 static void

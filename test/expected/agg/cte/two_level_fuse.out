@@ -34,7 +34,7 @@ BEGIN
 	DROP TABLE r_on, r_off;
 	RETURN NEXT;
 END $$;
--- a series at four granularities: every arm a GROUP BY of the one CTE
+-- Date bucketing can raise. A later arm cannot fuse ahead of an unchecked sibling unnest.
 SELECT * FROM check_query($q$WITH base AS (
   SELECT o.id AS order_id, o.placed_at, i.qty FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int)
   WHERE o.tenant_id IN (1, 2, 3, 4, 5, 6, 7, 8) AND o.deleted_at IS NULL)
@@ -44,7 +44,7 @@ UNION ALL SELECT 'month', date_trunc('month', placed_at)::date, count(DISTINCT o
 UNION ALL SELECT 'quarter', date_trunc('quarter', placed_at)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2$q$);
   n  | diff | scans | cte_scan | one_pass 
 -----+------+-------+----------+----------
- 397 |    0 |     4 | f        |        4
+ 397 |    0 |     4 | f        |        0
 (1 row)
 
 -- two granularities with another measure in each arm (F2 proves paths_exact so arm 2 has raise_mask=0; F1 has no paths_exact so arm 2 carries FUSE_RAISE_UNNEST and refuses to fuse behind arm 1's FUSE_RAISE_DATE)

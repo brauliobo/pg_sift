@@ -824,7 +824,7 @@ agg_query_qual_may_raise(Query *q, Node *n)
 { RaiseWalk w = {.queries = list_make1(q),.quals = NULL}; return raising_walker(n, &w); }
 
 bool
-agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, Node *n, const List *quiet_ctes)
+agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, Node *n, const List *quiet_ctes, bool use_quals)
 {
 	const bool	is_q = n != NULL && IsA(n, Query);
 	List	   *queries = list_copy(parents_top_first);
@@ -835,7 +835,7 @@ agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, No
 		queries = lappend(queries, body);
 	w = (RaiseWalk) {
 		.queries = queries,
-		.quals = (is_q || body == NULL || body->jointree == NULL || n == body->jointree->quals) ? NULL : agg_inner_quals((Node *) body->jointree),
+		.quals = use_quals && !is_q && body != NULL ? agg_inner_quals((Node *) body->jointree) : NULL,
 		.quiet_ctes = list_copy(quiet_ctes)
 	};
 	w.base_queries = list_length(w.queries) + (is_q ? 1 : 0);
@@ -859,7 +859,7 @@ agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n)
 
 bool
 agg_query_dropped_may_raise(Query *q, Node *n)
-{ RaiseWalk w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL,.unrun = true,.unplanned = true}; return raising_walker(n, &w); }
+{ RaiseWalk w = {.queries = list_make1(q),.unrun = true,.unplanned = true}; return raising_walker(n, &w); }
 
 bool
 agg_planned_dim_may_raise(PlannerInfo *root, Node *n)

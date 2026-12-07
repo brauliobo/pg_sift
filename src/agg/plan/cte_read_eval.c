@@ -895,7 +895,7 @@ body_where_allows_col(const ColRelCx *cx, Node *folded, int hop)
 		return false;
 	tvars = pull_varnos(NULL, folded);
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) cx->body->jointree->quals))
-		if (agg_cte_body_expr_may_raise_stack(cx->parents_top_first, unconstify(Query *, cx->body), c, cx->safe_queries) &&
+		if (agg_cte_body_expr_may_raise_stack(cx->parents_top_first, unconstify(Query *, cx->body), c, cx->safe_queries, false) &&
 			!bms_is_subset(pull_varnos(NULL, c), tvars) &&
 			!(hop == 0 && cx->fn_rte != NULL &&
 			  sift_cte_exists_same_srf(cx->parents_top_first, cx->body, c, cx->reader_varno, cx->fn_rte, cx->depth, tvars, cx->safe_queries)))

@@ -927,10 +927,10 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	if (rest.jointree != NULL)
 		rest.jointree = makeFromExpr(chk_body->jointree->fromlist, NULL);
 	rw.rest_raises = agg_query_sorts_raise(chk_body) ||
-		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) &rest, safe_queries) ||
-		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->havingQual, safe_queries);
+		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) &rest, safe_queries, false) ||
+		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->havingQual, safe_queries, true);
 	rw.where_raises = force_where_raises || (chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
-		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->jointree->quals, safe_queries));
+		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->jointree->quals, safe_queries, false));
 	if (rw.where_raises && (chk_body->hasAggs || chk_body->groupClause != NIL || chk_body->groupingSets != NIL || chk_body->havingQual != NULL ||
 		chk_body->limitCount != NULL || chk_body->limitOffset != NULL || chk_body->setOperations != NULL || chk_body->hasWindowFuncs || chk_body->distinctClause != NIL))
 	{
@@ -940,7 +940,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	}
 	foreach_node(TargetEntry, te, chk_body->targetList)
 	{
-		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries))
+		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, IsA(te->expr, Aggref)))
 			continue;
 		if (te->resjunk)
 		{

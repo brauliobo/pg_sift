@@ -2,6 +2,7 @@
 \pset format unaligned
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift_test CASCADE;
+SET sift.test_create_format1 = off;
 SET sift.async_maintenance = off;
 SET enable_seqscan = off;
 SET max_parallel_workers_per_gather = 0;

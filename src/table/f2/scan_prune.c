@@ -1,5 +1,5 @@
 /*
- * table/f2/scan_prune.c - the granules a plain scan of a sift_table (a SeqScan, under a SELECT, an UPDATE or a DELETE) does not read: its quals that the store decides (core/store/table_qual.h)
+ * table/f2/scan_prune.c - the granules a plain scan of a sift_table (a SeqScan, under a SELECT, an UPDATE or a DELETE) does not read: its store-decidable quals that precede any qual that can raise, run a volatile function, or need an executor parameter
  * become predicates on the leaves, and a granule whose zone of a leaf says no row passes one of them is skipped before a byte of it is decoded. The SeqScan keeps every qual and judges each row it
  * gets: the zones only take away granules no row of which it would keep. A granule some column delta of the snapshot patches in a column of the quals keeps no zone that holds for it, and is read.
  * In a granule that is read, a row whose stored integer or float value of an attribute a predicate refuses (the column decoded with the patches the slot would show) gets no slot either.
@@ -19,6 +19,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "agg/safety.h"
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
 #include "col/f2/slab_view.h"
@@ -153,7 +154,11 @@ prune_of(Relation rel, const List *qual)
 		return NULL;
 	foreach_ptr(Expr, clause, qual)
 	{
-		Expr	   *e = sift_store_table_qual(&t, clause);
+		Expr	   *e;
+
+		if (!agg_node_alone((Node *) clause) || agg_node_may_raise((Node *) clause))
+			break;
+		e = sift_store_table_qual(&t, clause);
 
 		if (e != NULL)
 			quals = lappend(quals, e);

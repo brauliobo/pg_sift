@@ -37,7 +37,7 @@ BEGIN
 	RETURN NEXT;
 END $$;
 
--- a series at four granularities: every arm a GROUP BY of the one CTE
+-- Date bucketing can raise. A later arm cannot fuse ahead of an unchecked sibling unnest.
 SELECT * FROM check_query($q$WITH base AS (
   SELECT o.id AS order_id, o.placed_at, i.qty FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int)
   WHERE o.tenant_id IN (1, 2, 3, 4, 5, 6, 7, 8) AND o.deleted_at IS NULL)

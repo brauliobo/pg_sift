@@ -252,7 +252,7 @@ hoistable_where_sublink(const List *parents_top_first, const CommonTableExpr *ta
 					   Query *body, Node *qual, const List *safe_queries)
 {
 	return IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false, llast(parents_top_first), target) &&
-		!agg_cte_body_expr_may_raise_stack(parents_top_first, body, ((const SubLink *) qual)->testexpr, safe_queries);
+		!agg_cte_body_expr_may_raise_stack(parents_top_first, body, ((const SubLink *) qual)->testexpr, safe_queries, false);
 }
 
 static bool
@@ -445,7 +445,7 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 		if (hoistable_where_sublink(dep_parents, dep, chk_dq, qual, safe_queries))
 		{
 			has_hoist = true;
-			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries);
+			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries, false);
 		}
 		else if (hoisted_cte_ref(dep_owner, qual, safe_queries, hoisted_ctes, &raises))
 			has_hoist = true;
@@ -461,7 +461,7 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 	}
 	chk = *chk_dq;
 	chk.jointree = makeFromExpr(dq->jointree->fromlist, keep == NIL ? NULL : (Node *) make_ands_explicit(keep));
-	rem_raises = agg_cte_body_expr_may_raise_stack(dep_parents, &chk, (Node *) &chk, safe_queries);
+	rem_raises = agg_cte_body_expr_may_raise_stack(dep_parents, &chk, (Node *) &chk, safe_queries, false);
 	list_free(keep);
 	list_free(dep_parents);
 	if (dep_ancestors != ancestors)
@@ -528,7 +528,7 @@ sift_cte_body_only_hoist_where_raises(const List *parents_top_first, const List 
 			keep = lappend(keep, qual);
 	chk = *chk_body;
 	chk.jointree = makeFromExpr(body->jointree->fromlist, keep == NIL ? NULL : (Node *) make_ands_explicit(keep));
-	rem_raises = agg_cte_body_expr_may_raise_stack(parents_top_first, &chk, (Node *) &chk, safe_queries);
+	rem_raises = agg_cte_body_expr_may_raise_stack(parents_top_first, &chk, (Node *) &chk, safe_queries, false);
 	list_free(keep);
 	return !rem_raises;
 }
