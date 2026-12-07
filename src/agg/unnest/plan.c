@@ -30,6 +30,7 @@
 #include "agg/vexpr.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
+#include "agg/jsonb_check.h"
 #include "agg/par/pg.h"
 #include "agg/pipe.h"
 #include "agg/safety.h"
@@ -263,25 +264,40 @@ agg_refuse_where(AggPlan *p)
 }
 
 bool
+sift_agg_unnest_where_order_unsafe(AggPlan *p, List *rinfos)
+{
+	const bool	raise_rows = p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows;
+	bool		where_test = false,
+				nontest_raises = false,
+				late_nontest = false;
+
+	if (p->tests != NIL)
+		foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, rinfos))
+		{
+			if (ri->pseudoconstant)
+				continue;
+			if (sift_agg_unnest_test_ri(p, ri))
+				where_test = true;
+			else if (agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
+			{
+				nontest_raises = true;
+				late_nontest |= where_test;
+			}
+		}
+	return where_test && (raise_rows ? late_nontest : nontest_raises);
+}
+
+bool
 sift_agg_unnest_where(AggPlan *p)
 {
 	SiftClause	clause;
-	bool		where_test = false,
-				nontest_raises = false;
 
 	if (p->heap_rows)
 		rows_from_heap(p->spec.ext);
 	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->rel->baserestrictinfo))
-	{
-		if (sift_agg_unnest_test_ri(p, ri))
-			where_test = true;
-		else
-		{
+		if (!sift_agg_unnest_test_ri(p, ri))
 			p->spec.ext->heap_where = lappend(p->spec.ext->heap_where, copyObject(ri->clause));
-			nontest_raises |= !ri->pseudoconstant && agg_planned_expr_may_raise(p->root, (Node *) ri->clause);
-		}
-	}
-	if (nontest_raises && where_test && p->tests != NIL)
+	if (sift_agg_unnest_where_order_unsafe(p, p->rel->baserestrictinfo))
 		return agg_refuse_where(p);
 	p->spec.ext->late_joined = sift_agg_late_joined(p->spec.ext);
 	p->spec.ext->late_probe = sift_agg_late_probe_plan(p);

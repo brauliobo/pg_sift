@@ -85,9 +85,9 @@ BEGIN
 	END LOOP;
 END $$;
 SELECT plan_nodes('SELECT c, (SELECT count(*) FROM t o WHERE o.cust = c) FROM generate_series(1, 30) c');
-            plan_nodes            
-----------------------------------
- ->  Custom Scan (Sift Aggregate)
+                 plan_nodes                 
+--------------------------------------------
+ ->  Custom Scan (Sift Streaming Aggregate)
 (1 row)
 
 SELECT rows_of('SELECT c, (SELECT count(*) FROM t o WHERE o.cust = c), (SELECT sum(amt) FROM t o WHERE o.cust = c) FROM generate_series(1, 30) c') =

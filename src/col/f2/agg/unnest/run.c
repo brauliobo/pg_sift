@@ -455,9 +455,9 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		return;
 	MemoryContextReset(u->bcx);
 	compute_columns(u, b, bs);
-	if (u->ntests > 0 && !sift_f2_unnest_drop_failed(u, n))
-		return;
 	if (u->bq != NULL && sift_f2_unnest_restrict_quals(u, b) == 0)
+		return;
+	if (u->ntests > 0 && !sift_f2_unnest_drop_failed(u, n))
 		return;
 	u->stats->rows += bs->n_active;
 	elem_vecs(u, 0, es, ev);

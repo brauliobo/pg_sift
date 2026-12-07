@@ -22,6 +22,7 @@
 #include "agg/join/pairs.h"
 #include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
+#include "agg/plan/unnest.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "agg/star/star.h"
@@ -642,7 +643,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	PlannerInfo *root = p->root;
 	RelOptInfo *out = p->out;
 	const RelOptInfo *fact = sh->fact;
-	bool		nontest = false, tests = false, where_test = false;
+	bool		nontest = false, tests = false;
 	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL;
 	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
 
@@ -651,11 +652,11 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 		if (ri->pseudoconstant)
 			continue;
 		if (sift_agg_unnest_test_ri(p, ri))
-			where_test = true, tests |= contain_subplans((Node *) ri->clause) || agg_planned_expr_may_raise(root, (Node *) ri->clause);
+			tests |= contain_subplans((Node *) ri->clause) || agg_planned_expr_may_raise(root, (Node *) ri->clause);
 		else if (agg_planned_expr_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
 	}
-	if (nontest && where_test && p->tests != NIL)
+	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo))
 		return true;
 	if (!nontest && !tests)
 	{

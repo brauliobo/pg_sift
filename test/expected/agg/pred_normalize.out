@@ -79,7 +79,7 @@ BEGIN
   same := a IS NOT DISTINCT FROM b;
   RETURN NEXT;
 END $$;
--- grouped by the key and ungrouped; the FILTER of an aggregate takes the same condition
+-- grouped by the key and ungrouped; the FILTER of an aggregate takes the same condition (WHERE i::bigint = NULL folds to One-Time Filter: false, so the scan skips that dummy rel)
 SELECT s.name, c.native, c.engaged, c.same FROM shapes s, LATERAL shape_check('SELECT g, count(*), sum(id) FROM pn WHERE ' || s.cond || ' GROUP BY g') c ORDER BY s.ord;
            name            | native | engaged | same 
 ---------------------------+--------+---------+------
@@ -132,7 +132,7 @@ SELECT s.name, c.native, c.engaged, c.same FROM shapes s, LATERAL shape_check('S
  widening smallint bigint  | t      | t       | t
  widening on the right     | t      | t       | t
  widening beyond int4      | t      | t       | t
- widening NULL constant    | t      | t       | t
+ widening NULL constant    | f      | f       | t
  float cast stays          | t      | t       | t
 (51 rows)
 
@@ -188,7 +188,7 @@ SELECT s.name, c.native, c.engaged, c.same FROM shapes s, LATERAL shape_check('S
  widening smallint bigint  | t      | t       | t
  widening on the right     | t      | t       | t
  widening beyond int4      | t      | t       | t
- widening NULL constant    | t      | t       | t
+ widening NULL constant    | f      | f       | t
  float cast stays          | t      | t       | t
 (51 rows)
 

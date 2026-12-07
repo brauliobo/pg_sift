@@ -602,7 +602,7 @@ stream_try(StreamPlan *p)
 	if (groups < 0)
 		groups = estimate_num_groups(p->root, p->keys, p->rel->rows, NULL, NULL);
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
-	const Cost cached = sift_agg_open_cost(p->root, p->rel, &(SiftAggSpec) {.vqual = p->quals}, p->src->reloid, p->src->is_table);
+	const Cost cached = sift_agg_open_cost(p->root, p->rel, &(SiftAggSpec) {.is_table = p->src->is_table,.vqual = p->quals}, p->src->reloid, p->src->is_table);
 	const Cost saving = SIFT_OPEN_OPS * cpu_operator_cost - cached;
 
 	open -= saving;

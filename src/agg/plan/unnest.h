@@ -21,6 +21,7 @@ extern Aggref *sift_agg_unnest_filter_as_case(const struct AggPlan *p, Aggref *a
 extern bool sift_agg_unnest_compile(struct AggPlan *p, GroupPathExtraData *extra, List *group_exprs);
 /* the quals of a relation (RestrictInfo) as the executor of the statement runs them */
 extern List *sift_agg_quals_in_order(PlannerInfo *root, List *infos);
+extern bool sift_agg_unnest_where_order_unsafe(struct AggPlan *p, List *rinfos);
 extern bool sift_agg_unnest_where(struct AggPlan *p);
 extern bool sift_agg_unnest_matches_native(const struct AggPlan *p);
 /* agg/unnest/exists.c */
