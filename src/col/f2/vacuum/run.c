@@ -8,6 +8,7 @@
  */
 #include "postgres.h"
 
+#include "access/parallel.h"
 #include "access/relation.h"
 #include "access/transam.h"
 #include "commands/vacuum.h"
@@ -46,6 +47,7 @@
 #include "core/maint/sched.h"
 #include "core/maint/vacuum.h"
 #include "core/memtrack.h"
+#include "core/restrict.h"
 #include "core/sift.h"
 #include "core/u64set.h"
 #include "core/worker.h"
@@ -531,11 +533,23 @@ hand_off(Relation rel, const SiftF2Rel *f, const SiftManifestRead *mr, FullTrans
 		sift_f2_maint_request(rel, SIFT_MK_TAIL_SHRINK, 0);
 }
 
-/* The tail of the file a VACUUM in parallel mode owed to the end of its transaction: the relocation and the cuts it could not run (core/maint/vacuum.h) */
+/* The tail of the file a VACUUM in parallel mode owed to the end of its transaction: the scope refresh, relocation and cuts it could not run (core/maint/vacuum.h) */
 static void
 owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level pg_attribute_unused())
 {
-	(void) sift_f2_vac_shrink_tail(rel, sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)));
+	bool		skip_scope = false;
+
+	if (sift_f2_scoped(rel))
+	{
+		if (sift_fsm_quarantine_backpressure(rel))
+			(void) sift_f2_scope_request_refresh(rel);
+		else
+			skip_scope = sift_f2_scope_refresh(rel) > 0;
+		sift_f2s_bridge_clear_rel(rel);
+	}
+	(void) sift_fsm_tail_shrink(rel, false);
+	relocate_tail(rel, sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)), skip_scope);
+	(void) sift_fsm_tail_shrink(rel, false);
 }
 
 IndexBulkDeleteResult *
@@ -619,7 +633,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 				else if (!within)
 					sift_vacuum_say_deferred(info->message_level, written);
 				sift_f2_pace_pay();
-				if (sift_f2_scoped(rel))
+				if (sift_f2_scoped(rel) && !sift_xid_unassignable() && !IsInParallelMode())
 				{
 					if (backpressure)
 					{

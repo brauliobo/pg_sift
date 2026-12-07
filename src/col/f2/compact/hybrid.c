@@ -643,17 +643,33 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		return false;
 	}
 	outs = MemoryContextAlloc(old, (Size) Max(he.nbuckets, 1) * 2 * sizeof(SiftPartDesc));
-	for (int e = 0; e < he.nbuckets; e++)
+	PG_TRY();
 	{
-		uint32		ng_s = 0;
-		SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id, &hres, &ng_s);
+		for (int e = 0; e < he.nbuckets; e++)
+		{
+			uint32		ng_s = 0;
+			SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id, &hres, &ng_s);
 
-		if (ng_s > 0)
-			sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &outs, &out_cnt);
-		if (he.items[e].rb != NULL)
-			sift_rowbuf_free(he.items[e].rb);
-		he.items[e].rb = NULL;
+			if (ng_s > 0)
+				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &outs, &out_cnt);
+			if (he.items[e].rb != NULL)
+				sift_rowbuf_free(he.items[e].rb);
+			he.items[e].rb = NULL;
+		}
 	}
+	PG_CATCH();
+	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		sift_compact_release_outputs_quiet(rel, part_id, outs, out_cnt);
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
 	for (int i = 0; i < ngens; i++)
 	{
 		MemoryContextSwitchTo(old);

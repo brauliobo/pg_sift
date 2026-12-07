@@ -627,7 +627,7 @@ scope_check_due(Relation rel, bool enqueue, bool *retired_out)
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope refresh due");
 	old = MemoryContextSwitchTo(cx);
 	if (enqueue)
-		snap = RegisterSnapshot(GetLatestSnapshot());
+		snap = IsInParallelMode() ? (ActiveSnapshotSet() ? RegisterSnapshot(GetActiveSnapshot()) : NULL) : RegisterSnapshot(GetLatestSnapshot());
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
@@ -648,7 +648,7 @@ scope_check_due(Relation rel, bool enqueue, bool *retired_out)
 			sift_f2s_diff_parts(rel, &m, &mr, &d);
 			retired |= d.nretired > 0;
 			if (enqueue)
-				due = Max(due, sift_f2s_due(&d, pair_edits(rel, s, &m, snap)));
+				due = Max(due, sift_f2s_due(&d, snap != NULL ? pair_edits(rel, s, &m, snap) : 0));
 			sift_scope_meta_close(&m);
 		}
 	}

@@ -84,9 +84,8 @@ typedef struct Sink
 	FullTransactionId horizon;
 	bool		folding;		/* the compaction folds column-delta records: its outputs stay as written, joining them left the chain unfolded */
 	SiftEpochSink es;
-	SiftPartDesc *out;
-	int			nout;
-	int			cap;
+	SiftPartDesc *out, **out_track;
+	int			nout, cap, *nout_track;
 	SiftCompactResult *res;
 	SiftCompactReorder *reorder;
 	MemoryContext cx;
@@ -131,6 +130,7 @@ join_open(Sink *s, int b)
 	sl->join_bytes = 0;
 	if (first >= 0 && s->out[first].nrows == 0)
 		sift_compact_drop_dead_outputs(s->out, &s->nout, first, &s->es);
+	*s->nout_track = s->nout;
 }
 
 static void
@@ -143,7 +143,7 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 	if (s->nout == s->cap)
 	{
 		s->cap = Max(8, s->cap * 2);
-		s->out = s->out != NULL ? repalloc(s->out, s->cap * sizeof(SiftPartDesc)) : MemoryContextAlloc(s->cx, s->cap * sizeof(SiftPartDesc));
+		*s->out_track = s->out = s->out != NULL ? repalloc(s->out, s->cap * sizeof(SiftPartDesc)) : MemoryContextAlloc(s->cx, s->cap * sizeof(SiftPartDesc));
 	}
 	if (!s->folding && d.nbytes < SIFT_COMPACT_FLOOR_BYTES)
 	{
@@ -151,6 +151,7 @@ sink_output(Sink *s, int b, SiftPartDesc d)
 		sl->join_bytes += d.nbytes;
 	}
 	s->out[s->nout++] = d;
+	*s->nout_track = s->nout;
 }
 
 /* At the last level, a budget cut is consolidated even if it compresses to a small part. */
@@ -632,7 +633,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 		if (remap[i] != NULL && remap[i]->incomplete)
 			mspec.col_ids = sift_f2_unnamed_path_ids(sift_f2_store_open(rel));
 	sink = (Sink) {.rel = rel,.part_id = (uint32) part_id,.level = level,.out_level = out_level,.spec = &mspec,.dm = dm,.adopt = adopt,.mem = mem,.flush_bytes = mem->budget / SIFT_COMPACT_FLUSH_SHARE,.split = split,.cut = cut,.bounds_hold = bounds_hold,.horizon = hc->horizon,.folding = folds_any(fold, at, ngens),
-		.res = res,.cx = CurrentMemoryContext};
+		.out_track = out,.nout_track = nout,.res = res,.cx = CurrentMemoryContext};
 	sift_epoch_sink_init(&sink.es, sink.cx, slack);
 	if (!split)
 		(void) sink_slot_rb(&sink, sift_epoch_sink_ensure(&sink.es, 0));
@@ -835,13 +836,13 @@ compact_online(Relation rel, uint64 part_id, const uint8 *key_lo, const uint64 *
 	parts = sift_manifest_read_parts(rel, &entry, &nparts);
 	in = read_inputs(rel, part_id, parts, nparts, gens, ngens, &hc);
 	fold = sift_compact_fold != NULL ? sift_compact_fold->open(rel, &entry, parts, nparts, gens, ngens, horizon) : NULL;
-	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, &hc, fold, sift_compact_preagg_slack(parts, nparts, gens, ngens), res, &rel_ext, &nrel, mem, &out, &nout))
+	if (!write_outputs(rel, part_id, in, ngens, spec, cut, bounds_hold, join_only, false, keep_level, &hc, fold, sift_compact_preagg_slack(parts, nparts, gens, ngens), res, &rel_ext, &nrel, mem, (SiftPartDesc **) out_uncommitted, (int *) nout_uncommitted))
 	{
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 		return false;
 	}
-	*out_uncommitted = out;
-	*nout_uncommitted = nout;
+	out = *out_uncommitted;
+	nout = *nout_uncommitted;
 	if (join_only && nout == 0)
 	{
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);

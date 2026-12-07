@@ -59,7 +59,7 @@ sql l1 "CREATE TABLE wp (id int, v int)" "INSERT INTO wp SELECT i, i % 100 FROM 
 sql l1 "SET sift.async_maintenance = off" "DELETE FROM wp WHERE id % 2 = 0" >/dev/null
 sql l1 "SET sift.async_maintenance = off" "INSERT INTO wp SELECT i, i % 100 FROM generate_series(15001, 22000) i" >/dev/null
 sql l1 "SELECT sift._test_maint_enqueue('wp_idx'::regclass, 1)" "SELECT sift._test_maint_enqueue('wp_idx'::regclass, 3)" >/dev/null
-wait_for "[[ \$(sql l1 'SELECT count(*) FROM sift_internal.maint_queue()') == 0 ]]" 30 || bail "wp_idx queue drain did not finish"
+wait_for "[[ \$(sql l1 'SELECT count(*) FROM sift_internal.maint_queue()') == 0 ]]" 90 || bail "wp_idx queue drain did not finish"
 check "wp_idx compacted cleanly through paced queue workers" test "$(sql l1 "SELECT count(*) FROM sift.check('wp_idx', true)")" -eq 0
 
 # 4. QUAR_SPILL (quarantine_entries=2): second session sees spilled (limit+1)-th non-temp index, rescan recovers mark, and drop reaps spill

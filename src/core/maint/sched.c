@@ -649,7 +649,7 @@ sift_maint_worker_free(SiftMaintShmem *m, int w)
 int
 sift_maint_effective_max(int configured, int max_worker_processes, int bgworkers_other)
 {
-	int			reserve = Max(2, max_worker_processes / 4);
+	int			reserve = max_worker_processes <= 3 ? 1 : Max(2, max_worker_processes / 4);
 
 	return Max(0, Min(Min(sift_maint_workers_cap(configured, max_worker_processes), SIFT_MAINT_MAX_WORKERS), max_worker_processes - reserve - bgworkers_other));
 }

@@ -240,6 +240,13 @@ slot_claim(SiftPacerTier tier, uint64 *claim)
 	TimestampTz now = GetCurrentTimestamp();
 	int			cap = workers_cap(tier);
 
+	for (int i = 0; i < SIFT_MAINT_MAX_WORKERS; i++)
+	{
+		uint64		seen = pg_atomic_read_u64(&w->claim[i]);
+
+		if (slot_lapsed(seen, now))
+			(void) pg_atomic_compare_exchange_u64(&w->claim[i], &seen, 0);
+	}
 	if (cap <= 0 || slots_taken() + sift_maint_active_workers() >= cap)
 		return -1;
 	for (int i = 0; i < cap; i++)

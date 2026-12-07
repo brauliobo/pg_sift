@@ -149,7 +149,10 @@ sift_compact_join_outputs(Relation rel, uint64 part_id, SiftPartDesc *out, const
 		res->granules_written += result.granules_written;
 		out[slots[0]] = joined;
 		for (int i = 1; i < n; i++)
+		{
 			out[slots[i]].nrows = 0;
+			out[slots[i]].header_blk = InvalidBlockNumber;
+		}
 	}
 }
 

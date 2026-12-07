@@ -38,6 +38,7 @@ rows=300000
 check "after the space returns the INSERT runs and the rows are exact" test "$(sql en "SELECT count(*) FROM h")" == $rows
 check "sift.check finds nothing after it" test "$(problems)" == 0
 
+sql en "SELECT sift._test_f2_reclaim('h_idx')" >/dev/null || bail "reclaim before maintain failed"
 full=$(eof)
 used_before=$(used)
 out=$(sql en <<SQL 2>&1

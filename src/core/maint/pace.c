@@ -118,6 +118,7 @@ sift_f2_wal_deficit_ms(uint64 wal_bytes, int kbps, int64 elapsed_ms)
 #ifndef SIFT_S49_STANDALONE
 #include "access/xlog.h"
 #include "catalog/pg_class.h"
+#include "commands/vacuum.h"
 #include "miscadmin.h"
 #include "postmaster/autovacuum.h"
 #include "postmaster/interrupt.h"
@@ -226,6 +227,8 @@ wal_pace(void)
 		{
 			ConfigReloadPending = false;
 			ProcessConfigFile(PGC_SIGHUP);
+			if (AmAutoVacuumWorkerProcess())
+				VacuumUpdateCosts();
 		}
 		now = GetCurrentTimestamp();
 		wal_bytes = pgWalUsage.wal_bytes - wal_base;
