@@ -651,6 +651,56 @@ FROM (VALUES
   ('neon3_cast_path_ok', $$SELECT f.entity_id, count(*) FROM t4_neon_tbl f WHERE f.event_date >= '2025-01-01' AND (f.bad_txt::int) > 0 AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")') GROUP BY f.entity_id$$)
 ) v(k, q);
 
+-- Bug #4: SIFT_BQ_VX 3VL NULL-LHS short-circuit on top-level WHERE conjuncts (sift_col & sift_table, agg_force = off)
+CREATE TABLE t4_3vl (
+  id bigint PRIMARY KEY,
+  entity_id int NOT NULL,
+  a int,
+  b int
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO t4_3vl
+SELECT g, (g % 500) + 1, CASE WHEN (g % 500) + 1 = 1 THEN NULL ELSE 1 END, 2
+FROM generate_series(1, 60000) g;
+
+CREATE INDEX t4_3vl_sift ON t4_3vl USING sift_col (id, entity_id, a, b);
+CREATE TABLE t4_3vl_tbl (LIKE t4_3vl) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO t4_3vl_tbl SELECT * FROM t4_3vl;
+VACUUM FULL ANALYZE t4_3vl, t4_3vl_tbl;
+
+SELECT 'neon4_vx_3vl_col' AS q, * FROM t4_check($$
+  SELECT entity_id, count(*) AS cnt
+  FROM t4_3vl
+  WHERE a < b AND (100 / (entity_id - 1)) > 0
+  GROUP BY entity_id
+$$);
+
+SELECT 'neon4_vx_3vl_tbl' AS q, * FROM t4_check($$
+  SELECT entity_id, count(*) AS cnt
+  FROM t4_3vl_tbl
+  WHERE a < b AND (100 / (entity_id - 1)) > 0
+  GROUP BY entity_id
+$$);
+
+SELECT k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
+FROM (VALUES
+  ('neon4_vx_3vl_ok_col', $$SELECT entity_id, count(*) FROM t4_3vl WHERE a < b AND (100 / (entity_id - 1)) > 0 GROUP BY entity_id$$),
+  ('neon4_vx_3vl_ok_tbl', $$SELECT entity_id, count(*) FROM t4_3vl_tbl WHERE a < b AND (100 / (entity_id - 1)) > 0 GROUP BY entity_id$$),
+  ('neon4_vx_3vl_not_col', $$SELECT entity_id, count(*) FROM t4_3vl WHERE NOT (a < b AND (100 / (entity_id - 1)) > 0) GROUP BY entity_id$$),
+  ('neon4_vx_3vl_not_tbl', $$SELECT entity_id, count(*) FROM t4_3vl_tbl WHERE NOT (a < b AND (100 / (entity_id - 1)) > 0) GROUP BY entity_id$$)
+) v(k, q);
+
+-- When a < b IS true for entity_id = 1, both PG and Sift must raise 22012
+INSERT INTO t4_3vl VALUES (60001, 1, 1, 2);
+INSERT INTO t4_3vl_tbl VALUES (60001, 1, 1, 2);
+VACUUM ANALYZE t4_3vl, t4_3vl_tbl;
+
+SELECT k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
+FROM (VALUES
+  ('neon4_vx_3vl_true_col', $$SELECT entity_id, count(*) FROM t4_3vl WHERE a < b AND (100 / (entity_id - 1)) > 0 GROUP BY entity_id$$),
+  ('neon4_vx_3vl_true_tbl', $$SELECT entity_id, count(*) FROM t4_3vl_tbl WHERE a < b AND (100 / (entity_id - 1)) > 0 GROUP BY entity_id$$)
+) v(k, q);
+
 DROP FUNCTION t4_is_f2(), t4_check(text, int), t4_why(text, text, text, bool, text), t4_err(text, bool);
 DROP TABLE t4_facts_inh_child, t4_facts_inh, t4_facts_ne, t4_facts_nv, t4_facts, t4_tbl,
-           t4_neon, t4_neon_tbl, t4_label_empty, t4_label_maps, t4_clusters, t4_sources;
+           t4_neon, t4_neon_tbl, t4_3vl, t4_3vl_tbl, t4_label_empty, t4_label_maps, t4_clusters, t4_sources;

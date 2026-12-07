@@ -945,7 +945,10 @@ sift_agg_vexpr_quals(MemoryContext cxt, const List *clauses, Index relid, ParamL
 			c.ninsets = 0;
 			return finish(&c, NULL, out);
 		}
-		root = root == NULL ? x : node_args2(&c, SVX_AND, SVEC_BOOL, root, x);
+		if (root == NULL)
+			root = x;
+		else if ((root = node_args2(&c, SVX_AND, SVEC_BOOL, root, x)) != NULL)
+			root->flag = true;
 	}
 	if (root == NULL && clauses == NIL)
 	{

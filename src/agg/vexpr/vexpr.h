@@ -56,7 +56,7 @@ typedef enum SiftVexprKind
 	SVX_ABS,
 	SVX_CMP,					/* aux = SiftCmpOp, flag = IS DISTINCT FROM */
 	SVX_IN,						/* membership in set, flag = NOT IN */
-	SVX_AND,
+	SVX_AND,					/* flag = top-level conjunction: drop FALSE and NULL (VOP_ACT_AND) */
 	SVX_OR,
 	SVX_NOT,
 	SVX_IS_NULL,

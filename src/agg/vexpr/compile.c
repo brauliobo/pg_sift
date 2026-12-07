@@ -913,7 +913,7 @@ comp_bool_node(Comp *c, const SiftVexprNode *n, int act)
 
 				ms = comp_bool(c, n->args[0], act);
 				mact = mask_alloc(c);
-				emit_act(c, is_and ? VOP_ACT_NOTFALSE : VOP_ACT_ANDN, SVEC_I64, mact, act, ms, act);
+				emit_act(c, is_and ? (n->flag ? VOP_ACT_AND : VOP_ACT_NOTFALSE) : VOP_ACT_ANDN, SVEC_I64, mact, act, ms, act);
 				sk = skip_on(c, mact);
 				comp_bool(c, n->args[1], mact);
 				emit_act(c, is_and ? VOP_MASK_AND : VOP_MASK_OR, SVEC_I64, ms, ms, mact + 1, act);
