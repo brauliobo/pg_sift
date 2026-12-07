@@ -912,6 +912,31 @@ FROM unnest(ARRAY['ec_t2', 'ec_t1', 'ec_c2', 'ec_c1']) t, (VALUES
        AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_ec lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
      GROUP BY o.id, o.v$q$)) v(name, otbl, want_keyed, q);
 
+-- Finding 22 (sift_agg_join_probe_key_first): IS NOT DISTINCT FROM raising probe[0] + 2nd key, expression index (k2 + 0), indexed ON ANY(ARRAY[...]), and unindexed 1-row NestLoop order_qual_clauses
+CREATE TABLE dim_probe_expr (k1 int NOT NULL, k2 int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO dim_probe_expr SELECT 1, g FROM generate_series(981, 5980) g;
+CREATE UNIQUE INDEX dim_probe_expr_u ON dim_probe_expr ((k2 + 0));
+
+CREATE TABLE dim_probe_any (id int NOT NULL, val int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO dim_probe_any SELECT g, g FROM generate_series(981, 5980) g;
+CREATE INDEX dim_probe_any_val ON dim_probe_any (val);
+
+CREATE TABLE dim_probe_one (id int NOT NULL, k2 int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO dim_probe_one VALUES (99999, 99999);
+VACUUM (FREEZE, ANALYZE) dim_probe_expr, dim_probe_any, dim_probe_one;
+
+SELECT c.label, c.scan, c.same, c.outcome
+FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
+ ('F22 IS NOT DISTINCT FROM probe[0] + 2nd key',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe2 d ON d.k1 IS NOT DISTINCT FROM (1000 / f.denom) AND d.k2 = f.k1$q$),
+ ('F22 expression index (k2 + 0) bypasses raising key',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe_expr d ON d.k1 = (1000 / f.denom) AND (d.k2 + 0) = f.k1 WHERE f.id = 3$q$),
+ ('F22 indexed non-raising ON ANY(ARRAY) bypasses raising key',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe_any d ON d.id = (1000 / f.denom) AND d.val = ANY(ARRAY[f.k1]) WHERE f.id <= 5$q$),
+ ('F22 unindexed 1-row dim NestLoop order_qual_clauses',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe_one d ON d.id = (1000 / f.denom) AND d.k2 = f.k1 WHERE f.id <= 5$q$)) v(name, q),
+  check_q(t || ': ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

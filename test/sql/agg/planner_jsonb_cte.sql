@@ -243,7 +243,7 @@ $q$);
 SELECT * FROM check_query('derivation of a row the join drops', $q$
  SELECT d.kind, sum(100 / num_nonnulls((f.metrics ->> 'main')::float8)), count(*) FROM rf f JOIN rdims d ON d.id = f.dim_id WHERE f.id <> 90001 GROUP BY 1
 $q$);
--- PostgreSQL hashes the cast of a join key for every row: a key of another column does not drop the row first
+-- A non-first raising join key beside a nullable/indexed column key keeps the normal plan: PG can skip the raising key on NULL/non-matching earlier keys (error parity still holds)
 SELECT * FROM check_query('cast join key beside a column key', $q$
  SELECT d.kind, count(*) FROM rf f JOIN rdims d ON d.id = f.dim_id AND d.score = (f.metrics ->> 'main')::float8 WHERE f.id <> 90001 GROUP BY 1
 $q$);
@@ -378,11 +378,11 @@ $q$);
 SELECT * FROM check_query('join key aggregate, raising WHERE', $q$
  SELECT f.dim_id, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE d.kind = 'k1' AND (f.metrics ->> 'main')::float8 > 5 GROUP BY 1
 $q$);
--- an equality of a LEFT JOIN's ON clause that may raise is hashed for every row
+-- A non-first raising equality in a LEFT JOIN ON beside a nullable/indexed column key keeps the normal plan (error parity still holds)
 SELECT * FROM check_query('LEFT JOIN raising ON equality', $q$
  SELECT d.kind, count(*) FROM rx f LEFT JOIN rdims d ON d.id = f.dim_id AND d.score = (f.metrics ->> 'main')::float8 WHERE f.id <> 90001 GROUP BY 1
 $q$);
--- ... and so is one written after the period of a LEFT JOIN, which is a key of the join again
+-- ... and so does one written after the period of a LEFT JOIN beside a nullable key (the single-key period + equality without raising cast still runs in the scan)
 CREATE TABLE rper (dim int, r int4range, score float8);
 INSERT INTO rper SELECT g, int4range(0, 100000), g % 9 + 1 FROM generate_series(1, 40) g;
 ANALYZE rper;

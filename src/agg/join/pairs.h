@@ -46,6 +46,10 @@ extern SiftAggEmptyReads sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo
 extern SiftAggEmptyReads sift_agg_join_empty_reads_paths(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels);
 /* What PostgreSQL's own plan of out evaluates join probes or filters on when a dimension has no row */
 extern SiftAggEmptyReads sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises);
+/* True if every candidate PG path of out evaluates dim_rels's raising key equality strictly first, before any other key, filter, or dimension join */
+extern bool sift_agg_join_probe_key_first(PlannerInfo *root, RelOptInfo *out, Index fact, Relids dim_rels);
+/* True if post-join raising only lives inside lateral-union arm CASE expressions already evaluated in sh->resid */
+extern bool sift_agg_join_lateral_arm_post_join_safe(const AggPlan *p, const SiftAggJoinShape *sh);
 /* Retained PG paths of out (cheapest total, plus sorted paths, plus startup/fractional under LIMIT/tuple_fraction) */
 extern List *sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out);
 /* The conditions of the fact table, in the order PostgreSQL's scan of it tests them (SiftAggExt.first_quals; a pseudo-constant beside one that may raise keeps the normal plan) */

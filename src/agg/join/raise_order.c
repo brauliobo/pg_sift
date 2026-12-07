@@ -291,12 +291,9 @@ raising_reordered(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return raises;
 }
 
-/* the input of a path that reads every row of it (a Limit or a Memoize does not), or NULL */
 static Path *
 whole_input(Path *p)
-{
-	return sift_agg_join_whole_input(p);
-}
+{ return sift_agg_join_whole_input(p); }
 
 /* a path that scans a relation (or computes rows) with no path below it, a custom scan (a text search) too */
 bool
@@ -308,9 +305,15 @@ sift_agg_join_scan_path(const Path *p)
 
 static bool
 scan_path(const Path *p)
-{
-	return sift_agg_join_scan_path(p);
-}
+{ return sift_agg_join_scan_path(p); }
+
+static Relids
+rels_of(const Path *p)
+{ return sift_agg_join_rels_of(p); }
+
+static bool
+hash_outer_first(const HashPath *h)
+{ return sift_agg_join_hash_outer_first(h); }
 
 static Relids cut_rels(PlannerInfo *root, Path *p);
 
@@ -332,13 +335,6 @@ join_side_whole(const Path *p, bool outer)
  * (a semi or anti join, a unique inner side), a side of a merge join it does not fill (it stops when the other side ends) and does not sort (a sort reads all of it first), or below a node
  * not known here
  */
-static Relids
-rels_of(const Path *p)
-{
-	return sift_agg_join_rels_of(p);
-}
-
-/* the base relations a path of PostgreSQL may not test every row of before a join drops it: scanned parameterized, the inner side of a nested loop that stops at the first match of an outer row */
 static Relids
 cut_rels(PlannerInfo *root, Path *p)
 {
@@ -378,12 +374,6 @@ sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out)
 	foreach_ptr(Path, p, paths)
 		cut = bms_join(cut, cut_rels(root, p));
 	return cut;
-}
-
-static bool
-hash_outer_first(const HashPath *h)
-{
-	return sift_agg_join_hash_outer_first(h);
 }
 
 static bool
@@ -434,7 +424,7 @@ static bool
 fact_cut_params(PlannerInfo *root, Path *p, const SiftAggJoinShape *sh, Index fact_relid, Relids sf_rels,
 				const SiftNestOuter *outers, bool *seen_param, bool *seen_unparam)
 {
-	Path	   *in = whole_input(p);
+	Path	   *in = sift_agg_join_whole_input(p);
 
 	if (in != NULL && (p->param_info == NULL || in->param_info != NULL))
 		return fact_cut_params(root, in, sh, fact_relid, sf_rels, outers, seen_param, seen_unparam);
@@ -447,30 +437,32 @@ fact_cut_params(PlannerInfo *root, Path *p, const SiftAggJoinShape *sh, Index fa
 	}
 	if (p->param_info != NULL)
 	{
-		if (!IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, rels_of(p)))
-			return true;
-		if (bms_membership(rels_of(p)) != BMS_SINGLETON || bms_is_empty(p->param_info->ppi_req_outer) ||
+		Relids		rids;
+
+		if (!IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, (rids = sift_agg_join_rels_of(p))))
+			return bms_free(rids), true;
+		if (bms_membership((rids = sift_agg_join_rels_of(p))) != BMS_SINGLETON || bms_is_empty(p->param_info->ppi_req_outer) ||
 			!bms_is_subset(p->param_info->ppi_req_outer, sf_rels) ||
 			!sift_agg_param_scan_covers_sf_rels(root, p, sh, sf_rels, outers))
-			return false;
-		return (*seen_param = true);
+			return bms_free(rids), false;
+		return bms_free(rids), (*seen_param = true);
 	}
-	if (scan_path(p))
-		return (*seen_unparam |= bms_is_member(fact_relid, rels_of(p))), true;
+	if (sift_agg_join_scan_path(p))
+		return (*seen_unparam |= bms_is_member(fact_relid, sift_agg_join_rels_of(p))), true;
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
 		const JoinPath *jp = (JoinPath *) p;
 		const SiftNestOuter frame = {jp->outerjoinpath, outers};
 		const SiftNestOuter *in_outers = IsA(p, NestPath) &&
 			(jp->jointype == JOIN_INNER || jp->jointype == JOIN_SEMI) &&
-			bms_is_member(fact_relid, rels_of(jp->innerjoinpath)) ? &frame : outers;
+			bms_is_member(fact_relid, sift_agg_join_rels_of(jp->innerjoinpath)) ? &frame : outers;
 
-		return !((!join_side_whole(p, true) && bms_is_member(fact_relid, rels_of(jp->outerjoinpath))) ||
-				 (!join_side_whole(p, false) && bms_is_member(fact_relid, rels_of(jp->innerjoinpath)))) &&
+		return !((!join_side_whole(p, true) && bms_is_member(fact_relid, sift_agg_join_rels_of(jp->outerjoinpath))) ||
+				 (!join_side_whole(p, false) && bms_is_member(fact_relid, sift_agg_join_rels_of(jp->innerjoinpath)))) &&
 			fact_cut_params(root, jp->outerjoinpath, sh, fact_relid, sf_rels, outers, seen_param, seen_unparam) &&
 			fact_cut_params(root, jp->innerjoinpath, sh, fact_relid, sf_rels, in_outers, seen_param, seen_unparam);
 	}
-	return !IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, rels_of(p));
+	return !IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, sift_agg_join_rels_of(p));
 }
 
 static bool
@@ -849,8 +841,8 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 static bool
 probe_raises_unsafe(const AggPlan *p, Relids cut, const SiftAggJoinShape *sh)
 {
-	int			key_raises = 0;
-	bool		key_multi_unsafe = false, filter_raises = agg_planned_rinfos_may_raise(p->root, sh->resid);
+	int			key_raises = 0, raise_dim = -1;
+	bool		has_other = false, filter_raises = agg_planned_rinfos_may_raise(p->root, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
 	{
@@ -859,17 +851,20 @@ probe_raises_unsafe(const AggPlan *p, Relids cut, const SiftAggJoinShape *sh)
 			if (agg_planned_expr_may_raise(p->root, unconstify(Node *, sh->dim[d].probe[k])))
 			{
 				key_raises++;
-				key_multi_unsafe |= k > 0;
-				for (int j = 0; !key_multi_unsafe && sh->dim[d].rel != NULL && j < sh->dim[d].nkeys; j++)
-					key_multi_unsafe = j != k && sift_agg_join_rel_index_key(p->root, sh->dim[d].rel, (Node *) unconstify(Var *, sh->dim[d].key[j]));
+				raise_dim = d;
+				has_other = sh->nd > 1 || sh->dim[d].nkeys > 1 || sh->dim[d].on != NIL || sh->resid != NIL || sh->dim[d].null_safe[k];
 			}
 	}
 	if (key_raises == 0 && !filter_raises)
 		return false;
-	return key_raises > 1 || key_multi_unsafe || (key_raises && filter_raises) ||
-		agg_planned_rinfos_may_raise(p->root, sh->fact->baserestrictinfo) ||
+	if (key_raises == 0)
+		return agg_planned_rinfos_may_raise(p->root, sh->fact->baserestrictinfo) ||
+			(post_join_may_raise(p) && !sift_agg_join_lateral_arm_post_join_safe(p, sh)) || bms_is_member(sh->fact->relid, cut) ||
+			sift_agg_join_probe_empty_reads(p->root, p->out, sh->fact->relid, sh->elem != NULL ? sh->elem->relids : NULL, false) == SAGG_EMPTY_UNKNOWN;
+	return key_raises > 1 || (has_other && !sift_agg_join_probe_key_first(p->root, p->out, sh->fact->relid, sh->dim[raise_dim].rels)) ||
+		filter_raises || agg_planned_rinfos_may_raise(p->root, sh->fact->baserestrictinfo) ||
 		post_join_may_raise(p) || bms_is_member(sh->fact->relid, cut) ||
-		sift_agg_join_probe_empty_reads(p->root, p->out, sh->fact->relid, sh->elem != NULL ? sh->elem->relids : NULL, key_raises > 0) == SAGG_EMPTY_UNKNOWN;
+		sift_agg_join_probe_empty_reads(p->root, p->out, sh->fact->relid, sh->elem != NULL ? sh->elem->relids : NULL, true) == SAGG_EMPTY_UNKNOWN;
 }
 
 static bool

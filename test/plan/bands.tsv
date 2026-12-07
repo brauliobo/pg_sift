@@ -142,9 +142,9 @@ stock	skew_rarest_parents	scan	0.13	0.54
 stock	spine_derived_cells	scan	0.37	1.5
 stock	spine_dims_cross	scan	0.10	0.41
 stock	spine_expression_key	scan	0.12	0.49
-stock	spine_range_join	scan	0.29	1.2
+stock	spine_range_join	normal	-	-
 stock	spine_series	normal	0.83	3.3
-stock	spine_span_kind	normal	1.4	5.4
+stock	spine_span_kind	normal	-	-
 stock	star_left_dim	scan	0.068	0.27
 stock	star_selective_dim	scan	0.079	0.32
 stock	star_snowflake_sip	scan	0.060	0.24
@@ -319,9 +319,9 @@ stock4t	skew_rarest_parents	scan	0.13	0.54
 stock4t	spine_derived_cells	scan	0.37	1.5
 stock4t	spine_dims_cross	scan	0.10	0.41
 stock4t	spine_expression_key	scan	0.12	0.49
-stock4t	spine_range_join	scan	0.29	1.2
+stock4t	spine_range_join	normal	-	-
 stock4t	spine_series	normal	0.83	3.3
-stock4t	spine_span_kind	normal	1.4	5.5
+stock4t	spine_span_kind	normal	-	-
 stock4t	star_left_dim	scan	0.068	0.27
 stock4t	star_selective_dim	scan	0.079	0.32
 stock4t	star_snowflake_sip	scan	0.060	0.24
@@ -812,9 +812,9 @@ table	skew_rarest_parents	scan	0.48	1.9
 table	spine_derived_cells	normal	0.58	2.3
 table	spine_dims_cross	scan	0.23	0.94
 table	spine_expression_key	scan	0.33	1.3
-table	spine_range_join	normal	0.53	2.1
+table	spine_range_join	normal	-	-
 table	spine_series	scan	0.064	0.25
-table	spine_span_kind	normal	0.54	2.2
+table	spine_span_kind	normal	-	-
 table	star_left_dim	scan	0.19	0.78
 table	star_selective_dim	scan	0.20	0.81
 table	star_snowflake_sip	scan	0.20	0.80
@@ -1147,9 +1147,9 @@ tabletuned	skew_rarest_parents	either	0.045	0.18
 tabletuned	spine_derived_cells	scan	0.24	0.96
 tabletuned	spine_dims_cross	scan	0.034	0.14
 tabletuned	spine_expression_key	scan	0.029	0.12
-tabletuned	spine_range_join	scan	0.12	0.47
+tabletuned	spine_range_join	normal	-	-
 tabletuned	spine_series	scan	0.32	1.3
-tabletuned	spine_span_kind	either	0.25	1.0
+tabletuned	spine_span_kind	either	-	-
 tabletuned	star_left_dim	scan	0.0088	0.035
 tabletuned	star_selective_dim	scan	0.0064	0.026
 tabletuned	star_snowflake_sip	scan	0.012	0.050
@@ -1484,7 +1484,7 @@ tuned	spine_dims_cross	scan	0.084	0.33
 tuned	spine_expression_key	scan	0.035	0.14
 tuned	spine_range_join	either	-	-
 tuned	spine_series	normal	0.81	3.2
-tuned	spine_span_kind	normal	0.63	2.5
+tuned	spine_span_kind	normal	-	-
 tuned	star_left_dim	scan	0.047	0.19
 tuned	star_selective_dim	scan	0.068	0.27
 tuned	star_snowflake_sip	scan	0.078	0.31

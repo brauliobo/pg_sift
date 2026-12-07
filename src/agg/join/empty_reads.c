@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
@@ -12,6 +13,7 @@
 
 #include "agg/agg.h"
 #include "agg/join/pairs.h"
+#include "agg/plan/lateral_union.h"
 #include "agg/plan/unnest.h"
 #include "agg/safety.h"
 #include "core/compat.h"
@@ -307,4 +309,190 @@ sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact)
 		quals = lappend(quals, ri->clause);
 	fix_opfuncids((Node *) quals);
 	return quals;
+}
+
+static bool
+path_probe_key_first(PlannerInfo *root, const Path *p, Index fact, Relids dim_rels)
+{
+	const Path *in;
+
+	if (p == NULL || p->param_info != NULL)
+		return false;
+	if ((in = sift_agg_join_whole_input(unconstify(Path *, p))) != NULL)
+		return path_probe_key_first(root, in, fact, dim_rels);
+	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
+	{
+		List	   *subs = IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths;
+
+		if (subs == NIL)
+			return false;
+		foreach_ptr(Path, sub, subs)
+			if (!path_probe_key_first(root, sub, fact, dim_rels))
+				return false;
+		return true;
+	}
+	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
+	{
+		const JoinPath *jp = (const JoinPath *) p;
+		Relids		or = sift_agg_join_rels_of(jp->outerjoinpath),
+					ir = sift_agg_join_rels_of(jp->innerjoinpath);
+		bool		fact_outer = bms_is_member(fact, or) && bms_equal(ir, dim_rels),
+					fact_inner = bms_is_member(fact, ir) && bms_equal(or, dim_rels),
+					ok = false;
+
+		if (fact_outer || fact_inner)
+		{
+			Relids		fside = fact_outer ? or : ir;
+
+			if (bms_membership(fside) != BMS_SINGLETON)
+				ok = false;
+			else if (IsA(p, HashPath))
+			{
+				const HashPath *hp = (const HashPath *) p;
+				const Node *c = hp->path_hashclauses != NIL ? (const Node *) linitial_node(RestrictInfo, hp->path_hashclauses)->clause : NULL;
+
+				ok = jp->outerjoinpath->param_info == NULL && jp->innerjoinpath->param_info == NULL &&
+					c != NULL && IsA(c, OpExpr) && agg_planned_expr_may_raise(root, unconstify(Node *, c));
+			}
+			else if (IsA(p, MergePath))
+			{
+				const MergePath *mp = (const MergePath *) p;
+				const Node *c = mp->path_mergeclauses != NIL ? (const Node *) linitial_node(RestrictInfo, mp->path_mergeclauses)->clause : NULL;
+
+				ok = jp->outerjoinpath->param_info == NULL && jp->innerjoinpath->param_info == NULL &&
+					((fact_outer && sift_agg_join_merge_sorts_outer(mp)) || (fact_inner && mp->innersortkeys != NIL)) &&
+					c != NULL && IsA(c, OpExpr) && agg_planned_expr_may_raise(root, unconstify(Node *, c));
+			}
+			else if (fact_outer && jp->outerjoinpath->param_info == NULL)
+			{
+				const Path *inner = jp->innerjoinpath;
+
+				if (IsA(inner, MemoizePath))
+				{
+					const MemoizePath *mp = (const MemoizePath *) inner;
+
+					if (mp->param_exprs != NIL && agg_planned_expr_may_raise(root, linitial(mp->param_exprs)))
+						inner = mp->subpath;
+				}
+				if (IsA(inner, IndexPath) && inner->param_info != NULL)
+				{
+					const IndexPath *ip = (const IndexPath *) inner;
+					const IndexClause *ic = ip->indexclauses != NIL ? linitial_node(IndexClause, ip->indexclauses) : NULL;
+
+					ok = ic != NULL && IsA(ic->rinfo->clause, OpExpr) &&
+						bms_is_member(fact, ic->rinfo->clause_relids) &&
+						agg_planned_expr_may_raise(root, (Node *) ic->rinfo->clause);
+				}
+				else if (inner->param_info == NULL &&
+						 (sift_agg_join_scan_path(inner) ||
+						  (IsA(inner, MaterialPath) && sift_agg_join_scan_path(((const MaterialPath *) inner)->subpath))) &&
+						 list_length(jp->joinrestrictinfo) == 1)
+				{
+					const Node *c = (const Node *) linitial_node(RestrictInfo, jp->joinrestrictinfo)->clause;
+
+					ok = IsA(c, OpExpr) && agg_planned_expr_may_raise(root, unconstify(Node *, c));
+				}
+			}
+		}
+		else if (jp->outerjoinpath->param_info == NULL && jp->innerjoinpath->param_info == NULL)
+		{
+			if (bms_is_member(fact, or) && bms_is_subset(dim_rels, or) && !bms_overlap(ir, dim_rels) &&
+				(IsA(p, NestPath) || (IsA(p, HashPath) && sift_agg_join_hash_outer_first((const HashPath *) p)) ||
+				 (IsA(p, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) p))))
+				ok = path_probe_key_first(root, jp->outerjoinpath, fact, dim_rels);
+			else if (bms_is_member(fact, ir) && bms_is_subset(dim_rels, ir) && !bms_overlap(or, dim_rels) &&
+					 IsA(p, HashPath) && !sift_agg_join_hash_outer_first((const HashPath *) p))
+				ok = path_probe_key_first(root, jp->innerjoinpath, fact, dim_rels);
+		}
+		bms_free(or);
+		bms_free(ir);
+		return ok;
+	}
+	return false;
+}
+
+bool
+sift_agg_join_probe_key_first(PlannerInfo *root, RelOptInfo *out, Index fact, Relids dim_rels)
+{
+	List	   *paths = sift_agg_join_own_paths(root, out);
+
+	if (paths == NIL)
+		return false;
+	foreach_ptr(Path, p, paths)
+		if (!path_probe_key_first(root, p, fact, dim_rels))
+			return false;
+	if (out != NULL && out->consider_parallel && out->partial_pathlist != NIL)
+		foreach_ptr(Path, p, out->partial_pathlist)
+			if (!sift_agg_join_has_custom_path(p) && !path_probe_key_first(root, p, fact, dim_rels))
+				return false;
+	return true;
+}
+
+typedef struct CoveredArmCtx { PlannerInfo *root; const CaseExpr *rcx; } CoveredArmCtx;
+
+static bool
+uncond_contains_equal(const Node *h, const Node *needle)
+{
+	if (h == NULL)
+		return false;
+	if (equal(h, needle))
+		return true;
+	if (IsA(h, DistinctExpr) || IsA(h, OpExpr) || IsA(h, FuncExpr))
+	{
+		foreach_ptr(Node, a, IsA(h, FuncExpr) ? ((const FuncExpr *) h)->args : ((const OpExpr *) h)->args)
+			if (uncond_contains_equal(a, needle))
+				return true;
+		return false;
+	}
+	if (is_andclause(h) || is_orclause(h))
+		return ((const BoolExpr *) h)->args != NIL && uncond_contains_equal(linitial(((const BoolExpr *) h)->args), needle);
+	if (IsA(h, RelabelType) || IsA(h, CoerceViaIO))
+		return uncond_contains_equal(IsA(h, RelabelType) ? (const Node *) ((const RelabelType *) h)->arg : (const Node *) ((const CoerceViaIO *) h)->arg, needle);
+	return false;
+}
+
+static bool
+arm_case_covered(PlannerInfo *root, const CaseExpr *cx, const CaseExpr *rcx)
+{
+	ListCell   *cc, *rc;
+
+	if (!sift_agg_is_lateral_arm_case(root, cx) || list_length(cx->args) != list_length(rcx->args) ||
+		!equal(linitial_node(CaseWhen, cx->args)->expr, linitial_node(CaseWhen, rcx->args)->expr) ||
+		agg_planned_expr_may_raise(root, (Node *) linitial_node(CaseWhen, cx->args)->result))
+		return false;
+	forboth(cc, cx->args, rc, rcx->args)
+		if (foreach_current_index(cc) > 0 && agg_planned_expr_may_raise(root, (Node *) lfirst_node(CaseWhen, cc)->result) &&
+			!uncond_contains_equal((const Node *) lfirst_node(CaseWhen, rc)->result, (const Node *) lfirst_node(CaseWhen, cc)->result))
+			return false;
+	return !agg_planned_expr_may_raise(root, (Node *) cx->defresult) ||
+		uncond_contains_equal((const Node *) rcx->defresult, (const Node *) cx->defresult);
+}
+
+static Node *
+strip_covered_arms_mutator(Node *n, const CoveredArmCtx *ctx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, CaseExpr) && arm_case_covered(ctx->root, (const CaseExpr *) n, ctx->rcx))
+		return (Node *) makeNullConst(((const CaseExpr *) n)->casetype, -1, ((const CaseExpr *) n)->casecollid);
+	return expression_tree_mutator(n, strip_covered_arms_mutator, unconstify(CoveredArmCtx *, ctx));
+}
+
+bool
+sift_agg_join_lateral_arm_post_join_safe(const AggPlan *p, const SiftAggJoinShape *sh)
+{
+	const Node *rclause = sh->nd == 1 && sh->dim[0].nkeys == 0 && sh->dim[0].on == NIL && list_length(sh->resid) == 1 ?
+		(const Node *) linitial_node(RestrictInfo, sh->resid)->clause : NULL;
+	const CaseExpr *rcx = rclause != NULL && IsA(rclause, CaseExpr) && sift_agg_is_lateral_arm_case(p->root, (const CaseExpr *) rclause) ?
+		(const CaseExpr *) rclause : NULL;
+	CoveredArmCtx ctx = {p->root, rcx};
+
+	if (rcx == NULL || agg_planned_expr_may_raise(p->root, (Node *) linitial_node(CaseWhen, rcx->args)->result) ||
+		sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref) || p->derive_raises ||
+		agg_planned_expr_may_raise(p->root, (Node *) p->spec.filter) || agg_planned_expr_may_raise(p->root, p->root->parse->havingQual))
+		return false;
+	for (int k = 0; k < p->spec.nderive; k++)
+		if (p->spec.derive[k].kind == SVD_ARITH || p->spec.derive[k].kind == SVD_NUM_EXPR)
+			return false;
+	return !agg_planned_expr_may_raise(p->root, strip_covered_arms_mutator((Node *) p->root->parse->targetList, &ctx));
 }
