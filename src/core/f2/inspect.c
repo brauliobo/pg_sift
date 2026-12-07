@@ -17,6 +17,7 @@
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/inspect.h"
 #include "core/granule_rows.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/ops.h"
 #include "core/popcount.h"
@@ -81,13 +82,24 @@ static bool
 maintenance_busy(Relation rel, bool probe)
 {
 	LOCKTAG		tag;
+	LOCKTAG		reltag;
+	SiftMaintShmem *m = sift_maint_table();
 
+	if (m != NULL && sift_maint_rel_claimed(m, MyDatabaseId, RelationGetRelid(rel)))
+		return true;
+	SET_LOCKTAG_RELATION(reltag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId);
 	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_F2_MAINT_LOCK_BLKNO);
 	if (!probe)
-		return sift_inspect_lock_busy(&tag, ExclusiveLock);
-	if (LockAcquire(&tag, ExclusiveLock, false, true) == LOCKACQUIRE_NOT_AVAIL)
+		return sift_inspect_lock_busy(&reltag, ShareUpdateExclusiveLock) || sift_inspect_lock_busy(&tag, ExclusiveLock);
+	if (LockAcquire(&reltag, ShareUpdateExclusiveLock, false, true) == LOCKACQUIRE_NOT_AVAIL)
 		return true;
+	if (LockAcquire(&tag, ExclusiveLock, false, true) == LOCKACQUIRE_NOT_AVAIL)
+	{
+		LockRelease(&reltag, ShareUpdateExclusiveLock, false);
+		return true;
+	}
 	LockRelease(&tag, ExclusiveLock, false);
+	LockRelease(&reltag, ShareUpdateExclusiveLock, false);
 	return false;
 }
 
@@ -596,13 +608,13 @@ maintain_f2(const SiftApiRel *r, MaintainResult *res, bool force)
 	else
 	{
 		VacuumParams params = {
-			.options = VACOPT_VACUUM,
-			.freeze_min_age = -1,
-			.freeze_table_age = -1,
-			.multixact_freeze_min_age = -1,
-			.multixact_freeze_table_age = -1,
+			.options = VACOPT_VACUUM | (force ? VACOPT_FREEZE | VACOPT_DISABLE_PAGE_SKIPPING : 0),
+			.freeze_min_age = force ? 0 : -1,
+			.freeze_table_age = force ? 0 : -1,
+			.multixact_freeze_min_age = force ? 0 : -1,
+			.multixact_freeze_table_age = force ? 0 : -1,
 			.SIFT_VACPARAM_LOG_MIN_DURATION = -1,
-			.index_cleanup = VACOPTVALUE_DISABLED,
+			.index_cleanup = VACOPTVALUE_ENABLED,
 			.truncate = VACOPTVALUE_ENABLED
 		};
 

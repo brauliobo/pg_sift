@@ -282,13 +282,16 @@ collect_part(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *e, const 
 
 /* ---- freezing ---- */
 
+static FullTransactionId chain_oldest(Relation rel, uint64 part_id, BlockNumber head, SiftPageType type, FullTransactionId lowest);
+static FullTransactionId slab_oldest(Relation rel, uint64 part_id, BlockNumber head, FullTransactionId lowest);
+
 static bool
-needs_compaction(const SiftPartDesc *d, FullTransactionId target, int dead_pct)
+needs_compaction(const SiftPartDesc *d, FullTransactionId target, int dead_pct, bool keep_dead)
 {
 	if (d->ext_flags & SIFT_PART_EXT_REMOTE)
 		return false;
 	/* STOR[STOR-TBL-04]: dead-part compaction gate (relopt dead_rewrite_pct + 0-WAL drop when ndead==nrows) */
-	return d->level == 0 || (d->nrows > 0 && d->ndead * 100 >= d->nrows * (uint64) dead_pct) ||
+	return d->level == 0 || (!keep_dead && d->nrows > 0 && d->ndead * 100 >= d->nrows * (uint64) dead_pct) ||
 		((d->flags & SIFT_PART_FLAG_UNFROZEN) != 0 && FullTransactionIdPrecedes(d->min_xid, target));
 }
 
@@ -297,9 +300,12 @@ slab_flush_due(Relation rel, const SiftPartitionEntry *cand, FullTransactionId o
 {
 	if (cand->l0_slab_blk == InvalidBlockNumber)
 		return false;
-	if (aggressive || cand->pend_del_blk != InvalidBlockNumber)
-		return aggressive || FullTransactionIdPrecedes(cand->min_xid, oldest_fx);
-	return FullTransactionIdPrecedes(cand->min_xid, raw_oldest_fx) && sift_l0_slab_rows(rel, cand->part_id, cand->l0_slab_blk) >= SIFT_VAC_L0_FLUSH_ROWS;
+	if (aggressive)
+		return true;
+	if (cand->pend_del_blk != InvalidBlockNumber)
+		return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, cand->l0_slab_blk, oldest_fx), oldest_fx);
+	return FullTransactionIdPrecedes(slab_oldest(rel, cand->part_id, cand->l0_slab_blk, raw_oldest_fx), raw_oldest_fx) &&
+		sift_l0_slab_rows(rel, cand->part_id, cand->l0_slab_blk) >= SIFT_VAC_L0_FLUSH_ROWS;
 }
 
 /* First pass of a partition: what is written out and folded, and the addresses of the rows that are dead for everyone, queued for the indexes */
@@ -314,7 +320,8 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 	/* STOR[STOR-TBL-03]: L0 slab + pend_del vacuum horizon (40B+96B+raw rows / 16B/del; oldest_fx vs freeze_fx) */
 	if (slab_flush_due(rel, cand, oldest_fx, raw_oldest_fx, aggressive))
 		sift_l0_slab_flush(rel, cand->part_id, cand->key_lo, &store->spec);
-	if (cand->pend_del_blk != InvalidBlockNumber && (aggressive || FullTransactionIdPrecedes(cand->min_xid, oldest_fx)))
+	if (cand->pend_del_blk != InvalidBlockNumber &&
+		(aggressive || FullTransactionIdPrecedes(chain_oldest(rel, cand->part_id, cand->pend_del_blk, SIFT_PT_PEND_DEL, oldest_fx), oldest_fx)))
 		sift_del_bulk(rel, cand->part_id, cand->key_lo, NULL, 0, true, &store->spec);
 	(void) sift_dv_consolidate(rel, cand->part_id, cand->key_lo);
 	if ((cand->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
@@ -366,11 +373,11 @@ by_age(const void *a, const void *b)
 
 /* One compaction of the group (a join of its parts when join), in a context of its own that goes with it; the bytes it wrote */
 static uint64
-compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const uint64 *gens, int ngens, bool join, bool keep_level, FullTransactionId oldest_fx)
+compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const uint64 *gens, int ngens, bool join, bool keep_level, bool keep_dead, FullTransactionId oldest_fx)
 {
 	SiftCompactResult res = {0};
 
-	(void) sift_f2_vac_compact_group(rel, &store->spec, e, NULL, 0, gens, ngens, join, keep_level, false, oldest_fx, sift_f2_store_cut(store), NULL, &res, NULL);
+	(void) sift_f2_vac_compact_group(rel, &store->spec, e, NULL, 0, gens, ngens, join, keep_level, keep_dead, false, oldest_fx, sift_f2_store_cut(store), NULL, &res, NULL);
 	return res.bytes_out;
 }
 
@@ -380,7 +387,7 @@ compact_group(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, con
  * the rest waits for the next VACUUM.
  */
 static void
-compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, FullTransactionId oldest_fx, uint64 *rewrite_left)
+compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, const SiftPartDesc *parts, int np, const uint64 *gens, int ngens, bool keep_dead, FullTransactionId oldest_fx, uint64 *rewrite_left)
 {
 	const SiftPartDesc **chosen = palloc(sizeof(SiftPartDesc *) * ngens);
 	bool	   *attached = palloc(sizeof(bool) * ngens);
@@ -411,7 +418,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 			group[k] = chosen[i]->part_gen;
 			mem += part_mem(chosen[i]);
 		}
-		written = compact_group(rel, store, e, group, k, false, false, oldest_fx);
+		written = compact_group(rel, store, e, group, k, false, false, keep_dead, oldest_fx);
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 	pfree(chosen);
@@ -421,7 +428,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 
 /* What the plan of the partition rewrites of the parts the compaction left (the level-1 parts of a bulk insert, the parts of the last level that a small budget wrote one granule each): the groups as it makes them, each in one commit */
 static void
-compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, const SiftPartDesc *before, int nbefore, FullTransactionId oldest_fx, uint64 *rewrite_left)
+compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, const SiftPartDesc *before, int nbefore, bool keep_dead, FullTransactionId oldest_fx, uint64 *rewrite_left)
 {
 	SiftPartitionEntry e;
 	int			np,
@@ -438,14 +445,14 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 		uint64		written;
 
 		CHECK_FOR_INTERRUPTS();
-		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, oldest_fx);
+		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, oldest_fx);
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
 }
 
 /* Second pass, once the indexes have given up the addresses of the first: the deletion vectors are settled, the parts sealed and the ones with dead or old rows compacted, which drops the rows the indexes no longer point at */
 static void
-settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive, uint64 *rewrite_left)
+settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive, bool keep_dead, uint64 *rewrite_left)
 {
 	SiftPartitionEntry e;
 	int			np;
@@ -464,7 +471,7 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 	sift_xid_horizon_init(&seal_hc, raw_oldest_fx);
 	for (int i = 0; i < np; i++)
 	{
-		if (needs_compaction(&parts[i], target_fx, dead_pct))
+		if (needs_compaction(&parts[i], target_fx, dead_pct, keep_dead))
 		{
 			gens = gens == NULL ? palloc(sizeof(uint64) * np) : gens;
 			gens[ngens++] = parts[i].part_gen;
@@ -482,8 +489,8 @@ settle_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *can
 		ngens = sift_col_delta_fold_gens(rel, &e, parts, np, oldest_fx, aggressive || !AmAutoVacuumWorkerProcess(), gens, ngens);
 	}
 	if (ngens > 0)
-		compact_chunks(rel, store, &e, parts, np, gens, ngens, oldest_fx, rewrite_left);
-	compact_planned(rel, store, &e, parts, np, oldest_fx, rewrite_left);
+		compact_chunks(rel, store, &e, parts, np, gens, ngens, keep_dead, oldest_fx, rewrite_left);
+	compact_planned(rel, store, &e, parts, np, keep_dead, oldest_fx, rewrite_left);
 	if (*rewrite_left < before_left)
 		sift_f2_vac_settle_or_seal_parts(rel, &e, true, NULL, 0, false, oldest_fx, &seal_hc, NULL, 0);
 	if ((e.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
@@ -688,8 +695,8 @@ oldest_held(Relation rel, const SiftPartitionEntry *cand, FullTransactionId lowe
  * The partitions are settled the one that holds the oldest transaction first, each in a context of its own, with the budget of rewriting of the pass shared: after each batch, the oldest of what
  * the partitions still hold (the settled ones as they are now, the others as they were) is relfrozenxid, if that is newer than it was.
  */
-static void
-settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive,
+static bool
+settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const struct VacuumCutoffs *cutoffs, FullTransactionId oldest_fx, FullTransactionId raw_oldest_fx, FullTransactionId target_fx, bool aggressive, bool keep_dead,
 		   BlockNumber nblocks, int elevel)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum partition");
@@ -717,7 +724,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 
 		sift_vacuum_delay_point();
 		LockPage(rel, SIFT_COMPACT_LOCK_BLKNO(cand->part_id), ExclusiveLock);
-		settle_partition(rel, store, cand, oldest_fx, raw_oldest_fx, target_fx, aggressive, &rewrite_left);
+		settle_partition(rel, store, cand, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, &rewrite_left);
 		UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(cand->part_id), ExclusiveLock);
 		sift_f2_pace_pay();
 		pgstat_progress_update_param(PROGRESS_VACUUM_HEAP_BLKS_VACUUMED, (int64) nblocks * (k + 1) / mr->n);
@@ -735,6 +742,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	pfree(order);
+	return rewrite_left == 0;
 }
 
 /* A VACUUM that is not aggressive leaves the rows a hot standby may still read for the grace of sift_standby_safe_horizon */
@@ -758,7 +766,7 @@ fold_partition(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, Fu
 	bool		remote = false;
 
 	if (ngens > 0)
-		compact_chunks(rel, store, e, parts, np, gens, ngens, horizon, &(uint64) {UINT64_MAX});
+		compact_chunks(rel, store, e, parts, np, gens, ngens, false, horizon, &(uint64) {UINT64_MAX});
 	(void) sift_col_delta_gc(rel, e->part_id, e->key_lo, horizon);
 	for (int i = 0; i < np; i++)
 		remote |= (parts[i].ext_flags & SIFT_PART_EXT_REMOTE) != 0;
@@ -812,17 +820,28 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	uint64		manifest_before = meta.manifest_version;
 	/* STOR[STOR-TBL-01]: vacuum_rel resolves UNSPECIFIED to ENABLED/DISABLED before the AM runs, so the gate is the resolved value (tail shrink of the free trailing extents) */
 	const bool	truncate = params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
-	bool		vac_hold = (!AmAutoVacuumWorkerProcess() || aggressive) ? sift_maint_rel_vacuum_begin(RelationGetRelid(rel)) : false;
+	const bool	skip_indexes = params->index_cleanup == VACOPTVALUE_DISABLED;
+	const bool	keep_dead = skip_indexes && rel->rd_rel->relhasindex;
+	volatile bool vac_hold = false;
+	volatile bool vac_succeeded = false;
 
+	if (!sift_worker_paced())
+		VacuumUpdateCosts();
 	if (AmAutoVacuumWorkerProcess())
 		sift_f2_pace_begin();
 	PG_TRY();
 	{
+		bool		rewrite_deferred;
+
+		vac_hold = sift_maint_rel_vacuum_begin(RelationGetRelid(rel));
 		sift_f2_vacuum_progress_begin(rel);
 		if (elevel == INFO)
 			sift_f2_table_trace_begin(&trace, rel);
-		vac_open_indexes(rel, RowExclusiveLock, &vc.nindexes, &vc.indexes);
-		vc.stats = palloc0(sizeof(IndexBulkDeleteResult *) * Max(vc.nindexes, 1));
+		if (!skip_indexes)
+		{
+			vac_open_indexes(rel, RowExclusiveLock, &vc.nindexes, &vc.indexes);
+			vc.stats = palloc0(sizeof(IndexBulkDeleteResult *) * Max(vc.nindexes, 1));
+		}
 		sift_horizon_vacuum_read_begin(rel);
 		PG_TRY(2);
 		{
@@ -855,9 +874,9 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 				(void) sift_fsm_reclaim_exclusive(rel);
 				UnlockRelation(rel, AccessExclusiveLock);
 			}
-			settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, vc.nblocks, elevel);
+			rewrite_deferred = settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, vc.nblocks, elevel);
 			sift_f2_tier_maintain(rel, store, oldest_fx);
-			sift_tbl_vm_vacuum(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans);
+			sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans, skip_indexes);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 			sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
 			for (int i = 0; i < vc.nindexes; i++)
@@ -868,7 +887,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 				vc.stats[i] = index_vacuum_cleanup(&ivinfo, vc.stats[i]);
 				sift_f2_vacuum_progress_indexes(vc.nindexes, i + 1);
 			}
-			vac_close_indexes(vc.nindexes, vc.indexes, NoLock);
+			if (!skip_indexes)
+				vac_close_indexes(vc.nindexes, vc.indexes, NoLock);
 			(void) sift_proj_refresh(rel, store);
 			if (store->nscopes > 0)
 				(void) sift_f2_scope_refresh(rel);
@@ -891,8 +911,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 			sift_f2_tail_relocate(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN);
 			(void) sift_fsm_tail_shrink(rel, false);
 		}
-		if (vac_hold)
-			sift_maint_rel_vacuum_end(RelationGetRelid(rel));
+		vac_succeeded = !skip_indexes && !rewrite_deferred;
 		meta = sift_col_meta_read(rel);
 		if (vc.total_dead > 0 || meta.manifest_version != manifest_before)
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
@@ -901,6 +920,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	}
 	PG_FINALLY();
 	{
+		if (vac_hold)
+			sift_maint_rel_vacuum_end(RelationGetRelid(rel), vac_succeeded);
 		if (AmAutoVacuumWorkerProcess())
 			sift_f2_pace_reset();
 	}

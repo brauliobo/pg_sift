@@ -163,9 +163,11 @@ sift_f2_maint_wake(Relation rel, SiftMaintKind kind, uint64 part_id)
 static bool
 compaction_due(Relation rel, const SiftPartitionEntry *e)
 {
+	const bool	keep_dead = sift_f2_store_open(rel)->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
+
 	if (e->l0_count >= SIFT_COMPACT_L0_FANOUT)
 		return true;
-	if (e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct)
+	if (!keep_dead && e->total_rows > 0 && e->total_dead * 100 >= e->total_rows * (uint64) sift_dead_rewrite_pct)
 		return true;
 	return (e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0 && sift_manifest_read_col_delta(rel, e).npages >= SIFT_COL_DELTA_FOLD_PAGES;
 }
@@ -282,7 +284,7 @@ maint_read_all(Relation rel)
 
 /* The claimed partitions, compacted at the claim's tier; a claim of the whole relation (part_id 0) ends its step after the first partition that wrote or dropped parts, and seals only that one, so that one snapshot never holds the xmin horizon over all of them */
 static SiftMaintStep
-compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure)
+compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *claim, FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx, uint64 *written, bool *progress, bool backpressure, bool keep_dead)
 {
 	const bool	scoped = sift_f2_scoped(rel);
 	bool		refreshed = false;
@@ -311,7 +313,7 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 					r = later_of(r, SIFT_MSTEP_DEFERRED);
 					continue;
 				}
-				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr.entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, &here));
+				r = later_of(r, sift_f2_vac_compact_partition(rel, spec, &mr.entries[i], horizon, cut, cx, UINT64_MAX, written, claim, false, backpressure, keep_dead, &here));
 				*progress |= here;
 				if (claim->part_id == 0 && (*written > before || here))
 				{
@@ -392,6 +394,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 {
 	const SiftF2Store *store = sift_f2_store_open(rel);
 	bool		index = store->host->host_kind == SIFT_F2_HOST_INDEX;
+	bool		keep_dead = !index && rel->rd_rel->relhasindex;
 	const SiftPartSpec *spec = &store->spec;
 	FullTransactionId horizon = sift_standby_safe_horizon(rel, false);
 	SiftCompactCut cut = sift_f2_store_cut(store);
@@ -436,7 +439,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				note_pend_del_parts(rel, claim);
 				break;
 			case SIFT_MK_COMPACT_PART:
-				r = compact_part_step(rel, spec, claim, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel));
+				r = compact_part_step(rel, spec, claim, horizon, cut, cx, &written, &progress, sift_fsm_quarantine_backpressure(rel), keep_dead);
 				break;
 			case SIFT_MK_MERGE_PART:
 				if (sift_fsm_quarantine_backpressure(rel))

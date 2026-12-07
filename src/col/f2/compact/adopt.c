@@ -80,6 +80,47 @@ sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more)
 	del->recs = del->recs ? repalloc_extended(del->recs, bytes, MCXT_ALLOC_HUGE) : palloc_extended(bytes, MCXT_ALLOC_HUGE);
 }
 
+void
+sift_compact_collect_settled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
+								  uint64 *const *settled, void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
+								  void *fold, SiftCompactDeletes *del)
+{
+	MemoryContext icx = NULL;
+	SiftPart   *part = NULL;
+	SiftGranuleDesc *dir = NULL;
+
+	if (settled == NULL)
+		return;
+	for (uint32 g = 0; g < ngranules; g++)
+	{
+		uint64	   *bits = settled[g];
+		int64		cnt = 0;
+		uint64	   *tids;
+
+		if (bits == NULL)
+			continue;
+		for (uint16 r = 0; r < grows[g]; r++)
+			cnt += (bits[r >> 6] >> (r & 63)) & 1;
+		if (cnt == 0)
+			continue;
+		if (part == NULL)
+		{
+			part = sift_compact_open_input(rel, d, (uint32) part_id, &icx);
+			dir = sift_part_granule_dir(rel, part);
+		}
+		tids = sift_part_read_tids(rel, part, dir, g);
+		if (row_tids != NULL)
+			row_tids(fold, d->part_gen, g, tids, grows[g]);
+		sift_compact_deletes_reserve(del, cnt);
+		for (uint16 r = 0; r < grows[g]; r++)
+			if ((bits[r >> 6] >> (r & 63)) & 1)
+				del->recs[del->n++] = (SiftPendDelRec) {.tid = tids[r],.xmax = InvalidTransactionId,.cmax = 0};
+		pfree(tids);
+	}
+	if (icx != NULL)
+		MemoryContextDelete(icx);
+}
+
 typedef struct Adoption
 {
 	SiftDvMark *marks;

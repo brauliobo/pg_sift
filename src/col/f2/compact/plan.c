@@ -549,6 +549,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			int maxlevel, int level, bool cold, const EpochFilter *ef)
 {
 	bool		rewrites = sx != NULL;
+	bool		keep_dead = chain != NULL && chain->keep_dead;
 	bool		bounds_hold = sift_epoch_bounds_hold(cut, chain != NULL ? chain->dirty_time : 0);
 	int			count = 0,
 				small = 0,
@@ -568,7 +569,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 			count += !part_is_consolidated(&parts[i]);
 			small += rewrites ? part_is_unsettled_small(&parts[i]) : part_is_small(&parts[i]);
 			level_bytes += parts[i].nbytes;
-			dead += part_is_dead(&parts[i]);
+			dead += !keep_dead && part_is_dead(&parts[i]);
 			aged += sift_epoch_part_aged(&parts[i], cut, bounds_hold);
 			chained += part_has_long_delta_chain(&parts[i], chain);
 			straddle += (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles);
@@ -585,7 +586,7 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 	{
 		for (int i = 0; i < nparts; i++)
 			if (!taken[i] && plannable(&parts[i], level, cold) && ef_match(ef, parts, &parts[i]) &&
-				((all && !part_is_consolidated(&parts[i])) || (!rewrites && part_is_dead(&parts[i])) ||
+				((all && !part_is_consolidated(&parts[i])) || (!rewrites && !keep_dead && part_is_dead(&parts[i])) ||
 				 (!rewrites && sift_epoch_part_aged(&parts[i], cut, bounds_hold)) ||
 				 (!rewrites && part_has_long_delta_chain(&parts[i], chain)) ||
 				 (ef != NULL && ef->has_pe && !ef->want_pure && ef->pe[i].straddles) ||
@@ -706,7 +707,7 @@ SiftCompactGroup *
 sift_compact_plan_chained_cut(const SiftPartDesc *parts, int nparts, uint64 budget, const SiftCompactCut *cut, const SiftCompactChain *chain, int *ngroups)
 {
 	uint64	   *gens = palloc(Max(chain->nfold, 1) * sizeof(uint64));
-	SiftCompactChain sorted = {.fold_gens = gens,.nfold = chain->nfold,.dirty_time = chain->dirty_time,.l0_crowded = chain->l0_crowded};
+	SiftCompactChain sorted = {.fold_gens = gens,.nfold = chain->nfold,.dirty_time = chain->dirty_time,.l0_crowded = chain->l0_crowded,.keep_dead = chain->keep_dead};
 	SiftCompactGroup *out;
 
 	if (chain->nfold > 0)

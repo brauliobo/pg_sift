@@ -206,6 +206,18 @@ pace_active(void)
 }
 
 static void
+reload_pending(void)
+{
+	if (ConfigReloadPending && (MyBackendType == B_BG_WORKER || AmAutoVacuumWorkerProcess()))
+	{
+		ConfigReloadPending = false;
+		ProcessConfigFile(PGC_SIGHUP);
+		if (AmAutoVacuumWorkerProcess())
+			VacuumUpdateCosts();
+	}
+}
+
+static void
 wal_pace(void)
 {
 	int64		wait;
@@ -223,13 +235,7 @@ wal_pace(void)
 		int64		elapsed_ms;
 		int			kbps;
 
-		if (ConfigReloadPending && (MyBackendType == B_BG_WORKER || AmAutoVacuumWorkerProcess()))
-		{
-			ConfigReloadPending = false;
-			ProcessConfigFile(PGC_SIGHUP);
-			if (AmAutoVacuumWorkerProcess())
-				VacuumUpdateCosts();
-		}
+		reload_pending();
 		now = GetCurrentTimestamp();
 		wal_bytes = pgWalUsage.wal_bytes - wal_base;
 		elapsed_ms = Max((now - wal_t0) / 1000, 0);
@@ -286,6 +292,7 @@ sift_f2_pace_pay(void)
 
 	if (!pace_active())
 		return;
+	reload_pending();
 	wal_pace();
 	tier = sift_worker_paced() ? (SiftPacerTier) sift_worker_tier() : SIFT_TIER_P2;
 	for (; owed > 0; owed--)

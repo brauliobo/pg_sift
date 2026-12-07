@@ -269,7 +269,7 @@ vacuumcleanup_index(void *arg)
 	sift_errctx_pop(&ctx);
 	sift_maint_unlock(index);
 	if (vac_hold && !vac_owed)
-		sift_maint_rel_vacuum_end(RelationGetRelid(index));
+		sift_maint_rel_vacuum_end(RelationGetRelid(index), !limited);
 	if (limited && ops->worker == SIFT_WK_BM25_READ_PROMOTE)
 		request_merges(index);
 	if (ops->vacuum_done)

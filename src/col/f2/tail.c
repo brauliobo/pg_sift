@@ -30,6 +30,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/restrict.h"
+#include "core/worker.h"
 
 typedef struct TailItem
 {
@@ -273,7 +274,9 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 				}
 				PG_TRY();
 				{
-					ok = sift_partition_cut_online(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, &res);
+					const bool	keep_dead = sift_worker_paced() && store->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
+
+					ok = sift_partition_compact_opts(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, false, false, keep_dead, &res);
 				}
 				PG_CATCH();
 				{

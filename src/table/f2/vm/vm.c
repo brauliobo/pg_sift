@@ -491,6 +491,7 @@ typedef struct VmPartial
 	BlockNumber vblock;
 	TransactionId horizon;
 	bool		frozen;
+	bool		publish;
 } VmPartial;
 
 typedef struct VmPartials
@@ -512,6 +513,7 @@ typedef struct VmFlushCtx
 	IndexBulkDeleteResult **stats;
 	BufferAccessStrategy bstrategy;
 	bool		sweep;
+	bool		skip_partial;
 } VmFlushCtx;
 
 static void sweep_orphans(Relation rel, SiftF2Store *store, const VmPlan *plan, const VmPartials *partial, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy);
@@ -533,7 +535,7 @@ flush_partial(VmFlushCtx *fc, MemoryContext old)
 }
 
 static void
-partial_add(VmPartials *p, VmFlushCtx *fc, MemoryContext old, BlockNumber vblock, TransactionId horizon, bool frozen, bool *overflow)
+partial_add(VmPartials *p, VmFlushCtx *fc, MemoryContext old, BlockNumber vblock, TransactionId horizon, bool frozen, bool publish, bool *overflow)
 {
 	if (p->n == p->max)
 	{
@@ -550,7 +552,7 @@ partial_add(VmPartials *p, VmFlushCtx *fc, MemoryContext old, BlockNumber vblock
 		p->cap = Min(Max(2 * p->cap, 64), p->max);
 		p->entries = p->entries != NULL ? repalloc(p->entries, p->cap * sizeof(VmPartial)) : palloc(p->cap * sizeof(VmPartial));
 	}
-	p->entries[p->n++] = (VmPartial) {.vblock = vblock,.horizon = horizon,.frozen = frozen};
+	p->entries[p->n++] = (VmPartial) {.vblock = vblock,.horizon = horizon,.frozen = frozen,.publish = publish};
 }
 
 static int32
@@ -734,8 +736,10 @@ set_page(Relation rel, SiftF2Store *store, VmPlan *plan, VmSweep *sw, uint64 bas
 			if (rows == SIFT_TBL_ROWS_PER_VBLOCK)
 				continue;
 			clean[w] &= ~bit;
-			if (rows > 0)
-				partial_add(partial, fc, old, (BlockNumber) (base + v), horizon, (unfrozen[w] & bit) == 0, overflow);
+			if (fc != NULL && fc->skip_partial)
+				continue;
+			if (rows > 0 || fc == NULL || fc->sweep)
+				partial_add(partial, fc, old, (BlockNumber) (base + v), horizon, (unfrozen[w] & bit) == 0, rows > 0, overflow);
 		}
 		need_any |= (clean[w] & ~vis[w]) | ((clean[w] & ~unfrozen[w]) & ~frz[w]);
 	}
@@ -749,8 +753,7 @@ set_page(Relation rel, SiftF2Store *store, VmPlan *plan, VmSweep *sw, uint64 bas
 static void
 sweep_orphans(Relation rel, SiftF2Store *store, const VmPlan *plan, const VmPartials *partial, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy)
 {
-	uint64	   *tids;
-	uint64	   *live;
+	uint64	   *tids, *live;
 	VmOrphanSweep sw;
 
 	if (partial->n == 0 || nindexes == 0)
@@ -780,17 +783,22 @@ publish_partial(Relation rel, const VmPlan *plan, const VmPartials *partial)
 					unfrozen[SIFT_VM_WORDS_PER_PAGE] = {0};
 		const uint64 base = (uint64) SIFT_VM_PAGE_OF(partial->entries[i].vblock) * SIFT_VM_BLOCKS_PER_PAGE;
 		TransactionId horizon = InvalidTransactionId;
+		bool		any = false;
 
 		for (; i < partial->n && partial->entries[i].vblock < base + SIFT_VM_BLOCKS_PER_PAGE; i++)
 		{
 			const VmPartial *p = &partial->entries[i];
 
+			if (!p->publish)
+				continue;
+			any = true;
 			sift_vm_words_mark(visible, base, p->vblock, p->vblock);
 			if (!p->frozen)
 				sift_vm_words_mark(unfrozen, base, p->vblock, p->vblock);
 			horizon = newest_xid(horizon, p->horizon);
 		}
-		publish_page(rel, plan, base, visible, unfrozen, horizon);
+		if (any)
+			publish_page(rel, plan, base, visible, unfrozen, horizon);
 	}
 }
 
@@ -810,9 +818,7 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orp
 	SiftF2Store *store;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
-	MemoryContext cx,
-				plan_cx,
-				old;
+	MemoryContext cx, plan_cx, old;
 	CountWindow win;
 	VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
 	bool		overflow = false;
@@ -889,7 +895,7 @@ sift_tbl_vm_orphan_prep_free(SiftVmOrphanPrep *prep)
 }
 
 void
-sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans)
+sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans, bool skip_indexes)
 {
 	SiftColMetaPageData meta;
 	SiftF2Store *store;
@@ -905,9 +911,13 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 	if (!sift_tbl_vm_active(rel))
 		return;
 	(void) sift_ttl_rearm_rocompat(rel);
-	if (!vm_plan_start(rel, &plan, &meta))
-		return;
 	now_orphans = sift_shm_tid_vm_orphan_read(&rel->rd_locator);
+	if (!vm_plan_start(rel, &plan, &meta))
+	{
+		if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
+			sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+		return;
+	}
 	orphan_flag = now_orphans != 0 || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
 	store = sift_f2_store_open(rel);
 	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift vm plan");
@@ -920,15 +930,15 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 	{
 		ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
 						  errhint("Raise maintenance_work_mem.")));
-		if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
+		if ((now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0) && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
 			sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
 	}
 	else
 	{
 		const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
 		VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
-		bool		need_sweep = orphan_flag && !(already_swept && now_orphans == seen_orphans);
-		VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.sweep = need_sweep};
+		bool		need_sweep = !skip_indexes && orphan_flag && !(already_swept && now_orphans == seen_orphans);
+		VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.sweep = need_sweep,.skip_partial = skip_indexes && rel->rd_rel->relhasindex};
 		uint32		set_flags = 0, clear_flags = 0;
 		VmSweep		sw = {0};
 
@@ -948,9 +958,9 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 		flush_partial(&fc, old);
 		MemoryContextSwitchTo(old);
 		visibilitymap_count(rel, &all_visible, &all_frozen);
-		if (all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
+		if (!skip_indexes && all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
 			clear_flags = SIFT_META_FLAG_VM_ORPHANS;
-		else if (now_orphans != 0)
+		else if (now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0)
 			set_flags = SIFT_META_FLAG_VM_ORPHANS;
 		sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
 	}
@@ -958,13 +968,15 @@ sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId fre
 }
 
 void
+sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans)
+{ sift_tbl_vm_vacuum_opts(rel, oldest, freeze, indexes, nindexes, stats, bstrategy, already_swept, seen_orphans, false); }
+
+void
 sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac)
 {
 	SiftShmIndexMeta peek;
 	SiftColMetaPageData meta;
-	double		total,
-				visible,
-				frozen;
+	double		total, visible, frozen;
 
 	*allvisible = *allfrozen = 0;
 	*allvisfrac = 0.0;

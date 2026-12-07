@@ -19,6 +19,9 @@ typedef struct SiftCompactDeletes
 
 /* del grown to hold more deletes, at their size */
 extern void sift_compact_deletes_reserve(SiftCompactDeletes *del, int64 more);
+extern void sift_compact_collect_settled_dead(Relation rel, uint64 part_id, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows,
+											  uint64 *const *settled, void (*row_tids) (void *fold, uint64 part_gen, uint32 granule_id, uint64 *tids, uint32 n),
+											  void *fold, SiftCompactDeletes *del);
 extern bool sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDeletes *del, SiftPartDesc *out, int nout);
 
 #ifdef SIFT_TESTING

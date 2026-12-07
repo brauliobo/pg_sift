@@ -414,6 +414,7 @@ sift_worker_main(Datum main_arg)
 	before_shmem_exit(slot_release, 0);
 	slot_started(my_slot, my_claim);
 	pqsignal(SIGTERM, die);
+	pqsignal(SIGHUP, SignalHandlerForConfigReload);
 	BackgroundWorkerUnblockSignals();
 	BackgroundWorkerInitializeConnectionByOid(extra.db, InvalidOid, 0);
 	if (sift_worker_paced())

@@ -10,6 +10,7 @@ TESTING_REGRESS += core/ext_recreate
 TESTING_REGRESS += core/extlock_errors
 TESTING_REGRESS += core/f1/r10_dirchain_corrupt_and_leaks
 TESTING_REGRESS += core/f2/r10_manifest_error_unwind
+TESTING_REGRESS += core/f2_maint_parity
 TESTING_REGRESS += core/leak_planted
 TESTING_REGRESS += core/limits_bm25_boundary
 TESTING_REGRESS += core/limits_registry

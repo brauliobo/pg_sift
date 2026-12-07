@@ -802,7 +802,7 @@ purge_slot(SiftMaintShmem *m, int i)
 }
 
 static void
-purge(SiftMaintShmem *m, Oid db, Oid rel)
+purge(SiftMaintShmem *m, Oid db, Oid rel, bool keep_quarantine)
 {
 	uint32		kept = 0;
 
@@ -812,7 +812,7 @@ purge(SiftMaintShmem *m, Oid db, Oid rel)
 		for (int i = m->rel_head[sift_maint_rel_bucket(db, rel)], next; i >= 0; i = next)
 		{
 			next = m->slot[i].rel_next;
-			if (m->slot[i].db == db && m->slot[i].rel == rel)
+			if (m->slot[i].db == db && m->slot[i].rel == rel && (!keep_quarantine || m->slot[i].kind != SIFT_MK_QUARANTINE_MARK))
 				purge_slot(m, i);
 		}
 	}
@@ -831,7 +831,7 @@ purge(SiftMaintShmem *m, Oid db, Oid rel)
 			if (m->slot[m->queued[at]].db == db)
 				purge_slot(m, m->queued[at]);
 	for (uint32 k = 0; k < m->nrefused; k++)
-		if (m->refused[k].db != db || (OidIsValid(rel) && m->refused[k].rel != rel))
+		if (m->refused[k].db != db || (OidIsValid(rel) && (m->refused[k].rel != rel || (keep_quarantine && m->refused[k].kind == SIFT_MK_QUARANTINE_MARK))))
 			m->refused[kept++] = m->refused[k];
 	m->nrefused = kept;
 	if (!OidIsValid(rel))
@@ -840,8 +840,9 @@ purge(SiftMaintShmem *m, Oid db, Oid rel)
 	sift_maint_end(m);
 }
 
-void sift_maint_db_purge(SiftMaintShmem *m, Oid db) { purge(m, db, InvalidOid); }
-void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel); }
+void sift_maint_db_purge(SiftMaintShmem *m, Oid db) { purge(m, db, InvalidOid, false); }
+void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel, false); }
+void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel) { purge(m, db, rel, true); }
 
 /* Starts the worker of db that t holds; t goes back when the server cannot start one */
 static bool

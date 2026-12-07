@@ -412,6 +412,88 @@ test_dict_plan_preagg_needs_union(void)
 	pgshim_reset();
 }
 
+/* Spliced SEC_COL_STATS scales pass-through bytes/chunks, adds exact rewritten granules, and sets ALL_NULL and NDV_EXACT. */
+static void
+test_col_stats_splice(void)
+{
+	SpliceFixture f;
+	SiftCellKind kinds[3] = {SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CELL_INT};
+	SiftDictEnc *dicts[3] = {NULL, NULL, NULL};
+	SiftDictEnc dict1 = {.n = 7};
+	uint32	   *maps[6] = {NULL};
+	uint32		map_n[6] = {0};
+	bool		ident[6] = {false};
+	SiftZone	pass_zones[3 * 4] = {0};
+	SiftZone	rew_zones[3] = {0};
+	char		rew_rec[sizeof(SiftGranuleHeader) + 4 * sizeof(SiftChunkRef)] = {0};
+	SiftGranuleHeader *gh = (SiftGranuleHeader *) rew_rec;
+	SiftColStatsBuilder *csb;
+	void	   *cs_blob;
+	uint64		cs_len = 0,
+				out_len = 0;
+	void	   *out_sec;
+	SiftColStats cs;
+	SiftPartColStat st0,
+				st1,
+				st2;
+
+	memset(&f, 0, sizeof(f));
+	f.spec.ncols = 3;
+	f.spec.kinds = kinds;
+	dicts[1] = &dict1;
+	f.hx.spec = &f.spec;
+	f.hx.in = f.in;
+	f.hx.ngens = 1;
+	f.hx.dp = (SiftHybridDictPlan) {.dicts = dicts,.code_map = maps,.map_n = map_n,.map_identity = ident,.ncols = 3,.nparts = 1};
+
+	/* Input part 0: 4 granules; only 1 granule (g=2) passes through. */
+	csb = sift_col_stats_begin(3);
+	for (uint32 g = 0; g < 4; g++)
+	{
+		sift_col_stats_granule(csb, 0, 100, 10, 400, SIFT_CENC_INT_DELTA, 1);
+		sift_col_stats_granule(csb, 1, 100, 0, 800, SIFT_CENC_DICT_CODE, 4);
+		sift_col_stats_granule(csb, 2, 100, 100, 40, SIFT_CENC_ALL_NULL, 0);
+	}
+	sift_ndv_add_i64(sift_col_stats_ndv(csb, 0), 42);
+	sift_col_stats_set_ndv_exact(csb, 1, 7);
+	cs_blob = sift_col_stats_finish(csb, 4, &cs_len);
+
+	pass_zones[0 * 4 + 2].nnull = 10;
+	pass_zones[1 * 4 + 2].nnull = 0;
+	pass_zones[2 * 4 + 2].nnull = 100;
+	f.in[0] = (SiftHybridIn) {.part = &f.part,.ngranules = 4,.zones = pass_zones,.cs_blob = cs_blob,.cs_len = cs_len};
+
+	/* Rewritten granule: 50 rows, col 2 still all-null. */
+	gh->magic = SIFT_GRANULE_MAGIC;
+	gh->nrows = 50;
+	gh->nchunks = 4;
+	gh->chunks[1] = (SiftChunkRef) {.len = 150,.enc = SIFT_CENC_INT_FOR};
+	gh->chunks[2] = (SiftChunkRef) {.len = 250,.enc = SIFT_CENC_DICT_CODE};
+	gh->chunks[3] = (SiftChunkRef) {.len = 20,.enc = SIFT_CENC_ALL_NULL};
+	rew_zones[0].nnull = 5;
+	rew_zones[1].nnull = 0;
+	rew_zones[2].nnull = 50;
+
+	f.grans[0] = (SiftHybridOutGran) {.is_pass = true,.src_part = 0,.src_g = 2,.gd = {.nrows = 100}};
+	f.grans[1] = (SiftHybridOutGran) {.is_pass = false,.gd = {.nrows = 50},.rec = rew_rec,.zones = rew_zones};
+
+	out_sec = sift_hybrid_splice_col_stats(&f.hx, f.grans, 2, &out_len);
+	SIFT_CHECKF(sift_col_stats_open(out_sec, out_len, 3, 2, &cs) == NULL, "spliced col_stats opens");
+	st0 = sift_col_stats_get(&cs, 0);
+	st1 = sift_col_stats_get(&cs, 1);
+	st2 = sift_col_stats_get(&cs, 2);
+
+	/* Pass-through scaled by 1/4: col0 = 400 + 150 = 550, col1 = 800 + 250 = 1050, col2 = 40 + 20 = 60. */
+	SIFT_CHECKF(st0.total_bytes == 550 && st0.chunks[1] == 2 && !(st0.flags & (SIFT_COLSTAT_ALL_NULL | SIFT_COLSTAT_NDV_EXACT)),
+				"col0 bytes=%llu delta_chunks=%u flags=%u", (unsigned long long) st0.total_bytes, st0.chunks[1], st0.flags);
+	SIFT_CHECKF(st1.total_bytes == 1050 && st1.chunks[4] == 2 && st1.est_ndv == 7 && (st1.flags & SIFT_COLSTAT_NDV_EXACT),
+				"col1 bytes=%llu coded_chunks=%u ndv=%u flags=%u", (unsigned long long) st1.total_bytes, st1.chunks[4], st1.est_ndv, st1.flags);
+	SIFT_CHECKF(st2.total_bytes == 60 && st2.chunks[0] == 2 && st2.est_ndv == 0 && (st2.flags & SIFT_COLSTAT_ALL_NULL),
+				"col2 bytes=%llu const_chunks=%u ndv=%u flags=%u", (unsigned long long) st2.total_bytes, st2.chunks[0], st2.est_ndv, st2.flags);
+	SIFT_CHECK(sift_col_stats_nulls(&cs, 0) == 15 && sift_col_stats_nulls(&cs, 2) == 150);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -425,5 +507,6 @@ main(void)
 	test_preagg_cells_fit();
 	test_key_rows_unorderable();
 	test_dict_plan_preagg_needs_union();
+	test_col_stats_splice();
 	return sift_check_summary();
 }

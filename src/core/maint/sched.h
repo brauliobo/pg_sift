@@ -506,8 +506,9 @@ extern void sift_maint_db_release(SiftMaintShmem *m, Oid db);
 extern int	sift_maint_db_workers(SiftMaintShmem *m, Oid db);
 /* The requests of db that are still queued are dropped: the database is gone */
 extern void sift_maint_db_purge(SiftMaintShmem *m, Oid db);
-/* The same for the requests of a relation that is dropped */
+/* The same for the requests of a relation that is dropped, or whose VACUUM completed (keeping quarantine marks) */
 extern void sift_maint_rel_purge(SiftMaintShmem *m, Oid db, Oid rel);
+extern void sift_maint_rel_purge_vacuum(SiftMaintShmem *m, Oid db, Oid rel);
 /* Pauses background claims for (db, rel) while a foreground VACUUM runs; procno is woken when an active claim completes */
 extern bool sift_maint_rel_hold(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel, int procno);
 extern void sift_maint_rel_release(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, Oid rel);
@@ -587,7 +588,7 @@ extern SiftMaintShmem *sift_maint_table(void);
 /* sift.async_maintenance, sift.max_maint_workers and sift.maintenance_naptime as the GUC hooks of worker.c give them */
 extern SiftMaintEnq sift_maint_enqueue_here(const SiftMaintReq *req);
 extern bool sift_maint_rel_vacuum_begin(Oid relid);
-extern void sift_maint_rel_vacuum_end(Oid relid);
+extern void sift_maint_rel_vacuum_end(Oid relid, bool succeeded);
 
 /* Can a request made in this backend be served (the queue is on and a worker or a launcher is there)? */
 extern bool sift_maint_here_available(void);

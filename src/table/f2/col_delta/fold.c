@@ -814,7 +814,7 @@ fold_commit(void *fold, const SiftPartitionEntry *entry, const SiftPartDesc *par
 
 	trail_free(&f->trail);
 	has_chain = trail_open(&t, f->rel, entry, f->out != NULL ? &f->pre : NULL);
-	SIFT_INVARIANT(has_chain || !f->had_chain, "the chain of a partition went while its compaction held the lock");
+	SIFT_INVARIANT(f->nfolded_gens == 0 || has_chain, "the chain of a partition went while its compaction held the lock");
 	if (!has_chain || (f->out != NULL && !prepared_holds(f, &t, live, nparts)))
 		fold_forget(f);
 	sift_xid_horizon_init(&f->hc, f->hc.horizon);
@@ -899,38 +899,38 @@ sift_col_delta_gc(Relation rel, uint64 part_id, const uint8 *key_lo, FullTransac
 	SiftColDeltaHorizon hz = {.ctx = &hc,.status = sift_col_delta_horizon_status};
 	uint64	   *live;
 	int			nparts;
-	bool		gone;
+	bool		gone = false;
 
+	if (!ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock))
+		return false;
 	LockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	e = sift_col_delta_fresh_entry(rel, part_id, key_lo);
-	if (!trail_open(&t, rel, &e, NULL))
+	if (trail_open(&t, rel, &e, NULL))
 	{
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		return false;
-	}
-	src.npages = t.npages;
-	parts = sift_manifest_read_parts(rel, &e, &nparts);
-	live = sift_col_delta_sorted_gens(parts, nparts);
-	sift_xid_horizon_init(&hc, oldest_fx);
-	sift_col_delta_compact_stream(&src, NULL, 0, live, nparts, &hz, UINT32_MAX, &plan);
-	gone = plan.ncarry == 0;
-	if (gone)
-	{
-		int			nrelease;
-		SiftExtent *release = trail_extents(&t, &nrelease);
+		src.npages = t.npages;
+		parts = sift_manifest_read_parts(rel, &e, &nparts);
+		live = sift_col_delta_sorted_gens(parts, nparts);
+		sift_xid_horizon_init(&hc, oldest_fx);
+		sift_col_delta_compact_stream(&src, NULL, 0, live, nparts, &hz, UINT32_MAX, &plan);
+		gone = plan.ncarry == 0;
+		if (gone)
+		{
+			int			nrelease;
+			SiftExtent *release = trail_extents(&t, &nrelease);
 
-		sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = e.key_lo,.set_col_delta = true,.new_col_delta = sift_col_delta_anchor_none(),.release = release,
-													   .nrelease = nrelease});
-		pfree(release);
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = e.key_lo,.set_col_delta = true,.new_col_delta = sift_col_delta_anchor_none(),.release = release,.nrelease = nrelease});
+			pfree(release);
+		}
+		/* STOR[STOR-TBL-08]: partial col_delta chain compaction (reclaim up to 31/32 dead 8KiB pages when ncarry>0) */
+		else if (plan.ndropped > 0)
+			(void) shrink_chain(rel, &e, &t, &src, &plan);
+		sift_col_delta_compact_plan_free(&plan);
+		trail_free(&t);
+		pfree(live);
+		pfree(parts);
 	}
-	/* STOR[STOR-TBL-08]: partial col_delta chain compaction (reclaim up to 31/32 dead 8KiB pages when ncarry>0) */
-	else if (plan.ndropped > 0)
-		(void) shrink_chain(rel, &e, &t, &src, &plan);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	sift_col_delta_compact_plan_free(&plan);
-	trail_free(&t);
-	pfree(live);
-	pfree(parts);
+	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
 	return gone;
 }
 

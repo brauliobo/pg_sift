@@ -8,8 +8,8 @@
  * The block numbers of every virtual lock of a format 2 relation are at the top of the block number space, 0xFFFF6000 and up, above any block a relation has (the 32 bit block number of a
  * relation ends at 0xFFFFFFFE, the relation size limit of the server is far below 0xFFFF0000), so none of them is a block of the relation.
  *
- * The order of acquisition, ascending, never back: the key lock of a unique index (the page lock of the hash of the key, never held while waiting for a transaction), the relation-wide F2 locks (maintenance, split), the stripe or page lock of a partition (two partitions in ascending stripe order,
- * sift_part_lock_pair), the build lock of the manifest registry slot, block 0, block 1, leaf, slab and data buffers.
+ * Canonical F2 Lock Order, ascending, never back: Relation Lock -> SIFT_F2_MAINT_LOCK_BLKNO -> SIFT_F2_SPLIT_LOCK_BLKNO -> SIFT_COMPACT_LOCK_BLKNO(part_id asc) -> SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id) -> SIFT_PART_LOCK_BLKNO(part_id asc) -> Combiner Stripe LWLock (asc on seal) -> Page BufferLocks -> Block 0 Metapage -> SIFT_FSM_BLKNO -> Extension Lock.
+ * The key lock of a unique index (never held while waiting for a transaction) precedes the F2 locks.
  */
 #ifndef SIFT_PART_LOCK_H
 #define SIFT_PART_LOCK_H

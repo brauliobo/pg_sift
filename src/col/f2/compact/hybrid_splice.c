@@ -434,6 +434,68 @@ sift_hybrid_splice_marks(const SiftHybridCtx *hx, const SiftHybridOutGran *grans
 	return sift_key_marks_sound(out, total, &hx->km_spec, ng);
 }
 
+typedef struct HybEncBytes
+{
+	uint16		enc;
+	uint64		bytes;
+} HybEncBytes;
+
+static uint8
+hyb_codec_class(uint16 enc)
+{
+	switch (enc & SIFT_ENC_MASK)
+	{
+		case SIFT_CENC_INT_CONST:
+		case SIFT_CENC_ALL_NULL:
+			return 0;
+		case SIFT_CENC_INT_FOR:
+		case SIFT_CENC_INT_DELTA:
+			return 1;
+		case SIFT_CENC_BOOL_BITS:
+		case SIFT_CENC_RLE:
+			return 2;
+		case SIFT_CENC_STR_INLINE:
+		case SIFT_CENC_STR_VIEW:
+			return 3;
+		default:
+			return 4;
+	}
+}
+
+static void
+hyb_enc_add(HybEncBytes *tab, int *nenc, uint16 enc, uint64 bytes)
+{
+	int			lightest = 0;
+
+	if (bytes == 0)
+		return;
+	for (int i = 0; i < *nenc; i++)
+	{
+		if (tab[i].enc == enc)
+		{
+			tab[i].bytes += bytes;
+			return;
+		}
+		if (tab[i].bytes < tab[lightest].bytes)
+			lightest = i;
+	}
+	if (*nenc < 16)
+		tab[(*nenc)++] = (HybEncBytes) {enc, bytes};
+	else
+		tab[lightest] = (HybEncBytes) {enc, tab[lightest].bytes + bytes};
+}
+
+static uint16
+hyb_enc_best(const HybEncBytes *tab, int nenc)
+{
+	int			best = 0;
+
+	for (int i = 1; i < nenc; i++)
+		if (tab[i].bytes > tab[best].bytes)
+			best = i;
+	return nenc > 0 ? tab[best].enc : 0;
+}
+
 void *
 sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, uint64 *len)
 {
@@ -444,61 +506,95 @@ sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *g
 	uint64	   *nulls = palloc0(Max(nc, 1) * sizeof(uint64));
 	uint64	   *bytes = palloc0(Max(nc, 1) * sizeof(uint64));
 	uint32	   *ndv = palloc0(Max(nc, 1) * sizeof(uint32));
-	uint16	   *enc = palloc0(Max(nc, 1) * sizeof(uint16));
-	bool	   *seen = palloc0((Size) hx->ngens);
+	uint32	   *chunks = palloc0((Size) Max(nc, 1) * 5 * sizeof(uint32));
+	HybEncBytes *enc = palloc0((Size) Max(nc, 1) * 16 * sizeof(HybEncBytes));
+	int		   *nenc = palloc0(Max(nc, 1) * sizeof(int));
+	uint32	   *pass_g = palloc0((Size) Max(hx->ngens, 1) * sizeof(uint32));
+	uint64		total_rows = 0;
 
 	for (uint32 g = 0; g < ng; g++)
 	{
 		const SiftHybridOutGran *og = &grans[g];
 
+		total_rows += og->gd.nrows;
 		if (og->is_pass)
 		{
 			const SiftHybridIn *in = &hx->in[og->src_part];
 
+			pass_g[og->src_part]++;
 			for (int c = 0; c < nc; c++)
 				nulls[c] += in->zones[(Size) c * in->ngranules + og->src_g].nnull;
-			if (!seen[og->src_part] && in->cs_blob != NULL)
-			{
-				SiftColStats cs;
-
-				seen[og->src_part] = true;
-				if (sift_col_stats_open(in->cs_blob, in->cs_len, nc, in->ngranules, &cs) == NULL)
-					for (int c = 0; c < nc; c++)
-					{
-						SiftPartColStat st = sift_col_stats_get(&cs, c);
-
-						bytes[c] += st.total_bytes;
-						ndv[c] = Max(ndv[c], st.est_ndv);
-						if (enc[c] == 0)
-							enc[c] = st.dominant_enc;
-					}
-			}
 		}
 		else
 		{
+			const SiftGranuleHeader *gh = (const SiftGranuleHeader *) og->rec;
+
 			for (int c = 0; c < nc; c++)
 			{
+				const SiftChunkRef *ref = &gh->chunks[c + 1];
+
 				nulls[c] += og->zones[c].nnull;
-				bytes[c] += ((const SiftGranuleHeader *) og->rec)->chunks[c + 1].len;
-				if (enc[c] == 0)
-					enc[c] = ((const SiftGranuleHeader *) og->rec)->chunks[c + 1].enc & SIFT_ENC_MASK;
+				bytes[c] += ref->len;
+				chunks[(Size) c * 5 + hyb_codec_class(ref->enc)]++;
+				hyb_enc_add(&enc[(Size) c * 16], &nenc[c], ref->enc & SIFT_ENC_MASK, ref->len);
 			}
+		}
+	}
+	for (int p = 0; p < hx->ngens; p++)
+	{
+		const SiftHybridIn *in = &hx->in[p];
+		SiftColStats cs;
+
+		if (pass_g[p] == 0 || in->cs_blob == NULL || in->ngranules == 0 ||
+			sift_col_stats_open(in->cs_blob, in->cs_len, nc, in->ngranules, &cs) != NULL)
+			continue;
+		for (int c = 0; c < nc; c++)
+		{
+			SiftPartColStat st = sift_col_stats_get(&cs, c);
+
+			if (st.total_bytes > 0)
+			{
+				uint64		q = st.total_bytes / in->ngranules,
+							r = st.total_bytes % in->ngranules;
+				uint64		sb = Max(q * pass_g[p] + (r * pass_g[p]) / in->ngranules, UINT64CONST(1));
+
+				bytes[c] += sb;
+				hyb_enc_add(&enc[(Size) c * 16], &nenc[c], st.dominant_enc, sb);
+			}
+			for (int k = 0; k < 5; k++)
+				if (st.chunks[k] > 0)
+				{
+					uint32		sc = (uint32) (((uint64) st.chunks[k] * pass_g[p]) / in->ngranules);
+
+					chunks[(Size) c * 5 + k] += Max(sc, UINT32_C(1));
+				}
+			ndv[c] = Max(ndv[c], st.est_ndv);
 		}
 	}
 	memcpy(out, &hdr, sizeof(hdr));
 	for (int c = 0; c < nc; c++)
 	{
-		SiftPartColStat st = {.total_bytes = bytes[c],.dominant_enc = enc[c]};
+		uint64		nonnull = total_rows > nulls[c] ? total_rows - nulls[c] : 0;
+		uint32		raw_ndv = hx->dp.dicts[c] != NULL ? hx->dp.dicts[c]->n : Max(ndv[c], 1);
+		SiftPartColStat st = {
+			.total_bytes = bytes[c],
+			.est_ndv = (uint32) Min((uint64) raw_ndv, Min(nonnull, PG_UINT32_MAX)),
+			.dominant_enc = hyb_enc_best(&enc[(Size) c * 16], nenc[c]),
+			.flags = (total_rows > 0 && nulls[c] == total_rows ? SIFT_COLSTAT_ALL_NULL : 0) |
+			(hx->dp.dicts[c] != NULL ? SIFT_COLSTAT_NDV_EXACT : 0)
+		};
 
-		st.est_ndv = hx->dp.dicts[c] != NULL ? hx->dp.dicts[c]->n : Max(ndv[c], 1);
+		memcpy(st.chunks, &chunks[(Size) c * 5], sizeof(st.chunks));
 		memcpy(out + sizeof(SiftColStatsHdr) + (Size) c * sizeof(st), &st, sizeof(st));
 		memcpy(out + sizeof(SiftColStatsHdr) + (Size) nc * sizeof(st) + (Size) c * sizeof(uint64), &nulls[c], sizeof(uint64));
 	}
 	pfree(nulls);
 	pfree(bytes);
 	pfree(ndv);
+	pfree(chunks);
 	pfree(enc);
-	pfree(seen);
+	pfree(nenc);
+	pfree(pass_g);
 	*len = size;
 	return out;
 }

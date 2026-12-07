@@ -351,7 +351,11 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, bool *
 	{
 		uint64		cur_ver;
 
-		LockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+		if (!ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
+		{
+			sift_fsm_release(rel, &(SiftExtent) {blk, 1}, 1, InvalidFullTransactionId);
+			return 0;
+		}
 		cur_ver = sift_col_meta_read(rel).manifest_version;
 		if (!*live_valid || live->version != cur_ver)
 		{

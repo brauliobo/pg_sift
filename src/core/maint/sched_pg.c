@@ -273,6 +273,7 @@ typedef struct HeldRel
 {
 	Oid			db;
 	Oid			rel;
+	SubTransactionId subxid;
 } HeldRel;
 
 static HeldRel rel_held[REL_HELD_MAX];
@@ -324,6 +325,51 @@ rel_hold_xact_cb(XactEvent event, void *arg pg_attribute_unused())
 	rel_hold_release_all_quiet();
 }
 
+static void
+rel_hold_subxact_cb(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	SiftMaintShmem *m = table;
+	bool		released = false;
+
+	if (n_rel_held == 0 || (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB))
+		return;
+	if (event == SUBXACT_EVENT_COMMIT_SUB)
+	{
+		for (int i = 0; i < n_rel_held; i++)
+			if (rel_held[i].subxid >= mySubid)
+				rel_held[i].subxid = parentSubid;
+		return;
+	}
+	if (m == NULL)
+	{
+		for (int i = n_rel_held - 1; i >= 0; i--)
+			if (rel_held[i].subxid >= mySubid)
+				rel_held[i] = rel_held[--n_rel_held];
+		return;
+	}
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		for (int i = n_rel_held - 1; i >= 0; i--)
+			if (rel_held[i].subxid >= mySubid)
+			{
+				HeldRel		h = rel_held[i];
+
+				rel_held[i] = rel_held[--n_rel_held];
+				sift_maint_rel_release(m, &sift_maint_server_host, h.db, h.rel);
+				released = true;
+			}
+		if (released && sift_maint_here_available())
+			(void) sift_maint_kick(m, &sift_maint_server_host);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
+}
+
 bool
 sift_maint_rel_vacuum_begin(Oid relid)
 {
@@ -338,6 +384,7 @@ sift_maint_rel_vacuum_begin(Oid relid)
 	{
 		before_shmem_exit(rel_hold_exit_cb, (Datum) 0);
 		sift_xact_callback(rel_hold_xact_cb, NULL);
+		sift_subxact_callback(rel_hold_subxact_cb, NULL);
 		hooked = true;
 	}
 	sift_xact_touch();
@@ -349,8 +396,7 @@ sift_maint_rel_vacuum_begin(Oid relid)
 		if (!sift_maint_rel_hold(m, &sift_maint_server_host, MyDatabaseId, relid, MyProcNumber))
 			return false;
 	}
-	rel_held[n_rel_held++] = (HeldRel) {MyDatabaseId, relid};
-	sift_maint_rel_purge(m, MyDatabaseId, relid);
+	rel_held[n_rel_held++] = (HeldRel) {MyDatabaseId, relid, GetCurrentSubTransactionId()};
 	while (sift_maint_rel_claimed(m, MyDatabaseId, relid))
 	{
 		CHECK_FOR_INTERRUPTS();
@@ -359,12 +405,11 @@ sift_maint_rel_vacuum_begin(Oid relid)
 		ResetLatch(MyLatch);
 		(void) sift_maint_reap(m, &sift_maint_server_host);
 	}
-	sift_maint_rel_purge(m, MyDatabaseId, relid);
 	return true;
 }
 
 void
-sift_maint_rel_vacuum_end(Oid relid)
+sift_maint_rel_vacuum_end(Oid relid, bool succeeded)
 {
 	SiftMaintShmem *m = table;
 
@@ -377,6 +422,8 @@ sift_maint_rel_vacuum_end(Oid relid)
 			rel_held[i] = rel_held[--n_rel_held];
 			if (m != NULL)
 			{
+				if (succeeded)
+					sift_maint_rel_purge_vacuum(m, MyDatabaseId, relid);
 				sift_maint_rel_release(m, &sift_maint_server_host, MyDatabaseId, relid);
 				if (sift_maint_here_available())
 					(void) sift_maint_kick(m, &sift_maint_server_host);

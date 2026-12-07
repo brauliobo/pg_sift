@@ -19,7 +19,7 @@ extern void sift_f2_vac_seal_parts(Relation rel, FullTransactionId horizon, uint
 extern SiftMaintStep sift_f2_vac_compact_partition(Relation rel, const SiftPartSpec *spec, const SiftPartitionEntry *e,
 												  FullTransactionId horizon, SiftCompactCut cut, MemoryContext cx,
 												  uint64 budget, uint64 *written, const SiftMaintClaim *paced,
-												  bool all, bool l0_only, bool *progress);
+												  bool all, bool l0_only, bool keep_dead, bool *progress);
 extern void sift_f2_vac_refresh_projections(Relation rel);
 extern SiftTailShrinkResult sift_f2_vac_shrink_tail(Relation rel, FullTransactionId horizon, int64 hot_cut);
 
