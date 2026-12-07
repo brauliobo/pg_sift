@@ -895,6 +895,46 @@ DO $$ BEGIN
 	END IF;
 END $$;
 
+-- 7. CTE scope stack resolution in srf_arg_checked_for():
+--    (a) inner CHECK-constrained CTE shadowing an outer unchecked CTE must NOT suppress 22023;
+--    (b) 2-hop CTE chain (t -> c -> m) over CHECK-constrained table safely inlines.
+CREATE TABLE chk_arr (id int PRIMARY KEY, doc jsonb NOT NULL, CONSTRAINT chk_arr_is_arr CHECK (jsonb_typeof(doc) = 'array')) WITH (autovacuum_enabled = false);
+INSERT INTO chk_arr SELECT i, '[1, 2]'::jsonb FROM generate_series(1, 500) i;
+CREATE INDEX chk_arr_col ON chk_arr USING sift_col (id, doc);
+CREATE TABLE unchk_arr (id int PRIMARY KEY, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO unchk_arr SELECT i, '[1, 2]'::jsonb FROM generate_series(1, 500) i;
+INSERT INTO unchk_arr VALUES (99999, '"bad"'::jsonb);
+CREATE INDEX unchk_arr_col ON unchk_arr USING sift_col (id, doc);
+VACUUM (FREEZE, ANALYZE) chk_arr, unchk_arr;
+
+SELECT label,
+       shared_copy(q) AS has_cte,
+       outcome(q, false) = outcome(q, true) AS same_outcome,
+       left(outcome(q, true), 5) AS outcome_prefix
+FROM (VALUES
+	('shadowed_outer_unchecked_raises',
+	 $q$WITH t AS (SELECT id, doc FROM unchk_arr),
+	         d AS (SELECT id, doc FROM t),
+	         c AS MATERIALIZED (
+	           WITH t AS (SELECT id, doc FROM chk_arr)
+	           SELECT d.id, elem FROM d CROSS JOIN LATERAL jsonb_array_elements(d.doc) AS elem
+	         )
+	    SELECT count(*) FROM c WHERE false
+	    UNION ALL
+	    SELECT count(*) FROM c$q$),
+	('two_hop_checked_chain_inlines',
+	 $q$WITH t AS (SELECT id, doc FROM chk_arr),
+	         d AS (SELECT id, doc FROM t),
+	         c AS MATERIALIZED (
+	           SELECT d.id, elem FROM d CROSS JOIN LATERAL jsonb_array_elements(d.doc) AS elem
+	         )
+	    SELECT count(*) FROM c WHERE false
+	    UNION ALL
+	    SELECT count(*) FROM c$q$)
+) v(label, q) ORDER BY label;
+
+DROP TABLE chk_arr, unchk_arr;
+
 DROP TABLE cte_cases, empty_dim, ev, ev_dim;
 DROP FUNCTION mk_nested(int), mk_fanout(int), outcome(text, bool), plan_counts(text), shared_copy(text);
 DROP EXTENSION pg_sift_helpers;

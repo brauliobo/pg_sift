@@ -25,6 +25,7 @@
 #include "agg/jsonb_check.h"
 #include "agg/plan/qual.h"
 #include "agg/qual/qual.h"
+#include "agg/safety.h"
 #include "core/compat.h"
 #include "optimizer/tlist.h"
 
@@ -235,7 +236,7 @@ typeof_check_matches(const Node *conjunct, AttrNumber attno, const List *path)
 {
 	const OpExpr *op = (const OpExpr *) strip_rel(conjunct);
 
-	if (op != NULL && IsA(op, OpExpr) && get_opcode(op->opno) == F_TEXTEQ && list_length(op->args) == 2)
+	if (op != NULL && IsA(op, OpExpr) && get_opcode(op->opno) == F_TEXTEQ && agg_coll_det(op->inputcollid) && list_length(op->args) == 2)
 		return (is_typeof_chain(linitial(op->args), attno, path) && is_text_const(lsecond(op->args), "number")) ||
 			(is_typeof_chain(lsecond(op->args), attno, path) && is_text_const(linitial(op->args), "number"));
 	return false;
@@ -391,7 +392,7 @@ sift_agg_strip_safe_json_casts(AggPlan *p, Node *node)
 const char *
 sift_agg_jsonb_srf_want_type(Oid funcid)
 {
-	if (funcid == F_JSONB_TO_RECORDSET || funcid == F_JSONB_ARRAY_ELEMENTS || funcid == F_JSONB_ARRAY_ELEMENTS_TEXT)
+	if (funcid == F_JSONB_ARRAY_ELEMENTS || funcid == F_JSONB_ARRAY_ELEMENTS_TEXT)
 		return "array";
 	if (funcid == F_JSONB_EACH || funcid == F_JSONB_EACH_TEXT || funcid == F_JSONB_OBJECT_KEYS)
 		return "object";
@@ -408,7 +409,7 @@ is_typeof_match(const Node *n, AttrNumber attno, const List *path, const char *w
 	const Var  *v;
 	List	   *cpath = NIL;
 
-	if (op == NULL || !IsA(op, OpExpr) || get_opcode(op->opno) != F_TEXTEQ || list_length(op->args) != 2)
+	if (op == NULL || !IsA(op, OpExpr) || get_opcode(op->opno) != F_TEXTEQ || !agg_coll_det(op->inputcollid) || list_length(op->args) != 2)
 		return false;
 	if (is_text_const(lsecond(op->args), want_type))
 		lhs = linitial(op->args);
@@ -580,6 +581,13 @@ srf_arg_checked_for(const Expr *arg, const char *want_type, const Query *q, cons
 			break;
 		v = sift_agg_doc_chain((const Expr *) te->expr, &subpath);
 		path = list_concat(subpath, path);
+		if (rte->rtekind == RTE_CTE && rte->ctelevelsup > 0)
+		{
+			List	   *next_stk = list_copy_tail(stk, rte->ctelevelsup);
+
+			list_free(stk);
+			stk = next_stk;
+		}
 		stk = lcons(unconstify(Query *, sub), stk);
 	}
 	list_free(stk);

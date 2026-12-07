@@ -124,5 +124,7 @@ extern bool sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p);
 extern bool sift_agg_join_rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
+/* A test_dim EXISTS probe whose element cast may raise when reordered past another dropping join or anti-join keeps the normal plan */
+extern bool sift_agg_join_test_dims_reordered(AggPlan *p, const SiftAggJoinShape *sh);
 
 #endif							/* SIFT_AGG_JOIN_PAIRS_H */

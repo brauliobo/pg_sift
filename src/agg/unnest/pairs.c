@@ -273,6 +273,22 @@ sift_un_late_pair_gate(const SiftAggPipe *pipe, const SiftAggXElem *e, const Sif
 	return (SiftAggPipeGate) {.joined_off = off,.derive_on = on};
 }
 
+static uint32
+first_elem_resid(const SiftAggPipe *pipe)
+{
+	const SiftAggExt *x = pipe->spec->ext;
+
+	foreach_ptr(Expr, e, x->resid)
+		foreach_node(Var, v, vars_of(e))
+		{
+			const SiftAggCol *c = &x->rcol[v->varattno - 1];
+
+			if (sift_agg_col_is_flag(c) || (!x->elem.semi && c->src == SAGG_SRC_ELEM))
+				return (uint32) foreach_current_index(e) + 1;
+		}
+	return 0;
+}
+
 static SiftAggPipeGate
 sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, ErrorData *err, SiftUnFnAt at, bool *on)
 {
@@ -288,8 +304,13 @@ sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorDa
 		g.exists_err = err;
 	else if (at == SIFT_UN_FN_EXISTS && pipe->spec->ext->resid != NIL)
 	{
-		g.first[0] = 1;
-		g.first_col[0] = di->ncols;
+		const uint32 pos = pipe->spec->ext->elem.semi ? 1 : first_elem_resid(pipe);
+
+		if (pos > 0 && (g.first[0] == 0 || pos <= g.first[0]))
+		{
+			g.first[0] = pos;
+			g.first_col[0] = di->ncols;
+		}
 	}
 	if (at != SIFT_UN_FN_GROUPS)
 		g.late_row = err;

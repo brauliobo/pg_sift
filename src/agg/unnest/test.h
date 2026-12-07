@@ -62,7 +62,7 @@ extern void sift_agg_row_tests_eval_mask(SiftAggRowTests *t, const SiftAggStream
  * Test k of one row whose nel elements are ev, with the one value outer[c] each comparison c is with. late[e] (late NULL: none) is the error the members of element e raised
  * (sift_agg_recfn_values): as PostgreSQL's EXISTS, which stops at the first element that passes, it is the statement's when no element before it passes
  */
-extern bool sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, const SiftVec *col, uint32 row, ErrorData *const *late);
+extern bool sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, const SiftVec *col, uint32 row, ErrorData *const *late, ErrorData **err);
 
 /*
  * The equalities `element column = constant` (OpExprs over SIFT_AGG_ELEM_VATT + the column) of the tests of stream s that every row the statement keeps passes (need 1, or a WHERE that reads the

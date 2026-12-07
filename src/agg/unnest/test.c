@@ -803,7 +803,7 @@ sift_agg_row_tests_eval(SiftAggRowTests *t, const SiftAggStreamIn *in, const Sif
 }
 
 bool
-sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, const SiftVec *col, uint32 row, ErrorData *const *late)
+sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, const SiftVec *col, uint32 row, ErrorData *const *late, ErrorData **err)
 {
 	const SiftAggXTest *xt = &t->x->test[k];
 
@@ -823,7 +823,11 @@ sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, 
 		{
 			found = (t->keep[e / 64] >> (e % 64)) & 1;
 			if (!found && late != NULL && late[e] != NULL)
+			{
+				if (err != NULL)
+					return (*err = late[e]), false;
 				ThrowErrorData(late[e]);
+			}
 		}
 		if (!found)
 			return false;

@@ -543,6 +543,7 @@ typedef struct JoinClauseCtx
 	PlannerInfo *root;
 	SiftAggJoinShape *sh;
 	List	   *seen;
+	List	   *exists;
 } JoinClauseCtx;
 
 static bool
@@ -551,11 +552,9 @@ place_join_clause(RestrictInfo *ri, void *arg)
 	JoinClauseCtx *ctx = arg;
 
 	ctx->seen = lappend(ctx->seen, ri);
-	return (sift_agg_exists_clause(ri) && ri->is_pushed_down && !ri->is_clone && bms_is_empty(ri->outer_relids))
-		? (sift_agg_exists_join(ctx->root, ctx->sh, ri) ||
-		   (ctx->sh->elem != NULL && !ctx->sh->semi && sift_agg_exists_test_dim(ctx->root, ctx->sh, ri)) ||
-		   sift_agg_exists_split(ctx->root, ctx->sh, ri))
-		: place_clause(ctx->root, ctx->sh, ri);
+	if (sift_agg_exists_clause(ri) && ri->is_pushed_down && !ri->is_clone && bms_is_empty(ri->outer_relids))
+		return (ctx->exists = lappend(ctx->exists, ri), true);
+	return place_clause(ctx->root, ctx->sh, ri);
 }
 
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);
@@ -563,12 +562,16 @@ place_join_clause(RestrictInfo *ri, void *arg)
 static bool
 join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 {
-	JoinClauseCtx ctx = {root, sh, NIL};
+	JoinClauseCtx ctx = {root, sh, NIL, NIL};
 
-	if (!sift_agg_join_for_clauses(root, base, place_join_clause, &ctx))
+	if (!sift_agg_join_for_clauses(root, base, place_join_clause, &ctx) ||
+		!sift_agg_join_make_periods(root, sh, place_other, ctx.seen))
 		return false;
-	if (!sift_agg_join_make_periods(root, sh, place_other, ctx.seen))
-		return false;
+	foreach_node(RestrictInfo, ri, ctx.exists)
+		if (!(sift_agg_exists_join(root, sh, ri) ||
+			  (sh->elem != NULL && !sh->semi && sift_agg_exists_test_dim(root, sh, ri)) ||
+			  sift_agg_exists_split(root, sh, ri)))
+			return false;
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{
 		SiftAggJoinShape trial = *sh;
@@ -759,7 +762,8 @@ shape_ok(PlannerInfo *root, Relids base, SiftAggJoinShape *sh, bool rows)
 		return false;
 	sift_agg_join_elem_keys_late(root, sh);
 	return pairs_ok(sh) && needs_lookup(root, sh, rows) && preserved_ok(root, sh) && (!sh->semi || ((sh->nmain == 1 || sh->sub_qual != NULL) && semi_resid_ok(root, sh))) && sift_agg_join_elem_nest_ok(sh) &&
-		(sh->splits == NIL || sh->resid == NIL);
+		(sh->splits == NIL || sh->resid == NIL) &&
+		(!sh->outer_covered || (sh->splits == NIL && list_length(sh->test_dims) <= (sh->semi ? 0 : 1)));
 }
 
 /* the dimension of each relation, else the join of the others as one (sift_agg_join_one_dim) */

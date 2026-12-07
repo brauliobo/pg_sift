@@ -607,11 +607,14 @@ build_tests(AggPlan *p, const List *cands, SiftAggTestStreams *st)
 	{
 		TestBuilt  *b = palloc0(sizeof(TestBuilt));
 
+		const bool	defer_td = c->td != NULL &&
+			!bms_is_subset(c->td->ri->required_relids, p->rel->relids);
+
 		if (c->sp == NULL && sift_agg_array_test_call(c->node) && !array_elems_held(p, c->node))
 			continue;
 		b->cand = c;
 		b->index = list_length(p->tests);
-		b->test = (SiftAggXTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL,.doc_leaf = -1,.dim = -1};
+		b->test = (SiftAggXTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL || defer_td,.doc_leaf = -1,.dim = -1};
 		if (!(c->sp != NULL ? build_exists(p, st, b) : build_path(p, st, b)))
 			return false;
 		p->tests = lappend(p->tests, b);

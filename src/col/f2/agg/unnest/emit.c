@@ -386,10 +386,16 @@ heap_stream_flags(UnRun *u, int s, uint32 row, const bool *elems, SiftVec (*oute
 
 		if (late != NULL)
 			sift_agg_recfn_values(h.st->rec, NULL, u->ccx, ev, nel, late);
-		for (int k = 0; k < u->ntests; k++)
+		for (int k = 0; *err == NULL && k < u->ntests; k++)
 			if (elems[k] && u->x->test[k].stream == s && !yes[k])
-				yes[k] = sift_agg_row_test_one(u->tests, k, ev, nel, outer[k], u->fv, row, late);
+				yes[k] = sift_agg_row_test_one(u->tests, k, ev, nel, outer[k], u->fv, row, late, held ? err : NULL);
 	}
+}
+
+static bool
+need_met(const SiftAggXTest *xt, bool yes, bool known)
+{
+	return xt->need == 0 || (xt->need == 1 ? yes : xt->nullable ? known && !yes : !yes);
 }
 
 /*
@@ -419,6 +425,8 @@ heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData *
 
 			known[k] = !isnull;
 			yes[k] = !isnull && DatumGetBool(d);
+			if (where && !need_met(&u->x->test[k], yes[k], known[k]))
+				return false;
 			continue;
 		}
 		elems[k] = streams[u->x->test[k].stream] = true;
@@ -433,14 +441,12 @@ heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData *
 			heap_stream_flags(u, s, row, elems, outer, yes, err, !where || joined);
 			if (*err != NULL)
 				return !joined;
+			if (where)
+				for (int k = 0; k < u->ntests; k++)
+					if (u->x->test[k].need != 0 && u->x->test[k].stream == s && !need_met(&u->x->test[k], yes[k], known[k]))
+						return false;
 		}
 	return false;
-}
-
-static bool
-need_met(const SiftAggXTest *xt, bool yes, bool known)
-{
-	return xt->need == 0 || (xt->need == 1 ? yes : xt->nullable ? known && !yes : !yes);
 }
 
 /*
@@ -462,7 +468,7 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 
 	if (kept)
 		heap_flags(u, row, true, yes, known, &err);
-	for (int k = 0; kept && k < u->ntests; k++)
+	for (int k = 0; kept && err == NULL && k < u->ntests; k++)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	if (kept && err == NULL)
 		groups = heap_flags(u, row, false, yes, known, &err);

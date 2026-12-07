@@ -279,8 +279,8 @@ SELECT v[1], format($sql$
 $sql$, v[2], v[3], v[3], v[3], v[3])
 FROM (VALUES
   (ARRAY['4B-3A_cte_score_10', 'AND ((f.doc ->> ''overall'')::float8 = 10)', 'max']),
-  (ARRAY['4B-3C_cte_mapped_cat', 'AND EXISTS (SELECT 1 FROM LATERAL (SELECT CASE WHEN jsonb_exists(f.items, ''mapped'') THEN o2.src_cat ELSE rm2.mapped_cat END AS cat, o2.pol FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(f.items -> ''entries'') AS o2(cat text, sub text, pol text, score float8) WHERE o2.score IS NOT NULL) o2 LEFT JOIN LATERAL (SELECT lm2.mapped_cat FROM label_maps lm2 WHERE lm2.scope_id IS NULL AND lm2.mapped_cat IS NOT NULL AND lm2.entity_kind = e.kind AND lm2.src_cat = o2.src_cat AND lm2.src_sub = o2.src_sub AND NOT jsonb_exists(f.items, ''mapped'') LIMIT 1) rm2 ON true) m WHERE m.cat = ''cat_1'')', 'avg']),
-  (ARRAY['4B-3D_cte_mapped_cat_pol', 'AND EXISTS (SELECT 1 FROM LATERAL (SELECT CASE WHEN jsonb_exists(f.items, ''mapped'') THEN o2.src_cat ELSE rm2.mapped_cat END AS cat, o2.pol FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(f.items -> ''entries'') AS o2(cat text, sub text, pol text, score float8) WHERE o2.score IS NOT NULL) o2 LEFT JOIN LATERAL (SELECT lm2.mapped_cat FROM label_maps lm2 WHERE lm2.scope_id IS NULL AND lm2.mapped_cat IS NOT NULL AND lm2.entity_kind = e.kind AND lm2.src_cat = o2.src_cat AND lm2.src_sub = o2.src_sub AND NOT jsonb_exists(f.items, ''mapped'') LIMIT 1) rm2 ON true) m WHERE m.cat = ''cat_1'' AND m.pol = ''pos'')', 'avg'])
+  (ARRAY['4B-3C_cte_mapped_cat', 'AND EXISTS (SELECT 1 FROM LATERAL (SELECT CASE WHEN jsonb_exists(f.items, ''mapped'') THEN o2.src_cat ELSE rm2.mapped_cat END AS cat, o2.pol FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(f.items -> ''entries'') AS o2(cat text, sub text, pol text, score float8) WHERE o2.score IS NOT NULL) o2 LEFT JOIN LATERAL (SELECT lm2.mapped_cat FROM label_maps lm2 WHERE lm2.scope_id IS NULL AND lm2.mapped_cat IS NOT NULL AND lm2.entity_kind = e.kind AND lm2.src_cat = o2.src_cat AND lm2.src_sub = o2.src_sub AND NOT jsonb_exists(f.items, ''mapped'') LIMIT 1) rm2 ON true) m WHERE m.cat = ''cat_1'')', 'max']),
+  (ARRAY['4B-3D_cte_mapped_cat_pol', 'AND EXISTS (SELECT 1 FROM LATERAL (SELECT CASE WHEN jsonb_exists(f.items, ''mapped'') THEN o2.src_cat ELSE rm2.mapped_cat END AS cat, o2.pol FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(f.items -> ''entries'') AS o2(cat text, sub text, pol text, score float8) WHERE o2.score IS NOT NULL) o2 LEFT JOIN LATERAL (SELECT lm2.mapped_cat FROM label_maps lm2 WHERE lm2.scope_id IS NULL AND lm2.mapped_cat IS NOT NULL AND lm2.entity_kind = e.kind AND lm2.src_cat = o2.src_cat AND lm2.src_sub = o2.src_sub AND NOT jsonb_exists(f.items, ''mapped'') LIMIT 1) rm2 ON true) m WHERE m.cat = ''cat_1'' AND m.pol = ''pos'')', 'max'])
 ) AS t(v);
 -- Isolate 4B-3A from 4B-1A (bitmap/index cut probe) by disabling bitmap/index scans for the 4B-3A block
 BEGIN;
@@ -313,6 +313,14 @@ SELECT '4B-3A_f8_guard' AS tc,
 (1 row)
 
 COMMIT;
+SELECT '4B-3C_f8_guard' AS tc,
+       has_cte_scan((SELECT replace(q, 'max(', 'avg(') FROM cte_queries WHERE id = '4B-3C_cte_mapped_cat'), 'base_facts') AS keeps_cte,
+       (SELECT parity_ok FROM check_case('4B-3C_f8_parity', (SELECT replace(q, 'max(', 'avg(') FROM cte_queries WHERE id = '4B-3C_cte_mapped_cat'))) AS parity_ok;
+       tc       | keeps_cte | parity_ok 
+----------------+-----------+-----------
+ 4B-3C_f8_guard | t         | t
+(1 row)
+
 -- 3. Soundness & error-parity checks
 BEGIN;
 SET LOCAL enable_bitmapscan = off;

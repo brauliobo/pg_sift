@@ -887,7 +887,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
 	Relids		param_rels = out_param_rels(p->out);
 	bool		raises = raising_unordered(p->root, param_rels, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
-		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
+		sift_agg_join_test_dims_reordered(p, sh) || probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)
 	{

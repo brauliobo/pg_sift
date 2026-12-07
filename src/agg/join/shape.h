@@ -51,6 +51,7 @@ typedef struct SiftAggJoinShape
 	bool		elem_left;
 	Relids		elem_nest;		/* the lookups the LEFT JOIN of elem joins inside its nullable side, to the element (LEFT JOIN LATERAL (SELECT .. FROM elem LEFT JOIN LATERAL lookup ..) ON true) */
 	bool		semi;			/* elem is the array of an EXISTS: a row of the fact table counts once when some element passes */
+	bool		outer_covered;	/* a keyed_dim SRF inside EXISTS relied on keys_covers_outer_filters() */
 	int			nd;
 	int			nmain;			/* the dimensions of the statement's own join; those after them are the EXISTS' */
 	SiftAggJoinDim dim[SIFT_STAR_MAX_DIMS];

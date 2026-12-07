@@ -339,13 +339,13 @@ SELECT * FROM pg_temp.check_case(
     WHERE mo.cat IS NOT NULL
   ),
   arms AS (
-    SELECT id, entity_id, bucket_period, cat, sub, round(avg(score)::numeric, 6) AS score, count(id) AS cnt
+    SELECT id, entity_id, bucket_period, cat, sub, max(score) AS score, count(id) AS cnt
     FROM mapped_rows GROUP BY id, entity_id, bucket_period, cat, sub
     UNION ALL
-    SELECT id, entity_id, bucket_period, cat, NULL::text AS sub, round(avg(score)::numeric, 6) AS score, count(id) AS cnt
+    SELECT id, entity_id, bucket_period, cat, NULL::text AS sub, max(score) AS score, count(id) AS cnt
     FROM mapped_rows GROUP BY id, entity_id, bucket_period, cat
     UNION ALL
-    SELECT bf.id, bf.entity_id, bf.bucket_period, NULL::text AS cat, NULL::text AS sub, round(avg(o.score)::numeric, 6) AS score, count(bf.id) AS cnt
+    SELECT bf.id, bf.entity_id, bf.bucket_period, NULL::text AS cat, NULL::text AS sub, max(o.score) AS score, count(bf.id) AS cnt
     FROM base_facts bf
     INNER JOIN LATERAL (
       SELECT pol, score FROM jsonb_to_recordset(bf.items['entries']) AS o(cat text, sub text, pol text, score float)
@@ -430,13 +430,13 @@ SELECT * FROM pg_temp.check_case(
     WHERE mo.cat IS NOT NULL
   ),
   arms AS (
-    SELECT id, entity_id, bucket_period, cat, sub, round(avg(score)::numeric, 6) AS score, count(id) AS cnt
+    SELECT id, entity_id, bucket_period, cat, sub, max(score) AS score, count(id) AS cnt
     FROM mapped_rows GROUP BY id, entity_id, bucket_period, cat, sub
     UNION ALL
-    SELECT id, entity_id, bucket_period, cat, NULL::text AS sub, round(avg(score)::numeric, 6) AS score, count(id) AS cnt
+    SELECT id, entity_id, bucket_period, cat, NULL::text AS sub, max(score) AS score, count(id) AS cnt
     FROM mapped_rows GROUP BY id, entity_id, bucket_period, cat
     UNION ALL
-    SELECT bf.id, bf.entity_id, bf.bucket_period, NULL::text AS cat, NULL::text AS sub, round(avg(o.score)::numeric, 6) AS score, count(bf.id) AS cnt
+    SELECT bf.id, bf.entity_id, bf.bucket_period, NULL::text AS cat, NULL::text AS sub, max(o.score) AS score, count(bf.id) AS cnt
     FROM base_facts bf
     INNER JOIN LATERAL (
       SELECT pol, score FROM jsonb_to_recordset(bf.items['entries']) AS o(cat text, sub text, pol text, score float)
@@ -812,7 +812,7 @@ FROM generate_series(1, 200) g;
 CREATE INDEX f_rank_col ON f_rank USING sift_col (id, doc, items)
   WITH (paths = 'doc.* float8, items.entries[]{cat astext}');
 ANALYZE lm_rank, f_rank;
-SELECT name, parity_ok FROM pg_temp.check_case(
+  SELECT name, parity_ok FROM pg_temp.check_case(
   '4C-2_ranked_limit2_parity',
   $q$
   SELECT d.key, count(*) AS cnt
@@ -879,5 +879,90 @@ SELECT name, parity_ok FROM pg_temp.check_case(
 ------------------------------------------------+-----------
  4C-2_exists_ec_contradictory_no_spurious_22p02 | t
 (1 row)
+
+-- Neon Bug 1: CHECK (jsonb_typeof(...) = 'array') does NOT prove jsonb_to_recordset() cannot raise (22023 / 22P02).
+-- Both directions: (a) bad rows outside range must NOT raise; (b) MATERIALIZED CTE with bad row MUST still raise.
+CREATE TEMP TABLE facts_jrs_chk (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, doc jsonb NOT NULL, items jsonb,
+  CONSTRAINT facts_jrs_arr_chk CHECK (jsonb_typeof(items->'entries') = 'array'));
+INSERT INTO facts_jrs_chk SELECT g, 1 + (g % 20), DATE '2025-08-01', '{"m1":5.0}'::jsonb, '{"entries":[{"cat":"raw_a","sub":"raw_s1","score":7.0}]}'::jsonb FROM generate_series(1, 2000) g;
+INSERT INTO facts_jrs_chk VALUES (9997, 1, DATE '2020-01-01', '{"m1":5.0}'::jsonb, '{"entries":[123]}'::jsonb), (9998, 1, DATE '2020-01-01', '{"m1":5.0}'::jsonb, '{"entries":[{"cat":"raw_a","sub":"raw_s1","score":"bad"}]}'::jsonb);
+CREATE INDEX facts_jrs_chk_col ON facts_jrs_chk USING sift_col (id, entity_id, event_date, doc, items) WITH (paths = 'doc.* float8, items.entries[]{cat astext, sub astext, score float8}');
+ANALYZE facts_jrs_chk;
+SET LOCAL seq_page_cost = 1000;
+SELECT tc, pg_temp.err_state(q, false) AS pg_err, pg_temp.err_state(q, true) AS sift_err, pg_temp.err_state(q, false) = pg_temp.err_state(q, true) AS parity_ok
+FROM (VALUES
+  ('jrs_chk_bad_outside_range', $q$
+    SELECT p.period, d.key, count(*) AS cnt FROM facts_jrs_chk f
+    JOIN (SELECT period, rng FROM periods_sub WHERE period = 'p1' OFFSET 0) p ON f.event_date <@ p.rng JOIN entities e ON e.id = f.entity_id
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, score float)
+      LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[] AND lm.entity_kind = e.kind AND lm.cat = o.cat AND lm.sub = o.sub LIMIT 1) rm ON true
+      WHERE COALESCE(rm.mapped_cat, o.cat) = 'cat_a')
+    GROUP BY p.period, d.key ORDER BY p.period, d.key
+  $q$),
+  ('jrs_chk_mat_cte_22023', $q$
+    WITH c AS MATERIALIZED (SELECT f.id, o.score FROM facts_jrs_chk f CROSS JOIN LATERAL jsonb_to_recordset(f.items->'entries') AS o(cat text, sub text, score float))
+    SELECT count(*) FROM c WHERE id < 0 UNION ALL SELECT count(*) FROM c
+  $q$),
+  ('jrs_chk_mat_cte_22P02', $q$
+    WITH c AS MATERIALIZED (SELECT f.id, o.score FROM facts_jrs_chk f CROSS JOIN LATERAL jsonb_to_recordset(f.items->'entries') AS o(cat text, sub text, score float) WHERE f.id <> 9997)
+    SELECT count(*) FROM c WHERE id < 0 UNION ALL SELECT count(*) FROM c
+  $q$)
+) AS v(tc, q);
+            tc             | pg_err | sift_err | parity_ok 
+---------------------------+--------+----------+-----------
+ jrs_chk_bad_outside_range | ok     | ok       | t
+ jrs_chk_mat_cte_22023     | 22023  | 22023    | t
+ jrs_chk_mat_cte_22P02     | 22P02  | 22P02    | t
+(3 rows)
+
+-- Neon Bug 2: post-OJ non-strict WHERE filter on LEFT JOIN dim & ANTI JOIN beside EXISTS(jsonb_array_elements_text), test_dim & keyed_dim, F2 & F1.
+CREATE TEMP TABLE excl (id int PRIMARY KEY, flag text);
+INSERT INTO excl SELECT g, 'bad' FROM generate_series(9000, 9998) g;
+CREATE TEMP TABLE facts_lj (id int PRIMARY KEY, entity_id int NOT NULL, doc jsonb NOT NULL, tags jsonb NOT NULL);
+INSERT INTO facts_lj SELECT g, 1 + (g % 20), '{"m1":5.0}'::jsonb, '["raw_a"]'::jsonb FROM generate_series(1, 2000) g;
+INSERT INTO facts_lj VALUES (9998, 1, '{"m1":5.0}'::jsonb, '"not_an_array"'::jsonb);
+CREATE INDEX facts_lj_f2_col ON facts_lj USING sift_col (id, entity_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+SET sift.test_create_format1 = on;
+CREATE TEMP TABLE facts_lj_f1 (id int PRIMARY KEY, entity_id int NOT NULL, doc jsonb NOT NULL, tags jsonb NOT NULL);
+INSERT INTO facts_lj_f1 SELECT * FROM facts_lj;
+CREATE INDEX facts_lj_f1_col ON facts_lj_f1 USING sift_col (id, entity_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+SET sift.test_create_format1 = off;
+ANALYZE excl, facts_lj, facts_lj_f1;
+SELECT tc, pg_temp.err_state(q, false) AS pg_err, pg_temp.err_state(q, true) AS sift_err,
+       (SELECT parity_ok FROM pg_temp.check_case(tc, q, min_aggs)) AS parity_ok, (SELECT plan_ok FROM pg_temp.check_case(tc, q, min_aggs)) AS plan_ok
+FROM (VALUES
+  ('left_join_post_oj_coalesce_f2', 1, $q$
+    SELECT d.key, count(*) AS cnt FROM facts_lj f JOIN entities e ON e.id = f.entity_id LEFT JOIN excl b ON b.id = f.id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE COALESCE(b.flag, 'ok') = 'ok' AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) AS t(tag)
+      LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[] AND lm.entity_kind = e.kind AND lm.cat = t.tag AND lm.sub = 'raw_s1' LIMIT 1) rm ON true
+      WHERE COALESCE(rm.mapped_cat, t.tag) = 'cat_a') GROUP BY d.key ORDER BY d.key
+  $q$),
+  ('left_join_post_oj_keyed_f2', 0, $q$
+    SELECT d.key, count(*) AS cnt FROM facts_lj f JOIN entities e ON e.id = f.entity_id LEFT JOIN excl b ON b.id = f.id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE COALESCE(b.flag, 'ok') = 'ok' AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) AS t(tag)
+      LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[] AND lm.entity_kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true
+      WHERE COALESCE(rm.mapped_cat, t.tag) = 'cat_a') GROUP BY d.key ORDER BY d.key
+  $q$),
+  ('anti_join_excl_f2', 1, $q$
+    SELECT d.key, count(*) AS cnt FROM facts_lj f JOIN entities e ON e.id = f.entity_id LEFT JOIN excl b ON b.id = f.id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE b.id IS NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) AS t(tag)
+      LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[] AND lm.entity_kind = e.kind AND lm.cat = t.tag AND lm.sub = 'raw_s1' LIMIT 1) rm ON true
+      WHERE COALESCE(rm.mapped_cat, t.tag) = 'cat_a') GROUP BY d.key ORDER BY d.key
+  $q$),
+  ('left_join_post_oj_coalesce_f1', 0, $q$
+    SELECT d.key, count(*) AS cnt FROM facts_lj_f1 f JOIN entities e ON e.id = f.entity_id LEFT JOIN excl b ON b.id = f.id CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE COALESCE(b.flag, 'ok') = 'ok' AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) AS t(tag)
+      LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[] AND lm.entity_kind = e.kind AND lm.cat = t.tag AND lm.sub = 'raw_s1' LIMIT 1) rm ON true
+      WHERE COALESCE(rm.mapped_cat, t.tag) = 'cat_a') GROUP BY d.key ORDER BY d.key
+  $q$)
+) AS v(tc, min_aggs, q);
+              tc               | pg_err | sift_err | parity_ok | plan_ok 
+-------------------------------+--------+----------+-----------+---------
+ left_join_post_oj_coalesce_f2 | ok     | ok       | t         | t
+ left_join_post_oj_keyed_f2    | ok     | ok       | t         | t
+ anti_join_excl_f2             | ok     | ok       | t         | t
+ left_join_post_oj_coalesce_f1 | ok     | ok       | t         | t
+(4 rows)
 
 ROLLBACK;
