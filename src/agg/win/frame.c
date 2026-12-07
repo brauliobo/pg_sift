@@ -236,7 +236,8 @@ spill_start(SiftWinFrameBuf *fb)
 		BufFileWrite(fb->row_spill, &r, sizeof(FrameRow));
 	}
 	MemoryContextSwitchTo(old);
-	pfree(fb->rows);
+	if (fb->rows != NULL)
+		pfree(fb->rows);
 	fb->rows = NULL;
 	fb->cap = 0;
 	fb->mem_bytes = 0;
@@ -349,6 +350,20 @@ read_arg_cell(SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r, Frame
 	}
 }
 
+static uint64
+arg_cell_bytes(const SiftWinFrameBuf *fb, int f, const SiftWinBatch *b, uint32 r)
+{
+	const SiftVec *v = b->arg[f];
+
+	if (v == NULL || sift_vec_nan_at(v, r) || !sift_vec_valid_at(v, r))
+		return 0;
+	if (v->type == SVEC_STRVIEW)
+		return VARHDRSZ + ((const SiftStrView *) v->data)[r].len;
+	if (v->type == SVEC_DATUM && !fb->typbyval[f])
+		return datumGetSize(((const Datum *) v->data)[r], fb->typbyval[f], fb->typlen[f]);
+	return 0;
+}
+
 void
 sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, uint64 tag, bool peer_start)
 {
@@ -371,6 +386,36 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 		fb->peers[fb->npeers - 1].end = fb->nrows;
 	fr.peer_grp = fb->npeers - 1;
 
+	/* Spill/grow before read_arg_cell so spill_start cannot reset part_cx out from under fr.arg[f]. */
+	if (!fb->spilled)
+	{
+		uint64		row_bytes = 0;
+
+		for (int f = 0; f < fb->spec.n_funcs; f++)
+			row_bytes += arg_cell_bytes(fb, f, b, orig_r);
+		{
+			const uint64 next_mem = fb->mem_bytes + row_bytes;
+			const uint64 next_bytes = next_mem + (fb->nrows + 1) * sizeof(FrameRow) + fb->npeers * sizeof(PeerSpan);
+
+			if (next_mem + fb->nrows * sizeof(FrameRow) + fb->npeers * sizeof(PeerSpan) > fb->max_bytes ||
+				fb->nrows == fb->cap)
+			{
+				const uint64 new_cap = fb->nrows < fb->cap ? fb->cap : Max(fb->cap * 2, 128);
+
+				if (new_cap * sizeof(FrameRow) > fb->max_bytes || next_bytes > fb->max_bytes || new_cap * sizeof(FrameRow) > MaxAllocSize)
+					spill_start(fb);
+				else if (fb->nrows == fb->cap)
+				{
+					MemoryContext old = MemoryContextSwitchTo(fb->part_cx);
+
+					fb->cap = new_cap;
+					SIFT_REGROW(fb->rows, (Size) fb->cap * sizeof(FrameRow));
+					MemoryContextSwitchTo(old);
+				}
+			}
+		}
+	}
+
 	for (int f = 0; f < fb->spec.n_funcs; f++)
 	{
 		const SiftWinFuncSpec *fn = &fb->spec.funcs[f];
@@ -385,28 +430,6 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 				fr.arg2_nulls |= (uint16) (1u << f);
 			else
 				fr.nth[f] = vec_int_at(v2, orig_r);
-		}
-	}
-
-	if (!fb->spilled)
-	{
-		const uint64 next_bytes = fb->mem_bytes + (fb->nrows + 1) * sizeof(FrameRow) + fb->npeers * sizeof(PeerSpan);
-
-		if (fb->mem_bytes + fb->nrows * sizeof(FrameRow) + fb->npeers * sizeof(PeerSpan) > fb->max_bytes ||
-			fb->nrows == fb->cap)
-		{
-			const uint64 new_cap = fb->nrows < fb->cap ? fb->cap : Max(fb->cap * 2, 128);
-
-			if (new_cap * sizeof(FrameRow) > fb->max_bytes || next_bytes > fb->max_bytes || new_cap * sizeof(FrameRow) > MaxAllocSize)
-				spill_start(fb);
-			else if (fb->nrows == fb->cap)
-			{
-				MemoryContext old = MemoryContextSwitchTo(fb->part_cx);
-
-				fb->cap = new_cap;
-				SIFT_REGROW(fb->rows, (Size) fb->cap * sizeof(FrameRow));
-				MemoryContextSwitchTo(old);
-			}
 		}
 	}
 	if (fb->spilled)

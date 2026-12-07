@@ -536,7 +536,7 @@ vars_any(WinPlan *p, const List *clauses, List **vars, List **flags, bool exact_
 			if (!sift_agg_col_order_ok(v->vartype, v->varcollid, true))
 				return false;
 		}
-		else if (sift_agg_class(v->vartype) == SAGG_C_TEXT && OidIsValid(v->varcollid) && !sift_collation_deterministic(v->varcollid))
+		else if (OidIsValid(v->varcollid) && !sift_collation_deterministic(v->varcollid))
 			return false;
 		if (flags != NULL)
 		{

@@ -11,6 +11,7 @@ CREATE TABLE wf_t (
 	p_txt text,
 	p_icu text COLLATE "en-x-icu",
 	p_nd text COLLATE win_nd_coll,
+	p_bpchar char(4) COLLATE win_nd_coll,
 	p_uuid uuid,
 	p_date date,
 	p_ts timestamp,
@@ -33,6 +34,7 @@ SELECT i,
 	CASE WHEN i % 15 = 0 THEN NULL ELSE 'k' || (i % 7) END,
 	CASE WHEN i % 15 = 0 THEN NULL ELSE 'K' || (i % 7) END,
 	CASE WHEN i % 2 = 0 THEN 'abc' ELSE 'ABC' END,
+	CASE WHEN i % 2 = 0 THEN 'abc' ELSE 'ABC' END,
 	CASE WHEN i % 19 = 0 THEN NULL ELSE ('00000000-0000-0000-0000-' || lpad((i % 9)::text, 12, '0'))::uuid END,
 	CASE WHEN i % 13 = 0 THEN NULL ELSE date '2026-01-01' + (i % 5) END,
 	CASE WHEN i % 11 = 0 THEN NULL ELSE timestamp '2026-01-01' + ((i % 6) * interval '1 hour') END,
@@ -50,7 +52,7 @@ SELECT i,
 	CASE WHEN i % 9 = 0 THEN NULL ELSE (i % 2 = 0) END
 FROM generate_series(1, 400) i;
 
-CREATE INDEX wf_col ON wf_t USING sift_col (id, p_txt, p_icu, p_nd, p_uuid, p_date, p_ts, p_tstz, p_num, p_f4, p_f8, p_bool, ord_f8, ord_txt, val, nval, sval, uval, bval);
+CREATE INDEX wf_col ON wf_t USING sift_col (id, p_txt, p_icu, p_nd, p_bpchar, p_uuid, p_date, p_ts, p_tstz, p_num, p_f4, p_f8, p_bool, ord_f8, ord_txt, val, nval, sval, uval, bval);
 CREATE INDEX wf_col_txt ON wf_t USING sift_col (p_txt, id, ord_txt, val, nval, sval) WITH (key_order = 'p_txt');
 ANALYZE wf_t;
 VACUUM FREEZE wf_t;
@@ -84,6 +86,7 @@ END $$;
 
 -- 1. Non-deterministic collation must safely refuse Sift Window and match PostgreSQL
 SELECT wf_check('SELECT id, count(*) OVER (PARTITION BY p_nd) AS c FROM wf_t', false) AS non_det_coll;
+SELECT wf_check('SELECT id, count(*) OVER (PARTITION BY p_bpchar) AS c FROM wf_t', false) AS non_det_bpchar;
 
 -- 2. Non-integer PARTITION BY keys: -0.0 == +0.0, NaN grouped, Inf separate, numeric 0.0 == 0.00, exact peer tie handling in PERCENT_RANK / CUME_DIST
 SELECT wf_check(
@@ -146,6 +149,40 @@ SELECT wf_check(
 	true
 ) AS spill_regroup_and_frame;
 ROLLBACK;
+
+-- 4b. Spill transition on wide varlena (12000-byte text) with work_mem = '64kB' on both sift_col and sift_table
+CREATE TABLE wf_wide_c (id int PRIMARY KEY, k int NOT NULL, big text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO wf_wide_c
+SELECT i, (i - 1) / 8, repeat(chr(97 + (i % 26)), 11990) || lpad(i::text, 10, '0')
+FROM generate_series(1, 24) i;
+CREATE INDEX wf_wide_col ON wf_wide_c USING sift_col (k, id, big) WITH (key_order = 'k');
+VACUUM ANALYZE wf_wide_c;
+
+CREATE TABLE wf_wide_t (LIKE wf_wide_c) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO wf_wide_t SELECT * FROM wf_wide_c;
+ANALYZE wf_wide_t;
+
+BEGIN;
+SET LOCAL work_mem = '64kB';
+SELECT wf_check(
+	'SELECT id, first_value(big) OVER w AS fv, last_value(big) OVER w AS lv FROM wf_wide_c WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)',
+	true
+) AS wide_spill_col_both;
+SELECT wf_check(
+	'SELECT id, last_value(big) OVER w AS lv FROM wf_wide_c WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)',
+	true
+) AS wide_spill_col_transition;
+SELECT wf_check(
+	'SELECT id, first_value(big) OVER w AS fv, last_value(big) OVER w AS lv FROM wf_wide_t WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)',
+	true
+) AS wide_spill_table_both;
+SELECT wf_check(
+	'SELECT id, last_value(big) OVER w AS lv FROM wf_wide_t WINDOW w AS (PARTITION BY k ORDER BY id ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)',
+	true
+) AS wide_spill_table_transition;
+ROLLBACK;
+
+DROP TABLE wf_wide_c, wf_wide_t;
 
 -- 5. Exact PostgreSQL errors for ntile(<= 0) and nth_value(..., <= 0) including on empty frame
 SET sift.agg_force = on;

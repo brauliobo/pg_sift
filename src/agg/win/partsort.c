@@ -718,9 +718,9 @@ ps_close(SiftAggSource *s)
 	ps->in->close(ps->in);
 	if (ps->sp != NULL)
 		sift_win_spill_end(ps->sp);
+	release_chunks(ps);
 	MemoryContextDelete(ps->bcx);
 	MemoryContextDelete(ps->part_mem);
-	release_chunks(ps);
 	if (ps->cap > 0)
 	{
 		for (int c = 0; c < ps->spec.ncols; c++)
