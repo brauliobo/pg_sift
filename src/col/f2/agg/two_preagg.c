@@ -529,7 +529,6 @@ static void
 fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
 {
 	const int	naggs = ctx->outer_spec->naggs;
-	const bool	has_lookup = ctx->ext != NULL && ctx->ext->lookup_dim >= 0;
 	uint32		n = 0;
 
 	batch_reset(ctx);
@@ -537,8 +536,7 @@ fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 		uint32		cmatch = 1;
-		uint32		lrows[64];
-		uint32		nl = 1;
+		uint32		first[SIFT_STAR_MAX_DIMS];
 
 		if (grp->row_count == 0 || !cell_passes(ctx, o, cd, grp))
 			continue;
@@ -549,14 +547,8 @@ fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc
 												 true, ctx->rpay, ctx->outer_spec->nkeys,
 												 ctx->match_rows, &cmatch) || cmatch == 0))
 			continue;
-		if (has_lookup)
-		{
-			nl = two_preagg_lookup_rows(ctx, o, grp, lrows, lengthof(lrows));
-			if (nl == 0)
-				continue;
-		}
-		else
-			lrows[0] = 0;
+		if (!two_preagg_lookup_first(ctx, o, grp, first))
+			continue;
 		for (uint32 p = 0; p < cmatch; p++)
 		{
 			if (ctx->use_month_cells)
@@ -564,9 +556,8 @@ fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc
 				ctx->has_period_row = true;
 				ctx->period_row = ctx->match_rows[p];
 			}
-			for (uint32 lr = 0; lr < nl; lr++)
+			do
 			{
-				ctx->lookup_row = lrows[lr];
 				if (ctx->sp.hash != NULL)
 				{
 					TupleTableSlot *sp;
@@ -597,7 +588,7 @@ fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc
 						n = 0;
 					}
 				}
-			}
+			} while (two_preagg_lookup_next(ctx, first));
 		}
 	}
 	if (n > 0)
@@ -626,7 +617,6 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 {
 	const TwoPartBind *pb = &ctx->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
-	const bool	has_lookup = ctx->ext != NULL && ctx->ext->lookup_dim >= 0;
 
 	for (int j = 0; j < ctx->plan->naggs; j++)
 	{
@@ -660,8 +650,7 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 			uint32		cmatch = 1;
-			uint32		lrows[64];
-			uint32		nl = 1;
+			uint32		first[SIFT_STAR_MAX_DIMS];
 
 			if (grp->row_count == 0 || !cell_passes(ctx, o, cd, grp))
 				continue;
@@ -672,14 +661,8 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 													 true, ctx->rpay, ctx->outer_spec->nkeys,
 													 ctx->match_rows, &cmatch) || cmatch == 0))
 				continue;
-			if (has_lookup)
-			{
-				nl = two_preagg_lookup_rows(ctx, o, grp, lrows, lengthof(lrows));
-				if (nl == 0)
-					continue;
-			}
-			else
-				lrows[0] = 0;
+			if (!two_preagg_lookup_first(ctx, o, grp, first))
+				continue;
 			if (mode != DIST_SRC_LIST)
 			{
 				if (mode == DIST_SRC_DIM && ((grp->dim_null_mask >> d) & 1))
@@ -693,9 +676,8 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 						ctx->has_period_row = true;
 						ctx->period_row = ctx->match_rows[p];
 					}
-					for (uint32 lr = 0; lr < nl; lr++)
+					do
 					{
-						ctx->lookup_row = lrows[lr];
 						if (ctx->sp.hash != NULL)
 						{
 							TupleTableSlot *sp;
@@ -710,7 +692,7 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 							n = push_dist_emit(ctx, o, grp, NULL, j,
 											   mode == DIST_SRC_DIM && is_str ? &pb->dict[d] : NULL,
 											   mode == DIST_SRC_DIM ? grp->keys[d] : zval, n);
-					}
+					} while (two_preagg_lookup_next(ctx, first));
 				}
 				continue;
 			}
@@ -736,9 +718,8 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 						ctx->has_period_row = true;
 						ctx->period_row = ctx->match_rows[p];
 					}
-					for (uint32 lr = 0; lr < nl; lr++)
+					do
 					{
-						ctx->lookup_row = lrows[lr];
 						if (ctx->sp.hash != NULL)
 						{
 							TupleTableSlot *sp;
@@ -755,7 +736,7 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 								n = push_dist_emit(ctx, o, grp, NULL, j,
 												   is_str ? &pb->ddict[d] : NULL,
 												   ctx->dvals[v], n);
-					}
+					} while (two_preagg_lookup_next(ctx, first));
 				}
 			}
 		}

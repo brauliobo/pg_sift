@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "common/hashfn.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
 #include "port/pg_bitutils.h"
@@ -17,6 +18,7 @@
 #include "agg/star/dense.h"
 #include "agg/star/run.h"
 #include "agg/unnest/cells_int.h"
+#include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/sink/ext.h"
@@ -98,7 +100,7 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
 
-	pb->lookup_key.dim = pb->lookup_key.zleaf = pb->entity_key.dim = pb->entity_key.zleaf = -1;
+	pb->entity_key.dim = pb->entity_key.zleaf = -1;
 	pb->nn_meas = pb->mapped_zleaf = pb->comp_cube = pb->comp_filter_dim = pb->comp_nn_meas = -1;
 	pb->enum_used = false;
 	for (int i = 0; i < SIFT_AGG_MAX_KEYS; i++)
@@ -144,9 +146,14 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 						   exprType(list_nth((List *) ext->spine_cell_keys, s)),
 						   &pb->spine_attr_dim[s], &pb->spine_attr_zleaf[s], score_io))
 			return false;
-	if (ext->lookup_dim >= 0 &&
-		!bind_attr_key(o, cd, ctx->sp.lookup_raw_leaf, INT8OID, &pb->lookup_key.dim, &pb->lookup_key.zleaf, score_io))
-		return false;
+	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
+	{
+		const int	d = pg_rightmost_one_pos32(m);
+		TwoLookupKey *bind = &pb->lookup[d];
+
+		if (!bind_attr_key(o, cd, ctx->sp.lookup_leaf[d], INT8OID, &bind->dim, &bind->zleaf, score_io))
+			return false;
+	}
 	if (ext->mapping_entity_dim >= 0 &&
 		!bind_attr_key(o, cd, ctx->sp.entity_raw_leaf, INT8OID, &pb->entity_key.dim, &pb->entity_key.zleaf, score_io))
 		return false;
@@ -302,7 +309,10 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			(sift_f2_exc_has(pb->pbind.exc, pb->pbind.nexc, o->g, pb->spine_attr_zleaf[s]) ||
 			 !zone_const_ok(o, ctx->pcx, pb->spine_attr_zleaf[s], &pb->spine_attr_zones[s], &pb->spine_attr_zones_done[s])))
 			return false;
-	if (!lookup_key_gran_ok(ctx, o, &pb->lookup_key) || !lookup_key_gran_ok(ctx, o, &pb->entity_key))
+	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
+		if (!lookup_key_gran_ok(ctx, o, &pb->lookup[pg_rightmost_one_pos32(m)]))
+			return false;
+	if (!lookup_key_gran_ok(ctx, o, &pb->entity_key))
 		return false;
 	if (pb->mapped_zleaf >= 0)
 	{
@@ -419,32 +429,139 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	return true;
 }
 
+static uint64
+lookup_pay_hash(const SiftStarDim *dim, uint32 row, uint32 pay_mask)
+{
+	uint64		h = 0;
+
+	for (uint32 m = pay_mask; m != 0; m &= m - 1)
+	{
+		const int	c = pg_rightmost_one_pos32(m);
+		uint64		value = 0;
+
+		if (!sift_star_pay_null(dim, c, row))
+		{
+			value = sift_star_pay_bits(dim, c, row);
+			if (dim->shape.pcls[c] == SSC_STR)
+				value = hash_bytes_extended((const unsigned char *) dim->arena + value, sift_star_pay_len(dim, c, row), 0);
+		}
+		h = sift_fold64(h, value);
+	}
+	return sift_fmix64(h);
+}
+
+static bool
+lookup_pay_eq(const SiftStarDim *dim, uint32 left, uint32 right, uint32 pay_mask)
+{
+	for (uint32 m = pay_mask; m != 0; m &= m - 1)
+	{
+		const int	c = pg_rightmost_one_pos32(m);
+		const bool	lnull = sift_star_pay_null(dim, c, left),
+					rnull = sift_star_pay_null(dim, c, right);
+
+		if (lnull != rnull)
+			return false;
+		if (!lnull)
+		{
+			const uint64 lbits = sift_star_pay_bits(dim, c, left),
+						 rbits = sift_star_pay_bits(dim, c, right);
+
+			if (dim->shape.pcls[c] == SSC_STR)
+			{
+				const uint32 len = sift_star_pay_len(dim, c, left);
+
+				if (len != sift_star_pay_len(dim, c, right) ||
+					memcmp(dim->arena + lbits, dim->arena + rbits, len) != 0)
+					return false;
+			}
+			else if (lbits != rbits)
+				return false;
+		}
+	}
+	return true;
+}
+
+static bool
+lookup_payloads_distinct(const SiftStarDim *dim, uint32 pay_mask)
+{
+	uint32	   *rows = NULL;
+	uint32		cap = 0;
+	bool		distinct = true;
+
+	if (dim->unique_keys || pay_mask == 0)
+		return dim->unique_keys;
+	for (uint32 slot = 0; distinct && slot < dim->ht_cap; slot++)
+	{
+		const uint32 head = dim->head[slot];
+		uint32		n = 0, size;
+
+		if (head == 0 || dim->next[head - 1] == 0)
+			continue;
+		for (uint32 r = head; r != 0; r = dim->next[r - 1])
+			n++;
+		size = pg_nextpower2_32(n * 2);
+		if (size > cap)
+		{
+			rows = rows == NULL ? palloc_array(uint32, size) : repalloc_array(rows, uint32, size);
+			cap = size;
+		}
+		memset(rows, 0, size * sizeof(*rows));
+		for (uint32 r = head; r != 0; r = dim->next[r - 1])
+		{
+			uint32		at = (uint32) lookup_pay_hash(dim, r - 1, pay_mask) & (size - 1);
+
+			while (rows[at] != 0 && !lookup_pay_eq(dim, rows[at] - 1, r - 1, pay_mask))
+				at = (at + 1) & (size - 1);
+			if (rows[at] != 0)
+			{
+				distinct = false;
+				break;
+			}
+			rows[at] = r;
+		}
+	}
+	if (rows != NULL)
+		pfree(rows);
+	return distinct;
+}
+
+bool
+two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftTwoExtPlan *ext)
+{
+	if (ext->mapping_entity_dim >= 0)
+	{
+		const SiftStarDim *dim = sift_agg_star_dim_try(star, ext->mapping_entity_dim);
+
+		if (dim == NULL || !sift_agg_ldim_keys_unique(dim))
+			return false;
+	}
+
+	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
+	{
+		const int	d = pg_rightmost_one_pos32(m);
+		const SiftStarDim *dim = sift_agg_star_dim_try(star, d);
+		const uint32 pay_mask = ext->base.rewrite_dist_id != 0 ? ext->lookup_common_pay[d] : ext->lookup_group_pay[d];
+		if (dim == NULL || !lookup_payloads_distinct(dim, pay_mask))
+			return false;
+	}
+	return true;
+}
+
 static uint32
 lookup_head(const SiftStarDim *dim, const TwoLookupKey *bind, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
-	int64		key;
+	const int	k = bind->dim;
+	const SiftZone *z = k < 0 ? &bind->zones[o->g] : NULL;
+	uint64		valid = k >= 0 ? !((grp->dim_null_mask >> k) & 1) : z->nnull != o->gd->nrows;
+	int64		key = valid ? (k >= 0 ? grp->keys[k] : z->min) : 0;
+	SiftVec		kv = {.data = &key,.valid = &valid,.len = 1,.all_valid = valid,.dense = true,.type = SVEC_I64};
+	SiftStarProbe probe = {.key = {&kv},.n = 1};
 	uint32		row;
 
-	if (bind->dim >= 0)
-	{
-		if ((grp->dim_null_mask >> bind->dim) & 1)
-			return 0;
-		key = grp->keys[bind->dim];
-	}
-	else
-	{
-		const SiftZone *z = &bind->zones[o->g];
-
-		if (z->nnull == o->gd->nrows)
-			return 0;
-		key = z->min;
-	}
 	if (dim->dense)
-		return sift_star_dense_row(dim, key);
-	SiftVec		kv = {.data = &key,.len = 1,.all_valid = true,.dense = true,.type = SVEC_I64};
-	SiftStarProbe pr = {.key = {&kv},.n = 1};
-
-	return sift_star_probe(dim, &pr, &row) != 0 ? row : 0;
+		return valid ? sift_star_dense_row(dim, key) : 0;
+	sift_star_probe(dim, &probe, &row);
+	return row;
 }
 
 bool
@@ -453,19 +570,33 @@ two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, con
 	return ctx->sp.entity_star == NULL || lookup_head(ctx->sp.entity_star, &ctx->pb.entity_key, o, grp) != 0;
 }
 
-uint32
-two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
-					   uint32 *rows_out, uint32 cap)
+bool
+two_preagg_lookup_first(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, uint32 *first)
 {
-	const SiftStarDim *dim = ctx->sp.lookup_star;
-	uint32		row = lookup_head(dim, &ctx->pb.lookup_key, o, grp);
-	uint32		n = 0;
+	for (uint32 m = ctx->ext != NULL ? ctx->ext->lookup_dims : 0; m != 0; m &= m - 1)
+	{
+		const int	d = pg_rightmost_one_pos32(m);
 
-	if (dim->dense)
-		return row != 0 ? (rows_out[0] = row, 1) : 0;
-	for (; row != 0 && n < cap; row = dim->next[row - 1])
-		rows_out[n++] = row;
-	return n;
+		first[d] = ctx->lookup_row[d] = lookup_head(ctx->u->pipe->dim[d], &ctx->pb.lookup[d], o, grp);
+		if (first[d] == 0)
+			return false;
+	}
+	return true;
+}
+
+bool
+two_preagg_lookup_next(TwoPreaggCtx *ctx, const uint32 *first)
+{
+	for (uint32 m = ctx->sp.lookup_expand; m != 0; m &= m - 1)
+	{
+		const int	d = pg_rightmost_one_pos32(m);
+		const uint32 next = ctx->u->pipe->dim[d]->next[ctx->lookup_row[d] - 1];
+
+		ctx->lookup_row[d] = next != 0 ? next : first[d];
+		if (next != 0)
+			return true;
+	}
+	return false;
 }
 
 uint64

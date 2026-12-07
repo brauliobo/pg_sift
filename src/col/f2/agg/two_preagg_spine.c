@@ -16,7 +16,6 @@
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
-#include "agg/distinct/pg.h"
 #include "agg/filter/pg.h"
 #include "agg/pg_exec.h"
 #include "agg/star/dense.h"
@@ -24,8 +23,10 @@
 #include "agg/two/hash.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/win/datebin.h"
+#include "col/f2/agg/two_preagg.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
+#include "core/hash.h"
 
 static SiftVecType
 outer_key_vec_type(Oid typid)
@@ -133,7 +134,7 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 			slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
 			u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
 			return false;
-		if (ext != NULL && d == ext->lookup_dim)
+		if (ext != NULL && ((ext->lookup_dims >> d) & 1))
 		{
 			if (dim->shape.mode != SAGG_J_INNER_EQUI || dim->shape.on)
 				return false;
@@ -164,102 +165,6 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 		}
 	}
 	return true;
-}
-
-static bool
-lookup_pay_eq(const SiftStarDim *d, uint32 r0, uint32 r1, uint32 pay_mask)
-{
-	for (uint32 m = pay_mask; m != 0; m &= m - 1)
-	{
-		const int	c = pg_rightmost_one_pos32(m);
-		const bool	n0 = sift_star_pay_null(d, c, r0),
-					n1 = sift_star_pay_null(d, c, r1);
-
-		if (n0 != n1)
-			return false;
-		if (n0)
-			continue;
-		if (d->shape.pcls[c] == SSC_STR)
-		{
-			const uint32 l0 = sift_star_pay_len(d, c, r0),
-						l1 = sift_star_pay_len(d, c, r1);
-
-			if (l0 != l1 || memcmp(d->arena + sift_star_pay_bits(d, c, r0),
-								   d->arena + sift_star_pay_bits(d, c, r1), l0) != 0)
-				return false;
-		}
-		else if (d->shape.pcls[c] == SSC_F64)
-		{
-			double		fa,
-						fb;
-			const uint64 ba = sift_star_pay_bits(d, c, r0),
-						bb = sift_star_pay_bits(d, c, r1);
-
-			memcpy(&fa, &ba, sizeof(fa));
-			memcpy(&fb, &bb, sizeof(fb));
-			if (sift_distinct_f64_bits(fa) != sift_distinct_f64_bits(fb))
-				return false;
-		}
-		else if (sift_star_pay_bits(d, c, r0) != sift_star_pay_bits(d, c, r1))
-			return false;
-	}
-	return true;
-}
-
-static bool
-lookup_payloads_distinct_ok(const SiftStarDim *dim, uint32 pay_mask)
-{
-	if (sift_agg_ldim_keys_unique(dim))
-		return true;
-	if (pay_mask == 0)
-		return false;
-	for (uint32 slot = 0; slot < dim->ht_cap; slot++)
-	{
-		uint32		rows[64];
-		int			n = 0;
-
-		if (dim->head[slot] == 0 || dim->next[dim->head[slot] - 1] == 0)
-			continue;
-		for (uint32 r = dim->head[slot]; r != 0; r = dim->next[r - 1])
-		{
-			if (n == lengthof(rows))
-				return false;
-			for (int i = 0; i < n; i++)
-				if (lookup_pay_eq(dim, rows[i], r - 1, pay_mask))
-					return false;
-			rows[n++] = r - 1;
-		}
-	}
-	return true;
-}
-
-static bool
-lookup_distinct_ok(const SiftStarDim *dim, const SiftAggSpec *outer_spec, const SiftTwoExtPlan *ext)
-{
-	if (sift_agg_ldim_keys_unique(dim))
-		return true;
-	if (ext->has_lookup_jexpr)
-		return false;
-	return lookup_payloads_distinct_ok(dim, ext->lookup_pay_mask) &&
-		(ext->base.rewrite_dist_id == 0 || outer_spec->nsets == 0 ||
-		 lookup_payloads_distinct_ok(dim, ext->common_lookup_pay_mask));
-}
-
-bool
-two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftAggSpec *outer_spec, const SiftTwoExtPlan *ext)
-{
-	const SiftStarDim *dim;
-
-	if (ext->mapping_entity_dim >= 0)
-	{
-		dim = sift_agg_star_dim(star, ext->mapping_entity_dim);
-		if (dim == NULL || !sift_agg_ldim_keys_unique(dim))
-			return false;
-	}
-	if (ext->lookup_dim < 0)
-		return true;
-	dim = sift_agg_star_dim(star, ext->lookup_dim);
-	return dim != NULL && lookup_distinct_ok(dim, outer_spec, ext);
 }
 
 static bool
@@ -331,9 +236,9 @@ add_jexpr_attr(TwoPreaggCtx *ctx, int raw_leaf, Oid typid)
 static bool
 bind_two_jexpr_in(TwoPreaggCtx *ctx, TwoJExpr *je, int c, const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin)
 {
-	if (ctx->ext->lookup_dim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == ctx->ext->lookup_dim)
+	if (rc->derive == 0 && rc->src == SAGG_SRC_DIM && ((ctx->ext->lookup_dims >> rc->dim) & 1))
 	{
-		je->is_attr[c] = false;
+		je->in_dim[c] = rc->dim;
 		je->in_idx[c] = rc->slot;
 	}
 	else if (sift_agg_cells_attr_input_ok(rc))
@@ -343,7 +248,7 @@ bind_two_jexpr_in(TwoPreaggCtx *ctx, TwoJExpr *je, int c, const SiftAggCol *rc, 
 
 		if (ai < 0)
 			return false;
-		je->is_attr[c] = true;
+		je->in_dim[c] = -1;
 		je->in_idx[c] = ai;
 	}
 	else
@@ -479,15 +384,13 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 			if (ext->keys[i].kind == STWO_KEY_SPINE)
 				ctx->sp.spine_expr[i] = ExecInitExpr((Expr *) list_nth((List *) ext->outer_inputs, ext->keys[i].idx), NULL);
 	}
-	if (ext->lookup_dim >= 0)
+	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
 	{
-		const int	ld = ext->lookup_dim;
+		const int	d = pg_rightmost_one_pos32(m);
 
-		ctx->sp.lookup_star = u->pipe->dim[ld];
-		ctx->sp.lookup_raw_leaf = u->cols[u->pipe->fslot[ld][0]].leaf;
-		ctx->sp.lookup_unique_ok = lookup_distinct_ok(ctx->sp.lookup_star, ctx->outer_spec, ext);
-		if (!ctx->sp.lookup_unique_ok)
-			return false;
+		ctx->sp.lookup_leaf[d] = u->cols[u->pipe->fslot[d][0]].leaf;
+		if (!u->pipe->dim[d]->unique_keys)
+			ctx->sp.lookup_expand |= UINT32_C(1) << d;
 	}
 	if (ext->mapping_entity_dim >= 0)
 	{
@@ -728,7 +631,7 @@ eval_two_jexpr(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGrou
 		buf[c][0] = buf[c][1] = 0;
 		in_v[c] = (SiftVec) {.data = buf[c],.valid = valid[c],.len = 1,.dense = true,
 			.type = outer_key_vec_type(je->in_typid[c])};
-		if (je->is_attr[c])
+		if (je->in_dim[c] < 0)
 		{
 			const int	a = je->in_idx[c];
 
@@ -736,7 +639,7 @@ eval_two_jexpr(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGrou
 									ctx->pb.jattr_zones[a], &in_v[c], 0);
 		}
 		else
-			two_preagg_put_lookup_pay(ctx->sp.lookup_star, ctx->lookup_row, je->in_idx[c], &in_v[c], 0);
+			two_preagg_put_lookup_pay(ctx->u->pipe->dim[je->in_dim[c]], ctx->lookup_row[je->in_dim[c]], je->in_idx[c], &in_v[c], 0);
 		in_p[c] = &in_v[c];
 	}
 	sift_agg_pgexpr_eval_one(je->pg, in_p, 0);
@@ -835,7 +738,7 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 										ctx->pb.attr_zones[i], v, n);
 				break;
 			case STWO_KEY_DIM:
-				two_preagg_put_lookup_pay(ctx->sp.lookup_star, ctx->lookup_row, kp->pay, v, n);
+				two_preagg_put_lookup_pay(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, v, n);
 				break;
 			case STWO_KEY_JEXPR:
 			case STWO_KEY_DERIVE:
@@ -958,7 +861,7 @@ two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const 
 				break;
 			case STWO_KEY_DIM:
 				tmp.type = outer_key_vec_type(typid);
-				two_preagg_put_lookup_pay(ctx->sp.lookup_star, ctx->lookup_row, kp->pay, &tmp, 0);
+				two_preagg_put_lookup_pay(ctx->u->pipe->dim[kp->dim], ctx->lookup_row[kp->dim], kp->pay, &tmp, 0);
 				break;
 			case STWO_KEY_JEXPR:
 			case STWO_KEY_DERIVE:

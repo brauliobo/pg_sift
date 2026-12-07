@@ -31,7 +31,7 @@ typedef struct TwoJExpr
 	int			idx;
 	SiftAggPgExpr *pg;
 	int			nin;
-	bool		is_attr[SIFT_AGG_MAX_COLS];
+	int			in_dim[SIFT_AGG_MAX_COLS];
 	int			in_idx[SIFT_AGG_MAX_COLS];
 	Oid			in_typid[SIFT_AGG_MAX_COLS];
 } TwoJExpr;
@@ -71,7 +71,7 @@ typedef struct TwoPartBind
 	int			jattr_zleaf[SIFT_AGG_MAX_KEYS * 2];
 	const SiftZone *jattr_zones[SIFT_AGG_MAX_KEYS * 2];
 	bool		jattr_zones_done[SIFT_AGG_MAX_KEYS * 2];
-	TwoLookupKey lookup_key;
+	TwoLookupKey lookup[SIFT_STAR_MAX_DIMS];
 	TwoLookupKey entity_key;
 	int			mapped_zleaf;	/* physical leaf for mapped_raw_leaf, -1: none */
 	const SiftZone *mapped_zones;
@@ -111,11 +111,10 @@ typedef struct TwoSpineState
 	TupleTableSlot *probe_slot;
 	ExprContext *spine_cx;
 	ExprState  *spine_expr[SIFT_AGG_MAX_KEYS];
-	const SiftStarDim *lookup_star;
-	int			lookup_raw_leaf;
+	int			lookup_leaf[SIFT_STAR_MAX_DIMS];
+	uint32		lookup_expand;
 	const SiftStarDim *entity_star;
 	int			entity_raw_leaf;
-	bool		lookup_unique_ok;
 	int			attr_raw_leaf[SIFT_AGG_MAX_KEYS];
 	int			spine_attr_raw_leaf[SIFT_STAR_MAX_KEYS];
 	bool		filter_is_str[SIFT_TWO_CELLS_MAX_AGGS];
@@ -151,7 +150,7 @@ typedef struct TwoPreaggCtx
 	int32		const_month;
 	bool		has_period_row;
 	uint32		period_row;
-	uint32		lookup_row;
+	uint32		lookup_row[SIFT_STAR_MAX_DIMS];
 	int			rpay[SIFT_AGG_MAX_KEYS];
 	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
 	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
@@ -176,7 +175,6 @@ typedef struct TwoPreaggCtx
 } TwoPreaggCtx;
 
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
-extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const SiftAggSpec *outer_spec, const SiftTwoExtPlan *ext);
 extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
 extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
@@ -185,8 +183,9 @@ extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o
 extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 									   const SiftPreaggGran *gran, uint32 nmatch);
 extern bool two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
-extern uint32 two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
-									   uint32 *rows_out, uint32 cap);
+extern bool two_preagg_lookup_first(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+									   uint32 *first);
+extern bool two_preagg_lookup_next(TwoPreaggCtx *ctx, const uint32 *first);
 extern uint64 two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, int agg);
 extern void two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
 									TupleTableSlot *sp_slot, uint32 n);

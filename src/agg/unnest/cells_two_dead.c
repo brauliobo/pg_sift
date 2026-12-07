@@ -205,7 +205,7 @@ mapping_entity_dim(const SiftTwoDeadLookup *lookup, uint32 dims)
 }
 
 bool
-sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext, int *lookup_dim_out,
+sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext, uint32 *lookup_dims_out,
 							int *dead_left_out, int *mapped_rcol_out)
 {
 	const SiftAggExt *x = inner->ext;
@@ -213,7 +213,6 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftT
 	bool		has_range = false;
 	uint32		lookup_dims = 0;
 
-	*lookup_dim_out = -1;
 	*dead_left_out = -1;
 	*mapped_rcol_out = -1;
 	for (int d = 0; d < x->ndims; d++)
@@ -246,16 +245,13 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftT
 	if (x->resid != NIL && (*dead_left_out < 0 || *mapped_rcol_out < 0 || !sift_agg_two_dead_resid_ok(x, *mapped_rcol_out, ext)))
 		return false;
 	build_dead_lookup(x, *dead_left_out, *mapped_rcol_out, ext);
-	if (pg_popcount32(lookup_dims) == 2)
+	if (pg_popcount32(lookup_dims) > 1)
 	{
 		ext->mapping_entity_dim = mapping_entity_dim(&ext->dead_lookup, lookup_dims);
 		if (ext->mapping_entity_dim >= 0)
 			lookup_dims &= ~(UINT32_C(1) << ext->mapping_entity_dim);
 	}
-	if (pg_popcount32(lookup_dims) > 1)
-		return false;
-	if (lookup_dims != 0)
-		*lookup_dim_out = pg_rightmost_one_pos32(lookup_dims);
+	*lookup_dims_out = lookup_dims;
 	return true;
 }
 

@@ -353,7 +353,7 @@ sort_groups(TwoState *st)
 }
 
 static bool
-arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan, const SiftAggSpec *outer)
+arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan)
 {
 	const SiftAggExt *x = ist->spec->ext;
 	int d = plan->dead_left_dim;
@@ -365,8 +365,7 @@ arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan, const SiftAggSpec *
 			d = -1;
 	return sift_agg_star_open_deferred(ist->star, ist->nsources, d) == SSO_SCAN &&
 		sift_agg_star_one_pass(ist->star) &&
-		(plan->base.rewrite_dist_id == 0 || plan->lookup_dim < 0 ||
-		 ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, outer, plan));
+		ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, plan);
 }
 
 static void
@@ -461,10 +460,6 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 					bailed_inner = true;
 				else
 				{
-					SIFT_INVARIANT(outer_spec == st->spec || plan->base.rewrite_dist_id == 0 ||
-								   plan->lookup_dim < 0 ||
-								   src->ops->jsonb->two_lookup_distinct_ok(ist->star, st->spec, plan),
-								   "two_preagg: fallback with rewritten count(distinct id) requires distinct lookup");
 					sift_two_run_raw(ist, src, igroup, keys, nkeys, estate->es_snapshot);
 					used_fallback = true;
 				}
@@ -674,7 +669,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 				if (run_preagg)
 				{
 					opened_mask |= UINT32_C(1) << a;
-					run_preagg = arm_star_open(ists[a], &plans[a], st->spec);
+					run_preagg = arm_star_open(ists[a], &plans[a]);
 				}
 				if (run_preagg && hash != NULL)
 				{

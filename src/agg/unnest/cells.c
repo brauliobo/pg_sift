@@ -332,9 +332,15 @@ sift_agg_cells_attr_input_ok(const SiftAggCol *k)
 		(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_BOOL || cls == SAGG_C_TEXT);
 }
 
+static bool
+two_lookup_input(const SiftAggCol *col, uint32 lookup_dims)
+{
+	return col->derive == 0 && col->src == SAGG_SRC_DIM && ((lookup_dims >> col->dim) & 1) &&
+		col->slot >= 0 && col->slot < SIFT_STAR_MAX_PAY;
+}
+
 bool
-sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, int ldim,
-							   uint32 *lookup_mask_out, bool *reads_lookup_out)
+sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, uint32 lookup_dims)
 {
 	const SiftAggExt *x = spec->ext;
 	List	   *vars;
@@ -355,19 +361,7 @@ sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, int ldim
 			break;
 		}
 		rc = &x->rcol[v->varattno - 1];
-		if (ldim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == ldim)
-		{
-			if (rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY)
-			{
-				ok = false;
-				break;
-			}
-			if (lookup_mask_out != NULL)
-				*lookup_mask_out |= UINT32_C(1) << rc->slot;
-			if (reads_lookup_out != NULL)
-				*reads_lookup_out = true;
-		}
-		else if (!sift_agg_cells_attr_input_ok(rc))
+		if (!two_lookup_input(rc, lookup_dims) && !sift_agg_cells_attr_input_ok(rc))
 		{
 			ok = false;
 			break;
@@ -378,8 +372,7 @@ sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, int ldim
 }
 
 bool
-sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, int ldim,
-								uint32 *lookup_mask_out, bool *reads_lookup_out)
+sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint32 lookup_dims)
 {
 	const SiftAggDerive *d = &spec->derive[k];
 	SiftAggPgItem it;
@@ -393,16 +386,7 @@ sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, int ldim,
 	{
 		const SiftAggCol *rc = &it.col[c];
 
-		if (ldim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == ldim)
-		{
-			if (rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY)
-				return false;
-			if (lookup_mask_out != NULL)
-				*lookup_mask_out |= UINT32_C(1) << rc->slot;
-			if (reads_lookup_out != NULL)
-				*reads_lookup_out = true;
-		}
-		else if (!sift_agg_cells_attr_input_ok(rc))
+		if (!two_lookup_input(rc, lookup_dims) && !sift_agg_cells_attr_input_ok(rc))
 			return false;
 	}
 	return true;

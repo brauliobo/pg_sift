@@ -431,6 +431,7 @@ TESTING_REGRESS += agg/trunc_zone
 TESTING_REGRESS += agg/two/numeric_rollup
 TESTING_REGRESS += agg/two/wide_numeric_spill
 TESTING_REGRESS += agg/two_level_cell_qual
+TESTING_REGRESS += agg/two_level_multimatch_preagg
 TESTING_REGRESS += agg/two_level_neon_fixes
 TESTING_REGRESS += agg/two_level_rows_consolidated
 TESTING_REGRESS += agg/two_level_rows_consolidated_2

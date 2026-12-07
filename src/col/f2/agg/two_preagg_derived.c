@@ -46,9 +46,10 @@ entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	PlanState *ps;
 	const UnCol *fk;
 	Index origin;
-	const int entity_dim = ctx->ext->mapping_entity_dim >= 0 ? ctx->ext->mapping_entity_dim : ctx->ext->lookup_dim;
+	const uint32 entity_dims = ctx->ext->mapping_entity_dim >= 0
+		? UINT32_C(1) << ctx->ext->mapping_entity_dim : ctx->ext->lookup_dims;
 
-	if (key->src != SAGG_SRC_DIM || key->dim != entity_dim)
+	if (key->src != SAGG_SRC_DIM || !((entity_dims >> key->dim) & 1))
 		return false;
 	dim = &ctx->u->x->dim[key->dim];
 	fk = &ctx->u->cols[ctx->u->pipe->fslot[key->dim][0]];

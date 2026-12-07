@@ -25,8 +25,7 @@ extern bool sift_agg_unnest_two_level(const struct SiftAggSpec *outer_spec, stru
 									  ScanKey keys, int nkeys, Snapshot snap,
 									  const struct SiftScopeRouter *router, struct SiftAggScanStats *stats,
 									  struct SiftAggStarRun *star, bool *used_fallback);
-extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const struct SiftAggSpec *outer_spec,
-											const struct SiftTwoExtPlan *ext);
+extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const struct SiftTwoExtPlan *ext);
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_H */
