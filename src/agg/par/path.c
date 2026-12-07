@@ -475,10 +475,11 @@ static bool
 threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	const SiftStoreOps *ops = spec->nparts == 0 ? sift_store_ops_for_oid(spec->relid, spec->is_table) : NULL;
-	const double granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
+	double		granules;
 
 	if (ops == NULL || ops->order == NULL || !(ops->order->rows_serves & SIFT_ROWS_MORSELS))
 		return false;
+	granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
 	return (sift_agg_pin_wanted(spec) && granules >= 2.0) ||
 		((sift_agg_par_wanted(spec) || unnest_threads_wanted(spec)) && granules >= SIFT_PAR_ITEMS_MIN);
 }
@@ -863,7 +864,6 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 static bool
 two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
-	const SiftStoreOps *ops;
 	const FromExpr *fj;
 	const Node *fnode;
 
@@ -885,9 +885,17 @@ two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec
 		root->parse->hasWindowFuncs || root->parse->hasTargetSRFs ||
 		root->parse->limitCount != NULL || root->parse->limitOffset != NULL || groups < rel->rows * 0.5)
 		return false;
-	ops = sift_store_ops_for_oid(spec->relid, spec->is_table);
-	return ops != NULL && ops->preagg != NULL && ops->preagg->keeps_cubes != NULL &&
-		ops->preagg->keeps_cubes(spec->relid, spec->is_table);
+	for (int k = 0; k < Max(spec->nparts, 1); k++)
+	{
+		const Oid	relid = sift_agg_spec_part_oid(spec, k);
+		const bool	is_table = sift_agg_spec_part_is_table(spec, k);
+		const SiftStoreOps *ops = sift_store_ops_for_oid(relid, is_table);
+
+		if (ops == NULL || ops->preagg == NULL || ops->preagg->keeps_cubes == NULL ||
+			!ops->preagg->keeps_cubes(relid, is_table))
+			return false;
+	}
+	return true;
 }
 
 const char *

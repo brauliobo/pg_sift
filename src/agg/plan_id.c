@@ -95,33 +95,37 @@ sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
 
 		if (got != NULL && strcmp(got, arm) == 0)
 			return true;
-		return ((const CustomScan *) p)->methods == &sift_agg_rank_plan_methods &&
-			sift_agg_plan_top_arm_used(p->lefttree, arm);
-	}
-	switch (nodeTag(p))
-	{
-		case T_Agg:
-		case T_Group:
-		case T_Sort:
-		case T_IncrementalSort:
-		case T_Limit:
-		case T_Result:
-		case T_WindowAgg:
-		case T_ProjectSet:
-		case T_Unique:
-		case T_Material:
-		case T_Gather:
-		case T_GatherMerge:
+		if (((const CustomScan *) p)->methods == &sift_agg_rank_plan_methods)
 			return sift_agg_plan_top_arm_used(p->lefttree, arm);
-		case T_Append:
-			kids = ((const Append *) p)->appendplans;
-			break;
-		case T_MergeAppend:
-			kids = ((const MergeAppend *) p)->mergeplans;
-			break;
-		default:
+		if (!sift_is_scope_scan((const CustomScan *) p))
 			return false;
+		kids = ((const CustomScan *) p)->custom_plans;
 	}
+	else
+		switch (nodeTag(p))
+		{
+			case T_Agg:
+			case T_Group:
+			case T_Sort:
+			case T_IncrementalSort:
+			case T_Limit:
+			case T_Result:
+			case T_WindowAgg:
+			case T_ProjectSet:
+			case T_Unique:
+			case T_Material:
+			case T_Gather:
+			case T_GatherMerge:
+				return sift_agg_plan_top_arm_used(p->lefttree, arm);
+			case T_Append:
+				kids = ((const Append *) p)->appendplans;
+				break;
+			case T_MergeAppend:
+				kids = ((const MergeAppend *) p)->mergeplans;
+				break;
+			default:
+				return false;
+		}
 	foreach_ptr(Plan, k, kids)
 		if (sift_agg_plan_top_arm_used(k, arm))
 			return true;

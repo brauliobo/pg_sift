@@ -200,8 +200,10 @@ CREATE TABLE pqc2 PARTITION OF pqc FOR VALUES IN (2);
 -- two partitions of 200,000 rows beside one of 30: pricing by the first partition alone would be off by four orders of magnitude
 INSERT INTO pqc SELECT i, CASE WHEN i <= 30 THEN 0 ELSE 1 + i % 2 END, i % 10 FROM generate_series(1, 400000) i;
 CREATE TABLE pqf AS TABLE pqc;
+SET max_parallel_maintenance_workers = 0;
 CREATE INDEX pqc_col ON pqc USING sift_col (id, k, v);
 CREATE INDEX pqf_col ON pqf USING sift_col (id, k, v);
+RESET max_parallel_maintenance_workers;
 VACUUM ANALYZE pqc, pqf;
 CREATE FUNCTION pq_cost(q text) RETURNS float8 LANGUAGE plpgsql AS $$
 DECLARE l text;
