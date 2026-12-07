@@ -62,6 +62,7 @@ typedef struct TwoPlan
 	bool		sorted;			/* the groups can leave in the order of the GROUP BY: no grouping sets, and a sort operator for every key */
 	List	   *sort;			/* of each key of the GROUP BY: its column of the group tuple, sort operator, collation and nulls_first */
 	char	   *why;			/* the first reason the statement is no two-level aggregate */
+	uint8		tables_mode;	/* bit 0: exact arm_tables match; bit 1: matching with optional 1-row lateral omitted */
 	bool		candidate;		/* an arm is a Sift Aggregate scan: a refusal of the arms is worth reporting (a statement whose arms the scan does not answer names none) */
 } TwoPlan;
 

@@ -545,12 +545,15 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 					{
 						const Plan *dim = list_nth(cs->custom_plans, narms + d);
 						const List *dm = list_nth_node(List, dims, d);
+						const List *ops = list_length(dm) >= 4 ? (const List *) lfourth(dm) : NIL;
 
 						if (plan_exec_unconditional(w, dim, target, target_raise_mask, check_siblings))
 							return true;
 						if (check_siblings &&
 							(plan_may_raise(w, dim, target_raise_mask) ||
-							 (list_length(dm) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(dm)))))
+							 (list_length(dm) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(dm))) ||
+							 (list_length(dm) >= 3 && virtual_expr_may_raise(NULL, (const Node *) lthird(dm))) ||
+							 (list_length(ops) >= 4 && virtual_expr_may_raise(NULL, (const Node *) lfourth(ops)))))
 							return false;
 					}
 					if (ndims > 0 || narms > 1)
@@ -558,6 +561,9 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 						{
 							const Plan *arm = list_nth(cs->custom_plans, i);
 
+							if (i > 0 && check_siblings && list_length(dims_priv) >= 2 &&
+								virtual_expr_may_raise(NULL, (const Node *) lsecond(dims_priv)))
+								return false;
 							if (plan_exec_unconditional(w, arm, target, target_raise_mask, check_siblings))
 								return true;
 							if (check_siblings && plan_may_raise(w, arm, target_raise_mask))

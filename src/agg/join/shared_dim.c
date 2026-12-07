@@ -389,7 +389,7 @@ plan_canon_str_cx(const PlanState *ps, CanonCtx *cx, StringInfo buf)
 		const SiftAggSpec *sp = st->spec;
 		const SiftAggExt *x = sp->ext;
 
-		if (p->qual != NIL || sp->rows || sp->topk != 0 || sp->nparts > 0 || sp->text_indexoid != InvalidOid ||
+		if (p->qual != NIL || !bms_is_empty(p->extParam) || sp->rows || sp->topk != 0 || sp->lock_k != 0 || sp->nparts > 0 || sp->text_indexoid != InvalidOid ||
 			sp->nsets > 0 || sp->nfuncs > 0 || sp->having || sp->constant_groups || sp->tid_range || sp->affine)
 			return false;
 		appendStringInfo(buf, "A:%u:%d:%s:%s:%s:%s:%s:%d:%d", sp->relid, sp->is_table, nodeToString(sp->indexqual),
@@ -663,8 +663,8 @@ nestloop_open(const NestLoopState *nls, const SiftAggXDim *xd, List *kexprs, Lis
 		const Limit *lim = (const Limit *) inner->plan;
 		const Const *lc;
 
-		if (lim->limitOffset != NULL || lim->limitCount == NULL || lim->plan.qual != NIL ||
-			lim->plan.initPlan != NIL || inner->subPlan != NIL)
+		if (lim->limitOption != LIMIT_OPTION_COUNT || lim->limitOffset != NULL || lim->limitCount == NULL ||
+			lim->plan.qual != NIL || lim->plan.initPlan != NIL || inner->subPlan != NIL)
 			return false;
 		lc = (const Const *) eval_const_expressions(NULL, lim->limitCount);
 		if (lc == NULL || !IsA(lc, Const) || lc->constisnull || lc->consttype != INT8OID || DatumGetInt64(lc->constvalue) != 1)

@@ -286,6 +286,7 @@ sift_two_optional_lateral(const PlannerInfo *sub, Index rti)
 	const RangeTblEntry *rte = planner_rt_fetch(rti, sub);
 	const Query *sq;
 	const Const *lim;
+	bool		has_func = false;
 
 	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || (sq = rte->subquery) == NULL ||
 		sq->commandType != CMD_SELECT || sq->setOperations != NULL || sq->hasModifyingCTE ||
@@ -294,6 +295,14 @@ sift_two_optional_lateral(const PlannerInfo *sub, Index rti)
 		return false;
 	lim = (const Const *) eval_const_expressions(NULL, sq->limitCount);
 	if (lim == NULL || !IsA(lim, Const) || lim->constisnull || lim->consttype != INT8OID || DatumGetInt64(lim->constvalue) != 1)
+		return false;
+	foreach_node(RangeTblEntry, r, sub->parse->rtable)
+		if (r->rtekind == RTE_FUNCTION)
+		{
+			has_func = true;
+			break;
+		}
+	if (!has_func)
 		return false;
 	foreach_node(SpecialJoinInfo, sj, sub->join_info_list)
 		if (sj->jointype == JOIN_LEFT && bms_membership(sj->syn_righthand) == BMS_SINGLETON && bms_is_member(rti, sj->syn_righthand))

@@ -185,7 +185,7 @@ from_table(const Query *q, Index rti)
  * the arms of one scan join the same
  */
 static List *
-arm_tables(PlannerInfo *sub)
+arm_tables(PlannerInfo *sub, bool drop_opt)
 {
 	List	   *rels = NIL;
 
@@ -194,7 +194,7 @@ arm_tables(PlannerInfo *sub)
 		const RelOptInfo *r = sub->simple_rel_array[i];
 
 		if (r == NULL ? planner_rt_fetch(i, sub)->rtekind == RTE_RELATION :
-			(r->reloptkind == RELOPT_BASEREL && !sift_two_optional_lateral(sub, i)))
+			(r->reloptkind == RELOPT_BASEREL && (!drop_opt || !sift_two_optional_lateral(sub, i))))
 			rels = lappend_oid(rels, from_table(sub->parse, i));
 	}
 	list_sort(rels, list_oid_cmp);
@@ -235,8 +235,14 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	t->candidate = true;
 	if ((a->id = row_id(a->sub)) == NIL)
 		return refused(t, psprintf("arm %d groups by no unique row id", t->narms + 1));
-	if (t->narms > 0 && !equal(arm_tables(a->sub), arm_tables(t->arm[0].sub)))
-		return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
+	if (t->narms > 0)
+	{
+		const uint8 m = (equal(arm_tables(a->sub, false), arm_tables(t->arm[0].sub, false)) ? 1 : 0) |
+						(equal(arm_tables(a->sub, true), arm_tables(t->arm[0].sub, true)) ? 2 : 0);
+
+		if ((t->tables_mode &= m) == 0)
+			return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
+	}
 	foreach_ptr(Var, v, vars)
 		a->cols = lappend(a->cols, get_tle_by_resno(q->targetList, v->varattno)->expr);
 	a->path = &create_subqueryscan_path(t->root, rel, path, list_length(a->sub->processed_tlist) == t->ncols, NIL, NULL)->path;
@@ -948,7 +954,7 @@ sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo 
 	if (stage != UPPERREL_GROUP_AGG || !sift_enable_agg || !root->parse->hasAggs || IS_DUMMY_REL(input_rel))
 		return;
 
-	TwoPlan		t = {.root = root,.input = input_rel};
+	TwoPlan		t = {.root = root,.input = input_rel,.tables_mode = 3};
 
 	if (!sift_two_from(&t))
 		return;

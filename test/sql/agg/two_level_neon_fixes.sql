@@ -200,6 +200,73 @@ LEFT JOIN LATERAL (
 GROUP BY pf.entity_id, lm.kind
 $q$);
 
+-- 5) NestLoop shared dim must not share FETCH FIRST 1 ROW ONLY with FETCH FIRST 1 ROW WITH TIES
+CREATE INDEX label_maps_sub_idx ON label_maps (kind, cat, sub);
+VACUUM (FREEZE, ANALYZE) label_maps;
+SET enable_memoize = off;
+SET enable_material = off;
+
+\set q_nl_only 'SELECT ''a'' AS mode, sub.mapped, count(*) AS n FROM facts f JOIN (SELECT e.id, rm.mapped FROM entities e JOIN LATERAL (SELECT lm.mapped FROM label_maps lm WHERE lm.kind = e.kind AND lm.cat = ''cat_0'' ORDER BY lm.sub FETCH FIRST 1 ROW ONLY) rm ON true OFFSET 0) sub ON sub.id = f.entity_id GROUP BY sub.mapped UNION ALL SELECT ''b'' AS mode, sub.mapped, count(*) AS n FROM facts f JOIN (SELECT e.id, rm.mapped FROM entities e JOIN LATERAL (SELECT lm.mapped FROM label_maps lm WHERE lm.kind = e.kind AND lm.cat = ''cat_0'' ORDER BY lm.sub FETCH FIRST 1 ROW ONLY) rm ON true OFFSET 0) sub ON sub.id = f.entity_id GROUP BY sub.mapped'
+SELECT (check_parity(:'q_nl_only')).*, (lm_lookup_info(:'q_nl_only')).shared_lookups;
+
+\set q_nl_ties 'SELECT ''only'' AS mode, sub.mapped, count(*) AS n FROM facts f JOIN (SELECT e.id, rm.mapped FROM entities e JOIN LATERAL (SELECT lm.mapped FROM label_maps lm WHERE lm.kind = e.kind AND lm.cat = ''cat_0'' ORDER BY lm.sub FETCH FIRST 1 ROW ONLY) rm ON true OFFSET 0) sub ON sub.id = f.entity_id GROUP BY sub.mapped UNION ALL SELECT ''ties'' AS mode, sub.mapped, count(*) AS n FROM facts f JOIN (SELECT e.id, rm.mapped FROM entities e JOIN LATERAL (SELECT lm.mapped FROM label_maps lm WHERE lm.kind = e.kind AND lm.cat = ''cat_0'' ORDER BY lm.sub FETCH FIRST 1 ROW WITH TIES) rm ON true OFFSET 0) sub ON sub.id = f.entity_id GROUP BY sub.mapped'
+SELECT (check_parity(:'q_nl_ties')).*, (lm_lookup_info(:'q_nl_ties')).shared_lookups;
+
+RESET enable_memoize;
+RESET enable_material;
+
+-- 6) Genuinely fused timestamp Two-Level Aggregate: fuses when quiet, refuses fusion when dim qual OR spine_keys may raise (22012 vs 22008)
+CREATE TABLE ts_facts (
+  id bigint PRIMARY KEY,
+  ts timestamp NOT NULL,
+  dim text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO ts_facts (id, ts, dim)
+SELECT g,
+       CASE WHEN g = 1 THEN TIMESTAMP '4713-01-01 BC'
+            ELSE TIMESTAMP '2025-01-01' + (g || ' hours')::interval END,
+       'dim_' || (g % 3)
+FROM generate_series(1, 10000) g;
+CREATE INDEX ts_facts_sift_idx ON ts_facts USING sift_col (id, ts, dim);
+VACUUM (FREEZE, ANALYZE) ts_facts;
+
+CREATE FUNCTION ts_fuse_info(q text)
+RETURNS TABLE (shared_scans int, two_level int) LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	shared_scans := 0;
+	two_level := 0;
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF) ' || q LOOP
+		IF l ~ 'Aggregates Sharing Scan: 2' THEN shared_scans := shared_scans + 1; END IF;
+		IF l ~ 'Custom Scan \(Sift Two-Level Aggregate\)' THEN two_level := two_level + 1; END IF;
+	END LOOP;
+	RETURN NEXT;
+EXCEPTION WHEN OTHERS THEN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'Custom Scan \(Sift Two-Level Aggregate\)' THEN two_level := two_level + 1; END IF;
+	END LOOP;
+	RETURN NEXT;
+END $$;
+
+-- Safe spine (x = 1) + safe timestamp rows genuinely fuses inner arm of Sift Two-Level Aggregate with arm1
+UPDATE d_dim SET x = 1;
+\set q_two_ts_fused 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 1 GROUP BY dim UNION ALL (WITH spine AS (SELECT d FROM d_dim WHERE x > 0), per_fact AS (SELECT f.id, f.dim, date_trunc(''millennium'', f.ts) AS m, count(*) AS c FROM ts_facts f WHERE f.id > 1 GROUP BY f.id, f.dim, date_trunc(''millennium'', f.ts)) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s JOIN per_fact pf ON pf.dim = s.d GROUP BY pf.dim)'
+SELECT (check_parity(:'q_two_ts_fused')).*, (ts_fuse_info(:'q_two_ts_fused')).*;
+
+-- Raising dim qual (WHERE 1 / x > 0) AND raising spine_keys (ON pf.dim = 'dim_' || (1 / s.x)::text) must match PG 22012 (not fused 22008)
+UPDATE d_dim SET x = 0;
+\set q_two_ts_qual_raise 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 0 GROUP BY dim UNION ALL (WITH spine AS (SELECT d FROM d_dim WHERE 1 / x > 0), per_fact AS (SELECT f.id, f.dim, date_trunc(''millennium'', f.ts) AS m, count(*) AS c FROM ts_facts f WHERE f.id > 0 GROUP BY f.id, f.dim, date_trunc(''millennium'', f.ts)) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s JOIN per_fact pf ON pf.dim = s.d GROUP BY pf.dim)'
+SELECT (ts_fuse_info(:'q_two_ts_qual_raise')).two_level,
+       outcome(:'q_two_ts_qual_raise', true) AS ts_qual_on,
+       outcome(:'q_two_ts_qual_raise', false) AS ts_qual_off;
+
+\set q_two_ts_key_raise 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 0 GROUP BY dim UNION ALL (WITH spine AS (SELECT d, x FROM d_dim), per_fact AS (SELECT f.id, f.dim, date_trunc(''millennium'', f.ts) AS m, count(*) AS c FROM ts_facts f WHERE f.id > 0 GROUP BY f.id, f.dim, date_trunc(''millennium'', f.ts)) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s JOIN per_fact pf ON pf.dim = (''dim_'' || (1 / s.x)::text) GROUP BY pf.dim)'
+SELECT (ts_fuse_info(:'q_two_ts_key_raise')).two_level,
+       outcome(:'q_two_ts_key_raise', true) AS ts_key_on,
+       outcome(:'q_two_ts_key_raise', false) AS ts_key_off;
+
+DROP FUNCTION ts_fuse_info(text);
+DROP TABLE ts_facts;
 DROP FUNCTION cte_plan_info(text);
 DROP FUNCTION lm_lookup_info(text);
 DROP FUNCTION outcome(text, bool);
