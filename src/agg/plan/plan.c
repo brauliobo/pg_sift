@@ -965,7 +965,7 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	CustomScan *cs = makeNode(CustomScan);
 	SiftAggSpec *spec = sift_agg_spec_unpack(linitial(best->custom_private), NULL);
 
-	sift_agg_arm_used(spec->rows ? "topn" : "single");
+	sift_agg_arm_used(root->query_level, spec->rows ? "topn" : "single");
 	cs->scan.plan.targetlist = sift_vn_rewrite_tlist(tlist);
 	if (spec->rows)
 		cs->scan.plan.targetlist = (List *) sift_agg_rows_window_aggs((Node *) cs->scan.plan.targetlist);

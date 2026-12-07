@@ -964,7 +964,7 @@ two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	List	   *inputs = lfourth(best->custom_private);
 	const int	narms = list_length(custom_plans) - (dims != NIL ? list_length(linitial(dims)) : 0);
 
-	sift_agg_arm_used(TWO_ARM);
+	sift_agg_arm_used(root->query_level, TWO_ARM);
 	dims = sift_two_pack_dims(dims, narms, custom_plans, &inputs);
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;

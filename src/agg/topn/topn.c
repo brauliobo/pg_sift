@@ -629,7 +629,7 @@ sift_agg_topn_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, Li
 {
 	const SiftAggTopNSpec *spec = sift_agg_topn_spec_unpack(linitial(best->custom_private));
 
-	sift_agg_arm_used("topn");
+	sift_agg_arm_used(root->query_level, "topn");
 	return sift_agg_plan_scan(root, best, tlist, &sift_agg_topn_plan_methods, spec->indexoid, (Node *) list_make3(spec->limit, spec->offset, lthird(best->custom_private)));
 }
 

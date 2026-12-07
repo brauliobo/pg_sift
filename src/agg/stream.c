@@ -639,7 +639,7 @@ sift_agg_stream_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, 
 	Plan	   *plan = sift_agg_plan_scan(root, best, tlist, &sift_agg_stream_plan_methods, (Oid) linitial_int(linitial(priv)),
 										 (Node *) list_make3(list_nth(priv, PRIV_KEYS), list_nth(priv, PRIV_AGGS), list_nth(priv, PRIV_QUALS)));
 
-	sift_agg_arm_used("single");
+	sift_agg_arm_used(root->query_level, "single");
 	plan->qual = list_nth(best->custom_private, PRIV_HAVING);
 	return plan;
 }

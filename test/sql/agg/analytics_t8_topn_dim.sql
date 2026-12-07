@@ -232,10 +232,11 @@ WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM top_entitie
 GROUP BY 1, 2
 $q$);
 
--- GROUP B: sift.explain_why() truthfulness on genuine PARTIAL_SIFT vs plain wrapper
+-- GROUP B: sift.explain_why() truthfulness on genuine PARTIAL_SIFT vs plain wrapper / CTE+join
 -- Target after fix:
 --   W1: outer_sift=f, inner_sift=t, why_used=f, why_slug IS NOT NULL (outer refusal NOT masked by inner!)
 --   W2: why_used=t, why_slug IS NULL (plain wrapper with no outer agg stays used=t)
+--   W3/W4: why_used=t, why_slug IS NULL (CTE agg joined at top level does not crash or misclassify)
 SELECT label, outer_sift, inner_sift, no_pg_fact_scan, parity_ok, why_used,
        why_slug IS NOT NULL AS has_why_slug
 FROM check_target('W1_outer_refused_inner_used', $q$
@@ -262,6 +263,24 @@ UNION ALL
         run_outcome($q$SELECT * FROM (SELECT entity_id, count(*) FROM facts WHERE deleted_at IS NULL GROUP BY 1 OFFSET 0) sub$q$, true),
         w.used, w.slug IS NOT NULL
  FROM sift.explain_why($q$SELECT * FROM (SELECT entity_id, count(*) FROM facts WHERE deleted_at IS NULL GROUP BY 1 OFFSET 0) sub$q$) w
+ WHERE w.arm = 'single' LIMIT 1)
+UNION ALL
+(SELECT 'W3_cte_agg_top_join_used', false,
+        run_plan($q$WITH agg_cte AS (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.cnt DESC, a.entity_id ASC LIMIT 10$q$) LIKE '%Custom Scan (Sift Aggregate)%',
+        true,
+        run_outcome($q$WITH agg_cte AS (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.cnt DESC, a.entity_id ASC LIMIT 10$q$, false) =
+        run_outcome($q$WITH agg_cte AS (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.cnt DESC, a.entity_id ASC LIMIT 10$q$, true),
+        w.used, w.slug IS NOT NULL
+ FROM sift.explain_why($q$WITH agg_cte AS (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.cnt DESC, a.entity_id ASC LIMIT 10$q$) w
+ WHERE w.arm = 'single' LIMIT 1)
+UNION ALL
+(SELECT 'W4_cte_agg_mat_top_join_used', false,
+        run_plan($q$WITH agg_cte AS MATERIALIZED (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.entity_id LIMIT 10$q$) LIKE '%Custom Scan (Sift Aggregate)%',
+        true,
+        run_outcome($q$WITH agg_cte AS MATERIALIZED (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.entity_id LIMIT 10$q$, false) =
+        run_outcome($q$WITH agg_cte AS MATERIALIZED (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.entity_id LIMIT 10$q$, true),
+        w.used, w.slug IS NOT NULL
+ FROM sift.explain_why($q$WITH agg_cte AS MATERIALIZED (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.entity_id LIMIT 10$q$) w
  WHERE w.arm = 'single' LIMIT 1);
 
 -- GROUP C: Safety negative tests (error parity when facts returns 0 rows)

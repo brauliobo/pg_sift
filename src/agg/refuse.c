@@ -139,31 +139,32 @@ explain_note(const char *arm, const char *slug, const char *reason)
 static void
 emit(const char *name, AggRefusal why, const char *detail, bool used, double scan, double normal)
 {
-	const char *slug = refusals[why].slug;
-	const char *action = refusals[why].action;
-	const char *reason = why == AGG_REFUSE_NONE ? NULL : detail ? psprintf("%s (%s)", refusals[why].text, detail) : refusals[why].text;
+	const bool	has_why = why > AGG_REFUSE_NONE && why < AGG_REFUSE_COUNT;
+	const char *slug = has_why ? refusals[why].slug : NULL;
+	const char *action = has_why ? refusals[why].action : NULL;
+	const char *reason = !has_why ? NULL : detail ? psprintf("%s (%s)", refusals[why].text, detail) : refusals[why].text;
 
 	if (why_store != NULL)
 	{
 		Datum		v[WHY_NCOLS];
-		bool		n[WHY_NCOLS] = {false, false, used, used, used};
+		bool		n[WHY_NCOLS] = {false, false, used || slug == NULL, used || reason == NULL, used || action == NULL};
 		int			cost = why_desc->natts - 2;
 
 		v[0] = CStringGetTextDatum(name);
 		v[1] = BoolGetDatum(used);
-		v[2] = used ? (Datum) 0 : CStringGetTextDatum(slug);
-		v[3] = used ? (Datum) 0 : CStringGetTextDatum(reason);
-		v[4] = used ? (Datum) 0 : CStringGetTextDatum(action);
+		v[2] = n[2] ? (Datum) 0 : CStringGetTextDatum(slug);
+		v[3] = n[3] ? (Datum) 0 : CStringGetTextDatum(reason);
+		v[4] = n[4] ? (Datum) 0 : CStringGetTextDatum(action);
 		v[cost] = Float8GetDatum(scan);
 		v[cost + 1] = Float8GetDatum(normal);
 		n[cost] = scan == 0;
 		n[cost + 1] = scan == 0 || normal < 0;
 		tuplestore_putvalues(why_store, why_desc, v, n);
 	}
-	else if (!used && explaining)
+	else if (!used && slug != NULL && reason != NULL && explaining)
 		explain_note(name, slug, reason);
-	else if (!used && notice_refusals)
-		ereport(NOTICE, (errmsg("Sift aggregate candidate declined [%s] — %s", slug, reason), errdetail("arm: %s", name), errhint("%s", action)));
+	else if (!used && slug != NULL && reason != NULL && notice_refusals)
+		ereport(NOTICE, (errmsg("Sift aggregate candidate declined [%s] — %s", slug, reason), errdetail("arm: %s", name), errhint("%s", action ? action : "")));
 }
 
 /* a decision about the plan of the statement as a whole */
@@ -284,10 +285,15 @@ sift_agg_arm_cost_note(const char *arm, double scan, const char *note)
 }
 
 void
-sift_agg_arm_used(const char *arm)
+sift_agg_arm_used(int level, const char *arm)
 {
 	if (noting_arms())
+	{
+		const int	prev = sift_agg_refuse_enter_level(level);
+
 		arm_of(arm)->used = true;
+		sift_agg_refuse_leave_level(prev);
+	}
 }
 
 /* the first reason stays, but for one about the shape of another form of the statement, or about the scan of a larger table than the one the first names (an unsized one names none) */
@@ -389,7 +395,7 @@ arm_why(const ArmPrice *a)
 	if (a->used)
 		return AGG_REFUSE_NONE;
 	if (isinf(a->scan) || a->placed || refused_larger(a))
-		return a->why;
+		return a->why != AGG_REFUSE_NONE ? a->why : AGG_REFUSE_OTHER;
 	return a->spill > 0 && a->normal >= 0 && a->scan - a->spill <= a->normal ? AGG_REFUSE_GROUP_MEMORY : AGG_REFUSE_COST;
 }
 

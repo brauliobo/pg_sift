@@ -67,7 +67,7 @@ extern void sift_agg_arm_priced(const char *arm, double scan, double normal);
  * rows: those of the table it scans (0: not named)
  */
 extern void sift_agg_arm_priced_spill(const char *arm, double rows, double scan, double normal, double spill, const char *detail);
-extern void sift_agg_arm_used(const char *arm);
+extern void sift_agg_arm_used(int level, const char *arm);
 /* EXPLAIN (SIFT): what the arm's path of cost scan was priced from, named beside its cost refusal when that path is the arm's cheapest */
 extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *note);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
