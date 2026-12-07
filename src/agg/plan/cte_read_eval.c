@@ -586,10 +586,7 @@ sift_cte_inlined(const CommonTableExpr *cte)
 
 bool
 sift_cte_is_jsonb_srf_oid(Oid funcid)
-{
-	return sift_agg_jsonb_srf_want_type(funcid) != NULL ||
-		funcid == F_JSONB_TO_RECORDSET || funcid == F_JSONB_TO_RECORD;
-}
+{ return sift_agg_jsonb_srf_want_type(funcid) != NULL || funcid == F_JSONB_TO_RECORDSET || funcid == F_JSONB_TO_RECORD; }
 
 bool
 sift_cte_body_filters(const Query *body)
@@ -600,8 +597,7 @@ sift_cte_body_filters(const Query *body)
 		(body->jointree != NULL &&
 		 (body->jointree->quals != NULL || list_length(body->jointree->fromlist) != 1 ||
 		  !IsA(linitial(body->jointree->fromlist), RangeTblRef))) ||
-		list_length(body->rtable) != 1 ||
-		linitial_node(RangeTblEntry, body->rtable)->rtekind != RTE_RELATION;
+		list_length(body->rtable) != 1 || linitial_node(RangeTblEntry, body->rtable)->rtekind != RTE_RELATION;
 }
 
 static bool
@@ -611,7 +607,6 @@ join_quals_raise_walker(Node *n, Query *chk)
 	if (IsA(n, JoinExpr))
 	{
 		const JoinExpr *j = (const JoinExpr *) n;
-
 		return (j->quals != NULL && agg_query_expr_may_raise(chk, j->quals)) ||
 			join_quals_raise_walker(j->larg, chk) || join_quals_raise_walker(j->rarg, chk);
 	}
@@ -625,8 +620,7 @@ static void
 append_fence_rtis(const Query *q, const Bitmapset *rtis, List **out)
 {
 	for (int rti = -1; (rti = bms_next_member(rtis, rti)) >= 0;)
-		if (rti >= 1 && rti <= list_length(q->rtable))
-			*out = list_append_unique_ptr(*out, rt_fetch(rti, q->rtable));
+		if (rti >= 1 && rti <= list_length(q->rtable)) *out = list_append_unique_ptr(*out, rt_fetch(rti, q->rtable));
 }
 
 static bool
@@ -635,8 +629,7 @@ any_sublink_walker(Node *n, void *cx)
 	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, SubLink))
-		return ((const SubLink *) n)->subLinkType == ANY_SUBLINK;
+	if (IsA(n, SubLink)) return ((const SubLink *) n)->subLinkType == ANY_SUBLINK;
 	return !IsA(n, Query) && expression_tree_walker(n, any_sublink_walker, cx);
 }
 
@@ -724,6 +717,27 @@ expr_refs_rtis(Node *expr, const Bitmapset *reach_rtis, const Bitmapset *jsonb_r
 }
 
 static bool
+has_level0_agg_walker(Node *n, void *cx)
+{
+	if (n == NULL) return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Aggref)) return ((const Aggref *) n)->agglevelsup == 0 || expression_tree_walker(n, has_level0_agg_walker, cx);
+	return !IsA(n, Query) && !IsA(n, SubLink) && expression_tree_walker(n, has_level0_agg_walker, cx);
+}
+
+static bool
+expr_has_preagg_raise(Node *n, Query *chk)
+{
+	if (n == NULL) return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if ((IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0) ||
+		IsA(n, SubLink) || !has_level0_agg_walker(n, NULL))
+		return agg_query_expr_may_raise(chk, n);
+	return expression_tree_walker(n, expr_has_preagg_raise, chk);
+}
+
+static bool
 tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bitmapset *reach_rtis,
 				 const Bitmapset *jsonb_rtis, bool *need_fence, bool *only_jsonb)
 {
@@ -731,19 +745,17 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 
 	*need_fence = false;
 	*only_jsonb = true;
-	if (list_length(chk->targetList) != list_length(f->targetList))
-		return false;
+	if (list_length(chk->targetList) != list_length(f->targetList)) return false;
 	foreach(lc, chk->targetList)
 	{
 		TargetEntry *te = lfirst_node(TargetEntry, lc);
 		const TargetEntry *orig = list_nth_node(TargetEntry, f->targetList, foreach_current_index(lc));
 
-		if (!agg_query_expr_may_raise(chk, (Node *) te->expr))
-			continue;
+		if (!agg_query_expr_may_raise(chk, (Node *) te->expr)) continue;
+		if (chk->hasAggs && !expr_has_preagg_raise((Node *) te->expr, chk)) continue;
 		if (expr_refs_rtis((Node *) te->expr, reach_rtis, jsonb_rtis, only_jsonb))
 		{
-			if (!uncond && !filters)
-				return false;
+			if (!uncond && !filters) return false;
 			*need_fence = true;
 			continue;
 		}
@@ -805,10 +817,8 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 				continue;
 			}
 			reach_rtis = bms_add_member(reach_rtis, rti);
-			if (is_jsonb)
-				jsonb_rtis = bms_add_member(jsonb_rtis, rti);
-			if (fn_raises && filters)
-				append_fence_rtis(q, all_read_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
+			if (is_jsonb) jsonb_rtis = bms_add_member(jsonb_rtis, rti);
+			if (fn_raises && filters) append_fence_rtis(q, all_read_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
 		}
 		else if ((rte->rtekind != RTE_SUBQUERY && rte->rtekind != RTE_CTE && agg_rte_raises_itself(rte)) ||
 				 agg_query_expr_may_raise(&no_quals, (Node *) list_make4(rte->values_lists, rte->securityQuals,
@@ -818,13 +828,10 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	if (ok && chk->jointree != NULL && chk->jointree->quals != NULL &&
 		agg_query_expr_may_raise(chk, chk->jointree->quals))
 	{
-		if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis))
-			ok = false;
+		if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis)) ok = false;
 		foreach_ptr(Node, c, make_ands_implicit((Expr *) chk->jointree->quals))
-			if (ok && agg_query_expr_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL))
-				ok = false;
-		if (ok && filters)
-			append_fence_rtis(q, all_read_rtis, fence_rtes);
+			if (ok && agg_query_expr_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL)) ok = false;
+		if (ok && filters) append_fence_rtis(q, all_read_rtis, fence_rtes);
 	}
 	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual))))
 		ok = false;
@@ -838,8 +845,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		else if (need_fence && filters)
 			append_fence_rtis(q, all_read_rtis, only_jsonb ? deferred_fence_rtes : fence_rtes);
 	}
-	bms_free(reach_rtis);
-	bms_free(jsonb_rtis);
+	bms_free(reach_rtis); bms_free(jsonb_rtis);
 	return ok;
 }
 

@@ -853,6 +853,30 @@ SELECT count(*)::bigint AS c, NULL::numeric AS s FROM base_facts
 UNION ALL
 SELECT count(*)::bigint, round(sum(val)::numeric, 4) FROM parsed_metrics
 $q$),
+('R10d_parsed_metrics_postagg_nps', $q$
+WITH periods AS (SELECT * FROM (VALUES ('cur', DATE '2024-01-01', DATE '2024-03-01')) p(period, d0, d1)),
+base_facts AS (SELECT f.id, f.entity_id, f.event_date, f.metrics, p.period FROM %I f JOIN periods p ON f.event_date BETWEEN p.d0 AND p.d1 JOIN nreg_dim d ON d.id = f.entity_id WHERE f.id <> 1000),
+parsed_metrics AS (SELECT bf.id, bf.event_date, bf.period, d2.kind, CAST((m.v #>> '{}') AS float8) AS val FROM base_facts bf CROSS JOIN LATERAL jsonb_each(bf.metrics) AS m(k, v) LEFT JOIN nreg_dim d2 ON d2.id = bf.entity_id AND d2.kind = m.k),
+agg_metrics AS (
+  SELECT event_date, kind, period, avg(val) AS avg_val, count(DISTINCT id) AS cnt,
+         json_build_object('v', 100 * (CAST(count(DISTINCT id) FILTER (WHERE val >= 8.0) AS float8) / nullif(count(DISTINCT id), 0)
+                                     - CAST(count(DISTINCT id) FILTER (WHERE val < 6.0) AS float8) / nullif(count(DISTINCT id), 0))) AS nps
+  FROM parsed_metrics GROUP BY event_date, kind, period)
+SELECT event_date::text, coalesce(kind, ''), round(avg_val::numeric, 4), cnt::bigint, nps::text FROM agg_metrics
+UNION ALL SELECT 'cnt', NULL::text, NULL::numeric, count(*)::bigint, NULL::text FROM base_facts
+$q$),
+('R10e_preagg_div_plus_count', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, f.denom FROM %I f WHERE f.id <> 999999)
+SELECT count(*)::bigint FROM base_rows WHERE id < 0 UNION ALL SELECT ((1 / denom) + count(*))::bigint FROM base_rows GROUP BY denom
+$q$),
+('R10f_preagg_count_filter_div', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, f.denom FROM %I f WHERE f.id <> 999999)
+SELECT count(*)::bigint FROM base_rows WHERE id < 0 UNION ALL SELECT count(*) FILTER (WHERE 1 / denom > 0)::bigint FROM base_rows GROUP BY entity_id
+$q$),
+('R10g_preagg_filtered_safe', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, f.denom FROM %I f JOIN nreg_dim d ON d.id = f.entity_id WHERE f.id <> 1000)
+SELECT count(*)::bigint FROM base_rows UNION ALL SELECT ((1 / denom) + count(*) FILTER (WHERE 1 / denom > 0))::bigint FROM base_rows GROUP BY denom
+$q$),
 ('R11a_qbar_window_pushdown', $q$
 WITH base_rows AS (
   SELECT f.id, f.entity_id, f.denom FROM %I f
@@ -912,7 +936,13 @@ SELECT (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nre
        pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), 'Expansion: Lateral jsonb_each') AS r10a_lat_sift_ok,
        pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10a_no_err_ok,
        pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10b_parsed_metrics_pg_fallback'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10b_no_err_ok,
-       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10c_parsed_metrics_direct_div'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10c_no_err_ok;
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10c_parsed_metrics_direct_div'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10c_no_err_ok,
+       (SELECT p.sifts >= 2 AND p.heaps = 0 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10d_parsed_metrics_postagg_nps'), '%I', 'nreg_f2_col')) p) AS r10d_sifts_ok,
+       NOT pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10d_parsed_metrics_postagg_nps'), '%I', 'nreg_f2_col'), 'Subquery Scan on parsed_metrics|CTE Scan') AS r10d_no_subq_ok,
+       pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10d_parsed_metrics_postagg_nps'), '%I', 'nreg_f2_col'), 'Expansion: Lateral jsonb_each') AS r10d_lat_sift_ok,
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10d_parsed_metrics_postagg_nps'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10d_no_err_ok,
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10e_preagg_div_plus_count'), '%I', 'nreg_f2_col'), true) = '22012' AS r10e_err_ok,
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10f_preagg_count_filter_div'), '%I', 'nreg_f2_col'), true) = '22012' AS r10f_err_ok;
 -- cte_owner_correlated() hoisted/subplan CTE with ctelevelsup == 1 (EXPLAIN + execution, no 54001)
 SELECT (SELECT p.sifts >= 1 FROM pg_temp.plan_probe($q$
   SELECT (WITH c AS MATERIALIZED (SELECT 2 AS id)

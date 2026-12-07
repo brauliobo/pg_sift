@@ -960,13 +960,14 @@ subplan_runs_at_start(PlannerInfo *root, SubPlan *sp)
 	PlannerGlobal *glob = root->glob;
 	PlannerInfo *sub;
 	Query	   *q;
-	OuterRef	oref = {root, 0, 0};
+	OuterRef	oref = {NULL, 0, 0};
 	RaiseWalk	w = {.root = root,.glob = glob,.unrun = true};
 
 	if (sp->plan_id < 1 || sp->plan_id > list_length(glob->subroots))
 		return false;
 	sub = list_nth(glob->subroots, sp->plan_id - 1);
 	q = sub->parse;
+	oref.root = sub;
 	w.planned = sub;
 	return q->rowMarks == NIL && !contain_volatile_functions((Node *) q) && !raising_walker((Node *) q, &w) &&
 		!query_tree_walker(q, outer_ref_walker, &oref, QTW_EXAMINE_RTES_BEFORE);
