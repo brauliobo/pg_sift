@@ -123,6 +123,15 @@ sift_agg_numeric_paths(const SiftAggSpec *spec)
 }
 
 bool
+sift_agg_has_numeric_paths(const SiftAggSpec *spec)
+{
+	for (int j = 0; j < spec->naggs; j++)
+		if (spec->agg[j].arg.typid == NUMERICOID && spec->agg[j].arg.jleaf > 0)
+			return true;
+	return false;
+}
+
+bool
 sift_agg_path_avg_needs_check(const SiftAggCall *a)
 {
 	return a->arg.jleaf > 0 && a->arg.typid == FLOAT8OID && sift_agg_kind_base(a->kind) == SAGG_AVG;

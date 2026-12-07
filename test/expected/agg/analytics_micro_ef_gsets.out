@@ -379,7 +379,50 @@ RESET parallel_tuple_cost;
 RESET parallel_setup_cost;
 RESET min_parallel_table_scan_size;
 RESET max_parallel_workers_per_gather;
+-- Numeric JSONB path (int8-shredded + non-integer 1.5 -> exec_agg_use_postgres fallback) must NOT promise sort_pathkeys
+CREATE TABLE t_num_facts (
+  id int PRIMARY KEY,
+  a int NOT NULL,
+  b int NOT NULL,
+  doc jsonb
+) WITH (autovacuum_enabled = false);
+CREATE INDEX t_num_facts_col ON t_num_facts USING sift_col (id, a, b, doc) WITH (paths = 'doc->num int8');
+INSERT INTO t_num_facts
+SELECT
+  g,
+  ((g - 1) % 5) + 1,
+  (((g - 1) / 5) % 4) + 1,
+  jsonb_build_object('num', (((g - 1) % 5) + 1) * 10 + (((g - 1) / 5) % 4) + 1)
+FROM generate_series(1, 1000) g;
+INSERT INTO t_num_facts VALUES (1001, 1, 1, '{"num": 1.5}'::jsonb);
+ANALYZE t_num_facts;
+-- Covers order.c:152 (GROUPING SETS ... ORDER BY a, b LIMIT 5)
+SELECT * FROM check_case('Target_G1_num_paths_gsets_order_limit', $q$
+SELECT a, b, sum((doc->>'num')::numeric) AS s_num
+FROM t_num_facts
+GROUP BY GROUPING SETS ((a, b), (a), ())
+ORDER BY a, b
+LIMIT 5
+$q$, true, false, 1, true);
+               case_tag                | parity_ok | plan_ok 
+---------------------------------------+-----------+---------
+ Target_G1_num_paths_gsets_order_limit | t         | t
+(1 row)
+
+-- Covers rewrite.c:900 (plain GROUP BY ... ORDER BY s_num DESC LIMIT 5)
+SELECT * FROM check_case('Target_G2_num_paths_groupby_topk', $q$
+SELECT a, b, sum((doc->>'num')::numeric) AS s_num
+FROM t_num_facts
+GROUP BY a, b
+ORDER BY s_num DESC
+LIMIT 5
+$q$, true, false, 1, true);
+             case_tag             | parity_ok | plan_ok 
+----------------------------------+-----------+---------
+ Target_G2_num_paths_groupby_topk | t         | t
+(1 row)
+
 RESET seq_page_cost;
 RESET random_page_cost;
 DROP FUNCTION check_case(text, text, bool, bool, int, bool);
-DROP TABLE t_facts, t_clusters, t_entities;
+DROP TABLE t_num_facts, t_facts, t_clusters, t_entities;

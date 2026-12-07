@@ -149,7 +149,8 @@ build_begin(OrderBuild *b, const Path *path)
 	if (!IsA(path, CustomPath) || (cp->methods != sift_agg_group_methods() && cp->methods != sift_agg_push_methods()) || path->parallel_aware)
 		return false;
 	s = sift_agg_spec_unpack(linitial(cp->custom_private), NULL);
-	if (s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0 || sift_agg_spec_path_avgs(s) > 0)
+	if (s->topk > 0 || s->rows || s->lock_k > 0 || s->par_strategy != 0 || s->nkeys == 0 ||
+		sift_agg_spec_path_avgs(s) > 0 || sift_agg_has_numeric_paths(s))
 		return false;
 	*b = (OrderBuild) {.s = s,.scan_tlist = lsecond(cp->custom_private),.paid = s->nord > 0};
 	s->nord = 0;

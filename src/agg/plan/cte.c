@@ -136,7 +136,9 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 			const Query *body = (const Query *) key->cte->ctequery;
 
 			if (body->jointree != NULL &&
-				(key->cte->cterefcount > 1 || key->cte->ctematerialized == CTEMaterializeAlways || body->cteList == NIL))
+				((key->cte->ctematerialized != CTEMaterializeNever &&
+				  (key->cte->cterefcount > 1 || key->cte->ctematerialized == CTEMaterializeAlways)) ||
+				 body->cteList == NIL))
 				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
 					if (IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false))
 						hoist_quals = lappend(hoist_quals, qual);
