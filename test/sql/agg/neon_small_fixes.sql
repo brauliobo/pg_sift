@@ -771,11 +771,15 @@ UNION ALL SELECT 2, k, sum(v)::text FROM fuse_c2 WHERE k < 10 AND id <> 9999 GRO
 CREATE TABLE dim_probe (id int PRIMARY KEY, val int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO dim_probe SELECT g, 5 FROM generate_series(981, 1000) g;
 
+CREATE TABLE dim_probe2 (k1 int NOT NULL, k2 int NOT NULL, PRIMARY KEY (k1, k2)) WITH (autovacuum_enabled = false);
+INSERT INTO dim_probe2 SELECT 1, g FROM generate_series(981, 1000) g UNION ALL SELECT g, 1 FROM generate_series(981, 1000) g;
+
 CREATE TABLE probe_t2 (
-  id int PRIMARY KEY, denom int NOT NULL, f8 float8 NOT NULL, txt text NOT NULL
+  id int PRIMARY KEY, k1 int, denom int NOT NULL, f8 float8 NOT NULL, txt text NOT NULL
 ) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO probe_t2
-SELECT g, CASE WHEN g = 3 THEN 0 ELSE 1 END,
+SELECT g, CASE WHEN g = 3 THEN NULL ELSE 1 END,
+  CASE WHEN g = 3 THEN 0 ELSE 1 END,
   CASE WHEN g IN (1, 2) THEN 1e308::float8 ELSE 1.0::float8 END,
   CASE WHEN g IN (1, 2) THEN 'bad' ELSE '1' END
 FROM generate_series(1, 200) g;
@@ -787,15 +791,15 @@ INSERT INTO probe_t1 SELECT * FROM probe_t2;
 
 CREATE TABLE probe_c2 (LIKE probe_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO probe_c2 SELECT * FROM probe_t2;
-CREATE INDEX probe_c2_col ON probe_c2 USING sift_col (id, denom, f8, txt);
+CREATE INDEX probe_c2_col ON probe_c2 USING sift_col (id, k1, denom, f8, txt);
 
 CREATE TABLE probe_c1 (LIKE probe_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
 INSERT INTO probe_c1 SELECT * FROM probe_t2;
 SET sift.test_create_format1 = on;
-CREATE INDEX probe_c1_col ON probe_c1 USING sift_col (id, denom, f8, txt);
+CREATE INDEX probe_c1_col ON probe_c1 USING sift_col (id, k1, denom, f8, txt);
 SET sift.test_create_format1 = off;
 
-VACUUM (FREEZE, ANALYZE) dim_probe, probe_t2, probe_t1, probe_c2, probe_c1;
+VACUUM (FREEZE, ANALYZE) dim_probe, dim_probe2, probe_t2, probe_t1, probe_c2, probe_c1;
 
 SELECT c.label, c.scan, c.same, c.outcome
 FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
@@ -809,6 +813,17 @@ FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
   $q$SELECT f.txt::int, count(*) FROM %s f JOIN dim_probe d ON d.id = (1000 / f.denom) GROUP BY 1$q$),
  ('F20 keyed probe + raising ON filter 22P02',
   $q$SELECT count(*) FROM %s f JOIN dim_probe d ON d.id = (1000 / f.denom) AND d.val < f.txt::int$q$)) v(name, q),
+  check_q(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Finding 21 (probe_raises_unsafe): raising WHERE alongside raising probe, >= 2 raising probe keys, and non-first raising probe key
+SELECT c.label, c.scan, c.same, c.outcome
+FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
+ ('F21 keyed probe + raising WHERE 22P02',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe d ON d.id = (1000 / f.denom) WHERE f.txt::int > 0$q$),
+ ('F21 >=2 raising probe keys 22P02',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe2 d ON d.k1 = (1000 / f.denom) AND d.k2 = f.txt::int$q$),
+ ('F21 non-first raising probe key OK',
+  $q$SELECT count(*) FROM %s f JOIN dim_probe2 d ON d.k1 = f.k1 AND d.k2 = (1000 / f.denom)$q$)) v(name, q),
   check_q(t || ': ' || v.name, format(v.q, t)) c;
 
 SET client_min_messages = warning;
