@@ -601,15 +601,6 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 	return true;
 }
 
-bool
-sift_agg_preagg_range_match(const SiftF2GranOffer *o, MemoryContext pcx, const struct SiftStarDim *dim, int range_leaf,
-							SiftPreaggPredBind *pb, bool distinct_pay, const int *rpay, int nkeys,
-							uint32 **match_rows, uint32 *match_cap, uint32 *nmatch)
-{
-	return sift_agg_preagg_range_match_month(o, pcx, dim, range_leaf, NULL, -1, pb, distinct_pay, rpay, nkeys,
-											 NULL, match_rows, match_cap, nmatch);
-}
-
 int32
 sift_agg_preagg_month_start_date(int32 month_id, bool *ok)
 {

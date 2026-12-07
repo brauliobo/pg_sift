@@ -12,7 +12,9 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "port/pg_bitutils.h"
+#include "utils/builtins.h"
 #include "utils/date.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
 #include "agg/datum.h"
@@ -144,6 +146,113 @@ sift_agg_cells_filter_dims(const SiftAggExt *x)
 }
 
 static bool
+lookup_key_type_ok(Oid typid)
+{
+	typid = getBaseType(typid);
+	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
+}
+
+static bool
+filter_dims_f2(const SiftAggExt *x, int *ldim_out)
+{
+	bool		has_range = false;
+
+	*ldim_out = -1;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+
+		if (xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || x->on[d] != NIL)
+			return false;
+		if (xd->mode == SAGG_J_RANGE_SMALL)
+		{
+			if (has_range || xd->fatt[0] <= 0)
+				return false;
+			has_range = true;
+		}
+		else if (xd->mode == SAGG_J_INNER_EQUI && xd->npay > 0)
+		{
+			if (*ldim_out >= 0 || xd->fatt[0] <= 0 || !lookup_key_type_ok(xd->ftype[0]))
+				return false;
+			*ldim_out = d;
+		}
+		else if ((xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI) || xd->npay != 0)
+			return false;
+	}
+	return true;
+}
+
+static bool
+shifted_month_jexpr(const SiftAggSpec *spec, int jexpr_idx, int rdim)
+{
+	return sift_agg_shifted_month_jexpr(spec, jexpr_idx, rdim, NULL, NULL, NULL);
+}
+
+static bool
+jexpr_ldim_ok(const SiftAggSpec *spec, int jexpr_idx, int ldim)
+{
+	const SiftAggExt *x = spec->ext;
+	const Expr *je;
+	List	   *vars;
+	bool		ok = true;
+
+	if (x == NULL || ldim < 0 || jexpr_idx < 0 || jexpr_idx >= list_length(x->jexpr))
+		return false;
+	je = (const Expr *) list_nth(x->jexpr, jexpr_idx);
+	if (sift_agg_pgexpr_exec((const Node *) je))
+		return false;
+	vars = pull_var_clause((Node *) je, PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return false;
+	foreach_ptr(Var, v, vars)
+	{
+		const SiftAggCol *rc;
+
+		if (v->varno != SIFT_AGG_PGX_RELID || v->varlevelsup != 0 || v->varattno < 1 || v->varattno > x->nrcol)
+		{
+			ok = false;
+			break;
+		}
+		rc = &x->rcol[v->varattno - 1];
+		if (rc->derive != 0 || rc->src != SAGG_SRC_DIM || rc->dim != ldim)
+		{
+			ok = false;
+			break;
+		}
+	}
+	list_free(vars);
+	return ok;
+}
+
+static bool
+derive_ldim_ok(const SiftAggSpec *spec, int k, int ldim)
+{
+	const SiftAggDerive *d = &spec->derive[k];
+	SiftAggPgItem it;
+
+	if (ldim < 0 || d->kind != SVD_PG_EXPR)
+		return false;
+	sift_agg_pgexpr_item(spec, d, &it);
+	if (it.nin == 0)
+		return false;
+	for (int c = 0; c < it.nin; c++)
+		if (it.col[c].derive != 0 || it.col[c].src != SAGG_SRC_DIM || it.col[c].dim != ldim)
+			return false;
+	return true;
+}
+
+static bool
+attr_key_ok(const SiftAggCol *k)
+{
+	const SiftAggClass cls = sift_agg_class(k->typid);
+
+	return k->derive == 0 && k->src == SAGG_SRC_ATTR && k->attno > 0 && k->scale == 0 &&
+		k->jleaf == 0 && !k->jtype && !k->jsonb_cast && k->jmember == 0 && !k->jint &&
+		!sift_agg_col_is_flag(k) && sift_agg_type_native(k->typid) &&
+		(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT);
+}
+
+static bool
 vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
 {
 	const OpExpr *op;
@@ -254,16 +363,24 @@ sift_agg_cells_month_key_ok(const SiftAggSpec *spec, int key_idx)
 }
 
 static bool
-spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month)
+spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_out)
 {
 	const SiftAggExt *x = spec->ext;
 
+	*ldim_out = -1;
 	if (spec->nbins > (allow_month ? 1 : 0) || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL ||
 		(!allow_vqual && spec->vqual != NIL) || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
 		return false;
-	if (x == NULL || !x->unnest || !sift_agg_cells_filter_dims(x) || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi ||
+	if (x == NULL || !x->unnest || x->ntests != 0 || x->resid != NIL || x->elem.left || x->elem.semi ||
 		sift_agg_elem_null_cast_raises(&x->elem, 1))
+		return false;
+	if (allow_month)
+	{
+		if (!filter_dims_f2(x, ldim_out) || (x->jexpr == NIL && x->nrcol != 0) || list_length(x->jexpr) > SIFT_AGG_MAX_KEYS)
+			return false;
+	}
+	else if (!sift_agg_cells_filter_dims(x) || x->nrcol != 0 || x->jexpr != NIL)
 		return false;
 	if (spec->vqual != NIL && !sift_agg_cells_vqual_ok(spec, sift_agg_cells_range_dim(x)))
 		return false;
@@ -280,6 +397,8 @@ spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month)
 bool
 sift_agg_cells_may_raise(const SiftAggSpec *spec)
 {
+	const int	rdim = spec->ext != NULL ? sift_agg_cells_range_dim(spec->ext) : -1;
+
 	foreach_ptr(Node, q, spec->ext->elem_where)
 		if (agg_node_may_raise(IsA(q, List) ? linitial((List *) q) : q))
 			return true;
@@ -289,9 +408,21 @@ sift_agg_cells_may_raise(const SiftAggSpec *spec)
 
 		if (spec->derive[k].kind != SVD_PG_EXPR)
 			continue;
+		if (sift_agg_shifted_month_derive(spec, k, rdim, NULL, NULL, NULL))
+			continue;
 		sift_agg_pgexpr_item(spec, &spec->derive[k], &it);
 		if (agg_node_may_raise((Node *) it.expr))
 			return true;
+	}
+	if (spec->ext != NULL)
+	{
+		foreach_ptr(Expr, je, spec->ext->jexpr)
+		{
+			if (shifted_month_jexpr(spec, foreach_current_index(je), rdim))
+				continue;
+			if (agg_node_may_raise((Node *) je))
+				return true;
+		}
 	}
 	return false;
 }
@@ -321,12 +452,15 @@ sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee)
 bool
 sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims, bool allow_vqual, bool allow_month)
 {
-	int			rdim;
+	int			rdim,
+				ldim = -1;
 	bool		has_month = false;
 	bool		ok = true;
+	bool		jexpr_ok[SIFT_AGG_MAX_KEYS] = {0};
+	bool		derive_ok[SIFT_AGG_MAX_DERIVE] = {0};
 
 	*dims = ee != NULL ? sift_agg_elem_eval_cols(ee) : 0;
-	if (!spec_ok(spec, allow_vqual, allow_month) || sift_agg_cells_may_raise(spec))
+	if (!spec_ok(spec, allow_vqual, allow_month, &ldim) || sift_agg_cells_may_raise(spec))
 		ok = false;
 	rdim = ok ? sift_agg_cells_range_dim(spec->ext) : -1;
 	for (int i = 0; ok && i < spec->nkeys; i++)
@@ -336,6 +470,27 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 		if (rdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == rdim &&
 			k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(spec, i) == NULL)
 			continue;
+		if (allow_month && ldim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == ldim &&
+			(k->scale == 0 || k->scale == SIFT_AGG_SCALE_DATUM) && sift_agg_key_bin(spec, i) == NULL)
+			continue;
+		if (allow_month && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM &&
+			sift_agg_key_bin(spec, i) == NULL)
+		{
+			if (k->slot < 0 || k->slot >= list_length(spec->ext->jexpr))
+				ok = false;
+			else if (shifted_month_jexpr(spec, k->slot, rdim))
+			{
+				if (has_month)
+					ok = false;
+				has_month = true;
+				jexpr_ok[k->slot] = true;
+			}
+			else if (ldim >= 0 && jexpr_ldim_ok(spec, k->slot, ldim))
+				jexpr_ok[k->slot] = true;
+			else
+				ok = false;
+			continue;
+		}
 		if (allow_month && sift_agg_cells_month_key_ok(spec, i))
 		{
 			if (has_month)
@@ -343,14 +498,34 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 			has_month = true;
 			continue;
 		}
+		if (allow_month && k->derive > 0 && sift_agg_key_bin(spec, i) == NULL &&
+			sift_agg_shifted_month_derive(spec, k->derive - 1, rdim, NULL, NULL, NULL))
+		{
+			if (has_month)
+				ok = false;
+			has_month = true;
+			derive_ok[k->derive - 1] = true;
+			continue;
+		}
+		if (allow_month && attr_key_ok(k) && sift_agg_key_bin(spec, i) == NULL)
+			continue;
+		if (allow_month && ldim >= 0 && k->derive > 0 && sift_agg_key_bin(spec, i) == NULL &&
+			derive_ldim_ok(spec, k->derive - 1, ldim))
+		{
+			derive_ok[k->derive - 1] = true;
+			continue;
+		}
 		if (!col_dims(spec, k, dims))
 			ok = false;
 	}
+	for (int j = 0; ok && spec->ext != NULL && j < list_length(spec->ext->jexpr); j++)
+		if (!jexpr_ok[j])
+			ok = false;
 	for (uint64 f = ok ? filter_cols(spec) : 0; ok && f != 0; f &= f - 1)
 		if (!col_dims(spec, &spec->fcol[pg_rightmost_one_pos64(f)], dims))
 			ok = false;
 	for (int k = 0; ok && k < spec->nderive; k++)
-		if (!derive_dims(spec, k, dims))
+		if (!derive_ok[k] && !derive_dims(spec, k, dims))
 			ok = false;
 	return ok && (!allow_month || spec->nbins == 0 || has_month);
 }

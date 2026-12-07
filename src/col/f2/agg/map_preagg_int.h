@@ -1,0 +1,179 @@
+/*
+ * col/f2/agg/map_preagg_int.h - internal state and dimension/lookup/shifted-month helpers shared between map_preagg.c and map_preagg_dim.c.
+ */
+#ifndef SIFT_COL_F2_AGG_MAP_PREAGG_INT_H
+#define SIFT_COL_F2_AGG_MAP_PREAGG_INT_H
+
+#include "agg/filter/pg.h"
+#include "agg/group/int.h"
+#include "agg/unnest/cells.h"
+#include "col/f2/agg/map_preagg.h"
+#include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_dist.h"
+#include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/unnest/int.h"
+#include "col/f2/pred/pred.h"
+
+#define MAP_ROWS_ONLY	(-1)
+#define MAP_DIST_ONLY	(-100)	/* COUNT(DISTINCT): folded separately via SiftPreaggDistRef */
+#define MAP_ROWS_COUNT	(-101)	/* SAGG_COUNT_ROWS: COUNT(DISTINCT pk) on injective map keys */
+#define MAP_DIM_COUNT(d)	(-2 - (d))	/* the count of the elements whose dimension d is not NULL */
+#define MAP_BIN_COUNT	SIFT_PREAGG_MAX_MEAS	/* the count of the elements whose value of the bin measure is not NULL */
+
+typedef struct MapReqLeaf
+{
+	int			raw_leaf;
+	bool		is_str;
+} MapReqLeaf;
+
+typedef struct MapReqBind
+{
+	int			dim;			/* cube dim index, -1: zone-const */
+	int			phys_leaf;		/* phys leaf in part for zone-const */
+} MapReqBind;
+
+typedef struct MapAttrKey
+{
+	int			key_idx;
+	int			req_idx;
+	int			slot;			/* u->pipe->key_slot[key_idx] (< u->ncols) */
+} MapAttrKey;
+
+typedef struct MapJExpr
+{
+	bool		is_jexpr;		/* true: x->jexpr[idx], false: spec->derive[idx] */
+	int			idx;
+	SiftAggPgExpr *pg;
+	int			nin;
+	int			pay[SIFT_AGG_MAX_COLS];
+	SiftVxOut	out;
+} MapJExpr;
+
+typedef struct MapDimCtx
+{
+	int			ldim;			/* entity-keyed inner lookup dim index, -1: none */
+	int			ldim_req;		/* req_leaves[] index for ldim join key, -1: none */
+	uint32		ldim_row;		/* current 1-based matched dim row */
+	uint32		ldim_pay_used;	/* bitmask of ldim payload cols gathered */
+	SiftVec		lvec[SIFT_STAR_MAX_PAY];
+	uint64	   *lvalid[SIFT_STAR_MAX_PAY];
+	int			nreq;
+	MapReqLeaf	req[SIFT_AGG_MAX_KEYS + 1];
+	int			nattr;
+	MapAttrKey	attr[SIFT_AGG_MAX_KEYS];
+	bool		month_shifted;
+	bool		month_in_jexpr;
+	int			month_derive_idx;
+	int			month_jexpr_idx;
+	int			month_date_slot;
+	int			month_iv_pay;	/* >= 0 on rdim, -1: const_iv */
+	Interval	month_const_iv;
+	int64	   *shift_data;
+	uint64	   *shift_valid;
+	SiftVec		shift_vec;
+	int			njexpr;
+	MapJExpr	jexpr[SIFT_AGG_MAX_KEYS];
+	int			key_jexpr[SIFT_AGG_MAX_KEYS];
+	bool		has_ldim_derive;
+	bool		derive_on[SIFT_AGG_MAX_DERIVE];
+} MapDimCtx;
+
+typedef struct MapDimBind
+{
+	MapReqBind	req[SIFT_AGG_MAX_KEYS + 1];
+	const SiftZone **req_zones;
+	bool	   *req_zones_done;
+} MapDimBind;
+
+/* What the statement makes of the cubes of one part: the cube of the elements and where each dimension and aggregate is in it */
+typedef struct MapBind
+{
+	uint64		gen;
+	bool		bound;
+	bool		usable;
+	bool		has_dist;
+	bool		is_per_fact;
+	const SiftPreaggPart *pp;
+	int			cube;
+	int			key_dim;		/* dimension of #key (elem col 0), -1: none */
+	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
+	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY, MAP_ROWS_COUNT, MAP_DIST_ONLY, MAP_DIM_COUNT or MAP_BIN_COUNT */
+	uint8	   *dist_mode;		/* DistSrc per aggregate */
+	int		   *dist;			/* of each COUNT(DISTINCT) aggregate: cube dim, part phys leaf, or dist column (-1: none) */
+	bool	   *dist_str;		/* whether dist[j] holds dictionary-coded strings */
+	const SiftZone **dist_zones;
+	bool	   *dist_zones_done;
+	SiftPreaggPredBind pbind;
+	SiftPreaggElemBind eb;
+	MapDimBind	db;
+	int			bcol;			/* the element column only FILTER clauses read that is the bin measure of the cube: each cell goes on as one cell a bin, -1: none */
+	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
+	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
+} MapBind;
+
+struct SiftAggMapPreagg
+{
+	UnRun	   *u;
+	const SiftAggSpec *spec;
+	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
+	uint64		fonly;			/* bit c: element column c is read by FILTER clauses alone (sift_agg_elem_filter_only) */
+	bool		has_count_rows;
+	uint64		rows_tag;
+	int			range_dim;
+	int			range_leaf;
+	int			month_key_idx;
+	int			month_leaf;
+	bool		use_vq_cells;
+	bool		use_month_cells;
+	bool		has_const_month;
+	int32		const_month;
+	bool		has_period_row;
+	uint32		period_row;
+	int			rpay[SIFT_AGG_MAX_KEYS];	/* -1: element/derived key, >= 0: range_dim payload col */
+	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
+	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
+	SiftVec   **keyvec;
+	SiftVec   **argvec;
+	SiftPredSet *psets;
+	uint32	   *match_rows;
+	uint32		match_cap;
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of cells */
+	SiftVec		dv;				/* the values of one COUNT(DISTINCT) aggregate of a batch of cells */
+	int64	   *dvals;
+	uint32		dvals_cap;
+	uint64		keep[SIFT_VEC_WORDS + 1];
+	AggAcc	   *acc;
+	MemoryContext pcx;			/* what the part in hand is bound to */
+	MemoryContext gcx;			/* what a granule reads */
+	MapBind		pb;
+	MapDimCtx	dim_ctx;
+	bool		req_const_null[SIFT_AGG_MAX_KEYS + 1];
+	int64		req_const_val[SIFT_AGG_MAX_KEYS + 1];
+	Oid			relid;
+	struct
+	{
+		const char *slug;
+		bool		fixable;
+		int64		units;
+	}			misses[8];
+	int			nmisses;
+};
+
+/* map_preagg_dim.c */
+extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
+extern void sift_agg_map_dim_part_init(const SiftAggMapPreagg *m, MapDimBind *db);
+extern bool sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+									   MapDimBind *db, uint32 *bound_mask, int *score_io);
+extern bool sift_agg_map_dim_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, bool *pruned);
+extern bool sift_agg_map_dim_verify_shift(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+										 const SiftPreaggGran *gran, uint32 nmatch,
+										 bool (*cell_ok) (const SiftAggMapPreagg *, const SiftF2GranOffer *, const SiftPreaggCubeDesc *, const SiftPreaggGroupHdr *));
+extern uint32 sift_agg_map_dim_ldim_first(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp);
+extern uint32 sift_agg_map_dim_ldim_next(const SiftAggMapPreagg *m, uint32 dr);
+extern void sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n);
+extern void sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n);
+extern void sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 n);
+extern void sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n);
+extern void sift_agg_map_dim_batch_reset(SiftAggMapPreagg *m);
+
+#endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */
