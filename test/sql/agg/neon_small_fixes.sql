@@ -491,6 +491,132 @@ SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 
  check_q(t || ': ' || v.name, format(v.q, t)) c;
 RESET enable_nestloop;
 
+-- Finding 18 (Fix G2 fail-closed plan_may_raise): Limit (-1 / WITH TIES), BitmapAnd/BitmapOr, TidScan, RecursiveUnion, SampleScan across F2 & F1 under default GUCs
+CREATE TABLE fuse_t2 (
+  id int PRIMARY KEY, k int NOT NULL, v float8 NOT NULL, pad text NOT NULL
+) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO fuse_t2
+SELECT g, ((g - 1) % 10) + 1,
+  CASE WHEN g = 5000 OR ((g - 1) % 10) + 1 = 10 THEN 1e308::float8 ELSE 1.0::float8 END,
+  repeat('x', 200)
+FROM generate_series(1, 5000) g;
+
+SET sift.test_create_format1 = on;
+CREATE TABLE fuse_t1 (LIKE fuse_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+SET sift.test_create_format1 = off;
+INSERT INTO fuse_t1 SELECT * FROM fuse_t2;
+
+CREATE TABLE fuse_c2 (LIKE fuse_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO fuse_c2 SELECT * FROM fuse_t2;
+CREATE INDEX fuse_c2_col ON fuse_c2 USING sift_col (id, k, v);
+
+CREATE TABLE fuse_c1 (LIKE fuse_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO fuse_c1 SELECT * FROM fuse_t2;
+SET sift.test_create_format1 = on;
+CREATE INDEX fuse_c1_col ON fuse_c1 USING sift_col (id, k, v);
+SET sift.test_create_format1 = off;
+
+CREATE TABLE aux_fuse (
+  id int PRIMARY KEY, a int NOT NULL, b int NOT NULL, k int NOT NULL, pad text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO aux_fuse SELECT g, g % 100, g % 100, (g % 5) + 1, repeat('p', 120) FROM generate_series(1, 5000) g;
+CREATE INDEX aux_fuse_a_idx ON aux_fuse (a);
+CREATE INDEX aux_fuse_b_idx ON aux_fuse (b);
+
+CREATE FUNCTION ties_lt(int, int) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT $1 < $2';
+CREATE FUNCTION ties_eq(int, int) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT $1 = $2 AND (1 / 0) = 0';
+CREATE FUNCTION ties_cmp(int, int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT CASE WHEN $1 < $2 THEN -1 WHEN $1 > $2 THEN 1 ELSE 0 END';
+CREATE OPERATOR <<! (LEFTARG = int, RIGHTARG = int, PROCEDURE = ties_lt);
+CREATE OPERATOR ===! (LEFTARG = int, RIGHTARG = int, PROCEDURE = ties_eq, COMMUTATOR = ===!);
+CREATE OPERATOR FAMILY my_ties_fam USING btree;
+CREATE OPERATOR CLASS my_ties_ops FOR TYPE int USING btree FAMILY my_ties_fam AS
+  OPERATOR 1 <<!, OPERATOR 3 ===!, FUNCTION 1 ties_cmp(int, int);
+CREATE INDEX aux_fuse_k_ties ON aux_fuse USING btree (k my_ties_ops);
+
+CREATE FUNCTION bm_raise(x int) RETURNS int LANGUAGE plpgsql STABLE AS $$
+BEGIN RETURN 1 / (x - 1); END $$;
+CREATE FUNCTION tid_raise(x int) RETURNS tid LANGUAGE plpgsql STABLE AS $$
+BEGIN PERFORM 1 / (x - 1); RETURN '(0,1)'::tid; END $$;
+
+CREATE TYPE ru_u AS (x int);
+CREATE FUNCTION ru_u_lt(a ru_u, b ru_u) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT a.x < b.x';
+CREATE FUNCTION ru_u_eq(a ru_u, b ru_u) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN IF a.x <> b.x THEN RAISE EXCEPTION 'ru_u_eq % vs %', a.x, b.x; END IF; RETURN true; END $$;
+CREATE FUNCTION ru_u_cmp(a ru_u, b ru_u) RETURNS int LANGUAGE sql IMMUTABLE AS
+  'SELECT CASE WHEN a.x < b.x THEN -1 WHEN a.x > b.x THEN 1 ELSE 0 END';
+CREATE FUNCTION ru_u_hash(a ru_u) RETURNS int4 LANGUAGE sql IMMUTABLE AS 'SELECT 0';
+CREATE OPERATOR < (LEFTARG = ru_u, RIGHTARG = ru_u, PROCEDURE = ru_u_lt);
+CREATE OPERATOR = (LEFTARG = ru_u, RIGHTARG = ru_u, PROCEDURE = ru_u_eq, COMMUTATOR = =, HASHES, MERGES);
+CREATE OPERATOR FAMILY ru_u_bfam USING btree;
+CREATE OPERATOR CLASS ru_u_bops DEFAULT FOR TYPE ru_u USING btree FAMILY ru_u_bfam AS
+  OPERATOR 1 <, OPERATOR 3 =, FUNCTION 1 ru_u_cmp(ru_u, ru_u);
+CREATE OPERATOR FAMILY ru_u_hfam USING hash;
+CREATE OPERATOR CLASS ru_u_hops DEFAULT FOR TYPE ru_u USING hash FAMILY ru_u_hfam AS
+  OPERATOR 1 =, FUNCTION 1 ru_u_hash(ru_u);
+
+VACUUM (FREEZE, ANALYZE) fuse_t2, fuse_t1, fuse_c2, fuse_c1, aux_fuse;
+
+CREATE FUNCTION plan_has_node(q text, pat text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+    IF l ~ pat THEN RETURN true; END IF;
+  END LOOP;
+  RETURN false;
+END $$;
+
+-- Verify Sift Aggregate runs under default GUCs on all 4 flavors and sibling arms produce expected PG plan nodes
+SELECT t, pushed(format('SELECT k, sum(v) FROM %s GROUP BY k', t)) AS sift_pushed
+FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t;
+
+SELECT label, plan_has_node(q, pat) AS has_node
+FROM (VALUES
+  ('Limit', $q$SELECT 1 AS arm, k, ''::text FROM aux_fuse ORDER BY k USING <<! FETCH FIRST 1 ROW WITH TIES$q$, 'Limit'),
+  ('BitmapAnd', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse WHERE a = 1 AND b = bm_raise((SELECT 1 OFFSET 0))$q$, 'BitmapAnd'),
+  ('BitmapOr', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse WHERE a = 1 OR b = bm_raise((SELECT 1 OFFSET 0))$q$, 'BitmapOr'),
+  ('TidScan', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse WHERE ctid = tid_raise((SELECT 1 OFFSET 0))$q$, 'Tid Scan'),
+  ('RecursiveUnion', $q$WITH RECURSIVE r(u) AS (SELECT ROW(1)::ru_u UNION SELECT ROW(2)::ru_u FROM r) SELECT 1 AS arm, 0 AS k, count(*)::text FROM r$q$, 'Recursive Union'),
+  ('SampleScan', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse TABLESAMPLE BERNOULLI(-1)$q$, 'Sample Scan')
+) v(label, q, pat);
+
+SELECT t || ': ' || v.name AS label,
+  runq(format(v.q, t, t), false) = runq(format(v.q, t, t), true) AS same,
+  left(runq(format(v.q, t, t), true), 60) AS outcome
+FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t, (VALUES
+ ('F18 LIMIT -1',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL (SELECT 1, 0, count(*)::text FROM aux_fuse LIMIT -1)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 OFFSET -1',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL (SELECT 1, 0, count(*)::text FROM aux_fuse OFFSET -1)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 WITH TIES custom op',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL (SELECT 1, k, ''::text FROM aux_fuse ORDER BY k USING <<! FETCH FIRST 1 ROW WITH TIES)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 BitmapAnd raising qual',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, count(*)::text FROM aux_fuse WHERE a = 1 AND b = bm_raise((SELECT 1 OFFSET 0))
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 BitmapOr raising qual',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, count(*)::text FROM aux_fuse WHERE a = 1 OR b = bm_raise((SELECT 1 OFFSET 0))
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 TidScan raising tidqual',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, count(*)::text FROM aux_fuse WHERE ctid = tid_raise((SELECT 1 OFFSET 0))
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 RecursiveUnion custom eq',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL (WITH RECURSIVE r(u) AS (SELECT ROW(1)::ru_u UNION SELECT ROW(2)::ru_u FROM r) SELECT 1, 0, count(*)::text FROM r)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('F18 SampleScan BERNOULLI(-1)',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, count(*)::text FROM aux_fuse TABLESAMPLE BERNOULLI(-1)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$)) v(name, q);
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;
