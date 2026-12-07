@@ -1,6 +1,5 @@
 /*
  * col/f2/gbuf/gbuf.c - the part pins and the decoded granules of the shared Format 2.0 cache (col/f2/gbuf/gbuf.h); the lookups of rows by address over them are f2_locate.c's.
- *
  * check-memory: allow-allocs every array follows one granule (at most 65,535 rows) or the parts of one manifest, and the cache around them is bounded by its budget
  */
 #include "postgres.h"
@@ -343,7 +342,6 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 	dlist_init(&pin->holds);
 	pin->gone = (MemoryContextCallback) {pin_gone, pin, NULL};
 	MemoryContextRegisterResetCallback(cx, &pin->gone);
-
 	pin->locator = rel->rd_locator;
 	pin->part_gen = d->part_gen;
 	pin->part_id = part_id;
@@ -383,9 +381,13 @@ sift_f2_pin_uncache(SiftF2PartPin *pin)
 		return;
 	pin_leave_idle(e);
 	rel_list_unlink(pins.by_rel, e->relid, &e->rel_node);
+	if (pin->refcnt == 0)
+	{
+		pin_free(e);
+		return;
+	}
 	pin_forget(e);
-	sift_cache_adopt_in(pin->cx, TopTransactionContext);
-	sift_f2_pin_track_xact(pin);
+	sift_cache_retire_context(pin->cx);
 }
 
 SiftF2PartPin *
@@ -964,8 +966,7 @@ sift_f2_gbuf_cell(Relation rel, SiftF2GranuleBuf *gb, int phys, SiftCellKind kin
 
 	gb->view.dict_rel = rel;
 	*cell = (SiftF2Cell) {0};
-	if (gb->lazy != NULL && ref->flags == SIFT_CHUNK_ALL_NULL && ref->len == 0 && ref->nnonnull == 0 &&
-		(ref->enc & SIFT_ENC_MASK) == SIFT_CENC_ALL_NULL)
+	if (gb->lazy != NULL && ref->flags == SIFT_CHUNK_ALL_NULL && ref->len == 0 && ref->nnonnull == 0 && (ref->enc & SIFT_ENC_MASK) == SIFT_CENC_ALL_NULL)
 	{
 		cell->isnull = true;
 		return false;

@@ -12,9 +12,178 @@
 #undef qsort
 
 #include "test/common/bench.h"
+#include "test/common/pgshim.h"
+#include "utils/hsearch.h"
+
+struct HTAB
+{
+	Size		keysize;
+	Size		entrysize;
+	long		n;
+	long		cap;
+	char	   *data;
+	bool	   *used;
+};
+
+HTAB *
+hash_create(const char *tabname, long nelem, const HASHCTL *info, int flags)
+{
+	HTAB	   *h = calloc(1, sizeof(HTAB));
+
+	(void) tabname;
+	(void) flags;
+	h->keysize = info->keysize;
+	h->entrysize = info->entrysize;
+	h->cap = Max(nelem, 64);
+	h->data = calloc((size_t) h->cap, h->entrysize);
+	h->used = calloc((size_t) h->cap, sizeof(bool));
+	return h;
+}
+
+long
+hash_get_num_entries(HTAB *hashp)
+{
+	return hashp != NULL ? hashp->n : 0;
+}
+
+void *
+hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
+{
+	long		free_slot = -1;
+
+	for (long i = 0; i < hashp->cap; i++)
+	{
+		if (hashp->used[i])
+		{
+			void	   *ent = hashp->data + (size_t) i * hashp->entrysize;
+
+			if (memcmp(ent, keyPtr, hashp->keysize) == 0)
+			{
+				if (foundPtr != NULL)
+					*foundPtr = true;
+				if (action == HASH_REMOVE)
+				{
+					hashp->used[i] = false;
+					hashp->n--;
+				}
+				return ent;
+			}
+		}
+		else if (free_slot < 0)
+			free_slot = i;
+	}
+	if (foundPtr != NULL)
+		*foundPtr = false;
+	if (action == HASH_ENTER && free_slot >= 0)
+	{
+		void	   *ent = hashp->data + (size_t) free_slot * hashp->entrysize;
+
+		hashp->used[free_slot] = true;
+		hashp->n++;
+		memset(ent, 0, hashp->entrysize);
+		memcpy(ent, keyPtr, hashp->keysize);
+		return ent;
+	}
+	return NULL;
+}
+
+static MemoryContext test_alloc_cx(void);
+static void test_delete_cx(MemoryContext cx);
+#define sift_mem_allocset_create(parent, name) test_alloc_cx()
+#define sift_cache_delete_context(cx) test_delete_cx(cx)
 
 #include "col/f2/del/delvec_delta.c"
 #include "col/f2/locate.c"
+
+#undef sift_mem_allocset_create
+#undef sift_cache_delete_context
+
+static bool evict_during_room = false;
+static uint64 tick_seq = 1;
+
+static MemoryContext
+test_alloc_cx(void)
+{
+	return (MemoryContext) calloc(1, 32);
+}
+
+uint32
+sift_f2_rel_hash(Relation rel)
+{
+	return (uint32) rel->rd_id;
+}
+
+void
+sift_cache_register(const SiftCacheKind *kind)
+{
+	(void) kind;
+}
+
+void
+sift_f2_invalidator_register(void (*fn) (uint32))
+{
+	(void) fn;
+}
+
+void
+f2_gbuf_register_invalidation(void)
+{
+}
+
+MemoryContext
+sift_cache_create_context(const char *name)
+{
+	(void) name;
+	return CurrentMemoryContext;
+}
+
+void
+sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
+{
+	(void) cx;
+	(void) parent;
+}
+
+static void
+test_delete_cx(MemoryContext cx)
+{
+	free(cx);
+}
+
+Size
+sift_cache_limit_bytes(void)
+{
+	return 64 * 1024;
+}
+
+Size
+MemoryContextMemAllocated(MemoryContext context, bool recurse)
+{
+	(void) context;
+	(void) recurse;
+	return 1024;
+}
+
+uint64
+sift_cache_tick(void)
+{
+	return tick_seq++;
+}
+
+bool
+sift_cache_room(Size need)
+{
+	(void) need;
+	if (evict_during_room)
+		(void) tid_index_evict_one(NULL);
+	return true;
+}
+
+bool
+sift_cache_commit(void)
+{
+	return true;
+}
 
 /* ---- [ON-F2-08] the delta tail of a deletion vector ---- */
 
@@ -364,10 +533,43 @@ test_interval_tree(void)
 	report("interval tree locate", tree_run, 2000, 3.0);
 }
 
+static void
+test_tid_index_evict_during_room(void)
+{
+	RelationData rel = {.rd_id = 42,.rd_locator = {.spcOid = 1663,.dbOid = 5,.relNumber = 42000}};
+	SiftPartDesc parts[1] = {{.part_gen = 1,.tid_min = 1,.tid_max = 10}};
+	SiftPlanPartList pl = {.nparts = 1,.parts = parts};
+	SiftPartitionEntry entry = {.part_id = 0};
+	SiftPlanSnapshot snap = {
+		.locator = rel.rd_locator,
+		.manifest_version = 1,
+		.npartitions = 1,
+		.partitions = &entry,
+		.partlists = &pl
+	};
+	TidIndex   *ix;
+
+	ix = tid_index_of(&rel, &snap, CurrentMemoryContext);
+	SIFT_CHECK(ix != NULL && ix->visits == 1);
+	tid_visit_done(ix);
+	SIFT_CHECK(ix->visits == 0);
+
+	/* Stale manifest_version: sift_cache_room evicts the old TidIndex before replacement; must not UAF/double-free. */
+	snap.manifest_version = 2;
+	evict_during_room = true;
+	ix = tid_index_of(&rel, &snap, CurrentMemoryContext);
+	evict_during_room = false;
+	SIFT_CHECK(ix != NULL && ix->manifest_version == 2);
+	tid_visit_done(ix);
+	tid_index_drop(ix);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_delta_tail();
 	test_interval_tree();
+	test_tid_index_evict_during_room();
 	return sift_check_summary();
 }

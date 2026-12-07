@@ -647,7 +647,13 @@ walk_allocator(SiftF2BlockWalk *w)
 
 	memcpy(w->root.data, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
-	w->slabs = sift_fsm_dir_read(w->rel, w->root.data, NULL);
+	if (w->keep_slabs)
+	{
+		w->slabs = sift_fsm_dir_read(w->rel, memcpy(palloc(BLCKSZ), w->root.data, BLCKSZ), NULL);
+		w->slabs.own[0] = true;
+	}
+	else
+		w->slabs = sift_fsm_dir_read(w->rel, w->root.data, NULL);
 	m = FSMM(w->root.data);
 	w->pool_lo = m->pool_lo;
 	w->pool_mask = m->pool_mask;
@@ -725,7 +731,10 @@ sift_f2_walk_blocks(SiftF2BlockWalk *w)
 		w->packed = NULL;
 	}
 	if (!w->keep_slabs || !ok)
+	{
 		sift_fsm_dir_free(&w->slabs);
+		w->slabs = (SiftFsmSlabDir) {0};
+	}
 	MemoryContextDelete(w->open_cx);
 	w->open_cx = NULL;
 	return ok;

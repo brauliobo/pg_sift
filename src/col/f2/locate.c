@@ -467,6 +467,8 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 	}
 	if (e != NULL && e->visits > 0)
 		return tid_index_private(v, mcxt);
+	if (e != NULL)
+		tid_index_drop(e);
 	built = tid_index_build(v, CurrentMemoryContext);
 	if (MemoryContextMemAllocated(built.cx, true) > sift_cache_limit_bytes() || !sift_cache_room(MemoryContextMemAllocated(built.cx, true)))
 	{
@@ -480,29 +482,12 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 	built.relid = RelationGetRelid(rel);
 	built.relhash = sift_f2_rel_hash(rel);
 	built.tick = sift_cache_tick();
-	if (e != NULL)
-	{
-		sift_cache_delete_context(e->cx);
-		e->cx = built.cx;
-		e->slots = built.slots;
-		e->loose = built.loose;
-		e->tree = built.tree;
-		e->n = built.n;
-		e->nloose = built.nloose;
-		e->slabs = NULL;
-		e->manifest_version = built.manifest_version;
-		e->tick = built.tick;
-		dlist_move_tail(&tids.lru, &e->lru_node);
-	}
-	else
-	{
-		while (hash_get_num_entries(tids.by_locator) >= sift_limit(tid_index_max, TID_INDEX_MAX) && tid_index_evict_one(NULL))
-			;
-		e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
-		*e = built;
-		dlist_push_tail(&tids.lru, &e->lru_node);
-		rel_list_link(tids.by_rel, e->relid, e->relhash, &e->rel_node);
-	}
+	while (hash_get_num_entries(tids.by_locator) >= sift_limit(tid_index_max, TID_INDEX_MAX) && tid_index_evict_one(NULL))
+		;
+	e = hash_search(tids.by_locator, &v->locator, HASH_ENTER, NULL);
+	*e = built;
+	dlist_push_tail(&tids.lru, &e->lru_node);
+	rel_list_link(tids.by_rel, e->relid, e->relhash, &e->rel_node);
 	if (!sift_cache_commit())
 	{
 		TidIndex   *own = MemoryContextAlloc(mcxt, sizeof(TidIndex));

@@ -37,8 +37,7 @@ typedef struct Sweep
 {
 	Relation	rel;
 	SiftColMetaPageData meta;
-	PGAlignedBlock root;		/* the allocator root */
-	SiftFsmSlabDir slabs;		/* its slabs and the pages of its chain */
+	SiftF2BlockWalk walk;		/* the walker state: root and slabs live here */
 	ExtVec		held;			/* the extents something names, the free lists and the queue included */
 	uint32		named[SIFT_NBLK_KINDS];	/* how many of each kind of block the sweep named, for DEBUG1 */
 	const char *why;			/* why the sweep gave up */
@@ -87,10 +86,10 @@ add_orphans(Sweep *s, ExtVec *out, uint64 start, uint64 end)
 	{
 		uint64		stop = end;
 
-		for (uint32 k = 0; k < s->slabs.n; k++)
+		for (uint32 k = 0; k < s->walk.slabs.n; k++)
 		{
-			uint64		lo = s->slabs.slab[k]->start,
-						hi = lo + s->slabs.slab[k]->nblocks;
+			uint64		lo = s->walk.slabs.slab[k]->start,
+						hi = lo + s->walk.slabs.slab[k]->nblocks;
 
 			if (start >= lo && start < hi)
 				stop = Min(stop, hi);
@@ -318,7 +317,9 @@ sweep_emit(void *ctx, SiftF2BlockKind kind, uint64 gen pg_attribute_unused(), Bl
 static bool
 collect(Sweep *s)
 {
-	SiftF2BlockWalk w = {
+	bool		ok;
+
+	s->walk = (SiftF2BlockWalk) {
 		.rel = s->rel,
 		.meta = s->meta,
 		.emit = sweep_emit,
@@ -328,11 +329,8 @@ collect(Sweep *s)
 		.emit_pool = false,
 		.keep_slabs = true,
 	};
-	bool		ok = sift_f2_walk_blocks(&w);
-
-	s->root = w.root;
-	s->slabs = w.slabs;
-	s->why = w.why;
+	ok = sift_f2_walk_blocks(&s->walk);
+	s->why = s->walk.why;
 	return ok;
 }
 
@@ -427,7 +425,7 @@ sweep_locked(Relation rel)
 		ereport(LOG, (errmsg("sift index \"%s\": the orphan sweep freed %llu blocks", RelationGetRelationName(rel), (unsigned long long) blocks)));
 	if (!complete)
 		return blocks;
-	if (blocks == 0 && FSMM(s.root.data)->pool_mask == 0)
+	if (blocks == 0 && FSMM(s.walk.root.data)->pool_mask == 0)
 		remember_swept_clean(rel);
 	else
 		mark_swept(rel);

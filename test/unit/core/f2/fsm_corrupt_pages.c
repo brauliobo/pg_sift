@@ -35,9 +35,10 @@ mock_fsm_reclaim(Relation rel)
 #undef sift_fsm_release
 #undef sift_fsm_reclaim
 
-static PGAlignedBlock disk;
-char	   *BufferBlocks = disk.data;
-int			NBuffers = 1;
+static PGAlignedBlock disk_pages[2];
+#define disk (disk_pages[0])
+char	   *BufferBlocks = disk_pages[0].data;
+int			NBuffers = 2;
 
 void
 PageInit(Page page, Size pageSize, Size specialSize)
@@ -48,6 +49,12 @@ PageInit(Page page, Size pageSize, Size specialSize)
 	p->pd_lower = SizeOfPageHeaderData;
 	p->pd_upper = p->pd_special = (uint16) (pageSize - specialSize);
 	PageSetPageSizeAndVersion(page, pageSize, PG_PAGE_LAYOUT_VERSION);
+}
+
+bool
+RecoveryInProgress(void)
+{
+	return false;
 }
 
 bool
@@ -65,7 +72,7 @@ RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum)
 Buffer
 ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum, ReadBufferMode mode, BufferAccessStrategy strategy)
 {
-	return 1;
+	return blockNum == 2 ? 2 : 1;
 }
 
 void
@@ -76,6 +83,90 @@ LockBuffer(Buffer buffer, int mode)
 void
 UnlockReleaseBuffer(Buffer buffer)
 {
+}
+
+BlockNumber
+BufferGetBlockNumber(Buffer buffer)
+{
+	return buffer == 2 ? 2 : SIFT_FSM_BLKNO;
+}
+
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	(void) parent;
+	(void) name;
+	return CurrentMemoryContext;
+}
+
+SiftFsmSlabDir
+sift_fsm_dir_read(Relation rel, Page root, SiftXlog *x)
+{
+	SiftFsmSlabDir d = {.rel = rel,.x = x,.npages = 1,.maxpages = 1,.lowest_free = -1};
+	SiftFsmSlabTable *t = SLABS(root);
+
+	d.blk = palloc(sizeof(BlockNumber));
+	d.page = palloc(sizeof(Page));
+	d.own = palloc(sizeof(bool));
+	d.blk[0] = SIFT_FSM_BLKNO;
+	d.page[0] = root;
+	d.own[0] = false;
+	d.n = t->nslabs;
+	d.slab = palloc(Max(d.n, 1) * sizeof(SiftFsmSlab *));
+	d.on = palloc0(Max(d.n, 1) * sizeof(int));
+	d.has_free_bits = palloc0(sizeof(uint64));
+	for (uint32 i = 0; i < d.n; i++)
+		d.slab[i] = &t->slab[i];
+	return d;
+}
+
+void
+sift_fsm_dir_free(SiftFsmSlabDir *d)
+{
+	if (d->own != NULL && d->page != NULL && d->npages > 0 && d->own[0])
+		pfree(d->page[0]);
+	pfree(d->blk);
+	pfree(d->page);
+	pfree(d->own);
+	pfree(d->slab);
+	pfree(d->on);
+	pfree(d->has_free_bits);
+}
+
+BlockNumber *
+sift_manifest_tier_blocks(Relation rel, const SiftColMetaPageData *meta, int *n)
+{
+	(void) rel;
+	(void) meta;
+	*n = 0;
+	return NULL;
+}
+
+SiftManifestRead
+sift_manifest_read_range(Relation rel, const uint8 *lo, const uint8 *hi)
+{
+	(void) rel;
+	(void) lo;
+	(void) hi;
+	return (SiftManifestRead) {0};
+}
+
+SiftManifestScopeRef *
+sift_manifest_read_scopes(Relation rel, const SiftColMetaPageData *meta, int *n)
+{
+	(void) rel;
+	(void) meta;
+	*n = 0;
+	return NULL;
+}
+
+SiftManifestProjRef *
+sift_manifest_read_projs(Relation rel, const SiftColMetaPageData *meta, int *n)
+{
+	(void) rel;
+	(void) meta;
+	*n = 0;
+	return NULL;
 }
 
 /* A list page of class cls holding n extents, sealed */
@@ -195,6 +286,47 @@ test_sort_empty(void)
 	pfree(v.v);
 }
 
+static void
+test_sweep_collect_slabs_lifetime(void)
+{
+	FormData_pg_class rd_rel = {.relname = {.data = "t"}};
+	RelationData rel = {.rd_id = 42,.rd_rel = &rd_rel,.rd_locator = {.spcOid = 1663,.dbOid = 5,.relNumber = 42000}};
+	Sweep		s = {
+		.rel = &rel,
+		.meta = {.high_water = 50,.partdir_root_blk = 2,.scope_dir_blk = InvalidBlockNumber,.jrnl_blk = InvalidBlockNumber},
+		.cx = CurrentMemoryContext
+	};
+	ExtVec		orphans = {0};
+	uint64		blocks = 0;
+	SiftPartDirPageData *pd;
+
+	sift_page_init_part(disk_pages[0].data, SIFT_PT_FSM_META, 0, 0);
+	memset(FSMM(disk_pages[0].data), 0, sizeof(*FSMM(disk_pages[0].data)));
+	FSMM(disk_pages[0].data)->magic = SIFT_FSM_MAGIC;
+	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		FSMM(disk_pages[0].data)->class_head[k] = InvalidBlockNumber;
+	FSMM(disk_pages[0].data)->quarantine_head = InvalidBlockNumber;
+	SLABS(disk_pages[0].data)->nslabs = 0;
+	sift_fsm_slab_add(disk_pages[0].data, 10, 16);
+	sift_fsm_root_seal(disk_pages[0].data);
+
+	sift_page_init_part(disk_pages[1].data, SIFT_PT_PARTDIR, 0, 0);
+	pd = (SiftPartDirPageData *) SiftPageGetData(disk_pages[1].data);
+	pd->magic = SIFT_PARTDIR_MAGIC;
+	pd->level = 0;
+	pd->nentries = 1;
+	SiftPageSetUsed(disk_pages[1].data, sizeof(SiftPartDirPageData) + sizeof(SiftPartitionEntry));
+	sift_page_seal(disk_pages[1].data);
+
+	SIFT_CHECKF(collect(&s), "collect failed: %s", s.why ? s.why : "unknown");
+	SIFT_CHECK(orphan_runs(&s, &orphans, &blocks));
+	SIFT_CHECKF(orphans.n == 2 && blocks == 31, "got %zu orphans, %llu blocks", (size_t) orphans.n, (unsigned long long) blocks);
+	SIFT_CHECK(orphans.v[0].start == 3 && orphans.v[0].nblocks == 7 && orphans.v[1].start == 26 && orphans.v[1].nblocks == 24);
+	pfree(orphans.v);
+	pfree(s.held.v);
+	sift_fsm_dir_free(&s.walk.slabs);
+}
+
 int
 main(void)
 {
@@ -202,5 +334,6 @@ main(void)
 	test_slab_bounds();
 	test_dir_page_bounds();
 	test_sort_empty();
+	test_sweep_collect_slabs_lifetime();
 	return sift_check_summary();
 }

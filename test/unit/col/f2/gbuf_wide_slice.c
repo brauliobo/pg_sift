@@ -13,10 +13,109 @@
 #include "core/limits.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+#include "utils/hsearch.h"
+
+struct HTAB
+{
+	Size		keysize;
+	Size		entrysize;
+	long		cap;
+	char	   *data;
+	bool	   *used;
+};
+
+HTAB *
+hash_create(const char *tabname, long nelem, const HASHCTL *info, int flags)
+{
+	HTAB	   *h = calloc(1, sizeof(HTAB));
+
+	(void) tabname;
+	(void) flags;
+	h->keysize = info->keysize;
+	h->entrysize = info->entrysize;
+	h->cap = Max(nelem, 64);
+	h->data = calloc((size_t) h->cap, h->entrysize);
+	h->used = calloc((size_t) h->cap, sizeof(bool));
+	return h;
+}
+
+void *
+hash_search(HTAB *hashp, const void *keyPtr, HASHACTION action, bool *foundPtr)
+{
+	long		free_slot = -1;
+
+	for (long i = 0; i < hashp->cap; i++)
+	{
+		if (hashp->used[i])
+		{
+			void	   *ent = hashp->data + (size_t) i * hashp->entrysize;
+
+			if (memcmp(ent, keyPtr, hashp->keysize) == 0)
+			{
+				if (foundPtr != NULL)
+					*foundPtr = true;
+				if (action == HASH_REMOVE)
+					hashp->used[i] = false;
+				return ent;
+			}
+		}
+		else if (free_slot < 0)
+			free_slot = i;
+	}
+	if (foundPtr != NULL)
+		*foundPtr = false;
+	if (action == HASH_ENTER && free_slot >= 0)
+	{
+		void	   *ent = hashp->data + (size_t) free_slot * hashp->entrysize;
+
+		hashp->used[free_slot] = true;
+		memset(ent, 0, hashp->entrysize);
+		memcpy(ent, keyPtr, hashp->keysize);
+		return ent;
+	}
+	return NULL;
+}
 
 #include "col/f2/gbuf/gbuf.c"
 #include "col/f2/gbuf/slice.c"
 #include "col/f2/gpu/chunk.c"
+
+static int	retire_calls;
+static MemoryContext retired_cx;
+static MemoryContext adopted_parent;
+
+void
+sift_cache_register(const SiftCacheKind *kind)
+{
+	(void) kind;
+}
+
+void
+sift_f2_invalidator_register(void (*fn) (uint32))
+{
+	(void) fn;
+}
+
+MemoryContext
+sift_cache_create_context(const char *name)
+{
+	(void) name;
+	return CurrentMemoryContext;
+}
+
+void
+sift_cache_retire_context(MemoryContext cx)
+{
+	retire_calls++;
+	retired_cx = cx;
+}
+
+void
+sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
+{
+	(void) cx;
+	adopted_parent = parent;
+}
 
 _Thread_local SiftScope *sift_scope;
 
@@ -319,11 +418,45 @@ test_pin_gone_clears_slot(void)
 	pgshim_reset();
 }
 
+static void
+test_pin_uncache_retires_held_context(void)
+{
+	Oid			relid = 42;
+	PinKey		key = {.locator = {.spcOid = 1663,.dbOid = 5,.relNumber = 42000},.part_gen = 7,.header_blk = 11,.schema_hash = 1};
+	SiftF2PartPin *pin = palloc0(sizeof(SiftF2PartPin));
+	PinEntry   *e;
+
+	if (pins.by_key == NULL)
+		pin_cache_init();
+	pin->cx = (MemoryContext) palloc0(32);
+	pin->refcnt = 1;
+	e = hash_search(pins.by_key, &key, HASH_ENTER, NULL);
+	e->key = key;
+	e->relid = relid;
+	e->relhash = 1;
+	e->pin = pin;
+	pin->entry = e;
+	rel_list_link(pins.by_rel, relid, 1, &e->rel_node);
+
+	retire_calls = 0;
+	retired_cx = NULL;
+	adopted_parent = NULL;
+	sift_f2_pin_uncache(pin);
+	SIFT_CHECKF(pin->uncached && pin->entry == NULL, "uncached pin must be detached from pin cache");
+	SIFT_CHECKF(retire_calls == 1 && retired_cx == pin->cx, "uncached held pin must retire its context out of budget");
+	SIFT_CHECKF(adopted_parent != TopTransactionContext, "uncached held pin must not be bound to TopTransactionContext");
+	SIFT_CHECKF(!pin->on_xact_list, "retired pin must not be tracked on xact_pins");
+	sift_f2_pin_release(pin);
+	SIFT_CHECK(pin->refcnt == 0);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_wide_granule_over_max_alloc();
 	test_gpu_chunk_fill_sliced_gbuf();
 	test_pin_gone_clears_slot();
+	test_pin_uncache_retires_held_context();
 	return sift_check_summary();
 }
