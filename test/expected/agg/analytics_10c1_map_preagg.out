@@ -353,7 +353,8 @@ $q$, 0);
  Trap3_overflow_interval_shift | t         |          0
 (1 row)
 
--- 4. Non-UTC timezone boundary month safety (DST / negative offset shifts 1st-of-month midnight)
+-- 4. Exercise map cubes directly at a non-UTC month boundary.
+SET sift.agg_scope = off;
 SET timezone = 'America/Sao_Paulo';
 SELECT * FROM pg_temp.r10c1_check('Trap4_non_utc_tz_boundary', $q$
 WITH periods(period, rng, iv) AS (
@@ -378,6 +379,7 @@ $q$, 3);
 (1 row)
 
 SET timezone = 'UTC';
+RESET sift.agg_scope;
 -- 5. Constant-interval shifted month without periods join (SVD_PG_EXPR derive path)
 SELECT * FROM pg_temp.r10c1_check('Trap5_const_interval_shift', $q$
 SELECT kv.key, ((date_trunc('month', f.event_date)::date + INTERVAL '1 year')::date) AS bdate,

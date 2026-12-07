@@ -173,6 +173,8 @@ FROM (SELECT tbl, pred, format('SELECT dim, count(*), sum(val) FROM %I WHERE k >
 ORDER BY tbl, pred;
 SELECT net > 0 AS uses_exceptions
 FROM pa_units('SELECT dim, count(*), sum(val) FROM ex_reuse WHERE k >= 2 AND (j->>''x'')::bigint IS NULL GROUP BY dim');
+SELECT pa_rows(q, true, true) = pa_rows(q, false, false) AND pa_rows(q, true, true) LIKE 'ERROR:%' AS cast_error
+FROM (VALUES ('SELECT dim, count(*), sum(val) FROM ex_reuse WHERE k >= 1 AND (j->>''x'')::bigint IS NULL GROUP BY dim')) s(q);
 RESET sift.agg_force;
 DROP TABLE ex_reuse, ex_alternate;
 

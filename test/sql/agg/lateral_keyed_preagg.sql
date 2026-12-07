@@ -33,7 +33,7 @@ WITH (key_order = 'entity_id, day',
       paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, score float8}',
       buckets = 'doc.items[].score: [3.0, 6.0]');
 
-CREATE FUNCTION pg_temp.check_keyed_cube(lo date, hi date, ordered boolean DEFAULT true, two_level boolean DEFAULT false)
+CREATE FUNCTION pg_temp.check_keyed_cube(lo date, hi date, ordered boolean DEFAULT true, two_level boolean DEFAULT false, trailing_qual text DEFAULT '')
 RETURNS TABLE (parity boolean, from_cube boolean, scanned boolean, ordered_probes boolean, fused boolean) LANGUAGE plpgsql AS $$
 DECLARE
   q text := format($q$
@@ -46,9 +46,9 @@ DECLARE
         AND coalesce(tenant_ids, '{}') = '{}' AND NOT jsonb_exists(f.doc, 'mapped')
       %s LIMIT 1
     ) m ON true
-    WHERE f.day >= %L::date AND f.day < %L::date AND e.score IS NOT NULL
+    WHERE f.day >= %L::date AND f.day < %L::date AND e.score IS NOT NULL %s
     GROUP BY m.mapped
-  $q$, CASE WHEN ordered THEN 'ORDER BY priority' ELSE '' END, lo, hi);
+  $q$, CASE WHEN ordered THEN 'ORDER BY priority' ELSE '' END, lo, hi, trailing_qual);
   result_sql text;
   hits_before bigint;
   accelerated jsonb;
@@ -90,6 +90,8 @@ SELECT 'whole month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', 
 SELECT 'two-level' AS scenario, parity, from_cube, fused FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', true, true);
 SELECT 'native first row' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', false);
 SELECT 'partial month' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-12', '2025-02-01');
+SELECT 'trailing raising qual' AS scenario, parity, from_cube, scanned
+FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01', true, false, 'AND 1 / (f.id + 1) >= 0');
 
 -- An update introduces a new probe key and prevents using the old cube for its granule.
 INSERT INTO a2_map VALUES ('b', 'new', 's1', 1, 'updated', NULL);

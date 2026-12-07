@@ -62,8 +62,8 @@ FROM grans('SELECT m.key, count(*), sum(m.value::float8) FROM events e, LATERAL 
 SELECT 'duplicate_keys' AS c, g.pushed, g.answered = 0 AS rows_only, g.parity
 FROM grans('SELECT m.key, count(*), sum(m.value::float8) FROM events e JOIN dims d ON d.entity_id = e.entity_id, LATERAL jsonb_each(e.metrics) m GROUP BY m.key') g;
 
--- 5. A column of the dimension in the groups: no granule from the cubes
-SELECT 'dim_group' AS c, g.pushed, g.answered = 0 AS rows_only, g.parity
+-- 5. A unique dimension supplies the group key through the fact key stored in the cube.
+SELECT 'dim_group' AS c, g.pushed, g.answered > 0 AS from_cubes, g.parity
 FROM grans('SELECT t.tier, m.key, count(*), sum(m.value::float8) FROM events e JOIN tenant_entities t ON t.entity_id = e.entity_id, LATERAL jsonb_each(e.metrics) m GROUP BY t.tier, m.key') g;
 
 -- 6. jsonb_path_exists over the objects of an array next to the jsonb_each of a map, alone and joined

@@ -1,5 +1,6 @@
 \pset format unaligned
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
 
@@ -47,6 +48,16 @@ SELECT check_cube('SELECT count((meta->>''b'')::bool), count(DISTINCT (meta->>''
        check_cube('SELECT count(*) FROM fact WHERE meta->>''t'' = ''2''', false) AS mixed_text,
        check_cube('SELECT count(*) FROM fact WHERE (meta->>''n'')::int4 = 1', false) AS mixed_int,
        check_cube('SELECT count(*) FROM fact WHERE (meta->>''b'')::bool', false) AS mixed_bool;
+DROP INDEX fact_paths;
+UPDATE fact SET meta = '{"n":"invalid"}' WHERE id = 3;
+CREATE INDEX fact_paths ON fact USING sift_col (id, meta) WITH (paths = 'meta.n int4');
+VACUUM fact;
+\set VERBOSITY sqlstate
+SELECT count(*) FROM fact WHERE (meta->>'n')::int4 = 1;
+SET sift.enable_agg = off;
+SELECT count(*) FROM fact WHERE (meta->>'n')::int4 = 1;
+RESET sift.enable_agg;
+\set VERBOSITY default
 DROP TABLE fact;
 
 CREATE TABLE fact (id int, grp_id int, deleted_at timestamp, meta jsonb);

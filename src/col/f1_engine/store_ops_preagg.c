@@ -68,6 +68,7 @@ typedef struct SiftF1Cube
 	bool	   *cell_keep;		/* ... the cells of the unit the tests keep (SIFT_PAGG_CAL_GROUPS and its NULL group) */
 	CubeAgg    *agg;
 	int			npred;
+	int			nprune;
 	SiftF1Pred *pred;
 	SiftSrcRollupNeed need;
 	MemoryContext ucx;			/* the states of the sketches of the unit offered */
@@ -530,6 +531,14 @@ fold_unit(SiftF1Cube *c, const SiftF1ReaderOps *rd, void *src, const SiftSrcUnit
 	SiftF1Verdict v;
 
 	MemoryContextReset(c->ucx);
+	/* A stored NULL test on a cast can skip evaluation only if the leaf holds every value in the unit. */
+	for (int i = c->nprune; i < c->npred; i++)
+	{
+		SiftSrcUnitAgg z;
+
+		if (!rd->unit_agg(src, live, c->pred[i].leaf, &z) || z.nvals != live->nrow || z.overflow)
+			return false;
+	}
 	if ((v = unit_verdict(c, rd, src, live, &except, &alone)) == SF1V_NONE)
 	{
 		c->stats->grans_pruned_zone += Max(unit->nsu, 1);
@@ -689,10 +698,16 @@ bind_keys(SiftF1Cube *c, const SiftSrcLayout *lay, MemoryContext cx)
 static bool
 bind_preds(SiftF1Cube *c, Relation host, const SiftSrcLayout *lay, const List *quals)
 {
+	c->nprune = list_length(quals) + c->spec->vqual_prune_n;
 	c->pred = palloc0(Max(list_length(quals) + list_length(c->spec->vqual), 1) * sizeof(SiftF1Pred));
 	foreach_ptr(Node, q, list_concat_copy(quals, c->spec->vqual))
-		if (!sift_f1_pred_of(host, lay, q, &c->pred[c->npred++]))
+	{
+		SiftF1Pred *pred = &c->pred[c->npred++];
+
+		if (!sift_f1_pred_of(host, lay, q, pred) ||
+			(c->npred > c->nprune && pred->kind != SF1P_NULL && pred->kind != SF1P_NOTNULL))
 			return false;
+	}
 	return true;
 }
 

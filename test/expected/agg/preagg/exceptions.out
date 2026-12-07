@@ -318,6 +318,13 @@ FROM pa_units('SELECT dim, count(*), sum(val) FROM ex_reuse WHERE k >= 2 AND (j-
  t
 (1 row)
 
+SELECT pa_rows(q, true, true) = pa_rows(q, false, false) AND pa_rows(q, true, true) LIKE 'ERROR:%' AS cast_error
+FROM (VALUES ('SELECT dim, count(*), sum(val) FROM ex_reuse WHERE k >= 1 AND (j->>''x'')::bigint IS NULL GROUP BY dim')) s(q);
+ cast_error 
+------------
+ t
+(1 row)
+
 RESET sift.agg_force;
 DROP TABLE ex_reuse, ex_alternate;
 -- Units cut by the grouping column hold few groups, so the exceptions of their stamped rows (1 row in 101, 39 a unit) are about as large as the unit's own cube and

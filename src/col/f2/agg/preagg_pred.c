@@ -763,6 +763,8 @@ sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, 
 
 	if (spec->naggs != 0 || spec->vqual == NIL)
 		return sift_agg_preagg_elem_bind_init(eb, spec, o, rdim, range_leaf, npred);
+	if (spec->vqual_prune_n != list_length(spec->vqual))
+		return false;
 	foreach_ptr(Node, clause, spec->vqual)
 	{
 		const int	logical = sift_agg_cells_vqual_absent_leaf(clause);
@@ -785,6 +787,7 @@ sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, 
 	range_spec = palloc(sizeof(*range_spec));
 	*range_spec = *spec;
 	range_spec->vqual = ranges;
+	range_spec->vqual_prune_n = list_length(ranges);
 	ok = sift_agg_preagg_elem_bind_init(eb, range_spec, o, rdim, range_leaf, npred);
 	pfree(range_spec);
 	if (ok)
