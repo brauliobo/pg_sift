@@ -12,6 +12,7 @@
 #include "col/f2/slab_view.h"
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/f2/gate.h"
@@ -250,13 +251,19 @@ const SiftPlanSnapshot *
 sift_f2_parallel_view(Relation rel, SiftF2Store *store, MemoryContext mcxt)
 {
 	const SiftPlanSnapshot *snap;
-	bool		flushed = false;
+	bool		saw_slab = false;
 
 	if (RecoveryInProgress())
 		return sift_f2_view(rel, store, mcxt);
+	if (sift_stage_has_pending(rel))
+		sift_stage_flush(rel);
 	snap = sift_plan_cache_get(rel, mcxt);
 	for (int i = 0; i < snap->npartitions; i++)
 		if (snap->partitions[i].l0_slab_blk != InvalidBlockNumber)
-			flushed |= sift_l0_slab_flush(rel, snap->partitions[i].part_id, snap->partitions[i].key_lo, &store->spec);
-	return flushed ? sift_plan_cache_get(rel, mcxt) : snap;
+		{
+			saw_slab = true;
+			/* Re-fetch even when flush returns false: another backend may have just flushed it. */
+			(void) sift_l0_slab_flush(rel, snap->partitions[i].part_id, snap->partitions[i].key_lo, &store->spec);
+		}
+	return saw_slab ? sift_plan_cache_get(rel, mcxt) : snap;
 }

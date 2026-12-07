@@ -401,7 +401,7 @@ sift_proj_cursor_close(SiftProjCursor *c)
 }
 
 void
-sift_proj_scan_granule(Relation rel, const SiftPart *part, uint32 g, const SiftPartSpec *spec, const uint64 *mask, SiftProjRowFn fn, void *arg)
+sift_proj_scan_granule(Relation rel, const SiftPart *part, uint32 g, const SiftPartSpec *spec, const SiftColRemap *remap, const uint64 *mask, SiftProjRowFn fn, void *arg)
 {
 	MemoryContext gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift proj granule");
 	MemoryContext old = MemoryContextSwitchTo(gcx);
@@ -411,7 +411,7 @@ sift_proj_scan_granule(Relation rel, const SiftPart *part, uint32 g, const SiftP
 /* check-memory: allow bounded to one granule: SIFT_GRANULE_ROWS rows */
 	SiftRowBuf *rows = sift_rowbuf_new(spec);
 
-	sift_rowbuf_add_granule(rows, &v, NULL, spec, NULL);
+	sift_rowbuf_add_granule_mapped(rows, &v, NULL, spec, NULL, remap, 0, v.hdr->nrows);
 	MemoryContextSwitchTo(old);
 	SIFT_INVARIANT(rows->n <= SIFT_DV_MASK_WORDS * 64, "a granule of %d rows within the mask", rows->n);
 	for (int r = 0; r < rows->n; r++)

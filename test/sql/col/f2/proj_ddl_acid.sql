@@ -101,5 +101,23 @@ SELECT format('ROLLBACK PREPARED %L', gid) FROM pg_prepared_xacts WHERE gid = 'p
 SELECT * FROM projections();
 SELECT sift.drop_projection('t', 'by_c');
 
+-- AGG projection overlay (SPS_OVERLAY) on an old-schema base part after ADD COLUMN + DELETE
+CREATE TABLE t_agg (g int, v int, pad text) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO t_agg SELECT i % 16, i * 3, 'p' || i FROM generate_series(1, 2000) i;
+VACUUM t_agg;
+SELECT sift.create_projection('t_agg', 'by_g', 'GROUP BY g MEASURES count(*), sum(v)');
+ALTER TABLE t_agg ADD COLUMN d int DEFAULT 42;
+DELETE FROM t_agg WHERE v <= 300;
+DO $$
+DECLARE l text; hit bool := false;
+BEGIN
+	FOR l IN EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT g, count(*), sum(v) FROM t_agg GROUP BY g LOOP
+		IF l LIKE '%Projection: by_g%' THEN hit := true; END IF;
+	END LOOP;
+	IF NOT hit THEN RAISE EXCEPTION 'expected Projection: by_g'; END IF;
+END $$;
+SELECT same_rows('SELECT g, count(*), sum(v) FROM t_agg GROUP BY g', 'SELECT g, count(*), sum(v + 0) FROM t_agg GROUP BY g') AS agg_overlay_add_col_same;
+DROP TABLE t_agg;
+
 DROP TABLE t;
 DROP FUNCTION same_rows(text, text), uses_projection(text), projections();

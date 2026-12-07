@@ -160,6 +160,7 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 	Relation	ssi = ssi_rel(h);
 	SiftPart   *part;
 	SiftGranuleDesc *dir;
+	const SiftColRemap *remap;
 	SiftDv	   *dv = NULL;
 	const SiftTidIndexEntry *tix = NULL;
 	SiftTidIndexEntry none = {0};
@@ -169,6 +170,7 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 		return;
 	part = sift_part_open_desc(h->rel, d, b->part_id[i]);
 	dir = sift_part_granule_dir(h->rel, part);
+	remap = h->store->host->build_col_remap != NULL ? h->store->host->build_col_remap(h->store, h->rel, part, CurrentMemoryContext) : NULL;
 	if (d->dv_blk != InvalidBlockNumber)
 	{
 		uint16	   *rows = palloc(Max(part->hdr.ngranules, 1) * sizeof(uint16));
@@ -207,7 +209,7 @@ sift_agg_host_overlay_rows(const SiftAggProjHost *h, const SiftAggBaseParts *b, 
 		if (tix != NULL)
 			in.tids = sift_part_read_tids(h->rel, part, dir, g);
 		if (sift_proj_overlay_mask(&in, mask) > 0)
-			sift_proj_scan_granule(h->rel, part, g, &h->store->spec, mask, fn, arg);
+			sift_proj_scan_granule(h->rel, part, g, &h->store->spec, remap, mask, fn, arg);
 		if (in.tids != NULL)
 			pfree((void *) in.tids);
 	}

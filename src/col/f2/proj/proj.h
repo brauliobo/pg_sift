@@ -393,7 +393,7 @@ extern void sift_proj_scan_part(Relation rel, const SiftPartDesc *d, uint32 part
 
 /* The rows of one granule of a part that the mask (a bit for each row, in the order of the granule) names, dead or live: what an overlay takes away */
 struct SiftPart;
-extern void sift_proj_scan_granule(Relation rel, const struct SiftPart *part, uint32 g, const SiftPartSpec *spec, const uint64 *mask, SiftProjRowFn fn, void *arg);
+extern void sift_proj_scan_granule(Relation rel, const struct SiftPart *part, uint32 g, const SiftPartSpec *spec, const SiftColRemap *remap, const uint64 *mask, SiftProjRowFn fn, void *arg);
 
 /* The same rows one at a time (f2_proj_scan.c): the row in hand is valid until the next call */
 typedef struct SiftProjCursor SiftProjCursor;
