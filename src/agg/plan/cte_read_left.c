@@ -78,131 +78,6 @@ values_multi_nonempty(const RangeTblEntry *rte, const Bitmapset *tracked)
 	return true;
 }
 
-typedef struct TargetSrfScan
-{
-	int			count;
-	const FuncExpr *series;
-	bool		bad;
-} TargetSrfScan;
-
-static bool
-target_srf_walker(Node *n, TargetSrfScan *s)
-{
-	if (n == NULL || s->bad)
-		return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Query) || (IsA(n, OpExpr) && ((const OpExpr *) n)->opretset))
-		return (s->bad = true), true;
-	if (IsA(n, FuncExpr) && ((const FuncExpr *) n)->funcretset)
-	{
-		const FuncExpr *f = (const FuncExpr *) n;
-		char	   *name = get_func_name(f->funcid);
-		const bool	is_gs = get_func_namespace(f->funcid) == PG_CATALOG_NAMESPACE &&
-			name != NULL && strcmp(name, "generate_series") == 0;
-
-		if (name != NULL)
-			pfree(name);
-		s->count++;
-		if (s->count > 1 || !is_gs)
-			return (s->bad = true), true;
-		s->series = f;
-	}
-	return expression_tree_walker(n, target_srf_walker, s);
-}
-
-static void
-add_series_distinct_const(List **vals, Node *folded)
-{
-	if (folded == NULL || !IsA(folded, Const) || ((const Const *) folded)->constisnull)
-		return;
-	foreach_ptr(Const, prev, *vals)
-		if (equal(prev, folded))
-			return;
-	*vals = lappend(*vals, folded);
-}
-
-bool
-sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, Index fn_varno,
-						 const FuncExpr *fn, const RangeTblFunction *rtf, const Bitmapset *tracked)
-{
-	int			total = 0, ntracked, att = -1, idx = 0;
-	const TargetEntry **tes;
-	List	  **vals;
-	bool		ok = true;
-
-	if (tracked == NULL || bms_is_empty(tracked) || values_lists == NIL ||
-		contain_volatile_functions((Node *) values_lists) || sift_cte_planner_replaces((Node *) values_lists, NULL) ||
-		agg_node_has_outer_ref((Node *) values_lists, 0) || contain_volatile_functions((Node *) rq->targetList) ||
-		sift_cte_planner_replaces((Node *) rq->targetList, NULL) || agg_node_has_outer_ref((Node *) rq->targetList, 0))
-		return false;
-	ntracked = bms_num_members(tracked);
-	tes = palloc(sizeof(const TargetEntry *) * ntracked);
-	vals = palloc0(sizeof(List *) * ntracked);
-	while ((att = bms_next_member(tracked, att)) >= 0)
-	{
-		const TargetEntry *te = get_tle_by_resno(rq->targetList, (AttrNumber) att);
-
-		if (te == NULL || te->resjunk) { ok = false; break; }
-		tes[idx++] = te;
-	}
-	foreach_node(List, row, values_lists)
-	{
-		bool		row_multi = false, clean_empty = false;
-		Const	   *c0 = NULL, *c1 = NULL;
-
-		if (!ok) break;
-		if (!sift_cte_series_eval_fn(fn != NULL ? (Node *) fn : rtf->funcexpr, rti, row, 0, NULL, NULL,
-									 &row_multi, &c0, &c1, &clean_empty, NULL))
-		{
-			if (clean_empty) continue;
-			ok = false; break;
-		}
-		total += row_multi ? 2 : 1;
-		for (int i = 0; i < ntracked && ok; i++)
-			for (int pass = 0; pass < (row_multi && c1 != NULL ? 2 : 1); pass++)
-			{
-				Node	   *folded = NULL;
-
-				if (!sift_cte_series_eval_fn((Node *) tes[i]->expr, rti, row, fn_varno, fn,
-											 pass == 0 ? c0 : c1, NULL, NULL, NULL, NULL, &folded))
-				{ ok = false; break; }
-				add_series_distinct_const(&vals[i], folded);
-			}
-	}
-	ok &= total >= 2;
-	for (int i = 0; i < ntracked; i++)
-	{
-		ok &= list_length(vals[i]) >= 2;
-		list_free(vals[i]);
-	}
-	pfree(vals); pfree(tes);
-	return ok;
-}
-
-static bool
-target_series_multi_row(const Query *q, const List *outer_queries, const Bitmapset *tracked)
-{
-	const RangeTblEntry *vrte;
-	TargetSrfScan s = {0};
-	Query	   *rq;
-	Index		rti;
-
-	if (tracked == NULL || bms_is_empty(tracked) || q->jointree == NULL ||
-		list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
-		return false;
-	rti = linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex;
-	if (rti < 1 || rti > list_length(q->rtable))
-		return false;
-	rq = sift_cte_resolve_values_rtes(unconstify(Query *, q), outer_queries);
-	vrte = rt_fetch(rti, rq->rtable);
-	if (vrte->rtekind != RTE_VALUES || vrte->values_lists == NIL)
-		return false;
-	target_srf_walker((Node *) rq->targetList, &s);
-	return !s.bad && s.count == 1 && s.series != NULL &&
-		sift_cte_series_multi_ok(rq, vrte->values_lists, rti, 0, s.series, NULL, tracked);
-}
-
 static bool
 left_nonempty_walk(const Query *q, const List *stack, const Node *n, bool need_multi, const Bitmapset *init_tracked)
 {
@@ -263,7 +138,7 @@ left_nonempty_walk(const Query *q, const List *stack, const Node *n, bool need_m
 		{
 			List	   *outer = list_copy_tail(cur_stack, 1);
 
-			ok = sift_cte_target_series_nonempty(q, outer) && (!need_multi || target_series_multi_row(q, outer, tracked));
+			ok = sift_cte_target_series_nonempty_ex(q, outer, need_multi, tracked);
 			list_free(outer);
 			break;
 		}
@@ -332,10 +207,43 @@ sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n)
 	return left_nonempty_walk(q, stack, n, false, NULL);
 }
 
-static bool grouped_barrier_query(const Query *sub, int depth);
+static bool
+rte_inline_subquery(const Query *q, const List *stack, int rti, const Query **sub_out, List **stack_out)
+{
+	const RangeTblEntry *rte;
+
+	if (rti < 1 || rti > list_length(q->rtable))
+		return false;
+	rte = rt_fetch(rti, q->rtable);
+	if (rte->lateral || rte->securityQuals != NIL)
+		return false;
+	if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+	{
+		*sub_out = rte->subquery;
+		*stack_out = lcons(rte->subquery, list_copy(stack));
+		return true;
+	}
+	if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(stack))
+	{
+		const Query *owner = list_nth_node(Query, stack, rte->ctelevelsup);
+
+		foreach_node(CommonTableExpr, c, owner->cteList)
+			if (strcmp(c->ctename, rte->ctename) == 0 && !c->cterecursive && IsA(c->ctequery, Query) && sift_cte_inlined(c))
+			{
+				const Query *sub = castNode(Query, c->ctequery);
+
+				*sub_out = sub;
+				*stack_out = lcons(unconstify(Query *, sub), list_copy_tail(stack, rte->ctelevelsup));
+				return true;
+			}
+	}
+	return false;
+}
+
+static bool grouped_barrier_query(const Query *sub, const List *stack, int depth);
 
 static bool
-grouped_setop_ok(const Query *parent, const Node *n, int depth)
+grouped_setop_ok(const Query *parent, const List *stack, const Node *n, int depth)
 {
 	const SetOperationStmt *s = (const SetOperationStmt *) n;
 
@@ -343,63 +251,63 @@ grouped_setop_ok(const Query *parent, const Node *n, int depth)
 		return false;
 	if (IsA(n, RangeTblRef))
 	{
-		const int	rti = ((const RangeTblRef *) n)->rtindex;
-		const RangeTblEntry *rte;
+		const Query *sub = NULL;
+		List	   *sub_stack = NIL;
+		bool		ok;
 
-		if (rti < 1 || rti > list_length(parent->rtable))
+		if (!rte_inline_subquery(parent, stack, ((const RangeTblRef *) n)->rtindex, &sub, &sub_stack))
 			return false;
-		rte = rt_fetch(rti, parent->rtable);
-		return rte->rtekind == RTE_SUBQUERY && !rte->lateral && rte->securityQuals == NIL &&
-			grouped_barrier_query(rte->subquery, depth + 1);
+		ok = grouped_barrier_query(sub, sub_stack, depth + 1);
+		list_free(sub_stack);
+		return ok;
 	}
 	return IsA(n, SetOperationStmt) && s->op == SETOP_UNION && s->all &&
-		grouped_setop_ok(parent, s->larg, depth) &&
-		grouped_setop_ok(parent, s->rarg, depth);
+		grouped_setop_ok(parent, stack, s->larg, depth) &&
+		grouped_setop_ok(parent, stack, s->rarg, depth);
 }
 
 static bool
-grouped_barrier_query(const Query *sub, int depth)
+grouped_barrier_query(const Query *sub, const List *stack, int depth)
 {
 	if (depth > 16 || sub == NULL || sub->commandType != CMD_SELECT || sub->hasTargetSRFs ||
 		sub->hasWindowFuncs || sub->limitCount != NULL || sub->limitOffset != NULL ||
 		sub->rowMarks != NIL || sub->groupingSets != NIL)
 		return false;
 	if (sub->setOperations != NULL)
-		return grouped_setop_ok(sub, sub->setOperations, depth);
-	return sub->hasAggs || sub->groupClause != NIL;
+		return grouped_setop_ok(sub, stack, sub->setOperations, depth);
+	if (sub->hasAggs || sub->groupClause != NIL)
+		return true;
+	if (sub->havingQual == NULL && sub->distinctClause == NIL && !sub->hasSubLinks &&
+		sub->jointree != NULL && sub->jointree->quals == NULL &&
+		list_length(sub->jointree->fromlist) == 1 && IsA(linitial(sub->jointree->fromlist), RangeTblRef))
+	{
+		const Query *inner = NULL;
+		List	   *sub_stack = NIL;
+		bool		ok;
+
+		if (!rte_inline_subquery(sub, stack, linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex, &inner, &sub_stack))
+			return false;
+		ok = grouped_barrier_query(inner, sub_stack, depth + 1);
+		list_free(sub_stack);
+		return ok;
+	}
+	return false;
 }
 
 static bool
 right_grouped_barrier(const Query *q, const List *stack, const Node *n)
 {
-	const RangeTblEntry *rte;
 	const Query *sub = NULL;
+	List	   *sub_stack = NIL;
+	bool		ok;
 
 	if (n == NULL || !IsA(n, RangeTblRef))
 		return false;
-	{
-		const int	rti = ((const RangeTblRef *) n)->rtindex;
-
-		if (rti < 1 || rti > list_length(q->rtable))
-			return false;
-		rte = rt_fetch(rti, q->rtable);
-	}
-	if (rte->lateral || rte->securityQuals != NIL)
+	if (!rte_inline_subquery(q, stack, ((const RangeTblRef *) n)->rtindex, &sub, &sub_stack))
 		return false;
-	if (rte->rtekind == RTE_SUBQUERY)
-		sub = rte->subquery;
-	else if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(stack))
-	{
-		const Query *owner = list_nth_node(Query, stack, rte->ctelevelsup);
-
-		foreach_node(CommonTableExpr, c, owner->cteList)
-			if (strcmp(c->ctename, rte->ctename) == 0 && !c->cterecursive && IsA(c->ctequery, Query) && sift_cte_inlined(c))
-			{
-				sub = castNode(Query, c->ctequery);
-				break;
-			}
-	}
-	return sub != NULL && grouped_barrier_query(sub, 0);
+	ok = grouped_barrier_query(sub, sub_stack, 0);
+	list_free(sub_stack);
+	return ok;
 }
 
 static bool
@@ -554,46 +462,32 @@ resolve_const_col(const Query *q, const List *stack, AttrNumber attno, Const **o
 }
 
 static bool
-left_tautology_ok(const Query *q, const List *stack, const JoinExpr *j)
+conjunct_is_tautology(const Query *q, const List *stack, Relids lrels, Relids rrels, const Node *c)
 {
-	Relids		lrels, rrels;
-	bool		ok = true;
+	const bool	ns = is_notclause(c) && IsA(get_notclausearg((Expr *) c), DistinctExpr);
+	const OpExpr *op = ns ? (const OpExpr *) get_notclausearg((Expr *) c) : (IsA(c, OpExpr) ? (const OpExpr *) c : NULL);
+	const Node *a, *b;
+	const Var  *va, *vb;
+	Const	   *ca = NULL, *cb = NULL;
 
-	if (!sift_cte_left_nonempty(q, stack, j->larg) || !right_grouped_barrier(q, stack, j->rarg))
+	if (op == NULL || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId ||
+		!op_hashjoinable(op->opno, exprType(linitial(op->args))))
 		return false;
-	lrels = get_relids_in_jointree(j->larg, true, true);
-	rrels = get_relids_in_jointree(j->rarg, true, true);
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
-	{
-		const bool	ns = is_notclause(c) && IsA(get_notclausearg((Expr *) c), DistinctExpr);
-		const OpExpr *op = ns ? (const OpExpr *) get_notclausearg((Expr *) c) : (IsA(c, OpExpr) ? (const OpExpr *) c : NULL);
-		const Node *a, *b;
-		const Var  *va, *vb;
-		Const	   *ca = NULL, *cb = NULL;
-
-		if (op == NULL || list_length(op->args) != 2 || op->opno >= FirstNormalObjectId ||
-			!op_hashjoinable(op->opno, exprType(linitial(op->args))))
-		{ ok = false; break; }
-		a = unwrap_relabel(linitial(op->args));
-		b = unwrap_relabel(lsecond(op->args));
-		if (!IsA(a, Var) || !IsA(b, Var))
-		{ ok = false; break; }
-		va = (const Var *) a;
-		vb = (const Var *) b;
-		if (va->varlevelsup != 0 || vb->varlevelsup != 0 ||
-			!((bms_is_member(va->varno, lrels) && bms_is_member(vb->varno, rrels)) ||
-			  (bms_is_member(vb->varno, lrels) && bms_is_member(va->varno, rrels))) ||
-			!resolve_const_var(q, stack, va, &ca, 0) ||
-			!resolve_const_var(q, stack, vb, &cb, 0))
-		{ ok = false; break; }
-		if (ns ? !((ca->constisnull && cb->constisnull && ca->consttype == cb->consttype) ||
-				   (!ca->constisnull && !cb->constisnull && equal(ca, cb)))
-			   : (ca->constisnull || cb->constisnull || !equal(ca, cb)))
-		{ ok = false; break; }
-	}
-	bms_free(lrels);
-	bms_free(rrels);
-	return ok;
+	a = unwrap_relabel(linitial(op->args));
+	b = unwrap_relabel(lsecond(op->args));
+	if (!IsA(a, Var) || !IsA(b, Var))
+		return false;
+	va = (const Var *) a;
+	vb = (const Var *) b;
+	if (va->varlevelsup != 0 || vb->varlevelsup != 0 ||
+		!((bms_is_member(va->varno, lrels) && bms_is_member(vb->varno, rrels)) ||
+		  (bms_is_member(vb->varno, lrels) && bms_is_member(va->varno, rrels))) ||
+		!resolve_const_var(q, stack, va, &ca, 0) ||
+		!resolve_const_var(q, stack, vb, &cb, 0))
+		return false;
+	return ns ? ((ca->constisnull && cb->constisnull && ca->consttype == cb->consttype) ||
+				 (!ca->constisnull && !cb->constisnull && equal(ca, cb)))
+			  : (!ca->constisnull && !cb->constisnull && equal(ca, cb));
 }
 
 static bool
@@ -622,17 +516,25 @@ left_join_quals_vars_ok(const JoinExpr *j)
 bool
 sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j)
 {
-	bool		multi_ok = false;
+	Relids		lrels, rrels;
+	Bitmapset  *tracked = NULL;
+	bool		vars_ok = true;
+	Index		l_rti;
 
-	if (!left_join_quals_vars_ok(j))
+	if (!left_join_quals_vars_ok(j) || j->larg == NULL || !IsA(j->larg, RangeTblRef) ||
+		!right_grouped_barrier(q, stack, j->rarg))
 		return false;
-	if (j->larg != NULL && IsA(j->larg, RangeTblRef))
+	l_rti = ((const RangeTblRef *) j->larg)->rtindex;
+	lrels = get_relids_in_jointree(j->larg, true, true);
+	rrels = get_relids_in_jointree(j->rarg, true, true);
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
 	{
-		const Index l_rti = ((const RangeTblRef *) j->larg)->rtindex;
-		List	   *qvars = pull_var_clause(j->quals, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
-		Bitmapset  *tracked = NULL;
-		bool		vars_ok = true;
+		List	   *qvars;
+		bool		has_lvar = false;
 
+		if (conjunct_is_tautology(q, stack, lrels, rrels, c))
+			continue;
+		qvars = pull_var_clause(c, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
 		foreach_node(Var, v, qvars)
 		{
 			if (v->varlevelsup == 0 && v->varno == l_rti)
@@ -643,20 +545,43 @@ sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j)
 					break;
 				}
 				tracked = bms_add_member(tracked, v->varattno);
+				has_lvar = true;
 			}
 		}
 		list_free(qvars);
-		if (vars_ok && !bms_is_empty(tracked))
-			multi_ok = left_nonempty_walk(q, stack, j->larg, true, tracked) &&
-				right_grouped_barrier(q, stack, j->rarg);
-		bms_free(tracked);
+		if (!vars_ok || !has_lvar)
+		{
+			vars_ok = false;
+			break;
+		}
 	}
-	return multi_ok || left_tautology_ok(q, stack, j);
+	bms_free(lrels);
+	bms_free(rrels);
+	if (!vars_ok)
+	{
+		bms_free(tracked);
+		return false;
+	}
+	if (bms_is_empty(tracked))
+	{
+		bms_free(tracked);
+		return sift_cte_left_nonempty(q, stack, j->larg);
+	}
+	{
+		const bool	ok = left_nonempty_walk(q, stack, j->larg, true, tracked);
+
+		bms_free(tracked);
+		return ok;
+	}
 }
 
 bool
-sift_cte_quals_ec_safe_seen(Node *quals, bool allow_expr_eq, bool level0_only, bool allow_win_preds, List **seen_lhs_io)
+sift_cte_quals_ec_safe_seen(Node *quals, uint8 flags, List **seen_lhs_io)
 {
+	const bool	allow_expr_eq = (flags & EC_ALLOW_EXPR_EQ) != 0;
+	const bool	level0_only = (flags & EC_LEVEL0_ONLY) != 0;
+	const bool	allow_is_null = (flags & EC_ALLOW_IS_NULL) != 0;
+	const bool	allow_non_hash_op = (flags & EC_ALLOW_NON_HASH_OP) != 0;
 	List	   *seen_lhs = seen_lhs_io != NULL ? *seen_lhs_io : NIL;
 	bool		ok = true;
 
@@ -676,11 +601,11 @@ sift_cte_quals_ec_safe_seen(Node *quals, bool allow_expr_eq, bool level0_only, b
 			const NullTest *nt = (const NullTest *) c;
 			const Node *arg = unwrap_relabel((const Node *) nt->arg);
 
-			if ((nt->nulltesttype != IS_NOT_NULL && !(allow_win_preds && nt->nulltesttype == IS_NULL)) ||
+			if ((nt->nulltesttype != IS_NOT_NULL && !(allow_is_null && nt->nulltesttype == IS_NULL)) ||
 				nt->argisrow || arg == NULL || !IsA(arg, Var) ||
 				((const Var *) arg)->varlevelsup != 0 || ((const Var *) arg)->varattno <= 0)
 			{ ok = false; break; }
-			if (allow_win_preds)
+			if (allow_is_null)
 			{
 				foreach_ptr(Node, prev, seen_lhs)
 					if (equal(arg, prev))
@@ -698,7 +623,7 @@ sift_cte_quals_ec_safe_seen(Node *quals, bool allow_expr_eq, bool level0_only, b
 			const Const *k;
 
 			if (list_length(op->args) != 2 || op->opno >= FirstNormalObjectId ||
-				(!allow_win_preds && !op_hashjoinable(op->opno, exprType(linitial(op->args)))) ||
+				(!allow_non_hash_op && !op_hashjoinable(op->opno, exprType(linitial(op->args)))) ||
 				agg_node_may_raise(c))
 			{ ok = false; break; }
 			a = unwrap_relabel(linitial(op->args));
@@ -728,9 +653,9 @@ sift_cte_quals_ec_safe_seen(Node *quals, bool allow_expr_eq, bool level0_only, b
 }
 
 bool
-sift_cte_quals_ec_safe(Node *quals, bool allow_expr_eq, bool level0_only, bool allow_win_preds)
+sift_cte_quals_ec_safe(Node *quals, uint8 flags)
 {
-	return sift_cte_quals_ec_safe_seen(quals, allow_expr_eq, level0_only, allow_win_preds, NULL);
+	return sift_cte_quals_ec_safe_seen(quals, flags, NULL);
 }
 
 static bool

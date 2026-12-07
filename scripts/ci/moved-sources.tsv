@@ -4,6 +4,9 @@
 src/col/f1/maint/	src/col/maint.c	maint_
 src/agg/plan/cte_read_eval.c	src/agg/plan/cte_read.c	sift_cte_
 src/agg/plan/cte_read_props.c	src/agg/plan/cte_read.c	sift_cte_
+src/agg/plan/cte_read_series.c	src/agg/plan/cte_read.c	sift_cte_
+src/agg/plan/cte_read_series.c	src/agg/plan/cte_read_eval.c	sift_cte_
+src/agg/plan/cte_read_series.c	src/agg/plan/cte_read_left.c	sift_cte_
 src/agg/fuse/safety.c	src/agg/fuse/fuse.c	
 src/col/f1/scan/	src/col/scan.c	scan_
 src/col/f1/test/	src/col/test.c	ctest_

@@ -19,6 +19,11 @@ sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
 	return all || te->ressortgroupref != 0 || bms_is_member(te->resno, used);
 }
 
+#define EC_ALLOW_EXPR_EQ		1
+#define EC_LEVEL0_ONLY			2
+#define EC_ALLOW_IS_NULL		4
+#define EC_ALLOW_NON_HASH_OP	8
+
 extern bool sift_cte_fold_consts(Node *n, Node **out);
 extern Query *sift_cte_folded_query(const Query *q);
 extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);
@@ -30,6 +35,7 @@ extern List *sift_cte_reader_conds(const Query *q);
 extern bool sift_cte_conds_on_folded(List *conds, Index rti, const Bitmapset *folded);
 extern bool sift_cte_drops_rows(Node *n, const Query *body);
 extern bool sift_cte_target_series_nonempty(const Query *q, const List *outer_queries);
+extern bool sift_cte_target_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi, const Bitmapset *tracked);
 extern bool sift_cte_values_query_quiet(const Query *q, const List *outer_queries);
 extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q);
 extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
@@ -37,8 +43,8 @@ extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *co
 extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j);
 extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
 extern bool sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j);
-extern bool sift_cte_quals_ec_safe(Node *quals, bool allow_expr_eq, bool level0_only, bool allow_win_preds);
-extern bool sift_cte_quals_ec_safe_seen(Node *quals, bool allow_expr_eq, bool level0_only, bool allow_win_preds, List **seen_lhs_io);
+extern bool sift_cte_quals_ec_safe(Node *quals, uint8 flags);
+extern bool sift_cte_quals_ec_safe_seen(Node *quals, uint8 flags, List **seen_lhs_io);
 extern bool sift_cte_no_sql_func(const Node *n);
 extern bool sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable, struct HTAB *folded_cache);
 extern bool sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varno,

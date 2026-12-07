@@ -485,7 +485,7 @@ static bool
 window_quals_safe(Node *quals)
 {
 	return !agg_node_has_outer_ref(quals, 0) && !sift_cte_planner_replaces(quals, NULL) &&
-		!contain_volatile_functions(quals) && sift_cte_quals_ec_safe(quals, false, false, true);
+		!contain_volatile_functions(quals) && sift_cte_quals_ec_safe(quals, EC_ALLOW_IS_NULL | EC_ALLOW_NON_HASH_OP);
 }
 
 static bool
@@ -800,7 +800,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 			cur->hasAggs || cur->groupClause != NIL || cur->groupingSets != NIL || cur->havingQual != NULL ||
 			cur->distinctClause != NIL || cur->jointree == NULL ||
 			list_length(cur->jointree->fromlist) != 1 ||
-			!sift_cte_quals_ec_safe_seen(cur->jointree->quals, true, true, false, &seen_lhs))
+			!sift_cte_quals_ec_safe_seen(cur->jointree->quals, EC_ALLOW_EXPR_EQ | EC_LEVEL0_ONLY, &seen_lhs))
 		{
 			list_free(seen_lhs);
 			return false;
@@ -917,7 +917,7 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 		q->rowMarks != NIL || q->hasTargetSRFs || quals == NULL ||
 		agg_node_has_outer_ref(quals, 0) || agg_node_has_param(quals) ||
 		sift_cte_planner_replaces(quals, NULL) || contain_volatile_functions(quals) ||
-		agg_node_may_raise(quals) || !sift_cte_quals_ec_safe(quals, false, false, false))
+		agg_node_may_raise(quals) || !sift_cte_quals_ec_safe(quals, EC_ALLOW_IS_NULL))
 		return;
 	qvars = pull_varnos(NULL, quals);
 	mat_barrier_from_walk(q, stack, (const Node *) f->jointree, owner, name, qvars,

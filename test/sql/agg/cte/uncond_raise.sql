@@ -248,7 +248,7 @@ SET seq_page_cost = 1000;
 
 CREATE TABLE win_cases (label text PRIMARY KEY, q text NOT NULL);
 INSERT INTO win_cases VALUES
-	('neg: window lag + non-part WHERE + 2-hop month series',
+	('pos: window lag + non-part WHERE + 2-hop month series',
 	 $q$WITH periods AS (
 	           SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-03-01', '[)'), interval '0 months'),
 	                                 ('prev', daterange('2024-01-01', '2024-03-01', '[)'), interval '1 year')) p(p, rng, iv)
@@ -294,7 +294,7 @@ INSERT INTO win_cases VALUES
 	      FROM trended
 	    ) r
 	    WHERE r.b IS NULL$q$),
-	('neg: 3-hop sibling VALUES + int series',
+	('pos: 3-hop sibling VALUES + int series',
 	 $q$WITH v0 AS (SELECT * FROM (VALUES (1), (2)) t(x)),
 	         p1 AS (SELECT x FROM v0),
 	         p2 AS (SELECT generate_series(1, x) AS k FROM p1),
