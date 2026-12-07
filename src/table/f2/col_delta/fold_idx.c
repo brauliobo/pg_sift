@@ -142,7 +142,11 @@ sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id,
 	if (granule_id >= x->ngranules[gen])
 		return NULL;
 	if (x->has_win && x->win_gen == gen && granule_id >= x->win_lo && granule_id < x->win_hi && (!x->win_tid_only || tid_remap_only))
+	{
+		if (x->win_map == NULL)
+			return NULL;
 		return sift_col_delta_gran_map(x->win_map, granule_id);
+	}
 	sift_col_delta_fold_idx_reset(x);
 	win_hi = granule_id + 1;
 	if (granule_id < x->gcap[gen])
@@ -198,6 +202,8 @@ sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id,
 	x->win_lo = granule_id;
 	x->win_hi = win_hi;
 	x->win_tid_only = tid_remap_only;
+	if (x->win_map == NULL)
+		return NULL;
 	return sift_col_delta_gran_map(x->win_map, granule_id);
 }
 

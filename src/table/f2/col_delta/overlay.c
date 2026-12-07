@@ -651,8 +651,11 @@ const SiftColDeltaGranMap *
 sift_col_delta_gran_map(const SiftColDeltaPartMap *m, uint32 granule_id)
 {
 	uint32		lo = 0,
-				hi = m->ndirty_granules;
+				hi;
 
+	if (m == NULL)
+		return NULL;
+	hi = m->ndirty_granules;
 	if (granule_id >= m->ngranules || (m->granule_dirty_bits[granule_id / 64] & (UINT64CONST(1) << (granule_id % 64))) == 0)
 		return NULL;
 	while (lo < hi)

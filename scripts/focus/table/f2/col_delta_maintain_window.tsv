@@ -1,0 +1,1 @@
+table/f2/col_delta_maintain_window	src/table/f1/funcs.c:sift_table_maintain src/table/f2/col_delta/fold.c:fold_row_tids src/table/f2/col_delta/fold_idx.c:sift_col_delta_fold_idx_gran src/table/f2/col_delta/overlay.c:sift_col_delta_gran_map

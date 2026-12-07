@@ -23,6 +23,7 @@ TESTING_REGRESS += table/f2/col_delta
 TESTING_REGRESS += table/f2/col_delta_dir
 TESTING_REGRESS += table/f2/col_delta_fallback_savepoint
 TESTING_REGRESS += table/f2/col_delta_hot
+TESTING_REGRESS += table/f2/col_delta_maintain_window
 TESTING_REGRESS += table/f2/col_delta_summ
 TESTING_REGRESS += table/f2/col_delta_trigger
 TESTING_REGRESS += table/f2/copy_schema_evol
