@@ -359,9 +359,10 @@ sift_win_frame_push(SiftWinFrameBuf *fb, const SiftWinBatch *b, uint32 orig_r, u
 		if (fb->npeers == fb->peer_cap)
 		{
 			MemoryContext old = MemoryContextSwitchTo(fb->cxt);
+			uint32		cap = Max(fb->peer_cap * 2, 64);
 
-			fb->peer_cap = Max(fb->peer_cap * 2, 64);
-			SIFT_REGROW(fb->peers, (Size) fb->peer_cap * sizeof(PeerSpan));
+			SIFT_REGROW(fb->peers, (Size) cap * sizeof(PeerSpan));
+			fb->peer_cap = cap;
 			MemoryContextSwitchTo(old);
 		}
 		fb->peers[fb->npeers++] = (PeerSpan) {.start = fb->nrows,.end = fb->nrows};
