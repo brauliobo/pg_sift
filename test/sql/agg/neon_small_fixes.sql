@@ -491,6 +491,16 @@ SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 
  check_q(t || ': ' || v.name, format(v.q, t)) c;
 RESET enable_nestloop;
 
+-- Finding 19 (unordered_join_eq_safe): unkeyed join eq with raising aggregate/FILTER/HAVING preserves 22012 vs 22P02 parity across F2 & F1
+SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
+ ('F19 unkeyed eq + raising targetList',
+  $q$SELECT sum(f.grp::int) FROM %s f JOIN (VALUES ('[1]'::jsonb), ('[2]'::jsonb)) v(k) ON jsonb_build_array((1000 / (f.id - 2))::numeric) = v.k$q$),
+ ('F19 unkeyed eq + raising FILTER',
+  $q$SELECT count(*) FILTER (WHERE f.grp::int > 0) FROM %s f JOIN (VALUES ('[1]'::jsonb), ('[2]'::jsonb)) v(k) ON jsonb_build_array((1000 / (f.id - 2))::numeric) = v.k$q$),
+ ('F19 unkeyed eq + raising HAVING',
+  $q$SELECT f.grp, count(*) FROM %s f JOIN (VALUES ('[1]'::jsonb), ('[2]'::jsonb)) v(k) ON jsonb_build_array((1000 / (f.id - 2))::numeric) = v.k GROUP BY 1 HAVING max(f.grp)::int > 0$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+
 -- Finding 18 (Fix G2 fail-closed plan_may_raise): Limit (-1 / WITH TIES), BitmapAnd/BitmapOr, TidScan, RecursiveUnion, SampleScan across F2 & F1 under default GUCs
 CREATE TABLE fuse_t2 (
   id int PRIMARY KEY, k int NOT NULL, v float8 NOT NULL, pad text NOT NULL

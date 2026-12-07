@@ -41,67 +41,60 @@ nulled_var(Node *n, void *cx)
 	return n != NULL && ((IsA(n, Var) && ((Var *) n)->varnullingrels != NULL) || expression_tree_walker(n, nulled_var, cx));
 }
 
-static Relids
-path_param_rels(PlannerInfo *root, const Path *p, bool *memoize_raises)
+static bool
+memoize_probe_safe(PlannerInfo *root, const SiftAggJoinShape *sh, Relids cut, const MemoizePath *mp)
 {
-	Relids		rels = NULL;
+	bool		ok = sh != NULL && sh->elem == NULL && sh->splits == NIL && sh->test_dims == NIL && sh->resid == NIL &&
+		!bms_is_member(sh->fact->relid, cut) && !agg_planned_rinfos_may_raise(root, sh->fact->baserestrictinfo) &&
+		mp->subpath != NULL && mp->subpath->parent != NULL;
+
+	foreach_ptr(Node, pe, ok ? mp->param_exprs : NIL)
+		if (ok && agg_planned_expr_may_raise(root, pe))
+			for (int d = (ok = false); !ok && d < sh->nd; d++)
+				for (int k = (!sift_star_preserves_dim(sh->dim[d].mode) && bms_overlap(sh->dim[d].rels, mp->subpath->parent->relids)) ? 0 : sh->dim[d].nkeys;
+					 !ok && k < sh->dim[d].nkeys; k++)
+					ok = equal(pe, sh->dim[d].probe[k]);
+	return ok;
+}
+
+static Relids
+path_param_rels(PlannerInfo *root, const SiftAggJoinShape *sh, Relids cut, const Path *p, bool *memoize_raises)
+{
+	Relids		rels = p != NULL && p->param_info != NULL ? sift_agg_join_rels_of(p) : NULL;
 	const Path *in;
 
 	if (p == NULL)
 		return NULL;
 	if (IsA(p, MemoizePath))
-	{
-		const MemoizePath *mp = (const MemoizePath *) p;
-
-		*memoize_raises |= agg_planned_expr_may_raise(root, (Node *) mp->param_exprs);
-		if (p->param_info != NULL)
-			rels = sift_agg_join_rels_of(p);
-		return bms_join(rels, path_param_rels(root, mp->subpath, memoize_raises));
-	}
-	if (p->param_info != NULL)
-		rels = sift_agg_join_rels_of(p);
-	if ((in = sift_agg_join_whole_input(unconstify(Path *, p))) != NULL)
-		return bms_join(rels, path_param_rels(root, in, memoize_raises));
-	if (IsA(p, LimitPath))
-		return bms_join(rels, path_param_rels(root, ((const LimitPath *) p)->subpath, memoize_raises));
+		return *memoize_raises |= agg_planned_expr_may_raise(root, (Node *) ((const MemoizePath *) p)->param_exprs) &&
+			!memoize_probe_safe(root, sh, cut, (const MemoizePath *) p),
+			bms_join(rels, path_param_rels(root, sh, cut, ((const MemoizePath *) p)->subpath, memoize_raises));
+	if ((in = sift_agg_join_whole_input(unconstify(Path *, p))) != NULL || IsA(p, LimitPath))
+		return bms_join(rels, path_param_rels(root, sh, cut, in != NULL ? in : ((const LimitPath *) p)->subpath, memoize_raises));
 	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
-	{
 		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths)
-			rels = bms_join(rels, path_param_rels(root, sub, memoize_raises));
-		return rels;
-	}
-	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
-	{
-		const JoinPath *jp = (const JoinPath *) p;
-
-		rels = bms_join(rels, path_param_rels(root, jp->outerjoinpath, memoize_raises));
-		return bms_join(rels, path_param_rels(root, jp->innerjoinpath, memoize_raises));
-	}
+			rels = bms_join(rels, path_param_rels(root, sh, cut, sub, memoize_raises));
+	else if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
+		return bms_join(rels, bms_join(path_param_rels(root, sh, cut, ((const JoinPath *) p)->outerjoinpath, memoize_raises),
+									   path_param_rels(root, sh, cut, ((const JoinPath *) p)->innerjoinpath, memoize_raises)));
 	return rels;
 }
 
 static Relids
-out_param_rels(PlannerInfo *root, const RelOptInfo *out, bool *memoize_raises)
+out_param_rels(PlannerInfo *root, const RelOptInfo *out, const SiftAggJoinShape *sh, Relids cut, bool *memoize_raises, bool *unknown)
 {
 	Relids		rels = NULL;
-	bool		seen = false;
+	bool		seen = (*memoize_raises = false);
 
-	*memoize_raises = false;
 	if (out == NULL)
-		return (*memoize_raises = true), bms_copy(root->all_baserels);
+		return (*unknown = true), bms_copy(root->all_baserels);
 	foreach_ptr(Path, p, out->pathlist)
 		if (!sift_agg_join_has_custom_path(p))
-		{
-			rels = bms_join(rels, path_param_rels(root, p, memoize_raises));
-			seen = true;
-		}
+			rels = bms_join(rels, path_param_rels(root, sh, cut, p, memoize_raises)), seen = true;
 	foreach_ptr(Path, p, out->partial_pathlist)
 		if (!sift_agg_join_has_custom_path(p))
-		{
-			rels = bms_join(rels, path_param_rels(root, p, memoize_raises));
-			seen = true;
-		}
-	return seen ? rels : ((*memoize_raises = true), bms_copy(root->all_baserels));
+			rels = bms_join(rels, path_param_rels(root, sh, cut, p, memoize_raises)), seen = true;
+	return (*unknown = !seen), seen ? rels : bms_copy(root->all_baserels);
 }
 
 /* key of a parameterized index scan in a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
@@ -149,6 +142,9 @@ index_comparison(PlannerInfo *root, Relids param_rels, Node *e)
 	return cmp;
 }
 
+static bool virtual_expr_may_raise(PlannerInfo *root, const Node *expr);
+static bool pre_derive_raises(const AggPlan *p);
+
 /*
  * An unkeyed join_key_equality(ri) on a single provably non-empty unkeyed dimension where fact is not cut, neither fact's WHERE nor the dim arg nor generic aggs raise, and no other
  * join/resid filter can drop rows before it: both PG's Hash/Merge/Nest join and Sift evaluate the fact-side expr on every surviving fact row.
@@ -165,6 +161,11 @@ unordered_join_eq_safe(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, int d
 		!bms_is_member(sh->fact->relid, cut) &&
 		!agg_planned_rinfos_may_raise(root, sh->fact->baserestrictinfo) &&
 		!sift_agg_gen_raises(p->spec.gen_written) && !sift_agg_gen_raises(p->spec.genref) &&
+		!pre_derive_raises(p) &&
+		(p->xseed == NULL || p->xseed->jexpr == NIL || !virtual_expr_may_raise(root, (const Node *) p->xseed->jexpr)) &&
+		!agg_planned_expr_may_raise(root, (Node *) p->spec.filter) &&
+		!agg_planned_expr_may_raise(root, (Node *) root->parse->targetList) &&
+		!agg_planned_expr_may_raise(root, root->parse->havingQual) &&
 		sift_agg_join_empty_reads(root, p->out, sh->fact->relid, NULL) != SAGG_EMPTY_UNKNOWN &&
 		jd->nkeys == 0 && !sift_star_filters(jd->mode) &&
 		(dim_idx < 0 ? (jd->on == NIL && list_length(sh->resid) == 1 && jd->mode == SAGG_J_INNER_EQUI)
@@ -174,18 +175,14 @@ unordered_join_eq_safe(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, int d
 
 	if (ok)
 	{
-		Node	   *a = linitial(op->args),
-				   *b = lsecond(op->args),
-				   *dim_arg;
-		Relids		av = pull_varnos(root, a),
-					bv = pull_varnos(root, b);
+		Node	   *a = linitial(op->args), *b = lsecond(op->args), *dim_arg;
+		Relids		av = pull_varnos(root, a), bv = pull_varnos(root, b);
 
 		dim_arg = (bms_is_subset(av, sh->fact->relids) && bms_is_subset(bv, jd->rels)) ? b :
 			(bms_is_subset(bv, sh->fact->relids) && bms_is_subset(av, jd->rels)) ? a : NULL;
 		bms_free(av);
 		bms_free(bv);
-		ok = dim_arg != NULL && !agg_planned_expr_may_raise(root, dim_arg) &&
-			sift_agg_dim_expr_non_null(root, dim_arg, jd->rels);
+		ok = dim_arg != NULL && !agg_planned_expr_may_raise(root, dim_arg) && sift_agg_dim_expr_non_null(root, dim_arg, jd->rels);
 	}
 	return ok;
 }
@@ -942,12 +939,39 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 	return !sift_agg_piped_keeps_fact(p) || sh->series != NULL || sh->resid != NIL || sh->splits != NIL;
 }
 
+/* when PG's paths are hidden behind CustomPaths, fail closed for MemoizePath->param_exprs only if a non-SubPlan join/EC/lateral param expr may raise */
+static bool
+rinfos_memoize_may_raise(PlannerInfo *root, const List *rinfos)
+{
+	bool		raises = false;
+	foreach_node(RestrictInfo, ri, rinfos)
+		raises |= !ri->pseudoconstant && !IsA(ri->clause, SubPlan) && agg_planned_expr_may_raise(root, (Node *) ri->clause);
+	return raises;
+}
+
+static bool
+memoize_params_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh)
+{
+	bool		raises = rinfos_memoize_may_raise(root, sh->resid) || rinfos_memoize_may_raise(root, sh->fact->joininfo) ||
+		eclasses_raise(root, root->all_baserels) || (sh->series != NULL && agg_planned_expr_may_raise(root, (Node *) sh->series->args));
+	if (!raises && sh->series == NULL && sh->elem != NULL && !(raises = rinfos_memoize_may_raise(root, sh->elem->joininfo)) &&
+		root->simple_rte_array[sh->elem->relid] != NULL)
+		foreach_node(RangeTblFunction, rtf, root->simple_rte_array[sh->elem->relid]->functions)
+			raises |= !raises && agg_planned_expr_may_raise(root, IsA(rtf->funcexpr, FuncExpr) ? (Node *) ((const FuncExpr *) rtf->funcexpr)->args : rtf->funcexpr);
+	for (int d = 0; !raises && d < sh->nd; d++)
+		for (int k = (raises = rinfos_memoize_may_raise(root, sh->dim[d].on) || (sh->dim[d].rel != NULL && rinfos_memoize_may_raise(root, sh->dim[d].rel->joininfo))) ? sh->dim[d].nkeys : 0;
+			 k < sh->dim[d].nkeys && !raises; k++)
+			raises = agg_planned_expr_may_raise(root, unconstify(Node *, sh->dim[d].probe[k]));
+	return raises;
+}
+
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
-	bool		memoize_raises = false;
-	Relids		param_rels = out_param_rels(p->root, p->out, &memoize_raises);
-	bool		raises = memoize_raises || raising_unordered(p, sh, cut, param_rels, -1, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
+	bool		memoize_raises = false, paths_unknown = false;
+	Relids		param_rels = out_param_rels(p->root, p->out, sh, cut, &memoize_raises, &paths_unknown);
+	bool		raises = memoize_raises || (paths_unknown && memoize_params_may_raise(p->root, sh)) ||
+		raising_unordered(p, sh, cut, param_rels, -1, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
 		sift_agg_join_test_dims_reordered(p, sh) || probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)
@@ -958,10 +982,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			raises |= j != d && sift_star_preserves_dim(sh->dim[j].mode);
 	}
 	bms_free(param_rels);
-	if (!raises)
-		return true;
-	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);
-	return agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
+	return !raises || (sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples), agg_refused_at(p, AGG_REFUSE_JOIN, NULL));
 }
 
 bool
