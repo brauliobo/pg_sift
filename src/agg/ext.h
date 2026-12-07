@@ -193,8 +193,15 @@ typedef enum SiftAggEmptyReads
 	SAGG_EMPTY_NONE,			/* none: it reads the dimension first */
 	SAGG_EMPTY_FIRST,			/* those up to the first its quals keep, in the order of the table: a hash join reads one outer row before it builds its table */
 	SAGG_EMPTY_ALL,				/* every row: a nested loop over the fact table, or a hash table of it built first */
+	SAGG_EMPTY_NULLS,			/* probe a preserved dimension if it has NULL-key rows */
 	SAGG_EMPTY_UNKNOWN			/* a plan not known here (the planner keeps the normal plan) */
 } SiftAggEmptyReads;
+
+static inline bool
+sift_agg_probe_reads_empty(SiftAggEmptyReads reads, uint32 nnull)
+{
+	return reads == SAGG_EMPTY_ALL || (reads == SAGG_EMPTY_NULLS && nnull > 0);
+}
 
 typedef struct SiftAggExt
 {

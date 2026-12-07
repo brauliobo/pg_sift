@@ -415,7 +415,8 @@ DECLARE plan jsonb;
 BEGIN
   PERFORM set_config('sift.enable_agg', 'off', true);
   EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
-  RETURN (SELECT concat(split_part(j->>'Node Type', ' ', 1), ' ', j->>'Join Type', ' Join')
+  RETURN (SELECT concat(CASE WHEN (j->>'Parallel Aware')::bool THEN 'Parallel ' END,
+                        split_part(j->>'Node Type', ' ', 1), ' ', j->>'Join Type', ' Join')
           FROM jsonb_path_query_first(plan, 'lax $.** ? (exists(@."Join Type"))') j);
 END $$;
 SET LOCAL enable_mergejoin = off;
@@ -431,6 +432,119 @@ fact|native_join|sift_plan|postgres|sift
 preserved_col|Hash Right Join|t|ERR 22012 division by zero|ERR 22012 division by zero
 preserved_table|Hash Right Join|t|ERR 22012 division by zero|ERR 22012 division by zero
 (2 rows)
+CREATE TABLE probe_dim(id int);
+CREATE TABLE probe_col(id int, denom int, txt text);
+CREATE TABLE probe_table(LIKE probe_col) USING sift_table;
+INSERT INTO probe_dim VALUES (NULL);
+INSERT INTO probe_col SELECT i, i - 1, CASE WHEN i = 1 THEN 'bad' ELSE i::text END FROM generate_series(1, 512) i;
+INSERT INTO probe_table SELECT * FROM probe_col;
+CREATE INDEX probe_col_idx ON probe_col USING sift_col(id, denom, txt);
+ANALYZE probe_dim, probe_col, probe_table;
+SELECT $q$SELECT m.id, count(f.id) FROM probe_dim m
+LEFT JOIN %I f ON (1000 / f.denom) = m.id GROUP BY m.id$q$ AS preserved_probe \gset
+SELECT fact, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('probe_col'), ('probe_table')) AS facts(fact)
+CROSS JOIN LATERAL (SELECT format(:'preserved_probe', fact) AS q) AS query
+ORDER BY fact;
+fact|native_join|sift_plan|postgres|sift
+probe_col|Hash Right Join|t|ERR 22012 division by zero|ERR 22012 division by zero
+probe_table|Hash Right Join|t|ERR 22012 division by zero|ERR 22012 division by zero
+(2 rows)
+SELECT name, fact, probe, pg_temp.native_join(q) AS native_join,
+       left(runq(q, false), 9) AS postgres, left(runq(q, true), 9) AS sift
+FROM (VALUES ('right', $q$SELECT m.id, count(f.id) FROM %I f RIGHT JOIN probe_dim m ON %s = m.id GROUP BY m.id$q$),
+             ('not exists', $q$SELECT m.id, count(*) FROM probe_dim m WHERE NOT EXISTS
+                              (SELECT FROM %I f WHERE %s = m.id) GROUP BY m.id$q$),
+             ('left anti', $q$SELECT m.id, count(*) FROM probe_dim m LEFT JOIN %I f ON %s = m.id
+                              WHERE %s IS NULL GROUP BY m.id$q$)) AS joins(name, statement)
+CROSS JOIN (VALUES ('probe_col'), ('probe_table')) AS facts(fact)
+CROSS JOIN (VALUES ('division', '1000 / f.denom', 'f.denom'), ('cast', 'f.txt::int4', 'f.txt')) AS probes(probe, expr, col)
+CROSS JOIN LATERAL (SELECT format(statement, fact, expr, col) AS q) AS query
+ORDER BY name, fact, probe;
+name|fact|probe|native_join|postgres|sift
+left anti|probe_col|cast|Hash Right Anti Join|ERR 22P02|ERR 22P02
+left anti|probe_col|division|Hash Right Anti Join|ERR 22012|ERR 22012
+left anti|probe_table|cast|Hash Right Anti Join|ERR 22P02|ERR 22P02
+left anti|probe_table|division|Hash Right Anti Join|ERR 22012|ERR 22012
+not exists|probe_col|cast|Hash Right Anti Join|ERR 22P02|ERR 22P02
+not exists|probe_col|division|Hash Right Anti Join|ERR 22012|ERR 22012
+not exists|probe_table|cast|Hash Right Anti Join|ERR 22P02|ERR 22P02
+not exists|probe_table|division|Hash Right Anti Join|ERR 22012|ERR 22012
+right|probe_col|cast|Hash Right Join|ERR 22P02|ERR 22P02
+right|probe_col|division|Hash Right Join|ERR 22012|ERR 22012
+right|probe_table|cast|Hash Right Join|ERR 22P02|ERR 22P02
+right|probe_table|division|Hash Right Join|ERR 22012|ERR 22012
+(12 rows)
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = on;
+SELECT fact, probe, pg_temp.native_join(q) AS native_join,
+       left(runq(q, false), 9) AS postgres, left(runq(q, true), 9) AS sift
+FROM (VALUES ('probe_col'), ('probe_table')) AS facts(fact)
+CROSS JOIN (VALUES ('division', '1000 / f.denom'), ('cast', 'f.txt::int4')) AS probes(probe, expr)
+CROSS JOIN LATERAL (SELECT format(replace(:'preserved_probe', '(1000 / f.denom)', expr), fact) AS q) AS query
+ORDER BY fact, probe;
+fact|probe|native_join|postgres|sift
+probe_col|cast|Nested Left Join|ERR 22P02|ERR 22P02
+probe_col|division|Nested Left Join|ERR 22012|ERR 22012
+probe_table|cast|Nested Left Join|ERR 22P02|ERR 22P02
+probe_table|division|Nested Left Join|ERR 22012|ERR 22012
+(4 rows)
+SET LOCAL enable_hashjoin = on;
+SET LOCAL enable_nestloop = off;
+SAVEPOINT parallel_probe;
+SET LOCAL max_parallel_workers_per_gather = 2;
+SET LOCAL parallel_tuple_cost = 0;
+SET LOCAL enable_parallel_hash = on;
+ALTER TABLE probe_dim SET (parallel_workers = 2);
+ALTER TABLE probe_col SET (parallel_workers = 2);
+ALTER TABLE probe_table SET (parallel_workers = 2);
+SELECT name, fact, probe, pg_temp.native_join(q) AS native_join,
+       left(runq(q, false), 9) AS postgres, left(runq(q, true), 9) AS sift
+FROM (VALUES ('left', :'preserved_probe'),
+             ('anti', $q$SELECT m.id, count(*) FROM probe_dim m WHERE NOT EXISTS
+                         (SELECT FROM %I f WHERE (1000 / f.denom) = m.id) GROUP BY m.id$q$)) AS joins(name, statement)
+CROSS JOIN (VALUES ('probe_col'), ('probe_table')) AS facts(fact)
+CROSS JOIN (VALUES ('division', '1000 / f.denom'), ('cast', 'f.txt::int4')) AS probes(probe, expr)
+CROSS JOIN LATERAL (SELECT format(replace(statement, '(1000 / f.denom)', expr), fact) AS q) AS query
+ORDER BY name, fact, probe;
+name|fact|probe|native_join|postgres|sift
+anti|probe_col|cast|Parallel Hash Right Anti Join|ERR 22P02|ERR 22P02
+anti|probe_col|division|Parallel Hash Right Anti Join|ERR 22012|ERR 22012
+anti|probe_table|cast|Parallel Hash Right Anti Join|ERR 22P02|ERR 22P02
+anti|probe_table|division|Parallel Hash Right Anti Join|ERR 22012|ERR 22012
+left|probe_col|cast|Parallel Hash Right Join|ERR 22P02|ERR 22P02
+left|probe_col|division|Parallel Hash Right Join|ERR 22012|ERR 22012
+left|probe_table|cast|Parallel Hash Right Join|ERR 22P02|ERR 22P02
+left|probe_table|division|Parallel Hash Right Join|ERR 22012|ERR 22012
+(8 rows)
+ROLLBACK TO parallel_probe;
+RELEASE parallel_probe;
+DELETE FROM probe_dim;
+SELECT fact, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('probe_col'), ('probe_table')) AS facts(fact)
+CROSS JOIN LATERAL (SELECT format(:'preserved_probe', fact) AS q) AS query
+ORDER BY fact;
+fact|native_join|sift_plan|postgres|sift
+probe_col|Hash Right Join|t|[]|[]
+probe_table|Hash Right Join|t|[]|[]
+(2 rows)
+INSERT INTO probe_dim SELECT NULL FROM generate_series(1, 5000);
+ANALYZE probe_dim;
+SELECT fact, probe, pg_temp.native_join(q) AS native_join,
+       left(runq(q, false), 9) AS postgres, left(runq(q, true), 9) AS sift
+FROM (VALUES ('probe_col'), ('probe_table')) AS facts(fact)
+CROSS JOIN (VALUES ('division', '1000 / f.denom'), ('cast', 'f.txt::int4')) AS probes(probe, expr)
+CROSS JOIN LATERAL (SELECT format($q$SELECT m.id, count(*) FROM probe_dim m WHERE NOT EXISTS
+                                 (SELECT FROM %I f WHERE %s = m.id) GROUP BY m.id$q$, fact, expr) AS q) AS query
+ORDER BY fact, probe;
+fact|probe|native_join|postgres|sift
+probe_col|cast|Hash Anti Join|ERR 22P02|ERR 22P02
+probe_col|division|Hash Anti Join|ERR 22012|ERR 22012
+probe_table|cast|Hash Anti Join|ERR 22P02|ERR 22P02
+probe_table|division|Hash Anti Join|ERR 22012|ERR 22012
+(4 rows)
 INSERT INTO empty_read_m2 SELECT NULL FROM generate_series(2, 5000);
 CREATE INDEX empty_read_m2_key ON empty_read_m2(j);
 ANALYZE empty_read_m2;
@@ -512,6 +626,28 @@ kind|native_join|sift_plan|postgres|sift
 each|Nested Left Join|f|[{"j": null, "matched": 0, "preserved": 250}]|[{"j": null, "matched": 0, "preserved": 250}]
 recordset|Nested Left Join|f|[{"j": null, "matched": 0, "preserved": 250}]|[{"j": null, "matched": 0, "preserved": 250}]
 (2 rows)
+ROLLBACK;
+BEGIN;
+RESET ALL;
+SET LOCAL client_min_messages = warning;
+CREATE TABLE fact_arr(id int4, dim_id int4, arr int4[]);
+INSERT INTO fact_arr SELECT i, (i % 500) + 1, CASE WHEN i = 20000 THEN ARRAY[0] ELSE ARRAY[2] END
+FROM generate_series(1, 20000) i;
+CREATE INDEX fact_arr_sift ON fact_arr USING sift_col(id, dim_id, arr);
+CREATE INDEX fact_arr_dim_bt ON fact_arr(dim_id);
+ANALYZE fact_arr;
+CREATE TABLE dim_50(id int4, grp int4);
+INSERT INTO dim_50 SELECT i, i % 5 FROM generate_series(1, 50) i;
+ANALYZE dim_50;
+UPDATE dim_50 SET id = NULL;
+SELECT $q$SELECT m.id, count(*) AS preserved, count(s.u) AS matched
+FROM dim_50 m
+LEFT JOIN (SELECT f.dim_id, u FROM fact_arr f CROSS JOIN LATERAL unnest(f.arr) AS u WHERE 1.0 / u = 0.5) s ON s.dim_id = m.id
+GROUP BY m.id$q$ AS filtered_elem \gset
+SELECT runq(:'filtered_elem', false) AS postgres, runq(:'filtered_elem', true) AS sift;
+postgres|sift
+[{"id": null, "matched": 0, "preserved": 50}]|[{"id": null, "matched": 0, "preserved": 50}]
+(1 row)
 ROLLBACK;
 SELECT dblink_disconnect('writer');
 dblink_disconnect

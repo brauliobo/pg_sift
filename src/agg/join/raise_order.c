@@ -453,7 +453,7 @@ fact_cut_params(PlannerInfo *root, Path *p, const SiftAggJoinShape *sh, Index fa
 			return bms_free(rids), false;
 		return bms_free(rids), (*seen_param = true);
 	}
-	if (sift_agg_join_scan_path(p))
+	if (scan_path(p))
 		return (*seen_unparam |= bms_is_member(fact_relid, sift_agg_join_rels_of(p))), true;
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
@@ -482,7 +482,7 @@ pk_ec_in(const List *pks, const EquivalenceClass *ec)
 }
 
 static bool
-sorted_beaten(PlannerInfo *root, RelOptInfo *out, const Path *s, List *winners)
+sorted_beaten(PlannerInfo *root, RelOptInfo *out, Path *s, List *winners)
 {
 	const EquivalenceClass *ec = s->pathkeys != NIL ? linitial_node(PathKey, s->pathkeys)->pk_eclass : NULL;
 	const bool	unused = ec != NULL && !pk_ec_in(root->window_pathkeys, ec) && !pk_ec_in(root->distinct_pathkeys, ec) &&
@@ -499,7 +499,9 @@ sorted_beaten(PlannerInfo *root, RelOptInfo *out, const Path *s, List *winners)
 #endif
 
 		if (cost_beats && not_more_disabled && (q->parallel_safe || !s->parallel_safe || !out->consider_parallel) &&
-			(unused || same_or_better_keys ||
+			(unused || same_or_better_keys || (IS_UPPER_REL(out) && (root->parent_root == NULL ||
+			 (root->parent_root->parse->limitCount == NULL && root->parent_root->tuple_fraction <= 0.0)) &&
+			 compare_path_costs(&create_sort_path(root, out, q, s->pathkeys, -1.0)->path, s, TOTAL_COST) < 0) ||
 			 ((root->window_pathkeys == NIL || pathkeys_contained_in(root->window_pathkeys, q->pathkeys)) &&
 			  (root->distinct_pathkeys == NIL || pathkeys_contained_in(root->distinct_pathkeys, q->pathkeys)) &&
 			  (root->sort_pathkeys == NIL || pathkeys_contained_in(root->sort_pathkeys, q->pathkeys)) &&
@@ -589,12 +591,10 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	RelOptInfo *out = p->out;
 	const RelOptInfo *fact = sh->fact;
 	SiftAggExt *x = p->xseed;
-	const int	d = sh->nd - 1;
+	const int	d = ((sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd) - 1;
 	bool		nontest = false, tests = false;
 	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL, none_rels = NULL;
-	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
-	uint32		dim_none = 0;
-
+	uint32		dim_none;
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
 		if (ri->pseudoconstant)
 			continue;
@@ -602,17 +602,18 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			tests |= contain_subplans((Node *) ri->clause) || agg_planned_qual_may_raise(root, (Node *) ri->clause);
 		else if (agg_planned_qual_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
-	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo) ||
-		((nontest || tests) && !sift_agg_join_dim_null_skip_supported(sh, p->xseed->dim_null_skips_fact)))
-		return true;
+	if (x == NULL || sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo)) return true;
 	x->cut_equi_only = false, x->dim_empty_none = 0;
 	if (!nontest && !tests && !(sh->elem != NULL && d >= 0 && sift_star_preserves_only_dim(sh->dim[d].mode) &&
-		agg_planned_expr_may_raise(root, (Node *) planner_rt_fetch(sh->elem->relid, root)->functions)))
+		(agg_planned_rinfos_may_raise(root, sh->elem->baserestrictinfo) ||
+		 agg_planned_expr_may_raise(root, (Node *) planner_rt_fetch(sh->elem->relid, root)->functions))))
 	{
 		x->quals_first = false, x->empty_reads = SAGG_EMPTY_NONE;
 		return false;
 	}
-	reads = sift_agg_join_empty_reads_dims(root, out, fact->relid, elem_rels, &none_rels);
+	if (!sift_agg_join_dim_null_skip_supported(sh, x->dim_null_skips_fact))
+		return true;
+	SiftAggEmptyReads reads = sift_agg_join_empty_reads_dims(root, out, fact->relid, elem_rels, &none_rels);
 	if (bms_is_member(fact->relid, cut))
 	{
 		Relids		sf_rels = NULL;
@@ -634,8 +635,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			return true;
 		x->quals_first = true;
 	}
-	if (reads == SAGG_EMPTY_UNKNOWN || (x->dim_null_skips_fact != 0 && x->dim[d].nkeys == 0) ||
-		!sift_agg_join_dim_none_mask(sh, none_rels, &dim_none) ||
+	if (reads == SAGG_EMPTY_UNKNOWN || !sift_agg_join_dim_none_mask(sh, none_rels, &dim_none) ||
 		(reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL)))
 		return true;
 	x->empty_reads = reads, x->dim_empty_none = dim_none;

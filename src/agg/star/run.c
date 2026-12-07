@@ -591,7 +591,7 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 		return false;
 	/* An outer-first merge can skip the fact scan and still emit the preserved NULL-key rows. */
 	for (int d = 0; d < n; d++)
-		if (((r->x->dim_null_skips_fact >> d) & 1) &&
+		if (((r->x->dim_null_skips_fact >> d) & 1) && !sift_agg_probe_reads_empty(r->x->probe_empty, r->dim[d].nnull) &&
 			r->nparts[d] == 1 && r->chunk[d] == 0 && r->dim[d].nrows == 0 && streams_nulls(r, d))
 			return true;
 	for (int d = 0; d < r->x->nmain && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
@@ -663,7 +663,8 @@ star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 
 		for (int d = 0; d < n; d++)
 			if (sift_star_preserves_only_dim(r->x->dim[d].mode) &&
-				r->found[d] == NULL && r->dim[d].nrows == 0 && !streams_nulls(r, d))
+				r->found[d] == NULL && r->dim[d].nrows == 0 &&
+				!streams_nulls(r, d) && !sift_agg_probe_reads_empty(r->x->probe_empty, r->dim[d].nnull))
 				return dim_skips_fact(r, d) ? SSO_EMPTY : sift_agg_first_row_open(r->x, r->first);
 	}
 	if (!preserves && dim_none_empty(r))
