@@ -271,8 +271,8 @@ $$);
  4B-1A_superset_outside_cut | t       | t         | t                  |           | t        |          | OK
 (1 row)
 
--- Soundness: when PG's cheapest total path is unparameterized Parallel Seq Scan (alongside parameterized sorted),
--- Sift MUST refuse single:join so outside-cut 22P02 matches PG instead of being suppressed by star filter.
+-- Soundness: when PG's cheapest total path is unparameterized Parallel Hash Semi Join (alongside parameterized sorted),
+-- Sift takes unparam_cut_safe with quals_first = true (never star-filtering ahead of WHERE) so outside-cut 22P02 matches PG.
 SET LOCAL parallel_tuple_cost = 0.01;
 SET LOCAL random_page_cost = 4;
 SET LOCAL enable_indexscan = on;
@@ -298,7 +298,7 @@ SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_unparam
 $$);
             id             | parity_ok | why_used | why_slug |  outcome  
 ---------------------------+-----------+----------+----------+-----------
- 4B-1A_unparam_total_sound | t         | f        | join     | ERR:22P02
+ 4B-1A_unparam_total_sound | t         | t        |          | ERR:22P02
 (1 row)
 
 ROLLBACK TO SAVEPOINT sp_superset;

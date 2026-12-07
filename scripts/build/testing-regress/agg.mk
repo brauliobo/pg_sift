@@ -7,6 +7,7 @@ TESTING_REGRESS += agg/analytics_10b4_scope_or_dim
 TESTING_REGRESS += agg/analytics_10b_e2e_rollups
 TESTING_REGRESS += agg/analytics_4c1_sift_keys
 TESTING_REGRESS += agg/analytics_4c2_exists_mapped_elem
+TESTING_REGRESS += agg/analytics_4d_raise_order
 TESTING_REGRESS += agg/analytics_8b1_safety_dead
 TESTING_REGRESS += agg/analytics_8b2_dim_guard
 TESTING_REGRESS += agg/analytics_8b3_cte_hoist

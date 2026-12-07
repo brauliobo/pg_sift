@@ -11,6 +11,7 @@
 
 #include "agg/join/shape.h"
 #include "agg/plan/int.h"
+#include "core/compat.h"
 
 /* e over the columns of the pairs of p->xseed, which gets those it lacks; NULL when a Var of e is none of them, or e holds what the evaluator of the pipe cannot run (a sub-plan, a placeholder
  * that is not its expression) */
@@ -41,10 +42,43 @@ extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh,
 extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
 /* What PostgreSQL's own plan of out reads of the fact table fact when a dimension of an inner or semi join has no row (SiftAggEmptyReads, unknown for a plan not known here) */
 extern SiftAggEmptyReads sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels);
+/* Same over a caller-supplied list of retained paths and optional partial path */
+extern SiftAggEmptyReads sift_agg_join_empty_reads_paths(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels);
 /* What PostgreSQL's own plan of out evaluates join probes or filters on when a dimension has no row */
 extern SiftAggEmptyReads sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises);
+/* Retained PG paths of out (cheapest total, plus sorted paths, plus startup/fractional under LIMIT/tuple_fraction) */
+extern List *sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out);
 /* The conditions of the fact table, in the order PostgreSQL's scan of it tests them (SiftAggExt.first_quals; a pseudo-constant beside one that may raise keeps the normal plan) */
 extern List *sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact);
+/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
+extern bool sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row);
+
+static inline Relids
+sift_agg_join_rels_of(const Path *p)
+{
+	return bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
+}
+
+static inline bool
+sift_agg_join_keeps_side(JoinType jt, bool outer)
+{
+	return outer ? jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI : jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI;
+}
+
+static inline bool
+sift_agg_join_hash_outer_first(const HashPath *h)
+{
+	const JoinType jt = h->jpath.jointype;
+
+	return !sift_agg_join_keeps_side(jt, false) && !h->jpath.path.parallel_aware &&
+		(sift_agg_join_keeps_side(jt, true) || h->jpath.outerjoinpath->startup_cost < h->jpath.innerjoinpath->total_cost);
+}
+
+static inline bool
+sift_agg_join_merge_sorts_outer(const MergePath *m)
+{
+	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
+}
 /*
  * fact has a condition that may raise (agg_node_may_raise: its sibling conditions need not run before it), and PostgreSQL's plan may not test it on every fact row (fact is in cut, of
  * sift_agg_join_cut_rels), or reads its rows in a way the scan cannot match when a dimension has no row (sift_agg_join_empty_reads): the scan of a plan of sift tests every row

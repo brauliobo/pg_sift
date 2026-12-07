@@ -13,6 +13,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/join/pairs.h"
+#include "agg/plan/cte_read_int.h"
 #include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
@@ -35,28 +36,25 @@ scan_path(const Path *p)
 static Relids
 rels_of(const Path *p)
 {
-	return bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
+	return sift_agg_join_rels_of(p);
 }
 
 static bool
 keeps_side(JoinType jt, bool outer)
 {
-	return outer ? jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI : jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI;
+	return sift_agg_join_keeps_side(jt, outer);
 }
 
 static bool
 hash_outer_first(const HashPath *h)
 {
-	const JoinType jt = h->jpath.jointype;
-
-	return !keeps_side(jt, false) && !h->jpath.path.parallel_aware &&
-		(keeps_side(jt, true) || h->jpath.outerjoinpath->startup_cost < h->jpath.innerjoinpath->total_cost);
+	return sift_agg_join_hash_outer_first(h);
 }
 
 static bool
 merge_sorts_outer(const MergePath *m)
 {
-	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
+	return sift_agg_join_merge_sorts_outer(m);
 }
 
 static List *
@@ -122,6 +120,20 @@ own_paths(PlannerInfo *root, RelOptInfo *out)
 }
 
 static bool
+const_non_null(Node *n)
+{
+	Node	   *folded;
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, Const))
+		return !((const Const *) n)->constisnull;
+	if (contain_var_clause(n) || contain_volatile_functions(n) || !sift_cte_fold_consts(n, &folded))
+		return false;
+	return IsA(folded, Const) && !((const Const *) folded)->constisnull;
+}
+
+static bool
 values_non_empty(const List *values_lists, bool need_any_row)
 {
 	if (values_lists == NIL)
@@ -133,7 +145,7 @@ values_non_empty(const List *values_lists, bool need_any_row)
 		bool		all_nonnull = row != NIL;
 
 		foreach_ptr(Node, cell, row)
-			if (!IsA(cell, Const) || ((const Const *) cell)->constisnull)
+			if (!const_non_null(cell))
 			{
 				all_nonnull = false;
 				break;
@@ -145,28 +157,42 @@ values_non_empty(const List *values_lists, bool need_any_row)
 }
 
 static bool
-query_non_empty_values(const Query *q, bool need_any_row)
+query_non_empty_values_depth(const Query *q, bool need_any_row, int depth)
 {
 	const RangeTblEntry *vrte;
 
-	if (q == NULL || q->commandType != CMD_SELECT || q->setOperations != NULL || q->limitCount != NULL ||
+	if (depth >= 8 || q == NULL || q->commandType != CMD_SELECT || q->setOperations != NULL || q->limitCount != NULL ||
 		q->limitOffset != NULL || q->havingQual != NULL || q->hasAggs || q->hasTargetSRFs || q->groupClause != NIL ||
+		q->distinctClause != NIL || q->hasSubLinks || q->rowMarks != NIL || q->hasModifyingCTE ||
 		q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
 		!IsA(linitial(q->jointree->fromlist), RangeTblRef))
 		return false;
 	vrte = rt_fetch(linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex, q->rtable);
-	if (vrte->rtekind != RTE_VALUES || !values_non_empty(vrte->values_lists, need_any_row))
+	if (vrte->securityQuals != NIL || vrte->lateral)
+		return false;
+	if (vrte->rtekind == RTE_SUBQUERY)
+	{
+		if (!query_non_empty_values_depth(vrte->subquery, need_any_row, depth + 1))
+			return false;
+	}
+	else if (vrte->rtekind != RTE_VALUES || !values_non_empty(vrte->values_lists, need_any_row))
 		return false;
 	if (!need_any_row)
 		foreach_node(TargetEntry, te, q->targetList)
-			if (!IsA(te->expr, Var) && (!IsA(te->expr, Const) || ((const Const *) te->expr)->constisnull))
+			if (!IsA(te->expr, Var) && !const_non_null((Node *) te->expr))
 				return false;
 	return true;
 }
 
-/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
 static bool
-provably_non_empty_dim(PlannerInfo *root, Relids rels, bool need_any_row)
+query_non_empty_values(const Query *q, bool need_any_row)
+{
+	return query_non_empty_values_depth(q, need_any_row, 0);
+}
+
+/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
+bool
+sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row)
 {
 	Index		rti;
 	const RelOptInfo *rel;
@@ -224,7 +250,7 @@ quiet_guard_dim(PlannerInfo *root, const SiftAggGuardDim *dims, int nd, int nmai
 			!sift_agg_join_dim_quals_raise(root, dims[g].rels))
 		{
 			*guard_out = g;
-			*non_empty_out = provably_non_empty_dim(root, dims[g].rels, need_any_row);
+			*non_empty_out = sift_agg_dim_provably_non_empty(root, dims[g].rels, need_any_row);
 			bms_free(rels);
 			return true;
 		}

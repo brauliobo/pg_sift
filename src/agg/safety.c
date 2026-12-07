@@ -207,6 +207,10 @@ bool
 agg_query_has_outer_refs(const Query *q)
 { OuterRef o = {NULL, 0, 0}; return query_tree_walker((Query *) q, outer_ref_walker, &o, QTW_EXAMINE_RTES_BEFORE); }
 
+bool
+agg_planned_query_has_outer_refs(PlannerInfo *root)
+{ OuterRef o = {root, 0, 0}; return query_tree_walker(root->parse, outer_ref_walker, &o, QTW_EXAMINE_RTES_BEFORE); }
+
 /* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
 typedef struct RaiseWalk
 {

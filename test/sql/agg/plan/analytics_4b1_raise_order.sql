@@ -269,8 +269,8 @@ SELECT * FROM check_case('4B-1A_superset_outside_cut', $$
   GROUP BY p.period, e.kind, split_part(r.key, '_', 1)
 $$);
 
--- Soundness: when PG's cheapest total path is unparameterized Parallel Seq Scan (alongside parameterized sorted),
--- Sift MUST refuse single:join so outside-cut 22P02 matches PG instead of being suppressed by star filter.
+-- Soundness: when PG's cheapest total path is unparameterized Parallel Hash Semi Join (alongside parameterized sorted),
+-- Sift takes unparam_cut_safe with quals_first = true (never star-filtering ahead of WHERE) so outside-cut 22P02 matches PG.
 SET LOCAL parallel_tuple_cost = 0.01;
 SET LOCAL random_page_cost = 4;
 SET LOCAL enable_indexscan = on;

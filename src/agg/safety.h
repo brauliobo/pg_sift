@@ -52,6 +52,7 @@ extern bool agg_query_has_extern_param(const Node *node);
 /* An expression or Query references a Var/Aggref/GroupingFunc/PlaceHolderVar/RTE_CTE above depth */
 extern bool agg_node_has_outer_ref(const Node *node, int depth);
 extern bool agg_query_has_outer_refs(const Query *q);
+extern bool agg_planned_query_has_outer_refs(PlannerInfo *root);
 /* A node evaluates the tree by itself, and as often as it likes: no volatile function, no sub-select, no value of an initplan or of an outer row */
 extern bool agg_node_alone(Node *node);
 /* A PARAM_EXEC is in the tree: an initplan's or a correlated outer value, which only the node of the plan that owns it evaluates, and that changes on rescan */
