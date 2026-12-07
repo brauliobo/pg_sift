@@ -127,7 +127,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 		open = SIFT_OPEN_OPS * cpu_operator_cost;
 	}
 	scan += cpu_operator_cost * rel->rows - open;
-	open = ix == NULL ? open : p->leaf != NULL ? part_cpu : (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
+	open = p->leaf != NULL ? part_cpu : ix == NULL ? open : (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	const Cost	out = first ? cpu_tuple_cost * groups + fold_cost(p, input_rel->rows, groups) : 0,
