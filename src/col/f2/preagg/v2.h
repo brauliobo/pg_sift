@@ -3,7 +3,7 @@
  *
  * A cube groups the rows of every granule by 0 to 4 dimensions (an integer, or the code of a string in the dictionary of the part; a NULL key is a group of its own) and keeps, for each group, its
  * row count, up to 8 measures (the exact count, sum, least and greatest of an integer or a scaled numeric; the compensated sum, least and greatest of a float with the flags of its NaN and its
- * infinities) and, for up to 4 columns, the exact set of their distinct values. The section holds up to 8 cubes: the one of no dimension, the one of all the dimensions the part is read by, and
+ * infinities) and, for up to 4 columns, the exact set of their distinct values. The section holds up to 16 cubes: the one of no dimension, the one of all the dimensions the part is read by, and
  * one for each of them alone, so a query that groups by a subset of the dimensions or tests one of them finds a cube to add up. A granule with more groups than a cube may hold, or whose
  * columns carry a value the cube cannot keep (an exception), has no cells in that cube (cell_first[g] == cell_first[g + 1]): the reader scans that granule and no other.
  *
@@ -22,7 +22,7 @@
 
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
 #define SIFT_PREAGG_VERSION		2
-#define SIFT_PREAGG_MAX_CUBES	8
+#define SIFT_PREAGG_MAX_CUBES	16
 #define SIFT_PREAGG_MAX_DIMS	4
 #define SIFT_PREAGG_MAX_MEAS	8
 #define SIFT_PREAGG_MAX_DIST	4
@@ -400,7 +400,7 @@ typedef struct SiftPreaggPlan
 {
 	int			ncubes;
 	int			ncols;			/* of the rows */
-	uint32		exempt;			/* bit k: cube k is one the option preagg declared, which takes no byte budget (sift_preagg_cube_declared) */
+	uint32		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 } SiftPreaggPlan;
 

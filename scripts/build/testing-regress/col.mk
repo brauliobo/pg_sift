@@ -82,6 +82,7 @@ TESTING_REGRESS += col/extent_map
 TESTING_REGRESS += col/f1/gmem_extend_evict
 TESTING_REGRESS += col/f1/par_morsel_reuse
 TESTING_REGRESS += col/f1/star_part_preserved
+TESTING_REGRESS += col/f2/analytics_r3_preagg_build
 TESTING_REGRESS += col/fold_due_count
 TESTING_REGRESS += col/fold_keys_mem
 TESTING_REGRESS += col/fold_marks

@@ -338,27 +338,48 @@ static int
 bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, int ng, int *dist)
 {
 	int			nedist = 0;
+	int		   *cand;
+	int			ncand;
 
 	if (rows->preagg_decl == NULL || rows->preagg_decl->nbuckets <= 0)
 		return 0;
-	nedist = ranked(ci, nc, false, 2, dist);
-	while (nedist < 2)
+	if (rows->nsort > 0 && rows->sort_cols != NULL && ng > 0)
 	{
-		int			best = -1;
+		const int	c = rows->sort_cols[0];
+		const SiftColIn *col = c < nc ? &rows->cols[c] : NULL;
 
-		for (int c = 0; c < nc; c++)
-			if (ci[c].dist && !listed(dist, nedist, c) && (best < 0 || ci[c].card > ci[best].card))
-				best = c;
-		if (best < 0)
-			break;
-		dist[nedist++] = best;
+		if (col != NULL && col_plain(col) &&
+			((col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
+			  ci[c].dkind != SIFT_PDIM_NULLFLAG) ||
+			 (col->kind == SIFT_CELL_STR && ci[c].dist)))
+		{
+			SiftColIn	slice = *col;
+			bool		ok = true;
+
+			if (col->kind == SIFT_CELL_INT)
+			{
+				slice.i += gstart[0];
+				if (slice.isnull != NULL)
+					slice.isnull += gstart[0];
+				ok = sift_pag_sample_distinct(&slice, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX;
+			}
+			if (ok)
+				dist[nedist++] = c;
+		}
 	}
+	cand = palloc(Max(nc, 1) * sizeof(int));
+	ncand = ranked(ci, nc, false, nc, cand);
+	for (int i = 0; i < ncand && nedist < 2; i++)
+		if (!listed(dist, nedist, cand[i]))
+			dist[nedist++] = cand[i];
+	pfree(cand);
 	for (int c = 0; c < nc && nedist < 2 && ng > 0; c++)
 	{
 		const SiftColIn *col = &rows->cols[c];
 
 		if (col_plain(col) && col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
-			!listed(dist, nedist, c) && sift_pag_sample_distinct(col, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
+			ci[c].dkind != SIFT_PDIM_NULLFLAG && !listed(dist, nedist, c) &&
+			sift_pag_sample_distinct(col, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
 			dist[nedist++] = c;
 	}
 	return nedist;
@@ -424,7 +445,7 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 
 		map_rank[k] = row->ndims != 1 ? UINT32_MAX : row->dim_kind[0] == SIFT_PDIM_NULLFLAG ? 0 : ci[row->dim_leaf[0]].card + 1;
 	}
-	sift_pag_add_map_row_cubes(rows, dicts, plan, row_first, row_last, map_rank);
+	sift_pag_add_map_row_cubes(rows, dicts, plan, row_first, row_last, map_rank, edist, nedist);
 	for (int k = 0; k < plan->ncubes; k++)
 		plan->exempt |= (uint32) sift_preagg_cube_declared(rows->preagg_decl, &plan->cube[k]) << k;
 	pfree(ci);

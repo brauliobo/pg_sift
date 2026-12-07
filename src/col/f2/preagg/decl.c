@@ -355,7 +355,11 @@ sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *
 {
 	const uint8 kind = cd->flags & SIFT_PCUBE_KIND;
 
-	if (decl == NULL || (kind != 0 && kind != SIFT_PCUBE_KIND))
+	if (decl == NULL)
+		return false;
+	if (cd->bin_meas != 0)
+		return true;
+	if (kind != 0 && kind != SIFT_PCUBE_KIND)
 		return false;
 	if (kind == 0)
 		return decl->ndims > 0;

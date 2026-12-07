@@ -250,6 +250,17 @@ list_dims(const SiftRows *rows, const SiftDictEnc *const *dicts, int l, bool dec
 	return nd;
 }
 
+static bool
+group_has_buckets(const SiftRows *rows, int group1)
+{
+	const SiftPreaggDecl *dc = rows->preagg_decl;
+
+	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
+		if (dc->bleaf[b] < rows->ncols && rows->cols[dc->bleaf[b]].group1 == group1)
+			return true;
+	return false;
+}
+
 /*
  * Of the array of objects of lengths column l: the cube of the dimensions whose groups fit together (all of them when they do, else those that fit with the ones before them), which answers
  * each of them too, and one of each integer dimension it leaves out; a declared list the cube of its dimensions together when their groups fit, then one of each integer dimension (those of
@@ -268,20 +279,12 @@ add_list_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreagg
 
 	if (nj > 1)
 		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, nj, groups, dist, ndist);
+	if (group_has_buckets(rows, l + 1) && nd >= 3 && nj != 2 && plan->ncubes < SIFT_PREAGG_MAX_CUBES &&
+		(nj > 2 || joint_fits(rows, dicts, dims, dkind, 2, groups)))
+		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, 2, groups, dist, ndist);
 	for (int d = declared || nj < 2 ? 0 : nj; d < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; d++)
 		if (dkind[d] == SIFT_PDIM_INT64)
 			add_cube(rows, plan, SIFT_PCUBE_KIND, &dims[d], &dkind[d], 1, groups, dist, ndist);
-}
-
-static bool
-group_has_buckets(const SiftRows *rows, int group1)
-{
-	const SiftPreaggDecl *dc = rows->preagg_decl;
-
-	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
-		if (dc->bleaf[b] < rows->ncols && rows->cols[dc->bleaf[b]].group1 == group1)
-			return true;
-	return false;
 }
 
 static bool
@@ -325,7 +328,7 @@ add_tier_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreagg
 }
 
 static void
-add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, int key)
+add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, int key, const int *dist, int ndist)
 {
 	const SiftPreaggCubeDesc *best = NULL;
 	uint32		best_rank = UINT32_MAX;
@@ -353,7 +356,7 @@ add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPrea
 		const int	dims[] = {best->dim_leaf[0], key};
 		const uint8 dkind[] = {best->dim_kind[0], SIFT_PDIM_DICT32};
 
-		add_cube(rows, plan, SIFT_PCUBE_ELEMENTS, dims, dkind, 2, PAG_MAP_GROUPS, NULL, 0);
+		add_cube(rows, plan, SIFT_PCUBE_ELEMENTS, dims, dkind, 2, PAG_MAP_GROUPS, dist, ndist);
 	}
 }
 
@@ -370,7 +373,7 @@ sift_pag_add_elem_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, S
 }
 
 void
-sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank)
+sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, const int *dist, int ndist)
 {
 	const int	nelem = plan->ncubes;
 
@@ -380,5 +383,5 @@ sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts
 		for (int k = 0; k < nelem && plan->ncubes < SIFT_PREAGG_MAX_CUBES; k++)
 			if ((plan->cube[k].flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && plan->cube[k].ndims == 1 &&
 				(plan->cube[k].bin_meas != 0) == (pass == 0))
-				add_map_row_cube(rows, dicts, plan, row_first, row_last, rank, plan->cube[k].dim_leaf[0]);
+				add_map_row_cube(rows, dicts, plan, row_first, row_last, rank, plan->cube[k].dim_leaf[0], dist, ndist);
 }
