@@ -391,7 +391,7 @@ order_by_seen(List *list, const List *seen)
  * the periods of the dimensions. A range with conditions of its own in the ON clause is a join again, and those conditions are placed again: an equality a period kept from being a key is one
  */
 bool
-sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place) (SiftAggJoinShape *sh, RestrictInfo *ri), const List *seen)
+sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place) (PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri), const List *seen)
 {
 	bool		reordered = false;
 
@@ -409,9 +409,9 @@ sift_agg_join_make_periods(PlannerInfo *root, SiftAggJoinShape *sh, bool (*place
 			lo = hi = NULL;
 		d->range = d->bound[0] = d->bound[1] = NULL;
 		foreach_node(RestrictInfo, ri, on)
-			if (!place(sh, ri))
+			if (!place(root, sh, ri))
 				return false;
-		if ((range != NULL && !place(sh, range)) || (lo != NULL && !place(sh, lo)) || (hi != NULL && !place(sh, hi)))
+		if ((range != NULL && !place(root, sh, range)) || (lo != NULL && !place(root, sh, lo)) || (hi != NULL && !place(root, sh, hi)))
 			return false;
 		reordered |= range != NULL || lo != NULL || hi != NULL;
 	}

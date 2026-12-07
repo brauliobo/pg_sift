@@ -502,9 +502,9 @@ preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 	return -1;
 }
 
-/* a condition that is no period nor bound of one: a key, an ON condition, or a condition on the pairs (or of the RIGHT join it is under) */
+/* A filter below a RIGHT join can become an ON condition only if discarding unmatched input rows before evaluating it cannot hide an error. */
 static bool
-place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
+place_other(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	bool		null_safe = false;
 	const OpExpr *op = sift_agg_join_key_op(ri, &null_safe);
@@ -522,7 +522,7 @@ place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 	d = preserved_over(sh, ri);
 	if (d == -1)
 		sh->resid = lappend(sh->resid, ri);
-	else if (d >= 0 && sh->dim[d].mode == SAGG_J_RIGHT_EQUI)
+	else if (d >= 0 && sh->dim[d].mode == SAGG_J_RIGHT_EQUI && !agg_planned_qual_may_raise(root, (Node *) ri->clause))
 		sh->dim[d].on = lappend(sh->dim[d].on, ri);
 	else
 		return false;
@@ -537,7 +537,7 @@ place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 static bool
 place_clause(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
-	return ri->is_clone || within_one_dim(sh, ri->required_relids) || sift_agg_join_place_period(sh, ri) || sift_agg_join_place_bound(root, sh, ri) || place_other(sh, ri);
+	return ri->is_clone || within_one_dim(sh, ri->required_relids) || sift_agg_join_place_period(sh, ri) || sift_agg_join_place_bound(root, sh, ri) || place_other(root, sh, ri);
 }
 
 typedef struct JoinClauseCtx

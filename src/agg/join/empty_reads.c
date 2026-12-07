@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_class_d.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -138,7 +139,8 @@ dim_var_not_null(PlannerInfo *root, const Node *expr)
 	const RangeTblEntry *rte = v != NULL && v->varlevelsup == 0 ? planner_rt_fetch(v->varno, root) : NULL;
 
 	return rte != NULL && v->varattno > 0 && bms_is_empty(v->varnullingrels) && rte->rtekind == RTE_RELATION &&
-		!rte->inh && sift_agg_att_not_null(rte->relid, v->varattno) && sift_att_notnull_validated(rte->relid, v->varattno);
+		!rte->inh && (rte->relkind == RELKIND_RELATION || rte->relkind == RELKIND_MATVIEW) &&
+		sift_agg_att_not_null(rte->relid, v->varattno) && sift_att_notnull_validated(rte->relid, v->varattno);
 }
 
 static bool
@@ -271,9 +273,12 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		if (preserved_merge && bms_membership(o_rels) == BMS_SINGLETON)
 		{
 			const List *clauses = ((const MergePath *) jp)->path_mergeclauses;
-			const bool	all_keys = clauses != NIL && list_difference_ptr(jp->joinrestrictinfo, clauses) == NIL;
-			if (!all_keys || o->param_info != NULL)
+
+			if (clauses == NIL || o->param_info != NULL)
 				return bms_free(o_rels), (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
+			foreach_node(RestrictInfo, ri, jp->joinrestrictinfo)
+				if (!RINFO_IS_PUSHED_DOWN(ri, jp->path.parent->relids) && !list_member_ptr(clauses, ri))
+					return bms_free(o_rels), (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 			if (non_empty)
 				return bms_free(o_rels), in_s;
 			if (join_outer_keys_non_null(root, clauses, o_rels))

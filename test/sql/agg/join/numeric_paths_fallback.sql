@@ -9,7 +9,7 @@ SET jit = off;
 SET max_parallel_maintenance_workers = 0;
 SET min_parallel_table_scan_size = 0;
 SET parallel_setup_cost = 0;
-SET parallel_tuple_cost = 50;
+SET parallel_tuple_cost = 10;
 SET cpu_tuple_cost = 1;
 SET seq_page_cost = 20;
 SET random_page_cost = 80;
@@ -19,6 +19,7 @@ SET enable_mergejoin = off;
 SET parallel_leader_participation = off;
 SET synchronize_seqscans = off;
 SET plan_cache_mode = force_generic_plan;
+SET join_collapse_limit = 1;
 
 CREATE TABLE rating_members (id int PRIMARY KEY) WITH (parallel_workers = 0, autovacuum_enabled = false);
 INSERT INTO rating_members VALUES (1);
@@ -51,9 +52,8 @@ BEGIN
               WHEN jsonb_path_exists(j, 'lax $.** ? (@."Custom Plan Provider" == "Sift Aggregate")') AND
                    jsonb_path_exists(j, 'lax $.**."Node Type" ? (@ == "Limit")') THEN 'Sift Aggregate with keyed lookup'
               WHEN jsonb_path_exists(j, 'lax $.**."Custom Plan Provider" ? (@ == "Sift Aggregate")') THEN 'Sift Aggregate'
-              WHEN jsonb_path_exists(j, 'lax $.** ? (@."Node Type" == "Gather" && @.Plans[0]."Node Type" == "Hash Join"
-                 && @.Plans[0]."Parallel Aware" == false && @.Plans[0].Plans[0]."Relation Name" == "rating_facts"
-                 && @.Plans[0].Plans[0]."Parallel Aware" == true)') THEN 'PostgreSQL parallel hash'
+              WHEN jsonb_path_exists(j, 'lax $.** ? (@."Node Type" == "Hash Join" && @."Parallel Aware" == false
+                 && @.Plans[0]."Relation Name" == "rating_facts" && @.Plans[0]."Parallel Aware" == true)') THEN 'PostgreSQL parallel hash'
               ELSE 'PostgreSQL plan' END;
 EXCEPTION WHEN OTHERS THEN RETURN 'ERR ' || SQLSTATE || ' ' || SQLERRM;
 END $$;
@@ -125,6 +125,7 @@ SELECT pushed(:'q') AS dirty_path_pushed;
 DEALLOCATE ratings_native;
 DEALLOCATE ratings_serial;
 DEALLOCATE ratings_parallel;
+RESET join_collapse_limit;
 
 SET sift.agg_force = on;
 SET max_parallel_workers_per_gather = 0;
@@ -460,6 +461,24 @@ FROM dim_50 m
 LEFT JOIN (SELECT f.dim_id, u FROM fact_arr f CROSS JOIN LATERAL unnest(f.arr) AS u WHERE 1.0 / u = 0.5) s ON s.dim_id = m.id
 GROUP BY m.id$q$ AS filtered_elem \gset
 SELECT runq(:'filtered_elem', false) AS postgres, runq(:'filtered_elem', true) AS sift;
+
+CREATE TABLE lateral_filter_dim(j int);
+INSERT INTO lateral_filter_dim SELECT NULL FROM generate_series(1, 50);
+CREATE TABLE lateral_filter_facts(j int, zero int, arr int[], items jsonb, obj jsonb);
+INSERT INTO lateral_filter_facts SELECT i, 0, ARRAY[0, 2], '[{"value": 0}, {"value": 2}]', '{"first": 0, "second": 2}' FROM generate_series(1, 512) i;
+CREATE INDEX lateral_filter_idx ON lateral_filter_facts USING sift_col(j, zero, arr, items, obj) WITH (paths = 'items[]{value float8}, obj.* float8');
+ANALYZE lateral_filter_dim, lateral_filter_facts;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_nestloop = off;
+SELECT kind, runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('array', 'e.value', 'unnest(f.arr) AS e(value)'),
+             ('recordset', 'e.value', 'jsonb_to_recordset(f.items) AS e(value float8)'),
+             ('each', 'e.value::float8', 'jsonb_each(f.obj) AS e')) AS unnests(kind, value, srf)
+CROSS JOIN LATERAL (SELECT format($q$SELECT m.j, count(*) AS preserved, count(p.j) AS matched
+FROM lateral_filter_dim m LEFT JOIN (
+    SELECT f.j, %1$s AS v FROM lateral_filter_facts f CROSS JOIN LATERAL %2$s WHERE 1.0 / (%1$s + f.zero) = 0.5
+) p ON p.j = m.j GROUP BY m.j$q$, value, srf) AS q) AS query
+ORDER BY kind;
 ROLLBACK;
 
 SELECT dblink_disconnect('writer');
