@@ -124,7 +124,7 @@ FROM (VALUES (1, 'cv'), (2, 'cv_nn'), (3, 'cv_f1')) t(ord, tbl), shapes ORDER BY
  cv_nn | 15 | member equal          | scan same why
  cv_nn | 16 | nested member equal   | scan same why
  cv_nn | 17 | member equal string   | scan same why
- cv_nn | 18 | is null               | scan same why
+ cv_nn | 18 | is null               | plain same
  cv_nn | 19 | is not null           | scan same why
  cv_nn | 20 | float                 | plain same
  cv_nn | 21 | out of the leaf       | plain same

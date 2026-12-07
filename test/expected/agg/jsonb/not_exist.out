@@ -210,15 +210,15 @@ SELECT n, label, sift_helpers.agg_check_outcome(q) FROM qs ORDER BY n;
  112 | jx: array and key, filter not       | scan same
  113 | jx: array and key, is false         | scan same
  114 | jx: array and key, case else 0      | scan same
- 115 | jx: document is null, where         | scan same
+ 115 | jx: document is null, where         | plain same
  116 | jx: document is null, not           | scan same
  117 | jx: document is null, not and       | scan same
  118 | jx: document is null, filter not    | scan same
  119 | jx: document is null, is false      | scan same
  120 | jx: document is null, case else 0   | scan same
  121 | jx: document not null, where        | scan same
- 122 | jx: document not null, not          | scan same
- 123 | jx: document not null, not and      | scan same
+ 122 | jx: document not null, not          | plain same
+ 123 | jx: document not null, not and      | plain same
  124 | jx: document not null, filter not   | scan same
  125 | jx: document not null, is false     | scan same
  126 | jx: document not null, case else 0  | scan same

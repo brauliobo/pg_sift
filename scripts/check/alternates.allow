@@ -64,6 +64,7 @@ test/expected/agg/hybrid/score_1.out	2d29fc6c094e3e1322dfb18ac6966efea0238d49	18
 test/expected/agg/hybrid/score_1.out	af2740c93a8012c9fd08b8c057461fd0a5a2557d	18	Sift Hybrid Aggregate Columnar filter first | Sift Hybrid Aggregate BM25 search
 test/expected/agg/jsonb/cast_order_1.out	20357c606bbb91d84b854fb5bb55515443b39a6d	17	n |                           outcome
 test/expected/agg/jsonb/cast_order_1.out	435e8b17885a467f6b57b01eede229213261d6c1	17	5 | error: cannot cast jsonb string to type double precision why
+test/expected/agg/jsonb/contains_members_1.out	b3b532dc9ec315dcec75b94975fabbdab460b75d	17	cv_nn | 18 | is null               | plain same
 test/expected/agg/jsonb_each_key_map_1.out	001be1fb5cfa2a44600fc4dfd9fc3a141466d133	17	5 | same | t    | t
 test/expected/agg/jsonb_each_key_map_1.out	24e5adfa6de17b3d77b06f72ae735c45c5ab8543	17	10 | same | t    | t
 test/expected/agg/jsonb_each_key_map_1.out	65e68a0f361373a54beec446c5a2677eba2b0379	17	1 | same | t    | t
@@ -125,6 +126,10 @@ test/expected/agg/jsonb_map_keyread_1.out	9bf66451cf116570e385726fa65e41ea07343c
 test/expected/agg/jsonb_map_keyread_1.out	a1d884e7164f7a95109acf72bc8a21bb08d521a3	17	same node18 ok SELECT (metrics -> 'tip')::int, count(*) FROM mn GROUP BY 1
 test/expected/agg/jsonb_map_keyread_1.out	dca4d93920e74ec2c453e930608bf5a86a9d5382	17	
 test/expected/agg/jsonb_map_keyread_1.out	f584e0bcf3fdc3c1a992f77226cbdd80a0ba34b0	17	QUERY PLAN
+test/expected/agg/jsonb/not_exist_1.out	848c8c154bba2b414e49af0aea3cb4f1c38875e3	17	115 | jx: document is null, where         | plain same
+test/expected/agg/jsonb/not_exist_1.out	ab61dd48596c537d1980c6d9c7846e90c4404818	17	122 | jx: document not null, not          | plain same
+test/expected/agg/jsonb/not_exist_f1_1.out	848c8c154bba2b414e49af0aea3cb4f1c38875e3	17	115 | jx: document is null, where         | plain same
+test/expected/agg/jsonb/not_exist_f1_1.out	ab61dd48596c537d1980c6d9c7846e90c4404818	17	122 | jx: document not null, not          | plain same
 test/expected/agg/lateral_flatten_f2_1.out	6f540c46750276a381d5c0b16ae5a727f774094b	17	cast of an excluded row | t    | t    | [{"n": 1, "day": "2026-02-01", "total":
 test/expected/agg/lateral_flatten_f2_1.out	c898e7851734dc226ee26ee83ef2e75072874d9d	17	cast out of range | t    | t    | 22003 integer out of range
 test/expected/agg/lateral_table_params_1.out	dca3cde8c6c22a3c3bdec2ec717d22ab8d31e66d	17	5 | f1  | Sift Distinct On  |           4 |       0
