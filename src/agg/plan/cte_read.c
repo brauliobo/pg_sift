@@ -695,7 +695,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 					  q->setOperations == NULL && q->rowMarks == NIL &&
 					  rte->rtekind == RTE_SUBQUERY && rte->lateral))
 				lat_raising_rtis = lappend_int(lat_raising_rtis, rti);
-			else if (rw->quiet_body && sift_cte_independent_agg_branch(f, rte, mcte, rti, rt_flags[rti]))
+			else if (rw->quiet_body && sift_cte_independent_agg_branch(f, stack, rte, mcte, rti, rt_flags[rti]))
 				independent_raises = true;
 			else
 				sub_unexcused = true;

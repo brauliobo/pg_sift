@@ -19,23 +19,6 @@ sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
 	return all || te->ressortgroupref != 0 || bms_is_member(te->resno, used);
 }
 
-/* The join consumes a separate grouped input in full regardless of how its sibling is scanned. */
-static inline bool
-sift_cte_independent_agg_branch(const Query *q, const RangeTblEntry *rte, const CommonTableExpr *cte, Index rti, uint8 flags)
-{
-	const Query *sub = cte != NULL ? castNode(Query, cte->ctequery) : rte->subquery;
-	const JoinExpr *j;
-
-	if ((flags & (RT_WHOLE | RT_UNCOND)) != (RT_WHOLE | RT_UNCOND) || rte->lateral ||
-		sub == NULL || !(sub->hasAggs || sub->groupClause != NIL) ||
-		q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
-		return false;
-	j = linitial_node(JoinExpr, q->jointree->fromlist);
-	return IsA(j->larg, RangeTblRef) && IsA(j->rarg, RangeTblRef) &&
-		(j->jointype == JOIN_FULL || (j->jointype == JOIN_LEFT && ((const RangeTblRef *) j->larg)->rtindex == rti) ||
-		 (j->jointype == JOIN_RIGHT && ((const RangeTblRef *) j->rarg)->rtindex == rti));
-}
-
 #define EC_ALLOW_EXPR_EQ		1
 #define EC_LEVEL0_ONLY			2
 #define EC_ALLOW_IS_NULL		4
@@ -84,6 +67,42 @@ extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f,
 extern bool sift_cte_left_column_nonconstant(const Query *q, const List *stack, const Var *v);
 extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
 extern bool sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j);
+
+/* The join consumes a separate grouped input in full regardless of how its sibling is scanned. */
+static inline bool
+sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTblEntry *rte,
+							   const CommonTableExpr *cte, Index rti, uint8 flags)
+{
+	const Query *sub = cte != NULL ? castNode(Query, cte->ctequery) : rte->subquery;
+	const JoinExpr *j;
+	List	   *sub_stack;
+	bool		ok;
+
+	if ((flags & (RT_WHOLE | RT_UNCOND)) != (RT_WHOLE | RT_UNCOND) || rte->lateral ||
+		sub == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
+		!IsA(linitial(q->jointree->fromlist), JoinExpr))
+		return false;
+	j = linitial_node(JoinExpr, q->jointree->fromlist);
+	if (!IsA(j->larg, RangeTblRef) || !IsA(j->rarg, RangeTblRef) ||
+		!(j->jointype == JOIN_FULL || (j->jointype == JOIN_LEFT && castNode(RangeTblRef, j->larg)->rtindex == rti) ||
+		  (j->jointype == JOIN_RIGHT && castNode(RangeTblRef, j->rarg)->rtindex == rti)))
+		return false;
+	if (sub->hasAggs || sub->groupClause != NIL)
+		return true;
+	if (sub->jointree == NULL || sub->jointree->quals != NULL || sub->havingQual != NULL ||
+		sub->limitCount != NULL || sub->limitOffset != NULL || sub->hasTargetSRFs ||
+		list_length(sub->jointree->fromlist) != 1 || !IsA(linitial(sub->jointree->fromlist), JoinExpr))
+		return false;
+	j = linitial_node(JoinExpr, sub->jointree->fromlist);
+	if (j->jointype != JOIN_LEFT)
+		return false;
+
+	sub_stack = lcons(unconstify(Query *, sub), list_copy_tail(stack, cte != NULL ? rte->ctelevelsup : 0));
+	ok = sift_cte_left_spine_ok(sub, sub_stack, j);
+	list_free(sub_stack);
+	return ok;
+}
+
 extern bool sift_cte_quals_ec_safe(Node *quals, uint8 flags);
 extern bool sift_cte_quals_ec_safe_seen(Node *quals, uint8 flags, List **seen_lhs_io);
 extern bool sift_cte_no_sql_func(const Node *n);

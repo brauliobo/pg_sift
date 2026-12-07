@@ -18,7 +18,7 @@ CREATE TABLE t_lmap (
 );
 CREATE TABLE t_facts (
   id int PRIMARY KEY, entity_id int, event_date date, deleted_at timestamp,
-  doc jsonb, source_id int, composition int, metrics jsonb DEFAULT '{"overall": 1, "combined": 2}'
+  doc jsonb, source_id int, composition int, metrics jsonb DEFAULT '{"overall": 1, "combined": 2, "k": 3}'
 );
 CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
 CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
@@ -117,7 +117,8 @@ CASE WHEN shared THEN 'MATERIALIZED ' ELSE 'NOT MATERIALIZED ' END,
 CASE WHEN NOT shared THEN ', bf.month' END,
 CASE WHEN NOT shared THEN 'WHERE mi.cat IS NOT NULL' END);
 $body$;
-CREATE FUNCTION pg_temp.rollup(shared boolean DEFAULT false, blended boolean DEFAULT false, overall_only boolean DEFAULT false)
+CREATE FUNCTION pg_temp.rollup(shared boolean DEFAULT false, blended boolean DEFAULT false,
+                               overall_only boolean DEFAULT false, rating_spine boolean DEFAULT false)
 RETURNS text LANGUAGE sql AS $body$
 SELECT pg_temp.item_ctes(shared) || $query$,
 arms AS (
@@ -162,12 +163,19 @@ CASE WHEN shared THEN 'mapped_items bf' ELSE $source$base_facts bf
        WHERE it.score IS NOT NULL
      ) it ON true$source$ END) || CASE WHEN blended THEN $metrics$
 , parsed_metrics AS (
-  SELECT id, entity_id, bperiod, k, v::float8 AS val
+  SELECT bperiod, k, CAST(v AS float8) AS val
   FROM base_facts JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true
-),
-ratings AS (SELECT bperiod, k, sum(val) AS score FROM parsed_metrics GROUP BY 1, 2),
-rollup AS (
-$metrics$ ELSE '' END || $query$
+)
+$metrics$ || CASE WHEN rating_spine THEN $spine$
+, ratings AS (
+  SELECT coalesce(a.k, 'overall') AS k, ad.period AS bperiod, a.score
+  FROM all_dates ad LEFT JOIN (
+    SELECT k, bperiod, avg(val) AS score FROM parsed_metrics GROUP BY k, bperiod
+  ) a ON ad.period = a.bperiod
+)
+$spine$ ELSE $ratings$
+, ratings AS (SELECT bperiod, k, sum(val) AS score FROM parsed_metrics GROUP BY 1, 2)
+$ratings$ END || ', rollup AS (' ELSE '' END || $query$
 SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
        round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt)::int AS pos_cnt, sum(a.neg_cnt)::int AS neg_cnt, sum(a.neu_cnt)::int AS neu_cnt, sum(a.items_cnt)::int AS items_cnt,
        coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
@@ -220,8 +228,9 @@ BEGIN
       coalesce((two_level->>'Actual Loops')::int, 0) < min_loops THEN
     RAISE EXCEPTION '% did not use the expected pre-aggregate scans: %', label, plan;
   END IF;
-  IF want_metrics AND NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")') THEN
-    RAISE EXCEPTION '% did not aggregate the sibling metrics: %', label, plan;
+  IF want_metrics AND (NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate" && @."Actual Loops" > 0)')
+      OR jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "mapped_items" || @."CTE Name" == "base_facts")')) THEN
+    RAISE EXCEPTION '% did not aggregate the sibling metrics on inlined facts: %', label, plan;
   END IF;
   RETURN label || ': ok';
 END $$;
@@ -237,6 +246,11 @@ shared mapped arms: ok
 SELECT pg_temp.check_rollup('shared facts with metrics', pg_temp.rollup(true, true), false, 12, want_metrics => true);
 check_rollup
 shared facts with metrics: ok
+(1 row)
+SELECT pg_temp.check_rollup('shared facts with ratings spine', pg_temp.rollup(true, true, rating_spine => true),
+                            false, 12, want_metrics => true);
+check_rollup
+shared facts with ratings spine: ok
 (1 row)
 SELECT pg_temp.check_rollup('inner spine', replace(pg_temp.rollup(), 'LEFT JOIN arms', 'JOIN arms'), false);
 check_rollup
@@ -401,13 +415,13 @@ INSERT INTO t_lmap (id, etype, cat, sub, mapped_cat, mapped_sub)
 SELECT i + 100, 'z', i::text, 'pad', 'pad', 'pad' FROM generate_series(1, 50000) i;
 VACUUM (FREEZE, ANALYZE) t_lmap;
 REINDEX INDEX t_facts_col;
-CREATE FUNCTION pg_temp.probed_rollup_state(qual text, enabled bool, q text DEFAULT pg_temp.rollup())
+CREATE FUNCTION pg_temp.query_state(q text, enabled bool)
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM set_config('sift.enable_agg', enabled::text, true);
-  EXECUTE replace(q, 'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual);
+  EXECUTE q;
   RETURN '00000';
-EXCEPTION WHEN division_by_zero THEN
+EXCEPTION WHEN division_by_zero OR invalid_text_representation THEN
   RETURN SQLSTATE;
 END $$;
 BEGIN;
@@ -418,11 +432,12 @@ SELECT pg_temp.check_rollup('parameterized lookup', pg_temp.rollup(), false, 12)
 check_rollup
 parameterized lookup: ok
 (1 row)
-SELECT label, pg_temp.probed_rollup_state(qual, false) AS postgres, pg_temp.probed_rollup_state(qual, true) AS sift
+SELECT label, pg_temp.query_state(q, false) AS postgres, pg_temp.query_state(q, true) AS sift
 FROM (VALUES
   (1, 'lookup qual', '1 / bad_div > 0'),
   (2, 'lookup InitPlan', 'bad_div = (SELECT 1 / bad_div FROM t_lmap WHERE id = 1)')
 ) AS cases(n, label, qual)
+CROSS JOIN LATERAL (SELECT replace(pg_temp.rollup(), 'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual) AS q) p
 ORDER BY n;
 label|postgres|sift
 lookup qual|22012|22012
@@ -437,9 +452,12 @@ cases(n, label, qual, q) AS (
   FROM overall
 )
 SELECT label, materialization,
-  pg_temp.probed_rollup_state(qual, false, replace(q, 'AS MATERIALIZED', materialization)) AS postgres,
-  pg_temp.probed_rollup_state(qual, true, replace(q, 'AS MATERIALIZED', materialization)) AS sift
+  pg_temp.query_state(probe, false) AS postgres, pg_temp.query_state(probe, true) AS sift
 FROM cases CROSS JOIN (VALUES ('AS MATERIALIZED'), ('AS NOT MATERIALIZED')) m(materialization)
+CROSS JOIN LATERAL (
+  SELECT replace(replace(q, 'AS MATERIALIZED', materialization),
+                 'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual) AS probe
+) p
 ORDER BY n, materialization;
 label|materialization|postgres|sift
 unused lookup qual|AS MATERIALIZED|22012|22012
@@ -448,6 +466,26 @@ unused lookup InitPlan|AS MATERIALIZED|22012|22012
 unused lookup InitPlan|AS NOT MATERIALIZED|22012|22012
 (4 rows)
 COMMIT;
+SELECT replace(replace(pg_temp.rollup(true, true, rating_spine => true), 'k, CAST(v AS float8)',
+  '''k''::text AS k, CAST(metrics ->> ''k'' AS float8)'),
+  ' JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true', '') AS fixed_metric \gset
+SELECT pg_temp.check_rollup('fixed metric key with ratings spine', :'fixed_metric', false, 12);
+check_rollup
+fixed metric key with ratings spine: ok
+(1 row)
+SELECT replace(:'fixed_metric', 'metrics ->> ''k''',
+  $$(metrics || '{"k":"invalid"}'::jsonb) ->> 'k'$$) AS bad_metric \gset
+SELECT pg_temp.query_state(:'bad_metric', false) AS postgres, pg_temp.query_state(:'bad_metric', true) AS sift;
+postgres|sift
+22P02|22P02
+(1 row)
+SELECT pg_temp.check_rollup('empty ratings spine with invalid metric',
+  replace(:'bad_metric', 'FROM all_dates ad LEFT JOIN (',
+          'FROM (SELECT period FROM all_dates WHERE false) ad LEFT JOIN ('),
+  true, min_loops => 0);
+check_rollup
+empty ratings spine with invalid metric: ok
+(1 row)
 SELECT count(*) AS errors FROM sift.check('t_facts_col');
 errors
 0
