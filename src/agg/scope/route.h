@@ -21,6 +21,8 @@ typedef struct SiftAggScopeRoute
 {
 	int			ord;			/* the scope of the index whose summary routes the scan */
 	Expr	   *keys;			/* the key the statement binds the pairs to, or an array of keys: integers */
+	int			dim;
+	bool		joined;
 	bool		once;			/* a semi join: a fact counts once, whatever the pairs of its member */
 	int			member_col;		/* the planner's: 1-based index column of the member (not packed) */
 	double		share;			/* the planner's: kept granule share; < 0 before computed (not packed) */

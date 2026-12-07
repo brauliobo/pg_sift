@@ -255,6 +255,44 @@ SELECT * FROM pg_temp.check_10f_ts('P1b_left_join_empty_period_spine', 'facts_ts
 	ORDER BY ad.period
 $q$, 'stored');
 
+CREATE TABLE t_entities (id int PRIMARY KEY, city text NOT NULL);
+INSERT INTO t_entities VALUES (1, 'a'), (2, 'a'), (3, 'b'), (4, 'b'), (5, 'b');
+ANALYZE t_entities;
+
+\pset format unaligned
+SELECT r.*
+FROM (VALUES ('scope_entity_join', '', 'stored'),
+             ('scope_entity_filter', 'AND e.city = ''a''', 'fallback')) c(tag, entity_filter, expected)
+CROSS JOIN LATERAL pg_temp.check_10f_ts(c.tag, 'facts_ts_10f_sift', format($q$
+  WITH periods(period, rng) AS (VALUES
+    ('cur', daterange('2025-07-01', '2026-06-30', '[]')),
+    ('prev', daterange('2024-07-01', '2025-06-30', '[]'))
+  ), all_dates AS (SELECT period FROM periods),
+  mapped AS (
+    SELECT f.id, f.entity_id, p.period, avg(it.score) AS score,
+           count(*) FILTER (WHERE it.pol = 'pos') AS pos,
+           count(*) FILTER (WHERE it.pol = 'neg') AS neg,
+           count(*) FILTER (WHERE it.pol = 'neu') AS neu, count(*) AS cnt
+    FROM facts_ts_10f f
+    JOIN periods p ON f.event_date <@ p.rng
+    JOIN t_entities e ON e.id = f.entity_id
+    CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+    WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+      AND e.id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+      %s
+    GROUP BY f.id, f.entity_id, p.period
+  )
+  SELECT a.period, avg(m.score), sum(m.pos), sum(m.neg), sum(m.neu), sum(m.cnt),
+         count(DISTINCT m.id), count(DISTINCT m.entity_id),
+         count(DISTINCT m.id) FILTER (WHERE m.score >= 8.0),
+         count(DISTINCT m.id) FILTER (WHERE m.score <= 6.0),
+         count(DISTINCT m.id) FILTER (WHERE m.score > 6.0 AND m.score < 8.0)
+  FROM all_dates a LEFT JOIN mapped m USING (period)
+  GROUP BY a.period
+$q$, c.entity_filter), c.expected) r;
+\pset format aligned
+DROP TABLE t_entities;
+
 SELECT * FROM pg_temp.check_10f_ts('P1c_month_and_unfiltered_excl', 'facts_ts_10f_sift', $q$
 	SELECT s.mo,
 	       round(avg(s.avg_score)::numeric, 6),

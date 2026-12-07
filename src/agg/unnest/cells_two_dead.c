@@ -9,6 +9,7 @@
 #include "optimizer/optimizer.h"
 
 #include "agg/safety.h"
+#include "agg/scope/route.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/cells_two.h"
 
@@ -132,9 +133,23 @@ sift_agg_two_dead_left_ok(const SiftAggExt *x, int d, int *mapped_rcol_io)
 }
 
 bool
-sift_agg_two_filter_dims_ok(const SiftAggExt *x, bool allow_lookup, int *lookup_dim_out,
+sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated)
+{
+	if (xd->nkeys == 0 || (!repeated && xd->nkeys != 1))
+		return false;
+	for (int k = 0; k < xd->nkeys; k++)
+		if (xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0 || xd->fatt[k] != xd->fatt[0] ||
+			xd->ftype[k] != xd->ftype[0])
+			return false;
+	return true;
+}
+
+bool
+sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lookup_dim_out,
 							int *dead_left_out, int *mapped_rcol_out)
 {
+	const SiftAggExt *x = inner->ext;
+	const SiftAggScopeRoute *route = inner->route;
 	bool		has_range = false;
 
 	*lookup_dim_out = -1;
@@ -150,7 +165,9 @@ sift_agg_two_filter_dims_ok(const SiftAggExt *x, bool allow_lookup, int *lookup_
 			*dead_left_out = d;
 			continue;
 		}
-		if (xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || x->on[d] != NIL)
+		const bool repeated = route != NULL && route->joined && route->dim == d && xd->npay == 0;
+
+		if (xd->first_row || xd->probed || !sift_agg_two_fact_probe(xd, repeated) || x->on[d] != NIL)
 			return false;
 		if (xd->mode == SAGG_J_RANGE_SMALL)
 		{

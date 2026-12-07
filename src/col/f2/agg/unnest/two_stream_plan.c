@@ -267,10 +267,13 @@ normalize_heap_vars(Node *n, HeapVars *ctx)
 	{
 		Var *v = copyObject(castNode(Var, n));
 
-		if (ctx->rti == 0)
-			ctx->rti = v->varno;
-		ctx->ok = v->varlevelsup == 0 && v->varno == ctx->rti && v->varno > 0 && !IS_SPECIAL_VARNO(v->varno);
-		v->varno = 1;
+		if (v->varno != INDEX_VAR)
+		{
+			if (ctx->rti == 0)
+				ctx->rti = v->varno;
+			ctx->ok = v->varlevelsup == 0 && v->varno == ctx->rti && v->varno > 0 && !IS_SPECIAL_VARNO(v->varno);
+			v->varno = 1;
+		}
 		v->varnosyn = 0;
 		v->varattnosyn = 0;
 		return (Node *) v;
@@ -278,9 +281,8 @@ normalize_heap_vars(Node *n, HeapVars *ctx)
 	return expression_tree_mutator(n, normalize_heap_vars, ctx);
 }
 
-/* Both baserestrictinfo lists run against the same heap slot. */
 static bool
-same_heap_where(List *a, List *b)
+same_scan_exprs(List *a, List *b)
 {
 	HeapVars x = {.ok = true}, y = {.ok = true};
 
@@ -336,6 +338,12 @@ normalize_subplans(Node *n, StreamSubplans *ctx)
 }
 
 static bool
+same_lookup_exprs(List *a, List *b)
+{
+	return agg_node_quiet((Node *) a) && same_scan_exprs(a, b);
+}
+
+static bool
 same_lookup(const PlannedStmt *stmt, int a, int b)
 {
 	const int nplans = list_length(stmt->subplans);
@@ -344,16 +352,32 @@ same_lookup(const PlannedStmt *stmt, int a, int b)
 		return false;
 	const Plan *l = list_nth(stmt->subplans, a - 1), *r = list_nth(stmt->subplans, b - 1);
 
-	if (!IsA(l, SeqScan) || !IsA(r, SeqScan) || l->initPlan != NIL || r->initPlan != NIL ||
-		!bms_is_empty(l->extParam) || !bms_is_empty(r->extParam) ||
-		!agg_node_quiet((Node *) l->targetlist) || !agg_node_quiet((Node *) r->targetlist) ||
-		!agg_node_quiet((Node *) l->qual) || !agg_node_quiet((Node *) r->qual))
+	if (nodeTag(l) != nodeTag(r) || !(IsA(l, SeqScan) || IsA(l, IndexScan) || IsA(l, IndexOnlyScan)) ||
+		l->initPlan != NIL || r->initPlan != NIL || !bms_is_empty(l->extParam) || !bms_is_empty(r->extParam) ||
+		l->parallel_aware || r->parallel_aware || !same_lookup_exprs(l->targetlist, r->targetlist) ||
+		!same_lookup_exprs(l->qual, r->qual))
 		return false;
-	const RangeTblEntry *lr = rt_fetch(((const SeqScan *) l)->scan.scanrelid, stmt->rtable);
-	const RangeTblEntry *rr = rt_fetch(((const SeqScan *) r)->scan.scanrelid, stmt->rtable);
+	const RangeTblEntry *lr = rt_fetch(((const Scan *) l)->scanrelid, stmt->rtable);
+	const RangeTblEntry *rr = rt_fetch(((const Scan *) r)->scanrelid, stmt->rtable);
+	if (lr->relid != rr->relid)
+		return false;
+	if (IsA(l, IndexScan))
+	{
+		const IndexScan *li = (const IndexScan *) l, *ri = (const IndexScan *) r;
 
-	return lr->relid == rr->relid && !l->parallel_aware && !r->parallel_aware &&
-		same_heap_where(l->targetlist, r->targetlist) && same_heap_where(l->qual, r->qual);
+		return li->indexid == ri->indexid && li->indexorderdir == ri->indexorderdir &&
+			same_lookup_exprs(li->indexqual, ri->indexqual) && same_lookup_exprs(li->indexqualorig, ri->indexqualorig) &&
+			same_lookup_exprs(li->indexorderby, ri->indexorderby) && equal(li->indexorderbyops, ri->indexorderbyops);
+	}
+	if (IsA(l, IndexOnlyScan))
+	{
+		const IndexOnlyScan *li = (const IndexOnlyScan *) l, *ri = (const IndexOnlyScan *) r;
+
+		return li->indexid == ri->indexid && li->indexorderdir == ri->indexorderdir &&
+			same_lookup_exprs(li->indexqual, ri->indexqual) && same_lookup_exprs(li->recheckqual, ri->recheckqual) &&
+			same_lookup_exprs(li->indexorderby, ri->indexorderby);
+	}
+	return true;
 }
 
 static bool
@@ -388,7 +412,7 @@ same_tests(const SiftAggExt *x, const SiftAggExt *y)
 
 		if (a->need != b->need || a->nullable != b->nullable || a->stream != b->stream ||
 			a->doc_leaf != b->doc_leaf || a->ncmps != b->ncmps ||
-			!equal(linitial(l), linitial(r)) || !same_heap_where(lsecond(l), lsecond(r)) || !equal(lthird(l), lthird(r)))
+			!equal(linitial(l), linitial(r)) || !same_scan_exprs(lsecond(l), lsecond(r)) || !equal(lthird(l), lthird(r)))
 			return false;
 		for (int c = 0; c < a->ncmps; c++)
 		{
@@ -420,7 +444,7 @@ static bool
 same_streams(const SiftAggExt *x, const SiftAggExt *y)
 {
 	if (x->nstreams != y->nstreams || !equal(x->elem_names, y->elem_names) ||
-		!equal(x->stream_names, y->stream_names) || !same_heap_where(x->stream_arrays, y->stream_arrays))
+		!equal(x->stream_names, y->stream_names) || !same_scan_exprs(x->stream_arrays, y->stream_arrays))
 		return false;
 	for (int i = 0; i <= x->nstreams; i++)
 		if (!same_stream(sift_agg_ext_stream(x, i), sift_agg_ext_stream(y, i)))
@@ -453,7 +477,7 @@ same_source(const SiftAggState *st, const SiftAggState *base)
 	if (s->heap != b->heap || s->index != b->index || !same_tests(x, y) || !same_streams(x, y) ||
 		!equal(p->indexqual, bp->indexqual) ||
 		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !same_member_slots(p->jmembers, bp->jmembers) ||
-		!equal(x->where, y->where) || !same_heap_where(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
+		!equal(x->where, y->where) || !same_scan_exprs(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
 		!equal(x->late_probe, y->late_probe) ||
 		(s->router != NULL) != (b->router != NULL) ||
 		(s->router != NULL && (r == NULL || br == NULL || r->ord != br->ord || !equal(r->keys, br->keys))))

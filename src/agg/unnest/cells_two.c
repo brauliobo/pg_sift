@@ -382,7 +382,7 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
 	if (x == NULL || !x->unnest ||
-		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(x, true, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
+		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(inner, true, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
 		(!allow_ext && (x->nrcol != 0 || x->jexpr != NIL)) ||
 		(x->jexpr == NIL && x->nrcol != 0 && dead_left_dim < 0) || (x->kexpr != NIL && dead_left_dim < 0) || x->ntests != 0 ||
 		x->series.lo > 0 || x->late_joined ||

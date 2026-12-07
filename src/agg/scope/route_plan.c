@@ -259,10 +259,14 @@ sift_agg_scope_route_attach(AggPlan *p)
 			int			ord;
 			Expr	   *keys;
 
-			if (routing_key(xd, k) && xd->fatt[k] <= p->index->ncolumns && route_by(p, list_nth(p->dim_rels, d), xd, k, &ord, &keys) && !rescan_keys(p, keys))
+			if (!routing_key(xd, k) || xd->fatt[k] > p->index->ncolumns)
+				continue;
+			RelOptInfo *dim = list_nth(p->dim_rels, d);
+
+			if (route_by(p, dim, xd, k, &ord, &keys) && !rescan_keys(p, keys))
 			{
 				p->spec.route = palloc0(sizeof(SiftAggScopeRoute));
-				*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
+				*p->spec.route = (SiftAggScopeRoute) {.ord = ord,.keys = keys,.dim = d,.joined = dim->reloptkind != RELOPT_BASEREL,.once = xd->mode == SAGG_J_SEMI_EQUI,.member_col = xd->fatt[k],.share = -1.0};
 				return;
 			}
 		}
@@ -302,7 +306,7 @@ sift_agg_scope_route_price(AggPlan *p, double input_rows)
 List *
 sift_agg_scope_route_pack(const SiftAggScopeRoute *r)
 {
-	return r == NULL ? NIL : list_make3(makeInteger(r->ord), r->keys, makeBoolean(r->once));
+	return r == NULL ? NIL : list_make5(makeInteger(r->ord), r->keys, makeBoolean(r->once), makeInteger(r->dim), makeBoolean(r->joined));
 }
 
 SiftAggScopeRoute *
@@ -313,6 +317,6 @@ sift_agg_scope_route_unpack(const List *l)
 	if (l == NIL)
 		return NULL;
 	r = palloc0(sizeof(SiftAggScopeRoute));
-	*r = (SiftAggScopeRoute) {.ord = intVal(linitial(l)),.keys = lsecond(l),.once = boolVal(lthird(l)),.share = -1.0};
+	*r = (SiftAggScopeRoute) {.ord = intVal(linitial(l)),.keys = lsecond(l),.once = boolVal(lthird(l)),.dim = intVal(lfourth(l)),.joined = boolVal(list_nth(l, 4)),.share = -1.0};
 	return r;
 }

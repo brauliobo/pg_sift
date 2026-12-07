@@ -86,6 +86,7 @@ typedef struct TwoScopePlan
 	int			excl_col;
 	int			rdim_idx;
 	const SiftStarDim *rdim;
+	const SiftStarDim *scope_dim;
 	const SiftScopeListMeasure *lm;
 	SiftScopeListMeasures list_copy;
 	SiftF2ScopeCfg cfg;

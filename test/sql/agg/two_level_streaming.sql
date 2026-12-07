@@ -87,7 +87,8 @@ GROUP BY coalesce(p.cat, 'overall'), p.sub, a.day, a.period, p.dim
 $q$, grain, dimension, CASE WHEN shifted THEN ' + p.shift' ELSE '' END, positive_filter)
 $body$;
 
-CREATE FUNCTION two_stream_check(q text, expected_arms int, preagg text DEFAULT NULL, loops int DEFAULT 1)
+CREATE FUNCTION two_stream_check(q text, expected_arms int, preagg text DEFAULT NULL, loops int DEFAULT 1,
+  lookup_scan text DEFAULT NULL)
 RETURNS TABLE (parity bool, streaming bool) LANGUAGE plpgsql AS $$
 DECLARE
   plan json;
@@ -110,6 +111,11 @@ BEGIN
   END IF;
   EXECUTE 'CREATE TEMP TABLE got ON COMMIT DROP AS ' || q;
   SET LOCAL sift.enable_agg = off;
+  IF lookup_scan IS NOT NULL THEN
+    EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || q INTO plan;
+    streaming := streaming AND plan::text ~ ('"Node Type": "' || lookup_scan ||
+      '",[^{}]*"Index Name": "t_sources_pkey"');
+  END IF;
   EXECUTE 'CREATE TEMP TABLE want ON COMMIT DROP AS ' || q;
   parity := NOT EXISTS ((TABLE got EXCEPT ALL TABLE want) UNION ALL (TABLE want EXCEPT ALL TABLE got));
   DROP TABLE got, want;
@@ -139,6 +145,25 @@ FROM (VALUES
   ('CASE WHEN f.src_id IN (SELECT id FROM t_sources) THEN jsonb_build_object(''id'', f.src_id, ''type'', ''src'') END'),
   ('jsonb_build_object(''src'', CASE WHEN f.src_id IN (SELECT id FROM t_sources) THEN f.src_id END, ''dim'', f.dim)')
 ) cases(dimension);
+SET max_parallel_workers_per_gather = 0;
+
+SET enable_seqscan = off;
+SELECT set_config('max_parallel_workers_per_gather', pw::text, false) AS pw, dimension,
+       (two_stream_check(two_stream_query('day', dimension), 2, lookup_scan => 'Index Only Scan')).*
+FROM (VALUES (0), (2)) workers(pw)
+CROSS JOIN (VALUES
+  ($$CASE WHEN f.src_id IN (SELECT id FROM t_sources)
+           THEN jsonb_build_object('id', f.src_id, 'type', 'source') END$$),
+  ($$jsonb_build_array(CASE WHEN f.src_id IN (SELECT id FROM t_sources)
+                          THEN jsonb_build_object('id', f.src_id, 'type', 'source') END,
+                     jsonb_build_object('comp', f.dim))$$)
+) cases(dimension);
+SET enable_indexonlyscan = off;
+SELECT * FROM two_stream_check(two_stream_query('day',
+  $$CASE WHEN f.src_id IN (SELECT id FROM t_sources WHERE id > 0)
+         THEN jsonb_build_object('id', f.src_id, 'type', 'source') END$$), 3, lookup_scan => 'Index Scan');
+RESET enable_indexonlyscan;
+RESET enable_seqscan;
 SET max_parallel_workers_per_gather = 0;
 
 SELECT * FROM two_stream_check(
@@ -367,6 +392,6 @@ SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'gr
 RESET sift.agg_scope;
 SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'summary');
 
-DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int, text, int), two_stream_query(text, text, bool, text);
+DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int, text, int, text), two_stream_query(text, text, bool, text);
 DROP TABLE t_sources, t_facts, t_lmap, t_group_members, t_entities;
 RESET ALL;

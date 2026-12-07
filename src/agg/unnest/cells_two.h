@@ -92,7 +92,8 @@ extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer
 									 bool allow_vqual, bool allow_month,
 									 const List *spine_cell_keys, const List *spine_join_keys,
 									 SiftTwoExtPlan *out);
-extern bool sift_agg_two_filter_dims_ok(const SiftAggExt *x, bool allow_lookup, int *lookup_dim_out,
+extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
+extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lookup_dim_out,
 										int *dead_left_out, int *mapped_rcol_out);
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
 extern bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, uint64 *notnull_elem_mask_out);

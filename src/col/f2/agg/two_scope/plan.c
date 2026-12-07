@@ -30,6 +30,7 @@
 #include "col/f2/scope/dims_int.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/memtrack.h"
+#include "core/store/ops.h"
 #include "core/zoneoff.h"
 
 static int
@@ -571,20 +572,22 @@ check_inner_joins(TwoScopePlan *tp, SiftAggStarRun *star)
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
-		const int	leaf = xd->nkeys == 1 && xd->fsrc[0] == SAGG_SRC_ATTR &&
-			xd->fatt[0] >= 1 && xd->fatt[0] <= tp->store->natts ? tp->store->att_first[xd->fatt[0]] : -1;
+		const bool routed = d == route->dim;
+		const int	leaf = xd->fatt[0] >= 1 && xd->fatt[0] <= tp->store->natts ? tp->store->att_first[xd->fatt[0]] : -1;
 
-		if (xd->first_row || xd->probed || xd->nkeys != 1 ||
-			xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || leaf < 0)
+		if (xd->first_row || xd->probed || !sift_agg_two_fact_probe(xd, routed && route->joined) || leaf < 0)
 			return false;
-		if (!saw_route && (xd->mode == SAGG_J_SEMI_EQUI || xd->mode == SAGG_J_INNER_EQUI) &&
-			xd->kres[0] == 0 && leaf == tp->cfg.member_leaf &&
-			xd->mode == (route->once ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI))
+		if (routed && (xd->mode == SAGG_J_INNER_EQUI || (xd->mode == SAGG_J_SEMI_EQUI && route->once)) &&
+			xd->kres[0] == 0 && leaf == tp->cfg.member_leaf)
 		{
 			const SiftStarDim *dim = star != NULL ? sift_agg_star_dim(star, d) : NULL;
 
-			if (!route->once && (dim == NULL || !dim->unique_keys))
+			const bool verify = route->joined || (route->once && xd->mode == SAGG_J_INNER_EQUI);
+
+			if ((xd->mode == SAGG_J_INNER_EQUI && (dim == NULL || !dim->unique_keys)) ||
+				(verify && (dim == NULL || dim->nexact != dim->ndistinct)))
 				return false;
+			tp->scope_dim = verify ? dim : NULL;
 			saw_route = true;
 		}
 		else if (xd->mode == SAGG_J_RANGE_SMALL && tp->rdim_idx < 0 && star != NULL &&
@@ -601,6 +604,29 @@ check_inner_joins(TwoScopePlan *tp, SiftAggStarRun *star)
 			return false;
 	}
 	return saw_route && rdim_rows_distinct_ok(tp);
+}
+
+static bool
+scope_members_match(const SiftStarDim *dim, const SiftF2Scope *sc, int64 key)
+{
+	SiftScopeMembers members;
+
+	if (dim->shape.null_safe || dim->shape.date_to_ts_mask || dim->shape.dim_date_to_ts_mask)
+		return false;
+	for (int k = 0; k < dim->shape.nkeys; k++)
+		if (dim->shape.kcls[k] != SSC_INT)
+			return false;
+	for (int k = 1; k < dim->shape.nkeys; k++)
+		for (uint32 i = 0; i < dim->nrows; i++)
+			if (!sift_star_row_null_key(dim, i) && dim->col[k][i] != dim->col[0][i])
+				return false;
+	sift_f2s_key_members(sc->heap, sc->rel, sc->ord, sc->snap, NULL, &key, 1, INT8OID, &members);
+	if (members.member == NULL || members.n != dim->nexact)
+		return false;
+	for (uint32 i = 0; i < members.n; i++)
+		if (DatumGetInt64(members.member[i]) != dim->exact[i])
+			return false;
+	return true;
 }
 
 static int
@@ -785,7 +811,8 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 		MemoryContextDelete(tcx);
 		return false;
 	}
-	if (!sift_f2_scope_prepare_exclusions(sc, SIFT_SPAN_ALL))
+	if ((tp.scope_dim != NULL && !scope_members_match(tp.scope_dim, sc, scope_key)) ||
+		!sift_f2_scope_prepare_exclusions(sc, SIFT_SPAN_ALL))
 	{
 		sift_f2_scope_close(sc);
 		MemoryContextSwitchTo(old_cx);
