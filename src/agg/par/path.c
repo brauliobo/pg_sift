@@ -909,11 +909,7 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	SiftAggParStrategy strategy;
 	CustomPath *cp;
 	GatherPath *gather;
-	double		total_groups;
-	double		per_granule,
-				answered = 0.0,
-				granule_rows,
-				eff_rows;
+	double		total_groups, per_granule, answered = 0.0, granule_rows, eff_rows;
 	const char *why;
 
 	if (max_parallel_workers_per_gather <= 0)
@@ -969,4 +965,34 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 		add_path(output_rel, (Path *) merge);
 	}
 	return NULL;
+}
+
+bool
+sift_agg_join_parallel_safe(PlannerInfo *root, const RelOptInfo *rel, const RelOptInfo *output_rel,
+							const SiftAggSpec *spec, List *having, List *child_paths)
+{
+	if (!root->glob->parallelModeOK || !rel->consider_parallel || agg_query_has_rls(root) ||
+		OidIsValid(spec->text_indexoid) || spec->nparts > 0 || spec->proj != NULL ||
+		sift_agg_spec_expr_serial_why(root, spec) != NULL ||
+		unsafe_for_workers(root, spec, unconstify(RelOptInfo *, output_rel), having) ||
+		agg_node_has_exec_param((Node *) list_make3(spec->indexqual, output_rel->reltarget->exprs, having)))
+		return false;
+	foreach_node(Aggref, a, spec->gen_written)
+		if (sift_agg_gen_serial_why(root, a) != NULL)
+			return false;
+	if (spec->ext != NULL)
+	{
+		const SiftAggExt *x = spec->ext;
+		List	   *ex = list_make5(x->kexpr, x->jexpr, x->resid, x->where, x->heap_where);
+
+		if ((x->unnest && spec->is_table) || !is_parallel_safe(root, (Node *) ex) || agg_node_has_exec_param((Node *) ex))
+			return false;
+		for (int d = 0; d < x->ndims; d++)
+			if (!is_parallel_safe(root, (Node *) x->on[d]) || agg_node_has_exec_param((Node *) x->on[d]))
+				return false;
+	}
+	foreach_ptr(Path, child, child_paths)
+		if (!child->parallel_safe || child->param_info != NULL)
+			return false;
+	return true;
 }

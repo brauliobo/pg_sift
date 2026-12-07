@@ -783,6 +783,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.proj = p->spec.serial_because = NULL; p->spec.lock_k = 0;
 	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note("single", p, cp->path.total_cost, groups, input_rows);
+	cp->path.parallel_safe = !postgres && sift_agg_join_parallel_safe(p->root, p->rel, p->out, &p->spec, having, child_paths);
 	sift_agg_force_price(&cp->path);
 	add_path(p->out, &cp->path);
 }

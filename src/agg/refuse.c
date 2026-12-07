@@ -362,10 +362,13 @@ sift_agg_arms_save(void)
 	return state;
 }
 
+static AggRefusal arm_why(const ArmPrice *a);
+
 void
-sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost)
+sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask, double scan_cost, double normal_cost)
 {
 	SavedArms  *state = (SavedArms *) saved;
+	List	   *trial = arms;
 	ArmPrice   *a;
 
 	if (!noting_arms())
@@ -374,10 +377,30 @@ sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double 
 	trial_refusals = state != NULL ? state->deferred : NIL;
 	if (state != NULL && trial_depth > 0)
 		trial_depth--;
-	if (!cost_rejected)
+	if (propagate_mask != 0)
+		foreach_ptr(ArmPrice, t, trial)
+			if (!t->used && !isinf(t->scan) && arm_why(t) == AGG_REFUSE_COST &&
+				(((propagate_mask & 1U) && strcmp(t->name, "single") == 0) ||
+				 ((propagate_mask & 2U) && strcmp(t->name, "scope") == 0)))
+			{
+				ArmPrice   *sa = NULL;
+				foreach_ptr(ArmPrice, x, arms)
+					if (x->level == t->level && strcmp(x->name, t->name) == 0)
+					{ sa = x; break; }
+				if (sa == NULL || (!sa->used && arm_why(sa) != AGG_REFUSE_COST))
+				{
+					const int prev = sift_agg_refuse_enter_level(t->level);
+					MemoryContext old = MemoryContextSwitchTo(arms_cx);
+					a = sa != NULL ? sa : arm_of(t->name);
+					*a = *t;
+					MemoryContextSwitchTo(old);
+					sift_agg_refuse_leave_level(prev);
+				}
+			}
+	if (cost_arm == NULL)
 		return;
-	a = arm_of("single");
-	*a = (ArmPrice) {"single", scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, cur_query_level};
+	a = arm_of(cost_arm);
+	*a = (ArmPrice) {cost_arm, scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, a->level};
 }
 
 /* sift.explain_why is planning the statement: the rows of its arms are kept */

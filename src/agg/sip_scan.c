@@ -544,10 +544,23 @@ sip_joins(PlannerInfo *root, RelOptInfo *rel)
 }
 
 static bool
+left_preserved_subplan_clause(const PlannerInfo *root, Index relid, const RestrictInfo *ri)
+{
+	if (bms_is_empty(ri->outer_relids) || !contain_subplans((Node *) ri->clause))
+		return false;
+	foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		if (sj->jointype == JOIN_LEFT && bms_is_member(relid, sj->syn_lefthand) &&
+			bms_overlap(ri->clause_relids, sj->syn_righthand))
+			return true;
+	return false;
+}
+
+static bool
 join_keys_raise(const PlannerInfo *root, const RelOptInfo *rel)
 {
 	foreach_node(RestrictInfo, ri, rel->joininfo)
-		if (ri->can_join && agg_node_may_raise((Node *) ri->clause))
+		if (ri->can_join && !left_preserved_subplan_clause(root, rel->relid, ri) &&
+			agg_node_may_raise((Node *) ri->clause))
 			return true;
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 	{

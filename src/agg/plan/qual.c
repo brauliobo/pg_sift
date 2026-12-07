@@ -589,12 +589,12 @@ compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri, bool allow_i
 	return true;
 }
 
-/* PostgreSQL tests the pseudo-constant conditions once, before it reads a row (a gating Result): the scan tests them on each row, so none may stand beside a condition that may raise */
+/* PostgreSQL tests the pseudo-constant conditions once, before it reads a row (a gating Result): the scan tests them on each row, and a join tests them after the scan, so none may stand beside a condition that may raise */
 static bool
-gate_raises(PlannerInfo *root, const List *rinfos)
+gate_raises(PlannerInfo *root, const List *rinfos, bool has_ext)
 {
 	List	   *clauses = NIL;
-	bool		gated = false;
+	bool		gated = has_ext && root->hasPseudoConstantQuals;
 
 	foreach_node(RestrictInfo, ri, rinfos)
 	{
@@ -657,7 +657,7 @@ sift_agg_compile_quals(AggPlan *p)
 	p->batch_quals = NIL;
 	if (!p->is_table && p->index != NULL)
 		sift_agg_input_init_info(&bq_in, p->index);
-	if (gate_raises(p->root, p->rel->baserestrictinfo))
+	if (gate_raises(p->root, p->rel->baserestrictinfo, p->xseed != NULL))
 	{
 		p->why = AGG_REFUSE_WHERE;
 		return false;

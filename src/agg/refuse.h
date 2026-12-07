@@ -80,7 +80,7 @@ extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const cha
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */
 extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail);
 extern void *sift_agg_arms_save(void);
-extern void sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost);
+extern void sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask, double scan_cost, double normal_cost);
 extern bool sift_agg_arms_noted(void);
 /* true when p is a Sift Aggregate candidate path (CustomPath with sift_is_agg_path, optionally under Projection/Gather) */
 extern bool sift_agg_path_is_agg(const Path *p);

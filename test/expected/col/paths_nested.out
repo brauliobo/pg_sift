@@ -42,6 +42,12 @@ SELECT sift.table_set_paths('nt2', 'j', 'j.top int4, j.a[]{x text, n int4, b[]{c
  
 (1 row)
 
+SELECT sift.table_set_paths('nt2', 'j', NULL);
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
 SELECT sift.table_set_option('nt2', 'paths', 'j.top int4, j.a[]{x text, n int4, b[]{c int4, d text}}');
  table_set_option 
 ------------------

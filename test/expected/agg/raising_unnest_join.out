@@ -28,7 +28,7 @@ SELECT * FROM check_query('EXISTS jsonb, unmatched LEFT JOIN, ON-only cast', $q$
  WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' IN ('x', 'w')) AND (f.id = 90001 OR f.id < 72) $q$);
                       label                      | scan | same |       outcome        
 -------------------------------------------------+------+------+----------------------
- EXISTS jsonb, unmatched LEFT JOIN, ON-only cast | t    | t    | [{"n": 24, "nd": 7}]
+ EXISTS jsonb, unmatched LEFT JOIN, ON-only cast | f    | t    | [{"n": 24, "nd": 7}]
 (1 row)
 
 SELECT * FROM check_query('EXISTS unnest, unmatched LEFT JOIN, ON-only cast', $q$
@@ -176,7 +176,7 @@ SELECT * FROM check_query('EXISTS, cheaper condition before the cast', $q$
  WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(f.items) x WHERE x ->> 'kind' IN ('x', 'w')) AND (f.id = 90002 OR f.id < 72) $q$);
                    label                   | scan | same |       outcome        
 -------------------------------------------+------+------+----------------------
- EXISTS, cheaper condition before the cast | t    | t    | [{"n": 24, "nd": 0}]
+ EXISTS, cheaper condition before the cast | f    | t    | [{"n": 24, "nd": 0}]
 (1 row)
 
 SELECT * FROM check_query('FILTER EXISTS, cheaper condition before the cast', $q$
@@ -184,7 +184,7 @@ SELECT * FROM check_query('FILTER EXISTS, cheaper condition before the cast', $q
  FROM facts f LEFT JOIN dims d ON d.id = f.dim_id AND d.score > f.id AND d.score < (f.metrics -> 'main')::float8 WHERE f.id = 90002 OR f.id < 72 GROUP BY 1 $q$);
                       label                       | scan | same |          outcome          
 --------------------------------------------------+------+------+---------------------------
- FILTER EXISTS, cheaper condition before the cast | t    | t    | [{"n": 24, "kind": null}]
+ FILTER EXISTS, cheaper condition before the cast | f    | t    | [{"n": 24, "kind": null}]
 (1 row)
 
 -- An equality PostgreSQL merges by (no hash) is computed for every row of the sorted side, even of an empty table
@@ -297,7 +297,7 @@ SELECT * FROM check_query('two casts, ON before the groups, matched', $q$
  WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$);
                   label                   | scan | same |                         outcome                         
 ------------------------------------------+------+------+---------------------------------------------------------
- two casts, ON before the groups, matched | t    | t    | 22023 cannot cast jsonb string to type double precision
+ two casts, ON before the groups, matched | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('lateral, two casts, ON before the groups, matched', $q$
@@ -313,7 +313,7 @@ SELECT * FROM check_query('two casts, non-strict ON before the groups, matched',
  WHERE f.id = 90002 OR f.id < 50 GROUP BY 1 $q$);
                         label                        | scan | same |                         outcome                         
 -----------------------------------------------------+------+------+---------------------------------------------------------
- two casts, non-strict ON before the groups, matched | t    | t    | 22023 cannot cast jsonb string to type double precision
+ two casts, non-strict ON before the groups, matched | f    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
 SELECT * FROM check_query('lateral, two casts, non-strict ON before the groups, matched', $q$
@@ -337,7 +337,7 @@ SELECT * FROM check_query('two casts, ON never runs, unmatched', $q$
  WHERE f.id = 90001 OR f.id < 50 GROUP BY 1 $q$);
                 label                | scan | same |                             outcome                             
 -------------------------------------+------+------+-----------------------------------------------------------------
- two casts, ON never runs, unmatched | t    | t    | 22P02 invalid input syntax for type double precision: "bad_int"
+ two casts, ON never runs, unmatched | f    | t    | 22P02 invalid input syntax for type double precision: "bad_int"
 (1 row)
 
 SELECT * FROM check_query('lateral, two casts, ON never runs, unmatched', $q$
@@ -437,7 +437,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': tw
  WHERE f.id < 50 OR f.id = 90012 GROUP BY 1, 2 $q$, t)) c;
                              label                             | scan | same |                      outcome                       
 ---------------------------------------------------------------+------+------+----------------------------------------------------
- facts_fn: two dimensions, keyed on ->> int cast, raising row  | t    | t    | 22P02 invalid input syntax for type integer: "bad"
+ facts_fn: two dimensions, keyed on ->> int cast, raising row  | f    | t    | 22P02 invalid input syntax for type integer: "bad"
  facts_fn1: two dimensions, keyed on ->> int cast, raising row | f    | t    | 22P02 invalid input syntax for type integer: "bad"
 (2 rows)
 
@@ -604,7 +604,7 @@ SELECT c.* FROM unnest(ARRAY['facts_fn', 'facts_fn1']) t, check_query(t || ': FI
  FROM %s f LEFT JOIN dims d ON d.id = f.dim_id AND d.score < (f.metrics -> 'x')::float8 WHERE f.id < 72 OR f.id = 90012 GROUP BY 1 $q$, t)) c;
                      label                      | scan | same |                         outcome                         
 ------------------------------------------------+------+------+---------------------------------------------------------
- facts_fn: FILTER EXISTS, ON cast raises first  | t    | t    | 22023 cannot cast jsonb string to type double precision
+ facts_fn: FILTER EXISTS, ON cast raises first  | f    | t    | 22023 cannot cast jsonb string to type double precision
  facts_fn1: FILTER EXISTS, ON cast raises first | f    | t    | 22023 cannot cast jsonb string to type double precision
 (2 rows)
 
@@ -1358,14 +1358,14 @@ SELECT c.* FROM unnest(ARRAY['fe_first', 'fe_first_c', 'fe_first1', 'fe_first_c1
  fe_first_c: false pseudo-constant, alone                | f    | t    | [{"count": 0}]
  fe_first1: false pseudo-constant, alone                 | f    | t    | [{"count": 0}]
  fe_first_c1: false pseudo-constant, alone               | f    | t    | [{"count": 0}]
- fe_first: false pseudo-constant, dimension of no row    | t    | t    | []
+ fe_first: false pseudo-constant, dimension of no row    | f    | t    | []
  fe_first_c: false pseudo-constant, dimension of no row  | f    | t    | []
- fe_first1: false pseudo-constant, dimension of no row   | t    | t    | []
+ fe_first1: false pseudo-constant, dimension of no row   | f    | t    | []
  fe_first_c1: false pseudo-constant, dimension of no row | f    | t    | []
- fe_first: false pseudo-constant, dimension              | t    | t    | []
- fe_first_c: false pseudo-constant, dimension            | t    | t    | []
- fe_first1: false pseudo-constant, dimension             | t    | t    | []
- fe_first_c1: false pseudo-constant, dimension           | t    | t    | []
+ fe_first: false pseudo-constant, dimension              | f    | t    | []
+ fe_first_c: false pseudo-constant, dimension            | f    | t    | []
+ fe_first1: false pseudo-constant, dimension             | f    | t    | []
+ fe_first_c1: false pseudo-constant, dimension           | f    | t    | []
 (12 rows)
 
 -- What PostgreSQL computes for the rows of a dimension that may raise, beside a fact table of no row: the output, HAVING, ORDER BY, window or UNION ALL of a sub-select, a VALUES list,

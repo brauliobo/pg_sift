@@ -147,9 +147,9 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
       GROUP BY 1
       ORDER BY 1$q$)
 ) t(name, q) ORDER BY name;
-           name           |                                                                       plan                                                                        | parity 
---------------------------+---------------------------------------------------------------------------------------------------------------------------------------------------+--------
- 2a_scope_summary_zero_iv | Custom Scan (Sift Scope Summary) | Scope Source: Summary or join | ->  Custom Scan (Sift Join Filter) on entity_clusters ec | Lookup Joins: facts | t
+           name           |                                                                                                               plan                                                                                                                | parity 
+--------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------
+ 2a_scope_summary_zero_iv | Custom Scan (Sift Scope Summary) | Scope Source: Summary or join | ->  Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_clusters | ->  Custom Scan (Sift Join Filter) on entity_clusters ec | Lookup Joins: facts | t
 (1 row)
 
 -- 2B: Multi-cluster UNION ALL Parallel Append -> Sift Aggregate + explain_why used=f accuracy
@@ -172,9 +172,9 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
       GROUP BY 2
       ORDER BY 1, 2 NULLS FIRST$q$)
 ) t(name, q) ORDER BY name;
-        name         |                                                             plan                                                              | parity 
----------------------+-------------------------------------------------------------------------------------------------------------------------------+--------
- 2b_par_append_union | ->  Parallel Append | ->  Custom Scan (Sift Aggregate) | Lookup Joins: f | ->  Custom Scan (Sift Aggregate) | Lookup Joins: f | t
+        name         |                                                                                                                                                              plan                                                                                                                                                              | parity 
+---------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+--------
+ 2b_par_append_union | ->  Append | ->  Custom Scan (Sift Scope Scan) | Scope Source: Member scan | ->  Parallel Custom Scan (Sift Join Filter) on facts f | Lookup Joins: entity_clusters | ->  Custom Scan (Sift Scope Scan) | Scope Source: Member scan | ->  Parallel Custom Scan (Sift Join Filter) on facts f_1 | Lookup Joins: entity_clusters | t
 (1 row)
 
 SET max_parallel_workers_per_gather = 0;

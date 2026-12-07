@@ -483,7 +483,7 @@ try_facts(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, cons
 	int			r = -1;
 	List	   *facts = NIL;
 
-	if (nrels < 2 || nrels > 1 + SIFT_STAR_MAX_DIMS || root->hasLateralRTEs || !placeholders_ok(root))
+	if (nrels < 2 || nrels > 1 + SIFT_STAR_MAX_DIMS || root->hasLateralRTEs || root->hasPseudoConstantQuals || !placeholders_ok(root))
 		return;
 	while ((r = bms_next_member(base, r)) >= 0)
 		facts = lappend(facts, root->simple_rel_array[r]);

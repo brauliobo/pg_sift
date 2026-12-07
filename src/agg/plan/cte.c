@@ -673,6 +673,7 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only)
 }
 
 static bool is_agg_scan_node(const Plan *p) { return IsA(p, CustomScan) && sift_is_agg_scan_excl_join_filter((const CustomScan *) p); }
+static bool is_agg_family_node(const Plan *p) { return IsA(p, CustomScan) && sift_is_agg_family_scan((const CustomScan *) p); }
 static bool is_par_append_node(const Plan *p) { return (IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware; }
 
 static bool
@@ -712,6 +713,7 @@ stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *))
 
 static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_par_append_node); }
 static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node); }
+static bool runs_agg_family(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_family_node); }
 
 /* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within CTE_COST_FUZZ */
 static bool
@@ -757,12 +759,13 @@ plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
  * the cheaper plan with or without the scan. The losing plan is freed with its context.
  */
 static void
-run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io)
+run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io, bool *left_partials_io)
 {
 	bool		priced = w->found > w->scope_keys,
 				rows = w->scope_keys > 0,
 				scoped = false,
-				keyed = false;
+				keyed = false,
+				left_partials = false;
 	static const struct
 	{
 		bool	  (*fn) (Query *q);
@@ -796,6 +799,8 @@ run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io,
 		{
 			const bool	hit = passes[i].fn(alt);
 
+			if (passes[i].fn == sift_agg_left_join_partials)
+				left_partials |= hit;
 			if (passes[i].role == 0)
 				rows |= hit;
 			else if (passes[i].role == 1)
@@ -810,11 +815,13 @@ run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io,
 	*rows_io = rows;
 	*scoped_io = scoped;
 	*keyed_io = keyed;
+	if (left_partials_io != NULL)
+		*left_partials_io = left_partials;
 }
 
 static PlannedStmt *
 plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWalk *w,
-				 bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io,
+				 bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io, bool *left_partials_io,
 				 void **saved_io, double plain_cost)
 {
 	PlannedStmt *rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
@@ -828,7 +835,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 
 		if (saved_io != NULL)
 		{
-			sift_agg_arms_restore(*saved_io, false, rewritten->planTree->total_cost, plain_cost);
+			sift_agg_arms_restore(*saved_io, NULL, 0, rewritten->planTree->total_cost, plain_cost);
 			*saved_io = sift_agg_arms_save();
 		}
 		sift_cte_wrap_deferred_fences(fences, hits);
@@ -839,7 +846,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 			sift_cte_restore_deferred_fences(fences);
 		}
 		bms_free(hits);
-		run_rewrite_passes(plan_q, w, priced_io, rows_io, scoped_io, keyed_io);
+		run_rewrite_passes(plan_q, w, priced_io, rows_io, scoped_io, keyed_io, left_partials_io);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(plan_q));
 		if (!partial)
 			break;
@@ -860,7 +867,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	List	   *fences = NIL;
 	PlannedStmt *plain,
 			   *rewritten;
-	bool		priced, rows, scoped, keyed;
+	bool		priced, rows, scoped, keyed, left_partials;
 
 	if (!sift_enable_agg || parse->rowMarks != NIL || parse->hasModifyingCTE || parse->commandType == CMD_UTILITY)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
@@ -906,20 +913,20 @@ plan_statement(SIFT_PLANNER_PARAMS)
 			sift_cte_restore_deferred_fences(fences);
 		}
 	}
-	run_rewrite_passes(alt, &w, &priced, &rows, &scoped, &keyed);
+	run_rewrite_passes(alt, &w, &priced, &rows, &scoped, &keyed, &left_partials);
 	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
 	{
 		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
 
 		hash_destroy(memo.rels);
 		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, &w,
-									 &priced, &rows, &scoped, &keyed,
+									 &priced, &rows, &scoped, &keyed, &left_partials,
 									 saved != NULL ? &saved : NULL, 0);
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten))
 			return rewritten;
 		if (saved != NULL)
-			sift_agg_arms_restore(saved, false, rewritten->planTree->total_cost, 0);
+			sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, 0);
 		MemoryContextDelete(cx);
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
@@ -935,20 +942,24 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	}
 	{
 		void	   *saved = sift_agg_arms_save();
+		bool		agg_ok;
 
 		MemoryContextSwitchTo(cx);
 		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, &w,
-									 &priced, &rows, &scoped, &keyed,
+									 &priced, &rows, &scoped, &keyed, &left_partials,
 									 &saved, plain->planTree->total_cost);
 		MemoryContextSwitchTo(caller);
+		agg_ok = runs_agg_scan(rewritten) || (left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
 		if ((!w.serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-			(runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
+			(agg_ok ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
 			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree)))
 			return rewritten;
-		sift_agg_arms_restore(saved,
-							  (!w.serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-							  runs_agg_scan(rewritten) && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)),
-							  rewritten->planTree->total_cost, plain->planTree->total_cost);
+		{
+			const bool	par_ok = !w.serial_append_needed || !has_parallel_append_stmt(rewritten);
+			const char *cost_arm = par_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
+				 agg_ok && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
+			sift_agg_arms_restore(saved, cost_arm, par_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
+		}
 	}
 	MemoryContextDelete(cx);
 	return plain;

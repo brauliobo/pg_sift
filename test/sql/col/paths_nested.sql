@@ -35,6 +35,7 @@ SET sift.test_create_format1 = off;
 CREATE INDEX nc2_col ON nc2 USING sift_col (id, j) WITH (paths = 'j.top int4, j.a[]{x text, n int4, b[]{c int4, d text, e[] int4}}');
 SELECT sift.table_set_paths('nt1', 'j', 'j.top int4, j.a[]{x text, n int4, b[]{c int4, d text, e[] int4}}');
 SELECT sift.table_set_paths('nt2', 'j', 'j.top int4, j.a[]{x text, n int4, b[]{c int4, d text, e[] int4}}');
+SELECT sift.table_set_paths('nt2', 'j', NULL);
 SELECT sift.table_set_option('nt2', 'paths', 'j.top int4, j.a[]{x text, n int4, b[]{c int4, d text}}');
 
 -- the leaves: the member of the nested arrays stands for them, once, whatever they declare

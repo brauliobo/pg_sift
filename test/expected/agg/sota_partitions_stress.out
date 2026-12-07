@@ -51,9 +51,9 @@ SELECT sift_helpers.plan_text(q) ~ 'One-Time Filter: false' AS s29_none_pruned F
 
 -- 3. diagnostics
 SELECT id, why(q) FROM cases ORDER BY id;
- id  |      why       
------+----------------
- S29 | cost,no_source
+ id  |    why    
+-----+-----------
+ S29 | no_source
  S30 | scope
 (2 rows)
 

@@ -57,7 +57,7 @@ SELECT id, why(q) FROM cases ORDER BY id;
  S13  | cost
  S14  | cost
  S15a | -
- S15b | join
+ S15b | cost
  S16a | cost
  S16b | cost
  S17  | cost,scope

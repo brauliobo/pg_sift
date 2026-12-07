@@ -52,7 +52,8 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
 		p := p || l || E'\n';
 	END LOOP;
-	RETURN CASE WHEN p !~ 'Sift Aggregate' THEN 'normal plan' WHEN p ~ 'Join' AND strpos(p, ' Join') < strpos(p, 'Sift Aggregate')
+	RETURN CASE WHEN p !~ 'Sift (Aggregate|Scope Summary)' THEN 'normal plan'
+				WHEN p ~ ' Join' AND strpos(p, ' Join') < LEAST(COALESCE(NULLIF(strpos(p, 'Sift Aggregate'), 0), length(p) + 1), COALESCE(NULLIF(strpos(p, 'Sift Scope Summary'), 0), length(p) + 1))
 				THEN 'scan below the join' ELSE 'scan above the join' END;
 END $$;
 SELECT label, plan_of(ljoin_sql(keys, sel, tail, cond)) AS plan, rows_of(ljoin_sql(keys, sel, tail, cond), 'on') = rows_of(ljoin_sql(keys, sel, tail, cond), 'off') AS same_rows
@@ -116,9 +117,9 @@ FROM (VALUES
  float sums of duplicate keys               | normal plan         | t
  computed columns of the facts              | scan above the join | t
  a constant column of the facts             | normal plan         | t
- a JSON query passing a column              | scan above the join | t
+ a JSON query passing a column              | normal plan         | t
  a JSON query passing a nullable expression | scan above the join | t
- a domain coercion of a column              | scan above the join | t
+ a domain coercion of a column              | normal plan         | t
  a volatile WHERE                           | normal plan         | t
 (27 rows)
 

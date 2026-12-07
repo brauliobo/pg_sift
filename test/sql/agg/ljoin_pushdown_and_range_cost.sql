@@ -57,7 +57,8 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql LOOP
 		p := p || l || E'\n';
 	END LOOP;
-	RETURN CASE WHEN p !~ 'Sift Aggregate' THEN 'normal plan' WHEN p ~ 'Join' AND strpos(p, ' Join') < strpos(p, 'Sift Aggregate')
+	RETURN CASE WHEN p !~ 'Sift (Aggregate|Scope Summary)' THEN 'normal plan'
+				WHEN p ~ ' Join' AND strpos(p, ' Join') < LEAST(COALESCE(NULLIF(strpos(p, 'Sift Aggregate'), 0), length(p) + 1), COALESCE(NULLIF(strpos(p, 'Sift Scope Summary'), 0), length(p) + 1))
 				THEN 'scan below the join' ELSE 'scan above the join' END;
 END $$;
 

@@ -252,25 +252,30 @@ post_lateral_rels(PlannerInfo *root, const SiftAggJoinShape *sh)
 	return after;
 }
 
-/*
- * A CROSS JOIN LATERAL (not LEFT, not under a RIGHT/FULL join) or a correlated EXISTS referencing main dimensions (sh->semi && sh->sub_qual == NULL) drops fact rows whose array is
- * empty, NULL, or filtered by element quals before probing dimensions or testing pre-lateral conditions, whereas PostgreSQL evaluates pre-lateral/main joins and conditions first.
- */
 static bool
 lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
 {
 	Relids		after;
+	bool		raises = false;
 
 	if (sh->elem == NULL || (sh->semi && sh->sub_qual != NULL) || sh->elem_left)
 		return false;
 	after = post_lateral_rels(root, sh);
 	foreach_node(RestrictInfo, ri, sh->resid)
-		if (!bms_overlap(ri->clause_relids, after) && agg_planned_expr_may_raise(root, (Node *) ri->clause))
-			return true;
-	for (int d = 0; d < sh->nd; d++)
-		if (!bms_overlap(sh->dim[d].rels, after) && dim_raises(root, &sh->dim[d]))
-			return true;
-	return false;
+		raises |= !bms_overlap(ri->clause_relids, after) && agg_planned_expr_may_raise(root, (Node *) ri->clause);
+	for (int d = 0; d < sh->nd && !raises; d++)
+		if (!bms_overlap(sh->dim[d].rels, after))
+		{
+			foreach_node(RestrictInfo, ri, sh->dim[d].on)
+				raises |= !bms_overlap(ri->clause_relids, after) && agg_planned_expr_may_raise(root, (Node *) ri->clause);
+			for (int k = 0; k < sh->dim[d].nkeys && !raises; k++)
+				if (agg_planned_expr_may_raise(root, unconstify(Node *, sh->dim[d].probe[k])))
+				{
+					Relids rels = pull_varnos(root, unconstify(Node *, sh->dim[d].probe[k]));
+					raises |= !bms_overlap(rels, after), bms_free(rels);
+				}
+		}
+	return raises;
 }
 
 /*
@@ -588,14 +593,12 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	uint32		dim_none = 0;
 
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
-	{
 		if (ri->pseudoconstant)
 			continue;
-		if (sift_agg_unnest_test_ri(p, ri))
+		else if (sift_agg_unnest_test_ri(p, ri))
 			tests |= contain_subplans((Node *) ri->clause) || agg_planned_expr_may_raise(root, (Node *) ri->clause);
 		else if (agg_planned_expr_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
-	}
 	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo))
 		return true;
 	if (p->xseed != NULL)
@@ -610,7 +613,6 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	if (bms_is_member(fact->relid, cut))
 	{
 		Relids		sf_rels = NULL;
-
 		if (star_filter_covers_cut(p, sh, &sf_rels) &&
 			p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows &&
 			(!nontest || p->spec.indexqual == NIL ||
@@ -619,8 +621,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			(reads == SAGG_EMPTY_NONE || reads == SAGG_EMPTY_ALL ||
 			 !has_uncovered_emptying_dim(root, p->xseed, sh, sf_rels)))
 		{
-			p->xseed->quals_first = false;
-			p->xseed->cut_equi_only = true;
+			p->xseed->quals_first = false, p->xseed->cut_equi_only = true;
 			p->xseed->empty_reads = (reads == SAGG_EMPTY_NONE || !has_uncovered_emptying_dim(root, p->xseed, sh, sf_rels)) ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
 			bms_free(sf_rels);
 			return false;
@@ -862,6 +863,8 @@ probe_raises_unsafe(const AggPlan *p, Relids cut, const SiftAggJoinShape *sh)
 				has_other = sh->nd > 1 || sh->dim[d].nkeys > 1 || sh->dim[d].on != NIL || sh->resid != NIL || sh->dim[d].null_safe[k];
 			}
 	}
+	if (p->root->hasPseudoConstantQuals && (key_raises > 0 || filter_raises || post_join_may_raise(p) || agg_planned_rinfos_may_raise(p->root, sh->fact->baserestrictinfo)))
+		return true;
 	if (key_raises == 0 && !filter_raises)
 		return false;
 	if (key_raises == 0)
