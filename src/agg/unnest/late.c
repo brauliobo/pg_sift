@@ -202,6 +202,24 @@ foreign_short_walker(Node *n, ForeignShortCtx *c)
 		c->in_short = prev;
 		return false;
 	}
+	if (IsA(n, JsonExpr))
+	{
+		const JsonExpr *je = (const JsonExpr *) n;
+		const bool	prev = c->in_short;
+		bool		hit;
+
+		if (reads_late(n, unconstify(AggPlan *, c->p)) && (c->in_short || has_foreign_var(n, c->p)))
+			return true;
+		if (foreign_short_walker(je->formatted_expr, c))
+			return true;
+		c->in_short = true;
+		hit = foreign_short_walker(je->path_spec, c) ||
+			foreign_short_walker((Node *) je->passing_values, c) ||
+			(je->on_empty != NULL && foreign_short_walker(je->on_empty->expr, c)) ||
+			(je->on_error != NULL && foreign_short_walker(je->on_error->expr, c));
+		c->in_short = prev;
+		return hit;
+	}
 	if (c->in_short && reads_late(n, unconstify(AggPlan *, c->p)))
 		return true;
 	return expression_tree_walker(n, foreign_short_walker, c);

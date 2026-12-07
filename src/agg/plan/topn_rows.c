@@ -167,7 +167,7 @@ no_windows(Node *n, void *cx)
 
 /*
  * what of n may raise for one row and not another, the rest NULL: a window function, what reads no column of the row (a parameter, an outer value), which raises for every row alike,
- * and a hashed sub-plan, which runs once and tests each row by its comparison; but in a branch PostgreSQL may skip (CASE, AND, OR, COALESCE) all of it, which it computes for the rows
+ * and a hashed sub-plan, which runs once and tests each row by its comparison; but in a branch PostgreSQL may skip (CASE, AND, OR, COALESCE, RowCompare, JsonExpr) all of it, which it computes for the rows
  * that enter the branch alone
  */
 static Node *
@@ -176,7 +176,7 @@ row_part(Node *n, void *cx)
 	const RowPartCx *rcx = cx;
 	bool		is_max;
 
-	if (n != NULL && (IsA(n, CaseExpr) || (IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop != NOT_EXPR) || IsA(n, CoalesceExpr) || IsA(n, RowCompareExpr)))
+	if (n != NULL && (IsA(n, CaseExpr) || (IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop != NOT_EXPR) || IsA(n, CoalesceExpr) || IsA(n, RowCompareExpr) || IsA(n, JsonExpr)))
 		return no_windows(n, cx);
 	if (n != NULL && IsA(n, SubPlan) && ((SubPlan *) n)->useHashTable)
 		return row_part(((SubPlan *) n)->testexpr, cx);

@@ -565,6 +565,11 @@ collect_uncond_walker(Node *n, List **uncond)
 			collect_uncond_walker((Node *) linitial(rc->rargs), uncond);
 		return false;
 	}
+	if (IsA(n, JsonExpr))
+	{
+		collect_uncond_walker(((const JsonExpr *) n)->formatted_expr, uncond);
+		return false;
+	}
 	if (is_andclause(n) || is_orclause(n))
 	{
 		const BoolExpr *bx = (const BoolExpr *) n;
@@ -720,6 +725,39 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 		rc->rargs = rargs;
 		list_free(uncond);
 		return (Node *) rc;
+	}
+	if (IsA(n, JsonExpr))
+	{
+		JsonExpr   *je = makeNode(JsonExpr);
+		List	   *passing = NIL;
+		List	   *uncond = NIL;
+
+		*je = *(const JsonExpr *) n;
+		if (*in_short == 0)
+			collect_uncond_walker(je->formatted_expr, &uncond);
+		je->formatted_expr = fn(je->formatted_expr, ctx);
+		je->path_spec = walk_short_branch(je->path_spec, fn, ctx, in_short, uncond);
+		foreach_ptr(Node, v, je->passing_values)
+			passing = lappend(passing, walk_short_branch(v, fn, ctx, in_short, uncond));
+		je->passing_values = passing;
+		if (je->on_empty != NULL)
+		{
+			JsonBehavior *b = makeNode(JsonBehavior);
+
+			*b = *je->on_empty;
+			b->expr = walk_short_branch(b->expr, fn, ctx, in_short, uncond);
+			je->on_empty = b;
+		}
+		if (je->on_error != NULL)
+		{
+			JsonBehavior *b = makeNode(JsonBehavior);
+
+			*b = *je->on_error;
+			b->expr = walk_short_branch(b->expr, fn, ctx, in_short, uncond);
+			je->on_error = b;
+		}
+		list_free(uncond);
+		return (Node *) je;
 	}
 	return expression_tree_mutator(n, fn, ctx);
 }

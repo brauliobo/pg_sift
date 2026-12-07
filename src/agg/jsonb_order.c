@@ -88,7 +88,7 @@ short_circuits(Node *n, void *context)
 {
 	if (n == NULL)
 		return false;
-	return IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, BoolExpr) || IsA(n, MinMaxExpr) || IsA(n, RowCompareExpr) ||
+	return IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, BoolExpr) || IsA(n, MinMaxExpr) || IsA(n, RowCompareExpr) || IsA(n, JsonExpr) ||
 		expression_tree_walker(n, short_circuits, context);
 }
 
@@ -248,6 +248,11 @@ always_reads(Node *n, Reads *r)
 			(void) always_reads((Node *) linitial(rc->largs), r);
 		if (rc->rargs != NIL)
 			(void) always_reads((Node *) linitial(rc->rargs), r);
+		return false;
+	}
+	if (IsA(n, JsonExpr))
+	{
+		(void) always_reads(((const JsonExpr *) n)->formatted_expr, r);
 		return false;
 	}
 	if (IsA(n, CaseExpr))
