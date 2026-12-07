@@ -595,6 +595,13 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 					return false;
 			}
 	}
+	if (sh->test_dims != NIL)
+	{
+		foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
+			if (!ri->pseudoconstant && sift_agg_exists_test_dim_of(sh->test_dims, ri) == NULL &&
+				!sift_agg_exists_clause(ri) && agg_planned_expr_may_raise(root, (Node *) ri->clause))
+				return false;
+	}
 	return true;
 }
 

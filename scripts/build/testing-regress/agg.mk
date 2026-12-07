@@ -165,6 +165,7 @@ TESTING_REGRESS += agg/plan/l2_planner_guards
 TESTING_REGRESS += agg/plan/lateral_union_caps
 TESTING_REGRESS += agg/plan/q1c_partition_planning
 TESTING_REGRESS += agg/plan/tables
+TESTING_REGRESS += agg/plan/track4_filters
 TESTING_REGRESS += agg/plan/validate_once
 TESTING_REGRESS += agg/plan_inval
 TESTING_REGRESS += agg/plan_unlocks

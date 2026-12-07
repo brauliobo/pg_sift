@@ -156,6 +156,7 @@ make_stmt(Dim *d, SiftAggJoinMode mode, bool text_key, bool with_count)
 	st->text_key = text_key;
 	sp->ext = &st->ext;
 	st->ext.ndims = 1;
+	st->ext.nmain = 1;
 	st->ext.dim[0] = (SiftAggXDim) {.mode = mode,.nkeys = 1,.fatt = {1},.ftype = {INT8OID},.ktype = {INT8OID},.npay = 2,.ptype = {INT4OID, TEXTOID}};
 	sp->key = calloc(2, sizeof(SiftAggCol));
 	sp->nkeys = text_key ? 1 : 2;

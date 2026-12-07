@@ -612,7 +612,8 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	RelOptInfo *out = p->out;
 	const RelOptInfo *fact = sh->fact;
 	bool		nontest = false,
-				tests = false;
+				tests = false,
+				where_test = false;
 	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
 
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
@@ -621,12 +622,15 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			continue;
 		if (sift_agg_unnest_test_ri(p, ri))
 		{
+			where_test = true;
 			if (contain_subplans((Node *) ri->clause) || agg_planned_expr_may_raise(root, (Node *) ri->clause))
 				tests = true;
 		}
 		else if (agg_planned_expr_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
 	}
+	if (nontest && where_test && p->tests != NIL)
+		return true;
 	if (!nontest && !tests)
 	{
 		if (p->xseed != NULL)
@@ -786,13 +790,7 @@ sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 	return raises;
 }
 
-/*
- * True iff PG path p unconditionally executes the single base relation dim_rels
- * strictly first and to completion before reading any other relation (even when
- * every other relation has 0 rows). When need_block is true (outer LIMIT or
- * fractional fetch), requires a blocking node above dim_rels so PG cannot stop
- * after a partial scan of dim_rels.
- */
+/* True iff PG path p unconditionally executes dim_rels strictly first and to completion (requiring a blocking node when need_block is true). */
 static bool
 path_always_read_first(Path *p, Relids dim_rels, bool need_block)
 {

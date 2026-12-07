@@ -533,6 +533,12 @@ array_length_of(const AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggC
 	return true;
 }
 
+static bool
+unnest_member_type_ok(Oid typid)
+{
+	return typid == FLOAT8OID || typid == FLOAT4OID || typid == INT8OID || typid == INT4OID || typid == INT2OID;
+}
+
 /* a member of a document read by a path, or the length of a list: the column, the member in the spec (sift_agg_member_col); the value of a path the index declares is its leaf alone */
 static bool
 member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
@@ -546,7 +552,7 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 		return false;
 	if (p->xseed != NULL && p->xseed->unnest && out->typid != FLOAT8OID && !out->jsonb_cast &&
 		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0 &&
-		(!sift_agg_plan_unnest_keys(p) || sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F8 || out->typid == BOOLOID))
+		(!sift_agg_plan_unnest_keys(p) || sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F8 || !unnest_member_type_ok(out->typid)))
 		return false;
 	if (path == NIL && !length)
 		return true;

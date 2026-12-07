@@ -266,12 +266,23 @@ bool
 sift_agg_unnest_where(AggPlan *p)
 {
 	SiftClause	clause;
+	bool		where_test = false,
+				nontest_raises = false;
 
 	if (p->heap_rows)
 		rows_from_heap(p->spec.ext);
 	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->rel->baserestrictinfo))
-		if (!sift_agg_unnest_test_ri(p, ri))
+	{
+		if (sift_agg_unnest_test_ri(p, ri))
+			where_test = true;
+		else
+		{
 			p->spec.ext->heap_where = lappend(p->spec.ext->heap_where, copyObject(ri->clause));
+			nontest_raises |= !ri->pseudoconstant && agg_planned_expr_may_raise(p->root, (Node *) ri->clause);
+		}
+	}
+	if (nontest_raises && where_test && p->tests != NIL)
+		return false;
 	p->spec.ext->late_joined = sift_agg_late_joined(p->spec.ext);
 	p->spec.ext->late_probe = sift_agg_late_probe_plan(p);
 	if (p->spec.indexqual == NIL)

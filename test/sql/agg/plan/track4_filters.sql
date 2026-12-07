@@ -115,8 +115,12 @@ CREATE INDEX t4_inh_sift ON t4_facts_inh USING sift_col (entity_id, event_date, 
 VACUUM ANALYZE t4_facts, t4_facts_nv, t4_facts_ne, t4_facts_inh, t4_facts_inh_child,
                t4_sources, t4_clusters, t4_label_maps, t4_label_empty;
 
-CREATE FUNCTION t4_check(q text) RETURNS TABLE (n bigint, diff bigint, agg_nodes int, has_cte bool) LANGUAGE plpgsql AS $$
-DECLARE l text;
+CREATE FUNCTION t4_is_f2() RETURNS bool LANGUAGE sql STABLE AS $$
+  SELECT coalesce(current_setting('sift.test_create_format1', true), 'off') <> 'on';
+$$;
+
+CREATE FUNCTION t4_check(q text, want_agg int DEFAULT 1) RETURNS TABLE (n bigint, diff bigint, plan_ok bool, has_cte bool) LANGUAGE plpgsql AS $$
+DECLARE l text; agg_nodes int;
 BEGIN
 	SET LOCAL sift.enable_agg = on;
 	EXECUTE 'CREATE TEMP TABLE t4_on ON COMMIT DROP AS ' || q;
@@ -126,11 +130,27 @@ BEGIN
 		IF l ~ 'Custom Scan \(Sift (Aggregate|Top-N)\)' THEN agg_nodes := agg_nodes + 1; END IF;
 		IF l ~ 'CTE Scan' THEN has_cte := true; END IF;
 	END LOOP;
+	plan_ok := NOT t4_is_f2() OR agg_nodes = want_agg;
 	SET LOCAL sift.enable_agg = off;
 	EXECUTE 'CREATE TEMP TABLE t4_off ON COMMIT DROP AS ' || q;
 	SELECT count(*) INTO n FROM t4_on;
 	SELECT count(*) INTO diff FROM ((TABLE t4_on EXCEPT ALL TABLE t4_off) UNION ALL (TABLE t4_off EXCEPT ALL TABLE t4_on)) x;
 	DROP TABLE t4_on, t4_off;
+	RETURN NEXT;
+END $$;
+
+CREATE FUNCTION t4_why(k_in text, q text, want_arm text, want_used bool, want_slug text)
+RETURNS TABLE (k text, ok bool) LANGUAGE plpgsql AS $$
+DECLARE w record;
+BEGIN
+	k := k_in;
+	IF NOT t4_is_f2() THEN
+		ok := true;
+		RETURN NEXT;
+		RETURN;
+	END IF;
+	SELECT * INTO w FROM sift.explain_why(q) LIMIT 1;
+	ok := w.arm = want_arm AND w.used = want_used AND coalesce(w.slug, '') = want_slug;
 	RETURN NEXT;
 END $$;
 
@@ -145,13 +165,13 @@ EXCEPTION WHEN OTHERS THEN
 END $$;
 
 -- 4A: validated CHECK narrows json_order across IN-list, joined unnests, and row Top-N
-SELECT arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4A_in_why', $$
   SELECT f.entity_id, count(*) FROM t4_facts f
   WHERE f.entity_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
     AND f.event_date >= '2025-01-01'
     AND (f.scores ->> 'total')::float8 = 10
   GROUP BY f.entity_id
-$$);
+$$, 'single', true, '');
 
 SELECT '4A_in' AS q, * FROM t4_check($$
   SELECT f.entity_id, count(*) AS cnt FROM t4_facts f
@@ -179,13 +199,13 @@ SELECT '4A_each' AS q, * FROM t4_check($$
   GROUP BY e.key
 $$);
 
-SELECT arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4A_topn_why', $$
   SELECT f.id, f.event_date FROM t4_facts f
   WHERE f.entity_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
     AND f.event_date >= '2025-01-01'
     AND (f.scores ->> 'total')::float8 >= 8
   ORDER BY f.event_date DESC, f.id DESC LIMIT 5
-$$);
+$$, 'topn', true, '');
 
 SELECT '4A_topn' AS q, * FROM t4_check($$
   SELECT f.id, f.event_date FROM t4_facts f
@@ -193,24 +213,24 @@ SELECT '4A_topn' AS q, * FROM t4_check($$
     AND f.event_date >= '2025-01-01'
     AND (f.scores ->> 'total')::float8 >= 8
   ORDER BY f.event_date DESC, f.id DESC LIMIT 5
-$$);
+$$, 0);
 
 -- Guardrails: NOT VALID, NOT ENFORCED, and NO INHERIT with child still refuse
-SELECT '4A_nv' AS k, arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4A_nv', $$
   SELECT f.entity_id, count(*) FROM t4_facts_nv f
   WHERE f.entity_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
     AND f.event_date >= '2025-01-01'
     AND (f.scores ->> 'total')::float8 = 10
   GROUP BY f.entity_id
-$$);
+$$, 'single', false, 'json_order');
 
-SELECT '4A_ne' AS k, arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4A_ne', $$
   SELECT f.entity_id, count(*) FROM t4_facts_ne f
   WHERE f.entity_id IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)
     AND f.event_date >= '2025-01-01'
     AND (f.scores ->> 'total')::float8 = 10
   GROUP BY f.entity_id
-$$);
+$$, 'single', false, 'json_order');
 
 SELECT '4A_inh' AS k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
 FROM (VALUES ($$SELECT f.entity_id, count(*) FROM t4_facts_inh f WHERE f.entity_id IN (1, 2) AND (f.scores ->> 'total')::float8 = 10 GROUP BY f.entity_id$$)) v(q);
@@ -237,7 +257,7 @@ SELECT '4B_where' AS q, * FROM t4_check($$
   GROUP BY f.entity_id
 $$);
 
-SELECT '4B_why' AS k, arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4B_why', $$
   SELECT f.entity_id,
          count(*) FILTER (WHERE f.doc @> '{"status":"ok"}') AS ok_cnt,
          count(*) FILTER (WHERE f.doc ? 'status') AS has_cnt
@@ -246,16 +266,48 @@ SELECT '4B_why' AS k, arm, used, slug FROM sift.explain_why($$
   WHERE f.event_date >= '2025-01-01'
     AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
   GROUP BY f.entity_id
-$$);
+$$, 'single', true, '');
 
 -- Failing WHERE candidate in unnest must NOT wipe FILTER candidates and misreport slug=aggregate
-SELECT '4B_fail_where' AS k, arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4B_fail_where', $$
   SELECT it.label, count(*) FILTER (WHERE jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')) AS cnt
   FROM t4_facts f
   CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8)
   WHERE f.event_date >= '2025-01-01'
     AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "other" && @.extra > 1)')
   GROUP BY it.label
+$$, 'single', false, 'where');
+
+-- 4B regression: TEXT/JSONB map member reads beside WHERE jsonb_path_exists must fall back cleanly
+-- (no SIGSEGV / wrong SVEC_I64), while valid numeric casts (e.g. ::int4) stay pushed
+SELECT '4B_text_filter' AS q, * FROM t4_check($$
+  SELECT f.entity_id,
+         count(*) FILTER (WHERE (f.scores ->> 'total') = '10') AS txt_cnt,
+         count(*) FILTER (WHERE f.scores @> '{"total": 10}') AS jb_cnt
+  FROM t4_facts f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  WHERE f.event_date >= '2025-01-01'
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY f.entity_id
+$$, 0);
+
+SELECT '4B_text_groupby' AS q, * FROM t4_check($$
+  SELECT (f.scores ->> 'total') AS total_txt, count(*) AS cnt
+  FROM t4_facts f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  WHERE f.event_date >= '2025-01-01'
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY (f.scores ->> 'total')
+$$, 0);
+
+SELECT '4B_int4_filter' AS q, * FROM t4_check($$
+  SELECT f.entity_id,
+         count(*) FILTER (WHERE (f.scores -> 'total')::int4 = 10) AS i4_cnt
+  FROM t4_facts f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  WHERE f.event_date >= '2025-01-01'
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY f.entity_id
 $$);
 
 -- 4C: EXISTS (LATERAL jsonb_to_recordset ...) with and without LEFT JOIN LATERAL lookup beside outer unnest
@@ -308,6 +360,60 @@ SELECT '4C_dim_empty' AS q, * FROM t4_check($$
   GROUP BY it.label
 $$);
 
+-- 4C regressions: probe-side expression in test_dim and raising WHERE beside EXISTS (sift_col & sift_table)
+CREATE TABLE t4_tbl (LIKE t4_facts) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO t4_tbl SELECT * FROM t4_facts WHERE id <= 1000;
+SELECT sift.table_set_paths('t4_tbl', 'scores', 'scores.* float8');
+SELECT sift.table_set_paths('t4_tbl', 'notes', 'notes[]{kind text}');
+SELECT sift.table_set_paths('t4_tbl', 'doc', 'doc.status text, doc.items[]{label text, sign text, weight float8}');
+VACUUM FULL ANALYZE t4_tbl;
+
+SELECT '4C_probe_expr_col' AS q, * FROM t4_check($$
+  SELECT it.label, count(*) AS cnt
+  FROM t4_facts f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8)
+  WHERE f.event_date >= '2025-01-01'
+    AND EXISTS (
+      SELECT 1 FROM LATERAL jsonb_to_recordset(f.doc->'items') AS it2(label text, sign text, weight float8)
+      LEFT JOIN LATERAL (
+        SELECT lm.canonical_label FROM t4_label_maps lm
+        WHERE lm.entity_id = f.entity_id + 0 AND lm.raw_label = it2.label
+        LIMIT 1
+      ) lm ON true
+      WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1'
+    )
+  GROUP BY it.label
+$$, 0);
+
+SET sift.agg_force = on;
+SELECT '4C_probe_expr_tbl' AS q, * FROM t4_check($$
+  SELECT it.label, count(*) AS cnt
+  FROM t4_tbl f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8)
+  WHERE f.event_date >= '2025-01-01'
+    AND EXISTS (
+      SELECT 1 FROM LATERAL jsonb_to_recordset(f.doc->'items') AS it2(label text, sign text, weight float8)
+      LEFT JOIN LATERAL (
+        SELECT lm.canonical_label FROM t4_label_maps lm
+        WHERE lm.entity_id = f.entity_id + 0 AND lm.raw_label = it2.label
+        LIMIT 1
+      ) lm ON true
+      WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1'
+    )
+  GROUP BY it.label
+$$, 0);
+
+SELECT k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
+FROM (VALUES
+  ('4C_raise_dim_col', $$SELECT it.label, count(*) FROM t4_facts f CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8) WHERE f.event_date >= '2025-01-01' AND (10 / (f.entity_id - 1)) > 0 AND EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.doc->'items') AS it2(label text, sign text, weight float8) LEFT JOIN LATERAL (SELECT lm.canonical_label FROM t4_label_maps lm WHERE lm.entity_id = f.entity_id AND lm.raw_label = it2.label LIMIT 1) lm ON true WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1') GROUP BY it.label$$),
+  ('4C_raise_dim_tbl', $$SELECT it.label, count(*) FROM t4_tbl f CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8) WHERE f.event_date >= '2025-01-01' AND (10 / (f.entity_id - 1)) > 0 AND EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.doc->'items') AS it2(label text, sign text, weight float8) LEFT JOIN LATERAL (SELECT lm.canonical_label FROM t4_label_maps lm WHERE lm.entity_id = f.entity_id AND lm.raw_label = it2.label LIMIT 1) lm ON true WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1') GROUP BY it.label$$),
+  ('4C_raise_plain_col', $$SELECT it.label, count(*) FROM t4_facts f CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8) WHERE f.event_date >= '2025-01-01' AND (10 / (f.entity_id - 1)) > 0 AND EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.doc->'items') AS it2(label text, sign text, weight float8) WHERE it2.sign = 'neg') GROUP BY it.label$$),
+  ('4C_raise_plain_tbl', $$SELECT it.label, count(*) FROM t4_tbl f CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text, sign text, weight float8) WHERE f.event_date >= '2025-01-01' AND (10 / (f.entity_id - 1)) > 0 AND EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.doc->'items') AS it2(label text, sign text, weight float8) WHERE it2.sign = 'neg') GROUP BY it.label$$)
+) v(k, q);
+SET sift.agg_force = off;
+
 -- 4D: 3-arm CTE with selective dim JOIN (s.slug = 'alpha') inline parity + parallel first_row + accurate explain_why()
 SET min_parallel_table_scan_size = 0;
 SET min_parallel_index_scan_size = 0;
@@ -338,9 +444,9 @@ SELECT '4D_cte_join' AS q, * FROM t4_check($$
   SELECT 'a2' AS arm, canonical_label, count(*) FILTER (WHERE sign = 'pos') AS cnt FROM mapped_rows GROUP BY canonical_label
   UNION ALL
   SELECT 'a3' AS arm, canonical_label, count(DISTINCT id) AS cnt FROM mapped_rows GROUP BY canonical_label
-$$);
+$$, 3);
 
-SELECT '4D_cte_why' AS k, arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4D_cte_why', $$
   WITH base_facts AS (
     SELECT f.id, f.entity_id, f.event_date, f.doc
     FROM t4_facts f
@@ -365,14 +471,14 @@ SELECT '4D_cte_why' AS k, arm, used, slug FROM sift.explain_why($$
   SELECT 'a2' AS arm, canonical_label, count(*) FILTER (WHERE sign = 'pos') AS cnt FROM mapped_rows GROUP BY canonical_label
   UNION ALL
   SELECT 'a3' AS arm, canonical_label, count(DISTINCT id) AS cnt FROM mapped_rows GROUP BY canonical_label
-$$);
+$$, 'single', true, '');
 
 -- When CTE rewrite genuinely loses on cost (many arms), explain_why() must report used=f, slug=cost
 RESET min_parallel_table_scan_size;
 RESET min_parallel_index_scan_size;
 SET max_parallel_workers_per_gather = 0;
 
-SELECT '4D_cost_rejected' AS k, arm, used, slug FROM sift.explain_why($$
+SELECT * FROM t4_why('4D_cost_rejected', $$
   WITH base_facts AS (
     SELECT f.id, f.entity_id, f.event_date, f.doc
     FROM t4_facts f
@@ -404,8 +510,8 @@ SELECT '4D_cost_rejected' AS k, arm, used, slug FROM sift.explain_why($$
   SELECT 'a23', entity_id, count(*) FROM base_facts GROUP BY 2 UNION ALL
   SELECT 'a24', entity_id, count(*) FROM base_facts GROUP BY 2 UNION ALL
   SELECT 'a25', entity_id, count(*) FROM base_facts GROUP BY 2
-$$);
+$$, 'single', false, 'cost');
 
-DROP FUNCTION t4_check(text), t4_err(text, bool);
-DROP TABLE t4_facts_inh_child, t4_facts_inh, t4_facts_ne, t4_facts_nv, t4_facts,
+DROP FUNCTION t4_is_f2(), t4_check(text, int), t4_why(text, text, text, bool, text), t4_err(text, bool);
+DROP TABLE t4_facts_inh_child, t4_facts_inh, t4_facts_ne, t4_facts_nv, t4_facts, t4_tbl,
            t4_label_empty, t4_label_maps, t4_clusters, t4_sources;

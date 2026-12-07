@@ -519,8 +519,11 @@ eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col,
 				if (xd->fsrc[c] == SAGG_SRC_ELEM)
 					slice_vec(&kv[c], &ev[xd->fslot[c]], at, cnt);
 				else
+				{
+					SIFT_INVARIANT(dr->key_attr_slot[c] >= 0 && dr->gdata[c] != NULL, "test_dim key attribute slot is bound");
 					sift_vec_gather(&kv[c], dr->gvalid[c], dr->gdata[c], &col[dr->key_attr_slot[c]],
 									par != NULL ? par + at : t->row_idx, cnt);
+				}
 				pr.key[c] = &kv[c];
 			}
 			sift_star_probe(dim, &pr, dr->match);

@@ -65,6 +65,9 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 	List	   *path = sift_agg_member_path(u->spec, c->jmember);
 	const char *key = length ? "" : strVal(llast(path));
 
+	SIFT_INVARIANT(c->typid == FLOAT8OID || c->typid == FLOAT4OID || c->typid == INT8OID ||
+				   c->typid == INT4OID || c->typid == INT2OID || c->typid == BOOLOID,
+				   "an unnest member column is a float, integer, or boolean");
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].member && u->cols[i].leaf == leaf && u->cols[i].jsonb_cast == c->jsonb_cast && u->cols[i].typid == c->typid && strcmp(u->cols[i].key, key) == 0)
 			return i;
