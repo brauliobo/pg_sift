@@ -316,6 +316,9 @@ sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, b
 	if (skip_kids != NULL)
 		*skip_kids = spec->ext == NULL;
 	if (spec->may_raise || !spec_exprs_ok(NULL, spec, &dr) || spec_ord_raises(spec) ||
+		spec->topk != 0 || spec->ntopk > 0 || spec->topk_count != NIL || spec->skip != NULL ||
+		spec->rows || spec->prune != NULL || spec->prune_array != NULL ||
+		OidIsValid(spec->text_indexoid) ||
 		!spec_cols_cast_ok(spec, &f8_paths) || f8_paths != NULL ||
 		(spec->ext != NULL && spec->ext->unnest))
 		return (bms_free(f8_paths), true);
