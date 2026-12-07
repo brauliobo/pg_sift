@@ -1,8 +1,13 @@
 -- The caches of a few entries that replace the oldest entry in turn (core/ring.h) count their slots in 32 unsigned bits: a signed count passed INT_MAX into undefined behavior and then
 -- indexed the array of a memo before its start. sift._test_ring_walk takes slots of a ring across 2^31 and 2^32 for each size in use; sift._test_ring_start puts the count of every ring three slots
 -- from the wrap of 32 bits, and the statements that fill each cache past its size follow: the answers are those of the plain statements, and every ring that took slots crossed the wrap.
-DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE EXTENSION pg_sift_test;
+SET client_min_messages = warning;
+
+-- four distinct operator classes read from a cold store in the cluster's format
+CREATE TABLE opclasses (s smallint, i integer, b bigint, d date) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO opclasses SELECT g, g, g, date '2026-01-01' + g FROM generate_series(1, 400) g;
+\c -
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET client_min_messages = warning;
@@ -10,6 +15,16 @@ SET client_min_messages = warning;
 SELECT slots, sift._test_ring_walk(slots, 100) AS walks_across_the_wraps FROM unnest(ARRAY[1, 2, 4, 8, 16, 32]) slots;
 
 SELECT sift._test_ring_start(4294967293);
+
+SET sift.enable_agg = on;
+SET sift.agg_force = on;
+SELECT count(*), sum(i) FROM opclasses WHERE s >= 1 AND b >= 1 AND d >= date '2026-01-01';
+SELECT wraps >= 1 AS opclass_crossed_the_wrap FROM sift._test_ring_sites() WHERE site = 'opclass_memo_ring';
+RESET sift.enable_agg;
+RESET sift.agg_force;
+DROP TABLE opclasses;
+
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 
 -- scope: the memos of the catalogs (btree, journal, legs, specs, track, made) and of the prices (rows, units), each over more indexes than a memo holds, with the pairs changed since the build
 SELECT format(v.q, g) FROM generate_series(1, 10) g, LATERAL (VALUES
