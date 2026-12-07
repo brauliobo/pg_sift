@@ -243,6 +243,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	sift_f2_gbuf_untrack_xact(gb);
 	gb->cached = true;
 	e->gb = sift_f2_gbuf_ref(gb);
 	e->bytes = entry_bytes;

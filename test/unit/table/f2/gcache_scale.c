@@ -174,6 +174,7 @@ sift_f2_gbuf_load_lazy(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uin
 	gb->refcnt = 1;
 	gb->nrows = 64;
 	gb->gdesc.data_len = 1024;
+	gb->on_xact_list = true;
 	return gb;
 }
 
@@ -189,6 +190,12 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 {
 	if (gb != NULL && --gb->refcnt == 0)
 		pfree(gb);
+}
+
+void
+sift_f2_gbuf_untrack_xact(SiftF2GranuleBuf *gb)
+{
+	gb->on_xact_list = false;
 }
 
 Size
@@ -230,6 +237,7 @@ main(void)
 	{
 		SiftF2GranuleBuf *gb = sift_f2_gcache_get(&rel, &store, &pin, g);
 
+		SIFT_CHECKF(!gb->on_xact_list, "cached gcache entry %u must be untracked from xact_gbufs", g);
 		sift_f2_gbuf_unref(gb);
 	}
 	for (uint32 g = 0; g < 128; g++)

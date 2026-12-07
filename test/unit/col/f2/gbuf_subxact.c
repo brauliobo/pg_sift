@@ -146,6 +146,16 @@ test_subxact_abort_and_commit(void)
 	SIFT_CHECK(!gb_outer.on_xact_list);
 	mock_delete_cx(gb_outer.cx);
 	SIFT_CHECK(live_cxs == 0);
+
+	/* Externally held gb survives gbuf_subxact_end and is freed cleanly when external holder drops it */
+	cur_subid = 2;
+	gb_inner = (SiftF2GranuleBuf) {.cx = mock_cx_new(), .refcnt = 1, .ext_holds = 1};
+	sift_f2_gbuf_track_xact(&gb_inner);
+	saved_subxact_cb(SUBXACT_EVENT_ABORT_SUB, 2, 1, saved_subxact_arg);
+	SIFT_CHECKF(live_cxs == 1 && gb_inner.on_xact_list, "ext_holds must prevent premature free in gbuf_subxact_end");
+	gb_inner.ext_holds--;
+	sift_f2_gbuf_unref(&gb_inner);
+	SIFT_CHECKF(live_cxs == 0, "expected 0 live contexts after external holder unref, got %d", live_cxs);
 }
 
 int

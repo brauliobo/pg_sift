@@ -47,6 +47,9 @@ sift_f2_gbuf_unref(SiftF2GranuleBuf *gb)
 	unrefs++;
 }
 
+static SubXactCallback saved_subxact_cb;
+static void *saved_subxact_arg;
+
 void
 sift_xact_callback(XactCallback cb, void *arg)
 {
@@ -55,6 +58,8 @@ sift_xact_callback(XactCallback cb, void *arg)
 void
 sift_subxact_callback(SubXactCallback cb, void *arg)
 {
+	saved_subxact_cb = cb;
+	saved_subxact_arg = arg;
 }
 
 static void
@@ -86,17 +91,21 @@ main(void)
 	fail_begin = false;
 	tx_fetch_xact_callback(XACT_EVENT_ABORT, NULL);
 	SIFT_CHECKF(unrefs == 2, "the granule of the fetch is given back once: %d", unrefs);
+	/* Subtransaction abort drops tx_fetch and decrements ext_holds before unref */
 	{
-		SiftF2GranuleBuf sb = {.refcnt = 1};
+		SiftF2GranuleBuf dummy_gb = {.ext_holds = 1};
 
+		fail_begin = false;
 		f = tx_fetch_for(&a);
-		f->gb = &sb;
+		SIFT_CHECK(saved_subxact_cb != NULL && tx_fetch == f);
+		f->gb = &dummy_gb;
 		f->gb_ext_held = true;
-		sb.ext_holds = 1;
-		tx_fetch_subxact_callback(SUBXACT_EVENT_ABORT_SUB, 2, 1, NULL);
-		SIFT_CHECKF(f->gb == NULL && !f->gb_ext_held && sb.ext_holds == 0 && unrefs == 3,
-					"subxact abort drops tx_fetch granule and releases ext_holds: ext=%d unrefs=%d", sb.ext_holds, unrefs);
-		tx_fetch_xact_callback(XACT_EVENT_ABORT, NULL);
+		saved_subxact_cb(SUBXACT_EVENT_COMMIT_SUB, 2, 1, saved_subxact_arg);
+		SIFT_CHECKF(tx_fetch == f && dummy_gb.ext_holds == 1 && unrefs == 2,
+					"subxact commit must keep tx_fetch and its granule");
+		saved_subxact_cb(SUBXACT_EVENT_ABORT_SUB, 2, 1, saved_subxact_arg);
+		SIFT_CHECKF(tx_fetch == NULL && dummy_gb.ext_holds == 0 && unrefs == 3,
+					"subxact abort must drop ext_holds and unref once: ext=%d unrefs=%d", dummy_gb.ext_holds, unrefs);
 	}
 	return sift_check_summary();
 }

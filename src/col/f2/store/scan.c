@@ -369,8 +369,8 @@ part_release_granule(SiftStorePart *p)
 {
 	if (p->r == NULL)
 		return;
-	if (p->r->gb != NULL) { p->r->gb->ext_holds--; sift_f2_gbuf_unref(p->r->gb); }
-	p->r->gb = NULL;
+	if (p->gb != NULL) { p->gb->ext_holds--; sift_f2_gbuf_unref(p->gb); }
+	p->gb = p->r->gb = NULL;
 	memset(p->r->views, 0, sizeof(ColView) * p->s->store->ncols);
 	MemoryContextReset(p->r->gcx);
 }
@@ -514,8 +514,8 @@ granule_load(SiftStorePart *p, uint32 g)
 		s->o->grans->scanned++;
 	if (mask == NULL && part_handed_over(p, g))
 		return false;
-	p->r->gb = sift_f2_gbuf_open_sliced(s->o->rel, s->store, p->pin, g);
-	p->r->gb->ext_holds++;
+	p->gb = p->r->gb = sift_f2_gbuf_open_sliced(s->o->rel, s->store, p->pin, g);
+	p->gb->ext_holds++;
 	if (s->delta != NULL)
 		sift_col_delta_scan_attach(s->delta, p->e, p->r->gb);
 	return true;
@@ -572,7 +572,7 @@ scan_pins_gone(void *arg)
 	{
 		SiftStorePart *p = dlist_container(SiftStorePart, node, it.cur);
 
-		if (p->r != NULL && p->r->gb != NULL) { p->r->gb->ext_holds--; sift_f2_gbuf_unref(p->r->gb); p->r->gb = NULL; }
+		if (p->gb != NULL) { p->gb->ext_holds--; sift_f2_gbuf_unref(p->gb); p->gb = NULL; }
 		part_give_back_pin(p);
 	}
 }
