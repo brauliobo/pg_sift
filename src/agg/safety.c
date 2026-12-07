@@ -756,19 +756,18 @@ static bool
 subplan_raises(SubPlan *sp, RaiseWalk *w)
 {
 	PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
-	PlannerInfo *inits = w->inits,
-			   *planned = w->planned;
-	const bool	unrun = w->unrun;
+	RaiseWalk	subwalk = *w;
 	bool		raises = sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse)) || agg_sublink_accumulates_arrays(sp->subLinkType, sp->firstColType) ||
 		(sp->useHashTable && agg_hashed_test_raises(sp->testexpr, support_call_raises, w));
 
-	w->inits = sub;
-	w->planned = sub;
-	w->unrun = true;
-	raises = raises || raising_walker((Node *) sub->parse, w);
-	w->unrun = unrun;
-	w->planned = planned;
-	w->inits = inits;
+	subwalk.inits = subwalk.planned = sub;
+	subwalk.queries = NIL;
+	subwalk.base_queries = 0;
+	subwalk.quals = NULL;
+	subwalk.virtual_top = false;
+	subwalk.unrun = true;
+	raises = raises || raising_walker((Node *) sub->parse, &subwalk);
+	w->quiet_ctes = subwalk.quiet_ctes;
 	return raises || expression_tree_walker((Node *) sp, raising_walker, w);
 }
 

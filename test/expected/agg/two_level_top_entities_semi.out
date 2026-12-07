@@ -29,7 +29,8 @@ CREATE INDEX top_facts_col ON top_facts USING sift_col (id, entity_id, event_dat
 WITH (key_order = 'entity_id, event_date',
       paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, score float8}, metrics.overall astext',
       buckets = 'doc.items[].score: [6, 8]' :lookup_option);
-CREATE FUNCTION pg_temp.top_rollup(inline_filter bool, empty_facts bool DEFAULT false) RETURNS text LANGUAGE sql AS $body$
+CREATE FUNCTION pg_temp.top_rollup(inline_filter bool, empty_facts bool DEFAULT false, entity_filter text DEFAULT NULL)
+RETURNS text LANGUAGE sql AS $body$
 SELECT format($query$
 WITH dims AS NOT MATERIALIZED (SELECT id, kind FROM top_dims),
 periods AS (
@@ -43,7 +44,7 @@ facts_cte AS (
   JOIN periods p ON f.event_date <@ p.dates
   JOIN dims d ON d.id = f.entity_id
   WHERE f.event_date BETWEEN %L AND '2025-12-31'
-    AND f.entity_id IN (%s)
+    AND (%s)
 ),
 mapped_items AS MATERIALIZED (
   SELECT f.id, f.entity_id, f.period, mi.cat, mi.sub, mi.score
@@ -88,7 +89,8 @@ ORDER BY 1, 2, 3 NULLS FIRST
 $query$,
 CASE WHEN inline_filter THEN '' ELSE 'top_entities AS MATERIALIZED (' || ranking || '),' END,
 CASE WHEN empty_facts THEN DATE '2025-11-01' ELSE DATE '2025-01-01' END,
-CASE WHEN inline_filter THEN ranking ELSE 'SELECT entity_id FROM top_entities' END)
+CASE WHEN inline_filter THEN 'f.entity_id IN (' || ranking || ')'
+     ELSE coalesce(entity_filter, 'f.entity_id IN (SELECT entity_id FROM top_entities)') END)
 FROM (VALUES ($rank$
   SELECT entity_id
   FROM (
@@ -103,9 +105,10 @@ FROM (VALUES ($rank$
   WHERE rn <= 3
 $rank$)) q(ranking)
 $body$;
-CREATE FUNCTION pg_temp.check_top(inline_filter bool) RETURNS boolean LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.check_top(inline_filter bool, entity_filter text DEFAULT NULL)
+RETURNS boolean LANGUAGE plpgsql AS $$
 DECLARE
-  q text := pg_temp.top_rollup(inline_filter);
+  q text := pg_temp.top_rollup(inline_filter, false, entity_filter);
   plan jsonb;
   two jsonb;
   ranking jsonb;
@@ -113,14 +116,16 @@ DECLARE
   format2 bool := current_setting('sift.test_create_format1') = 'off';
 BEGIN
   SET LOCAL sift.enable_agg = on;
-  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
-  two := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
-  ranking := jsonb_path_query_first(plan, '$.** ? (@."Subplan Name" == $name)', jsonb_build_object('name', rank_name));
-  IF format2 AND ((two->>'Input Aggregate Count')::int IS DISTINCT FROM 3
-     OR (two->>'Pre-Aggregated Granules')::int IS DISTINCT FROM 9
-     OR coalesce((two->>'Streamed Arms')::int, 0) <> 0
-     OR (ranking->>'Actual Loops')::int IS DISTINCT FROM 1) THEN
-    RAISE EXCEPTION 'expected one ranking and three pre-aggregated arms over three selected granules: %', plan;
+  IF format2 AND entity_filter IS NULL THEN
+    EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
+    two := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
+    ranking := jsonb_path_query_first(plan, '$.** ? (@."Subplan Name" == $name)', jsonb_build_object('name', rank_name));
+    IF (two->>'Input Aggregate Count')::int IS DISTINCT FROM 3
+       OR (two->>'Pre-Aggregated Granules')::int IS DISTINCT FROM 9
+       OR coalesce((two->>'Streamed Arms')::int, 0) <> 0
+       OR (ranking->>'Actual Loops')::int IS DISTINCT FROM 1 THEN
+      RAISE EXCEPTION 'expected one ranking and three pre-aggregated arms over three selected granules: %', plan;
+    END IF;
   END IF;
   EXECUTE 'CREATE TEMP TABLE top_on ON COMMIT DROP AS ' || q;
   SET LOCAL sift.enable_agg = off;
@@ -137,6 +142,25 @@ SELECT pg_temp.check_top(true) AS hoisted;
 hoisted
 t
 (1 row)
+\set VERBOSITY sqlstate
+SELECT pg_temp.check_top(false, 'f.entity_id NOT IN (SELECT entity_id FROM top_entities)') AS not_in;
+not_in
+t
+(1 row)
+SELECT pg_temp.check_top(false, 'f.entity_id NOT IN (SELECT nullif(entity_id, 5) FROM top_entities)') AS not_in_with_null;
+not_in_with_null
+t
+(1 row)
+SELECT pg_temp.check_top(false, 'f.entity_id IN (SELECT entity_id FROM top_entities) OR f.entity_id = 6') AS or_filter;
+or_filter
+t
+(1 row)
+SELECT pg_temp.check_top(false, 'CASE WHEN f.entity_id IN (SELECT entity_id FROM top_entities)
+                                    THEN f.event_date < DATE ''2025-07-01'' ELSE f.entity_id = 6 END') AS case_filter;
+case_filter
+t
+(1 row)
+\unset VERBOSITY
 CREATE FUNCTION pg_temp.top_sqlstate(inline_filter bool, empty_facts bool, enabled bool)
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
