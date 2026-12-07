@@ -137,7 +137,7 @@ tomb_hold(Relation index, const SiftTomb *ent)
 
 	if (sift_index_known_out(index))
 		return;
-
+	sift_col_batch_hook();
 	for (int i = 0; i < TOMB_SLOTS && h == NULL; i++)
 		if (held[i].n > 0 && held[i].index == RelationGetRelid(index) && held[i].relnumber == index->rd_locator.relNumber)
 			h = &held[i];
@@ -187,7 +187,6 @@ sift_col_tomb_hold_rec(Relation index, const SiftTomb *rec)
 void
 sift_col_tomb_hold_tid(Relation index, ItemPointer tid)
 {
-	sift_col_batch_hook();
 	tomb_hold(index, &(SiftTomb) {.key = sift_key_from_tid(tid), .xid = GetCurrentTransactionId(), .cid = sift_col_stmt_cid(), .kind = SIFT_TOMB_DELETE});
 }
 

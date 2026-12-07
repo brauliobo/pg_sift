@@ -599,7 +599,8 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			tests |= contain_subplans((Node *) ri->clause) || agg_planned_qual_may_raise(root, (Node *) ri->clause);
 		else if (agg_planned_qual_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
-	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo))
+	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo) ||
+		((nontest || tests) && !sift_agg_join_dim_null_skip_supported(sh, p->xseed->dim_null_skips_fact)))
 		return true;
 	if (p->xseed != NULL)
 		p->xseed->cut_equi_only = false, p->xseed->dim_empty_none = 0;

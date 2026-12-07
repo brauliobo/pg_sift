@@ -384,6 +384,15 @@ sift_agg_join_dim_null_skip_mask(PlannerInfo *root, RelOptInfo *out, const SiftA
 }
 
 bool
+sift_agg_join_dim_null_skip_supported(const SiftAggJoinShape *sh, uint32 mask)
+{
+	for (int d = 0; d < sh->nd; d++)
+		if ((mask & (UINT32_C(1) << d)) && (sh->dim[d].nkeys == 0 || sh->dim[d].on != NIL))
+			return false;
+	return true;
+}
+
+bool
 sift_agg_join_dim_none_mask(const SiftAggJoinShape *sh, Relids none_rels, uint32 *mask_out)
 {
 	const int	nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
