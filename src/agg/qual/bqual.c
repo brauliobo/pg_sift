@@ -20,6 +20,7 @@
 typedef struct BqText
 {
 	int			slot;			/* the column of the input that holds the strings */
+	int			clause_index;
 	SiftTextQual q;
 } BqText;
 
@@ -43,6 +44,8 @@ struct SiftAggBq
 	SiftAggPgQual *pgx;			/* the clauses that need the node's executor */
 	int			ntext;			/* the clauses over the bytes of a text column (text_qual.h), which no executor runs */
 	int			text_cap;
+	int			first_unsafe;
+	int			end_unsafe;
 	BqText	   *text;
 	SiftVexprCtx *ctx;
 	SiftAggInput in;
@@ -325,6 +328,7 @@ bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCo
 				BqText	   *t = push_text(bq, cx);
 
 				t->slot = tslot;
+				t->clause_index = foreach_current_index(clause);
 				t->q = tq;
 			}
 			else if (sift_agg_bq_step(clause) > 0)
@@ -507,11 +511,27 @@ sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs)
 		sift_agg_pgqual_filter(bq->pgx, bs, bq->src);
 }
 
-const SiftTextQual *
-sift_agg_bq_text(const SiftAggBq *bq, int i, AttrNumber *attno)
+void
+sift_agg_bq_limit_text_pruning(SiftAggBq *bq, int safe_prefix, int nquals)
 {
-	if (bq == NULL || i >= bq->ntext)
+	bq->first_unsafe = safe_prefix;
+	bq->end_unsafe = nquals;
+}
+
+const SiftTextQual *
+sift_agg_bq_text(const SiftAggBq *bq, int *next, AttrNumber *attno)
+{
+	if (bq == NULL)
 		return NULL;
-	*attno = bq->in.col[bq->text[i].slot].attno;
-	return &bq->text[i].q;
+	while (*next < bq->ntext)
+	{
+		const BqText *t = &bq->text[(*next)++];
+
+		if (t->clause_index < bq->first_unsafe || t->clause_index >= bq->end_unsafe)
+		{
+			*attno = bq->in.col[t->slot].attno;
+			return &t->q;
+		}
+	}
+	return NULL;
 }

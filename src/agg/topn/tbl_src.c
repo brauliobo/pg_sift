@@ -265,6 +265,7 @@ tbl_scan_pruned(TblTopSrc *s, SiftTournament *t)
 	agg_spec.topk = (uint32) spec->rows;
 	agg_spec.topk_ties = spec->with_ties;
 	agg_spec.vqual = vqual;
+	agg_spec.vqual_prune_n = list_length(vqual);
 	sift_agg_bind_params(&agg_spec, s->estate->es_param_list_info);
 
 	sq = s->ops->zone->compile_quals(s->rel, indexqual, NIL, scx);

@@ -30,7 +30,7 @@ bind_texts(SiftF1Src *s, const SiftAggBq *bq)
 	const SiftTextQual *q;
 	AttrNumber	attno;
 
-	for (int i = 0; s->ntexts < SIFT_F1_MAX_TEXT_TESTS && (q = sift_agg_bq_text(bq, i, &attno)) != NULL; i++)
+	for (int i = 0; s->ntexts < SIFT_F1_MAX_TEXT_TESTS && (q = sift_agg_bq_text(bq, &i, &attno)) != NULL;)
 	{
 		const SiftSrcLeaf *l = text_leaf(s, attno);
 

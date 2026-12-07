@@ -1,6 +1,5 @@
--- A WHERE clause on a sift_table that the batches decide (a text = or IN, a C-ordered text range, any numeric comparison, lower(text), a shredded JSON key = ANY or bool) prunes the granules and
--- the parts whose zone map, dictionary or skip index rules it out, as a scan key of an index would: the batch qual still decides every row read. Every answer is the one of sift.enable_agg = off;
--- a NaN or an infinity, a Turkic or non-ASCII lower(), and a cast the batches evaluate over the document prune nothing they could match.
+-- Batch quals such as text IN, C-ordered text ranges, numeric comparisons and lower(text) can prune by zone map, dictionary or skip index.
+-- Potentially raising JSON casts remain row filters. Check pruning and parity with sift.enable_agg = off.
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET sift.async_maintenance = off;
@@ -79,11 +78,11 @@ INSERT INTO q VALUES
 	(26, false, 'lower(label) = ''key5'''),
 	(27, false, 'lower(label) = U&''\212Aey3'''),
 	(28, false, 'lower(tlabel) = ''item5'''),
-	(29, true, '(doc->>''n'')::int IN (3, 4)'),
-	(30, true, '(doc->>''n'')::int = ANY (ARRAY[12, 13])'),
-	(31, true, '(doc->>''n'')::bigint > 13'),
-	(32, true, '(doc->>''f'')::float8 IN (3.5, 9.5)'),
-	(33, true, '(doc->>''b'')::bool'),
+	(29, false, '(doc->>''n'')::int IN (3, 4)'),
+	(30, false, '(doc->>''n'')::int = ANY (ARRAY[12, 13])'),
+	(31, false, '(doc->>''n'')::bigint > 13'),
+	(32, false, '(doc->>''f'')::float8 IN (3.5, 9.5)'),
+	(33, false, '(doc->>''b'')::bool'),
 	(34, false, '(doc->>''n'')::numeric = 3'),
 	(35, false, '(doc->>''d'')::date = date ''2026-01-04'''),
 	(36, true, 'status = ANY (''{s5,s9}''::d_text[])'),

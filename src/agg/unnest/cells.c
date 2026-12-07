@@ -539,10 +539,10 @@ sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 {
 	int			attno = 0;
 	Oid			vartype = InvalidOid;
-	bool		ok = true;
+	bool		ok = spec->vqual_prune_n == list_length(spec->vqual);
 
-	if (spec->vqual == NIL)
-		return true;
+	if (!ok || spec->vqual == NIL)
+		return ok;
 	foreach_ptr(Node, clause, spec->vqual)
 	{
 		const BoolExpr *or_be = (const BoolExpr *) clause;

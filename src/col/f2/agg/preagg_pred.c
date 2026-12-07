@@ -604,8 +604,11 @@ vq_find_leaf(const SiftF2GranOffer *o, int attno)
 SiftPreaggVqual *
 sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
 {
-	SiftPreaggVqual *vq = palloc0(sizeof(SiftPreaggVqual));
+	SiftPreaggVqual *vq;
 
+	if (spec->vqual_prune_n != list_length(spec->vqual))
+		return NULL;
+	vq = palloc0(sizeof(SiftPreaggVqual));
 	if (spec->vqual == NIL)
 	{
 		vq->always_true = true;

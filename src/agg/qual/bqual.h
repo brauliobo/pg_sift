@@ -51,8 +51,9 @@ extern SiftAggBq *sift_agg_bq_open_uncast(MemoryContext cx, const List *quals, c
 /* The rows of bs the clauses leave: its mask, n_active and all_active are set */
 extern void sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs);
 
-/* Text qual i of the clauses (agg/text_qual.h), of the column *attno of the input: a row it holds for in no string is left out; NULL past the last */
+/* Only the safe prefix and the residual scan quals after the batch quals can prune via the dictionary. */
+extern void sift_agg_bq_limit_text_pruning(SiftAggBq *bq, int safe_prefix, int nquals);
 struct SiftTextQual;
-extern const struct SiftTextQual *sift_agg_bq_text(const SiftAggBq *bq, int i, AttrNumber *attno);
+extern const struct SiftTextQual *sift_agg_bq_text(const SiftAggBq *bq, int *next, AttrNumber *attno);
 
 #endif							/* SIFT_AGG_QUAL_BQUAL_H */

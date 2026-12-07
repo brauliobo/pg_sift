@@ -1,0 +1,1 @@
+agg/vqual_prune_order	src/agg/plan/qual.c:sift_agg_compile_quals src/col/f2/agg/zones.c:agg_ext_preds src/col/f2/agg/zones.c:sift_f2_agg_zone_tests src/col/source_fold.c:setup_ranges

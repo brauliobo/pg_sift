@@ -262,13 +262,13 @@ VACUUM (FREEZE, ANALYZE) json_facts_tbl;
 CREATE TEMP TABLE json_cases (n serial, tag text, want_topn bool, want_prune bool, tmpl text);
 INSERT INTO json_cases (tag, want_topn, want_prune, tmpl) VALUES
 	('score_gt_agg',
-		false, true, $q$SELECT count(*), sum((metrics->>'score')::float8) FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500$q$),
+		false, false, $q$SELECT count(*), sum((metrics->>'score')::float8) FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500$q$),
 	('score_gt_topn',
-		true,  true, $q$SELECT id FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500 ORDER BY id LIMIT 20$q$),
+		true,  false, $q$SELECT id FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500 ORDER BY id LIMIT 20$q$),
 	('tier_eq_agg',
 		false, true, $q$SELECT count(*), sum(id) FROM @T WHERE metrics->>'tier' = 't03'$q$),
 	('tier_eq_topn',
-		true,  false, $q$SELECT id FROM @T WHERE metrics->>'tier' = 't03' ORDER BY id LIMIT 20$q$);
+		true,  NULL, $q$SELECT id FROM @T WHERE metrics->>'tier' = 't03' ORDER BY id LIMIT 20$q$);
 
 SELECT
 	s.store,
@@ -277,18 +277,17 @@ SELECT
 	r.same,
 	r.pushed,
 	r.no_filter,
-	CASE WHEN c.want_prune THEN r.pruned > 0 ELSE true END AS granules_pruned_ok
+	coalesce((r.pruned > 0) = c.want_prune, true) AS granules_pruned_ok
 FROM (VALUES ('sift_col', 'json_facts'), ('sift_table', 'json_facts_tbl')) s(store, tbl)
 CROSS JOIN json_cases c
 CROSS JOIN LATERAL olap_check(replace(c.tmpl, '@T', s.tbl), c.want_topn) r
 ORDER BY s.store, c.n;
 
--- Parallel Gather execution on messy mixed-type JSONB (2 dirty granules of 13):
--- clean granules must still prune in parallel (no SEC_VARIANT_EXC nuclear exclusion).
-CREATE TEMP TABLE json_par_cases (n serial, tag text, tmpl text);
-INSERT INTO json_par_cases (tag, tmpl) VALUES
-	('par_score_gt_agg', $q$SELECT count(*), sum((metrics->>'score')::float8) FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500$q$),
-	('par_tier_eq_agg',  $q$SELECT count(*), sum(id) FROM @T WHERE metrics->>'tier' = 't03'$q$);
+-- The text comparison can prune in parallel on mixed-type JSONB. The potentially raising float cast runs as a row filter.
+CREATE TEMP TABLE json_par_cases (n serial, tag text, want_prune bool, tmpl text);
+INSERT INTO json_par_cases (tag, want_prune, tmpl) VALUES
+	('par_score_gt_agg', false, $q$SELECT count(*), sum((metrics->>'score')::float8) FROM @T WHERE jsonb_typeof(metrics->'score') = 'number' AND (metrics->>'score')::float8 > 11500$q$),
+	('par_tier_eq_agg',  true,  $q$SELECT count(*), sum(id) FROM @T WHERE metrics->>'tier' = 't03'$q$);
 
 SELECT
 	s.store,
@@ -297,7 +296,7 @@ SELECT
 	r.gather_ok,
 	r.pushed,
 	r.no_filter,
-	r.pruned > 0 AS granules_pruned_ok,
+	(r.pruned > 0) = c.want_prune AS granules_pruned_ok,
 	r.diff = 0 AS except_all_clean
 FROM (VALUES ('sift_col', 'json_facts'), ('sift_table', 'json_facts_tbl')) s(store, tbl)
 CROSS JOIN json_par_cases c

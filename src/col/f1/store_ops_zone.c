@@ -278,10 +278,11 @@ shape_qual(Relation index, const SiftSrcLayout *lay, const Node *q, SiftSrcPrune
  * quals (SiftAggSpec.vqual)
  */
 SiftF1Scan
-sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
+sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, const SiftAggSpec *spec)
 {
+	const int	nprune = spec != NULL ? spec->vqual_prune_n : 0;
 	/* check-memory: allow the scan keys and quals of one statement */
-	SiftF1Scan	scan = {.prunes = palloc((nkeys + list_length(quals) + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS + 1) * sizeof(SiftSrcPrune))};
+	SiftF1Scan	scan = {.prunes = palloc((nkeys + nprune + SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS + 1) * sizeof(SiftSrcPrune))};
 	const SiftSrcLayout *lay = sift_f1_reader_of(false)->layout(index);
 
 	for (int i = 0; i < nkeys; i++)
@@ -305,8 +306,8 @@ sift_f1_key_scan(Relation index, ScanKey keys, int nkeys, const List *quals)
 				.types = SIFT_SRC_JT_ALL & ~SIFT_SRC_JT_NONE,.key = true};
 		}
 	}
-	foreach_ptr(Node, q, quals)
-		scan.nprunes += shape_qual(index, lay, q, &scan.prunes[scan.nprunes]);
+	for (int i = 0; i < nprune; i++)
+		scan.nprunes += shape_qual(index, lay, list_nth(spec->vqual, i), &scan.prunes[scan.nprunes]);
 	return scan;
 }
 
@@ -344,7 +345,7 @@ zone_scan_run(const struct SiftAggSpec *spec, struct SiftAggGroup *g, Relation h
 			  void *chunk_arg)
 {
 	SiftSrcFoldArgs a = {.spec = spec,.group = g,.stats = stats,.star = star,.host = index,.quals = sift_srcfold_scankey_quals(index, keys, nkeys)};
-	SiftF1Scan	scan = sift_f1_key_scan(index, keys, nkeys, spec->vqual);
+	SiftF1Scan	scan = sift_f1_key_scan(index, keys, nkeys, spec);
 
 	sift_f1_star_prunes(index, star, &scan);
 	SIFT_INVARIANT(nskip == 0 && router == NULL, "Format 1 has no device parts or scope summaries to scan index %u by", RelationGetRelid(index));
@@ -355,7 +356,7 @@ static void
 zone_scan_arms(struct SiftAggFuseCohort *cohort, const struct SiftAggScanArm *arms, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap)
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 zone arms");
-	SiftF1Scan	scan = index != NULL ? sift_f1_key_scan(index, keys, nkeys, NIL) : (SiftF1Scan) {0};
+	SiftF1Scan	scan = index != NULL ? sift_f1_key_scan(index, keys, nkeys, NULL) : (SiftF1Scan) {0};
 	F1Open		o = {.cx = cx,.snap = snap,.scan = &scan};
 
 	sift_srcfold_arms(cohort, arms, &(SiftSrcFoldArgs) {.host = index != NULL ? index : heap,.is_table = index == NULL,

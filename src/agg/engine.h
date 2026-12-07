@@ -340,6 +340,7 @@ typedef struct SiftAggSpec
 	List	   *jmembers;		/* of each member of a document the scan reads by a path (SiftAggCol.jmember): the attribute of the document, the leaf of the values and the type the member is read as (Integer nodes), then the keys from the document (String nodes) */
 	List	   *jsonqual;		/* the quals on the keys of jsonb documents the clauses of an operator class cannot say (agg/qual/jsonb.c) */
 	List	   *vqual;			/* the quals no scan key says (a column against a column, OR, a numeric against a constant), over the columns the scan decodes (agg/qual/bqual.h): they narrow every batch */
+	int			vqual_prune_n;	/* leading batch quals that can reject a granule before any raising qual */
 	bool		vqual_ordered;	/* true when vqual clauses must run in list order (via pg/pgx) to preserve raising semantics */
 	struct SiftAggExt *ext;		/* the dimensions of a star join or the array an unnest takes apart (agg/ext.h); NULL for the scan of the columns of one table */
 	Oid			text_indexoid;	/* a sift index whose search keeps the rows: its hits go to the scan as bridges (agg/text.c); InvalidOid without one */

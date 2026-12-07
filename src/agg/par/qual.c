@@ -144,7 +144,7 @@ par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	if (sp->vqual == NIL)
 		return true;
-	if (!sp->is_table || list_length(sp->vqual) > PAR_QUALS_MAX)
+	if (!sp->is_table || sp->vqual_prune_n != list_length(sp->vqual) || sp->vqual_prune_n > PAR_QUALS_MAX)
 		return false;
 	foreach_ptr(Node, clause, sp->vqual)
 		if (sh->nleaves >= PAR_LEAVES_MAX || !one_qual(clause, first, sh))

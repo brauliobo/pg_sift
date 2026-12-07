@@ -203,7 +203,8 @@ static bool
 spec_cube_aggs(const SiftAggSpec *spec, bool sketches, bool paths, bool sets)
 {
 	if (((spec->nsets != 0 || spec->nfuncs != 0) && !sets) || spec->ext != NULL || spec->text_queries != NIL || spec->jsonqual != NIL || spec->constant_groups ||
-		spec->lock_k != 0 || spec->rows || spec->affine || spec->scope_weights != NULL || spec->naggs < 1)
+		spec->lock_k != 0 || spec->rows || spec->affine || spec->scope_weights != NULL || spec->naggs < 1 ||
+		spec->vqual_prune_n != list_length(spec->vqual))
 		return false;
 	for (int j = 0; j < spec->naggs; j++)
 		if (!agg_cubeable(spec, &spec->agg[j], sketches, paths))

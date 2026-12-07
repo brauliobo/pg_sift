@@ -320,6 +320,7 @@ setup_bq(SiftSrcFold *f)
 	if (spec->vqual_ordered && f->residual != NIL)
 		f->bq_prefix = sift_agg_bq_open(f->cx, f->residual, &in, bq_col, f, NULL, false);
 	f->bq = sift_agg_bq_open(f->cx, f->clauses, &in, bq_col, f, spec->exec, spec->vqual_ordered);
+	sift_agg_bq_limit_text_pruning(f->bq, spec->vqual_prune_n, list_length(spec->vqual));
 	f->bq_uncast = sift_agg_bq_open_uncast(f->cx, f->clauses, &in, bq_col, f, spec->exec, spec->vqual_ordered);
 }
 
@@ -354,8 +355,9 @@ source_decides(MemoryContext cx, const SiftSrcFold *f, Node *clause)
 static void
 setup_ranges(SiftSrcFold *f)
 {
-	foreach_ptr(Node, clause, f->a.spec->vqual)
+	for (int i = 0; i < f->a.spec->vqual_prune_n; i++)
 	{
+		Node	   *clause = list_nth(f->a.spec->vqual, i);
 		SiftAggRangeSet set;
 
 		if (!sift_agg_ranges_of(f->cx, clause, 1, f->a.estate != NULL ? f->a.estate->es_param_list_info : NULL, &f->in, &set))

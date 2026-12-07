@@ -667,6 +667,7 @@ sift_agg_compile_quals(AggPlan *p)
 
 	p->spec.marker = NULL;
 	p->spec.vqual_ordered = false;
+	p->spec.vqual_prune_n = 0;
 	p->batch_quals = NIL;
 	if (!p->is_table && p->index != NULL)
 		sift_agg_input_init_info(&bq_in, p->index);
@@ -723,6 +724,8 @@ sift_agg_compile_quals(AggPlan *p)
 				return false;
 			}
 		}
+		if (!ri_raises && prev_max_raising < 0)
+			p->spec.vqual_prune_n = list_length(p->spec.vqual);
 		prev_max_stage = Max(prev_max_stage, max_st);
 		if (ri_raises)
 			prev_max_raising = Max(prev_max_raising, max_st);

@@ -214,8 +214,9 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStar
 	if (estate != NULL)
 		sift_agg_input_bind(&in, estate);
 	*n = 0;
-	foreach_ptr(Node, clause, spec->vqual)
+	for (int i = 0; i < spec->vqual_prune_n; i++)
 	{
+		Node	   *clause = list_nth(spec->vqual, i);
 		SiftAggRangeSet set;
 		SiftColPrune *kids;
 		bool		ok;
@@ -229,8 +230,8 @@ sift_f2_agg_zone_tests(const SiftAggSpec *spec, Relation host, const SiftAggStar
 			continue;
 		kids = palloc(set.nranges * sizeof(SiftColPrune));
 		ok = true;
-		for (int i = 0; i < set.nranges && ok; i++)
-			ok = range_test(&in, first, &set.range[i], &kids[i]);
+		for (int r = 0; r < set.nranges && ok; r++)
+			ok = range_test(&in, first, &set.range[r], &kids[r]);
 		if (ok)
 			zones[(*n)++] = (SiftColPrune) {.any = true,.nkids = set.nranges,.kids = kids};
 		stats->src_filters += ok && set.periodic;
@@ -707,14 +708,18 @@ agg_ext_preds(const SiftAggSpec *spec, const SiftColSchema *schema, const int *f
 
 	*out = NULL;
 	*nout = 0;
-	if (spec->vqual == NIL)
+	if (spec->vqual_prune_n == 0)
 		return;
-	preds = palloc(list_length(spec->vqual) * sizeof(SiftColPred));
-	foreach_ptr(Node, clause, spec->vqual)
+	preds = palloc(spec->vqual_prune_n * sizeof(SiftColPred));
+	for (int i = 0; i < spec->vqual_prune_n; i++)
+	{
+		Node	   *clause = list_nth(spec->vqual, i);
+
 		if (extract_iin_pred(spec, schema, first, in, desc, clause, &preds[n]) ||
 			extract_column_pred(spec, schema, first, in, desc, clause, &preds[n]) ||
 			extract_json_leaf_pred(spec, schema, clause, &preds[n]))
 			n++;
+	}
 	*out = preds;
 	*nout = n;
 }
