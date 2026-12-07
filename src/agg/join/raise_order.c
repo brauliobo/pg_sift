@@ -801,8 +801,11 @@ path_always_read_first(Path *p, Relids dim_rels, bool need_block)
 	if (p == NULL || p->param_info != NULL)
 		return false;
 	if ((IsA(p, AggPath) && (((AggPath *) p)->aggstrategy == AGG_HASHED || ((AggPath *) p)->aggstrategy == AGG_PLAIN)) ||
-		IsA(p, SortPath) || IsA(p, MaterialPath) ||
-		(IsA(p, UniquePath) && ((UniquePath *) p)->umethod == UNIQUE_PATH_HASH))
+		IsA(p, SortPath) || IsA(p, MaterialPath)
+#if PG_VERSION_NUM < 190000
+		|| (IsA(p, UniquePath) && ((UniquePath *) p)->umethod == UNIQUE_PATH_HASH)
+#endif
+		)
 	{
 		in = whole_input(p);
 		return path_always_read_first(in, dim_rels, false);
