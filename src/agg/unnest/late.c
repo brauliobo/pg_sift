@@ -7,9 +7,13 @@
 #include "executor/executor.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 
+#include "agg/expr/num.h"
 #include "agg/ext.h"
+#include "agg/plan/lateral_union.h"
+#include "agg/plan/qual.h"
 #include "agg/unnest/late.h"
 #include "agg/unnest/jsonb.h"
 
@@ -88,26 +92,140 @@ sift_agg_late_joined(const SiftAggExt *x)
 	return false;
 }
 
-/* an item that reads what the pair does not hold raises only when it may read the late column: count(*) FILTER (WHERE d.flag AND e->>'kind' = 'b') reads none; a FILTER reading foreign columns refuses */
+typedef struct ForeignShortCtx
+{
+	const AggPlan *p;
+	bool		in_short;
+} ForeignShortCtx;
+
+static bool
+has_foreign_var(Node *n, const AggPlan *p)
+{
+	ToExec		t = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
+
+	(void) to_exec(n, &t);
+	return t.foreign;
+}
+
+static bool
+foreign_short_walker(Node *n, ForeignShortCtx *c)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, CaseExpr))
+	{
+		const CaseExpr *cx = (const CaseExpr *) n;
+		const bool	prev = c->in_short;
+		bool		hit = false;
+
+		if (sift_agg_is_lateral_arm_case(c->p->root, cx))
+		{
+			foreach_node(CaseWhen, w, cx->args)
+				if (foreign_short_walker((Node *) w->result, c))
+					return true;
+			return foreign_short_walker((Node *) cx->defresult, c);
+		}
+		if (reads_late(n, unconstify(AggPlan *, c->p)) && (c->in_short || has_foreign_var(n, c->p)))
+			return true;
+		if (foreign_short_walker((Node *) cx->arg, c))
+			return true;
+		c->in_short = true;
+		foreach_node(CaseWhen, w, cx->args)
+		{
+			if (cx->arg == NULL && foreach_current_index(w) == 0)
+			{
+				c->in_short = prev;
+				hit = foreign_short_walker((Node *) w->expr, c);
+				c->in_short = true;
+			}
+			else
+				hit = foreign_short_walker((Node *) w->expr, c);
+			if (hit || foreign_short_walker((Node *) w->result, c))
+			{
+				c->in_short = prev;
+				return true;
+			}
+		}
+		hit = foreign_short_walker((Node *) cx->defresult, c);
+		c->in_short = prev;
+		return hit;
+	}
+	if (IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr) || is_andclause(n) || is_orclause(n))
+	{
+		if (reads_late(n, unconstify(AggPlan *, c->p)) && (c->in_short || has_foreign_var(n, c->p)))
+			return true;
+		if (IsA(n, CoalesceExpr) || is_andclause(n) || is_orclause(n))
+		{
+			const List *args = IsA(n, CoalesceExpr) ? ((const CoalesceExpr *) n)->args : ((const BoolExpr *) n)->args;
+			const bool	prev = c->in_short;
+
+			foreach_ptr(Node, a, args)
+			{
+				if (foreach_current_index(a) == 1)
+					c->in_short = true;
+				if (foreign_short_walker(a, c))
+				{
+					c->in_short = prev;
+					return true;
+				}
+			}
+			c->in_short = prev;
+			return false;
+		}
+		return false;
+	}
+	if (c->in_short && reads_late(n, unconstify(AggPlan *, c->p)))
+		return true;
+	return expression_tree_walker(n, foreign_short_walker, c);
+}
+
+static bool
+foreign_short_gates_late(const AggPlan *p, Node *n)
+{
+	ForeignShortCtx c = {.p = p,.in_short = false};
+
+	return foreign_short_walker(n, &c);
+}
+
+static Node *
+resolve_placeholders(const AggPlan *p, Node *n)
+{
+	Node	   *out;
+
+	if (n == NULL)
+		return NULL;
+	if (!sift_agg_placeholder_values(unconstify(AggPlan *, p), n, &out))
+		return n;
+	return sift_agg_placeholder_strip(out);
+}
+
+/* an item that reads what the pair does not hold raises only when it may read the late column: count(*) FILTER (WHERE d.flag AND e->>'kind' = 'b') reads none; a FILTER or short-circuiting arg reading foreign columns refuses */
 static List *
 item_of(const AggPlan *p, Expr *filter, List *args, bool *ok)
 {
-	ToExec		t = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
-	Node	   *f = to_exec((Node *) filter, &t);
-	Node	   *a = to_exec((Node *) args, &t);
+	Node	   *rf = resolve_placeholders(p, (Node *) filter);
+	Node	   *ra = resolve_placeholders(p, (Node *) args);
+	ToExec		tf = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
+	ToExec		ta = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
+	Node	   *f = to_exec(rf, &tf);
+	Node	   *a = to_exec(ra, &ta);
+	const bool	filter_late = reads_late(rf, unconstify(AggPlan *, p));
+	const bool	args_late = reads_late(ra, unconstify(AggPlan *, p));
 
-	if (!t.elem_read)
+	if (!tf.elem_read && !ta.elem_read)
 		return NIL;
-	if (!t.foreign)
+	if (!tf.foreign && !ta.foreign)
 		return list_make2(f != NULL ? f : (Node *) makeBoolConst(true, false), a);
-	if (!reads_late((Node *) list_make2(filter, args), unconstify(AggPlan *, p)))
+	if (!filter_late && !args_late)
 		return NIL;
-	if (filter != NULL)
+	if (tf.foreign || (ta.foreign && args_late && foreign_short_gates_late(p, ra)))
 	{
 		*ok = false;
 		return NIL;
 	}
-	return always();
+	if (f == NULL)
+		return always();
+	return args_late ? list_make1(f) : list_make2(f, NIL);
 }
 
 static bool
@@ -124,6 +242,8 @@ sift_agg_late_probe_plan(const AggPlan *p, bool *ok)
 {
 	List	   *items = NIL;
 	List	   *item;
+	List	   *exprs;
+	Node	   *having;
 
 	*ok = true;
 	if (!has_late_column(&p->xseed->elem) || p->xseed->late_joined)
@@ -133,7 +253,9 @@ sift_agg_late_probe_plan(const AggPlan *p, bool *ok)
 	foreach_ptr(Expr, key, sift_agg_group_exprs_of(p->root))
 		if ((item = item_of(p, NULL, list_make1(key), ok)) != NIL)
 			items = lappend(items, item);
-	foreach_ptr(Node, n, pull_var_clause((Node *) list_make2(p->out->reltarget->exprs, p->root->parse->havingQual), PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
+	exprs = sift_vn_rewrite_target(p->out->reltarget);
+	having = sift_vn_rewrite_aggs(p->root->parse->havingQual);
+	foreach_ptr(Node, n, pull_var_clause((Node *) list_make2(exprs, having), PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
 	{
 		const Aggref *a = (const Aggref *) n;
 		List	   *args = NIL;

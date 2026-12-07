@@ -207,5 +207,56 @@ SELECT * FROM check_query('plain filter fact array_elements', $q$
  FROM facts_arr f
  LEFT JOIN LATERAL jsonb_array_elements(f.items) e ON e->>'kind' = 'm_total'
 $q$);
+-- Rewritten CASE->FILTER and non-rewritten CASE on joined dim must not raise eagerly on late columns when d.flag is false.
+SELECT * FROM check_query('case dim each', $q$
+ SELECT count(*), sum(CASE WHEN d.flag THEN e.value::float8 END)
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('case dim each_text', $q$
+ SELECT count(*), sum(CASE WHEN d.flag THEN e.value::float8 END)
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each_text(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('case dim each table', $q$
+ SELECT count(*), sum(CASE WHEN d.flag THEN e.value::float8 END)
+ FROM facts_tbl f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('case dim array_elements', $q$
+ SELECT count(*), sum(CASE WHEN d.flag THEN (e->>'q')::float8 END)
+ FROM facts_arr f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_array_elements(f.items) e ON e->>'kind' = 'm_total'
+$q$);
+SELECT * FROM check_query('count case else 0 dim each', $q$
+ SELECT count(*), count(CASE WHEN d.flag THEN e.value::int ELSE 0 END) AS c
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('having case dim each', $q$
+ SELECT f.dim_a_id % 3 AS k, sum(CASE WHEN d.flag THEN e.value::float8 END) AS s
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+ GROUP BY 1 HAVING sum(CASE WHEN d.flag THEN e.value::float8 END) > 0
+$q$);
+-- GROUPING SETS with fact/elem-only FILTER (WHERE e.value::float8 >= 8.0), including foreign args, keeps the scan.
+SELECT * FROM check_query('gsets elem filter each', $q$
+ SELECT f.dim_a_id % 3 AS k, e.key, sum(e.value::float8) FILTER (WHERE e.value::float8 >= 8.0) AS s
+ FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id < 20000
+ GROUP BY GROUPING SETS ((f.dim_a_id % 3, e.key), (f.dim_a_id % 3))
+$q$);
+SELECT * FROM check_query('gsets foreign arg elem filter each', $q$
+ SELECT f.dim_a_id % 3 AS k, e.key, count(d.id) FILTER (WHERE e.value::float8 >= 8.0) AS n
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id < 20000
+ GROUP BY GROUPING SETS ((f.dim_a_id % 3, e.key), (f.dim_a_id % 3))
+$q$);
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE facts_arr_tbl, facts_arr, facts_tbl, le_d, facts;

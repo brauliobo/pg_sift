@@ -528,6 +528,79 @@ sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx)
 	return true;
 }
 
+static bool
+collect_uncond_walker(Node *n, List **uncond)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, SubPlan) || IsA(n, SubLink) || IsA(n, Aggref) || IsA(n, WindowFunc) || IsA(n, PlaceHolderVar))
+		return false;
+	if (IsA(n, CaseExpr))
+	{
+		const CaseExpr *cx = (const CaseExpr *) n;
+
+		*uncond = lappend(*uncond, n);
+		collect_uncond_walker((Node *) cx->arg, uncond);
+		if (cx->arg == NULL && cx->args != NIL)
+			collect_uncond_walker((Node *) linitial_node(CaseWhen, cx->args)->expr, uncond);
+		return false;
+	}
+	if (IsA(n, CoalesceExpr))
+	{
+		const CoalesceExpr *cx = (const CoalesceExpr *) n;
+
+		if (cx->args != NIL)
+			collect_uncond_walker((Node *) linitial(cx->args), uncond);
+		return false;
+	}
+	if (IsA(n, MinMaxExpr))
+		return false;
+	if (is_andclause(n) || is_orclause(n))
+	{
+		const BoolExpr *bx = (const BoolExpr *) n;
+
+		if (bx->args != NIL)
+			collect_uncond_walker((Node *) linitial(bx->args), uncond);
+		return false;
+	}
+	if (!IsA(n, Var) && !IsA(n, Const) && !IsA(n, Param))
+		*uncond = lappend(*uncond, n);
+	return expression_tree_walker(n, collect_uncond_walker, uncond);
+}
+
+static Node *
+mask_uncond_mutator(Node *n, const List *uncond)
+{
+	if (n == NULL)
+		return NULL;
+	if (list_member(uncond, n))
+		return (Node *) makeVar(1, 1, exprType(n), -1, InvalidOid, 0);
+	return expression_tree_mutator(n, mask_uncond_mutator, unconstify(List *, uncond));
+}
+
+static bool
+branch_needs_short(Node *branch, const List *uncond)
+{
+	if (branch == NULL || !agg_node_may_raise(branch))
+		return false;
+	if (uncond == NIL)
+		return true;
+	return agg_node_may_raise(mask_uncond_mutator(copyObject(branch), uncond));
+}
+
+static Node *
+walk_short_branch(Node *branch, Node *(*fn) (Node *, void *), void *ctx, int *in_short, const List *uncond)
+{
+	Node	   *out;
+
+	if (*in_short == 0 && !branch_needs_short(branch, uncond))
+		return fn(branch, ctx);
+	(*in_short)++;
+	out = fn(branch, ctx);
+	(*in_short)--;
+	return out;
+}
+
 Node *
 sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short)
 {
@@ -535,35 +608,59 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 	{
 		CaseExpr   *cx = makeNode(CaseExpr);
 		List	   *args = NIL;
+		List	   *uncond = NIL;
 		const bool	arm_dispatch = sift_agg_is_lateral_arm_case(root, (const CaseExpr *) n);
 
 		*cx = *(const CaseExpr *) n;
+		if (!arm_dispatch && *in_short == 0)
+		{
+			collect_uncond_walker((Node *) cx->arg, &uncond);
+			if (cx->arg == NULL && cx->args != NIL)
+				collect_uncond_walker((Node *) linitial_node(CaseWhen, cx->args)->expr, &uncond);
+		}
 		cx->arg = (Expr *) fn((Node *) cx->arg, ctx);
-		if (!arm_dispatch)
-			(*in_short)++;
 		foreach_node(CaseWhen, w, cx->args)
 		{
 			CaseWhen   *nw = makeNode(CaseWhen);
 
 			*nw = *w;
-			if (!arm_dispatch && cx->arg == NULL && foreach_current_index(w) == 0)
+			if (arm_dispatch)
 			{
-				(*in_short)--;
 				nw->expr = (Expr *) fn((Node *) w->expr, ctx);
-				(*in_short)++;
+				nw->result = (Expr *) fn((Node *) w->result, ctx);
 			}
 			else
-				nw->expr = (Expr *) fn((Node *) w->expr, ctx);
-			nw->result = (Expr *) fn((Node *) w->result, ctx);
+			{
+				nw->expr = (cx->arg == NULL && foreach_current_index(w) == 0) ?
+					(Expr *) fn((Node *) w->expr, ctx) :
+					(Expr *) walk_short_branch((Node *) w->expr, fn, ctx, in_short, uncond);
+				nw->result = (Expr *) walk_short_branch((Node *) w->result, fn, ctx, in_short, uncond);
+			}
 			args = lappend(args, nw);
 		}
 		cx->args = args;
-		cx->defresult = (Expr *) fn((Node *) cx->defresult, ctx);
-		if (!arm_dispatch)
-			(*in_short)--;
+		cx->defresult = arm_dispatch ? (Expr *) fn((Node *) cx->defresult, ctx) :
+			(Expr *) walk_short_branch((Node *) cx->defresult, fn, ctx, in_short, uncond);
+		list_free(uncond);
 		return (Node *) cx;
 	}
-	if (IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
+	if (IsA(n, CoalesceExpr))
+	{
+		CoalesceExpr *cx = makeNode(CoalesceExpr);
+		List	   *args = NIL;
+		List	   *uncond = NIL;
+
+		*cx = *(const CoalesceExpr *) n;
+		if (*in_short == 0 && cx->args != NIL)
+			collect_uncond_walker((Node *) linitial(cx->args), &uncond);
+		foreach_ptr(Node, a, cx->args)
+			args = lappend(args, foreach_current_index(a) == 0 ? fn(a, ctx) :
+						   walk_short_branch(a, fn, ctx, in_short, uncond));
+		cx->args = args;
+		list_free(uncond);
+		return (Node *) cx;
+	}
+	if (IsA(n, MinMaxExpr))
 	{
 		Node	   *out;
 
@@ -576,17 +673,16 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 	{
 		BoolExpr   *bx = makeNode(BoolExpr);
 		List	   *args = NIL;
+		List	   *uncond = NIL;
 
 		*bx = *(const BoolExpr *) n;
+		if (*in_short == 0 && bx->args != NIL)
+			collect_uncond_walker((Node *) linitial(bx->args), &uncond);
 		foreach_ptr(Node, a, bx->args)
-		{
-			if (foreach_current_index(a) == 1)
-				(*in_short)++;
-			args = lappend(args, fn(a, ctx));
-		}
-		if (list_length(bx->args) > 1)
-			(*in_short)--;
+			args = lappend(args, foreach_current_index(a) == 0 ? fn(a, ctx) :
+						   walk_short_branch(a, fn, ctx, in_short, uncond));
 		bx->args = args;
+		list_free(uncond);
 		return (Node *) bx;
 	}
 	return expression_tree_mutator(n, fn, ctx);
