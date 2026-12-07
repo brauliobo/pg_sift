@@ -407,9 +407,9 @@ scope_param_null	-	n/a(prepared)
 scope_param_topn_generic	-	n/a(prepared)
 scope_initplan_array	Sift Scope Scan	scope:t,single:f:cost
 scope_initplan_scalar	Sift Aggregate	scope:f:cost,single:f:no_source,single:t
-scope_keytable_in	Sift Aggregate	scope:f:scope,single:t
-scope_keytable_exists	Sift Aggregate	scope:f:scope,single:t
-scope_keytable_empty	Sift Aggregate	scope:f:scope,single:t
+scope_keytable_in	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_exists	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_empty	Sift Aggregate	scope:f:cost,single:t
 scope_keytable_join_one	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_null	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_many	Sift Aggregate	scope:f:scope,single:t

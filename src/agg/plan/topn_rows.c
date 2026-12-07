@@ -289,7 +289,7 @@ sift_agg_rows_compile(AggPlan *p, uint32 k)
 
 /* the rows of the node in the order of the statement: a node that keeps the rows tying on the keys it reads is sorted on the others above it */
 static Path *
-rows_sorted(PlannerInfo *root, RelOptInfo *out, Path *path)
+rows_sorted(PlannerInfo *root, RelOptInfo *out, Path *path, double tie_rows)
 {
 	int			presorted;
 
@@ -297,20 +297,31 @@ rows_sorted(PlannerInfo *root, RelOptInfo *out, Path *path)
 		return path;
 	if (presorted == 0)
 		return (Path *) create_sort_path(root, out, path, root->sort_pathkeys, root->limit_tuples);
-	return (Path *) create_incremental_sort_path(root, out, path, root->sort_pathkeys, presorted, root->limit_tuples);
+	Path	   *sort = (Path *) create_incremental_sort_path(root, out, path, root->sort_pathkeys, presorted, root->limit_tuples);
+	const double first_rows = Max(Min(tie_rows, path->rows), 1.0);
+	const Cost first_input = path->startup_cost + (path->total_cost - path->startup_cost) * first_rows / Max(path->rows, 1.0);
+	Path		first = {0};
+
+	/* The shortlist retains a full boundary group. Estimating groups from just the shortlist can underprice the first group. */
+	sift_cost_internal_sort(&first, root, first_input, first_rows, path->pathtarget->width, 0, work_mem, root->limit_tuples);
+	sort->startup_cost = Max(sort->startup_cost, first.startup_cost);
+	sort->total_cost = Max(sort->total_cost, first.total_cost + path->total_cost - first_input);
+	return sort;
 }
 
-/* the rows the node keeps: the best K, and with ties every row of the group of the keys it reads that holds the K-th */
+/* The best K plus the boundary group, sized from the original input. */
 static double
-rows_kept(const AggPlan *p, uint32 k, double offered)
+rows_kept(const AggPlan *p, uint32 k, double offered, double *tie_rows)
 {
 	List	   *exprs = NIL;
 
+	*tie_rows = 0;
 	if (!p->spec.topk_ties)
 		return Min((double) k, offered);
 	foreach_node(SortGroupClause, sgc, list_copy_head(p->root->parse->sortClause, p->spec.ntopk))
 		exprs = lappend(exprs, get_sortgroupclause_expr(sgc, p->root->parse->targetList));
-	return Min(offered, k + offered / estimate_num_groups(p->root, exprs, offered, NULL, NULL));
+	*tie_rows = offered / estimate_num_groups(p->root, exprs, offered, NULL, NULL);
+	return Min(offered, k + *tie_rows);
 }
 
 /* rows of the heap of rel read by their address: a tuple each, and a random page for each page they are on (one a row, at most the table's) that the cache does not hold */
@@ -422,8 +433,9 @@ static Path *
 rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dims, Cost dims_startup, Cost dims_total)
 {
 	PlannerInfo *root = p->root;
+	double		tie_rows;
 	const double bound = Min((double) k, offered),
-				kept = rows_kept(p, k, offered),
+				kept = rows_kept(p, k, offered, &tie_rows),
 				page = Min(Max(k - offset_rows(root->parse), 1.0), offered);
 	List	   *order = p->spec.ntopk < list_length(root->parse->sortClause) ? make_pathkeys_for_sortclauses(root, list_copy_head(root->parse->sortClause, p->spec.ntopk), root->parse->targetList) : root->sort_pathkeys;
 	const QualCost target = p->out->reltarget->cost;
@@ -443,7 +455,7 @@ rows_path(AggPlan *p, uint32 k, double offered, Cost scan, double fed, List *dim
 		p->spec.serial_because = sift_agg_par_rows_serial_why(root, p->rel, dims != NIL);
 	sift_agg_force_price(&path->path);
 	path->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, NIL);
-	return rows_sorted(root, p->out, &path->path);
+	return rows_sorted(root, p->out, &path->path, tie_rows);
 }
 
 void

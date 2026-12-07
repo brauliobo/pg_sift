@@ -71,7 +71,7 @@ ts_readings_all_daily	Sift Aggregate	single:t
 ts_readings_latest	Sift Distinct On	index:t
 ts_sessionize	-	single:f:other
 ts_weblog_status_hour	-	single:f:cost
-pred_eq_low_card	Sift Aggregate	single:t
+pred_eq_low_card	-	single:f:cost
 pred_eq_high_card	-	single:f:cost
 pred_in_list_status	Sift Aggregate	single:t
 pred_range_amount	Sift Aggregate	single:t
@@ -407,9 +407,9 @@ scope_param_null	-	n/a(prepared)
 scope_param_topn_generic	-	n/a(prepared)
 scope_initplan_array	Sift Scope Scan	scope:t,single:f:cost
 scope_initplan_scalar	Sift Scope Summary	scope:t,single:f:no_source,single:f:cost
-scope_keytable_in	Sift Aggregate	scope:f:scope,single:t
-scope_keytable_exists	Sift Aggregate	scope:f:scope,single:t
-scope_keytable_empty	Sift Aggregate	scope:f:scope,single:t
+scope_keytable_in	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_exists	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_empty	Sift Aggregate	scope:f:cost,single:t
 scope_keytable_join_one	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_null	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_many	Sift Aggregate	scope:f:scope,single:t

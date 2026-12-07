@@ -161,10 +161,11 @@ cheap_native_path(const RelOptInfo *rel, const Path *path, bool is_table)
 	if (path == NULL || !IsA(path, IndexPath) || (!is_table && path->pathtype == T_IndexOnlyScan && rel->allvisfrac < 1.0))
 		return false;
 	const IndexPath *ip = (const IndexPath *) path;
+	const Cost open = SIFT_OPEN_OPS * cpu_operator_cost;
 
 	if (!sift_store_ops_may_own(ip->indexinfo->relam, false))
 		return true;
-	if (path->total_cost >= SIFT_OPEN_OPS * cpu_operator_cost)
+	if (Max(path->startup_cost, path->total_cost - path->startup_cost) >= open)
 		return false;
 	foreach_node(IndexClause, ic, ip->indexclauses)
 	{
