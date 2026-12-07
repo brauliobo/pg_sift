@@ -398,7 +398,7 @@ sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask
 			sift_agg_refuse_leave_level(prev);
 			*sa = *t;
 		}
-		else if (sa != NULL && ((cost && !sa->used && arm_why(sa) != AGG_REFUSE_COST) || (shape && sa->of_shape)))
+		else if (sa != NULL && !sa->used && ((cost && arm_why(sa) != AGG_REFUSE_COST) || (shape && sa->of_shape && isinf(sa->scan) && (propagate_mask & 2U))))
 			*sa = *t;
 	}
 	if (cost_arm == NULL)

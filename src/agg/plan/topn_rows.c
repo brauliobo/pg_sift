@@ -550,7 +550,8 @@ double
 sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, const SiftAggSpec *spec, Cost *open, Cost *scan, bool *walks)
 {
 	const SiftOrderOps *order = sift_store_order_ops(ix->indexoid, false);
-	const double walked = order != NULL && order->walk_rows != NULL ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
+	const bool can_walk = order != NULL && order->walk_rows != NULL;
+	const double walked = can_walk ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
 				fed = walked >= 0 ? Min(walked, rel->tuples) : rel->rows;
 	PathTarget	target = {.exprs = NIL};
 	RelOptInfo	scan_rel = *rel;
@@ -560,7 +561,7 @@ sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, 
 	*walks = walked >= 0;
 	if (*walks)
 		*scan = *open + heap_fetch_cost(rel, fed);
-	if (order->walk_rows != NULL)
+	if (can_walk)
 		*scan += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	return fed;
 }

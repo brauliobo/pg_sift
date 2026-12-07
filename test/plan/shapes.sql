@@ -463,8 +463,6 @@ FROM events e JOIN parents p ON p.id = e.skew_id WHERE e.deleted_at IS NULL AND 
 GROUP BY p.id, p.name ORDER BY cur DESC, p.id LIMIT 20;
 
 -- name: dirty_pages_set
--- gap: S113-20
--- the open of the scan (SIFT_OPEN_OPS) is priced 117.5 of its 366 units while it runs 0.6 of its 4.6 million instructions: the scan runs 20% fewer instructions than the normal plan and is priced 22% over it
 -- area: table
 SELECT kind, count(*) AS n, sum(amount) AS total FROM events_dirty WHERE set_id = 3 AND ts >= date '2024-01-01' AND ts < date '2025-01-01' GROUP BY 1 ORDER BY 1;
 

@@ -479,15 +479,20 @@ index_total(TopNPlan *p, double k, double page)
 	const double clustered = leading_key_clustered(p);
 	const double walked = index_walk_rows(p, k, false);
 	const double read = clustered * Min(p->rel->tuples, k / sel + 4.0 * SIFT_VEC_LEN) + (1.0 - clustered) * p->rel->tuples;
+	const Query *q = p->root->parse;
+	PathTarget target = {.exprs = get_sortgrouplist_exprs(q->sortClause, q->targetList)};
+	RelOptInfo scan_rel = *p->rel;
 	Cost		open,
 				scan;
 
-	p->spec.is_table ? sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan) : sift_agg_scan_price(p->root, p->rel, p->index, 0, NIL, &open, &scan);
+	scan_rel.reltarget = &target;
+	sift_agg_source_scan_price(p->root, &scan_rel, p->src, 0, &open, &scan);
 	if (walked >= 0)
 		return open + (sift_agg_fetch_cost(false) + cpu_operator_cost) * Min(walked, p->rel->tuples) + cpu_tuple_cost * k;
 	if (!p->spec.is_table && !p->spec.with_ties && !ordered && sift_agg_gpu_topn_forced(&p->spec))
 		return open + cpu_tuple_cost * k;
-	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + cpu_tuple_cost * k + cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
+	return open + (scan - open) * read / Max(p->rel->tuples, 1.0) + (cpu_tuple_cost + sift_agg_fetch_cost(p->spec.is_table)) * k +
+		cpu_operator_cost * read * (p->spec.nkeys + list_length(p->quals)) +
 		sift_agg_topk_offset_cost(ordered ? Min(k, p->rel->rows) : p->rel->rows, k, page);
 }
 

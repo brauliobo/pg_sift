@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "nodes/nodeFuncs.h"
+#include "nodes/plannodes.h"
 #include "optimizer/optimizer.h"
 
 #include "agg/safety.h"
@@ -44,7 +45,19 @@ sift_agg_session_dependent(Node *n)
 		case T_String:
 		case T_Boolean:
 		case T_BitString:
+		case T_PartitionPruneStepCombine:
 			return false;
+		case T_PartitionPruneInfo:
+			return sift_agg_session_dependent((Node *) ((const PartitionPruneInfo *) n)->prune_infos);
+		case T_PartitionedRelPruneInfo:
+			{
+				const PartitionedRelPruneInfo *p = (const PartitionedRelPruneInfo *) n;
+
+				return sift_agg_session_dependent((Node *) p->initial_pruning_steps) ||
+					sift_agg_session_dependent((Node *) p->exec_pruning_steps);
+			}
+		case T_PartitionPruneStepOp:
+			return sift_agg_session_dependent((Node *) ((const PartitionPruneStepOp *) n)->exprs);
 		default:
 			return session_value(n, NULL) || contain_mutable_functions(n);
 	}

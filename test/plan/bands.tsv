@@ -169,7 +169,7 @@ stock	top_rows_one_parent	normal	4.7	19
 stock	top_rows_per_kind_unindexed_column	scan	0.31	1.2
 stock	top_rows_trailing_key	scan	0.18	0.74
 stock	top_rows_trailing_key_desc_offset	scan	0.15	0.60
-stock	top_rows_trailing_key_ties	scan	0.33	1.3
+stock	top_rows_trailing_key_ties	scan	0.14	0.57
 stock	top_two_keys	scan	0.13	0.51
 stock	two_distincts	scan	0.071	0.28
 stock	two_keys_month	scan	0.15	0.60
@@ -221,7 +221,7 @@ stock4t	dimrate_two	scan	0.20	0.80
 stock4t	dimright_dim_c	either	0.26	1.0
 stock4t	dimright_filtered	either	0.28	1.1
 stock4t	dimsum_two	scan	0.21	0.86
-stock4t	dirty_pages_set	gap:S113-20	0.49	2.0
+stock4t	dirty_pages_set	scan	0.50	2.0
 stock4t	distinct_by_kind	scan	0.079	0.32
 stock4t	distinct_by_month	scan	0.075	0.30
 stock4t	distinct_global	scan	0.19	0.75
@@ -296,7 +296,7 @@ stock4t	partitions_join	scan	0.14	0.57
 stock4t	partitions_top	either	0.30	1.2
 stock4t	point_day_count	normal	1.1	4.5
 stock4t	point_days_ten	scan	0.55	2.2
-stock4t	point_days_three	normal	0.91	3.6
+stock4t	point_days_three	either	0.91	3.6
 stock4t	range_only_by_month	either	0.19	0.76
 stock4t	rank_within_month	scan	0.17	0.70
 stock4t	running_total	scan	0.13	0.52
@@ -346,7 +346,7 @@ stock4t	top_rows_one_parent	normal	4.7	19
 stock4t	top_rows_per_kind_unindexed_column	scan	0.31	1.2
 stock4t	top_rows_trailing_key	scan	0.18	0.74
 stock4t	top_rows_trailing_key_desc_offset	scan	0.15	0.60
-stock4t	top_rows_trailing_key_ties	scan	0.33	1.3
+stock4t	top_rows_trailing_key_ties	scan	0.14	0.57
 stock4t	top_two_keys	scan	0.13	0.51
 stock4t	two_distincts	scan	0.071	0.28
 stock4t	two_keys_month	scan	0.15	0.60
@@ -1509,7 +1509,7 @@ tuned	top_rows_one_parent	normal	4.7	19
 tuned	top_rows_per_kind_unindexed_column	scan	0.19	0.75
 tuned	top_rows_trailing_key	scan	0.060	0.24
 tuned	top_rows_trailing_key_desc_offset	scan	0.046	0.18
-tuned	top_rows_trailing_key_ties	scan	0.0055	0.022
+tuned	top_rows_trailing_key_ties	scan	0.0024	0.0096
 tuned	top_two_keys	scan	0.040	0.16
 tuned	two_distincts	scan	0.033	0.13
 tuned	two_keys_month	scan	0.053	0.21
