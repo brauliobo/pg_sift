@@ -58,6 +58,12 @@ BEGIN
 EXCEPTION WHEN OTHERS THEN RETURN 'ERR ' || SQLSTATE || ' ' || SQLERRM;
 END $$;
 
+CREATE FUNCTION pg_temp.plan_matches(statement text, do_analyze bool, format1 text, format2 text)
+RETURNS bool LANGUAGE sql AS $$
+  SELECT pg_temp.plan_source(statement, do_analyze)
+         = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN format1 ELSE format2 END
+$$;
+
 CREATE FUNCTION pg_temp.rating_rows(statement text) RETURNS TABLE (period text, key text, n bigint) LANGUAGE plpgsql AS $$
 BEGIN
   RETURN QUERY EXECUTE format('EXECUTE %I', statement);
@@ -65,7 +71,7 @@ END $$;
 
 SET max_parallel_workers_per_gather = 0;
 PREPARE ratings_serial AS :q;
-SELECT pg_temp.plan_source('ratings_serial', false);
+SELECT pg_temp.plan_matches('ratings_serial', false, 'PostgreSQL plan', 'Sift Aggregate') AS serial_plan;
 SELECT runq(:'q', false) = runq(:'q', true) AS serial_clean_parity;
 
 SET max_parallel_workers_per_gather = 2;
@@ -74,26 +80,28 @@ PREPARE ratings_native AS :q;
 SELECT pg_temp.plan_source('ratings_native', false);
 SET sift.enable_agg = on;
 PREPARE ratings_parallel AS :q;
-SELECT pg_temp.plan_source('ratings_parallel', false), pg_temp.plan_source('ratings_parallel', true);
+SELECT pg_temp.plan_matches('ratings_parallel', false, 'PostgreSQL parallel hash', 'Sift Aggregate') AS parallel_plan,
+       pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'Sift Aggregate') AS parallel_execution;
 SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
 SELECT runq(:'q', false) = runq(:'q', true) AS clean_parity;
 
 DELETE FROM rating_members;
-SELECT pg_temp.plan_source('ratings_parallel', true);
+SELECT pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'Sift Aggregate') AS empty_join_plan;
 SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
 
 SELECT dblink_exec('writer', $$INSERT INTO rating_facts VALUES (703, 1, date '2025-01-01', '{"overall":"10"}', '')$$);
 SET max_parallel_workers_per_gather = 0;
-SELECT pg_temp.plan_source('ratings_serial', true);
+SELECT pg_temp.plan_matches('ratings_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan;
 SET max_parallel_workers_per_gather = 2;
-SELECT pg_temp.plan_source('ratings_parallel', true);
+SELECT pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'PostgreSQL fallback') AS parallel_dirty_plan;
 INSERT INTO rating_members VALUES (1);
 SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
 DELETE FROM rating_members;
 
 UPDATE rating_facts SET metrics = '{"overall":"bad"}' WHERE id <> 1;
 SET max_parallel_workers_per_gather = 0;
-SELECT pg_temp.plan_source('ratings_serial', true), runq(:'q', false) AS postgres;
+SELECT pg_temp.plan_matches('ratings_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan,
+       runq(:'q', false) AS postgres;
 
 DELETE FROM rating_facts WHERE id = 1;
 INSERT INTO rating_facts VALUES (704, 1, date '2025-01-01', '{"overall":"bad"}', '');
@@ -171,14 +179,16 @@ SELECT pg_temp.plan_source('native_arm', false), pg_temp.plan_source('native_two
 SET sift.enable_agg = on;
 PREPARE sift_arm AS :arm;
 PREPARE sift_two AS :two;
-SELECT pg_temp.plan_source('sift_arm', false), pg_temp.plan_source('sift_two', false);
+SELECT pg_temp.plan_matches('sift_arm', false, 'PostgreSQL plan', 'Sift Aggregate with keyed lookup') AS single_plan,
+       pg_temp.plan_matches('sift_two', false, 'PostgreSQL plan', 'Sift Two-Level Aggregate') AS two_plan;
 SELECT pg_temp.rows_of('sift_arm') = pg_temp.rows_of('native_arm') AS single_clean,
        pg_temp.rows_of('sift_two') = pg_temp.rows_of('native_two') AS two_clean,
        pg_temp.rows_of('sift_two') AS two_rows;
 
 SELECT dblink_exec('writer', $$INSERT INTO facts VALUES
   (1001, 1, '2025-01-01', NULL, '{"overall":"10"}', '{"items":[{"cat":"b","sub":"c","score":1}]}')$$);
-SELECT pg_temp.plan_source('sift_arm', true), pg_temp.plan_source('sift_two', true);
+SELECT pg_temp.plan_matches('sift_arm', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS single_dirty_plan,
+       pg_temp.plan_matches('sift_two', true, 'PostgreSQL plan', 'Sift Two-Level Aggregate') AS two_dirty_plan;
 SELECT pg_temp.rows_of('sift_arm') = pg_temp.rows_of('native_arm') AS single_fallback,
        pg_temp.rows_of('sift_two') = pg_temp.rows_of('native_two') AS two_fallback,
        pg_temp.rows_of('sift_two') AS two_rows;

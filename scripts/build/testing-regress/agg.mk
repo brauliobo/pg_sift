@@ -85,6 +85,7 @@ TESTING_REGRESS += agg/join/asof_filter
 TESTING_REGRESS += agg/join/dim_parity
 TESTING_REGRESS += agg/join/flip_probe_consolidated
 TESTING_REGRESS += agg/join/grace_spill
+TESTING_REGRESS += agg/join/numeric_paths_fallback
 TESTING_REGRESS += agg/join/raising_index_cond
 TESTING_REGRESS += agg/join/score_dim
 TESTING_REGRESS += agg/join/sip_cover_keys
