@@ -95,7 +95,7 @@ commit_written(BuildState *bs)
 	{
 		if (bs->commit_lock != NULL)
 		{
-			InterruptHoldoffCount = holdoff + 1;
+			InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);
 			LWLockRelease(bs->commit_lock);
 		}
 		PG_RE_THROW();
@@ -127,7 +127,7 @@ commit_run_tail(BuildState *bs)
 	{
 		if (bs->commit_lock != NULL)
 		{
-			InterruptHoldoffCount = holdoff + 1;
+			InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + 1);
 			LWLockRelease(bs->commit_lock);
 		}
 		PG_RE_THROW();

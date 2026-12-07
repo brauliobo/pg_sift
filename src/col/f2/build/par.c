@@ -285,8 +285,6 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 		.fuse_dp = InvalidDsaPointer
 	};
 	SpinLockInit(&sh->mutex);
-	sh->commit_tranche = build_commit_tranche();
-	LWLockInitialize(&sh->commit_lock, sh->commit_tranche);
 	sift_par_barrier_init(&sh->phase);
 	if (lay->nranges > 1)
 		init_ranged(sh, lay, index, info, leader, ldr->pcxt->seg);
@@ -294,6 +292,8 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 	{
 		uint64		first_gen = sift_manifest_new_gen(index, SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants);
 
+		sh->commit_tranche = build_commit_tranche();
+		LWLockInitialize(&sh->commit_lock, sh->commit_tranche);
 		pg_atomic_init_u64(&sh->gens.next, first_gen);
 		sh->gens.end = first_gen + SIFT_F2_BUILD_GENS_PER_PARTICIPANT * sh->nparticipants;
 	}

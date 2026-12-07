@@ -42,6 +42,7 @@ static SiftPartitionEntry mock_part_entry;
 static SiftPlanPartList mock_part_list;
 static SiftPartDesc mock_part_desc;
 static SiftPart mock_part;
+static SiftF2PartPin mock_pin;
 static SiftGranuleDesc mock_gdir[64];
 static SiftZone mock_zones_buf[64];
 static SiftSecDirEntry mock_zone_sec;
@@ -296,7 +297,7 @@ test_zones_sip_falls_through_to_preds(void)
 	z.preds = &pred;
 	z.npreds = 1;
 
-	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL),
+	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, &mock_pin, &z, 0, 100, NULL, 0, NULL),
 				"passing SIP must fall through to normal preds and prune granule");
 	SIFT_CHECK(stats.granules_probed == 1);
 
@@ -308,12 +309,12 @@ test_zones_sip_falls_through_to_preds(void)
 	z.npreds = 0;
 	z.preds = NULL;
 	z.range_head = 2;
-	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL),
+	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, &mock_pin, &z, 0, 100, NULL, 0, NULL),
 				"passing SIP must fall through to range_head and prune granule");
 
 	/* SIP alone (no preds, no range_head, no kids) still returns true when SIP passes. */
 	z.range_head = 0;
-	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL),
+	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, &mock_pin, &z, 0, 100, NULL, 0, NULL),
 				"SIP-only prune node must admit granule when SIP passes");
 }
 
@@ -331,14 +332,14 @@ test_zones_key_set_bisects(void)
 	F2Scan		f2s = {.zones = &z,.nzones = 1};
 
 	mock_pin_zones[0][0] = (SiftZone) {.min = 1,.max = 100,.nnull = 0,.flags = 0};
-	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL), "keys on both sides of the zone and none in it must rule the granule out");
+	SIFT_CHECKF(!sift_f2_zone_admits(NULL, &schema, &mock_pin, &z, 0, 100, NULL, 0, NULL), "keys on both sides of the zone and none in it must rule the granule out");
 	z.set = inside;
 	z.nset = lengthof(inside);
-	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL), "a key at the edge of the zone must admit the granule");
+	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, &mock_pin, &z, 0, 100, NULL, 0, NULL), "a key at the edge of the zone must admit the granule");
 	z.set = none;
 	z.nset = lengthof(none);
 	mock_pin_zones[0][0] = (SiftZone) {.flags = SIFT_ZONE_NONE};
-	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, NULL, &z, 0, 100, NULL, 0, NULL), "a zone with no range must admit the granule");
+	SIFT_CHECKF(sift_f2_zone_admits(NULL, &schema, &mock_pin, &z, 0, 100, NULL, 0, NULL), "a zone with no range must admit the granule");
 	sift_f2_zones_leaves(&f2s, leaves);
 	SIFT_CHECKF(leaves[0], "sift_f2_zones_leaves must mark the key column of a key set");
 }
