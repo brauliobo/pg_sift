@@ -50,56 +50,75 @@ CREATE FUNCTION pg_temp.items(mapped bool) RETURNS text LANGUAGE sql AS $$
     $m$ ELSE '' END);
 $$;
 
-CREATE FUNCTION pg_temp.rollup(pred text) RETURNS text LANGUAGE sql AS $$
+CREATE FUNCTION pg_temp.rollup(pred text, arg text DEFAULT 'score', raw_arg text DEFAULT 'score') RETURNS text LANGUAGE sql AS $$
   SELECT format($q$
     WITH facts AS (
-      SELECT f.id, f.doc FROM facts_data f WHERE %s
+      SELECT f.id, f.doc FROM facts_data f WHERE %1$s
     ), mapped_items AS MATERIALIZED (
-      SELECT f.id, i.* FROM facts f CROSS JOIN LATERAL (%s) i
+      SELECT f.id, i.* FROM facts f CROSS JOIN LATERAL (%2$s) i
       WHERE i.cat IS NOT NULL
     ), arms AS (
-      SELECT id, cat, sub, max(score) score, count(*) n FROM mapped_items GROUP BY 1, 2, 3
+      SELECT id, cat, sub, avg(%4$s) score, count(*) n FROM mapped_items GROUP BY 1, 2, 3
       UNION ALL
-      SELECT id, cat, NULL::text, max(score), count(*) FROM mapped_items GROUP BY 1, 2
+      SELECT id, cat, NULL::text, avg(%4$s), count(*) FROM mapped_items GROUP BY 1, 2
       UNION ALL
-      SELECT f.id, NULL::text, NULL::text, max(i.score), count(*) FROM facts f
-      CROSS JOIN LATERAL (%s) i GROUP BY 1
+      SELECT f.id, NULL::text, NULL::text, avg(%5$s), count(*) FROM facts f
+      CROSS JOIN LATERAL (%3$s) i GROUP BY 1
     )
-    SELECT cat, sub, count(DISTINCT id), max(score), sum(n) FROM arms GROUP BY 1, 2
-  $q$, pred, pg_temp.items(true), pg_temp.items(false));
+    SELECT cat, sub, count(DISTINCT id), avg(score), sum(n) FROM arms GROUP BY 1, 2
+  $q$, pred, pg_temp.items(true), pg_temp.items(false), arg, raw_arg);
 $$;
 
-CREATE FUNCTION pg_temp.check_rollup(label text, pred text, expected_state text DEFAULT '00000', want_plan bool DEFAULT true)
+CREATE FUNCTION pg_temp.predicates() RETURNS TABLE (label text, pred text) LANGUAGE sql AS $$
+  VALUES ('cast', $q$CAST(f.metrics->>'overall' AS float8) = 10$q$),
+         ('raw EXISTS', format($q$EXISTS (SELECT * FROM LATERAL (%s) o WHERE o.polarity = 'neg')$q$, pg_temp.items(false))),
+         ('mapped EXISTS', format($q$EXISTS (SELECT * FROM LATERAL (%s) o WHERE o.cat = 'c1')$q$, pg_temp.items(true)));
+$$;
+
+CREATE FUNCTION pg_temp.check_rollup(label text, q text, expected_state text DEFAULT '00000',
+  want_plan bool DEFAULT true, kept_cte text DEFAULT NULL, competing_state text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
-  q text := pg_temp.rollup(pred);
-  enabled text;
+  trial record;
   plan jsonb;
   outcome text;
   pg_message text;
   message text;
 BEGIN
-  FOREACH enabled IN ARRAY ARRAY['off', 'on'] LOOP
-    PERFORM set_config('sift.enable_agg', enabled, true);
-    IF enabled = 'on' AND want_plan THEN
+  FOR trial IN
+    SELECT * FROM (VALUES ('off', 'on', ARRAY[expected_state]),
+                          ('off', 'off', ARRAY[competing_state]),
+                          ('on', 'on', array_remove(ARRAY[expected_state, competing_state], NULL)))
+      AS modes(sift, hashagg, states) WHERE states[1] IS NOT NULL ORDER BY sift
+  LOOP
+    PERFORM set_config('sift.enable_agg', trial.sift, true);
+    PERFORM set_config('sift.enable_col_scan', trial.sift, true);
+    PERFORM set_config('enable_hashagg', trial.hashagg, true);
+    IF trial.sift = 'on' AND (want_plan OR kept_cte IS NOT NULL) THEN
       EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
-      IF NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate" && @."Input Aggregate Count" == 3)')
-         OR jsonb_path_exists(plan, '$.** ? (@."Node Type" == "CTE Scan" || @."Relation Name" == "facts_data")') THEN
+      IF want_plan AND (
+         NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate" && @."Input Aggregate Count" == 3)')
+         OR jsonb_path_exists(plan, '$.** ? (@."Node Type" == "CTE Scan" || @."Relation Name" == "facts_data")')) THEN
         RAISE EXCEPTION '% did not inline and fuse: %', label, plan;
+      END IF;
+      IF kept_cte IS NOT NULL AND NOT jsonb_path_exists(plan,
+          '$.** ? (@."Node Type" == "CTE Scan" && @."CTE Name" == $cte)', jsonb_build_object('cte', kept_cte)) THEN
+        RAISE EXCEPTION '% inlined %: %', label, kept_cte, plan;
       END IF;
     END IF;
     BEGIN
-      EXECUTE format('CREATE TEMP TABLE q_%s ON COMMIT DROP AS %s', enabled, q);
+      EXECUTE format('CREATE TEMP TABLE q_%s ON COMMIT DROP AS %s', trial.sift, q);
       outcome := '00000';
     EXCEPTION WHEN data_exception THEN
       GET STACKED DIAGNOSTICS outcome = RETURNED_SQLSTATE, message = MESSAGE_TEXT;
     END;
-    IF outcome <> expected_state THEN
-      RAISE EXCEPTION '% with sift.enable_agg=%: expected %, got %', label, enabled, expected_state, outcome;
+    IF outcome <> ALL (trial.states) THEN
+      RAISE EXCEPTION '% with sift.enable_agg=%, enable_hashagg=%: expected %, got %',
+        label, trial.sift, trial.hashagg, trial.states, outcome;
     END IF;
-    IF enabled = 'off' THEN
+    IF trial.sift = 'off' THEN
       pg_message := message;
-    ELSIF message IS DISTINCT FROM pg_message THEN
+    ELSIF competing_state IS NULL AND message IS DISTINCT FROM pg_message THEN
       RAISE EXCEPTION '% error differs: % versus %', label, message, pg_message;
     END IF;
   END LOOP;
@@ -112,28 +131,64 @@ BEGIN
   RETURN label || ': ok';
 END $$;
 
-SELECT pg_temp.check_rollup('cast', $q$CAST(f.metrics->>'overall' AS float8) = 10$q$);
-SELECT pg_temp.check_rollup('raw EXISTS', format($q$EXISTS (SELECT * FROM LATERAL (%s) o
-  WHERE o.polarity IN ('neg'))$q$, pg_temp.items(false)));
-SELECT pg_temp.check_rollup('mapped EXISTS', format($q$EXISTS (SELECT * FROM LATERAL (%s) o
-  WHERE o.cat IN ('c1'))$q$, pg_temp.items(true)));
-SELECT pg_temp.check_rollup('mapped EXISTS with polarity', format($q$EXISTS (SELECT * FROM LATERAL (%s) o
-  WHERE o.cat IN ('c1') AND o.polarity = 'neg')$q$, pg_temp.items(true)));
+SELECT pg_temp.check_rollup(label, pg_temp.rollup(pred)) FROM pg_temp.predicates() ORDER BY label;
+SELECT pg_temp.check_rollup('mapped EXISTS with polarity', pg_temp.rollup(format($q$EXISTS (SELECT * FROM LATERAL (%s) o
+  WHERE o.cat IN ('c1') AND o.polarity = 'neg')$q$, pg_temp.items(true))));
+
+SELECT pg_temp.check_rollup(arm || ': ' || arg,
+  pg_temp.rollup(pred, CASE WHEN arm = 'mapped' THEN arg ELSE 'score' END, CASE WHEN arm = 'raw' THEN arg ELSE 'score' END),
+  want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() CROSS JOIN (VALUES ('1 / score'), ('score + score')) args(arg)
+CROSS JOIN (VALUES ('mapped'), ('raw')) arms(arm)
+WHERE label = 'cast' ORDER BY arm, arg;
+SELECT pg_temp.check_rollup('filtered mapped reader',
+  replace(pg_temp.rollup(pred), 'FROM mapped_items GROUP BY', 'FROM mapped_items WHERE score > 0 GROUP BY'),
+  want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() WHERE label = 'cast';
+SELECT pg_temp.check_rollup('mapped reader with HAVING',
+  replace(pg_temp.rollup(pred), 'GROUP BY 1, 2, 3', 'GROUP BY 1, 2, 3 HAVING avg(score) > 0'),
+  want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() WHERE label = 'cast';
+SELECT pg_temp.check_rollup('limited reader', pg_temp.rollup(pred) || ' ORDER BY 1, 2 LIMIT 1',
+  want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() WHERE label = 'cast';
 
 BEGIN;
 UPDATE facts_data SET metrics = '{"overall":"invalid"}', doc = '{"items":[]}' WHERE id = 1;
-SELECT pg_temp.check_rollup('malformed float', $q$CAST(f.metrics->>'overall' AS float8) = 10$q$, '22P02');
+SELECT pg_temp.check_rollup('malformed float', pg_temp.rollup(pred), '22P02')
+FROM pg_temp.predicates() WHERE label = 'cast';
 ROLLBACK;
 BEGIN;
 UPDATE facts_data SET doc = '{"items":{}}' WHERE id = 1;
-SELECT pg_temp.check_rollup('non-array items', format($q$EXISTS (SELECT * FROM LATERAL (%s) o
-  WHERE o.polarity IN ('neg'))$q$, pg_temp.items(false)), '22023');
+SELECT pg_temp.check_rollup(label || ': non-array items', pg_temp.rollup(pred), '22023')
+FROM pg_temp.predicates() WHERE label <> 'cast' ORDER BY label;
+ROLLBACK;
+BEGIN;
+UPDATE facts_data SET doc = '{"items":[{"cat":"r1","sub":"s1","score":0}]}' WHERE id = 1;
+SELECT pg_temp.check_rollup('raising division', pg_temp.rollup(pred, '1 / score'), '22012',
+  want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() WHERE label = 'cast';
+ROLLBACK;
+BEGIN;
+INSERT INTO facts_data VALUES (387, '{"overall":10}',
+  '{"mapped":true,"items":[{"cat":"c1","sub":"s1","polarity":"neg","score":1e308},{"cat":"c1","sub":"s1","polarity":"neg","score":1e308}]}');
+SELECT pg_temp.check_rollup(label || ': overflow', pg_temp.rollup(pred), '22003')
+FROM pg_temp.predicates() ORDER BY label;
+SELECT pg_temp.check_rollup('raising addition', pg_temp.rollup(pred, 'score + score'), '22003',
+  want_plan => false, kept_cte => 'facts')
+FROM pg_temp.predicates() WHERE label = 'cast';
+
+-- Hash aggregation may overflow before PostgreSQL demands the later CTE row. Sort reads that row first.
+INSERT INTO facts_data VALUES (388, '{"overall":"invalid"}', '{"items":{}}');
+SELECT pg_temp.check_rollup(label || ': competing errors', pg_temp.rollup(pred), '22003',
+  competing_state => CASE WHEN label = 'cast' THEN '22P02' ELSE '22023' END)
+FROM pg_temp.predicates() ORDER BY label;
 ROLLBACK;
 BEGIN;
 UPDATE item_mappings SET divisor = 0 WHERE src_cat = 'r1';
-SELECT pg_temp.check_rollup('raising lookup', format($q$EXISTS (SELECT * FROM LATERAL (%s) o
-  WHERE o.cat IN ('c1'))$q$, replace(pg_temp.items(true), 'AND cat IS NOT NULL', 'AND 1 / divisor > 0 AND cat IS NOT NULL')),
-  '22012', false);
+SELECT pg_temp.check_rollup('raising lookup', pg_temp.rollup(format($q$EXISTS (SELECT * FROM LATERAL (%s) o
+  WHERE o.cat IN ('c1'))$q$, replace(pg_temp.items(true), 'AND cat IS NOT NULL', 'AND 1 / divisor > 0 AND cat IS NOT NULL'))),
+  '22012', want_plan => false);
 ROLLBACK;
 
 DROP TABLE facts_data, item_mappings;

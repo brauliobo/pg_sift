@@ -284,13 +284,28 @@ float_arith_node_ok(Node *n, Query *q)
 }
 
 bool
-sift_cte_float_agg_ok(const Aggref *a, Query *q)
+sift_cte_float_agg_ok(const Aggref *a, Query *q, bool quiet_args)
 {
+	Node	   *args = (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter);
+
 	return a->aggkind == AGGKIND_NORMAL &&
 		!agg_sort_raises(a->aggorder, a->args) && !agg_sort_raises(a->aggdistinct, a->args) &&
 		(a->aggfnoid == F_SUM_FLOAT4 || a->aggfnoid == F_SUM_FLOAT8 ||
 		 a->aggfnoid == F_AVG_FLOAT4 || a->aggfnoid == F_AVG_FLOAT8) &&
-		float_arith_node_ok((Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter), q);
+		(quiet_args ? !agg_query_expr_may_raise(q, args) : float_arith_node_ok(args, q));
+}
+
+typedef struct StripFloatAggCx { Query *q; bool quiet_args; } StripFloatAggCx;
+
+static Node *
+strip_safe_aggs(Node *n, StripFloatAggCx *cx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0 &&
+		sift_cte_float_agg_ok((const Aggref *) n, cx->q, cx->quiet_args))
+		return (Node *) makeNullConst(((const Aggref *) n)->aggtype, -1, InvalidOid);
+	return expression_tree_mutator(n, strip_safe_aggs, cx);
 }
 
 static bool
@@ -707,10 +722,13 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	chk = copyObject(unconstify(Query *, f));
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(stack, 1), owner, body, name);
 	sift_cte_strip_sublinks((Node *) chk, true);
-	if (!where_raises)
+	if (!where_raises || uncond)
 	{
-		chk->targetList = (List *) sift_cte_strip_safe_aggs((Node *) chk->targetList, chk);
-		chk->havingQual = sift_cte_strip_safe_aggs(chk->havingQual, chk);
+		StripFloatAggCx cx = {chk, where_raises};
+
+		chk->targetList = (List *) strip_safe_aggs((Node *) chk->targetList, &cx);
+		if (!where_raises)
+			chk->havingQual = strip_safe_aggs(chk->havingQual, &cx);
 	}
 	no_quals = *chk;
 	no_quals.jointree = NULL;

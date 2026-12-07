@@ -52,6 +52,8 @@ typedef struct ReadWalk
 	List	   *mat_edge_ctes;	/* materialized CTEs with local_mat_deps */
 	List	   *mat_edge_deps;	/* parallel list of List * (CommonTableExpr *) */
 	List	   *need_uncond_groups; /* list of List * (CommonTableExpr *) for post-scan raises */
+	List	   *materialized_readers; /* materialized CTEs read unconditionally whose bodies read this CTE */
+	List	   *fold_inputs;		/* materialized inputs to readers whose only raises are quiet-input float folds */
 	List	   *mat_barriers;	/* non-inlined materialized CTEs relied on via outer-WHERE barrier */
 	List	   *fence_rtes;		/* RangeTblEntry *s to wrap in OFFSET 0 on inlined raising-LATERAL arms */
 	List	   *deferred_fence_rtes; /* RangeTblEntry *s to wrap if JSONB SRF survives SiftAgg */
@@ -123,7 +125,7 @@ reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, co
 	return res;
 }
 
-typedef struct StripAggCx { Query *q; bool rest_only; bool rest_covered; bool raises; } StripAggCx;
+typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool quiet_args; bool raises; } StripAggCx;
 
 /* Replace level-0 Aggrefs with NULL constants of their type after checking the Aggref itself and its sort/distinct/args/filter for raising expressions. */
 static Node *
@@ -135,7 +137,7 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 	{
 		const Aggref *a = (const Aggref *) n;
 
-		if (!((cx->rest_only || cx->rest_covered) && sift_cte_float_agg_ok(a, cx->q)) &&
+		if (!(cx->float_fold && sift_cte_float_agg_ok(a, cx->q, cx->quiet_args)) &&
 			((!cx->rest_only && agg_aggref_raises(a)) ||
 			 agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter))))
 			cx->raises = true;
@@ -146,11 +148,13 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 
 /* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
 static bool
-query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
+query_own_raises(const Query *q, bool rest_covered, bool uncond, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
 	Query		no_quals;
-	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.rest_covered = rest_covered};
+	const bool	rest_only = rw->raising == NULL && rw->rest_raises && !rw->where_raises;
+	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.quiet_args = rw->where_raises,
+		.float_fold = (rest_only || rest_covered) && (!rw->where_raises || (uncond && q->havingQual == NULL))};
 	List	   *other;
 
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(rw->stack, 1), rw->owner, rw->body, rw->name);
@@ -741,6 +745,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			reads |= child_reads;
 			all_bar &= !child_reads;
 			all_qbar &= !child_reads;
+			if (rw->where_raises && child_reads && cte_uncond)
+				rw->materialized_readers = list_append_unique_ptr(rw->materialized_readers, cte);
 			if (child_uncond_reach)
 				rw->uncond_reach_ctes = list_append_unique_ptr(rw->uncond_reach_ctes, cte);
 			if (child_mat_deps != NIL)
@@ -781,9 +787,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		all_bar &= !sw.reads;
 		all_qbar &= !sw.reads;
 		own_raises = !list_member_ptr(rw->safe_queries, q) &&
-			query_own_raises(f, rw->raising == NULL && rw->rest_raises,
-							 (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
-							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
+			query_own_raises(f, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
+							 uncond, skip_tlist && !sw.reads, &pre_scan_raises, rw);
 		if (own_raises)
 		{
 			List	   *outer = list_copy_tail(rw->stack, 1);
@@ -795,17 +800,20 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		}
 		if (own_raises)
 		{
-			if ((rw->quiet_body ||
-				 (rw->where_raises && rw->raising == NULL && !rw->rest_raises &&
-				  uncond && f->jointree != NULL &&
-				  (f->jointree->quals == NULL || !agg_query_qual_may_raise(f, f->jointree->quals)) &&
-				  f->havingQual == NULL && f->sortClause == NIL)) &&
-				reads && sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
+			const bool	where_only = rw->where_raises && rw->raising == NULL && !rw->rest_raises &&
+				uncond && f->jointree != NULL && f->havingQual == NULL && f->sortClause == NIL &&
+				(f->jointree->quals == NULL || !agg_query_qual_may_raise(f, f->jointree->quals));
+			const bool	plain_mat_reader = !reads && no_where_conds && list_length(local_mat_deps) == 1 &&
+				list_length(f->jointree->fromlist) == 1 && IsA(linitial(f->jointree->fromlist), RangeTblRef);
+
+			if (((reads && (rw->quiet_body || where_only)) || (where_only && plain_mat_reader)) &&
+				sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
 													  all_read_rtis, rw->inline_dimension, rw->stack, rw->parents_top_first, rw->owner,
 													  rw->body, rw->name, rw->safe_queries,
 													  &rw->fence_rtes, &rw->deferred_fence_rtes))
 			{
-				/* Correlated raising LATERAL after quiet or single-rel/fenced WHERE body */
+				if (plain_mat_reader)
+					rw->fold_inputs = list_append_unique_ptr(rw->fold_inputs, linitial(local_mat_deps));
 			}
 			else if (rw->quiet_body && reads && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar)))
 			{
@@ -894,6 +902,8 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		  (!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
 		  (rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
 		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups)));
+	foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
+		ok &= list_member_ptr(rw.materialized_readers, source);
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed = !rw.quiet_body && rw.union_sibling_raises;
 	if (ok && mat_barriers_out != NULL && (rw.raising != NULL || rw.where_raises || rw.rest_raises))
@@ -910,6 +920,7 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		list_free(rw.deferred_fence_rtes);
 	free_visited_cache(rw.visited); list_free(rw.seen);
 	list_free(rw.uncond_ctes); list_free(rw.uncond_reach_ctes); list_free(rw.mat_edge_ctes);
+	list_free(rw.materialized_readers); list_free(rw.fold_inputs);
 	sift_cte_free_list_of_lists(rw.mat_edge_deps); sift_cte_free_list_of_lists(rw.need_uncond_groups);
 	bms_free(rw.covered);
 	return ok;

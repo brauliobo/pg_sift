@@ -60,7 +60,7 @@ extern bool sift_cte_drops_rows(Node *n, const Query *body);
 extern bool sift_cte_target_series_nonempty(const Query *q, const List *outer_queries);
 extern bool sift_cte_target_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSpineProof proof, const Bitmapset *tracked);
 extern bool sift_cte_values_query_quiet(const Query *q, const List *outer_queries);
-extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q);
+extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q, bool quiet_args);
 extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
 										 int from_wrap, int nwrap, const Query *win_sub, bool *any_pushable);
 extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j);
@@ -182,6 +182,5 @@ extern Bitmapset *sift_cte_hit_deferred_fences(const PlannedStmt *stmt, int n_fe
 extern void sift_cte_wrap_deferred_fences(const List *fences, const Bitmapset *which);
 extern void sift_cte_strip_sublinks(Node *n, bool strip_sublinks);
 extern bool sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes);
-extern Node *sift_cte_strip_safe_aggs(Node *n, Query *chk);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

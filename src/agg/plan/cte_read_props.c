@@ -973,18 +973,3 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 						  rt_flags, nrtable, barriers_out);
 	bms_free(qvars);
 }
-
-Node *
-sift_cte_strip_safe_aggs(Node *n, Query *chk)
-{
-	if (n == NULL)
-		return NULL;
-	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
-	{
-		const Aggref *a = (const Aggref *) n;
-
-		if (sift_cte_float_agg_ok(a, chk))
-			return (Node *) makeNullConst(a->aggtype, -1, InvalidOid);
-	}
-	return expression_tree_mutator(n, sift_cte_strip_safe_aggs, chk);
-}
