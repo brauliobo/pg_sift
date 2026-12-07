@@ -136,7 +136,7 @@ CREATE TABLE events (
     id int PRIMARY KEY, entity_id int NOT NULL, ts date NOT NULL,
     city_id int REFERENCES entities, source_id int REFERENCES sources, lang text, metrics jsonb
 ) WITH (autovacuum_enabled = false);
-INSERT INTO members VALUES (1, 1), (2, 1), (3, 1), (4, 2);
+INSERT INTO members VALUES (1, 1), (2, 1), (3, 1), (4, 2), (6, 3), (7, 4);
 INSERT INTO events
 SELECT i, 1 + i % 4, DATE '2025-01-01' + i % 28, 1 + i % 4,
        CASE WHEN i % 5 <> 0 THEN 1 + i % 3 END,
@@ -144,6 +144,10 @@ SELECT i, 1 + i % 4, DATE '2025-01-01' + i % 28, 1 + i % 4,
        jsonb_build_object('score', 5 + i % 6)
        || CASE WHEN i % 3 = 0 THEN '{}'::jsonb ELSE jsonb_build_object('rating', 4 + i % 7) END
 FROM generate_series(1, 3600) i;
+INSERT INTO events (id, entity_id, ts, lang, metrics) VALUES
+    (3701, 6, '2025-01-01', 'low', '{"score":5}'),
+    (3702, 6, '2025-01-01', 'empty', '{}'),
+    (3703, 7, '2025-01-01', 'empty', '{}');
 VACUUM (FREEZE, ANALYZE) events, members, sources, entities;
 CREATE INDEX events_scope ON events USING sift_col (id, entity_id, ts, city_id, source_id, lang, metrics)
 WITH (key_order = 'entity_id, ts', paths = 'metrics.* float8', buckets = 'metrics.*: [6.0, 8.0]',
@@ -173,6 +177,52 @@ entity_city|t
 fact_jsonb|t
 source_label|t
 (5 rows)
+SELECT label, check_scope($q$
+    SELECT count(*), count(*) FILTER (WHERE (m.v #>> '{}')::float8 >= 8.0),
+           sum(CASE WHEN (m.v #>> '{}')::float8 >= 8.0 THEN 1 ELSE 0 END)
+    FROM events e JOIN members g USING (entity_id) CROSS JOIN LATERAL jsonb_each(e.metrics) m(k, v)
+    WHERE g.group_id = $q$ || group_id || restriction, 'stored') AS ok
+FROM (VALUES
+    ('unmatched_dim', 1, ' AND e.lang = ''no_such_lang'''),
+    ('empty_group', 999, ''),
+    ('empty_group_with_dim', 999, ' AND e.lang = ''en'''),
+    ('empty_maps', 4, ''),
+    ('empty_maps_with_dim', 3, ' AND e.lang = ''empty'''),
+    ('unmatched_bin', 3, ''),
+    ('unmatched_bin_with_dim', 3, ' AND e.lang = ''low'''),
+    ('matched_bin', 1, ' AND e.lang = ''en''')
+) AS cases(label, group_id, restriction)
+ORDER BY label;
+label|ok
+empty_group|t
+empty_group_with_dim|t
+empty_maps|t
+empty_maps_with_dim|t
+matched_bin|t
+unmatched_bin|t
+unmatched_bin_with_dim|t
+unmatched_dim|t
+(8 rows)
+\set map_labels 'SELECT coalesce(e.lang, ''none''), current_setting(''TimeZone'') || '':'' || m.k, count(*) FROM events e JOIN members g USING (entity_id) CROSS JOIN LATERAL jsonb_each(e.metrics) m(k, v) WHERE g.group_id = 1 GROUP BY 1, 2'
+SET TimeZone = 'Asia/Tokyo';
+PREPARE map_labels AS SELECT string_agg(x::text, '|' ORDER BY x::text) AS labels FROM (:map_labels) x;
+EXECUTE map_labels \gset tokyo_
+SET TimeZone = 'UTC';
+EXECUTE map_labels \gset utc_
+DEALLOCATE map_labels;
+SET sift.enable_agg = off;
+PREPARE pg_map_labels AS SELECT string_agg(x::text, '|' ORDER BY x::text) AS labels FROM (:map_labels) x;
+EXECUTE pg_map_labels \gset pg_utc_
+SET TimeZone = 'Asia/Tokyo';
+EXECUTE pg_map_labels \gset pg_tokyo_
+DEALLOCATE pg_map_labels;
+RESET sift.enable_agg;
+SET TimeZone = 'UTC';
+SELECT :'tokyo_labels' = :'pg_tokyo_labels' AS tokyo_labels_match,
+       :'utc_labels' = :'pg_utc_labels' AS utc_labels_match;
+tokyo_labels_match|utc_labels_match
+t|t
+(1 row)
 SELECT check_scope($q$
     SELECT jsonb_build_object(e.lang, 'value'), m.k, count(*)
     FROM events e JOIN members g USING (entity_id) CROSS JOIN LATERAL jsonb_each(e.metrics) m(k, v)

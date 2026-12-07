@@ -363,7 +363,7 @@ map_key_expr_safe(PlannerInfo *root, Index map_relid, Node *n, bool require_var)
 	MapKeyCheckCtx ctx = {.map_relid = map_relid};
 
 	if (n == NULL || IsA(n, List) || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList) ||
-		IsA(n, CaseWhen) || IsA(n, TargetEntry) || contain_volatile_functions(n) ||
+		IsA(n, CaseWhen) || IsA(n, TargetEntry) || contain_mutable_functions(n) ||
 		contain_subplans(n) || agg_node_has_param(n) || agg_planned_expr_may_raise(root, n))
 		return false;
 	map_key_walk(n, &ctx);
@@ -806,7 +806,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 	{
 		if (!map_bin_filter(p, case_pred, &bmask))
 			return false;
-		g->kind = SAGG_COUNT;
+		g->kind = kind;
 		g->arg = (SiftAggCol) {.attno = rep,.typid = INT8OID};
 		g->restype = written->aggtype;
 		g->fclause = (bmask & 31) + 1;
