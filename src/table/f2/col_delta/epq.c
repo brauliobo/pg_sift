@@ -48,13 +48,19 @@ sift_epq_ack_record(const RelFileLocator *loc, uint64 tid, CommandId cid, const 
 }
 
 bool
-sift_epq_ack_consume(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last)
+sift_epq_ack_matches(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last)
 {
 	EpqKey		key = {tid, *loc, cid};
-	EpqAck	   *ack = epq_acks != NULL ? hash_search(epq_acks, &key, HASH_FIND, NULL) : NULL;
+	const EpqAck *ack = epq_acks != NULL ? hash_search(epq_acks, &key, HASH_FIND, NULL) : NULL;
 
-	if (ack == NULL || ack->seen_xid != last->xid || ack->seen_cid != last->cid)
-		return false;
-	hash_search(epq_acks, &key, HASH_REMOVE, NULL);
-	return true;
+	return ack != NULL && ack->seen_xid == last->xid && ack->seen_cid == last->cid;
+}
+
+void
+sift_epq_ack_drop(const RelFileLocator *loc, uint64 tid, CommandId cid)
+{
+	EpqKey		key = {tid, *loc, cid};
+
+	if (epq_acks != NULL)
+		hash_search(epq_acks, &key, HASH_REMOVE, NULL);
 }

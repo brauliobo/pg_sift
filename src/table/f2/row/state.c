@@ -325,6 +325,7 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 	SiftF2Store *store = sift_f2_store_open(rel);
 	SiftF2Loc	loc;
 	TM_Result	res = TM_Ok;
+	bool		acked;
 
 	for (;;)
 	{
@@ -332,6 +333,7 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 		bool		retry = false;
 
 		res = TM_Ok;
+		acked = false;
 		if (!sift_f2_locate_cached_read(rel, store, tid, &loc))
 		{
 			if (sift_vis_f2_manifest_now(rel) != ver)
@@ -356,6 +358,7 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 			SiftColDeltaVerdict v = sift_col_delta_modify_verdict(rel, &loc, tid, cid, delta_snapshot);
 
 			res = v.result;
+			acked = v.acked;
 			if (res != TM_Ok)
 			{
 				tmfd->xmax = v.xmax;
@@ -373,6 +376,9 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 		}
 		break;
 	}
+	/* consume the EPQ acknowledgement only after the manifest version check commits to this verdict */
+	if (res == TM_Ok && acked)
+		sift_epq_ack_drop(&rel->rd_locator, tid, cid);
 	if (res == TM_Ok && locked != NULL)
 	{
 		loc.gb = sift_f2_gbuf_hold(loc.gb);
@@ -386,13 +392,29 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 void
 sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid)
 {
-	SiftF2Loc	loc;
+	SiftF2Store *store = sift_f2_store_open(rel);
 
-	if (!sift_f2_locate_cached_read(rel, sift_f2_store_open(rel), tid, &loc))
-		return;
-	if ((loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-		sift_col_delta_ack_latest(rel, &loc, tid, cid);
-	sift_f2_gbuf_unref(loc.gb);
+	for (;;)
+	{
+		uint64		ver = sift_vis_f2_manifest_now(rel);
+		SiftF2Loc	loc;
+
+		if (!sift_f2_locate_cached_read(rel, store, tid, &loc))
+		{
+			if (sift_vis_f2_manifest_now(rel) != ver)
+			{
+				CHECK_FOR_INTERRUPTS();
+				continue;
+			}
+			return;
+		}
+		if ((loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
+			sift_col_delta_ack_latest(rel, &loc, tid, cid);
+		sift_f2_gbuf_unref(loc.gb);
+		if (sift_vis_f2_manifest_now(rel) == ver)
+			return;
+		CHECK_FOR_INTERRUPTS();
+	}
 }
 
 uint32

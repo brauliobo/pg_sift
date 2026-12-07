@@ -651,8 +651,13 @@ sift_col_delta_judge(const RelFileLocator *loc, uint64 tid, CommandId cid, const
 	}
 	else if (ops->in_progress(ops->ctx, last->xid))
 		v.result = TM_BeingModified;
-	else if (!ops->visible(ops->ctx, last->xid, last->cid) && !sift_epq_ack_consume(loc, tid, cid, last))
-		v.result = TM_Updated;
+	else if (!ops->visible(ops->ctx, last->xid, last->cid))
+	{
+		if (sift_epq_ack_matches(loc, tid, cid, last))
+			v.acked = true;
+		else
+			v.result = TM_Updated;
+	}
 	if (v.result != TM_Ok)
 	{
 		v.xmax = last->xid;

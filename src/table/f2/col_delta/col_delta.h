@@ -560,7 +560,8 @@ sift_col_delta_writers_add(SiftColDeltaWriters *w, const SiftColDeltaEntryHdr *h
 }
 
 /* EvalPlanQual: the transaction acknowledged the latest patch it fetched for a row, so that the retry of the update does not meet the same patch again */
-extern bool sift_epq_ack_consume(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last);
+extern bool sift_epq_ack_matches(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last);
+extern void sift_epq_ack_drop(const RelFileLocator *loc, uint64 tid, CommandId cid);
 extern void sift_epq_ack_record(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *seen);
 
 typedef struct SiftColDeltaVerdict
@@ -568,6 +569,7 @@ typedef struct SiftColDeltaVerdict
 	TM_Result	result;
 	TransactionId xmax;
 	CommandId	cmax;
+	bool		acked;
 } SiftColDeltaVerdict;
 
 /*
