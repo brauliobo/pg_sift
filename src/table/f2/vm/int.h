@@ -8,6 +8,42 @@
 #include "core/f2/vm_xlog.h"
 #include "table/f2/vm/vm.h"
 
+typedef struct Span
+{
+	uint64		lo;
+	uint64		hi;
+	TransactionId xid;			/* the newest transaction whose rows the span makes visible to everyone */
+	uint32		part_id;
+	const SiftPartDesc *part;	/* of a clean span: the part, to count its rows */
+} Span;
+
+typedef struct Spans
+{
+	Span	   *v;
+	int			n;
+	int			cap;
+} Spans;
+
+typedef struct VmPartial
+{
+	BlockNumber vblock;
+	TransactionId horizon;
+	bool		frozen;
+	bool		publish;
+} VmPartial;
+
+typedef struct VmOrphanSweep
+{
+	const VmPartial *entries;
+	uint32		n;
+	uint64	   *live;			/* n * SIFT_TBL_OFFMASK_WORDS */
+	SiftVmClearRange *gaps;
+	int			ngaps;
+} VmOrphanSweep;
+
+extern void sift_vm_orphan_gaps(VmOrphanSweep *sw, const Spans *clean, const Spans *unfit, uint64 limit);
+extern bool sift_vm_orphan_gap(const VmOrphanSweep *sw, BlockNumber blk);
+
 static inline uint32
 sift_vm_stripe(BlockNumber vblock)
 {

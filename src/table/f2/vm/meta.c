@@ -75,21 +75,21 @@ sift_vm_col_delta_newest(Relation rel, const SiftPartitionEntry *e, FullTransact
 }
 
 static bool
-counts_stored(const SiftColMetaPageData *m, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags)
+counts_stored(const SiftColMetaPageData *m, bool enable_vm, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags)
 {
-	return (m->common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) != 0 &&
+	return (!enable_vm || (m->common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM) != 0) &&
 		(m->state_flags & set_flags) == set_flags && (m->state_flags & clear_flags) == 0 &&
 		(!counts || (m->vm_all_visible_vblocks == all_visible && m->vm_all_frozen_vblocks == all_frozen && m->vm_total_vblocks == total));
 }
 
 /* Sets the bit that says a map may exist (before the first bit is set), or stores the counts of the map fork; the registry gets the metapage as it is. A metapage that already says so is not logged again */
-void
-sift_vm_store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags)
+static void
+vm_store(Relation rel, bool enable_vm, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags)
 {
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
 	SiftShmIndexMeta peek;
 
-	if (counts_stored(SIFT_COL_META(BufferGetPage(buf)), counts, all_visible, all_frozen, total, set_flags, clear_flags))
+	if (counts_stored(SIFT_COL_META(BufferGetPage(buf)), enable_vm, counts, all_visible, all_frozen, total, set_flags, clear_flags))
 		UnlockReleaseBuffer(buf);
 	else
 	{
@@ -97,7 +97,8 @@ sift_vm_store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNu
 		Page		p0 = sift_xlog_register(&x, buf, 0);
 		SiftColMetaPageData *m = SIFT_COL_META(p0);
 
-		m->common.ro_compat_flags |= SIFT_ROCOMPAT_TABLE_VM;
+		if (enable_vm)
+			m->common.ro_compat_flags |= SIFT_ROCOMPAT_TABLE_VM;
 		m->state_flags = (m->state_flags | set_flags) & ~clear_flags;
 		if (counts)
 		{
@@ -115,4 +116,17 @@ sift_vm_store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNu
 
 		(void) sift_shm_manifest_publish(&shm, NULL);
 	}
+}
+
+void
+sift_vm_store_counts(Relation rel, bool counts, BlockNumber all_visible, BlockNumber all_frozen, uint64 total, uint32 set_flags, uint32 clear_flags)
+{
+	vm_store(rel, true, counts, all_visible, all_frozen, total, set_flags, clear_flags);
+}
+
+void
+sift_tbl_vm_note_orphans(Relation rel)
+{
+	sift_shm_tid_vm_orphan_note(&rel->rd_locator);
+	vm_store(rel, false, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
 }

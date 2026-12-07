@@ -875,7 +875,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 				UnlockRelation(rel, AccessExclusiveLock);
 			}
 			rewrite_deferred = settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, vc.nblocks, elevel);
-			sift_f2_tier_maintain(rel, store, oldest_fx);
+			sift_f2_tier_maintain(rel, store, oldest_fx, keep_dead);
 			sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans, skip_indexes);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 			sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
@@ -908,7 +908,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		{
 			sift_colz_thread_fini();
 			sift_mem_trim_os();
-			sift_f2_tail_relocate(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN);
+			sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN, false, keep_dead);
 			(void) sift_fsm_tail_shrink(rel, false);
 		}
 		vac_succeeded = !skip_indexes && !rewrite_deferred;

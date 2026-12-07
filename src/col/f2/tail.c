@@ -239,7 +239,7 @@ collect(Relation rel, const SiftColMetaPageData *meta, BlockNumber slab_lo)
 }
 
 static bool
-rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailItem *it, FullTransactionId horizon, int64 hot_cut)
+rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailItem *it, FullTransactionId horizon, int64 hot_cut, bool keep_dead)
 {
 	SiftCompactResult res;
 	uint64		gen = it->gen;
@@ -274,8 +274,6 @@ rewrite(Relation rel, const SiftF2Store *store, SiftTailKind kind, const TailIte
 				}
 				PG_TRY();
 				{
-					const bool	keep_dead = sift_worker_paced() && store->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
-
 					ok = sift_partition_compact_opts(rel, it->entry->part_id, it->entry->key_lo, &gen, 1, &store->spec, cut, horizon, false, false, keep_dead, &res);
 				}
 				PG_CATCH();
@@ -317,7 +315,7 @@ preferred_failed(Relation rel)
 
 /* The holder is rewritten into blocks below max_blk, which the allocator reserves first: when the free space under it does not hold it, the file would be no shorter and nothing is rewritten */
 static bool
-move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, const TailItem *it, const SiftTailPick *pick, FullTransactionId horizon, int64 hot_cut, bool *any_rewritten)
+move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, const TailItem *it, const SiftTailPick *pick, FullTransactionId horizon, int64 hot_cut, bool keep_dead, bool *any_rewritten)
 {
 	int			max = (int) (span->blocks / SIFT_FSM_MAX_EXTENT + SIFT_FSM_NCLASSES + 1);
 	SiftExtent *ext = palloc(max * sizeof(SiftExtent));
@@ -333,7 +331,7 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	PG_TRY();
 	{
 		sift_part_prefer_extents(rel, ext, n);
-		rewritten = rewrite(rel, store, span->kind, it, horizon, hot_cut);
+		rewritten = rewrite(rel, store, span->kind, it, horizon, hot_cut, keep_dead);
 	}
 	PG_CATCH();
 	{
@@ -658,7 +656,7 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 }
 
 static bool
-relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope)
+relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, bool skip_scope, bool keep_dead)
 {
 	SiftColMetaPageData meta;
 	Tail		t;
@@ -700,7 +698,7 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 			{
 				bool		rewritten = any_rewritten;
 
-				moved = move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut, &rewritten);
+				moved = move_below(rel, store, &t.span[pick.top], it, &pick, horizon, hot_cut, keep_dead, &rewritten);
 				any_rewritten = rewritten;
 			}
 			if (!moved)
@@ -845,7 +843,7 @@ rehome_run(Relation rel)
 
 /* Reclamation can make another move possible even when the high-water mark stays put. */
 static bool
-tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, uint32 *stall, bool skip_scope)
+tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, MemoryContext pass, uint32 *stall, bool skip_scope, bool keep_dead)
 {
 	BlockNumber high_water = sift_col_meta_read(rel).high_water;
 	uint64		reusable = sift_fsm_reusable_blocks(rel);
@@ -856,7 +854,7 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 	CHECK_FOR_INTERRUPTS();
 	rehome_run(rel);
 	MemoryContextReset(pass);
-	bool pieces = relocate_run(rel, store, horizon, hot_cut, pass, skip_scope);
+	bool pieces = relocate_run(rel, store, horizon, hot_cut, pass, skip_scope, keep_dead);
 	after = sift_col_meta_read(rel).high_water;
 	if (after < high_water)
 	{
@@ -869,13 +867,14 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 }
 
 void
-sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope)
+sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut, bool skip_scope, bool keep_dead)
 {
 	SiftColMetaPageData meta;
 	MemoryContext pass;
 	MemoryContext old;
 	uint32		stall = 0;
 
+	keep_dead |= sift_worker_paced() && store->host->host_kind != SIFT_F2_HOST_INDEX && rel->rd_rel->relhasindex;
 	/* The locks of the pass are WAL-logged for a standby, which takes a transaction id */
 	if (sift_xid_unassignable())
 		return;
@@ -886,7 +885,7 @@ sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransaction
 		return;
 	pass = sift_mem_allocset_create(CurrentMemoryContext, "sift tail relocate");
 	old = MemoryContextSwitchTo(pass);
-	while (tail_pass(rel, store, horizon, hot_cut, pass, &stall, skip_scope))
+	while (tail_pass(rel, store, horizon, hot_cut, pass, &stall, skip_scope, keep_dead))
 		;
 	Size freed = MemoryContextMemAllocated(pass, true);
 
@@ -898,5 +897,5 @@ sift_f2_tail_relocate_ex(Relation rel, const SiftF2Store *store, FullTransaction
 void
 sift_f2_tail_relocate(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int64 hot_cut)
 {
-	sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false);
+	sift_f2_tail_relocate_ex(rel, store, horizon, hot_cut, false, false);
 }

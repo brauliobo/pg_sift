@@ -232,10 +232,10 @@ sink_flush_due(Sink *s, Size least_held, const SiftCompactMerge *merge, Size inc
 	}
 }
 
-/* What the horizon and the deletion vector make of the rows of a granule read: the rows that are dead or whose inserter aborted go, the others are kept as the part will hold them (frozen when their inserter committed before the horizon) */
 typedef struct GranuleRows
 {
 	DeadBits	dead;
+	uint64	   *settled;
 	uint32		granule;
 	uint32		row0;			/* the row of the granule the first row of the slice is */
 	SiftXidHorizonCache *hc;
@@ -258,7 +258,9 @@ row_goes(SiftRowBuf *one, int r, void *arg)
 		gr->res->aborted_dropped++;
 	else
 	{
-		if (ins == INS_FREEZE)
+		if (ins == INS_DROP)
+			gr->settled[(gr->row0 + r) >> 6] |= UINT64CONST(1) << ((gr->row0 + r) & 63);
+		if (ins != INS_KEEP)
 		{
 			gr->res->frozen += TransactionIdIsNormal(one->xmin[r]);
 			one->xmin[r] = FrozenTransactionId;
@@ -405,10 +407,12 @@ add_part_rows(Relation rel, CompactIn *in, Sink *sink, const SiftCodeMap *code_m
 
 	for (uint32 g = in->g_lo; g < in->g_hi && sift_compact_merge_next(merge) == input; in->g_lo = ++g)
 	{
-		MemoryContext old = MemoryContextSwitchTo(granule_cx);
 		const SiftGranuleDesc *gd = &in->dir[g];
 		const Size incoming = (Size) gd->nrows * sink->row_bytes;
 		GranuleRows gr = {.dead = in->dead.settled,.granule = g,.hc = hc,.res = sink->res,.rel = rel,.keep_dead = sink->keep_dead};
+		if (sink->keep_dead && (in->d.flags & SIFT_PART_FLAG_UNFROZEN) != 0)
+			gr.settled = sift_compact_settled_gran(&in->dead, in->ngranules, g, gd->nrows);
+		MemoryContext old = MemoryContextSwitchTo(granule_cx);
 		Size		least_held = 0;
 
 		sift_vacuum_delay_point();
@@ -559,7 +563,6 @@ par_written(Relation rel, uint64 part_id, const CompactIn *in, const int *order,
 	return par;
 }
 
-/* Outputs stay private until the manifest commit. An unsettled delete abandons the rewrite. */
 static bool
 write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const SiftPartSpec *spec, const SiftCompactCut *cut, bool bounds_hold, bool join_only, bool slice, bool keep_level,
 			  bool keep_dead, SiftXidHorizonCache *hc, void *fold, uint64 slack, SiftCompactResult *res, SiftExtent **rel_ext, int *nrel, SiftMemTracker *mem, SiftPartDesc **out, int *nout,

@@ -39,6 +39,7 @@ typedef struct Step
 	SiftF2Store *store;
 	FullTransactionId horizon;
 	TimestampTz now;
+	bool		keep_dead;
 } Step;
 
 typedef struct TierRun
@@ -172,7 +173,7 @@ ttl_cut(const Step *s, int slot, int64 cutoff, const SiftPartitionEntry *listed)
 	}
 	sift_tier_unlock_part(s->rel, listed->part_id);
 	if (ncut > 0)
-		(void) sift_partition_cut_online(s->rel, e->part_id, e->key_lo, gens, ncut, &s->store->spec, (SiftCompactCut) {.slot = slot,.at = cutoff}, s->horizon, &res);
+		(void) sift_partition_compact_opts(s->rel, e->part_id, e->key_lo, gens, ncut, &s->store->spec, (SiftCompactCut) {.slot = slot,.at = cutoff}, s->horizon, false, false, s->keep_dead, &res);
 }
 
 typedef struct TtlRun
@@ -601,9 +602,9 @@ tier_step(const Step *s, const SiftTierPolicy *pol, int slot)
 }
 
 void
-sift_f2_tier_maintain(Relation rel, SiftF2Store *store, FullTransactionId horizon)
+sift_f2_tier_maintain(Relation rel, SiftF2Store *store, FullTransactionId horizon, bool keep_dead)
 {
-	Step		s = {.rel = rel,.store = store,.horizon = horizon,.now = GetCurrentTimestamp()};
+	Step		s = {.rel = rel,.store = store,.horizon = horizon,.now = GetCurrentTimestamp(),.keep_dead = keep_dead};
 	SiftTierPolicy tier;
 	SiftTtlPolicy ttl;
 	bool		has_tier = sift_tier_policy_of(rel, &tier),

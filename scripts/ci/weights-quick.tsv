@@ -487,6 +487,7 @@ tap-shell-table/f2/esc_scale	1	1	1	1
 tap-shell-table/f2/rowlock_raise	1	1	1	1
 tap-shell-table/f2/staged_rows_race	1	1	1	1
 tap-shell-table/f2/tier_commit_col_delta	1	1	1	1
+tap-shell-table/f2/vacuum_keep_dead_vm	2	2	2	2
 tap-shell-table/f2/vacuum_no_double_index_scan	1	1	1	1
 tap-shell-table/f2/vacuum_sparse_vm	1	1	1	1
 tap-shell-table/f2/vblock_vacuum_lease	1	1	1	1

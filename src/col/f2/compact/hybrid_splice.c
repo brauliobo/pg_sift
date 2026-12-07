@@ -561,13 +561,18 @@ sift_hybrid_splice_col_stats(const SiftHybridCtx *hx, const SiftHybridOutGran *g
 				bytes[c] += sb;
 				hyb_enc_add(&enc[(Size) c * 16], &nenc[c], st.dominant_enc, sb);
 			}
-			for (int k = 0; k < 5; k++)
-				if (st.chunks[k] > 0)
-				{
-					uint32		sc = (uint32) (((uint64) st.chunks[k] * pass_g[p]) / in->ngranules);
+			uint64 total = 0, carry = 0;
 
-					chunks[(Size) c * 5 + k] += Max(sc, UINT32_C(1));
-				}
+			for (int k = 0; k < 5; k++)
+				total += st.chunks[k];
+			for (int k = 0; k < 5 && total > 0; k++)
+			{
+				uint64 scaled = (uint64) st.chunks[k] * pass_g[p];
+
+				carry += scaled % total;
+				chunks[(Size) c * 5 + k] += scaled / total + carry / total;
+				carry %= total;
+			}
 			ndv[c] = Max(ndv[c], st.est_ndv);
 		}
 	}

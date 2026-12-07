@@ -97,3 +97,19 @@ sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, cons
 	sift_mem_delete_release(walk_cx);
 	return dead;
 }
+
+uint64 *
+sift_compact_settled_gran(SiftCompactDead *dead, uint32 ngranules, uint32 g, uint16 rows)
+{
+	Size bytes = ((rows + 63) / 64) * sizeof(uint64);
+
+	if (dead->settled == NULL)
+		dead->settled = palloc0(ngranules * sizeof(uint64 *));
+	else if (dead->settled == dead->all)
+		dead->settled = memcpy(palloc(ngranules * sizeof(uint64 *)), dead->all, ngranules * sizeof(uint64 *));
+	if (dead->settled[g] == NULL)
+		dead->settled[g] = palloc0(bytes);
+	else if (dead->all != NULL && (dead->settled[g] == dead->all[g] || dead->settled[g] == dead->committed[g]))
+		dead->settled[g] = memcpy(palloc(bytes), dead->settled[g], bytes);
+	return dead->settled[g];
+}

@@ -28,6 +28,7 @@ typedef struct SiftCompactDead
 	bool unsettled;
 } SiftCompactDead;
 
+extern uint64 *sift_compact_settled_gran(SiftCompactDead *dead, uint32 ngranules, uint32 g, uint16 rows);
 extern SiftCompactDead sift_compact_bits_of(Relation rel, const SiftPartDesc *d, uint32 ngranules, const uint16 *grows, SiftXidHorizonCache *hc);
 
 #endif

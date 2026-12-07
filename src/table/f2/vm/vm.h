@@ -51,6 +51,8 @@ typedef struct SiftVmClearRange
 
 extern void sift_tbl_vm_clear_ranges(Relation rel, SiftVmClearRange *ranges, int n);
 
+extern void sift_tbl_vm_note_orphans(Relation rel);
+
 typedef struct SiftVmOrphanPrep SiftVmOrphanPrep;
 
 /*

@@ -500,7 +500,7 @@ sift_f2_vac_refresh_projections(Relation rel)
 static void
 relocate_tail(Relation rel, FullTransactionId horizon, int64 hot_cut, bool skip_scope)
 {
-	sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, skip_scope);
+	sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), horizon, hot_cut, skip_scope, false);
 	sift_f2_vac_refresh_projections(rel);
 }
 
@@ -619,7 +619,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_f2_vac_seal_parts(rel, horizon, 0);
 			if (rel->rd_index->indisvalid && sift_col_track_on(rel))
 				(void) sift_f2_track_seal_step(rel, false, 0);
-			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon);
+			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon, false);
 			here = full || !hand_off(rel, f, &mr, horizon, cut);
 			if (here)
 			{

@@ -95,7 +95,7 @@ extern int64 sift_tier_cutoff(const SiftF2Store *store, int slot, TimestampTz no
  * One step of maintenance for the relation: the TTL drops, the deletion of the objects of the parts that left, the move of the next SIFT_TIER_BATCH eligible parts to object storage and the sweep of
  * the objects no commit names. Does nothing for a relation with neither policy. horizon: the oldest transaction id that may still be running.
  */
-extern void sift_f2_tier_maintain(Relation rel, SiftF2Store *store, FullTransactionId horizon);
+extern void sift_f2_tier_maintain(Relation rel, SiftF2Store *store, FullTransactionId horizon, bool keep_dead);
 
 /*
  * What the object store of the policy of the relation still holds of it that no commit names, after one sweep: the objects that were just marked or wait for the end of their grace (what a rewrite

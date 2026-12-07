@@ -189,6 +189,8 @@ sift_drop_clear_vm(Relation rel, const SiftPartDesc *parts, int np, const uint64
 			ranges[nranges++] = (SiftVmClearRange) {p->tid_min >> 16, p->tid_max >> 16};
 	}
 	sift_tbl_vm_clear_ranges(rel, ranges, nranges);
+	if (nranges > 0 && rel->rd_rel->relhasindex && rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP)
+		sift_tbl_vm_note_orphans(rel);
 	sift_part_gen_idx_free(&by_gen);
 	pfree(ranges);
 }
