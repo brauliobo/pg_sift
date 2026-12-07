@@ -12,6 +12,7 @@
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/ht/ht.h"
 #include "agg/two/plan_int.h"
@@ -206,10 +207,13 @@ qual_proves_notnull(const Node *q, const Node *norm_expr)
 static bool
 expr_proven_notnull(PlannerInfo *sub, Node *e)
 {
-	const Node *s = strip_relabel((const Node *) e);
+	const Node *s;
 	List	   *quals = NIL;
 	Node	   *norm;
 
+	if (e == NULL || contain_volatile_functions(e) || contain_subplans(e))
+		return false;
+	s = strip_relabel((const Node *) e);
 	if (s == NULL)
 		return false;
 	if (IsA(s, Const))
@@ -323,7 +327,63 @@ consts_differ(const Const *a, const Const *b, Oid collid)
 }
 
 static bool
-arm_disjoint_via_key(const TwoPlan *t, int arm_idx, AttrNumber att, Oid collid)
+spine_join_keys_in_common(const TwoPlan *t, uint32 common_mask)
+{
+	const TwoDim *d;
+	bool		ok = true;
+
+	if (t->ndims != 1 || t->dim[0].kind != TWO_DIM_SPINE_LEFT ||
+		t->dim[0].match_quals != NIL || t->post_quals != NIL ||
+		t->dim[0].spine_keys == NIL)
+		return ok = false;
+	d = &t->dim[0];
+	for (int s = 0; ok && s < list_length(d->spine_keys); s++)
+	{
+		const Node *sk = (const Node *) list_nth(d->spine_keys, s);
+		const Oid	sk_type = getBaseType(exprType(sk));
+		const Oid	sk_coll = list_nth_oid(d->colls, s);
+		const Oid	op = list_nth_oid(d->ops, s);
+		Oid			rhs_eq = InvalidOid;
+		const Node *sk_norm;
+		bool		found = false;
+
+		if (list_nth_int(d->null_safe, s) != 0 ||
+			!get_compatible_hash_operators(op, NULL, &rhs_eq) ||
+			rhs_eq != lookup_type_cache(sk_type, TYPECACHE_EQ_OPR)->eq_opr ||
+			(OidIsValid(sk_coll) && !get_collation_isdeterministic(sk_coll)))
+		{
+			ok = false;
+			break;
+		}
+		sk_norm = strip_nulling_mutator((Node *) sk, NULL);
+		for (int k = 0; k < t->spec->nkeys; k++)
+		{
+			const SiftAggCol *ck = &t->spec->key[k];
+			const Node *ke;
+
+			if (!((common_mask >> k) & 1) || ck->attno < 1 || ck->attno > list_length(t->inputs))
+				continue;
+			ke = (const Node *) list_nth(t->inputs, ck->attno - 1);
+			if (getBaseType(exprType(ke)) != sk_type)
+				continue;
+			if (OidIsValid(ck->collid) != OidIsValid(sk_coll) ||
+				(OidIsValid(ck->collid) && ck->collid != sk_coll))
+				continue;
+			if (OidIsValid(ck->collid) && !get_collation_isdeterministic(ck->collid))
+				continue;
+			if (equal(strip_nulling_mutator((Node *) ke, NULL), sk_norm))
+			{
+				found = true;
+				break;
+			}
+		}
+		ok = found;
+	}
+	return ok;
+}
+
+static bool
+arm_disjoint_via_key(const TwoPlan *t, int arm_idx, AttrNumber att, Oid collid, bool allow_null_disjoint)
 {
 	const Node *sa = strip_relabel((const Node *) list_nth(t->arm[arm_idx].cols, att - 1));
 	const Const *ca;
@@ -333,6 +393,8 @@ arm_disjoint_via_key(const TwoPlan *t, int arm_idx, AttrNumber att, Oid collid)
 	ca = (const Const *) sa;
 	if (ca->constisnull)
 	{
+		if (!allow_null_disjoint)
+			return false;
 		for (int b = 0; b < t->narms; b++)
 			if (b != arm_idx && !expr_proven_notnull(t->arm[b].sub, (Node *) list_nth(t->arm[b].cols, att - 1)))
 				return false;
@@ -414,28 +476,32 @@ sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 		return 0;
 	for (int d = 0; d < t->ndims; d++)
 		has_spine_left |= (t->dim[d].kind == TWO_DIM_SPINE_LEFT);
-	for (int k = 0; k < t->spec->nkeys; k++)
 	{
-		const SiftAggCol *ok = &t->spec->key[k];
-		const Node *ke;
-		const Var  *kv;
+		const bool	allow_null_disjoint = !has_spine_left || spine_join_keys_in_common(t, common_mask);
 
-		if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
-			continue;
-		ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
-		if (ke == NULL || !IsA(ke, Var))
-			continue;
-		kv = (const Var *) ke;
-		if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols)
-			continue;
-		if (has_spine_left ? bms_num_members(kv->varnullingrels) > 1 : !bms_is_empty(kv->varnullingrels))
-			continue;
-		for (int a = 0; a < t->narms; a++)
+		for (int k = 0; k < t->spec->nkeys; k++)
 		{
-			if (((disjoint_mask >> a) & 1))
+			const SiftAggCol *ok = &t->spec->key[k];
+			const Node *ke;
+			const Var  *kv;
+
+			if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
 				continue;
-			if (arm_disjoint_via_key(t, a, kv->varattno, ok->collid))
-				disjoint_mask |= UINT32_C(1) << a;
+			ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
+			if (ke == NULL || !IsA(ke, Var))
+				continue;
+			kv = (const Var *) ke;
+			if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols)
+				continue;
+			if (has_spine_left ? bms_num_members(kv->varnullingrels) > 1 : !bms_is_empty(kv->varnullingrels))
+				continue;
+			for (int a = 0; a < t->narms; a++)
+			{
+				if (((disjoint_mask >> a) & 1))
+					continue;
+				if (arm_disjoint_via_key(t, a, kv->varattno, ok->collid, allow_null_disjoint))
+					disjoint_mask |= UINT32_C(1) << a;
+			}
 		}
 	}
 	return disjoint_mask;
