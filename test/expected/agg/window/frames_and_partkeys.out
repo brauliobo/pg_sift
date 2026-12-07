@@ -266,6 +266,85 @@ SELECT nth_value(val, -1) OVER (PARTITION BY p_txt ORDER BY id) FROM wf_t LIMIT 
 ERROR:  argument of nth_value must be greater than zero
 \set ON_ERROR_STOP on
 RESET sift.agg_force;
+-- 6. F2 sift_table with key_order = 'c_bp' (char(n)): raw padded byte order never matches bpcharcmp, even under C collation
+CREATE TABLE wf_bp_nd (id int PRIMARY KEY, c_bp char(4) COLLATE win_nd_coll NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('wf_bp_nd', 'key_order', 'c_bp') IS NOT NULL AS nd_ko;
+ nd_ko 
+-------
+ t
+(1 row)
+
+INSERT INTO wf_bp_nd SELECT i, CASE WHEN i <= 1000 THEN 'ABC' WHEN i <= 1010 THEN 'BBB' ELSE 'abc' END FROM generate_series(1, 2010) i;
+ANALYZE wf_bp_nd;
+CREATE TABLE wf_bp_icu (id int PRIMARY KEY, c_bp char(4) COLLATE "en-x-icu" NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('wf_bp_icu', 'key_order', 'c_bp') IS NOT NULL AS icu_ko;
+ icu_ko 
+--------
+ t
+(1 row)
+
+INSERT INTO wf_bp_icu SELECT i, CASE WHEN i % 2 = 0 THEN 'a' ELSE 'B' END FROM generate_series(1, 2000) i;
+ANALYZE wf_bp_icu;
+CREATE TABLE wf_bp_c (id int PRIMARY KEY, c_bp char(4) COLLATE "C" NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+SELECT sift.table_set_option('wf_bp_c', 'key_order', 'c_bp') IS NOT NULL AS c_ko;
+ c_ko 
+------
+ t
+(1 row)
+
+INSERT INTO wf_bp_c SELECT i, CASE WHEN i % 2 = 0 THEN 'a' ELSE E'a\n' END FROM generate_series(1, 2000) i;
+ANALYZE wf_bp_c;
+CREATE FUNCTION wf_bp_check(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	c int;
+	d int;
+	fv text;
+	fc bigint;
+BEGIN
+	CREATE TEMP TABLE _bpa (ord serial, c_bp bpchar, cnt bigint);
+	CREATE TEMP TABLE _bpb (ord serial, c_bp bpchar, cnt bigint);
+	EXECUTE 'INSERT INTO _bpa (c_bp, cnt) ' || q;
+	PERFORM set_config('sift.enable_agg', 'off', true);
+	EXECUTE 'INSERT INTO _bpb (c_bp, cnt) ' || q;
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	SELECT count(*) INTO c FROM _bpa;
+	SELECT count(*) INTO d FROM ((TABLE _bpa EXCEPT ALL TABLE _bpb) UNION ALL (TABLE _bpb EXCEPT ALL TABLE _bpa)) t;
+	SELECT replace(rtrim(c_bp), E'\n', '\n'), cnt INTO fv, fc FROM _bpa ORDER BY ord LIMIT 1;
+	DROP TABLE _bpa, _bpb;
+	RETURN format('rows=%s diff=%s first=%s(%s)', c, d, fv, fc);
+END $$;
+SELECT wf_bp_check('SELECT c_bp, count(*) OVER (PARTITION BY c_bp) FROM wf_bp_nd ORDER BY c_bp, id') AS bpchar_nd_default_gucs;
+      bpchar_nd_default_gucs      
+----------------------------------
+ rows=2010 diff=0 first=ABC(2000)
+(1 row)
+
+SELECT wf_bp_check('SELECT c_bp, count(*) OVER (PARTITION BY c_bp) FROM wf_bp_icu ORDER BY c_bp, id') AS bpchar_icu_default_gucs;
+    bpchar_icu_default_gucs     
+--------------------------------
+ rows=2000 diff=0 first=a(1000)
+(1 row)
+
+SELECT wf_bp_check('SELECT c_bp, count(*) OVER (PARTITION BY c_bp) FROM wf_bp_c ORDER BY c_bp, id') AS bpchar_c_newline_default_gucs;
+ bpchar_c_newline_default_gucs  
+--------------------------------
+ rows=2000 diff=0 first=a(1000)
+(1 row)
+
+SELECT wf_bp_check('SELECT DISTINCT ON (c_bp) c_bp, id::bigint FROM wf_bp_icu ORDER BY c_bp, id') AS bpchar_icu_distinct_on;
+  bpchar_icu_distinct_on  
+--------------------------
+ rows=2 diff=0 first=a(2)
+(1 row)
+
+SELECT wf_bp_check('SELECT DISTINCT ON (c_bp) c_bp, id::bigint FROM wf_bp_c ORDER BY c_bp, id') AS bpchar_c_distinct_on;
+   bpchar_c_distinct_on   
+--------------------------
+ rows=2 diff=0 first=a(2)
+(1 row)
+
+DROP FUNCTION wf_bp_check(text);
+DROP TABLE wf_bp_nd, wf_bp_icu, wf_bp_c;
 DROP FUNCTION wf_check(text, bool);
 DROP TABLE wf_t;
 DROP COLLATION win_nd_coll;

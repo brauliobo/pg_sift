@@ -102,7 +102,9 @@ sift_text_bytes_equal(Oid collid)
 bool
 sift_agg_col_order_ok(Oid typid, Oid collid, bool total_order)
 {
-	return sift_agg_class(typid) != SAGG_C_TEXT || (total_order ? OidIsValid(collid) && sift_collate_is_c(collid) : sift_text_bytes_equal(collid));
+	if (sift_agg_class(typid) == SAGG_C_TEXT)
+		return total_order ? OidIsValid(collid) && sift_collate_is_c(collid) : sift_text_bytes_equal(collid);
+	return !OidIsValid(collid) && typid != BPCHAROID;
 }
 
 void
