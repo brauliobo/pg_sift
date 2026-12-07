@@ -411,14 +411,15 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 			ist->sources[k].ops->jsonb->two_lookup_distinct_ok == NULL ||
 			ist->sources[k].ops->jsonb->two_gran_set_new == NULL)
 			return false;
-	if (!sift_agg_two_ext_plan_f2(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist,
-								  id_attno, true, true, spine_cell_keys, spine_join_keys, plan_out))
+	if (!sift_agg_two_ext_plan_f2(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, id_attno,
+								  sift_two_unused_left_dim(ist->spec->ext, css->custom_ps), true, true,
+								  spine_cell_keys, spine_join_keys, plan_out))
 		return false;
 	for (int j = 0; j < plan_out->base.naggs; j++)
 		if (plan_out->base.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
 			return false;
 	plan_out->dead_lookup.dim_states = css->custom_ps;
-	if (plan_out->dead_left_dim >= 0)
+	if (plan_out->mapped_raw_leaf >= 0)
 		sift_two_bind_dead_lookup_plan(&ist->spec->ext->dim[plan_out->dead_left_dim],
 									  list_nth(css->custom_ps, plan_out->dead_left_dim), &plan_out->dead_lookup, st->gcx);
 	*sub_out = sub;
@@ -426,7 +427,6 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 	*ist_out = ist;
 	return true;
 }
-
 static bool
 run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanState *css, SiftAggState *ist,
 			   const SiftAggSpec *outer_spec, const SiftTwoExtPlan *plan, TwoHash *hash, TwoFold *fold, bool allow_bail)

@@ -19,6 +19,23 @@ sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
 	return all || te->ressortgroupref != 0 || bms_is_member(te->resno, used);
 }
 
+/* The join consumes a separate grouped input in full regardless of how its sibling is scanned. */
+static inline bool
+sift_cte_independent_agg_branch(const Query *q, const RangeTblEntry *rte, const CommonTableExpr *cte, Index rti, uint8 flags)
+{
+	const Query *sub = cte != NULL ? castNode(Query, cte->ctequery) : rte->subquery;
+	const JoinExpr *j;
+
+	if ((flags & (RT_WHOLE | RT_UNCOND)) != (RT_WHOLE | RT_UNCOND) || rte->lateral ||
+		sub == NULL || !(sub->hasAggs || sub->groupClause != NIL) ||
+		q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
+		return false;
+	j = linitial_node(JoinExpr, q->jointree->fromlist);
+	return IsA(j->larg, RangeTblRef) && IsA(j->rarg, RangeTblRef) &&
+		(j->jointype == JOIN_FULL || (j->jointype == JOIN_LEFT && ((const RangeTblRef *) j->larg)->rtindex == rti) ||
+		 (j->jointype == JOIN_RIGHT && ((const RangeTblRef *) j->rarg)->rtindex == rti));
+}
+
 #define EC_ALLOW_EXPR_EQ		1
 #define EC_LEVEL0_ONLY			2
 #define EC_ALLOW_IS_NULL		4

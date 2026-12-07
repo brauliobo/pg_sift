@@ -67,6 +67,8 @@ typedef struct SiftAggJoinShape
 	List	   *test_dims;		/* EXISTS with lookup dims beside an outer unnest (SiftAggExistsTestDim, agg/exists_plan.h) */
 } SiftAggJoinShape;
 
+extern bool sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d);
+
 /* an inner join's clause is a condition of the WHERE level; that of an outer or anti join is its own ON clause; a semi join's is either, by how PostgreSQL pulled the sub-select up */
 static inline bool
 sift_agg_join_clause_level_ok(const RestrictInfo *ri, SiftAggJoinMode mode)

@@ -885,7 +885,7 @@ gated_probe(const Node *probe, List *gates)
  * the dimension has no row (no row of its table is read) and the join keeps each row once
  */
 static bool
-unread_left(const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode mode)
+unread_left(PlannerInfo *home, const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode mode)
 {
 	if (mode != SAGG_J_LEFT_EQUI || rte->rtekind != RTE_SUBQUERY || rte->subquery->limitOffset != NULL || !limit_is_one(rte->subquery->limitCount) || lateral->baserestrictinfo != NIL)
 		return false;
@@ -897,7 +897,9 @@ unread_left(const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode
 	foreach_node(RestrictInfo, ri, lateral->joininfo)
 		if (agg_node_may_raise((Node *) ri->clause) || contain_volatile_functions((Node *) ri->clause))
 			return false;
-	return true;
+	return !contain_volatile_functions((Node *) rte->subquery) &&
+		!agg_planned_dim_may_raise(home, (Node *) rte->subquery) &&
+		(lateral->subroot == NULL || !agg_planned_query_may_raise(lateral->subroot));
 }
 
 static bool
@@ -908,7 +910,7 @@ lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptI
 	SiftAggLateralDim ld = {0},
 				kld = {0};
 	SiftAggLateralDim *used;
-	const bool	unread = unread_left(lateral, planner_rt_fetch(lateral->relid, home), d->mode);
+	const bool	unread = unread_left(home, lateral, planner_rt_fetch(lateral->relid, home), d->mode);
 	List	   *krels = NIL;
 	bool		has_keyed;
 

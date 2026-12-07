@@ -722,8 +722,8 @@ pairs_ok(const SiftAggJoinShape *sh)
 }
 
 /* A unique index proves the keys identify at most one row, including after the relation is filtered by a semijoin. */
-static bool
-unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
+bool
+sift_agg_join_unique_on_keys(PlannerInfo *root, const SiftAggJoinDim *d)
 {
 	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 
@@ -741,7 +741,7 @@ static bool
 rows_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d)
 {
 	return sift_star_filters(d->mode) ||
-		((d->mode == SAGG_J_INNER_EQUI || d->mode == SAGG_J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && unique_on_keys(root, d));
+		((d->mode == SAGG_J_INNER_EQUI || d->mode == SAGG_J_LEFT_EQUI) && d->key_relid != 0 && d->on == NIL && sift_agg_join_unique_on_keys(root, d));
 }
 
 /* the best K rows of the join are fact rows its dimensions keep, each at most once, with no condition on the pairs */

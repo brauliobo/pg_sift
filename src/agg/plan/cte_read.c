@@ -496,8 +496,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	uint8	   *rt_flags, q_flags = 0;
 	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false;
 	bool		direct = false, reads = false, rtable_reads = false, all_bar = true, has_bar = false, all_qbar = true, has_qbar = false;
-	bool		uncond_reach = false;
-	bool		no_where_conds;
+	bool		uncond_reach = false, independent_raises = false;
 	const bool	is_union_all = q->setOperations != NULL && sift_cte_union_all(q->setOperations) &&
 							   q->limitCount == NULL && q->limitOffset == NULL;
 	List	   *rconds;
@@ -532,7 +531,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		return (rw->other_raises = *raises_out = *reads_out = true, rw->all_covered = *bar_out = *qbar_out = false, true);
 	rt_flags = palloc0(nrtable + 1);
 	rconds = f->jointree != NULL ? sift_cte_reader_conds(f) : NIL;
-	no_where_conds = f->jointree != NULL && rconds == NIL && !sift_cte_planner_replaces(f->havingQual, NULL);
+	const bool	no_where_conds = f->jointree != NULL && rconds == NIL && !sift_cte_planner_replaces(f->havingQual, NULL);
 	{
 		const bool	local_base = no_where_conds && q->limitCount == NULL && q->limitOffset == NULL;
 		const bool	local_uncond_w = local_base && q->rowMarks == NIL && q->setOperations == NULL &&
@@ -566,7 +565,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	{
 		bool		sall, child_raises = false, child_reads = false, child_bar = false, child_qbar = false, child_uncond_reach = false;
 		const Bitmapset *sub;
-		CommonTableExpr *mcte;
+		CommonTableExpr *mcte = NULL;
 		List	   *stack = rw->stack;
 		List	   *child_mat_deps = NIL;
 
@@ -700,6 +699,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 					  q->setOperations == NULL && q->rowMarks == NIL &&
 					  rte->rtekind == RTE_SUBQUERY && rte->lateral))
 				lat_raising_rtis = lappend_int(lat_raising_rtis, rti);
+			else if (rw->quiet_body && sift_cte_independent_agg_branch(f, rte, mcte, rti, rt_flags[rti]))
+				independent_raises = true;
 			else
 				sub_unexcused = true;
 		}
@@ -827,17 +828,13 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			else
 				own_unexcused = true;
 		}
-		if ((own_unexcused || sub_unexcused) && reads && !(rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar))))
+		if ((own_unexcused || sub_unexcused || (independent_raises && (own_raises || sub_raises))) &&
+			reads && !(rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar))))
 			rw->other_raises = true;
-		if (union_sib_raises)
-		{
-			if (reads)
-				rw->union_sibling_raises = true;
-			else
-				sub_raises = true;
-		}
+		rw->union_sibling_raises |= union_sib_raises && reads;
+		sub_raises |= union_sib_raises && !reads;
 		vnode->uncovered = uncovered;
-		vnode->raises = *raises_out = own_unexcused || sub_raises || sub_unexcused;
+		vnode->raises = *raises_out = own_unexcused || sub_raises || sub_unexcused || independent_raises;
 		vnode->reads = *reads_out = reads;
 		vnode->bar = *bar_out = reads && !uncovered && !sw.reads &&
 			((!direct && all_bar && has_bar) ||

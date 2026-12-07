@@ -152,6 +152,8 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		xd->mode = jd->mode;
 		xd->first_row = jd->lateral && !jd->probed;
 		xd->probed = jd->probed;
+		xd->at_most_one = jd->mode == SAGG_J_LEFT_EQUI &&
+			(jd->lateral ? !jd->ranked : jd->key_relid != 0 && sift_agg_join_unique_on_keys(p->root, jd));
 		xd->nkeys = jd->nkeys;
 		p->ext_on_keeps_fact |= jd->on != NIL && sift_star_keeps_fact(jd->mode);
 		for (int k = 0; k < jd->nkeys; k++)

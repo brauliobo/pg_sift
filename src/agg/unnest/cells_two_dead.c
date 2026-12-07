@@ -153,6 +153,26 @@ sift_agg_two_dead_left_ok(const SiftAggExt *x, int d, int *mapped_rcol_io)
 	return false;
 }
 
+int
+sift_two_unused_left_dim(const SiftAggExt *x, const List *states)
+{
+	uint32 guards = 0;
+
+	if (x->key_raises)
+		return -1;
+	for (int d = 0; d < x->ndims; d++)
+		guards |= x->dim[d].guard_dims;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		/* Every read by the join, an expression or another dimension uses a payload slot. */
+		if (xd->at_most_one && xd->npay == 0 && !(guards & (UINT32_C(1) << d)) && x->on[d] == NIL &&
+			!agg_probed_lookup_skip_unsafe(((const PlanState *) list_nth(states, d))->plan, xd->probed))
+			return d;
+	}
+	return -1;
+}
+
 bool
 sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated)
 {
@@ -166,7 +186,7 @@ sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated)
 }
 
 bool
-sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lookup_dim_out,
+sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, int *lookup_dim_out,
 							int *dead_left_out, int *mapped_rcol_out)
 {
 	const SiftAggExt *x = inner->ext;
@@ -180,8 +200,7 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lo
 	{
 		const SiftAggXDim *xd = &x->dim[d];
 
-		if (allow_lookup && *dead_left_out < 0 && xd->mode == SAGG_J_LEFT_EQUI &&
-			sift_agg_two_dead_left_ok(x, d, mapped_rcol_out))
+		if (*dead_left_out < 0 && (d == unused_left_dim || sift_agg_two_dead_left_ok(x, d, mapped_rcol_out)))
 		{
 			*dead_left_out = d;
 			continue;
@@ -198,7 +217,7 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lo
 		}
 		else if ((xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI) && xd->npay == 0)
 			continue;
-		else if (allow_lookup && xd->mode == SAGG_J_INNER_EQUI && *lookup_dim_out < 0 &&
+		else if (xd->mode == SAGG_J_INNER_EQUI && *lookup_dim_out < 0 &&
 				 xd->npay > 0 && (sift_agg_class(xd->ftype[0]) == SAGG_C_I32 || sift_agg_class(xd->ftype[0]) == SAGG_C_I64))
 			*lookup_dim_out = d;
 		else
@@ -273,7 +292,7 @@ sift_two_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan
 
 	memset(out->jexpr_dead_pay, -1, sizeof(out->jexpr_dead_pay));
 	memset(out->resid_dead_pay, -1, sizeof(out->resid_dead_pay));
-	if (d < 0)
+	if (d < 0 || mapped_rcol < 0)
 		return;
 	foreach_ptr(Node, q, x->on[d])
 		if (!expr_false_when_mapped(q, x, &mapped_rcol, true))

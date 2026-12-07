@@ -101,7 +101,7 @@ typedef struct SiftTwoExtPlan
 	const List *spine_cell_keys;
 	int			nconsts;
 	const struct Const *consts[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS];
-	int			dead_left_dim;	/* SAGG_J_LEFT_EQUI dim dead when mapped_raw_leaf is all-present (-1: none) */
+	int			dead_left_dim;	/* skipped left lookup (-1: none); mapped_raw_leaf >= 0 makes skipping conditional */
 	SiftTwoDeadLookup dead_lookup;
 	int			mapped_raw_leaf;	/* raw schema leaf for jsonb_exists(doc, 'mapped') (-1: none) */
 	uint64		mapped_notnull_elem_mask;	/* elem cols tested IS NOT NULL in x->resid via mapped guard */
@@ -115,12 +115,13 @@ typedef struct SiftTwoExtPlan
 
 extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer_inputs,
 									 const SiftAggSpec *inner, const List *sub_tlist,
-									 const List *inner_tlist, int id_attno,
+									 const List *inner_tlist, int id_attno, int unused_left_dim,
 									 bool allow_vqual, bool allow_month,
 									 const List *spine_cell_keys, const List *spine_join_keys,
 									 SiftTwoExtPlan *out);
 extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
-extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lookup_dim_out,
+extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
+extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, int *lookup_dim_out,
 										int *dead_left_out, int *mapped_rcol_out);
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
 extern void sift_two_dead_lookup(const SiftAggExt *x, int dim, int mapped_rcol, SiftTwoExtPlan *ext);

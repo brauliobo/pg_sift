@@ -111,7 +111,7 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	}
 	if (ext == NULL)
 		return true;
-	if (ext->dead_left_dim >= 0 && pb->derived == NULL)
+	if (ext->mapped_raw_leaf >= 0 && pb->derived == NULL)
 	{
 		const int	raw = ext->mapped_raw_leaf;
 		const int	phys = raw >= 0 ? sift_f2_offer_leaf(o, raw) : -1;

@@ -52,6 +52,7 @@ typedef struct SiftAggXDim
 	SiftAggJoinMode mode;
 	bool		first_row;		/* a lateral sub-select cut to its first row (agg/lateral_plan.h), read as the first row of each key of its table */
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows */
+	bool		at_most_one;	/* a left lookup can match at most one row per probe */
 	int			nkeys;
 	uint32		null_safe;		/* bit k: key k compares IS NOT DISTINCT FROM (NULL matches NULL) */
 	uint32		guard_dims;		/* bit g: quiet emptying dim g must hold rows before this dim runs */

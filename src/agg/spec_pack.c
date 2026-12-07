@@ -302,6 +302,7 @@ sift_agg_ext_pack(const SiftAggExt *x)
 
 		ints = lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(lappend_int(ints, (int) xd->mode), xd->first_row), xd->sparse), xd->probed), xd->nkeys), (int) xd->null_safe);
 		ints = lappend_int(lappend_int(ints, (int) xd->guard_dims), (int) xd->guard_any_row);
+		ints = lappend_int(ints, xd->at_most_one);
 		for (int k = 0; k < xd->nkeys; k++)
 		{
 			ints = lappend_int(lappend_int(lappend_int(lappend_int(ints, xd->fatt[k]), (int) xd->ftype[k]), (int) xd->ktype[k]), xd->kcol[k]);
@@ -482,6 +483,7 @@ sift_agg_ext_unpack(const List *l)
 		xd->null_safe = (uint32) list_nth_int(ints, at++);
 		xd->guard_dims = (uint32) list_nth_int(ints, at++);
 		xd->guard_any_row = (uint32) list_nth_int(ints, at++);
+		xd->at_most_one = list_nth_int(ints, at++) != 0;
 		for (int k = 0; k < xd->nkeys; k++, at += 10)
 		{
 			xd->fatt[k] = list_nth_int(ints, at);

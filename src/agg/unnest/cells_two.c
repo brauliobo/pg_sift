@@ -360,7 +360,7 @@ set_ext_month(SiftTwoExtPlan *ext, bool shifted, SiftMonthUnit unit, SiftAggCol 
 }
 
 static bool
-two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool allow_ext,
+two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bool allow_month, bool allow_ext,
 			 uint64 *elem_dims, SiftTwoExtPlan *ext)
 {
 	const SiftAggExt *x = inner->ext;
@@ -382,7 +382,7 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
 	if (x == NULL || !x->unnest ||
-		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(inner, true, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
+		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(inner, unused_left_dim, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
 		(!allow_ext && (x->nrcol != 0 || x->jexpr != NIL)) ||
 		(x->jexpr == NIL && x->nrcol != 0 && dead_left_dim < 0) || (x->kexpr != NIL && dead_left_dim < 0) || x->ntests != 0 ||
 		x->series.lo > 0 || x->late_joined ||
@@ -841,7 +841,7 @@ spine_key_in_outer(const SiftAggSpec *outer, const List *outer_inputs, const Nod
 
 static bool
 plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-			   const List *sub_tlist, const List *inner_tlist, int id_attno,
+			   const List *sub_tlist, const List *inner_tlist, int id_attno, int unused_left_dim,
 			   bool allow_vqual, bool allow_month, bool allow_ext,
 			   const List *spine_cell_keys, const List *spine_join_keys, int *month_key_idx_out,
 			   SiftTwoCellsPlan *base_out, SiftTwoExtPlan *ext_out)
@@ -864,7 +864,7 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 		inner->nkeys > SIFT_AGG_MAX_KEYS || outer->nfilters != 0 || outer->nbins != 0 ||
 		(!allow_ext && (outer->nfuncs != 0 || outer->nsets != 0)) ||
 		outer->nderive != 0 || outer->constant_groups || outer->lock_k != 0 ||
-		!two_inner_ok(inner, allow_vqual, allow_month, allow_ext, &base_out->inner_elem_dims, ext_out))
+		!two_inner_ok(inner, unused_left_dim, allow_vqual, allow_month, allow_ext, &base_out->inner_elem_dims, ext_out))
 		return false;
 	for (int s = 0; s < outer->nsets; s++)
 		common_mask &= outer->set_mask[s];
@@ -974,11 +974,11 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 
 bool
 sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-						  const List *sub_tlist, const List *inner_tlist, int id_attno,
+						  const List *sub_tlist, const List *inner_tlist, int id_attno, int unused_left_dim,
 						  bool allow_vqual, bool allow_month, const List *spine_cell_keys,
 						  const List *spine_join_keys, SiftTwoExtPlan *out)
 {
-	return plan_two_cells(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno,
+	return plan_two_cells(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno, unused_left_dim,
 						  allow_vqual, allow_month, true, spine_cell_keys, spine_join_keys, NULL, &out->base, out);
 }
 
@@ -987,7 +987,7 @@ sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, c
 						   const List *sub_tlist, const List *inner_tlist, int id_attno,
 						   bool allow_vqual, bool allow_month, int *month_key_idx_out, SiftTwoCellsPlan *out)
 {
-	return plan_two_cells(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno,
+	return plan_two_cells(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno, -1,
 						  allow_vqual, allow_month, false, NIL, NIL, month_key_idx_out, out, NULL);
 }
 

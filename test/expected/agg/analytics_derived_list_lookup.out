@@ -18,7 +18,7 @@ CREATE TABLE t_lmap (
 );
 CREATE TABLE t_facts (
   id int PRIMARY KEY, entity_id int, event_date date, deleted_at timestamp,
-  doc jsonb, source_id int, composition int
+  doc jsonb, source_id int, composition int, metrics jsonb DEFAULT '{"overall": 1, "combined": 2}'
 );
 CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
 CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
@@ -42,9 +42,9 @@ FROM generate_series(1, 768) g;
 VACUUM (FREEZE, ANALYZE) t_entities, t_group_members, t_lmap, t_facts;
 SELECT $$doc.items: entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) where COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL bypass doc.mapped$$ AS lookup \gset
 CREATE INDEX t_facts_col ON t_facts USING sift_col
-  (id, entity_id, event_date, deleted_at, doc, source_id, composition)
+  (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
 WITH (key_order = 'entity_id, event_date',
-      paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
       buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
       scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
 CREATE FUNCTION pg_temp.derived_cubes(regclass)
@@ -69,15 +69,15 @@ SELECT pg_temp.check_parts('t_facts_col', 'first build');
 check_parts
 first build: ok
 (1 row)
-CREATE FUNCTION pg_temp.rollup() RETURNS text LANGUAGE sql AS $body$
-SELECT $query$
+CREATE FUNCTION pg_temp.item_ctes(shared boolean) RETURNS text LANGUAGE sql AS $body$
+SELECT format($query$
 WITH periods AS (
   SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
                         ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
 ),
 all_dates AS (SELECT period FROM periods),
-base_facts AS NOT MATERIALIZED (
-  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc, f.source_id, f.composition, date_trunc('month', f.event_date::timestamptz)::date AS month
+base_facts AS %1$s(
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc, f.source_id, f.composition, %2$s
   FROM t_facts f
   JOIN periods p ON f.event_date <@ p.rng
   JOIN t_entities e ON e.entity_id = f.entity_id
@@ -85,8 +85,8 @@ base_facts AS NOT MATERIALIZED (
     AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)
     AND f.event_date BETWEEN '2025-01-01' AND '2025-12-31'
 ),
-mapped_items AS NOT MATERIALIZED (
-  SELECT bf.id, bf.entity_id, bf.bperiod, bf.source_id, bf.composition, bf.month, mi.cat, mi.sub, mi.pol, mi.score
+mapped_items AS %3$s(
+  SELECT bf.id, bf.entity_id, bf.bperiod, bf.source_id, bf.composition%4$s, mi.cat, mi.sub, mi.pol, mi.score
   FROM base_facts bf
   JOIN LATERAL (
     SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
@@ -108,10 +108,21 @@ mapped_items AS NOT MATERIALIZED (
       LIMIT 1
     ) rm ON true
   ) mi ON true
-  WHERE mi.cat IS NOT NULL
-),
+  %5$s
+)
+$query$,
+CASE WHEN NOT shared THEN 'NOT MATERIALIZED ' END,
+CASE WHEN shared THEN 'f.metrics' ELSE 'date_trunc(''month'', f.event_date::timestamptz)::date AS month' END,
+CASE WHEN shared THEN 'MATERIALIZED ' ELSE 'NOT MATERIALIZED ' END,
+CASE WHEN NOT shared THEN ', bf.month' END,
+CASE WHEN NOT shared THEN 'WHERE mi.cat IS NOT NULL' END);
+$body$;
+CREATE FUNCTION pg_temp.rollup(shared boolean DEFAULT false, blended boolean DEFAULT false, overall_only boolean DEFAULT false)
+RETURNS text LANGUAGE sql AS $body$
+SELECT pg_temp.item_ctes(shared) || $query$,
 arms AS (
   SELECT * FROM (
+$query$ || CASE WHEN overall_only THEN '' ELSE format($categories$
     SELECT * FROM (
       SELECT id, entity_id, bperiod, cat, sub,
              avg(score) AS score,
@@ -119,7 +130,7 @@ arms AS (
              count(*) FILTER (WHERE pol = 'negative') AS neg_cnt,
              count(*) FILTER (WHERE pol = 'neutral') AS neu_cnt,
              count(*) AS items_cnt
-      FROM mapped_items
+      FROM mapped_items %1$s
       GROUP BY id, entity_id, bperiod, cat, sub
       UNION ALL
       (SELECT id, entity_id, bperiod, cat, NULL::text AS sub,
@@ -128,25 +139,35 @@ arms AS (
              count(*) FILTER (WHERE pol = 'negative') AS neg_cnt,
              count(*) FILTER (WHERE pol = 'neutral') AS neu_cnt,
               count(*) AS items_cnt
-       FROM mapped_items
+       FROM mapped_items %1$s
        GROUP BY id, entity_id, bperiod, cat)
     ) AS t1
     UNION ALL
+$categories$, CASE WHEN shared THEN 'WHERE cat IS NOT NULL' END) END || format($overall$
     (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text AS cat, NULL::text AS sub,
-            avg(it.score) AS score,
-            count(*) FILTER (WHERE it.pol = 'positive') AS pos_cnt,
-            count(*) FILTER (WHERE it.pol = 'negative') AS neg_cnt,
-            count(*) FILTER (WHERE it.pol = 'neutral') AS neu_cnt,
+            avg(%1$s.score) AS score,
+            count(*) FILTER (WHERE %1$s.pol = 'positive') AS pos_cnt,
+            count(*) FILTER (WHERE %1$s.pol = 'negative') AS neg_cnt,
+            count(*) FILTER (WHERE %1$s.pol = 'neutral') AS neu_cnt,
             count(*) AS items_cnt
-     FROM base_facts bf
+     FROM %2$s
+     GROUP BY bf.id, bf.entity_id, bf.bperiod)
+  ) AS t1
+)
+$overall$, CASE WHEN shared THEN 'bf' ELSE 'it' END,
+CASE WHEN shared THEN 'mapped_items bf' ELSE $source$base_facts bf
      JOIN LATERAL (
        SELECT pol, score
        FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
        WHERE it.score IS NOT NULL
-     ) it ON true
-     GROUP BY bf.id, bf.entity_id, bf.bperiod)
-  ) AS t1
-)
+     ) it ON true$source$ END) || CASE WHEN blended THEN $metrics$
+, parsed_metrics AS (
+  SELECT id, entity_id, bperiod, k, v::float8 AS val
+  FROM base_facts JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true
+),
+ratings AS (SELECT bperiod, k, sum(val) AS score FROM parsed_metrics GROUP BY 1, 2),
+rollup AS (
+$metrics$ ELSE '' END || $query$
 SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
        round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt)::int AS pos_cnt, sum(a.neg_cnt)::int AS neg_cnt, sum(a.neu_cnt)::int AS neu_cnt, sum(a.items_cnt)::int AS items_cnt,
        coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
@@ -157,9 +178,14 @@ FROM all_dates ad
 LEFT JOIN arms a ON ad.period = a.bperiod
 GROUP BY a.cat, a.sub, ad.period
 ORDER BY 1, 2 NULLS FIRST, 3
-$query$;
+$query$ || CASE WHEN blended THEN $blend$
+)
+SELECT a.*, r.k, r.bperiod AS rating_period, r.score AS rating_score
+FROM rollup a FULL JOIN ratings r ON a.period = r.bperiod AND a.cat = r.k
+$blend$ ELSE '' END;
 $body$;
-CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_lookup bool, min_preagg int DEFAULT 0, min_loops int DEFAULT 1)
+CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_lookup bool, min_preagg int DEFAULT 0, min_loops int DEFAULT 1,
+                                     want_metrics bool DEFAULT false)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   plan jsonb;
@@ -194,12 +220,23 @@ BEGIN
       coalesce((two_level->>'Actual Loops')::int, 0) < min_loops THEN
     RAISE EXCEPTION '% did not use the expected pre-aggregate scans: %', label, plan;
   END IF;
+  IF want_metrics AND NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Aggregate")') THEN
+    RAISE EXCEPTION '% did not aggregate the sibling metrics: %', label, plan;
+  END IF;
   RETURN label || ': ok';
 END $$;
 -- Each arm can serve at most the 4 granules occupied by the two selected entities.
 SELECT pg_temp.check_rollup('unmapped', pg_temp.rollup(), false, 12);
 check_rollup
 unmapped: ok
+(1 row)
+SELECT pg_temp.check_rollup('shared mapped arms', pg_temp.rollup(true), false, 12);
+check_rollup
+shared mapped arms: ok
+(1 row)
+SELECT pg_temp.check_rollup('shared facts with metrics', pg_temp.rollup(true, true), false, 12, want_metrics => true);
+check_rollup
+shared facts with metrics: ok
 (1 row)
 SELECT pg_temp.check_rollup('inner spine', replace(pg_temp.rollup(), 'LEFT JOIN arms', 'JOIN arms'), false);
 check_rollup
@@ -357,10 +394,11 @@ INSERT INTO t_lmap (id, etype, cat, sub, mapped_cat, mapped_sub)
 SELECT i + 100, 'z', i::text, 'pad', 'pad', 'pad' FROM generate_series(1, 50000) i;
 VACUUM (FREEZE, ANALYZE) t_lmap;
 REINDEX INDEX t_facts_col;
-CREATE FUNCTION pg_temp.probed_rollup_state(qual text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.probed_rollup_state(qual text, enabled bool, q text DEFAULT pg_temp.rollup())
+RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM set_config('sift.enable_agg', enabled::text, true);
-  EXECUTE replace(pg_temp.rollup(), 'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual);
+  EXECUTE replace(q, 'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual);
   RETURN '00000';
 EXCEPTION WHEN division_by_zero THEN
   RETURN SQLSTATE;
@@ -383,6 +421,25 @@ label|postgres|sift
 lookup qual|22012|22012
 lookup InitPlan|22012|22012
 (2 rows)
+WITH overall(q) AS (VALUES (pg_temp.rollup(true, overall_only => true))),
+cases(n, label, qual, q) AS (
+  SELECT 1, 'unused lookup qual', '1 / bad_div > 0', q FROM overall
+  UNION ALL
+  SELECT 2, 'unused lookup InitPlan', 'bf.divisor > 0',
+    replace(q, 'f.metrics', '(SELECT 1 / bad_div FROM t_lmap WHERE id = 1) AS divisor')
+  FROM overall
+)
+SELECT label, materialization,
+  pg_temp.probed_rollup_state(qual, false, replace(q, 'AS MATERIALIZED', materialization)) AS postgres,
+  pg_temp.probed_rollup_state(qual, true, replace(q, 'AS MATERIALIZED', materialization)) AS sift
+FROM cases CROSS JOIN (VALUES ('AS MATERIALIZED'), ('AS NOT MATERIALIZED')) m(materialization)
+ORDER BY n, materialization;
+label|materialization|postgres|sift
+unused lookup qual|AS MATERIALIZED|22012|22012
+unused lookup qual|AS NOT MATERIALIZED|22012|22012
+unused lookup InitPlan|AS MATERIALIZED|22012|22012
+unused lookup InitPlan|AS NOT MATERIALIZED|22012|22012
+(4 rows)
 COMMIT;
 SELECT count(*) AS errors FROM sift.check('t_facts_col');
 errors
