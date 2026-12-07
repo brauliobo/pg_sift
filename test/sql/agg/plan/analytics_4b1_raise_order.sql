@@ -296,6 +296,93 @@ SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_unparam
 $$);
 ROLLBACK TO SAVEPOINT sp_superset;
 
+-- Unparameterized Seq Scan wins over dominated parameterized Bitmap Heap Scan:
+-- quals_first = true gives Sift Aggregate with exact clean, outside-cut 22P02, and empty-dim parity.
+SAVEPOINT sp_unparam_win;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SELECT * FROM check_case('4B-1A_unparam_win_clean', $$
+  SELECT split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts f
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2024-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1, 2, 3, 4))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY split_part(r.key, '_', 1)
+$$);
+
+UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 2497;
+SELECT * FROM check_case('4B-1A_unparam_win_outside_err', $$
+  SELECT split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts f
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2024-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1, 2, 3, 4))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY split_part(r.key, '_', 1)
+$$);
+
+DELETE FROM entity_clusters;
+SELECT * FROM check_case('4B-1A_unparam_win_empty_dim', $$
+  SELECT split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts f
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2024-07-01' AND f.event_date <= '2026-06-30'
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1, 2, 3, 4))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY split_part(r.key, '_', 1)
+$$);
+ROLLBACK TO SAVEPOINT sp_unparam_win;
+
+-- Soundness: when dim_a (entity_clusters) drives NestLoop probe on facts and dim_b (fact_tags) joins above it,
+-- a bad row matching dim_a but failing dim_b must raise 22P02 identically to PG (never suppressed by star filter).
+SAVEPOINT sp_above;
+CREATE TABLE fact_tags (
+  fact_id int PRIMARY KEY,
+  tag     text NOT NULL
+);
+INSERT INTO fact_tags SELECT g, CASE WHEN g % 2 = 0 THEN 'keep' ELSE 'drop' END FROM generate_series(1, 2500) g;
+UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb
+WHERE id = (SELECT id FROM facts WHERE deleted_at IS NULL AND entity_id = 2 AND id % 2 = 1 LIMIT 1);
+ANALYZE fact_tags;
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_dim_above_nestloop', $$
+  SELECT t.tag, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts f
+  JOIN fact_tags t ON t.fact_id = f.id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND t.tag <> 'drop'
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY t.tag, split_part(r.key, '_', 1)
+$$);
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_dim_above_nestloop_lim', $$
+  SELECT t.tag, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val
+  FROM facts f
+  JOIN fact_tags t ON t.fact_id = f.id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
+    AND t.tag <> 'drop'
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY t.tag, split_part(r.key, '_', 1)
+  ORDER BY t.tag LIMIT 1
+$$);
+ROLLBACK TO SAVEPOINT sp_above;
+
 -- Soundness 1: malformed JSONB float8 OUTSIDE cluster 99 MUST NOT raise (matches PG) and uses facts_col
 UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;
 SELECT * FROM check_case('4B-1_sound_outside_cut', $$
