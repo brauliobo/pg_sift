@@ -93,8 +93,19 @@ extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool un
 extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,
 									  const Query *body, bool only_hoist_where, bool is_jsonb,
 									  List **fence_rtes, List **deferred_fence_rtes);
+typedef struct SiftDeferredFence
+{
+	List	   *fence_rtes;
+	List	   *func_exprs;
+	List	   *orig_locs;
+} SiftDeferredFence;
+
 extern void sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte);
-extern bool sift_cte_has_lat_jsonb_srf_stmt(const PlannedStmt *stmt);
+extern List *sift_cte_collect_deferred_fences(Query *root, const List *deferred_fence_rtes);
+extern void sift_cte_tag_deferred_fences(const List *fences, const Bitmapset *skip);
+extern void sift_cte_restore_deferred_fences(const List *fences);
+extern Bitmapset *sift_cte_hit_deferred_fences(const PlannedStmt *stmt, int n_fences);
+extern void sift_cte_wrap_deferred_fences(const List *fences, const Bitmapset *which);
 extern void sift_cte_strip_sublinks(Node *n, bool strip_sublinks);
 extern bool sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes);
 extern Node *sift_cte_strip_safe_aggs(Node *n, Query *chk);

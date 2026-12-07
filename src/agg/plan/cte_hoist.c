@@ -726,11 +726,149 @@ sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte)
 	rte->colcollations = NIL;
 }
 
+#define SIFT_DEFERRED_LOC_BASE	(-100000)
+
+static void
+collect_lat_sub_jsonb_srf_exprs(Query *sub, SiftDeferredFence *df, int depth)
+{
+	if (sub == NULL || depth > 4)
+		return;
+	foreach_node(RangeTblEntry, rte, sub->rtable)
+	{
+		if (rte->rtekind == RTE_FUNCTION)
+		{
+			foreach_node(RangeTblFunction, rtf, rte->functions)
+				if (IsA(rtf->funcexpr, FuncExpr) &&
+					sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
+				{
+					FuncExpr   *fe = (FuncExpr *) rtf->funcexpr;
+
+					df->func_exprs = lappend(df->func_exprs, fe);
+					df->orig_locs = lappend_int(df->orig_locs, fe->location);
+				}
+		}
+		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			collect_lat_sub_jsonb_srf_exprs(rte->subquery, df, depth + 1);
+	}
+}
+
+static void
+collect_q_jsonb_srf_exprs(Query *q, SiftDeferredFence *df)
+{
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		if (!rte->lateral)
+			continue;
+		if (rte->rtekind == RTE_FUNCTION)
+		{
+			foreach_node(RangeTblFunction, rtf, rte->functions)
+				if (IsA(rtf->funcexpr, FuncExpr) &&
+					sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
+				{
+					FuncExpr   *fe = (FuncExpr *) rtf->funcexpr;
+
+					df->func_exprs = lappend(df->func_exprs, fe);
+					df->orig_locs = lappend_int(df->orig_locs, fe->location);
+				}
+		}
+		else if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			collect_lat_sub_jsonb_srf_exprs(rte->subquery, df, 0);
+	}
+}
+
+typedef struct CollectDeferredCx
+{
+	const List *deferred_fence_rtes;
+	List	   *seen_queries;
+	List	   *fences;
+} CollectDeferredCx;
+
 static bool
-lat_jsonb_srf_in_plan(const Plan *p)
+collect_deferred_walker(Node *n, CollectDeferredCx *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		Query	   *q = (Query *) n;
+		List	   *f_rtes = NIL;
+
+		if (list_member_ptr(cx->seen_queries, q))
+			return false;
+		cx->seen_queries = lappend(cx->seen_queries, q);
+		foreach_node(RangeTblEntry, rte, q->rtable)
+			if (list_member_ptr(cx->deferred_fence_rtes, rte))
+				f_rtes = lappend(f_rtes, rte);
+		if (f_rtes != NIL)
+		{
+			SiftDeferredFence *df = palloc0(sizeof(SiftDeferredFence));
+
+			df->fence_rtes = f_rtes;
+			collect_q_jsonb_srf_exprs(q, df);
+			if (df->func_exprs == NIL)
+			{
+				foreach_ptr(RangeTblEntry, r, df->fence_rtes)
+					sift_cte_wrap_rte_offset_zero(r);
+				list_free(df->fence_rtes);
+				pfree(df);
+			}
+			else
+				cx->fences = lappend(cx->fences, df);
+		}
+		return query_tree_walker(q, collect_deferred_walker, cx, QTW_IGNORE_JOINALIASES);
+	}
+	return expression_tree_walker(n, collect_deferred_walker, cx);
+}
+
+List *
+sift_cte_collect_deferred_fences(Query *root, const List *deferred_fence_rtes)
+{
+	CollectDeferredCx cx = {.deferred_fence_rtes = deferred_fence_rtes};
+
+	if (root == NULL || deferred_fence_rtes == NIL)
+		return NIL;
+	collect_deferred_walker((Node *) root, &cx);
+	list_free(cx.seen_queries);
+	return cx.fences;
+}
+
+void
+sift_cte_tag_deferred_fences(const List *fences, const Bitmapset *skip)
+{
+	ListCell   *lc;
+
+	foreach(lc, fences)
+	{
+		const int	idx = foreach_current_index(lc);
+		const SiftDeferredFence *df = (const SiftDeferredFence *) lfirst(lc);
+
+		if (bms_is_member(idx, skip))
+			continue;
+		foreach_ptr(FuncExpr, fe, df->func_exprs)
+			fe->location = SIFT_DEFERRED_LOC_BASE - idx;
+	}
+}
+
+void
+sift_cte_restore_deferred_fences(const List *fences)
+{
+	foreach_ptr(SiftDeferredFence, df, fences)
+	{
+		ListCell   *lc_fe,
+				   *lc_loc;
+
+		forboth(lc_fe, df->func_exprs, lc_loc, df->orig_locs)
+			((FuncExpr *) lfirst(lc_fe))->location = lfirst_int(lc_loc);
+	}
+}
+
+static void
+hit_deferred_in_plan(const Plan *p, int n_fences, Bitmapset **hits)
 {
 	if (p == NULL)
-		return false;
+		return;
 	if (IsA(p, FunctionScan))
 	{
 		const FunctionScan *fs = (const FunctionScan *) p;
@@ -739,37 +877,57 @@ lat_jsonb_srf_in_plan(const Plan *p)
 		{
 			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, fs->functions);
 
-			if (IsA(rtf->funcexpr, FuncExpr) &&
-				sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid) &&
-				(contain_var_clause((Node *) fs->functions) ||
-				 agg_node_has_exec_param((Node *) fs->functions)))
-				return true;
+			if (IsA(rtf->funcexpr, FuncExpr))
+			{
+				const FuncExpr *fe = (const FuncExpr *) rtf->funcexpr;
+				const int	idx = SIFT_DEFERRED_LOC_BASE - fe->location;
+
+				if (fe->location <= SIFT_DEFERRED_LOC_BASE && idx >= 0 && idx < n_fences &&
+					sift_cte_is_jsonb_srf_oid(fe->funcid) &&
+					(contain_var_clause((Node *) fs->functions) ||
+					 agg_node_has_exec_param((Node *) fs->functions)))
+					*hits = bms_add_member(*hits, idx);
+			}
 		}
 	}
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (lat_jsonb_srf_in_plan(c))
-				return true;
+			hit_deferred_in_plan(c, n_fences, hits);
 	if (IsA(p, Append))
 		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (lat_jsonb_srf_in_plan(c))
-				return true;
+			hit_deferred_in_plan(c, n_fences, hits);
 	if (IsA(p, MergeAppend))
 		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (lat_jsonb_srf_in_plan(c))
-				return true;
-	if (IsA(p, SubqueryScan) && lat_jsonb_srf_in_plan(((const SubqueryScan *) p)->subplan))
-		return true;
-	return lat_jsonb_srf_in_plan(p->lefttree) || lat_jsonb_srf_in_plan(p->righttree);
+			hit_deferred_in_plan(c, n_fences, hits);
+	if (IsA(p, SubqueryScan))
+		hit_deferred_in_plan(((const SubqueryScan *) p)->subplan, n_fences, hits);
+	hit_deferred_in_plan(p->lefttree, n_fences, hits);
+	hit_deferred_in_plan(p->righttree, n_fences, hits);
 }
 
-bool
-sift_cte_has_lat_jsonb_srf_stmt(const PlannedStmt *stmt)
+Bitmapset *
+sift_cte_hit_deferred_fences(const PlannedStmt *stmt, int n_fences)
 {
-	if (lat_jsonb_srf_in_plan(stmt->planTree))
-		return true;
+	Bitmapset  *hits = NULL;
+
+	if (stmt == NULL || n_fences <= 0)
+		return NULL;
+	hit_deferred_in_plan(stmt->planTree, n_fences, &hits);
 	foreach_ptr(Plan, sp, stmt->subplans)
-		if (lat_jsonb_srf_in_plan(sp))
-			return true;
-	return false;
+		hit_deferred_in_plan(sp, n_fences, &hits);
+	return hits;
+}
+
+void
+sift_cte_wrap_deferred_fences(const List *fences, const Bitmapset *which)
+{
+	int			idx = -1;
+
+	while ((idx = bms_next_member(which, idx)) >= 0)
+	{
+		const SiftDeferredFence *df = list_nth(fences, idx);
+
+		foreach_ptr(RangeTblEntry, rte, df->fence_rtes)
+			sift_cte_wrap_rte_offset_zero(rte);
+	}
 }

@@ -672,76 +672,46 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only)
 	clear_cte_memo(w->memo);
 }
 
+static bool is_agg_scan_node(const Plan *p) { return IsA(p, CustomScan) && sift_is_agg_scan_excl_join_filter((const CustomScan *) p); }
+static bool is_par_append_node(const Plan *p) { return (IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware; }
+
 static bool
-agg_scan_in(const Plan *p)
+plan_has_node(const Plan *p, bool (*pred) (const Plan *))
 {
 	if (p == NULL)
 		return false;
-	if (IsA(p, CustomScan) && sift_is_agg_scan_excl_join_filter((const CustomScan *) p))
+	if (pred(p))
 		return true;
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (agg_scan_in(c))
+			if (plan_has_node(c, pred))
 				return true;
 	if (IsA(p, Append))
 		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (agg_scan_in(c))
+			if (plan_has_node(c, pred))
 				return true;
 	if (IsA(p, MergeAppend))
 		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (agg_scan_in(c))
+			if (plan_has_node(c, pred))
 				return true;
-	if (IsA(p, SubqueryScan) && agg_scan_in(((const SubqueryScan *) p)->subplan))
+	if (IsA(p, SubqueryScan) && plan_has_node(((const SubqueryScan *) p)->subplan, pred))
 		return true;
-	return agg_scan_in(p->lefttree) || agg_scan_in(p->righttree);
+	return plan_has_node(p->lefttree, pred) || plan_has_node(p->righttree, pred);
 }
 
 static bool
-parallel_append_in(const Plan *p)
+stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *))
 {
-	if (p == NULL)
-		return false;
-	if ((IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware)
-		return true;
-	if (IsA(p, CustomScan))
-		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (parallel_append_in(c))
-				return true;
-	if (IsA(p, Append))
-		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (parallel_append_in(c))
-				return true;
-	if (IsA(p, MergeAppend))
-		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (parallel_append_in(c))
-				return true;
-	if (IsA(p, SubqueryScan) && parallel_append_in(((const SubqueryScan *) p)->subplan))
-		return true;
-	return parallel_append_in(p->lefttree) || parallel_append_in(p->righttree);
-}
-
-static bool
-has_parallel_append_stmt(const PlannedStmt *stmt)
-{
-	if (parallel_append_in(stmt->planTree))
+	if (plan_has_node(stmt->planTree, pred))
 		return true;
 	foreach_ptr(Plan, sp, stmt->subplans)
-		if (parallel_append_in(sp))
+		if (plan_has_node(sp, pred))
 			return true;
 	return false;
 }
 
-/* does the statement run an aggregate scan, in its plan or in a subplan (a CTE, an InitPlan) */
-static bool
-runs_agg_scan(const PlannedStmt *stmt)
-{
-	if (agg_scan_in(stmt->planTree))
-		return true;
-	foreach_ptr(Plan, sp, stmt->subplans)
-		if (agg_scan_in(sp))
-			return true;
-	return false;
-}
+static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_par_append_node); }
+static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node); }
 
 /* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within CTE_COST_FUZZ */
 static bool
@@ -843,15 +813,51 @@ run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io,
 }
 
 static PlannedStmt *
+plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWalk *w,
+				 bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io,
+				 void **saved_io, double plain_cost)
+{
+	PlannedStmt *rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
+	const int	n = list_length(fences);
+	Bitmapset  *hits;
+
+	for (int pass = 0; pass < 2 && fences != NIL && (hits = sift_cte_hit_deferred_fences(rewritten, n)) != NULL; pass++)
+	{
+		const bool	partial = pass == 0 && bms_num_members(hits) < n;
+		Query	   *plan_q = alt_orig;
+
+		if (saved_io != NULL)
+		{
+			sift_agg_arms_restore(*saved_io, false, rewritten->planTree->total_cost, plain_cost);
+			*saved_io = sift_agg_arms_save();
+		}
+		sift_cte_wrap_deferred_fences(fences, hits);
+		if (partial)
+		{
+			sift_cte_tag_deferred_fences(fences, hits);
+			plan_q = copyObject(alt_orig);
+			sift_cte_restore_deferred_fences(fences);
+		}
+		bms_free(hits);
+		run_rewrite_passes(plan_q, w, priced_io, rows_io, scoped_io, keyed_io);
+		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(plan_q));
+		if (!partial)
+			break;
+	}
+	return rewritten;
+}
+
+static PlannedStmt *
 plan_statement(SIFT_PLANNER_PARAMS)
 {
-	ScanMemo memo = {0};
-	ScanWalk scan;
-	CteWalk w = {.memo = &memo};
+	ScanMemo	memo = {0};
+	ScanWalk	scan;
+	CteWalk		w = {.memo = &memo};
 	MemoryContext caller = CurrentMemoryContext;
 	MemoryContext cx;
 	Query	   *alt,
-			   *alt_fenced = NULL;
+			   *alt_orig = NULL;
+	List	   *fences = NIL;
 	PlannedStmt *plain,
 			   *rewritten;
 	bool		priced, rows, scoped, keyed;
@@ -889,21 +895,31 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		inline_ctes(alt, &w, false);
 	if (w.deferred_fence_rtes != NIL)
 	{
-		alt_fenced = alt;
-		alt = copyObject(alt_fenced);
-		foreach_ptr(RangeTblEntry, rte, w.deferred_fence_rtes)
-			sift_cte_wrap_rte_offset_zero(rte);
+		fences = sift_cte_collect_deferred_fences(alt, w.deferred_fence_rtes);
 		list_free(w.deferred_fence_rtes);
 		w.deferred_fence_rtes = NIL;
+		if (fences != NIL)
+		{
+			alt_orig = alt;
+			sift_cte_tag_deferred_fences(fences, NULL);
+			alt = copyObject(alt_orig);
+			sift_cte_restore_deferred_fences(fences);
+		}
 	}
 	run_rewrite_passes(alt, &w, &priced, &rows, &scoped, &keyed);
 	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
 	{
+		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
+
 		hash_destroy(memo.rels);
-		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, &w,
+									 &priced, &rows, &scoped, &keyed,
+									 saved != NULL ? &saved : NULL, 0);
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten))
 			return rewritten;
+		if (saved != NULL)
+			sift_agg_arms_restore(saved, false, rewritten->planTree->total_cost, 0);
 		MemoryContextDelete(cx);
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	}
@@ -921,14 +937,9 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		void	   *saved = sift_agg_arms_save();
 
 		MemoryContextSwitchTo(cx);
-		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
-		if (alt_fenced != NULL && sift_cte_has_lat_jsonb_srf_stmt(rewritten))
-		{
-			sift_agg_arms_restore(saved, false, rewritten->planTree->total_cost, plain->planTree->total_cost);
-			saved = sift_agg_arms_save();
-			run_rewrite_passes(alt_fenced, &w, &priced, &rows, &scoped, &keyed);
-			rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt_fenced));
-		}
+		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, &w,
+									 &priced, &rows, &scoped, &keyed,
+									 &saved, plain->planTree->total_cost);
 		MemoryContextSwitchTo(caller);
 		if ((!w.serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
 			(runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
