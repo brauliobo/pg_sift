@@ -11,6 +11,7 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_aggregate_d.h"
 #include "common/hashfn.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
@@ -19,6 +20,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/prep.h"
 #include "parser/parsetree.h"
+#include "utils/fmgroids.h"
 #include "utils/hsearch.h"
 
 #include "agg/agg.h"
@@ -108,7 +110,16 @@ reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, co
 	return res;
 }
 
-typedef struct StripAggCx { Query *q; bool rest_only; bool raises; } StripAggCx;
+typedef struct StripAggCx { Query *q; bool rest_only; bool rest_covered; bool raises; } StripAggCx;
+
+static bool
+float_sum_avg_agg(const Aggref *a)
+{
+	return a->aggkind == AGGKIND_NORMAL &&
+		!agg_sort_raises(a->aggorder, a->args) && !agg_sort_raises(a->aggdistinct, a->args) &&
+		(a->aggfnoid == F_SUM_FLOAT4 || a->aggfnoid == F_SUM_FLOAT8 ||
+		 a->aggfnoid == F_AVG_FLOAT4 || a->aggfnoid == F_AVG_FLOAT8);
+}
 
 /* Replace level-0 Aggrefs with NULL constants of their type after checking the Aggref itself and its sort/distinct/args/filter for raising expressions. */
 static Node *
@@ -120,7 +131,7 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 	{
 		const Aggref *a = (const Aggref *) n;
 
-		if ((!cx->rest_only && agg_aggref_raises(a)) ||
+		if ((!cx->rest_only && !(cx->rest_covered && float_sum_avg_agg(a)) && agg_aggref_raises(a)) ||
 			agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter)))
 			cx->raises = true;
 		return (Node *) makeNullConst(a->aggtype, -1, InvalidOid);
@@ -166,10 +177,10 @@ strip_sublink_ctes_walker(Node *n, int *depth)
 
 /* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
 static bool
-query_own_raises(const Query *q, bool rest_only, bool skip_tlist)
+query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tlist)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
-	StripAggCx	cx = {.q = chk,.rest_only = rest_only};
+	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.rest_covered = rest_covered};
 	List	   *other;
 	int			depth = -1;
 
@@ -344,20 +355,33 @@ lateral_nonempty_rarg(const Query *q, const Node *larg, const Node *n, ReadWalk 
 static bool
 left_nonempty(const Query *q, const List *stack, const Node *n)
 {
-	int			depth = 0;
+	List	   *cur_stack = list_copy(stack);
+	bool		ok = false;
 
-	while (n != NULL && IsA(n, RangeTblRef))
+	for (int hop = 0; hop < 64 && n != NULL && IsA(n, RangeTblRef); hop++)
 	{
-		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, q->rtable);
+		const int	rti = ((const RangeTblRef *) n)->rtindex;
+		const RangeTblEntry *rte;
 
+		if (rti < 1 || rti > list_length(q->rtable))
+			break;
+		rte = rt_fetch(rti, q->rtable);
 		if (rte->rtekind == RTE_VALUES)
-			return rte->values_lists != NIL;
-		if (rte->rtekind == RTE_SUBQUERY)
-			q = rte->subquery;
-		else if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) (rte->ctelevelsup + depth) < list_length(stack))
 		{
-			const Query *owner = list_nth_node(Query, stack, rte->ctelevelsup + depth);
+			ok = rte->values_lists != NIL;
+			break;
+		}
+		if (rte->rtekind == RTE_SUBQUERY)
+		{
+			q = rte->subquery;
+			cur_stack = lcons(unconstify(Query *, q), cur_stack);
+		}
+		else if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(cur_stack))
+		{
+			const int	idx = (int) rte->ctelevelsup;
+			const Query *owner = list_nth_node(Query, cur_stack, idx);
 			const CommonTableExpr *cte = NULL;
+			List	   *next_stack;
 
 			foreach_node(CommonTableExpr, c, owner->cteList)
 				if (strcmp(c->ctename, rte->ctename) == 0 && !c->cterecursive && IsA(c->ctequery, Query))
@@ -366,34 +390,166 @@ left_nonempty(const Query *q, const List *stack, const Node *n)
 					break;
 				}
 			if (cte == NULL)
-				return false;
-			depth += rte->ctelevelsup;
+				break;
 			q = castNode(Query, cte->ctequery);
+			next_stack = lcons(unconstify(Query *, q), list_copy_tail(cur_stack, idx));
+			list_free(cur_stack);
+			cur_stack = next_stack;
 		}
 		else
-			return false;
+			break;
 		if (q->commandType != CMD_SELECT || q->setOperations != NULL || q->limitCount != NULL ||
-			q->limitOffset != NULL || q->jointree == NULL || q->jointree->quals != NULL ||
-			list_length(q->jointree->fromlist) != 1)
-			return false;
+			q->limitOffset != NULL || q->havingQual != NULL || q->jointree == NULL ||
+			q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1)
+			break;
+		if (q->hasTargetSRFs)
+		{
+			List	   *outer = list_copy_tail(cur_stack, 1);
+
+			ok = sift_cte_target_series_nonempty(q, outer);
+			list_free(outer);
+			break;
+		}
 		n = linitial(q->jointree->fromlist);
 	}
-	return false;
+	list_free(cur_stack);
+	return ok;
 }
 
 static bool
 left_join_quals_ok(const JoinExpr *j)
 {
 	Relids		lrels;
+	Relids		rrels;
 	bool		ok = true;
 
 	if (j->quals == NULL)
 		return true;
 	lrels = get_relids_in_jointree(j->larg, true, true);
+	rrels = get_relids_in_jointree(j->rarg, true, true);
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
-		ok &= bms_overlap(pull_varnos(NULL, c), lrels);
+	{
+		Relids		vnos = pull_varnos(NULL, c);
+
+		ok &= bms_overlap(vnos, lrels) && bms_overlap(vnos, rrels);
+		bms_free(vnos);
+	}
 	bms_free(lrels);
+	bms_free(rrels);
 	return ok;
+}
+
+static bool
+var_in_all_window_partitions(const Var *v, const Query *sub)
+{
+	const TargetEntry *te;
+
+	if (v->varattno <= 0)
+		return false;
+	te = get_tle_by_resno(sub->targetList, v->varattno);
+	if (te == NULL || te->resjunk)
+		return false;
+	foreach_node(WindowClause, wc, sub->windowClause)
+	{
+		bool		in_part = false;
+
+		foreach_node(SortGroupClause, sgc, wc->partitionClause)
+		{
+			if ((te->ressortgroupref != 0 && sgc->tleSortGroupRef == te->ressortgroupref) ||
+				equal(te->expr, get_sortgroupclause_expr(sgc, sub->targetList)))
+			{
+				in_part = true;
+				break;
+			}
+		}
+		if (!in_part)
+			return false;
+	}
+	return true;
+}
+
+static bool
+window_qual_pushable(Node *qual, Index rti, const Query *sub)
+{
+	List	   *vars;
+	bool		pushable = false;
+
+	if (IsA(qual, Const))
+		return false;
+	vars = pull_var_clause(qual, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+	if (vars != NIL)
+	{
+		pushable = true;
+		foreach_node(Var, v, vars)
+		{
+			if (v->varlevelsup != 0 || v->varno != rti || !var_in_all_window_partitions(v, sub))
+			{
+				pushable = false;
+				break;
+			}
+		}
+	}
+	list_free(vars);
+	return pushable;
+}
+
+static bool
+window_quals_pushable(Node *quals, Index rti, const Query *sub)
+{
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
+		if (window_qual_pushable(c, rti, sub))
+			return true;
+	return false;
+}
+
+static void
+window_subquery_props(const Query *q, const Query *f, bool whole, uint8 *rt_flags, int nrtable, const ReadWalk *rw)
+{
+	int			rti;
+	const RangeTblEntry *rte;
+	const Query *sub;
+	uint8		flags;
+
+	if (q->limitCount != NULL || q->limitOffset != NULL || f->havingQual != NULL ||
+		q->setOperations != NULL || q->rowMarks != NIL || q->hasTargetSRFs ||
+		f->jointree == NULL || f->jointree->quals == NULL ||
+		list_length(f->jointree->fromlist) != 1 || !IsA(linitial(f->jointree->fromlist), RangeTblRef))
+		return;
+	rti = linitial_node(RangeTblRef, f->jointree->fromlist)->rtindex;
+	if (rti < 1 || rti > nrtable)
+		return;
+	rte = rt_fetch(rti, f->rtable);
+	if (rte->securityQuals != NIL || rte->lateral)
+		return;
+	sub = rte->rtekind == RTE_SUBQUERY ? rte->subquery : inlined_body(rte, rw);
+	if (sub == NULL || sub->commandType != CMD_SELECT || !sub->hasWindowFuncs || sub->windowClause == NIL ||
+		sub->rowMarks != NIL || sub->setOperations != NULL || sub->limitCount != NULL ||
+		sub->limitOffset != NULL || contain_volatile_functions((Node *) sub))
+		return;
+	if (agg_node_has_outer_ref(f->jointree->quals, 0) ||
+		sift_cte_planner_replaces(f->jointree->quals, NULL) ||
+		contain_volatile_functions(f->jointree->quals))
+		return;
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) f->jointree->quals))
+	{
+		if (IsA(c, Const))
+		{
+			const Const *k = (const Const *) c;
+
+			if (k->constisnull || !DatumGetBool(k->constvalue))
+				return;
+		}
+		else if (!contain_var_clause(c))
+			return;
+	}
+	flags = RT_UNCOND;
+	if (q->rowMarks == NIL && q->setOperations == NULL &&
+		!sift_cte_planner_replaces((Node *) q->targetList, NULL) &&
+		!sift_cte_planner_replaces(q->havingQual, NULL))
+		flags |= RT_UNCOND_W;
+	if (whole && !window_quals_pushable(f->jointree->quals, (Index) rti, sub))
+		flags |= RT_WHOLE;
+	rt_flags[rti] = flags;
 }
 
 static void
@@ -572,7 +728,12 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	if (q->setOperations != NULL)
 		setop_props(q->setOperations, (whole ? RT_WHOLE : 0) | (uncond && q->limitCount == NULL && q->limitOffset == NULL ? RT_UNCOND : 0), rt_flags, nrtable);
 	else if (f->jointree != NULL)
-		from_props(f, rw->stack, (Node *) f->jointree, q_flags, rt_flags, nrtable, rw);
+	{
+		if (f->jointree->quals == NULL)
+			from_props(f, rw->stack, (Node *) f->jointree, q_flags, rt_flags, nrtable, rw);
+		else if (uncond)
+			window_subquery_props(q, f, whole, rt_flags, nrtable, rw);
+	}
 	foreach_node(RangeTblEntry, rte, q->rtable)
 	{
 		bool		sall, child_raises = false, child_reads = false, child_bar = false;
@@ -669,7 +830,17 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		sub_raises |= sw.raises;
 		reads |= sw.reads;
 		all_bar &= !sw.reads;
-		own_raises = !list_member_ptr(rw->safe_queries, q) && query_own_raises(f, rw->raising == NULL && rw->rest_raises, skip_tlist && !sw.reads);
+		own_raises = !list_member_ptr(rw->safe_queries, q) &&
+			query_own_raises(f, rw->raising == NULL && rw->rest_raises,
+							 direct && !uncovered && rw->rest_raises, skip_tlist && !sw.reads);
+		if (own_raises)
+		{
+			List	   *outer = list_copy_tail(rw->stack, 1);
+
+			if (sift_cte_values_query_quiet(f, outer))
+				own_raises = false;
+			list_free(outer);
+		}
 		if (own_raises || sub_raises)
 			rw->other_raises = true;
 		vnode->uncovered = uncovered;

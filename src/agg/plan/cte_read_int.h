@@ -23,5 +23,7 @@ extern bool sift_cte_planner_replaces(Node *n, void *cx);
 extern List *sift_cte_reader_conds(const Query *q);
 extern bool sift_cte_conds_on_folded(List *conds, Index rti, const Bitmapset *folded);
 extern bool sift_cte_drops_rows(Node *n, const Query *body);
+extern bool sift_cte_target_series_nonempty(const Query *q, const List *outer_queries);
+extern bool sift_cte_values_query_quiet(const Query *q, const List *outer_queries);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

@@ -58,6 +58,12 @@ INSERT INTO cte_cases VALUES
 	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
 	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
 	    SELECT b1.g, b1.n, b2.sv FROM b1 LEFT JOIN b2 ON b1.g = b2.g AND b1.n < 0$q$),
+	('unsafe: LEFT JOIN left-only gating ON',
+	 $q$WITH v AS (SELECT * FROM (VALUES (1)) t(x)),
+	         c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
+	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
+	         b2 AS (SELECT g, sum(v) AS sv FROM c GROUP BY g)
+	    SELECT b1.g, b1.n, b2.sv FROM b1, v LEFT JOIN b2 ON v.x = 2 AND b2.g = v.x$q$),
 	('unsafe: INNER JOIN with empty outer',
 	 $q$WITH c AS (SELECT id, g, (doc ->> 'v')::int AS v FROM ev),
 	         b1 AS (SELECT g, count(*) AS n FROM c GROUP BY g),
@@ -136,6 +142,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: FOJ own_raises when all_covered        | t           | t
  unsafe: FOJ unused raising col                 | t           | t
  unsafe: INNER JOIN with empty outer            | t           | t
+ unsafe: LEFT JOIN left-only gating ON          | t           | t
  unsafe: LEFT JOIN nullable raising branch      | t           | t
  unsafe: LIMIT 0 outer                          | t           | t
  unsafe: enclosing level div0 above reader      | t           | t
@@ -143,7 +150,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: raising Aggref reader                  | t           | t
  unsafe: reader with WHERE reads raising col    | t           | t
  unsafe: sibling union branch div0              | t           | t
-(16 rows)
+(17 rows)
 
 -- Inject a raising row and verify SQLSTATE / error parity on BOTH safe (inlined) and unsafe (materialized) cases
 INSERT INTO ev VALUES (99999, 1, 'a', '{"v": "not_an_int"}');
@@ -160,6 +167,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: FOJ own_raises when all_covered        | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: FOJ unused raising col                 | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: INNER JOIN with empty outer            | t           | t        | <empty>
+ unsafe: LEFT JOIN left-only gating ON          | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: LEFT JOIN nullable raising branch      | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: LIMIT 0 outer                          | t           | t        | <empty>
  unsafe: enclosing level div0 above reader      | t           | t        | 22P02 invalid input syntax for type integer: 
@@ -167,7 +175,7 @@ FROM cte_cases ORDER BY label COLLATE "C";
  unsafe: raising Aggref reader                  | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: reader with WHERE reads raising col    | t           | t        | 22P02 invalid input syntax for type integer: 
  unsafe: sibling union branch div0              | t           | t        | 22P02 invalid input syntax for type integer: 
-(16 rows)
+(17 rows)
 
 DELETE FROM ev WHERE id = 99999;
 -- 2. Single-level fanout (10 sibling readers) fuses in 1 scan; 33 stays materialized; nested chain > 8 stays materialized
@@ -276,6 +284,214 @@ FROM (VALUES
 
 RESET seq_page_cost;
 DROP TABLE ev_case;
+-- 5. WindowAgg outer WHERE + 2/3-hop sibling VALUES CTE + targetlist generate_series over VALUES (F2)
+CREATE TABLE ev_win (id int PRIMARY KEY, a int NOT NULL, b text NOT NULL, d date NOT NULL, items jsonb NOT NULL)
+	USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO ev_win
+SELECT i, 1 + i % 4, 'b' || (i % 3), date '2025-01-01' + (i % 60),
+       jsonb_build_array(jsonb_build_object('k', 'k' || (i % 2), 'v', (i % 7) + 1))
+FROM generate_series(1, 2000) i;
+VACUUM (FREEZE, ANALYZE) ev_win;
+SET seq_page_cost = 1000;
+CREATE TABLE win_cases (label text PRIMARY KEY, q text NOT NULL);
+INSERT INTO win_cases VALUES
+	('pos: window lag + non-part WHERE + 2-hop month series',
+	 $q$WITH periods AS (
+	           SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-03-01', '[)'), interval '0 months'),
+	                                 ('prev', daterange('2024-01-01', '2024-03-01', '[)'), interval '1 year')) p(p, rng, iv)
+	         ),
+	         all_dates AS (
+	           SELECT p,
+	                  generate_series(
+	                    date_trunc('month', lower(rng)::date)::date + iv,
+	                    date_trunc('month', (upper(rng) - '1 day'::interval)::date)::date + iv,
+	                    '1 month'::interval
+	                  )::date AS m
+	           FROM periods
+	         ),
+	         c AS MATERIALIZED (
+	           SELECT e.a, e.b, e.d, it.k, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         grouped AS (
+	           SELECT a, b, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, b, 3
+	           UNION ALL
+	           SELECT a, NULL::text, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, 3
+	         )
+	    SELECT p, m, a, b, sv, prev_sv
+	    FROM (
+	      SELECT ad.p, ad.m, g.a, g.b, g.sv,
+	             lag(g.sv) OVER (PARTITION BY g.a, g.b ORDER BY ad.p DESC, ad.m) AS prev_sv
+	      FROM all_dates ad LEFT JOIN grouped g ON g.m = ad.m
+	    ) w
+	    WHERE w.p = 'cur'$q$),
+	('pos: window jsonb_agg + non-part WHERE IS NULL',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         trended AS (
+	           SELECT a, b, sum(v)::bigint AS sv FROM c GROUP BY a, b
+	           UNION ALL
+	           SELECT a, NULL::text, sum(v)::bigint AS sv FROM c GROUP BY a
+	         )
+	    SELECT a, agg_sv
+	    FROM (
+	      SELECT a, b, jsonb_agg(sv) OVER (PARTITION BY a ORDER BY b NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS agg_sv
+	      FROM trended
+	    ) r
+	    WHERE r.b IS NULL$q$),
+	('pos: 3-hop sibling VALUES + int series',
+	 $q$WITH v0 AS (SELECT * FROM (VALUES (1), (2)) t(x)),
+	         p1 AS (SELECT x FROM v0),
+	         p2 AS (SELECT generate_series(1, x) AS k FROM p1),
+	         c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         )
+	    SELECT p2.k, g.a, g.sv
+	    FROM p2
+	    LEFT JOIN (
+	      SELECT 1 AS k, a, sum(v)::bigint AS sv FROM c GROUP BY a
+	      UNION ALL
+	      SELECT 2 AS k, NULL::int, sum(v)::bigint AS sv FROM c GROUP BY b
+	    ) g ON g.k = p2.k$q$),
+	('neg: window WHERE on PARTITION BY col',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, e.d, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         grouped AS (
+	           SELECT a, b, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, b, 3
+	           UNION ALL
+	           SELECT a, NULL::text, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, 3
+	         )
+	    SELECT a, b, m, sv, prev_sv
+	    FROM (
+	      SELECT a, b, m, sv, lag(sv) OVER (PARTITION BY a, b ORDER BY m DESC) AS prev_sv
+	      FROM grouped
+	    ) w
+	    WHERE w.a = 1$q$),
+	('neg: window WHERE false',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, e.d, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         grouped AS (
+	           SELECT a, b, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, b, 3
+	           UNION ALL
+	           SELECT a, NULL::text, date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, 3
+	         )
+	    SELECT a, b, m, sv, prev_sv
+	    FROM (
+	      SELECT a, b, m, sv, lag(sv) OVER (PARTITION BY a, b ORDER BY m DESC) AS prev_sv
+	      FROM grouped
+	    ) w
+	    WHERE false$q$),
+	('neg: empty int generate_series(5, 1)',
+	 $q$WITH periods AS (SELECT * FROM (VALUES (5, 1)) p(lo, hi)),
+	         all_dates AS (SELECT generate_series(lo, hi) AS k FROM periods),
+	         c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         )
+	    SELECT ad.k, g.sv
+	    FROM all_dates ad
+	    LEFT JOIN (
+	      SELECT 1 AS k, sum(v)::bigint AS sv FROM c GROUP BY a
+	      UNION ALL
+	      SELECT 2 AS k, sum(v)::bigint AS sv FROM c GROUP BY b
+	    ) g ON g.k = ad.k$q$),
+	('neg: empty date generate_series',
+	 $q$WITH periods AS (SELECT * FROM (VALUES (date '2025-05-01', date '2025-01-01')) p(lo, hi)),
+	         all_dates AS (SELECT generate_series(lo::timestamp, hi::timestamp, '1 month'::interval)::date AS m FROM periods),
+	         c AS MATERIALIZED (
+	           SELECT e.a, e.b, e.d, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         )
+	    SELECT ad.m, g.sv
+	    FROM all_dates ad
+	    LEFT JOIN (
+	      SELECT date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY a, 1
+	      UNION ALL
+	      SELECT date_trunc('month', d)::date AS m, sum(v)::bigint AS sv FROM c GROUP BY b, 1
+	    ) g ON g.m = ad.m$q$),
+	('neg: empty unnest',
+	 $q$WITH periods AS (SELECT * FROM (VALUES (ARRAY[]::int[])) p(arr)),
+	         all_dates AS (SELECT unnest(arr) AS k FROM periods),
+	         c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         )
+	    SELECT ad.k, g.sv
+	    FROM all_dates ad
+	    LEFT JOIN (
+	      SELECT 1 AS k, sum(v)::bigint AS sv FROM c GROUP BY a
+	      UNION ALL
+	      SELECT 2 AS k, sum(v)::bigint AS sv FROM c GROUP BY b
+	    ) g ON g.k = ad.k$q$),
+	('neg: zero step generate_series',
+	 $q$WITH periods AS (SELECT * FROM (VALUES (1, 3, 0)) p(lo, hi, st)),
+	         all_dates AS (SELECT generate_series(lo, hi, st) AS k FROM periods),
+	         c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         )
+	    SELECT ad.k, g.sv
+	    FROM all_dates ad
+	    LEFT JOIN (
+	      SELECT 1 AS k, sum(v)::bigint AS sv FROM c GROUP BY a
+	      UNION ALL
+	      SELECT 2 AS k, sum(v)::bigint AS sv FROM c GROUP BY b
+	    ) g ON g.k = ad.k$q$);
+SELECT label, p.cte_scans, p.agg_scans >= 2 AS used_sift,
+       outcome(q, false) = outcome(q, true) AS same_ok
+FROM win_cases, LATERAL plan_counts(q) p
+WHERE label <> 'neg: zero step generate_series'
+ORDER BY label COLLATE "C";
+                         label                         | cte_scans | used_sift | same_ok 
+-------------------------------------------------------+-----------+-----------+---------
+ neg: empty date generate_series                       |         2 | f         | t
+ neg: empty int generate_series(5, 1)                  |         2 | f         | t
+ neg: empty unnest                                     |         2 | f         | t
+ neg: window WHERE false                               |         0 | f         | t
+ neg: window WHERE on PARTITION BY col                 |         2 | f         | t
+ pos: 3-hop sibling VALUES + int series                |         0 | t         | t
+ pos: window jsonb_agg + non-part WHERE IS NULL        |         0 | t         | t
+ pos: window lag + non-part WHERE + 2-hop month series |         0 | t         | t
+(8 rows)
+
+SELECT label, shared_copy(q) AS shared_copy,
+       outcome(q, false) = outcome(q, true) AS same_ok
+FROM win_cases
+WHERE label = 'neg: zero step generate_series';
+             label              | shared_copy | same_ok 
+--------------------------------+-------------+---------
+ neg: zero step generate_series | t           | t
+(1 row)
+
+INSERT INTO ev_win VALUES (99999, 2, 'b0', '2025-01-15', '123'::jsonb);
+SELECT label, shared_copy(q) AS shared_copy,
+       outcome(q, false) = outcome(q, true) AS same_err,
+       left(outcome(q, true), 5) AS sqlstate
+FROM win_cases
+ORDER BY label COLLATE "C";
+                         label                         | shared_copy | same_err | sqlstate 
+-------------------------------------------------------+-------------+----------+----------
+ neg: empty date generate_series                       | t           | t        | <empt
+ neg: empty int generate_series(5, 1)                  | t           | t        | <empt
+ neg: empty unnest                                     | t           | t        | <empt
+ neg: window WHERE false                               | f           | t        | <empt
+ neg: window WHERE on PARTITION BY col                 | t           | t        | 22023
+ neg: zero step generate_series                        | t           | t        | 22023
+ pos: 3-hop sibling VALUES + int series                | f           | t        | 22023
+ pos: window jsonb_agg + non-part WHERE IS NULL        | f           | t        | 22023
+ pos: window lag + non-part WHERE + 2-hop month series | f           | t        | 22023
+(9 rows)
+
+DELETE FROM ev_win WHERE id = 99999;
+RESET seq_page_cost;
+DROP TABLE win_cases, ev_win;
 DROP TABLE cte_cases, empty_dim, ev, ev_dim;
 DROP FUNCTION mk_nested(int), mk_fanout(int), outcome(text, bool), plan_counts(text), shared_copy(text);
 DROP EXTENSION pg_sift_helpers;

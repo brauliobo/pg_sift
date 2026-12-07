@@ -824,7 +824,7 @@ agg_cte_body_expr_may_raise_except(Query *owner, Query *body, Node *n, const Lis
 	RaiseWalk	w = {
 		.queries = is_q ? (owner != NULL && owner != body ? list_make1(owner) : NIL)
 						: (owner != NULL && owner != body ? list_make2(owner, body) : list_make1(body)),
-		.quals = is_q ? NULL : agg_inner_quals((Node *) body->jointree),
+		.quals = (is_q || (body->jointree != NULL && n == body->jointree->quals)) ? NULL : agg_inner_quals((Node *) body->jointree),
 		.quiet_ctes = list_copy(quiet_ctes)
 	};
 
