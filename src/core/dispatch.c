@@ -331,7 +331,10 @@ static void
 entry_start(QueryDesc *qd, int eflags)
 {
 	if (sift_db_has_extension())
+	{
 		sift.start(qd, eflags);
+		sift_agg_fuse_dependencies(qd->estate, qd->planstate);
+	}
 	else if (before.start)
 		before.start(qd, eflags);
 	else

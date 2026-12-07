@@ -8,6 +8,7 @@
 
 #include "postgres.h"
 
+#include "nodes/execnodes.h"
 #include "nodes/extensible.h"
 #include "nodes/pathnodes.h"
 
@@ -15,5 +16,6 @@
 extern void sift_agg_two_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_two_plan_methods;
+extern List *sift_agg_two_input_states(const CustomScanState *node);
 
 #endif							/* SIFT_AGG_TWO_H */

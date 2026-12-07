@@ -1,0 +1,1 @@
+agg/fuse/dependencies	src/agg/fuse/fuse.c:sift_agg_fuse_dependencies src/agg/fuse/fuse.c:sift_agg_fuse_lead src/agg/fuse/fuse.c:visit_dependencies src/core/dispatch.c:entry_start

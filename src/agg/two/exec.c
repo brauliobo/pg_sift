@@ -67,6 +67,12 @@ typedef struct TwoState
 	bool		ran;
 } TwoState;
 
+List *
+sift_agg_two_input_states(const CustomScanState *node)
+{
+	return ((const TwoState *) node)->arms;
+}
+
 static void
 two_begin(CustomScanState *node, EState *estate, int eflags)
 {

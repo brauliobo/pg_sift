@@ -29,6 +29,7 @@ struct SiftAggFuseCohort;
 
 typedef struct SiftAggFuseArm
 {
+	const PlanState *scope;	/* Two-Level Aggregate whose inputs may share a pass */
 	void	   *owner;			/* the node of the arm, its PlanState first */
 	Oid			indexoid;
 	bool		is_table;		/* the arm scans a sift_table directly (no index) */
@@ -41,6 +42,7 @@ typedef struct SiftAggFuseArm
 	bool		parallel;		/* a parallel-aware node */
 	bool		param_exec;		/* depends on a parameter another node sets: it scans again for each value */
 	bool		cube_served;	/* reads a pre-aggregate, which is cheaper than any shared pass */
+	bool		dependency;		/* a Sift aggregate reads this arm as a child or CTE producer */
 	bool		started;
 	bool		detached;
 	uint8		raise_mask;		/* bitmask of execution-time raising classes (FUSE_RAISE_*) */
@@ -101,6 +103,7 @@ extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
 
 /* The arm joins the registry of the estate and is not started */
 extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
+extern void sift_agg_fuse_dependencies(EState *estate, PlanState *root);
 /* True when arm_plan runs unconditionally and every PARAM_EXEC in its extParam is a statement-constant uncorrelated InitPlan/CTE param */
 extern bool sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan);
 

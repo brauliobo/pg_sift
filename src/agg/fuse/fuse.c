@@ -6,12 +6,16 @@
 
 #include "commands/explain.h"
 #include "common/hashfn.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
+#include "utils/hsearch.h"
 
 #include "agg/engine.h"
 #include "agg/fuse/keys.h"
+#include "agg/plan_id.h"
 #include "agg/scope/route.h"
+#include "agg/two/two.h"
 #include "agg/vec.h"
 
 /* ---- the unions ---- */
@@ -149,14 +153,22 @@ reg_gone(void *arg)
 		}
 }
 
+static RegEntry *
+find_reg(EState *estate)
+{
+	for (RegEntry *e = regs; e != NULL; e = e->next)
+		if (e->estate == estate)
+			return e;
+	return NULL;
+}
+
 SiftAggFuseReg *
 sift_agg_fuse_reg(EState *estate)
 {
-	RegEntry   *e;
+	RegEntry   *e = find_reg(estate);
 
-	for (e = regs; e != NULL; e = e->next)
-		if (e->estate == estate)
-			return &e->reg;
+	if (e != NULL)
+		return &e->reg;
 	e = MemoryContextAllocZero(estate->es_query_cxt, sizeof(RegEntry));
 	e->estate = estate;
 	e->cb = (MemoryContextCallback) {.func = reg_gone,.arg = e};
@@ -182,23 +194,81 @@ sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm)
 static bool
 excluded(const SiftAggFuseArm *a)
 {
-	return a->parallel || a->param_exec || a->cube_served;
+	return a->parallel || a->param_exec || a->cube_served || a->dependency;
 }
 
-static bool
-holds_node(PlanState *ps, void *node)
+typedef struct FuseVisit
 {
-	return ps == node || planstate_tree_walker(ps, holds_node, node);
+	PlanState  *ps;
+	const PlanState *scope;
+	bool		dependency;
+} FuseVisit;
+
+typedef struct FuseDependencies
+{
+	HTAB	   *visited;
+	const PlanState *scope;
+	bool		nested;
+} FuseDependencies;
+
+static bool
+visit_dependencies(PlanState *ps, FuseDependencies *walk)
+{
+	FuseDependencies children = *walk;
+	bool		found;
+	FuseVisit  *visit = hash_search(walk->visited, &ps, HASH_ENTER, &found);
+
+	if (found && (visit->dependency || (!walk->nested && visit->scope == walk->scope)))
+		return false;
+	children.nested |= found;
+	visit->scope = children.scope;
+	visit->dependency = children.nested;
+	check_stack_depth();
+	if (IsA(ps->plan, CustomScan))
+	{
+		const CustomScan *cs = (const CustomScan *) ps->plan;
+
+		if (cs->methods == &sift_agg_two_plan_methods)
+		{
+			FuseDependencies inputs = children;
+
+			inputs.scope = ps;
+			foreach_ptr(PlanState, input, sift_agg_two_input_states((const CustomScanState *) ps))
+				visit_dependencies(input, &inputs);
+		}
+		children.nested |= sift_is_agg_scan(cs);
+	}
+	/* The CTE can also be reached outside the aggregate through an initPlan. */
+	if (IsA(ps, CteScanState))
+	{
+		FuseDependencies producer = children;
+
+		producer.nested |= children.scope != NULL;
+		visit_dependencies(((CteScanState *) ps)->cteplanstate, &producer);
+	}
+	return planstate_tree_walker(ps, visit_dependencies, &children);
 }
 
-/* Nested arms may supply dimensions that must finish loading before sibling arms open them. */
-static bool
-has_ancestor_arm(const SiftAggFuseReg *r, const SiftAggFuseArm *arm)
+void
+sift_agg_fuse_dependencies(EState *estate, PlanState *root)
 {
-	foreach_ptr(SiftAggFuseArm, parent, r->arms)
-		if (parent != arm && holds_node(parent->owner, arm->owner))
-			return true;
-	return false;
+	const RegEntry *e = find_reg(estate);
+	HASHCTL		ctl = {.keysize = sizeof(PlanState *),.entrysize = sizeof(FuseVisit),.hcxt = estate->es_query_cxt};
+	FuseDependencies walk = {0};
+
+	if (e == NULL || list_length(e->reg.arms) < 2)
+		return;
+	walk.visited = hash_create("sift fuse plan dependencies", 32, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	visit_dependencies(root, &walk);
+	foreach_ptr(SiftAggFuseArm, arm, e->reg.arms)
+	{
+		PlanState  *ps = arm->owner;
+		const FuseVisit *visit = hash_search(walk.visited, &ps, HASH_FIND, NULL);
+
+		arm->dependency = visit != NULL && visit->dependency;
+		arm->scope = visit != NULL ? visit->scope : NULL;
+	}
+	hash_destroy(walk.visited);
 }
 
 static bool
@@ -213,7 +283,7 @@ same_route(const SiftAggSpec *a, const SiftAggSpec *b)
 static bool
 may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b, bool cursor_exec)
 {
-	return b != lead && !b->started && !b->detached && !excluded(b) &&
+	return b != lead && !b->started && !b->detached && !excluded(b) && b->scope == lead->scope &&
 		!(cursor_exec && b->raise_mask != 0) && b->indexoid == lead->indexoid &&
 		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
 		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
@@ -228,7 +298,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 	SiftAggFuseCohort *c;
 
 	if (arm->started || arm->detached || explain_only || excluded(arm) ||
-		(cursor_exec && arm->raise_mask != 0) || has_ancestor_arm(r, arm))
+		(cursor_exec && arm->raise_mask != 0))
 	{
 		arm->started = true;
 		return NULL;
@@ -246,7 +316,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 
 		if (c->narms >= SIFT_AGG_FUSE_MAX_ARMS)
 			break;
-		if (!may_join(arm, b, cursor_exec) || has_ancestor_arm(r, b))
+		if (!may_join(arm, b, cursor_exec))
 			continue;
 		if (different && !arm->unnest &&
 			(shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) ||
