@@ -75,9 +75,11 @@ typedef struct ArmPrice
 	const char *cost_note;		/* what the cheapest scan was priced from (sift_agg_arm_cost_note), for EXPLAIN (SIFT) */
 	double		why_rows;		/* the rows of the table whose scan why refused (0: not named) */
 	double		scan_rows;		/* the most rows of a table whose scan the arm priced (0: not named) */
+	int			level;			/* PlannerInfo.query_level of the query that recorded this arm */
 } ArmPrice;
 
 static List *arms;
+static int	cur_query_level = 1;
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): add_path takes paths this close as costing the same */
 #define PG_COST_FUZZ	1.01
@@ -188,6 +190,21 @@ noting_arms(void)
 	return why_store != NULL || explaining || noticing;
 }
 
+int
+sift_agg_refuse_enter_level(int level)
+{
+	int			prev = cur_query_level;
+
+	cur_query_level = level > 0 ? level : 1;
+	return prev;
+}
+
+void
+sift_agg_refuse_leave_level(int prev)
+{
+	cur_query_level = prev > 0 ? prev : 1;
+}
+
 static ArmPrice *
 arm_of(const char *name)
 {
@@ -195,12 +212,12 @@ arm_of(const char *name)
 	ArmPrice   *a;
 
 	foreach_ptr(ArmPrice, x, arms)
-		if (strcmp(x->name, name) == 0)
+		if (x->level == cur_query_level && strcmp(x->name, name) == 0)
 			return x;
 	sift_xact_touch();
 	old = MemoryContextSwitchTo(arms_cx);
 	a = palloc(sizeof(ArmPrice));
-	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0};
+	*a = (ArmPrice) {name, get_float8_infinity(), -1, false, AGG_REFUSE_NONE, NULL, 0, NULL, false, false, NULL, 0, 0, cur_query_level};
 	arms = lappend(arms, a);
 	MemoryContextSwitchTo(old);
 	return a;
@@ -436,45 +453,52 @@ why_scope_arm(const PlannedStmt *ps)
 
 /* the rows of the arms that priced a path for the statement just planned; false: none did */
 static bool plan_has(const Plan *p, const List *subplans, bool (*test) (const Plan *, Oid), Oid amoid);
+static const char *const agg_arm_names[3] = {"single", "topn", "two"};
 
 static bool
 arm_match(const Plan *p, Oid arm_idx)
 {
-	static const char *const names[3] = {"single", "topn", "two"};
 	const char *got = IsA(p, CustomScan) ? sift_agg_plan_arm((const CustomScan *) p) : NULL;
 
-	return got != NULL && strcmp(got, names[arm_idx]) == 0;
-}
-
-static void
-sync_arms_used(const PlannedStmt *ps)
-{
-	if (ps == NULL)
-		return;
-	foreach_ptr(ArmPrice, a, arms)
-	{
-		if (strcmp(a->name, "single") == 0)
-			a->used = plan_has(ps->planTree, ps->subplans, arm_match, 0);
-		else if (strcmp(a->name, "topn") == 0)
-			a->used = plan_has(ps->planTree, ps->subplans, arm_match, 1);
-		else if (strcmp(a->name, "two") == 0)
-			a->used = plan_has(ps->planTree, ps->subplans, arm_match, 2);
-		else if (strcmp(a->name, "scope") == 0)
-			a->used = sift_agg_scope_planned(ps);
-	}
+	return got != NULL && strcmp(got, agg_arm_names[arm_idx]) == 0;
 }
 
 static bool
 why_arms(const PlannedStmt *ps)
 {
-	sync_arms_used(ps);
+	List	   *top = NIL;
+
 	foreach_ptr(ArmPrice, a, arms)
 	{
+		ListCell   *lc = NULL;
+
+		foreach(lc, top)
+			if (strcmp(((ArmPrice *) lfirst(lc))->name, a->name) == 0)
+			{
+				if (a->level < ((ArmPrice *) lfirst(lc))->level)
+					lfirst(lc) = a;
+				break;
+			}
+		if (lc == NULL)
+			top = lappend(top, a);
+	}
+	foreach_ptr(ArmPrice, a, top)
+	{
+		if (ps != NULL)
+		{
+			if (strcmp(a->name, "scope") == 0)
+				a->used = sift_agg_scope_planned(ps);
+			else
+				for (int i = 0; i < lengthof(agg_arm_names); i++)
+					if (strcmp(a->name, agg_arm_names[i]) == 0)
+						a->used = a->level == 1 ? sift_agg_plan_top_arm_used(ps->planTree, a->name) :
+							plan_has(ps->planTree, ps->subplans, arm_match, (Oid) i);
+		}
 		const bool	priced = !isinf(a->scan) && !refused_larger(a);
 
 		agg_report(a->name, arm_why(a), arm_detail(a), a->used, priced ? a->scan : 0, priced ? a->normal : -1);
 	}
-	return arms != NIL;
+	return top != NIL;
 }
 
 static void
@@ -497,6 +521,7 @@ forget_cx(void *arg)
 	{
 		arms_cx = NULL;
 		arms = NIL;
+		cur_query_level = 1;
 		noticing = false;
 	}
 	if (arg == watched_cx)
@@ -525,6 +550,7 @@ agg_explain_begin(void)
 {
 	explaining = true;
 	explained = NIL;
+	cur_query_level = 1;
 	explain_cx = arms_cx = watched();
 	set_explain_refusals();
 }
@@ -536,6 +562,7 @@ agg_refusals_begin(void)
 		return;
 	noticing = true;
 	arms = NIL;
+	cur_query_level = 1;
 	arms_cx = watched();
 }
 
@@ -548,6 +575,7 @@ agg_explain_planned(const PlannedStmt *ps)
 		why_scope_used(ps);
 	why_arms(ps);
 	arms = NIL;
+	cur_query_level = 1;
 	arms_cx = NULL;
 	explaining = noticing = false;
 	set_explain_refusals();
@@ -573,6 +601,7 @@ forget_arms(void)
 	explained = NIL;
 	explaining = noticing = false;
 	arms = NIL;
+	cur_query_level = 1;
 	explain_cx = arms_cx = NULL;
 	set_explain_refusals();
 }

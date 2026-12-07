@@ -691,6 +691,8 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 		const Node *l,
 				   *r;
 		Oid			fid;
+		int			strat;
+		Const	   *k;
 
 		if (!IsA(c, OpExpr) || list_length(((const OpExpr *) c)->args) != 2)
 			continue;
@@ -715,25 +717,12 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 					return true;
 			}
 		}
-		if (equal(l, v) && IsA(r, Const) && !((const Const *) r)->constisnull &&
-			(fid == F_DATE_GE || fid == F_DATE_GT || fid == F_DATE_EQ ||
-			 fid == F_TIMESTAMP_GE || fid == F_TIMESTAMP_GT || fid == F_TIMESTAMP_EQ ||
-			 fid == F_TIMESTAMPTZ_GE || fid == F_TIMESTAMPTZ_GT || fid == F_TIMESTAMPTZ_EQ) &&
-			date_or_ts_safe(((const Const *) r)->consttype, ((const Const *) r)->constvalue, check_hi))
+		if (time_cmp_bound(c, v, v->vartype, &strat, &k) && date_or_ts_safe(k->consttype, k->constvalue, check_hi))
 		{
-			have_lo = true;
-			if (fid == F_DATE_EQ || fid == F_TIMESTAMP_EQ || fid == F_TIMESTAMPTZ_EQ)
-				have_hi = true;
-		}
-		if (equal(r, v) && IsA(l, Const) && !((const Const *) l)->constisnull &&
-			(fid == F_DATE_LE || fid == F_DATE_LT || fid == F_DATE_EQ ||
-			 fid == F_TIMESTAMP_LE || fid == F_TIMESTAMP_LT || fid == F_TIMESTAMP_EQ ||
-			 fid == F_TIMESTAMPTZ_LE || fid == F_TIMESTAMPTZ_LT || fid == F_TIMESTAMPTZ_EQ) &&
-			date_or_ts_safe(((const Const *) l)->consttype, ((const Const *) l)->constvalue, check_hi))
-		{
-			have_hi = true;
-			if (fid == F_DATE_EQ || fid == F_TIMESTAMP_EQ || fid == F_TIMESTAMPTZ_EQ)
+			if (strat == BTEqualStrategyNumber || strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber)
 				have_lo = true;
+			if (strat == BTEqualStrategyNumber || strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber)
+				have_hi = true;
 		}
 		if (have_lo && (!check_hi || have_hi))
 			return true;

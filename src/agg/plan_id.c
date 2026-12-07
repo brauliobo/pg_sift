@@ -5,6 +5,7 @@
 #include "agg/hybrid/int.h"
 #include "agg/join/join.h"
 #include "agg/join/push.h"
+#include "agg/order/order.h"
 #include "agg/plan_id.h"
 #include "agg/scope/scope.h"
 #include "agg/sip_scan.h"
@@ -79,4 +80,48 @@ sift_agg_plan_arm(const CustomScan *cs)
 	if (m == &sift_agg_two_plan_methods)
 		return "two";
 	return NULL;
+}
+
+bool
+sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
+{
+	List	   *kids = NIL;
+
+	if (p == NULL)
+		return false;
+	if (IsA(p, CustomScan))
+	{
+		const char *got = sift_agg_plan_arm((const CustomScan *) p);
+
+		if (got != NULL && strcmp(got, arm) == 0)
+			return true;
+		return ((const CustomScan *) p)->methods == &sift_agg_rank_plan_methods &&
+			sift_agg_plan_top_arm_used(p->lefttree, arm);
+	}
+	switch (nodeTag(p))
+	{
+		case T_Sort:
+		case T_IncrementalSort:
+		case T_Limit:
+		case T_Result:
+		case T_WindowAgg:
+		case T_ProjectSet:
+		case T_Unique:
+		case T_Material:
+		case T_Gather:
+		case T_GatherMerge:
+			return sift_agg_plan_top_arm_used(p->lefttree, arm);
+		case T_Append:
+			kids = ((const Append *) p)->appendplans;
+			break;
+		case T_MergeAppend:
+			kids = ((const MergeAppend *) p)->mergeplans;
+			break;
+		default:
+			return false;
+	}
+	foreach_ptr(Plan, k, kids)
+		if (sift_agg_plan_top_arm_used(k, arm))
+			return true;
+	return false;
 }

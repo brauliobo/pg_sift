@@ -556,8 +556,11 @@ static void
 sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel,
 				 void *extra)
 {
+	int			prev_level;
+
 	if (prev_upper_hook)
 		prev_upper_hook(root, stage, input_rel, output_rel, extra);
+	prev_level = sift_agg_refuse_enter_level(root->query_level);
 	if (sift_query_touches_sift(root))
 	{
 		count_upper_paths(root, stage, input_rel, output_rel);
@@ -567,6 +570,7 @@ sift_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_r
 	else if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_BASEREL && planner_rt_fetch(input_rel->relid, root)->rtekind == RTE_RELATION)
 		sift_agg_refuse("single", AGG_REFUSE_NO_SOURCE, NULL, 0, -1);
 	sift_agg_live_outer_paths(root, stage, input_rel, output_rel, extra);
+	sift_agg_refuse_leave_level(prev_level);
 	/* the aggregates read the scores out of the scan/join target, which holds only the Vars they use */
 	if (stage == UPPERREL_GROUP_AGG && input_rel->reloptkind == RELOPT_JOINREL)
 		carry_join_scores(root, input_rel, join_sources_of(root)->scored);

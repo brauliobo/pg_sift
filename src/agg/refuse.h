@@ -80,6 +80,8 @@ extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const
 extern void *sift_agg_arms_save(void);
 extern void sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost);
 extern bool sift_agg_arms_noted(void);
+extern int	sift_agg_refuse_enter_level(int level);
+extern void sift_agg_refuse_leave_level(int prev);
 
 extern bool sift_explain_refusals;
 

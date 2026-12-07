@@ -404,7 +404,9 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	if (sift_agg_join_fact_probed_raises(root, output_rel, goal->cut, fact))
 		return;
 	for (int d = 0; d < nd; d++)
-		if (dims[d].nkeys == 0 || sift_agg_join_dim_quals_raise(root, dims[d].rel->relids))
+		if (dims[d].nkeys == 0 ||
+			(sift_agg_join_dim_quals_raise(root, dims[d].rel->relids) &&
+			 !sift_agg_join_dim_always_read(root, output_rel, dims[d].rel->relids)))
 			return;
 		else if (!dim_fits(root, &dims[d], budget))
 		{

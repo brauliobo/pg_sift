@@ -52,6 +52,8 @@ extern List *sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact
 extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact);
 /* A condition of a relation of rels, or what its sub-select, VALUES, function or CTE computes, may raise: the node reads a dimension before the first fact row, where PostgreSQL may never read it */
 extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
+/* Every PG path of out executes the single base relation dim_rels strictly first and in full before any other relation */
+extern bool sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rels);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 

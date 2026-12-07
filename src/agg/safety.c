@@ -91,33 +91,19 @@ param_walker(Node *node, const ParamWalk *w)
 
 bool
 agg_node_has_extern_param(const Node *node)
-{
-	const ParamWalk w = {PARAM_EXTERN, false};
-
-	return param_walker((Node *) node, &w);
-}
+{ const ParamWalk w = {PARAM_EXTERN, false}; return param_walker((Node *) node, &w); }
 
 bool
 agg_query_has_extern_param(const Node *node)
-{
-	const ParamWalk w = {PARAM_EXTERN, true};
-
-	return param_walker((Node *) node, &w);
-}
+{ const ParamWalk w = {PARAM_EXTERN, true}; return param_walker((Node *) node, &w); }
 
 bool
 agg_node_alone(Node *node)
-{
-	return !contain_volatile_functions(node) && !contain_subplans(node) && !agg_node_has_exec_param(node);
-}
+{ return !contain_volatile_functions(node) && !contain_subplans(node) && !agg_node_has_exec_param(node); }
 
 bool
 agg_node_has_exec_param(const Node *node)
-{
-	const ParamWalk w = {PARAM_EXEC, false};
-
-	return param_walker((Node *) node, &w);
-}
+{ const ParamWalk w = {PARAM_EXEC, false}; return param_walker((Node *) node, &w); }
 
 static bool
 any_param_walker(Node *n, void *context)
@@ -130,9 +116,7 @@ any_param_walker(Node *n, void *context)
 
 bool
 agg_node_has_param(const Node *node)
-{
-	return any_param_walker((Node *) node, NULL);
-}
+{ return any_param_walker((Node *) node, NULL); }
 
 bool
 agg_eflags_rescannable(int eflags)
@@ -252,6 +236,7 @@ typedef struct RaiseWalk
 	bool		unrun;			/* what PostgreSQL may never run (a dimension, a sub-plan run at the start, a dropped LATERAL): a volatile builtin raises or has an effect */
 	bool		unplanned;		/* what a rewrite drops before PostgreSQL plans it (a LATERAL), which then folds no constant of it */
 	bool		ignore_bc_trunc;
+	bool		top_quals;
 	int			base_queries;
 } RaiseWalk;
 
@@ -694,7 +679,23 @@ raising_walker(Node *n, RaiseWalk *w)
 			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q) || agg_query_derives_raising(q))
 			return true;
 		w->queries = lappend(w->queries, n);
-		r = query_tree_walker((Query *) n, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
+		if (w->top_quals && list_length(w->queries) == 1)
+		{
+			Query		post = *q;
+
+			r = range_table_walker(q->rtable, raising_walker, w, QTW_EXAMINE_RTES_BEFORE) ||
+				raising_walker((Node *) q->jointree, w) || raising_walker(q->setOperations, w);
+			foreach_node(CommonTableExpr, cte, q->cteList)
+				r = r || raising_walker(cte->ctequery, w);
+			w->quals = !r && q->jointree != NULL ? agg_inner_quals((Node *) q->jointree) : NULL;
+			post.cteList = post.rtable = NIL;
+			post.jointree = NULL;
+			post.setOperations = NULL;
+			r = r || query_tree_walker(&post, raising_walker, w, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+			w->quals = NULL;
+		}
+		else
+			r = query_tree_walker((Query *) n, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
 		w->queries = list_delete_last(w->queries);
 		return r;
 	}
@@ -819,9 +820,7 @@ agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_b
 
 bool
 agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n)
-{
-	return agg_planned_virtual_expr_may_raise_opt(root, n, false);
-}
+{ return agg_planned_virtual_expr_may_raise_opt(root, n, false); }
 
 bool
 agg_query_dropped_may_raise(Query *q, Node *n)
@@ -842,7 +841,7 @@ agg_planned_dim_may_raise(PlannerInfo *root, Node *n)
 bool
 agg_planned_query_may_raise(PlannerInfo *root)
 {
-	RaiseWalk	w = {.inits = root,.glob = root->glob,.planned = root,.unrun = true};
+	RaiseWalk	w = {.inits = root,.glob = root->glob,.planned = root,.unrun = true,.base_queries = 1,.top_quals = true};
 
 	return raising_walker((Node *) root->parse, &w);
 }
@@ -858,31 +857,19 @@ aggs_raise_walker(Node *n, Query *q)
 
 bool
 agg_query_aggs_may_raise(Query *q)
-{
-	return aggs_raise_walker((Node *) q->targetList, q);
-}
+{ return aggs_raise_walker((Node *) q->targetList, q); }
 
 bool
 agg_node_may_raise(Node *n)
-{
-	RaiseWalk	w = {0};
-
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {0}; return raising_walker(n, &w); }
 
 bool
 agg_node_quiet(Node *n)
-{
-	return !contain_volatile_functions(n) && !contain_subplans(n) && !agg_node_may_raise(n);
-}
+{ return !contain_volatile_functions(n) && !contain_subplans(n) && !agg_node_may_raise(n); }
 
 bool
 agg_cte_query_may_raise(Node *n)
-{
-	RaiseWalk	w = {.outer_ctes_walked = true};
-
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {.outer_ctes_walked = true}; return raising_walker(n, &w); }
 
 /* the nodes contain_nonstrict_functions passes that give a value for a NULL input (a JSON query of a constant document passing it) or raise on one (a domain that is NOT NULL) */
 static bool

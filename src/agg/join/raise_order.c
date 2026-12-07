@@ -706,6 +706,87 @@ sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 }
 
 /*
+ * True iff PG path p unconditionally executes the single base relation dim_rels
+ * strictly first and to completion before reading any other relation (even when
+ * every other relation has 0 rows). When need_block is true (outer LIMIT or
+ * fractional fetch), requires a blocking node above dim_rels so PG cannot stop
+ * after a partial scan of dim_rels.
+ */
+static bool
+path_always_read_first(Path *p, Relids dim_rels, bool need_block)
+{
+	Path	   *in;
+
+	if (p == NULL || p->param_info != NULL)
+		return false;
+	if ((IsA(p, AggPath) && (((AggPath *) p)->aggstrategy == AGG_HASHED || ((AggPath *) p)->aggstrategy == AGG_PLAIN)) ||
+		IsA(p, SortPath) || IsA(p, MaterialPath) ||
+		(IsA(p, UniquePath) && ((UniquePath *) p)->umethod == UNIQUE_PATH_HASH))
+	{
+		in = whole_input(p);
+		return path_always_read_first(in, dim_rels, false);
+	}
+	if ((in = whole_input(p)) != NULL)
+		return path_always_read_first(in, dim_rels, need_block);
+	if (scan_path(p))
+		return !need_block && bms_equal(rels_of(p), dim_rels);
+	if (IsA(p, NestPath))
+		return path_always_read_first(((const JoinPath *) p)->outerjoinpath, dim_rels, need_block);
+	if (IsA(p, HashPath))
+	{
+		const HashPath *hp = (const HashPath *) p;
+
+		if (!hash_outer_first(hp))
+			return path_always_read_first(hp->jpath.innerjoinpath, dim_rels, false);
+		if (keeps_side(hp->jpath.jointype, true))
+			return path_always_read_first(hp->jpath.outerjoinpath, dim_rels, need_block);
+		return false;
+	}
+	if (IsA(p, MergePath) && merge_sorts_outer((const MergePath *) p))
+		return path_always_read_first(((const JoinPath *) p)->outerjoinpath, dim_rels, false);
+	return false;
+}
+
+bool
+sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rels)
+{
+	List	   *paths = own_paths(root, out);
+	const bool	need_block = root->parse->limitCount != NULL || root->tuple_fraction > 0.0;
+
+	if (paths == NIL || bms_membership(dim_rels) != BMS_SINGLETON)
+		return false;
+	foreach_ptr(Path, p, paths)
+		if (!path_always_read_first(p, dim_rels, need_block))
+			return false;
+	return true;
+}
+
+static bool
+dim_quals_raise_unsafe(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinDim *jd)
+{
+	int			r = -1;
+
+	if (!sift_agg_join_dim_quals_raise(root, jd->rels))
+		return false;
+	if (bms_membership(jd->rels) == BMS_SINGLETON)
+		return !sift_agg_join_dim_always_read(root, out, jd->rels);
+	if (eclasses_raise(root, jd->rels))
+		return true;
+	while ((r = bms_next_member(jd->rels, r)) >= 0)
+	{
+		RelOptInfo *rel = r < root->simple_rel_array_size ? root->simple_rel_array[r] : NULL;
+		Relids		one;
+
+		if (rel == NULL || !rel_raises(root, rel, jd->rels))
+			continue;
+		one = bms_make_singleton(r);
+		if (!(sift_agg_join_dim_always_read(root, out, one) && path_always_read_first(jd->path, one, false)))
+			return true;
+	}
+	return false;
+}
+
+/*
  * the expression of the columns of a dimension that its key is may raise: the node computes it for every row of the dimension before it reads the first fact row. The range of the
  * bounds of periods is NULL where its constructor would raise (agg/join/period.c)
  */
@@ -811,7 +892,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 
 	for (int d = 0; d < sh->nd; d++)
 	{
-		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && sift_agg_join_dim_quals_raise(p->root, sh->dim[d].rels)) ||
+		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p->root, p->out, &sh->dim[d])) ||
 			(sift_star_filters(sh->dim[d].mode) && agg_rinfos_may_raise(sh->dim[d].on));
 		if (!sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(&sh->dim[d]))
 			for (int j = 0; j < sh->nd; j++)
