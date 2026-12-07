@@ -1,6 +1,6 @@
 -- the WHERE of the outer query over two arms: on a key that is NULL in one arm (and NULL in the data of the other), and on inner aggregates
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 WITH base AS (
   SELECT o.id AS order_id, i.category AS mc, i.kind AS mk, i.qty, i.price

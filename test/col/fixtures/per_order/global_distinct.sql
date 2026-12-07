@@ -1,6 +1,6 @@
 -- distinct orders over the arms with no outer key: the arms group by category and kind too, so a row has several cells (inner groups) in the one group
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

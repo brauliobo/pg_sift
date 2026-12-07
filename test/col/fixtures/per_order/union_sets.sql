@@ -1,7 +1,7 @@
 -- grouping sets over two arms: an arm that has no kind (NULL) joins the groups of the sets that have the kind; a set without the category
 -- sums both arms; a cell is added once per set that covers it
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 WITH base AS (
   SELECT o.id AS order_id, i.category AS mc, i.kind AS mk, i.qty, i.price

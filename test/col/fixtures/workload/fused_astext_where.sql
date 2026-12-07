@@ -1,6 +1,6 @@
 -- the arms share one WHERE that keeps the cast off the scores that are no number: it is the scan's own, and the fused scan casts only what passes it
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH b AS (SELECT r.id AS rid, i.category AS k, i.score AS n

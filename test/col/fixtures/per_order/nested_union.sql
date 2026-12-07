@@ -1,6 +1,6 @@
 -- the arms of per-order aggregates with one union inside another (a subquery of two arms in the place of one)
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

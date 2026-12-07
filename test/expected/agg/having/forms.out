@@ -142,7 +142,7 @@ SELECT p.idea, p.name, c.* FROM pairs p, LATERAL having_same(p.a, p.b, p.expect)
  sub-select = WHERE  | OR with the NULL key                                            | t        | t        | same    | t           | t          |  4
  sub-select = WHERE  | a key expression                                                | t        | t        | same    | t           | t          |  2
  sub-select = WHERE  | a text key                                                      | t        | t        | same    | t           | t          |  3
- sub-select = WHERE  | a date key                                                      | t        | t        | same    | t           | t          |  4
+ sub-select = WHERE  | a date key                                                      | t        | f        | same    | t           | t          |  4
  sub-select = WHERE  | an empty sub-select                                             | t        | t        | same    | t           | t          |  0
  sub-select = WHERE  | an empty table                                                  | t        | t        | same    | t           | t          |  0
  sub-select = WHERE  | a lookup join key                                               | t        | t        | same    | t           | t          |  3

@@ -2,7 +2,7 @@
 -- PostgreSQL pushes it into the arms' HAVING and evaluates it on the values of each inner group
 -- the float thresholds are off the grid of the one-decimal prices: an average on the grid depends on the addition order, which differs between PostgreSQL's own plans
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

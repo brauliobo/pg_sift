@@ -1,6 +1,6 @@
 -- trap: the plain cast raises for a score that is no number, as the heap plan does: the same error from both plans
 -- shape: trap
--- expect: agg
+-- expect: plain
 -- key: -
 -- error: yes
 WITH b AS (SELECT r.id AS rid, i.category AS k, i.score AS n

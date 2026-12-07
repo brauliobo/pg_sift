@@ -79,7 +79,18 @@ typedef struct ArmPrice
 } ArmPrice;
 
 static List *arms;
+static List *trial_refusals;
+static int	trial_depth = 0;
 static int	cur_query_level = 1;
+
+typedef struct TrialRefusal
+{
+	const char *arm, *detail;
+	AggRefusal	why;
+	double		scan, normal;
+} TrialRefusal;
+
+typedef struct SavedArms { List *arms, *deferred; } SavedArms;
 
 /* PostgreSQL's fuzz factor of path costs (STD_FUZZ_FACTOR, optimizer/util/pathnode.c): add_path takes paths this close as costing the same */
 #define PG_COST_FUZZ	1.01
@@ -178,17 +189,37 @@ agg_report(const char *name, AggRefusal why, const char *detail, bool used, doub
 	emit(name, why, detail, used, scan, normal);
 }
 
-void
-sift_agg_refuse(const char *arm, AggRefusal why, const char *detail, double scan, double normal)
-{
-	agg_report(arm, why, detail, false, scan, normal);
-}
-
 /* the arms of the statement being planned are kept: for sift.explain_why, or for the report of EXPLAIN (SIFT) */
 static bool
 noting_arms(void)
 {
 	return why_store != NULL || explaining || noticing;
+}
+
+void
+sift_agg_refuse(const char *arm, AggRefusal why, const char *detail, double scan, double normal)
+{
+	if (trial_depth > 0 && noting_arms() && arms_cx != NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(arms_cx);
+		TrialRefusal *tr = palloc(sizeof(TrialRefusal));
+
+		*tr = (TrialRefusal) {arm, detail != NULL ? MemoryContextStrdup(arms_cx, detail) : NULL, why, scan, normal};
+		trial_refusals = lappend(trial_refusals, tr);
+		MemoryContextSwitchTo(old);
+		return;
+	}
+	agg_report(arm, why, detail, false, scan, normal);
+}
+
+static void
+flush_trial_refusals(void)
+{
+	List	   *pending = trial_refusals;
+
+	trial_refusals = NIL; trial_depth = 0;
+	foreach_ptr(TrialRefusal, tr, pending)
+		agg_report(tr->arm, tr->why, tr->detail, false, tr->scan, tr->normal);
 }
 
 int
@@ -335,6 +366,7 @@ void *
 sift_agg_arms_save(void)
 {
 	List	   *saved = NIL;
+	SavedArms  *state;
 	MemoryContext old;
 
 	if (!noting_arms())
@@ -343,36 +375,32 @@ sift_agg_arms_save(void)
 	foreach_ptr(ArmPrice, x, arms)
 	{
 		ArmPrice   *c = palloc(sizeof(ArmPrice));
-
 		*c = *x;
 		saved = lappend(saved, c);
 	}
-	arms = NIL;
+	state = palloc(sizeof(SavedArms));
+	*state = (SavedArms) {saved, trial_refusals};
+	arms = trial_refusals = NIL; trial_depth++;
 	MemoryContextSwitchTo(old);
-	return saved;
+	return state;
 }
 
 void
 sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost)
 {
+	SavedArms  *state = (SavedArms *) saved;
 	ArmPrice   *a;
 
 	if (!noting_arms())
 		return;
-	arms = (List *) saved;
+	arms = state != NULL ? state->arms : NIL;
+	trial_refusals = state != NULL ? state->deferred : NIL;
+	if (state != NULL && trial_depth > 0)
+		trial_depth--;
 	if (!cost_rejected)
 		return;
 	a = arm_of("single");
-	a->used = false;
-	a->scan = scan_cost;
-	a->normal = normal_cost;
-	a->why = AGG_REFUSE_COST;
-	a->detail = NULL;
-	a->spill = 0;
-	a->spill_detail = NULL;
-	a->of_shape = false;
-	a->placed = false;
-	a->why_rows = a->scan_rows;
+	*a = (ArmPrice) {"single", scan_cost, normal_cost, false, AGG_REFUSE_COST, NULL, 0, NULL, false, false, NULL, a->scan_rows, a->scan_rows, cur_query_level};
 }
 
 /* sift.explain_why is planning the statement: the rows of its arms are kept */
@@ -474,6 +502,7 @@ why_arms(const PlannedStmt *ps)
 {
 	List	   *top = NIL;
 
+	flush_trial_refusals();
 	foreach_ptr(ArmPrice, a, arms)
 	{
 		ListCell   *lc = NULL;
@@ -513,25 +542,16 @@ set_explain_refusals(void)
 	sift_explain_refusals = notice_refusals || count_refusals || explaining;
 }
 
+static void
+reset_arms_state(void) { arms = trial_refusals = NIL; trial_depth = 0; cur_query_level = 1; }
+
 /* the context that holds the notes or the arms is gone: whatever the end of the transaction did, nothing points into it */
 static void
 forget_cx(void *arg)
 {
-	if (arg == explain_cx)
-	{
-		explain_cx = NULL;
-		explained = NIL;
-		explaining = false;
-	}
-	if (arg == arms_cx)
-	{
-		arms_cx = NULL;
-		arms = NIL;
-		cur_query_level = 1;
-		noticing = false;
-	}
-	if (arg == watched_cx)
-		watched_cx = NULL;
+	if (arg == explain_cx) { explain_cx = NULL; explained = NIL; explaining = false; }
+	if (arg == arms_cx) { arms_cx = NULL; reset_arms_state(); noticing = false; }
+	if (arg == watched_cx) watched_cx = NULL;
 	set_explain_refusals();
 }
 
@@ -554,9 +574,7 @@ watched(void)
 void
 agg_explain_begin(void)
 {
-	explaining = true;
-	explained = NIL;
-	cur_query_level = 1;
+	explaining = true; explained = NIL; reset_arms_state();
 	explain_cx = arms_cx = watched();
 	set_explain_refusals();
 }
@@ -566,9 +584,7 @@ agg_refusals_begin(void)
 {
 	if (explaining || why_store != NULL || !(notice_refusals || count_refusals))
 		return;
-	noticing = true;
-	arms = NIL;
-	cur_query_level = 1;
+	noticing = true; reset_arms_state();
 	arms_cx = watched();
 }
 
@@ -580,10 +596,7 @@ agg_explain_planned(const PlannedStmt *ps)
 	if (ps != NULL)
 		why_scope_used(ps);
 	why_arms(ps);
-	arms = NIL;
-	cur_query_level = 1;
-	arms_cx = NULL;
-	explaining = noticing = false;
+	reset_arms_state(); arms_cx = NULL; explaining = noticing = false;
 	set_explain_refusals();
 }
 
@@ -604,10 +617,7 @@ agg_explain_take(void)
 static void
 forget_arms(void)
 {
-	explained = NIL;
-	explaining = noticing = false;
-	arms = NIL;
-	cur_query_level = 1;
+	explained = NIL; explaining = noticing = false; reset_arms_state();
 	explain_cx = arms_cx = NULL;
 	set_explain_refusals();
 }

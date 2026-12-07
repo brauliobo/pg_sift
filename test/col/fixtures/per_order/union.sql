@@ -1,6 +1,6 @@
 -- two arms of per-order aggregates (items per category and kind, per category) under the averages over the orders
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

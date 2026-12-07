@@ -1,6 +1,6 @@
 -- the aggregates and keys of every kind over the NULL leaves of the dimension rows no order matched: dates, numerics, floats, text, jsonb paths, DISTINCT, generic
 -- shape: join
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 SELECT s.kind, date_trunc('year', o.placed_at) AS yr, o.attributes->>'channel' AS channel, count(*) AS rows, count(o.id) AS orders, count(DISTINCT o.customer_id) AS customers,

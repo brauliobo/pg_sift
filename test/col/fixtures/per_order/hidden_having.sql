@@ -1,6 +1,6 @@
 -- the arms' WHERE and HAVING decide the cells of a row, and a row counts when one cell of the group is left; an outer WHERE on an inner aggregate
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

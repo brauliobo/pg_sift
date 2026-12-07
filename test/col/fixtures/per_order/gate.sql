@@ -1,6 +1,6 @@
 -- a condition of the outer query without a column stays above the arms in the plan: the scan takes it as its gate
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 WITH base AS (

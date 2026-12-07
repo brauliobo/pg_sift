@@ -162,7 +162,7 @@ SELECT q, (check_q(q)).* FROM (VALUES
                  ON d.id = f.dim_id AND d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind                                                               |                |      | 
  SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d ON d.id = f.dim_id+| Sift Aggregate | t    | (k1,180) | (k2,420) | (k3,600) | (k4,600) | (z,1)
                  WHERE d.kind IS NULL OR d.kind < f.kind GROUP BY f.kind                                                                                    |                |      | 
- SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind FROM ru1 UNION ALL SELECT id, kind FROM ru2) d ON d.id = f.dim_id                            +| none           | t    | (k0,599) | (k1,600) | (k2,600) | (k3,600) | (k4,600) | (z,1)
+ SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind FROM ru1 UNION ALL SELECT id, kind FROM ru2) d ON d.id = f.dim_id                            +| Sift Aggregate | t    | (k0,599) | (k1,600) | (k2,600) | (k3,600) | (k4,600) | (z,1)
                  WHERE d IS NULL OR d::text < f.kind GROUP BY f.kind                                                                                        |                |      | 
  SELECT f.kind, count(*) FROM rf f LEFT JOIN (SELECT id, kind::text AS kind FROM ru1 UNION ALL SELECT id, kind::text AS kind FROM ru2) d ON d.id = f.dim_id+| Sift Aggregate | t    | (z,1)
                  WHERE d.kind IS NULL OR d.kind < (100.0 / (f.id - 900))::text GROUP BY f.kind                                                              |                |      | 

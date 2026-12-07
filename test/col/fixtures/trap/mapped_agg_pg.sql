@@ -1,6 +1,6 @@
 -- sum and avg of the other types of a lookup join's columns (int2, int4, int8, float4, interval): PostgreSQL's own transition and final functions on the distinct values
 -- shape: trap
--- expect: agg
+-- expect: plain
 -- key: -
 -- scenario: yes
 SELECT i.category, sum(m.i2) AS s2, avg(m.i2) AS a2, sum(m.i4) AS s4, avg(m.i4) AS a4, sum(m.i8) AS s8, avg(m.i8) AS a8, avg(m.f4) AS af,

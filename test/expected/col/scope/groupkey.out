@@ -86,7 +86,7 @@ SELECT * FROM probe('facts', 'membership');
  n |                  label                   | verdict |     route      |  cube   
 ---+------------------------------------------+---------+----------------+---------
  1 | count and sum per key                    | same    | Stored summary | Current
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Current
  3 | min and max per key                      | same    | Stored summary | Current
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Current
@@ -107,7 +107,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |          cube          
 ---+------------------------------------------+---------+----------------+------------------------
  1 | count and sum per key                    | same    | Stored summary | Corrected with changes
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Corrected with changes
  3 | min and max per key                      | same    | Stored summary | Corrected with changes
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Current
@@ -127,7 +127,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |          cube          
 ---+------------------------------------------+---------+----------------+------------------------
  1 | count and sum per key                    | same    | Stored summary | Corrected with changes
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Corrected with changes
  3 | min and max per key                      | same    | Stored summary | Corrected with changes
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Corrected with changes
@@ -147,7 +147,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |          cube          
 ---+------------------------------------------+---------+----------------+------------------------
  1 | count and sum per key                    | same    | Stored summary | Corrected with changes
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Corrected with changes
  3 | min and max per key                      | same    | Stored summary | Corrected with changes
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Corrected with changes
@@ -167,7 +167,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |          cube          
 ---+------------------------------------------+---------+----------------+------------------------
  1 | count and sum per key                    | same    | Stored summary | Corrected with changes
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Corrected with changes
  3 | min and max per key                      | same    | Stored summary | Corrected with changes
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Corrected with changes
@@ -187,7 +187,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |  cube   
 ---+------------------------------------------+---------+----------------+---------
  1 | count and sum per key                    | same    | Stored summary | Current
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Current
  3 | min and max per key                      | same    | Stored summary | Current
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Current
@@ -207,7 +207,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict | route | cube 
 ---+------------------------------------------+---------+-------+------
  1 | count and sum per key                    | same    | Join  | 
- 2 | count(DISTINCT member) per key           | same    | none  | 
+ 2 | count(DISTINCT member) per key           | same    | Join  | 
  3 | min and max per key                      | same    | Join  | 
  4 | count and sum, filter on a stored column | same    | none  | 
  5 | min and max, filter on the time          | same    | Join  | 
@@ -227,7 +227,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict | route | cube 
 ---+------------------------------------------+---------+-------+------
  1 | count and sum per key                    | same    | Join  | 
- 2 | count(DISTINCT member) per key           | same    | none  | 
+ 2 | count(DISTINCT member) per key           | same    | Join  | 
  3 | min and max per key                      | same    | Join  | 
  4 | count and sum, filter on a stored column | same    | none  | 
  5 | min and max, filter on the time          | same    | Join  | 
@@ -247,7 +247,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict | route | cube 
 ---+------------------------------------------+---------+-------+------
  1 | count and sum per key                    | same    | Join  | 
- 2 | count(DISTINCT member) per key           | same    | none  | 
+ 2 | count(DISTINCT member) per key           | same    | Join  | 
  3 | min and max per key                      | same    | Join  | 
  4 | count and sum, filter on a stored column | same    | none  | 
  5 | min and max, filter on the time          | same    | Join  | 
@@ -267,7 +267,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict | route | cube 
 ---+------------------------------------------+---------+-------+------
  1 | count and sum per key                    | same    | Join  | 
- 2 | count(DISTINCT member) per key           | same    | none  | 
+ 2 | count(DISTINCT member) per key           | same    | Join  | 
  3 | min and max per key                      | same    | Join  | 
  4 | count and sum, filter on a stored column | same    | none  | 
  5 | min and max, filter on the time          | same    | Join  | 
@@ -287,7 +287,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict | route | cube 
 ---+------------------------------------------+---------+-------+------
  1 | count and sum per key                    | same    | Join  | 
- 2 | count(DISTINCT member) per key           | same    | none  | 
+ 2 | count(DISTINCT member) per key           | same    | Join  | 
  3 | min and max per key                      | same    | Join  | 
  4 | count and sum, filter on a stored column | same    | none  | 
  5 | min and max, filter on the time          | same    | Join  | 
@@ -307,7 +307,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |  cube   
 ---+------------------------------------------+---------+----------------+---------
  1 | count and sum per key                    | same    | Stored summary | Current
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Current
  3 | min and max per key                      | same    | Stored summary | Current
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Current
@@ -327,7 +327,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |  cube   
 ---+------------------------------------------+---------+----------------+---------
  1 | count and sum per key                    | same    | Stored summary | Current
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Current
  3 | min and max per key                      | same    | Stored summary | Current
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Current
@@ -347,7 +347,7 @@ SELECT * FROM probe('facts', 'membership')
  n |                  label                   | verdict |     route      |  cube   
 ---+------------------------------------------+---------+----------------+---------
  1 | count and sum per key                    | same    | Stored summary | Current
- 2 | count(DISTINCT member) per key           | same    | none           | 
+ 2 | count(DISTINCT member) per key           | same    | Stored summary | Current
  3 | min and max per key                      | same    | Stored summary | Current
  4 | count and sum, filter on a stored column | same    | none           | 
  5 | min and max, filter on the time          | same    | Stored summary | Current
@@ -403,7 +403,7 @@ SELECT 1
 SELECT * FROM sd_probe()
  same | summary | with_delta | join_read 
 ------+---------+------------+-----------
-    9 |       4 |          0 |         0
+    9 |       5 |          0 |         0
 (1 row)
 
 SELECT 2 AS n, 'buffered inserts of dim_b with active and soft deleted pairs' AS state
@@ -416,7 +416,7 @@ INSERT INTO sd_facts SELECT 10000 + i, 1 + (i * 37) % 220, timestamptz '2026-02-
 SELECT * FROM sd_probe()
  same | summary | with_delta | join_read 
 ------+---------+------------+-----------
-    9 |       4 |          3 |         0
+    9 |       5 |          4 |         0
 (1 row)
 
 SELECT 3 AS n, 'soft delete the pairs of dim_b that have buffered rows' AS state
@@ -429,7 +429,7 @@ UPDATE sd_pairs SET deleted_at = now() WHERE dim_a_id % 6 = 1 AND deleted_at IS 
 SELECT * FROM sd_probe()
  same | summary | with_delta | join_read 
 ------+---------+------------+-----------
-    9 |       0 |          0 |         4
+    9 |       0 |          0 |         5
 (1 row)
 
 SELECT 4 AS n, 'restore some' AS state
@@ -442,7 +442,7 @@ UPDATE sd_pairs SET deleted_at = NULL WHERE dim_a_id % 12 = 1
 SELECT * FROM sd_probe()
  same | summary | with_delta | join_read 
 ------+---------+------------+-----------
-    9 |       0 |          0 |         4
+    9 |       0 |          0 |         5
 (1 row)
 
 SELECT 5 AS n, 'promoted' AS state
@@ -460,7 +460,7 @@ SELECT sift.col_promote('sd_facts_col')
 SELECT * FROM sd_probe()
  same | summary | with_delta | join_read 
 ------+---------+------------+-----------
-    9 |       4 |          0 |         0
+    9 |       5 |          0 |         0
 (1 row)
 
 DROP TABLE sd_states, sd_facts, sd_pairs;

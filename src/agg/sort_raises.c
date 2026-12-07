@@ -116,3 +116,10 @@ agg_aggref_raises(const Aggref *a)
 		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
 	return agg_fn_raises(a->aggfnoid);
 }
+
+bool
+agg_aggref_trans_raises(const Aggref *a)
+{
+	return (a->aggfnoid != F_SUM_NUMERIC && a->aggfnoid != F_AVG_NUMERIC) ? agg_aggref_raises(a) :
+		(a->aggkind != AGGKIND_NORMAL || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args));
+}

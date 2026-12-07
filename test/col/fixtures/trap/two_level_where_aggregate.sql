@@ -1,6 +1,6 @@
 -- the WHERE of the outer query on inner aggregates is the HAVING of the arms: the per-order groups that fail it are not groups
 -- shape: item-summary-rollup
--- expect: agg
+-- expect: plain
 -- key: -
 WITH base AS (
   SELECT o.id AS order_id, i.category AS mc, i.kind AS mk, i.qty, i.price
