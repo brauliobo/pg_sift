@@ -406,6 +406,9 @@ extern void sift_f2s_sink_add(SiftF2sSink *k, const SiftScopeRows *r, uint32 i, 
 extern SiftScopeCubeAcc *sift_f2s_sink_take(SiftF2sSink *k, int32 d);
 extern void sift_f2s_sink_reset(SiftF2sSink *k);
 extern void sift_f2s_sink_free(SiftF2sSink *k);
+extern bool sift_f2s_prepare_gone(SiftF2ScopeParts *p, SiftScopeSpan span);
+extern void sift_f2s_rowset_run_sink(const struct SiftF2ScopeRowSet *a, uint32 run, SiftScopeSpan span, SiftF2sSink *k);
+extern void sift_f2s_rowset_member_sink(const struct SiftF2ScopeRowSet *a, int64 member, SiftScopeSpan span, SiftF2sSink *k);
 extern void sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
 /* The rows the snapshot does not see that the key owns in span, into k: SIFT_GONE_ABORT when they are too many to read */
 extern SiftScopeGone sift_f2s_gone_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);

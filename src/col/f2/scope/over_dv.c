@@ -216,6 +216,15 @@ gone_cover(SiftF2ScopeParts *p, SiftScopeSpan span)
 	gone_open(p);
 }
 
+bool
+sift_f2s_prepare_gone(SiftF2ScopeParts *p, SiftScopeSpan span)
+{
+	if (!p->any_dirty)
+		return true;
+	gone_cover(p, span);
+	return !p->gone_many;
+}
+
 static bool
 gone_cacheable(const SiftF2ScopeParts *p)
 {

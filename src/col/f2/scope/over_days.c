@@ -81,6 +81,14 @@ sift_f2s_sink_free(SiftF2sSink *k)
 		pfree(k->day);
 }
 
+void
+sift_f2s_rowset_run_sink(const struct SiftF2ScopeRowSet *a, uint32 run, SiftScopeSpan span, SiftF2sSink *k)
+{
+	for (uint32 i = a->run_first[run]; i < a->run_first[run + 1]; i++)
+		if (span.all || (a->time != NULL && sift_scope_span_has(&span, a->time[i], a->time_null[i])))
+			sift_f2s_sink_add(k, &a->rows, i, a->time != NULL ? a->time[i] : 0);
+}
+
 /* The rows of a the key owns in span, into k */
 void
 sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k)
@@ -91,9 +99,7 @@ sift_f2s_rowset_sink(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 sco
 	for (uint32 r = 0; r < nruns; r++)
 	{
 		CHECK_FOR_INTERRUPTS();
-		for (uint32 i = a->run_first[runs[r]]; i < a->run_first[runs[r] + 1]; i++)
-			if (span.all || (a->time != NULL && sift_scope_span_has(&span, a->time[i], a->time_null[i])))
-				sift_f2s_sink_add(k, &a->rows, i, a->time != NULL ? a->time[i] : 0);
+		sift_f2s_rowset_run_sink(a, runs[r], span, k);
 	}
 	pfree(runs);
 }

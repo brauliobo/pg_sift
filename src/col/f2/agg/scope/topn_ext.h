@@ -115,6 +115,8 @@ extern bool sift_f2_scope_ext_bin_ok(const SiftScopeCubeAcc *cube, int attno);
 extern uint64 sift_f2_scope_ext_bin_cnt(SiftScopeShape shape, const SiftScopeGroupBins *bins, const SiftScopeGroupM *gm,
 										int attno, uint64 cnt, int fclause, bool allow_null);
 extern Datum sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull);
+extern bool sift_f2_scope_resolve_dim_out(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt *ext,
+										 const int64 *keys, const int *dim_slot, Datum *rvals, bool *rnulls, bool *inexact);
 extern bool sift_f2_scope_ext_pk_lookup(const SiftScopeDimExt *ext, int join_idx, int64 pk, int attr_idx, Datum *val_out, bool *null_out);
 extern void sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
 									   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,

@@ -175,7 +175,7 @@ sift_agg_scope_derived_dim_match(const ScopePlan *p, const Node *g, int *dim_out
 {
 	DerivedDimCtx ctx = {.p = p,.dim = -1};
 
-	if (p->spec.map_each || g == NULL || expression_returns_set((Node *) g) ||
+	if (g == NULL || expression_returns_set((Node *) g) ||
 		contain_volatile_functions((Node *) g) || agg_planned_expr_may_raise(p->root, (Node *) g))
 		return false;
 	derived_dim_walk((Node *) g, &ctx);

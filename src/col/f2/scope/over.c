@@ -471,6 +471,15 @@ run_of(const struct SiftF2ScopeRowSet *a, int64 member)
 	return lo < a->nruns && a->member[a->run_first[lo]] == member ? lo : UINT32_MAX;
 }
 
+void
+sift_f2s_rowset_member_sink(const struct SiftF2ScopeRowSet *a, int64 member, SiftScopeSpan span, SiftF2sSink *k)
+{
+	const uint32 run = a != NULL ? run_of(a, member) : UINT32_MAX;
+
+	if (run != UINT32_MAX)
+		sift_f2s_rowset_run_sink(a, run, span, k);
+}
+
 /* The runs of the members the key owns under the pairs of the read: those the object's pairs give it, but for the members the pairs of the read changed, and those of them it holds now */
 uint32 *
 sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, uint32 *n)
@@ -502,24 +511,17 @@ sift_f2s_key_runs(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 key, u
 	return runs;
 }
 
-static bool
-sift_f2s_rowset_cube(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
-{
-	SiftF2sSink k = sift_f2s_sink_one(out, p->sc);
-
-	sift_f2s_rowset_sink(p, a, scope_key, span, &k);
-	if (out->row_count > 0)
-		return true;
-	sift_scube_free(out);
-	return false;
-}
-
 bool
 sift_f2s_added_cube(void *arg, int64 scope_key, SiftScopeSpan span, SiftScopeCubeAcc *out)
 {
 	SiftF2ScopeParts *p = arg;
+	SiftF2sSink k = sift_f2s_sink_one(out, p->sc);
 
-	return sift_f2s_rowset_cube(p, p->added, scope_key, span, out);
+	sift_f2s_rowset_sink(p, p->added, scope_key, span, &k);
+	if (out->row_count > 0)
+		return true;
+	sift_scube_free(out);
+	return false;
 }
 
 uint32
