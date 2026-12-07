@@ -122,7 +122,8 @@ memo_put(Relation index, const SiftDirSnapshot *snap)
 	memcpy(m->snap, snap, sift_dir_bytes(snap));
 	m->snap->chain = NULL;
 	m->snap->nchain = 0;
-	sift_cache_commit();
+	if (!sift_cache_commit())
+		memo_drop(m);
 }
 
 SiftDirSnapshot *

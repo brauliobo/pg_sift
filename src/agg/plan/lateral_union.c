@@ -18,6 +18,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/safety.h"
+#include "core/limits.h"
 
 typedef struct Arms
 {
@@ -36,7 +37,7 @@ one_row_arm(const Query *a)
 
 /* the arms of the tree n, each a one-row sub-select, under set operations of one kind */
 static bool
-collect_arms(const Query *q, const Node *n, Arms *s)
+collect_arms(const Query *q, const Node *n, Arms *s, int max_arms)
 {
 	const SetOperationStmt *op = (const SetOperationStmt *) n;
 
@@ -44,12 +45,13 @@ collect_arms(const Query *q, const Node *n, Arms *s)
 	{
 		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, q->rtable);
 
-		if (rte->rtekind != RTE_SUBQUERY || !one_row_arm(rte->subquery))
+		if (list_length(s->arms) >= max_arms || rte->rtekind != RTE_SUBQUERY || !one_row_arm(rte->subquery))
 			return false;
 		s->arms = lappend(s->arms, rte->subquery);
 		return true;
 	}
-	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all == s->top->all && collect_arms(q, op->larg, s) && collect_arms(q, op->rarg, s);
+	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all == s->top->all &&
+		collect_arms(q, op->larg, s, max_arms) && collect_arms(q, op->rarg, s, max_arms);
 }
 
 /* the expressions of the output columns of arm, at the level of the sub-select that replaces the set operation, of the types of the set operation's columns; NIL when one cannot be */
@@ -168,10 +170,19 @@ numbered(const List *cols, const List *types, const List *colls, const List *nam
 static Query *
 arm_numbers(const Query *setop, const Arms *s)
 {
+	const int64 max_distinct = sift_limit(lateral_union_distinct, SIFT_LATERAL_UNION_MAX_DISTINCT);
+	const int64 narms = list_length(s->arms);
+	const int64 ncols = list_length(s->top->colTypes);
+	const int64 ngroup = list_length(s->top->groupClauses);
 	List	   *cols = NIL;
 	List	   *names = NIL;
 	List	   *keep = NIL;
 	Query	   *q;
+
+	if (narms * ncols > max_distinct)
+		return NULL;
+	if (!s->top->all && (narms * (narms - 1) / 2) * ngroup > max_distinct)
+		return NULL;
 
 	foreach_node(Query, arm, s->arms)
 	{
@@ -213,12 +224,13 @@ static Query *
 union_of_rows(const RangeTblEntry *rte)
 {
 	const Query *sub = rte->subquery;
+	const int	max_arms = (int) sift_limit(lateral_union_arms, SIFT_LATERAL_UNION_MAX_ARMS);
 	Arms		s = {0};
 
 	if (sub->setOperations == NULL || sub->sortClause != NIL || sub->limitCount != NULL || sub->limitOffset != NULL || sub->cteList != NIL || sub->rowMarks != NIL)
 		return NULL;
 	s.top = castNode(SetOperationStmt, sub->setOperations);
-	if (!collect_arms(sub, sub->setOperations, &s) || !contain_vars_of_level((Node *) s.arms, 1))
+	if (!collect_arms(sub, sub->setOperations, &s, max_arms) || !contain_vars_of_level((Node *) s.arms, 1))
 		return NULL;
 	return arm_numbers(sub, &s);
 }
@@ -228,13 +240,15 @@ static Query *
 unnest_of_row(const RangeTblEntry *rte)
 {
 	const FuncExpr *fe = list_length(rte->functions) == 1 ? (const FuncExpr *) ((const RangeTblFunction *) linitial(rte->functions))->funcexpr : NULL;
+	const int	max_arms = (int) sift_limit(lateral_union_arms, SIFT_LATERAL_UNION_MAX_ARMS);
 	const ArrayExpr *a;
 	List	   *cols = NIL;
 
 	if (rte->funcordinality || fe == NULL || list_length(rte->eref->colnames) != 1 || !IsA(fe, FuncExpr) || fe->funcid != F_UNNEST_ANYARRAY || !IsA(linitial(fe->args), ArrayExpr))
 		return NULL;
 	a = linitial(fe->args);
-	if (a->multidims || a->elements == NIL || !contain_vars_of_level((Node *) a, 0) || contain_volatile_functions((Node *) a) ||
+	if (a->multidims || a->elements == NIL || list_length(a->elements) > max_arms ||
+		!contain_vars_of_level((Node *) a, 0) || contain_volatile_functions((Node *) a) ||
 		expression_returns_set((Node *) a) || checkExprHasSubLink((Node *) a))
 		return NULL;
 	foreach_ptr(Node, e, a->elements)

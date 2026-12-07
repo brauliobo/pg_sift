@@ -41,6 +41,7 @@ struct AggGenSort
 	bool	   *dbyval;
 	Datum	   *prev;			/* ... and the previous input's values */
 	bool	   *prevnull;
+	MemoryContext cx;
 	MemoryContext pcx;
 	MemoryContext tcx;
 };
@@ -73,7 +74,8 @@ number_columns(const AggGenAgg *ga, int *vcol)
 AggGenSort *
 agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 {
-	MemoryContext old = MemoryContextSwitchTo(cx);
+	MemoryContext scx = AllocSetContextCreate(cx, "sift agg sort", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(scx);
 	AggGenSort  *s = palloc0(sizeof(AggGenSort));
 	const Aggref *ref = ga->ref;
 	const bool weighted = ref->aggfnoid == F_MODE && ga->arg[0].varies;
@@ -86,6 +88,7 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	bool	   *nf = palloc0((list_length(sl) + 1) * sizeof(bool));
 	TupleDesc	desc;
 
+	s->cx = scx;
 	s->ga = ga;
 	s->weighted = weighted;
 	s->pct = ga->arg[0].varies && sift_agg_pct_cont_of(ref);
@@ -133,8 +136,8 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	sift_tupdesc_finalize(desc);
 	/* MEM[MEM-AGG-26]: the inputs of the DISTINCT, ORDER BY and WITHIN GROUP aggregates of a scan (one tuplesort each, an equal part of work_mem, spilled to disk beyond it; the distinct inputs of the
 	 * previous tuple in a context of their own) */
-	s->pcx = AllocSetContextCreate(cx, "sift agg distinct", ALLOCSET_SMALL_SIZES);
-	s->tcx = AllocSetContextCreate(cx, "sift agg sort cmp", ALLOCSET_SMALL_SIZES);
+	s->pcx = AllocSetContextCreate(scx, "sift agg distinct", ALLOCSET_SMALL_SIZES);
+	s->tcx = AllocSetContextCreate(scx, "sift agg sort cmp", ALLOCSET_SMALL_SIZES);
 	s->put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 	s->ts = tuplesort_begin_heap(desc, nk, att, ops, coll, nf, mem_kb, NULL, TUPLESORT_NONE);
@@ -420,9 +423,10 @@ agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 void
 agg_gen_sort_end(AggGenSort *s)
 {
+	MemoryContext cx = s->cx;
+
 	tuplesort_end(s->ts);
 	ExecDropSingleTupleTableSlot(s->put);
 	ExecDropSingleTupleTableSlot(s->get);
-	MemoryContextDelete(s->pcx);
-	MemoryContextDelete(s->tcx);
+	MemoryContextDelete(cx);
 }

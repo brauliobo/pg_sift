@@ -72,7 +72,11 @@ dir_build(Relation rel, SiftF2PartPin *pin)
 	pfree(tids);
 	sort_entries(d->entry, d->n);
 	sift_cache_adopt_in(dcx, pin->cx);
-	sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		sift_cache_delete_context(dcx);
+		return NULL;
+	}
 	return d;
 }
 

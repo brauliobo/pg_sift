@@ -33,6 +33,12 @@ static void test_delete_context(MemoryContext cx);
 #define CACHE_CX	((MemoryContext) 2)
 
 int			sift_backend_cache_kb = 1024;
+
+Size
+sift_cache_limit_bytes(void)
+{
+	return (Size) sift_backend_cache_kb * 1024;
+}
 int			XactIsoLevel = XACT_READ_COMMITTED;
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;

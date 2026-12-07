@@ -205,7 +205,7 @@ sift_f2s_probe_cache_get(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	ProbeKey	pk;
 	ProbeEnt   *e;
 
-	if (probe_tab == NULL || sift_backend_cache_kb == 0 || IsolationIsSerializable())
+	if (probe_tab == NULL || sift_cache_limit_bytes() == 0 || IsolationIsSerializable())
 		return false;
 	probe_key(&pk, rel, ix, a_att, b_att, key);
 	e = hash_search(probe_tab, &pk, HASH_FIND, NULL);
@@ -241,7 +241,7 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	const Size	xidbytes = sift_snap_vis_bytes(snap);
 	const Size	bytes = sizeof(ProbeEnt) + membytes + xidbytes;
 
-	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_backend_cache_kb == 0 || bytes > (Size) sift_backend_cache_kb * 1024 / 8 || !sift_cache_room(bytes))
+	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_cache_limit_bytes() == 0 || bytes > sift_cache_limit_bytes() / 8 || !sift_cache_room(bytes))
 		return;
 	if (probe_tab == NULL)
 		probe_cache_init();
@@ -276,5 +276,6 @@ sift_f2s_probe_cache_put(Relation rel, Relation ix, AttrNumber a_att, AttrNumber
 	e->nmembers = n;
 	e->slot.used = sift_cache_tick();
 	e->slot.stale = false;
-	(void) sift_cache_commit();
+	if (!sift_cache_commit())
+		probe_ent_drop(e);
 }

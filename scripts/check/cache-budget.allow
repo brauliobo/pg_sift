@@ -18,8 +18,6 @@ src/col/f2/scan/rescan_cache.c:sift_rescan_granule
 src/col/f2/scope/over_cache.c:sift_f2s_gone_cache_put
 src/col/f2/scope/pairs.c:cache_keep
 src/col/f2/scope/route.c:route_meta_acquire
-src/col/f2/store/store.c:drop_entry
-src/col/f2/store/store.c:sift_f2_store_open
 src/table/f1/gscan/cache.c:fetch_sweep
 src/table/f1/store.c:cache_exit
 src/table/f1/store.c:cache_xact

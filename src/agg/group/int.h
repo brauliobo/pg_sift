@@ -378,6 +378,7 @@ extern void group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, co
 /* the budget the tables of the groups may take: what the distinct sets do not */
 extern void group_spill_if_over(SiftAggGroup *g);
 extern void group_rows_if_over(SiftAggGroup *g, uint64 arena_cap);
+extern uint64 group_wide_row_bytes(const SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint16 r);
 /* Every group table of the state to its spill, now, and the values its groups pointed to given back (no batch is in hand) */
 extern void group_spill_all(SiftAggGroup *g);
 /* The same with those values kept, for the batch in hand that still holds their codes */

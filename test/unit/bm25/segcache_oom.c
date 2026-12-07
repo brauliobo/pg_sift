@@ -32,6 +32,12 @@ static void test_pfree(void *p);
 
 int			sift_backend_cache_kb = 64;
 
+Size
+sift_cache_limit_bytes(void)
+{
+	return (Size) sift_backend_cache_kb * 1024;
+}
+
 static CacheSlot slots[NSLOT];
 static bool slot_used[NSLOT];
 static MemoryContextCallback *last_cb;

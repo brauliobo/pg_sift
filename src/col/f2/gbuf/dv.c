@@ -9,6 +9,7 @@
 
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/gbuf/gbuf.h"
+#include "col/f2/gbuf/int.h"
 #include "core/cachebudget.h"
 
 /* A holder may still read the granules of the vector a reload replaces: it is kept under dv_old, which the last release frees; a pin with one holder frees it now */
@@ -85,7 +86,11 @@ sift_f2_pin_dv(Relation rel, SiftF2PartPin *pin)
 		{
 			pin_load_dv(rel, pin, d);
 			if (!pin->uncached)
-				sift_cache_resync_context(pin->cx), sift_cache_commit();
+			{
+				sift_cache_resync_context(pin->cx);
+				if (!sift_cache_commit())
+					sift_f2_pin_uncache(pin);
+			}
 		}
 		pin->dv_current = true;
 	}

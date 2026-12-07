@@ -6,15 +6,29 @@
 
 #include "col/scope/memo.h"
 
-void
+bool
 sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx)
 {
+	if (sift_cache_limit_bytes() == 0 || !sift_cache_room(MemoryContextMemAllocated(cx, true)))
+	{
+		sift_cache_adopt_in(cx, TopTransactionContext);
+		if (slot->cx != NULL)
+			sift_cache_delete_context(slot->cx);
+		slot->cx = NULL;
+		return false;
+	}
 	sift_cache_adopt(cx);
 	if (slot->cx != NULL)
 		sift_cache_delete_context(slot->cx);
 	slot->cx = cx;
 	slot->used = sift_cache_tick();
-	(void) sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		sift_cache_adopt_in(cx, TopTransactionContext);
+		slot->cx = NULL;
+		return false;
+	}
+	return true;
 }
 
 static SiftScopeMemoSlot *

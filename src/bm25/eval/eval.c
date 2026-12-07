@@ -19,6 +19,7 @@
 #include "bm25/eval/int.h"
 #include "bm25/prefix.h"
 #include "bm25/segment/segment.h"
+#include "core/limits.h"
 #include "core/memtrack.h"
 #include "core/f1/store/store.h"
 
@@ -446,6 +447,9 @@ expand_visit(void *arg, const char *term, int len, const SiftTermInfo *info)
 	Expand	   *e = arg;
 	SiftTermInfo live = *info;
 
+	if ((e->n & 1023) == 0)
+		CHECK_FOR_INTERRUPTS();
+
 	if ((len > 0 && term[0] == '\0') || !sift_matcher_match(e->matcher, term, len) || (e->live_in && !sift_seg_term_live(e->live_in, info)))
 		return true;
 	sift_seg_term_stats(e->seg, &live);
@@ -550,44 +554,72 @@ expand_tail(SiftPlan *p, EvalLeaf *l, int s, int limit, int min_bound, uint8 *le
 
 /* Expands again without the terms of vacuumed docs; false when no segment has any */
 static bool
-expand_live(SiftPlan *p, EvalLeaf *l)
+expand_live(SiftPlan *p, EvalLeaf *l, int limit)
 {
 	bool		any = false;
 
 	for (int s = 0; s < p->nsegs; s++)
 		if (segment_dirty(p, s))
 		{
-			expand_segment(p, l, s, true, sift_max_expansions);
+			expand_segment(p, l, s, true, limit);
 			any = true;
 		}
 	return any;
 }
 
+static int64
+leaf_term_count(const SiftPlan *p, const EvalLeaf *l)
+{
+	int64		n = 0;
+
+	for (int s = 0; s < p->nsegs; s++)
+		n += l->nterms[s];
+	return n;
+}
+
 /*
- * A dictionary keeps the terms of vacuumed docs until its segment is
- * rewritten. They match nothing, so the limit applies to the terms with a
- * live posting; they are only told apart once the limit is reached, which
- * keeps the common expansion free of posting reads. A leaf over the limit is
- * wide.
+ * A dictionary keeps the terms of vacuumed docs until its segment is rewritten.
+ * They match nothing, so the limit applies to terms with a live posting;
+ * a leaf over sift.max_expansions or the global plan expansion budget widens.
  */
 static void
 resolve_leaf(SiftPlan *p, EvalLeaf *l)
 {
 	const SiftQNode *node = l->node;
-	bool		over = false;
+	const int	rem = p->exp_budget > p->exp_used ? p->exp_budget - p->exp_used : 0;
+	int			lim;
+	bool		over,
+				hit_plan;
 
 	l->m = node->kind == SQ_TERM ? NULL : sift_matcher_create(node);
 	if (l->m == NULL)
 		l->hash = sift_term_hash(node->text, node->textlen);
+	lim = l->m == NULL ? sift_max_expansions : Min(sift_max_expansions, rem);
+	over = l->m != NULL && !p->capped && lim == 0 && p->nsegs > 0;
+	hit_plan = over;
 	l->nterms = MemoryContextAllocZero(p->mcxt, p->nsegs * sizeof(int));
 	l->terms = MemoryContextAllocZero(p->mcxt, p->nsegs * sizeof(LeafTerm *));
 	l->tail_none = 1.0;
 	for (int s = 0; s < p->nsegs && !over; s++)
-		over = expand_segment(p, l, s, false, sift_max_expansions) && !p->capped &&
-			   (!segment_dirty(p, s) || expand_segment(p, l, s, true, sift_max_expansions));
-	over |= !p->capped && distinct_terms(p, l) > sift_max_expansions &&
-		(!expand_live(p, l) || distinct_terms(p, l) > sift_max_expansions);
-	if (over && p->scoring && !p->recheck && l->scoring && l->phrase == NULL)
+	{
+		CHECK_FOR_INTERRUPTS();
+		over = expand_segment(p, l, s, false, lim) && l->m != NULL && !p->capped &&
+			   (!segment_dirty(p, s) || expand_segment(p, l, s, true, lim));
+	}
+	if (l->m != NULL && !p->capped && !over && distinct_terms(p, l) > lim)
+		over = !expand_live(p, l, lim) || distinct_terms(p, l) > lim;
+	if (over && lim < sift_max_expansions)
+		hit_plan = true;
+	if (l->m != NULL && !over)
+	{
+		const int64 added = leaf_term_count(p, l);
+
+		if (!p->capped && added > rem)
+			over = hit_plan = true;
+		else
+			p->exp_used += (int) Min(added, (int64) rem);
+	}
+	if (over && p->scoring && !p->recheck && l->scoring && l->phrase == NULL && !hit_plan)
 		tail_defer_leaf(p, l);
 	else if (over)
 		tail_widen_leaf(p, l);
@@ -719,8 +751,16 @@ plan_bind(SiftIndexState *st, SiftQuery **queries, int nqueries, int flags, cons
 {
 	SiftPlan   *p = MemoryContextAllocZero(st->mcxt, sizeof(SiftPlan));
 	EvalNode  **roots = MemoryContextAlloc(st->mcxt, nqueries * sizeof(EvalNode *));
+	const int	max_leaves = (int) sift_limit(query_leaves, SIFT_MAX_LEAVES);
+	int			total_q_leaves = 0;
 
+	for (int i = 0; i < nqueries; i++)
+		if ((total_q_leaves += queries[i]->nleaves) > max_leaves)
+			ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+							errmsg("sift query exceeds %d terms", max_leaves),
+							errhint("Search fewer terms or split the query.")));
 	p->st = st;
+	p->exp_budget = (int) sift_limit(plan_expansions, SIFT_PLAN_MAX_EXPANSIONS);
 	sift_plan_set_tidbridge(p, bridge);
 	p->queries = queries;
 	p->nqueries = nqueries;
@@ -834,17 +874,8 @@ sift_plan_prefetch_blobs(const SiftPlan *plan)
 	pfree(r);
 }
 
-const SiftPlanStats *
-sift_plan_stats(const SiftPlan *plan)
-{
-	return &plan->stats;
-}
-
-void
-sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter)
-{
-	plan->filter = filter;
-}
+const SiftPlanStats *sift_plan_stats(const SiftPlan *plan) { return &plan->stats; }
+void sift_plan_set_filter(SiftPlan *plan, const SiftFilter *filter) { plan->filter = filter; }
 
 void
 sift_plan_set_tidbridge(SiftPlan *plan, const SiftTidBridge *bridge)
@@ -853,12 +884,7 @@ sift_plan_set_tidbridge(SiftPlan *plan, const SiftTidBridge *bridge)
 	plan->bridge = bridge;
 }
 
-void
-sift_plan_set_attrs(SiftPlan *plan, const SiftAttrTest *tests, int n)
-{
-	plan->attrs = tests;
-	plan->nattrs = n;
-}
+void sift_plan_set_attrs(SiftPlan *plan, const SiftAttrTest *tests, int n) { plan->attrs = tests; plan->nattrs = n; }
 
 typedef struct Estimate
 {
@@ -917,28 +943,9 @@ node_prob(const SiftPlan *p, const EvalNode *n, Estimate *est)
 	return 0.0;
 }
 
-uint32
-sift_plan_dir_version(const SiftPlan *p)
-{
-	return p->st->dir->version;
-}
-
-double
-sift_plan_docs(const SiftPlan *p)
-{
-	Estimate	e = {0};
-
-	return node_prob(p, p->root, &e) * p->stats.ndocs;
-}
-
-double
-sift_plan_est_postings(const SiftPlan *plan)
-{
-	Estimate	e = {0};
-
-	node_prob(plan, plan->root, &e);
-	return e.postings;
-}
+uint32 sift_plan_dir_version(const SiftPlan *p) { return p->st->dir->version; }
+double sift_plan_docs(const SiftPlan *p) { Estimate e = {0}; return node_prob(p, p->root, &e) * p->stats.ndocs; }
+double sift_plan_est_postings(const SiftPlan *plan) { Estimate e = {0}; node_prob(plan, plan->root, &e); return e.postings; }
 
 void
 sift_eval_estimate_src(Relation index, const SiftQuerySrc *srcs, int nqueries, SiftEstimate *est)

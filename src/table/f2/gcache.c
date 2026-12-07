@@ -182,7 +182,7 @@ refresh_entry_bytes(GEntry *e)
 static void
 gcache_evict_to(Size limit, Size extra)
 {
-	while (sift_backend_cache_kb != 0 && gcache_cached_bytes + extra > limit)
+	while (sift_cache_limit_bytes() != 0 && gcache_cached_bytes + extra > limit)
 	{
 		GEntry	   *v = victim();
 
@@ -198,7 +198,8 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	GKey		key;
 	GEntry	   *e;
 	SiftF2GranuleBuf *gb;
-	Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
+	Size		cache_limit = sift_cache_limit_bytes();
+	Size		limit = cache_limit / 2;
 	Size		entry_bytes;
 	uint32		relhash;
 
@@ -223,7 +224,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	gb = sift_f2_gbuf_load_lazy(rel, store, pin, g, CurrentMemoryContext);
 	entry_bytes = granule_bytes(gb);
 	gcache_evict_to(limit, entry_bytes);
-	if (sift_backend_cache_kb == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit)
+	if (cache_limit == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit || !sift_cache_room(entry_bytes))
 	{
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
 		return gb;
@@ -247,7 +248,15 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	e->tick = sift_cache_tick();
 	gcache_cached_bytes += entry_bytes;
 	dlist_push_tail(&gcache_lru, &e->lru);
-	sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		gcache_cached_bytes -= Min(gcache_cached_bytes, e->bytes);
+		dlist_delete(&e->lru);
+		hash_search(gcache, &key, HASH_REMOVE, NULL);
+		gb->cached = false;
+		sift_cache_adopt_in(gb->cx, TopTransactionContext);
+		sift_f2_gbuf_unref(gb);
+	}
 	return gb;
 }
 
@@ -289,6 +298,29 @@ static HTAB *fcache = NULL;
 static MemoryContext fcache_cx = NULL;
 static dlist_head fcache_lru = DLIST_STATIC_INIT(fcache_lru);
 static Size fcache_cached_bytes = 0;
+static FEntry funkept = {0};
+static MemoryContext funkept_cx = NULL;
+static MemoryContextCallback funkept_cb;
+
+static void
+funkept_gone(void *arg pg_attribute_unused())
+{
+	funkept = (FEntry) {0};
+	funkept_cx = NULL;
+}
+
+static void
+drop_funkept(void)
+{
+	if (funkept_cx != NULL)
+	{
+		MemoryContext cx = funkept_cx;
+
+		funkept = (FEntry) {0};
+		funkept_cx = NULL;
+		MemoryContextDelete(cx);
+	}
+}
 
 static Size
 frame_entry_bytes(const FEntry *e)
@@ -345,6 +377,14 @@ fcache_evict_one(void *ctx pg_attribute_unused())
 }
 
 static void
+fcache_evict_all(void *ctx pg_attribute_unused())
+{
+	while (fcache_evict_one(NULL))
+		;
+	drop_funkept();
+}
+
+static void
 fcache_invalidate(uint32 hashvalue)
 {
 	dlist_mutable_iter it;
@@ -358,7 +398,7 @@ fcache_invalidate(uint32 hashvalue)
 	}
 }
 
-static const SiftCacheKind fcache_kind = {"table_f2_frame_cache", fcache_oldest, fcache_evict_one, NULL};
+static const SiftCacheKind fcache_kind = {"table_f2_frame_cache", fcache_oldest, fcache_evict_one, fcache_evict_all};
 
 static void
 fcache_init(void)
@@ -378,7 +418,7 @@ frame_key(Relation rel, const SiftF2GranuleBuf *gb, int phys, uint16 row, FKey *
 {
 	SiftFrameRef ref;
 
-	if (sift_backend_cache_kb == 0 || !sift_granule_frame_ref(&gb->view, phys, row, &ref))
+	if (sift_cache_limit_bytes() == 0 || !sift_granule_frame_ref(&gb->view, phys, row, &ref))
 		return false;
 	memset(key, 0, sizeof(*key));
 	key->granule.locator = rel->rd_locator;
@@ -391,13 +431,14 @@ frame_key(Relation rel, const SiftF2GranuleBuf *gb, int phys, uint16 row, FKey *
 	return true;
 }
 
-/* The frame from the cache or inflated now (in the context of the cache) */
+/* The frame from the cache or inflated now (in the context of the cache, or funkept when over budget) */
 static FEntry *
 frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKey *key)
 {
 	FEntry	   *e;
 	FEntry		made = {0};
 	MemoryContext old;
+	Size		limit;
 
 	if (fcache == NULL)
 		fcache_init();
@@ -418,12 +459,9 @@ frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKe
 		made.nstr = (uint32) sift_granule_frame_str(&gb->view, key->col, key->frame, &made.off, &made.bytes_buf);
 	MemoryContextSwitchTo(old);
 	made.bytes = frame_entry_bytes(&made);
-	{
-		Size		limit = (Size) sift_backend_cache_kb * 1024 / 2;
-
-		while (fcache_cached_bytes + made.bytes > limit && fcache_evict_one(NULL))
-			;
-	}
+	limit = sift_cache_limit_bytes() / 2;
+	while (fcache_cached_bytes + made.bytes > limit && fcache_evict_one(NULL))
+		;
 	e = hash_search(fcache, key, HASH_ENTER, NULL);
 	made.key = *key;
 	made.relhash = sift_f2_rel_hash(rel);
@@ -431,7 +469,23 @@ frame_get(Relation rel, const SiftF2GranuleBuf *gb, SiftCellKind kind, const FKe
 	*e = made;
 	fcache_cached_bytes += e->bytes;
 	dlist_push_tail(&fcache_lru, &e->lru);
-	sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		drop_funkept();
+		funkept_cx = AllocSetContextCreate(TopTransactionContext, "sift f2 unkept frame", ALLOCSET_SMALL_SIZES);
+		funkept_cb = (MemoryContextCallback) {funkept_gone, NULL, NULL};
+		MemoryContextRegisterResetCallback(funkept_cx, &funkept_cb);
+		funkept = *e;
+		if (e->f8 != NULL)
+			funkept.f8 = memcpy(MemoryContextAlloc(funkept_cx, SIFT_FRAME_ROWS * sizeof(double)), e->f8, SIFT_FRAME_ROWS * sizeof(double));
+		else if (e->off != NULL)
+		{
+			funkept.off = memcpy(MemoryContextAlloc(funkept_cx, (e->nstr + 1) * sizeof(uint32)), e->off, (e->nstr + 1) * sizeof(uint32));
+			funkept.bytes_buf = e->off[e->nstr] > 0 ? memcpy(MemoryContextAlloc(funkept_cx, e->off[e->nstr]), e->bytes_buf, e->off[e->nstr]) : NULL;
+		}
+		fdrop_entry(e);
+		return &funkept;
+	}
 	return e;
 }
 
@@ -576,6 +630,8 @@ typedef struct BEntry
 static HTAB *bcache = NULL;
 static MemoryContext bcache_cx = NULL;
 static SiftRowPackBlk *bunkept = NULL;
+static MemoryContext bunkept_cx = NULL;
+static MemoryContextCallback bunkept_cb;
 static dlist_head bcache_lru = DLIST_STATIC_INIT(bcache_lru);
 
 static void
@@ -614,11 +670,27 @@ bcache_evict_one(void *ctx pg_attribute_unused())
 }
 
 static void
+bunkept_gone(void *arg pg_attribute_unused())
+{
+	bunkept = NULL;
+	bunkept_cx = NULL;
+}
+
+static void
 drop_unkept(void)
 {
-	if (bunkept != NULL)
-		sift_cache_free(bunkept);
+	SiftRowPackBlk *old = bunkept;
+
 	bunkept = NULL;
+	if (bunkept_cx != NULL)
+	{
+		MemoryContext cx = bunkept_cx;
+
+		bunkept_cx = NULL;
+		MemoryContextDelete(cx);
+	}
+	else if (old != NULL)
+		sift_cache_free(old);
 }
 
 static void
@@ -680,7 +752,10 @@ static const SiftRowPackBlk *
 block_unkept(Relation rel, SiftF2PartPin *pin, uint32 blk)
 {
 	drop_unkept();
-	bunkept = read_block_in(bcache_cx, rel, pin, blk);
+	bunkept_cx = AllocSetContextCreate(TopTransactionContext, "sift f2 unkept block", ALLOCSET_SMALL_SIZES);
+	bunkept_cb = (MemoryContextCallback) {bunkept_gone, NULL, NULL};
+	MemoryContextRegisterResetCallback(bunkept_cx, &bunkept_cb);
+	bunkept = read_block_in(bunkept_cx, rel, pin, blk);
 	return bunkept;
 }
 
@@ -691,10 +766,10 @@ sift_f2_gcache_row_pack_block(Relation rel, SiftF2PartPin *pin, uint32 blk)
 	BEntry	   *e;
 	SiftRowPackBlk *b;
 
+	if (sift_cache_limit_bytes() == 0 || pin->uncached)
+		return block_unkept(rel, pin, blk);
 	if (bcache == NULL)
 		bcache_init();
-	if (sift_backend_cache_kb == 0 || pin->uncached)
-		return block_unkept(rel, pin, blk);
 	memset(&key, 0, sizeof(key));
 	key.locator = rel->rd_locator;
 	key.part_gen = pin->part_gen;
@@ -713,7 +788,11 @@ sift_f2_gcache_row_pack_block(Relation rel, SiftF2PartPin *pin, uint32 blk)
 	e->relhash = sift_f2_rel_hash(rel);
 	e->tick = sift_cache_tick();
 	dlist_push_tail(&bcache_lru, &e->lru);
-	sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		bdrop_entry(e);
+		return block_unkept(rel, pin, blk);
+	}
 	return b;
 }
 

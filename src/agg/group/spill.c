@@ -13,6 +13,7 @@
 
 #include "miscadmin.h"
 #include "port/pg_bitutils.h"
+#include "utils/datum.h"
 #include "utils/memutils.h"
 
 #include "agg/gpu/scan.h"
@@ -579,8 +580,8 @@ group_spill_own(SiftAggGroup *g)
 static uint64
 spill_io_budget(const SiftAggGroup *g)
 {
-	const uint64 avail = g->budget - g->dist_budget;
-	const uint64 io_per_set = Min(Max(avail / 2, (uint64) 2 * 1024 * 1024) / g->nsets,
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 io_per_set = Min((avail / 2) / g->nsets,
 								  (uint64) SIFT_SPILL_PARTS * (SIFT_SPILL_STAGE_BYTES + BLCKSZ));
 
 	return (uint64) g->nsets * io_per_set;
@@ -589,7 +590,7 @@ spill_io_budget(const SiftAggGroup *g)
 static uint64
 spill_cache_budget(const SiftAggGroup *g)
 {
-	const uint64 avail = g->budget - g->dist_budget;
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 	const uint64 total_io = spill_io_budget(g);
 
 	return avail > total_io + (avail / 4) ? avail - total_io : avail / 2;
@@ -599,7 +600,7 @@ static uint32
 spill_local_cap(const SiftAggGroup *g)
 {
 	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + g->stride;
-	const uint64 avail = g->budget - g->dist_budget;
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 	const uint64 total_io = spill_io_budget(g);
 	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / g->nsets : avail / g->nsets / 4;
 	/*
@@ -637,10 +638,10 @@ group_spill_set(SiftAggGroup *g, AggSet *set)
 	group_dist_enter_spill(g, set);
 	if (set->spill == NULL)
 	{
-		const uint64 buffers = Max((g->budget - g->dist_budget) / 2, 2 * 1024 * 1024);
+		const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 		MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-		set->spill = sift_gspill_new(&set->shape, buffers / g->nsets);
+		set->spill = sift_gspill_new(&set->shape, (avail / 2) / g->nsets);
 		MemoryContextSwitchTo(old);
 	}
 	g->spill_overflow |= g->may_overflow && group_ht_any(g, set->mask, &set->ht, group_acc_may_overflow);
@@ -776,6 +777,40 @@ group_spill_open(SiftAggGroup *g)
 			if (g->set[s].spill != NULL)
 				g->set[s].it = sift_gspill_iter_begin(g->set[s].spill, g->budget / 4 * 3, true);
 		}
+}
+
+static uint64
+vec_row_bytes(const SiftVec *v, uint16 r)
+{
+	if (v == NULL || !is_valid(v, r))
+		return 0;
+	if (v->type == SVEC_STRVIEW)
+		return sizeof(uint32) + ((const SiftStrView *) v->data)[r].len;
+	if (v->type == SVEC_DICT32)
+	{
+		const SiftGranuleDict *d = v->dict;
+		const uint32 c = ((const uint32 *) v->data)[r];
+
+		return sizeof(uint32) + (d->off[c + 1] - d->off[c]);
+	}
+	if (v->type == SVEC_DATUM && !v->typbyval)
+		return datumGetSize(((const Datum *) v->data)[r], false, v->typlen);
+	return sizeof(int64);
+}
+
+uint64
+group_wide_row_bytes(const SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint16 r)
+{
+	uint64		bytes = 0;
+
+	if (set->wide)
+		for (int i = 0; i < set->nk; i++)
+			bytes += vec_row_bytes(keyvec[set->kidx[i]], r);
+	if (g->own_recs)
+		for (int j = 0; j < g->spec->naggs; j++)
+			if (group_is_text_slot(&g->spec->agg[j]) || group_is_gen(&g->spec->agg[j]))
+				bytes += vec_row_bytes(argvec[j], r);
+	return bytes;
 }
 
 const SiftSaltedHT *

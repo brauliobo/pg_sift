@@ -463,32 +463,6 @@ group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyv
 	return g->hash;
 }
 
-static uint64
-wide_row_bytes(const AggSet *set, SiftVec *const *keyvec, uint16 r)
-{
-	uint64		bytes = 0;
-
-	for (int i = 0; i < set->nk; i++)
-	{
-		const SiftVec *kv = keyvec[set->kidx[i]];
-
-		if (!is_valid(kv, r))
-			continue;
-		if (kv->type == SVEC_STRVIEW)
-			bytes += sizeof(uint32) + ((const SiftStrView *) kv->data)[r].len;
-		else if (kv->type == SVEC_DICT32)
-		{
-			const SiftGranuleDict *d = kv->dict;
-			const uint32 c = ((const uint32 *) kv->data)[r];
-
-			bytes += sizeof(uint32) + (d->off[c + 1] - d->off[c]);
-		}
-		else
-			bytes += sizeof(int64);
-	}
-	return bytes;
-}
-
 static void
 grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, SiftVec *const *raw_keyvec, SiftVec *const *argvec)
 {
@@ -520,13 +494,14 @@ grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *con
 		return;
 	n = batch_rows(g, set, bs, keyvec);
 	g->frows = g->nfilters > 0 ? sift_fmasks_rows(g->fmasks) : NULL;
-	if (set->wide && n > 1)
+	if ((set->wide || g->own_recs) && n > 1)
 	{
-		const uint64 cap = Max(Min((g->budget - g->dist_budget) / 4, MaxAllocSize / 4), 64 * 1024);
+		const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+		const uint64 cap = Max(Min(avail / 4, MaxAllocSize / 4), 16 * 1024);
 		uint64		total = 0;
 
 		for (uint16 k = 0; k < n && total <= cap; k++)
-			total += wide_row_bytes(set, keyvec, g->sel[k]);
+			total += group_wide_row_bytes(g, set, keyvec, argvec, g->sel[k]);
 		if (total > cap)
 		{
 			uint16		saved[SIFT_VEC_LEN];
@@ -540,7 +515,7 @@ grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *con
 
 				while (off + chunk < n)
 				{
-					const uint64 rb = wide_row_bytes(set, keyvec, saved[off + chunk]);
+					const uint64 rb = group_wide_row_bytes(g, set, keyvec, argvec, saved[off + chunk]);
 
 					if (chunk > 0 && bytes + rb > cap)
 						break;
@@ -615,7 +590,8 @@ update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *
 void
 group_update_set(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
-	const uint64 cap = Max(Min((g->budget - g->dist_budget) / 4, MaxAllocSize / 4), 64 * 1024);
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 cap = Max(Min(avail / 4, MaxAllocSize / 4), 16 * 1024);
 	SiftBatchSel slice;
 	SiftBatchIter it;
 
@@ -713,7 +689,7 @@ group_presize_set(SiftAggGroup *g, AggSet *set)
 {
 	const uint64 per_group = sizeof(SiftAggSlot64) + 1 + (set->ht.inline_ext ? 0 : g->stride);
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 room = avail / 4 / per_group;
+	const uint64 room = avail / 4 / g->nsets / per_group;
 	const uint64 est = Min(g->spec->groups_est / g->nsets, SET_PRESIZE_MAX);
 
 	if (set->nk > 0 && est >= 4 * SIFT_VEC_LEN && room > SET_INIT_SLOTS)

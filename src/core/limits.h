@@ -160,8 +160,10 @@
 	  "virtual blocks of TIDs of a sift_table, never reused (sift.table_space: vblocks_left)", "ERROR 54000, VACUUM FULL renumbers them", "-", 0) \
 	X(query_bytes, "SIFT_QUERY_MAX_BYTES", "bm25/query/query.h", SIFT_QUERY_MAX_BYTES, "bytes", \
 	  "length of a search query", "ERROR 54000", "-", 1) \
+	X(query_any_bytes, "SIFT_QUERY_ANY_MAX_BYTES", "bm25/query/query.h", SIFT_QUERY_ANY_MAX_BYTES, "bytes", \
+	  "total length of the search queries of an ANY(array) filter", "ERROR 54000", "-", 1) \
 	X(query_leaves, "SIFT_MAX_LEAVES", "core/sift.h", SIFT_MAX_LEAVES, "terms", \
-	  "terms of a search query", "ERROR 54000", "-", 0) \
+	  "terms of a search query", "ERROR 54000", "-", 1) \
 	X(query_depth, "SIFT_MAX_DEPTH", "core/sift.h", SIFT_MAX_DEPTH, "levels", \
 	  "nesting of a search query", "ERROR 54000", "-", 0) \
 	X(phrase_terms, "SIFT_MAX_PHRASE", "core/sift.h", SIFT_MAX_PHRASE, "terms", \
@@ -414,7 +416,13 @@
 	  "ERROR 54000 before the bag overflows", "-", 1) \
 	X(vk_host_max_bytes, "SIFT_VK_HOST_MAX_BYTES", "agg/vk/vk.h", SIFT_VK_HOST_MAX_BYTES, "bytes", \
 	  "host staging memory ceiling per GPU aggregate job", \
-	  "jobs exceeding the budget fall back to CPU execution", "work_mem", 0)
+	  "jobs exceeding the budget fall back to CPU execution", "work_mem", 0) \
+	X(plan_expansions, "SIFT_PLAN_MAX_EXPANSIONS", "bm25/eval/eval.h", SIFT_PLAN_MAX_EXPANSIONS, "terms", \
+	  "expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan", "the remaining leaves widen to one union term (the rows and scores are the same)", "-", 1) \
+	X(lateral_union_arms, "SIFT_LATERAL_UNION_MAX_ARMS", "agg/plan/lateral_union.h", SIFT_LATERAL_UNION_MAX_ARMS, "arms", \
+	  "arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select", "normal plan", "-", 1) \
+	X(lateral_union_distinct, "SIFT_LATERAL_UNION_MAX_DISTINCT", "agg/plan/lateral_union.h", SIFT_LATERAL_UNION_MAX_DISTINCT, "comparisons", \
+	  "DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL]", "normal plan", "-", 1)
 
 typedef enum SiftLimitId
 {

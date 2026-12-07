@@ -124,6 +124,12 @@ sift_cache_commit(void)
 	return true;
 }
 
+void
+sift_cache_retire_context(MemoryContext cx)
+{
+	(void) cx;
+}
+
 /* The card contexts of the test, by the context they were adopted under: a delete frees the ones under it too */
 enum { NCARDS = 8 };
 

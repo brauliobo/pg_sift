@@ -103,6 +103,7 @@ tail_widen_leaf(SiftPlan *p, EvalLeaf *l)
 	tail_wide_names(p, l);
 	for (int s = 0; s < p->nsegs; s++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		leaf_release(l, s);
 		union_seg(p, l, s, 0, NULL);
 	}
@@ -290,8 +291,11 @@ sift_plan_widen(SiftPlan *p, float4 theta)
 	sum = seg_ub_sums(p);
 	for (int i = 0; i < p->nleaves; i++)
 		for (int s = 0; p->leaves[i].deferred && s < p->nsegs; s++)
+		{
+			CHECK_FOR_INTERRUPTS();
 			if (!seg_settled(p, i, s, theta, sum))
 				widen_seg(p, i, s, theta, true, sum);
+		}
 	pfree(sum);
 }
 
@@ -354,6 +358,9 @@ tail_wbuf_terms(EvalLeaf *l, LeafTerm **out)
 	while ((e = hash_seq_search(&seq)) != NULL)
 	{
 		LeafTerm   *t = palloc0(sizeof(LeafTerm));
+
+		if ((n & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 
 		t->term = e->term;
 		t->len = strlen(e->term);
@@ -596,9 +603,12 @@ wide_one_segment(SiftPlan *p, EvalLeaf *l, TopTerms *tt, TermStream *ts, const c
 {
 	static const int present[1] = {0};
 	SiftTermInfo info;
+	uint32		n = 0;
 
 	for (; ts->more; stream_next(ts, l, hi, hilen))
 	{
+		if ((n++ & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 		if (ts->ldf <= 0)
 			continue;
 		info = ts->info;
@@ -642,6 +652,7 @@ wide_merge(SiftPlan *p, EvalLeaf *l, TopTerms *tt, TermStream *ts, const char *h
 {
 	int			ns = p->nsegs + 1,
 				nheap = 0;
+	uint32		steps = 0;
 	SiftTermInfo *cur_info = palloc(ns * sizeof(SiftTermInfo));
 	int		   *heap = palloc(ns * sizeof(int)),
 			   *eq = palloc(ns * sizeof(int)),
@@ -659,6 +670,9 @@ wide_merge(SiftPlan *p, EvalLeaf *l, TopTerms *tt, TermStream *ts, const char *h
 		int			curlen = ts[heap[0]].len,
 					neq = 0,
 					npresent = 0;
+
+		if ((steps++ & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 
 		memcpy(cur, ts[heap[0]].term, curlen);
 		while (nheap > 0 && sift_term_cmp(ts[heap[0]].term, ts[heap[0]].len, cur, curlen) == 0)

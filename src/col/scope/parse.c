@@ -245,7 +245,7 @@ sift_scope_specs(Relation index)
 	if (text[0] == '\0' || strcmp(text, "off") == 0)
 		return NULL;
 	for (int i = 0; i < SPECS_MEMO_N; i++)
-		if (specs_memo[i].index == RelationGetRelid(index) && strcmp(specs_memo[i].text, text) == 0)
+		if (specs_memo[i].memo.cx != NULL && specs_memo[i].index == RelationGetRelid(index) && strcmp(specs_memo[i].text, text) == 0)
 		{
 			specs_memo[i].memo.used = sift_cache_tick();
 			return specs_memo[i].specs;
@@ -259,9 +259,17 @@ sift_scope_specs(Relation index)
 	kept_text = pstrdup(text);
 	MemoryContextSwitchTo(old);
 	slot = SIFT_RING_SLOT(specs_memo_ring, SPECS_MEMO_N);
-	sift_scope_memo_publish(&specs_memo[slot].memo, cx);
-	specs_memo[slot].text = kept_text;
-	specs_memo[slot].index = RelationGetRelid(index);
-	specs_memo[slot].specs = s;
+	if (sift_scope_memo_publish(&specs_memo[slot].memo, cx))
+	{
+		specs_memo[slot].text = kept_text;
+		specs_memo[slot].index = RelationGetRelid(index);
+		specs_memo[slot].specs = s;
+	}
+	else
+	{
+		specs_memo[slot].text = NULL;
+		specs_memo[slot].index = InvalidOid;
+		specs_memo[slot].specs = NULL;
+	}
 	return s;
 }

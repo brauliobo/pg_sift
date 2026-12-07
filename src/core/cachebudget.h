@@ -75,6 +75,7 @@ extern void sift_cache_resync_context(MemoryContext cx);
 #define sift_cache_free(ptr) pfree(ptr)
 #else
 extern void sift_cache_delete_context(MemoryContext cx);
+extern void sift_cache_retire_context(MemoryContext cx);
 extern void sift_cache_free(void *ptr);
 #endif
 struct HTAB;

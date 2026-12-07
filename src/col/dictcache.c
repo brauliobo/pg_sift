@@ -30,7 +30,7 @@
 #include "core/limits.h"
 #include "col/f1/seg/int.h"
 
-#define CDICT_CACHE_BYTES		((Size) sift_backend_cache_kb * 1024)
+#define CDICT_CACHE_BYTES		sift_cache_limit_bytes()
 /* what a lookup adds to a code, built lazily once the dictionary has been searched a few times: the open addressing table (up to 4 slots of 4 bytes) and the sorted order (4) */
 #define CDICT_SLOT_BYTES		20
 
@@ -56,10 +56,17 @@ typedef struct DictEnt
 	Size		size;
 	int			pins;
 	bool		share_pending;
+	bool		stale;			/* retired while pinned: deleted when the last pin goes */
 	uint64		used;			/* sift_cache_tick() of the last pin */
 	dlist_node	node;			/* in lru: least recently used first */
 	dlist_node	rnode;			/* in the entries of its index */
 } DictEnt;
+
+typedef struct DictSlot
+{
+	DictKey		key;			/* first: the hash key */
+	DictEnt    *ent;
+} DictSlot;
 
 typedef struct Unpin
 {
@@ -92,22 +99,42 @@ sift_cdict_cache_bytes(void)
 }
 #endif
 
-/* unlinks e and frees it; the list of its index stays, so a walk of that list ends on a live head */
+/* unlinks e and removes it from cache; if pinned, moves e->cx to retired cache root until unpinned */
+static void
+dict_detach(DictEnt *e, bool delete_if_unpinned)
+{
+	RelEnts    *r = hash_search(by_rel, &e->key.rel, HASH_FIND, NULL);
+
+	if (e->stale)
+		return;
+	e->stale = true;
+	cache_bytes -= Min(cache_bytes, e->size);
+	dlist_delete(&e->node);
+	dlist_delete(&e->rnode);
+	if (r != NULL && dlist_is_empty(&r->ents))
+		hash_search(by_rel, &r->rel, HASH_REMOVE, NULL);
+	hash_search(cache, &e->key, HASH_REMOVE, NULL);
+	if (e->pins == 0 && delete_if_unpinned)
+		sift_cache_delete_context(e->cx);
+	else if (e->pins > 0)
+		sift_cache_retire_context(e->cx);
+}
+
 static void
 dict_unlink(DictEnt *e)
 {
-	cache_bytes -= e->size;
+	cache_bytes -= Min(cache_bytes, e->size);
 	dlist_delete(&e->node);
 	dlist_delete(&e->rnode);
-	sift_cache_delete_context(e->cx);
 	hash_search(cache, &e->key, HASH_REMOVE, NULL);
+	sift_cache_delete_context(e->cx);
 }
 
 /* the entries of an index go with its last one */
 static void
 rel_ents_release(RelEnts *r)
 {
-	if (dlist_is_empty(&r->ents))
+	if (r != NULL && dlist_is_empty(&r->ents))
 		hash_search(by_rel, &r->rel, HASH_REMOVE, NULL);
 }
 
@@ -123,7 +150,10 @@ dict_drop(DictEnt *e)
 static void
 dict_unpin(void *arg)
 {
-	((Unpin *) arg)->ent->pins--;
+	DictEnt    *e = ((Unpin *) arg)->ent;
+
+	if (--e->pins == 0 && e->stale)
+		sift_cache_delete_context(e->cx);
 }
 
 static bool relations_changed;
@@ -343,7 +373,8 @@ static const SiftCacheKind dict_kind = {"col_dictcache", dict_oldest, dict_evict
 static DictEnt *
 dict_find(const DictKey *k)
 {
-	DictEnt    *e = cache == NULL ? NULL : hash_search(cache, k, HASH_FIND, NULL);
+	DictSlot   *s = cache == NULL ? NULL : hash_search(cache, k, HASH_FIND, NULL);
+	DictEnt    *e = s != NULL ? s->ent : NULL;
 
 	sift_cache_counted(&dict_counts, e != NULL);
 	return e;
@@ -376,30 +407,43 @@ dict_insert(const DictKey *k, MemoryContext cx, void *obj, Size size, MemoryCont
 	bool		found;
 	Unpin	   *u = mcxt != NULL ? MemoryContextAlloc(mcxt, sizeof(Unpin)) : NULL;
 	RelEnts    *r = hash_search(by_rel, &k->rel, HASH_ENTER, &found);
+	DictSlot   *s;
 	DictEnt    *e;
 
 	if (!found)
 		dlist_init(&r->ents);
-	e = hash_search(cache, k, HASH_ENTER, NULL);
+	e = MemoryContextAllocZero(cx, sizeof(DictEnt));
+	e->key = *k;
 	e->cx = cx;
 	e->obj = obj;
 	e->size = size;
-	e->pins = 0;
-	e->share_pending = false;
 	e->used = sift_cache_tick();
+	s = hash_search(cache, k, HASH_ENTER, NULL);
+	s->ent = e;
 	dlist_push_tail(&r->ents, &e->rnode);
 	dlist_push_tail(&lru, &e->node);
 	cache_bytes += size;
+	e->pins = 1;
+	sift_cache_adopt_in(cx, cache_cx);
+	if (!sift_cache_commit())
+	{
+		e->pins = 0;
+		dict_detach(e, false);
+		sift_cache_adopt_in(cx, mcxt != NULL ? mcxt : CurrentMemoryContext);
+		if (u != NULL)
+			pfree(u);
+		return e;
+	}
+	e->pins = 0;
 	if (u != NULL)
 		dict_pin_with(e, u, mcxt);
-	sift_cache_adopt_in(cx, cache_cx);
 	return e;
 }
 
 static void
 cache_init(void)
 {
-	HASHCTL		ctl = {.keysize = sizeof(DictKey),.entrysize = sizeof(DictEnt)};
+	HASHCTL		ctl = {.keysize = sizeof(DictKey),.entrysize = sizeof(DictSlot)};
 
 	if (cache_cx == NULL)
 	{
@@ -466,7 +510,8 @@ sift_cseg_head_find(Relation index, const SiftSegEntry *entry, const SiftSegHead
 static bool
 dict_vacate(const DictKey *k)
 {
-	DictEnt    *e = hash_search(cache, k, HASH_FIND, NULL);
+	DictSlot   *s = hash_search(cache, k, HASH_FIND, NULL);
+	DictEnt    *e = s != NULL ? s->ent : NULL;
 
 	if (e == NULL)
 		return true;
@@ -576,20 +621,25 @@ sift_cseg_gordh_keep(SiftColSegment *seg, int col, MemoryContext cx, SegGOrdHead
 	leaf_keep(seg, col, GORDH_UNIT, cx, h);
 }
 
-/* The header's entry holds bytes more than it was kept with (they were allocated in its context since): the cache counts them */
+/* The header's entry holds bytes more than it was kept with (they were allocated in its context since): resync cachebudget and enforce the budget */
 void
 sift_cseg_gordh_grew(SiftColSegment *seg, int col, Size bytes)
 {
 	DictKey		k;
-	DictEnt    *e;
+	DictSlot   *s;
 
 	if (cache == NULL)
 		return;
 	dict_key(&k, seg, col, GORDH_UNIT);
-	if ((e = hash_search(cache, &k, HASH_FIND, NULL)) != NULL)
+	if ((s = hash_search(cache, &k, HASH_FIND, NULL)) != NULL)
 	{
+		DictEnt    *e = s->ent;
+
 		e->size += bytes;
 		cache_bytes += bytes;
+		sift_cache_resync_context(e->cx);
+		if (e->size > CDICT_CACHE_BYTES / 2 || !sift_cache_commit())
+			dict_detach(e, true);
 	}
 }
 
@@ -695,18 +745,52 @@ sift_cseg_dict_heavy(SiftColSegment *seg, int col, uint64 spent)
 	e->spent = Max(e->spent, spent);
 }
 
+static void
+dict_cached_built(SiftCDict *d, void *arg)
+{
+	DictEnt    *e = arg;
+
+	if (e->share_pending)
+	{
+		(void) sift_dictshm_write(&e->key, d);
+		e->share_pending = false;
+	}
+	if (!e->stale)
+	{
+		Size		now = MemoryContextMemAllocated(e->cx, true);
+
+		if (now > e->size)
+		{
+			cache_bytes += now - e->size;
+			e->size = now;
+		}
+		sift_cache_resync_context(e->cx);
+		if (e->size > CDICT_CACHE_BYTES / 2 || !sift_cache_commit())
+			dict_detach(e, true);
+	}
+}
+
 /* Keeps d, made in cx (a child of the scan's context), under k as the cache has room for it, and pins it for the scan */
 static SiftCDict *
 dict_keep(SiftColSegment *seg, int col, const DictKey *k, MemoryContext cx, SiftCDict *d, bool share_pending)
 {
 	Size		size = MemoryContextMemAllocated(cx, true) + (Size) d->n * CDICT_SLOT_BYTES;
+	DictEnt    *e;
 
 	if (size > CDICT_CACHE_BYTES / 2 || !sift_cache_room(size))
 	{
 		ask_ent(seg, col)->nokeep = true;
 		return d;
 	}
-	dict_insert(k, cx, d, size, seg->mcxt)->share_pending = share_pending;
+	e = dict_insert(k, cx, d, size, seg->mcxt);
+	if (e->stale)
+		return d;
+	e->share_pending = share_pending;
+	if (d->slots == NULL || d->sorted == NULL)
+	{
+		d->built_arg = e;
+		d->built = dict_cached_built;
+	}
 	return d;
 }
 

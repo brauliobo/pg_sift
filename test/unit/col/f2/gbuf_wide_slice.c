@@ -26,6 +26,11 @@ sift_gpu_blob_unwrap(const uint8 *blob, uint32 blen, StringInfo out, const char 
 	return true;
 }
 
+void sift_f2_gbuf_track_xact(SiftF2GranuleBuf *gb) { (void) gb; }
+void sift_f2_gbuf_untrack_xact(SiftF2GranuleBuf *gb) { (void) gb; }
+void sift_f2_pin_track_xact(SiftF2PartPin *pin) { (void) pin; }
+void sift_f2_pin_untrack_xact(SiftF2PartPin *pin) { (void) pin; }
+
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
 int			sift_backend_cache_kb = 0;
 MemoryContext TopTransactionContext = (MemoryContext) 1;

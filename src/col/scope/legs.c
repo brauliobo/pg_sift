@@ -56,7 +56,7 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 				old;
 
 	for (int i = 0; snap.keep && i < LEGS_MEMO_N; i++)
-		if (legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == snap.gen)
+		if (legs_memo[i].memo.cx != NULL && legs_memo[i].index == RelationGetRelid(index) && legs_memo[i].scope == scope && legs_memo[i].gen == snap.gen)
 		{
 			sift_catalog_memo_hits++;
 			legs_memo[i].memo.used = sift_cache_tick();
@@ -73,11 +73,19 @@ sift_scope_legs(Relation index, int scope, SiftScopeLeg legs[2])
 	legs_copy(kept, legs, n);
 	MemoryContextSwitchTo(old);
 	m = &legs_memo[SIFT_CATMEMO_SLOT(legs_memo_ring, LEGS_MEMO_N)];
-	sift_scope_memo_publish(&m->memo, cx);
-	memcpy(m->legs, kept, sizeof(kept));
-	m->index = RelationGetRelid(index);
-	m->scope = scope;
-	m->gen = snap.gen;
-	m->n = n;
+	if (sift_scope_memo_publish(&m->memo, cx))
+	{
+		memcpy(m->legs, kept, sizeof(kept));
+		m->index = RelationGetRelid(index);
+		m->scope = scope;
+		m->gen = snap.gen;
+		m->n = n;
+	}
+	else
+	{
+		memset(m->legs, 0, sizeof(m->legs));
+		m->index = InvalidOid;
+		m->n = 0;
+	}
 	return n;
 }

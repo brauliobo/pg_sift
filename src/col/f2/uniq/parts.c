@@ -69,13 +69,13 @@ typedef struct Filter
 	bool		parts_fp_valid;
 	bool		all_covered;
 	bool		torn;			/* a refresh began and has not ended: an error left the filter of the index and the covered parts apart */
-	int			tomb_budget_kb;
 	int			npartitions;
 	Covered    *covered;		/* ascending by generation */
 	int			ncovered;
 	uint64		parts_fp;
 	uint64		uncov_fp;
 	uint64		tomb_xact_used;
+	Size		tomb_budget_bytes;
 	SiftPlanPartList *rest_partlists;
 } Filter;
 
@@ -691,7 +691,7 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 	pfp = plan_parts_fp(plan);
 	if (f->tombstone)
 	{
-		if (f->tomb_budget_kb == sift_backend_cache_kb &&
+		if (f->tomb_budget_bytes == sift_cache_limit_bytes() &&
 			(f->parts_fp == pfp || sift_cache_used_in_xact(f->tomb_xact_used)))
 			return plan;
 		f->tombstone = false;
@@ -713,7 +713,7 @@ sift_uniq_parts_prune(Relation index, Relation heap, const SiftPlanSnapshot *pla
 			tomb->tombstone = true;
 			tomb->parts_fp_valid = true;
 			tomb->parts_fp = pfp;
-			tomb->tomb_budget_kb = sift_backend_cache_kb;
+			tomb->tomb_budget_bytes = sift_cache_limit_bytes();
 			tomb->tomb_xact_used = f->used;
 			e->filter = tomb;
 			sift_cache_delete_context(old_cx);

@@ -29,6 +29,7 @@
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
 #include "utils/timestamp.h"
+#include "utils/tuplestore.h"
 
 #include "agg/agg.h"
 #include "agg/cscan.h"
@@ -65,6 +66,11 @@ typedef struct ScopeState
 	Oid		   *hi_type;
 	ExprState  *limit;
 	MemoryContext rcx;
+	MemoryContext row_cx;
+	Tuplestorestate *ts;
+	TupleTableSlot *ts_slot;
+	SiftMemTracker mt;
+	bool		mt_init;
 	bool		started;
 	bool		from_summary;
 	bool		emit_key;
@@ -188,15 +194,20 @@ static void
 push_row(void *arg, Datum *v, bool *n)
 {
 	ScopeState *st = arg;
+	MemoryContext old = MemoryContextSwitchTo(st->rcx);
 
-	if (st->nrows == st->cap_rows)
+	if (st->ts == NULL)
 	{
-		st->cap_rows = st->cap_rows == 0 ? 64 : st->cap_rows * 2;
-		st->vals = st->vals ? repalloc(st->vals, (Size) st->cap_rows * sizeof(Datum *)) : palloc((Size) st->cap_rows * sizeof(Datum *));
-		st->nulls = st->nulls ? repalloc(st->nulls, (Size) st->cap_rows * sizeof(bool *)) : palloc((Size) st->cap_rows * sizeof(bool *));
+		const int	max_kb = list_length(st->scopes) > 1 ? Max(work_mem / 2, 64) : work_mem;
+
+		st->ts = tuplestore_begin_heap(false, false, max_kb);
+		st->ts_slot = MakeSingleTupleTableSlot(st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &TTSOpsMinimalTuple);
 	}
-	st->vals[st->nrows] = v;
-	st->nulls[st->nrows++] = n;
+	tuplestore_putvalues(st->ts, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, v, n);
+	st->nrows++;
+	if ((st->nrows & 255) == 0 && st->mt_init)
+		(void) sift_mem_used(&st->mt);
+	MemoryContextSwitchTo(old);
 }
 
 /* count(DISTINCT key) of a tuple: the keys added into it that hold a row, or whether the one key of it does */
@@ -214,7 +225,7 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 {
 	ScopeState *st = arg;
 	const ScopeSpec *sp = st->spec;
-	/* MEM[MEM-SCOPE-11]: scope scan materialized rows (2 pallocs/row in st->rcx) */
+	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
 	Datum	   *v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 
@@ -248,17 +259,23 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 		}
 	}
 	push_row(st, v, n);
+	MemoryContextSwitchTo(old);
+	if (old != st->row_cx)
+		MemoryContextReset(st->row_cx);
 }
 
 static void
 add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 {
+	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
 	const Datum datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
 
 	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec->time_type, st->time_grain, month))
 	{
 		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
 		st->inexact = true;
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(st->row_cx);
 		return;
 	}
 	if (st->buf_cubes)
@@ -297,6 +314,8 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 		sift_scope_merge_add(st->merge, datum, month, st->spec, c);
 	else
 		emit_row(st, datum, month, c);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(st->row_cx);
 }
 
 static void
@@ -757,6 +776,8 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_month && !st->spec->grouped_const)
 			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
 	}
+	else if (merge != NULL)
+		sift_scope_merge_free(merge);
 	return ok && !st->inexact;
 }
 
@@ -766,6 +787,13 @@ scope_run(ScopeState *st, EState *estate)
 	MemoryContext old = MemoryContextSwitchTo(st->rcx);
 	SiftScopeMonthWindow w;
 
+	if (!st->mt_init)
+	{
+		sift_mem_init(&st->mt, "agg_scope_summary", st->rcx, false, SIFT_BUDGET_WORK_MEM, 1, 1);
+		st->mt_init = true;
+	}
+	if (st->row_cx == NULL)
+		st->row_cx = sift_mem_allocset_create(st->rcx, "sift agg scope row");
 	st->started = true;
 	st->from_summary = months_exact(st);
 	if (!st->from_summary)
@@ -786,6 +814,7 @@ scope_run(ScopeState *st, EState *estate)
 	}
 	if (!st->from_summary && st->fallback == NULL)
 		st->fallback = st->inexact ? "a minimum or a maximum of the cubes cannot be kept after the pair edits" : "the summary is not exact for the snapshot";
+	(void) sift_mem_used(&st->mt);
 	MemoryContextSwitchTo(old);
 }
 
@@ -796,6 +825,12 @@ scope_next(ScanState *ss)
 	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
 
 	ExecClearTuple(slot);
+	if (st->ts != NULL)
+	{
+		if (!tuplestore_gettupleslot(st->ts, true, false, st->ts_slot))
+			return NULL;
+		return ExecCopySlot(slot, st->ts_slot);
+	}
 	if (st->at >= st->nrows)
 		return NULL;
 	memcpy(slot->tts_values, st->vals[st->at], st->spec->ncols * sizeof(Datum));
@@ -844,7 +879,23 @@ scope_exec(CustomScanState *node)
 static void
 scope_reset(ScopeState *st)
 {
+	if (st->ts_slot != NULL)
+	{
+		ExecDropSingleTupleTableSlot(st->ts_slot);
+		st->ts_slot = NULL;
+	}
+	if (st->ts != NULL)
+	{
+		tuplestore_end(st->ts);
+		st->ts = NULL;
+	}
+	if (st->mt_init)
+	{
+		sift_mem_end(&st->mt);
+		st->mt_init = false;
+	}
 	MemoryContextReset(st->rcx);
+	st->row_cx = NULL;
 	if (st->km != NULL)
 		sift_keymap_forget(st->km);
 	st->vals = NULL;
@@ -872,6 +923,7 @@ scope_end(CustomScanState *node)
 {
 	ScopeState *st = (ScopeState *) node;
 
+	scope_reset(st);
 	foreach_ptr(PlanState, child, node->custom_ps)
 		ExecEndNode(child);
 	MemoryContextDelete(st->rcx);

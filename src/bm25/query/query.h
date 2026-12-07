@@ -39,6 +39,7 @@
 #include "bm25/analyze/analyze.h"
 
 #define SIFT_QUERY_MAX_BYTES	(256 * 1024)
+#define SIFT_QUERY_ANY_MAX_BYTES (1024 * 1024)
 #define SIFT_MAX_BOOST			1e18
 #define SIFT_MAX_REGEX_BYTES	1000	/* as Elasticsearch's max_regex_length */
 

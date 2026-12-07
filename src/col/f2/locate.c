@@ -136,6 +136,12 @@ gran_index(SiftF2PartPin *pin)
 		ix->tree = tree_build(pin->cx, maxes, (int) ng);
 		pfree(maxes);
 		pin->gidx = ix;
+		if (!pin->uncached)
+		{
+			sift_cache_resync_context(pin->cx);
+			if (!sift_cache_commit())
+				sift_f2_pin_uncache(pin);
+		}
 	}
 	return pin->gidx;
 }
@@ -449,7 +455,7 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		sift_cache_register(&tid_index_kind);
 		f2_gbuf_register_invalidation();
 	}
-	if (v->slabs_in_memory)
+	if (v->slabs_in_memory || sift_cache_limit_bytes() == 0)
 		return tid_index_private(v, mcxt);
 	e = hash_search(tids.by_locator, &v->locator, HASH_FIND, NULL);
 	if (e != NULL && e->manifest_version == v->manifest_version)
@@ -460,7 +466,16 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 	}
 	if (e != NULL && e->visits > 0)
 		return tid_index_private(v, mcxt);
-	built = tid_index_build(v, tids.cx);
+	built = tid_index_build(v, CurrentMemoryContext);
+	if (MemoryContextMemAllocated(built.cx, true) > sift_cache_limit_bytes() || !sift_cache_room(MemoryContextMemAllocated(built.cx, true)))
+	{
+		TidIndex   *own = MemoryContextAlloc(mcxt, sizeof(TidIndex));
+
+		sift_cache_adopt_in(built.cx, mcxt);
+		*own = built;
+		return own;
+	}
+	sift_cache_adopt_in(built.cx, tids.cx);
 	built.relid = RelationGetRelid(rel);
 	built.relhash = sift_f2_rel_hash(rel);
 	built.tick = sift_cache_tick();
@@ -487,9 +502,19 @@ tid_index_of(Relation rel, const SiftPlanSnapshot *v, MemoryContext mcxt)
 		dlist_push_tail(&tids.lru, &e->lru_node);
 		rel_list_link(tids.by_rel, e->relid, e->relhash, &e->rel_node);
 	}
-	(void) tid_visit(e, mcxt);
-	(void) sift_cache_commit();
-	return e;
+	if (!sift_cache_commit())
+	{
+		TidIndex   *own = MemoryContextAlloc(mcxt, sizeof(TidIndex));
+
+		*own = *e;
+		own->cx = e->cx;
+		dlist_delete(&e->lru_node);
+		rel_list_unlink(tids.by_rel, e->relid, &e->rel_node);
+		hash_search(tids.by_locator, &v->locator, HASH_REMOVE, NULL);
+		sift_cache_adopt_in(own->cx, mcxt);
+		return own;
+	}
+	return tid_visit(e, mcxt);
 }
 
 typedef bool (*TidSlotVisit) (const TidSlot *slot, void *arg);
@@ -896,7 +921,11 @@ locate_in_slabs(Relation rel, const SiftF2Store *store, const SiftPlanSnapshot *
 			continue;
 		any = true;
 		if (ix->slabs == NULL)
+		{
 			ix->slabs = MemoryContextAllocZero(ix->cx, Max(v->npartitions, 1) * sizeof(SlabEnv));
+			sift_cache_resync_context(ix->cx);
+			(void) sift_cache_commit();
+		}
 		if (slab_env_check(rel, store, entry, &ix->slabs[i], tid, false) &&
 			sift_f2_slab_locate_tid(rel, store, entry, tid, loc))
 			return true;

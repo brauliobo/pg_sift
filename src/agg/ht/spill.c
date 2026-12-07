@@ -22,6 +22,7 @@ typedef struct SpillSet
 {
 	uint8		depth;
 	uint32		nparts;
+	uint32		stage_bytes;
 	uint64		parent_records;
 	uint64		records[SIFT_SPILL_PARTS];
 	BufFile    *files[SIFT_SPILL_PARTS];
@@ -74,11 +75,12 @@ part_of(uint64 hash, const SpillSet *ss)
 /* MEM[MEM-AGG-11]: Top-level stage and BufFile buffers share the grouping sets' budget.
  * At a deeper level only the partition being read can open another set of spill files. */
 static void
-set_init(SpillSet *ss, uint32 depth, uint32 nparts)
+set_init(SpillSet *ss, uint32 depth, uint32 nparts, uint32 stage_bytes)
 {
 	memset(ss, 0, sizeof(*ss));
 	ss->depth = (uint8) depth;
 	ss->nparts = nparts;
+	ss->stage_bytes = stage_bytes;
 }
 
 static void
@@ -100,7 +102,7 @@ set_put(SpillSet *ss, uint64 hash, const uint8 *rec, uint32 len, uint64 *bytes)
 
 	Assert(!ss->sealed);
 	ss->records[p]++;
-	if (len > SIFT_SPILL_STAGE_BYTES)
+	if (len > ss->stage_bytes)
 	{
 		stage_flush(ss, p, bytes);
 		if (ss->files[p] == NULL)
@@ -109,10 +111,10 @@ set_put(SpillSet *ss, uint64 hash, const uint8 *rec, uint32 len, uint64 *bytes)
 		*bytes += len;
 		return;
 	}
-	if (ss->used[p] + len > SIFT_SPILL_STAGE_BYTES)
+	if (ss->used[p] + len > ss->stage_bytes)
 		stage_flush(ss, p, bytes);
 	if (ss->stage[p] == NULL)
-		ss->stage[p] = palloc(SIFT_SPILL_STAGE_BYTES);
+		ss->stage[p] = palloc(ss->stage_bytes);
 	memcpy(ss->stage[p] + ss->used[p], rec, len);
 	ss->used[p] += len;
 }
@@ -153,7 +155,8 @@ set_free(SpillSet *ss)
 SiftGroupSpill *
 sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 {
-	const uint64 per_partition = SIFT_SPILL_STAGE_BYTES + BLCKSZ;
+	const uint32 stage_bytes = (uint32) Min(SIFT_SPILL_STAGE_BYTES, Max(buffer_budget / 2, 1024));
+	const uint64 per_partition = (uint64) stage_bytes + BLCKSZ;
 	const uint32 nparts = pg_prevpower2_32((uint32) Max(1, Min(SIFT_SPILL_PARTS, buffer_budget / per_partition)));
 	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "group spill");
 	MemoryContext old = MemoryContextSwitchTo(cxt);
@@ -161,7 +164,7 @@ sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 
 	sp->shape = shape;
 	sp->cxt = cxt;
-	set_init(&sp->top, 0, nparts);
+	set_init(&sp->top, 0, nparts, stage_bytes);
 	MemoryContextSwitchTo(old);
 	return sp;
 }
@@ -278,10 +281,14 @@ table_drop(SiftGroupSpillIter *it)
 static SpillSet *
 split_table(SiftGroupSpillIter *it, uint32 depth, uint64 records, uint64 *bytes)
 {
+	const uint64 buf_budget = Max(it->budget / 2, (uint64) 2 * (1024 + BLCKSZ));
+	const uint32 stage_bytes = (uint32) Min(SIFT_SPILL_STAGE_BYTES, Max(buf_budget / 8, 1024));
+	const uint64 per_partition = (uint64) stage_bytes + BLCKSZ;
+	const uint32 nparts = pg_prevpower2_32((uint32) Max(2, Min(SIFT_SPILL_PARTS, buf_budget / per_partition)));
 	SpillSet   *sub = palloc(sizeof(SpillSet));
 	PutArg		a = {sub, bytes};
 
-	set_init(sub, depth + 1, SIFT_SPILL_PARTS);
+	set_init(sub, depth + 1, nparts, stage_bytes);
 	sub->parent_records = records;
 	it->sp->open[depth + 1] = sub;
 	sift_rec_flush_ht(&it->ht, it->sp->shape, &it->rec, put_cb, &a);
@@ -522,7 +529,8 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 		records >= set->parent_records - set->parent_records / 4;
 	SiftRecMerge m = {.shape = it->sp->shape,.ht = &it->ht};
 	SpillSet   *sub = NULL;
-	uint64		bytes = 0;
+	uint64		bytes = 0,
+				rec_bytes = 0;
 	uint32		n = 0;
 
 	table_init(it);
@@ -540,7 +548,8 @@ iter_load(SiftGroupSpillIter *it, SpillSet *set, uint32 part)
 		else
 		{
 			sift_rec_merge(&m, it->rec.p);
-			if (n % 64 == 0 && over_budget(it, &m))
+			rec_bytes += sift_rec_len(it->rec.p);
+			if ((n % 64 == 0 || rec_bytes >= 16 * 1024) && (rec_bytes = 0, over_budget(it, &m)))
 				spill_table(it, depth, records, skew, &sub, &bytes);
 		}
 	}

@@ -516,14 +516,18 @@ analyze_node(const SiftQNode *raw, SiftAnalyzer *a, double boost, bool neg, cons
 }
 
 static void
-number_leaves(SiftQuery *q, SiftQNode *n)
+number_leaves(SiftQuery *q, SiftQNode *n, int max_leaves)
 {
 	check_stack_depth();
 	q->needs_recheck |= n->kind == SQ_PHRASE;
 	if (n->nchild == 0 && n->kind != SQ_NOTHING && n->kind != SQ_ALL)
+	{
+		if (q->nleaves >= max_leaves)
+			LIMIT(n->loc, "more than %d terms", max_leaves);
 		n->leafno = q->nleaves++;
+	}
 	for (int i = 0; i < n->nchild; i++)
-		number_leaves(q, n->child[i]);
+		number_leaves(q, n->child[i], max_leaves);
 }
 
 SiftQuery *
@@ -536,7 +540,7 @@ sift_query_analyze(const SiftQuery *raw, SiftAnalyzer *a)
 	if (q->root == NULL)
 		q->root = sift_query_new_node(SQ_NOTHING, 1);
 	q->analyzed = true;
-	number_leaves(q, q->root);
+	number_leaves(q, q->root, (int) sift_limit(query_leaves, SIFT_MAX_LEAVES));
 	return q;
 }
 
@@ -560,7 +564,7 @@ push_field(SiftQNode *n, const char *field)
 
 /* A word, prefix, pattern or fuzzy leaf that no qualifier scopes becomes the OR of itself in every weighted field; a NOT keeps its leaves */
 static SiftQNode *
-weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights)
+weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights, bool under_not, int *nleaves, int max_leaves)
 {
 	SiftQNode  *grp;
 
@@ -570,18 +574,34 @@ weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights
 		case SQ_AND:
 		case SQ_OR:
 			for (int i = 0; i < n->nchild; i++)
-				n->child[i] = weigh_node(n->child[i], nf, names, weights);
+				n->child[i] = weigh_node(n->child[i], nf, names, weights, under_not, nleaves, max_leaves);
+			return n;
+		case SQ_NOT:
+			for (int i = 0; i < n->nchild; i++)
+				n->child[i] = weigh_node(n->child[i], nf, names, weights, true, nleaves, max_leaves);
 			return n;
 		case SQ_TERM:
 		case SQ_PREFIX:
 		case SQ_WILDCARD:
 		case SQ_FUZZY:
 			break;
+		case SQ_PHRASE:
+		case SQ_REGEX:
+			if (++(*nleaves) > max_leaves)
+				LIMIT(n->loc, "more than %d terms", max_leaves);
+			return n;
 		default:
 			return n;
 	}
-	if (n->fieldname)
+	if (under_not || n->fieldname)
+	{
+		if (++(*nleaves) > max_leaves)
+			LIMIT(n->loc, "more than %d terms", max_leaves);
 		return n;
+	}
+	if (*nleaves + nf > max_leaves)
+		LIMIT(n->loc, "more than %d terms", max_leaves);
+	*nleaves += nf;
 	grp = nf > 1 ? sift_query_new_node(SQ_OR, n->loc) : n;
 	if (nf > 1)
 	{
@@ -608,8 +628,11 @@ weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights
 SiftQuery *
 sift_query_weigh(SiftQuery *raw, int nf, const char *const *names, const double *weights)
 {
+	int			nleaves = 0;
+
 	Assert(!raw->analyzed && nf > 0);
 	push_field(raw->root, NULL);
-	raw->root = weigh_node(raw->root, nf, names, weights);
+	raw->root = weigh_node(raw->root, nf, names, weights, false, &nleaves, (int) sift_limit(query_leaves, SIFT_MAX_LEAVES));
+	raw->nleaves = nleaves;
 	return raw;
 }

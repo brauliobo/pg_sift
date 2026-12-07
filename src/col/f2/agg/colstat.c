@@ -372,7 +372,8 @@ keep_part(AggColStat *cs)
 			return;
 		*e = (StatEnt) {.rel = cs->rel,.part_gen = cs->part.part_gen,.nrows = cs->part.nrows,.header_blk = cs->part.header_blk,.leaf = cs->leaf[k],.tot = cs->tot[k],.used = sift_cache_tick()};
 	}
-	sift_cache_commit();
+	if (!sift_cache_commit())
+		(void) stat_evict_one(NULL);
 }
 
 bool

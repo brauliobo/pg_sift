@@ -92,6 +92,16 @@ static MemoryContext chain_cx = NULL;
 static HTAB *slots;
 static dlist_head chain_lru = DLIST_STATIC_INIT(chain_lru);
 
+typedef struct UncachedSlot
+{
+	Slot		slot;
+	MemoryContext cx;
+	MemoryContextCallback cb;
+} UncachedSlot;
+
+static UncachedSlot uncached_pd,
+			uncached_cd;
+
 #ifdef SIFT_TESTING
 uint64		sift_chain_cache_pages = 0;
 #endif
@@ -272,13 +282,64 @@ slot_take(const Slot *entry)
 	return s;
 }
 
-static Slot *
-slot_open(Relation rel, const ChainKey *key)
+static void
+uncached_gone(void *arg)
 {
-	MemoryContext cx = sift_mem_allocset_create(chain_cx, "sift cache f2 chain log");
-	Slot		entry = {.key = *key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
+	UncachedSlot *u = arg;
 
-	return slot_take(&entry);
+	u->cx = NULL;
+}
+
+static void
+uncached_drop(UncachedSlot *u)
+{
+	if (u->cx != NULL)
+	{
+		MemoryContext cx = u->cx;
+
+		u->cx = NULL;
+		sift_cache_delete_context(cx);
+	}
+}
+
+static Slot *
+uncached_install(UncachedSlot *u, const Slot *entry)
+{
+	uncached_drop(u);
+	u->slot = *entry;
+	u->cx = entry->cx;
+	u->cb = (MemoryContextCallback) {uncached_gone, u, NULL};
+	MemoryContextRegisterResetCallback(u->cx, &u->cb);
+	sift_cache_adopt_in(u->cx, TopTransactionContext);
+	return &u->slot;
+}
+
+static Slot *
+chain_commit_or_uncached(UncachedSlot *u, const Slot *entry)
+{
+	const Size	limit = sift_cache_limit_bytes();
+	const Size	bytes = MemoryContextMemAllocated(entry->cx, true);
+
+	if (limit > 0 && bytes <= limit && sift_cache_room(bytes))
+	{
+		Slot	   *s;
+
+		if (chain_cx == NULL)
+			chain_init();
+		sift_cache_adopt_in(entry->cx, chain_cx);
+		s = slot_take(entry);
+		sift_cache_resync_context(s->cx);
+		if (sift_cache_commit())
+			return s;
+		{
+			Slot		tmp = *s;
+
+			dlist_delete(&s->lru);
+			hash_search(slots, &tmp.key, HASH_REMOVE, NULL);
+			return uncached_install(u, &tmp);
+		}
+	}
+	return uncached_install(u, entry);
 }
 
 static PageStamp
@@ -357,9 +418,7 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 
 	if (entry->pend_del_blk == InvalidBlockNumber)
 		return NULL;
-	if (chain_cx == NULL)
-		chain_init();
-	s = slot_find(&key);
+	s = slots != NULL ? slot_find(&key) : NULL;
 	if (s != NULL && epoch != 0 && s->checked_epoch == epoch)
 	{
 		slot_touch(s);
@@ -377,15 +436,19 @@ sift_pend_del_log(Relation rel, const SiftPartitionEntry *entry, uint64 epoch)
 		}
 		slot_drop(s);
 	}
-	s = slot_open(rel, &key);
-	old = MemoryContextSwitchTo(s->cx);
-	s->ready = pd_load(rel, entry, s);
-	MemoryContextSwitchTo(old);
-	s->checked_epoch = epoch;
-	slot_touch(s);
-	sift_cache_resync_context(s->cx);
-	(void) sift_cache_commit();
-	return &s->log.pd;
+	{
+		MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
+		Slot		local = {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
+
+		old = MemoryContextSwitchTo(cx);
+		local.ready = pd_load(rel, entry, &local);
+		MemoryContextSwitchTo(old);
+		local.checked_epoch = epoch;
+		if (!local.ready || sift_cache_limit_bytes() == 0)
+			return &uncached_install(&uncached_pd, &local)->log.pd;
+		s = chain_commit_or_uncached(&uncached_pd, &local);
+		return &s->log.pd;
+	}
 }
 
 int
@@ -616,9 +679,11 @@ static uint32 fits_memo_next = 0;
 static bool
 cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent)
 {
-	uint64		budget = (uint64) sift_backend_cache_kb * 1024 / 4;
+	uint64		budget = (uint64) sift_cache_limit_bytes() / 4;
 	uint64		rows = 0;
 
+	if (budget == 0)
+		return false;
 	for (uint32 i = 0; i < npages; i++)
 		rows += ent[i].nrecs;
 	return (uint64) npages * BLCKSZ + rows * LOG_BYTES_PER_ROW <= budget;
@@ -627,7 +692,7 @@ cd_entries_fit(uint32 npages, const SiftColDeltaDirEntry *ent)
 bool
 sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const SiftColDeltaAnchor *anchor)
 {
-	uint64		budget = (uint64) sift_backend_cache_kb * 1024 / 4;
+	uint64		budget = (uint64) sift_cache_limit_bytes() / 4;
 	uint64		appends;
 	SiftColDeltaDiskReader d;
 	SiftColDeltaPageReader reader;
@@ -636,6 +701,8 @@ sift_col_delta_log_fits(Relation rel, const SiftPartitionEntry *entry, const Sif
 	int			ndir;
 	bool		fits;
 
+	if (budget == 0)
+		return false;
 	if (anchor->npages <= SIFT_CDDIR_FLAT_PAGES)
 		return true;
 	if ((uint64) anchor->npages * BLCKSZ > budget)
@@ -676,17 +743,17 @@ const SiftColDeltaLog *
 sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 {
 	Slot	   *s;
-	MemoryContext old;
+	Slot		local;
+	MemoryContext cx,
+				old;
 	uint64		appends;
 	bool		has;
 	ChainKey	key = {.part_id = entry->part_id,.loc = rel->rd_locator,.head = InvalidBlockNumber};
 
 	if ((entry->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
 		return NULL;
-	if (chain_cx == NULL)
-		chain_init();
 	appends = sift_part_appends(&rel->rd_locator, (uint32) entry->part_id);
-	s = slot_find(&key);
+	s = slots != NULL ? slot_find(&key) : NULL;
 	if (s != NULL && cd_hit(rel, entry, s, appends))
 	{
 		slot_touch(s);
@@ -706,40 +773,46 @@ sift_col_delta_log(Relation rel, const SiftPartitionEntry *entry)
 			s->counted = true;
 			slot_touch(s);
 			sift_cache_resync_context(s->cx);
-			(void) sift_cache_commit();
-			return &s->log.cd;
+			if (sift_cache_limit_bytes() > 0 && sift_cache_commit())
+				return &s->log.cd;
+			{
+				Slot		tmp = *s;
+
+				dlist_delete(&s->lru);
+				hash_search(slots, &tmp.key, HASH_REMOVE, NULL);
+				return &uncached_install(&uncached_cd, &tmp)->log.cd;
+			}
 		}
 		slot_drop(s);
 	}
-	s = slot_open(rel, &key);
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift cache f2 chain log");
+	local = (Slot) {.key = key,.cx = cx,.relid = RelationGetRelid(rel),.relhash = sift_f2_rel_hash(rel)};
 	SIFT_POINT("sift-col-delta-log-load");
-	old = MemoryContextSwitchTo(s->cx);
-	has = sift_col_delta_load_chain(rel, entry, 0, &s->log.cd.chain);
+	old = MemoryContextSwitchTo(cx);
+	has = sift_col_delta_load_chain(rel, entry, 0, &local.log.cd.chain);
 	if (has)
 	{
-		SiftColDeltaChain *c = &s->log.cd.chain;
+		SiftColDeltaChain *c = &local.log.cd.chain;
 
-		s->log.cd.room = c->npages;
+		local.log.cd.room = c->npages;
 #ifdef SIFT_TESTING
 		sift_chain_cache_pages += c->npages;
 #endif
-		s->stamp = stamp_of_page(sift_col_delta_chain_page(c, c->npages - 1), c->blks[c->npages - 1]);
-		cd_index(&s->log.cd);
+		local.stamp = stamp_of_page(sift_col_delta_chain_page(c, c->npages - 1), c->blks[c->npages - 1]);
+		cd_index(&local.log.cd);
 	}
 	MemoryContextSwitchTo(old);
 	if (!has)
 	{
-		slot_drop(s);
+		sift_cache_delete_context(cx);
 		return NULL;
 	}
-	s->head_blk = entry->manifest_blk;
-	s->manifest_gen = entry->manifest_gen;
-	s->appends = appends;
-	s->counted = true;
-	slot_touch(s);
-	s->ready = true;
-	sift_cache_resync_context(s->cx);
-	(void) sift_cache_commit();
+	local.head_blk = entry->manifest_blk;
+	local.manifest_gen = entry->manifest_gen;
+	local.appends = appends;
+	local.counted = true;
+	local.ready = true;
+	s = chain_commit_or_uncached(&uncached_cd, &local);
 	return &s->log.cd;
 }
 

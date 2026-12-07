@@ -20,7 +20,7 @@
 #include "core/cachebudget.h"
 #include "core/limits.h"
 
-#define SEGCACHE_BYTES		((Size) sift_backend_cache_kb * 1024)
+#define SEGCACHE_BYTES		sift_cache_limit_bytes()
 
 typedef struct CacheKey
 {
@@ -151,7 +151,11 @@ ent_new(const CacheKey *k)
 	s->ent = e;
 	dlist_push_tail(&pinned, &e->node);
 	cache_bytes += k->size;
-	sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		ent_drop(e);
+		return NULL;
+	}
 	return e;
 }
 

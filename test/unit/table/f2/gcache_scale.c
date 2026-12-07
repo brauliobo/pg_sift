@@ -134,6 +134,19 @@ sift_cache_tick(void)
 	return tick_seq++;
 }
 
+Size
+sift_cache_limit_bytes(void)
+{
+	return (Size) sift_backend_cache_kb * 1024;
+}
+
+bool
+sift_cache_room(Size need)
+{
+	(void) need;
+	return true;
+}
+
 bool
 sift_cache_commit(void)
 {

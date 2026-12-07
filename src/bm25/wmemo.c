@@ -103,7 +103,7 @@ static const SiftCacheKind memo_kind = {"bm25_wide_memo", memo_oldest, memo_evic
 static bool
 memo_eligible(const SiftPlan *p, const EvalLeaf *l)
 {
-	return sift_backend_cache_kb > 0 && l->deferred && l->wide_key != NULL && p->nsegs > 0 &&
+	return sift_cache_limit_bytes() > 0 && l->deferred && l->wide_key != NULL && p->nsegs > 0 &&
 		(l->mtab == NULL || hash_get_num_entries(l->mtab) == 0);
 }
 

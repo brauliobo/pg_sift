@@ -409,7 +409,7 @@ agg_gen_fold(AggGen *gen, int j, AggAcc *acc, SiftVec *const *argvec, uint16 r)
 			agg_gen_sort_put(ga->sort, (uint32) acc->v1 - 1, args, nulls);
 	}
 	MemoryContextSwitchTo(old);
-	if (gen->tmp->ecxt_per_tuple_memory->mem_allocated > GEN_TMP_ROW_BYTES)
+	if (gen->tmp->ecxt_per_tuple_memory->mem_allocated > (gen->limit != UINT64_MAX ? Min(GEN_TMP_ROW_BYTES, Max((Size) 32 * 1024, gen->limit / 8)) : GEN_TMP_ROW_BYTES))
 		ResetExprContext(gen->tmp);
 }
 
@@ -821,8 +821,9 @@ agg_gen_bytes(AggGen *gen)
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)
 			bytes += gen->agg[j]->cx->ecxt_per_tuple_memory->mem_allocated;
-	if ((gen->mem_checks++ & 63) != 0 && bytes + gen->nested_bytes <= gen->limit / 2)
+	if ((gen->mem_checks++ & 7) != 0 && bytes == gen->last_direct && bytes + gen->nested_bytes <= gen->limit / 2)
 		return bytes + gen->nested_bytes;
+	gen->last_direct = bytes;
 	nested = MemoryContextMemAllocated(gen->res, true) - res;
 	for (int j = 0; j < gen->spec->naggs; j++)
 		if (gen->agg[j] != NULL)

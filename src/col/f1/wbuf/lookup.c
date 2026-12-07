@@ -299,7 +299,8 @@ sift_cwbuf_lookup(Relation index, const SiftSegEntry *entry, const SiftColSchema
 	}
 	PG_END_TRY();
 	lf->pinned = false;
-	sift_cache_commit();
+	if (!sift_cache_commit())
+		leaf_free(lf);
 	return out;
 }
 

@@ -10,6 +10,9 @@
 
 #include "nodes/parsenodes.h"
 
+#define SIFT_LATERAL_UNION_MAX_ARMS		64
+#define SIFT_LATERAL_UNION_MAX_DISTINCT	512
+
 /* rewrite any sub-select or function of the FROM lists of q (at any level) that is such a set operation, read by the relations before it, into the sub-select of its arms' numbers */
 extern bool sift_agg_lateral_union(Query *q);
 

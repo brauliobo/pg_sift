@@ -18,6 +18,12 @@
 
 static bool cache_room = true;
 
+Size
+sift_cache_limit_bytes(void)
+{
+	return (Size) sift_backend_cache_kb * 1024;
+}
+
 bool
 sift_cache_room(Size bytes)
 {

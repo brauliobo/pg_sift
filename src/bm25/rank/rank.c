@@ -387,6 +387,8 @@ leaf_accum(SiftPlan *p, RankSeg *rs, int leaf, int b, const uint64 *cand, float4
 	{
 		float4	   *out = np == 1 ? dst : wk->leafbuf;
 
+		if ((i & 63) == 0)
+			CHECK_FOR_INTERRUPTS();
 		if (!term_in_block(&t[i], b))
 			continue;
 		term_mask(t[i].g, b, wk->tm);
@@ -634,6 +636,8 @@ prune_leaves(SiftPlan *p, RankSeg *rs, int b, float4 theta, RankWork *wk, const 
 	zero_rows(wk->part, wk->res[0]);
 	for (int k = 0; k < n - 1; k++)
 	{
+		if ((k & 63) == 0)
+			CHECK_FOR_INTERRUPTS();
 		leaf_accum(p, rs, ord[k], b, wk->res[0], wk->part, wk);
 		if (!sift_kern->prune_gt(wk->res[0], wk->part, SIFT_BLK_PAGES, (float4) (theta - rest[k] - margin)))
 			return false;
@@ -648,7 +652,11 @@ score_canonical(SiftPlan *p, RankSeg *rs, int b, const uint64 *cand, RankWork *w
 	zero_rows(wk->scores, cand);
 	for (int i = 0; i < p->nleaves; i++)
 		if (p->leaves[i].scoring)
+		{
+			if ((i & 63) == 0)
+				CHECK_FOR_INTERRUPTS();
 			leaf_accum(p, rs, i, b, cand, wk->scores, wk);
+		}
 }
 
 static inline bool
@@ -702,6 +710,7 @@ score_block(SiftRanker *r, RankSeg *rs, const sift_grp *g, const SiftFilterSB *f
 	uint32		want = 0;
 	int			n;
 
+	CHECK_FOR_INTERRUPTS();
 	n = leaf_order(p, ub, r->ord, r->rest);
 	if (g == NULL)
 	{

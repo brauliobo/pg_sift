@@ -218,7 +218,7 @@ ent_unpin(void *arg)
 static bool
 cache_room(Size size)
 {
-	Size		limit = (Size) sift_backend_cache_kb * 1024;
+	Size		limit = sift_cache_limit_bytes();
 
 	while (cache_bytes + size > limit && lru.head)
 	{
@@ -245,7 +245,7 @@ sift_segcache_get(const SiftStreamReader *sr, int kind, uint64 id, Size size, Me
 	bool		ready = false;
 
 	*handle = NULL;
-	if (size > 0 && size <= (Size) sift_backend_cache_kb * 1024 / 4 && sr->gen < SIFT_EPHEMERAL_GEN)
+	if (size > 0 && size <= sift_cache_limit_bytes() / 4 && sr->gen < SIFT_EPHEMERAL_GEN)
 	{
 		sift_host_cache_lock();
 		e = ent_find(rel, sr->gen, id, size, kind);

@@ -142,7 +142,7 @@ sift_deadkeys_note(const SiftSegment *seg, SiftKey key)
 	DeadBlock  *e;
 	bool		found;
 
-	if (sift_backend_cache_kb <= 0 || off < 0 || off >= SIFT_OFFMASK_WORDS * 64)
+	if (sift_cache_limit_bytes() == 0 || off < 0 || off >= SIFT_OFFMASK_WORDS * 64)
 		return;
 	sift_host_cache_lock();
 	s = segments ? hash_search(segments, &k, HASH_FIND, NULL) : NULL;

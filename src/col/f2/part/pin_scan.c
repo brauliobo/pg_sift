@@ -8,8 +8,10 @@
 #include "utils/memutils.h"
 
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/gbuf/int.h"
 #include "col/f2/point_dir.h"
 #include "col/granule/part/range_zone.h"
+#include "core/cachebudget.h"
 #include "core/cmp.h"
 
 SiftF2PartPin *
@@ -36,6 +38,17 @@ sift_f2_exc_has(const SiftVariantExcSummary *ex, int nex, uint32 g, int col)
 	return lo < nex && ex[lo].granule == g && ex[lo].col == col;
 }
 
+static void
+pin_sync_growth(SiftF2PartPin *pin)
+{
+	if (!pin->uncached)
+	{
+		sift_cache_resync_context(pin->cx);
+		if (!sift_cache_commit())
+			sift_f2_pin_uncache(pin);
+	}
+}
+
 /* what a read in the current context gave, kept in the context of the pin: a read that fails leaves nothing there */
 static void *
 pin_keep(SiftF2PartPin *pin, void *read, uint64 len)
@@ -60,6 +73,7 @@ sift_f2_pin_exc(Relation rel, SiftF2PartPin *pin, int *nexc)
 		pin->exc = pin_keep(pin, read, len);
 		pin->nexc = pin->exc != NULL ? len / sizeof(SiftVariantExcSummary) : 0;
 		pin->exc_read = true;
+		pin_sync_growth(pin);
 	}
 	*nexc = pin->nexc;
 	return pin->exc;
@@ -79,7 +93,9 @@ sift_f2_pin_zones(Relation rel, SiftF2PartPin *pin, int leaf)
 	z = sift_part_read_section_kept(rel, pin->part, zs, (uint64) leaf * ng * sizeof(SiftZone), (uint64) ng * sizeof(SiftZone), pin->cx);
 	if (pin->zones == NULL)
 		pin->zones = MemoryContextAllocZero(pin->cx, (uint64) pin->part->hdr.ncols * sizeof(SiftZone *));
-	return pin->zones[leaf] = z;
+	pin->zones[leaf] = z;
+	pin_sync_growth(pin);
+	return z;
 }
 
 const SiftPointDir *
@@ -89,6 +105,7 @@ sift_f2_pin_point(Relation rel, SiftF2PartPin *pin)
 	{
 		pin->point = sift_point_dir_open(rel, pin->part, pin->cx);
 		pin->point_read = true;
+		pin_sync_growth(pin);
 	}
 	return pin->point;
 }
@@ -108,6 +125,7 @@ sift_f2_pin_range_zone(Relation rel, SiftF2PartPin *pin, uint32 g, int col, Oid 
 		pin->range_zones = pin_keep(pin, read, (uint64) n * sizeof(SiftRangeZone));
 		pin->nrange_zones = n;
 		pin->range_zones_read = true;
+		pin_sync_growth(pin);
 	}
 	zones = pin->range_zones;
 	hi = pin->nrange_zones;

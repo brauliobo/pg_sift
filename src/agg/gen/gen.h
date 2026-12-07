@@ -123,6 +123,7 @@ typedef struct AggGen
 	uint64		limit;			/* the bytes the states may hold */
 	bool		sorted;
 	uint64		nested_bytes;
+	uint64		last_direct;
 	uint32		mem_checks;
 } AggGen;
 

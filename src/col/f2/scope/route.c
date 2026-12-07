@@ -325,7 +325,7 @@ route_meta_acquire(Relation rel, const SiftManifestScopeRef *ref, RouteMetaSlot 
 		SIFT_CORRUPT(rel, "The summary of scope %d is damaged.", ref->scope_ord);
 	}
 	*local = (RouteMetaSlot) {.slot = {.cx = cx,.in_use = true},.meta = meta,.reader = reader};
-	if (sift_backend_cache_kb == 0 || !sift_cache_room(MemoryContextMemAllocated(cx, true)) || (slot = (RouteMetaSlot *) sift_pin_cache_claim(&route_pool)) == NULL)
+	if (sift_cache_limit_bytes() == 0 || !sift_cache_room(MemoryContextMemAllocated(cx, true)) || (slot = (RouteMetaSlot *) sift_pin_cache_claim(&route_pool)) == NULL)
 		return local;
 	sift_cache_adopt(cx);
 	sift_pin_cache_fill(&slot->slot, cx);

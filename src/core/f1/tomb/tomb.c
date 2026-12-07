@@ -276,14 +276,14 @@ tomb_spill(SiftTombLog *t)
 static uint64
 tomb_mem_entries(void)
 {
-	return (uint64) sift_backend_cache_kb * 1024 / SIFT_TOMB_ENTRY_BYTES;
+	return (uint64) sift_cache_limit_bytes() / SIFT_TOMB_ENTRY_BYTES;
 }
 
 /* The bytes of the batch a statement reads the log in, and sorts: working memory, half of work_mem (the sort makes a copy of its size), within the cache */
 static uint64
 tomb_batch_bytes(int mem_kb)
 {
-	return Min((uint64) sift_backend_cache_kb * 1024, (uint64) mem_kb * 1024 / 2);
+	return Min((uint64) sift_cache_limit_bytes(), (uint64) mem_kb * 1024 / 2);
 }
 
 /* Drops each row lock the next entry of its version by the same xact ends (FOR UPDATE then UPDATE): readers answer the same, the update decides and gives xmax */

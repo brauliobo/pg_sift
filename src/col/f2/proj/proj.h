@@ -260,6 +260,8 @@ extern void sift_proj_cube_absorb(SiftProjCube *c, const SiftProjSpec *src, cons
 /* The groups with rows (those whose rows were all taken away are gone); the first call after a change settles the cube */
 extern uint64 sift_proj_cube_ngroups(SiftProjCube *c);
 extern const SiftProjGroup *sift_proj_cube_group(SiftProjCube *c, uint64 i);
+extern MemoryContext sift_proj_cube_cx(const SiftProjCube *c);
+extern void sift_proj_cube_free(SiftProjCube *c);
 
 /* The groups as rows in ascending key order, nulls last. The visitor takes one batch in layout order and returns false to stop. */
 typedef bool (*SiftProjRowsFn) (void *arg, const SiftCell *rows, uint64 first, int n, int ncols);

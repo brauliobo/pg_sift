@@ -18,6 +18,7 @@ extern SiftScopeMerge *sift_scope_merge_begin(const ScopeSpec *spec);
 extern void sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeSpec *spec, const SiftScopeCubeAcc *cube);
 extern void sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg);
 extern void sift_scope_merge_emit_counted(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg, int64 *nkeys_out);
+extern void sift_scope_merge_free(SiftScopeMerge *merge);
 
 typedef struct SiftScopeMonthWindow
 {

@@ -755,7 +755,7 @@ sift_esc_before_row_lock(Relation rel, uint64 part_id, LockTupleMode mode, LockW
 static uint32
 rel_row_cap(void)
 {
-	const uint64 rows = (uint64) sift_backend_cache_kb * 1024 / 24 / (SIFT_TOUCHED_ROW_BYTES + 4 * sizeof(uint32));
+	const uint64 rows = (uint64) sift_cache_limit_bytes() / 24 / (SIFT_TOUCHED_ROW_BYTES + 4 * sizeof(uint32));
 
 	return (uint32) Min(SIFT_ROWLOCK_REL_ROW_CAP, Max(1, rows / SIFT_TOUCHED_CHUNK_ROWS) * SIFT_TOUCHED_CHUNK_ROWS);
 }

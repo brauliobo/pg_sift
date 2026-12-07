@@ -3,6 +3,7 @@
 
 #include "nodes/makefuncs.h"
 #include "nodes/pathnodes.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
@@ -21,8 +22,10 @@ filter_counted(PlannerInfo *root, const RestrictInfo *ri)
 	bool		varonleft,
 				known;
 
-	if (list_length(args) != 2 || !get_restriction_variable(root, args, 0, &vd, &other, &varonleft))
+	if (list_length(args) != 2)
 		return true;
+	if (!get_restriction_variable(root, args, 0, &vd, &other, &varonleft))
+		return contain_var_clause(linitial(args)) && contain_var_clause(lsecond(args));
 	known = HeapTupleIsValid(vd.statsTuple) || vd.isunique;
 	ReleaseVariableStats(vd);
 	return known;

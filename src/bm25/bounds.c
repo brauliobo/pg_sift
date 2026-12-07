@@ -69,6 +69,8 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 		list = MemoryContextAllocHuge(cx, Max((Size) n, 1) * sizeof(GidUB));
 		for (int j = 0; j < n; j++)
 		{
+			if ((j & 1023) == 0)
+				CHECK_FOR_INTERRUPTS();
 			list[j].gid = g[j].gid;
 			memset(list[j].ub, 0, sizeof(list[j].ub));
 			sift_kern->ub_accum(list[j].ub, g[j].blk_bound, wt, SIFT_BLKS_PER_SB);
@@ -101,6 +103,9 @@ leaf_bounds(SiftPlan *p, RankSeg *rs, int leaf, MemoryContext cx)
 		uint32		gid = heap[0].gid;
 		int			nhit = 0;
 		GidUB		u = {.gid = gid};
+
+		if ((nout & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 
 		for (; nh > 0 && heap[0].gid == gid; nhit++)
 		{
@@ -281,6 +286,8 @@ seg_units_bridge(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 
 
 	for (uint32 i = bridge_first_sb(br, h->sb_lo); i < br->nsbs && br->sbs[i].sb <= h->sb_hi; i++)
 	{
+		if ((i & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 		for (int l = 0; l < p->nleaves; l++)
 			ubp[l] = p->leaves[l].scoring && leaf_bound_at(p, rs, l, br->sbs[i].sb, buf[l]) ? buf[l] : NULL;
 		unit_add(r, rs->s, br->sbs[i].sb, ubp, units, nunits, cap);
@@ -309,10 +316,13 @@ seg_units(SiftRanker *r, RankSeg *rs, Unit **units, int64 *nunits, int64 *cap)
 		if (rs->lub[i].pos < rs->lub[i].n)
 			heap[nh++] = (GidEnt) {rs->lub[i].list[rs->lub[i].pos].gid, i};
 	gidheap_build(heap, nh);
-	while (nh > 0)
+	for (uint32 steps = 0; nh > 0; steps++)
 	{
 		uint32		gid = heap[0].gid;
 		int			nhit = 0;
+
+		if ((steps & 1023) == 0)
+			CHECK_FOR_INTERRUPTS();
 
 		for (; nh > 0 && heap[0].gid == gid; nhit++)
 		{
@@ -610,7 +620,10 @@ rank_materialize_units(SiftRanker *r)
 		rs->lub = MemoryContextAllocZero(cx, Max(p->nleaves, 1) * sizeof(LeafUB));
 		for (int i = 0; i < p->nleaves && !rs->inverted; i++)
 			if (p->leaves[i].scoring)
+			{
+				CHECK_FOR_INTERRUPTS();
 				leaf_bounds(p, rs, i, cx);
+			}
 		seg_units(r, rs, &r->unit, &r->nunit, &cap);
 		sift_sr_release(&p->seg[s]->sr);
 	}
@@ -631,6 +644,7 @@ rank_open(SiftRanker *r)
 	sift_plan_prefetch_blobs(plan);
 	for (int s = 0; s < plan->nsegs; s++)
 	{
+		CHECK_FOR_INTERRUPTS();
 		rank_open_seg(r, s);
 		sift_sr_release(&plan->seg[s]->sr);
 	}

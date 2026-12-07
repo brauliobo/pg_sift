@@ -503,6 +503,19 @@ sift_proj_cube_group(SiftProjCube *c, uint64 i)
 	return c->g[i];
 }
 
+MemoryContext
+sift_proj_cube_cx(const SiftProjCube *c)
+{
+	return c->cx;
+}
+
+void
+sift_proj_cube_free(SiftProjCube *c)
+{
+	if (c != NULL)
+		MemoryContextDelete(c->cx);
+}
+
 static int
 group_cmp(const void *a, const void *b, void *arg)
 {

@@ -420,9 +420,10 @@ leaf_from_token(QParser *p)
 {
 	QTok	   *t = &p->tok;
 	SiftQNode  *n;
+	const int	max_leaves = (int) sift_limit(query_leaves, SIFT_MAX_LEAVES);
 
-	if (++p->nleaves > SIFT_MAX_LEAVES)
-		LIMIT(t->loc, "more than %d terms", SIFT_MAX_LEAVES);
+	if (++p->nleaves > max_leaves)
+		LIMIT(t->loc, "more than %d terms", max_leaves);
 	n = sift_query_new_node(t->kind == T_PHRASE ? SQ_PHRASE : t->kind == T_REGEX ? SQ_REGEX : t->leaf, t->loc);
 	n->text = t->text;
 	n->textlen = t->textlen;
@@ -622,12 +623,22 @@ sift_query_parse_any(const char *const *srcs, const int *lens, int n)
 {
 	SiftQuery  *q = palloc0(sizeof(SiftQuery));
 	List	   *kids = NIL;
+	const int64 max_any_bytes = sift_limit(query_any_bytes, SIFT_QUERY_ANY_MAX_BYTES);
+	int64		total_bytes = 0;
 
 	Assert(n > 0);
 	for (int i = 0; i < n; i++)
 	{
-		SiftQuery  *e = parse_query(srcs[i], lens[i], q->nleaves);
+		SiftQuery  *e;
 
+		total_bytes += lens[i];
+		if (total_bytes > max_any_bytes)
+			ereport(ERROR,
+					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+					 errmsg("sift query array is too long"),
+					 errdetail("The queries have %lld bytes, the maximum is %lld.",
+							   (long long) total_bytes, (long long) max_any_bytes)));
+		e = parse_query(srcs[i], lens[i], q->nleaves);
 		CHECK_FOR_INTERRUPTS();
 		kids = sift_query_add_child(kids, e->root, SQ_OR);
 		q->nleaves = e->nleaves;

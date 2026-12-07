@@ -7,6 +7,7 @@
 #include "access/htup_details.h"
 #include "access/relation.h"
 #include "access/table.h"
+#include "access/xact.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_type.h"
 #include "lib/ilist.h"
@@ -45,6 +46,24 @@ static dlist_head store_lru = DLIST_STATIC_INIT(store_lru);
 static bool store_cache_registered = false;
 static uint64 store_att_gen = 0;	/* bumped in O(1) on ATTNUM syscache invalidation */
 static uint64 store_idx_gen = 0;	/* bumped in O(1) on INDEXRELID syscache invalidation */
+
+#define STORE_XACT_MAX 8
+
+typedef struct StoreXact
+{
+	Oid			relid;
+	uint32		relhash;
+	SubTransactionId subid;
+	uint64		att_gen;
+	uint64		idx_gen;
+	uint64		att_sig;
+	uint64		idx_sig;
+	SiftF2Store *store;
+} StoreXact;
+
+static StoreXact store_xact[STORE_XACT_MAX];
+static int store_xact_next;
+static bool store_xact_hooked;
 
 #define MAX_INVALIDATORS	16
 
@@ -97,11 +116,14 @@ drop_entry(StoreEntry *e)
 {
 	dlist_delete(&e->lru_node);
 	if (sift_cache_used_in_xact(e->tick))
-		MemoryContextSetParent(e->store->cx, TopTransactionContext);
+		sift_cache_adopt_in(e->store->cx, TopTransactionContext);
 	else
 		sift_cache_delete_context(e->store->cx);
 	hash_search(store_cache, &e->relid, HASH_REMOVE, NULL);
 }
+
+static uint64 store_att_sig(Relation rel);
+static uint64 store_idx_sig(Relation rel);
 
 static void
 store_invalidate(uint32 hashvalue)
@@ -109,12 +131,93 @@ store_invalidate(uint32 hashvalue)
 	HASH_SEQ_STATUS seq;
 	StoreEntry *e;
 
+	for (int i = 0; i < STORE_XACT_MAX; i++)
+		if (store_xact[i].store != NULL && sift_f2_inval_hits(store_xact[i].relhash, hashvalue))
+			store_xact[i].store = NULL;
 	if (store_cache == NULL)
 		return;
 	hash_seq_init(&seq, store_cache);
 	while ((e = hash_seq_search(&seq)) != NULL)
 		if (sift_f2_inval_hits(e->relhash, hashvalue))
 			drop_entry(e);
+}
+
+static void
+store_xact_end(XactEvent event, void *arg pg_attribute_unused())
+{
+	if (sift_xact_is_end(event))
+		memset(store_xact, 0, sizeof(store_xact));
+}
+
+static void
+store_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId parentSubid, void *arg pg_attribute_unused())
+{
+	if (event != SUBXACT_EVENT_ABORT_SUB && event != SUBXACT_EVENT_COMMIT_SUB)
+		return;
+	for (int i = 0; i < STORE_XACT_MAX; i++)
+		if (store_xact[i].store != NULL && store_xact[i].subid >= mySubid)
+		{
+			if (event == SUBXACT_EVENT_COMMIT_SUB)
+				store_xact[i].subid = parentSubid;
+			else
+				store_xact[i].store = NULL;
+		}
+}
+
+static SiftF2Store *
+store_xact_find(Relation rel)
+{
+	Oid			relid = RelationGetRelid(rel);
+
+	for (int i = 0; i < STORE_XACT_MAX; i++)
+	{
+		StoreXact  *x = &store_xact[i];
+
+		if (x->store == NULL || x->relid != relid)
+			continue;
+		if (x->att_gen != store_att_gen || (x->idx_gen != store_idx_gen && x->store->host->host_kind != SIFT_F2_HOST_INDEX))
+		{
+			uint64		ag = store_att_gen;
+			uint64		ig = store_idx_gen;
+			bool		stale = (x->att_gen != ag && store_att_sig(rel) != x->att_sig) ||
+				(x->idx_gen != ig && x->store->host->host_kind != SIFT_F2_HOST_INDEX && store_idx_sig(rel) != x->idx_sig);
+
+			if (x->store == NULL)
+				continue;
+			if (stale)
+			{
+				x->store = NULL;
+				continue;
+			}
+			x->att_gen = ag;
+			x->idx_gen = ig;
+		}
+		return x->store;
+	}
+	return NULL;
+}
+
+static SiftF2Store *
+store_xact_keep(Relation rel, SiftF2Store *s, uint64 ag, uint64 ig, uint64 asig, uint64 isig)
+{
+	if (!store_xact_hooked)
+	{
+		sift_xact_callback(store_xact_end, NULL);
+		sift_subxact_callback(store_subxact_end, NULL);
+		store_xact_hooked = true;
+	}
+	store_xact[store_xact_next] = (StoreXact) {
+		.relid = RelationGetRelid(rel),
+		.relhash = sift_f2_rel_hash(rel),
+		.subid = GetCurrentSubTransactionId(),
+		.att_gen = ag,
+		.idx_gen = ig,
+		.att_sig = asig,
+		.idx_sig = isig,
+		.store = s,
+	};
+	store_xact_next = (store_xact_next + 1) % STORE_XACT_MAX;
+	return s;
 }
 
 /*
@@ -292,6 +395,13 @@ sift_f2_store_open(Relation rel)
 	}
 	if (e == NULL)
 	{
+		SiftF2Store *xs = store_xact_find(rel);
+
+		if (xs != NULL)
+			return xs;
+	}
+	if (e == NULL)
+	{
 		uint64		ag;
 		uint64		ig;
 		uint64		asig;
@@ -310,7 +420,17 @@ sift_f2_store_open(Relation rel)
 			s = store_build(rel);
 			if (seen == SharedInvalidMessageCounter)
 				break;
-			MemoryContextDelete(s->cx);
+			sift_cache_delete_context(s->cx);
+		}
+		{
+			Size		limit = sift_cache_limit_bytes();
+			Size		sz = MemoryContextMemAllocated(s->cx, true);
+
+			if (limit == 0 || sz > limit || !sift_cache_room(sz))
+			{
+				sift_cache_adopt_in(s->cx, TopTransactionContext);
+				return store_xact_keep(rel, s, ag, ig, asig, isig);
+			}
 		}
 		e = hash_search(store_cache, &relid, HASH_ENTER, NULL);
 		e->store = s;
@@ -322,7 +442,11 @@ sift_f2_store_open(Relation rel)
 		sift_cache_adopt(s->cx);
 		dlist_push_tail(&store_lru, &e->lru_node);
 		e->tick = sift_cache_tick();
-		sift_cache_commit();
+		if (!sift_cache_commit())
+		{
+			drop_entry(e);
+			return store_xact_keep(rel, s, ag, ig, asig, isig);
+		}
 	}
 	else
 	{
@@ -538,6 +662,14 @@ packers_build(SiftF2Store *store, TupleDesc desc)
 	}
 	store->packers = k;
 	store->npackers = n;
+	sift_cache_resync_context(store->cx);
+	if (!sift_cache_commit())
+	{
+		StoreEntry *e = hash_search(store_cache, &store->relid, HASH_FIND, NULL);
+
+		if (e != NULL && e->store == store)
+			drop_entry(e);
+	}
 }
 
 static SiftCellKind

@@ -392,6 +392,12 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 	MemoryContextSwitchTo(old);
 	MemoryContextSetParent(t->rcx, cache_cx);
 	ent_pin(e, t->mcx);
-	sift_cache_commit();
+	if (!sift_cache_commit())
+	{
+		entries = list_delete_ptr(entries, e);
+		e->dead = true;
+		MemoryContextSetParent(e->cx, t->mcx);
+		return false;
+	}
 	return true;
 }

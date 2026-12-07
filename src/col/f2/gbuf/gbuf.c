@@ -5,6 +5,7 @@
  */
 #include "postgres.h"
 
+#include "access/xact.h"
 #include "port/pg_bitutils.h"
 #include "utils/hsearch.h"
 #include "utils/inval.h"
@@ -17,6 +18,7 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "col/f2/slab_view.h"
 #include "core/cachebudget.h"
+#include "core/dispatch.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
@@ -309,7 +311,11 @@ sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin)
 		pin->tidx = tidx;
 		MemoryContextSwitchTo(old);
 		if (!pin->uncached)
-			sift_cache_resync_context(pin->cx), sift_cache_commit();
+		{
+			sift_cache_resync_context(pin->cx);
+			if (!sift_cache_commit())
+				sift_f2_pin_uncache(pin);
+		}
 	}
 	return pin->tidx;
 }
@@ -348,7 +354,22 @@ pin_uncached(SiftF2PartPin *pin)
 	pin->uncached = true;
 	pin->refcnt = 1;
 	pin->lru_tick = sift_cache_tick();
+	sift_f2_pin_track_xact(pin);
 	return pin;
+}
+
+void
+sift_f2_pin_uncache(SiftF2PartPin *pin)
+{
+	PinEntry   *e = pin->entry;
+
+	if (pin->uncached || e == NULL)
+		return;
+	pin_leave_idle(e);
+	rel_list_unlink(pins.by_rel, e->relid, &e->rel_node);
+	pin_forget(e);
+	sift_cache_adopt_in(pin->cx, TopTransactionContext);
+	sift_f2_pin_track_xact(pin);
 }
 
 SiftF2PartPin *
@@ -437,13 +458,15 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 	pin->dv_old = NULL;
 	if (pin->uncached)
 	{
+		sift_f2_pin_untrack_xact(pin);
 		sift_cache_delete_context(pin->cx);
 		return;
 	}
-	if (pin->stale || sift_backend_cache_kb == 0)
+	if (pin->stale || sift_cache_limit_bytes() == 0)
 		pin_drop(e);
 	else
 	{
+		PinKey		key = e->key;
 		Size		bytes = entry_bytes(pin->cx);
 
 		sift_cache_resync_context(pin->cx);
@@ -453,13 +476,20 @@ sift_f2_pin_release(SiftF2PartPin *pin)
 		e->idle_bytes = bytes;
 		e->idle->bytes += bytes;
 		pin_trim();
+		if (!sift_cache_commit() && (e = hash_search(pins.by_key, &key, HASH_FIND, NULL)) != NULL && e->pin->refcnt == 0)
+			pin_drop(e);
 	}
 }
 
 static void
 gbuf_gone(void *arg)
 {
-	sift_f2_pin_release(((SiftF2GranuleBuf *) arg)->pin);
+	SiftF2GranuleBuf *gb = arg;
+
+	sift_f2_gbuf_untrack_xact(gb);
+	if (gb->pin != NULL)
+		gb->pin->ext_holds--;
+	sift_f2_pin_release(gb->pin);
 }
 
 static SiftF2GranuleBuf *
@@ -475,6 +505,7 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 	gb->store = lazy ? NULL : store;
 	gb->pin = pin;
 	pin->refcnt++;
+	pin->ext_holds++;
 	*gone = (MemoryContextCallback) {gbuf_gone, gb, NULL};
 	MemoryContextRegisterResetCallback(cx, gone);
 	gb->granule_id = g;
@@ -509,6 +540,8 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 	gb->col_s = palloc0(sizeof(SiftStrCell *) * gb->ncols);
 	gb->col_tag = palloc0(sizeof(uint8 *) * gb->ncols);
 	gb->col_isnull = palloc0(sizeof(bool *) * gb->ncols);
+	if (parent == TopTransactionContext)
+		sift_f2_gbuf_track_xact(gb);
 	MemoryContextSwitchTo(old);
 	return gb;
 }
@@ -577,6 +610,7 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 	pin->locator = rel->rd_locator;
 	pin->part_id = (uint32) e->part_id;
 	pin->refcnt = 1;
+	pin->ext_holds = 1;
 	pin->uncached = true;
 	pin->lru_tick = sift_cache_tick();
 	pin->cx = pin_cx;
@@ -674,6 +708,7 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 	}
 	gb->rec = rec;
 	gb->view = (SiftGranuleView) {.rec = rec,.len = off,.hdr = hdr};
+	sift_f2_gbuf_track_xact(gb);
 	MemoryContextSwitchTo(old);
 	return gb;
 }

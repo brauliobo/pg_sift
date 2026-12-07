@@ -606,7 +606,7 @@ sift_col_delta_mapcache_get(Relation rel, const SiftPartitionEntry *entry, uint6
 	s->tick = sift_cache_tick();
 	dlist_move_tail(&slot_lru, &s->lru);
 	*settled = !s->cut;
-	if ((s->map != NULL && s->map->bytes > (Size) sift_backend_cache_kb * 1024 / 2)  )
+	if ((s->map != NULL && s->map->bytes > sift_cache_limit_bytes() / 2)  )
 		slot_drop(s);
 	else if (!sift_cache_commit())
 		slot_drop(s);

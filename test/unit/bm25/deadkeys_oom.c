@@ -31,6 +31,12 @@ typedef struct FakeTab
 
 int			sift_backend_cache_kb = 64;
 
+Size
+sift_cache_limit_bytes(void)
+{
+	return (Size) sift_backend_cache_kb * 1024;
+}
+
 static FakeTab tabs[4];
 static int	ntabs;
 static bool fail_blocks;

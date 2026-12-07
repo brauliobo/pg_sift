@@ -162,6 +162,7 @@ typedef struct SiftProjResult
 	int			next;
 	Datum	   *values;			/* nrows * natts: the keys then the aggregates of each group */
 	bool	   *isnull;
+	void	   *stream;			/* streaming handle owned by the result's MemoryContext */
 } SiftProjResult;
 
 typedef struct SiftProjPlanEst

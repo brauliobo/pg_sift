@@ -49,6 +49,8 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
 | UNION ALL arms rewritten into partial per-arm aggregates | `64 arms` | queries with more arms use the normal plan | — | `agg/plan/union_partial.h` `SIFT_UNION_PARTIAL_MAX_ARMS` |
 | host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
+| arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
+| DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |
 
 ## Column index (`src/col`)
 
@@ -146,6 +148,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | prefix_index option | `15 characters` | option rejected at CREATE INDEX | `prefix_index option` | `core/sift.h` `SIFT_MAX_PREFIX_INDEX` |
 | default write buffer; a sift_table row that does not fit it is accepted with sift.table_wide_rows (on) | `4,096 (4 MiB) kB` | ERROR 54000 for a larger sift_table row only when sift.table_wide_rows is off (on, the default: up to 1 GB) | `sift.table_wide_rows` | `core/sift.h` `SIFT_DEFAULT_WRITE_BUFFER_LIMIT` |
 | length of a search query | `262,144 (256 KiB) bytes` | ERROR 54000 | — | `bm25/query/query.h` `SIFT_QUERY_MAX_BYTES` |
+| total length of the search queries of an ANY(array) filter | `1,048,576 (1 MiB) bytes` | ERROR 54000 | — | `bm25/query/query.h` `SIFT_QUERY_ANY_MAX_BYTES` |
 | terms of a search query | `65,535 terms` | ERROR 54000 | — | `core/sift.h` `SIFT_MAX_LEAVES` |
 | nesting of a search query | `1,024 levels` | ERROR 54000 | — | `core/sift.h` `SIFT_MAX_DEPTH` |
 | terms of one phrase | `4,096 terms` | ERROR 54000 | — | `core/sift.h` `SIFT_MAX_PHRASE` |
@@ -167,6 +170,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | slabs of each free-space map chain page | `203 slabs` | a further slab needs a chain page | — | `core/f2/fsm/fsm.h` `SIFT_FSM_CHAIN_SLABS` |
 | rows in a Format 2 granule | `8,192 rows` | the writer starts another granule | — | `core/granule_rows.h` `SIFT_GRANULE_ROWS` |
 | distinct analyzed terms in a single BM25 document | `1,048,576 terms` | ERROR 54000 before the bag overflows | — | `core/sift.h` `SIFT_MAX_DOC_TERMS` |
+| expanded terms across all wildcard, prefix, fuzzy and regex leaves of one search plan | `32,768 terms` | the remaining leaves widen to one union term (the rows and scores are the same) | — | `bm25/eval/eval.h` `SIFT_PLAN_MAX_EXPANSIONS` |
 
 ## `sift_table` (`src/table`)
 

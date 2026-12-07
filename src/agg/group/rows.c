@@ -90,6 +90,7 @@ struct AggRows
 	RowFile		out[ROW_PARTS];
 	char	   *stage[ROW_PARTS];
 	uint32		used[ROW_PARTS];
+	uint32		nparts;
 	uint32		stage_bytes;	/* the bytes a partition collects before it writes: ROW_STAGE, less under a small work_mem */
 	Tuplesortstate *sort;
 	const uint8 *next_sorted;
@@ -135,6 +136,8 @@ rows_of(SiftAggGroup *g)
 	rs = g->rows = palloc0(sizeof(AggRows));
 	rs->cx = cx;
 	rs->stage_bytes = (uint32) Max(Min(g->budget / (4 * ROW_PARTS), ROW_STAGE), ROW_STAGE_MIN);
+	rs->nparts = g->budget == UINT64_MAX ? ROW_PARTS :
+		pg_prevpower2_32((uint32) Max(2, Min(ROW_PARTS, (g->budget / 2) / ((uint64) rs->stage_bytes + BLCKSZ))));
 	rs->nslots = g->spec->nkeys + sift_agg_spec_nvec(g->spec);
 	/* check-memory: allow the columns of the statement, not its rows */
 	rs->slot = palloc0(rs->nslots * sizeof(RowSlot));
@@ -242,9 +245,9 @@ put_slot(SiftHugeBytes *b, const SiftVec *v, uint16 r)
 }
 
 static inline uint32
-part_of(uint64 hash, uint32 level)
+part_of(uint64 hash, uint32 level, uint32 nparts)
 {
-	return (uint32) (sift_fmix64(hash + level * SIFT_FIB64) >> 32) & (ROW_PARTS - 1);
+	return (uint32) (sift_fmix64(hash + level * SIFT_FIB64) >> 32) & (nparts - 1);
 }
 
 static void
@@ -285,7 +288,7 @@ static void
 put_row(SiftAggGroup *g, AggRows *rs, AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint64 hash, uint16 r)
 {
 	const uint16 s = (uint16) (set - g->set);
-	const uint32 part = part_of(hash, rs->level);
+	const uint32 part = part_of(hash, rs->level, rs->nparts);
 	uint32		len;
 
 	sift_hbytes_reset(&rs->rec);
@@ -646,7 +649,9 @@ batch_add(SiftAggGroup *g, AggRows *rs, const uint8 *row, uint32 len)
 		p = row_input(p, in);
 		same &= slot_is(&rs->slot[i], &in->head);
 	}
-	if (rs->n > 0 && (rs->n == SIFT_VEC_LEN || rs->batch_bytes + len > 256 * 1024 || !same))
+	const uint64 replay_cap = g->budget == UINT64_MAX ? (uint64) 256 * 1024 : Min((uint64) 256 * 1024, Max(g->budget / 4, (uint64) 16 * 1024));
+
+	if (rs->n > 0 && (rs->n == SIFT_VEC_LEN || rs->batch_bytes + len > replay_cap || !same))
 	{
 		batch_run(g, rs);
 		rs->batch_bytes = 0;
@@ -796,9 +801,9 @@ out_seal(AggRows *rs)
 	uint64		input_rows = rs->input_rows;
 
 	if (input_rows == 0)
-		for (int p = 0; p < ROW_PARTS; p++)
+		for (uint32 p = 0; p < rs->nparts; p++)
 			input_rows += rs->out[p].rows;
-	for (int p = ROW_PARTS - 1; p >= 0; p--)
+	for (int p = (int) rs->nparts - 1; p >= 0; p--)
 		if (rs->out[p].file != NULL)
 		{
 			RowFile		file = rs->out[p];
@@ -871,7 +876,7 @@ group_rows_replay(SiftAggGroup *g)
 static bool
 rows_deferred(const AggRows *rs)
 {
-	for (int p = 0; p < ROW_PARTS; p++)
+	for (uint32 p = 0; p < rs->nparts; p++)
 		if (rs->out[p].file != NULL)
 			return true;
 	return rs->npending > 0 || rs->sort != NULL;
@@ -956,7 +961,7 @@ group_rows_free(SiftAggGroup *g)
 	if (rs->held_slot != NULL)
 		ExecDropSingleTupleTableSlot(rs->held_slot);
 	sift_agg_fifo_close(&rs->held);
-	for (int p = 0; p < ROW_PARTS; p++)
+	for (uint32 p = 0; p < rs->nparts; p++)
 		if (rs->out[p].file != NULL)
 			BufFileClose(rs->out[p].file);
 	for (int i = 0; i < rs->npending; i++)

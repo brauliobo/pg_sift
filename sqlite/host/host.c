@@ -712,9 +712,15 @@ sift_cache_total_bytes(void)
 }
 
 Size
+sift_cache_limit_bytes(void)
+{
+	return (Size) sift_backend_cache_kb * 1024;
+}
+
+Size
 sift_cache_scan_bytes(void)
 {
-	return Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), (Size) sift_backend_cache_kb * 1024);
+	return Min(sift_mem_budget_bytes(SIFT_BUDGET_WORK_MEM, 1, 1), sift_cache_limit_bytes());
 }
 
 static bool
@@ -739,7 +745,7 @@ evict_oldest(void)
 bool
 sift_cache_room(Size need)
 {
-	Size		limit = (Size) sift_backend_cache_kb * 1024;
+	Size		limit = sift_cache_limit_bytes();
 	bool		fits = need <= limit;
 
 	while (fits && sift_cache_total_bytes() + need > limit)

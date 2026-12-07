@@ -156,16 +156,34 @@ int_datum(Oid typid, int64 x)
 	}
 }
 
-static Datum
-key_datum(const SiftF2Store *store, const SiftAggCol *k, const SiftCell *c, bool *isnull)
+typedef struct SiftProjStream
 {
+	SiftProjCube *cube;
+	uint64		ngroups;
+	uint64		n;
+	uint64		cur;
+	int			nkeys;
+	int			naggs;
+	bool		constant_groups;
+	bool		headerless;
+	uint8		key_scales[SIFT_PROJ_MAX_COLS];
+	SiftAggCol	key[SIFT_PROJ_MAX_COLS];
+	SiftAggCall agg[SIFT_PROJ_MAX_COLS];
+	SiftProjMState empty_st[SIFT_PROJ_MAX_COLS];
+} SiftProjStream;
+
+static Datum
+key_datum(const SiftProjStream *s, int k, const SiftCell *c, bool *isnull)
+{
+	const SiftAggCol *col = &s->key[k];
+
 	*isnull = c->isnull;
 	if (c->isnull)
 		return (Datum) 0;
-	switch (k->typid)
+	switch (col->typid)
 	{
 		case NUMERICOID:
-			return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, store->scales[store->att_first[k->attno]]);
+			return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) c->i,.hi = c->i < 0 ? -1 : 0}, s->key_scales[k]);
 		case FLOAT4OID:
 			return Float4GetDatum((float4) c->f);
 		case FLOAT8OID:
@@ -173,13 +191,38 @@ key_datum(const SiftF2Store *store, const SiftAggCol *k, const SiftCell *c, bool
 		case UUIDOID:
 			return UUIDPGetDatum((pg_uuid_t *) memcpy(palloc(UUID_LEN), c->s, UUID_LEN));
 		case BYTEAOID:
-			return store->headerless ? sift_f2_bare_datum_of(BYTEAOID, c->s, c->slen, CurrentMemoryContext) : PointerGetDatum(memcpy(palloc(c->slen), c->s, c->slen));
+			return s->headerless ? sift_f2_bare_datum_of(BYTEAOID, c->s, c->slen, CurrentMemoryContext) : PointerGetDatum(memcpy(palloc(c->slen), c->s, c->slen));
 		case TEXTOID:
 		case VARCHAROID:
 			return PointerGetDatum(cstring_to_text_with_len(c->s, c->slen));
 		default:
-			return int_datum(k->typid, c->i);
+			return int_datum(col->typid, c->i);
 	}
+}
+
+static SiftProjStream *
+stream_open(const SiftF2Store *store, const SiftAggSpec *spec, SiftProjCube *cube, MemoryContext cx)
+{
+	const uint64 ngroups = sift_proj_cube_ngroups(cube);
+	const uint64 n = Max(ngroups, (uint64) (spec->nkeys == 0 && !spec->constant_groups));
+	SiftProjStream *s = MemoryContextAllocZero(cx, sizeof(SiftProjStream));
+
+	MemoryContextSetParent(sift_proj_cube_cx(cube), cx);
+	s->cube = cube;
+	s->ngroups = ngroups;
+	s->n = n;
+	s->nkeys = spec->nkeys;
+	s->naggs = spec->naggs;
+	s->constant_groups = spec->constant_groups;
+	s->headerless = store->headerless;
+	for (int k = 0; k < spec->nkeys; k++)
+	{
+		s->key[k] = spec->key[k];
+		s->key_scales[k] = store->scales[store->att_first[spec->key[k].attno]];
+	}
+	for (int j = 0; j < spec->naggs; j++)
+		s->agg[j] = spec->agg[j];
+	return s;
 }
 
 static Datum
@@ -221,36 +264,6 @@ agg_datum(const SiftAggCall *a, const SiftProjGroup *g, const SiftProjMState *st
 				return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) st->mi,.hi = st->mi < 0 ? -1 : 0}, a->arg.scale);
 			return int_datum(a->arg.typid, st->mi);
 	}
-}
-
-static void
-fill_result(const SiftF2Store *store, const SiftAggSpec *spec, SiftProjCube *cube, MemoryContext cx, SiftProjResult *out)
-{
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	const uint64 ngroups = sift_proj_cube_ngroups(cube);
-	const uint64 n = Max(ngroups, (uint64) (spec->nkeys == 0 && !spec->constant_groups));
-	SiftProjGroup empty = {.st = palloc0(Max(spec->naggs, 1) * sizeof(SiftProjMState))};
-	Size		cells;
-
-	out->natts = spec->nkeys + spec->naggs;
-	out->nrows = (int) n;
-	cells = Max((Size) n * out->natts, 1);
-	out->values = palloc(cells * sizeof(Datum));
-	out->isnull = palloc(cells * sizeof(bool));
-	for (uint64 i = 0; i < n; i++)
-	{
-		const SiftProjGroup *g = i < ngroups ? sift_proj_cube_group(cube, i) : &empty;
-		Datum	   *v = out->values + (size_t) i * out->natts;
-		bool	   *nl = out->isnull + (size_t) i * out->natts;
-
-		CHECK_FOR_INTERRUPTS();
-
-		for (int k = 0; k < spec->nkeys; k++)
-			v[k] = key_datum(store, &spec->key[k], &g->key[k], &nl[k]);
-		for (int j = 0; j < spec->naggs; j++)
-			v[spec->nkeys + j] = agg_datum(&spec->agg[j], g, &g->st[j], &nl[spec->nkeys + j]);
-	}
-	MemoryContextSwitchTo(old);
 }
 
 /* The leaves a scan of the rest has to decode: the groups, the measures and the predicates of the statement */
@@ -340,27 +353,42 @@ sift_agg_proj_serve_agg(const SiftAggProjHost *h, const SiftAggSpec *spec, Memor
 	SiftAggProjCtx c;
 	SiftAggProjChoice ch;
 	SiftProjSpec qspec = {.kind = SIFT_PROJ_AGG};
-	SiftProjFold *fold;
-	bool		ok;
+	SiftProjFold *fold = NULL;
+	MemoryContext work_cx;
+	MemoryContext old;
+	bool		ok = false;
 
 	*out = (SiftProjResult) {0};
-	if (!query_of(h, spec, &q) || !sift_agg_proj_ctx_open(&c, h, SIFT_PROJ_AGG))
+	if (!query_of(h, spec, &q))
 		return false;
-	ch = sift_agg_proj_ctx_choose(&c, &q);
-	if (ch.cand < 0)
-		return false;
-	qspec.nkeys = q.ngroup;
-	memcpy(qspec.key, q.group, q.ngroup * sizeof(SiftProjKey));
-	qspec.nmeas = q.nagg;
-	memcpy(qspec.meas, q.agg, q.nagg * sizeof(SiftProjMeasure));
-	ok = fold_sources(&c, &c.src[ch.cand], &ch.rollup, &q, &qspec, &fold, out);
-	if (ok)
+	work_cx = sift_mem_allocset_create(cx, "sift proj serve");
+	old = MemoryContextSwitchTo(work_cx);
+	if (sift_agg_proj_ctx_open(&c, h, SIFT_PROJ_AGG))
 	{
-		fill_result(h->store, spec, fold->cube, cx, out);
-		out->used = true;
-		strlcpy(out->name, c.src[ch.cand].ref->name, sizeof(out->name));
+		ch = sift_agg_proj_ctx_choose(&c, &q);
+		if (ch.cand >= 0)
+		{
+			qspec.nkeys = q.ngroup;
+			memcpy(qspec.key, q.group, q.ngroup * sizeof(SiftProjKey));
+			qspec.nmeas = q.nagg;
+			memcpy(qspec.meas, q.agg, q.nagg * sizeof(SiftProjMeasure));
+			ok = fold_sources(&c, &c.src[ch.cand], &ch.rollup, &q, &qspec, &fold, out);
+			if (ok)
+			{
+				SiftProjStream *s = stream_open(h->store, spec, fold->cube, cx);
+
+				fold->cube = NULL;
+				out->stream = s;
+				out->natts = spec->nkeys + spec->naggs;
+				out->nrows = (int) s->n;
+				out->used = true;
+				strlcpy(out->name, c.src[ch.cand].ref->name, sizeof(out->name));
+			}
+			sift_proj_fold_free(fold);
+		}
 	}
-	sift_proj_fold_free(fold);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(work_cx);
 	return ok;
 }
 
@@ -399,11 +427,31 @@ sift_agg_proj_serve_table(const SiftAggSpec *spec, Relation rel, ScanKey keys, i
 bool
 sift_agg_proj_next(SiftProjResult *r, Datum *values, bool *isnull)
 {
-	if (r->next >= r->nrows)
+	SiftProjStream *s = r->stream;
+	SiftProjGroup empty = {.st = s != NULL ? s->empty_st : NULL};
+	const SiftProjGroup *g;
+
+	if (s == NULL || s->cur >= s->n)
+	{
+		if (s != NULL && s->cube != NULL)
+		{
+			sift_proj_cube_free(s->cube);
+			s->cube = NULL;
+		}
 		return false;
-	memcpy(values, r->values + (size_t) r->next * r->natts, r->natts * sizeof(Datum));
-	memcpy(isnull, r->isnull + (size_t) r->next * r->natts, r->natts * sizeof(bool));
+	}
+	g = s->cur < s->ngroups ? sift_proj_cube_group(s->cube, s->cur) : &empty;
+	for (int k = 0; k < s->nkeys; k++)
+		values[k] = key_datum(s, k, &g->key[k], &isnull[k]);
+	for (int j = 0; j < s->naggs; j++)
+		values[s->nkeys + j] = agg_datum(&s->agg[j], g, &g->st[j], &isnull[s->nkeys + j]);
+	s->cur++;
 	r->next++;
+	if (s->cur >= s->n && s->cube != NULL)
+	{
+		sift_proj_cube_free(s->cube);
+		s->cube = NULL;
+	}
 	return true;
 }
 

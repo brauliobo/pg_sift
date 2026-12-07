@@ -251,7 +251,8 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 	SiftScopeWeights ht = {.col = {.attno = src->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	FmgrInfo   *cmp = scope_comparator(att->atttypid);
 	SiftMemTracker mt;
-	MemoryContext key_cx,
+	MemoryContext val_cx,
+				key_cx,
 				old;
 	uint32		nacc = 0;
 	bool		ok = true;
@@ -264,7 +265,8 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		ht.hash = &type->hash_proc_finfo;
 	}
 	sift_mem_init(&mt, "agg_scope_dedup", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
-	key_cx = sift_mem_allocset_create(mt.root_cx, "sift scope key dedup one");
+	val_cx = !att->attbyval ? sift_mem_allocset_create(mt.root_cx, "sift scope key dedup vals") : NULL;
+	key_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope key dedup one");
 	old = MemoryContextSwitchTo(key_cx);
 	for (int k = 0; k < nkeys && ok; k++)
 	{
@@ -275,13 +277,13 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, &keys[k], 1, att->atttypid, src->keys, src->nkeys, key_cx, &one, &dummy);
 		if (one.n == 0)
 			continue;
-		if (one.member == NULL || one.n > max_members)
+		if (one.member == NULL || one.n > max_members || sift_mem_pressure(&mt, true) == SIFT_MEM_HARD)
 		{ ok = false; break; }
 		if (ht.entries == NULL)
 		{
 			const uint64 cap = pg_nextpower2_64(Max(((uint64) one.n * 10) / 7 + 1, UINT64CONST(64)));
 
-			if (cap > (UINT64CONST(1) << 30))
+			if (cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) cap * sizeof(*ht.entries)))
 			{ ok = false; break; }
 			dedup_grow(&ht, cap, mt.root_cx);
 		}
@@ -300,7 +302,7 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 			{
 				const uint64 cap = ((uint64) ht.mask + 1) * 2;
 
-				if (cap > (UINT64CONST(1) << 30))
+				if (cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) cap * sizeof(*ht.entries)))
 				{ ok = false; break; }
 				dedup_grow(&ht, cap, mt.root_cx);
 				slot = weight_entry(&ht, one.member[i]);
@@ -309,16 +311,21 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 				slot->member = one.member[i];
 			else
 			{
-				MemoryContextSwitchTo(mt.root_cx);
+				MemoryContext prev = MemoryContextSwitchTo(val_cx);
+
 				slot->member = datumCopy(one.member[i], false, att->attlen);
-				MemoryContextSwitchTo(key_cx);
+				MemoryContextSwitchTo(prev);
+				if (sift_mem_pressure(&mt, false) == SIFT_MEM_HARD)
+				{ ok = false; break; }
 			}
 			slot->count = one.nkeys[i];
 			nacc++;
 		}
-		sift_mem_used(&mt);
+		if (sift_mem_pressure(&mt, true) == SIFT_MEM_HARD)
+			ok = false;
 	}
 	MemoryContextSwitchTo(old);
+	MemoryContextDelete(key_cx);
 	if (ok)
 	{
 		src->members.n = nacc;
@@ -334,13 +341,13 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 				qsort_arg(ht.entries, nacc, sizeof(*ht.entries), member_weight_cmp, cmp);
 			src->members.member = MemoryContextAlloc(st->gcx, nacc * sizeof(Datum));
 			src->members.nkeys = MemoryContextAlloc(st->gcx, nacc * sizeof(uint32));
-			MemoryContextSwitchTo(st->gcx);
+			if (!att->attbyval)
+				MemoryContextSetParent(val_cx, st->gcx);
 			for (uint32 i = 0; i < nacc; i++)
 			{
-				src->members.member[i] = att->attbyval ? ht.entries[i].member : datumCopy(ht.entries[i].member, false, att->attlen);
+				src->members.member[i] = ht.entries[i].member;
 				src->members.nkeys[i] = ht.entries[i].count;
 			}
-			MemoryContextSwitchTo(old);
 		}
 	}
 	sift_mem_end(&mt);
@@ -496,10 +503,7 @@ decrement_weights(SiftBatchSel *active, uint32 *weight, uint16 n_raw)
 			unsigned	bit = pg_rightmost_one_pos64(remaining);
 
 			if (--weight[block * 64 + bit] == 0)
-			{
-				active->mask[block] &= ~(UINT64CONST(1) << bit);
-				active->n_active--;
-			}
+			{ active->mask[block] &= ~(UINT64CONST(1) << bit); active->n_active--; }
 		}
 }
 
@@ -515,11 +519,7 @@ weigh_rows(const SiftScopeWeights *w, const SiftVec *member, const SiftBatchSel 
 		{
 			weight[row] = row_weight(w, member, row);
 			if (weight[row] != 0)
-			{
-				active->mask[row >> 6] |= UINT64CONST(1) << (row & 63);
-				active->n_active++;
-				max_weight = Max(max_weight, weight[row]);
-			}
+			{ active->mask[row >> 6] |= UINT64CONST(1) << (row & 63); active->n_active++; max_weight = Max(max_weight, weight[row]); }
 		}
 	return max_weight;
 }
@@ -583,11 +583,7 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 				const uint16 r = (uint16) (block * 64 + pg_rightmost_one_pos64(rem));
 
 				if (weight[r] > 1)
-				{
-					extra_bs.mask[r >> 6] |= UINT64CONST(1) << (r & 63);
-					extra_bs.n_active++;
-					last_row = r;
-				}
+				{ extra_bs.mask[r >> 6] |= UINT64CONST(1) << (r & 63); extra_bs.n_active++; last_row = r; }
 			}
 		extra_bs.all_active = extra_bs.n_active == extra_bs.n_raw;
 		cells = palloc((Size) (last_row + 1) * (Size) naggs * sizeof(AggAcc));
@@ -796,6 +792,7 @@ scan_run_one(ScopeScanState *st, EState *estate, const Datum *keys, int n, SiftA
 	Cost		cost = 0;
 	int64		pairs = 0;
 	Size		bytes = 0;
+	bool		over_mem = false;
 
 	st->group = group;
 	for (int i = 0; i < st->nsources; i++)
@@ -803,11 +800,12 @@ scan_run_one(ScopeScanState *st, EState *estate, const Datum *keys, int n, SiftA
 		ScopeScanSource *src = &st->sources[i];
 
 		key_members(st, src, estate, keys, n);
+		over_mem |= src->members.n > 0 && src->members.member == NULL;
 		bytes += member_bytes(src);
 		cost += source_price(st, src);
 		pairs = Max(pairs, src->pairs);
 	}
-	if (bytes > (Size) work_mem * 1024)
+	if (over_mem || bytes > (Size) work_mem * 1024)
 		st->fallback = "the members of the scope keys exceed work_mem";
 	else if (cost > st->join * Max(pairs / st->pairs, 1.0))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");

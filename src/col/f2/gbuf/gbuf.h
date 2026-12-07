@@ -31,6 +31,10 @@ typedef struct SiftF2PartPin
 	MemoryContext dv_old;		/* the vectors a reload replaced while another holder may still read them: freed when the last holder lets go */
 	struct PinEntry *entry;		/* its place in the cache of pins (f2_gbuf.c): a release finds it without a search */
 	struct SiftGranIntervalIdx *gidx;	/* the granules by their addresses, made when a lookup first meets a part of many granules (f2_locate.c); lives in cx */
+	dlist_node	xact_node;
+	SubTransactionId subid;
+	bool		on_xact_list;
+	int			ext_holds;
 
 	SiftPart   *part;
 	SiftPartDesc desc;
@@ -105,6 +109,10 @@ typedef struct SiftF2GranuleBuf
 	uint16	   *tid_ht;			/* when they do: the rows by address, plus one (open addressing), made at the first lookup */
 	uint32		tid_ht_mask;
 	bool		cached;
+	dlist_node	xact_node;
+	SubTransactionId subid;
+	bool		on_xact_list;
+	int			ext_holds;
 } SiftF2GranuleBuf;
 
 /* What a TRUNCATE of a table made in the transaction leaves: the file stays and its generations start again. The pins and the address index of the file are dropped (the ones a lookup or a granule holds go when it is done) */

@@ -287,6 +287,7 @@ part_open_pin(SiftStorePart *p)
 
 	part_read_begin(p);
 	p->pin = sift_f2_pin_open(s->o->rel, s->store, p->d, (uint32) p->e->part_id);
+	p->pin->ext_holds++;
 	if (s->o->gran_sink != NULL && p->pin->part->read_page == NULL)
 		p->pin->part->read_page = MemoryContextAllocZero(p->pin->cx, sizeof(SiftPartReadPage));
 	p->r->nspans = sift_f2_granule_spans(s->o->rel, p->pin->part, &s->f, &s->ks, &s->plan, &p->r->spans, p->cx);
@@ -349,8 +350,7 @@ sift_store_granule_answered(SiftStorePart *p, uint32 g)
 static void
 part_give_back_pin(SiftStorePart *p)
 {
-	if (p->pin != NULL)
-		sift_f2_pin_release(p->pin);
+	if (p->pin != NULL) { p->pin->ext_holds--; sift_f2_pin_release(p->pin); }
 	p->pin = NULL;
 }
 
@@ -370,8 +370,7 @@ part_release_granule(SiftStorePart *p)
 {
 	if (p->r == NULL)
 		return;
-	if (p->r->gb != NULL)
-		sift_f2_gbuf_unref(p->r->gb);
+	if (p->r->gb != NULL) { p->r->gb->ext_holds--; sift_f2_gbuf_unref(p->r->gb); }
 	p->r->gb = NULL;
 	memset(p->r->views, 0, sizeof(ColView) * p->s->store->ncols);
 	MemoryContextReset(p->r->gcx);
@@ -517,6 +516,7 @@ granule_load(SiftStorePart *p, uint32 g)
 	if (mask == NULL && part_handed_over(p, g))
 		return false;
 	p->r->gb = sift_f2_gbuf_open_sliced(s->o->rel, s->store, p->pin, g);
+	p->r->gb->ext_holds++;
 	if (s->delta != NULL)
 		sift_col_delta_scan_attach(s->delta, p->e, p->r->gb);
 	return true;
@@ -570,7 +570,12 @@ scan_pins_gone(void *arg)
 	dlist_iter	it;
 
 	dlist_foreach(it, &s->live)
-		part_give_back_pin(dlist_container(SiftStorePart, node, it.cur));
+	{
+		SiftStorePart *p = dlist_container(SiftStorePart, node, it.cur);
+
+		if (p->r != NULL && p->r->gb != NULL) { p->r->gb->ext_holds--; sift_f2_gbuf_unref(p->r->gb); p->r->gb = NULL; }
+		part_give_back_pin(p);
+	}
 }
 
 static SiftStorePart *
@@ -596,6 +601,7 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 
 	part_read_begin(p);
 	p->pin = sift_f2_pin_open(s->o->rel, s->store, &pin->desc, pin->part_id);
+	p->pin->ext_holds++;
 	sift_store_scan_init_phys(p);
 	(void) sift_store_filter_part_init(p);
 	p->r->nspans = 1;
@@ -604,21 +610,18 @@ part_replay(void *arg, const void *host, SiftF2PartPin *pin, uint32 g)
 	p->r->spans.items[0][1] = g + 1;
 	p->started = true;
 	s->replaying = true;
-	while (sift_f2_store_part_next(p, &b))
-		s->sink(s->sink_arg, &b);
+	while (sift_f2_store_part_next(p, &b)) s->sink(s->sink_arg, &b);
 	s->replaying = false;
 	part_close(p);
 }
 
 /* ---- the partitions ---- */
-
 static void
 partition_dirty(const SiftStoreScan *s, const SiftPartitionEntry *e, bool dirty[SIFT_MANIFEST_TIME_COLS])
 {
 	SiftColDeltaAnchor a;
 
-	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0)
-		return;
+	if ((e->flags & SIFT_PARTENTRY_HAS_COL_DELTA) == 0) return;
 	a = sift_manifest_read_col_delta(s->o->rel, e);
 	dirty[0] = (a.flags & SIFT_CDLA_DIRTY_TIME0) != 0;
 	dirty[1] = (a.flags & SIFT_CDLA_DIRTY_TIME1) != 0;
@@ -630,7 +633,6 @@ partition_in_window(const SiftStoreScan *s, const SiftPartitionEntry *e, const b
 	for (int k = 0; k < SIFT_MANIFEST_TIME_COLS; k++)
 	{
 		SiftStoreTimeWindow w = {.use = s->tw.use[k],.lo = s->tw.lo[k],.hi = s->tw.hi[k]};
-
 		if (!sift_store_time_may_hold(&w, true, e->time_min[k], e->time_max[k], dirty[k]) && e->l0_slab_blk == InvalidBlockNumber)
 			return false;
 	}
@@ -646,17 +648,12 @@ run_add_partition(SiftStoreScan *s, int i)
 	SiftPendDelIndex *px;
 
 	partition_dirty(s, e, dirty);
-	if (!partition_in_window(s, e, dirty))
-		return;
+	if (!partition_in_window(s, e, dirty)) return;
 	px = s->vis == &table_vis ? table_pending(s, e) : index_pending(s, e);
 	s->pxs = lappend(s->pxs, px);
 	for (int j = 0; j < list->nparts; j++)
 		if (part_wanted(s, e, &list->parts[j], dirty))
-		{
-			SiftStorePart *p = part_new(s, e, &list->parts[j], px);
-
-			s->run = lappend(s->run, p);
-		}
+			s->run = lappend(s->run, part_new(s, e, &list->parts[j], px));
 }
 
 static const SiftPlanSnapshot *
@@ -954,6 +951,7 @@ morsel_part(SiftStoreScan *s, const SiftParPartRef *ref)
 	m->part->px = m->px;
 	part_read_begin(m->part);
 	m->part->pin = sift_f2_pin_open(s->o->rel, s->store, &m->d, (uint32) m->e.part_id);
+	m->part->pin->ext_holds++;
 	if (s->o->gran_sink != NULL && m->part->pin->part->read_page == NULL)
 		m->part->pin->part->read_page = MemoryContextAllocZero(m->part->pin->cx, sizeof(SiftPartReadPage));
 	sift_store_scan_init_phys(m->part);

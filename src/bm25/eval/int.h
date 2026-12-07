@@ -132,6 +132,8 @@ struct SiftPlan
 	uint64		wbuf_sum_dl;
 	int			nleaves;
 	int			maxleaves;
+	int			exp_budget;		/* global expansion budget across all leaves of this plan */
+	int			exp_used;		/* expanded terms consumed so far in plan_bind */
 	int			ndeferred;		/* deferred leaves (EvalLeaf.deferred) */
 	EvalLeaf   *leaves;
 	EvalNode   *root;

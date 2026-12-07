@@ -433,7 +433,7 @@ groups_memo_find(const GroupTags *g, SiftCatMemoSnap snap)
 	{
 		struct GroupsMemo *m = &groups_memo[i];
 
-		if (m->groups != NULL && m->index == RelationGetRelid(g->J->index) && m->scope == g->J->scope && m->gen == snap.gen && m->lineage == g->stamp->lineage &&
+		if (m->memo.cx != NULL && m->groups != NULL && m->index == RelationGetRelid(g->J->index) && m->scope == g->J->scope && m->gen == snap.gen && m->lineage == g->stamp->lineage &&
 			m->xmin == g->stamp->xmin && m->nkeys == g->nkeys && memcmp(m->keys, g->keys, g->nkeys * sizeof(int64)) == 0)
 		{
 			m->memo.used = sift_cache_tick();
@@ -463,16 +463,24 @@ groups_memo_keep(const GroupTags *g, SiftCatMemoSnap snap, const int64 *now, uin
 		memcpy(all + n, g->changed->keys, g->changed->n * sizeof(int64));
 	na = sift_conn_keys_sort_unique(all, n + g->changed->n);
 	m = &groups_memo[SIFT_CATMEMO_SLOT(groups_memo_ring, GROUPS_MEMO_N)];
-	sift_scope_memo_publish(&m->memo, cx);
-	m->index = RelationGetRelid(g->J->index);
-	m->scope = g->J->scope;
-	m->gen = snap.gen;
-	m->lineage = g->stamp->lineage;
-	m->xmin = g->stamp->xmin;
-	m->nkeys = g->nkeys;
-	m->n = na;
-	m->groups = all;
-	memcpy(m->keys, g->keys, g->nkeys * sizeof(int64));
+	if (sift_scope_memo_publish(&m->memo, cx))
+	{
+		m->index = RelationGetRelid(g->J->index);
+		m->scope = g->J->scope;
+		m->gen = snap.gen;
+		m->lineage = g->stamp->lineage;
+		m->xmin = g->stamp->xmin;
+		m->nkeys = g->nkeys;
+		m->n = na;
+		m->groups = all;
+		memcpy(m->keys, g->keys, g->nkeys * sizeof(int64));
+	}
+	else
+	{
+		m->index = InvalidOid;
+		m->groups = NULL;
+		m->n = 0;
+	}
 }
 
 static void

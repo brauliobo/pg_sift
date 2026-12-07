@@ -25,8 +25,8 @@ typedef struct SiftScopeMemoRing
 #define SIFT_SCOPE_MEMO_RING(arr) {(arr), sizeof((arr)[0]), lengthof(arr)}
 #define SIFT_SCOPE_MEMO_KIND(kind_name, ring_ptr) {(kind_name), sift_scope_memo_oldest, sift_scope_memo_evict_oldest, NULL, NULL, NULL, (ring_ptr)}
 
-/* The slot keeps cx, filled under the statement (sift_cache_create_context_in), in place of what it kept; used is now */
-extern void sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx);
+/* The slot keeps cx, filled under the statement (sift_cache_create_context_in), in place of what it kept; returns true if kept, false if adopted in TopTransactionContext and slot cleared */
+extern bool sift_scope_memo_publish(SiftScopeMemoSlot *slot, MemoryContext cx);
 extern uint64 sift_scope_memo_oldest(void *ctx);
 extern bool sift_scope_memo_evict_oldest(void *ctx);
 extern void sift_scope_memo_register(bool *registered, const SiftCacheKind *kind);

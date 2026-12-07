@@ -161,5 +161,6 @@ sift_semi_cache_put(Oid dim, AttrNumber attno, const char *quals, Snapshot snaps
 	}
 	sift_cache_adopt(cx);
 	*e = fresh;
-	sift_cache_commit();
+	if (!sift_cache_commit())
+		ent_drop(e);
 }

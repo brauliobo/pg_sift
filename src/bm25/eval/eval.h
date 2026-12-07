@@ -66,6 +66,7 @@ extern SiftQuery *sift_state_query_any(SiftIndexState *st, text *const *texts, i
 #define SIFT_BIND_SCORE		0x01	/* weigh the leaves for the ranker (idf from all segments) */
 #define SIFT_BIND_CAPPED	0x02	/* stop expanding at the limit instead of raising (estimates) */
 #define SIFT_BIND_NO_READS	0x04	/* the walk of the write buffers is no read of a search: it is not noted for their promotion (the lookup of a key of a UNIQUE index) */
+#define SIFT_PLAN_MAX_EXPANSIONS 32768
 
 typedef struct SiftPlan SiftPlan;
 

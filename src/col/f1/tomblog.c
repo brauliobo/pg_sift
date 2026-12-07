@@ -334,7 +334,7 @@ log_synced(Relation index, bool entries)
 	dlist_move_tail(&log_lru, &e->lru);
 	SiftMemTracker mt_col_tomb_log;
 
-	sift_mem_init_sub(&mt_col_tomb_log, "col_tomb_log", e->cxt, false, (Size) sift_backend_cache_kb * 1024 + SIFT_MEM_MIN_QUERY_BYTES);
+	sift_mem_init_sub(&mt_col_tomb_log, "col_tomb_log", e->cxt, false, sift_cache_limit_bytes() + SIFT_MEM_MIN_QUERY_BYTES);
 	seg = sift_tomb_find_seg(e->dir);
 
 	if (seg == NULL)

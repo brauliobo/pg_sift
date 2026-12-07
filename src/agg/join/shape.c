@@ -431,6 +431,25 @@ sift_agg_join_one_dim(PlannerInfo *root, Relids rels, SiftAggJoinShape *sh)
 	return sift_agg_join_add_dim(sh, rest, SAGG_J_INNER_EQUI);
 }
 
+static AttrNumber
+fact_probe_att(const SiftAggJoinShape *sh, const Var *v)
+{
+	for (int hops = 0; hops <= sh->nd && v != NULL; hops++)
+	{
+		int			r;
+
+		if (v->varno == sh->fact->relid)
+			return v->varattno;
+		r = sift_agg_join_role(sh, v);
+		if (r < 0 || r >= sh->nd || sh->dim[r].nkeys != 1 || sh->dim[r].kexpr[0] != NULL ||
+			(sh->dim[r].mode != SAGG_J_INNER_EQUI && sh->dim[r].mode != SAGG_J_SEMI_EQUI) ||
+			sh->dim[r].key[0] == NULL || sh->dim[r].key[0]->varno != v->varno || sh->dim[r].key[0]->varattno != v->varattno)
+			return 0;
+		v = sift_agg_plain_var(sh->dim[r].probe[0]);
+	}
+	return 0;
+}
+
 double
 sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double input_rows)
 {
@@ -442,7 +461,7 @@ sift_agg_join_guessed_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_agg_plain_var(jd->probe[0]) : NULL;
 
-		atts[d] = (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) && v != NULL && v->varno == sh->fact->relid ? v->varattno : 0;
+		atts[d] = (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) && jd->rel != NULL ? fact_probe_att(sh, v) : 0;
 		rels[d] = jd->rel;
 	}
 	return sift_agg_lookups_guess(root, sh->fact, atts, rels, sh->nd, input_rows);
@@ -457,9 +476,10 @@ sift_agg_join_skew_keys(PlannerInfo *root, const SiftAggJoinShape *sh, double in
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		const Var  *v = jd->nkeys == 1 && jd->kexpr[0] == NULL ? sift_agg_plain_var(jd->probe[0]) : NULL;
+		const AttrNumber att = (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) ? fact_probe_att(sh, v) : 0;
 
-		if ((jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI) && v != NULL && v->varno == sh->fact->relid)
-			most = Max(most, sift_agg_skew_charge(root, sh->fact, v->varattno, jd->rel, input_rows));
+		if (att > 0)
+			most = Max(most, sift_agg_skew_charge(root, sh->fact, att, jd->rel, input_rows));
 	}
 	return most;
 }

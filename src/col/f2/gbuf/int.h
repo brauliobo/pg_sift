@@ -20,6 +20,15 @@ extern void sift_f2_gbuf_init_sliced(Relation rel, SiftF2GranuleBuf *gb, const b
 /* Registers the invalidator once (sift_f2_invalidator_register): it calls f2_gbuf_invalidate_pins and f2_locate_invalidate for the relations the hash value names (0: every one) */
 extern void f2_gbuf_register_invalidation(void);
 
+/* Moves a cached pin into TopTransactionContext as uncached when in-place growth exceeds the cache budget. */
+extern void sift_f2_pin_uncache(SiftF2PartPin *pin);
+
+/* Subtransaction/transaction tracking for TopTransactionContext-owned granule buffers and uncached pins. */
+extern void sift_f2_gbuf_track_xact(SiftF2GranuleBuf *gb);
+extern void sift_f2_gbuf_untrack_xact(SiftF2GranuleBuf *gb);
+extern void sift_f2_pin_track_xact(SiftF2PartPin *pin);
+extern void sift_f2_pin_untrack_xact(SiftF2PartPin *pin);
+
 /* Drops the pins of the relation that nobody holds and marks the others stale; the address indexes of the relation, unless a visit reads one */
 extern void f2_locate_invalidate(Oid relid);
 extern void f2_locate_forget(const RelFileLocator *locator);

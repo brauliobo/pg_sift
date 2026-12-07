@@ -874,7 +874,7 @@ cache_put(const CacheKey *k, const SiftTermInfo *info, const uint8 *blob, uint8 
 		cache = hash_create("sift prefix cache", 64, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		sift_cache_register(&prefix_kind);
 	}
-	if (size > (Size) sift_backend_cache_kb * 1024 / 2 || !sift_cache_room(size) || hash_search(cache, k, HASH_FIND, NULL) != NULL)
+	if (size > sift_cache_limit_bytes() / 2 || !sift_cache_room(size) || hash_search(cache, k, HASH_FIND, NULL) != NULL)
 		return;
 	e = hash_search(cache, k, HASH_ENTER, NULL);
 	if ((copy = blob_copy(cache_cx, blob, info, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM)) == NULL && blob != NULL)
@@ -941,7 +941,7 @@ const uint8 *
 sift_prefix_union(SiftSegment *seg, SiftTermMatcher *m, const char *key, int keylen, const SiftScoreRef *ref,
 				  bool scoring, int min_bound, MemoryContext mcxt, SiftTermInfo *info, uint8 *left_out, bool *pinned)
 {
-	bool		cached = key != NULL && keylen <= SIFT_PREFIX_KEY_MAX && sift_backend_cache_kb > 0;
+	bool		cached = key != NULL && keylen <= SIFT_PREFIX_KEY_MAX && sift_cache_limit_bytes() > 0;
 	const uint8 *blob;
 	uint8		left = 0;
 

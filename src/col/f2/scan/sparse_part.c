@@ -22,6 +22,7 @@
 #include "col/f2/point_dir.h"
 #include "col/f2/scan/bridge_core.h"
 #include "col/f2/scan/int.h"
+#include "core/cachebudget.h"
 #include "col/f2/scope/route.h"
 #include "col/f2/view.h"
 #include "col/granule/cfilt/str_simd.h"
@@ -384,7 +385,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 	if (s->router == NULL || d->ngranules == 0 || s->nzones > 0 || s->preloaded != NULL || s->cands != NULL ||
 		(s->npreds == 0 && (s->part_dict_sink != NULL || s->zone_sink != NULL)) ||
-		sift_f2_pin_is_cached(rel, sift_f2_store_open(rel), d))
+		(sift_cache_limit_bytes() > 0 && sift_f2_pin_is_cached(rel, sift_f2_store_open(rel), d)))
 		return false;
 	ng = sift_scope_router_part_granules(s->router, d->part_gen, d->ngranules, gids, SPARSE_PART_MAX_GRANULES);
 	if (ng > SPARSE_PART_MAX_GRANULES)

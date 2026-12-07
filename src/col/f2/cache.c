@@ -60,11 +60,21 @@ static dlist_head lru = DLIST_STATIC_INIT(lru);
 
 /* The snapshot is no more found: it goes now, or with the last pin of a statement that still reads it */
 static void
-retire(SiftPlanSnapshot *s)
+unlink_entry(SiftPlanSnapshot *s)
 {
+	if (s->retired)
+		return;
 	dlist_delete(&s->node);
 	hash_search(cache, &s->locator, HASH_REMOVE, NULL);
 	s->retired = true;
+}
+
+static void
+retire(SiftPlanSnapshot *s)
+{
+	if (s->retired)
+		return;
+	unlink_entry(s);
 	if (s->pins == 0)
 		sift_cache_delete_context(s->cx);
 }
@@ -609,8 +619,9 @@ build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 	load(&fresh, rel, meta);
 	s = MemoryContextAlloc(fresh.cx, sizeof(fresh));
 	*s = fresh;
-	if (s->size > sift_cache_limit_bytes())
+	if (s->size > sift_cache_limit_bytes() || !sift_cache_room(s->size))
 	{
+		s->retired = true;
 		PLAN_STAT(private_builds, 1);
 		return s;
 	}
@@ -619,9 +630,16 @@ build(Relation rel, const SiftShmIndexMeta *meta, MemoryContext mcxt)
 	e->snap = s;
 	dlist_push_tail(&lru, &s->node);
 	PLAN_STAT(builds, 1);
-	pin(s, mcxt);
-	(void) sift_cache_commit();
-	return s;
+	s->pins++;
+	if (!sift_cache_commit())
+	{
+		s->pins--;
+		unlink_entry(s);
+		sift_cache_adopt_in(s->cx, mcxt);
+		return s;
+	}
+	s->pins--;
+	return pin(s, mcxt);
 }
 
 /* The version of the manifest as the registry in shared memory has it, without a read of Block 0; from Block 0 when it does not know the index yet, which then tells it */
@@ -687,12 +705,16 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	{
 		load(s, rel, &meta);
 		PLAN_STAT(refreshes, 1);
-		pin(s, mcxt);
-		if (s->size > sift_cache_limit_bytes())
-			retire(s);
-		else
-			(void) sift_cache_commit();
-		return s;
+		s->pins++;
+		if (s->size > sift_cache_limit_bytes() || !sift_cache_commit())
+		{
+			s->pins--;
+			unlink_entry(s);
+			sift_cache_adopt_in(s->cx, mcxt);
+			return s;
+		}
+		s->pins--;
+		return pin(s, mcxt);
 	}
 	if (s != NULL)
 		retire(s);
@@ -748,7 +770,14 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 	s->size = MemoryContextMemAllocated(s->cx, true);
 	sift_cache_resync_context(s->cx);
 	/* MEM[MEM-IDLE-07]: the card view joins the plan snapshot (plan->cx), so the cache budget is enforced once it is added */
-	(void) sift_cache_commit();
+	if (!s->retired && !sift_cache_commit())
+	{
+		bool		keep = s->pins > 0;
+
+		retire(s);
+		if (keep)
+			sift_cache_retire_context(s->cx);
+	}
 }
 
 bool
@@ -790,6 +819,14 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 		s->nscope_maps = s->nscopes;
 		s->size += MAXALIGN(s->nscopes * sizeof(SiftPlanScopeMap));
 		sift_cache_resync_context(s->cx);
+		if (!s->retired && !sift_cache_commit())
+		{
+			bool		keep = s->pins > 0;
+
+			retire(s);
+			if (keep)
+				sift_cache_retire_context(s->cx);
+		}
 	}
 	for (int i = 0; i < s->nscopes && i < s->nscope_maps; i++)
 		if (s->scopes[i].scope_ord == ord)

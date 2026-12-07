@@ -60,6 +60,7 @@ typedef struct TrackedEntry
 } TrackedEntry;
 
 static MemoryContext cache_root,
+			retired_root,
 			track_cx,
 			deleting_cx,
 			charged;
@@ -573,11 +574,7 @@ effective_limit_bytes(int configured_kb)
 	return (Size) kb * 1024;
 }
 
-Size
-sift_cache_limit_bytes(void)
-{
-	return effective_limit_bytes(sift_backend_cache_kb);
-}
+Size sift_cache_limit_bytes(void) { return effective_limit_bytes(sift_backend_cache_kb); }
 
 MemoryContext
 sift_cache_root_context(void)
@@ -705,10 +702,16 @@ sift_cache_adopt_in(MemoryContext cx, MemoryContext parent)
 	total_bytes = tracked_bytes + CHARGED_BYTES();
 }
 
+void sift_cache_adopt(MemoryContext cx) { sift_cache_adopt_in(cx, sift_cache_root_context()); }
+
 void
-sift_cache_adopt(MemoryContext cx)
+sift_cache_retire_context(MemoryContext cx)
 {
-	sift_cache_adopt_in(cx, sift_cache_root_context());
+	if (cx == NULL)
+		return;
+	if (retired_root == NULL)
+		retired_root = AllocSetContextCreate(TopMemoryContext, "SiftCacheRetiredContext", ALLOCSET_SMALL_SIZES);
+	sift_cache_adopt_in(cx, retired_root);
 }
 
 void
