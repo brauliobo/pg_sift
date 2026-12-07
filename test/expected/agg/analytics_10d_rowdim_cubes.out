@@ -51,8 +51,7 @@ CREATE INDEX t_10db_facts_sift ON t_10db_facts USING sift_col
 WITH (
   key_order = 'entity_id, event_date',
   paths = 'metrics.* float8, doc.lang astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
-  buckets = 'metrics.*: [6.0, 8.0]; doc.items[].score: [6.0, 8.0]',
-  scope = 'group_id: entity_id -> t_10db_gm(entity_id, group_id) using t_10db_gm_active max_multiplicity(3)'
+  buckets = 'metrics.*: [6.0, 8.0]; doc.items[].score: [6.0, 8.0]'
 );
 ANALYZE t_10db_gm, t_10db_facts;
 CREATE FUNCTION pg_temp.check_10db(label text, q text, want_mode text, min_preagg int)

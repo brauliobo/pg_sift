@@ -350,7 +350,7 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 }
 
 static bool
-pred_dim_exc_ok(const SiftF2GranOffer *o, const SiftColDef *d, int phys, SiftPreaggDimKind kind, const SiftGranuleHeader **hdr)
+pred_dim_exc_ok(const SiftF2GranOffer *o, const SiftColDef *d, int phys, SiftPreaggDimKind kind, const SiftGranuleHeader **hdr, void **rec)
 {
 	if (!(d->flags & SIFT_COLD_ASTEXT) || !sift_col_def_has_kinds(d) || kind != SIFT_PDIM_DICT32)
 		return false;
@@ -359,6 +359,7 @@ pred_dim_exc_ok(const SiftF2GranOffer *o, const SiftColDef *d, int phys, SiftPre
 		SiftLazyGranule lg;
 
 		sift_lazy_granule_open_desc(o->rel, o->part, o->g, o->gd, &lg);
+		*rec = lg.rec;
 		*hdr = sift_granule_open_part(o->rel, o->part, lg.rec, lg.gd.data_len, &lg.gd).hdr;
 	}
 	return !((*hdr)->chunks[phys + 1].flags & SIFT_CHUNK_HAS_OVERFLOW);
@@ -369,6 +370,8 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 								SiftPredSet *psets, const int *pred_dim, const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb)
 {
 	const SiftGranuleHeader *hdr = NULL;
+	void	   *rec = NULL;
+	bool		ok = true;
 
 	if (npred == 0 || o->rows_pass)
 		return true;
@@ -381,17 +384,26 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 		if (pb->pred_nf_dim[k] >= 0)
 		{
 			if (exc)
-				return false;
+			{
+				ok = false;
+				break;
+			}
 			continue;
 		}
 		if (pred_dim != NULL && pred_dim[k] >= 0)
 		{
 			const SiftColDef *d = &o->schema->cols[p->col];
 
-			if (exc && (cd == NULL || !pred_dim_exc_ok(o, d, phys, cd->dim_kind[pred_dim[k]], &hdr)))
-				return false;
+			if (exc && (cd == NULL || !pred_dim_exc_ok(o, d, phys, cd->dim_kind[pred_dim[k]], &hdr, &rec)))
+			{
+				ok = false;
+				break;
+			}
 			if (cd != NULL && !sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[pred_dim[k]]))
-				return false;
+			{
+				ok = false;
+				break;
+			}
 			continue;
 		}
 		if (!pb->pred_zones_done[k])
@@ -401,9 +413,14 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 		}
 		if (pb->pred_zones[k] == NULL ||
 			sift_f2_zone_verdict(&o->schema->cols[p->col], p, &pb->pred_zones[k][o->g], o->gd->nrows, exc, &psets[k]) != Z_ALL)
-			return false;
+		{
+			ok = false;
+			break;
+		}
 	}
-	return true;
+	if (rec != NULL)
+		pfree(rec);
+	return ok;
 }
 
 bool

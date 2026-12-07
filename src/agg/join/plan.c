@@ -475,15 +475,17 @@ on_dim(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 	return last;
 }
 
-/* a condition of the ON clause of a LEFT, RIGHT, FULL, SEMI or ANTI join that no key says: it decides which pairs match, so it runs on them before the join keeps or completes the rows */
+/* non-key ON clause of outer/semi/anti join; Const(true) is a no-op */
 static bool
 place_on(SiftAggJoinShape *sh, RestrictInfo *ri)
 {
 	const int	d = on_dim(sh, ri);
+	const Const *c = (const Const *) ri->clause;
 
 	if (d < 0)
 		return false;
-	sh->dim[d].on = lappend(sh->dim[d].on, ri);
+	if (!IsA(c, Const) || c->constisnull || c->consttype != BOOLOID || !DatumGetBool(c->constvalue))
+		sh->dim[d].on = lappend(sh->dim[d].on, ri);
 	return true;
 }
 

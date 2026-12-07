@@ -157,16 +157,61 @@ lookup_key_type_ok(Oid typid)
 }
 
 static bool
-filter_dims_f2(const SiftAggExt *x, int *ldim_out)
+kdim_attr_type_ok(Oid typid)
+{
+	typid = getBaseType(typid);
+	return lookup_key_type_ok(typid) || typid == TEXTOID || typid == VARCHAROID;
+}
+
+static bool
+kdim_elem0_key_ok(const SiftAggXDim *xd, int k)
+{
+	return xd->kx[k] == 0 && xd->fsrc[k] == SAGG_SRC_ELEM && xd->fslot[k] == 0 &&
+		getBaseType(xd->ftype[k]) == TEXTOID &&
+		(getBaseType(xd->ktype[k]) == TEXTOID || getBaseType(xd->ktype[k]) == VARCHAROID);
+}
+
+static bool
+kdim_attr_key_ok(const SiftAggXDim *xd, int k)
+{
+	return xd->kx[k] == 0 && xd->fsrc[k] == SAGG_SRC_ATTR && xd->fatt[k] > 0 &&
+		kdim_attr_type_ok(xd->ftype[k]) && kdim_attr_type_ok(xd->ktype[k]);
+}
+
+static bool
+filter_dims_f2(const SiftAggExt *x, int *ldim_out, int *kdim_out)
 {
 	bool		has_range = false;
 
 	*ldim_out = -1;
+	*kdim_out = -1;
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
 
-		if (xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || x->on[d] != NIL)
+		if (xd->first_row || xd->probed || x->on[d] != NIL)
+			return false;
+		if (xd->mode == SAGG_J_LEFT_EQUI && xd->npay > 0 && xd->null_safe == 0)
+		{
+			if (*kdim_out >= 0)
+				return false;
+			if (xd->nkeys == 1)
+			{
+				if (!kdim_elem0_key_ok(xd, 0))
+					return false;
+			}
+			else if (xd->nkeys == 2)
+			{
+				if (!((kdim_elem0_key_ok(xd, 0) && kdim_attr_key_ok(xd, 1)) ||
+					  (kdim_elem0_key_ok(xd, 1) && kdim_attr_key_ok(xd, 0))))
+					return false;
+			}
+			else
+				return false;
+			*kdim_out = d;
+			continue;
+		}
+		if (xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0)
 			return false;
 		if (xd->mode == SAGG_J_RANGE_SMALL)
 		{
@@ -365,17 +410,66 @@ sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, int ldim,
 }
 
 static bool
-jexpr_ldim_ok(const SiftAggSpec *spec, int jexpr_idx, int ldim)
+f2_input_ok(const SiftAggCol *rc, int ldim, int kdim, uint64 *dims)
 {
-	if (spec->ext == NULL || jexpr_idx < 0 || jexpr_idx >= list_length(spec->ext->jexpr))
-		return false;
-	return sift_agg_cells_jexpr_inputs_ok(spec, (const Expr *) list_nth(spec->ext->jexpr, jexpr_idx), ldim, NULL, NULL);
+	if (ldim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == ldim)
+		return rc->slot >= 0 && rc->slot < SIFT_STAR_MAX_PAY;
+	if (kdim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == kdim)
+		return rc->slot >= 0 && rc->slot < SIFT_STAR_MAX_PAY;
+	if (rc->derive == 0 && rc->src == SAGG_SRC_ELEM && rc->slot == 0 && getBaseType(rc->typid) == TEXTOID)
+	{
+		if (dims != NULL)
+			*dims |= UINT64CONST(1) << 0;
+		return true;
+	}
+	return sift_agg_cells_attr_input_ok(rc);
 }
 
 static bool
-derive_ldim_ok(const SiftAggSpec *spec, int k, int ldim)
+jexpr_f2_ok(const SiftAggSpec *spec, int jexpr_idx, int ldim, int kdim, uint64 *dims)
 {
-	return sift_agg_cells_derive_inputs_ok(spec, k, ldim, NULL, NULL);
+	const SiftAggExt *x = spec->ext;
+	const Expr *je;
+	List	   *vars;
+	bool		ok = true;
+
+	if (x == NULL || jexpr_idx < 0 || jexpr_idx >= list_length(x->jexpr))
+		return false;
+	je = (const Expr *) list_nth(x->jexpr, jexpr_idx);
+	if (!sift_agg_cells_pgexpr_ok((const Node *) je))
+		return false;
+	vars = pull_var_clause((Node *) je, PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return false;
+	foreach_ptr(Var, v, vars)
+	{
+		if (v->varno != SIFT_AGG_PGX_RELID || v->varlevelsup != 0 ||
+			v->varattno < 1 || v->varattno > x->nrcol ||
+			!f2_input_ok(&x->rcol[v->varattno - 1], ldim, kdim, dims))
+		{
+			ok = false;
+			break;
+		}
+	}
+	list_free(vars);
+	return ok;
+}
+
+static bool
+derive_f2_ok(const SiftAggSpec *spec, int k, int ldim, int kdim, uint64 *dims)
+{
+	const SiftAggDerive *d = &spec->derive[k];
+	SiftAggPgItem it;
+
+	if (d->kind != SVD_PG_EXPR)
+		return false;
+	sift_agg_pgexpr_item(spec, d, &it);
+	if (it.nin == 0 || !sift_agg_cells_pgexpr_ok((const Node *) it.expr))
+		return false;
+	for (int c = 0; c < it.nin; c++)
+		if (!f2_input_ok(&it.col[c], ldim, kdim, dims))
+			return false;
+	return true;
 }
 
 static bool
@@ -489,11 +583,12 @@ sift_agg_cells_month_key_ok(const SiftAggSpec *spec, int key_idx)
 }
 
 static bool
-spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_out)
+spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_out, int *kdim_out)
 {
 	const SiftAggExt *x = spec->ext;
 
 	*ldim_out = -1;
+	*kdim_out = -1;
 	if (spec->nbins > (allow_month ? 1 : 0) || (!allow_month && spec->nfuncs != 0) || spec->text_queries != NIL || spec->jsonqual != NIL ||
 		(!allow_vqual && spec->vqual != NIL) || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
@@ -503,7 +598,9 @@ spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_o
 		return false;
 	if (allow_month)
 	{
-		if (!filter_dims_f2(x, ldim_out) || (x->jexpr == NIL && x->nrcol != 0) || list_length(x->jexpr) > SIFT_AGG_MAX_KEYS)
+		if (!filter_dims_f2(x, ldim_out, kdim_out) ||
+			(*kdim_out >= 0 && x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT) ||
+			(x->jexpr == NIL && x->nrcol != 0) || list_length(x->jexpr) > SIFT_AGG_MAX_KEYS)
 			return false;
 	}
 	else if (!sift_agg_cells_filter_dims(x) || x->nrcol != 0 || x->jexpr != NIL)
@@ -563,6 +660,16 @@ sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee)
 		(void) col_dims(spec, &spec->key[i], &other);
 	for (int k = 0; k < spec->nderive; k++)
 		(void) derive_dims(spec, k, &other);
+	if (spec->ext != NULL)
+	{
+		for (int i = 0; i < spec->ext->nrcol; i++)
+			if (spec->ext->rcol[i].src == SAGG_SRC_ELEM && spec->ext->rcol[i].derive == 0)
+				other |= UINT64CONST(1) << spec->ext->rcol[i].slot;
+		for (int d = 0; d < spec->ext->ndims; d++)
+			for (int k = 0; k < spec->ext->dim[d].nkeys; k++)
+				if (spec->ext->dim[d].fsrc[k] == SAGG_SRC_ELEM)
+					other |= UINT64CONST(1) << spec->ext->dim[d].fslot[k];
+	}
 	for (uint64 f = filter_cols(spec); f != 0; f &= f - 1)
 	{
 		const SiftAggCol *c = &spec->fcol[pg_rightmost_one_pos64(f)];
@@ -579,16 +686,19 @@ bool
 sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims, bool allow_vqual, bool allow_month)
 {
 	int			rdim,
-				ldim = -1;
+				ldim = -1,
+				kdim = -1;
 	bool		has_month = false;
 	bool		ok = true;
 	bool		jexpr_ok[SIFT_AGG_MAX_KEYS] = {0};
 	bool		derive_ok[SIFT_AGG_MAX_DERIVE] = {0};
 
 	*dims = ee != NULL ? sift_agg_elem_eval_cols(ee) : 0;
-	if (!spec_ok(spec, allow_vqual, allow_month, &ldim) || sift_agg_cells_may_raise(spec))
+	if (!spec_ok(spec, allow_vqual, allow_month, &ldim, &kdim) || sift_agg_cells_may_raise(spec))
 		ok = false;
 	rdim = ok ? sift_agg_cells_range_dim(spec->ext) : -1;
+	if (ok && kdim >= 0)
+		*dims |= UINT64CONST(1) << 0;
 	for (int i = 0; ok && i < spec->nkeys; i++)
 	{
 		const SiftAggCol *k = &spec->key[i];
@@ -598,6 +708,9 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 			sift_agg_key_bin(spec, i) == NULL)
 			continue;
 		if (allow_month && ldim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == ldim &&
+			(k->scale == 0 || k->scale == SIFT_AGG_SCALE_DATUM) && sift_agg_key_bin(spec, i) == NULL)
+			continue;
+		if (allow_month && kdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == kdim &&
 			(k->scale == 0 || k->scale == SIFT_AGG_SCALE_DATUM) && sift_agg_key_bin(spec, i) == NULL)
 			continue;
 		if (allow_month && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM &&
@@ -612,7 +725,7 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 				has_month = true;
 				jexpr_ok[k->slot] = true;
 			}
-			else if (jexpr_ldim_ok(spec, k->slot, ldim))
+			else if (jexpr_f2_ok(spec, k->slot, ldim, kdim, dims))
 				jexpr_ok[k->slot] = true;
 			else
 				ok = false;
@@ -637,7 +750,7 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 		if (allow_month && attr_key_ok(k) && sift_agg_key_bin(spec, i) == NULL)
 			continue;
 		if (allow_month && k->derive > 0 && sift_agg_key_bin(spec, i) == NULL &&
-			derive_ldim_ok(spec, k->derive - 1, ldim))
+			derive_f2_ok(spec, k->derive - 1, ldim, kdim, dims))
 		{
 			derive_ok[k->derive - 1] = true;
 			continue;

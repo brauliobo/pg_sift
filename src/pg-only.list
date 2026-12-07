@@ -440,6 +440,7 @@ col/f2/agg/map_preagg.c
 col/f2/agg/map_preagg.h
 col/f2/agg/map_preagg_dim.c
 col/f2/agg/map_preagg_int.h
+col/f2/agg/map_preagg_kmap.c
 col/f2/agg/member.c
 col/f2/agg/preagg.c
 col/f2/agg/preagg.h

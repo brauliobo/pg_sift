@@ -40,15 +40,20 @@ in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
 }
 
 static bool
-dim_ok(const UnRun *u, int d, int *ldim_out)
+dim_ok(const UnRun *u, int d, int *ldim_out, int *kdim_out)
 {
 	const SiftAggPipe *p = u->pipe;
 	const SiftStarDim *dim = p->dim[d];
 	const SiftAggXDim *xd = &u->x->dim[d];
 	const int	slot = p->fslot[d][0];
 
-	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 || dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
-		dim->shape.on || dim->shape.null_safe != 0 || dim->shape.date_to_ts_mask != 0 || dim->shape.dim_date_to_ts_mask != 0 ||
+	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 ||
+		!sift_agg_on_const_true(u->x->on[d]) || dim->shape.null_safe != 0 ||
+		dim->shape.date_to_ts_mask != 0 || dim->shape.dim_date_to_ts_mask != 0)
+		return false;
+	if (xd->mode == SAGG_J_LEFT_EQUI && xd->npay > 0 && !xd->first_row && !xd->probed)
+		return sift_agg_map_dim_kdim_ok(u, d, kdim_out);
+	if (dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
 		slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 || u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
 		return false;
 	if (dim->shape.mode == SAGG_J_RANGE_SMALL)
@@ -79,168 +84,6 @@ rdim_intervals_finite(const SiftStarDim *dim, int iv_pay)
 			continue;
 		memcpy(&iv, dim->arena + sift_star_pay_bits(dim, iv_pay, r), sizeof(Interval));
 		if (INTERVAL_NOT_FINITE(&iv) || iv.time != 0 || iv.day != 0 || iv.month < -12000 || iv.month > 12000)
-			return false;
-	}
-	return true;
-}
-
-static bool
-pay_row_eq(const SiftStarDim *d, const int *pay, int np, uint32 ra, uint32 rb)
-{
-	for (int k = 0; k < np; k++)
-	{
-		const int	p = pay[k];
-		const bool	na = sift_star_pay_null(d, p, ra),
-					nb = sift_star_pay_null(d, p, rb);
-
-		if (na || nb)
-		{
-			if (na != nb)
-				return false;
-			continue;
-		}
-		if (d->shape.pcls[p] == SSC_STR)
-		{
-			const uint32 la = sift_star_pay_len(d, p, ra),
-						lb = sift_star_pay_len(d, p, rb);
-
-			if (la != lb || memcmp(d->arena + sift_star_pay_bits(d, p, ra),
-								   d->arena + sift_star_pay_bits(d, p, rb), la) != 0)
-				return false;
-		}
-		else if (d->shape.pcls[p] == SSC_F64)
-		{
-			double		fa,
-						fb;
-			const uint64 ba = sift_star_pay_bits(d, p, ra),
-						bb = sift_star_pay_bits(d, p, rb);
-
-			memcpy(&fa, &ba, sizeof(fa));
-			memcpy(&fb, &bb, sizeof(fb));
-			if (sift_distinct_f64_bits(fa) != sift_distinct_f64_bits(fb))
-				return false;
-		}
-		else if (sift_star_pay_bits(d, p, ra) != sift_star_pay_bits(d, p, rb))
-			return false;
-	}
-	return true;
-}
-
-static uint64
-pay_row_hash(const SiftStarDim *d, const int *pay, int np, uint32 r)
-{
-	uint64		h = 0;
-
-	for (int k = 0; k < np; k++)
-	{
-		const int	p = pay[k];
-		uint64		kh;
-
-		if (sift_star_pay_null(d, p, r))
-			kh = UINT64CONST(0x9e3779b97f4a7c15);
-		else if (d->shape.pcls[p] == SSC_STR)
-			kh = sift_fmix64(sift_aggk_hash_bytes(d->arena + sift_star_pay_bits(d, p, r), sift_star_pay_len(d, p, r)));
-		else if (d->shape.pcls[p] == SSC_F64)
-		{
-			double		f;
-			const uint64 bits = sift_star_pay_bits(d, p, r);
-
-			memcpy(&f, &bits, sizeof(f));
-			kh = sift_fmix64(sift_distinct_f64_bits(f));
-		}
-		else
-			kh = sift_fmix64(sift_star_pay_bits(d, p, r));
-		h = sift_fmix64(h * 31 + kh);
-	}
-	return h;
-}
-
-static bool
-chain_distinct_ok(const SiftStarDim *d, const int *pay, int np, uint32 head, uint32 len)
-{
-	if (len <= 8)
-	{
-		for (uint32 ra = head; ra != 0; ra = d->next[ra - 1])
-			for (uint32 rb = d->next[ra - 1]; rb != 0; rb = d->next[rb - 1])
-				if (pay_row_eq(d, pay, np, ra - 1, rb - 1))
-					return false;
-		return true;
-	}
-	{
-		const uint32 cap = pg_nextpower2_32(len * 2);
-		uint32	   *ht = palloc0(cap * sizeof(uint32));
-		uint64	   *hv = palloc(cap * sizeof(uint64));
-		bool		ok = true;
-
-		for (uint32 r = head; r != 0 && ok; r = d->next[r - 1])
-		{
-			const uint64 h = pay_row_hash(d, pay, np, r - 1);
-			uint32		at = (uint32) h & (cap - 1);
-
-			for (; ht[at] != 0; at = (at + 1) & (cap - 1))
-				if (hv[at] == h && pay_row_eq(d, pay, np, ht[at] - 1, r - 1))
-				{
-					ok = false;
-					break;
-				}
-			ht[at] = r;
-			hv[at] = h;
-		}
-		pfree(ht);
-		pfree(hv);
-		return ok;
-	}
-}
-
-/* Mandatory O(dim->nrows) soundness check for !unique_keys lookup dim with SAGG_COUNT_ROWS */
-static bool
-ldim_distinct_ok(const SiftAggMapPreagg *m)
-{
-	const SiftAggSpec *spec = m->spec;
-	const MapDimCtx *dc = &m->dim_ctx;
-	const SiftStarDim *dim = m->u->pipe->dim[dc->ldim];
-	int			pay[SIFT_STAR_MAX_PAY];
-	int			np = 0;
-	uint32		common_mask = ~UINT32_C(0);
-
-	if (!m->has_count_rows || sift_agg_ldim_keys_unique(dim))
-		return true;
-	if (dc->njexpr > 0)
-		return false;
-	for (int s = 0; s < spec->nsets; s++)
-		common_mask &= spec->set_mask[s];
-	for (int i = 0; i < spec->nkeys; i++)
-	{
-		const SiftAggCol *k = &spec->key[i];
-		bool		seen = false;
-
-		if (spec->nsets > 0 && !((common_mask >> i) & 1))
-			continue;
-		if (k->derive != 0 || k->src != SAGG_SRC_DIM || k->dim != dc->ldim)
-			continue;
-		if (sift_agg_key_generic(spec, k))
-			return false;
-		for (int j = 0; j < np; j++)
-			seen |= pay[j] == k->slot;
-		if (!seen)
-		{
-			if (np >= SIFT_STAR_MAX_PAY)
-				return false;
-			pay[np++] = k->slot;
-		}
-	}
-	if (np == 0)
-		return false;
-	for (uint32 slot = 0; slot < dim->ht_cap; slot++)
-	{
-		const uint32 head = dim->head[slot];
-		uint32		len = 0;
-
-		if (head == 0 || dim->next[head - 1] == 0)
-			continue;
-		for (uint32 r = head; r != 0; r = dim->next[r - 1])
-			len++;
-		if (!chain_distinct_ok(dim, pay, np, head, len))
 			return false;
 	}
 	return true;
@@ -287,15 +130,30 @@ bind_jexpr_in(SiftAggMapPreagg *m, MapJExpr *mj, int c, const SiftAggCol *rc, in
 
 	if (dc->ldim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == dc->ldim)
 	{
-		mj->is_attr[c] = false;
+		if (rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY || rc->slot >= m->u->x->dim[dc->ldim].npay)
+			return false;
+		mj->src_kind[c] = MJ_SRC_LDIM;
 		mj->pay[c] = rc->slot;
 		dc->ldim_pay_used |= UINT32_C(1) << rc->slot;
+	}
+	else if (dc->kdim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == dc->kdim)
+	{
+		if (rc->slot < 0 || rc->slot >= SIFT_STAR_MAX_PAY || rc->slot >= m->u->x->dim[dc->kdim].npay)
+			return false;
+		mj->src_kind[c] = MJ_SRC_KDIM;
+		mj->pay[c] = rc->slot;
+		dc->kdim_pay_used |= UINT32_C(1) << rc->slot;
+	}
+	else if (rc->derive == 0 && rc->src == SAGG_SRC_ELEM && rc->slot == 0 && getBaseType(rc->typid) == TEXTOID)
+	{
+		mj->src_kind[c] = MJ_SRC_ELEM0;
+		mj->pay[c] = 0;
 	}
 	else if (sift_agg_cells_attr_input_ok(rc))
 	{
 		if (!add_attr_slot(m, attr_slot, rc->typid))
 			return false;
-		mj->is_attr[c] = true;
+		mj->src_kind[c] = MJ_SRC_ATTR;
 		mj->pay[c] = attr_slot;
 	}
 	else
@@ -320,15 +178,14 @@ init_jexpr(SiftAggMapPreagg *m)
 	foreach_ptr(Expr, je, x->jexpr)
 	{
 		const int	ji = foreach_current_index(je);
+		const bool	need_exec = sift_agg_pgexpr_exec((const Node *) je);
 		MapJExpr   *mj;
 		List	   *vars = NIL;
 		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
-		MemoryContext ex_cx,
-					old;
 
 		if (dc->month_shifted && dc->month_in_jexpr && ji == dc->month_jexpr_idx)
 			continue;
-		if (dc->njexpr >= SIFT_AGG_MAX_KEYS || (sift_agg_pgexpr_exec((const Node *) je) && ps == NULL))
+		if (dc->njexpr >= SIFT_AGG_MAX_KEYS || (need_exec && (ps == NULL || spec->exec == NULL)))
 			return false;
 		if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
 			return false;
@@ -346,13 +203,35 @@ init_jexpr(SiftAggMapPreagg *m)
 				return false;
 			}
 		}
-		ex_cx = ps != NULL ? ps->state->es_query_cxt : CurrentMemoryContext;
-		old = MemoryContextSwitchTo(ex_cx);
-		mj->pg = sift_agg_pgexpr_open(ex_cx, ps,
-									  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
-									  mj->nin, pin);
-		mj->pg->restype = getBaseType(exprType((const Node *) je));
-		MemoryContextSwitchTo(old);
+		if (!need_exec)
+		{
+			mj->pg = sift_agg_pgexpr_open(CurrentMemoryContext, NULL,
+										  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
+										  mj->nin, pin);
+			mj->pg->restype = getBaseType(exprType((const Node *) je));
+			mj->owned = true;
+		}
+		else
+		{
+			if (spec->exec->map_joined != NULL && spec->exec->map_joined[ji] != NULL)
+				mj->pg = spec->exec->map_joined[ji];
+			else
+			{
+				SiftAggExec *ex = spec->exec;
+				MemoryContext ex_cx = ps->state->es_query_cxt;
+				MemoryContext old = MemoryContextSwitchTo(ex_cx);
+
+				if (ex->map_joined == NULL)
+					ex->map_joined = MemoryContextAllocZero(ex_cx, list_length(x->jexpr) * sizeof(SiftAggPgExpr *));
+				mj->pg = sift_agg_pgexpr_open(ex_cx, ps,
+											  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
+											  mj->nin, pin);
+				mj->pg->restype = getBaseType(exprType((const Node *) je));
+				ex->map_joined[ji] = mj->pg;
+				MemoryContextSwitchTo(old);
+			}
+			mj->owned = false;
+		}
 		sift_vx_out_init(&mj->out, CurrentMemoryContext);
 		list_free(vars);
 		dc->njexpr++;
@@ -371,7 +250,8 @@ init_jexpr(SiftAggMapPreagg *m)
 		if (sift_agg_pgexpr_exec((const Node *) it.expr) && (ps == NULL || spec->exec->item[spec->derive[k].aux] == NULL))
 			return false;
 		for (int c = 0; c < it.nin; c++)
-			reads_ldim |= dc->ldim >= 0 && it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->ldim;
+			reads_ldim |= (dc->ldim >= 0 && it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->ldim) ||
+				(dc->kdim >= 0 && it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->kdim);
 		if (!reads_ldim)
 		{
 			for (int c = 0; c < it.nin; c++)
@@ -389,6 +269,7 @@ init_jexpr(SiftAggMapPreagg *m)
 			if (!bind_jexpr_in(m, mj, c, &it.col[c], u->pgslot[k][c], &pin[c]))
 				return false;
 		mj->pg = sift_agg_pgexpr_of(CurrentMemoryContext, spec, &spec->derive[k], &it, pin);
+		mj->owned = !(spec->exec != NULL && spec->exec->item[spec->derive[k].aux] != NULL);
 		sift_vx_out_init(&mj->out, CurrentMemoryContext);
 		dc->derive_on[k] = false;
 		dc->has_ldim_derive = true;
@@ -415,6 +296,28 @@ init_jexpr(SiftAggMapPreagg *m)
 	return true;
 }
 
+static void
+init_dim_vecs(const UnRun *u, int dim_idx, uint32 pay_used, SiftVec *vecs, uint64 **valids)
+{
+	const SiftAggExt *x = u->x;
+
+	for (int p = 0; p < x->dim[dim_idx].npay; p++)
+		if ((pay_used >> p) & 1)
+		{
+			const int	ps = sift_agg_pipe_dim_slot(u->pipe, dim_idx, p);
+			const SiftVecType vt = u->pipe->type[ps];
+
+			valids[p] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+			vecs[p] = (SiftVec) {
+				.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sift_gather_width(vt) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
+				.valid = valids[p],.dense = true,.type = vt,
+				.typid = vt == SVEC_DATUM ? x->dim[dim_idx].ptype[p] : InvalidOid,
+				.typlen = vt == SVEC_DATUM ? u->pipe->typlen[ps] : 0,
+				.typbyval = vt == SVEC_DATUM ? u->pipe->typbyval[ps] : false
+			};
+		}
+}
+
 bool
 sift_agg_map_dim_init(SiftAggMapPreagg *m)
 {
@@ -424,13 +327,39 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 
 	dc->ldim = -1;
 	dc->ldim_req = -1;
+	dc->kdim = -1;
+	dc->kdim_elem_key = -1;
+	dc->kdim_attr_key = -1;
+	dc->kdim_req = -1;
 	dc->month_derive_idx = -1;
 	dc->month_jexpr_idx = -1;
 	dc->month_date_slot = -1;
 	dc->month_iv_pay = -1;
 	for (int d = 0; d < u->x->ndims; d++)
-		if (!dim_ok(u, d, &dc->ldim))
+		if (!dim_ok(u, d, &dc->ldim, &dc->kdim))
 			return false;
+	if (dc->kdim >= 0)
+	{
+		const SiftAggXDim *xd = &u->x->dim[dc->kdim];
+		const SiftStarDim *dim = u->pipe->dim[dc->kdim];
+
+		if (m->has_count_rows && !sift_agg_kmap_dim_keys_unique(dim))
+			return false;
+		for (int k = 0; k < xd->nkeys; k++)
+			if (xd->fsrc[k] == SAGG_SRC_ELEM)
+				dc->kdim_elem_key = k;
+			else
+				dc->kdim_attr_key = k;
+		if (dc->kdim_attr_key >= 0)
+		{
+			const int	fslot = u->pipe->fslot[dc->kdim][dc->kdim_attr_key];
+			const bool	is_str = sift_agg_class(xd->ftype[dc->kdim_attr_key]) == SAGG_C_TEXT;
+
+			dc->kdim_req = add_req_leaf(dc, u->cols[fslot].leaf, is_str);
+			if (dc->kdim_req < 0)
+				return false;
+		}
+	}
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		const SiftAggCol *k = &spec->key[i];
@@ -502,7 +431,6 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 		return false;
 	if (dc->ldim >= 0)
 	{
-		const SiftAggExt *x = u->x;
 		const int	fslot = u->pipe->fslot[dc->ldim][0];
 
 		dc->ldim_req = add_req_leaf(dc, u->cols[fslot].leaf, false);
@@ -511,23 +439,23 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 		for (int i = 0; i < spec->nkeys; i++)
 			if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == dc->ldim)
 				dc->ldim_pay_used |= UINT32_C(1) << spec->key[i].slot;
-		if (!ldim_distinct_ok(m))
+		if (!sift_agg_map_ldim_distinct_ok(m))
 			return false;
-		for (int p = 0; p < x->dim[dc->ldim].npay; p++)
-			if ((dc->ldim_pay_used >> p) & 1)
+		init_dim_vecs(u, dc->ldim, dc->ldim_pay_used, dc->lvec, dc->lvalid);
+	}
+	if (dc->kdim >= 0)
+	{
+		for (int i = 0; i < spec->nkeys; i++)
+			if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == dc->kdim)
 			{
-				const int	ps = sift_agg_pipe_dim_slot(u->pipe, dc->ldim, p);
-				const SiftVecType vt = u->pipe->type[ps];
-
-				dc->lvalid[p] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
-				dc->lvec[p] = (SiftVec) {
-					.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sift_gather_width(vt) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-					.valid = dc->lvalid[p],.dense = true,.type = vt,
-					.typid = vt == SVEC_DATUM ? x->dim[dc->ldim].ptype[p] : InvalidOid,
-					.typlen = vt == SVEC_DATUM ? u->pipe->typlen[ps] : 0,
-					.typbyval = vt == SVEC_DATUM ? u->pipe->typbyval[ps] : false
-				};
+				if (spec->key[i].slot < 0 || spec->key[i].slot >= SIFT_STAR_MAX_PAY ||
+					spec->key[i].slot >= u->x->dim[dc->kdim].npay)
+					return false;
+				dc->kdim_pay_used |= UINT32_C(1) << spec->key[i].slot;
 			}
+		if (m->has_count_rows && !sift_agg_map_dim_kmap_keys_ok(m))
+			return false;
+		init_dim_vecs(u, dc->kdim, dc->kdim_pay_used, dc->kvec, dc->kvalid);
 	}
 	return true;
 }
@@ -897,6 +825,8 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 				dc->lvalid[p][n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
 	}
+	if (dc->kdim >= 0 && dc->kdim_pay_used != 0)
+		sift_agg_map_dim_kdim_cell(m, n);
 }
 
 void
@@ -916,6 +846,8 @@ sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n)
 	}
 	for (uint32 mask = dc->ldim_pay_used; mask != 0; mask &= mask - 1)
 		dc->lvec[pg_rightmost_one_pos32(mask)].len = (uint16) n;
+	for (uint32 mask = dc->kdim_pay_used; mask != 0; mask &= mask - 1)
+		dc->kvec[pg_rightmost_one_pos32(mask)].len = (uint16) n;
 }
 
 void
@@ -930,7 +862,10 @@ sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 
 		const SiftVec *in[SIFT_AGG_MAX_COLS];
 
 		for (int c = 0; c < mj->nin; c++)
-			in[c] = mj->is_attr[c] ? em->out[mj->pay[c]] : &dc->lvec[mj->pay[c]];
+			in[c] = mj->src_kind[c] == MJ_SRC_ATTR ? em->out[mj->pay[c]] :
+				mj->src_kind[c] == MJ_SRC_LDIM ? &dc->lvec[mj->pay[c]] :
+				mj->src_kind[c] == MJ_SRC_KDIM ? &dc->kvec[mj->pay[c]] :
+				&m->ev[0];
 		sift_agg_pgexpr_derive(mj->pg, in, bs, &mj->out);
 		if (!mj->is_jexpr)
 			em->out[em->ncols + em->nel + mj->idx] = &mj->out.vec;
@@ -960,6 +895,8 @@ sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n)
 			m->keyvec[i] = unconstify(SiftVec *, &dc->jexpr[dc->key_jexpr[i]].out.vec);
 		else if (dc->ldim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == dc->ldim)
 			m->keyvec[i] = unconstify(SiftVec *, &dc->lvec[k->slot]);
+		else if (dc->kdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == dc->kdim)
+			m->keyvec[i] = unconstify(SiftVec *, &dc->kvec[k->slot]);
 		else
 			m->keyvec[i] = em->out[p->key_slot[i]];
 	}
@@ -982,4 +919,6 @@ sift_agg_map_dim_batch_reset(SiftAggMapPreagg *m)
 	}
 	for (uint32 mask = dc->ldim_pay_used; mask != 0; mask &= mask - 1)
 		memset(dc->lvalid[pg_rightmost_one_pos32(mask)], 0, SIFT_VEC_WORDS * sizeof(uint64));
+	for (uint32 mask = dc->kdim_pay_used; mask != 0; mask &= mask - 1)
+		memset(dc->kvalid[pg_rightmost_one_pos32(mask)], 0, SIFT_VEC_WORDS * sizeof(uint64));
 }

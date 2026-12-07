@@ -38,13 +38,22 @@ typedef struct MapAttrKey
 	int			slot;			/* u->pipe->key_slot[key_idx] (< u->ncols) */
 } MapAttrKey;
 
+typedef enum MapJExprSrc
+{
+	MJ_SRC_ATTR = 0,			/* em->out[pay[c]] */
+	MJ_SRC_LDIM,				/* &dc->lvec[pay[c]] */
+	MJ_SRC_KDIM,				/* &dc->kvec[pay[c]] */
+	MJ_SRC_ELEM0				/* &m->ev[0] */
+} MapJExprSrc;
+
 typedef struct MapJExpr
 {
 	bool		is_jexpr;		/* true: x->jexpr[idx], false: spec->derive[idx] */
+	bool		owned;			/* true when mj->pg was opened per-scan and must be closed */
 	int			idx;
 	SiftAggPgExpr *pg;
 	int			nin;
-	bool		is_attr[SIFT_AGG_MAX_COLS];
+	uint8		src_kind[SIFT_AGG_MAX_COLS];
 	int			pay[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 } MapJExpr;
@@ -57,6 +66,14 @@ typedef struct MapDimCtx
 	uint32		ldim_pay_used;	/* bitmask of ldim payload cols gathered */
 	SiftVec		lvec[SIFT_STAR_MAX_PAY];
 	uint64	   *lvalid[SIFT_STAR_MAX_PAY];
+	int			kdim;			/* map-key LEFT JOIN lookup dim index, -1: none */
+	int			kdim_elem_key;	/* join key index (0 or 1) for SAGG_SRC_ELEM(slot=0) */
+	int			kdim_attr_key;	/* join key index (0 or 1) for SAGG_SRC_ATTR, -1 if 1-key */
+	int			kdim_req;		/* req[] index for kdim SAGG_SRC_ATTR join key, -1 if 1-key */
+	uint32		kdim_row;		/* current 1-based matched kdim row (0 = unmatched LEFT JOIN) */
+	uint32		kdim_pay_used;	/* bitmask of kdim payload cols gathered */
+	SiftVec		kvec[SIFT_STAR_MAX_PAY];
+	uint64	   *kvalid[SIFT_STAR_MAX_PAY];
 	int			nreq;
 	MapReqLeaf	req[SIFT_AGG_MAX_KEYS * 2 + 1];
 	int			nattr;
@@ -177,5 +194,37 @@ extern void sift_agg_map_dim_emit_prep(SiftAggMapPreagg *m, uint32 n);
 extern void sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 n);
 extern void sift_agg_map_dim_build_keys(SiftAggMapPreagg *m, uint32 n);
 extern void sift_agg_map_dim_batch_reset(SiftAggMapPreagg *m);
+
+typedef struct MapKmapOps
+{
+	bool		(*cell_passes) (const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
+	void		(*cell_dims) (SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n);
+	void		(*prep_batch) (SiftAggMapPreagg *m, uint32 n, bool eval_derives);
+	void		(*batch_reset) (SiftAggMapPreagg *m);
+} MapKmapOps;
+
+typedef uint32 (*MapFoldDistFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+								 const SiftPreaggGroupHdr *grp, int j, uint8 mode, int d, bool is_str,
+								 int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n);
+typedef uint32 (*MapFoldCellFn) (SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
+								 uint32 cmatch, uint32 n);
+
+/* map_preagg_kmap.c */
+extern bool sift_agg_on_const_true(List *on);
+extern bool sift_agg_map_dim_kdim_ok(const UnRun *u, int d, int *kdim_out);
+extern void sift_agg_map_dim_close(SiftAggMapPreagg *m);
+extern bool sift_agg_map_ldim_distinct_ok(const SiftAggMapPreagg *m);
+extern bool sift_agg_kmap_dim_keys_unique(const SiftStarDim *dim);
+extern bool sift_agg_map_dim_kmap_keys_ok(const SiftAggMapPreagg *m);
+extern uint32 sift_agg_map_dim_kdim_first(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp);
+extern uint32 sift_agg_map_dim_kdim_next(const SiftAggMapPreagg *m, uint32 dr);
+extern void sift_agg_map_dim_kdim_cell(SiftAggMapPreagg *m, uint32 n);
+extern uint32 sift_agg_map_kmap_fold_dist(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran,
+										  const SiftPreaggGroupHdr *grp, int j, uint8 mode, int d, bool is_str,
+										  int64 zval, int nb, uint32 cap, uint32 cmatch, uint32 n, MapFoldDistFn fn);
+extern uint32 sift_agg_map_kmap_fold_cell(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp,
+										  uint32 cmatch, uint32 n, MapFoldCellFn fn);
+extern bool sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+												 const SiftPreaggGran *gran, uint32 nmatch, const MapKmapOps *ops);
 
 #endif							/* SIFT_COL_F2_AGG_MAP_PREAGG_INT_H */
