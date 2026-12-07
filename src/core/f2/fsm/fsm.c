@@ -22,6 +22,7 @@
 #include "utils/wait_event.h"
 
 #include "col/f2/meta.h"
+#include "core/damage.h"
 #include "col/f2/vacuum/run.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
@@ -382,15 +383,19 @@ sift_fsm_push_free_run(FsmCtx *c, BlockNumber start, uint32 n)
 	while (n > 0)
 	{
 		SiftXlog	x = {0};
-		uint32		done = sift_fsm_push_free_run_step(c, &x, start, n, InterruptHoldoffCount);
+		uint32		done;
 
+		CHECK_FOR_INTERRUPTS();
+		done = sift_fsm_push_free_run_step(c, &x, start, n, InterruptHoldoffCount);
 		if (done == 0)
-			sift_fsm_grow_meta(c);
-		else
 		{
-			start += done;
-			n -= done;
+			sift_fsm_grow_meta(c);
+			done = sift_fsm_push_free_run_step(c, &x, start, n, InterruptHoldoffCount);
+			if (done == 0)
+				SIFT_CORRUPT(c->rel, "The allocator could not enqueue a free run after growing its reserve.");
 		}
+		start += done;
+		n -= done;
 	}
 }
 
@@ -423,8 +428,13 @@ alloc_locked(FsmCtx *c, uint32 nblocks)
 {
 	SiftExtent	e;
 
-	while (!take_extent(c, find_class(c, class_ceil(nblocks)), nblocks, &e))
-		;
+	CHECK_FOR_INTERRUPTS();
+	if (!take_extent(c, find_class(c, class_ceil(nblocks)), nblocks, &e))
+	{
+		sift_fsm_ctx_exclusive(c);
+		if (!take_extent(c, find_class(c, class_ceil(nblocks)), nblocks, &e))
+			SIFT_CORRUPT(c->rel, "A free run disappeared while the allocator held it exclusively.");
+	}
 	return e;
 }
 
@@ -582,10 +592,16 @@ alloc_stream_cb(FsmCtx *c, void *arg)
 		uint64		spare = (uint64) (a->max - a->n) - eof_extents(a->nblocks);
 		int			cls = sift_fsm_class_floor(top), k = spare > 0 ? find_class(c, cls) : SIFT_FSM_NCLASSES, small = -1;
 
+		CHECK_FOR_INTERRUPTS();
 		if (k == SIFT_FSM_NCLASSES && spare > 0 && (small = reuse_class(c, a->nblocks, cls, a->max - a->n, &k)) >= 0)
 			cls = small;
 		if (!take_extent(c, k, k == SIFT_FSM_NCLASSES ? top : SIFT_FSM_CLASS_BLOCKS(cls), &a->out[a->n]))
+		{
+			if (!c->shared)
+				SIFT_CORRUPT(c->rel, "A free run disappeared while the allocator held it exclusively.");
+			sift_fsm_ctx_exclusive(c);
 			continue;
+		}
 		a->nblocks -= a->out[a->n++].nblocks;
 	}
 }
@@ -705,10 +721,7 @@ sift_fsm_alloc_meta_page(Relation rel)
 	blk = sift_fsm_alloc_meta_page_try(rel, &c, &grew, holdoff);
 	sift_fsm_ctx_close(&c);
 	if (grew)
-	{
 		meta_pool_entry(rel)->dry = false;
-		(void) meta_pool_refill(rel);
-	}
 	return blk;
 }
 
@@ -780,18 +793,23 @@ sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId s
 void
 sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *out, ExtVec *pages)
 {
+	BlockNumber left = RelationGetNumberOfBlocks(rel);
+
 	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
 	{
-		Buffer		buf = sift_fsm_share_list_page(rel, blk, size_class);
-		Page		page = BufferGetPage(buf);
+		Buffer		buf;
+		Page		page;
 
+		CHECK_FOR_INTERRUPTS();
+		if (left-- == 0)
+			SIFT_CORRUPT(rel, "An allocator list loops.");
+		buf = sift_fsm_share_list_page(rel, blk, size_class);
+		page = BufferGetPage(buf);
 		for (uint32 i = 0; i < FSMP(page)->nentries; i++)
 			sift_fsm_extvec_add(out, FSMP(page)->ext[i].start, FSMP(page)->ext[i].nblocks, FSMP(page)->ext[i].safexid);
 		sift_fsm_extvec_add(pages, blk, 1, InvalidFullTransactionId);
 		blk = FSMP(page)->next_blk;
 		UnlockReleaseBuffer(buf);
-		if (pages->n > (Size) RelationGetNumberOfBlocks(rel) + 1)
-			SIFT_CORRUPT(rel, "An allocator list loops.");
 	}
 }
 

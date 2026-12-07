@@ -2,6 +2,10 @@
  * core/f2/fsm/reclaim.c - the reclaim of the allocator of format major 2 (core/f2/fsm/fsm.h): the matured extents of the quarantine join the free lists, and the lists are written anew.
  */
 #include "core/host.h"
+
+#include "miscadmin.h"
+
+#include "core/damage.h"
 #include "core/limits.h"
 
 #include "col/f2/meta.h"
@@ -254,6 +258,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 
 	for (;;)
 	{
+		CHECK_FOR_INTERRUPTS();
 		MemoryContextReset(scratch);
 		BlockNumber hw = new_hw != NULL ? sift_fsm_high_water(c) : 0,
 					cut = InvalidBlockNumber;
@@ -290,6 +295,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 				const SiftFsmExtent *q = &queue.v[i];
 				bool		meta = sift_fsm_dir_find(&dir, q->start) >= 0;
 
+				CHECK_FOR_INTERRUPTS();
 				if (!matured(c, q->safexid, horizon, lag, vacuum_reading) || (meta_only && !meta))
 					sift_fsm_extvec_add(&pending, q->start, q->nblocks, q->safexid);
 				else
@@ -307,6 +313,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 			{
 				for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 				{
+					CHECK_FOR_INTERRUPTS();
 					old_head[k] = m->class_head[k];
 					if (!meta_only)
 						sift_fsm_walk_list(rel, old_head[k], k, &listed[k], &listed_pages[k]);
@@ -737,15 +744,13 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 
 		for (uint32 rotated = 0;;)
 		{
-			bool		any_eligible = false;
-
+			CHECK_FOR_INTERRUPTS();
 			conflict = InvalidFullTransactionId;
 			buf = sift_fsm_lock_list_page(rel, head, SIFT_FSM_CLASS_QUEUE);
 			q = FSMP(BufferGetPage(buf));
 			for (int i = 0; i < q->nentries; i++)
 			{
 				eligible[i] = matured(c, q->ext[i].safexid, horizon, lag, vacuum_reading);
-				any_eligible |= eligible[i];
 				if (eligible[i] && FullTransactionIdFollows(q->ext[i].safexid, conflict))
 					conflict = q->ext[i].safexid;
 			}
@@ -754,7 +759,10 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 			{
 				SiftXlog	x = {0};
 				bool		rotate_next = false;
-				int			res = reclaim_step_try(c, &x, &head, &first_head, rotated, eligible, &promoted, conflict, &rotate_next, InterruptHoldoffCount);
+				int			res;
+
+				CHECK_FOR_INTERRUPTS();
+				res = reclaim_step_try(c, &x, &head, &first_head, rotated, eligible, &promoted, conflict, &rotate_next, InterruptHoldoffCount);
 
 				if (res == 2)
 				{
@@ -766,14 +774,12 @@ sift_fsm_reclaim_batch(FsmCtx *c)
 					if (rotate_next && head != InvalidBlockNumber && head != first_head)
 					{
 						rotated++;
-						goto next_page;
+						break;
 					}
 					c->in_reclaim = false;
 					return;
 				}
 			}
-next_page:;
-			(void) any_eligible;
 		}
 	}
 	c->in_reclaim = false;
@@ -871,15 +877,14 @@ queue_tail_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 void
 sift_fsm_queue_new_tail(FsmCtx *c)
 {
-	bool		done = false;
+	SiftXlog	x = {0};
 
-	while (!done)
+	CHECK_FOR_INTERRUPTS();
+	if (!queue_tail_try(c, &x, InterruptHoldoffCount))
 	{
-		SiftXlog	x = {0};
-
-		done = queue_tail_try(c, &x, InterruptHoldoffCount);
-		if (!done)
-			sift_fsm_grow_meta(c);
+		sift_fsm_grow_meta(c);
+		if (!queue_tail_try(c, &x, InterruptHoldoffCount))
+			SIFT_CORRUPT(c->rel, "The allocator could not append a quarantine page after growing its reserve.");
 	}
 }
 

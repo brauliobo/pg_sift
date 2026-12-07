@@ -330,6 +330,8 @@ typedef struct SiftPartMove
 	int			nfreed;
 } SiftPartMove;
 
+struct SiftUncommittedGuard;
+extern SiftPartMove sift_part_move_tail_guarded(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto, struct SiftUncommittedGuard *guard);
 extern SiftPartMove sift_part_move_tail(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto);
 
 /* A huge-allocation byte buffer for sections and wide granules that can exceed the 1 GiB StringInfo limit */

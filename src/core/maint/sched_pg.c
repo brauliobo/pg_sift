@@ -397,14 +397,23 @@ sift_maint_rel_vacuum_begin(Oid relid)
 			return false;
 	}
 	rel_held[n_rel_held++] = (HeldRel) {MyDatabaseId, relid, GetCurrentSubTransactionId()};
-	while (sift_maint_rel_claimed(m, MyDatabaseId, relid))
+	PG_TRY();
 	{
-		CHECK_FOR_INTERRUPTS();
-		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
-						 5, sift_wait_event(SIFT_WAIT_NAP));
-		ResetLatch(MyLatch);
-		(void) sift_maint_reap(m, &sift_maint_server_host);
+		while (sift_maint_rel_claimed(m, MyDatabaseId, relid))
+		{
+			CHECK_FOR_INTERRUPTS();
+			(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
+							 5, sift_wait_event(SIFT_WAIT_NAP));
+			ResetLatch(MyLatch);
+			(void) sift_maint_reap(m, &sift_maint_server_host);
+		}
 	}
+	PG_CATCH();
+	{
+		sift_maint_rel_vacuum_end(relid, false);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return true;
 }
 

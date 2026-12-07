@@ -741,6 +741,7 @@ col/f2/heap_probe.h
 col/f2/inspect.c
 col/f2/journal.c
 col/f2/journal.h
+col/f2/journal_create.c
 col/f2/key_sig.c
 col/f2/key_sig.h
 col/f2/kll/kll.c

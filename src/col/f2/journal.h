@@ -75,6 +75,8 @@ extern bool sift_f2_journal_on(Relation index);
  * The journal of the index, made when the identities of the triggers it was made under are not the ones now (a new lineage, the records start at the next transaction id): the caller holds the
  * writers of the table out (ShareLock on it). The index must track a key column that is an int2, int4 or int8.
  */
+extern void sift_f2_journal_create(Relation index, SiftKeyJrnlHeader *h);
+extern void sift_f2_journal_init_page(Page page, const SiftKeyJrnlHeader *h, bool header);
 extern uint64 sift_f2_journal_make(Relation heap, Relation index, bool drained);
 /* Whether the index has the journal its table's triggers feed: a connection to it needs no lock of the table */
 extern bool sift_f2_journal_ready(Relation heap, Relation index);

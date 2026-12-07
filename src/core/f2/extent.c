@@ -5,7 +5,7 @@
 
 #include "core/f2/chain_io.h"
 #include "core/f2/extent.h"
-#include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/walk.h"
 #include "core/page_io.h"
 
@@ -21,7 +21,7 @@ typedef struct ExtListArg
 static BlockNumber
 meta_page(Relation rel, void *arg)
 {
-	return sift_fsm_alloc_meta_page(rel);
+	return sift_uncommitted_guard_alloc_meta(arg, rel);
 }
 
 static void
@@ -41,11 +41,17 @@ extlist_fill(char *img, int from, int cnt, BlockNumber next, void *arg)
 
 /* STOR[STOR-WAL-03]: batch GenericXLog writes (up to 4 pages/record; -15% meta WAL) */
 BlockNumber
-sift_extlist_write(Relation rel, uint64 part_gen, uint32 part_id, const SiftExtent *ext, int n)
+sift_extlist_write_guarded(Relation rel, uint64 part_gen, uint32 part_id, const SiftExtent *ext, int n, SiftUncommittedGuard *guard)
 {
 	ExtListArg	a = {part_gen, part_id, ext};
 
-	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_EXTLIST_CAP, meta_page, NULL, extlist_fill, &a});
+	return sift_f2_chain_write(rel, &(SiftChainSpec) {n, SIFT_EXTLIST_CAP, meta_page, guard, extlist_fill, &a});
+}
+
+BlockNumber
+sift_extlist_write(Relation rel, uint64 part_gen, uint32 part_id, const SiftExtent *ext, int n)
+{
+	return sift_extlist_write_guarded(rel, part_gen, part_id, ext, n, NULL);
 }
 
 typedef struct ExtReadArg

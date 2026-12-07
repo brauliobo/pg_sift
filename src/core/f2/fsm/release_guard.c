@@ -169,26 +169,44 @@ sift_uncommitted_guard_init(SiftUncommittedGuard *g, Relation rel)
 	g->armed = true;
 }
 
+static void
+reserve_extents(SiftUncommittedGuard *g, int n)
+{
+	if (g->next + n > g->cap_ext)
+	{
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
+		int			ncap = Max(g->cap_ext * 2, g->next + n);
+		SiftExtent *nv = g->ext == g->ext_inline
+			? memcpy(palloc((Size) ncap * sizeof(SiftExtent)), g->ext, (Size) g->next * sizeof(SiftExtent))
+			: repalloc(g->ext, (Size) ncap * sizeof(SiftExtent));
+
+		g->ext = nv;
+		g->cap_ext = ncap;
+		MemoryContextSwitchTo(old);
+	}
+}
+
+BlockNumber
+sift_uncommitted_guard_alloc_meta(SiftUncommittedGuard *g, Relation rel)
+{
+	BlockNumber blk;
+
+	if (g != NULL)
+		reserve_extents(g, 1);
+	blk = sift_fsm_alloc_meta_page(rel);
+	if (g != NULL)
+		g->ext[g->next++] = (SiftExtent) {blk, 1};
+	return blk;
+}
+
 void
 sift_uncommitted_guard_track_extents(SiftUncommittedGuard *g, const SiftExtent *ext, int n)
 {
 	if (g == NULL || !g->armed || ext == NULL || n <= 0)
 		return;
-	if (g->next + n > g->cap_ext)
-	{
-		MemoryContext old = MemoryContextSwitchTo(g->cx);
-		int			ncap = Max(g->cap_ext * 2, g->next + n);
-		SiftExtent *nv;
-
-		g->may_orphan = true;
-		nv = g->ext == g->ext_inline
-			? memcpy(palloc((Size) ncap * sizeof(SiftExtent)), g->ext, (Size) g->next * sizeof(SiftExtent))
-			: repalloc(g->ext, (Size) ncap * sizeof(SiftExtent));
-		g->ext = nv;
-		g->cap_ext = ncap;
-		g->may_orphan = false;
-		MemoryContextSwitchTo(old);
-	}
+	g->may_orphan = true;
+	reserve_extents(g, n);
+	g->may_orphan = false;
 	memcpy(g->ext + g->next, ext, (Size) n * sizeof(SiftExtent));
 	g->next += n;
 }
@@ -271,4 +289,16 @@ sift_uncommitted_guard_finish(SiftUncommittedGuard *g, bool committed)
 	else
 		sift_uncommitted_guard_abort_quiet(g);
 	RESUME_INTERRUPTS();
+}
+
+void
+sift_uncommitted_guard_rethrow(SiftUncommittedGuard *g, bool committed)
+{
+	ErrorData  *edata;
+
+	MemoryContextSwitchTo(g->cx);
+	edata = CopyErrorData();
+	FlushErrorState();
+	sift_uncommitted_guard_finish(g, committed);
+	ReThrowError(edata);
 }

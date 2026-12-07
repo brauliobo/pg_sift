@@ -818,14 +818,17 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 	SiftColMetaPageData meta = sift_col_meta_read(rel);
 	TimestampTz start = GetCurrentTimestamp();
 	uint64		manifest_before = meta.manifest_version;
-	/* STOR[STOR-TBL-01]: vacuum_rel resolves UNSPECIFIED to ENABLED/DISABLED before the AM runs, so the gate is the resolved value (tail shrink of the free trailing extents) */
-	const bool	truncate = params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
-	const bool	skip_indexes = params->index_cleanup == VACOPTVALUE_DISABLED;
+	const bool	failsafe = VacuumFailsafeActive || vacuum_xid_failsafe_check(&cutoffs);
+	const bool	truncate = !failsafe && params->truncate == VACOPTVALUE_ENABLED && store->opts.vacuum_truncate;
+	const bool	skip_indexes = failsafe || params->index_cleanup == VACOPTVALUE_DISABLED;
 	const bool	keep_dead = skip_indexes && rel->rd_rel->relhasindex;
 	volatile bool vac_hold = false;
 	volatile bool vac_succeeded = false;
 
-	if (!sift_worker_paced())
+	VacuumFailsafeActive = failsafe;
+	if (failsafe)
+		VacuumCostActive = false;
+	else if (!sift_worker_paced())
 		VacuumUpdateCosts();
 	if (AmAutoVacuumWorkerProcess())
 		sift_f2_pace_begin();

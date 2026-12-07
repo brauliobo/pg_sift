@@ -30,6 +30,8 @@ StaticAssertDecl(offsetof(SiftExtentListPageData, ext) == 24, "SiftExtentListPag
 #define SIFT_EXTLIST_CAP		((SIFT_PAGE_PAYLOAD - offsetof(SiftExtentListPageData, ext)) / sizeof(SiftExtent))
 
 /* Writes the n >= 1 extents to a chain of pages taken from the metadata slabs; the first block of it */
+struct SiftUncommittedGuard;
+extern BlockNumber sift_extlist_write_guarded(Relation rel, uint64 part_gen, uint32 part_id, const SiftExtent *ext, int n, struct SiftUncommittedGuard *guard);
 extern BlockNumber sift_extlist_write(Relation rel, uint64 part_gen, uint32 part_id, const SiftExtent *ext, int n);
 
 /* Reads the n extents of the chain at head (ERROR when the chain holds another number); the blocks of its pages are appended to pages when it is not NULL */

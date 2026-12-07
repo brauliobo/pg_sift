@@ -554,16 +554,17 @@ check_key(Relation heap, Relation index)
 						errhint("The key of the parent index is an int2, int4 or int8 column.")));
 }
 
-static void
-set_anchor(Relation index, BlockNumber blk)
+void
+sift_f2_journal_init_page(Page page, const SiftKeyJrnlHeader *h, bool header)
 {
-	SiftXlog	x = sift_xlog_start(index);
-	Page		p0 = sift_xlog_register(&x, sift_col_meta_lock(index, BUFFER_LOCK_EXCLUSIVE), 0);
-	SiftColMetaPageData *m = SIFT_COL_META(p0);
-
-	m->jrnl_blk = blk;
-	sift_meta_seal(p0, m->common.struct_size);
-	sift_xlog_done(&x);
+	page_init(page, h->lineage);
+	if (header)
+	{
+		*JH(page) = *h;
+		header_seal(page);
+	}
+	else
+		slot_seal(page);
 }
 
 static uint64
@@ -599,7 +600,6 @@ uint64
 sift_f2_journal_make(Relation heap, Relation index, bool drained)
 {
 	SiftKeyJrnlHeader h = {0};
-	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(index);
 	bool		have;
 
 	check_key(heap, index);
@@ -615,24 +615,7 @@ sift_f2_journal_make(Relation heap, Relation index, bool drained)
 		sift_xlog_done(&x);
 	}
 	else
-	{
-		BlockNumber head = sift_fsm_alloc_meta_page(index);
-		Page		pg;
-
-		for (int s = 0; s < SIFT_KJ_SLOTS; s++)
-		{
-			h.slot_blk[s] = sift_fsm_alloc_meta_page(index);
-			pg = sift_newlog_page(&log, h.slot_blk[s]);
-			page_init(pg, h.lineage);
-			slot_seal(pg);
-		}
-		pg = sift_newlog_page(&log, head);
-		page_init(pg, h.lineage);
-		*JH(pg) = h;
-		header_seal(pg);
-		sift_newlog_end(&log);
-		set_anchor(index, head);
-	}
+		sift_f2_journal_create(index, &h);
 	sift_col_rel(index)->journal_known = false;
 	CacheInvalidateRelcache(index);
 	return h.lineage;

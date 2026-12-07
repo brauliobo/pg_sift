@@ -229,60 +229,71 @@ vacuumcleanup_index(void *arg)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftDirSnapshot *snap;
 	SiftErrCtx	ctx;
-	bool		began,
-				limited,
-				vac_hold = !AmAutoVacuumWorkerProcess() ? sift_maint_rel_vacuum_begin(RelationGetRelid(index)) : false,
-				vac_owed = false;
+	bool		limited;
+	const Oid	relid = RelationGetRelid(index);
+	const bool	vac_hold = !AmAutoVacuumWorkerProcess() && sift_maint_rel_vacuum_begin(relid);
+	volatile bool keep_hold = false,
+				vac_succeeded = false;
 	SiftMemTracker mt_index_vacuum;
 
-	sift_mem_init_sub(&mt_index_vacuum, "index_vacuum", cx, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
+	PG_TRY();
+	{
+		bool		began, vac_owed;
 
-	maint_lock_mode(index, true, ops->step_lock);
-	sift_errctx_push(&ctx, RelationGetRelid(index));
-	began = sift_progress_begin(index, SIFT_JOB_VACUUM);
-	sift_progress_phase(index, "promote");
-	if (ops->vacuum_seal)
-		ops->vacuum_seal(index);
-	promote_locked(ops, index, false, false);
-	if (ops->vacuum_log)
-		ops->vacuum_log(info);
-	if (skipped && ops->vacuum_skipped)
-		ops->vacuum_skipped(index, info->heaprel);
-	if (ops->vacuum_heap)
-		ops->vacuum_heap(index, info->heaprel);
-	if (ops->vacuum_net)
-		ops->vacuum_net(index);
-	sift_progress_phase(index, "merge");
-	limited = vacuum_merge(ops, index, info->message_level);
-	sift_mem_assert_within(&mt_index_vacuum);
-	SIFT_TEST_GATE(sift_test_cleanup_gate, 2);
-	if (ops->vacuum_refresh)
-		ops->vacuum_refresh(index);
-	relock_exclusive(ops, index);
-	sift_recycle(index);
-	sift_maint_orphan_sweep(index);
-	sift_progress_phase(index, "space");
-	vac_owed = sift_vacuum_owes(info, owed_space, ops);
-	if (!vac_owed)
-		vacuum_space(ops, index, info->message_level);
-	sift_progress_end(began);
-	sift_errctx_pop(&ctx);
-	sift_maint_unlock(index);
-	if (vac_hold && !vac_owed)
-		sift_maint_rel_vacuum_end(RelationGetRelid(index), !limited);
-	if (limited && ops->worker == SIFT_WK_BM25_READ_PROMOTE)
-		request_merges(index);
-	if (ops->vacuum_done)
-		ops->vacuum_done(index);
-	snap = sift_dir_read(index);
-	stats->num_pages = RelationGetNumberOfBlocks(index);
-	stats->estimated_count = false;
-	if (stats->num_index_tuples == 0)
-		for (int i = 0; i < snap->nsegs; i++)
-			stats->num_index_tuples += snap->segs[i].ndocs;
-	sift_dir_free(snap);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
+		sift_mem_init_sub(&mt_index_vacuum, "index_vacuum", cx, false, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1));
+		maint_lock_mode(index, true, ops->step_lock);
+		sift_errctx_push(&ctx, RelationGetRelid(index));
+		began = sift_progress_begin(index, SIFT_JOB_VACUUM);
+		sift_progress_phase(index, "promote");
+		if (ops->vacuum_seal)
+			ops->vacuum_seal(index);
+		promote_locked(ops, index, false, false);
+		if (ops->vacuum_log)
+			ops->vacuum_log(info);
+		if (skipped && ops->vacuum_skipped)
+			ops->vacuum_skipped(index, info->heaprel);
+		if (ops->vacuum_heap)
+			ops->vacuum_heap(index, info->heaprel);
+		if (ops->vacuum_net)
+			ops->vacuum_net(index);
+		sift_progress_phase(index, "merge");
+		limited = vacuum_merge(ops, index, info->message_level);
+		sift_mem_assert_within(&mt_index_vacuum);
+		SIFT_TEST_GATE(sift_test_cleanup_gate, 2);
+		if (ops->vacuum_refresh)
+			ops->vacuum_refresh(index);
+		relock_exclusive(ops, index);
+		sift_recycle(index);
+		sift_maint_orphan_sweep(index);
+		sift_progress_phase(index, "space");
+		vac_owed = sift_vacuum_owes(info, owed_space, ops);
+		if (!vac_owed)
+			vacuum_space(ops, index, info->message_level);
+		sift_progress_end(began);
+		sift_errctx_pop(&ctx);
+		sift_maint_unlock(index);
+		if (limited && ops->worker == SIFT_WK_BM25_READ_PROMOTE)
+			request_merges(index);
+		if (ops->vacuum_done)
+			ops->vacuum_done(index);
+		snap = sift_dir_read(index);
+		stats->num_pages = RelationGetNumberOfBlocks(index);
+		stats->estimated_count = false;
+		if (stats->num_index_tuples == 0)
+			for (int i = 0; i < snap->nsegs; i++)
+				stats->num_index_tuples += snap->segs[i].ndocs;
+		sift_dir_free(snap);
+		MemoryContextSwitchTo(old);
+		MemoryContextDelete(cx);
+		vac_succeeded = !limited;
+		keep_hold = vac_owed;
+	}
+	PG_FINALLY();
+	{
+		if (vac_hold && !keep_hold)
+			sift_maint_rel_vacuum_end(relid, vac_succeeded);
+	}
+	PG_END_TRY();
 }
 
 IndexBulkDeleteResult *

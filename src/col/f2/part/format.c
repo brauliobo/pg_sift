@@ -12,6 +12,8 @@
 #include "core/f2/bulk_run.h"
 #include "core/f2/extent.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
+#include "core/f2/chain_io.h"
 #include "core/f2/io_stream.h"
 #include "core/maint/maint.h"
 #include "col/f2/tier/tier.h"
@@ -887,8 +889,14 @@ move_stream_pieces(Relation rel, const SiftPart *part, BlockNumber cut, const Si
 }
 
 /* The header page of the part with the extents ext[0..next) in place of its own: the sections it keeps inline follow the extents it holds, the rest of the list goes to a chain of its own */
+static void
+copy_moved_header(char *img, int p, const BlockNumber *blks, int n, void *arg)
+{
+	memcpy(img, arg, BLCKSZ);
+}
+
 static BlockNumber
-write_moved_header(Relation rel, const SiftPart *part, const SiftExtent *ext, int next, BlockNumber *extlist, uint32 *ninline_out)
+write_moved_header(Relation rel, const SiftPart *part, const SiftExtent *ext, int next, BlockNumber *extlist, uint32 *ninline_out, SiftUncommittedGuard *guard)
 {
 	Page		page = read_page_copy(rel, part->header_blk);
 	SiftPartHeaderData *h = PHDR(page);
@@ -897,7 +905,6 @@ write_moved_header(Relation rel, const SiftPart *part, const SiftExtent *ext, in
 				old_meta = h->inline_meta_off,
 				ninline = Min((uint32) ((SIFT_PAGE_PAYLOAD - fixed - h->inline_meta_len) / sizeof(SiftExtent)), (uint32) next),
 				meta = h->inline_meta_len > 0 ? fixed + ninline * sizeof(SiftExtent) : 0;
-	SiftXlog	x;
 	BlockNumber blk;
 
 	*extlist = InvalidBlockNumber;
@@ -911,22 +918,20 @@ write_moved_header(Relation rel, const SiftPart *part, const SiftExtent *ext, in
 	}
 	memcpy(SiftPageGetData(page) + fixed, ext, ninline * sizeof(SiftExtent));
 	if ((int) ninline < next)
-		*extlist = sift_extlist_write(rel, h->part_gen, h->part_id, ext + ninline, next - ninline);
+		*extlist = sift_extlist_write_guarded(rel, h->part_gen, h->part_id, ext + ninline, next - ninline, guard);
 	h->total_extents = next;
 	h->ninline_extents = ninline;
 	h->extlist_blk = *extlist;
 	h->inline_meta_off = meta;
 	SiftPageSetUsed(page, fixed + ninline * sizeof(SiftExtent) + h->inline_meta_len);
 	sift_page_seal(page);
-	blk = sift_fsm_alloc_meta_page(rel);
-	x = sift_xlog_start(rel);
-	memcpy(sift_xlog_register(&x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE), page, BLCKSZ);
-	sift_xlog_done(&x);
+	blk = sift_uncommitted_guard_alloc_meta(guard, rel);
+	sift_f2_pages_write(rel, &blk, 1, copy_moved_header, page);
 	return blk;
 }
 
 SiftPartMove
-sift_part_move_tail(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto)
+sift_part_move_tail_guarded(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto, SiftUncommittedGuard *guard)
 {
 	int			n = part->hdr.total_extents,
 				next,
@@ -943,21 +948,30 @@ sift_part_move_tail(Relation rel, const SiftPart *part, BlockNumber cut, const S
 
 	Assert(!part->is_packed && part->remote == NULL);
 	next = move_stream_pieces(rel, part, cut, to, nto, ext, freed, &nfreed);
-	mv.header_blk = write_moved_header(rel, part, ext, next, &extlist, &ninline);
+	mv.header_blk = write_moved_header(rel, part, ext, next, &extlist, &ninline, guard);
 	freed[nfreed++] = (SiftExtent) {part->header_blk, 1};
 	for (int i = 0; i < part->nextlist_pages; i++)
 		freed[nfreed++] = (SiftExtent) {part->extlist_pages[i], 1};
-	if (extlist != InvalidBlockNumber)
-		pfree(sift_extlist_read(rel, extlist, part->hdr.part_gen, part->hdr.part_id, next - (int) ninline, &list_pages, &nlist));
-	mv.made = palloc((1 + nlist + nto) * sizeof(SiftExtent));
-	mv.made[nnew++] = (SiftExtent) {mv.header_blk, 1};
-	for (int i = 0; i < nlist; i++)
-		mv.made[nnew++] = (SiftExtent) {list_pages[i], 1};
-	for (int i = 0; i < nto; i++)
-		mv.made[nnew++] = to[i];
-	mv.nmade = nnew;
+	if (guard == NULL)
+	{
+		if (extlist != InvalidBlockNumber)
+			pfree(sift_extlist_read(rel, extlist, part->hdr.part_gen, part->hdr.part_id, next - (int) ninline, &list_pages, &nlist));
+		mv.made = palloc((1 + nlist + nto) * sizeof(SiftExtent));
+		mv.made[nnew++] = (SiftExtent) {mv.header_blk, 1};
+		for (int i = 0; i < nlist; i++)
+			mv.made[nnew++] = (SiftExtent) {list_pages[i], 1};
+		for (int i = 0; i < nto; i++)
+			mv.made[nnew++] = to[i];
+		mv.nmade = nnew;
+	}
 	mv.freed = freed;
 	mv.nfreed = nfreed;
 	pfree(ext);
 	return mv;
+}
+
+SiftPartMove
+sift_part_move_tail(Relation rel, const SiftPart *part, BlockNumber cut, const SiftExtent *to, int nto)
+{
+	return sift_part_move_tail_guarded(rel, part, cut, to, nto, NULL);
 }

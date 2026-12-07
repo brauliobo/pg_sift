@@ -5,6 +5,10 @@
  */
 #include "core/host.h"
 
+#include "miscadmin.h"
+
+#include "core/damage.h"
+
 #include "col/f2/meta.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
@@ -248,10 +252,15 @@ void
 sift_fsm_claim_slab(FsmCtx *c)
 {
 	SiftXlog	x = {0};
-	BlockNumber emptied = claim_slab_try(c, &x, InterruptHoldoffCount);
+	uint32		before = sift_fsm_stats_fast(c->rel).meta_free;
+	BlockNumber emptied;
 
+	CHECK_FOR_INTERRUPTS();
+	emptied = claim_slab_try(c, &x, InterruptHoldoffCount);
 	if (emptied != InvalidBlockNumber)
 		sift_fsm_slab_mark(c->rel, &emptied, 1, true);
+	if (sift_fsm_stats_fast(c->rel).meta_free <= before)
+		SIFT_CORRUPT(c->rel, "Claiming an allocator slab did not make metadata pages available.");
 }
 
 static pg_noinline void
@@ -357,15 +366,17 @@ meta_take_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 BlockNumber
 sift_fsm_alloc_meta_locked(FsmCtx *c)
 {
-	BlockNumber blk = InvalidBlockNumber;
+	SiftXlog	x = {0};
+	BlockNumber blk;
 
-	while (blk == InvalidBlockNumber)
+	CHECK_FOR_INTERRUPTS();
+	blk = meta_take_try(c, &x, InterruptHoldoffCount);
+	if (blk == InvalidBlockNumber)
 	{
-		SiftXlog	x = {0};
-
+		sift_fsm_grow_meta(c);
 		blk = meta_take_try(c, &x, InterruptHoldoffCount);
 		if (blk == InvalidBlockNumber)
-			sift_fsm_grow_meta(c);
+			SIFT_CORRUPT(c->rel, "The allocator could not take a metadata page after growing its reserve.");
 	}
 	return blk;
 }
@@ -506,10 +517,10 @@ sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff
 
 	PG_TRY();
 	{
-		blk = sift_fsm_alloc_meta_locked(c);
 		*grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(c);
 		if (*grew)
 			sift_fsm_grow_meta(c);
+		blk = sift_fsm_alloc_meta_locked(c);
 	}
 	PG_CATCH();
 	{

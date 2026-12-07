@@ -1,0 +1,1 @@
+col/f2/journal_make_guard	src/col/f2/journal.c:sift_f2_journal_make src/col/f2/journal_create.c:sift_f2_journal_create src/core/f2/fsm/release_guard.c:sift_uncommitted_guard_rethrow

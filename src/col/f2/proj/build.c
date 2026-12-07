@@ -891,55 +891,76 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 bool
 sift_proj_move_tail(Relation rel, uint16 proj_id, uint64 gen, BlockNumber header, BlockNumber cut, const SiftExtent *to, int nto)
 {
-	SiftPartMove mv = {0};
-	SiftPartDesc moved = {0};
-	volatile bool found = false;
+	MemoryContext old_cx = CurrentMemoryContext;
+	SiftUncommittedGuard * volatile guard = NULL;
+	volatile bool committed = false,
+				applied = false;
 
-	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		SiftColMetaPageData meta = sift_col_meta_read(rel);
-		int			nrefs;
-		const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
-		const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
-		SiftProjParts parts = ref != NULL ? sift_manifest_read_proj_parts(rel, ref) : (SiftProjParts) {0};
+		SiftPartMove mv = {0};
+		SiftPartDesc moved = {0};
+		bool		found = false;
 
-		for (int i = 0; i < parts.nparts; i++)
+		guard = palloc(sizeof(*guard));
+		sift_uncommitted_guard_init(guard, rel);
+		sift_horizon_vacuum_read_begin(rel);
+		PG_TRY(2);
 		{
-			const SiftPartDesc *from = &parts.parts[i];
+			SiftColMetaPageData meta = sift_col_meta_read(rel);
+			int			nrefs;
+			const SiftManifestProjRef *refs = sift_manifest_read_projs(rel, &meta, &nrefs);
+			const SiftManifestProjRef *ref = ref_by_id(refs, nrefs, proj_id);
+			SiftProjParts parts = ref != NULL ? sift_manifest_read_proj_parts(rel, ref) : (SiftProjParts) {0};
 
-			if (from->part_gen == gen && from->header_blk == header)
+			for (int i = 0; i < parts.nparts; i++)
 			{
-				mv = sift_part_move_tail(rel, sift_part_open_desc(rel, from, SIFT_PROJ_PART_ID), cut, to, nto);
-				moved = *from;
-				found = true;
-				break;
+				const SiftPartDesc *from = &parts.parts[i];
+
+				if (from->part_gen == gen && from->header_blk == header)
+				{
+					mv = sift_part_move_tail_guarded(rel, sift_part_open_desc(rel, from, SIFT_PROJ_PART_ID), cut, to, nto, guard);
+					moved = *from;
+					found = true;
+					break;
+				}
 			}
+		}
+		PG_FINALLY(2);
+		{
+			sift_horizon_vacuum_read_end(rel);
+		}
+		PG_END_TRY(2);
+		if (found)
+		{
+			SiftPartDesc orig = moved;
+			SiftProjDelta delta = {.proj_id = proj_id,.move_from = &orig,.move_release = mv.freed,.nmove_release = mv.nfreed,
+				.drop_proj_gens = &gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1};
+
+			moved.header_blk = mv.header_blk;
+			(void) commit_move(rel, &delta, &committed, &applied);
 		}
 	}
 	PG_CATCH();
 	{
-		sift_horizon_vacuum_read_end(rel);
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		sift_uncommitted_guard_finish(guard, committed && applied);
+		if (!(committed && applied))
+			sift_fsm_release_quiet(rel, to, nto, InvalidFullTransactionId);
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
-	sift_horizon_vacuum_read_end(rel);
-	if (found)
-	{
-		SiftProjDelta delta = {.proj_id = proj_id,.move_from = &moved,.move_release = mv.freed,.nmove_release = mv.nfreed,
-			.drop_proj_gens = &gen,.ndrop_parts = 1,.add_parts = &moved,.nadd_parts = 1};
-		SiftPartDesc orig = moved;
-
-		delta.move_from = &orig;
-		moved.header_blk = mv.header_blk;
-		if (commit_move(rel, &delta, NULL, NULL))
-			return true;
-		sift_fsm_release(rel, mv.made, mv.nmade, InvalidFullTransactionId);
-		return false;
-	}
-	sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
-	return false;
+	sift_uncommitted_guard_finish(guard, applied);
+	if (!applied)
+		sift_fsm_release(rel, to, nto, InvalidFullTransactionId);
+	pfree(guard);
+	return applied;
 }
 
 bool

@@ -21,6 +21,7 @@
 #include "core/f2/gate.h"
 #include "core/f2/walk.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
@@ -262,15 +263,24 @@ slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const ch
 	return page.blk;
 }
 
+static SiftMetaNew
+slab_new_page(Relation rel, SiftUncommittedGuard *guard)
+{
+	BlockNumber blk = sift_uncommitted_guard_alloc_meta(guard, rel);
+
+	return (SiftMetaNew) {blk, sift_manifest_new_gen(rel, 1)};
+}
+
 /* A new reverse tail links to the former tail. A forward chain keeps its original anchor. */
 static void
-add_page(Relation rel, uint64 part_id, SlabChain *c, const char *rec, volatile bool *committed)
+add_page(SiftXlog *x, SiftUncommittedGuard *guard, Relation rel, uint64 part_id, SlabChain *c, const char *rec, volatile bool *committed)
 {
-	SiftMetaNew page = sift_meta_new(rel);
+	SiftMetaNew page = slab_new_page(rel, guard);
 	BlockNumber blk = page.blk;
-	SiftXlog	x = sift_xlog_start(rel);
-	Page		pg = sift_xlog_register(&x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
+	Page		pg;
 
+	*x = sift_xlog_start(rel);
+	pg = sift_xlog_register(x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
 	slab_init(pg, page.gen, (uint32) part_id, c->reverse ? c->tail : InvalidBlockNumber);
 	if (c->reverse)
 	{
@@ -281,33 +291,41 @@ add_page(Relation rel, uint64 part_id, SlabChain *c, const char *rec, volatile b
 	place_batch(pg, rec, c->pages + 1, c->rows);
 	if (!c->reverse)
 	{
-		Page prev = sift_xlog_register(&x, lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+		Page prev = sift_xlog_register(x, lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
 
 		SL(prev)->next_blk = blk;
 		SL(prev)->flags |= SIFT_L0_SLAB_SEALED;
 		slab_seal(prev, SiftPageGetUsed(prev));
 	}
-	sift_xlog_done(&x);
-	if (!c->reverse && committed != NULL)
-		*committed = true;
+	sift_xlog_finish(x);
+	if (!c->reverse)
+	{
+		sift_uncommitted_guard_disarm(guard);
+		sift_uncommitted_guard_init(guard, rel);
+		if (committed != NULL)
+			*committed = true;
+	}
+	sift_xlog_release(x);
 	c->tail = blk;
 	c->pages++;
 }
 
 /* The batch at the end of the tail page when it fits there, else in a page of its own; c follows the chain */
 static void
-place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec, BlockNumber anchor, volatile bool *committed)
+place_or_add(SiftXlog *x, SiftUncommittedGuard *guard, Relation rel, uint64 part_id, SlabChain *c, const char *rec, BlockNumber anchor, volatile bool *committed)
 {
 	Buffer		buf = InvalidBuffer;
 
+	Assert(x->state == NULL);
 	if (c->tail != InvalidBlockNumber)
+	{
+		*x = sift_xlog_start(rel);
 		buf = lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
+	}
 	if (BufferIsValid(buf) && batch_fits(BufferGetPage(buf), rec))
 	{
-		SiftXlog	x = sift_xlog_start(rel);
-
-		place_batch(sift_xlog_register(&x, buf, 0), rec, c->pages, c->rows);
-		sift_xlog_done(&x);
+		place_batch(sift_xlog_register(x, buf, 0), rec, c->pages, c->rows);
+		sift_xlog_done(x);
 		if ((!c->reverse || c->tail == anchor) && committed != NULL)
 			*committed = true;
 	}
@@ -315,7 +333,8 @@ place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec, BlockN
 	{
 		if (BufferIsValid(buf))
 			UnlockReleaseBuffer(buf);
-		add_page(rel, part_id, c, rec, committed);
+		sift_xlog_abort(x);
+		add_page(x, guard, rel, part_id, c, rec, committed);
 	}
 	c->rows += ((const SiftL0BatchHeader *) rec)->nrows;
 }
@@ -400,19 +419,33 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 	}
 	first = c.tail == InvalidBlockNumber;
 	anchor = c.tail;
+	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
+	SiftXlog *x = palloc0(sizeof(*x));
+	uint32		holdoff = InterruptHoldoffCount;
+	volatile bool published = false;
+
+	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
 		for (int i = 0; i < nrecs; i++)
-			place_or_add(rel, part_id, &c, recs[i]->data, anchor, committed);
+			place_or_add(x, guard, rel, part_id, &c, recs[i]->data, anchor, committed);
 		if (c.reverse && c.tail != anchor)
-			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail,.committed = committed});
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail,.committed = &published});
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		if (published && committed != NULL)
+			*committed = true;
+		sift_uncommitted_guard_rethrow(guard, published);
 	}
 	PG_END_TRY();
+	sift_xlog_abort_release(x);
+	sift_uncommitted_guard_finish(guard, published);
+	if (published && committed != NULL)
+		*committed = true;
+	pfree(x);
+	pfree(guard);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	{
 		bool		watchdog = c.rows >= (uint32) (sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) / 2) ||
@@ -443,13 +476,9 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 {
 	SiftPartitionEntry e;
 	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
-	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo,.committed = committed};
-	SiftMetaNew slab_page = {InvalidBlockNumber},
-				pend_page = {InvalidBlockNumber};
-	bool		slab_used = false,
-				pend_used = false;
-	SiftXlog	x;
-	bool		fused;
+	volatile bool published = false;
+	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo,.committed = &published};
+	volatile bool		fused;
 
 	if (nrecs != 1 || recs[0]->len > SLAB_ROOM)
 		return SIFT_L0_NO_ROOM;
@@ -462,57 +491,61 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 		UnlockPage(rel, lock, ExclusiveLock);
 		return SIFT_L0_NO_ROOM;
 	}
+	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
+	SiftXlog *x = palloc0(sizeof(*x));
+	uint32		holdoff = InterruptHoldoffCount;
+
+	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
+		SiftMetaNew slab_page = {InvalidBlockNumber},
+					pend_page = {InvalidBlockNumber};
+
 		if (e.l0_slab_blk == InvalidBlockNumber)
-			slab_page = sift_meta_new(rel);
+			slab_page = slab_new_page(rel, guard);
 		if (e.pend_del_blk == InvalidBlockNumber)
-			pend_page = sift_meta_new(rel);
+			pend_page = slab_new_page(rel, guard);
 #ifdef SIFT_TESTING
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_slab_append") != NULL)
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the pages of a new slab were taken and its append failed (l0_slab_append)")));	/* check-errors: allow */
 #endif
-		x = sift_xlog_start(rel);
-		fused = e.pend_del_blk == InvalidBlockNumber || sift_pend_del_place(&x, rel, part_id, e.pend_del_blk, dels, ndel);
+		*x = sift_xlog_start(rel);
+		fused = e.pend_del_blk == InvalidBlockNumber || sift_pend_del_place(x, rel, part_id, e.pend_del_blk, dels, ndel);
 		if (fused && e.l0_slab_blk == InvalidBlockNumber)
 		{
 			edit.set_l0_slab = true;
-			edit.new_l0_slab_blk = slab_first(&x, rel, slab_page, part_id, recs[0]->data);
-			slab_used = true;
+			edit.new_l0_slab_blk = slab_first(x, rel, slab_page, part_id, recs[0]->data);
 		}
 		else if (fused)
-			fused = slab_place(&x, rel, part_id, &c, recs[0]->data);
+			fused = slab_place(x, rel, part_id, &c, recs[0]->data);
 		if (fused && e.pend_del_blk == InvalidBlockNumber)
 		{
 			edit.set_pend_del = true;
-			edit.new_pend_del_blk = sift_pend_del_first(&x, rel, pend_page, part_id, dels, ndel);
-			pend_used = true;
+			edit.new_pend_del_blk = sift_pend_del_first(x, rel, pend_page, part_id, dels, ndel);
 		}
 		if (fused)
 		{
-			sift_xlog_done(&x);
+			sift_xlog_done(x);
 			if (!edit.set_l0_slab && committed != NULL)
 				*committed = true;
 			if (edit.set_l0_slab || edit.set_pend_del)
 				sift_manifest_commit(rel, &edit);
 		}
-		else
-		{
-			sift_xlog_abort(&x);
-			for (int i = 0; i < x.n; i++)
-				UnlockReleaseBuffer(x.buf[i]);
-		}
-		if (slab_page.blk != InvalidBlockNumber && !(fused && slab_used))
-			sift_meta_new_release(rel, slab_page);
-		if (pend_page.blk != InvalidBlockNumber && !(fused && pend_used))
-			sift_meta_new_release(rel, pend_page);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		if (published && committed != NULL)
+			*committed = true;
+		sift_uncommitted_guard_rethrow(guard, published);
 	}
 	PG_END_TRY();
+	sift_xlog_abort_release(x);
+	sift_uncommitted_guard_finish(guard, published);
+	if (published && committed != NULL)
+		*committed = true;
+	pfree(x);
+	pfree(guard);
 	UnlockPage(rel, lock, ExclusiveLock);
 	if (fused && edit.set_l0_slab)
 		sift_l0_slab_request_flush(rel, part_id);
