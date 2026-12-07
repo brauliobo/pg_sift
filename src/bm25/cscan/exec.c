@@ -171,13 +171,15 @@ read_semi(EState *estate, Relation dim, AttrNumber attno, List *quals, int64 **k
 			cap = Min(cap * 2, max_set);
 			set = repalloc(set, (Size) cap * sizeof(int64));
 			pfree(slots);
-			htcap = (uint32) cap * 2;
+			htcap *= 2;
+			Assert((htcap & (htcap - 1)) == 0 && htcap >= (uint32) cap * 2);
 			mask = htcap - 1;
 			slots = palloc0((Size) htcap * sizeof(uint32));
 			for (int j = 0; j < nset; j++)
 			{
 				uint32		s = (uint32) (sift_fmix64((uint64) set[j]) & mask);
 
+				CHECK_FOR_INTERRUPTS();
 				while (slots[s] != 0)
 					s = (s + 1) & mask;
 				slots[s] = (uint32) j + 1;

@@ -5,6 +5,7 @@
 
 #include "bm25/query/query.h"
 #include "core/cmp.h"
+#include "core/limits.h"
 #include "bm25/query/int.h"
 
 /* ---------------------------------------------------------------- term matchers */
@@ -366,7 +367,7 @@ doc_find_field(SiftDoc *d, int field, const char *term, int len)
 	{
 		const SiftToken *k = &d->tok[d->first[t]];
 
-		if (k->len >= SIFT_MAX_TERM_BYTES && sift_term_encode_field(enc, field, k->str, k->len) == 1 + len &&
+		if (1 + k->len > (int) sift_limit(term_bytes, SIFT_MAX_TERM_BYTES) && sift_term_encode_field(enc, field, k->str, k->len) == 1 + len &&
 			memcmp(enc + 1, term, len) == 0)
 			return t;
 	}
@@ -402,7 +403,7 @@ leaf_match_word(const SiftQNode *leaf, const char *word, int len)
 {
 	char		enc[SIFT_MAX_TERM_BYTES];
 
-	if (leaf->field && leaf->kind != SQ_TERM && 1 + len > SIFT_MAX_TERM_BYTES)
+	if (leaf->field && leaf->kind != SQ_TERM && 1 + len > (int) sift_limit(term_bytes, SIFT_MAX_TERM_BYTES))
 		return sift_query_leaf_match(leaf, enc + 1, sift_term_encode_field(enc, leaf->field, word, len) - 1);
 	return sift_query_leaf_match(leaf, word, len);
 }

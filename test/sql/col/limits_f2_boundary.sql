@@ -44,14 +44,18 @@ DROP TABLE col_f2_opts;
 
 -- compact_fanout, compact_l0_fanout, compact_l0_max, compact_l1_max, stage_fanin_cap, granule_bytes_max,
 -- dv_array_max, tid_index_max, pf_budget_pages, del_lockfree_retries, point_cols, point_comp, point_values
-SET sift.test_limits = 'f2_granule_rows=4,compact_fanout=2,compact_l0_fanout=2,compact_l0_max=2,compact_l1_max=2,stage_fanin_cap=2,granule_bytes_max=64,dv_array_max=2,tid_index_max=1,pf_budget_pages=2,del_lockfree_retries=1,point_cols=1,point_comp=1,point_values=2';
-CREATE TABLE f2_comp_lim (id int, p int, s text) USING sift_table;
+SET sift.test_limits = 'f2_granule_rows=4,l0_slab_flush_rows=8,compact_fanout=2,compact_l0_fanout=2,compact_l0_max=2,compact_l1_max=2,stage_fanin_cap=2,granule_bytes_max=64,dv_array_max=2,tid_index_max=1,pf_budget_pages=2,del_lockfree_retries=1,point_cols=1,point_comp=1,point_values=2';
+CREATE TABLE f2_comp_lim (id int, p int, s text) USING sift_table WITH (autovacuum_enabled = false);
+SELECT (sift._test_f2_compact_stats(true)).calls >= 0 AS reset_stats;
 INSERT INTO f2_comp_lim SELECT i, i % 3, repeat('x', 20) || i FROM generate_series(1, 24) i;
 INSERT INTO f2_comp_lim SELECT i + 100, i % 3, repeat('y', 20) || i FROM generate_series(1, 16) i;
 INSERT INTO f2_comp_lim SELECT i + 200, i % 3, repeat('z', 20) || i FROM generate_series(1, 16) i;
 DELETE FROM f2_comp_lim WHERE id % 4 = 0;
-SELECT sift.maintain('f2_comp_lim');
+SELECT NOT busy AS maintained FROM sift.maintain('f2_comp_lim');
 VACUUM f2_comp_lim;
+SELECT calls >= 1 AS compacted, rows_out > 0 AS wrote_rows, dead_dropped >= 1 AS dropped_dead FROM sift._test_f2_compact_stats(true);
+SELECT dead_rows = 0 AS zero_dead FROM sift.status('f2_comp_lim');
+SELECT count(*) = 0 AS clean FROM sift.check('f2_comp_lim', true);
 SELECT count(*), sum(id) FROM f2_comp_lim WHERE p IN (0, 1);
 SELECT count(*), sum(id) FROM f2_comp_lim WHERE p IN (0, 1, 2);
 SET sift.enable_scan = off;

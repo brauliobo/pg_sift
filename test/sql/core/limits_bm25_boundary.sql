@@ -21,13 +21,13 @@ DROP INDEX bm25_lim_ok;
 CREATE INDEX bm25_lim_bad ON bm25_lim USING sift (body) WITH (prefix_index = 4);
 RESET sift.test_limits;
 
--- term_tf, doc_length, write_buffer_kb at index build; fold_bytes boundary
+-- term_tf, doc_length, write_buffer_kb at index build; fold_bytes boundary (keyword analyzer)
+CREATE TABLE bm25_fold_tbl (id int PRIMARY KEY, body text);
+INSERT INTO bm25_fold_tbl VALUES (1, 'abcdefghijkl');
 SET sift.test_limits = 'fold_bytes=12';
-CREATE INDEX bm25_fold_idx ON bm25_lim USING sift (body);
-INSERT INTO bm25_lim VALUES (9, 'abcdefghijkl');
-INSERT INTO bm25_lim VALUES (10, 'abcdefghijklm');
-DELETE FROM bm25_lim WHERE id IN (9, 10);
-DROP INDEX bm25_fold_idx;
+CREATE INDEX bm25_fold_idx ON bm25_fold_tbl USING sift (body) WITH (analyzer = 'keyword');
+INSERT INTO bm25_fold_tbl VALUES (2, 'abcdefghijklm');
+DROP TABLE bm25_fold_tbl;
 RESET sift.test_limits;
 
 SET sift.test_limits = 'term_tf=2,doc_length=3,write_buffer_kb=64';
@@ -77,23 +77,46 @@ SELECT array_agg(id ORDER BY id) AS at_limit_ids FROM bm25_lim WHERE id = ANY(AR
 SELECT array_agg(id ORDER BY id) AS over_limit_ids FROM bm25_lim WHERE id = ANY(ARRAY[1,2,3,4,5,6]) AND body @@> 'alpha';
 RESET sift.test_limits;
 
--- semi_set: INCLUDE column semi-join at_limit vs over_limit exact parity
+-- semi_set: INCLUDE column semi-join in ranked ORDER BY sift.score(...) DESC LIMIT queries (at_limit vs over_limit + 1025 non-pow2 rehash)
 CREATE TABLE bm25_dim (k int);
-INSERT INTO bm25_dim VALUES (1), (2), (3), (4);
+INSERT INTO bm25_dim VALUES (1), (2), (3);
 CREATE TABLE bm25_inc (id int, k int, body text);
 INSERT INTO bm25_inc SELECT i, (i % 5) + 1, 'alpha ' || i FROM generate_series(1, 20) i;
 CREATE INDEX bm25_inc_idx ON bm25_inc USING sift (body) INCLUDE (k);
 VACUUM ANALYZE bm25_dim, bm25_inc;
 SET sift.test_limits = 'semi_set=3';
-SELECT count(*) FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3;
-SELECT count(*) FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4;
+EXPLAIN (COSTS OFF) SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5;
+SELECT count(*) FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
+INSERT INTO bm25_dim VALUES (4);
+SELECT count(*) FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
+VACUUM ANALYZE bm25_dim;
+EXPLAIN (COSTS OFF) SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5;
+RESET sift.test_limits;
+
+-- Regression check for read_semi() non-power-of-2 semi_set > 1024 (htcap rehash must stay power of 2)
+CREATE TABLE bm25_dim_big (k int);
+INSERT INTO bm25_dim_big SELECT g FROM generate_series(1, 1025) g;
+CREATE TABLE bm25_inc_big (id int, k int, body text);
+INSERT INTO bm25_inc_big SELECT i, (i % 1030) + 1, 'alpha ' || i FROM generate_series(1, 1200) i;
+CREATE INDEX bm25_inc_big_idx ON bm25_inc_big USING sift (body) INCLUDE (k);
+VACUUM ANALYZE bm25_dim_big, bm25_inc_big;
+SET sift.test_limits = 'semi_set=1025';
+SELECT count(*) FROM (SELECT f.id FROM bm25_inc_big f JOIN bm25_dim_big d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 1025 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
+INSERT INTO bm25_dim_big VALUES (1026);
+SELECT count(*) FROM (SELECT f.id FROM bm25_inc_big f JOIN bm25_dim_big d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 1026 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
 RESET sift.test_limits;
 RESET enable_seqscan;
 
--- term_bytes boundary check
+-- term_bytes boundary check: multi-field index with <= 6-byte vs > 6-byte hashed field terms
+CREATE TABLE bm25_mf (id int PRIMARY KEY, title text, body text);
+INSERT INTO bm25_mf VALUES (1, 'alpha', 'doc1'), (2, 'abcdef', 'doc2'), (3, 'abcdefg', 'doc3'), (4, 'abcdefh', 'doc4');
 SET sift.test_limits = 'term_bytes=6';
-SELECT count(*) FROM bm25_lim WHERE body @@> 'omega';
+CREATE INDEX bm25_mf_idx ON bm25_mf USING sift (sift.sections(title, body)) WITH (fields = 'title,body');
+SELECT id FROM bm25_mf WHERE sift.sections(title, body) @@> 'title:alpha' ORDER BY id;
+SELECT id FROM bm25_mf WHERE sift.sections(title, body) @@> 'title:abcdef' ORDER BY id;
+SELECT id FROM bm25_mf WHERE sift.sections(title, body) @@> 'title:abcdefg' ORDER BY id;
+SELECT id FROM bm25_mf WHERE sift.sections(title, body) @@> 'title:abcdefh' ORDER BY id;
 RESET sift.test_limits;
 
-DROP TABLE bm25_inc, bm25_dim, bm25_lim;
+DROP TABLE bm25_mf, bm25_inc_big, bm25_dim_big, bm25_inc, bm25_dim, bm25_lim;
 DROP EXTENSION pg_sift_test;

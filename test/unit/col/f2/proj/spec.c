@@ -47,10 +47,19 @@ parses(const char *text, int ncols)
 static void
 test_sort_and_group_columns_fit_the_part(void)
 {
+	SiftProjColumns cols = columns(16);
+	SiftProjSpec spec;
+	char		err[256];
+	char		want[64];
+
+	snprintf(want, sizeof(want), "too many sort or group columns (at most %d)", SIFT_KEY_ORDER_MAX);
 	SIFT_CHECK(parses("ORDER BY c0, c2, c3, c4, c5, c6, c7, c8", 16));
-	SIFT_CHECK(!parses("ORDER BY c0, c2, c3, c4, c5, c6, c7, c8, c9", 16));
-	SIFT_CHECK(!parses("GROUP BY c0, c2, c3, c4, c5, c6, c7, c8, c9 MEASURES count(*)", 16));
-	SIFT_CHECK(!parses("GROUP BY c0, c2, c3, c4, c5, c6, c7, c8 MEASURES count(DISTINCT c9)", 16));
+	SIFT_CHECK(!sift_proj_spec_parse("ORDER BY c0, c2, c3, c4, c5, c6, c7, c8, c9", &cols, &spec, err, sizeof(err)));
+	SIFT_CHECKF(strcmp(err, want) == 0, "expected \"%s\", got \"%s\"", want, err);
+	SIFT_CHECK(!sift_proj_spec_parse("GROUP BY c0, c2, c3, c4, c5, c6, c7, c8, c9 MEASURES count(*)", &cols, &spec, err, sizeof(err)));
+	SIFT_CHECKF(strcmp(err, want) == 0, "expected \"%s\", got \"%s\"", want, err);
+	SIFT_CHECK(!sift_proj_spec_parse("GROUP BY c0, c2, c3, c4, c5, c6, c7, c8 MEASURES count(DISTINCT c9)", &cols, &spec, err, sizeof(err)));
+	SIFT_CHECKF(strcmp(err, want) == 0, "expected \"%s\", got \"%s\"", want, err);
 }
 
 static void

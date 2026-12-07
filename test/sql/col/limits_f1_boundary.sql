@@ -82,14 +82,37 @@ RESET sift.test_limits;
 DROP TABLE col_gord_lim;
 
 -- par_build_workers, merge_fanin, arena_slots, key_store_codes (at_limit passes, over_limit errors)
-SET sift.test_limits = 'par_build_workers=1,merge_fanin=2,arena_slots=1,key_store_codes=3';
-CREATE TABLE col_ks_lim (id int, s text);
-INSERT INTO col_ks_lim SELECT i, 'k' || (i % 3) FROM generate_series(1, 10) i;
-CREATE INDEX col_ks_idx ON col_ks_lim USING sift_col (id, s) WITH (key_order = 'id');
-INSERT INTO col_ks_lim VALUES (11, 'k0');
-SELECT count(*) FROM col_ks_lim WHERE s = 'k1';
+SET max_parallel_maintenance_workers = 2;
+SET min_parallel_table_scan_size = 0;
+SELECT sift._test_arena_slots(1);
+SET sift.test_limits = 'par_build_workers=1,merge_fanin=2,arena_slots=1,key_store_codes=3,write_buffer_kb=64';
+CREATE TABLE col_ks_mem (entity_id int NOT NULL, k text NOT NULL);
+INSERT INTO col_ks_mem SELECT g, 'k' || (g % 3) FROM generate_series(1, 30) g;
+CREATE UNIQUE INDEX col_ks_mem_u ON col_ks_mem (k, entity_id);
+CREATE TABLE col_ks_lim (id int, entity_id int, s text) WITH (parallel_workers = 2);
+INSERT INTO col_ks_lim SELECT g, 1 + (g % 30), repeat('x', 500) FROM generate_series(1, 300) g;
+CREATE INDEX col_ks_idx ON col_ks_lim USING sift_col (id, entity_id, s)
+	WITH (scope = 'k: entity_id -> col_ks_mem(entity_id, k)', write_buffer_limit = 64);
+CREATE TABLE col_ks_lim2 (id int, s text);
+INSERT INTO col_ks_lim2 SELECT g, repeat('a', 500) FROM generate_series(1, 200) g;
+CREATE INDEX col_ks_idx2 ON col_ks_lim2 USING sift_col (id, s) WITH (write_buffer_limit = 64);
+INSERT INTO col_ks_lim SELECT g, 1 + (g % 30), repeat('y', 500) FROM generate_series(301, 500) g;
+SELECT sift.promote('col_ks_idx') >= 1 AS promoted_1;
+INSERT INTO col_ks_lim SELECT g, 1 + (g % 30), repeat('z', 500) FROM generate_series(501, 700) g;
+SELECT sift.promote('col_ks_idx') >= 1 AS promoted_2;
+INSERT INTO col_ks_lim SELECT g, 1 + (g % 30), repeat('w', 500) FROM generate_series(701, 900) g;
+SELECT sift.promote('col_ks_idx') >= 1 AS promoted_3;
+SELECT sift.merge('col_ks_idx', true) >= 1 AS merged_fanin;
+INSERT INTO col_ks_lim2 VALUES (201, 'tail');
+SELECT count(*) FROM col_ks_lim2;
+INSERT INTO col_ks_mem VALUES (31, 'k3');
+INSERT INTO col_ks_lim VALUES (901, 31, 'over');
+SELECT sift.promote('col_ks_idx');
 RESET sift.test_limits;
-DROP TABLE col_ks_lim;
+SELECT sift._test_arena_slots(256);
+RESET min_parallel_table_scan_size;
+RESET max_parallel_maintenance_workers;
+DROP TABLE col_ks_lim2, col_ks_lim, col_ks_mem;
 
 RESET sift.test_create_format1;
 DROP EXTENSION pg_sift_test;

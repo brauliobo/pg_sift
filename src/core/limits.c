@@ -153,7 +153,8 @@ limits_check(char **newval, void **extra, GucSource source)
 					   i == SIFT_LIM_par_build_workers || i == SIFT_LIM_maint_workers ||
 					   i == SIFT_LIM_shared_tables || i == SIFT_LIM_arena_slots ||
 					   i == SIFT_LIM_rollup_workers || i == SIFT_LIM_float_sum_rows ||
-					   i == SIFT_LIM_tbl_f2_columns || i == SIFT_LIM_kll_k_max))
+					   i == SIFT_LIM_tbl_f2_columns || i == SIFT_LIM_kll_k_max ||
+					   i == SIFT_LIM_shred_groups || i == SIFT_LIM_proj_spec_bytes))
 		{
 			GUC_check_errmsg("limit \"%s\" must be positive", item);
 			goto bad;

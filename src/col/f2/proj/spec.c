@@ -26,11 +26,19 @@ typedef struct Parser
 	bool		failed;
 } Parser;
 
+static void fail(Parser *ps, const char *fmt, ...) pg_attribute_printf(2, 3);
+
 static void
-fail(Parser *ps, const char *fmt, const char *arg)
+fail(Parser *ps, const char *fmt, ...)
 {
 	if (!ps->failed)
-		snprintf(ps->err, ps->errlen, fmt, arg);
+	{
+		va_list		ap;
+
+		va_start(ap, fmt);
+		vsnprintf(ps->err, ps->errlen, fmt, ap);
+		va_end(ap);
+	}
 	ps->failed = true;
 }
 
@@ -415,7 +423,7 @@ add_key(Parser *ps, SiftProjSpec *s, SiftProjKey k)
 			return;
 		}
 	if (s->nkeys >= max_keys)
-		fail(ps, "too many sort or group columns (at most %d)", psprintf("%d", max_keys));
+		fail(ps, "too many sort or group columns (at most %d)", max_keys);
 	else
 		s->key[s->nkeys++] = k;
 }

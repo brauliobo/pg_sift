@@ -179,7 +179,7 @@ term_leaf(SiftPlan *p, const SiftQNode *n, const char *text, int len, Place at, 
 static EvalNode *
 indexed_leaf(SiftPlan *p, const SiftQNode *n, Place at)
 {
-	char	   *term = MemoryContextAlloc(p->mcxt, n->textlen + 2);
+	char	   *term = MemoryContextAlloc(p->mcxt, Max(n->textlen + 2, SIFT_MAX_TERM_BYTES + 1));
 	int			len = 0;
 
 	if (n->kind == SQ_TERM)

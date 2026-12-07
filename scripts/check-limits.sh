@@ -50,6 +50,153 @@ def strip_comments(text):
     return ''.join(out)
 
 
+def strip_test_comments(text, path):
+    out, i, n = [], 0, len(text)
+    if path.endswith(('.c', '.h')):
+        while i < n:
+            c = text[i]
+            if c in ('"', "'"):
+                q = c
+                out.append(c)
+                i += 1
+                while i < n:
+                    out.append(text[i])
+                    if text[i] == '\\' and i + 1 < n:
+                        out.append(text[i + 1])
+                        i += 2
+                    elif text[i] == q:
+                        i += 1
+                        break
+                    else:
+                        i += 1
+            elif text.startswith('/*', i):
+                j = text.find('*/', i + 2)
+                j = n if j < 0 else j + 2
+                out.append(re.sub(r'[^\n]', ' ', text[i:j]))
+                i = j
+            elif text.startswith('//', i):
+                j = text.find('\n', i)
+                j = n if j < 0 else j
+                out.append(' ' * (j - i))
+                i = j
+            else:
+                out.append(c)
+                i += 1
+        return ''.join(out)
+    if path.endswith('.sql'):
+        while i < n:
+            c = text[i]
+            if c == "'":
+                esc = i > 0 and text[i - 1] in ('e', 'E') and (i < 2 or not (text[i - 2].isalnum() or text[i - 2] == '_'))
+                out.append(c)
+                i += 1
+                while i < n:
+                    out.append(text[i])
+                    if esc and text[i] == '\\' and i + 1 < n:
+                        out.append(text[i + 1])
+                        i += 2
+                    elif text[i] == "'":
+                        if i + 1 < n and text[i + 1] == "'":
+                            out.append("'")
+                            i += 2
+                        else:
+                            i += 1
+                            break
+                    else:
+                        i += 1
+            elif c == '"':
+                out.append(c)
+                i += 1
+                while i < n:
+                    out.append(text[i])
+                    if text[i] == '"':
+                        if i + 1 < n and text[i + 1] == '"':
+                            out.append('"')
+                            i += 2
+                        else:
+                            i += 1
+                            break
+                    else:
+                        i += 1
+            elif c == '$':
+                m = re.match(r'\$(?:[A-Za-z_]\w*)?\$', text[i:])
+                if m:
+                    tag = m.group(0)
+                    j = text.find(tag, i + len(tag))
+                    j = n if j < 0 else j + len(tag)
+                    out.append(text[i:j])
+                    i = j
+                else:
+                    out.append(c)
+                    i += 1
+            elif text.startswith('--', i):
+                j = text.find('\n', i)
+                j = n if j < 0 else j
+                out.append(' ' * (j - i))
+                i = j
+            elif text.startswith('/*', i):
+                depth, j = 1, i + 2
+                while depth and j < n:
+                    if text.startswith('/*', j):
+                        depth += 1
+                        j += 2
+                    elif text.startswith('*/', j):
+                        depth -= 1
+                        j += 2
+                    else:
+                        j += 1
+                out.append(re.sub(r'[^\n]', ' ', text[i:j]))
+                i = j
+            else:
+                out.append(c)
+                i += 1
+        return ''.join(out)
+    if path.endswith(('.sh', '.pl', '.py')):
+        is_py = path.endswith('.py')
+        is_sh = path.endswith('.sh')
+        while i < n:
+            c = text[i]
+            if is_py and (text.startswith("'''", i) or text.startswith('"""', i)):
+                q = text[i:i + 3]
+                out.append(q)
+                i += 3
+                while i < n:
+                    if text[i] == '\\' and i + 1 < n:
+                        out.append(text[i:i + 2])
+                        i += 2
+                    elif text.startswith(q, i):
+                        out.append(q)
+                        i += 3
+                        break
+                    else:
+                        out.append(text[i])
+                        i += 1
+            elif c in ('"', "'"):
+                q = c
+                out.append(c)
+                i += 1
+                while i < n:
+                    out.append(text[i])
+                    if not (is_sh and q == "'") and text[i] == '\\' and i + 1 < n:
+                        out.append(text[i + 1])
+                        i += 2
+                    elif text[i] == q:
+                        i += 1
+                        break
+                    else:
+                        i += 1
+            elif c == '#' and (is_py or i == 0 or text[i - 1] in ' \t\n;|&({'):
+                j = text.find('\n', i)
+                j = n if j < 0 else j
+                out.append(' ' * (j - i))
+                i = j
+            else:
+                out.append(c)
+                i += 1
+        return ''.join(out)
+    return text
+
+
 def split_args(s):
     out, cur, depth, q, i, n = [], [], 0, False, 0, len(s)
     while i < n:
@@ -325,7 +472,7 @@ def check_repo(root, check_tests=True):
     if check_tests:
         test_words = set()
         for tf in list_test_files(root):
-            test_words.update(re.findall(r'\b[A-Za-z_]\w*\b', read(tf)))
+            test_words.update(re.findall(r'\b[A-Za-z_]\w*\b', strip_test_comments(read(tf), tf)))
         exempt_path = os.path.join(root, 'scripts', 'check', 'limits-test.allow')
         exempt = {}
         if os.path.exists(exempt_path):
@@ -362,16 +509,17 @@ def write_tree(base, files):
 
 
 def selftest():
+    core_dir = 'src/' + 'core/'
     base_files = {
-        'src/core/limits.h': (
+        core_dir + 'limits.h': (
             '#define SIFT_LIMITS(X) \\\n'
             '\tX(foo_max, "FOO_MAX", "core/foo.h", 8, "items", "w", "b", "-", 1) \\\n'
             '\tX(bar_doc, "-", "core/foo.c", 2, "x", "w", "b", "-", 0)\n'
         ),
-        'src/core/foo.h': '#define FOO_MAX 8\n',
-        'src/core/foo.c': '#include "core/foo.h"\nint f(int n) { return n > sift_limit(foo_max, FOO_MAX); }\n',
+        core_dir + 'foo.h': '#define FOO_MAX 8\n',
+        core_dir + 'foo.c': '#include "core/foo.h"\nint f(int n) { return n > sift_limit(foo_max, FOO_MAX); }\n',
         'scripts/gen/limits.allow': 'INTERNAL_MAX_SLOTS\tinternal fixed ring\n',
-        'src/core/internal.h': '#define INTERNAL_MAX_SLOTS 4\nint use(void) { return INTERNAL_MAX_SLOTS; }\n',
+        core_dir + 'internal.h': '#define INTERNAL_MAX_SLOTS 4\nint use(void) { return INTERNAL_MAX_SLOTS; }\n',
         'scripts/check/limits-test.allow': 'bar_doc\tdocumented ratio with no runtime counter\n',
         'test/sql/core/foo.sql': "SET sift.test_limits = 'foo_max=2';\n",
     }
@@ -384,8 +532,8 @@ def selftest():
     # Dead macro with no caller
     with tempfile.TemporaryDirectory() as d:
         f = dict(base_files)
-        f['src/core/foo.c'] = 'int f(int n) { return n; }\n'
-        f['src/core/limits.h'] = (
+        f[core_dir + 'foo.c'] = 'int f(int n) { return n; }\n'
+        f[core_dir + 'limits.h'] = (
             '#define SIFT_LIMITS(X) \\\n'
             '\tX(foo_max, "FOO_MAX", "core/foo.h", 8, "items", "w", "b", "-", 0) \\\n'
             '\tX(bar_doc, "-", "core/foo.c", 2, "x", "w", "b", "-", 0)\n'
@@ -403,6 +551,20 @@ def selftest():
         errs, _, _ = check_repo(d)
         assert any('no test reference' in e for e in errs), 'untested limit not caught: %r' % (errs,)
 
+    # Comment-only mention in SQL, C, or shell must NOT count as test coverage
+    for path, body in (
+        ('test/sql/core/foo.sql', '-- foo_max\n/* FOO_MAX */\n'),
+        ('test/unit/foo.c', '// foo_max\n/* FOO_MAX */\n'),
+        ('test/t/foo.sh', '# foo_max\n'),
+    ):
+        with tempfile.TemporaryDirectory() as d:
+            f = dict(base_files)
+            f['test/sql/core/foo.sql'] = ''
+            f[path] = body
+            write_tree(d, f)
+            errs, _, _ = check_repo(d)
+            assert any('no test reference' in e for e in errs), 'comment-only ref in %s not caught: %r' % (path, errs)
+
     # Stale exemption when test already exists
     with tempfile.TemporaryDirectory() as d:
         f = dict(base_files)
@@ -414,7 +576,7 @@ def selftest():
     # Unregistered _MAX_ macro
     with tempfile.TemporaryDirectory() as d:
         f = dict(base_files)
-        f['src/core/internal.h'] += '#define SIFT_ROGUE_MAX_CAP 99\n'
+        f[core_dir + 'internal.h'] += '#define SIFT_ROGUE_MAX_CAP 99\n'
         write_tree(d, f)
         errs, _, _ = check_repo(d)
         assert any('SIFT_ROGUE_MAX_CAP' in e for e in errs), 'unregistered macro not caught: %r' % (errs,)
@@ -422,7 +584,7 @@ def selftest():
     # hooked=1 without sift_limit caller
     with tempfile.TemporaryDirectory() as d:
         f = dict(base_files)
-        f['src/core/foo.c'] = '#include "core/foo.h"\nint f(int n) { return n > FOO_MAX; }\n'
+        f[core_dir + 'foo.c'] = '#include "core/foo.h"\nint f(int n) { return n > FOO_MAX; }\n'
         write_tree(d, f)
         errs, _, _ = check_repo(d)
         assert any('no sift_limit() caller' in e for e in errs), 'missing sift_limit not caught: %r' % (errs,)

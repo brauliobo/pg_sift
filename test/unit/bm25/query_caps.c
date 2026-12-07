@@ -80,7 +80,10 @@ reset_limits(void)
 	sift_limit_eff[SIFT_LIM_query_leaves] = SIFT_MAX_LEAVES;
 	sift_limit_eff[SIFT_LIM_query_bytes] = SIFT_QUERY_MAX_BYTES;
 	sift_limit_eff[SIFT_LIM_query_any_bytes] = SIFT_QUERY_ANY_MAX_BYTES;
+	sift_limit_eff[SIFT_LIM_query_depth] = SIFT_MAX_DEPTH;
 	sift_limit_eff[SIFT_LIM_phrase_terms] = SIFT_MAX_PHRASE;
+	sift_limit_eff[SIFT_LIM_boost] = SIFT_MAX_BOOST;
+	sift_limit_eff[SIFT_LIM_regex_bytes] = SIFT_MAX_REGEX_BYTES;
 	sift_limit_eff[SIFT_LIM_plan_expansions] = SIFT_PLAN_MAX_EXPANSIONS;
 }
 

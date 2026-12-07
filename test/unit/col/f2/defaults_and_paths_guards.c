@@ -15,7 +15,11 @@
 #include "col/f2/defaults.c"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
-const int64_t sift_limit_default[SIFT_LIM_COUNT] = {[SIFT_LIM_defaults_total_bytes] = SIFT_DEFAULTS_MAX_BYTES};
+const int64_t sift_limit_default[SIFT_LIM_COUNT] = {
+	[SIFT_LIM_defaults_attnum] = SIFT_DEFAULTS_MAX_ATTNUM,
+	[SIFT_LIM_defaults_bytes] = SIFT_DEFAULTS_MAX_VALUE,
+	[SIFT_LIM_defaults_total_bytes] = SIFT_DEFAULTS_MAX_BYTES,
+};
 
 uint32
 sift_crc32c(const void *data, Size len)
@@ -69,6 +73,8 @@ test_defaults_total_bytes_cap(void)
 int
 main(void)
 {
+	sift_limit_eff[SIFT_LIM_defaults_attnum] = SIFT_DEFAULTS_MAX_ATTNUM;
+	sift_limit_eff[SIFT_LIM_defaults_bytes] = SIFT_DEFAULTS_MAX_VALUE;
 	sift_limit_eff[SIFT_LIM_defaults_total_bytes] = SIFT_DEFAULTS_MAX_BYTES;
 	test_defaults_total_bytes_cap();
 	return sift_check_summary();
