@@ -555,7 +555,7 @@ sift_f2_scope_read_cube(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 		SiftScopeCubeAcc all;
 		bool		exact;
 
-		if (!sift_f2_scope_key_cube(sc, key, &(SiftScopeQueryNeeds) {.month = SIFT_SCOPE_NO_MONTH,.has_need = q.has_need,.need = q.need}, &all, &exact))
+		if (!sift_f2_scope_key_cube(sc, key, &(SiftScopeQueryNeeds) {.month = SIFT_SCOPE_NO_MONTH,.has_need = q.has_need,.need = q.need,.unfiltered_excl = q.unfiltered_excl}, &all, &exact))
 		{
 			*inexact |= !exact;
 			return false;

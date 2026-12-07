@@ -13,7 +13,9 @@
 #include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/rangetypes.h"
 #include "utils/timestamp.h"
+#include "utils/typcache.h"
 
 #include "agg/expr/pg.h"
 #include "agg/scope/ext.h"
@@ -282,9 +284,171 @@ expr_has_time_var(const ScopePlan *p, const Node *n)
 	return false;
 }
 
+static bool
+append_range_bound(ScopePlan *p, Node *l, Node *lo_node, int lo_strat, Node *hi_node, int hi_strat)
+{
+	Node	   *l_lo = l,
+			   *l_hi = l,
+			   *extra_hi = NULL;
+	int			extra_hi_strat = 0;
+
+	if (!IsA(l_lo, Var))
+	{
+		if (!unwrap_time_expr(p, &l_lo, &lo_node, &lo_strat, &extra_hi, &extra_hi_strat) || extra_hi != NULL ||
+			!unwrap_time_expr(p, &l_hi, &hi_node, &hi_strat, &extra_hi, &extra_hi_strat) || extra_hi != NULL ||
+			!equal(l_lo, l_hi))
+			return false;
+	}
+	if (!IsA(l_lo, Var) || !time_type_ok(((Var *) l_lo)->vartype) ||
+		sift_agg_scope_index_col(p, (Var *) l_lo) != p->layout.time_col ||
+		!time_type_ok(exprType(lo_node)) || !time_type_ok(exprType(hi_node)))
+		return false;
+	p->spec.time_type = ((Var *) l_lo)->vartype;
+	p->lo_exprs = lappend(p->lo_exprs, lo_node);
+	p->lo_strats = lappend_int(p->lo_strats, lo_strat);
+	p->hi_exprs = lappend(p->hi_exprs, hi_node);
+	p->hi_strats = lappend_int(p->hi_strats, hi_strat);
+	return true;
+}
+
+/* time <@ range_const (or range_const @> time), across daterange/tsrange/tstzrange */
+static bool
+compile_range_qual(ScopePlan *p, const OpExpr *op, Node *l, Node *r)
+{
+	const Oid	fn = OidIsValid(op->opfuncid) ? op->opfuncid : get_opcode(op->opno);
+	const Const *rc;
+	Oid			rtype,
+				elem_type;
+	TypeCacheEntry *rt;
+	Node	   *lo_node,
+			   *hi_node;
+	int			lo_strat = BTGreaterEqualStrategyNumber,
+				hi_strat = BTLessStrategyNumber;
+
+	if (fn != F_ELEM_CONTAINED_BY_RANGE && fn != F_RANGE_CONTAINS_ELEM)
+		return false;
+	if (fn == F_RANGE_CONTAINS_ELEM)
+	{
+		Node	   *t = l;
+
+		l = r;
+		r = t;
+	}
+	if (!expr_has_time_var(p, l) || !IsA(r, Const))
+		return false;
+	rc = (const Const *) r;
+	rtype = rc->consttype;
+	if (rtype != DATERANGEOID && rtype != TSRANGEOID && rtype != TSTZRANGEOID)
+		return false;
+	rt = lookup_type_cache(rtype, TYPECACHE_RANGE_INFO);
+	if (rt == NULL || rt->rngelemtype == NULL || !time_type_ok(rt->rngelemtype->type_id))
+		return false;
+	elem_type = rt->rngelemtype->type_id;
+	if (exprType(l) != elem_type)
+		return false;
+	if (rc->constisnull)
+	{
+		lo_node = (Node *) makeNullConst(elem_type, -1, InvalidOid);
+		hi_node = (Node *) makeNullConst(elem_type, -1, InvalidOid);
+		return append_range_bound(p, l, lo_node, lo_strat, hi_node, hi_strat);
+	}
+	{
+		RangeBound	lower,
+					upper;
+		bool		empty = false;
+
+		range_deserialize(rt, DatumGetRangeTypeP(rc->constvalue), &lower, &upper, &empty);
+		if (empty)
+		{
+			lo_node = (Node *) makeNullConst(elem_type, -1, InvalidOid);
+			hi_node = (Node *) makeNullConst(elem_type, -1, InvalidOid);
+			return append_range_bound(p, l, lo_node, lo_strat, hi_node, hi_strat);
+		}
+		if (elem_type == DATEOID)
+		{
+			DateADT		lo_d,
+						hi_d;
+
+			if (lower.infinite)
+				lo_d = DATEVAL_NOBEGIN;
+			else
+			{
+				lo_d = DatumGetDateADT(lower.val);
+				if (DATE_NOT_FINITE(lo_d))
+					return false;
+				if (!lower.inclusive)
+				{
+					if (lo_d >= PG_INT32_MAX - 1 || !IS_VALID_DATE(lo_d + 1))
+						return false;
+					lo_d++;
+				}
+			}
+			if (upper.infinite)
+			{
+				hi_d = DATEVAL_NOEND;
+				hi_strat = BTLessEqualStrategyNumber;
+			}
+			else
+			{
+				hi_d = DatumGetDateADT(upper.val);
+				if (DATE_NOT_FINITE(hi_d))
+					return false;
+				if (upper.inclusive)
+				{
+					if (hi_d >= PG_INT32_MAX - 1 || !IS_VALID_DATE(hi_d + 1))
+						return false;
+					hi_d++;
+				}
+			}
+			lo_node = (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(lo_d), false, true);
+			hi_node = (Node *) makeConst(DATEOID, -1, InvalidOid, sizeof(DateADT), DateADTGetDatum(hi_d), false, true);
+		}
+		else
+		{
+			int64		lo_t,
+						hi_t;
+
+			if (lower.infinite)
+				lo_t = DT_NOBEGIN;
+			else
+			{
+				lo_t = DatumGetInt64(lower.val);
+				if (TIMESTAMP_NOT_FINITE(lo_t))
+					return false;
+				if (!lower.inclusive)
+				{
+					if (lo_t >= END_TIMESTAMP)
+						return false;
+					lo_t++;
+				}
+			}
+			if (upper.infinite)
+			{
+				hi_t = DT_NOEND;
+				hi_strat = BTLessEqualStrategyNumber;
+			}
+			else
+			{
+				hi_t = DatumGetInt64(upper.val);
+				if (TIMESTAMP_NOT_FINITE(hi_t))
+					return false;
+				if (upper.inclusive)
+				{
+					if (hi_t >= END_TIMESTAMP)
+						return false;
+					hi_t++;
+				}
+			}
+			lo_node = (Node *) makeConst(elem_type, -1, InvalidOid, sizeof(int64), Int64GetDatum(lo_t), false, true);
+			hi_node = (Node *) makeConst(elem_type, -1, InvalidOid, sizeof(int64), Int64GetDatum(hi_t), false, true);
+		}
+		return append_range_bound(p, l, lo_node, lo_strat, hi_node, hi_strat);
+	}
+}
+
 /*
  * time >= lo / time > lo and time < hi / time <= hi (and commuted expr OP time, plus safe cast/date_trunc
- * including '='), across date/timestamp/timestamptz, with any runtime-stable bound expression
+ * including '='), or time <@ range_const, across date/timestamp/timestamptz, with any runtime-stable bound expression
  */
 bool
 sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
@@ -299,6 +463,8 @@ sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op)
 
 	if (l == NULL || p->layout.time_col == 0)
 		return false;
+	if (compile_range_qual(p, op, l, r))
+		return true;
 	if (!expr_has_time_var(p, l) && expr_has_time_var(p, r))
 	{
 		Node	   *t = l;

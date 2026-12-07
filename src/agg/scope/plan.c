@@ -107,7 +107,7 @@ rows_counted(const ScopePlan *p, Aggref *a, Aggref *star)
 	plain.aggfilter = NULL;
 	if (v == NULL || !IsA(v, Var) || v->varno != p->fact->relid || v->varlevelsup != 0 || v->varattno <= 0 || !bms_is_member(v->varattno, p->fact->notnullattnums) ||
 		!sift_agg_agg_kind(&plain, &kind) || (kind != SAGG_COUNT && kind != SAGG_COUNT_DISTINCT) ||
-		(kind == SAGG_COUNT_DISTINCT && (!(p->spec.by_key || (p->spec.key_given && !p->spec.key_array)) || !sift_agg_distinct_key_of_row(a, p->fact))))
+		(kind == SAGG_COUNT_DISTINCT && (!(p->spec.by_key || (p->spec.key_given && !p->spec.key_array) || p->once) || !sift_agg_distinct_key_of_row(a, p->fact))))
 		return a;
 	*star = *a;
 	star->aggstar = true;

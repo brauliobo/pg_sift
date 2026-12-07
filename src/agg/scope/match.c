@@ -132,19 +132,33 @@ key_equality(Oid key_type, Oid opno, Oid inputcollid)
 	return OidIsValid(opfamily) && get_op_opfamily_strategy(opno, opfamily) == BTEqualStrategyNumber;
 }
 
-/* var(varno, attno) = K or var(varno, attno) IN (K1, K2, ..) by the equality of the key column: the keys an arm binds */
+/* var(varno, attno) = K (or K = var) or var(varno, attno) IN (K1, K2, ..) by the equality of the key column: the keys an arm binds */
 static bool
 key_clause(const Node *c, int varno, AttrNumber attno, Expr **k)
 {
 	const bool	array = IsA(c, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) c)->useOr;
 	const List *args = IsA(c, OpExpr) ? ((const OpExpr *) c)->args : array ? ((const ScalarArrayOpExpr *) c)->args : NIL;
-	const Oid	opno = IsA(c, OpExpr) ? ((const OpExpr *) c)->opno : array ? ((const ScalarArrayOpExpr *) c)->opno : InvalidOid;
+	Oid			opno = IsA(c, OpExpr) ? ((const OpExpr *) c)->opno : array ? ((const ScalarArrayOpExpr *) c)->opno : InvalidOid;
 	const Oid	collid = IsA(c, OpExpr) ? ((const OpExpr *) c)->inputcollid : array ? ((const ScalarArrayOpExpr *) c)->inputcollid : InvalidOid;
+	Node	   *l,
+			   *r;
 
-	if (list_length(args) != 2 || !is_var(linitial(args), varno, attno) || !key_equality(exprType(linitial(args)), opno, collid) ||
-		!key_operand(lsecond(args), exprType(linitial(args)), array))
+	if (list_length(args) != 2)
 		return false;
-	*k = lsecond(args);
+	l = sift_agg_strip_relabel(linitial(args));
+	r = sift_agg_strip_relabel(lsecond(args));
+	if (!array && !is_var(l, varno, attno) && is_var(r, varno, attno))
+	{
+		Node	   *t = l;
+
+		l = r;
+		r = t;
+		opno = get_commutator(opno);
+	}
+	if (!OidIsValid(opno) || !is_var(l, varno, attno) || !key_equality(exprType(l), opno, collid) ||
+		!key_operand(r, exprType(l), array))
+		return false;
+	*k = (Expr *) r;
 	return true;
 }
 
@@ -268,11 +282,23 @@ arm_text(Node *c, int varno, Oid rel)
 	return deparse_expression(e, deparse_context_for(get_rel_name(rel), rel), false, false);
 }
 
+static List *
+strip_not_null(List *pred, int varno, AttrNumber a1, AttrNumber a2)
+{
+	List	   *out = NIL;
+
+	foreach_ptr(Node, c, pred)
+		if (!((a1 != InvalidAttrNumber && not_null_clause(c, varno, a1)) ||
+			  (a2 != InvalidAttrNumber && not_null_clause(c, varno, a2))))
+			out = lappend(out, c);
+	return out;
+}
+
 /* Why the conditions of an arm on relation rel are not the rows of the btree of its path: a condition its predicate does not imply, or a predicate they do not state; NULL: they are */
 static const char *
-arm_predicate_why(List *pred, List *rest, int varno, Oid rel)
+arm_predicate_why(List *pred, List *rest, int varno, Oid rel, AttrNumber nn1, AttrNumber nn2)
 {
-	List	   *p = copyObject(pred);
+	List	   *p = strip_not_null(copyObject(pred), 1, nn1, nn2);
 
 	ChangeVarNodes((Node *) p, 1, varno, 0);
 	foreach_ptr(Node, c, rest)
@@ -322,7 +348,7 @@ first_path(const Query *a, int r, List *quals, const SiftScopeLeg *leg, Cond *c,
 		return why_columns;
 	if (!split_conditions(quals, r, leg->key, leg->member, c))
 		return "an arm of the union binds the scope key twice";
-	return arm_predicate_why(leg->pred, c->rest, r, leg->rel);
+	return arm_predicate_why(leg->pred, c->rest, r, leg->rel, leg->member, InvalidAttrNumber);
 }
 
 /* The second path: the groups of the key K (the relation by its predicate) joined to their members (the via relation by its predicate); why it is not (NULL: it is) */
@@ -354,7 +380,8 @@ second_path(const Query *b, int g, int m, List *quals, const SiftScopeLeg *leg, 
 		return why_join;
 	if (!split_conditions(on_group, g, leg->key, InvalidAttrNumber, &c))
 		return "an arm of the union binds the scope key twice";
-	if ((why = arm_predicate_why(leg->pred, c.rest, g, leg->rel)) != NULL || (why = arm_predicate_why(leg->via_pred, on_via, m, leg->via_rel)) != NULL)
+	if ((why = arm_predicate_why(leg->pred, c.rest, g, leg->rel, leg->member, InvalidAttrNumber)) != NULL ||
+		(why = arm_predicate_why(leg->via_pred, on_via, m, leg->via_rel, leg->via_join, leg->via_member)) != NULL)
 		return why;
 	*key = c.key;
 	return NULL;
@@ -362,11 +389,19 @@ second_path(const Query *b, int g, int m, List *quals, const SiftScopeLeg *leg, 
 
 /* The sub-select that stands for the pairs: the rows of the first path by the key K and its predicate, their members */
 static Query *
-one_path(const Query *a, const Cond *c)
+one_path(const Query *a, const Cond *c, int varno, const SiftScopeLeg *leg)
 {
 	Query	   *s = copyObject((Query *) a);
-	List	   *quals = c->key != NULL ? lcons(c->clause, c->rest) : c->rest;
+	List	   *quals = c->key != NULL ? lcons(c->clause, c->rest) : list_copy(c->rest);
 
+	foreach_ptr(Node, pc, leg->pred)
+		if (not_null_clause(pc, 1, leg->member))
+		{
+			Node	   *nn = copyObject(pc);
+
+			ChangeVarNodes(nn, 1, varno, 0);
+			quals = lappend(quals, nn);
+		}
 	s->jointree->quals = quals != NIL ? (Node *) make_ands_explicit(quals) : NULL;
 	return s;
 }
@@ -436,7 +471,7 @@ match_union(const Query *q, const SiftScopeLeg legs[2], bool once, const char **
 		else if (ca.key == NULL && !returns_key(&ra))
 			*why = "the scope key is not bound by an equality or an IN list of constants or parameters";
 	}
-	return *why == NULL ? one_path(a, &ca) : NULL;
+	return *why == NULL ? one_path(a, &ca, r, &legs[0]) : NULL;
 }
 
 /* A relation that holds each row on one path only: a CHECK constraint refutes both members being given */

@@ -331,7 +331,7 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 
 	if (p->period_rel == NULL && p->period_or == NULL)
 		return true;
-	if (p->leaf != NULL || p->period_exprs == NIL || p->spec.ndim_filters > 0 || p->ndim_rels > 0 || p->spec.by_month || p->layout.time_col == 0)
+	if (p->leaf != NULL || p->period_exprs == NIL || p->spec.ndim_filters > 0 || p->ndim_rels > 0 || p->layout.time_col == 0)
 		return false;
 	periods = p->period_rel != NULL ? values_periods(p) : or_periods(p);
 	if (periods == NIL || list_length(periods) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
@@ -383,12 +383,14 @@ bool
 sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra)
 {
 	Relids		rels = bms_intersect(input_rel->relids, root->all_baserels);
+	Index		folded = sift_agg_scope_folded_semi(root, rels);
 	RelOptInfo *values = NULL;
 	int			rti[2],
 				n = 0,
 				r = -1;
 
-	if (root->join_info_list != NIL || bms_num_members(rels) != 3)
+	rels = bms_del_member(bms_copy(rels), folded);
+	if (list_length(root->join_info_list) > 1 || sift_agg_scope_outer_join(root) || bms_num_members(rels) != 3)
 		return false;
 	while ((r = bms_next_member(rels, r)) >= 0)
 		if (planner_rt_fetch(r, root)->rtekind == RTE_VALUES && values == NULL)
@@ -400,7 +402,8 @@ sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptI
 		return false;
 	for (int swap = 0; swap < 2; swap++)
 	{
-		ScopePlan	p = {.scope = scope,.root = root,.fact = root->simple_rel_array[rti[swap]],.pairs = root->simple_rel_array[rti[1 - swap]],.period_rel = values};
+		ScopePlan	p = {.scope = scope,.root = root,.fact = root->simple_rel_array[rti[swap]],.pairs = root->simple_rel_array[rti[1 - swap]],
+			.outer = sift_agg_scope_outer_join(root),.folded = folded,.period_rel = values};
 		const Relids two = bms_add_member(bms_make_singleton(values->relid), rti[swap]);
 		bool		joined = p.fact != NULL && p.fact->joininfo != NIL;
 
