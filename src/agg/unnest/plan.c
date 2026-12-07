@@ -251,6 +251,17 @@ rows_from_heap(SiftAggExt *x)
 		x->streams[s].group_leaf = -1;
 }
 
+static bool
+agg_refuse_where(AggPlan *p)
+{
+	if (p->why == AGG_REFUSE_NONE)
+	{
+		agg_refused_at(p, AGG_REFUSE_WHERE, NULL);
+		sift_agg_single_refused(p);
+	}
+	return agg_refused_at(p, AGG_REFUSE_WHERE, NULL);
+}
+
 bool
 sift_agg_unnest_where(AggPlan *p)
 {
@@ -266,10 +277,12 @@ sift_agg_unnest_where(AggPlan *p)
 	if (p->spec.indexqual == NIL)
 		return true;
 	if (!sift_agg_clause_make_params(CurrentMemoryContext, p->spec.indexqual, &p->spec, &clause, NULL))
-		return false;
+		return agg_refuse_where(p);
 	p->spec.ext->where = p->spec.indexqual;
 	p->spec.indexqual = NIL;
-	return !any_col(p, is_non_native_qual);
+	if (any_col(p, is_non_native_qual))
+		return agg_refuse_where(p);
+	return true;
 }
 
 /* a numeric the batches hold as the 64-bit scaled integer of its typmod: a precision of at most 18 digits and a scale of 0 to the precision */

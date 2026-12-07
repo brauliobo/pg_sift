@@ -181,17 +181,50 @@ conjunct_qual(AggPlan *p, Expr *conjunct)
 	return is_orclause(c) || is_andclause(c) ? bool_qual(p, (const BoolExpr *) c) : filter_qual(p, c);
 }
 
+/* q references at least one test flag (SIFT_AGG_XFLAG_VATT) */
+static bool
+has_test_flag(Node *n, void *context)
+{
+	const Var  *v = n != NULL && IsA(n, Var) ? (const Var *) n : NULL;
+
+	return v != NULL ? v->varno == INDEX_VAR && v->varattno >= SIFT_AGG_XFLAG_VATT && v->varattno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS
+		: n != NULL && expression_tree_walker(n, has_test_flag, context);
+}
+
+/* q is a conjunction of leaves or flat ORs of leaves (what filter/pg.c:add_or compiles into SiftClause) */
+static bool
+flat_or_ok(const Node *n, bool in_or)
+{
+	const BoolExpr *b = n != NULL && IsA(n, BoolExpr) ? (const BoolExpr *) n : NULL;
+	bool		ok;
+
+	if (b == NULL)
+		return true;
+	ok = b->boolop == OR_EXPR || (!in_or && b->boolop == AND_EXPR);
+	in_or |= b->boolop == OR_EXPR;
+	foreach_ptr(Node, arm, b->args)
+		ok &= flat_or_ok(arm, in_or);
+	return ok;
+}
+
 Expr *
 sift_agg_tests_bool_qual(AggPlan *p, Expr *clause)
 {
+	SiftAggCompileSnap snap;
 	Expr	   *c = p->tests == NIL ? NULL : truth_distribute(clause);
 	Expr	   *q;
 
 	if (c == NULL || !(is_orclause(c) || is_andclause(c)))
 		return NULL;
+	snap = sift_agg_compile_snap(p);
 	p->in_filter = true;
 	q = bool_qual(p, (const BoolExpr *) c);
 	p->in_filter = false;
+	if (q == NULL || !has_test_flag((Node *) q, NULL) || !flat_or_ok((const Node *) q, false))
+	{
+		sift_agg_compile_restore(p, &snap);
+		return NULL;
+	}
 	return q;
 }
 
