@@ -21,8 +21,7 @@ unsorted=$(LC_ALL=C awk 'FNR == 1 { prev = "" } /^TESTING_REGRESS \+= / { if (pr
 [[ -z $unsorted ]] || { echo "TESTING_REGRESS: not in byte order (LC_ALL=C sort): $unsorted"; bad=1; }
 # the tests that need the test-only build, with the files they include (\ir): one perl for all of them
 mapfile -t sqls < <(find test/sql -name '*.sql' | LC_ALL=C sort)
-# the settings of the test-only build whose names do not say so (sift.agg_force...): a test release-library-regress runs (it names a sift.test_ setting or forces a parallel
-# build, scripts/ci/plan.sh) sets one only after it probed it
+# Other test-only settings used by release-library-regress must be probed before use (scripts/ci/plan.sh).
 testing=$(scripts/check/test-settings.sh --testing | grep -v '^sift\.test_' | sed 's/\./\\./g' | paste -sd'|' -)
 mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
 	BEGIN { $shipped = qr/^(?:$ENV{SHIPPED})$/; $testing = qr/\b(?:$ENV{TESTING})\b/ }
@@ -31,6 +30,8 @@ mapfile -t needing < <(SHIPPED=$shipped TESTING=$testing perl -0777 -ne '
 	$_ = inline($_, "");
 	if (/sift\._test_|\x27(?:\$libdir\/)?pg_sift\x27\s*,\s*\x27sift_test_|^create extension (?:if not exists )?pg_sift_test/mi) { print "$ARGV\n"; next }
 	my %probed = map { $_ => 1 } /current_setting\(\s*\x27(sift\.\w+)\x27\s*,\s*true\s*\)/g;
+	my $sql = s/^[ \t]*--.*$//gmr;
+	if ($sql =~ /\bsift\.agg_force\b/i && !$probed{"sift.agg_force"}) { print "$ARGV\n"; next }
 	if (/sift\.test_|max_parallel_maintenance_workers (?:=|TO) [1-9]/ && grep { !$probed{$_} } /(?:^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?|set_config\(\s*\x27)($testing)/gmi) { print "$ARGV\n"; next }
 	if (!/^[ \t]*\\if\b/m && grep { !/$shipped/ } /^[ \t]*(?:set|reset)[ \t]+(?:(?:local|session)[ \t]+)?(sift\.test_\w+)/gmi) { print "$ARGV\n"; next }
 	for (/sift\.test_\w+/g) { if (!$probed{$_} && !/$shipped/) { print "$ARGV\n"; last } }

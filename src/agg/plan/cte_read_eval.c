@@ -52,13 +52,13 @@ has_user_func_walker(Node *n, void *cx)
 
 /* Fold in a subtransaction, as even a branch the outer planner can drop may raise here. */
 static bool
-fold_consts(Node *n, Node **out, bool spine)
+fold_consts(Node *n, Node **out, bool spine, int depth)
 {
 	FoldConstsCtx ctx = {.n = n,.out = n};
 	ErrorData  *e;
 
 	*out = n;
-	if (spine && n != NULL && (sift_cte_planner_replaces(n, NULL) || agg_node_has_outer_ref(n, 0) ||
+	if (spine && n != NULL && (sift_cte_planner_replaces(n, NULL) || agg_node_has_outer_ref(n, depth) ||
 				  contain_volatile_functions(n) || !sift_cte_no_sql_func(n)))
 		return false;
 	if (n == NULL || has_user_func_walker(n, spine ? &spine : NULL))
@@ -72,8 +72,9 @@ fold_consts(Node *n, Node **out, bool spine)
 	return true;
 }
 
-bool sift_cte_fold_consts(Node *n, Node **out) { return fold_consts(n, out, false); }
-bool sift_cte_fold_spine_expr(Node *n, Node **out) { return fold_consts(n, out, true); }
+bool sift_cte_fold_consts(Node *n, Node **out) { return fold_consts(n, out, false, 0); }
+bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth) { return fold_consts(n, out, true, depth); }
+bool sift_cte_fold_spine_expr(Node *n, Node **out) { return sift_cte_fold_spine_expr_at_depth(n, out, 0); }
 
 /* q with its outputs, WHERE and HAVING folded (sift_cte_fold_consts), the parts the planner keeps of them; NULL when folding raised */
 Query *
@@ -266,7 +267,7 @@ keeps_rows(const Query *q)
 
 	if (q->limitCount != NULL || q->limitOffset != NULL ||
 		(from != NULL && (from->quals != NULL || list_length(from->fromlist) > 1 || (from->fromlist != NIL && !IsA(linitial(from->fromlist), RangeTblRef)))) ||
-		!sift_cte_fold_consts(q->havingQual, &having) || sift_cte_planner_replaces(having, NULL))
+		!sift_cte_fold_spine_expr(q->havingQual, &having))
 		return false;
 	foreach_ptr(Node, clause, make_ands_implicit((Expr *) having))
 		if (!contain_agg_clause(clause))
@@ -971,8 +972,7 @@ col_reaches_rel_walk(const Query *q, const List *stack, Index varno, AttrNumber 
 		   src->havingQual != NULL || src->hasAggs || src->groupClause != NIL ||
 		   src->groupingSets != NIL || src->hasWindowFuncs || src->distinctClause != NIL)) &&
 		(te = get_tle_by_resno(src->targetList, attno)) != NULL && !te->resjunk &&
-		sift_cte_no_sql_func((const Node *) te->expr) &&
-		sift_cte_fold_consts((Node *) te->expr, &folded) &&
+		sift_cte_fold_spine_expr((Node *) te->expr, &folded) &&
 		(!entering_body || !cx->where_raises || cx->body->jointree == NULL || body_where_allows_col(cx, folded, hop)))
 		ok = expr_reaches_rel_walk(src, sub_stack, folded, &sub_cx, hop);
 	list_free(sub_stack);

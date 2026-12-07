@@ -136,7 +136,7 @@ BEGIN
 			rows := array_append(rows, row_result);
 		END LOOP;
 		result := coalesce(array_to_string(rows, ','), 'empty');
-	EXCEPTION WHEN feature_not_supported OR datetime_field_overflow OR division_by_zero THEN
+	EXCEPTION WHEN feature_not_supported OR datetime_field_overflow OR division_by_zero OR invalid_parameter_value THEN
 		result := SQLSTATE;
 	END;
 	IF arg IS NOT NULL THEN
@@ -191,6 +191,26 @@ CROSS JOIN LATERAL (SELECT format($q$
 	ORDER BY ad.dt
 $q$, 'spine_fold_' || am) AS q) stmt
 ORDER BY am;
+
+SELECT am, label, pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN (VALUES
+	(1, 'lateral upper bound', $q$
+		WITH base_facts AS MATERIALIZED (SELECT dt, grp FROM %I WHERE 1 / val > 0)
+		SELECT ('a:' || count(*))::text FROM base_facts b
+		CROSS JOIN LATERAL generate_series(1, %s) s
+		UNION ALL SELECT ('b:' || count(*))::text FROM base_facts b WHERE b.dt = 2025
+	$q$),
+	(2, 'lateral zero step', $q$
+		WITH base_facts AS MATERIALIZED (SELECT dt FROM %I WHERE dt = 9999)
+		SELECT count(*) FROM base_facts b
+		CROSS JOIN LATERAL generate_series(1, 10, %s) s
+		UNION ALL SELECT count(*) FROM base_facts
+	$q$)
+) cases(n, label, template)
+CROSS JOIN LATERAL (SELECT format(template, 'spine_fold_' || am,
+	'CASE WHEN true THEN 0 ELSE CASE WHEN b.dt OPERATOR(pg_temp.===) 2024 THEN b.dt ELSE b.dt END END') AS q) stmt
+ORDER BY am, n;
 
 CREATE FUNCTION pg_temp.spine_pushes(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;

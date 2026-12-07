@@ -190,7 +190,7 @@ DROP TABLE t_link;
 DROP INDEX t_lmap_sift_journal;
 SELECT pg_temp.probes(:'q') > 0 AND pg_temp.probes(:'q') > 0 AND pg_temp.parity(:'q') AS dropped_journal;
 
--- Fail on a cold key after adding another key to the published cache.
+-- Fail after adding a key to an unpublished cache, then repeat with a published cache.
 SET max_parallel_workers_per_gather = 0;
 SET sift.agg_force = on;
 CREATE FUNCTION pg_temp.probe_compare(a int, b int) RETURNS int LANGUAGE plpgsql IMMUTABLE STRICT AS $$
@@ -239,8 +239,9 @@ BEGIN
   RETURN 'no error';
 END $$;
 BEGIN;
+SELECT pg_temp.cold_abort(:'bad_probe') AS unpublished_abort;
 SELECT pg_temp.probes(:'seed_probe', idx => 'probe_dim_k') = 1 AS seeded;
-SELECT pg_temp.cold_abort(:'bad_probe') AS cold_miss;
+SELECT pg_temp.cold_abort(:'bad_probe') AS published_abort;
 SELECT pg_temp.probes(:'good_probe', idx => 'probe_dim_k') = 1 AS recovered_cold;
 :good_probe;
 COMMIT;

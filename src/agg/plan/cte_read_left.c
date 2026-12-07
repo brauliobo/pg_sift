@@ -60,7 +60,7 @@ values_multi_nonempty(const RangeTblEntry *rte, const Bitmapset *tracked)
 			Node	   *folded;
 			Const	   *c;
 
-			if (col < 0 || col >= list_length(row) || !sift_cte_fold_consts((Node *) list_nth(row, col), &folded) ||
+			if (col < 0 || col >= list_length(row) || !sift_cte_fold_spine_expr((Node *) list_nth(row, col), &folded) ||
 				!IsA(folded, Const) || ((const Const *) folded)->constisnull)
 				continue;
 			c = (Const *) folded;
@@ -465,7 +465,7 @@ resolve_const_var(const Query *q, const List *stack, const Var *v, Const **out, 
 		row = linitial_node(List, rte->values_lists);
 		if (v->varattno > list_length(row))
 			return false;
-		return sift_cte_fold_consts((Node *) list_nth(row, v->varattno - 1), &folded) && IsA(folded, Const) &&
+		return sift_cte_fold_spine_expr((Node *) list_nth(row, v->varattno - 1), &folded) && IsA(folded, Const) &&
 			(*out = (Const *) folded, true);
 	}
 	if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
@@ -505,7 +505,7 @@ resolve_const_expr(const Query *q, const List *stack, const Node *e, Const **out
 		return false;
 	if (IsA(u, Const))
 		return (*out = (Const *) u, true);
-	if (!contain_var_clause(unconstify(Node *, u)) && sift_cte_fold_consts(unconstify(Node *, u), &folded) && IsA(folded, Const))
+	if (!contain_var_clause(unconstify(Node *, u)) && sift_cte_fold_spine_expr(unconstify(Node *, u), &folded) && IsA(folded, Const))
 		return (*out = (Const *) folded, true);
 	if (IsA(u, Var))
 	{
@@ -600,7 +600,7 @@ sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j)
 	bool		vars_ok = true;
 	Index		l_rti;
 
-	if (j->quals == NULL || !sift_cte_no_sql_func(j->quals) || !sift_cte_fold_consts(j->quals, &folded_quals) ||
+	if (j->quals == NULL || !sift_cte_fold_spine_expr(j->quals, &folded_quals) ||
 		!left_join_quals_vars_ok(j, folded_quals) || j->larg == NULL || !IsA(j->larg, RangeTblRef) ||
 		!right_grouped_barrier(q, stack, j->rarg))
 		return false;
@@ -876,10 +876,7 @@ lat_fn_rte_ok(const Query *q, const RangeTblEntry *fn_rte, Query *expr_q, int va
 	LatSrfVarsCx cx = {q, uncond_reach_rtis, stack, parents_top_first, owner, body, name, safe_queries, fn_rte, var_depth, where_raises, false, false};
 
 	if (fn_rte->rtekind != RTE_FUNCTION || fn_rte->securityQuals != NIL || list_length(fn_rte->functions) != 1 ||
-		!sift_cte_no_sql_func((const Node *) fn_rte->functions) ||
-		contain_volatile_functions((Node *) fn_rte->functions) ||
-		sift_cte_planner_replaces((Node *) fn_rte->functions, NULL) ||
-		!sift_cte_fold_consts((Node *) fn_rte->functions, &fns) ||
+		!sift_cte_fold_spine_expr_at_depth((Node *) fn_rte->functions, &fns, var_depth) ||
 		!IsA(fns, List) || list_length((List *) fns) != 1)
 		return false;
 	rtf = linitial_node(RangeTblFunction, (List *) fns);

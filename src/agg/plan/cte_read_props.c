@@ -333,7 +333,7 @@ series_fn_ok(Node *fexpr, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d,
 	bool		is_gs;
 
 	if (clean_empty_out != NULL) *clean_empty_out = false;
-	if (!sift_cte_fold_consts(fexpr, &fexpr) || fexpr == NULL || !IsA(fexpr, FuncExpr))
+	if (!sift_cte_fold_spine_expr(fexpr, &fexpr) || fexpr == NULL || !IsA(fexpr, FuncExpr))
 		return false;
 	fn = (const FuncExpr *) fexpr;
 	name = get_func_name(fn->funcid);
@@ -366,7 +366,7 @@ sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varn
 	if (!ctx.ok)
 		return false;
 	if (expr_out != NULL)
-		return sift_cte_fold_consts(sub, expr_out);
+		return sift_cte_fold_spine_expr(sub, expr_out);
 	return series_fn_ok(sub, NULL, NULL, NULL, multi_out, c0_out, c1_out, clean_empty_out);
 }
 
@@ -395,7 +395,7 @@ sift_cte_func_series_nonempty(const RangeTblFunction *rtf)
 	Node	   *fexpr = NULL;
 	bool		ok = false;
 
-	if (rtf != NULL && sift_cte_fold_consts(rtf->funcexpr, &fexpr) && fexpr != NULL && IsA(fexpr, FuncExpr))
+	if (rtf != NULL && sift_cte_fold_spine_expr(rtf->funcexpr, &fexpr) && fexpr != NULL && IsA(fexpr, FuncExpr))
 	{
 		const FuncExpr *fn = (const FuncExpr *) fexpr;
 		char	   *name = get_func_name(fn->funcid);
@@ -486,7 +486,7 @@ sift_cte_series_query_safe(const Query *q, const List *outer_queries)
 			SeriesVarCtx ctx = {.varno = r1,.keep_varno = r2,.row = row,.ok = true};
 			Node	   *e = sift_cte_series_subst_mutator((Node *) te->expr, &ctx);
 
-			if (!ctx.ok || !sift_cte_fold_consts(e, &e) || !series_expr_safe(e, r2, lo_d, hi_d))
+			if (!ctx.ok || !sift_cte_fold_spine_expr(e, &e) || !series_expr_safe(e, r2, lo_d, hi_d))
 				return false;
 		}
 	}
@@ -738,7 +738,7 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 		rd_fn->funccollid != er_fn->funccollid || rd_fn->inputcollid != er_fn->inputcollid || rd_fn->funcvariadic != er_fn->funcvariadic)
 		return false;
 	remapped_args = remap_reader_vars_mutator((Node *) rd_fn->args, &rcx);
-	if (!rcx.ok || !sift_cte_fold_consts(remapped_args, &remapped_args))
+	if (!rcx.ok || !sift_cte_fold_spine_expr(remapped_args, &remapped_args))
 		return false;
 	rvars = pull_varnos(NULL, remapped_args);
 	args_match = bms_is_subset(rvars, tvars);
@@ -748,7 +748,7 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 		return false;
 	er_args = copyObject((Node *) er_fn->args);
 	IncrementVarSublevelsUp(er_args, -er_depth, er_depth);
-	return sift_cte_fold_consts(er_args, &er_args) && equal(er_args, remapped_args);
+	return sift_cte_fold_spine_expr(er_args, &er_args) && equal(er_args, remapped_args);
 }
 
 typedef struct RemapSeenCx { Index cur_rti; const List *sub_tlist; bool ok; bool other; } RemapSeenCx;
@@ -865,7 +865,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 			Node	   *folded = NULL;
 			bool		dup = false;
 
-			if (!rcx.ok || mapped == NULL || !sift_cte_fold_consts(mapped, &folded) ||
+			if (!rcx.ok || mapped == NULL || !sift_cte_fold_spine_expr(mapped, &folded) ||
 				!contain_vars_of_level(folded, 0))
 			{
 				list_free(other_seen); list_free(next_seen); list_free(seen_lhs);

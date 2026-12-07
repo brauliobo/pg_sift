@@ -263,9 +263,7 @@ lateral_func_ok(const Query *q, const RangeTblEntry *rte, int depth, Relids lhs,
 	LhsVarCx	cx = {q, rw, lhs, rte, depth};
 
 	return rte->rtekind == RTE_FUNCTION && (depth > 0 || rte->lateral) && rte->securityQuals == NIL &&
-		sift_cte_no_sql_func((const Node *) rte->functions) &&
-		!contain_volatile_functions((Node *) rte->functions) && !sift_cte_planner_replaces((Node *) rte->functions, NULL) &&
-		sift_cte_fold_consts((Node *) rte->functions, &fns) && has_lhs_var_walker(fns, &cx);
+		sift_cte_fold_spine_expr_at_depth((Node *) rte->functions, &fns, depth) && has_lhs_var_walker(fns, &cx);
 }
 
 static bool
