@@ -80,6 +80,7 @@ typedef struct SiftPlanSnapshot
  * it), or private to mcxt when it alone passes the budget. A snapshot a statement still pins when the manifest moves leaves the cache to it, and a new one takes its place.
  */
 extern SiftManifestRead sift_plan_cache_directory(Relation rel);
+extern bool sift_plan_cache_open_cached(Relation rel);
 extern const SiftPlanSnapshot *sift_plan_cache_get(Relation rel, MemoryContext mcxt);
 
 /* The statistics of the snapshot's version of the manifest, kept with it: card_cx, made under the caller's context so an error frees it, is adopted by snap->cx; NULL stands for an index that has none to give */

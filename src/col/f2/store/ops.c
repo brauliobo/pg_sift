@@ -223,8 +223,8 @@ static bool
 f2_cached_open(Oid relid)
 {
 	Relation	rel = relation_open(relid, AccessShareLock);
-	SiftShmIndexMeta meta;
-	const bool	cached = sift_shm_manifest_peek(&rel->rd_locator, &meta) && (meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP);
+	const bool	cached = sift_plan_cache_open_cached(rel);
+
 	relation_close(rel, AccessShareLock);
 	return cached;
 }

@@ -104,6 +104,12 @@ cached(const RelFileLocator *locator)
 	return e != NULL ? e->snap : NULL;
 }
 
+static bool
+snapshot_matches(const SiftPlanSnapshot *s, const SiftShmIndexMeta *meta)
+{
+	return s != NULL && s->manifest_version == meta->manifest_version && s->scope_dir_gen == meta->scope_dir_gen;
+}
+
 static SiftPlanSnapshot *
 victim(void)
 {
@@ -711,6 +717,14 @@ sift_plan_cache_directory(Relation rel)
 	return mr;
 }
 
+bool
+sift_plan_cache_open_cached(Relation rel)
+{
+	const SiftShmIndexMeta meta = sift_f2_manifest_meta(rel);
+
+	return (meta.state_flags & SIFT_SHM_SLOT_HAS_SNAP) || snapshot_matches(cached(&rel->rd_locator), &meta);
+}
+
 const SiftPlanSnapshot *
 sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 {
@@ -720,7 +734,7 @@ sift_plan_cache_get(Relation rel, MemoryContext mcxt)
 	if (cache == NULL)
 		cache_init();
 	s = cached(&rel->rd_locator);
-	if (sift_cache_counted(&plan_counts, s != NULL && s->manifest_version == meta.manifest_version && s->scope_dir_gen == meta.scope_dir_gen))
+	if (sift_cache_counted(&plan_counts, snapshot_matches(s, &meta)))
 	{
 		PLAN_STAT(hits, 1);
 		return pin(s, mcxt);
