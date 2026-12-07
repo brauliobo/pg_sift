@@ -78,7 +78,7 @@ BEGIN
 			CREATE INDEX events_idx ON events USING sift_col (id, entity_id, event_date, cat, metric)
 				WITH (key_order = 'entity_id DESC NULLS FIRST, event_date DESC');
 		END IF;
-		q := 'SELECT count(*), sum(metric) FROM events WHERE cat = 2';
+		q := 'SELECT count(*), sum(metric) FROM events WHERE (cat + 0) = 2';
 		full_blocks := pg_temp.measure(q, q, direction || ' full', 'Sift Aggregate', NULL);
 		FOR data IN SELECT * FROM predicates ORDER BY n LOOP
 			FOREACH date_filter IN ARRAY ARRAY['', ' AND event_date >= DATE ''2025-01-03'' AND event_date < DATE ''2025-01-04''',
@@ -115,7 +115,7 @@ DECLARE
 BEGIN
 	SELECT p.vals INTO vals FROM predicates p WHERE n = 500;
 	FOREACH kind IN ARRAY ARRAY['Sift Aggregate', 'Seq Scan'] LOOP
-		q := 'SELECT count(*), sum(metric) FROM events_table WHERE cat = 2';
+		q := 'SELECT count(*), sum(metric) FROM events_table WHERE (cat + 0) = 2';
 		full_blocks := pg_temp.measure(q, replace(q, 'events_table', 'events'), 'table ' || kind || ' full', kind, NULL);
 		q := format('SELECT count(*), sum(metric) FROM events_table WHERE entity_id = ANY (%L::bigint[]) AND event_date = DATE ''2025-01-03''', vals);
 		PERFORM pg_temp.measure(q, replace(q, 'events_table', 'events'), 'table ' || kind || ' 500 date', kind, full_blocks);

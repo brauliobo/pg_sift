@@ -863,7 +863,7 @@ tail_pass(Relation rel, const SiftF2Store *store, FullTransactionId horizon, int
 		*stall = 0;
 		return true;
 	}
-	if (after > high_water || ++(*stall) >= SIFT_TAIL_MAX_STALL_PASSES)
+	if (++(*stall) >= SIFT_TAIL_MAX_STALL_PASSES)
 		return false;
 	return pieces || sift_fsm_reusable_blocks(rel) > reusable || (pinned > 0 && sift_fsm_meta_used_from(rel, top) < pinned);
 }

@@ -157,7 +157,7 @@ static int64
 tail_run(const ExtVec *data, BlockNumber hw)
 {
 	for (Size i = 0; i < data->n; i++)
-		if ((uint64) data->v[i].start + data->v[i].nblocks == hw)
+		if (data->v[i].nblocks > 0 && (uint64) data->v[i].start + data->v[i].nblocks == hw)
 			return (int64) i;
 	return -1;
 }
@@ -242,6 +242,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	Relation	rel = c->rel;
 	bool		claimed = false,
+				claim_from_data = false,
 				meta_only = false,
 				slab_moved = false;
 	uint64		freed_before = 0;
@@ -320,10 +321,23 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 					}
 					coalesce(rel, &data);
 				}
+				if (claim_from_data && SLABS(root)->nslabs < sift_limit(fsm_root_slabs, SIFT_FSM_ROOT_SLABS))
+				{
+					uint32		need = SIFT_FSM_SLAB_BLOCKS(SLABS(root)->nslabs);
+
+					for (Size i = 0; i < data.n; i++)
+						if (data.v[i].nblocks >= need)
+						{
+							home = (SiftFsmExtent) {.start = data.v[i].start,.nblocks = need};
+							data.v[i].start += need;
+							data.v[i].nblocks -= need;
+							break;
+						}
+				}
 				tail = new_hw != NULL && !meta_only ? tail_run(&data, hw) : -1;
 				if (tail >= 0)
 					cut = data.v[tail].start;
-				if (new_hw != NULL && !meta_only && !claimed && !slab_moved)
+				if (new_hw != NULL && !meta_only && !claimed && !slab_moved && home.nblocks == 0)
 					vacated = plan_slab_move(root, tail >= 0 ? cut : hw, &data, &pages, listed_pages, &home);
 				for (Size i = 0; i < data.n; i++)
 					if ((int64) i != tail)
@@ -345,7 +359,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 						*new_hw = hw;
 					action = 1;
 				}
-				else if ((newpages += sift_fsm_pages_for(pending.n)) > (int) meta_free)
+				else if ((newpages += sift_fsm_pages_for(pending.n)) > (int) (meta_free + home.nblocks))
 					action = 2;
 				else
 				{
@@ -386,8 +400,16 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 			break;
 		if (action == 2)
 		{
-			if (!meta_only && metafree.n > 0) meta_only = true;
-			else { sift_fsm_claim_slab(c); claimed = true; }
+			if (!meta_only && metafree.n > 0)
+				meta_only = true;
+			else if (!claim_from_data)
+				claim_from_data = true;
+			else
+			{
+				sift_fsm_claim_slab(c);
+				claimed = true;
+				claim_from_data = false;
+			}
 			continue;
 		}
 
@@ -407,7 +429,8 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 		}
 		for (Size i = 0; i < metafree.n; i++)
 			freed += metafree.v[i].nblocks;
-		if (home.nblocks > 0)
+		claim_from_data = false;
+		if (vacated != NULL)
 		{
 			slab_moved = true;
 			freed_before = freed;
