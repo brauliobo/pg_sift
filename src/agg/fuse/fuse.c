@@ -176,9 +176,10 @@ same_route(const SiftAggSpec *a, const SiftAggSpec *b)
 }
 
 static bool
-may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b)
+may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b, bool cursor_exec)
 {
-	return b != lead && !b->started && !b->detached && !excluded(b) && b->indexoid == lead->indexoid &&
+	return b != lead && !b->started && !b->detached && !excluded(b) &&
+		!(cursor_exec && b->raise_mask != 0) && b->indexoid == lead->indexoid &&
 		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
 		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
 		same_route(lead->spec, b->spec) && equal(b->jsonqual, lead->jsonqual) && !nested(lead, b);
@@ -188,9 +189,11 @@ SiftAggFuseCohort *
 sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only)
 {
 	SiftAggFuseReg *r = sift_agg_fuse_reg(estate);
+	const bool	cursor_exec = sift_agg_fuse_cursor_exec(estate, 0);
 	SiftAggFuseCohort *c;
 
-	if (arm->started || arm->detached || explain_only || excluded(arm))
+	if (arm->started || arm->detached || explain_only || excluded(arm) ||
+		(cursor_exec && arm->raise_mask != 0))
 	{
 		arm->started = true;
 		return NULL;
@@ -208,7 +211,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 
 		if (c->narms >= SIFT_AGG_FUSE_MAX_ARMS)
 			break;
-		if (!may_join(arm, b))
+		if (!may_join(arm, b, cursor_exec))
 			continue;
 		if (different && !arm->unnest &&
 			(shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) ||

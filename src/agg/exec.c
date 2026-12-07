@@ -148,7 +148,7 @@ static bool
 agg_fusable(const SiftAggState *st, uint8 *raise_mask)
 {
 	if (IsParallelWorker() || st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
-		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state, st->css.ss.ps.plan, raise_mask) ||
+		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state, st->css.ss.ps.plan, st->eflags, raise_mask) ||
 		!fusable_source(st) ||
 		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
 		return false;

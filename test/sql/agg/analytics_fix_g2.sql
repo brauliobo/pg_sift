@@ -80,17 +80,19 @@ LANGUAGE plpgsql AS $$
 DECLARE
     pg_state text := 'ok';
     sf_state text := 'ok';
-    dummy    text;
+    r        record;
 BEGIN
     BEGIN
         SET LOCAL sift.enable_agg = off;
-        EXECUTE format('SELECT coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''') FROM (%s) t', q) INTO dummy;
+        FOR r IN EXECUTE q LOOP
+        END LOOP;
     EXCEPTION WHEN OTHERS THEN
         pg_state := SQLSTATE;
     END;
     BEGIN
         SET LOCAL sift.enable_agg = on;
-        EXECUTE format('SELECT coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''') FROM (%s) t', q) INTO dummy;
+        FOR r IN EXECUTE q LOOP
+        END LOOP;
     EXCEPTION WHEN OTHERS THEN
         sf_state := SQLSTATE;
     END;
@@ -99,6 +101,32 @@ BEGIN
     sqlstate_out := sf_state;
     IF NOT same_outcome THEN
         RAISE EXCEPTION '% error parity mismatch: pg=% sf=%', tag, pg_state, sf_state;
+    END IF;
+    RETURN NEXT;
+END;
+$$;
+
+CREATE FUNCTION pg_temp.check_g2_fuse(tag text, q text, min_shared int)
+RETURNS TABLE(name text, same_outcome bool, sqlstate_out text, fused_ok bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+    line   text;
+    m      text[];
+    shared int := 0;
+BEGIN
+    SELECT e.same_outcome, e.sqlstate_out INTO same_outcome, sqlstate_out
+    FROM pg_temp.check_g2_err(tag, q) e;
+    SET LOCAL sift.enable_agg = on;
+    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+        m := regexp_match(line, 'Aggregates Sharing Scan: (\d+)');
+        IF m IS NOT NULL AND m[1]::int > shared THEN
+            shared := m[1]::int;
+        END IF;
+    END LOOP;
+    name := tag;
+    fused_ok := (shared >= min_shared);
+    IF NOT fused_ok THEN
+        RAISE EXCEPTION '% expected Aggregates Sharing Scan >= %, got %', tag, min_shared, shared;
     END IF;
     RETURN NEXT;
 END;
@@ -712,13 +740,13 @@ CREATE INDEX _g2_fuse_ku ON _g2_fuse (k_uniq);
 CREATE INDEX _g2_fuse_col ON _g2_fuse USING sift_col (id, k, k_uniq, v) WITH (key_order = 'k_uniq');
 VACUUM (FREEZE, ANALYZE) _g2_fuse;
 
--- F0: Safe WindowAgg + non-overflowing sum(v) control (must match PG)
-SELECT * FROM pg_temp.check_g2_err('F0_fuse_win_safe_ctrl', $q$
+-- F0: Safe WindowAgg + non-overflowing sum(v) control (must match PG and fuse >= 2 arms)
+SELECT * FROM pg_temp.check_g2_fuse('F0_fuse_win_safe_ctrl', $q$
 SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
-FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 AND id <> 4999 GROUP BY k) s
 UNION ALL
-SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse WHERE k < 10 GROUP BY k
-$q$);
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse WHERE k < 10 AND id <> 4999 GROUP BY k
+$q$, 2);
 
 -- F1: Negative RANGE offset sibling arm + overflowing sum(v) arm -> 22013
 SELECT * FROM pg_temp.check_g2_err('F1_fuse_win_range_neg_sibling', $q$
@@ -786,4 +814,63 @@ $q$);
 
 DROP OPERATOR FAMILY _g2_u_fam USING btree CASCADE;
 DROP TYPE _g2_u CASCADE;
+
+-- F5: Custom btree opclass <<! on int4 (builtin = int4eq, raising FUNCTION 1) -> 22012
+CREATE FUNCTION _g2_int_lt(a int, b int) RETURNS bool LANGUAGE sql IMMUTABLE
+    AS 'SELECT CASE WHEN a = b THEN false ELSE (1 / 0) = 0 END';
+CREATE FUNCTION _g2_int_cmp(a int, b int) RETURNS int LANGUAGE sql IMMUTABLE
+    AS 'SELECT CASE WHEN a = b THEN 0 WHEN (1 / 0) = 0 THEN -1 ELSE 1 END';
+CREATE OPERATOR <<! (LEFTARG = int, RIGHTARG = int, PROCEDURE = _g2_int_lt);
+CREATE OPERATOR FAMILY _g2_int_fam USING btree;
+CREATE OPERATOR CLASS _g2_int_ops FOR TYPE int USING btree FAMILY _g2_int_fam AS
+    OPERATOR 1 <<!, OPERATOR 3 =, FUNCTION 1 _g2_int_cmp(int, int);
+
+-- F5a: T_Sort under WindowAgg (k + 0 keeps Sort node)
+SELECT * FROM pg_temp.check_g2_err('F5_fuse_sort_custom_op', $q$
+SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY (k + 0) USING <<! ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+FROM (SELECT k, count(*) AS c FROM _g2_fuse GROUP BY k) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+
+-- F5b: Pushed Group Order in Sift Aggregate (bare k)
+SELECT * FROM pg_temp.check_g2_err('F5b_fuse_group_order_custom_op', $q$
+SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k USING <<! ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+FROM (SELECT k, count(*) AS c FROM _g2_fuse GROUP BY k) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+
+DROP OPERATOR FAMILY _g2_int_fam USING btree CASCADE;
+DROP OPERATOR <<! (int, int) CASCADE;
+DROP FUNCTION _g2_int_lt(int, int);
+DROP FUNCTION _g2_int_cmp(int, int);
+
+-- F6: Cursor FETCH 1 (NO SCROLL and SCROLL) must return 1 row cleanly without triggering overflowing sibling arm
+BEGIN;
+SET LOCAL sift.enable_agg = off;
+DECLARE c_g2_pg_ns NO SCROLL CURSOR FOR
+    SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+    FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+    UNION ALL
+    SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k;
+FETCH 1 FROM c_g2_pg_ns;
+CLOSE c_g2_pg_ns;
+SET LOCAL sift.enable_agg = on;
+DECLARE c_g2_sf_ns NO SCROLL CURSOR FOR
+    SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+    FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+    UNION ALL
+    SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k;
+FETCH 1 FROM c_g2_sf_ns;
+CLOSE c_g2_sf_ns;
+DECLARE c_g2_sf_sc SCROLL CURSOR FOR
+    SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+    FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+    UNION ALL
+    SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k;
+FETCH 1 FROM c_g2_sf_sc;
+CLOSE c_g2_sf_sc;
+COMMIT;
+
 DROP TABLE _g2_fuse;
