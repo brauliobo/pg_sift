@@ -643,18 +643,17 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	return false;
 }
 
-bool
-sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact)
+SiftAggEmptyReads
+sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact, Relids *none_rels)
 {
-	bool		raises = false;
-	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
-
-	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
-		raises |= !ri->pseudoconstant && agg_node_may_raise((Node *) ri->clause);
-	if (raises)
-		reads = sift_agg_join_empty_reads(root, out, fact->relid, NULL);
-	return raises && (bms_is_member(fact->relid, cut) || reads == SAGG_EMPTY_UNKNOWN ||
-					  (reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL)));
+	*none_rels = NULL;
+	if (!agg_planned_rinfos_may_raise(root, fact->baserestrictinfo))
+		return SAGG_EMPTY_NONE;
+	if (bms_is_member(fact->relid, cut))
+		return SAGG_EMPTY_UNKNOWN;
+	const SiftAggEmptyReads reads = sift_agg_join_empty_reads_dims(root, out, fact->relid, NULL, none_rels);
+	return reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL) ?
+		SAGG_EMPTY_UNKNOWN : reads;
 }
 
 /* the VALUES lists or functions a relation scans, or its scan of a CTE; NULL for another kind */

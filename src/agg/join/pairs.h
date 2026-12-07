@@ -30,7 +30,7 @@ extern bool sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, Grou
 /*
  * The join of sh keeps no condition that may raise where PostgreSQL may compute it for rows other than the pairs (an equality it hashes or merges by, an Index Cond), nor a key, ON clause
  * or condition that may raise beside a join of another dimension that drops fact rows or whose key or ON clause may raise too, which PostgreSQL may run before or after it, nor a condition
- * of the fact table that may raise where PostgreSQL's plan does not test every fact row (sift_agg_join_fact_probed_raises over cut), nor a key computed from the columns of a dimension that
+ * of the fact table that may raise where PostgreSQL's plan does not test every fact row (sift_agg_join_fact_empty_reads over cut), nor a key computed from the columns of a dimension that
  * may raise; else the refusal of p
  */
 extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut);
@@ -94,11 +94,8 @@ sift_agg_join_merge_sorts_outer(const MergePath *m)
 {
 	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
 }
-/*
- * fact has a condition that may raise (agg_node_may_raise: its sibling conditions need not run before it), and PostgreSQL's plan may not test it on every fact row (fact is in cut, of
- * sift_agg_join_cut_rels), or reads its rows in a way the scan cannot match when a dimension has no row (sift_agg_join_empty_reads): the scan of a plan of sift tests every row
- */
-extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact);
+/* Fact reads for a star with raising quals, including relations that must be physically empty to skip fact. */
+extern SiftAggEmptyReads sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact, Relids *none_rels);
 /* A condition of a relation of rels, or what its sub-select, VALUES, function or CTE computes, may raise: the node reads a dimension before the first fact row, where PostgreSQL may never read it */
 extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
 /* Every PG path of out executes the single base relation dim_rels strictly first and in full before any other relation */

@@ -619,11 +619,16 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 	if (r->x->empty_reads == SAGG_EMPTY_ALL || r->x->probe_empty == SAGG_EMPTY_ALL)
 		return false;
 	for (int d = 0; d < r->x->nmain && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
-		if ((d < n || ((r->x->td_empty_none >> d) & 1)) &&
+	{
+		const uint32 bit = UINT32_C(1) << d;
+		const uint32 any_row = d < n ? r->x->dim_empty_none : r->x->td_empty_any_row;
+
+		if ((d < n || (r->x->td_empty_none & bit)) &&
 			r->found[d] == NULL && r->dim[d].nrows == 0 &&
-			((d >= n && ((r->x->td_empty_any_row >> d) & 1) == 0) || r->dim[d].nnull == 0) &&
+			(!(any_row & bit) || r->dim[d].nnull == 0) &&
 			sift_star_emptied_by_dim(r->x->dim[d].mode))
 			return true;
+	}
 	return false;
 }
 

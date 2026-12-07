@@ -168,7 +168,8 @@ static EmptyReads empty_reads(PlannerInfo *root, Path *p, Index fact, Relids ele
 static EmptyReads
 same_state(EmptyReads a, int b)
 {
-	return (EmptyReads) {same_reads(a.reads, b), b == SAGG_EMPTY_UNKNOWN ? NULL : a.none_rels};
+	a.reads = same_reads(a.reads, b);
+	return a.reads == SAGG_EMPTY_UNKNOWN ? (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL} : a;
 }
 
 /*
@@ -245,18 +246,23 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 			bms_free(o_rels);
 			return ok ? same_state(in_s, SAGG_EMPTY_ALL) : (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 		}
-		if (!outer && outer_first && track_none && o->param_info == NULL &&
-			(in_s.reads == SAGG_EMPTY_FIRST || in_s.reads == SAGG_EMPTY_ALL) &&
+		if (!outer && outer_first && track_none &&
 			(IsA(jp, NestPath) || IsA(jp, HashPath) ||
-			 (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp))))
-			return (EmptyReads) {in_s.reads, bms_union(in_s.none_rels, o_rels)};
+			 ((in_s.reads == SAGG_EMPTY_FIRST || in_s.reads == SAGG_EMPTY_ALL) &&
+			  IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp))))
+		{
+			if (o->param_info == NULL)
+				return (EmptyReads) {in_s.reads, bms_join(in_s.none_rels, o_rels)};
+			bms_free(o_rels);
+			return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
+		}
 		bms_free(o_rels);
 	}
 	if (outer && outer_first)
 		return same_state(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :
 						  fact_serial_seq_scan(s, fact) ? SAGG_EMPTY_FIRST : SAGG_EMPTY_UNKNOWN);
 	if (outer_first || outer)
-		return (EmptyReads) {same_reads(in_s.reads, SAGG_EMPTY_NONE), NULL};
+		return same_state(in_s, SAGG_EMPTY_NONE);
 	return same_state(in_s, SAGG_EMPTY_ALL);
 }
 
@@ -282,37 +288,21 @@ empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_p
 static EmptyReads
 merge_empty_reads(EmptyReads a, EmptyReads b)
 {
-	int			comb;
-
-	if (a.reads == SAGG_EMPTY_UNKNOWN || b.reads == SAGG_EMPTY_UNKNOWN)
-		return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
-	if (a.reads == EMPTY_NEVER)
-		return b;
-	if (b.reads == EMPTY_NEVER)
-		return a;
-	comb = same_reads(a.reads, b.reads);
-	if (comb == SAGG_EMPTY_UNKNOWN)
-		return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
-	if (!bms_equal(a.none_rels, b.none_rels))
-	{
-		if (comb != SAGG_EMPTY_NONE)
-			return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
-		a.none_rels = NULL;
-	}
-	a.reads = comb;
-	return a;
+	return bms_equal(a.none_rels, b.none_rels) ? same_state(a, b.reads) : (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 }
 
 static SiftAggEmptyReads
 empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels, bool for_probe, bool key_raises, Relids *none_rels_out)
 {
-	EmptyReads	acc = {paths == NIL ? SAGG_EMPTY_UNKNOWN : EMPTY_NEVER, NULL};
 	const bool	track_none = none_rels_out != NULL;
+	EmptyReads	acc = paths == NIL ? (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL} :
+		empty_reads(root, linitial(paths), fact, elem_rels, for_probe, key_raises, track_none);
+	ListCell   *lc;
 
-	if (none_rels_out != NULL)
+	if (track_none)
 		*none_rels_out = NULL;
-	foreach_ptr(Path, p, paths)
-		acc = merge_empty_reads(acc, empty_reads(root, p, fact, elem_rels, for_probe, key_raises, track_none));
+	for_each_from(lc, paths, 1)
+		acc = merge_empty_reads(acc, empty_reads(root, lfirst(lc), fact, elem_rels, for_probe, key_raises, track_none));
 	if (partial != NULL)
 	{
 		EmptyReads	pr = empty_reads(root, partial, fact, elem_rels, for_probe, key_raises, track_none);
@@ -325,7 +315,7 @@ empty_reads_of(PlannerInfo *root, const List *paths, Path *partial, Index fact, 
 		return SAGG_EMPTY_UNKNOWN;
 	if (acc.reads == EMPTY_NEVER)
 		acc.reads = SAGG_EMPTY_NONE;
-	if (none_rels_out != NULL && acc.reads != SAGG_EMPTY_NONE && acc.reads != SAGG_EMPTY_UNKNOWN)
+	if (none_rels_out != NULL && acc.reads != SAGG_EMPTY_UNKNOWN)
 		*none_rels_out = acc.none_rels;
 	return (SiftAggEmptyReads) acc.reads;
 }

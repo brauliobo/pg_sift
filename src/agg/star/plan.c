@@ -269,6 +269,8 @@ typedef struct StarStmt
 	RelOptInfo *input_rel;
 	double		input_rows;
 	double		lift_rows;		/* AggPlan.lift_rows */
+	SiftAggEmptyReads empty_reads;
+	uint32		dim_empty_none;
 } StarStmt;
 
 /* the tests of the elements of the fact's arrays among its quals and FILTERs make each row of it one pair of the scan of an unnest, which probes the dimensions (not a sift_table's pipe of rows) */
@@ -277,10 +279,19 @@ star_compile_fn(AggPlan *p, const void *arg)
 {
 	const StarStmt *s = arg;
 	const bool	tests = s->goal->topk == 0 && !p->is_table && sift_agg_unnest_exists_seed(p, s->goal->extra);
+	bool		compiled;
 
 	p->pg_input = s->input_rel;
 	p->check_path_avg = p->ops->zone != NULL && p->ops->jsonb != NULL && p->ops->jsonb->float8_paths_bounded != NULL;
-	return seed_dims(p, s->dims, s->nd) && (tests ? sift_agg_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
+	compiled = seed_dims(p, s->dims, s->nd) &&
+		(tests ? sift_agg_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
+	if (compiled)
+	{
+		p->xseed->empty_reads = s->empty_reads;
+		p->xseed->dim_empty_none = s->dim_empty_none;
+		p->xseed->first_quals = s->empty_reads == SAGG_EMPTY_FIRST ? sift_agg_join_first_quals(p->root, p->rel) : NIL;
+	}
+	return compiled;
 }
 
 /* the fewest rows an inner dimension keyed on the lead key of the index keeps of the fact (agg/cost/card.h sift_agg_join_key_share) */
@@ -393,6 +404,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	const uint64 budget = sift_agg_star_budget(nd);
 	SiftAggGuardDim gdims[SIFT_STAR_MAX_DIMS];
 	StarStmt	stmt = {dims, nd, goal, input_rel, input_rel->rows};
+	Relids		none_rels;
 	double		guess;
 	int			n = 0,
 				r = -1;
@@ -411,8 +423,18 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	}
 	if (!joins_ok(root, dims, nd) || !equivalence_keys(root, base, fact->relid, dims, nd) || !join_clause_keys(root, base, fact->relid, dims, nd))
 		return;
-	if (sift_agg_join_fact_probed_raises(root, output_rel, goal->cut, fact))
+	stmt.empty_reads = sift_agg_join_fact_empty_reads(root, output_rel, goal->cut, fact, &none_rels);
+	if (stmt.empty_reads == SAGG_EMPTY_UNKNOWN)
 		return;
+	for (int rti = -1; (rti = bms_next_member(none_rels, rti)) >= 0;)
+	{
+		const int d = dim_of(dims, nd, rti);
+
+		if (d < 0 || dims[d].left)
+			return bms_free(none_rels);
+		stmt.dim_empty_none |= UINT32_C(1) << d;
+	}
+	bms_free(none_rels);
 	for (int d = 0; d < nd; d++)
 	{
 		gdims[d] = (SiftAggGuardDim) {
