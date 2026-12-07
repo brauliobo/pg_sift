@@ -335,6 +335,34 @@ SELECT fact, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
 FROM (VALUES ('preserved_col'), ('preserved_table')) AS facts(fact)
 CROSS JOIN LATERAL (SELECT format(replace(:'preserved_unnest', ' AND 1.0 / f.x = 0.5', ''), fact) AS q) AS query
 ORDER BY fact;
+TRUNCATE empty_read_m2;
+INSERT INTO empty_read_m2 SELECT i FROM generate_series(1, 250) i;
+ANALYZE empty_read_m2;
+UPDATE empty_read_m2 SET j = NULL;
+INSERT INTO preserved_col SELECT i, 0, '7' FROM generate_series(513, 12000) i;
+INSERT INTO preserved_table SELECT i, 0, '7' FROM generate_series(513, 12000) i;
+ANALYZE preserved_col, preserved_table;
+SET LOCAL enable_mergejoin = on;
+SELECT fact, pg_temp.native_join(q) AS unordered_join, pg_temp.native_join(q || ' ORDER BY b.j') AS ordered_join,
+       pushed(q || ' ORDER BY b.j') AS sift_plan,
+       runq(q || ' ORDER BY b.j', false) AS postgres, runq(q || ' ORDER BY b.j', true) AS sift
+FROM (VALUES ('preserved_col'), ('preserved_table')) AS facts(fact)
+CROSS JOIN LATERAL (SELECT format(:'preserved_hash', fact) AS q) AS query
+ORDER BY fact;
+
+CREATE INDEX preserved_col_j ON preserved_col(j);
+ALTER TABLE preserved_col ADD COLUMN obj jsonb DEFAULT '7';
+CREATE INDEX preserved_obj_idx ON preserved_col USING sift_col(j, obj) WITH (paths = 'obj.* float8');
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_nestloop = on;
+SELECT kind, pg_temp.native_join(q) AS native_join, pushed(q) AS sift_plan,
+       runq(q, false) AS postgres, runq(q, true) AS sift
+FROM (VALUES ('recordset', 'value', 'jsonb_to_recordset(f.items) AS e(value float8)'),
+             ('each', 'key', 'jsonb_each(f.obj) AS e')) AS unnests(kind, field, srf)
+CROSS JOIN LATERAL (SELECT format($q$SELECT b.j, count(*) AS preserved, count(e.%I) AS matched
+FROM empty_read_m2 b LEFT JOIN (preserved_col f CROSS JOIN LATERAL %s) ON f.j = b.j GROUP BY b.j$q$, field, srf) AS q) AS query
+ORDER BY kind;
 ROLLBACK;
 
 SELECT dblink_disconnect('writer');

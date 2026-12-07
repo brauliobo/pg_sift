@@ -510,8 +510,8 @@ SELECT c.* FROM unnest(ARRAY['rj_t2', 'rj_t1', 'rj_c2', 'rj_c1']) t, (VALUES
 ------------------------------------------------------+------+------+----------------------------------------------------------------------------------
  rj_t2: F10 RIGHT JOIN NULL dim + LATERAL elements    | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
  rj_t1: F10 RIGHT JOIN NULL dim + LATERAL elements    | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
- rj_c2: F10 RIGHT JOIN NULL dim + LATERAL elements    | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
- rj_c1: F10 RIGHT JOIN NULL dim + LATERAL elements    | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
+ rj_c2: F10 RIGHT JOIN NULL dim + LATERAL elements    | f    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
+ rj_c1: F10 RIGHT JOIN NULL dim + LATERAL elements    | f    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
  rj_t2: F10 FULL JOIN NULL dim + LATERAL elements     | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
  rj_t1: F10 FULL JOIN NULL dim + LATERAL elements     | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
  rj_c2: F10 FULL JOIN NULL dim + LATERAL elements     | t    | t    | [{"tag": "k5", "count": 16}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "c
@@ -535,8 +535,8 @@ SELECT c.* FROM unnest(ARRAY['rj_t2', 'rj_t1', 'rj_c2', 'rj_c1']) t, (VALUES
 -----------------------------------------------------+------+------+----------------------------------------------------------------------------------
  rj_t2: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
  rj_t1: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
- rj_c2: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
- rj_c1: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
+ rj_c2: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | f    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
+ rj_c1: F10 empty-fact RIGHT JOIN NULL dim + LATERAL | f    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
  rj_t2: F10 empty-fact FULL JOIN NULL dim + LATERAL  | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
  rj_t1: F10 empty-fact FULL JOIN NULL dim + LATERAL  | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co
  rj_c2: F10 empty-fact FULL JOIN NULL dim + LATERAL  | t    | t    | [{"tag": "k5", "count": 0}, {"tag": "null_a", "count": 0}, {"tag": "null_b", "co

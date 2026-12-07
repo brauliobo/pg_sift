@@ -14,6 +14,7 @@
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
+#include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
 
@@ -587,6 +588,8 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	PlannerInfo *root = p->root;
 	RelOptInfo *out = p->out;
 	const RelOptInfo *fact = sh->fact;
+	SiftAggExt *x = p->xseed;
+	const int	d = sh->nd - 1;
 	bool		nontest = false, tests = false;
 	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL, none_rels = NULL;
 	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
@@ -602,12 +605,11 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo) ||
 		((nontest || tests) && !sift_agg_join_dim_null_skip_supported(sh, p->xseed->dim_null_skips_fact)))
 		return true;
-	if (p->xseed != NULL)
-		p->xseed->cut_equi_only = false, p->xseed->dim_empty_none = 0;
-	if (!nontest && !tests)
+	x->cut_equi_only = false, x->dim_empty_none = 0;
+	if (!nontest && !tests && !(sh->elem != NULL && d >= 0 && sift_star_preserves_only_dim(sh->dim[d].mode) &&
+		agg_planned_expr_may_raise(root, (Node *) planner_rt_fetch(sh->elem->relid, root)->functions)))
 	{
-		if (p->xseed != NULL)
-			p->xseed->quals_first = false, p->xseed->empty_reads = SAGG_EMPTY_NONE;
+		x->quals_first = false, x->empty_reads = SAGG_EMPTY_NONE;
 		return false;
 	}
 	reads = sift_agg_join_empty_reads_dims(root, out, fact->relid, elem_rels, &none_rels);
@@ -620,27 +622,25 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			 !agg_planned_qual_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) p->spec.indexqual))) &&
 			cut_param_rels_match(root, out, sh, sf_rels) &&
 			(reads == SAGG_EMPTY_NONE || reads == SAGG_EMPTY_ALL ||
-			 !has_uncovered_emptying_dim(root, p->xseed, sh, sf_rels)))
+			 !has_uncovered_emptying_dim(root, x, sh, sf_rels)))
 		{
-			p->xseed->quals_first = false, p->xseed->cut_equi_only = true;
-			p->xseed->empty_reads = (reads == SAGG_EMPTY_NONE || !has_uncovered_emptying_dim(root, p->xseed, sh, sf_rels)) ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
+			x->quals_first = false, x->cut_equi_only = true;
+			x->empty_reads = (reads == SAGG_EMPTY_NONE || !has_uncovered_emptying_dim(root, x, sh, sf_rels)) ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
 			bms_free(sf_rels);
 			return false;
 		}
 		bms_free(sf_rels);
-		if (p->xseed == NULL || !unparam_cut_safe(root, out, fact->relid, elem_rels, &reads, &none_rels))
+		if (!unparam_cut_safe(root, out, fact->relid, elem_rels, &reads, &none_rels))
 			return true;
-		p->xseed->quals_first = true;
+		x->quals_first = true;
 	}
-	if (reads == SAGG_EMPTY_UNKNOWN || !sift_agg_join_dim_none_mask(sh, none_rels, &dim_none) ||
+	if (reads == SAGG_EMPTY_UNKNOWN || (x->dim_null_skips_fact != 0 && x->dim[d].nkeys == 0) ||
+		!sift_agg_join_dim_none_mask(sh, none_rels, &dim_none) ||
 		(reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL)))
 		return true;
-	if (p->xseed != NULL)
-	{
-		p->xseed->empty_reads = reads, p->xseed->dim_empty_none = dim_none;
-		if (reads == SAGG_EMPTY_FIRST && p->xseed->first_quals == NIL)
-			p->xseed->first_quals = sift_agg_join_first_quals(root, fact);
-	}
+	x->empty_reads = reads, x->dim_empty_none = dim_none;
+	if (reads == SAGG_EMPTY_FIRST && x->first_quals == NIL)
+		x->first_quals = sift_agg_join_first_quals(root, fact);
 	return false;
 }
 
