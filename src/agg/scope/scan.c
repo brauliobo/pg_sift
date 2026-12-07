@@ -251,16 +251,13 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 	SiftScopeWeights ht = {.col = {.attno = src->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
 	FmgrInfo   *cmp = scope_comparator(att->atttypid);
 	SiftMemTracker mt;
-	MemoryContext val_cx,
-				key_cx,
-				old;
+	MemoryContext val_cx, key_cx, old;
 	uint32		nacc = 0;
 	bool		ok = true;
 
 	if (!att->attbyval)
 	{
 		TypeCacheEntry *type = lookup_type_cache(att->atttypid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
-
 		ht.cmp = &type->cmp_proc_finfo;
 		ht.hash = &type->hash_proc_finfo;
 	}
@@ -282,7 +279,6 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		if (ht.entries == NULL)
 		{
 			const uint64 cap = pg_nextpower2_64(Max(((uint64) one.n * 10) / 7 + 1, UINT64CONST(64)));
-
 			if (cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) cap * sizeof(*ht.entries)))
 			{ ok = false; break; }
 			dedup_grow(&ht, cap, mt.root_cx);
@@ -301,7 +297,6 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 			if (((uint64) nacc + 1) * 10 > ((uint64) ht.mask + 1) * 7)
 			{
 				const uint64 cap = ((uint64) ht.mask + 1) * 2;
-
 				if (cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) cap * sizeof(*ht.entries)))
 				{ ok = false; break; }
 				dedup_grow(&ht, cap, mt.root_cx);
@@ -312,7 +307,6 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 			else
 			{
 				MemoryContext prev = MemoryContextSwitchTo(val_cx);
-
 				slot->member = datumCopy(one.member[i], false, att->attlen);
 				MemoryContextSwitchTo(prev);
 				if (sift_mem_pressure(&mt, false) == SIFT_MEM_HARD)
@@ -344,10 +338,7 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 			if (!att->attbyval)
 				MemoryContextSetParent(val_cx, st->gcx);
 			for (uint32 i = 0; i < nacc; i++)
-			{
-				src->members.member[i] = ht.entries[i].member;
-				src->members.nkeys[i] = ht.entries[i].count;
-			}
+			{ src->members.member[i] = ht.entries[i].member; src->members.nkeys[i] = ht.entries[i].count; }
 		}
 	}
 	sift_mem_end(&mt);
@@ -461,10 +452,8 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 	{
 		if (sift_agg_agg_takes_nan(a) && acc_nan_row(v, r))
 		{
-			if (group_sum_wide(a))
-				acc_wide_set_nan(acc);
-			else
-				acc->aux = extra;
+			if (group_sum_wide(a)) acc_wide_set_nan(acc);
+			else acc->aux = extra;
 		}
 		return;
 	}
@@ -473,11 +462,9 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 		fsum_add(acc, ((const double *) v->data)[r]);
 		if (fsum_top(acc) >= 0)
 		{
-			int64		c[3];
-
+			int64 c[3];
 			fsum_cols(acc, c);
-			for (int k = 0; k < 3; k++)
-				c[k] *= (int64) extra;
+			for (int k = 0; k < 3; k++) c[k] *= (int64) extra;
 			fsum_set_cols(acc, c);
 		}
 		acc->n = (int64) (((uint64) acc->n & ~SIFT_AGG_FSUM_COUNT_MASK) | (uint64) extra);
@@ -487,7 +474,6 @@ scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, ui
 	else
 	{
 		const __int128 u = (__int128) int_at(group_sum_narrow(v), r) * extra;
-
 		acc_set_i128(acc, (SiftI128) {.lo = (uint64) u,.hi = (int64) (u >> 64)});
 		acc->n = extra;
 	}
@@ -580,7 +566,6 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 			for (uint64 rem = active.mask[block]; rem != 0; rem &= rem - 1)
 			{
 				const uint16 r = (uint16) (block * 64 + pg_rightmost_one_pos64(rem));
-
 				if (weight[r] > 1)
 				{ extra_bs.mask[r >> 6] |= UINT64CONST(1) << (r & 63); extra_bs.n_active++; last_row = r; }
 			}
@@ -591,7 +576,6 @@ sift_agg_scope_fold(const SiftScopeWeights *w, const SiftVec *member, SiftAggGro
 			{
 				const uint16 r = (uint16) (block * 64 + pg_rightmost_one_pos64(rem));
 				AggAcc	   *row_acc = &cells[(Size) r * naggs];
-
 				memset(row_acc, 0, (Size) naggs * sizeof(AggAcc));
 				for (int j = 0; j < naggs; j++)
 					if (weight_mode(&group->spec->agg[j]) == WEIGHT_SCALABLE)
@@ -690,7 +674,7 @@ source_parallel_body(const ScopeScanState *st, const ScopeScanSource *source, Co
 
 /* The share of the granules a scan of the members of keys reads: those of the keys when the format routes it, else all of them */
 static Cost
-source_price(const ScopeScanState *st, const ScopeScanSource *source)
+source_scan_price(const ScopeScanState *st, const ScopeScanSource *source, bool with_out)
 {
 	double		share = 1.0,
 				parts = source->parts;
@@ -699,9 +683,7 @@ source_price(const ScopeScanState *st, const ScopeScanSource *source)
 		return 0;
 	if (source->router != NULL)
 	{
-		int64		kept,
-					total;
-
+		int64 kept, total;
 		source->ops->scope->router_counts(source->router, &kept, &total);
 		share = total > 0 ? (double) kept / total : 0;
 		parts = source->ops->scope->router_nparts(source->router);
@@ -709,12 +691,11 @@ source_price(const ScopeScanState *st, const ScopeScanSource *source)
 			source->ops->order->lead_att(source->spec->relid, false) == source->spec->member_col)
 		{
 			const double ndv = member_ndv(source, source->rel->rd_index->indkey.values[source->spec->member_col - 1]);
-
 			if (ndv > 0)
 				share = Min(share, Max(Min((double) source->members.n / ndv, 1.0), 1.0 / (double) total));
 		}
 	}
-	return source->open + source_parallel_body(st, source, share * source->body) + parts * source->part_cost + source->out;
+	return source->open + source_parallel_body(st, source, share * source->body) + parts * source->part_cost + (with_out ? source->out : 0);
 }
 
 static Size
@@ -745,7 +726,6 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 		if (!att->attbyval)
 		{
 			TypeCacheEntry *type = lookup_type_cache(att->atttypid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
-
 			weights.cmp = &type->cmp_proc_finfo;
 			weights.hash = &type->hash_proc_finfo;
 		}
@@ -786,35 +766,66 @@ scan_members(ScopeScanState *st, ScopeScanSource *source, EState *estate)
 }
 
 static void
-scan_run_one(ScopeScanState *st, EState *estate, const Datum *keys, int n, SiftAggGroup *group)
+scan_run_groups(ScopeScanState *st, EState *estate, const Datum *keys, int n, bool by_key, TupleDesc desc)
 {
+	const int	ng = by_key ? n : 1,
+				nper = by_key ? 1 : n,
+				ns = st->nsources;
+	SiftScopeMembers *km = palloc((Size) ng * ns * sizeof(*km));
+	const struct SiftScopeRouter **kr = palloc((Size) ng * ns * sizeof(*kr));
+	int64	   *kp = palloc((Size) ng * ns * sizeof(*kp));
 	Cost		cost = 0;
 	int64		pairs = 0;
 	Size		bytes = 0;
 	bool		over_mem = false;
 
-	st->group = group;
-	for (int i = 0; i < st->nsources; i++)
+	if (by_key)
 	{
-		ScopeScanSource *src = &st->sources[i];
-
-		key_members(st, src, estate, keys, n);
-		over_mem |= src->members.n > 0 && src->members.member == NULL;
-		bytes += member_bytes(src);
-		cost += source_price(st, src);
-		pairs = Max(pairs, src->pairs);
+		st->scope_keys = memcpy(MemoryContextAlloc(st->gcx, (Size) n * sizeof(Datum)), keys, (Size) n * sizeof(Datum));
+		st->groups = MemoryContextAllocZero(st->gcx, (Size) n * sizeof(SiftAggGroup *));
+		keys = st->scope_keys;
 	}
+	for (int g = 0; g < ng; g++)
+		for (int i = 0; i < ns; i++)
+		{
+			ScopeScanSource *src = &st->sources[i];
+			const int	idx = g * ns + i;
+
+			key_members(st, src, estate, &keys[g], nper);
+			km[idx] = src->members;
+			kr[idx] = src->router;
+			kp[idx] = src->pairs;
+			over_mem |= src->members.n > 0 && src->members.member == NULL;
+			bytes += member_bytes(src);
+			cost += source_scan_price(st, src, !by_key);
+			pairs = by_key ? pairs + src->pairs : Max(pairs, src->pairs);
+		}
+	if (by_key && pairs > 0)
+		cost += st->sources[0].out;
 	if (over_mem || bytes > (Size) work_mem * 1024)
 		st->fallback = "the members of the scope keys exceed work_mem";
-	else if (cost > st->join * Max(pairs / st->pairs, 1.0))
+	else if (cost > st->join * Max((double) pairs / Max(st->pairs, 1.0), 1.0))
 		st->fallback = psprintf("join is cheaper for %d key%s", n, n == 1 ? "" : "s");
 	else
-		for (int i = 0; i < st->nsources; i++)
-			if (st->sources[i].members.n > 0)
-				scan_members(st, &st->sources[i], estate);
-	MemoryContextSwitchTo(estate->es_query_cxt);
-	sift_agg_group_finish(group);
-	MemoryContextSwitchTo(st->gcx);
+		for (int g = 0; g < ng; g++)
+		{
+			st->group = sift_agg_group_new(st->sources[0].scan_spec, st->gcx, desc);
+			if (by_key)
+				st->groups[g] = st->group;
+			for (int i = 0; i < ns; i++)
+			{
+				const int	idx = g * ns + i;
+
+				st->sources[i].members = km[idx];
+				st->sources[i].router = kr[idx];
+				st->sources[i].pairs = kp[idx];
+				if (st->sources[i].members.n > 0)
+					scan_members(st, &st->sources[i], estate);
+			}
+			MemoryContextSwitchTo(estate->es_query_cxt);
+			sift_agg_group_finish(st->group);
+			MemoryContextSwitchTo(st->gcx);
+		}
 }
 
 static void
@@ -822,6 +833,7 @@ scan_run(ScopeScanState *st, EState *estate)
 {
 	MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
 	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
+	const bool	by_key = st->sources[0].spec->by_key;
 	Datum	   *scope_keys;
 	int			n;
 
@@ -840,18 +852,10 @@ scan_run(ScopeScanState *st, EState *estate)
 		else if (src->nrt > 0)
 			ExecIndexEvalRuntimeKeys(st->css.ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
 	}
-	if (!st->sources[0].spec->by_key)
-		scan_run_one(st, estate, scope_keys, n, sift_agg_group_new(st->sources[0].scan_spec, st->gcx, desc));
-	else if (n > SCOPE_TOPK_MAX_KEYS)
+	if (by_key && n > SCOPE_TOPK_MAX_KEYS)
 		st->fallback = "the statement names too many scope keys";
-	else if (n > 0)
-	{
-		st->scope_keys = memcpy(MemoryContextAlloc(st->gcx, (Size) n * sizeof(Datum)), scope_keys, (Size) n * sizeof(Datum));
-		st->groups = MemoryContextAllocZero(st->gcx, (Size) n * sizeof(SiftAggGroup *));
-		for (int k = 0; k < n && st->fallback == NULL; k++)
-			scan_run_one(st, estate, &st->scope_keys[k], 1,
-						 st->groups[k] = sift_agg_group_new(st->sources[0].scan_spec, st->gcx, desc));
-	}
+	else if (!by_key || n > 0)
+		scan_run_groups(st, estate, scope_keys, n, by_key, desc);
 	MemoryContextSwitchTo(old);
 }
 
@@ -972,9 +976,7 @@ scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	ExplainPropertyInteger("Scope Members", NULL, st->members, es);
 	if (st->nsources == 1 && src->router != NULL)
 	{
-		int64		kept,
-					total;
-
+		int64 kept, total;
 		src->ops->scope->router_counts(src->router, &kept, &total);
 		ExplainPropertyInteger("Scope Granules Kept", NULL, kept, es);
 		ExplainPropertyInteger("Scope Granules Total", NULL, total, es);

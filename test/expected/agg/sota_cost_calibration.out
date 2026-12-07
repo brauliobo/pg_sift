@@ -93,7 +93,7 @@ SELECT id, est_rows(q) BETWEEN 300 AND 1200 AS groups_capped, parity(q) FROM cas
  S03 | t             | same
 (1 row)
 
--- PHASE(Q0) EXPECT_PLAN: S04a the time-sorted scope route (Scope Source) for one key; S04b (two keys) stays on the normal plan (cost, scope)
+-- PHASE(Q0) EXPECT_PLAN: S04a the time-sorted scope route (Scope Source) for one key; S04b (two keys) stays on the normal plan (cost)
 SELECT id, pushed(q), sift_helpers.plan_text(q, true) ~ 'Scope Source' AS scope_route FROM cases WHERE id LIKE 'S04%' ORDER BY id;
   id  | pushed | scope_route 
 ------+--------+-------------
@@ -112,10 +112,10 @@ SELECT id, pushed(q) FROM cases WHERE id = 'S05';
 -- PHASE(Q4) EXPECT_PLAN: S02, S04, S06 priced from persisted sketches (KLL, HLL)
 -- 3. diagnostics: the refusal slugs of the queries left on the normal plan
 SELECT id, why(q) FROM cases WHERE NOT pushed(q) ORDER BY id;
-  id  |    why     
-------+------------
+  id  | why  
+------+------
  S01a | cost
- S04b | cost,scope
+ S04b | cost
  S06  | cost
 (3 rows)
 

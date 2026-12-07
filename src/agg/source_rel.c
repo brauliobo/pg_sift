@@ -42,7 +42,11 @@ sift_agg_rel_scannable(Oid relid)
 		return false;
 	if (rel->rd_rel->relhasindex && OidIsValid(col_am))
 		foreach_oid(ix, RelationGetIndexList(rel))
-			found |= sift_relid_relam(ix) == col_am && !sift_scope_journal_managed(ix);
+			if (sift_relid_relam(ix) == col_am && !sift_scope_journal_managed(ix))
+			{
+				found = true;
+				break;
+			}
 	if (!found && rel->rd_rel->relkind == RELKIND_PARTITIONED_TABLE)
 		foreach_oid(child, find_inheritance_children(relid, AccessShareLock))
 			if ((found = sift_agg_rel_scannable(child)))

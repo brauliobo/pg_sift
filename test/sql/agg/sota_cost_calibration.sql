@@ -57,7 +57,7 @@ BEGIN
 	RETURN (j -> 0 -> 'Plan' ->> 'Plan Rows')::numeric;
 END $$;
 SELECT id, est_rows(q) BETWEEN 300 AND 1200 AS groups_capped, parity(q) FROM cases WHERE id = 'S03';
--- PHASE(Q0) EXPECT_PLAN: S04a the time-sorted scope route (Scope Source) for one key; S04b (two keys) stays on the normal plan (cost, scope)
+-- PHASE(Q0) EXPECT_PLAN: S04a the time-sorted scope route (Scope Source) for one key; S04b (two keys) stays on the normal plan (cost)
 SELECT id, pushed(q), sift_helpers.plan_text(q, true) ~ 'Scope Source' AS scope_route FROM cases WHERE id LIKE 'S04%' ORDER BY id;
 -- PHASE(Q0) EXPECT_PLAN: S05 the sift_table scan is the pushdown; PHASE(Q3) EXPECT_PLAN: S05 Sift Aggregate with four workers
 SELECT id, pushed(q) FROM cases WHERE id = 'S05';

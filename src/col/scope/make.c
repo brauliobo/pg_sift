@@ -16,6 +16,7 @@
 #include "catalog/indexing.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_description.h"
+#include "catalog/pg_index.h"
 #include "commands/comment.h"
 #include "commands/defrem.h"
 #include "common/int.h"
@@ -34,6 +35,7 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/snapmgr.h"
+#include "utils/syscache.h"
 
 #include "core/catmemo.h"
 #include "core/dispatch.h"
@@ -93,19 +95,35 @@ static SiftCatMemo managed_memo_ring;
 bool
 sift_scope_journal_managed(Oid index)
 {
-	const SiftCatMemoSnap snap = sift_catmemo_begin(&managed_memo_ring);
-	char	   *comment;
-	bool		managed;
+	HeapTuple	tup;
+	bool		maybe = false;
 
-	if (snap.keep)
-		for (int i = 0; i < MANAGED_MEMO_N; i++)
-			if (managed_memo[i].index == index && managed_memo[i].gen == snap.gen)
-				return managed_memo[i].managed;
-	comment = GetComment(index, RelationRelationId, 0);
-	managed = comment != NULL && strncmp(comment, JOURNAL_MARK, strlen(JOURNAL_MARK)) == 0;
-	if (sift_catmemo_valid(&managed_memo_ring, snap))
-		managed_memo[SIFT_CATMEMO_SLOT(managed_memo_ring, MANAGED_MEMO_N)] = (struct ManagedMemo) {index, snap.gen, managed};
-	return managed;
+	tup = SearchSysCache1(INDEXRELID, ObjectIdGetDatum(index));
+	if (HeapTupleIsValid(tup))
+	{
+		const Form_pg_index idx = (const Form_pg_index) GETSTRUCT(tup);
+
+		maybe = idx->indnatts == 2 && idx->indnkeyatts == 2 && !idx->indisunique &&
+			heap_attisnull(tup, Anum_pg_index_indpred, NULL);
+		ReleaseSysCache(tup);
+	}
+	if (!maybe)
+		return false;
+	{
+		const SiftCatMemoSnap snap = sift_catmemo_begin(&managed_memo_ring);
+		char	   *comment;
+		bool		managed;
+
+		if (snap.keep)
+			for (int i = 0; i < MANAGED_MEMO_N; i++)
+				if (managed_memo[i].index == index && managed_memo[i].gen == snap.gen)
+					return managed_memo[i].managed;
+		comment = GetComment(index, RelationRelationId, 0);
+		managed = comment != NULL && strncmp(comment, JOURNAL_MARK, strlen(JOURNAL_MARK)) == 0;
+		if (sift_catmemo_valid(&managed_memo_ring, snap))
+			managed_memo[SIFT_CATMEMO_SLOT(managed_memo_ring, MANAGED_MEMO_N)] = (struct ManagedMemo) {index, snap.gen, managed};
+		return managed;
+	}
 }
 
 static void
