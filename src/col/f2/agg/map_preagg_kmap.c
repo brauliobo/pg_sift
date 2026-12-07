@@ -732,6 +732,8 @@ sift_agg_map_dim_kmap_gran_injective(SiftAggMapPreagg *m, const SiftF2GranOffer 
 													 m->has_count_rows, m->dist_rpay,
 													 spec->nkeys, m->match_rows, &cmatch) || cmatch == 0))
 				continue;
+			if (m->use_month_cells)
+				m->period_row = m->match_rows[0];
 			if (dc->ldim >= 0)
 			{
 				const uint32 lr = sift_agg_map_dim_ldim_first(m, grp);

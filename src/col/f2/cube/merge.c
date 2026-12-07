@@ -284,6 +284,7 @@ merge_with_pools(const SiftScopeMergeJob *job, StringInfo out, SiftScopeMergeKey
 	em.hdr.meta_epoch = job->spec->meta_epoch;
 	memcpy(em.hdr.stamps, job->spec->stamps, sizeof(em.hdr.stamps));
 	em.map_meas = &m0->map_meas;
+	em.base_bins = m0->has_base_bins ? &m0->base_bins : NULL;
 	em.dim_desc = m0->dim_desc;
 	em.ndims_meta = m0->ndims_meta;
 	em.rollup_def = m0->rollup_def;

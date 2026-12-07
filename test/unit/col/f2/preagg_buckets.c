@@ -20,6 +20,7 @@ static const SiftColDef defs[] = {
 	{.id = 4,.parent = -1,.kind = SIFT_COLK_GROUP,.store = SIFT_COLS_INT,.path = "items[]"},
 	{.id = 5,.parent = 4,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.path = "items[].qty"},
 	{.id = 6,.parent = 4,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_STR,.path = "items[].kind"},
+	{.id = 7,.parent = -1,.kind = SIFT_COLK_SCALAR,.store = SIFT_COLS_INT,.scale = 2,.path = "",.name = "price"},
 };
 static const SiftColSchema schema = {.ncols = lengthof(defs),.cols = (SiftColDef *) defs};
 
@@ -28,6 +29,12 @@ parse(const char *opt, bool strict, SiftPreaggDecl *decl)
 {
 	*decl = (SiftPreaggDecl) {0};
 	return sift_preagg_buckets_parse(opt, &schema, strict, decl);
+}
+
+static bool
+err_has(const char *err, const char *sub)
+{
+	return err != NULL && strstr(err, sub) != NULL;
 }
 
 static void
@@ -40,21 +47,23 @@ test_parse(void)
 	SIFT_CHECK(d.nbuckets == 2 && d.bleaf[0] == 3 && d.bcut[0][0] == 6.0 && d.bcut[0][1] == 8.0 && sift_preagg_decl_any(&d));
 	SIFT_CHECK(d.bleaf[1] == 5 && d.bcut[1][0] == -2 && d.bcut[1][1] == 5);
 	SIFT_CHECK(parse("\"metrics.*\": [1e-3, 2.5e2]", true, &d) == NULL && d.nbuckets == 1 && d.bcut[0][0] == 1e-3);
+	SIFT_CHECK(parse("id: [1, 2]", true, &d) == NULL && d.nbuckets == 1 && d.bleaf[0] == 0 && d.bcut[0][0] == 1 && d.bcut[0][1] == 2);
 	SIFT_CHECK(parse("nothing.*: [1, 2]", false, &d) == NULL && d.nbuckets == 0);
 	SIFT_CHECK(sift_preagg_buckets_parse("anything[].x: [1, 2]", NULL, true, &d) == NULL);
-	SIFT_CHECK(strstr(parse("nothing.*: [1, 2]", true, &d), "is not a leaf") != NULL);
-	SIFT_CHECK(strstr(parse("id: [1, 2]", true, &d), "is not a leaf") != NULL);
-	SIFT_CHECK(strstr(parse("items[].kind: [1, 2]", true, &d), "is not a number") != NULL);
-	SIFT_CHECK(strstr(parse("items[].qty: [1.5, 2]", true, &d), "must be integers") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [8, 6]", true, &d), "below the second") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [6, 6]", true, &d), "below the second") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [6, inf]", true, &d), "finite numbers") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [nan, 8]", true, &d), "finite numbers") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [6, 8", true, &d), "finite numbers") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.* [6, 8]", true, &d), "expected :") != NULL);
-	SIFT_CHECK(strstr(parse(": [6, 8]", true, &d), "name is missing") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [6, 8] items[].qty: [1, 2]", true, &d), "expected ;") != NULL);
-	SIFT_CHECK(strstr(parse("metrics.*: [6, 8]; metrics.*: [1, 2]", true, &d), "named twice") != NULL);
+	SIFT_CHECK(err_has(parse("nothing.*: [1, 2]", true, &d), "is not a leaf"));
+	SIFT_CHECK(err_has(parse("items[]: [1, 2]", true, &d), "is not a leaf"));
+	SIFT_CHECK(err_has(parse("items[].kind: [1, 2]", true, &d), "is not a number"));
+	SIFT_CHECK(err_has(parse("price: [1, 2]", true, &d), "scaled numeric"));
+	SIFT_CHECK(err_has(parse("items[].qty: [1.5, 2]", true, &d), "must be integers"));
+	SIFT_CHECK(err_has(parse("metrics.*: [8, 6]", true, &d), "below the second"));
+	SIFT_CHECK(err_has(parse("metrics.*: [6, 6]", true, &d), "below the second"));
+	SIFT_CHECK(err_has(parse("metrics.*: [6, inf]", true, &d), "finite numbers"));
+	SIFT_CHECK(err_has(parse("metrics.*: [nan, 8]", true, &d), "finite numbers"));
+	SIFT_CHECK(err_has(parse("metrics.*: [6, 8", true, &d), "finite numbers"));
+	SIFT_CHECK(err_has(parse("metrics.* [6, 8]", true, &d), "expected :"));
+	SIFT_CHECK(err_has(parse(": [6, 8]", true, &d), "name is missing"));
+	SIFT_CHECK(err_has(parse("metrics.*: [6, 8] items[].qty: [1, 2]", true, &d), "expected ;"));
+	SIFT_CHECK(err_has(parse("metrics.*: [6, 8]; metrics.*: [1, 2]", true, &d), "named twice"));
 	{
 		SiftPreaggCubeDesc cd = {.bin_meas = 1};
 

@@ -654,6 +654,8 @@ struct SiftScopeMeta
 {
 	SiftScopeMetaHeader hdr;
 	SiftScopeMapMeasures map_meas;
+	bool		has_base_bins;
+	SiftScopeBaseBins base_bins;
 	uint64		len;
 	MemoryContext owner;
 	SiftScopeSection partmap;

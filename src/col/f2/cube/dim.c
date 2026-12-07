@@ -507,6 +507,7 @@ sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const
 	SiftScopeCubeAcc tmp = {.shape = *s};
 	const uint32 ndall = s->ndims + s->nrollups;
 
+	SIFT_INVARIANT(!s->dim_bins || src->shape.dim_bins, "scope dim merge: source lacks dim_bins");
 	for (uint32 i = 0; i < ndall; i++)
 	{
 		SiftScopeDim *dd = &dst_dims[i];

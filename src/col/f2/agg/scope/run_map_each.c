@@ -388,7 +388,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 							int64 merged_keys, Datum member_key_datum, TupleDesc tdesc,
 							SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
-	const bool	grouped = sp->by_key || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
+	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
 	int			grp_rep[SIFT_SCOPE_LAYOUT_MEAS];
 	uint64		grp_dist[SIFT_SCOPE_LAYOUT_MEAS];
@@ -396,6 +396,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 	bool		has_dist = false;
 	bool		emitted = false;
 
+	(void) tdesc;
 	if (sp->nmap_active == 0 || c->row_count == 0)
 	{
 		if (!grouped)
@@ -509,12 +510,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 			else if (ci == SCOPE_COL_KEY)
 				v[i] = sp->by_member ? member_key_datum : key;
 			else if (ci == SCOPE_COL_MEMBER)
-			{
-				const Oid	t = TupleDescAttr(tdesc, i)->atttypid;
-				const int64 eid = DatumGetInt64(key);
-
-				v[i] = t == INT2OID ? Int16GetDatum((int16) eid) : t == INT4OID ? Int32GetDatum((int32) eid) : key;
-			}
+				v[i] = key;
 			else if (ci == SCOPE_COL_MONTH)
 				v[i] = sift_f2_scope_bucket_datum(sp, grain, month);
 			else if (ci == SCOPE_COL_KEYS)
@@ -865,7 +861,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 						   Datum key, int32 bucket, ScopeTimeGrain grain,
 						   SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
-	const bool	grouped = sp->by_key || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
+	const bool	grouped = sp->by_key || sp->by_member || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
 	const SiftScopeDim *sd;
 	int			dim_slot[SIFT_SCOPE_DIMS_CAP];
 	int			slot_grp[SIFT_SCOPE_LAYOUT_MEAS];
@@ -955,7 +951,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 
 			if (mkidx >= 0)
 				fill_map_key_col(sp, grp_rep[b->grp_idx], mkidx, &v[i], &n[i]);
-			else if (c == SCOPE_COL_KEY)
+			else if (c == SCOPE_COL_KEY || c == SCOPE_COL_MEMBER)
 				v[i] = key;
 			else if (c == SCOPE_COL_MONTH)
 				v[i] = sift_f2_scope_bucket_datum(sp, grain, bucket);

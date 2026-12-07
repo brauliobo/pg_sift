@@ -31,6 +31,8 @@ typedef struct SiftPlanScopeMap
 	uint64		meta_gen;
 	uint32		schema_hash;
 	SiftScopeMapMeasures maps;
+	bool		has_base_bins;
+	SiftScopeBaseBins base_bins;
 	int			ndims;
 	SiftScopeLayoutDim dims[SIFT_SCOPE_LAYOUT_DIMS];
 	int			nrollups;
@@ -803,7 +805,7 @@ sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStatsView *view,
 }
 
 bool
-sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out, SiftF2ScopeLayout *dims_out)
+sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, SiftScopeMapMeasures *out, SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, SiftScopeBaseBins *base_bins_out)
 {
 	if (snap->scope_maps == NULL)
 		return false;
@@ -823,6 +825,10 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 				dims_out->nrollups = m->nrollups;
 				memcpy(dims_out->rollups, m->rollups, sizeof(m->rollups));
 			}
+			if (has_base_bins_out != NULL)
+				*has_base_bins_out = m->has_base_bins;
+			if (base_bins_out != NULL)
+				*base_bins_out = m->base_bins;
 			return true;
 		}
 	}
@@ -830,7 +836,7 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 }
 
 void
-sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims)
+sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const SiftScopeMapMeasures *maps, const SiftF2ScopeLayout *dims, bool has_base_bins, const SiftScopeBaseBins *base_bins)
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 
@@ -855,7 +861,9 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 		if (s->scopes[i].scope_ord == ord)
 		{
 			s->scope_maps[i] = (SiftPlanScopeMap) {.scope_ord = (uint16) ord,.loaded = true,.meta_gen = meta_gen,
-			.schema_hash = schema_hash,.maps = *maps};
+			.schema_hash = schema_hash,.maps = *maps,.has_base_bins = has_base_bins};
+			if (base_bins != NULL)
+				s->scope_maps[i].base_bins = *base_bins;
 			if (dims != NULL)
 			{
 				s->scope_maps[i].has_entity_month = dims->has_entity_month;

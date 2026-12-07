@@ -316,6 +316,8 @@ bucket_leaf(const SiftColSchema *s, const char *name, const double *cut, int *le
 	d = &s->cols[*leaf];
 	if (d->store != SIFT_COLS_INT && d->store != SIFT_COLS_F4 && d->store != SIFT_COLS_F8)
 		return psprintf("bucket leaf \"%s\" is not a number", name);
+	if (d->store == SIFT_COLS_INT && d->scale > 0)
+		return psprintf("scaled numeric bucket leaf \"%s\" is not supported", name);
 	if (d->store == SIFT_COLS_INT && (cut[0] != rint(cut[0]) || cut[1] != rint(cut[1]) || fabs(cut[0]) > 0x1p52 || fabs(cut[1]) > 0x1p52))
 		return psprintf("the cuts of the integer bucket leaf \"%s\" must be integers", name);
 	return NULL;

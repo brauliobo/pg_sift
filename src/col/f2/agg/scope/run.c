@@ -222,15 +222,20 @@ dim_push_row(void *arg, Datum *v, bool *n)
 	ScopeState *st = arg;
 	const ScopeSpec *sp = st->spec;
 
-	if (sp->nperiods > 0)
-		for (int i = 0; i < sp->ncols; i++)
-			if (sp->col[i] <= SCOPE_COL_PERIOD && sp->col[i] > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
-			{
-				const Const *l = list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]);
+	for (int i = 0; i < sp->ncols; i++)
+	{
+		if (sp->nperiods > 0 && sp->col[i] <= SCOPE_COL_PERIOD && sp->col[i] > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
+		{
+			const Const *l = list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]);
 
-				n[i] = l->constisnull;
-				v[i] = l->constvalue;
-			}
+			n[i] = l->constisnull;
+			v[i] = l->constvalue;
+		}
+		else if (sp->col[i] == SCOPE_COL_MEMBER && !n[i])
+			v[i] = member_col_datum(st, i, DatumGetInt64(v[i]));
+		else if (sp->col[i] == SCOPE_COL_KEY && sp->by_member && !n[i])
+			v[i] = st->member_key_datum;
+	}
 	push_row(st, v, n);
 }
 
@@ -728,6 +733,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		}
 		overflow = (rc < 0);
 	}
+	st->dim_ext.w_cur = st->w_cur;
 	st->sc = sc;
 	st->member_key_datum = st->emit_key && st->spec->by_member && nkeys > 0 ? key_datum(st, keys[0]) : (Datum) 0;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
@@ -880,11 +886,7 @@ scope_next(ScanState *ss)
 	return ExecStoreVirtualTuple(slot);
 }
 
-static bool
-scope_recheck(ScanState *ss, TupleTableSlot *slot)
-{
-	return true;
-}
+static bool scope_recheck(ScanState *ss, TupleTableSlot *slot) { return true; }
 
 /* The rows of the join are the node's own: the slot the child leaves its rows in is not the kind of slot the parents of this node were compiled against */
 static TupleTableSlot *
@@ -895,13 +897,7 @@ join_next(ScanState *ss)
 	return TupIsNull(row) ? NULL : ExecCopySlot(ss->ss_ScanTupleSlot, row);
 }
 
-static void
-scope_read(void *arg)
-{
-	ScopeState *st = arg;
-
-	scope_run(st, st->css.ss.ps.state);
-}
+static void scope_read(void *arg) { ScopeState *st = arg; scope_run(st, st->css.ss.ps.state); }
 
 static TupleTableSlot *
 scope_exec(CustomScanState *node)
@@ -930,12 +926,8 @@ scope_reset(ScopeState *st)
 	st->vals = st->kr_vals = NULL; st->cur_kr_vals = NULL;
 	st->nulls = st->kr_nulls = NULL; st->cur_kr_nulls = NULL;
 	st->kr_mt = NULL;
-	st->pcubes = NULL;
-	st->pkey = NULL;
-	st->pmonth = NULL;
-	st->w_cur = NULL;
-	st->fallback = NULL;
-	st->member_key_datum = 0;
+	st->pcubes = NULL; st->pkey = NULL; st->pmonth = NULL;
+	st->w_cur = NULL; st->fallback = NULL; st->member_key_datum = 0;
 	st->buf_cubes = st->started = st->from_summary = st->inexact = false;
 	st->npending = st->cap_pending = st->nrows = st->cap_rows = st->at = st->mode = 0;
 	st->keys_read = st->merged_keys = st->heap_fetches = 0;

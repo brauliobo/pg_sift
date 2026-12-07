@@ -659,7 +659,54 @@ $q$, 'all');
 (1 row)
 
 COMMIT;
-DROP TABLE t10e_facts_null, t10e_facts_fb, t10e_facts, t10e_kmap_coll, t10e_kmap_seg,
+-- P11: Multi-period shifted-month with unmatched '1000 years' period + year 294000 facts (period_row must update for matched period)
+CREATE TABLE t10e_facts_shift (
+  id int PRIMARY KEY,
+  entity_id int NOT NULL,
+  src_id int NOT NULL,
+  event_date date NOT NULL,
+  deleted_at timestamp,
+  metrics jsonb
+) WITH (autovacuum_enabled = false);
+INSERT INTO t10e_facts_shift
+SELECT g, 1, 1, DATE '294000-06-01' + (g % 20), NULL,
+       jsonb_build_object('k1', 7.0 + (g % 3), 'k2', 8.0)
+FROM generate_series(1, 200) g;
+VACUUM (FREEZE, ANALYZE) t10e_facts_shift;
+CREATE INDEX t10e_facts_shift_sift ON t10e_facts_shift USING sift_col
+  (id, entity_id, src_id, event_date, deleted_at, metrics)
+WITH (
+  key_order = 'entity_id, event_date',
+  paths = 'metrics.* float8',
+  buckets = 'metrics.*: [6.0, 8.0]'
+);
+ANALYZE t10e_facts_shift;
+SELECT * FROM pg_temp.check_10e('P11_multiperiod_shift_year294000', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES
+    ('p_ovf', daterange('2020-01-01', '2020-12-31', '[]'), INTERVAL '1000 years'),
+    ('p_cur', daterange('294000-01-01', '294000-12-31', '[]'), INTERVAL '0 days')
+  ) p(period, rng, iv)
+)
+SELECT coalesce(km.mapped_cat, split_part(m.k, '_', 1)) AS cat,
+       p.period,
+       ((date_trunc('month', f.event_date)::date + p.iv)::date) AS bdate,
+       count(DISTINCT f.id) AS c_id
+FROM t10e_facts_shift f
+JOIN periods p ON f.event_date <@ p.rng
+CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+LEFT JOIN t10e_kmap km ON km.src_id = f.src_id AND km.src_key = m.k
+WHERE f.deleted_at IS NULL
+  AND ((f.event_date >= '2020-01-01' AND f.event_date <= '2020-12-31')
+    OR (f.event_date >= '294000-01-01' AND f.event_date <= '294000-12-31'))
+GROUP BY 1, 2, 3
+$q$, 'all');
+              label               | parity_ok | plan_ok 
+----------------------------------+-----------+---------
+ P11_multiperiod_shift_year294000 | t         | t
+(1 row)
+
+DROP TABLE t10e_facts_shift, t10e_facts_null, t10e_facts_fb, t10e_facts, t10e_kmap_coll, t10e_kmap_seg,
   t10e_kmap_empty, t10e_kmap_nulls, t10e_kmap_fb, t10e_kmap_dup, t10e_kmap_1k,
   t10e_kmap, t10e_group_members, t10e_entities;
 DROP COLLATION t10e_ci_coll;

@@ -240,13 +240,15 @@ scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bo
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	const SiftManifestRead mr = {.entries = plan->partitions,.n = plan->npartitions,.version = plan->manifest_version};
 	const SiftManifestScopeRef *ref = sift_f2_scope_ref(plan, ord);
+	SiftF2ScopeCfg cfg;
 	SiftScopeMeta m;
 	bool		ok;
 
 	if (ref == NULL)
 		return false;
+	sift_f2s_cfg(rel, store, ord, &cfg);
 	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
-	ok = sift_f2s_schema_matches(store, &m) && sift_f2s_maps_buckets_match(store, &m.map_meas) && parts_match(plan, &m, snap, settled) &&
+	ok = sift_f2s_schema_matches(store, &m) && sift_f2s_base_bins_match(&cfg, &m) && sift_f2s_maps_buckets_match(store, &m.map_meas) && parts_match(plan, &m, snap, settled) &&
 		sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
 	sift_scope_meta_close(&m);
 	return ok;

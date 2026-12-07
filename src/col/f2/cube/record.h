@@ -13,6 +13,13 @@
 #define SEC_SCOPE_EXCL			0x040E
 #define SEC_SCOPE_ENTITY_MONTH	0x040F
 #define SEC_SCOPE_DIMS_META		0x0410
+#define SEC_SCOPE_BASE_BINS		0x0411
+
+typedef struct SiftScopeBaseBinsHdr
+{
+	uint32		bin_meas;
+	uint32		pad;
+} SiftScopeBaseBinsHdr;
 
 #define SIFT_DAYBLOCK_LZ4		(UINT8_C(1) << 0)
 

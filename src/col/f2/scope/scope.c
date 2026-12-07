@@ -321,6 +321,20 @@ sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftS
 	}
 }
 
+bool
+sift_f2s_base_bins_match(const SiftF2ScopeCfg *base, const SiftScopeMeta *meta)
+{
+	if (!meta->has_base_bins)
+		return base->shape.bin_meas == 0;
+	if (meta->base_bins.bin_meas != base->shape.bin_meas)
+		return false;
+	for (int m = 0; m < base->shape.nmeas; m++)
+		if (((base->shape.bin_meas >> m) & 1) &&
+			memcmp(meta->base_bins.bin_cut[m], base->bin_cut[m], sizeof(base->bin_cut[m])) != 0)
+			return false;
+	return true;
+}
+
 int
 sift_f2_nscopes(Relation rel)
 {
@@ -582,14 +596,43 @@ retry_manifest:;
 	{
 		const uint32 valid_mask = cfg->shape.nmeas >= 32 ? UINT32_MAX : (UINT32_C(1) << cfg->shape.nmeas) - 1;
 		const int	base = sift_f2s_base_measures(cfg);
+		const uint32 base_mask = base >= 32 ? UINT32_MAX : (UINT32_C(1) << base) - 1;
 
 		if ((measures & ~valid_mask) != 0 || !sift_f2s_maps_match(cfg, maps))
 			return scope_abandon(sc, cx, old, rel, heap);
 		cfg->shape.float_meas &= valid_mask;
-		cfg->shape.bin_meas &= valid_mask;
+		cfg->shape.bin_meas &= valid_mask & ~base_mask;
 		for (int m = 0; m < base; m++)
-			if ((cfg->shape.bin_meas >> m) & 1)
-				memcpy(sc->meta.map_meas.slot_cut[m], cfg->bin_cut[m], sizeof(cfg->bin_cut[m]));
+			memset(cfg->bin_cut[m], 0, sizeof(cfg->bin_cut[m]));
+		if (sc->meta.has_base_bins)
+		{
+			const uint32 base_bins = sc->meta.base_bins.bin_meas & base_mask & valid_mask;
+
+			cfg->shape.bin_meas |= base_bins;
+			for (int m = 0; m < base; m++)
+				if ((base_bins >> m) & 1)
+				{
+					memcpy(cfg->bin_cut[m], sc->meta.base_bins.bin_cut[m], sizeof(cfg->bin_cut[m]));
+					memcpy(sc->meta.map_meas.slot_cut[m], cfg->bin_cut[m], sizeof(cfg->bin_cut[m]));
+				}
+		}
+		else if (live && dim_bins)
+		{
+			for (uint32 k = 0; k < sc->meta.hdr.nkeys; k++)
+			{
+				SiftScopeL2Root root;
+				SiftScopeCubeAcc cube;
+				bool		has_legacy_base;
+
+				if (!sift_scope_key_cube_needs(&sc->meta, sift_scope_root_at(&sc->meta, k, &root), SIFT_SCOPE_NO_MONTH, false, true, &cube))
+					continue;
+				has_legacy_base = (cube.shape.bin_meas & base_mask) != 0;
+				sift_scube_free(&cube);
+				if (has_legacy_base)
+					return scope_abandon(sc, cx, old, rel, heap);
+				break;
+			}
+		}
 	}
 	if (complete_maps)
 	{
@@ -813,6 +856,10 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	SiftF2ScopeCfg sc;
 	SiftScopeMeta meta;
 	SiftScopeMapMeasures cached_maps;
+	SiftScopeBaseBins base_bins = {0};
+	bool		have_meta = false;
+	bool		has_base_bins = false;
+	int			base_nmeas;
 	const SiftPlanSnapshot *plan;
 	const SiftManifestScopeRef *ref;
 
@@ -821,14 +868,16 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 	if (!sift_f2s_supported(rel, store, ord))
 		return false;
 	sift_f2s_cfg(rel, store, ord, &sc);
+	base_nmeas = sc.shape.nmeas;
 	plan = sift_plan_cache_get(rel, CurrentMemoryContext);
 	ref = sift_f2_scope_ref(plan, ord);
 	if (ref != NULL)
 	{
 		uint32		schema_hash = 0;
 
-		if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps, &dims_layout))
+		if (sift_plan_scope_map_get(plan, ord, ref->meta_gen, &schema_hash, &cached_maps, &dims_layout, &has_base_bins, &base_bins))
 		{
+			have_meta = true;
 			if (!sift_f2s_is_table(store) || schema_hash == store->schema->hash)
 			{
 				if (sift_f2s_maps_possible(store, &sc))
@@ -839,6 +888,8 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 				dims_layout.has_entity_month = false;
 				dims_layout.ndims = 0;
 				dims_layout.nrollups = 0;
+				has_base_bins = false;
+				memset(&base_bins, 0, sizeof(base_bins));
 			}
 		}
 		else
@@ -850,6 +901,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 				ref = sift_f2_scope_ref(plan, ord);
 				if (ref != NULL)
 				{
+					have_meta = true;
 					sift_f2_scope_open_ref(rel, ref, &meta, SIFT_SMETA_OPEN_LAZY_TOPK);
 					if (sift_f2s_schema_matches(store, &meta))
 					{
@@ -857,8 +909,10 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 							(void) sift_f2s_maps_of(&sc, store, &meta);
 						sift_f2s_dims_layout(store, &meta, &dims_layout);
 						dims_layout.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
+						has_base_bins = meta.has_base_bins;
+						base_bins = meta.base_bins;
 					}
-					sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout);
+					sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout, has_base_bins, &base_bins);
 					sift_scope_meta_close(&meta);
 				}
 			}
@@ -867,6 +921,23 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 				sift_horizon_vacuum_read_end(rel);
 			}
 			PG_END_TRY();
+		}
+	}
+	if (have_meta)
+	{
+		const uint32 base_mask = base_nmeas >= 32 ? UINT32_MAX : (UINT32_C(1) << base_nmeas) - 1;
+
+		sc.shape.bin_meas &= ~base_mask;
+		for (int m = 0; m < base_nmeas; m++)
+			memset(sc.bin_cut[m], 0, sizeof(sc.bin_cut[m]));
+		if (has_base_bins)
+		{
+			const uint32 bins = base_bins.bin_meas & base_mask;
+
+			sc.shape.bin_meas |= bins;
+			for (int m = 0; m < base_nmeas; m++)
+				if ((bins >> m) & 1)
+					memcpy(sc.bin_cut[m], base_bins.bin_cut[m], sizeof(sc.bin_cut[m]));
 		}
 	}
 	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.nmeas = sc.shape.nmeas,

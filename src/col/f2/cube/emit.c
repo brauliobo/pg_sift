@@ -450,6 +450,17 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		pfree(maps.data);
 		sift_emit_end_section(out, dir, nsec, s);
 	}
+	if (em->base_bins != NULL && em->base_bins->bin_meas != 0)
+	{
+		StringInfoData bins;
+
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_BASE_BINS);
+		initStringInfo(&bins);
+		sift_scope_base_bins_write(&bins, em->base_bins);
+		sift_scope_write(out, bins.data, bins.len);
+		pfree(bins.data);
+		sift_emit_end_section(out, dir, nsec, s);
+	}
 	if (em->dict_src != NULL)
 	{
 		uint64		total = 0;

@@ -239,7 +239,7 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 		const int	didx = scope_col_dim_idx(c);
 		const int	kridx = scope_col_key_rel_idx(c);
 
-		if (c == SCOPE_COL_KEY)
+		if (c == SCOPE_COL_KEY || c == SCOPE_COL_MEMBER)
 			v[i] = key;
 		else if (c == SCOPE_COL_MONTH)
 			v[i] = sift_f2_scope_bucket_datum(sp, grain, bucket);

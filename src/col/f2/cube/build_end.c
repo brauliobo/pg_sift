@@ -646,6 +646,7 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 {
 	uint32		n = 0;
 	SiftEmit	em;
+	SiftScopeBaseBins base_bins;
 	SiftEmitStream *st;
 	SiftScopeSection l1_sec;
 	bool		wide = b->total_granules > SIFT_TOPK_COMPACT_GRANS;
@@ -680,6 +681,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	memset(&em, 0, sizeof(em));
 	em.hdr.scope_ord = b->spec.scope_ord;
 	em.map_meas = b->spec.map_meas;
+	sift_scope_base_bins_of(b->spec.shape.bin_meas, b->spec.bin_cut, b->spec.map_meas, &base_bins);
+	em.base_bins = base_bins.bin_meas != 0 ? &base_bins : NULL;
 	em.hdr.njournals = (b->spec.flags & SIFT_SMETA_TWO_HOP) ? 3 : 1;
 	em.hdr.flags = b->spec.flags;
 	em.hdr.member_leaf = b->spec.member_leaf;

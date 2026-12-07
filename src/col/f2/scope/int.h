@@ -279,6 +279,7 @@ extern bool sift_f2s_ready(Relation rel, const SiftF2Store *store, int ord);
 extern bool sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf);
 extern void sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc);
 extern void sift_f2s_cfg_rings_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *m);
+extern bool sift_f2s_base_bins_match(const SiftF2ScopeCfg *base, const SiftScopeMeta *meta);
 extern bool sift_f2s_int_type(Oid type);
 /* An array of n of width bytes that follows the scope pairs (a pair map, an index of the pairs of an overlay): huge, so it may pass 1 GiB */
 extern void *sift_f2s_pairs_array(uint64 n, Size width);

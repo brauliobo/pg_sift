@@ -89,3 +89,58 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 	maps->n = hdr[0];
 	return pool + off == sec->len;
 }
+
+void
+sift_scope_base_bins_of(uint32 bin_meas, const double (*bin_cut)[2], const SiftScopeMapMeasures *maps, SiftScopeBaseBins *out)
+{
+	uint32		map_mask = 0;
+
+	memset(out, 0, sizeof(*out));
+	for (int i = 0; maps != NULL && i < maps->n; i++)
+		map_mask |= UINT32_C(1) << maps->entry[i].slot;
+	out->bin_meas = bin_meas & ~map_mask;
+	if (bin_cut == NULL)
+		return;
+	for (int m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
+		if ((out->bin_meas >> m) & 1)
+			memcpy(out->bin_cut[m], bin_cut[m], sizeof(out->bin_cut[m]));
+}
+
+void
+sift_scope_base_bins_write(StringInfo out, const SiftScopeBaseBins *bins)
+{
+	const SiftScopeBaseBinsHdr hdr = {.bin_meas = bins->bin_meas};
+
+	appendBinaryStringInfo(out, (const char *) &hdr, sizeof(hdr));
+	for (int m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
+		if ((bins->bin_meas >> m) & 1)
+			appendBinaryStringInfo(out, (const char *) bins->bin_cut[m], sizeof(bins->bin_cut[m]));
+}
+
+bool
+sift_scope_base_bins_read(SiftScopeBaseBins *bins, SiftScopeMapMeasures *maps, const SiftScopeSection *sec)
+{
+	SiftScopeBaseBinsHdr hdr;
+	uint64		off = sizeof(hdr);
+
+	memset(bins, 0, sizeof(*bins));
+	if (sec->len < sizeof(hdr))
+		return false;
+	sift_scope_bytes_read(sec, 0, sizeof(hdr), &hdr);
+	if (hdr.pad != 0 || sec->len != sizeof(hdr) + (uint64) sift_pc64(hdr.bin_meas) * sizeof(double) * 2)
+		return false;
+	for (int m = 0; m < SIFT_SCOPE_MEAS_CAP; m++)
+	{
+		if (!((hdr.bin_meas >> m) & 1))
+			continue;
+		if (maps->n > 0 && m >= maps->entry[0].slot)
+			return false;
+		sift_scope_bytes_read(sec, off, sizeof(bins->bin_cut[m]), bins->bin_cut[m]);
+		if (!isfinite(bins->bin_cut[m][0]) || !isfinite(bins->bin_cut[m][1]) || !(bins->bin_cut[m][0] < bins->bin_cut[m][1]))
+			return false;
+		memcpy(maps->slot_cut[m], bins->bin_cut[m], sizeof(bins->bin_cut[m]));
+		off += sizeof(bins->bin_cut[m]);
+	}
+	bins->bin_meas = hdr.bin_meas;
+	return off == sec->len;
+}

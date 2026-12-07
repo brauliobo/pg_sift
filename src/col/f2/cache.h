@@ -90,8 +90,9 @@ extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStat
 
 /* Decoded map_meas + dim layout cached per (scope_ord, meta_gen) in the plan snapshot */
 struct SiftF2ScopeLayout;
-extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out);
-extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps, const struct SiftF2ScopeLayout *dims);
+struct SiftScopeBaseBins;
+extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out, bool *has_base_bins_out, struct SiftScopeBaseBins *base_bins_out);
+extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps, const struct SiftF2ScopeLayout *dims, bool has_base_bins, const struct SiftScopeBaseBins *base_bins);
 
 /* Cached preagg cube descriptors & per-cube granule coverage for the best preagg part of snap */
 extern bool sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,

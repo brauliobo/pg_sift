@@ -753,6 +753,7 @@ sift_refresh_run(const SiftRefreshJob *job, const SiftScopeGranSource *src, Stri
 	em.hdr.flags = (em.hdr.flags & ~SIFT_SMETA_DICT64) | (fresh.hdr.flags & SIFT_SMETA_DICT64);
 	em.pairs = job->pairs;
 	em.map_meas = &old->map_meas;
+	em.base_bins = old->has_base_bins ? &old->base_bins : NULL;
 	em.hdr.meta_epoch = job->spec.meta_epoch;
 	em.hdr.schema_hash = job->spec.schema_hash;
 	em.hdr.nparts = job->nparts;

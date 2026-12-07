@@ -403,9 +403,14 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 
 	if (ext == NULL || !retry_active)
 	{
+		const SiftScopeMonthWindow *saved_w = ext != NULL ? ext->w_cur : NULL;
+
 		memset(dx, 0, sizeof(*dx));
 		if (ext != NULL)
+		{
 			memset(ext, 0, sizeof(*ext));
+			ext->w_cur = saved_w;
+		}
 	}
 	else
 	{

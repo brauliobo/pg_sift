@@ -36,8 +36,8 @@ section_tags(TCheck *t, const StringInfoData *obj)
 		SiftScopeSecEntry e;
 
 		memcpy(&e, obj->data + tr.dir_off + (Size) i * sizeof(e), sizeof(e));
-		TCHK(t, e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_DIMS_META, "section tag 0x%04x is outside 0x0401..0x0410", e.tag);
-		if (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_DIMS_META)
+		TCHK(t, e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_BASE_BINS, "section tag 0x%04x is outside 0x0401..0x0411", e.tag);
+		if (e.tag >= SEC_SCOPE_HDR && e.tag <= SEC_SCOPE_BASE_BINS)
 		{
 			const uint32 bit = 1U << (e.tag - SEC_SCOPE_HDR);
 
@@ -313,6 +313,36 @@ check_map_meas(TCheck *t, TWorld *w, SiftScopeBuildSpec spec)
 	TCHK(t, !sift_scope_map_meas_read(&m.map_meas, &(SiftScopeSection) {.p = section.data,.len = section.len - 1}),
 		 "a truncated map measure key fails to open");
 	sift_scope_meta_close(&m);
+
+	{
+		const double bcuts[SIFT_SCOPE_MEAS_CAP][2] = {[0] = {6.0, 8.0}, [2] = {10.0, 20.0}};
+		SiftScopeBaseBins bbins = {0}, got_bins = {0};
+		SiftScopeMapMeasures empty_maps = {0};
+		StringInfoData bsec;
+
+		sift_scope_base_bins_of(5U, bcuts, &maps, &bbins);
+		TCHK(t, bbins.bin_meas == 4U && bbins.bin_cut[2][0] == 10.0 && bbins.bin_cut[2][1] == 20.0,
+			 "sift_scope_base_bins_of keeps only base measure bin cuts");
+		sift_scope_base_bins_of(1U, bcuts, NULL, &bbins);
+		spec.map_meas = NULL;
+		spec.shape.bin_meas = 1U;
+		memcpy(spec.bin_cut, bcuts, sizeof(bcuts));
+		initStringInfo(&obj);
+		tw_build(w, &spec, tw_pm(w), false, &obj, NULL);
+		tw_open(t, &obj, &m);
+		TCHK(t, (section_tags(t, &obj) & (1U << (SEC_SCOPE_BASE_BINS - SEC_SCOPE_HDR))) != 0,
+			 "the base bins section is present");
+		TCHK(t, m.has_base_bins && m.base_bins.bin_meas == 1U &&
+			 m.base_bins.bin_cut[0][0] == 6.0 && m.base_bins.bin_cut[0][1] == 8.0 &&
+			 m.map_meas.slot_cut[0][0] == 6.0 && m.map_meas.slot_cut[0][1] == 8.0,
+			 "base bins section round-trips into base_bins and slot_cut");
+		sift_scope_meta_close(&m);
+
+		initStringInfo(&bsec);
+		sift_scope_base_bins_write(&bsec, &bbins);
+		TCHK(t, !sift_scope_base_bins_read(&got_bins, &empty_maps, &(SiftScopeSection) {.p = bsec.data,.len = bsec.len - 1}),
+			 "a truncated base bins section fails to open");
+	}
 }
 
 void
