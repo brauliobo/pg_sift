@@ -113,9 +113,10 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 
 	RelOptInfo *rel = p->leaf == NULL ? p->fact : p->leaf;
 	IndexOptInfo *ix = p->leaf_index;
-	const double parts = ix == NULL ? 0 : sift_agg_index_parts(ix);
+	const double parts = ix == NULL ? 0 : sift_agg_index_parts(ix),
+				opened = ix == NULL ? 0 : Max(p->spec.by_key ? parts : parts * kept, 1.0);
 	const Cost part_cpu = SIFT_OPEN_PART_OPS * cpu_operator_cost;
-	Cost		part_cost = ix == NULL ? 0 : part_cpu + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
+	Cost		part_cost = ix == NULL ? 0 : sift_agg_parts_open_cost(0, rel, ix, opened) / opened + SIFT_SCOPE_PART_META_PAGES * random_page_cost * sift_agg_cold_share(ix->pages);
 	const Cost join = sift_agg_scope_join_cost(input_rel->cheapest_total_path, p->fact->relid) + fallback->total_cost - input_rel->cheapest_total_path->total_cost;
 
 	if (ix != NULL)
@@ -126,7 +127,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 		open = SIFT_OPEN_OPS * cpu_operator_cost;
 	}
 	scan += cpu_operator_cost * rel->rows - open;
-	open = p->leaf != NULL ? part_cpu : open - parts * part_cpu;
+	open = ix == NULL ? open : p->leaf != NULL ? part_cpu : (SIFT_OPEN_OPS - SIFT_OPEN_PART_OPS) * cpu_operator_cost;
 	if (p->spec.key_array && IsA(p->key_expr, Param) && ((const Param *) p->key_expr)->paramkind == PARAM_EXEC)
 		open += SIFT_OPEN_PART_OPS * cpu_operator_cost;
 	const Cost	out = first ? cpu_tuple_cost * groups + fold_cost(p, input_rel->rows, groups) : 0,
@@ -142,7 +143,7 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 		open *= kmult;
 		part_cost *= kmult;
 	}
-	path->startup_cost = open + Max(p->spec.by_key ? parts : parts * kept, 1.0) * part_cost;
+	path->startup_cost = open + opened * part_cost;
 	path->total_cost = path->startup_cost + (ix == NULL ? scan : kept * scan) + out;
 	const bool	parallel_safe = p->root->glob->parallelModeOK && p->fact->consider_parallel && p->scan_spec.ext == NULL &&
 		sift_agg_spec_serial_why(p->root, &p->scan_spec) == NULL;

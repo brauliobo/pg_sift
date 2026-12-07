@@ -564,12 +564,14 @@ spec_keys(const SiftAggSpec *spec)
 	return keys;
 }
 
-static double
-open_cost(Cost base, double parts) { return base + SIFT_OPEN_PART_OPS * parts * cpu_operator_cost; }
 /* Extra uncompacted parts beyond one per granule of live rows are tiny L0 slabs whose cached metadata open costs SIFT_OPEN_F2_PART_OPS. */
 static double
 open_parts_cost(Cost base, double parts, double table_rows)
 { const double full = Max(ceil(table_rows / sift_f2_granule_rows()), 1.0); return base + (Min(parts, full) * SIFT_OPEN_PART_OPS + Max(parts - full, 0.0) * SIFT_OPEN_F2_PART_OPS) * cpu_operator_cost; }
+
+Cost
+sift_agg_parts_open_cost(Cost base, const RelOptInfo *rel, const IndexOptInfo *ix, double parts)
+{ const SiftCardStatsView *v = index_view(ix); return open_parts_cost(base, parts, v != NULL ? (double) Max(v->total_live_rows, 1) : Max(rel->tuples, 1.0)); }
 
 typedef struct ScanBytes
 {
@@ -991,6 +993,6 @@ sift_agg_scan_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, 
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	in = fill_scan_price_inputs(root, rel, ix, &b, filter, NULL, read, measure, NULL, filter, measure, false, keep,
 								vqual, rel->baserestrictinfo);
-	*open = open_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0);
+	*open = open_parts_cost(SIFT_OPEN_OPS * cpu_operator_cost, stats_parts(b.view) - 1.0, b.table_rows);
 	sift_agg_choose_workers(&in, Min(b.surv / (in.g_eff * sift_f2_granule_rows()), 1.0), false, false, *open, 0, &startup, total);
 }
