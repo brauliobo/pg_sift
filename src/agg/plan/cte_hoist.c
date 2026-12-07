@@ -128,6 +128,12 @@ query_has_agg_or_window(const Query *q, int depth)
 }
 
 bool
+sift_cte_has_agg_or_window(const Query *q)
+{
+	return query_has_agg_or_window(q, 6);
+}
+
+bool
 sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const CommonTableExpr *target)
 {
 	Query	   *sub = castNode(Query, sl->subselect);
@@ -135,7 +141,7 @@ sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const C
 
 	return sl->subLinkType == ANY_SUBLINK && sub->commandType == CMD_SELECT && sub->rowMarks == NIL &&
 		!sub->hasModifyingCTE && sub->cteList == NIL &&
-		(restated || query_has_agg_or_window(sub, 6)) &&
+		(restated || sift_cte_has_agg_or_window(sub)) &&
 		!contain_volatile_functions(sl->subselect) && !outer_ref_walker((Node *) sub, &scope);
 }
 

@@ -28,6 +28,8 @@ extern bool sift_cte_prepare_safe_queries(const Query *top, const Query *owner, 
 extern bool sift_cte_body_only_hoist_where_raises(const List *parents_top_first, const List *ancestors,
 												  const CommonTableExpr *target, const List *safe_queries);
 
+extern bool sift_cte_has_agg_or_window(const Query *q);
+
 /* A nonvolatile aggregate/window or restated IN sub-select that can move from target to just before it in owner's WITH */
 extern bool sift_cte_hoistable(const SubLink *sl, bool restated, const Query *owner, const CommonTableExpr *target);
 

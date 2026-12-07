@@ -4,10 +4,14 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 
+#include "agg/agg.h"
+#include "agg/plan/cte_hoist.h"
+#include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 
 typedef struct ProjectionScope
@@ -399,4 +403,102 @@ sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableEx
 		!IsA(linitial(from->fromlist), JoinExpr) || !inner_join_tree(linitial(from->fromlist)))
 		return false;
 	return !projection_walk((Node *) top, &w);
+}
+
+/* Match PostgreSQL's removal of unused subquery outputs before testing whether a ranking filter can raise. */
+static void
+prune_unused_subquery_outputs(Query *q)
+{
+	Index		rti = 0;
+
+	check_stack_depth();
+	CHECK_FOR_INTERRUPTS();
+	if (q->setOperations != NULL)
+		return;
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		Query	   *sub = rte->subquery;
+		Bitmapset  *read;
+		bool		all;
+
+		rti++;
+		if (rte->rtekind != RTE_SUBQUERY || rte->security_barrier || sub->setOperations != NULL ||
+			(sub->distinctClause != NIL && !sub->hasDistinctOn))
+			continue;
+		read = sift_cte_cols_read(q, rti, true, NULL, &all);
+		if (!all)
+			foreach_node(TargetEntry, te, sub->targetList)
+				if (!te->resjunk && !sift_cte_kept(te, false, read) && !IsA(te->expr, Const) &&
+					!contain_volatile_functions((Node *) te->expr) && !expression_returns_set((Node *) te->expr))
+					te->expr = (Expr *) makeNullConst(exprType((Node *) te->expr), exprTypmod((Node *) te->expr), exprCollation((Node *) te->expr));
+		bms_free(read);
+		prune_unused_subquery_outputs(sub);
+	}
+}
+
+static CommonTableExpr *
+materialized_filter(const ProjectionScope *scope)
+{
+	const Query *q = scope->query;
+	const RangeTblEntry *rte;
+
+	if (q->jointree == NULL || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
+		return NULL;
+	rte = rt_fetch(linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex, q->rtable);
+	if (rte->rtekind != RTE_CTE || rte->self_reference || (scope = ancestor(scope, rte->ctelevelsup)) == NULL)
+		return NULL;
+	foreach_node(CommonTableExpr, cte, scope->query->cteList)
+		if (cte->ctematerialized == CTEMaterializeAlways && !cte->cterecursive && strcmp(rte->ctename, cte->ctename) == 0 &&
+			sift_cte_has_agg_or_window(castNode(Query, cte->ctequery)))
+			return cte;
+	return NULL;
+}
+
+typedef struct FilterProjectionWalk
+{
+	const ProjectionScope *scope;
+	List	   *materialized;
+} FilterProjectionWalk;
+
+static bool
+filter_projection_walk(Node *n, FilterProjectionWalk *w)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	CHECK_FOR_INTERRUPTS();
+	if (IsA(n, SubLink) && ((SubLink *) n)->subLinkType == ANY_SUBLINK)
+	{
+		Query	   *sub = castNode(Query, ((SubLink *) n)->subselect);
+		ProjectionScope scope = {.query = sub,.parent = w->scope};
+		CommonTableExpr *cte = materialized_filter(&scope);
+
+		if (cte != NULL && !list_member_ptr(w->materialized, cte))
+		{
+			prune_unused_subquery_outputs(castNode(Query, cte->ctequery));
+			w->materialized = lappend(w->materialized, cte);
+		}
+		else if (cte == NULL && sift_cte_has_agg_or_window(sub))
+			prune_unused_subquery_outputs(sub);
+	}
+	if (IsA(n, Query))
+	{
+		ProjectionScope scope = {.query = (Query *) n,.parent = w->scope};
+
+		check_stack_depth();
+		w->scope = &scope;
+		query_tree_walker((Query *) n, filter_projection_walk, w, QTW_IGNORE_JOINALIASES);
+		w->scope = scope.parent;
+		return false;
+	}
+	return expression_tree_walker(n, filter_projection_walk, w);
+}
+
+List *
+sift_cte_prepare_filters(Query *q)
+{
+	FilterProjectionWalk w = {0};
+
+	filter_projection_walk((Node *) q, &w);
+	return w.materialized;
 }

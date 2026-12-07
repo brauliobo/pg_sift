@@ -567,6 +567,8 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 
 	w->top = q;
 	w->scope_only = scope_only;
+	if (!scope_only)
+		w->keep_materialized = sift_cte_prepare_filters(q);
 	w->memo->collect_with = true;
 	reads_scannable_walker((Node *) q, &scan);
 	foreach_ptr(Query, with, w->memo->with_queries)

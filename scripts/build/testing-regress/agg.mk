@@ -433,6 +433,7 @@ TESTING_REGRESS += agg/two_level_neon_fixes
 TESTING_REGRESS += agg/two_level_rows_consolidated
 TESTING_REGRESS += agg/two_level_rows_consolidated_2
 TESTING_REGRESS += agg/two_level_streaming
+TESTING_REGRESS += agg/two_level_top_entities_semi
 TESTING_REGRESS += agg/unique_key_in_list
 TESTING_REGRESS += agg/unnest/all_null_granule_uaf
 TESTING_REGRESS += agg/unnest/array_reread_hygiene
