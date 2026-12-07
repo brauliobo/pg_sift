@@ -47,8 +47,11 @@ sift_l0_grace_due(uint32 rows, uint32 pages, bool inserters_settled)
 
 #include "col/f2/f2.h"
 #include "col/f2/l0/href_fetch.h"
+#include "col/f2/vacuum/run.h"
 #include "core/page_io.h"
+#include "core/part_lock.h"
 #include "core/xid_cache.h"
+#include "storage/lmgr.h"
 
 static int
 tid_cmp(const void *a, const void *b)
@@ -132,7 +135,7 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	SiftHrefIo	h;
 	const char *why;
 	BlockNumber bad = InvalidBlockNumber,
-			   *pages;
+			   *pages = NULL;
 	uint32		nrefs,
 				npages;
 	SiftL0HeapRef *refs;
@@ -140,8 +143,11 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	bool	   *hit,
 			   *settled;
 	int			nsettled;
-	SiftPendDelIndex *px;
-	SiftRowBuf *rb;
+	SiftPendDelIndex * volatile px = NULL;
+	SiftRowBuf * volatile rb = NULL;
+	BlockNumber flush_lock;
+	SiftPartitionEntry entry;
+	bool		have_entry = false;
 
 	if (n == 0)
 		return -1;
@@ -161,7 +167,11 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	refs = sift_l0_href_chain_read(&h.io, tail, &nrefs, &pages, &npages, &why, &bad);
 	if (refs == NULL)
+	{
+		if (pages != NULL)
+			pfree(pages);
 		SIFT_CORRUPT(rel, "Block %u: the slab of partition %u is damaged: %s.", bad, (uint32) part_id, why);
+	}
 	tids = palloc(Max(nrefs, 1) * sizeof(uint64));
 	for (uint32 i = 0; i < nrefs; i++)
 		tids[i] = sift_f2_tid(&refs[i].ctid);
@@ -170,21 +180,50 @@ sift_del_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 	settled = palloc0(Max(n, 1) * sizeof(bool));
 	if (sift_del_slab_hits(tids, nrefs, recs, n, hit) == 0)
 	{
+		pfree(hit);
+		pfree(settled);
+		pfree(pages);
 		pfree(refs);
 		pfree(tids);
 		return -1;
 	}
-	px = settled_deletes(recs, n, hit, settled, &nsettled);
-/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-	rb = sift_rowbuf_new(spec);
-	sift_href_rows(rel, NULL, px, refs, nrefs, rb);
-	sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, (int) npages);
-	for (int i = 0; i < n; i++)
-		done[i] |= settled[i];
-	sift_rowbuf_free(rb);
-	sift_pdel_idx_free(px);
-	pfree(refs);
-	pfree(tids);
+	flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
+	if (!ConditionalLockPage(rel, flush_lock, ExclusiveLock))
+	{
+		pfree(hit);
+		pfree(settled);
+		pfree(pages);
+		pfree(refs);
+		pfree(tids);
+		return SIFT_DEL_SLAB_BUSY;
+	}
+	PG_TRY();
+	{
+		px = settled_deletes(recs, n, hit, settled, &nsettled);
+		/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
+		rb = sift_rowbuf_new(spec);
+		sift_href_rows(rel, NULL, px, refs, nrefs, rb);
+		sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, (int) npages);
+		for (int i = 0; i < n; i++)
+			done[i] |= settled[i];
+		have_entry = sift_manifest_find_entry(rel, part_id, key_lo, &entry);
+	}
+	PG_FINALLY();
+	{
+		if (rb != NULL)
+			sift_rowbuf_free(rb);
+		if (px != NULL)
+			sift_pdel_idx_free(px);
+		pfree(hit);
+		pfree(settled);
+		pfree(pages);
+		pfree(refs);
+		pfree(tids);
+		UnlockPage(rel, flush_lock, ExclusiveLock);
+	}
+	PG_END_TRY();
+	if (have_entry)
+		sift_f2_maint_note_flushes(rel, &entry, 1);
 	return nsettled;
 }
 

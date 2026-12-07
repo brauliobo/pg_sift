@@ -19,6 +19,7 @@ extern void sift_test_phase_wait(int phase);
 #define SIFT_F2_GATE_SLAB_FLUSH	15	/* a flush of a slab has read nothing of the partition and holds no lock of it */
 #define SIFT_F2_GATE_COL_DELTA_RUN	16	/* the column deltas of a partition are encoded and its lock is not taken */
 #define SIFT_F2_GATE_BULK_INSERT	17	/* a bulk insert (a COPY) staged a pack of its rows: the parts its stage wrote are not committed */
+#define SIFT_F2_GATE_L0_SHARD		18	/* a writer pauses before entering the hot-shard combiner */
 #define SIFT_F2_GATE_SCOPE_NEXT	23	/* a build wrote the summary of a scope it summarized with its parts and not the next one's (20 to 22 are col/scope/scope.h and col/f2) */
 
 #define SIFT_F2_GATE(phase)		sift_test_phase_wait(phase)

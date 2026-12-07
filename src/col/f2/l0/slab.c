@@ -892,6 +892,8 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
 	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
 	nested = LockHeldByMe(&tag, ExclusiveLock, false);
+	if (nested)
+		return false;
 	for (;;)
 	{
 		sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
@@ -901,7 +903,7 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 			ConditionalLockPage(rel, flush_lock, ExclusiveLock))
 			break;
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		if (head == InvalidBlockNumber || (first_seen != InvalidBlockNumber && head != first_seen) || nested)
+		if (head == InvalidBlockNumber || (first_seen != InvalidBlockNumber && head != first_seen))
 			return false;
 		first_seen = head;
 		LockPage(rel, flush_lock, ExclusiveLock);
@@ -909,13 +911,22 @@ sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const S
 		key_lo = start;
 		part_id = requested;
 	}
-	SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
-	SIFT_L0_NOTE_IF(sift_l0_slab_is_href(rel, part_id, head), SIFT_L0_EV_HREF_FLUSH);
-	if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
-		sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head);
-	sift_manifest_find_key(rel, key_lo, &entry);
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	UnlockPage(rel, flush_lock, ExclusiveLock);
+	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
+	PG_TRY();
+	{
+		SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
+		SIFT_L0_NOTE_IF(sift_l0_slab_is_href(rel, part_id, head), SIFT_L0_EV_HREF_FLUSH);
+		if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
+			sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head);
+		sift_manifest_find_key(rel, key_lo, &entry);
+	}
+	PG_FINALLY();
+	{
+		if (LockHeldByMe(&tag, ExclusiveLock, false))
+			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		UnlockPage(rel, flush_lock, ExclusiveLock);
+	}
+	PG_END_TRY();
 	sift_f2_maint_note_flushes(rel, &entry, 1);
 	return true;
 }

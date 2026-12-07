@@ -837,12 +837,7 @@ void
 sift_col_delta_chain_out_end(SiftColDeltaChainOut *o)
 {
 	sift_col_delta_carry_end(o->carry);
-	if (o->d.alloc_blks != NULL)
-	{
-		pfree(o->d.alloc_blks);
-		o->d.alloc_blks = NULL;
-	}
-	o->d.nalloc = o->d.alloc_cap = 0;
+	sift_col_delta_disk_finish(&o->d);
 	pfree(o);
 }
 

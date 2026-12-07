@@ -7,6 +7,7 @@
 
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+#include "test/common/pgtry.h"
 
 sigjmp_buf *PG_exception_stack;
 ErrorContextCallback *error_context_stack;
@@ -14,12 +15,9 @@ ErrorContextCallback *error_context_stack;
 static PGAlignedBlock dir_page;
 static bool fail_read;
 static const RelFileLocator *noted;
-
-void
-pg_re_throw(void)
-{
-	siglongjmp(*PG_exception_stack, 1);
-}
+static bool fail_write_part;
+static int	released_outputs;
+static int	requeued_flushes;
 
 static const char *
 read_dir(void *ctx, BlockNumber blk, SiftPageType type)
@@ -50,10 +48,150 @@ alloc_pooled(void *ctx, BlockNumber *blks, int n)
 	return false;
 }
 
+static BlockNumber next_stub_blk = 100;
+static PGAlignedBlock stub_pages[64];
+
+static BlockNumber
+alloc_ok(void *ctx)
+{
+	if (fail_read)
+		pg_re_throw();
+	return next_stub_blk++;
+}
+
+static void
+noop_begin(void *ctx)
+{
+}
+
+static char *
+stub_record_page(void *ctx, BlockNumber blk, SiftPageType type, bool full)
+{
+	char	   *pg = stub_pages[blk % lengthof(stub_pages)].data;
+
+	if (full)
+	{
+		PageHeader	ph = (PageHeader) pg;
+
+		memset(pg, 0, BLCKSZ);
+		ph->pd_special = ph->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
+		ph->pd_lower = SIFT_PAGE_DATA_OFFSET;
+	}
+	return pg;
+}
+
+static void
+noop_done(void *ctx)
+{
+}
+
+static const char *
+read_stub(void *ctx, BlockNumber blk, SiftPageType type)
+{
+	if (blk == 7 && fail_read)
+		pg_re_throw();
+	return blk == 7 ? dir_page.data : stub_pages[blk % lengthof(stub_pages)].data;
+}
+
+static void
+unlock_stub(void *ctx, BlockNumber blk)
+{
+}
+
+static bool fail_seal_mode;
+
 void
 sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id)
 {
-	*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.alloc_pooled = alloc_pooled,.read_lock = read_dir,.read_unlock = unlock_dir}};
+	if (fail_seal_mode)
+		*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_ok,.alloc_pooled = alloc_pooled,
+			.record_begin = noop_begin,.record_page = stub_record_page,.record_done = noop_done,
+			.read_lock = read_stub,.read_unlock = unlock_stub}};
+	else
+		*h = (SiftHrefIo) {.rel = rel,.part_id = part_id,.io = {.alloc = alloc_page,.alloc_pooled = alloc_pooled,.read_lock = read_dir,.read_unlock = unlock_dir}};
+}
+
+void
+sift_compact_release_outputs_quiet(Relation rel, uint64 part_id, SiftPartDesc *out, int nout)
+{
+	released_outputs += nout;
+}
+
+void
+sift_l0_slab_request_flush_ex(Relation rel, uint64 part_id, bool wake_backoff)
+{
+	requeued_flushes++;
+}
+
+void
+sift_l0_slab_read(Relation rel, uint64 part_id, BlockNumber head, SiftRowBuf *rb, const SiftPartSpec *spec, Snapshot snap, BlockNumber **pages, int *npages)
+{
+}
+
+bool
+sift_l0_slab_write_part(Relation rel, uint64 part_id, const SiftPartSpec *spec, SiftRowBuf *rb, SiftPartDesc *d)
+{
+	if (fail_write_part)
+		pg_re_throw();
+	d->part_gen = 99;
+	return true;
+}
+
+SiftRowBuf *
+sift_rowbuf_new(const SiftPartSpec *spec)
+{
+	return palloc0(sizeof(SiftRowBuf));
+}
+
+void
+sift_rowbuf_free(SiftRowBuf *rb)
+{
+	pfree(rb);
+}
+
+uint64
+sift_manifest_commit(Relation rel, const SiftManifestEdit *edit)
+{
+	if (edit->add_parts != NULL)
+		pg_re_throw();
+	return 1;
+}
+
+bool
+LWLockAcquire(LWLock *lock, LWLockMode mode)
+{
+	return true;
+}
+
+void
+LWLockRelease(LWLock *lock)
+{
+}
+
+void
+LockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+{
+}
+
+void
+UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
+{
+}
+
+void
+sift_page_seal(Page page)
+{
+}
+
+uint32
+sift_l0_gc_lock_shards(SiftL0GroupCommit *gc, const RelFileLocator *loc, uint64 part_id, uint32 nshards, uint32 *held)
+{
+	return 0;
+}
+
+void
+sift_l0_gc_unlock_shards(SiftL0GroupCommit *gc, const uint32 *held, uint32 nheld)
+{
 }
 
 void
@@ -106,17 +244,72 @@ test_failed_flush(bool read_error)
 				"a failed flush gives its hot entry back: %d held, %u pins", nheld, pg_atomic_read_u32(&entry.active));
 }
 
+/* P0-03: Phase-2 error after seal releases hf->part and re-requests SIFT_L0_FLUSH_ASYNC without losing FLUSH_RUNNING */
+static void
+test_phase2_error_requeues_and_releases_part(void)
+{
+	static const uint32 init_wants[2] = {SIFT_L0_FLUSH_QUEUED, SIFT_L0_FLUSH_RUNNING};
+
+	for (int i = 0; i < 2; i++)
+	{
+		HotFlush	hf = {.rel = &rel,.part_id = 1};
+		volatile bool failed = false;
+
+		fail_seal_mode = true;
+		fail_read = false;
+		fail_write_part = false;
+		released_outputs = 0;
+		requeued_flushes = 0;
+		noted = NULL;
+		memset(stub_pages, 0, sizeof(stub_pages));
+		((PageHeader) dir_page.data)->pd_special = ((PageHeader) dir_page.data)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
+		((PageHeader) dir_page.data)->pd_lower = SIFT_PAGE_DATA_OFFSET;
+		((PageHeader) stub_pages[8].data)->pd_special = ((PageHeader) stub_pages[8].data)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
+		((PageHeader) stub_pages[8].data)->pd_lower = SIFT_PAGE_DATA_OFFSET;
+		next_stub_blk = 10;
+		SIFT_L0_SL(dir_page.data)->flags = SIFT_L0_SLAB_SHARD_DIR;
+		SIFT_L0_DIR(dir_page.data)->dir_magic = SIFT_L0_SHARD_DIR_MAGIC;
+		SIFT_L0_DIR(dir_page.data)->nshards = 1;
+		SIFT_L0_DIR(dir_page.data)->slab_tail[0] = 8;
+		pg_atomic_init_u32(&entry.dir_blk, 7);
+		pg_atomic_init_u32(&entry.active, 1);
+		pg_atomic_init_u32(&entry.flush_wanted, init_wants[i]);
+
+		PG_TRY();
+		{
+			flush_shared(&hf, NULL, &t, hold(&entry), 7);
+		}
+		PG_CATCH();
+		{
+			failed = true;
+		}
+		PG_END_TRY();
+		fail_seal_mode = false;
+
+		SIFT_CHECK(failed);
+		SIFT_CHECKF(released_outputs == 1, "uncommitted hf->part released on Phase-2 failure (%d)", released_outputs);
+		SIFT_CHECKF(requeued_flushes == 1, "draining slab flush re-requested on Phase-2 failure (%d)", requeued_flushes);
+		SIFT_CHECKF(pg_atomic_read_u32(&entry.flush_wanted) == (i == 0 ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_RUNNING),
+					"flush_wanted preserved/reset cleanly after Phase-2 failure (got %u)",
+					pg_atomic_read_u32(&entry.flush_wanted));
+		SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0,
+					"hot entry unpinned after Phase-2 failure");
+	}
+}
+
 #endif
 
 int
 main(void)
 {
 	pgshim_keep();
+	pgshim_error_hook = pgtry_throw;
 #ifndef __SANITIZE_THREAD__
 	/* ThreadSanitizer does not find the jmp_buf of a PG_TRY that the ERROR goes to */
 	for (int i = 0; i <= HELD_MAX; i++)
 		test_failed_flush(true);
 	test_failed_flush(false);
+	test_phase2_error_requeues_and_releases_part();
 #endif
 	return sift_check_summary();
 }

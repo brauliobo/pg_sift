@@ -7,8 +7,8 @@
  * reader that wants one part, a few granules or a few attributes reads the entries and only the pages they do not exclude. A chain has no length at which an update is refused;
  * SIFT_CDDIR_SOFT_FOLD_PAGES asks the maintenance worker for a fold.
  *
- * A directory page is written in place only at its newest end, under the partition lock, before the anchor that counts its entries is published: a reader takes the first
- * anchor->npages entries, so an entry added since is not one it sees. An entry is only ever widened, and a page of the chain is widened before the records that need it are written.
+ * Every directory page is immutable in its entries (copy-on-write on append) and committed via the partition's anchor; only the newest entry's summaries may widen in place together
+ * with an in-place append to the newest data page under the partition lock.
  */
 #ifndef SIFT_TBL_F2_COL_DELTA_DIR_H
 #define SIFT_TBL_F2_COL_DELTA_DIR_H
@@ -121,11 +121,15 @@ typedef struct SiftColDeltaDiskChain
 	BlockNumber *alloc_blks;
 	int			nalloc;
 	int			alloc_cap;
+	BlockNumber *replace_blks;	/* superseded directory pages released when the anchor commits */
+	int			nreplace;
+	int			replace_cap;
 } SiftColDeltaDiskChain;
 
 /* The protocol's host for a chain on disk, under the partition lock; the pages are written with generic WAL and the anchor is the manifest's, or the caller's to publish (capture) */
 extern SiftColDeltaWriter sift_col_delta_disk_writer(SiftColDeltaDiskChain *d);
 extern void sift_col_delta_disk_abort(SiftColDeltaDiskChain *d);
+extern void sift_col_delta_disk_finish(SiftColDeltaDiskChain *d);
 extern SiftColDeltaDiskChain *sift_col_delta_chain_out_disk(SiftColDeltaChainOut *o);
 
 /* All the records of b appended in place to the newest page of the chain of anchor a, which they leave as it is (its flags, its pages); false, and nothing written, when they would change it */

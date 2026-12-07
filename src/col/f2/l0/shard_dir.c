@@ -7,6 +7,9 @@
 #include "core/span.h"
 #include "core/f2/meta.h"
 #include "core/xid_cache.h"
+#if defined(SIFT_TESTING) && !defined(SIFT_HREF_STANDALONE)
+#include "core/shm/dsmreg.h"
+#endif
 
 #define NO_BLOCK	InvalidBlockNumber
 
@@ -185,6 +188,17 @@ dir_fresh(uint32 nshards, uint64 gen, BlockNumber draining, uint16 dir_flags)
 	return d;
 }
 
+static void
+alloc_shards(const SiftL0PageIO *io, SiftL0ShardDirData *d, uint32 from, uint32 nshards, bool href)
+{
+	for (uint32 s = from; s < nshards; s++)
+	{
+		d->slab_tail[s] = io->alloc(io->ctx);
+		d->slab_pages[s] = 1;
+	}
+	format_slabs(io, d->slab_tail + from, nshards - from, href);
+}
+
 BlockNumber
 sift_l0_dir_create(const SiftL0PageIO *io, uint32 nshards, BlockNumber draining, uint64 dir_gen, uint16 dir_flags, FullTransactionId floor)
 {
@@ -192,12 +206,7 @@ sift_l0_dir_create(const SiftL0PageIO *io, uint32 nshards, BlockNumber draining,
 	BlockNumber dir_blk = io->alloc(io->ctx);
 
 	Assert(nshards <= SIFT_L0_SHARD_ABS_MAX);
-	for (uint32 s = 0; s < nshards; s++)
-	{
-		d.slab_tail[s] = io->alloc(io->ctx);
-		d.slab_pages[s] = 1;
-	}
-	format_slabs(io, d.slab_tail, nshards, (dir_flags & SIFT_L0_DIR_HEAPREF) != 0);
+	alloc_shards(io, &d, 0, nshards, (dir_flags & SIFT_L0_DIR_HEAPREF) != 0);
 	write_dir(io, dir_blk, &d, floor);
 	return dir_blk;
 }
@@ -205,22 +214,35 @@ sift_l0_dir_create(const SiftL0PageIO *io, uint32 nshards, BlockNumber draining,
 BlockNumber
 sift_l0_dir_promote(const SiftL0PageIO *io, BlockNumber cold_tail, uint32 nshards, FullTransactionId floor)
 {
-	BlockNumber dir_blk = io->alloc(io->ctx);
-	const SiftL0SlabPageData *sl = SIFT_L0_SL(io->read_lock(io->ctx, cold_tail, SIFT_PT_L0_SLAB));
-	bool		href = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0;
-	SiftL0ShardDirData d = dir_fresh(nshards, 1, NO_BLOCK, href ? SIFT_L0_DIR_HEAPREF : 0);
+	BlockNumber dir_blk = io->alloc(io->ctx), blk = cold_tail;
+	SiftL0ShardDirData d = {0};
+	FullTransactionId min_xid = floor, max_xid = InvalidFullTransactionId;
+	bool		href = false;
 
-	d.slab_tail[0] = cold_tail;
-	d.slab_pages[0] = sl->chain_pages;
-	d.slab_rows[0] = sl->chain_rows;
-	io->read_unlock(io->ctx, cold_tail);
-	for (uint32 s = 1; s < nshards; s++)
+	for (uint32 steps = 0; blk != NO_BLOCK; steps++)
 	{
-		d.slab_tail[s] = io->alloc(io->ctx);
-		d.slab_pages[s] = 1;
+		const SiftL0SlabPageData *sl;
+		BlockNumber prev;
+
+		if (steps >= SIFT_L0_HEAPREF_MAX_PAGES)
+			SIFT_DAMAGE_INDEX(NULL, errmsg("sift: the L0 chain through block %u exceeds %u pages", cold_tail, SIFT_L0_HEAPREF_MAX_PAGES));
+		sl = SIFT_L0_SL(io->read_lock(io->ctx, blk, SIFT_PT_L0_SLAB));
+		if (steps == 0)
+		{
+			href = (sl->flags & SIFT_L0_SLAB_HEAPREF) != 0;
+			d = dir_fresh(nshards, 1, NO_BLOCK, href ? SIFT_L0_DIR_HEAPREF : 0);
+			d.slab_tail[0] = cold_tail;
+			d.slab_pages[0] = sl->chain_pages;
+			d.slab_rows[0] = sl->chain_rows;
+		}
+		if (FullTransactionIdIsValid(sl->min_xid))
+			widen_xids(&min_xid, &max_xid, sl->min_xid);
+		prev = sl->prev_blk;
+		io->read_unlock(io->ctx, blk);
+		blk = prev;
 	}
-	format_slabs(io, d.slab_tail + 1, nshards - 1, href);
-	write_dir(io, dir_blk, &d, floor);
+	alloc_shards(io, &d, 1, nshards, href);
+	write_dir(io, dir_blk, &d, min_xid);
 	return dir_blk;
 }
 
@@ -365,9 +387,7 @@ SiftL0ShardShm *
 sift_l0_hot_claim(SiftL0HotTable *t, const RelFileLocator *loc, uint64 part_id)
 {
 	uint32		h = key_hash(loc, part_id);
-	SiftL0ShardShm *found = NULL,
-			   *cold = NULL,
-			   *idle = NULL;
+	SiftL0ShardShm *found = NULL, *cold = NULL, *idle = NULL;
 
 	sift_shm_lock(&t->claim_lock);
 	for (uint32 i = 0; i < SIFT_L0_HOT_PROBES && found == NULL; i++)
@@ -466,17 +486,28 @@ place_pages(char *slab, char *pd, SiftL0GcSlot *const *items, uint32 n, Lane *ln
 
 /* One WAL record for the slab page and the PEND_DEL page together */
 static void
-place_round(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32 s, Lane *ln)
+place_round(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32 s, Lane *ln, uint32 *done_upto)
 {
 	BlockNumber pdb = pg_atomic_read_u32(&c->shm->pd_tail[s]);
-	char	   *slab,
-			   *pd;
+	char	   *slab, *pd;
 
 	c->io->record_begin(c->io->ctx);
 	slab = c->io->record_page(c->io->ctx, pg_atomic_read_u32(&c->shm->tail[s]), SIFT_PT_L0_SLAB, false);
 	pd = pdb == NO_BLOCK ? NULL : c->io->record_page(c->io->ctx, pdb, SIFT_PT_PEND_DEL, false);
 	if (place_pages(slab, pd, items, n, ln))
+	{
+		uint32		now_done = Min(ln->slab_done, ln->pd_done);
+
 		c->io->record_done(c->io->ctx);
+		for (uint32 i = *done_upto; i < now_done; i++)
+		{
+			items[i]->h.hdr.result = SIFT_L0_GC_APPLIED;
+			pg_atomic_write_membarrier_u32(&items[i]->h.hdr.state, SIFT_COMB_APPLIED);
+			if (c->committed != NULL && items[i]->h.hdr.procno == c->leader_procno)
+				*c->committed = true;
+		}
+		*done_upto = now_done;
+	}
 	else
 		c->io->record_abort(c->io->ctx);
 }
@@ -519,8 +550,7 @@ fits_round(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32
 static uint32
 count_successors(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32 s, Lane ln)
 {
-	PGAlignedBlock slab,
-				pd;
+	PGAlignedBlock slab, pd;
 	BlockNumber pdb = pg_atomic_read_u32(&c->shm->pd_tail[s]);
 	bool		has_pd = pdb != NO_BLOCK;
 	uint32		need = 0;
@@ -548,9 +578,7 @@ static void
 note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm)
 {
 	uint64		rows = 0;
-	uint32		pages = 0;
-	uint32		want,
-				cur;
+	uint32		pages = 0, want, cur;
 
 	for (uint32 s = 0; s < d->nshards; s++)
 	{
@@ -570,12 +598,14 @@ rotate_slab(const SiftL0ShardCtx *c, uint32 s, bool href, BlockNumber nb)
 {
 	const SiftL0PageIO *io = c->io;
 	BlockNumber old = pg_atomic_read_u32(&c->shm->tail[s]);
-	char	   *np,
-			   *op,
-			   *dp;
+	char	   *np, *op, *dp;
 	SiftL0SlabPageData *osl;
 	SiftL0ShardDirData *dir;
 
+#if defined(SIFT_TESTING) && !defined(SIFT_HREF_STANDALONE)
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_rotate") != NULL)
+		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: hot shard rotate_slab failed (l0_shard_rotate)")));	/* check-errors: allow */
+#endif
 	io->record_begin(io->ctx);
 	np = io->record_page(io->ctx, nb, SIFT_PT_L0_SLAB, true);
 	op = io->record_page(io->ctx, old, SIFT_PT_L0_SLAB, false);
@@ -606,9 +636,7 @@ rotate_pd(const SiftL0ShardCtx *c, uint32 s, BlockNumber nb)
 	const SiftL0PageIO *io = c->io;
 	BlockNumber old = pg_atomic_read_u32(&c->shm->pd_tail[s]);
 	uint16		pages = 1;
-	char	   *np,
-			   *op,
-			   *dp;
+	char	   *np, *op, *dp;
 	SiftL0ShardDirData *dir;
 
 	io->record_begin(io->ctx);
@@ -642,8 +670,7 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	uint32		s = items[0]->h.shard_id & SIFT_L0_GC_SHARD_MASK;
 	Lane		ln = {.href = (items[0]->h.shard_id & SIFT_L0_GC_SHARD_HEAPREF) != 0};
 	BlockNumber succ[SIFT_L0_FRESH_MAX];
-	uint32		nsucc,
-				used = 0;
+	uint32		nsucc, done_upto = 0, used = 0;
 
 	Assert(s < pg_atomic_read_u32(&c->shm->nshards));
 	if (items[0]->h.expect_slab_blk != pg_atomic_read_u32(&c->shm->dir_blk))
@@ -660,7 +687,7 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	}
 	for (;;)
 	{
-		place_round(c, items, n, s, &ln);
+		place_round(c, items, n, s, &ln, &done_upto);
 		if (!ln.slab_full && !ln.pd_full)
 			break;
 		if (ln.slab_full)
@@ -863,21 +890,20 @@ lock_shards(SiftL0Flush *f, uint32 *held)
 void
 sift_l0_flush_seal(SiftL0Flush *f, SiftL0AnchorFn commit_anchor, void *cctx)
 {
-	uint32		held[SIFT_L0_SHARD_ABS_MAX],
-				nheld;
+	uint32		held[SIFT_L0_SHARD_ABS_MAX], nheld, n;
 	SealTarget	targets[2 * SIFT_L0_SHARD_ABS_MAX + 1];
-	SiftL0ShardDirData old,
-				v1;
-	uint32		n;
+	SiftL0ShardDirData old, v1;
+	BlockNumber active;
 
+	f->active_dir = NO_BLOCK;
 	f->old_dir = pg_atomic_read_u32(&f->shm->dir_blk);
 	old = sift_l0_dir_read(f->io, f->old_dir);
-	f->active_dir = sift_l0_dir_create(f->io, old.nshards, f->old_dir, old.dir_gen + 1, old.dir_flags, f->floor);
-	v1 = sift_l0_dir_read(f->io, f->active_dir);
-	commit_anchor(cctx, f->active_dir);
+	active = sift_l0_dir_create(f->io, old.nshards, f->old_dir, old.dir_gen + 1, old.dir_flags, f->floor);
+	v1 = sift_l0_dir_read(f->io, active);
+	commit_anchor(cctx, active);
+	f->active_dir = active;
 	nheld = lock_shards(f, held);
 	shm_install(f->shm, f->active_dir, &v1);
-	pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_gc_unlock_shards(f->gc, held, nheld);
 	old = sift_l0_dir_read(f->io, f->old_dir);
 	n = seal_targets(&old, targets);
@@ -907,21 +933,19 @@ release_page(void *ctx, BlockNumber blk)
 }
 
 static bool
-chain_empty(const SiftL0PageIO *io, BlockNumber tail)
-{
-	const char *pg = io->read_lock(io->ctx, tail, SIFT_PT_L0_SLAB);
-	bool		empty = SIFT_L0_SL(pg)->chain_rows == 0;
-
-	io->read_unlock(io->ctx, tail);
-	return empty;
-}
-
-static bool
 dir_empty(const SiftL0PageIO *io, const SiftL0ShardDirData *d)
 {
 	for (uint32 s = 0; s < d->nshards; s++)
-		if (d->pd_tail[s] != NO_BLOCK || !chain_empty(io, d->slab_tail[s]))
+	{
+		bool		empty;
+
+		if (d->pd_tail[s] != NO_BLOCK)
 			return false;
+		empty = SIFT_L0_SL(io->read_lock(io->ctx, d->slab_tail[s], SIFT_PT_L0_SLAB))->chain_rows == 0;
+		io->read_unlock(io->ctx, d->slab_tail[s]);
+		if (!empty)
+			return false;
+	}
 	return true;
 }
 
@@ -939,8 +963,7 @@ sift_l0_dir_release(const SiftL0PageIO *io, BlockNumber anchor, bool follow_drai
 void
 sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 {
-	uint32		held[SIFT_L0_SHARD_ABS_MAX],
-				nheld = lock_shards(f, held);
+	uint32		held[SIFT_L0_SHARD_ABS_MAX], nheld = lock_shards(f, held);
 	SiftL0ShardDirData live;
 	bool		cold;
 	BlockNumber v2 = NO_BLOCK;
@@ -958,8 +981,12 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 		write_dir(f->io, v2, &live, f->floor);
 	}
 	publish(pctx, v2);
+	pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	if (!cold)
+	{
+		note_flush(&live, f->shm);
 		shm_install(f->shm, v2, &live);
+	}
 	sift_l0_dir_release(f->io, f->old_dir, true);
 	if (cold)
 		sift_l0_dir_release(f->io, f->active_dir, false);

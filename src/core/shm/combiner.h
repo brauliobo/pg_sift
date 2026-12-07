@@ -31,6 +31,7 @@
 #define SIFT_COMB_LEAD			4U	/* the request is at the bottom of the stack again: its writer leads it */
 #define SIFT_COMB_APPLYING		5U	/* the leader is applying this slot's batch: do not cancel until resolved */
 #define SIFT_COMB_CANCELLED		6U	/* a waiting follower was interrupted before apply started */
+#define SIFT_COMB_APPLIED		7U	/* apply() already committed this slot on disk; resolve() maps it to SIFT_COMB_DONE */
 #define SIFT_COMB_MAX_RETRIES	64
 
 /* First member of every request slot */

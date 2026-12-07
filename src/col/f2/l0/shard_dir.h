@@ -122,6 +122,8 @@ typedef struct SiftL0ShardCtx
 {
 	const SiftL0PageIO *io;
 	SiftL0ShardShm *shm;
+	volatile bool *committed;
+	int32		leader_procno;
 } SiftL0ShardCtx;
 
 /* page and the payload callbacks run under the shared page lock. after_page runs after unlocking. */
@@ -139,8 +141,8 @@ typedef struct SiftL0ScanVisitor
 /* Page images */
 
 /*
- * A directory of nshards fresh shard slabs, or one that adopts a cold chain of references as shard 0; returns the directory block. Its min_xid is floor, the oldest transaction that
- * may write to it: the horizon of the table (relfrozenxid) reads it from the entry's anchor, not the pages of the shards.
+ * A directory of nshards fresh shard slabs, or one that adopts a cold chain of references as shard 0; returns the directory block. Its min_xid is floor (or the older of floor and
+ * the adopted cold chain's min_xid on promote): the horizon of the table (relfrozenxid) reads it from the entry's anchor, not the pages of the shards.
  */
 extern BlockNumber sift_l0_dir_create(const SiftL0PageIO *io, uint32 nshards, BlockNumber draining, uint64 dir_gen, uint16 dir_flags, FullTransactionId floor);
 extern BlockNumber sift_l0_dir_promote(const SiftL0PageIO *io, BlockNumber cold_tail, uint32 nshards, FullTransactionId floor);

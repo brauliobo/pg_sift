@@ -1,0 +1,95 @@
+Parsed test spec with 4 sessions
+
+starting permutation: s0lock s1lead s2follow1 s3follow2 s0unlock s0verify s0vac s0vaccheck s1cdabort s0cd
+hot
+---
+t  
+(1 row)
+
+step s0lock: SELECT pg_advisory_lock(9118);
+pg_advisory_lock
+----------------
+                
+(1 row)
+
+step s1lead: 
+	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_leader,l0_shard_gather_2,l0_shard_rotate';
+	INSERT INTO r9_hot VALUES (101, r9_uncomp(101, 513));
+ <waiting ...>
+step s2follow1: 
+	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower';
+	INSERT INTO r9_hot VALUES (102, r9_uncomp(102, 513));
+ <waiting ...>
+step s3follow2: 
+	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower';
+	INSERT INTO r9_hot VALUES (103, r9_uncomp(103, 60));
+ <waiting ...>
+step s0unlock: SELECT pg_advisory_unlock(9118);
+pg_advisory_unlock
+------------------
+t                 
+(1 row)
+
+step s1lead: <... completed>
+ERROR:  sift test: hot shard rotate_slab failed (l0_shard_rotate)
+step s2follow1: <... completed>
+step s3follow2: <... completed>
+step s0verify: 
+	SELECT count(*) AS total_rows, count(DISTINCT id) AS distinct_ids,
+	       bool_and(pad = CASE WHEN id = 1 THEN 'seed'
+	                           WHEN id IN (2, 3, 4) THEN r9_uncomp(id, 78)
+	                           WHEN id = 102 THEN r9_uncomp(102, 513)
+	                           WHEN id = 103 THEN r9_uncomp(103, 60)
+	                           ELSE 'UNEXPECTED' END) AS payloads_ok
+	FROM r9_hot;
+	SELECT count(*) AS hot_clean_before_vac FROM sift.check('r9_hot', true);
+
+total_rows|distinct_ids|payloads_ok
+----------+------------+-----------
+         6|           6|t          
+(1 row)
+
+hot_clean_before_vac
+--------------------
+                   0
+(1 row)
+
+step s0vac: VACUUM r9_hot;
+step s0vaccheck: SELECT count(*) AS hot_clean_after_vac FROM sift.check('r9_hot', true);
+hot_clean_after_vac
+-------------------
+                  0
+(1 row)
+
+step s1cdabort: 
+	BEGIN;
+	SET LOCAL sift.test_dsm_fail = 'col_delta_dir_commit';
+	UPDATE r9_cd SET b = 99, pad = r9_uncomp(id + 1000, 50) WHERE id BETWEEN 26 AND 35;
+	COMMIT;
+
+ERROR:  sift test: col_delta dir commit failed (col_delta_dir_commit)
+step s0cd: 
+	SELECT count(*) AS cd_clean_after_abort FROM sift.check('r9_cd', true);
+	UPDATE r9_cd SET b = 6, pad = r9_uncomp(id + 2000, 50) WHERE id BETWEEN 36 AND 45;
+	UPDATE r9_cd SET b = 7 WHERE id = 36;
+	SELECT count(*) FILTER (WHERE b = 99) AS aborted_seen,
+	       count(*) FILTER (WHERE b = 6) AS recovered_6,
+	       count(*) FILTER (WHERE b = 7) AS recovered_7
+	FROM r9_cd;
+	SELECT count(*) AS cd_clean_after_recovery FROM sift.check('r9_cd', true);
+
+cd_clean_after_abort
+--------------------
+                   0
+(1 row)
+
+aborted_seen|recovered_6|recovered_7
+------------+-----------+-----------
+           0|          9|          1
+(1 row)
+
+cd_clean_after_recovery
+-----------------------
+                      0
+(1 row)
+

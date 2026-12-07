@@ -729,6 +729,99 @@ test_wait_slot_cancel_and_retry_bound(void)
 	}
 }
 
+/* P0-02: followers stamped SIFT_COMB_APPLIED during apply() get SIFT_COMB_DONE on error; unplaced followers get SIFT_COMB_RETRY */
+static pg_atomic_uint32 partial_applies;
+
+static void
+apply_partial_fail(void *ctx, SiftCombHdr *const *batch, uint32 n)
+{
+	uint32		call = pg_atomic_fetch_add_u32(&partial_applies, 1);
+
+	if (call == 0)
+	{
+		SIFT_CHECK(n >= 3);
+		for (uint32 i = 0; i < 2; i++)
+		{
+			batch[i]->result = 11;
+			pg_atomic_write_membarrier_u32(&batch[i]->state, SIFT_COMB_APPLIED);
+		}
+		SIFT_SHM_RETHROW();
+	}
+	for (uint32 i = 0; i < n; i++)
+		batch[i]->result = 22;
+}
+
+typedef struct PartialArg
+{
+	int32		proc;
+	uint32		result;
+	bool		threw;
+} PartialArg;
+
+static void *
+partial_follower_main(void *arg)
+{
+	PartialArg *pa = arg;
+	TestSlot	req = {.who = (uint32) pa->proc};
+	const SiftCombOps ops = {.same_group = same_group,.apply = apply_partial_fail,.max_batch = 8};
+
+	sift_shm_procno = pa->proc;
+	SIFT_SHM_TRY();
+	{
+		sift_comb_submit(&arena, &queue, &ops, NULL, &req.hdr, sizeof(req));
+	}
+	SIFT_SHM_CATCH();
+	{
+		pa->threw = true;
+	}
+	SIFT_SHM_END_TRY();
+	pa->result = req.hdr.result;
+	return NULL;
+}
+
+static void
+test_partial_applied_round(void)
+{
+	PartialArg	a1 = {.proc = 3},
+				a2 = {.proc = 4};
+	pthread_t	t1,
+				t2;
+	TestSlot	lead_req = {.who = T0};
+	const SiftCombOps ops = {.same_group = same_group,.apply = apply_partial_fail,.max_batch = 8};
+	bool		lead_threw = false;
+
+	reset(13);
+	pg_atomic_init_u32(&partial_applies, 0);
+	SIFT_CHECK(sift_shm_lock_try(&queue.lock));
+	SIFT_CHECK(pthread_create(&t1, NULL, partial_follower_main, &a1) == 0);
+	while (pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE)
+		sched_yield();
+	SIFT_CHECK(pthread_create(&t2, NULL, partial_follower_main, &a2) == 0);
+	{
+		uint32		first_head = pg_atomic_read_u32(&queue.wait_head);
+
+		while (pg_atomic_read_u32(&queue.wait_head) == first_head)
+			sched_yield();
+	}
+	sift_shm_procno = T0;
+	SIFT_SHM_TRY();
+	{
+		leader_locked(&arena, &queue, &ops, NULL, &lead_req.hdr);
+	}
+	SIFT_SHM_CATCH();
+	{
+		lead_threw = true;
+	}
+	SIFT_SHM_END_TRY();
+	SIFT_CHECK(pthread_join(t1, NULL) == 0);
+	SIFT_CHECK(pthread_join(t2, NULL) == 0);
+	SIFT_CHECKF(lead_threw, "leader sees the Round-2 error");
+	SIFT_CHECKF(!a1.threw && a1.result == 11, "Round-1 applied follower finishes with SIFT_COMB_DONE (result=%u)", a1.result);
+	SIFT_CHECKF(!a2.threw && a2.result == 22, "unplaced follower retries and succeeds once (result=%u)", a2.result);
+	SIFT_CHECKF(pg_atomic_read_u32(&partial_applies) == 2, "only unplaced follower retried (applies=%u)", pg_atomic_read_u32(&partial_applies));
+	SIFT_CHECK(queue_lock_free());
+}
+
 int
 main(void)
 {
@@ -736,6 +829,7 @@ main(void)
 	/* ThreadSanitizer cannot follow the longjmp of an error out of apply() */
 	test_failed_parked_leader();
 	test_wait_slot_cancel_and_retry_bound();
+	test_partial_applied_round();
 #endif
 	test_detached_parked_leader();
 	test_leader_keeps_applied_batch();

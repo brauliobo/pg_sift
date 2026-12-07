@@ -416,6 +416,91 @@ test_pinned_entry_stays(void)
 	sift_l0_hot_unpin(ea);
 }
 
+/* P0-04: sift_l0_dir_promote walks cold_tail and sets dir->min_xid to older(floor, cold_min_xid) */
+static void
+test_dir_promote_preserves_cold_min_xid(void)
+{
+	SiftL0ShardShm shm;
+	BlockNumber p0, p1, p2, dir;
+	SiftL0SlabPageData *sl;
+
+	(void) fresh_dir(&shm);
+	p0 = m_alloc(NULL);
+	p1 = m_alloc(NULL);
+	p2 = m_alloc(NULL);
+	host_init(mem.page[p0].data);
+	sift_l0_slab_format(mem.page[p0].data, NO_BLOCK, 1, 1);
+	SIFT_L0_SL(mem.page[p0].data)->min_xid = FullTransactionIdFromEpochAndXid(0, 120);
+	host_init(mem.page[p1].data);
+	sift_l0_slab_format(mem.page[p1].data, p0, 2, 2);
+	SIFT_L0_SL(mem.page[p1].data)->min_xid = FullTransactionIdFromEpochAndXid(0, 90);
+	host_init(mem.page[p2].data);
+	sift_l0_slab_format(mem.page[p2].data, p1, 3, 3);
+	SIFT_L0_SL(mem.page[p2].data)->min_xid = FullTransactionIdFromEpochAndXid(0, 300);
+
+	dir = sift_l0_dir_promote(&io, p2, NSHARDS, FullTransactionIdFromEpochAndXid(0, 500));
+	sl = SIFT_L0_SL(mem.page[dir].data);
+	SIFT_CHECKF(FullTransactionIdEquals(sl->min_xid, FullTransactionIdFromEpochAndXid(0, 90)),
+				"promoted dir min_xid preserves oldest cold page xid 90 (got %llu)",
+				(unsigned long long) U64FromFullTransactionId(sl->min_xid));
+
+	dir = sift_l0_dir_promote(&io, p2, NSHARDS, FullTransactionIdFromEpochAndXid(0, 50));
+	sl = SIFT_L0_SL(mem.page[dir].data);
+	SIFT_CHECKF(FullTransactionIdEquals(sl->min_xid, FullTransactionIdFromEpochAndXid(0, 50)),
+				"promoted dir min_xid preserves older floor xid 50 (got %llu)",
+				(unsigned long long) U64FromFullTransactionId(sl->min_xid));
+}
+
+static bool fail_on_rotate;
+
+static char *
+m_page_fail_rotate(void *ctx, BlockNumber blk, SiftPageType type, bool full)
+{
+	if (fail_on_rotate && full)
+		siglongjmp(fail_jmp, 1);
+	return m_page(ctx, blk, type, full);
+}
+
+/* P0-02: Round-1 placed items are stamped SIFT_COMB_APPLIED and leader committed=true before rotate_slab fails */
+static void
+test_multiround_partial_apply_stamps(void)
+{
+	SiftL0ShardShm shm;
+	BlockNumber dir = fresh_dir(&shm);
+	SiftL0PageIO fio = io;
+	volatile bool committed = false;
+	SiftL0ShardCtx c = {.io = &fio,.shm = &shm,.committed = &committed,.leader_procno = 7};
+	volatile bool threw = false;
+
+	fio.record_page = m_page_fail_rotate;
+	make_items(dir);
+	/* 3 items of 3000B each: 2 fit on Round 1 (6000B <= 8112B), 3rd triggers rotate_slab */
+	items[0].h.hdr.procno = 7;
+	items[1].h.hdr.procno = 8;
+	items[2].h.hdr.procno = 9;
+	pg_atomic_write_u32(&items[0].h.hdr.state, SIFT_COMB_WAITING);
+	pg_atomic_write_u32(&items[1].h.hdr.state, SIFT_COMB_APPLYING);
+	pg_atomic_write_u32(&items[2].h.hdr.state, SIFT_COMB_APPLYING);
+
+	fail_on_rotate = true;
+	if (sigsetjmp(fail_jmp, 0) == 0)
+		sift_l0_shard_apply(&c, batch, 3);
+	else
+		threw = true;
+	fail_on_rotate = false;
+
+	SIFT_CHECK(threw);
+	SIFT_CHECKF(committed, "leader committed=true must be set after Round 1 before rotate_slab fails");
+	SIFT_CHECKF(pg_atomic_read_u32(&items[0].h.hdr.state) == SIFT_COMB_APPLIED &&
+				items[0].h.hdr.result == SIFT_L0_GC_APPLIED,
+				"Round-1 item 0 stamped SIFT_COMB_APPLIED");
+	SIFT_CHECKF(pg_atomic_read_u32(&items[1].h.hdr.state) == SIFT_COMB_APPLIED &&
+				items[1].h.hdr.result == SIFT_L0_GC_APPLIED,
+				"Round-1 item 1 stamped SIFT_COMB_APPLIED");
+	SIFT_CHECKF(pg_atomic_read_u32(&items[2].h.hdr.state) == SIFT_COMB_APPLYING,
+				"unplaced item 2 stays SIFT_COMB_APPLYING for SIFT_COMB_RETRY");
+}
+
 int
 main(void)
 {
@@ -428,5 +513,7 @@ main(void)
 	test_hot_entries_are_reclaimed(true);
 	test_hot_entries_are_reclaimed(false);
 	test_pinned_entry_stays();
+	test_dir_promote_preserves_cold_min_xid();
+	test_multiround_partial_apply_stamps();
 	return sift_check_summary();
 }

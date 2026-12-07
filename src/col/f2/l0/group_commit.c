@@ -50,6 +50,7 @@ sift_l0_gc_submit(SiftL0GroupCommit *gc, const SiftL0GcReq *req, SiftL0GcApplyFn
 
 	Assert(req->rec_bytes + dels_bytes <= SIFT_L0_GC_MAX_BYTES && req->ndels <= SIFT_L0_GC_MAX_DELS);
 	memset(&local.h, 0, sizeof(local.h));
+	local.h.hdr.procno = sift_shm_my_procno();
 	local.h.slab_bytes = req->rec_bytes;
 	local.h.ndels = req->ndels;
 	local.h.shard_id = req->shard_id;

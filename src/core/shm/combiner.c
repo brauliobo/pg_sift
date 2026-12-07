@@ -2,6 +2,9 @@
  * shm_combiner.c - the combiner protocol of shm_combiner.h.
  */
 #include "core/shm/combiner.h"
+#if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
+#include "core/shm/dsmreg.h"
+#endif
 
 /* What a leader detached and owes a state, from the first detach to its resolve (n is 0 outside of it), and the pool slot of a parked leader (own): a backend that exits in between resolves them on its way out */
 typedef struct CombLead
@@ -114,10 +117,12 @@ resolve(const SiftCombArena *a, CombLead *ld, uint32 own_idx)
 	{
 		SiftCombHdr *hdr = slot_at(a, ld->idx[i]);
 		int32		procno = hdr->procno;
+		uint32		st = pg_atomic_read_u32(&hdr->state);
+		uint32		out = (ld->fin[i] == SIFT_COMB_DONE || st == SIFT_COMB_APPLIED) ? SIFT_COMB_DONE :
+						  (ld->fin[i] == SIFT_COMB_WAITING || ld->fin[i] == SIFT_COMB_CANCELLED) ? SIFT_COMB_RETRY : ld->fin[i];
 
 		/* a full barrier: the read of procno and the writes of the batch come before the state that gives the slot back to its writer, who may reuse it */
-		pg_atomic_write_membarrier_u32(&hdr->state,
-										 (ld->fin[i] == SIFT_COMB_WAITING || ld->fin[i] == SIFT_COMB_CANCELLED) ? SIFT_COMB_RETRY : ld->fin[i]);
+		pg_atomic_write_membarrier_u32(&hdr->state, out);
 		if (ld->idx[i] != own_idx)
 			sift_shm_wake(procno);
 	}
@@ -129,8 +134,25 @@ resolve(const SiftCombArena *a, CombLead *ld, uint32 own_idx)
 
 /* A hot queue gives the writers that are about to commit the time of a few pauses to join the batch; a window nobody joined cools the queue, so that a writer alone pays nothing for it */
 static void
-gather(SiftCombQueue *q, const SiftCombOps *ops)
+gather(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops)
 {
+#if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
+	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "l0_shard_gather") != NULL)
+	{
+		uint32		want = strstr(sift_test_dsm_fail, "l0_shard_gather_2") != NULL ? 2 : 1;
+
+		for (int i = 0; i < 500; i++)
+		{
+			uint32		cnt = 0;
+
+			for (uint32 cur = pg_atomic_read_u32(&q->wait_head); cur != SIFT_COMB_NONE && cnt < want; cur = slot_at(a, cur)->next)
+				cnt++;
+			if (cnt >= want)
+				break;
+			pg_usleep(1000);
+		}
+	}
+#endif
 	if (ops->gather_spins == 0 || !sift_comb_queue_hot(q))
 		return;
 	for (uint32 i = 0; i < ops->gather_spins; i++)
@@ -227,7 +249,7 @@ leader_round(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, v
 	uint32		sel[SIFT_COMB_BATCH_MAX];
 	uint32		nb;
 
-	gather(q, ops);
+	gather(a, q, ops);
 	detach(a, q, ld);
 	nb = select_group(a, ld, ops, key, batch, sel, key_local ? 1 : 0);
 	if (!holds(batch, nb, key))
@@ -297,7 +319,8 @@ wait_slot(SiftCombHdr *slot, bool interruptible)
 
 	if (!interruptible)
 		SIFT_SHM_HOLD_INTERRUPTS();
-	while ((st = pg_atomic_read_u32(&slot->state)) == SIFT_COMB_WAITING || st == SIFT_COMB_APPLYING || st == SIFT_COMB_CANCELLED)
+	while ((st = pg_atomic_read_u32(&slot->state)) == SIFT_COMB_WAITING || st == SIFT_COMB_APPLYING ||
+		   st == SIFT_COMB_CANCELLED || st == SIFT_COMB_APPLIED)
 	{
 		if (interruptible && st == SIFT_COMB_WAITING && sift_shm_interrupts_pending())
 		{

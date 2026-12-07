@@ -86,6 +86,7 @@ col/wbuf/batch	0.1
 col/wbuf/order	0.2	quiet
 col/wbuf/version	0.5	quiet
 core/activity_open_xact	0.1	quiet
+core/f2_hot_shard_combiner_fault	1.5
 quarantine/scan	0.3
 quarantine/vacuum	0.2
 table/backpressure	0.8
