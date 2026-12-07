@@ -763,6 +763,7 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 	SiftProjDelta delta;
 	volatile bool committed = false;
 	volatile bool applied = false;
+	bool		moved_ok = false;
 	MemoryContext old_cx = CurrentMemoryContext;
 
 	sift_horizon_vacuum_read_begin(rel);
@@ -812,8 +813,7 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 		.drop_src_gens = &moved_link.src_gen,.ndrop_links = 1,.add_links = &moved_link,.nadd_links = 1};
 	PG_TRY();
 	{
-		if (commit_move(rel, &delta, &committed, &applied))
-			return true;
+		moved_ok = commit_move(rel, &delta, &committed, &applied);
 	}
 	PG_CATCH();
 	{
@@ -829,6 +829,8 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	if (moved_ok)
+		return true;
 	SiftExtent *extents = sift_part_blocks(sift_part_open_desc(rel, &moved, SIFT_PROJ_PART_ID), &nb);
 
 	sift_fsm_release(rel, extents, nb, InvalidFullTransactionId);

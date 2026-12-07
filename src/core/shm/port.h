@@ -242,9 +242,9 @@ sift_spin_backoff_no_cfi(uint32 *spins)
 static inline void
 sift_spin_backoff(uint32 *spins)
 {
+#ifndef SIFT_SHM_STANDALONE
 	uint32		n = *spins;
 
-#ifndef SIFT_SHM_STANDALONE
 	CHECK_FOR_INTERRUPTS();
 #endif
 	sift_spin_backoff_no_cfi(spins);

@@ -523,6 +523,8 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 		HOLD_INTERRUPTS();
 		if (written && !committed)
 			sift_compact_release_outputs_quiet(rel, p->part_id, &d, 1);
+		else if (committed)
+			disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
 		RESUME_INTERRUPTS();
 		ReThrowError(edata);
 	}

@@ -320,11 +320,13 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	SiftExtent *ext = palloc(max * sizeof(SiftExtent));
 	int			n = sift_fsm_alloc_below(rel, span->blocks, pick->below_part, false, ext, max);
 	bool		rewritten = false;
+	MemoryContext old_cx;
 
 	if (n == 0)
 		n = sift_fsm_alloc_below(rel, span->blocks, pick->below_cut, false, ext, max);
 	if (n == 0)
 		return false;
+	old_cx = CurrentMemoryContext;
 	PG_TRY();
 	{
 		sift_part_prefer_extents(rel, ext, n);
@@ -332,8 +334,15 @@ move_below(Relation rel, const SiftF2Store *store, const SiftTailSpan *span, con
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
 		preferred_failed(rel);
-		PG_RE_THROW();
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	sift_part_release_preferred(rel);
@@ -604,6 +613,7 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 	uint64		scope_blocks = 0;
 	SiftExtent *ext = NULL;
 	int			n = 0;
+	MemoryContext old_cx;
 
 	for (int i = 0; i < t->n; i++)
 		if (t->span[i].kind == TAIL_SCOPE)
@@ -615,6 +625,7 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 		ext = palloc(max * sizeof(SiftExtent));
 		n = sift_fsm_alloc_below(rel, scope_blocks, high_water, false, ext, max);
 	}
+	old_cx = CurrentMemoryContext;
 	PG_TRY();
 	{
 		if (n > 0)
@@ -623,10 +634,17 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		sift_f2s_bridge_clear_rel(rel);
 		if (n > 0)
 			preferred_failed(rel);
-		sift_f2s_bridge_clear_rel(rel);
-		PG_RE_THROW();
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	if (n > 0)

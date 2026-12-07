@@ -824,7 +824,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		vac_open_indexes(rel, RowExclusiveLock, &vc.nindexes, &vc.indexes);
 		vc.stats = palloc0(sizeof(IndexBulkDeleteResult *) * Max(vc.nindexes, 1));
 		sift_horizon_vacuum_read_begin(rel);
-		PG_TRY();
+		PG_TRY(2);
 		{
 			uint32		seen_orphans = 0;
 			bool		already_swept;
@@ -877,11 +877,11 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 			store_oldest_active(rel, new_oldest, oldest_fx);
 			update_relstats(rel, new_oldest, &cutoffs);
 		}
-		PG_FINALLY();
+		PG_FINALLY(2);
 		{
 			sift_horizon_vacuum_read_end(rel);
 		}
-		PG_END_TRY();
+		PG_END_TRY(2);
 		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_TRUNCATE);
 		sift_fsm_reclaim(rel);
 		if (truncate)

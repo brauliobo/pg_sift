@@ -483,7 +483,7 @@ lock_with_release_room(Relation rel, int n)
 }
 
 bool
-sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *version)
+sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version)
 {
 	BlkVec		dead = {0};
 	BlockNumber root;
@@ -756,6 +756,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 	BlockNumber blks[2];
 	uint64		version = 0;
 	int volatile locked = 0;
+	volatile bool combined_committed = false;
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest change");
 	BlkVec	   *created = palloc0(sizeof(BlkVec));
@@ -781,7 +782,7 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 			t = path_key != NULL ? sift_mf_read_tree_path(rel, &meta, path_key) : sift_mf_read_tree(rel, &meta);
 			*created = (BlkVec) {0};
 			build(rel, t, &ch, created, arg);
-			if (combine && sift_mf_commit_combined(rel, &ch, lock_ids[0], path_key, &version))
+			if (combine && sift_mf_commit_combined(rel, &ch, created, &combined_committed, lock_ids[0], path_key, &version))
 			{
 				created->n = 0;
 				break;
@@ -807,9 +808,12 @@ sift_mf_run_change(Relation rel, const uint64 *lock_ids, int nlocks, BuildFn bui
 		MemoryContextSwitchTo(old);
 		edata = CopyErrorData();
 		FlushErrorState();
-		HOLD_INTERRUPTS();
-		sift_mf_free_created_quiet(rel, created);
-		RESUME_INTERRUPTS();
+		if (!combined_committed)
+		{
+			HOLD_INTERRUPTS();
+			sift_mf_free_created_quiet(rel, created);
+			RESUME_INTERRUPTS();
+		}
 		sift_fsm_note_orphans(&rel->rd_locator);
 		MemoryContextDelete(scratch);
 		pfree(created);

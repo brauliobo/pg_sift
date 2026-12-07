@@ -341,7 +341,7 @@ chunk_take(pg_atomic_uint64 *cur, pg_atomic_uint64 *end, uint64 n, uint64 min, u
 			*got = k;
 			return true;
 		}
-		sift_spin_backoff(&spins);
+		sift_spin_backoff_no_cfi(&spins);
 	}
 }
 
@@ -493,7 +493,7 @@ sift_lease_page_take(const RelFileLocator *loc, BlockNumber *blks, int n)
 			tick_sample(s);
 			return true;
 		}
-		sift_spin_backoff(&spins);
+		sift_spin_backoff_no_cfi(&spins);
 	}
 }
 

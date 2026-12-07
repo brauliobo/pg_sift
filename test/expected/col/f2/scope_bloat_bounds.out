@@ -628,6 +628,73 @@ SELECT pg_temp.sb_agg_ok() AS parity_after_dsm_fail;
  t
 (1 row)
 
+-- Combined entry_only post-WAL failure (manifest_drop_snap during slab_flush):
+-- caller's created partlist pages must NOT be freed to FSM when WAL committed
+INSERT INTO sb_facts
+SELECT 402000 + i,
+       1 + (i % 600),
+       DATE '2025-11-20' + (i % 10),
+       (i % 20) + 1,
+       1.0,
+       md5((402000 + i)::text)
+FROM generate_series(1, 100) i;
+SELECT pg_temp.sb_agg_ok() AS warm_shm_before_combined_fail;
+ warm_shm_before_combined_fail 
+-------------------------------
+ t
+(1 row)
+
+DO $$
+DECLARE
+	r record;
+BEGIN
+	SELECT part_id, key_lo INTO r
+	FROM sift._test_f2_partitions('sb_facts_idx')
+	WHERE has_slab
+	ORDER BY part_id
+	LIMIT 1;
+	IF NOT FOUND THEN
+		RAISE EXCEPTION 'expected partition with slab before combined manifest_drop_snap test';
+	END IF;
+	SET LOCAL sift.test_dsm_fail = 'manifest_drop_snap';
+	PERFORM sift._test_f2_slab_flush('sb_facts_idx', r.part_id, r.key_lo);
+	RAISE EXCEPTION 'expected manifest_drop_snap error on combined commit';
+EXCEPTION
+	WHEN insufficient_resources THEN
+		NULL;
+END $$;
+SELECT count(*) = 0 AS clean_after_combined_dsm_fail FROM sift.check('sb_facts_idx', true);
+ clean_after_combined_dsm_fail 
+-------------------------------
+ t
+(1 row)
+
+INSERT INTO sb_facts
+SELECT 403000 + i,
+       1 + (i % 600),
+       DATE '2025-11-25' + (i % 10),
+       (i % 20) + 1,
+       1.0,
+       md5((403000 + i)::text)
+FROM generate_series(1, 100) i;
+SELECT sift.maintain('sb_facts_idx') IS NOT NULL AS maintain_after_combined_dsm_fail;
+ maintain_after_combined_dsm_fail 
+----------------------------------
+ t
+(1 row)
+
+SELECT count(*) = 0 AS clean_after_combined_maintain FROM sift.check('sb_facts_idx', true);
+ clean_after_combined_maintain 
+-------------------------------
+ t
+(1 row)
+
+SELECT pg_temp.sb_agg_ok() AS parity_after_combined_dsm_fail;
+ parity_after_combined_dsm_fail 
+--------------------------------
+ t
+(1 row)
+
 DROP TABLE sb_tiny, sb_metrics, sb_facts, sb_groups;
 RESET max_parallel_maintenance_workers;
 RESET max_parallel_workers_per_gather;

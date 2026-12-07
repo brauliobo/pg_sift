@@ -146,6 +146,8 @@ typedef struct CombineCtx
 {
 	Relation	rel;
 	volatile bool *committed;
+	BlkVec	   *caller_created;
+	volatile bool *combined_committed;
 } CombineCtx;
 
 /* Under the queue lock, once for the batch: the directory read, the entries put in their leaves, the record made; the version it made */
@@ -160,7 +162,7 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	MemoryContext old = CurrentMemoryContext;
 	MemoryContext scratch = sift_mem_allocset_create(old, "sift manifest batch");
 	BlkVec	   *created = palloc0(sizeof(BlkVec));
-	uint64		version = 0;
+	volatile uint64 version = 0;
 	volatile bool batch_committed = false;
 
 	for (uint32 i = 0; i < n; i++)
@@ -228,6 +230,10 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 		{
 			if (c->committed != NULL)
 				*c->committed = true;
+			if (c->caller_created != NULL)
+				c->caller_created->n = 0;
+			if (c->combined_committed != NULL)
+				*c->combined_committed = true;
 			if (n > 1)
 			{
 				FlushErrorState();
@@ -251,6 +257,10 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 	PG_END_TRY();
 	if (c->committed != NULL)
 		*c->committed = true;
+	if (c->caller_created != NULL)
+		c->caller_created->n = 0;
+	if (c->combined_committed != NULL)
+		*c->combined_committed = true;
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(scratch);
 	pfree(created);
@@ -258,11 +268,11 @@ publish_batch(void *ctx, const SiftManifestEntryDelta *const *deltas, uint32 n)
 }
 
 bool
-sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *key_lo, uint64 *version)
+sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool *combined_committed, uint64 part_id, const uint8 *key_lo, uint64 *version)
 {
 	McTable    *t = entry_only(ch) ? mc_get() : NULL;
 	SiftManifestEntryDelta d = {.part_id = part_id,.min_xid = U64FromFullTransactionId(ch->new_min_xid),.key_sig = ch->key_sig,.key_least_gen = ch->key_lists > 0 ? ch->key_least_gen : 0};
-	CombineCtx	ctx = {.rel = rel,.committed = ch->committed};
+	CombineCtx	ctx = {.rel = rel,.committed = ch->committed,.caller_created = created,.combined_committed = combined_committed};
 
 	if (t == NULL)
 		return false;
@@ -289,6 +299,10 @@ sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *k
 	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, &ctx);
 	if (ch->committed != NULL)
 		*ch->committed = true;
+	if (created != NULL)
+		created->n = 0;
+	if (combined_committed != NULL)
+		*combined_committed = true;
 	return true;
 }
 

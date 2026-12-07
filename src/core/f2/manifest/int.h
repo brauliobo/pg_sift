@@ -236,12 +236,12 @@ extern void sift_mf_read_leaf(Relation rel, Tree *t, int leaf, Change *ch);
 extern void sift_mf_read_leaves(Relation rel, Tree *t, int first, int span, Change *ch, int slack);
 extern int	sift_mf_find_entry_idx(const Change *ch, uint64 part_id, const uint8 *key_lo);
 extern void sift_mf_account(Change *ch, const SiftPartitionEntry *before, const SiftPartitionEntry *after);
-extern bool sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, uint64 *version);
+extern bool sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uint64 *version);
 extern void sift_mf_free_created(Relation rel, BlkVec *created);
 extern void sift_mf_free_created_quiet(Relation rel, BlkVec *created);
 
 /* combine.c: the commit of an edit of one partition that touches nothing else of the manifest joins the commits of the partitions of the relation that wait for Block 0 (false: it does not, the caller publishes it alone) */
-extern bool sift_mf_commit_combined(Relation rel, Change *ch, uint64 part_id, const uint8 *key_lo, uint64 *version);
+extern bool sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool *combined_committed, uint64 part_id, const uint8 *key_lo, uint64 *version);
 
 extern BlockNumber sift_mf_new_page_blk(Relation rel, BlkVec *created);
 /* sift_mf_new_page_blk as the SiftBlkAlloc of a chain (core/f2/chain_io.h), created its BlkVec */
