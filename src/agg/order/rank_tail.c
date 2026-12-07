@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs rank_fill bounds nrows <= RANK_MAX_ROWS and bytes + key_bytes <= work_mem */
 #include "postgres.h"
 
+#include "access/detoast.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"
@@ -42,6 +43,8 @@ typedef struct TailCtx
 	TupleTableSlot *slot_a;
 	TupleTableSlot *slot_b;
 	uint32		cmp_count;
+	uint32		prefix_cmp_count;
+	bool		kp_pre;
 } TailCtx;
 
 void
@@ -231,11 +234,14 @@ prefix_cmp_rows(const RankExec *ex, int p, uint32 ra, uint32 rb)
 static int
 prefix_qsort_cmp(const void *a, const void *b, void *arg)
 {
-	const TailCtx *ctx = arg;
+	TailCtx    *ctx = arg;
 	const uint32 ra = *(const uint32 *) a,
 				rb = *(const uint32 *) b;
-	const int	c = prefix_cmp_rows(ctx->ex, ctx->p, ra, rb);
+	int			c;
 
+	if ((++ctx->prefix_cmp_count & 4095U) == 0)
+		CHECK_FOR_INTERRUPTS();
+	c = prefix_cmp_rows(ctx->ex, ctx->p, ra, rb);
 	return c != 0 ? c : (ra > rb) - (ra < rb);
 }
 
@@ -246,7 +252,11 @@ rank_prefix_sort(RankExec *ex, int p)
 	TailCtx		pctx = {.ex = ex, .p = p};
 
 	for (uint32 i = 0; i < n; i++)
+	{
+		if ((i & 4095U) == 0)
+			CHECK_FOR_INTERRUPTS();
 		ex->perm[i] = i;
+	}
 	qsort_arg(ex->perm, n, sizeof(uint32), prefix_qsort_cmp, &pctx);
 }
 
@@ -298,6 +308,8 @@ compare_raw_key(RankExec *ex, const RankKey *k, Datum da, bool na, Datum db, boo
 			pfree(DatumGetPointer(pa));
 		if (DatumGetPointer(pb) != DatumGetPointer(db))
 			pfree(DatumGetPointer(pb));
+		if (MemoryContextMemAllocated(ex->rowcxt, false) > 16384)
+			MemoryContextReset(ex->rowcxt);
 		return cmp;
 	}
 }
@@ -315,36 +327,57 @@ tail_row_cmp(const void *a, const void *b, void *arg)
 	int			cmp;
 
 	if ((++ctx->cmp_count & 1023U) == 0)
-		MemoryContextReset(ex->rowcxt);
-
-	/* key[p] was pre-extracted and detoasted once per row in O(m) */
-	if (ta->isnull != tb->isnull)
-		return (ta->isnull ^ kp->nulls_first) ? 1 : -1;
-	if (!ta->isnull)
 	{
-		if (kp->byval)
+		CHECK_FOR_INTERRUPTS();
+		MemoryContextReset(ex->rowcxt);
+	}
+
+	if (!ctx->kp_pre)
+	{
+		bool		na,
+					nb;
+		Datum		da,
+					db;
+
+		ExecStoreMinimalTuple(ex->tup[ra], ctx->slot_a, false);
+		ExecStoreMinimalTuple(ex->tup[rb], ctx->slot_b, false);
+		da = slot_getattr(ctx->slot_a, kp->att, &na);
+		db = slot_getattr(ctx->slot_b, kp->att, &nb);
+		cmp = compare_raw_key(ex, kp, da, na, db, nb);
+		if (cmp != 0)
+			return cmp;
+	}
+	else
+	{
+		/* key[p] was pre-extracted and detoasted once per row in O(m) */
+		if (ta->isnull != tb->isnull)
+			return (ta->isnull ^ kp->nulls_first) ? 1 : -1;
+		if (!ta->isnull)
 		{
-			if (rank_mask_bits(kp, ta->val) != rank_mask_bits(kp, tb->val))
+			if (kp->byval)
+			{
+				if (rank_mask_bits(kp, ta->val) != rank_mask_bits(kp, tb->val))
+				{
+					cmp = ApplySortComparator(ta->val, false, tb->val, false, (SortSupport) &kp->ssup);
+					if (cmp != 0)
+						return cmp;
+				}
+			}
+			else if (kp->typlen != -1)
+			{
+				if (memcmp(DatumGetPointer(ta->val), DatumGetPointer(tb->val), kp->typlen) != 0)
+				{
+					cmp = ApplySortComparator(ta->val, false, tb->val, false, (SortSupport) &kp->ssup);
+					if (cmp != 0)
+						return cmp;
+				}
+			}
+			else if (!rank_varlena_eq(ta->val, tb->val))
 			{
 				cmp = ApplySortComparator(ta->val, false, tb->val, false, (SortSupport) &kp->ssup);
 				if (cmp != 0)
 					return cmp;
 			}
-		}
-		else if (kp->typlen != -1)
-		{
-			if (memcmp(DatumGetPointer(ta->val), DatumGetPointer(tb->val), kp->typlen) != 0)
-			{
-				cmp = ApplySortComparator(ta->val, false, tb->val, false, (SortSupport) &kp->ssup);
-				if (cmp != 0)
-					return cmp;
-			}
-		}
-		else if (!rank_varlena_eq(ta->val, tb->val))
-		{
-			cmp = ApplySortComparator(ta->val, false, tb->val, false, (SortSupport) &kp->ssup);
-			if (cmp != 0)
-				return cmp;
 		}
 	}
 
@@ -414,7 +447,11 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 			const uint64 k = pk[lo].key;
 
 			while (hi < n && pk[hi].key == k)
+			{
+				if (((hi - lo) & 1023U) == 0)
+					CHECK_FOR_INTERRUPTS();
 				hi++;
+			}
 		}
 		else if (pk128 != NULL)
 		{
@@ -422,14 +459,22 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 						l = pk128[lo].lo;
 
 			while (hi < n && pk128[hi].hi == h && pk128[hi].lo == l)
+			{
+				if (((hi - lo) & 1023U) == 0)
+					CHECK_FOR_INTERRUPTS();
 				hi++;
+			}
 		}
 		else
 		{
 			const uint32 rlo = ex->perm[lo];
 
 			while (hi < n && prefix_cmp_rows(ex, p, rlo, ex->perm[hi]) == 0)
+			{
+				if (((hi - lo) & 1023U) == 0)
+					CHECK_FOR_INTERRUPTS();
 				hi++;
+			}
 		}
 		m = hi - lo;
 		if (m > 1)
@@ -444,22 +489,54 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 				SIFT_REGROW(tr, (Size) ncap * sizeof(TailRow));
 				tr_cap = ncap;
 			}
-			for (uint32 t = 0; t < m; t++)
+			const Size	work_bytes = (Size) work_mem * 1024L;
+			const Size	used_bytes = MemoryContextMemAllocated(ex->cxt, false) +
+									 MemoryContextMemAllocated(ex->tupcxt, false);
+			const Size	group_budget = work_bytes > used_bytes ? work_bytes - used_bytes : 0;
+			uint32		t;
+
+			ctx.kp_pre = true;
+			for (t = 0; t < m; t++)
 			{
 				const uint32 r = ex->perm[lo + t];
 				bool		isnull;
 				Datum		d;
 
+				if ((t & 1023U) == 0)
+					CHECK_FOR_INTERRUPTS();
 				ExecStoreMinimalTuple(ex->tup[r], ctx.slot_a, false);
 				d = slot_getattr(ctx.slot_a, kp->att, &isnull);
 				if (!isnull && !kp->byval && kp->typlen == -1 && VARATT_IS_EXTENDED(DatumGetPointer(d)))
 				{
-					MemoryContext old = MemoryContextSwitchTo(groupcxt);
+					const Size	alloc = MemoryContextMemAllocated(groupcxt, false);
+					const Size	raw_sz = toast_raw_datum_size(d);
+					MemoryContext old;
 
+					if (alloc >= group_budget || raw_sz > group_budget - alloc)
+					{
+						MemoryContextReset(groupcxt);
+						ctx.kp_pre = false;
+						break;
+					}
+					old = MemoryContextSwitchTo(groupcxt);
 					d = PointerGetDatum(pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d)));
 					MemoryContextSwitchTo(old);
+					if (MemoryContextMemAllocated(groupcxt, false) > group_budget)
+					{
+						MemoryContextReset(groupcxt);
+						ctx.kp_pre = false;
+						tr[t] = (TailRow) {r, 0, false};
+						t++;
+						break;
+					}
 				}
 				tr[t] = (TailRow) {r, d, isnull};
+			}
+			for (; t < m; t++)
+			{
+				if ((t & 1023U) == 0)
+					CHECK_FOR_INTERRUPTS();
+				tr[t] = (TailRow) {ex->perm[lo + t], 0, false};
 			}
 			{
 				MemoryContext old = MemoryContextSwitchTo(ex->rowcxt);
@@ -468,8 +545,12 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 				qsort_arg(tr, m, sizeof(TailRow), tail_row_cmp, &ctx);
 				MemoryContextSwitchTo(old);
 			}
-			for (uint32 t = 0; t < m; t++)
-				ex->perm[lo + t] = tr[t].row;
+			for (uint32 i = 0; i < m; i++)
+			{
+				if ((i & 1023U) == 0)
+					CHECK_FOR_INTERRUPTS();
+				ex->perm[lo + i] = tr[i].row;
+			}
 			MemoryContextReset(groupcxt);
 			MemoryContextReset(ex->rowcxt);
 		}

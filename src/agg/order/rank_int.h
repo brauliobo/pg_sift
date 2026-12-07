@@ -14,6 +14,8 @@
 #define RANK_SAMPLE 4096
 /* ... and one that has read this many rows hands them to the tuplesort: the ranks are kept in memory */
 #define RANK_MAX_ROWS 40000000
+/* the Sort stays above this many keys */
+#define RANK_MAX_KEYS 8
 /* the rows come out in an order that is not the order in memory: the next ones are fetched ahead */
 #define RANK_AHEAD 8
 

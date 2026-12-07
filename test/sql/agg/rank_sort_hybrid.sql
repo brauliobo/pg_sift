@@ -420,4 +420,109 @@ BEGIN
 	END IF;
 END $$;
 
+-- 8) Wide EXTENDED and EXTERNAL varlena tie-group sort under tight work_mem (bounded detoast, exact PG parity)
+CREATE TEMP TABLE wide_tie (id int4, k_grp int4, k_wide text) ON COMMIT DROP;
+INSERT INTO wide_tie
+SELECT g, g % 2,
+       CASE WHEN g <= 4096 THEN lpad((g % 2500)::text, 5, '0')
+            ELSE repeat('x', 16000) || lpad(((g * 17) % 12000)::text, 5, '0') END
+FROM generate_series(1, 12000) g;
+CREATE INDEX wide_tie_idx ON wide_tie USING sift_col (id, k_grp, k_wide);
+ANALYZE wide_tie;
+
+CREATE TEMP TABLE wide_ext (id int4, k_grp int4, k_ext text) ON COMMIT DROP;
+ALTER TABLE wide_ext ALTER COLUMN k_ext SET STORAGE EXTERNAL;
+INSERT INTO wide_ext
+SELECT g, g % 2,
+       CASE WHEN g <= 4096 THEN lpad((g % 2500)::text, 5, '0')
+            ELSE repeat(chr(65 + (g % 26)), 3000) || '_' || lpad(g::text, 5, '0') END
+FROM generate_series(1, 5000) g;
+CREATE INDEX wide_ext_idx ON wide_ext USING sift_col (id, k_grp, k_ext);
+ANALYZE wide_ext;
+
+DO $$
+DECLARE
+	h_on     text;
+	h_off    text;
+	plan_txt text;
+	l        text;
+	q_ext    text := $q$
+		SELECT k_grp, md5(k_wide) AS w_md5
+		FROM (
+			SELECT k_grp, k_wide
+			FROM wide_tie
+			WHERE EXISTS (SELECT 1 FROM (SELECT k_grp, count(*) FROM wide_tie GROUP BY k_grp) s)
+			ORDER BY k_grp, k_wide
+		) r
+	$q$;
+	q_toast  text := $q$
+		SELECT k_grp, md5(k_ext) AS e_md5
+		FROM (
+			SELECT k_grp, k_ext
+			FROM wide_ext
+			WHERE EXISTS (SELECT 1 FROM (SELECT k_grp, count(*) FROM wide_ext GROUP BY k_grp) s)
+			ORDER BY k_grp, k_ext
+		) r
+	$q$;
+BEGIN
+	SET LOCAL work_mem = '4MB';
+	SET LOCAL sift.enable_agg = on;
+	plan_txt := '';
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF) ' || q_ext LOOP
+		plan_txt := plan_txt || l || E'\n';
+	END LOOP;
+	IF plan_txt NOT LIKE '%Custom Scan (Sift Sort)%' OR
+	   plan_txt NOT LIKE '%Sort Method: Value ranks (prefix)%' THEN
+		RAISE EXCEPTION 'wide_tie did not run hybrid Value ranks (prefix) sort:%', E'\n' || plan_txt;
+	END IF;
+	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_ext || ') r' INTO h_on;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_ext || ') r' INTO h_off;
+	IF h_on IS DISTINCT FROM h_off THEN
+		RAISE EXCEPTION 'wide_tie output mismatch: sift=% pg=%', h_on, h_off;
+	END IF;
+
+	SET LOCAL work_mem = '512kB';
+	SET LOCAL sift.enable_agg = on;
+	plan_txt := '';
+	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF) ' || q_toast LOOP
+		plan_txt := plan_txt || l || E'\n';
+	END LOOP;
+	IF plan_txt NOT LIKE '%Custom Scan (Sift Sort)%' OR
+	   plan_txt NOT LIKE '%Sort Method: Value ranks (prefix)%' THEN
+		RAISE EXCEPTION 'wide_ext did not run hybrid Value ranks (prefix) sort:%', E'\n' || plan_txt;
+	END IF;
+	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_toast || ') r' INTO h_on;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_toast || ') r' INTO h_off;
+	IF h_on IS DISTINCT FROM h_off THEN
+		RAISE EXCEPTION 'wide_ext output mismatch: sift=% pg=%', h_on, h_off;
+	END IF;
+END $$;
+
 ROLLBACK;
+
+-- 9) statement_timeout cancels promptly during large tie-group sort
+\set VERBOSITY sqlstate
+BEGIN;
+CREATE TEMP TABLE timeout_tie (id int4, k_grp int4, k_wide text) ON COMMIT DROP;
+INSERT INTO timeout_tie
+SELECT g, 1,
+       CASE WHEN g <= 4096 THEN lpad((g % 2500)::text, 5, '0')
+            ELSE repeat('x', 16000) || lpad(((g::bigint * 7919) % 12000)::text, 5, '0') END
+FROM generate_series(1, 12000) g;
+CREATE INDEX timeout_tie_idx ON timeout_tie USING sift_col (id, k_grp, k_wide);
+ANALYZE timeout_tie;
+SET LOCAL work_mem = '4MB';
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL enable_seqscan = off;
+SET LOCAL sift.enable_agg = on;
+SET LOCAL statement_timeout = '20ms';
+SELECT count(*) FROM (
+	SELECT k_grp, k_wide
+	FROM timeout_tie
+	WHERE EXISTS (SELECT 1 FROM (SELECT k_grp, count(*) FROM timeout_tie GROUP BY k_grp) s)
+	ORDER BY k_grp, k_wide
+) q;
+ROLLBACK;
+\set VERBOSITY default

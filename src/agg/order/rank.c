@@ -252,7 +252,7 @@ rank_sort(RankExec *ex)
 {
 	MemoryContext old = MemoryContextSwitchTo(ex->cxt);
 	const uint32 n = (uint32) ex->nrows;
-	KeyPackMeta meta[8] = {{0}};
+	KeyPackMeta meta[RANK_MAX_KEYS] = {{0}};
 	int			p = 0;
 	int			prefix_bits = 0;
 	PackedRow  *pk = NULL;

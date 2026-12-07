@@ -14,9 +14,7 @@
 #include "utils/sortsupport.h"
 
 #include "agg/order/order.h"
-
-/* the Sort stays above this many keys */
-#define RANK_MAX_KEYS 8
+#include "agg/order/rank_int.h"
 
 /* a key the node gives an id by its bytes: a type of fixed length or a varlena */
 static bool
