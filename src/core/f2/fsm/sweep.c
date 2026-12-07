@@ -497,8 +497,19 @@ sift_fsm_sweep_orphans(Relation rel)
 #include "fmgr.h"
 #include "core/catname.h"
 
+PG_FUNCTION_INFO_V1(sift_test_f2_note_orphans);
 PG_FUNCTION_INFO_V1(sift_test_f2_swept_start);
 PG_FUNCTION_INFO_V1(sift_test_f2_swept_current);
+
+Datum
+sift_test_f2_note_orphans(PG_FUNCTION_ARGS)
+{
+	Relation	rel = relation_open(sift_rel_must_exist(PG_GETARG_OID(0)), AccessShareLock);
+
+	sift_fsm_note_orphans(&rel->rd_locator);
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_VOID();
+}
 
 Datum
 sift_test_f2_swept_start(PG_FUNCTION_ARGS)

@@ -22,6 +22,7 @@ PG_FUNCTION_INFO_V1(sift_test_f2_scope_latest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_info);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_current);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh);
+PG_FUNCTION_INFO_V1(sift_test_f2_scope_refresh_cas);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_rebuild);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_digest);
 PG_FUNCTION_INFO_V1(sift_test_f2_scope_pack_stats);
@@ -138,10 +139,9 @@ sift_test_f2_scope_current(PG_FUNCTION_ARGS)
 }
 
 /* (index): the summaries that no longer described the parts or the pairs, built again */
-Datum
-sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
+static int
+refresh(Oid relid)
 {
-	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
 	Oid			heapoid = IndexGetRelation(relid, true);
 	Relation	rel;
 	int			n;
@@ -152,7 +152,36 @@ sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
 	rel = relation_open(relid, RowExclusiveLock);
 	n = sift_f2_scope_refresh(rel);
 	relation_close(rel, NoLock);
-	PG_RETURN_INT32(n);
+	return n;
+}
+
+Datum
+sift_test_f2_scope_refresh(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(refresh(sift_rel_must_exist(PG_GETARG_OID(0))));
+}
+
+Datum
+sift_test_f2_scope_refresh_cas(PG_FUNCTION_ARGS)
+{
+	Oid			relid = sift_rel_must_exist(PG_GETARG_OID(0));
+	int			n;
+	Datum		values[2];
+	bool		nulls[2] = {false};
+
+	sift_test_f2_scope_cas_misses = PG_GETARG_INT32(1);
+	PG_TRY();
+	{
+		n = refresh(relid);
+		values[0] = Int32GetDatum(n);
+		values[1] = Int32GetDatum(PG_GETARG_INT32(1) - sift_test_f2_scope_cas_misses);
+	}
+	PG_FINALLY();
+	{
+		sift_test_f2_scope_cas_misses = 0;
+	}
+	PG_END_TRY();
+	return f2t_record_result(fcinfo, values, nulls);
 }
 
 /* (index): the summaries built again as CREATE INDEX builds them (max_parallel_maintenance_workers), with its locks; the workers of the last one */

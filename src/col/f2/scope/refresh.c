@@ -28,6 +28,7 @@
 #include "core/memtrack.h"
 #include "core/page_io.h"
 
+#include "col/f2/scope/bridge.h"
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
@@ -35,6 +36,10 @@
 #include "col/f2/scope/map_meas.h"
 
 SiftF2ScopeRefreshes sift_f2_scope_refreshes;
+
+#ifdef SIFT_TESTING
+int sift_test_f2_scope_cas_misses;
+#endif
 
 #define SIFT_SCOPE_DUE_MIN_ROWS		(500 * 1000)
 #define SIFT_SCOPE_DUE_PERMILLE		5
@@ -497,7 +502,8 @@ sift_f2_scope_refresh(Relation rel)
 	SiftF2Store *store = sift_f2_store_open(rel);
 	const int	nscope = sift_f2s_nscopes(store);
 	Relation	heap;
-	int			nnews = 0;
+	int			nnews = 0,
+				attempt;
 	SiftErrCtx	ctx;
 	volatile bool keystores_ensured;
 
@@ -515,7 +521,7 @@ sift_f2_scope_refresh(Relation rel)
 	}
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	keystores_ensured = heap == rel;
-	for (int attempt = 0; attempt < 16; attempt++)
+	for (attempt = 0; attempt < 16; attempt++)
 	{
 		SiftManifestScopeRef *volatile expect_all = NULL;
 		bool	   *needs_refresh = palloc(nscope * sizeof(bool));
@@ -587,18 +593,30 @@ sift_f2_scope_refresh(Relation rel)
 		if (stale == 0)
 		{
 			pfree(needs_refresh);
-			nnews = 0;
 			break;
 		}
-		nnews = nbuilt;
-		applied = nnews == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nnews);
+#ifdef SIFT_TESTING
+		if (nbuilt > 0 && sift_test_f2_scope_cas_misses > 0)
+		{
+			expect[0].flags = SIFT_SCOPEREF_ACTIVE;
+			expect[0].meta_gen = 0;
+			sift_test_f2_scope_cas_misses--;
+		}
+#endif
+		applied = nbuilt == 0 || sift_f2s_commit_scopes_cas(rel, news, expect, nbuilt);
 		pfree(news);
 		pfree(expect);
 		pfree(needs_refresh);
 		pfree(expect_all);
 		if (applied)
+		{
+			nnews = nbuilt;
 			break;
+		}
 	}
+	if (attempt == 16)
+		(void) sift_f2_maint_request(rel, SIFT_MK_SCOPE_REFRESH, 0);
+	sift_f2s_bridge_prune(rel);
 	sift_errctx_pop(&ctx);
 	if (heap != rel)
 		table_close(heap, NoLock);

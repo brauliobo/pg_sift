@@ -5,6 +5,7 @@
 #include "core/limits.h"
 
 #include "col/f2/meta.h"
+#include "col/f2/scope/bridge.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/maint/pace.h"
 #include "core/f2/fsm/int.h"
@@ -37,6 +38,8 @@ sift_fsm_ctx_horizon(FsmCtx *c)
 	queued = FSMM(BufferGetPage(rootbuf))->quarantine_head != InvalidBlockNumber;
 	UnlockReleaseBuffer(rootbuf);
 	c->horizon = queued ? sift_horizon(c->rel) : InvalidFullTransactionId;
+	/* A reader of a pruned bridge already holds its vacuum page pin. */
+	c->bridge_fence = queued ? sift_f2s_bridge_fence(c->rel) : InvalidFullTransactionId;
 	c->vacuum_reading = queued && sift_horizon_vacuum_reading_other(c->rel, &self_fence);
 	if (queued && !c->vacuum_reading && FullTransactionIdIsValid(self_fence) && FullTransactionIdPrecedes(self_fence, c->horizon))
 		c->horizon = self_fence;
@@ -87,6 +90,8 @@ matured(const FsmCtx *c, FullTransactionId safexid, FullTransactionId horizon, F
 {
 	if (!FullTransactionIdIsValid(safexid))
 		return true;
+	if (FullTransactionIdIsValid(c->bridge_fence) && !FullTransactionIdPrecedes(safexid, c->bridge_fence))
+		return false;
 	if (c->exclusive)
 		return !FullTransactionIdIsValid(c->standby_horizon) || FullTransactionIdPrecedes(safexid, c->standby_horizon);
 	if (vacuum_reading)

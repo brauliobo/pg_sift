@@ -92,7 +92,7 @@ sift_f2_vac_clear_asked_rel(Oid relid)
 	{
 		SiftMaintReq *req = (SiftMaintReq *) lfirst(lc);
 
-		if (req->rel == relid)
+		if (req->rel == relid && req->kind != SIFT_MK_SCOPE_REFRESH)
 		{
 			if (asked_set != NULL)
 				(void) hash_search(asked_set, &(AskedKey) {req->rel, req->kind, req->part_id}, HASH_REMOVE, NULL);
@@ -326,14 +326,17 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		if (*written > 0 || *progress)
 		{
 			sift_f2_vac_seal_parts(rel, horizon, sealed);
-			if (scoped && !backpressure && sift_f2_scope_retired_named(rel))
-				refreshed = sift_f2_scope_refresh(rel) > 0;
+			if (scoped)
+			{
+				if (!backpressure && sift_f2_scope_retired_named(rel))
+					refreshed = sift_f2_scope_refresh(rel) > 0;
+				else
+					sift_f2s_bridge_prune(rel);
+			}
 		}
 	}
 	PG_FINALLY();
 	{
-		if (scoped)
-			sift_f2s_bridge_clear_rel(rel);
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();

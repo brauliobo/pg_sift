@@ -34,6 +34,7 @@
 
 #include "core/catmemo.h"
 #include "core/subxact.h"
+#include "col/am/conn_route.h"
 #include "col/f1/am.h"
 #include "col/scope/scope.h"
 #include "col/scope/memo.h"
@@ -295,7 +296,11 @@ journals_vouch(const ScopeJournals *J, const SiftConnStamp *stamp, Snapshot snap
 	SiftConnWhy why = SIFT_CONN_OK;
 
 	for (int j = 0; j < J->n && why == SIFT_CONN_OK; j++)
-		why = sift_conn_vouches(J->rel[j], J->jidx[j], &stamp[j], snap);
+	{
+		SiftConnStamp from = sift_scope_journal_read_stamp(J->index, &stamp[j], snap);
+
+		why = sift_conn_vouches(J->rel[j], J->jidx[j], &from, snap);
+	}
 	return why;
 }
 
@@ -535,8 +540,9 @@ journals_changed(const ScopeJournals *J, const SiftConnStamp *stamp, Snapshot sn
 	for (int j = 0; j < J->n && why == SIFT_CONN_OK; j++)
 	{
 		SiftConnTags *tags = journal_tags(J, j, &g);
+		SiftConnStamp from = sift_scope_journal_read_stamp(J->index, &stamp[j], snap);
 
-		why = sift_conn_changed_by(J->rel[j], J->jidx[j], &stamp[j], snap, cap, true, tags, &k[j]);
+		why = sift_conn_changed_by(J->rel[j], J->jidx[j], &from, snap, cap, true, tags, &k[j]);
 		via_tags = j == 2 ? tags : via_tags;
 	}
 	if (why == SIFT_CONN_OK && J->n == 1)

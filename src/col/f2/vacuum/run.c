@@ -542,10 +542,12 @@ owed_tail(Relation rel, const void *arg pg_attribute_unused(), int message_level
 	if (sift_f2_scoped(rel))
 	{
 		if (sift_fsm_quarantine_backpressure(rel))
+		{
+			sift_f2s_bridge_prune(rel);
 			(void) sift_f2_scope_request_refresh(rel);
+		}
 		else
 			skip_scope = sift_f2_scope_refresh(rel) > 0;
-		sift_f2s_bridge_clear_rel(rel);
 	}
 	(void) sift_fsm_tail_shrink(rel, false);
 	relocate_tail(rel, sift_standby_safe_horizon(rel, false), sift_f2_hot_cut(sift_f2_rel(rel)), skip_scope);
@@ -639,13 +641,12 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 					if (backpressure)
 					{
 						(void) sift_f2_scope_request_refresh(rel);
-						sift_f2s_bridge_clear_rel(rel);
+						sift_f2s_bridge_prune(rel);
 					}
 					else
 					{
 						sift_f2_trace_phase(&tr, "scope");
 						scopes_refreshed = sift_f2_scope_refresh(rel);
-						sift_f2s_bridge_clear_rel(rel);
 					}
 				}
 				if (within && !backpressure)
@@ -680,7 +681,6 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 	}
 	PG_FINALLY();
 	{
-		sift_f2s_bridge_clear_rel(rel);
 		if (vac_read)
 			sift_horizon_vacuum_read_end(rel);
 		if (vac_hold && !vac_owed)

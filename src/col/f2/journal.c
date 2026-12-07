@@ -667,7 +667,7 @@ aged(TransactionId xmin)
 static SiftConnWhy
 journal_for(Relation heap, Relation index, Snapshot snap, bool latest, SiftKeyJrnlHeader *h)
 {
-	if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable() || !TransactionIdIsNormal(snap->xmin) || RecoveryInProgress() ||
+	if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable() || !TransactionIdIsNormal(snap->xmin) ||
 		(IsParallelWorker() && TransactionIdIsValid(GetTopTransactionIdIfAny())))
 		return SIFT_CONN_SNAPSHOT;
 	sift_f2_journal_flush();
@@ -707,7 +707,7 @@ f2_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp)
 }
 
 static SiftConnWhy
-vouch(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftKeyJrnlHeader *h)
+vouch(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftKeyJrnlHeader *h, TransactionId *from)
 {
 	SiftConnWhy why = journal_for(heap, index, snap, false, h);
 
@@ -715,12 +715,11 @@ vouch(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, 
 		return why;
 	if (h->lineage != stamp->lineage)
 		return SIFT_CONN_LINEAGE;
-	if (aged(stamp->xmin))
+	*from = TransactionIdPrecedes(snap->xmin, stamp->xmin) ? snap->xmin : stamp->xmin;
+	if (aged(*from))
 		return SIFT_CONN_AGED;
-	if (trimmed(journal_trim(index, h), stamp->xmin))
+	if (trimmed(journal_trim(index, h), *from))
 		return SIFT_CONN_TRIMMED;
-	if (TransactionIdPrecedes(snap->xmin, stamp->xmin))
-		return SIFT_CONN_OLDER;
 	return SIFT_CONN_OK;
 }
 
@@ -729,7 +728,9 @@ f2_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 {
 	SiftKeyJrnlHeader h;
 
-	return vouch(heap, index, stamp, snap, &h);
+	TransactionId from;
+
+	return vouch(heap, index, stamp, snap, &h, &from);
 }
 
 /* Calls fn(record) for each record of the pages of the journal of a transaction that is not before xmin (and, for a reader, did not abort) */
@@ -807,13 +808,14 @@ static SiftConnWhy
 f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out)
 {
 	SiftKeyJrnlHeader h;
-	SiftConnWhy why = vouch(heap, index, stamp, snap, &h);
+	TransactionId from;
+	SiftConnWhy why = vouch(heap, index, stamp, snap, &h, &from);
 	KeyList		l = {.limit = cap};
 
 	*out = (SiftConnKeys) {0};
 	if (why != SIFT_CONN_OK)
 		return why;
-	if (!walk(index, &h, stamp->xmin, true, collect_keys, &l))
+	if (!walk(index, &h, from, true, collect_keys, &l))
 	{
 		if (l.keys != NULL)
 			pfree(l.keys);

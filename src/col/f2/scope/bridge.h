@@ -2,10 +2,9 @@
  * col/f2/scope/bridge.h - shared-memory compaction bridge for live scope summaries.
  *
  * While a compaction or tail rewrite retires parts named by the active scope summary and before
- * sift_f2_scope_refresh publishes the replacement summary, the compactor holds a read horizon
- * (pinning the retired blocks intact) and publishes the retired SiftPartDescs and their
- * replacement part_gens here. Live queries resolve retired parts from the bridge and skip their
- * replacements in add_unnamed_parts so scope_abandon() never fires during compaction.
+ * sift_f2_scope_refresh publishes the replacement summary, the bridge holds retired blocks in
+ * quarantine and publishes the retired SiftPartDescs and their replacement part_gens. Live queries resolve retired parts from the bridge and skip their
+ * replacements when adding parts absent from the summary.
  */
 #ifndef SIFT_F2_SCOPE_BRIDGE_H
 #define SIFT_F2_SCOPE_BRIDGE_H
@@ -25,15 +24,16 @@
 /* Publish retired part descriptors before compact_online commits; returns slot index or -1 */
 extern int	sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_parts, int nold);
 
-/* Record replacement part_gens once compact_online commits; marks entry ready (or unsafe on unexpected DV drift) */
+/* Record replacement part_gens once compact_online commits; makes a safe entry ready for readers */
 extern void sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_lo,
 								   const SiftCompactResult *res, const SiftPartDesc *before_parts, int nbefore);
 
 /* Drop an uncommitted bridge slot when compaction defers or aborts */
 extern void sift_f2s_bridge_abort(int slot);
 
-/* Clear all bridge entries owned by this backend for rel after sift_f2_scope_refresh commits */
-extern void sift_f2s_bridge_clear_rel(Relation rel);
+/* Keep the retired extents until the active summaries no longer name any input of the bridge. */
+extern FullTransactionId sift_f2s_bridge_fence(Relation rel);
+extern void sift_f2s_bridge_prune(Relation rel);
 
 typedef struct SiftBridgeUnnamed
 {

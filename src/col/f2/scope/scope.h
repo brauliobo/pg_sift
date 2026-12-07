@@ -66,6 +66,9 @@ extern bool sift_f2_scope_prebuildable(Relation rel);
 extern bool sift_f2_scope_validate(Relation heap, Relation rel);
 /* A refresh asked of the maintenance queue when a summary is due (P2) or urgent (P1); false when the queue is not there */
 extern bool sift_f2_scope_request_refresh(Relation rel);
+#ifdef SIFT_TESTING
+extern int sift_test_f2_scope_cas_misses;
+#endif
 /* True when any active scope summary on rel names a part generation no longer present in the manifest */
 extern bool sift_f2_scope_retired_named(Relation rel);
 

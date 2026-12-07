@@ -641,7 +641,6 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 		edata = CopyErrorData();
 		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_f2s_bridge_clear_rel(rel);
 		if (n > 0)
 			preferred_failed(rel);
 		RESUME_INTERRUPTS();
@@ -650,7 +649,6 @@ refresh_scopes_below(Relation rel, const Tail *t, BlockNumber high_water)
 	PG_END_TRY();
 	if (n > 0)
 		sift_part_release_preferred(rel);
-	sift_f2s_bridge_clear_rel(rel);
 	if (ext != NULL)
 		pfree(ext);
 }
@@ -721,8 +719,6 @@ relocate_run(Relation rel, const SiftF2Store *store, FullTransactionId horizon, 
 	{
 		MemoryContextSwitchTo(old);
 		MemoryContextDelete(move);
-		if (any_rewritten)
-			sift_f2s_bridge_clear_rel(rel);
 		sift_horizon_vacuum_read_end(rel);
 	}
 	PG_END_TRY();

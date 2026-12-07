@@ -1,9 +1,9 @@
 /*
- * col/f2/scope/bridge.c - shared-memory compaction bridge so live scope queries never
- * hit scope_abandon() between a compaction manifest commit and sift_f2_scope_refresh().
+ * col/f2/scope/bridge.c - shared-memory bridge between a compaction manifest commit and publication of a refreshed scope.
  */
 #include "postgres.h"
 
+#include "access/xact.h"
 #include "common/hashfn.h"
 #include "miscadmin.h"
 #include "storage/condition_variable.h"
@@ -13,12 +13,15 @@
 #include "utils/wait_event.h"
 
 #include "core/shm/dsmreg.h"
+#include "core/shm/port.h"
 #include "col/f2/del/delvec_delta.h"
 #include "col/f2/scope/bridge.h"
+#include "col/f2/scope/int.h"
 #include "core/dispatch.h"
 #include "core/horizon.h"
+#include "core/memtrack.h"
 
-#define SIFT_BRIDGE_NAME		"sift_scope_bridge_2"
+#define SIFT_BRIDGE_NAME		"sift_scope_bridge_3"
 #define SIFT_BRIDGE_STRIPES		8		/* the entries of a relation are in the stripe of its file, with a lock and a condition variable of their own */
 #define SIFT_BRIDGE_STRIPE_SLOTS	32
 #define SIFT_BRIDGE_SLOTS		(SIFT_BRIDGE_STRIPES * SIFT_BRIDGE_STRIPE_SLOTS)
@@ -29,10 +32,11 @@ typedef struct BridgeEntry
 {
 	bool		in_use;
 	bool		ready;
-	bool		unsafe;
 	int			owner_pid;
 	ProcNumber	owner_procno;
 	RelFileLocator locator;
+	uint64		serial;
+	FullTransactionId fence;
 	uint64		part_id;
 	uint64		sum_old_ndead;
 	uint64		old_dv_sig;
@@ -47,6 +51,7 @@ typedef struct BridgeStripe
 {
 	LWLock		lock;
 	ConditionVariable cv;
+	uint64		serial;
 	BridgeEntry entries[SIFT_BRIDGE_STRIPE_SLOTS];
 } BridgeStripe;
 
@@ -57,8 +62,6 @@ typedef struct BridgeShm
 } BridgeShm;
 
 static BridgeShm *bridge_shm = NULL;
-static BridgeShm bridge_local;
-static bool bridge_local_init = false;
 
 static void
 bridge_init(SIFT_DSM_INIT_ARGS)
@@ -75,28 +78,14 @@ bridge_init(SIFT_DSM_INIT_ARGS)
 }
 
 static BridgeShm *
-bridge_get(void)
+bridge_get(bool create)
 {
 	if (bridge_shm != NULL)
 		return bridge_shm;
-	bridge_shm = sift_dsm_try(SIFT_BRIDGE_NAME, sizeof(BridgeShm), bridge_init);
+	bridge_shm = create ? sift_dsm_try(SIFT_BRIDGE_NAME, sizeof(BridgeShm), bridge_init) : sift_dsm_find(SIFT_BRIDGE_NAME, NULL);
 	if (bridge_shm != NULL)
-	{
 		sift_tranche_register(bridge_shm->tranche, "sift_scope_bridge");
-		return bridge_shm;
-	}
-	if (!bridge_local_init)
-	{
-		memset(&bridge_local, 0, sizeof(bridge_local));
-		bridge_local_init = true;
-	}
-	return &bridge_local;
-}
-
-static inline bool
-bridge_shared(const BridgeShm *s)
-{
-	return s != &bridge_local;
+	return bridge_shm;
 }
 
 static BridgeStripe *
@@ -115,23 +104,6 @@ slot_stripe(BridgeShm *s, int slot, BridgeEntry **e)
 	return st;
 }
 
-static void
-stripe_lock(const BridgeShm *s, BridgeStripe *st, LWLockMode mode)
-{
-	if (bridge_shared(s))
-		LWLockAcquire(&st->lock, mode);
-}
-
-static void
-stripe_unlock(const BridgeShm *s, BridgeStripe *st, bool wake)
-{
-	if (!bridge_shared(s))
-		return;
-	LWLockRelease(&st->lock);
-	if (wake)
-		ConditionVariableBroadcast(&st->cv);
-}
-
 /* Whether the backend that made the entry is alive: its PGPROC still carries its pid, read without ProcArrayLock, which no holder of the bridge lock waits for */
 static bool
 owner_alive(const BridgeEntry *e)
@@ -146,7 +118,7 @@ bridge_reap_dead(BridgeStripe *st)
 	{
 		BridgeEntry *e = &st->entries[i];
 
-		if (e->in_use && !owner_alive(e))
+		if (e->in_use && !e->ready && !owner_alive(e))
 			e->in_use = false;
 	}
 }
@@ -159,6 +131,7 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 	int			slot = -1;
 	uint64		sum_ndead = 0,
 				old_dv_sig = 0;
+	FullTransactionId fence = GetTopFullTransactionIdIfAny();
 
 	if (nold <= 0 || nold > SIFT_BRIDGE_MAX_OLD)
 		return -1;
@@ -168,9 +141,13 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 		old_dv_sig ^= sift_compact_part_dv_sig(&old_parts[i],
 											   old_parts[i].dv_blk != InvalidBlockNumber ? sift_dv_stream_len(rel, old_parts[i].dv_blk) : 0);
 	}
-	s = bridge_get();
+	s = bridge_get(true);
+	if (s == NULL)
+		return -1;
+	if (!FullTransactionIdIsValid(fence))
+		fence = ReadNextFullTransactionId();
 	st = stripe_of(s, &rel->rd_locator);
-	stripe_lock(s, st, LW_EXCLUSIVE);
+	sift_shm_lock(&st->lock);
 	bridge_reap_dead(st);
 	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
 	{
@@ -180,7 +157,8 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 
 			e->in_use = true;
 			e->ready = false;
-			e->unsafe = false;
+			e->serial = ++st->serial;
+			e->fence = fence;
 			e->owner_pid = MyProcPid;
 			e->owner_procno = MyProcNumber;
 			e->locator = rel->rd_locator;
@@ -194,7 +172,7 @@ sift_f2s_bridge_begin(Relation rel, uint64 part_id, const SiftPartDesc *old_part
 			break;
 		}
 	}
-	stripe_unlock(s, st, false);
+	sift_shm_unlock(&st->lock);
 	return slot;
 }
 
@@ -220,24 +198,22 @@ sift_f2s_bridge_finish(int slot, Relation rel, uint64 part_id, const uint8 *key_
 	if (ok)
 		nnew = (uint32) res->nparts_out;
 
-	s = bridge_get();
+	s = bridge_get(false);
 	st = slot_stripe(s, slot, &e);
-	stripe_lock(s, st, LW_EXCLUSIVE);
+	sift_shm_lock(&st->lock);
+	if (e->in_use && e->owner_pid == MyProcPid)
 	{
-		if (e->in_use && e->owner_pid == MyProcPid)
+		e->in_use = ok && res->locked_in_dv_sig == e->old_dv_sig && res->dead_dropped <= e->sum_old_ndead;
+		e->nnew = nnew;
+		if (e->in_use && nnew > 0)
 		{
-			if (!ok || res->locked_in_dv_sig != e->old_dv_sig || res->dead_dropped > e->sum_old_ndead)
-				e->unsafe = true;
-			e->nnew = nnew;
-			if (nnew > 0)
-			{
-				memcpy(e->new_gens, res->out_gens, nnew * sizeof(uint64));
-				memcpy(e->new_dv_sigs, res->out_dv_sigs, nnew * sizeof(uint64));
-			}
-			e->ready = true;
+			memcpy(e->new_gens, res->out_gens, nnew * sizeof(uint64));
+			memcpy(e->new_dv_sigs, res->out_dv_sigs, nnew * sizeof(uint64));
 		}
+		e->ready = e->in_use;
 	}
-	stripe_unlock(s, st, true);
+	sift_shm_unlock(&st->lock);
+	ConditionVariableBroadcast(&st->cv);
 }
 
 void
@@ -249,30 +225,121 @@ sift_f2s_bridge_abort(int slot)
 
 	if (slot < 0 || slot >= SIFT_BRIDGE_SLOTS)
 		return;
-	s = bridge_get();
+	s = bridge_get(false);
 	st = slot_stripe(s, slot, &e);
-	stripe_lock(s, st, LW_EXCLUSIVE);
+	sift_shm_lock(&st->lock);
 	if (e->in_use && e->owner_pid == MyProcPid)
 		e->in_use = false;
-	stripe_unlock(s, st, true);
+	sift_shm_unlock(&st->lock);
+	ConditionVariableBroadcast(&st->cv);
+}
+
+FullTransactionId
+sift_f2s_bridge_fence(Relation rel)
+{
+	BridgeShm  *s = bridge_get(false);
+	const RelFileLocator loc = rel->rd_locator;
+	BridgeStripe *st;
+	FullTransactionId fence = InvalidFullTransactionId;
+
+	if (s == NULL)
+		return fence;
+	st = stripe_of(s, &loc);
+	sift_shm_lock_shared(&st->lock);
+	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+	{
+		const BridgeEntry *e = &st->entries[i];
+
+		if (e->in_use && RelFileLocatorEquals(e->locator, loc) && (e->ready || owner_alive(e)) &&
+			(!FullTransactionIdIsValid(fence) || FullTransactionIdPrecedes(e->fence, fence)))
+			fence = e->fence;
+	}
+	sift_shm_unlock(&st->lock);
+	return fence;
+}
+
+typedef struct BridgeInputs
+{
+	uint64		serial;
+	uint32		n;
+	uint64		gens[SIFT_BRIDGE_MAX_OLD];
+	bool		named;
+} BridgeInputs;
+
+static void
+mark_named(Relation rel, BridgeInputs *inputs)
+{
+	SiftColMetaPageData meta = sift_col_meta_read(rel);
+	int			n;
+	SiftManifestScopeRef *refs = sift_manifest_read_scopes(rel, &meta, &n);
+
+	for (int i = 0; i < n; i++)
+	{
+		SiftScopeMeta summary;
+		SiftGenMap	gens;
+
+		if (!(refs[i].flags & SIFT_SCOPEREF_ACTIVE))
+			continue;
+		sift_f2_scope_open_ref(rel, &refs[i], &summary, SIFT_SMETA_OPEN_LAZY_TOPK);
+		sift_f2s_meta_map(&summary, &gens);
+		for (int j = 0; j < SIFT_BRIDGE_STRIPE_SLOTS; j++)
+			for (uint32 k = 0, at; k < inputs[j].n && !inputs[j].named; k++)
+				inputs[j].named = sift_f2s_gen_map_find(&gens, inputs[j].gens[k], &at);
+		sift_scope_meta_close(&summary);
+	}
 }
 
 void
-sift_f2s_bridge_clear_rel(Relation rel)
+sift_f2s_bridge_prune(Relation rel)
 {
-	BridgeShm  *s = bridge_get();
+	BridgeShm  *s = bridge_get(false);
 	const RelFileLocator loc = rel->rd_locator;
-	BridgeStripe *st = stripe_of(s, &loc);
+	BridgeStripe *st;
+	BridgeInputs inputs[SIFT_BRIDGE_STRIPE_SLOTS] = {0};
+	bool		have = false;
+	MemoryContext cx;
+	MemoryContext old;
 
-	stripe_lock(s, st, LW_EXCLUSIVE);
+	if (s == NULL)
+		return;
+	st = stripe_of(s, &loc);
+	sift_shm_lock_shared(&st->lock);
 	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
 	{
-		BridgeEntry *e = &st->entries[i];
+		const BridgeEntry *e = &st->entries[i];
 
-		if (e->in_use && e->owner_pid == MyProcPid && RelFileLocatorEquals(e->locator, loc))
-			e->in_use = false;
+		if (!e->in_use || !e->ready || !RelFileLocatorEquals(e->locator, loc))
+			continue;
+		inputs[i].serial = e->serial;
+		inputs[i].n = e->nold;
+		for (uint32 j = 0; j < e->nold; j++)
+			inputs[i].gens[j] = e->old_parts[j].part_gen;
+		have = true;
 	}
-	stripe_unlock(s, st, true);
+	sift_shm_unlock(&st->lock);
+	if (!have)
+		return;
+
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope bridge refs");
+	old = MemoryContextSwitchTo(cx);
+	sift_horizon_vacuum_read_begin(rel);
+	PG_TRY();
+	{
+		mark_named(rel, inputs);
+	}
+	PG_FINALLY();
+	{
+		sift_horizon_vacuum_read_end(rel);
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+
+	sift_shm_lock(&st->lock);
+	for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS; i++)
+		if (inputs[i].n > 0 && !inputs[i].named && st->entries[i].serial == inputs[i].serial)
+			st->entries[i].in_use = false;
+	sift_shm_unlock(&st->lock);
 }
 
 bool
@@ -280,19 +347,20 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 					   uint64 *out_part_id, SiftPartDesc *out_old_parts, uint32 *out_nold,
 					   uint64 *out_new_gens, uint64 *out_new_dv_sigs, uint32 *out_nnew)
 {
-	BridgeShm  *s = bridge_get();
+	BridgeShm  *s = bridge_get(false);
 	const RelFileLocator loc = rel->rd_locator;
-	const bool	shared = bridge_shared(s);
-	BridgeStripe *st = stripe_of(s, &loc);
+	BridgeStripe *st;
 
-	if (shared)
-		ConditionVariablePrepareToSleep(&st->cv);
+	if (s == NULL)
+		return false;
+	st = stripe_of(s, &loc);
+	ConditionVariablePrepareToSleep(&st->cv);
 	for (int iter = 0; iter < SIFT_BRIDGE_WAIT_ITERS; iter++)
 	{
 		bool		pending = false;
 		bool		found = false;
 
-		stripe_lock(s, st, LW_SHARED);
+		sift_shm_lock_shared(&st->lock);
 		for (int i = 0; i < SIFT_BRIDGE_STRIPE_SLOTS && !found; i++)
 		{
 			const BridgeEntry *e = &st->entries[i];
@@ -303,47 +371,34 @@ sift_f2s_bridge_lookup(Relation rel, uint64 old_gen, SiftPartDesc *out_desc,
 			{
 				if (e->old_parts[j].part_gen != old_gen)
 					continue;
-				if (!owner_alive(e))
-					break;
 				if (!e->ready)
 				{
-					pending = true;
+					pending |= owner_alive(e);
 					break;
 				}
-				if (!e->unsafe)
+				*out_desc = e->old_parts[j];
+				*out_part_id = e->part_id;
+				*out_nold = e->nold;
+				memcpy(out_old_parts, e->old_parts, e->nold * sizeof(SiftPartDesc));
+				*out_nnew = e->nnew;
+				if (e->nnew > 0)
 				{
-					*out_desc = e->old_parts[j];
-					*out_part_id = e->part_id;
-					*out_nold = e->nold;
-					memcpy(out_old_parts, e->old_parts, e->nold * sizeof(SiftPartDesc));
-					*out_nnew = e->nnew;
-					if (e->nnew > 0)
-					{
-						memcpy(out_new_gens, e->new_gens, e->nnew * sizeof(uint64));
-						memcpy(out_new_dv_sigs, e->new_dv_sigs, e->nnew * sizeof(uint64));
-					}
-					found = true;
+					memcpy(out_new_gens, e->new_gens, e->nnew * sizeof(uint64));
+					memcpy(out_new_dv_sigs, e->new_dv_sigs, e->nnew * sizeof(uint64));
 				}
+				found = true;
 				break;
 			}
 		}
-		stripe_unlock(s, st, false);
-		if (found)
+		sift_shm_unlock(&st->lock);
+		if (found || !pending)
 		{
-			if (shared)
-				ConditionVariableCancelSleep();
-			return true;
-		}
-		if (!pending || !shared)
-		{
-			if (shared)
-				ConditionVariableCancelSleep();
-			return false;
+			ConditionVariableCancelSleep();
+			return found;
 		}
 		ConditionVariableTimedSleep(&st->cv, SIFT_BRIDGE_WAIT_MS, PG_WAIT_EXTENSION);
 	}
-	if (shared)
-		ConditionVariableCancelSleep();
+	ConditionVariableCancelSleep();
 	return false;
 }
 

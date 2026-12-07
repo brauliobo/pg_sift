@@ -97,7 +97,7 @@ prove(const SiftAggFoundFact *fact, Relation parent, Relation pidx, SiftAggFound
 		return why;
 	if ((verdict = sift_jrnl_vouches(parent, pidx, &stamp, fact->snap)) != SIFT_CONN_OK)
 		return sift_conn_why_name(verdict);
-	if (!clean && sift_jrnl_inserted_rows(parent, pidx, &stamp) > 0)
+	if (!clean && sift_jrnl_inserted_rows(parent, pidx, &stamp, fact->snap) > 0)
 		return "parent rows inserted since the stamp";
 	if ((verdict = sift_jrnl_changed(parent, pidx, &stamp, fact->snap, FOUND_MAX_KEYS, false, &f->changed)) != SIFT_CONN_OK)
 		return sift_conn_why_name(verdict);

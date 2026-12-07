@@ -43,6 +43,7 @@ col/conn/found	0.1
 col/conn/inserted	0.0	quiet
 col/conn/journal_cache	0.1	quiet
 col/conn/lock	0.1
+col/f2/check_blocks_and_scope_cas	0.2	quiet
 col/f2/compact_snapshot	1.0	quiet
 col/f2/cursor_hold_compact_vacuum	1.8
 col/f2/derived_list_lock_order	0.3

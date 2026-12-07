@@ -7,6 +7,7 @@
 #include "access/htup_details.h"
 #include "access/relation.h"
 #include "access/table.h"
+#include "access/transam.h"
 #include "funcapi.h"
 #include "utils/builtins.h"
 #include "utils/snapmgr.h"
@@ -63,10 +64,31 @@ sift_jrnl_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Sna
 	return JOURNAL_OF(index)->vouches(heap, index, stamp, snap);
 }
 
-uint64
-sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp)
+static SiftConnStamp
+read_stamp(const SiftConnStamp *stamp, Snapshot snap)
 {
-	return JOURNAL_OF(index)->inserted_rows(heap, index, stamp);
+	SiftConnStamp from = *stamp;
+
+	if (TransactionIdPrecedes(snap->xmin, from.xmin))
+		from.xmin = snap->xmin;
+	return from;
+}
+
+/* Scope summaries with a row overlay can patch changes on either side of the summary's snapshot. */
+SiftConnStamp
+sift_scope_journal_read_stamp(Relation rel, const SiftConnStamp *stamp, Snapshot snap)
+{
+	if (rel->rd_rel->relkind != RELKIND_INDEX || sift_col_ops(rel)->major == SIFT_FORMAT2_MAJOR)
+		return read_stamp(stamp, snap);
+	return *stamp;
+}
+
+uint64
+sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
+{
+	SiftConnStamp from = read_stamp(stamp, snap);
+
+	return JOURNAL_OF(index)->inserted_rows(heap, index, &from);
 }
 
 SiftConnWhy
@@ -82,7 +104,7 @@ sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, S
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftConnKeys keys = {0};
 	bool		ok = sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&
-		sift_jrnl_inserted_rows(heap, index, stamp) == 0 &&
+		sift_jrnl_inserted_rows(heap, index, stamp, snap) == 0 &&
 		sift_jrnl_changed(heap, index, stamp, snap, 0, true, &keys) == SIFT_CONN_OK;
 
 	MemoryContextSwitchTo(old);

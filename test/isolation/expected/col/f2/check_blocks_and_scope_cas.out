@@ -1,0 +1,84 @@
+Parsed test spec with 2 sessions
+
+starting permutation: hold_read check_locked end_read check_unlocked exhaust queued hold_snapshot edit_pair recent_xmin read_journal end_snapshot
+step hold_read: BEGIN; LOCK TABLE iso_guard_sweep IN ROW SHARE MODE;
+checker: NOTICE:  sift relation "iso_guard_sweep": the blocks that nothing names were not checked, as the orphan sweep is still pending
+HINT:  Run sift.check on the primary in a read-write transaction to check them.
+step check_locked: SELECT count(*) AS problems FROM sift.check('iso_guard_sweep', true);
+problems
+--------
+       0
+(1 row)
+
+step end_read: COMMIT;
+step check_unlocked: SELECT count(*) AS problems FROM sift.check('iso_guard_sweep', true);
+problems
+--------
+       0
+(1 row)
+
+step exhaust: 
+	SET sift.async_maintenance = on;
+	SELECT sift._test_maint_workers_hold(256) > 0 AS workers_held;
+	SET statement_timeout = '1s';
+	SELECT * FROM sift._test_f2_scope_refresh_cas('iso_guard_idx', 16);
+
+workers_held
+------------
+t           
+(1 row)
+
+refreshed|rejected
+---------+--------
+        0|      16
+(1 row)
+
+step queued: 
+	SELECT EXISTS (SELECT FROM sift_internal.maint_queue()
+		WHERE relation = 'iso_guard_idx'::regclass AND job = 'scope_refresh' AND queued) AS queued;
+	SET sift.async_maintenance = off;
+	SELECT sift._test_f2_scope_refresh('iso_guard_idx') AS refreshed;
+	SELECT sift._test_maint_workers_hold(0) AS workers_released;
+
+queued
+------
+t     
+(1 row)
+
+refreshed
+---------
+        1
+(1 row)
+
+workers_released
+----------------
+               0
+(1 row)
+
+step hold_snapshot: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM iso_guard_pairs;
+count
+-----
+   32
+(1 row)
+
+step edit_pair: UPDATE iso_guard_pairs SET grp = 6 WHERE member = 2;
+step recent_xmin: 
+	SELECT setval('iso_guard_xmin', horizon::text::bigint) IS NOT NULL AS stamped
+	FROM sift._test_scope_take('iso_guard_idx', 0);
+
+stamped
+-------
+t      
+(1 row)
+
+step read_journal: 
+	SELECT c.why, c.key
+	FROM sift._test_scope_take('iso_guard_idx', 0) s, iso_guard_xmin x,
+	LATERAL sift._test_scope_journal_changes('iso_guard_idx', 0, s.lineage, x.last_value::text::xid, 32) c;
+
+why|key
+---+---
+ok |  2
+(1 row)
+
+step end_snapshot: COMMIT;

@@ -24,6 +24,8 @@ CREATE FUNCTION sift._test_f2_scope_latest(index regclass, scope_ord int4, scope
 CREATE FUNCTION sift._test_f2_scope_info(index regclass, scope_ord int4) RETURNS text AS 'MODULE_PATHNAME', 'sift_test_f2_scope_info' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_current(index regclass, scope_ord int4) RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_f2_scope_current' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_refresh(index regclass) RETURNS int4 AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_scope_refresh_cas(index regclass, misses int4, OUT refreshed int4, OUT rejected int4)
+	RETURNS record AS 'MODULE_PATHNAME', 'sift_test_f2_scope_refresh_cas' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_scope_pack_legacy() RETURNS bool AS 'MODULE_PATHNAME', 'sift_test_scope_pack_legacy' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_scope_dir(index regclass)
 	RETURNS TABLE(scope_ord int4, flags int4, header_blk int8, meta_gen int8)
@@ -62,6 +64,7 @@ CREATE FUNCTION sift._test_f2_alloc_below(index regclass, nblocks int8, max_blk 
 CREATE FUNCTION sift._test_f2_meta_alloc(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_meta_alloc' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_release(index regclass, start int8, nblocks int4, safe text) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_release' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_reclaim(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_reclaim' LANGUAGE C STRICT;
+CREATE FUNCTION sift._test_f2_note_orphans(rel regclass) RETURNS void AS 'MODULE_PATHNAME', 'sift_test_f2_note_orphans' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_sweep(index regclass) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_sweep' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_extend_file(index regclass, blocks int8) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_extend_file' LANGUAGE C STRICT;
 CREATE FUNCTION sift._test_f2_bulk_extent(index regclass, blocks int4) RETURNS int8 AS 'MODULE_PATHNAME', 'sift_test_f2_bulk_extent' LANGUAGE C STRICT;

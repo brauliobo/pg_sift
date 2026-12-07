@@ -90,7 +90,7 @@ walk(BlockMap *m)
 static void
 check_windows(Relation rel, bool leaks)
 {
-	BlockMap	m = {.rel = rel,.meta = sift_col_meta_read(rel),.complete = leaks && sift_fsm_names_all_extents(rel) && !sift_fsm_sweep_due(rel)};
+	BlockMap	m = {.rel = rel,.meta = sift_col_meta_read(rel),.complete = leaks && sift_fsm_names_all_extents(rel)};
 	Size		budget = Min(Max(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2), (Size) (1024 * 1024)), (Size) 256 << 20);
 	MemoryContext walk_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f2 check blocks window");
 	MemoryContext old;
@@ -124,6 +124,7 @@ void
 sift_f2_check_blocks(Relation rel)
 {
 	bool		held = CheckRelationLockedByMe(rel, ShareLock, true);
+	bool		leaks = false;
 
 	if (RecoveryInProgress() || (!held && !ConditionalLockRelation(rel, ShareLock)))
 	{
@@ -138,8 +139,11 @@ sift_f2_check_blocks(Relation rel)
 		sift_fsm_meta_pool_drain(rel);
 		if (!sift_xid_unassignable() && sift_fsm_sweep_due(rel))
 			(void) sift_fsm_sweep_orphans(rel);
+		leaks = !sift_fsm_sweep_due(rel);
+		if (!leaks)
+			left_out(rel, "the blocks that nothing names", "the orphan sweep is still pending");
 	}
-	check_windows(rel, !XactReadOnly);
+	check_windows(rel, leaks);
 	if (!held)
 		UnlockRelation(rel, ShareLock);
 }
