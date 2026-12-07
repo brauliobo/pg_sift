@@ -107,6 +107,22 @@ typedef struct ScopeState
 } ScopeState;
 
 static void
+init_bound_exprs(PlanState *ps, const List *exprs, int n, int *at, ExprState ***out, Oid **types)
+{
+	if (n <= 0)
+		return;
+	*out = palloc(n * sizeof(ExprState *));
+	*types = palloc(n * sizeof(Oid));
+	for (int i = 0; i < n; i++)
+	{
+		Expr	   *e = list_nth(exprs, (*at)++);
+
+		(*out)[i] = ExecInitExpr(e, ps);
+		(*types)[i] = exprType((Node *) e);
+	}
+}
+
+static void
 scope_begin(CustomScanState *node, EState *estate, int eflags)
 {
 	ScopeState *st = (ScopeState *) node;
@@ -140,30 +156,8 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		const int	periods = Max(st->spec->nperiods, 1);
 		int			expr_at = st->spec->key_given;
 
-		if (st->spec->nlo > 0)
-		{
-			st->lo = palloc(periods * st->spec->nlo * sizeof(ExprState *));
-			st->lo_type = palloc(periods * st->spec->nlo * sizeof(Oid));
-			for (int i = 0; i < periods * st->spec->nlo; i++)
-			{
-				Expr	   *e = list_nth(cs->custom_exprs, expr_at++);
-
-				st->lo[i] = ExecInitExpr(e, &node->ss.ps);
-				st->lo_type[i] = exprType((Node *) e);
-			}
-		}
-		if (st->spec->nhi > 0)
-		{
-			st->hi = palloc(periods * st->spec->nhi * sizeof(ExprState *));
-			st->hi_type = palloc(periods * st->spec->nhi * sizeof(Oid));
-			for (int i = 0; i < periods * st->spec->nhi; i++)
-			{
-				Expr	   *e = list_nth(cs->custom_exprs, expr_at++);
-
-				st->hi[i] = ExecInitExpr(e, &node->ss.ps);
-				st->hi_type[i] = exprType((Node *) e);
-			}
-		}
+		init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nlo, &expr_at, &st->lo, &st->lo_type);
+		init_bound_exprs(&node->ss.ps, cs->custom_exprs, periods * st->spec->nhi, &expr_at, &st->hi, &st->hi_type);
 	}
 	if (st->spec->topk && st->spec->limit == 0)
 		st->limit = ExecInitExpr(llast(cs->custom_exprs), &node->ss.ps);
@@ -208,6 +202,24 @@ push_row(void *arg, Datum *v, bool *n)
 	if ((st->nrows & 255) == 0 && st->mt_init)
 		(void) sift_mem_used(&st->mt);
 	MemoryContextSwitchTo(old);
+}
+
+static void
+dim_push_row(void *arg, Datum *v, bool *n)
+{
+	ScopeState *st = arg;
+	const ScopeSpec *sp = st->spec;
+
+	if (sp->nperiods > 0)
+		for (int i = 0; i < sp->ncols; i++)
+			if (sp->col[i] <= SCOPE_COL_PERIOD && sp->col[i] > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
+			{
+				const Const *l = list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]);
+
+				n[i] = l->constisnull;
+				v[i] = l->constvalue;
+			}
+	push_row(st, v, n);
 }
 
 /* count(DISTINCT key) of a tuple: the keys added into it that hold a row, or whether the one key of it does */
@@ -315,9 +327,9 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 	if (st->spec->has_dim_usage)
 	{
 		if (st->dim_ext.use_ext)
-			sift_f2_scope_dim_ext_emit(st->spec, st->sc, &st->dx, &st->dim_ext, c, datum, month, st->time_grain, push_row, st, &st->inexact);
+			sift_f2_scope_dim_ext_emit(st->spec, st->sc, &st->dx, &st->dim_ext, c, datum, month, st->time_grain, dim_push_row, st, &st->inexact);
 		else
-			sift_f2_scope_dim_emit(st->spec, st->sc, &st->dx, c, datum, month, push_row, st, &st->inexact);
+			sift_f2_scope_dim_emit(st->spec, st->sc, &st->dx, c, datum, month, dim_push_row, st, &st->inexact);
 	}
 	else if (st->merge != NULL)
 		sift_scope_merge_add(st->merge, datum, month, st->spec, c);
@@ -334,19 +346,10 @@ emit_bucket_cb(void *arg, const SiftScopeCubeAcc *c, int64 key, int32 bucket)
 }
 
 static bool
-needs_distinct(const ScopeSpec *sp)
+has_agg_kind(const ScopeSpec *sp, bool distinct)
 {
 	for (int j = 0; j < sp->naggs; j++)
-		if (sp->agg[j].kind == SAGG_COUNT_DISTINCT)
-			return true;
-	return false;
-}
-
-static bool
-needs_minmax(const ScopeSpec *sp)
-{
-	for (int j = 0; j < sp->naggs; j++)
-		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
+		if (distinct ? sp->agg[j].kind == SAGG_COUNT_DISTINCT : (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX))
 			return true;
 	return false;
 }
@@ -574,8 +577,8 @@ static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const SiftScopeQueryNeeds q = {
-		.minmax = needs_minmax(st->spec),
-		.distinct = needs_distinct(st->spec),
+		.minmax = has_agg_kind(st->spec, false),
+		.distinct = has_agg_kind(st->spec, true),
 		.month = SIFT_SCOPE_NO_MONTH,
 		.has_need = true,
 		.need = sift_f2_scope_need(sc),
@@ -672,18 +675,28 @@ open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, cons
 	for (int j = 0; j < sp->naggs; j++)
 		if (sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT)
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, needs_distinct(sp));
+	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, has_agg_kind(sp, true));
 }
 
 static bool
 read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 {
+	ScopeSpec	dim_sp = *st->spec;
 	int64	   *keys = NULL;
 	uint32		nkeys = 0;
 	SiftF2Scope *sc;
 	bool		ok;
 	bool		overflow = false;
 
+	if (dim_sp.nperiods > 1)
+		dim_sp.nlo *= dim_sp.nperiods, dim_sp.nhi *= dim_sp.nperiods; /* dim_set_exprs follow all period bounds */
+	if (st->period > 0 && st->spec->key_rel)
+	{
+		MemoryContext old = MemoryContextSwitchTo(estate->es_query_cxt);
+
+		ExecReScan(list_nth(st->css.custom_ps, 1 + st->spec->ndim_joins));
+		MemoryContextSwitchTo(old);
+	}
 	if (!key_list(st, &keys, &nkeys))
 		return false;
 	sc = open_summary(st, estate, w, keys, nkeys);
@@ -693,23 +706,15 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	if (st->spec->has_dim_usage)
 	{
 		const bool	use_ext = sift_f2_scope_dim_ext_needed(&st->css, st->spec) || st->time_grain != SCOPE_GRAIN_MONTH;
+		const int	rc = use_ext ? sift_f2_scope_dim_ext_prepare(&st->css, &dim_sp, sc, &st->dx, &st->dim_ext, false) :
+			sift_f2_scope_dim_prepare(&st->css, &dim_sp, sc, &st->dx);
 
-		if (use_ext)
-		{
-			const int	rc = sift_f2_scope_dim_ext_prepare(&st->css, st->spec, sc, &st->dx, &st->dim_ext, false);
-
-			if (rc == 0)
-			{
-				sift_f2_scope_close(sc);
-				return false;
-			}
-			overflow = (rc < 0);
-		}
-		else if (!sift_f2_scope_dim_prepare(&st->css, st->spec, sc, &st->dx))
+		if (rc == 0)
 		{
 			sift_f2_scope_close(sc);
 			return false;
 		}
+		overflow = (rc < 0);
 	}
 	st->sc = sc;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
@@ -727,7 +732,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		st->buf_cubes = false;
 		if (ok)
 			ok = sift_f2_scope_collect_active_fks(st->spec, st->pcubes, st->npending, &st->dim_ext) &&
-				sift_f2_scope_dim_ext_prepare(&st->css, st->spec, sc, &st->dx, &st->dim_ext, true) == 1;
+				sift_f2_scope_dim_ext_prepare(&st->css, &dim_sp, sc, &st->dx, &st->dim_ext, true) == 1;
 		for (int i = 0; i < st->npending; i++)
 		{
 			if (ok && !st->inexact)
@@ -917,10 +922,8 @@ scope_reset(ScopeState *st)
 	st->row_cx = NULL;
 	if (st->km != NULL)
 		sift_keymap_forget(st->km);
-	st->vals = NULL;
-	st->nulls = NULL;
-	st->kr_vals = NULL;
-	st->kr_nulls = NULL;
+	st->vals = st->kr_vals = NULL;
+	st->nulls = st->kr_nulls = NULL;
 	st->cur_kr_vals = NULL;
 	st->cur_kr_nulls = NULL;
 	st->kr_mt = NULL;

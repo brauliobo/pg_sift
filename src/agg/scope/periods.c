@@ -15,9 +15,11 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/date.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/timestamp.h"
 
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
@@ -120,7 +122,7 @@ sift_agg_scope_period_col(ScopePlan *p, const Node *n)
 void
 sift_agg_scope_periods_begin(ScopePlan *p)
 {
-	if (p->period_rel != NULL || p->period_or != NULL)
+	if (p->period_or != NULL)
 		return;
 	foreach_node(RestrictInfo, ri, p->fact->baserestrictinfo)
 		if (is_orclause(ri->clause) && list_length(((BoolExpr *) ri->clause)->args) <= SCOPE_PERIODS_MAX)
@@ -312,6 +314,116 @@ same_labels(const List *a, const List *b)
 	return true;
 }
 
+static bool
+bound_finite(Oid time_type, Datum v)
+{
+	return time_type == DATEOID ? !DATE_NOT_FINITE(DatumGetDateADT(v)) :
+		(time_type == TIMESTAMPOID || time_type == TIMESTAMPTZOID) && !TIMESTAMP_NOT_FINITE(DatumGetInt64(v));
+}
+
+static bool
+strats_plain(const List *strats)
+{
+	bool		ok = true;
+
+	foreach_int(s, strats)
+		ok &= !(s & SCOPE_BOUND_UTC_ONLY);
+	return ok;
+}
+
+static bool
+norm_span(const PeriodSpan *in, Oid time_type, PeriodSpan *out)
+{
+	bool		ok = (in->lo.has || in->hi.has) &&
+		(!in->lo.has || bound_finite(time_type, in->lo.v)) &&
+		(!in->hi.has || bound_finite(time_type, in->hi.v));
+
+	*out = *in;
+	if (ok && time_type == DATEOID)
+	{
+		if (out->lo.has && out->lo.strict)
+		{
+			const DateADT d = DatumGetDateADT(out->lo.v);
+
+			ok &= d < PG_INT32_MAX - 1 && IS_VALID_DATE(d + 1);
+			out->lo.v = DateADTGetDatum(d + 1);
+			out->lo.strict = false;
+		}
+		if (out->hi.has && out->hi.strict)
+		{
+			const DateADT d = DatumGetDateADT(out->hi.v);
+
+			ok &= d > PG_INT32_MIN + 1 && IS_VALID_DATE(d - 1);
+			out->hi.v = DateADTGetDatum(d - 1);
+			out->hi.strict = false;
+		}
+	}
+	if (ok && out->lo.has && out->hi.has)
+	{
+		const int	c = DatumGetInt32(FunctionCall2(&out->cmp, out->lo.v, out->hi.v));
+
+		ok &= c < 0 || (c == 0 && !out->lo.strict && !out->hi.strict);
+	}
+	return ok;
+}
+
+static bool
+span_contains(const PeriodSpan *outer, const PeriodSpan *inner)
+{
+	return (!outer->lo.has || all_above(inner, outer->lo.v, outer->lo.strict)) &&
+		(!outer->hi.has || all_below(inner, outer->hi.v, outer->hi.strict));
+}
+
+/* When VALUES periods appear alongside a date OR-of-ANDs WHERE, allow skipping the OR only once every VALUES span is implied by at least one OR arm */
+static bool
+redundant_or_implies(ScopePlan *p, const List *vspans, Oid cmp_proc)
+{
+	const Oid	time_type = p->spec.time_type;
+	List	   *arms = NIL;
+	bool		ok = strats_plain(p->lo_strats) && strats_plain(p->hi_strats);
+
+	foreach_ptr(List, quals, or_periods(p))
+	{
+		PeriodSpan	raw = {0},
+					norm;
+
+		if (!ok)
+			break;
+		p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = NIL;
+		ok &= quals != NIL;
+		foreach_ptr(Expr, q, quals)
+			ok &= IsA(q, OpExpr) && sift_agg_scope_compile_window_qual(p, (OpExpr *) q);
+		ok &= p->spec.time_type == time_type && strats_plain(p->lo_strats) && strats_plain(p->hi_strats);
+		if (ok)
+		{
+			fmgr_info(cmp_proc, &raw.cmp);
+			ok = arm_span(p, &raw) && norm_span(&raw, time_type, &norm);
+		}
+		if (ok)
+			arms = lappend(arms, memcpy(palloc(sizeof(norm)), &norm, sizeof(norm)));
+	}
+	p->spec.time_type = time_type;
+	foreach_ptr(PeriodSpan, vs, vspans)
+	{
+		PeriodSpan	nvs;
+		bool		covered = false;
+
+		if (!ok || !norm_span(vs, time_type, &nvs))
+		{
+			ok = false;
+			break;
+		}
+		foreach_ptr(PeriodSpan, arm, arms)
+			if (span_contains(arm, &nvs))
+			{
+				covered = true;
+				break;
+			}
+		ok &= covered;
+	}
+	return ok;
+}
+
 /* The windows of each period after those of the WHERE, the same strategies for every period; the arms of an OR never meet, and no two periods have the same labels */
 bool
 sift_agg_scope_compile_periods(ScopePlan *p)
@@ -331,7 +443,7 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 
 	if (p->period_rel == NULL && p->period_or == NULL)
 		return true;
-	if (p->leaf != NULL || p->period_exprs == NIL || p->spec.ndim_filters > 0 || p->ndim_rels > 0 || p->layout.time_col == 0)
+	if (p->leaf != NULL || p->period_exprs == NIL || p->ndim_rels > 0 || p->layout.time_col == 0)
 		return false;
 	periods = p->period_rel != NULL ? values_periods(p) : or_periods(p);
 	if (periods == NIL || list_length(periods) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
@@ -365,8 +477,10 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 	for (int i = 0; i < list_length(periods); i++)
 		for (int j = 0; j < i; j++)
 			if (same_labels(list_nth(labels, i), list_nth(labels, j)) ||
-				(p->period_or != NULL && !before(list_nth(spans, i), list_nth(spans, j)) && !before(list_nth(spans, j), list_nth(spans, i))))
+				(p->period_rel == NULL && p->period_or != NULL && !before(list_nth(spans, i), list_nth(spans, j)) && !before(list_nth(spans, j), list_nth(spans, i))))
 				return false;
+	if (p->period_rel != NULL && p->period_or != NULL && !redundant_or_implies(p, spans, cmp_proc))
+		return false;
 	p->lo_exprs = lo;
 	p->hi_exprs = hi;
 	p->lo_strats = list_concat_copy(shared_lo_strats, first_lo);

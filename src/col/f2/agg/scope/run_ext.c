@@ -221,6 +221,8 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 			n[i] = ext->cur_kr_nulls[kridx];
 			v[i] = ext->cur_kr_vals[kridx];
 		}
+		else if (c <= SCOPE_COL_PERIOD && c > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX)
+			n[i] = false;
 		else
 		{
 			const SiftAggCall *a = &sp->agg[c];

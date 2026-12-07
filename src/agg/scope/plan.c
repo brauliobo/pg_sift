@@ -395,7 +395,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  (!p->spec.grouped_const || p->spec.key_given) &&
 		  ((p->spec.key_given && !p->spec.key_array) || p->spec.by_key || p->spec.nkey_rel_groups > 0 || !p->spec.by_month) &&
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
-		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || !p->spec.has_dim_usage) && sift_agg_scope_key_count_ok(p, 1)))
+		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) && sift_agg_scope_key_count_ok(p, 1)))
 		return false;
 	order_like_target(p, out->reltarget);
 	return true;
