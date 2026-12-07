@@ -22,6 +22,7 @@
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/distinct_scope.h"
 #include "agg/plan/flat_rewrite.h"
@@ -411,29 +412,26 @@ reads_scannable_walker(Node *n, ScanWalk *w)
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
-has_unsafe_raises_below(const CteRead *read, const List *safe_queries)
-{
-	if (!read->raises_below)
-		return false;
-	foreach_ptr(CommonTableExpr, dep, read->deps)
-		if (!list_member_ptr(safe_queries, dep->ctequery) &&
-			agg_cte_query_may_raise_except(dep->ctequery, safe_queries))
-			return true;
-	return false;
-}
-
-static bool
 shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo, const List *safe_queries)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	const CteKey key = {owner, cte};
 	const CteRead *read = hash_search(memo->ctes, &key, HASH_FIND, NULL);
 	const int	cap = read != NULL && read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
+	List	   *eval_safe = NIL;
+	bool		force_where_raises = false;
+	bool		ok;
 
-	return !cte->cterecursive && cte->ctematerialized != CTEMaterializeNever && (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways) &&
-		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable && !has_unsafe_raises_below(read, safe_queries) &&
-		(cte->cterefcount <= 1 || cte->cterefcount * read->copies <= cap) &&
-		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, safe_queries) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE, safe_queries));
+	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
+		body->commandType != CMD_SELECT || body->rowMarks != NIL || read == NULL || !read->scannable ||
+		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
+		return false;
+	if (!sift_cte_prepare_safe_queries(owner, body, read->deps, read->raises_below, safe_queries, &eval_safe, &force_where_raises))
+		return false;
+	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, eval_safe, force_where_raises) ||
+		sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE, eval_safe, force_where_raises);
+	list_free(eval_safe);
+	return ok;
 }
 
 typedef struct ScopeCteWalk
@@ -545,89 +543,6 @@ scope_key_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMe
 	return !rw.twice;
 }
 
-/* does a node of the sub-select read a level above it (depth is how far the walk went below the sub-select) */
-static bool
-outer_ref_walker(Node *n, int *depth)
-{
-	bool		r;
-
-	if (n == NULL)
-		return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var) && ((Var *) n)->varlevelsup > *depth)
-		return true;
-	if (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > *depth)
-		return true;
-	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > *depth)
-		return true;
-	if (IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > *depth)
-		return true;
-	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->ctelevelsup == *depth + 1;
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, outer_ref_walker, depth);
-	(*depth)++;
-	r = query_tree_walker((Query *) n, outer_ref_walker, depth, QTW_EXAMINE_RTES_BEFORE);
-	(*depth)--;
-	return r;
-}
-
-/*
- * an IN sub-select worth computing once: it aggregates, or reads a CTE alone once the scope it restated is dropped (a key list each copy would plan again), and reads nothing of
- * the body it is in (CTEs of the WITH around the body are read where they are)
- */
-static bool
-hoistable(const SubLink *sl, bool restated)
-{
-	Query	   *sub = castNode(Query, sl->subselect);
-	int			depth = -1;
-
-	return sl->subLinkType == ANY_SUBLINK && (restated || sub->hasAggs || sub->groupClause != NIL) && sub->cteList == NIL && !outer_ref_walker((Node *) sub, &depth);
-}
-
-/* the CTE of the WITH that computes the sub-select, and the sub-select that reads it in its place (the body the sub-link is in is one level below the WITH) */
-static CommonTableExpr *
-hoist(SubLink *sl, int n)
-{
-	CommonTableExpr *cte = makeNode(CommonTableExpr);
-	Query	   *sub = castNode(Query, sl->subselect);
-	RangeTblEntry *rte = makeNode(RangeTblEntry);
-	List	   *tlist = NIL;
-
-	IncrementVarSublevelsUp((Node *) sub, -1, 1);
-	cte->ctename = psprintf("sift_hoisted_%d", n);
-	cte->ctematerialized = CTEMaterializeAlways;
-	cte->ctequery = (Node *) sub;
-	cte->cterefcount = 1;
-	rte->rtekind = RTE_CTE;
-	rte->ctename = cte->ctename;
-	rte->ctelevelsup = 2;
-	rte->inFromCl = true;
-	rte->eref = makeAlias(cte->ctename, NIL);
-	foreach_node(TargetEntry, tle, sub->targetList)
-	{
-		Oid			type = exprType((Node *) tle->expr);
-		int32		typmod = exprTypmod((Node *) tle->expr);
-		Oid			coll = exprCollation((Node *) tle->expr);
-		char	   *name = tle->resname ? tle->resname : psprintf("c%d", tle->resno);
-
-		if (tle->resjunk)
-			continue;
-		cte->ctecolnames = lappend(cte->ctecolnames, makeString(name));
-		cte->ctecoltypes = lappend_oid(cte->ctecoltypes, type);
-		cte->ctecoltypmods = lappend_int(cte->ctecoltypmods, typmod);
-		cte->ctecolcollations = lappend_oid(cte->ctecolcollations, coll);
-		sift_agg_tlist_add(&tlist, (Expr *) makeVar(1, list_length(tlist) + 1, type, typmod, coll, 0), name, false);
-	}
-	rte->eref->colnames = cte->ctecolnames;
-	rte->coltypes = cte->ctecoltypes;
-	rte->coltypmods = cte->ctecoltypmods;
-	rte->colcollations = cte->ctecolcollations;
-	sl->subselect = (Node *) sift_agg_single_rel_query(rte, NIL, NULL, tlist);
-	return cte;
-}
-
 typedef struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
@@ -639,7 +554,7 @@ typedef struct CteWalk
 	int			hoisted;
 } CteWalk;
 
-/* the shared CTEs of one WITH, each after the CTEs hoisted out of its body */
+/* the shared CTEs of one WITH, each after the CTEs hoisted out of its body (or its inlined dependencies) */
 static void
 mark_ctes(Query *q, CteWalk *w)
 {
@@ -659,10 +574,11 @@ mark_ctes(Query *q, CteWalk *w)
 			cte->ctematerialized = CTEMaterializeNever;
 			if (shared)
 			{
+				const CteKey key = {q, cte};
+				const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
+
 				w->safe_queries = lappend(w->safe_queries, body);
-				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
-					if (IsA(qual, SubLink) && hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
-						ctes = lappend(ctes, hoist((SubLink *) qual, ++w->hoisted));
+				ctes = sift_cte_hoist_in_body_and_deps(body, read != NULL ? read->deps : NIL, ctes, &w->hoisted);
 			}
 		}
 		ctes = lappend(ctes, cte);

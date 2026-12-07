@@ -887,7 +887,7 @@ free_visited_cache(HTAB *visited)
 }
 
 bool
-sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries)
+sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries, bool force_where_raises)
 {
 	Query	   *body = castNode(Query, cte->ctequery);
 	Query	   *chk_body = sift_cte_resolve_values_rtes(body, list_make1((void *) owner));
@@ -904,8 +904,8 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		rest.jointree = makeFromExpr(chk_body->jointree->fromlist, NULL);
 	if (agg_query_sorts_raise(chk_body) || agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), chk_body, (Node *) &rest, safe_queries))
 		return false;
-	rw.where_raises = chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
-		agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), chk_body, chk_body->jointree->quals, safe_queries);
+	rw.where_raises = force_where_raises || (chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
+		agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), chk_body, chk_body->jointree->quals, safe_queries));
 	if (rw.where_raises && (chk_body->hasAggs || chk_body->groupClause != NIL || chk_body->groupingSets != NIL || chk_body->havingQual != NULL ||
 		chk_body->limitCount != NULL || chk_body->limitOffset != NULL || chk_body->setOperations != NULL || chk_body->hasWindowFuncs || chk_body->distinctClause != NIL))
 		return false;

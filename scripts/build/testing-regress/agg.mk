@@ -4,6 +4,7 @@ TESTING_REGRESS += agg/analytics_10b2_dist_preagg
 TESTING_REGRESS += agg/analytics_10b4_scope_or_dim
 TESTING_REGRESS += agg/analytics_8b1_safety_dead
 TESTING_REGRESS += agg/analytics_8b2_dim_guard
+TESTING_REGRESS += agg/analytics_8b3_cte_hoist
 TESTING_REGRESS += agg/analytics_r4_preagg_exec
 TESTING_REGRESS += agg/analytics_t11a_sip_keys
 TESTING_REGRESS += agg/analytics_t11b_val_cache
