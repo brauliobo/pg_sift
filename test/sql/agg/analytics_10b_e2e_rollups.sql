@@ -431,4 +431,118 @@ SELECT * FROM pg_temp.e2e_check('E_par_map_month_periods',
 SELECT count(*) = 0 AS e2e_col_check_clean FROM sift.check('facts_10b_e2e_col', true);
 SELECT count(*) = 0 AS null_dates_col_check_clean FROM sift.check('facts_null_dates_e2e_col', true);
 
-DROP TABLE facts_null_dates, facts_nobucket, facts, entity_clusters;
+-- Live DML (DELETE + UPDATE) subtraction parity on SIFT_PDIM_MONTH + leading-row-dim SIFT_PCUBE_LIST with genuine el=NULL cells
+CREATE TABLE facts_dml (
+	id bigint PRIMARY KEY,
+	entity_id bigint NOT NULL,
+	event_date date NOT NULL,
+	deleted_at timestamptz,
+	doc jsonb NOT NULL,
+	items jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO facts_dml
+SELECT
+	g,
+	1 + (g % 3),
+	DATE '2024-01-01' + ((g % 4) * 35),
+	CASE WHEN g % 128 = 0 THEN TIMESTAMPTZ '2025-06-15 00:00:00Z' ELSE NULL END,
+	format('{"overall":%s}', round((4.0 + (g % 50) * 0.1)::numeric, 1))::jsonb,
+	format(
+		'{"entries":[{"cat":%s,"score":%s},{"cat":"cat_a","score":%s}]}',
+		CASE WHEN g % 16 = 0 THEN 'null' ELSE to_json((ARRAY['cat_a', 'cat_b', 'cat_c'])[1 + (g % 3)])::text END,
+		round((4.0 + (g % 55) * 0.1)::numeric, 1),
+		round((4.5 + ((g * 3) % 50) * 0.1)::numeric, 1)
+	)::jsonb
+FROM generate_series(1, 5000) g;
+
+VACUUM (FREEZE, ANALYZE) facts_dml;
+
+CREATE INDEX facts_dml_e2e_col ON facts_dml USING sift_col (
+	id, entity_id, event_date, deleted_at, doc, items
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'doc.* float8, items.entries[]{cat astext, score float8}',
+	buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'
+);
+
+DELETE FROM facts_dml WHERE id % 100 = 0;
+UPDATE facts_dml SET deleted_at = TIMESTAMPTZ '2025-06-15 00:00:00Z' WHERE id % 100 = 16;
+
+SELECT * FROM pg_temp.e2e_check('DML_row_month_live_dv',
+	$$SELECT f.entity_id, count(*) AS n_rows, sum(f.id) AS sum_id
+	  FROM facts_dml f
+	  WHERE f.deleted_at IS NULL
+	    AND f.event_date >= DATE '2024-01-01' AND f.event_date < DATE '2024-03-01'
+	  GROUP BY f.entity_id$$, 0);
+
+SELECT * FROM pg_temp.e2e_check('DML_map_month_live_dv',
+	$$SELECT p.period, date_trunc('month', f.event_date)::date AS m, r.key,
+	         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS avg_v,
+	         count(DISTINCT f.id) AS n_rows
+	  FROM facts_dml f
+	  JOIN (VALUES (1, daterange('2024-01-01', '2024-03-01', '[)')),
+	               (2, daterange('2024-03-01', '2024-06-01', '[)'))) AS p(period, range)
+	    ON f.event_date <@ p.range
+	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+	  WHERE f.deleted_at IS NULL
+	  GROUP BY 1, 2, 3$$, 0);
+
+SELECT * FROM pg_temp.e2e_check('DML_two_month_periods_live_dv',
+	$$SELECT period, m, cat, round(avg(avg_score)::numeric, 4) AS avg_s, count(DISTINCT id) AS n_rows
+	  FROM (
+	    SELECT p.period, date_trunc('month', f.event_date)::date AS m, f.id, e.cat, avg(e.score) AS avg_score
+	    FROM facts_dml f
+	    JOIN (VALUES (1, daterange('2024-01-01', '2024-03-01', '[)')),
+	                 (2, daterange('2024-03-01', '2024-06-01', '[)'))) AS p(period, range)
+	      ON f.event_date <@ p.range
+	    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(cat text, score float8)
+	    WHERE f.deleted_at IS NULL
+	    GROUP BY p.period, date_trunc('month', f.event_date)::date, f.id, e.cat
+	  ) t
+	  GROUP BY period, m, cat$$, 0);
+
+SELECT count(*) = 0 AS dml_col_check_clean FROM sift.check('facts_dml_e2e_col', true);
+VACUUM (FREEZE, ANALYZE) facts_dml;
+REINDEX INDEX facts_dml_e2e_col;
+SELECT count(*) = 0 AS dml_col_check_post_reindex FROM sift.check('facts_dml_e2e_col', true);
+
+SELECT * FROM pg_temp.e2e_check('DML_map_month_post_dml',
+	$$SELECT p.period, date_trunc('month', f.event_date)::date AS m, r.key,
+	         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS avg_v,
+	         count(DISTINCT f.id) AS n_rows
+	  FROM facts_dml f
+	  JOIN (VALUES (1, daterange('2024-01-01', '2024-03-01', '[)')),
+	               (2, daterange('2024-03-01', '2024-06-01', '[)'))) AS p(period, range)
+	    ON f.event_date <@ p.range
+	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+	  WHERE f.deleted_at IS NULL
+	  GROUP BY 1, 2, 3$$, 0);
+
+SELECT * FROM pg_temp.e2e_check('DML_two_month_periods_list_el_null',
+	$$SELECT period, m, cat, round(avg(avg_score)::numeric, 4) AS avg_s, count(DISTINCT id) AS n_rows
+	  FROM (
+	    SELECT p.period, date_trunc('month', f.event_date)::date AS m, f.id, e.cat, avg(e.score) AS avg_score
+	    FROM facts_dml f
+	    JOIN (VALUES (1, daterange('2024-01-01', '2024-03-01', '[)')),
+	                 (2, daterange('2024-03-01', '2024-06-01', '[)'))) AS p(period, range)
+	      ON f.event_date <@ p.range
+	    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(cat text, score float8)
+	    WHERE f.deleted_at IS NULL
+	    GROUP BY p.period, date_trunc('month', f.event_date)::date, f.id, e.cat
+	  ) t
+	  GROUP BY period, m, cat$$, 0);
+
+SELECT * FROM pg_temp.e2e_check('DML_two_cat_null',
+	$$SELECT cat, round(avg(avg_score)::numeric, 4) AS avg_s, count(DISTINCT id) AS n_rows,
+	         count(DISTINCT id) FILTER (WHERE avg_score >= 8.0) AS n_hi
+	  FROM (
+	    SELECT f.id, e.cat, avg(e.score) AS avg_score
+	    FROM facts_dml f
+	    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(cat text, score float8)
+	    WHERE f.deleted_at IS NULL
+	    GROUP BY f.id, e.cat
+	  ) t
+	  GROUP BY cat$$, 0);
+
+DROP TABLE facts_dml, facts_null_dates, facts_nobucket, facts, entity_clusters;

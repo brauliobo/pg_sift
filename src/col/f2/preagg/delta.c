@@ -281,6 +281,14 @@ read_rows(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, const uint16 *
 				rv->dim[d][i] = !rv->dnull[d][i];
 				rv->dnull[d][i] = false;
 			}
+			for (uint32 i = 0; cd->dim_kind[d] == SIFT_PDIM_MONTH && i < n; i++)
+			{
+				if (rv->dnull[d][i])
+					continue;
+				if (rv->dim[d][i] < SIFT_PAG_MONTH_DAY_MIN || rv->dim[d][i] > SIFT_PAG_MONTH_DAY_MAX)
+					return false;
+				rv->dim[d][i] = sift_pag_date_month((int32) rv->dim[d][i]);
+			}
 		}
 		else
 		{
@@ -818,7 +826,7 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 			emeas[m] = (v->hdr->chunks[cd->meas_leaf[m] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
 		for (int d = 0; d < cd->ndistinct; d++)
 			edist[d] = (v->hdr->chunks[cd->dist_leaf[d] + 1].flags & SIFT_CHUNK_ELEMS) != 0;
-		row_dim = !edim[0];
+		row_dim = (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && !edim[0];
 		has_lay = sift_granule_array_layout(v, len_col, &lay);
 		for (int i = 0; has_lay && i < nrows; i++)
 			total += lay.offsets[rows[i] + 1] - lay.offsets[rows[i]];
@@ -854,12 +862,15 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 		}
 		if (row_dim)
 		{
-			const int	di[SIFT_PREAGG_MAX_DIMS] = {i, i, i, i};
+			int			di[SIFT_PREAGG_MAX_DIMS] = {0};
 			uint32		fnull = 0;
 			SiftPreaggGroupHdr *grp;
 
 			for (int d = 0; d < cd->ndims; d++)
+			{
+				di[d] = edim[d] ? 0 : i;
 				fnull |= (uint32) edim[d] << d;
+			}
 			grp = indexed_group_at(cd, work, &ix, &rv, di, fnull, NULL);
 			if (grp == NULL || grp->row_count == 0)
 				return false;

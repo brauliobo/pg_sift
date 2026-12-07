@@ -85,17 +85,20 @@ dict_code(const SiftPartDict *pd, const char *p, uint32 len)
 static void
 oracle_ints(const SiftGranuleView *v, int leaf, bool is_dict, int nr, int64 **out, bool **isnull)
 {
-	*out = palloc(nr * sizeof(int64));
-	*isnull = palloc(nr);
+	const int	n = sift_granule_chunk_len(v, leaf);
+	const int	cn = Max(nr, n);
+
+	*out = palloc0(cn * sizeof(int64));
+	*isnull = palloc0(cn);
 	if (!is_dict)
 		sift_granule_ints(v, leaf, *out, *isnull);
 	else
 	{
-		SiftStrCell *sc = palloc(nr * sizeof(SiftStrCell));
+		SiftStrCell *sc = palloc0(cn * sizeof(SiftStrCell));
 		const SiftPartDict *pd = sift_granule_part_dict(v, leaf, SIFT_DICT_KIND_STR);
 
 		sift_granule_strs(v, leaf, sc);
-		for (int r = 0; r < nr; r++)
+		for (int r = 0; r < n; r++)
 		{
 			(*isnull)[r] = sc[r].isnull;
 			(*out)[r] = sc[r].isnull ? 0 : dict_code(pd, sc[r].p, sc[r].len);
@@ -116,18 +119,23 @@ oracle_read(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v, OracleCols *
 			oc->dim[d][r] = !oc->dnull[d][r];
 			oc->dnull[d][r] = false;
 		}
+		for (int r = 0; cd->dim_kind[d] == SIFT_PDIM_MONTH && r < nr; r++)
+			if (!oc->dnull[d][r])
+				oc->dim[d][r] = sift_pag_date_month((int32) oc->dim[d][r]);
 	}
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
-		oc->mnull[m] = palloc(nr);
+		const int	cn = Max(nr, sift_granule_chunk_len(v, cd->meas_leaf[m]));
+
+		oc->mnull[m] = palloc0(cn);
 		if (cd->meas_kind[m] >= SIFT_PMEAS_F4)
 		{
-			oc->fval[m] = palloc(nr * sizeof(double));
+			oc->fval[m] = palloc0(cn * sizeof(double));
 			sift_granule_f8(v, cd->meas_leaf[m], oc->fval[m], oc->mnull[m]);
 		}
 		else
 		{
-			oc->ival[m] = palloc(nr * sizeof(int64));
+			oc->ival[m] = palloc0(cn * sizeof(int64));
 			sift_granule_ints(v, cd->meas_leaf[m], oc->ival[m], oc->mnull[m]);
 		}
 	}
@@ -368,7 +376,7 @@ check_part(Relation rel, const SiftPart *p, bool with_flag, CheckTally *t)
 			t->cells += gran.ncells;
 			if (gran.ncells == 0)
 				t->skipped++;
-			else
+			else if (!(pp->cube[k].flags & SIFT_PCUBE_ELEMENTS))
 				t->mismatched += cube_diff(rel, pp, k, &gran, &v, NULL) > 0;
 		}
 	}

@@ -666,7 +666,14 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 	memset(x.slot, 0xFF, size * sizeof(int));
 	x.mask = size - 1;
 	if (nvals == 0 && !row_dim)
-		(void) group_of(&x, 1, (int64[SIFT_PREAGG_MAX_DIMS]) {0}, &full);
+	{
+		uint8		snull = 0;
+
+		for (int d = 0; d < cd->ndims; d++)
+			if (cols[cd->dim_leaf[d]].group1 != 0)
+				snull |= (uint8) (1U << d);
+		(void) group_of(&x, snull ? snull : (cd->ndims > 0 ? 1 : 0), (int64[SIFT_PREAGG_MAX_DIMS]) {0}, &full);
+	}
 	fold_rows(&x, len, nrows, &full);
 	if (full)
 		return false;

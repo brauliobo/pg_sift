@@ -19,6 +19,7 @@
 #include "agg/vexpr/str.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/preagg_internal.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
 #include "col/granule/granule.h"
@@ -231,13 +232,10 @@ month_boundary_aligned(SiftColOp op, int64 c)
 bool
 sift_agg_preagg_pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind)
 {
-	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d) || (d->flags & SIFT_COLD_LOSSY))
+	if (!sift_agg_preagg_row_dim(d) || d->lane != 0 || sift_col_def_is_wide(d))
 		return false;
-	if (kind != SIFT_PDIM_DICT32 && (d->store != SIFT_COLS_INT || sift_col_def_has_kinds(d)))
-	{
-		if (d->store != SIFT_COLS_INT)
-			return false;
-	}
+	if (kind != SIFT_PDIM_DICT32 && d->store != SIFT_COLS_INT)
+		return false;
 	if (kind == SIFT_PDIM_DICT32 && (d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT))
 		return false;
 	if (kind == SIFT_PDIM_NULLFLAG)
