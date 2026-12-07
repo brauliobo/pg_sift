@@ -814,15 +814,18 @@ SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 
  mem_c1: F19 unkeyed eq + raising HAVING     | f    | t    | 22012 division by zero
 (12 rows)
 
--- Finding 18 (Fix G2 fail-closed plan_may_raise): Limit (-1 / WITH TIES), BitmapAnd/BitmapOr, TidScan, RecursiveUnion, SampleScan across F2 & F1 under default GUCs
+-- Finding 18 + Neon R5 (Fix G2 fail-closed plan_may_raise & cursor fusion):
+-- Limit (-1 / WITH TIES), BitmapAnd/BitmapOr, TidScan, RecursiveUnion, SampleScan,
+-- CustomScan (Sift Window raising WHERE), IndexScan/IndexOnlyScan/BitmapIndexScan (custom BTORDER_PROC),
+-- Append runtime partition pruning (custom HASHEXTENDED_PROC), and top-level SELECT fusion across F2 & F1 under default GUCs
 CREATE TABLE fuse_t2 (
   id int PRIMARY KEY, k int NOT NULL, v float8 NOT NULL, pad text NOT NULL
 ) USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO fuse_t2
 SELECT g, ((g - 1) % 10) + 1,
-  CASE WHEN g = 5000 OR ((g - 1) % 10) + 1 = 10 THEN 1e308::float8 ELSE 1.0::float8 END,
+  CASE WHEN g = 10000 OR ((g - 1) % 10) + 1 = 10 THEN 1e308::float8 ELSE 1.0::float8 END,
   repeat('x', 200)
-FROM generate_series(1, 5000) g;
+FROM generate_series(1, 10000) g;
 SET sift.test_create_format1 = on;
 CREATE TABLE fuse_t1 (LIKE fuse_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
 SET sift.test_create_format1 = off;
@@ -835,10 +838,20 @@ INSERT INTO fuse_c1 SELECT * FROM fuse_t2;
 SET sift.test_create_format1 = on;
 CREATE INDEX fuse_c1_col ON fuse_c1 USING sift_col (id, k, v);
 SET sift.test_create_format1 = off;
-CREATE TABLE aux_fuse (
-  id int PRIMARY KEY, a int NOT NULL, b int NOT NULL, k int NOT NULL, pad text NOT NULL
+-- Auxiliary sift_col table for Sift Window (non-raising k=1..10 except 0-denom in WHERE)
+CREATE TABLE aux_win (
+  id int PRIMARY KEY, k int NOT NULL, pad text NOT NULL
 ) WITH (autovacuum_enabled = false);
-INSERT INTO aux_fuse SELECT g, g % 100, g % 100, (g % 5) + 1, repeat('p', 120) FROM generate_series(1, 5000) g;
+INSERT INTO aux_win SELECT g, (g - 1) % 10, repeat('w', 200) FROM generate_series(1, 5000) g;
+CREATE INDEX aux_win_col ON aux_win USING sift_col (id, k);
+CREATE TABLE aux_fuse (
+  id int PRIMARY KEY, a int NOT NULL, b int NOT NULL, k int NOT NULL, u int NOT NULL, pad text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO aux_fuse
+SELECT g, g % 100, g % 100, (g % 5) + 1,
+  CASE WHEN (g * 7919) % 5000 = 4500 THEN 4499 ELSE (g * 7919) % 5000 END,
+  repeat('p', 200)
+FROM generate_series(1, 5000) g;
 CREATE INDEX aux_fuse_a_idx ON aux_fuse (a);
 CREATE INDEX aux_fuse_b_idx ON aux_fuse (b);
 CREATE FUNCTION ties_lt(int, int) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT $1 < $2';
@@ -850,6 +863,41 @@ CREATE OPERATOR FAMILY my_ties_fam USING btree;
 CREATE OPERATOR CLASS my_ties_ops FOR TYPE int USING btree FAMILY my_ties_fam AS
   OPERATOR 1 <<!, OPERATOR 3 ===!, FUNCTION 1 ties_cmp(int, int);
 CREATE INDEX aux_fuse_k_ties ON aux_fuse USING btree (k my_ties_ops);
+-- Non-inlined plpgsql operators (=!, >=!) whose BTORDER_PROC raises only on key 4500 (never stored in aux_fuse)
+CREATE FUNCTION idx_eq(int, int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN $1 = $2; END';
+CREATE FUNCTION idx_lt(int, int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN $1 < $2; END';
+CREATE FUNCTION idx_le(int, int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN $1 <= $2; END';
+CREATE FUNCTION idx_ge(int, int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN $1 >= $2; END';
+CREATE FUNCTION idx_gt(int, int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN $1 > $2; END';
+CREATE FUNCTION idx_cmp(int, int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF $1 = 4500 OR $2 = 4500 THEN RAISE EXCEPTION 'idx_cmp_boom % vs %', $1, $2; END IF;
+  RETURN CASE WHEN $1 < $2 THEN -1 WHEN $1 > $2 THEN 1 ELSE 0 END;
+END $$;
+CREATE OPERATOR <! (LEFTARG = int, RIGHTARG = int, PROCEDURE = idx_lt, RESTRICT = scalarltsel, JOIN = scalarltjoinsel);
+CREATE OPERATOR <=! (LEFTARG = int, RIGHTARG = int, PROCEDURE = idx_le, RESTRICT = scalarlesel, JOIN = scalarlejoinsel);
+CREATE OPERATOR =! (LEFTARG = int, RIGHTARG = int, PROCEDURE = idx_eq, RESTRICT = eqsel, JOIN = eqjoinsel);
+CREATE OPERATOR >=! (LEFTARG = int, RIGHTARG = int, PROCEDURE = idx_ge, RESTRICT = scalargesel, JOIN = scalargejoinsel);
+CREATE OPERATOR >! (LEFTARG = int, RIGHTARG = int, PROCEDURE = idx_gt, RESTRICT = scalargtsel, JOIN = scalargtjoinsel);
+CREATE OPERATOR FAMILY idx_raise_fam USING btree;
+CREATE OPERATOR CLASS idx_raise_ops FOR TYPE int USING btree FAMILY idx_raise_fam AS
+  OPERATOR 1 <!, OPERATOR 2 <=!, OPERATOR 3 =!, OPERATOR 4 >=!, OPERATOR 5 >!,
+  FUNCTION 1 idx_cmp(int, int);
+CREATE INDEX aux_fuse_u_raise ON aux_fuse USING btree (u idx_raise_ops);
+-- Hash-partitioned table with raising HASHEXTENDED_PROC for runtime partition pruning
+CREATE FUNCTION pr_hash_ext(int, int8) RETURNS int8 LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF $1 < 0 THEN RAISE EXCEPTION 'pr_hash_boom %', $1; END IF;
+  RETURN hashint4extended($1, $2);
+END $$;
+CREATE OPERATOR FAMILY pr_hfam USING hash;
+CREATE OPERATOR CLASS pr_int_hash FOR TYPE int USING hash FAMILY pr_hfam AS
+  OPERATOR 1 = (int, int),
+  FUNCTION 2 pr_hash_ext(int, int8);
+CREATE TABLE part_pr (k int NOT NULL, v int NOT NULL) PARTITION BY HASH (k pr_int_hash);
+CREATE TABLE part_pr_0 PARTITION OF part_pr FOR VALUES WITH (MODULUS 2, REMAINDER 0);
+CREATE TABLE part_pr_1 PARTITION OF part_pr FOR VALUES WITH (MODULUS 2, REMAINDER 1);
+INSERT INTO part_pr SELECT g, g FROM generate_series(1, 100) g;
 CREATE FUNCTION bm_raise(x int) RETURNS int LANGUAGE plpgsql STABLE AS $$
 BEGIN RETURN 1 / (x - 1); END $$;
 CREATE FUNCTION tid_raise(x int) RETURNS tid LANGUAGE plpgsql STABLE AS $$
@@ -869,7 +917,7 @@ CREATE OPERATOR CLASS ru_u_bops DEFAULT FOR TYPE ru_u USING btree FAMILY ru_u_bf
 CREATE OPERATOR FAMILY ru_u_hfam USING hash;
 CREATE OPERATOR CLASS ru_u_hops DEFAULT FOR TYPE ru_u USING hash FAMILY ru_u_hfam AS
   OPERATOR 1 =, FUNCTION 1 ru_u_hash(ru_u);
-VACUUM (FREEZE, ANALYZE) fuse_t2, fuse_t1, fuse_c2, fuse_c1, aux_fuse;
+VACUUM (FREEZE, ANALYZE) fuse_t2, fuse_t1, fuse_c2, fuse_c1, aux_win, aux_fuse, part_pr;
 CREATE FUNCTION plan_has_node(q text, pat text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE l text;
 BEGIN
@@ -879,7 +927,48 @@ BEGIN
   END LOOP;
   RETURN false;
 END $$;
--- Verify Sift Aggregate runs under default GUCs on all 4 flavors and sibling arms produce expected PG plan nodes
+-- Direct EXECUTE q parity helper (NO jsonb_agg(to_jsonb(t)) wrapper so plan_exec_unconditional walks Append directly)
+CREATE FUNCTION check_fuse_err(label text, q text)
+RETURNS TABLE (name text, same bool, outcome text) LANGUAGE plpgsql AS $$
+DECLARE
+  pg_state text := 'ok';
+  sf_state text := 'ok';
+BEGIN
+  BEGIN
+    SET LOCAL sift.enable_agg = off;
+    EXECUTE q;
+  EXCEPTION WHEN OTHERS THEN
+    pg_state := SQLSTATE;
+  END;
+  BEGIN
+    SET LOCAL sift.enable_agg = on;
+    EXECUTE q;
+  EXCEPTION WHEN OTHERS THEN
+    sf_state := SQLSTATE;
+  END;
+  name := label;
+  same := (pg_state = sf_state);
+  outcome := sf_state;
+  RETURN NEXT;
+END $$;
+CREATE FUNCTION check_fuse_shared(label text, q text, min_shared int)
+RETURNS TABLE (name text, same bool, outcome text, fused_ok bool) LANGUAGE plpgsql AS $$
+DECLARE
+  plan_txt text;
+  m        text[];
+  shared   int := 0;
+BEGIN
+  SELECT e.same, e.outcome INTO same, outcome FROM check_fuse_err(label, q) e;
+  SET LOCAL sift.enable_agg = on;
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q INTO plan_txt;
+  FOR m IN SELECT regexp_matches(plan_txt, '"Aggregates Sharing Scan": (\d+)', 'g') LOOP
+    IF m[1]::int > shared THEN shared := m[1]::int; END IF;
+  END LOOP;
+  name := label;
+  fused_ok := (shared >= min_shared);
+  RETURN NEXT;
+END $$;
+-- Verify Sift Aggregate runs under default GUCs on all 4 flavors and sibling arms produce expected plan nodes
 SELECT t, pushed(format('SELECT k, sum(v) FROM %s GROUP BY k', t)) AS sift_pushed
 FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t;
     t    | sift_pushed 
@@ -897,21 +986,45 @@ FROM (VALUES
   ('BitmapOr', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse WHERE a = 1 OR b = bm_raise((SELECT 1 OFFSET 0))$q$, 'BitmapOr'),
   ('TidScan', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse WHERE ctid = tid_raise((SELECT 1 OFFSET 0))$q$, 'Tid Scan'),
   ('RecursiveUnion', $q$WITH RECURSIVE r(u) AS (SELECT ROW(1)::ru_u UNION SELECT ROW(2)::ru_u FROM r) SELECT 1 AS arm, 0 AS k, count(*)::text FROM r$q$, 'Recursive Union'),
-  ('SampleScan', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse TABLESAMPLE BERNOULLI(-1)$q$, 'Sample Scan')
+  ('SampleScan', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM aux_fuse TABLESAMPLE BERNOULLI(-1)$q$, 'Sample Scan'),
+  ('SiftWindow', $q$SELECT 1 AS arm, k, (count(*) OVER (PARTITION BY k))::text FROM aux_win WHERE 1 / k > 0$q$, 'Custom Scan \(Sift Window\)'),
+  ('IndexOnlyScan', $q$SELECT 1 AS arm, 0 AS k, u::text FROM aux_fuse WHERE u =! 4500$q$, 'Index Only Scan using aux_fuse_u_raise'),
+  ('IndexScan', $q$SELECT 1 AS arm, 0 AS k, pad FROM aux_fuse WHERE u =! 4500$q$, 'Index Scan using aux_fuse_u_raise'),
+  ('BitmapIndexScan', $q$SELECT 1 AS arm, 0 AS k, count(pad)::text FROM aux_fuse WHERE u >=! 4500$q$, 'Bitmap Index Scan on aux_fuse_u_raise'),
+  ('AppendPartPrune', $q$SELECT 1 AS arm, 0 AS k, count(*)::text FROM part_pr WHERE k = (SELECT -1 OFFSET 0)$q$, 'Append')
 ) v(label, q, pat);
-     label      | has_node 
-----------------+----------
- Limit          | t
- BitmapAnd      | t
- BitmapOr       | t
- TidScan        | t
- RecursiveUnion | t
- SampleScan     | t
-(6 rows)
+      label      | has_node 
+-----------------+----------
+ Limit           | t
+ BitmapAnd       | t
+ BitmapOr        | t
+ TidScan         | t
+ RecursiveUnion  | t
+ SampleScan      | t
+ SiftWindow      | t
+ IndexOnlyScan   | t
+ IndexScan       | t
+ BitmapIndexScan | t
+ AppendPartPrune | t
+(11 rows)
 
-SELECT t || ': ' || v.name AS label,
-  runq(format(v.q, t, t), false) = runq(format(v.q, t, t), true) AS same,
-  left(runq(format(v.q, t, t), true), 60) AS outcome
+-- Non-vacuity control: identical 3-arm UNION ALL with safe arm 1 MUST fuse arm 0 + arm 2 (Aggregates Sharing Scan = 2)
+SELECT c.*
+FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t,
+  check_fuse_shared(t || ': F18 safe sibling arm control fuses', format($q$
+    SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 AND id <> 9999 GROUP BY k
+    UNION ALL SELECT 1, 0, count(*)::text FROM aux_fuse WHERE a = -1
+    UNION ALL SELECT 2, k, sum(v)::text FROM %s WHERE k < 10 AND id <> 9999 GROUP BY k$q$, t, t), 2) c;
+                    name                     | same | outcome | fused_ok 
+---------------------------------------------+------+---------+----------
+ fuse_t2: F18 safe sibling arm control fuses | t    | ok      | t
+ fuse_t1: F18 safe sibling arm control fuses | t    | ok      | t
+ fuse_c2: F18 safe sibling arm control fuses | t    | ok      | t
+ fuse_c1: F18 safe sibling arm control fuses | t    | ok      | t
+(4 rows)
+
+-- Direct EXECUTE parity checks (F18 + R5 Findings #1-#3) across all 4 flavors under 100% default GUCs
+SELECT c.*
 FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t, (VALUES
  ('F18 LIMIT -1',
   $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
@@ -944,42 +1057,146 @@ FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t, (VALUES
  ('F18 SampleScan BERNOULLI(-1)',
   $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
      UNION ALL SELECT 1, 0, count(*)::text FROM aux_fuse TABLESAMPLE BERNOULLI(-1)
-     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$)) v(name, q);
-                 label                 | same |                        outcome                        
----------------------------------------+------+-------------------------------------------------------
- fuse_t2: F18 LIMIT -1                 | t    | ERR 2201W LIMIT must not be negative
- fuse_t2: F18 OFFSET -1                | t    | ERR 2201X OFFSET must not be negative
- fuse_t2: F18 WITH TIES custom op      | t    | ERR 22012 division by zero
- fuse_t2: F18 BitmapAnd raising qual   | t    | ERR 22012 division by zero
- fuse_t2: F18 BitmapOr raising qual    | t    | ERR 22012 division by zero
- fuse_t2: F18 TidScan raising tidqual  | t    | ERR 22012 division by zero
- fuse_t2: F18 RecursiveUnion custom eq | t    | ERR P0001 ru_u_eq 2 vs 1
- fuse_t2: F18 SampleScan BERNOULLI(-1) | t    | ERR 2202H sample percentage must be between 0 and 100
- fuse_t1: F18 LIMIT -1                 | t    | ERR 2201W LIMIT must not be negative
- fuse_t1: F18 OFFSET -1                | t    | ERR 2201X OFFSET must not be negative
- fuse_t1: F18 WITH TIES custom op      | t    | ERR 22012 division by zero
- fuse_t1: F18 BitmapAnd raising qual   | t    | ERR 22012 division by zero
- fuse_t1: F18 BitmapOr raising qual    | t    | ERR 22012 division by zero
- fuse_t1: F18 TidScan raising tidqual  | t    | ERR 22012 division by zero
- fuse_t1: F18 RecursiveUnion custom eq | t    | ERR P0001 ru_u_eq 2 vs 1
- fuse_t1: F18 SampleScan BERNOULLI(-1) | t    | ERR 2202H sample percentage must be between 0 and 100
- fuse_c2: F18 LIMIT -1                 | t    | ERR 2201W LIMIT must not be negative
- fuse_c2: F18 OFFSET -1                | t    | ERR 2201X OFFSET must not be negative
- fuse_c2: F18 WITH TIES custom op      | t    | ERR 22012 division by zero
- fuse_c2: F18 BitmapAnd raising qual   | t    | ERR 22012 division by zero
- fuse_c2: F18 BitmapOr raising qual    | t    | ERR 22012 division by zero
- fuse_c2: F18 TidScan raising tidqual  | t    | ERR 22012 division by zero
- fuse_c2: F18 RecursiveUnion custom eq | t    | ERR P0001 ru_u_eq 2 vs 1
- fuse_c2: F18 SampleScan BERNOULLI(-1) | t    | ERR 2202H sample percentage must be between 0 and 100
- fuse_c1: F18 LIMIT -1                 | t    | ERR 2201W LIMIT must not be negative
- fuse_c1: F18 OFFSET -1                | t    | ERR 2201X OFFSET must not be negative
- fuse_c1: F18 WITH TIES custom op      | t    | ERR 22012 division by zero
- fuse_c1: F18 BitmapAnd raising qual   | t    | ERR 22012 division by zero
- fuse_c1: F18 BitmapOr raising qual    | t    | ERR 22012 division by zero
- fuse_c1: F18 TidScan raising tidqual  | t    | ERR 22012 division by zero
- fuse_c1: F18 RecursiveUnion custom eq | t    | ERR P0001 ru_u_eq 2 vs 1
- fuse_c1: F18 SampleScan BERNOULLI(-1) | t    | ERR 2202H sample percentage must be between 0 and 100
-(32 rows)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('R5-1 CustomScan Sift Window raising WHERE',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, k, (count(*) OVER (PARTITION BY k))::text FROM aux_win WHERE 1 / k > 0
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('R5-2 IndexOnlyScan raising BTORDER_PROC',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, u::text FROM aux_fuse WHERE u =! 4500
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('R5-2 IndexScan raising BTORDER_PROC',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, pad FROM aux_fuse WHERE u =! 4500
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('R5-2 BitmapIndexScan raising BTORDER_PROC',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, count(pad)::text FROM aux_fuse WHERE u >=! 4500
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$),
+ ('R5-3 Append runtime partition pruning raising HASHEXTENDED_PROC',
+  $q$SELECT 0 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 GROUP BY k
+     UNION ALL SELECT 1, 0, count(*)::text FROM part_pr WHERE k = (SELECT -1 OFFSET 0)
+     UNION ALL SELECT 2, k, sum(v)::text FROM %s GROUP BY k$q$)) v(name, q),
+  check_fuse_err(t || ': ' || v.name, format(v.q, t, t)) c;
+                                   name                                   | same | outcome 
+--------------------------------------------------------------------------+------+---------
+ fuse_t2: F18 LIMIT -1                                                    | t    | 2201W
+ fuse_t2: F18 OFFSET -1                                                   | t    | 2201X
+ fuse_t2: F18 WITH TIES custom op                                         | t    | 22012
+ fuse_t2: F18 BitmapAnd raising qual                                      | t    | 22012
+ fuse_t2: F18 BitmapOr raising qual                                       | t    | 22012
+ fuse_t2: F18 TidScan raising tidqual                                     | t    | 22012
+ fuse_t2: F18 RecursiveUnion custom eq                                    | t    | P0001
+ fuse_t2: F18 SampleScan BERNOULLI(-1)                                    | t    | 2202H
+ fuse_t2: R5-1 CustomScan Sift Window raising WHERE                       | t    | 22012
+ fuse_t2: R5-2 IndexOnlyScan raising BTORDER_PROC                         | t    | P0001
+ fuse_t2: R5-2 IndexScan raising BTORDER_PROC                             | t    | P0001
+ fuse_t2: R5-2 BitmapIndexScan raising BTORDER_PROC                       | t    | P0001
+ fuse_t2: R5-3 Append runtime partition pruning raising HASHEXTENDED_PROC | t    | P0001
+ fuse_t1: F18 LIMIT -1                                                    | t    | 2201W
+ fuse_t1: F18 OFFSET -1                                                   | t    | 2201X
+ fuse_t1: F18 WITH TIES custom op                                         | t    | 22012
+ fuse_t1: F18 BitmapAnd raising qual                                      | t    | 22012
+ fuse_t1: F18 BitmapOr raising qual                                       | t    | 22012
+ fuse_t1: F18 TidScan raising tidqual                                     | t    | 22012
+ fuse_t1: F18 RecursiveUnion custom eq                                    | t    | P0001
+ fuse_t1: F18 SampleScan BERNOULLI(-1)                                    | t    | 2202H
+ fuse_t1: R5-1 CustomScan Sift Window raising WHERE                       | t    | 22012
+ fuse_t1: R5-2 IndexOnlyScan raising BTORDER_PROC                         | t    | P0001
+ fuse_t1: R5-2 IndexScan raising BTORDER_PROC                             | t    | P0001
+ fuse_t1: R5-2 BitmapIndexScan raising BTORDER_PROC                       | t    | P0001
+ fuse_t1: R5-3 Append runtime partition pruning raising HASHEXTENDED_PROC | t    | P0001
+ fuse_c2: F18 LIMIT -1                                                    | t    | 2201W
+ fuse_c2: F18 OFFSET -1                                                   | t    | 2201X
+ fuse_c2: F18 WITH TIES custom op                                         | t    | 22012
+ fuse_c2: F18 BitmapAnd raising qual                                      | t    | 22012
+ fuse_c2: F18 BitmapOr raising qual                                       | t    | 22012
+ fuse_c2: F18 TidScan raising tidqual                                     | t    | 22012
+ fuse_c2: F18 RecursiveUnion custom eq                                    | t    | P0001
+ fuse_c2: F18 SampleScan BERNOULLI(-1)                                    | t    | 2202H
+ fuse_c2: R5-1 CustomScan Sift Window raising WHERE                       | t    | 22012
+ fuse_c2: R5-2 IndexOnlyScan raising BTORDER_PROC                         | t    | P0001
+ fuse_c2: R5-2 IndexScan raising BTORDER_PROC                             | t    | P0001
+ fuse_c2: R5-2 BitmapIndexScan raising BTORDER_PROC                       | t    | P0001
+ fuse_c2: R5-3 Append runtime partition pruning raising HASHEXTENDED_PROC | t    | P0001
+ fuse_c1: F18 LIMIT -1                                                    | t    | 2201W
+ fuse_c1: F18 OFFSET -1                                                   | t    | 2201X
+ fuse_c1: F18 WITH TIES custom op                                         | t    | 22012
+ fuse_c1: F18 BitmapAnd raising qual                                      | t    | 22012
+ fuse_c1: F18 BitmapOr raising qual                                       | t    | 22012
+ fuse_c1: F18 TidScan raising tidqual                                     | t    | 22012
+ fuse_c1: F18 RecursiveUnion custom eq                                    | t    | P0001
+ fuse_c1: F18 SampleScan BERNOULLI(-1)                                    | t    | 2202H
+ fuse_c1: R5-1 CustomScan Sift Window raising WHERE                       | t    | 22012
+ fuse_c1: R5-2 IndexOnlyScan raising BTORDER_PROC                         | t    | P0001
+ fuse_c1: R5-2 IndexScan raising BTORDER_PROC                             | t    | P0001
+ fuse_c1: R5-2 BitmapIndexScan raising BTORDER_PROC                       | t    | P0001
+ fuse_c1: R5-3 Append runtime partition pruning raising HASHEXTENDED_PROC | t    | P0001
+(52 rows)
+
+-- R5 Finding #4: normal top-level SELECT and EXPLAIN (ANALYZE) of raising-arm UNION ALL (raise_mask != 0) must fuse across all 4 flavors
+SELECT c.*
+FROM unnest(ARRAY['fuse_t2', 'fuse_t1', 'fuse_c2', 'fuse_c1']) t,
+  check_fuse_shared(t || ': R5-4 raising-arm UNION ALL fuses', format($q$
+    SELECT 1 AS arm, k, count(*)::text AS res FROM %s WHERE k < 10 AND id <> 9999 GROUP BY k
+    UNION ALL SELECT 2, k, sum(v)::text FROM %s WHERE k < 10 AND id <> 9999 GROUP BY k$q$, t, t), 2) c;
+                   name                    | same | outcome | fused_ok 
+-------------------------------------------+------+---------+----------
+ fuse_t2: R5-4 raising-arm UNION ALL fuses | t    | ok      | t
+ fuse_t1: R5-4 raising-arm UNION ALL fuses | t    | ok      | t
+ fuse_c2: R5-4 raising-arm UNION ALL fuses | t    | ok      | t
+ fuse_c1: R5-4 raising-arm UNION ALL fuses | t    | ok      | t
+(4 rows)
+
+-- Direct top-level simple-query SELECTs (not wrapped in EXPLAIN or PL/pgSQL EXECUTE)
+SELECT 1 AS arm, k, count(*)::text AS res FROM fuse_t2 WHERE k < 10 AND id <> 9999 GROUP BY k
+UNION ALL SELECT 2, k, sum(v)::text FROM fuse_t2 WHERE k < 10 AND id <> 9999 GROUP BY k ORDER BY 1, 2;
+ arm | k | res  
+-----+---+------
+   1 | 1 | 1000
+   1 | 2 | 1000
+   1 | 3 | 1000
+   1 | 4 | 1000
+   1 | 5 | 1000
+   1 | 6 | 1000
+   1 | 7 | 1000
+   1 | 8 | 1000
+   1 | 9 | 999
+   2 | 1 | 1000
+   2 | 2 | 1000
+   2 | 3 | 1000
+   2 | 4 | 1000
+   2 | 5 | 1000
+   2 | 6 | 1000
+   2 | 7 | 1000
+   2 | 8 | 1000
+   2 | 9 | 999
+(18 rows)
+
+SELECT 1 AS arm, k, count(*)::text AS res FROM fuse_c2 WHERE k < 10 AND id <> 9999 GROUP BY k
+UNION ALL SELECT 2, k, sum(v)::text FROM fuse_c2 WHERE k < 10 AND id <> 9999 GROUP BY k ORDER BY 1, 2;
+ arm | k | res  
+-----+---+------
+   1 | 1 | 1000
+   1 | 2 | 1000
+   1 | 3 | 1000
+   1 | 4 | 1000
+   1 | 5 | 1000
+   1 | 6 | 1000
+   1 | 7 | 1000
+   1 | 8 | 1000
+   1 | 9 | 999
+   2 | 1 | 1000
+   2 | 2 | 1000
+   2 | 3 | 1000
+   2 | 4 | 1000
+   2 | 5 | 1000
+   2 | 6 | 1000
+   2 | 7 | 1000
+   2 | 8 | 1000
+   2 | 9 | 999
+(18 rows)
 
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
