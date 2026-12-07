@@ -170,7 +170,7 @@ put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, cons
 	const uint32 len = dict->off[code + 1] - dict->off[code];
 	SiftScopeMapMeasure entry = *m;
 
-	if (len >= sizeof(entry.key) || pg_encoding_verifymbstr(PG_UTF8, key, len) != len)
+	if (len == 0 || len >= sizeof(entry.key) || pg_encoding_verifymbstr(PG_UTF8, key, len) != len)
 		return false;
 	memcpy(entry.key, key, len);
 	sink(arg, &entry, count);
@@ -375,14 +375,11 @@ map_bins(const SiftF2Store *store, SiftScopeMapMeasure *m)
 {
 	const SiftPreaggDecl *dc = store->spec.preagg_decl;
 
-	m->has_bins = 0;
-	memset(m->bin_cut, 0, sizeof(m->bin_cut));
+	m->has_bins = 0, memset(m->bin_cut, 0, sizeof(m->bin_cut));
 	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
 		if (dc->bleaf[b] == m->val_leaf)
 		{
-			m->has_bins = 1;
-			m->bin_cut[0] = dc->bcut[b][0];
-			m->bin_cut[1] = dc->bcut[b][1];
+			m->has_bins = 1, m->bin_cut[0] = dc->bcut[b][0], m->bin_cut[1] = dc->bcut[b][1];
 			return;
 		}
 }
@@ -480,7 +477,7 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 
 			if (freq == 0)
 				continue;
-			if (klen >= sizeof(cand.m.key) || pg_encoding_verifymbstr(PG_UTF8, kstr, (int) klen) != (int) klen)
+			if (klen == 0 || klen >= sizeof(cand.m.key) || pg_encoding_verifymbstr(PG_UTF8, kstr, (int) klen) != (int) klen)
 			{
 				if (ls != NULL)
 					ls->inexact = true;
@@ -491,8 +488,7 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 			cand.count = freq;
 			cand.m.val_leaf = (uint16) v;
 			cand.m.key_leaf = (uint16) key;
-			if (klen > 0)
-				memcpy(cand.m.key, kstr, klen);
+			memcpy(cand.m.key, kstr, klen);
 			rank_add(top, &n, cap, &cand);
 		}
 	}
@@ -565,6 +561,8 @@ sift_f2s_map_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScope
 static bool
 maps_have_key(const SiftScopeMapMeasures *maps, uint16 val_leaf, const char *s, uint32 len)
 {
+	if (len == 0)
+		return false;
 	for (int i = 0; i < maps->n; i++)
 	{
 		const SiftScopeMapMeasure *m = &maps->entry[i];

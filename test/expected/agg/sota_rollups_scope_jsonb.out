@@ -75,8 +75,8 @@ SELECT id, pushed(q) FROM cases ORDER BY id;
 ------+--------
  S24  | t
  S25  | f
- S26a | f
- S26b | f
+ S26a | t
+ S26b | t
  S26c | f
  S27  | f
  S28a | t
@@ -91,7 +91,7 @@ SELECT id, why(q) FROM cases ORDER BY id;
 ------+------------
  S24  | -
  S25  | other
- S26a | cost,scope
+ S26a | cost
  S26b | cost
  S26c | cost,scope
  S27  | cost,scope

@@ -5,7 +5,7 @@
 --   P4: live overlay (L0/DML/pair edits) + 1-key L0 flush / incremental refresh parity
 --   N1: L0 slab / part introduces unstored map key ('extra_k') -> clean fallback & PG parity
 --   N2: SIFT_COLTAG_JNULL ('{"overall": null}') & non-numeric value -> clean fallback & PG parity
---   N3: non-injective m.k derivation refuses COUNT(DISTINCT), allows additive aggs -> PG parity
+--   N3: non-injective m.k derivation refuses COUNT(DISTINCT f.id), allows COUNT(DISTINCT entity_id) & additive aggs -> PG parity
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
@@ -41,6 +41,7 @@ BEGIN
 			AND plan LIKE '%Summary Coverage: Corrected with changes%'
 		WHEN expect = 'fallback' THEN
 			plan NOT LIKE '%Scope Source: Stored summary%'
+		WHEN expect = 'parity' THEN true
 		ELSE false
 	END;
 	test_case := case_name;
@@ -221,6 +222,69 @@ SELECT * FROM pg_temp.check_10f('P3b_dim_where_and_filter', 't_facts_10f_sift', 
 	ORDER BY 1, 2
 $q$, 'stored');
 
+SELECT * FROM pg_temp.check_10f('P2b_coalesce_case_array_minmax_keys', 't_facts_10f_sift', $q$
+	SELECT coalesce(nullif(split_part(m.k, '_', 1), ''), 'overall') AS cat,
+	       CASE m.k WHEN 'overall' THEN 'ov' ELSE coalesce(nullif(split_part(m.k, '_', 2), ''), 'none') END AS sub,
+	       ARRAY[m.k, 'tag'] AS arr,
+	       least(m.k, 'cat2') AS lo,
+	       greatest(m.k, 'a') AS hi,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_facts_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1, 2, 3, 4, 5
+	ORDER BY 1, 2, 3, 4, 5
+$q$, 'stored');
+
+-- Finding #2: IS NULL / CASE WHEN ... IS NULL bin filters must return 0 (never count missing keys)
+SELECT * FROM pg_temp.check_10f('N4_is_null_bin_filter_zero', 't_facts_10f_sift', $q$
+	SELECT m.k,
+	       count(*) FILTER (WHERE (m.v #>> '{}')::float8 IS NULL) AS n_null,
+	       count(CASE WHEN (m.v #>> '{}')::float8 IS NULL THEN 1 END) AS c_null,
+	       count(*) FILTER (WHERE (m.v #>> '{}')::float8 IS NOT NULL) AS n_notnull
+	FROM t_facts_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1
+	ORDER BY 1
+$q$, 'stored');
+
+-- Finding #3: non-map aggregate sum(f.src_id) when ngroups != sp->nmap_active
+SELECT * FROM pg_temp.check_10f('N5_non_map_agg_collapsed_slots_parity', 't_facts_10f_sift', $q$
+	SELECT left(m.k, 1) AS k1,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       sum(f.src_id)
+	FROM t_facts_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1
+	ORDER BY 1
+$q$, 'parity');
+
+-- Finding #4: >= 32 aggregates (34 aggs) must refuse map_each cleanly without UB
+SELECT * FROM pg_temp.check_10f('N6_34_aggs_refuses_map_each', 't_facts_10f_sift', $q$
+	SELECT m.k,
+	       count(*), count(*), count(*), count(*), count(*), count(*), count(*), count(*),
+	       count(*), count(*), count(*), count(*), count(*), count(*), count(*), count(*),
+	       count(*), count(*), count(*), count(*), count(*), count(*), count(*), count(*),
+	       count(*), count(*), count(*), count(*), count(*), count(*), count(*), count(*),
+	       avg((m.v #>> '{}')::float8), sum((m.v #>> '{}')::float8)
+	FROM t_facts_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1
+	ORDER BY 1
+$q$, 'fallback');
+
 -- P4: live overlay (DML + DV + pair edit) + 1-key L0 flush + incremental VACUUM
 INSERT INTO t_facts_10f VALUES
 	(12001, 2, 1, 's0', DATE '2025-08-10', NULL, '{"overall": 9.5, "cat1_sub1": 7.5}'::jsonb),
@@ -334,6 +398,7 @@ SELECT * FROM pg_temp.check_10f('P2_wide_26_keys', 't_wide_10f_sift', $q$
 	SELECT split_part(m.k, '_', 1) AS cat, split_part(m.k, '_', 2) AS sub,
 	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
 	       count(DISTINCT f.id),
+	       count(DISTINCT f.entity_id),
 	       count(DISTINCT f.id) FILTER (WHERE (m.v #>> '{}')::float8 >= 8.0)
 	FROM t_wide_10f f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
@@ -342,6 +407,91 @@ SELECT * FROM pg_temp.check_10f('P2_wide_26_keys', 't_wide_10f_sift', $q$
 	GROUP BY 1, 2
 	ORDER BY 1, 2
 $q$, 'stored');
+
+-- =========================================================================
+-- Section B2: Non-vacuous merged-slot COUNT(DISTINCT entity_id) & RTE_CTE periods
+-- =========================================================================
+CREATE TABLE t_merge_10f (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	src_id int NOT NULL,
+	event_date date NOT NULL,
+	metrics jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+
+-- Entity 1 has 'a_b' only, entity 2 has 'a_b_c' only, entity 3 has both;
+-- merged key ('a','b') must count 3 distinct entities (not 2 + 2 = 4).
+INSERT INTO t_merge_10f
+SELECT
+	g,
+	1 + ((g - 1) % 3),
+	1 + ((g - 1) % 2),
+	DATE '2025-01-01' + (g % 360),
+	CASE (1 + ((g - 1) % 3))
+		WHEN 1 THEN jsonb_build_object('a_b', 4.0 + (g % 5))
+		WHEN 2 THEN jsonb_build_object('a_b_c', 5.0 + (g % 5))
+		ELSE jsonb_build_object('a_b', 6.0 + (g % 5), 'a_b_c', 7.0 + (g % 5))
+	END
+FROM generate_series(1, 2400) g;
+
+VACUUM (FREEZE, ANALYZE) t_merge_10f;
+
+CREATE INDEX t_merge_10f_sift ON t_merge_10f USING sift_col (id, entity_id, src_id, event_date, metrics)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'metrics.* float8',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> t_gm_10f(entity_id, group_id) using t_gm_10f_active max_multiplicity(3)'
+);
+
+SELECT * FROM pg_temp.check_10f('P5_merged_slots_dist_ent_nonvacuous', 't_merge_10f_sift', $q$
+	SELECT coalesce(split_part(m.k, '_', 1), 'none') AS cat,
+	       split_part(m.k, '_', 2) AS sub,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id),
+	       count(*)
+	FROM t_merge_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$q$, 'stored');
+
+SELECT * FROM pg_temp.check_10f('P5b_merged_slots_dim_dist_ent', 't_merge_10f_sift', $q$
+	SELECT split_part(m.k, '_', 1) AS cat,
+	       split_part(m.k, '_', 2) AS sub,
+	       f.src_id,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_merge_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1, 2, 3
+	ORDER BY 1, 2, 3
+$q$, 'stored');
+
+-- Multi-reference RTE_CTE periods: map_each.c resolves RTE_CTE -> VALUES;
+-- Stored summary activation awaits Track 10G-A periods.c RTE_CTE support.
+SELECT * FROM pg_temp.check_10f('P5c_rte_cte_periods_parity', 't_merge_10f_sift', $q$
+	WITH periods AS (
+		SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+		                      ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+	),
+	all_dates AS (SELECT period FROM periods)
+	SELECT coalesce(split_part(m.k, '_', 1), 'none') AS cat,
+	       split_part(m.k, '_', 2) AS sub,
+	       p.period,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_merge_10f f
+	JOIN periods p ON f.event_date <@ p.rng
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2, 3
+	ORDER BY 1, 2, 3
+$q$, 'parity');
 
 -- =========================================================================
 -- Section C: Adversarial N2 (JNULL & non-numeric) and N3 (non-injective m.k)
@@ -380,14 +530,14 @@ SELECT * FROM pg_temp.check_10f('N3_non_injective_refuses_dist_id', 't_n3_10f_si
 	GROUP BY 1, 2
 $q$, 'fallback');
 
-SELECT * FROM pg_temp.check_10f('N3_non_injective_refuses_dist_ent', 't_n3_10f_sift', $q$
+SELECT * FROM pg_temp.check_10f('N3_non_injective_allows_dist_ent', 't_n3_10f_sift', $q$
 	SELECT split_part(m.k, '_', 1) AS cat, split_part(m.k, '_', 2) AS sub,
 	       avg((m.v #>> '{}')::float8), count(DISTINCT f.entity_id)
 	FROM t_n3_10f f
 	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
 	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
 	GROUP BY 1, 2
-$q$, 'fallback');
+$q$, 'stored');
 
 SELECT * FROM pg_temp.check_10f('N3_non_injective_allows_additive', 't_n3_10f_sift', $q$
 	SELECT split_part(m.k, '_', 1) AS cat, split_part(m.k, '_', 2) AS sub,
@@ -453,5 +603,119 @@ SELECT * FROM pg_temp.check_10f('N2_nonnumeric_falls_back', 't_n2_10f_sift', $q$
 	GROUP BY 1
 $q$, 'fallback');
 
-DROP TABLE t_n2_10f, t_n3_10f, t_wide_10f, t_facts_10f, t_gm_10f CASCADE;
+-- Finding #5: empty-string JSONB key '' must NOT mark complete=1 or drop '' rows
+CREATE TABLE t_empty_key_10f (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date date NOT NULL,
+	metrics jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_empty_key_10f
+SELECT g, 1 + (g % 3), DATE '2025-01-01' + (g % 90),
+       jsonb_build_object('', (g % 5) + 1.0, 'overall', (g % 7) + 2.0)
+FROM generate_series(1, 300) g;
+VACUUM (FREEZE, ANALYZE) t_empty_key_10f;
+CREATE INDEX t_empty_key_10f_sift ON t_empty_key_10f USING sift_col (id, entity_id, event_date, metrics)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'metrics.* float8',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> t_gm_10f(entity_id, group_id) using t_gm_10f_active max_multiplicity(3)'
+);
+SELECT * FROM pg_temp.check_10f('N7_empty_key_not_dropped', 't_empty_key_10f_sift', $q$
+	SELECT m.k, count(*), sum((m.v #>> '{}')::float8)
+	FROM t_empty_key_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1
+	ORDER BY 1
+$q$, 'fallback');
+
+-- Finding #7: narrower/incompatible casts must preserve 22P02 / 22003 errors
+CREATE TABLE t_cast_10f (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date date NOT NULL,
+	metrics jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_cast_10f
+SELECT g, 1 + (g % 3), DATE '2025-01-01' + (g % 30),
+       CASE WHEN g = 1 THEN '{"overall": 5.5}'::jsonb
+            WHEN g = 2 THEN '{"overall": 1e300}'::jsonb
+            ELSE jsonb_build_object('overall', (g % 5) + 1.0) END
+FROM generate_series(1, 100) g;
+VACUUM (FREEZE, ANALYZE) t_cast_10f;
+CREATE INDEX t_cast_10f_sift ON t_cast_10f USING sift_col (id, entity_id, event_date, metrics)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'metrics.* float8',
+	buckets = 'metrics.*: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> t_gm_10f(entity_id, group_id) using t_gm_10f_active max_multiplicity(3)'
+);
+
+CREATE TABLE t_int_cast_10f (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date date NOT NULL,
+	metrics jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_int_cast_10f
+SELECT g, 1 + (g % 3), DATE '2025-01-01' + (g % 30),
+       jsonb_build_object('overall', 100000 + g)
+FROM generate_series(1, 100) g;
+VACUUM (FREEZE, ANALYZE) t_int_cast_10f;
+CREATE INDEX t_int_cast_10f_sift ON t_int_cast_10f USING sift_col (id, entity_id, event_date, metrics)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'metrics.* int8',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> t_gm_10f(entity_id, group_id) using t_gm_10f_active max_multiplicity(3)'
+);
+
+CREATE FUNCTION pg_temp.check_10f_err(case_name text, q text, want_sqlstate text)
+RETURNS TABLE (test_case text, ok boolean) LANGUAGE plpgsql AS $$
+DECLARE got_sift text := 'OK'; got_pg text := 'OK';
+BEGIN
+	BEGIN
+		SET LOCAL sift.enable_agg = on;
+		EXECUTE q;
+	EXCEPTION WHEN OTHERS THEN
+		got_sift := SQLSTATE;
+	END;
+	BEGIN
+		SET LOCAL sift.enable_agg = off;
+		EXECUTE q;
+	EXCEPTION WHEN OTHERS THEN
+		got_pg := SQLSTATE;
+	END;
+	test_case := case_name;
+	ok := (got_sift = want_sqlstate AND got_pg = want_sqlstate);
+	RETURN NEXT;
+END $$;
+
+SELECT * FROM pg_temp.check_10f_err('N8_float8_cast_int4_22P02', $q$
+	SELECT m.k, count((m.v #>> '{}')::int4) FROM t_cast_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10) GROUP BY 1
+$q$, '22P02');
+SELECT * FROM pg_temp.check_10f_err('N8_float8_cast_float4_22003', $q$
+	SELECT m.k, min((m.v #>> '{}')::float4) FROM t_cast_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10) GROUP BY 1
+$q$, '22003');
+SELECT * FROM pg_temp.check_10f_err('N8_float8_filter_int4_22P02', $q$
+	SELECT m.k, count(*) FILTER (WHERE (m.v #>> '{}')::int4 >= 6) FROM t_cast_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10) GROUP BY 1
+$q$, '22P02');
+SELECT * FROM pg_temp.check_10f_err('N8_int8_cast_int2_22003', $q$
+	SELECT m.k, sum((m.v #>> '{}')::int2) FROM t_int_cast_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10) GROUP BY 1
+$q$, '22003');
+SELECT * FROM pg_temp.check_10f('P6_int8_lossless_casts_stored', 't_int_cast_10f_sift', $q$
+	SELECT m.k, sum((m.v #>> '{}')::int8), sum((m.v #>> '{}')::numeric), count(*)
+	FROM t_int_cast_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1 ORDER BY 1
+$q$, 'stored');
+
+DROP TABLE t_int_cast_10f, t_cast_10f, t_empty_key_10f, t_n2_10f, t_n3_10f, t_merge_10f, t_wide_10f, t_facts_10f, t_gm_10f CASCADE;
 RESET TimeZone;

@@ -73,7 +73,7 @@ sift_scope_merge_begin(const ScopeSpec *spec)
 		{
 			if (!spec->by_member)
 				merge->shape.ndsets = Max(merge->shape.ndsets, agg->fclause == SCOPE_FCLAUSE_DIST_NOTNULL ? 2 : 1);
-			if (agg->fclause == SCOPE_FCLAUSE_DIST_NOTNULL && !(spec->map_agg_mask & (UINT32_C(1) << i)))
+			if (agg->fclause == SCOPE_FCLAUSE_DIST_NOTNULL && !(i < 32 && ((spec->map_agg_mask >> i) & 1U)))
 			{
 				merge->shape.nmeas = Max(merge->shape.nmeas, agg->arg.attno + 1);
 				if (merge->dset1_meas == -1)
@@ -82,7 +82,7 @@ sift_scope_merge_begin(const ScopeSpec *spec)
 					merge->dset1_meas = -2;
 			}
 		}
-		else if (agg->kind != SAGG_COUNT_STAR && !(spec->map_agg_mask & (UINT32_C(1) << i)))
+		else if (agg->kind != SAGG_COUNT_STAR && !(i < 32 && ((spec->map_agg_mask >> i) & 1U)))
 			merge->shape.nmeas = Max(merge->shape.nmeas, agg->arg.attno + 1);
 	}
 	if (spec->map_each)
@@ -234,7 +234,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 	if (bytes > 0)
 		memset(leaf, 0, bytes);
 	for (int i = 0; i < spec->naggs; i++)
-		if (!(spec->map_agg_mask & (UINT32_C(1) << i)) && spec->agg[i].kind != SAGG_COUNT_STAR &&
+		if (!(i < 32 && ((spec->map_agg_mask >> i) & 1U)) && spec->agg[i].kind != SAGG_COUNT_STAR &&
 			(spec->agg[i].kind != SAGG_COUNT_DISTINCT || spec->agg[i].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
 		{
 			const int	att = spec->agg[i].arg.attno;

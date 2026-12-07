@@ -125,6 +125,67 @@ map_rel_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Relids all_rels)
 	return true;
 }
 
+static bool
+period_rte_nrows(PlannerInfo *root, const RangeTblEntry *rte, int *nrows_out)
+{
+	PlannerInfo *owner = root;
+	const CommonTableExpr *cte = NULL;
+	const Query *cq;
+	const RangeTblEntry *vrte;
+	int			ncols;
+
+	if (rte->rtekind == RTE_VALUES)
+	{
+		if (rte->securityQuals != NIL || rte->lateral)
+			return false;
+		*nrows_out = list_length(rte->values_lists);
+		return true;
+	}
+	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->securityQuals != NIL)
+		return false;
+	for (Index up = rte->ctelevelsup; up > 0 && owner != NULL; up--)
+		owner = owner->parent_root;
+	if (owner == NULL)
+		return false;
+	foreach_node(CommonTableExpr, c, owner->parse->cteList)
+		if (strcmp(c->ctename, rte->ctename) == 0)
+			cte = c;
+	if (cte == NULL || cte->cterecursive || !IsA(cte->ctequery, Query))
+		return false;
+	cq = (const Query *) cte->ctequery;
+	if (cq->commandType != CMD_SELECT || cq->hasModifyingCTE || cq->hasAggs || cq->hasWindowFuncs ||
+		cq->hasTargetSRFs || cq->hasDistinctOn || cq->hasSubLinks || cq->hasRowSecurity ||
+		cq->setOperations != NULL || cq->distinctClause != NIL || cq->groupClause != NIL ||
+		cq->groupingSets != NIL || cq->havingQual != NULL || cq->sortClause != NIL ||
+		cq->limitCount != NULL || cq->limitOffset != NULL || cq->cteList != NIL ||
+		cq->rowMarks != NIL || cq->jointree == NULL || cq->jointree->quals != NULL ||
+		list_length(cq->jointree->fromlist) != 1 || !IsA(linitial(cq->jointree->fromlist), RangeTblRef) ||
+		list_length(cq->rtable) != 1)
+		return false;
+	vrte = linitial_node(RangeTblEntry, cq->rtable);
+	if (vrte->rtekind != RTE_VALUES || vrte->values_lists == NIL || vrte->securityQuals != NIL || vrte->lateral)
+		return false;
+	ncols = list_length(linitial_node(List, vrte->values_lists));
+	foreach_ptr(List, row, vrte->values_lists)
+		foreach_ptr(Node, expr, row)
+			if (!IsA(expr, Const))
+				return false;
+	foreach_node(TargetEntry, te, cq->targetList)
+	{
+		const Node *e = sift_agg_strip_relabel((Node *) te->expr);
+
+		if (te->resjunk)
+			return false;
+		if (IsA(e, Const))
+			continue;
+		if (!IsA(e, Var) || ((const Var *) e)->varno != 1 || ((const Var *) e)->varlevelsup != 0 ||
+			((const Var *) e)->varattno < 1 || ((const Var *) e)->varattno > ncols)
+			return false;
+	}
+	*nrows_out = list_length(vrte->values_lists);
+	return true;
+}
+
 bool
 sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
 							RelOptInfo *out, GroupPathExtraData *extra)
@@ -145,6 +206,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	while ((r = bms_next_member(rels, r)) >= 0)
 	{
 		RelOptInfo *rel = root->simple_rel_array[r];
+		int			nrows = 0;
 
 		if (map_rel_fn(root, rel, NULL, NULL, NULL))
 		{
@@ -152,11 +214,10 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 				return false;
 			map_rel = rel;
 		}
-		else if (planner_rt_fetch(r, root)->rtekind == RTE_VALUES)
+		else if (period_rte_nrows(root, planner_rt_fetch(r, root), &nrows))
 		{
 			if (period_rel != NULL || rel->baserestrictinfo != NIL || rel->has_eclass_joins ||
-				rel->lateral_relids != NULL ||
-				list_length(planner_rt_fetch(r, root)->values_lists) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
+				rel->lateral_relids != NULL || nrows > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
 				return false;
 			period_rel = rel;
 		}
@@ -280,6 +341,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 typedef struct MapKeyCheckCtx
 {
 	Index		map_relid;
+	int			case_depth;
 	bool		bad;
 	bool		saw_var;
 } MapKeyCheckCtx;
@@ -289,56 +351,70 @@ map_key_walk(Node *n, MapKeyCheckCtx *ctx)
 {
 	if (n == NULL || ctx->bad)
 		return ctx->bad;
-	if (!agg_coll_det(exprCollation(n)))
+	switch (nodeTag(n))
 	{
-		ctx->bad = true;
-		return true;
-	}
-	if (IsA(n, Var))
-	{
-		const Var  *v = (const Var *) n;
+		case T_List: case T_IntList: case T_OidList: case T_XidList:
+		case T_CaseWhen: case T_TargetEntry:
+		case T_BoolExpr: case T_NullTest: case T_BooleanTest:
+		case T_RowExpr: case T_ConvertRowtypeExpr: case T_NamedArgExpr:
+			return expression_tree_walker(n, map_key_walk, ctx);
+		case T_SQLValueFunction:
+			return false;
+		case T_Const:
+			return (ctx->bad = !agg_coll_det(((const Const *) n)->constcollid));
+		case T_Var:
+			{
+				const Var  *v = (const Var *) n;
 
-		if (v->varno != ctx->map_relid || v->varattno != 1 || v->varlevelsup != 0 ||
-			!agg_coll_det(v->varcollid))
-		{
-			ctx->bad = true;
-			return true;
-		}
-		ctx->saw_var = true;
-		return false;
+				ctx->bad = v->varno != ctx->map_relid || v->varattno != 1 || v->varlevelsup != 0 ||
+					!agg_coll_det(v->varcollid);
+				ctx->saw_var |= !ctx->bad;
+				return ctx->bad;
+			}
+		case T_CaseTestExpr:
+			return (ctx->bad = ctx->case_depth <= 0 || !agg_coll_det(((const CaseTestExpr *) n)->collation));
+		case T_CaseExpr:
+		case T_ArrayCoerceExpr:
+			{
+				bool		r;
+
+				if (!agg_coll_det(exprCollation(n)))
+					return (ctx->bad = true);
+				ctx->case_depth++;
+				r = expression_tree_walker(n, map_key_walk, ctx);
+				ctx->case_depth--;
+				return r;
+			}
+		case T_OpExpr: case T_DistinctExpr: case T_NullIfExpr:
+			if (!agg_coll_det(((const OpExpr *) n)->opcollid) || !agg_coll_det(((const OpExpr *) n)->inputcollid))
+				return (ctx->bad = true);
+			return expression_tree_walker(n, map_key_walk, ctx);
+		case T_FuncExpr:
+			if (!agg_coll_det(((const FuncExpr *) n)->funccollid) || !agg_coll_det(((const FuncExpr *) n)->inputcollid))
+				return (ctx->bad = true);
+			return expression_tree_walker(n, map_key_walk, ctx);
+		case T_ScalarArrayOpExpr:
+			if (!agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid))
+				return (ctx->bad = true);
+			return expression_tree_walker(n, map_key_walk, ctx);
+		case T_MinMaxExpr:
+			if (!agg_coll_det(((const MinMaxExpr *) n)->minmaxcollid) || !agg_coll_det(((const MinMaxExpr *) n)->inputcollid))
+				return (ctx->bad = true);
+			return expression_tree_walker(n, map_key_walk, ctx);
+		case T_RowCompareExpr:
+			foreach_oid(coll, ((const RowCompareExpr *) n)->inputcollids)
+				if (!agg_coll_det(coll))
+					return (ctx->bad = true);
+			return expression_tree_walker(n, map_key_walk, ctx);
+		case T_RelabelType: case T_CoerceViaIO: case T_CoerceToDomain:
+		case T_CollateExpr: case T_CoalesceExpr: case T_ArrayExpr:
+		case T_FieldSelect: case T_SubscriptingRef:
+			if (!agg_coll_det(exprCollation(n)))
+				return (ctx->bad = true);
+			return expression_tree_walker(n, map_key_walk, ctx);
+		default:
+			return (ctx->bad = true);
 	}
-	if (IsA(n, Aggref) || IsA(n, WindowFunc) || IsA(n, GroupingFunc) || IsA(n, Param) ||
-		IsA(n, SubPlan) || IsA(n, SubLink))
-	{
-		ctx->bad = true;
-		return true;
-	}
-	if (IsA(n, OpExpr) && !agg_coll_det(((const OpExpr *) n)->inputcollid))
-	{
-		ctx->bad = true;
-		return true;
-	}
-	if (IsA(n, FuncExpr) && !agg_coll_det(((const FuncExpr *) n)->inputcollid))
-	{
-		ctx->bad = true;
-		return true;
-	}
-	if (IsA(n, ScalarArrayOpExpr) && !agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid))
-	{
-		ctx->bad = true;
-		return true;
-	}
-	if (IsA(n, NullIfExpr) && !agg_coll_det(((const NullIfExpr *) n)->inputcollid))
-	{
-		ctx->bad = true;
-		return true;
-	}
-	if (IsA(n, DistinctExpr) && !agg_coll_det(((const DistinctExpr *) n)->inputcollid))
-	{
-		ctx->bad = true;
-		return true;
-	}
-	return expression_tree_walker(n, map_key_walk, ctx);
 }
 
 static bool
@@ -346,8 +422,9 @@ map_key_expr_safe(PlannerInfo *root, Index map_relid, Node *n, bool require_var)
 {
 	MapKeyCheckCtx ctx = {.map_relid = map_relid};
 
-	if (n == NULL || contain_volatile_functions(n) || contain_subplans(n) ||
-		agg_node_has_param(n) || agg_planned_expr_may_raise(root, n))
+	if (n == NULL || IsA(n, List) || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList) ||
+		IsA(n, CaseWhen) || IsA(n, TargetEntry) || contain_volatile_functions(n) ||
+		contain_subplans(n) || agg_node_has_param(n) || agg_planned_expr_may_raise(root, n))
 		return false;
 	map_key_walk(n, &ctx);
 	return !ctx.bad && (!require_var || ctx.saw_var);
@@ -515,8 +592,7 @@ sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n)
 	foreach_ptr(Node, e, p->map_out_exprs)
 		if (equal(e, n))
 			return foreach_current_index(e);
-	if (p->spec.nmap_active == 1 && !IsA(n, List) && !IsA(n, TargetEntry) &&
-		map_key_expr_safe(p->root, p->map_rel->relid, n, true) &&
+	if (p->spec.nmap_active == 1 && map_key_expr_safe(p->root, p->map_rel->relid, n, true) &&
 		p->spec.nmap_groups < SCOPE_DIM_GROUPS_MAX)
 	{
 		p->map_out_exprs = lappend(p->map_out_exprs, n);
@@ -540,21 +616,46 @@ is_empty_text_array(const Node *n)
 }
 
 static bool
-is_map_val_var(const ScopePlan *p, const Node *n)
+is_map_var(const ScopePlan *p, const Node *n, AttrNumber attno)
 {
 	const Node *b = sift_agg_strip_relabel((Node *) n);
 
 	return b != NULL && IsA(b, Var) && ((const Var *) b)->varno == p->map_rel->relid &&
-		((const Var *) b)->varattno == 2 && ((const Var *) b)->varlevelsup == 0;
+		((const Var *) b)->varattno == attno && ((const Var *) b)->varlevelsup == 0;
 }
 
 static bool
-is_map_key_var(const ScopePlan *p, const Node *n)
+map_leaf_cast_ok(const ScopePlan *p, Oid typid)
 {
-	const Node *b = sift_agg_strip_relabel((Node *) n);
+	const int	path = p->layout.meas_path[p->spec.map_slots[0]];
+	SiftStoreSchema sch;
+	const SiftColSchema *cs = NULL;
+	bool		int_casts;
 
-	return b != NULL && IsA(b, Var) && ((const Var *) b)->varno == p->map_rel->relid &&
-		((const Var *) b)->varattno == 1 && ((const Var *) b)->varlevelsup == 0;
+	if (path < 1)
+		return false;
+	if (p->index != NULL)
+		cs = sift_col_rel(p->irel)->schema;
+	else if (p->ops->schema(p->spec.relid, true, &sch))
+		cs = sch.leaves;
+	if (cs == NULL || path > cs->ncols)
+		return false;
+	int_casts = p->ops->jsonb != NULL && p->ops->jsonb->exact_values && p->ops->jsonb->int_casts;
+	switch (cs->cols[path - 1].type)
+	{
+		case SIFT_COLT_FLOAT4:
+			return typid == FLOAT4OID;
+		case SIFT_COLT_FLOAT8:
+			return typid == FLOAT8OID;
+		case SIFT_COLT_INT8:
+			return int_casts && (typid == INT8OID || typid == NUMERICOID || typid == FLOAT8OID);
+		case SIFT_COLT_INT4:
+			return int_casts && (typid == INT4OID || typid == INT8OID || typid == NUMERICOID || typid == FLOAT8OID);
+		case SIFT_COLT_INT2:
+			return int_casts && (is_int_oid(typid) || typid == NUMERICOID || typid == FLOAT8OID);
+		default:
+			return false;
+	}
 }
 
 static bool
@@ -569,52 +670,30 @@ match_map_val_extract(const ScopePlan *p, const Node *n, Oid *typid_out)
 	{
 		const FuncExpr *fe = (const FuncExpr *) b;
 
-		if (fe->funcid == F_FLOAT8_JSONB || fe->funcid == F_NUMERIC_JSONB || fe->funcid == F_FLOAT4_JSONB ||
-			fe->funcid == F_INT8_JSONB || fe->funcid == F_INT4_JSONB || fe->funcid == F_INT2_JSONB)
-		{
-			if (!SIFT_JSON_NULL_CAST_RAISES && is_map_val_var(p, linitial(fe->args)))
-			{
-				*typid_out = fe->funcresulttype;
-				return true;
-			}
-		}
+		if ((fe->funcid == F_FLOAT8_JSONB || fe->funcid == F_NUMERIC_JSONB || fe->funcid == F_FLOAT4_JSONB ||
+			 fe->funcid == F_INT8_JSONB || fe->funcid == F_INT4_JSONB || fe->funcid == F_INT2_JSONB) &&
+			!SIFT_JSON_NULL_CAST_RAISES && is_map_var(p, linitial(fe->args), 2) &&
+			map_leaf_cast_ok(p, fe->funcresulttype))
+			return (*typid_out = fe->funcresulttype), true;
 		return false;
 	}
-	if (IsA(b, CoerceViaIO))
-	{
-		const CoerceViaIO *cv = (const CoerceViaIO *) b;
-
-		typid = cv->resulttype;
-		b = sift_agg_strip_relabel((Node *) cv->arg);
-		if (b == NULL)
-			return false;
-	}
-	else
+	if (!IsA(b, CoerceViaIO))
 		return false;
-	if (typid != FLOAT8OID && typid != FLOAT4OID && typid != NUMERICOID && !is_int_oid(typid))
+	typid = ((const CoerceViaIO *) b)->resulttype;
+	b = sift_agg_strip_relabel((Node *) ((const CoerceViaIO *) b)->arg);
+	if (b == NULL || !map_leaf_cast_ok(p, typid))
 		return false;
 	if (p->map_is_text)
+		return is_map_var(p, b, 2) ? ((*typid_out = typid), true) : false;
+	if (IsA(b, OpExpr) || IsA(b, FuncExpr))
 	{
-		if (!is_map_val_var(p, b))
-			return false;
-		*typid_out = typid;
-		return true;
-	}
-	if (IsA(b, OpExpr) && get_opcode(((const OpExpr *) b)->opno) == F_JSONB_EXTRACT_PATH_TEXT &&
-		list_length(((const OpExpr *) b)->args) == 2 &&
-		is_map_val_var(p, linitial(((const OpExpr *) b)->args)) &&
-		is_empty_text_array(lsecond(((const OpExpr *) b)->args)))
-	{
-		*typid_out = typid;
-		return true;
-	}
-	if (IsA(b, FuncExpr) && ((const FuncExpr *) b)->funcid == F_JSONB_EXTRACT_PATH_TEXT &&
-		list_length(((const FuncExpr *) b)->args) == 2 &&
-		is_map_val_var(p, linitial(((const FuncExpr *) b)->args)) &&
-		is_empty_text_array(lsecond(((const FuncExpr *) b)->args)))
-	{
-		*typid_out = typid;
-		return true;
+		const Oid	fn = IsA(b, OpExpr) ? get_opcode(((const OpExpr *) b)->opno) : ((const FuncExpr *) b)->funcid;
+		const List *args = IsA(b, OpExpr) ? ((const OpExpr *) b)->args : ((const FuncExpr *) b)->args;
+
+		if (fn == F_JSONB_EXTRACT_PATH_TEXT && list_length(args) == 2 &&
+			is_map_var(p, linitial(args), 2) && is_empty_text_array(lsecond(args)) &&
+			map_leaf_cast_ok(p, typid))
+			return (*typid_out = typid), true;
 	}
 	return false;
 }
@@ -659,7 +738,7 @@ map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
 
 		if (nt->argisrow || !match_map_val_extract(p, (Node *) nt->arg, &typid))
 			return false;
-		*mask = nt->nulltesttype == IS_NULL ? 32 : 31;
+		*mask = nt->nulltesttype == IS_NULL ? 0 : 31;
 		return true;
 	}
 	if (IsA(n, OpExpr))
@@ -680,9 +759,7 @@ map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
 		{
 			const Node *t = l;
 
-			l = r;
-			r = t;
-			flip = 1;
+			l = r, r = t, flip = 1;
 		}
 		if (!IsA(r, Const) || !const_double_val((const Const *) r, &v) ||
 			!match_map_val_extract(p, l, &typid))
@@ -693,32 +770,17 @@ map_bin_filter(const ScopePlan *p, const Node *n, int *mask)
 			return false;
 		if (flip && st != BTEqualStrategyNumber && st != AGG_OP_NE)
 			st = BTGreaterStrategyNumber + BTLessStrategyNumber - st;
-		switch (st)
-		{
-			case BTEqualStrategyNumber:
-				*mask = ci == 0 ? 0x02 : 0x08;
-				return true;
-			case AGG_OP_NE:
-				*mask = ci == 0 ? 0x1D : 0x17;
-				return true;
-			case BTLessStrategyNumber:
-				*mask = ci == 0 ? 0x01 : 0x07;
-				return true;
-			case BTLessEqualStrategyNumber:
-				*mask = ci == 0 ? 0x03 : 0x0F;
-				return true;
-			case BTGreaterStrategyNumber:
-				*mask = ci == 0 ? 0x1C : 0x10;
-				return true;
-			default:
-				*mask = ci == 0 ? 0x1E : 0x18;
-				return true;
-		}
+		*mask = st == BTEqualStrategyNumber ? (ci == 0 ? 0x02 : 0x08) :
+			st == AGG_OP_NE ? (ci == 0 ? 0x1D : 0x17) :
+			st == BTLessStrategyNumber ? (ci == 0 ? 0x01 : 0x07) :
+			st == BTLessEqualStrategyNumber ? (ci == 0 ? 0x03 : 0x0F) :
+			st == BTGreaterStrategyNumber ? (ci == 0 ? 0x1C : 0x10) : (ci == 0 ? 0x1E : 0x18);
+		return true;
 	}
 	if (IsA(n, BoolExpr))
 	{
 		const BoolExpr *be = (const BoolExpr *) n;
-		int			acc = be->boolop == AND_EXPR ? 63 : 0;
+		int			acc = be->boolop == AND_EXPR ? 31 : 0;
 
 		if (be->boolop != AND_EXPR && be->boolop != OR_EXPR)
 			return false;
@@ -745,13 +807,8 @@ map_val_type_ok(const ScopePlan *p, Oid typid, SiftAggKind kind)
 	if (kind == SAGG_COUNT)
 		return true;
 	if (is_f8)
-	{
-		if (typid != FLOAT8OID && typid != FLOAT4OID && typid != NUMERICOID)
-			return false;
 		return !sift_agg_exact_float || (kind != SAGG_SUM && kind != SAGG_AVG);
-	}
-	return is_int_oid(typid) || typid == NUMERICOID ||
-		((typid == FLOAT8OID || typid == FLOAT4OID) && !sift_agg_exact_float);
+	return is_int_oid(typid) || typid == NUMERICOID || (typid == FLOAT8OID && !sift_agg_exact_float);
 }
 
 bool
@@ -765,7 +822,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 	Oid			typid = InvalidOid;
 	int			bmask;
 
-	if (!p->spec.map_each)
+	if (!p->spec.map_each || p->spec.naggs >= 32)
 		return false;
 	if (a->aggstar)
 	{
@@ -777,7 +834,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 			else if (map_bin_filter(p, (const Node *) a->aggfilter, &bmask))
 			{
 				g->kind = SAGG_COUNT;
-				g->fclause = bmask + 1;
+				g->fclause = (bmask & 31) + 1;
 			}
 			else
 				return false;
@@ -793,7 +850,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 	}
 	if (sift_agg_scope_member_count(p, a, g))
 	{
-		if (g->fclause != 0 && g->fclause != SCOPE_FCLAUSE_DIST_NOTNULL)
+		if (g->fclause != 0)
 			return false;
 		g->arg.attno = rep;
 		g->fclause = SCOPE_FCLAUSE_DIST_NOTNULL;
@@ -812,7 +869,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 		g->kind = SAGG_COUNT;
 		g->arg = (SiftAggCol) {.attno = rep,.typid = INT8OID};
 		g->restype = written->aggtype;
-		g->fclause = bmask + 1;
+		g->fclause = (bmask & 31) + 1;
 		p->spec.map_agg_mask |= UINT32_C(1) << p->spec.naggs;
 		return true;
 	}
@@ -840,7 +897,7 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 		return true;
 	}
 	arg = ((TargetEntry *) linitial(a->args))->expr;
-	if (kind == SAGG_COUNT && (is_map_key_var(p, (const Node *) arg) || is_map_val_var(p, (const Node *) arg)))
+	if (kind == SAGG_COUNT && (is_map_var(p, (const Node *) arg, 1) || is_map_var(p, (const Node *) arg, 2)))
 		typid = INT8OID;
 	else if (!match_map_val_extract(p, (const Node *) arg, &typid))
 		return false;
@@ -898,6 +955,8 @@ sift_agg_scope_map_each_finalize(ScopePlan *p)
 {
 	if (!p->spec.map_each)
 		return true;
+	if (p->spec.naggs > 32 || (p->has_map_distinct_ent && !p->layout.has_entity_month))
+		return false;
 	p->spec.map_slot_vals = NIL;
 	if (p->spec.nmap_groups > 0)
 	{
@@ -911,7 +970,7 @@ sift_agg_scope_map_each_finalize(ScopePlan *p)
 			p->spec.map_slot_vals = lappend(p->spec.map_slot_vals, row);
 		}
 	}
-	if ((p->has_map_distinct_id || p->has_map_distinct_ent) && p->spec.nmap_active > 1)
+	if (p->has_map_distinct_id && p->spec.nmap_active > 1)
 	{
 		if (p->spec.nmap_groups == 0)
 			return false;

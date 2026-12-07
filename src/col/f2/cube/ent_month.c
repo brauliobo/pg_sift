@@ -680,6 +680,13 @@ em_get(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl)
 	return slot;
 }
 
+static inline Size
+em_mem_used(const SiftEntityMonthAcc *a)
+{
+	return (Size) a->cap * (a->slot_size + (Size) a->ndim_all * sizeof(SiftScopeDim)) +
+		(Size) a->ht_cap * sizeof(uint32) + a->dim_bytes;
+}
+
 void
 sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)
 {
@@ -689,7 +696,7 @@ sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uin
 		return;
 	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && em_aborted(a))
 		return;
-	if (a->n > 0 && (Size) a->cap * a->slot_size + (Size) a->ht_cap * sizeof(uint32) + a->dim_bytes > a->budget && temp_file_limit != 0)
+	if (a->n > 0 && em_mem_used(a) > a->budget && temp_file_limit != 0)
 		em_spill(a);
 	slot = em_get(a, entity_id, month_id, is_excl);
 	if (slot != NULL)
@@ -706,7 +713,7 @@ sift_em_add_row_map(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows 
 		return;
 	if ((++a->calls & (EM_CHECK_STRIDE - 1)) == 0 && em_aborted(a))
 		return;
-	if (a->n > 0 && (Size) a->cap * a->slot_size + (Size) a->ht_cap * sizeof(uint32) + a->dim_bytes > a->budget && temp_file_limit != 0)
+	if (a->n > 0 && em_mem_used(a) > a->budget && temp_file_limit != 0)
 		em_spill(a);
 	month_id = (r->time != NULL && (r->time_null == NULL || !r->time_null[row])) ?
 		sift_scope_month_of(r->time[row]) : SIFT_SCOPE_NO_MONTH;

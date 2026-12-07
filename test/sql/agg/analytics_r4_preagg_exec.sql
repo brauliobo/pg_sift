@@ -15,6 +15,7 @@ DECLARE
 	l text;
 	n_preagg int := 0;
 	n_two int := 0;
+	has_scope_summary bool := false;
 	sift_ans text;
 	pg_ans text;
 BEGIN
@@ -24,6 +25,7 @@ BEGIN
 	FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS off, TIMING off, SUMMARY off) ' || q LOOP
 		n_preagg := n_preagg + coalesce(substring(l from '(\d+) answered from stored aggregates')::int, 0);
 		n_two := n_two + coalesce(substring(l from 'Pre-Aggregated Granules:\s*(\d+)')::int, 0);
+		has_scope_summary := has_scope_summary OR (l LIKE '%Scope Source: Stored summary%');
 	END LOOP;
 	EXECUTE 'SELECT coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''') FROM (' || q || ') t' INTO sift_ans;
 	PERFORM set_config('sift.enable_scan', 'off', true);
@@ -40,7 +42,7 @@ BEGIN
 		label,
 		true,
 		CASE expect_mode
-			WHEN 'map' THEN n_preagg > 0
+			WHEN 'map' THEN n_preagg > 0 OR has_scope_summary
 			WHEN 'two' THEN n_two > 0
 			WHEN 'none' THEN n_preagg = 0 AND n_two = 0
 			ELSE true
