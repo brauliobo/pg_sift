@@ -377,7 +377,7 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 		break;
 	}
 	/* consume the EPQ acknowledgement only after the manifest version check commits to this verdict */
-	if (res == TM_Ok && acked)
+	if (res == TM_Ok && acked && locked != NULL)
 		sift_epq_ack_drop(&rel->rd_locator, tid, cid);
 	if (res == TM_Ok && locked != NULL)
 	{

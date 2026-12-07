@@ -60,7 +60,8 @@ ioss_first(PlanState *ps)
 			mine = w;
 	if (ps->ExecProcNode == ioss_first)
 		ps->ExecProcNode = ioss_real;
-	ps->ExecProcNodeReal = ioss_real;
+	if (ps->ExecProcNodeReal == ioss_first)
+		ps->ExecProcNodeReal = ioss_real;
 	if (mine == NULL)
 		return ioss_real(ps);
 	ioss_pending = list_delete_ptr(ioss_pending, mine);

@@ -258,11 +258,12 @@ take_hook(dlist_head *head, PlanState *ps, ExecProcNodeMtd shim)
 	}
 	if (h->is_real)
 	{
-		ps->ExecProcNodeReal = h->orig;
+		if (ps->ExecProcNodeReal == shim)
+			ps->ExecProcNodeReal = h->orig;
 		if (ps->ExecProcNode == shim)
 			ps->ExecProcNode = h->orig;
 	}
-	else
+	else if (ps->ExecProcNode == shim)
 		ps->ExecProcNode = h->orig;
 	return h;
 }

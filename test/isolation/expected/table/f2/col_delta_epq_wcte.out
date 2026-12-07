@@ -151,3 +151,123 @@ id|  v
  2|110
 (1 row)
 
+
+starting permutation: s1_repro_t1_h s2_heap_oc_trig s1_commit s1_repro_t1_s s2_sift_oc_trig s1_commit
+busy
+----
+f   
+(1 row)
+
+step s1_repro_t1_h: BEGIN; UPDATE iso_epq_trig_heap SET v = v + 10 WHERE id = 1;
+step s2_heap_oc_trig: 
+	INSERT INTO iso_epq_trig_heap VALUES (1, 1, 'a', 'b', 'c', 'd')
+	ON CONFLICT (id) DO UPDATE SET v = iso_epq_trig_heap.v + 1 RETURNING id, v;
+ <waiting ...>
+step s1_commit: COMMIT;
+step s2_heap_oc_trig: <... completed>
+id|  v
+--+---
+ 1|212
+(1 row)
+
+step s1_repro_t1_s: BEGIN; UPDATE iso_epq_trig_sift SET v = v + 10 WHERE id = 1;
+step s2_sift_oc_trig: 
+	INSERT INTO iso_epq_trig_sift VALUES (1, 1, 'a', 'b', 'c', 'd')
+	ON CONFLICT (id) DO UPDATE SET v = iso_epq_trig_sift.v + 1 RETURNING id, v;
+ <waiting ...>
+step s1_commit: COMMIT;
+step s2_sift_oc_trig: <... completed>
+id|  v
+--+---
+ 1|212
+(1 row)
+
+
+starting permutation: s1_repro_t2_h s2_heap_merge_upd s1_commit s1_repro_t2_s s2_sift_merge_upd s1_commit
+busy
+----
+f   
+(1 row)
+
+step s1_repro_t2_h: BEGIN; UPDATE iso_epq_trig_heap SET v = v + 10 WHERE id = 2;
+step s2_heap_merge_upd: 
+	MERGE INTO iso_epq_trig_heap t USING (VALUES (2, 5)) AS s(id, d) ON t.id = s.id
+	WHEN MATCHED THEN UPDATE SET v = t.v + s.d RETURNING t.id, t.v;
+ <waiting ...>
+step s1_commit: COMMIT;
+step s2_heap_merge_upd: <... completed>
+id|  v
+--+---
+ 2|215
+(1 row)
+
+step s1_repro_t2_s: BEGIN; UPDATE iso_epq_trig_sift SET v = v + 10 WHERE id = 2;
+step s2_sift_merge_upd: 
+	MERGE INTO iso_epq_trig_sift t USING (VALUES (2, 5)) AS s(id, d) ON t.id = s.id
+	WHEN MATCHED THEN UPDATE SET v = t.v + s.d RETURNING t.id, t.v;
+ <waiting ...>
+step s1_commit: COMMIT;
+step s2_sift_merge_upd: <... completed>
+id|  v
+--+---
+ 2|215
+(1 row)
+
+
+starting permutation: s1_repro_t3_h s2_heap_merge_del s1_commit s1_repro_t3_s s2_sift_merge_del s1_commit
+busy
+----
+f   
+(1 row)
+
+step s1_repro_t3_h: BEGIN; UPDATE iso_epq_trig_heap SET v = v + 10 WHERE id = 3;
+step s2_heap_merge_del: 
+	MERGE INTO iso_epq_trig_heap t USING (VALUES (3)) AS s(id) ON t.id = s.id
+	WHEN MATCHED THEN DELETE RETURNING t.id, t.v;
+ <waiting ...>
+step s1_commit: COMMIT;
+step s2_heap_merge_del: <... completed>
+id|  v
+--+---
+ 3|110
+(1 row)
+
+step s1_repro_t3_s: BEGIN; UPDATE iso_epq_trig_sift SET v = v + 10 WHERE id = 3;
+step s2_sift_merge_del: 
+	MERGE INTO iso_epq_trig_sift t USING (VALUES (3)) AS s(id) ON t.id = s.id
+	WHEN MATCHED THEN DELETE RETURNING t.id, t.v;
+ <waiting ...>
+step s1_commit: COMMIT;
+step s2_sift_merge_del: <... completed>
+id|  v
+--+---
+ 3|110
+(1 row)
+
+
+starting permutation: s2_reset_a s1_repro_a s2_heap_ioss_oc s1_commit s2_reset_a s1_repro_a s2_sift_ioss_oc s1_commit
+busy
+----
+f   
+(1 row)
+
+step s2_reset_a: UPDATE iso_epq_heap SET v = 1 WHERE id = 1; UPDATE iso_epq_sift SET v = 1 WHERE id = 1;
+step s1_repro_a: BEGIN; UPDATE iso_epq_heap SET v = v + 10 WHERE id = 1; UPDATE iso_epq_sift SET v = v + 10 WHERE id = 1;
+step s2_heap_ioss_oc: SELECT id, v FROM iso_epq_ioss_oc('iso_epq_heap'); <waiting ...>
+step s1_commit: COMMIT;
+step s2_heap_ioss_oc: <... completed>
+id|  v
+--+---
+ 1|111
+(1 row)
+
+step s2_reset_a: UPDATE iso_epq_heap SET v = 1 WHERE id = 1; UPDATE iso_epq_sift SET v = 1 WHERE id = 1;
+step s1_repro_a: BEGIN; UPDATE iso_epq_heap SET v = v + 10 WHERE id = 1; UPDATE iso_epq_sift SET v = v + 10 WHERE id = 1;
+step s2_sift_ioss_oc: SELECT id, v FROM iso_epq_ioss_oc('iso_epq_sift'); <waiting ...>
+step s1_commit: COMMIT;
+step s2_sift_ioss_oc: <... completed>
+id|  v
+--+---
+ 1|111
+(1 row)
+
