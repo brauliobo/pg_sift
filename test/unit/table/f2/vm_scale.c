@@ -20,6 +20,7 @@
 static uint8 vm_page_buf[BLCKSZ];
 #define BufferGetPage(buf) ((Page) vm_page_buf)
 #include "table/f2/vm/vm.c"
+#include "table/f2/vm/orphan.c"
 #undef BufferGetPage
 
 static int	vm_apply_calls = 0;

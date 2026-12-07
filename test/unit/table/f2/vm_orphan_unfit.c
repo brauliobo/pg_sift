@@ -15,6 +15,7 @@
 #include "test/common/bench.h"
 
 #include "table/f2/vm/vm.c"
+#include "table/f2/vm/orphan.c"
 
 static Size mock_maint_budget = (Size) 4ULL * 1024 * 1024 * 1024;
 
