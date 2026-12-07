@@ -645,6 +645,7 @@ extern PGDLLIMPORT const CustomScanMethods sift_agg_ordered_plan_methods;
 
 /* Prepares the expressions of spec that need the executor (agg/pg_exec.h) under the node ps, which begins: spec.exec */
 extern void sift_agg_exec_begin(SiftAggSpec *spec, struct PlanState *ps);
+extern void sift_agg_exec_reset(const SiftAggSpec *spec);
 
 extern void sift_agg_upper_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra);
 /* The executor parameters of every expression of the spec the node evaluates (sift_agg_collect_params), appended to *out: its custom_exprs */

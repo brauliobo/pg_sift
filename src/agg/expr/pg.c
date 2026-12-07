@@ -536,15 +536,30 @@ cacheable_expr_walker(Node *n, CacheOkCtx *c)
 static SiftValCache *
 val_cache_new(MemoryContext cx, Oid typid)
 {
-	MemoryContext cache_cx = sift_mem_allocset_create(cx, "sift expr cache");
-	SiftValCache *vc = MemoryContextAllocZero(cache_cx, sizeof(SiftValCache));
+	SiftValCache *vc = MemoryContextAllocZero(cx, sizeof(SiftValCache));
 
-	vc->cache_cx = cache_cx;
+	vc->cache_cx = sift_mem_allocset_create(cx, "sift expr cache");
 	vc->cap = SIFT_VAL_CACHE_INIT_CAP;
-	vc->slots = MemoryContextAllocZero(cache_cx, (Size) vc->cap * sizeof(SiftValSlot));
+	vc->slots = MemoryContextAllocZero(vc->cache_cx, (Size) vc->cap * sizeof(SiftValSlot));
 	vc->mem_bytes = (Size) vc->cap * sizeof(SiftValSlot);
 	vc->is_text = (typid == TEXTOID || typid == VARCHAROID || typid == BPCHAROID);
 	return vc;
+}
+
+void
+sift_agg_pgexpr_reset_cache(SiftAggPgExpr *x)
+{
+	SiftValCache *vc = x != NULL ? x->val_cache : NULL;
+
+	if (vc == NULL)
+		return;
+	MemoryContextReset(vc->cache_cx);
+	vc->cap = SIFT_VAL_CACHE_INIT_CAP;
+	vc->slots = MemoryContextAllocZero(vc->cache_cx, (Size) vc->cap * sizeof(SiftValSlot));
+	vc->mem_bytes = (Size) vc->cap * sizeof(SiftValSlot);
+	vc->n_entries = vc->probes = vc->hits = 0;
+	vc->null_valid = vc->null_isnull = vc->frozen = vc->disabled = false;
+	vc->null_val = (Datum) 0;
 }
 
 SiftAggPgExpr *
@@ -848,7 +863,7 @@ eval_val_cached(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *
 				continue;
 			if (vc->frozen)
 			{
-				if (vc->probes >= SIFT_VAL_CACHE_MAX_ENTRIES && vc->hits * 10 < vc->probes)
+				if (vc->probes >= SIFT_VAL_CACHE_MAX_ENTRIES && (uint64) vc->hits * 10 < vc->probes)
 					vc->disabled = true;
 				x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
 				continue;
@@ -871,6 +886,7 @@ sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 	if (x->val_cache != NULL && x->val_cache->disabled)
 	{
 		MemoryContextDelete(x->val_cache->cache_cx);
+		pfree(x->val_cache);
 		x->val_cache = NULL;
 	}
 	if (x->val_cache != NULL)

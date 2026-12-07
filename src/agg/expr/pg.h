@@ -122,6 +122,7 @@ extern bool sift_agg_pgexpr_exec(const Node *e);
 
 /* The expression over the inputs in[0 .. nin - 1], in cx (the state lives as long as cx). With a node (ps), it is that node's own: its sub-plans are the node's, and cx has to live as long as the node */
 extern SiftAggPgExpr *sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const SiftAggPgIn *in);
+extern void sift_agg_pgexpr_reset_cache(SiftAggPgExpr *x);
 
 /* vals[r] and isnull[r] of every active row of bs (of the first row of its run for an expression of a calendar step); in[i] is the vector of input i. The Datums are valid until the next call */
 extern void sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);

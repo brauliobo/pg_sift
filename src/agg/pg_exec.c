@@ -50,6 +50,21 @@ sift_agg_exec_begin(SiftAggSpec *spec, PlanState *ps)
 	spec->exec = x;
 }
 
+void
+sift_agg_exec_reset(const SiftAggSpec *spec)
+{
+	const SiftAggExec *x = spec != NULL ? spec->exec : NULL;
+
+	if (x == NULL)
+		return;
+	sift_agg_pgexpr_reset_cache(x->qual);
+	for (int i = 0; i < list_length(spec->pgexpr); i++)
+		sift_agg_pgexpr_reset_cache(x->item[i]);
+	if (x->joined != NULL && spec->ext != NULL)
+		for (int j = 0; j < list_length(spec->ext->jexpr); j++)
+			sift_agg_key_expr_reset(x->joined[j]);
+}
+
 ExprContext *
 sift_agg_exec_context(const SiftAggSpec *spec)
 {

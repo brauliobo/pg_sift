@@ -933,6 +933,8 @@ scan_reset(ScopeScanState *st)
 	st->serial_because = NULL;
 	st->started = false;
 	st->fallback = NULL;
+	for (int i = 0; i < st->nsources; i++)
+		sift_agg_exec_reset(st->sources[i].scan_spec);
 }
 
 static void

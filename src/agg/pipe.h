@@ -48,6 +48,7 @@ extern bool sift_agg_gate_reads(const SiftAggPipeGate *g);
 
 /* An expression of the columns of the pairs (SiftAggExt.rcol): a key a dimension is probed by, or an expression of the joined rows; ps: the node, when it runs a sub-plan */
 extern SiftAggKeyExpr *sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr *e);
+extern void sift_agg_key_expr_reset(SiftAggKeyExpr *ke);
 
 typedef struct SiftAggPipe
 {

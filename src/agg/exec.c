@@ -797,6 +797,7 @@ agg_rescan(CustomScanState *node)
 	st->order = NULL;
 	st->sweep = NULL;
 	st->stats = (SiftAggScanStats) {0};
+	sift_agg_exec_reset(st->spec);
 	sift_agg_fuse_detach(&st->arm);
 	sift_cscan_rescan(node);
 }

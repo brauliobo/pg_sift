@@ -829,6 +829,7 @@ push_rescan(CustomScanState *node)
 	PushState  *st = (PushState *) node;
 
 	push_release(st);
+	sift_agg_exec_reset(st->spec);
 	st->ran = false;
 	st->nvalues = 0;
 	st->stats = (SiftAggScanStats) {0};

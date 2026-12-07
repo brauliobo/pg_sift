@@ -67,6 +67,13 @@ sift_agg_key_expr_new(MemoryContext cx, PlanState *ps, const SiftAggExt *x, Expr
 	return ke;
 }
 
+void
+sift_agg_key_expr_reset(SiftAggKeyExpr *ke)
+{
+	if (ke != NULL)
+		sift_agg_pgexpr_reset_cache(ke->x);
+}
+
 /* expression j of the joined rows: the one the node opened when it runs a sub-plan (agg/pg_exec.h), else one of the pipe */
 static SiftAggKeyExpr *
 joined_expr(SiftAggPipe *p, int j)

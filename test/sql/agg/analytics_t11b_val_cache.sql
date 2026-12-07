@@ -325,4 +325,46 @@ SELECT pg_temp.assert_parity('t2_long_key_gt_256', $Q$
   FROM long_str_facts GROUP BY 1
 $Q$);
 
+-- ReScan STABLE current_setting() parity across LATERAL iterations (p=1 -> run_ONE, p=2 -> run_TWO)
+SET LOCAL max_parallel_workers_per_gather = 0;
+SELECT sift_aggs >= 1 AS has_sift_agg, hashed_subplans >= 1 AS has_hashed_subplan
+FROM pg_temp.plan_stats($Q$
+  SELECT v.p, sub.grp, sub.c
+  FROM (VALUES (1, 'run_ONE'), (2, 'run_TWO')) v(p, tag)
+  CROSS JOIN LATERAL (
+    SELECT set_config('app.test_tag', v.tag, true) AS set_tag OFFSET 0
+  ) g
+  CROSS JOIN LATERAL (
+    SELECT jsonb_build_object(
+             'id', f.source_id,
+             'ok', f.source_id IN (SELECT id FROM sources_dim WHERE enabled),
+             'tag', current_setting('app.test_tag', true)
+           ) AS grp,
+           count(*)::bigint AS c
+    FROM facts f
+    WHERE f.deleted_at IS NULL AND f.score = v.p
+    GROUP BY 1
+  ) sub
+  WHERE g.set_tag IS NOT NULL
+$Q$);
+SELECT pg_temp.assert_parity('t2_rescan_stable_guc', $Q$
+  SELECT v.p, sub.grp, sub.c
+  FROM (VALUES (1, 'run_ONE'), (2, 'run_TWO')) v(p, tag)
+  CROSS JOIN LATERAL (
+    SELECT set_config('app.test_tag', v.tag, true) AS set_tag OFFSET 0
+  ) g
+  CROSS JOIN LATERAL (
+    SELECT jsonb_build_object(
+             'id', f.source_id,
+             'ok', f.source_id IN (SELECT id FROM sources_dim WHERE enabled),
+             'tag', current_setting('app.test_tag', true)
+           ) AS grp,
+           count(*)::bigint AS c
+    FROM facts f
+    WHERE f.deleted_at IS NULL AND f.score = v.p
+    GROUP BY 1
+  ) sub
+  WHERE g.set_tag IS NOT NULL
+$Q$);
+
 ROLLBACK;
