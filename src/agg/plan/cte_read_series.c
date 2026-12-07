@@ -558,7 +558,7 @@ series_distinct_vals_ok(List **vals, const bool *is_srf, int ntracked)
 
 static void
 values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset *tracked_atts,
-					 bool *nonempty_out, bool *quiet_out, bool *multi_ok_out)
+					 bool *nonempty_out, bool *quiet_out, bool *multi_ok_out, bool allow_series)
 {
 	int			rti, ntracked = 0, total_emitted = 0;
 	List	   *values_rows = NIL;
@@ -705,8 +705,8 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 	*quiet_out = all_quiet;
 	*nonempty_out = (s.series != NULL) ? any_nonempty : true;
 	if (multi_ok_out != NULL)
-		*multi_ok_out = multi_ok && *nonempty_out && total_emitted >= 2 &&
-			series_distinct_vals_ok(vals, is_srf, ntracked);
+		*multi_ok_out = *nonempty_out && ((allow_series && ntracked == 1 && is_srf[0]) ||
+			(multi_ok && total_emitted >= 2 && series_distinct_vals_ok(vals, is_srf, ntracked)));
 
 cleanup_fail:
 	if (vals != NULL)
@@ -720,19 +720,19 @@ cleanup_fail:
 }
 
 bool
-sift_cte_target_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi, const Bitmapset *tracked)
+sift_cte_target_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSpineProof proof, const Bitmapset *tracked)
 {
-	bool		nonempty, quiet, multi_ok = false;
+	bool		nonempty, quiet, multi_ok = false, need_multi = proof != CTE_SPINE_NONEMPTY;
 
 	values_query_inspect(q, outer_queries, need_multi ? tracked : NULL,
-						 &nonempty, &quiet, need_multi ? &multi_ok : NULL);
+						 &nonempty, &quiet, need_multi ? &multi_ok : NULL, proof == CTE_SPINE_NONCONSTANT);
 	return nonempty && (!need_multi || multi_ok);
 }
 
 bool
 sift_cte_target_series_nonempty(const Query *q, const List *outer_queries)
 {
-	return sift_cte_target_series_nonempty_ex(q, outer_queries, false, NULL);
+	return sift_cte_target_series_nonempty_ex(q, outer_queries, CTE_SPINE_NONEMPTY, NULL);
 }
 
 bool
@@ -740,7 +740,7 @@ sift_cte_values_query_quiet(const Query *q, const List *outer_queries)
 {
 	bool		nonempty, quiet;
 
-	values_query_inspect(q, outer_queries, NULL, &nonempty, &quiet, NULL);
+	values_query_inspect(q, outer_queries, NULL, &nonempty, &quiet, NULL, false);
 	return quiet;
 }
 

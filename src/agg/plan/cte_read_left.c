@@ -79,11 +79,11 @@ values_multi_nonempty(const RangeTblEntry *rte, const Bitmapset *tracked)
 }
 
 static bool
-left_nonempty_walk(const Query *q, const List *stack, const Node *n, bool need_multi, const Bitmapset *init_tracked)
+left_nonempty_walk(const Query *q, const List *stack, const Node *n, SiftCteSpineProof proof, const Bitmapset *init_tracked)
 {
 	List	   *cur_stack = list_copy(stack);
 	Bitmapset  *tracked = bms_copy(init_tracked);
-	bool		ok = false;
+	bool		ok = false, need_multi = proof != CTE_SPINE_NONEMPTY;
 
 	for (int hop = 0; hop < 64 && n != NULL && IsA(n, RangeTblRef); hop++)
 	{
@@ -138,7 +138,7 @@ left_nonempty_walk(const Query *q, const List *stack, const Node *n, bool need_m
 		{
 			List	   *outer = list_copy_tail(cur_stack, 1);
 
-			ok = sift_cte_target_series_nonempty_ex(q, outer, need_multi, tracked);
+			ok = sift_cte_target_series_nonempty_ex(q, outer, proof, tracked);
 			list_free(outer);
 			break;
 		}
@@ -146,7 +146,7 @@ left_nonempty_walk(const Query *q, const List *stack, const Node *n, bool need_m
 		{
 			List	   *outer = list_copy_tail(cur_stack, 1);
 
-			ok = sift_cte_series_nonempty_ex(q, outer, need_multi, tracked);
+			ok = sift_cte_series_nonempty_ex(q, outer, proof, tracked);
 			list_free(outer);
 			break;
 		}
@@ -205,7 +205,7 @@ left_nonempty_walk(const Query *q, const List *stack, const Node *n, bool need_m
 bool
 sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n)
 {
-	return left_nonempty_walk(q, stack, n, false, NULL);
+	return left_nonempty_walk(q, stack, n, CTE_SPINE_NONEMPTY, NULL);
 }
 
 static bool
@@ -332,8 +332,8 @@ right_grouped_barrier(const Query *q, const List *stack, const Node *n)
 	return ok;
 }
 
-static Index
-spine_series_rti(const Query *top, const List *stack, const Node *n)
+const RangeTblRef *
+sift_cte_spine_series_leaf(const Query *top, const List *stack, const Node *n)
 {
 	if (IsA(n, RangeTblRef))
 	{
@@ -343,23 +343,25 @@ spine_series_rti(const Query *top, const List *stack, const Node *n)
 		bool		series;
 
 		if (!rte_inline_subquery(top, stack, rti, &sub, &sub_stack))
-			return 0;
+			return NULL;
 		sub_stack = list_delete_first(sub_stack);
 		series = sub->hasTargetSRFs || sift_cte_series_nonempty(sub, sub_stack);
 		list_free(sub_stack);
-		return series ? rti : 0;
+		return series ? castNode(RangeTblRef, n) : NULL;
 	}
 	if (!IsA(n, JoinExpr))
-		return 0;
+		return NULL;
 
 	const JoinExpr *j = castNode(JoinExpr, n);
+	const RangeTblRef *leaf;
 	Index		l, r;
 	check_stack_depth();
 	if (j->jointype != JOIN_LEFT || !right_grouped_barrier(top, stack, j->rarg))
-		return 0;
-	l = spine_series_rti(top, stack, j->larg);
-	if (l == 0)
-		return 0;
+		return NULL;
+	leaf = sift_cte_spine_series_leaf(top, stack, j->larg);
+	if (leaf == NULL)
+		return NULL;
+	l = leaf->rtindex;
 	r = castNode(RangeTblRef, j->rarg)->rtindex;
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
 	{
@@ -369,28 +371,26 @@ spine_series_rti(const Query *top, const List *stack, const Node *n)
 		if (op == NULL || op->opno >= FirstNormalObjectId || list_length(op->args) != 2 ||
 			!IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Var) ||
 			!op_hashjoinable(op->opno, exprType(linitial(op->args))))
-			return 0;
+			return NULL;
 		a = linitial_node(Var, op->args);
 		b = lsecond_node(Var, op->args);
 		if (a->varlevelsup != 0 || b->varlevelsup != 0 || a->varattno <= 0 || b->varattno <= 0 ||
 			!((a->varno == l && b->varno == r) || (a->varno == r && b->varno == l)))
-			return 0;
+			return NULL;
 	}
-	return l;
+	return leaf;
 }
 
 bool
-sift_cte_spine_keeps_quals_above(const Query *top)
+sift_cte_left_column_nonconstant(Query *q, const RangeTblRef *leaf, AttrNumber column)
 {
-	const FromExpr *from = top->jointree;
+	List	   *stack = list_make1(q);
+	Bitmapset  *tracked = bms_make_singleton(column);
+	bool		nonconstant = left_nonempty_walk(q, stack, (const Node *) leaf, CTE_SPINE_NONCONSTANT, tracked);
 
-	if (from == NULL || from->quals != NULL || top->havingQual != NULL || list_length(from->fromlist) != 1 ||
-		!IsA(linitial(from->fromlist), JoinExpr))
-		return false;
-	List	   *stack = list_make1(unconstify(Query *, top));
-	bool		ok = spine_series_rti(top, stack, linitial(from->fromlist)) != 0;
+	bms_free(tracked);
 	list_free(stack);
-	return ok;
+	return nonconstant;
 }
 
 static bool
@@ -653,7 +653,7 @@ sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j)
 		return sift_cte_left_nonempty(q, stack, j->larg);
 	}
 	{
-		const bool	ok = left_nonempty_walk(q, stack, j->larg, true, tracked);
+		const bool	ok = left_nonempty_walk(q, stack, j->larg, CTE_SPINE_DISTINCT, tracked);
 
 		bms_free(tracked);
 		return ok;

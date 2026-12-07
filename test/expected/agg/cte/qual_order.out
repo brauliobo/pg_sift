@@ -15,7 +15,7 @@ BEGIN
 		results := array_append(results, result::text);
 	END LOOP;
 	RETURN array_to_string(results, '|');
-EXCEPTION WHEN numeric_value_out_of_range THEN
+EXCEPTION WHEN numeric_value_out_of_range OR datetime_field_overflow OR feature_not_supported THEN
 	RETURN SQLSTATE;
 END $$;
 SELECT label, pg_temp.cte_qual_result(q, false) AS postgres, pg_temp.cte_qual_result(q, true) AS sift
@@ -75,3 +75,43 @@ HAVING|(9999)|(9999)|(10000)|(10000)|(9999)|(9999)|(10000)|(10000)|22003
 LATERAL|(9999)|(9999)|(10000)|(10000)|(9999)|(9999)|(10000)|(10000)|22003
 (4 rows)
 DROP TABLE cte_qual_rows;
+SET sift.agg_force = on;
+CREATE TABLE cte_qual_facts (event_date date NOT NULL);
+INSERT INTO cte_qual_facts
+SELECT CASE i WHEN 1 THEN DATE 'infinity' WHEN 2 THEN DATE '5874897-12-31' ELSE DATE '2025-01-01' END
+FROM generate_series(1, 50000) i;
+CREATE INDEX ON cte_qual_facts USING sift_col (event_date);
+VACUUM (FREEZE, ANALYZE) cte_qual_facts;
+SELECT label, pg_temp.cte_qual_result(q, false) AS postgres, pg_temp.cte_qual_result(q, true) AS sift
+FROM (VALUES
+	(1, 'literal spine key', 'DATE ''2025-01-02''', 'f.event_date + 1'),
+	(2, 'VALUES spine key', 'v.yr', 'extract(year FROM f.event_date)::int4')
+) cases(n, label, spine_key, fact_key)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH periods(start_date, end_date) AS MATERIALIZED (
+		VALUES (DATE '2025-01-01', DATE '2025-01-03'), (DATE '2024-01-01', DATE '2024-01-03')
+	),
+	spine_values(start_date, end_date, yr) AS (
+		VALUES (DATE '2025-01-01', DATE '2025-01-03', 2025)
+	),
+	all_dates AS (
+		SELECT gs::date AS dt, %s AS k
+		FROM spine_values v
+		CROSS JOIN LATERAL generate_series(date_trunc('day', v.start_date), date_trunc('day', v.end_date), '1 day') gs
+	),
+	base_facts AS MATERIALIZED (
+		SELECT %s AS k
+		FROM cte_qual_facts f JOIN periods p ON f.event_date BETWEEN p.start_date AND p.end_date
+	),
+	grouped AS (SELECT k, count(*) AS n FROM base_facts GROUP BY k)
+	SELECT ad.dt, g.n
+	FROM all_dates ad LEFT JOIN grouped g ON ad.k = g.k
+	ORDER BY ad.dt
+$q$, spine_key, fact_key) AS q) stmt
+ORDER BY n;
+label|postgres|sift
+literal spine key|(01-01-2025,49998)|(01-02-2025,49998)|(01-03-2025,49998)|(01-01-2025,49998)|(01-02-2025,49998)|(01-03-2025,49998)
+VALUES spine key|(01-01-2025,49998)|(01-02-2025,49998)|(01-03-2025,49998)|(01-01-2025,49998)|(01-02-2025,49998)|(01-03-2025,49998)
+(2 rows)
+DROP TABLE cte_qual_facts;
+RESET sift.agg_force;

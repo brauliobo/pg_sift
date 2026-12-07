@@ -1,11 +1,11 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
-#include "utils/hsearch.h"
 
 #include "agg/plan/cte_read_int.h"
 
@@ -22,7 +22,7 @@ typedef struct ProjectionWalk
 	const ProjectionScope *scope;
 	AttrNumber	column;
 	bool		predicate;
-	bool		spine;
+	const RangeTblRef *spine;
 } ProjectionWalk;
 
 static bool projection_walk(Node *n, ProjectionWalk *w);
@@ -124,6 +124,28 @@ predicate_reads_column(Node *n, ProjectionWalk *w)
 }
 
 static bool
+join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
+{
+	if (w->spine == NULL || w->scope->parent != NULL)
+		return predicate_reads_column(j->quals, w);
+
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
+	{
+		if (!predicate_reads_column(c, w))
+			continue;
+
+		const List *args = castNode(OpExpr, c)->args;
+		const Var  *left = linitial_node(Var, args);
+
+		if (left->varno != (Index) w->spine->rtindex)
+			left = lsecond_node(Var, args);
+		if (!sift_cte_left_column_nonconstant(w->scope->query, w->spine, left->varattno))
+			return true;
+	}
+	return false;
+}
+
+static bool
 projection_walk(Node *n, ProjectionWalk *w)
 {
 	if (n == NULL)
@@ -138,7 +160,6 @@ projection_walk(Node *n, ProjectionWalk *w)
 		if (n == w->cte->ctequery)
 			return false;
 		query.scope = &scope;
-		query.spine = w->scope == NULL && w->spine;
 		return predicate_reads_column(q->havingQual, &query) ||
 			query_tree_walker(q, projection_walk, &query,
 							  QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES);
@@ -177,7 +198,7 @@ projection_walk(Node *n, ProjectionWalk *w)
 	{
 		JoinExpr   *j = castNode(JoinExpr, n);
 
-		return (!w->spine && predicate_reads_column(j->quals, w)) ||
+		return join_quals_read_column(j, w) ||
 			projection_walk(j->larg, w) || projection_walk(j->rarg, w);
 	}
 	return expression_tree_walker(n, projection_walk, w);
@@ -197,6 +218,21 @@ inner_join_tree(const Node *n)
 	return j->jointype == JOIN_INNER && inner_join_tree(j->larg) && inner_join_tree(j->rarg);
 }
 
+static const RangeTblRef *
+projection_spine(Query *top)
+{
+	const FromExpr *from = top->jointree;
+
+	if (from == NULL || from->quals != NULL || top->havingQual != NULL || list_length(from->fromlist) != 1 ||
+		!IsA(linitial(from->fromlist), JoinExpr))
+		return NULL;
+	List	   *stack = list_make1(top);
+	const RangeTblRef *leaf = sift_cte_spine_series_leaf(top, stack, linitial(from->fromlist));
+
+	list_free(stack);
+	return leaf;
+}
+
 bool
 sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableExpr *cte, AttrNumber column)
 {
@@ -208,6 +244,6 @@ sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableEx
 		body->havingQual != NULL || from == NULL || from->quals != NULL || list_length(from->fromlist) != 1 ||
 		!IsA(linitial(from->fromlist), JoinExpr) || !inner_join_tree(linitial(from->fromlist)))
 		return false;
-	w.spine = sift_cte_spine_keeps_quals_above(top);
+	w.spine = projection_spine(top);
 	return !projection_walk((Node *) top, &w);
 }

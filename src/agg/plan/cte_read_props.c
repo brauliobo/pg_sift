@@ -381,8 +381,26 @@ sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varn
 	return series_fn_ok(sub, NULL, NULL, NULL, multi_out, c0_out, c1_out, clean_empty_out);
 }
 
+static bool
+series_column_ref(const Query *q, Index rti, const Bitmapset *tracked)
+{
+	int			att;
+	Node	   *folded;
+	Relids		refs;
+	bool		found;
+	const TargetEntry *te;
+
+	if (!bms_get_singleton_member(tracked, &att) || (te = get_tle_by_resno(q->targetList, att)) == NULL ||
+		te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded))
+		return false;
+	refs = pull_varnos(NULL, folded);
+	found = bms_is_member(rti, refs);
+	bms_free(refs);
+	return found;
+}
+
 bool
-sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi, const Bitmapset *tracked)
+sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSpineProof proof, const Bitmapset *tracked)
 {
 	Query	   *rq;
 	Index		r1, r2;
@@ -391,7 +409,7 @@ sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need
 
 	if (!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
 		return false;
-	if (need_multi)
+	if (proof == CTE_SPINE_DISTINCT || (proof == CTE_SPINE_NONCONSTANT && !series_column_ref(rq, r2, tracked)))
 		return sift_cte_series_multi_ok(rq, rte1->values_lists, r1, r2, NULL, rtf, tracked);
 	foreach_node(List, row, rte1->values_lists)
 		if (series_row_ok(rtf, r1, row, NULL, NULL, NULL, NULL))
@@ -421,7 +439,7 @@ sift_cte_func_series_nonempty(const RangeTblFunction *rtf)
 bool
 sift_cte_series_nonempty(const Query *q, const List *outer_queries)
 {
-	return sift_cte_series_nonempty_ex(q, outer_queries, false, NULL);
+	return sift_cte_series_nonempty_ex(q, outer_queries, CTE_SPINE_NONEMPTY, NULL);
 }
 
 static bool
