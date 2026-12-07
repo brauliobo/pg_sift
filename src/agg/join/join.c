@@ -296,13 +296,12 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 				spill_probe;
 
 	if (!sift_enable_agg || root->parse->commandType != CMD_SELECT || root->rowMarks != NIL || outerrel->lateral_relids != NULL || innerrel->lateral_relids != NULL ||
-		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids) ||
-		sift_agg_join_dim_quals_raise(root, innerrel->relids))
+		op == NULL || ip == NULL || op->param_info != NULL || ip->param_info != NULL || !sift_agg_rels_have_index(root, joinrel->relids))
 		return;
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;
 	classify(outerrel, innerrel, extra->restrictlist, &shape, &okeys, &ikeys);
-	if (sift_shape_join(&shape, &type) != SSV_OK || !resolvable(joinrel, op, ip, type))
+	if (sift_shape_join(&shape, &type) != SSV_OK || !resolvable(joinrel, op, ip, type) || sift_agg_join_dim_quals_raise(root, innerrel->relids))
 		return;
 
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
