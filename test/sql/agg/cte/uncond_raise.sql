@@ -232,6 +232,11 @@ RESET seq_page_cost;
 DROP TABLE ev_case;
 
 -- 5. WindowAgg outer WHERE + 2/3-hop sibling VALUES CTE + targetlist generate_series over VALUES (F2)
+DO $$ BEGIN
+	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
+		PERFORM set_config('sift.test_create_format1', 'off', false);
+	END IF;
+END $$;
 CREATE TABLE ev_win (id int PRIMARY KEY, a int NOT NULL, b text NOT NULL, d date NOT NULL, items jsonb NOT NULL)
 	USING sift_table WITH (autovacuum_enabled = false);
 INSERT INTO ev_win
@@ -304,6 +309,73 @@ INSERT INTO win_cases VALUES
 	      UNION ALL
 	      SELECT 2 AS k, NULL::int, sum(v)::bigint AS sv FROM c GROUP BY b
 	    ) g ON g.k = p2.k$q$),
+	('pos: inner lateral ON true propagates RT_UNCOND_W',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, e.items
+	           FROM ev_win e
+	           WHERE (e.items -> 0 ->> 'v')::int > 0
+	         )
+	    SELECT it.k, count(c.a)::bigint AS n
+	    FROM c INNER JOIN LATERAL (SELECT k, v FROM jsonb_to_recordset(c.items) AS x(k text, v int) WHERE v IS NOT NULL) it ON true
+	    GROUP BY it.k
+	    UNION ALL
+	    SELECT NULL::text, count(c.a)::bigint
+	    FROM c INNER JOIN LATERAL (SELECT k, v FROM jsonb_to_recordset(c.items) AS x(k text, v int) WHERE v IS NOT NULL) it ON true$q$),
+	('pos: multi-wrapper over WindowAgg non-part WHERE',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         trended AS (
+	           SELECT a, b, sum(v)::bigint AS sv FROM c GROUP BY a, b
+	           UNION ALL
+	           SELECT a, NULL::text, sum(v)::bigint AS sv FROM c GROUP BY a
+	         ),
+	         win_q AS (
+	           SELECT a, b, sv, jsonb_agg(sv) OVER (PARTITION BY a ORDER BY b NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS agg_sv
+	           FROM trended
+	         ),
+	         rows_f AS (SELECT a, sv, agg_sv FROM win_q WHERE b IS NULL),
+	         wrap1 AS (SELECT a, sv AS val, agg_sv FROM rows_f),
+	         wrap2 AS (SELECT a, val, agg_sv FROM wrap1)
+	    SELECT a, val, agg_sv FROM wrap2 WHERE val >= 5$q$),
+	('pos: FULL JOIN USING k WHERE k IS NOT NULL',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         b1 AS (SELECT a AS k, count(*)::bigint AS n FROM c GROUP BY a),
+	         b2 AS (SELECT a AS k, sum(v)::bigint AS sv FROM c GROUP BY a)
+	    SELECT k, b1.n, b2.sv
+	    FROM b1 FULL JOIN b2 USING (k)
+	    WHERE k IS NOT NULL$q$),
+	('neg: FULL JOIN USING k WHERE b2.k IS NOT NULL',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         b1 AS (SELECT a AS k, count(*)::bigint AS n FROM c GROUP BY a),
+	         b2 AS (SELECT a AS k, sum(v)::bigint AS sv FROM c GROUP BY a)
+	    SELECT k, b1.n, b2.sv
+	    FROM b1 FULL JOIN b2 USING (k)
+	    WHERE b2.k IS NOT NULL$q$),
+	('neg: multi-wrapper over WindowAgg pushable WHERE',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         trended AS (
+	           SELECT a, b, sum(v)::bigint AS sv FROM c GROUP BY a, b
+	           UNION ALL
+	           SELECT a, NULL::text, sum(v)::bigint AS sv FROM c GROUP BY a
+	         ),
+	         win_q AS (
+	           SELECT a, b, sv, jsonb_agg(sv) OVER (PARTITION BY a ORDER BY b NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS agg_sv
+	           FROM trended
+	         ),
+	         rows_f AS (SELECT a, sv, agg_sv FROM win_q WHERE b IS NULL),
+	         wrap1 AS (SELECT a, sv AS val, agg_sv FROM rows_f)
+	    SELECT a, val, agg_sv FROM wrap1 WHERE a = 1$q$),
 	('neg: window WHERE on PARTITION BY col',
 	 $q$WITH c AS MATERIALIZED (
 	           SELECT e.a, e.b, e.d, it.v
@@ -320,6 +392,32 @@ INSERT INTO win_cases VALUES
 	      FROM grouped
 	    ) w
 	    WHERE w.a = 1$q$),
+	('neg: window WHERE on PARTITION BY over where_raises',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b
+	           FROM ev_win e
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         ),
+	         w AS (
+	           SELECT a, count(*) OVER (PARTITION BY a) AS cnt
+	           FROM c
+	         )
+	    SELECT a, cnt FROM w WHERE w.a = 1$q$),
+	('neg: window Run Condition row_number() <= 1',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.a, e.b, it.v
+	           FROM ev_win e CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	         ),
+	         g AS (
+	           SELECT a, sum(v)::bigint AS sv FROM c GROUP BY a
+	           UNION ALL
+	           SELECT a, count(*)::bigint FROM c GROUP BY a
+	         ),
+	         w AS (
+	           SELECT a, sv, row_number() OVER (ORDER BY a, sv) AS rn
+	           FROM g
+	         )
+	    SELECT a, sv, rn FROM w WHERE rn <= 1$q$),
 	('neg: window WHERE false',
 	 $q$WITH c AS MATERIALIZED (
 	           SELECT e.a, e.b, e.d, it.v
@@ -414,6 +512,11 @@ DELETE FROM ev_win WHERE id = 99999;
 
 RESET seq_page_cost;
 DROP TABLE win_cases, ev_win;
+DO $$ BEGIN
+	IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
+		EXECUTE 'RESET sift.test_create_format1';
+	END IF;
+END $$;
 
 DROP TABLE cte_cases, empty_dim, ev, ev_dim;
 DROP FUNCTION mk_nested(int), mk_fanout(int), outcome(text, bool), plan_counts(text), shared_copy(text);

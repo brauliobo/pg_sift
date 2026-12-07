@@ -8,6 +8,10 @@
 
 #include "nodes/parsenodes.h"
 
+#define RT_WHOLE	1
+#define RT_UNCOND	2
+#define RT_UNCOND_W	4
+
 static inline bool
 sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
 {
@@ -25,5 +29,9 @@ extern bool sift_cte_conds_on_folded(List *conds, Index rti, const Bitmapset *fo
 extern bool sift_cte_drops_rows(Node *n, const Query *body);
 extern bool sift_cte_target_series_nonempty(const Query *q, const List *outer_queries);
 extern bool sift_cte_values_query_quiet(const Query *q, const List *outer_queries);
+extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q);
+extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
+										 int from_wrap, int nwrap, const Query *win_sub, bool *any_pushable);
+extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */
