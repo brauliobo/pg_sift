@@ -34,6 +34,7 @@
 #include "agg/agg.h"
 #include "agg/jsonpath.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/cte_read_int.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/key_push.h"
 #include "agg/safety.h"
@@ -109,19 +110,34 @@ pullable_sub(const Query *s)
 		s->rowMarks == NIL && !s->hasModifyingCTE && !contain_volatile_functions((Node *) s);
 }
 
+/* Unread outputs are discarded on pull-up. A sublink can prevent CTE inlining by locking rows. */
 static bool
-plain_sub(Query *owner, Query *s)
+sub_may_raise(const Partials *p)
 {
-	Query		inputs;
+	Query		inputs = *p->sub;
+	bool		all;
+	Bitmapset  *read = sift_cte_cols_read(p->q, p->rti, true, NULL, &all);
+	List	   *kept = NIL;
 	List	   *parents;
+	bool		raises;
 
-	if (!pullable_sub(s) || s->sortClause != NIL)
-		return false;
-	inputs = *s;
 	inputs.targetList = NIL;
-	parents = list_make1(owner);
-	return !agg_query_qual_may_raise(owner, (Node *) &inputs) &&
-		!agg_cte_body_expr_may_raise_stack(parents, s, (Node *) s->targetList, NIL, true);
+	foreach_node(TargetEntry, te, p->sub->targetList)
+		if (te->resjunk || sift_cte_kept(te, all, read) || checkExprHasSubLink((Node *) te->expr))
+			kept = lappend(kept, te);
+	parents = list_make1(p->q);
+	raises = agg_query_qual_may_raise(p->q, (Node *) &inputs) ||
+		agg_cte_body_expr_may_raise_stack(parents, p->sub, (Node *) kept, NIL, true);
+	list_free(parents);
+	list_free(kept);
+	bms_free(read);
+	return raises;
+}
+
+static bool
+plain_sub(const Partials *p)
+{
+	return pullable_sub(p->sub) && p->sub->sortClause == NIL && !sub_may_raise(p);
 }
 
 typedef struct Deep
@@ -210,7 +226,7 @@ static Query *
 sub_of(Partials *p, const RangeTblEntry *rte)
 {
 	if (rte->rtekind == RTE_SUBQUERY)
-		return rte->lateral ? NULL : rte->subquery;
+		return rte->lateral || rte->security_barrier ? NULL : rte->subquery;
 	if (rte->rtekind != RTE_CTE || rte->ctelevelsup != 0 || rte->self_reference)
 		return NULL;
 	foreach_node(CommonTableExpr, cte, p->q->cteList)
@@ -246,7 +262,7 @@ shape(Partials *p)
 		return false;
 	p->rti = ((RangeTblRef *) p->join->rarg)->rtindex;
 	p->sub = sub_of(p, rt_fetch(p->rti, q->rtable));
-	return plain_sub(q, p->sub);
+	return plain_sub(p);
 }
 
 /* `l.col = r.col` by the equality that groups their type, in the collation both group by: *rv the column of r */
