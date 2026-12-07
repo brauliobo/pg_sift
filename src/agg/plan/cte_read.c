@@ -929,20 +929,16 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	{
 		HASHCTL		fctl = {.keysize = sizeof(const Query *), .entrysize = sizeof(FoldedEntry), .hcxt = CurrentMemoryContext};
 		HASHCTL		vctl = {.keysize = sizeof(VisitedKey), .entrysize = sizeof(VisitedBucket), .hcxt = CurrentMemoryContext};
-		bool		any_raises = false;
-		bool		ok;
+		bool		any_raises = false, ok;
 
 		rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 		walk_level(top, true, NULL, true, true, &rw, &any_raises);
-		ok = !rw.aborted && rw.readers == cte->cterefcount && !rw.other_raises &&
-			(!rw.where_raises || rw.where_covered) && (rw.all_covered || bms_is_subset(rw.raising, rw.covered));
+		ok = !rw.aborted && rw.readers == cte->cterefcount && !rw.other_raises && (!rw.where_raises || rw.where_covered) && (rw.all_covered || bms_is_subset(rw.raising, rw.covered));
 		hash_destroy(rw.folded_cache);
 		free_visited_cache(rw.visited);
 		list_free(rw.seen);
-		bms_free(rw.covered);
-		bms_free(raising);
-		bms_free(folded);
+		bms_free(rw.covered); bms_free(raising); bms_free(folded);
 		return ok;
 	}
 }
@@ -986,15 +982,12 @@ sift_cte_body_may_raise(Query *chk)
 
 	if (!agg_cte_query_may_raise((Node *) chk))
 		return false;
-	if (chk->jointree == NULL || chk->jointree->quals == NULL)
-		return true;
-	if (agg_query_sorts_raise(chk))
+	if (chk->jointree == NULL || chk->jointree->quals == NULL || agg_query_sorts_raise(chk))
 		return true;
 	rest = *chk;
 	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
 	rest.havingQual = NULL;
-	return agg_cte_query_may_raise((Node *) &rest) ||
-		agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
+	return agg_cte_query_may_raise((Node *) &rest) || agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
 }
 
 bool
@@ -1002,6 +995,5 @@ sift_cte_inlined(const CommonTableExpr *cte)
 {
 	Index		depth = 0;
 
-	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) && !cte->cterecursive &&
-		!writes_or_locks(cte->ctequery, NULL) && (cte->cterefcount <= 1 || !outer_selfref(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
+	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) && !cte->cterecursive && !writes_or_locks(cte->ctequery, NULL) && (cte->cterefcount <= 1 || !outer_selfref(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
 }

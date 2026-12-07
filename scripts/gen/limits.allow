@@ -3,6 +3,7 @@
 # A bound that a user can reach gets a row, not a line here.
 ARR_MAX_CANDS	array columns whose elements the default of paths samples: a memory bound of the sample (128 MB of sets), the others keep their image
 BLOOM_MAX_PROBES	point probes after which a Bloom filter has little chance of rejecting the whole list; exact indexes and zones still apply
+CANON_MAX_NL	nested-loop depth tracked while canonicalizing lookup filter expressions for sharing: deeper plans skip sharing, rows are unchanged
 CHUNK_MAX_N	sanity bound on the row count a decoder reads from a chunk: a corruption check
 DAYBLOCK_LZ4_MAX_RATIO	bound of an on-disk record or of a decoder: a layout constant and a corruption check, not a limit a user can reach
 DSHM_MAX_BUCKETS	maximum directory size for the shared dictionary ring, without changing the ring size or the dictionaries it can read

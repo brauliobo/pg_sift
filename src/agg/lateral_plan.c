@@ -819,8 +819,7 @@ key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols)
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		int			r = -1;
 
-		if (!jd->lateral && (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI ||
-							 jd->mode == SAGG_J_RANGE_SMALL || jd->mode == SAGG_J_RANGE_SEMI))
+		if (!jd->lateral && (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI || jd->mode == SAGG_J_RANGE_SMALL || jd->mode == SAGG_J_RANGE_SEMI))
 			while ((r = bms_next_member(jd->rels, r)) >= 0)
 				sift_agg_keys_add_scope_rel(root, r, &rels);
 	}
