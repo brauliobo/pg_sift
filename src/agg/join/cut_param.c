@@ -224,6 +224,7 @@ sift_agg_param_scan_covers_sf_rels(PlannerInfo *root, const Path *p, const SiftA
 								   Relids sf_rels, const SiftNestOuter *outers)
 {
 	const Relids req = p->param_info->ppi_req_outer;
+	const int	nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
 	Relids		active_rels = NULL;
 	List	   *enforced;
 
@@ -241,7 +242,7 @@ sift_agg_param_scan_covers_sf_rels(PlannerInfo *root, const Path *p, const SiftA
 	enforced = param_scan_enforced_rinfos(p);
 	if (enforced == NIL)
 		return false;
-	for (int d = 0; d < sh->nmain; d++)
+	for (int d = 0; d < nmain; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
 		const SiftNestOuter *frame = NULL;

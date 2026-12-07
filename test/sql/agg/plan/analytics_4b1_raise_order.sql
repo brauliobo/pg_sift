@@ -472,7 +472,211 @@ SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_nested_
     AND (f.doc->>'overall')::float8 = 10
   GROUP BY 1
 $$);
+
+-- Soundness (cut_param nmain): HashJoin(dim_b, dim_a) outer with unindexed b.c_id = f.c_id join filter
+-- (sh->nmain = 0 for ordinary joins; cut_param must inspect all sh->nd dims, not 0 iterations).
+CREATE TABLE dim_a_hj (id int PRIMARY KEY, cluster_id int NOT NULL, entity_id int NOT NULL);
+CREATE TABLE dim_b_hj (id int PRIMARY KEY, a_id int NOT NULL, c_id int NOT NULL, tag text NOT NULL);
+INSERT INTO dim_a_hj SELECT g, CASE WHEN g <= 8 THEN 99 ELSE 1 END, g FROM generate_series(1, 1000) g;
+INSERT INTO dim_b_hj SELECT g, 1 + (g % 1000), 2, CASE WHEN g % 10 = 0 THEN 'rare' ELSE 'common' END FROM generate_series(1, 2000) g;
+ANALYZE dim_a_hj, dim_b_hj;
+
+SAVEPOINT sp_hj_explain;
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF)
+SELECT split_part(r.key, '_', 1), count(*) FROM facts_c_n f
+JOIN dim_a_hj a ON a.entity_id = f.entity_id
+JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
+CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
+  AND (f.doc->>'overall')::float8 = 10
+GROUP BY 1;
+EXPLAIN (COSTS OFF)
+SELECT split_part(r.key, '_', 1), count(*) FROM facts_t_n f
+JOIN dim_a_hj a ON a.entity_id = f.entity_id
+JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
+CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
+  AND (f.doc->>'overall')::float8 = 10
+GROUP BY 1;
+ROLLBACK TO SAVEPOINT sp_hj_explain;
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_hashjoin_outer_col', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_c_n f
+  JOIN dim_a_hj a ON a.entity_id = f.entity_id
+  JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_hashjoin_outer_tbl', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_t_n f
+  JOIN dim_a_hj a ON a.entity_id = f.entity_id
+  JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+
+-- Composite-key partial index enforcing only 1 of 2 join keys (entity_id, NOT c_id): must refuse single:join
+SAVEPOINT sp_part1;
+DROP INDEX facts_c_n_btree, facts_t_n_btree;
+CREATE INDEX facts_c_n_part1 ON facts_c_n (entity_id) WHERE deleted_at IS NULL;
+CREATE INDEX facts_t_n_part1 ON facts_t_n (entity_id) WHERE deleted_at IS NULL;
+CREATE TABLE dim_k1 (entity_id int NOT NULL, c_id int NOT NULL, tag text NOT NULL);
+INSERT INTO dim_k1 SELECT g, 2, CASE WHEN g <= 4 THEN 'rare' ELSE 'common' END FROM generate_series(1, 1000) g;
+ANALYZE dim_k1, facts_c_n, facts_t_n;
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part1_outside_c_col', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_c_n f
+  JOIN dim_k1 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'rare' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part1_outside_c_tbl', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_t_n f
+  JOIN dim_k1 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'rare' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+
+UPDATE facts_c_n SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_c_n WHERE entity_id = 2 AND c_id = 2 LIMIT 1);
+UPDATE facts_t_n SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_t_n WHERE entity_id = 2 AND c_id = 2 LIMIT 1);
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part1_inside_c_col', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_c_n f
+  JOIN dim_k1 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'rare' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part1_inside_c_tbl', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_t_n f
+  JOIN dim_k1 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'rare' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+ROLLBACK TO SAVEPOINT sp_part1;
+
+-- LEFT JOIN outer feeding parameterized scan of facts: must NOT silently suppress 22P02
+SELECT id, parity_ok, why_used, outcome FROM check_case('4B-1A_left_outer_col', $$
+  SELECT a.id AS aid, split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM dim_a_hj a
+  LEFT JOIN facts_c_n f ON f.entity_id = a.entity_id AND f.deleted_at IS NULL AND (f.doc->>'overall')::float8 = 10
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE a.cluster_id = 99
+  GROUP BY 1, 2
+$$);
+SELECT id, parity_ok, why_used, outcome FROM check_case('4B-1A_left_outer_tbl', $$
+  SELECT a.id AS aid, split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM dim_a_hj a
+  LEFT JOIN facts_t_n f ON f.entity_id = a.entity_id AND f.deleted_at IS NULL AND (f.doc->>'overall')::float8 = 10
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE a.cluster_id = 99
+  GROUP BY 1, 2
+$$);
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_left_dim_outer_col', $$
+  SELECT coalesce(b.tag, 'none') AS tag, split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM dim_a_hj a
+  LEFT JOIN dim_b_hj b ON b.a_id = a.id AND b.tag = 'rare'
+  JOIN facts_c_n f ON f.entity_id = a.entity_id AND (b.c_id IS NULL OR b.c_id = f.c_id)
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1, 2
+$$);
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_left_dim_outer_tbl', $$
+  SELECT coalesce(b.tag, 'none') AS tag, split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM dim_a_hj a
+  LEFT JOIN dim_b_hj b ON b.a_id = a.id AND b.tag = 'rare'
+  JOIN facts_t_n f ON f.entity_id = a.entity_id AND (b.c_id IS NULL OR b.c_id = f.c_id)
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1, 2
+$$);
 ROLLBACK TO SAVEPOINT sp_nested_nest;
+
+-- Composite-key partial index covering BOTH join keys (entity_id, c_id) WHERE deleted_at IS NULL:
+-- Sift Aggregate is used with exact PG parity (outside-cut OK and inside-cut 22P02) on sift_col and sift_table.
+SAVEPOINT sp_comp_partial_2of2;
+CREATE TABLE dim_k2 (entity_id int NOT NULL, c_id int NOT NULL, tag text NOT NULL);
+CREATE TABLE facts_kc (
+  id int PRIMARY KEY, entity_id int NOT NULL, c_id int NOT NULL, deleted_at timestamptz, doc jsonb
+) WITH (fillfactor = 40);
+CREATE TABLE facts_kt (
+  id int PRIMARY KEY, entity_id int NOT NULL, c_id int NOT NULL, deleted_at timestamptz, doc jsonb
+) USING sift_table;
+SELECT sift.table_set_paths('facts_kt', 'doc', 'doc.* float8');
+INSERT INTO dim_k2 SELECT g, 2, CASE WHEN g <= 10 THEN 'mid' ELSE 'common' END FROM generate_series(1, 500) g;
+INSERT INTO facts_kc
+SELECT g, 1 + (g % 500), 1 + ((g / 500) % 2), NULL,
+       jsonb_build_object('overall', CASE WHEN g % 5 = 0 THEN 10 ELSE 7 END, 'metric_a', 8)
+FROM generate_series(1, 20000) g;
+INSERT INTO facts_kt SELECT * FROM facts_kc;
+CREATE INDEX facts_kc_col ON facts_kc USING sift_col (id, entity_id, c_id, deleted_at, doc)
+  WITH (key_order = 'entity_id', paths = 'doc.* float8');
+CREATE INDEX facts_kc_part2 ON facts_kc (entity_id, c_id) WHERE deleted_at IS NULL;
+CREATE INDEX facts_kt_part2 ON facts_kt (entity_id, c_id) WHERE deleted_at IS NULL;
+DO $$ BEGIN PERFORM sift.table_maintain('facts_kt'); END $$;
+ANALYZE dim_k2, facts_kc, facts_kt;
+
+UPDATE facts_kc SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_kc WHERE entity_id = 1 AND c_id = 1 LIMIT 1);
+UPDATE facts_kt SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_kt WHERE entity_id = 1 AND c_id = 1 LIMIT 1);
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part2_outside_c_col', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_kc f
+  JOIN dim_k2 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'mid' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part2_outside_c_tbl', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_kt f
+  JOIN dim_k2 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'mid' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+
+UPDATE facts_kc SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_kc WHERE entity_id = 1 AND c_id = 2 LIMIT 1);
+UPDATE facts_kt SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_kt WHERE entity_id = 1 AND c_id = 2 LIMIT 1);
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part2_inside_c_col', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_kc f
+  JOIN dim_k2 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'mid' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_part2_inside_c_tbl', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_kt f
+  JOIN dim_k2 k ON k.entity_id = f.entity_id AND k.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND k.tag = 'mid' AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+ROLLBACK TO SAVEPOINT sp_comp_partial_2of2;
 
 -- Soundness 1: malformed JSONB float8 OUTSIDE cluster 99 MUST NOT raise (matches PG) and uses facts_col
 UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;
