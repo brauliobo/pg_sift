@@ -515,7 +515,7 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 	ht_cap = pg_nextpower2_32(Max(dict->n * 2, 16));
 	ht = palloc(ht_cap * sizeof(int));
 	memset(ht, -1, ht_cap * sizeof(int));
-	cells = nk > 0 ? palloc((Size) dict->n * nk * sizeof(InjKeyCell)) : NULL;
+	cells = nk > 0 ? MemoryContextAllocAligned(cx, (Size) dict->n * nk * sizeof(InjKeyCell), SIFT_VEC_ALIGN, 0) : NULL;
 	hashes = nk > 0 ? palloc(dict->n * sizeof(uint64)) : NULL;
 	for (uint32 base = 0; base < dict->n; base += SIFT_VEC_LEN)
 	{

@@ -342,6 +342,47 @@ UNION ALL SELECT * FROM r4_check(
 	         count(*) FILTER (WHERE score >= 8.0) AS n_hi
 	  FROM per_fact GROUP BY 1, 2, 3$$,
 	'parity'
+)
+-- T6 duplicate period labels with overlapping ranges (no outer COUNT(DISTINCT)) must fall back cleanly
+UNION ALL SELECT * FROM r4_check(
+	'T6_two_dup_period_label_fallback',
+	$$WITH periods(p, rng) AS (
+	    VALUES ('dup', daterange('2025-01-01', '2025-12-31', '[]')),
+	           ('dup', daterange('2025-01-01', '2026-01-01', '[)'))
+	  ),
+	  per_fact AS (
+	    SELECT f.id, periods.p, e->>'cat' AS cat, avg((e->>'score')::float8) AS score
+	    FROM facts f
+	    JOIN periods ON f.event_date <@ periods.rng
+	    CROSS JOIN LATERAL jsonb_array_elements(f.items->'entries') AS e
+	    WHERE f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id = 1)
+	    GROUP BY 1, 2, 3
+	  )
+	  SELECT cat, p, round(avg(score)::numeric, 6) AS avg_s, count(*) AS n_facts,
+	         count(*) FILTER (WHERE score >= 8.0) AS n_hi
+	  FROM per_fact GROUP BY 1, 2$$,
+	'none'
+)
+-- T6 duplicate period labels on 2025 + disjoint 2024 period: 2025 granules fall back, 2024 granule uses preagg
+UNION ALL SELECT * FROM r4_check(
+	'T6_two_dup_period_mixed_preagg',
+	$$WITH periods(p, rng) AS (
+	    VALUES ('dup', daterange('2025-01-01', '2025-12-31', '[]')),
+	           ('dup', daterange('2025-01-01', '2026-01-01', '[)')),
+	           ('prev', daterange('2024-01-01', '2024-12-31', '[]'))
+	  ),
+	  per_fact AS (
+	    SELECT f.id, periods.p, e->>'cat' AS cat, avg((e->>'score')::float8) AS score
+	    FROM facts f
+	    JOIN periods ON f.event_date <@ periods.rng
+	    CROSS JOIN LATERAL jsonb_array_elements(f.items->'entries') AS e
+	    WHERE f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id = 1)
+	    GROUP BY 1, 2, 3
+	  )
+	  SELECT cat, p, round(avg(score)::numeric, 6) AS avg_s, count(*) AS n_facts,
+	         count(*) FILTER (WHERE score >= 8.0) AS n_hi
+	  FROM per_fact GROUP BY 1, 2$$,
+	'two'
 );
 
 -- Scope scan once=true unnest path (scan.c:670)

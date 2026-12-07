@@ -604,7 +604,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (ctx->range_dim >= 0 &&
 		!sift_agg_preagg_range_match(o, ctx->pcx, ctx->u->pipe->dim[ctx->range_dim], ctx->range_leaf, &pb->pbind,
-									 ctx->plan->rewrite_dist_id != 0, ctx->rpay, ctx->outer_spec->nkeys,
+									 true, ctx->rpay, ctx->outer_spec->nkeys,
 									 &ctx->match_rows, &ctx->match_cap, &nmatch))
 		return false;
 	if (ctx->range_dim >= 0 && nmatch == 0)

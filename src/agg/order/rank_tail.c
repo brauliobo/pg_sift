@@ -435,6 +435,10 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 	TailRow    *tr = NULL;
 	uint32		tr_cap = 0;
 	uint32		lo = 0;
+	const Size	work_bytes = (Size) work_mem * 1024L;
+	const Size	used_bytes = MemoryContextMemAllocated(ex->cxt, false) +
+							 MemoryContextMemAllocated(ex->tupcxt, false);
+	const Size	group_budget = work_bytes > used_bytes ? work_bytes - used_bytes : 0;
 
 	while (lo < n)
 	{
@@ -489,10 +493,7 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 				SIFT_REGROW(tr, (Size) ncap * sizeof(TailRow));
 				tr_cap = ncap;
 			}
-			const Size	work_bytes = (Size) work_mem * 1024L;
-			const Size	used_bytes = MemoryContextMemAllocated(ex->cxt, false) +
-									 MemoryContextMemAllocated(ex->tupcxt, false);
-			const Size	group_budget = work_bytes > used_bytes ? work_bytes - used_bytes : 0;
+			Size		detoast_bytes = 0;
 			uint32		t;
 
 			ctx.kp_pre = true;
@@ -508,11 +509,10 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 				d = slot_getattr(ctx.slot_a, kp->att, &isnull);
 				if (!isnull && !kp->byval && kp->typlen == -1 && VARATT_IS_EXTENDED(DatumGetPointer(d)))
 				{
-					const Size	alloc = MemoryContextMemAllocated(groupcxt, false);
 					const Size	raw_sz = toast_raw_datum_size(d);
 					MemoryContext old;
 
-					if (alloc >= group_budget || raw_sz > group_budget - alloc)
+					if (detoast_bytes >= group_budget || raw_sz > group_budget - detoast_bytes)
 					{
 						MemoryContextReset(groupcxt);
 						ctx.kp_pre = false;
@@ -521,7 +521,8 @@ rank_tie_sort(RankExec *ex, int p, const PackedRow *pk, const PackedRow128 *pk12
 					old = MemoryContextSwitchTo(groupcxt);
 					d = PointerGetDatum(pg_detoast_datum_packed((struct varlena *) DatumGetPointer(d)));
 					MemoryContextSwitchTo(old);
-					if (MemoryContextMemAllocated(groupcxt, false) > group_budget)
+					detoast_bytes += MAXALIGN(VARSIZE_ANY(DatumGetPointer(d)));
+					if (detoast_bytes > group_budget)
 					{
 						MemoryContextReset(groupcxt);
 						ctx.kp_pre = false;
