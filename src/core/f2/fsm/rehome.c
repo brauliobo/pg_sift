@@ -9,12 +9,28 @@
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
 
+static pg_noinline void
+adopt_below_try(FsmCtx *c, const SiftExtent *ext, int n, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		sift_fsm_adopt_slabs(c, ext, n);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_ctx_catch(c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
 static void
 adopt_below(Relation rel, const SiftExtent *ext, int n)
 {
+	uint32		holdoff = InterruptHoldoffCount;
 	FsmCtx		c = sift_fsm_ctx_open(rel);
 
-	sift_fsm_adopt_slabs(&c, ext, n);
+	adopt_below_try(&c, ext, n, holdoff);
 	sift_fsm_ctx_close(&c);
 }
 
@@ -167,27 +183,45 @@ rehome_page(FsmCtx *c, int cls, BlockNumber prev, BlockNumber blk)
 	return rehome_page_try(c, &x, cls, prev, blk, InterruptHoldoffCount);
 }
 
+static pg_noinline uint32
+rehome_lists_try(FsmCtx *c, BlockNumber from, uint32 holdoff)
+{
+	uint32		moved = 0;
+
+	PG_TRY();
+	{
+		for (int cls = 0; cls <= SIFT_FSM_CLASS_QUEUE; cls++)
+		{
+			BlockNumber prev = InvalidBlockNumber,
+						blk = head_of(c->rel, cls);
+
+			while (blk != InvalidBlockNumber)
+			{
+				BlockNumber next = next_of(c->rel, cls, blk),
+							at = blk >= from ? rehome_page(c, cls, prev, blk) : blk;
+
+				moved += at != blk;
+				prev = at;
+				blk = next;
+			}
+		}
+	}
+	PG_CATCH();
+	{
+		sift_fsm_ctx_catch(c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return moved;
+}
+
 uint32
 sift_fsm_rehome_lists(Relation rel, BlockNumber from)
 {
+	uint32		holdoff = InterruptHoldoffCount;
 	FsmCtx		c = sift_fsm_ctx_open(rel);
-	uint32		moved = 0;
+	uint32		moved = rehome_lists_try(&c, from, holdoff);
 
-	for (int cls = 0; cls <= SIFT_FSM_CLASS_QUEUE; cls++)
-	{
-		BlockNumber prev = InvalidBlockNumber,
-					blk = head_of(rel, cls);
-
-		while (blk != InvalidBlockNumber)
-		{
-			BlockNumber next = next_of(rel, cls, blk),
-						at = blk >= from ? rehome_page(&c, cls, prev, blk) : blk;
-
-			moved += at != blk;
-			prev = at;
-			blk = next;
-		}
-	}
 	sift_fsm_ctx_close(&c);
 	return moved;
 }

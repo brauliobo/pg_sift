@@ -38,6 +38,7 @@ static int mock_xlog_finishes = 0;
 static int mock_buf0_releases = 0;
 static int mock_orphan_notes = 0;
 static bool mock_xlog_start_fail = false;
+static bool mock_xlog_finish_fail = false;
 static bool mock_part_open_fail = false;
 static bool mock_track_holdoff = false;
 static bool mock_check_deadlock = false;
@@ -214,25 +215,9 @@ UnlockPage(Relation relation, BlockNumber blkno, LOCKMODE lockmode)
 	(void) LockRelease(relation != NULL ? &tag : NULL, lockmode, false);
 }
 
-bool
-IsInParallelMode(void)
-{
-	return false;
-}
-
-bool
-sift_maint_standby_streams(void)
-{
-	return false;
-}
-
-FullTransactionId
-sift_standby_safe_horizon(Relation rel, bool write_log)
-{
-	(void) rel;
-	(void) write_log;
-	return InvalidFullTransactionId;
-}
+bool IsInParallelMode(void) { return false; }
+bool sift_maint_standby_streams(void) { return false; }
+FullTransactionId sift_standby_safe_horizon(Relation rel pg_attribute_unused(), bool write_log pg_attribute_unused()) { return InvalidFullTransactionId; }
 
 /* Mock minimal buffer pool for reclaim.c */
 #define MOCK_NBLOCKS 256
@@ -312,22 +297,8 @@ BufferGetBlockNumber(Buffer buffer)
 	return buffer == InvalidBuffer ? InvalidBlockNumber : (BlockNumber) (buffer - 1);
 }
 
-BlockNumber
-RelationGetNumberOfBlocksInFork(Relation relation, ForkNumber forkNum)
-{
-	(void) relation;
-	(void) forkNum;
-	return 200;
-}
-
-bool
-sift_wal_snapshot_conflict(Relation rel, BlockNumber blk, FullTransactionId xid)
-{
-	(void) rel;
-	(void) blk;
-	(void) xid;
-	return false;
-}
+BlockNumber RelationGetNumberOfBlocksInFork(Relation relation pg_attribute_unused(), ForkNumber forkNum pg_attribute_unused()) { return 200; }
+bool sift_wal_snapshot_conflict(Relation rel pg_attribute_unused(), BlockNumber blk pg_attribute_unused(), FullTransactionId xid pg_attribute_unused()) { return false; }
 
 #include "access/generic_xlog.h"
 #include "core/horizon.c"
@@ -346,7 +317,6 @@ sift_fsm_note_orphans(const RelFileLocator *loc)
 }
 
 static SiftPart mock_guard_part = {0};
-static SiftExtent mock_guard_part_ext;
 
 SiftPart *
 sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)
@@ -366,7 +336,6 @@ sift_part_blocks(const SiftPart *part, int *n)
 	SiftExtent *out = palloc(sizeof(SiftExtent));
 
 	*out = (SiftExtent) {.start = part->header_blk,.nblocks = 2};
-	mock_guard_part_ext = *out;
 	*n = 1;
 	return out;
 }
@@ -414,6 +383,8 @@ XLogRecPtr
 GenericXLogFinish(GenericXLogState *state)
 {
 	(void) state;
+	if (mock_xlog_finish_fail)
+		ereport(ERROR, (errmsg("mock xlog finish fail")));
 	for (int i = 0; i < mock_xlog_n; i++)
 		memcpy(BufferGetPage(mock_xlog_bufs[i]), mock_xlog_copy[i], BLCKSZ);
 	mock_xlog_n = 0;
@@ -451,68 +422,15 @@ sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
 	return total;
 }
 
-bool
-sift_xid_unassignable(void)
-{
-	return false;
-}
-
-bool
-sift_fsm_meta_move_active(Relation rel)
-{
-	(void) rel;
-	return false;
-}
-
-bool
-sift_lease_page_room(const RelFileLocator *loc, bool *lost)
-{
-	(void) loc;
-	if (lost)
-		*lost = false;
-	return false;
-}
-
-int
-sift_lease_retired_drain(const RelFileLocator *loc, BlockNumber *pages)
-{
-	(void) loc;
-	(void) pages;
-	return 0;
-}
-
-uint64
-sift_cache_tick(void)
-{
-	return 0;
-}
-
-bool
-sift_cache_commit(void)
-{
-	return false;
-}
-
-MemoryContext
-sift_mem_allocset_create(MemoryContext parent, const char *name)
-{
-	(void) name;
-	return AllocSetContextCreate(parent, "fsm_reclaim_horizon", ALLOCSET_DEFAULT_SIZES);
-}
-
-Size
-MemoryContextMemAllocated(MemoryContext context, bool recurse)
-{
-	(void) context;
-	(void) recurse;
-	return 0;
-}
-
-void
-sift_mem_release_os(Size freed)
-{
-	(void) freed;
-}
+bool sift_xid_unassignable(void) { return false; }
+bool sift_fsm_meta_move_active(Relation rel pg_attribute_unused()) { return false; }
+bool sift_lease_page_room(const RelFileLocator *loc pg_attribute_unused(), bool *lost) { if (lost) *lost = false; return false; }
+int sift_lease_retired_drain(const RelFileLocator *loc pg_attribute_unused(), BlockNumber *pages pg_attribute_unused()) { return 0; }
+uint64 sift_cache_tick(void) { return 0; }
+bool sift_cache_commit(void) { return false; }
+MemoryContext sift_mem_allocset_create(MemoryContext parent, const char *name pg_attribute_unused()) { return AllocSetContextCreate(parent, "fsm_reclaim_horizon", ALLOCSET_DEFAULT_SIZES); }
+Size MemoryContextMemAllocated(MemoryContext context pg_attribute_unused(), bool recurse pg_attribute_unused()) { return 0; }
+void sift_mem_release_os(Size freed pg_attribute_unused()) {}
 
 static void
 setup_mock_fsm(BlockNumber hw, uint64 qblocks, FullTransactionId q_xid)
@@ -961,6 +879,73 @@ test_sift_fsm_release_quiet_corrupt_tail_no_deadlock(void)
 	pgshim_reset();
 }
 
+static void alloc_fail_cb(void *a pg_attribute_unused()) { (void) sift_fsm_alloc(&mock_rel, 1); }
+static void alloc_stream_fail_cb(void *a pg_attribute_unused()) { SiftExtent out[4]; (void) sift_fsm_alloc_stream(&mock_rel, 4, out, 4); }
+static void alloc_below_fail_cb(void *a pg_attribute_unused()) { SiftExtent out[2]; (void) sift_fsm_alloc_below(&mock_rel, 1, 200, true, out, 2); }
+static void free_meta_batch_fail_cb(void *a pg_attribute_unused()) { const BlockNumber b[1] = {3}; sift_fsm_free_meta_batch(&mock_rel, b, 1); }
+static void reclaim_fail_cb(void *a pg_attribute_unused()) { (void) sift_fsm_reclaim(&mock_rel); }
+
+static void
+check_all_buf_locks_zero(const char *ctx)
+{
+	for (int i = 0; i < MOCK_NBLOCKS; i++)
+		SIFT_CHECKF(mock_buf_locks[i] == 0, "%s: leaked lock on block %d (%d)", ctx, i, mock_buf_locks[i]);
+	SIFT_CHECKF(InterruptHoldoffCount == 0, "%s: interrupt holdoff leaked (%u)", ctx, InterruptHoldoffCount);
+}
+
+static void
+test_fsm_alloc_and_batch_error_unwinds_block0(void)
+{
+	static const struct { const char *name; void (*fn)(void *); BlockNumber hw; uint64 qblocks; bool start_fail, finish_fail, corrupt_root, guard; } cases[] = {
+		{"alloc xlog_start", alloc_fail_cb, 200, 0, true, false, false, true},
+		{"alloc high_water_check", alloc_fail_cb, SIFT_F2_LOCK_FLOOR - 1, 0, false, false, false, false},
+		{"alloc_stream xlog_start", alloc_stream_fail_cb, 200, 0, true, false, false, false},
+		{"free_meta_batch xlog_start", free_meta_batch_fail_cb, 200, 0, true, false, false, false},
+		{"alloc_below corrupt_root", alloc_below_fail_cb, 200, 0, false, false, true, false},
+		{"repack_lists newlog_finish", reclaim_fail_cb, 200, 16, false, true, false, false},
+	};
+	const SiftExtent ext_guard = {.start = 10,.nblocks = 2};
+	const SiftExtent ext_rel = {.start = 20,.nblocks = 2};
+
+	memset(mock_buf_locks, 0, sizeof(mock_buf_locks));
+	pgshim_error_hook = pgtry_throw;
+	mock_track_holdoff = true;
+	mock_check_deadlock = true;
+	InterruptHoldoffCount = 0;
+	mock_next_xid = FullTransactionIdFromEpochAndXid(0, 200);
+	mock_oldest_xid = FullTransactionIdFromEpochAndXid(0, 150);
+
+	for (int i = 0; i < lengthof(cases); i++)
+	{
+		SiftUncommittedGuard g;
+
+		setup_mock_fsm(cases[i].hw, cases[i].qblocks, FullTransactionIdFromEpochAndXid(0, 100));
+		if (cases[i].corrupt_root)
+			FSMM(mock_pages[1].data)->magic = 0;
+		if (cases[i].guard)
+		{
+			sift_uncommitted_guard_init(&g, &mock_rel);
+			sift_uncommitted_guard_track_extents(&g, &ext_guard, 1);
+		}
+		mock_xlog_start_fail = cases[i].start_fail;
+		mock_xlog_finish_fail = cases[i].finish_fail;
+		SIFT_CHECK(!pgshim_try(cases[i].fn, NULL));
+		check_all_buf_locks_zero(cases[i].name);
+		mock_xlog_start_fail = false;
+		mock_xlog_finish_fail = false;
+		if (cases[i].guard)
+			sift_uncommitted_guard_finish(&g, false);
+		else if (!cases[i].corrupt_root && cases[i].hw == 200)
+			sift_fsm_release_quiet(&mock_rel, &ext_rel, 1, InvalidFullTransactionId);
+		check_all_buf_locks_zero(cases[i].name);
+	}
+
+	mock_check_deadlock = false;
+	mock_track_holdoff = false;
+	pgshim_error_hook = NULL;
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -972,5 +957,6 @@ main(void)
 	test_sift_fsm_release_error_unwinds_block0();
 	test_uncommitted_guard_release_and_disarm();
 	test_sift_fsm_release_quiet_corrupt_tail_no_deadlock();
+	test_fsm_alloc_and_batch_error_unwinds_block0();
 	return sift_check_summary();
 }

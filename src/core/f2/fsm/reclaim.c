@@ -139,12 +139,6 @@ coalesce(Relation rel, ExtVec *v)
 	v->n = n;
 }
 
-static int
-pages_for(Size n)
-{
-	return (int) ((n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP);
-}
-
 /* Whether the free list of a class holds what the pass would write for it: the same extents, whatever the order of its pages. Such a list keeps its pages, and the record does not name its class */
 static bool
 same_extents(ExtVec *listed, const ExtVec *written)
@@ -340,7 +334,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 					if (!keep[k])
 					{
 						lists_changed = true;
-						newpages += pages_for(byclass[k].n);
+						newpages += sift_fsm_pages_for(byclass[k].n);
 						for (Size i = 0; i < listed_pages[k].n; i++)
 							sift_fsm_extvec_add(&pages, listed_pages[k].v[i].start, 1, InvalidFullTransactionId);
 					}
@@ -351,7 +345,7 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 						*new_hw = hw;
 					action = 1;
 				}
-				else if ((newpages += pages_for(pending.n)) > (int) meta_free)
+				else if ((newpages += sift_fsm_pages_for(pending.n)) > (int) meta_free)
 					action = 2;
 				else
 				{
@@ -403,54 +397,10 @@ repack_lists(FsmCtx *c, BlockNumber *new_hw, bool relist)
 			SiftNewPageLog lists = SIFT_NEWLOG_BEGIN(rel);
 			BlockNumber heads[SIFT_FSM_NCLASSES];
 			BlockNumber qhead = InvalidBlockNumber, qtail = InvalidBlockNumber;
-			int			ntaken = 0;
 
 			sift_fsm_slab_mark(rel, take.chain, take.nchain, false);
-
-			for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-			{
-				BlockNumber next = InvalidBlockNumber;
-
-				if (meta_only || keep[k])
-					continue;
-				for (int p = pages_for(byclass[k].n) - 1; p >= 0; p--)
-				{
-					Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
-					int			cnt = (int) Min(byclass[k].n - from, (Size) SIFT_FSM_PAGE_CAP);
-					BlockNumber blk = taken[ntaken++];
-					Page		pg = sift_newlog_page(&lists, blk);
-
-					sift_fsm_init_list_page(pg, k, 0, next);
-					for (int j = 0; j < cnt; j++)
-						FSMP(pg)->ext[j] = byclass[k].v[from + cnt - 1 - j];
-					FSMP(pg)->nentries = cnt;
-					sift_fsm_list_seal(pg);
-					next = blk;
-				}
-				heads[k] = next;
-			}
-			{
-				BlockNumber next = InvalidBlockNumber;
-
-				for (int p = pages_for(pending.n) - 1; p >= 0; p--)
-				{
-					Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
-					int			cnt = (int) Min(pending.n - from, (Size) SIFT_FSM_PAGE_CAP);
-					BlockNumber blk = taken[ntaken++];
-					Page		pg = sift_newlog_page(&lists, blk);
-
-					sift_fsm_init_list_page(pg, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, next);
-					memcpy(FSMP(pg)->ext, &pending.v[from], cnt * sizeof(SiftFsmExtent));
-					FSMP(pg)->nentries = cnt;
-					sift_fsm_list_seal(pg);
-					if (qtail == InvalidBlockNumber)
-						qtail = blk;
-					next = blk;
-				}
-				qhead = next;
-			}
-
-			sift_newlog_end(&lists);
+			sift_fsm_repack_lists_newlog_try(rel, &lists, byclass, keep, meta_only, &pending, taken,
+											 heads, &qhead, &qtail, InterruptHoldoffCount);
 			sift_fsm_repack_write_try(c, &x, &idle, home, take.root, take.nroot, put.root, put.nroot,
 									  heads, byclass, keep, meta_only, qhead, qtail, &pending, new_hw, cut, InterruptHoldoffCount);
 			sift_fsm_slab_mark(rel, put.chain, put.nchain, true);
@@ -953,26 +903,44 @@ sift_fsm_release_in(Relation rel, SiftXlog *x, const SiftExtent *ext, int n, Ful
 	sift_fsm_root_seal(root);
 }
 
+static pg_noinline void
+quarantine_backpressure_read_try(Relation rel, Buffer buf0, BlockNumber *hw, uint64 *qblocks, uint64 *reusable, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		Buffer		rootbuf;
+		const SiftFsmMetaPageData *m;
+
+		*hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
+		rootbuf = sift_fsm_share_root(rel);
+		m = FSMM(BufferGetPage(rootbuf));
+		*qblocks = m->quarantine_blocks;
+		*reusable = sift_fsm_root_reusable(m);
+		UnlockReleaseBuffer(rootbuf);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf0);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
 bool
 sift_fsm_quarantine_backpressure(Relation rel)
 {
+	uint32		holdoff;
 	Buffer		buf0;
-	Buffer		rootbuf;
-	const SiftFsmMetaPageData *m;
-	BlockNumber hw;
-	uint64		qblocks;
-	uint64		reusable;
+	BlockNumber hw = 0;
+	uint64		qblocks = 0;
+	uint64		reusable = 0;
 	uint64		live;
 	FullTransactionId dummy = InvalidFullTransactionId;
 
 	(void) sift_fsm_reclaim(rel);
+	holdoff = InterruptHoldoffCount;
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
-	rootbuf = sift_fsm_share_root(rel);
-	m = FSMM(BufferGetPage(rootbuf));
-	qblocks = m->quarantine_blocks;
-	reusable = sift_fsm_root_reusable(m);
-	UnlockReleaseBuffer(rootbuf);
+	quarantine_backpressure_read_try(rel, buf0, &hw, &qblocks, &reusable, holdoff);
 	UnlockReleaseBuffer(buf0);
 	if (qblocks < SIFT_FSM_PIN_MIN_BLOCKS)
 		return false;

@@ -80,6 +80,20 @@ extern void sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle
 									  const BlockNumber *take_root, int ntake_root, const BlockNumber *put_root, int nput_root,
 									  const BlockNumber *heads, const ExtVec *byclass, const bool *keep, bool meta_only,
 									  BlockNumber qhead, BlockNumber qtail, const ExtVec *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff);
+extern void sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
+											 const ExtVec *byclass, const bool *keep, bool meta_only,
+											 const ExtVec *pending, const BlockNumber *taken,
+											 BlockNumber *heads, BlockNumber *qhead, BlockNumber *qtail,
+											 uint32 holdoff);
+extern void sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff);
+extern void sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
+extern void sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint32 holdoff);
+
+static inline int
+sift_fsm_pages_for(Size n)
+{
+	return (int) ((n + SIFT_FSM_PAGE_CAP - 1) / SIFT_FSM_PAGE_CAP);
+}
 extern void sift_fsm_ctx_exclusive(FsmCtx *c);
 extern void sift_fsm_root_seal(Page page);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);

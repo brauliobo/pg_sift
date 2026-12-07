@@ -469,16 +469,33 @@ sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
 	return got;
 }
 
+static pg_noinline void
+free_meta_batch_try(Relation rel, const BlockNumber *blks, int n, Buffer buf0, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		sift_fsm_slab_mark(rel, blks, n, true);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf0);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
 /* The pages of a pool back to the bitmaps of the slabs (block 0 shared, as in sift_fsm_alloc_meta_batch) */
 void
 sift_fsm_free_meta_batch(Relation rel, const BlockNumber *blks, int n)
 {
+	uint32		holdoff;
 	Buffer		buf0;
 
-	if (n == 0)
+	if (n <= 0)
 		return;
+	holdoff = InterruptHoldoffCount;
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	sift_fsm_slab_mark(rel, blks, n, true);
+	free_meta_batch_try(rel, blks, n, buf0, holdoff);
 	UnlockReleaseBuffer(buf0);
 }
 

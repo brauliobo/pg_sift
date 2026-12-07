@@ -1,5 +1,8 @@
 #include "core/host.h"
 
+#include "utils/timestamp.h"
+
+#include "col/f2/meta.h"
 #include "core/f2/fsm/int.h"
 #include "core/page_io.h"
 
@@ -211,6 +214,124 @@ sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExt
 	PG_CATCH();
 	{
 		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+pg_noinline void
+sift_fsm_repack_lists_newlog_try(Relation rel, SiftNewPageLog *lists,
+								 const ExtVec *byclass, const bool *keep, bool meta_only,
+								 const ExtVec *pending, const BlockNumber *taken,
+								 BlockNumber *heads, BlockNumber *qhead, BlockNumber *qtail,
+								 uint32 holdoff)
+{
+	PG_TRY();
+	{
+		int			ntaken = 0;
+		BlockNumber next = InvalidBlockNumber;
+
+		for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
+		{
+			BlockNumber head = InvalidBlockNumber;
+
+			if (meta_only || keep[k])
+				continue;
+			for (int p = sift_fsm_pages_for(byclass[k].n) - 1; p >= 0; p--)
+			{
+				Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
+				int			cnt = (int) Min(byclass[k].n - from, (Size) SIFT_FSM_PAGE_CAP);
+				BlockNumber blk = taken[ntaken++];
+				Page		pg = sift_newlog_page(lists, blk);
+
+				sift_fsm_init_list_page(pg, k, 0, head);
+				for (int j = 0; j < cnt; j++)
+					FSMP(pg)->ext[j] = byclass[k].v[from + cnt - 1 - j];
+				FSMP(pg)->nentries = cnt;
+				sift_fsm_list_seal(pg);
+				head = blk;
+			}
+			heads[k] = head;
+		}
+		*qtail = InvalidBlockNumber;
+		for (int p = sift_fsm_pages_for(pending->n) - 1; p >= 0; p--)
+		{
+			Size		from = (Size) p * SIFT_FSM_PAGE_CAP;
+			int			cnt = (int) Min(pending->n - from, (Size) SIFT_FSM_PAGE_CAP);
+			BlockNumber blk = taken[ntaken++];
+			Page		pg = sift_newlog_page(lists, blk);
+
+			sift_fsm_init_list_page(pg, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, next);
+			memcpy(FSMP(pg)->ext, &pending->v[from], cnt * sizeof(SiftFsmExtent));
+			FSMP(pg)->nentries = cnt;
+			sift_fsm_list_seal(pg);
+			if (*qtail == InvalidBlockNumber)
+				*qtail = blk;
+			next = blk;
+		}
+		*qhead = next;
+		sift_newlog_end(lists);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&lists->x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+pg_noinline void
+sift_fsm_ctx_try(FsmCtx *c, void (*fn)(FsmCtx *, void *), void *arg, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		fn(c, arg);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_ctx_catch(c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+pg_noinline void
+sift_fsm_extend_high_water_try(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		*x = sift_xlog_start(c->rel);
+		sift_fsm_set_high_water(c, x, start + n);
+		sift_xlog_finish(x);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+pg_noinline void
+sift_fsm_note_shrink_try(Relation rel, Buffer buf, SiftXlog *x, bool done, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		Page		p0;
+		SiftColMetaPageData *m;
+
+		*x = sift_xlog_start(rel);
+		p0 = sift_xlog_register(x, buf, 0);
+		m = SIFT_COL_META(p0);
+		m->shrink_blocked = !done;
+		if (done)
+			m->last_shrink_at = GetCurrentTimestamp();
+		sift_meta_seal(p0, m->common.struct_size);
+		sift_xlog_done(x);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, x->n == 0 ? buf : InvalidBuffer);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();

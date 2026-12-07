@@ -1,6 +1,7 @@
 -- R6: Unified block_walk parity between sift.check, sift.col_extents, and FSM orphan sweep across col_delta, blobs, scope, proj, L0 slabs, delvecs, and journal.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -63,5 +64,6 @@ SELECT bool_or(what = 'wide') AS tbl_has_wide,
 FROM sift.col_extents('r6_tbl');
 
 DROP TABLE r6_fact, r6_scope, r6_dim, r6_tbl;
+RESET sift.async_maintenance;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

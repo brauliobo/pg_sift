@@ -2,6 +2,7 @@
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
 SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 CREATE FUNCTION pg_temp.big_txt(i int) RETURNS text LANGUAGE sql IMMUTABLE AS
@@ -119,5 +120,6 @@ FROM sift.col_extents('r6_tbl');
 (1 row)
 
 DROP TABLE r6_fact, r6_scope, r6_dim, r6_tbl;
+RESET sift.async_maintenance;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

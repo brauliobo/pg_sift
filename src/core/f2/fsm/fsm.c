@@ -255,16 +255,13 @@ sift_fsm_high_water_check(Relation rel, BlockNumber start, uint32 n)
 static BlockNumber
 extend_high_water(FsmCtx *c, uint32 n)
 {
-	SiftXlog	x;
+	SiftXlog	x = {0};
 	BlockNumber start;
 
 	sift_fsm_ctx_exclusive(c);
-	x = sift_xlog_start(c->rel);
 	start = sift_fsm_high_water(c);
-
 	sift_fsm_high_water_check(c->rel, start, n);
-	sift_fsm_set_high_water(c, &x, start + n);
-	sift_xlog_finish(&x);
+	sift_fsm_extend_high_water_try(c, &x, start, n, InterruptHoldoffCount);
 	return start;
 }
 
@@ -354,11 +351,7 @@ lowest_class(FsmCtx *c, int cls)
 			}
 		}
 	}
-	PG_CATCH();
-	{
-		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, rootbuf);
-		PG_RE_THROW();
-	}
+	PG_CATCH(); { sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, rootbuf); PG_RE_THROW(); }
 	PG_END_TRY();
 	UnlockReleaseBuffer(rootbuf);
 	return found;
@@ -435,33 +428,15 @@ alloc_locked(FsmCtx *c, uint32 nblocks)
 	return e;
 }
 
-static void
-ctx_lock(FsmCtx *c)
-{
-	sift_fsm_ctx_horizon(c);
-	SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM);
-	c->buf0 = sift_col_meta_lock(c->rel, BUFFER_LOCK_EXCLUSIVE);
-}
-
-FsmCtx
-sift_fsm_ctx_open(Relation rel)
-{
-	FsmCtx		c = {.rel = rel};
-
-	ctx_lock(&c);
-	return c;
-}
+static void ctx_lock(FsmCtx *c) { sift_fsm_ctx_horizon(c); SIFT_NOTE_BLOCK0_X(SIFT_B0_FSM); c->buf0 = sift_col_meta_lock(c->rel, BUFFER_LOCK_EXCLUSIVE); }
+FsmCtx sift_fsm_ctx_open(Relation rel) { FsmCtx c = {.rel = rel}; ctx_lock(&c); return c; }
 
 /*
  * An allocation from the lists holds block 0 shared: it keeps out the steps that plan their changes of the lists in more than one look at the root (reclaim, the sweep, the rehome, a commit that
  * releases inside its record) and lets other allocations and the readers of the metapage in; each of its steps is one record under the root. It takes block 0 exclusively for the rest of the
  * call only where it moves the high-water mark, reclaims the queue or claims a slab
  */
-static FsmCtx
-ctx_open_shared(Relation rel)
-{
-	return (FsmCtx) {.rel = rel,.buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE),.shared = true};
-}
+static FsmCtx ctx_open_shared(Relation rel) { return (FsmCtx) {.rel = rel,.buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE),.shared = true}; }
 
 void
 sift_fsm_ctx_exclusive(FsmCtx *c)
@@ -475,23 +450,22 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 }
 
 /* The PG_CATCH of a step under the ctx: block 0 is let go before the error goes on, so that a cleanup of the caller that locks it again (sift_mf_free_created_quiet) does not wait for itself */
-void
-sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff)
-{
-	sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, c->buf0);
-}
+void sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff) { sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, c->buf0); }
+void sift_fsm_ctx_close(FsmCtx *c) { UnlockReleaseBuffer(c->buf0); }
 
-void
-sift_fsm_ctx_close(FsmCtx *c) { UnlockReleaseBuffer(c->buf0); }
+typedef struct AllocArg { uint32 nblocks; SiftExtent out; } AllocArg;
+static void alloc_cb(FsmCtx *c, void *arg) { AllocArg *a = arg; a->out = alloc_locked(c, a->nblocks); }
 
 SiftExtent
 sift_fsm_alloc(Relation rel, uint32 nblocks)
 {
+	uint32		holdoff = InterruptHoldoffCount;
 	FsmCtx		c = ctx_open_shared(rel);
-	SiftExtent	e = alloc_locked(&c, nblocks);
+	AllocArg	a = {.nblocks = nblocks};
 
+	sift_fsm_ctx_try(&c, alloc_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
-	return e;
+	return a.out;
 }
 
 /*
@@ -539,31 +513,41 @@ find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, uint32 *
 	return found;
 }
 
-int
-sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_run, SiftExtent *out, int max)
-{
-	FsmCtx		c = sift_fsm_ctx_open(rel);
-	int			n = 0;
+typedef struct AllocBelowArg { uint64 npages; BlockNumber max_blk; bool one_run; SiftExtent *out; int max; int n; } AllocBelowArg;
 
-	sift_fsm_reclaim_locked(&c, NULL);
-	while (npages > 0)
+static void
+alloc_below_cb(FsmCtx *c, void *arg)
+{
+	AllocBelowArg *a = arg;
+
+	sift_fsm_reclaim_locked(c, NULL);
+	while (a->npages > 0)
 	{
 		uint32		take = 0;
 		int			from = 0;
 
-		if (n == max || !find_below(&c, npages, max_blk, one_run, &take, &from))
+		if (a->n == a->max || !find_below(c, a->npages, a->max_blk, a->one_run, &take, &from))
 		{
-			for (int i = 0; i < n; i++)
-				sift_fsm_push_free_run(&c, out[i].start, out[i].nblocks);
-			n = 0;
+			for (int i = 0; i < a->n; i++)
+				sift_fsm_push_free_run(c, a->out[i].start, a->out[i].nblocks);
+			a->n = 0;
 			break;
 		}
-		out[n] = (SiftExtent) {.start = carve_free(&c, from, take),.nblocks = take};
-		npages -= take;
-		n++;
+		a->out[a->n++] = (SiftExtent) {.start = carve_free(c, from, take),.nblocks = take};
+		a->npages -= take;
 	}
+}
+
+int
+sift_fsm_alloc_below(Relation rel, uint64 npages, BlockNumber max_blk, bool one_run, SiftExtent *out, int max)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+	AllocBelowArg a = {.npages = npages,.max_blk = max_blk,.one_run = one_run,.out = out,.max = max};
+
+	sift_fsm_ctx_try(&c, alloc_below_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
-	return n;
+	return a.n;
 }
 
 /* The class of the smaller free extent a stream takes before it extends the file, when none of the class it wants is free: the largest that leaves at most SIFT_FSM_REUSE_PIECES extents of it (SIFT_FSM_SMALL_PIECES below SIFT_FSM_SMALL_CLASS) for the n blocks still wanted and fits the room of the caller; the class of the free extent it is carved from in *from, -1 when there is none */
@@ -583,10 +567,27 @@ reuse_class(FsmCtx *c, uint64 nblocks, int cls, int room, int *from)
 }
 
 /* The extents of the end of the file that the n blocks take: the room a stream keeps to end there */
-static uint64
-eof_extents(uint64 nblocks)
+static uint64 eof_extents(uint64 nblocks) { return (nblocks + SIFT_FSM_MAX_EXTENT - 1) / SIFT_FSM_MAX_EXTENT; }
+
+typedef struct AllocStreamArg { uint64 nblocks; SiftExtent *out; int max; int n; } AllocStreamArg;
+
+static void
+alloc_stream_cb(FsmCtx *c, void *arg)
 {
-	return (nblocks + SIFT_FSM_MAX_EXTENT - 1) / SIFT_FSM_MAX_EXTENT;
+	AllocStreamArg *a = arg;
+
+	while (a->nblocks > 0)
+	{
+		uint32		top = (uint32) Min(a->nblocks, SIFT_FSM_MAX_EXTENT);
+		uint64		spare = (uint64) (a->max - a->n) - eof_extents(a->nblocks);
+		int			cls = sift_fsm_class_floor(top), k = spare > 0 ? find_class(c, cls) : SIFT_FSM_NCLASSES, small = -1;
+
+		if (k == SIFT_FSM_NCLASSES && spare > 0 && (small = reuse_class(c, a->nblocks, cls, a->max - a->n, &k)) >= 0)
+			cls = small;
+		if (!take_extent(c, k, k == SIFT_FSM_NCLASSES ? top : SIFT_FSM_CLASS_BLOCKS(cls), &a->out[a->n]))
+			continue;
+		a->nblocks -= a->out[a->n++].nblocks;
+	}
 }
 
 /*
@@ -596,39 +597,24 @@ eof_extents(uint64 nblocks)
 int
 sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
 {
+	uint32		holdoff;
 	FsmCtx		c;
-	int			n = 0;
+	AllocStreamArg a = {.nblocks = nblocks,.out = out,.max = max};
 
 	if (eof_extents(nblocks) > (uint64) max)
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), errmsg("sift: a stream of %llu blocks in at most %d extents", (unsigned long long) nblocks, max),
 						errhint("Write the stream in several parts.")));
+	holdoff = InterruptHoldoffCount;
 	c = ctx_open_shared(rel);
-	while (nblocks > 0)
-	{
-		uint32		top = (uint32) Min(nblocks, SIFT_FSM_MAX_EXTENT);
-		uint64		spare = (uint64) (max - n) - eof_extents(nblocks);
-		int			cls = sift_fsm_class_floor(top), k = spare > 0 ? find_class(&c, cls) : SIFT_FSM_NCLASSES, small = -1;
-
-		if (k == SIFT_FSM_NCLASSES && spare > 0 && (small = reuse_class(&c, nblocks, cls, max - n, &k)) >= 0)
-			cls = small;
-		if (!take_extent(&c, k, k == SIFT_FSM_NCLASSES ? top : SIFT_FSM_CLASS_BLOCKS(cls), &out[n]))
-			continue;
-		nblocks -= out[n].nblocks;
-		n++;
-	}
+	sift_fsm_ctx_try(&c, alloc_stream_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
-	return n;
+	return a.n;
 }
 
 #define META_POOL_RETRY_EVERY	8
 #define META_DRY_SIZE			128
 
-typedef struct MetaPoolMisses
-{
-	RelFileLocator locator;
-	uint32		misses;
-	bool		dry;
-} MetaPoolMisses;
+typedef struct MetaPoolMisses { RelFileLocator locator; uint32 misses; bool dry; } MetaPoolMisses;
 
 static MetaPoolMisses dry_pools[META_DRY_SIZE];
 
@@ -809,58 +795,43 @@ sift_fsm_walk_list(Relation rel, BlockNumber head, uint16 size_class, ExtVec *ou
 	}
 }
 
-uint64
-sift_fsm_reclaim(Relation rel)
-{
-	FsmCtx		c = sift_fsm_ctx_open(rel);
-	uint64		n = sift_fsm_reclaim_locked(&c, NULL);
+typedef struct ReclaimArg { BlockNumber *new_hw; uint64 freed; } ReclaimArg;
+static void reclaim_locked_cb(FsmCtx *c, void *arg) { ReclaimArg *a = arg; a->freed = sift_fsm_reclaim_locked(c, a->new_hw); }
 
+static uint64
+reclaim_rel(Relation rel, bool exclusive)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+	ReclaimArg	a = {0};
+
+	c.exclusive = exclusive;
+	c.keep_empty = exclusive;
+	sift_fsm_ctx_try(&c, reclaim_locked_cb, &a, holdoff);
 	sift_fsm_ctx_close(&c);
-	return n;
+	return a.freed;
 }
 
-uint64
-sift_fsm_reclaim_exclusive(Relation rel)
-{
-	FsmCtx		c = sift_fsm_ctx_open(rel);
-	uint64		n;
-
-	c.exclusive = true;
-	c.keep_empty = true;
-	n = sift_fsm_reclaim_locked(&c, NULL);
-	sift_fsm_ctx_close(&c);
-	return n;
-}
+uint64 sift_fsm_reclaim(Relation rel) { return reclaim_rel(rel, false); }
+uint64 sift_fsm_reclaim_exclusive(Relation rel) { return reclaim_rel(rel, true); }
 
 /* Marks the file blocked when a shrink could not cut it, once (a cut a streaming standby keeps blocked logs nothing on each idle VACUUM), or clears the mark when the file was cut */
 static void
 note_shrink(Relation rel, bool done)
 {
+	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	SiftXlog	x;
-	Page		p0;
-	SiftColMetaPageData *m;
+	SiftXlog	x = {0};
 
 	if (!done && SIFT_COL_META(BufferGetPage(buf))->shrink_blocked != 0)
 	{
 		UnlockReleaseBuffer(buf);
 		return;
 	}
-	x = sift_xlog_start(rel);
-	p0 = sift_xlog_register(&x, buf, 0);
-	m = SIFT_COL_META(p0);
-	m->shrink_blocked = !done;
-	if (done)
-		m->last_shrink_at = GetCurrentTimestamp();
-	sift_meta_seal(p0, m->common.struct_size);
-	sift_xlog_done(&x);
+	sift_fsm_note_shrink_try(rel, buf, &x, done, holdoff);
 }
 
-bool
-sift_fsm_scanned_here(Relation rel)
-{
-	return rel->rd_refcnt > 1;
-}
+bool sift_fsm_scanned_here(Relation rel) { return rel->rd_refcnt > 1; }
 
 /* The lock of the cut is only ever tried, never queued for: a reader that arrives meanwhile never waits behind the cut, which slips into the first gap between the statements of the readers */
 static bool
@@ -981,12 +952,17 @@ sift_fsm_tail_shrink(Relation rel, bool relocated)
 		return res;
 	}
 	sift_fsm_meta_pool_drain(rel);
-	c = sift_fsm_ctx_open(rel);
-	c.exclusive = true;
-	c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
-	c.standby_horizon = standby;
-	(void) sift_fsm_reclaim_locked(&c, &new_hw);
-	sift_fsm_ctx_close(&c);
+	{
+		uint32		holdoff = InterruptHoldoffCount;
+		ReclaimArg	a = {.new_hw = &new_hw};
+
+		c = sift_fsm_ctx_open(rel);
+		c.exclusive = true;
+		c.trim_inner_slabs = relocated && rel->rd_rel->relkind == RELKIND_INDEX;
+		c.standby_horizon = standby;
+		sift_fsm_ctx_try(&c, reclaim_locked_cb, &a, holdoff);
+		sift_fsm_ctx_close(&c);
+	}
 	nblocks = RelationGetNumberOfBlocks(rel);
 	if (nblocks > new_hw)
 	{
