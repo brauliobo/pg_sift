@@ -1,0 +1,1 @@
+core/f2/adopt_dv_guard	src/col/f2/compact/adopt.c:sift_compact_adopt_deletes src/col/f2/compact/compact.c:compact_online src/col/f2/del/delvec_write.c:sift_dv_write_streams_body src/core/f2/fsm/release_guard.c:sift_fsm_release_guard

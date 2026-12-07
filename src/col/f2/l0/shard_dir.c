@@ -420,96 +420,65 @@ sift_l0_hot_claim(SiftL0HotTable *t, const RelFileLocator *loc, uint64 part_id)
 
 typedef struct Lane
 {
-	uint32		slab_done;
-	uint32		pd_done;
+	uint32		done;
 	bool		slab_full;
 	bool		pd_full;
-	bool		href;			/* the slots carry SiftL0HeapRef[] (SIFT_L0_GC_SHARD_HEAPREF) */
+	bool		href;
 } Lane;
 
-static uint32
-next_with_dels(SiftL0GcSlot *const *items, uint32 n, uint32 from)
-{
-	while (from < n && items[from]->h.ndels == 0)
-		from++;
-	return from;
-}
-
-static void
-place_slab(char *pg, SiftL0GcSlot *const *items, uint32 n, Lane *ln, bool *changed)
-{
-	for (; ln->slab_done < n; ln->slab_done++)
-	{
-		const SiftL0GcSlot *it = items[ln->slab_done];
-		uint32		nrefs = it->h.slab_bytes / sizeof(SiftL0HeapRef);
-
-		if (it->h.slab_bytes == 0)
-			continue;
-		if (ln->href ? sift_l0_href_room(pg) < nrefs : !sift_l0_slab_fits(pg, it->h.slab_bytes))
-			break;
-		if (ln->href)
-			sift_l0_href_add(pg, SIFT_L0_GC_REC(it), nrefs);
-		else
-			sift_l0_slab_add(pg, SIFT_L0_GC_REC(it));
-		*changed = true;
-	}
-	ln->slab_full = ln->slab_done < n;
-}
-
-/* pg NULL: the shard has no PEND_DEL page yet */
-static void
-place_pd(char *pg, SiftL0GcSlot *const *items, uint32 n, Lane *ln, bool *changed)
-{
-	while (pg != NULL && ln->pd_done < n && sift_l0_pd_fits(pg, items[ln->pd_done]->h.ndels))
-	{
-		sift_l0_pd_add(pg, SIFT_L0_GC_DELS(items[ln->pd_done]), items[ln->pd_done]->h.ndels);
-		*changed = true;
-		ln->pd_done = next_with_dels(items, n, ln->pd_done + 1);
-	}
-	ln->pd_full = ln->pd_done < n;
-}
-
-/* What one round places on the pages: returns whether it placed anything */
 static bool
 place_pages(char *slab, char *pd, SiftL0GcSlot *const *items, uint32 n, Lane *ln)
 {
 	bool		changed = false;
 
 	ln->slab_full = ln->pd_full = false;
-	ln->pd_done = next_with_dels(items, n, ln->pd_done);
-	if (ln->slab_done < n)
-		place_slab(slab, items, n, ln, &changed);
-	if (ln->pd_done < n)
-		place_pd(pd, items, n, ln, &changed);
+	for (; ln->done < n; ln->done++)
+	{
+		const SiftL0GcSlot *it = items[ln->done];
+		uint32		bytes = it->h.slab_bytes;
+		uint32		nrefs = bytes / sizeof(SiftL0HeapRef);
+		uint32		ndels = it->h.ndels;
+
+		ln->slab_full = ln->href ? sift_l0_href_room(slab) < nrefs : !sift_l0_slab_fits(slab, bytes);
+		ln->pd_full = ndels > 0 && (pd == NULL || !sift_l0_pd_fits(pd, ndels));
+		if (ln->slab_full || ln->pd_full)
+			break;
+		if (bytes > 0)
+		{
+			if (ln->href)
+				sift_l0_href_add(slab, SIFT_L0_GC_REC(it), nrefs);
+			else
+				sift_l0_slab_add(slab, SIFT_L0_GC_REC(it));
+		}
+		if (ndels > 0)
+			sift_l0_pd_add(pd, SIFT_L0_GC_DELS(it), ndels);
+		changed |= bytes > 0 || ndels > 0;
+	}
 	return changed;
 }
 
 /* One WAL record for the slab page and the PEND_DEL page together */
 static void
-place_round(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32 s, Lane *ln, uint32 *done_upto)
+place_round(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, uint32 s, Lane *ln)
 {
 	BlockNumber pdb = pg_atomic_read_u32(&c->shm->pd_tail[s]);
+	uint32		from = ln->done;
 	char	   *slab, *pd;
 
 	c->io->record_begin(c->io->ctx);
 	slab = c->io->record_page(c->io->ctx, pg_atomic_read_u32(&c->shm->tail[s]), SIFT_PT_L0_SLAB, false);
 	pd = pdb == NO_BLOCK ? NULL : c->io->record_page(c->io->ctx, pdb, SIFT_PT_PEND_DEL, false);
 	if (place_pages(slab, pd, items, n, ln))
-	{
-		uint32		now_done = Min(ln->slab_done, ln->pd_done);
-
 		c->io->record_done(c->io->ctx);
-		for (uint32 i = *done_upto; i < now_done; i++)
-		{
-			items[i]->h.hdr.result = SIFT_L0_GC_APPLIED;
-			pg_atomic_write_membarrier_u32(&items[i]->h.hdr.state, SIFT_COMB_APPLIED);
-			if (c->committed != NULL && items[i]->h.hdr.procno == c->leader_procno)
-				*c->committed = true;
-		}
-		*done_upto = now_done;
-	}
 	else
 		c->io->record_abort(c->io->ctx);
+	for (uint32 i = from; i < ln->done; i++)
+	{
+		items[i]->h.hdr.result = SIFT_L0_GC_APPLIED;
+		pg_atomic_write_membarrier_u32(&items[i]->h.hdr.state, SIFT_COMB_APPLIED);
+		if (c->committed != NULL && items[i]->h.hdr.procno == c->leader_procno)
+			*c->committed = true;
+	}
 }
 
 static void
@@ -670,7 +639,7 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	uint32		s = items[0]->h.shard_id & SIFT_L0_GC_SHARD_MASK;
 	Lane		ln = {.href = (items[0]->h.shard_id & SIFT_L0_GC_SHARD_HEAPREF) != 0};
 	BlockNumber succ[SIFT_L0_FRESH_MAX];
-	uint32		nsucc, done_upto = 0, used = 0;
+	uint32		nsucc, used = 0;
 
 	Assert(s < pg_atomic_read_u32(&c->shm->nshards));
 	if (items[0]->h.expect_slab_blk != pg_atomic_read_u32(&c->shm->dir_blk))
@@ -687,7 +656,7 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 	}
 	for (;;)
 	{
-		place_round(c, items, n, s, &ln, &done_upto);
+		place_round(c, items, n, s, &ln);
 		if (!ln.slab_full && !ln.pd_full)
 			break;
 		if (ln.slab_full)
@@ -696,7 +665,6 @@ sift_l0_shard_apply(void *ctx, SiftL0GcSlot *const *items, uint32 n)
 			rotate_pd(c, s, succ[used++]);
 	}
 	Assert(used == nsucc);
-	set_results(items, n, SIFT_L0_GC_APPLIED);
 }
 
 /* ---- the readers ---- */

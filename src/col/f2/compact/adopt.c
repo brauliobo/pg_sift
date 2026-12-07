@@ -185,16 +185,18 @@ sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDelete
 		Adoption   *a = &marks[k];
 		SiftDvImage *base;
 		SiftDvStream stream;
-		SiftPartDesc *outk = &out[k];
+		SiftPartDesc original = out[k], replacement = original;
+		SiftPartDesc *outk = &replacement;
 		bool		unaborted;
 
 		if (a->nmarks == 0)
 			continue;
-		base = out[k].dv_blk != InvalidBlockNumber ? sift_dv_image_read(rel, &out[k], a->grows, &unaborted) : NULL;
+		base = original.dv_blk != InvalidBlockNumber ? sift_dv_image_read(rel, &original, a->grows, &unaborted) : NULL;
 		stream.dv_gen = sift_manifest_new_gen(rel, 1);
-		stream.bytes = sift_dv_image_merge(base, a->marks, a->nmarks, out[k].part_gen, stream.dv_gen, a->ngranules, a->grows, &stream.len);
-		sift_compact_release_outputs_dv(rel, &out[k]);
+		stream.bytes = sift_dv_image_merge(base, a->marks, a->nmarks, original.part_gen, stream.dv_gen, a->ngranules, a->grows, &stream.len);
 		sift_dv_write_streams(rel, (uint32) part_id, &stream, &outk, 1, NULL);
+		out[k] = replacement;
+		sift_compact_release_outputs_dv(rel, &original);
 		MemoryContextReset(scratch);
 	}
 	MemoryContextSwitchTo(old);

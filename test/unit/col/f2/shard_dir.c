@@ -5,7 +5,6 @@
  * the shared table of the hot partitions gives the entry of a partition that is cold, or that no one uses, to another partition.
  */
 #define SIFT_S49_STANDALONE 1
-#define SIFT_HREF_STANDALONE 1
 
 #include "postgres.h"
 
@@ -19,6 +18,9 @@
 #include "test/common/bench.h"
 #include "test/common/pgshim.h"
 
+#include "col/f2/l0/href_fetch.h"
+
+#define SIFT_HREF_STANDALONE 1
 #include "col/f2/l0/shard_dir.c"
 
 enum { NPAGES = 256, NSHARDS = 2, NITEMS = 16, REC_BYTES = 3000 };
@@ -32,6 +34,7 @@ typedef struct MemIo
 	BlockNumber next;
 	int			allocs_left;	/* -1: no failure */
 	int			pool_left;		/* the pages the pool of the file holds, -1: no end */
+	bool		released[NPAGES];
 } MemIo;
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
@@ -46,10 +49,21 @@ sift_page_seal(Page page)
 {
 }
 
-FullTransactionId
-sift_l0_href_fxid(TransactionId xid)
+void
+sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra)
 {
-	return FullTransactionIdFromEpochAndXid(0, xid);
+	SIFT_CHECK(x->n == 0 && extra == InvalidBuffer);
+	mem.nwork = 0;
+}
+
+void
+sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
+{
+	for (int i = 0; i < n; i++)
+	{
+		SIFT_CHECK(ext[i].nblocks == 1 && !mem.released[ext[i].start]);
+		mem.released[ext[i].start] = true;
+	}
 }
 
 FullTransactionId
@@ -501,6 +515,61 @@ test_multiround_partial_apply_stamps(void)
 				"unplaced item 2 stays SIFT_COMB_APPLYING for SIFT_COMB_RETRY");
 }
 
+static char *
+m_page_fail_pd(void *ctx, BlockNumber blk, SiftPageType type, bool full)
+{
+	if (full && type == SIFT_PT_PEND_DEL)
+		siglongjmp(fail_jmp, 1);
+	return m_page(ctx, blk, type, full);
+}
+
+static void
+test_mixed_round_retry(void)
+{
+	static SiftL0ShardShm shm;
+	static SiftHrefIo pool;
+	static RelationData rel;
+	BlockNumber dir = fresh_dir(&shm);
+	BlockNumber first_spare = mem.next;
+	SiftL0PageIO fio = io;
+	SiftL0ShardCtx c = {.io = &fio,.shm = &shm};
+	SiftL0GcSlot *retry[3];
+	uint32		nretry = 0;
+	volatile bool threw = false;
+
+	make_items(dir);
+	items[1].h.ndels = 1;
+	memset(items[1].payload + REC_BYTES, 0, sizeof(SiftL0GcDel));
+	for (int i = 0; i < lengthof(retry); i++)
+		pg_atomic_write_u32(&items[i].h.hdr.state, SIFT_COMB_APPLYING);
+	sift_href_io_init(&pool, &rel, 1);
+	for (int i = 0; i < 4; i++)
+		pool.spare[pool.nspare++] = (SiftMetaNew) {mem.next++, i + 1};
+	pool.bare[pool.nbare++] = mem.next++;
+	fio.ctx = &pool;
+	fio.alloc_pooled = pool.io.alloc_pooled;
+	fio.record_page = m_page_fail_pd;
+	if (sigsetjmp(fail_jmp, 0) == 0)
+		sift_l0_shard_apply(&c, batch, lengthof(retry));
+	else
+		threw = true;
+	SIFT_CHECK(threw);
+	SIFT_CHECK(pool.nfresh == 2);
+	sift_href_io_spare_abort(&pool, 0);
+	for (BlockNumber blk = first_spare; blk < mem.next; blk++)
+		SIFT_CHECK(mem.released[blk]);
+	SIFT_CHECK(pool.nfresh == 0 && pool.nspare == 0 && pool.nbare == 0);
+	SIFT_CHECK(rows_of(dir) == 1);
+	for (int i = 0; i < lengthof(retry); i++)
+		if (pg_atomic_read_u32(&items[i].h.hdr.state) != SIFT_COMB_APPLIED)
+			retry[nretry++] = &items[i];
+	SIFT_CHECK(nretry == 2);
+	c.io = &io;
+	sift_l0_shard_apply(&c, retry, nretry);
+	SIFT_CHECK(rows_of(dir) == lengthof(retry));
+	SIFT_CHECK(SIFT_L0_PD(mem.page[pg_atomic_read_u32(&shm.pd_tail[0])].data)->nrecs == 1);
+}
+
 int
 main(void)
 {
@@ -515,5 +584,6 @@ main(void)
 	test_pinned_entry_stays();
 	test_dir_promote_preserves_cold_min_xid();
 	test_multiround_partial_apply_stamps();
+	test_mixed_round_retry();
 	return sift_check_summary();
 }

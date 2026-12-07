@@ -361,12 +361,11 @@ href_alloc_pooled(void *ctx, BlockNumber *blks, int n)
 	}
 	if (h->nbare + n > lengthof(h->bare) || !sift_lease_page_take(&h->rel->rd_locator, blks, n))
 		return false;
+	memcpy(h->bare + h->nbare, blks, n * sizeof(BlockNumber));
+	h->nbare += n;
 	if (!sift_blk_covered(h->rel, blks, n) || !sift_lease_take_try(SIFT_LEASE_GEN, &h->rel->rd_locator, n, &gen))
-	{
-		memcpy(h->bare + h->nbare, blks, n * sizeof(BlockNumber));
-		h->nbare += n;
 		return false;
-	}
+	h->nbare -= n;
 	for (int i = 0; i < n; i++)
 		h->fresh[h->nfresh++] = (SiftMetaNew) {blks[i], gen + i};
 	return true;
@@ -380,16 +379,17 @@ sift_href_io_spare_fill(SiftHrefIo *h)
 
 	CHECK_FOR_INTERRUPTS();
 	gen = h->nbare > 0 ? sift_manifest_new_gen(h->rel, (uint32) h->nbare) : 0;
-	for (int i = 0; i < h->nbare; i++)
+	while (h->nbare > 0)
 	{
+		int			i = h->nbare - 1;
 		SiftMetaNew page = {h->bare[i], gen + i};
 
 		if (h->nspare < lengthof(h->spare))
 			h->spare[h->nspare++] = page;
 		else
 			sift_meta_new_release(h->rel, page);
+		h->nbare--;
 	}
-	h->nbare = 0;
 	while (h->nspare < lengthof(h->spare))
 		h->spare[h->nspare++] = sift_meta_new(h->rel);
 	for (int i = 0; i < h->nspare; i++)
@@ -397,32 +397,45 @@ sift_href_io_spare_fill(SiftHrefIo *h)
 	sift_blk_cover(h->rel, blks, h->nspare);
 }
 
-void
-sift_href_io_spare_release(SiftHrefIo *h)
+static int
+href_spare_extents(SiftHrefIo *h, SiftExtent *ext)
 {
-	SiftExtent	ext[2 * SIFT_L0_FRESH_MAX];
 	int			n = 0;
 
 	for (int i = 0; i < h->nspare; i++)
 		ext[n++] = (SiftExtent) {h->spare[i].blk, 1};
 	for (int i = 0; i < h->nbare; i++)
 		ext[n++] = (SiftExtent) {h->bare[i], 1};
-	h->nspare = h->nbare = 0;
-	if (n > 0)
-		sift_fsm_release(h->rel, ext, n, InvalidFullTransactionId);
+	for (int i = 0; i < h->nfresh; i++)
+		ext[n++] = (SiftExtent) {h->fresh[i].blk, 1};
+	h->nspare = h->nbare = h->nfresh = 0;
+	return n;
 }
 
-static uint64
-href_gen_of(SiftHrefIo *h, BlockNumber blk)
+void
+sift_href_io_spare_release(SiftHrefIo *h)
+{
+	SiftExtent	ext[3 * SIFT_L0_FRESH_MAX];
+
+	sift_fsm_release(h->rel, ext, href_spare_extents(h, ext), InvalidFullTransactionId);
+}
+
+void
+sift_href_io_spare_abort(SiftHrefIo *h, uint32 holdoff)
+{
+	SiftExtent	ext[3 * SIFT_L0_FRESH_MAX];
+
+	sift_xlog_catch_release(&h->x, holdoff, h->rd);
+	h->rd = InvalidBuffer;
+	sift_fsm_release_quiet(h->rel, ext, href_spare_extents(h, ext), InvalidFullTransactionId);
+}
+
+static int
+href_fresh_index(const SiftHrefIo *h, BlockNumber blk)
 {
 	for (int i = 0; i < h->nfresh; i++)
 		if (h->fresh[i].blk == blk)
-		{
-			uint64		gen = h->fresh[i].gen;
-
-			h->fresh[i] = h->fresh[--h->nfresh];
-			return gen;
-		}
+			return i;
 	SIFT_INVARIANT(false, "a page of the references was formatted that its writer did not take");
 	pg_unreachable();
 }
@@ -451,26 +464,37 @@ href_page(void *ctx, BlockNumber blk, SiftPageType type, bool full)
 {
 	SiftHrefIo *h = ctx;
 	Buffer		buf;
+	Page		pg;
 
 	for (int i = 0; i < h->x.n; i++)
 		if (BufferGetBlockNumber(h->x.buf[i]) == blk)
 			return h->x.page[i];
 	if (full)
 	{
-		Page		pg = sift_xlog_register(&h->x, sift_blk_new(h->rel, blk), GENERIC_XLOG_FULL_IMAGE);
-
-		sift_page_init_part(pg, type, href_gen_of(h, blk), h->part_id);
+		pg = sift_xlog_register(&h->x, sift_blk_new(h->rel, blk), GENERIC_XLOG_FULL_IMAGE);
+		sift_page_init_part(pg, type, h->fresh[href_fresh_index(h, blk)].gen, h->part_id);
 		return pg;
 	}
 	buf = sift_blk_read(h->rel, blk, BUFFER_LOCK_EXCLUSIVE);
+	pg = sift_xlog_register(&h->x, buf, 0);
 	sift_page_expect(h->rel, BufferGetPage(buf), blk, type, 0, h->part_id);
-	return sift_xlog_register(&h->x, buf, 0);
+	return pg;
 }
 
 static void
 href_done(void *ctx)
 {
-	sift_xlog_done(&((SiftHrefIo *) ctx)->x);
+	SiftHrefIo *h = ctx;
+
+	sift_xlog_finish(&h->x);
+	for (int i = 0; i < h->x.n; i++)
+		if (h->x.full[i])
+		{
+			int			at = href_fresh_index(h, BufferGetBlockNumber(h->x.buf[i]));
+
+			h->fresh[at] = h->fresh[--h->nfresh];
+		}
+	sift_xlog_release(&h->x);
 }
 
 static void
@@ -478,9 +502,7 @@ href_abort(void *ctx)
 {
 	SiftHrefIo *h = ctx;
 
-	sift_xlog_abort(&h->x);
-	for (int i = 0; i < h->x.n; i++)
-		UnlockReleaseBuffer(h->x.buf[i]);
+	sift_xlog_abort_release(&h->x);
 }
 
 static const char *
@@ -498,7 +520,10 @@ href_rdlock(void *ctx, BlockNumber blk, SiftPageType type)
 static void
 href_rdunlock(void *ctx, BlockNumber blk)
 {
-	UnlockReleaseBuffer(((SiftHrefIo *) ctx)->rd);
+	SiftHrefIo *h = ctx;
+
+	UnlockReleaseBuffer(h->rd);
+	h->rd = InvalidBuffer;
 }
 
 void

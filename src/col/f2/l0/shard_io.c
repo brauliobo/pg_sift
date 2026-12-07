@@ -189,22 +189,37 @@ flush_if_wanted(Relation rel, uint64 part_id, const uint8 *key_lo, SiftL0ShardSh
 		SIFT_L0_NOTE_IF(want == SIFT_L0_FLUSH_RUNNING, SIFT_L0_EV_STORM_DEFER);
 }
 
-uint32
-sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
+static ErrorData *
+hot_abort(SiftHrefIo *h, SiftL0ShardShm *shm, MemoryContext cx, uint32 holdoff)
+{
+	ErrorData *err;
+
+	MemoryContextSwitchTo(cx);
+	err = CopyErrorData();
+	FlushErrorState();
+	unhold(shm);
+	sift_href_io_spare_abort(h, holdoff);
+	sift_fsm_note_orphans(&h->rel->rd_locator);
+	return err;
+}
+
+static pg_noinline uint32
+hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
 	bool		other;
 	SiftL0ShardShm *shm = hot_entry(t, rel, part_id, true, &dir, &other);
-	SiftHrefIo	h;
+	MemoryContext cx = CurrentMemoryContext;
+	uint32		holdoff = InterruptHoldoffCount;
 	SiftL0ShardCtx c;
 	uint32		result;
 
 	*applied = 0;
 	if (shm == NULL)
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
-	sift_href_io_init(&h, rel, (uint32) part_id);
-	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm,.leader_procno = sift_shm_my_procno()};
+	sift_href_io_init(h, rel, (uint32) part_id);
+	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.leader_procno = sift_shm_my_procno()};
 	PG_TRY();
 	{
 		uint32		part;
@@ -212,40 +227,39 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 		while ((result = sift_l0_href_submit(&t->gc, &c, &rel->rd_locator, part_id, my_shard(), dir, refs + *applied, n - *applied, &part)) == SIFT_L0_GC_NO_PAGES)
 		{
 			*applied += part;
-			sift_href_io_spare_fill(&h);
+			sift_href_io_spare_fill(h);
 		}
 		*applied += part;
-		sift_href_io_spare_release(&h);
+		sift_href_io_spare_release(h);
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
 	PG_CATCH();
 	{
-		unhold(shm);
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		ReThrowError(hot_abort(h, shm, cx, holdoff));
 	}
 	PG_END_TRY();
 	unhold(shm);
 	return result;
 }
 
-uint32
-sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
+static pg_noinline uint32
+hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
 	bool		other;
 	SiftL0ShardShm *shm = hot_entry(t, rel, part_id, false, &dir, &other);
-	SiftHrefIo	h;
+	MemoryContext cx = CurrentMemoryContext;
+	uint32		holdoff = InterruptHoldoffCount;
 	SiftL0ShardCtx c;
 	uint32		result = SIFT_L0_GC_APPLIED;
 
 	*applied = 0;
 	if (shm == NULL)
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
-	sift_href_io_init(&h, rel, (uint32) part_id);
-	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno()};
+	sift_href_io_init(h, rel, (uint32) part_id);
+	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno()};
 	PG_TRY();
 	{
 #ifdef SIFT_TESTING
@@ -254,7 +268,7 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 			 strstr(sift_test_dsm_fail, "l0_shard_wait_follower") != NULL))
 		{
 			if (strstr(sift_test_dsm_fail, "l0_shard_wait_leader") != NULL)
-				sift_href_io_spare_fill(&h);
+				sift_href_io_spare_fill(h);
 			SIFT_F2_GATE(SIFT_F2_GATE_L0_SHARD);
 			if (strstr(sift_test_dsm_fail, "l0_shard_wait_follower") != NULL)
 			{
@@ -279,7 +293,7 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 
 			result = sift_l0_gc_submit(&t->gc, &req, sift_l0_shard_apply, &c);
 			if (result == SIFT_L0_GC_NO_PAGES)
-				sift_href_io_spare_fill(&h);
+				sift_href_io_spare_fill(h);
 			else if (result == SIFT_L0_GC_APPLIED)
 			{
 				(*applied)++;
@@ -289,19 +303,33 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 			else
 				break;
 		}
-		sift_href_io_spare_release(&h);
+		sift_href_io_spare_release(h);
 		if (result == SIFT_L0_GC_APPLIED)
 			flush_if_wanted(rel, part_id, key_lo, shm);
 	}
 	PG_CATCH();
 	{
-		unhold(shm);
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		ReThrowError(hot_abort(h, shm, cx, holdoff));
 	}
 	PG_END_TRY();
 	unhold(shm);
 	return result;
+}
+
+uint32
+sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied)
+{
+	SiftHrefIo	h;
+
+	return hot_refs(&h, rel, part_id, key_lo, refs, n, applied);
+}
+
+uint32
+sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
+{
+	SiftHrefIo	h;
+
+	return hot_batches(&h, rel, part_id, key_lo, recs, nrecs, applied, committed);
 }
 
 /* ---- the lock of the partition, and when it is too busy ---- */

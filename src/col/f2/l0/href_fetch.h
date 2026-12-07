@@ -69,7 +69,7 @@ typedef struct SiftHrefIo
 	uint32		part_id;
 	SiftXlog	x;
 	Buffer		rd;
-	SiftMetaNew fresh[SIFT_L0_FRESH_MAX];	/* the pages handed out and not formatted yet */
+	SiftMetaNew fresh[SIFT_L0_FRESH_MAX];	/* the pages handed out and not published yet */
 	int			nfresh;
 	SiftMetaNew spare[SIFT_L0_FRESH_MAX];	/* pages and generations taken outside the stripe of a shard, which an apply of this backend takes before the pool */
 	int			nspare;
@@ -83,6 +83,7 @@ extern void sift_href_io_init(SiftHrefIo *h, Relation rel, uint32 part_id);
 extern void sift_href_io_spare_fill(SiftHrefIo *h);
 /* The spare and bare pages h did not use go back to the allocator */
 extern void sift_href_io_spare_release(SiftHrefIo *h);
+extern void sift_href_io_spare_abort(SiftHrefIo *h, uint32 holdoff);
 
 /*
  * The rows of the references: dropped as above, sorted by heap block, fetched through a read stream of the blocks, the columns of each tuple formed as the index's and added to rb

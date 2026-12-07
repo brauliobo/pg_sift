@@ -18,6 +18,7 @@ LIB_col/f2/del/delvec_big = col/f2/del/delvec_write.c col/f2/del/delvec_delta.c 
 LIB_col/f2/del/bulk_big = core/f2/fsm/release_guard.c
 LIB_col/f2/compact/adopt = col/f2/compact/outputs.c
 LIB_col/f2/tid_point_ceilings = col/f2/tid/hash.c col/f2/point_dir.c
+LIB_col/f2/shard_dir = col/f2/l0/href.c
 LIB_col/f2/shard_io = col/f2/l0/shard_dir.c
 LIB_col/f2/proj/spec = core/par/arena.c
 LIB_table/f2/row/pack_build = core/par/arena.c

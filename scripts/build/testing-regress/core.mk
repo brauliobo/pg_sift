@@ -9,6 +9,7 @@ TESTING_REGRESS += core/errors_hints
 TESTING_REGRESS += core/ext_recreate
 TESTING_REGRESS += core/extlock_errors
 TESTING_REGRESS += core/f1/r10_dirchain_corrupt_and_leaks
+TESTING_REGRESS += core/f2/adopt_dv_guard
 TESTING_REGRESS += core/f2/r10_manifest_error_unwind
 TESTING_REGRESS += core/f2/r4_fsm_release_guard
 TESTING_REGRESS += core/f2/r6_block_walk_parity

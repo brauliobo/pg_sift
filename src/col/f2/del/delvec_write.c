@@ -10,6 +10,9 @@
 #include "core/hash.h"
 #include "core/limits.h"
 #include "core/xlog.h"
+#ifdef SIFT_TESTING
+#include "core/shm/dsmreg.h"
+#endif
 
 #define PAY_LEAD	sizeof(uint64)
 
@@ -388,6 +391,10 @@ sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *str
 		const uint32 len = streams[i].len;
 		const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
 		uint32		npages = (uint32) SIFT_PAYLOAD_PAGES((uint64) len);
+#ifdef SIFT_TESTING
+		bool		fail = descs[i]->dv_blk != InvalidBlockNumber && sift_test_dsm_fail != NULL &&
+			strstr(sift_test_dsm_fail, "dv_replace_write") != NULL;
+#endif
 
 		if (npages > SIFT_FSM_MAX_EXTENT)
 		{
@@ -462,6 +469,10 @@ sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *str
 		descs[i]->ndead = h->ndead_total;
 		descs[i]->flags = (descs[i]->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
 			SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+#ifdef SIFT_TESTING
+		if (fail)
+			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: replacement deletion vector write failed (dv_replace_write)")));	/* check-errors: allow */
+#endif
 	}
 	if (nq > 0)
 		write_fn(rel, q, nq);
