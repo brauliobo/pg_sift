@@ -471,4 +471,43 @@ WHERE f.deleted_at IS NULL
 GROUP BY 1, 2, 3, 4
 $q$, 3);
 
+-- 9. Nondeterministic ICU collation on range-dim period key with COUNT(DISTINCT f.id) -> MUST decline map_preagg & match PG
+CREATE COLLATION ci_coll (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+SELECT * FROM pg_temp.r10c1_check('Trap9_nondet_coll_rdim_count_distinct', $q$
+WITH periods(period, rng) AS (
+    VALUES ('A'::text COLLATE ci_coll, daterange('2025-07-01', '2026-06-30', '[]')),
+           ('a'::text COLLATE ci_coll, daterange('2025-07-01', '2026-06-30', '[]'))
+)
+SELECT kv.key, p.period, count(DISTINCT f.id), count(*)
+FROM facts f
+JOIN periods p ON f.event_date <@ p.rng
+CROSS JOIN LATERAL jsonb_each(f.doc) kv(key, value)
+WHERE f.deleted_at IS NULL
+  AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+    OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+  AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id = 1)
+  AND kv.key = 'overall'
+GROUP BY 1, 2
+$q$, 0);
+
+SELECT * FROM pg_temp.r10c1_check('Trap10_nondet_coll_rdim_two_level', $q$
+WITH periods(period, rng) AS (
+    VALUES ('A'::text COLLATE ci_coll, daterange('2025-07-01', '2026-06-30', '[]')),
+           ('a'::text COLLATE ci_coll, daterange('2025-07-01', '2026-06-30', '[]'))
+)
+SELECT period, count(DISTINCT id), count(*)
+FROM (
+    SELECT f.id, p.period, avg((kv.value #>> '{}')::float8) AS v
+    FROM facts f
+    JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_each(f.doc) kv(key, value)
+    WHERE f.deleted_at IS NULL
+      AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+      AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id = 1)
+    GROUP BY f.id, p.period, kv.key
+) sub
+GROUP BY period
+$q$, 0);
+
 DROP TABLE facts_mp, facts, entity_tags, entity_clusters, entities;
+DROP COLLATION ci_coll;

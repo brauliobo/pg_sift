@@ -286,7 +286,8 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, uint6
 			return false;
 		if (k->src == SAGG_SRC_ELEM)
 			*elem_dims |= UINT64CONST(1) << k->slot;
-		else if (rdim >= 0 && k->src == SAGG_SRC_DIM && k->dim == rdim && k->scale == 0 && sift_agg_type_native(k->typid))
+		else if (rdim >= 0 && k->src == SAGG_SRC_DIM && k->dim == rdim && k->scale == 0 &&
+				 sift_agg_type_native(k->typid) && !sift_agg_key_generic(inner, k))
 			continue;
 		else if (k->src == SAGG_SRC_ATTR && k->scale == 0 && k->jleaf == 0 && !k->jtype && !k->jsonb_cast && !k->jmember && !k->jint)
 		{
@@ -534,7 +535,9 @@ sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, c
 		}
 		if (rdim >= 0 && inner->key[idx].src == SAGG_SRC_DIM && inner->key[idx].dim == rdim)
 		{
-			if (inner->key[idx].scale != 0 || !sift_agg_type_native(inner->key[idx].typid) || sift_agg_key_bin(outer, i) != NULL)
+			if (inner->key[idx].scale != 0 || !sift_agg_type_native(inner->key[idx].typid) ||
+				sift_agg_key_generic(inner, &inner->key[idx]) || sift_agg_key_generic(outer, ok) ||
+				sift_agg_key_bin(outer, i) != NULL)
 			{
 				ok_plan = false;
 				break;

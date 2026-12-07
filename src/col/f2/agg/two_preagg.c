@@ -7,6 +7,7 @@
 #include "port/pg_bitutils.h"
 #include "utils/memutils.h"
 
+#include "agg/datum.h"
 #include "agg/group/int.h"
 #include "agg/unnest/cells.h"
 #include "col/f2/f2.h"
@@ -789,6 +790,9 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	*used_fallback = false;
 	if (!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
+	for (int i = 0; i < outer_spec->nkeys; i++)
+		if (plan->key_ecol[i] < 0 && i != plan->month_key_idx && sift_agg_key_generic(outer_spec, &outer_spec->key[i]))
+			return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
 	if ((inner_spec->ext->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
 	{

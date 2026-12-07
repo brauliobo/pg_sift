@@ -468,7 +468,8 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 		const SiftAggCol *k = &spec->key[i];
 
 		if (rdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == rdim &&
-			k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(spec, i) == NULL)
+			k->scale == 0 && sift_agg_type_native(k->typid) && !sift_agg_key_generic(spec, k) &&
+			sift_agg_key_bin(spec, i) == NULL)
 			continue;
 		if (allow_month && ldim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == ldim &&
 			(k->scale == 0 || k->scale == SIFT_AGG_SCALE_DATUM) && sift_agg_key_bin(spec, i) == NULL)

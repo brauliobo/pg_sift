@@ -279,7 +279,7 @@ init_jexpr(SiftAggMapPreagg *m)
 
 			if (dc->month_shifted && dc->month_in_jexpr && ji == dc->month_jexpr_idx)
 				continue;
-			if (dc->ldim < 0 || sift_agg_pgexpr_exec((const Node *) je))
+			if (dc->ldim < 0 || dc->njexpr >= SIFT_AGG_MAX_KEYS || sift_agg_pgexpr_exec((const Node *) je))
 				return false;
 			if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
 				return false;
@@ -318,7 +318,9 @@ init_jexpr(SiftAggMapPreagg *m)
 			reads_ldim |= it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->ldim;
 		if (!reads_ldim)
 			continue;
-		{\
+		if (dc->njexpr >= SIFT_AGG_MAX_KEYS)
+			return false;
+		{
 			MapJExpr   *mj = &dc->jexpr[dc->njexpr];
 			SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
 

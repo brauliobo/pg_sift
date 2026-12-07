@@ -7,6 +7,7 @@
 #include "miscadmin.h"
 #include "utils/memutils.h"
 
+#include "agg/datum.h"
 #include "agg/stats.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/colstat.h"
@@ -97,13 +98,20 @@ sift_agg_map_preagg_begin(UnRun *u)
 			m->range_leaf = u->cols[u->pipe->fslot[d][0]].leaf;
 			break;
 		}
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		m->rpay[i] = (m->range_dim >= 0 && spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == m->range_dim) ? spec->key[i].slot : -1;
+		if (m->rpay[i] >= 0 && m->has_count_rows && sift_agg_key_generic(spec, &spec->key[i]))
+		{
+			pfree(m);
+			return NULL;
+		}
+	}
 	if (!sift_agg_map_dim_init(m))
 	{
 		pfree(m);
 		return NULL;
 	}
-	for (int i = 0; i < spec->nkeys; i++)
-		m->rpay[i] = (m->range_dim >= 0 && spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == m->range_dim) ? spec->key[i].slot : -1;
 	m->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
 	m->argvec = palloc0(Max(sift_agg_spec_nvec(spec), 1) * sizeof(SiftVec *));
 	if (m->range_dim >= 0)
