@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "access/tableam.h"
+#include "executor/executor.h"
 #include "miscadmin.h"
 #include "nodes/tidbitmap.h"
 #include "port/pg_bitutils.h"
@@ -20,6 +21,38 @@
 #include "core/filter.h"
 
 #define JT_NONE		5			/* the index of sift_f1_json_types of a path with no value */
+
+bool
+sift_f1_src_fetch_doc(SiftF1Src *s, uint64 tag, int att, Datum *doc, bool *isnull)
+{
+	const AttrNumber heapatt = sift_f1_att_heap_column(s->lay, att);
+	ExprContext *ctx;
+
+	if (heapatt != 0)
+		return sift_f1_src_fetch(&s->base, tag, &heapatt, 1, doc, isnull);
+	if (!sift_f1_src_fetch_row(s, tag))
+		return false;
+	if (s->doc_estate == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(s->cx);
+
+		s->doc_estate = CreateExecutorState();
+		s->doc_expr = palloc0(s->lay->natts * sizeof(ExprState *));
+		MemoryContextSwitchTo(old);
+	}
+	if (s->doc_expr[att - 1] == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(s->doc_estate->es_query_cxt);
+
+		s->doc_expr[att - 1] = ExecPrepareExpr(sift_f1_att_expr(s->lay, att), s->doc_estate);
+		MemoryContextSwitchTo(old);
+	}
+	ctx = GetPerTupleExprContext(s->doc_estate);
+	ResetExprContext(ctx);
+	ctx->ecxt_scantuple = s->fslot;
+	*doc = ExecEvalExprSwitchContext(s->doc_expr[att - 1], ctx, isnull);
+	return true;
+}
 
 /* the index of sift_f1_json_types of the type of the value the path of keys leads to in a document */
 static uint8
@@ -53,7 +86,6 @@ doc_type(Datum doc, const List *path)
 static void
 fetch_types(SiftF1Src *s, const SiftSrcLeaf *l, const uint32 *rows, int n, uint64 *bits, uint8 *tags)
 {
-	const AttrNumber att = sift_f1_att_heap_column(s->lay, l->attno);
 	ItemPointerData tids[SIFT_VEC_LEN];
 
 	s->rd->tids(s->src, &s->unit, rows, n, tids);
@@ -63,7 +95,7 @@ fetch_types(SiftF1Src *s, const SiftSrcLeaf *l, const uint32 *rows, int n, uint6
 		Datum		doc;
 		bool		isnull;
 
-		if (sift_f1_src_fetch(&s->base, tag, &att, 1, &doc, &isnull))
+		if (sift_f1_src_fetch_doc(s, tag, l->attno, &doc, &isnull))
 			tags[rows[j]] = isnull ? JT_NONE : doc_type(doc, l->path);
 		else
 			bits[rows[j] >> 6] &= ~(UINT64CONST(1) << (rows[j] & 63));
@@ -185,7 +217,7 @@ exception_member(SiftF1Src *s, int i, uint64 tag)
 {
 	Datum		doc;
 	bool		isnull;
-	const bool	found = sift_f1_src_fetch(&s->base, tag, &s->jatt[i], 1, &doc, &isnull);
+	const bool	found = sift_f1_src_fetch_doc(s, tag, s->col_leaf[i]->attno, &doc, &isnull);
 
 	SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its document is read");
 	return isnull ? NULL : sift_f1_json_member(doc, strVal(linitial(s->col_leaf[i]->path)));
@@ -276,7 +308,7 @@ fill_members(SiftF1Src *s, const SiftAggBatch *b)
 			if (!sift_src_bit(sift_f1_member_poison(s->col_mem[i]), r) || (b->mask != NULL && !sift_src_bit(b->mask, r)))
 				continue;
 			s->reread[r >> 6] |= UINT64CONST(1) << (r & 63);
-			found = sift_f1_src_fetch(&s->base, b->tag[r], &s->mem_att[i], 1, &doc, &isnull);
+			found = sift_f1_src_fetch_doc(s, b->tag[r], s->mem_att[i], &doc, &isnull);
 			SIFT_INVARIANT(found, "a row the aggregate scan keeps is there when its document is read");
 			if (!isnull && sift_f1_member_doc(s->col_mem[i], doc, s->batch_cx, s->data[i], r))
 				s->valid[i][r >> 6] |= UINT64CONST(1) << (r & 63);

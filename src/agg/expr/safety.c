@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "utils/fmgroids.h"
 
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
@@ -9,8 +10,16 @@ bool
 sift_agg_has_float_sum_avg(const SiftAggSpec *spec)
 {
 	for (int j = 0; j < spec->naggs; j++)
-		if ((spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG) &&
-			(spec->agg[j].arg.typid == FLOAT4OID || spec->agg[j].arg.typid == FLOAT8OID))
+	{
+		const SiftAggKind kind = sift_agg_kind_base(spec->agg[j].kind);
+		const Oid	typid = spec->agg[j].arg.typid;
+
+		if ((kind == SAGG_SUM || kind == SAGG_AVG) && (typid == FLOAT4OID || typid == FLOAT8OID))
+			return true;
+	}
+	foreach_node(Aggref, a, spec->gen_written != NIL ? spec->gen_written : spec->genref)
+		if (a->aggfnoid == F_SUM_FLOAT4 || a->aggfnoid == F_SUM_FLOAT8 ||
+			a->aggfnoid == F_AVG_FLOAT4 || a->aggfnoid == F_AVG_FLOAT8)
 			return true;
 	return false;
 }

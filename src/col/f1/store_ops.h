@@ -74,6 +74,7 @@ extern int sift_f1_card_leaf(Oid relid, int col);
 
 /* The leaf that holds attribute att alone (NULL: it has several, or is a document, a declared path or a list), and the type of the attribute */
 extern const SiftSrcLeaf *sift_f1_att_leaf(const SiftSrcLayout *lay, int att);
+extern Expr *sift_f1_att_expr(const SiftSrcLayout *lay, int att);
 extern Oid	sift_f1_att_typid(const SiftSrcLayout *lay, int att);
 /* the column of the heap row attribute att of the layout is; 0: an expression */
 extern AttrNumber sift_f1_att_heap_column(const SiftSrcLayout *lay, int att);

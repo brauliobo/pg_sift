@@ -73,10 +73,16 @@ sift_f1_att_leaf(const SiftSrcLayout *lay, int att)
 	return found;
 }
 
+Expr *
+sift_f1_att_expr(const SiftSrcLayout *lay, int att)
+{
+	return att >= 1 && att <= list_length(lay->attexprs) ? list_nth(lay->attexprs, att - 1) : NULL;
+}
+
 Oid
 sift_f1_att_typid(const SiftSrcLayout *lay, int att)
 {
-	const Node *e = att >= 1 && att <= list_length(lay->attexprs) ? list_nth(lay->attexprs, att - 1) : NULL;
+	const Node *e = (const Node *) sift_f1_att_expr(lay, att);
 	const SiftSrcLeaf *l = doc_leaf(lay, att);
 
 	if (l != NULL)
@@ -87,7 +93,7 @@ sift_f1_att_typid(const SiftSrcLayout *lay, int att)
 AttrNumber
 sift_f1_att_heap_column(const SiftSrcLayout *lay, int att)
 {
-	const Node *e = att >= 1 && att <= list_length(lay->attexprs) ? list_nth(lay->attexprs, att - 1) : NULL;
+	const Node *e = (const Node *) sift_f1_att_expr(lay, att);
 
 	return e != NULL && IsA(e, Var) ? ((const Var *) e)->varattno : 0;
 }
@@ -185,7 +191,7 @@ static SiftStoreAtt
 describe_att(const SiftSrcLayout *lay, int att)
 {
 	const SiftSrcLeaf *l = sift_f1_att_leaf(lay, att);
-	const Node *e = att >= 1 && att <= list_length(lay->attexprs) ? list_nth(lay->attexprs, att - 1) : NULL;
+	const Node *e = (const Node *) sift_f1_att_expr(lay, att);
 	SiftStoreAtt a = {.attno = att,.typid = sift_f1_att_typid(lay, att),.typmod = e == NULL ? -1 : exprTypmod(e),.vec_type = SVEC_DATUM};
 
 	a.is_jsonb = a.typid == JSONBOID;
@@ -686,6 +692,8 @@ f1_close(SiftAggSource *base)
 	s->rd->close(s->src);
 	if (s->index_fetch != NULL)
 		table_index_fetch_end(s->index_fetch);
+	if (s->doc_estate != NULL)
+		FreeExecutorState(s->doc_estate);
 	ExecDropSingleTupleTableSlot(s->fslot);
 	sift_f1_rel_close(&s->rels);
 	MemoryContextDelete(s->cx);
@@ -761,7 +769,7 @@ bind_member(SiftF1Src *s, int i)
 	for (int part = 0; part < 3; part++)
 		sift_f1_member_bind(m, part, read_slot(s, &s->lay->leaf[sift_f1_member_leaf(m, part)]));
 	s->col_mem[i] = m;
-	s->mem_att[i] = sift_f1_att_heap_column(s->lay, s->lay->leaf[sift_f1_member_leaf(m, 0)].attno);
+	s->mem_att[i] = s->lay->leaf[sift_f1_member_leaf(m, 0)].attno;
 	alloc_column(s, i, sift_f1_member_text(m) ? sizeof(SiftStrView) : sizeof(double));
 }
 
@@ -806,7 +814,6 @@ bind_column(SiftF1Src *s, int i)
 	else if (att >= SIFT_AGG_JLEAF_VATT)
 	{
 		s->jkind[i] = SIFT_F1_JSON_VALUE;
-		s->jatt[i] = sift_f1_att_heap_column(s->lay, l->attno);
 		s->jexc[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 		s->raises[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
 	}

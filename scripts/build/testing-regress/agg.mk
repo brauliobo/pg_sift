@@ -64,6 +64,7 @@ TESTING_REGRESS += agg/f1_outer_join_rows
 TESTING_REGRESS += agg/facts_reread_plans
 TESTING_REGRESS += agg/flat_rewrites_consolidated
 TESTING_REGRESS += agg/flat_rewrites_consolidated_2
+TESTING_REGRESS += agg/float/exact_parallel
 TESTING_REGRESS += agg/fuse/dependencies
 TESTING_REGRESS += agg/fuse/gate_caps
 TESTING_REGRESS += agg/generic_plan_shapes_f1

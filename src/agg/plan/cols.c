@@ -343,6 +343,17 @@ sift_agg_plan_read_column(AggPlan *p, const Expr *e, bool numeric_ok, SiftAggCol
 		sift_agg_star_column(p, e, out) || sift_agg_unnest_column(p, e, out);
 }
 
+static bool
+unmatched_nonstrict(const AggPlan *p, const Expr *e)
+{
+	const SiftAggExt *x = p->xseed;
+
+	for (int d = 0; x != NULL && !p->unmatched_null && d < x->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode))
+			return agg_node_nonstrict(sift_agg_placeholder_above_join((Node *) e));
+	return false;
+}
+
 /* the jsonb documents of e that are shredded expression columns of the index, as their virtual columns: the reads of their keys are reads of the leaves of the column */
 static Node *
 index_docs_mutator(Node *n, AggPlan *p)
@@ -352,7 +363,8 @@ index_docs_mutator(Node *n, AggPlan *p)
 	if (n == NULL || IsA(n, Var) || p->index->indexprs == NIL)
 		return n;
 	for (int i = 0; i < p->index->ncolumns; i++)
-		if (p->index->indexkeys[i] == 0 && equal(n, list_nth(p->index->indexprs, k++)) && p->colrel->json[i + 1])
+		if (p->index->indexkeys[i] == 0 && equal(n, list_nth(p->index->indexprs, k++)) &&
+			p->colrel->json[i + 1] && !unmatched_nonstrict(p, (const Expr *) n))
 			return (Node *) makeVar(p->rel->relid, (AttrNumber) (SIFT_AGG_IXPR_VATT + i + 1), JSONBOID, -1, InvalidOid, 0);
 	return expression_tree_mutator(n, index_docs_mutator, p);
 }
@@ -395,17 +407,6 @@ Expr *
 sift_agg_plan_json_test(AggPlan *p, const Expr *test, bool values)
 {
 	return json_vars(p, test, values, true);
-}
-
-static bool
-unmatched_nonstrict(const AggPlan *p, const Expr *e)
-{
-	const SiftAggExt *x = p->xseed;
-
-	for (int d = 0; x != NULL && !p->unmatched_null && d < x->ndims; d++)
-		if (sift_star_preserves_dim(x->dim[d].mode))
-			return agg_node_nonstrict(sift_agg_placeholder_above_join((Node *) e));
-	return false;
 }
 
 /* An expression of the query that is a column of the index (its indexprs entry, which PostgreSQL has built over the same range table entry): the scan reads what the index stored of it */

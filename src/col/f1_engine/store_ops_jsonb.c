@@ -94,7 +94,7 @@ jsonb_path_declared(Oid relid, bool is_table, int att, const List *path)
 
 /* the rows[0..n) of the unit whose document holds key as jsonb_exists says, set in bits from their heap rows (a row the snapshot does not see stays clear) */
 static void
-heap_exists(SiftF1Src *s, AttrNumber att, Datum key, const uint32 *rows, int n, uint64 *bits)
+heap_exists(SiftF1Src *s, int att, Datum key, const uint32 *rows, int n, uint64 *bits)
 {
 	ItemPointerData tids[SIFT_VEC_LEN];
 
@@ -105,7 +105,7 @@ heap_exists(SiftF1Src *s, AttrNumber att, Datum key, const uint32 *rows, int n, 
 		Datum		doc;
 		bool		isnull;
 
-		if (sift_f1_src_fetch(&s->base, tag, &att, 1, &doc, &isnull) && !isnull && DatumGetBool(DirectFunctionCall2(jsonb_exists, doc, key)))
+		if (sift_f1_src_fetch_doc(s, tag, att, &doc, &isnull) && !isnull && DatumGetBool(DirectFunctionCall2(jsonb_exists, doc, key)))
 			bits[rows[j] >> 6] |= UINT64CONST(1) << (rows[j] & 63);
 	}
 }
@@ -115,7 +115,6 @@ bool
 sift_f1_src_filter_key(SiftF1Src *s, const SiftF1TypeTest *t, uint64 *bits)
 {
 	const SiftSrcLeaf *l = &s->lay->leaf[t->leaf];
-	const AttrNumber att = sift_f1_att_heap_column(s->lay, l->attno);
 	const int	nw = SIFT_COL_NWORDS(s->unit.nrow);
 	MemoryContext old = MemoryContextSwitchTo(s->unit_cx);
 	uint64	   *given = palloc(nw * sizeof(uint64));
@@ -137,12 +136,12 @@ sift_f1_src_filter_key(SiftF1Src *s, const SiftF1TypeTest *t, uint64 *bits)
 			continue;
 		if (n == SIFT_VEC_LEN)
 		{
-			heap_exists(s, att, key, rows, n, bits);
+			heap_exists(s, l->attno, key, rows, n, bits);
 			n = 0;
 		}
 		rows[n++] = r;
 	}
-	heap_exists(s, att, key, rows, n, bits);
+	heap_exists(s, l->attno, key, rows, n, bits);
 	MemoryContextSwitchTo(old);
 	return sift_srcsel_rows_left(bits, s->unit.nrow);
 }

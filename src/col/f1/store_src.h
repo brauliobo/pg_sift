@@ -8,6 +8,7 @@
 
 #include "access/tableam.h"
 #include "executor/tuptable.h"
+#include "nodes/execnodes.h"
 
 #include "agg/batch_source.h"
 #include "col/f1/reader.h"
@@ -60,7 +61,6 @@ typedef struct SiftF1Src
 	AttrNumber	mem_att[SIFT_AGG_MAX_COLS];
 	uint8		jkind[SIFT_AGG_MAX_COLS];	/* of a column that is the leaf of a key of a document: SIFT_F1_JSON_VALUE, whose rows the leaf cannot hold are read from the heap row if the batch keeps them, SIFT_F1_JSON_TYPE, its JSON type, SIFT_F1_JSON_PRESENT, doc ? 'k', or SIFT_F1_JSON_HELD, the value the leaf holds (NULL where it could not) */
 	const SiftSrcLeaf *jleaf[SIFT_AGG_MAX_COLS];
-	AttrNumber	jatt[SIFT_AGG_MAX_COLS];	/* the column of the heap row of the document of a JSON column */
 	uint64	   *jexc[SIFT_AGG_MAX_COLS];	/* the rows of the batch whose leaf could not hold the value */
 	bool		has_jexc[SIFT_AGG_MAX_COLS];
 	uint64	   *raises[SIFT_AGG_MAX_COLS];	/* of a column with jexc, the rows of the batch whose value the cast raises for (SiftAggBatch.raises) */
@@ -103,6 +103,8 @@ typedef struct SiftF1Src
 	float4		score[SIFT_VEC_LEN];
 	SiftVexprCtx *vctx;
 	TupleTableSlot *fslot;
+	EState	   *doc_estate;
+	ExprState **doc_expr;
 	IndexFetchTableData *index_fetch;	/* an index entry names the root of a chain of versions of the heap row; a sift_table row is its own */
 	SiftVec		vec[SIFT_AGG_MAX_COLS];
 	void	   *data[SIFT_AGG_MAX_COLS];
@@ -130,6 +132,8 @@ extern bool sift_f1_src_fetch(SiftAggSource *base, uint64 tag, const AttrNumber 
 
 /* The heap row of tag into fslot: the version the snapshot sees of the chain an index entry names, or the row of a sift_table; false when it sees none */
 extern bool sift_f1_src_fetch_row(SiftF1Src *s, uint64 tag);
+
+extern bool sift_f1_src_fetch_doc(SiftF1Src *s, uint64 tag, int att, Datum *doc, bool *isnull);
 
 /* The text bridge of the scan, which names a row of a sift_table by the root of its HOT chain (col/f1_engine/store_ops_bridge.c) */
 extern void sift_f1_src_bridge_begin(SiftF1Src *s, const SiftTidBridge *bridge);
