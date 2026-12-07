@@ -159,6 +159,8 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 				get_typlenbyval(typid, &p->typlen[s], &p->typbyval[s]);
 		}
 	p->joined = MemoryContextAlloc(cx, Max(p->njoined, 1) * sizeof(SiftAggKeyExpr *));
+	if (p->row_jexpr && p->njoined > 0)
+		p->joined_valid = MemoryContextAlloc(cx, p->njoined * sizeof(bool));
 	for (int j = 0; j < p->njoined; j++)
 	{
 		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
@@ -681,6 +683,56 @@ reach_groups_bs(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
 	update_groups(p, b, bs);
 }
 
+static void
+reach_groups_rowwise(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
+{
+	const SiftVec *in[SIFT_AGG_MAX_COLS];
+
+	for (int j = 0; j < p->njoined; j++)
+	{
+		const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
+
+		if (p->gate->joined_off != NULL && p->gate->joined_off[j])
+		{
+			memset(b->valid + (size_t) s * SIFT_VEC_WORDS, 0, SIFT_VEC_WORDS * sizeof(uint64));
+			b->vec[s] = (SiftVec) {.data = b->data[s],.valid = b->valid + (size_t) s * SIFT_VEC_WORDS,.len = bs->n_raw,.dense = true,.type = p->type[s],
+				.typid = p->joined[j]->x->restype,.typlen = p->typlen[s],.typbyval = p->typbyval[s]};
+			p->joined_valid[j] = false;
+		}
+		else
+		{
+			sift_agg_pgexpr_derive_begin(p->joined[j]->x, &p->joined[j]->out);
+			p->joined_valid[j] = bs->all_active;
+		}
+	}
+	for (uint32 w = 0; w < (uint32) ((bs->n_raw + 63) / 64); w++)
+		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+		{
+			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+
+			for (int j = 0; j < p->njoined; j++)
+			{
+				SiftAggKeyExpr *ke;
+
+				if (p->gate->joined_off != NULL && p->gate->joined_off[j])
+					continue;
+				ke = p->joined[j];
+				for (int i = 0; i < ke->nin; i++)
+					in[i] = &b->vec[p->rslot[ke->col[i]]];
+				sift_agg_pgexpr_derive_row(ke->x, in, r, &ke->out, &p->joined_valid[j]);
+			}
+		}
+	for (int j = 0; j < p->njoined; j++)
+		if (p->gate->joined_off == NULL || !p->gate->joined_off[j])
+		{
+			const int	s = p->pay_slot[SIFT_AGG_JOINED_DIM] + j;
+
+			sift_agg_pgexpr_derive_end(p->joined[j]->x, bs, p->joined_valid[j], &p->joined[j]->out);
+			b->vec[s] = p->joined[j]->out.vec;
+		}
+	update_groups(p, b, bs);
+}
+
 /* the expressions of the joined rows, NULL those the gate turns off; a raising row computes none, and raises when the groups read its value */
 static void
 reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
@@ -693,18 +745,7 @@ reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 	}
 	if (p->row_jexpr && b->bs->n_active > 1)
 	{
-		const SiftBatchSel *orig = b->bs;
-		SiftBatchSel one = {.n_raw = orig->n_raw,.n_active = 1,.all_active = orig->n_raw == 1};
-
-		for (uint32 w = 0; w < (uint32) ((orig->n_raw + 63) / 64); w++)
-			for (uint64 bits = orig->mask[w]; bits != 0; bits &= bits - 1)
-			{
-				const uint32 r = w * 64 + (uint32) __builtin_ctzll(bits);
-
-				one.mask[w] = UINT64CONST(1) << (r & 63);
-				reach_groups_bs(p, b, &one);
-				one.mask[w] = 0;
-			}
+		reach_groups_rowwise(p, b, b->bs);
 		return;
 	}
 	reach_groups_bs(p, b, b->bs);

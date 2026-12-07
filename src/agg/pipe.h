@@ -73,6 +73,7 @@ typedef struct SiftAggPipe
 	SiftAggPipeBatch *series_b;
 	int			njoined;
 	bool		row_jexpr;
+	bool	   *joined_valid;
 	SiftAggKeyExpr **joined;		/* [njoined] the expressions of the joined rows */
 	SiftVecType *type;			/* [nslots] */
 	int16	   *typlen;			/* [nslots]: of a payload slot of SVEC_DATUM, its type's length and passing */

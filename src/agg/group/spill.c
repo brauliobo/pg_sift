@@ -461,6 +461,7 @@ recycle_sets(SiftAggGroup *g)
 			sift_ht_clear(&set->ht);
 		set->plain_row = false;
 		set->emitted = false;
+		set->last_ng = set->last_n = set->gid_skip = 0;
 	}
 	g->fold_off = false;
 	group_dist_recycle(g);
@@ -532,6 +533,22 @@ bool
 group_states_spill(const SiftAggGroup *g)
 {
 	return all_keyed(g) && (g->gen == NULL || agg_gen_can_spill(g->gen));
+}
+
+uint64
+group_presize_room(const SiftAggGroup *g, const AggSet *set, uint64 max_presize)
+{
+	const uint64 sbytes = sizeof(SiftAggSlot64) + 1;
+	const uint64 per_group = sbytes + (set->ht.inline_ext ? 0 : g->stride);
+	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
+	const uint64 nsets = Max((uint64) g->nsets, 1);
+	const uint64 cap_bytes = g->budget == UINT64_MAX ? UINT64_MAX :
+		(group_states_spill(g) && avail >= 1024 * 1024 ? avail * 9 / 16 : avail / 4) / nsets;
+	const uint64 fit = cap_bytes == UINT64_MAX ? max_presize * 2 : cap_bytes / per_group;
+	const uint64 max_cap = fit <= SIFT_HT_MIN_SLOTS ? 0 :
+		pg_prevpower2_32((uint32) Min(fit, max_presize * 2));
+
+	return max_cap * SIFT_HT_MAX_LOAD_NUM / SIFT_HT_MAX_LOAD_DEN;
 }
 
 void

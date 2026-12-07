@@ -200,15 +200,21 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 	uint16		sel_v[SIFT_VEC_LEN];
 	uint32		ng = 0;
 	bool		mapped = false;
+	const bool	high_card = set->last_n >= 16 && (uint32) set->last_ng * 2 > (uint32) set->last_n;
+	const bool	skip_gid = high_card && (set->gid_skip & 15) != 0;
 
 	if (n == 0)
 		return;
+	if (high_card)
+		set->gid_skip++;
+	else
+		set->gid_skip = 0;
 	for (int j = 0; j < g->spec->naggs; j++)
 	{
 		const SiftAggCall *a = &g->spec->agg[j];
 		const SiftVec *v = argvec[j];
 		const uint32 off = g->off[j];
-		const bool	use_gid = n >= 16 && !group_is_gen(a) && !sift_agg_kind_distinct(a->kind) && !group_is_ext(a) &&
+		const bool	use_gid = !skip_gid && n >= 16 && !group_is_gen(a) && !sift_agg_kind_distinct(a->kind) && !group_is_ext(a) &&
 			a->kind != SAGG_ARG_MIN && a->kind != SAGG_ARG_MAX && a->kind != SAGG_GROUPING &&
 			(a->kind == SAGG_COUNT_STAR || (v != NULL && v->nan == NULL &&
 			 (a->kind == SAGG_COUNT ||
@@ -222,6 +228,8 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 		if (use_gid && !mapped)
 		{
 			ng = gid_map_ptrs((void *const *) g->slots, g->sel, n, gid_by_row, uniq);
+			set->last_ng = (uint16) ng;
+			set->last_n = n;
 			mapped = true;
 		}
 		if (use_gid && (ng * 2 <= n || (v != NULL && v->type == SVEC_F64)))

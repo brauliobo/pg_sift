@@ -15,6 +15,7 @@
 typedef struct SiftRawKeys SiftRawKeys;
 
 extern SiftRawKeys *sift_rawkeys_new(MemoryContext cx);
+extern void sift_rawkeys_presize(SiftRawKeys *m, uint32 n);
 /* The code kept for the len bytes at p; a byte string met for the first time is added with code 0, which the caller sets. Valid until the next call */
 extern uint32 *sift_rawkeys_code(SiftRawKeys *m, const void *p, uint32 len);
 extern uint64 sift_rawkeys_bytes(const SiftRawKeys *m);

@@ -18,6 +18,7 @@ typedef struct SiftGenKey SiftGenKey;
 extern bool sift_genkey_supported(Oid typid);
 /* An empty interner of the values of typid compared under collid, in cx */
 extern SiftGenKey *sift_genkey_new(MemoryContext cx, Oid typid, Oid collid);
+extern void sift_genkey_presize(SiftGenKey *k, uint32 n);
 /* The code of the value: that of an equal value met before, else a new one (the value is copied then). Codes are 1, 2, ...; a NULL has none: the caller keeps it out of the table's key */
 extern uint32 sift_genkey_intern(SiftGenKey *k, Datum value);
 /* The existing code of the value, or 0 if not present (allocates nothing) */

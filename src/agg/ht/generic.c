@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs every array here follows the distinct values of one key column of one statement, which the memory of the group table accounts for (sift_genkey_bytes) */
 #include "postgres.h"
 
+#include "access/detoast.h"
 #include "access/hash.h"
 #include "catalog/pg_type_d.h"
 #include "fmgr.h"
@@ -79,6 +80,32 @@ sift_genkey_new(MemoryContext cx, Oid typid, Oid collid)
 	k->slots = GEN_FIRST_TABLE;
 	k->tab = MemoryContextAllocZero(cx, k->slots * sizeof(uint32));
 	return k;
+}
+
+void
+sift_genkey_presize(SiftGenKey *k, uint32 n)
+{
+	uint32		slots = k->slots;
+	uint32		cap;
+
+	if (k->count > 0)
+		return;
+	n = Min(n, (uint32) 65536);
+	while (slots < 65536 && (uint64) n * 2 > slots)
+		slots <<= 1;
+	if (slots > k->slots)
+	{
+		pfree(k->tab);
+		k->slots = slots;
+		k->tab = MemoryContextAllocExtended(k->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	}
+	cap = Min(n, (uint32) 65536);
+	if (k->vals == NULL && cap > GEN_FIRST_TABLE)
+	{
+		k->cap = cap;
+		k->vals = MemoryContextAllocExtended(k->cx, (Size) cap * sizeof(Datum), MCXT_ALLOC_HUGE);
+		k->hashes = MemoryContextAllocExtended(k->cx, (Size) cap * sizeof(uint32), MCXT_ALLOC_HUGE);
+	}
 }
 
 static uint32
@@ -201,7 +228,10 @@ sift_genkey_intern(SiftGenKey *k, Datum value)
 	k->vals[k->count] = datumCopy(value, k->typbyval, k->typlen);
 	MemoryContextSwitchTo(old);
 	k->hashes[k->count] = hash;
-	k->value_bytes += k->typbyval ? 0 : datumGetSize(k->vals[k->count], k->typbyval, k->typlen);
+	k->value_bytes += k->typbyval ? 0 :
+		(k->typlen == -1 && !VARATT_IS_EXTERNAL(DatumGetPointer(k->vals[k->count]))) ?
+		VARSIZE_ANY(DatumGetPointer(k->vals[k->count])) :
+		datumGetSize(k->vals[k->count], k->typbyval, k->typlen);
 	k->tab[at] = ++k->count;
 	if ((uint64) k->count * 2 > k->slots)
 		grow_table(k);

@@ -498,6 +498,7 @@ sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr *e, int nin, const Si
 	else if (nin == 1 && x->in[0].typid == DATEOID && !agg_node_has_param((const Node *) e) &&
 			 !contain_subplans((Node *) e) && !contain_volatile_functions((Node *) e))
 		x->date_cache = MemoryContextAllocZero(cx, sizeof(SiftDateCache));
+	sift_agg_coal_plan_init(x, e);
 	MemoryContextSwitchTo(old);
 	return x;
 }
@@ -526,16 +527,23 @@ eval_one_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r, MemoryContext
 	return res;
 }
 
-static void
-eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+void
+sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r)
 {
+	x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
+}
+
+void
+sift_agg_pgexpr_eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs)
+{
+	if (x->coal.active)
+	{
+		sift_agg_coal_eval(x, in, bs);
+		return;
+	}
 	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
-		{
-			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
-
-			x->vals[r] = eval_one_row(x, in, r, x->result_cx, &x->isnull[r]);
-		}
+			sift_agg_pgexpr_eval_one(x, in, (uint16) (w * 64 + __builtin_ctzll(bits)));
 }
 
 static void
@@ -617,11 +625,11 @@ sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 	}
 	if (x->step.us == 0)
 	{
-		eval_rows(x, in, bs);
+		sift_agg_pgexpr_eval_rows(x, in, bs);
 		return;
 	}
 	sift_agg_step_runs(&x->step, in[0], bs, &heads, head_of);
-	eval_rows(x, in, &heads);
+	sift_agg_pgexpr_eval_rows(x, in, &heads);
 	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
 		for (uint64 bits = bs->mask[w] & ~heads.mask[w]; bits != 0; bits &= bits - 1)
 		{
@@ -644,36 +652,47 @@ resolve_result(SiftAggPgExpr *x)
 }
 
 void
-sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
+sift_agg_pgexpr_resolve(SiftAggPgExpr *x)
 {
-	const Oid	restype = x->restype;
-	bool		native,
-				all_valid = bs->all_active;
-	MemoryContext old;
-
-	if (x->res_of != restype)
+	if (x->res_of != x->restype)
 		resolve_result(x);
-	native = x->res_native;
-	sift_agg_pgexpr_eval(x, in, bs);
-	old = MemoryContextSwitchTo(x->econtext->ecxt_per_tuple_memory);
-	memset(out->valid, 0, sizeof(out->valid));
-	for (uint16 w = 0; w < (bs->n_raw + 63) / 64; w++)
-		for (uint64 bits = bs->mask[w]; bits != 0; bits &= bits - 1)
+}
+
+void
+sift_agg_pgexpr_derive_put(const SiftAggPgExpr *x, const uint64 *mask, uint16 nwords, SiftVxOut *out, bool *all_valid)
+{
+	MemoryContext old = MemoryContextSwitchTo(x->econtext->ecxt_per_tuple_memory);
+
+	for (uint16 w = 0; w < nwords; w++)
+		for (uint64 bits = mask[w]; bits != 0; bits &= bits - 1)
 		{
 			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
 
-			all_valid &= !x->isnull[r];
+			*all_valid &= !x->isnull[r];
 			if (x->isnull[r])
 				continue;
 			out->valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-			if (native)
-				sift_agg_result_put(restype, out->data, r, x->vals[r]);
-			else
-				((Datum *) out->data)[r] = x->vals[r];
+			sift_agg_coal_put_const(x, x->vals[r], r, out);
 		}
 	MemoryContextSwitchTo(old);
-	out->vec = (SiftVec) {.data = out->data,.valid = out->valid,.len = bs->n_raw,.all_valid = all_valid,.dense = true,
-	.type = native ? sift_agg_result_vec_type(restype) : SVEC_DATUM,.typid = native ? InvalidOid : restype,.typlen = x->res_typlen,.typbyval = x->res_typbyval};
+}
+
+void
+sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out)
+{
+	bool		all_valid = bs->all_active;
+
+	sift_agg_pgexpr_resolve(x);
+	if (x->coal.active && x->step.us == 0)
+	{
+		CHECK_FOR_INTERRUPTS();
+		sift_agg_coal_derive(x, in, bs, out);
+		return;
+	}
+	sift_agg_pgexpr_eval(x, in, bs);
+	memset(out->valid, 0, sizeof(out->valid));
+	sift_agg_pgexpr_derive_put(x, bs->mask, (bs->n_raw + 63) / 64, out, &all_valid);
+	sift_agg_pgexpr_derive_end(x, bs, all_valid, out);
 }
 
 SiftAggPgExpr *

@@ -103,6 +103,9 @@ typedef struct AggSet
 	bool		cmp_off;		/* it has none, and will not have */
 	SiftLockSet lock;			/* a set of keys of a statement with spec->lock_k: the first keys of the locked group table (agg/group/lock.h) */
 	bool		frozen;			/* the table has the groups it will have: the rows of the others go to g->rows (agg/group/rows.h) */
+	uint16		last_ng;		/* distinct groups in the previous batch folded via gid_map_ptrs */
+	uint16		last_n;			/* rows in that batch */
+	uint8		gid_skip;		/* batches skipped since the last gid_map_ptrs check */
 } AggSet;
 
 /* The rows r < n of the bitmap mk that are set, in order, a word at a time: r is declared by the caller */
@@ -545,6 +548,7 @@ extern void group_bulk_free(SiftAggGroup *g);
 extern void group_append_key_str(SiftAggGroup *g, const char *p, uint32 len);
 
 extern void group_presize_set(SiftAggGroup *g, AggSet *set);
+extern uint64 group_presize_room(const SiftAggGroup *g, const AggSet *set, uint64 max_presize);
 extern void group_table_only(SiftAggGroup *g, AggSet *set);
 
 /* group_cells.c: n cells of a granule (keyvec[i] is key i, one row for each; acc[c * naggs + j] the partial state of aggregate j of cell c) folded into the groups */

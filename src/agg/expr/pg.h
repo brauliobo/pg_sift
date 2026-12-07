@@ -48,6 +48,22 @@ typedef struct SiftAggPgIn
 	int			scale;
 } SiftAggPgIn;
 
+typedef struct SiftCoalesceArg
+{
+	bool		is_const;
+	bool		constisnull;
+	int			in_idx;
+	Datum		constval;
+} SiftCoalesceArg;
+
+typedef struct SiftCoalescePlan
+{
+	bool		active;
+	bool		all_simple;
+	int			nargs;
+	SiftCoalesceArg arg[SIFT_AGG_MAX_COLS];
+} SiftCoalescePlan;
+
 typedef struct SiftAggPgExpr
 {
 	MemoryContext cx;
@@ -66,6 +82,7 @@ typedef struct SiftAggPgExpr
 	SiftAggPgIn	in[SIFT_AGG_MAX_COLS];
 	SiftAggStep	step;			/* an expression of the calendar step of its one timestamp input (agg/qual/step.h): evaluated for the first row of each run of one step */
 	SiftDateCache *date_cache;	/* direct-mapped memoization cache for pure 1-input DATEOID expressions */
+	SiftCoalescePlan coal;
 	Datum		vals[SIFT_VEC_LEN];
 	bool		isnull[SIFT_VEC_LEN];
 } SiftAggPgExpr;
@@ -95,9 +112,23 @@ extern SiftAggPgExpr *sift_agg_pgexpr_open(MemoryContext cx, PlanState *ps, Expr
 
 /* vals[r] and isnull[r] of every active row of bs (of the first row of its run for an expression of a calendar step); in[i] is the vector of input i. The Datums are valid until the next call */
 extern void sift_agg_pgexpr_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
+extern void sift_agg_pgexpr_eval_one(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r);
+extern void sift_agg_pgexpr_eval_rows(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
+
+/* agg/expr/coal.c: COALESCE vector fast paths & row-wise derive entrypoints */
+extern void sift_agg_coal_plan_init(SiftAggPgExpr *x, const Expr *e);
+extern void sift_agg_coal_eval(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs);
+extern void sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
+extern void sift_agg_coal_put_const(const SiftAggPgExpr *x, Datum val, uint16 r, SiftVxOut *out);
+extern void sift_agg_pgexpr_resolve(SiftAggPgExpr *x);
+extern void sift_agg_pgexpr_derive_put(const SiftAggPgExpr *x, const uint64 *mask, uint16 nwords, SiftVxOut *out, bool *all_valid);
 
 /* The same, as the vector of the expression's result: native when its type has a native vector, else a SVEC_DATUM */
 extern void sift_agg_pgexpr_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatchSel *bs, SiftVxOut *out);
+/* Row-ordered derivation when multiple expressions may raise: begin once per batch, derive_row per active row in order, end once per batch */
+extern void sift_agg_pgexpr_derive_begin(SiftAggPgExpr *x, SiftVxOut *out);
+extern void sift_agg_pgexpr_derive_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r, SiftVxOut *out, bool *all_valid);
+extern void sift_agg_pgexpr_derive_end(SiftAggPgExpr *x, const SiftBatchSel *bs, bool all_valid, SiftVxOut *out);
 
 /* The evaluator of the derivation d of a spec: col gives the vector of each column it reads (the scan decodes them), put in in[0 ..] */
 extern SiftAggPgExpr *sift_agg_pgexpr_bind(MemoryContext cx, const SiftAggSpec *s, const SiftAggDerive *d, SiftAggBqCol col, void *arg, const SiftVec **in);

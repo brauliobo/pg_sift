@@ -657,7 +657,7 @@ pack_plan(const SiftAggSpec *spec, AggSet *set)
 }
 
 #define SET_INIT_SLOTS		64
-#define SET_PRESIZE_MAX		16384
+#define SET_PRESIZE_MAX		131072
 
 static void
 set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
@@ -683,13 +683,11 @@ set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
 		set->ht.lock_at = spec->lock_k;
 }
 
-/* the group table of a set for the groups the planner expects, when that many (a quarter of the memory the groups may take at most) */
+/* the group table of a set for the groups the planner expects, bounded by its share of budget */
 void
 group_presize_set(SiftAggGroup *g, AggSet *set)
 {
-	const uint64 per_group = sizeof(SiftAggSlot64) + 1 + (set->ht.inline_ext ? 0 : g->stride);
-	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 room = avail / 4 / g->nsets / per_group;
+	const uint64 room = group_presize_room(g, set, SET_PRESIZE_MAX);
 	const uint64 est = Min(g->spec->groups_est / g->nsets, SET_PRESIZE_MAX);
 
 	if (set->nk > 0 && est >= 4 * SIFT_VEC_LEN && room > SET_INIT_SLOTS)
@@ -712,6 +710,8 @@ sift_agg_group_scan_sink(SiftAggGroup *g, SiftAggDistPut put, void *arg)
 static void
 presize(SiftAggGroup *g)
 {
+	if (g->gkeys != NULL)
+		sift_agg_genkeys_presize(g->gkeys, g->spec->groups_est, g->budget > g->dist_budget ? g->budget - g->dist_budget : 0);
 	for (int s = 0; s < g->nsets; s++)
 		if (!group_compact_eligible(g, &g->set[s]))
 			group_presize_set(g, &g->set[s]);

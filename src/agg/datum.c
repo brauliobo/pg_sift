@@ -312,6 +312,10 @@ struct SiftAggGenKeys
 	SiftGenKey *gen[SIFT_AGG_MAX_KEYS];
 	SiftRawKeys *raw[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];	/* by the type of the vector: equal bytes of two types are not one value */
 	int			raw_scale[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];	/* the scale the bytes of raw were read at: equal bytes at two scales are not one value */
+	uint16		raw_probes[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];
+	uint16		raw_misses[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];
+	bool		raw_bypass[SIFT_AGG_MAX_KEYS][SVEC_NUM256 + 1];
+	uint32		raw_presize;
 	uint32		nan_code[SIFT_AGG_MAX_KEYS];
 	uint32		dict_cap;		/* the dictionary codes dict_seen and dict_code have room for */
 	uint32		epoch;			/* dict_seen[c] == epoch: dict_code[c] is the code of dictionary code c in the key and batch at hand */
@@ -362,6 +366,29 @@ const SiftAggSpec *
 sift_agg_genkeys_spec(const SiftAggGenKeys *g)
 {
 	return &g->spec;
+}
+
+void
+sift_agg_genkeys_presize(SiftAggGenKeys *g, uint64 est, uint64 budget)
+{
+	int			ng = 0;
+	uint64		room;
+	uint32		target;
+
+	if (g == NULL || est < 4 * SIFT_VEC_LEN || budget < 512 * 1024)
+		return;
+	for (int i = 0; i < g->nkeys; i++)
+		ng += g->gen[i] != NULL;
+	if (ng == 0)
+		return;
+	room = budget == UINT64_MAX ? 65536 : (budget / 8 / (uint64) ng) / 64;
+	if (room <= 64)
+		return;
+	target = (uint32) Min(Min(est, (uint64) 65536), room);
+	g->raw_presize = target;
+	for (int i = 0; i < g->nkeys; i++)
+		if (g->gen[i] != NULL)
+			sift_genkey_presize(g->gen[i], target);
 }
 
 /* the bytes of the image of a datum, when they are the whole value: not those of a compressed or toasted varlena, whose equal values can be different bytes */
@@ -429,14 +456,45 @@ key_native_code(SiftAggGenKeys *g, int k, const SiftVec *v, uint16 r, bool inser
 			: sift_genkey_find(g->gen[k], ((const Datum *) v->data)[r]);
 	if (!insert)
 		return sift_genkey_find(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], scale));
+	if (g->raw_bypass[k][v->type] && g->raw_scale[k][v->type] == scale)
+		return sift_genkey_intern(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], scale));
 	if (g->raw[k][v->type] == NULL)
+	{
 		g->raw[k][v->type] = sift_rawkeys_new(g->cx);
+		g->raw_probes[k][v->type] = 0;
+		g->raw_misses[k][v->type] = 0;
+		if (g->raw_presize > 0)
+			sift_rawkeys_presize(g->raw[k][v->type], g->raw_presize);
+	}
 	else if (g->raw_scale[k][v->type] != scale)
+	{
 		sift_rawkeys_reset(g->raw[k][v->type]);
+		g->raw_probes[k][v->type] = 0;
+		g->raw_misses[k][v->type] = 0;
+	}
+	g->raw_bypass[k][v->type] = false;
 	g->raw_scale[k][v->type] = scale;
 	code = sift_rawkeys_code(g->raw[k][v->type], p, len);
+	g->raw_probes[k][v->type]++;
 	if (*code == 0)
+	{
+		g->raw_misses[k][v->type]++;
 		*code = sift_genkey_intern(g->gen[k], sift_agg_native_datum(v, r, g->typid[k], scale));
+	}
+	if (g->raw_probes[k][v->type] >= 1024)
+	{
+		if (g->raw_misses[k][v->type] * 4 > g->raw_probes[k][v->type] * 3)
+		{
+			const uint32 res = *code;
+
+			sift_rawkeys_free(g->raw[k][v->type]);
+			g->raw[k][v->type] = NULL;
+			g->raw_bypass[k][v->type] = true;
+			return res;
+		}
+		g->raw_probes[k][v->type] = 0;
+		g->raw_misses[k][v->type] = 0;
+	}
 	return *code;
 }
 
@@ -696,6 +754,10 @@ sift_agg_genkeys_equal(SiftAggGenKeys *g, int k, const char **a, const char **b)
 void
 sift_agg_genkeys_reset(SiftAggGenKeys *g)
 {
+	g->raw_presize = 0;
+	memset(g->raw_probes, 0, sizeof(g->raw_probes));
+	memset(g->raw_misses, 0, sizeof(g->raw_misses));
+	memset(g->raw_bypass, 0, sizeof(g->raw_bypass));
 	for (int i = 0; i < g->nkeys; i++)
 		if (g->gen[i] != NULL)
 		{

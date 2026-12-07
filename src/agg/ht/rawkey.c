@@ -44,6 +44,31 @@ sift_rawkeys_new(MemoryContext cx)
 	return m;
 }
 
+void
+sift_rawkeys_presize(SiftRawKeys *m, uint32 n)
+{
+	uint32		slots = m->slots;
+	uint32		cap;
+
+	if (m->count > 0)
+		return;
+	n = Min(n, (uint32) 65536);
+	while (slots < 65536 && (uint64) n * 2 > slots)
+		slots <<= 1;
+	if (slots > m->slots)
+	{
+		pfree(m->tab);
+		m->slots = slots;
+		m->tab = MemoryContextAllocExtended(m->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+	}
+	cap = Min(n, (uint32) 65536);
+	if (m->ent == NULL && cap > RAW_FIRST_TABLE)
+	{
+		m->cap = cap;
+		m->ent = MemoryContextAllocExtended(m->cx, (Size) cap * sizeof(RawEntry), MCXT_ALLOC_HUGE);
+	}
+}
+
 static inline uint64
 raw_mix64(uint64 x)
 {
