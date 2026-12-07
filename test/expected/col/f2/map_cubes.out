@@ -131,10 +131,10 @@ SELECT same(q) FROM unnest(ARRAY[
 	'SELECT o.g, count(*), count(kv.key) FROM mc o LEFT JOIN LATERAL jsonb_each(o.metrics) kv ON true GROUP BY 1',
 	'SELECT kv.key, count(DISTINCT kv.value) FROM mc o, jsonb_each(o.metrics) kv GROUP BY 1'
 ]) q;
-     same     
---------------
+      same      
+----------------
  same scan ok
- same scan ok
+ same preagg ok
  same scan ok
  same scan ok
  same scan ok

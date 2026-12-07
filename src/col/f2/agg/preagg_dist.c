@@ -371,7 +371,10 @@ sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, int month_key
 	else if ((grp->dim_null_mask >> month_key_dim) & 1)
 		return;
 	else
+	{
 		d0 = sift_agg_preagg_month_start_date((int32) grp->keys[month_key_dim], &ok);
+		SIFT_INVARIANT(ok, "sift: preagg month %d is outside the verified month-date range", (int) grp->keys[month_key_dim]);
+	}
 	if (i32)
 		((int32 *) data)[n] = d0;
 	else

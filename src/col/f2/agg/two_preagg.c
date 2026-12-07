@@ -747,7 +747,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
 											  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
 											  ctx->use_vq_cells,
-											  ctx->plan->month_key_idx >= 0 && !ctx->has_const_month && !sift_agg_preagg_date_tz_safe()))
+											  ctx->plan->month_key_idx >= 0 && !ctx->has_const_month))
 		{
 			ctx->has_period_row = false;
 			if (ctx->range_dim < 0 || ctx->use_month_cells)

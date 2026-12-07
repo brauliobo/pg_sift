@@ -588,6 +588,8 @@ sift_agg_preagg_range_match_month(const SiftF2GranOffer *o, MemoryContext pcx, c
 		}
 		if (distinct_pay)
 		{
+			if ((int64) z_mhi - z_mlo > 4096)
+				return false;
 			for (int32 m = z_mlo; m <= z_mhi; m++)
 				if (!sift_agg_preagg_month_cell_matches(dim, m, true, rpay, nkeys, *match_rows, nmatch))
 					return false;
@@ -606,12 +608,6 @@ sift_agg_preagg_range_match(const SiftF2GranOffer *o, MemoryContext pcx, const s
 {
 	return sift_agg_preagg_range_match_month(o, pcx, dim, range_leaf, NULL, -1, pb, distinct_pay, rpay, nkeys,
 											 NULL, match_rows, match_cap, nmatch);
-}
-
-bool
-sift_agg_preagg_date_tz_safe(void)
-{
-	return zone_is_utc(session_timezone);
 }
 
 int32

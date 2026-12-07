@@ -65,7 +65,6 @@ extern bool sift_agg_preagg_month_cell_matches(const struct SiftStarDim *dim, in
 											   uint32 *match_rows, uint32 *nmatch);
 extern void sift_agg_preagg_range_set_period_row(const struct SiftStarDim *dim, uint32 row, const int *rpay,
 												 int nkeys, SiftVec *rvec, uint64 **rvalid, uint32 pos);
-extern bool sift_agg_preagg_date_tz_safe(void);
 extern int32 sift_agg_preagg_month_start_date(int32 month_id, bool *ok);
 
 /* preagg_pred.c: OR-of-ANDs date/time vqual compilation, implication proof, and zone/month verdicts */

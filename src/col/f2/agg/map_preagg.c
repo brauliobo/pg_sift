@@ -969,7 +969,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		else if (!sift_agg_preagg_elem_verify_cells(o, m->u->ps.pred, m->u->ps.npred, cd, pb->dict, &gran,
 													&pb->pbind, &pb->eb, m->psets, pb->key_dim, pb->is_per_fact,
 													m->use_vq_cells,
-													m->month_key_idx >= 0 && !m->has_const_month && !sift_agg_preagg_date_tz_safe()))
+													m->month_key_idx >= 0 && !m->has_const_month))
 			note_miss(m, o->rel, "pred_not_in_cube", true);
 		else
 		{

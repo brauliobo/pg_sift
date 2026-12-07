@@ -99,6 +99,7 @@ quals_match_cube(Relation rel, const SiftF2Store *st, const int16 *phys, const S
 	{
 		List	   *vars = pull_var_clause((Node *) clause, 0);
 		int			attno = 0,
+					raw_leaf,
 					leaf,
 					dim;
 
@@ -111,7 +112,8 @@ quals_match_cube(Relation rel, const SiftF2Store *st, const int16 *phys, const S
 			else if (attno != v->varattno)
 				return false;
 		}
-		leaf = phys_leaf(phys, heap_att_leaf(rel, st, attno));
+		raw_leaf = heap_att_leaf(rel, st, attno);
+		leaf = phys_leaf(phys, raw_leaf);
 		if (leaf < 0)
 			return false;
 		if (IsA(clause, NullTest))
@@ -119,7 +121,7 @@ quals_match_cube(Relation rel, const SiftF2Store *st, const int16 *phys, const S
 		dim = sift_agg_preagg_find_dim(cd, leaf);
 		if (dim >= 0 && cd->dim_kind[dim] != SIFT_PDIM_NULLFLAG)
 			continue;
-		if (is_sort_key_leaf(st, leaf))
+		if (is_sort_key_leaf(st, raw_leaf))
 			continue;
 		return false;
 	}

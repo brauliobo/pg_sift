@@ -647,4 +647,92 @@ SELECT * FROM pg_temp.e2e_check('DML_two_cat_null',
  DML_two_cat_null | t         | f       | t       | f
 (1 row)
 
-DROP TABLE facts_dml, facts_null_dates, facts_nobucket, facts, entity_clusters;
+-- UTC boundary-month parity: SIFT_PAG_MONTH_DAY_MIN (4712-05-22 BC) and SIFT_PAG_MONTH_DAY_MAX (294274-04-24)
+-- must never silently collapse to 2000-01-01 in map_preagg or two_preagg under UTC.
+SET TIME ZONE 'UTC';
+CREATE TABLE facts_utc_boundary (
+	id bigint PRIMARY KEY,
+	entity_id bigint NOT NULL,
+	event_date date NOT NULL,
+	deleted_at timestamptz,
+	doc jsonb NOT NULL,
+	items jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO facts_utc_boundary
+SELECT
+	g,
+	CASE WHEN g <= 8192 THEN 1 ELSE 2 END,
+	CASE
+		WHEN g = 8501 THEN DATE '4712-05-22 BC'
+		WHEN g = 8502 THEN DATE '294274-04-24'
+		ELSE DATE '2024-02-01' + (g % 45)
+	END,
+	NULL,
+	format('{"overall":%s}', round((4.0 + (g % 50) * 0.1)::numeric, 1))::jsonb,
+	format('{"entries":[{"cat":"%s","score":%s}]}', (ARRAY['cat_a', 'cat_b'])[1 + (g % 2)], round((4.0 + (g % 50) * 0.1)::numeric, 1))::jsonb
+FROM generate_series(1, 8600) g;
+VACUUM (FREEZE, ANALYZE) facts_utc_boundary;
+CREATE INDEX facts_utc_boundary_col ON facts_utc_boundary USING sift_col (
+	id, entity_id, event_date, deleted_at, doc, items
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'doc.* float8, items.entries[]{cat astext, score float8}',
+	buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'
+);
+SELECT * FROM pg_temp.e2e_check('UTC_boundary_map_month',
+	$$SELECT date_trunc('month', f.event_date)::date AS m, r.key,
+	         count(DISTINCT f.id) AS n_rows, round(avg((r.value #>> '{}')::float8)::numeric, 4) AS avg_v
+	  FROM facts_utc_boundary f
+	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+	  WHERE f.deleted_at IS NULL
+	  GROUP BY 1, 2$$, 0);
+       test_name        | parity_ok | map_hit | two_hit | scope_summary 
+------------------------+-----------+---------+---------+---------------
+ UTC_boundary_map_month | t         | t       | f       | f
+(1 row)
+
+SELECT * FROM pg_temp.e2e_check('UTC_boundary_two_month',
+	$$SELECT m, cat, count(DISTINCT id) AS n_rows, round(avg(avg_score)::numeric, 4) AS avg_s
+	  FROM (
+	    SELECT date_trunc('month', f.event_date)::date AS m, f.id, e.cat, avg(e.score) AS avg_score
+	    FROM facts_utc_boundary f
+	    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(cat text, score float8)
+	    WHERE f.deleted_at IS NULL
+	    GROUP BY date_trunc('month', f.event_date)::date, f.id, e.cat
+	  ) t
+	  GROUP BY m, cat$$, 0);
+       test_name        | parity_ok | map_hit | two_hit | scope_summary 
+------------------------+-----------+---------+---------+---------------
+ UTC_boundary_two_month | t         | f       | t       | f
+(1 row)
+
+SELECT * FROM pg_temp.e2e_check('UTC_boundary_map_periods_wide_span',
+	$$SELECT p.period, date_trunc('month', f.event_date)::date AS m, r.key, count(DISTINCT f.id) AS n_rows
+	  FROM facts_utc_boundary f
+	  JOIN (VALUES (1, daterange('4712-05-01 BC', '4712-06-01 BC', '[)')),
+	               (2, daterange('2024-02-01', '2024-04-01', '[)')),
+	               (3, daterange('294274-04-01', '294274-05-01', '[)'))) AS p(period, range)
+	    ON f.event_date <@ p.range
+	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+	  WHERE f.deleted_at IS NULL
+	  GROUP BY 1, 2, 3$$, 0);
+             test_name              | parity_ok | map_hit | two_hit | scope_summary 
+------------------------------------+-----------+---------+---------+---------------
+ UTC_boundary_map_periods_wide_span | t         | t       | f       | f
+(1 row)
+
+SELECT date_trunc('month', f.event_date)::date AS m, count(DISTINCT f.id) AS n_rows
+FROM facts_utc_boundary f
+CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+WHERE f.deleted_at IS NULL
+GROUP BY 1
+ORDER BY 1;
+       m       | n_rows 
+---------------+--------
+ 05-01-4712 BC |      1
+ 02-01-2024    |   5544
+ 03-01-2024    |   3054
+ 04-01-294274  |      1
+(4 rows)
+
+DROP TABLE facts_utc_boundary, facts_dml, facts_null_dates, facts_nobucket, facts, entity_clusters;
