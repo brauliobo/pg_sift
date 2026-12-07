@@ -235,10 +235,10 @@ SELECT pg_temp.check_list_cube($q$
 $q$, 'Sift Aggregate', 0,
   CASE WHEN current_setting('sift.test_create_format1')::boolean THEN 0 ELSE 8 END) AS pair_cube_ok;
 
--- With date order the three arms use the four mapped granules. The pair
--- uses the list cube without an entity dimension.
+-- Date order still lets the overall arm use all eight granules, including
+-- those with null scores, and the mapped arms each use four.
 SELECT workers, pg_temp.check_list_cube(q, kind, workers,
-  CASE WHEN current_setting('sift.test_create_format1')::boolean THEN 0 ELSE 12 END) AS mapped_cube_ok
+  CASE WHEN current_setting('sift.test_create_format1')::boolean THEN 0 ELSE granules END) AS mapped_cube_ok
 FROM list_queries CROSS JOIN (VALUES (0), (2)) p(workers)
 WHERE name = 'mapped rollup'
 ORDER BY workers;

@@ -57,7 +57,7 @@ limit_builds() {
 	for lim in $LIMITS; do
 		out=$(sql ftl "SET maintenance_work_mem = '8MB'; SET max_parallel_maintenance_workers = $1; SET temp_file_limit = '$lim';
 			CREATE INDEX facts_idx ON facts $SPEC;" 2>&1)
-		if [[ $out =~ ^ERROR:\ +temporary\ file\ size\ exceeds[^$'\n']*$ ]]; then
+		if [[ $out =~ ^ERROR:\ +temporary\ file\ size\ exceeds[^$'\n']*($'\n'CONTEXT:\ +parallel\ worker)?$ ]]; then
 			limited=$((limited + 1))
 		elif [[ -n $out ]]; then
 			others+="$lim: $out; "
