@@ -43,6 +43,7 @@ TESTING_REGRESS += agg/cost/losers_f1
 TESTING_REGRESS += agg/cost_unlocks
 TESTING_REGRESS += agg/cte/diamond_hang
 TESTING_REGRESS += agg/cte/flat_f2
+TESTING_REGRESS += agg/cte/qual_order
 TESTING_REGRESS += agg/cte/two_level_fuse
 TESTING_REGRESS += agg/date_month_range
 TESTING_REGRESS += agg/datum_decode_types
