@@ -604,8 +604,7 @@ unsettled_part_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, FullTransactionId x
 	{
 		if (sift_vis_granule_inserts_settled(&s->d, &dir[g], xmin))
 			continue;
-		MemoryContextReset(p->gcx);
-		MemoryContext old = MemoryContextSwitchTo(p->gcx);
+		MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 		SiftRowVer *vers = sift_part_read_vers(p->rel, part, dir, g);
 
 		MemoryContextSwitchTo(old);
@@ -799,8 +798,7 @@ added_part_granule(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, SiftF2Scope
 			live[nlive++] = i;
 	if (ngone > 0 && nlive == 0)
 		return true;
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
+	old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 	sift_f2s_decode_cols(p, s, g, ngone > 0 ? live : NULL, nlive, SIFT_F2S_NEED_MEMBER, &r);
 	members = palloc(Max(r.n, 1) * sizeof(*members));
 	for (uint32 i = 0; i < r.n; i++)

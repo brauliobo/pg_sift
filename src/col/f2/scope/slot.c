@@ -259,7 +259,7 @@ nonnull_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, uint16 *out)
 			out[i] = (uint16) i;
 		return gd->nrows;
 	}
-	old = MemoryContextSwitchTo(p->xcx);
+	old = MemoryContextSwitchTo(sift_f2s_cx(p, &p->xcx, "sift scope exclusion"));
 	n = sift_part_read_nonnull_rows(p->rel, s->part, gd, sift_f2s_slot_phys(p, s, p->excl_leaf), out, SIFT_GRANULE_ROWS);
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(p->xcx);

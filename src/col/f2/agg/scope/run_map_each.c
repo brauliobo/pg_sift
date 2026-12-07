@@ -47,20 +47,7 @@ typedef struct MapDimBucket
 } MapDimBucket;
 
 static inline double
-map_bits_double(int64 bits)
-{
-	double		d;
-
-	memcpy(&d, &bits, sizeof(d));
-	return d;
-}
-
-static inline Size
-map_rec_size(const SiftScopeShape *s, uint32 nk)
-{
-	return (Size) (nk + 1) * sizeof(int64) +
-		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0));
-}
+map_bits_double(int64 bits) { double d; memcpy(&d, &bits, sizeof(d)); return d; }
 
 static bool
 whole_month_win(const SiftScopeMonthWindow *w)
@@ -114,16 +101,12 @@ build_slot_groups(const ScopeSpec *sp, int *slot_grp, int *grp_rep)
 		const List *vi = sp->nmap_groups > 0 ? list_nth(sp->map_slot_vals, i) : NIL;
 		int			found = -1;
 
-		for (int g = 0; g < ng; g++)
-		{
+		for (int g = 0; g < ng && found < 0; g++)
 			if (sp->nmap_groups == 0 || const_lists_equal(vi, list_nth(sp->map_slot_vals, grp_rep[g])))
-			{
 				found = g;
-				break;
-			}
-		}
 		if (found < 0)
 		{
+			Assert(ng < SIFT_SCOPE_LAYOUT_MEAS);
 			found = ng;
 			grp_rep[ng++] = i;
 		}
@@ -133,22 +116,17 @@ build_slot_groups(const ScopeSpec *sp, int *slot_grp, int *grp_rep)
 }
 
 static inline Datum
-map_f8_datum(Oid restype, double v)
-{
-	return restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v);
-}
+map_f8_datum(Oid restype, double v) { return restype == FLOAT4OID ? DirectFunctionCall1(dtof, Float8GetDatum(v)) : Float8GetDatum(v); }
 
 static Datum
 map_dim_agg_datum(const SiftAggCall *a, const MapAggAcc *acc, bool stored_float, bool *isnull)
 {
 	*isnull = false;
-	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT || a->kind == SAGG_COUNT_DISTINCT)
+	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT || a->kind == SAGG_COUNT_DISTINCT ||
+		(a->fclause >= 1 && a->fclause <= 63))
 		return Int64GetDatum((int64) acc->cnt);
 	if (acc->cnt == 0)
-	{
-		*isnull = true;
-		return (Datum) 0;
-	}
+		return (*isnull = true), (Datum) 0;
 	if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
 	{
 		const int64 bits = a->kind == SAGG_MIN ? acc->min_bits : acc->max_bits;
@@ -419,7 +397,7 @@ void
 sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
 							ScopeTimeGrain grain, int d1m, Datum key, int32 month,
 							const SiftScopeCubeAcc *c, const Datum *kr_vals, const bool *kr_nulls,
-							int64 merged_keys, Datum member_key_datum,
+							int64 merged_keys, Datum member_key_datum, TupleDesc tdesc,
 							SiftScopeEmitRow emit, void *arg, bool *inexact)
 {
 	const bool	grouped = sp->by_key || sp->by_month || sp->grouped_const || sp->ngroup_dims > 0 || sp->nkey_rel_groups > 0 || sp->nmap_groups > 0;
@@ -492,7 +470,7 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 			syn.shape.bin_meas = (syn.leaf[0].zflags & SIFT_SLA_BINS) ? 1U : 0U;
 			use_c = &syn;
 		}
-		v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
+		v = palloc0(Max(sp->ncols, 1) * sizeof(Datum));
 		n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 		for (int i = 0; i < sp->ncols; i++)
 		{
@@ -542,6 +520,13 @@ sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScop
 			}
 			else if (ci == SCOPE_COL_KEY)
 				v[i] = sp->by_member ? member_key_datum : key;
+			else if (ci == SCOPE_COL_MEMBER)
+			{
+				const Oid	t = TupleDescAttr(tdesc, i)->atttypid;
+				const int64 eid = DatumGetInt64(key);
+
+				v[i] = t == INT2OID ? Int16GetDatum((int16) eid) : t == INT4OID ? Int32GetDatum((int32) eid) : key;
+			}
 			else if (ci == SCOPE_COL_MONTH)
 				v[i] = sift_f2_scope_bucket_datum(sp, grain, month);
 			else if (ci == SCOPE_COL_KEYS)
@@ -622,7 +607,7 @@ static void
 map_dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
 				   const SiftScopeDimExt *ext, SiftScopeShape shape,
 				   const int64 *keys, const int *dim_slot, uint64 cnt, const SiftScopeGroupM *gm,
-				   const SiftScopeGroupExt *ge, int attno, MapDimBucket *b, bool *inexact)
+				   const SiftScopeGroupExt *ge, const SiftScopeGroupBins *gb, int attno, MapDimBucket *b, bool *inexact)
 {
 	b->has_rows = true;
 	for (int j = 0; j < sp->naggs; j++)
@@ -636,8 +621,7 @@ map_dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDi
 			continue;
 		if (a->fclause != 0 && !sift_f2_scope_ext_filter_matches(sp, sc, dx, ext, j, a->fclause, keys, dim_slot, inexact))
 		{
-			if (*inexact)
-				return;
+			if (*inexact) return;
 			continue;
 		}
 		if (a->kind == SAGG_COUNT_STAR)
@@ -646,11 +630,13 @@ map_dim_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDi
 			continue;
 		}
 		if (!is_map && gm[attno].nn < cnt)
-		{
-			*inexact = true;
-			return;
-		}
+			return (void) (*inexact = true);
 		m = &gm[use_att];
+		if (a->fclause >= 1 && a->fclause <= 63)
+		{
+			b->aggs[j].cnt += sift_f2_scope_ext_bin_cnt(shape, gb, gm, use_att, cnt, a->fclause, !is_map);
+			continue;
+		}
 		if (a->kind == SAGG_MIN || a->kind == SAGG_MAX)
 		{
 			if (m->nn > 0 && ge != NULL)
@@ -737,7 +723,7 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 			return !(*inexact = true);
 		}
 		enk = esd->nk;
-		ersz = map_rec_size(&ec.shape, enk);
+		ersz = sift_rec_size(&ec.shape, enk);
 		for (uint32 i = 0; i < esd->ngroups; i++)
 		{
 			const char *rec = esd->groups + (Size) i * ersz;
@@ -772,8 +758,15 @@ count_dim_distinct(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec 
 					continue;
 				for (int j = 0; j < sp->naggs; j++)
 				{
+					const bool	is_map = j < 32 && ((sp->map_agg_mask >> j) & 1U) != 0;
+
 					if (sp->agg[j].kind != SAGG_COUNT_DISTINCT)
 						continue;
+					if (!is_map && sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
+					{
+						sift_scube_free(&ec);
+						return !(*inexact = true);
+					}
 					if (sp->agg[j].fclause != 0 && !(sp->agg[j].fclause & SCOPE_FCLAUSE_DIST_NOTNULL) &&
 						!sift_f2_scope_ext_filter_matches(sp, sc, dx, ext, j, sp->agg[j].fclause, ekeys, dim_slot, inexact))
 					{
@@ -812,12 +805,24 @@ map_dim_setup(const ScopeSpec *sp, const SiftScopeDimExt *ext, const SiftScopeCu
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		const SiftAggCall *a = &sp->agg[j];
+		const bool	is_map = j < 32 && ((sp->map_agg_mask >> j) & 1U) != 0;
 
 		needs_mm |= (a->kind == SAGG_MIN || a->kind == SAGG_MAX);
 		*has_dist_out |= (a->kind == SAGG_COUNT_DISTINCT);
-		if (!(j < 32 && ((sp->map_agg_mask >> j) & 1U) != 0) && a->kind != SAGG_COUNT_STAR && a->kind != SAGG_COUNT_DISTINCT &&
+		if (!is_map && a->kind != SAGG_COUNT_STAR && a->kind != SAGG_COUNT_DISTINCT &&
 			((uint32) a->arg.attno >= cube->shape.nmeas || (cube->leaf[a->arg.attno].zflags & SIFT_SLA_SKIP)))
 			return false;
+		if (a->fclause >= 1 && a->fclause <= 63)
+		{
+			if (is_map)
+			{
+				for (int s = 0; s < sp->nmap_active; s++)
+					if (!sift_f2_scope_ext_bin_ok(cube, sp->map_slots[s]))
+						return false;
+			}
+			else if (!sift_f2_scope_ext_bin_ok(cube, a->arg.attno))
+				return false;
+		}
 	}
 	if (needs_mm && !cube->shape.minmax)
 		return false;
@@ -899,7 +904,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		return;
 	}
 	ngroups = build_slot_groups(sp, slot_grp, grp_rep);
-	rsz = map_rec_size(&cube->shape, nk);
+	rsz = sift_rec_size(&cube->shape, nk);
 	max_buckets = (Size) Max(sd->ngroups, 1) * (Size) ngroups;
 	buckets = palloc(max_buckets * sizeof(MapDimBucket));
 	while (ht_cap < max_buckets * 2)
@@ -913,20 +918,19 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		const SiftScopeGroupM *gm = (const SiftScopeGroupM *) (rec + (Size) (nk + 1) * sizeof(int64));
 		const SiftScopeGroupExt *ge = cube->shape.minmax ?
 			(const SiftScopeGroupExt *) ((const char *) gm + (Size) cube->shape.nmeas * sizeof(SiftScopeGroupM)) : NULL;
+		const SiftScopeGroupBins *gb = cube->shape.dim_bins ? sift_rec_bins(&cube->shape, (char *) rec, nk) : NULL;
 		Datum		rvals[SCOPE_DIM_GROUPS_MAX];
 		bool		rnulls[SCOPE_DIM_GROUPS_MAX];
 
 		CHECK_FOR_INTERRUPTS();
 		if (cnt == 0 || !sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact))
 		{
-			if (*inexact)
-				return;
+			if (*inexact) return;
 			continue;
 		}
 		if (!resolve_dim_out(sp, sc, ext, keys, dim_slot, rvals, rnulls, inexact))
 		{
-			if (*inexact)
-				return;
+			if (*inexact) return;
 			continue;
 		}
 		for (int s = 0; s < sp->nmap_active; s++)
@@ -937,9 +941,8 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 			if (gm[attno].nn == 0)
 				continue;
 			b = find_map_dim_bucket(sp, ext, buckets, &nb, ht, ht_cap - 1, slot_grp[s], rvals, rnulls, true);
-			map_dim_accumulate(sp, sc, dx, ext, cube->shape, keys, dim_slot, cnt, gm, ge, attno, b, inexact);
-			if (*inexact)
-				return;
+			map_dim_accumulate(sp, sc, dx, ext, cube->shape, keys, dim_slot, cnt, gm, ge, gb, attno, b, inexact);
+			if (*inexact) return;
 		}
 	}
 	if (has_dist && nb > 0 &&
@@ -947,8 +950,7 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		return;
 	if (nb == 0)
 	{
-		if (!grouped)
-			emit_zero_map_row(sp, key, emit, arg);
+		if (!grouped) emit_zero_map_row(sp, key, emit, arg);
 		return;
 	}
 	for (uint32 bi = 0; bi < nb; bi++)
@@ -957,16 +959,11 @@ sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScope
 		Datum	   *v;
 		bool	   *n;
 
-		if (!b->has_rows)
-			continue;
-		v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
-		n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
+		if (!b->has_rows) continue;
+		v = palloc0(Max(sp->ncols, 1) * sizeof(Datum)), n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 		for (int i = 0; i < sp->ncols; i++)
 		{
-			const int	c = sp->col[i];
-			const int	mkidx = scope_col_map_key_idx(c);
-			const int	didx = scope_col_dim_idx(c);
-			const int	kridx = scope_col_key_rel_idx(c);
+			const int	c = sp->col[i], mkidx = scope_col_map_key_idx(c), didx = scope_col_dim_idx(c), kridx = scope_col_key_rel_idx(c);
 
 			if (mkidx >= 0)
 				fill_map_key_col(sp, grp_rep[b->grp_idx], mkidx, &v[i], &n[i]);

@@ -122,7 +122,7 @@ struct SiftEntityMonthAcc
 static inline SiftScopeShape
 em_shape(SiftScopeShape s)
 {
-	SiftScopeShape out = {.nmeas = s.nmeas,.ndims = s.ndims,.float_meas = s.float_meas,.bin_meas = s.bin_meas,.nrollups = s.nrollups,.minmax = s.minmax};
+	SiftScopeShape out = {.nmeas = s.nmeas,.ndims = s.ndims,.float_meas = s.float_meas,.bin_meas = s.bin_meas,.nrollups = s.nrollups,.minmax = s.minmax,.dim_bins = s.dim_bins && s.bin_meas != 0 && (s.ndims > 0 || s.nrollups > 0)};
 
 	memcpy(out.rollup, s.rollup, sizeof(out.rollup));
 	return out;
@@ -253,7 +253,7 @@ em_slot_add_row(SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r, uint3
 	{
 		MemoryContext old = MemoryContextSwitchTo(a->mcxt);
 
-		sift_scube_dim_add_row(sh, em_slot_dims(a, h->dim_slot), r, row, valid, map, &a->dim_bytes);
+		sift_scube_dim_add_row(sh, em_slot_dims(a, h->dim_slot), r, row, valid, map, a->has_cut ? a->bin_cut : NULL, &a->dim_bytes);
 		MemoryContextSwitchTo(old);
 	}
 	if (r->time != NULL && (r->time_null == NULL || !r->time_null[row]))
@@ -362,7 +362,9 @@ sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[
 	a->shape = em_shape(shape);
 	a->ndim_all = a->shape.ndims + a->shape.nrollups;
 	a->has_cut = bin_cut != NULL;
-	if (bin_cut != NULL)
+	if (!a->has_cut)
+		a->shape.dim_bins = false;
+	else
 		memcpy(a->bin_cut, bin_cut, sizeof(a->bin_cut));
 	a->budget = Max(budget, (Size) (2 * 1024 * 1024));
 	a->max_entries = nrows == 0 ? UINT32_MAX : (uint32) Min(nrows / SIFT_ENT_MONTH_MIN_ROWS, UINT32_MAX);
@@ -957,11 +959,7 @@ em_merge(SiftEntityMonthAcc *a, EmEmitFn emit, void *arg)
 	return ok;
 }
 
-typedef struct EmFinish
-{
-	SiftEntityMonthAcc *a;
-	EmOut		eo;
-} EmFinish;
+typedef struct EmFinish { SiftEntityMonthAcc *a; EmOut eo; } EmFinish;
 
 static bool
 em_out_put(void *arg, const EmKey *k, const SiftScopeCubeAcc *cube)
@@ -993,8 +991,7 @@ sift_em_finish(SiftEntityMonthAcc *a, SiftScopeWrite *out)
 	em_release_dims(a, true);
 	a->n = 0;
 	em_close_runs(a, sift_buffile_close);
-	if (ok)
-		sift_em_out_finish(&f.eo);
+	if (ok) sift_em_out_finish(&f.eo);
 	sift_em_out_free(&f.eo);
 	return ok;
 }

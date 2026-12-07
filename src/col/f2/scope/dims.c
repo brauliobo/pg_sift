@@ -424,6 +424,7 @@ sift_f2s_dims_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeM
 	cfg->shape.nrollups = Min(meta->nrollups_meta, SIFT_SCOPE_ROLLUPS_CAP);
 	for (uint8 r = 0; r < cfg->shape.nrollups; r++)
 		cfg->shape.rollup[r] = meta->rollup_def[r];
+	cfg->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 }
 
 static int

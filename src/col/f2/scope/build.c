@@ -410,7 +410,8 @@ sift_f2s_buildable(Relation heap, Relation rel, SiftF2Store *store, const SiftF2
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
 	ok = sift_f2s_parts_exact(p) && sift_f2s_deltas_clear(rel, store, cfg->ord, mr);
-	MemoryContextDelete(p->gcx);
+	if (p->gcx != NULL)
+		MemoryContextDelete(p->gcx);
 	return ok;
 }
 
@@ -488,7 +489,8 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 		sift_f2_scope_refreshes.reread_granules += p->s[i].ng;
 	ref = sift_f2s_write_object(rel, cfg.ord, &out, output.len, gen, pm->nkeys, NULL, NULL, keep_pairs);
 	sift_spm_free(pm);
-	MemoryContextDelete(p->gcx);
+	if (p->gcx != NULL)
+		MemoryContextDelete(p->gcx);
 	return ref;
 }
 

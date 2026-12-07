@@ -143,10 +143,8 @@ gone_rows(SiftF2ScopeParts *p, const struct GoneGranule *gran, uint32 ngran, uin
 		SiftScopeRows r = {0};
 		SiftPart   *part = sift_f2s_slot_part(p, gran[k].s);
 		SiftPartReadPage *saved = part->read_page;
-		MemoryContext old;
+		MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-		MemoryContextReset(p->gcx);
-		old = MemoryContextSwitchTo(p->gcx);
 		part->read_page = page;
 		r.want_filter = p->meta_excl_covered;
 		PG_TRY();
@@ -176,14 +174,15 @@ gone_open(SiftF2ScopeParts *p)
 	struct GoneGranule *gran = NULL;
 	uint32		ngran,
 				total;
+	MemoryContext gone_cx = sift_f2s_cx(p, &p->gone_cx, "sift scope gone rows");
 
 	p->gone_read = false;
 	p->gone = NULL;
 	p->gone_many = false;
-	MemoryContextReset(p->gone_cx);
+	MemoryContextReset(gone_cx);
 	if (gone_granules(p, &gran, &ngran, sift_f2s_overlay_cap(p), &total))
 	{
-		MemoryContext old = MemoryContextSwitchTo(p->gone_cx);
+		MemoryContext old = MemoryContextSwitchTo(gone_cx);
 
 		if (ngran > 0)
 			p->gone = gone_rows(p, gran, ngran, total);

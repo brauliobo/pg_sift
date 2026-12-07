@@ -50,10 +50,8 @@ fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *mem
 	uint32		n = 0;
 	SiftScopeRows r = {0};
 	int64	   *sel_members;
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
 	sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
 	sel_members = palloc(Max(r.n, 1) * sizeof(*sel_members));
 	for (uint32 i = 0; i < r.n; i++)

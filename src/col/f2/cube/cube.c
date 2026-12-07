@@ -126,7 +126,8 @@ bool
 sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b)
 {
 	if (a->nmeas != b->nmeas || a->ndims != b->ndims || a->float_meas != b->float_meas || a->nrollups != b->nrollups ||
-		a->ndsets != b->ndsets || a->minmax != b->minmax)
+		a->ndsets != b->ndsets || a->minmax != b->minmax || a->dim_bins != b->dim_bins ||
+		(a->dim_bins && a->bin_meas != b->bin_meas))
 		return false;
 	for (uint32 r = 0; r < a->nrollups; r++)
 		if (a->rollup[r].nd != b->rollup[r].nd || memcmp(a->rollup[r].dim, b->rollup[r].dim, a->rollup[r].nd) != 0)
@@ -372,9 +373,9 @@ mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 
 /* One row into a group record of histogram d */
 static void
-group_note(const SiftScopeCubeAcc *a, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid)
+group_note(const SiftScopeCubeAcc *a, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2])
 {
-	sift_scube_shape_dim_note(&a->shape, rec, nk, r, row, valid);
+	sift_scube_shape_dim_note(&a->shape, rec, nk, r, row, valid, bin_cut);
 }
 
 /* A shape is plain data, copied with its cubes into caches and shared memory: no pointer fits its 4-byte alignment */
@@ -446,7 +447,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 		for (j = 0; j < d->nk && r->dim[comp_dim(a, i, j)] != NULL; j++)
 			key[j] = mapped_key(map, comp_dim(a, i, j), r->dim[comp_dim(a, i, j)][row]);
 		if (j == d->nk && (rec = sift_sdim_group_for(&a->shape, d, key)) != NULL)
-			group_note(a, rec, d->nk, r, row, valid);
+			group_note(a, rec, d->nk, r, row, valid, bin_cut);
 	}
 	sift_dset_filter_cube_row(a, r, row);
 	a->row_count++;
@@ -470,6 +471,22 @@ dim_remapped(const SiftScopeCubeAcc *a, uint32 i, const SiftScopeDictMap *map)
 	return false;
 }
 
+static const SiftScopeCubeAcc *
+scube_align_dim_bins(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, SiftScopeCubeAcc *tmp, bool *copied)
+{
+	*copied = false;
+	if (dst->shape.dim_bins && (!src->shape.dim_bins || dst->shape.bin_meas != src->shape.bin_meas))
+		sift_scube_drop_dim_bins(dst);
+	if (!dst->shape.dim_bins && src->shape.dim_bins)
+	{
+		sift_scube_copy(tmp, src);
+		sift_scube_drop_dim_bins(tmp);
+		*copied = true;
+		return tmp;
+	}
+	return src;
+}
+
 static void
 group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 {
@@ -477,6 +494,8 @@ group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
 	SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
 	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
+	SiftScopeGroupBins *db = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, drec, nk) : NULL;
+	const SiftScopeGroupBins *sb = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) srec, nk) : NULL;
 
 	*sift_rec_cnt(drec, nk) += *sift_rec_cnt((char *) srec, nk);
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
@@ -493,14 +512,25 @@ group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 			dm[m].sum_f += sm[m].sum_f;
 		else
 			dm[m].sum += sm[m].sum;
+		if (db != NULL && ((a->shape.bin_meas >> m) & 1))
+		{
+			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
+
+			for (int b = 0; b < 5; b++)
+				db[bi].bin_n[b] += sb[bi].bin_n[b];
+		}
 	}
 }
 
 void
 sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftScopeDictMap *map)
 {
-	SiftScopeShape s = dst->shape;
+	SiftScopeCubeAcc tmp;
+	bool		copied;
+	SiftScopeShape s;
 
+	src = scube_align_dim_bins(dst, src, &tmp, &copied);
+	s = dst->shape;
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube merge: shapes differ");
 	for (uint32 m = 0; m < s.nmeas; m++)
 	{
@@ -568,6 +598,8 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)
 		dset_fold(dst, src, d);
+	if (copied)
+		sift_scube_free(&tmp);
 }
 
 /* A float sum that a subtraction took down to a small share of what it was, or to no number: the digits that are left are the rounding of the ones that went */
@@ -584,6 +616,8 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
 	const SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
 	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
+	SiftScopeGroupBins *db = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, drec, nk) : NULL;
+	const SiftScopeGroupBins *sb = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) srec, nk) : NULL;
 	uint32		mask = 0;
 
 	*sift_rec_cnt(drec, nk) -= *sift_rec_cnt((char *) srec, nk);
@@ -604,6 +638,16 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 		}
 		else
 			dm[m].sum -= sm[m].sum;
+		if (db != NULL && ((a->shape.bin_meas >> m) & 1))
+		{
+			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
+
+			for (int b = 0; b < 5; b++)
+			{
+				SIFT_INVARIANT(db[bi].bin_n[b] >= sb[bi].bin_n[b], "scope dim bin subtract underflow");
+				db[bi].bin_n[b] -= sb[bi].bin_n[b];
+			}
+		}
 	}
 	return mask;
 }
@@ -611,9 +655,13 @@ group_sub(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
 uint32
 sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask)
 {
-	SiftScopeShape s = dst->shape;
+	SiftScopeCubeAcc tmp;
+	bool		copied;
+	SiftScopeShape s;
 	uint32		mask = 0;
 
+	src = scube_align_dim_bins(dst, src, &tmp, &copied);
+	s = dst->shape;
 	SIFT_INVARIANT(dst->row_count >= src->row_count, "scope cube subtract: more rows out than in");
 	SIFT_INVARIANT(sift_scope_shape_equal(&s, &src->shape), "scope cube subtract: shapes differ");
 	for (uint32 m = 0; m < s.nmeas; m++)
@@ -663,6 +711,8 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 	for (uint32 d = 0; d < s.ndsets; d++)
 		if (src->dset[d] != NULL && (src->dset[d]->n > 0 || src->dset[d]->overflow))
 			mask |= SIFT_SUB_DSETS;
+	if (copied)
+		sift_scube_free(&tmp);
 	return mask;
 }
 
@@ -680,6 +730,8 @@ group_same(const SiftScopeCubeAcc *a, const char *x, const char *y, uint32 nk, u
 	const SiftScopeGroupM *mx = sift_rec_m((char *) x, nk), *my = sift_rec_m((char *) y, nk);
 	const SiftScopeGroupExt *ex = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) x, nk) : NULL,
 				   *ey = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) y, nk) : NULL;
+	const SiftScopeGroupBins *bx = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) x, nk) : NULL,
+				   *by = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) y, nk) : NULL;
 
 	if (memcmp(x, y, sizeof(int64) * nk) != 0 || *sift_rec_cnt((char *) x, nk) != *sift_rec_cnt((char *) y, nk))
 		return false;
@@ -690,6 +742,13 @@ group_same(const SiftScopeCubeAcc *a, const char *x, const char *y, uint32 nk, u
 		if (ex != NULL && !(ignore & SIFT_SAME_EXTREMES) && mx[m].nn > 0 &&
 			(meas_cmp(a, m, ex[m].min, ey[m].min) != 0 || meas_cmp(a, m, ex[m].max, ey[m].max) != 0))
 			return false;
+		if (bx != NULL && ((a->shape.bin_meas >> m) & 1))
+		{
+			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
+
+			if (memcmp(bx[bi].bin_n, by[bi].bin_n, sizeof(bx[bi].bin_n)) != 0)
+				return false;
+		}
 	}
 	return true;
 }

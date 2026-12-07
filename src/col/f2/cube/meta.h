@@ -14,6 +14,7 @@
 #define SIFT_COL_SCOPE_META_H
 
 #include "core/host.h"
+#include "core/popcount.h"
 
 #include "col/f2/part/tags.h"
 #include "col/f2/cube/map_meas.h"
@@ -92,7 +93,8 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCUBE_HAS_ROLLUP		(1U << 2)
 #define SIFT_SCUBE_MINMAX			(1U << 3)
 #define SIFT_SCUBE_SPARSE_DIM		(1U << 4)
-#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM)
+#define SIFT_SCUBE_DIM_BINS			(1U << 5)
+#define SIFT_SCUBE_KNOWN			(SIFT_SCUBE_LZ4 | SIFT_SCUBE_HAS_DSETS | SIFT_SCUBE_HAS_ROLLUP | SIFT_SCUBE_MINMAX | SIFT_SCUBE_SPARSE_DIM | SIFT_SCUBE_DIM_BINS)
 #define SIFT_SCUBE_LZ4_MIN			256
 
 /* what sift_scube_sub could not keep exact */
@@ -161,6 +163,7 @@ typedef struct SiftScopeShape
 	uint8		nrollups;		/* declared rollups: rollup[0..nrollups) */
 	uint8		ndsets;			/* declared distinct-id sets: COUNT(DISTINCT) of the rows of the cube without a scan */
 	bool		minmax;			/* the groups of the dims and rollups also keep the minimum and maximum of each measure */
+	bool		dim_bins;		/* the groups of the dims and rollups also keep bin_n[5] for measures in bin_meas */
 	SiftScopeRollupDef rollup[SIFT_SCOPE_ROLLUPS_CAP];
 } SiftScopeShape;
 
@@ -175,9 +178,10 @@ typedef struct SiftScopeNeedMask
 	uint32		dim_mask;
 	uint32		map_mask;
 	bool		distinct;
+	bool		dim_bins;
 } SiftScopeNeedMask;
 
-#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX,.distinct = true})
+#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX,.distinct = true,.dim_bins = true})
 
 typedef struct SiftScopeLeafAgg
 {
@@ -209,6 +213,12 @@ typedef struct SiftScopeGroupExt
 	int64		min;			/* meaningful when shape.minmax and nn > 0; the float8 bits of a float measure */
 	int64		max;
 } SiftScopeGroupExt;
+
+/* Per-binned-measure histogram bin counts stored right after SiftScopeGroupExt[nmeas] (or GroupM[nmeas]) when shape.dim_bins is true */
+typedef struct SiftScopeGroupBins
+{
+	uint64		bin_n[5];
+} SiftScopeGroupBins;
 
 typedef struct SiftScopeGroup
 {
@@ -400,6 +410,7 @@ extern bool sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b
 extern void sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a);
 extern bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a);
 extern bool sift_scube_read_for(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct);
+extern bool sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct, bool dim_bins);
 extern const SiftScopeGroup *sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key);
 
 extern void sift_smonth_init(SiftScopeMonthTable *t);
@@ -670,37 +681,34 @@ struct SiftScopeMeta
 };
 #include "col/f2/cube/access.h"
 
+typedef struct SiftScopeWrite SiftScopeWrite;
 extern bool sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32 flags);
 extern bool sift_scope_meta_open(SiftScopeMeta *m, const char *base, uint64 len);
 #define SIFT_SMETA_OPEN_LAZY_TOPK	1
 extern bool sift_scope_meta_open_ex(SiftScopeMeta *m, const char *base, uint64 len, uint32 flags);
 extern bool sift_scope_meta_ensure_topk(SiftScopeMeta *m);
-/* The null_filter leaf of a scope with SIFT_SMETA_NULL_FILTERED, else -1. Such a scope serves only a query that requires that leaf IS NULL (is_null_leaf, -1: none) */
 extern int sift_scope_null_filter_leaf(const SiftScopeMeta *m);
 extern bool sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf);
 extern int sift_scope_dset_filter_meas(const SiftScopeMeta *m);
 extern int sift_dset_filter_pick(const SiftScopeMapMeasures *maps);
-/* Releases what an open unpacked; the object bytes are the caller's */
 extern void sift_scope_meta_close(SiftScopeMeta *m);
 extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out);
 extern bool sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id);
 extern uint32 sift_scope_node_refs(const SiftScopeMeta *m, const SiftScopeL1Node *n, SiftScopeGranRef *out);
 extern uint32 sift_scope_key_refs(const SiftScopeMeta *m, const SiftScopeL2Root *r, SiftScopeGranRef *out);
-/* Some member of sorted (ascending) may be in the node */
 extern bool sift_scope_node_hits_any(const SiftScopeMeta *m, const SiftScopeL1Node *n, const int64 *sorted, uint32 nm);
 extern bool sift_scope_node_has_member(const SiftScopeMeta *m, const SiftScopeL1Node *n, int64 member);
 extern const char *sift_scope_dict_get(const SiftScopeMeta *m, uint32 code, uint32 *len, char **owned);
 extern uint32 sift_scope_dict_count(const SiftScopeMeta *m);
 extern int64 sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len);
-/* The cube of a key (month SIFT_SCOPE_NO_MONTH: all time): false when the key has no rows in that month */
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_cube_for(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, SiftScopeCubeAcc *out);
+extern bool sift_scope_key_cube_needs(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
-/* Day cubes [lo_day, hi_day] into day[d - lo_day], merged when has[d - lo_day] */
 extern bool sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
 extern bool sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
 extern uint32 sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
@@ -709,56 +717,17 @@ extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, 
 extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_node_cube_for(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, bool distinct, SiftScopeCubeAcc *out);
+extern bool sift_scope_node_cube_needs(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube_for(const SiftScopeMeta *m, uint32 slice_id, bool distinct, SiftScopeCubeAcc *out);
-/* Top-K ring, month map and time strides */
-
-typedef struct SiftScopeNewest
-{
-	int64		time;
-	uint32		gidx;
-	uint32		row_ord;
-} SiftScopeNewest;
-
-/* The answer to a question for the rows of a key that the snapshot does not see: there are none, here is their cube, or they are more than the entity keeps for the keys to share */
-typedef enum SiftScopeGone
-{
-	SIFT_GONE_NONE,
-	SIFT_GONE_ROWS,
-	SIFT_GONE_MANY,
-	SIFT_GONE_ABORT
-} SiftScopeGone;
-
-/* The rows a read takes by their time: every row (those whose time is NULL too), or those whose time is in [lo, hi), or in [lo, +infinity] when hi_open (a hi of PG_INT64_MAX leaves +infinity out) */
-typedef struct SiftScopeSpan
-{
-	bool		all;
-	bool		hi_open;
-	int64		lo;
-	int64		hi;
-} SiftScopeSpan;
-
+extern bool sift_scope_slice_cube_needs(const SiftScopeMeta *m, uint32 slice_id, bool distinct, bool dim_bins, SiftScopeCubeAcc *out);
+typedef struct SiftScopeNewest { int64 time; uint32 gidx; uint32 row_ord; } SiftScopeNewest;
+typedef enum SiftScopeGone { SIFT_GONE_NONE, SIFT_GONE_ROWS, SIFT_GONE_MANY, SIFT_GONE_ABORT } SiftScopeGone;
+typedef struct SiftScopeSpan { bool all; bool hi_open; int64 lo; int64 hi; } SiftScopeSpan;
 #define SIFT_SPAN_ALL	((SiftScopeSpan) {.all = true})
-
-static inline SiftScopeSpan
-sift_scope_span_month(int32 month)
-{
-	return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_first(month),.hi = sift_scope_month_end(month),
-		.hi_open = month >= sift_scope_month_of(PG_INT64_MAX)};
-}
-
-/* Every time before end is before hi: an end of PG_INT64_MAX, that of the month or the year of +infinity, holds +infinity too, which no bound below it holds */
-static inline bool
-sift_scope_ends_by(int64 end, int64 hi)
-{
-	return end < PG_INT64_MAX && end <= hi;
-}
-
-static inline bool
-sift_scope_span_empty(SiftScopeSpan s)
-{
-	return !s.all && !s.hi_open && s.lo >= s.hi;
-}
+static inline SiftScopeSpan sift_scope_span_month(int32 month) { return month == SIFT_SCOPE_NO_MONTH ? SIFT_SPAN_ALL : (SiftScopeSpan) {.lo = sift_scope_month_first(month),.hi = sift_scope_month_end(month),.hi_open = month >= sift_scope_month_of(PG_INT64_MAX)}; }
+static inline bool sift_scope_ends_by(int64 end, int64 hi) { return end < PG_INT64_MAX && end <= hi; }
+static inline bool sift_scope_span_empty(SiftScopeSpan s) { return !s.all && !s.hi_open && s.lo >= s.hi; }
 
 /* The smallest span that holds a and b */
 static inline SiftScopeSpan
@@ -893,6 +862,7 @@ typedef struct SiftScopeQueryNeeds
 	bool		minmax;			/* the query reads a MIN or MAX */
 	int32		month;			/* SIFT_SCOPE_NO_MONTH: all time */
 	bool		distinct;		/* the query reads a COUNT(DISTINCT) of a declared set */
+	bool		dim_bins;		/* the query reads histogram bin counts over a dim or rollup */
 	bool		has_need;		/* when true, only measures/dims/maps in need are read */
 	SiftScopeNeedMask need;
 	bool		unfiltered_excl; /* true when reading Live+Excluded merged on SIFT_SMETA_DUAL_EXCL */

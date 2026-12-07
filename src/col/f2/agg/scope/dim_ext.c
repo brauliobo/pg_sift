@@ -171,13 +171,6 @@ derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt 
 	return ok;
 }
 
-static inline Size
-dim_prep_rec_size(const SiftScopeShape *s, uint32 nk)
-{
-	return (Size) (nk + 1) * sizeof(int64) +
-		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0));
-}
-
 static bool
 int64_of_datum(Oid typid, Datum d, int64 *out)
 {
@@ -212,7 +205,8 @@ sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
 	{
 		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
 			return true;
-		if ((sp->agg[j].fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0)
+		if ((sp->agg[j].fclause & SCOPE_FCLAUSE_DIM_TAG_MASK) != 0 ||
+			(sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63))
 			return true;
 		if (sp->agg[j].kind != SAGG_COUNT_STAR &&
 			(sp->agg[j].arg.typid == NUMERICOID || sp->agg[j].restype == NUMERICOID ||
@@ -618,7 +612,7 @@ collect_active_dim_fks(const ScopeSpec *sp, const SiftScopeCubeAcc *cubes, int n
 		}
 		if (sd->overflow || slot < 0)
 			return false;
-		rsz = dim_prep_rec_size(&cube->shape, nk);
+		rsz = sift_rec_size(&cube->shape, nk);
 		for (uint32 i = 0; i < sd->ngroups; i++)
 		{
 			const char *rec = sd->groups + (Size) i * rsz;

@@ -45,11 +45,6 @@ sift_f2s_parts_new(Relation rel, SiftF2Store *store, Relation heap, const SiftF2
 	p->sc = sc;
 	p->snap = snap;
 	p->pm = pm;
-	p->gcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope granule");
-	p->scx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope strides");
-	p->xcx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope exclusion");
-	p->dcx2 = sift_mem_allocset_create(CurrentMemoryContext, "sift scope stride granule");
-	p->gone_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope gone rows");
 	p->dec_slot = -1;
 	p->batch_slot = -1;
 	for (int i = 0; i < SIFT_F2S_EXCL_SLOTS; i++)
@@ -337,10 +332,8 @@ src_rows(void *arg, uint32 gidx, SiftScopeRows *r, const SiftScopeDictMap **map)
 	SiftF2ScopeParts	   *p = arg;
 	uint32		g;
 	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
 	decode_rows(p, s, g, r);
 	MemoryContextSwitchTo(old);
 	*map = NULL;
@@ -385,10 +378,8 @@ src_tail_ring(void *arg, uint32 gidx, uint32 ring, uint32 max, SiftScopeTail *ou
 	SiftScopeRows r = {.want_extra = ring > 0 ? 1U << (ring - 1) : 0};
 	TimeRow    *h;
 	uint32		n = 0;
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
 	if (p->has_last_gidx && p->last_gidx == gidx && (ring == 0 || (p->last_rows.want_extra & (1U << (ring - 1)))))
 		r = p->last_rows;
 	else
@@ -450,8 +441,7 @@ src_runs(void *arg, uint32 gidx, SiftEntHome *out)
 		out[0] = (SiftEntHome) {z.min, sift_spm_primary_key(pm, z.min, &multi)};
 		return 1;
 	}
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
+	old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, false, &r);
 	m = palloc(Max(r.n, 1) * sizeof(int64));
 	for (uint32 i = 0; i < r.n; i++)
@@ -572,10 +562,11 @@ ent_strides(void *arg, uint32 gidx, const SiftTimeStride **out)
 	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
 	int			n;
 	SiftTimeStride *st;
+	MemoryContext cx = sift_f2s_cx(p, &p->scx, "sift scope strides");
 
-	MemoryContextReset(p->scx);
+	MemoryContextReset(cx);
 	{
-		MemoryContext old = MemoryContextSwitchTo(p->scx);
+		MemoryContext old = MemoryContextSwitchTo(cx);
 
 		st = sift_part_read_tstride(p->rel, sift_f2s_slot_part(p, s), g, &n);
 		MemoryContextSwitchTo(old);
@@ -657,10 +648,11 @@ stride_rows(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g)
 {
 	if (p->dec_slot != (int) (s - p->s) || p->dec_g != g)
 	{
+		MemoryContext cx = sift_f2s_cx(p, &p->dcx2, "sift scope stride granule");
 		MemoryContext old;
 
-		MemoryContextReset(p->dcx2);
-		old = MemoryContextSwitchTo(p->dcx2);
+		MemoryContextReset(cx);
+		old = MemoryContextSwitchTo(cx);
 		p->dec_rows = (SiftScopeRows) {0};
 		decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER | SIFT_F2S_NEED_TIME, false, &p->dec_rows);
 		MemoryContextSwitchTo(old);
@@ -725,10 +717,8 @@ dead_rows_of(SiftF2ScopeParts *p, uint32 gidx)
 	const uint16 *ords;
 	const uint32 nd = sift_f2s_granule_gone(p, s, g, &ords);
 	const bool	few = nd * 8 < sift_f2s_slot_gdir(p, s)[g].nrows;
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
 	all.want_filter = p->meta_excl_covered;
 	decode_sel(p, s, g, few ? ords : NULL, few ? nd : 0, SIFT_F2S_NEED_ALL, false, &all);
 	MemoryContextSwitchTo(p->dcx);
@@ -798,10 +788,8 @@ ent_granule_rows(void *arg, uint32 gidx, SiftScopeRows *r, const uint8 **dead, c
 	SiftF2ScopeSlot *s = sift_f2s_slot_of(p, gidx, &g);
 	const uint16 *ords;
 	const uint32 nd = sift_f2s_granule_gone(p, s, g, &ords);
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
 	r->want_extra = 0;
 	*dead = NULL;
 	if (r->span != NULL && p->sc->time_leaf >= 0)
@@ -822,8 +810,7 @@ ent_granule_cube(void *arg, uint32 gidx, int32 month, SiftScopeCubeAcc *out, con
 	MemoryContext old;
 
 	*map = NULL;
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
+	old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 	decode_sel(p, s, g, NULL, 0, SIFT_F2S_NEED_ALL, false, &r);
 	MemoryContextSwitchTo(old);
 	sift_scube_init(out, p->sc->shape);
@@ -864,10 +851,8 @@ ent_scan_ring(void *arg, uint32 gidx, uint32 ring, bool impure, int64 key, int64
 	const uint16 *gone;
 	const uint32 ng = sift_f2s_granule_excl(p, s, g, &gone);
 	uint32		n = 0;
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 
-	MemoryContextReset(p->gcx);
-	old = MemoryContextSwitchTo(p->gcx);
 	decode_sel(p, s, g, NULL, 0, impure ? SIFT_F2S_NEED_MEMBER : 0, false, &r);
 	for (uint32 i = 0; i < r.n; i++)
 	{

@@ -3,6 +3,34 @@
 
 #include "core/damage.h"
 
+/* The records of a dim or a rollup: nk keys, row count, GroupM[nmeas], GroupExt[nmeas] when minmax, and GroupBins[nbins] when dim_bins */
+static inline uint32
+sift_shape_nbins(const SiftScopeShape *s)
+{
+	return (s->dim_bins && s->bin_meas != 0) ? sift_pc64(s->bin_meas) : 0;
+}
+
+static inline uint32
+sift_shape_bin_ord(const SiftScopeShape *s, int m)
+{
+	return sift_pc64(s->bin_meas & ((UINT64_C(1) << m) - 1));
+}
+
+static inline Size
+sift_rec_size(const SiftScopeShape *s, uint32 nk)
+{
+	return (Size) (nk + 1) * sizeof(int64) +
+		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0)) +
+		(Size) sift_shape_nbins(s) * sizeof(SiftScopeGroupBins);
+}
+
+static inline SiftScopeGroupBins *
+sift_rec_bins(const SiftScopeShape *s, char *rec, uint32 nk)
+{
+	return (SiftScopeGroupBins *) (rec + (Size) (nk + 1) * sizeof(int64) +
+		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0)));
+}
+
 #define SIFT_SCOPE_KEY_BLOCK		256
 
 /* SEC_SCOPE_TOPK: legacy LZ4 has a uint32 raw length, while the blocks end with a fence per key block and a final end fence. */

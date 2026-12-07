@@ -373,7 +373,8 @@ sift_f2s_refresh_write(Relation heap, Relation rel, SiftF2Store *store, const Si
 			pfree(chunk_dirty);
 	}
 	sift_spm_free(pm);
-	MemoryContextDelete(p->gcx);
+	if (p->gcx != NULL)
+		MemoryContextDelete(p->gcx);
 	return true;
 }
 

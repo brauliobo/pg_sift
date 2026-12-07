@@ -624,8 +624,7 @@ build_part_dv_entry(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftScopeNeedMask d
 
 			if (ng == 0)
 				continue;
-			MemoryContextReset(p->gcx);
-			old = MemoryContextSwitchTo(p->gcx);
+			old = MemoryContextSwitchTo(sift_f2s_gcx_reset(p));
 			r.want_filter = p->meta_excl_covered;
 			r.has_need = true;
 			r.need = decode_need;

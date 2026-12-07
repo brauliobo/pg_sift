@@ -141,6 +141,21 @@ sift_f2s_kept(const SiftF2Store *store, const SiftScopeSpec *sp, int leaf)
 	return false;
 }
 
+static void
+cfg_note_bins(const SiftF2Store *store, SiftF2ScopeCfg *sc, int m, int leaf)
+{
+	const SiftPreaggDecl *dc = store->spec.preagg_decl;
+
+	for (int b = 0; dc != NULL && b < dc->nbuckets; b++)
+		if (dc->bleaf[b] == leaf)
+		{
+			sc->shape.bin_meas |= UINT32_C(1) << m;
+			sc->bin_cut[m][0] = dc->bcut[b][0];
+			sc->bin_cut[m][1] = dc->bcut[b][1];
+			return;
+		}
+}
+
 void
 sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc)
 {
@@ -162,8 +177,11 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 			continue;
 		if (sift_f2s_plain_leaf(d) && measure_leaf(d) && sc->shape.nmeas < SIFT_SCOPE_MEAS_CAP)
 		{
-			sc->shape.float_meas |= is_float(d) ? (uint32) 1 << sc->shape.nmeas : 0;
-			sc->meas_leaf[sc->shape.nmeas++] = i;
+			const int	m = sc->shape.nmeas++;
+
+			sc->shape.float_meas |= is_float(d) ? (uint32) 1 << m : 0;
+			sc->meas_leaf[m] = i;
+			cfg_note_bins(store, sc, m, i);
 		}
 		else if (sift_f2s_plain_leaf(d) && d->type == SIFT_COLT_BOOL && sc->shape.ndims < SIFT_SCOPE_DIMS_CAP)
 		{
@@ -180,9 +198,14 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 
 			if (!path_leaf(d) || (d->type == SIFT_COLT_FLOAT4) != f4 || !sift_f2s_kept(store, sp, i))
 				continue;
-			sc->path_meas        |= bit;
-			sc->shape.float_meas |= is_float(d) ? bit : 0;
-			sc->meas_leaf[sc->shape.nmeas++] = i;
+			{
+				const int	m = sc->shape.nmeas++;
+
+				sc->path_meas |= bit;
+				sc->shape.float_meas |= is_float(d) ? bit : 0;
+				sc->meas_leaf[m] = i;
+				cfg_note_bins(store, sc, m, i);
+			}
 		}
 	/* STOR[STOR-SCOPE-04]: cube measure min/max for every int/float leaf (24 months * keys * 40 B) */
 	sc->shape.minmax = true;
@@ -507,7 +530,7 @@ sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
 
 /* live: the rows the summary lacks or counts too many for the snapshot are read from the parts (f2_scope_over.c); NULL when it cannot be served from the summary and the parts */
 static SiftF2Scope *
-scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps)
+scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	bool		retried = false;
@@ -558,10 +581,15 @@ retry_manifest:;
 	}
 	{
 		const uint32 valid_mask = cfg->shape.nmeas >= 32 ? UINT32_MAX : (UINT32_C(1) << cfg->shape.nmeas) - 1;
+		const int	base = sift_f2s_base_measures(cfg);
 
 		if ((measures & ~valid_mask) != 0 || !sift_f2s_maps_match(cfg, maps))
 			return scope_abandon(sc, cx, old, rel, heap);
 		cfg->shape.float_meas &= valid_mask;
+		cfg->shape.bin_meas &= valid_mask;
+		for (int m = 0; m < base; m++)
+			if ((cfg->shape.bin_meas >> m) & 1)
+				memcpy(sc->meta.map_meas.slot_cut[m], cfg->bin_cut[m], sizeof(cfg->bin_cut[m]));
 	}
 	if (complete_maps)
 	{
@@ -581,6 +609,8 @@ retry_manifest:;
 	}
 	sift_f2s_cfg_rings_of(cfg, store, &sc->meta);
 	sift_f2s_dims_of(cfg, store, &sc->meta);
+	if (live && !dim_bins)
+		cfg->shape.dim_bins = false;
 	cfg->mem = sift_f2s_mem_open(heap, rel, store, cfg, false);
 	p = sift_f2s_parts_new(rel, store, heap, cfg, snap, NULL, sc->meta.hdr.nparts);
 	{
@@ -594,7 +624,8 @@ retry_manifest:;
 			.meas_mask = live ? (measures & base_mask) : UINT32_MAX,
 			.dim_mask = live ? dim_mask : UINT32_MAX,
 			.map_mask = live ? p->map_meas : UINT32_MAX,
-			.distinct = live ? distinct : true
+			.distinct = live ? distinct : true,
+			.dim_bins = live ? dim_bins : true
 		};
 		p->added_span = span;
 	}
@@ -704,24 +735,24 @@ retry_manifest:;
 SiftF2Scope *
 sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col)
 {
-	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL, false, false);
+	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL, false, false, true);
 }
 
 /* The summary read for the snapshot of a statement whatever the parts and the slabs hold that it does not count, and the pairs of the keys it reads as the journal says they changed (NULL: it cannot be served, the join answers) */
 SiftF2Scope *
-sift_f2_scope_open_keys_ex(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps)
+sift_f2_scope_open_keys_ex(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct, bool complete_maps, bool dim_bins)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
 		return NULL;
-	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps);
+	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct, complete_maps, dim_bins);
 }
 
 SiftF2Scope *
 sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct)
 {
-	return sift_f2_scope_open_keys_ex(rel, ord, snap, excl_col, keys, nkeys, km, measures, dim_mask, maps, span, distinct, false);
+	return sift_f2_scope_open_keys_ex(rel, ord, snap, excl_col, keys, nkeys, km, measures, dim_mask, maps, span, distinct, false, false);
 }
 
 SiftScopeNeedMask
@@ -847,6 +878,12 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 		out->meas_col[m] = store->schema->cols[sc.meas_leaf[m]].attno;
 		out->meas_path[m] = (sc.path_meas >> m & 1) ? sc.meas_leaf[m] + 1 : 0;
 		out->meas_scale[m] = store->schema->cols[sc.meas_leaf[m]].scale;
+		if ((sc.shape.bin_meas >> m) & 1)
+		{
+			out->bin_meas |= UINT32_C(1) << m;
+			out->bin_cut[m][0] = sc.bin_cut[m][0];
+			out->bin_cut[m][1] = sc.bin_cut[m][1];
+		}
 	}
 	for (int i = 0; sc.map_meas != NULL && i < sc.map_meas->n; i++)
 	{

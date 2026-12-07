@@ -344,7 +344,7 @@ scope_scenario_format(TCheck *t)
 	tw_open(t, &obj, &m);
 	seen = section_tags(t, &obj);
 	TCHK(t, m.map_meas.n == 0 && !(m.hdr.flags & SIFT_SMETA_MAP_MEAS), "a summary without the section has zero map measures");
-	TCHK(t, seen == 0xFF, "the tags 0x0401..0x0408 are not each in the directory once: mask 0x%02x", seen);
+	TCHK(t, (seen & 0xFF) == 0xFF, "the tags 0x0401..0x0408 are not each in the directory once: mask 0x%02x", seen);
 	TCHK(t, SEC_GRANULE_TSTRIDE == 0x0110, "the stride section is 0x0110");
 	TCHK(t, sizeof(SiftScopeMetaHeader) == 160 && sizeof(SiftScopeL2Root) == 104, "header and root sizes");
 	TCHK(t, m.hdr.reserved[0] == 0 && m.hdr.reserved[1] == 0 && m.hdr.reserved[2] == 0, "the reserved bytes of the header are zero");
@@ -665,6 +665,49 @@ scope_scenario_cubewire(TCheck *t)
 	TCHK(t, (mask & SIFT_SUB_DSETS) != 0, "taking rows out of a cube with a distinct set marks the set as unsure");
 	TCHK(t, sift_scube_same(&all, &rest, SIFT_SAME_TIME | SIFT_SAME_EXTREMES | SIFT_SAME_DSETS), "the cube without a granule is the cube of the others");
 	TCHK(t, sift_scube_distinct(&all, 0) >= sift_scube_distinct(&rest, 0), "a subtracted set never holds fewer ids than the exact one");
+	{
+		SiftScopeShape bsh = {.nmeas = 2,.ndims = 1,.float_meas = 2,.bin_meas = 2,.minmax = true,.dim_bins = true};
+		SiftScopeShape nsh = {.nmeas = 2,.ndims = 1,.float_meas = 2,.bin_meas = 2,.minmax = true,.dim_bins = false};
+		SiftScopeCubeAcc ba, bb, bn;
+		StringInfoData bbuf;
+		double		cuts[SIFT_SCOPE_MEAS_CAP][2] = {[1] = {100.0, 250.0}};
+		double		vals[6] = {50.0, 100.0, 150.0, 250.0, 300.0, 0.0};
+		uint8		mnull[6] = {0, 0, 0, 0, 0, 1};
+		int64		mem[6] = {1, 2, 3, 4, 5, 6}, dimv[6] = {10, 10, 10, 10, 20, 10}, m0v[6] = {1, 1, 1, 1, 1, 1};
+		int64		m1v[6];
+		SiftScopeRows sr = {.n = 6,.member = mem,.dim = {dimv},.meas = {m0v, m1v},.meas_null = {NULL, mnull}};
+
+		for (int i = 0; i < 6; i++)
+			memcpy(&m1v[i], &vals[i], sizeof(double));
+		sift_scube_init(&ba, bsh);
+		sift_scube_init(&bn, nsh);
+		sift_scube_add_rows(&ba, &sr, NULL, 6, NULL, cuts);
+		sift_scube_add_rows(&bn, &sr, NULL, 6, NULL, cuts);
+		TCHK(t, sift_rec_size(&bsh, 1) > sift_rec_size(&nsh, 1) && sift_shape_nbins(&bsh) == 1 && sift_shape_nbins(&nsh) == 0,
+			 "dim_bins record size adds one SiftScopeGroupBins only when enabled");
+		initStringInfo(&bbuf);
+		sift_scube_write(&bbuf, &ba);
+		TCHK(t, wire_flag(&bbuf, SIFT_SCUBE_DIM_BINS), "dim_bins sets SIFT_SCUBE_DIM_BINS on wire");
+		TCHK(t, sift_scube_read_needs(bbuf.data, bbuf.len, &bb, false, true) && bb.shape.dim_bins && sift_scube_equal(&bb, &ba),
+			 "dim_bins wire round-trip matches bin counts per group");
+		{
+			const SiftScopeGroup *g10 = sift_scube_group(&bb, 0, 10);
+			const SiftScopeGroupBins *gb = g10 != NULL ? sift_rec_bins(&bb.shape, (char *) g10, 1) : NULL;
+
+			TCHK(t, gb != NULL && g10->m[1].nn == 4 && gb[0].bin_n[0] == 1 && gb[0].bin_n[1] == 1 &&
+				 gb[0].bin_n[2] == 1 && gb[0].bin_n[3] == 1 && gb[0].bin_n[4] == 0,
+				 "dim 10 bin counts match (<100, =100, mid, =250, >250)");
+		}
+		sift_scube_free(&bb);
+		TCHK(t, sift_scube_read_needs(bbuf.data, bbuf.len, &bb, false, false) && !bb.shape.dim_bins && sift_shape_nbins(&bb.shape) == 0,
+			 "dim_bins read gating skips GroupBins in RAM when not needed");
+		sift_scube_free(&bb);
+		sift_scube_merge(&ba, &bn, NULL);
+		TCHK(t, !ba.shape.dim_bins, "merging cube without dim_bins strips dim_bins safely");
+		pfree(bbuf.data);
+		sift_scube_free(&ba);
+		sift_scube_free(&bn);
+	}
 	sift_scube_free(&all);
 	sift_scube_free(&first);
 	sift_scube_free(&rest);

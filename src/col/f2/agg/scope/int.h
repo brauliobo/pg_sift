@@ -131,7 +131,7 @@ extern bool sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, Scop
 extern void sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
 										ScopeTimeGrain grain, int d1m, Datum key, int32 month,
 										const SiftScopeCubeAcc *c, const Datum *kr_vals, const bool *kr_nulls,
-										int64 merged_keys, Datum member_key_datum,
+										int64 merged_keys, Datum member_key_datum, TupleDesc tdesc,
 										SiftScopeEmitRow emit, void *arg, bool *inexact);
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;

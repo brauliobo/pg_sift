@@ -421,7 +421,7 @@ sift_smonth_from_days(SiftScopeMonthTable *months, SiftScopeShape shape, const S
 		acc.time_max = de->time_max;
 		if (shape.nmeas > 0)
 			memcpy(acc.leaf, days->meas + (Size) de->slot * shape.nmeas, (Size) shape.nmeas * sizeof(SiftScopeLeafAgg));
-		sift_smonth_merge_cube(months, shape, sift_scope_month_of(sift_scope_day_start(de->day_id)), &acc, NULL);
+		sift_smonth_merge_cube(months, cshape, sift_scope_month_of(sift_scope_day_start(de->day_id)), &acc, NULL);
 	}
 }
 

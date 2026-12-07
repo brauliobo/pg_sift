@@ -745,9 +745,12 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 	for (int j = 0; j < p->spec.naggs; j++)
 	{
 		const SiftAggCall *a = &p->spec.agg[j];
+		const bool	is_map = j < 32 && ((p->spec.map_agg_mask >> j) & 1U) != 0;
+		const bool	bin_ok = a->fclause >= 1 && a->fclause <= 63 &&
+			(is_map ? p->map_has_cuts : (a->arg.attno >= 0 && a->arg.attno < 32 && ((p->layout.bin_meas >> a->arg.attno) & 1) != 0));
+		const bool	dist_ok = is_map && p->spec.map_each && a->kind == SAGG_COUNT_DISTINCT && a->fclause == SCOPE_FCLAUSE_DIST_NOTNULL;
 
-		if (a->fclause > 0 && !(a->fclause & (SCOPE_FCLAUSE_ARR_FLAG | SCOPE_FCLAUSE_DIM_TAG_MASK)) &&
-			!(p->spec.map_each && a->kind == SAGG_COUNT_DISTINCT && a->fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
+		if (a->fclause > 0 && !(a->fclause & (SCOPE_FCLAUSE_ARR_FLAG | SCOPE_FCLAUSE_DIM_TAG_MASK)) && !dist_ok && !bin_ok)
 			return false;
 	}
 	p->spec.has_dim_usage = true;

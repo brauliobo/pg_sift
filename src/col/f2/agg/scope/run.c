@@ -257,7 +257,8 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 	if (sp->map_each)
 	{
 		sift_f2_scope_map_each_emit(st->sc, sp, st->w_cur, st->time_grain, d1m, key, month, c, st->cur_kr_vals,
-									st->cur_kr_nulls, row_keys(st, c), st->member_key_datum, dim_push_row, st, &st->inexact);
+									st->cur_kr_nulls, row_keys(st, c), st->member_key_datum,
+									st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, dim_push_row, st, &st->inexact);
 		return;
 	}
 	old = MemoryContextSwitchTo(st->row_cx);
@@ -576,6 +577,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	const SiftScopeQueryNeeds q = {
 		.minmax = sift_f2_scope_has_agg_kind(st->spec, false),
 		.distinct = sift_f2_scope_has_agg_kind(st->spec, true),
+		.dim_bins = st->spec->has_dim_usage && sift_f2_scope_need(sc).dim_bins,
 		.month = SIFT_SCOPE_NO_MONTH,
 		.has_need = true,
 		.need = sift_f2_scope_need(sc),
@@ -671,14 +673,20 @@ open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, cons
 	const ScopeSpec *sp = st->spec;
 	const SiftScopeSpan span = sp->topk ? SIFT_SPAN_ALL : sift_f2_scope_window_span(w);
 	uint32		measures = 0;
+	bool		want_dim_bins = false;
 
 	if (sp->map_each)
 		for (int i = 0; i < Max(sp->nmap_active, 1); i++)
 			measures |= UINT32_C(1) << sp->map_slots[i];
 	for (int j = 0; j < sp->naggs; j++)
-		if (!(sp->map_agg_mask & (UINT32_C(1) << j)) && ((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) || sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
+	{
+		if (!(j < 32 && ((sp->map_agg_mask >> j) & 1U)) &&
+			((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) || sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	return sift_f2_scope_open_keys_ex(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each);
+		if (sp->has_dim_usage && sp->agg[j].fclause >= 1 && sp->agg[j].fclause <= 63)
+			want_dim_bins = true;
+	}
+	return sift_f2_scope_open_keys_ex(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each, want_dim_bins);
 }
 
 static bool

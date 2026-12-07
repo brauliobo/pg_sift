@@ -349,10 +349,11 @@ dim_mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 }
 
 void
-sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid)
+sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2])
 {
 	SiftScopeGroupM *gm = sift_rec_m(rec, nk);
 	SiftScopeGroupExt *ge = s->minmax ? sift_rec_ext(s, rec, nk) : NULL;
+	SiftScopeGroupBins *gb = (s->dim_bins && s->bin_meas != 0 && bin_cut != NULL) ? sift_rec_bins(s, rec, nk) : NULL;
 
 	(*sift_rec_cnt(rec, nk))++;
 	for (uint32 m = 0; m < s->nmeas; m++)
@@ -378,6 +379,8 @@ sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const S
 			if (first || (fl ? sift_f8_cmp(dim_bits_double(ge[m].max), dim_bits_double(v)) < 0 : ge[m].max < v))
 				ge[m].max = v;
 		}
+		if (gb != NULL && ((s->bin_meas >> m) & 1))
+			gb[sift_shape_bin_ord(s, (int) m)].bin_n[sift_scube_bin_idx(s, bin_cut, m, v)]++;
 	}
 }
 
@@ -398,7 +401,7 @@ dim_bytes_of(const SiftScopeShape *s, const SiftScopeDim *d)
 
 void
 sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
-					   const bool *valid, const SiftScopeDictMap *map, Size *bytes_io)
+					   const bool *valid, const SiftScopeDictMap *map, const double (*bin_cut)[2], Size *bytes_io)
 {
 	const uint32 ndall = s->ndims + s->nrollups;
 
@@ -420,7 +423,7 @@ sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftSc
 			key[j] = dim_mapped_key(map, comp, r->dim[comp][row]);
 		}
 		if (j == d->nk && (rec = sift_sdim_group_for(s, d, key)) != NULL)
-			sift_scube_shape_dim_note(s, rec, d->nk, r, row, valid);
+			sift_scube_shape_dim_note(s, rec, d->nk, r, row, valid, bin_cut);
 		if (bytes_io != NULL)
 		{
 			const Size	after = dim_bytes_of(s, d);
@@ -437,6 +440,8 @@ dim_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 
 	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
 	SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
 	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
+	SiftScopeGroupBins *db = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, drec, nk) : NULL;
+	const SiftScopeGroupBins *sb = (a->shape.dim_bins && a->shape.bin_meas != 0) ? sift_rec_bins(&a->shape, (char *) srec, nk) : NULL;
 
 	*sift_rec_cnt(drec, nk) += *sift_rec_cnt((char *) srec, nk);
 	for (uint32 m = 0; m < a->shape.nmeas; m++)
@@ -455,7 +460,44 @@ dim_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 
 			dm[m].sum_f += sm[m].sum_f;
 		else
 			dm[m].sum += sm[m].sum;
+		if (db != NULL && ((a->shape.bin_meas >> m) & 1))
+		{
+			const uint32 bi = sift_shape_bin_ord(&a->shape, (int) m);
+
+			for (int b = 0; b < 5; b++)
+				db[bi].bin_n[b] += sb[bi].bin_n[b];
+		}
 	}
+}
+
+void
+sift_scube_drop_dim_bins(SiftScopeCubeAcc *a)
+{
+	const SiftScopeShape old_sh = a->shape;
+	SiftScopeShape new_sh = old_sh;
+	const uint32 ndall = old_sh.ndims + old_sh.nrollups;
+
+	if (!old_sh.dim_bins)
+		return;
+	new_sh.dim_bins = false;
+	for (uint32 i = 0; i < ndall; i++)
+	{
+		SiftScopeDim *d = i < old_sh.ndims ? &a->dim[i] : &a->rollup[i - old_sh.ndims];
+		const Size	old_rsz = sift_rec_size(&old_sh, d->nk);
+		const Size	new_rsz = sift_rec_size(&new_sh, d->nk);
+
+		if (old_rsz != new_rsz && d->ngroups > 0 && d->groups != NULL)
+		{
+			char	   *ng = palloc((Size) d->ngroups * new_rsz);
+
+			for (uint32 g = 0; g < d->ngroups; g++)
+				memcpy(ng + (Size) g * new_rsz, d->groups + (Size) g * old_rsz, new_rsz);
+			pfree(d->groups);
+			d->groups = ng;
+			d->cap = d->ngroups;
+		}
+	}
+	a->shape.dim_bins = false;
 }
 
 void
@@ -481,13 +523,15 @@ sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const
 		}
 		if (sd->overflow)
 			sift_sdim_overflow(dd);
-		else if (!remapped)
+		else if (!remapped && s->dim_bins == src->shape.dim_bins)
 		{
 			if (!dd->overflow)
 				sift_sdim_merge(&tmp, dd, (SiftScopeDim *) sd, dim_group_merge);
 		}
 		else
 		{
+			const bool	merge_bins = s->dim_bins && src->shape.dim_bins;
+
 			for (uint32 g = 0; g < sd->ngroups; g++)
 			{
 				char	   *srec = sift_dim_rec(&src->shape, sd, g),
@@ -502,7 +546,15 @@ sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const
 				}
 				if ((drec = sift_sdim_group_for(s, dd, key)) == NULL)
 					break;
-				dim_group_merge(&tmp, drec, srec, sd->nk);
+				if (merge_bins)
+					dim_group_merge(&tmp, drec, srec, sd->nk);
+				else
+				{
+					SiftScopeCubeAcc no_bins = {.shape = *s};
+
+					no_bins.shape.dim_bins = false;
+					dim_group_merge(&no_bins, drec, srec, sd->nk);
+				}
 			}
 		}
 		if (bytes_io != NULL)

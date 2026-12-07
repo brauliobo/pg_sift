@@ -125,6 +125,20 @@ find_elem_leaf(const SiftColSchema *s, const char *name)
 	return -1;
 }
 
+/* The top-level shredded JSONB path leaf whose path is this name; -1: none */
+static int
+find_path_leaf(const SiftColSchema *s, const char *name)
+{
+	for (int i = 0; i < s->ncols; i++)
+	{
+		const SiftColDef *d = &s->cols[i];
+
+		if (d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && d->path != NULL && d->path[0] != '\0' && strcmp(d->path, name) == 0)
+			return i;
+	}
+	return -1;
+}
+
 static bool
 listed(const int *v, int n, int leaf)
 {
@@ -293,6 +307,10 @@ bucket_leaf(const SiftColSchema *s, const char *name, const double *cut, int *le
 	const SiftColDef *d;
 
 	*leaf = find_elem_leaf(s, name);
+	if (*leaf < 0)
+		*leaf = find_leaf(s, name);
+	if (*leaf < 0)
+		*leaf = find_path_leaf(s, name);
 	if (*leaf < 0)
 		return NULL;
 	d = &s->cols[*leaf];

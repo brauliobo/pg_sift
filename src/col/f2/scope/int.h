@@ -52,6 +52,7 @@ static inline void
 sift_f2s_spec_shape(SiftScopeBuildSpec *spec, const SiftF2ScopeCfg *cfg)
 {
 	spec->shape = cfg->shape;
+	spec->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 	memcpy(spec->bin_cut, cfg->bin_cut, sizeof(spec->bin_cut));
 }
 
@@ -447,6 +448,23 @@ sift_f2s_slot_part(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 		MemoryContextSwitchTo(old);
 	}
 	return s->part;
+}
+
+static inline MemoryContext
+sift_f2s_cx(SiftF2ScopeParts *p, MemoryContext *slot, const char *name)
+{
+	if (*slot == NULL)
+		*slot = sift_mem_allocset_create(GetMemoryChunkContext(p), name);
+	return *slot;
+}
+
+static inline MemoryContext
+sift_f2s_gcx_reset(SiftF2ScopeParts *p)
+{
+	MemoryContext cx = sift_f2s_cx(p, &p->gcx, "sift scope granule");
+
+	MemoryContextReset(cx);
+	return cx;
 }
 
 #endif							/* SIFT_F2_SCOPE_INT_H */

@@ -11,12 +11,30 @@
 #include "core/cmp.h"
 #include "col/f2/cube/meta.h"
 
+static inline int
+sift_scube_bin_idx(const SiftScopeShape *sh, const double (*bin_cut)[2], uint32 m, int64 v)
+{
+	const double *cut = bin_cut[m];
+
+	if ((sh->float_meas >> m) & 1)
+	{
+		double		d;
+
+		memcpy(&d, &v, sizeof(d));
+		return isnan(d) || d > cut[1] ? 4 : d == cut[1] ? 3 : d > cut[0] ? 2 : d == cut[0] ? 1 : 0;
+	}
+	else
+	{
+		const int64 c0 = (int64) cut[0],
+					c1 = (int64) cut[1];
+
+		return v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
+	}
+}
+
 static inline void
 sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], SiftScopeLeafAgg *l, uint32 m, int64 v)
 {
-	const double *cut;
-	int			b;
-
 	if (!((sh->bin_meas >> m) & 1))
 		return;
 	if (bin_cut == NULL)
@@ -24,23 +42,8 @@ sift_scube_shape_bin_add(const SiftScopeShape *sh, const double (*bin_cut)[2], S
 		l->zflags &= ~SIFT_SLA_BINS;
 		return;
 	}
-	cut = bin_cut[m];
-	if ((sh->float_meas >> m) & 1)
-	{
-		double		d;
-
-		memcpy(&d, &v, sizeof(d));
-		b = isnan(d) || d > cut[1] ? 4 : d == cut[1] ? 3 : d > cut[0] ? 2 : d == cut[0] ? 1 : 0;
-	}
-	else
-	{
-		const int64 c0 = (int64) cut[0],
-					c1 = (int64) cut[1];
-
-		b = v > c1 ? 4 : v == c1 ? 3 : v > c0 ? 2 : v == c0 ? 1 : 0;
-	}
 	l->zflags |= SIFT_SLA_BINS;
-	l->bin_n[b]++;
+	l->bin_n[sift_scube_bin_idx(sh, bin_cut, m, v)]++;
 }
 
 static inline void
@@ -65,14 +68,6 @@ sift_scube_leaf_bin_sub(SiftScopeLeafAgg *l, const SiftScopeLeafAgg *o)
 	}
 	for (int b = 0; b < 5; b++)
 		l->bin_n[b] -= o->bin_n[b];
-}
-
-/* The records of a dim or a rollup: nk keys, the row count, SiftScopeGroupM[nmeas], and SiftScopeGroupExt[nmeas] when shape.minmax */
-static inline Size
-sift_rec_size(const SiftScopeShape *s, uint32 nk)
-{
-	return (Size) (nk + 1) * sizeof(int64) +
-		(Size) s->nmeas * (sizeof(SiftScopeGroupM) + (s->minmax ? sizeof(SiftScopeGroupExt) : 0));
 }
 
 static inline char *
@@ -115,11 +110,12 @@ extern void sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups);
 /* dim.c: the group tables of a cube; every reader in key order calls sift_sdim_sort first */
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 typedef uint32 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
-extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid);
+extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid, const double (*bin_cut)[2]);
 extern void sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
-									const bool *valid, const SiftScopeDictMap *map, Size *bytes_io);
+									const bool *valid, const SiftScopeDictMap *map, const double (*bin_cut)[2], Size *bytes_io);
 extern void sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const SiftScopeCubeAcc *src,
 									  const SiftScopeDictMap *map, Size *bytes_io);
+extern void sift_scube_drop_dim_bins(SiftScopeCubeAcc *a);
 extern void sift_scube_dim_init_arr(const SiftScopeShape *s, SiftScopeDim *dims);
 extern uint32 sift_sdim_search(const SiftScopeShape *s, const SiftScopeDim *d, const int64 *key, bool *found);
 extern char *sift_sdim_group_for(const SiftScopeShape *s, SiftScopeDim *d, const int64 *key);
