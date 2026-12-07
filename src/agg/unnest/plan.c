@@ -286,12 +286,13 @@ sift_agg_unnest_where(AggPlan *p)
 	p->spec.ext->late_joined = sift_agg_late_joined(p->spec.ext);
 	p->spec.ext->late_probe = sift_agg_late_probe_plan(p);
 	if (p->spec.indexqual == NIL)
-		return true;
+		return (p->test_dims != NIL && p->spec.vqual != NIL && agg_planned_virtual_expr_may_raise(p->root, (Node *) p->spec.vqual)) ? agg_refuse_where(p) : true;
 	if (!sift_agg_clause_make_params(CurrentMemoryContext, p->spec.indexqual, &p->spec, &clause, NULL))
 		return agg_refuse_where(p);
 	p->spec.ext->where = p->spec.indexqual;
 	p->spec.indexqual = NIL;
-	if (any_col(p, is_non_native_qual))
+	if (any_col(p, is_non_native_qual) ||
+		(p->test_dims != NIL && p->spec.vqual != NIL && agg_planned_virtual_expr_may_raise(p->root, (Node *) p->spec.vqual)))
 		return agg_refuse_where(p);
 	return true;
 }

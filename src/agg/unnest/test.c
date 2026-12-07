@@ -7,6 +7,7 @@
 #include "access/transam.h"
 #include "catalog/pg_operator_d.h"
 #include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
 #include "agg/agg.h"
@@ -233,6 +234,8 @@ sift_agg_unnest_or_arms(List *arms)
 
 typedef struct DimTestRes
 {
+	const SiftAggExt *x;
+	int			xt_dim;
 	SiftAggPgExpr *pg;
 	SiftAggCol	col[SIFT_AGG_MAX_COLS];
 	int			res_attr_slot[SIFT_AGG_MAX_COLS];
@@ -245,6 +248,25 @@ typedef struct DimTestRes
 	int16		typlen[SIFT_AGG_MAX_COLS];
 	bool		typbyval[SIFT_AGG_MAX_COLS];
 	SiftVecType ptype[SIFT_AGG_MAX_COLS];
+	SiftAggPgExpr *kpg[SIFT_STAR_MAX_KEYS];
+	SiftVxOut	kout[SIFT_STAR_MAX_KEYS];
+	int			krcol[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	void	   *k_gdata[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	uint64	   *k_gvalid[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	void	   *k_pdata[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	uint64	   *k_pvalid[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	SiftVecType k_ptype[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	int16		k_typlen[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	bool		k_typbyval[SIFT_STAR_MAX_KEYS][SIFT_AGG_MAX_COLS];
+	void	   *key_pdata[SIFT_STAR_MAX_KEYS];
+	uint64	   *key_pvalid[SIFT_STAR_MAX_KEYS];
+	SiftVecType key_ptype[SIFT_STAR_MAX_KEYS];
+	int16		key_typlen[SIFT_STAR_MAX_KEYS];
+	bool		key_typbyval[SIFT_STAR_MAX_KEYS];
+	uint32		need_main_dim;
+	uint32	   *m_match[SIFT_STAR_MAX_DIMS];
+	void	   *m_gdata[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];
+	uint64	   *m_gvalid[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];
 } DimTestRes;
 
 struct SiftAggRowTests
@@ -252,6 +274,8 @@ struct SiftAggRowTests
 	MemoryContext cx;
 	const SiftAggExt *x;
 	const SiftAggStarRun *star;
+	int			rcol_slot[SIFT_AGG_RESID_COLS];
+	int			main_key_slot[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];
 	int			nparts[SIFT_AGG_XTESTS];
 	SiftAggElemEval *ee[SIFT_AGG_XTESTS][SIFT_AGG_XPARTS];	/* the quals of each part of a test (NULL: none, every element passes) */
 	List	   *ors[SIFT_AGG_XTESTS];	/* of each disjunction of test k: the evaluator of its arms over the element columns (NULL: it has none) */
@@ -277,15 +301,29 @@ dim_pay_vec_type(Oid typid)
 	return !sift_agg_type_native(typid) ? SVEC_DATUM : cls == SAGG_C_F64 ? SVEC_F64 : cls == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
 }
 
+static void
+alloc_dim_pay(MemoryContext cx, Oid typid, SiftVecType *ptype, void **pdata, uint64 **pvalid, int16 *typlen, bool *typbyval)
+{
+	*ptype = dim_pay_vec_type(typid);
+	*pdata = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sift_gather_width(*ptype) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	if (pvalid != NULL)
+		*pvalid = MemoryContextAllocZero(cx, SIFT_VEC_WORDS * sizeof(uint64));
+	if (*ptype == SVEC_DATUM)
+		get_typlenbyval(typid, typlen, typbyval);
+}
+
 static DimTestRes *
-dim_res_open(MemoryContext cx, const List *res, EState *estate)
+dim_res_open(MemoryContext cx, const SiftAggExt *x, int xt_dim, const List *res, EState *estate)
 {
 	DimTestRes *dr = MemoryContextAllocZero(cx, sizeof(DimTestRes));
 	const Const *ccols = lsecond(res);
 	const bytea *b = DatumGetByteaPP(ccols->constvalue);
 	const int	nin = (int) (VARSIZE_ANY_EXHDR(b) / sizeof(SiftAggCol));
+	const SiftAggXDim *xd = xt_dim >= 0 ? &x->dim[xt_dim] : NULL;
 	SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
 
+	dr->x = x;
+	dr->xt_dim = xt_dim;
 	for (int i = 0; i < nin; i++)
 	{
 		memcpy(&dr->col[i], VARDATA_ANY(b) + (Size) i * sizeof(SiftAggCol), sizeof(SiftAggCol));
@@ -294,15 +332,61 @@ dim_res_open(MemoryContext cx, const List *res, EState *estate)
 		if (dr->col[i].src == SAGG_SRC_ATTR)
 			dr->gdata[SIFT_STAR_MAX_KEYS + i] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 		else if (dr->col[i].src == SAGG_SRC_DIM)
-		{
-			dr->ptype[i] = dim_pay_vec_type(dr->col[i].typid);
-			dr->pdata[i] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sift_gather_width(dr->ptype[i]) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
-			if (dr->ptype[i] == SVEC_DATUM)
-				get_typlenbyval(dr->col[i].typid, &dr->typlen[i], &dr->typbyval[i]);
-		}
+			alloc_dim_pay(cx, dr->col[i].typid, &dr->ptype[i], &dr->pdata[i], NULL, &dr->typlen[i], &dr->typbyval[i]);
 	}
 	for (int c = 0; c < SIFT_STAR_MAX_KEYS; c++)
 		dr->key_attr_slot[c] = -1;
+	for (int c = 0; xd != NULL && c < xd->nkeys; c++)
+	{
+		if (xd->kx[c] > 0)
+		{
+			Expr	   *ke = list_nth(x->kexpr, xd->kx[c] - 1);
+			List	   *vars = NIL;
+			SiftAggPgIn kpin[SIFT_AGG_MAX_COLS];
+			int			knin;
+
+			sift_agg_pgexpr_vars(ke, 1, 0, &vars);
+			knin = list_length(vars);
+			for (int j = 0; j < knin; j++)
+			{
+				const int	ri = ((const Var *) list_nth(vars, j))->varattno - 1;
+				const SiftAggCol *rc = &x->rcol[ri];
+
+				dr->krcol[c][j] = ri;
+				kpin[j] = (SiftAggPgIn) {.typid = rc->typid,.scale = rc->scale};
+				if (rc->src == SAGG_SRC_ATTR)
+				{
+					dr->k_gdata[c][j] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+					dr->k_gvalid[c][j] = MemoryContextAllocZero(cx, SIFT_VEC_WORDS * sizeof(uint64));
+				}
+				else if (rc->src == SAGG_SRC_DIM)
+				{
+					dr->need_main_dim |= UINT32_C(1) << rc->dim;
+					alloc_dim_pay(cx, rc->typid, &dr->k_ptype[c][j], &dr->k_pdata[c][j], &dr->k_pvalid[c][j],
+								  &dr->k_typlen[c][j], &dr->k_typbyval[c][j]);
+				}
+			}
+			dr->kpg[c] = sift_agg_pgexpr_open(cx, NULL, sift_agg_pgexpr_renumber(ke, 1, 0, vars), knin, kpin);
+			dr->kpg[c]->restype = getBaseType(exprType((Node *) ke));
+			sift_vx_out_init(&dr->kout[c], cx);
+		}
+		else if (xd->fsrc[c] == SAGG_SRC_DIM)
+		{
+			dr->need_main_dim |= UINT32_C(1) << xd->fdim[c];
+			alloc_dim_pay(cx, xd->ftype[c], &dr->key_ptype[c], &dr->key_pdata[c], &dr->key_pvalid[c],
+						  &dr->key_typlen[c], &dr->key_typbyval[c]);
+		}
+	}
+	for (int md = 0; md < x->nmain; md++)
+		if ((dr->need_main_dim >> md) & 1)
+		{
+			dr->m_match[md] = MemoryContextAllocZero(cx, SIFT_VEC_LEN * sizeof(uint32));
+			for (int mk = 0; mk < x->dim[md].nkeys; mk++)
+			{
+				dr->m_gdata[md][mk] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+				dr->m_gvalid[md][mk] = MemoryContextAllocZero(cx, SIFT_VEC_WORDS * sizeof(uint64));
+			}
+		}
 	dr->match = MemoryContextAllocZero(cx, SIFT_VEC_LEN * sizeof(uint32));
 	dr->pg = sift_agg_pgexpr_open(cx, NULL, linitial(res), nin, pin);
 	return dr;
@@ -324,7 +408,7 @@ row_tests_open_exec(MemoryContext cx, const SiftAggExt *x, ParamListInfo params,
 		foreach_ptr(List, arms, lthird(tq))
 			t->ors[k] = lappend(t->ors[k], arms != NIL ? elem_eval_open_exec(cx, list_make1(sift_agg_unnest_or_arms(arms)), params, estate) : NULL);
 		if (list_length(tq) > 3 && lfourth(tq) != NIL)
-			t->dim_res[k] = dim_res_open(cx, (List *) lfourth(tq), estate);
+			t->dim_res[k] = dim_res_open(cx, x, x->test[k].dim, (List *) lfourth(tq), estate);
 		k++;
 	}
 	return t;
@@ -332,11 +416,17 @@ row_tests_open_exec(MemoryContext cx, const SiftAggExt *x, ParamListInfo params,
 
 void
 sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, int (*const dim_key_slot)[SIFT_STAR_MAX_KEYS],
-							 int (*const dim_res_slot)[SIFT_AGG_MAX_COLS])
+							 int (*const dim_res_slot)[SIFT_AGG_MAX_COLS], const int *rcol_slot,
+							 int (*const main_key_slot)[SIFT_STAR_MAX_KEYS])
 {
 	if (t == NULL)
 		return;
 	t->star = star;
+	for (int i = 0; i < SIFT_AGG_RESID_COLS; i++)
+		t->rcol_slot[i] = rcol_slot != NULL ? rcol_slot[i] : -1;
+	for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
+		for (int c = 0; c < SIFT_STAR_MAX_KEYS; c++)
+			t->main_key_slot[d][c] = main_key_slot != NULL ? main_key_slot[d][c] : -1;
 	for (int k = 0; k < t->x->ntests; k++)
 	{
 		DimTestRes *dr = t->dim_res[k];
@@ -475,6 +565,48 @@ slice_vec(SiftVec *dst, const SiftVec *src, uint32 at, uint32 cnt)
 }
 
 static void
+gather_star_col(const SiftStarDim *dim, int slot, const uint32 *match, uint32 cnt, SiftVecType ptype, Oid typid, int16 typlen, bool typbyval, void *pdata, uint64 *pvalid, SiftVec *out)
+{
+	*out = (SiftVec) {.data = pdata,.valid = pvalid,.len = (uint16) cnt,.all_valid = false,.dense = true,.type = ptype,.typid = typid,.typlen = typlen,.typbyval = typbyval};
+	if (dim == NULL || dim->nrows == 0 || match == NULL)
+	{
+		memset(pvalid, 0, SIFT_VEC_WORDS * sizeof(uint64));
+		return;
+	}
+	if (ptype == SVEC_STRVIEW)
+		sift_star_gather_str(dim, slot, match, (uint16) cnt, (SiftStrView *) pdata, pvalid);
+	else if (ptype == SVEC_DATUM && dim->shape.pcls[slot] == SSC_STR)
+		sift_star_gather_datum(dim, slot, match, (uint16) cnt, (uint64 *) pdata, pvalid);
+	else
+		sift_star_gather_bits(dim, slot, match, (uint16) cnt, (uint64 *) pdata, pvalid);
+}
+
+static void
+probe_main_dims(SiftAggRowTests *t, DimTestRes *dr, const SiftVec *col, const uint32 *idx, uint32 cnt, const uint64 *mask, const SiftStarDim *mdims[])
+{
+	for (int md = 0; md < t->x->nmain; md++)
+	{
+		const SiftAggXDim *mxd = &t->x->dim[md];
+		SiftStarProbe mpr = {.n = (uint16) cnt,.active = mask};
+		SiftVec		mkv[SIFT_STAR_MAX_KEYS];
+
+		mdims[md] = NULL;
+		if (!((dr->need_main_dim >> md) & 1))
+			continue;
+		mdims[md] = sift_agg_star_dim(t->star, md);
+		if (mdims[md] == NULL || mdims[md]->nrows == 0)
+			continue;
+		for (int mk = 0; mk < mxd->nkeys; mk++)
+		{
+			SIFT_INVARIANT(t->main_key_slot[md][mk] >= 0, "main dim key slot is bound for test_dim probe");
+			sift_vec_gather(&mkv[mk], dr->m_gvalid[md][mk], dr->m_gdata[md][mk], &col[t->main_key_slot[md][mk]], idx, cnt);
+			mpr.key[mk] = &mkv[mk];
+		}
+		sift_star_probe(mdims[md], &mpr, dr->m_match[md]);
+	}
+}
+
+static void
 eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col, const uint32 *par, uint32 row, uint32 lo, uint32 hi)
 {
 	DimTestRes *dr = t->dim_res[k];
@@ -493,10 +625,12 @@ eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col,
 	{
 		const uint32 cnt = Min(SIFT_VEC_LEN, hi - at);
 		const uint32 words = (cnt + 63) / 64;
+		const uint32 *idx = par != NULL ? par + at : t->row_idx;
 		SiftBatchSel bs = {.n_raw = (uint16) cnt};
 		SiftVec		kv[SIFT_STAR_MAX_KEYS];
 		SiftVec		iv[SIFT_AGG_MAX_COLS];
 		const SiftVec *in[SIFT_AGG_MAX_COLS];
+		const SiftStarDim *mdims[SIFT_STAR_MAX_DIMS];
 		uint64		any = 0;
 		uint64		pass;
 
@@ -514,15 +648,43 @@ eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col,
 		{
 			SiftStarProbe pr = {.n = (uint16) cnt,.active = bs.mask};
 
+			if (dr->need_main_dim != 0)
+				probe_main_dims(t, dr, col, idx, cnt, bs.mask, mdims);
 			for (int c = 0; c < xd->nkeys; c++)
 			{
+				if (xd->kx[c] > 0)
+				{
+					SiftVec		kin_v[SIFT_AGG_MAX_COLS];
+					const SiftVec *kin[SIFT_AGG_MAX_COLS];
+
+					for (int j = 0; j < dr->kpg[c]->nin; j++)
+					{
+						const int	ri = dr->krcol[c][j];
+						const SiftAggCol *rc = &t->x->rcol[ri];
+
+						if (rc->src == SAGG_SRC_DIM)
+							gather_star_col(mdims[rc->dim], rc->slot, dr->m_match[rc->dim], cnt, dr->k_ptype[c][j],
+											rc->typid, dr->k_typlen[c][j], dr->k_typbyval[c][j], dr->k_pdata[c][j], dr->k_pvalid[c][j], &kin_v[j]);
+						else
+						{
+							SIFT_INVARIANT(t->rcol_slot[ri] >= 0, "test_dim kexpr attribute slot is bound");
+							sift_vec_gather(&kin_v[j], dr->k_gvalid[c][j], dr->k_gdata[c][j], &col[t->rcol_slot[ri]], idx, cnt);
+						}
+						kin[j] = &kin_v[j];
+					}
+					sift_agg_pgexpr_derive(dr->kpg[c], kin, &bs, &dr->kout[c]);
+					pr.key[c] = &dr->kout[c].vec;
+					continue;
+				}
 				if (xd->fsrc[c] == SAGG_SRC_ELEM)
 					slice_vec(&kv[c], &ev[xd->fslot[c]], at, cnt);
+				else if (xd->fsrc[c] == SAGG_SRC_DIM)
+					gather_star_col(mdims[xd->fdim[c]], xd->fslot[c], dr->m_match[xd->fdim[c]], cnt, dr->key_ptype[c],
+									xd->ftype[c], dr->key_typlen[c], dr->key_typbyval[c], dr->key_pdata[c], dr->key_pvalid[c], &kv[c]);
 				else
 				{
 					SIFT_INVARIANT(dr->key_attr_slot[c] >= 0 && dr->gdata[c] != NULL, "test_dim key attribute slot is bound");
-					sift_vec_gather(&kv[c], dr->gvalid[c], dr->gdata[c], &col[dr->key_attr_slot[c]],
-									par != NULL ? par + at : t->row_idx, cnt);
+					sift_vec_gather(&kv[c], dr->gvalid[c], dr->gdata[c], &col[dr->key_attr_slot[c]], idx, cnt);
 				}
 				pr.key[c] = &kv[c];
 			}
@@ -555,26 +717,10 @@ eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col,
 				slice_vec(&iv[i], &ev[c->slot], at, cnt);
 			else if (c->src == SAGG_SRC_ATTR)
 				sift_vec_gather(&iv[i], dr->gvalid[SIFT_STAR_MAX_KEYS + i], dr->gdata[SIFT_STAR_MAX_KEYS + i],
-								&col[dr->res_attr_slot[i]], par != NULL ? par + at : t->row_idx, cnt);
-			else if (dim != NULL && dim->nrows > 0)
-			{
-				iv[i] = (SiftVec) {.data = dr->pdata[i],.valid = dr->pvalid[i],.len = (uint16) cnt,
-					.all_valid = false,.dense = true,.type = dr->ptype[i],.typid = c->typid,
-					.typlen = dr->typlen[i],.typbyval = dr->typbyval[i]};
-				if (dr->ptype[i] == SVEC_STRVIEW)
-					sift_star_gather_str(dim, c->slot, dr->match, (uint16) cnt, (SiftStrView *) dr->pdata[i], dr->pvalid[i]);
-				else if (dr->ptype[i] == SVEC_DATUM && dim->shape.pcls[c->slot] == SSC_STR)
-					sift_star_gather_datum(dim, c->slot, dr->match, (uint16) cnt, (uint64 *) dr->pdata[i], dr->pvalid[i]);
-				else
-					sift_star_gather_bits(dim, c->slot, dr->match, (uint16) cnt, (uint64 *) dr->pdata[i], dr->pvalid[i]);
-			}
+								&col[dr->res_attr_slot[i]], idx, cnt);
 			else
-			{
-				memset(dr->pvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-				iv[i] = (SiftVec) {.data = dr->pdata[i],.valid = dr->pvalid[i],.len = (uint16) cnt,
-					.all_valid = false,.dense = true,.type = dr->ptype[i],.typid = c->typid,
-					.typlen = dr->typlen[i],.typbyval = dr->typbyval[i]};
-			}
+				gather_star_col(dim, c->slot, dr->match, cnt, dr->ptype[i], c->typid, dr->typlen[i], dr->typbyval[i],
+								dr->pdata[i], dr->pvalid[i], &iv[i]);
 			in[i] = &iv[i];
 		}
 		sift_agg_pgexpr_eval(dr->pg, in, &bs);

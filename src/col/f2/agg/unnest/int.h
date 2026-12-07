@@ -154,6 +154,8 @@ typedef struct UnRun
 	AttrNumber	outer_att[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* and its column of the heap */
 	int			dim_key_slot[SIFT_AGG_XTESTS][SIFT_STAR_MAX_KEYS];	/* batch col slots for test_dim lookup keys */
 	int			dim_res_slot[SIFT_AGG_XTESTS][SIFT_AGG_MAX_COLS];	/* batch col slots for test_dim resid fact cols */
+	int			rcol_slot[SIFT_AGG_RESID_COLS];	/* batch col slots for SAGG_SRC_ATTR rcols (test_dim kexpr) */
+	int			main_key_slot[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_KEYS];	/* batch col slots for main dim keys */
 	int			doc_slot[SIFT_AGG_XTESTS];	/* the column of the batch that is the presence of the document of a test (SiftAggXTest.doc_leaf), -1: none */
 	ExprState  *heap_test[SIFT_AGG_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
 	bool		flag_used[SIFT_AGG_XTESTS];	/* a FILTER of the statement reads the flag of the test */

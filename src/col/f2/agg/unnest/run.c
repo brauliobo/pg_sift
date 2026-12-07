@@ -344,7 +344,7 @@ decide_tests(UnRun *u, const SiftF2ExtBatch *b)
 	if (rem != 0)
 	{
 		sift_f2_unnest_xtest_materialize_rem(u, b, ev, rem);
-		sift_agg_row_tests_eval_mask(u->tests, in, b->col, u->outer_slot, u->held, rem, u->yes, u->known);
+		sift_agg_row_tests_eval_mask(u->tests, in, u->fv, u->outer_slot, u->held, rem, u->yes, u->known);
 	}
 	for (int k = 0; k < u->ntests; k++)
 	{
@@ -406,6 +406,17 @@ emit_tested(UnRun *u, const SiftF2ExtBatch *b, uint64 *fallback)
 		sift_f2_unnest_emit_pairs(u, u->fv, NULL, m);
 }
 
+static void
+prep_test_cols(UnRun *u, const SiftF2ExtBatch *b)
+{
+	for (int i = 0; i < u->ncols; i++)
+		if (u->cols[i].mask > 0)
+			presence_column(u, i, b);
+		else if (!u->cols[i].member && !u->cols[i].month &&
+				 !(u->cols[i].json && u->cols[i].read && (u->cols[i].jint || u->cols[i].cls != SAGG_C_I64)))
+			u->fv[i] = b->col[i];
+}
+
 void
 sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 {
@@ -427,6 +438,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 		return;
 	if (u->ntests > 0)
 	{
+		prep_test_cols(u, b);
 		decide_tests(u, b);
 		fill_flags(u, b->n);
 	}
@@ -708,7 +720,7 @@ setup_clauses(UnRun *u, const UnLeaves *r, const SiftAggStarRun *star)
 	if (u->ntests == 0)
 		return;
 	u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
-	sift_agg_row_tests_bind_dims(u->tests, star, u->dim_key_slot, u->dim_res_slot);
+	sift_agg_row_tests_bind_dims(u->tests, star, u->dim_key_slot, u->dim_res_slot, u->rcol_slot, u->main_key_slot);
 	u->path_bounds = sift_f2_unnest_path_bounds(u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{

@@ -19,8 +19,8 @@ typedef enum SiftCteReaders
 	SIFT_CTE_READERS_EVALUATE
 } SiftCteReaders;
 
-/* top: the statement; owner: the query level whose WITH holds cte. True when the body raises nowhere but in its output columns and the readers compute those columns on every row */
-extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how);
+/* top: the statement; owner: the query level whose WITH holds cte. True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader) */
+extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries);
 
 /*
  * PostgreSQL plans the CTE inline as a sub-select (SS_process_ctes): NOT MATERIALIZED, or read once and not MATERIALIZED; not recursive, a SELECT that neither writes nor locks rows

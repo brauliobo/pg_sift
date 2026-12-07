@@ -789,17 +789,24 @@ agg_query_expr_may_raise(Query *q, Node *n)
 }
 
 bool
-agg_cte_body_expr_may_raise(Query *owner, Query *body, Node *n)
+agg_cte_body_expr_may_raise_except(Query *owner, Query *body, Node *n, const List *quiet_ctes)
 {
 	const bool	is_q = n != NULL && IsA(n, Query);
 	RaiseWalk	w = {
 		.queries = is_q ? (owner != NULL && owner != body ? list_make1(owner) : NIL)
 						: (owner != NULL && owner != body ? list_make2(owner, body) : list_make1(body)),
-		.quals = agg_inner_quals((Node *) body->jointree)
+		.quals = agg_inner_quals((Node *) body->jointree),
+		.quiet_ctes = list_copy(quiet_ctes)
 	};
 
 	w.base_queries = list_length(w.queries) + (is_q ? 1 : 0);
 	return raising_walker(n, &w);
+}
+
+bool
+agg_cte_body_expr_may_raise(Query *owner, Query *body, Node *n)
+{
+	return agg_cte_body_expr_may_raise_except(owner, body, n, NIL);
 }
 
 bool
@@ -868,8 +875,12 @@ agg_node_quiet(Node *n)
 { return !contain_volatile_functions(n) && !contain_subplans(n) && !agg_node_may_raise(n); }
 
 bool
+agg_cte_query_may_raise_except(Node *n, const List *quiet_ctes)
+{ RaiseWalk w = {.outer_ctes_walked = true,.quiet_ctes = list_copy(quiet_ctes)}; return raising_walker(n, &w); }
+
+bool
 agg_cte_query_may_raise(Node *n)
-{ RaiseWalk w = {.outer_ctes_walked = true}; return raising_walker(n, &w); }
+{ return agg_cte_query_may_raise_except(n, NIL); }
 
 /* the nodes contain_nonstrict_functions passes that give a value for a NULL input (a JSON query of a constant document passing it) or raise on one (a domain that is NOT NULL) */
 static bool

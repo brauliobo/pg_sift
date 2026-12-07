@@ -127,6 +127,19 @@ pair_var(Node *n, PairCtx *c)
 		c->ok = false;
 		return n;
 	}
+	if (IsA(n, NullTest) && !((const NullTest *) n)->argisrow)
+	{
+		int			att;
+		Var		   *present = sift_agg_doc_present_var(c->p, ((const NullTest *) n)->arg, &att);
+
+		if (present != NULL)
+		{
+			NullTest   *nt = copyObject((NullTest *) n);
+
+			nt->arg = (Expr *) present;
+			return pair_var((Node *) nt, c);
+		}
+	}
 	if ((nv = pair_column(c, n)) != NULL)
 		return nv;
 	if (IsA(n, CaseExpr))

@@ -196,6 +196,20 @@ sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r)
 {
 	attr_cols(u->spec, add_col, &(ColsOf) {u, r});
 	u->scope_col = u->spec->scope_weights != NULL ? sift_f2_unnest_col_index(u, r, &u->spec->scope_weights->col, false) : -1;
+	for (int i = 0; i < SIFT_AGG_RESID_COLS; i++)
+		u->rcol_slot[i] = i < u->x->nrcol && u->x->rcol[i].src == SAGG_SRC_ATTR && u->x->rcol[i].derive == 0 && !sift_agg_col_is_flag(&u->x->rcol[i])
+			? sift_f2_unnest_col_index(u, r, &u->x->rcol[i], false) : -1;
+	for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
+		for (int c = 0; c < SIFT_STAR_MAX_KEYS; c++)
+			if (d < u->x->nmain && c < u->x->dim[d].nkeys &&
+				sift_agg_xdim_key_is_col(&u->x->dim[d], c) && u->x->dim[d].fsrc[c] == SAGG_SRC_ATTR)
+			{
+				const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], c);
+
+				u->main_key_slot[d][c] = sift_f2_unnest_col_index(u, r, &key, false);
+			}
+			else
+				u->main_key_slot[d][c] = -1;
 	for (int k = 0; k < u->ntests; k++)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)

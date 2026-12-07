@@ -551,7 +551,11 @@ place_join_clause(RestrictInfo *ri, void *arg)
 	JoinClauseCtx *ctx = arg;
 
 	ctx->seen = lappend(ctx->seen, ri);
-	return sift_agg_exists_clause(ri) ? (sift_agg_exists_join(ctx->root, ctx->sh, ri) || sift_agg_exists_split(ctx->root, ctx->sh, ri)) : place_clause(ctx->root, ctx->sh, ri);
+	return sift_agg_exists_clause(ri)
+		? (sift_agg_exists_join(ctx->root, ctx->sh, ri) ||
+		   (ctx->sh->elem != NULL && !ctx->sh->semi && sift_agg_exists_test_dim(ctx->root, ctx->sh, ri)) ||
+		   sift_agg_exists_split(ctx->root, ctx->sh, ri))
+		: place_clause(ctx->root, ctx->sh, ri);
 }
 
 /* the conditions of the join in the shape. An EXISTS of the fact row alone is the semi unnest of the join when each main dimension matches a row once (the unnest counts the row once);

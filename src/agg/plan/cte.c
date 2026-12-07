@@ -79,6 +79,7 @@ typedef struct CteRead
 	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
 	bool		raises_below;	/* a CTE the body reads, or one below it, may raise */
 	bool		raises;			/* the body itself may raise */
+	List	   *deps;			/* CommonTableExpr * referenced directly or transitively */
 } CteRead;
 
 typedef struct RelRead
@@ -103,6 +104,7 @@ typedef struct ScanWalk
 	bool		scannable;
 	int			copies;
 	bool		raises;
+	List	   *deps;
 } ScanWalk;
 
 static bool reads_scannable_walker(Node *n, ScanWalk *w);
@@ -129,12 +131,14 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 		read->copies = 1;
 		read->raises_below = false;
 		read->raises = false;
+		read->deps = NIL;
 		reads_scannable_walker(key->cte->ctequery, &w);
 		list_free(w.outer);
 		read->scannable = w.scannable;
 		read->copies = Max(w.copies, 1);
 		read->raises_below = w.raises;
 		read->raises = agg_cte_query_may_raise(key->cte->ctequery);
+		read->deps = w.deps;
 	}
 	return read;
 }
@@ -190,6 +194,8 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 	}
 	w->scannable |= read->scannable;
 	w->raises |= read->raises_below || read->raises;
+	w->deps = list_append_unique_ptr(w->deps, unconstify(CommonTableExpr *, entry->cte));
+	w->deps = list_concat_unique_ptr(w->deps, read->deps);
 	if (read->scannable)
 		w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
 }
@@ -241,7 +247,19 @@ reads_scannable_walker(Node *n, ScanWalk *w)
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo)
+has_unsafe_raises_below(const CteRead *read, const List *safe_queries)
+{
+	if (!read->raises_below)
+		return false;
+	foreach_ptr(CommonTableExpr, dep, read->deps)
+		if (!list_member_ptr(safe_queries, dep->ctequery) &&
+			agg_cte_query_may_raise_except(dep->ctequery, safe_queries))
+			return true;
+	return false;
+}
+
+static bool
+shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo, const List *safe_queries)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	const CteKey key = {owner, cte};
@@ -249,9 +267,9 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 	const int	cap = read != NULL && read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
 
 	return !cte->cterecursive && cte->ctematerialized != CTEMaterializeNever && (cte->cterefcount > 1 || cte->ctematerialized == CTEMaterializeAlways) &&
-		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable && !read->raises_below &&
+		body->commandType == CMD_SELECT && body->rowMarks == NIL && read != NULL && read->scannable && !has_unsafe_raises_below(read, safe_queries) &&
 		(cte->cterefcount <= 1 || cte->cterefcount * read->copies <= cap) &&
-		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE));
+		(sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, safe_queries) || sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE, safe_queries));
 }
 
 typedef struct ScopeCteWalk
@@ -450,6 +468,7 @@ typedef struct CteWalk
 {
 	Query	   *top;			/* the statement walked */
 	ScanMemo   *memo;
+	List	   *safe_queries;	/* bodies of CTEs already marked CTEMaterializeNever */
 	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
@@ -466,7 +485,7 @@ mark_ctes(Query *q, CteWalk *w)
 	{
 		Query	   *body = castNode(Query, cte->ctequery);
 
-		const bool	shared = shared_cte(cte, q, w->top, w->memo);
+		const bool	shared = shared_cte(cte, q, w->top, w->memo, w->safe_queries);
 		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top, w->memo);
 
 		if ((shared && !w->scope_only) || scope_key)
@@ -475,9 +494,12 @@ mark_ctes(Query *q, CteWalk *w)
 			w->scope_keys += scope_key;
 			cte->ctematerialized = CTEMaterializeNever;
 			if (shared)
+			{
+				w->safe_queries = lappend(w->safe_queries, body);
 				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
 					if (IsA(qual, SubLink) && hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
 						ctes = lappend(ctes, hoist((SubLink *) qual, ++w->hoisted));
+			}
 		}
 		ctes = lappend(ctes, cte);
 	}

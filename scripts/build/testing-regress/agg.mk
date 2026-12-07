@@ -161,6 +161,7 @@ TESTING_REGRESS += agg/partitions
 TESTING_REGRESS += agg/partitions_many
 TESTING_REGRESS += agg/plan/analytics_4b1_raise_order
 TESTING_REGRESS += agg/plan/analytics_4b2_bool_qual
+TESTING_REGRESS += agg/plan/analytics_4b3_exists_cte
 TESTING_REGRESS += agg/plan/l2_planner_guards
 TESTING_REGRESS += agg/plan/lateral_union_caps
 TESTING_REGRESS += agg/plan/q1c_partition_planning

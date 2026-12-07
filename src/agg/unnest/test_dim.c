@@ -8,6 +8,9 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
@@ -16,7 +19,9 @@
 #include "agg/plan/join.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/unnest.h"
+#include "agg/unique_key.h"
 #include "agg/unnest/exists.h"
+#include "agg/vclass.h"
 
 typedef struct TestResCtx
 {
@@ -49,7 +54,8 @@ res_col(TestResCtx *c, Node *n)
 	{
 		if ((!sift_agg_plan_read_column(c->p, (const Expr *) v, true, &col) &&
 			 !sift_agg_plan_doc_column(c->p, (const Expr *) v, &col)) ||
-			col.src != SAGG_SRC_ATTR || col.derive != 0 || col.jleaf > 0 || col.jmember > 0 || col.jtype)
+			col.src != SAGG_SRC_ATTR || col.derive != 0 || col.jmember > 0 ||
+			!((col.jleaf == 0 && !col.jtype) || (col.jtype && col.typid == BOOLOID) || sift_agg_vatt_is_held(v->varattno)))
 			return -1;
 	}
 	else if (!sift_agg_star_column(c->p, (const Expr *) v, &col) ||
@@ -74,6 +80,19 @@ res_mutator(Node *n, TestResCtx *c)
 		if (!IsA(n, Param) || ((const Param *) n)->paramkind != PARAM_EXTERN)
 			c->ok = false;
 		return n;
+	}
+	if (IsA(n, NullTest) && !((const NullTest *) n)->argisrow)
+	{
+		int			att;
+		Var		   *present = sift_agg_doc_present_var(c->p, ((const NullTest *) n)->arg, &att);
+
+		if (present != NULL)
+		{
+			NullTest   *nt = copyObject((NullTest *) n);
+
+			nt->arg = (Expr *) present;
+			return res_mutator((Node *) nt, c);
+		}
 	}
 	if (IsA(n, Var))
 	{
@@ -110,12 +129,90 @@ sift_agg_unnest_test_elem_col(const AggPlan *p, int dim, const Var *v, SiftAggCo
 	return ok;
 }
 
+static bool
+test_dim_outer_ok(AggPlan *p, int md)
+{
+	const SiftAggExt *x = p->xseed;
+	const SiftAggXDim *mxd;
+	const RelOptInfo *drel;
+	const RangeTblEntry *rte;
+	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
+
+	if (md < 0 || md >= x->nmain || list_length(p->dim_rels) <= md)
+		return false;
+	mxd = &x->dim[md];
+	if ((mxd->mode != SAGG_J_INNER_EQUI && mxd->mode != SAGG_J_LEFT_EQUI) ||
+		mxd->first_row || mxd->probed || x->on[md] != NIL || mxd->nkeys <= 0)
+		return false;
+	drel = (const RelOptInfo *) list_nth(p->dim_rels, md);
+	if (drel->relid == 0 || drel->rtekind != RTE_RELATION)
+		return false;
+	rte = planner_rt_fetch(drel->relid, p->root);
+	for (int k = 0; k < mxd->nkeys; k++)
+	{
+		Oid			atttype,
+					coll;
+		int32		typmod;
+		const TypeCacheEntry *tc;
+
+		if (mxd->kx[k] != 0 || mxd->kres[k] != 0 || mxd->kvarno[k] != 0 || mxd->fsrc[k] != SAGG_SRC_ATTR)
+			return false;
+		get_atttypetypmodcoll(rte->relid, mxd->kcol[k], &atttype, &typmod, &coll);
+		tc = lookup_type_cache(mxd->ktype[k], TYPECACHE_EQ_OPR);
+		if (!OidIsValid(tc->eq_opr))
+			return false;
+		keys[k] = (SiftAggKey) {.expr = (const Node *) makeVar(drel->relid, mxd->kcol[k], mxd->ktype[k], -1, coll, 0),
+			.opno = tc->eq_opr,.collid = coll,.null_safe = (mxd->null_safe >> k) & 1};
+	}
+	return sift_agg_rel_unique_on(unconstify(RelOptInfo *, drel), mxd->nkeys, keys);
+}
+
+static bool
+test_dim_keys_ok(AggPlan *p, const SiftAggExistsTestDim *td)
+{
+	const SiftAggExt *x = p->xseed;
+	const SiftAggXDim *xd = &x->dim[td->dim];
+
+	for (int c = 0; c < xd->nkeys; c++)
+	{
+		if (xd->kx[c] == 0)
+		{
+			if (xd->fsrc[c] != SAGG_SRC_ELEM && xd->fsrc[c] != SAGG_SRC_ATTR &&
+				!(xd->fsrc[c] == SAGG_SRC_DIM && test_dim_outer_ok(p, xd->fdim[c])))
+				return false;
+			continue;
+		}
+		{
+			List	   *vars = NIL;
+
+			if (xd->kx[c] > list_length(x->kexpr) ||
+				!sift_agg_pgexpr_vars(list_nth(x->kexpr, xd->kx[c] - 1), 1, 0, &vars))
+				return false;
+			foreach_node(Var, v, vars)
+			{
+				const SiftAggCol *rc;
+				bool		attr_ok;
+
+				if (v->varattno < 1 || v->varattno > x->nrcol)
+					return false;
+				rc = &x->rcol[v->varattno - 1];
+				attr_ok = rc->src == SAGG_SRC_ATTR && rc->jmember == 0 &&
+					((rc->jleaf == 0 && !rc->jtype) || (rc->jtype && rc->typid == BOOLOID) || (rc->jleaf > 0 && !rc->jtype && rc->typid == INT8OID));
+				if (rc->derive != 0 || sift_agg_col_is_flag(rc) || !(attr_ok || (rc->src == SAGG_SRC_DIM && test_dim_outer_ok(p, rc->dim))))
+					return false;
+			}
+		}
+	}
+	return true;
+}
+
 bool
 sift_agg_unnest_seed_test_dims(AggPlan *p)
 {
 	RelOptInfo *own = p->elem_rel;
 	const int  *own_map = p->elem_map;
 	int			own_stream = p->elem_stream;
+	int			seeded = 0;
 	bool		ok = true;
 
 	for (int k = 0; ok && k < list_length(p->tests); k++)
@@ -132,10 +229,17 @@ sift_agg_unnest_seed_test_dims(AggPlan *p)
 			return false;
 		if (td_ptr == NULL)
 			continue;
+		seeded++;
 		ctx.td = (const SiftAggExistsTestDim *) td_ptr;
+		if (!test_dim_keys_ok(p, ctx.td))
+		{
+			ok = false;
+			break;
+		}
 		foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, ctx.td->resid))
 		{
-			Node	   *e = res_mutator((Node *) ri->clause, &ctx);
+			Expr	   *jc = sift_agg_plan_json_test(p, ri->clause, false);
+			Node	   *e = res_mutator((Node *) jc, &ctx);
 
 			if (!ctx.ok)
 				break;
@@ -155,5 +259,5 @@ sift_agg_unnest_seed_test_dims(AggPlan *p)
 	p->elem_rel = own;
 	p->elem_map = own_map;
 	p->elem_stream = own_stream;
-	return ok;
+	return ok && seeded == list_length(p->test_dims);
 }

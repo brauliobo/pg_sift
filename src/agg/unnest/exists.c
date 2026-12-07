@@ -306,6 +306,14 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		else if (or_arms && !ri->pseudoconstant)
 			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel);
 	}
+	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
+		if (!list_member_ptr(rel->baserestrictinfo, td->ri))
+		{
+			TestCand   *c = cand_of(root, (Node *) td->ri->clause, table, td->ri, aggrel, test_dims);
+
+			if (c != NULL)
+				cands = lappend(cands, c);
+		}
 	collect_filters((Node *) out->reltarget->exprs, &filters);
 	if (root->parse->groupClause != NIL)
 		collect_filters((Node *) sift_agg_group_exprs_of(root), &filters);
