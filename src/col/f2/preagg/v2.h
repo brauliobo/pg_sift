@@ -472,12 +472,6 @@ typedef struct SiftPreaggBudget
 	uint64		slack;
 } SiftPreaggBudget;
 
-static inline uint64
-sift_preagg_v2_cap(const SiftPreaggBudget *b)
-{
-	return Min(b->data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack, SIFT_PAG_AGG_CAP);
-}
-
 static inline bool
 sift_preagg_v2_fits(const SiftPreaggBudget *b, bool elements, uint64 bytes)
 {

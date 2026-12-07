@@ -181,8 +181,8 @@ SELECT label, same(q), left(runq(q, true), 70) AS scan_answer FROM (VALUES
  key             | same | ERR 22023 cannot cast jsonb string to type double precision
 (3 rows)
 
--- the `->` and `->>` forms and a materialized CTE read the member in the scan, with the rows or the error of the normal plan; an EXISTS over the members (alone and
--- under an OR) keeps the normal plan
+-- the `->` and `->>` forms read the member in the scan, with the rows or the error of the normal plan; an EXISTS over the members (alone and
+-- under an OR) and a materialized CTE (whose outer WHERE id <= 100 would skip a non-object row at id > 100) keep the normal plan
 SELECT label, pushed(q) AS pushed, same(q) AS same
 FROM (VALUES ('arrow cast', 'SELECT t.src, sum((t.metrics -> $$catg_i$$)::float8) FROM m_t t WHERE id <= 100 GROUP BY t.src'),
              ('arrow text', 'SELECT t.src, sum((t.metrics ->> $$catg_i$$)::float8) FROM m_t t WHERE id <= 100 GROUP BY t.src'),
@@ -195,7 +195,7 @@ FROM (VALUES ('arrow cast', 'SELECT t.src, sum((t.metrics -> $$catg_i$$)::float8
  arrow text       | t      | same
  exists           | f      | same
  exists under or  | f      | same
- materialized cte | t      | same
+ materialized cte | f      | same
 (5 rows)
 
 -- a filter on the member of a key beside the members, whose leaf holds values of other types: the rows of the normal plan

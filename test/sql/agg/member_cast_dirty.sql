@@ -71,8 +71,8 @@ SELECT label, same(q), left(runq(q, true), 70) AS scan_answer FROM (VALUES
 	('filter reads it', mq('avg(CAST(e.value AS float8)) FILTER (WHERE e.key = $$catg_i$$)', 'id IN (100, 101)', 't.src')),
 	('no filter', mq('count(*) FILTER (WHERE e.key = $$m_total$$), max(CAST(e.value AS float8))', 'id IN (100, 101)', 't.src')),
 	('key', mq('CAST(e.value AS float8), count(*)', 'id IN (100, 101)', 'CAST(e.value AS float8)'))) v(label, q);
--- the `->` and `->>` forms and a materialized CTE read the member in the scan, with the rows or the error of the normal plan; an EXISTS over the members (alone and
--- under an OR) keeps the normal plan
+-- the `->` and `->>` forms read the member in the scan, with the rows or the error of the normal plan; an EXISTS over the members (alone and
+-- under an OR) and a materialized CTE (whose outer WHERE id <= 100 would skip a non-object row at id > 100) keep the normal plan
 SELECT label, pushed(q) AS pushed, same(q) AS same
 FROM (VALUES ('arrow cast', 'SELECT t.src, sum((t.metrics -> $$catg_i$$)::float8) FROM m_t t WHERE id <= 100 GROUP BY t.src'),
              ('arrow text', 'SELECT t.src, sum((t.metrics ->> $$catg_i$$)::float8) FROM m_t t WHERE id <= 100 GROUP BY t.src'),
