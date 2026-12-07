@@ -449,7 +449,7 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		!sift_f2s_maps_of(&cfg, store, &old) ||
 		!sift_f2s_lists_of(&cfg, store, &old) ||
 		sift_f2s_stored_measures(&cfg, &old) != cfg.shape.nmeas ||
-		!sift_f2s_maps_buckets_match(store, &old.map_meas) || !sift_f2s_lists_buckets_match(store, &old.list_meas) ||
+		!sift_f2s_maps_buckets_match(store, &old.map_meas) || !sift_f2s_lists_buckets_match(store, base, &old) ||
 		((old.hdr.flags & SIFT_SMETA_DSETS) != 0) != (cfg.shape.ndsets > 0) ||
 		sift_scope_dset_filter_meas(&old) != (cfg.shape.ndsets >= 2 ? cfg.dset_filter_meas : -1))
 	{

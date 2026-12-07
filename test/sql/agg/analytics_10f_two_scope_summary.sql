@@ -12,7 +12,6 @@ SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET timezone = 'UTC';
 SET sift.enable_agg = on;
-SET sift.test_create_format1 = off;
 
 CREATE FUNCTION pg_temp.check_10f_ts(tag text, idx regclass, q text, expect text)
 RETURNS TABLE(test_name text, ok boolean) LANGUAGE plpgsql AS $$
@@ -35,6 +34,9 @@ BEGIN
 	SET LOCAL sift.enable_agg = on;
 	plan_ok := CASE
 		WHEN NOT f2 THEN true
+		WHEN expect = 'map' THEN
+			plan LIKE '%Custom Scan (Sift Scope Summary)%Scope Source: Stored summary%'
+			AND plan LIKE '%Summary Coverage: Current%'
 		WHEN expect = 'stored' THEN
 			plan LIKE '%Custom Scan (Sift Two-Level Aggregate)%Scope Source: Stored summary%'
 			AND plan LIKE '%Summary Coverage: Current%'
@@ -79,7 +81,8 @@ CREATE TABLE facts_ts_10f (
 	seg text,
 	event_date date NOT NULL,
 	deleted_at timestamp,
-	doc jsonb NOT NULL
+	doc jsonb NOT NULL,
+	metrics jsonb
 ) WITH (autovacuum_enabled = false);
 
 INSERT INTO facts_ts_10f
@@ -99,16 +102,63 @@ SELECT
 				jsonb_build_object('pol', 'neg', 'score', round((4.0 + (g % 6))::numeric, 1))
 			)
 			ELSE jsonb_build_array(
-				jsonb_build_object('pol', CASE (g % 3) WHEN 0 THEN 'pos' WHEN 1 THEN 'neg' ELSE 'neu' END,
+				jsonb_build_object('pol', CASE WHEN g % 43 <> 0 THEN (ARRAY['pos', 'neg', 'neu'])[1 + g % 3] END,
 				                   'score', round((4.5 + (g % 6))::numeric, 1)),
-				jsonb_build_object('pol', CASE ((g + 1) % 3) WHEN 0 THEN 'pos' WHEN 1 THEN 'neg' ELSE 'neu' END,
+				jsonb_build_object('pol', CASE WHEN g % 43 <> 0 THEN (ARRAY['pos', 'neg', 'neu'])[1 + (g + 1) % 3] END,
 				                   'score', round((5.5 + (g % 5))::numeric, 1))
 			)
 		END
-	)
+	),
+	jsonb_build_object('overall', 5 + g % 6)
 FROM generate_series(1, 12000) g;
 
 VACUUM (FREEZE, ANALYZE) gm_ts_10f, facts_ts_10f;
+
+CREATE INDEX facts_ts_10f_no_bins ON facts_ts_10f USING sift_col
+	(entity_id, event_date, src_id, seg, id, deleted_at, doc)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'doc.items[]{pol astext, score float8}',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> gm_ts_10f(entity_id, group_id) using gm_ts_10f_active max_multiplicity(3)'
+);
+
+SELECT $q$
+	SELECT count(s.avg_score)
+	FROM (
+		SELECT f.id, avg(it.score) AS avg_score
+		FROM facts_ts_10f f
+		CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+		WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+		  AND f.entity_id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+		GROUP BY f.id
+	) s
+$q$ AS count_scores \gset
+SELECT * FROM pg_temp.check_10f_ts('list_without_buckets', 'facts_ts_10f_no_bins', :'count_scores', 'fallback');
+ALTER INDEX facts_ts_10f_no_bins SET (buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT sift.merge('facts_ts_10f_no_bins') AS merged \gset
+SELECT * FROM pg_temp.check_10f_ts('list_after_setting_buckets', 'facts_ts_10f_no_bins', :'count_scores', 'stored');
+DROP INDEX facts_ts_10f_no_bins;
+
+CREATE INDEX facts_ts_10f_map_list ON facts_ts_10f USING sift_col
+	(entity_id, event_date, src_id, seg, id, deleted_at, doc, metrics)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'metrics.* float8, doc.items[]{pol astext, score float8}',
+	buckets = 'metrics.*: [6.0, 8.0]; doc.items[].score: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> gm_ts_10f(entity_id, group_id) using gm_ts_10f_active max_multiplicity(3)'
+);
+SELECT * FROM pg_temp.check_10f_ts('map_with_list_summary', 'facts_ts_10f_map_list', $q$
+	SELECT m.k, sum(m.v::float8), count(*)
+	FROM facts_ts_10f f
+	CROSS JOIN LATERAL jsonb_each_text(f.metrics) m(k, v)
+	WHERE m.k = 'overall' AND f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY m.k
+$q$, 'map');
+SELECT * FROM pg_temp.check_10f_ts('list_with_map_summary', 'facts_ts_10f_map_list', :'count_scores', 'stored');
+DROP INDEX facts_ts_10f_map_list;
 
 -- Intentionally reorder index columns relative to heap table columns to exercise heap_att_leaf mapping.
 CREATE INDEX facts_ts_10f_sift ON facts_ts_10f USING sift_col
@@ -120,6 +170,19 @@ WITH (
 	track_changes = 'ctid',
 	scope = 'group_id: entity_id -> gm_ts_10f(entity_id, group_id) using gm_ts_10f_active max_multiplicity(3)'
 );
+
+SELECT * FROM pg_temp.check_10f_ts('count_avg_score', 'facts_ts_10f_sift', :'count_scores', 'stored');
+SELECT * FROM pg_temp.check_10f_ts('count_min_pol', 'facts_ts_10f_sift', $q$
+	SELECT count(s.min_pol)
+	FROM (
+		SELECT f.id, min(it.pol) AS min_pol
+		FROM facts_ts_10f f
+		CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+		WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+		  AND f.entity_id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+		GROUP BY f.id
+	) s
+$q$, 'fallback');
 
 -- =========================================================================
 -- P1: VALUES periods + full aggregate suite + empty spine + month + empty scope
@@ -460,6 +523,39 @@ SELECT * FROM pg_temp.check_10f_ts('N1_overlapping_same_label_fallback', 'facts_
 		GROUP BY f.id, p.period
 	) s
 	GROUP BY s.period
+$q$, 'fallback');
+
+SELECT * FROM pg_temp.check_10f_ts('overlapping_same_label_without_distinct', 'facts_ts_10f_sift', $q$
+	SELECT s.period, count(*), sum(s.item_cnt)
+	FROM (
+		SELECT f.id, p.period, count(*) AS item_cnt
+		FROM facts_ts_10f f
+		JOIN (VALUES
+			('same', DATE '2025-01-01', DATE '2025-06-30'),
+			('same', DATE '2025-04-01', DATE '2025-09-30')
+		) p(period, start_date, end_date) ON f.event_date BETWEEN p.start_date AND p.end_date
+		CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+		WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+		  AND f.entity_id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+		GROUP BY f.id, p.period
+	) s
+	GROUP BY s.period
+$q$, 'fallback');
+
+SELECT * FROM pg_temp.check_10f_ts('overlapping_distinct_labels_without_grouping', 'facts_ts_10f_sift', $q$
+	SELECT count(*), sum(s.item_cnt)
+	FROM (
+		SELECT f.id, count(*) AS item_cnt
+		FROM facts_ts_10f f
+		JOIN (VALUES
+			('first', DATE '2025-01-01', DATE '2025-06-30'),
+			('second', DATE '2025-04-01', DATE '2025-09-30')
+		) p(period, start_date, end_date) ON f.event_date BETWEEN p.start_date AND p.end_date
+		CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+		WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+		  AND f.entity_id IN (SELECT entity_id FROM gm_ts_10f WHERE deleted_at IS NULL AND group_id = 10)
+		GROUP BY f.id
+	) s
 $q$, 'fallback');
 
 SELECT * FROM pg_temp.check_10f_ts('N2_partial_month_dayblocks_dset_filter', 'facts_ts_10f_sift', $q$

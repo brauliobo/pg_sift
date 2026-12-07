@@ -250,7 +250,7 @@ scope_matches(Relation rel, const SiftF2Store *store, int ord, Snapshot snap, bo
 	sift_f2s_cfg(rel, store, ord, &cfg);
 	sift_f2_scope_open_ref(rel, ref, &m, SIFT_SMETA_OPEN_LAZY_TOPK);
 	ok = sift_f2s_schema_matches(store, &m) && sift_f2s_base_bins_match(&cfg, &m) && sift_f2s_maps_buckets_match(store, &m.map_meas) &&
-		sift_f2s_lists_buckets_match(store, &m.list_meas) && parts_match(plan, &m, snap, settled) &&
+		sift_f2s_lists_buckets_match(store, &cfg, &m) && parts_match(plan, &m, snap, settled) &&
 		sift_f2s_pairs_unchanged(rel, ord, &m, snap) && (!settled || sift_f2s_deltas_clear(rel, store, ord, &mr));
 	sift_scope_meta_close(&m);
 	return ok;

@@ -96,7 +96,7 @@ sift_f2s_list_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int lea
 }
 
 static void
-bind_lists(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeListMeasures *lists)
+bind_lists(SiftF2ScopeCfg *cfg, const SiftScopeListMeasures *lists)
 {
 	cfg->list_meas = lists;
 	cfg->list_slot_mask = 0;
@@ -131,7 +131,6 @@ bind_lists(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeListMea
 	cfg->dset_filter_meas = sift_dset_filter_pick(cfg->map_meas, lists);
 	if (cfg->shape.ndsets > 0 && cfg->dset_filter_meas >= 0)
 		cfg->shape.ndsets = 2;
-	(void) store;
 }
 
 bool
@@ -160,25 +159,32 @@ sift_f2s_bind_lists(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftSco
 				return false;
 		expect_slot = (uint16) (m->cnt_slot + 1 + m->nenums);
 	}
-	bind_lists(cfg, store, lists);
+	bind_lists(cfg, lists);
 	return true;
 }
 
 bool
-sift_f2s_lists_buckets_match(const SiftF2Store *store, const SiftScopeListMeasures *lists)
+sift_f2s_lists_buckets_match(const SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftScopeMeta *meta)
 {
-	if (lists == NULL || lists->n == 0)
-		return true;
-	for (int i = 0; i < lists->n; i++)
-	{
-		double		cut[2] = {0, 0};
-		const bool	has = list_val_bins(store, lists->entry[i].val_leaf, cut);
+	const SiftScopeListMeasures *lists = &meta->list_meas;
+	int			slot = base->shape.nmeas + meta->map_meas.n;
+	int			i = 0;
 
-		if (has != (lists->entry[i].has_bins != 0) ||
-			(has && memcmp(cut, lists->entry[i].bin_cut, sizeof(cut)) != 0))
+	if (store->spec.parent == NULL)
+		return lists->n == 0;
+	for (int v = 0; v < store->ncols && i < SIFT_SCOPE_LIST_MAX && slot + 2 <= SIFT_SCOPE_MEAS_CAP; v++)
+	{
+		const SiftScopeListMeasure *m = &lists->entry[i];
+		double		cut[2];
+
+		if (!list_val_ok(store, v, cut) || !sift_f2s_kept(store, base->spec, v))
+			continue;
+		if (i == lists->n || m->val_leaf != v || !m->has_bins || memcmp(cut, m->bin_cut, sizeof(cut)) != 0)
 			return false;
+		slot += 2 + m->nenums;
+		i++;
 	}
-	return true;
+	return i == lists->n;
 }
 
 bool
@@ -339,7 +345,7 @@ sift_f2s_lists_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *co
 		lists->entry[lists->n++] = m;
 	}
 	cfg->shape.nmeas -= sift_scope_list_meas_slots(lists);
-	bind_lists(cfg, store, lists);
+	bind_lists(cfg, lists);
 	return true;
 }
 
@@ -467,7 +473,7 @@ sift_f2s_lists_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeListMeas
 		lists->entry[lists->n++] = m;
 	}
 	cfg->shape.nmeas -= sift_scope_list_meas_slots(lists);
-	bind_lists(cfg, store, lists);
+	bind_lists(cfg, lists);
 }
 
 static uint32

@@ -6,7 +6,7 @@
 extern bool sift_f2s_lists_possible(const SiftF2Store *store, const SiftF2ScopeCfg *cfg);
 extern bool sift_f2s_list_reads(const SiftF2Store *store, const SiftF2ScopeCfg *cfg, int leaf);
 extern bool sift_f2s_bind_lists(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeListMeasures *lists);
-extern bool sift_f2s_lists_buckets_match(const SiftF2Store *store, const SiftScopeListMeasures *lists);
+extern bool sift_f2s_lists_buckets_match(const SiftF2Store *store, const SiftF2ScopeCfg *base, const SiftScopeMeta *meta);
 extern bool sift_f2s_lists_of(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMeta *meta);
 extern void sift_f2s_lists_infer(SiftF2ScopeParts *p, SiftF2ScopeCfg *cfg, SiftScopeListMeasures *lists);
 struct SiftBuildSharedCodecs;

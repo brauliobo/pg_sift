@@ -28,6 +28,7 @@
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/cube/span.h"
 #include "col/f2/scope/dims_int.h"
+#include "col/f2/scope/map_meas.h"
 #include "core/memtrack.h"
 #include "core/zoneoff.h"
 
@@ -287,8 +288,8 @@ bind_aggs_plan(TwoScopePlan *tp)
 		{
 			case STWO_AGG_GROUPING:
 			case STWO_AGG_FACT_COUNT:
-			case STWO_AGG_FACT_NONNULL:
 				break;
+			case STWO_AGG_FACT_NONNULL:
 			case STWO_AGG_FACT_AVG:
 				if (am->ecol != tp->val_ecol || el->col_leaf[am->ecol] != (int) lm->val_leaf)
 					return false;
@@ -492,7 +493,7 @@ rdim_rows_distinct_ok(const TwoScopePlan *tp)
 	int			rpay[SIFT_AGG_MAX_KEYS];
 	int			nrpay = 0;
 
-	if (dim == NULL || dim->nrng <= 1 || tp->ext->base.rewrite_dist_id == 0)
+	if (dim == NULL || dim->nrng <= 1)
 		return true;
 	for (int i = 0; i < tp->outer_spec->nkeys; i++)
 		if (tp->ext->keys[i].kind == STWO_KEY_RDIM_PAY)
@@ -722,7 +723,7 @@ sift_agg_two_scope_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_grou
 		return false;
 	}
 	sift_f2s_cfg(index, store, tp.ord, &tp.cfg);
-	if (!sift_f2s_lists_of(&tp.cfg, store, &meta))
+	if (!sift_f2s_maps_of(&tp.cfg, store, &meta) || !sift_f2s_lists_of(&tp.cfg, store, &meta))
 	{
 		sift_scope_meta_close(&meta);
 		MemoryContextSwitchTo(old_cx);
