@@ -72,7 +72,9 @@ status() {
 	echo "builds ($BUILD):"; sizes "$BUILD"/*
 	echo "clusters ($PG):"; sizes "$PG"/*
 	if command -v ccache >/dev/null; then
-		echo "compiler cache (${CCACHE_DIR:-ccache default}):"
+		local cdir
+		cdir=${CCACHE_DIR:-$(ccache --get-config cache_dir 2>/dev/null || echo 'ccache default')}
+		echo "compiler cache ($cdir):"
 		ccache -s | sed -n '/Hits:/p;/Misses:/p;/Cache size/p' | sed -n '1,3p;$p'
 	fi
 }
@@ -92,8 +94,10 @@ prune() {
 	[[ -n $dry || ! -d $SHM/sift-budget-fail ]] || "$HERE/../run/budget.sh" prune "$SHM/sift-budget-fail"
 	python3 -I "$HERE/tmpfs-reap.py" --builds "$BUILD" --perf "${SIFT_PERF_CACHE:-$SHM/sift-perf-gate}" --shm "$SHM" --tmp "$TMPROOT" $dry $verbose
 	if [[ -z $dry && -d $SHM/sift-ccache ]] && command -v ccache >/dev/null && (( $(used_pct "$SHM") >= PRUNE_PCT )) && due "$SHM/sift-ccache/.trimmed" 30; then
-		echo "prune: $SHM is $(used_pct "$SHM")% used: the compiler cache is trimmed to $(ccache_ram_maxsize)"
-		CCACHE_DIR=$SHM/sift-ccache CCACHE_MAXSIZE=$(ccache_ram_maxsize) ccache -c >/dev/null
+		local maxsize
+		maxsize=$(ccache_ram_maxsize)
+		echo "prune: $SHM is $(used_pct "$SHM")% used: the compiler cache is trimmed to $maxsize"
+		CCACHE_DIR=$SHM/sift-ccache CCACHE_MAXSIZE=$maxsize ccache -c >/dev/null
 	fi
 	return 0
 }
@@ -152,12 +156,27 @@ selftest() {
 		&& $(<"$t/config/systemd/user/sift-tmpfs-prune.timer") == *'OnUnitActiveSec=15min'* && $(<"$t/systemctl.log") == *'--user enable --now sift-tmpfs-prune.timer'* ]] \
 		|| die "selftest: timer does not install and start a 15 minute timer that prunes with the main checkout"
 	[[ ! -e $t/pg/gone && ! -e $t/build/gone-89abcdef && -d $t/pg/a && -d $t/pg/b && -d $t/build/a-0123abcd ]] || die "selftest: prune removed what a checkout still has, or left what none has"
+	[[ $(unset SIFT_MAKE_JOBS; bash -c '. "$1"; sift_cores() { echo 32; }; sift_make_jobs "" "$2"' _ "$HERE/ccache-env.sh" "$REPO") == '6' ]] \
+		|| die "selftest: sift_make_jobs did not cap multi-worktree default at 6"
 	"$0" clean a
 	[[ ! -e $t/wt/a && ! -e $t/pg/a && ! -e $t/build/a-0123abcd && -d $t/wt/b && -d $t/pg/b && -d $t/build/b-0123abcd ]] \
 		|| die "selftest: clean left a checkout, a cluster or a build of its own, or removed those of another"
 	"$0" clean b
 	[[ ! -e $t/wt/b && ! -e $t/pg/b && ! -e $t/build/b-0123abcd ]] || die "selftest: clean left a clone, a cluster or a build"
 	[[ -z $(git -C "$t/repo" worktree list | sed 1d) ]] || die "selftest: clean left a worktree registered"
+	if command -v ccache >/dev/null; then
+		printf 'cache_dir = %s/user-ccache\nmax_size = 15G\n' "$t" >"$t/ccache.conf"
+		[[ $(unset CCACHE_DIR CCACHE_MAXSIZE; CCACHE_CONFIGPATH=$t/ccache.conf bash -c '. "$1"; ccache_ram_env "$2"; echo "${CCACHE_DIR:-unset}:${CCACHE_MAXSIZE:-unset}"' _ "$HERE/ccache-env.sh" "$t") == 'unset:unset' ]] \
+			|| die "selftest: ccache_ram_env overrode user ccache.conf"
+		[[ $(unset CCACHE_DIR CCACHE_MAXSIZE SIFT_CCACHE_MAXSIZE; CCACHE_CONFIGPATH=/dev/null bash -c 'test_kb=$2; . "$1"; shm_free_kb() { echo "$test_kb"; }; ccache_ram_maxsize' _ "$HERE/ccache-env.sh" 26214400) == '6G' ]] \
+			|| die "selftest: ccache_ram_maxsize did not scale 25 GiB free to 6G"
+		[[ $(unset CCACHE_DIR CCACHE_MAXSIZE SIFT_CCACHE_MAXSIZE; CCACHE_CONFIGPATH=/dev/null bash -c 'test_kb=$2; . "$1"; shm_free_kb() { echo "$test_kb"; }; ccache_ram_maxsize' _ "$HERE/ccache-env.sh" 35651584) == '8G' ]] \
+			|| die "selftest: ccache_ram_maxsize did not scale 34 GiB free to 8G"
+		[[ $(unset CCACHE_DIR CCACHE_MAXSIZE SIFT_CCACHE_MAXSIZE; CCACHE_CONFIGPATH=/dev/null bash -c 'test_kb=$2; . "$1"; shm_free_kb() { echo "$test_kb"; }; ccache_ram_maxsize' _ "$HERE/ccache-env.sh" 8388608) == '1G' ]] \
+			|| die "selftest: ccache_ram_maxsize did not cap <16 GiB free to 1G"
+		[[ $(bash -c '. "$1"; sift_cores() { echo 32; }; sift_make_load' _ "$HERE/ccache-env.sh") == '28' ]] \
+			|| die "selftest: sift_make_load did not return nproc-4"
+	fi
 	echo "wt-tmpfs selftest: ok"
 }
 

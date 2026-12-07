@@ -45,7 +45,7 @@
 #
 # VULKAN=1 install builds the opt-in Vulkan backend (docs/GPU.md).
 # SIFT_PREBUILT_ROOT: a root a build job staged (scripts/ci/build.sh, flavor in its .flavor): install compiles nothing, and before 18 copies it into the server's directories.
-# SIFT_STAGE=1 stages the install under SIFT_ROOT on any major (the build job). SIFT_MAKE_JOBS: the compiler processes of install (default: the cores).
+# SIFT_STAGE=1 stages the install under SIFT_ROOT on any major (the build job). SIFT_MAKE_JOBS: the compiler processes of install (default: cores, capped at 6 when multiple worktrees exist).
 # SANITIZE=1 install builds with ASan+UBSan; SIFT_HARDEN=pkg|init|1 builds with the hardening flags of scripts/build/harden.mk
 # (docs/SAFETY.md; SIFT_POINTER_OVERFLOW=1 adds the pointer-wrap trap). install builds every flavor (SANITIZE, SIFT_TESTING, SIFT_HARDEN, the PostgreSQL it builds for...) in a directory of its own,
 # $SIFT_BUILD_ROOT/<checkout>/<flavor> (SIFT_BUILD_DIR: this one directory; SIFT_BUILD_ROOT default /tmp/sift-build): going back to a flavor compiles nothing. It is on when SIFT_BUILD_DIR, SIFT_BUILD_ROOT or
@@ -127,7 +127,7 @@ install() {
 	ccache_ram_env "$REPO"
 	# on the make command line: sudo resets the environment, which would install another flavor
 	local flavor=(USE_PGXS=1 SIFT_BUILD_DIR="$out" SIFT_TESTING="$SIFT_TESTING" SANITIZE="${SANITIZE:-}" SIFT_LTO="${SIFT_LTO:-}" SIFT_HARDEN="${SIFT_HARDEN:-}" ${SIFT_UBSAN_SET:+"SIFT_UBSAN_SET=$SIFT_UBSAN_SET"} ${SIFT_POINTER_OVERFLOW:+SIFT_POINTER_OVERFLOW=1} ${VULKAN:+VULKAN=1})
-	nice make -C "$REPO" -j"${SIFT_MAKE_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}" "${flavor[@]}"
+	sift_make "" "$REPO" -C "$REPO" "${flavor[@]}"
 	"$REPO/scripts/check/undefined.sh" "$REPO/pg_sift$DLSUFFIX"
 	[[ -n $out ]] || echo "$FLAVOR" >"$REPO/.build-flavor"
 	if (( PG_MAJOR >= 18 )) || [[ -n ${SIFT_STAGE:-} ]]; then

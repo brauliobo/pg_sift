@@ -6,10 +6,11 @@
 #   scripts/check/tools-build.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source "$PWD/scripts/build/ccache-env.sh"
 
 out=$(mktemp -d "${SIFT_TMP:-/tmp}/sift-tools-XXXXXX")
 trap 'rm -rf "$out"' EXIT
-build() { local dir=$1; shift; make -s -j4 -C "$dir" OUT="$out/$(basename "$dir")" "${@/#/$out/$(basename "$dir")/}" >"$out/$(basename "$dir").log" 2>&1 || { cat "$out/$(basename "$dir").log"; echo "check-tools-build: $dir does not build"; return 1; }; }
+build() { local dir=$1; shift; sift_make 4 "$PWD" -s -C "$dir" OUT="$out/$(basename "$dir")" "${@/#/$out/$(basename "$dir")/}" >"$out/$(basename "$dir").log" 2>&1 || { cat "$out/$(basename "$dir").log"; echo "check-tools-build: $dir does not build"; return 1; }; }
 bad=0
 build tools/codec test fuzz || bad=1
 build tools/colwide test || bad=1

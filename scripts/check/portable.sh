@@ -50,8 +50,11 @@ if command -v "${CC:-cc}" >/dev/null; then
 		if command -v ccache >/dev/null && [[ ${make_cc%% *} != ccache ]]; then
 			make_cc="ccache $make_cc"
 			export CCACHE_BASEDIR=${CCACHE_BASEDIR:-$ROOT} CCACHE_NOHASHDIR=1
+			export CCACHE_SLOPPINESS=${CCACHE_SLOPPINESS:-time_macros,include_file_mtime,file_stat_matches}
 		fi
-		LC_ALL=C nice make -s -j"${PORTABLE_JOBS:-4}" -C "$ROOT/sqlite" CC="$make_cc" B="$b" OPT="-O0 -g0" \
+		load=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)
+		(( load <= 4 )) || load=$((load - 4))
+		LC_ALL=C nice -n 10 make -s -j"${PORTABLE_JOBS:-4}" -l "$load" -C "$ROOT/sqlite" CC="$make_cc" B="$b" OPT="-O0 -g0" \
 			EXTRA="-Wl,--no-undefined -Werror=implicit-function-declaration" all "$b/col-smoke" >"$b/make.log" 2>&1 \
 			|| { grep -E "undefined|error" "$b/make.log" | head -n 15; echo "the SQLite build does not compile or link without undefined symbols: a portable file needs a PostgreSQL-only symbol or a function the SQLite host does not have"; exit 1; }
 		built_by_make=1

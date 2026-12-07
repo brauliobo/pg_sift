@@ -39,7 +39,7 @@ DSAN    += -fno-sanitize=pointer-overflow
 endif
 DEFS    ?= -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
 COLZ    ?= -lzstd -llz4
-CFLAGS  += -std=gnu11 -O1 -g $(SAN) $(SIFT_BASE_ISA) -ffp-contract=off -Wall -Wno-unused-function -Wno-unused-parameter \
+CFLAGS  += -std=gnu11 -O1 -g $(SAN) $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Wno-unused-function -Wno-unused-parameter \
            -Wno-sign-compare $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I. -I$(PGINC) $(SIFT_PGCPP) $(DEFS) -D_GNU_SOURCE
 LDLIBS   = -lm $(COLZ) $(PGLIB) -lpgport -lpgcommon $(SIFT_PGLIBS)
 
@@ -78,7 +78,7 @@ $(OUT)/c/%.o: c/%.c $(HDR)
 # the driver is not instrumented: it is the callback
 $(OUT)/c/driver.o: c/driver.c
 	@mkdir -p $(@D)
-	$(CCACHE) $(CC) -O1 -g $(DSAN) -c -o $@ $<
+	$(CCACHE) $(CC) -O1 -g $(DSAN) $(SIFT_PREFIX_MAP) -c -o $@ $<
 
 $(OUT)/colchunk: $(OUT)/c/colchunk.o $(OBJ) $(DRIVER)
 	$(CC) $(CFLAGS) $(LINKFZ) -o $@ $^ $(LDLIBS)

@@ -18,6 +18,7 @@
 set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+source "$REPO/scripts/build/ccache-env.sh"
 TMP=${SIFT_TMP:-/tmp/sift-arch}
 OUT=$TMP/fuzz
 HARNESS_KEY=$({ pg_config --version --configure --includedir-server --pkglibdir && printf '%s\n' "${CC:-}"; } |
@@ -41,7 +42,7 @@ BIN=${BUILD_ONLY:-${FZ_PREBUILT:-$OUT}}
 
 q() { psql -X -v ON_ERROR_STOP=1 -qAt "$@"; }
 asan_server() { [[ $(cat "$SIFT_ROOT/.flavor" 2>/dev/null) == asan* ]]; }
-build() { nice make -s -j"$((JOBS < 4 ? JOBS : 4))" "$@" >"$OUT/build.log" 2>&1 || { cat "$OUT/build.log"; return 1; }; }
+build() { SIFT_MAKE_JOBS=${SIFT_MAKE_JOBS:-$((JOBS < 4 ? JOBS : 4))} sift_make 4 "$REPO" -s "$@" >"$OUT/build.log" 2>&1 || { cat "$OUT/build.log"; return 1; }; }
 
 canary() {
 	asan_server || { echo "SKIP: server is not the ASan flavor"; return 0; }

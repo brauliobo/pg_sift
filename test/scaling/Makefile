@@ -5,7 +5,7 @@ OUT     ?= /tmp/sift-scaling-c$(if $(SAN),-san)
 SHELL    = bash
 COV      = -fsanitize-coverage=trace-pc,trace-cmp
 SANFLAGS = $(if $(SAN),$(SAN_ASAN))
-CFLAGS   = -std=gnu11 -fno-pie -O2 -g -Wall -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
+CFLAGS   = -std=gnu11 -fno-pie -O2 -g $(SIFT_PREFIX_MAP) -Wall -Wno-unused-parameter -Wno-sign-compare -I. $(SIFT_INC) -I$(PGINC) -D_GNU_SOURCE $(SANFLAGS)
 LDFLAGS  = $(SANFLAGS) -no-pie -Wl,--wrap=memcpy,--wrap=memmove -Wl,--unresolved-symbols=ignore-all
 LDLIBS   = -lm
 
@@ -25,22 +25,22 @@ $(OUT)/check_scaling_c: $(HARNESS) $(INSTR)
 $(HARNESS): $(OUT)/%.o: %.c op_counters.h cases.h
 	@mkdir -p $(@D)
 	@echo CC $<
-	@$(CC) $(CFLAGS) -c -o $@ $<
+	@$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(patsubst %.c,$(OUT)/%.o,$(CASES)): $(OUT)/%.o: %.c op_counters.h
 	@mkdir -p $(@D)
 	@echo CC $< '(instrumented)'
-	@$(CC) $(CFLAGS) $(COV) -c -o $@ $<
+	@$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
 $(OUT)/src/%.o: $(SRC)/%.c
 	@mkdir -p $(@D)
 	@echo CC $< '(instrumented)'
-	@$(CC) $(CFLAGS) $(COV) -c -o $@ $<
+	@$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
 $(OUT)/host/%.o: $(SRC)/../sqlite/host/%.c
 	@mkdir -p $(@D)
 	@echo CC $< '(instrumented)'
-	@$(CC) $(CFLAGS) $(COV) -c -o $@ $<
+	@$(CCACHE) $(CC) $(CFLAGS) $(COV) -c -o $@ $<
 
 run: $(OUT)/check_scaling_c
 	$(OUT)/check_scaling_c

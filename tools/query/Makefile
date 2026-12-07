@@ -4,7 +4,7 @@
 include ../../test/common/rules.mk
 PG_LIB := $(PGLIB) -L$(shell $(PG_CONFIG) --pkglibdir)
 CFLAGS = -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all \
-	-ffp-contract=off -fwrapv -fno-strict-aliasing -Wall $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) -D_GNU_SOURCE
+	$(SIFT_PREFIX_MAP) -ffp-contract=off -fwrapv -fno-strict-aliasing -Wall $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP) -D_GNU_SOURCE
 
 HARNESS ?= harness
 MODULE   = $(SRC)/bm25/query

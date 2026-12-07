@@ -49,11 +49,16 @@ build_old() (
 	mkdir -p "$src"
 	if [[ -n $OLD_REF || -n $cache ]]; then git -C "$REPO" archive "${OLD_REF:-HEAD}" | tar -x -C "$src"
 	else tar -C "$REPO" --exclude=.git --exclude='*.o' --exclude='*.d' --exclude='*.so' --exclude='*.dylib' --exclude='*.bc' --exclude=.build-flavor --exclude=bench/out -cf - . | tar -x -C "$src"; fi
-	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 make -C "$src" -j4 USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 >"$TAPDIR/old-build.log" 2>&1 || {
+	(
+		unset SIFT_BUILD_DIR SIFT_BUILD_ROOT
+		export CCACHE_BASEDIR=$src CCACHE_NOHASHDIR=1
+		source "$REPO/scripts/build/ccache-env.sh"
+		sift_make 4 "$REPO" -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING="$testing" SIFT_FAST_DEBUG=1
+	) >"$TAPDIR/old-build.log" 2>&1 || {
 		[[ -n $OLD_REF ]] || return 1
 		echo "1..0 # SKIP the release $OLD_REF cannot be built for PostgreSQL $OLD_MAJOR"; return 77
 	}
-	nice env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING=$testing SIFT_FAST_DEBUG=1 DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
+	nice -n 10 env -u SIFT_BUILD_DIR -u SIFT_BUILD_ROOT CCACHE_BASEDIR="$src" CCACHE_NOHASHDIR=1 make -C "$src" USE_PGXS=1 PG_CONFIG="$1" SIFT_TESTING="$testing" SIFT_FAST_DEBUG=1 DESTDIR="$2" install >>"$TAPDIR/old-build.log" 2>&1 || return 1
 	if [[ -n $cache ]]; then
 		tmp=$(mktemp -d "${cache%/*}/.tmp.XXXXXX") || return 1
 		trap 'rm -rf "$tmp"' EXIT

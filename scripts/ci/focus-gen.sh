@@ -14,11 +14,31 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 source "$REPO/scripts/build/source-snapshot.sh"
 TESTS=("$@")
 (( ${#TESTS[@]} )) || mapfile -t TESTS < <(cd "$REPO/test/sql" && find . -name '*.sql' | sed 's|^\./||; s|\.sql$||' | LC_ALL=C sort)
+CACHE=${SIFT_FOCUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/sift-focus}
+CACHE=${CACHE%/}
 WORK=${SIFT_TMP:-/tmp/sift-focus-$$}/focus
-rm -rf "$WORK" && mkdir -p "$WORK/tree" "$WORK/cov"
-copy_git_sources "$REPO" "$WORK/tree"
-cd "$WORK/tree"
-export COPT=--coverage SHLIB_LINK=--coverage SIFT_TMP=$WORK/cluster SIFT_ROOT=$WORK/root SIFT_SUDO= SIFT_BUILD_DIR=$WORK/build
+mkdir -p "$(dirname "$CACHE")" "$WORK/cov" "$WORK/stage"
+exec 9>"$CACHE.lock"
+if command -v flock >/dev/null 2>&1; then flock 9; else perl -e 'flock(STDIN, 2) or die "lock: $!"' <&9; fi
+mkdir -p "$CACHE/tree" "$CACHE/build" "$CACHE/root"
+copy_git_sources "$REPO" "$WORK/stage"
+DLSUFFIX=.so
+[[ $(uname) != Darwin ]] || DLSUFFIX=.dylib
+sql_targets=$(cd "$REPO" && scripts/build/sql-parts.sh targets)
+excludes=(--exclude=/.build-dir --exclude=/.sql-parts.stamp --exclude="/pg_sift$DLSUFFIX")
+for t in $sql_targets; do excludes+=(--exclude="/$t"); done
+rsync -rlp --checksum --delete "${excludes[@]}" "$WORK/stage/" "$CACHE/tree/"
+rm -rf "$WORK/stage"
+cd "$CACHE/tree"
+stamp=$(pg_config --version --configure --cppflags 2>/dev/null | scripts/build/sha256.sh | cut -c1-16)
+if [[ $(cat "$CACHE/.stamp" 2>/dev/null || true) != "$stamp" ]]; then
+	rm -rf "${CACHE:?}/build" "${CACHE:?}/root"
+	mkdir -p "$CACHE/build" "$CACHE/root"
+	printf '%s\n' "$stamp" >"$CACHE/.stamp"
+fi
+export COPT=--coverage SHLIB_LINK=--coverage SIFT_TMP=$WORK/cluster SIFT_ROOT=$CACHE/root SIFT_SUDO='' SIFT_BUILD_DIR=$CACHE/build SIFT_FAST_DEBUG=1
+export CCACHE_BASEDIR=$CACHE/tree
+[[ ${SIFT_FOCUS_NO_CACHE:-} != 1 ]] || export CCACHE_DISABLE=1
 unset SANITIZE SIFT_INITDB_TEMPLATE INITDB_TEMPLATE
 trap 'scripts/pgtest.sh stop >/dev/null 2>&1 || true; [[ -n ${KEEP:-} ]] || rm -rf "$WORK"' EXIT
 scripts/pgtest.sh install >"$WORK/build.log" 2>&1 || { tail -n 20 "$WORK/build.log" >&2; exit 1; }

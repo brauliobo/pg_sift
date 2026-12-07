@@ -5,7 +5,7 @@ include ../../test/common/rules.mk
 OUT     ?= /tmp/sift-gquant
 N       ?= 1
 CFLAGS  ?= -O2 -g
-CFLAGS  += -std=gnu11 $(SIFT_BASE_ISA) -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC)
+CFLAGS  += -std=gnu11 $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -DSIFT_HOST_SQLITE -I../../sqlite/host $(SIFT_INC)
 ifdef SANITIZE
 CFLAGS  += $(SAN_ASAN)
 OUT     := $(OUT)-san

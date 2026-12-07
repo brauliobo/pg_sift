@@ -4,7 +4,7 @@
 include ../../test/common/rules.mk
 KT       = ../kernels
 # Same code generation flags as the extension (Makefile PG_CFLAGS)
-CFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) -ffp-contract=off -Wall -Wextra \
+CFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Wextra \
            -Wno-unused-parameter -Wno-sign-compare $(SIFT_INC) -I$(PGINC) $(SIFT_PGCPP)
 LDLIBS   = -lm -lpthread
 ifdef SANITIZE
@@ -17,11 +17,11 @@ all: $(OUT)/test $(OUT)/bench
 
 $(OUT)/%.o: $(SRC)/%.c $(HDR)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/%.o: %.c $(HDR)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(eval $(call common_obj,$(OUT),cpushim))
 

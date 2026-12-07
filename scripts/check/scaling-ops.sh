@@ -12,6 +12,7 @@
 # SIFT_SCALING_OUT=DIR keeps the build of the C gate between runs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source "$PWD/scripts/build/ccache-env.sh"
 
 tmp=$(mktemp -d)
 cleanup() {
@@ -24,7 +25,7 @@ trap cleanup EXIT
 c_build() {
 	local flavor=${1:+-san}
 	c_out=${SIFT_SCALING_OUT:-$tmp}/c$flavor
-	nice make -s -j4 -C test/scaling OUT="$c_out" ${1:+SAN=1} >/dev/null
+	sift_make 4 "$PWD" -s -C test/scaling OUT="$c_out" ${1:+SAN=1} >/dev/null
 }
 
 c_gate() {

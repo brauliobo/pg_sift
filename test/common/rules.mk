@@ -12,6 +12,15 @@ include $(SRC)/areas.mk
 
 CC             ?= gcc
 CCACHE         ?= $(shell command -v ccache)
+SIFT_PREFIX_MAP := -ffile-prefix-map=$(abspath $(ROOT))=.
+ifneq ($(CCACHE),)
+ifeq ($(CCACHE_DIR),)
+$(foreach kv,$(shell SIFT_CCACHE_ENV_SH="$(ROOT)/scripts/build/ccache-env.sh"; [ -r "$$SIFT_CCACHE_ENV_SH" ] && bash "$$SIFT_CCACHE_ENV_SH" --make-env),$(eval export $(kv)))
+endif
+export CCACHE_BASEDIR ?= $(abspath $(ROOT))
+export CCACHE_NOHASHDIR ?= 1
+export CCACHE_SLOPPINESS ?= time_macros,include_file_mtime,file_stat_matches
+endif
 PGINC          := $(shell $(PG_CONFIG) --includedir-server)
 PGCPPFLAGS     := $(shell $(PG_CONFIG) --cppflags)
 PGLIB          := -L$(shell $(PG_CONFIG) --pkglibdir) -L$(shell $(PG_CONFIG) --libdir)

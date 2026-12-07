@@ -5,6 +5,7 @@
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+source "$PWD/scripts/build/ccache-env.sh"
 
 UNITS='check-agg/vexpr/compile check-bm25/segcache_oom check-col/f2/cube/ceilings'
 
@@ -14,6 +15,7 @@ scripts/check/pg-catch.sh --selftest
 scripts/check/pg-catch.sh
 scripts/check/analyze.sh --diff ${1:+"$1"}
 for mode in plain asan; do
-	nice make -s -C test/unit -j"${SIFT_MAKE_JOBS:-4}" OUT="${SIFT_TMP:-/tmp}/memsafe-unit" MODE=$mode $UNITS
+	# shellcheck disable=SC2086
+	sift_make 4 "$PWD" -s -C test/unit OUT="${SIFT_TMP:-/tmp}/memsafe-unit" MODE="$mode" $UNITS
 done
 echo "memsafe-gate: passed"

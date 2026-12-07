@@ -9,7 +9,7 @@
 include ../../test/common/rules.mk
 KT       = ../kernels
 CFLAGS  ?= -O2 -g
-CFLAGS  += -std=gnu11 $(SIFT_BASE_ISA) -ffp-contract=off -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
+CFLAGS  += -std=gnu11 $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
            -Wno-sign-compare $(SIFT_INC) $(SIFT_TEST_INC) -I$(KT) -I$(PGINC) $(SIFT_PGCPP) -DSIFT_HAVE_LZ4 -DSIFT_HAVE_ZSTD
 LDLIBS   = -lm $(SIFT_PGLIBS) -lzstd -llz4
 OUT     ?= /tmp/sift-col-compress/out
@@ -36,11 +36,11 @@ $(eval $(call common_obj,$(OUT),cpushim))
 
 $(OUT)/%.o: $(SRC)/%.c $(HDR)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/%.o: %.c $(HDR)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/test: test.c test_kernels.h test_fuzz.h $(SRC)/col/codec/gen.h $(OBJ) $(HDR)
 	$(CC) $(CFLAGS) -o $@ test.c $(OBJ) $(PGLIB) -lpgport $(LDLIBS)

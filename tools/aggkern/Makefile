@@ -9,7 +9,7 @@ LIB      = $(addprefix $(SRC)/agg/kern/,kern.c hash.c cmp.c avx2.c avx2_cmp.c av
 HDR      = $(wildcard $(SRC)/agg/kern/*.h) $(SRC)/agg/vec.h $(wildcard bench.h cases_*.h test_*.h)
 
 include ../../test/common/rules.mk
-CFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) -ffp-contract=off -Wall -Wextra \
+CFLAGS   = -std=gnu11 -O2 -g $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -ffp-contract=off -Wall -Wextra \
            -Wno-unused-parameter -Wno-sign-compare $(SIFT_FMV_CPPFLAGS) $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP)
 LDLIBS   = -lm -pthread
 ifdef SANITIZE
@@ -20,11 +20,11 @@ OBJ      = $(patsubst $(SRC)/%.c,$(OUT)/%.o,$(LIB))
 
 $(OUT)/%.o: $(SRC)/%.c $(HDR)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/test.o: test.c $(HDR)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CCACHE) $(CC) $(CFLAGS) -c -o $@ $<
 
 $(OUT)/test: $(OUT)/test.o $(OBJ)
 	$(CC) $(CFLAGS) -o $@ $^ $(LDLIBS)

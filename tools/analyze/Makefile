@@ -6,7 +6,7 @@
 # `./harness bench FILE [MODE [STEM]]` measures throughput (one doc per line).
 include ../../test/common/rules.mk
 PGLIB += -L$(shell $(PG_CONFIG) --pkglibdir)
-CFLAGS = -O2 -g $(SIFT_BASE_ISA) -Wall -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP)
+CFLAGS = -O2 -g $(SIFT_BASE_ISA) $(SIFT_PREFIX_MAP) -Wall -Wno-unused-function $(SIFT_INC) $(SIFT_TEST_INC) -I$(PGINC) $(SIFT_PGCPP)
 ifdef SANITIZE
 CFLAGS += -O1 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
 endif

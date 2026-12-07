@@ -25,15 +25,23 @@ regress-results-dirs: ; @mkdir -p $(sort $(addprefix test/results/,$(dir $(REGRE
 # -ffp-contract=off keeps scalar and SIMD scores bit-identical.
 # -MMD -MP records header dependencies (a .d beside each object) so a header edit rebuilds its users and a removed header does not stop the build.
 # An object of SIFT_BUILD_DIR names itself in its .d with -MQ $@: ccache, on a miss, writes the path its CCACHE_BASEDIR makes relative, which is not the target make reads.
-# SIFT_FAST_DEBUG=1 builds with -g1 (line tables, enough for backtraces) instead of -g: smaller objects, a faster link; the optimization is the same.
+# SIFT_FAST_DEBUG=1 (default) builds with -g1 (line tables, enough for backtraces) instead of -g: smaller objects, a faster link; SIFT_FAST_DEBUG=0 restores -g.
 # SIFT_CCACHE=auto (default): compile through ccache when it is installed; SIFT_CCACHE=0 runs the compiler itself. The checkout and the build directory are always mapped
 # to fixed prefixes, so that the debug info and __FILE__ do not tell the checkouts apart or hold the path of the machine that built the library.
 SIFT_SRCDIR = $(patsubst %/,%,$(or $(srcdir),.))
 PG_CPPFLAGS = $(addprefix -I$(SIFT_SRCDIR)/,$(SIFT_INCDIRS)) $(SIFT_FMV_CPPFLAGS)
 # an implicit declaration is an error: gcc 13 only warns, and a function taken to return int cuts a pointer to 32 bits (an include dropped from a file whose code is built only with assertions did that)
 SIFT_CCACHE ?= auto
+SIFT_FAST_DEBUG ?= 1
 SIFT_USE_CCACHE := $(and $(filter-out 0,$(SIFT_CCACHE)),$(shell command -v ccache 2>/dev/null))
-export CCACHE_BASEDIR ?= $(CURDIR)
+ifneq ($(SIFT_USE_CCACHE),)
+ifeq ($(CCACHE_DIR),)
+$(foreach kv,$(shell SIFT_CCACHE_ENV_SH="$(dir $(SIFT_MK))scripts/build/ccache-env.sh"; [ -r "$$SIFT_CCACHE_ENV_SH" ] && bash "$$SIFT_CCACHE_ENV_SH" --make-env),$(eval export $(kv)))
+endif
+export CCACHE_BASEDIR ?= $(abspath $(SIFT_SRCDIR))
+export CCACHE_NOHASHDIR ?= 1
+export CCACHE_SLOPPINESS ?= time_macros,include_file_mtime,file_stat_matches
+endif
 SIFT_PREFIX_MAP = -ffile-prefix-map=$(abspath $(SIFT_SRCDIR))=.
 PG_CFLAGS = -O2 $(if $(filter-out 0,$(SIFT_FAST_DEBUG)),-g1,-g) $(SIFT_PREFIX_MAP) -ffp-contract=off -MMD -MP -Wno-declaration-after-statement -Werror=implicit-function-declaration -pthread $(SIFT_BASE_ISA)
 SHLIB_LINK += -pthread

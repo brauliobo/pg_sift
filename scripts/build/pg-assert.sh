@@ -20,6 +20,7 @@
 # contrib modules the tests use and share/valgrind.supp (src/tools/valgrind.supp of the same tree). Needs: curl, bzip2, gcc, make, flex, bison, perl.
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
 set -euo pipefail
+source "$(dirname "$0")/ccache-env.sh"
 
 declare -A VERSION=([19]=19.0 [18]=18.6 [17]=17.11)
 declare -A SHA256=([18.6]=555610c24d53e4316da5b7d3fc25c279d96856d5e0e23ee308c328c5fa881d9f [17.11]=dd27f2b3c59e73ed14aa3324901242bf69a032a6347805f274e6260322d42979 [19.0]=a89fd70efbad6a08c7dbed8d4872e3af30170d9e5ca9dc7906523be95b4e692d)
@@ -73,10 +74,10 @@ trap 'rm -rf "$WORK"' EXIT
 	rm -rf "$PREFIX"
 	CPPFLAGS="$CPP" CFLAGS="$CFLAGS_" ./configure --prefix="$PREFIX" --enable-cassert --enable-debug --enable-tap-tests ${INJECT:+--enable-injection-points} \
 		--with-icu --without-readline --without-zlib >configure.log 2>&1 || { tail -n 20 configure.log; exit 1; }
-	nice make -j4 -s >make.log 2>&1 || { tail -n 30 make.log; exit 1; }
-	nice make -j4 -s install >/dev/null
-	for c in $CONTRIB; do nice make -j4 -s -C contrib/$c install >/dev/null; done
-	[[ -z $INJECT ]] || nice make -j4 -s -C src/test/modules/injection_points install >/dev/null
+	sift_make 4 "$PWD" -s >make.log 2>&1 || { tail -n 30 make.log; exit 1; }
+	sift_make 4 "$PWD" -s install >/dev/null
+	for c in $CONTRIB; do sift_make 4 "$PWD" -s -C "contrib/$c" install >/dev/null; done
+	[[ -z $INJECT ]] || sift_make 4 "$PWD" -s -C src/test/modules/injection_points install >/dev/null
 	install -D -m 644 src/tools/valgrind.supp "$PREFIX/share/valgrind.supp"
 } >&2
 echo "$RECIPE" >"$PREFIX/.recipe"

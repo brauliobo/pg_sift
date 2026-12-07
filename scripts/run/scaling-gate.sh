@@ -7,6 +7,7 @@
 # SIFT_SB_DIR (default ~/.cache/sift/sb-flavour/<key>, a symlink to tmpfs on a development host) says where it is kept. The test is test/t/core/scaling_slope.sh.
 set -uo pipefail
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
+source "$REPO/scripts/build/ccache-env.sh"
 SHIFT=3
 PG_MAJOR=$(pg_config --version | sed -n 's/^PostgreSQL \([0-9][0-9]*\).*/\1/p')
 (( PG_MAJOR >= 18 )) || { echo "SKIP the 8-page flavour needs PostgreSQL 18 (extension_control_path)" >&2; exit 77; }
@@ -37,7 +38,7 @@ build() {
 	rm -rf "$DIR"; mkdir -p "$DIR/src" || { rm -rf "$DIR.lock"; return 1; }
 	git -C "$REPO" ls-files -z -c -o --exclude-standard -- "${paths[@]}" | tar -C "$REPO" --null -T - -cf - | tar -C "$DIR/src" -xf -
 	local flavor=(USE_PGXS=1 SIFT_TESTING=1 SIFT_SB_SHIFT=$SHIFT SIFT_FAST_DEBUG=1)
-	{ nice make -C "$DIR/src" -j"${SIFT_MAKE_JOBS:-4}" "${flavor[@]}" && make -C "$DIR/src" "${flavor[@]}" DESTDIR="$DIR/root" install; } >"$DIR/build.log" 2>&1 \
+	{ sift_make 4 "$REPO" -C "$DIR/src" "${flavor[@]}" && make -C "$DIR/src" "${flavor[@]}" DESTDIR="$DIR/root" install; } >"$DIR/build.log" 2>&1 \
 		|| { tail -20 "$DIR/build.log" >&2; rm -rf "$DIR" "$DIR.lock"; return 1; }
 	echo "testing sb-shift-$SHIFT" >"$DIR/root/.flavor"
 	rm -rf "$DIR/src" "$DIR.lock"
