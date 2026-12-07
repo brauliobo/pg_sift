@@ -41,54 +41,106 @@ nulled_var(Node *n, void *cx)
 	return n != NULL && ((IsA(n, Var) && ((Var *) n)->varnullingrels != NULL) || expression_tree_walker(n, nulled_var, cx));
 }
 
-/* key of an index of a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
+static Relids
+path_param_rels(const Path *p)
+{
+	Relids		rels = NULL;
+	const Path *in = p != NULL ? sift_agg_join_whole_input(unconstify(Path *, p)) : NULL;
+
+	if (p == NULL)
+		return NULL;
+	if (p->param_info != NULL)
+		return sift_agg_join_rels_of(p);
+	if (in != NULL)
+		return path_param_rels(in);
+	if (IsA(p, MemoizePath))
+		return path_param_rels(((const MemoizePath *) p)->subpath);
+	if (IsA(p, LimitPath))
+		return path_param_rels(((const LimitPath *) p)->subpath);
+	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
+	{
+		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths)
+			rels = bms_join(rels, path_param_rels(sub));
+		return rels;
+	}
+	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
+	{
+		const JoinPath *jp = (const JoinPath *) p;
+
+		return bms_join(path_param_rels(jp->outerjoinpath), path_param_rels(jp->innerjoinpath));
+	}
+	return NULL;
+}
+
+static Relids
+out_param_rels(const RelOptInfo *out)
+{
+	Relids		rels = NULL;
+
+	if (out == NULL)
+		return NULL;
+	foreach_ptr(Path, p, out->pathlist)
+		if (!sift_agg_join_has_custom_path(p))
+			rels = bms_join(rels, path_param_rels(p));
+	foreach_ptr(Path, p, out->partial_pathlist)
+		if (!sift_agg_join_has_custom_path(p))
+			rels = bms_join(rels, path_param_rels(p));
+	return rels;
+}
+
+/* key of a parameterized index scan in a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
 static bool
-index_key(PlannerInfo *root, Node *e)
+index_key(PlannerInfo *root, Relids param_rels, Node *e)
 {
 	bool		key = false;
 
-	if (!nulled_var(e, NULL))
+	if (!nulled_var(e, NULL) && !bms_is_empty(param_rels))
 		for (int r = 1; !key && r < root->simple_rel_array_size; r++)
-			key = root->simple_rel_array[r] != NULL && sift_agg_join_rel_index_key(root, root->simple_rel_array[r], e);
+		{
+			RelOptInfo *rel = root->simple_rel_array[r];
+			Relids		rids = rel != NULL ? (IS_OTHER_REL(rel) ? rel->top_parent_relids : rel->relids) : NULL;
+
+			key = rel != NULL && bms_overlap(param_rels, rids) && sift_agg_join_rel_index_key(root, rel, e);
+		}
 	return key;
 }
 
 static bool
-any_index_key(PlannerInfo *root, List *args)
+any_index_key(PlannerInfo *root, Relids param_rels, List *args)
 {
 	bool		key = false;
 
 	foreach_ptr(Node, a, args)
-		key |= index_key(root, a);
+		key |= index_key(root, param_rels, a);
 	return key;
 }
 
 /* index-key comparison PostgreSQL may test as a parameterized Index Cond (operator, row comparison, or AND/OR arm for BitmapOr) */
 static bool
-index_comparison(PlannerInfo *root, Node *e)
+index_comparison(PlannerInfo *root, Relids param_rels, Node *e)
 {
 	bool		cmp = false;
 
 	if (IsA(e, OpExpr))
-		return list_length(((OpExpr *) e)->args) == 2 && any_index_key(root, ((OpExpr *) e)->args);
+		return list_length(((OpExpr *) e)->args) == 2 && any_index_key(root, param_rels, ((OpExpr *) e)->args);
 	if (IsA(e, ScalarArrayOpExpr))
-		return index_key(root, linitial(((ScalarArrayOpExpr *) e)->args));
+		return index_key(root, param_rels, linitial(((ScalarArrayOpExpr *) e)->args));
 	if (IsA(e, RowCompareExpr))
-		return any_index_key(root, ((RowCompareExpr *) e)->largs) || any_index_key(root, ((RowCompareExpr *) e)->rargs);
+		return any_index_key(root, param_rels, ((RowCompareExpr *) e)->largs) || any_index_key(root, param_rels, ((RowCompareExpr *) e)->rargs);
 	if (is_andclause(e) || is_orclause(e))
 		foreach_ptr(Node, a, ((BoolExpr *) e)->args)
-			cmp |= index_comparison(root, a);
+			cmp |= index_comparison(root, param_rels, a);
 	return cmp;
 }
 
 /* one of the conditions (RestrictInfo) that may raise is one PostgreSQL may compute for rows other than the pairs: an equality it hashes or merges by, or a comparison of an index key */
 static bool
-raising_unordered(PlannerInfo *root, List *conds)
+raising_unordered(PlannerInfo *root, Relids param_rels, List *conds)
 {
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, conds)
-		raises |= agg_planned_expr_may_raise(root, (Node *) ri->clause) && (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause));
+		raises |= agg_planned_expr_may_raise(root, (Node *) ri->clause) && (join_key_equality(ri) || index_comparison(root, param_rels, (Node *) ri->clause));
 	return raises;
 }
 
@@ -833,16 +885,18 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
-	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
+	Relids		param_rels = out_param_rels(p->out);
+	bool		raises = raising_unordered(p->root, param_rels, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
 		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)
 	{
-		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p, sh, d)) ||
+		raises |= raising_unordered(p->root, param_rels, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p, sh, d)) ||
 			(sift_star_filters(sh->dim[d].mode) && agg_planned_rinfos_may_raise(p->root, sh->dim[d].on));
 		for (int j = 0; !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(p->root, &sh->dim[d]) && j < sh->nd; j++)
 			raises |= j != d && sift_star_preserves_dim(sh->dim[j].mode);
 	}
+	bms_free(param_rels);
 	if (!raises)
 		return true;
 	sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples);

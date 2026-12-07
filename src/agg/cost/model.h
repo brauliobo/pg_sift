@@ -25,6 +25,8 @@
 /* 0.6M warm instructions out of 4.6M on the dirty-pages scan, including its first part. */
 #define SIFT_CACHED_OPEN_OPS	7000.0
 #define SIFT_OPEN_PART_OPS		7000.0
+/* opening an F2 part file inside an already-open relation reads cached metadata, not a PG relation/relcache entry */
+#define SIFT_OPEN_F2_PART_OPS	1000.0
 /* the operators of a page of a scope summary its read finds in the buffers: the pin and the search of the page and the decode of the cube it holds (0.5 us warm) */
 #define SIFT_SCOPE_PAGE_OPS		200.0
 /* the operators of the fetch of one row of a sift_table by its tag: its locate in the row index, the pin of its part and the decode of its cells (1.3 us warm, six rows of its sequential scan) */

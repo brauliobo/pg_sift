@@ -21,6 +21,7 @@
 #include "agg/plan_id.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
+#include "agg/refuse.h"
 #include "agg/scope/route.h"
 #include "agg/scope/scope.h"
 #include "agg/vexpr.h"
@@ -270,10 +271,13 @@ sift_agg_scope_route_attach(AggPlan *p)
 static bool
 out_has_scope_path(const RelOptInfo *out)
 {
+	const Cost	normal = out != NULL ? sift_agg_normal_cost(out, -1) : -1.0;
+
 	if (out == NULL)
 		return false;
 	foreach_ptr(Path, path, out->pathlist)
-		if (IsA(path, CustomPath) && ((const CustomPath *) path)->methods == &sift_agg_scope_path_methods)
+		if (IsA(path, CustomPath) && ((const CustomPath *) path)->methods == &sift_agg_scope_path_methods &&
+			(normal < 0 || path->total_cost < normal))
 			return true;
 	return false;
 }

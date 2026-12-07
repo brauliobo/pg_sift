@@ -564,9 +564,12 @@ spec_keys(const SiftAggSpec *spec)
 	return keys;
 }
 
-/* The source opens its first part as part of a streaming scan. Scan keys and lookups prepare the parts before scanning rows. */
 static double
 open_cost(Cost base, double parts) { return base + SIFT_OPEN_PART_OPS * parts * cpu_operator_cost; }
+/* Extra uncompacted parts beyond one per granule of live rows are tiny L0 slabs whose cached metadata open costs SIFT_OPEN_F2_PART_OPS. */
+static double
+open_parts_cost(Cost base, double parts, double table_rows)
+{ const double full = Max(ceil(table_rows / sift_f2_granule_rows()), 1.0); return base + (Min(parts, full) * SIFT_OPEN_PART_OPS + Max(parts - full, 0.0) * SIFT_OPEN_F2_PART_OPS) * cpu_operator_cost; }
 
 typedef struct ScanBytes
 {
@@ -839,11 +842,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	const Cost	derive_row = pg_derive_cost(root, spec, &read);
 	Cost		base;
 	const double *keep;
-	double		answered,
-				open_prune,
-				range_share,
-				join_range_share,
-				sel;
+	double		answered, open_prune, range_share, join_range_share, sel;
 
 	scan_bytes(root, rel, ix, sift_agg_lead_heap_att(ix), &b);
 	base = sift_agg_open_cost(root, rel, spec, ix->indexoid, false);
@@ -861,6 +860,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	{
 		b.f_prune = Min(b.f_prune, Min(spec->key_share * sift_agg_off_key_prune(root, rel, ix, join_range_share, &sel) + spec->key_runs / b.granules, 1.0));
 		b.surv = Min(b.surv, Max(spec->key_share * sel * b.table_rows, 1.0));
+		open_prune = spec->route != NULL ? b.f_prune : open_prune;
 	}
 	price.budget_rows = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
@@ -883,7 +883,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	for (int i = 0; i < spec->nkeys; i++)
 		if (sift_agg_col_class(&spec->key[i]) == SAGG_C_DATUM)
 			price.in.qual_row += 3 * cpu_operator_cost * price.selectivity;
-	price.open = open_cost(base, open_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
+	price.open = open_parts_cost(base, open_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)), b.table_rows);
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }
