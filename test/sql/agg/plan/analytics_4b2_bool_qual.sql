@@ -237,20 +237,23 @@ SELECT * FROM check_4b2('nested_and_in_or_parity', $$
   GROUP BY split_part(r.key, '_', 1)
 $$, false);
 
-SELECT arm, used, slug, coalesce(reason, '') NOT LIKE '%deleted_at%' AS no_stale_dim_masking
-FROM (
-  SELECT string_agg(format('f.id = %s', g), ' OR ') AS big_or FROM generate_series(1, 70) g
-) s,
-LATERAL sift.explain_why(format($$
-  SELECT split_part(r.key, '_', 1) AS cat, count(DISTINCT f.id) AS n
-  FROM facts f
-  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-  WHERE f.deleted_at IS NULL
-    AND (jsonb_path_exists(f.notes, '$[*] ? (@.kind == "m")') OR %s)
-    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
-  GROUP BY split_part(r.key, '_', 1)
-$$, s.big_or))
-WHERE arm = 'single' AND sift._test_index_format('facts_col') = 2;
+SELECT CASE WHEN sift._test_index_format('facts_col') = 2 THEN (
+  SELECT arm = 'single' AND NOT used AND slug = 'where'
+     AND coalesce(reason, '') NOT LIKE '%deleted_at%'
+  FROM (
+    SELECT string_agg(format('f.id = %s', g), ' OR ') AS big_or FROM generate_series(1, 70) g
+  ) s,
+  LATERAL sift.explain_why(format($$
+    SELECT split_part(r.key, '_', 1) AS cat, count(DISTINCT f.id) AS n
+    FROM facts f
+    CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+    WHERE f.deleted_at IS NULL
+      AND (jsonb_path_exists(f.notes, '$[*] ? (@.kind == "m")') OR %s)
+      AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+    GROUP BY split_part(r.key, '_', 1)
+  $$, s.big_or))
+  WHERE arm = 'single'
+) ELSE true END AS unnest_where_no_stale_dim_masking;
 
 DROP FUNCTION check_4b2(text, text, boolean);
 DROP TABLE facts, entity_clusters, entities;

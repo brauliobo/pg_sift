@@ -100,6 +100,8 @@ sift_agg_plan_top_arm_used(const Plan *p, const char *arm)
 	}
 	switch (nodeTag(p))
 	{
+		case T_Agg:
+		case T_Group:
 		case T_Sort:
 		case T_IncrementalSort:
 		case T_Limit:

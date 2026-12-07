@@ -47,12 +47,19 @@ CREATE INDEX facts_sift_idx ON facts USING sift_col (id, entity_id, event_date, 
   WITH (paths = 'doc.* float8');
 ANALYZE entities, entity_clusters, facts;
 
--- Tables for safety negative tests (float8 avg overflow parity when facts yields 0 rows)
+-- Tables for safety negative tests (float8 avg overflow & NestLoop streaming SQLSTATE parity)
 CREATE TABLE facts_empty (id bigint, entity_id int, val float8);
 CREATE INDEX facts_empty_sift_idx ON facts_empty USING sift_col (id, entity_id, val);
 CREATE TABLE dim_boom (entity_id int, val float8);
 INSERT INTO dim_boom VALUES (1, 1e308), (1, 1e308);
-ANALYZE facts_empty, dim_boom;
+CREATE TABLE facts_cast (id bigint, entity_id int, tag int, s text, pad text DEFAULT repeat('x', 200));
+INSERT INTO facts_cast (id, entity_id, tag, s) VALUES (1, 1, 1, 'bad');
+INSERT INTO facts_cast (id, entity_id, tag, s) SELECT g, 2 + (g % 1999), g % 5, '1' FROM generate_series(2, 20000) g;
+CREATE INDEX facts_cast_ent_idx ON facts_cast USING hash (entity_id);
+CREATE INDEX facts_cast_sift_idx ON facts_cast USING sift_col (id, entity_id, tag, s);
+CREATE TABLE dim_div0 (entity_id int, denom int);
+INSERT INTO dim_div0 VALUES (1, 1), (2, 0);
+ANALYZE facts_empty, dim_boom, facts_cast, dim_div0;
 
 CREATE FUNCTION run_plan(q text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE l text; p text := '';
@@ -281,11 +288,21 @@ UNION ALL
         run_outcome($q$WITH agg_cte AS MATERIALIZED (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.entity_id LIMIT 10$q$, true),
         w.used, w.slug IS NOT NULL
  FROM sift.explain_why($q$WITH agg_cte AS MATERIALIZED (SELECT entity_id, count(*) AS cnt FROM facts WHERE deleted_at IS NULL GROUP BY entity_id) SELECT a.entity_id, a.cnt, e.name FROM agg_cte a JOIN entities e ON e.id = a.entity_id ORDER BY a.entity_id LIMIT 10$q$) w
+ WHERE w.arm = 'single' LIMIT 1)
+UNION ALL
+(SELECT 'W5_distinct_groupby_used', false,
+        run_plan($q$SELECT DISTINCT entity_id, count(*) FROM facts GROUP BY entity_id$q$) LIKE '%Custom Scan (Sift Aggregate)%',
+        NOT (run_plan($q$SELECT DISTINCT entity_id, count(*) FROM facts GROUP BY entity_id$q$) ~ '(Seq Scan|Bitmap Heap Scan|Bitmap Index Scan|Index Scan|Index Only Scan) on facts\M'),
+        run_outcome($q$SELECT DISTINCT entity_id, count(*) FROM facts GROUP BY entity_id$q$, false) =
+        run_outcome($q$SELECT DISTINCT entity_id, count(*) FROM facts GROUP BY entity_id$q$, true),
+        w.used, w.slug IS NOT NULL
+ FROM sift.explain_why($q$SELECT DISTINCT entity_id, count(*) FROM facts GROUP BY entity_id$q$) w
  WHERE w.arm = 'single' LIMIT 1);
 
--- GROUP C: Safety negative tests (error parity when facts returns 0 rows)
+-- GROUP C: Safety negative tests (error parity when facts returns 0 rows or NestLoop streams outer)
 -- S1: Hash Join(outer=facts_empty, inner=dim_boom) short-circuits in PG -> both PG & Sift return OK:[]
 -- S2: Nested Loop(outer=dim_boom, inner=Bitmap Heap Scan on facts) runs dim_boom first -> both raise ERR:22003
+-- S3: Nested Loop(outer=dim_div0, inner=facts_cast) streams row 1 -> sum(f.s::int) raises ERR:22P02 before dim row 2 raises 22012
 SELECT label, pg_res, sift_res, pg_res = sift_res AS parity_ok
 FROM (
   SELECT 'S1_hashjoin_empty_facts_no_spurious_overflow' AS label,
@@ -315,6 +332,36 @@ FROM (
            FROM facts f
            WHERE f.event_date = DATE '1999-01-01'
              AND f.entity_id IN (SELECT b.entity_id FROM dim_boom b GROUP BY b.entity_id ORDER BY avg(b.val) DESC LIMIT 5)
+           GROUP BY 1
+         $q$, true) AS sift_res
+  UNION ALL
+  SELECT 'S3_nestloop_agg_plain_22p02_before_22012' AS label,
+         run_outcome($q$
+           SELECT sum(f.s::int)
+           FROM facts_cast f
+           JOIN dim_div0 d ON d.entity_id = f.entity_id
+           WHERE 1 / d.denom > 0
+         $q$, false) AS pg_res,
+         run_outcome($q$
+           SELECT sum(f.s::int)
+           FROM facts_cast f
+           JOIN dim_div0 d ON d.entity_id = f.entity_id
+           WHERE 1 / d.denom > 0
+         $q$, true) AS sift_res
+  UNION ALL
+  SELECT 'S4_nestloop_sort_where_22p02_before_22012' AS label,
+         run_outcome($q$
+           SELECT f.tag, count(*)
+           FROM facts_cast f
+           JOIN dim_div0 d ON d.entity_id = f.entity_id
+           WHERE 1 / d.denom > 0 AND f.s::int >= 0
+           GROUP BY 1
+         $q$, false) AS pg_res,
+         run_outcome($q$
+           SELECT f.tag, count(*)
+           FROM facts_cast f
+           JOIN dim_div0 d ON d.entity_id = f.entity_id
+           WHERE 1 / d.denom > 0 AND f.s::int >= 0
            GROUP BY 1
          $q$, true) AS sift_res
 ) s;

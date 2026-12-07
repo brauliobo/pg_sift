@@ -63,6 +63,12 @@ typedef struct SiftAggGuardDim
 /* Every PG path of out executes dim_rels either first or guarded by the same bitmask of quiet emptying dimensions; sets *guards and *any_row_guards */
 extern bool sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, const SiftAggGuardDim *dims, int nd, int nmain, uint32 *guards, uint32 *any_row_guards);
 extern bool sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, int d, uint32 *guards, uint32 *any_row_guards);
+/* Helpers for path_always_read_first: whether a PathTarget or Path subtree may raise, whether root has post-join raising/limit, and whether a SubqueryScanPath is self-blocking */
+extern bool sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt);
+extern bool sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals);
+extern bool sift_agg_join_need_block(PlannerInfo *root);
+extern bool sift_agg_join_whole_input_block(PlannerInfo *root, const Path *p, bool need_block);
+extern bool sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 

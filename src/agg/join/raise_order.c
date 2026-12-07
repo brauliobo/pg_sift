@@ -23,6 +23,7 @@
 #include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 #include "agg/star/star.h"
 #include "core/compat.h"
 
@@ -788,42 +789,33 @@ sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 	return raises;
 }
 
-/* True iff PG path p unconditionally executes dim_rels strictly first and to completion (requiring a blocking node when need_block is true). */
+/* True iff PG path p unconditionally executes dim_rels strictly first and to completion before any other relation or expression can raise or stop early. */
 static bool
-path_always_read_first(Path *p, Relids dim_rels, bool need_block)
+path_always_read_first(PlannerInfo *root, Path *p, Relids dim_rels, bool need_block)
 {
 	Path	   *in;
 
 	if (p == NULL || p->param_info != NULL)
 		return false;
-	if ((IsA(p, AggPath) && (((AggPath *) p)->aggstrategy == AGG_HASHED || ((AggPath *) p)->aggstrategy == AGG_PLAIN)) ||
-		IsA(p, SortPath) || IsA(p, MaterialPath)
-#if PG_VERSION_NUM < 190000
-		|| (IsA(p, UniquePath) && ((UniquePath *) p)->umethod == UNIQUE_PATH_HASH)
-#endif
-		)
-	{
-		in = whole_input(p);
-		return path_always_read_first(in, dim_rels, false);
-	}
 	if ((in = whole_input(p)) != NULL)
-		return path_always_read_first(in, dim_rels, need_block);
+		return path_always_read_first(root, in, dim_rels, sift_agg_join_whole_input_block(root, p, need_block));
 	if (scan_path(p))
-		return !need_block && bms_equal(rels_of(p), dim_rels);
+		return bms_equal(rels_of(p), dim_rels) && (!need_block || sift_agg_join_subquery_blocking(root, p));
 	if (IsA(p, NestPath))
-		return path_always_read_first(((const JoinPath *) p)->outerjoinpath, dim_rels, need_block);
+		return path_always_read_first(root, ((const JoinPath *) p)->outerjoinpath, dim_rels,
+									  need_block || sift_agg_join_path_raises(root, ((const JoinPath *) p)->innerjoinpath, ((const JoinPath *) p)->joinrestrictinfo));
 	if (IsA(p, HashPath))
 	{
 		const HashPath *hp = (const HashPath *) p;
 
 		if (!hash_outer_first(hp))
-			return path_always_read_first(hp->jpath.innerjoinpath, dim_rels, false);
-		if (keeps_side(hp->jpath.jointype, true))
-			return path_always_read_first(hp->jpath.outerjoinpath, dim_rels, need_block);
-		return false;
+			return path_always_read_first(root, hp->jpath.innerjoinpath, dim_rels, false);
+		return path_always_read_first(root, hp->jpath.outerjoinpath, dim_rels,
+									  !keeps_side(hp->jpath.jointype, true) || need_block ||
+									  sift_agg_join_path_raises(root, hp->jpath.innerjoinpath, hp->jpath.joinrestrictinfo));
 	}
 	if (IsA(p, MergePath) && merge_sorts_outer((const MergePath *) p))
-		return path_always_read_first(((const JoinPath *) p)->outerjoinpath, dim_rels, false);
+		return path_always_read_first(root, ((const JoinPath *) p)->outerjoinpath, dim_rels, false);
 	return false;
 }
 
@@ -831,12 +823,12 @@ bool
 sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rels)
 {
 	List	   *paths = own_paths(root, out);
-	const bool	need_block = root->parse->limitCount != NULL || root->tuple_fraction > 0.0;
+	const bool	need_block = sift_agg_join_need_block(root);
 
 	if (paths == NIL || bms_membership(dim_rels) != BMS_SINGLETON)
 		return false;
 	foreach_ptr(Path, p, paths)
-		if (!path_always_read_first(p, dim_rels, need_block))
+		if (!path_always_read_first(root, p, dim_rels, need_block))
 			return false;
 	return true;
 }
@@ -861,7 +853,7 @@ dim_quals_raise_unsafe(AggPlan *p, const SiftAggJoinShape *sh, int d)
 		if (rel == NULL || !rel_raises(p->root, rel, jd->rels))
 			continue;
 		one = bms_make_singleton(r);
-		if (!(sift_agg_join_dim_always_read(p->root, p->out, one) && path_always_read_first(jd->path, one, false)))
+		if (!(sift_agg_join_dim_always_read(p->root, p->out, one) && path_always_read_first(p->root, jd->path, one, false)))
 			return true;
 	}
 	return false;

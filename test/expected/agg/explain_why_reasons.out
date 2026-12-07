@@ -65,10 +65,12 @@ INSERT INTO eu_q VALUES
 SELECT n, w.arm, w.used, w.slug FROM eu_q, LATERAL sift.explain_why(q) w ORDER BY n, w.arm, w.slug;
          n          |  arm   | used |   slug    
 --------------------+--------+------+-----------
- 01 sub-plan key    | single | f    | key
  01 sub-plan key    | single | f    | no_source
+ 01 sub-plan key    | single | f    | no_source
+ 01 sub-plan key    | single | t    | 
  02 init-plan where | single | f    | no_source
-(3 rows)
+ 02 init-plan where | single | f    | where
+(5 rows)
 
 SELECT n, er_rows(q, true) = er_rows(q, false) AS same_rows FROM eu_q ORDER BY n;
          n          | same_rows 

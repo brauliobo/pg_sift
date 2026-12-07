@@ -14,7 +14,9 @@
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/qual.h"
+#include "agg/plan_id.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
 
@@ -386,4 +388,153 @@ sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
 		if (!seed_conditions(p, sh->dim[d].on, &p->xseed->on[d]))
 			return false;
 	return true;
+}
+
+bool
+sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt)
+{
+	return pt != NULL && pt->exprs != NIL && agg_planned_expr_may_raise(root, (Node *) pt->exprs);
+}
+
+static bool
+path_tree_raises(PlannerInfo *root, const Path *p)
+{
+	if (p == NULL)
+		return false;
+	if ((p->param_info != NULL && agg_planned_rinfos_may_raise(root, p->param_info->ppi_clauses)) ||
+		sift_agg_join_target_raises(root, p->pathtarget))
+		return true;
+	switch (nodeTag(p))
+	{
+		case T_NestPath:
+		case T_HashPath:
+		case T_MergePath:
+			{
+				const JoinPath *jp = (const JoinPath *) p;
+
+				return agg_planned_rinfos_may_raise(root, jp->joinrestrictinfo) ||
+					path_tree_raises(root, jp->outerjoinpath) || path_tree_raises(root, jp->innerjoinpath);
+			}
+		case T_AppendPath:
+		case T_MergeAppendPath:
+			foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths)
+				if (path_tree_raises(root, sub))
+					return true;
+			return false;
+		case T_AggPath:
+			return path_tree_raises(root, ((const AggPath *) p)->subpath);
+		case T_GroupPath:
+			return path_tree_raises(root, ((const GroupPath *) p)->subpath);
+		case T_GroupingSetsPath:
+			return path_tree_raises(root, ((const GroupingSetsPath *) p)->subpath);
+		case T_WindowAggPath:
+			return path_tree_raises(root, ((const WindowAggPath *) p)->subpath);
+		case T_SortPath:
+			return path_tree_raises(root, ((const SortPath *) p)->subpath);
+		case T_IncrementalSortPath:
+			return path_tree_raises(root, ((const IncrementalSortPath *) p)->spath.subpath);
+		case T_ProjectionPath:
+			return path_tree_raises(root, ((const ProjectionPath *) p)->subpath);
+		case T_ProjectSetPath:
+			return path_tree_raises(root, ((const ProjectSetPath *) p)->subpath);
+		case T_MaterialPath:
+			return path_tree_raises(root, ((const MaterialPath *) p)->subpath);
+		case T_UniquePath:
+			return path_tree_raises(root, ((const UniquePath *) p)->subpath);
+		case T_GatherPath:
+			return path_tree_raises(root, ((const GatherPath *) p)->subpath);
+		case T_GatherMergePath:
+			return path_tree_raises(root, ((const GatherMergePath *) p)->subpath);
+		case T_LimitPath:
+			return path_tree_raises(root, ((const LimitPath *) p)->subpath);
+		case T_MemoizePath:
+			return path_tree_raises(root, ((const MemoizePath *) p)->subpath);
+		default:
+			return false;
+	}
+}
+
+bool
+sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals)
+{
+	Relids		rels;
+	bool		raises;
+
+	if (agg_planned_rinfos_may_raise(root, joinquals))
+		return true;
+	if (p == NULL)
+		return false;
+	rels = bms_copy(IS_OTHER_REL(p->parent) ? p->parent->top_parent_relids : p->parent->relids);
+	raises = sift_agg_join_dim_quals_raise(root, rels) || path_tree_raises(root, p);
+	bms_free(rels);
+	return raises;
+}
+
+bool
+sift_agg_join_need_block(PlannerInfo *root)
+{
+	const Query *q = root->parse;
+
+	return q->limitCount != NULL || root->tuple_fraction > 0.0 ||
+		q->hasWindowFuncs || q->hasTargetSRFs || agg_query_sorts_raise(q) ||
+		(q->havingQual != NULL && agg_planned_expr_may_raise(root, q->havingQual)) ||
+		agg_planned_expr_may_raise(root, (Node *) q->targetList);
+}
+
+bool
+sift_agg_join_whole_input_block(PlannerInfo *root, const Path *p, bool need_block)
+{
+	if (IsA(p, SortPath))
+		return (root->parse->limitCount != NULL && agg_query_sorts_raise(root->parse)) ||
+			sift_agg_join_target_raises(root, ((const SortPath *) p)->subpath->pathtarget);
+	if (IsA(p, AggPath))
+	{
+		const AggPath *ap = (const AggPath *) p;
+		const bool	self_raises = agg_query_aggs_may_raise(root->parse) ||
+			agg_sort_raises(root->parse->groupClause, root->parse->targetList) ||
+			sift_agg_join_target_raises(root, ap->subpath->pathtarget);
+
+		return ((ap->aggstrategy == AGG_HASHED || ap->aggstrategy == AGG_PLAIN) && !self_raises) ? false : need_block || self_raises;
+	}
+#if PG_VERSION_NUM < 190000
+	if (IsA(p, UniquePath) && ((const UniquePath *) p)->umethod == UNIQUE_PATH_HASH)
+		return agg_query_sorts_raise(root->parse) || sift_agg_join_target_raises(root, ((const UniquePath *) p)->subpath->pathtarget);
+#endif
+	if (IsA(p, ProjectionPath))
+		return need_block || sift_agg_join_target_raises(root, p->pathtarget);
+	return need_block;
+}
+
+bool
+sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p)
+{
+	const Path *sub;
+	PlannerInfo *subroot = p->parent != NULL ? p->parent->subroot : NULL;
+
+	if (!IsA(p, SubqueryScanPath) || subroot == NULL ||
+		agg_planned_rinfos_may_raise(root, p->parent->baserestrictinfo) ||
+		sift_agg_join_target_raises(root, p->pathtarget))
+		return false;
+	sub = ((const SubqueryScanPath *) p)->subpath;
+	while (sub != NULL && IsA(sub, ProjectionPath))
+	{
+		if (sift_agg_join_target_raises(subroot, sub->pathtarget))
+			return false;
+		sub = ((const ProjectionPath *) sub)->subpath;
+	}
+	if (sub != NULL && IsA(sub, LimitPath))
+	{
+		const LimitPath *lp = (const LimitPath *) sub;
+
+		if (agg_planned_expr_may_raise(subroot, lp->limitOffset) ||
+			agg_planned_expr_may_raise(subroot, lp->limitCount))
+			return false;
+		sub = lp->subpath;
+	}
+	return sub != NULL &&
+		(IsA(sub, SortPath) ||
+		 (IsA(sub, CustomPath) &&
+		  (((const CustomPath *) sub)->methods == &sift_agg_group_path_methods ||
+		   ((const CustomPath *) sub)->methods == &sift_agg_topn_path_methods ||
+		   ((const CustomPath *) sub)->methods == &sift_agg_two_path_methods)));
 }
