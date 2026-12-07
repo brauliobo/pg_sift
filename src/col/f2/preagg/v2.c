@@ -729,6 +729,7 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 	MemoryContext old = MemoryContextSwitchTo(b->gcx);
 
 	b->budget->data += Max(granule_bytes, (uint64) nrows * sizeof(int64));
+	b->budget->elem_data += Max(granule_bytes, (uint64) nrows * (uint64) Max(b->plan.ncols, 1) * sizeof(int32));
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		SiftPartBuf cells = {0},
@@ -740,11 +741,12 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 		uint64		used_all = sizeof(SiftPreaggSecHdr) + (uint64) b->plan.ncubes * sizeof(SiftPreaggCubeDesc) +
 			(uint64) b->plan.ncubes * dir_bytes + b->dist.len;
 		const bool	budgeted = !((b->plan.exempt >> k) & 1);
+		const uint64 min_bytes = nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0;
 
 		for (int j = 0; j < b->plan.ncubes; j++)
 			used_all += b->cells[j].len;
-		ok = (!budgeted ? sift_preagg_v2_exempt_fits(b->budget, used_all, nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0)
-						: sift_preagg_v2_fits(b->budget, elements, nrows > 0 ? sift_pag_cell_size(&b->plan.cube[k]) : 0)) &&
+		ok = (!budgeted ? sift_preagg_v2_exempt_fits(b->budget, used_all, min_bytes)
+						: sift_preagg_v2_fits(b->budget, elements, min_bytes)) &&
 			cube_granule(&b->plan.cube[k], cols, b->plan.ncols, nrows, dicts, &cells, &dist, &ncells, &cflags) &&
 			(uint64) b->ncells[k] + ncells <= PG_UINT32_MAX &&
 			b->dist.len + dist.len <= off_max &&

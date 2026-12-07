@@ -82,7 +82,7 @@ SELECT pg_temp.conflicts('t_idx', :'lsn') AS reclaim_conflicts;
 SELECT sift._test_f2_fsm('t_idx'), sift._test_f2_check('t_idx');
                                    _test_f2_fsm                                    |             _test_f2_check              
 -----------------------------------------------------------------------------------+-----------------------------------------
- c0=2 c1=1 c2=1 c3=1 c4=1 c5=1 c6=1 c7=1 c8=1 c9=1 c10=1 queue=1/1 meta_free=15/32 | parts=0 quarantined=1/1 meta_free=15/32
+ c0=2 c1=1 c2=1 c3=1 c4=0 c5=1 c6=1 c7=1 c8=1 c9=1 c10=1 queue=1/1 meta_free=16/32 | parts=0 quarantined=1/1 meta_free=16/32
 (1 row)
 
 -- 2. updates two readers see in turn: the fold settles the old addresses the readers may still read; once the last reader is gone the fold drops the settled pages, and the last one

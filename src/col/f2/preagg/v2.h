@@ -468,6 +468,7 @@ typedef struct SiftPreaggBuild SiftPreaggBuild;
 typedef struct SiftPreaggBudget
 {
 	uint64		data;			/* the bytes of the granules */
+	uint64		elem_data;		/* logical column-row floor for element/map cubes */
 	uint64		used[2];		/* the bytes of the cells and sets of the cubes of the rows, and of the cubes of the members of the maps */
 	uint64		slack;
 } SiftPreaggBudget;
@@ -475,7 +476,9 @@ typedef struct SiftPreaggBudget
 static inline bool
 sift_preagg_v2_fits(const SiftPreaggBudget *b, bool elements, uint64 bytes)
 {
-	return b->used[elements] + bytes <= b->data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack &&
+	const uint64 data = elements ? Max(b->data, b->elem_data) : b->data;
+
+	return b->used[elements] + bytes <= data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack &&
 		b->used[0] + b->used[1] + bytes <= SIFT_PAG_AGG_CAP;
 }
 
