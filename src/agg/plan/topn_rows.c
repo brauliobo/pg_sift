@@ -216,7 +216,7 @@ rows_rinfos_raise(AggPlan *p)
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 		if (!ri->pseudoconstant)
 			clauses = lappend(clauses, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause));
-	return clauses != NIL && agg_planned_expr_may_raise(p->root, (Node *) clauses);
+	return clauses != NIL && agg_planned_qual_may_raise(p->root, (Node *) clauses);
 }
 
 /* a path that sorts every row of its input: a Sort, under a projection or a Gather Merge */

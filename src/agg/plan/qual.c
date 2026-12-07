@@ -601,7 +601,7 @@ gate_raises(PlannerInfo *root, const List *rinfos, bool has_ext)
 		gated |= ri->pseudoconstant;
 		clauses = lappend(clauses, ri->clause);
 	}
-	return gated && agg_planned_expr_may_raise(root, (Node *) clauses);
+	return gated && agg_planned_qual_may_raise(root, (Node *) clauses);
 }
 
 /* BM25 index-matched clauses run as the search driver (SIFT_BQ_SCAN) before row filters, regardless of @@>'s high SeqScan cost */
@@ -707,7 +707,7 @@ sift_agg_compile_quals(AggPlan *p)
 		}
 		if (document_batch == NULL && list_length(p->spec.vqual) > vq_before && document_arg(ri->clause) != NULL)
 			document_batch = ri->clause;
-		ri_raises = !ri->pseudoconstant && agg_planned_expr_may_raise(p->root, (Node *) ri->clause);
+		ri_raises = !ri->pseudoconstant && agg_planned_qual_may_raise(p->root, (Node *) ri->clause);
 		if (min_st < prev_max_raising ||
 			(ri_raises && (min_st < prev_max_stage || min_st < max_st ||
 						  (prev_max_raising >= SIFT_BQ_VX && max_st > prev_max_raising))))

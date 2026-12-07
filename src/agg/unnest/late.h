@@ -19,6 +19,8 @@
 extern List *sift_agg_late_probe_plan(const AggPlan *p, bool *ok);
 /* A key, ON condition or residual condition of the join of x reads a column of the element computed late (SiftAggExt.late_joined) */
 extern bool sift_agg_late_joined(const SiftAggExt *x);
+extern bool sift_agg_late_col(const SiftAggExt *x, SiftAggSrc src, int slot);
+extern bool sift_agg_late_key(const SiftAggExt *x, const SiftAggXDim *d, int k);
 /* The quals of the element of p as the statement has them, over the member (SiftAggExt.late_where) */
 extern List *sift_agg_late_where_plan(const AggPlan *p);
 

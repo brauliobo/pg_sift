@@ -935,9 +935,9 @@ agg_rinfos_may_raise(const List *rinfos)
 	return raises;
 }
 
-static bool
-agg_planned_clauses_may_raise(PlannerInfo *root, List *clauses)
-{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return raising_walker((Node *) clauses, &w); }
+bool
+agg_planned_qual_may_raise(PlannerInfo *root, Node *n)
+{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return raising_walker(n, &w); }
 
 bool
 agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid)
@@ -951,7 +951,7 @@ agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
 	foreach_node(RestrictInfo, ri, rinfos)
 		if (!ri->pseudoconstant)
 			clauses = lappend(clauses, ri->clause);
-	return agg_planned_clauses_may_raise(root, clauses);
+	return agg_planned_qual_may_raise(root, (Node *) clauses);
 }
 
 static bool

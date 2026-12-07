@@ -724,7 +724,7 @@ rows_other_safe(AggPlan *p, const Bitmapset *other, const List *casts)
 		if (contain_window_function((Node *) te->expr) &&
 			agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) sift_agg_plan_json_vars(p, te->expr, true))))
 			return false;
-	return casts != NIL || s->vqual == NIL || !agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) s->vqual));
+	return casts != NIL || s->vqual == NIL || !agg_planned_qual_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) s->vqual));
 }
 
 bool

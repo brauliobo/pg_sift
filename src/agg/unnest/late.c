@@ -68,10 +68,16 @@ reads_late(Node *n, AggPlan *p)
 	return expression_tree_walker(n, reads_late, p);
 }
 
-static bool
-late_col(const SiftAggExt *x, SiftAggSrc src, int slot)
+bool
+sift_agg_late_col(const SiftAggExt *x, SiftAggSrc src, int slot)
 {
 	return src == SAGG_SRC_ELEM && sift_agg_elem_late(&x->elem, slot);
+}
+
+bool
+sift_agg_late_key(const SiftAggExt *x, const SiftAggXDim *d, int k)
+{
+	return sift_agg_xdim_key_is_col(d, k) && sift_agg_late_col(x, d->fsrc[k], d->fslot[k]);
 }
 
 bool
@@ -83,11 +89,11 @@ sift_agg_late_joined(const SiftAggExt *x)
 	{
 		conds = list_concat(conds, x->on[d]);
 		for (int k = 0; k < x->dim[d].nkeys; k++)
-			if (x->dim[d].kx[k] == 0 && late_col(x, x->dim[d].fsrc[k], x->dim[d].fslot[k]))
+			if (sift_agg_late_key(x, &x->dim[d], k))
 				return true;
 	}
 	foreach_node(Var, v, pull_var_clause((Node *) conds, PVC_RECURSE_PLACEHOLDERS))
-		if (late_col(x, x->rcol[v->varattno - 1].src, x->rcol[v->varattno - 1].slot))
+		if (sift_agg_late_col(x, x->rcol[v->varattno - 1].src, x->rcol[v->varattno - 1].slot))
 			return true;
 	return false;
 }

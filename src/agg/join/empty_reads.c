@@ -201,10 +201,13 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 	{
 		Relids		o_rels = sift_agg_join_rels_of(o);
 		const bool	is_elem = bms_equal(o_rels, elem_rels);
+		const bool	rescans_probe = for_probe && key_raises && !is_elem && bms_overlap(o_rels, elem_rels);
 
 		bms_free(o_rels);
 		if (is_elem)
 			return in_s;
+		if (rescans_probe)
+			return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 	}
 	if (for_probe)
 	{
@@ -461,7 +464,7 @@ path_probe_key_first(PlannerInfo *root, const Path *p, Index fact, Relids dim_re
 
 					ok = ic != NULL && IsA(ic->rinfo->clause, OpExpr) &&
 						bms_is_member(fact, ic->rinfo->clause_relids) &&
-						agg_planned_expr_may_raise(root, (Node *) ic->rinfo->clause);
+						agg_planned_qual_may_raise(root, (Node *) ic->rinfo->clause);
 				}
 				else if (inner->param_info == NULL &&
 						 (sift_agg_join_scan_path(inner) ||

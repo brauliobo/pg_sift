@@ -128,6 +128,21 @@ SELECT $$SELECT count(*) FROM repro_fm f CROSS JOIN LATERAL jsonb_each(f.m) e
 SELECT label, runq(q, false) AS pg, runq(q, true) AS sift
 FROM (VALUES ('inner join', :'inner_query'), ('semi join', :'semi_query')) cases(label, q);
 
+CREATE TABLE repro_empty (group_id int PRIMARY KEY);
+ANALYZE repro_empty;
+
+SELECT label, pushed(q) AS sift_scan, runq(q, false) AS pg, runq(q, true) AS sift
+FROM (VALUES
+  (1, 'left join', $$LEFT JOIN repro_empty g ON g.group_id = e.value::int4$$, 'count(*) AS n, count(g.group_id) AS matched'),
+  (2, 'inner join', $$JOIN repro_empty g ON g.group_id = e.value::int4$$, 'count(*) AS n, count(g.group_id) AS matched'),
+  (3, 'semi join', $$WHERE EXISTS (SELECT 1 FROM repro_empty g WHERE g.group_id = e.value::int4)$$, 'count(*)'),
+  (4, 'anti join', $$WHERE NOT EXISTS (SELECT 1 FROM repro_empty g WHERE g.group_id = e.value::int4)$$, 'count(*)')
+) cases(n, label, tail, counts)
+CROSS JOIN LATERAL (SELECT format('SELECT %s FROM repro_fm f CROSS JOIN LATERAL jsonb_each(f.m) e %s', counts, tail) AS q) stmt
+ORDER BY n;
+
+DROP TABLE repro_empty;
+
 UPDATE repro_fm SET entity_id = 101 WHERE id = 100;
 SELECT pushed(:'join_query') AS sift_scan, runq(:'join_query', false) AS pg, runq(:'join_query', true) AS sift;
 

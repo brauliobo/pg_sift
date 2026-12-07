@@ -22,7 +22,7 @@ BEGIN
 	PERFORM set_config('sift.enable_agg', enabled::text, true);
 	EXECUTE q INTO n;
 	RETURN n::text;
-EXCEPTION WHEN division_by_zero OR invalid_text_representation THEN
+EXCEPTION WHEN division_by_zero OR invalid_text_representation OR numeric_value_out_of_range THEN
 	RETURN SQLSTATE;
 END $$;
 
@@ -57,3 +57,32 @@ LATERAL (SELECT format('SELECT count(*) FROM %I WHERE %s', 'prune_' || am, predi
 ORDER BY n, am;
 
 DROP TABLE prune_col, prune_table;
+
+CREATE TABLE overflow_col (id int, a int, b smallint, c bigint);
+CREATE TABLE overflow_table (LIKE overflow_col) USING sift_table;
+INSERT INTO overflow_col
+SELECT i, CASE i WHEN 1 THEN 2147483647 WHEN 2 THEN '-2147483648'::int ELSE i % 5 END,
+       CASE i WHEN 1 THEN 32767 ELSE i % 5 END,
+       CASE i WHEN 1 THEN 9223372036854775807 ELSE i % 5 END
+FROM generate_series(1, 30000) i;
+INSERT INTO overflow_table SELECT * FROM overflow_col;
+CREATE INDEX ON overflow_col USING sift_col (id, a, b, c);
+VACUUM (FREEZE, ANALYZE) overflow_col, overflow_table;
+
+SELECT label, bool_and(pg_temp.run_prune(q, false) = '22003') AS pg_overflow,
+       bool_and(pg_temp.run_prune(q, true) = '22003') AS sift_overflow
+FROM (VALUES
+	(1, 'addition', '(a + 1) > 0 AND a = ANY(ARRAY[1,1,1,1,1])'),
+	(2, 'subtraction', '(a - 1) > 0 AND a = ANY(ARRAY[1,1,1,1,1])'),
+	(3, 'multiplication', '(a * 2) > 0 AND a = ANY(ARRAY[1,1,1,1,1])'),
+	(4, 'negation', '(-a) > 0 AND a = ANY(ARRAY[1,1,1,1,1])'),
+	(5, 'absolute value', 'abs(a) > 0 AND a = ANY(ARRAY[1,1,1,1,1])'),
+	(6, 'smallint', '(b + 1::smallint) > 0 AND b = ANY(ARRAY[1,1,1,1,1]::smallint[])'),
+	(7, 'bigint', '(c + 1::bigint) > 0 AND c = ANY(ARRAY[1,1,1,1,1]::bigint[])'),
+	(8, 'pushed HAVING', 'a = ANY(ARRAY[1,1,1,1,1]) GROUP BY a HAVING (a + 1) > 0')
+) cases(n, label, tail)
+CROSS JOIN (SELECT 'col' AS am UNION ALL SELECT 'table' WHERE (sift.index_format('overflow_table')).major = 1) methods
+CROSS JOIN LATERAL (SELECT format('SELECT count(*) FROM %I WHERE %s', 'overflow_' || am, tail) AS q) stmt
+GROUP BY n, label ORDER BY n;
+
+DROP TABLE overflow_col, overflow_table;

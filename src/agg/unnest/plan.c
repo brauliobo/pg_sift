@@ -278,7 +278,7 @@ sift_agg_unnest_where_order_unsafe(AggPlan *p, List *rinfos)
 				continue;
 			if (sift_agg_unnest_test_ri(p, ri))
 				where_test = true;
-			else if (agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
+			else if (agg_planned_qual_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			{
 				nontest_raises = true;
 				late_nontest |= where_test;

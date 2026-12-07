@@ -538,8 +538,8 @@ fact_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, rinfos)
-		if (!raises && !ri->pseudoconstant && agg_planned_expr_may_raise(root, (Node *) ri->clause) &&
-			agg_planned_expr_may_raise(root, strip_safe_now_mutator((Node *) ri->clause, root)))
+		if (!raises && !ri->pseudoconstant && agg_planned_qual_may_raise(root, (Node *) ri->clause) &&
+			agg_planned_qual_may_raise(root, strip_safe_now_mutator((Node *) ri->clause, root)))
 			raises = true;
 	return raises;
 }

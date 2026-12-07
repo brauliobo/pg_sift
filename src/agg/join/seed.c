@@ -37,6 +37,7 @@
 #include "agg/expr/pg.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
+#include "agg/unnest/late.h"
 #include "agg/safety.h"
 #include "agg/star/run.h"
 #include "agg/unique_key.h"
@@ -210,11 +211,17 @@ ext_key_probes_raise(PlannerInfo *root, const SiftAggExt *x)
 	bool		raises = x->kexpr != NIL &&
 		(root != NULL ? agg_planned_virtual_expr_may_raise(root, (Node *) x->kexpr) : agg_node_may_raise((Node *) x->kexpr));
 
+	for (int d = 0; d < x->ndims; d++)
+		for (int k = 0; k < x->dim[d].nkeys; k++)
+			if (sift_agg_late_key(x, &x->dim[d], k))
+				return true;
+
 	for (int i = 0; !raises && i < x->nrcol; i++)
 	{
+		const SiftAggCol *c = &x->rcol[i];
 		int			att = i + 1;
 
-		raises = rcol_raises(&x->rcol[i]) && rcol_in_kexpr_walker((Node *) x->kexpr, &att);
+		raises = (rcol_raises(c) || sift_agg_late_col(x, c->src, c->slot)) && rcol_in_kexpr_walker((Node *) x->kexpr, &att);
 	}
 	return raises;
 }
