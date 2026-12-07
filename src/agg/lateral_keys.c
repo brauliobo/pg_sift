@@ -379,12 +379,50 @@ sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 	return q;
 }
 
+static const RestrictInfo *
+fixed_index_key_qual(const IndexPath *path, int col)
+{
+	IndexOptInfo *ix = path->indexinfo;
+
+	foreach_node(IndexClause, ic, path->indexclauses)
+	{
+		if (ic->indexcol != col || ic->lossy)
+			continue;
+		foreach_node(RestrictInfo, ri, ic->indexquals)
+		{
+			OpExpr	   *op;
+			Node	   *rhs;
+			Oid			opno;
+
+			if (!IsA(ri->clause, OpExpr))
+				continue;
+			op = (OpExpr *) ri->clause;
+			if (list_length(op->args) != 2)
+				continue;
+			rhs = lsecond(op->args);
+			opno = op->opno;
+			if (!match_index_to_operand(linitial(op->args), col, ix))
+			{
+				if (!match_index_to_operand(rhs, col, ix))
+					continue;
+				rhs = linitial(op->args);
+				opno = get_commutator(opno);
+			}
+			if (OidIsValid(opno) && get_op_opfamily_strategy(opno, ix->sortopfamily[col]) == BTEqualStrategyNumber &&
+				!contain_var_clause(rhs) && !agg_node_has_outer_ref(rhs, 0) && agg_node_alone(rhs))
+				return ri;
+		}
+	}
+	return NULL;
+}
+
 void
 sift_agg_keys_order(Query *q, List *cols, List *keys, List *probes, const Path *scan)
 {
+	const IndexPath *path = (const IndexPath *) scan;
 	const IndexOptInfo *ix;
 
-	if (!IsA(scan, IndexPath) || (ix = ((const IndexPath *) scan)->indexinfo)->sortopfamily == NULL)
+	if (!IsA(path, IndexPath) || (ix = path->indexinfo)->sortopfamily == NULL)
 		return;
 	for (int c = 0; c < ix->nkeycolumns; c++)
 	{
@@ -392,6 +430,8 @@ sift_agg_keys_order(Query *q, List *cols, List *keys, List *probes, const Path *
 		ListCell   *kl, *pl;
 		SortGroupClause *sgc = NULL;
 
+		if (fixed_index_key_qual(path, c) != NULL)
+			continue;
 		forboth(kl, keys, pl, probes)
 		{
 			const Node *k = lfirst(kl);

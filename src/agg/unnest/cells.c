@@ -535,13 +535,12 @@ vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
 }
 
 int
-sift_agg_cells_vqual_absent_leaf(const SiftAggSpec *spec)
+sift_agg_cells_vqual_absent_leaf(const Node *clause)
 {
-	const Node *clause = list_length(spec->vqual) == 1 ? linitial(spec->vqual) : NULL;
 	const Node *arg = is_notclause(clause) ? (const Node *) get_notclausearg(clause) : NULL;
 	const Var  *v = (const Var *) arg;
 
-	if (spec->naggs == 0 && arg != NULL && IsA(arg, Var) && v->varno == SIFT_AGG_BQ_RELID &&
+	if (arg != NULL && IsA(arg, Var) && v->varno == SIFT_AGG_BQ_RELID &&
 		v->varlevelsup == 0 && sift_agg_vatt_is_presence(v->varattno))
 		return v->varattno - SIFT_AGG_JPRES_VATT;
 	return -1;
@@ -554,12 +553,14 @@ sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 	Oid			vartype = InvalidOid;
 	bool		ok = spec->vqual_prune_n == list_length(spec->vqual);
 
-	if (!ok || spec->vqual == NIL || sift_agg_cells_vqual_absent_leaf(spec) >= 0)
+	if (!ok || spec->vqual == NIL)
 		return ok;
 	foreach_ptr(Node, clause, spec->vqual)
 	{
 		const BoolExpr *or_be = (const BoolExpr *) clause;
 
+		if (spec->naggs == 0 && sift_agg_cells_vqual_absent_leaf(clause) >= 0)
+			continue;
 		ok = !contain_volatile_functions(clause) && !contain_subplans(clause) && !agg_node_may_raise(clause) &&
 			is_orclause(clause) && or_be->args != NIL;
 		for (ListCell *lc = ok ? list_head(or_be->args) : NULL; ok && lc != NULL; lc = lnext(or_be->args, lc))
@@ -580,7 +581,7 @@ sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 		if (!ok)
 			break;
 	}
-	return ok && attno > 0 && (rdim < 0 || vartype == spec->ext->dim[rdim].ftype[0]);
+	return ok && (attno == 0 || rdim < 0 || vartype == spec->ext->dim[rdim].ftype[0]);
 }
 
 bool

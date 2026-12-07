@@ -17,6 +17,7 @@ typedef struct SiftPreaggVqual
 	Oid			vartype;
 	int			attno;
 	int			leaf;
+	List	   *absent_zones;
 	int			nspans;
 	int64		lo[SIFT_PREAGG_VQUAL_MAX_SPANS];
 	int64		hi[SIFT_PREAGG_VQUAL_MAX_SPANS];
@@ -25,7 +26,7 @@ typedef struct SiftPreaggVqual
 typedef struct SiftPreaggElemBind
 {
 	int		   *pred_dim;
-	const SiftPreaggVqual *vq;
+	SiftPreaggVqual *vq;
 	bool		vq_implied;
 	const SiftZone *vq_zones;
 	bool		vq_zones_done;
@@ -70,6 +71,10 @@ extern int32 sift_agg_preagg_month_start_date(int32 month_id, bool *ok);
 
 /* preagg_pred.c: OR-of-ANDs date/time vqual compilation, implication proof, and zone/month verdicts */
 extern SiftPreaggVqual *sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
+										  const struct SiftStarDim *rdim, int range_leaf, int npred, MemoryContext pcx);
+extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o,
+											   const SiftPreaggPredBind *pbind);
 extern bool sift_agg_preagg_vqual_implied(const SiftPreaggVqual *vq, const struct SiftStarDim *dim, int range_leaf);
 extern ZoneVerdict sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 nrows, bool exc);
 extern ZoneVerdict sift_agg_preagg_vqual_month(const SiftPreaggVqual *vq, int32 month_id);

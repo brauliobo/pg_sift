@@ -394,7 +394,7 @@ bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	m->match_cap = 0;
 	old = MemoryContextSwitchTo(m->pcx);
 	*pb = (MapBind) {.gen = o->desc->part_gen,.bound = true,.key_dim = -1,.pbind = {.nf_dim = -1,.nf_want = 2}};
-	if (!sift_agg_preagg_elem_bind_init(&pb->eb, m->spec, o, rdim, m->range_leaf, m->u->ps.npred))
+	if (!sift_agg_preagg_map_vqual_bind(&pb->eb, m->spec, o, rdim, m->range_leaf, m->u->ps.npred, m->pcx))
 	{
 		MemoryContextSwitchTo(old);
 		return;
@@ -449,8 +449,6 @@ bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 	}
 	MemoryContextSwitchTo(old);
 }
-
-/* ---- the cells of a granule ---- */
 
 /* The values of the dimensions of cell grp as row n of the element columns */
 static void
@@ -885,7 +883,6 @@ fold_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDe
 		emit_batch(m, 0, NULL, n);
 	m->has_period_row = false;
 }
-
 static const MapKmapOps kmap_ops = {cell_passes, cell_dims, prep_batch, batch_reset};
 
 bool
@@ -898,8 +895,8 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	uint32		nmatch = 1;
 	MemoryContext old;
 	SiftPreaggGran gran;
-	bool		pruned = false,
-				done = false;
+	ZoneVerdict absence;
+	bool		pruned, done = false;
 
 	if (m->u->pipe->group == NULL || !sift_agg_group_takes_cells(m->u->pipe->group))
 		return false;
@@ -936,14 +933,17 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "dead_rows_in_granule", true);
 		return false;
 	}
-	if (!sift_agg_preagg_elem_post_vis_ok(o, m->pcx, cd,
-										  m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL,
-										  m->range_leaf, m->month_leaf, m->has_count_rows,
-										  m->has_count_rows ? m->dist_rpay : m->rpay,
-										  m->spec->nkeys, &pb->pbind, &pb->eb,
-										  &m->use_vq_cells, &m->use_month_cells,
-										  &m->has_const_month, &m->const_month, &pruned,
-										  &m->match_rows, &m->match_cap, &nmatch) ||
+	absence = sift_agg_preagg_vqual_absence(pb->eb.vq, o, &pb->pbind);
+	pruned = absence == Z_NONE;
+	if (absence == Z_MAYBE ||
+		(!pruned && !sift_agg_preagg_elem_post_vis_ok(o, m->pcx, cd,
+													m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL,
+													m->range_leaf, m->month_leaf, m->has_count_rows,
+													m->has_count_rows ? m->dist_rpay : m->rpay,
+													m->spec->nkeys, &pb->pbind, &pb->eb,
+													&m->use_vq_cells, &m->use_month_cells,
+													&m->has_const_month, &m->const_month, &pruned,
+													&m->match_rows, &m->match_cap, &nmatch)) ||
 		(!pruned && !sift_agg_map_dim_gran_ok(m, o, &pruned)))
 	{
 		note_miss(m, o->rel, "pred_not_in_cube", true);

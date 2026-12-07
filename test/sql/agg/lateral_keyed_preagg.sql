@@ -104,7 +104,97 @@ VACUUM (FREEZE, ANALYZE) a2_facts;
 REINDEX INDEX a2_fact_cube;
 SELECT 'mixed key presence' AS scenario, * FROM pg_temp.check_keyed_cube('2025-01-01', '2025-02-01');
 
-DROP TABLE a2_facts, a2_map, a2_entities;
+CREATE TABLE a2_group_members (entity_id int NOT NULL, group_id int NOT NULL, deleted_at timestamp);
+CREATE UNIQUE INDEX a2_group_active ON a2_group_members (entity_id, group_id) WHERE deleted_at IS NULL;
+INSERT INTO a2_group_members VALUES (1, 10, NULL), (2, 10, NULL), (3, 10, '2025-01-01');
+ALTER TABLE a2_facts ADD COLUMN deleted_at timestamp;
+DROP INDEX a2_fact_cube;
+VACUUM (FREEZE, ANALYZE) a2_group_members, a2_facts;
+CREATE INDEX a2_fact_cube ON a2_facts USING sift_col (id, entity_id, day, deleted_at, doc)
+WITH (key_order = 'entity_id, day',
+      paths = 'doc.mapped astext, doc.blocked astext, doc.items[]{cat astext, sub astext, score float8}',
+      buckets = 'doc.items[].score: [3.0, 6.0]',
+      track_changes = 'ctid',
+      scope = 'group_id: entity_id -> a2_group_members(entity_id, group_id) using a2_group_active');
+
+DROP INDEX a2_map_probe;
+DELETE FROM a2_map WHERE priority > 1;
+CREATE UNIQUE INDEX a2_map_probe ON a2_map (coalesce(tenant_ids, '{}'::int[]), kind, cat, sub);
+VACUUM (FREEZE, ANALYZE) a2_map;
+
+CREATE FUNCTION pg_temp.check_scoped_keys(bound_key text, changed boolean DEFAULT false, blocked boolean DEFAULT false)
+RETURNS TABLE (parity boolean, from_cube boolean, scanned boolean, ordered_probes boolean) LANGUAGE plpgsql AS $$
+DECLARE
+  q text := format($q$
+    WITH periods(period, span) AS (
+      VALUES ('early', daterange('2025-01-12', '2025-01-31', '[]')),
+             ('late', daterange('2025-02-05', '2025-03-15', '[]'))
+    )
+    SELECT p.period, m.mapped, count(*) AS n
+    FROM a2_facts f JOIN a2_entities d ON d.id = f.entity_id
+    JOIN periods p ON f.day <@ p.span
+    CROSS JOIN LATERAL jsonb_to_recordset(f.doc['items']) e(cat text, sub text, score float8)
+    LEFT JOIN LATERAL (
+      SELECT mapped FROM a2_map
+      WHERE %s AND sub = e.sub AND kind = d.kind AND cat = e.cat
+        AND NOT jsonb_exists(f.doc, 'mapped') %s
+      LIMIT 1
+    ) m ON true
+    WHERE f.deleted_at IS NULL
+      AND ((f.day >= DATE '2025-01-12' AND f.day <= DATE '2025-01-31')
+        OR (f.day >= DATE '2025-02-05' AND f.day <= DATE '2025-03-15'))
+      AND f.entity_id IN (SELECT entity_id FROM a2_group_members WHERE group_id IN (10) AND deleted_at IS NULL)
+      AND e.score IS NOT NULL
+    GROUP BY p.period, m.mapped
+  $q$, bound_key, CASE WHEN blocked THEN 'AND NOT jsonb_exists(f.doc, ''blocked'')' ELSE '' END);
+  result_sql text := 'SELECT jsonb_agg(to_jsonb(r) ORDER BY period, mapped) FROM (' || q || ') r';
+  accelerated jsonb;
+  reference jsonb;
+  plan jsonb;
+  keys jsonb;
+  probes int;
+BEGIN
+  SET LOCAL sift.enable_agg = on;
+  EXECUTE result_sql INTO accelerated;
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
+  SELECT n -> 'Plans' -> 0, (n #>> '{Plans,1,Actual Loops}')::int INTO keys, probes
+  FROM jsonb_path_query(plan, 'strict $.** ? (@."Node Type" == "Nested Loop")') n
+  WHERE n #>> '{Plans,0,Custom Plan Provider}' = 'Sift Aggregate'
+    AND n #>> '{Plans,1,Plans,0,Index Name}' = 'a2_map_probe';
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE result_sql INTO reference;
+  parity := accelerated = reference AND jsonb_array_length(reference) > 100
+    AND (NOT changed OR '[{"period":"late","mapped":"overlay","n":1}]'::jsonb <@ reference)
+    AND (NOT changed OR blocked <> ('[{"period":"late","mapped":"changed","n":1}]'::jsonb <@ reference));
+  from_cube := coalesce((keys #>> '{Sift,Granules,Answered From Stored Aggregates}')::int > 0
+    AND keys ->> 'Scope Route' = 'a2_fact_cube (group_id)', false);
+  scanned := coalesce((keys #>> '{Sift,Granules,Scanned}')::int > 0, false);
+  ordered_probes := coalesce((keys ->> 'Group Sort Key Count')::int = 3
+    AND (keys ->> 'Actual Rows')::numeric = probes AND probes > 100, false);
+  RETURN NEXT;
+END $$;
+
+SELECT 'scoped expression key' AS scenario, *
+FROM pg_temp.check_scoped_keys($$coalesce(tenant_ids, '{}'::int[]) = '{}'::int[]$$);
+
+-- Both an updated row and a fresh row introduce keys that the stored cube does not contain.
+INSERT INTO a2_map VALUES ('b', 'changed', 's1', 1, 'changed', NULL), ('b', 'overlay', 's1', 1, 'overlay', NULL);
+UPDATE a2_facts SET doc = '{"blocked":true,"items":[{"cat":"changed","sub":"s1","score":1}]}' WHERE id = 15026;
+INSERT INTO a2_facts (id, entity_id, day, doc)
+VALUES (26001, 2, '2025-02-11', '{"items":[{"cat":"overlay","sub":"s1","score":1}]}');
+SELECT 'scoped dirty and overlay' AS scenario, *
+FROM pg_temp.check_scoped_keys($$coalesce(tenant_ids, '{}'::int[]) = '{}'::int[]$$, true);
+
+SELECT 'scoped two absence checks' AS scenario, *
+FROM pg_temp.check_scoped_keys($$coalesce(tenant_ids, '{}'::int[]) = '{}'::int[]$$, true, true);
+
+DROP INDEX a2_map_probe;
+ALTER TABLE a2_map ADD COLUMN tenant_id int GENERATED ALWAYS AS (coalesce(tenant_ids[1], 0)) STORED;
+CREATE UNIQUE INDEX a2_map_probe ON a2_map (tenant_id, kind, cat, sub);
+VACUUM (FREEZE, ANALYZE) a2_map;
+SELECT 'scoped plain key' AS scenario, * FROM pg_temp.check_scoped_keys('tenant_id = 0');
+
+DROP TABLE a2_facts, a2_map, a2_entities, a2_group_members;
 RESET client_min_messages;
 RESET max_parallel_workers_per_gather;
 RESET max_parallel_maintenance_workers;

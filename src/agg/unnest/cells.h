@@ -28,7 +28,7 @@ extern bool sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElem
  * that cells whose values of it are known to fall in classes the clauses cannot tell apart answer it with one value of each class
  */
 extern uint64 sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee);
-extern int sift_agg_cells_vqual_absent_leaf(const SiftAggSpec *spec);
+extern int sift_agg_cells_vqual_absent_leaf(const Node *clause);
 
 typedef enum SiftMonthUnit
 {

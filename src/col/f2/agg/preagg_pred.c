@@ -22,6 +22,7 @@
 #include "agg/star/star.h"
 #include "agg/unnest/cells.h"
 #include "col/am/preds.h"
+#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/part/pin_scan.h"
@@ -611,7 +612,8 @@ sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
 	if (spec->vqual_prune_n != list_length(spec->vqual))
 		return NULL;
 	vq = palloc0(sizeof(SiftPreaggVqual));
-	absent = sift_agg_cells_vqual_absent_leaf(spec);
+	absent = spec->naggs == 0 && list_length(spec->vqual) == 1 ?
+		sift_agg_cells_vqual_absent_leaf(linitial(spec->vqual)) : -1;
 	if (spec->vqual == NIL)
 	{
 		vq->always_true = true;
@@ -744,6 +746,78 @@ vq_interval_verdict(const SiftPreaggVqual *vq, int64 lo, int64 hi, bool nonnull)
 	return any ? Z_MAYBE : Z_NONE;
 }
 
+typedef struct VqAbsentZone
+{
+	int			leaf;
+	const SiftZone *zones;
+} VqAbsentZone;
+
+bool
+sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
+							   const struct SiftStarDim *rdim, int range_leaf, int npred, MemoryContext pcx)
+{
+	List	   *absent = NIL;
+	List	   *ranges = NIL;
+	SiftAggSpec *range_spec;
+	bool		ok;
+
+	if (spec->naggs != 0 || spec->vqual == NIL)
+		return sift_agg_preagg_elem_bind_init(eb, spec, o, rdim, range_leaf, npred);
+	foreach_ptr(Node, clause, spec->vqual)
+	{
+		const int	logical = sift_agg_cells_vqual_absent_leaf(clause);
+
+		if (logical < 0)
+			ranges = lappend(ranges, clause);
+		else
+		{
+			VqAbsentZone *a = palloc(sizeof(*a));
+
+			a->leaf = sift_f2_offer_leaf(o, logical);
+			if (a->leaf < 0)
+				return false;
+			a->zones = sift_agg_preagg_read_zones(o, pcx, a->leaf);
+			absent = lappend(absent, a);
+		}
+	}
+	if (absent == NIL)
+		return sift_agg_preagg_elem_bind_init(eb, spec, o, rdim, range_leaf, npred);
+	range_spec = palloc(sizeof(*range_spec));
+	*range_spec = *spec;
+	range_spec->vqual = ranges;
+	ok = sift_agg_preagg_elem_bind_init(eb, range_spec, o, rdim, range_leaf, npred);
+	pfree(range_spec);
+	if (ok)
+		eb->vq->absent_zones = absent;
+	return ok;
+}
+
+static ZoneVerdict
+vq_absent_zone(const SiftZone *z)
+{
+	if (z == NULL || !(z->flags & SIFT_ZONE_KEY_EXACT))
+		return Z_MAYBE;
+	return (z->flags & SIFT_ZONE_KEY_ALL_ABSENT) ? Z_ALL : (z->flags & SIFT_ZONE_KEY_ALL_PRESENT) ? Z_NONE : Z_MAYBE;
+}
+
+ZoneVerdict
+sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o, const SiftPreaggPredBind *pbind)
+{
+	ZoneVerdict verdict = Z_ALL;
+
+	foreach_ptr(VqAbsentZone, a, vq->absent_zones)
+	{
+		const bool	exc = sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, a->leaf);
+		const ZoneVerdict zv = vq_absent_zone(a->zones != NULL && !exc ? &a->zones[o->g] : NULL);
+
+		if (zv == Z_NONE)
+			return Z_NONE;
+		if (zv == Z_MAYBE)
+			verdict = Z_MAYBE;
+	}
+	return verdict;
+}
+
 ZoneVerdict
 sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 nrows, bool exc)
 {
@@ -754,11 +828,7 @@ sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 
 	if (z == NULL || exc)
 		return Z_MAYBE;
 	if (vq->key_absent)
-	{
-		if (!(z->flags & SIFT_ZONE_KEY_EXACT))
-			return Z_MAYBE;
-		return (z->flags & SIFT_ZONE_KEY_ALL_ABSENT) ? Z_ALL : (z->flags & SIFT_ZONE_KEY_ALL_PRESENT) ? Z_NONE : Z_MAYBE;
-	}
+		return vq_absent_zone(z);
 	if (z->flags & SIFT_ZONE_NONE)
 		return Z_NONE;
 	if (!sift_zone_has_int_range(z) || (z->flags & (SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN)))
