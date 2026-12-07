@@ -439,7 +439,11 @@ sift_agg_join_has_custom_path(const Path *p)
 	{
 		const SetOpPath *sp = (const SetOpPath *) p;
 
+#if PG_VERSION_NUM >= 180000
 		return sift_agg_join_has_custom_path(sp->leftpath) || sift_agg_join_has_custom_path(sp->rightpath);
+#else
+		return sift_agg_join_has_custom_path(sp->subpath);
+#endif
 	}
 	if (IsA(p, RecursiveUnionPath))
 	{
