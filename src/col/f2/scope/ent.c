@@ -280,6 +280,8 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	SiftF2ScopeParts	   *p = arg;
 	uint32		g;
 	SiftF2ScopeSlot	   *s = sift_f2s_slot_of(p, gidx, &g);
+	MemoryContext p_cx = GetMemoryChunkContext(p);
+	MemoryContext old_cx = MemoryContextSwitchTo(p_cx);
 
 	if (p->cube_live)
 	{
@@ -296,6 +298,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 	}
 	if (sift_f2s_preagg_single_day(p, s, g, &p->all, &p->months, &p->days))
 	{
+		MemoryContextSwitchTo(old_cx);
 		*c = (SiftScopeGranCube) {.all = &p->all,.months = &p->months,.days = &p->days};
 		return;
 	}
@@ -305,7 +308,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 		if (!p->has_last_gidx || p->last_gidx != gidx)
 		{
 			if (p->last_cx == NULL)
-				p->last_cx = sift_mem_allocset_create(GetMemoryChunkContext(p), "sift scope last granule");
+				p->last_cx = sift_mem_allocset_create(p_cx, "sift scope last granule");
 			else
 				MemoryContextReset(p->last_cx);
 			old = MemoryContextSwitchTo(p->last_cx);
@@ -322,6 +325,7 @@ src_cube(void *arg, uint32 gidx, SiftScopeGranCube *c)
 			sift_sday_add_rows(&p->days, p->sc->shape, &p->last_rows, NULL, p->last_rows.n, NULL, p->sc->bin_cut);
 		}
 	}
+	MemoryContextSwitchTo(old_cx);
 	*c = (SiftScopeGranCube) {.all = &p->all,.months = &p->months,.days = &p->days};
 }
 

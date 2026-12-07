@@ -28,16 +28,31 @@
 #include "core/parbuild.h"
 #include "core/tempfile.h"
 
-#define SIFT_STAGE_DSA_TRANCHE	"sift_f2_build_dsa"
+#define SIFT_STAGE_DSA_TRANCHE		"sift_f2_build_dsa"
+#define SIFT_BUILD_COMMIT_TRANCHE	"sift_f2_build_commit"
+
+static int
+named_tranche(int *slot, const char *name)
+{
+	if (*slot <= 0)
+		*slot = sift_tranche_shared(name);
+	return *slot;
+}
 
 static int
 stage_dsa_tranche(void)
 {
 	static int	tranche = 0;
 
-	if (tranche <= 0)
-		tranche = sift_tranche_shared(SIFT_STAGE_DSA_TRANCHE);
-	return tranche;
+	return named_tranche(&tranche, SIFT_STAGE_DSA_TRANCHE);
+}
+
+static int
+build_commit_tranche(void)
+{
+	static int	tranche = 0;
+
+	return named_tranche(&tranche, SIFT_BUILD_COMMIT_TRANCHE);
 }
 
 typedef struct F2BuildShared
@@ -59,6 +74,8 @@ typedef struct F2BuildShared
 	bool		tiny;
 	dsa_pointer fuse_dp;		/* the summaries written with the parts (col/f2/scope/build_fused.c), InvalidDsaPointer: built after them */
 	SiftF2BuildGens gens;
+	int			commit_tranche;
+	LWLock		commit_lock;
 	SharedFileSet fileset;
 	SiftF2StageClaims claims;
 	pg_atomic_uint64 pool_used;
@@ -268,6 +285,8 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 		.fuse_dp = InvalidDsaPointer
 	};
 	SpinLockInit(&sh->mutex);
+	sh->commit_tranche = build_commit_tranche();
+	LWLockInitialize(&sh->commit_lock, sh->commit_tranche);
 	sift_par_barrier_init(&sh->phase);
 	if (lay->nranges > 1)
 		init_ranged(sh, lay, index, info, leader, ldr->pcxt->seg);
@@ -340,7 +359,7 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 
 	if (ranged)
 	{
-		sift_f2_build_share(leader, NULL, &sh->gens);
+		sift_f2_build_share(leader, NULL, &sh->gens, NULL);
 		sift_f2_build_use_range_out(leader, RANGE_OUT_OF(sh));
 		sift_f2_build_stage_begin(leader, true, sh->direct_spill, sh->est_worker_stage_bytes,
 								  0, sh->nparticipants, dsa, &sh->fileset, ldr->parts, &sh->pool_used
@@ -350,7 +369,7 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 			);
 	}
 	else
-		sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens);
+		sift_f2_build_share(leader, hand_of(ldr->parts), &sh->gens, &sh->commit_lock);
 	sift_par_barrier_await(phase, np, WAIT_EVENT_PARALLEL_CREATE_INDEX_SCAN);
 	if (!ranged)
 		sift_par_barrier_finish(phase);
@@ -503,7 +522,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 		{
 			sift_f2_build_use_ranges(bs, (const SiftF2BuildRange *) ((const char *) sh + sh->range_offset), sh->range_count);
 			sift_f2_build_use_range_out(bs, RANGE_OUT_OF(sh));
-			sift_f2_build_share(bs, NULL, &sh->gens);
+			sift_f2_build_share(bs, NULL, &sh->gens, NULL);
 			SharedFileSetAttach(&sh->fileset, seg);
 			sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
 			dsa = dsa_attach_in_place((char *) sh + sh->dsa_offset, seg);
@@ -515,7 +534,10 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 				);
 		}
 		else
-			sift_f2_build_share(bs, hand_of(w.parts), &sh->gens);
+		{
+			sift_tranche_register(sh->commit_tranche, SIFT_BUILD_COMMIT_TRANCHE);
+			sift_f2_build_share(bs, hand_of(w.parts), &sh->gens, &sh->commit_lock);
+		}
 		if (sh->sort_offset != 0)
 		{
 			sort.sharedsort = (Sharedsort *) ((char *) sh + sh->sort_offset);

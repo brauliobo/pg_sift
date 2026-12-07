@@ -514,6 +514,7 @@ sift_f2s_build_scratch(ScopeBuilder one, Relation heap, Relation rel, SiftF2Stor
 
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
+	sift_mem_trim_os();
 	return ref;
 }
 

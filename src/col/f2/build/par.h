@@ -6,6 +6,7 @@
 #define SIFT_F2_BUILD_PAR_H
 
 #include "port/atomics.h"
+#include "storage/lwlock.h"
 #include "storage/sharedfileset.h"
 #include "utils/dsa.h"
 
@@ -30,8 +31,8 @@ typedef struct SiftF2BuildHand
 	SiftPartDesc parts[SIFT_PARTLIST_CAP];
 } SiftF2BuildHand;
 
-/* The participant leaves the parts it ends with in hand, and takes the generations of its runs from gens, instead of committing and asking the manifest */
-extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens);
+/* The participant leaves the parts it ends with in hand, takes the generations of its runs from gens, and serializes any intermediate manifest or delete commits with commit_lock (PostgreSQL lock groups let parallel workers pass each other's LockPage) */
+extern void sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens, LWLock *commit_lock);
 
 /* The leader: the parts of the hands[0 .. n) and its own are committed together; whether any of them is tiny is the answer of sift_f2_build_tiny */
 extern void sift_f2_build_commit_hands(SiftF2Build *leader, const SiftF2BuildHand *hands, int n);

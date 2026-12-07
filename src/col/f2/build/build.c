@@ -82,8 +82,59 @@ commit_parts(BuildState *bs, const SiftPartDesc *parts, int n)
 static void
 commit_written(BuildState *bs)
 {
-	commit_parts(bs, bs->written, bs->nwritten);
-	bs->nwritten = 0;
+	const uint32 holdoff = InterruptHoldoffCount;
+
+	if (bs->commit_lock != NULL)
+		LWLockAcquire(bs->commit_lock, LW_EXCLUSIVE);
+	PG_TRY();
+	{
+		commit_parts(bs, bs->written, bs->nwritten);
+		bs->nwritten = 0;
+	}
+	PG_CATCH();
+	{
+		if (bs->commit_lock != NULL)
+		{
+			InterruptHoldoffCount = holdoff + 1;
+			LWLockRelease(bs->commit_lock);
+		}
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (bs->commit_lock != NULL)
+		LWLockRelease(bs->commit_lock);
+}
+
+static void
+commit_run_tail(BuildState *bs)
+{
+	const uint32 holdoff = InterruptHoldoffCount;
+
+	if (bs->nended == 0)
+		return;
+	if (bs->commit_lock != NULL)
+		LWLockAcquire(bs->commit_lock, LW_EXCLUSIVE);
+	PG_TRY();
+	{
+		if (bs->nwritten > 0)
+		{
+			commit_parts(bs, bs->written, bs->nwritten);
+			bs->nwritten = 0;
+		}
+		write_ended(bs);
+	}
+	PG_CATCH();
+	{
+		if (bs->commit_lock != NULL)
+		{
+			InterruptHoldoffCount = holdoff + 1;
+			LWLockRelease(bs->commit_lock);
+		}
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (bs->commit_lock != NULL)
+		LWLockRelease(bs->commit_lock);
 }
 
 static void
@@ -174,9 +225,7 @@ write_run(BuildState *bs)
 	}
 	else
 		write_part_rb(bs, bs->rb, SIFT_PART_FLAG_BUILT | (cut.epoch_kind != SIFT_EPOCH_NONE && sift_epoch_cut_splits(&cut, &bs->f->spec) ? sift_epoch_part_flag(&cut, single_ep) : 0));
-	if (bs->nended > 0 && bs->nwritten > 0)
-		commit_written(bs);
-	write_ended(bs);
+	commit_run_tail(bs);
 	{
 		Size		run_freed = MemoryContextMemAllocated(bs->runcx, true);
 
@@ -641,10 +690,11 @@ sift_f2_build_scan(SiftF2Build *bs, IndexInfo *info, TableScanDesc scan, bool pr
 }
 
 void
-sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens)
+sift_f2_build_share(SiftF2Build *bs, SiftF2BuildHand *hand, SiftF2BuildGens *gens, LWLock *commit_lock)
 {
 	bs->hand = hand;
 	bs->gens = gens;
+	bs->commit_lock = commit_lock;
 }
 
 void

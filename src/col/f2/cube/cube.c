@@ -20,13 +20,7 @@
 #define SIFT_AGG_USECS_PER_DAY	INT64CONST(86400000000)
 #define DAYS_1970_TO_2000	10957
 
-static inline int64
-floor_div(int64 a, int64 b)
-{
-	int64		q = a / b;
-
-	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
-}
+static inline int64 floor_div(int64 a, int64 b) { int64 q = a / b; return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q; }
 
 /* Hinnant's civil-from-days: the proleptic Gregorian date of a day count since 1970-01-01 */
 static void
@@ -306,47 +300,6 @@ sift_scube_bytes(const SiftScopeCubeAcc *a)
 
 /* 2. The distinct sets */
 
-static inline void
-dset_mark_overflow(SiftScopeDSet *s)
-{
-	if (s->ids != NULL)
-		pfree(s->ids);
-	s->ids = NULL;
-	s->n = s->sorted = s->cap = 0;
-	s->overflow = true;
-}
-
-static void
-dset_norm(SiftScopeDSet *s)
-{
-	uint32	   *merged;
-	uint32		i = 0,
-				j,
-				u = 0;
-
-	if (s->overflow || s->sorted == s->n)
-		return;
-	qsort(s->ids + s->sorted, s->n - s->sorted, sizeof(uint32), sift_cmp_u32);
-	merged = palloc(sizeof(uint32) * s->n);
-	j = s->sorted;
-	while (i < s->sorted || j < s->n)
-	{
-		uint32		v = (j == s->n || (i < s->sorted && s->ids[i] <= s->ids[j])) ? s->ids[i++] : s->ids[j++];
-
-		if (u == 0 || merged[u - 1] != v)
-			merged[u++] = v;
-	}
-	if (u > SIFT_SCOPE_DSET_CAP)
-	{
-		pfree(merged);
-		dset_mark_overflow(s);
-		return;
-	}
-	memcpy(s->ids, merged, sizeof(uint32) * u);
-	pfree(merged);
-	s->n = s->sorted = u;
-}
-
 void
 sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 n)
 {
@@ -356,24 +309,37 @@ sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 
 		return;
 	if (s == NULL)
 		s = a->dset[d] = palloc0(sizeof(*s));
-	if (s->overflow)
-		return;
-	if (ids == NULL)
+	if (s->overflow || ids == NULL)
+		return (void) (ids == NULL ? sift_dset_mark_overflow(s) : (void) 0);
+	while (n > 0 && !s->overflow)
 	{
-		dset_mark_overflow(s);
-		return;
+		uint32		take;
+
+		if (s->n == SIFT_SCOPE_DSET_CAP)
+		{
+			sift_dset_norm(s);
+			if (s->overflow)
+				return;
+			if (s->n == SIFT_SCOPE_DSET_CAP)
+			{
+				if (!sift_dset_full_has(s, ids, n))
+					sift_dset_mark_overflow(s);
+				return;
+			}
+		}
+		take = Min(n, SIFT_SCOPE_DSET_CAP - s->n);
+		if (s->n + take > s->cap)
+		{
+			s->cap = Min(Max(Max(s->cap * 2, 16), s->n + take), SIFT_SCOPE_DSET_CAP);
+			s->ids = s->ids == NULL ? palloc(sizeof(uint32) * s->cap) : repalloc(s->ids, sizeof(uint32) * s->cap);
+		}
+		memcpy(s->ids + s->n, ids, sizeof(uint32) * take);
+		s->n += take;
+		ids += take;
+		n -= take;
+		if (s->n - s->sorted > Max(64, s->sorted) || s->n >= SIFT_SCOPE_DSET_CAP)
+			sift_dset_norm(s);
 	}
-	if (s->n + n > s->cap)
-	{
-		s->cap = Max(Max(s->cap * 2, 16), s->n + n);
-		s->ids = s->ids == NULL ? palloc(sizeof(uint32) * s->cap) : repalloc(s->ids, sizeof(uint32) * s->cap);
-	}
-	memcpy(s->ids + s->n, ids, sizeof(uint32) * n);
-	s->n += n;
-	if (s->n - s->sorted > Max(64, s->sorted))
-		dset_norm(s);
-	if (!s->overflow && s->n > SIFT_SCOPE_DSET_CAP)
-		dset_norm(s);
 }
 
 const uint32 *
@@ -386,7 +352,7 @@ sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n)
 		*n = 0;
 		return NULL;
 	}
-	dset_norm(s);
+	sift_dset_norm(s);
 	*n = s->n;
 	return s->ids;
 }

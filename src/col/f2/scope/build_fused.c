@@ -831,15 +831,14 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 
 /* The parts of the manifest as scope s of the header reads them, in the current context */
 static SiftF2ScopeParts *
-manifest_parts(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftManifestRead *mr, int s, uint8 flags, SiftScopePairMap *pm)
+manifest_parts(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftManifestRead *mr, int s, uint8 flags, SiftF2ScopeCfg *cfg, SiftScopePairMap *pm)
 {
-	SiftF2ScopeCfg cfg;
 	SiftF2ScopeParts *p;
 
 	*pm = sift_f2s_fuse_pm_view(fz->h, &fz->h->scope[s]);
 	pm->from_btree &= !(flags & SIFT_SCOPEREF_PREBUILT);
-	sift_f2s_fuse_cfg(fz->index, store, &fz->h->scope[s], &fz->h->scope[s].maps, &cfg);
-	p = sift_f2s_parts_new(fz->index, store, fz->heap, &cfg, fz->snap, pm, sift_f2s_parts_in_manifest(mr));
+	sift_f2s_fuse_cfg(fz->index, store, &fz->h->scope[s], &fz->h->scope[s].maps, cfg);
+	p = sift_f2s_parts_new(fz->index, store, fz->heap, cfg, fz->snap, pm, sift_f2s_parts_in_manifest(mr));
 	sift_f2s_parts_of_manifest(p, mr);
 	return p;
 }
@@ -854,9 +853,10 @@ scopes_holding(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftManifestRead *
 	{
 		MemoryContext scx = sift_mem_allocset_create(CurrentMemoryContext, "sift scope fused check");
 		MemoryContext prev = MemoryContextSwitchTo(scx);
+		SiftF2ScopeCfg cfg;
 		SiftScopePairMap pm;
 
-		if (mr->n > 0 && holds(fz, store, s, manifest_parts(fz, store, mr, s, flags, &pm), &pm))
+		if (mr->n > 0 && holds(fz, store, s, manifest_parts(fz, store, mr, s, flags, &cfg, &pm), &pm))
 			held |= 1u << s;
 		MemoryContextSwitchTo(prev);
 		MemoryContextDelete(scx);
@@ -899,6 +899,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 		{
 			MemoryContext scx;
 			MemoryContext prev;
+			SiftF2ScopeCfg cfg;
 			SiftScopePairMap pm;
 			SiftF2ScopeParts *p;
 
@@ -906,7 +907,7 @@ sift_f2_scope_fuse_finish(SiftF2ScopeFuse *fz, uint8 flags)
 				continue;
 			scx = sift_mem_allocset_create(cx, "sift scope fused one");
 			prev = MemoryContextSwitchTo(scx);
-			p = manifest_parts(fz, store, &mr, s, flags, &pm);
+			p = manifest_parts(fz, store, &mr, s, flags, &cfg, &pm);
 			if (nrefs > 0)
 				SIFT_F2_GATE(SIFT_F2_GATE_SCOPE_NEXT);
 			refs[nrefs] = merge_scope(fz, s, p, &pm, (flags & SIFT_SCOPEREF_PREBUILT) != 0);
