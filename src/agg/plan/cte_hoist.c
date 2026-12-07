@@ -900,6 +900,22 @@ sift_cte_restore_deferred_fences(const List *fences)
 	}
 }
 
+bool
+sift_cte_join_needs_deferred_fence(const PlannerInfo *root)
+{
+	foreach_node(RangeTblEntry, rte, root->parse->rtable)
+		if (rte->rtekind == RTE_FUNCTION)
+			foreach_node(RangeTblFunction, rtf, rte->functions)
+				if (IsA(rtf->funcexpr, FuncExpr))
+				{
+					const FuncExpr *fe = castNode(FuncExpr, rtf->funcexpr);
+
+					if (fe->location <= SIFT_DEFERRED_LOC_BASE && sift_cte_is_jsonb_srf_oid(fe->funcid))
+						return true;
+				}
+	return false;
+}
+
 static void
 hit_deferred_in_plan(const Plan *p, int n_fences, Bitmapset **hits)
 {

@@ -16,6 +16,7 @@
 #include "agg/ext.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/cte_hoist.h"
 #include "agg/plan/int.h"
 #include "agg/scope/route.h"
 #include "agg/vexpr.h"
@@ -250,6 +251,25 @@ sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 	return (Path *) create_agg_path(root, out, in, agg_target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, agg_having, &costs, groups);
 }
 
+/* add_path can free a dominated path's top node, but its inputs remain in the planner context. */
+static Path *
+retain_group_path(const Path *path)
+{
+	Size		size;
+	Path	   *copy;
+
+	switch (nodeTag(path))
+	{
+		case T_AggPath: size = sizeof(AggPath); break;
+		case T_GroupPath: size = sizeof(GroupPath); break;
+		case T_GroupingSetsPath: size = sizeof(GroupingSetsPath); break;
+		case T_ProjectionPath: size = sizeof(ProjectionPath); break;
+		default: return NULL;
+	}
+	copy = palloc(size);
+	return memcpy(copy, path, size);
+}
+
 Path *
 sift_agg_postgres_join_path(AggPlan *p)
 {
@@ -257,7 +277,9 @@ sift_agg_postgres_join_path(AggPlan *p)
 	RelOptInfo	native = *p->out;
 	Path	   *best;
 
-	if (root->tuple_fraction != 0.0 || root->parse->limitCount != NULL || root->parse->limitOffset != NULL)
+	/* A native recordset scan would reopen the evaluation-order proof for an inlined CTE. */
+	if (root->tuple_fraction != 0.0 || root->parse->limitCount != NULL || root->parse->limitOffset != NULL ||
+		sift_cte_join_needs_deferred_fence(root))
 		return NULL;
 	native.pathlist = NIL;
 	foreach_ptr(Path, path, p->out->pathlist)
@@ -268,7 +290,7 @@ sift_agg_postgres_join_path(AggPlan *p)
 	set_cheapest(&native);
 	best = native.cheapest_total_path;
 	return pathkeys_contained_in(root->sort_pathkeys, best->pathkeys) &&
-		pathkeys_contained_in(root->distinct_pathkeys, best->pathkeys) && pathkeys_contained_in(root->window_pathkeys, best->pathkeys) ? best : NULL;
+		pathkeys_contained_in(root->distinct_pathkeys, best->pathkeys) && pathkeys_contained_in(root->window_pathkeys, best->pathkeys) ? retain_group_path(best) : NULL;
 }
 
 static int

@@ -1,6 +1,9 @@
 \pset format unaligned
 SET client_min_messages = warning;
 CREATE EXTENSION pg_sift;
+CREATE EXTENSION dblink;
+SELECT dblink_connect('writer', format('dbname=%L user=%L port=%L host=%L', current_database(), current_user,
+                                       current_setting('port'), split_part(current_setting('unix_socket_directories'), ',', 1)));
 \ir test/common/sql/agg/base.sql
 SET jit = off;
 SET max_parallel_maintenance_workers = 0;
@@ -44,6 +47,9 @@ DECLARE j jsonb;
 BEGIN
   EXECUTE format('EXPLAIN (ANALYZE %s, FORMAT JSON) EXECUTE %I', CASE WHEN do_analyze THEN 'true' ELSE 'false' END, statement) INTO j;
   RETURN CASE WHEN jsonb_path_exists(j, 'lax $.**."Aggregate Source" ? (@ == "PostgreSQL")') THEN 'PostgreSQL fallback'
+              WHEN jsonb_path_exists(j, 'lax $.**."Custom Plan Provider" ? (@ == "Sift Two-Level Aggregate")') THEN 'Sift Two-Level Aggregate'
+              WHEN jsonb_path_exists(j, 'lax $.** ? (@."Custom Plan Provider" == "Sift Aggregate")') AND
+                   jsonb_path_exists(j, 'lax $.**."Node Type" ? (@ == "Limit")') THEN 'Sift Aggregate with keyed lookup'
               WHEN jsonb_path_exists(j, 'lax $.**."Custom Plan Provider" ? (@ == "Sift Aggregate")') THEN 'Sift Aggregate'
               WHEN jsonb_path_exists(j, 'lax $.** ? (@."Node Type" == "Gather" && @.Plans[0]."Node Type" == "Hash Join"
                  && @.Plans[0]."Parallel Aware" == false && @.Plans[0].Plans[0]."Relation Name" == "rating_facts"
@@ -60,6 +66,7 @@ END $$;
 SET max_parallel_workers_per_gather = 0;
 PREPARE ratings_serial AS :q;
 SELECT pg_temp.plan_source('ratings_serial', false);
+SELECT runq(:'q', false) = runq(:'q', true) AS serial_clean_parity;
 
 SET max_parallel_workers_per_gather = 2;
 SET sift.enable_agg = off;
@@ -75,7 +82,10 @@ DELETE FROM rating_members;
 SELECT pg_temp.plan_source('ratings_parallel', true);
 SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
 
-INSERT INTO rating_facts VALUES (703, 1, date '2025-01-01', '{"overall":"10"}', '');
+SELECT dblink_exec('writer', $$INSERT INTO rating_facts VALUES (703, 1, date '2025-01-01', '{"overall":"10"}', '')$$);
+SET max_parallel_workers_per_gather = 0;
+SELECT pg_temp.plan_source('ratings_serial', true);
+SET max_parallel_workers_per_gather = 2;
 SELECT pg_temp.plan_source('ratings_parallel', true);
 INSERT INTO rating_members VALUES (1);
 SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
@@ -101,5 +111,89 @@ DEALLOCATE ratings_native;
 DEALLOCATE ratings_serial;
 DEALLOCATE ratings_parallel;
 DROP TABLE rating_facts, rating_members;
+
+RESET enable_nestloop;
+RESET enable_mergejoin;
+RESET cpu_tuple_cost;
+RESET random_page_cost;
+RESET seq_page_cost;
+SET sift.agg_force = on;
+SET max_parallel_workers_per_gather = 0;
+CREATE TABLE facts(id int PRIMARY KEY, entity_id int, event_date date, deleted_at timestamptz, metrics jsonb, doc jsonb);
+CREATE TABLE entities(id int PRIMARY KEY, kind text);
+CREATE TABLE members(entity_id int, group_id int, deleted_at timestamptz);
+CREATE TABLE mapping(scope_ids int[], kind text, cat text, sub text, dst_cat text, dst_sub text);
+CREATE UNIQUE INDEX mapping_key ON mapping(kind, cat, sub, coalesce(scope_ids, '{}'::int[]));
+INSERT INTO entities SELECT i, 'a' FROM generate_series(1,20) i;
+INSERT INTO members SELECT i,1,NULL FROM generate_series(1,20) i;
+INSERT INTO mapping VALUES (NULL,'a','b','c','d','e');
+INSERT INTO mapping SELECT NULL, 'a', 'b' || i, 'c', 'd', 'e' FROM generate_series(1, 10000) i;
+INSERT INTO facts
+SELECT i, i % 20 + 1, '2025-01-01', NULL, '{"overall":10}', '{"items":[{"cat":"b","sub":"c","score":2}]}'
+FROM generate_series(1, 1000) i;
+CREATE INDEX facts_col ON facts USING sift_col(id, entity_id, event_date, deleted_at, metrics, doc)
+WITH (paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}');
+ANALYZE facts, entities, members, mapping;
+SELECT $q$
+SELECT f.id, CASE WHEN jsonb_exists(f.doc, 'mapped') THEN o.cat ELSE rm.dst_cat END AS cat, min(o.score) AS score
+FROM facts f
+JOIN entities e ON e.id = f.entity_id
+JOIN members gm ON gm.entity_id = e.id AND gm.group_id = 1 AND gm.deleted_at IS NULL
+JOIN (VALUES (daterange('2024-01-01', '2025-12-31', '[]'))) per(days) ON f.event_date <@ per.days
+CROSS JOIN LATERAL jsonb_to_recordset(f.doc['items']) AS o(cat text, sub text, pol text, score float8)
+LEFT JOIN LATERAL (
+  SELECT lm.dst_cat, lm.dst_sub FROM mapping lm
+  WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[] AND lm.dst_cat IS NOT NULL
+    AND lm.kind = e.kind AND lm.cat = o.cat AND lm.sub = o.sub AND NOT jsonb_exists(f.doc, 'mapped')
+  LIMIT 1
+) rm ON true
+WHERE f.deleted_at IS NULL AND f.event_date BETWEEN '2024-01-01' AND '2025-12-31'
+  AND CAST(f.metrics->>'overall' AS float8) = 10 AND o.score IS NOT NULL
+GROUP BY 1,2
+$q$ AS arm \gset
+SELECT format('SELECT cat, min(score) AS score FROM (%s UNION ALL %s) a GROUP BY cat', :'arm', :'arm') AS two \gset
+
+CREATE FUNCTION pg_temp.rows_of(statement text) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE r record;
+DECLARE rows jsonb := '[]';
+BEGIN
+  FOR r IN EXECUTE format('EXECUTE %I', statement) LOOP
+    rows := rows || to_jsonb(r);
+  END LOOP;
+  RETURN (SELECT coalesce(jsonb_agg(row ORDER BY row), '[]') FROM jsonb_array_elements(rows) AS t(row));
+EXCEPTION WHEN OTHERS THEN RETURN to_jsonb(SQLSTATE || ' ' || SQLERRM);
+END $$;
+
+SET sift.enable_agg = off;
+PREPARE native_arm AS :arm;
+PREPARE native_two AS :two;
+SELECT pg_temp.plan_source('native_arm', false), pg_temp.plan_source('native_two', false);
+SET sift.enable_agg = on;
+PREPARE sift_arm AS :arm;
+PREPARE sift_two AS :two;
+SELECT pg_temp.plan_source('sift_arm', false), pg_temp.plan_source('sift_two', false);
+SELECT pg_temp.rows_of('sift_arm') = pg_temp.rows_of('native_arm') AS single_clean,
+       pg_temp.rows_of('sift_two') = pg_temp.rows_of('native_two') AS two_clean,
+       pg_temp.rows_of('sift_two') AS two_rows;
+
+SELECT dblink_exec('writer', $$INSERT INTO facts VALUES
+  (1001, 1, '2025-01-01', NULL, '{"overall":"10"}', '{"items":[{"cat":"b","sub":"c","score":1}]}')$$);
+SELECT pg_temp.plan_source('sift_arm', true), pg_temp.plan_source('sift_two', true);
+SELECT pg_temp.rows_of('sift_arm') = pg_temp.rows_of('native_arm') AS single_fallback,
+       pg_temp.rows_of('sift_two') = pg_temp.rows_of('native_two') AS two_fallback,
+       pg_temp.rows_of('sift_two') AS two_rows;
+
+SELECT dblink_exec('writer', $$UPDATE facts SET metrics = '{"overall":"bad"}' WHERE id = 1001$$);
+SELECT pg_temp.rows_of('sift_arm') = pg_temp.rows_of('native_arm') AS single_error,
+       pg_temp.rows_of('sift_two') = pg_temp.rows_of('native_two') AS two_error,
+       pg_temp.rows_of('sift_two') AS error;
+
+DEALLOCATE native_arm;
+DEALLOCATE native_two;
+DEALLOCATE sift_arm;
+DEALLOCATE sift_two;
+DROP TABLE facts, entities, members, mapping;
+SELECT dblink_disconnect('writer');
+DROP EXTENSION dblink;
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);
 DROP EXTENSION pg_sift;

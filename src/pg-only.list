@@ -103,6 +103,7 @@ agg/lateral_keys.c
 agg/lateral_keys.h
 agg/lateral_plan.c
 agg/lateral_plan.h
+agg/lateral_refs.c
 agg/live.c
 agg/live.h
 agg/node_hash.c

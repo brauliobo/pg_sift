@@ -974,9 +974,9 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 		List	   *dims = list_copy_head(best->custom_paths, spec->ext->ndims);
 
 		sift_agg_exists_adopt_inits(root, spec->ext);
-		sift_agg_lateral_adopt(root, dims);
 		sift_agg_dim_keys_plan(root, dims);
 		sift_agg_ext_resolve(spec->ext, custom_plans);
+		sift_agg_lateral_adopt(root, dims, custom_plans);
 		cs->custom_private = sift_agg_spec_pack(spec);
 	}
 	cs->methods = spec->rows ? &sift_agg_ordered_plan_methods : &sift_agg_plan_methods;

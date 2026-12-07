@@ -49,7 +49,8 @@ extern bool sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, cons
 extern bool sift_agg_lateral_join_exists_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at,
 											 const SubPlan *sp, int outer_resid_len, int ndims);
 
-/* The plan of the node is made: the relations of its dimensions stand for the sub-selects they replace (their plans are read by set_plan_references) */
-extern void sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths);
+/* Register the subroots used by the dimension plans for set_plan_references. */
+extern void sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths, const List *dim_plans);
+extern void sift_agg_lateral_register(PlannerInfo *root, RelOptInfo *dim, Plan *plan);
 
 #endif							/* SIFT_AGG_LATERAL_PLAN_H */

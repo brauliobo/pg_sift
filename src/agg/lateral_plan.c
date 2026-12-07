@@ -973,23 +973,10 @@ sift_agg_lateral_join_exists_dim(PlannerInfo *root, PlannerInfo *home, const Ind
 }
 
 void
-sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths)
+sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths, const List *dim_plans)
 {
-	foreach_ptr(Path, path, dim_paths)
-	{
-		RelOptInfo *dim = path->parent;
-		RelOptInfo *slot;
-		Alias	   *eref;
+	ListCell   *pc, *sc;
 
-		if (dim->relid == 0 || dim->rtekind != RTE_SUBQUERY)
-			continue;
-		slot = root->simple_rel_array[dim->relid];
-		if (slot != NULL && slot->subroot == dim->subroot)
-			continue;
-		root->simple_rel_array[dim->relid] = dim;
-		eref = planner_rt_fetch(dim->relid, root)->eref;
-		foreach_node(TargetEntry, te, dim->subroot->processed_tlist)
-			if (!te->resjunk && te->resno > list_length(eref->colnames))
-				eref->colnames = lappend(eref->colnames, makeString(te->resname));
-	}
+	forboth(pc, dim_paths, sc, dim_plans)
+		sift_agg_lateral_register(root, ((Path *) lfirst(pc))->parent, lfirst(sc));
 }

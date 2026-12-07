@@ -7,6 +7,7 @@
 #include "postgres.h"
 
 #include "nodes/parsenodes.h"
+#include "nodes/pathnodes.h"
 #include "nodes/primnodes.h"
 
 /* Return [target, parent, ..., top] (innermost-first), or list_make1(target) if top is NULL/not found */
@@ -40,5 +41,7 @@ extern bool sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const Li
 
 /* Free a List of Lists without touching element nodes */
 extern void sift_cte_free_list_of_lists(List *lists);
+
+extern bool sift_cte_join_needs_deferred_fence(const PlannerInfo *root);
 
 #endif							/* SIFT_AGG_PLAN_CTE_HOIST_H */
