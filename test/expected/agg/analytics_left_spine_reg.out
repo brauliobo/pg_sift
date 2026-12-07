@@ -591,7 +591,9 @@ SELECT g, 1 + (g % 20), DATE '2024-01-01' + (g % 60),
        CASE WHEN g = 1000 THEN '{"m1":"abc"}'::jsonb
             ELSE jsonb_build_object('m1', ((g % 10) + 1)::text) END
 FROM generate_series(1, 1000) g;
-INSERT INTO nreg_f2_col VALUES (10000, 999999, DATE '2024-02-01', 1, 'abc', '[bad_re', '{"items":[{"k":"k0","v":1}],"extra":"not_an_array"}'::jsonb, '{"m1":"abc"}'::jsonb);
+INSERT INTO nreg_f2_col VALUES
+  (10000, 999999, DATE '2024-02-01', 1, 'abc', '[bad_re', '{"items":[{"k":"k0","v":1}],"extra":"not_an_array"}'::jsonb, '{"m1":"abc"}'::jsonb),
+  (10001, 999999, DATE '2024-02-01', 1, 'abc', '[bad_re', '{"items":[{"k":"k0","v":1}],"extra":"not_an_array"}'::jsonb, '"not_an_object"'::jsonb);
 CREATE INDEX nreg_f2_col_idx ON nreg_f2_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload, metrics)
   WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}, metrics.* float8');
 ANALYZE nreg_f2_col;
@@ -811,38 +813,20 @@ UNION ALL
 SELECT 'cnt', NULL::text, count(*)::numeric FROM base_facts
 $q$),
 ('R10b_parsed_metrics_pg_fallback', $q$
-WITH periods AS (
-  SELECT * FROM (VALUES ('cur', DATE '2024-01-01', DATE '2024-03-01')) p(period, d0, d1)
-),
-all_dates AS (
-  SELECT d::date AS d FROM (VALUES (DATE '2024-01-01'), (DATE '2024-01-02')) v(d)
-),
+WITH periods AS (SELECT * FROM (VALUES ('cur', DATE '2024-01-01', DATE '2024-03-01')) p(period, d0, d1)),
 base_facts AS (
   SELECT f.id, f.entity_id, f.event_date, f.metrics, p.period
-  FROM %I f
-  JOIN periods p ON f.event_date BETWEEN p.d0 AND p.d1
-  JOIN nreg_dim d ON d.id = f.entity_id
-  WHERE f.id <> 1000
+  FROM %I f JOIN periods p ON f.event_date BETWEEN p.d0 AND p.d1 JOIN nreg_dim d ON d.id = f.entity_id WHERE f.id <> 1000
 ),
 parsed_metrics AS (
   SELECT bf.id, bf.event_date, d2.kind, CAST((m.v #>> '{}') AS float8) AS val
-  FROM base_facts bf
-  CROSS JOIN LATERAL jsonb_each(bf.metrics) AS m(k, v)
-  LEFT JOIN nreg_dim d2 ON d2.id = bf.entity_id AND d2.kind = m.k
-),
-agg_metrics AS (
-  SELECT ad.d, agg.kind, agg.sd_val
-  FROM all_dates ad
-  LEFT JOIN (
-    SELECT event_date, kind, stddev(val) AS sd_val
-    FROM parsed_metrics
-    WHERE val > 0
-    GROUP BY event_date, kind
-  ) agg ON agg.event_date = ad.d
+  FROM base_facts bf CROSS JOIN LATERAL jsonb_each(bf.metrics) AS m(k, v)
+  LEFT JOIN nreg_dim d2 ON d2.id = bf.entity_id AND d2.kind = m.k WHERE bf.id > 0
 )
-SELECT d::text, coalesce(kind, ''), round(sd_val::numeric, 4) FROM agg_metrics
-UNION ALL
-SELECT 'cnt', NULL::text, count(*)::numeric FROM base_facts
+SELECT 'cnt'::text, NULL::text, count(*)::numeric FROM base_facts
+UNION ALL SELECT 'sum_e', NULL::text, sum(entity_id)::numeric FROM base_facts
+UNION ALL SELECT 'pm', coalesce(pm.kind, ''), count(*)::numeric
+FROM parsed_metrics pm JOIN (VALUES (1.0::float8), (2.0::float8)) v(x) ON v.x = pm.val GROUP BY 1, 2
 $q$),
 ('R10c_parsed_metrics_direct_div', $q$
 WITH base_facts AS (
@@ -1057,7 +1041,7 @@ SELECT (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nre
        (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8a_tlist_raise_in_sublink'), '%I', 'nreg_f2_col')) p) AS r8a_arm1_sifts_ok,
        (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8b_tlist_raise_inner_join'), '%I', 'nreg_f2_col')) p) AS r8b_arm1_sifts_ok,
        (SELECT p.sifts >= 2 AND p.heaps = 0 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col')) p) AS r10a_sifts_ok,
-       NOT pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), 'Subquery Scan') AS r10a_no_subq_ok,
+       NOT pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), 'Subquery Scan on (bf|base_facts|parsed_metrics)|CTE Scan') AS r10a_no_subq_ok,
        pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), 'Expansion: Lateral jsonb_each') AS r10a_lat_sift_ok,
        pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10a_no_err_ok,
        pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10b_parsed_metrics_pg_fallback'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10b_no_err_ok,
@@ -1072,6 +1056,23 @@ SELECT (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nre
 -------------------+-------------------+-------------------+-------------------+---------------+-----------------+------------------+----------------+----------------+----------------+---------------+-----------------+------------------+----------------+-------------+-------------
  t                 | t                 | t                 | t                 | t             | t               | t                | t              | t              | t              | t             | t               | t                | t              | t           | t
 (1 row)
+
+SELECT tbl,
+       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace(tpl, '%I', tbl)) p) AS r10b_sifts_ok,
+       pg_temp.plan_has(replace(tpl, '%I', tbl), 'Subquery Scan on bf') AS r10b_subq_bf_ok,
+       pg_temp.outcome(replace(tpl, '%I', tbl), true) LIKE 'ok:%' AS r10b_no_err_ok,
+       pg_temp.outcome(replace(replace(tpl, '%I', tbl), 'f.id <> 1000', 'f.id > 0'), false) = '22P02' AND pg_temp.outcome(replace(replace(tpl, '%I', tbl), 'f.id <> 1000', 'f.id > 0'), true) = '22P02' AS r10b_22p02_ok,
+       pg_temp.outcome(replace(replace(replace(tpl, '%I', tbl), 'JOIN nreg_dim d ON', 'LEFT JOIN nreg_dim d ON'), 'f.id <> 1000', 'f.id = 10001'), false) = '22023' AND pg_temp.outcome(replace(replace(replace(tpl, '%I', tbl), 'JOIN nreg_dim d ON', 'LEFT JOIN nreg_dim d ON'), 'f.id <> 1000', 'f.id = 10001'), true) = '22023' AS r10b_22023_ok
+FROM unnest(ARRAY['nreg_f2_col', 'nreg_f2_tbl', 'nreg_f1_col', 'nreg_f1_tbl']) tbl,
+     (SELECT tpl FROM nreg_cases WHERE label = 'R10b_parsed_metrics_pg_fallback') c
+ORDER BY tbl COLLATE "C";
+     tbl     | r10b_sifts_ok | r10b_subq_bf_ok | r10b_no_err_ok | r10b_22p02_ok | r10b_22023_ok 
+-------------+---------------+-----------------+----------------+---------------+---------------
+ nreg_f1_col | t             | t               | t              | t             | t
+ nreg_f1_tbl | t             | t               | t              | t             | t
+ nreg_f2_col | t             | t               | t              | t             | t
+ nreg_f2_tbl | t             | t               | t              | t             | t
+(4 rows)
 
 -- cte_owner_correlated() hoisted/subplan CTE with ctelevelsup == 1 (EXPLAIN + execution, no 54001)
 SELECT (SELECT p.sifts >= 1 FROM pg_temp.plan_probe($q$

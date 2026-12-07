@@ -4,6 +4,7 @@
 #include "postgres.h"
 
 #include "access/parallel.h"
+#include "access/transam.h"
 #include "access/xact.h"
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_language_d.h"
@@ -35,18 +36,19 @@
 #include "core/sift.h"
 #include "core/subxact.h"
 
-typedef struct FoldConstsCtx
-{
-	Node	   *n;
-	Node	   *out;
-} FoldConstsCtx;
+typedef struct FoldConstsCtx { Node *n; Node *out; } FoldConstsCtx;
 
-static void
-fold_consts_cb(void *arg)
-{
-	FoldConstsCtx *ctx = arg;
+static void fold_consts_cb(void *arg) { FoldConstsCtx *ctx = arg; ctx->out = eval_const_expressions(NULL, ctx->n); }
 
-	ctx->out = eval_const_expressions(NULL, ctx->n);
+static bool
+has_user_func_walker(Node *n, void *cx)
+{
+	return n != NULL && !sift_const_list(n) &&
+		((IsA(n, FuncExpr) && ((const FuncExpr *) n)->funcid >= FirstNormalObjectId) ||
+		 ((IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr)) && ((const OpExpr *) n)->opno >= FirstNormalObjectId) ||
+		 (IsA(n, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) n)->opno >= FirstNormalObjectId) ||
+		 (IsA(n, CoerceViaIO) && ((const CoerceViaIO *) n)->resulttype >= FirstNormalObjectId) ||
+		 (!IsA(n, Query) && expression_tree_walker(n, has_user_func_walker, cx)));
 }
 
 /*
@@ -60,16 +62,13 @@ sift_cte_fold_consts(Node *n, Node **out)
 	ErrorData  *e;
 
 	*out = n;
-	if (n == NULL)
+	if (n == NULL || has_user_func_walker(n, NULL))
 		return true;
 	if (IsParallelWorker() || !IsTransactionState())
 		return false;
 	e = sift_run_in_subxact(fold_consts_cb, &ctx, NULL, NULL, 0);
 	if (e != NULL)
-	{
-		FreeErrorData(e);
-		return false;
-	}
+		return (FreeErrorData(e), false);
 	*out = ctx.out;
 	return true;
 }

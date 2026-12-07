@@ -727,51 +727,49 @@ sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte)
 }
 
 static bool
-lat_jsonb_srf_in_plan(const Plan *p, const List *rtable)
+lat_jsonb_srf_in_plan(const Plan *p)
 {
 	if (p == NULL)
 		return false;
 	if (IsA(p, FunctionScan))
 	{
 		const FunctionScan *fs = (const FunctionScan *) p;
-		const Index rti = fs->scan.scanrelid;
-		const RangeTblEntry *rte = rti >= 1 && rti <= list_length(rtable) ? list_nth_node(RangeTblEntry, rtable, rti - 1) : NULL;
 
-		if (rte != NULL && rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1)
+		if (list_length(fs->functions) == 1)
 		{
-			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, rte->functions);
+			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, fs->functions);
 
 			if (IsA(rtf->funcexpr, FuncExpr) &&
 				sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid) &&
-				(rte->lateral || contain_var_clause((Node *) fs->functions) ||
+				(contain_var_clause((Node *) fs->functions) ||
 				 agg_node_has_exec_param((Node *) fs->functions)))
 				return true;
 		}
 	}
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (lat_jsonb_srf_in_plan(c, rtable))
+			if (lat_jsonb_srf_in_plan(c))
 				return true;
 	if (IsA(p, Append))
 		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (lat_jsonb_srf_in_plan(c, rtable))
+			if (lat_jsonb_srf_in_plan(c))
 				return true;
 	if (IsA(p, MergeAppend))
 		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (lat_jsonb_srf_in_plan(c, rtable))
+			if (lat_jsonb_srf_in_plan(c))
 				return true;
-	if (IsA(p, SubqueryScan) && lat_jsonb_srf_in_plan(((const SubqueryScan *) p)->subplan, rtable))
+	if (IsA(p, SubqueryScan) && lat_jsonb_srf_in_plan(((const SubqueryScan *) p)->subplan))
 		return true;
-	return lat_jsonb_srf_in_plan(p->lefttree, rtable) || lat_jsonb_srf_in_plan(p->righttree, rtable);
+	return lat_jsonb_srf_in_plan(p->lefttree) || lat_jsonb_srf_in_plan(p->righttree);
 }
 
 bool
 sift_cte_has_lat_jsonb_srf_stmt(const PlannedStmt *stmt)
 {
-	if (lat_jsonb_srf_in_plan(stmt->planTree, stmt->rtable))
+	if (lat_jsonb_srf_in_plan(stmt->planTree))
 		return true;
 	foreach_ptr(Plan, sp, stmt->subplans)
-		if (lat_jsonb_srf_in_plan(sp, stmt->rtable))
+		if (lat_jsonb_srf_in_plan(sp))
 			return true;
 	return false;
 }
