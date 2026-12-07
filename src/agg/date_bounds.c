@@ -799,9 +799,7 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 {
 	const Var  *v;
 	List	   *qlist;
-	bool		have_lo = false,
-				have_hi = false,
-				safe = false;
+	bool		have_lo = false, have_hi = false, safe = false;
 
 	while (ts_arg != NULL)
 	{
@@ -837,7 +835,10 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 	foreach_ptr(Node, c, qlist)
 	{
 		int			strat;
+		bool		has_nb, has_ne;
+		int32		dlo, dhi;
 		Const	   *k;
+		Datum		lo, hi;
 
 		if (IsA(c, OpExpr) && list_length(((const OpExpr *) c)->args) == 2 &&
 			get_opcode(((const OpExpr *) c)->opno) == F_ELEM_CONTAINED_BY_RANGE &&
@@ -849,20 +850,20 @@ agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *qu
 
 			if (range_expr_lower_safe(r, v->vartype, check_hi) ||
 				values_col_ranges_safe(vrte, att, v->vartype, check_hi))
-			{
-				safe = true;
-				break;
-			}
+				{ safe = true; break; }
 		}
-		if (time_cmp_bound(c, v, v->vartype, &strat, &k))
+		if (v->vartype == DATEOID)
 		{
-			if ((strat == BTEqualStrategyNumber || strat == BTGreaterEqualStrategyNumber || strat == BTGreaterStrategyNumber) &&
-				date_or_ts_safe(k->consttype, k->constvalue, false))
-				have_lo = true;
-			if ((strat == BTEqualStrategyNumber || strat == BTLessEqualStrategyNumber || strat == BTLessStrategyNumber) &&
-				date_or_ts_safe(k->consttype, k->constvalue, true))
-				have_hi = true;
+			if (!date_cmp_bound(c, v, rtable, &strat, &dlo, &dhi, &has_nb, &has_ne))
+				continue;
+			lo = DateADTGetDatum(dlo), hi = DateADTGetDatum(dhi);
 		}
+		else if (time_cmp_bound(c, v, v->vartype, &strat, &k))
+			lo = hi = k->constvalue;
+		else
+			continue;
+		have_lo |= strat >= BTEqualStrategyNumber && date_or_ts_safe(v->vartype, lo, false);
+		have_hi |= strat <= BTEqualStrategyNumber && date_or_ts_safe(v->vartype, hi, true);
 		if (have_lo && (!check_hi || have_hi))
 		{
 			safe = true;

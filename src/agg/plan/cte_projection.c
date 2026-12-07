@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
 #include "optimizer/optimizer.h"
@@ -8,93 +9,205 @@
 
 #include "agg/plan/cte_read_int.h"
 
+typedef struct ProjectionScope
+{
+	Query	   *query;
+	const struct ProjectionScope *parent;
+} ProjectionScope;
+
 typedef struct ProjectionWalk
 {
-	const Query *top;
 	const Query *owner;
 	const CommonTableExpr *cte;
-	List	   *stack;
+	const ProjectionScope *scope;
+	AttrNumber	column;
+	bool		predicate;
+	bool		spine;
 } ProjectionWalk;
 
-static bool
-function_inputs_are_columns(const RangeTblEntry *fn, const ProjectionWalk *w)
+static bool projection_walk(Node *n, ProjectionWalk *w);
+
+static const ProjectionScope *
+ancestor(const ProjectionScope *scope, Index levels)
 {
-	const Query *q = linitial_node(Query, w->stack);
-	List	   *vars = pull_var_clause((Node *) fn->functions, PVC_RECURSE_PLACEHOLDERS);
-	bool		ok = true;
-
-	foreach_node(Var, v, vars)
-	{
-		const RangeTblEntry *rte = rt_fetch(v->varno, q->rtable);
-		const TargetEntry *te;
-
-		if (v->varlevelsup != 0 || v->varattno <= 0 ||
-			(rte->rtekind != RTE_RELATION &&
-			 !(rte->rtekind == RTE_CTE && !rte->self_reference &&
-			   rte->ctelevelsup < (Index) list_length(w->stack) && list_nth(w->stack, rte->ctelevelsup) == w->owner &&
-			   strcmp(rte->ctename, w->cte->ctename) == 0 &&
-			   (te = get_tle_by_resno(castNode(Query, w->cte->ctequery)->targetList, v->varattno)) != NULL && IsA(te->expr, Var))))
-		{ ok = false; break; }
-	}
-	list_free(vars);
-	return ok;
+	while (levels-- > 0 && scope != NULL)
+		scope = scope->parent;
+	return scope;
 }
 
 static bool
-can_push_qual(Node *n, ProjectionWalk *w)
+projection_column(RangeTblEntry *rte, AttrNumber column, ProjectionWalk *w);
+
+static bool
+setop_column(Node *n, AttrNumber column, ProjectionWalk *w)
+{
+	if (IsA(n, RangeTblRef))
+		return projection_column(rt_fetch(castNode(RangeTblRef, n)->rtindex, w->scope->query->rtable), column, w);
+
+	SetOperationStmt *s = castNode(SetOperationStmt, n);
+
+	check_stack_depth();
+	return setop_column(s->larg, column, w) || setop_column(s->rarg, column, w);
+}
+
+static bool
+projection_column(RangeTblEntry *rte, AttrNumber column, ProjectionWalk *w)
+{
+	const ProjectionScope *scope = w->scope;
+	Query	   *sub = NULL;
+	List	   *aliases = NIL;
+
+	switch (rte->rtekind)
+	{
+		case RTE_CTE:
+			if (rte->self_reference)
+				return false;
+			scope = ancestor(scope, rte->ctelevelsup);
+			if (scope == NULL)
+				return false;
+			if (scope->query == w->owner && strcmp(rte->ctename, w->cte->ctename) == 0)
+				return column == InvalidAttrNumber || column == w->column;
+			foreach_node(CommonTableExpr, cte, scope->query->cteList)
+				if (strcmp(rte->ctename, cte->ctename) == 0 && !cte->cterecursive &&
+					IsA(cte->ctequery, Query))
+				{
+					sub = castNode(Query, cte->ctequery);
+					break;
+				}
+			break;
+		case RTE_SUBQUERY:
+			sub = rte->subquery;
+			break;
+		case RTE_JOIN:
+			aliases = rte->joinaliasvars;
+			break;
+#if PG_VERSION_NUM >= 180000
+		case RTE_GROUP:
+			aliases = rte->groupexprs;
+			break;
+#endif
+		default:
+			return false;
+	}
+	if (aliases != NIL)
+		return projection_walk(column == InvalidAttrNumber ? (Node *) aliases :
+							   list_nth(aliases, column - 1), w);
+	if (sub == NULL)
+		return false;
+
+	ProjectionScope child = {.query = sub, .parent = scope};
+	ProjectionWalk source = *w;
+
+	source.scope = &child;
+	if (sub->setOperations != NULL)
+		return setop_column(sub->setOperations, column, &source);
+	if (column == InvalidAttrNumber)
+	{
+		foreach_node(TargetEntry, te, sub->targetList)
+			if (!te->resjunk && projection_walk((Node *) te->expr, &source))
+				return true;
+		return false;
+	}
+
+	TargetEntry *te = get_tle_by_resno(sub->targetList, column);
+
+	return te != NULL && projection_walk((Node *) te->expr, &source);
+}
+
+static bool
+predicate_reads_column(Node *n, ProjectionWalk *w)
+{
+	ProjectionWalk predicate = *w;
+
+	predicate.predicate = true;
+	return projection_walk(n, &predicate);
+}
+
+static bool
+projection_walk(Node *n, ProjectionWalk *w)
 {
 	if (n == NULL)
 		return false;
+	check_stack_depth();
 	if (IsA(n, Query))
 	{
 		Query	   *q = castNode(Query, n);
-		bool		push;
+		ProjectionScope scope = {.query = q, .parent = w->scope};
+		ProjectionWalk query = *w;
 
 		if (n == w->cte->ctequery)
 			return false;
-		if (q->havingQual != NULL || q->hasSubLinks || (q->hasAggs && q->groupClause == NIL))
-			return true;
-		w->stack = lcons(q, w->stack);
-		push = query_tree_walker(q, can_push_qual, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
-		w->stack = list_delete_first(w->stack);
-		return push;
+		query.scope = &scope;
+		query.spine = w->scope == NULL && w->spine;
+		return predicate_reads_column(q->havingQual, &query) ||
+			query_tree_walker(q, projection_walk, &query,
+							  QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES);
+	}
+	if (IsA(n, Var))
+	{
+		const Var  *v = castNode(Var, n);
+		ProjectionWalk source = *w;
+
+		if (!w->predicate || v->varattno < 0)
+			return false;
+		source.scope = ancestor(w->scope, v->varlevelsup);
+		return source.scope != NULL &&
+			projection_column(rt_fetch(v->varno, source.scope->query->rtable), v->varattno, &source);
 	}
 	if (IsA(n, RangeTblEntry))
 	{
-		const RangeTblEntry *rte = castNode(RangeTblEntry, n);
+		RangeTblEntry *rte = castNode(RangeTblEntry, n);
 
-		return rte->securityQuals != NIL || rte->tablesample != NULL ||
-			(rte->lateral && (rte->rtekind != RTE_FUNCTION || !function_inputs_are_columns(rte, w)));
+		if (rte->securityQuals != NIL || rte->tablesample != NULL)
+			return true;
+		if (rte->rtekind == RTE_SUBQUERY)
+			return rte->lateral ? predicate_reads_column((Node *) rte->subquery, w) :
+				projection_walk((Node *) rte->subquery, w);
+		return rte->lateral && (predicate_reads_column((Node *) rte->functions, w) ||
+								predicate_reads_column((Node *) rte->values_lists, w) ||
+								predicate_reads_column((Node *) rte->tablefunc, w));
 	}
-	if (IsA(n, FromExpr) && castNode(FromExpr, n)->quals != NULL)
-		return true;
+	if (IsA(n, FromExpr))
+	{
+		FromExpr   *f = castNode(FromExpr, n);
+
+		return predicate_reads_column(f->quals, w) || projection_walk((Node *) f->fromlist, w);
+	}
 	if (IsA(n, JoinExpr))
 	{
-		const JoinExpr *j = castNode(JoinExpr, n);
-		const FromExpr *from = w->top->jointree;
+		JoinExpr   *j = castNode(JoinExpr, n);
 
-		if (j->quals != NULL && !(IsA(j->quals, Const) && !castNode(Const, j->quals)->constisnull &&
-								 DatumGetBool(castNode(Const, j->quals)->constvalue)) &&
-			!(list_length(from->fromlist) == 1 && linitial(from->fromlist) == j && sift_cte_spine_keeps_quals_above(w->top, j)))
-			return true;
+		return (!w->spine && predicate_reads_column(j->quals, w)) ||
+			projection_walk(j->larg, w) || projection_walk(j->rarg, w);
 	}
-	return expression_tree_walker(n, can_push_qual, w);
+	return expression_tree_walker(n, projection_walk, w);
 }
 
-/* The join bounds apply to projected values as long as no reader can turn them into an input predicate. */
+static bool
+inner_join_tree(const Node *n)
+{
+	if (IsA(n, RangeTblRef))
+		return true;
+	if (!IsA(n, JoinExpr))
+		return false;
+
+	const JoinExpr *j = castNode(JoinExpr, n);
+
+	check_stack_depth();
+	return j->jointype == JOIN_INNER && inner_join_tree(j->larg) && inner_join_tree(j->rarg);
+}
+
 bool
-sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableExpr *cte)
+sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableExpr *cte, AttrNumber column)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	const FromExpr *from = body->jointree;
-	const JoinExpr *j;
-	ProjectionWalk w = {.top = top, .owner = owner, .cte = cte};
+	ProjectionWalk w = {.owner = owner, .cte = cte, .column = column};
 
 	if (body->hasAggs || body->hasSubLinks || body->hasTargetSRFs || body->hasWindowFuncs || body->groupClause != NIL ||
 		body->havingQual != NULL || from == NULL || from->quals != NULL || list_length(from->fromlist) != 1 ||
-		!IsA(linitial(from->fromlist), JoinExpr))
+		!IsA(linitial(from->fromlist), JoinExpr) || !inner_join_tree(linitial(from->fromlist)))
 		return false;
-	j = linitial_node(JoinExpr, from->fromlist);
-	return j->jointype == JOIN_INNER && j->quals != NULL && IsA(j->larg, RangeTblRef) && IsA(j->rarg, RangeTblRef) &&
-		!can_push_qual((Node *) top, &w);
+	w.spine = sift_cte_spine_keeps_quals_above(top);
+	return !projection_walk((Node *) top, &w);
 }

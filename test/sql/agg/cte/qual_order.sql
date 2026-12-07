@@ -41,18 +41,26 @@ CROSS JOIN LATERAL (SELECT format($q$
 $q$, predicate) AS q) stmt
 ORDER BY n;
 
-SELECT pg_temp.cte_qual_result(q, false) AS postgres, pg_temp.cte_qual_result(q, true) AS sift,
+SELECT label, pg_temp.cte_qual_result(q, false) AS postgres, pg_temp.cte_qual_result(q, true) AS sift,
        pg_temp.cte_qual_result(replace(q, 'WITH c AS (', 'WITH c AS NOT MATERIALIZED ('), false) AS forced_inline
-FROM (VALUES ($q$
+FROM (VALUES
+	(1, 'WHERE', 'WHERE b > 0 GROUP BY grp'),
+	(2, 'JOIN', 'JOIN (VALUES (0)) bound(n) ON b > n GROUP BY grp'),
+	(3, 'HAVING', 'GROUP BY grp, b HAVING b > 0'),
+	(4, 'LATERAL', 'CROSS JOIN LATERAL (SELECT 1 WHERE b > 0) bound GROUP BY grp')
+) cases(n, label, reader)
+CROSS JOIN LATERAL (SELECT format($q$
 	WITH c AS (
 		SELECT r.id, r.grp, r.a + 1 AS b
 		FROM cte_qual_rows r JOIN (VALUES (1), (2)) g(grp)
 		ON r.grp = g.grp AND r.a = ANY('{1,1,1,1,1}'::int[])
+		CROSS JOIN (VALUES (1)) extra(n)
 	),
 	projected AS (SELECT grp, b FROM c)
-	SELECT count(*) FROM projected WHERE b > 0 GROUP BY grp
+	SELECT count(*) FROM projected %s
 	UNION ALL SELECT count(*) FROM c GROUP BY grp
 	ORDER BY 1
-$q$)) stmt(q);
+$q$, reader) AS q) stmt
+ORDER BY n;
 
 DROP TABLE cte_qual_rows;

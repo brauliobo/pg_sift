@@ -938,11 +938,13 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		list_free(parents_top_first);
 		return false;
 	}
-	projection_quals = !rw.where_raises && !rw.rest_raises && sift_cte_projects_after_join(top, owner, cte);
+	projection_quals = !rw.where_raises && !rw.rest_raises;
 
 	foreach_node(TargetEntry, te, chk_body->targetList)
 	{
-		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, projection_quals || IsA(te->expr, Aggref)))
+		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, IsA(te->expr, Aggref)) ||
+			(projection_quals && !agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, true) &&
+			 sift_cte_projects_after_join(top, owner, cte, te->resno)))
 			continue;
 		if (te->resjunk)
 		{
