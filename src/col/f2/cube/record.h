@@ -14,6 +14,7 @@
 #define SEC_SCOPE_ENTITY_MONTH	0x040F
 #define SEC_SCOPE_DIMS_META		0x0410
 #define SEC_SCOPE_BASE_BINS		0x0411
+#define SEC_SCOPE_LIST_MEAS		0x0412
 
 typedef struct SiftScopeBaseBinsHdr
 {

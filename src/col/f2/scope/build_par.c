@@ -29,6 +29,7 @@
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/lz4file.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/tempfile.h"
 
@@ -60,6 +61,7 @@ typedef struct ParShared
 	int64		ring_unit[SIFT_SCOPE_TOPK_RINGS_CAP - 1];
 	int			excl_leaf;
 	SiftScopeMapMeasures maps;
+	SiftScopeListMeasures lists;
 	SiftScopeBuildSpec spec;
 	uint32		nparts;
 	uint32		nitems;
@@ -190,6 +192,7 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 {
 	SiftScopeBuildSpec spec = sh->spec;
 	SiftScopeMapMeasures maps = sh->maps;
+	SiftScopeListMeasures lists = sh->lists;
 	SiftLz4Writer lz4w;
 	SiftScopeWrite out = {.append = sift_lz4w_write,.arg = &lz4w};
 	SiftScopeGranSource src = sift_f2s_source(p);
@@ -199,6 +202,7 @@ build_claimed(SiftF2ScopeParts *p, ParShared *sh, SiftScopePairMap *pm, const Si
 
 	sift_lz4w_init(&lz4w, f);
 	spec.map_meas = &maps;
+	spec.list_meas = &lists;
 	spec.output = &out;
 	spec.em_dropped = &sh->em_dropped;
 	PG_TRY();
@@ -318,6 +322,7 @@ participate(Relation heap, Relation rel, Snapshot snap, ParShared *sh, uint64 *o
 		memcpy(cfg.ring_leaf, sh->ring_leaf, sizeof(cfg.ring_leaf));
 		memcpy(cfg.ring_unit, sh->ring_unit, sizeof(cfg.ring_unit));
 		SIFT_INVARIANT(sift_f2s_bind_maps(&cfg, store, &sh->maps), "scope parallel build: the map measures of the leader do not bind");
+		SIFT_INVARIANT(sift_f2s_bind_lists(&cfg, store, &sh->lists), "scope parallel build: the list measures of the leader do not bind");
 		cfg.shape.ndims = sh->spec.shape.ndims;
 		cfg.shape.nrollups = sh->spec.shape.nrollups;
 		cfg.shape.dim_bins = sh->spec.shape.dim_bins;
@@ -779,8 +784,11 @@ sift_f2s_par_build(SiftF2ScopePar *par, const SiftF2ScopeCfg *cfg, int excl_leaf
 	hdr.excl_leaf = excl_leaf;
 	if (cfg->map_meas != NULL)
 		hdr.maps = *cfg->map_meas;
+	if (cfg->list_meas != NULL)
+		hdr.lists = *cfg->list_meas;
 	hdr.spec = *spec;
 	hdr.spec.map_meas = NULL;
+	hdr.spec.list_meas = NULL;
 	hdr.spec.output = hdr.spec.scratch = NULL;
 	hdr.spec.em_dropped = NULL;
 	hdr.spec.end_peak_bytes = NULL;

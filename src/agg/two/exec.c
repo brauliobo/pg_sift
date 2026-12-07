@@ -62,6 +62,8 @@ typedef struct TwoState
 	uint64		cells;
 	uint64		preagg_grans;
 	int			streamed;
+	bool		scope_served;
+	bool		scope_dirty;
 	bool		ran;
 } TwoState;
 
@@ -504,6 +506,37 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 	return true;
 }
 
+static TwoFold *
+two_open_fold(TwoState *st)
+{
+	TwoFold    *fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx,
+										 st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+
+	st->group = sift_two_fold_group(fold);
+	return fold;
+}
+
+static bool
+two_try_scope(TwoState *st, EState *estate, SiftAggState *ist, CustomScanState *css,
+			  const SiftAggSpec *outer_spec, SiftAggGroup *active_grp, const SiftTwoExtPlan *plan,
+			  TwoHash *hash, TupleDesc arm_desc)
+{
+	SiftAggScanSrc *src = ist->nsources == 1 ? &ist->sources[0] : NULL;
+	bool		scope_delta = false;
+
+	if (src == NULL || ist->spec->route == NULL || src->ops->jsonb->two_scope_level == NULL)
+		return false;
+	if (src->nrt > 0)
+		ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+	if (!src->ops->jsonb->two_scope_level(outer_spec, active_grp, plan, src->spec, &css->ss.ps,
+										   src->heap, src->index, src->keys, src->nkeys,
+										   estate->es_snapshot, ist->star, hash, arm_desc, &scope_delta))
+		return false;
+	st->scope_served = true;
+	st->scope_dirty |= scope_delta;
+	return true;
+}
+
 static bool
 two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 {
@@ -530,16 +563,13 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	int			order[SIFT_AGG_FUSE_MAX_ARMS];
 	int			nord = 0;
 
+	const uint32 all_mask = narms == 32 ? ~UINT32_C(0) : (UINT32_C(1) << narms) - 1;
+	const uint32 non_disj = all_mask & ~st->disjoint_arm_mask;
+
 	if (narms < 1 || narms > SIFT_AGG_FUSE_MAX_ARMS)
 		return false;
-	if (multi)
-	{
-		const uint32 all_mask = narms == 32 ? ~UINT32_C(0) : (UINT32_C(1) << narms) - 1;
-		const uint32 non_disj = all_mask & ~st->disjoint_arm_mask;
-
-		if (st->disjoint_arm_mask == 0 && pg_popcount32(non_disj) != 2)
-			return false;
-	}
+	if (multi && st->disjoint_arm_mask == 0 && pg_popcount32(non_disj) != 2)
+		return false;
 	if (st->ndims != 0 && !(st->ndims == 1 && st->dim_kind[0] != 2 && st->post == NULL))
 		return false;
 	if (st->ndims == 1)
@@ -557,8 +587,6 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	{
 		const int	id_att = !multi ? st->id_attno
 			: (a < list_length(st->arm_id_attnos) ? list_nth_int(st->arm_id_attnos, a) : 0);
-		const uint32 all_mask = narms == 32 ? ~UINT32_C(0) : (UINT32_C(1) << narms) - 1;
-		const uint32 non_disj = all_mask & ~st->disjoint_arm_mask;
 
 		if (multi && !((st->disjoint_arm_mask >> a) & 1) && pg_popcount32(non_disj) != 2)
 			continue;
@@ -581,14 +609,10 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	if (eligible_mask == 0)
 		return false;
 	for (int a = 0; a < narms; a++)
-		if (!has_pair || (a != pair_a0 && a != pair_a1))
-		{
-			Assert(nord < lengthof(order));
+		if ((!has_pair || (a != pair_a0 && a != pair_a1)) && nord < lengthof(order))
 			order[nord++] = a;
-		}
-	if (has_pair)
+	if (has_pair && nord + 2 <= lengthof(order))
 	{
-		Assert(nord + 2 <= lengthof(order));
 		order[nord++] = pair_a0;
 		order[nord++] = pair_a1;
 	}
@@ -617,9 +641,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			}
 			if (eligible_mask == 0)
 			{
-				fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx,
-										 st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-				st->group = sift_two_fold_group(fold);
+				fold = two_open_fold(st);
 				fold_hashed(st, fold, hash);
 			}
 		}
@@ -652,11 +674,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						const uint64 rmask = plans[pair_a0].base.rewrite_dist_id | plans[pair_a1].base.rewrite_dist_id;
 
 						if (fold == NULL)
-						{
-							fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx,
-													 st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-							st->group = sift_two_fold_group(fold);
-						}
+							fold = two_open_fold(st);
 						if (rmask != 0)
 						{
 							SiftAggSpec *ispec = MemoryContextAllocZero(st->gcx, sizeof(SiftAggSpec));
@@ -664,20 +682,15 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 
 							*ispec = *st->spec;
 							ispec->genref = NIL;
-							ispec->nfuncs = 0;
-							ispec->nfilters = 0;
-							ispec->nbins = 0;
-							ispec->nderive = 0;
+							ispec->nfuncs = ispec->nfilters = ispec->nbins = ispec->nderive = 0;
 							ispec->agg = iaggs;
 							for (int j = 0; j < ispec->naggs; j++)
 								iaggs[j] = (SiftAggCall) {.kind = SAGG_COUNT_STAR,.restype = INT8OID};
 							id_group = sift_agg_group_new(ispec, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-							plans[pair_a0].id_group = id_group;
-							plans[pair_a1].id_group = id_group;
+							plans[pair_a0].id_group = plans[pair_a1].id_group = id_group;
 						}
 						plans[pair_a0].pair_disjoint_ecol = pair_sub_ecol;
-						plans[pair_a0].pair_ok_grans = pgs;
-						plans[pair_a1].pair_check_grans = pgs;
+						plans[pair_a0].pair_ok_grans = plans[pair_a1].pair_check_grans = pgs;
 					}
 					if (hash != NULL)
 					{
@@ -691,9 +704,10 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 				}
 				else if (run_preagg)
 				{
-					SiftAggSpec *outer_spec;
-					SiftAggCall *outer_aggs;
-					TwoFold    *afold;
+					SiftAggSpec *outer_spec = sift_two_fold_outer_spec(st->spec, &plans[a],
+													st->ndims == 1 && st->dim_kind[0] == 1, st->gcx);
+					TwoFold    *afold = sift_two_fold_new(outer_spec, st->inputs, st->fold_cx, st->gcx,
+														  st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 					const bool	allow_bail = hash == NULL && st->n_preagg_groups == 0 && fold == NULL;
 
 					if (hash != NULL)
@@ -701,25 +715,15 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						plans[a].spine_hash = hash;
 						plans[a].arm_desc = ExecGetResultType((PlanState *) list_nth(st->arms, a));
 					}
-					outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));
-					*outer_spec = *st->spec;
-					outer_aggs = MemoryContextAlloc(st->gcx, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
-					memcpy(outer_aggs, st->spec->agg, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
-					for (int j = 0; j < outer_spec->naggs; j++)
-						if ((plans[a].base.rewrite_dist_id >> j) & 1)
-							outer_aggs[j].kind = (plans[a].base.agg[j].src == STWO_AGG_FACT_COUNT &&
-												  !(st->ndims == 1 && st->dim_kind[0] == 1))
-								? SAGG_COUNT_STAR : SAGG_COUNT;
-					outer_spec->agg = outer_aggs;
-					afold = sift_two_fold_new(outer_spec, st->inputs, st->fold_cx, st->gcx,
-											  st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 					active_grp = sift_two_fold_group(afold);
 					if (!multi)
 					{
 						fold = afold;
 						st->group = active_grp;
 					}
-					if (!run_preagg_arm(st, estate, subs[a], csss[a], ists[a], outer_spec, &plans[a],
+					if (!two_try_scope(st, estate, ists[a], csss[a], outer_spec, active_grp, &plans[a], hash,
+									   ExecGetResultType((PlanState *) list_nth(st->arms, a))) &&
+						!run_preagg_arm(st, estate, subs[a], csss[a], ists[a], outer_spec, &plans[a],
 										hash, afold, allow_bail))
 					{
 						st->group = NULL;
@@ -735,14 +739,9 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 					{
 						st->cells += sift_two_fold_cells(afold);
 						if (st->n_preagg_groups < lengthof(st->preagg_groups))
-						{
-							st->preagg_groups[st->n_preagg_groups] = sift_two_fold_finish(afold);
-							st->n_preagg_groups++;
-						}
-						active_grp = NULL;
+							st->preagg_groups[st->n_preagg_groups++] = sift_two_fold_finish(afold);
 					}
-					else
-						active_grp = NULL;
+					active_grp = NULL;
 				}
 				else
 				{
@@ -767,11 +766,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 						detached_future = true;
 					}
 					if (fold == NULL)
-					{
-						fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx,
-												 st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-						st->group = sift_two_fold_group(fold);
-					}
+						fold = two_open_fold(st);
 					for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
 					{
 						if (hash != NULL)
@@ -797,11 +792,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 					id_group = NULL;
 				}
 				if (fold == NULL)
-				{
-					fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx,
-											 st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-					st->group = sift_two_fold_group(fold);
-				}
+					fold = two_open_fold(st);
 				if (hash != NULL && sift_two_hash_left(hash))
 					fold_unmatched(st, fold, hash);
 			}
@@ -839,16 +830,17 @@ two_run(TwoState *st, EState *estate)
 	st->preagg_at = 0;
 	st->id_map = NULL;
 	st->streamed = 0;
-	fold = st->ndims <= 1 && st->post == NULL && (st->ndims == 0 || st->dim_kind[0] != 2)
-		? sift_two_stream(st->spec, st->inputs, st->arms, st->arm_id_attnos, st->ndims ? linitial(st->dims) : NIL,
-						  st->ndims ? linitial(st->css.custom_ps) : NULL, st->fold_cx, st->hash_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->streamed) : NULL;
-	if (fold != NULL)
-		st->group = sift_two_fold_group(fold);
-	else if (!two_run_preagg(st, estate, &fold))
+	if (!two_run_preagg(st, estate, &fold))
 	{
-		fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-		st->group = sift_two_fold_group(fold);
-		fold_arms(st, fold);
+		fold = st->ndims <= 1 && st->post == NULL && (st->ndims == 0 || st->dim_kind[0] != 2)
+			? sift_two_stream(st->spec, st->inputs, st->arms, st->arm_id_attnos, st->ndims ? linitial(st->dims) : NIL,
+							  st->ndims ? linitial(st->css.custom_ps) : NULL, st->fold_cx, st->hash_cx, st->gcx,
+							  st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->streamed) : NULL;
+		if (fold == NULL)
+		{
+			fold = two_open_fold(st);
+			fold_arms(st, fold);
+		}
 	}
 	st->group = sift_two_fold_finish(fold);
 	st->cells += sift_two_fold_cells(fold);
@@ -917,6 +909,8 @@ two_reset(TwoState *st)
 	st->group = NULL;
 	st->cells = 0;
 	st->preagg_grans = 0;
+	st->scope_served = false;
+	st->scope_dirty = false;
 	st->ran = false;
 	ResetExprContext(st->fold_cx);
 }
@@ -970,6 +964,11 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		ExplainPropertyList("Aggregates", aggs, es);
 	if (es->analyze)
 	{
+		if (st->scope_served)
+		{
+			ExplainPropertyText("Scope Source", "Stored summary", es);
+			ExplainPropertyText("Summary Coverage", st->scope_dirty ? "Corrected with changes" : "Current", es);
+		}
 		ExplainPropertyUInteger("Intermediate Groups", NULL, st->cells, es);
 		if (st->streamed > 0)
 			ExplainPropertyInteger("Streamed Arms", NULL, st->streamed, es);

@@ -28,6 +28,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 
 bool
@@ -237,7 +238,7 @@ sift_f2s_reads_leaf(const SiftF2Store *store, const SiftF2ScopeCfg *sc, const Si
 
 	if (leaf == sc->member_leaf || leaf == sc->time_leaf || key_order_leaf(store, leaf) || (d->flags & (SIFT_COLD_DERIVED | SIFT_COLD_SCOPE)))
 		return true;
-	if (sift_f2s_map_reads(store, sc, leaf))
+	if (sift_f2s_map_reads(store, sc, leaf) || sift_f2s_list_reads(store, sc, leaf))
 		return true;
 	if (layout != NULL ? layout_dim_reads_leaf(store, layout, leaf) : sift_f2s_dim_reads(store, sc, leaf))
 		return true;
@@ -525,6 +526,8 @@ sift_f2s_named_parts(SiftF2ScopeParts *p, const SiftPlanSnapshot *plan, const Si
 uint16
 sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
 {
+	if (meta->list_meas.n != 0)
+		return sift_scope_list_meas_end(&meta->list_meas);
 	if (meta->map_meas.n != 0)
 		return meta->map_meas.entry[0].slot + meta->map_meas.n;
 	for (uint32 k = 0; sc->path_meas != 0 && k < meta->hdr.nkeys; k++)
@@ -576,7 +579,7 @@ retry_manifest:;
 		cfg->shape.ndsets = 0;
 	if (distinct && cfg->shape.ndsets == 0)
 		return scope_abandon(sc, cx, old, rel, heap);
-	if (!sift_f2s_maps_of(cfg, store, &sc->meta))
+	if (!sift_f2s_maps_of(cfg, store, &sc->meta) || !sift_f2s_lists_of(cfg, store, &sc->meta))
 		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.nmeas = sift_f2s_stored_measures(cfg, &sc->meta);
 	if (sc->meta.hdr.reserved[2] == 0)
@@ -638,7 +641,7 @@ retry_manifest:;
 	{
 		const int	base = sift_f2s_base_measures(cfg);
 		const uint32 base_mask = base >= 32 ? UINT32_MAX : (UINT32_C(1) << base) - 1;
-		const uint32 map_mask = measures & ~base_mask;
+		const uint32 map_mask = measures & ~base_mask & ~cfg->list_slot_mask;
 
 		if (map_mask == 0 || cfg->map_meas == NULL)
 			return scope_abandon(sc, cx, old, rel, heap);
@@ -659,14 +662,16 @@ retry_manifest:;
 	{
 		const int	base = sift_f2s_base_measures(cfg);
 		const uint32 base_mask = base >= 32 ? UINT32_MAX : (UINT32_C(1) << base) - 1;
+		const uint32 virt_mask = measures & ~base_mask;
 
 		p->path_meas = measures & cfg->path_meas;
-		p->map_meas = measures & ~base_mask;
+		p->map_meas = virt_mask & ~cfg->list_slot_mask;
+		p->list_meas = virt_mask & cfg->list_slot_mask;
 		p->need_complete_maps = complete_maps;
 		p->need = (SiftScopeNeedMask) {
 			.meas_mask = live ? (measures & base_mask) : UINT32_MAX,
 			.dim_mask = live ? dim_mask : UINT32_MAX,
-			.map_mask = live ? p->map_meas : UINT32_MAX,
+			.map_mask = live ? (p->map_meas | p->list_meas) : UINT32_MAX,
 			.distinct = live ? distinct : true,
 			.dim_bins = live ? dim_bins : true
 		};

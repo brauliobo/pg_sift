@@ -17,6 +17,7 @@
 #include "col/f2/scope/hot_cache.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/dims.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/store.h"
 #include "col/f2/scope/mem.h"
@@ -94,6 +95,8 @@ slab_row_in_span(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int r)
 static bool
 slab_path_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, int m, const SiftScopeSpan *span)
 {
+	if (rb->tag == NULL || rb->tag[p->sc->meas_leaf[m]] == NULL)
+		return true;
 	for (int r = 0; r < rb->n; r++)
 		if (row_in_span(p, span, rb, r) && !sift_f2_path_tag_exact(rb->tag[p->sc->meas_leaf[m]][r]))
 			return false;
@@ -110,14 +113,14 @@ slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, SiftSlabExact want, 
 		if ((want.path >> m) & 1 && !slab_path_exact(p, rb, m, span))
 			x.path &= ~(UINT32_C(1) << m);
 	x.dim = sift_f2s_dims_slab_exact(p, rb, want.dim);
-	x.map = sift_f2s_maps_slab_exact(p, rb, want.map, span);
+	x.map = sift_f2s_maps_slab_exact(p, rb, want.map, span) & sift_f2s_lists_slab_exact(p, rb, want.map, span);
 	return x;
 }
 
 static inline SiftSlabExact
 query_exact_need(const SiftF2ScopeParts *p)
 {
-	return (SiftSlabExact) {.path = p->path_meas,.dim = p->need.dim_mask,.map = p->map_meas};
+	return (SiftSlabExact) {.path = p->path_meas,.dim = p->need.dim_mask,.map = p->map_meas | p->list_meas};
 }
 
 static inline bool
@@ -130,7 +133,7 @@ static SiftSlabExact
 slab_exact_all(const SiftF2ScopeParts *p, const SiftRowBuf *rb)
 {
 	const SiftF2ScopeCfg *sc = p->sc;
-	SiftSlabExact want = {.path = sc->path_meas,.dim = (UINT32_C(1) << sc->shape.ndims) - 1};
+	SiftSlabExact want = {.path = sc->path_meas,.dim = (UINT32_C(1) << sc->shape.ndims) - 1,.map = sc->list_slot_mask};
 
 	for (int i = 0; sc->map_meas != NULL && i < sc->map_meas->n; i++)
 		want.map |= UINT32_C(1) << sc->map_meas->entry[i].slot;
@@ -361,7 +364,7 @@ bool
 sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, const SiftPartitionEntry *e,
 						   const SiftPendDelIndex *px, MemoryContext cx, uint64 *rows, uint64 max_rows)
 {
-	const bool	can_cache = sift_f2s_snap_cacheable(p) && p->map_meas == 0;
+	const bool	can_cache = sift_f2s_snap_cacheable(p) && p->map_meas == 0 && p->list_meas == 0;
 	const FullTransactionId snap_xmin = can_cache ? sift_vis_snap_xmin(p->snap) : InvalidFullTransactionId;
 	SiftSlabCacheKey key = {0};
 	bool		settled = false;

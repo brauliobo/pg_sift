@@ -333,7 +333,7 @@ sift_f2s_preagg_single_day(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g,
 				month_id = 0;
 
 	if (p->excl_leaf >= 0 || sc->shape.ndims != 0 || sc->shape.nrollups != 0 ||
-		sc->shape.ndsets != 0 || sc->map_meas != NULL || sc->path_meas != 0 ||
+		sc->shape.ndsets != 0 || sc->map_meas != NULL || sc->list_meas != NULL || sc->path_meas != 0 ||
 		!(s->d.ext_flags & SIFT_PART_EXT_PREAGG))
 		return false;
 	gdir = sift_f2s_slot_gdir(p, s);

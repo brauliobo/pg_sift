@@ -12,6 +12,8 @@
 
 #include "agg/engine.h"
 
+struct SiftTwoExtPlan;
+
 typedef struct TwoFold TwoFold;
 typedef struct TwoDirectInput TwoDirectInput;
 
@@ -19,6 +21,8 @@ extern TwoDirectInput *sift_two_fold_direct_inputs(List *inputs, int natts);
 extern void sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *values, const bool *nulls, TupleTableSlot *spine);
 extern TwoFold *sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
                                ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, int *streamed);
+
+extern SiftAggSpec *sift_two_fold_outer_spec(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx);
 
 /* the fold of the spec's inputs into groups that leave as tuples of desc, in memory under cx; econtext (the caller's, made once for the node) evaluates the inputs */
 extern TwoFold *sift_two_fold_new(const SiftAggSpec *spec, List *inputs, ExprContext *econtext, MemoryContext cx, TupleDesc desc);

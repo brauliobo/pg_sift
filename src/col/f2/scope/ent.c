@@ -24,6 +24,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/jsonb_path.h"
 
@@ -168,6 +169,7 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 			if ((mask.meas_mask >> m & 1) && sc->meas_leaf[m] >= 0)
 				want[sc->meas_leaf[m]] = true;
 		sift_f2s_maps_want(p, s, mask.map_mask, want);
+		sift_f2s_lists_want(p, s, mask.map_mask, want);
 	}
 	for (int q = 1; q < sc->nrings; q++)
 		want[sc->ring_leaf[q - 1]] |= (want_extra >> (q - 1) & 1) != 0;
@@ -222,7 +224,10 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 		}
 	}
 	if ((need & SIFT_F2S_NEED_MEAS) && mask.map_mask != 0)
+	{
 		sift_f2s_maps_decode(p, s, &v, at, mask.map_mask, r);
+		sift_f2s_lists_decode(p, s, &v, at, mask.map_mask, r);
+	}
 }
 
 static void

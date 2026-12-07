@@ -681,8 +681,15 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	memset(&em, 0, sizeof(em));
 	em.hdr.scope_ord = b->spec.scope_ord;
 	em.map_meas = b->spec.map_meas;
-	sift_scope_base_bins_of(b->spec.shape.bin_meas, b->spec.bin_cut, b->spec.map_meas, &base_bins);
+	{
+		uint32		bin_meas = b->spec.shape.bin_meas;
+
+		if (b->spec.list_meas != NULL && b->spec.list_meas->n > 0)
+			bin_meas &= (UINT32_C(1) << b->spec.list_meas->entry[0].avg_slot) - 1;
+		sift_scope_base_bins_of(bin_meas, b->spec.bin_cut, b->spec.map_meas, &base_bins);
+	}
 	em.base_bins = base_bins.bin_meas != 0 ? &base_bins : NULL;
+	em.list_meas = b->spec.list_meas;
 	em.hdr.njournals = (b->spec.flags & SIFT_SMETA_TWO_HOP) ? 3 : 1;
 	em.hdr.flags = b->spec.flags;
 	em.hdr.member_leaf = b->spec.member_leaf;

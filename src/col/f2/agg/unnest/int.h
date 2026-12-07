@@ -265,6 +265,7 @@ extern void sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row);
  * the quals of the table on columns of an index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the
  * batches are filtered by the quals again) (where.c); true when every qual is one of them
  */
+extern bool sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar, const SiftColPred **preds_out, int *npred_out);
 extern bool sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps);
 /* required element equalities and inner or semi join keys as predicates of the element leaves (where.c) */
 extern void sift_f2_unnest_elem_preds(UnRun *u, const UnLeaves *r, SiftAggStarRun *star, SiftF2PullSpec *ps);

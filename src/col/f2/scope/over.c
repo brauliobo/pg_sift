@@ -25,6 +25,7 @@
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/store/jsonb_path.h"
 #include "col/f2/cube/span.h"
@@ -280,7 +281,10 @@ sift_f2s_added_slab_rows(struct SiftF2ScopeRowSet *a, SiftF2ScopeParts *p, const
 				continue;
 			if (m >= sift_f2s_base_measures(sc))
 			{
-				sift_f2s_map_slab(p, rb, r, m, &a->meas[m][k], &a->meas_null[m][k]);
+				if ((sc->list_slot_mask >> m) & 1)
+					sift_f2s_list_slab(p, rb, r, m, &a->meas[m][k], &a->meas_null[m][k]);
+				else
+					sift_f2s_map_slab(p, rb, r, m, &a->meas[m][k], &a->meas_null[m][k]);
 				continue;
 			}
 			if (sc->shape.float_meas >> m & 1)
@@ -922,24 +926,6 @@ added_open(SiftF2ScopeParts *p, const SiftManifestRead *mr, MemoryContext cx, ui
 }
 
 static bool
-part_path_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, int leaf)
-{
-	const int	phys = sift_f2s_slot_phys(p, s, leaf);
-	uint32		nexc;
-	const SiftVariantExcSummary *exc;
-
-	if (phys < 0 || (s->map != NULL && s->map->mode[leaf] != SIFT_CMAP_DIRECT))
-		return false;
-	if (sift_f2s_slot_leaf_exact(p, s, phys))
-		return true;
-	exc = sift_f2s_slot_exc(p, s, &nexc);
-	for (uint32 e = 0; e < nexc; e++)
-		if (exc[e].col == phys && !sift_f2_path_granule_exact(p->rel, sift_f2s_slot_part(p, s), sift_f2s_slot_gdir(p, s), &exc[e]))
-			return false;
-	return true;
-}
-
-static bool
 slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 {
 	const SiftScopeMapMeasures *maps = p->sc->map_meas;
@@ -954,10 +940,12 @@ slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	for (int j = 0; p->map_meas != 0 && j < maps->n; j++)
 		if (p->map_meas >> maps->entry[j].slot & 1 && !sift_f2s_map_part_exact(p, s, &maps->entry[j]))
 			return false;
+	if (p->list_meas != 0 && !sift_f2s_list_part_exact(p, s, p->list_meas))
+		return false;
 	if (p->need_complete_maps && !sift_f2s_maps_slot_complete(p, s))
 		return false;
 	for (int j = 0; j < p->sc->shape.nmeas; j++)
-		if ((p->path_meas >> j) & 1 && !part_path_exact(p, s, p->sc->meas_leaf[j]))
+		if ((p->path_meas >> j) & 1 && !sift_f2s_leaf_path_exact(p, s, p->sc->meas_leaf[j]))
 			return false;
 	return true;
 }
@@ -969,7 +957,7 @@ part_paths_exact(SiftF2ScopeParts *p)
 	const SiftScopeReadMask none = {0}, *mask;
 	bool		exact = true;
 
-	if (p->path_meas == 0 && p->map_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
+	if (p->path_meas == 0 && p->map_meas == 0 && p->list_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
 		return true;
 	mask = p->nfkeys != 0 ? sift_f2s_keys_mask(p, &all) : &none;
 	for (int i = 0; exact && i < p->n; i++)

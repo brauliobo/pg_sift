@@ -54,6 +54,7 @@ struct SiftAggVexpr;
 struct SiftTwoCellsPlan;
 struct SiftTwoExtPlan;
 struct TwoGranSet;
+struct TwoHash;
 
 /* Per-attribute descriptor returned by SiftStoreOps.schema */
 typedef struct SiftStoreAtt
@@ -438,6 +439,11 @@ typedef struct SiftJsonbOps
 									 Snapshot snap, const struct SiftScopeRouter *router, struct SiftAggScanStats *stats, struct SiftAggStarRun *star, bool *used_fallback);
 	bool		(*two_lookup_distinct_ok) (const struct SiftAggStarRun *star, const struct SiftAggSpec *outer_spec, const struct SiftTwoExtPlan *ext);
 	struct TwoGranSet *(*two_gran_set_new) (MemoryContext cx);
+	bool		(*two_scope_level) (const struct SiftAggSpec *outer_spec, struct SiftAggGroup *outer_group,
+									const struct SiftTwoExtPlan *ext, const struct SiftAggSpec *inner_spec,
+									PlanState *inner_ps, Relation heap, Relation index, ScanKey keys, int nkeys,
+									Snapshot snap, struct SiftAggStarRun *star, struct TwoHash *spine_hash,
+									TupleDesc arm_desc, bool *delta_mode_out);
 	const SiftStoreParOps *unnest_par;	/* the unnest of an index in the participants of a parallel run, NULL: it runs in one process */
 } SiftJsonbOps;
 

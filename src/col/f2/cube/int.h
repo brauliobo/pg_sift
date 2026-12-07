@@ -314,6 +314,7 @@ typedef struct SiftEmit
 	SiftScopeMetaHeader hdr;
 	const SiftScopeMapMeasures *map_meas;
 	const SiftScopeBaseBins *base_bins;
+	const SiftScopeListMeasures *list_meas;
 	const SiftScopeDimDesc *dim_desc;
 	uint16		ndims_meta;
 	const SiftScopeRollupDef *rollup_def;

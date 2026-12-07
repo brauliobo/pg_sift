@@ -461,6 +461,19 @@ sift_emit_tail_sections(SiftScopeWrite *out, SiftScopeSecEntry *dir, uint32 *nse
 		pfree(bins.data);
 		sift_emit_end_section(out, dir, nsec, s);
 	}
+
+	if (em->list_meas != NULL && em->list_meas->n > 0)
+	{
+		StringInfoData lists;
+
+		hdr->flags |= SIFT_SMETA_LIST_MEAS;
+		s = sift_emit_begin_section(out, dir, nsec, SEC_SCOPE_LIST_MEAS);
+		initStringInfo(&lists);
+		sift_scope_list_meas_write(&lists, em->list_meas);
+		sift_scope_write(out, lists.data, lists.len);
+		pfree(lists.data);
+		sift_emit_end_section(out, dir, nsec, s);
+	}
 	if (em->dict_src != NULL)
 	{
 		uint64		total = 0;

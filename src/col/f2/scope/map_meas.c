@@ -84,7 +84,7 @@ bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasu
 		}
 		cfg->shape.nmeas++;
 	}
-	cfg->dset_filter_meas = sift_dset_filter_pick(maps);
+	cfg->dset_filter_meas = sift_dset_filter_pick(maps, cfg->list_meas);
 	if (cfg->shape.ndsets > 0 && cfg->dset_filter_meas >= 0)
 		cfg->shape.ndsets = 2;
 }
@@ -123,7 +123,7 @@ sift_f2s_maps_match(const SiftF2ScopeCfg *cfg, const List *maps)
 		const int	slot = intVal(linitial(bind));
 		const SiftScopeMapMeasure *m;
 
-		if (slot < base || slot >= cfg->shape.nmeas)
+		if (slot < base || slot >= cfg->shape.nmeas || cfg->map_meas == NULL || slot - base >= cfg->map_meas->n)
 			return false;
 		m = &cfg->map_meas->entry[slot - base];
 		if (m->val_leaf + 1 != intVal(lsecond(bind)) || strcmp(m->key, strVal(lthird(bind))) != 0)
@@ -921,7 +921,7 @@ sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32
 	const SiftScopeMapMeasures *maps = p->sc->map_meas;
 	uint32		exact = want;
 
-	for (int i = 0; want != 0 && i < maps->n; i++)
+	for (int i = 0; want != 0 && maps != NULL && i < maps->n; i++)
 		if ((want >> maps->entry[i].slot) & 1 && !map_slab_exact(p, rb, &maps->entry[i], span))
 			exact &= ~(UINT32_C(1) << maps->entry[i].slot);
 	return exact;

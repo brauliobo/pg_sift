@@ -8,13 +8,16 @@
 #include "col/f2/cube/int.h"
 
 int
-sift_dset_filter_pick(const SiftScopeMapMeasures *maps)
+sift_dset_filter_pick(const SiftScopeMapMeasures *maps, const SiftScopeListMeasures *lists)
 {
-	if (maps == NULL)
-		return -1;
-	for (int i = 0; i < maps->n; i++)
-		if (maps->entry[i].has_bins)
-			return maps->entry[i].slot;
+	if (maps != NULL)
+		for (int i = 0; i < maps->n; i++)
+			if (maps->entry[i].has_bins)
+				return maps->entry[i].slot;
+	if (lists != NULL)
+		for (int i = 0; i < lists->n; i++)
+			if (lists->entry[i].has_bins)
+				return lists->entry[i].avg_slot;
 	return -1;
 }
 

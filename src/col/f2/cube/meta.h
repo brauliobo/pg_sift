@@ -17,6 +17,7 @@
 #include "core/popcount.h"
 
 #include "col/f2/part/tags.h"
+#include "col/f2/cube/list_meas.h"
 #include "col/f2/cube/map_meas.h"
 #include "col/codec/codec.h"
 #include "col/compress.h"
@@ -49,6 +50,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_L0_OFF64		(1U << 17)	/* SEC_SCOPE_L0_SLICE footer carries uint32 hi[nl0_slices] */
 #define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
 #define SIFT_SMETA_DSETS		(1U << 19)	/* cubes carry SiftScopeDSet[0] */
+#define SIFT_SMETA_LIST_MEAS	(1U << 20)
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -586,6 +588,7 @@ typedef struct SiftScopeBuildSpec
 	SiftScopeShape shape;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];	/* the cuts of the measures of shape.bin_meas, which the rows are binned around */
 	const SiftScopeMapMeasures *map_meas;
+	const SiftScopeListMeasures *list_meas;
 	int16		dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	uint8		scope_ord;
 	uint32		flags;
@@ -656,6 +659,7 @@ struct SiftScopeMeta
 	SiftScopeMapMeasures map_meas;
 	bool		has_base_bins;
 	SiftScopeBaseBins base_bins;
+	SiftScopeListMeasures list_meas;
 	uint64		len;
 	MemoryContext owner;
 	SiftScopeSection partmap;
@@ -693,7 +697,7 @@ extern bool sift_scope_meta_ensure_topk(SiftScopeMeta *m);
 extern int sift_scope_null_filter_leaf(const SiftScopeMeta *m);
 extern bool sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf);
 extern int sift_scope_dset_filter_meas(const SiftScopeMeta *m);
-extern int sift_dset_filter_pick(const SiftScopeMapMeasures *maps);
+extern int sift_dset_filter_pick(const SiftScopeMapMeasures *maps, const SiftScopeListMeasures *lists);
 extern void sift_scope_meta_close(SiftScopeMeta *m);
 extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out);
 extern bool sift_scope_gidx_part(const SiftScopeMeta *m, uint32 gidx, uint64 *part_gen, uint32 *granule_id);

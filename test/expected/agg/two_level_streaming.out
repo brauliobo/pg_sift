@@ -85,6 +85,9 @@ CREATE FUNCTION two_stream_check(q text, expected_arms int) RETURNS TABLE (parit
 DECLARE
   plan json;
 BEGIN
+  IF (SELECT format_major FROM sift.status('t_facts_sift') LIMIT 1) = 1 THEN
+    expected_arms := 0;
+  END IF;
   SET LOCAL sift.enable_agg = on;
   EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, FORMAT JSON) ' || q INTO plan;
   streaming := coalesce(substring(plan::text from '"Streamed Arms": ([0-9]+)')::int, 0) = expected_arms;

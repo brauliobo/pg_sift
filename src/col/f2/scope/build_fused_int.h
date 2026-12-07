@@ -15,6 +15,7 @@
 #include "col/f2/scope/build_int.h"
 #include "col/f2/scope/dims.h"
 #include "col/f2/scope/lz4file.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 #include "col/f2/scope/mem.h"
 #include "core/parbuild.h"
@@ -31,6 +32,7 @@ typedef struct FuseScope
 	int			excl_leaf;
 	uint64		gen;
 	SiftScopeMapMeasures maps;
+	SiftScopeListMeasures lists;
 	SiftScopeBuildSpec spec;	/* no pointers: the map measures, output, scratch, em_dropped and end_peak_bytes are the builder's */
 	uint32		em_dropped;		/* atomic flag: any participant dropped sparse entity_month */
 	uint32		dict_n;
@@ -70,6 +72,7 @@ typedef struct FuseBuilder
 	SiftScopeBuild *b;
 	SiftF2ScopeCfg cfg;
 	SiftScopeMapMeasures maps;
+	SiftScopeListMeasures lists;
 	SiftScopePairMap pm;
 	SiftScopeDimPlan dim_plan;
 	SiftScopeWrite out;

@@ -157,6 +157,7 @@ fuse_begin(Relation heap, Relation index, SiftF2Store *store, int nranges, int m
 		*fs = (FuseScope) {.ord = ord[i],.excl_leaf = -1,.gen = spec[i].meta_epoch,.spec = spec[i],.pm_nkeys = pm[i]->nkeys,.pm_nmembers = pm[i]->nmembers,.pm_npairs = pm[i]->npairs,
 			.pm_from_btree = pm[i]->from_btree};
 		fs->spec.map_meas = NULL;
+		fs->spec.list_meas = NULL;
 		fs->spec.output = fs->spec.scratch = NULL;
 		fs->keys_off = size;
 		memcpy(FUSE_AT(h, size), pm[i]->scope_keys, sizeof(int64) * pm[i]->nkeys);
@@ -304,12 +305,15 @@ decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes,
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	if (!sift_f2s_maps_from_p1(store, codecs, &cfg, &fs->maps))
 		return false;
+	if (!sift_f2s_lists_from_p1(store, codecs, &cfg, &fs->lists))
+		return false;
 	fs->spec.shape.ndsets = cfg.shape.ndsets;
 	fs->spec.dset_filter_meas = (int16) cfg.dset_filter_meas;
 	fs->excl_leaf = sift_f2s_decide(shapes, &cfg, store, fuse_clustering(store, &cfg, &pm, codecs->total_rows), &fs->spec);
 	if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, &dim_plan) || !pack_dim_plan(fs, &dim_plan))
 		return false;
 	fs->spec.map_meas = NULL;
+	fs->spec.list_meas = NULL;
 	fs->spec.output = fs->spec.scratch = NULL;
 	fs->spec.em_dropped = NULL;
 	fs->em_dropped = 0;
@@ -457,6 +461,7 @@ sift_f2s_fuse_cfg(Relation index, const SiftF2Store *store, const FuseScope *fs,
 	memcpy(cfg->ring_leaf, fs->ring_leaf, sizeof(cfg->ring_leaf));
 	memcpy(cfg->ring_unit, fs->ring_unit, sizeof(cfg->ring_unit));
 	SIFT_INVARIANT(sift_f2s_bind_maps(cfg, store, maps), "scope fused build: the map measures of the leader do not bind");
+	SIFT_INVARIANT(sift_f2s_bind_lists(cfg, store, &fs->lists), "scope fused build: the list measures of the leader do not bind");
 	cfg->shape.ndims = fs->spec.shape.ndims;
 	cfg->shape.nrollups = fs->spec.shape.nrollups;
 	cfg->shape.dim_bins = fs->spec.shape.dim_bins;
@@ -485,9 +490,11 @@ worker_builders_init(SiftF2ScopeFuse *fz, SiftF2Store *store)
 
 		wb->pm = sift_f2s_fuse_pm_view(fz->h, fs);
 		wb->maps = fs->maps;
+		wb->lists = fs->lists;
 		sift_f2s_fuse_cfg(fz->index, store, fs, &wb->maps, &wb->cfg);
 		unpack_dim_plan(fs, &wb->dim_plan, wb->dstr, wb->dlen);
 		spec.map_meas = &wb->maps;
+		spec.list_meas = &wb->lists;
 		spec.output = &wb->out;
 		spec.em_dropped = &fs->em_dropped;
 		spec.mem_budget = fz->h->mem_budget;
@@ -724,6 +731,8 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeParts *p, SiftS
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	if (!sift_f2s_bind_maps(&cfg, store, &fs->maps))
 		return false;
+	if (!sift_f2s_bind_lists(&cfg, store, &fs->lists))
+		return false;
 	sift_f2s_spec_init(fz->index, store, &cfg, fz->snap, fs->gen, &spec);
 	/* Keep the fused clustering decision if legal for pm; avoid discarding fused work on heuristic granule-count drift. */
 	excl = sift_f2s_decide(&shapes, &cfg, store, fcl, &spec);
@@ -803,6 +812,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 	SiftScopeWrite output = {.append = sift_f2s_obj_append,.arg = &out};
 	SiftScopeBuildSpec spec = fs->spec;
 	SiftScopeMapMeasures maps = fs->maps;
+	SiftScopeListMeasures lists = fs->lists;
 	SiftManifestScopeRef ref;
 	MemoryContext cx = CurrentMemoryContext;
 
@@ -810,6 +820,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		parts[i] = (SiftScopePartMapEntry) {p->s[i].part_gen, p->s[i].base, p->s[i].ng};
 	sift_f2s_fuse_parts_gen_map(parts, (uint32) p->n, &gm);
 	spec.map_meas = &maps;
+	spec.list_meas = &lists;
 	spec.output = &output;
 	PG_TRY();
 	{

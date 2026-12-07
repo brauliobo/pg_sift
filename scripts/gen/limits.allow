@@ -344,3 +344,4 @@ SIFT_TWO_MAX_JEXPR	maximum cached jexpr slots per arm (32 in agg/unnest/cells_tw
 FOLD_WIN_MAX_PATCHES	bounded granule-window patch batch size (2048 in table/f2/col_delta/fold_idx.c) loaded into resettable wcx per fold window to cap RSS; larger chains process in consecutive windows with identical output
 STREAM_MAX_AGGS	Inline accumulator slots per streamed arm. Wider arms use the ordinary two-level executor.
 STREAM_MAX_CELLS	Linear scratch slots per arm for one fact. Wider facts use the ordinary two-level executor.
+TWO_SCOPE_MAX_DIM_FILTERS	maximum compiled scope dimension filters (16 in col/f2/agg/two_scope/int.h) for two-level scope summary execution; queries with more fall back to two_preagg with identical results

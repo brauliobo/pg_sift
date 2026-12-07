@@ -33,6 +33,7 @@
 #include "col/f2/scope/chunk_tree.h"
 #include "col/f2/scope/int.h"
 #include "col/f2/scope/mem.h"
+#include "col/f2/scope/list_meas.h"
 #include "col/f2/scope/map_meas.h"
 
 /* The part a summary is kept in: one section, the object (written through BAS_BULKWRITE ring to avoid shared_buffers pollution) */
@@ -229,7 +230,7 @@ sift_f2s_build_mem(const SiftF2ScopeCfg *cfg)
 void
 sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec)
 {
-	*spec = (SiftScopeBuildSpec) {.map_meas = sc->map_meas,.dset_filter_meas = (int16) sc->dset_filter_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
+	*spec = (SiftScopeBuildSpec) {.map_meas = sc->map_meas,.list_meas = sc->list_meas,.dset_filter_meas = (int16) sc->dset_filter_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
 	.schema_hash = store->schema->hash,.mem_budget = sift_f2s_build_mem(sc),.meta_epoch = gen};
 	sift_f2s_spec_shape(spec, sc);
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));
@@ -446,6 +447,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 {
 	SiftF2ScopeCfg cfg = *base;
 	SiftScopeMapMeasures maps = {0};
+	SiftScopeListMeasures lists = {0};
 	SiftScopeBuildSpec spec;
 	SiftScopePairMap *pm;
 	SiftF2ScopeParts *p;
@@ -467,6 +469,7 @@ build_summary(Relation heap, Relation rel, SiftF2Store *store, const SiftF2Scope
 	par = sift_f2s_par_begin(heap, rel, &cfg, pm, p, snap);
 	if (par == NULL || !sift_f2s_maps_possible(store, &cfg) || !sift_f2s_par_maps(par, store, &cfg, &maps))
 		sift_f2s_maps_infer(p, &cfg, &maps);
+	sift_f2s_lists_infer(p, &cfg, &lists);
 	sift_f2s_spec_init(rel, store, &cfg, snap, gen, &spec);
 	spec.flags |= cfg.mem != NULL ? SIFT_SMETA_CODED_MEM : 0;
 	SiftScopeDimPlan dim_plan = {0};

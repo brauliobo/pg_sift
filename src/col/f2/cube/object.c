@@ -257,7 +257,7 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 	SiftScopeTrailer tr;
 	SiftScopeSecEntry dir[SIFT_SCOPE_SECTIONS_CAP];
 	uint64		len = obj->len;
-	SiftScopeSection hdr, maps, base_bins;
+	SiftScopeSection hdr, maps, base_bins, lists;
 	uint64		off;
 	uint32		topk_flags = 0;
 	const bool	lazy = obj->p == NULL && (flags & SIFT_SMETA_OPEN_LAZY_TOPK) != 0;
@@ -288,6 +288,9 @@ sift_scope_meta_open_range(SiftScopeMeta *m, const SiftScopeSection *obj, uint32
 			return false;
 		m->has_base_bins = true;
 	}
+	if ((m->hdr.flags & SIFT_SMETA_LIST_MEAS) &&
+		(!section_find(obj, tr.dir_off, dir, tr.nsec, SEC_SCOPE_LIST_MEAS, &lists) || !sift_scope_list_meas_read(m, &lists)))
+		return false;
 	m->len = len;
 	m->partmap = hdr;
 	m->partmap.off += sizeof(m->hdr);

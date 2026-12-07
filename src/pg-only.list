@@ -513,6 +513,11 @@ col/f2/agg/two_preagg.h
 col/f2/agg/two_preagg_comp.c
 col/f2/agg/two_preagg_int.h
 col/f2/agg/two_preagg_spine.c
+col/f2/agg/two_scope.h
+col/f2/agg/two_scope/collect.c
+col/f2/agg/two_scope/emit.c
+col/f2/agg/two_scope/int.h
+col/f2/agg/two_scope/plan.c
 col/f2/agg/unit_zones.c
 col/f2/agg/unnest/arms.c
 col/f2/agg/unnest/cols.c
@@ -644,6 +649,8 @@ col/f2/cube/inspect.c
 col/f2/cube/int.h
 col/f2/cube/join.c
 col/f2/cube/join_coal.c
+col/f2/cube/list_meas.c
+col/f2/cube/list_meas.h
 col/f2/cube/map_meas.c
 col/f2/cube/map_meas.h
 col/f2/cube/mask.c
@@ -862,6 +869,8 @@ col/f2/scope/ent_batch.c
 col/f2/scope/hot_cache.c
 col/f2/scope/hot_cache.h
 col/f2/scope/int.h
+col/f2/scope/list_meas.c
+col/f2/scope/list_meas.h
 col/f2/scope/lz4file.c
 col/f2/scope/lz4file.h
 col/f2/scope/map_meas.c

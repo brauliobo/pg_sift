@@ -33,6 +33,8 @@ typedef struct SiftF2ScopeCfg
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
 	uint32		path_meas;
 	const SiftScopeMapMeasures *map_meas;
+	const SiftScopeListMeasures *list_meas;
+	uint32		list_slot_mask;
 	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
@@ -59,7 +61,9 @@ sift_f2s_spec_shape(SiftScopeBuildSpec *spec, const SiftF2ScopeCfg *cfg)
 static inline int
 sift_f2s_base_measures(const SiftF2ScopeCfg *cfg)
 {
-	return cfg->shape.nmeas - (cfg->map_meas == NULL ? 0 : cfg->map_meas->n);
+	return cfg->shape.nmeas -
+		(cfg->map_meas == NULL ? 0 : cfg->map_meas->n) -
+		(int) sift_scope_list_meas_slots(cfg->list_meas);
 }
 
 /* The granules of the entity parts: where each part's granules sit in the global numbering of a summary, and what is read of them */
@@ -182,6 +186,7 @@ typedef struct SiftF2ScopeParts
 	bool		need_summary_excl;
 	uint32		path_meas;
 	uint32		map_meas;
+	uint32		list_meas;
 	bool		need_complete_maps;
 	SiftScopeNeedMask need;
 	SiftScopeSpan added_span;

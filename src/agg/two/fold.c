@@ -17,6 +17,7 @@
 #include "agg/datum.h"
 #include "agg/two/fold.h"
 #include "agg/unnest/cells_int.h"
+#include "agg/unnest/cells_two.h"
 #include "core/memtrack.h"
 
 typedef struct TwoIn
@@ -441,4 +442,20 @@ uint64
 sift_two_fold_cells(const TwoFold *f)
 {
 	return f->cells;
+}
+
+SiftAggSpec *
+sift_two_fold_outer_spec(const SiftAggSpec *spec, const SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx)
+{
+	SiftAggSpec *outer_spec = MemoryContextAlloc(cx, sizeof(SiftAggSpec));
+	SiftAggCall *outer_aggs = MemoryContextAlloc(cx, Max(spec->naggs, 1) * sizeof(SiftAggCall));
+
+	*outer_spec = *spec;
+	memcpy(outer_aggs, spec->agg, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
+	for (int j = 0; j < outer_spec->naggs; j++)
+		if ((plan->base.rewrite_dist_id >> j) & 1)
+			outer_aggs[j].kind = (plan->base.agg[j].src == STWO_AGG_FACT_COUNT && !left_spine)
+				? SAGG_COUNT_STAR : SAGG_COUNT;
+	outer_spec->agg = outer_aggs;
+	return outer_spec;
 }

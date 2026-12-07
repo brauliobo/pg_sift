@@ -96,22 +96,23 @@ where_jtext_key(const UnLeaves *r, const Node *q, SiftColPred *p)
  * batches are filtered by the quals, and the pairs by the join, again); true when every qual is one of them
  */
 bool
-sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps)
+sift_f2_unnest_parse_quals(Relation host, const UnLeaves *r, const List *where, ScanKey star, int nstar,
+						   const SiftColPred **preds_out, int *npred_out)
 {
-	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(u->host)};
-	const int	cap = Max(list_length(u->x->where) + nstar, 1);
+	ColKeys		ck = {.defs = r->schema->cols,.ndefs = r->schema->ncols,.first = r->first,.idesc = RelationGetDescr(host)};
+	const int	cap = Max(list_length(where) + nstar, 1);
 	ScanKeyData *keys = palloc(cap * sizeof(ScanKeyData));
 	SiftColPred *preds = palloc(cap * sizeof(SiftColPred));
-	SiftColPred *jpreds = palloc(Max(list_length(u->x->where), 1) * sizeof(SiftColPred));
+	SiftColPred *jpreds = palloc(Max(list_length(where), 1) * sizeof(SiftColPred));
 	int			n = 0,
 				nj = 0,
 				kept = 0;
 
 	for (; n < nstar; n++)
 		keys[n] = star[n];
-	foreach_ptr(Node, q, u->x->where)
+	foreach_ptr(Node, q, where)
 	{
-		if (where_key(u->host, q, &keys[n]))
+		if (where_key(host, q, &keys[n]))
 			n++;
 		else if (where_jtext_key(r, q, &jpreds[nj]))
 			nj++;
@@ -121,9 +122,15 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	kept = n > 0 ? sift_col_preds_keep(preds, n) : 0;
 	for (int i = 0; i < nj; i++)
 		preds[kept + i] = jpreds[i];
-	ps->npred = kept + nj;
-	ps->pred = preds;
-	return (n == 0 && nj == 0) ? (u->x->where == NIL) : (!ck.recheck && ps->npred == nstar + list_length(u->x->where));
+	*npred_out = kept + nj;
+	*preds_out = preds;
+	return (n == 0 && nj == 0) ? (where == NIL) : (!ck.recheck && *npred_out == nstar + list_length(where));
+}
+
+bool
+sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar, SiftF2PullSpec *ps)
+{
+	return sift_f2_unnest_parse_quals(u->host, r, u->x->where, star, nstar, &ps->pred, &ps->npred);
 }
 
 /* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */
