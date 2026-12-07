@@ -494,6 +494,8 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 			CHECK_FOR_INTERRUPTS();
 			if (m > 0)
 				sift_f2_unnest_emit_pairs(u, u->fv, ev, m);
+			if (u->stream_rejected != NULL && *u->stream_rejected)
+				return;
 		}
 	}
 	for (int w = 0; w < words; w++)
@@ -505,6 +507,8 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 				sift_f2_unnest_emit_test_heap_row(u, b->tid[row], row);
 			else
 				sift_f2_unnest_emit_heap_row(u, u->fv, b->tid[row], row);
+			if (u->stream_rejected != NULL && *u->stream_rejected)
+				return;
 		}
 	sift_f2_unnest_heap_flush(u, u->fv);
 }

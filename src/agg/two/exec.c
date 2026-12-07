@@ -61,6 +61,7 @@ typedef struct TwoState
 	List	   *arm_id_attnos;
 	uint64		cells;
 	uint64		preagg_grans;
+	int			streamed;
 	bool		ran;
 } TwoState;
 
@@ -837,7 +838,13 @@ two_run(TwoState *st, EState *estate)
 	st->n_preagg_groups = 0;
 	st->preagg_at = 0;
 	st->id_map = NULL;
-	if (!two_run_preagg(st, estate, &fold))
+	st->streamed = 0;
+	fold = st->ndims <= 1 && st->post == NULL && (st->ndims == 0 || st->dim_kind[0] != 2)
+		? sift_two_stream(st->spec, st->inputs, st->arms, st->arm_id_attnos, st->ndims ? linitial(st->dims) : NIL,
+						  st->ndims ? linitial(st->css.custom_ps) : NULL, st->fold_cx, st->hash_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &st->streamed) : NULL;
+	if (fold != NULL)
+		st->group = sift_two_fold_group(fold);
+	else if (!two_run_preagg(st, estate, &fold))
 	{
 		fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 		st->group = sift_two_fold_group(fold);
@@ -964,6 +971,8 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	if (es->analyze)
 	{
 		ExplainPropertyUInteger("Intermediate Groups", NULL, st->cells, es);
+		if (st->streamed > 0)
+			ExplainPropertyInteger("Streamed Arms", NULL, st->streamed, es);
 		if (st->preagg_grans > 0)
 			ExplainPropertyUInteger("Pre-Aggregated Granules", NULL, st->preagg_grans, es);
 	}

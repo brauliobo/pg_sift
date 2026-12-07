@@ -211,9 +211,16 @@ heap_chunks(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *const *read, b
 	*kept = 0;
 	for (int c = 0; c < u->nel; c++)
 		ev[c].type = u->st[0].etype[c];
-	heap_open(u, 0, &h, sift_un_fn_late(u->x) ? &err : NULL);
+	heap_open(u, 0, &h, u->stream_rejected != NULL || sift_un_fn_late(u->x) ? &err : NULL);
 	if (err != NULL)
 	{
+		/* The ordinary arm order decides which input error is reported. */
+		if (u->stream_rejected != NULL)
+		{
+			*u->stream_rejected = true;
+			FreeErrorData(err);
+			return false;
+		}
 		emit_late_row(u, fact, ev, row, read, err, u->x->elem.semi ? SIFT_UN_FN_EXISTS : SIFT_UN_FN_JOIN);
 		return false;
 	}

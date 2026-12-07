@@ -1,0 +1,153 @@
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+
+CREATE TABLE t_entities (id int PRIMARY KEY, kind text NOT NULL, tag text);
+CREATE TABLE t_group_members (group_id int, entity_id int, PRIMARY KEY (group_id, entity_id));
+CREATE TABLE t_lmap (kind text, cat text, sub text, mapped_cat text, mapped_sub text, PRIMARY KEY (kind, cat, sub));
+CREATE TABLE t_facts (id bigint PRIMARY KEY, entity_id int NOT NULL, happened date NOT NULL, dim text, doc jsonb);
+INSERT INTO t_entities VALUES (1, 'a', 'north'), (2, 'a', 'south'), (3, 'b', NULL), (4, 'a', 'outside');
+INSERT INTO t_group_members VALUES (1, 1), (1, 2), (1, 3), (2, 4);
+INSERT INTO t_lmap VALUES
+  ('a', 'a', 'a', 'm', 's'), ('a', 'a', 'b', 'm', 's'), ('a', 'b', 'a', 'm', NULL),
+  ('a', 'b', 'b', NULL, NULL), ('b', 'a', 'a', 'other', 's');
+INSERT INTO t_facts
+SELECT g, 1 + g % 4, DATE '2025-01-01' + g % 45, CASE WHEN g % 7 <> 0 THEN 'd' || g % 3 END,
+       jsonb_build_object('items', CASE WHEN g % 10 = 0 THEN '[]'::jsonb ELSE
+         jsonb_build_array(
+           jsonb_build_object('cat', 'a', 'sub', 'a', 'pol', 'pos', 'score', 10),
+           jsonb_build_object('cat', 'a', 'sub', 'b', 'pol', 'neg', 'score', 4 + g % 4),
+           jsonb_build_object('cat', 'b', 'sub', 'a', 'pol', 'neu', 'score', CASE WHEN g % 11 = 0 THEN 'NaN' ELSE '9' END),
+           jsonb_build_object('cat', 'b', 'sub', 'b', 'pol', 'neg'),
+           jsonb_build_object('cat', 'missing', 'sub', 'x', 'pol', 'pos', 'score', 1))
+       END)
+FROM generate_series(1, 3000) g;
+CREATE INDEX t_facts_sift ON t_facts USING sift_col (entity_id, happened, id, dim, doc)
+WITH (paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}');
+VACUUM (FREEZE, ANALYZE) t_facts, t_entities, t_group_members, t_lmap;
+
+CREATE FUNCTION two_stream_query(grain text, dimension text, shifted bool DEFAULT false) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$
+WITH periods(period, lo, hi, shift) AS (
+  VALUES ('cur', DATE '2025-01-01', DATE '2025-02-16', INTERVAL '0 days'),
+         ('prev', DATE '2025-01-15', DATE '2025-02-24', INTERVAL '1 month'),
+         ('empty', DATE '2025-03-01', DATE '2025-03-01', INTERVAL '0 days')
+),
+all_dates AS MATERIALIZED (
+  SELECT p.period, (d::date%3$s)::date AS day
+  FROM periods p CROSS JOIN LATERAL generate_series(date_trunc(%1$L, p.lo::timestamp), date_trunc(%1$L, p.hi::timestamp), ('1 ' || %1$L)::interval) d
+),
+base AS NOT MATERIALIZED (
+  SELECT f.id, f.entity_id, f.doc, e.kind, %2$s AS dim, p.period, (date_trunc(%1$L, f.happened)::date%3$s)::date AS day
+  FROM t_facts f
+  JOIN t_entities e ON e.id = f.entity_id
+  JOIN t_group_members m ON m.entity_id = f.entity_id AND m.group_id = 1
+  JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
+),
+mapped AS NOT MATERIALIZED (
+  SELECT b.id, b.entity_id, b.day, b.period, b.dim, i.pol, i.score,
+         CASE WHEN b.doc ? 'mapped' THEN i.cat ELSE l.mapped_cat END AS cat,
+         CASE WHEN b.doc ? 'mapped' THEN i.sub ELSE l.mapped_sub END AS sub
+  FROM base b
+  CROSS JOIN LATERAL jsonb_to_recordset(b.doc -> 'items') i(cat text, sub text, pol text, score float8)
+  LEFT JOIN LATERAL (
+    SELECT mapped_cat, mapped_sub FROM t_lmap l
+    WHERE l.kind = b.kind AND l.cat = i.cat AND l.sub = i.sub AND l.mapped_cat IS NOT NULL AND NOT (b.doc ? 'mapped')
+    LIMIT 1
+  ) l ON true
+  WHERE CASE WHEN b.doc ? 'mapped' THEN i.cat ELSE l.mapped_cat END IS NOT NULL
+),
+per_fact AS (
+  SELECT id, entity_id, day, period, dim, cat, sub, avg(score) score,
+         count(id) FILTER (WHERE pol = 'pos') pos, count(id) FILTER (WHERE pol = 'neg') neg,
+         count(id) FILTER (WHERE pol = 'neu') neu, count(id) n
+  FROM mapped GROUP BY id, entity_id, day, period, dim, cat, sub
+  UNION ALL
+  SELECT id, entity_id, day, period, dim, cat, NULL::text, avg(score),
+         count(id) FILTER (WHERE pol = 'pos'), count(id) FILTER (WHERE pol = 'neg'),
+         count(id) FILTER (WHERE pol = 'neu'), count(id)
+  FROM mapped GROUP BY id, entity_id, day, period, dim, cat
+  UNION ALL
+  SELECT id, entity_id, day, period, dim, NULL::text, NULL::text, avg(i.score),
+         count(id) FILTER (WHERE i.pol = 'pos'), count(id) FILTER (WHERE i.pol = 'neg'),
+         count(id) FILTER (WHERE i.pol = 'neu'), count(id)
+  FROM base CROSS JOIN LATERAL jsonb_to_recordset(doc -> 'items') i(cat text, sub text, pol text, score float8)
+  GROUP BY id, entity_id, day, period, dim
+)
+SELECT coalesce(p.cat, 'overall') cat, p.sub, a.day, a.period, p.dim, round(avg(p.score)::numeric, 9) score,
+       sum(p.pos) pos, sum(p.neg) neg, sum(p.neu) neu, sum(p.n) n,
+       count(DISTINCT p.id) facts, count(DISTINCT p.entity_id) entities,
+       count(DISTINCT p.id) FILTER (WHERE p.score >= 8.0) high,
+       count(DISTINCT p.id) FILTER (WHERE p.score < 6.0) low,
+       count(DISTINCT p.id) FILTER (WHERE p.score >= 6.0 AND p.score < 8.0) middle
+FROM all_dates a LEFT JOIN per_fact p USING (period, day)
+GROUP BY coalesce(p.cat, 'overall'), p.sub, a.day, a.period, p.dim
+$q$, grain, dimension, CASE WHEN shifted THEN ' + p.shift' ELSE '' END)
+$$;
+
+CREATE FUNCTION two_stream_check(q text, expected_arms int) RETURNS TABLE (parity bool, streaming bool) LANGUAGE plpgsql AS $$
+DECLARE
+  plan json;
+BEGIN
+  SET LOCAL sift.enable_agg = on;
+  EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, FORMAT JSON) ' || q INTO plan;
+  streaming := coalesce(substring(plan::text from '"Streamed Arms": ([0-9]+)')::int, 0) = expected_arms;
+  EXECUTE 'CREATE TEMP TABLE got ON COMMIT DROP AS ' || q;
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE 'CREATE TEMP TABLE want ON COMMIT DROP AS ' || q;
+  parity := NOT EXISTS ((TABLE got EXCEPT ALL TABLE want) UNION ALL (TABLE want EXCEPT ALL TABLE got));
+  DROP TABLE got, want;
+  RETURN NEXT;
+END
+$$;
+
+\pset format unaligned
+SELECT grain, dimension, (two_stream_check(two_stream_query(grain, dimension), 3)).*
+FROM (VALUES ('day', 'f.dim'), ('month', 'e.tag')) cases(grain, dimension);
+
+UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"a","pol":"pos","score":9},{"cat":"a","sub":"a","score":null}]}' WHERE id % 199 = 0;
+DELETE FROM t_facts WHERE id % 151 = 0;
+INSERT INTO t_facts VALUES (4001, 2, '2025-01-20', NULL, '{}'), (4002, 2, '2025-01-20', NULL, '{"items":[]}');
+
+SELECT grain, dimension, (two_stream_check(two_stream_query(grain, dimension), 3)).*
+FROM (VALUES ('day', 'e.tag'), ('month', 'f.dim')) cases(grain, dimension);
+
+SELECT * FROM two_stream_check(two_stream_query('month', 'f.dim', true), 3);
+
+-- An aggregate outside the streaming shape uses the ordinary third arm.
+SELECT * FROM two_stream_check(replace(two_stream_query('day', 'f.dim'), 'avg(i.score)', 'min(i.score)'), 2);
+
+-- An unsupported outer projection keeps the ordinary executor.
+SELECT * FROM two_stream_check(replace(two_stream_query('day', 'f.dim'), 'coalesce(p.cat,', 'coalesce(p.cat, p.sub,'), 0);
+
+-- A single fact can span more than one vector of pairs.
+UPDATE t_facts SET doc = (
+  SELECT jsonb_build_object('items', jsonb_agg(jsonb_build_object('cat', 'a', 'sub', 'a', 'pol', 'pos', 'score', 7 + g % 3)))
+  FROM generate_series(1, 2101) g
+) WHERE id = 1;
+SELECT * FROM two_stream_check(two_stream_query('month', 'f.dim'), 3);
+
+-- An unusually wide fact switches to the ordinary two-level executor.
+INSERT INTO t_lmap
+SELECT 'a', 'wide' || g, 'a', 'm' || g, NULL FROM generate_series(1, 70) g;
+UPDATE t_facts SET doc = (
+  SELECT jsonb_build_object('items', jsonb_agg(jsonb_build_object('cat', 'wide' || g, 'sub', 'a', 'pol', 'pos', 'score', 8)))
+  FROM generate_series(1, 70) g
+) WHERE id = 1;
+SELECT * FROM two_stream_check(two_stream_query('month', 'f.dim'), 0);
+
+CREATE FUNCTION two_stream_error(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE q;
+  RETURN NULL;
+EXCEPTION WHEN data_exception THEN
+  RETURN SQLSTATE;
+END
+$$;
+UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"b","score":"invalid"}]}' WHERE id = 1;
+SELECT two_stream_error(q, true) = '22P02' AND two_stream_error(q, false) = '22P02' AS error_parity
+FROM (SELECT two_stream_query('day', 'f.dim') AS q) s;
+
+DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int), two_stream_query(text, text, bool);
+DROP TABLE t_facts, t_lmap, t_group_members, t_entities;
+RESET ALL;

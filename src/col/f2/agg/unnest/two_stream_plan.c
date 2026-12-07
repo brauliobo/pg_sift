@@ -1,0 +1,644 @@
+/* check-memory: allow-allocs mappings follow the keys, aggregates and dimensions of the statement */
+#include "postgres.h"
+
+#include "catalog/pg_type_d.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/tlist.h"
+#include "parser/parsetree.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+
+#include "agg/expr/pg.h"
+#include "agg/filter/pg.h"
+#include "agg/safety.h"
+#include "agg/scope/route.h"
+#include "agg/star/dense.h"
+#include "agg/unnest/cells_int.h"
+#include "agg/win/datebin.h"
+#include "col/f2/agg/unnest/run.h"
+#include "col/f2/agg/unnest/two_stream.h"
+
+static const Node *
+target(const List *tlist, int attno)
+{
+	const TargetEntry *te = get_tle_by_resno(unconstify(List *, tlist), attno);
+
+	return te == NULL ? NULL : sift_agg_cells_strip_relabel((const Node *) te->expr);
+}
+
+static bool
+arm_output(StreamArm *arm, const List *inner, int nout)
+{
+	const SiftAggSpec *spec = arm->state->spec;
+
+	arm->out = palloc0(nout * sizeof(*arm->out));
+	for (int i = 0; i < nout; i++)
+	{
+		const Node *n = target(arm->sub_tlist != NIL ? arm->sub_tlist : inner, i + 1);
+
+		if (arm->sub_tlist != NIL && n != NULL && IsA(n, Var))
+			n = target(inner, ((const Var *) n)->varattno);
+		if (n == NULL)
+			return false;
+		if (IsA(n, Const))
+			arm->out[i] = (StreamOutput) {.slot = -1,.constant = (const Const *) n};
+		else if (IsA(n, Var) && ((const Var *) n)->varno == INDEX_VAR &&
+				 ((const Var *) n)->varattno > 0 && ((const Var *) n)->varattno <= spec->nkeys + spec->naggs)
+			arm->out[i].slot = ((const Var *) n)->varattno - 1;
+		else
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
+{
+	CustomScanState *css;
+	SiftAggState *st;
+	const SiftAggSpec *spec;
+	const SiftAggExt *x;
+
+	if (id_attno <= 0 || id_attno > nout || ExecGetResultType(node)->natts != nout)
+		return false;
+	if (IsA(node, SubqueryScanState))
+	{
+		if (node->qual != NULL)
+			return false;
+		arm->sub_tlist = node->plan->targetlist;
+		node = ((SubqueryScanState *) node)->subplan;
+	}
+	if (!IsA(node, CustomScanState) || node->qual != NULL || node->chgParam != NULL)
+		return false;
+	css = (CustomScanState *) node;
+	if (strcmp(css->methods->CustomName, "Sift Aggregate") != 0)
+		return false;
+	arm->state = st = (SiftAggState *) css;
+	spec = st->spec;
+	x = spec->ext;
+	if (x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET || x->nstreams || x->row_tests || x->ntests ||
+		x->series.lo || x->quals_first || x->key_raises || x->jexpr_row || x->late_joined || x->late_where != NIL ||
+		spec->par_strategy || spec->rows || spec->topk || spec->nsets || spec->nfuncs || spec->affine ||
+		spec->scope_weights != NULL || spec->tid_range || OidIsValid(spec->text_indexoid) ||
+		spec->naggs < 1 || spec->naggs > STREAM_MAX_AGGS || st->nsources != 1 || st->sources[0].nrt != 0 ||
+		st->sources[0].spec != spec || st->sources[0].ops->jsonb == NULL ||
+		st->sources[0].ops->jsonb->unnest_run != sift_agg_unnest_run)
+		return false;
+	foreach_ptr(Node, q, x->elem_where)
+		if (agg_node_may_raise(q))
+			return false;
+	for (int d = 0; d < x->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode) || x->dim[d].guard_dims != 0 ||
+			(sift_star_keeps_fact(x->dim[d].mode) && x->on[d] != NIL))
+			return false;
+	for (int a = 0; a < spec->naggs; a++)
+	{
+		const SiftAggCall *agg = &spec->agg[a];
+
+		if (agg->kind != SAGG_COUNT && agg->kind != SAGG_COUNT_STAR &&
+			!(agg->kind == SAGG_AVG && agg->arg.typid == FLOAT8OID && agg->restype == FLOAT8OID))
+			return false;
+	}
+	for (int k = 0; k < spec->nkeys; k++)
+	{
+		const SiftAggCol *c = &spec->key[k];
+		const Oid typid = c->typid;
+
+		if (!agg_coll_det(c->collid) || (typid != TEXTOID && typid != VARCHAROID && typid != INT2OID && typid != INT4OID &&
+			typid != INT8OID && typid != DATEOID && typid != BOOLOID && typid != TIMESTAMPOID && typid != TIMESTAMPTZOID))
+			return false;
+		if (!sift_agg_col_is_flag(c) && c->derive > 0)
+		{
+			SiftAggPgItem it;
+			const SiftAggDerive *der = &spec->derive[c->derive - 1];
+
+			if (der->kind != SVD_PG_EXPR)
+				return false;
+			sift_agg_pgexpr_item(spec, der, &it);
+			if (!sift_agg_cells_pgexpr_ok((const Node *) it.expr))
+				return false;
+		}
+	}
+	if (!arm_output(arm, node->plan->targetlist, nout))
+		return false;
+	arm->id = arm->out[id_attno - 1].slot;
+	if (arm->id < 0 || arm->id >= spec->nkeys)
+		return false;
+	const SiftAggCol *id = &spec->key[arm->id];
+
+	for (int a = 0; a < spec->naggs; a++)
+		if (spec->agg[a].kind == SAGG_COUNT && !sift_agg_col_same(&spec->agg[a].arg, id))
+			return false;
+
+	return id->src == SAGG_SRC_ATTR && id->derive == 0 && id->jleaf == 0 && id->attno > 0 &&
+		(id->typid == INT2OID || id->typid == INT4OID || id->typid == INT8OID);
+}
+
+static bool
+same_col(const StreamArm *arm, const SiftAggSpec *base, const SiftAggCol *a, const SiftAggCol *b);
+
+typedef struct MapVars
+{
+	const StreamArm *arm;
+	const SiftAggSpec *base;
+	bool ok;
+} MapVars;
+
+static Node *
+map_resid_vars(Node *n, MapVars *ctx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const SiftAggExt *x = ctx->arm->state->spec->ext;
+		const SiftAggExt *bx = ctx->base->ext;
+		Var *v = castNode(Var, n);
+
+		if (v->varattno <= 0 || v->varattno > x->nrcol)
+		{
+			ctx->ok = false;
+			return n;
+		}
+		for (int i = 0; i < bx->nrcol; i++)
+			if (same_col(ctx->arm, ctx->base, &x->rcol[v->varattno - 1], &bx->rcol[i]))
+			{
+				Var *out = copyObject(v);
+
+				out->varattno = i + 1;
+				return (Node *) out;
+			}
+		ctx->ok = false;
+		return n;
+	}
+	return expression_tree_mutator(n, map_resid_vars, ctx);
+}
+
+static bool
+same_resid(const StreamArm *a, const SiftAggSpec *b, Node *l, Node *r)
+{
+	MapVars ctx = {.arm = a,.base = b,.ok = true};
+	Node *mapped = map_resid_vars(l, &ctx);
+
+	return ctx.ok && equal(mapped, r);
+}
+
+static bool
+same_col(const StreamArm *arm, const SiftAggSpec *base, const SiftAggCol *a, const SiftAggCol *b)
+{
+	const SiftAggSpec *spec = arm->state->spec;
+
+	if (a->src != b->src || a->typid != b->typid || a->scale != b->scale)
+		return false;
+	if (a->src == SAGG_SRC_DIM)
+	{
+		if (a->dim != b->dim)
+			return false;
+		if (a->dim == SIFT_AGG_JOINED_DIM)
+			return same_resid(arm, base, list_nth(spec->ext->jexpr, a->slot), list_nth(base->ext->jexpr, b->slot));
+		return arm->pay[a->dim][a->slot] == b->slot;
+	}
+	if (a->derive == 0 || b->derive == 0)
+		return sift_agg_col_same(a, b);
+	{
+		SiftAggPgItem x, y;
+
+		if (spec->derive[a->derive - 1].kind != SVD_PG_EXPR || base->derive[b->derive - 1].kind != SVD_PG_EXPR)
+			return false;
+		sift_agg_pgexpr_item(spec, &spec->derive[a->derive - 1], &x);
+		sift_agg_pgexpr_item(base, &base->derive[b->derive - 1], &y);
+		if (x.nin != y.nin || !equal(x.expr, y.expr))
+			return false;
+		for (int i = 0; i < x.nin; i++)
+			if (!same_col(arm, base, &x.col[i], &y.col[i]))
+				return false;
+	}
+	return true;
+}
+
+static bool
+same_source(const SiftAggState *st, const SiftAggState *base)
+{
+	const SiftAggScanSrc *s = st->sources, *b = base->sources;
+	const SiftAggSpec *p = st->spec, *bp = base->spec;
+	const SiftAggExt *x = p->ext, *y = bp->ext;
+	const SiftAggXElem *xe = &x->elem, *ye = &y->elem;
+	const SiftAggScopeRoute *r = p->route, *br = bp->route;
+
+	if (s->heap != b->heap || s->index != b->index || !equal(p->indexqual, bp->indexqual) ||
+		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !equal(p->jmembers, bp->jmembers) ||
+		!equal(x->where, y->where) || !equal(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
+		!equal(x->elem_names, y->elem_names) || !equal(x->late_probe, y->late_probe) ||
+		(xe->key == NULL) != (ye->key == NULL) || (xe->key != NULL && strcmp(xe->key, ye->key) != 0) ||
+		xe->attno != ye->attno || xe->group_leaf != ye->group_leaf || xe->left != ye->left || xe->ncols != ye->ncols ||
+		xe->image != ye->image || xe->type != ye->type ||
+		(s->router != NULL && b->router != NULL && (r == NULL || br == NULL || r->ord != br->ord || !equal(r->keys, br->keys))))
+		return false;
+	for (int c = 0; c < xe->ncols; c++)
+		if (xe->col_leaf[c] != ye->col_leaf[c] || xe->col_type[c] != ye->col_type[c] ||
+			xe->col_kind[c] != ye->col_kind[c] || xe->col_valid_type[c] != ye->col_valid_type[c])
+			return false;
+	return true;
+}
+
+static bool
+keep_prefix(StreamPlan *plan, int n)
+{
+	plan->narms = n;
+	return n >= 2 && plan->base < plan->arm + n;
+}
+
+bool
+sift_two_stream_match(StreamPlan *plan)
+{
+	const SiftAggSpec *base = plan->base->state->spec;
+
+	for (int a = 0; a < plan->narms; a++)
+	{
+		const StreamArm *arm = &plan->arm[a];
+		const SiftAggSpec *spec = arm->state->spec;
+
+		if (!same_source(arm->state, plan->base->state) ||
+			spec->naggs != base->naggs || spec->nfcols != base->nfcols ||
+			spec->ext->ndims > base->ext->ndims ||
+			!sift_agg_col_same(&spec->key[arm->id], &base->key[plan->base->id]))
+			return keep_prefix(plan, a);
+	}
+	return true;
+}
+
+static bool
+same_payload(const SiftStarDim *a, int ap, uint32 ar, const SiftStarDim *b, int bp, uint32 br)
+{
+	const bool an = sift_star_pay_null(a, ap, ar), bn = sift_star_pay_null(b, bp, br);
+
+	if (an || bn)
+		return an == bn;
+	const uint64 av = sift_star_pay_bits(a, ap, ar), bv = sift_star_pay_bits(b, bp, br);
+
+	if (a->shape.pcls[ap] != SSC_STR)
+		return av == bv;
+	const uint32 len = sift_star_pay_len(a, ap, ar);
+
+	return len == sift_star_pay_len(b, bp, br) &&
+		(len == 0 || memcmp(a->arena + av, b->arena + bv, len) == 0);
+}
+
+static bool
+same_payload_column(const SiftStarDim *a, int ap, const SiftStarDim *b, int bp)
+{
+	if (a->shape.pcls[ap] != b->shape.pcls[bp])
+		return false;
+	if (a->arena == b->arena && a->col[a->shape.nkeys + ap] == b->col[b->shape.nkeys + bp] &&
+		a->dpay[ap] == b->dpay[bp] && a->dnull[ap] == b->dnull[bp] && a->null[a->shape.nkeys + ap] == b->null[b->shape.nkeys + bp])
+		return true;
+	if (a->dense)
+	{
+		for (uint32 i = sift_star_dense_next(a, 0); i < a->dcap; i = sift_star_dense_next(a, (uint64) i + 1))
+			if (!same_payload(a, ap, i, b, bp, i))
+				return false;
+	}
+	else
+		for (uint32 i = 0; i < a->nrows; i++)
+			if (!same_payload(a, ap, i, b, bp, i))
+				return false;
+	return true;
+}
+
+/* Equality of the built tables proves the same matches even when the arms have different dimension plans. */
+static bool
+same_dim_keys(const SiftStarDim *a, const SiftStarDim *b)
+{
+	const SiftStarShape *x = &a->shape, *y = &b->shape;
+	const uint32 n = a->nrows;
+
+	if (x->mode != y->mode || x->nkeys != y->nkeys || x->null_safe != y->null_safe || x->on != y->on ||
+		x->date_to_ts_mask != y->date_to_ts_mask || x->dim_date_to_ts_mask != y->dim_date_to_ts_mask ||
+		n != b->nrows || a->dense != b->dense)
+		return false;
+	if (n == 0)
+		return true;
+	if (a->dense)
+		return a->dbase == b->dbase && a->dcap == b->dcap &&
+			memcmp(a->dhas, b->dhas, ((a->dcap + 63) / 64) * sizeof(uint64)) == 0;
+	if (sift_star_period(x->mode))
+		return x->lo_inc == y->lo_inc && x->hi_inc == y->hi_inc &&
+			memcmp(a->period_ok, b->period_ok, n) == 0 &&
+			memcmp(a->lo, b->lo, n * sizeof(int64)) == 0 && memcmp(a->hi, b->hi, n * sizeof(int64)) == 0;
+	for (int k = 0; k < x->nkeys; k++)
+	{
+		if (x->kcls[k] != y->kcls[k] || memcmp(a->null[k], b->null[k], n) != 0)
+			return false;
+		if (a->col[k] == b->col[k])
+			continue;
+		for (uint32 i = 0; i < n; i++)
+		{
+			if (a->null[k][i])
+				continue;
+			if (x->kcls[k] == SSC_STR)
+			{
+				const uint32 len = a->len[k][i];
+
+				if (len != b->len[k][i] || (len > 0 && memcmp(a->arena + a->col[k][i], b->arena + b->col[k][i], len) != 0))
+					return false;
+			}
+			else if (a->col[k][i] != b->col[k][i])
+				return false;
+		}
+	}
+	return true;
+}
+
+static const FuncExpr *
+as_call(const Node *n, Oid funcid, int nargs)
+{
+	if (n == NULL || !IsA(n, FuncExpr))
+		return NULL;
+	const FuncExpr *f = (const FuncExpr *) n;
+
+	return f->funcid == funcid && list_length(f->args) == nargs ? f : NULL;
+}
+
+static const Node *
+date_base(const Node *n, const Node **shift)
+{
+	const FuncExpr *date = as_call(n, F_DATE_TIMESTAMP, 1);
+	const Node *arg = date != NULL ? linitial(date->args) : NULL;
+
+	if (arg != NULL && IsA(arg, OpExpr) && list_length(((const OpExpr *) arg)->args) == 2)
+	{
+		const OpExpr *op = (const OpExpr *) arg;
+
+		if (op->opfuncid == F_DATE_PL_INTERVAL || op->opfuncid == F_INTERVAL_PL_DATE)
+		{
+			const bool date_first = op->opfuncid == F_DATE_PL_INTERVAL;
+
+			*shift = date_first ? lsecond(op->args) : linitial(op->args);
+			return date_first ? linitial(op->args) : lsecond(op->args);
+		}
+	}
+	return n;
+}
+
+static bool
+date_range_safe(const SiftStarDim *dim, const Interval *iv)
+{
+	if (INTERVAL_NOT_FINITE(iv))
+		return false;
+	const int64 days = llabs(iv->month) * 31 + llabs(iv->day) + llabs(iv->time / USECS_PER_DAY) + 35;
+
+	return dim->hull_min >= SIFT_DATEBIN_MONTH_DAY_MIN + days &&
+		dim->hull_max <= SIFT_DATEBIN_MONTH_DAY_MAX - days;
+}
+
+static bool
+bounded_shift(const SiftAggExt *x, int d, const SiftStarDim *dim, const Node *shift)
+{
+	if (!date_range_safe(dim, &(Interval) {0}))
+		return false;
+	if (shift == NULL)
+		return true;
+	if (IsA(shift, Const))
+	{
+		const Const *k = (const Const *) shift;
+
+		return k->consttype == INTERVALOID && (k->constisnull || date_range_safe(dim, DatumGetIntervalP(k->constvalue)));
+	}
+	if (!IsA(shift, Var) || ((const Var *) shift)->varattno <= 0 || ((const Var *) shift)->varattno > x->nrcol)
+		return false;
+	const SiftAggCol *c = &x->rcol[((const Var *) shift)->varattno - 1];
+
+	if (c->src != SAGG_SRC_DIM || c->dim != d || c->typid != INTERVALOID)
+		return false;
+	for (uint32 i = 0; i < dim->nrows; i++)
+		if (!sift_star_pay_null(dim, c->slot, i))
+		{
+			Interval iv;
+
+			memcpy(&iv, dim->arena + sift_star_pay_bits(dim, c->slot, i), sizeof(iv));
+			if (!date_range_safe(dim, &iv))
+				return false;
+		}
+	return true;
+}
+
+static bool
+bounded_date_key(const StreamArm *arm, const Node *n, const SiftAggPipe *dims)
+{
+	const SiftAggExt *x = arm->state->spec->ext;
+	const Node *shift = NULL;
+	const Node *base = date_base(n, &shift);
+	const FuncExpr *date = as_call(base, F_DATE_TIMESTAMPTZ, 1);
+	const bool tz = date != NULL;
+
+	if (!tz)
+		date = as_call(base, F_DATE_TIMESTAMP, 1);
+	const Oid trunc_fn = tz ? F_DATE_TRUNC_TEXT_TIMESTAMPTZ : F_DATE_TRUNC_TEXT_TIMESTAMP;
+	const FuncExpr *trunc = date != NULL ? as_call(linitial(date->args), trunc_fn, 2) : NULL;
+	const FuncExpr *ts = trunc != NULL ? as_call(lsecond(trunc->args), tz ? F_TIMESTAMPTZ_DATE : F_TIMESTAMP_DATE, 1) : NULL;
+
+	if (ts == NULL || !IsA(linitial(trunc->args), Const) || !IsA(linitial(ts->args), Var))
+		return false;
+	const Const *unit = linitial_node(Const, trunc->args);
+	const Var *v = linitial_node(Var, ts->args);
+
+	if (unit->constisnull || v->varattno <= 0 || v->varattno > x->nrcol)
+		return false;
+	char *name = TextDatumGetCString(unit->constvalue);
+	const bool supported = pg_strcasecmp(name, "day") == 0 || pg_strcasecmp(name, "month") == 0;
+
+	pfree(name);
+	if (!supported)
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+		const SiftStarDim *dim = dims->dim[d];
+
+		if (xd->mode != SAGG_J_RANGE_SMALL || xd->kx[0] != 0 || xd->ftype[0] != DATEOID)
+			continue;
+		const SiftAggCol c = sift_agg_xdim_key_col(xd, 0);
+
+		if (sift_agg_col_same(&x->rcol[v->varattno - 1], &c) && bounded_shift(x, d, dim, shift))
+			return true;
+	}
+	return false;
+}
+
+static bool
+bind_dims(StreamArm *arm, const StreamArm *base)
+{
+	const SiftAggExt *x = arm->state->spec->ext, *y = base->state->spec->ext;
+	SiftAggPipe ap = {0}, bp = {0};
+	bool live_lookup = false;
+
+	if (arm->state->star != NULL)
+		sift_agg_star_attach(arm->state->star, &ap);
+	if (base->state->star != NULL)
+		sift_agg_star_attach(base->state->star, &bp);
+	for (int d = 0; d < y->ndims; d++)
+	{
+		const SiftStarDim *b = bp.dim[d];
+		const SiftAggXDim *yd = &y->dim[d];
+
+		if (b == NULL || bp.found[d] != NULL || !b->finished)
+			return false;
+		if (yd->mode == SAGG_J_LEFT_EQUI && b->unique_keys && b->nrows > 0)
+			for (int k = 0; k < yd->nkeys; k++)
+				live_lookup |= yd->fsrc[k] == SAGG_SRC_ELEM;
+		if (d >= x->ndims)
+		{
+			if (yd->mode != SAGG_J_LEFT_EQUI || !b->unique_keys)
+				return false;
+			continue;
+		}
+		const SiftStarDim *a = ap.dim[d];
+		const SiftAggXDim *xd = &x->dim[d];
+
+		if (a == NULL || ap.found[d] != NULL || !a->finished || (a != b && !same_dim_keys(a, b)))
+			return false;
+		for (int p = 0; p < xd->npay; p++)
+		{
+			int q = 0;
+
+			while (q < yd->npay && (xd->ptype[p] != yd->ptype[q] || !same_payload_column(a, p, b, q)))
+				q++;
+			if (q == yd->npay)
+				return false;
+			arm->pay[d][p] = arm == base ? p : q;
+		}
+		for (int k = 0; k < xd->nkeys; k++)
+		{
+			const SiftAggCol ak = sift_agg_xdim_key_col(xd, k), bk = sift_agg_xdim_key_col(yd, k);
+
+			if (xd->kx[k] == 0 || yd->kx[k] == 0)
+			{
+				if (xd->kx[k] != yd->kx[k] || !same_col(arm, base->state->spec, &ak, &bk))
+					return false;
+			}
+			else if (!same_resid(arm, base->state->spec, list_nth(x->kexpr, xd->kx[k] - 1), list_nth(y->kexpr, yd->kx[k] - 1)))
+				return false;
+		}
+		if (!same_resid(arm, base->state->spec, (Node *) x->on[d], (Node *) y->on[d]))
+			return false;
+	}
+	if (!live_lookup)
+		return false;
+	foreach_ptr(Node, q, x->jexpr)
+		if (!agg_node_alone(q) || (!sift_agg_cells_pgexpr_ok(q) && !bounded_date_key(arm, q, &ap)))
+			return false;
+	return true;
+}
+
+/* The richest arm exposes the value of the test as a grouping key, so only the arms with the test drop the pair. */
+static int
+nonnull_key(const StreamArm *arm, const SiftAggSpec *base, Node *n)
+{
+	if (!IsA(n, NullTest) || ((NullTest *) n)->argisrow || ((NullTest *) n)->nulltesttype != IS_NOT_NULL)
+		return -1;
+	Node *expr = (Node *) ((NullTest *) n)->arg;
+
+	for (int k = 0; k < base->nkeys; k++)
+	{
+		const SiftAggCol *c = &base->key[k];
+
+		if (c->src == SAGG_SRC_DIM && c->dim == SIFT_AGG_JOINED_DIM)
+		{
+			if (same_resid(arm, base, expr, list_nth(base->ext->jexpr, c->slot)))
+				return k;
+		}
+		else if (sift_agg_key_bin(base, k) == NULL && IsA(expr, Var))
+		{
+			const StreamArm *a = arm;
+			const int i = ((Var *) expr)->varattno - 1;
+
+			if (i >= 0 && i < a->state->spec->ext->nrcol && same_col(a, base, &a->state->spec->ext->rcol[i], c))
+				return k;
+		}
+	}
+	return -1;
+}
+
+static bool
+same_key(const StreamArm *arm, int k, const SiftAggSpec *base, int j)
+{
+	const SiftAggSpec *spec = arm->state->spec;
+	const SiftAggBin *a = sift_agg_key_bin(spec, k), *b = sift_agg_key_bin(base, j);
+
+	return (a == NULL ? b == NULL : b != NULL && a->stride_us == b->stride_us && a->origin == b->origin && a->status == b->status) &&
+		spec->key[k].collid == base->key[j].collid && same_col(arm, base, &spec->key[k], &base->key[j]);
+}
+
+static bool
+bind_columns(StreamArm *arm, StreamPlan *plan)
+{
+	const SiftAggSpec *spec = arm->state->spec, *base = plan->base->state->spec;
+	List *common = NIL;
+
+	for (int k = 0; k < spec->nkeys; k++)
+	{
+		int j = 0;
+
+		while (j < base->nkeys && !same_key(arm, k, base, j))
+			j++;
+		if (j == base->nkeys)
+			return false;
+		arm->key[k] = j;
+		arm->key_mask |= UINT32_C(1) << j;
+	}
+	for (int a = 0; a < spec->naggs; a++)
+		if (spec->agg[a].kind != base->agg[a].kind || spec->agg[a].restype != base->agg[a].restype ||
+			spec->agg[a].fclause != base->agg[a].fclause ||
+			!same_col(arm, base, &spec->agg[a].arg, &base->agg[a].arg))
+			return false;
+	for (int f = 0; f < spec->nfcols; f++)
+		if (!same_col(arm, base, &spec->fcol[f], &base->fcol[f]))
+			return false;
+	if (!equal(spec->filter, base->filter))
+		return false;
+	foreach_ptr(Node, q, spec->ext->resid)
+	{
+		const int k = nonnull_key(arm, base, q);
+
+		if (k >= 0)
+			arm->notnull |= UINT32_C(1) << k;
+		else
+		{
+			if (agg_node_may_raise(q))
+				return false;
+			common = lappend(common, q);
+		}
+	}
+	if (arm == plan->base)
+		plan->resid = common;
+	return same_resid(arm, base, (Node *) common, (Node *) plan->resid);
+}
+
+bool
+sift_two_stream_bind(StreamPlan *plan)
+{
+	const SiftAggSpec *base = plan->base->state->spec;
+
+	if (!bind_dims(plan->base, plan->base) || !bind_columns(plan->base, plan))
+		return false;
+	for (int a = 0; a < plan->narms; a++)
+	{
+		StreamArm *arm = &plan->arm[a];
+
+		if (arm != plan->base && (!bind_dims(arm, plan->base) || !bind_columns(arm, plan)))
+		{
+			if (!keep_prefix(plan, a))
+				return false;
+			break;
+		}
+	}
+	for (int a = 0; a < base->naggs; a++)
+	{
+		const int f = base->agg[a].fclause;
+
+		if (f > 0 && !sift_agg_clause_bind(CurrentMemoryContext, list_nth(base->filter, f - 1), base, &plan->filter[a]))
+			return false;
+	}
+	return true;
+}

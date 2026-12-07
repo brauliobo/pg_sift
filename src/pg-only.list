@@ -532,6 +532,9 @@ col/f2/agg/unnest/path.c
 col/f2/agg/unnest/rows.c
 col/f2/agg/unnest/run.c
 col/f2/agg/unnest/run.h
+col/f2/agg/unnest/two_stream.c
+col/f2/agg/unnest/two_stream.h
+col/f2/agg/unnest/two_stream_plan.c
 col/f2/agg/unnest/where.c
 col/f2/agg/unnest/xtest.c
 col/f2/agg/zones.c

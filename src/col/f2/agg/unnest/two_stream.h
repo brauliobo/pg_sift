@@ -1,0 +1,43 @@
+#ifndef SIFT_F2_AGG_UNNEST_TWO_STREAM_H
+#define SIFT_F2_AGG_UNNEST_TWO_STREAM_H
+
+#include "agg/exec/int.h"
+#include "agg/filter/eval.h"
+#include "agg/two/fold.h"
+#include "agg/two/hash.h"
+
+#define STREAM_MAX_AGGS 8
+
+typedef struct StreamOutput
+{
+	int slot;
+	const Const *constant;
+} StreamOutput;
+
+typedef struct StreamArm
+{
+	SiftAggState *state;
+	List *sub_tlist;
+	StreamOutput *out;
+	int key[SIFT_AGG_MAX_KEYS];
+	int id;
+	uint32 notnull;
+	uint32 key_mask;
+	int pay[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_PAY];
+} StreamArm;
+
+typedef struct StreamPlan
+{
+	StreamArm *arm;
+	StreamArm *base;
+	int narms;
+	int nout;
+	List *resid;
+	SiftClause filter[STREAM_MAX_AGGS];
+} StreamPlan;
+
+extern bool sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout);
+extern bool sift_two_stream_match(StreamPlan *plan);
+extern bool sift_two_stream_bind(StreamPlan *plan);
+
+#endif

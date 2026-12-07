@@ -8,11 +8,15 @@
 
 #include "nodes/nodeFuncs.h"
 #include "utils/datum.h"
+#include "utils/fmgroids.h"
+#include "utils/fmgrprotos.h"
+#include "utils/float.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
 #include "agg/two/fold.h"
+#include "agg/unnest/cells_int.h"
 #include "core/memtrack.h"
 
 typedef struct TwoIn
@@ -142,6 +146,181 @@ put(TwoIn *in, uint16 r, Datum d)
 	}
 }
 
+typedef struct TwoDirectTest
+{
+	const Var *var;
+	double cutoff;
+	SiftTwoBinOp op;
+} TwoDirectTest;
+
+struct TwoDirectInput
+{
+	const Var *var;
+	const Const *otherwise;
+	TwoDirectTest test[SIFT_TWO_BIN_MAX_CLAUSES];
+	int ntests;
+	bool any;
+	Oid cast;
+};
+
+static bool
+direct_test(TwoDirectTest *t, const Node *n, int natts)
+{
+	const Node *value;
+	SiftTwoBinOp op;
+	double cutoff = 0;
+
+	if (IsA(n, NullTest) && !((const NullTest *) n)->argisrow)
+	{
+		const NullTest *test = (const NullTest *) n;
+
+		value = (const Node *) test->arg;
+		op = test->nulltesttype == IS_NULL ? STWO_BOP_IS_NULL : STWO_BOP_NOT_NULL;
+	}
+	else if (IsA(n, OpExpr) && list_length(((const OpExpr *) n)->args) == 2)
+	{
+		const OpExpr *test = (const OpExpr *) n;
+		const Node *left = sift_agg_cells_strip_relabel(linitial(test->args));
+		const Node *right = sift_agg_cells_strip_relabel(lsecond(test->args));
+		const Node *arg = IsA(left, Const) ? left : right;
+		const Oid func = IsA(left, Const) ? get_opcode(get_commutator(test->opno)) : test->opfuncid;
+
+		if (!IsA(arg, Const) || ((const Const *) arg)->consttype != FLOAT8OID || ((const Const *) arg)->constisnull)
+			return false;
+		value = arg == left ? right : left;
+		cutoff = DatumGetFloat8(((const Const *) arg)->constvalue);
+		switch (func)
+		{
+			case F_FLOAT8LT: op = STWO_BOP_LT; break;
+			case F_FLOAT8LE: op = STWO_BOP_LE; break;
+			case F_FLOAT8GT: op = STWO_BOP_GT; break;
+			case F_FLOAT8GE: op = STWO_BOP_GE; break;
+			case F_FLOAT8EQ: op = STWO_BOP_EQ; break;
+			case F_FLOAT8NE: op = STWO_BOP_NE; break;
+			default: return false;
+		}
+	}
+	else
+		return false;
+	value = sift_agg_cells_strip_relabel(value);
+	if (!IsA(value, Var))
+		return false;
+	const Var *v = (const Var *) value;
+
+	if (v->vartype != FLOAT8OID || v->varno == OUTER_VAR || v->varno == INNER_VAR || v->varattno <= 0 || v->varattno > natts)
+		return false;
+	*t = (TwoDirectTest) {.var = v,.cutoff = cutoff,.op = op};
+	return true;
+}
+
+static const Node *
+direct_case(TwoDirectInput *in, const CaseExpr *c, int natts)
+{
+	if (c->arg != NULL || list_length(c->args) != 1 || !IsA(c->defresult, Const) || !((Const *) c->defresult)->constisnull)
+		return NULL;
+	const CaseWhen *when = linitial_node(CaseWhen, c->args);
+	const Node *cond = (const Node *) when->expr;
+
+	if (IsA(cond, BoolExpr))
+	{
+		const BoolExpr *b = (const BoolExpr *) cond;
+
+		if ((b->boolop != AND_EXPR && b->boolop != OR_EXPR) || list_length(b->args) > lengthof(in->test))
+			return NULL;
+		in->any = b->boolop == OR_EXPR;
+		foreach_ptr(Node, n, b->args)
+			if (!direct_test(&in->test[in->ntests++], n, natts))
+				return NULL;
+	}
+	else if (!direct_test(&in->test[in->ntests++], cond, natts))
+		return NULL;
+	return sift_agg_cells_strip_relabel((const Node *) when->result);
+}
+
+static bool
+direct_compare(const TwoDirectTest *t, const Datum *values, const bool *nulls)
+{
+	const int k = t->var->varattno - 1;
+	const bool isnull = values == NULL || nulls[k];
+
+	if (t->op == STWO_BOP_IS_NULL)
+		return isnull;
+	if (t->op == STWO_BOP_NOT_NULL)
+		return !isnull;
+	if (isnull)
+		return false;
+	const int cmp = float8_cmp_internal(DatumGetFloat8(values[k]), t->cutoff);
+
+	switch (t->op)
+	{
+		case STWO_BOP_LT: return cmp < 0;
+		case STWO_BOP_LE: return cmp <= 0;
+		case STWO_BOP_GT: return cmp > 0;
+		case STWO_BOP_GE: return cmp >= 0;
+		case STWO_BOP_EQ: return cmp == 0;
+		default: return cmp != 0;
+	}
+}
+
+static bool
+direct_keeps(const TwoDirectInput *in, const Datum *values, const bool *nulls)
+{
+	for (int i = 0; i < in->ntests; i++)
+		if (direct_compare(&in->test[i], values, nulls) == in->any)
+			return in->any;
+	return !in->any;
+}
+
+TwoDirectInput *
+sift_two_fold_direct_inputs(List *inputs, int natts)
+{
+	TwoDirectInput *out = palloc0(Max(list_length(inputs), 1) * sizeof(*out));
+
+	foreach_ptr(Node, expr, inputs)
+	{
+		TwoDirectInput *in = &out[foreach_current_index(expr)];
+		const Node *n = sift_agg_cells_strip_relabel(expr);
+
+		if (IsA(n, CaseExpr))
+		{
+			n = direct_case(in, (const CaseExpr *) n, natts);
+			if (n == NULL || !IsA(n, Var) || ((const Var *) n)->varno == OUTER_VAR)
+				return NULL;
+		}
+		if (IsA(n, FuncExpr))
+		{
+			const FuncExpr *fn = (const FuncExpr *) n;
+
+			if ((fn->funcid != F_DATE_TIMESTAMP && fn->funcid != F_DATE_TIMESTAMPTZ) || list_length(fn->args) != 1 ||
+				!IsA(linitial(fn->args), Var) || linitial_node(Var, fn->args)->varno != OUTER_VAR)
+				return NULL;
+			in->cast = fn->funcid;
+			n = linitial(fn->args);
+		}
+		if (IsA(n, CoalesceExpr))
+		{
+			const List *args = ((const CoalesceExpr *) n)->args;
+			const Node *last = list_length(args) == 2 ? sift_agg_cells_strip_relabel(lsecond(args)) : NULL;
+
+			if (last == NULL || !IsA(last, Const))
+				return NULL;
+			in->otherwise = (const Const *) last;
+			n = sift_agg_cells_strip_relabel(linitial(args));
+		}
+		if (IsA(n, Var))
+		{
+			in->var = (const Var *) n;
+			if (in->var->varno == INNER_VAR || in->var->varattno <= 0 || (in->var->varno != OUTER_VAR && in->var->varattno > natts))
+				return NULL;
+		}
+		else if (IsA(n, Const) && in->otherwise == NULL)
+			in->otherwise = (const Const *) n;
+		else
+			return NULL;
+	}
+	return out;
+}
+
 static void
 flush(TwoFold *f)
 {
@@ -172,35 +351,76 @@ flush(TwoFold *f)
 	ResetExprContext(f->econtext);
 }
 
+static void
+put_input(TwoIn *in, uint16 row, Datum d, bool isnull)
+{
+	if (row == 0)
+	{
+		memset(in->valid, 0, sizeof(in->valid));
+		in->all_valid = true;
+	}
+	in->all_valid &= !isnull;
+	if (isnull)
+		return;
+	in->valid[row >> 6] |= UINT64CONST(1) << (row & 63);
+	put(in, row, d);
+}
+
+static void
+advance(TwoFold *f, MemoryContext old)
+{
+	MemoryContextSwitchTo(old);
+	f->cells++;
+	if (++f->n == SIFT_VEC_LEN)
+		flush(f);
+}
+
+void
+sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *values, const bool *nulls, TupleTableSlot *spine)
+{
+	MemoryContext old = MemoryContextSwitchTo(f->bcx);
+
+	for (int i = 0; i < f->ninputs; i++)
+	{
+		const TwoDirectInput *in = &inputs[i];
+		const Var *v = in->var;
+		Datum d = 0;
+		bool isnull = true;
+
+		if (v != NULL && v->varno == OUTER_VAR && spine != NULL)
+			d = slot_getattr(spine, v->varattno, &isnull);
+		else if (v != NULL && v->varno != OUTER_VAR && values != NULL && direct_keeps(in, values, nulls))
+		{
+			d = values[v->varattno - 1];
+			isnull = nulls[v->varattno - 1];
+		}
+		if (!isnull && OidIsValid(in->cast))
+			d = DirectFunctionCall1(in->cast == F_DATE_TIMESTAMP ? timestamp_date : timestamptz_date, d);
+		if (isnull && in->otherwise != NULL)
+		{
+			d = in->otherwise->constvalue;
+			isnull = in->otherwise->constisnull;
+		}
+		put_input(&f->in[i], f->n, d, isnull);
+	}
+	advance(f, old);
+}
+
 void
 sift_two_fold_cell(TwoFold *f, TupleTableSlot *cell, TupleTableSlot *spine)
 {
-	const uint16 r = f->n;
 	MemoryContext old = MemoryContextSwitchTo(f->bcx);
 
 	f->econtext->ecxt_scantuple = cell;
 	f->econtext->ecxt_outertuple = spine;
 	for (int i = 0; i < f->ninputs; i++)
 	{
-		TwoIn	   *in = &f->in[i];
-		bool		isnull;
-		const Datum d = ExecEvalExpr(in->expr, f->econtext, &isnull);
+		bool isnull;
+		const Datum d = ExecEvalExpr(f->in[i].expr, f->econtext, &isnull);
 
-		if (r == 0)
-		{
-			memset(in->valid, 0, sizeof(in->valid));
-			in->all_valid = true;
-		}
-		in->all_valid &= !isnull;
-		if (isnull)
-			continue;
-		in->valid[r >> 6] |= UINT64CONST(1) << (r & 63);
-		put(in, r, d);
+		put_input(&f->in[i], f->n, d, isnull);
 	}
-	MemoryContextSwitchTo(old);
-	f->cells++;
-	if (++f->n == SIFT_VEC_LEN)
-		flush(f);
+	advance(f, old);
 }
 
 SiftAggGroup *
