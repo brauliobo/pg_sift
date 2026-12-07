@@ -73,8 +73,7 @@ extern int32 sift_agg_preagg_month_start_date(int32 month_id, bool *ok);
 extern SiftPreaggVqual *sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
 										  const struct SiftStarDim *rdim, int range_leaf, int npred, MemoryContext pcx);
-extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o,
-											   const SiftPreaggPredBind *pbind);
+extern ZoneVerdict sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_vqual_implied(const SiftPreaggVqual *vq, const struct SiftStarDim *dim, int range_leaf);
 extern ZoneVerdict sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 nrows, bool exc);
 extern ZoneVerdict sift_agg_preagg_vqual_month(const SiftPreaggVqual *vq, int32 month_id);

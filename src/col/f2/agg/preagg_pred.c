@@ -746,12 +746,6 @@ vq_interval_verdict(const SiftPreaggVqual *vq, int64 lo, int64 hi, bool nonnull)
 	return any ? Z_MAYBE : Z_NONE;
 }
 
-typedef struct VqAbsentZone
-{
-	int			leaf;
-	const SiftZone *zones;
-} VqAbsentZone;
-
 bool
 sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
 							   const struct SiftStarDim *rdim, int range_leaf, int npred, MemoryContext pcx)
@@ -773,13 +767,11 @@ sift_agg_preagg_map_vqual_bind(SiftPreaggElemBind *eb, const SiftAggSpec *spec, 
 			ranges = lappend(ranges, clause);
 		else
 		{
-			VqAbsentZone *a = palloc(sizeof(*a));
+			const int	leaf = sift_f2_offer_leaf(o, logical);
 
-			a->leaf = sift_f2_offer_leaf(o, logical);
-			if (a->leaf < 0)
+			if (leaf < 0)
 				return false;
-			a->zones = sift_agg_preagg_read_zones(o, pcx, a->leaf);
-			absent = lappend(absent, a);
+			absent = lappend(absent, (void *) sift_agg_preagg_read_zones(o, pcx, leaf));
 		}
 	}
 	if (absent == NIL)
@@ -804,14 +796,13 @@ vq_absent_zone(const SiftZone *z)
 }
 
 ZoneVerdict
-sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o, const SiftPreaggPredBind *pbind)
+sift_agg_preagg_vqual_absence(const SiftPreaggVqual *vq, const SiftF2GranOffer *o)
 {
 	ZoneVerdict verdict = Z_ALL;
 
-	foreach_ptr(VqAbsentZone, a, vq->absent_zones)
+	foreach_ptr(const SiftZone, zones, vq->absent_zones)
 	{
-		const bool	exc = sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, a->leaf);
-		const ZoneVerdict zv = vq_absent_zone(a->zones != NULL && !exc ? &a->zones[o->g] : NULL);
+		const ZoneVerdict zv = vq_absent_zone(zones != NULL ? &zones[o->g] : NULL);
 
 		if (zv == Z_NONE)
 			return Z_NONE;

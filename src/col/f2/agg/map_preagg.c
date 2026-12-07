@@ -490,7 +490,8 @@ cell_acc(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGrou
 	if (meas == MAP_DIST_ONLY)
 		return;
 	if (meas == MAP_ROWS_ONLY)
-		out->n = n;
+		out->n = m->pb.nn_meas >= 0 && m->pb.nn_dim < 0
+			? sift_pag_measure(cd, grp, m->pb.nn_meas)->count_nonnull : n;
 	else if (meas == MAP_ROWS_COUNT)
 	{
 		out->n = n;
@@ -933,7 +934,7 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "dead_rows_in_granule", true);
 		return false;
 	}
-	absence = sift_agg_preagg_vqual_absence(pb->eb.vq, o, &pb->pbind);
+	absence = sift_agg_preagg_vqual_absence(pb->eb.vq, o);
 	pruned = absence == Z_NONE;
 	if (absence == Z_MAYBE ||
 		(!pruned && !sift_agg_preagg_elem_post_vis_ok(o, m->pcx, cd,

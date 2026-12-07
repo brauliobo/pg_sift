@@ -9,6 +9,7 @@
 #include "port/pg_bitutils.h"
 
 #define PAG_MAP_GROUPS			256		/* the most keys a granule has in the cube of the elements of a map or an array */
+#define PAG_BUCKET_LIST_GROUPS	2048
 #define PAG_MAP_ROW_GROUPS		1024	/* the most cells a granule holds in an entity/month-keyed bucketed element or list cube */
 #define PAG_MAP_ROW_ELEM_GROUPS	2048	/* the most cells a granule holds in a 4-dim (entity, month, row_dim, map_key) cube */
 #define PAG_MAP_ROW_DIMS		5		/* top candidate low-cardinality row dims emitted for primary bucketed map/list cubes */
@@ -275,6 +276,47 @@ group_has_buckets(const SiftRows *rows, int group1)
 	return false;
 }
 
+static int
+pick_enum_leaf(const SiftRows *rows, const SiftDictEnc *const *dicts, int group1, const int *dims, int ndims)
+{
+	int			best = -1;
+	uint32		best_card = UINT32_MAX;
+
+	if (dicts == NULL)
+		return -1;
+	for (int c = 0; c < rows->ncols; c++)
+	{
+		if (rows->cols[c].group1 != group1 || listed(dims, ndims, c) ||
+			elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND ||
+			dicts[c]->n == 0 || dicts[c]->n > SIFT_PAG_ENUM_SLOTS)
+			continue;
+		if (dicts[c]->n <= best_card)
+		{
+			best_card = dicts[c]->n;
+			best = c;
+		}
+	}
+	return best;
+}
+
+static void
+attach_elem_enum(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggCubeDesc *cd, int group1)
+{
+	int			el;
+
+	if (!(cd->flags & SIFT_PCUBE_PER_FACT) || (cd->flags & SIFT_PCUBE_ELEM_ENUM))
+		return;
+	el = pick_enum_leaf(rows, dicts, group1, (int[]) {
+						cd->ndims > 0 ? cd->dim_leaf[0] : -1,
+						cd->ndims > 1 ? cd->dim_leaf[1] : -1,
+						cd->ndims > 2 ? cd->dim_leaf[2] : -1,
+						cd->ndims > 3 ? cd->dim_leaf[3] : -1}, cd->ndims);
+	if (el < 0)
+		return;
+	cd->flags |= SIFT_PCUBE_ELEM_ENUM;
+	cd->enum_leaf = (uint16) el;
+}
+
 /*
  * Of the array of objects of lengths column l: the cube of the dimensions whose groups fit together (all of them when they do, else those that fit with the ones before them), which answers
  * each of them too, and one of each integer dimension it leaves out; a declared list the cube of its dimensions together when their groups fit, then one of each integer dimension (those of
@@ -284,18 +326,28 @@ static void
 add_list_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int l, const int *dist, int ndist)
 {
 	const bool	declared = list_declared(rows, l);
+	const bool	bucketed = group_has_buckets(rows, l + 1);
 	const uint32 groups = declared ? SIFT_PAG_DECLARED_GROUPS : PAG_MAP_GROUPS;
-	int			dims[SIFT_PREAGG_MAX_DIMS];
-	uint8		dkind[SIFT_PREAGG_MAX_DIMS];
+	int			dims[SIFT_PREAGG_MAX_DIMS] = {0};
+	uint8		dkind[SIFT_PREAGG_MAX_DIMS] = {0};
 	const int	nd = list_dims(rows, dicts, l, declared, dims, dkind);
+	const int	pair[] = {dims[0], dims[1]};
+	const uint8 pair_kind[] = {dkind[0], dkind[1]};
 	const bool	room = nd > 1 && plan->ncubes < SIFT_PREAGG_MAX_CUBES;
 	const int	nj = !room ? 0 : declared ? (joint_fits(rows, dicts, SIFT_PCUBE_KIND, dims, dkind, nd, groups) ? nd : 0) : joint_prefix(rows, dicts, SIFT_PCUBE_KIND, dims, dkind, nd, groups);
 
 	if (nj > 1)
 		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, nj, groups, dist, ndist);
-	if (group_has_buckets(rows, l + 1) && nd >= 3 && nj != 2 && plan->ncubes < SIFT_PREAGG_MAX_CUBES &&
-		(nj > 2 || joint_fits(rows, dicts, SIFT_PCUBE_KIND, dims, dkind, 2, groups)))
-		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, 2, groups, dist, ndist);
+	if (bucketed && room && (nj != 2 || dims[1] != pair[1]) && plan->ncubes < SIFT_PREAGG_MAX_CUBES)
+	{
+		if ((nj > 2 && dims[1] == pair[1]) || joint_fits(rows, dicts, SIFT_PCUBE_KIND, pair, pair_kind, 2, groups))
+			add_cube(rows, plan, SIFT_PCUBE_KIND, pair, pair_kind, 2, groups, dist, ndist);
+		else if (!declared && joint_fits(rows, dicts, SIFT_PCUBE_KIND, pair, pair_kind, 2, PAG_BUCKET_LIST_GROUPS))
+		{
+			add_cube(rows, plan, SIFT_PCUBE_KIND, pair, pair_kind, 2, PAG_BUCKET_LIST_GROUPS, NULL, 0);
+			attach_elem_enum(rows, dicts, &plan->cube[plan->ncubes - 1], l + 1);
+		}
+	}
 	for (int d = declared || nj < 2 ? 0 : nj; d < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; d++)
 		if (dkind[d] == SIFT_PDIM_INT64)
 			add_cube(rows, plan, SIFT_PCUBE_KIND, &dims[d], &dkind[d], 1, groups, dist, ndist);
@@ -459,47 +511,6 @@ date_time_leaf(const SiftRows *rows, int nf_leaf, int ent_leaf)
 		nonnull++;
 	}
 	return nonnull > 0 ? c : -1;
-}
-
-static int
-pick_enum_leaf(const SiftRows *rows, const SiftDictEnc *const *dicts, int group1, const int *dims, int ndims)
-{
-	int			best = -1;
-	uint32		best_card = UINT32_MAX;
-
-	if (dicts == NULL)
-		return -1;
-	for (int c = 0; c < rows->ncols; c++)
-	{
-		if (rows->cols[c].group1 != group1 || listed(dims, ndims, c) ||
-			elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND ||
-			dicts[c]->n == 0 || dicts[c]->n > SIFT_PAG_ENUM_SLOTS)
-			continue;
-		if (dicts[c]->n <= best_card)
-		{
-			best_card = dicts[c]->n;
-			best = c;
-		}
-	}
-	return best;
-}
-
-static void
-attach_elem_enum(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggCubeDesc *cd, int group1)
-{
-	int			el;
-
-	if (!(cd->flags & SIFT_PCUBE_PER_FACT) || (cd->flags & SIFT_PCUBE_ELEM_ENUM))
-		return;
-	el = pick_enum_leaf(rows, dicts, group1, (int[]) {
-						cd->ndims > 0 ? cd->dim_leaf[0] : -1,
-						cd->ndims > 1 ? cd->dim_leaf[1] : -1,
-						cd->ndims > 2 ? cd->dim_leaf[2] : -1,
-						cd->ndims > 3 ? cd->dim_leaf[3] : -1}, cd->ndims);
-	if (el < 0)
-		return;
-	cd->flags |= SIFT_PCUBE_ELEM_ENUM;
-	cd->enum_leaf = (uint16) el;
 }
 
 static void

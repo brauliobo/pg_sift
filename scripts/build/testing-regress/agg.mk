@@ -129,6 +129,7 @@ TESTING_REGRESS += agg/kll/quantiles
 TESTING_REGRESS += agg/lateral_table_params
 TESTING_REGRESS += agg/limit_refusals
 TESTING_REGRESS += agg/limits_plan_exec_boundary
+TESTING_REGRESS += agg/list_cube_high_card
 TESTING_REGRESS += agg/list_key_column_f1
 TESTING_REGRESS += agg/live_suites
 TESTING_REGRESS += agg/ljoin_pushdown_and_range_cost

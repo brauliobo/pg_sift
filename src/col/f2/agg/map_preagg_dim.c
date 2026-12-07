@@ -35,8 +35,11 @@ sift_agg_map_notnull_col(const SiftAggSpec *spec)
 	const Var  *v;
 	int			col;
 
-	if (spec->naggs != 0 || q == NULL || !IsA(q, NullTest) || test->argisrow || test->nulltesttype != IS_NOT_NULL || !IsA(test->arg, Var))
+	if (q == NULL || !IsA(q, NullTest) || test->argisrow || test->nulltesttype != IS_NOT_NULL || !IsA(test->arg, Var))
 		return -1;
+	for (int j = 0; j < spec->naggs; j++)
+		if (spec->agg[j].kind != SAGG_COUNT_STAR || spec->nfilters != 0)
+			return -1;
 	v = (const Var *) test->arg;
 	col = v->varattno - SIFT_AGG_ELEM_VATT;
 	return v->varno == INDEX_VAR && col >= 0 && col < spec->ext->elem.ncols && spec->ext->elem.col_leaf[col] >= 0 ? col : -1;
