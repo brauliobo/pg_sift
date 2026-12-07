@@ -6,6 +6,8 @@
 
 #include "access/relation.h"
 #include "access/xact.h"
+#include "access/xlog.h"
+#include "catalog/dependency.h"
 #include "catalog/index.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_class.h"
@@ -14,6 +16,7 @@
 #include "commands/defrem.h"
 #include "access/reloptions.h"
 #include "miscadmin.h"
+#include "storage/standby.h"
 #include "utils/acl.h"
 #include "utils/array.h"
 #include "utils/guc.h"
@@ -181,17 +184,30 @@ index_reloptions_copy(HeapTuple tuple)
 	return isnull ? NULL : DatumGetArrayTypePCopy(d);
 }
 
-/* The stores of the column indexes (col/keystore) hang on the table of an index of sift_col: a table without one has none to follow its owner */
 static bool
-has_col_index(Oid heapoid)
+has_index_am(Oid heapoid, Oid am)
 {
 	Relation	heap = relation_open(heapoid, NoLock);
+	List	   *indexes = RelationGetIndexList(heap);
 	bool		found = false;
 
-	foreach_oid(ixid, RelationGetIndexList(heap))
-		found |= sift_relid_relam(ixid) == sift_catalog()->col_am;
+	foreach_oid(ixid, indexes)
+		if ((found = sift_relid_relam(ixid) == am))
+			break;
+	list_free(indexes);
 	relation_close(heap, NoLock);
 	return found;
+}
+
+/* REINDEX CONCURRENTLY waits out the primary's table readers before dropping the old index. Replay must also wait out
+ * standby readers that may have fetched its OID from the table's relcache without locking the index yet. */
+static void
+lock_reindex_heap_on_standby(Oid indexoid, bool sift_index, const SiftCatalog *cat)
+{
+	Oid			heapoid = IndexGetRelation(indexoid, false);
+
+	if (sift_index || sift_relid_relam(heapoid) == cat->tbl_am || has_index_am(heapoid, cat->col_am) || has_index_am(heapoid, cat->am))
+		LogAccessExclusiveLock(MyDatabaseId, heapoid);
 }
 
 typedef struct XactFile
@@ -336,6 +352,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 	ArrayType  *before = NULL;
 	bool		ours,
 				col,
+				is_index,
 				table,
 				stored;
 
@@ -349,8 +366,9 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 		return;
 	cls = (Form_pg_class) GETSTRUCT(tuple);
 	table = cls->relkind == RELKIND_RELATION || cls->relkind == RELKIND_MATVIEW;
-	col = cls->relkind == RELKIND_INDEX && cls->relam == cat->col_am;
-	ours = col || (cls->relkind == RELKIND_INDEX && cls->relam == cat->am);
+	is_index = cls->relkind == RELKIND_INDEX;
+	col = is_index && cls->relam == cat->col_am;
+	ours = is_index && (col || cls->relam == cat->am);
 	stored = ours || (table && cls->relam == cat->tbl_am);
 	if (ours && access == OAT_POST_ALTER)
 		before = index_reloptions_copy(tuple);
@@ -359,6 +377,8 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 		sift_xact_touch();
 	if (access == OAT_DROP)
 	{
+		if (is_index && (((ObjectAccessDrop *) arg)->dropflags & PERFORM_DELETION_CONCURRENT_LOCK) && XLogStandbyInfoActive())
+			lock_reindex_heap_on_standby(objectId, ours, cat);
 		if (col)
 			sift_col_track_dropping(objectId), sift_keystore_note_drop(objectId);
 		if (stored)
@@ -368,7 +388,7 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 			}
 		return;
 	}
-	if (table && has_col_index(objectId))
+	if (table && has_index_am(objectId, cat->col_am))
 		sift_keystore_follow_owner(objectId);
 	if (!ours)
 		return;

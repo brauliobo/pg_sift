@@ -35,6 +35,29 @@ restandby() {
 	standby
 }
 standby || bail "the standby did not start"
+
+sql lp "CREATE EXTENSION pg_sift; CREATE TABLE replay_col (grp int, v bigint); CREATE INDEX replay_col_ix ON replay_col USING sift_col (grp, v)" || bail "create reindex fixture"
+catchup lp ls || bail "the standby did not replay the reindex fixture"
+sql ls "ALTER SYSTEM SET max_standby_streaming_delay = '-1'" "SELECT pg_reload_conf()" >/dev/null
+standby_setting ls max_standby_streaming_delay -1 || bail "set the standby replay delay"
+tap_tx_hold ls reindex "BEGIN; LOCK TABLE replay_col IN ACCESS SHARE MODE"
+sql lp "REINDEX INDEX CONCURRENTLY replay_col_ix" || bail "reindex on the primary"
+reindex_lsn=$(sql lp 'SELECT pg_current_wal_insert_lsn()')
+reindex_replay() {
+	local state
+	state=$(sql ls "SELECT CASE WHEN EXISTS (SELECT FROM pg_locks WHERE relation = 'replay_col'::regclass AND mode = 'AccessExclusiveLock' AND NOT granted)
+		THEN 'waiting' WHEN pg_last_wal_replay_lsn() >= '$reindex_lsn' THEN 'replayed' END")
+	[[ -z $state ]] || { reindex_state=$state; return 0; }
+	return 1
+}
+wait_for reindex_replay 60 || bail "the standby did not reach the reindex"
+check "reindex retirement on the standby waits for readers of the heap" test "$reindex_state" = waiting
+tap_tx_release reindex
+catchup lp ls || bail "the standby did not finish replaying the reindex"
+sql ls "ALTER SYSTEM RESET max_standby_streaming_delay" "SELECT pg_reload_conf()" >/dev/null
+standby_setting ls max_standby_streaming_delay 5s || bail "restore the standby replay delay"
+sql lp "DROP TABLE replay_col" || bail "drop reindex fixture"
+
 export -f $(compgen -A function)
 export TAPDIR TAP_SCRIPTS SIFT_PORT LS_LEAKS=$TAPDIR/ls.leaks
 : >"$LS_LEAKS"
