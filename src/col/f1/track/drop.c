@@ -20,9 +20,15 @@
 #include "catalog/pg_trigger.h"
 #include "libpq/pqsignal.h"
 #include "miscadmin.h"
+#include "port/atomics.h"
 #include "postmaster/bgworker.h"
+#include "storage/ipc.h"
+#include "storage/latch.h"
 #include "storage/lmgr.h"
 #include "storage/lock.h"
+#include "storage/proc.h"
+#include "storage/procnumber.h"
+#include "storage/spin.h"
 #include "tcop/tcopprot.h"
 #include "utils/acl.h"
 #include "utils/fmgroids.h"
@@ -36,7 +42,10 @@
 #include "col/f1/am.h"
 #include "core/inspect.h"
 #include "core/dispatch.h"
+#include "core/memtrack.h"
 #include "core/restrict.h"
+#include "core/shm/dsmreg.h"
+#include "core/shm/port.h"
 #include "core/visibility/visibility.h"
 #include "core/worker.h"
 
@@ -201,28 +210,172 @@ sift_col_track_dropping(Oid relid)
  * The libraries' background worker (sift_col_track_orphans_main) removes what the transaction could not: DROP TRIGGER takes the ACCESS EXCLUSIVE lock of the table, which waits for every
  * statement that holds it and keeps every new one waiting behind it, so a DROP INDEX CONCURRENTLY that took it would stop the table for as long as its longest reader (it waited for
  * those that began before it marked the index dead, and no longer). The transaction takes the lock only if it is free this instant (the table is often idle, that drop has just waited for it);
- * otherwise the triggers stay, with no index behind them (they do nothing, trigger_index), and the worker takes the lock for no longer than a moment, once: if it does not get it, the next statement that fires one of the triggers asks again (sift_col_track_orphan_fired).
+ * otherwise the triggers stay, with no index behind them (they do nothing, trigger_index), and one worker per database retries the short lock probe with bounded backoff until the table
+ * clears or the retry window ends (if it stays busy past that, the next statement that fires one of the triggers asks again via sift_col_track_orphan_fired).
  */
 #define ORPHAN_LOCK_TIMEOUT_MS	"20"
+#define ORPHAN_SHM_NAME			"sift_col_orphans_1"
+#define ORPHAN_SHM_SLOTS		64
+#define ORPHAN_PENDING_XIDS		8
+#define ORPHAN_RETRY_MAX_US		(INT64CONST(30) * USECS_PER_SEC)
+#define ORPHAN_CLAIM_LEASE_US	(INT64CONST(30) * USECS_PER_SEC)
+#define ORPHAN_NAP_START_MS		25
+#define ORPHAN_NAP_CAP_MS		250
+
+typedef struct OrphanDbSlot
+{
+	Oid			db;
+	uint32		state;			/* 0 idle, 1 starting or running */
+	int32		worker_pid;		/* 0 while starting or idle */
+	int32		procno;			/* MyProcNumber + 1 while running, 0 otherwise */
+	TimestampTz claim_ts;
+	uint64		seq;
+	TimestampTz fired_at;
+	TransactionId xids[ORPHAN_PENDING_XIDS];
+	int			nxids;
+} OrphanDbSlot;
+
+typedef struct OrphanShm
+{
+	slock_t		lock;
+	OrphanDbSlot slots[ORPHAN_SHM_SLOTS];
+} OrphanShm;
+
+static void
+orphan_shm_init(SIFT_DSM_INIT_ARGS)
+{
+	OrphanShm  *s = ptr;
+
+	memset(s, 0, sizeof(*s));
+	SpinLockInit(&s->lock);
+}
+
+static OrphanShm *
+orphan_shm_get(void)
+{
+	static OrphanShm *shm;
+	static bool unavailable;
+
+	if (shm != NULL || unavailable)
+		return shm;
+	shm = sift_dsm_try(ORPHAN_SHM_NAME, sizeof(OrphanShm), orphan_shm_init);
+	if (shm == NULL)
+		unavailable = true;
+	return shm;
+}
+
+/* Caller holds shm->lock. Returns NULL only if all ORPHAN_SHM_SLOTS are actively running. */
+static OrphanDbSlot *
+orphan_slot_locked(OrphanShm *shm, Oid db, TimestampTz now)
+{
+	OrphanDbSlot *free_slot = NULL;
+	OrphanDbSlot *idle_slot = NULL;
+
+	for (int i = 0; i < ORPHAN_SHM_SLOTS; i++)
+	{
+		OrphanDbSlot *s = &shm->slots[i];
+
+		if (s->db == db)
+			return s;
+		if (s->db == InvalidOid && free_slot == NULL)
+			free_slot = s;
+		else if (idle_slot == NULL &&
+				 (s->state == 0 || (s->worker_pid == 0 && now - s->claim_ts > ORPHAN_CLAIM_LEASE_US)))
+			idle_slot = s;
+	}
+	if (free_slot == NULL)
+		free_slot = idle_slot;
+	if (free_slot != NULL)
+	{
+		memset(free_slot, 0, sizeof(*free_slot));
+		free_slot->db = db;
+	}
+	return free_slot;
+}
 
 static void
 ask_orphans(TransactionId xid)
 {
+	OrphanShm  *shm;
+	OrphanDbSlot *slot;
+	TimestampTz now;
+	bool		valid_xid = TransactionIdIsValid(xid);
+	bool		need_spawn = true;
+	int32		wake_procno = 0;
+
 	if (!IsUnderPostmaster)
 		return;
-	(void) sift_worker_register(SIFT_WK_COL_ORPHANS, sift_worker_subject_db(), TransactionIdGetDatum(xid));
+	shm = orphan_shm_get();
+	if (shm == NULL)
+	{
+		(void) sift_worker_register(SIFT_WK_COL_ORPHANS, sift_worker_subject_db(), TransactionIdGetDatum(xid));
+		return;
+	}
+	now = GetCurrentTimestamp();
+	SpinLockAcquire(&shm->lock);
+	slot = orphan_slot_locked(shm, MyDatabaseId, now);
+	if (slot != NULL)
+	{
+		if (slot->state != 0 && slot->worker_pid == 0 && now - slot->claim_ts > ORPHAN_CLAIM_LEASE_US)
+			slot->state = 0;
+		if (!valid_xid)
+		{
+			if (slot->state != 0 || now - slot->fired_at < (int64) sift_maintenance_naptime * 1000)
+			{
+				SpinLockRelease(&shm->lock);
+				return;
+			}
+			slot->fired_at = now;
+		}
+		else
+		{
+			bool		queued = false;
+
+			slot->seq++;
+			if (slot->state != 0 && slot->nxids < ORPHAN_PENDING_XIDS)
+			{
+				slot->xids[slot->nxids++] = xid;
+				queued = true;
+			}
+			if (slot->state != 0 && queued)
+			{
+				need_spawn = false;
+				wake_procno = slot->procno;
+			}
+		}
+		if (need_spawn && slot->state == 0)
+		{
+			slot->state = 1;
+			slot->claim_ts = now;
+			slot->worker_pid = 0;
+			slot->procno = 0;
+		}
+		else if (need_spawn)
+		{
+			/* Fallback if xids[] filled while a worker is already running: let a second worker wait on xid and &tag */
+			wake_procno = slot->procno;
+		}
+	}
+	SpinLockRelease(&shm->lock);
+	if (wake_procno > 0)
+		sift_shm_wake(wake_procno - 1);
+	if (!need_spawn)
+		return;
+	if (!sift_worker_register(SIFT_WK_COL_ORPHANS, sift_worker_subject_db(), TransactionIdGetDatum(xid)) && slot != NULL)
+	{
+		SpinLockAcquire(&shm->lock);
+		if (slot->db == MyDatabaseId && slot->claim_ts == now && slot->worker_pid == 0)
+			slot->state = 0;
+		SpinLockRelease(&shm->lock);
+	}
 }
 
-/* A trigger whose index is gone fired: the worker may not have run (or given up on a busy table), once for every nap of the maintenance worker */
+/* A trigger whose index is gone fired: ask for the worker at most once per naptime across the database */
 void
 sift_col_track_orphan_fired(void)
 {
-	static TimestampTz asked_at = 0;
-	TimestampTz now = GetCurrentTimestamp();
-
-	if (RecoveryInProgress() || now - asked_at < (int64) sift_maintenance_naptime * 1000)
+	if (RecoveryInProgress())
 		return;
-	asked_at = now;
 	ask_orphans(InvalidTransactionId);
 }
 
@@ -309,7 +462,9 @@ drop_orphan(const TrackTrigger *t, Oid funcoid, MemoryContext cx)
 	StartTransactionCommand();
 	PG_TRY();
 	{
+		SetConfigOption("lock_timeout", ORPHAN_LOCK_TIMEOUT_MS, PGC_SUSET, PGC_S_SESSION);
 		LockRelationOid(t->relid, AccessExclusiveLock);
+		SetConfigOption("lock_timeout", "0", PGC_SUSET, PGC_S_SESSION);
 		PushActiveSnapshot(GetTransactionSnapshot());
 		if (still_orphan(t->oid, funcoid))
 			sift_col_track_delete_trigger(t->oid);
@@ -327,6 +482,7 @@ drop_orphan(const TrackTrigger *t, Oid funcoid, MemoryContext cx)
 		FlushErrorState();
 		FreeErrorData(err);
 		AbortCurrentTransaction();
+		SetConfigOption("lock_timeout", "0", PGC_SUSET, PGC_S_SESSION);
 		done = false;
 	}
 	PG_END_TRY();
@@ -337,17 +493,45 @@ drop_orphan(const TrackTrigger *t, Oid funcoid, MemoryContext cx)
 static bool
 drop_orphans(Oid funcoid, MemoryContext cx)
 {
+	MemoryContext pass_cx = sift_mem_allocset_create(cx, "sift_col drop orphans");
+	MemoryContext old = MemoryContextSwitchTo(pass_cx);
 	List	   *orphans;
 	bool		all = true;
 
 	StartTransactionCommand();
-	MemoryContextSwitchTo(cx);
+	MemoryContextSwitchTo(pass_cx);
 	orphans = orphan_triggers(funcoid);
 	CommitTransactionCommand();
-	MemoryContextSwitchTo(cx);
+	MemoryContextSwitchTo(pass_cx);
 	foreach_ptr(TrackTrigger, t, orphans)
-		all &= drop_orphan(t, funcoid, cx);
+		all &= drop_orphan(t, funcoid, pass_cx);
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(pass_cx);
 	return all;
+}
+
+static bool orphan_worker_owns_slot;
+static int	my_slot_idx = -1;
+
+static void
+orphan_worker_exit(int code pg_attribute_unused(), Datum arg pg_attribute_unused())
+{
+	OrphanShm  *shm = orphan_shm_get();
+	OrphanDbSlot *slot;
+
+	if (shm == NULL || !orphan_worker_owns_slot || my_slot_idx < 0)
+		return;
+	SpinLockAcquire(&shm->lock);
+	slot = &shm->slots[my_slot_idx];
+	if (slot->db == MyDatabaseId && slot->worker_pid == MyProcPid)
+	{
+		slot->worker_pid = 0;
+		slot->procno = 0;
+		slot->state = 0;
+	}
+	SpinLockRelease(&shm->lock);
+	orphan_worker_owns_slot = false;
+	my_slot_idx = -1;
 }
 
 /*
@@ -361,23 +545,113 @@ sift_col_track_orphans_main(Datum main_arg)
 	MemoryContext cx = CurrentMemoryContext;
 	LOCKTAG		tag;
 	Oid			funcoid;
+	OrphanShm  *shm = orphan_shm_get();
+	OrphanDbSlot *slot = NULL;
+	int			nap_ms = ORPHAN_NAP_START_MS;
+	TimestampTz deadline;
+	TransactionId pending[ORPHAN_PENDING_XIDS + 1];
+	int			npending = 0;
 
-	SetConfigOption("lock_timeout", ORPHAN_LOCK_TIMEOUT_MS, PGC_SUSET, PGC_S_SESSION);
 	StartTransactionCommand();
-	if (TransactionIdIsValid(xid))
-		XactLockTableWait(xid, NULL, NULL, XLTW_None);
 	SET_LOCKTAG_ADVISORY(tag, MyDatabaseId, 0x51F8, 1, 2);
 	if (LockAcquire(&tag, ExclusiveLock, true, !TransactionIdIsValid(xid)) == LOCKACQUIRE_NOT_AVAIL)
 	{
 		CommitTransactionCommand();
 		return;
 	}
+	before_shmem_exit(orphan_worker_exit, (Datum) 0);
+	if (shm != NULL)
+	{
+		TimestampTz now = GetCurrentTimestamp();
+
+		SpinLockAcquire(&shm->lock);
+		slot = orphan_slot_locked(shm, MyDatabaseId, now);
+		if (slot != NULL)
+		{
+			slot->state = 1;
+			slot->worker_pid = MyProcPid;
+			slot->procno = MyProcNumber + 1;
+			my_slot_idx = (int) (slot - shm->slots);
+			orphan_worker_owns_slot = true;
+		}
+		SpinLockRelease(&shm->lock);
+	}
 	funcoid = sift_col_track_function(true);
 	CommitTransactionCommand();
 	MemoryContextSwitchTo(cx);
-	/* a table that stays busy is left to the next statement that fires one of its triggers (sift_col_track_orphan_fired): the worker does not wait connected for it */
-	if (OidIsValid(funcoid))
-		(void) drop_orphans(funcoid, cx);
+	if (!OidIsValid(funcoid))
+		return;
+
+	if (TransactionIdIsValid(xid))
+		pending[npending++] = xid;
+	deadline = GetCurrentTimestamp() + ORPHAN_RETRY_MAX_US;
+	for (;;)
+	{
+		uint64		seen_seq = 0;
+		bool		all;
+		TimestampTz now;
+
+		if (shm != NULL && slot != NULL)
+		{
+			int			take;
+
+			SpinLockAcquire(&shm->lock);
+			seen_seq = slot->seq;
+			take = Min(slot->nxids, (int) lengthof(pending) - npending);
+			if (take > 0)
+			{
+				memcpy(pending + npending, slot->xids, (size_t) take * sizeof(TransactionId));
+				npending += take;
+				slot->nxids = 0;
+			}
+			SpinLockRelease(&shm->lock);
+		}
+		if (npending > 0)
+		{
+			StartTransactionCommand();
+			for (int i = 0; i < npending; i++)
+				if (TransactionIdIsNormal(pending[i]))
+					XactLockTableWait(pending[i], NULL, NULL, XLTW_None);
+			CommitTransactionCommand();
+			MemoryContextSwitchTo(cx);
+			npending = 0;
+		}
+
+		all = drop_orphans(funcoid, cx);
+		now = GetCurrentTimestamp();
+		if (shm != NULL && slot != NULL)
+		{
+			bool		rerun;
+			bool		done = false;
+
+			ResetLatch(MyLatch);
+			SpinLockAcquire(&shm->lock);
+			rerun = slot->seq != seen_seq;
+			if (!rerun && (all || now >= deadline))
+			{
+				slot->worker_pid = 0;
+				slot->procno = 0;
+				slot->state = 0;
+				orphan_worker_owns_slot = false;
+				my_slot_idx = -1;
+				done = true;
+			}
+			SpinLockRelease(&shm->lock);
+			if (done)
+				break;
+			if (rerun)
+			{
+				nap_ms = ORPHAN_NAP_START_MS;
+				deadline = now + ORPHAN_RETRY_MAX_US;
+				continue;
+			}
+		}
+		else if (all || now >= deadline)
+			break;
+
+		sift_worker_nap(nap_ms);
+		nap_ms = Min(nap_ms * 2, ORPHAN_NAP_CAP_MS);
+	}
 }
 
 /*

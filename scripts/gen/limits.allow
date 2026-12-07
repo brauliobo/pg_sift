@@ -338,3 +338,5 @@ SIFT_VAL_CACHE_MAX_CAP	power-of-two hash table capacity cap (8192 in agg/expr/pg
 SIFT_VAL_CACHE_MAX_KEY_LEN	maximum cached text key byte length (256 in agg/expr/pg.h): longer keys bypass the cache and evaluate per row without refusing statements
 SIFT_VAL_CACHE_MAX_BYTES	hard memory cap (1 MiB in agg/expr/pg.h) for SiftValCache copied keys and result Datums: freezes inserts on fill without refusing statements
 SIFT_PREAGG_VQUAL_MAX_SPANS	maximum date/time OR-of-ANDs spans (32 in col/f2/agg/preagg_elem.h) compiled for element/two-level preagg pruning: larger clauses fall back to raw granule scan without changing rows
+ORPHAN_SHM_SLOTS	per-database shared slots (64 in col/f1/track/drop.c) coalescing concurrent orphan-trigger cleanup workers; overflow databases fall back to registering a worker directly without refusing drops
+ORPHAN_RETRY_MAX_US	bounded retry window (30 s in col/f1/track/drop.c) for the orphan-trigger cleanup worker on busy tables; triggers still remaining after 30 s are retried on the next statement firing them

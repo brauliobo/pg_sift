@@ -25,3 +25,4 @@ src/col/f2/locate.c	pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyP
 src/core/f2/manifest/manifest.c	pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));	jittered exponential backoff when locking partition 0 against concurrent splits/merges in sift_manifest_commit_directory
 src/col/f2/l0/shard_io.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
 src/core/shm/combiner.c	pg_usleep(1000);	test wait for followers to push onto lock-free wait_head under l0_shard_gather, SIFT_TESTING only
+src/col/f1/track/drop.c	sift_worker_nap(nap_ms);	bounded exponential backoff while retrying a 20ms AccessExclusiveLock probe on a busy table after DROP INDEX CONCURRENTLY; nothing announces when writers release RowExclusiveLock, and a new drop sets the latch
