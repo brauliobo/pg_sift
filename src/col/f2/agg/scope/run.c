@@ -103,8 +103,19 @@ typedef struct ScopeState
 	int32	   *pmonth;
 	int			npending;
 	int			cap_pending;
+	const SiftScopeMonthWindow *w_cur;
+	int			dset1_meas;
+	Datum		member_key_datum;
 	SiftScopeExecStats xs;		/* EXPLAIN (ANALYZE): what the reads of the summary did */
 } ScopeState;
+
+static Datum
+member_col_datum(const ScopeState *st, int col, int64 eid)
+{
+	const Oid	t = TupleDescAttr(st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, col)->atttypid;
+
+	return t == INT2OID ? Int16GetDatum((int16) eid) : t == INT4OID ? Int32GetDatum((int32) eid) : Int64GetDatum(eid);
+}
 
 static void
 init_bound_exprs(PlanState *ps, const List *exprs, int n, int *at, ExprState ***out, Oid **types)
@@ -143,6 +154,7 @@ scope_begin(CustomScanState *node, EState *estate, int eflags)
 		st->rel = st->spec->is_table ? table_open(st->spec->relid, AccessShareLock) : index_open(st->spec->relid, AccessShareLock);
 	st->rcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg scope rows");
 	st->nkeys = -1;
+	st->dset1_meas = -1;
 	if (st->rel != NULL && sift_keymap_type(st->spec->key_type))
 		st->km = sift_f2_scope_keymap(st->rel, st->spec->ord);
 	foreach_ptr(Plan, child, cs->custom_plans)
@@ -240,31 +252,21 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
 	Datum	   *v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
 	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
+	const int	d1m = st->merge != NULL ? sift_scope_merge_dset1_meas(st->merge) :
+		(st->sc != NULL ? st->sc->dset_filter_meas : st->dset1_meas);
 
 	for (int i = 0; i < sp->ncols; i++)
 	{
 		const Const *label = sp->col[i] <= SCOPE_COL_PERIOD && sp->col[i] > SCOPE_COL_PERIOD - SCOPE_PERIOD_LABELS_MAX ?
 			list_nth(list_nth(sp->period_labels, st->period), SCOPE_COL_PERIOD - sp->col[i]) : NULL;
 		const int	kridx = scope_col_key_rel_idx(sp->col[i]);
+		uint64		dval = 0;
+		bool		is_dist = false;
 
-		if (sp->col[i] >= 0 && c->row_count > 0)
+		if (sp->col[i] >= 0 && !sift_f2_scope_col_check(st->sc, sp, st->w_cur, st->time_grain, month, &sp->agg[sp->col[i]], c, d1m, &dval, &is_dist))
 		{
-			const SiftAggCall *a = &sp->agg[sp->col[i]];
-
-			if (a->kind == SAGG_COUNT_DISTINCT)
-			{
-				if (c->shape.ndsets == 0 || (c->dset[0] != NULL && c->dset[0]->overflow))
-				{
-					st->inexact = true;
-					break;
-				}
-			}
-			else if ((a->kind != SAGG_COUNT_STAR && (c->leaf[a->arg.attno].zflags & SIFT_SLA_SKIP)) ||
-					 (a->fclause > 0 && !(c->leaf[a->arg.attno].zflags & SIFT_SLA_BINS)))
-			{
-				st->inexact = true;
-				break;
-			}
+			st->inexact = true;
+			break;
 		}
 		if (kridx >= 0 && st->cur_kr_vals != NULL)
 		{
@@ -274,7 +276,10 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 		else
 		{
 			n[i] = label != NULL && label->constisnull;
-			v[i] = label != NULL ? label->constvalue : sp->col[i] == SCOPE_COL_KEY ? key : sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp, st->time_grain, month) :
+			v[i] = label != NULL ? label->constvalue : is_dist ? Int64GetDatum((int64) dval) :
+				sp->col[i] == SCOPE_COL_KEY ? (sp->by_member ? st->member_key_datum : key) :
+				sp->col[i] == SCOPE_COL_MEMBER ? member_col_datum(st, i, DatumGetInt64(key)) :
+				sp->col[i] == SCOPE_COL_MONTH ? sift_f2_scope_bucket_datum(sp, st->time_grain, month) :
 				sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : sift_f2_scope_agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 		}
 	}
@@ -291,7 +296,7 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 	MemoryContext old;
 	Datum		datum;
 
-	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec->time_type, st->time_grain, month))
+	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec, st->time_grain, month))
 	{
 		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
 		st->inexact = true;
@@ -323,7 +328,7 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 		return;
 	}
 	old = MemoryContextSwitchTo(st->row_cx);
-	datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
+	datum = st->spec->by_member ? Int64GetDatum(key) : st->emit_key ? key_datum(st, key) : (Datum) 0;
 	if (st->spec->has_dim_usage)
 	{
 		if (st->dim_ext.use_ext)
@@ -332,7 +337,7 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 			sift_f2_scope_dim_emit(st->spec, st->sc, &st->dx, c, datum, month, dim_push_row, st, &st->inexact);
 	}
 	else if (st->merge != NULL)
-		sift_scope_merge_add(st->merge, datum, month, st->spec, c);
+		sift_scope_merge_add(st->merge, datum, month, st->spec, st->sc != NULL ? st->sc->dset_filter_meas : -1, c);
 	else
 		emit_row(st, datum, month, c);
 	MemoryContextSwitchTo(old);
@@ -343,15 +348,6 @@ static void
 emit_bucket_cb(void *arg, const SiftScopeCubeAcc *c, int64 key, int32 bucket)
 {
 	add_row((ScopeState *) arg, c, key, bucket);
-}
-
-static bool
-has_agg_kind(const ScopeSpec *sp, bool distinct)
-{
-	for (int j = 0; j < sp->naggs; j++)
-		if (distinct ? sp->agg[j].kind == SAGG_COUNT_DISTINCT : (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX))
-			return true;
-	return false;
 }
 
 /* A tuple for each time bucket (month/year/day) the key has rows in: false when rows have NULL time */
@@ -499,18 +495,6 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 	return !st->inexact;
 }
 
-static SiftScopeSpan
-window_span(const SiftScopeMonthWindow *w)
-{
-	if (!w->ranged)
-		return SIFT_SPAN_ALL;
-	if (w->empty)
-		return (SiftScopeSpan) {0};
-	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,.hi_open = w->hi_max,
-		.lo = w->has_lo ? sift_scope_month_first(w->first) : PG_INT64_MIN,
-		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
-}
-
 static void
 kr_merge_emit(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *cube)
 {
@@ -577,14 +561,14 @@ static bool
 read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const SiftScopeQueryNeeds q = {
-		.minmax = has_agg_kind(st->spec, false),
-		.distinct = has_agg_kind(st->spec, true),
+		.minmax = sift_f2_scope_has_agg_kind(st->spec, false),
+		.distinct = sift_f2_scope_has_agg_kind(st->spec, true),
 		.month = SIFT_SCOPE_NO_MONTH,
 		.has_need = true,
 		.need = sift_f2_scope_need(sc),
 		.unfiltered_excl = st->spec->excl_col == 0 && (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
 	};
-	const SiftScopeSpan span = window_span(w);
+	const SiftScopeSpan span = sift_f2_scope_window_span(w);
 	bool		ok = true;
 
 	if (!w->empty && (!sift_agg_scope_keys_bound(st->spec) || nkeys > 0) && !sift_f2_scope_prepare_exclusions(sc, span))
@@ -592,6 +576,9 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 		st->fallback = "the exclusion overlay exceeds its row limit";
 		return false;
 	}
+	if (st->spec->by_member)
+		return nkeys == 0 ? true : sift_f2_scope_read_member(sc, st->spec, st->time_grain, w, keys[0], emit_bucket_cb, st,
+															 &st->keys_read, &st->inexact, &st->fallback);
 	if (st->spec->nkey_rel_groups > 0 && !st->spec->by_key)
 		return read_kr_groups(st, sc, keys, nkeys, &q, w);
 	if (!sift_agg_scope_keys_bound(st->spec) && !st->spec->by_key)
@@ -669,13 +656,14 @@ static SiftF2Scope *
 open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, const int64 *keys, uint32 nkeys)
 {
 	const ScopeSpec *sp = st->spec;
-	const SiftScopeSpan span = sp->topk ? SIFT_SPAN_ALL : window_span(w);
+	const SiftScopeSpan span = sp->topk ? SIFT_SPAN_ALL : sift_f2_scope_window_span(w);
 	uint32		measures = 0;
 
 	for (int j = 0; j < sp->naggs; j++)
-		if (sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT)
+		if ((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) ||
+			(sp->agg[j].kind == SAGG_COUNT_DISTINCT && sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, has_agg_kind(sp, true));
+	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member);
 }
 
 static bool
@@ -717,6 +705,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 		overflow = (rc < 0);
 	}
 	st->sc = sc;
+	st->member_key_datum = st->emit_key && st->spec->by_member && nkeys > 0 ? key_datum(st, keys[0]) : (Datum) 0;
 	st->mode = Max(st->mode, sift_f2_scope_mode(sc));
 	st->nkeys = sift_agg_scope_keys_bound(st->spec) || st->spec->topk ? nkeys : sc->meta.hdr.nkeys;
 	if (overflow && st->spec->nkey_rel_groups > 0 && !st->spec->by_key)
@@ -763,6 +752,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	SiftScopeMerge *merge = list_length(st->scopes) != 1 ? sift_scope_merge_begin(st->spec) : NULL;
 
 	st->merge = merge;
+	st->w_cur = w;
 	PG_TRY();
 	{
 		foreach_ptr(ScopeSpec, spec, st->scopes)
@@ -796,12 +786,15 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	PG_END_TRY();
 	if (ok && merge != NULL)
 	{
+		st->dset1_meas = sift_scope_merge_dset1_meas(merge);
 		sift_scope_merge_emit(merge, emit_row, st);
-		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_month && !st->spec->grouped_const)
+		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_member && !st->spec->by_month && !st->spec->grouped_const)
 			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
 	}
 	else if (merge != NULL)
 		sift_scope_merge_free(merge);
+	st->w_cur = NULL;
+	st->dset1_meas = -1;
 	return ok && !st->inexact;
 }
 
@@ -927,17 +920,16 @@ scope_reset(ScopeState *st)
 	st->cur_kr_vals = NULL;
 	st->cur_kr_nulls = NULL;
 	st->kr_mt = NULL;
-	st->buf_cubes = false;
 	st->pcubes = NULL;
 	st->pkey = NULL;
 	st->pmonth = NULL;
-	st->npending = st->cap_pending = 0;
-	st->nrows = st->cap_rows = st->at = 0;
-	st->started = st->from_summary = st->inexact = false;
-	st->keys_read = st->merged_keys = st->heap_fetches = 0;
-	st->nkeys = -1;
+	st->w_cur = NULL;
 	st->fallback = NULL;
-	st->mode = 0;
+	st->member_key_datum = 0;
+	st->buf_cubes = st->started = st->from_summary = st->inexact = false;
+	st->npending = st->cap_pending = st->nrows = st->cap_rows = st->at = st->mode = 0;
+	st->keys_read = st->merged_keys = st->heap_fetches = 0;
+	st->nkeys = st->dset1_meas = -1;
 }
 
 static void

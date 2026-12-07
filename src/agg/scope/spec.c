@@ -15,7 +15,7 @@ extra_pack(const ScopeSpec *s)
 	List	   *ints;
 	List	   *quals = NIL;
 
-	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0)
+	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0 && !s->month_shifted && !s->by_member)
 		return NIL;
 	ints = list_make3_int(s->nkey_rel_groups, s->nkey_rel_key_groups, s->ntopk_dims);
 	for (int i = 0; i < s->nkey_rel_groups; i++)
@@ -25,6 +25,13 @@ extra_pack(const ScopeSpec *s)
 		ints = list_concat(ints, list_make5_int(s->topk_dim_left[k], (int) s->topk_dim_pk_index[k], s->topk_dim_fk_col[k],
 												(int) s->topk_dim_fk_att[k], (int) s->topk_dim_fk_type[k]));
 		quals = lappend(quals, s->topk_dim_quals[k]);
+	}
+	if (s->month_shifted || s->by_member)
+	{
+		ints = list_concat(ints, list_make5_int(s->month_shifted, s->shift_months, s->shift_days,
+												(int) (int32) ((uint64) s->shift_time >> 32),
+												(int) (int32) (uint32) s->shift_time));
+		ints = lappend_int(ints, s->by_member);
 	}
 	return list_make3(ints, quals, s->topk_dim_exprs);
 }
@@ -61,6 +68,17 @@ extra_unpack(const List *extra, ScopeSpec *s)
 		s->topk_dim_fk_att[k] = (AttrNumber) list_nth_int(ints, at + 3);
 		s->topk_dim_fk_type[k] = (Oid) list_nth_int(ints, at + 4);
 		s->topk_dim_quals[k] = list_nth(quals, k);
+	}
+	if (at + 6 <= list_length(ints))
+	{
+		const uint32 hi = (uint32) list_nth_int(ints, at + 3);
+		const uint32 lo = (uint32) list_nth_int(ints, at + 4);
+
+		s->month_shifted = list_nth_int(ints, at) != 0;
+		s->shift_months = list_nth_int(ints, at + 1);
+		s->shift_days = list_nth_int(ints, at + 2);
+		s->shift_time = (int64) (((uint64) hi << 32) | lo);
+		s->by_member = list_nth_int(ints, at + 5) != 0;
 	}
 }
 

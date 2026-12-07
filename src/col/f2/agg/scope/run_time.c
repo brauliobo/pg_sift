@@ -92,7 +92,11 @@ sift_f2_scope_agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *i
 
 	*isnull = false;
 	if (a->kind == SAGG_COUNT_DISTINCT)
-		return Int64GetDatum((int64) (c->row_count > 0 ? sift_scube_distinct(c, 0) : 0));
+	{
+		const uint32 d = (a->fclause == SCOPE_FCLAUSE_DIST_NOTNULL && c->shape.ndsets >= 2) ? 1 : 0;
+
+		return Int64GetDatum((int64) (c->row_count > 0 ? sift_scube_distinct(c, d) : 0));
+	}
 	l = a->kind == SAGG_COUNT_STAR ? NULL : &c->leaf[a->arg.attno];
 	nn = l == NULL ? c->row_count : c->row_count - l->nnull;
 	if (a->fclause > 0)

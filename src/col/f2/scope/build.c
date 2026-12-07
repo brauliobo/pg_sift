@@ -229,7 +229,7 @@ sift_f2s_build_mem(const SiftF2ScopeCfg *cfg)
 void
 sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg *sc, Snapshot snap, uint64 gen, SiftScopeBuildSpec *spec)
 {
-	*spec = (SiftScopeBuildSpec) {.map_meas = sc->map_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
+	*spec = (SiftScopeBuildSpec) {.map_meas = sc->map_meas,.dset_filter_meas = (int16) sc->dset_filter_meas,.scope_ord = sc->ord,.member_leaf = sc->member_leaf,.time_leaf = sc->time_leaf,.ntopk_rings = sc->nrings,
 	.schema_hash = store->schema->hash,.mem_budget = sift_f2s_build_mem(sc),.meta_epoch = gen};
 	sift_f2s_spec_shape(spec, sc);
 	memset(spec->extra_leaf, 0xFF, sizeof(spec->extra_leaf));

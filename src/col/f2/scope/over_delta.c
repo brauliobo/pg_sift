@@ -540,6 +540,8 @@ fold_dv_entry(SiftF2ScopeParts *p, const SiftDvDeltaEntry *e, int64 scope_key, S
 	if (e->nrows == 0)
 		return;
 	rows.n = e->nrows;
+	rows.dset_filter_meas_p1 = p->sc->shape.ndsets >= 2 && p->sc->dset_filter_meas >= 0 &&
+		(((p->need.meas_mask | p->need.map_mask) >> p->sc->dset_filter_meas) & 1) ? (uint8) (p->sc->dset_filter_meas + 1) : 0;
 	rows.member = e->member;
 	rows.time = e->time;
 	rows.time_null = e->time_null;

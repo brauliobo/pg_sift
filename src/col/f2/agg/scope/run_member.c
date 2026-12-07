@@ -1,0 +1,684 @@
+/*
+ * col/f2/agg/scope/run_member.c - filtered COUNT(DISTINCT member) Tier 2 fallback
+ * (over SEC_SCOPE_ENTITY_MONTH for ndsets == 1 / secondary measures) and
+ * perset=entity (GROUP BY entity_id[, month]) execution over SEC_SCOPE_ENTITY_MONTH
+ * with live added/gone overlay.
+ */
+/* check-memory: allow-allocs bounded to scope key member list and per-member dirty/added cubes */
+#include "postgres.h"
+
+#include "catalog/pg_type.h"
+#include "miscadmin.h"
+#include "utils/builtins.h"
+
+#include "col/f2/agg/scope/int.h"
+#include "col/f2/scope/int.h"
+#include "core/cmp.h"
+
+#define DIST_FALLBACK_MAX_MEMBERS	512
+
+static bool
+whole_month_range(const SiftScopeMonthWindow *w)
+{
+	if (!w->ranged)
+		return true;
+	if (w->has_lo && w->lo != sift_scope_month_first(w->first))
+		return false;
+	if (!w->hi_max && !sift_scope_ends_by(sift_scope_month_end(w->last), w->hi))
+		return false;
+	return true;
+}
+
+static bool
+member_find_i64(const int64 *v, uint32 n, int64 x, uint32 *pos_out)
+{
+	uint32		lo = 0,
+				hi = n;
+
+	while (lo < hi)
+	{
+		const uint32 mid = lo + (hi - lo) / 2;
+
+		if (v[mid] == x)
+		{
+			if (pos_out != NULL)
+				*pos_out = mid;
+			return true;
+		}
+		if (v[mid] < x)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return false;
+}
+
+static SiftScopeShape
+em_shape_of(const SiftScopeShape s)
+{
+	return (SiftScopeShape) {
+		.nmeas = s.nmeas,
+		.float_meas = s.float_meas,
+		.bin_meas = s.bin_meas,
+		.minmax = s.minmax
+	};
+}
+
+bool
+sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+						 ScopeTimeGrain grain, int32 month, const SiftAggCall *a,
+						 const SiftScopeCubeAcc *c, int dset1_meas, uint64 *val_out)
+{
+	const int	m = a->arg.attno;
+
+	if (c->row_count == 0)
+	{
+		*val_out = 0;
+		return true;
+	}
+	if (sp->by_member)
+	{
+		if (a->fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
+		{
+			if ((uint32) m >= c->shape.nmeas || (c->leaf[m].zflags & SIFT_SLA_SKIP))
+				return false;
+			*val_out = c->row_count > c->leaf[m].nnull ? 1 : 0;
+			return true;
+		}
+		*val_out = 1;
+		return true;
+	}
+	if (a->fclause == 0)
+	{
+		if (c->shape.ndsets == 0 || (c->dset[0] != NULL && c->dset[0]->overflow))
+			return false;
+		*val_out = sift_scube_distinct(c, 0);
+		return true;
+	}
+	/* SCOPE_FCLAUSE_DIST_NOTNULL */
+	if ((uint32) m >= c->shape.nmeas || (c->leaf[m].zflags & SIFT_SLA_SKIP))
+		return false;
+	if (c->shape.ndsets >= 2 && m == dset1_meas)
+	{
+		if (c->dset[1] != NULL && c->dset[1]->overflow)
+			return false;
+		*val_out = sift_scube_distinct(c, 1);
+		return true;
+	}
+	if (c->leaf[m].nnull == 0)
+	{
+		if (c->shape.ndsets == 0 || (c->dset[0] != NULL && c->dset[0]->overflow))
+			return false;
+		*val_out = sift_scube_distinct(c, 0);
+		return true;
+	}
+	/* Tier 2 zero-rebuild exact fallback via SEC_SCOPE_ENTITY_MONTH */
+	if (sc == NULL || sc->nchanged > 0 || !(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) || sc->meta.entity_month.len == 0)
+		return false;
+	{
+		const SiftF2ScopeParts *p = (const SiftF2ScopeParts *) sc->entity.arg;
+		int32		mo_lo,
+					mo_hi;
+		uint32		n = 0;
+		const uint32 *ids;
+		uint64		cnt = 0;
+
+		if (p->any_dirty || p->added != NULL)
+			return false;
+		if (c->shape.ndsets == 0 || c->dset[0] == NULL || c->dset[0]->overflow || c->dset[0]->n > DIST_FALLBACK_MAX_MEMBERS)
+			return false;
+		if (sp->by_month)
+		{
+			if (grain == SCOPE_GRAIN_MONTH)
+				mo_lo = mo_hi = month;
+			else if (grain == SCOPE_GRAIN_QUARTER)
+				mo_lo = month * 3, mo_hi = mo_lo + 2;
+			else if (grain == SCOPE_GRAIN_YEAR)
+				mo_lo = (month - 2000) * 12, mo_hi = mo_lo + 11;
+			else
+				return false;
+			if (w->ranged && ((w->has_lo && w->lo > sift_scope_month_first(mo_lo)) ||
+							  (!w->hi_max && !sift_scope_ends_by(sift_scope_month_end(mo_hi), w->hi))))
+				return false;
+		}
+		else if (!w->ranged)
+			mo_lo = mo_hi = SIFT_SCOPE_NO_MONTH;
+		else
+		{
+			if (!whole_month_range(w))
+				return false;
+			mo_lo = w->has_lo ? w->first : (SIFT_SCOPE_NO_MONTH + 1);
+			mo_hi = w->hi_max ? INT32_MAX : w->last;
+		}
+		ids = sift_scube_dset_ids(c, 0, &n);
+		for (uint32 i = 0; i < n; i++)
+		{
+			SiftScopeCubeAcc ec;
+
+			CHECK_FOR_INTERRUPTS();
+			if (sift_scope_entity_month_cube(&sc->meta, (int64) ids[i], mo_lo, mo_hi, true, sp->excl_col == 0, c->shape, &ec))
+			{
+				if (ec.leaf[m].zflags & SIFT_SLA_SKIP)
+				{
+					sift_scube_free(&ec);
+					return false;
+				}
+				if (ec.row_count > ec.leaf[m].nnull)
+					cnt++;
+				sift_scube_free(&ec);
+			}
+		}
+		*val_out = cnt;
+		return true;
+	}
+}
+
+typedef struct MemberOverlay
+{
+	int64	   *members;
+	uint32		nm;
+	SiftScopeCubeAcc *gone_all;
+	SiftScopeMonthTable *gone_months;
+	SiftScopeCubeAcc *added_all;
+	SiftScopeMonthTable *added_months;
+	bool	   *added_null_time;
+	SiftScopeShape em_sh;
+} MemberOverlay;
+
+static void
+member_overlay_free(MemberOverlay *ov)
+{
+	if (ov->gone_all != NULL)
+	{
+		for (uint32 i = 0; i < ov->nm; i++)
+			sift_scube_free(&ov->gone_all[i]);
+		pfree(ov->gone_all);
+	}
+	if (ov->gone_months != NULL)
+	{
+		for (uint32 i = 0; i < ov->nm; i++)
+			sift_smonth_free(&ov->gone_months[i]);
+		pfree(ov->gone_months);
+	}
+	if (ov->added_all != NULL)
+	{
+		for (uint32 i = 0; i < ov->nm; i++)
+			sift_scube_free(&ov->added_all[i]);
+		pfree(ov->added_all);
+	}
+	if (ov->added_months != NULL)
+	{
+		for (uint32 i = 0; i < ov->nm; i++)
+			sift_smonth_free(&ov->added_months[i]);
+		pfree(ov->added_months);
+	}
+	if (ov->added_null_time != NULL)
+		pfree(ov->added_null_time);
+	if (ov->members != NULL)
+		pfree(ov->members);
+}
+
+static bool
+collect_members(SiftF2Scope *sc, SiftF2ScopeParts *p, const SiftScopeL2Root *r, int64 key,
+				const uint32 *runs, uint32 nruns, int64 **members_out, uint32 *nm_out)
+{
+	SiftScopeCubeAcc base_all;
+	uint32		cap = 16;
+	int64	   *members = palloc(cap * sizeof(int64));
+	uint32		nm = 0;
+
+	if (r != NULL && sift_scope_key_cube(&sc->meta, r, SIFT_SCOPE_NO_MONTH, &base_all))
+	{
+		uint32		nb = 0;
+		const uint32 *ids;
+
+		if (base_all.shape.ndsets == 0 || (base_all.dset[0] != NULL && base_all.dset[0]->overflow))
+		{
+			sift_scube_free(&base_all);
+			pfree(members);
+			return false;
+		}
+		ids = sift_scube_dset_ids(&base_all, 0, &nb);
+		if (nb > cap)
+		{
+			cap = Max(nb, 16);
+			members = repalloc(members, cap * sizeof(int64));
+		}
+		for (uint32 i = 0; i < nb; i++)
+			members[nm++] = (int64) ids[i];
+		sift_scube_free(&base_all);
+	}
+	if (sc->nchanged > 0)
+	{
+		SiftScopeEdit ed;
+		uint32		kept = 0;
+
+		sift_scope_overlay_classify(&sc->meta, r, key, &sc->entity, sc->changed, NULL, sc->nchanged, &ed);
+		if (!ed.exact)
+		{
+			sift_scope_edit_free(&ed);
+			pfree(members);
+			return false;
+		}
+		for (uint32 i = 0; i < nm; i++)
+			if (!member_find_i64(ed.removed, ed.nremoved, members[i], NULL))
+				members[kept++] = members[i];
+		nm = kept;
+		if (nm + ed.nadded > cap)
+		{
+			cap = nm + ed.nadded;
+			members = repalloc(members, cap * sizeof(int64));
+		}
+		for (uint32 i = 0; i < ed.nadded; i++)
+			members[nm++] = ed.added[i];
+		sift_scope_edit_free(&ed);
+	}
+	if (p->added != NULL && nruns > 0)
+	{
+		if (nm + nruns > cap)
+		{
+			cap = nm + nruns;
+			members = repalloc(members, cap * sizeof(int64));
+		}
+		for (uint32 i = 0; i < nruns; i++)
+			members[nm++] = p->added->member[p->added->run_first[runs[i]]];
+	}
+	*members_out = members;
+	*nm_out = sift_i64_sort_unique(members, nm);
+	return true;
+}
+
+static bool
+collect_gone(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+			 const SiftScopeL2Root *r, MemberOverlay *ov)
+{
+	uint32		nrefs;
+	SiftScopeGranRef *refs;
+	uint64		total_gone = 0;
+
+	if (r == NULL)
+		return true;
+	ov->gone_all = palloc(ov->nm * sizeof(SiftScopeCubeAcc));
+	for (uint32 i = 0; i < ov->nm; i++)
+		sift_scube_init(&ov->gone_all[i], ov->em_sh);
+	if (sp->by_month)
+	{
+		ov->gone_months = palloc(ov->nm * sizeof(SiftScopeMonthTable));
+		for (uint32 i = 0; i < ov->nm; i++)
+			sift_smonth_init(&ov->gone_months[i]);
+	}
+	nrefs = sift_scope_key_refs(&sc->meta, r, NULL);
+	refs = palloc(sizeof(*refs) * Max(nrefs, 1));
+	sift_scope_key_refs(&sc->meta, r, refs);
+	for (uint32 ri = 0; ri < nrefs; ri++)
+	{
+		uint64		gen;
+		uint32		id,
+					nr = 0,
+					dc;
+		SiftScopeRows drows = {0};
+		const SiftScopeDictMap *map = NULL;
+
+		if (!sift_scope_gidx_part(&sc->meta, refs[ri].global_granule_idx, &gen, &id) ||
+			!sc->entity.part_dirty(sc->entity.arg, gen))
+			continue;
+		dc = sc->entity.dead_count(sc->entity.arg, refs[ri].global_granule_idx, &nr);
+		if (dc == 0)
+			continue;
+		total_gone += dc;
+		if (total_gone > SIFT_SCOPE_DELTA_ROOT_MAX)
+		{
+			pfree(refs);
+			return false;
+		}
+		sc->entity.dead_rows(sc->entity.arg, refs[ri].global_granule_idx, &drows, &map);
+		drows.dset_filter_meas_p1 = 0;
+		for (uint32 i = 0; i < drows.n; i++)
+		{
+			uint32		mi;
+
+			if ((drows.excluded != NULL && drows.excluded[i]) ||
+				(drows.member_null != NULL && drows.member_null[i]) ||
+				!member_find_i64(ov->members, ov->nm, drows.member[i], &mi))
+				continue;
+			if (!sp->by_month)
+			{
+				if (w->ranged)
+				{
+					if (drows.time == NULL || (drows.time_null != NULL && drows.time_null[i]))
+						continue;
+					{
+						const int32 mo = sift_scope_month_of(drows.time[i]);
+
+						if ((w->has_lo && mo < w->first) || (!w->hi_max && mo > w->last))
+							continue;
+					}
+				}
+				sift_scube_add_row(&ov->gone_all[mi], &drows, i, map, sc->meta.map_meas.slot_cut);
+			}
+			else
+			{
+				sift_scube_add_row(&ov->gone_all[mi], &drows, i, map, sc->meta.map_meas.slot_cut);
+				if (drows.time != NULL && (drows.time_null == NULL || !drows.time_null[i]))
+				{
+					const int32 mo = sift_scope_month_of(drows.time[i]);
+
+					if (!w->ranged || ((!w->has_lo || mo >= w->first) && (w->hi_max || mo <= w->last)))
+						sift_scube_add_row(sift_smonth_get(&ov->gone_months[mi], mo, ov->em_sh), &drows, i, map, sc->meta.map_meas.slot_cut);
+				}
+			}
+		}
+	}
+	pfree(refs);
+	return true;
+}
+
+static void
+collect_added(SiftF2ScopeParts *p, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+			  const uint32 *runs, uint32 nruns, MemberOverlay *ov)
+{
+	struct SiftF2ScopeRowSet *a = p->added;
+	SiftScopeRows ar;
+
+	if (a == NULL || nruns == 0)
+		return;
+	ar = a->rows;
+	ar.dset_filter_meas_p1 = 0;
+	ov->added_all = palloc(ov->nm * sizeof(SiftScopeCubeAcc));
+	for (uint32 i = 0; i < ov->nm; i++)
+		sift_scube_init(&ov->added_all[i], ov->em_sh);
+	if (sp->by_month)
+	{
+		ov->added_months = palloc(ov->nm * sizeof(SiftScopeMonthTable));
+		ov->added_null_time = palloc0(ov->nm * sizeof(bool));
+		for (uint32 i = 0; i < ov->nm; i++)
+			sift_smonth_init(&ov->added_months[i]);
+	}
+	for (uint32 ri = 0; ri < nruns; ri++)
+	{
+		const uint32 r_idx = runs[ri];
+		const int64 mv = a->member[a->run_first[r_idx]];
+		uint32		mi;
+
+		if (!member_find_i64(ov->members, ov->nm, mv, &mi))
+			continue;
+		for (uint32 i = a->run_first[r_idx]; i < a->run_first[r_idx + 1]; i++)
+		{
+			if (!sp->by_month)
+			{
+				if (w->ranged)
+				{
+					if (ar.time == NULL || (ar.time_null != NULL && ar.time_null[i]))
+						continue;
+					{
+						const int32 mo = sift_scope_month_of(ar.time[i]);
+
+						if ((w->has_lo && mo < w->first) || (!w->hi_max && mo > w->last))
+							continue;
+					}
+				}
+				sift_scube_add_row(&ov->added_all[mi], &ar, i, NULL, p->sc->bin_cut);
+			}
+			else if (ar.time == NULL || (ar.time_null != NULL && ar.time_null[i]))
+			{
+				if (!w->ranged)
+					ov->added_null_time[mi] = true;
+			}
+			else
+			{
+				const int32 mo = sift_scope_month_of(ar.time[i]);
+
+				if (!w->ranged || ((!w->has_lo || mo >= w->first) && (w->hi_max || mo <= w->last)))
+				{
+					sift_scube_add_row(sift_smonth_get(&ov->added_months[mi], mo, ov->em_sh), &ar, i, NULL, p->sc->bin_cut);
+					sift_scube_add_row(&ov->added_all[mi], &ar, i, NULL, p->sc->bin_cut);
+				}
+			}
+		}
+	}
+}
+
+static SiftScopeQueryNeeds
+member_qn(SiftF2Scope *sc, const ScopeSpec *sp)
+{
+	SiftScopeQueryNeeds qn = {
+		.distinct = false,
+		.month = SIFT_SCOPE_NO_MONTH,
+		.has_need = true,
+		.need = sift_f2_scope_need(sc)
+	};
+
+	qn.need.dim_mask = 0;
+	qn.need.distinct = false;
+	for (int j = 0; j < sp->naggs; j++)
+		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
+			qn.minmax = true;
+	return qn;
+}
+
+static uint32
+merge_member_months(const SiftScopeMeta *m, int64 eid, bool incl_excl, const SiftScopeMonthTable *am, int32 **out)
+{
+	int32		mbuf[512];
+	uint32		ngot = sift_scope_entity_months(m, eid, true, incl_excl, mbuf, lengthof(mbuf));
+	int32	   *em = mbuf;
+	uint32		na = am != NULL ? am->n : 0;
+	int32	   *all;
+	uint32		n = 0,
+				u = 0;
+
+	if (ngot > lengthof(mbuf))
+	{
+		em = palloc(ngot * sizeof(int32));
+		(void) sift_scope_entity_months(m, eid, true, incl_excl, em, ngot);
+	}
+	all = palloc(Max(ngot + na, 1) * sizeof(int32));
+	for (uint32 i = 0; i < ngot; i++)
+		all[n++] = em[i];
+	if (em != mbuf)
+		pfree(em);
+	for (uint32 i = 0; i < na; i++)
+		all[n++] = am->e[i].month_id;
+	if (n > 1)
+		qsort(all, n, sizeof(int32), sift_cmp_i32);
+	for (uint32 i = 0; i < n; i++)
+		if (u == 0 || all[u - 1] != all[i])
+			all[u++] = all[i];
+	*out = all;
+	return u;
+}
+
+bool
+sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain grain,
+						  const SiftScopeMonthWindow *w, int64 key,
+						  SiftScopeAddRowFn add_row, void *add_arg,
+						  uint64 *keys_read, bool *inexact, const char **fallback)
+{
+	SiftF2ScopeParts *p = (SiftF2ScopeParts *) sc->entity.arg;
+	const SiftScopeL2Root *r;
+	SiftScopeL2Root scratch;
+	uint32	   *runs = NULL;
+	uint32		nruns = 0;
+	MemberOverlay ov = {0};
+	SiftScopeQueryNeeds qn;
+	const bool	incl_excl = (sp->excl_col == 0);
+
+	if (w->empty)
+		return true;
+	if (!sp->key_given || sp->key_array || p->need_summary_excl ||
+		!(sc->meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) || sc->meta.entity_month.len == 0 ||
+		(sp->by_month && grain != SCOPE_GRAIN_MONTH) || !whole_month_range(w) ||
+		(p->any_dirty && sc->nchanged > 0))
+	{
+		*inexact = true;
+		return false;
+	}
+	ov.em_sh = em_shape_of(p->sc->shape);
+	(*keys_read)++;
+	r = sift_scope_l2_find(&sc->meta, key, &scratch);
+	if (p->added != NULL)
+		runs = sift_f2s_key_runs(p, p->added, key, &nruns);
+	if (!collect_members(sc, p, r, key, runs, nruns, &ov.members, &ov.nm))
+	{
+		if (runs != NULL)
+			pfree(runs);
+		*inexact = true;
+		return false;
+	}
+	if (ov.nm == 0)
+	{
+		if (runs != NULL)
+			pfree(runs);
+		member_overlay_free(&ov);
+		return true;
+	}
+	if (p->any_dirty && !collect_gone(sc, sp, w, r, &ov))
+	{
+		if (runs != NULL)
+			pfree(runs);
+		member_overlay_free(&ov);
+		*inexact = true;
+		return false;
+	}
+	collect_added(p, sp, w, runs, nruns, &ov);
+	if (runs != NULL)
+		pfree(runs);
+	qn = member_qn(sc, sp);
+	for (uint32 mi = 0; mi < ov.nm && !*inexact; mi++)
+	{
+		const int64 eid = ov.members[mi];
+
+		CHECK_FOR_INTERRUPTS();
+		if (!sp->by_month)
+		{
+			const int32 mo_lo = w->ranged ? (w->has_lo ? w->first : (SIFT_SCOPE_NO_MONTH + 1)) : SIFT_SCOPE_NO_MONTH;
+			const int32 mo_hi = w->ranged ? (w->hi_max ? INT32_MAX : w->last) : SIFT_SCOPE_NO_MONTH;
+			SiftScopeCubeAcc acc;
+			bool		has = sift_scope_entity_month_cube(&sc->meta, eid, mo_lo, mo_hi, true, incl_excl, ov.em_sh, &acc);
+
+			if (!has)
+				sift_scube_init(&acc, ov.em_sh);
+			if (ov.gone_all != NULL && ov.gone_all[mi].row_count > 0 &&
+				(!has || !sift_scope_cube_take_out(&acc, &ov.gone_all[mi], &qn)))
+			{
+				sift_scube_free(&acc);
+				*inexact = true;
+				break;
+			}
+			if (ov.added_all != NULL && ov.added_all[mi].row_count > 0)
+				sift_scube_merge(&acc, &ov.added_all[mi], NULL);
+			if (acc.row_count > 0)
+				add_row(add_arg, &acc, eid, 0);
+			sift_scube_free(&acc);
+		}
+		else
+		{
+			const SiftScopeMonthTable *am = ov.added_months != NULL ? &ov.added_months[mi] : NULL;
+			int32	   *months = NULL;
+			const uint32 nmo = merge_member_months(&sc->meta, eid, incl_excl, am, &months);
+			uint64		in_months = 0;
+
+			if (!w->ranged && ov.added_null_time != NULL && ov.added_null_time[mi])
+			{
+				pfree(months);
+				*inexact = true;
+				break;
+			}
+			for (uint32 j = 0; j < nmo && !*inexact; j++)
+			{
+				const int32 mo = months[j];
+				SiftScopeCubeAcc acc;
+				bool		has;
+				const SiftScopeCubeAcc *gm;
+				const SiftScopeCubeAcc *ac;
+
+				if (w->ranged && ((w->has_lo && mo < w->first) || (!w->hi_max && mo > w->last)))
+					continue;
+				if (sp->time_type == DATEOID && sp->month_utc && !sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_MONTH, mo))
+				{
+					*fallback = "the months of the summary are those of UTC, not of the session time zone";
+					*inexact = true;
+					break;
+				}
+				has = sift_scope_entity_month_cube(&sc->meta, eid, mo, mo, true, incl_excl, ov.em_sh, &acc);
+				if (!has)
+					sift_scube_init(&acc, ov.em_sh);
+				gm = ov.gone_months != NULL ? sift_smonth_find(&ov.gone_months[mi], mo) : NULL;
+				if (gm != NULL && gm->row_count > 0 && (!has || !sift_scope_cube_take_out(&acc, gm, &qn)))
+				{
+					sift_scube_free(&acc);
+					*inexact = true;
+					break;
+				}
+				ac = am != NULL ? sift_smonth_find(am, mo) : NULL;
+				if (ac != NULL && ac->row_count > 0)
+					sift_scube_merge(&acc, ac, NULL);
+				if (acc.row_count > 0)
+				{
+					in_months += acc.row_count;
+					add_row(add_arg, &acc, eid, mo);
+				}
+				sift_scube_free(&acc);
+			}
+			pfree(months);
+			if (!*inexact && !w->ranged)
+			{
+				SiftScopeCubeAcc all_c;
+				uint64		all_rows = sift_scope_entity_month_cube(&sc->meta, eid, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_NO_MONTH, true, incl_excl, ov.em_sh, &all_c) ?
+					all_c.row_count : 0;
+
+				if (all_rows > 0)
+					sift_scube_free(&all_c);
+				if (ov.gone_all != NULL)
+					all_rows -= ov.gone_all[mi].row_count;
+				if (ov.added_all != NULL)
+					all_rows += ov.added_all[mi].row_count;
+				if (all_rows != in_months)
+					*inexact = true;
+			}
+		}
+	}
+	member_overlay_free(&ov);
+	return !*inexact;
+}
+
+bool
+sift_f2_scope_col_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+						ScopeTimeGrain grain, int32 month, const SiftAggCall *a,
+						const SiftScopeCubeAcc *c, int dset1_meas, uint64 *dval_out, bool *is_dist)
+{
+	*is_dist = false;
+	if (c->row_count == 0)
+		return true;
+	if (a->kind == SAGG_COUNT_DISTINCT)
+	{
+		*is_dist = true;
+		return sift_f2_scope_dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out);
+	}
+	if ((a->kind != SAGG_COUNT_STAR && (c->leaf[a->arg.attno].zflags & SIFT_SLA_SKIP)) ||
+		(a->fclause > 0 && !(c->leaf[a->arg.attno].zflags & SIFT_SLA_BINS) &&
+		 c->leaf[a->arg.attno].nnull < c->row_count))
+		return false;
+	return true;
+}
+
+SiftScopeSpan
+sift_f2_scope_window_span(const SiftScopeMonthWindow *w)
+{
+	if (!w->ranged)
+		return SIFT_SPAN_ALL;
+	if (w->empty)
+		return (SiftScopeSpan) {0};
+	return (SiftScopeSpan) {.all = !w->has_lo && w->hi_max,.hi_open = w->hi_max,
+		.lo = w->has_lo ? sift_scope_month_first(w->first) : PG_INT64_MIN,
+		.hi = w->hi_max ? PG_INT64_MAX : sift_scope_month_end(w->last)};
+}
+
+bool
+sift_f2_scope_has_agg_kind(const ScopeSpec *sp, bool distinct)
+{
+	for (int j = 0; j < sp->naggs; j++)
+		if (distinct ? sp->agg[j].kind == SAGG_COUNT_DISTINCT : (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX))
+			return true;
+	return false;
+}

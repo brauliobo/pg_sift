@@ -7,6 +7,7 @@
 #include "access/stratnum.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
@@ -49,12 +50,108 @@ parse_grain(const Node *unit, ScopeTimeGrain *out)
 	return true;
 }
 
+static bool
+const_interval_val(const Node *n, bool neg, Interval *iv_out)
+{
+	const Const *c;
+	const Interval *iv;
+
+	n = sift_agg_strip_relabel((Node *) n);
+	if (n == NULL || !IsA(n, Const))
+		return false;
+	c = (const Const *) n;
+	if (c->constisnull || c->consttype != INTERVALOID)
+		return false;
+	iv = DatumGetIntervalP(c->constvalue);
+	if (INTERVAL_NOT_FINITE(iv))
+		return false;
+	if (neg)
+	{
+		if (iv->month == PG_INT32_MIN || iv->day == PG_INT32_MIN || iv->time == PG_INT64_MIN)
+			return false;
+		iv_out->month = -iv->month;
+		iv_out->day = -iv->day;
+		iv_out->time = -iv->time;
+	}
+	else
+		*iv_out = *iv;
+	return true;
+}
+
+const Node *
+sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
+{
+	const Node *orig = e;
+	const FuncExpr *outer_cast = NULL;
+	const OpExpr *op;
+	Oid			fn;
+	const Node *arg;
+	const Node *iv_node;
+	bool		neg = false;
+	Interval	iv;
+
+	*iv_out = (Interval) {0};
+	*shifted = false;
+	e = sift_agg_strip_relabel((Node *) e);
+	if (e == NULL)
+		return NULL;
+	if (IsA(e, FuncExpr) && list_length(((const FuncExpr *) e)->args) == 1 &&
+		(((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) e)->funcid == F_DATE_TIMESTAMPTZ))
+	{
+		outer_cast = (const FuncExpr *) e;
+		e = sift_agg_strip_relabel(linitial(outer_cast->args));
+	}
+	if (e == NULL || !IsA(e, OpExpr) || list_length(((const OpExpr *) e)->args) != 2)
+		return orig;
+	op = (const OpExpr *) e;
+	fn = OidIsValid(op->opfuncid) ? op->opfuncid : get_opcode(op->opno);
+	if (fn == F_DATE_PL_INTERVAL || fn == F_TIMESTAMP_PL_INTERVAL || fn == F_TIMESTAMPTZ_PL_INTERVAL)
+	{
+		arg = linitial(op->args);
+		iv_node = lsecond(op->args);
+	}
+	else if (fn == F_DATE_MI_INTERVAL || fn == F_TIMESTAMP_MI_INTERVAL || fn == F_TIMESTAMPTZ_MI_INTERVAL)
+	{
+		arg = linitial(op->args);
+		iv_node = lsecond(op->args);
+		neg = true;
+	}
+	else if (fn == F_INTERVAL_PL_DATE || fn == F_INTERVAL_PL_TIMESTAMP || fn == F_INTERVAL_PL_TIMESTAMPTZ)
+	{
+		iv_node = linitial(op->args);
+		arg = lsecond(op->args);
+	}
+	else
+		return orig;
+	if (outer_cast != NULL)
+	{
+		const bool ok_fn = outer_cast->funcid == F_DATE_TIMESTAMP ?
+			(fn == F_DATE_PL_INTERVAL || fn == F_DATE_MI_INTERVAL || fn == F_INTERVAL_PL_DATE ||
+			 fn == F_TIMESTAMP_PL_INTERVAL || fn == F_TIMESTAMP_MI_INTERVAL || fn == F_INTERVAL_PL_TIMESTAMP) :
+			(fn == F_TIMESTAMPTZ_PL_INTERVAL || fn == F_TIMESTAMPTZ_MI_INTERVAL || fn == F_INTERVAL_PL_TIMESTAMPTZ);
+
+		if (!ok_fn)
+			return orig;
+	}
+	if (!const_interval_val(iv_node, neg, &iv))
+		return NULL;
+	*iv_out = iv;
+	*shifted = iv.month != 0 || iv.day != 0 || iv.time != 0;
+	return sift_agg_strip_relabel((Node *) arg);
+}
+
 ScopeTimeGrain
 sift_agg_scope_expr_grain(const Node *e)
 {
 	const Node *inner = sift_agg_strip_relabel((Node *) e);
 	ScopeTimeGrain grain = SCOPE_GRAIN_MONTH;
+	Interval	iv;
+	bool		shifted;
 
+	if (inner != NULL)
+		inner = sift_agg_strip_const_interval(inner, &iv, &shifted);
+	if (inner == NULL)
+		return SCOPE_GRAIN_MONTH;
 	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) == 1 &&
 		(((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMPTZ))
 		inner = sift_agg_strip_relabel(linitial(((const FuncExpr *) inner)->args));
@@ -520,10 +617,16 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	ScopeTimeGrain grain;
 	int			nargs;
 	bool		cast_tz = false;
+	Interval	iv;
+	bool		shifted = false;
 
 	if (p->layout.time_col == 0 || p->month_expr != NULL)
 		return false;
-	inner = sift_agg_strip_zero_interval(inner);
+	inner = sift_agg_strip_const_interval(inner, &iv, &shifted);
+	if (inner == NULL)
+		return false;
+	if (!shifted)
+		inner = sift_agg_strip_zero_interval(inner);
 	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) == 1 &&
 		(((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMPTZ))
 	{
@@ -536,6 +639,8 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 		(nargs != 2 && nargs != 3) || (fe->funcresulttype != TIMESTAMPTZOID && fe->funcresulttype != TIMESTAMPOID))
 		return false;
 	if (!parse_grain(linitial(fe->args), &grain))
+		return false;
+	if (grain == SCOPE_GRAIN_DAY && shifted && iv.month != 0)
 		return false;
 	arg = lsecond(fe->args);
 	zone = nargs == 3 ? lthird(fe->args) : NULL;
@@ -552,8 +657,14 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	p->month_expr = (Expr *) g;
 	p->spec.by_month = true;
 	p->spec.time_type = ((const Var *) arg)->vartype;
-	p->spec.month_type = outer_type != InvalidOid ? outer_type : fe->funcresulttype;
-	p->spec.month_utc = nargs == 3 && outer_type == InvalidOid;
-	p->spec.month_zoned = (p->spec.time_type == DATEOID) ? (nargs == 3 && outer_type == DATEOID) : ((fe->funcresulttype == TIMESTAMPTZOID) || cast_tz);
+	p->spec.month_type = shifted ? exprType(g) : (outer_type != InvalidOid ? outer_type : fe->funcresulttype);
+	p->spec.month_utc = nargs == 3 && outer_type == InvalidOid && !shifted;
+	p->spec.month_zoned = (p->spec.time_type == DATEOID) ?
+		((nargs == 3 && outer_type == DATEOID) || (shifted && outer_type == InvalidOid)) :
+		((fe->funcresulttype == TIMESTAMPTZOID) || cast_tz);
+	p->spec.month_shifted = shifted;
+	p->spec.shift_months = iv.month;
+	p->spec.shift_days = iv.day;
+	p->spec.shift_time = iv.time;
 	return true;
 }

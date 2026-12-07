@@ -347,6 +347,8 @@ typedef struct SiftScopeRows
 	bool		has_need;		/* in: when true, decode only the measures/dims/maps in need; else decode all */
 	SiftScopeNeedMask need;
 	const struct SiftScopeSpan *span;	/* in, granule_rows: when set, only the rows whose time is in it are decoded */
+	uint8		dset_filter_meas_p1;	/* 0: none, else measure slot + 1 filtering dset[1] */
+	uint8		dset_ovf_mask;	/* bit d: dset[d] overflowed (L1 row buffer materialization) */
 } SiftScopeRows;
 
 /* A value of a time leaf in microseconds: unit is a day for a date, whose infinities (and days no timestamp reaches) become DT_NOBEGIN and DT_NOEND */
@@ -572,6 +574,7 @@ typedef struct SiftScopeBuildSpec
 	SiftScopeShape shape;
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];	/* the cuts of the measures of shape.bin_meas, which the rows are binned around */
 	const SiftScopeMapMeasures *map_meas;
+	int16		dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	uint8		scope_ord;
 	uint32		flags;
 	int16		member_leaf;
@@ -645,20 +648,8 @@ struct SiftScopeMeta
 	uint64		slices_off, nodes_off, roots_off;
 	bool		l0_off64, l1_off64;
 	const SiftScopePartMapEntry *parts;
-	SiftScopeSection l0,
-				l1,
-				topk,
-				monthmap,
-				l2,
-				keydir,
-				dict,
-				ent_route,		/* len is zero when the object has none */
-				member_keys,
-				dayblocks,
-				l2_year,
-				excl,
-				entity_month,
-				dims_meta;
+	SiftScopeSection l0, l1, topk, monthmap, l2, keydir, dict;
+	SiftScopeSection ent_route, member_keys, dayblocks, l2_year, excl, entity_month, dims_meta;	/* len is zero when absent */
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeRollupDef rollup_def[SIFT_SCOPE_ROLLUPS_CAP];
 	uint16		ndims_meta;
@@ -687,6 +678,8 @@ extern bool sift_scope_meta_ensure_topk(SiftScopeMeta *m);
 /* The null_filter leaf of a scope with SIFT_SMETA_NULL_FILTERED, else -1. Such a scope serves only a query that requires that leaf IS NULL (is_null_leaf, -1: none) */
 extern int sift_scope_null_filter_leaf(const SiftScopeMeta *m);
 extern bool sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf);
+extern int sift_scope_dset_filter_meas(const SiftScopeMeta *m);
+extern int sift_dset_filter_pick(const SiftScopeMapMeasures *maps);
 /* Releases what an open unpacked; the object bytes are the caller's */
 extern void sift_scope_meta_close(SiftScopeMeta *m);
 extern const SiftScopeL2Root *sift_scope_l2_find(const SiftScopeMeta *m, int64 scope_key, SiftScopeL2Root *out);

@@ -473,15 +473,7 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 		if (j == d->nk && (rec = sift_sdim_group_for(&a->shape, d, key)) != NULL)
 			group_note(a, rec, d->nk, r, row, valid);
 	}
-	for (uint32 d = 0; d < s.ndsets; d++)
-		if (r->dset[d] != NULL && (r->dset_null[d] == NULL || !r->dset_null[d][row]))
-			sift_scube_dset_append(a, d, &r->dset[d][row], 1);
-		else if (d == 0 && r->dset[0] == NULL && r->member != NULL && (r->member_null == NULL || !r->member_null[row]))
-		{
-			const uint32 id = (uint32) r->member[row];
-
-			sift_scube_dset_append(a, 0, (uint64) r->member[row] <= UINT32_MAX ? &id : NULL, 1);
-		}
+	sift_dset_filter_cube_row(a, r, row);
 	a->row_count++;
 }
 

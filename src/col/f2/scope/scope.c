@@ -151,7 +151,7 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 	if (!member_ok(store, member))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("scope \"%s\" of %s \"%s\" has a member key that is not an integer, text, varchar or uuid column", sp->key_name, kind, RelationGetRelationName(rel)),
 						errhint("Declare the scope over an integer member column, or a text, varchar or uuid one of an index.")));
-	*sc = (SiftF2ScopeCfg) {.ord = ord,.spec = sp,.member_leaf = member->id,.time_leaf = time_leaf_of(store, ord),.time_unit = 1};
+	*sc = (SiftF2ScopeCfg) {.ord = ord,.spec = sp,.member_leaf = member->id,.time_leaf = time_leaf_of(store, ord),.time_unit = 1,.dset_filter_meas = -1};
 	if (sc->time_leaf >= 0 && store->schema->cols[sc->time_leaf].type == SIFT_COLT_DATE)
 		sc->time_unit = USECS_PER_DAY;
 	for (int i = 0; i < store->ncols; i++)
@@ -542,6 +542,20 @@ retry_manifest:;
 	if (!sift_f2s_maps_of(cfg, store, &sc->meta))
 		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.nmeas = sift_f2s_stored_measures(cfg, &sc->meta);
+	if (sc->meta.hdr.reserved[2] == 0)
+	{
+		cfg->dset_filter_meas = -1;
+		cfg->shape.ndsets = (sc->meta.hdr.flags & SIFT_SMETA_DSETS) ? 1 : 0;
+	}
+	else
+	{
+		const int	fm = sift_scope_dset_filter_meas(&sc->meta);
+
+		if (fm < 0 || fm >= cfg->shape.nmeas)
+			return scope_abandon(sc, cx, old, rel, heap);
+		cfg->dset_filter_meas = fm;
+		cfg->shape.ndsets = 2;
+	}
 	if (measures >> cfg->shape.nmeas || !sift_f2s_maps_match(cfg, maps))
 		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.float_meas &= (UINT32_C(1) << cfg->shape.nmeas) - 1;
@@ -655,6 +669,7 @@ retry_manifest:;
 	sc->source = sift_f2s_source(p);
 	sc->heap = heap;
 	sc->member_leaf = cfg->member_leaf;
+	sc->dset_filter_meas = cfg->dset_filter_meas;
 	sc->nrings = cfg->nrings;
 	if (cfg->nrings > 0)
 		sc->ring_col[0] = store->schema->cols[cfg->time_leaf].attno;

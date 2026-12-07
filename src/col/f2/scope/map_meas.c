@@ -83,6 +83,9 @@ bind_maps(SiftF2ScopeCfg *cfg, const SiftF2Store *store, const SiftScopeMapMeasu
 		}
 		cfg->shape.nmeas++;
 	}
+	cfg->dset_filter_meas = sift_dset_filter_pick(maps);
+	if (cfg->shape.ndsets > 0 && cfg->dset_filter_meas >= 0)
+		cfg->shape.ndsets = 2;
 }
 
 bool

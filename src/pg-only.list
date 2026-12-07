@@ -493,6 +493,7 @@ col/f2/agg/scope/keys.c
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/run_ext.c
+col/f2/agg/scope/run_member.c
 col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c
 col/f2/agg/scope/topn_ext.h
@@ -617,6 +618,7 @@ col/f2/cube/dayblock.c
 col/f2/cube/dayblock_emit.c
 col/f2/cube/delta.c
 col/f2/cube/dim.c
+col/f2/cube/dset_filter.c
 col/f2/cube/emit.c
 col/f2/cube/emit_stream.c
 col/f2/cube/emit_stream.h

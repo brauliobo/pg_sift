@@ -179,7 +179,9 @@ decode_sel(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const uint16 *at, 
 	rec = sift_f2s_slot_granule_cols(p, s, g, batch ? NULL : want, &gd);
 	v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
 	sel = (RowSel) {at, at != NULL ? nat : gd.nrows};
-	*r = (SiftScopeRows) {.n = sel.n,.want_extra = want_extra,.want_filter = want_filter};
+	*r = (SiftScopeRows) {.n = sel.n,.want_extra = want_extra,.want_filter = want_filter,
+		.dset_filter_meas_p1 = (need & SIFT_F2S_NEED_MEAS) && sc->shape.ndsets >= 2 && sc->dset_filter_meas >= 0 &&
+			(((mask.meas_mask | mask.map_mask) >> sc->dset_filter_meas) & 1) ? (uint8) (sc->dset_filter_meas + 1) : 0};
 	if (excl_phys >= 0)
 	{
 		const uint8 *enl;
@@ -732,6 +734,7 @@ dead_rows_of(SiftF2ScopeParts *p, uint32 gidx)
 	MemoryContextSwitchTo(p->dcx);
 	r = palloc0(sizeof(SiftScopeRows));
 	r->n = nd;
+	r->dset_filter_meas_p1 = all.dset_filter_meas_p1;
 #define PICK(a, T) do { T *o = palloc(Max(nd, 1) * sizeof(T)); for (uint32 i = 0; i < nd; i++) o[i] = ((const T *) (all.a))[few ? i : ords[i]]; r->a = o; } while (0)
 	PICK(member, int64);
 	PICK(member_null, uint8);

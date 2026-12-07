@@ -224,6 +224,7 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 				sr.meas_null[m] = &one_null;
 			}
 		}
+		sr.dset_ovf_mask = 0;
 		for (uint32 d = 0; d < sh.ndsets; d++)
 			if (hdr[3] & (1U << (1 + d)))
 			{
@@ -232,6 +233,8 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 			}
 			else if (d == 0 && (hdr[3] & (1U << 5)))
 				sr.member = &mem_ovf;
+			else if (d > 0 && (hdr[3] & (1U << (5 + d))))
+				sr.dset_ovf_mask |= (uint8) (1U << d);
 		SIFT_INVARIANT(!c.bad, "scope build: truncated L1 row buffer");
 		sr.n = 1;
 		sift_scube_add_row(&k->l1_all, &sr, 0, NULL, b->spec.bin_cut);
@@ -305,6 +308,22 @@ sift_sbld_l1_push_rows(SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
 				}
 				else
 					dset_flags |= (uint16) (1U << 5);
+			}
+			else if (d == 1 && rows->dset[1] == NULL && rows->dset_filter_meas_p1 > 0 &&
+					 rows->member != NULL && (rows->member_null == NULL || !rows->member_null[r]))
+			{
+				const uint32 fm = (uint32) (rows->dset_filter_meas_p1 - 1);
+
+				if (fm < sh.nmeas && !(skip_mask & (1U << fm)) && (valid_mask & (1U << fm)))
+				{
+					if ((uint64) rows->member[r] <= UINT32_MAX)
+					{
+						dset_flags |= (uint16) (1U << 2);
+						dset_val[1] = (uint32) rows->member[r];
+					}
+					else
+						dset_flags |= (uint16) (1U << 6);
+				}
 			}
 		}
 		hdr[0] = valid_mask;

@@ -15,7 +15,8 @@ typedef struct SiftScopeMerge SiftScopeMerge;
 typedef void (*SiftScopeEmit)(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *cube);
 
 extern SiftScopeMerge *sift_scope_merge_begin(const ScopeSpec *spec);
-extern void sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeSpec *spec, const SiftScopeCubeAcc *cube);
+extern void sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeSpec *spec, int dset_filter_meas, const SiftScopeCubeAcc *cube);
+extern int	sift_scope_merge_dset1_meas(const SiftScopeMerge *merge);
 extern void sift_scope_merge_emit(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg);
 extern void sift_scope_merge_emit_counted(SiftScopeMerge *merge, SiftScopeEmit emit, void *arg, int64 *nkeys_out);
 extern void sift_scope_merge_free(SiftScopeMerge *merge);
@@ -38,7 +39,7 @@ extern int64 sift_scope_quarter_end(int32 quarter_id);
 /* The value of the time bucket a row of the summary is in: its start as a date or a timestamp, an infinity for the bucket of the infinite rows */
 extern Datum sift_f2_scope_bucket_datum(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket);
 /* A bucket of a date leaf that starts at 294277-01-01 or later holds dates that are no timestamp: date_trunc raises on them, and so the bucket has no label */
-extern bool sift_f2_scope_bucket_ok(Oid time_type, ScopeTimeGrain grain, int32 bucket);
+extern bool sift_f2_scope_bucket_ok(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket);
 /* True when date::timestamptz stays in the same UTC bucket as the stored DATE across the entire bucket in session_timezone */
 extern bool sift_f2_scope_date_utc_bucket_safe(ScopeTimeGrain grain, int32 bucket);
 
@@ -107,6 +108,22 @@ typedef void (*SiftScopeEmitRow) (void *arg, Datum *vals, bool *nulls);
 extern bool sift_f2_scope_dim_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc, SiftScopeDimExec *dx);
 extern void sift_f2_scope_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx, const SiftScopeCubeAcc *cube,
 								   Datum key, int32 month, SiftScopeEmitRow emit, void *arg, bool *inexact);
+
+typedef void (*SiftScopeAddRowFn) (void *arg, const SiftScopeCubeAcc *c, int64 key, int32 month);
+
+/* run_member.c: filtered COUNT(DISTINCT member) Tier 2 fallback & perset=entity (by_member) reader */
+extern SiftScopeSpan sift_f2_scope_window_span(const SiftScopeMonthWindow *w);
+extern bool sift_f2_scope_has_agg_kind(const ScopeSpec *sp, bool distinct);
+extern bool sift_f2_scope_col_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+									ScopeTimeGrain grain, int32 month, const SiftAggCall *a,
+									const SiftScopeCubeAcc *c, int dset1_meas, uint64 *dval_out, bool *is_dist);
+extern bool sift_f2_scope_dist_check(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+									 ScopeTimeGrain grain, int32 month, const SiftAggCall *a,
+									 const SiftScopeCubeAcc *c, int dset1_meas, uint64 *val_out);
+extern bool sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain grain,
+									  const SiftScopeMonthWindow *w, int64 key,
+									  SiftScopeAddRowFn add_row, void *add_arg,
+									  uint64 *keys_read, bool *inexact, const char **fallback);
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 

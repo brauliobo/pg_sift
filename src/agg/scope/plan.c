@@ -62,6 +62,14 @@ is_int(Oid typid)
 	return typid == INT2OID || typid == INT4OID || typid == INT8OID;
 }
 
+static bool
+member_var(const ScopePlan *p, const Node *n)
+{
+	const Node *bare = sift_agg_strip_relabel((Node *) n);
+
+	return bare != NULL && IsA(bare, Var) && sift_agg_scope_index_col(p, (const Var *) bare) == p->layout.member_col;
+}
+
 /* The columns of the tuple the node leaves are those of its scan tlist, in the order the statement names them */
 static void
 add_col(ScopePlan *p, Expr *e, int what)
@@ -138,6 +146,8 @@ compile_agg(ScopePlan *p, Aggref *written)
 		g.arg = (SiftAggCol) {.attno = m,.typid = INT8OID};
 		g.fclause = bmask + 1;
 	}
+	else if (sift_agg_scope_member_count(p, a, &g))
+		;
 	else if (a->aggfilter != NULL)
 	{
 		Aggref		plain = *a;
@@ -169,8 +179,6 @@ compile_agg(ScopePlan *p, Aggref *written)
 			g.fclause = bmask + 1;
 		}
 	}
-	else if (sift_agg_scope_member_count(p, a, &g))
-		;
 	else if (!sift_agg_agg_kind(a, &g.kind) || sift_agg_kind_distinct(g.kind) ||
 			 (g.kind != SAGG_COUNT_STAR && !compile_agg_arg(p, a, &g)))
 		return false;
@@ -197,6 +205,11 @@ compile_walk(Node *n, ScopePlan *p)
 	if (sift_agg_scope_key_var(p, n) && (p->spec.by_key || p->spec.key_given))
 	{
 		add_col(p, (Expr *) n, SCOPE_COL_KEY);
+		return false;
+	}
+	if (p->spec.by_member && member_var(p, n))
+	{
+		add_col(p, (Expr *) n, SCOPE_COL_MEMBER);
 		return false;
 	}
 	if (p->month_expr != NULL && equal(n, p->month_expr))
@@ -316,6 +329,11 @@ compile_groups(ScopePlan *p)
 		}
 		else if (sift_agg_scope_month_group(p, g))
 			add_col(p, (Expr *) g, SCOPE_COL_MONTH);
+		else if (member_var(p, g) && !p->spec.by_member && is_int(exprType(g)))
+		{
+			p->spec.by_member = true;
+			add_col(p, (Expr *) g, SCOPE_COL_MEMBER);
+		}
 		else if (sift_agg_scope_compile_dim_group(p, g) || sift_agg_scope_compile_dim_out_group(p, g))
 		{
 			int			slot = p->spec.ngroup_dims - 1;
@@ -395,7 +413,9 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  (!p->spec.grouped_const || p->spec.key_given) &&
 		  ((p->spec.key_given && !p->spec.key_array) || p->spec.by_key || p->spec.nkey_rel_groups > 0 || !p->spec.by_month) &&
 		  compile_exprs(p, (Node *) out->reltarget->exprs) && (extra->havingQual == NULL || compile_exprs(p, extra->havingQual)) &&
-		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) && sift_agg_scope_key_count_ok(p, 1)))
+		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
+		  (!p->spec.by_member || (p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
+		  sift_agg_scope_key_count_ok(p, 1)))
 		return false;
 	order_like_target(p, out->reltarget);
 	return true;

@@ -694,6 +694,8 @@ build_end_emit(SiftScopeBuild *b, StringInfo out, SiftEmitStream *volatile *stp,
 	memcpy(em.hdr.stamps, b->spec.stamps, sizeof(em.hdr.stamps));
 	if (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL))
 		em.hdr.reserved[1] = (uint64) b->spec.null_filter_leaf;
+	if ((b->spec.flags & SIFT_SMETA_DSETS) && b->spec.shape.ndsets >= 2 && b->spec.dset_filter_meas >= 0)
+		em.hdr.reserved[2] = (uint64) (b->spec.dset_filter_meas + 1);
 	if (b->nrings > 1)
 	{
 		SiftScopeTopKDesc d = {(uint8) b->nrings, (uint8) ((1U << b->nrings) - 1), {-1, -1, -1}};

@@ -33,6 +33,7 @@ typedef struct SiftF2ScopeCfg
 	int			meas_leaf[SIFT_SCOPE_MEAS_CAP];
 	uint32		path_meas;
 	const SiftScopeMapMeasures *map_meas;
+	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	double		bin_cut[SIFT_SCOPE_MEAS_CAP][2];
 	int			dim_leaf[SIFT_SCOPE_DIMS_CAP];
 	SiftScopeDimDesc dim_desc[SIFT_SCOPE_DIMS_CAP];

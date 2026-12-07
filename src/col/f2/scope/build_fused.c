@@ -304,6 +304,8 @@ decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes,
 	cfg.nrings = cfg.time_leaf >= 0 ? 1 : 0;
 	if (!sift_f2s_maps_from_p1(store, codecs, &cfg, &fs->maps))
 		return false;
+	fs->spec.shape.ndsets = cfg.shape.ndsets;
+	fs->spec.dset_filter_meas = (int16) cfg.dset_filter_meas;
 	fs->excl_leaf = sift_f2s_decide(shapes, &cfg, store, fuse_clustering(store, &cfg, &pm, codecs->total_rows), &fs->spec);
 	if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, &dim_plan) || !pack_dim_plan(fs, &dim_plan))
 		return false;
@@ -726,6 +728,7 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeParts *p, SiftS
 	excl = sift_f2s_decide(&shapes, &cfg, store, fcl, &spec);
 	p->excl_leaf = excl;
 	if (excl != fs->excl_leaf || spec.flags != fs->spec.flags || spec.ntopk_rings != fs->spec.ntopk_rings ||
+		spec.shape.ndsets != fs->spec.shape.ndsets || spec.dset_filter_meas != fs->spec.dset_filter_meas ||
 		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 ||
 		sift_f2s_parts_rows(p) != fs->spec.nrows || !sift_f2s_dims_hold(p, &cfg, &fs->spec))
 		return false;

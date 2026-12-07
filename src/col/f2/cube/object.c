@@ -126,7 +126,9 @@ table_at(const char *p, uint64 off, size_t align)
 static bool
 filter_valid(const SiftScopeMetaHeader *h)
 {
-	return (h->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) ? h->reserved[1] <= INT16_MAX : h->reserved[1] == 0;
+	if (!((h->flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) ? h->reserved[1] <= INT16_MAX : h->reserved[1] == 0))
+		return false;
+	return (h->flags & SIFT_SMETA_DSETS) ? h->reserved[2] <= SIFT_SCOPE_MEAS_CAP : h->reserved[2] == 0;
 }
 
 int
@@ -134,6 +136,13 @@ sift_scope_null_filter_leaf(const SiftScopeMeta *m) { return (m->hdr.flags & (SI
 
 bool
 sift_scope_serves_null_filter(const SiftScopeMeta *m, int is_null_leaf) { return (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) || !(m->hdr.flags & SIFT_SMETA_NULL_FILTERED) || is_null_leaf == sift_scope_null_filter_leaf(m); }
+
+int
+sift_scope_dset_filter_meas(const SiftScopeMeta *m)
+{
+	return (m->hdr.flags & SIFT_SMETA_DSETS) && m->hdr.reserved[2] > 0 &&
+		m->hdr.reserved[2] <= SIFT_SCOPE_MEAS_CAP ? (int) (m->hdr.reserved[2] - 1) : -1;
+}
 
 /* The description of the rings of a header: none without SIFT_SMETA_MULTI_TOPK, else 2..SIFT_SCOPE_TOPK_RINGS_CAP rings of leaves that are there */
 static bool

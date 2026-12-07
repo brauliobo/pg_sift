@@ -390,7 +390,8 @@ sift_f2s_rowset_finish(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 			a->run_first[a->nruns++] = i;
 	a->run_first[a->nruns] = n;
 	pfree(perm);
-	a->rows = (SiftScopeRows) {.n = n,.member = a->member,.time = a->time,.time_null = a->time_null};
+	a->rows = (SiftScopeRows) {.n = n,.member = a->member,.time = a->time,.time_null = a->time_null,
+		.dset_filter_meas_p1 = a->sc->shape.ndsets >= 2 && a->sc->dset_filter_meas >= 0 && (((a->need.meas_mask | a->need.map_mask) >> a->sc->dset_filter_meas) & 1) ? (uint8) (a->sc->dset_filter_meas + 1) : 0};
 	for (int d = 0; d < a->sc->shape.ndims; d++)
 		a->rows.dim[d] = a->dim[d];
 	for (int m = 0; m < a->sc->shape.nmeas; m++)
@@ -408,8 +409,7 @@ rowset_index(SiftF2ScopeParts *p, struct SiftF2ScopeRowSet *a)
 {
 	SiftScopePairMap *pm;
 	uint64	   *kr;				/* key ordinal << 32 | run */
-	uint64		lo,
-				hi;
+	uint64		lo, hi;
 	size_t		n = 0;
 
 	if (a->nruns == 0)

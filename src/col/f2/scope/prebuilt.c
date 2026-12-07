@@ -32,6 +32,7 @@ patchable(const SiftF2Store *store, SiftF2ScopeCfg *cfg, const SiftScopeMeta *ol
 {
 	if (old->hdr.schema_hash != store->schema->hash || !sift_f2s_maps_of(cfg, store, old) || sift_f2s_stored_measures(cfg, old) != cfg->shape.nmeas ||
 		!sift_f2s_maps_buckets_match(store, &old->map_meas) || ((old->hdr.flags & SIFT_SMETA_DSETS) != 0) != (cfg->shape.ndsets > 0) ||
+		(cfg->shape.ndsets >= 2 ? cfg->dset_filter_meas : -1) != sift_scope_dset_filter_meas(old) ||
 		(old->hdr.flags & (SIFT_SMETA_CODED_MEM | SIFT_SMETA_MULTISET)))
 		return NULL;
 	return sift_scope_member_pairmap(old);

@@ -445,7 +445,8 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	if (old.hdr.schema_hash != store->schema->hash || !sift_f2s_maps_of(&cfg, store, &old) ||
 		sift_f2s_stored_measures(&cfg, &old) != cfg.shape.nmeas || !sift_f2s_maps_buckets_match(store, &old.map_meas) ||
-		((old.hdr.flags & SIFT_SMETA_DSETS) != 0) != (cfg.shape.ndsets > 0))
+		((old.hdr.flags & SIFT_SMETA_DSETS) != 0) != (cfg.shape.ndsets > 0) ||
+		sift_scope_dset_filter_meas(&old) != cfg.dset_filter_meas)
 	{
 		sift_scope_meta_close(&old);
 		return rebuild_full(heap, rel, store, base, mr, snap);

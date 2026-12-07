@@ -23,6 +23,7 @@
 #define SCOPE_COL_DIM		(-3)
 #define SCOPE_COL_KEYS		(-4)	/* count(DISTINCT key): the keys of the tuple that hold a row */
 #define SCOPE_COL_HEAP		(-5)	/* topk: a column of the facts the row fetched by its unique key holds */
+#define SCOPE_COL_MEMBER	(-6)	/* GROUP BY member_col */
 #define SCOPE_COL_PERIOD	(-8)	/* the label j of the period of the tuple is SCOPE_COL_PERIOD - j */
 #define SCOPE_DIM_GROUPS_MAX 6
 #define SCOPE_COL_DIM_N(i)	((i) == 0 ? SCOPE_COL_DIM : (-16 - (i)))
@@ -60,6 +61,7 @@ scope_col_topk_dim_idx(int c)
 #define SCOPE_TOPK_MAX	1000
 #define SCOPE_DIM_FILTERS_MAX 4
 #define SCOPE_DIM_JOINS_MAX	2
+#define SCOPE_FCLAUSE_DIST_NOTNULL 0x0800
 #define SCOPE_FCLAUSE_ARR_FLAG 0x1000
 
 typedef enum ScopeDimFilterOp
@@ -95,9 +97,14 @@ typedef struct ScopeSpec
 	bool		key_rel;		/* the keys are also those the relations joined to the key give, read from the child after the dimensions (agg/scope/key_rels.c) */
 	bool		grouped_const;	/* GROUP BY of columns that are constants: no tuple when there is no row */
 	bool		once;			/* a semi join (IN, EXISTS): a fact counts once, not once for each pair of its member with the keys */
+	bool		by_member;		/* GROUP BY member_col */
 	bool		by_month;		/* GROUP BY date_trunc('month', time leaf) */
 	bool		month_utc;
 	bool		month_zoned;	/* true when date_trunc('month', ...) depends on session_timezone */
+	bool		month_shifted;
+	int32		shift_months;
+	int32		shift_days;
+	int64		shift_time;
 	Oid			month_type;		/* date, timestamptz or timestamp */
 	bool		ranged;			/* a window [lo, hi) of the time leaf is the only other condition on the facts */
 	int			nlo;
@@ -268,7 +275,7 @@ extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_key_filter(ScopePlan *p);
 extern bool sift_agg_scope_key_bound(ScopePlan *p);
 extern bool sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a);
-extern bool sift_agg_scope_member_count(const ScopePlan *p, const Aggref *a, SiftAggCall *g);
+extern bool sift_agg_scope_member_count(ScopePlan *p, const Aggref *a, SiftAggCall *g);
 extern bool sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts);
 extern bool sift_agg_scope_scan_by_key_ok(const ScopePlan *p, const RelOptInfo *out, const GroupPathExtraData *extra, bool *by_key, Var **key_var);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);
@@ -280,6 +287,7 @@ extern const Node *sift_agg_scope_case_count(const Aggref *a, SiftAggKind kind);
 /* window.c: time window predicates and date_trunc('month', ...) group expressions */
 extern bool sift_agg_scope_compile_window_qual(ScopePlan *p, OpExpr *op);
 extern bool sift_agg_scope_month_group(ScopePlan *p, Node *g);
+extern const Node *sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted);
 
 /* match.c: the pairs side and the scope of the relation that summarizes it */
 extern bool sift_agg_plain_table(const RangeTblEntry *rte);

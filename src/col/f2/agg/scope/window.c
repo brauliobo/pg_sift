@@ -7,6 +7,7 @@
 #include "access/stratnum.h"
 #include "catalog/pg_type.h"
 #include "common/int.h"
+#include "datatype/timestamp.h"
 #include "executor/executor.h"
 #include "utils/date.h"
 #include "utils/fmgrprotos.h"
@@ -243,10 +244,60 @@ bucket_start(ScopeTimeGrain grain, int32 bucket)
 	return sift_scope_month_start(bucket);
 }
 
-bool
-sift_f2_scope_bucket_ok(Oid time_type, ScopeTimeGrain grain, int32 bucket)
+static bool
+shift_ts_safe(const ScopeSpec *sp, int64 start)
 {
-	return time_type != DATEOID || bucket_start(grain, bucket) < END_TIMESTAMP;
+	struct pg_tm tm;
+	fsec_t		fsec = 0;
+	int64		ts,
+				du;
+
+	if (start == DT_NOBEGIN || start == DT_NOEND)
+		return true;
+	if (start < MIN_TIMESTAMP || start >= END_TIMESTAMP || timestamp2tm(start, NULL, &tm, &fsec, NULL, NULL) != 0)
+		return false;
+	if (sp->shift_months != 0)
+	{
+		static const int mdays[2][12] = {
+			{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31},
+			{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+		};
+		const int64 total_mon = (int64) tm.tm_mon - 1 + sp->shift_months;
+		const int64 yr_delta = total_mon >= 0 ? total_mon / 12 : -((-total_mon + 11) / 12);
+
+		if (tm.tm_year + yr_delta < -4713 || tm.tm_year + yr_delta > 294277)
+			return false;
+		tm.tm_mon = (int) (total_mon - yr_delta * 12) + 1;
+		tm.tm_year += (int) yr_delta;
+		if (tm.tm_mday > 28)
+		{
+			const int	leap = (tm.tm_year % 4 == 0 && (tm.tm_year % 100 != 0 || tm.tm_year % 400 == 0));
+			const int	maxd = mdays[leap][tm.tm_mon - 1];
+
+			if (tm.tm_mday > maxd)
+				tm.tm_mday = maxd;
+		}
+	}
+	if (tm2timestamp(&tm, fsec, NULL, &ts) != 0)
+		return false;
+	if (pg_mul_s64_overflow(sp->shift_days, USECS_PER_DAY, &du) ||
+		pg_add_s64_overflow(ts, du, &ts) ||
+		pg_add_s64_overflow(ts, sp->shift_time, &ts) ||
+		ts < MIN_TIMESTAMP || ts >= END_TIMESTAMP)
+		return false;
+	if (sp->month_zoned && (ts < MIN_TIMESTAMP + 2 * USECS_PER_DAY || ts >= END_TIMESTAMP - 2 * USECS_PER_DAY))
+		return false;
+	return true;
+}
+
+bool
+sift_f2_scope_bucket_ok(const ScopeSpec *sp, ScopeTimeGrain grain, int32 bucket)
+{
+	const int64 start = bucket_start(grain, bucket);
+
+	if (sp->time_type == DATEOID && start >= END_TIMESTAMP)
+		return false;
+	return !sp->month_shifted || shift_ts_safe(sp, start);
 }
 
 Datum
@@ -254,6 +305,40 @@ sift_f2_scope_bucket_datum(const ScopeSpec *sp, ScopeTimeGrain grain, int32 buck
 {
 	const int64 start = bucket_start(grain, bucket);
 
+	if (sp->month_shifted)
+	{
+		Interval	iv = {.time = sp->shift_time,.day = sp->shift_days,.month = sp->shift_months};
+
+		if (start == DT_NOBEGIN || start == DT_NOEND)
+			return sp->month_type == DATEOID ?
+				DateADTGetDatum(start == DT_NOBEGIN ? DATEVAL_NOBEGIN : DATEVAL_NOEND) :
+				TimestampTzGetDatum(start);
+		if (sp->month_type == DATEOID)
+		{
+			if (sp->month_zoned)
+			{
+				const Datum tz = DirectFunctionCall2(timestamptz_pl_interval, TimestampTzGetDatum(start), IntervalPGetDatum(&iv));
+
+				return DirectFunctionCall1(timestamptz_date, tz);
+			}
+			else
+			{
+				const DateADT d = (DateADT) (start / USECS_PER_DAY);
+				const Datum ts = DirectFunctionCall2(date_pl_interval, DateADTGetDatum(d), IntervalPGetDatum(&iv));
+
+				return DirectFunctionCall1(timestamp_date, ts);
+			}
+		}
+		if (sp->month_type == TIMESTAMPTZOID)
+		{
+			const Datum base = (sp->time_type == DATEOID && !sp->month_utc) ?
+				DirectFunctionCall1(date_timestamptz, DateADTGetDatum((DateADT) (start / USECS_PER_DAY))) :
+				TimestampTzGetDatum(start);
+
+			return DirectFunctionCall2(timestamptz_pl_interval, base, IntervalPGetDatum(&iv));
+		}
+		return DirectFunctionCall2(timestamp_pl_interval, TimestampGetDatum(start), IntervalPGetDatum(&iv));
+	}
 	if (sp->month_type == DATEOID)
 		return DateADTGetDatum(start == DT_NOBEGIN ? DATEVAL_NOBEGIN : start == DT_NOEND ? DATEVAL_NOEND : (DateADT) (start / USECS_PER_DAY));
 	if (sp->month_type == TIMESTAMPTZOID && sp->time_type == DATEOID && !sp->month_utc)

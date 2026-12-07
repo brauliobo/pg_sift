@@ -109,6 +109,7 @@ struct SiftF2Scope
 	uint64		max_part_gen;
 	Relation	heap;			/* the table of the index, rel itself for a table */
 	int			member_leaf;	/* the leaf of the member of the pairs */
+	int			dset_filter_meas;	/* -1: none, else measure slot filtering dset[1] */
 	int			nrings;			/* the rings of the summary: its time leaf and the order leaves; ring_col[q] is the column of ring q */
 	int			ring_col[SIFT_SCOPE_TOPK_RINGS_CAP];
 };

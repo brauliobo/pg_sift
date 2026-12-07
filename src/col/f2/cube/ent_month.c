@@ -237,6 +237,8 @@ em_slot_add_row(const SiftEntityMonthAcc *a, char *slot, const SiftScopeRows *r,
 		if (r->meas_null[m] != NULL && r->meas_null[m][row])
 		{
 			el[m].nnull++;
+			if (a->bin_slot[m] >= 0 && a->has_cut)
+				h->bin_mask |= (uint16) (1U << m);
 			continue;
 		}
 		{
