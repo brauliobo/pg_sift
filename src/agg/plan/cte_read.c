@@ -234,14 +234,6 @@ cte_target(const RangeTblEntry *rte, const ReadWalk *rw)
 	return NULL;
 }
 
-static Query *
-inlined_body(const RangeTblEntry *rte, const ReadWalk *rw)
-{
-	const CommonTableExpr *cte = cte_target(rte, rw);
-
-	return cte != NULL && sift_cte_inlined(cte) ? castNode(Query, cte->ctequery) : NULL;
-}
-
 static Relids
 lhs_rels(const Node *n)
 {
@@ -263,35 +255,38 @@ lhs_rels(const Node *n)
 typedef struct LhsVarCx { const Query *q; const ReadWalk *rw; Relids lhs; const RangeTblEntry *fn_rte; int depth; } LhsVarCx;
 
 static bool
-lhs_col_nonconst(Index reader_varno, const RangeTblEntry *lrte, AttrNumber attno, const RangeTblEntry *fn_rte, int depth, const ReadWalk *rw)
+lhs_col_nonconst(const Query *q, Index reader_varno, const RangeTblEntry *lrte, AttrNumber attno, const RangeTblEntry *fn_rte, int depth, const ReadWalk *rw)
 {
 	const bool	is_own = lrte->rtekind == RTE_CTE && strcmp(lrte->ctename, rw->name) == 0 &&
 		(int) lrte->ctelevelsup < list_length(rw->stack) && list_nth(rw->stack, lrte->ctelevelsup) == rw->owner;
-	const Query *body = is_own ? rw->body : lrte->rtekind == RTE_SUBQUERY ? lrte->subquery : inlined_body(lrte, rw);
 
 	if (lrte->rtekind == RTE_RELATION)
 		return true;
-	if (body == NULL || attno <= 0)
-		return attno == 0 && lrte->rtekind == RTE_CTE && (!is_own || !rw->where_raises || list_length(body->rtable) == 1);
-	foreach_node(TargetEntry, te, body->targetList)
-		if (!te->resjunk && te->resno == attno)
-		{
-			Node	   *folded;
-			Relids		tvars;
+	if (attno <= 0)
+		return false;
+	if (is_own && rw->where_raises && list_length(rw->body->rtable) > 1 && rw->body->jointree != NULL)
+	{
+		const TargetEntry *te = get_tle_by_resno(rw->body->targetList, attno);
+		Node	   *folded;
+		Relids		tvars;
+		bool		ok = true;
 
-			if (!sift_cte_fold_consts((Node *) te->expr, &folded) || !contain_var_clause(folded))
-				return false;
-			if (!is_own || !rw->where_raises || list_length(body->rtable) <= 1 || body->jointree == NULL)
-				return true;
-			tvars = pull_varnos(NULL, folded);
-			foreach_ptr(Node, c, make_ands_implicit((Expr *) body->jointree->quals))
-				if (agg_cte_body_expr_may_raise_stack(rw->parents_top_first, unconstify(Query *, body), c, rw->safe_queries) &&
-					!bms_is_subset(pull_varnos(NULL, c), tvars) &&
-					!(fn_rte != NULL && sift_cte_exists_same_srf(rw->parents_top_first, body, c, reader_varno, fn_rte, depth, tvars, rw->safe_queries)))
-					return false;
-			return true;
-		}
-	return false;
+		if (te == NULL || te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded) || !contain_var_clause(folded))
+			return false;
+		tvars = pull_varnos(NULL, folded);
+		foreach_ptr(Node, c, make_ands_implicit((Expr *) rw->body->jointree->quals))
+			if (agg_cte_body_expr_may_raise_stack(rw->parents_top_first, unconstify(Query *, rw->body), c, rw->safe_queries) &&
+				!bms_is_subset(pull_varnos(NULL, c), tvars) &&
+				!(fn_rte != NULL && sift_cte_exists_same_srf(rw->parents_top_first, rw->body, c, reader_varno, fn_rte, depth, tvars, rw->safe_queries)))
+			{
+				ok = false;
+				break;
+			}
+		bms_free(tvars);
+		if (!ok)
+			return false;
+	}
+	return sift_cte_col_reaches_rel(q, rw->stack, reader_varno, attno, rw->owner, rw->body, rw->name);
 }
 
 static bool
@@ -307,7 +302,7 @@ has_lhs_var_walker(Node *n, LhsVarCx *c)
 
 		return (int) v->varlevelsup == c->depth && bms_is_member(v->varno, c->lhs) &&
 			v->varno >= 1 && (int) v->varno <= list_length(c->q->rtable) &&
-			lhs_col_nonconst(v->varno, rt_fetch(v->varno, c->q->rtable), v->varattno, c->fn_rte, c->depth, c->rw);
+			lhs_col_nonconst(c->q, v->varno, rt_fetch(v->varno, c->q->rtable), v->varattno, c->fn_rte, c->depth, c->rw);
 	}
 	return !IsA(n, Query) && expression_tree_walker(n, has_lhs_var_walker, c);
 }

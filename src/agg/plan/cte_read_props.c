@@ -34,6 +34,9 @@ typedef struct SeriesVarCtx
 {
 	Index		varno;
 	Index		keep_varno;
+	Index		fn_varno;
+	const FuncExpr *fn;
+	const Const *fn_val;
 	const List *row;
 	bool		ok;
 } SeriesVarCtx;
@@ -43,17 +46,25 @@ series_subst_mutator(Node *n, SeriesVarCtx *c)
 {
 	if (n == NULL || !c->ok)
 		return NULL;
+	if (c->fn != NULL && n == (const Node *) c->fn)
+		return c->fn_val != NULL ? copyObject((Node *) c->fn_val) : ((c->ok = false), NULL);
 	if (IsA(n, Var))
 	{
 		const Var  *v = (const Var *) n;
 
+		if (v->varlevelsup == 0 && c->fn_varno != 0 && v->varno == c->fn_varno)
+		{
+			if (v->varattno != 1 || c->fn_val == NULL)
+				return (c->ok = false), NULL;
+			return copyObject((Node *) c->fn_val);
+		}
 		if (v->varlevelsup == 0 && c->keep_varno != 0 && v->varno == c->keep_varno)
 			return copyObject(n);
 		if (v->varlevelsup != 0 || v->varno != c->varno || v->varattno < 1 || v->varattno > list_length(c->row))
 			return (c->ok = false), NULL;
 		return copyObject((Node *) list_nth(c->row, v->varattno - 1));
 	}
-	if (IsA(n, Param) || IsA(n, SubLink))
+	if (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query))
 		return (c->ok = false), NULL;
 	return expression_tree_mutator(n, series_subst_mutator, c);
 }
@@ -136,7 +147,7 @@ interval_max_days(const Interval *v, int64 *days_out)
 }
 
 static bool
-ts_trunc_multi(Oid fn1, const Const *unit, const Const *d1, const Const *d2, const Node *step)
+ts_trunc_multi(Oid fn1, const Const *unit, const Const *d1, const Const *d2, const Node *step, Datum *ts1_out, Datum *nxt_out)
 {
 	const Datum ts1 = DirectFunctionCall2(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? timestamp_trunc : timestamptz_trunc,
 										  unit->constvalue, DirectFunctionCall1(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? date_timestamp : date_timestamptz, d1->constvalue));
@@ -145,26 +156,26 @@ ts_trunc_multi(Oid fn1, const Const *unit, const Const *d1, const Const *d2, con
 	const Datum nxt = DirectFunctionCall2(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? timestamp_pl_interval : timestamptz_pl_interval,
 										  ts1, ((const Const *) step)->constvalue);
 
+	if (ts1_out != NULL)
+		*ts1_out = ts1;
+	if (nxt_out != NULL)
+		*nxt_out = nxt;
 	return timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ts2)) <= 0;
 }
 
 static bool
-series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d, bool *multi_out)
+series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d,
+					 bool *multi_out, Const **c0_out, Const **c1_out, bool *clean_empty_out)
 {
-	const Node *lo,
-			   *hi,
-			   *step;
-	Oid			fn1,
-				fn2;
-	const Const *u1,
-			   *u2,
-			   *d1,
-			   *d2;
+	const Node *lo, *hi, *step;
+	Oid			fn1, fn2;
+	const Const *u1, *u2, *d1, *d2;
 
-	if (has_date_bounds != NULL)
-		*has_date_bounds = false;
-	if (multi_out != NULL)
-		*multi_out = false;
+	if (has_date_bounds != NULL) *has_date_bounds = false;
+	if (multi_out != NULL) *multi_out = false;
+	if (c0_out != NULL) *c0_out = NULL;
+	if (c1_out != NULL) *c1_out = NULL;
+	if (clean_empty_out != NULL) *clean_empty_out = false;
 	if (list_length(fn->args) < 2 || list_length(fn->args) > 3)
 		return false;
 	lo = (const Node *) linitial(fn->args);
@@ -172,34 +183,38 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 	step = list_length(fn->args) == 3 ? (const Node *) lthird(fn->args) : NULL;
 	if (IsA(lo, Const) && IsA(hi, Const) && (step == NULL || IsA(step, Const)))
 	{
-		const Const *cl = (const Const *) lo,
-				   *ch = (const Const *) hi,
-				   *cs = (const Const *) step;
+		const Const *cl = (const Const *) lo, *ch = (const Const *) hi, *cs = (const Const *) step;
 
-		if (cl->constisnull || ch->constisnull || (cs != NULL && cs->constisnull) || cl->consttype != ch->consttype)
+		if (cl->constisnull || ch->constisnull || (cs != NULL && cs->constisnull))
+		{
+			if (clean_empty_out != NULL) *clean_empty_out = true;
 			return false;
-		if (cl->consttype == INT4OID && (cs == NULL || cs->consttype == INT4OID))
-		{
-			const int32 a = DatumGetInt32(cl->constvalue),
-						b = DatumGetInt32(ch->constvalue),
-						s = cs != NULL ? DatumGetInt32(cs->constvalue) : 1;
-
-			if (s == 0 || (s > 0 ? a > b : a < b))
-				return false;
-			if (multi_out != NULL)
-				*multi_out = s > 0 ? ((int64) b - (int64) a >= (int64) s) : ((int64) a - (int64) b >= -(int64) s);
-			return true;
 		}
-		if (cl->consttype == INT8OID && (cs == NULL || cs->consttype == INT8OID))
+		if (cl->consttype != ch->consttype)
+			return false;
+		if ((cl->consttype == INT4OID && (cs == NULL || cs->consttype == INT4OID)) ||
+			(cl->consttype == INT8OID && (cs == NULL || cs->consttype == INT8OID)))
 		{
-			const int64 a = DatumGetInt64(cl->constvalue),
-						b = DatumGetInt64(ch->constvalue),
-						s = cs != NULL ? DatumGetInt64(cs->constvalue) : 1;
+			const bool	i4 = cl->consttype == INT4OID;
+			const int64 a = i4 ? DatumGetInt32(cl->constvalue) : DatumGetInt64(cl->constvalue);
+			const int64 b = i4 ? DatumGetInt32(ch->constvalue) : DatumGetInt64(ch->constvalue);
+			const int64 s = cs == NULL ? 1 : i4 ? DatumGetInt32(cs->constvalue) : DatumGetInt64(cs->constvalue);
+			bool		multi;
 
-			if (s == 0 || (s > 0 ? a > b : a < b))
+			if (s == 0)
 				return false;
-			if (multi_out != NULL)
-				*multi_out = s > 0 ? ((uint64) b - (uint64) a >= (uint64) s) : ((uint64) a - (uint64) b >= -(uint64) s);
+			if (s > 0 ? a > b : a < b)
+			{
+				if (clean_empty_out != NULL) *clean_empty_out = true;
+				return false;
+			}
+			multi = s > 0 ? ((uint64) b - (uint64) a >= (uint64) s) : ((uint64) a - (uint64) b >= -(uint64) s);
+			if (multi_out != NULL) *multi_out = multi;
+			if (c0_out != NULL) *c0_out = (Const *) cl;
+			if (c1_out != NULL && multi)
+				*c1_out = makeConst(cl->consttype, -1, InvalidOid, i4 ? sizeof(int32) : sizeof(int64),
+									i4 ? Int32GetDatum((int32) (a + s)) : Int64GetDatum((int64) ((uint64) a + (uint64) s)),
+									false, true);
 			return true;
 		}
 		if ((cl->consttype == TIMESTAMPOID || cl->consttype == TIMESTAMPTZOID) && cs != NULL && cs->consttype == INTERVALOID)
@@ -207,15 +222,24 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 			const int	ss = interval_sign(cs->constvalue);
 			const int	cmp = DatumGetInt32(DirectFunctionCall2(timestamp_cmp, cl->constvalue, ch->constvalue));
 
-			if (ss == 0 || (ss > 0 ? cmp > 0 : cmp < 0))
+			if (ss == 0)
 				return false;
-			if (multi_out != NULL && ss > 0 && !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(cl->constvalue)) &&
+			if (ss > 0 ? cmp > 0 : cmp < 0)
+			{
+				if (clean_empty_out != NULL) *clean_empty_out = true;
+				return false;
+			}
+			if (c0_out != NULL) *c0_out = (Const *) cl;
+			if (ss > 0 && !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(cl->constvalue)) &&
 				!TIMESTAMP_NOT_FINITE(DatumGetTimestamp(ch->constvalue)) && !INTERVAL_NOT_FINITE(DatumGetIntervalP(cs->constvalue)))
 			{
 				const Datum nxt = DirectFunctionCall2(cl->consttype == TIMESTAMPOID ? timestamp_pl_interval : timestamptz_pl_interval,
 													  cl->constvalue, cs->constvalue);
+				const bool	multi = timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ch->constvalue)) <= 0;
 
-				*multi_out = timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ch->constvalue)) <= 0;
+				if (multi_out != NULL) *multi_out = multi;
+				if (c1_out != NULL && multi)
+					*c1_out = makeConst(cl->consttype, -1, InvalidOid, sizeof(Timestamp), nxt, false, true);
 			}
 			return true;
 		}
@@ -225,24 +249,23 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 		unwrap_date_trunc(lo, &fn1, &u1, &d1) && unwrap_date_trunc(hi, &fn2, &u2, &d2) &&
 		fn1 == fn2 && equal(u1, u2) && interval_sign(((const Const *) step)->constvalue) > 0)
 	{
-		const DateADT a = DatumGetDateADT(d1->constvalue);
-		const DateADT b = DatumGetDateADT(d2->constvalue);
+		const DateADT a = DatumGetDateADT(d1->constvalue), b = DatumGetDateADT(d2->constvalue);
 		/* 368-day margin covers date_trunc('year', d) backward shift plus timezone day boundary. */
 		const DateADT min_d = (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + 368;
 		const DateADT ts_end_d = TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
 		int64		step_days = 0;
+		Datum		ts1 = 0, nxt = 0;
+		bool		multi;
+		Oid			ts_oid = fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? TIMESTAMPOID : TIMESTAMPTZOID;
 
 		if (!interval_max_days(DatumGetIntervalP(((const Const *) step)->constvalue), &step_days) ||
 			a < min_d || a > b || (int64) b + step_days > ts_end_d)
 			return false;
-		if (has_date_bounds != NULL)
-		{
-			*has_date_bounds = true;
-			*lo_d = a;
-			*hi_d = b;
-		}
-		if (multi_out != NULL)
-			*multi_out = ts_trunc_multi(fn1, u1, d1, d2, step);
+		if (has_date_bounds != NULL) { *has_date_bounds = true; *lo_d = a; *hi_d = b; }
+		multi = ts_trunc_multi(fn1, u1, d1, d2, step, &ts1, &nxt);
+		if (multi_out != NULL) *multi_out = multi;
+		if (c0_out != NULL) *c0_out = makeConst(ts_oid, -1, InvalidOid, sizeof(Timestamp), ts1, false, true);
+		if (c1_out != NULL && multi) *c1_out = makeConst(ts_oid, -1, InvalidOid, sizeof(Timestamp), nxt, false, true);
 		return true;
 	}
 	return false;
@@ -310,54 +333,73 @@ series_rel_unpack(const Query *q, const List *outer_queries, Query **rq_out, Ind
 }
 
 static bool
-series_row_ok(const RangeTblFunction *rtf, Index r1, const List *row, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d, bool *multi_out)
+series_fn_ok(Node *fexpr, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d,
+			 bool *multi_out, Const **c0_out, Const **c1_out, bool *clean_empty_out)
 {
-	SeriesVarCtx ctx = {.varno = r1,.row = row,.ok = true};
-	Node	   *fexpr = series_subst_mutator(rtf->funcexpr, &ctx);
 	const FuncExpr *fn;
 	char	   *name;
 	bool		is_gs;
 
-	if (!ctx.ok || !sift_cte_fold_consts(fexpr, &fexpr) || fexpr == NULL || !IsA(fexpr, FuncExpr))
+	if (clean_empty_out != NULL) *clean_empty_out = false;
+	if (!sift_cte_fold_consts(fexpr, &fexpr) || fexpr == NULL || !IsA(fexpr, FuncExpr))
 		return false;
 	fn = (const FuncExpr *) fexpr;
 	name = get_func_name(fn->funcid);
 	is_gs = get_func_namespace(fn->funcid) == PG_CATALOG_NAMESPACE && name != NULL && strcmp(name, "generate_series") == 0;
-	if (name != NULL)
-		pfree(name);
-	return is_gs && series_args_nonempty(fn, has_date_bounds, lo_d, hi_d, multi_out);
+	if (name != NULL) pfree(name);
+	return is_gs && series_args_nonempty(fn, has_date_bounds, lo_d, hi_d, multi_out, c0_out, c1_out, clean_empty_out);
+}
+
+static bool
+series_row_ok(const RangeTblFunction *rtf, Index r1, const List *row, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d, bool *multi_out)
+{
+	SeriesVarCtx ctx = {.varno = r1,.row = row,.ok = true};
+	Node	   *fexpr = series_subst_mutator(rtf->funcexpr, &ctx);
+
+	if (!ctx.ok)
+		return false;
+	return series_fn_ok(fexpr, has_date_bounds, lo_d, hi_d, multi_out, NULL, NULL, NULL);
 }
 
 bool
-sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi)
+sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varno,
+						  const FuncExpr *fn, const Const *fn_val,
+						  bool *multi_out, Const **c0_out, Const **c1_out, bool *clean_empty_out,
+						  Node **expr_out)
+{
+	SeriesVarCtx ctx = {.varno = rti,.fn_varno = fn_varno,.fn = fn,.fn_val = fn_val,.row = row,.ok = true};
+	Node	   *sub = series_subst_mutator(fn_expr, &ctx);
+
+	if (clean_empty_out != NULL) *clean_empty_out = false;
+	if (!ctx.ok)
+		return false;
+	if (expr_out != NULL)
+		return sift_cte_fold_consts(sub, expr_out);
+	return series_fn_ok(sub, NULL, NULL, NULL, multi_out, c0_out, c1_out, clean_empty_out);
+}
+
+bool
+sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi, const Bitmapset *tracked)
 {
 	Query	   *rq;
-	Index		r1,
-				r2;
+	Index		r1, r2;
 	const RangeTblEntry *rte1;
 	const RangeTblFunction *rtf;
-	int			total = 0;
 
 	if (!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
 		return false;
+	if (need_multi)
+		return sift_cte_series_multi_ok(rq, rte1->values_lists, r1, r2, NULL, rtf, tracked);
 	foreach_node(List, row, rte1->values_lists)
-	{
-		bool		row_multi = false;
-
-		if (series_row_ok(rtf, r1, row, NULL, NULL, NULL, &row_multi))
-		{
-			if (!need_multi)
-				return true;
-			total += row_multi ? 2 : 1;
-		}
-	}
-	return need_multi && total >= 2;
+		if (series_row_ok(rtf, r1, row, NULL, NULL, NULL, NULL))
+			return true;
+	return false;
 }
 
 bool
 sift_cte_series_nonempty(const Query *q, const List *outer_queries)
 {
-	return sift_cte_series_nonempty_ex(q, outer_queries, false);
+	return sift_cte_series_nonempty_ex(q, outer_queries, false, NULL);
 }
 
 static bool
@@ -697,6 +739,34 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 	return sift_cte_fold_consts(er_args, &er_args) && equal(er_args, remapped_args);
 }
 
+typedef struct RemapSeenCx { Index cur_rti; const List *sub_tlist; bool ok; } RemapSeenCx;
+
+static Node *
+remap_seen_lhs_mutator(Node *n, RemapSeenCx *cx)
+{
+	if (n == NULL || !cx->ok)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const TargetEntry *te;
+		const Node *e;
+
+		if (v->varlevelsup != 0 || v->varno != cx->cur_rti || v->varattno <= 0)
+			return (cx->ok = false), NULL;
+		te = get_tle_by_resno((List *) cx->sub_tlist, v->varattno);
+		if (te == NULL || te->resjunk)
+			return (cx->ok = false), NULL;
+		e = (const Node *) te->expr;
+		while (e != NULL && IsA(e, RelabelType))
+			e = (const Node *) ((const RelabelType *) e)->arg;
+		return copyObject(unconstify(Node *, e));
+	}
+	if (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query))
+		return (cx->ok = false), NULL;
+	return expression_tree_mutator(n, remap_seen_lhs_mutator, cx);
+}
+
 bool
 sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node *c,
 						 Index reader_varno, const RangeTblEntry *fn_rte, int depth,
@@ -706,6 +776,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 	const Query *sq, *cur;
 	const RangeTblEntry *er = NULL;
 	int			path_rtis[4], path_len = 0, r = -1;
+	List	   *seen_lhs = NIL;
 	Query	   *chk_sq, *cq;
 
 	if (sl == NULL || bms_is_empty(tvars) || sl->subLinkType != EXISTS_SUBLINK ||
@@ -721,26 +792,63 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 		Node	   *n;
 		int			rti;
 		const RangeTblEntry *rte;
+		List	   *next_seen = NIL;
 
 		if (cur == NULL || cur->commandType != CMD_SELECT || cur->hasModifyingCTE || cur->hasRowSecurity ||
 			cur->setOperations != NULL || cur->limitCount != NULL || cur->limitOffset != NULL ||
 			cur->cteList != NIL || cur->rowMarks != NIL || cur->hasTargetSRFs || cur->hasWindowFuncs ||
 			cur->hasAggs || cur->groupClause != NIL || cur->groupingSets != NIL || cur->havingQual != NULL ||
 			cur->distinctClause != NIL || cur->jointree == NULL ||
-			list_length(cur->jointree->fromlist) != 1 || !sift_cte_quals_ec_safe(cur->jointree->quals, true, true, false))
+			list_length(cur->jointree->fromlist) != 1 ||
+			!sift_cte_quals_ec_safe_seen(cur->jointree->quals, true, true, false, &seen_lhs))
+		{
+			list_free(seen_lhs);
 			return false;
+		}
 		for (n = linitial(cur->jointree->fromlist); IsA(n, JoinExpr); n = ((const JoinExpr *) n)->larg)
 			if (((const JoinExpr *) n)->jointype != JOIN_LEFT)
+			{
+				list_free(seen_lhs);
 				return false;
+			}
 		if (!IsA(n, RangeTblRef) || (rti = ((const RangeTblRef *) n)->rtindex) < 1 || rti > list_length(cur->rtable))
+		{
+			list_free(seen_lhs);
 			return false;
+		}
 		path_rtis[path_len++] = rti;
 		rte = rt_fetch(rti, cur->rtable);
 		if (rte->rtekind == RTE_FUNCTION) { er = rte; break; }
 		if (rte->rtekind != RTE_SUBQUERY || rte->subquery == NULL || rte->securityQuals != NIL)
+		{
+			list_free(seen_lhs);
 			return false;
+		}
+		foreach_ptr(Node, prev, seen_lhs)
+		{
+			RemapSeenCx rcx = {.cur_rti = (Index) rti, .sub_tlist = rte->subquery->targetList, .ok = true};
+			Node	   *mapped = remap_seen_lhs_mutator(prev, &rcx);
+
+			if (rcx.ok && mapped != NULL)
+			{
+				Node	   *folded = NULL;
+
+				while (IsA(mapped, RelabelType))
+					mapped = (Node *) ((const RelabelType *) mapped)->arg;
+				if (!sift_cte_fold_consts(mapped, &folded) || !contain_var_clause(folded))
+				{
+					list_free(next_seen);
+					list_free(seen_lhs);
+					return false;
+				}
+				next_seen = lappend(next_seen, folded);
+			}
+		}
+		list_free(seen_lhs);
+		seen_lhs = next_seen;
 		cur = rte->subquery;
 	}
+	list_free(seen_lhs);
 	if (!match_srf_rte(body, reader_varno, fn_rte, depth, er, path_len, tvars))
 		return false;
 	cq = chk_sq = copyObject(unconstify(Query *, sq));

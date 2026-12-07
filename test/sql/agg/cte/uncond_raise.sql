@@ -690,6 +690,11 @@ INSERT INTO cte_fix_cases VALUES
 	      SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
 	    ) o ON true
 	    GROUP BY bf.a$q$),
+	('fix2b neg: cross-level it.k = k0 + o.k = k1', 'base_facts',
+	 $q$WITH base_facts AS (SELECT e.id, e.a, e.b, e.items, dim.kind FROM ev_win e INNER JOIN ev_win_dim dim ON dim.id = e.a
+	      WHERE EXISTS (SELECT 1 FROM LATERAL (SELECT it.k, it.v FROM jsonb_to_recordset(e.items) AS it(k text, v int) WHERE it.k = 'k0') o WHERE o.k = 'k1'))
+	    SELECT bf.a, sum(o.v)::bigint FROM base_facts bf INNER JOIN LATERAL (SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL) o ON true GROUP BY bf.a
+	    UNION ALL SELECT bf.a, count(*)::bigint FROM base_facts bf INNER JOIN LATERAL (SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL) o ON true GROUP BY bf.a$q$),
 	('microd pos: mat CTE barrier outer WHERE', 'inner_cte',
 	 $q$WITH inner_cte AS MATERIALIZED (
 	           SELECT e.id, e.a, e.b, e.items
@@ -881,11 +886,42 @@ FROM (VALUES
 	    SELECT 'a' AS tag, sum(sub.s)::bigint AS c
 	    FROM p LEFT JOIN (SELECT id, sum(y) AS s FROM bad GROUP BY id) sub ON p.k = sub.id
 	    UNION ALL SELECT 'b', count(*) FROM bad WHERE id <= 40000
-	    UNION ALL SELECT 'c', sum(grp) FROM bad WHERE id <= 40000$q$)
+	    UNION ALL SELECT 'c', sum(grp) FROM bad WHERE id <= 40000$q$),
+	('left join 2-row values with 1-row generate_series',
+	 $q$WITH v(lo, hi) AS (VALUES (1, 1), (5, 1)), p AS (SELECT generate_series(lo, hi) AS k FROM v), bad AS (SELECT id, grp, (1 / denom) AS y FROM facts_lj)
+	    SELECT p.k, g.tag, g.sv FROM p LEFT JOIN (SELECT 1 AS k, 'a' AS tag, count(*) AS sv FROM bad WHERE id <= 40000 GROUP BY grp UNION ALL SELECT 2, 'b', sum(y) FROM bad GROUP BY grp) g ON g.k = p.k$q$),
+	('left join 2-row values with 1-row FROM generate_series',
+	 $q$WITH v(lo, hi) AS (VALUES (1, 1), (5, 1)), p AS (SELECT gs AS k FROM v, generate_series(lo, hi) gs), bad AS (SELECT id, grp, (1 / denom) AS y FROM facts_lj)
+	    SELECT p.k, g.tag, g.sv FROM p LEFT JOIN (SELECT 1 AS k, 'a' AS tag, count(*) AS sv FROM bad WHERE id <= 40000 GROUP BY grp UNION ALL SELECT 2, 'b', sum(y) FROM bad GROUP BY grp) g ON g.k = p.k$q$)
 ) v(label, q)
 ORDER BY label;
 
-DROP TABLE facts_lj;
+CREATE TABLE facts_lj_t2 (LIKE facts_lj) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO facts_lj_t2 SELECT * FROM facts_lj;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'on', false); END IF; END $$;
+CREATE TABLE facts_lj_t1 (LIKE facts_lj) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO facts_lj_t1 SELECT * FROM facts_lj;
+CREATE TABLE facts_lj_c1 (LIKE facts_lj) WITH (autovacuum_enabled = false);
+INSERT INTO facts_lj_c1 SELECT * FROM facts_lj;
+CREATE INDEX facts_lj_c1_col ON facts_lj_c1 USING sift_col (id, grp, k1, denom);
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+VACUUM (FREEZE, ANALYZE) facts_lj_t2, facts_lj_t1, facts_lj_c1;
+
+SELECT t || ': ' || v.label AS label, outcome(format(v.q, t), false) AS pg_out, outcome(format(v.q, t), true) AS sift_out, outcome(format(v.q, t), false) = outcome(format(v.q, t), true) AS same_err
+FROM unnest(ARRAY['facts_lj', 'facts_lj_c1', 'facts_lj_t2', 'facts_lj_t1']) t, (VALUES
+	('const join key on multi-row spine LEFT JOIN',
+	 $q$WITH v(a) AS (VALUES (1), (2)), p AS (SELECT 1 AS k, a FROM v), bad AS (SELECT id, grp, (1 / denom) AS y FROM %I)
+	    SELECT p.k, g.tag, g.sv FROM p LEFT JOIN (SELECT 1 AS k, 'a' AS tag, count(*) AS sv FROM bad WHERE id <= 40000 GROUP BY grp UNION ALL SELECT 2, 'b', sum(y) FROM bad GROUP BY grp) g ON g.k = p.k$q$),
+	('2-hop CTE NULL::jsonb lhs_col_nonconst',
+	 $q$WITH c0 AS (SELECT e.id, e.grp, e.denom, NULL::jsonb AS items FROM %I e), c1 AS MATERIALIZED (SELECT c0.id, c0.grp, c0.items FROM c0 WHERE 1 / c0.denom = 1)
+	    SELECT it.k, count(c1.grp)::bigint FROM c1 INNER JOIN LATERAL jsonb_to_recordset(c1.items) AS it(k text, v int) ON true GROUP BY it.k UNION ALL SELECT NULL::text, count(c1.grp)::bigint FROM c1 WHERE c1.id <= 40000$q$),
+	('subquery NULL::jsonb lhs_col_nonconst',
+	 $q$WITH c1 AS MATERIALIZED (SELECT s.id, s.grp, s.items FROM (SELECT e.id, e.grp, e.denom, NULL::jsonb AS items FROM %I e) s WHERE 1 / s.denom = 1)
+	    SELECT it.k, count(c1.grp)::bigint FROM c1 INNER JOIN LATERAL jsonb_to_recordset(c1.items) AS it(k text, v int) ON true GROUP BY it.k UNION ALL SELECT NULL::text, count(c1.grp)::bigint FROM c1 WHERE c1.id <= 40000$q$)
+) v(label, q)
+ORDER BY t COLLATE "C", v.label COLLATE "C";
+
+DROP TABLE facts_lj_t2, facts_lj_t1, facts_lj_c1, facts_lj;
 
 RESET seq_page_cost;
 DROP TABLE win_cases, ev_win;
