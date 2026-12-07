@@ -5,7 +5,9 @@
 
 #include "catalog/pg_type_d.h"
 #include "nodes/execnodes.h"
+#include "nodes/makefuncs.h"
 #include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 #include "utils/typcache.h"
@@ -19,6 +21,7 @@
 #include "agg/scope/route.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/cells_two.h"
+#include "agg/unnest/jsonb.h"
 
 static bool
 is_mapped_pres_rcol(const SiftAggExt *x, int rcol)
@@ -74,7 +77,7 @@ expr_true_when_mapped(const Node *n, const SiftAggExt *x, int *mapped_rcol_io)
 }
 
 static bool
-expr_false_when_mapped(const Node *n, const SiftAggExt *x, int *mapped_rcol_io)
+expr_false_when_mapped(const Node *n, const SiftAggExt *x, int *mapped_rcol_io, bool exact)
 {
 	n = strip_bool_is_true(n);
 	if (n == NULL)
@@ -83,14 +86,14 @@ expr_false_when_mapped(const Node *n, const SiftAggExt *x, int *mapped_rcol_io)
 		return expr_true_when_mapped((const Node *) get_notclausearg((Expr *) n), x, mapped_rcol_io);
 	if (IsA(n, BooleanTest) && ((const BooleanTest *) n)->booltesttype == IS_FALSE)
 		return expr_true_when_mapped((const Node *) ((const BooleanTest *) n)->arg, x, mapped_rcol_io);
-	if (is_andclause(n))
+	if (!exact && is_andclause(n))
 	{
 		const BoolExpr *be = (const BoolExpr *) n;
 
 		if (agg_node_may_raise((Node *) n) || contain_volatile_functions((Node *) n))
 			return false;
 		foreach_ptr(Node, arg, be->args)
-			if (expr_false_when_mapped(arg, x, mapped_rcol_io))
+			if (expr_false_when_mapped(arg, x, mapped_rcol_io, false))
 				return true;
 	}
 	return false;
@@ -108,7 +111,7 @@ direct_col(const SiftAggExt *x, const Node *expr)
 }
 
 static const Node *
-gated_key(const Node *expr, const SiftAggExt *x, int *mapped_rcol)
+gated_key(const Node *expr, const SiftAggExt *x, int *mapped_rcol, bool exact)
 {
 	const CaseExpr *ce = (const CaseExpr *) sift_agg_cells_strip_relabel(expr);
 	const Const *def;
@@ -120,7 +123,7 @@ gated_key(const Node *expr, const SiftAggExt *x, int *mapped_rcol)
 	if (def == NULL || !IsA(def, Const) || !def->constisnull)
 		return NULL;
 	w = linitial_node(CaseWhen, ce->args);
-	return expr_false_when_mapped((const Node *) w->expr, x, mapped_rcol) ? (const Node *) w->result : NULL;
+	return expr_false_when_mapped((const Node *) w->expr, x, mapped_rcol, exact) ? (const Node *) w->result : NULL;
 }
 
 static bool
@@ -141,11 +144,11 @@ sift_agg_two_dead_left_ok(const SiftAggExt *x, int d, int *mapped_rcol_io)
 				return false;
 		}
 	foreach_ptr(Node, q, x->on[d])
-		if (expr_false_when_mapped(q, x, mapped_rcol_io))
+		if (expr_false_when_mapped(q, x, mapped_rcol_io, false))
 			return true;
 	for (int k = 0; k < xd->nkeys; k++)
 		if (!((xd->null_safe >> k) & 1) && xd->kx[k] > 0 && xd->kx[k] <= list_length(x->kexpr) &&
-			gated_key(list_nth(x->kexpr, xd->kx[k] - 1), x, mapped_rcol_io) != NULL)
+			gated_key(list_nth(x->kexpr, xd->kx[k] - 1), x, mapped_rcol_io, false) != NULL)
 			return true;
 	return false;
 }
@@ -205,7 +208,7 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lo
 }
 
 static const SiftAggCol *
-mapped_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, const Node **other)
+mapped_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, const Node **other, bool exact)
 {
 	const CaseExpr *ce = (const CaseExpr *) sift_agg_cells_strip_relabel(expr);
 	const CaseWhen *w;
@@ -220,7 +223,7 @@ mapped_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, const Node *
 		branch = (const Node *) w->result;
 		*other = (const Node *) ce->defresult;
 	}
-	else if (expr_false_when_mapped((const Node *) w->expr, x, &mapped_rcol))
+	else if (expr_false_when_mapped((const Node *) w->expr, x, &mapped_rcol, exact))
 	{
 		branch = (const Node *) ce->defresult;
 		*other = (const Node *) w->result;
@@ -235,12 +238,29 @@ bool
 sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out)
 {
 	const Node *other;
-	const SiftAggCol *col = mapped_elem(x, mapped_rcol, expr, &other);
+	const SiftAggCol *col = mapped_elem(x, mapped_rcol, expr, &other, false);
 
 	if (col == NULL)
 		return false;
 	*elem_slot_out = col->slot;
 	return true;
+}
+
+static const Node *
+resid_arg(const Node *q)
+{
+	q = sift_agg_cells_strip_relabel(q);
+	if (IsA(q, NullTest) && !((const NullTest *) q)->argisrow && ((const NullTest *) q)->nulltesttype == IS_NOT_NULL)
+		return (const Node *) ((const NullTest *) q)->arg;
+	if (IsA(q, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) q;
+
+		if (list_length(op->args) == 2 && get_opcode(op->opno) == F_TEXTEQ &&
+			OidIsValid(op->inputcollid) && get_collation_isdeterministic(op->inputcollid) && IsA(lsecond(op->args), Const))
+			return linitial(op->args);
+	}
+	return NULL;
 }
 
 void
@@ -252,8 +272,12 @@ sift_two_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan
 	ext->dead_left_dim = d;
 
 	memset(out->jexpr_dead_pay, -1, sizeof(out->jexpr_dead_pay));
+	memset(out->resid_dead_pay, -1, sizeof(out->resid_dead_pay));
 	if (d < 0)
 		return;
+	foreach_ptr(Node, q, x->on[d])
+		if (!expr_false_when_mapped(q, x, &mapped_rcol, true))
+			return;
 	dim = &x->dim[d];
 	for (int k = 0; k < dim->nkeys; k++)
 	{
@@ -269,7 +293,7 @@ sift_two_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan
 			continue;
 		}
 		expr = list_nth(x->kexpr, dim->kx[k] - 1);
-		key = gated_key(expr, x, &mr);
+		key = gated_key(expr, x, &mr, true);
 		col = direct_col(x, key != NULL ? key : expr);
 		if (col != NULL)
 		{
@@ -285,34 +309,73 @@ sift_two_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan
 
 		if (s >= SIFT_TWO_MAX_JEXPR)
 			break;
-		if (mapped_elem(x, mapped_rcol, expr, &other) == NULL)
+		if (mapped_elem(x, mapped_rcol, expr, &other, true) == NULL)
 			continue;
 		col = direct_col(x, other);
 		if (col != NULL && col->src == SAGG_SRC_DIM && col->dim == d)
 			out->jexpr_dead_pay[s] = col->slot;
 	}
+	foreach_ptr(Node, q, x->resid)
+	{
+		const Node *expr = resid_arg(q);
+		const Node *other;
+		const SiftAggCol *raw = mapped_elem(x, mapped_rcol, expr, &other, true);
+		const SiftAggCol *mapped = raw != NULL ? direct_col(x, other) : NULL;
+
+		if (mapped != NULL && mapped->src == SAGG_SRC_DIM && mapped->dim == d)
+		{
+			int8 *pay = &out->resid_dead_pay[raw->slot];
+
+			if (*pay >= 0 && *pay != mapped->slot)
+			{
+				out->key_mask = 0;
+				return;
+			}
+			*pay = mapped->slot;
+		}
+		else
+		{
+			raw = direct_col(x, expr);
+			if (raw == NULL)
+			{
+				out->key_mask = 0;
+				return;
+			}
+			out->raw_elem_cols |= UINT64CONST(1) << raw->slot;
+		}
+	}
 }
 
 bool
-sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, uint64 *notnull_elem_mask_out)
+sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan *ext)
 {
-	*notnull_elem_mask_out = 0;
-	foreach_ptr(Node, q, x->resid)
+	foreach_ptr(Node, original, x->resid)
 	{
-		const NullTest *nt = (const NullTest *) sift_agg_cells_strip_relabel(q);
-		int			slot = -1;
+		const Node *q = sift_agg_cells_strip_relabel(original);
+		const Node *arg = resid_arg(q);
+		int slot = -1;
 
-		if (nt == NULL || !IsA(nt, NullTest) || nt->argisrow || nt->nulltesttype != IS_NOT_NULL)
+		if (arg == NULL)
 			return false;
-		if (!sift_agg_two_dead_jexpr_elem(x, mapped_rcol, (const Node *) nt->arg, &slot))
+		if (!sift_agg_two_dead_jexpr_elem(x, mapped_rcol, arg, &slot))
 		{
-			const SiftAggCol *col = direct_col(x, (const Node *) nt->arg);
+			const SiftAggCol *col = direct_col(x, arg);
 
-			if (col == NULL || col->src != SAGG_SRC_ELEM)
+			if (!IsA(q, NullTest) || col == NULL || col->src != SAGG_SRC_ELEM)
 				return false;
 			slot = col->slot;
 		}
-		*notnull_elem_mask_out |= UINT64CONST(1) << slot;
+		if (IsA(q, NullTest))
+			ext->mapped_notnull_elem_mask |= UINT64CONST(1) << slot;
+		else
+		{
+			OpExpr *op = copyObject((OpExpr *) q);
+			Var *v = makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + slot, TEXTOID, -1, exprCollation(arg), 0);
+
+			linitial(op->args) = v;
+			ext->mapped_elem_quals = lappend(ext->mapped_elem_quals, op);
+			ext->mapped_elem_where_cols |= UINT64CONST(1) << slot;
+		}
 	}
 	return true;
 }
@@ -349,23 +412,6 @@ lookup_var(PlanState *ps, const PlanState *target, AttrNumber slot)
 		ps = lookup_child(ps);
 	}
 	return v;
-}
-
-static bool
-mapped_gate(const Node *qual)
-{
-	const Node *arg = is_notclause(qual) ? (const Node *) get_notclausearg((Expr *) qual) : NULL;
-	const List *args;
-	const Node *key;
-
-	if (arg != NULL && IsA(arg, FuncExpr) && ((const FuncExpr *) arg)->funcid == F_JSONB_EXISTS)
-		args = ((const FuncExpr *) arg)->args;
-	else if (arg != NULL && IsA(arg, OpExpr) && ((const OpExpr *) arg)->opfuncid == F_JSONB_EXISTS)
-		args = ((const OpExpr *) arg)->args;
-	else
-		return false;
-	key = lsecond(args);
-	return IsA(linitial(args), Param) && IsA(key, Const) && !((const Const *) key)->constisnull;
 }
 
 static bool
@@ -449,6 +495,7 @@ bool
 sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
 {
 	PlanState *join = NULL;
+	PlanState *unique_ps = NULL;
 	PlanState *inner = dim_ps;
 	const Scan *scan;
 	List *index_quals = NIL;
@@ -477,7 +524,7 @@ sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
 			const Limit *limit = (const Limit *) plan;
 			const Const *count = (const Const *) limit->limitCount;
 
-			if (out->has_limit_one || limit->limitOffset != NULL || limit->limitOption != LIMIT_OPTION_COUNT ||
+			if (join == NULL || out->has_limit_one || limit->limitOffset != NULL || limit->limitOption != LIMIT_OPTION_COUNT ||
 				count == NULL || !IsA(count, Const) || count->consttype != INT8OID || count->constisnull ||
 				DatumGetInt64(count->constvalue) != 1)
 				return false;
@@ -485,17 +532,24 @@ sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
 		}
 		else if (IsA(plan, Result))
 		{
-			foreach_ptr(Node, qual, (List *) ((const Result *) plan)->resconstantqual)
-				if (!mapped_gate(qual))
-					return false;
+			if (((const Result *) plan)->resconstantqual != NULL)
+				return false;
 		}
-		else if (!IsA(plan, SubqueryScan) && !IsA(plan, Unique) && !(IsA(plan, Sort) && !out->has_limit_one))
+		else if (IsA(plan, Unique))
+		{
+			if (unique_ps != NULL)
+				return false;
+			unique_ps = inner;
+		}
+		else if (!IsA(plan, SubqueryScan) && !(IsA(plan, Sort) && !out->has_limit_one))
 			return false;
 		inner = lookup_child(inner);
 		if (inner == NULL)
 			return false;
 	}
 	out->parameterized = join != NULL;
+	if (agg_probed_lookup_skip_unsafe(dim_ps->plan, out->parameterized))
+		return false;
 	if (IsA(inner->plan, IndexScan))
 	{
 		index_quals = ((IndexScan *) inner->plan)->indexqualorig;
@@ -504,6 +558,23 @@ sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out)
 	else if (!IsA(inner->plan, SeqScan))
 		return false;
 	scan = (const Scan *) inner->plan;
+	if (unique_ps != NULL)
+	{
+		const Unique *unique = (const Unique *) unique_ps->plan;
+
+		if (join != NULL)
+			return false;
+		for (int k = 0; k < unique->numCols; k++)
+		{
+			const Var *v = lookup_var(unique_ps, inner, unique->uniqColIdx[k]);
+
+			if (v == NULL || v->varno != scan->scanrelid || v->varattno <= 0 ||
+				unique->uniqOperators[k] != lookup_type_cache(v->vartype, TYPECACHE_EQ_OPR)->eq_opr ||
+				unique->uniqCollations[k] != v->varcollid || !agg_coll_det(unique->uniqCollations[k]))
+				return false;
+			out->unique_keys = lappend_int(out->unique_keys, v->varattno);
+		}
+	}
 	foreach_ptr(Node, qual, scan->plan.qual)
 		if (!collect_key_qual(out, dim_ps, join, qual, scan->scanrelid) && !collect_static_qual(out, qual, scan->scanrelid))
 			return false;
@@ -554,7 +625,7 @@ sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDea
 	old = MemoryContextSwitchTo(cx);
 	ok = sift_two_inspect_dead_lookup_plan(ps, &scan);
 	MemoryContextSwitchTo(old);
-	if (!ok)
+	if (!ok || scan.parameterized != dim->probed || (scan.parameterized && !scan.has_limit_one))
 		return;
 	for (int k = 0; k < dim->nkeys; k++)
 	{
@@ -563,7 +634,8 @@ sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDea
 		bound.key_attnum[k] = scan.parameterized
 			? lookup_attnum(slot, scan.key_slot, scan.key_attnum, SIFT_STAR_MAX_KEYS)
 			: lookup_attnum(slot, scan.out_slot, scan.out_attnum, SIFT_STAR_MAX_PAY);
-		if (bound.key_attnum[k] == InvalidAttrNumber)
+		if (bound.key_attnum[k] == InvalidAttrNumber ||
+			(scan.unique_keys != NIL && !list_member_int(scan.unique_keys, bound.key_attnum[k])))
 			return;
 	}
 	for (int p = 0; p < dim->npay; p++)

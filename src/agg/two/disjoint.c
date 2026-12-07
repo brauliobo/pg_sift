@@ -648,7 +648,7 @@ exec_spine_keys_in_common(const SiftAggSpec *spec, List *inputs, List *dims, int
 
 	if (ndims == 0)
 		return true;
-	if (ndims != 1 || dim_kind[0] != 1 || dims == NIL)
+	if (ndims != 1 || dim_kind[0] == TWO_DIM_LEFT || dims == NIL)
 		return false;
 	dm = linitial(dims);
 	spine_keys = (const List *) lthird(dm);

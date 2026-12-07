@@ -417,6 +417,7 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 	for (int j = 0; j < plan_out->base.naggs; j++)
 		if (plan_out->base.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
 			return false;
+	plan_out->dead_lookup.dim_states = css->custom_ps;
 	if (plan_out->dead_left_dim >= 0)
 		sift_two_bind_dead_lookup_plan(&ist->spec->ext->dim[plan_out->dead_left_dim],
 									  list_nth(css->custom_ps, plan_out->dead_left_dim), &plan_out->dead_lookup, st->gcx);

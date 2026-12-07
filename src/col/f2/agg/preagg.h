@@ -47,7 +47,8 @@ extern int	sift_agg_preagg_find_dim(const SiftPreaggCubeDesc *cd, int leaf);
 extern int	sift_agg_preagg_find_meas(const SiftPreaggCubeDesc *cd, int leaf);
 extern int	sift_agg_preagg_find_dist(const SiftPreaggCubeDesc *cd, int leaf);
 /* preagg_elem.c: the dictionaries of the part a cube's string dimensions are codes of; the one of the distinct set of a leaf, which a string set has and no other: false when the part says otherwise */
-extern bool sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, SiftKeyDict *dict);
+struct SiftDerivedListPart;
+extern bool sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, SiftKeyDict *dict, const struct SiftDerivedListPart *derived);
 extern bool sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, bool is_str, SiftKeyDict *out);
 extern void sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, int64 code_key, uint32 n);
 extern bool sift_agg_preagg_dist_gran_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask);

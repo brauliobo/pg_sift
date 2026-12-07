@@ -1,0 +1,1 @@
+agg/analytics_derived_list_lookup	src/col/f2/agg/two_preagg_derived.c:two_preagg_derived_bind_part src/col/f2/lookup/decl.c:find_journal src/col/f2/lookup/read.c:sift_derived_list_mvcc_ok

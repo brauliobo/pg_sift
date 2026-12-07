@@ -111,7 +111,7 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	}
 	if (ext == NULL)
 		return true;
-	if (ext->dead_left_dim >= 0)
+	if (ext->dead_left_dim >= 0 && pb->derived == NULL)
 	{
 		const int	raw = ext->mapped_raw_leaf;
 		const int	phys = raw >= 0 ? sift_f2_offer_leaf(o, raw) : -1;
@@ -265,6 +265,12 @@ build_comp_index(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPrea
 	ctx->comp_ix = (TwoCompIndex) {.cd = ccd,.gran = comp_gran,.mask = size - 1,.slots = slots};
 }
 
+static bool
+has_nn_enum(const TwoPartBind *pb, const SiftPreaggCubeDesc *cd)
+{
+	return pb->nn_meas >= 0 && cd->bin_meas == pb->nn_meas + 1 && (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN);
+}
+
 bool
 two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 						   const SiftPreaggGran *gran, uint32 nmatch)
@@ -332,13 +338,14 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 							  src == STWO_AGG_ELEM_SUM || src == STWO_AGG_ELEM_SUM_AVG ||
 							  src == STWO_AGG_ELEM_MINMAX || src == STWO_AGG_ELEM_CNT_COL) && pb->meas[j] != pb->nn_meas;
 			need_nn_elems |= src == STWO_AGG_DIST_ATTR && pb->dist_mode[j] == DIST_SRC_LIST && cd->bin_meas != pb->nn_meas + 1;
-			need_nn_elems |= src == STWO_AGG_ELEM_CNT_STAR && ext->agg_fclause[j] > 0 && pb->enum_used;
+			need_nn_elems |= src == STWO_AGG_ELEM_CNT_STAR && ext->agg_fclause[j] > 0 && pb->enum_used && !has_nn_enum(pb, cd);
 		}
 		for (uint32 c = 0; need_nn_elems && c < gran->ncells; c++)
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 
-			if (grp->row_count > 0 && sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
+			if (grp->row_count > 0 && two_preagg_cell_passes(ctx, o, cd, grp) &&
+				sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
 				return false;
 		}
 	}
@@ -456,7 +463,7 @@ two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, in
 
 		for (int s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
 			if (ee->hash[s] == th)
-				return ee->cnt[s];
+				return has_nn_enum(pb, cd) ? sift_pag_fact_enum_nn(cd, grp)[s] : ee->cnt[s];
 		return 0;
 	}
 

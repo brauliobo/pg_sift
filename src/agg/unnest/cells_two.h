@@ -52,6 +52,7 @@ typedef struct SiftTwoDeadLookupPlan
 	AttrNumber	out_slot[SIFT_STAR_MAX_PAY];	/* dimension plan result columns */
 	AttrNumber	key_slot[SIFT_STAR_MAX_KEYS];
 	List	   *static_quals;
+	List	   *unique_keys;
 	bool		has_limit_one;
 	bool		parameterized;
 } SiftTwoDeadLookupPlan;
@@ -60,7 +61,10 @@ typedef struct SiftTwoDeadLookup
 {
 	SiftAggCol	key[SIFT_STAR_MAX_KEYS];
 	uint32		key_mask;
+	uint64		raw_elem_cols;
+	int8		resid_dead_pay[SIFT_AGG_XELEM_COLS];
 	int8		jexpr_dead_pay[SIFT_TWO_MAX_JEXPR];
+	const List *dim_states;
 	SiftTwoDeadLookupPlan plan;
 } SiftTwoDeadLookup;
 
@@ -78,6 +82,8 @@ typedef struct SiftTwoExtPlan
 	int			month_date_rcol; /* >= 0: x->rcol slot for shifted jexpr; -1: pgexpr derive */
 	int			month_iv_pay;	/* >= 0: rdim payload col; -1: month_const_iv */
 	Interval	month_const_iv;
+	List	   *mapped_elem_quals;
+	uint64		mapped_elem_where_cols;
 	uint64		elem_where_cols;	/* elem_where columns required as cube dims */
 	uint64		elem_notnull_cols;	/* <= 1 measure col tested solely by IS NOT NULL */
 	int			filter_ecol;	/* companion filter element column (-1: none) */
@@ -120,7 +126,7 @@ extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, c
 extern void sift_two_dead_lookup(const SiftAggExt *x, int dim, int mapped_rcol, SiftTwoExtPlan *ext);
 extern bool sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDeadLookup *lookup, MemoryContext cx);
-extern bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, uint64 *notnull_elem_mask_out);
+extern bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan *ext);
 
 struct TwoIdMap;
 extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec,

@@ -434,7 +434,7 @@ bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 									   m->range_leaf, m->month_leaf, &try.eb, &base_score);
 		if (base_score < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
 			bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) &&
-			sift_agg_preagg_dim_dicts(o, cd, try.dict) &&
+			sift_agg_preagg_dim_dicts(o, cd, try.dict, NULL) &&
 			(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
 			 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->pcx, m->keep)))
 		{

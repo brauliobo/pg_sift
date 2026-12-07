@@ -1,0 +1,366 @@
+\pset format unaligned
+SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+SET timezone = 'UTC';
+SET sift.enable_agg = on;
+SET sift.test_create_format1 = off;
+SET sift.test_limits = 'f2_granule_rows=128';
+
+CREATE TABLE t_entities (entity_id int PRIMARY KEY, etype text NOT NULL);
+CREATE TABLE t_group_members (group_id int NOT NULL, entity_id int NOT NULL, deleted_at timestamp);
+CREATE UNIQUE INDEX t_group_members_active ON t_group_members (entity_id, group_id) WHERE deleted_at IS NULL;
+CREATE TABLE t_lmap (
+  id int PRIMARY KEY, etype text, cat text, sub text, mapped_cat text, mapped_sub text, scope_ids int[],
+  bad_div int NOT NULL DEFAULT 0
+);
+CREATE TABLE t_facts (
+  id int PRIMARY KEY, entity_id int, event_date date, deleted_at timestamp,
+  doc jsonb, source_id int, composition int
+);
+CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
+CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX t_lmap_key ON t_lmap (etype, cat, sub);
+
+INSERT INTO t_entities VALUES (1, 'a'), (2, 'a'), (3, 'b');
+INSERT INTO t_group_members VALUES (10, 1, NULL), (10, 2, NULL), (20, 3, NULL);
+INSERT INTO t_lmap VALUES
+  (1, 'a', 'x', 'a', 'combined', 'same', NULL),
+  (2, 'a', 'y', 'b', 'combined', 'same', '{}'),
+  (3, 'a', 'x', 'a', 'excluded', 'other', '{1}'),
+  (4, 'a', 'x', 'a', NULL, 'other', '{}'),
+  (5, 'b', 'x', 'a', 'alternate', 'same', '{}');
+INSERT INTO t_facts
+SELECT g, 1 + g % 3, DATE '2025-01-01' + (g % 360), NULL,
+       jsonb_build_object('items', jsonb_build_array(
+         jsonb_build_object('cat', 'x', 'sub', 'a', 'pol', 'positive', 'score', 5 + g % 5),
+         jsonb_build_object('cat', 'y', 'sub', 'b', 'pol', 'negative', 'score', 7 + g % 5),
+         jsonb_build_object('cat', 'missing', 'sub', 'c', 'pol', 'neutral', 'score', 4 + g % 4))),
+       g % 2, g / 5 % 3
+FROM generate_series(1, 768) g;
+
+VACUUM (FREEZE, ANALYZE) t_entities, t_group_members, t_lmap, t_facts;
+SELECT $$doc.items: entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) where COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL bypass doc.mapped$$ AS lookup \gset
+CREATE INDEX t_facts_col ON t_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc, source_id, composition)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]', list_lookup = :'lookup',
+      scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_active max_multiplicity(3)');
+
+CREATE FUNCTION pg_temp.derived_cubes(regclass)
+RETURNS TABLE(part_gen bigint, granules int, covered int, core boolean, bytes bigint)
+AS '$libdir/pg_sift', 'sift_test_derived_list_cubes' LANGUAGE C STRICT;
+
+CREATE FUNCTION pg_temp.check_parts(idx regclass, label text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  expected int;
+  complete int;
+BEGIN
+  SELECT count(*) INTO expected FROM sift.parts(idx);
+  SELECT count(*) INTO complete FROM (
+    SELECT part_gen FROM pg_temp.derived_cubes(idx) WHERE core
+    GROUP BY part_gen HAVING count(*) = 4 AND bool_and(covered = granules)
+  ) p;
+  IF expected = 0 OR complete <> expected OR EXISTS (SELECT FROM sift.check(idx)) THEN
+    RAISE EXCEPTION '% incomplete derived parts (% of %)', label, complete, expected;
+  END IF;
+  RETURN label || ': ok';
+END $$;
+SELECT pg_temp.check_parts('t_facts_col', 'first build');
+
+CREATE FUNCTION pg_temp.rollup() RETURNS text LANGUAGE sql AS $body$
+SELECT $query$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+),
+all_dates AS (SELECT period FROM periods),
+base_facts AS NOT MATERIALIZED (
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc, f.source_id, f.composition, date_trunc('month', f.event_date::timestamptz)::date AS month
+  FROM t_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_entities e ON e.entity_id = f.entity_id
+  WHERE f.deleted_at IS NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND f.event_date BETWEEN '2025-01-01' AND '2025-12-31'
+),
+mapped_items AS NOT MATERIALIZED (
+  SELECT bf.id, bf.entity_id, bf.bperiod, bf.source_id, bf.composition, bf.month, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, pol, score
+      FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+      WHERE it.score IS NOT NULL
+    ) it
+    LEFT JOIN LATERAL (
+      SELECT mapped_cat, mapped_sub
+      FROM t_lmap
+      WHERE mapped_cat IS NOT NULL AND COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL
+        AND t_lmap.etype = bf.etype
+        AND t_lmap.cat = it.src_cat
+        AND t_lmap.sub = it.src_sub
+        AND NOT jsonb_exists(bf.doc, 'mapped')
+      LIMIT 1
+    ) rm ON true
+  ) mi ON true
+  WHERE mi.cat IS NOT NULL
+),
+arms AS (
+  SELECT * FROM (
+    SELECT * FROM (
+      SELECT id, entity_id, bperiod, cat, sub,
+             avg(score) AS score,
+             count(*) FILTER (WHERE pol = 'positive') AS pos_cnt,
+             count(*) FILTER (WHERE pol = 'negative') AS neg_cnt,
+             count(*) FILTER (WHERE pol = 'neutral') AS neu_cnt,
+             count(*) AS items_cnt
+      FROM mapped_items
+      GROUP BY id, entity_id, bperiod, cat, sub
+      UNION ALL
+      (SELECT id, entity_id, bperiod, cat, NULL::text AS sub,
+              avg(score) AS score,
+              count(*) FILTER (WHERE pol = 'positive') AS pos_cnt,
+             count(*) FILTER (WHERE pol = 'negative') AS neg_cnt,
+             count(*) FILTER (WHERE pol = 'neutral') AS neu_cnt,
+              count(*) AS items_cnt
+       FROM mapped_items
+       GROUP BY id, entity_id, bperiod, cat)
+    ) AS t1
+    UNION ALL
+    (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text AS cat, NULL::text AS sub,
+            avg(it.score) AS score,
+            count(*) FILTER (WHERE it.pol = 'positive') AS pos_cnt,
+            count(*) FILTER (WHERE it.pol = 'negative') AS neg_cnt,
+            count(*) FILTER (WHERE it.pol = 'neutral') AS neu_cnt,
+            count(*) AS items_cnt
+     FROM base_facts bf
+     JOIN LATERAL (
+       SELECT pol, score
+       FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+       WHERE it.score IS NOT NULL
+     ) it ON true
+     GROUP BY bf.id, bf.entity_id, bf.bperiod)
+  ) AS t1
+)
+SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
+       round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt)::int AS pos_cnt, sum(a.neg_cnt)::int AS neg_cnt, sum(a.neu_cnt)::int AS neu_cnt, sum(a.items_cnt)::int AS items_cnt,
+       coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
+       count(DISTINCT a.id) FILTER (WHERE a.score >= 8.0) AS c_hi,
+       count(DISTINCT a.id) FILTER (WHERE a.score < 6.0) AS c_lo,
+       count(DISTINCT a.id) FILTER (WHERE a.score >= 6.0 AND a.score < 8.0) AS c_mid
+FROM all_dates ad
+LEFT JOIN arms a ON ad.period = a.bperiod
+GROUP BY a.cat, a.sub, ad.period
+ORDER BY 1, 2 NULLS FIRST, 3
+$query$;
+$body$;
+
+CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_lookup bool, min_preagg int DEFAULT 0, min_loops int DEFAULT 1)
+RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  plan jsonb;
+  two_level jsonb;
+  before_scans bigint;
+  did_lookup bool;
+  diff bigint;
+BEGIN
+  SET LOCAL sift.enable_agg = on;
+  SELECT seq_scan + coalesce(idx_scan, 0) INTO before_scans
+  FROM pg_stat_xact_user_tables WHERE relid = 't_lmap'::regclass;
+  EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
+  SELECT jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")') INTO two_level;
+  SELECT seq_scan + coalesce(idx_scan, 0) > before_scans INTO did_lookup
+  FROM pg_stat_xact_user_tables WHERE relid = 't_lmap'::regclass;
+  EXECUTE 'CREATE TEMP TABLE t_on ON COMMIT DROP AS ' || q;
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE 'CREATE TEMP TABLE t_off ON COMMIT DROP AS ' || q;
+  SELECT count(*) INTO diff FROM ((TABLE t_on EXCEPT ALL TABLE t_off) UNION ALL (TABLE t_off EXCEPT ALL TABLE t_on)) d;
+  DROP TABLE t_on, t_off;
+  IF diff <> 0 THEN
+    RAISE EXCEPTION '% parity failed: %', label, diff;
+  END IF;
+  IF want_lookup IS NOT NULL AND want_lookup IS DISTINCT FROM did_lookup THEN
+    RAISE EXCEPTION '% lookup scan mismatch: %', label, plan;
+  END IF;
+  IF want_lookup = false AND (two_level IS NULL OR (two_level->>'Input Aggregate Count')::int <> 3 OR
+      coalesce((two_level->>'Streamed Arms')::int, 0) <> 0 OR coalesce((two_level->>'Pre-Aggregated Granules')::int, 0) < 3) THEN
+    RAISE EXCEPTION '% did not pre-aggregate all arms: %', label, plan;
+  END IF;
+  IF coalesce((two_level->>'Pre-Aggregated Granules')::int, 0) < min_preagg OR
+      coalesce((two_level->>'Actual Loops')::int, 0) < min_loops THEN
+    RAISE EXCEPTION '% did not use the expected pre-aggregate scans: %', label, plan;
+  END IF;
+  RETURN label || ': ok';
+END $$;
+
+-- Each arm can serve at most the 4 granules occupied by the two selected entities.
+SELECT pg_temp.check_rollup('unmapped', pg_temp.rollup(), false, 12);
+SELECT pg_temp.check_rollup('inner spine', replace(pg_temp.rollup(), 'LEFT JOIN arms', 'JOIN arms'), false);
+SET max_parallel_workers_per_gather = 2;
+SELECT pg_temp.check_rollup('unmapped with workers', pg_temp.rollup(), false);
+SET max_parallel_workers_per_gather = 0;
+
+UPDATE t_facts
+SET doc = jsonb_set(doc, '{items}', (doc->'items') || '[{"cat":"x","sub":null,"pol":"positive","score":8},{"cat":"x","sub":"a","pol":"positive"}]'::jsonb)
+WHERE id = 6;
+VACUUM (FREEZE, ANALYZE) t_facts;
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_rollup('null lookup key and score', pg_temp.rollup(), false, 12);
+SELECT pg_temp.check_rollup('including null score',
+  replace(pg_temp.rollup(), 'WHERE it.score IS NOT NULL', 'WHERE true'), false, 12);
+
+CREATE FUNCTION pg_temp.positives(q text) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE
+  n bigint;
+BEGIN
+  EXECUTE 'SELECT sum(pos_cnt) FROM (' || q || ') a WHERE cat = ''combined''' INTO n;
+  RETURN n;
+END $$;
+SELECT pg_temp.positives(replace(pg_temp.rollup(), 'WHERE it.score IS NOT NULL', 'WHERE true')) -
+       pg_temp.positives(pg_temp.rollup()) AS extra_positive;
+
+BEGIN;
+INSERT INTO t_lmap VALUES (6, 'a', 'missing', 'c', 'added', 'same', '{}');
+SELECT pg_temp.check_rollup('transaction insert', pg_temp.rollup(), true);
+ROLLBACK;
+BEGIN;
+UPDATE t_lmap SET mapped_sub = 'transaction' WHERE id = 1;
+SELECT pg_temp.check_rollup('transaction update', pg_temp.rollup(), true);
+ROLLBACK;
+SELECT pg_temp.check_rollup('rolled back journals', pg_temp.rollup(), false);
+
+INSERT INTO t_lmap VALUES (6, 'a', 'missing', 'c', 'added', 'same', '{}');
+SELECT pg_temp.check_rollup('committed insert', pg_temp.rollup(), true);
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_rollup('rebuilt after insert', pg_temp.rollup(), false);
+UPDATE t_lmap SET mapped_sub = 'changed' WHERE id = 2;
+SELECT pg_temp.check_rollup('committed update', pg_temp.rollup(), true);
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_rollup('rebuilt after update', pg_temp.rollup(), false);
+DELETE FROM t_lmap WHERE id = 6;
+SELECT pg_temp.check_rollup('committed delete', pg_temp.rollup(), true);
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_rollup('rebuilt after delete', pg_temp.rollup(), false);
+UPDATE t_entities SET etype = 'b' WHERE entity_id = 2;
+SELECT pg_temp.check_rollup('committed entity update', pg_temp.rollup(), true);
+SELECT done FROM sift._test_f2_compact('t_facts_col', 1, NULL,
+  (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift.parts('t_facts_col')), false, true);
+SELECT pg_temp.check_rollup('compacted after entity update', pg_temp.rollup(), false);
+
+SELECT pg_temp.check_rollup('different lookup predicate',
+  replace(pg_temp.rollup(), 'AND COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[]', 'AND scope_ids = ''{1}''::int[]'),
+  true);
+
+UPDATE t_facts
+SET doc = '{"mapped":null,"items":[{"cat":"direct","sub":"same","pol":"neutral","score":8}]}'
+WHERE id % 5 = 0;
+VACUUM (FREEZE, ANALYZE) t_facts;
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_rollup('mixed', pg_temp.rollup(), false);
+SELECT pg_temp.check_rollup('partial month',
+  replace(pg_temp.rollup(), '2025-01-01', '2025-02-15'), true, 4);
+SELECT pg_temp.check_rollup('mapped element equality',
+  replace(pg_temp.rollup(), 'WHERE mi.cat IS NOT NULL', 'WHERE mi.cat = ''direct'''), false);
+
+CREATE FUNCTION pg_temp.row_rollup(dim text) RETURNS text LANGUAGE sql AS $$
+  SELECT replace(replace(replace(replace(replace(replace(replace(pg_temp.rollup(),
+    '2025-07-01'', ''2025-12-31', '2024-01-01'', ''2024-12-31'), '2025-06-30', '2025-12-31'),
+    'bperiod, cat', format('bperiod, %I, cat', dim)),
+    'bf.bperiod, NULL::text', format('bf.bperiod, bf.%I, NULL::text', dim)),
+    'GROUP BY bf.id, bf.entity_id, bf.bperiod', format('GROUP BY bf.id, bf.entity_id, bf.bperiod, bf.%I', dim)),
+    'ad.period,', format('ad.period, a.%I,', dim)),
+    'GROUP BY a.cat, a.sub, ad.period', format('GROUP BY a.cat, a.sub, ad.period, a.%I', dim));
+$$;
+SELECT pg_temp.check_rollup('source grouping', pg_temp.row_rollup('source_id'), NULL, 3);
+SELECT pg_temp.check_rollup('composition grouping', pg_temp.row_rollup('composition'), NULL, 3);
+SELECT pg_temp.check_rollup('month grouping', pg_temp.row_rollup('month'), false);
+SELECT pg_temp.check_rollup('lateral rescans',
+  'SELECT a.* FROM generate_series(0, 3) g CROSS JOIN LATERAL
+     (SELECT r.* FROM (' ||
+     pg_temp.rollup() ||
+     ') r OFFSET g % 2) a', false, 3, 4);
+
+INSERT INTO t_lmap (id, etype, cat, sub, mapped_cat, mapped_sub)
+SELECT i + 100, 'z', i::text, 'pad', 'pad', 'pad' FROM generate_series(1, 50000) i;
+VACUUM (FREEZE, ANALYZE) t_lmap;
+REINDEX INDEX t_facts_col;
+
+CREATE FUNCTION pg_temp.probed_rollup_state(qual text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE replace(pg_temp.rollup(), 'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual);
+  RETURN '00000';
+EXCEPTION WHEN division_by_zero THEN
+  RETURN SQLSTATE;
+END $$;
+
+BEGIN;
+SET LOCAL seq_page_cost = 100;
+SET LOCAL sift.agg_force = on;
+SET LOCAL enable_memoize = off;
+SELECT pg_temp.check_rollup('parameterized lookup', pg_temp.rollup(), false, 12);
+SELECT label, pg_temp.probed_rollup_state(qual, false) AS postgres, pg_temp.probed_rollup_state(qual, true) AS sift
+FROM (VALUES
+  (1, 'lookup qual', '1 / bad_div > 0'),
+  (2, 'lookup InitPlan', 'bad_div = (SELECT 1 / bad_div FROM t_lmap WHERE id = 1)')
+) AS cases(n, label, qual)
+ORDER BY n;
+COMMIT;
+
+SELECT count(*) AS errors FROM sift.check('t_facts_col');
+
+DROP INDEX t_facts_col;
+INSERT INTO t_facts
+SELECT id + 768 * g, entity_id, event_date, deleted_at, doc, source_id, composition
+FROM t_facts CROSS JOIN generate_series(1, 5) g;
+VACUUM (FREEZE, ANALYZE) t_facts;
+ALTER TABLE t_facts SET (parallel_workers = 2);
+SET maintenance_work_mem = '1MB';
+SET min_parallel_table_scan_size = 0;
+SET max_parallel_maintenance_workers = 2;
+SELECT format($ddl$ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (key_order = 'entity_id, id', paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+        buckets = 'doc.items[].score: [6, 8]', list_lookup = %L)$ddl$, :'lookup') AS index_options \gset
+
+CREATE FUNCTION pg_temp.check_parallel(idx regclass, label text) RETURNS text LANGUAGE plpgsql AS $$
+BEGIN
+  IF current_setting('sift.test_par_workers')::int <> 2 OR (SELECT count(*) FROM sift.parts(idx)) < 2 THEN
+    RAISE EXCEPTION '% did not build with two workers and multiple parts', label;
+  END IF;
+  RETURN pg_temp.check_parts(idx, label);
+END $$;
+
+CREATE FUNCTION pg_temp.derived(regclass)
+RETURNS TABLE(cat text, facts bigint, sum_of_avgs double precision, bins int[], current boolean, has_enum boolean)
+AS '$libdir/pg_sift', 'sift_test_derived_list' LANGUAGE C STRICT;
+
+BEGIN;
+UPDATE t_entities SET etype = 'b' WHERE entity_id = 1;
+UPDATE t_lmap SET mapped_cat = 'updated' WHERE id = 5;
+SET sift.test_par_workers = 0;
+CREATE INDEX t_facts_col :index_options;
+SELECT pg_temp.check_parallel('t_facts_col', 'parallel create after dimension writes');
+SELECT coalesce(sum(facts) FILTER (WHERE cat = 'updated'), 0) =
+  (SELECT count(*) FROM t_facts WHERE NOT jsonb_exists(doc, 'mapped')) AS own_updates_visible
+FROM pg_temp.derived('t_facts_col');
+COMMIT;
+
+SET sift.test_par_workers = 0;
+REINDEX INDEX t_facts_col;
+SELECT pg_temp.check_parallel('t_facts_col', 'parallel reindex');
+DROP INDEX t_facts_col;
+
+SET sift.test_par_workers = 0;
+CREATE INDEX CONCURRENTLY t_facts_col :index_options;
+SELECT pg_temp.check_parallel('t_facts_col', 'parallel concurrent create');
+
+DROP TABLE t_facts, t_group_members, t_entities, t_lmap;
+DROP EXTENSION pg_sift_test;

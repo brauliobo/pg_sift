@@ -20,6 +20,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
+#include "col/f2/lookup/sec.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
 #include "col/granule/granule.h"
@@ -74,16 +75,23 @@ key_dict(const SiftF2GranOffer *o, const SiftPartDict *pd)
 }
 
 bool
-sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, SiftKeyDict *dict)
+sift_agg_preagg_dim_dicts(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, SiftKeyDict *dict, const SiftDerivedListPart *derived)
 {
 	for (int d = 0; d < cd->ndims; d++)
 	{
-		const SiftPartDict *pd = cd->dim_kind[d] == SIFT_PDIM_DICT32 ? sift_part_dict_load(o->rel, o->part, cd->dim_leaf[d], SIFT_DICT_KIND_STR) : NULL;
+		const int leaf = cd->dim_leaf[d];
+		const SiftPartDict *pd;
 
-		if (cd->dim_kind[d] == SIFT_PDIM_DICT32 && pd == NULL)
+		if (cd->dim_kind[d] != SIFT_PDIM_DICT32)
+			continue;
+		pd = derived && leaf >= SIFT_DERIVED_LEAF_BASE
+			? sift_derived_list_dict(derived, leaf - SIFT_DERIVED_LEAF_BASE)
+			: sift_part_dict_load(o->rel, o->part, leaf, SIFT_DICT_KIND_STR);
+		if (pd == NULL)
 			return false;
-		if (pd != NULL)
-			dict[d] = key_dict(o, pd);
+		dict[d] = key_dict(o, pd);
+		if (leaf >= SIFT_DERIVED_LEAF_BASE)
+			dict[d].gen = 0;
 	}
 	return true;
 }

@@ -38,11 +38,14 @@ typedef struct TwoJExpr
 
 typedef struct TwoPartBind
 {
+	struct TwoPartBind *next;
+	int			score;
 	uint64		gen;
 	bool		bound;
 	bool		usable;
 	bool		is_list;
 	bool		has_dist;
+	struct SiftDerivedListPart *derived;
 	const SiftPreaggPart *pp;
 	int			cube;
 	int			key_dim;
@@ -159,6 +162,7 @@ typedef struct TwoPreaggCtx
 	MemoryContext pcx;
 	MemoryContext gcx;
 	TwoPartBind pb;
+	TwoPartBind *derived_cubes;
 	TwoCompIndex comp_ix;
 	TwoSpineState sp;
 } TwoPreaggCtx;

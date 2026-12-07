@@ -388,7 +388,7 @@ bind_part(SiftAggPreagg *pa, const SiftF2GranOffer *o)
 		pb->usable = true;
 		pb->exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
 		pb->nexc = pb->exc != NULL ? len / sizeof(*pb->exc) : 0;
-		pb->usable = sift_agg_preagg_dim_dicts(o, cd, pb->dict);
+		pb->usable = sift_agg_preagg_dim_dicts(o, cd, pb->dict, NULL);
 		for (int j = 0; pb->usable && j < pa->spec->naggs; j++)
 			if (pb->agg[j].src == ASRC_DIST)
 				pb->usable = sift_agg_preagg_dist_dict(o, pb->agg[j].leaf, sift_agg_class(pa->spec->agg[j].arg.typid) == SAGG_C_TEXT, &pb->dist_dict[j]);

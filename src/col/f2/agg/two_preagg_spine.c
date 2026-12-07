@@ -441,16 +441,17 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 		ctx->sp.key_jexpr[i] = -1;
 	for (int s = 0; s < SIFT_STAR_MAX_KEYS; s++)
 		ctx->sp.spine_jexpr[s] = -1;
-	if (ext == NULL || ext->elem_notnull_cols == 0)
+	if (ext == NULL || (ext->elem_notnull_cols == 0 && ext->mapped_elem_quals == NIL))
 		ctx->eev = u->eev;
 	else
 	{
-		const int	nn_ecol = pg_rightmost_one_pos64(ext->elem_notnull_cols);
+		const int	nn_ecol = ext->elem_notnull_cols ? pg_rightmost_one_pos64(ext->elem_notnull_cols) : -1;
 		List	   *kept = NIL;
 
 		foreach_ptr(Node, q, ctx->inner_spec->ext->elem_where)
 			if (!is_nn_elem_test(q, nn_ecol))
 				kept = lappend(kept, q);
+		kept = list_concat_copy(kept, ext->mapped_elem_quals);
 		ctx->eev = kept != NIL ? sift_agg_elem_eval_open(CurrentMemoryContext, kept) : NULL;
 	}
 	ctx->eev_cols = ctx->eev != NULL ? sift_agg_elem_eval_cols(ctx->eev) : 0;

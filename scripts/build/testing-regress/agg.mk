@@ -17,6 +17,7 @@ TESTING_REGRESS += agg/analytics_8b1_safety_dead
 TESTING_REGRESS += agg/analytics_8b2_dim_guard
 TESTING_REGRESS += agg/analytics_8b3_cte_hoist
 TESTING_REGRESS += agg/analytics_8b3_nested_uncond
+TESTING_REGRESS += agg/analytics_derived_list_lookup
 TESTING_REGRESS += agg/analytics_fix_g2
 TESTING_REGRESS += agg/analytics_fix_gh
 TESTING_REGRESS += agg/analytics_left_spine_reg
