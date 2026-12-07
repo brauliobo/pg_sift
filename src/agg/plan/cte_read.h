@@ -1,7 +1,7 @@
 /*
  * agg/plan/cte_read.h - whether planning a shared CTE inline keeps the errors of its shared copy. The copy computes every column of a row a reader takes, the inline plan only the
  * columns each reader evaluates: an expression of the body that may raise (a cast, a division) raises for the same rows both ways when every reader is an aggregate over the CTE alone
- * that takes all its rows and evaluates the column on each of them (SIFT_CTE_READERS_EVALUATE), or when the queries around the body keep all their rows and every reader computes the
+ * that takes all its rows and evaluates the column on each of them, or when the queries around the body keep all their rows and every reader computes the
  * column on each row it reads (SIFT_CTE_READERS_TAKE), in a part of its statement the planner keeps.
  */
 #ifndef SIFT_AGG_PLAN_CTE_READ_H
@@ -13,14 +13,10 @@
 
 #define SIFT_CTE_READ_MAX_STEPS	4096
 
-typedef enum SiftCteReaders
-{
-	SIFT_CTE_READERS_TAKE,
-	SIFT_CTE_READERS_EVALUATE
-} SiftCteReaders;
+typedef enum { SIFT_CTE_READERS_TAKE, SIFT_CTE_READERS_TAKE_OR_EVALUATE } SiftCteReaders;
 
 /* top: the statement; owner: the query level whose WITH holds cte. True when the body raises nowhere but in its output columns (covered by readers) or WHERE (covered by an unconditional reader) */
-extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
+extern bool sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out);
 /* Copy q with any RTE_CTE pointing to a pure constant VALUES CTE in outer_queries (ordered innermost-first) replaced by an RTE_VALUES for may-raise analysis */
 extern Query *sift_cte_resolve_values_rtes(Query *q, const List *outer_queries);
 /* True if CTE body query chk (with VALUES CTEs resolved) may raise, using chk->jointree->quals to bound targetList and havingQual */

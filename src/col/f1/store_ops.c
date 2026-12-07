@@ -8,9 +8,7 @@
 
 #include "access/tableam.h"
 #include "access/stratnum.h"
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_class_d.h"
-#include "commands/defrem.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
@@ -30,6 +28,7 @@
 #include "col/f1/reader.h"
 #include "col/f1/store_ops.h"
 #include "col/f1/store_src.h"
+#include "core/opclass.h"
 #include "core/compat.h"
 #include "core/errctx.h"
 #include "core/memtrack.h"
@@ -225,7 +224,7 @@ describe_att(const SiftSrcLayout *lay, int att)
 static Oid
 att_opfamily(Oid typid)
 {
-	const Oid	opc = OidIsValid(typid) ? GetDefaultOpClass(typid, BTREE_AM_OID) : InvalidOid;
+	const Oid	opc = OidIsValid(typid) ? sift_default_btree_opclass(typid) : InvalidOid;
 
 	return OidIsValid(opc) ? get_opclass_family(opc) : InvalidOid;
 }

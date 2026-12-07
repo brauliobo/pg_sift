@@ -182,7 +182,7 @@ double
 sift_f2_agg_range_prune(Oid indexoid, const List *quals)
 {
 	Relation rel = relation_open(indexoid, AccessShareLock);
-	const SiftColRel *cr = sift_col_rel_private(rel, CurrentMemoryContext);
+	const SiftColRel *cr = sift_col_plan_rel(rel);
 	SiftAggInput in;
 	SiftColPrune tests[SIFT_AGG_MAX_SETS];
 	int			n = 0;

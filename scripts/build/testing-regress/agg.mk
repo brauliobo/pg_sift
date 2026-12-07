@@ -54,6 +54,7 @@ TESTING_REGRESS += agg/cte/diamond_hang
 TESTING_REGRESS += agg/cte/flat_f2
 TESTING_REGRESS += agg/cte/hoist
 TESTING_REGRESS += agg/cte/materialized
+TESTING_REGRESS += agg/cte/plan_fastpath
 TESTING_REGRESS += agg/cte/qual_order
 TESTING_REGRESS += agg/cte/scope_lineage
 TESTING_REGRESS += agg/cte/two_level_fuse

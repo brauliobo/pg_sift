@@ -48,6 +48,17 @@ typedef enum SiftCteSpineProof
 	CTE_SPINE_NONCONSTANT
 } SiftCteSpineProof;
 
+typedef struct CteBodyRaises
+{
+	Bitmapset  *raising;
+	Bitmapset  *folded;
+	bool		rest;
+	bool		where;
+	bool		only_hoist_where;
+} CteBodyRaises;
+
+extern bool sift_cte_check_body(Query *top, const Query *owner, const CommonTableExpr *cte, const List *ancestors,
+							   const List *parents_top_first, const List *safe_queries, bool force_where_raises, CteBodyRaises *out);
 extern bool sift_cte_fold_consts(Node *n, Node **out);
 extern bool sift_cte_fold_spine_expr(Node *n, Node **out);
 extern bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth);

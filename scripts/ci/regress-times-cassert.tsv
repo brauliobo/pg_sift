@@ -7,6 +7,7 @@ agg/cte/inline_upper	11.34
 agg/cte/lift	1.14
 agg/cte/lookup_subquery	1.00
 agg/cte/materialized	8.65
+agg/cte/plan_fastpath	0.12
 agg/cte/preinline	1.00
 agg/cte/scalar_consumers	11.03
 agg/cte/shared_after_dml	5.46

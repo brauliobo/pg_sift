@@ -254,7 +254,7 @@ sift_agg_plan_table(AggPlan *p, Oid relid)
 void
 sift_agg_plan_index(AggPlan *p, Relation irel)
 {
-	p->colrel = sift_col_is_index(irel) ? sift_col_rel_private(irel, CurrentMemoryContext) : NULL;
+	p->colrel = sift_col_is_index(irel) ? sift_col_plan_rel(irel) : NULL;
 	if (p->colrel != NULL)
 		p->leaves = (SiftAggLeaves) {.schema = p->colrel->schema,.first = p->colrel->first,.nleaves = p->colrel->nleaves,.json = p->colrel->json};
 	p->ops = p->colrel != NULL && p->colrel->stale ? NULL : sift_store_ops_for_oid(RelationGetRelid(irel), false);

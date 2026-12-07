@@ -5,6 +5,9 @@
  */
 #include "postgres.h"
 #include "access/relation.h"
+#include "access/xact.h"
+#include "storage/sinval.h"
+#include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/memutils.h"
 #include "nodes/makefuncs.h"
@@ -528,6 +531,45 @@ sift_col_plan_memo(uint64 *plan)
 		plan_memo = sift_cache_create_context("sift planning memo");
 	*plan = am_leaf_plan;
 	return plan_memo;
+}
+
+typedef struct PlanRel
+{
+	Oid			relid;
+	uint64			inval;
+	CommandId	cid;
+	const SiftColRel *rel;
+} PlanRel;
+
+const SiftColRel *
+sift_col_plan_rel(Relation index)
+{
+	static HTAB *rels;
+	static uint64 epoch;
+	uint64		plan;
+	MemoryContext cx = sift_col_plan_memo(&plan);
+	const Oid	oid = RelationGetRelid(index);
+	const uint64	inval = SharedInvalidMessageCounter;
+	const CommandId cid = GetCurrentCommandId(false);
+	const SiftColRel *rel;
+	PlanRel    *entry;
+
+	if (cx == NULL)
+		return sift_col_rel_private(index, CurrentMemoryContext);
+	if (epoch != plan)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(Oid), .entrysize = sizeof(PlanRel), .hcxt = cx};
+
+		rels = hash_create("sift planning index layouts", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		epoch = plan;
+	}
+	entry = hash_search(rels, &oid, HASH_FIND, NULL);
+	if (entry != NULL && entry->inval == inval && entry->cid == cid)
+		return entry->rel;
+	rel = sift_col_rel_private(index, cx);
+	entry = hash_search(rels, &oid, HASH_ENTER, NULL);
+	*entry = (PlanRel) {.relid = oid, .inval = inval, .cid = cid, .rel = rel};
+	return rel;
 }
 
 bool

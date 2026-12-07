@@ -45,7 +45,6 @@ typedef struct ReadWalk
 	const Bitmapset *folded;	/* the raising columns that are aggregates of the body over inputs that raise nothing */
 	const List *safe_queries;	/* CTE bodies already proven safe to inline (ignored for other_raises) */
 	const List *parents_top_first;
-	SiftCteReaders how;
 	List	   *stack;			/* the query levels from the one walked up to the top */
 	List	   *seen;			/* the references of the CTE counted: an inlined CTE read twice walks its body twice */
 	List	   *uncond_ctes;	/* materialized CTEs reached on an RT_UNCOND path */
@@ -62,6 +61,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
+	bool		evaluate_all;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
@@ -571,7 +571,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		if (rte->rtekind == RTE_CTE && strcmp(rte->ctename, rw->name) == 0 && rte->ctelevelsup < (Index) list_length(rw->stack) &&
 			list_nth(rw->stack, rte->ctelevelsup) == rw->owner)
 		{
-			Bitmapset  *cols = rw->how == SIFT_CTE_READERS_TAKE ? reader_takes_cols(f, rti, all, used, rw->raising) : reader_covers_cols(f, rti, all, used, whole, rw);
+			Bitmapset  *cols = rw->evaluate_all ? reader_covers_cols(f, rti, all, used, whole, rw) : reader_takes_cols(f, rti, all, used, rw->raising);
 			const bool	u = (rt_flags[rti] & RT_UNCOND) != 0;
 			const bool	w = (rt_flags[rti] & RT_WHOLE) != 0;
 			const List *from = f->jointree != NULL ? f->jointree->fromlist : NIL;
@@ -862,15 +862,6 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	return uncovered;
 }
 
-/* an aggregate of the body whose inputs raise nothing: it raises only while it folds the rows of a group */
-static bool
-folds_safe_inputs(Query *body, Expr *e)
-{
-	const Aggref *a = (const Aggref *) e;
-
-	return IsA(e, Aggref) && a->agglevelsup == 0 && !agg_query_expr_may_raise(body, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter));
-}
-
 static void
 free_visited_cache(HTAB *visited)
 {
@@ -887,78 +878,13 @@ free_visited_cache(HTAB *visited)
 	hash_destroy(visited);
 }
 
-bool
-sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+static bool
+try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_append_needed,
+			List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
-	Query	   *body = castNode(Query, cte->ctequery);
-	List	   *ancestors = sift_cte_ancestors(top, owner);
-	List	   *parents_top_first = sift_cte_parents_top_first(ancestors);
-	Query	   *chk_body = copyObject(sift_cte_resolve_values_rtes(body, ancestors));
-	Query		rest;
-	Bitmapset  *raising = NULL, *folded = NULL;
-	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,.how = how,.all_covered = true,.all_uncond = true,.rest_whole = true};
-	HASHCTL		fctl = {.keysize = sizeof(const Query *),.entrysize = sizeof(FoldedEntry),.hcxt = CurrentMemoryContext};
 	HASHCTL		vctl = {.keysize = sizeof(VisitedKey),.entrysize = sizeof(VisitedBucket),.hcxt = CurrentMemoryContext};
-	bool		any_raises = false, any_reads = false, any_bar = false, any_qbar = false, any_uncond_reach = false, projection_quals, ok;
+	bool		any_raises = false, any_reads = false, any_bar = false, any_qbar = false, any_uncond_reach = false, ok;
 
-	if (serial_append_needed != NULL)
-		*serial_append_needed = false;
-	if (mat_barriers_out != NULL)
-		*mat_barriers_out = NIL;
-	if (fence_rtes_out != NULL)
-		*fence_rtes_out = NIL;
-	if (deferred_fence_rtes_out != NULL)
-		*deferred_fence_rtes_out = NIL;
-	sift_agg_strip_checked_jsonb_srfs(chk_body, ancestors, owner, body, cte->ctename);
-	rest = *(Query *) copyObject(chk_body);
-	/* Caller checked !read->raises_below: every outer CTE referenced inside body was already proven quiet. */
-	sift_cte_strip_sublinks((Node *) &rest, false);
-	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
-	rest.havingQual = NULL;
-	if (rest.jointree != NULL)
-		rest.jointree = makeFromExpr(chk_body->jointree->fromlist, NULL);
-	rw.rest_raises = agg_query_sorts_raise(chk_body) ||
-		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) &rest, safe_queries, false) ||
-		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->havingQual, safe_queries, true);
-	rw.where_raises = force_where_raises || (chk_body->jointree != NULL && chk_body->jointree->quals != NULL &&
-		agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, chk_body->jointree->quals, safe_queries, false));
-	if (rw.where_raises && (chk_body->hasAggs || chk_body->groupClause != NIL || chk_body->groupingSets != NIL || chk_body->havingQual != NULL ||
-		chk_body->limitCount != NULL || chk_body->limitOffset != NULL || chk_body->setOperations != NULL || chk_body->hasWindowFuncs || chk_body->distinctClause != NIL))
-	{
-		list_free(ancestors);
-		list_free(parents_top_first);
-		return false;
-	}
-	projection_quals = !rw.where_raises && !rw.rest_raises;
-
-	foreach_node(TargetEntry, te, chk_body->targetList)
-	{
-		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, IsA(te->expr, Aggref)) ||
-			(projection_quals && !agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, true) &&
-			 sift_cte_projects_after_join(top, owner, cte, te->resno)))
-			continue;
-		if (te->resjunk)
-		{
-			list_free(ancestors);
-			list_free(parents_top_first);
-			return false;
-		}
-		raising = bms_add_member(raising, te->resno);
-		if (folds_safe_inputs(chk_body, te->expr))
-			folded = bms_add_member(folded, te->resno);
-	}
-	rw.quiet_body = raising == NULL && !rw.where_raises && !rw.rest_raises;
-	rw.only_hoist_where = raising == NULL && rw.where_raises && !rw.rest_raises &&
-		sift_cte_body_only_hoist_where_raises(parents_top_first, ancestors, cte, safe_queries);
-	list_free(ancestors);
-	if (!rw.quiet_body && how == SIFT_CTE_READERS_TAKE && sift_cte_drops_rows((Node *) owner, body))
-	{
-		list_free(parents_top_first);
-		return false;
-	}
-	rw.raising = raising; rw.folded = folded;
-	rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
-	rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	walk_level(top, true, NULL, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
 	ok = !rw.aborted && !rw.other_raises &&
@@ -968,8 +894,8 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		  (!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
 		  (rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
 		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups)));
-	if (serial_append_needed != NULL)
-		*serial_append_needed = ok && !rw.quiet_body && rw.union_sibling_raises;
+	if (ok && serial_append_needed != NULL)
+		*serial_append_needed = !rw.quiet_body && rw.union_sibling_raises;
 	if (ok && mat_barriers_out != NULL && (rw.raising != NULL || rw.where_raises || rw.rest_raises))
 		*mat_barriers_out = rw.mat_barriers;
 	else
@@ -982,10 +908,47 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		*deferred_fence_rtes_out = rw.deferred_fence_rtes;
 	else
 		list_free(rw.deferred_fence_rtes);
-	hash_destroy(rw.folded_cache); free_visited_cache(rw.visited); list_free(rw.seen);
+	free_visited_cache(rw.visited); list_free(rw.seen);
 	list_free(rw.uncond_ctes); list_free(rw.uncond_reach_ctes); list_free(rw.mat_edge_ctes);
 	sift_cte_free_list_of_lists(rw.mat_edge_deps); sift_cte_free_list_of_lists(rw.need_uncond_groups);
+	bms_free(rw.covered);
+	return ok;
+}
+
+bool
+sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders proof, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
+{
+	const Query *body = castNode(Query, cte->ctequery);
+	List	   *ancestors = sift_cte_ancestors(top, owner);
+	List	   *parents_top_first = sift_cte_parents_top_first(ancestors);
+	CteBodyRaises raises = {0};
+	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,
+		.all_covered = true,.all_uncond = true,.rest_whole = true};
+	HASHCTL		fctl = {.keysize = sizeof(const Query *),.entrysize = sizeof(FoldedEntry),.hcxt = CurrentMemoryContext};
+	bool		ok = sift_cte_check_body(top, owner, cte, ancestors, parents_top_first, safe_queries, force_where_raises, &raises);
+
+	list_free(ancestors);
+	if (ok)
+	{
+		rw.raising = raises.raising;
+		rw.folded = raises.folded;
+		rw.rest_raises = raises.rest;
+		rw.where_raises = raises.where;
+		rw.quiet_body = raises.raising == NULL && !raises.where && !raises.rest;
+		rw.only_hoist_where = raises.only_hoist_where;
+		rw.max_steps = (uint64) sift_limit(cte_read_steps, SIFT_CTE_READ_MAX_STEPS);
+		rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+		ok = (rw.quiet_body || !sift_cte_drops_rows((Node *) owner, body)) &&
+			try_readers(top, cte, rw, serial_append_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+		if (!ok && proof == SIFT_CTE_READERS_TAKE_OR_EVALUATE)
+		{
+			rw.evaluate_all = true;
+			ok = try_readers(top, cte, rw, serial_append_needed, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+		}
+		hash_destroy(rw.folded_cache);
+	}
 	list_free(parents_top_first);
-	bms_free(rw.covered); bms_free(raising); bms_free(folded);
+	bms_free(raises.raising);
+	bms_free(raises.folded);
 	return ok;
 }

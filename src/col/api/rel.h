@@ -431,6 +431,7 @@ extern PGDLLIMPORT bool sift_test_col_gkept_fail;	/* sift.test_col_gkept_fail: e
 extern bool sift_col_plan_begin(void);
 extern void sift_col_plan_end(bool started);
 extern MemoryContext sift_col_plan_memo(uint64 *plan);
+extern const SiftColRel *sift_col_plan_rel(Relation index);
 #ifdef SIFT_TESTING
 extern int64 sift_col_key_sorts;	/* the sorts of an IN list by the cost estimates */
 extern int64 sift_col_vet_offsets;	/* the row offsets decoded to check rows against the heap (sift_col_vet) */

@@ -340,7 +340,7 @@ sift_f2_amcostestimate(PlannerInfo *root, IndexPath *path, double loop_count, Co
 	const Selectivity sel = sift_col_handed_sel(root, path, true);
 	Relation	rel = index_open(index->indexoid, AccessShareLock);
 	const SiftPlanSnapshot *plan = sift_plan_cache_get(rel, CurrentMemoryContext);
-	const SiftColRel *r = sift_col_rel_private(rel, CurrentMemoryContext);
+	const SiftColRel *r = sift_col_plan_rel(rel);
 	const SiftF2Rel *f = sift_f2_rel(rel);
 	const double rows = Max((double) plan->total_rows - (double) plan->total_dead, 1.0),
 				f_time = time_selectivity(root, path, r, f);

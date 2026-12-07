@@ -7,12 +7,12 @@
 #include "access/stratnum.h"
 #include "catalog/pg_am.h"
 #include "catalog/pg_type.h"
-#include "commands/defrem.h"
 #include "utils/builtins.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
 #include "utils/rel.h"
+#include "core/opclass.h"
 
 #include "col/am.h"
 #include "col/f2/store/schema.h"
@@ -191,7 +191,7 @@ make_operators(SiftF2Store *s, Relation rel)
 	for (int a = 1; a <= s->natts; a++)
 	{
 		Oid			type = TupleDescAttr(desc, a - 1)->atttypid;
-		Oid			opclass = s->att_first[a] < 0 ? InvalidOid : GetDefaultOpClass(type, BTREE_AM_OID);
+		Oid			opclass = s->att_first[a] < 0 ? InvalidOid : sift_default_btree_opclass(type);
 
 		if (!OidIsValid(opclass))
 			continue;

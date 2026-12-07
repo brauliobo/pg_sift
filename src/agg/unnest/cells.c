@@ -4,9 +4,7 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
-#include "commands/defrem.h"
 #include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -17,6 +15,7 @@
 #include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "core/opclass.h"
 
 #include "agg/datum.h"
 #include "agg/expr/pg.h"
@@ -527,7 +526,7 @@ vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
 	}
 	if (ok)
 	{
-		family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
+		family = get_opclass_family(sift_default_btree_opclass(v->vartype));
 		strat = get_op_opfamily_strategy(opno, family);
 		ok = strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber;
 	}

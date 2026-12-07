@@ -23,22 +23,18 @@
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
+#include "agg/plan/cte_rewrite.h"
 #include "agg/plan/cte_scope.h"
-#include "agg/plan/distinct_scope.h"
 #include "agg/plan/flat_rewrite.h"
-#include "agg/plan/key_push.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
-#include "agg/plan/pk_strip.h"
 #include "agg/plan/union_collapse.h"
-#include "agg/plan/union_partial.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/source_rel.h"
-#include "agg/unnest/exists_lookup.h"
 #include "col/am.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
@@ -460,8 +456,8 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 		return false;
 	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, hoisted_ctes, &eval_safe, &force_where_raises))
 		return false;
-	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, eval_safe, force_where_raises, &need_serial, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out) ||
-		sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE, eval_safe, force_where_raises, &need_serial, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
+	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE_OR_EVALUATE, eval_safe, force_where_raises,
+									 &need_serial, mat_barriers_out, fence_rtes_out, deferred_fence_rtes_out);
 	if (ok && serial_append_needed != NULL)
 		*serial_append_needed |= need_serial;
 	list_free(eval_safe);
@@ -667,7 +663,7 @@ plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
 	PlannedStmt *stmt;
 	CteWalk		kw = {.memo = w->memo};
 
-	if (w->scope_keys == 0 || agg_query_reads_rls(parse))
+	if (w->scope_keys == 0)
 		return plan_query(SIFT_PLANNER_ARGS(parse));
 	keys = copyObject(parse);
 	inline_ctes(keys, &kw, true, false);
@@ -675,78 +671,9 @@ plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
 	return runs_agg_scan(stmt) ? stmt : plan_query(SIFT_PLANNER_ARGS(parse));
 }
 
-/*
- * Rewrites that plan no worse (scope-key CTEs inline, HAVING to WHERE, inlined laterals, stripped key tables) plan once: the rewritten statement when it runs the aggregate scan, else the original.
- * The statement with its unread laterals dropped and its json_build_object calls on sift.json_build_object planned, or, when it has shared CTEs or the rewrites of flat_rewrite.c, factor.c, lateral_union.c, union_partial.c or
- * of agg/scope/rewrite.c apply, the plan with the CTEs inline and the rewrites made if that one runs the aggregate scan (a scope read, for the rewrites of a scope alone), and costs no more
- * (within CTE_COST_FUZZ) unless it only moved HAVING conditions to WHERE; grouped sub-selects with pushed keys can use
- * the cheaper plan with or without the scan. The losing plan is freed with its context.
- */
-static void
-run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io, bool *left_partials_io)
-{
-	bool		priced = w->union_collapsed || w->found > w->scope_keys,
-				rows = w->scope_keys > 0,
-				scoped = false,
-				keyed = false,
-				left_partials = false;
-	static const struct
-	{
-		bool	  (*fn) (Query *q);
-		uint8		role;		/* 0: rows, 1: priced, 2: keyed, 3: scoped */
-	}			passes[] = {
-		{sift_agg_all_sublink_rewrite, 1},
-		{sift_agg_having_to_where, 0},
-		{sift_agg_inline_laterals, 0},
-		{sift_agg_inline_mappings, 1},
-		{sift_agg_place_dimension_unnests, 1},
-		{sift_agg_flat_decorrelate, 1},
-		{sift_agg_exists_lookup_rewrite, 1},
-		{sift_agg_invert_parents, 1},
-		{sift_agg_left_join_partials, 1},
-		{sift_agg_factor_constants, 1},
-		{sift_agg_lateral_union, 1},
-		{sift_agg_union_partials, 1},
-		{sift_agg_window_cut, 1},
-		{sift_agg_first_value_distinct, 1},
-		{sift_agg_key_push, 2},
-		{sift_agg_pk_strip, 0},
-		{sift_agg_scope_rewrite, 3},
-		{sift_agg_distinct_semi_scope, 1},
-	};
-
-	for (int i = 0; i < lengthof(passes); i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		if (passes[i].role == 3 && !sift_agg_scope)
-			continue;
-		{
-			const bool	hit = passes[i].fn(alt);
-
-			if (passes[i].fn == sift_agg_left_join_partials)
-				left_partials |= hit;
-			if (passes[i].role == 0)
-				rows |= hit;
-			else if (passes[i].role == 1)
-				priced |= hit;
-			else if (passes[i].role == 2)
-				keyed = hit;
-			else
-				scoped = hit && !priced && w->scope_keys == 0;
-		}
-	}
-	*priced_io = priced | scoped | keyed;
-	*rows_io = rows;
-	*scoped_io = scoped;
-	*keyed_io = keyed;
-	if (left_partials_io != NULL)
-		*left_partials_io = left_partials;
-}
-
 static PlannedStmt *
 plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWalk *w,
-				 bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io, bool *left_partials_io,
-				 void **saved_io, double plain_cost)
+				 CteRewrites *rewrites, void **saved_io, double plain_cost)
 {
 	PlannedStmt *rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(parse));
 	const int	n = list_length(fences);
@@ -770,7 +697,7 @@ plan_with_fences(SIFT_PLANNER_PARAMS, Query *alt_orig, const List *fences, CteWa
 			sift_cte_restore_deferred_fences(fences);
 		}
 		bms_free(hits);
-		run_rewrite_passes(plan_q, w, priced_io, rows_io, scoped_io, keyed_io, left_partials_io);
+		*rewrites = sift_cte_rewrite(plan_q, w->found, w->scope_keys, w->union_collapsed);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(plan_q));
 		if (!partial)
 			break;
@@ -801,15 +728,14 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	List	   *fences;
 	Query	   *alt = prepare_fences(alt_orig, w->deferred_fence_rtes, &fences);
 	PlannedStmt *plain, *rewritten;
-	bool		priced, rows, scoped, keyed, left_partials;
+	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 
-	run_rewrite_passes(alt, w, &priced, &rows, &scoped, &keyed, &left_partials);
-	if (!priced && rows && !equal(alt, parse) && !agg_query_reads_rls(parse))
+	if (!rewrites.priced && rewrites.rows && !equal(alt, parse))
 	{
 		void	   *saved = fences != NIL ? sift_agg_arms_save() : NULL;
 
 		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w,
-									 &priced, &rows, &scoped, &keyed, &left_partials,
+									 &rewrites,
 									 saved != NULL ? &saved : NULL, 0);
 		MemoryContextSwitchTo(caller);
 		if (runs_agg_scan(rewritten))
@@ -830,9 +756,8 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	plain = plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w);
 	if (baseline != NULL)
 		*baseline = plain;
-	if (!priced || equal(alt, parse) ||
-		agg_query_reads_rls(parse) ||
-		(scoped && !keyed && w->found == 0 && sift_agg_scope_planned(plain)))
+	if (!rewrites.priced || equal(alt, parse) ||
+		(rewrites.scoped && !rewrites.keyed && w->found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);
 		return plain;
@@ -843,22 +768,22 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 
 		MemoryContextSwitchTo(cx);
 		rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), alt_orig, fences, w,
-									 &priced, &rows, &scoped, &keyed, &left_partials,
+									 &rewrites,
 									 &saved, plain->planTree->total_cost);
 		MemoryContextSwitchTo(caller);
 		agg_ok = runs_agg_scan(rewritten) ||
-			(!w->union_collapsed && left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
+			(!w->union_collapsed && rewrites.left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
 		if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-			(agg_ok ? (!scoped || sift_agg_scope_planned(rewritten)) &&
-			 ((!w->union_collapsed && (!priced || sift_agg_force)) ||
+			(agg_ok ? (!rewrites.scoped || sift_agg_scope_planned(rewritten)) &&
+			 ((!w->union_collapsed && (!rewrites.priced || sift_agg_force)) ||
 			  no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ)) :
-			 !w->union_collapsed && keyed && !sift_agg_force &&
+			 !w->union_collapsed && rewrites.keyed && !sift_agg_force &&
 			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))
 			return rewritten;
 		{
 			const bool	par_ok = !w->serial_append_needed || !has_parallel_append_stmt(rewritten);
 			const char *cost_arm = par_ok ? (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(plain) ? "scope" :
-				 agg_ok && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
+				 agg_ok && !runs_agg_scan(plain) && (!rewrites.scoped || sift_agg_scope_planned(rewritten)) ? "single" : NULL) : NULL;
 			sift_agg_arms_restore(saved, cost_arm, par_ok ? ((!runs_agg_scan(plain) ? 1U : 0U) | (!sift_agg_scope_planned(plain) ? 2U : 0U)) : 0U, rewritten->planTree->total_cost, plain->planTree->total_cost);
 		}
 	}
@@ -874,10 +799,9 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 	Query	   *alt = prepare_fences(parse, w->deferred_fence_rtes, &fences);
 	PlannedStmt *rewritten;
 	void	   *saved = sift_agg_arms_save();
-	bool		priced, rows, scoped, keyed, left_partials;
+	CteRewrites rewrites = sift_cte_rewrite(alt, w->found, w->scope_keys, w->union_collapsed);
 
-	run_rewrite_passes(alt, w, &priced, &rows, &scoped, &keyed, &left_partials);
-	rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &priced, &rows, &scoped, &keyed, &left_partials,
+	rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
 								 &saved, plain->planTree->total_cost);
 	MemoryContextSwitchTo(caller);
 	/* Forced scan costs cannot establish savings between plans that already serve the same arm. */

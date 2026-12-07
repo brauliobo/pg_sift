@@ -5,9 +5,7 @@
 #include "postgres.h"
 
 #include "access/stratnum.h"
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
-#include "commands/defrem.h"
 #include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -15,6 +13,7 @@
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/lsyscache.h"
+#include "core/opclass.h"
 
 #include "agg/plan/int.h"
 #include "agg/qual/bqual.h"
@@ -119,7 +118,7 @@ compare_qual(const OpExpr *op, SiftPreaggQual *q)
 		(((const Const *) k)->consttype != v->vartype && !sift_int_pair(v->vartype, ((const Const *) k)->consttype) &&
 		 !(sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(((const Const *) k)->consttype) == SAGG_C_TEXT)))
 		return false;
-	family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
+	family = get_opclass_family(sift_default_btree_opclass(v->vartype));
 	strategy = get_op_opfamily_strategy(opno, family);
 	if (strategy == 0)
 		strategy = sift_agg_qual_private_strategy(opno, family);
@@ -160,7 +159,7 @@ in_list_qual(const ScalarArrayOpExpr *sa, SiftPreaggQual *q)
 	if (!OidIsValid(elem_type) || (elem_type != v->vartype && !sift_int_pair(v->vartype, elem_type) &&
 								   !(sift_agg_class(v->vartype) == SAGG_C_TEXT && sift_agg_class(elem_type) == SAGG_C_TEXT)))
 		return false;
-	family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
+	family = get_opclass_family(sift_default_btree_opclass(v->vartype));
 	if (get_op_opfamily_strategy(sa->opno, family) != BTEqualStrategyNumber)
 		return false;
 	get_typlenbyvalalign(elem_type, &len, &byval, &align);

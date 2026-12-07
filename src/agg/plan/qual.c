@@ -5,9 +5,7 @@
 /* check-memory: allow-allocs every list here follows the quals of one statement, not the rows of the table */
 #include "postgres.h"
 
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_operator_d.h"
-#include "commands/defrem.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -15,6 +13,7 @@
 #include "optimizer/prep.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
+#include "core/opclass.h"
 
 #include "agg/ht/ht.h"
 #include "agg/safety.h"
@@ -87,7 +86,7 @@ index_var(const Expr *e, int col)
 static Oid
 col_opfamily(const AggPlan *p, const SiftAggCol *col)
 {
-	return col->jleaf > 0 ? get_opclass_family(GetDefaultOpClass(col->typid, BTREE_AM_OID)) : sift_agg_plan_opfamily(p, col->attno);
+	return col->jleaf > 0 ? get_opclass_family(sift_default_btree_opclass(col->typid)) : sift_agg_plan_opfamily(p, col->attno);
 }
 
 /*
