@@ -122,7 +122,7 @@ open_expr(MemoryContext cx, PlanState *ps, Expr *e, const List *vars)
 }
 
 SiftAggPgExpr *
-sift_agg_pgqual_prepare(MemoryContext cx, PlanState *ps, const List *quals)
+sift_agg_pgqual_prepare(MemoryContext cx, PlanState *ps, const List *quals, bool ordered)
 {
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	List	   *xq = NIL,
@@ -134,7 +134,7 @@ sift_agg_pgqual_prepare(MemoryContext cx, PlanState *ps, const List *quals)
 			xq = lappend(xq, clause);
 	if (xq != NIL)
 	{
-		Expr	   *e = conjunction(xq, &vars);
+		Expr	   *e = conjunction(ordered ? quals : xq, &vars);
 
 		x = open_expr(cx, ps, e, vars);
 	}

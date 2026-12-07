@@ -294,7 +294,7 @@ open_machine(SiftAggBq *bq, MemoryContext cx, List *machine, List **pg)
 }
 
 SiftAggBq *
-sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec)
+sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)
 {
 	SiftAggBq   *bq = MemoryContextAllocZero(cx, sizeof(SiftAggBq));
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -303,27 +303,39 @@ sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Si
 			   *needs_exec = NIL;
 
 	bq->in = *in;
-	foreach_ptr(Expr, clause, quals)
+	if (ordered)
 	{
-		SiftTextQual tq;
-		int			tslot;
+		bool		has_exec = false;
 
-		if ((tslot = text_slot(&bq->in, clause, &tq)) >= 0)
-		{
-			BqText	   *t = push_text(bq, cx);
-
-			t->slot = tslot;
-			t->q = tq;
-		}
-		else if (sift_agg_bq_step(clause) > 0)
-			step_open(bq, cx, clause, push_step(bq, cx));
-		else if (sift_agg_pgexpr_exec((const Node *) clause))
-			needs_exec = lappend(needs_exec, clause);
-		else if (machine_eligible(clause))
-			machine = lappend(machine, clause);
+		foreach_ptr(Expr, clause, quals)
+			has_exec |= sift_agg_pgexpr_exec((const Node *) clause);
+		if (has_exec)
+			needs_exec = list_copy(quals);
 		else
-			pg = lappend(pg, clause);
+			pg = list_copy(quals);
 	}
+	else
+		foreach_ptr(Expr, clause, quals)
+		{
+			SiftTextQual tq;
+			int			tslot;
+
+			if ((tslot = text_slot(&bq->in, clause, &tq)) >= 0)
+			{
+				BqText	   *t = push_text(bq, cx);
+
+				t->slot = tslot;
+				t->q = tq;
+			}
+			else if (sift_agg_bq_step(clause) > 0)
+				step_open(bq, cx, clause, push_step(bq, cx));
+			else if (sift_agg_pgexpr_exec((const Node *) clause))
+				needs_exec = lappend(needs_exec, clause);
+			else if (machine_eligible(clause))
+				machine = lappend(machine, clause);
+			else
+				pg = lappend(pg, clause);
+		}
 	open_machine(bq, cx, machine, &pg);
 	list_free(machine);
 	if (pg != NIL)

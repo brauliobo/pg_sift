@@ -64,7 +64,7 @@ sift_agg_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOp
 		if (!spec->ext->unnest || ops->jsonb == NULL || ops->jsonb->unnest_two_level == NULL)
 			return 0;
 	}
-	else if (!bms_equal(root->all_baserels, rel->relids))
+	else if (!bms_equal(root->all_baserels, rel->reloptkind == RELOPT_OTHER_MEMBER_REL ? rel->top_parent_relids : rel->relids))
 		return 0;
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 		quals = lappend(quals, probe_qual((Node *) ri->clause, &relid));

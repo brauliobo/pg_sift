@@ -345,12 +345,12 @@ setup_bq(AggScan *s, const int *first)
 		sift_agg_input_init_table(&in, s->host);
 	else
 		sift_agg_input_init_rel(&in, s->host);
-	s->bq = sift_agg_bq_open(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec);
+	s->bq = sift_agg_bq_open(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec, s->spec->vqual_ordered);
 	foreach_ptr(Node, q, s->spec->vqual)
 		if (!reads_raising((Node *) q, NULL))
 			uncast = lappend(uncast, q);
 	if (uncast != NIL && list_length(uncast) < list_length(s->spec->vqual))
-		s->bq_uncast = sift_agg_bq_open(CurrentMemoryContext, uncast, &in, bq_col, &cols, s->spec->exec);
+		s->bq_uncast = sift_agg_bq_open(CurrentMemoryContext, uncast, &in, bq_col, &cols, s->spec->exec, false);
 }
 
 static void

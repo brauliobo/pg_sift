@@ -94,6 +94,7 @@ typedef struct SiftAggAggPrice
 	double		selectivity;
 	Cost		open;
 	double		rows_in_units;
+	double		budget_rows;	/* rows_in_units before F2 preagg scaling: the granules workers actually claim */
 	double		granule_rows;	/* the rows of a granule of the index: what a participant of a parallel scan claims at a time */
 } SiftAggAggPrice;
 

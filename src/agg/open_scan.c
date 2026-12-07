@@ -259,7 +259,7 @@ sift_agg_open_scan_run(const SiftAggSpec *spec, SiftAggGroup *group, const SiftS
 		SiftAggInput probe = os->in;
 
 		probe.ncols = 0;
-		bq = sift_agg_bq_open(CurrentMemoryContext, spec->vqual, &probe, bq_col, os, spec->exec);
+		bq = sift_agg_bq_open(CurrentMemoryContext, spec->vqual, &probe, bq_col, os, spec->exec, spec->vqual_ordered);
 	}
 	pipe = pipe_new(os, group);
 	for (int i = 0; i < os->in.ncols; i++)

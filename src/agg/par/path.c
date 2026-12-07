@@ -211,6 +211,8 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double gr
 	answered = sift_agg_preagg_answered(root, rel, ix, spec);
 	if (answered_out != NULL)
 		*answered_out = answered;
+	if (for_budget && answered > 0.0)
+		return Max(rel->rows, price.budget_rows);
 	if (!for_budget && answered > 0.0)
 		return price.rows_in_units;
 	return Max(rel->rows, price.rows_in_units);

@@ -322,12 +322,12 @@ setup_bq(SiftSrcFold *f)
 		sift_agg_input_init_table(&in, f->a.host);
 	else
 		sift_agg_input_init_rel(&in, f->a.host);
-	f->bq = sift_agg_bq_open(f->cx, f->clauses, &in, bq_col, f, f->a.spec->exec);
+	f->bq = sift_agg_bq_open(f->cx, f->clauses, &in, bq_col, f, f->a.spec->exec, f->residual == NIL && f->a.spec->vqual_ordered);
 	foreach_ptr(Node, q, f->clauses)
 		if (!reads_raising(q, NULL))
 			uncast = lappend(uncast, q);
 	if (uncast != NIL && list_length(uncast) < list_length(f->clauses))
-		f->bq_uncast = sift_agg_bq_open(f->cx, uncast, &in, bq_col, f, f->a.spec->exec);
+		f->bq_uncast = sift_agg_bq_open(f->cx, uncast, &in, bq_col, f, f->a.spec->exec, false);
 }
 
 static void

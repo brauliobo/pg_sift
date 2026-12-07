@@ -157,7 +157,7 @@ sift_agg_source_over_quals(MemoryContext cx, SiftAggSource *inner, const SiftAgg
 	q->inner = inner;
 	q->in = *in;
 	q->sel = MemoryContextAllocAligned(cx, sizeof(SiftBatchSel), 64, MCXT_ALLOC_ZERO);
-	q->bq = sift_agg_bq_open(cx, sq->text, &q->in, held_col, q, NULL);
+	q->bq = sift_agg_bq_open(cx, sq->text, &q->in, held_col, q, NULL, false);
 	q->src = (SiftAggSource) {.next = qual_next,.skip = inner->skip != NULL ? qual_skip : NULL,.fetch = qual_fetch,.close = qual_close};
 	return &q->src;
 }

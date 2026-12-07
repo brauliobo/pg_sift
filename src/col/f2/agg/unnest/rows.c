@@ -145,5 +145,5 @@ sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r)
 		sift_agg_input_init_table(&in, u->host);
 	else
 		sift_agg_input_init_rel(&in, u->host);
-	u->bq = sift_agg_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, &cols, u->spec->exec);
+	u->bq = sift_agg_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, &cols, u->spec->exec, u->spec->vqual_ordered);
 }

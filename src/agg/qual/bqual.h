@@ -43,7 +43,7 @@ extern bool sift_agg_bq_runs_pg(const SiftAggInput *in, const Expr *clause);
 typedef const SiftVec *(*SiftAggBqCol) (void *arg, const SiftAggInCol *col);
 
 /* exec: what the node prepared of the clauses that need the executor (agg/pg_exec.h); NULL when it has none */
-extern SiftAggBq *sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec);
+extern SiftAggBq *sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered);
 
 /* The rows of bs the clauses leave: its mask, n_active and all_active are set */
 extern void sift_agg_bq_filter(SiftAggBq *bq, SiftBatchSel *bs);

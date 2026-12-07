@@ -860,6 +860,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 		b.f_prune = Min(b.f_prune, Min(spec->key_share * sift_agg_off_key_prune(root, rel, ix, join_range_share, &sel) + spec->key_runs / b.granules, 1.0));
 		b.surv = Min(b.surv, Max(spec->key_share * sel * b.table_rows, 1.0));
 	}
+	price.budget_rows = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
 	{
 		const double g_rows = b.table_rows / b.granules;

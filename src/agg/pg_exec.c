@@ -23,7 +23,7 @@ sift_agg_exec_begin(SiftAggSpec *spec, PlanState *ps)
 	MemoryContext old = MemoryContextSwitchTo(cx);
 
 	x->ps = ps;
-	x->qual = sift_agg_pgqual_prepare(cx, ps, spec->vqual);
+	x->qual = sift_agg_pgqual_prepare(cx, ps, spec->vqual, spec->vqual_ordered);
 	x->heap_qual = spec->ext != NULL ? ExecInitQual(spec->ext->heap_where, ps) : NULL;
 	MemoryContextSwitchTo(old);
 	x->item = MemoryContextAllocZero(cx, Max(nitems, 1) * sizeof(SiftAggPgExpr *));

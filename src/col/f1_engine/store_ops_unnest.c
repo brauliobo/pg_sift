@@ -440,7 +440,7 @@ setup_bq(UnRun *u, Relation host)
 		sift_agg_input_init_table(&in, host);
 	else
 		sift_agg_input_init_rel(&in, host);
-	u->bq = sift_agg_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, u, u->spec->exec);
+	u->bq = sift_agg_bq_open(CurrentMemoryContext, u->spec->vqual, &in, bq_col, u, u->spec->exec, u->spec->vqual_ordered);
 }
 
 static void
