@@ -343,7 +343,7 @@ sift_cte_projection_source(const Query *q, const List *stack, Index rti, bool cr
 		return cross && rte->securityQuals == NIL && !rte->lateral &&
 			sift_cte_fold_spine_expr((Node *) rte->values_lists, &folded) && !agg_node_may_raise(folded);
 	}
-	if (!rte_subquery(q, stack, rti, !cross, &sub, &sub_stack))
+	if (!rte_subquery(q, stack, rti, false, &sub, &sub_stack))
 		return false;
 	sub_stack = list_delete_first(sub_stack);
 	ok = sift_cte_series_nonempty(sub, sub_stack) ||

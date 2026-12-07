@@ -7,6 +7,7 @@
 #include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/prep.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 
@@ -31,6 +32,7 @@ typedef struct ProjectionWalk
 	AttrNumber	column;
 	bool		predicate;
 	bool		nulling_join;
+	const Bitmapset *lrels, *rrels;
 	const Bitmapset *spine;
 } ProjectionWalk;
 
@@ -176,14 +178,21 @@ static bool
 full_join_may_reduce(const JoinExpr *j, const ProjectionWalk *w)
 {
 	/* Reduction can turn match conditions into input restrictions. */
+	Relids		lrels = get_relids_in_jointree(j->larg, true, true);
+	Relids		rrels = get_relids_in_jointree(j->rarg, true, true);
 	ProjectionWalk filter = {
 		.top = w->top,
 		.owner = w->scope->query,
 		.leaf_rti = (Index) j->rtindex,
 		.nulling_join = true,
+		.lrels = lrels,
+		.rrels = rrels,
 	};
+	bool		reduces = projection_walk((Node *) w->top, &filter);
 
-	return projection_walk((Node *) w->top, &filter);
+	bms_free(lrels);
+	bms_free(rrels);
+	return reduces;
 }
 
 static bool
@@ -196,7 +205,7 @@ join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
 		if (!w->nulling_join && j->jointype == JOIN_FULL)
 			return predicate_reads_column(j->quals, w) && full_join_may_reduce(j, w);
 	}
-	if (w->spine == NULL || j->jointype != JOIN_LEFT)
+	if (w->nulling_join || w->spine == NULL || j->jointype != JOIN_LEFT)
 		return predicate_reads_column(j->quals, w);
 
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
@@ -268,12 +277,19 @@ projection_walk(Node *n, ProjectionWalk *w)
 	}
 	if (w->nulling_join && IsA(n, CoalesceExpr))
 	{
-		List	   *args = castNode(CoalesceExpr, n)->args;
+		const List *args = castNode(CoalesceExpr, n)->args;
 
-		/* Null-extended Vars keep COALESCE intact through PostgreSQL's simplifier. */
-		if (list_length(args) == 2 && IsA(linitial(args), Var) && IsA(lsecond(args), Var) &&
-			var_nulled_by_join(linitial_node(Var, args), w) && var_nulled_by_join(lsecond_node(Var, args), w))
-			return false;
+		if (list_length(args) == 2 && IsA(linitial(args), Var) && IsA(lsecond(args), Var))
+		{
+			const Var  *a = linitial_node(Var, args);
+			const Var  *b = lsecond_node(Var, args);
+
+			/* Null-extended Vars keep COALESCE intact through PostgreSQL's simplifier. */
+			if (var_nulled_by_join(a, w) && var_nulled_by_join(b, w) &&
+				((bms_is_member(a->varno, w->lrels) && bms_is_member(b->varno, w->rrels)) ||
+				 (bms_is_member(a->varno, w->rrels) && bms_is_member(b->varno, w->lrels))))
+				return false;
+		}
 	}
 	if (IsA(n, RangeTblEntry))
 	{
