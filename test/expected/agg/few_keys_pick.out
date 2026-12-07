@@ -59,7 +59,7 @@ FROM generate_series(1, 4) sub, LATERAL fk_plan(sub, 'on') a, LATERAL fk_plan(su
  scope | parents |  plan   | within_normal_cost | rows_unlike_normal 
 -------+---------+---------+--------------------+--------------------
      1 |       1 | normal  | t                  |                  0
-     2 |       3 | normal  | t                  |                  0
+     2 |       3 | SiftAgg | t                  |                  0
      3 |      40 | SiftAgg | t                  |                  0
      4 |      10 | normal  | t                  |                  0
 (4 rows)

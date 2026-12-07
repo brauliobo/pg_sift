@@ -8,6 +8,7 @@
 #include "catalog/pg_statistic_ext_d.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/restrictinfo.h"
@@ -693,24 +694,99 @@ stats_groups(PlannerInfo *root, RelOptInfo *rel, const Var *v, const Node *e)
 	return span_groups(root, rel, v, e, lo, hi, isdefault ? -1 : ndv);
 }
 
+typedef struct ShiftedCalCtx
+{
+	Index		relid;
+	bool		ok;
+} ShiftedCalCtx;
+
+static Node *
+strip_other_vars(Node *n, ShiftedCalCtx *ctx)
+{
+	if (n == NULL || !ctx->ok)
+		return n;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup != 0)
+		{
+			ctx->ok = false;
+			return n;
+		}
+		return v->varno == ctx->relid ? copyObject(n) : (Node *) makeNullConst(v->vartype, v->vartypmod, v->varcollid);
+	}
+	return expression_tree_mutator(n, strip_other_vars, ctx);
+}
+
 /*
  * the groups of a calendar key of one date or timestamp column (date_trunc, extract): the units its span holds, where PostgreSQL counts the column's values; the span of its leaf in view,
- * else of the statistics of PostgreSQL (a table, a column the view has no range of); -1: no such key
+ * else of the statistics of PostgreSQL (a table, a column the view has no range of); -1: no such key. When the calendar key is shifted by columns of joined relations, count the units per
+ * tuple of those relations (multiplying by the rows of any relation not already keyed in the GROUP BY).
  */
 static double
-calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const Node *e)
+calendar_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const Node *e, Relids dim_key_rels)
 {
 	List	   *vars = pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS);
-	const Var  *v = list_length(vars) == 1 ? linitial(vars) : NULL;
-	const int	leaf = view != NULL && v != NULL ? leaf_of(ix, rel->relid, (Node *) v) : -1;
-	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
+	const Var  *v = NULL;
+	Relids		other_rels = NULL;
+	bool		ok = true;
+	double		scale = 1.0,
+				g;
+	const Node *cal_e = e;
 
+	foreach_node(Var, x, vars)
+	{
+		if (x->varlevelsup != 0)
+		{
+			ok = false;
+			break;
+		}
+		if (x->varno == rel->relid)
+		{
+			if (v != NULL && !equal(v, x))
+			{
+				ok = false;
+				break;
+			}
+			v = x;
+		}
+		else
+			other_rels = bms_add_member(other_rels, x->varno);
+	}
 	list_free(vars);
-	if (v == NULL || (v->vartype != DATEOID && v->vartype != TIMESTAMPOID && v->vartype != TIMESTAMPTZOID))
+	if (!ok || v == NULL || (v->vartype != DATEOID && v->vartype != TIMESTAMPOID && v->vartype != TIMESTAMPTZOID))
+	{
+		bms_free(other_rels);
 		return -1;
-	if (cs == NULL || !(cs->flags & SIFT_CSTAT_HAS_RANGE))
-		return stats_groups(root, rel, v, e);
-	return span_groups(root, rel, v, e, cs->min_i64, cs->max_i64, cs->flags & SIFT_CSTAT_HAS_NDV ? cs->ndv_est : -1);
+	}
+	if (other_rels != NULL)
+	{
+		int			r = -1;
+		ShiftedCalCtx ctx = {rel->relid, true};
+
+		while ((r = bms_next_member(other_rels, r)) >= 0)
+			if (r >= root->simple_rel_array_size || root->simple_rel_array[r] == NULL)
+			{
+				bms_free(other_rels);
+				return -1;
+			}
+			else if (!bms_is_member(r, dim_key_rels))
+				scale *= Max(root->simple_rel_array[r]->rows, 1.0);
+		cal_e = strip_other_vars(unconstify(Node *, e), &ctx);
+		bms_free(other_rels);
+		if (!ctx.ok)
+			return -1;
+	}
+	{
+		const int	leaf = view != NULL ? leaf_of(ix, rel->relid, (const Node *) v) : -1;
+		const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
+
+		g = cs == NULL || !(cs->flags & SIFT_CSTAT_HAS_RANGE) ?
+			stats_groups(root, rel, v, cal_e) :
+			span_groups(root, rel, v, cal_e, cs->min_i64, cs->max_i64, cs->flags & SIFT_CSTAT_HAS_NDV ? cs->ndv_est : -1);
+	}
+	return g > 0 ? g * scale : -1;
 }
 
 /* the distinct values of an integer leaf over rows; -1: its statistics have none */
@@ -741,7 +817,7 @@ modulo_groups(const RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStats
 /* the groups of one key over rows: the distinct values of its leaf that the predicates q of the table leave, over the rows its quals keep, the units of a calendar key,
  * or the remainders of a modulo; -1: unknown */
 static double
-key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftCardQuery *q, const Node *e, double rows)
+key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCardStatsView *view, const SiftCardQuery *q, const Node *e, double rows, Relids dim_key_rels)
 {
 	const int	leaf = view != NULL ? leaf_of(ix, rel->relid, e) : -1;
 	const SiftColCardStats *cs = leaf >= 0 ? sift_card_col(view, (uint32) leaf) : NULL;
@@ -750,7 +826,7 @@ key_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sif
 	if (leaf >= 0)
 		return cs != NULL && (cs->flags & SIFT_CSTAT_HAS_NDV) ?
 			sift_card_ndv(leaf_values(q, cs, leaf), Max((double) view->total_live_rows * own_quals_sel(root, rel, (const Var *) e), 1.0), rows) : -1;
-	if ((g = calendar_groups(root, rel, ix, view, e)) > 0)
+	if ((g = calendar_groups(root, rel, ix, view, e, dim_key_rels)) > 0)
 		return Min(g, rows);
 	return view != NULL ? modulo_groups(rel, ix, view, e, rows) : -1;
 }
@@ -796,15 +872,34 @@ sift_agg_card_groups(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix,
 				known = 0;
 	SiftAggCardQuery cq = {0};
 
+	Relids		dim_key_rels = NULL;
+
 	if (may_leak(root, rel) || list_length(group_exprs) > SIFT_CARD_MAX_PREDS)
 		return -1;
+	foreach_ptr(Node, e, (List *) group_exprs)
+	{
+		List	   *vars = pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS);
+		bool		dim_only = vars != NIL;
+
+		foreach_node(Var, v, vars)
+			if (v->varlevelsup != 0 || v->varno == rel->relid)
+			{
+				dim_only = false;
+				break;
+			}
+		if (dim_only)
+			foreach_node(Var, v, vars)
+				dim_key_rels = bms_add_member(dim_key_rels, v->varno);
+		list_free(vars);
+	}
 	if (view != NULL)
 		sift_agg_card_query(rel->baserestrictinfo, rel->relid, ix, &cq);
 	foreach_ptr(Node, e, (List *) group_exprs)
 	{
-		d[n] = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows);
+		d[n] = key_groups(root, rel, ix, view, &cq.q, strip_relabel(e), rows, dim_key_rels);
 		known += d[n++] >= 0;
 	}
+	bms_free(dim_key_rels);
 	if (cq.vals != NULL)
 		pfree(cq.vals);
 	list_free(cq.rest);
