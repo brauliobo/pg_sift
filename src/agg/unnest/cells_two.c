@@ -382,12 +382,11 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
 	if (x == NULL || !x->unnest ||
-		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(inner, unused_left_dim, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
+		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(inner, unused_left_dim, ext, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
 		(!allow_ext && (x->nrcol != 0 || x->jexpr != NIL)) ||
 		(x->jexpr == NIL && x->nrcol != 0 && dead_left_dim < 0) || (x->kexpr != NIL && dead_left_dim < 0) || x->ntests != 0 ||
 		x->series.lo > 0 || x->late_joined ||
-		(x->resid != NIL && (!allow_ext || dead_left_dim < 0 || mapped_rcol < 0 || ext == NULL ||
-							 !sift_agg_two_dead_resid_ok(x, mapped_rcol, ext))) ||
+		(!allow_ext && x->resid != NIL) ||
 		x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	if (inner->vqual != NIL && !sift_agg_cells_vqual_ok(inner, sift_agg_cells_range_dim(x)))
@@ -504,14 +503,13 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 					nn_cols = 0;
 
 		two_elem_where_cols(x->elem_where, &other_cols, &nn_cols);
-		ext->dead_lookup.raw_elem_cols = raw_elem_keys | other_cols | nn_cols;
+		ext->dead_lookup.raw_elem_cols |= raw_elem_keys | other_cols | nn_cols;
 		nn_cols &= ~(*elem_dims | other_cols);
 		if (pg_popcount64(nn_cols) > 1 || (nn_cols != 0 && x->elem.col_leaf[pg_rightmost_one_pos64(nn_cols)] < 0))
 			return false;
 		ext->elem_where_cols = other_cols;
 		ext->elem_notnull_cols = nn_cols;
 		ext->lookup_dim = lookup_dim;
-		sift_two_dead_lookup(x, dead_left_dim, mapped_rcol, ext);
 		ext->mapped_raw_leaf = mapped_rcol >= 0 ? x->rcol[mapped_rcol].jleaf - 1 : -1;
 		ext->jexpr_mask = ext_jexpr_mask;
 		ext->derive_mask = ext_derive_mask;
@@ -853,7 +851,7 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 
 	if (ext_out != NULL)
 	{
-		*ext_out = (SiftTwoExtPlan) {.base = {.month_key_idx = -1},.magic = SIFT_TWO_EXT_MAGIC,.month_date_rcol = -1,.month_iv_pay = -1,.filter_ecol = -1,.lookup_dim = -1,.dead_left_dim = -1,.mapped_raw_leaf = -1,.pair_disjoint_ecol = -1,.outer_inputs = outer_inputs,.spine_cell_keys = spine_cell_keys};
+		*ext_out = (SiftTwoExtPlan) {.base = {.month_key_idx = -1},.magic = SIFT_TWO_EXT_MAGIC,.month_date_rcol = -1,.month_iv_pay = -1,.filter_ecol = -1,.lookup_dim = -1,.mapping_entity_dim = -1,.dead_left_dim = -1,.mapped_raw_leaf = -1,.pair_disjoint_ecol = -1,.outer_inputs = outer_inputs,.spine_cell_keys = spine_cell_keys};
 		memset(ext_out->jexpr_elem_slot, -1, sizeof(ext_out->jexpr_elem_slot));
 	}
 	else

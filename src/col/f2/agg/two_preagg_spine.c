@@ -139,6 +139,12 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 				return false;
 			continue;
 		}
+		if (ext != NULL && d == ext->mapping_entity_dim)
+		{
+			if (dim->shape.mode != SAGG_J_INNER_EQUI || dim->shape.on || !sift_agg_ldim_keys_unique(dim))
+				return false;
+			continue;
+		}
 		if (dim->shape.mode == SAGG_J_RANGE_SMALL && !dim->shape.on)
 			continue;
 		if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
@@ -244,6 +250,12 @@ two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftAggSpec *out
 {
 	const SiftStarDim *dim;
 
+	if (ext->mapping_entity_dim >= 0)
+	{
+		dim = sift_agg_star_dim(star, ext->mapping_entity_dim);
+		if (dim == NULL || !sift_agg_ldim_keys_unique(dim))
+			return false;
+	}
 	if (ext->lookup_dim < 0)
 		return true;
 	dim = sift_agg_star_dim(star, ext->lookup_dim);
@@ -476,6 +488,13 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 		ctx->sp.lookup_unique_ok = lookup_distinct_ok(ctx->sp.lookup_star, ctx->outer_spec, ext);
 		if (!ctx->sp.lookup_unique_ok)
 			return false;
+	}
+	if (ext->mapping_entity_dim >= 0)
+	{
+		const int ed = ext->mapping_entity_dim;
+
+		ctx->sp.entity_star = u->pipe->dim[ed];
+		ctx->sp.entity_raw_leaf = u->cols[u->pipe->fslot[ed][0]].leaf;
 	}
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		if (ext->keys[i].kind == STWO_KEY_ATTR)

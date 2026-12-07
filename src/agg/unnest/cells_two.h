@@ -89,6 +89,7 @@ typedef struct SiftTwoExtPlan
 	int			filter_ecol;	/* companion filter element column (-1: none) */
 	int			agg_fclause[SIFT_TWO_CELLS_MAX_AGGS]; /* >0: inner filter idx */
 	int			lookup_dim;		/* inner SAGG_J_INNER_EQUI lookup dim (-1: none) */
+	int			mapping_entity_dim;
 	uint32		lookup_pay_mask;
 	uint32		common_lookup_pay_mask;
 	bool		has_lookup_jexpr;
@@ -121,13 +122,11 @@ extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer
 									 SiftTwoExtPlan *out);
 extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
 extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
-extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, int *lookup_dim_out,
-										int *dead_left_out, int *mapped_rcol_out);
+extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext,
+										int *lookup_dim_out, int *dead_left_out, int *mapped_rcol_out);
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
-extern void sift_two_dead_lookup(const SiftAggExt *x, int dim, int mapped_rcol, SiftTwoExtPlan *ext);
 extern bool sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out);
 extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDeadLookup *lookup, MemoryContext cx);
-extern bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan *ext);
 
 struct TwoIdMap;
 extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec,

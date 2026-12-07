@@ -14,6 +14,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "port/pg_bitutils.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 
@@ -185,13 +186,32 @@ sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated)
 	return true;
 }
 
+static bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan *ext);
+static void build_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan *ext);
+
+static int
+mapping_entity_dim(const SiftTwoDeadLookup *lookup, uint32 dims)
+{
+	uint32		entity_dims = 0;
+
+	for (uint32 m = lookup->key_mask; m != 0; m &= m - 1)
+	{
+		const SiftAggCol *key = &lookup->key[pg_rightmost_one_pos32(m)];
+
+		if (key->src == SAGG_SRC_DIM && key->dim < SIFT_STAR_MAX_DIMS)
+			entity_dims |= dims & (UINT32_C(1) << key->dim);
+	}
+	return pg_popcount32(entity_dims) == 1 ? pg_rightmost_one_pos32(entity_dims) : -1;
+}
+
 bool
-sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, int *lookup_dim_out,
+sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext, int *lookup_dim_out,
 							int *dead_left_out, int *mapped_rcol_out)
 {
 	const SiftAggExt *x = inner->ext;
 	const SiftAggScopeRoute *route = inner->route;
 	bool		has_range = false;
+	uint32		lookup_dims = 0;
 
 	*lookup_dim_out = -1;
 	*dead_left_out = -1;
@@ -217,12 +237,25 @@ sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, int *
 		}
 		else if ((xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI) && xd->npay == 0)
 			continue;
-		else if (xd->mode == SAGG_J_INNER_EQUI && *lookup_dim_out < 0 &&
+		else if (xd->mode == SAGG_J_INNER_EQUI &&
 				 xd->npay > 0 && (sift_agg_class(xd->ftype[0]) == SAGG_C_I32 || sift_agg_class(xd->ftype[0]) == SAGG_C_I64))
-			*lookup_dim_out = d;
+			lookup_dims |= UINT32_C(1) << d;
 		else
 			return false;
 	}
+	if (x->resid != NIL && (*dead_left_out < 0 || *mapped_rcol_out < 0 || !sift_agg_two_dead_resid_ok(x, *mapped_rcol_out, ext)))
+		return false;
+	build_dead_lookup(x, *dead_left_out, *mapped_rcol_out, ext);
+	if (pg_popcount32(lookup_dims) == 2)
+	{
+		ext->mapping_entity_dim = mapping_entity_dim(&ext->dead_lookup, lookup_dims);
+		if (ext->mapping_entity_dim >= 0)
+			lookup_dims &= ~(UINT32_C(1) << ext->mapping_entity_dim);
+	}
+	if (pg_popcount32(lookup_dims) > 1)
+		return false;
+	if (lookup_dims != 0)
+		*lookup_dim_out = pg_rightmost_one_pos32(lookup_dims);
 	return true;
 }
 
@@ -282,8 +315,8 @@ resid_arg(const Node *q)
 	return NULL;
 }
 
-void
-sift_two_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan *ext)
+static void
+build_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan *ext)
 {
 	SiftTwoDeadLookup *out = &ext->dead_lookup;
 	const SiftAggXDim *dim;
@@ -365,7 +398,7 @@ sift_two_dead_lookup(const SiftAggExt *x, int d, int mapped_rcol, SiftTwoExtPlan
 	}
 }
 
-bool
+static bool
 sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, SiftTwoExtPlan *ext)
 {
 	foreach_ptr(Node, original, x->resid)

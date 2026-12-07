@@ -25,6 +25,7 @@
 #include "col/f2/lookup/decl.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/preagg/elem.h"
+#include "core/catname.h"
 #include "core/memtrack.h"
 #include "core/compat.h"
 
@@ -389,7 +390,7 @@ sift_derived_list_prepare(Relation index)
 static bool *
 derived_row_dims(Relation index, const SiftColSchema *schema, int ncols)
 {
-	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	Relation	heap = table_open(sift_rel_must_exist(index->rd_index->indrelid), AccessShareLock);
 	Bitmapset  *pk = RelationGetIndexAttrBitmap(heap, INDEX_ATTR_BITMAP_PRIMARY_KEY);
 	bool	   *dims = palloc_array(bool, ncols);
 

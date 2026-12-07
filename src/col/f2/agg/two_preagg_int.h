@@ -36,6 +36,14 @@ typedef struct TwoJExpr
 	Oid			in_typid[SIFT_AGG_MAX_COLS];
 } TwoJExpr;
 
+typedef struct TwoLookupKey
+{
+	int			dim;
+	int			zleaf;
+	const SiftZone *zones;
+	bool		zones_done;
+} TwoLookupKey;
+
 typedef struct TwoPartBind
 {
 	struct TwoPartBind *next;
@@ -63,10 +71,8 @@ typedef struct TwoPartBind
 	int			jattr_zleaf[SIFT_AGG_MAX_KEYS * 2];
 	const SiftZone *jattr_zones[SIFT_AGG_MAX_KEYS * 2];
 	bool		jattr_zones_done[SIFT_AGG_MAX_KEYS * 2];
-	int			lookup_dim;		/* cube dim for lookup_key_leaf, -1: zone-const */
-	int			lookup_zleaf;	/* physical leaf for zone-const lookup key */
-	const SiftZone *lookup_zones;
-	bool		lookup_zones_done;
+	TwoLookupKey lookup_key;
+	TwoLookupKey entity_key;
 	int			mapped_zleaf;	/* physical leaf for mapped_raw_leaf, -1: none */
 	const SiftZone *mapped_zones;
 	bool		mapped_zones_done;
@@ -107,6 +113,8 @@ typedef struct TwoSpineState
 	ExprState  *spine_expr[SIFT_AGG_MAX_KEYS];
 	const SiftStarDim *lookup_star;
 	int			lookup_raw_leaf;
+	const SiftStarDim *entity_star;
+	int			entity_raw_leaf;
 	bool		lookup_unique_ok;
 	int			attr_raw_leaf[SIFT_AGG_MAX_KEYS];
 	int			spine_attr_raw_leaf[SIFT_STAR_MAX_KEYS];
@@ -176,6 +184,7 @@ extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext)
 extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *score_io);
 extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 									   const SiftPreaggGran *gran, uint32 nmatch);
+extern bool two_preagg_entity_present(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
 extern uint32 two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
 									   uint32 *rows_out, uint32 cap);
 extern uint64 two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, int agg);

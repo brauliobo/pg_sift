@@ -200,8 +200,6 @@ bind_cubes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggPart *pp
 		if (!two_preagg_bind_ext_part(ctx, o, cd, &cand, &cand.score) ||
 			!two_preagg_bind_jexpr_part(ctx, o, cd, &cand, &cand.score))
 			continue;
-		if (ctx->ext != NULL && ctx->ext->lookup_dim >= 0 && cand.lookup_dim < 0)
-			cand.score += 50;
 		if ((!derived && cand.score >= pb->score) || !bind_aggs(ctx, o, cd, &cand))
 			continue;
 		cand.score += sift_agg_preagg_dist_score(cand.dist_mode, ctx->plan->naggs);
@@ -499,7 +497,7 @@ cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDes
 		}
 	if (ctx->pb.nn_meas >= 0 && cell_fcnt(cd, &ctx->pb, grp) == 0)
 		return false;
-	return ctx->eev == NULL || elem_where_passes(ctx, grp);
+	return two_preagg_entity_present(ctx, o, grp) && (ctx->eev == NULL || elem_where_passes(ctx, grp));
 }
 
 bool
