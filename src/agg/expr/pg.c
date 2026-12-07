@@ -501,7 +501,7 @@ cacheable_expr_walker(Node *n, CacheOkCtx *c)
 					c->ok = false;
 					return true;
 				}
-				subp = list_nth_node(Plan, c->ps->state->es_plannedstmt->subplans, sp->plan_id - 1);
+				subp = (Plan *) list_nth(c->ps->state->es_plannedstmt->subplans, sp->plan_id - 1);
 				if (!bms_is_empty(subp->extParam))
 				{
 					c->ok = false;

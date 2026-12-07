@@ -891,7 +891,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 {
 	Query	   *body = castNode(Query, cte->ctequery);
 	Query	   *chk_body = sift_cte_resolve_values_rtes(body, list_make1((void *) owner));
-	Query		rest = *copyObject(chk_body);
+	Query		rest = *(Query *) copyObject(chk_body);
 	int			depth = 0;
 	Bitmapset  *raising = NULL,
 			   *folded = NULL;
