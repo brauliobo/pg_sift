@@ -486,7 +486,7 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 			const bool	is_key = col->kind == SIFT_CELL_INT && col->hint == SIFT_CHINT_AUTO && !col->astext &&
 				(c == ent_col || c == mon_col);
 
-			if (ci[c].dkind != SIFT_PDIM_NULLFLAG && !is_key)
+			if (ci[c].card > 1 && ci[c].card < (uint32) rows->nrows && ci[c].dkind != SIFT_PDIM_NULLFLAG && !is_key)
 			{
 				cand_dims[ncand] = c;
 				cand_kinds[ncand++] = (uint8) ci[c].dkind;

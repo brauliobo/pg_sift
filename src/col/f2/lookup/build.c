@@ -1,6 +1,8 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
+#include "access/sysattr.h"
+#include "access/table.h"
 #include "access/parallel.h"
 #include "access/tableam.h"
 #include "catalog/pg_am_d.h"
@@ -63,6 +65,7 @@ struct SiftDerivedListBuild
 	SiftListLookupResolved r;
 	SiftDerivedListHdr h;
 	const SiftColSchema *schema;
+	bool	   *row_dims;
 	const SiftPreaggDecl *decl;
 	int			ncols;
 	const uint16 *sort_cols;
@@ -383,6 +386,28 @@ sift_derived_list_prepare(Relation index)
 	return view;
 }
 
+static bool *
+derived_row_dims(Relation index, const SiftColSchema *schema, int ncols)
+{
+	Relation	heap = table_open(index->rd_index->indrelid, AccessShareLock);
+	Bitmapset  *pk = RelationGetIndexAttrBitmap(heap, INDEX_ATTR_BITMAP_PRIMARY_KEY);
+	bool	   *dims = palloc_array(bool, ncols);
+
+	for (int c = 0; c < ncols; c++)
+	{
+		const SiftColDef *d = &schema->cols[c];
+		const int	att = index->rd_index->indkey.values[d->attno - 1];
+
+		dims[c] = d->parent < 0 && d->kind == SIFT_COLK_SCALAR && !sift_col_def_is_wide(d) &&
+			!(d->flags & SIFT_COLD_DERIVED) && d->type != SIFT_COLT_DATE &&
+			d->type != SIFT_COLT_TIMESTAMP && d->type != SIFT_COLT_TIMESTAMPTZ &&
+			!bms_is_member(att - FirstLowInvalidHeapAttributeNumber, pk);
+	}
+	bms_free(pk);
+	table_close(heap, AccessShareLock);
+	return dims;
+}
+
 SiftDerivedListBuild *
 sift_derived_list_begin(Relation index, int ncols, const uint16 *sort_cols, int nsort, const SiftPreaggDecl *decl, const SiftDerivedListBuildView *view)
 {
@@ -409,6 +434,7 @@ sift_derived_list_begin(Relation index, int ncols, const uint16 *sort_cols, int 
 	b->schema = sift_col_rel(index)->schema;
 	b->decl = decl;
 	b->ncols = ncols;
+	b->row_dims = derived_row_dims(index, b->schema, ncols);
 	b->sort_cols = sort_cols;
 	b->nsort = nsort;
 	b->owner = index->rd_rel->relowner;
@@ -593,7 +619,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 				month = c;
 				break;
 			}
-		if (sift_pag_plan_derived(&rows, adict, &plan, b->r.fk, month, b->h.n_out, b->r.raw))
+		if (sift_pag_plan_derived(&rows, adict, &plan, b->r.fk, month, b->h.n_out, b->r.raw, b->row_dims))
 		{
 			MemoryContextSwitchTo(b->cx);
 			b->pa = sift_preagg_v2_begin(&plan, 1, NULL);
