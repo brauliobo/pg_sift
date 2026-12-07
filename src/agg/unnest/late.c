@@ -88,9 +88,9 @@ sift_agg_late_joined(const SiftAggExt *x)
 	return false;
 }
 
-/* an item that reads what the pair does not hold raises only when it may read the late column: count(*) FILTER (WHERE d.flag AND e->>'kind' = 'b') reads none */
+/* an item that reads what the pair does not hold raises only when it may read the late column: count(*) FILTER (WHERE d.flag AND e->>'kind' = 'b') reads none; a FILTER reading foreign columns refuses */
 static List *
-item_of(const AggPlan *p, Expr *filter, List *args)
+item_of(const AggPlan *p, Expr *filter, List *args, bool *ok)
 {
 	ToExec		t = {.fact = p->rel->relid,.elem = p->elem_rel->relid};
 	Node	   *f = to_exec((Node *) filter, &t);
@@ -99,8 +99,15 @@ item_of(const AggPlan *p, Expr *filter, List *args)
 	if (!t.elem_read)
 		return NIL;
 	if (!t.foreign)
-		return list_make2(f, a);
-	return reads_late((Node *) list_make2(filter, args), unconstify(AggPlan *, p)) ? always() : NIL;
+		return list_make2(f != NULL ? f : (Node *) makeBoolConst(true, false), a);
+	if (!reads_late((Node *) list_make2(filter, args), unconstify(AggPlan *, p)))
+		return NIL;
+	if (filter != NULL)
+	{
+		*ok = false;
+		return NIL;
+	}
+	return always();
 }
 
 static bool
@@ -113,17 +120,18 @@ has_late_column(const SiftAggXElem *e)
 }
 
 List *
-sift_agg_late_probe_plan(const AggPlan *p)
+sift_agg_late_probe_plan(const AggPlan *p, bool *ok)
 {
 	List	   *items = NIL;
 	List	   *item;
 
+	*ok = true;
 	if (!has_late_column(&p->xseed->elem) || p->xseed->late_joined)
 		return NIL;
 	if (p->elem_rel == NULL)
 		return list_make1(always());
 	foreach_ptr(Expr, key, sift_agg_group_exprs_of(p->root))
-		if ((item = item_of(p, (Expr *) makeBoolConst(true, false), list_make1(key))) != NIL)
+		if ((item = item_of(p, NULL, list_make1(key), ok)) != NIL)
 			items = lappend(items, item);
 	foreach_ptr(Node, n, pull_var_clause((Node *) list_make2(p->out->reltarget->exprs, p->root->parse->havingQual), PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS))
 	{
@@ -134,7 +142,7 @@ sift_agg_late_probe_plan(const AggPlan *p)
 			continue;
 		foreach_node(TargetEntry, te, a->args)
 			args = lappend(args, te->expr);
-		if ((item = item_of(p, a->aggfilter != NULL ? a->aggfilter : (Expr *) makeBoolConst(true, false), args)) != NIL)
+		if ((item = item_of(p, a->aggfilter, args, ok)) != NIL)
 			items = lappend(items, item);
 	}
 	return items;

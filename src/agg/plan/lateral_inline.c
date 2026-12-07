@@ -223,16 +223,20 @@ static bool
 raising_inline_ok(Query *q, Inline *in, JoinExpr *j)
 {
 	Relids		items = NULL;
+	Relids		qvars;
+	Relids		jvars;
 
 	if (bms_is_empty(in->raising))
 		return true;
 	if (list_length(q->jointree->fromlist) != 1 || linitial(q->jointree->fromlist) != j || !table_rows(q, j->larg, &items) ||
-		bms_overlap(pull_varnos(NULL, q->jointree->quals), items) || bms_overlap(pull_varnos(NULL, j->quals), items) || (!q->hasAggs && q->groupClause == NIL) ||
-		q->hasWindowFuncs || q->hasTargetSRFs || q->groupingSets != NIL || checkExprHasSubLink(q->jointree->quals) || checkExprHasSubLink(j->quals))
+		(!q->hasAggs && q->groupClause == NIL) || q->hasWindowFuncs || q->hasTargetSRFs || q->groupingSets != NIL ||
+		checkExprHasSubLink(q->jointree->quals) || checkExprHasSubLink(j->quals))
 		return false;
-	cols_walker(q->jointree->quals, in);
-	cols_walker(j->quals, in);
-	if (!bms_is_empty(in->read))
+	qvars = pull_varnos(NULL, q->jointree->quals);
+	jvars = pull_varnos(NULL, j->quals);
+	if (bms_overlap(qvars, items) || bms_overlap(jvars, items) ||
+		bms_is_member(in->rti, qvars) || bms_is_member(in->rti, jvars) ||
+		(in->jrti != 0 && (bms_is_member(in->jrti, qvars) || bms_is_member(in->jrti, jvars))))
 		return false;
 	cols_walker((Node *) q->targetList, in);
 	cols_walker(q->havingQual, in);

@@ -100,5 +100,112 @@ SELECT * FROM check_query('child union short-circuit', $q$
  JOIN LATERAL (SELECT 'all' AS category UNION SELECT CASE WHEN f.id < 20000 AND r.value::int > 3 THEN 'high' ELSE 'low' END) c ON true
  WHERE f.id <= 20001 GROUP BY 1
 $q$);
+-- Filtered lateral_union arms (WHERE c.ok / ON c.ok) must not dispatch arms unconditionally.
+SELECT * FROM check_query('child union all where c.ok float8', $q$
+ SELECT count(*), sum(c.v)
+ FROM facts f
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ JOIN LATERAL (
+   SELECT true AS ok, 0::float8 AS v
+   UNION ALL
+   SELECT f.id < 20000, e.value::float8
+ ) c ON true
+ WHERE f.id <> 20003 AND c.ok
+$q$);
+SELECT * FROM check_query('child union all on c.ok float8', $q$
+ SELECT count(*), sum(c.v)
+ FROM facts f
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ JOIN LATERAL (
+   SELECT true AS ok, 0::float8 AS v
+   UNION ALL
+   SELECT f.id < 20000, e.value::float8
+ ) c ON c.ok
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('child union all where c.ok int', $q$
+ SELECT count(*), sum(c.v)
+ FROM facts f
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ JOIN LATERAL (
+   SELECT true AS ok, 0::int AS v
+   UNION ALL
+   SELECT f.id < 20000, e.value::int
+ ) c ON true
+ WHERE f.id <> 20003 AND c.ok
+$q$);
+SELECT * FROM check_query('child union all on c.ok int', $q$
+ SELECT count(*), sum(c.v)
+ FROM facts f
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ JOIN LATERAL (
+   SELECT true AS ok, 0::int AS v
+   UNION ALL
+   SELECT f.id < 20000, e.value::int
+ ) c ON c.ok
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('child union all where c.ok table', $q$
+ SELECT count(*), sum(c.v)
+ FROM facts_tbl f
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ JOIN LATERAL (
+   SELECT true AS ok, 0::float8 AS v
+   UNION ALL
+   SELECT f.id < 20000, e.value::float8
+ ) c ON true
+ WHERE f.id <> 20003 AND c.ok
+$q$);
+-- Plain FILTER (WHERE d.flag) on joined dim must not raise eagerly on late columns when d.flag is false.
+SELECT * FROM check_query('plain filter dim each', $q$
+ SELECT count(*), sum(e.value::float8) FILTER (WHERE d.flag)
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('plain filter dim each_text', $q$
+ SELECT count(*), sum(e.value::float8) FILTER (WHERE d.flag)
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each_text(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('plain filter dim each table', $q$
+ SELECT count(*), sum(e.value::float8) FILTER (WHERE d.flag)
+ FROM facts_tbl f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+SELECT * FROM check_query('plain filter fact each', $q$
+ SELECT count(*), sum(e.value::float8) FILTER (WHERE f.id < 20000)
+ FROM facts f
+ LEFT JOIN LATERAL jsonb_each(f.metrics) e ON e.key = 'm_total'
+ WHERE f.id <> 20003
+$q$);
+CREATE TABLE facts_arr (id int, items jsonb);
+INSERT INTO facts_arr
+SELECT id, CASE WHEN id = 20005 THEN '[{"kind": "m_total", "q": "abc"}]'::jsonb
+                WHEN metrics ? 'm_total' AND metrics->'m_total' <> 'null'::jsonb
+                THEN jsonb_build_array(jsonb_build_object('kind', 'm_total', 'q', metrics->'m_total'))
+                ELSE '[]'::jsonb END
+FROM facts WHERE id <> 20003;
+CREATE INDEX facts_arr_col ON facts_arr USING sift_col (id, items) WITH (paths = 'items[]{kind text, q float8}');
+CREATE TABLE facts_arr_tbl (id int, items jsonb) USING sift_table;
+INSERT INTO facts_arr_tbl SELECT * FROM facts_arr;
+VACUUM (FREEZE, ANALYZE) facts_arr, facts_arr_tbl;
+SELECT * FROM check_query('plain filter dim array_elements', $q$
+ SELECT count(*), sum((e->>'q')::float8) FILTER (WHERE d.flag)
+ FROM facts_arr f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_array_elements(f.items) e ON e->>'kind' = 'm_total'
+$q$);
+SELECT * FROM check_query('plain filter dim array_elements table', $q$
+ SELECT count(*), sum((e->>'q')::float8) FILTER (WHERE d.flag)
+ FROM facts_arr_tbl f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_array_elements(f.items) e ON e->>'kind' = 'm_total'
+$q$);
+SELECT * FROM check_query('plain filter fact array_elements', $q$
+ SELECT count(*), sum((e->>'q')::float8) FILTER (WHERE f.id < 20000)
+ FROM facts_arr f
+ LEFT JOIN LATERAL jsonb_array_elements(f.items) e ON e->>'kind' = 'm_total'
+$q$);
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
-DROP TABLE facts_tbl, le_d, facts;
+DROP TABLE facts_arr_tbl, facts_arr, facts_tbl, le_d, facts;

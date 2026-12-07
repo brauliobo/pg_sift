@@ -19,6 +19,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/lateral_union.h"
 #include "agg/safety.h"
+#include "agg/unnest/jsonb.h"
 #include "core/limits.h"
 
 typedef struct Arms
@@ -360,6 +361,111 @@ matches_arms_case(const CaseExpr *cx, Index *rti_out, int *n_out)
 	return true;
 }
 
+static bool
+is_true_const(const Node *n)
+{
+	const Const *c = (const Const *) n;
+
+	return n != NULL && IsA(n, Const) && !c->constisnull && c->consttype == BOOLOID && DatumGetBool(c->constvalue);
+}
+
+static bool
+expr_matches_vatt(const Node *orig, const Node *cur)
+{
+	if (equal(orig, cur))
+		return true;
+	if (cur == NULL || orig == NULL)
+		return false;
+	if (IsA(cur, Var) && ((const Var *) cur)->varattno >= SIFT_AGG_ELEM_VATT)
+	{
+		const Var  *v = (const Var *) cur;
+
+		return (IsA(orig, FuncExpr) || IsA(orig, CoerceViaIO) || IsA(orig, CaseExpr)) &&
+			exprType(orig) == v->vartype &&
+			bms_is_member(v->varno, pull_varnos(NULL, unconstify(Node *, orig)));
+	}
+	if (nodeTag(orig) != nodeTag(cur))
+		return false;
+	switch (nodeTag(orig))
+	{
+		case T_List:
+			{
+				const List *la = (const List *) orig;
+				const List *lb = (const List *) cur;
+				ListCell   *ca,
+						   *cb;
+
+				if (list_length(la) != list_length(lb))
+					return false;
+				forboth(ca, la, cb, lb)
+					if (!expr_matches_vatt(lfirst(ca), lfirst(cb)))
+						return false;
+				return true;
+			}
+		case T_CaseExpr:
+			{
+				const CaseExpr *ca = (const CaseExpr *) orig;
+				const CaseExpr *cb = (const CaseExpr *) cur;
+
+				return ca->casetype == cb->casetype &&
+					expr_matches_vatt((const Node *) ca->arg, (const Node *) cb->arg) &&
+					expr_matches_vatt((const Node *) ca->args, (const Node *) cb->args) &&
+					expr_matches_vatt((const Node *) ca->defresult, (const Node *) cb->defresult);
+			}
+		case T_CaseWhen:
+			return expr_matches_vatt((const Node *) ((const CaseWhen *) orig)->expr, (const Node *) ((const CaseWhen *) cur)->expr) &&
+				expr_matches_vatt((const Node *) ((const CaseWhen *) orig)->result, (const Node *) ((const CaseWhen *) cur)->result);
+		case T_OpExpr:
+			return ((const OpExpr *) orig)->opno == ((const OpExpr *) cur)->opno &&
+				expr_matches_vatt((const Node *) ((const OpExpr *) orig)->args, (const Node *) ((const OpExpr *) cur)->args);
+		case T_DistinctExpr:
+			return ((const DistinctExpr *) orig)->opno == ((const DistinctExpr *) cur)->opno &&
+				expr_matches_vatt((const Node *) ((const DistinctExpr *) orig)->args, (const Node *) ((const DistinctExpr *) cur)->args);
+		case T_FuncExpr:
+			return ((const FuncExpr *) orig)->funcid == ((const FuncExpr *) cur)->funcid &&
+				expr_matches_vatt((const Node *) ((const FuncExpr *) orig)->args, (const Node *) ((const FuncExpr *) cur)->args);
+		case T_BoolExpr:
+			return ((const BoolExpr *) orig)->boolop == ((const BoolExpr *) cur)->boolop &&
+				expr_matches_vatt((const Node *) ((const BoolExpr *) orig)->args, (const Node *) ((const BoolExpr *) cur)->args);
+		case T_RelabelType:
+			return ((const RelabelType *) orig)->resulttype == ((const RelabelType *) cur)->resulttype &&
+				expr_matches_vatt((const Node *) ((const RelabelType *) orig)->arg, (const Node *) ((const RelabelType *) cur)->arg);
+		case T_CoerceViaIO:
+			return ((const CoerceViaIO *) orig)->resulttype == ((const CoerceViaIO *) cur)->resulttype &&
+				expr_matches_vatt((const Node *) ((const CoerceViaIO *) orig)->arg, (const Node *) ((const CoerceViaIO *) cur)->arg);
+		case T_NullTest:
+			return ((const NullTest *) orig)->nulltesttype == ((const NullTest *) cur)->nulltesttype &&
+				expr_matches_vatt((const Node *) ((const NullTest *) orig)->arg, (const Node *) ((const NullTest *) cur)->arg);
+		default:
+			return false;
+	}
+}
+
+static bool
+distinct_tree_has_expr(const Node *n, const Node *expr, bool *found)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, DistinctExpr))
+	{
+		const DistinctExpr *d = (const DistinctExpr *) n;
+
+		if (list_length(d->args) != 2)
+			return false;
+		if (expr == NULL || expr_matches_vatt(linitial(d->args), expr) || expr_matches_vatt(lsecond(d->args), expr))
+			*found = true;
+		return true;
+	}
+	if (is_andclause(n) || is_orclause(n))
+	{
+		foreach_ptr(Node, arg, ((const BoolExpr *) n)->args)
+			if (!distinct_tree_has_expr(arg, expr, found))
+				return false;
+		return true;
+	}
+	return false;
+}
+
 bool
 sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx)
 {
@@ -372,7 +478,7 @@ sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx)
 	if (root == NULL || !matches_arms_case(cx, &rti, &n) || (int) rti >= root->simple_rel_array_size)
 		return false;
 	rte = planner_rt_fetch(rti, unconstify(PlannerInfo *, root));
-	if (rte->rtekind != RTE_VALUES || rte->eref == NULL || rte->eref->aliasname == NULL ||
+	if (rte->rtekind != RTE_VALUES || rte->alias != NULL || rte->eref == NULL || rte->eref->aliasname == NULL ||
 		strcmp(rte->eref->aliasname, "arms") != 0 || list_length(rte->values_lists) != n)
 		return false;
 	foreach_ptr(List, row, rte->values_lists)
@@ -386,7 +492,7 @@ sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx)
 			return false;
 	}
 	rel = root->simple_rel_array[rti];
-	if (rel == NULL || rel->baserestrictinfo != NIL)
+	if (rel == NULL || rel->baserestrictinfo != NIL || list_length(rel->joininfo) > 1)
 		return false;
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 		if (bms_is_member(rti, ec->ec_relids))
@@ -397,13 +503,27 @@ sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx)
 				if (v != NULL && v->varno == rti)
 					return false;
 			}
-	foreach_node(RestrictInfo, ri, rel->joininfo)
+	if (rel->joininfo != NIL)
 	{
+		const RestrictInfo *ri = linitial_node(RestrictInfo, rel->joininfo);
+		const CaseExpr *jcx = (const CaseExpr *) ri->clause;
 		Index		jrti;
 		int			jn;
 
-		if (!matches_arms_case((const CaseExpr *) ri->clause, &jrti, &jn) || jrti != rti || jn != n)
+		const bool	is_keep = equal(ri->clause, cx);
+
+		if (!matches_arms_case(jcx, &jrti, &jn) || jrti != rti || jn != n ||
+			!is_true_const((const Node *) linitial_node(CaseWhen, jcx->args)->result))
 			return false;
+		for (int m = 1; m < n; m++)
+		{
+			const Node *keep_m = m < n - 1 ? (const Node *) list_nth_node(CaseWhen, jcx->args, m)->result : (const Node *) jcx->defresult;
+			const Node *arm_m = is_keep ? NULL : m < n - 1 ? (const Node *) list_nth_node(CaseWhen, cx->args, m)->result : (const Node *) cx->defresult;
+			bool		found = false;
+
+			if (!is_true_const(keep_m) && (!distinct_tree_has_expr(keep_m, arm_m, &found) || !found))
+				return false;
+		}
 	}
 	return true;
 }
