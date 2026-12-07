@@ -266,6 +266,7 @@ typedef struct StarStmt
 	StarDim    *dims;
 	int			nd;
 	const StarGoal *goal;
+	RelOptInfo *input_rel;
 	double		input_rows;
 	double		lift_rows;		/* AggPlan.lift_rows */
 } StarStmt;
@@ -277,6 +278,8 @@ star_compile_fn(AggPlan *p, const void *arg)
 	const StarStmt *s = arg;
 	const bool	tests = s->goal->topk == 0 && !p->is_table && sift_agg_unnest_exists_seed(p, s->goal->extra);
 
+	p->pg_input = s->input_rel;
+	p->check_path_avg = p->ops->zone != NULL && p->ops->jsonb != NULL && p->ops->jsonb->float8_paths_bounded != NULL;
 	return seed_dims(p, s->dims, s->nd) && (tests ? sift_agg_unnest_exists_compile(p, s->goal->extra, s->goal->group_exprs) : star_compile(p, s->goal));
 }
 
@@ -402,7 +405,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	const int	nd = bms_num_members(base) - 1;
 	const uint64 budget = sift_agg_star_budget(nd);
 	SiftAggGuardDim gdims[SIFT_STAR_MAX_DIMS];
-	StarStmt	stmt = {dims, nd, goal, input_rel->rows};
+	StarStmt	stmt = {dims, nd, goal, input_rel, input_rel->rows};
 	double		guess;
 	int			n = 0,
 				r = -1;

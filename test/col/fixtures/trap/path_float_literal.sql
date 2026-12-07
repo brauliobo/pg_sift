@@ -1,6 +1,7 @@
--- trap: jsonpath compares jsonb numbers exactly, a float8 leaf holds the rounded value
+-- float8 comparison against a jsonpath literal: Format 2 rechecks boundary-equal values from the heap; Format 1 keeps the normal plan
 -- shape: trap
--- expect: plain
+-- expect: agg
+-- expect_f1: plain
 -- sets: K4000
 -- key: -
 SELECT o.lang, count(*) AS orders

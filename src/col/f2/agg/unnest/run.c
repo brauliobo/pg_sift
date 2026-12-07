@@ -289,7 +289,7 @@ elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 
 		if (es->child_type[pc] == SVEC_DICT32 && es->child_dict[pc] != NULL)
 		{
-			SiftKeyDict *kd = unconstify(SiftKeyDict *, &u->elem_kdict[c]);
+			SiftKeyDict *kd = unconstify(SiftKeyDict *, &u->elem_kdict[s][c]);
 
 			*kd = (SiftKeyDict) {.d = *es->child_dict[pc],.gen = 0};
 			ev[c] = (SiftVec) {.type = SVEC_DICT32,.data = unconstify(void *, es->child_data[pc]),

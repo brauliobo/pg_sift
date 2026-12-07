@@ -407,9 +407,13 @@ sift_f2_unnest_xtest_materialize_rem(const UnRun *u, const SiftF2ExtBatch *b, Si
 		for (int k = 0; k < u->ntests; k++)
 			if (((rem >> k) & 1) && u->x->test[k].stream == s)
 				need = true;
-		for (int c = 0; need && c < u->st[s].nchild; c++)
+		for (int pc = 0; need && pc < u->st[s].nchild; pc++)
+		{
+			const int	c = u->st[s].child_slot[pc];
+
 			if (ev[s][c].type == SVEC_DICT32)
 				sift_granule_dict_materialize(&ev[s][c], b->elem[s].n_elems, u->bcx);
+		}
 	}
 }
 

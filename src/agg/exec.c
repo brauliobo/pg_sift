@@ -103,12 +103,13 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	SiftAggFirstRow *first = leader_reads && st->spec->ext->empty_reads == SAGG_EMPTY_FIRST ? palloc0(sizeof(SiftAggFirstRow)) : NULL;
 	int			d = 0;
 
-	foreach_ptr(Plan, plan, ((CustomScan *) node->ss.ps.plan)->custom_plans)
+	for (int d = 0; d < st->spec->ext->ndims; d++)
 	{
+		Plan	   *plan = list_nth(((CustomScan *) node->ss.ps.plan)->custom_plans, d);
+
 		SIFT_INVARIANT(d < SIFT_STAR_MAX_DIMS, "a star join has more dimensions than the planner allows");
 		if (leader_reads)
 			node->custom_ps = lappend(node->custom_ps, children[d] = ExecInitNode(plan, estate, eflags));
-		d++;
 	}
 	if (first != NULL)
 		*first = (SiftAggFirstRow) {.ps = &node->ss.ps,.heap = st->sources[0].heap};

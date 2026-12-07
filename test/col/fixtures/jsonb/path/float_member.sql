@@ -1,6 +1,7 @@
--- trap: a number against a float8 leaf: jsonpath compares the exact numeric and the leaf holds the double nearest to it, so != and == can differ
+-- float8 comparison against a jsonpath literal: Format 2 rechecks boundary-equal values from the heap; Format 1 keeps the normal plan
 -- shape: trap
--- expect: plain
+-- expect: agg
+-- expect_f1: plain
 -- sets: K4000
 -- key: -
 SELECT o.lang, count(*) AS orders,

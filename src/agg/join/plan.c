@@ -848,6 +848,8 @@ join_compile(AggPlan *p, const void *arg)
 {
 	const JoinStmt *js = arg;
 
+	p->pg_input = js->input_rel;
+	p->check_path_avg = p->ops->zone != NULL && p->ops->jsonb != NULL && p->ops->jsonb->float8_paths_bounded != NULL;
 	p->sub_qual = js->sh->sub_qual;
 	return sift_agg_join_seed_dims(p, js->sh, js->extra, js->topk == 0) &&
 		(js->topk > 0 ? sift_agg_join_rows_quiet(p, js->sh) && sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&

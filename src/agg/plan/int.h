@@ -37,6 +37,7 @@ typedef struct AggPlan
 {
 	PlannerInfo *root;
 	RelOptInfo *rel;
+	RelOptInfo *pg_input;		/* join/unnest input rel for PostgreSQL fallback path (NULL: rel) */
 	RelOptInfo *out;
 	Oid			relid;			/* the relation scanned: the index, or the table */
 	IndexOptInfo *index;		/* a sift_col: its index; NULL for a sift_table */

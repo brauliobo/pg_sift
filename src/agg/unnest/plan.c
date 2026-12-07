@@ -616,11 +616,12 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel, RelOp
 	src = sift_agg_rel_sources_alloc(root, fact, &nsrc);
 	for (int i = 0; i < nsrc; i++)
 	{
-		AggPlan		p = {.root = root,.rel = fact,.out = output_rel};
+		AggPlan		p = {.root = root,.rel = fact,.pg_input = input_rel,.out = output_rel};
 		Relation	rel = sift_agg_source_open(src[i].reloid, src[i].is_table, AccessShareLock, NULL);
 
 		if (sift_agg_plan_bind(&p, &src[i], rel) && sift_agg_unnest_seed(&p, elem_rel, &rte, left))
 		{
+			p.check_path_avg = p.ops->zone != NULL && p.ops->jsonb != NULL && p.ops->jsonb->float8_paths_bounded != NULL;
 			sift_agg_unnest_tests_beside(&p, &rte, output_rel, extra, NIL);
 			if (sift_agg_compile_on(&p, extra, group_exprs) && sift_agg_unnest_ready(&p))
 				sift_agg_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_agg_unnest_pairs_cost(&p, input_rel), input_rel->rows);

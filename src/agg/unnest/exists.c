@@ -840,7 +840,9 @@ try_source(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraDa
 	AggPlan		p = {.root = root,.rel = rel,.out = out};
 	Relation	source = sift_agg_source_open(src->reloid, src->is_table, AccessShareLock, NULL);
 
-	if (sift_agg_plan_bind(&p, src, source) && sift_agg_unnest_exists_seed(&p, extra) && sift_agg_unnest_exists_compile(&p, extra, group_exprs))
+	if (sift_agg_plan_bind(&p, src, source) &&
+		(p.check_path_avg = p.ops->zone != NULL && p.ops->jsonb != NULL && p.ops->jsonb->float8_paths_bounded != NULL, true) &&
+		sift_agg_unnest_exists_seed(&p, extra) && sift_agg_unnest_exists_compile(&p, extra, group_exprs))
 		sift_agg_add_join_path(&p, group_exprs, (List *) extra->havingQual, NIL, 0, sift_agg_unnest_exists_cost(&p), rel->rows);
 	sift_agg_source_close(source, src->is_table, NoLock);
 }

@@ -186,7 +186,7 @@ path_avg_source_safe(const SiftAggScanSrc *src, Snapshot snap, int path_avgs)
 			paths = bms_add_member(paths, spec->agg[j].arg.jleaf - 1);
 	bounded = src->ops->jsonb->float8_paths_bounded(is_table ? src->heap : src->index, is_table, paths, 0x1p400);
 	bms_free(paths);
-	return bounded || filtered_path_avg_safe(src, snap, path_avgs);
+	return bounded || (spec->ext == NULL && filtered_path_avg_safe(src, snap, path_avgs));
 }
 
 bool
@@ -210,15 +210,15 @@ exec_agg_use_postgres(SiftAggState *st)
 	CustomScanState *node = &st->css;
 	const CustomScan *plan = (const CustomScan *) node->ss.ps.plan;
 
-	if (st->par != NULL)
+	if (st->par != NULL || st->spec->ext != NULL)
 	{
 		if (st->pg_fallback == NULL)
-			st->pg_fallback = ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags);
+			st->pg_fallback = ExecInitNode(llast(plan->custom_plans), node->ss.ps.state, st->eflags);
 		st->fallback = st->pg_fallback;
 		return;
 	}
 	if (node->custom_ps == NIL)
-		node->custom_ps = list_make1(ExecInitNode(linitial(plan->custom_plans), node->ss.ps.state, st->eflags));
+		node->custom_ps = list_make1(ExecInitNode(llast(plan->custom_plans), node->ss.ps.state, st->eflags));
 	st->fallback = linitial(node->custom_ps);
 }
 

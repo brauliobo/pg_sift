@@ -723,14 +723,16 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		Max(p->spec.nsets, 1);
 	const char *lack = format_lacks(p);
 	const Bitmapset *num_paths = sift_agg_numeric_paths(&p->spec);
-	const bool	postgres = sift_agg_spec_path_avgs(&p->spec) > 0 || num_paths != NULL;
+	const int	path_avgs = sift_agg_spec_path_avgs(&p->spec);
+	const bool	postgres = path_avgs > 0 || num_paths != NULL;
+	Path	   *pg_path;
 
 	if (lack != NULL)
 	{
 		sift_agg_arm_refused_rows("single", AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 		return;
 	}
-	if (postgres && (p->spec.ext != NULL || p->spec.nparts != 0 || p->text != NULL || p->root->parse->groupingSets != NIL))
+	if ((num_paths != NULL && p->spec.ext != NULL) || (postgres && (p->spec.nparts != 0 || p->text != NULL || p->root->parse->groupingSets != NIL)))
 		return;
 	if (!sift_agg_gen_fits(&p->spec, groups))
 	{
@@ -742,9 +744,10 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		sift_agg_refuse("search", AGG_REFUSE_COST, "a scan of a btree on the other conditions reads fewer rows than the scan walks postings", 0, -1);
 		return;
 	}
+	pg_path = postgres ? sift_agg_postgres_path(p->root, p->pg_input ? p->pg_input : p->rel, p->out, p->out->reltarget, having, groups) : NULL;
 	cp = (CustomPath *) sift_agg_make_path(p->out, &sift_agg_group_path_methods, 0, 0,
 		sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)),
-		NIL, NIL, postgres ? list_make1(sift_agg_postgres_path(p->root, p->rel, p->out, p->out->reltarget, having, groups)) : child_paths);
+		NIL, NIL, pg_path != NULL ? (child_paths != NIL ? list_concat_copy(child_paths, list_make1(pg_path)) : list_make1(pg_path)) : child_paths);
 	sift_agg_scope_route_attach(p);
 	agg_rows = input_rows;
 	if (child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 && !postgres &&
@@ -764,8 +767,9 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	serial_total = sift_agg_forced(cp->path.total_cost);
 	sift_agg_threads_price(p->root, p->rel, &p->spec, groups, sift_agg_open_cost(p->root, p->rel, &p->spec, p->relid, p->is_table) + extra_startup + passes_extra + spill, &cp->path);
 	p->spec.lock_k = child_paths == NIL && p->spec.ext == NULL && p->spec.nparts == 0 ? sift_agg_limit_of(p->root->parse) : 0;
-	p->spec.serial_because = num_paths != NULL ? NULL : sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
-											   outputs_as_written(p));
+	p->spec.serial_because = (num_paths != NULL || (p->spec.ext != NULL && path_avgs > 0)) ? NULL :
+		sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
+							  outputs_as_written(p));
 	p->spec.date_range_raises = false;
 	p->spec.may_raise = !sift_agg_fuse_plan_ok(p->root, &p->spec, &p->spec.date_range_raises);
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);

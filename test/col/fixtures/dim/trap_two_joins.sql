@@ -1,6 +1,6 @@
--- trap: a second join with the order table keeps the normal plan
+-- left-deep commuting outer join (spine LEFT JOIN orders LEFT JOIN dim_customer): Sift Aggregate joins c (left) and preserves s
 -- shape: trap
--- expect: plain
+-- expect: agg
 -- key: -
 -- scenario: yes
 SELECT s.kind, c.segment, count(o.id) AS orders, count(*) AS rows
