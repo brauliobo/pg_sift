@@ -296,7 +296,8 @@ sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, Li
 		int			category = ERRCODE_TO_CATEGORY(geterrcode());
 
 		if (category != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION && category != ERRCODE_DATA_EXCEPTION &&
-			category != ERRCODE_FEATURE_NOT_SUPPORTED)
+			category != ERRCODE_FEATURE_NOT_SUPPORTED && category != ERRCODE_INVALID_SCHEMA_NAME &&
+			category != ERRCODE_INVALID_CATALOG_NAME)
 			PG_RE_THROW();
 		FlushErrorState();
 		return false;
