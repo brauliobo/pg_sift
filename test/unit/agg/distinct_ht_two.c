@@ -430,6 +430,10 @@ init_test_two_hash(TwoHash *h, uint32 nparts, uint64 budget, bool left, ExprCont
 	h->key_byval = palloc(sizeof(bool));
 	h->key_len[0] = sizeof(int64);
 	h->key_byval[0] = true;
+	h->cell_len = palloc(sizeof(int16));
+	h->cell_byval = palloc(sizeof(bool));
+	h->cell_len[0] = sizeof(int64);
+	h->cell_byval[0] = true;
 	h->probe = palloc0(sizeof(Datum));
 	h->probe_null = palloc0(sizeof(bool));
 	h->keys = palloc0(sizeof(Datum));

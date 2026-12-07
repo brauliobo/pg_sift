@@ -23,5 +23,7 @@ extern bool agg_series_raises(List *args);
 extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals);
 /* true when TIMESTAMP/TIMESTAMPTZ/DATE expression n stays within [lo_us, hi_us] microseconds since 2000-01-01 (or is NULL, or infinite when allow_inf) under quals */
 extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals);
+extern bool agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi);
+extern bool agg_date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 
 #endif

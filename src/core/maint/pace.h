@@ -77,6 +77,27 @@ extern void sift_f2_pace_pages(uint64 npages);
 extern void sift_f2_pace_pay(void);
 extern void sift_f2_pace_begin(void);
 extern void sift_f2_pace_reset(void);
+#else
+static inline void
+sift_f2_pace_pages(uint64 npages)
+{
+	(void) npages;
+}
+
+static inline void
+sift_f2_pace_pay(void)
+{
+}
+
+static inline void
+sift_f2_pace_begin(void)
+{
+}
+
+static inline void
+sift_f2_pace_reset(void)
+{
+}
 #endif
 
 #endif							/* SIFT_CORE_MAINT_PACE_H */

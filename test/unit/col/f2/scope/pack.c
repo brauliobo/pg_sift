@@ -202,6 +202,12 @@ sift_par_pool_wait(void)
 	g_par_pool_busy = false;
 }
 
+void
+sift_par_pool_drain(void)
+{
+	sift_par_pool_wait();
+}
+
 Size
 sift_mem_budget_bytes(SiftBudgetClass cls, int nparticipants, int noperators)
 {

@@ -185,11 +185,6 @@ skip_stream_of(SiftPartStreamWriter *w, int col, SiftSkipKind kind, int param)
 	return s;
 }
 
-typedef struct SkipCapCheck
-{
-	uint64		exact_bytes;
-} SkipCapCheck;
-
 static void
 skip_put(SiftPartStreamWriter *w, SkipStreamCol *s, uint32 g, const void *payload, uint32 len, bool charge_auto)
 {
@@ -379,7 +374,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 				}
 			if ((uint64) max - (uint64) min < SIFT_SKIP_SPAN)
 			{
-				if (skip_auto_room(w, stream_cap))
+				if (skip_auto_room(w, SIFT_AUX_SKIP_AGG_CAP))
 				{
 					SiftSkipIntBitset64 bs = {.base = min};
 
@@ -409,7 +404,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 				}
 				if (few)
 				{
-					if (skip_auto_room(w, stream_cap))
+					if (skip_auto_room(w, SIFT_AUX_SKIP_AGG_CAP))
 					{
 						sift_sort_i64(vals, (uint32) nd);
 						skip_put_exact(w, skip_stream_of(w, c, SIFT_SKIP_EXACT_SET, 0), g, vals, (uint32) nd);
@@ -424,7 +419,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 
 			if (dict != NULL && dict->n <= SIFT_SKIP_DICT_MAX)
 			{
-				if (skip_auto_room(w, stream_cap))
+				if (skip_auto_room(w, SIFT_AUX_SKIP_AGG_CAP))
 				{
 					uint32		nwords = (dict->n + 63) / 64;
 					uint64		bits[SIFT_SKIP_DICT_MAX / 64] = {0};
@@ -448,7 +443,7 @@ sift_stream_skip_add(SiftPartStreamWriter *w, uint32 g, const SiftColIn *gcols, 
 				nd = skip_distinct_hashes(w, col, cnt, SIFT_SKIP_EXACT_MAX, &distinct);
 				if (nd <= SIFT_SKIP_EXACT_MAX)
 				{
-					if (skip_auto_room(w, stream_cap))
+					if (skip_auto_room(w, SIFT_AUX_SKIP_AGG_CAP))
 					{
 						uint64		h[SIFT_SKIP_EXACT_MAX];
 						uint32		m = 0;

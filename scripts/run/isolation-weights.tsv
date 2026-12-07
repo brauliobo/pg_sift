@@ -13,6 +13,7 @@ agg/par_directory	0.2
 agg/par_directory_part	0.3
 agg/par_table	4.4
 agg/partitions	1.8
+agg/pk_strip_checkxmin	0.1	quiet
 agg/preagg_v2_snapshot	2.6
 agg/scalar_overflow	0.3
 agg/share_lookups	0.1
