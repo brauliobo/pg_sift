@@ -487,7 +487,7 @@ place_on(SiftAggJoinShape *sh, RestrictInfo *ri)
 	return true;
 }
 
-/* the RIGHT or FULL join a condition of the relations under its nullable side belongs to (it reads them, and its relations do not name the outer join): it drops their rows before the join; -1 for none */
+/* the RIGHT or FULL join a condition of the relations under its nullable side belongs to (it reads them, and its relations do not name the outer join): it drops their rows before the join; -1 for none, -2 if a later dim is needed */
 static int
 preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
@@ -496,7 +496,7 @@ preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode) && !bms_is_empty(ri->clause_relids) &&
 			bms_is_subset(ri->clause_relids, sh->dim[i].under) && !bms_is_member(sh->dim[i].ojrelid, ri->clause_relids))
-			return need > i ? -1 : i;
+			return need > i ? -2 : i;
 	return -1;
 }
 
@@ -518,9 +518,9 @@ place_other(SiftAggJoinShape *sh, RestrictInfo *ri)
 		return (d = on_dim(sh, ri)) >= 0 && sh->dim[d].mode == SAGG_J_SEMI_EQUI &&
 			(sh->dim[d].on = lappend(sh->dim[d].on, ri), true);
 	d = preserved_over(sh, ri);
-	if (d < 0)
+	if (d == -1)
 		sh->resid = lappend(sh->resid, ri);
-	else if (sh->dim[d].mode == SAGG_J_RIGHT_EQUI)
+	else if (d >= 0 && sh->dim[d].mode == SAGG_J_RIGHT_EQUI)
 		sh->dim[d].on = lappend(sh->dim[d].on, ri);
 	else
 		return false;

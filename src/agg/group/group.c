@@ -395,12 +395,6 @@ code_slots(SiftAggGroup *g, AggSet *set, const SiftVec *kv, uint16 n)
 	}
 }
 
-static inline bool
-locked(const AggSet *set)
-{
-	return set->ht.lock_at != 0 && !set->frozen && set->ht.count >= set->ht.lock_at;
-}
-
 /* The rows of the batch the groups take: those of the mask, and once the table is locked only those whose first key is one of its groups' (when that is an integer) */
 static uint16
 batch_rows(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec)
@@ -408,7 +402,7 @@ batch_rows(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const 
 	const SiftVec *k0 = keyvec[set->kidx[0]];
 	uint64		hit[SIFT_VEC_WORDS];
 
-	if (!locked(set))
+	if (!group_set_locked(set))
 		return sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
 	if (!set->lock.built)
 		sift_lock_set_build(&set->lock, &set->ht, set->packed, &set->pack, k0->type == SVEC_I64);
@@ -474,7 +468,7 @@ grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, Si
 		hash = group_grouped_slots(g, set, n, keyvec);
 	if (set->frozen)
 		n = group_rows_split(g, set, raw_keyvec, argvec, hash, n);
-	else if (locked(set))
+	else if (group_set_locked(set))
 		n = sift_lock_compact(g->sel, g->slots, n);
 	for (int d = 0; d < g->ndist; d++)
 		if (!group_dist_tiers(g) || g->dfused[d] < 0)
@@ -488,50 +482,59 @@ grouped_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *keyvec, Si
 static void
 grouped_batch(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *raw_keyvec, SiftVec *const *argvec)
 {
+	const uint16 row_cap = (!set->frozen && !group_set_locked(set)) ? group_batch_chunk_cap(g) : SIFT_VEC_LEN;
+	uint64		cap = 0;
+	bool		wide_over = false;
 	uint16		n;
 
-	if (group_compact_batch(g, set, bs, keyvec, argvec))
+	if (group_compact_batch(g, set, bs, keyvec, argvec) || (n = batch_rows(g, set, bs, keyvec)) == 0)
 		return;
-	n = batch_rows(g, set, bs, keyvec);
 	g->frows = g->nfilters > 0 ? sift_fmasks_rows(g->fmasks) : NULL;
 	if ((set->wide || g->own_recs) && n > 1)
 	{
 		const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-		const uint64 cap = Max(Min(avail / 4, MaxAllocSize / 4), 16 * 1024);
 		uint64		total = 0;
 
+		cap = Max(Min(avail / 4, MaxAllocSize / 4), 16 * 1024);
 		for (uint16 k = 0; k < n && total <= cap; k++)
 			total += group_wide_row_bytes(g, set, keyvec, argvec, g->sel[k]);
-		if (total > cap)
+		wide_over = total > cap;
+	}
+	if (!wide_over && row_cap >= n)
+	{
+		grouped_slice(g, set, n, keyvec, raw_keyvec, argvec);
+		return;
+	}
+	{
+		uint16		saved[SIFT_VEC_LEN];
+
+		memcpy(saved, g->sel, n * sizeof(uint16));
+		for (uint16 off = 0; off < n;)
 		{
-			uint16		saved[SIFT_VEC_LEN];
+			const uint64 arena_cap = g->tx.cap, ht_bytes = sift_ht_bytes(&set->ht);
+			const bool	unfrozen = !set->frozen && !group_set_locked(set);
+			const uint16 lim = unfrozen ? Min(row_cap, (uint16) (n - off)) : (uint16) (n - off);
+			const bool	was_near = unfrozen && set->ht.count + row_cap > set->ht.grow_at;
+			uint16		chunk = wide_over ? 0 : lim;
 
-			memcpy(saved, g->sel, n * sizeof(uint16));
-			for (uint16 off = 0; off < n;)
-			{
-				const uint64 arena_cap = g->tx.cap;
-				uint16		chunk = 0;
-				uint64		bytes = 0;
-
-				while (off + chunk < n)
+			if (wide_over)
+				for (uint64 bytes = 0; chunk < lim; chunk++)
 				{
 					const uint64 rb = group_wide_row_bytes(g, set, keyvec, argvec, saved[off + chunk]);
 
 					if (chunk > 0 && bytes + rb > cap)
 						break;
 					bytes += rb;
-					chunk++;
 				}
-				memcpy(g->sel, saved + off, chunk * sizeof(uint16));
-				grouped_slice(g, set, chunk, keyvec, raw_keyvec, argvec);
-				off += chunk;
-				if (off < n)
-					group_rows_if_over(g, arena_cap);
-			}
-			return;
+			if (g->spilled && unfrozen && set->ht.count + chunk > set->ht.grow_at)
+				group_rows_if_over(g, arena_cap);
+			memcpy(g->sel, saved + off, chunk * sizeof(uint16));
+			grouped_slice(g, set, chunk, keyvec, raw_keyvec, argvec);
+			off += chunk;
+			if (off < n && (wide_over || g->tx.cap != arena_cap || group_set_needs_check(g, set, ht_bytes, was_near, row_cap)))
+				group_rows_if_over(g, arena_cap);
 		}
 	}
-	grouped_slice(g, set, n, keyvec, raw_keyvec, argvec);
 }
 
 bool
@@ -557,6 +560,7 @@ static void
 update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec)
 {
 	const uint64 arena_cap = g->tx.cap;
+	const uint16 chunk_cap = group_batch_chunk_cap(g);
 	MemoryContext old = MemoryContextSwitchTo(g->cx);
 	SiftVec *const *raw_keyvec = keyvec;
 
@@ -578,7 +582,16 @@ update_slice(SiftAggGroup *g, int only, const SiftBatchSel *bs, SiftVec *const *
 			plain_batch(g, &g->set[s], bs, argvec);
 		}
 		else
+		{
+			const uint64 ht_bytes = sift_ht_bytes(&g->set[s].ht);
+			const bool	was_near = !g->set[s].frozen && !group_set_locked(&g->set[s]) && g->set[s].ht.count + chunk_cap > g->set[s].ht.grow_at;
+			const uint64 tx_before = g->tx.cap;
+
 			grouped_batch(g, &g->set[s], bs, keyvec, raw_keyvec, argvec);
+			if (only < 0 && g->nsets > 1 && s + 1 < g->nsets &&
+				(g->tx.cap != tx_before || group_set_needs_check(g, &g->set[s], ht_bytes, was_near, chunk_cap)))
+				group_rows_if_over(g, arena_cap);
+		}
 	if (g->gen != NULL)
 		ResetExprContext(g->gen->tmp);
 	g->codes_in_flight = false;

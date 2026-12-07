@@ -587,7 +587,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 				n_pass;
 	SiftHybEpochs he;
 	SiftPartDesc *outs;
-	int			out_cnt = 0;
+	volatile int out_cnt = 0;
 
 	bool	   *part_has_pass;
 	bool		dom_has_pass = false;
@@ -651,7 +651,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 			SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id, &hres, &ng_s);
 
 			if (ng_s > 0)
-				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &outs, &out_cnt);
+				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &outs, (int *) &out_cnt);
 			if (he.items[e].rb != NULL)
 				sift_rowbuf_free(he.items[e].rb);
 			he.items[e].rb = NULL;

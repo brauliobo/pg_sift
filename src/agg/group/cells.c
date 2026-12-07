@@ -54,7 +54,7 @@ group_table_only(SiftAggGroup *g, AggSet *set)
 	set->ht.lock_at = 0;
 	group_compact_flush(g, set);
 	set->cmp_off = true;
-	if (set->ht.count == 0)
+	if (set->ht.count == 0 && !g->spilled)
 		group_presize_set(g, set);
 }
 
@@ -70,30 +70,67 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 {
 	const int	naggs = g->spec->naggs;
 	const uint16 n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+	const uint16 row_cap = group_batch_chunk_cap(g);
+	uint16		saved[SIFT_VEC_LEN];
 
-	if (set->nk > 0)
+	if (set->nk == 0)
 	{
-		group_table_only(g, set);
-		group_grouped_slots(g, set, n, keyvec);
-	}
-	else
 		set->plain_row |= g->spec->constant_groups;
-	for (int j = 0; j < naggs; j++)
-	{
-		const SiftAggCall *a = &g->spec->agg[j];
-		uint16		taken;
-		const uint64 *take;
-
-		if (sift_agg_kind_distinct(a->kind))
-			continue;
-		take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
-		for (uint16 k = 0; k < n; k++)
+		for (int j = 0; j < naggs; j++)
 		{
-			const uint16 r = g->sel[k];
+			const SiftAggCall *a = &g->spec->agg[j];
+			uint16		taken;
+			const uint64 *take;
 
-			if ((take[r >> 6] >> (r & 63)) & 1)
-				group_merge_acc(g, a, set->nk == 0 ? &set->plain[j] : (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
+			if (sift_agg_kind_distinct(a->kind))
+				continue;
+			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
+			for (uint16 k = 0; k < n; k++)
+			{
+				const uint16 r = g->sel[k];
+
+				if ((take[r >> 6] >> (r & 63)) & 1)
+					group_merge_acc(g, a, &set->plain[j], &acc[r * naggs + j]);
+			}
 		}
+		return;
+	}
+	group_table_only(g, set);
+	if (n == 0)
+		return;
+	if (row_cap < n)
+		memcpy(saved, g->sel, n * sizeof(uint16));
+	for (uint16 off = 0; off < n;)
+	{
+		const uint16 chunk = Min(row_cap, (uint16) (n - off));
+		const uint64 ht_bytes = sift_ht_bytes(&set->ht);
+		const bool	was_near = set->ht.count + row_cap > set->ht.grow_at;
+
+		if (g->spilled && set->ht.count + chunk > set->ht.grow_at)
+			group_spill_if_over(g);
+		if (row_cap < n)
+			memcpy(g->sel, saved + off, chunk * sizeof(uint16));
+		group_grouped_slots(g, set, chunk, keyvec);
+		for (int j = 0; j < naggs; j++)
+		{
+			const SiftAggCall *a = &g->spec->agg[j];
+			uint16		taken;
+			const uint64 *take;
+
+			if (sift_agg_kind_distinct(a->kind))
+				continue;
+			take = filters ? group_filter_take(g, a, bs, &taken) : bs->mask;
+			for (uint16 k = 0; k < chunk; k++)
+			{
+				const uint16 r = g->sel[k];
+
+				if ((take[r >> 6] >> (r & 63)) & 1)
+					group_merge_acc(g, a, (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
+			}
+		}
+		off += chunk;
+		if (off < n && group_set_needs_check(g, set, ht_bytes, was_near, row_cap))
+			group_spill_if_over(g);
 	}
 }
 
@@ -101,6 +138,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 static void
 cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *const *argvec, const AggAcc *acc)
 {
+	const uint16 chunk_cap = group_batch_chunk_cap(g);
 	MemoryContext old;
 	int			only = -1;
 
@@ -119,7 +157,15 @@ cells_update(SiftAggGroup *g, const SiftBatchSel *bs, SiftVec *const *keyvec, Si
 	}
 	for (int s = 0; s < g->nsets; s++)
 		if (only < 0 || s == only)
+		{
+			const uint64 ht_bytes = g->set[s].nk > 0 ? sift_ht_bytes(&g->set[s].ht) : 0;
+			const bool	was_near = g->set[s].nk > 0 && g->set[s].ht.count + chunk_cap > g->set[s].ht.grow_at;
+
 			cells_into_set(g, &g->set[s], bs, keyvec, acc, argvec != NULL);
+			if (only < 0 && g->nsets > 1 && s + 1 < g->nsets && g->set[s].nk > 0 &&
+				group_set_needs_check(g, &g->set[s], ht_bytes, was_near, chunk_cap))
+				group_spill_if_over(g);
+		}
 	group_spill_if_over(g);
 	MemoryContextSwitchTo(old);
 }
@@ -191,11 +237,31 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 		else
 		{
 			const uint16 n = sift_aggk->mask_to_sel16(g->sel, bs->mask, bs->n_raw);
+			const uint16 row_cap = group_batch_chunk_cap(g);
+			uint16		saved[SIFT_VEC_LEN];
 
 			group_table_only(g, set);
-			group_grouped_slots(g, set, n, keyvec);
-			dist_nan(g, set, agg, argvec[agg], NULL, 0, n);
-			group_dist_group_rows(g, set, agg, argvec, n);
+			if (row_cap < n)
+				memcpy(saved, g->sel, n * sizeof(uint16));
+			for (uint16 off = 0; off < n;)
+			{
+				const uint16 chunk = Min(row_cap, (uint16) (n - off));
+				const uint64 ht_bytes = sift_ht_bytes(&set->ht);
+				const bool	was_near = set->ht.count + row_cap > set->ht.grow_at;
+
+				if (g->spilled && set->ht.count + chunk > set->ht.grow_at)
+					group_spill_if_over(g);
+				if (row_cap < n)
+					memcpy(g->sel, saved + off, chunk * sizeof(uint16));
+				group_grouped_slots(g, set, chunk, keyvec);
+				dist_nan(g, set, agg, argvec[agg], NULL, 0, chunk);
+				group_dist_group_rows(g, set, agg, argvec, chunk);
+				off += chunk;
+				if (off < n && group_set_needs_check(g, set, ht_bytes, was_near, row_cap))
+					group_spill_if_over(g);
+			}
+			if (g->nsets > 1 && s + 1 < g->nsets)
+				group_spill_if_over(g);
 		}
 	}
 	group_spill_if_over(g);

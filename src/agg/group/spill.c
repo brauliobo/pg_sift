@@ -33,6 +33,7 @@
 uint64
 group_group_bytes(const SiftAggGroup *g)
 {
+	const uint32 chunk = group_batch_chunk_cap(g);
 	uint64		bytes = g->tx.cap + (uint64) g->code_cap * (sizeof(*g->code_slots) + sizeof(*g->code_epoch)) + (g->gkeys != NULL ? sift_agg_genkeys_bytes(g->gkeys) : 0) + g->wb.cap;
 
 	if (g->gen != NULL)
@@ -44,7 +45,7 @@ group_group_bytes(const SiftAggGroup *g)
 		if (g->set[s].nk == 0)
 			continue;
 		bytes += sift_ht_bytes(ht);
-		if (ht->count + SIFT_VEC_LEN > ht->grow_at)
+		if (ht->count + chunk > ht->grow_at)
 			bytes += 2 * (uint64) ht->capacity * (sizeof(SiftAggSlot64) + 1);
 	}
 	return bytes;
@@ -594,14 +595,21 @@ group_spill_own(SiftAggGroup *g)
  * keep the work_mem budget minus the spill partition I/O staging buffers active instead
  * of shrinking to a fixed 4K-slot cliff, while preserving tight_work_mem ceilings.
  */
+static inline int
+spill_active_sets(const SiftAggGroup *g)
+{
+	return (g->fold >= 0 && !g->fold_off) ? 1 : g->nsets;
+}
+
 static uint64
 spill_io_budget(const SiftAggGroup *g)
 {
+	const int	active = spill_active_sets(g);
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
-	const uint64 io_per_set = Min((avail / 2) / g->nsets,
+	const uint64 io_per_set = Min((avail / 2) / active,
 								  (uint64) SIFT_SPILL_PARTS * (SIFT_SPILL_STAGE_BYTES + BLCKSZ));
 
-	return (uint64) g->nsets * io_per_set;
+	return (uint64) active * io_per_set;
 }
 
 static uint64
@@ -616,14 +624,23 @@ spill_cache_budget(const SiftAggGroup *g)
 static uint32
 spill_local_cap(const SiftAggGroup *g)
 {
+	const int	active = spill_active_sets(g);
 	const uint64 per_slot = sizeof(SiftAggSlot64) + 1 + g->stride;
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 	const uint64 total_io = spill_io_budget(g);
-	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / g->nsets : avail / g->nsets / 4;
-	const uint64 floor = g->nsets == 1 || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP ? SIFT_SPILL_LOCAL_CAP : SIFT_HT_MIN_SLOTS;
+	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / active : avail / active / 4;
+	const uint64 floor = active == 1 || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP ? SIFT_SPILL_LOCAL_CAP : SIFT_HT_MIN_SLOTS;
 	const uint64 slots = Max(floor, Min(bytes / per_slot, (uint64) 1 << 30));
 
 	return pg_prevpower2_32((uint32) slots);
+}
+
+uint16
+group_batch_chunk_cap(const SiftAggGroup *g)
+{
+	const uint32 cap = spill_local_cap(g);
+
+	return (uint16) Min((uint32) SIFT_VEC_LEN, Max(cap / 2, (uint32) SIFT_HT_MIN_SLOTS / 2));
 }
 
 static void
@@ -646,22 +663,30 @@ release_set_text(SiftAggGroup *g, const SiftSaltedHT *ht)
 void
 group_spill_set(SiftAggGroup *g, AggSet *set)
 {
-	if (set->nk == 0 || set->ht.count == 0 || set->ht.lock_at != 0)
+	const uint32 cap = spill_local_cap(g);
+
+	if (set->nk == 0 || set->ht.lock_at != 0)
 		return;
+	if (set->ht.count == 0)
+	{
+		if (set->ht.capacity > cap)
+			sift_ht_shrink_to(&set->ht, cap);
+		return;
+	}
 	group_dist_enter_spill(g, set);
 	if (set->spill == NULL)
 	{
 		const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 		MemoryContext old = MemoryContextSwitchTo(g->cx);
 
-		set->spill = sift_gspill_new(&set->shape, (avail / 2) / g->nsets);
+		set->spill = sift_gspill_new(&set->shape, Max(avail / 2, (uint64) 2 * 1024 * 1024) / spill_active_sets(g));
 		MemoryContextSwitchTo(old);
 	}
 	g->spill_overflow |= g->may_overflow && group_ht_any(g, set->mask, &set->ht, group_acc_may_overflow);
 	sift_gspill_put_ht(set->spill, &set->ht);
 	release_set_text(g, &set->ht);
 	sift_ht_clear(&set->ht);
-	sift_ht_shrink_to(&set->ht, spill_local_cap(g));
+	sift_ht_shrink_to(&set->ht, cap);
 	g->spilled = true;
 }
 
@@ -669,7 +694,15 @@ void
 group_spill_sets(SiftAggGroup *g)
 {
 	if (g->fold_owed && !g->fold_off)
+	{
+		const uint32 cap = spill_local_cap(g);
+
 		group_spill_set(g, &g->set[g->fold]);
+		for (int s = 0; s < g->nsets; s++)
+			if (s != g->fold && g->set[s].nk > 0 && g->set[s].ht.lock_at == 0 &&
+				g->set[s].ht.count == 0 && g->set[s].ht.capacity > cap)
+				sift_ht_shrink_to(&g->set[s].ht, cap);
+	}
 	else
 		for (int s = 0; s < g->nsets; s++)
 			group_spill_set(g, &g->set[s]);
@@ -681,6 +714,18 @@ group_spill_all(SiftAggGroup *g)
 	group_spill_sets(g);
 	if (g->own_recs)
 		values_reset(g);
+}
+
+/* The bytes that grow with the groups and leave with them: the wide keys and the state blocks of the tables, and the values of the groups when they spill too */
+static uint64
+group_payload(const SiftAggGroup *g)
+{
+	uint64		bytes = g->own_recs ? values_held(g) : 0;
+
+	for (int s = 0; s < g->nsets; s++)
+		if (g->set[s].nk > 0)
+			bytes += (uint64) g->set[s].ht.ext_cap * g->set[s].ht.ext_stride + g->set[s].ht.arena_cap;
+	return bytes;
 }
 
 /* The lowered allocation limit lets tests exercise wide-key spills with small inputs. */
@@ -706,17 +751,17 @@ static bool
 in_local_tables(const SiftAggGroup *g)
 {
 	const uint32 cap = spill_local_cap(g);
-	const uint32 check_cap = Max(cap, (uint32) SIFT_SPILL_LOCAL_CAP);
+	const uint32 chunk = group_batch_chunk_cap(g);
 
 	for (int s = 0; s < g->nsets; s++)
 	{
 		const SiftSaltedHT *ht = &g->set[s].ht;
 
 		if (g->set[s].nk > 0 &&
-			(ht->capacity > check_cap || (ht->capacity >= check_cap && ht->count + SIFT_VEC_LEN > ht->grow_at)))
+			(ht->capacity > cap || (ht->capacity >= cap && ht->count + chunk > ht->grow_at)))
 			return false;
 	}
-	return group_group_bytes(g) <= spill_cache_budget(g) && !arena_full(g);
+	return group_payload(g) <= spill_cache_budget(g) && !arena_full(g);
 }
 
 static bool

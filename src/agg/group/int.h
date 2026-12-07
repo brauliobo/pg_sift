@@ -379,6 +379,20 @@ extern const uint64 *group_grouped_slots(SiftAggGroup *g, AggSet *set, uint16 n,
 extern void group_merge_acc(SiftAggGroup *g, const SiftAggCall *a, AggAcc *d, const AggAcc *s);
 
 /* the budget the tables of the groups may take: what the distinct sets do not */
+extern uint16 group_batch_chunk_cap(const SiftAggGroup *g);
+static inline bool
+group_set_locked(const AggSet *set)
+{
+	return set->ht.lock_at != 0 && !set->frozen && set->ht.count >= set->ht.lock_at;
+}
+
+static inline bool
+group_set_needs_check(const SiftAggGroup *g, const AggSet *set, uint64 ht_bytes, bool was_near, uint16 chunk_cap)
+{
+	const bool	near = !set->frozen && !group_set_locked(set) && set->ht.count + chunk_cap > set->ht.grow_at;
+
+	return sift_ht_bytes(&set->ht) != ht_bytes || (!was_near && near) || (g->spilled && near);
+}
 extern void group_spill_if_over(SiftAggGroup *g);
 extern void group_rows_if_over(SiftAggGroup *g, uint64 arena_cap);
 extern uint64 group_wide_row_bytes(const SiftAggGroup *g, const AggSet *set, SiftVec *const *keyvec, SiftVec *const *argvec, uint16 r);
