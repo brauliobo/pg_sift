@@ -441,21 +441,23 @@ add_elem_combo(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, int nf_l
 
 	if (plan->ncubes >= SIFT_PREAGG_MAX_CUBES)
 		return;
-	if (nf_leaf >= 0)
+	if (nf_leaf >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
 	{
 		dims[nd] = nf_leaf;
 		dkind[nd++] = SIFT_PDIM_NULLFLAG;
 	}
-	if (d0 >= 0)
+	if (d0 >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
 	{
 		dims[nd] = d0;
 		dkind[nd++] = k0;
 	}
-	if (d1 >= 0)
+	if (d1 >= 0 && nd < SIFT_PREAGG_MAX_DIMS)
 	{
 		dims[nd] = d1;
 		dkind[nd++] = k1;
 	}
+	if (nd >= SIFT_PREAGG_MAX_DIMS)
+		return;
 	dims[nd] = elem_leaf;
 	dkind[nd++] = elem_kind;
 	if (!cube_exists(plan, flags, dims, dkind, nd))

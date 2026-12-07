@@ -24,6 +24,7 @@
 #include "col/f2/store/ops_int.h"
 #include "col/f2/agg/bridge.h"
 #include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/agg/scan.h"
 #include "col/f2/agg/two_preagg.h"
@@ -93,27 +94,44 @@ is_sort_key_leaf(const SiftF2Store *st, int leaf)
 static bool
 quals_match_cube(Relation rel, const SiftF2Store *st, const int16 *phys, const SiftPreaggCubeDesc *cd, List *quals, bool is_unnest)
 {
+	(void) is_unnest;
 	foreach_ptr(Expr, clause, quals)
 	{
 		List	   *vars = pull_var_clause((Node *) clause, 0);
-		int			leaf,
+		int			attno = 0,
+					leaf,
 					dim;
 
-		if (list_length(vars) != 1)
+		if (vars == NIL)
 			return false;
-		leaf = phys_leaf(phys, heap_att_leaf(rel, st, linitial_node(Var, vars)->varattno));
+		foreach_node(Var, v, vars)
+		{
+			if (attno == 0)
+				attno = v->varattno;
+			else if (attno != v->varattno)
+				return false;
+		}
+		leaf = phys_leaf(phys, heap_att_leaf(rel, st, attno));
 		if (leaf < 0)
 			return false;
 		if (IsA(clause, NullTest))
 			continue;
 		dim = sift_agg_preagg_find_dim(cd, leaf);
-		if (!is_unnest && dim >= 0 && cd->dim_kind[dim] != SIFT_PDIM_NULLFLAG)
+		if (dim >= 0 && cd->dim_kind[dim] != SIFT_PDIM_NULLFLAG)
 			continue;
 		if (is_sort_key_leaf(st, leaf))
 			continue;
 		return false;
 	}
 	return true;
+}
+
+static int
+spec_col_leaf(const SiftF2Store *st, const SiftAggCol *c)
+{
+	if (c->jleaf > 0)
+		return c->jleaf - 1;
+	return c->attno >= 1 && c->attno <= st->natts ? st->att_first[c->attno] : -1;
 }
 
 static bool
@@ -150,6 +168,15 @@ cube_matches_unnest(Relation rel, const SiftF2Store *st, const int16 *phys, cons
 		else
 			return false;
 	}
+	for (int i = 0; i < spec->nkeys; i++)
+		if (sift_agg_key_bin(spec, i) != NULL)
+		{
+			const int	raw_leaf = spec_col_leaf(st, &spec->key[i]);
+			const int	leaf = phys_leaf(phys, raw_leaf);
+
+			if (leaf < 0 || (sift_agg_preagg_find_dim_kind(cd, leaf, SIFT_PDIM_MONTH) < 0 && !is_sort_key_leaf(st, raw_leaf)))
+				return false;
+		}
 	for (int j = 0; j < spec->naggs; j++)
 	{
 		const SiftAggCall *a = &spec->agg[j];
@@ -167,11 +194,17 @@ cube_matches_unnest(Relation rel, const SiftF2Store *st, const int16 *phys, cons
 		}
 		if (a->kind == SAGG_COUNT_DISTINCT)
 		{
+			const bool	is_text = sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
 			const int	raw_leaf = a->arg.src == SAGG_SRC_ELEM ? spec->ext->elem.col_leaf[a->arg.slot] :
 					a->arg.attno >= 1 && a->arg.attno <= st->natts ? st->att_first[a->arg.attno] : -1;
 			const int	leaf = phys_leaf(phys, raw_leaf);
 
-			if (leaf < 0 || sift_agg_preagg_find_dist(cd, leaf) < 0)
+			if (leaf < 0)
+				return false;
+			if (sift_agg_preagg_find_dist(cd, leaf) < 0 &&
+				(a->arg.src != SAGG_SRC_ATTR ||
+				 (sift_agg_preagg_find_dim_kind(cd, leaf, is_text ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64) < 0 &&
+				  (is_text || !is_sort_key_leaf(st, raw_leaf)))))
 				return false;
 			continue;
 		}
@@ -187,14 +220,6 @@ cube_matches_unnest(Relation rel, const SiftF2Store *st, const int16 *phys, cons
 		}
 	}
 	return quals_match_cube(rel, st, phys, cd, quals, true);
-}
-
-static int
-spec_col_leaf(const SiftF2Store *st, const SiftAggCol *c)
-{
-	if (c->jleaf > 0)
-		return c->jleaf - 1;
-	return c->attno >= 1 && c->attno <= st->natts ? st->att_first[c->attno] : -1;
 }
 
 static bool
@@ -269,7 +294,7 @@ spec_preagg_eligible(const SiftAggSpec *spec, uint64 *elem_dims, uint64 *fonly)
 		SiftAggElemEval *ee = spec->ext->elem_where != NIL ? sift_agg_elem_eval_open(CurrentMemoryContext, spec->ext->elem_where) : NULL;
 
 		if (!spec->ext->unnest || spec->ext->elem.image != 0 || !sift_agg_preagg_fn_ok(spec->ext->elem.fn) ||
-			!sift_agg_elem_cells_ok(spec, ee, elem_dims))
+			!sift_agg_elem_cells_ok_f2(spec, ee, elem_dims, true, true))
 			return false;
 		*fonly = sift_agg_elem_filter_only(spec, ee);
 		return true;

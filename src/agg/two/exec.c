@@ -374,7 +374,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	for (int k = 0; k < ist->nsources; k++)
 		if (ist->sources[k].ops == NULL || ist->sources[k].ops->jsonb == NULL || ist->sources[k].ops->jsonb->unnest_two_level == NULL)
 			return false;
-	if (!sift_agg_two_cells_plan(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist, st->id_attno, &plan))
+	if (!sift_agg_two_cells_plan_f2(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist,
+									st->id_attno, true, true, NULL, &plan))
 		return false;
 	for (int j = 0; j < plan.naggs; j++)
 		if (plan.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)

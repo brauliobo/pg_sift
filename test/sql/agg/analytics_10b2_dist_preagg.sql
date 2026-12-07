@@ -289,5 +289,20 @@ SELECT * FROM d10b2_check('P2g_two_dup_period_overlap',
 	  FROM per_fact
 	  GROUP BY cat, p$$, 0);
 
+-- GROUPING SETS / ROLLUP with COUNT(DISTINCT f.id): SAGG_COUNT_ROWS must not double-count across map keys
+SELECT * FROM d10b2_check('P2h_map_grouping_sets_count_rows',
+	$$SELECT r.key, count(DISTINCT f.id) AS n_rows
+	  FROM facts_10b2 f
+	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+	  WHERE f.deleted_at IS NULL
+	  GROUP BY GROUPING SETS ((r.key), ())$$, 0);
+
+SELECT * FROM d10b2_check('P2i_map_rollup_count_rows',
+	$$SELECT r.key, count(DISTINCT f.id) AS n_rows
+	  FROM facts_10b2 f
+	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+	  WHERE f.deleted_at IS NULL
+	  GROUP BY ROLLUP (r.key)$$, 0);
+
 DROP TABLE facts_null_zc_10b2, facts_null_10b2, facts_nobucket_10b2, facts_10b2;
 DROP FUNCTION d10b2_check(text, text, int);

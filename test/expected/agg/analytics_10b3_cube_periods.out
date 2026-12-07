@@ -166,7 +166,7 @@ SELECT * FROM c10b3_check('P3a_map_mixed_entity_in',
 	  GROUP BY 1, 2$$);
         test_name        | parity_ok | map_preagg | two_preagg 
 -------------------------+-----------+------------+------------
- P3a_map_mixed_entity_in | t         |          1 |          0
+ P3a_map_mixed_entity_in | t         |          3 |          0
 (1 row)
 
 SELECT * FROM c10b3_check('P3b_map_in_periods_or',
@@ -185,7 +185,7 @@ SELECT * FROM c10b3_check('P3b_map_in_periods_or',
 	  GROUP BY 1, 2, 3$$);
        test_name       | parity_ok | map_preagg | two_preagg 
 -----------------------+-----------+------------+------------
- P3b_map_in_periods_or | t         |          0 |          0
+ P3b_map_in_periods_or | t         |          3 |          0
 (1 row)
 
 SELECT * FROM c10b3_check('P3c_two_in_periods_or',
@@ -206,7 +206,7 @@ SELECT * FROM c10b3_check('P3c_two_in_periods_or',
 	  GROUP BY period, cat$$);
        test_name       | parity_ok | map_preagg | two_preagg 
 -----------------------+-----------+------------+------------
- P3c_two_in_periods_or | t         |          0 |          0
+ P3c_two_in_periods_or | t         |          0 |          3
 (1 row)
 
 SELECT * FROM c10b3_check('P4a_map_per_month_periods',
@@ -223,7 +223,7 @@ SELECT * FROM c10b3_check('P4a_map_per_month_periods',
 	  GROUP BY 1, 2, 3, 4$$);
          test_name         | parity_ok | map_preagg | two_preagg 
 ---------------------------+-----------+------------+------------
- P4a_map_per_month_periods | t         |          0 |          0
+ P4a_map_per_month_periods | t         |          5 |          0
 (1 row)
 
 SELECT * FROM c10b3_check('P4b_two_per_month_periods',
@@ -241,7 +241,7 @@ SELECT * FROM c10b3_check('P4b_two_per_month_periods',
 	  GROUP BY period, m, cat$$);
          test_name         | parity_ok | map_preagg | two_preagg 
 ---------------------------+-----------+------------+------------
- P4b_two_per_month_periods | t         |          0 |          0
+ P4b_two_per_month_periods | t         |          0 |          5
 (1 row)
 
 -- Adversarial edge cases: NULL dates/entities, leap year 2024-02-29, empty/NULL IN,

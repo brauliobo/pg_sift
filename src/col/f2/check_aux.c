@@ -292,7 +292,7 @@ static const char *
 check_cube_leaves(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd)
 {
 	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_leaf[d] >= p->ncols || cd->dim_kind[d] < SIFT_PDIM_INT64 || cd->dim_kind[d] > SIFT_PDIM_NULLFLAG ||
+		if (cd->dim_leaf[d] >= p->ncols || cd->dim_kind[d] < SIFT_PDIM_INT64 || cd->dim_kind[d] > SIFT_PDIM_MONTH ||
 			(cd->dim_kind[d] == SIFT_PDIM_DICT32 && dict_strings(p, cd->dim_leaf[d]) == 0))
 			return "a dimension of a cube of the pre-aggregates is no column of the part, or of a kind it cannot be";
 	for (int m = 0; m < cd->nmeasures; m++)

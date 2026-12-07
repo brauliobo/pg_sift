@@ -4,6 +4,7 @@ TESTING_REGRESS += agg/analytics_10b1_par_preagg
 TESTING_REGRESS += agg/analytics_10b2_dist_preagg
 TESTING_REGRESS += agg/analytics_10b3_cube_periods
 TESTING_REGRESS += agg/analytics_10b4_scope_or_dim
+TESTING_REGRESS += agg/analytics_10b_e2e_rollups
 TESTING_REGRESS += agg/analytics_4c1_sift_keys_tests
 TESTING_REGRESS += agg/analytics_4c2_exists_mapped_elem
 TESTING_REGRESS += agg/analytics_8b1_safety_dead

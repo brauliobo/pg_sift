@@ -12,11 +12,15 @@
 #include "agg/engine.h"
 #include "agg/unnest/test.h"
 
+struct SiftAggElemEval;
+
 /*
  * ee: the quals of the element (NULL: none). True when the cells of a cube answer the spec; *dims, bit c: the element column c is one the cube must have as a dimension. The dimensions of a star
  * join may only keep the fact rows by one column of the table and give the statement nothing: the cells answer a granule whose rows the caller proves all join once
  */
 extern bool sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims);
+extern bool sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims,
+									  bool allow_vqual, bool allow_month);
 /*
  * Of the element columns sift_agg_elem_cells_ok found, bit c: column c is read by FILTER clauses as it is and by nothing else of the statement (a key, a derivation, a qual of the element), so
  * that cells whose values of it are known to fall in classes the clauses cannot tell apart answer it with one value of each class
@@ -81,6 +85,7 @@ typedef struct SiftTwoCellsPlan
 	uint64		inner_elem_dims;	/* bit c: element column c is in inner GROUP BY (must match cube dims exactly) */
 	uint64		outer_dims;			/* bit c: element column c is read by outer keys or inner elem_where */
 	int			key_ecol[SIFT_AGG_MAX_KEYS];
+	int			month_key_idx;		/* outer key index for date_trunc('month', ...)::date, -1: none */
 	uint64		rewrite_dist_id;	/* bit j: outer agg j is COUNT(DISTINCT id) rewritten to COUNT(*)/COUNT(case) */
 	int			naggs;
 	SiftTwoAggMap agg[SIFT_TWO_CELLS_MAX_AGGS];
@@ -92,5 +97,9 @@ typedef struct SiftTwoCellsPlan
  */
 extern bool sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
 									const List *sub_tlist, const List *inner_tlist, int id_attno, SiftTwoCellsPlan *out);
+extern bool sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
+									   const List *sub_tlist, const List *inner_tlist, int id_attno,
+									   bool allow_vqual, bool allow_month, int *month_key_idx_out,
+									   SiftTwoCellsPlan *out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_H */

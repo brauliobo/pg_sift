@@ -632,7 +632,7 @@ sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
 
 			if (!vq_arm_span(&arms[i], &vq->attno, &vq->vartype, &s))
 				return NULL;
-			if (s.lo <= s.hi)
+			if (s.lo <= s.hi && nsp < SIFT_PREAGG_VQUAL_MAX_SPANS)
 				sp[nsp++] = s;
 		}
 		nsp = vq_merge_spans(sp, nsp);

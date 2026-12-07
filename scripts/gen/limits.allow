@@ -336,3 +336,4 @@ SIFT_VAL_CACHE_MAX_ENTRIES	memoization cache entry cap (4096 in agg/expr/pg.h) f
 SIFT_VAL_CACHE_MAX_CAP	power-of-two hash table capacity cap (8192 in agg/expr/pg.h) keeping SiftValCache at <= 50% load factor at MAX_ENTRIES without refusing statements
 SIFT_VAL_CACHE_MAX_KEY_LEN	maximum cached text key byte length (256 in agg/expr/pg.h): longer keys bypass the cache and evaluate per row without refusing statements
 SIFT_VAL_CACHE_MAX_BYTES	hard memory cap (1 MiB in agg/expr/pg.h) for SiftValCache copied keys and result Datums: freezes inserts on fill without refusing statements
+SIFT_PREAGG_VQUAL_MAX_SPANS	maximum date/time OR-of-ANDs spans (32 in col/f2/agg/preagg_elem.h) compiled for element/two-level preagg pruning: larger clauses fall back to raw granule scan without changing rows

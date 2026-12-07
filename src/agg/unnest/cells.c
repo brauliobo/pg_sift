@@ -30,7 +30,6 @@
 #include "agg/unnest/cells.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/win/datebin.h"
-#include "col/f2/agg/preagg_elem.h"
 
 /* The aggregate counts the elements, counts unique rows of a map unnest, or reads a column of them as it is */
 static bool
@@ -196,7 +195,7 @@ vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
 		{
 			const DateADT d = DatumGetDateADT(c->constvalue);
 
-			ok = !DATE_NOT_FINITE(d) && d >= SIFT_PAG_MONTH_DAY_MIN && d <= SIFT_PAG_MONTH_DAY_MAX;
+			ok = !DATE_NOT_FINITE(d) && d >= SIFT_DATEBIN_MONTH_DAY_MIN && d <= SIFT_DATEBIN_MONTH_DAY_MAX;
 		}
 		else if (v->vartype == TIMESTAMPOID || v->vartype == TIMESTAMPTZOID)
 			ok = !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(c->constvalue));
@@ -268,11 +267,11 @@ month_key_ok(const SiftAggSpec *spec, int key_idx)
 }
 
 static bool
-spec_ok(const SiftAggSpec *spec, bool allow_vqual)
+spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month)
 {
 	const SiftAggExt *x = spec->ext;
 
-	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL ||
+	if (spec->nbins > (allow_month ? 1 : 0) || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL ||
 		(!allow_vqual && spec->vqual != NIL) || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
 		return false;
@@ -340,7 +339,7 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 	bool		ok = true;
 
 	*dims = ee != NULL ? sift_agg_elem_eval_cols(ee) : 0;
-	if (!spec_ok(spec, allow_vqual) || may_raise(spec))
+	if (!spec_ok(spec, allow_vqual, allow_month) || may_raise(spec))
 		ok = false;
 	rdim = ok ? range_dim_of(spec->ext) : -1;
 	for (int i = 0; ok && i < spec->nkeys; i++)
@@ -366,7 +365,7 @@ sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, ui
 	for (int k = 0; ok && k < spec->nderive; k++)
 		if (!derive_dims(spec, k, dims))
 			ok = false;
-	return ok;
+	return ok && (!allow_month || spec->nbins == 0 || has_month);
 }
 
 bool
@@ -622,7 +621,7 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, uint6
 	const SiftAggExt *x = inner->ext;
 	int			nmonth = 0;
 
-	if (inner->nfilters != 0 || inner->nbins != 0 || inner->nfuncs != 0 || inner->nderive != 0 || inner->nsets != 0 ||
+	if (inner->nfilters != 0 || inner->nbins > (allow_month ? 1 : 0) || inner->nfuncs != 0 || inner->nderive != 0 || inner->nsets != 0 ||
 		inner->text_queries != NIL || inner->jsonqual != NIL || (!allow_vqual && inner->vqual != NIL) || inner->genref != NIL ||
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
@@ -658,7 +657,7 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, uint6
 		else
 			return false;
 	}
-	return *elem_dims != 0;
+	return *elem_dims != 0 && (!allow_month || inner->nbins == 0 || nmonth == 1);
 }
 
 static bool
@@ -852,7 +851,7 @@ sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, c
 	bool		covers_all;
 	bool		ok_plan = true;
 
-	*out = (SiftTwoCellsPlan) {0};
+	*out = (SiftTwoCellsPlan) {.month_key_idx = -1};
 	if (month_key_idx_out != NULL)
 		*month_key_idx_out = -1;
 	if (outer->naggs < 1 || outer->naggs > SIFT_TWO_CELLS_MAX_AGGS || outer->nfilters != 0 ||
@@ -909,6 +908,7 @@ sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, c
 				break;
 			}
 			out->key_ecol[i] = -1;
+			out->month_key_idx = i;
 			outer_month_idx = i;
 			if (month_key_idx_out != NULL)
 				*month_key_idx_out = i;

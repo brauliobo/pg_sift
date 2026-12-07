@@ -8,7 +8,9 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/agg/preagg_dist.h"
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/pred/pred.h"
 
 int
 sift_agg_preagg_find_dim_kind(const SiftPreaggCubeDesc *cd, int leaf, SiftPreaggDimKind kind)
@@ -140,4 +142,253 @@ sift_agg_preagg_dist3_gran_ok(const SiftF2GranOffer *o, MemoryContext pcx,
 			return false;
 	}
 	return true;
+}
+
+bool
+sift_agg_preagg_elem_bind_init(SiftPreaggElemBind *eb, const SiftAggSpec *spec, const SiftF2GranOffer *o,
+							   const struct SiftStarDim *rdim, int range_leaf, int npred)
+{
+	*eb = (SiftPreaggElemBind) {.vq_month_dim = -1,.range_month_dim = -1,.month_key_dim = -1};
+	eb->pred_dim = palloc(Max(npred, 1) * sizeof(int));
+	eb->vq = sift_agg_preagg_vqual_compile(spec, o);
+	if (eb->vq == NULL)
+		return false;
+	if (rdim != NULL && !eb->vq->always_true)
+	{
+		const int	rphys = sift_f2_offer_leaf(o, range_leaf);
+
+		eb->vq_implied = rphys >= 0 && sift_agg_preagg_vqual_implied(eb->vq, rdim, rphys);
+	}
+	return true;
+}
+
+void
+sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+							   const SiftColPred *preds, int npred, const SiftPreaggPredBind *pbind,
+							   int range_leaf, int month_leaf, SiftPreaggElemBind *eb, int *score_io)
+{
+	for (int k = 0; k < npred; k++)
+	{
+		eb->pred_dim[k] = -1;
+		if (pbind->pred_nf_dim[k] >= 0)
+			continue;
+		{
+			const int	leaf = sift_f2_offer_leaf(o, preds[k].col);
+
+			for (int d = 0; leaf >= 0 && d < cd->ndims; d++)
+				if (cd->dim_leaf[d] == leaf &&
+					sift_agg_preagg_pred_on_dim(&o->schema->cols[preds[k].col], &preds[k], cd->dim_kind[d]))
+				{
+					eb->pred_dim[k] = d;
+					break;
+				}
+		}
+		if (eb->pred_dim[k] < 0)
+			*score_io += 1000;
+	}
+	eb->range_month_dim = range_leaf >= 0 ?
+		sift_agg_preagg_find_dim_kind(cd, sift_f2_offer_leaf(o, range_leaf), SIFT_PDIM_MONTH) : -1;
+	if (range_leaf >= 0 && eb->range_month_dim < 0)
+		*score_io += 50;
+	eb->month_key_dim = month_leaf >= 0 ?
+		sift_agg_preagg_find_dim_kind(cd, sift_f2_offer_leaf(o, month_leaf), SIFT_PDIM_MONTH) : -1;
+	if (month_leaf >= 0 && eb->month_key_dim < 0)
+		*score_io += 50;
+	eb->vq_month_dim = (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq->vartype == DATEOID) ?
+		sift_agg_preagg_find_dim_kind(cd, eb->vq->leaf, SIFT_PDIM_MONTH) : -1;
+	if (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied && eb->vq_month_dim < 0)
+		*score_io += 50;
+}
+
+bool
+sift_agg_preagg_elem_post_vis_ok(const SiftF2GranOffer *o, MemoryContext pcx, const SiftPreaggCubeDesc *cd,
+								 const struct SiftStarDim *rdim, int range_leaf, int month_leaf,
+								 bool distinct_pay, const int *rpay, int nkeys,
+								 const SiftPreaggPredBind *pbind, SiftPreaggElemBind *eb,
+								 bool *use_vq_cells, bool *use_month_cells,
+								 bool *has_const_month, int32 *const_month, bool *pruned,
+								 uint32 **match_rows, uint32 *match_cap, uint32 *nmatch)
+{
+	*use_vq_cells = false;
+	*use_month_cells = false;
+	*has_const_month = false;
+	*const_month = 0;
+	*pruned = false;
+	*nmatch = 1;
+	if (eb->vq != NULL && !eb->vq->always_true && !eb->vq_implied)
+	{
+		const bool	exc = sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, eb->vq->leaf);
+		ZoneVerdict zv;
+
+		if (!eb->vq_zones_done)
+		{
+			eb->vq_zones = sift_agg_preagg_read_zones(o, pcx, eb->vq->leaf);
+			eb->vq_zones_done = true;
+		}
+		zv = sift_agg_preagg_vqual_zone(eb->vq, eb->vq_zones != NULL ? &eb->vq_zones[o->g] : NULL, o->gd->nrows, exc);
+		if (zv == Z_NONE)
+		{
+			*pruned = true;
+			return true;
+		}
+		if (zv == Z_MAYBE)
+		{
+			if (eb->vq_month_dim < 0)
+				return false;
+			*use_vq_cells = true;
+		}
+	}
+	if (month_leaf >= 0 && eb->month_key_dim < 0)
+	{
+		const int	phys = sift_f2_offer_leaf(o, month_leaf);
+		const SiftZone *z;
+		int32		m0,
+					m1;
+		bool		ok = false;
+
+		if (!eb->month_zones_done)
+		{
+			eb->month_zones = sift_agg_preagg_read_zones(o, pcx, phys);
+			eb->month_zones_done = true;
+		}
+		if (phys < 0 || eb->month_zones == NULL || sift_f2_exc_has(pbind->exc, pbind->nexc, o->g, phys))
+			return false;
+		z = &eb->month_zones[o->g];
+		if (z->nnull != 0 || !sift_zone_has_int_range(z) ||
+			z->min < SIFT_PAG_MONTH_DAY_MIN || z->max > SIFT_PAG_MONTH_DAY_MAX)
+			return false;
+		m0 = sift_pag_date_month((int32) z->min);
+		m1 = sift_pag_date_month((int32) z->max);
+		if (m0 != m1)
+			return false;
+		*const_month = sift_agg_preagg_month_start_date(m0, &ok);
+		if (!ok)
+			return false;
+		*has_const_month = true;
+	}
+	if (rdim != NULL)
+	{
+		if (!sift_agg_preagg_range_match_month(o, pcx, rdim, range_leaf, cd, eb->range_month_dim,
+											   unconstify(SiftPreaggPredBind *, pbind),
+											   distinct_pay, rpay, nkeys, use_month_cells,
+											   match_rows, match_cap, nmatch))
+			return false;
+		if (*nmatch == 0 && !*use_month_cells)
+		{
+			*pruned = true;
+			return true;
+		}
+	}
+	return true;
+}
+
+bool
+sift_agg_preagg_elem_cell_passes(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
+								 const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
+								 const SiftPreaggGroupHdr *grp, const SiftPreaggPredBind *pbind,
+								 const SiftPreaggElemBind *eb, struct SiftPredSet *psets,
+								 int key_dim, bool is_per_fact, bool use_vq_cells)
+{
+	if (is_per_fact && *sift_pag_fact_count(cd, grp) == 0)
+		return false;
+	if (!is_per_fact && key_dim >= 0 && ((grp->dim_null_mask >> key_dim) & 1))
+		return false;
+	if (pbind->nf_dim >= 0 &&
+		(pbind->nf_want > 1 || (grp->keys[pbind->nf_dim] != 0) != (pbind->nf_want == 1)))
+		return false;
+	if (!sift_agg_preagg_cell_preds_pass(o, preds, npred, cd, dicts, grp, eb->pred_dim, psets))
+		return false;
+	if (use_vq_cells &&
+		(((grp->dim_null_mask >> eb->vq_month_dim) & 1) ||
+		 sift_agg_preagg_vqual_month(eb->vq, (int32) grp->keys[eb->vq_month_dim]) != Z_ALL))
+		return false;
+	return true;
+}
+
+bool
+sift_agg_preagg_elem_verify_cells(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
+								  const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
+								  const SiftPreaggGran *gran, const SiftPreaggPredBind *pbind,
+								  const SiftPreaggElemBind *eb, struct SiftPredSet *psets,
+								  int key_dim, bool is_per_fact, bool use_vq_cells, bool check_month_tz)
+{
+	if (!use_vq_cells && !check_month_tz)
+		return true;
+	for (uint32 c = 0; c < gran->ncells; c++)
+	{
+		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
+
+		if (grp->row_count == 0 ||
+			!sift_agg_preagg_elem_cell_passes(o, preds, npred, cd, dicts, grp, pbind, eb, psets,
+											  key_dim, is_per_fact, false))
+			continue;
+		if (use_vq_cells)
+		{
+			ZoneVerdict mv;
+
+			if ((grp->dim_null_mask >> eb->vq_month_dim) & 1)
+				continue;
+			mv = sift_agg_preagg_vqual_month(eb->vq, (int32) grp->keys[eb->vq_month_dim]);
+			if (mv == Z_MAYBE)
+				return false;
+			if (mv != Z_ALL)
+				continue;
+		}
+		if (check_month_tz && !((grp->dim_null_mask >> eb->month_key_dim) & 1))
+		{
+			bool		ok = false;
+
+			(void) sift_agg_preagg_month_start_date((int32) grp->keys[eb->month_key_dim], &ok);
+			if (!ok)
+				return false;
+		}
+	}
+	return true;
+}
+
+void
+sift_agg_preagg_dist_dvals_grow(MemoryContext cx, int64 **dvals, uint32 *cap, uint32 need)
+{
+	MemoryContext old;
+
+	if (need <= *cap)
+		return;
+	old = MemoryContextSwitchTo(cx);
+	*dvals = *dvals ? repalloc(*dvals, need * sizeof(int64)) : palloc(need * sizeof(int64));
+	*cap = need;
+	MemoryContextSwitchTo(old);
+}
+
+void
+sift_agg_preagg_month_vec_put(void *data, uint64 *valid, bool i32, int month_key_dim,
+							  bool has_const, int32 const_month, const SiftPreaggGroupHdr *grp, uint32 n)
+{
+	int32		d0;
+	bool		ok = false;
+
+	if (has_const)
+		d0 = const_month;
+	else if ((grp->dim_null_mask >> month_key_dim) & 1)
+		return;
+	else
+		d0 = sift_agg_preagg_month_start_date((int32) grp->keys[month_key_dim], &ok);
+	if (i32)
+		((int32 *) data)[n] = d0;
+	else
+		((int64 *) data)[n] = (int64) d0;
+	valid[n >> 6] |= UINT64CONST(1) << (n & 63);
+}
+
+void
+sift_agg_preagg_pred_bind_alloc(SiftPreaggPredBind *pbind, int npred, bool zones)
+{
+	const int	n = Max(npred, 1);
+
+	pbind->pred_nf_dim = palloc(n * sizeof(int));
+	pbind->pred_nf_want = palloc(n);
+	if (zones)
+	{
+		pbind->pred_zones = palloc0(n * sizeof(SiftZone *));
+		pbind->pred_zones_done = palloc0(n * sizeof(bool));
+	}
 }

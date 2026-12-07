@@ -397,12 +397,15 @@ sift_agg_preagg_preds_pass(const SiftF2GranOffer *o, MemoryContext pcx, const Si
 }
 
 bool
-sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
+sift_agg_preagg_cell_preds_pass(const SiftF2GranOffer *o, const SiftColPred *preds, int npred,
+								const SiftPreaggCubeDesc *cd, const SiftKeyDict *dicts,
 								const SiftPreaggGroupHdr *grp, const int *pred_dim, SiftPredSet *psets)
 {
-	for (int k = 0; k < o->npreds; k++)
-		if (pred_dim[k] >= 0 && !o->decided[k] &&
-			!sift_agg_preagg_dim_passes(cd, dicts, grp, pred_dim[k], &o->preds[k], &psets[k]))
+	if (o->rows_pass)
+		return true;
+	for (int k = 0; k < npred; k++)
+		if (pred_dim[k] >= 0 &&
+			!sift_agg_preagg_dim_passes(cd, dicts, grp, pred_dim[k], &preds[k], psets != NULL ? &psets[k] : NULL))
 			return false;
 	return true;
 }
@@ -690,6 +693,37 @@ sift_agg_preagg_range_set_period(const struct SiftStarDim *dim, uint32 row, cons
 	}
 }
 
+void
+sift_agg_preagg_range_set_period_row(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys,
+									 SiftVec *rvec, uint64 **rvalid, uint32 pos)
+{
+	const uint32 dr = row + 1;
+
+	for (int i = 0; i < nkeys; i++)
+	{
+		const int	pay = rpay[i];
+		uint64		val = 0,
+					nn[SIFT_VEC_WORDS];
+
+		if (pay < 0)
+			continue;
+		if (rvec[i].type == SVEC_STRVIEW)
+		{
+			SiftStrView sv = {0};
+
+			sift_star_gather_str(dim, pay, &dr, 1, &sv, nn);
+			((SiftStrView *) rvec[i].data)[pos] = sv;
+		}
+		else
+		{
+			sift_star_gather_bits(dim, pay, &dr, 1, &val, nn);
+			((uint64 *) rvec[i].data)[pos] = val;
+		}
+		if (nn[0] & 1)
+			rvalid[i][pos >> 6] |= UINT64CONST(1) << (pos & 63);
+	}
+}
+
 static bool
 col_only_slot0(const SiftAggSpec *spec, const SiftAggCol *c)
 {
@@ -784,6 +818,8 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 	uint64	   *hashes;
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 
+	if (spec->nsets != 0)
+		return false;
 	for (int i = 0; i < spec->nkeys; i++)
 		if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_ELEM && spec->key[i].slot == 0)
 			return true;
