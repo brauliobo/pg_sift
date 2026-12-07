@@ -78,6 +78,7 @@ typedef struct CteRead
 	bool		scannable;
 	int			copies;			/* the copies of the shared CTEs below that inlining them makes of one copy of this body (1: none) */
 	bool		raises_below;	/* a CTE the body reads, or one below it, may raise */
+	bool		raises;			/* the body itself may raise */
 } CteRead;
 
 typedef struct RelRead
@@ -127,11 +128,13 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 		read->scannable = false;
 		read->copies = 1;
 		read->raises_below = false;
+		read->raises = false;
 		reads_scannable_walker(key->cte->ctequery, &w);
 		list_free(w.outer);
 		read->scannable = w.scannable;
 		read->copies = Max(w.copies, 1);
 		read->raises_below = w.raises;
+		read->raises = agg_cte_query_may_raise(key->cte->ctequery);
 	}
 	return read;
 }
@@ -186,7 +189,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 		list_free(with);
 	}
 	w->scannable |= read->scannable;
-	w->raises |= read->raises_below || agg_cte_query_may_raise(entry->cte->ctequery);
+	w->raises |= read->raises_below || read->raises;
 	if (read->scannable)
 		w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
 }

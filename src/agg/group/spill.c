@@ -603,12 +603,8 @@ spill_local_cap(const SiftAggGroup *g)
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 	const uint64 total_io = spill_io_budget(g);
 	const uint64 bytes = avail > total_io + (avail / 4) ? (avail - total_io) / g->nsets : avail / g->nsets / 4;
-	/*
-	 * Floor at SIFT_SPILL_LOCAL_CAP (4096): sift_ht_upsert_batch reserves SIFT_VEC_LEN (2048)
-	 * slots per batch, which grows any <= 2048-slot table to 4096 and would otherwise force
-	 * a flush-and-shrink thrash on every batch under tight work_mem.
-	 */
-	const uint64 slots = Max((uint64) SIFT_SPILL_LOCAL_CAP, Min(bytes / per_slot, (uint64) 1 << 30));
+	const uint64 floor = g->nsets == 1 || bytes / per_slot >= SIFT_SPILL_LOCAL_CAP ? SIFT_SPILL_LOCAL_CAP : SIFT_HT_MIN_SLOTS;
+	const uint64 slots = Max(floor, Min(bytes / per_slot, (uint64) 1 << 30));
 
 	return pg_prevpower2_32((uint32) slots);
 }
@@ -670,18 +666,6 @@ group_spill_all(SiftAggGroup *g)
 		values_reset(g);
 }
 
-/* The bytes that grow with the groups and leave with them: the wide keys and the state blocks of the tables, and the values of the groups when they spill too */
-static uint64
-group_payload(const SiftAggGroup *g)
-{
-	uint64		bytes = g->own_recs ? values_held(g) : 0;
-
-	for (int s = 0; s < g->nsets; s++)
-		if (g->set[s].nk > 0)
-			bytes += (uint64) g->set[s].ht.ext_cap * g->set[s].ht.ext_stride + g->set[s].ht.arena_cap;
-	return bytes;
-}
-
 /* The lowered allocation limit lets tests exercise wide-key spills with small inputs. */
 static bool
 arena_full(const SiftAggGroup *g)
@@ -697,22 +681,25 @@ arena_full(const SiftAggGroup *g)
 
 /*
  * Once spilling has begun, the resident hash tables act as work_mem-sized combining caches
- * (spill_local_cap(g) slots each): flush them as soon as a table fills up or payload outgrows
- * the combining cache budget, avoiding both the 4K shrink cliff and needless hash-table doubling.
+ * (spill_local_cap(g) slots each): flush them as soon as a table fills up or tables+payload
+ * outgrow the combining cache budget, avoiding both thrashing on small tables and unbounded
+ * per-set slot growth across many grouping sets.
  */
 static bool
 in_local_tables(const SiftAggGroup *g)
 {
 	const uint32 cap = spill_local_cap(g);
+	const uint32 check_cap = Max(cap, (uint32) SIFT_SPILL_LOCAL_CAP);
 
 	for (int s = 0; s < g->nsets; s++)
 	{
 		const SiftSaltedHT *ht = &g->set[s].ht;
 
-		if (g->set[s].nk > 0 && (ht->capacity > cap || ht->count + SIFT_VEC_LEN > ht->grow_at))
+		if (g->set[s].nk > 0 &&
+			(ht->capacity > check_cap || (ht->capacity >= check_cap && ht->count + SIFT_VEC_LEN > ht->grow_at)))
 			return false;
 	}
-	return group_payload(g) <= spill_cache_budget(g) && !arena_full(g);
+	return group_group_bytes(g) <= spill_cache_budget(g) && !arena_full(g);
 }
 
 static bool

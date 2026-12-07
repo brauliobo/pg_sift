@@ -158,7 +158,8 @@ sift_gspill_new(const SiftRadixShape *shape, uint64 buffer_budget)
 	const uint32 stage_bytes = (uint32) Min(SIFT_SPILL_STAGE_BYTES, Max(buffer_budget / 2, 1024));
 	const uint64 per_partition = (uint64) stage_bytes + BLCKSZ;
 	const uint32 nparts = pg_prevpower2_32((uint32) Max(1, Min(SIFT_SPILL_PARTS, buffer_budget / per_partition)));
-	MemoryContext cxt = sift_mem_allocset_create(CurrentMemoryContext, "group spill");
+	MemoryContext cxt = AllocSetContextCreateInternal(CurrentMemoryContext, "group spill",
+													  ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, SIFT_MEM_MAX_BLOCK);
 	MemoryContext old = MemoryContextSwitchTo(cxt);
 	SiftGroupSpill *sp = palloc0(sizeof(SiftGroupSpill));
 

@@ -463,12 +463,14 @@ dim_of_rels(const SiftAggJoinShape *sh, Relids rels)
 static int
 on_dim(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
+	const int	req = dim_of_rels(sh, ri->required_relids);
 	int			last = ri->outer_relids != NULL ? dim_of_rels(sh, bms_difference(ri->required_relids, ri->outer_relids)) : -1;
 
-	if (last < 0)
-		last = dim_of_rels(sh, ri->required_relids);
-	if (last < 0 || (!sift_star_keeps_fact(sh->dim[last].mode) && !sift_star_preserves_dim(sh->dim[last].mode) &&
-					 !sift_star_filters(sh->dim[last].mode)))
+	if (last < 0 || (req >= 0 && sift_star_preserves_dim(sh->dim[req].mode) && bms_overlap(sh->dim[req].rels, ri->outer_relids)))
+		last = req;
+	if (last < 0 || last < dim_of_rels(sh, ri->clause_relids) ||
+		(!sift_star_keeps_fact(sh->dim[last].mode) && !sift_star_preserves_dim(sh->dim[last].mode) &&
+		 !sift_star_filters(sh->dim[last].mode)))
 		return -1;
 	return last;
 }
@@ -489,10 +491,12 @@ place_on(SiftAggJoinShape *sh, RestrictInfo *ri)
 static int
 preserved_over(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
+	const int	need = dim_of_rels(sh, ri->clause_relids);
+
 	for (int i = 0; i < sh->nd; i++)
 		if (sift_star_preserves_dim(sh->dim[i].mode) && !bms_is_empty(ri->clause_relids) &&
 			bms_is_subset(ri->clause_relids, sh->dim[i].under) && !bms_is_member(sh->dim[i].ojrelid, ri->clause_relids))
-			return i;
+			return need > i ? -1 : i;
 	return -1;
 }
 

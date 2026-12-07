@@ -479,11 +479,12 @@ eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col,
 {
 	DimTestRes *dr = t->dim_res[k];
 	const SiftAggXTest *xt = &t->x->test[k];
-	const SiftAggXDim *xd = &t->x->dim[xt->dim];
+	const SiftAggXDim *xd;
 	const SiftStarDim *dim;
 
 	if (dr == NULL || xt->dim < 0)
 		return;
+	xd = &t->x->dim[xt->dim];
 	dim = sift_agg_star_dim(t->star, xt->dim);
 	if (par == NULL)
 		for (uint32 i = 0; i < Min(hi - lo, SIFT_VEC_LEN); i++)

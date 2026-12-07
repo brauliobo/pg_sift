@@ -193,5 +193,27 @@ SELECT n,
        runq(q, true) = runq(q, false) AS same
 FROM h2_outer_cases ORDER BY n;
 
-DROP TABLE h2_semi_cases, h2_outer_cases, h2_f, h2_ft, h2_f_empty, h2_d, h2_d_empty, h2_d2, h2_spine, h2_spine_empty, h2_big_d;
+-- ===== Part 3: Preserved LEFT/FULL join over a nested LEFT join whose LHS is the fact table =====
+CREATE TABLE h2_ent (id int PRIMARY KEY, tenant_id int, grp int, prop int);
+INSERT INTO h2_ent SELECT i, 1 + i % 5, i % 12, CASE WHEN i % 3 = 0 THEN NULL ELSE i % 40 END FROM generate_series(1, 60) i;
+CREATE INDEX h2_ent_col ON h2_ent USING sift_col (id, tenant_id, grp, prop);
+CREATE TABLE h2_grp (grp int, prop int);
+INSERT INTO h2_grp SELECT i % 12, CASE WHEN i % 7 = 0 THEN NULL ELSE (i * 7) % 40 END FROM generate_series(1, 30) i;
+VACUUM (FREEZE, ANALYZE) h2_ent;
+ANALYZE h2_grp;
+
+CREATE TABLE h2_pres_cases (n int, q text);
+INSERT INTO h2_pres_cases VALUES
+	(1, $$SELECT f.kind, count(*), sum(f.val) FROM h2_f f LEFT JOIN (h2_ent a LEFT JOIN h2_grp g ON g.grp = a.grp) ON (f.dim_id = coalesce(a.prop, g.prop) OR f.k = a.grp) WHERE f.id <= 100 GROUP BY f.kind ORDER BY 1$$),
+	(2, $$SELECT count(*) FROM h2_f f FULL JOIN (h2_ent a LEFT JOIN h2_grp g ON g.grp = a.grp) ON (f.dim_id = coalesce(a.prop, g.prop) OR f.k = a.grp) WHERE f.dim_id IS NOT NULL$$),
+	(3, $$SELECT f.kind, count(*) FROM (SELECT * FROM h2_f UNION ALL SELECT * FROM h2_f) f LEFT JOIN (h2_ent a LEFT JOIN h2_grp g ON g.grp = a.grp) ON f.dim_id = 10 AND coalesce(a.prop, g.prop) IS NOT NULL WHERE f.k = 5 GROUP BY f.kind ORDER BY 1$$);
+
+SET sift.agg_force = on;
+SELECT n,
+       plan_has_lookup(q) AS has_lookup,
+       runq(q, true) = runq(q, false) AS same
+FROM h2_pres_cases ORDER BY n;
+RESET sift.agg_force;
+
+DROP TABLE h2_semi_cases, h2_outer_cases, h2_pres_cases, h2_ent, h2_grp, h2_f, h2_ft, h2_f_empty, h2_d, h2_d_empty, h2_d2, h2_spine, h2_spine_empty, h2_big_d;
 DROP FUNCTION plan_has_lookup(text), outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

@@ -529,9 +529,19 @@ find_fuse_arm(EState *estate, const Plan *plan)
 	return NULL;
 }
 
-static bool
-plan_may_raise(EState *estate, const PlannedStmt *planned, const Plan *plan, bool target_date_range_only)
+typedef struct PlanRaiseWalk
 {
+	EState	   *estate;
+	const PlannedStmt *planned;
+	uint8	   *sub_memo;		/* per subplan (2 bits per target_date_range_only): 0 unvisited, 1 visiting, 2 false, 3 true */
+} PlanRaiseWalk;
+
+static bool
+plan_may_raise(PlanRaiseWalk *w, const Plan *plan, bool target_date_range_only)
+{
+	EState	   *estate = w->estate;
+	const PlannedStmt *planned = w->planned;
+
 	if (plan == NULL)
 		return false;
 	check_stack_depth();
@@ -590,26 +600,34 @@ plan_may_raise(EState *estate, const PlannedStmt *planned, const Plan *plan, boo
 				break;
 			}
 		case T_SubqueryScan:
-			if (plan_may_raise(estate, planned, ((const SubqueryScan *) plan)->subplan, target_date_range_only))
+			if (plan_may_raise(w, ((const SubqueryScan *) plan)->subplan, target_date_range_only))
 				return true;
 			break;
 		case T_CteScan:
 			{
 				const int	id = ((const CteScan *) plan)->ctePlanId;
+				const int	shift = target_date_range_only ? 2 : 0;
+				uint8		state;
+				bool		raises;
 
-				if (planned == NULL || id < 1 || id > list_length(planned->subplans) ||
-					plan_may_raise(estate, planned, (const Plan *) list_nth(planned->subplans, id - 1), target_date_range_only))
+				if (planned == NULL || id < 1 || id > list_length(planned->subplans))
 					return true;
-				break;
+				state = (w->sub_memo[id - 1] >> shift) & 3;
+				if (state != 0)
+					return state != 2;
+				w->sub_memo[id - 1] |= (uint8) (1 << shift);
+				raises = plan_may_raise(w, (const Plan *) list_nth(planned->subplans, id - 1), target_date_range_only);
+				w->sub_memo[id - 1] = (w->sub_memo[id - 1] & ~(3 << shift)) | (uint8) ((raises ? 3 : 2) << shift);
+				return raises;
 			}
 		case T_Append:
 			foreach_ptr(Plan, child, ((const Append *) plan)->appendplans)
-				if (plan_may_raise(estate, planned, child, target_date_range_only))
+				if (plan_may_raise(w, child, target_date_range_only))
 					return true;
 			break;
 		case T_MergeAppend:
 			foreach_ptr(Plan, child, ((const MergeAppend *) plan)->mergeplans)
-				if (plan_may_raise(estate, planned, child, target_date_range_only))
+				if (plan_may_raise(w, child, target_date_range_only))
 					return true;
 			break;
 		case T_CustomScan:
@@ -631,7 +649,7 @@ plan_may_raise(EState *estate, const PlannedStmt *planned, const Plan *plan, boo
 						return true;
 				}
 				foreach_ptr(Plan, child, cs->custom_plans)
-					if (plan_may_raise(estate, planned, child, target_date_range_only))
+					if (plan_may_raise(w, child, target_date_range_only))
 						return true;
 				break;
 			}
@@ -644,12 +662,12 @@ plan_may_raise(EState *estate, const PlannedStmt *planned, const Plan *plan, boo
 		default:
 			break;
 	}
-	return plan_may_raise(estate, planned, plan->lefttree, target_date_range_only) ||
-		plan_may_raise(estate, planned, plan->righttree, target_date_range_only);
+	return plan_may_raise(w, plan->lefttree, target_date_range_only) ||
+		plan_may_raise(w, plan->righttree, target_date_range_only);
 }
 
 static bool
-plan_exec_unconditional(EState *estate, const PlannedStmt *planned, const Plan *plan, const Plan *target,
+plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 						bool target_date_range_only)
 {
 	if (plan == NULL)
@@ -660,39 +678,39 @@ plan_exec_unconditional(EState *estate, const PlannedStmt *planned, const Plan *
 	{
 		case T_Result:
 			return ((const Result *) plan)->resconstantqual == NULL &&
-				plan_exec_unconditional(estate, planned, plan->lefttree, target, target_date_range_only);
+				plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only);
 		case T_SubqueryScan:
-			return plan_exec_unconditional(estate, planned, ((const SubqueryScan *) plan)->subplan, target, target_date_range_only);
+			return plan_exec_unconditional(w, ((const SubqueryScan *) plan)->subplan, target, target_date_range_only);
 		case T_Agg:
 		case T_WindowAgg:
 		case T_Sort:
 		case T_Unique:
 		case T_Material:
 		case T_Hash:
-			return plan_exec_unconditional(estate, planned, plan->lefttree, target, target_date_range_only);
+			return plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only);
 		case T_Append:
 			foreach_ptr(Plan, child, ((const Append *) plan)->appendplans)
 			{
-				if (plan_exec_unconditional(estate, planned, child, target, target_date_range_only))
+				if (plan_exec_unconditional(w, child, target, target_date_range_only))
 					return true;
-				if (plan_may_raise(estate, planned, child, target_date_range_only))
+				if (plan_may_raise(w, child, target_date_range_only))
 					return false;
 			}
 			return false;
 		case T_MergeAppend:
 			foreach_ptr(Plan, child, ((const MergeAppend *) plan)->mergeplans)
 			{
-				if (plan_exec_unconditional(estate, planned, child, target, target_date_range_only))
+				if (plan_exec_unconditional(w, child, target, target_date_range_only))
 					return true;
-				if (plan_may_raise(estate, planned, child, target_date_range_only))
+				if (plan_may_raise(w, child, target_date_range_only))
 					return false;
 			}
 			return false;
 		case T_MergeJoin:
 		case T_HashJoin:
 			return ((const Join *) plan)->jointype == JOIN_FULL &&
-				(plan_exec_unconditional(estate, planned, plan->lefttree, target, target_date_range_only) ||
-				 plan_exec_unconditional(estate, planned, plan->righttree, target, target_date_range_only));
+				(plan_exec_unconditional(w, plan->lefttree, target, target_date_range_only) ||
+				 plan_exec_unconditional(w, plan->righttree, target, target_date_range_only));
 		default:
 			return false;
 	}
@@ -704,6 +722,8 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 					 bool *may_raise_exec_out, bool *date_range_only_out)
 {
 	const PlannedStmt *planned = estate != NULL ? estate->es_plannedstmt : NULL;
+	PlanRaiseWalk w = {.estate = estate, .planned = planned,
+		.sub_memo = planned != NULL && planned->subplans != NIL ? palloc0(list_length(planned->subplans)) : NULL};
 	Bitmapset  *f8_paths = NULL;
 	Bitmapset  *exact_paths = NULL;
 	bool		ok = true;
@@ -714,10 +734,14 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 
 	if (spec->may_raise || expr_may_raise(NULL, (const Node *) spec->vqual) ||
 		expr_may_raise(NULL, (const Node *) spec->filter) || expr_may_raise(NULL, (const Node *) spec->indexqual))
+	{
+		if (w.sub_memo != NULL)
+			pfree(w.sub_memo);
 		return false;
+	}
 	if (arm_plan != NULL && IsA(arm_plan, CustomScan))
 		foreach_ptr(Plan, cp, ((const CustomScan *) arm_plan)->custom_plans)
-			if (plan_may_raise(estate, planned, cp, false))
+			if (plan_may_raise(&w, cp, false))
 				other_raise = true;
 	for (int i = 0; i < spec->nkeys && ok; i++)
 		ok = col_cast_ok(&spec->key[i], &f8_paths);
@@ -804,11 +828,13 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 	needs_uncond |= other_raise;
 	if (ok && needs_uncond)
 		ok = planned != NULL && arm_plan != NULL &&
-			plan_exec_unconditional(estate, planned, planned->planTree, arm_plan, spec->date_range_raises && !other_raise);
+			plan_exec_unconditional(&w, planned->planTree, arm_plan, spec->date_range_raises && !other_raise);
 	if (may_raise_exec_out != NULL)
 		*may_raise_exec_out = spec->date_range_raises || other_raise;
 	if (date_range_only_out != NULL)
 		*date_range_only_out = spec->date_range_raises && !other_raise;
+	if (w.sub_memo != NULL)
+		pfree(w.sub_memo);
 	bms_free(f8_paths);
 	bms_free(exact_paths);
 	return ok;
