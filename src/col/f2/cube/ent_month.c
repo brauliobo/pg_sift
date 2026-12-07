@@ -750,6 +750,34 @@ sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint
 	return false;
 }
 
+bool
+sift_em_fold_rows(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, bool want_filter, bool dual)
+{
+	SiftScopeRows rows = {.want_filter = want_filter};
+	const SiftScopeDictMap *map = NULL;
+
+	if (a == NULL || a->sparse)
+		return false;
+	if (src->rows == NULL)
+	{
+		sift_em_drop(a);
+		return false;
+	}
+	src->rows(src->arg, gidx, &rows, &map);
+	(void) map;
+	for (uint32 r = 0; r < rows.n && !a->sparse; r++)
+	{
+		const bool	excl = rows.excluded != NULL && rows.excluded[r];
+
+		if (rows.member_null != NULL && rows.member_null[r])
+			continue;
+		if (excl && !dual)
+			continue;
+		sift_em_add_row(a, rows.member[r], &rows, r, excl ? 1 : 0);
+	}
+	return true;
+}
+
 /* Per-run cursor for k-way heap merge of LZ4-framed BufFiles + optional in-memory sorted slots */
 typedef struct EmCursor
 {

@@ -644,6 +644,41 @@ scope_scenario_compact_em(TCheck *t)
 	sift_scope_refresh_combined(&m, &spec, pm_new, &swap, dd, nd, &src, &fresh, &st);
 	tw_open(t, &fresh, &mn);
 	em_check(t, &w, &mn, "member paired while its part compacts");
+	{
+		TWorldSpec	csp = {.nmembers = 90, .maxrows = 120, .long_pct = 10, .granule_rows = 64,
+						   .nparts = 2, .months = 8, .nkeys = 6, .keys_per_member = 1, .clustered = true};
+		TWorld		cw;
+		SiftScopeBuildSpec cspec;
+		SiftScopePairMap *cpm;
+		StringInfoData cobj;
+		SiftScopeMeta cm;
+		SiftScopeGranSource csrc;
+		SiftEntityMonthAcc *ema;
+
+		tw_gen(&cw, t, &csp);
+		cpm = tw_pm(&cw);
+		tw_spec(&cw, &cspec, SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_ENTITY_MONTH);
+		cspec.nrows = 0;
+		initStringInfo(&cobj);
+		tw_build(&cw, &cspec, cpm, false, &cobj, NULL);
+		tw_open(t, &cobj, &cm);
+		em_check(t, &cw, &cm, "clustered");
+		pfree(cobj.data);
+
+		/* Without src->rows, sift_em_fold_rows drops the entity-month accumulator cleanly */
+		csrc = tw_source(&cw);
+		csrc.rows = NULL;
+		ema = sift_em_begin(CurrentMemoryContext, cw.shape, cw.bin_cut, 2 * 1024 * 1024, 0);
+		TCHK(t, !sift_em_fold_rows(ema, &csrc, 0, false, false), "fold_rows without rows callback returns false");
+		{
+			SiftScopePool ep = {0};
+			SiftScopeWrite ew = {.append = sift_scpool_write_cb, .arg = &ep};
+
+			sift_scpool_init(&ep, CurrentMemoryContext, 1024 * 1024);
+			TCHK(t, !sift_em_finish(ema, &ew), "fold_rows without rows callback drops entity_month");
+			sift_scpool_close(&ep);
+		}
+	}
 	OUTL(t, "compact_em unpaired_member_gone=%d newly_paired_keeps_old_rows=%d", lone != 0, both != 0);
 }
 

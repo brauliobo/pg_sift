@@ -496,6 +496,18 @@ em_fold_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, 
 	b->stats.cube_reads += !by_rows && gc == NULL;
 }
 
+/* The entity months of a multi-entity granule that no key cuts */
+static void
+em_fold_rows(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx)
+{
+	const bool	dual = (b->spec.flags & SIFT_SMETA_DUAL_EXCL) != 0;
+	const bool	filt = (b->spec.flags & (SIFT_SMETA_NULL_FILTERED | SIFT_SMETA_DUAL_EXCL)) != 0;
+	bool		by_rows;
+
+	SRC_CALL(b, by_rows = sift_em_fold_rows(b->em, src, gidx, filt, dual));
+	b->stats.row_decodes += by_rows;
+}
+
 static void
 key_ensure_l1_excl(SiftScopeBuild *b, KeyAcc *k)
 {
@@ -912,14 +924,14 @@ sift_scope_build_on_granule(SiftScopeBuild *b, const SiftScopeGranSource *src, u
 			if (ord < 0)
 				b->stats.skipped++;
 			if (em_want(b, gidx))
-				sift_em_drop(b->em);
+				em_fold_rows(b, src, gidx);
 		}
 	}
 	else if (h.member.has_min_max && !sift_spm_range_hits(b->pm, h.member.min, h.member.max))
 	{
 		b->stats.skipped++;
 		if (em_want(b, gidx))
-			sift_em_drop(b->em);
+			em_fold_rows(b, src, gidx);
 	}
 	else
 	{

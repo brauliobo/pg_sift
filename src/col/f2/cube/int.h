@@ -553,6 +553,8 @@ extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftSc
  */
 extern bool sift_em_fold_granule(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, const SiftScopeGranHead *h, const SiftScopeGranCube *gc,
 								 bool by_month, uint8 is_excl);
+/* The rows of a multi-entity granule (or one not read via its cube): skips excluded rows unless dual; drops the accumulator if src->rows is NULL */
+extern bool sift_em_fold_rows(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 gidx, bool want_filter, bool dual);
 extern void sift_em_drop(SiftEntityMonthAcc *a);
 /* sift_em_drop in a PG_CATCH after sift_error_take (core/tempfile.h) */
 extern void sift_em_drop_unwind(SiftEntityMonthAcc *a);

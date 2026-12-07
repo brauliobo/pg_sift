@@ -448,6 +448,210 @@ SELECT * FROM pg_temp.run_10c3_suite('f1_parity', false, false);
 (6 rows)
 
 DROP TABLE facts, entity_clusters, acct_links;
+-- 4. Fix I: preserve SEC_SCOPE_ENTITY_MONTH across multi-entity unassigned/clustered granules
+CREATE TABLE _ghi_clusters (
+	entity_id int NOT NULL,
+	cluster_id int NOT NULL,
+	deleted_at timestamp
+) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX _ghi_clusters_pairs ON _ghi_clusters (entity_id, cluster_id) WHERE deleted_at IS NULL;
+CREATE TABLE _ghi_facts (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date date NOT NULL,
+	deleted_at timestamp,
+	doc jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+-- 30 entities (1..10 in cluster 1; 11..30 unassigned sharing multi-entity granule boundaries), 7,200 live rows
+INSERT INTO _ghi_clusters SELECT e, 1, NULL FROM generate_series(1, 10) e;
+INSERT INTO _ghi_facts
+SELECT
+	g,
+	((g - 1) / 240) + 1,
+	DATE '2025-01-01' + (((g - 1) % 3) * 31) + ((g - 1) % 25),
+	NULL,
+	CASE WHEN g = 1
+	     THEN jsonb_build_object('overall', 5.0::float8)
+	     ELSE jsonb_build_object('overall', ((g % 10) + 1)::float8, 'metric1', ((g % 8) + 2)::float8)
+	END
+FROM generate_series(1, 7200) g;
+VACUUM (FREEZE, ANALYZE) _ghi_facts, _ghi_clusters;
+SET sift.test_create_format1 = off;
+CREATE INDEX _ghi_facts_sift ON _ghi_facts USING sift_col (
+	id, entity_id, event_date, deleted_at, doc
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'doc.* float8',
+	buckets = 'doc.*: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'cluster_id: entity_id -> _ghi_clusters(entity_id, cluster_id) using _ghi_clusters_pairs max_multiplicity(3)'
+);
+-- Verify SIFT_SMETA_ENTITY_MONTH (32768) is preserved
+SELECT
+	(('x' || lpad((regexp_match(sift._test_f2_scope_info('_ghi_facts_sift', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 32768) <> 0 AS ghi_has_em_flag;
+ ghi_has_em_flag 
+-----------------
+ t
+(1 row)
+
+SELECT * FROM pg_temp.check_10c3('I1_scope_perset_entity_month_unassigned', $q$
+	SELECT f.entity_id, date_trunc('month', f.event_date)::date AS bdate,
+	       round(avg((f.doc ->> 'overall')::float8)::numeric, 4) AS val, count(*) AS cnt
+	FROM _ghi_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1, 2
+$q$, 1, 0)
+UNION ALL
+SELECT * FROM pg_temp.check_10c3('I2_scope_tier2_dist_unassigned', $q$
+	SELECT date_trunc('month', f.event_date)::date AS bdate,
+	       count(DISTINCT f.entity_id) FILTER (WHERE (f.doc ->> 'metric1')::float8 IS NOT NULL) AS dist_m1
+	FROM _ghi_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1
+$q$, 1, 0);
+                test_name                | parity_ok | scope_summary | scope_member 
+-----------------------------------------+-----------+---------------+--------------
+ I1_scope_perset_entity_month_unassigned | t         |             1 |            0
+ I2_scope_tier2_dist_unassigned          | t         |             1 |            0
+(2 rows)
+
+-- Negative control 1: live pair-edit overlay adding previously unassigned entity 15
+INSERT INTO _ghi_clusters (entity_id, cluster_id) VALUES (15, 1);
+SELECT * FROM pg_temp.check_10c3('I1_pair_edit_unassigned_e15', $q$
+	SELECT f.entity_id, date_trunc('month', f.event_date)::date AS bdate,
+	       round(avg((f.doc ->> 'overall')::float8)::numeric, 4) AS val, count(*) AS cnt
+	FROM _ghi_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1, 2
+$q$, 1, 0)
+UNION ALL
+SELECT * FROM pg_temp.check_10c3('I2_pair_edit_unassigned_e15', $q$
+	SELECT date_trunc('month', f.event_date)::date AS bdate,
+	       count(DISTINCT f.entity_id) FILTER (WHERE (f.doc ->> 'metric1')::float8 IS NOT NULL) AS dist_m1
+	FROM _ghi_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1
+$q$, 0, 0);
+          test_name          | parity_ok | scope_summary | scope_member 
+-----------------------------+-----------+---------------+--------------
+ I1_pair_edit_unassigned_e15 | t         |             1 |            0
+ I2_pair_edit_unassigned_e15 | t         |             0 |            0
+(2 rows)
+
+-- Negative control 2: genuinely sparse table still drops SEC_SCOPE_ENTITY_MONTH cleanly
+CREATE TABLE _ghi_sparse_facts (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date date NOT NULL,
+	deleted_at timestamp,
+	doc jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO _ghi_sparse_facts
+SELECT
+	g,
+	((g - 1) % 1024) + 1,
+	DATE '2025-01-01' + ((g % 2) * 31),
+	NULL,
+	CASE WHEN g = 1
+	     THEN jsonb_build_object('overall', 5.0::float8)
+	     ELSE jsonb_build_object('overall', ((g % 10) + 1)::float8, 'metric1', ((g % 8) + 2)::float8)
+	END
+FROM generate_series(1, 2048) g;
+VACUUM (FREEZE, ANALYZE) _ghi_sparse_facts;
+CREATE INDEX _ghi_sparse_sift ON _ghi_sparse_facts USING sift_col (
+	id, entity_id, event_date, deleted_at, doc
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'doc.* float8',
+	buckets = 'doc.*: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'cluster_id: entity_id -> _ghi_clusters(entity_id, cluster_id) using _ghi_clusters_pairs max_multiplicity(3)'
+);
+SELECT
+	(('x' || lpad((regexp_match(sift._test_f2_scope_info('_ghi_sparse_sift', 0), 'flags=([0-9a-f]+)'))[1], 8, '0'))::bit(32)::int & 32768) = 0 AS sparse_dropped_em_flag;
+ sparse_dropped_em_flag 
+------------------------
+ t
+(1 row)
+
+SELECT * FROM pg_temp.check_10c3('I_sparse_drop_parity_perset_em', $q$
+	SELECT f.entity_id, date_trunc('month', f.event_date)::date AS bdate,
+	       round(avg((f.doc ->> 'overall')::float8)::numeric, 4) AS val, count(*) AS cnt
+	FROM _ghi_sparse_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1, 2
+$q$, 0, 0)
+UNION ALL
+SELECT * FROM pg_temp.check_10c3('I_sparse_drop_parity_tier2_dist', $q$
+	SELECT date_trunc('month', f.event_date)::date AS bdate,
+	       count(DISTINCT f.entity_id) FILTER (WHERE (f.doc ->> 'metric1')::float8 IS NOT NULL) AS dist_m1
+	FROM _ghi_sparse_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1
+$q$, 0, 0);
+            test_name            | parity_ok | scope_summary | scope_member 
+---------------------------------+-----------+---------------+--------------
+ I_sparse_drop_parity_perset_em  | t         |             0 |            0
+ I_sparse_drop_parity_tier2_dist | t         |             0 |            0
+(2 rows)
+
+-- Negative control 3: clustered SIFT_SMETA_CLUSTERED_11 multi-entity granules preserve SEC_SCOPE_ENTITY_MONTH
+SELECT sift._test_scope_summary('compact_em', 1) LIKE '%failures=0' AS clustered_11_em_ok;
+ clustered_11_em_ok 
+--------------------
+ t
+(1 row)
+
+-- Format 1.0 parity for _ghi_facts
+DROP INDEX _ghi_facts_sift;
+SET sift.test_create_format1 = on;
+CREATE INDEX _ghi_facts_sift_f1 ON _ghi_facts USING sift_col (
+	id, entity_id, event_date, deleted_at, doc
+) WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'doc.* float8',
+	buckets = 'doc.*: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'cluster_id: entity_id -> _ghi_clusters(entity_id, cluster_id) using _ghi_clusters_pairs max_multiplicity(3)'
+);
+SELECT * FROM pg_temp.check_10c3('I1_f1_parity', $q$
+	SELECT f.entity_id, date_trunc('month', f.event_date)::date AS bdate,
+	       round(avg((f.doc ->> 'overall')::float8)::numeric, 4) AS val, count(*) AS cnt
+	FROM _ghi_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1, 2
+$q$, 0, 1)
+UNION ALL
+SELECT * FROM pg_temp.check_10c3('I2_f1_parity', $q$
+	SELECT date_trunc('month', f.event_date)::date AS bdate,
+	       count(DISTINCT f.entity_id) FILTER (WHERE (f.doc ->> 'metric1')::float8 IS NOT NULL) AS dist_m1
+	FROM _ghi_facts f
+	WHERE f.deleted_at IS NULL
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	  AND f.entity_id IN (SELECT c.entity_id FROM _ghi_clusters c WHERE c.deleted_at IS NULL AND c.cluster_id = 1)
+	GROUP BY 1
+$q$, 0, 1);
+  test_name   | parity_ok | scope_summary | scope_member 
+--------------+-----------+---------------+--------------
+ I1_f1_parity | t         |             0 |            1
+ I2_f1_parity | t         |             0 |            1
+(2 rows)
+
+DROP TABLE _ghi_sparse_facts, _ghi_facts, _ghi_clusters;
 RESET TimeZone;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;
