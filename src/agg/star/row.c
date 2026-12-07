@@ -207,7 +207,7 @@ sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlo
 					 &row->key_i[k], &row->key_p[k], &row->key_len[k], &row->key_null[k]);
 		anynull |= isnull && (sift_star_period(xd->mode) || !((xd->null_safe >> k) & 1));
 	}
-	*null_count += anynull && !nulls && sift_star_preserves_dim(rd->shape.mode);
+	*null_count += anynull && !nulls;
 	if (anynull != nulls)
 		return false;
 	if (!nulls && nparts > 1 && sift_star_row_part(&rd->shape, row, nparts) != part)

@@ -953,12 +953,12 @@ fill_guard_dim(SiftAggGuardDim *gd, const SiftAggJoinDim *jd)
 }
 
 bool
-sift_agg_join_strict_hash_covers(PlannerInfo *root, const SiftAggJoinDim *jd, const List *clauses)
+sift_agg_join_strict_clauses_cover(PlannerInfo *root, const SiftAggJoinDim *jd, const List *clauses, bool hash)
 {
 	SiftAggGuardDim gd;
 
 	fill_guard_dim(&gd, jd);
-	return strict_clauses_cover_dim(root, &gd, clauses, true);
+	return strict_clauses_cover_dim(root, &gd, clauses, hash);
 }
 
 bool

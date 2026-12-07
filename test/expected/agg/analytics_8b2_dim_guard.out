@@ -1009,6 +1009,81 @@ SELECT p.* FROM unnest(ARRAY['f_td3_f2', 'f_td3_f1']) tbl,
  f_td3_f1_2dim_ppi_indexscan | t
 (2 rows)
 
+-- Neon td_order r2: all-NULL-key post-td dim under HashJoin(outer: o) + dim_cache hit and MergeJoin(outer: o)
+CREATE TABLE o_td_null_hj (id int);
+INSERT INTO o_td_null_hj SELECT 1 + (g % 5000) FROM generate_series(1, 20000) g;
+ANALYZE o_td_null_hj;
+UPDATE o_td_null_hj SET id = NULL;
+CREATE INDEX o_td_null_hj_col ON o_td_null_hj USING sift_col (id);
+CREATE TABLE o_td_null_mj (id int, v int NOT NULL);
+INSERT INTO o_td_null_mj SELECT 1 + (g % 20), g FROM generate_series(1, 200) g;
+CREATE INDEX o_td_null_mj_idx ON o_td_null_mj (id, v);
+ANALYZE o_td_null_mj;
+UPDATE o_td_null_mj SET id = NULL;
+VACUUM o_td_null_mj;
+CREATE TABLE f_td_mj_f2 (id int PRIMARY KEY, entity_id int NOT NULL, o_id int NOT NULL, doc jsonb NOT NULL, tags jsonb NOT NULL);
+INSERT INTO f_td_mj_f2 SELECT g, 1 + (g % 500), 1 + (g % 2), '{"m1": 5.0}'::jsonb, '["raw_a"]'::jsonb FROM generate_series(1, 5000) g;
+INSERT INTO f_td_mj_f2 VALUES (99998, 2, 1, '{"m1": 5.0}'::jsonb, '"not_an_array"'::jsonb);
+CREATE INDEX f_td_mj_f2_col ON f_td_mj_f2 USING sift_col (id, entity_id, o_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+CREATE TABLE f_td_mj_f1 (LIKE f_td_mj_f2 INCLUDING CONSTRAINTS);
+INSERT INTO f_td_mj_f1 SELECT * FROM f_td_mj_f2;
+SET sift.test_create_format1 = on;
+CREATE INDEX f_td_mj_f1_col ON f_td_mj_f1 USING sift_col (id, entity_id, o_id, doc, tags) WITH (paths = 'doc.* float8, tags[] astext');
+SET sift.test_create_format1 = off;
+ANALYZE f_td_mj_f2, f_td_mj_f1;
+CREATE FUNCTION td_null_chk(label text, sql_text text, want text, is_f1 boolean)
+RETURNS TABLE(case_name text, f2_plan_ok boolean, got text, parity_ok boolean) LANGUAGE plpgsql AS $$
+DECLARE plan_txt text := ''; rec record; s_out text; p_out text;
+BEGIN
+  FOR rec IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql_text LOOP plan_txt := plan_txt || rec."QUERY PLAN" || E'\n'; END LOOP;
+  BEGIN EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text)::text, ''[]'') FROM (%s) t', sql_text) INTO s_out; s_out := 'OK:' || s_out;
+  EXCEPTION WHEN OTHERS THEN s_out := 'ERR:' || SQLSTATE; END;
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  BEGIN EXECUTE format('SELECT coalesce(jsonb_agg(t ORDER BY t::text)::text, ''[]'') FROM (%s) t', sql_text) INTO p_out; p_out := 'OK:' || p_out;
+  EXCEPTION WHEN OTHERS THEN p_out := 'ERR:' || SQLSTATE; END;
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  case_name := label; f2_plan_ok := is_f1 OR split_part(plan_txt, E'\n', 1) LIKE 'Custom Scan (Sift Aggregate)%';
+  got := s_out; parity_ok := (s_out = p_out AND s_out = want); RETURN NEXT;
+END; $$;
+SELECT p.* FROM unnest(ARRAY['f_td2_f2', 'f_td2_f1']) tbl, unnest(ARRAY['hj_outer_run1', 'hj_outer_run2_dimcache']) nm,
+  td_null_chk(tbl || '_' || nm, format($q$
+    SELECT d.key, count(*) FROM %I f JOIN ent_td e ON e.id = f.entity_id JOIN o_td_null_hj o ON o.id = f.o_id
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value) WHERE e.tier <= 5
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY d.key $q$, tbl), 'ERR:22023', tbl LIKE '%_f1') p;
+            case_name            | f2_plan_ok |    got    | parity_ok 
+---------------------------------+------------+-----------+-----------
+ f_td2_f2_hj_outer_run1          | t          | ERR:22023 | t
+ f_td2_f1_hj_outer_run1          | t          | ERR:22023 | t
+ f_td2_f2_hj_outer_run2_dimcache | t          | ERR:22023 | t
+ f_td2_f1_hj_outer_run2_dimcache | t          | ERR:22023 | t
+(4 rows)
+
+SELECT p.* FROM unnest(ARRAY['f_td2_f2', 'f_td2_f1']) tbl,
+  td_null_chk(tbl || '_mj_outer_regtable', format($q$
+    SELECT o.id, o.v, count(*) FROM %I f JOIN ent_td e ON e.id = f.entity_id JOIN o_td_null_mj o ON o.id = f.o_id + 0
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value) WHERE e.tier <= 150
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY o.id, o.v ORDER BY o.id, o.v $q$, tbl), 'OK:[]', tbl LIKE '%_f1') p;
+         case_name          | f2_plan_ok |  got  | parity_ok 
+----------------------------+------------+-------+-----------
+ f_td2_f2_mj_outer_regtable | t          | OK:[] | t
+ f_td2_f1_mj_outer_regtable | t          | OK:[] | t
+(2 rows)
+
+SELECT p.* FROM unnest(ARRAY['f_td_mj_f2', 'f_td_mj_f1']) tbl,
+  td_null_chk(tbl || '_mj_outer_values', format($q$
+    SELECT o.id, o.v, count(*) FROM %I f JOIN ent_td e ON e.id = f.entity_id
+    JOIN (VALUES (NULL::int,1),(NULL::int,2),(NULL::int,3),(NULL::int,4),(NULL::int,5),(NULL::int,6),(NULL::int,7),(NULL::int,8),(NULL::int,9),(NULL::int,10)) AS o(id, v) ON o.id = f.o_id
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value) WHERE e.tier <= 250
+      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(f.tags) t(tag) LEFT JOIN LATERAL (SELECT lm.mapped FROM lm_td lm WHERE lm.kind = e.kind AND lm.cat = t.tag LIMIT 1) rm ON true WHERE COALESCE(rm.mapped, t.tag) = 'cat_a')
+    GROUP BY o.id, o.v ORDER BY o.id, o.v $q$, tbl), 'OK:[]', tbl LIKE '%_f1') p;
+         case_name          | f2_plan_ok |  got  | parity_ok 
+----------------------------+------------+-------+-----------
+ f_td_mj_f2_mj_outer_values | t          | OK:[] | t
+ f_td_mj_f1_mj_outer_values | t          | OK:[] | t
+(2 rows)
+
 DROP SCHEMA t8b2_dg_comp CASCADE;
 RESET search_path;
 RESET client_min_messages;

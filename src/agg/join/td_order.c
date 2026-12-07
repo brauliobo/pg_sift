@@ -125,10 +125,9 @@ above_join_empty(PlannerInfo *root, const SiftAggJoinShape *sh, const JoinPath *
 
 			if (provably_non_empty)
 				return TD_EMPTY_SAFE;
-			if (outer_first)
-				return TD_EMPTY_UNSAFE;
 			jd = find_single_dim(sh, co);
-			*any_row_out = jd == NULL || !sift_agg_join_strict_hash_covers(root, jd, hp->path_hashclauses);
+			if (outer_first || jd == NULL || !sift_agg_join_strict_clauses_cover(root, jd, hp->path_hashclauses, true))
+				return TD_EMPTY_UNSAFE;
 			return TD_EMPTY_NONE;
 		}
 		if (!outer_first || (other->param_info == NULL && sift_agg_dim_provably_non_empty(root, co, true)))
@@ -139,14 +138,17 @@ above_join_empty(PlannerInfo *root, const SiftAggJoinShape *sh, const JoinPath *
 	if (IsA(jp, MergePath))
 	{
 		const MergePath *mp = (const MergePath *) jp;
+		const SiftAggJoinDim *jd;
 
 		if (td_outer)
 			return sift_agg_join_merge_sorts_outer(mp) ? TD_EMPTY_ALL : TD_EMPTY_UNSAFE;
-		if (mp->innersortkeys == NIL)
+		if (mp->innersortkeys == NIL || mp->path_mergeclauses == NIL)
 			return TD_EMPTY_UNSAFE;
-		if (other->param_info == NULL && sift_agg_dim_provably_non_empty(root, co, true))
-			return TD_EMPTY_ALL;
-		*any_row_out = true;
+		if (provably_non_empty)
+			return TD_EMPTY_SAFE;
+		jd = find_single_dim(sh, co);
+		if (jd == NULL || !sift_agg_join_strict_clauses_cover(root, jd, mp->path_mergeclauses, false))
+			return TD_EMPTY_UNSAFE;
 		return TD_EMPTY_NONE;
 	}
 	return TD_EMPTY_UNSAFE;
@@ -386,7 +388,8 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	bool		in_pre[SIFT_STAR_MAX_DIMS] = {0};
 	bool		has_post_drop = false,
 				empty_disagree = false,
-				multi_empty_none = false;
+				multi_empty_none = false,
+				has_unsafe = false;
 
 	*need_split = false;
 	sh->td_split = false;
@@ -420,12 +423,13 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 		TdWalk		w;
 
 		walk_td_path(root, path, sh, td->ri, &w);
-		if (!w.found || w.unsafe || !bms_is_empty(w.ppi_outer))
+		if (!w.found || !bms_is_empty(w.ppi_outer) || (w.unsafe && sh->split_semi))
 		{
 			bms_free(w.ppi_outer);
 			sh->td_bad = true;
 			return false;
 		}
+		has_unsafe |= w.unsafe;
 		if (foreach_current_index(path) == 0)
 		{
 			first_empty_none = bms_copy(w.empty_none_rels);
@@ -474,6 +478,11 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 			post_rels = bms_add_members(post_rels, jd->rels);
 			has_post_drop |= drops;
 		}
+	}
+	if (has_unsafe)
+	{
+		sh->td_bad = true;
+		return false;
 	}
 	has_post_drop |= res_above != NIL;
 	if (!has_post_drop)
