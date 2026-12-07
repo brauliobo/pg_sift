@@ -151,6 +151,76 @@ SELECT * FROM report('refilled');
  refilled |     1 | 0 hit, 1 built  | t            | 1 hit, 0 built
 (1 row)
 
+-- Join on k so rows with a NULL tracking key still contribute to the aggregate.
+SET sift.test_create_format1 = on;
+CREATE TABLE dim_ref (ref_id int UNIQUE NOT NULL, k int UNIQUE, a int) WITH (fillfactor = 80, autovacuum_enabled = false);
+INSERT INTO dim_ref SELECT i, i, i % 7 FROM generate_series(1, 699) i;
+CREATE INDEX dim_ref_col ON dim_ref USING sift_col (ref_id) WITH (track_changes = 'ref_id');
+CREATE TABLE ev_f1 (LIKE ev);
+INSERT INTO ev_f1 SELECT * FROM ev;
+CREATE INDEX ev_f1_col ON ev_f1 USING sift_col (id, k, v) WITH (connect = 'k -> dim_ref(ref_id)');
+CREATE TABLE ev_f1_tbl (LIKE ev) USING sift_table;
+INSERT INTO ev_f1_tbl SELECT * FROM ev;
+VACUUM (FREEZE, ANALYZE) dim_ref, ev_f1, ev_f1_tbl;
+SELECT relation::text, format_major FROM sift.status() WHERE relation::text IN ('dim_ref_col', 'ev_f1_col', 'ev_f1_tbl') ORDER BY 1;
+  relation   | format_major 
+-------------+--------------
+ dim_ref_col |            1
+ ev_f1_col   |            1
+ ev_f1_tbl   |            1
+(3 rows)
+
+TRUNCATE shapes;
+INSERT INTO shapes
+SELECT n, format('SELECT d.a, count(*), sum(e.v) FROM %I e JOIN dim_ref d ON d.k = e.k GROUP BY 1 ORDER BY 1', fact)
+FROM (VALUES (1, 'ev_f1'), (2, 'ev_f1_tbl')) AS facts(n, fact);
+SELECT n, engaged(sql) AS engine FROM shapes ORDER BY n;
+ n | engine 
+---+--------
+ 1 | t
+ 2 | t
+(2 rows)
+
+SELECT * FROM report('not null', 2);
+  stage   | shape | first_statement | same_answers | next_statement 
+----------+-------+-----------------+--------------+----------------
+ not null |     1 | 0 hit, 1 built  | t            | 1 hit, 0 built
+ not null |     2 | 1 hit, 0 built  | t            | 1 hit, 0 built
+(2 rows)
+
+ALTER TABLE dim_ref ALTER COLUMN ref_id DROP NOT NULL;
+INSERT INTO dim_ref VALUES (NULL, 700, 10);
+SELECT * FROM report('after null insert', 2);
+       stage       | shape | first_statement | same_answers | next_statement 
+-------------------+-------+-----------------+--------------+----------------
+ after null insert |     1 | none            | t            | none
+ after null insert |     2 | none            | t            | none
+(2 rows)
+
+BEGIN;
+UPDATE dim_ref SET a = 11 WHERE ref_id IS NULL;
+SELECT pg_stat_get_xact_tuples_hot_updated('dim_ref'::regclass) AS hot_updates;
+ hot_updates 
+-------------
+           1
+(1 row)
+
+COMMIT;
+SELECT * FROM report('after null update', 2);
+       stage       | shape | first_statement | same_answers | next_statement 
+-------------------+-------+-----------------+--------------+----------------
+ after null update |     1 | none            | t            | none
+ after null update |     2 | none            | t            | none
+(2 rows)
+
+DELETE FROM dim_ref WHERE ref_id IS NULL;
+SELECT * FROM report('after null delete', 2);
+       stage       | shape | first_statement | same_answers | next_statement 
+-------------------+-------+-----------------+--------------+----------------
+ after null delete |     1 | none            | t            | none
+ after null delete |     2 | none            | t            | none
+(2 rows)
+
 DROP FUNCTION report(text, int), engaged(text), cache(text);
-DROP TABLE shapes, ev, kid, dim;
+DROP TABLE shapes, ev, kid, dim, ev_f1, ev_f1_tbl, dim_ref;
 DROP EXTENSION pg_sift_helpers;

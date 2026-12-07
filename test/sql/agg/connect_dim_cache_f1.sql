@@ -78,6 +78,36 @@ SELECT * FROM report('truncate', 2);
 INSERT INTO dim SELECT i, i % 7, i % 3, i % 5 = 0 FROM generate_series(0, 299) i;
 SELECT * FROM report('refilled');
 
+-- Join on k so rows with a NULL tracking key still contribute to the aggregate.
+SET sift.test_create_format1 = on;
+CREATE TABLE dim_ref (ref_id int UNIQUE NOT NULL, k int UNIQUE, a int) WITH (fillfactor = 80, autovacuum_enabled = false);
+INSERT INTO dim_ref SELECT i, i, i % 7 FROM generate_series(1, 699) i;
+CREATE INDEX dim_ref_col ON dim_ref USING sift_col (ref_id) WITH (track_changes = 'ref_id');
+CREATE TABLE ev_f1 (LIKE ev);
+INSERT INTO ev_f1 SELECT * FROM ev;
+CREATE INDEX ev_f1_col ON ev_f1 USING sift_col (id, k, v) WITH (connect = 'k -> dim_ref(ref_id)');
+CREATE TABLE ev_f1_tbl (LIKE ev) USING sift_table;
+INSERT INTO ev_f1_tbl SELECT * FROM ev;
+VACUUM (FREEZE, ANALYZE) dim_ref, ev_f1, ev_f1_tbl;
+SELECT relation::text, format_major FROM sift.status() WHERE relation::text IN ('dim_ref_col', 'ev_f1_col', 'ev_f1_tbl') ORDER BY 1;
+
+TRUNCATE shapes;
+INSERT INTO shapes
+SELECT n, format('SELECT d.a, count(*), sum(e.v) FROM %I e JOIN dim_ref d ON d.k = e.k GROUP BY 1 ORDER BY 1', fact)
+FROM (VALUES (1, 'ev_f1'), (2, 'ev_f1_tbl')) AS facts(n, fact);
+SELECT n, engaged(sql) AS engine FROM shapes ORDER BY n;
+SELECT * FROM report('not null', 2);
+ALTER TABLE dim_ref ALTER COLUMN ref_id DROP NOT NULL;
+INSERT INTO dim_ref VALUES (NULL, 700, 10);
+SELECT * FROM report('after null insert', 2);
+BEGIN;
+UPDATE dim_ref SET a = 11 WHERE ref_id IS NULL;
+SELECT pg_stat_get_xact_tuples_hot_updated('dim_ref'::regclass) AS hot_updates;
+COMMIT;
+SELECT * FROM report('after null update', 2);
+DELETE FROM dim_ref WHERE ref_id IS NULL;
+SELECT * FROM report('after null delete', 2);
+
 DROP FUNCTION report(text, int), engaged(text), cache(text);
-DROP TABLE shapes, ev, kid, dim;
+DROP TABLE shapes, ev, kid, dim, ev_f1, ev_f1_tbl, dim_ref;
 DROP EXTENSION pg_sift_helpers;

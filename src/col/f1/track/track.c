@@ -713,7 +713,7 @@ sift_col_track_own(const SiftTombLog *log)
 	return log->chan.flags == SIFT_TOMB_CURRENT && TransactionIdIsCurrentTransactionId(log->chan.base_xid);
 }
 
-/* The index tracks, the table still has its unique index on the key, and a statement on it fires its triggers: what a log needs to be complete, whoever made it so */
+/* The log needs tracking triggers that fire and, for row-key tracking, a key that is still unique and NOT NULL. */
 static bool
 trackable(Relation heap, Relation index)
 {
@@ -722,7 +722,14 @@ trackable(Relation heap, Relation index)
 	if (!sift_col_track_on(index))
 		return false;
 	r = sift_col_rel(index);
-	return !(r->rowkey && !OidIsValid(sift_col_row_key_unique(heap, index->rd_index->indkey.values[r->rowkey_attno - 1]))) && sift_col_track_deaf(heap) == NULL;
+	if (r->rowkey)
+	{
+		AttrNumber	hatt = index->rd_index->indkey.values[r->rowkey_attno - 1];
+
+		if (hatt <= 0 || !TupleDescAttr(RelationGetDescr(heap), hatt - 1)->attnotnull || !OidIsValid(sift_col_row_key_unique(heap, hatt)))
+			return false;
+	}
+	return sift_col_track_deaf(heap) == NULL;
 }
 
 /*
