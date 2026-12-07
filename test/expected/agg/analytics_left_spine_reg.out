@@ -562,5 +562,282 @@ ORDER BY label COLLATE "C";
  N9_neg_dup_values_spine               | NEG_KEEP_CTE | 22012                               | 22012                               | t
 (9 rows)
 
+-- Neon review regressions (6e07843b62, 76a6c7901f, 6568fe1491) across F2/F1 sift_col & sift_table
+CREATE FUNCTION pg_temp.const_one(int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 1; $$;
+CREATE TABLE nreg_dim (id int PRIMARY KEY, kind text NOT NULL, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO nreg_dim VALUES (1, 'k0', NULL), (2, 'k1', NULL);
+ANALYZE nreg_dim;
+CREATE TABLE nreg_f2_col (
+  id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL,
+  denom int NOT NULL, txt text NOT NULL, pat text NOT NULL, payload jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO nreg_f2_col
+SELECT g, 1 + (g % 20), DATE '2024-01-01' + (g % 60),
+       CASE WHEN g = 1000 THEN 0 ELSE 1 END,
+       'abc', CASE WHEN g = 1000 THEN '[bad_re' ELSE 'a' END,
+       CASE WHEN g = 1000 THEN '{"items":"not_an_array","extra":"not_an_array"}'::jsonb
+            ELSE '{"items":[{"k":"k0","v":1}],"extra":[{"x":1}]}'::jsonb END
+FROM generate_series(1, 1000) g;
+INSERT INTO nreg_f2_col VALUES (10000, 999999, DATE '2024-02-01', 1, 'abc', '[bad_re', '{"items":[{"k":"k0","v":1}],"extra":"not_an_array"}'::jsonb);
+CREATE INDEX nreg_f2_col_idx ON nreg_f2_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload)
+  WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}');
+ANALYZE nreg_f2_col;
+DO $$
+DECLARE
+  orig_f1 text := current_setting('sift.test_create_format1', true);
+BEGIN
+  IF orig_f1 IS NOT NULL THEN
+    PERFORM set_config('sift.test_create_format1', 'off', false);
+  END IF;
+  CREATE TABLE nreg_f2_tbl (LIKE nreg_f2_col) USING sift_table WITH (autovacuum_enabled = false);
+  INSERT INTO nreg_f2_tbl SELECT * FROM nreg_f2_col;
+  IF orig_f1 IS NOT NULL THEN
+    PERFORM set_config('sift.test_create_format1', 'on', false);
+  END IF;
+  CREATE TABLE nreg_f1_col (LIKE nreg_f2_col) WITH (autovacuum_enabled = false);
+  INSERT INTO nreg_f1_col SELECT * FROM nreg_f2_col;
+  CREATE INDEX nreg_f1_col_idx ON nreg_f1_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload)
+    WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}');
+  CREATE TABLE nreg_f1_tbl (LIKE nreg_f2_col) USING sift_table WITH (autovacuum_enabled = false);
+  INSERT INTO nreg_f1_tbl SELECT * FROM nreg_f2_col;
+  IF orig_f1 IS NOT NULL THEN
+    PERFORM set_config('sift.test_create_format1', orig_f1, false);
+  END IF;
+END $$;
+VACUUM (FREEZE, ANALYZE) nreg_f2_tbl, nreg_f1_col, nreg_f1_tbl;
+CREATE TABLE nreg_cases (label text PRIMARY KEY, tpl text NOT NULL);
+INSERT INTO nreg_cases VALUES
+('R1a_uncorr_jrs_lateral', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, f.payload FROM %I f WHERE f.id < 0)
+SELECT count(*) FROM base_rows
+UNION ALL
+SELECT count(*) FROM base_rows b CROSS JOIN LATERAL (SELECT x FROM jsonb_to_recordset('"not_an_array"'::jsonb) AS s(x int)) l
+$q$),
+('R1b_uncorr_gs_from', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, f.payload FROM %I f WHERE f.id < 0)
+SELECT count(*) FROM base_rows
+UNION ALL
+SELECT count(*) FROM base_rows b, generate_series(1, 2, 0) g
+$q$),
+('R1c_uncorr_jrs_from_hoist', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.payload FROM %I f
+  WHERE f.entity_id IN (SELECT r.entity_id FROM (SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn FROM %I f1 GROUP BY f1.entity_id) r WHERE r.rn <= 0)
+)
+SELECT count(*) FROM base_rows
+UNION ALL
+SELECT count(*) FROM base_rows b, jsonb_to_recordset('"not_an_array"'::jsonb) AS s(x int)
+$q$),
+('R2_two_level_const_proj', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, f.payload FROM %I f WHERE 1 / f.denom = 1)
+SELECT count(*) FROM base_rows
+UNION ALL
+SELECT count(*) FROM base_rows b
+INNER JOIN LATERAL (SELECT y.j FROM (SELECT x.j FROM (SELECT '"not_an_array"'::jsonb AS j FROM base_rows b2) x) y, jsonb_to_recordset(y.j) s(a int)) l ON true
+$q$),
+('R3a_semi_join_lat_regexp', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.txt, f.pat FROM %I f
+  WHERE f.id <> 1000 AND f.entity_id IN (
+    SELECT r.entity_id FROM (
+      SELECT f1.entity_id, row_number() OVER (ORDER BY count(*) DESC, f1.entity_id) AS rn
+      FROM %I f1 WHERE f1.id <> 1000 AND f1.entity_id <= 20 GROUP BY f1.entity_id
+    ) r WHERE r.rn <= 20
+  )
+)
+SELECT count(*) FROM base_rows
+UNION ALL
+SELECT count(*) FROM base_rows b CROSS JOIN LATERAL (SELECT m FROM regexp_matches(b.txt, b.pat) m) s
+$q$),
+('R3b_semi_join_lat_jrs_extra', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.payload FROM %I f
+  WHERE f.id <> 1000 AND f.entity_id IN (
+    SELECT r.entity_id FROM (
+      SELECT f1.entity_id, row_number() OVER (ORDER BY count(*) DESC, f1.entity_id) AS rn
+      FROM %I f1 WHERE f1.id <> 1000 AND f1.entity_id <= 20 GROUP BY f1.entity_id
+    ) r WHERE r.rn <= 20
+  )
+)
+SELECT count(*) FROM base_rows
+UNION ALL
+SELECT count(*) FROM base_rows b CROSS JOIN LATERAL (SELECT x FROM jsonb_to_recordset(b.payload -> 'extra') AS s(x int)) l
+$q$),
+('R4a_unfolded_join_case', $q$
+WITH p(a, b) AS (VALUES (1, 1), (2, 2)),
+bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT p.a, g.sv FROM p
+LEFT JOIN (SELECT 1 AS k, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.k = CASE WHEN false THEN p.a ELSE 1 END
+$q$),
+('R4b_unfolded_join_coalesce', $q$
+WITH p(a, b) AS (VALUES (1, 1), (2, 2)),
+bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT p.a, g.sv FROM p
+LEFT JOIN (SELECT 1 AS k, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.k = COALESCE(1, p.a)
+$q$),
+('R4c_unfolded_join_sql_fn', $q$
+WITH p(a, b) AS (VALUES (1, 1), (2, 2)),
+bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT p.a, g.sv FROM p
+LEFT JOIN (SELECT 1 AS k, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.k = pg_temp.const_one(p.a)
+$q$),
+('R5a_exists_left_rhs_ec', $q$
+WITH bf AS (
+  SELECT f.id, f.entity_id, f.payload FROM %I f
+  WHERE f.id = 1000 AND EXISTS (
+    SELECT 1 FROM LATERAL (SELECT it.k FROM jsonb_to_recordset(f.payload -> 'items') AS it(k text, v int)) o
+    LEFT JOIN nreg_dim d2 ON d2.kind = o.k
+    WHERE o.k = 'k0' AND d2.kind = 'k1'
+  )
+)
+SELECT count(*) FROM bf
+UNION ALL
+SELECT count(*) FROM bf b CROSS JOIN LATERAL (SELECT it.v FROM jsonb_to_recordset(b.payload -> 'items') AS it(k text, v int)) l
+$q$),
+('R5b_exists_dup_alias_ec', $q$
+WITH bf AS (
+  SELECT f.id, f.entity_id, f.payload FROM %I f
+  WHERE f.id = 1000 AND EXISTS (
+    SELECT 1 FROM (SELECT it.k AS k1, it.k AS k2 FROM jsonb_to_recordset(f.payload -> 'items') AS it(k text, v int)) o
+    WHERE o.k1 = 'k0' AND o.k2 = 'k1'
+  )
+)
+SELECT count(*) FROM bf
+UNION ALL
+SELECT count(*) FROM bf b CROSS JOIN LATERAL (SELECT it.v FROM jsonb_to_recordset(b.payload -> 'items') AS it(k text, v int)) l
+$q$),
+('R6_mid_two_table_cte', $q$
+WITH c_mid AS (
+  SELECT f.id, f.denom, d.items FROM %I f INNER JOIN nreg_dim d ON d.id = f.entity_id
+),
+c1 AS MATERIALIZED (
+  SELECT m.id, m.items FROM c_mid m WHERE 1 / m.denom = 1
+)
+SELECT it.k, count(c1.id) FROM c1 INNER JOIN LATERAL jsonb_to_recordset(c1.items) AS it(k text, v int) ON true GROUP BY it.k
+UNION ALL
+SELECT NULL::text, count(c1.id) FROM c1 WHERE c1.id < 500
+$q$),
+('R7a_barrier_null_col', $q$
+WITH p(k) AS (VALUES (1), (2)),
+bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT p.k, g.sv FROM p
+LEFT JOIN (SELECT NULL::int AS k, s AS sv FROM (SELECT 1 AS k, sum(y) AS s FROM bad GROUP BY entity_id) x) g ON g.k = p.k
+$q$),
+('R7b_unfolded_coalesce_srf', $q$
+WITH p AS (SELECT COALESCE(1, generate_series(1, 2)) AS k),
+bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT p.k, g.sv FROM p
+LEFT JOIN (SELECT 1 AS k, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.k = p.k
+$q$),
+('R7c_unfolded_case_srf', $q$
+WITH p AS (SELECT CASE WHEN true THEN 1 ELSE generate_series(1, 2) END AS k),
+bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT p.k, g.sv FROM p
+LEFT JOIN (SELECT 1 AS k, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.k = p.k
+$q$);
+SELECT tbl, label,
+       pg_temp.outcome(replace(tpl, '%I', tbl), false) = pg_temp.outcome(replace(tpl, '%I', tbl), true) AS parity_ok
+FROM unnest(ARRAY['nreg_f2_col', 'nreg_f2_tbl', 'nreg_f1_col', 'nreg_f1_tbl']) tbl,
+     nreg_cases
+ORDER BY tbl COLLATE "C", label COLLATE "C";
+     tbl     |            label            | parity_ok 
+-------------+-----------------------------+-----------
+ nreg_f1_col | R1a_uncorr_jrs_lateral      | t
+ nreg_f1_col | R1b_uncorr_gs_from          | t
+ nreg_f1_col | R1c_uncorr_jrs_from_hoist   | t
+ nreg_f1_col | R2_two_level_const_proj     | t
+ nreg_f1_col | R3a_semi_join_lat_regexp    | t
+ nreg_f1_col | R3b_semi_join_lat_jrs_extra | t
+ nreg_f1_col | R4a_unfolded_join_case      | t
+ nreg_f1_col | R4b_unfolded_join_coalesce  | t
+ nreg_f1_col | R4c_unfolded_join_sql_fn    | t
+ nreg_f1_col | R5a_exists_left_rhs_ec      | t
+ nreg_f1_col | R5b_exists_dup_alias_ec     | t
+ nreg_f1_col | R6_mid_two_table_cte        | t
+ nreg_f1_col | R7a_barrier_null_col        | t
+ nreg_f1_col | R7b_unfolded_coalesce_srf   | t
+ nreg_f1_col | R7c_unfolded_case_srf       | t
+ nreg_f1_tbl | R1a_uncorr_jrs_lateral      | t
+ nreg_f1_tbl | R1b_uncorr_gs_from          | t
+ nreg_f1_tbl | R1c_uncorr_jrs_from_hoist   | t
+ nreg_f1_tbl | R2_two_level_const_proj     | t
+ nreg_f1_tbl | R3a_semi_join_lat_regexp    | t
+ nreg_f1_tbl | R3b_semi_join_lat_jrs_extra | t
+ nreg_f1_tbl | R4a_unfolded_join_case      | t
+ nreg_f1_tbl | R4b_unfolded_join_coalesce  | t
+ nreg_f1_tbl | R4c_unfolded_join_sql_fn    | t
+ nreg_f1_tbl | R5a_exists_left_rhs_ec      | t
+ nreg_f1_tbl | R5b_exists_dup_alias_ec     | t
+ nreg_f1_tbl | R6_mid_two_table_cte        | t
+ nreg_f1_tbl | R7a_barrier_null_col        | t
+ nreg_f1_tbl | R7b_unfolded_coalesce_srf   | t
+ nreg_f1_tbl | R7c_unfolded_case_srf       | t
+ nreg_f2_col | R1a_uncorr_jrs_lateral      | t
+ nreg_f2_col | R1b_uncorr_gs_from          | t
+ nreg_f2_col | R1c_uncorr_jrs_from_hoist   | t
+ nreg_f2_col | R2_two_level_const_proj     | t
+ nreg_f2_col | R3a_semi_join_lat_regexp    | t
+ nreg_f2_col | R3b_semi_join_lat_jrs_extra | t
+ nreg_f2_col | R4a_unfolded_join_case      | t
+ nreg_f2_col | R4b_unfolded_join_coalesce  | t
+ nreg_f2_col | R4c_unfolded_join_sql_fn    | t
+ nreg_f2_col | R5a_exists_left_rhs_ec      | t
+ nreg_f2_col | R5b_exists_dup_alias_ec     | t
+ nreg_f2_col | R6_mid_two_table_cte        | t
+ nreg_f2_col | R7a_barrier_null_col        | t
+ nreg_f2_col | R7b_unfolded_coalesce_srf   | t
+ nreg_f2_col | R7c_unfolded_case_srf       | t
+ nreg_f2_tbl | R1a_uncorr_jrs_lateral      | t
+ nreg_f2_tbl | R1b_uncorr_gs_from          | t
+ nreg_f2_tbl | R1c_uncorr_jrs_from_hoist   | t
+ nreg_f2_tbl | R2_two_level_const_proj     | t
+ nreg_f2_tbl | R3a_semi_join_lat_regexp    | t
+ nreg_f2_tbl | R3b_semi_join_lat_jrs_extra | t
+ nreg_f2_tbl | R4a_unfolded_join_case      | t
+ nreg_f2_tbl | R4b_unfolded_join_coalesce  | t
+ nreg_f2_tbl | R4c_unfolded_join_sql_fn    | t
+ nreg_f2_tbl | R5a_exists_left_rhs_ec      | t
+ nreg_f2_tbl | R5b_exists_dup_alias_ec     | t
+ nreg_f2_tbl | R6_mid_two_table_cte        | t
+ nreg_f2_tbl | R7a_barrier_null_col        | t
+ nreg_f2_tbl | R7b_unfolded_coalesce_srf   | t
+ nreg_f2_tbl | R7c_unfolded_case_srf       | t
+(60 rows)
+
+-- Verify Arm 1 still gets Sift Aggregate on R3a / R3b even while Arm 2 is fenced
+BEGIN;
+SET LOCAL sift.agg_force = on;
+SELECT (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3a_semi_join_lat_regexp'), '%I', 'nreg_f2_col')) p) AS r3a_arm1_sifts_ok,
+       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3b_semi_join_lat_jrs_extra'), '%I', 'nreg_f2_col')) p) AS r3b_arm1_sifts_ok;
+ r3a_arm1_sifts_ok | r3b_arm1_sifts_ok 
+-------------------+-------------------
+ t                 | t
+(1 row)
+
+COMMIT;
+-- Plan-time EXPLAIN overflow / SQLValueFunction safety (must not error)
+SELECT (SELECT p.sifts >= 0 FROM pg_temp.plan_probe($q$
+  WITH p AS (SELECT generate_series(timestamp '294276-12-31', timestamp '294276-12-31', interval '100 years') AS d),
+       bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
+  SELECT p.d, g.sv FROM p LEFT JOIN (SELECT timestamp '294276-12-31' AS d, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.d = p.d
+$q$) p) AS ts_ovf_explain_ok,
+       (SELECT p.sifts >= 0 FROM pg_temp.plan_probe($q$
+  -- 1-row numeric_add overflow boundary test (test-budget)
+  WITH p AS (SELECT generate_series(1e131071::numeric, 1e131071::numeric, 1e131071::numeric) AS n),
+       bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
+  SELECT p.n, g.sv FROM p LEFT JOIN (SELECT 1::numeric AS n, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.n = p.n
+$q$) p) AS num_ovf_explain_ok,
+       (SELECT p.sifts >= 0 FROM pg_temp.plan_probe($q$
+  WITH p AS (SELECT CURRENT_DATE + generate_series(0, 1) AS d),
+       bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
+  SELECT p.d, g.sv FROM p LEFT JOIN (SELECT CURRENT_DATE AS d, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.d = p.d
+$q$) p) AS sqlval_explain_ok;
+ ts_ovf_explain_ok | num_ovf_explain_ok | sqlval_explain_ok 
+-------------------+--------------------+-------------------
+ t                 | t                  | t
+(1 row)
+
+DROP TABLE nreg_cases, nreg_f2_col, nreg_f2_tbl, nreg_f1_col, nreg_f1_tbl, nreg_dim;
+DROP FUNCTION pg_temp.const_one(int);
 RESET seq_page_cost;
 DROP TABLE reg_cases, left_spine_facts;

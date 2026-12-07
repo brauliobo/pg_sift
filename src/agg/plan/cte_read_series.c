@@ -145,6 +145,41 @@ series_pl_cb(void *arg)
 	}
 }
 
+bool
+sift_cte_ts_pl_interval_safe(Oid ts_type, Datum ts, Datum iv, Datum *out)
+{
+	SeriesPlCtx sctx = {ts_type == TIMESTAMPOID ? F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL
+												: F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL,
+						ts, ts, iv, true, 0};
+	ErrorData  *e;
+
+	if (IsParallelWorker() || !IsTransactionState())
+		return false;
+	e = sift_run_in_subxact(series_pl_cb, &sctx, NULL, NULL, 0);
+	if (e != NULL)
+	{
+		FreeErrorData(e);
+		return false;
+	}
+	*out = sctx.nxt;
+	return true;
+}
+
+typedef struct NumAddCtx
+{
+	Datum		a;
+	Datum		b;
+	Datum		out;
+} NumAddCtx;
+
+static void
+num_add_cb(void *arg)
+{
+	NumAddCtx *c = arg;
+
+	c->out = DirectFunctionCall2(numeric_add, c->a, c->b);
+}
+
 static bool
 tz_calendar_fn(Oid fid)
 {
@@ -164,7 +199,8 @@ tz_calendar_only_walker(Node *n, void *cx)
 		return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var) || IsA(n, Param) || IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Query) || IsA(n, CaseTestExpr))
+	if (IsA(n, Var) || IsA(n, Param) || IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Query) || IsA(n, CaseTestExpr) ||
+		IsA(n, SQLValueFunction) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr) || IsA(n, ScalarArrayOpExpr))
 		return true;
 	if (IsA(n, FuncExpr))
 	{
@@ -331,14 +367,26 @@ eval_series_row(Oid funcid, List *args, bool *nonempty, bool *raises,
 					if (multi_out != NULL || second_out != NULL)
 					{
 						const Datum step_d = c2 != NULL ? c2->constvalue : DirectFunctionCall1(int8_numeric, Int64GetDatum(1));
-						const Datum nxt = DirectFunctionCall2(numeric_add, c0->constvalue, step_d);
-						const int32 nxt_cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, nxt, c1->constvalue));
-						const bool	multi = step_cmp > 0 ? (nxt_cmp <= 0) : (nxt_cmp >= 0);
+						NumAddCtx	nctx = {.a = c0->constvalue, .b = step_d};
+						ErrorData  *e;
+						int32		nxt_cmp;
+						bool		multi;
+
+						if (IsParallelWorker() || !IsTransactionState())
+							return false;
+						e = sift_run_in_subxact(num_add_cb, &nctx, NULL, NULL, 0);
+						if (e != NULL)
+						{
+							FreeErrorData(e);
+							return false;
+						}
+						nxt_cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, nctx.out, c1->constvalue));
+						multi = step_cmp > 0 ? (nxt_cmp <= 0) : (nxt_cmp >= 0);
 
 						if (multi_out != NULL)
 							*multi_out = multi;
 						if (second_out != NULL && multi)
-							*second_out = makeConst(NUMERICOID, -1, InvalidOid, -1, nxt, false, false);
+							*second_out = makeConst(NUMERICOID, -1, InvalidOid, -1, nctx.out, false, false);
 					}
 				}
 				return true;
@@ -545,12 +593,13 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 			while ((att = bms_next_member(tracked_atts, att)) >= 0)
 			{
 				const TargetEntry *te = get_tle_by_resno(q->targetList, (AttrNumber) att);
+				Node	   *folded = NULL;
 				SrfScan		hs = {0};
 
-				if (te == NULL || te->resjunk)
+				if (te == NULL || te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded))
 					goto cleanup_fail;
 				if (s.series != NULL)
-					find_srf_walker((Node *) te->expr, &hs);
+					find_srf_walker(folded, &hs);
 				is_srf[idx] = hs.count > 0;
 				tes[idx++] = te;
 			}
@@ -714,10 +763,12 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 	while ((att = bms_next_member(tracked, att)) >= 0)
 	{
 		const TargetEntry *te = get_tle_by_resno(rq->targetList, (AttrNumber) att);
+		Node	   *folded = NULL;
 		Relids		vnos;
 
-		if (te == NULL || te->resjunk) { ok = false; break; }
-		vnos = pull_varnos(NULL, (Node *) te->expr);
+		if (te == NULL || te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded))
+		{ ok = false; break; }
+		vnos = pull_varnos(NULL, folded);
 		is_srf[idx] = fn_varno != 0 && bms_is_member(fn_varno, vnos);
 		bms_free(vnos);
 		tes[idx++] = te;
@@ -741,7 +792,8 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 				Node	   *folded = NULL;
 
 				if (!sift_cte_series_eval_fn((Node *) tes[i]->expr, rti, row, fn_varno, fn,
-											 pass == 0 ? c0 : c1, NULL, NULL, NULL, NULL, &folded))
+											 pass == 0 ? c0 : c1, NULL, NULL, NULL, NULL, &folded) ||
+					!fold_values_expr(folded, &folded))
 				{ ok = false; break; }
 				add_series_distinct_const(&vals[i], folded);
 			}

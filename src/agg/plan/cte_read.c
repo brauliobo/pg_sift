@@ -54,6 +54,8 @@ typedef struct ReadWalk
 	List	   *mat_edge_deps;	/* parallel list of List * (CommonTableExpr *) */
 	List	   *need_uncond_groups; /* list of List * (CommonTableExpr *) for post-scan raises */
 	List	   *mat_barriers;	/* non-inlined materialized CTEs relied on via outer-WHERE barrier */
+	List	   *fence_rtes;		/* RangeTblEntry *s to wrap in OFFSET 0 on inlined raising-LATERAL arms */
+	List	   *deferred_fence_rtes; /* RangeTblEntry *s to wrap if JSONB SRF survives SiftAgg */
 	HTAB	   *folded_cache;	/* Query * -> sift_cte_folded_query(q) (or NULL if folding raised) */
 	HTAB	   *visited;		/* memoized (q, stack, all, whole, uncond, used) states */
 	uint64		steps;
@@ -66,6 +68,7 @@ typedef struct ReadWalk
 	bool		union_sibling_raises;	/* a non-reading UNION ALL sibling branch raises */
 	bool		where_raises;	/* body->jointree->quals may raise */
 	bool		only_hoist_where;	/* raising == NULL and body only raises in hoistable WHERE ANY_SUBLINKs */
+	bool		quiet_body;		/* raising == NULL && !where_raises && !rest_raises */
 	bool		where_covered;	/* at least one unconditional reader scans all rows of body before any filter */
 	bool		rest_raises;	/* body raises in FROM/HAVING/ORDER BY (e.g. lateral SRF) */
 	bool		rest_whole;		/* every reader reads body whole without WHERE/LIMIT/JOIN */
@@ -142,11 +145,12 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 }
 
 static RangeTblEntry *
-dummy_cte_rte(void)
+dummy_cte_rte(List *securityQuals)
 {
 	RangeTblEntry *dummy = makeNode(RangeTblEntry);
 
 	dummy->rtekind = RTE_VALUES; dummy->eref = makeAlias("cte", NIL);
+	dummy->securityQuals = securityQuals;
 	return dummy;
 }
 
@@ -168,7 +172,7 @@ strip_sublink_ctes_walker(Node *n, int *depth)
 
 			if ((*depth == 0 && rte->rtekind == RTE_SUBQUERY) ||
 				(rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup >= *depth))
-				lfirst(lc) = dummy_cte_rte();
+				lfirst(lc) = dummy_cte_rte(rte->securityQuals);
 		}
 		query_tree_walker(q, strip_sublink_ctes_walker, depth, QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
 		(*depth)--;
@@ -182,6 +186,7 @@ static bool
 query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
+	Query		no_quals;
 	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.rest_covered = rest_covered};
 	List	   *other;
 	int			depth = -1;
@@ -189,12 +194,16 @@ query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tl
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(rw->stack, 1), rw->owner, rw->body, rw->name);
 	chk->cteList = NIL;
 	strip_sublink_ctes_walker((Node *) chk, &depth);
+	no_quals = *chk;
+	no_quals.jointree = NULL;
+	foreach_node(RangeTblEntry, rte, chk->rtable)
+		if (agg_query_expr_may_raise(&no_quals, (Node *) list_make5(rte->functions, rte->values_lists,
+																	rte->securityQuals, rte->tablesample,
+																	rte->tablefunc)))
+			return (*pre_scan_raises = true), true;
 	other = list_make4(chk->rtable, chk->jointree, chk->setOperations, list_make2(chk->limitOffset, chk->limitCount));
 	if (agg_query_expr_may_raise(chk, (Node *) other))
-	{
-		*pre_scan_raises = true;
-		return true;
-	}
+		return (*pre_scan_raises = true), true;
 	*pre_scan_raises = false;
 	if (!skip_tlist && agg_query_sorts_raise(chk))
 		return true;
@@ -257,36 +266,13 @@ typedef struct LhsVarCx { const Query *q; const ReadWalk *rw; Relids lhs; const 
 static bool
 lhs_col_nonconst(const Query *q, Index reader_varno, const RangeTblEntry *lrte, AttrNumber attno, const RangeTblEntry *fn_rte, int depth, const ReadWalk *rw)
 {
-	const bool	is_own = lrte->rtekind == RTE_CTE && strcmp(lrte->ctename, rw->name) == 0 &&
-		(int) lrte->ctelevelsup < list_length(rw->stack) && list_nth(rw->stack, lrte->ctelevelsup) == rw->owner;
-
 	if (lrte->rtekind == RTE_RELATION)
 		return true;
 	if (attno <= 0)
 		return false;
-	if (is_own && rw->where_raises && list_length(rw->body->rtable) > 1 && rw->body->jointree != NULL)
-	{
-		const TargetEntry *te = get_tle_by_resno(rw->body->targetList, attno);
-		Node	   *folded;
-		Relids		tvars;
-		bool		ok = true;
-
-		if (te == NULL || te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded) || !contain_var_clause(folded))
-			return false;
-		tvars = pull_varnos(NULL, folded);
-		foreach_ptr(Node, c, make_ands_implicit((Expr *) rw->body->jointree->quals))
-			if (agg_cte_body_expr_may_raise_stack(rw->parents_top_first, unconstify(Query *, rw->body), c, rw->safe_queries) &&
-				!bms_is_subset(pull_varnos(NULL, c), tvars) &&
-				!(fn_rte != NULL && sift_cte_exists_same_srf(rw->parents_top_first, rw->body, c, reader_varno, fn_rte, depth, tvars, rw->safe_queries)))
-			{
-				ok = false;
-				break;
-			}
-		bms_free(tvars);
-		if (!ok)
-			return false;
-	}
-	return sift_cte_col_reaches_rel(q, rw->stack, reader_varno, attno, rw->owner, rw->body, rw->name);
+	return sift_cte_col_reaches_rel_ex(q, rw->stack, reader_varno, attno, rw->parents_top_first,
+									   rw->owner, rw->body, rw->name, rw->safe_queries,
+									   reader_varno, fn_rte, depth, rw->where_raises, false, 0);
 }
 
 static bool
@@ -546,7 +532,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	Query	   *f;
 	const int	nrtable = list_length(q->rtable);
 	uint8	   *rt_flags, q_flags = 0;
-	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false;
+	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false;
 	bool		direct = false, reads = false, all_bar = true, has_bar = false;
 	bool		uncond_reach = false;
 	bool		no_where_conds;
@@ -555,7 +541,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	List	   *rconds;
 	List	   *local_mat_deps = NIL;
 	List	   *lat_raising_rtis = NIL;
-	Bitmapset  *uncond_reach_rtis = NULL;
+	Bitmapset  *uncond_reach_rtis = NULL,
+			   *read_reach_rtis = NULL;
 	VisitedNode *vnode;
 	SublinkWalk sw;
 
@@ -661,6 +648,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 				uncond_reach = true;
 				uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 			}
+			if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+				read_reach_rtis = bms_add_member(read_reach_rtis, rti);
 			bms_free(cols);
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
@@ -674,6 +663,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 					uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 				local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
 			}
+			if (child_reads && sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+				read_reach_rtis = bms_add_member(read_reach_rtis, rti);
 		}
 		else if (rte->rtekind == RTE_SUBQUERY)
 		{
@@ -687,6 +678,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 					uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 				local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
 			}
+			if (child_reads && sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+				read_reach_rtis = bms_add_member(read_reach_rtis, rti);
 		}
 		else if ((mcte = cte_target(rte, rw)) != NULL)
 		{
@@ -708,6 +701,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 						uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 					local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
 				}
+				if (child_reads && sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+					read_reach_rtis = bms_add_member(read_reach_rtis, rti);
 			}
 			else if (!mcte->cterecursive)
 			{
@@ -722,12 +717,13 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		{
 			if (is_union_all && rte->rtekind == RTE_SUBQUERY)
 				union_sib_raises = true;
-			else if (rw->only_hoist_where && uncond && q->limitCount == NULL && q->limitOffset == NULL &&
-					 q->setOperations == NULL && q->rowMarks == NIL &&
-					 rte->rtekind == RTE_SUBQUERY && rte->lateral)
+			else if ((((rw->where_raises && rw->raising == NULL && !rw->rest_raises && uncond) || rw->quiet_body) &&
+					  q->limitCount == NULL && q->limitOffset == NULL &&
+					  q->setOperations == NULL && q->rowMarks == NIL &&
+					  rte->rtekind == RTE_SUBQUERY && rte->lateral))
 				lat_raising_rtis = lappend_int(lat_raising_rtis, rti);
 			else
-				rw->other_raises = true;
+				sub_unexcused = true;
 		}
 		else
 			sub_raises |= child_raises;
@@ -773,24 +769,32 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		bool		own_unexcused = false;
 
 		foreach_int(lrti, lat_raising_rtis)
-			if (!sift_cte_lateral_subq_after_body_ok(f, (Index) lrti, uncond_reach_rtis, rw->folded_cache,
-													 rw->stack, rw->owner, rw->body, rw->name))
+		{
+			bool		is_jsonb = false;
+			const Bitmapset *reach = rw->only_hoist_where ? uncond_reach_rtis : read_reach_rtis;
+
+			if (!sift_cte_lateral_subq_after_body_ok(f, (Index) lrti, reach, rw->folded_cache,
+													 rw->stack, rw->parents_top_first, rw->owner,
+													 rw->body, rw->name, rw->safe_queries, rw->where_raises, &is_jsonb))
 			{
-				rw->other_raises = true;
+				sub_unexcused = true;
 				break;
 			}
+			sift_cte_record_lat_fence(q, reach, rw->body, rw->only_hoist_where, is_jsonb,
+									  &rw->fence_rtes, &rw->deferred_fence_rtes);
+		}
 		sw = (SublinkWalk) {.rw = rw};
 		query_tree_walker(f, sublink_walker, &sw, QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
 		uncovered |= sw.uncovered;
 		sub_raises |= sw.raises;
-		if (sw.raises)
-			rw->other_raises = true;
+		if (sw.raises && !list_member_ptr(rw->safe_queries, q))
+			sub_unexcused = true;
 		reads |= sw.reads;
 		all_bar &= !sw.reads;
 		own_raises = !list_member_ptr(rw->safe_queries, q) &&
 			query_own_raises(f, rw->raising == NULL && rw->rest_raises,
-							 direct && !uncovered && rw->rest_raises, skip_tlist && !sw.reads,
-							 &pre_scan_raises, rw);
+							 (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
+							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
 		if (own_raises)
 		{
 			List	   *outer = list_copy_tail(rw->stack, 1);
@@ -802,7 +806,19 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		}
 		if (own_raises)
 		{
-			if (rw->only_hoist_where && !pre_scan_raises && q->limitCount == NULL && q->limitOffset == NULL)
+			if ((rw->quiet_body ||
+				 (rw->where_raises && rw->raising == NULL && !rw->rest_raises &&
+				  uncond && f->jointree != NULL &&
+				  (f->jointree->quals == NULL || !agg_query_expr_may_raise(f, f->jointree->quals)) &&
+				  f->havingQual == NULL && f->sortClause == NIL)) &&
+				reads && sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
+													  rw->stack, rw->parents_top_first, rw->owner,
+													  rw->body, rw->name, rw->safe_queries,
+													  &rw->fence_rtes, &rw->deferred_fence_rtes))
+			{
+				/* Correlated raising LATERAL after quiet or single-rel/fenced WHERE body */
+			}
+			else if (rw->only_hoist_where && !pre_scan_raises && q->limitCount == NULL && q->limitOffset == NULL)
 			{
 				if (!uncond_reach)
 				{
@@ -815,7 +831,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			else
 				own_unexcused = true;
 		}
-		if (own_unexcused && reads)
+		if ((own_unexcused || sub_unexcused) && reads)
 			rw->other_raises = true;
 		if (union_sib_raises)
 		{
@@ -825,7 +841,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 				sub_raises = true;
 		}
 		vnode->uncovered = uncovered;
-		vnode->raises = *raises_out = own_unexcused || sub_raises;
+		vnode->raises = *raises_out = own_unexcused || sub_raises || sub_unexcused;
 		vnode->reads = *reads_out = reads;
 		vnode->bar = *bar_out = reads && !uncovered && !sw.reads &&
 			((!direct && all_bar && has_bar) ||
@@ -844,6 +860,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		uncovered = *raises_out = *reads_out = true, *bar_out = false;
 	}
 	bms_free(uncond_reach_rtis);
+	bms_free(read_reach_rtis);
 	list_free(lat_raising_rtis);
 	list_free(rconds);
 	rw->stack = list_delete_first(rw->stack);
@@ -877,7 +894,7 @@ free_visited_cache(HTAB *visited)
 }
 
 bool
-sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out)
+sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableExpr *cte, SiftCteReaders how, const List *safe_queries, bool force_where_raises, bool *serial_append_needed, List **mat_barriers_out, List **fence_rtes_out, List **deferred_fence_rtes_out)
 {
 	Query	   *body = castNode(Query, cte->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
@@ -895,6 +912,10 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		*serial_append_needed = false;
 	if (mat_barriers_out != NULL)
 		*mat_barriers_out = NIL;
+	if (fence_rtes_out != NULL)
+		*fence_rtes_out = NIL;
+	if (deferred_fence_rtes_out != NULL)
+		*deferred_fence_rtes_out = NIL;
 	sift_agg_strip_checked_jsonb_srfs(chk_body, ancestors, owner, body, cte->ctename);
 	rest = *(Query *) copyObject(chk_body);
 	/* Caller checked !read->raises_below: every outer CTE referenced inside body was already proven quiet. */
@@ -929,16 +950,11 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		if (folds_safe_inputs(chk_body, te->expr))
 			folded = bms_add_member(folded, te->resno);
 	}
-	if (raising == NULL && !rw.where_raises && !rw.rest_raises)
-	{
-		list_free(ancestors);
-		list_free(parents_top_first);
-		return true;
-	}
+	rw.quiet_body = raising == NULL && !rw.where_raises && !rw.rest_raises;
 	rw.only_hoist_where = raising == NULL && rw.where_raises && !rw.rest_raises &&
 		sift_cte_body_only_hoist_where_raises(parents_top_first, ancestors, body, safe_queries);
 	list_free(ancestors);
-	if (how == SIFT_CTE_READERS_TAKE && sift_cte_drops_rows((Node *) owner, body))
+	if (!rw.quiet_body && how == SIFT_CTE_READERS_TAKE && sift_cte_drops_rows((Node *) owner, body))
 	{
 		list_free(parents_top_first);
 		return false;
@@ -948,17 +964,27 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	rw.folded_cache = hash_create("sift cte folded cache", 32, &fctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	walk_level(top, true, NULL, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_uncond_reach, NULL);
-	ok = !rw.aborted && rw.readers == cte->cterefcount && !rw.other_raises &&
-		(!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
-		(!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
-		(rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
-		sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups);
+	ok = !rw.aborted && !rw.other_raises &&
+		(rw.quiet_body ||
+		 (rw.readers == cte->cterefcount &&
+		  (!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&
+		  (!rw.union_sibling_raises || (rw.all_covered && rw.rest_whole && rw.all_uncond)) &&
+		  (rw.all_covered || bms_is_subset(rw.raising, rw.covered)) &&
+		  sift_cte_resolve_uncond_reach_ctes(rw.uncond_reach_ctes, rw.mat_edge_ctes, rw.mat_edge_deps, rw.need_uncond_groups)));
 	if (serial_append_needed != NULL)
-		*serial_append_needed = ok && rw.union_sibling_raises;
+		*serial_append_needed = ok && !rw.quiet_body && rw.union_sibling_raises;
 	if (ok && mat_barriers_out != NULL && (rw.raising != NULL || rw.where_raises || rw.rest_raises))
 		*mat_barriers_out = rw.mat_barriers;
 	else
 		list_free(rw.mat_barriers);
+	if (ok && fence_rtes_out != NULL)
+		*fence_rtes_out = rw.fence_rtes;
+	else
+		list_free(rw.fence_rtes);
+	if (ok && deferred_fence_rtes_out != NULL)
+		*deferred_fence_rtes_out = rw.deferred_fence_rtes;
+	else
+		list_free(rw.deferred_fence_rtes);
 	hash_destroy(rw.folded_cache); free_visited_cache(rw.visited); list_free(rw.seen);
 	list_free(rw.uncond_ctes); list_free(rw.uncond_reach_ctes); list_free(rw.mat_edge_ctes);
 	sift_cte_free_list_of_lists(rw.mat_edge_deps); sift_cte_free_list_of_lists(rw.need_uncond_groups);

@@ -222,7 +222,9 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 			const int	ss = interval_sign(cs->constvalue);
 			const int	cmp = DatumGetInt32(DirectFunctionCall2(timestamp_cmp, cl->constvalue, ch->constvalue));
 
-			if (ss == 0)
+			if (ss == 0 || TIMESTAMP_NOT_FINITE(DatumGetTimestamp(cl->constvalue)) ||
+				TIMESTAMP_NOT_FINITE(DatumGetTimestamp(ch->constvalue)) ||
+				INTERVAL_NOT_FINITE(DatumGetIntervalP(cs->constvalue)))
 				return false;
 			if (ss > 0 ? cmp > 0 : cmp < 0)
 			{
@@ -230,13 +232,14 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 				return false;
 			}
 			if (c0_out != NULL) *c0_out = (Const *) cl;
-			if (ss > 0 && !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(cl->constvalue)) &&
-				!TIMESTAMP_NOT_FINITE(DatumGetTimestamp(ch->constvalue)) && !INTERVAL_NOT_FINITE(DatumGetIntervalP(cs->constvalue)))
+			if ((multi_out != NULL || c1_out != NULL) && ss > 0)
 			{
-				const Datum nxt = DirectFunctionCall2(cl->consttype == TIMESTAMPOID ? timestamp_pl_interval : timestamptz_pl_interval,
-													  cl->constvalue, cs->constvalue);
-				const bool	multi = timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ch->constvalue)) <= 0;
+				Datum		nxt = 0;
+				bool		multi;
 
+				if (!sift_cte_ts_pl_interval_safe(cl->consttype, cl->constvalue, cs->constvalue, &nxt))
+					return false;
+				multi = timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ch->constvalue)) <= 0;
 				if (multi_out != NULL) *multi_out = multi;
 				if (c1_out != NULL && multi)
 					*c1_out = makeConst(cl->consttype, -1, InvalidOid, sizeof(Timestamp), nxt, false, true);
@@ -657,8 +660,8 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 	return true;
 }
 
-static bool
-rel_unnullable_in_from(const Node *n, Index rti)
+bool
+sift_cte_rel_unnullable_in_from(const Node *n, Index rti)
 {
 	if (n == NULL)
 		return false;
@@ -667,16 +670,16 @@ rel_unnullable_in_from(const Node *n, Index rti)
 	if (IsA(n, FromExpr))
 	{
 		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
-			if (rel_unnullable_in_from(item, rti))
+			if (sift_cte_rel_unnullable_in_from(item, rti))
 				return true;
 		return false;
 	}
 	return IsA(n, JoinExpr) &&
 		((((const JoinExpr *) n)->jointype == JOIN_INNER &&
-		  (rel_unnullable_in_from(((const JoinExpr *) n)->larg, rti) || rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti))) ||
+		  (sift_cte_rel_unnullable_in_from(((const JoinExpr *) n)->larg, rti) || sift_cte_rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti))) ||
 		 ((((const JoinExpr *) n)->jointype == JOIN_LEFT || ((const JoinExpr *) n)->jointype == JOIN_SEMI || ((const JoinExpr *) n)->jointype == JOIN_ANTI) &&
-		  rel_unnullable_in_from(((const JoinExpr *) n)->larg, rti)) ||
-		 (((const JoinExpr *) n)->jointype == JOIN_RIGHT && rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti)));
+		  sift_cte_rel_unnullable_in_from(((const JoinExpr *) n)->larg, rti)) ||
+		 (((const JoinExpr *) n)->jointype == JOIN_RIGHT && sift_cte_rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti)));
 }
 
 typedef struct RemapReaderCx { const Query *body; Index reader_varno; int depth; bool ok; } RemapReaderCx;
@@ -758,7 +761,7 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 	return sift_cte_fold_consts(er_args, &er_args) && equal(er_args, remapped_args);
 }
 
-typedef struct RemapSeenCx { Index cur_rti; const List *sub_tlist; bool ok; } RemapSeenCx;
+typedef struct RemapSeenCx { Index cur_rti; const List *sub_tlist; bool ok; bool other; } RemapSeenCx;
 
 static Node *
 remap_seen_lhs_mutator(Node *n, RemapSeenCx *cx)
@@ -771,10 +774,13 @@ remap_seen_lhs_mutator(Node *n, RemapSeenCx *cx)
 		const TargetEntry *te;
 		const Node *e;
 
-		if (v->varlevelsup != 0 || v->varno != cx->cur_rti || v->varattno <= 0)
-			return (cx->ok = false), NULL;
-		te = get_tle_by_resno((List *) cx->sub_tlist, v->varattno);
-		if (te == NULL || te->resjunk)
+		if (v->varlevelsup != 0 || v->varno != cx->cur_rti)
+		{
+			cx->other = true;
+			return copyObject(n);
+		}
+		if (v->varattno <= 0 ||
+			(te = get_tle_by_resno((List *) cx->sub_tlist, v->varattno)) == NULL || te->resjunk)
 			return (cx->ok = false), NULL;
 		e = (const Node *) te->expr;
 		while (e != NULL && IsA(e, RelabelType))
@@ -803,7 +809,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 		return false;
 	while ((r = bms_next_member(tvars, r)) >= 0)
 		if (r < 1 || r > list_length(body->rtable) || rt_fetch(r, body->rtable)->rtekind == RTE_JOIN ||
-			!rel_unnullable_in_from((const Node *) body->jointree, (Index) r))
+			!sift_cte_rel_unnullable_in_from((const Node *) body->jointree, (Index) r))
 			return false;
 	cur = sq = (const Query *) sl->subselect;
 	for (int hop = 0; hop < lengthof(path_rtis); hop++)
@@ -811,7 +817,10 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 		Node	   *n;
 		int			rti;
 		const RangeTblEntry *rte;
-		List	   *next_seen = NIL;
+		List	   *next_seen = NIL,
+				   *other_seen = NIL,
+				   *qvars;
+		bool		only_rti = true;
 
 		if (cur == NULL || cur->commandType != CMD_SELECT || cur->hasModifyingCTE || cur->hasRowSecurity ||
 			cur->setOperations != NULL || cur->limitCount != NULL || cur->limitOffset != NULL ||
@@ -835,6 +844,22 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 			list_free(seen_lhs);
 			return false;
 		}
+		foreach_ptr(Node, qual, make_ands_implicit((Expr *) cur->jointree->quals))
+			if (IsA(qual, NullTest) || !agg_node_nonstrict(qual))
+			{
+				qvars = pull_var_clause(qual, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+				foreach_node(Var, v, qvars)
+					if (v->varlevelsup == 0 && (v->varno != (Index) rti || v->varattno <= 0))
+					{ only_rti = false; break; }
+				list_free(qvars);
+				if (!only_rti)
+					break;
+			}
+		if (!only_rti)
+		{
+			list_free(seen_lhs);
+			return false;
+		}
 		path_rtis[path_len++] = rti;
 		rte = rt_fetch(rti, cur->rtable);
 		if (rte->rtekind == RTE_FUNCTION) { er = rte; break; }
@@ -847,22 +872,32 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 		{
 			RemapSeenCx rcx = {.cur_rti = (Index) rti, .sub_tlist = rte->subquery->targetList, .ok = true};
 			Node	   *mapped = remap_seen_lhs_mutator(prev, &rcx);
+			Node	   *folded = NULL;
+			bool		dup = false;
 
-			if (rcx.ok && mapped != NULL)
+			if (!rcx.ok || mapped == NULL || !sift_cte_fold_consts(mapped, &folded) ||
+				!contain_vars_of_level(folded, 0))
 			{
-				Node	   *folded = NULL;
-
-				while (IsA(mapped, RelabelType))
-					mapped = (Node *) ((const RelabelType *) mapped)->arg;
-				if (!sift_cte_fold_consts(mapped, &folded) || !contain_var_clause(folded))
-				{
-					list_free(next_seen);
-					list_free(seen_lhs);
-					return false;
-				}
-				next_seen = lappend(next_seen, folded);
+				list_free(other_seen); list_free(next_seen); list_free(seen_lhs);
+				return false;
 			}
+			while (IsA(folded, RelabelType))
+				folded = (Node *) ((const RelabelType *) folded)->arg;
+			foreach_ptr(Node, ex, next_seen)
+				if (equal(ex, folded)) { dup = true; break; }
+			foreach_ptr(Node, ex, other_seen)
+				if (equal(ex, folded)) { dup = true; break; }
+			if (dup)
+			{
+				list_free(other_seen); list_free(next_seen); list_free(seen_lhs);
+				return false;
+			}
+			if (rcx.other)
+				other_seen = lappend(other_seen, folded);
+			else
+				next_seen = lappend(next_seen, folded);
 		}
+		list_free(other_seen);
 		list_free(seen_lhs);
 		seen_lhs = next_seen;
 		cur = rte->subquery;
@@ -944,53 +979,4 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 						  (!sift_cte_planner_replaces((Node *) q->targetList, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0),
 						  rt_flags, nrtable, barriers_out);
 	bms_free(qvars);
-}
-
-static bool
-writes_or_locks(Node *n, void *cx)
-{
-	if (n == NULL) return false;
-	SIFT_SKIP_CONST_LIST(n, false);
-	return !IsA(n, Query) ? expression_tree_walker(n, writes_or_locks, cx)
-		: ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, writes_or_locks, cx, 0);
-}
-
-static bool
-outer_selfref(Node *n, Index *depth)
-{
-	bool		r;
-
-	if (n == NULL) return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, RangeTblEntry))
-		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, outer_selfref, depth);
-	(*depth)++; r = query_tree_walker((Query *) n, outer_selfref, depth, QTW_EXAMINE_RTES_BEFORE); (*depth)--;
-	return r;
-}
-
-bool
-sift_cte_body_may_raise(Query *chk)
-{
-	Query	   *clean = copyObject(chk);
-	Query		rest;
-
-	sift_agg_strip_checked_jsonb_srfs(clean, NIL, NULL, NULL, NULL);
-	if (!agg_cte_query_may_raise((Node *) clean))
-		return false;
-	if (clean->jointree == NULL || clean->jointree->quals == NULL || agg_query_sorts_raise(clean))
-		return true;
-	rest = *clean;
-	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL; rest.havingQual = NULL;
-	return agg_cte_query_may_raise((Node *) &rest) || agg_query_expr_may_raise(clean, (Node *) list_make2(clean->targetList, clean->havingQual));
-}
-
-bool
-sift_cte_inlined(const CommonTableExpr *cte)
-{
-	Index		depth = 0;
-
-	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) && !cte->cterecursive && !writes_or_locks(cte->ctequery, NULL) && (cte->cterefcount <= 1 || !outer_selfref(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
 }

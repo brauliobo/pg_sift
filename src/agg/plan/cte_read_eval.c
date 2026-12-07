@@ -6,6 +6,8 @@
 #include "access/parallel.h"
 #include "access/xact.h"
 #include "catalog/pg_aggregate_d.h"
+#include "catalog/pg_language_d.h"
+#include "catalog/pg_proc.h"
 #include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
@@ -20,9 +22,12 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/numeric.h"
+#include "utils/syscache.h"
 #include "utils/timestamp.h"
 
 #include "agg/agg.h"
+#include "agg/call_raises.h"
+#include "agg/jsonb_check.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
@@ -528,4 +533,349 @@ sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinE
 	}
 	bms_free(lrels); bms_free(rrels);
 	return ok;
+}
+
+static bool
+writes_or_locks(Node *n, void *cx)
+{
+	if (n == NULL) return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	return !IsA(n, Query) ? expression_tree_walker(n, writes_or_locks, cx)
+		: ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, writes_or_locks, cx, 0);
+}
+
+static bool
+outer_selfref(Node *n, Index *depth)
+{
+	bool		r;
+
+	if (n == NULL) return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, RangeTblEntry))
+		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, outer_selfref, depth);
+	(*depth)++; r = query_tree_walker((Query *) n, outer_selfref, depth, QTW_EXAMINE_RTES_BEFORE); (*depth)--;
+	return r;
+}
+
+bool
+sift_cte_body_may_raise(Query *chk)
+{
+	Query	   *clean = copyObject(chk);
+	Query		rest;
+
+	sift_agg_strip_checked_jsonb_srfs(clean, NIL, NULL, NULL, NULL);
+	if (!agg_cte_query_may_raise((Node *) clean))
+		return false;
+	if (clean->jointree == NULL || clean->jointree->quals == NULL || agg_query_sorts_raise(clean))
+		return true;
+	rest = *clean;
+	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL; rest.havingQual = NULL;
+	return agg_cte_query_may_raise((Node *) &rest) || agg_query_expr_may_raise(clean, (Node *) list_make2(clean->targetList, clean->havingQual));
+}
+
+bool
+sift_cte_inlined(const CommonTableExpr *cte)
+{
+	Index		depth = 0;
+
+	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) && !cte->cterecursive && !writes_or_locks(cte->ctequery, NULL) && (cte->cterefcount <= 1 || !outer_selfref(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
+}
+
+bool
+sift_cte_is_jsonb_srf_oid(Oid funcid)
+{
+	return sift_agg_jsonb_srf_want_type(funcid) != NULL ||
+		funcid == F_JSONB_TO_RECORDSET || funcid == F_JSONB_TO_RECORD;
+}
+
+bool
+sift_cte_body_filters(const Query *body)
+{
+	return body->hasSubLinks || body->havingQual != NULL || body->limitCount != NULL ||
+		body->limitOffset != NULL || body->setOperations != NULL || body->groupClause != NIL ||
+		body->groupingSets != NIL || body->distinctClause != NIL || body->hasWindowFuncs ||
+		(body->jointree != NULL &&
+		 (body->jointree->quals != NULL || list_length(body->jointree->fromlist) != 1 ||
+		  !IsA(linitial(body->jointree->fromlist), RangeTblRef))) ||
+		list_length(body->rtable) != 1 ||
+		linitial_node(RangeTblEntry, body->rtable)->rtekind != RTE_RELATION;
+}
+
+static bool
+join_quals_raise_walker(Node *n, Query *chk)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		return (j->quals != NULL && agg_query_expr_may_raise(chk, j->quals)) ||
+			join_quals_raise_walker(j->larg, chk) || join_quals_raise_walker(j->rarg, chk);
+	}
+	if (IsA(n, FromExpr))
+		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
+			if (join_quals_raise_walker(item, chk))
+				return true;
+	return false;
+}
+
+static void
+append_fence_rtis(const Query *q, const Bitmapset *rtis, List **out)
+{
+	int			rti = -1;
+
+	while ((rti = bms_next_member(rtis, rti)) >= 0)
+		if (rti >= 1 && rti <= list_length(q->rtable))
+			*out = list_append_unique_ptr(*out, rt_fetch(rti, q->rtable));
+}
+
+static bool
+any_sublink_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, SubLink))
+		return ((const SubLink *) n)->subLinkType == ANY_SUBLINK;
+	return !IsA(n, Query) && expression_tree_walker(n, any_sublink_walker, cx);
+}
+
+void
+sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,
+						  const Query *body, bool only_hoist_where, bool is_jsonb,
+						  List **fence_rtes, List **deferred_fence_rtes)
+{
+	const bool	semi = body->hasSubLinks && body->jointree != NULL && any_sublink_walker(body->jointree->quals, NULL);
+	const bool	hard = semi || body->havingQual != NULL || body->limitCount != NULL ||
+		body->limitOffset != NULL || body->setOperations != NULL || body->groupClause != NIL ||
+		body->groupingSets != NIL || body->distinctClause != NIL || body->hasWindowFuncs;
+	const bool	need = body->hasSubLinks || hard ||
+		(body->jointree != NULL &&
+		 (list_length(body->jointree->fromlist) != 1 ||
+		  !IsA(linitial(body->jointree->fromlist), RangeTblRef))) ||
+		list_length(body->rtable) != 1 ||
+		linitial_node(RangeTblEntry, body->rtable)->rtekind != RTE_RELATION;
+
+	(void) only_hoist_where;
+	if (need)
+		append_fence_rtis(q, uncond_reach_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
+}
+
+bool
+sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
+							 const Bitmapset *uncond_reach_rtis, const List *stack,
+							 const List *parents_top_first, const Query *owner,
+							 const Query *body, const char *name, const List *safe_queries,
+							 List **fence_rtes, List **deferred_fence_rtes)
+{
+	Query	   *chk;
+	Query		no_quals;
+	ListCell   *lc;
+	const bool	filters = sift_cte_body_filters(body);
+	const bool	semi = body->hasSubLinks && body->jointree != NULL && any_sublink_walker(body->jointree->quals, NULL);
+	const bool	hard_fence = semi || body->havingQual != NULL || body->limitCount != NULL ||
+							 body->limitOffset != NULL || body->setOperations != NULL ||
+							 body->groupClause != NIL || body->groupingSets != NIL ||
+							 body->distinctClause != NIL || body->hasWindowFuncs;
+
+	if (f->setOperations != NULL || f->limitCount != NULL || f->limitOffset != NULL || f->rowMarks != NIL)
+		return false;
+	chk = copyObject(unconstify(Query *, f));
+	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(stack, 1), owner, body, name);
+	no_quals = *chk;
+	no_quals.jointree = NULL;
+	if (chk->jointree != NULL)
+	{
+		if (join_quals_raise_walker((Node *) chk->jointree, chk))
+			return false;
+		if (chk->jointree->quals != NULL && agg_query_expr_may_raise(chk, chk->jointree->quals))
+		{
+			if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis) || !contain_vars_of_level(chk->jointree->quals, 0))
+				return false;
+			if (filters)
+				append_fence_rtis(q, uncond_reach_rtis, fence_rtes);
+		}
+	}
+	foreach(lc, chk->rtable)
+	{
+		const RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
+
+		if (rte->rtekind == RTE_FUNCTION)
+		{
+			const int	rti = foreach_current_index(lc) + 1;
+			bool		is_jsonb = false;
+
+			if (!agg_query_expr_may_raise(&no_quals, (Node *) rte->functions))
+				continue;
+			if (!rte->lateral || rte->securityQuals != NIL || rti > list_length(f->rtable) ||
+				!sift_cte_lateral_fn_after_body_ok(f, rt_fetch(rti, f->rtable), uncond_reach_rtis, stack,
+												   parents_top_first, owner, body, name, safe_queries, where_raises, &is_jsonb))
+				return false;
+			if (filters)
+				append_fence_rtis(q, uncond_reach_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
+		}
+		else if ((rte->rtekind != RTE_SUBQUERY && rte->rtekind != RTE_CTE && agg_rte_raises_itself(rte)) ||
+				 agg_query_expr_may_raise(&no_quals, (Node *) list_make4(rte->values_lists, rte->securityQuals,
+																		 rte->tablesample, rte->tablefunc)))
+			return false;
+	}
+	if (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual)))
+		return false;
+	if (agg_query_expr_may_raise(chk, (Node *) chk->targetList) &&
+		(where_raises || bms_is_empty(uncond_reach_rtis) || !contain_vars_of_level((Node *) chk->targetList, 0)))
+		return false;
+	(void) hard_fence;
+	return true;
+}
+
+typedef struct ColRelCx
+{
+	const List *parents_top_first;
+	const Query *owner;
+	const Query *body;
+	const char *name;
+	const List *safe_queries;
+	Index		reader_varno;
+	const RangeTblEntry *fn_rte;
+	int			depth;
+	bool		where_raises;
+	bool		require_body;
+	bool		in_body;
+	bool		below_body;
+} ColRelCx;
+
+static bool col_reaches_rel_walk(const Query *q, const List *stack, Index varno, AttrNumber attno,
+								 const ColRelCx *cx, int hop);
+
+static bool
+expr_reaches_rel_walk(const Query *q, const List *stack, Node *expr, const ColRelCx *cx, int hop)
+{
+	List	   *vars;
+	bool		ok = true;
+
+	if (hop > 16 || expr == NULL || !contain_var_clause(expr))
+		return false;
+	vars = pull_var_clause(expr, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+	if (vars == NIL)
+		return false;
+	foreach_node(Var, v, vars)
+		if (v->varlevelsup != 0 || !col_reaches_rel_walk(q, stack, v->varno, v->varattno, cx, hop + 1))
+		{ ok = false; break; }
+	list_free(vars);
+	return ok;
+}
+
+static bool
+body_where_allows_col(const ColRelCx *cx, Node *folded, int hop)
+{
+	Relids		tvars;
+	bool		ok = true;
+
+	if (!contain_var_clause(folded))
+		return false;
+	tvars = pull_varnos(NULL, folded);
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) cx->body->jointree->quals))
+		if (agg_cte_body_expr_may_raise_stack(cx->parents_top_first, unconstify(Query *, cx->body), c, cx->safe_queries) &&
+			!bms_is_subset(pull_varnos(NULL, c), tvars) &&
+			!(hop == 0 && cx->fn_rte != NULL &&
+			  sift_cte_exists_same_srf(cx->parents_top_first, cx->body, c, cx->reader_varno, cx->fn_rte, cx->depth, tvars, cx->safe_queries)))
+		{ ok = false; break; }
+	bms_free(tvars);
+	return ok;
+}
+
+static bool
+col_reaches_rel_walk(const Query *q, const List *stack, Index varno, AttrNumber attno,
+					 const ColRelCx *cx, int hop)
+{
+	const RangeTblEntry *rte;
+	const Query *src = NULL;
+	List	   *sub_stack = NIL;
+	const TargetEntry *te;
+	Node	   *folded = NULL;
+	ColRelCx	sub_cx = *cx;
+	bool		entering_body = false,
+				ok = false;
+
+	if (hop > 16 || q == NULL || varno < 1 || varno > list_length(q->rtable))
+		return false;
+	rte = rt_fetch(varno, q->rtable);
+	if (rte->rtekind == RTE_RELATION)
+		return !cx->require_body || cx->in_body;
+	if (attno <= 0)
+		return false;
+	if (rte->rtekind == RTE_JOIN)
+	{
+		if (cx->where_raises && (cx->below_body || q == cx->body))
+			return false;
+		return attno <= list_length(rte->joinaliasvars) &&
+			expr_reaches_rel_walk(q, stack, (Node *) list_nth(rte->joinaliasvars, attno - 1), cx, hop + 1);
+	}
+	if (rte->lateral || rte->securityQuals != NIL)
+		return false;
+	if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+	{
+		src = rte->subquery;
+		sub_stack = lcons(unconstify(Query *, src), list_copy(stack));
+	}
+	else if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(stack))
+	{
+		const Query *cte_owner = list_nth_node(Query, stack, rte->ctelevelsup);
+
+		if (cx->name != NULL && strcmp(rte->ctename, cx->name) == 0 && cte_owner == cx->owner)
+		{
+			src = cx->body;
+			entering_body = true;
+		}
+		else
+			foreach_node(CommonTableExpr, cte, cte_owner->cteList)
+				if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive &&
+					IsA(cte->ctequery, Query) && sift_cte_inlined(cte))
+				{ src = castNode(Query, cte->ctequery); break; }
+		if (src != NULL)
+			sub_stack = lcons(unconstify(Query *, src), list_copy_tail(stack, rte->ctelevelsup));
+	}
+	if (entering_body)
+	{
+		sub_cx.in_body = true;
+		sub_cx.below_body = false;
+	}
+	else if (cx->below_body || q == cx->body)
+		sub_cx.below_body = true;
+	if (src != NULL && src->commandType == CMD_SELECT && src->setOperations == NULL &&
+		src->limitCount == NULL && src->limitOffset == NULL &&
+		!(sub_cx.below_body && cx->where_raises &&
+		  (list_length(src->rtable) != 1 || src->jointree == NULL || src->jointree->quals != NULL ||
+		   src->havingQual != NULL || src->hasAggs || src->groupClause != NIL ||
+		   src->groupingSets != NIL || src->hasWindowFuncs || src->distinctClause != NIL)) &&
+		(te = get_tle_by_resno(src->targetList, attno)) != NULL && !te->resjunk &&
+		sift_cte_no_sql_func((const Node *) te->expr) &&
+		sift_cte_fold_consts((Node *) te->expr, &folded) &&
+		(!entering_body || !cx->where_raises || cx->body->jointree == NULL || body_where_allows_col(cx, folded, hop)))
+		ok = expr_reaches_rel_walk(src, sub_stack, folded, &sub_cx, hop);
+	list_free(sub_stack);
+	return ok;
+}
+
+bool
+sift_cte_col_reaches_rel_ex(const Query *q, const List *stack, Index varno, AttrNumber attno,
+							const List *parents_top_first, const Query *owner,
+							const Query *body, const char *name, const List *safe_queries,
+							Index reader_varno, const RangeTblEntry *fn_rte, int depth,
+							bool where_raises, bool require_body, int hop)
+{
+	ColRelCx	cx = {parents_top_first, owner, body, name, safe_queries, reader_varno, fn_rte, depth, where_raises, require_body, q == body, false};
+
+	return col_reaches_rel_walk(q, stack, varno, attno, &cx, hop);
+}
+
+bool
+sift_cte_col_reaches_rel(const Query *q, const List *stack, Index varno, AttrNumber attno,
+						 const Query *owner, const Query *body, const char *name)
+{
+	return sift_cte_col_reaches_rel_ex(q, stack, varno, attno, NIL, owner, body, name, NIL, varno, NULL, 0, false, false, 0);
 }

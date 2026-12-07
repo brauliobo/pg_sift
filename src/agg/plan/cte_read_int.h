@@ -58,7 +58,14 @@ extern bool sift_cte_series_nonempty_ex(const Query *q, const List *outer_querie
 extern bool sift_cte_col_reaches_rel(const Query *q, const List *stack, Index varno, AttrNumber attno,
 									 const Query *owner, const Query *body, const char *name);
 extern bool sift_cte_func_series_nonempty(const RangeTblFunction *rtf);
+extern bool sift_cte_col_reaches_rel_ex(const Query *q, const List *stack, Index varno, AttrNumber attno,
+										const List *parents_top_first, const Query *owner,
+										const Query *body, const char *name, const List *safe_queries,
+										Index reader_varno, const RangeTblEntry *fn_rte, int depth,
+										bool where_raises, bool require_body, int hop);
 extern bool sift_cte_series_query_safe(const Query *q, const List *outer_queries);
+extern bool sift_cte_ts_pl_interval_safe(Oid ts_type, Datum ts, Datum iv, Datum *out);
+extern bool sift_cte_rel_unnullable_in_from(const Node *n, Index rti);
 extern bool sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node *c,
 									 Index reader_varno, const RangeTblEntry *fn_rte, int depth,
 									 const Bitmapset *tvars, const List *safe_queries);
@@ -68,6 +75,25 @@ extern void sift_cte_mat_barrier_props(const Query *q, const Query *f, const Lis
 									   List **barriers_out);
 extern bool sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmapset *uncond_reach_rtis,
 												struct HTAB *folded_cache, const List *stack,
-												const Query *owner, const Query *body, const char *name);
+												const List *parents_top_first, const Query *owner,
+												const Query *body, const char *name, const List *safe_queries,
+												bool where_raises, bool *is_jsonb_srf_out);
+extern bool sift_cte_lateral_fn_after_body_ok(const Query *q, const RangeTblEntry *rte,
+											  const Bitmapset *uncond_reach_rtis, const List *stack,
+											  const List *parents_top_first, const Query *owner,
+											  const Query *body, const char *name, const List *safe_queries,
+											  bool where_raises, bool *is_jsonb_srf_out);
+extern bool sift_cte_is_jsonb_srf_oid(Oid funcid);
+extern bool sift_cte_body_filters(const Query *body);
+extern bool sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
+										 const Bitmapset *uncond_reach_rtis, const List *stack,
+										 const List *parents_top_first, const Query *owner,
+										 const Query *body, const char *name, const List *safe_queries,
+										 List **fence_rtes, List **deferred_fence_rtes);
+extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,
+									  const Query *body, bool only_hoist_where, bool is_jsonb,
+									  List **fence_rtes, List **deferred_fence_rtes);
+extern void sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte);
+extern bool sift_cte_has_lat_jsonb_srf_stmt(const PlannedStmt *stmt);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

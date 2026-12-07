@@ -3,9 +3,11 @@
  */
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
@@ -15,6 +17,7 @@
 #include "agg/plan/ast.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
+#include "agg/plan/cte_read_int.h"
 #include "agg/plan/lineage.h"
 #include "agg/safety.h"
 
@@ -671,4 +674,100 @@ sift_cte_free_list_of_lists(List *lists)
 	foreach_ptr(List, l, lists)
 		list_free(l);
 	list_free(lists);
+}
+
+void
+sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte)
+{
+	RangeTblEntry *inner;
+	Query	   *sub;
+	List	   *tlist = NIL;
+	ListCell   *lc_name, *lc_type, *lc_mod, *lc_coll;
+	int			attno = 1;
+
+	if (rte == NULL || rte->securityQuals != NIL)
+		return;
+	if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+	{
+		if (rte->subquery->limitOffset == NULL && rte->subquery->limitCount == NULL)
+			rte->subquery->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true);
+		return;
+	}
+	if (rte->rtekind != RTE_CTE || rte->self_reference ||
+		list_length(rte->eref->colnames) != list_length(rte->coltypes) ||
+		list_length(rte->coltypes) != list_length(rte->coltypmods) ||
+		list_length(rte->coltypes) != list_length(rte->colcollations))
+		return;
+	inner = copyObject(rte);
+	inner->ctelevelsup++;
+	inner->alias = NULL;
+	inner->inFromCl = true;
+	forfour(lc_name, rte->eref->colnames, lc_type, rte->coltypes,
+			lc_mod, rte->coltypmods, lc_coll, rte->colcollations)
+	{
+		const char *colname = strVal(lfirst(lc_name));
+		Oid			typid = lfirst_oid(lc_type);
+		int32		typmod = lfirst_int(lc_mod);
+		Oid			collid = lfirst_oid(lc_coll);
+		Var		   *v = makeVar(1, attno, typid, typmod, collid, 0);
+
+		sift_agg_tlist_add(&tlist, (Expr *) v, unconstify(char *, colname), false);
+		attno++;
+	}
+	sub = sift_agg_single_rel_query(inner, NIL, NULL, tlist);
+	sub->limitOffset = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(0), false, true);
+	rte->rtekind = RTE_SUBQUERY;
+	rte->subquery = sub;
+	rte->ctename = NULL;
+	rte->ctelevelsup = 0;
+	rte->self_reference = false;
+	rte->coltypes = NIL;
+	rte->coltypmods = NIL;
+	rte->colcollations = NIL;
+}
+
+static bool
+lat_jsonb_srf_in_plan(const Plan *p, const List *rtable)
+{
+	if (p == NULL)
+		return false;
+	if (IsA(p, FunctionScan))
+	{
+		const Index rti = ((const FunctionScan *) p)->scan.scanrelid;
+		const RangeTblEntry *rte = rti >= 1 && rti <= list_length(rtable) ? list_nth_node(RangeTblEntry, rtable, rti - 1) : NULL;
+
+		if (rte != NULL && rte->rtekind == RTE_FUNCTION && rte->lateral && list_length(rte->functions) == 1)
+		{
+			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, rte->functions);
+
+			if (IsA(rtf->funcexpr, FuncExpr) && sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
+				return true;
+		}
+	}
+	if (IsA(p, CustomScan))
+		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
+			if (lat_jsonb_srf_in_plan(c, rtable))
+				return true;
+	if (IsA(p, Append))
+		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
+			if (lat_jsonb_srf_in_plan(c, rtable))
+				return true;
+	if (IsA(p, MergeAppend))
+		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
+			if (lat_jsonb_srf_in_plan(c, rtable))
+				return true;
+	if (IsA(p, SubqueryScan) && lat_jsonb_srf_in_plan(((const SubqueryScan *) p)->subplan, rtable))
+		return true;
+	return lat_jsonb_srf_in_plan(p->lefttree, rtable) || lat_jsonb_srf_in_plan(p->righttree, rtable);
+}
+
+bool
+sift_cte_has_lat_jsonb_srf_stmt(const PlannedStmt *stmt)
+{
+	if (lat_jsonb_srf_in_plan(stmt->planTree, stmt->rtable))
+		return true;
+	foreach_ptr(Plan, sp, stmt->subplans)
+		if (lat_jsonb_srf_in_plan(sp, stmt->rtable))
+			return true;
+	return false;
 }
