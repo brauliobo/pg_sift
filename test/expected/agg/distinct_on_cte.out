@@ -97,10 +97,10 @@ SELECT s.id, r.engine, r.spilled, r.result_rows, r.vs_heap FROM stmts s, LATERAL
 ----+--------------------------+---------+-------------+---------
   1 | Sift Window              | f       |          40 |       0
   2 | Sift Window              | f       |          40 |       0
-  3 | Sift Distinct On         | f       |          80 |       0
-  4 | Sift Distinct On         | f       |          80 |       0
-  5 | Sift Distinct On         | f       |           6 |       0
-  6 | Sift Distinct On         | f       |           6 |       0
+  3 | Sift Window              | f       |          80 |       0
+  4 | Sift Window              | f       |          80 |       0
+  5 | Sift Window              | f       |           6 |       0
+  6 | Sift Window              | f       |           6 |       0
   7 | Sift Window              | f       |          40 |       0
   8 | Sift Window              | f       |          40 |       0
   9 | Sift Distinct On         | f       |          40 |       0

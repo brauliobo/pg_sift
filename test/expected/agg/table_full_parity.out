@@ -172,7 +172,7 @@ INSERT INTO ops VALUES
 	(32, 'rows (payload)', $q$SELECT id, @C FROM @T WHERE k < 10 ORDER BY k, id LIMIT 5$q$, 'o', 'Custom Scan (Sift Ordered Scan)', 'ft', false, '{}', '{}', 'v', NULL),
 	(33, 'rows (key)', $q$SELECT id, @C FROM @T WHERE k < 10 ORDER BY @C, id LIMIT 5$q$, 'o', 'Custom Scan (Sift Top-N)', 'ft', false, '{}', '{}', 'v', 'Row Bound:'),
 	(40, 'stream', $q$SELECT @C, count(*), sum(v) FROM @T GROUP BY @C ORDER BY @C$q$, 'ov', 'Custom Scan (Sift Streaming Aggregate)', 'ft', false, '{uuid,numeric,char(n),bytea,name}', '{}', 's', NULL),
-	(41, 'window key', $q$SELECT id, @C, rank() OVER (PARTITION BY @C ORDER BY at) FROM @T$q$, 'u', 'Custom Scan (Sift Window)', 'ft', false, '{uuid,numeric,char(n),bytea,name}', '{}', 's', NULL),
+	(41, 'window key', $q$SELECT id, @C, rank() OVER (PARTITION BY @C ORDER BY at) FROM @T$q$, 'u', 'Custom Scan (Sift Window)', 'ft', false, '{}', '{}', 's', NULL),
 	(42, 'window payload', $q$SELECT id, @C, rank() OVER (PARTITION BY s ORDER BY at) FROM @T$q$, 'u', 'Custom Scan (Sift Window)', 'ft', false, '{}', '{}', 's', NULL),
 	(43, 'distinct on', $q$SELECT DISTINCT ON (@C) @C, at FROM @T ORDER BY @C, at$q$, 'o', 'Custom Scan (Sift Window)', 'ft', false, '{uuid,numeric,char(n),bytea,name}', '{}', 's', NULL),
 	(44, 'unnest', $q$SELECT @C, e, count(*) FROM @T, unnest(ta) e GROUP BY @C, e$q$, 'n', 'Expansion: Lateral unnest', 'ft', false, '{uuid,numeric,char(n),bytea,name}', '{}', 'k', NULL),
@@ -251,7 +251,7 @@ FROM matrix GROUP BY ord, op ORDER BY ord;
  rows (payload)                      |     12 |       0 | t       | t
  rows (key)                          |     12 |       0 | t       | t
  stream                              |      2 |      10 | t       | t
- window key                          |      2 |      10 | t       | t
+ window key                          |     12 |       0 | t       | t
  window payload                      |     12 |       0 | t       | t
  distinct on                         |      2 |      10 | t       | t
  unnest                              |      2 |      10 | t       | t
@@ -298,7 +298,7 @@ FROM matrix GROUP BY ord, op ORDER BY ord;
  rows (payload)                      | agg     | agg     | agg     | agg     | agg     | agg
  rows (key)                          | agg     | agg     | agg     | agg     | agg     | agg
  stream                              | agg     | refused | refused | refused | refused | refused
- window key                          | agg     | refused | refused | refused | refused | refused
+ window key                          | agg     | agg     | agg     | agg     | agg     | agg
  window payload                      | agg     | agg     | agg     | agg     | agg     | agg
  distinct on                         | agg     | refused | refused | refused | refused | refused
  unnest                              | agg     | refused | refused | refused | refused | refused

@@ -54,9 +54,9 @@ SELECT scope_same('SELECT count(*), sum(f.amount) FROM facts_n f JOIN grp g ON g
 (1 row)
 
 SELECT scope_same('SELECT count(*), sum(f.amount) FROM facts_d f JOIN grp g ON g.item_id = f.item_id WHERE g.grp_id = 2 AND f.deleted_at IS NOT NULL');
-  scope_same   
----------------
- same sift - -
+       scope_same        
+-------------------------
+ same sift Member scan -
 (1 row)
 
 SELECT scope_same('SELECT date_trunc(''month'', f.ts), count(*) FROM facts_d f JOIN grp g ON g.item_id = f.item_id WHERE g.grp_id = 1 AND f.deleted_at IS NULL GROUP BY 1');

@@ -74,7 +74,8 @@ rows_keys(AggPlan *p)
 		Expr	   *e = (Expr *) get_sortgroupclause_expr(sgc, q->targetList);
 		SiftAggCol  *k = &p->spec.key[p->spec.nkeys];
 
-		if (IsA(e, Const) || !sift_agg_compile_sort_key(p, e, k))
+		if (IsA(e, Const) || !sift_agg_compile_sort_key(p, e, k) ||
+			(p->spec.ntopk == 0 && !q->hasWindowFuncs && k->attno == SIFT_AGG_SCORE_ATTNO))
 		{
 			p->spec.topk_ties = p->spec.ntopk > 0;
 			return p->spec.topk_ties;
