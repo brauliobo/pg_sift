@@ -10,6 +10,7 @@
 #include "utils/builtins.h"
 #include "core/test_guc.h"
 
+#include "agg/plan/union_collapse.h"
 #include "agg/plan/union_partial.h"
 #include "agg/vexpr/vexpr.h"
 #include "agg/vk/vk.h"

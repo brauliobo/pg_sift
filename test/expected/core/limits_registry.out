@@ -166,6 +166,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  term_tf                | SIFT_MAX_TF                     |                 255 | t         | t
  tid_index_max          | TID_INDEX_MAX                   |                  64 | t         | t
  tier_single_put_max    | SIFT_TIER_SINGLE_PUT_MAX        |          5368709120 | t         | t
+ union_collapse_arms    | SIFT_UNION_COLLAPSE_MAX_ARMS    |                  16 | t         | t
  union_partial_arms     | SIFT_UNION_PARTIAL_MAX_ARMS     |                  64 | t         | t
  unit_bytes             | SIFT_COL_UNIT_MAX_BYTES         |          1073741823 | t         | t
  unit_rows              | SIFT_COL_UNIT_MAX_ROWS          |               74496 | t         | t
@@ -188,7 +189,7 @@ SELECT id, macro, dflt, effective = dflt AS unchanged, hooked FROM sift._test_li
  winx_offset            | SIFT_WINX_MAX_OFFSET            |                4096 | t         | t
  write_buffer_kb        | SIFT_DEFAULT_WRITE_BUFFER_LIMIT |                4096 | t         | t
  zstd_dict_bytes        | SIFT_ZSTD_DICT_MAX_BYTES        |               16384 | t         | t
-(185 rows)
+(186 rows)
 
 -- a hooked limit is lowered for the session and comes back with RESET
 SET sift.test_limits = 'query_bytes=64, phrase_terms=3';
@@ -272,7 +273,7 @@ SET sift.test_limits = 'shred_groups=0';
 ERROR:  limit "shred_groups" must be positive
 SET sift.test_limits = 'proj_spec_bytes=0';
 ERROR:  limit "proj_spec_bytes" must be positive
-SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048';
+SET sift.test_limits = 'fsm_chain_slabs=4,fsm_root_slabs=4,rowlock_escalate_at=64,f2_granule_rows=512,l0_slab_flush_rows=64,tbl_wbuf_min_kb=32,dict_shm_cap_kb=256,max_wide_alloc_bytes=4194304,lookup_dense_max=2048,union_collapse_arms=2';
 SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY id;
           id          | effective 
 ----------------------+-----------
@@ -285,7 +286,8 @@ SELECT id, effective FROM sift._test_limits() WHERE effective <> dflt ORDER BY i
  max_wide_alloc_bytes |   4194304
  rowlock_escalate_at  |        64
  tbl_wbuf_min_kb      |        32
-(9 rows)
+ union_collapse_arms  |         2
+(10 rows)
 
 RESET sift.test_limits;
 -- 0 is a value: a query of any length is too long

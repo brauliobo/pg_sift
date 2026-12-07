@@ -1,0 +1,555 @@
+#include "postgres.h"
+
+#include "catalog/pg_class_d.h"
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
+#include "utils/date.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+#include "utils/rangetypes.h"
+#include "utils/timestamp.h"
+#include "utils/typcache.h"
+
+#include "agg/plan/ast.h"
+#include "agg/plan/union_collapse.h"
+#include "agg/safety.h"
+#include "agg/source_rel.h"
+#include "core/limits.h"
+
+typedef struct UnionArm
+{
+	Query	   *query;
+	List	   *quals;
+	List	   *values;
+} UnionArm;
+
+typedef struct UnionCollapse
+{
+	UnionArm	arms[SIFT_UNION_COLLAPSE_MAX_ARMS];
+	int			narms;
+	Var		   *date;
+	Var		   *branch;
+	Index		values_rti;
+	RangeTblEntry *values;
+} UnionCollapse;
+
+static bool
+plain_select(const Query *q)
+{
+	return q->commandType == CMD_SELECT && q->jointree != NULL &&
+		!q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL && q->havingQual == NULL &&
+		!q->hasWindowFuncs && !q->hasTargetSRFs && q->distinctClause == NIL && q->sortClause == NIL &&
+		q->limitCount == NULL && q->limitOffset == NULL && q->cteList == NIL &&
+		q->rowMarks == NIL && !q->hasModifyingCTE && !q->hasRowSecurity;
+}
+
+static bool
+collect_arms(UnionCollapse *u, const Query *set, Node *n, int max_arms)
+{
+	const SetOperationStmt *op;
+
+	check_stack_depth();
+	if (IsA(n, RangeTblRef))
+	{
+		const RangeTblEntry *rte = rt_fetch(castNode(RangeTblRef, n)->rtindex, set->rtable);
+		Query	   *q = rte->subquery;
+
+		if (u->narms == max_arms || rte->rtekind != RTE_SUBQUERY || rte->security_barrier ||
+			q->setOperations != NULL || !plain_select(q) || contain_vars_of_level((Node *) q, 1) ||
+			contain_volatile_functions((Node *) q))
+			return false;
+		u->arms[u->narms++] = (UnionArm) {.query = q, .quals = make_ands_implicit((Expr *) q->jointree->quals)};
+		return true;
+	}
+	if (!IsA(n, SetOperationStmt))
+		return false;
+	op = castNode(SetOperationStmt, n);
+	return op->op == SETOP_UNION && op->all && collect_arms(u, set, op->larg, max_arms) && collect_arms(u, set, op->rarg, max_arms);
+}
+
+static bool
+matching_inputs(const UnionCollapse *u, const List *parents)
+{
+	Query	   *first = u->arms[0].query;
+	Query		input = *first;
+
+	foreach_node(RangeTblEntry, rte, first->rtable)
+	{
+		if (rte->securityQuals != NIL || rte->tablesample != NULL || rte->security_barrier)
+			return false;
+		if (rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_FOREIGN_TABLE)
+			return false;
+	}
+	for (int i = 0; i < u->narms; i++)
+	{
+		Query	   *q = u->arms[i].query;
+
+		if (!equal(q->rtable, first->rtable) || !equal(q->rteperminfos, first->rteperminfos) ||
+			!equal(q->jointree->fromlist, first->jointree->fromlist))
+			return false;
+	}
+	input.targetList = NIL;
+	return !agg_cte_body_expr_may_raise_stack(parents, NULL, (Node *) &input, NIL, false);
+}
+
+static List *
+common_quals(UnionCollapse *u)
+{
+	List	   *common = NIL;
+
+	foreach_ptr(Node, qual, list_copy(u->arms[0].quals))
+	{
+		bool		shared = true;
+
+		for (int i = 1; i < u->narms && shared; i++)
+			shared = list_member(u->arms[i].quals, qual);
+		if (!shared)
+			continue;
+		common = lappend(common, qual);
+		for (int i = 0; i < u->narms; i++)
+			u->arms[i].quals = list_delete(u->arms[i].quals, qual);
+	}
+	return common;
+}
+
+static bool
+date_operand(UnionCollapse *u, const Query *q, Node *n)
+{
+	Var		   *v;
+	const RangeTblEntry *rte;
+
+	if (!IsA(n, Var))
+		return false;
+	v = castNode(Var, n);
+	if (v->vartype != DATEOID || v->varlevelsup != 0 || v->varattno <= 0)
+		return false;
+	if (u->date != NULL)
+		return equal(u->date, v);
+	rte = rt_fetch(v->varno, q->rtable);
+	if (rte->rtekind != RTE_RELATION || !sift_agg_rel_scannable(rte->relid))
+		return false;
+	u->date = v;
+	return true;
+}
+
+static Const *
+arm_range(UnionCollapse *u, const UnionArm *arm, TypeCacheEntry *tc)
+{
+	RangeBound	lower = {.infinite = true, .lower = true};
+	RangeBound	upper = {.infinite = true};
+	bool		empty;
+	RangeType  *range;
+
+	if (arm->quals == NIL || list_length(arm->quals) > 2)
+		return NULL;
+	foreach_ptr(Node, n, arm->quals)
+	{
+		OpExpr	   *op;
+		Const	   *c;
+		Node	   *left, *right;
+		Oid			fn;
+
+		if (!IsA(n, OpExpr))
+			return NULL;
+		op = castNode(OpExpr, n);
+		if (list_length(op->args) != 2)
+			return NULL;
+		left = linitial(op->args);
+		right = lsecond(op->args);
+		fn = get_opcode(IsA(left, Const) ? get_commutator(op->opno) : op->opno);
+		if (IsA(left, Const))
+		{
+			Node	   *swap = left;
+
+			left = right;
+			right = swap;
+		}
+		if (!IsA(right, Const) || !date_operand(u, arm->query, left))
+			return NULL;
+		c = castNode(Const, right);
+		if (c->constisnull)
+			return NULL;
+		if (fn == F_ELEM_CONTAINED_BY_RANGE && c->consttype == DATERANGEOID && list_length(arm->quals) == 1)
+			return c;
+		if (c->consttype != DATEOID)
+			return NULL;
+		if (fn == F_DATE_GE || fn == F_DATE_GT || fn == F_DATE_EQ)
+		{
+			if (!lower.infinite)
+				return NULL;
+			lower = (RangeBound) {.val = c->constvalue, .inclusive = fn != F_DATE_GT, .lower = true};
+		}
+		if (fn == F_DATE_LE || fn == F_DATE_LT || fn == F_DATE_EQ)
+		{
+			if (!upper.infinite)
+				return NULL;
+			upper = (RangeBound) {.val = c->constvalue, .inclusive = fn != F_DATE_LT};
+		}
+		if (fn != F_DATE_GE && fn != F_DATE_GT && fn != F_DATE_LE && fn != F_DATE_LT && fn != F_DATE_EQ)
+			return NULL;
+	}
+
+	/* Containment uses the exact bounds, including date infinities and the last finite date. */
+	empty = !lower.infinite && !upper.infinite &&
+		(int64) DatumGetDateADT(lower.val) + !lower.inclusive > (int64) DatumGetDateADT(upper.val) - !upper.inclusive;
+	range = range_serialize(tc, &lower, &upper, empty, NULL);
+	return makeConst(DATERANGEOID, -1, InvalidOid, -1, RangeTypePGetDatum(range), false, false);
+}
+
+static Var *
+values_column(UnionCollapse *u, const char *name, Expr **exprs)
+{
+	RangeTblEntry *rte = u->values;
+	const Oid	type = exprType((Node *) exprs[0]);
+	const int32	mod = exprTypmod((Node *) exprs[0]);
+	const Oid	coll = exprCollation((Node *) exprs[0]);
+
+	rte->eref->colnames = lappend(rte->eref->colnames, makeString(pstrdup(name)));
+	rte->coltypes = lappend_oid(rte->coltypes, type);
+	rte->coltypmods = lappend_int(rte->coltypmods, mod);
+	rte->colcollations = lappend_oid(rte->colcollations, coll);
+	for (int i = 0; i < u->narms; i++)
+		u->arms[i].values = lappend(u->arms[i].values, exprs[i]);
+	return makeVar(u->values_rti, list_length(rte->coltypes), type, mod, coll, 0);
+}
+
+static Const *
+branch_number(int i)
+{
+	return makeConst(INT4OID, -1, InvalidOid, sizeof(int32), Int32GetDatum(i), false, true);
+}
+
+static Expr *
+branch_case(UnionCollapse *u, Expr **exprs)
+{
+	CaseExpr   *c = makeNode(CaseExpr);
+	Expr	   *ids[SIFT_UNION_COLLAPSE_MAX_ARMS];
+
+	if (u->branch == NULL)
+	{
+		for (int i = 0; i < u->narms; i++)
+			ids[i] = (Expr *) branch_number(i);
+		u->branch = values_column(u, "_bid", ids);
+	}
+	c->casetype = exprType((Node *) exprs[0]);
+	c->casecollid = exprCollation((Node *) exprs[0]);
+	c->location = -1;
+	c->defresult = (Expr *) makeNullConst(c->casetype, exprTypmod((Node *) exprs[0]), c->casecollid);
+	for (int i = 0; i < u->narms; i++)
+	{
+		CaseWhen   *when = makeNode(CaseWhen);
+
+		when->expr = make_opclause(Int4EqualOperator, BOOLOID, false, (Expr *) copyObject(u->branch),
+								  (Expr *) branch_number(i), InvalidOid, InvalidOid);
+		when->result = exprs[i];
+		when->location = -1;
+		c->args = lappend(c->args, when);
+	}
+	return (Expr *) c;
+}
+
+static OpExpr *
+date_shift(Expr *expr)
+{
+	FuncExpr   *cast;
+	OpExpr	   *op;
+
+	if (!IsA(expr, FuncExpr))
+		return NULL;
+	cast = castNode(FuncExpr, expr);
+	if (cast->funcid != F_DATE_TIMESTAMP || list_length(cast->args) != 1 || !IsA(linitial(cast->args), OpExpr))
+		return NULL;
+	op = linitial_node(OpExpr, cast->args);
+	if (get_opcode(op->opno) != F_DATE_PL_INTERVAL || list_length(op->args) != 2 ||
+		!IsA(lsecond(op->args), Const))
+		return NULL;
+	return op;
+}
+
+static Expr *
+with_shift(Expr *wrapper, Expr *base, Expr *shift)
+{
+	FuncExpr   *cast = copyObject(castNode(FuncExpr, wrapper));
+
+	linitial_node(OpExpr, cast->args)->args = list_make2(base, shift);
+	return (Expr *) cast;
+}
+
+static Expr *
+shifted_column(UnionCollapse *u, Expr **exprs, const char *name)
+{
+	Expr	   *wrapper = NULL;
+	Expr	   *base = NULL;
+	Expr	   *shifts[SIFT_UNION_COLLAPSE_MAX_ARMS];
+
+	for (int i = 0; i < u->narms && wrapper == NULL; i++)
+	{
+		const OpExpr *op = date_shift(exprs[i]);
+
+		if (op != NULL)
+		{
+			wrapper = exprs[i];
+			base = linitial(op->args);
+		}
+	}
+	if (wrapper == NULL)
+		return NULL;
+	for (int i = 0; i < u->narms; i++)
+	{
+		const OpExpr *op = date_shift(exprs[i]);
+
+		if (equal(exprs[i], base))
+		{
+			Interval   *zero = palloc0(sizeof(Interval));
+
+			shifts[i] = (Expr *) makeConst(INTERVALOID, -1, InvalidOid, sizeof(Interval), PointerGetDatum(zero), false, false);
+			/* A date can be representable even when its conversion to timestamp is not. */
+			if (agg_query_expr_may_raise(u->arms[i].query, (Node *) with_shift(wrapper, base, shifts[i])))
+				return NULL;
+		}
+		else if (op != NULL && equal(linitial(op->args), base))
+			shifts[i] = lsecond(op->args);
+		else
+			return NULL;
+	}
+	return with_shift(wrapper, base, (Expr *) values_column(u, name, shifts));
+}
+
+static bool
+column_type(const Expr *e, const SetOperationStmt *set, int col)
+{
+	return exprType((const Node *) e) == list_nth_oid(set->colTypes, col) &&
+		exprTypmod((const Node *) e) == list_nth_int(set->colTypmods, col) &&
+		exprCollation((const Node *) e) == list_nth_oid(set->colCollations, col);
+}
+
+static Expr *
+merge_column(UnionCollapse *u, const SetOperationStmt *set, int col)
+{
+	Expr	   *exprs[SIFT_UNION_COLLAPSE_MAX_ARMS] = {0};
+	Expr	   *constants[SIFT_UNION_COLLAPSE_MAX_ARMS];
+	bool		identical = true, uniform_values = true;
+	char		name[32];
+
+	for (int i = 0; i < u->narms; i++)
+	{
+		Query	   *q = u->arms[i].query;
+		TargetEntry *te = list_nth_node(TargetEntry, q->targetList, col);
+		Expr	   *e = te->expr;
+
+		if (te->resjunk || !column_type(e, set, col) || agg_query_expr_may_raise(q, (Node *) e))
+			return NULL;
+		exprs[i] = e;
+		identical &= equal(e, exprs[0]);
+		if (!IsA(e, Const) && !IsA(e, Param) && !contain_var_clause((Node *) e) && !contain_subplans((Node *) e) &&
+			!contain_mutable_functions((Node *) e) && !agg_query_qual_may_raise(q, (Node *) e))
+			e = (Expr *) eval_const_expressions(NULL, (Node *) e);
+		constants[i] = e;
+		uniform_values &= (IsA(e, Const) || (IsA(e, Param) && castNode(Param, e)->paramkind == PARAM_EXTERN)) &&
+			column_type(e, set, col);
+	}
+	if (identical)
+		return exprs[0];
+	snprintf(name, sizeof(name), "_out%d", col + 1);
+	if (uniform_values)
+		return (Expr *) values_column(u, name, constants);
+	if (list_nth_oid(set->colTypes, col) == DATEOID)
+	{
+		Expr	   *shift = shifted_column(u, exprs, name);
+
+		if (shift != NULL)
+			return shift;
+	}
+	return branch_case(u, exprs);
+}
+
+static Query *
+collapse_union(Query *q, const List *parents)
+{
+	UnionCollapse u = {0};
+	const SetOperationStmt *set;
+	TypeCacheEntry *tc;
+	List	   *stack, *quals, *bounds = NIL, *outputs = NIL, *from;
+	Expr	   *ranges[SIFT_UNION_COLLAPSE_MAX_ARMS];
+	Var		   *range_col;
+	Expr	   *contains;
+	Query	   *first;
+	Query	   *body;
+	bool		has_sublinks = false;
+	bool		has_rows = false, same_inputs;
+	int			ncols;
+	const int	max_arms = sift_limit(union_collapse_arms, SIFT_UNION_COLLAPSE_MAX_ARMS);
+
+	if (q->setOperations == NULL || !plain_select(q) || q->rteperminfos != NIL ||
+		q->jointree->fromlist != NIL || q->jointree->quals != NULL || !collect_arms(&u, q, q->setOperations, max_arms) ||
+		u.narms < 2 || u.narms != list_length(q->rtable))
+		return NULL;
+	stack = lappend(list_copy(parents), q);
+	same_inputs = matching_inputs(&u, stack);
+	list_free(stack);
+	if (!same_inputs)
+		return NULL;
+	set = castNode(SetOperationStmt, q->setOperations);
+	ncols = list_length(set->colTypes);
+	quals = common_quals(&u);
+	tc = lookup_type_cache(DATERANGEOID, TYPECACHE_RANGE_INFO);
+	for (int i = 0; i < u.narms; i++)
+	{
+		UnionArm   *arm = &u.arms[i];
+		Const	   *range = arm_range(&u, arm, tc);
+
+		if (range == NULL || list_length(arm->query->targetList) != ncols)
+			return NULL;
+		has_rows |= !RangeIsEmpty(DatumGetRangeTypeP(range->constvalue));
+		ranges[i] = (Expr *) range;
+		bounds = lappend(bounds, make_ands_explicit(arm->quals));
+		has_sublinks |= arm->query->hasSubLinks;
+	}
+	if (!has_rows)
+		return NULL;
+	first = u.arms[0].query;
+	u.values = makeNode(RangeTblEntry);
+	u.values->rtekind = RTE_VALUES;
+	u.values->eref = makeAlias("_sift_ub", NIL);
+	u.values->inFromCl = true;
+	u.values_rti = list_length(first->rtable) + 1;
+	range_col = values_column(&u, "_rng", ranges);
+
+	foreach_node(TargetEntry, tle, q->targetList)
+	{
+		TargetEntry *te = copyObject(tle);
+		const int	col = te->resno - 1;
+
+		if (te->resjunk || col < 0 || col >= ncols)
+			return NULL;
+		te->expr = merge_column(&u, set, col);
+		if (te->expr == NULL || !column_type(te->expr, set, col))
+			return NULL;
+		outputs = lappend(outputs, te);
+	}
+	for (int i = 0; i < u.narms; i++)
+		u.values->values_lists = lappend(u.values->values_lists, u.arms[i].values);
+
+	body = makeNode(Query);
+	*body = *q;
+	body->setOperations = NULL;
+	body->rteperminfos = first->rteperminfos;
+	body->rtable = lappend(list_copy(first->rtable), u.values);
+	body->targetList = outputs;
+	body->hasSubLinks = has_sublinks;
+
+	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
+							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
+	from = first->jointree->fromlist;
+	if (list_length(from) == 1)
+	{
+		JoinExpr   *join = makeNode(JoinExpr);
+		RangeTblEntry *rte = makeNode(RangeTblEntry);
+
+		rte->rtekind = RTE_JOIN;
+		rte->jointype = JOIN_INNER;
+		rte->eref = makeAlias("unnamed_join", NIL);
+		rte->inFromCl = true;
+		body->rtable = lappend(body->rtable, rte);
+		join->jointype = JOIN_INNER;
+		join->larg = linitial(from);
+		join->rarg = (Node *) sift_agg_rtr(u.values_rti);
+		join->quals = (Node *) contains;
+		join->rtindex = list_length(body->rtable);
+		from = list_make1(join);
+	}
+	else
+	{
+		from = lappend(list_copy(from), sift_agg_rtr(u.values_rti));
+		quals = lappend(quals, contains);
+	}
+	quals = lappend(quals, make_orclause(bounds));
+	body->jointree = makeFromExpr(from, (Node *) make_ands_explicit(quals));
+
+	body = copyObject(body);
+	IncrementVarSublevelsUp((Node *) body, -1, 1);
+	return body;
+}
+
+typedef struct UnionWalk
+{
+	List	   *parents;
+	bool		changed;
+	int			ref_delta;
+	int			ref_depth;
+} UnionWalk;
+
+static bool
+walk_union_ctes(Node *n, UnionWalk *w)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Query))
+	{
+		Query	   *q = castNode(Query, n);
+
+		check_stack_depth();
+		w->parents = lappend(w->parents, q);
+		if (w->ref_delta == 0)
+		{
+			foreach_node(CommonTableExpr, cte, q->cteList)
+			{
+				Query	   *body;
+
+				if (cte->cterecursive || cte->cterefcount == 0 || !IsA(cte->ctequery, Query))
+					continue;
+				body = collapse_union(castNode(Query, cte->ctequery), w->parents);
+				if (body == NULL)
+					continue;
+
+				/* Removing a set-operation level also removes the repeated references to enclosing CTEs. */
+				w->ref_depth = list_length(w->parents);
+				w->ref_delta = -1;
+				walk_union_ctes(cte->ctequery, w);
+				w->ref_delta = 1;
+				walk_union_ctes((Node *) body, w);
+				w->ref_delta = 0;
+				cte->ctequery = (Node *) body;
+				w->changed = true;
+			}
+		}
+		query_tree_walker(q, walk_union_ctes, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
+		w->parents = list_delete_last(w->parents);
+		return false;
+	}
+	if (IsA(n, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = castNode(RangeTblEntry, n);
+		const int	level = list_length(w->parents) - 1 - (int) rte->ctelevelsup;
+
+		if (w->ref_delta != 0 && rte->rtekind == RTE_CTE && !rte->self_reference && level >= 0 && level < w->ref_depth)
+		{
+			Query	   *owner = list_nth_node(Query, w->parents, level);
+
+			foreach_node(CommonTableExpr, cte, owner->cteList)
+				if (strcmp(cte->ctename, rte->ctename) == 0)
+				{
+					cte->cterefcount += w->ref_delta;
+					break;
+				}
+		}
+		return false;
+	}
+	return expression_tree_walker(n, walk_union_ctes, w);
+}
+
+bool
+sift_agg_union_cte_collapse(Query *parse)
+{
+	UnionWalk	w = {0};
+
+	walk_union_ctes((Node *) parse, &w);
+	return w.changed;
+}

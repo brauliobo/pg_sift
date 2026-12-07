@@ -30,6 +30,7 @@
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
 #include "agg/plan/pk_strip.h"
+#include "agg/plan/union_collapse.h"
 #include "agg/plan/union_partial.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
@@ -481,7 +482,7 @@ typedef struct CteWalk
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
 	int			hoisted;
-	bool		serial_append_needed;
+	bool		serial_append_needed, union_collapsed;
 } CteWalk;
 
 /* the shared CTEs of one WITH, each after the CTEs hoisted out of its body (or its inlined dependencies) */
@@ -638,16 +639,16 @@ static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_
 static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node); }
 static bool runs_agg_family(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_family_node); }
 
-/* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within CTE_COST_FUZZ */
+/* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
 static bool
-no_costlier(const Plan *a, const Plan *b)
+no_costlier(const Plan *a, const Plan *b, double fuzz)
 {
 	double		ca,
 				cb;
 	const int	da = sift_plan_disabled(a, &ca),
 				db = sift_plan_disabled(b, &cb);
 
-	return da != db ? da < db : ca <= cb * CTE_COST_FUZZ;
+	return da != db ? da < db : ca <= cb * fuzz;
 }
 
 static PlannedStmt *
@@ -684,7 +685,7 @@ plan_scope_keys_inline(SIFT_PLANNER_PARAMS, CteWalk *w)
 static void
 run_rewrite_passes(Query *alt, const CteWalk *w, bool *priced_io, bool *rows_io, bool *scoped_io, bool *keyed_io, bool *left_partials_io)
 {
-	bool		priced = w->found > w->scope_keys,
+	bool		priced = w->union_collapsed || w->found > w->scope_keys,
 				rows = w->scope_keys > 0,
 				scoped = false,
 				keyed = false,
@@ -845,10 +846,14 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 									 &priced, &rows, &scoped, &keyed, &left_partials,
 									 &saved, plain->planTree->total_cost);
 		MemoryContextSwitchTo(caller);
-		agg_ok = runs_agg_scan(rewritten) || (left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
+		agg_ok = runs_agg_scan(rewritten) ||
+			(!w->union_collapsed && left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
 		if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-			(agg_ok ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
-			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree)))
+			(agg_ok ? (!scoped || sift_agg_scope_planned(rewritten)) &&
+			 ((!w->union_collapsed && (!priced || sift_agg_force)) ||
+			  no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ)) :
+			 !w->union_collapsed && keyed && !sift_agg_force &&
+			 !no_costlier(plain->planTree, rewritten->planTree, CTE_COST_FUZZ)))
 			return rewritten;
 		{
 			const bool	par_ok = !w->serial_append_needed || !has_parallel_append_stmt(rewritten);
@@ -877,9 +882,10 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 	MemoryContextSwitchTo(caller);
 	/* Forced scan costs cannot establish savings between plans that already serve the same arm. */
 	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) && runs_agg_scan(rewritten) &&
-		no_costlier(rewritten->planTree, plain->planTree) && no_costlier(rewritten->planTree, best->planTree) &&
+		no_costlier(rewritten->planTree, plain->planTree, CTE_COST_FUZZ) &&
+		no_costlier(rewritten->planTree, best->planTree, CTE_COST_FUZZ) &&
 		(!runs_agg_scan(best) || (sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best)) ||
-		 (!sift_agg_force && !no_costlier(best->planTree, rewritten->planTree))))
+		 (!sift_agg_force && !no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ))))
 		return rewritten;
 	sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, best->planTree->total_cost);
 	MemoryContextDelete(cx);
@@ -926,6 +932,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 	MemoryContextSwitchTo(cx);
 	alt = copyObject(parse);
+	w.union_collapsed = has_cte && sift_agg_union_cte_collapse(alt);
 	if (has_cte)
 		inline_ctes(alt, &w, false, false);
 	if (w.scope_dimensions)

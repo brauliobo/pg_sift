@@ -406,6 +406,8 @@
 	X(vexpr_in_elems, "SIFT_VEXPR_MAX_IN_ELEMS", "agg/vexpr/vexpr.h", SIFT_VEXPR_MAX_IN_ELEMS, "elements", \
 	  "elements of a constant IN list compiled into a batch filter expression", \
 	  "larger IN lists are evaluated by PostgreSQL's expression evaluator", "-", 1) \
+	X(union_collapse_arms, "SIFT_UNION_COLLAPSE_MAX_ARMS", "agg/plan/union_collapse.h", SIFT_UNION_COLLAPSE_MAX_ARMS, "arms", \
+	  "same-relation UNION ALL range arms collapsed into a VALUES join", "larger unions keep their original query shape", "-", 1) \
 	X(union_partial_arms, "SIFT_UNION_PARTIAL_MAX_ARMS", "agg/plan/union_partial.h", SIFT_UNION_PARTIAL_MAX_ARMS, "arms", \
 	  "UNION ALL arms rewritten into partial per-arm aggregates", \
 	  "queries with more arms use the normal plan", "-", 1) \

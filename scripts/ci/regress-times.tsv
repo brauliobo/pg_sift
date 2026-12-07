@@ -59,6 +59,7 @@ agg/cte/scalar_consumers	4.50
 agg/cte/scope_lineage	5.55
 agg/cte/shared_after_dml	0.49
 agg/cte/two_level_fuse	0.23
+agg/cte/union_collapse	0.07
 agg/cte_pk_union_rollup	1.00
 agg/datum_decode_types	0.53
 agg/datum_expr	0.75
