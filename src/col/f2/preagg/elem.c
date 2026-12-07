@@ -461,6 +461,47 @@ date_time_leaf(const SiftRows *rows, int nf_leaf, int ent_leaf)
 	return nonnull > 0 ? c : -1;
 }
 
+static int
+pick_enum_leaf(const SiftRows *rows, const SiftDictEnc *const *dicts, int group1, const int *dims, int ndims)
+{
+	int			best = -1;
+	uint32		best_card = UINT32_MAX;
+
+	if (dicts == NULL)
+		return -1;
+	for (int c = 0; c < rows->ncols; c++)
+	{
+		if (rows->cols[c].group1 != group1 || listed(dims, ndims, c) ||
+			elem_cube_flags(rows, dicts, c) != SIFT_PCUBE_KIND ||
+			dicts[c]->n == 0 || dicts[c]->n > SIFT_PAG_ENUM_SLOTS)
+			continue;
+		if (dicts[c]->n <= best_card)
+		{
+			best_card = dicts[c]->n;
+			best = c;
+		}
+	}
+	return best;
+}
+
+static void
+attach_elem_enum(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggCubeDesc *cd, int group1)
+{
+	int			el;
+
+	if (!(cd->flags & SIFT_PCUBE_PER_FACT) || (cd->flags & SIFT_PCUBE_ELEM_ENUM))
+		return;
+	el = pick_enum_leaf(rows, dicts, group1, (int[]) {
+						cd->ndims > 0 ? cd->dim_leaf[0] : -1,
+						cd->ndims > 1 ? cd->dim_leaf[1] : -1,
+						cd->ndims > 2 ? cd->dim_leaf[2] : -1,
+						cd->ndims > 3 ? cd->dim_leaf[3] : -1}, cd->ndims);
+	if (el < 0)
+		return;
+	cd->flags |= SIFT_PCUBE_ELEM_ENUM;
+	cd->enum_leaf = (uint16) el;
+}
+
 static void
 add_elem_combo_group(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, int group1, int nf_leaf, int d0, uint8 k0, int d1, uint8 k1, int elem_leaf, uint8 elem_kind, uint32 groups, const int *dist, int ndist)
 {
@@ -615,14 +656,30 @@ sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts
 
 			if (flags == SIFT_PCUBE_ELEMENTS && row_first < row_last)
 				add_map_row_cube(rows, dicts, plan, row_first, row_last, rank, k, dist, ndist);
-			else if (flags == SIFT_PCUBE_KIND && nf_leaf >= 0)
-				add_elem_combo(rows, plan, flags, nf_leaf, -1, 0, -1, 0, el, ek, PAG_MAP_GROUPS, dist, ndist);
-			if (ent_leaf >= 0)
-				add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
-			if (mon_leaf >= 0)
-				add_elem_combo(rows, plan, flags, nf_leaf, mon_leaf, SIFT_PDIM_MONTH, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
-			if (ent_leaf >= 0 && mon_leaf >= 0)
-				add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+			if (flags == SIFT_PCUBE_KIND)
+			{
+				const int	before = plan->ncubes;
+
+				if (nf_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, -1, 0, -1, 0, el, ek, PAG_MAP_GROUPS, dist, ndist);
+				if (ent_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+				if (mon_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, mon_leaf, SIFT_PDIM_MONTH, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+				if (ent_leaf >= 0 && mon_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+				for (int j = before; j < plan->ncubes; j++)
+					attach_elem_enum(rows, dicts, &plan->cube[j], g1);
+			}
+			else
+			{
+				if (ent_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+				if (mon_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, mon_leaf, SIFT_PDIM_MONTH, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+				if (ent_leaf >= 0 && mon_leaf >= 0)
+					add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+			}
 			if (flags == SIFT_PCUBE_KIND)
 			{
 				if (ent_leaf >= 0 && mon_leaf >= 0)
@@ -645,13 +702,55 @@ sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts
 			if (flags == SIFT_PCUBE_KIND)
 				add_map_row_dim_cubes(rows, dicts, plan, flags, g1, nf_leaf, ent_leaf, mon_leaf, -1, 0,
 									  cand_dims, cand_kinds, ncand,
-									  ent_leaf >= 0 ? NULL : dist,
-									  ent_leaf >= 0 ? 0 : ndist);
+									  ent_leaf >= 0 ? (n_ent_dist > 0 ? ent_dist : NULL) : dist,
+									  ent_leaf >= 0 ? n_ent_dist : ndist);
 			else if (flags == SIFT_PCUBE_ELEMENTS)
 				add_map_row_dim_cubes(rows, dicts, plan, flags, g1, nf_leaf, ent_leaf, mon_leaf, el, ek,
 									  cand_dims, cand_kinds, ncand,
 									  ent_leaf >= 0 ? NULL : dist,
 									  ent_leaf >= 0 ? 0 : ndist);
+		}
+	for (int k = 0; k < nelem && plan->ncubes < SIFT_PREAGG_MAX_CUBES; k++)
+		if (is_primary_bucket_cube(rows, plan, k) && (plan->cube[k].flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_KIND && ent_leaf >= 0)
+		{
+			const int	el = plan->cube[k].dim_leaf[0];
+			const int	g1 = rows->cols[el].group1;
+			int			emitted = 0;
+
+			for (int pass = 0; pass < 2 && emitted < 2 && plan->ncubes < SIFT_PREAGG_MAX_CUBES; pass++)
+				for (int sec = 0; sec < rows->ncols && emitted < 2 && plan->ncubes < SIFT_PREAGG_MAX_CUBES; sec++)
+				{
+					int			dims[SIFT_PREAGG_MAX_DIMS];
+					uint8		dkind[SIFT_PREAGG_MAX_DIMS];
+					int			nd = 0;
+					bool		hi_card;
+
+					if (sec == el || rows->cols[sec].group1 != g1 || elem_cube_flags(rows, dicts, sec) != SIFT_PCUBE_KIND)
+						continue;
+					hi_card = dicts != NULL && dicts[sec] != NULL && dicts[sec]->n > SIFT_PAG_ENUM_SLOTS;
+					if (hi_card != (pass == 0))
+						continue;
+					if (nd + 3 + (mon_leaf >= 0) > lengthof(dims))
+						continue;
+					dims[nd] = ent_leaf;
+					dkind[nd++] = SIFT_PDIM_INT64;
+					if (mon_leaf >= 0)
+					{
+						dims[nd] = mon_leaf;
+						dkind[nd++] = SIFT_PDIM_MONTH;
+					}
+					dims[nd] = el;
+					dkind[nd++] = SIFT_PDIM_DICT32;
+					dims[nd] = sec;
+					dkind[nd++] = SIFT_PDIM_DICT32;
+					if (!cube_exists_group(rows, plan, SIFT_PCUBE_KIND, g1, dims, dkind, nd) &&
+						joint_fits_group(rows, dicts, SIFT_PCUBE_KIND, g1, dims, dkind, nd, SIFT_PAG_DECLARED_GROUPS))
+					{
+						add_cube_group(rows, plan, SIFT_PCUBE_KIND, g1, dims, dkind, nd, SIFT_PAG_DECLARED_GROUPS, NULL, 0);
+						attach_elem_enum(rows, dicts, &plan->cube[plan->ncubes - 1], g1);
+						emitted++;
+					}
+				}
 		}
 	if (row_first < row_last)
 	{

@@ -76,6 +76,7 @@ typedef struct Grp
 	DistAcc    *d;
 	SiftPreaggBins bins;
 	SiftPreaggBins fact_bins;
+	SiftPreaggElemEnum elem_enum;
 	int			rf_row;			/* row index r + 1 owning rf_slot, 0: none */
 	int			rf_slot;
 } Grp;
@@ -100,6 +101,8 @@ typedef struct GranCtx
 	int			ngrp;
 	int		   *slot;
 	uint32		mask;
+	uint32		enum_dict_n;
+	uint64		enum_hash[SIFT_PAG_ENUM_SLOTS];
 } GranCtx;
 
 struct SiftPreaggBuild
@@ -289,12 +292,36 @@ group_of(GranCtx *x, uint8 nullmask, const int64 *key, bool *full)
 }
 
 static void
-fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf)
+fold_row(GranCtx *x, int r, int e, Grp *g, RowFactAcc *rf, bool *full)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
 	int			bin = SIFT_PAG_NBINS;
 
 	g->rows++;
+	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+	{
+		const SiftColIn *c = &x->cols[cd->enum_leaf];
+		const int	dr = c->group1 == 0 ? r : e;
+		int64		v;
+
+		if (col_value(c, SIFT_PDIM_DICT32, dr, &v))
+		{
+			const SiftDictEnc *dict = x->dicts[cd->enum_leaf];
+			const uint32 code = (uint32) v;
+			const uint64 h = code < x->enum_dict_n ? x->enum_hash[code] : sift_pag_enum_hash(dict->p[code], dict->len[code]);
+			int			s;
+
+			for (s = 0; s < SIFT_PAG_ENUM_SLOTS; s++)
+				if (g->elem_enum.hash[s] == h || g->elem_enum.hash[s] == 0)
+				{
+					g->elem_enum.hash[s] = h;
+					g->elem_enum.cnt[s]++;
+					break;
+				}
+			if (s == SIFT_PAG_ENUM_SLOTS)
+				*full = true;
+		}
+	}
 	for (int m = 0; m < cd->nmeasures; m++)
 	{
 		const SiftColIn *c = &x->cols[cd->meas_leaf[m]];
@@ -515,6 +542,8 @@ put_group(SiftPartBuf *cells, SiftPartBuf *dist, const GranCtx *x, Grp *g)
 			sift_part_buf_append(cells, &pm, sizeof(pm));
 		}
 		sift_part_buf_append(cells, &g->fact_bins, sift_pag_bins_size(cd));
+		if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+			sift_part_buf_append(cells, &g->elem_enum, sizeof(g->elem_enum));
 	}
 	for (uint32 slot = 0; slot < nd; slot++)
 	{
@@ -548,6 +577,15 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int n
 				if ((c->isnull == NULL || !c->isnull[r]) && (c->i[r] < SIFT_PAG_MONTH_DAY_MIN || c->i[r] > SIFT_PAG_MONTH_DAY_MAX))
 					return false;
 		}
+	}
+	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+	{
+		const SiftColIn *c = &cols[cd->enum_leaf];
+		const int	n = c->group1 == 0 ? nrows : nvals;
+
+		for (int r = 0; c->tag != NULL && r < n; r++)
+			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
+				return false;
 	}
 	return true;
 }
@@ -652,7 +690,7 @@ fold_rows(GranCtx *x, const SiftColIn *len, int nrows, bool *full)
 			if (g != NULL && e < first)
 				g->rows++;
 			else if (g != NULL)
-				fold_row(x, r, e, g, per_fact ? row_fact_for(&rfa, &nrfa, &rfa_cap, g, r + 1) : NULL);
+				fold_row(x, r, e, g, per_fact ? row_fact_for(&rfa, &nrfa, &rfa_cap, g, r + 1) : NULL, full);
 		}
 		if (per_fact && !*full && nrfa > 0)
 			flush_row_facts(cd, rfa, nrfa);
@@ -672,6 +710,17 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 
 	if (!cube_exact(cd, cols, ncols, nrows, nvals))
 		return false;
+	if (cd->flags & SIFT_PCUBE_ELEM_ENUM)
+	{
+		const SiftDictEnc *ed;
+
+		if (!(cd->flags & SIFT_PCUBE_PER_FACT) || dicts == NULL || (ed = dicts[cd->enum_leaf]) == NULL ||
+			cols[cd->enum_leaf].kind != SIFT_CELL_STR || cols[cd->enum_leaf].dcode == NULL)
+			return false;
+		x.enum_dict_n = Min(ed->n, (uint32) SIFT_PAG_ENUM_SLOTS);
+		for (uint32 k = 0; k < x.enum_dict_n; k++)
+			x.enum_hash[k] = sift_pag_enum_hash(ed->p[k], ed->len[k]);
+	}
 	x.grp = palloc(Min(cd->max_groups_per_gran, (uint32) (nvals + (row_dim ? nrows : 0))) * sizeof(Grp) + sizeof(Grp));
 	x.slot = palloc(size * sizeof(int));
 	memset(x.slot, 0xFF, size * sizeof(int));

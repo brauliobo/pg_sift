@@ -30,62 +30,12 @@ col_dim(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeD
 }
 
 static bool
-compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *mask_out)
-{
-	uint8		acc = bp->is_or ? 0 : 63;
-
-	for (int k = 0; k < bp->nclauses; k++)
-	{
-		uint8		m = 0;
-
-		if (bp->op[k] == STWO_BOP_IS_NULL)
-			m = 32;
-		else if (bp->op[k] == STWO_BOP_NOT_NULL)
-			m = 31;
-		else
-		{
-			const int	ci = bp->val[k] == cd->bin_cut[0] ? 0 : bp->val[k] == cd->bin_cut[1] ? 1 : -1;
-
-			if (ci < 0)
-				return false;
-			switch (bp->op[k])
-			{
-				case STWO_BOP_LT:
-					m = ci == 0 ? 0x01 : 0x07;
-					break;
-				case STWO_BOP_LE:
-					m = ci == 0 ? 0x03 : 0x0F;
-					break;
-				case STWO_BOP_EQ:
-					m = ci == 0 ? 0x02 : 0x08;
-					break;
-				case STWO_BOP_GE:
-					m = ci == 0 ? 0x1E : 0x18;
-					break;
-				case STWO_BOP_GT:
-					m = ci == 0 ? 0x1C : 0x10;
-					break;
-				case STWO_BOP_NE:
-					m = ci == 0 ? 0x1D : 0x17;
-					break;
-				default:
-					return false;
-			}
-		}
-		acc = bp->is_or ? (acc | m) : (acc & m);
-	}
-	if (bp->want_nonnull)
-		acc &= 31;
-	*mask_out = acc;
-	return true;
-}
-
-static bool
 bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *nf_covered)
 {
 	const bool	is_map = sift_agg_preagg_fn_map(ctx->inner_spec->ext->elem.fn);
 	const uint8 want_kind = is_map ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
-	const uint64 req_dims = ctx->plan->inner_elem_dims | (ctx->ext != NULL ? ctx->ext->elem_where_cols : 0);
+	const uint64 req_dims = ctx->plan->inner_elem_dims |
+		(ctx->ext != NULL ? (ctx->ext->elem_where_cols | ctx->ext->mapped_notnull_elem_mask) : 0);
 	const int	nreq = pg_popcount64(req_dims);
 	uint32		bound_mask = 0;
 	int			nf_dim = -1;
@@ -155,7 +105,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 			case STWO_AGG_GROUPING:
 				break;
 			case STWO_AGG_ELEM_CNT_STAR:
-				if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0 && pb->comp_cube < 0)
+				if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0 && pb->comp_cube < 0 && !pb->enum_used)
 					return false;
 				break;
 			case STWO_AGG_DIM_COUNT:
@@ -184,7 +134,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 			case STWO_AGG_BIN_COUNT:
 				if ((am->map_only_bin && pb->is_list) || cd->bin_meas == 0 ||
 					cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
-					!compile_bin_mask(cd, &am->bin, &pb->bin_mask[j]))
+					!two_preagg_compile_bin_mask(cd, &am->bin, &pb->bin_mask[j]))
 					return false;
 				if (pb->nn_meas >= 0)
 					pb->bin_mask[j] &= 31;
@@ -201,7 +151,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 						return false;
 					if (am->has_bin && ((am->map_only_bin && pb->is_list) || cd->bin_meas == 0 ||
 										cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
-										!compile_bin_mask(cd, &am->bin, &pb->bin_mask[j])))
+										!two_preagg_compile_bin_mask(cd, &am->bin, &pb->bin_mask[j])))
 						return false;
 					if (pb->nn_meas >= 0)
 						pb->bin_mask[j] &= 31;
@@ -257,22 +207,33 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		TwoPartBind try = {.pp = pb->pp,.eb = pb->eb};
 		int			nf_covered = 0,
 					base_score;
+		bool		bd_ok, ex_ok = false, je_ok = false, ag_ok = false, dd_ok = false;
 
 		sift_agg_preagg_pred_bind_alloc(&try.pbind, ctx->u->ps.npred, false);
 		try.pbind.exc = pb->pbind.exc;
 		try.pbind.nexc = pb->pbind.nexc;
 		try.eb.pred_dim = palloc(Max(ctx->u->ps.npred, 1) * sizeof(int));
-		if (!bind_dims(ctx, o, cd, &try, &nf_covered))
-			continue;
-		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
-		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &try.pbind,
-									   ctx->range_leaf, ctx->month_leaf, &try.eb, &base_score);
-		if (base_score < best && two_preagg_bind_ext_part(ctx, o, cd, &try, &base_score) &&
-			two_preagg_bind_jexpr_part(ctx, o, cd, &try, &base_score))
+		bd_ok = bind_dims(ctx, o, cd, &try, &nf_covered);
+		if (bd_ok)
 		{
-			if (ctx->ext != NULL && ctx->ext->lookup_dim >= 0 && try.lookup_dim < 0)
-				base_score += 50;
-			if (base_score < best && bind_aggs(ctx, o, cd, &try) && sift_agg_preagg_dim_dicts(o, cd, try.dict))
+			base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
+			sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &try.pbind,
+										   ctx->range_leaf, ctx->month_leaf, &try.eb, &base_score);
+			ex_ok = two_preagg_bind_ext_part(ctx, o, cd, &try, &base_score);
+			if (ex_ok)
+				je_ok = two_preagg_bind_jexpr_part(ctx, o, cd, &try, &base_score);
+			if (ex_ok && je_ok)
+			{
+				if (ctx->ext != NULL && ctx->ext->lookup_dim >= 0 && try.lookup_dim < 0)
+					base_score += 50;
+				ag_ok = bind_aggs(ctx, o, cd, &try);
+				if (ag_ok)
+					dd_ok = sift_agg_preagg_dim_dicts(o, cd, try.dict);
+			}
+		}
+		if (bd_ok && base_score < best && ex_ok && je_ok)
+		{
+			if (ag_ok && dd_ok)
 			{
 				const int	score = base_score + sift_agg_preagg_dist_score(try.dist_mode, ctx->plan->naggs);
 
@@ -475,7 +436,11 @@ emit_cells(TwoPreaggCtx *ctx, uint32 n)
 
 	prep_batch_sel(ctx, n, &bs);
 	if (bs.n_active > 0)
+	{
 		sift_agg_group_update_cells(ctx->outer_group, &bs, ctx->keyvec, NULL, ctx->acc);
+		if (ctx->ext != NULL && ctx->ext->id_group != NULL)
+			sift_agg_group_update_cells(ctx->ext->id_group, &bs, ctx->keyvec, NULL, ctx->acc);
+	}
 }
 
 static void
@@ -522,9 +487,24 @@ cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDes
 										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
 										  ctx->pb.is_list, ctx->use_vq_cells))
 		return false;
+	if (ctx->ext != NULL)
+		for (uint64 m = ctx->ext->mapped_notnull_elem_mask; m != 0; m &= m - 1)
+		{
+			const int	c = pg_rightmost_one_pos64(m);
+			const int	d = ctx->pb.cdim[c];
+
+			if (d < 0 || ((grp->dim_null_mask >> d) & 1))
+				return false;
+		}
 	if (ctx->pb.nn_meas >= 0 && cell_fcnt(cd, &ctx->pb, grp) == 0)
 		return false;
 	return ctx->eev == NULL || elem_where_passes(ctx, grp);
+}
+
+bool
+two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
+{
+	return cell_passes(ctx, o, cd, grp);
 }
 
 static bool
@@ -802,6 +782,8 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 
 	if (!sift_agg_group_takes_cells(ctx->outer_group))
 		return false;
+	if (!two_preagg_pair_gran_ok(ctx, o))
+		return false;
 	if (!(o->desc->ext_flags & SIFT_PART_EXT_PREAGG) || !(o->gd->flags & SIFT_GDESC_HAS_PREAGG) || o->patch != NULL)
 		return false;
 	if (!pb->bound || pb->gen != o->desc->part_gen)
@@ -825,6 +807,7 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		return false;
 	if (pruned)
 	{
+		two_preagg_pair_note_gran(ctx, o);
 		ctx->u->stats->grans_preagg++;
 		return true;
 	}
@@ -868,6 +851,8 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		}
 	}
 	MemoryContextSwitchTo(old);
+	if (done)
+		two_preagg_pair_note_gran(ctx, o);
 	ctx->u->stats->grans_preagg += done;
 	return done;
 }

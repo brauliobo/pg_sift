@@ -188,35 +188,6 @@ two_elem_where_cols(const List *elem_where, uint64 *other_cols, uint64 *notnull_
 }
 
 static bool
-two_filter_dims_ok(const SiftAggExt *x, bool allow_lookup, int *lookup_dim_out)
-{
-	bool		has_range = false;
-
-	*lookup_dim_out = -1;
-	for (int d = 0; d < x->ndims; d++)
-	{
-		const SiftAggXDim *xd = &x->dim[d];
-
-		if (xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || x->on[d] != NIL)
-			return false;
-		if (xd->mode == SAGG_J_RANGE_SMALL)
-		{
-			if (has_range || xd->fatt[0] <= 0)
-				return false;
-			has_range = true;
-		}
-		else if ((xd->mode == SAGG_J_INNER_EQUI || xd->mode == SAGG_J_SEMI_EQUI) && xd->npay == 0)
-			continue;
-		else if (allow_lookup && xd->mode == SAGG_J_INNER_EQUI && *lookup_dim_out < 0 &&
-				 xd->npay > 0 && (sift_agg_class(xd->ftype[0]) == SAGG_C_I32 || sift_agg_class(xd->ftype[0]) == SAGG_C_I64))
-			*lookup_dim_out = d;
-		else
-			return false;
-	}
-	return true;
-}
-
-static bool
 two_inner_raises(const SiftAggSpec *inner, uint32 skip_derive_mask)
 {
 	foreach_ptr(Node, q, inner->ext->elem_where)
@@ -396,20 +367,27 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 	int			nmonth = 0;
 	int			rdim;
 	int			lookup_dim = -1;
+	int			dead_left_dim = -1;
+	int			mapped_rcol = -1;
+	uint64		mapped_nn_mask = 0;
 	uint32		shifted_derive_mask = 0;
 	uint32		shifted_jexpr_mask = 0;
 	uint32		ext_derive_mask = 0;
 	uint32		ext_jexpr_mask = 0;
+	uint32		elem_jexpr_mask = 0;
 
 	if ((!allow_ext && inner->nfilters != 0) || inner->nbins > (allow_month ? 1 : 0) || inner->nfuncs != 0 ||
-		(!allow_ext && inner->nderive != 0) || inner->nsets != 0 ||
+		(!allow_ext && inner->nderive != 0) || inner->nderive > 32 || inner->nsets != 0 ||
 		inner->text_queries != NIL || inner->jsonqual != NIL || (!allow_vqual && inner->vqual != NIL) || inner->genref != NIL ||
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
 	if (x == NULL || !x->unnest ||
-		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !two_filter_dims_ok(x, true, &lookup_dim)) ||
+		(!allow_ext ? !sift_agg_cells_filter_dims(x) : !sift_agg_two_filter_dims_ok(x, true, &lookup_dim, &dead_left_dim, &mapped_rcol)) ||
 		(!allow_ext && (x->nrcol != 0 || x->jexpr != NIL)) ||
-		(x->jexpr == NIL && x->nrcol != 0) || x->kexpr != NIL || x->ntests != 0 || x->resid != NIL ||
+		(x->jexpr == NIL && x->nrcol != 0 && dead_left_dim < 0) || (x->kexpr != NIL && dead_left_dim < 0) || x->ntests != 0 ||
+		x->series.lo > 0 || x->late_joined ||
+		(x->resid != NIL && (!allow_ext || dead_left_dim < 0 || mapped_rcol < 0 || ext == NULL ||
+							 !sift_agg_two_dead_resid_ok(x, mapped_rcol, &mapped_nn_mask))) ||
 		x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1))
 		return false;
 	if (inner->vqual != NIL && !sift_agg_cells_vqual_ok(inner, sift_agg_cells_range_dim(x)))
@@ -450,7 +428,7 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 		}
 		if (allow_ext && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM)
 		{
-			int			date_rcol = -1, iv_pay = -1;
+			int			date_rcol = -1, iv_pay = -1, elem_slot = -1;
 			Interval	const_iv = {0};
 			SiftMonthUnit munit = SIFT_MUNIT_MONTH;
 
@@ -462,6 +440,16 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 				shifted_jexpr_mask |= UINT32_C(1) << k->slot;
 				nmonth++;
 				set_ext_month(ext, true, munit, x->rcol[date_rcol], date_rcol, iv_pay, const_iv);
+				continue;
+			}
+			if (allow_ext && ext != NULL && dead_left_dim >= 0 && mapped_rcol >= 0 &&
+				sift_agg_two_dead_jexpr_elem(x, mapped_rcol, (const Node *) list_nth(x->jexpr, k->slot), &elem_slot))
+			{
+				if (sift_agg_key_generic(inner, k))
+					return false;
+				*elem_dims |= UINT64CONST(1) << elem_slot;
+				ext->jexpr_elem_slot[k->slot] = (int8) elem_slot;
+				elem_jexpr_mask |= UINT32_C(1) << k->slot;
 				continue;
 			}
 			if (sift_agg_cells_jexpr_inputs_ok(inner, (const Expr *) list_nth(x->jexpr, k->slot), lookup_dim, NULL, NULL))
@@ -503,8 +491,8 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 	for (int d = 0; d < inner->nderive; d++)
 		if (!(((shifted_derive_mask | ext_derive_mask) >> d) & 1))
 			return false;
-	if (list_length(x->jexpr) > 32 ||
-		(uint32) list_length(x->jexpr) != (uint32) pg_popcount32(shifted_jexpr_mask | ext_jexpr_mask))
+	if (list_length(x->jexpr) > SIFT_TWO_MAX_JEXPR ||
+		(uint32) list_length(x->jexpr) != (uint32) pg_popcount32(shifted_jexpr_mask | ext_jexpr_mask | elem_jexpr_mask))
 		return false;
 	if (!allow_ext ? sift_agg_cells_may_raise(inner) : two_inner_raises(inner, shifted_derive_mask | ext_derive_mask))
 		return false;
@@ -522,6 +510,9 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 		ext->elem_where_cols = other_cols;
 		ext->elem_notnull_cols = nn_cols;
 		ext->lookup_dim = lookup_dim;
+		ext->dead_left_dim = dead_left_dim;
+		ext->mapped_raw_leaf = mapped_rcol >= 0 ? x->rcol[mapped_rcol].jleaf - 1 : -1;
+		ext->mapped_notnull_elem_mask = mapped_nn_mask;
 		ext->jexpr_mask = ext_jexpr_mask;
 		ext->derive_mask = ext_derive_mask;
 	}
@@ -755,7 +746,7 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		sift_agg_key_generic(inner, ik);
 	if (allow_month && (sift_agg_cells_month_key_ok(inner, idx) ||
 						(allow_ext && ext != NULL && ext->has_month && ext->month_shifted &&
-						 ((ik->derive > 0 && ik->derive - 1 != ext->month_date_rcol &&
+						 ((ik->derive > 0 && ((ext->derive_mask >> (ik->derive - 1)) & 1) == 0 &&
 						   sift_agg_month_expr_derive(inner, ik->derive - 1, rdim, NULL, NULL, NULL, NULL)) ||
 						  (ik->derive == 0 && ik->src == SAGG_SRC_DIM && ik->dim == SIFT_AGG_JOINED_DIM &&
 						   sift_agg_month_expr_jexpr(inner, ik->slot, rdim, false, NULL, NULL, NULL, NULL))))))
@@ -779,6 +770,14 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		ext->lookup_pay_mask |= lmask;
 		ext->has_lookup_jexpr |= reads_l;
 		return true;
+	}
+	if (allow_ext && ext != NULL && !has_bin && ik->derive == 0 && ik->src == SAGG_SRC_DIM &&
+		ik->dim == SIFT_AGG_JOINED_DIM && ext->jexpr_elem_slot[ik->slot] >= 0)
+	{
+		const int	slot = ext->jexpr_elem_slot[ik->slot];
+
+		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_ELEM,.idx = slot,.attno = (AttrNumber) sub_attno};
+		return (*key_ecol_out = slot, cov->elem |= UINT64CONST(1) << slot), true;
 	}
 	if (allow_ext && ext != NULL && !has_bin && ik->derive == 0 && ik->src == SAGG_SRC_DIM &&
 		ik->dim == SIFT_AGG_JOINED_DIM && ((ext->jexpr_mask >> ik->slot) & 1))
@@ -853,7 +852,10 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 	bool		covers_all;
 
 	if (ext_out != NULL)
-		*ext_out = (SiftTwoExtPlan) {.base = {.month_key_idx = -1},.magic = SIFT_TWO_EXT_MAGIC,.month_date_rcol = -1,.month_iv_pay = -1,.filter_ecol = -1,.lookup_dim = -1,.outer_inputs = outer_inputs,.spine_cell_keys = spine_cell_keys};
+	{
+		*ext_out = (SiftTwoExtPlan) {.base = {.month_key_idx = -1},.magic = SIFT_TWO_EXT_MAGIC,.month_date_rcol = -1,.month_iv_pay = -1,.filter_ecol = -1,.lookup_dim = -1,.dead_left_dim = -1,.mapped_raw_leaf = -1,.pair_disjoint_ecol = -1,.outer_inputs = outer_inputs,.spine_cell_keys = spine_cell_keys};
+		memset(ext_out->jexpr_elem_slot, -1, sizeof(ext_out->jexpr_elem_slot));
+	}
 	else
 		*base_out = (SiftTwoCellsPlan) {.month_key_idx = -1};
 	if (month_key_idx_out != NULL)
@@ -948,6 +950,8 @@ plan_two_cells(const SiftAggSpec *outer, const List *outer_inputs, const SiftAgg
 		}
 	}
 	base_out->outer_dims = outer_cov.elem;
+	if (ext_out != NULL)
+		ext_out->common_lookup_pay_mask = common_outer_cov.lookup;
 	covers_all = (inner_cov.elem & ~common_outer_cov.elem) == 0 && (inner_cov.rdim & ~common_outer_cov.rdim) == 0 &&
 		(outer->nsets > 0 || (inner_cov.lookup & ~outer_cov.lookup) == 0) && (!inner_cov.month || common_outer_cov.month);
 	base_out->naggs = outer->naggs;

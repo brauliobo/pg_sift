@@ -91,15 +91,42 @@ sift_pag_dict_codes_kept(const SiftColIn *c, const SiftDictEnc *d)
 }
 
 static void
+sample_astext_tags(const SiftColIn *col, int n, uint32 *nonnull_out, uint32 *bad_tag_out)
+{
+	const int	step = Max(1, n / PAG_SAMPLE_ROWS);
+	uint32		nonnull = 0,
+				bad = 0;
+
+	for (int r = 0; r < n; r += step)
+	{
+		if (col->isnull != NULL && col->isnull[r])
+			continue;
+		nonnull++;
+		if (col->tag != NULL && col->tag[r] != 0 && col->tag[r] != SIFT_COLTAG_JNULL)
+			bad++;
+	}
+	*nonnull_out = nonnull;
+	*bad_tag_out = bad;
+}
+
+static void
 col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *ci)
 {
 	const SiftColIn *col = &rows->cols[c];
 	const bool	astext_str = col->group1 == 0 && col->kind == SIFT_CELL_STR && col->astext &&
 		col->hint == SIFT_CHINT_AUTO && col->promo == NULL;
+	uint32		ax_nonnull = 0,
+				ax_bad = 0;
 
 	*ci = (ColInfo) {0};
 	if (!col_plain(col) && !astext_str)
 		return;
+	if (astext_str)
+	{
+		sample_astext_tags(col, rows->nrows, &ax_nonnull, &ax_bad);
+		if (ax_bad * 20 > Max(ax_nonnull, UINT32_C(1)))
+			return;
+	}
 	if (col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM128)
 	{
 		const bool	num = col->hint == SIFT_CHINT_NUM64;
@@ -132,7 +159,7 @@ col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *
 		ci->card = dicts[c]->n;
 		ci->dkind = SIFT_PDIM_DICT32;
 		ci->dim = ci->card > 0 && ci->card <= PAG_AUTO_DIM_MAX_CARD;
-		ci->dist = ci->card > 0 && ci->card <= SIFT_PAG_DIST_BM_BITS;
+		ci->dist = (!astext_str || ax_bad == 0) && ci->card > 0 && ci->card <= SIFT_PAG_DIST_BM_BITS;
 	}
 }
 
@@ -535,6 +562,9 @@ plan_holds(const SiftRows *rows, const SiftDictEnc *const *dicts, const SiftPrea
 			if (!leaf_holds(rows, dicts, leaf, is_str, false) || (is_str && dicts[leaf]->n > SIFT_PAG_DIST_BM_BITS))
 				return false;
 		}
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) &&
+			(!leaf_holds(rows, dicts, cd->enum_leaf, true, false) || dicts[cd->enum_leaf]->n > SIFT_PAG_ENUM_SLOTS))
+			return false;
 	}
 	return true;
 }

@@ -301,6 +301,10 @@ check_cube_leaves(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd)
 	for (int d = 0; d < cd->ndistinct; d++)
 		if (cd->dist_leaf[d] >= p->ncols)
 			return "a set of distinct values of a cube of the pre-aggregates is of no column of the part";
+	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0 &&
+		(!(cd->flags & SIFT_PCUBE_PER_FACT) || cd->enum_leaf >= p->ncols ||
+		 dict_strings(p, cd->enum_leaf) == 0 || dict_strings(p, cd->enum_leaf) > SIFT_PAG_ENUM_SLOTS))
+		return "an enum column of a cube of the pre-aggregates is no valid low-cardinality string column of the part";
 	return NULL;
 }
 

@@ -20,6 +20,7 @@
 #include "agg/filter/pg.h"
 #include "agg/pg_exec.h"
 #include "agg/star/dense.h"
+#include "agg/star/run.h"
 #include "agg/two/hash.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/win/datebin.h"
@@ -125,6 +126,8 @@ two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext)
 		const SiftStarDim *dim = p->dim[d];
 		const int	slot = p->fslot[d][0];
 
+		if (ext != NULL && d == ext->dead_left_dim)
+			continue;
 		if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 ||
 			dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT ||
 			slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
@@ -222,6 +225,29 @@ lookup_payloads_distinct_ok(const SiftStarDim *dim, uint32 pay_mask)
 		}
 	}
 	return true;
+}
+
+static bool
+lookup_distinct_ok(const SiftStarDim *dim, const SiftAggSpec *outer_spec, const SiftTwoExtPlan *ext)
+{
+	if (sift_agg_ldim_keys_unique(dim))
+		return true;
+	if (ext->has_lookup_jexpr)
+		return false;
+	return lookup_payloads_distinct_ok(dim, ext->lookup_pay_mask) &&
+		(ext->base.rewrite_dist_id == 0 || outer_spec->nsets == 0 ||
+		 lookup_payloads_distinct_ok(dim, ext->common_lookup_pay_mask));
+}
+
+bool
+two_preagg_lookup_distinct_ok(const SiftAggStarRun *star, const SiftAggSpec *outer_spec, const SiftTwoExtPlan *ext)
+{
+	const SiftStarDim *dim;
+
+	if (ext->lookup_dim < 0)
+		return true;
+	dim = sift_agg_star_dim(star, ext->lookup_dim);
+	return dim != NULL && lookup_distinct_ok(dim, outer_spec, ext);
 }
 
 static bool
@@ -338,11 +364,10 @@ init_one_two_jexpr(TwoPreaggCtx *ctx, const SiftTwoKeyPlan *kp)
 	{
 		const SiftAggExt *x = ispec->ext;
 		const Expr *expr = (const Expr *) list_nth(x->jexpr, kp->idx);
+		const bool	need_exec = sift_agg_pgexpr_exec((const Node *) expr);
 		List	   *vars = NIL;
-		MemoryContext ex_cx,
-					old;
 
-		if ((sift_agg_pgexpr_exec((const Node *) expr) && ps == NULL) ||
+		if ((need_exec && (ps == NULL || ctx->ext->jexpr_cache == NULL)) ||
 			!sift_agg_pgexpr_vars(expr, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
 			return -1;
 		je->nin = list_length(vars);
@@ -356,13 +381,34 @@ init_one_two_jexpr(TwoPreaggCtx *ctx, const SiftTwoKeyPlan *kp)
 				return -1;
 			}
 		}
-		ex_cx = ps != NULL ? ps->state->es_query_cxt : CurrentMemoryContext;
-		old = MemoryContextSwitchTo(ex_cx);
-		je->pg = sift_agg_pgexpr_open(ex_cx, ps,
-									  sift_agg_pgexpr_renumber(expr, SIFT_AGG_PGX_RELID, 0, vars),
-									  je->nin, pin);
-		je->pg->restype = getBaseType(exprType((const Node *) expr));
-		MemoryContextSwitchTo(old);
+		if (need_exec)
+		{
+			if (ctx->ext->jexpr_cache[kp->idx] == NULL)
+			{
+				MemoryContext ex_cx = ps->state->es_query_cxt;
+				MemoryContext old = MemoryContextSwitchTo(ex_cx);
+				SiftAggPgExpr *cached;
+
+				cached = sift_agg_pgexpr_open(ex_cx, ps,
+											  sift_agg_pgexpr_renumber(expr, SIFT_AGG_PGX_RELID, 0, vars),
+											  je->nin, pin);
+				cached->restype = getBaseType(exprType((const Node *) expr));
+				MemoryContextSwitchTo(old);
+				ctx->ext->jexpr_cache[kp->idx] = cached;
+			}
+			else
+				sift_agg_pgexpr_reset_cache(ctx->ext->jexpr_cache[kp->idx]);
+			je->pg = ctx->ext->jexpr_cache[kp->idx];
+			je->pg_owned = false;
+		}
+		else
+		{
+			je->pg = sift_agg_pgexpr_open(CurrentMemoryContext, NULL,
+										  sift_agg_pgexpr_renumber(expr, SIFT_AGG_PGX_RELID, 0, vars),
+										  je->nin, pin);
+			je->pg->restype = getBaseType(exprType((const Node *) expr));
+			je->pg_owned = true;
+		}
 		list_free(vars);
 	}
 	else
@@ -378,6 +424,9 @@ init_one_two_jexpr(TwoPreaggCtx *ctx, const SiftTwoKeyPlan *kp)
 			if (!bind_two_jexpr_in(ctx, je, c, &it.col[c], u->pgslot[kp->idx][c], &pin[c]))
 				return -1;
 		je->pg = sift_agg_pgexpr_of(CurrentMemoryContext, ispec, &ispec->derive[kp->idx], &it, pin);
+		je->pg_owned = !(ispec->exec != NULL && ispec->exec->item[ispec->derive[kp->idx].aux] != NULL);
+		if (!je->pg_owned)
+			sift_agg_pgexpr_reset_cache(je->pg);
 	}
 	return sp->njexpr++;
 }
@@ -423,15 +472,7 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 
 		ctx->sp.lookup_star = u->pipe->dim[ld];
 		ctx->sp.lookup_raw_leaf = u->cols[u->pipe->fslot[ld][0]].leaf;
-		if (sift_agg_ldim_keys_unique(ctx->sp.lookup_star))
-			ctx->sp.lookup_unique_ok = true;
-		else if (ext->has_lookup_jexpr)
-			ctx->sp.lookup_unique_ok = false;
-		else
-			ctx->sp.lookup_unique_ok =
-				lookup_payloads_distinct_ok(ctx->sp.lookup_star, ext->lookup_pay_mask) &&
-				(ctx->plan->rewrite_dist_id == 0 || ctx->outer_spec->nsets == 0 ||
-				 lookup_payloads_distinct_ok(ctx->sp.lookup_star, ext->common_lookup_pay_mask));
+		ctx->sp.lookup_unique_ok = lookup_distinct_ok(ctx->sp.lookup_star, ctx->outer_spec, ext);
 		if (!ctx->sp.lookup_unique_ok)
 			return false;
 	}
@@ -481,6 +522,18 @@ two_preagg_spine_init(TwoPreaggCtx *ctx)
 void
 two_preagg_spine_close(TwoPreaggCtx *ctx)
 {
+	for (int j = 0; j < ctx->sp.njexpr; j++)
+	{
+		TwoJExpr   *je = &ctx->sp.jexpr[j];
+
+		if (je->pg_owned && je->pg != NULL)
+		{
+			if (je->pg->slot != NULL)
+				ExecDropSingleTupleTableSlot(je->pg->slot);
+			if (je->pg->econtext != NULL)
+				FreeExprContext(je->pg->econtext, true);
+		}
+	}
 	if (ctx->sp.probe_slot != NULL)
 		ExecDropSingleTupleTableSlot(ctx->sp.probe_slot);
 	if (ctx->sp.spine_cx != NULL)
@@ -581,24 +634,6 @@ two_preagg_put_lookup_pay(const SiftStarDim *dim, uint32 row1, int pay, SiftVec 
 	}
 }
 
-static int32
-two_month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
-{
-	int64		fm;
-	int32		m_coarsen,
-				target;
-
-	if (unit == SIFT_MUNIT_MONTH)
-		return sift_agg_preagg_month_start_date(month_id, ok);
-	fm = sift_pag_floor_div(month_id, 12);
-	m_coarsen = unit == SIFT_MUNIT_YEAR ? (int32) (fm * 12) :
-		month_id - (int32) ((month_id - fm * 12) % 3);
-	target = sift_pag_month_first_day(m_coarsen);
-	*ok = sift_agg_month_unit_dst_ok(unit, sift_pag_month_first_day(month_id),
-									 sift_pag_month_first_day(month_id + 1) - 1, target);
-	return *ok ? target : 0;
-}
-
 bool
 two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 						   TwoPartBind *pb, int *score_io)
@@ -656,64 +691,6 @@ two_preagg_verify_jexpr_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	return true;
 }
 
-bool
-two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
-							 const SiftPreaggGran *gran, uint32 nmatch)
-{
-	const SiftTwoExtPlan *ext = ctx->ext;
-	const TwoPartBind *pb = &ctx->pb;
-	const SiftStarDim *rdim = ctx->range_dim >= 0 ? ctx->u->pipe->dim[ctx->range_dim] : NULL;
-
-	if (ext == NULL || !ext->has_month || ext->month_unit == SIFT_MUNIT_MONTH)
-		return true;
-	for (uint32 c = 0; c < gran->ncells; c++)
-	{
-		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
-		int32		d0;
-		bool		ok = false;
-
-		if (grp->row_count == 0)
-			continue;
-		if (ctx->has_const_month)
-			d0 = two_month_unit_start_date(sift_pag_date_month(ctx->const_month), ext->month_unit, &ok);
-		else if ((grp->dim_null_mask >> pb->eb.month_key_dim) & 1)
-			continue;
-		else
-			d0 = two_month_unit_start_date((int32) grp->keys[pb->eb.month_key_dim], ext->month_unit, &ok);
-		if (!ok)
-			return false;
-		if (!ext->month_shifted)
-			continue;
-		if (ext->month_iv_pay < 0)
-		{
-			if (!two_preagg_shifted_month_safe(d0, &ext->month_const_iv))
-				return false;
-		}
-		else if (rdim != NULL)
-		{
-			uint32		nm = nmatch;
-
-			if (ctx->use_month_cells)
-			{
-				if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
-					continue;
-				if (!sift_agg_preagg_month_cell_matches(rdim, (int32) grp->keys[pb->eb.range_month_dim],
-														true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
-					return false;
-			}
-			for (uint32 p = 0; p < nm; p++)
-			{
-				bool		isnull = false;
-				const Interval *iv = two_preagg_rdim_interval_at(rdim, ext->month_iv_pay, ctx->match_rows[p], &isnull);
-
-				if (!isnull && !two_preagg_shifted_month_safe(d0, iv))
-					return false;
-			}
-		}
-	}
-	return true;
-}
-
 static Datum
 eval_two_jexpr(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
 			   int jidx, bool *isnull)
@@ -760,11 +737,11 @@ two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp,
 
 	if (ctx->has_const_month)
 		d0 = unit == SIFT_MUNIT_MONTH ? ctx->const_month :
-			two_month_unit_start_date(sift_pag_date_month(ctx->const_month), unit, &ok);
+			two_preagg_month_unit_start_date(sift_pag_date_month(ctx->const_month), unit, &ok);
 	else if ((grp->dim_null_mask >> ctx->pb.eb.month_key_dim) & 1)
 		return;
 	else
-		d0 = two_month_unit_start_date((int32) grp->keys[ctx->pb.eb.month_key_dim], unit, &ok);
+		d0 = two_preagg_month_unit_start_date((int32) grp->keys[ctx->pb.eb.month_key_dim], unit, &ok);
 	SIFT_INVARIANT(ctx->has_const_month && unit == SIFT_MUNIT_MONTH ? true : ok,
 				   "sift: preagg month is outside the verified month-date range");
 	if (ctx->ext != NULL && ctx->ext->month_shifted)

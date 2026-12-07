@@ -47,6 +47,9 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 		for (int d = 0; d < cd->ndistinct; d++)
 			if (cd->dist_leaf[d] >= part->hdr.ncols)
 				CORRUPT(rel, part, "a distinct column of a cube");
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) &&
+			(!(cd->flags & SIFT_PCUBE_PER_FACT) || cd->enum_leaf >= part->hdr.ncols))
+			CORRUPT(rel, part, "an enum column of a cube");
 	}
 }
 
@@ -218,7 +221,9 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 static bool
 same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
 {
-	return ((a->flags ^ b->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)) == 0 && a->ndims == b->ndims && a->nmeasures == b->nmeasures && a->ndistinct == b->ndistinct && a->max_groups_per_gran == b->max_groups_per_gran &&
+	return ((a->flags ^ b->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) == 0 &&
+		(!(a->flags & SIFT_PCUBE_ELEM_ENUM) || a->enum_leaf == b->enum_leaf) &&
+		a->ndims == b->ndims && a->nmeasures == b->nmeasures && a->ndistinct == b->ndistinct && a->max_groups_per_gran == b->max_groups_per_gran &&
 		memcmp(a->dim_leaf, b->dim_leaf, sizeof(a->dim_leaf)) == 0 && memcmp(a->dim_kind, b->dim_kind, sizeof(a->dim_kind)) == 0 &&
 		memcmp(a->meas_kind, b->meas_kind, sizeof(a->meas_kind)) == 0 && memcmp(a->meas_leaf, b->meas_leaf, sizeof(a->meas_leaf)) == 0 &&
 		memcmp(a->dist_leaf, b->dist_leaf, sizeof(a->dist_leaf)) == 0 && a->bin_meas == b->bin_meas && memcmp(a->bin_cut, b->bin_cut, sizeof(a->bin_cut)) == 0;

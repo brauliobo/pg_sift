@@ -806,6 +806,9 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	const uint32 nd = sift_pag_cell_ndist(cd);
 	const bool	elements = (cd->flags & SIFT_PCUBE_ELEMENTS) != 0;
 	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0 && reads->per_fact;
+
+	if (per_fact && (cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0)
+		return false;
 	bool		edim[SIFT_PREAGG_MAX_DIMS] = {0},
 				emeas[SIFT_PREAGG_MAX_MEAS] = {0},
 				edist[SIFT_PREAGG_MAX_DIST] = {0};

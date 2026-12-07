@@ -27,6 +27,7 @@ typedef struct TwoReqAttr
 typedef struct TwoJExpr
 {
 	bool		is_jexpr;
+	bool		pg_owned;
 	int			idx;
 	SiftAggPgExpr *pg;
 	int			nin;
@@ -63,6 +64,11 @@ typedef struct TwoPartBind
 	int			lookup_zleaf;	/* physical leaf for zone-const lookup key */
 	const SiftZone *lookup_zones;
 	bool		lookup_zones_done;
+	int			mapped_zleaf;	/* physical leaf for mapped_raw_leaf, -1: none */
+	const SiftZone *mapped_zones;
+	bool		mapped_zones_done;
+	bool		enum_used;		/* true when filter_ecol uses SIFT_PCUBE_ELEM_ENUM */
+	uint64		enum_hash[SIFT_TWO_CELLS_MAX_AGGS];
 	int			comp_cube;		/* companion filter cube index, -1: none */
 	int			comp_filter_dim;
 	int			comp_nn_meas;
@@ -157,6 +163,7 @@ typedef struct TwoPreaggCtx
 } TwoPreaggCtx;
 
 extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
+extern bool two_preagg_lookup_distinct_ok(const struct SiftAggStarRun *star, const SiftAggSpec *outer_spec, const SiftTwoExtPlan *ext);
 extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
 extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
@@ -182,5 +189,11 @@ extern bool two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer 
 extern bool two_preagg_verify_jexpr_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern bool two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
 										 const SiftPreaggGran *gran, uint32 nmatch);
+extern int32 two_preagg_month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok);
+extern bool two_preagg_compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *mask_out);
+extern bool two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
+extern bool two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+extern void two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

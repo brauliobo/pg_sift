@@ -16,6 +16,7 @@
 
 #include <math.h>
 
+#include "core/hash.h"
 #include "core/host.h"
 
 #include "col/granule/granule.h"
@@ -122,7 +123,28 @@ typedef enum SiftPreaggMeasKind
  * five disjoint bins of per-fact AVG around bin_cut[0..1]. Map cubes have unique keys per row so their element accumulators are already per-fact.
  */
 #define SIFT_PCUBE_PER_FACT		(UINT8_C(1) << 3)
+#define SIFT_PCUBE_ELEM_ENUM	(UINT8_C(1) << 4)	/* SIFT_PCUBE_PER_FACT cell also keeps SiftPreaggElemEnum for enum_leaf */
 #define SIFT_PCUBE_KIND			(SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST)	/* the flags that say what a cube groups, not what its cells hold */
+
+#define SIFT_PAG_ENUM_SLOTS		4
+
+typedef struct SiftPreaggElemEnum
+{
+	uint64		hash[SIFT_PAG_ENUM_SLOTS];
+	uint32		cnt[SIFT_PAG_ENUM_SLOTS];
+} SiftPreaggElemEnum;
+
+StaticAssertDecl(sizeof(SiftPreaggElemEnum) == 48, "SiftPreaggElemEnum must be 48 bytes");
+
+static inline uint64
+sift_pag_enum_hash(const char *s, uint32 len)
+{
+	uint64		h = sift_fmix64((uint64) len + 1);
+
+	for (uint32 i = 0; i < len; i++)
+		h = sift_fold64(h, (uint8) s[i]);
+	return sift_fmix64(h) | UINT64_C(1);
+}
 
 typedef struct SiftPreaggCubeDesc
 {
@@ -139,7 +161,9 @@ typedef struct SiftPreaggCubeDesc
 	uint16		dist_leaf[SIFT_PREAGG_MAX_DIST];
 	uint32		max_groups_per_gran;
 	uint8		bin_meas;		/* 1 + the measure whose values every cell counts in SiftPreaggBins, 0: none */
-	uint8		pad[7];
+	uint8		pad0;
+	uint16		enum_leaf;		/* SIFT_PCUBE_ELEM_ENUM: dict-coded string leaf of the same array */
+	uint8		pad[4];
 	double		bin_cut[2];		/* the cuts c0 < c1 of the option buckets, finite (integers for an integer measure) */
 } SiftPreaggCubeDesc;
 
@@ -329,9 +353,15 @@ sift_pag_bins_size(const SiftPreaggCubeDesc *c)
 }
 
 static inline uint32
+sift_pag_enum_size(const SiftPreaggCubeDesc *c)
+{
+	return (c->flags & SIFT_PCUBE_ELEM_ENUM) ? (uint32) sizeof(SiftPreaggElemEnum) : 0;
+}
+
+static inline uint32
 sift_pag_fact_size(const SiftPreaggCubeDesc *c)
 {
-	return (c->flags & SIFT_PCUBE_PER_FACT) ? (uint32) (sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c)) : 0;
+	return (c->flags & SIFT_PCUBE_PER_FACT) ? (uint32) (sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c) + sift_pag_enum_size(c)) : 0;
 }
 
 static inline uint32
@@ -387,6 +417,12 @@ static inline const SiftPreaggBins *
 sift_pag_fact_bins(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const SiftPreaggBins *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure));
+}
+
+static inline const SiftPreaggElemEnum *
+sift_pag_fact_enum(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
+{
+	return (const SiftPreaggElemEnum *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c));
 }
 
 static inline const SiftPreaggDistRef *

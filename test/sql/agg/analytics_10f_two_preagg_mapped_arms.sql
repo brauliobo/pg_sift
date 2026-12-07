@@ -1,0 +1,585 @@
+-- Track 10F-C + 10D-A: 1- & 2-elem-dim per-fact list cubes + mapped-granule dead-LEFT JOIN bypass in two_preagg
+SET client_min_messages = warning;
+CREATE EXTENSION pg_sift_test;
+SET sift.async_maintenance = off;
+SET max_parallel_workers_per_gather = 0;
+SET max_parallel_maintenance_workers = 0;
+SET jit = off;
+SET timezone = 'UTC';
+SET sift.enable_agg = on;
+SET sift.test_create_format1 = off;
+
+CREATE TABLE t_10f_entities (
+  id int PRIMARY KEY,
+  etype text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_10f_entities VALUES (1, 'h1'), (2, 'h1'), (3, 'h2'), (4, 'h2');
+
+CREATE TABLE t_10f_group_members (
+  group_id int NOT NULL,
+  entity_id int NOT NULL,
+  deleted_at timestamp
+) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX t_10f_gm_active ON t_10f_group_members (entity_id, group_id) WHERE deleted_at IS NULL;
+INSERT INTO t_10f_group_members VALUES (10, 1, NULL), (10, 2, NULL), (10, 3, NULL);
+
+CREATE TABLE t_10f_lmap (
+  etype text NOT NULL,
+  src_cat text NOT NULL,
+  src_sub text NOT NULL,
+  mapped_cat text,
+  mapped_sub text
+) WITH (autovacuum_enabled = false);
+CREATE INDEX t_10f_lmap_idx ON t_10f_lmap (etype, src_cat, src_sub);
+INSERT INTO t_10f_lmap VALUES
+  ('h1', 'raw_c1', 'raw_u1', 'mc1', 'mu1'),
+  ('h2', 'raw_c1', 'raw_u1', 'mc1', 'mu1');
+
+CREATE TABLE t_10f_facts (
+  id int PRIMARY KEY,
+  entity_id int NOT NULL,
+  event_date date NOT NULL,
+  deleted_at timestamp,
+  doc jsonb
+) WITH (autovacuum_enabled = false);
+
+-- Entities 1 & 2 (mapped granule 0 + mixed granule 1): mapped = true; Entity 3: unmapped -> falls back to t_lmap
+INSERT INTO t_10f_facts
+SELECT
+  g,
+  CASE WHEN g <= 8000 THEN 1 + ((g - 1) % 2) ELSE 3 END,
+  DATE '2025-01-01' + ((g * 7) % 360),
+  NULL,
+  CASE WHEN g <= 8000 THEN
+    jsonb_build_object(
+      'mapped', true,
+      'items', jsonb_build_array(
+        jsonb_build_object('cat', 'mc1', 'sub', 'mu1', 'pol', CASE (g % 3) WHEN 0 THEN 'pos' WHEN 1 THEN 'neg' ELSE 'neu' END, 'score', (5.0 + (g % 6))::float8),
+        jsonb_build_object('cat', 'mc2', 'sub', 'mu2', 'pol', 'pos', 'score', (6.0 + (g % 5))::float8)
+      )
+    )
+  ELSE
+    jsonb_build_object(
+      'items', jsonb_build_array(
+        jsonb_build_object('cat', 'raw_c1', 'sub', 'raw_u1', 'pol', 'pos', 'score', (7.0 + (g % 4))::float8)
+      )
+    )
+  END
+FROM generate_series(1, 12000) g;
+
+VACUUM (FREEZE, ANALYZE) t_10f_entities, t_10f_group_members, t_10f_lmap, t_10f_facts;
+
+CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc)
+WITH (
+  key_order = 'entity_id, event_date',
+  paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+  buckets = 'doc.items[].score: [6.0, 8.0]',
+  scope = 'group_id: entity_id -> t_10f_group_members(entity_id, group_id) using t_10f_gm_active max_multiplicity(3)'
+);
+ANALYZE t_10f_facts;
+
+CREATE FUNCTION pg_temp.check_10f(tag text, q text, want_two bool, min_preagg int, max_preagg int DEFAULT 999999, check_no_sort bool DEFAULT true)
+RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  l text;
+  has_two bool := false;
+  has_sort bool := false;
+  preagg_n int := 0;
+  diff bigint := 0;
+  is_f1 bool := coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on';
+BEGIN
+  SET LOCAL sift.enable_agg = on;
+  FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
+    IF l ~ 'Custom Scan \(Sift Two-Level Aggregate\)' THEN has_two := true; END IF;
+    IF l ~ 'Sift Sort|GroupAggregate' THEN has_sort := true; END IF;
+    preagg_n := preagg_n + coalesce(substring(l from 'Pre-Aggregated Granules:\s*(\d+)')::int, 0);
+  END LOOP;
+  EXECUTE 'CREATE TEMP TABLE _on ON COMMIT DROP AS ' || q;
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE 'CREATE TEMP TABLE _off ON COMMIT DROP AS ' || q;
+  SET LOCAL sift.enable_agg = on;
+  SELECT count(*) INTO diff FROM ((TABLE _on EXCEPT ALL TABLE _off) UNION ALL (TABLE _off EXCEPT ALL TABLE _on)) x;
+  DROP TABLE _on, _off;
+  label := tag;
+  parity_ok := (diff = 0);
+  plan_ok := (has_two = want_two) AND (NOT want_two OR NOT check_no_sort OR NOT has_sort) AND
+             (is_f1 OR (preagg_n >= min_preagg AND preagg_n <= max_preagg));
+  IF NOT parity_ok THEN
+    RAISE EXCEPTION '% parity mismatch: diff=%', tag, diff;
+  END IF;
+  IF NOT plan_ok THEN
+    RAISE EXCEPTION '% plan mismatch: has_two=% has_sort=% preagg_n=% (want_two=% range=[%,%])',
+      tag, has_two, has_sort, preagg_n, want_two, min_preagg, max_preagg;
+  END IF;
+  RETURN NEXT;
+END $$;
+
+-- P1: 1-elem-dim & 2-elem-dim per-fact two-level aggregate on mapped rows + unmapped fallback (all 3 arms use two_preagg)
+SELECT * FROM pg_temp.check_10f('P1_f2_3arms_mapped_bypass', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+),
+all_dates AS (SELECT period FROM periods),
+base_facts AS (
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc
+  FROM t_10f_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_10f_entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31')
+      OR (f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'))
+),
+mapped_items AS MATERIALIZED (
+  SELECT bf.id, bf.entity_id, bf.bperiod, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, pol, score
+      FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+      WHERE it.score IS NOT NULL
+    ) it
+    LEFT JOIN LATERAL (
+      SELECT mapped_cat, mapped_sub
+      FROM t_10f_lmap
+      WHERE mapped_cat IS NOT NULL
+        AND t_10f_lmap.etype = bf.etype
+        AND t_10f_lmap.src_cat = it.src_cat
+        AND t_10f_lmap.src_sub = it.src_sub
+        AND NOT jsonb_exists(bf.doc, 'mapped')
+      LIMIT 1
+    ) rm ON true
+  ) mi ON true
+  WHERE mi.cat IS NOT NULL
+),
+arms AS (
+  SELECT * FROM (
+    SELECT * FROM (
+      SELECT id, entity_id, bperiod, cat, sub,
+             avg(score) AS score,
+             count(id) FILTER (WHERE pol = 'pos') AS pos_cnt,
+             count(id) AS items_cnt
+      FROM mapped_items
+      GROUP BY id, entity_id, bperiod, cat, sub
+      UNION ALL
+      (SELECT id, entity_id, bperiod, cat, NULL::text AS sub,
+              avg(score) AS score,
+              count(id) FILTER (WHERE pol = 'pos') AS pos_cnt,
+              count(id) AS items_cnt
+       FROM mapped_items
+       GROUP BY id, entity_id, bperiod, cat)
+    ) AS t1
+    UNION ALL
+    (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text AS cat, NULL::text AS sub,
+            avg(it.score) AS score,
+            count(bf.id) FILTER (WHERE it.pol = 'pos') AS pos_cnt,
+            count(bf.id) AS items_cnt
+     FROM base_facts bf
+     JOIN LATERAL (
+       SELECT pol, score
+       FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+       WHERE it.score IS NOT NULL
+     ) it ON true
+     GROUP BY bf.id, bf.entity_id, bf.bperiod)
+  ) AS t1
+)
+SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
+       round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt)::int AS pos_cnt, sum(a.items_cnt)::int AS items_cnt,
+       coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
+       count(DISTINCT a.id) FILTER (WHERE a.score >= 8.0) AS c_hi,
+       count(DISTINCT a.id) FILTER (WHERE a.score < 6.0) AS c_lo
+FROM all_dates ad
+LEFT JOIN arms a ON ad.period = a.bperiod
+GROUP BY a.cat, a.sub, ad.period
+ORDER BY 1, 2 NULLS FIRST, 3
+$q$, true, 3);
+
+-- N1 (Adversarial): doc = '{"mapped": null, "items": [...]}' -> jsonb_exists(doc, 'mapped') is TRUE even though doc->>'mapped' is NULL
+CREATE TABLE t_10f_adv_n1 (
+  id int PRIMARY KEY,
+  entity_id int NOT NULL,
+  event_date date NOT NULL,
+  deleted_at timestamp,
+  doc jsonb
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_10f_adv_n1
+SELECT g, 1 + (g % 2), DATE '2025-01-01' + ((g * 7) % 360), NULL,
+  jsonb_build_object(
+    'mapped', NULL::text,
+    'items', jsonb_build_array(jsonb_build_object('cat', 'raw_c1', 'sub', 'raw_u1', 'pol', 'pos', 'score', 7.0::float8))
+  )
+FROM generate_series(1, 40) g;
+VACUUM (FREEZE, ANALYZE) t_10f_adv_n1;
+CREATE INDEX t_10f_adv_n1_sift ON t_10f_adv_n1 USING sift_col (id, entity_id, event_date, deleted_at, doc)
+  WITH (key_order = 'entity_id, event_date',
+        paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+        buckets = 'doc.items[].score: [6.0, 8.0]');
+ANALYZE t_10f_adv_n1;
+
+SELECT * FROM pg_temp.check_10f('N1_mapped_json_null', $q$
+WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))) p(period, rng)),
+base_facts AS (
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc
+  FROM t_10f_adv_n1 f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_10f_entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31'
+),
+mapped_items AS MATERIALIZED (
+  SELECT bf.id, bf.entity_id, bf.bperiod, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8) WHERE it.score IS NOT NULL) it
+    LEFT JOIN LATERAL (SELECT mapped_cat, mapped_sub FROM t_10f_lmap WHERE mapped_cat IS NOT NULL AND t_10f_lmap.etype = bf.etype AND t_10f_lmap.src_cat = it.src_cat AND t_10f_lmap.src_sub = it.src_sub AND NOT jsonb_exists(bf.doc, 'mapped') LIMIT 1) rm ON true
+  ) mi ON true
+  WHERE mi.cat IS NOT NULL
+),
+arms AS (
+  SELECT id, entity_id, bperiod, cat, sub, avg(score) AS score, count(id) FILTER (WHERE pol = 'pos') AS pos_cnt FROM mapped_items GROUP BY 1,2,3,4,5
+  UNION ALL
+  (SELECT id, entity_id, bperiod, cat, NULL::text, avg(score), count(id) FILTER (WHERE pol = 'pos') FROM mapped_items GROUP BY 1,2,3,4)
+  UNION ALL
+  (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text, NULL::text, avg(it.score), count(bf.id) FILTER (WHERE it.pol = 'pos')
+   FROM base_facts bf CROSS JOIN LATERAL (SELECT pol, score FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8) WHERE it.score IS NOT NULL) it GROUP BY 1,2,3)
+)
+SELECT coalesce(cat, 'overall'), sub, bperiod, round(avg(score)::numeric, 6), sum(pos_cnt)::int, count(DISTINCT id)
+FROM arms GROUP BY 1,2,3 ORDER BY 1, 2 NULLS FIRST, 3
+$q$, true, 0);
+
+-- N2 (Adversarial): mapped granule with sub IS NULL collides with Arm 2 (cat, NULL) -> MUST reject pair preagg and deduplicate cleanly
+CREATE TABLE t_10f_adv_n2 (LIKE t_10f_adv_n1 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO t_10f_adv_n2
+SELECT g, 1 + (g % 2), DATE '2025-01-01' + ((g * 7) % 360), NULL,
+  jsonb_build_object(
+    'mapped', true,
+    'items', jsonb_build_array(jsonb_build_object('cat', 'mc1', 'sub', CASE WHEN g % 5 = 0 THEN NULL ELSE 'mu1' END, 'pol', 'pos', 'score', 7.0::float8))
+  )
+FROM generate_series(1, 40) g;
+VACUUM (FREEZE, ANALYZE) t_10f_adv_n2;
+CREATE INDEX t_10f_adv_n2_sift ON t_10f_adv_n2 USING sift_col (id, entity_id, event_date, deleted_at, doc)
+  WITH (key_order = 'entity_id, event_date',
+        paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+        buckets = 'doc.items[].score: [6.0, 8.0]');
+ANALYZE t_10f_adv_n2;
+
+SELECT * FROM pg_temp.check_10f('N2_sub_null_pair_fallback', $q$
+WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))) p(period, rng)),
+base_facts AS (
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc
+  FROM t_10f_adv_n2 f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_10f_entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31'
+),
+mapped_items AS MATERIALIZED (
+  SELECT bf.id, bf.entity_id, bf.bperiod, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8) WHERE it.score IS NOT NULL) it
+    LEFT JOIN LATERAL (SELECT mapped_cat, mapped_sub FROM t_10f_lmap WHERE mapped_cat IS NOT NULL AND t_10f_lmap.etype = bf.etype AND t_10f_lmap.src_cat = it.src_cat AND t_10f_lmap.src_sub = it.src_sub AND NOT jsonb_exists(bf.doc, 'mapped') LIMIT 1) rm ON true
+  ) mi ON true
+  WHERE mi.cat IS NOT NULL
+),
+arms AS (
+  SELECT id, entity_id, bperiod, cat, sub, avg(score) AS score, count(id) FILTER (WHERE pol = 'pos') AS pos_cnt FROM mapped_items GROUP BY 1,2,3,4,5
+  UNION ALL
+  (SELECT id, entity_id, bperiod, cat, NULL::text, avg(score), count(id) FILTER (WHERE pol = 'pos') FROM mapped_items GROUP BY 1,2,3,4)
+  UNION ALL
+  (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text, NULL::text, avg(it.score), count(bf.id) FILTER (WHERE it.pol = 'pos')
+   FROM base_facts bf CROSS JOIN LATERAL (SELECT pol, score FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8) WHERE it.score IS NOT NULL) it GROUP BY 1,2,3)
+)
+SELECT coalesce(cat, 'overall'), sub, bperiod, round(avg(score)::numeric, 6), sum(pos_cnt)::int, count(DISTINCT id)
+FROM arms GROUP BY 1,2,3 ORDER BY 1, 2 NULLS FIRST, 3
+$q$, true, 0, 1);
+
+-- N3 (Adversarial): mixed granule (99 mapped rows + 1 unmapped row) -> MUST reject pair preagg and probe t_lmap for the unmapped row
+CREATE TABLE t_10f_adv_n3 (LIKE t_10f_adv_n1 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO t_10f_adv_n3
+SELECT g, 1 + (g % 2), DATE '2025-01-01' + ((g * 7) % 360), NULL,
+  CASE WHEN g = 50 THEN
+    jsonb_build_object('items', jsonb_build_array(jsonb_build_object('cat', 'raw_c1', 'sub', 'raw_u1', 'pol', 'pos', 'score', 9.0::float8)))
+  ELSE
+    jsonb_build_object('mapped', true, 'items', jsonb_build_array(jsonb_build_object('cat', 'mc1', 'sub', 'mu1', 'pol', 'pos', 'score', 7.0::float8)))
+  END
+FROM generate_series(1, 100) g;
+VACUUM (FREEZE, ANALYZE) t_10f_adv_n3;
+CREATE INDEX t_10f_adv_n3_sift ON t_10f_adv_n3 USING sift_col (id, entity_id, event_date, deleted_at, doc)
+  WITH (key_order = 'entity_id, event_date',
+        paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+        buckets = 'doc.items[].score: [6.0, 8.0]');
+ANALYZE t_10f_adv_n3;
+
+SELECT * FROM pg_temp.check_10f('N3_mixed_granule_fallback', $q$
+WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))) p(period, rng)),
+base_facts AS (
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc
+  FROM t_10f_adv_n3 f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_10f_entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31'
+),
+mapped_items AS MATERIALIZED (
+  SELECT bf.id, bf.entity_id, bf.bperiod, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, pol, score FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8) WHERE it.score IS NOT NULL) it
+    LEFT JOIN LATERAL (SELECT mapped_cat, mapped_sub FROM t_10f_lmap WHERE mapped_cat IS NOT NULL AND t_10f_lmap.etype = bf.etype AND t_10f_lmap.src_cat = it.src_cat AND t_10f_lmap.src_sub = it.src_sub AND NOT jsonb_exists(bf.doc, 'mapped') LIMIT 1) rm ON true
+  ) mi ON true
+  WHERE mi.cat IS NOT NULL
+),
+arms AS (
+  SELECT id, entity_id, bperiod, cat, sub, avg(score) AS score, count(id) FILTER (WHERE pol = 'pos') AS pos_cnt FROM mapped_items GROUP BY 1,2,3,4,5
+  UNION ALL
+  (SELECT id, entity_id, bperiod, cat, NULL::text, avg(score), count(id) FILTER (WHERE pol = 'pos') FROM mapped_items GROUP BY 1,2,3,4)
+  UNION ALL
+  (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text, NULL::text, avg(it.score), count(bf.id) FILTER (WHERE it.pol = 'pos')
+   FROM base_facts bf CROSS JOIN LATERAL (SELECT pol, score FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8) WHERE it.score IS NOT NULL) it GROUP BY 1,2,3)
+)
+SELECT coalesce(cat, 'overall'), sub, bperiod, round(avg(score)::numeric, 6), sum(pos_cnt)::int, count(DISTINCT id)
+FROM arms GROUP BY 1,2,3 ORDER BY 1, 2 NULLS FIRST, 3
+$q$, true, 0, 1);
+
+DROP TABLE t_10f_adv_n1, t_10f_adv_n2, t_10f_adv_n3;
+
+-- Neon 10D-A Finding 1: GROUPING SETS + 1-to-many overlapping lookup dim + spine join COUNT(DISTINCT id) exact PG parity
+SELECT * FROM pg_temp.check_10f('D1_gsets_1toN_lookup_spine', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+),
+all_dates AS (SELECT period FROM periods),
+ent_sets AS (
+  SELECT id, 'base'::text AS s FROM t_10f_entities WHERE id IN (1, 2)
+  UNION ALL
+  SELECT id, 'comp'::text AS s FROM t_10f_entities WHERE id IN (1, 3)
+),
+inner_agg AS (
+  SELECT f.id, f.entity_id, es.s, p.period, avg(it.score) AS score
+  FROM t_10f_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN ent_sets es ON es.id = f.entity_id
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+  WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31')
+      OR (f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'))
+  GROUP BY f.id, f.entity_id, es.s, p.period
+)
+SELECT a.s, ad.period, count(DISTINCT a.id), round(avg(a.score)::numeric, 6)
+FROM all_dates ad
+LEFT JOIN inner_agg a ON a.period = ad.period
+GROUP BY GROUPING SETS ((a.s, ad.period), (ad.period))
+ORDER BY 1 NULLS FIRST, 2
+$q$, true, 0);
+
+-- Neon 10D-A Finding 2: LATERAL rescan with jexpr + SubPlan (parity + preagg hit across rescans)
+SELECT * FROM pg_temp.check_10f('D2_lateral_rescan_jexpr_subplan', $q$
+SELECT q.k, r.period, r.dim, r.avg_s, r.c_id
+FROM generate_series(1, 20) q(k)
+CROSS JOIN LATERAL (
+  WITH periods AS (
+    SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))) p(period, rng)
+  ),
+  inner_agg AS (
+    SELECT f.id, f.entity_id, p.period,
+           CASE WHEN e.etype IN (SELECT etype FROM t_10f_entities WHERE etype = 'h1') THEN 'h1_grp' ELSE 'other_grp' END AS dim,
+           avg(it.score) AS score
+    FROM t_10f_facts f
+    JOIN periods p ON f.event_date <@ p.rng
+    JOIN t_10f_entities e ON e.id = f.entity_id
+    CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+    WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+      AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+      AND f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31'
+    GROUP BY f.id, f.entity_id, p.period,
+             CASE WHEN e.etype IN (SELECT etype FROM t_10f_entities WHERE etype = 'h1') THEN 'h1_grp' ELSE 'other_grp' END
+  )
+  SELECT period, dim, round(avg(score)::numeric, 6) AS avg_s, count(DISTINCT id) AS c_id
+  FROM inner_agg
+  GROUP BY period, dim
+  HAVING count(DISTINCT id) > (q.k * 0 - 1)
+) r
+ORDER BY 1, 2, 3
+$q$, true, 2, 999999, false);
+
+-- Bounded ExecutorState check over 200 LATERAL rescans with jexpr + SubPlan
+SELECT (max(used_b) - min(used_b)) < 65536 AS lateral_rescan_mem_bounded
+FROM (
+  SELECT q.k,
+         (SELECT sum(used_bytes) FROM pg_backend_memory_contexts WHERE name IN ('ExecutorState', 'ExprContext', 'sift expression results')) AS used_b
+  FROM generate_series(1, 200) q(k)
+  CROSS JOIN LATERAL (
+    WITH periods AS (
+      SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))) p(period, rng)
+    ),
+    inner_agg AS (
+      SELECT f.id, f.entity_id, p.period,
+             CASE WHEN e.etype IN (SELECT etype FROM t_10f_entities WHERE etype = 'h1') THEN 'h1_grp' ELSE 'other_grp' END AS dim,
+             avg(it.score) AS score
+      FROM t_10f_facts f
+      JOIN periods p ON f.event_date <@ p.rng
+      JOIN t_10f_entities e ON e.id = f.entity_id
+      CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+      WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+        AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+        AND f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31'
+      GROUP BY f.id, f.entity_id, p.period,
+               CASE WHEN e.etype IN (SELECT etype FROM t_10f_entities WHERE etype = 'h1') THEN 'h1_grp' ELSE 'other_grp' END
+    )
+    SELECT period, dim, count(DISTINCT id) AS c_id
+    FROM inner_agg
+    GROUP BY period, dim
+    HAVING count(DISTINCT id) > (q.k * 0 - 1)
+  ) r
+) t;
+
+-- Format 1 parity check
+DROP INDEX t_10f_facts_sift;
+SET sift.test_create_format1 = on;
+CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc)
+WITH (
+  key_order = 'entity_id, event_date',
+  paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+  buckets = 'doc.items[].score: [6.0, 8.0]',
+  scope = 'group_id: entity_id -> t_10f_group_members(entity_id, group_id) using t_10f_gm_active max_multiplicity(3)'
+);
+ANALYZE t_10f_facts;
+
+SELECT * FROM pg_temp.check_10f('P1_f1_parity', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+),
+all_dates AS (SELECT period FROM periods),
+base_facts AS (
+  SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc
+  FROM t_10f_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN t_10f_entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31')
+      OR (f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'))
+),
+mapped_items AS MATERIALIZED (
+  SELECT bf.id, bf.entity_id, bf.bperiod, mi.cat, mi.sub, mi.pol, mi.score
+  FROM base_facts bf
+  JOIN LATERAL (
+    SELECT CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_cat ELSE rm.mapped_cat END AS cat,
+           CASE WHEN jsonb_exists(bf.doc, 'mapped') THEN it.src_sub ELSE rm.mapped_sub END AS sub,
+           it.pol, it.score
+    FROM LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, pol, score
+      FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+      WHERE it.score IS NOT NULL
+    ) it
+    LEFT JOIN LATERAL (
+      SELECT mapped_cat, mapped_sub
+      FROM t_10f_lmap
+      WHERE mapped_cat IS NOT NULL
+        AND t_10f_lmap.etype = bf.etype
+        AND t_10f_lmap.src_cat = it.src_cat
+        AND t_10f_lmap.src_sub = it.src_sub
+        AND NOT jsonb_exists(bf.doc, 'mapped')
+      LIMIT 1
+    ) rm ON true
+  ) mi ON true
+  WHERE mi.cat IS NOT NULL
+),
+arms AS (
+  SELECT * FROM (
+    SELECT * FROM (
+      SELECT id, entity_id, bperiod, cat, sub,
+             avg(score) AS score,
+             count(id) FILTER (WHERE pol = 'pos') AS pos_cnt,
+             count(id) AS items_cnt
+      FROM mapped_items
+      GROUP BY id, entity_id, bperiod, cat, sub
+      UNION ALL
+      (SELECT id, entity_id, bperiod, cat, NULL::text AS sub,
+              avg(score) AS score,
+              count(id) FILTER (WHERE pol = 'pos') AS pos_cnt,
+              count(id) AS items_cnt
+       FROM mapped_items
+       GROUP BY id, entity_id, bperiod, cat)
+    ) AS t1
+    UNION ALL
+    (SELECT bf.id, bf.entity_id, bf.bperiod, NULL::text AS cat, NULL::text AS sub,
+            avg(it.score) AS score,
+            count(bf.id) FILTER (WHERE it.pol = 'pos') AS pos_cnt,
+            count(bf.id) AS items_cnt
+     FROM base_facts bf
+     JOIN LATERAL (
+       SELECT pol, score
+       FROM jsonb_to_recordset(bf.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+       WHERE it.score IS NOT NULL
+     ) it ON true
+     GROUP BY bf.id, bf.entity_id, bf.bperiod)
+  ) AS t1
+)
+SELECT coalesce(a.cat, 'overall') AS cat, a.sub, ad.period,
+       round(avg(a.score)::numeric, 6) AS avg_s, sum(a.pos_cnt)::int AS pos_cnt, sum(a.items_cnt)::int AS items_cnt,
+       coalesce(count(DISTINCT a.id), 0) AS c_id, count(DISTINCT a.entity_id) AS c_ent,
+       count(DISTINCT a.id) FILTER (WHERE a.score >= 8.0) AS c_hi,
+       count(DISTINCT a.id) FILTER (WHERE a.score < 6.0) AS c_lo
+FROM all_dates ad
+LEFT JOIN arms a ON ad.period = a.bperiod
+GROUP BY a.cat, a.sub, ad.period
+ORDER BY 1, 2 NULLS FIRST, 3
+$q$, true, 0);
+
+SELECT * FROM pg_temp.check_10f('D1_f1_gsets_1toN_lookup_spine', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
+                        ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
+),
+all_dates AS (SELECT period FROM periods),
+ent_sets AS (
+  SELECT id, 'base'::text AS s FROM t_10f_entities WHERE id IN (1, 2)
+  UNION ALL
+  SELECT id, 'comp'::text AS s FROM t_10f_entities WHERE id IN (1, 3)
+),
+inner_agg AS (
+  SELECT f.id, f.entity_id, es.s, p.period, avg(it.score) AS score
+  FROM t_10f_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN ent_sets es ON es.id = f.entity_id
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(cat text, sub text, pol text, score float8)
+  WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31')
+      OR (f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'))
+  GROUP BY f.id, f.entity_id, es.s, p.period
+)
+SELECT a.s, ad.period, count(DISTINCT a.id), round(avg(a.score)::numeric, 6)
+FROM all_dates ad
+LEFT JOIN inner_agg a ON a.period = ad.period
+GROUP BY GROUPING SETS ((a.s, ad.period), (ad.period))
+ORDER BY 1 NULLS FIRST, 2
+$q$, true, 0);
+
+DROP TABLE t_10f_facts, t_10f_lmap, t_10f_group_members, t_10f_entities;
+DROP EXTENSION pg_sift_test;
+RESET sift.enable_agg;
+RESET sift.async_maintenance;
+RESET sift.test_create_format1;
+RESET max_parallel_workers_per_gather;
+RESET max_parallel_maintenance_workers;
+RESET jit;

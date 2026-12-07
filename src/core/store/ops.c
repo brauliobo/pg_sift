@@ -204,6 +204,8 @@ jsonb_intersect(const SiftJsonbOps *a, const SiftJsonbOps *b, MemoryContext cx)
 	o->unnest_run = BOTH(unnest_run);
 	o->unnest_arms = BOTH(unnest_arms);
 	o->unnest_two_level = BOTH(unnest_two_level);
+	o->two_lookup_distinct_ok = BOTH(two_lookup_distinct_ok);
+	o->two_gran_set_new = BOTH(two_gran_set_new);
 	o->unnest_par = BOTH(unnest_par);
 	return o;
 }

@@ -14,6 +14,11 @@
 struct TwoHash;
 
 #define SIFT_TWO_EXT_MAGIC UINT32_C(0x54574F32)
+#define SIFT_TWO_MAX_JEXPR 32
+
+struct SiftAggGroup;
+struct SiftAggPgExpr;
+struct TwoGranSet;
 
 typedef enum SiftTwoKeyKind
 {
@@ -69,6 +74,15 @@ typedef struct SiftTwoExtPlan
 	const List *spine_cell_keys;
 	int			nconsts;
 	const struct Const *consts[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS];
+	int			dead_left_dim;	/* SAGG_J_LEFT_EQUI dim dead when mapped_raw_leaf is all-present (-1: none) */
+	int			mapped_raw_leaf;	/* raw schema leaf for jsonb_exists(doc, 'mapped') (-1: none) */
+	uint64		mapped_notnull_elem_mask;	/* elem cols tested IS NOT NULL in x->resid via mapped guard */
+	int8		jexpr_elem_slot[SIFT_TWO_MAX_JEXPR];	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
+	int			pair_disjoint_ecol;	/* >=0: elem col required non-null in every cell of granule */
+	struct TwoGranSet *pair_ok_grans;	/* granules accepted by Arm 0 */
+	struct TwoGranSet *pair_check_grans;	/* granules Arm 1 must also restrict to */
+	struct SiftAggGroup *id_group;	/* companion group for rewrite_dist_id when paired with fallback */
+	struct SiftAggPgExpr **jexpr_cache;	/* persistent per-arm cache across rescans */
 } SiftTwoExtPlan;
 
 extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer_inputs,
@@ -77,5 +91,19 @@ extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer
 									 bool allow_vqual, bool allow_month,
 									 const List *spine_cell_keys, const List *spine_join_keys,
 									 SiftTwoExtPlan *out);
+extern bool sift_agg_two_filter_dims_ok(const SiftAggExt *x, bool allow_lookup, int *lookup_dim_out,
+										int *dead_left_out, int *mapped_rcol_out);
+extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
+extern bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, uint64 *notnull_elem_mask_out);
+
+struct TwoIdMap;
+extern struct TwoIdMap *sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec,
+											  TupleTableSlot *slot, struct SiftAggGroup *id_group,
+											  uint64 rewrite_mask);
+extern void sift_two_id_map_apply(const struct TwoIdMap *m, Datum *vals, bool *isnull);
+extern bool sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, int ndims,
+										const int *dim_kind, int narms, uint32 disjoint_mask,
+										uint32 eligible_mask, const SiftTwoExtPlan *plans,
+										int *a0_out, int *a1_out, int *sub_ecol_out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_TWO_H */

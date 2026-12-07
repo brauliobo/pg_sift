@@ -606,5 +606,7 @@ const SiftJsonbOps sift_f2_jsonb_ops = {
 	.unnest_run = sift_agg_unnest_run,
 	.unnest_arms = sift_agg_unnest_run_arms,
 	.unnest_two_level = sift_agg_unnest_two_level,
+	.two_lookup_distinct_ok = two_preagg_lookup_distinct_ok,
+	.two_gran_set_new = two_preagg_gran_set_new,
 	.unnest_par = &sift_f2_unnest_par_ops
 };

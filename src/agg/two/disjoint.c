@@ -4,19 +4,25 @@
 #include "postgres.h"
 
 #include "catalog/pg_type_d.h"
+#include "executor/tuptable.h"
 #include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "port/pg_bitutils.h"
 #include "utils/builtins.h"
+#include "utils/datum.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/typcache.h"
 
 #include "agg/ht/ht.h"
 #include "agg/two/plan_int.h"
+#include "agg/unnest/cells_two.h"
 #include "core/compat.h"
+#include "core/hash.h"
 
 static const Var *
 row_column(Node *e)
@@ -505,4 +511,263 @@ sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 		}
 	}
 	return disjoint_mask;
+}
+
+typedef struct TwoIdEnt
+{
+	bool		used;
+	Datum	   *keys;
+	bool	   *isnull;
+	int64	   *adds;
+} TwoIdEnt;
+
+typedef struct TwoIdMap
+{
+	int			nkeys;
+	int			naggs;
+	uint64		rewrite_mask;
+	uint32		cap;
+	TwoIdEnt   *slots;
+	Oid		   *typid;
+	int16	   *typlen;
+	bool	   *typbyval;
+} TwoIdMap;
+
+static uint64
+id_key_hash(const TwoIdMap *m, const Datum *vals, const bool *isnull)
+{
+	uint64		h = 1;
+
+	for (int i = 0; i < m->nkeys; i++)
+	{
+		if (isnull[i])
+			h = sift_fold64(h, 0x9e37);
+		else if (m->typbyval[i])
+			h = sift_fold64(h, (uint64) vals[i]);
+		else if (m->typlen[i] == -1)
+		{
+			struct varlena *p = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(vals[i]));
+
+			h = sift_fold64(h, DatumGetUInt32(hash_any((const unsigned char *) VARDATA_ANY(p), VARSIZE_ANY_EXHDR(p))));
+			if ((Pointer) p != DatumGetPointer(vals[i]))
+				pfree(p);
+		}
+		else
+			h = sift_fold64(h, DatumGetUInt32(hash_any((const unsigned char *) DatumGetPointer(vals[i]), m->typlen[i])));
+	}
+	return sift_fmix64(h);
+}
+
+static bool
+id_key_eq(const TwoIdMap *m, const Datum *a, const bool *anull, const Datum *b, const bool *bnull)
+{
+	for (int i = 0; i < m->nkeys; i++)
+	{
+		if (anull[i] != bnull[i])
+			return false;
+		if (!anull[i] && !datumIsEqual(a[i], b[i], m->typbyval[i], m->typlen[i]))
+			return false;
+	}
+	return true;
+}
+
+static void
+id_map_insert(TwoIdMap *m, TwoIdEnt ent)
+{
+	uint32		at = (uint32) id_key_hash(m, ent.keys, ent.isnull) & (m->cap - 1);
+
+	while (m->slots[at].used)
+		at = (at + 1) & (m->cap - 1);
+	m->slots[at] = ent;
+}
+
+struct TwoIdMap *
+sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot *slot,
+					  struct SiftAggGroup *id_group, uint64 rewrite_mask)
+{
+	const int	nk = spec->nkeys,
+				na = spec->naggs;
+	TwoIdMap   *m;
+	uint32		cnt = 0;
+
+	sift_agg_group_finish(id_group);
+	m = MemoryContextAllocZero(cx, sizeof(TwoIdMap));
+	m->nkeys = nk;
+	m->naggs = na;
+	m->rewrite_mask = rewrite_mask;
+	m->cap = 64;
+	m->slots = MemoryContextAllocZero(cx, m->cap * sizeof(TwoIdEnt));
+	m->typid = MemoryContextAlloc(cx, Max(nk, 1) * sizeof(Oid));
+	m->typlen = MemoryContextAlloc(cx, Max(nk, 1) * sizeof(int16));
+	m->typbyval = MemoryContextAlloc(cx, Max(nk, 1) * sizeof(bool));
+	for (int i = 0; i < nk; i++)
+	{
+		m->typid[i] = TupleDescAttr(slot->tts_tupleDescriptor, i)->atttypid;
+		get_typlenbyval(m->typid[i], &m->typlen[i], &m->typbyval[i]);
+	}
+	for (ExecClearTuple(slot); sift_agg_group_next(id_group, slot->tts_values, slot->tts_isnull); ExecClearTuple(slot))
+	{
+		TwoIdEnt	ent = {.used = true};
+		MemoryContext old = MemoryContextSwitchTo(cx);
+
+		if (cnt * 10 >= m->cap * 7)
+		{
+			const uint32 ncap = m->cap * 2;
+			TwoIdEnt   *ns = MemoryContextAllocZero(cx, ncap * sizeof(TwoIdEnt));
+
+			for (uint32 i = 0; i < m->cap; i++)
+				if (m->slots[i].used)
+				{
+					uint32		at = (uint32) id_key_hash(m, m->slots[i].keys, m->slots[i].isnull) & (ncap - 1);
+
+					while (ns[at].used)
+						at = (at + 1) & (ncap - 1);
+					ns[at] = m->slots[i];
+				}
+			pfree(m->slots);
+			m->slots = ns;
+			m->cap = ncap;
+		}
+		ent.keys = palloc(Max(nk, 1) * sizeof(Datum));
+		ent.isnull = palloc(Max(nk, 1) * sizeof(bool));
+		ent.adds = palloc0(na * sizeof(int64));
+		for (int i = 0; i < nk; i++)
+		{
+			ent.isnull[i] = slot->tts_isnull[i];
+			ent.keys[i] = ent.isnull[i] ? (Datum) 0 : datumCopy(slot->tts_values[i], m->typbyval[i], m->typlen[i]);
+		}
+		for (int j = 0; j < na; j++)
+			if (((rewrite_mask >> j) & 1) && !slot->tts_isnull[nk + j])
+				ent.adds[j] = DatumGetInt64(slot->tts_values[nk + j]);
+		id_map_insert(m, ent);
+		cnt++;
+		MemoryContextSwitchTo(old);
+	}
+	return cnt > 0 ? m : NULL;
+}
+
+void
+sift_two_id_map_apply(const struct TwoIdMap *m, Datum *vals, bool *isnull)
+{
+	uint32		at;
+
+	if (m == NULL)
+		return;
+	at = (uint32) id_key_hash(m, vals, isnull) & (m->cap - 1);
+	while (m->slots[at].used)
+	{
+		if (id_key_eq(m, m->slots[at].keys, m->slots[at].isnull, vals, isnull))
+		{
+			for (int j = 0; j < m->naggs; j++)
+				if ((m->rewrite_mask >> j) & 1)
+				{
+					const int64 cur = isnull[m->nkeys + j] ? 0 : DatumGetInt64(vals[m->nkeys + j]);
+
+					vals[m->nkeys + j] = Int64GetDatum(cur + m->slots[at].adds[j]);
+					isnull[m->nkeys + j] = false;
+				}
+			return;
+		}
+		at = (at + 1) & (m->cap - 1);
+	}
+}
+
+static bool
+exec_spine_keys_in_common(const SiftAggSpec *spec, List *inputs, List *dims, int ndims, const int *dim_kind, uint32 common_mask)
+{
+	const List *dm;
+	const List *spine_keys;
+	const List *ops_list;
+	const List *null_safe;
+
+	if (ndims == 0)
+		return true;
+	if (ndims != 1 || dim_kind[0] != 1 || dims == NIL)
+		return false;
+	dm = linitial(dims);
+	spine_keys = (const List *) lthird(dm);
+	ops_list = (const List *) lfourth(dm);
+	null_safe = (const List *) lthird(ops_list);
+	if (spine_keys == NIL)
+		return false;
+	for (int s = 0; s < list_length(spine_keys); s++)
+	{
+		const Node *sk = (const Node *) list_nth(spine_keys, s);
+		const Node *sk_norm = strip_nulling_mutator((Node *) sk, NULL);
+		bool		found = false;
+
+		if (list_nth_int(null_safe, s) != 0)
+			return false;
+		for (int k = 0; k < spec->nkeys; k++)
+		{
+			const SiftAggCol *ck = &spec->key[k];
+			const Node *ke;
+
+			if (!((common_mask >> k) & 1) || ck->attno < 1 || ck->attno > list_length(inputs))
+				continue;
+			ke = (const Node *) list_nth(inputs, ck->attno - 1);
+			if (getBaseType(exprType((Node *) ke)) != getBaseType(exprType((Node *) sk)))
+				continue;
+			if (equal(strip_nulling_mutator((Node *) ke, NULL), sk_norm))
+			{
+				found = true;
+				break;
+			}
+		}
+		if (!found)
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_two_find_per_gran_pair(const SiftAggSpec *spec, List *inputs, List *dims, int ndims,
+							const int *dim_kind, int narms, uint32 disjoint_mask,
+							uint32 eligible_mask, const SiftTwoExtPlan *plans,
+							int *a0_out, int *a1_out, int *sub_ecol_out)
+{
+	const uint32 all_mask = narms == 32 ? ~UINT32_C(0) : (UINT32_C(1) << narms) - 1;
+	const uint32 non_disj = all_mask & ~disjoint_mask;
+	int			x0,
+				x1;
+	uint32		common_mask;
+
+	if (pg_popcount32(non_disj) != 2 || (eligible_mask & non_disj) != non_disj || spec->nkeys == 0)
+		return false;
+	x0 = pg_rightmost_one_pos32(non_disj);
+	x1 = pg_rightmost_one_pos32(non_disj & ~(UINT32_C(1) << x0));
+	if (spec->nsets > 1 && (plans[x0].base.rewrite_dist_id != 0 || plans[x1].base.rewrite_dist_id != 0))
+		return false;
+	if (spec->nsets == 0)
+		common_mask = spec->nkeys == 32 ? ~UINT32_C(0) : (UINT32_C(1) << spec->nkeys) - 1;
+	else
+	{
+		common_mask = spec->set_mask[0];
+		for (int s = 1; s < spec->nsets; s++)
+			common_mask &= spec->set_mask[s];
+	}
+	if (common_mask == 0 || !exec_spine_keys_in_common(spec, inputs, dims, ndims, dim_kind, common_mask))
+		return false;
+	for (int k = 0; k < spec->nkeys; k++)
+	{
+		if (!((common_mask >> k) & 1))
+			continue;
+		if (plans[x1].keys[k].kind == STWO_KEY_CONST && plans[x1].consts[plans[x1].keys[k].idx]->constisnull &&
+			plans[x0].keys[k].kind == STWO_KEY_ELEM)
+		{
+			*a0_out = x0;
+			*a1_out = x1;
+			*sub_ecol_out = plans[x0].keys[k].idx;
+			return true;
+		}
+		if (plans[x0].keys[k].kind == STWO_KEY_CONST && plans[x0].consts[plans[x0].keys[k].idx]->constisnull &&
+			plans[x1].keys[k].kind == STWO_KEY_ELEM)
+		{
+			*a0_out = x1;
+			*a1_out = x0;
+			*sub_ecol_out = plans[x1].keys[k].idx;
+			return true;
+		}
+	}
+	return false;
 }

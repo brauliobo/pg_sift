@@ -40,12 +40,12 @@ check_r3_planning(void)
 	/*
 	 * Cols: 0=id, 1=entity_id (sort_cols[0], 1 value in gran 0, higher global card in gran 1), 2=a (card 2),
 	 * 3=deleted_at (sparse nullflag, 1/64 non-null), 4..6=doc map (len, #key, val),
-	 * 7..11=entries[] (len, cat, sub, pol, score), 12..29=6 extra maps (saturate 32 cubes cleanly).
+	 * 7..11=entries[] (len, cat, sub, pol, score), 12..47=12 extra maps (saturate 48 cubes cleanly).
 	 */
-	enum { NROWS = 320, NCOLS = 30 };
+	enum { NROWS = 320, NCOLS = 48 };
 	SiftColIn	cols[NCOLS] = {0};
 	const SiftDictEnc *dicts[NCOLS] = {0};
-	SiftDictEnc dict_slots[10] = {0};
+	SiftDictEnc dict_slots[16] = {0};
 	const char *dict_strs[] = {"k0", "k1", "k2"};
 	uint32		dict_lens[3] = {2, 2, 2};
 	uint32		eoff[NROWS + 1];
@@ -77,7 +77,7 @@ check_r3_planning(void)
 	cols[1] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .i = ent_vals};
 	cols[2] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .i = a_vals};
 	cols[3] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .i = del_vals, .isnull = del_null};
-	for (int i = 0; i < 10; i++)
+	for (int i = 0; i < 16; i++)
 		dict_slots[i] = (SiftDictEnc) {.n = 3, .nrows = NROWS, .p = dict_strs, .len = dict_lens, .row_codes = elem_codes};
 
 	/* doc map (4..6) */
@@ -96,8 +96,8 @@ check_r3_planning(void)
 	}
 	cols[11] = (SiftColIn) {.kind = SIFT_CELL_F8, .hint = SIFT_CHINT_AUTO, .group1 = 8, .f = elem_vals};
 
-	/* 6 extra maps (12..29) so 32 cubes saturate cleanly */
-	for (int m = 0; m < 6; m++)
+	/* 12 extra maps (12..47) so 48 cubes saturate cleanly */
+	for (int m = 0; m < 12; m++)
 	{
 		int base = 12 + m * 3;
 
@@ -330,7 +330,7 @@ main(void)
 	};
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
-	SIFT_CHECKF(plan.ncubes == 15 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 15 cubes, got %d", plan.ncubes);
+	SIFT_CHECKF(plan.ncubes == 20 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 20 cubes, got %d", plan.ncubes);
 
 	/* Tier 0: buckets cube (l2 kind=20) must be slot 0 with bin_meas and PER_FACT */
 	idx_buckets = find_elem_cube(&plan, 20, SIFT_PCUBE_KIND);
@@ -361,7 +361,7 @@ main(void)
 	decl.bcut[0][1] = 8.0;
 
 	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
-	SIFT_CHECK(plan.ncubes == 13 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES);
+	SIFT_CHECKF(plan.ncubes == 15 && plan.ncubes <= SIFT_PREAGG_MAX_CUBES, "expected 15 cubes, got %d", plan.ncubes);
 	SIFT_CHECK(find_elem_cube(&plan, 20, SIFT_PCUBE_KIND) == 0);
 	SIFT_CHECK(find_elem_cube(&plan, 17, SIFT_PCUBE_KIND) == 1);
 	SIFT_CHECK((plan.exempt & (1U << 1)) != 0);

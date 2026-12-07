@@ -8,6 +8,7 @@ TESTING_REGRESS += agg/analytics_10b_e2e_rollups
 TESTING_REGRESS += agg/analytics_10c1_map_preagg
 TESTING_REGRESS += agg/analytics_10c2_two_preagg
 TESTING_REGRESS += agg/analytics_10d_twolevel_multiarm
+TESTING_REGRESS += agg/analytics_10f_two_preagg_mapped_arms
 TESTING_REGRESS += agg/analytics_4c1_sift_keys
 TESTING_REGRESS += agg/analytics_4c2_exists_mapped_elem
 TESTING_REGRESS += agg/analytics_4d_raise_order
