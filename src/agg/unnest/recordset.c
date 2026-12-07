@@ -92,6 +92,8 @@ sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	for (c = 0; c < f->ncols; c++)
 	{
 		f->type[c] = e->col_type[c];
+		if (OidIsValid(f->type[c]))
+			get_typlenbyval(f->type[c], &f->typlen[c], &f->typbyval[c]);
 		f->present[c] = e->col_kind[c];
 		if (f->fn == SAGG_E_MEMBERS && c != f->ord_slot && f->type[c] != TEXTOID)
 			f->has_late = true;
@@ -334,6 +336,9 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 	for (int c = 0; c < f->ncols; c++)
 	{
 		ev[c].type = f->type[c] == NUMERICOID ? SVEC_DATUM : sift_agg_class(f->type[c]) == SAGG_C_F64 ? SVEC_F64 : sift_agg_class(f->type[c]) == SAGG_C_TEXT ? SVEC_STRVIEW : SVEC_I64;
+		ev[c].typid = ev[c].type == SVEC_DATUM ? f->type[c] : InvalidOid;
+		ev[c].typlen = ev[c].type == SVEC_DATUM ? f->typlen[c] : 0;
+		ev[c].typbyval = ev[c].type == SVEC_DATUM && f->typbyval[c];
 		ev[c].data = MemoryContextAllocAligned(cx, (Size) Max(room, 1) * sift_gather_width(ev[c].type) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 		ev[c].valid = MemoryContextAllocZero(cx, ((room + 63) / 64 + 1) * sizeof(uint64));
 		ev[c].all_valid = false;

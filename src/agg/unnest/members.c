@@ -182,9 +182,16 @@ sift_agg_elem_read_type(const SiftAggXElem *e, int c)
 SiftVec
 sift_agg_elem_col_vec(const SiftAggXElem *e, int c, SiftVecType type, const void *data, const uint64 *valid, uint32 n, MemoryContext cx)
 {
+	SiftVec		v = {.type = type,.data = unconstify(void *, data),.valid = unconstify(uint64 *, valid),.all_valid = false};
+
 	if (OidIsValid(e->col_valid_type[c]))
-		data = MemoryContextAllocAligned(cx, (Size) Max(n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
-	return (SiftVec) {.type = type,.data = unconstify(void *, data),.valid = unconstify(uint64 *, valid),.all_valid = false};
+		v.data = MemoryContextAllocAligned(cx, (Size) Max(n, 1) * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+	if (type == SVEC_DATUM)
+	{
+		v.typid = e->col_type[c];
+		get_typlenbyval(v.typid, &v.typlen, &v.typbyval);
+	}
+	return v;
 }
 
 bool

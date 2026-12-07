@@ -151,6 +151,8 @@ typedef struct SiftAggRecFn
 	int			kind_slot;		/* element slot for jsonb_each kind column, or -1 */
 	uint64		ord;			/* 1-based ordinality counter across chunks of one row */
 	Oid			type[SIFT_AGG_XELEM_COLS];
+	int16		typlen[SIFT_AGG_XELEM_COLS];
+	bool		typbyval[SIFT_AGG_XELEM_COLS];
 	bool		present[SIFT_AGG_XELEM_COLS];	/* a kind column of a recordset (sift_agg_unnest_column of SIFT_AGG_ELEM_PRESENT): 1 for each element, which the function gives */
 	SiftAggElemFn fn;
 	SiftAggValueRead vread;		/* jsonb_each, jsonb_each_text: the members come with the value as the function gives it, which values() reads as the statement does */

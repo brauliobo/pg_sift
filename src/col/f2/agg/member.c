@@ -358,7 +358,9 @@ sift_f2_agg_fill_member(AggScan *s, AggCol *c, const ColView *views, const uint6
 		raises = raises != NULL ? raises : MemoryContextAllocZero(s->batch_cx, SIFT_VEC_WORDS * sizeof(uint64));
 		raises[i >> 6] |= UINT64CONST(1) << (i & 63);
 	}
-	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->cls == SAGG_C_F64 ? SVEC_F64 : c->typid == JSONBOID ? SVEC_DATUM : SVEC_I64};
+	*v = (SiftVec) {.data = v->data,.valid = c->valid,.len = n,.all_valid = false,.dense = true,
+		.type = c->typid == TEXTOID ? SVEC_STRVIEW : c->cls == SAGG_C_F64 ? SVEC_F64 : c->typid == JSONBOID ? SVEC_DATUM : SVEC_I64,
+		.typid = c->typid == JSONBOID ? JSONBOID : InvalidOid,.typlen = c->typid == JSONBOID ? -1 : 0,.typbyval = false};
 	return raises;
 }
 

@@ -5,6 +5,8 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the table */
 #include "postgres.h"
 
+#include "utils/lsyscache.h"
+
 #include "col/f2/agg/unnest/int.h"
 
 void
@@ -469,7 +471,14 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	if (kept && err != NULL)
 	{
 		for (int c = 0; c < u->nel; c++)
+		{
 			none[c].type = u->st[0].etype[c];
+			if (none[c].type == SVEC_DATUM)
+			{
+				none[c].typid = u->st[0].el->col_type[c];
+				get_typlenbyval(none[c].typid, &none[c].typlen, &none[c].typbyval);
+			}
+		}
 		emit_late_row(u, u->fv, none, row, read, err, groups ? SIFT_UN_FN_GROUPS : SIFT_UN_FN_EXISTS);
 		kept = false;
 	}
