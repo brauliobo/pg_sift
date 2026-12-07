@@ -364,9 +364,9 @@ sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Si
 }
 
 static bool
-reads_raising(Node *n, void *context)
+bqual_reads_raising(Node *n, void *context)
 {
-	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, reads_raising, context));
+	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, bqual_reads_raising, context));
 }
 
 List *
@@ -375,7 +375,7 @@ sift_agg_bq_uncast(const List *quals)
 	List	   *uncast = NIL;
 
 	foreach_ptr(Node, q, quals)
-		if (!reads_raising(q, NULL))
+		if (!bqual_reads_raising(q, NULL))
 			uncast = lappend(uncast, q);
 	if (list_length(uncast) < list_length(quals))
 		return uncast;
