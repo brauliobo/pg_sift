@@ -124,6 +124,7 @@ typedef struct SiftColDeltaDiskChain
 	BlockNumber *replace_blks;	/* superseded directory pages released when the anchor commits */
 	int			nreplace;
 	int			replace_cap;
+	volatile bool committed;
 } SiftColDeltaDiskChain;
 
 /* The protocol's host for a chain on disk, under the partition lock; the pages are written with generic WAL and the anchor is the manifest's, or the caller's to publish (capture) */

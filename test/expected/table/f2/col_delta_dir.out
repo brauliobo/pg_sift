@@ -248,6 +248,46 @@ SELECT sift_helpers.assert_eq('no row moved in the rounds', moved()::int, 0);
  no row moved in the rounds: ok
 (1 row)
 
+-- 6. P0-01: post-WAL manifest_drop_snap during CoW col_delta dir commit must NOT free live committed blocks to FSM
+UPDATE o SET status = 11, notes = 'cow1 ' || md5(id::text) || md5(id::text) WHERE id <= 300;
+UPDATE oh SET status = 11, notes = 'cow1 ' || md5(id::text) || md5(id::text) WHERE id <= 300;
+SELECT sift_helpers.assert_eq('fresh CoW directory exists before fault', pages_of('o', 47) >= 1, true);
+                  assert_eq                  
+---------------------------------------------
+ fresh CoW directory exists before fault: ok
+(1 row)
+
+SELECT sift_helpers.assert_eq('rows agree before fault', same_rows(), true);
+          assert_eq          
+-----------------------------
+ rows agree before fault: ok
+(1 row)
+
+BEGIN;
+SET LOCAL sift.test_dsm_fail = 'manifest_drop_snap';
+UPDATE o SET status = 99, notes = 'drop1 ' || md5(id::text) || md5(id::text) WHERE id BETWEEN 301 AND 600;
+COMMIT;
+ERROR:  sift test: the snapshot of the slot cannot be dropped (manifest_drop_snap)
+SELECT sift_helpers.assert_eq('sift.check clean after manifest_drop_snap', count(*)::int, 0) FROM sift.check('o'::regclass, true);
+                   assert_eq                   
+-----------------------------------------------
+ sift.check clean after manifest_drop_snap: ok
+(1 row)
+
+UPDATE o SET status = 12, notes = 'cow2 ' || md5(id::text) || md5(id::text) WHERE id BETWEEN 301 AND 600;
+UPDATE oh SET status = 12, notes = 'cow2 ' || md5(id::text) || md5(id::text) WHERE id BETWEEN 301 AND 600;
+SELECT sift_helpers.assert_eq('rows agree after post-fault update', same_rows(), true);
+               assert_eq                
+----------------------------------------
+ rows agree after post-fault update: ok
+(1 row)
+
+SELECT sift_helpers.assert_eq('sift.check clean after post-fault update', count(*)::int, 0) FROM sift.check('o'::regclass, true);
+                  assert_eq                   
+----------------------------------------------
+ sift.check clean after post-fault update: ok
+(1 row)
+
 DROP SCHEMA f2cdd CASCADE;
 DROP EXTENSION pageinspect;
 DROP EXTENSION pg_sift_helpers;

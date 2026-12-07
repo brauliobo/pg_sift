@@ -87,6 +87,21 @@ SELECT sift_helpers.assert_eq('rows agree after the rounds', same_rows(), true);
 SELECT sift_helpers.assert_eq('sift.check is clean', count(*)::int, 0) FROM sift.check('o'::regclass);
 SELECT sift_helpers.assert_eq('no row moved in the rounds', moved()::int, 0);
 
+-- 6. P0-01: post-WAL manifest_drop_snap during CoW col_delta dir commit must NOT free live committed blocks to FSM
+UPDATE o SET status = 11, notes = 'cow1 ' || md5(id::text) || md5(id::text) WHERE id <= 300;
+UPDATE oh SET status = 11, notes = 'cow1 ' || md5(id::text) || md5(id::text) WHERE id <= 300;
+SELECT sift_helpers.assert_eq('fresh CoW directory exists before fault', pages_of('o', 47) >= 1, true);
+SELECT sift_helpers.assert_eq('rows agree before fault', same_rows(), true);
+BEGIN;
+SET LOCAL sift.test_dsm_fail = 'manifest_drop_snap';
+UPDATE o SET status = 99, notes = 'drop1 ' || md5(id::text) || md5(id::text) WHERE id BETWEEN 301 AND 600;
+COMMIT;
+SELECT sift_helpers.assert_eq('sift.check clean after manifest_drop_snap', count(*)::int, 0) FROM sift.check('o'::regclass, true);
+UPDATE o SET status = 12, notes = 'cow2 ' || md5(id::text) || md5(id::text) WHERE id BETWEEN 301 AND 600;
+UPDATE oh SET status = 12, notes = 'cow2 ' || md5(id::text) || md5(id::text) WHERE id BETWEEN 301 AND 600;
+SELECT sift_helpers.assert_eq('rows agree after post-fault update', same_rows(), true);
+SELECT sift_helpers.assert_eq('sift.check clean after post-fault update', count(*)::int, 0) FROM sift.check('o'::regclass, true);
+
 DROP SCHEMA f2cdd CASCADE;
 DROP EXTENSION pageinspect;
 DROP EXTENSION pg_sift_helpers;

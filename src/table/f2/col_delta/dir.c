@@ -409,7 +409,8 @@ sift_col_delta_disk_abort(SiftColDeltaDiskChain *d)
 {
 	if (d == NULL)
 		return;
-	disk_release_blks_quiet(d->rel, d->alloc_blks, d->nalloc);
+	if (!d->committed)
+		disk_release_blks_quiet(d->rel, d->alloc_blks, d->nalloc);
 	disk_free_tracked(d);
 }
 
@@ -446,10 +447,13 @@ disk_commit_anchor(void *ctx, const SiftColDeltaAnchor *a)
 		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, "col_delta_dir_commit") != NULL)
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: col_delta dir commit failed (col_delta_dir_commit)")));	/* check-errors: allow */
 #endif
+		d->committed = false;
+		edit.committed = &d->committed;
 		sift_manifest_commit(d->rel, &edit);
 		if (release != NULL)
 			pfree(release);
 		disk_free_tracked(d);
+		d->committed = false;
 	}
 }
 

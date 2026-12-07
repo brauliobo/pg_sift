@@ -358,9 +358,54 @@ xid_floor(void)
 }
 
 static void
-commit_anchor(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber anchor)
+commit_anchor(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber anchor, volatile bool *committed)
 {
-	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = anchor});
+	if (committed != NULL)
+		*committed = false;
+	sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = anchor,.committed = committed});
+}
+
+static void
+shm_load_sync(SiftL0Table *t, const SiftL0PageIO *io, SiftL0ShardShm *shm, Relation rel, uint64 part_id, BlockNumber dir_blk)
+{
+	if (pg_atomic_read_u32(&shm->dir_blk) == dir_blk)
+		return;
+	if (pg_atomic_read_u32(&shm->dir_blk) != NO_BLOCK)
+	{
+		uint32		held[SIFT_L0_SHARD_ABS_MAX],
+					nheld;
+		uint32		nshards;
+
+		pg_read_barrier();
+		nshards = pg_atomic_read_u32(&shm->nshards);
+		nheld = sift_l0_gc_lock_shards(&t->gc, &rel->rd_locator, part_id, nshards, held);
+		PG_TRY();
+		{
+			if (pg_atomic_read_u32(&shm->dir_blk) != dir_blk)
+				sift_l0_shm_load(io, shm, dir_blk);
+		}
+		PG_FINALLY();
+		{
+			sift_l0_gc_unlock_shards(&t->gc, held, nheld);
+		}
+		PG_END_TRY();
+	}
+	else
+		sift_l0_shm_load(io, shm, dir_blk);
+}
+
+static void
+shm_load_quiet(SiftL0Table *t, const SiftL0PageIO *io, SiftL0ShardShm *shm, Relation rel, uint64 part_id, BlockNumber dir_blk)
+{
+	SIFT_PG_TRY_QUIET();
+	{
+		shm_load_sync(t, io, shm, rel, part_id, dir_blk);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+	}
+	SIFT_PG_END_TRY_QUIET();
 }
 
 static bool
@@ -391,7 +436,7 @@ promote(Relation rel, SiftL0ShardShm *shm, uint64 part_id, const uint8 *key_lo, 
 	floor = xid_floor();
 	dir = anchor == NO_BLOCK ? sift_l0_dir_create(&h.io, SIFT_L0_SHARD_ABS_MAX, NO_BLOCK, 1, flags, floor) :
 		sift_l0_dir_promote(&h.io, anchor, SIFT_L0_SHARD_ABS_MAX, floor);
-	commit_anchor(rel, part_id, key_lo, dir);
+	commit_anchor(rel, part_id, key_lo, dir, NULL);
 	pg_atomic_write_u32(&shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	sift_l0_shm_load(&h.io, shm, dir);
 }
@@ -427,8 +472,8 @@ sift_l0_settle(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPart
 	{
 		if (!is_dir)
 			promote(rel, shm, part_id, key_lo, e->l0_slab_blk, href);
-		else if (pg_atomic_read_u32(&shm->dir_blk) != e->l0_slab_blk)
-			sift_l0_shm_load(&h.io, shm, e->l0_slab_blk);
+		else
+			shm_load_sync(t, &h.io, shm, rel, part_id, e->l0_slab_blk);
 	}
 	PG_CATCH();
 	{
@@ -450,7 +495,9 @@ typedef struct HotFlush
 	const uint8 *key_lo;
 	SiftPartDesc part;
 	bool		has_part;
+	volatile bool seal_committed;
 	volatile bool committed;
+	BlockNumber seal_dir;
 	uint32		key_sig;
 } HotFlush;
 
@@ -459,7 +506,8 @@ flush_anchor(void *ctx, BlockNumber anchor)
 {
 	HotFlush   *hf = ctx;
 
-	commit_anchor(hf->rel, hf->part_id, hf->key_lo, anchor);
+	hf->seal_dir = anchor;
+	commit_anchor(hf->rel, hf->part_id, hf->key_lo, anchor, &hf->seal_committed);
 }
 
 static void
@@ -548,8 +596,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		const BlockNumber lock = SIFT_PART_LOCK_BLKNO(hf->part_id);
 
 		f.floor = xid_floor();
-		if (pg_atomic_read_u32(&shm->dir_blk) != anchor)
-			sift_l0_shm_load(&h.io, shm, anchor);
+		shm_load_sync(t, &h.io, shm, hf->rel, hf->part_id, anchor);
 		sift_l0_flush_seal(&f, flush_anchor, hf);
 		UnlockPage(hf->rel, lock, ExclusiveLock);
 		/* check-memory: allow bounded to one micro-slab: the rows the directory held when it was sealed */
@@ -575,6 +622,11 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 		HOLD_INTERRUPTS();
 		if (hf->has_part && !hf->committed)
 			sift_compact_release_outputs_quiet(hf->rel, hf->part_id, &hf->part, 1);
+		if (hf->seal_committed && f.active_dir == NO_BLOCK)
+		{
+			f.active_dir = hf->seal_dir;
+			shm_load_quiet(t, &h.io, shm, hf->rel, hf->part_id, f.active_dir);
+		}
 		if (f.active_dir != NO_BLOCK && !hf->committed)
 			requeue_draining_flush(hf->rel, hf->part_id, shm);
 		if (rb != NULL)
@@ -593,7 +645,7 @@ sift_l0_hot_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftP
 {
 	SiftL0Table *t;
 	SiftL0ShardShm *shm;
-	HotFlush hf = {.rel = rel,.part_id = part_id,.key_lo = key_lo,.key_sig = sift_f2_spec_key_sig(spec)};
+	HotFlush hf = {.rel = rel,.part_id = part_id,.key_lo = key_lo,.seal_dir = NO_BLOCK,.key_sig = sift_f2_spec_key_sig(spec)};
 
 	if (!sift_l0_slab_is_dir(rel, part_id, anchor))
 		return false;

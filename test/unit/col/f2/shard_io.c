@@ -16,8 +16,12 @@ static PGAlignedBlock dir_page;
 static bool fail_read;
 static const RelFileLocator *noted;
 static bool fail_write_part;
+static bool fail_phase1_commit;
+static bool phase1_post_commit;
 static int	released_outputs;
 static int	requeued_flushes;
+static int	lock_shards_calls;
+static int	unlock_shards_calls;
 
 static const char *
 read_dir(void *ctx, BlockNumber blk, SiftPageType type)
@@ -154,6 +158,12 @@ sift_manifest_commit(Relation rel, const SiftManifestEdit *edit)
 {
 	if (edit->add_parts != NULL)
 		pg_re_throw();
+	if (fail_phase1_commit)
+	{
+		if (phase1_post_commit && edit->committed != NULL)
+			*edit->committed = true;
+		pg_re_throw();
+	}
 	return 1;
 }
 
@@ -186,12 +196,14 @@ sift_page_seal(Page page)
 uint32
 sift_l0_gc_lock_shards(SiftL0GroupCommit *gc, const RelFileLocator *loc, uint64 part_id, uint32 nshards, uint32 *held)
 {
+	lock_shards_calls++;
 	return 0;
 }
 
 void
 sift_l0_gc_unlock_shards(SiftL0GroupCommit *gc, const uint32 *held, uint32 nheld)
 {
+	unlock_shards_calls++;
 }
 
 void
@@ -244,6 +256,21 @@ test_failed_flush(bool read_error)
 				"a failed flush gives its hot entry back: %d held, %u pins", nheld, pg_atomic_read_u32(&entry.active));
 }
 
+static void
+init_stub_dir(void)
+{
+	memset(stub_pages, 0, sizeof(stub_pages));
+	((PageHeader) dir_page.data)->pd_special = ((PageHeader) dir_page.data)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
+	((PageHeader) dir_page.data)->pd_lower = SIFT_PAGE_DATA_OFFSET;
+	((PageHeader) stub_pages[8].data)->pd_special = ((PageHeader) stub_pages[8].data)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
+	((PageHeader) stub_pages[8].data)->pd_lower = SIFT_PAGE_DATA_OFFSET;
+	next_stub_blk = 10;
+	SIFT_L0_SL(dir_page.data)->flags = SIFT_L0_SLAB_SHARD_DIR;
+	SIFT_L0_DIR(dir_page.data)->dir_magic = SIFT_L0_SHARD_DIR_MAGIC;
+	SIFT_L0_DIR(dir_page.data)->nshards = 1;
+	SIFT_L0_DIR(dir_page.data)->slab_tail[0] = 8;
+}
+
 /* P0-03: Phase-2 error after seal releases hf->part and re-requests SIFT_L0_FLUSH_ASYNC without losing FLUSH_RUNNING */
 static void
 test_phase2_error_requeues_and_releases_part(void)
@@ -252,25 +279,17 @@ test_phase2_error_requeues_and_releases_part(void)
 
 	for (int i = 0; i < 2; i++)
 	{
-		HotFlush	hf = {.rel = &rel,.part_id = 1};
+		HotFlush	hf = {.rel = &rel,.part_id = 1,.seal_dir = NO_BLOCK};
 		volatile bool failed = false;
 
 		fail_seal_mode = true;
 		fail_read = false;
 		fail_write_part = false;
+		fail_phase1_commit = false;
 		released_outputs = 0;
 		requeued_flushes = 0;
 		noted = NULL;
-		memset(stub_pages, 0, sizeof(stub_pages));
-		((PageHeader) dir_page.data)->pd_special = ((PageHeader) dir_page.data)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-		((PageHeader) dir_page.data)->pd_lower = SIFT_PAGE_DATA_OFFSET;
-		((PageHeader) stub_pages[8].data)->pd_special = ((PageHeader) stub_pages[8].data)->pd_upper = BLCKSZ - MAXALIGN(sizeof(SiftPageOpaqueData));
-		((PageHeader) stub_pages[8].data)->pd_lower = SIFT_PAGE_DATA_OFFSET;
-		next_stub_blk = 10;
-		SIFT_L0_SL(dir_page.data)->flags = SIFT_L0_SLAB_SHARD_DIR;
-		SIFT_L0_DIR(dir_page.data)->dir_magic = SIFT_L0_SHARD_DIR_MAGIC;
-		SIFT_L0_DIR(dir_page.data)->nshards = 1;
-		SIFT_L0_DIR(dir_page.data)->slab_tail[0] = 8;
+		init_stub_dir();
 		pg_atomic_init_u32(&entry.dir_blk, 7);
 		pg_atomic_init_u32(&entry.active, 1);
 		pg_atomic_init_u32(&entry.flush_wanted, init_wants[i]);
@@ -297,6 +316,103 @@ test_phase2_error_requeues_and_releases_part(void)
 	}
 }
 
+/* P0-03: Phase-1 post-commit error installs active dir under lock_shards and requeues; pre-commit error leaves old_dir without requeue */
+static void
+test_phase1_commit_faults(void)
+{
+	for (int post = 0; post < 2; post++)
+	{
+		HotFlush	hf = {.rel = &rel,.part_id = 1,.seal_dir = NO_BLOCK};
+		volatile bool failed = false;
+
+		fail_seal_mode = true;
+		fail_read = false;
+		fail_write_part = false;
+		fail_phase1_commit = true;
+		phase1_post_commit = post != 0;
+		released_outputs = 0;
+		requeued_flushes = 0;
+		lock_shards_calls = 0;
+		unlock_shards_calls = 0;
+		noted = NULL;
+		init_stub_dir();
+		pg_atomic_init_u32(&entry.dir_blk, 7);
+		pg_atomic_init_u32(&entry.nshards, 1);
+		pg_atomic_init_u32(&entry.active, 1);
+		pg_atomic_init_u32(&entry.flush_wanted, SIFT_L0_FLUSH_NONE);
+
+		PG_TRY();
+		{
+			flush_shared(&hf, NULL, &t, hold(&entry), 7);
+		}
+		PG_CATCH();
+		{
+			failed = true;
+		}
+		PG_END_TRY();
+		fail_seal_mode = false;
+		fail_phase1_commit = false;
+		phase1_post_commit = false;
+
+		SIFT_CHECK(failed);
+		if (post)
+		{
+			SIFT_CHECKF(hf.seal_committed && hf.seal_dir != NO_BLOCK && pg_atomic_read_u32(&entry.dir_blk) == hf.seal_dir,
+						"Phase-1 post-commit throw syncs shm->dir_blk (%u) to committed anchor (%u)",
+						pg_atomic_read_u32(&entry.dir_blk), hf.seal_dir);
+			SIFT_CHECKF(lock_shards_calls == 1 && unlock_shards_calls == 1,
+						"Phase-1 post-commit shm sync holds shard locks (%d/%d)", lock_shards_calls, unlock_shards_calls);
+			SIFT_CHECKF(requeued_flushes == 1, "Phase-1 post-commit throw requeues draining flush (%d)", requeued_flushes);
+		}
+		else
+		{
+			SIFT_CHECKF(!hf.seal_committed && pg_atomic_read_u32(&entry.dir_blk) == 7,
+						"Phase-1 pre-commit throw keeps shm->dir_blk at old_dir 7 (got %u)", pg_atomic_read_u32(&entry.dir_blk));
+			SIFT_CHECKF(lock_shards_calls == 0 && unlock_shards_calls == 0,
+						"Phase-1 pre-commit throw takes no shard locks (%d/%d)", lock_shards_calls, unlock_shards_calls);
+			SIFT_CHECKF(requeued_flushes == 0, "Phase-1 pre-commit throw does not requeue (%d)", requeued_flushes);
+		}
+		SIFT_CHECKF(nheld == 0 && pg_atomic_read_u32(&entry.active) == 0,
+					"hot entry unpinned after Phase-1 failure");
+	}
+}
+
+/* P0-03: desynced shm->dir_blk != NO_BLOCK guards sift_l0_shm_load with shard locks */
+static void
+test_desynced_shm_load_locks_shards(void)
+{
+	HotFlush	hf = {.rel = &rel,.part_id = 1,.seal_dir = NO_BLOCK};
+	volatile bool failed = false;
+
+	fail_seal_mode = true;
+	fail_read = false;
+	fail_write_part = true;
+	fail_phase1_commit = false;
+	lock_shards_calls = 0;
+	unlock_shards_calls = 0;
+	init_stub_dir();
+	pg_atomic_init_u32(&entry.dir_blk, 3);
+	pg_atomic_init_u32(&entry.nshards, 1);
+	pg_atomic_init_u32(&entry.active, 1);
+
+	PG_TRY();
+	{
+		flush_shared(&hf, NULL, &t, hold(&entry), 7);
+	}
+	PG_CATCH();
+	{
+		failed = true;
+	}
+	PG_END_TRY();
+	fail_seal_mode = false;
+	fail_write_part = false;
+
+	SIFT_CHECK(failed);
+	SIFT_CHECKF(lock_shards_calls >= 2 && lock_shards_calls == unlock_shards_calls,
+				"desynced shm_load and flush_seal both lock/unlock shards symmetrically (%d/%d)",
+				lock_shards_calls, unlock_shards_calls);
+}
+
 #endif
 
 int
@@ -310,6 +426,8 @@ main(void)
 		test_failed_flush(true);
 	test_failed_flush(false);
 	test_phase2_error_requeues_and_releases_part();
+	test_phase1_commit_faults();
+	test_desynced_shm_load_locks_shards();
 #endif
 	return sift_check_summary();
 }
