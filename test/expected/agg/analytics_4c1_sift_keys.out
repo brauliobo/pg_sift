@@ -7,7 +7,6 @@ SET LOCAL work_mem = '512kB';
 SET LOCAL max_parallel_workers_per_gather = 0;
 SET LOCAL jit = off;
 SET LOCAL sift.agg_force = off;
-SET LOCAL sift.test_create_format1 = off;
 CREATE TEMP TABLE entities (
   id int PRIMARY KEY,
   kind text NOT NULL
@@ -544,4 +543,196 @@ FROM (VALUES
  4C-1_raise_strict_jpe    | 22039  | 22039    | t
 (3 rows)
 
+-- Scan counts of the lookup index include the hidden arms of Sift Two-Level Aggregate.
+CREATE FUNCTION pg_temp.mapped_rows(predicate text, map_filter text, max_rows int)
+RETURNS text LANGUAGE sql AS $$
+SELECT format($q$
+  SELECT bf.id, bf.entity_id, bf.bucket_period,
+         CASE WHEN jsonb_exists(bf.items, 'mapped') THEN o.cat ELSE rm.mapped_cat END AS cat,
+         CASE WHEN jsonb_exists(bf.items, 'mapped') THEN o.sub ELSE rm.mapped_sub END AS sub,
+         o.score
+  FROM base_facts bf
+  CROSS JOIN LATERAL (
+    SELECT cat, sub, score
+    FROM jsonb_to_recordset(bf.items['entries']) AS o(cat text, sub text, pol text, score float8)
+    WHERE score IS NOT NULL
+  ) o
+  LEFT JOIN LATERAL (
+    SELECT lm.mapped_cat, lm.mapped_sub
+    FROM label_maps lm
+    WHERE coalesce(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+      AND lm.entity_kind = bf.entity_kind AND lm.cat = o.cat AND lm.sub = o.sub
+      AND NOT jsonb_exists(bf.items, 'mapped') AND %2$s
+    LIMIT %3$s
+  ) rm ON true
+  WHERE (CASE WHEN jsonb_exists(bf.items, 'mapped') THEN o.cat ELSE rm.mapped_cat END) IS NOT NULL
+    AND %1$s
+$q$, predicate, map_filter, max_rows);
+$$;
+CREATE FUNCTION pg_temp.aggregate_arm(arm_source text, with_sub bool)
+RETURNS text LANGUAGE sql AS $$
+SELECT format('SELECT id, entity_id, bucket_period, cat, %s AS sub, avg(score) AS score, count(id) AS cnt
+               FROM %I GROUP BY %s',
+              CASE WHEN with_sub THEN 'sub' ELSE 'NULL::text' END, arm_source,
+              CASE WHEN with_sub THEN '1,2,3,4,5' ELSE '1,2,3,4' END);
+$$;
+CREATE FUNCTION pg_temp.query_of(variant text, entity_filter text DEFAULT 'true')
+RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  first_arm text := pg_temp.aggregate_arm('mapped_rows', true);
+  second_arm text := pg_temp.aggregate_arm('mapped_rows', false);
+  other_rows text;
+BEGIN
+  IF variant IN ('predicate', 'lookup filter', 'limit') THEN
+    other_rows := pg_temp.mapped_rows(
+      CASE WHEN variant = 'predicate' THEN 'o.score >= 7' ELSE 'true' END,
+      CASE WHEN variant = 'lookup filter' THEN 'lm.mapped_cat = ''cat_a''' ELSE 'lm.mapped_cat IS NOT NULL' END,
+      CASE WHEN variant = 'limit' THEN 2 ELSE 1 END);
+    second_arm := pg_temp.aggregate_arm('other_rows', false);
+  END IF;
+  RETURN format($q$
+WITH scoped_entities AS MATERIALIZED (
+  SELECT e.* FROM entities e
+  WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+),
+periods AS MATERIALIZED (
+  SELECT * FROM (VALUES ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+                        ('p0', daterange('2024-07-01', '2025-06-30', '[]'))) AS p(period, rng)
+),
+base_facts AS (
+  SELECT f.*, p.period AS bucket_period, e.kind AS entity_kind
+  FROM facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  JOIN scoped_entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+    AND %1$s
+),
+mapped_rows AS %6$s (%2$s),
+%3$s
+arms AS (
+  %4$s
+  UNION ALL
+  %5$s
+  UNION ALL
+  SELECT bf.id, bf.entity_id, bf.bucket_period, NULL::text, NULL::text, avg(o.score), count(bf.id)
+  FROM base_facts bf
+  CROSS JOIN LATERAL (
+    SELECT score FROM jsonb_to_recordset(bf.items['entries']) AS o(cat text, sub text, pol text, score float8)
+    WHERE score IS NOT NULL
+  ) o
+  GROUP BY 1,2,3
+)
+SELECT cat, sub, bucket_period, sum(cnt), round(avg(score)::numeric, 6) AS avg_score, count(DISTINCT id)
+FROM arms
+GROUP BY 1,2,3
+$q$, entity_filter, pg_temp.mapped_rows('true', 'lm.mapped_cat IS NOT NULL', 1),
+     CASE WHEN other_rows IS NOT NULL THEN format('other_rows AS NOT MATERIALIZED (%s),', other_rows) END,
+     CASE WHEN variant = 'subset first' THEN second_arm ELSE first_arm END,
+     CASE WHEN variant = 'subset first' THEN first_arm ELSE second_arm END,
+     CASE WHEN other_rows IS NULL THEN 'MATERIALIZED' ELSE 'NOT MATERIALIZED' END);
+END;
+$$;
+CREATE FUNCTION pg_temp.verify(variant text, q text, lookup_index regclass DEFAULT 'label_maps_uniq')
+RETURNS TABLE (test text, arms int, searches bigint, parity bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  plan_line text;
+  before_searches bigint := pg_stat_get_xact_numscans(lookup_index);
+BEGIN
+  test := variant;
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  FOR plan_line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
+    IF plan_line ~ 'Input Aggregate Count: ' THEN
+      arms := substring(plan_line from 'Input Aggregate Count: (\d+)')::int;
+    END IF;
+  END LOOP;
+  searches := pg_stat_get_xact_numscans(lookup_index) - before_searches;
+  EXECUTE 'CREATE TEMP TABLE sift_result ON COMMIT DROP AS ' || q;
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  EXECUTE 'CREATE TEMP TABLE pg_result ON COMMIT DROP AS ' || q;
+  SELECT NOT EXISTS (
+    (TABLE sift_result EXCEPT ALL TABLE pg_result)
+    UNION ALL
+    (TABLE pg_result EXCEPT ALL TABLE sift_result)
+  ) INTO parity;
+  DROP TABLE sift_result, pg_result;
+  RETURN NEXT;
+END;
+$$;
+\pset format unaligned
+SELECT checks.* FROM (VALUES ('superset first'), ('subset first'), ('predicate'), ('lookup filter'), ('limit')) t(variant)
+CROSS JOIN LATERAL pg_temp.verify(variant, pg_temp.query_of(variant)) checks;
+test|arms|searches|parity
+superset first|3|3|t
+subset first|3|6|t
+predicate|3|6|t
+lookup filter|3|6|t
+limit||6|t
+(5 rows)
+SELECT * FROM pg_temp.verify('lateral rescan',
+  'SELECT v.id, q.* FROM (VALUES (1), (8)) AS v(id) CROSS JOIN LATERAL (' ||
+  pg_temp.query_of('superset first', 'f.entity_id <= v.id') || ') q');
+test|arms|searches|parity
+lateral rescan||3|t
+(1 row)
+CREATE FUNCTION pg_temp.check_prepared()
+RETURNS TABLE (first_parity bool, second_parity bool, values_differ bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  q text := 'SELECT jsonb_agg(t ORDER BY cat, sub, bucket_period) FROM (' ||
+            pg_temp.query_of('superset first', 'f.entity_id <= $1') || ') t';
+  first_pg jsonb;
+  second_pg jsonb;
+  first_sift jsonb;
+  second_sift jsonb;
+BEGIN
+  SET LOCAL plan_cache_mode = force_generic_plan;
+  SET LOCAL sift.enable_agg = off;
+  EXECUTE 'PREPARE pg_arm(int) AS ' || q;
+  EXECUTE 'EXECUTE pg_arm(4)' INTO first_pg;
+  EXECUTE 'EXECUTE pg_arm(8)' INTO second_pg;
+
+  SET LOCAL sift.enable_agg = on;
+  EXECUTE 'PREPARE sift_arm(int) AS ' || q;
+  EXECUTE 'EXECUTE sift_arm(4)' INTO first_sift;
+  EXECUTE 'EXECUTE sift_arm(8)' INTO second_sift;
+  DEALLOCATE pg_arm;
+  DEALLOCATE sift_arm;
+  RETURN QUERY SELECT first_sift IS NOT DISTINCT FROM first_pg,
+                      second_sift IS NOT DISTINCT FROM second_pg,
+                      first_pg IS DISTINCT FROM second_pg;
+END;
+$$;
+SELECT * FROM pg_temp.check_prepared();
+first_parity|second_parity|values_differ
+t|t|t
+(1 row)
+-- OFFSET 0 keeps the nested loop as one dimension and Group Order puts the sort inside its key producer.
+CREATE FUNCTION pg_temp.ordered_arm(ordering text) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$
+  SELECT d.kind, count(*) AS n
+  FROM facts f JOIN (
+    SELECT kg.entity_id, lm.kind
+    FROM (SELECT entity_id FROM facts GROUP BY entity_id ORDER BY entity_id %s) kg
+    CROSS JOIN LATERAL (SELECT kind FROM entities lm WHERE lm.id = kg.entity_id LIMIT 1) lm
+    OFFSET 0
+  ) d ON d.entity_id = f.entity_id
+  GROUP BY d.kind
+$q$, ordering);
+$$;
+SET LOCAL sift.agg_force = on;
+SET LOCAL enable_seqscan = off;
+SELECT checks.* FROM (VALUES ('same order', 'ASC NULLS LAST'), ('reverse order', 'DESC NULLS LAST'),
+                             ('different NULL order', 'ASC NULLS FIRST')) t(variant, ordering)
+CROSS JOIN LATERAL pg_temp.verify(variant,
+  pg_temp.ordered_arm('ASC NULLS LAST') || ' UNION ALL ' || pg_temp.ordered_arm(ordering), 'entities_pkey') checks;
+test|arms|searches|parity
+same order||20|t
+reverse order||40|t
+different NULL order||40|t
+(3 rows)
+\pset format aligned
 ROLLBACK;

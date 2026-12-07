@@ -282,8 +282,8 @@ spec_cols_cast_ok(const SiftAggSpec *spec, Bitmapset **f8_paths)
 	return ok;
 }
 
-static bool
-spec_ord_raises(const SiftAggSpec *spec)
+bool
+sift_agg_group_order_may_raise(const SiftAggSpec *spec)
 {
 	if (spec->nord <= 0)
 		return false;
@@ -315,7 +315,7 @@ sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, b
 
 	if (skip_kids != NULL)
 		*skip_kids = spec->ext == NULL;
-	if (spec->may_raise || !spec_exprs_ok(NULL, spec, &dr) || spec_ord_raises(spec) ||
+	if (spec->may_raise || !spec_exprs_ok(NULL, spec, &dr) || sift_agg_group_order_may_raise(spec) ||
 		spec->topk != 0 || spec->ntopk > 0 || spec->topk_count != NIL || spec->skip != NULL ||
 		spec->rows || spec->prune != NULL || spec->prune_array != NULL ||
 		OidIsValid(spec->text_indexoid) ||
@@ -436,7 +436,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 		foreach_ptr(Plan, cp, ((const CustomScan *) arm_plan)->custom_plans)
 			if (sift_agg_fuse_plan_may_raise(&w, cp, 0))
 				other_raise = true;
-	if (spec_ord_raises(spec))
+	if (sift_agg_group_order_may_raise(spec))
 		other_raise = true;
 	ok = spec_cols_cast_ok(spec, &f8_paths);
 	col_f8 = (f8_paths != NULL);

@@ -4,6 +4,7 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the tables */
 #include "postgres.h"
 
+#include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
 #include "lib/stringinfo.h"
 #include "nodes/nodeFuncs.h"
@@ -11,14 +12,13 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
-#include "utils/builtins.h"
+#include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
 #include "agg/exec/int.h"
+#include "agg/fuse/keys.h"
 #include "agg/join/lookup.h"
-#include "agg/plan_id.h"
 #include "agg/scan_src.h"
-#include "agg/scope/route.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
 
@@ -118,12 +118,21 @@ sub_var_mutator(Node *n, SubVarCtx *c)
 	return expression_tree_mutator(n, sub_var_mutator, c);
 }
 
+static bool
+plain_projection(const Plan *p)
+{
+	foreach_node(TargetEntry, te, p->targetlist)
+		if (!IsA(te->expr, Var) && !IsA(te->expr, Const))
+			return false;
+	return true;
+}
+
 static const PlanState *
 unwrap_subquery(const PlanState *ps)
 {
 	while (ps != NULL && IsA(ps, SubqueryScanState))
 	{
-		if (ps->plan->qual != NIL || ps->plan->initPlan != NIL || ps->subPlan != NIL ||
+		if (!plain_projection(ps->plan) || ps->plan->qual != NIL || ps->plan->initPlan != NIL || ps->subPlan != NIL ||
 			((const SubqueryScanState *) ps)->subplan == NULL)
 			return NULL;
 		ps = ((const SubqueryScanState *) ps)->subplan;
@@ -141,7 +150,7 @@ resolve_subquery_expr(const PlanState *ps, Node *e, const PlanState **base_ps)
 		const PlanState *sub = ((const SubqueryScanState *) ps)->subplan;
 		SubVarCtx	c = {0};
 
-		if (ps->plan->qual != NIL || ps->plan->initPlan != NIL || ps->subPlan != NIL || sub == NULL)
+		if (!plain_projection(ps->plan) || ps->plan->qual != NIL || ps->plan->initPlan != NIL || ps->subPlan != NIL || sub == NULL)
 			return NULL;
 		c.scanrelid = ((const SubqueryScan *) ps->plan)->scan.scanrelid;
 		c.tlist = sub->plan->targetlist;
@@ -155,475 +164,50 @@ resolve_subquery_expr(const PlanState *ps, Node *e, const PlanState **base_ps)
 	return cur;
 }
 
-#define CANON_MAX_NL 8
-
-typedef struct CanonNlFrame
-{
-	const PlanState *nl_ps;
-	const List *nest_params;
-} CanonNlFrame;
-
 typedef struct CanonCtx
 {
-	int			next_id;
-	int		   *id_map;
-	int			id_cap;
-	int			nl_depth;
-	CanonNlFrame nl[CANON_MAX_NL];
+	const List *params;
+	Bitmapset  *cte_params;
 } CanonCtx;
 
-typedef struct CanonExprCtx
+typedef struct CanonExpr
 {
-	CanonCtx   *cx;
-	const PlanState *ps;
-	Index		scanrelid;
+	const List *params;
+	Index		rti;
 	bool		ok;
-} CanonExprCtx;
-
-static int
-canon_assign_id(CanonCtx *cx, Index rti)
-{
-	if (rti < 1 || (int) rti >= cx->id_cap)
-		return 0;
-	if (cx->id_map[rti] == 0)
-		cx->id_map[rti] = ++cx->next_id;
-	return cx->id_map[rti];
-}
-
-static Node *canon_expr(CanonCtx *cx, const PlanState *ps, Index scanrelid, Node *n, bool *ok);
+} CanonExpr;
 
 static Node *
-canon_expr_mutator(Node *n, CanonExprCtx *ec)
-{
-	if (n == NULL || !ec->ok)
-		return NULL;
-	if (IsA(n, Var))
-	{
-		const Var  *v = (const Var *) n;
-		const PlanState *ps = ec->ps;
-
-		if (v->varlevelsup != 0)
-		{
-			ec->ok = false;
-			return NULL;
-		}
-		if (ps != NULL)
-		{
-			const List *tl = NULL;
-			const PlanState *np = NULL;
-			Index		nrti = 0;
-
-			if (v->varno == OUTER_VAR || v->varno == INNER_VAR)
-			{
-				np = v->varno == OUTER_VAR ? outerPlanState(ps) : innerPlanState(ps);
-				tl = np != NULL ? np->plan->targetlist : NIL;
-			}
-			else if (IsA(ps, SubqueryScanState) && v->varno == ((const SubqueryScan *) ps->plan)->scan.scanrelid)
-			{
-				np = ((const SubqueryScanState *) ps)->subplan;
-				tl = np != NULL ? np->plan->targetlist : NIL;
-			}
-			else if (IsA(ps, IndexOnlyScanState) && v->varno == INDEX_VAR)
-			{
-				tl = ((const IndexOnlyScan *) ps->plan)->indextlist;
-				nrti = ((const Scan *) ps->plan)->scanrelid;
-			}
-			else if ((IsA(ps, HashState) || IsA(ps, LimitState)) && outerPlanState(ps) != NULL)
-				return canon_expr(ec->cx, outerPlanState(ps), 0, n, &ec->ok);
-			if (tl != NIL || v->varno == OUTER_VAR || v->varno == INNER_VAR ||
-				(IsA(ps, IndexOnlyScanState) && v->varno == INDEX_VAR))
-			{
-				if (v->varattno < 1 || v->varattno > list_length(tl))
-					return (ec->ok = false), NULL;
-				return canon_expr(ec->cx, np, nrti,
-								  (Node *) ((const TargetEntry *) list_nth(tl, v->varattno - 1))->expr,
-								  &ec->ok);
-			}
-		}
-		{
-			const Index rti = v->varno > 0 ? v->varno : (ps != NULL && IsA(ps, CustomScanState) ? 1 : ec->scanrelid);
-			Var		   *cv = copyObject((Var *) v);
-
-			cv->varno = cv->varnosyn = canon_assign_id(ec->cx, rti);
-			if (cv->varno == 0)
-				ec->ok = false;
-			return (Node *) cv;
-		}
-	}
-	if (IsA(n, Param))
-	{
-		const Param *prm = (const Param *) n;
-
-		if (prm->paramkind == PARAM_EXEC)
-			for (int i = ec->cx->nl_depth - 1; i >= 0; i--)
-				foreach_node(NestLoopParam, nlp, ec->cx->nl[i].nest_params)
-					if (nlp->paramno == prm->paramid)
-						return canon_expr(ec->cx, ec->cx->nl[i].nl_ps, 0,
-										  (Node *) nlp->paramval, &ec->ok);
-		ec->ok = false;
-		return NULL;
-	}
-	if (IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
-	{
-		ec->ok = false;
-		return NULL;
-	}
-	return expression_tree_mutator(n, canon_expr_mutator, ec);
-}
-
-static Node *
-canon_expr(CanonCtx *cx, const PlanState *ps, Index scanrelid, Node *n, bool *ok)
-{
-	CanonExprCtx ec = {.cx = cx, .ps = ps, .scanrelid = scanrelid, .ok = *ok};
-	Node	   *out = canon_expr_mutator(n, &ec);
-
-	*ok = ec.ok;
-	return out;
-}
-
-static void
-canon_agg_col(StringInfo buf, const SiftAggCol *c)
-{
-	appendStringInfo(buf, "%d:%u:%d:%u:%d:%d:%d:%d:%d:%d:%d:%d:%d",
-					 c->attno, c->typid, c->scale, c->collid, (int) c->src, c->dim, c->slot,
-					 c->jleaf, c->jmember, c->jtype, c->jsonb_cast, c->jint, c->derive);
-}
-
-static bool
-plan_canon_str_cx(const PlanState *ps, CanonCtx *cx, StringInfo buf)
-{
-	const Plan *p;
-	List	   *conds = NIL,
-			   *pred = NIL;
-	bool		ok = true;
-
-	if ((ps = unwrap_subquery(ps)) == NULL || ps->plan->initPlan != NIL || ps->subPlan != NIL)
-		return false;
-	p = ps->plan;
-	if (IsA(p, SeqScan) || IsA(p, IndexScan) || IsA(p, IndexOnlyScan))
-	{
-		const Index rti = ((const Scan *) p)->scanrelid;
-		const Oid	relid = exec_rt_fetch(rti, ps->state)->relid;
-		const int	cid = canon_assign_id(cx, rti);
-
-		if (!OidIsValid(relid) || cid == 0 || !sift_agg_plan_scan_quals(ps, &conds, &pred))
-			return false;
-		conds = list_concat_copy((List *) canon_expr(cx, ps, rti, (Node *) conds, &ok), pred);
-		if (!ok)
-			return false;
-		appendStringInfo(buf, "S%d:%u:%u:%s", cid, relid,
-						 IsA(p, IndexOnlyScan) ? ((const IndexOnlyScan *) p)->indexid : InvalidOid,
-						 nodeToString(conds));
-		return true;
-	}
-	if (IsA(p, CteScan))
-	{
-		const CteScan *cs = (const CteScan *) p;
-		const int	cid = canon_assign_id(cx, cs->scan.scanrelid);
-		Node	   *q;
-
-		if (cid == 0)
-			return false;
-		if (p->extParam != NULL)
-		{
-			int			x = -1;
-
-			while ((x = bms_next_member(p->extParam, x)) >= 0)
-				if (x != cs->cteParam)
-					return false;
-		}
-		q = canon_expr(cx, ps, cs->scan.scanrelid, (Node *) p->qual, &ok);
-		if (!ok)
-			return false;
-		appendStringInfo(buf, "C%d:%d:%s", cid, cs->ctePlanId, nodeToString(q));
-		return true;
-	}
-	if (IsA(ps, NestLoopState) || IsA(ps, HashJoinState) || IsA(ps, MergeJoinState))
-	{
-		const Join *j = (const Join *) p;
-		const PlanState *outer = outerPlanState(ps);
-		const PlanState *inner = innerPlanState(ps);
-		Node	   *jq,
-				   *pq,
-				   *hc = NULL;
-
-		if (j->jointype != JOIN_INNER || outer == NULL || inner == NULL)
-			return false;
-		appendStringInfo(buf, "J%d:%d:%d:(", nodeTag(p), j->jointype, j->inner_unique);
-		if (!plan_canon_str_cx(outer, cx, buf))
-			return false;
-		appendStringInfoString(buf, ")(");
-		if (IsA(ps, NestLoopState))
-		{
-			if (cx->nl_depth >= CANON_MAX_NL)
-				return false;
-			cx->nl[cx->nl_depth++] = (CanonNlFrame) {ps, ((const NestLoop *) p)->nestParams};
-			ok = plan_canon_str_cx(inner, cx, buf);
-			cx->nl_depth--;
-		}
-		else if (IsA(ps, HashJoinState))
-		{
-			const HashJoin *hj = (const HashJoin *) p;
-
-			if (!IsA(inner, HashState) || inner->plan->qual != NIL || inner->plan->initPlan != NIL || inner->subPlan != NIL)
-				return false;
-			hc = canon_expr(cx, ps, 0, (Node *) hj->hashclauses, &ok);
-			ok = ok && plan_canon_str_cx(outerPlanState(inner), cx, buf);
-		}
-		else
-			return false;
-		if (!ok)
-			return false;
-		jq = canon_expr(cx, ps, 0, (Node *) j->joinqual, &ok);
-		pq = canon_expr(cx, ps, 0, (Node *) j->plan.qual, &ok);
-		if (!ok)
-			return false;
-		appendStringInfo(buf, "):%s:%s:%s", nodeToString(jq), nodeToString(pq), hc != NULL ? nodeToString(hc) : "");
-		return true;
-	}
-	if (IsA(ps, CustomScanState) && sift_is_agg_family_scan((const CustomScan *) p) &&
-		strcmp(((const CustomScan *) p)->methods->CustomName, "Sift Aggregate") == 0)
-	{
-		const CustomScanState *css = (const CustomScanState *) ps;
-		const SiftAggState *st = (const SiftAggState *) ps;
-		const SiftAggSpec *sp = st->spec;
-		const SiftAggExt *x = sp->ext;
-
-		if (p->qual != NIL || !bms_is_empty(p->extParam) || sp->rows || sp->topk != 0 || sp->lock_k != 0 || sp->nparts > 0 || sp->text_indexoid != InvalidOid ||
-			sp->nsets > 0 || sp->nfuncs > 0 || sp->having || sp->constant_groups || sp->tid_range || sp->affine)
-			return false;
-		appendStringInfo(buf, "A:%u:%d:%s:%s:%s:%s:%s:%d:%d", sp->relid, sp->is_table, nodeToString(sp->indexqual),
-						 nodeToString(sp->jsonqual), nodeToString(sp->vqual), nodeToString(sp->jmembers),
-						 nodeToString(sp->pgexpr), sp->nkeys, sp->naggs);
-		if (sp->route != NULL)
-			appendStringInfo(buf, ":R%d:%d:%s", sp->route->ord, sp->route->once, nodeToString(sp->route->keys));
-		else
-			appendStringInfoString(buf, ":R0");
-		for (int i = 0; i < sp->nkeys; i++)
-		{
-			const SiftAggBin *bin = sift_agg_key_bin(sp, i);
-
-			appendStringInfoChar(buf, ',');
-			canon_agg_col(buf, &sp->key[i]);
-			if (bin != NULL)
-				appendStringInfo(buf, ":B%lld:%lld:%d", (long long) bin->stride_us, (long long) bin->origin, (int) bin->status);
-			else
-				appendStringInfoString(buf, ":B0");
-		}
-		if (sp->naggs > 0)
-		{
-			appendStringInfo(buf, ":G%d:%s:%s", sp->nfilters, nodeToString(sp->filter), nodeToString(sp->genref));
-			for (int j = 0; j < sp->naggs; j++)
-			{
-				const SiftAggCall *a = &sp->agg[j];
-				char	   *sep = a->sep != NULL ? text_to_cstring(a->sep) : NULL;
-
-				appendStringInfo(buf, ";%d:%d:%u:%s:", (int) a->kind, a->fclause, a->restype, sep != NULL ? sep : "");
-				if (sep != NULL)
-					pfree(sep);
-				canon_agg_col(buf, &a->arg);
-				appendStringInfoChar(buf, ':');
-				canon_agg_col(buf, &a->arg2);
-				appendStringInfo(buf, ":%d", a->nxcols);
-				for (int c = 0; c < a->nxcols; c++)
-				{
-					appendStringInfoChar(buf, ':');
-					canon_agg_col(buf, &a->xcol[c]);
-				}
-			}
-		}
-		if (sp->nderive > 0)
-		{
-			appendStringInfo(buf, ":D%d", sp->nderive);
-			for (int k = 0; k < sp->nderive; k++)
-			{
-				const SiftAggDerive *d = &sp->derive[k];
-
-				appendStringInfo(buf, ";%d:", (int) d->kind);
-				canon_agg_col(buf, &d->src);
-				appendStringInfo(buf, ":%lld:%d:%d:%d", (long long) d->aux, d->ncond, d->else_len, d->utf8);
-				for (int c = 0; c < d->ncond; c++)
-				{
-					appendStringInfoChar(buf, ':');
-					canon_agg_col(buf, &d->cond[c]);
-					appendStringInfo(buf, "=%lld", (long long) d->cval[c]);
-				}
-				for (int c = 0; c < d->else_len && c < SIFT_AGG_ELSE_BYTES; c++)
-					appendStringInfo(buf, ":%02x", d->else_bytes[c]);
-			}
-		}
-		if (x != NULL)
-		{
-			if (x->series.lo > 0 || x->kexpr != NIL || x->jexpr != NIL || x->resid != NIL ||
-				x->ndims != list_length(css->custom_ps))
-				return false;
-			if (x->unnest)
-			{
-				const char *ekey = x->elem.key != NULL ? x->elem.key : "";
-
-				appendStringInfo(buf, ":U%d:%d:%u:%d:%d:%zu:%s:%d:%d:%d:%d",
-								 (int) x->elem.fn, x->elem.attno, x->elem.type, x->elem.group_leaf,
-								 (int) x->elem.image, strlen(ekey), ekey, x->elem.left, x->elem.semi,
-								 (int) x->elem.vread, x->elem.ncols);
-				for (int c = 0; c < x->elem.ncols; c++)
-				{
-					const char *cname = c < list_length(x->elem_names) ? strVal(list_nth(x->elem_names, c)) : "";
-
-					appendStringInfo(buf, ",%d:%u:%d:%u:%zu:%s",
-									 x->elem.col_leaf[c], x->elem.col_type[c], x->elem.col_kind[c],
-									 x->elem.col_valid_type[c], strlen(cname), cname);
-				}
-				appendStringInfo(buf, ":%s:%s:%s:%s",
-								 nodeToString(x->where), nodeToString(x->elem_where),
-								 nodeToString(x->elem_array), nodeToString(x->heap_where));
-				if (x->nstreams > 0 || x->ntests > 0 || x->late_probe != NIL || x->late_where != NIL)
-					return false;
-			}
-			appendStringInfo(buf, ":X%d:%d", x->ndims, x->nrcol);
-			for (int c = 0; c < x->nrcol; c++)
-			{
-				appendStringInfoChar(buf, ';');
-				canon_agg_col(buf, &x->rcol[c]);
-			}
-			for (int d = 0; d < x->ndims; d++)
-			{
-				const SiftAggXDim *xd = &x->dim[d];
-
-				appendStringInfo(buf, "[%d:%d:%d:%u:%d:%d:%s", xd->mode, xd->nkeys, xd->npay, xd->null_safe,
-								 xd->first_row, xd->probed, nodeToString(x->on[d]));
-				for (int k = 0; k < xd->nkeys; k++)
-					appendStringInfo(buf, ":%d:%d:%d:%d:%d:%u:%d:%d", xd->fatt[k], xd->fsrc[k], xd->fdim[k],
-									 xd->fslot[k], xd->kx[k], xd->ktype[k], xd->kcol[k], xd->kres[k]);
-				for (int c = 0; c < xd->npay; c++)
-					appendStringInfo(buf, ":%d:%u", xd->pcol[c], xd->ptype[c]);
-				appendStringInfoChar(buf, '(');
-				if (!plan_canon_str_cx((const PlanState *) list_nth(css->custom_ps, d), cx, buf))
-					return false;
-				appendStringInfoChar(buf, ')');
-			}
-		}
-		return true;
-	}
-	return false;
-}
-
-static bool
-plan_canon_str(const PlanState *ps, StringInfo buf)
-{
-	const int	cap = ps != NULL && ps->state != NULL ? list_length(ps->state->es_range_table) + 1 : 1;
-	CanonCtx	cx = {.id_map = palloc0(cap * sizeof(int)), .id_cap = cap};
-	const bool	ok = ps != NULL && plan_canon_str_cx(ps, &cx, buf);
-
-	pfree(cx.id_map);
-	return ok;
-}
-
-typedef struct NlExprCtx
-{
-	Index		outer_relid;
-	const PlanState *outer_ps;
-	Index		inner_relid;
-	const PlanState *inner_ps;
-	const List *nest_params;
-	bool		ok;
-} NlExprCtx;
-
-static Node *
-nl_expr_mutator(Node *n, NlExprCtx *c)
+canonical_expr(Node *n, CanonExpr *c)
 {
 	if (n == NULL || !c->ok)
 		return NULL;
 	if (IsA(n, Var))
 	{
-		const Var  *v = (const Var *) n;
+		Var		   *v = copyObject((Var *) n);
 
-		if (v->varlevelsup != 0)
-		{
+		if (v->varno == c->rti && c->rti != 0)
+			v->varno = 1;
+		else if (v->varno != OUTER_VAR && v->varno != INNER_VAR && v->varno != INDEX_VAR)
 			c->ok = false;
-			return NULL;
-		}
-		if (v->varno == OUTER_VAR && c->outer_ps != NULL)
-		{
-			const PlanState *ob;
-			Node	   *oe;
-			Renumber	rn = {.to_varno = 2,.same = true};
-
-			if (v->varattno < 1 || v->varattno > list_length(c->outer_ps->plan->targetlist))
-			{
-				c->ok = false;
-				return NULL;
-			}
-			oe = resolve_subquery_expr(c->outer_ps, (Node *) ((const TargetEntry *) list_nth(c->outer_ps->plan->targetlist, v->varattno - 1))->expr, &ob);
-			if (oe == NULL || ob == NULL)
-			{
-				c->ok = false;
-				return NULL;
-			}
-			if (IsA(ob->plan, SeqScan) || IsA(ob->plan, IndexScan))
-				rn.scanrelid = ((const Scan *) ob->plan)->scanrelid;
-			else if (IsA(ob->plan, CustomScan))
-			{
-				if (IsA(oe, Var))
-				{
-					Var		   *ov = copyObject((Var *) oe);
-
-					ov->varno = ov->varnosyn = 2;
-					return (Node *) ov;
-				}
-				c->ok = false;
-				return NULL;
-			}
-			else
-			{
-				c->ok = false;
-				return NULL;
-			}
-			oe = renumber(oe, &rn);
-			c->ok &= rn.same;
-			return oe;
-		}
-		if (v->varno == INNER_VAR && c->inner_ps != NULL)
-		{
-			const PlanState *ib;
-			Node	   *ie;
-			Renumber	rn = {.same = true};
-
-			if (v->varattno < 1 || v->varattno > list_length(c->inner_ps->plan->targetlist))
-			{
-				c->ok = false;
-				return NULL;
-			}
-			ie = resolve_subquery_expr(c->inner_ps, (Node *) ((const TargetEntry *) list_nth(c->inner_ps->plan->targetlist, v->varattno - 1))->expr, &ib);
-			if (ie == NULL || ib == NULL || (!IsA(ib->plan, SeqScan) && !IsA(ib->plan, IndexScan)))
-			{
-				c->ok = false;
-				return NULL;
-			}
-			rn.scanrelid = ((const Scan *) ib->plan)->scanrelid;
-			ie = renumber(ie, &rn);
-			c->ok &= rn.same;
-			return ie;
-		}
-		if (c->inner_relid != 0 && v->varno == c->inner_relid)
-		{
-			Var		   *iv = copyObject((Var *) v);
-
-			iv->varno = iv->varnosyn = 1;
-			return (Node *) iv;
-		}
-		c->ok = false;
-		return NULL;
+		c->ok &= v->varlevelsup == 0;
+		v->varnosyn = v->varattnosyn = 0;
+		v->varnullingrels = NULL;
+		return (Node *) v;
 	}
 	if (IsA(n, Param))
 	{
-		const Param *prm = (const Param *) n;
+		Param	   *prm = copyObject((Param *) n);
 
+		if (prm->paramkind == PARAM_EXTERN)
+			return (Node *) prm;
 		if (prm->paramkind == PARAM_EXEC)
-		{
-			foreach_node(NestLoopParam, nlp, c->nest_params)
+			foreach_node(NestLoopParam, nlp, c->params)
 				if (nlp->paramno == prm->paramid)
-					return nl_expr_mutator((Node *) nlp->paramval, c);
-		}
+				{
+					prm->paramid = foreach_current_index(nlp);
+					return (Node *) prm;
+				}
 		c->ok = false;
 		return NULL;
 	}
@@ -632,89 +216,302 @@ nl_expr_mutator(Node *n, NlExprCtx *c)
 		c->ok = false;
 		return NULL;
 	}
-	return expression_tree_mutator(n, nl_expr_mutator, c);
+	return expression_tree_mutator(n, canonical_expr, c);
 }
 
 static bool
-nestloop_open(const NestLoopState *nls, const SiftAggXDim *xd, List *kexprs, List *pexprs, List **key_out, List **pay_out, List **qual_out, char **sig_out)
+canon_node(StringInfo buf, Node *n, CanonExpr *c)
 {
-	const NestLoop *nl = (const NestLoop *) nls->js.ps.plan;
-	const PlanState *outer_raw = outerPlanState(nls);
-	const PlanState *inner_raw = innerPlanState(nls);
-	const PlanState *outer = unwrap_subquery(outer_raw);
-	const PlanState *inner = unwrap_subquery(inner_raw);
-	const PlanState *inner_leaf;
-	bool		limit_one = false;
-	List	   *conds = NIL,
-			   *pred = NIL,
-			   *orderby = NIL,
-			   *orderby_ops = NIL;
-	Oid			inner_relid,
-				inner_indexid = InvalidOid;
-	int			inner_dir = 0;
-	NlExprCtx	ctx = {.outer_ps = outer_raw,.nest_params = nl->nestParams,.ok = true};
-	StringInfoData buf;
+	Node	   *canon = canonical_expr(n, c);
 
-	if (nl->join.jointype != JOIN_INNER || nl->join.plan.qual != NIL || nl->join.joinqual != NIL ||
-		nl->join.plan.initPlan != NIL || nls->js.ps.subPlan != NIL || outer == NULL || inner == NULL)
+	if (!c->ok || contain_volatile_functions(n))
 		return false;
-	if (IsA(inner, LimitState))
-	{
-		const Limit *lim = (const Limit *) inner->plan;
-		const Const *lc;
+	appendStringInfo(buf, ":%s", nodeToString(canon));
+	return true;
+}
 
-		if (lim->limitOption != LIMIT_OPTION_COUNT || lim->limitOffset != NULL || lim->limitCount == NULL ||
-			lim->plan.qual != NIL || lim->plan.initPlan != NIL || inner->subPlan != NIL)
+static bool
+canon_projection(StringInfo buf, const Plan *p, CanonExpr *c)
+{
+	if (expression_returns_set((Node *) p->targetlist))
+		return false;
+	foreach_node(TargetEntry, te, p->targetlist)
+	{
+		appendStringInfo(buf, ":%d", te->resno);
+		if (!canon_node(buf, (Node *) te->expr, c))
 			return false;
-		lc = (const Const *) eval_const_expressions(NULL, lim->limitCount);
-		if (lc == NULL || !IsA(lc, Const) || lc->constisnull || lc->consttype != INT8OID || DatumGetInt64(lc->constvalue) != 1)
+	}
+	return true;
+}
+
+static bool
+volatile_func(Oid funcid, void *arg)
+{
+	return func_volatile(funcid) == PROVOLATILE_VOLATILE;
+}
+
+static bool
+unsafe_private_expr(Node *n, void *arg)
+{
+	if (n == NULL || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList) ||
+		IsA(n, Integer) || IsA(n, Float) || IsA(n, String) || IsA(n, Boolean) || IsA(n, BitString))
+		return false;
+	if (IsA(n, Param))
+		return ((const Param *) n)->paramkind != PARAM_EXTERN;
+	return IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, NextValueExpr) ||
+		check_functions_in_node(n, volatile_func, NULL) || expression_tree_walker(n, unsafe_private_expr, arg);
+}
+
+static bool
+canon_scan(StringInfo buf, const Scan *scan, EState *estate, CanonExpr *c)
+{
+	const Plan *p = &scan->plan;
+
+	appendStringInfo(buf, ":%u", exec_rt_fetch(scan->scanrelid, estate)->relid);
+	if (IsA(p, IndexScan))
+	{
+		const IndexScan *ix = (const IndexScan *) p;
+
+		appendStringInfo(buf, ":%u:%d:%s", ix->indexid, ix->indexorderdir, nodeToString(ix->indexorderbyops));
+		return canon_node(buf, (Node *) ix->indexqual, c) && canon_node(buf, (Node *) ix->indexqualorig, c) &&
+			canon_node(buf, (Node *) ix->indexorderby, c) && canon_node(buf, (Node *) ix->indexorderbyorig, c);
+	}
+	if (IsA(p, IndexOnlyScan))
+	{
+		const IndexOnlyScan *ix = (const IndexOnlyScan *) p;
+
+		appendStringInfo(buf, ":%u:%d", ix->indexid, ix->indexorderdir);
+		return canon_node(buf, (Node *) ix->indexqual, c) && canon_node(buf, (Node *) ix->recheckqual, c) &&
+			canon_node(buf, (Node *) ix->indexorderby, c) && canon_node(buf, (Node *) ix->indextlist, c);
+	}
+	return true;
+}
+
+static bool
+canon_nest_params(StringInfo buf, const List *params, CanonExpr *c)
+{
+	appendStringInfo(buf, ":%d", list_length(params));
+	foreach_node(NestLoopParam, nlp, params)
+		if (!canon_node(buf, (Node *) nlp->paramval, c))
 			return false;
-		limit_one = true;
-		inner_leaf = unwrap_subquery(outerPlanState(inner));
-		ctx.inner_ps = outerPlanState(inner);
+	return true;
+}
+
+static bool plan_canon_str_cx(const PlanState *ps, CanonCtx *cx, StringInfo buf);
+
+static bool
+canon_join(const PlanState *ps, CanonCtx *cx, StringInfo buf, CanonExpr *c)
+{
+	const Join *j = (const Join *) ps->plan;
+	CanonCtx	inner;
+
+	appendStringInfo(buf, ":%d:%d", j->jointype, j->inner_unique);
+	if (!canon_node(buf, (Node *) j->joinqual, c) || !plan_canon_str_cx(outerPlanState(ps), cx, buf))
+		return false;
+	inner = *cx;
+	if (IsA(j, NestLoop))
+	{
+		const NestLoop *nl = (const NestLoop *) j;
+
+		inner.params = list_concat_copy(cx->params, nl->nestParams);
+		if (!canon_nest_params(buf, nl->nestParams, c))
+			return false;
 	}
 	else
 	{
-		inner_leaf = inner;
-		ctx.inner_ps = inner_raw;
-	}
-	if (inner_leaf == NULL || !(IsA(inner_leaf->plan, SeqScan) || IsA(inner_leaf->plan, IndexScan)) ||
-		inner_leaf->plan->initPlan != NIL || inner_leaf->subPlan != NIL)
-		return false;
-	if (IsA(inner_leaf->plan, IndexOnlyScan) || !sift_agg_plan_scan_quals(inner_leaf, &conds, &pred))
-		return false;
-	inner_relid = exec_rt_fetch(((const Scan *) inner_leaf->plan)->scanrelid, nls->js.ps.state)->relid;
-	if (!OidIsValid(inner_relid))
-		return false;
-	ctx.inner_relid = ((const Scan *) inner_leaf->plan)->scanrelid;
-	if (limit_one && IsA(inner_leaf->plan, IndexScan))
-	{
-		const IndexScan *ix = (const IndexScan *) inner_leaf->plan;
+		const HashJoin *hj = (const HashJoin *) j;
 
-		if (ix->indexorderby != NIL && ix->indexorderbyorig == NIL)
+		appendStringInfo(buf, ":%s:%s", nodeToString(hj->hashoperators), nodeToString(hj->hashcollations));
+		if (!canon_node(buf, (Node *) hj->hashclauses, c) || !canon_node(buf, (Node *) hj->hashkeys, c))
 			return false;
-		inner_indexid = ix->indexid;
-		inner_dir = (int) ix->indexorderdir;
-		orderby = ix->indexorderbyorig != NIL ? (List *) nl_expr_mutator((Node *) ix->indexorderbyorig, &ctx) : NIL;
-		orderby_ops = ix->indexorderbyops;
 	}
-	*qual_out = list_concat_copy((List *) nl_expr_mutator((Node *) conds, &ctx), pred);
-	*key_out = (List *) nl_expr_mutator((Node *) kexprs, &ctx);
-	*pay_out = (List *) nl_expr_mutator((Node *) pexprs, &ctx);
-	if (!ctx.ok || contain_volatile_functions((Node *) list_make4(*qual_out, *key_out, *pay_out, orderby)))
+	const bool	ok = plan_canon_str_cx(innerPlanState(ps), &inner, buf);
+
+	cx->cte_params = inner.cte_params;
+	return ok;
+}
+
+static bool
+canon_agg(const SiftAggState *st, CanonCtx *cx, StringInfo buf, CanonExpr *c)
+{
+	const CustomScan *cs = (const CustomScan *) st->css.ss.ps.plan;
+	const Plan *p = &cs->scan.plan;
+	const SiftAggSpec *sp = st->spec;
+	const SiftAggExt *x = sp->ext;
+	const TupleDesc desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
+
+	if (sp->rows || sp->topk != 0 || sp->lock_k != 0 || sp->par_strategy != 0 ||
+		sp->nparts > 0 || sp->prune != NULL || sp->prune_array != NULL || st->pg_fallback != NULL ||
+		(x != NULL ? x->ndims : 0) != list_length(st->css.custom_ps) ||
+		sift_agg_group_order_may_raise(sp) || unsafe_private_expr((Node *) cs->custom_private, NULL))
 		return false;
-	initStringInfo(&buf);
-	appendStringInfo(&buf, "NL:%d:%u:%d:%u:%d:%s:%s:(", limit_one, inner_relid,
-					 limit_one ? (int) nodeTag(inner_leaf->plan) : 0,
-					 inner_indexid, inner_dir, nodeToString(orderby), nodeToString(orderby_ops));
-	if (!plan_canon_str(outer_raw, &buf))
+	/* The executor's packed spec includes predicates, streams, row tests and group order. */
+	appendStringInfo(buf, ":%u:%s:%s:%s", cs->flags, nodeToString(cs->custom_private),
+					 nodeToString(p->extParam), nodeToString(p->allParam));
+	for (int a = 0; a < desc->natts; a++)
 	{
+		const Form_pg_attribute att = TupleDescAttr(desc, a);
+
+		appendStringInfo(buf, ":%u:%d:%u", att->atttypid, att->atttypmod, att->attcollation);
+	}
+	foreach_ptr(PlanState, child, st->css.custom_ps)
+		if (!plan_canon_str_cx(child, cx, buf))
+			return false;
+	return canon_node(buf, (Node *) p->qual, c) && canon_projection(buf, p, c);
+}
+
+static bool
+plan_canon_str_cx(const PlanState *ps, CanonCtx *cx, StringInfo buf)
+{
+	const Plan *p = ps->plan;
+	CanonExpr	c = {.params = cx->params,.ok = true};
+	bool		ok;
+
+	if (p->initPlan != NIL || ps->subPlan != NIL || p->parallel_aware)
+		return false;
+	appendStringInfo(buf, "(%d", nodeTag(p));
+	switch (nodeTag(p))
+	{
+		case T_CustomScan:
+			ok = ((const CustomScan *) p)->methods == &sift_agg_plan_methods &&
+				canon_agg((const SiftAggState *) ps, cx, buf, &c);
+			break;
+		case T_NestLoop:
+		case T_HashJoin:
+			ok = canon_join(ps, cx, buf, &c) && canon_node(buf, (Node *) p->qual, &c) && canon_projection(buf, p, &c);
+			break;
+		case T_Hash:
+			ok = p->qual == NIL && canon_node(buf, (Node *) ((const Hash *) p)->hashkeys, &c) &&
+				plan_canon_str_cx(outerPlanState(ps), cx, buf);
+			break;
+		case T_SubqueryScan:
+			c.rti = ((const SubqueryScan *) p)->scan.scanrelid;
+			ok = plan_canon_str_cx(((const SubqueryScanState *) ps)->subplan, cx, buf) &&
+				canon_node(buf, (Node *) p->qual, &c) && canon_projection(buf, p, &c);
+			break;
+		case T_CteScan:
+		{
+			const CteScan *cs = (const CteScan *) p;
+			const PlanState *producer = ((const CteScanState *) ps)->cteplanstate;
+
+			/* A CteScan discards its tuplestore only for changed parameters of the producer. */
+			if (!bms_is_empty(producer->plan->extParam) || !bms_is_empty(producer->chgParam))
+				return false;
+			cx->cte_params = bms_add_member(cx->cte_params, cs->cteParam);
+			appendStringInfo(buf, ":%d:%d", cs->ctePlanId, cs->cteParam);
+			c.rti = cs->scan.scanrelid;
+			ok = canon_node(buf, (Node *) p->qual, &c) && canon_projection(buf, p, &c);
+			break;
+		}
+		case T_ValuesScan:
+			c.rti = ((const ValuesScan *) p)->scan.scanrelid;
+			ok = canon_node(buf, (Node *) ((const ValuesScan *) p)->values_lists, &c) &&
+				canon_node(buf, (Node *) p->qual, &c) && canon_projection(buf, p, &c);
+			break;
+		case T_SeqScan:
+		case T_IndexScan:
+		case T_IndexOnlyScan:
+			c.rti = ((const Scan *) p)->scanrelid;
+			ok = canon_scan(buf, (const Scan *) p, ps->state, &c) &&
+				canon_node(buf, (Node *) p->qual, &c) && canon_projection(buf, p, &c);
+			break;
+		default:
+			return false;
+	}
+	appendStringInfoChar(buf, ')');
+	return ok;
+}
+
+typedef struct NlPayload
+{
+	const PlanState *inner;
+	bool		ok;
+} NlPayload;
+
+static Node *
+nl_payload(Node *n, NlPayload *c)
+{
+	if (n == NULL || !c->ok)
+		return NULL;
+	if (IsA(n, Var) && ((const Var *) n)->varno == INNER_VAR)
+	{
+		const Var  *v = (const Var *) n;
+		const PlanState *base;
+		Node	   *e = (Node *) ((const TargetEntry *) list_nth(c->inner->plan->targetlist, v->varattno - 1))->expr;
+		Node	   *resolved = resolve_subquery_expr(c->inner, e, &base);
+		Renumber	rn = {.same = true};
+
+		if (resolved == NULL)
+			return (c->ok = false), NULL;
+		rn.scanrelid = ((const Scan *) base->plan)->scanrelid;
+		e = renumber(resolved, &rn);
+		c->ok = rn.same;
+		return e;
+	}
+	c->ok &= !IsA(n, Param) && !IsA(n, SubPlan) && !IsA(n, AlternativeSubPlan) && !IsA(n, PlaceHolderVar);
+	return expression_tree_mutator(n, nl_payload, c);
+}
+
+static bool
+nestloop_open(const NestLoopState *nls, List *kexprs, List *pexprs, List **key_out, List **pay_out, char **sig_out)
+{
+	const NestLoop *nl = (const NestLoop *) nls->js.ps.plan;
+	const PlanState *outer = outerPlanState(nls);
+	const PlanState *inner = innerPlanState(nls);
+	const PlanState *leaf = unwrap_subquery(inner);
+	CanonCtx	cx = {0};
+	CanonExpr	c = {.params = nl->nestParams,.ok = true};
+	CanonExpr	outer_slots = {.ok = true};
+	NlPayload	payload = {.ok = true};
+	StringInfoData buf;
+	bool		limited;
+
+	if (nl->join.jointype != JOIN_INNER || nl->join.plan.qual != NIL || nl->join.joinqual != NIL ||
+		nl->join.plan.initPlan != NIL || nls->js.ps.subPlan != NIL || leaf == NULL ||
+		nl->join.plan.parallel_aware || !plain_projection(&nl->join.plan))
+		return false;
+	limited = IsA(leaf, LimitState);
+	if (limited)
+	{
+		const Limit *lim = (const Limit *) leaf->plan;
+		const Const *count = (const Const *) lim->limitCount;
+
+		if (leaf != inner || lim->limitOption != LIMIT_OPTION_COUNT || lim->limitOffset != NULL ||
+			count == NULL || !IsA(count, Const) || count->constisnull || count->consttype != INT8OID ||
+			DatumGetInt64(count->constvalue) != 1 || lim->plan.qual != NIL ||
+			lim->plan.initPlan != NIL || leaf->subPlan != NIL)
+			return false;
+		inner = outerPlanState(leaf);
+		leaf = unwrap_subquery(inner);
+	}
+	if (leaf == NULL || (!IsA(leaf->plan, SeqScan) && !IsA(leaf->plan, IndexScan)) ||
+		leaf->plan->initPlan != NIL || leaf->subPlan != NIL || leaf->plan->parallel_aware ||
+		!plain_projection(leaf->plan))
+		return false;
+	payload.inner = inner;
+	*key_out = (List *) nl_payload((Node *) kexprs, &payload);
+	*pay_out = (List *) nl_payload((Node *) pexprs, &payload);
+	if (!payload.ok)
+		return false;
+
+	c.rti = ((const Scan *) leaf->plan)->scanrelid;
+	initStringInfo(&buf);
+	appendStringInfo(&buf, "NL:%d:%d:%d:%s", limited, nodeTag(leaf->plan), nl->join.inner_unique,
+					 nodeToString(nl->join.plan.extParam));
+	/* A statement-wide entry may depend on its bound loop keys and on invariant CTEs. */
+	if (!canon_nest_params(&buf, nl->nestParams, &outer_slots) ||
+		!plan_canon_str_cx(outer, &cx, &buf) ||
+		!canon_scan(&buf, (const Scan *) leaf->plan, leaf->state, &c) ||
+		!canon_node(&buf, (Node *) leaf->plan->qual, &c) ||
+		!bms_is_subset(outer->plan->extParam, cx.cte_params) ||
+		!bms_is_subset(nl->join.plan.extParam, cx.cte_params))
+	{
+		bms_free(cx.cte_params);
 		pfree(buf.data);
 		return false;
 	}
-	appendStringInfoChar(&buf, ')');
+	bms_free(cx.cte_params);
 	*sig_out = buf.data;
-	(void) xd;
 	return true;
 }
 
@@ -768,7 +565,7 @@ sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftS
 	SiftAggSharedDim *h;
 	List	   *key,
 			   *pay,
-			   *qual;
+			   *qual = NIL;
 	Oid			relid = InvalidOid;
 	char	   *sig = NULL;
 	int			pay_of[SIFT_STAR_MAX_PAY];
@@ -802,7 +599,7 @@ sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftS
 		return NULL;
 	if (IsA(base_ps, NestLoopState))
 	{
-		if (!nestloop_open((const NestLoopState *) base_ps, xd, kexprs, pexprs, &key, &pay, &qual, &sig))
+		if (!nestloop_open((const NestLoopState *) base_ps, kexprs, pexprs, &key, &pay, &sig))
 			return NULL;
 	}
 	else
@@ -810,7 +607,7 @@ sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftS
 		const Scan *scan = (const Scan *) base_ps->plan;
 		Renumber	rn = {.scanrelid = scan->scanrelid,.same = true};
 
-		if (base_ps->plan->initPlan != NIL || !scan_conditions(base_ps, &rn, &qual))
+		if (!bms_is_empty(ps->plan->extParam) || base_ps->plan->initPlan != NIL || !scan_conditions(base_ps, &rn, &qual))
 			return NULL;
 		key = (List *) renumber((Node *) kexprs, &rn);
 		pay = (List *) renumber((Node *) pexprs, &rn);

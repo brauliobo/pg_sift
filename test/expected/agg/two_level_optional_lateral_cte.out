@@ -301,7 +301,12 @@ BEGIN
 	END LOOP;
 	RETURN NEXT;
 END $$;
-SELECT * FROM check_shared_lookup($q$
+\pset format unaligned
+SELECT shared_scans = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 2 ELSE 3 END AS fused_ok,
+       scope_routes = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE 4 END AS scope_ok,
+       shared_lookup_rels = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 2 ELSE 3 END AS sharing_ok,
+       lm_never_executed
+FROM check_shared_lookup($q$
 WITH periods(period, start_date, end_date) AS (
   VALUES ('current', DATE '2025-01-01', DATE '2025-12-31')
 ),
@@ -334,11 +339,9 @@ SELECT period, cat, sub, avg(score) AS score, count(id) AS n FROM mapped_rows GR
 UNION ALL
 SELECT period, cat, NULL::text AS sub, avg(score) AS score, count(id) AS n FROM mapped_rows GROUP BY period, cat
 $q$);
- shared_scans | scope_routes | shared_lookup_rels | lm_never_executed 
---------------+--------------+--------------------+-------------------
-            3 |            4 |                  1 | t
+fused_ok|scope_ok|sharing_ok|lm_never_executed
+t|t|t|t
 (1 row)
-
 -- 3) Dual-CTE date_trunc + shift + generate_series across day/week/month/quarter/year, plus per=season extract()::int arithmetic.
 CREATE FUNCTION grain_query(unit text, step text) RETURNS text LANGUAGE sql AS $$
 SELECT format($f$
@@ -379,22 +382,24 @@ LEFT JOIN cte_a a ON a.period = ad.period AND a.b_dt = ad.dt
 LEFT JOIN cte_b b ON b.period = ad.period AND b.b_dt = ad.dt
 $f$, unit, step);
 $$;
-SELECT unit, (check_parity(grain_query(unit, step))).diff,
-       (plan_summary(grain_query(unit, step))).sift_scans,
-       (plan_summary(grain_query(unit, step))).cte_scans,
-       (plan_summary(grain_query(unit, step))).scope_routes
-FROM (VALUES ('day', '1 day'), ('week', '1 week'), ('month', '1 month'), ('quarter', '3 months'), ('year', '1 year')) g(unit, step);
-  unit   | diff | sift_scans | cte_scans | scope_routes 
----------+------+------------+-----------+--------------
- day     |    0 |          2 |         0 |            2
- week    |    0 |          2 |         0 |            2
- month   |    0 |          2 |         0 |            2
- quarter |    0 |          2 |         0 |            2
- year    |    0 |          2 |         0 |            2
+SELECT unit, parity.diff, plan.sift_scans, plan.cte_scans,
+       plan.scope_routes = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE 2 END AS scope_ok
+FROM (VALUES ('day', '1 day'), ('week', '1 week'), ('month', '1 month'), ('quarter', '3 months'), ('year', '1 year')) g(unit, step)
+CROSS JOIN LATERAL check_parity(grain_query(unit, step)) parity
+CROSS JOIN LATERAL plan_summary(grain_query(unit, step)) plan;
+unit|diff|sift_scans|cte_scans|scope_ok
+day|0|2|0|t
+week|0|2|0|t
+month|0|2|0|t
+quarter|0|2|0|t
+year|0|2|0|t
 (5 rows)
-
 -- per=season with extract(month FROM date)::int arithmetic
-SELECT (check_parity(q)).*, (plan_summary(q)).sift_scans, (plan_summary(q)).cte_scans, (plan_summary(q)).scope_routes
+SELECT parity.n, parity.diff,
+       (plan.sift_scans, plan.cte_scans, plan.scope_routes) =
+       (CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE 2 END,
+        CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 2 ELSE 0 END,
+        CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE 2 END) AS plan_ok
 FROM (VALUES ($q$
 WITH periods(period, start_date, end_date) AS (VALUES ('current', DATE '2025-01-01', DATE '2025-12-31')),
 seasons(season) AS (VALUES (1), (2), (3), (4)),
@@ -413,12 +418,13 @@ SELECT ad.period, ad.season, a.dim, a.avg_r, a.fact_cnt, b.pos_cnt
 FROM all_dates ad
 LEFT JOIN cte_a a ON a.period = ad.period AND a.season = ad.season
 LEFT JOIN cte_b b ON b.period = ad.period AND b.season = ad.season
-$q$)) t(q);
- n  | diff | sift_scans | cte_scans | scope_routes 
-----+------+------------+-----------+--------------
- 12 |    0 |          2 |         0 |            2
+$q$)) t(q)
+CROSS JOIN LATERAL check_parity(q) parity
+CROSS JOIN LATERAL plan_summary(q) plan;
+n|diff|plan_ok
+12|0|t
 (1 row)
-
+\pset format aligned
 -- 4) Combined 3-arm UNION ALL + per=month generate_series spine
 SELECT (check_parity(q)).*, (plan_summary(q)).two_level_arms, (plan_summary(q)).cte_scans
 FROM (VALUES ($q$

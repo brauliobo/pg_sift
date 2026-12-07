@@ -19,6 +19,8 @@ struct SiftAggScanSrc;
 /* Plan-time check: true when no expression, key, aggregate, derivation, or join/unnest item in spec may raise */
 extern bool sift_agg_fuse_plan_ok(PlannerInfo *root, const SiftAggSpec *spec, bool *date_range_raises);
 
+extern bool sift_agg_group_order_may_raise(const SiftAggSpec *spec);
+
 /* Execution-time raising classes an arm may hit after plan-time checks pass */
 #define FUSE_RAISE_DATE		0x01
 #define FUSE_RAISE_OVF		0x02
