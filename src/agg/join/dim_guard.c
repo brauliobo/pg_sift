@@ -4,7 +4,9 @@
 #include "postgres.h"
 
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
 #include "parser/parsetree.h"
@@ -231,6 +233,70 @@ quiet_guard_dim(PlannerInfo *root, const SiftAggGuardDim *dims, int nd, int nmai
 	return false;
 }
 
+static const Node *
+strip_relabel(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
+static bool
+strict_clauses_cover_dim(PlannerInfo *root, const SiftAggGuardDim *gd, const List *clauses, bool hash)
+{
+	uint32		required = 0;
+	uint32		covered = 0;
+
+	if (sift_star_period(gd->mode) || gd->nkeys <= 0 || clauses == NIL)
+		return false;
+	for (int k = 0; k < gd->nkeys; k++)
+		if (!((gd->null_safe >> k) & 1))
+			required |= UINT32_C(1) << k;
+	if (required == 0)
+		return false;
+	foreach_node(RestrictInfo, ri, clauses)
+	{
+		const OpExpr *op;
+		Relids		lv;
+		Relids		rv;
+		const Node *dim_arg;
+		bool		matched = false;
+
+		if (!IsA(ri->clause, OpExpr))
+			return false;
+		op = (const OpExpr *) ri->clause;
+		if (list_length(op->args) != 2)
+			return false;
+		if (hash ? (!OidIsValid(ri->hashjoinoperator) || !op_strict(ri->hashjoinoperator))
+			: (ri->mergeopfamilies == NIL || !op_strict(op->opno)))
+			return false;
+		lv = pull_varnos(root, linitial(op->args));
+		rv = pull_varnos(root, lsecond(op->args));
+		if (!bms_is_empty(lv) && bms_is_subset(lv, gd->rels) && !bms_overlap(rv, gd->rels))
+			dim_arg = (const Node *) linitial(op->args);
+		else if (!bms_is_empty(rv) && bms_is_subset(rv, gd->rels) && !bms_overlap(lv, gd->rels))
+			dim_arg = (const Node *) lsecond(op->args);
+		else
+		{
+			bms_free(lv);
+			bms_free(rv);
+			return false;
+		}
+		bms_free(lv);
+		bms_free(rv);
+		dim_arg = strip_relabel(dim_arg);
+		for (int k = 0; k < gd->nkeys; k++)
+			if (!((gd->null_safe >> k) & 1) && gd->keys[k] != NULL && equal(dim_arg, strip_relabel(gd->keys[k])))
+			{
+				covered |= UINT32_C(1) << k;
+				matched = true;
+			}
+		if (!matched)
+			return false;
+	}
+	return (covered & required) == required;
+}
+
 static bool
 path_dim_guards(PlannerInfo *root, Path *p, Relids dim_rels, bool need_block,
 				const SiftAggGuardDim *dims, int nd, int nmain, uint32 *guards, uint32 *any_row_guards)
@@ -293,6 +359,7 @@ path_dim_guards(PlannerInfo *root, Path *p, Relids dim_rels, bool need_block,
 				return true;
 			if (!keeps_side(jt, true) &&
 				quiet_guard_dim(root, dims, nd, nmain, dim_rels, hp->jpath.innerjoinpath, false, &g, &non_empty) &&
+				strict_clauses_cover_dim(root, &dims[g], hp->path_hashclauses, true) &&
 				path_dim_guards(root, hp->jpath.outerjoinpath, dim_rels,
 								need_block || agg_planned_rinfos_may_raise(root, hp->jpath.joinrestrictinfo),
 								dims, nd, nmain, guards, any_row_guards))
@@ -332,6 +399,7 @@ path_dim_guards(PlannerInfo *root, Path *p, Relids dim_rels, bool need_block,
 			return true;
 		if (!keeps_side(jt, false) && mp->path_mergeclauses != NIL &&
 			quiet_guard_dim(root, dims, nd, nmain, dim_rels, mp->jpath.outerjoinpath, false, &g, &non_empty) &&
+			strict_clauses_cover_dim(root, &dims[g], mp->path_mergeclauses, false) &&
 			path_dim_guards(root, mp->jpath.innerjoinpath, dim_rels, mp->innersortkeys == NIL, dims, nd, nmain, guards, any_row_guards))
 		{
 			if (!non_empty)
@@ -389,6 +457,21 @@ sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAgg
 	const int	nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
 
 	for (int i = 0; i < sh->nd; i++)
-		dims[i] = (SiftAggGuardDim) {.rels = sh->dim[i].rels,.mode = sh->dim[i].mode,.has_on = sh->dim[i].on != NIL || sh->dim[i].lateral};
+	{
+		const SiftAggJoinDim *jd = &sh->dim[i];
+
+		dims[i] = (SiftAggGuardDim) {
+			.rels = jd->rels,
+			.mode = jd->mode,
+			.has_on = jd->on != NIL || jd->lateral,
+			.nkeys = sift_star_period(jd->mode) ? 0 : jd->nkeys
+		};
+		for (int k = 0; k < dims[i].nkeys; k++)
+		{
+			dims[i].keys[k] = jd->kexpr[k] != NULL ? jd->kexpr[k] : (const Node *) jd->key[k];
+			if (jd->null_safe[k])
+				dims[i].null_safe |= UINT32_C(1) << k;
+		}
+	}
 	return sift_agg_join_dim_guards(root, out, sh->dim[d].rels, dims, sh->nd, nmain, guards, any_row_guards);
 }

@@ -59,6 +59,9 @@ typedef struct SiftAggGuardDim
 	Relids		rels;
 	SiftAggJoinMode mode;
 	bool		has_on;
+	int			nkeys;
+	const Node *keys[SIFT_STAR_MAX_KEYS];
+	uint32		null_safe;
 } SiftAggGuardDim;
 /* Every PG path of out executes dim_rels either first or guarded by the same bitmask of quiet emptying dimensions; sets *guards and *any_row_guards */
 extern bool sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, const SiftAggGuardDim *dims, int nd, int nmain, uint32 *guards, uint32 *any_row_guards);

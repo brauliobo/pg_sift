@@ -613,7 +613,7 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 	if (out->consider_parallel && out->partial_pathlist != NIL)
 	{
 		foreach_ptr(Path, p, out->partial_pathlist)
-			if (!IsA(p, CustomPath))
+			if (!sift_agg_join_has_custom_path(p))
 			{
 				if (cheapest_par == NULL || compare_path_costs(p, cheapest_par, TOTAL_COST) < 0)
 					cheapest_par = p;
@@ -623,7 +623,7 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 		if (cheapest_par != NULL && bms_is_member(fact_relid, cut_rels(root, cheapest_par)))
 			return false;
 		foreach_ptr(Path, p, out->partial_pathlist)
-			if (!IsA(p, CustomPath) && p->pathkeys != NIL && bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, par_u))
+			if (!sift_agg_join_has_custom_path(p) && p->pathkeys != NIL && bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, par_u))
 				return false;
 	}
 	r = empty_reads_of(root, unparam, fact_relid, elem_rels, false, false);

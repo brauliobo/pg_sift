@@ -633,3 +633,217 @@ SELECT * FROM err_probe(
 );
 
 ROLLBACK;
+
+-- Composite-key partial-NULL guard parity under default GUCs (HashPath !hash_outer_first and MergePath):
+-- When dims[g] has composite join keys (entity_id, region_id) and path_hashclauses/path_mergeclauses
+-- only covers entity_id, Sift must refuse guarding on dims[g] so (1, NULL) raises 22P02 and (NULL, 1) returns OK.
+CREATE SCHEMA t8b2_dg_comp;
+SET search_path = t8b2_dg_comp, sift, public;
+SET client_min_messages = warning;
+SET max_parallel_workers_per_gather = 0;
+SET jit = off;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
+
+CREATE TABLE facts_comp (
+  id bigint PRIMARY KEY,
+  entity_id int NOT NULL,
+  region_id int NOT NULL,
+  val int NOT NULL,
+  doc jsonb NOT NULL,
+  pad text DEFAULT repeat('x', 400)
+);
+INSERT INTO facts_comp (id, entity_id, region_id, val, doc)
+SELECT g, 1 + (g % 10000), 1, 1, jsonb_build_object('overall', ((g % 5) + 1)::text)
+FROM generate_series(1, 40000) g;
+INSERT INTO facts_comp (id, entity_id, region_id, val, doc) VALUES (40001, 499, 1, 1, '{"overall":"bad"}'::jsonb);
+CREATE INDEX facts_comp_sift_idx ON facts_comp USING sift_col (id, entity_id, region_id, val, doc);
+CREATE INDEX facts_comp_reg_ent_idx ON facts_comp (region_id, entity_id);
+
+CREATE TABLE dim_comp_hash (entity_id int, region_id int);
+INSERT INTO dim_comp_hash SELECT g, 1 FROM generate_series(1, 50) g;
+
+CREATE TABLE dim_comp_merge (entity_id int, region_id int, pad text DEFAULT repeat('x', 400));
+INSERT INTO dim_comp_merge (entity_id, region_id) SELECT g, 1 FROM generate_series(1, 500) g;
+CREATE INDEX dim_comp_merge_idx ON dim_comp_merge (entity_id) INCLUDE (region_id);
+
+VACUUM ANALYZE facts_comp, dim_comp_hash, dim_comp_merge;
+
+CREATE FUNCTION comp_err_probe(label text, sql_text text)
+RETURNS TABLE(case_name text, outer_sift boolean, sift_out text, pg_out text, match_ok boolean)
+LANGUAGE plpgsql AS $$
+DECLARE
+  plan_txt text := '';
+  rec record;
+  s_out text;
+  p_out text;
+BEGIN
+  FOR rec IN EXECUTE 'EXPLAIN (COSTS OFF) ' || sql_text LOOP
+    plan_txt := plan_txt || rec."QUERY PLAN" || E'\n';
+  END LOOP;
+  outer_sift := split_part(plan_txt, E'\n', 1) LIKE 'Custom Scan (Sift Aggregate)%';
+  BEGIN
+    EXECUTE sql_text;
+    s_out := 'OK';
+  EXCEPTION WHEN OTHERS THEN
+    s_out := 'ERR:' || SQLSTATE;
+  END;
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  BEGIN
+    EXECUTE sql_text;
+    p_out := 'OK';
+  EXCEPTION WHEN OTHERS THEN
+    p_out := 'ERR:' || SQLSTATE;
+  END;
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  case_name := label;
+  sift_out := s_out;
+  pg_out := p_out;
+  match_ok := (s_out = p_out);
+  RETURN NEXT;
+END;
+$$;
+
+-- HashPath (!hash_outer_first): (1, NULL) -> ERR:22P02, (NULL, 1) -> OK; single-key control uses Sift Aggregate
+DELETE FROM dim_comp_hash;
+INSERT INTO dim_comp_hash VALUES (1, NULL);
+SELECT * FROM comp_err_probe('E6_hash_comp_1_null', $$
+SELECT count(f.val)
+FROM facts_comp f
+JOIN dim_comp_hash g ON g.entity_id = f.entity_id AND g.region_id = f.region_id
+JOIN (
+  SELECT _ranked.entity_id FROM (
+    SELECT cur.entity_id, row_number() OVER (ORDER BY cur.score_avg DESC NULLS LAST, cur.entity_id ASC) AS _rn
+    FROM (
+      SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS score_avg
+      FROM facts_comp f2
+      GROUP BY f2.entity_id
+    ) cur
+  ) _ranked WHERE _ranked._rn <= 1000 LIMIT 1000
+) d ON d.entity_id = g.entity_id
+$$);
+SELECT * FROM comp_err_probe('E6_hash_single_1_null_ctrl', $$
+SELECT count(f.val)
+FROM facts_comp f
+JOIN dim_comp_hash g ON g.entity_id = f.entity_id
+JOIN (
+  SELECT _ranked.entity_id FROM (
+    SELECT cur.entity_id, row_number() OVER (ORDER BY cur.score_avg DESC NULLS LAST, cur.entity_id ASC) AS _rn
+    FROM (
+      SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS score_avg
+      FROM facts_comp f2
+      GROUP BY f2.entity_id
+    ) cur
+  ) _ranked WHERE _ranked._rn <= 1000 LIMIT 1000
+) d ON d.entity_id = g.entity_id
+$$);
+
+DELETE FROM dim_comp_hash;
+INSERT INTO dim_comp_hash VALUES (NULL, 1);
+SELECT * FROM comp_err_probe('E7_hash_comp_null_1', $$
+SELECT count(f.val)
+FROM facts_comp f
+JOIN dim_comp_hash g ON g.entity_id = f.entity_id AND g.region_id = f.region_id
+JOIN (
+  SELECT _ranked.entity_id FROM (
+    SELECT cur.entity_id, row_number() OVER (ORDER BY cur.score_avg DESC NULLS LAST, cur.entity_id ASC) AS _rn
+    FROM (
+      SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS score_avg
+      FROM facts_comp f2
+      GROUP BY f2.entity_id
+    ) cur
+  ) _ranked WHERE _ranked._rn <= 1000 LIMIT 1000
+) d ON d.entity_id = g.entity_id
+$$);
+SELECT * FROM comp_err_probe('E7_hash_single_null_1_ctrl', $$
+SELECT count(f.val)
+FROM facts_comp f
+JOIN dim_comp_hash g ON g.entity_id = f.entity_id
+JOIN (
+  SELECT _ranked.entity_id FROM (
+    SELECT cur.entity_id, row_number() OVER (ORDER BY cur.score_avg DESC NULLS LAST, cur.entity_id ASC) AS _rn
+    FROM (
+      SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS score_avg
+      FROM facts_comp f2
+      GROUP BY f2.entity_id
+    ) cur
+  ) _ranked WHERE _ranked._rn <= 1000 LIMIT 1000
+) d ON d.entity_id = g.entity_id
+$$);
+
+-- MergePath: (1, NULL) -> ERR:22P02, (NULL, 1) -> OK; single-key control uses Sift Aggregate
+DELETE FROM dim_comp_merge;
+INSERT INTO dim_comp_merge (entity_id, region_id) VALUES (1, NULL);
+SELECT * FROM comp_err_probe('E8_merge_comp_1_null', $$
+SELECT g.entity_id, count(f.val)
+FROM facts_comp f
+JOIN dim_comp_merge g ON g.entity_id = f.entity_id AND g.region_id = f.region_id
+JOIN (
+  SELECT d.entity_id FROM (
+    SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS s
+    FROM facts_comp f2
+    GROUP BY f2.entity_id
+    HAVING avg(CAST(f2.doc->>'overall' AS float8)) > 0
+    ORDER BY f2.entity_id
+    LIMIT 2000
+  ) d
+) q ON q.entity_id = g.entity_id
+GROUP BY g.entity_id
+$$);
+SELECT * FROM comp_err_probe('E8_merge_single_1_null_ctrl', $$
+SELECT g.entity_id, count(f.val)
+FROM facts_comp f
+JOIN dim_comp_merge g ON g.entity_id = f.entity_id
+JOIN (
+  SELECT d.entity_id FROM (
+    SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS s
+    FROM facts_comp f2
+    GROUP BY f2.entity_id
+    HAVING avg(CAST(f2.doc->>'overall' AS float8)) > 0
+    ORDER BY f2.entity_id
+    LIMIT 2000
+  ) d
+) q ON q.entity_id = g.entity_id
+GROUP BY g.entity_id
+$$);
+
+DELETE FROM dim_comp_merge;
+INSERT INTO dim_comp_merge (entity_id, region_id) VALUES (NULL, 1);
+SELECT * FROM comp_err_probe('E9_merge_comp_null_1', $$
+SELECT g.entity_id, count(f.val)
+FROM facts_comp f
+JOIN dim_comp_merge g ON g.entity_id = f.entity_id AND g.region_id = f.region_id
+JOIN (
+  SELECT d.entity_id FROM (
+    SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS s
+    FROM facts_comp f2
+    GROUP BY f2.entity_id
+    HAVING avg(CAST(f2.doc->>'overall' AS float8)) > 0
+    ORDER BY f2.entity_id
+    LIMIT 2000
+  ) d
+) q ON q.entity_id = g.entity_id
+GROUP BY g.entity_id
+$$);
+SELECT * FROM comp_err_probe('E9_merge_single_null_1_ctrl', $$
+SELECT g.entity_id, count(f.val)
+FROM facts_comp f
+JOIN dim_comp_merge g ON g.entity_id = f.entity_id
+JOIN (
+  SELECT d.entity_id FROM (
+    SELECT f2.entity_id, avg(CAST(f2.doc->>'overall' AS float8)) AS s
+    FROM facts_comp f2
+    GROUP BY f2.entity_id
+    HAVING avg(CAST(f2.doc->>'overall' AS float8)) > 0
+    ORDER BY f2.entity_id
+    LIMIT 2000
+  ) d
+) q ON q.entity_id = g.entity_id
+GROUP BY g.entity_id
+$$);
+
+DROP SCHEMA t8b2_dg_comp CASCADE;
+RESET search_path;
+RESET client_min_messages;
+RESET max_parallel_workers_per_gather;
+RESET jit;
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN EXECUTE 'RESET sift.test_create_format1'; END IF; END $$;

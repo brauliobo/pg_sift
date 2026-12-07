@@ -431,6 +431,22 @@ sift_agg_join_has_custom_path(const Path *p)
 		return sift_agg_join_has_custom_path(((const LimitPath *) p)->subpath);
 	if (IsA(p, MemoizePath))
 		return sift_agg_join_has_custom_path(((const MemoizePath *) p)->subpath);
+	if (IsA(p, LockRowsPath))
+		return sift_agg_join_has_custom_path(((const LockRowsPath *) p)->subpath);
+	if (IsA(p, ModifyTablePath))
+		return sift_agg_join_has_custom_path(((const ModifyTablePath *) p)->subpath);
+	if (IsA(p, SetOpPath))
+	{
+		const SetOpPath *sp = (const SetOpPath *) p;
+
+		return sift_agg_join_has_custom_path(sp->leftpath) || sift_agg_join_has_custom_path(sp->rightpath);
+	}
+	if (IsA(p, RecursiveUnionPath))
+	{
+		const RecursiveUnionPath *rp = (const RecursiveUnionPath *) p;
+
+		return sift_agg_join_has_custom_path(rp->leftpath) || sift_agg_join_has_custom_path(rp->rightpath);
+	}
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
 		const JoinPath *jp = (const JoinPath *) p;

@@ -427,7 +427,16 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	if (sift_agg_join_fact_probed_raises(root, output_rel, goal->cut, fact))
 		return;
 	for (int d = 0; d < nd; d++)
-		gdims[d] = (SiftAggGuardDim) {.rels = dims[d].rel->relids,.mode = dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI,.has_on = false};
+	{
+		gdims[d] = (SiftAggGuardDim) {
+			.rels = dims[d].rel->relids,
+			.mode = dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI,
+			.has_on = false,
+			.nkeys = dims[d].nkeys
+		};
+		for (int k = 0; k < dims[d].nkeys; k++)
+			gdims[d].keys[k] = (const Node *) dims[d].dvar[k];
+	}
 	for (int d = 0; d < nd; d++)
 		if (dims[d].nkeys == 0 ||
 			(sift_agg_join_dim_quals_raise(root, dims[d].rel->relids) &&
