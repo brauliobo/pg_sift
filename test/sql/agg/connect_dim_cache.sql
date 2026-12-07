@@ -86,6 +86,13 @@ UPDATE dim SET b = 2 WHERE k % 17 = 0;
 SELECT * FROM report('in the transaction', 2);
 ROLLBACK;
 SELECT * FROM report('after the abort');
+\pset format unaligned
+BEGIN;
+INSERT INTO dim VALUES (53, 0, 0, true);
+SELECT * FROM report('insert before commit');
+ROLLBACK;
+SELECT * FROM report('after insert abort');
+\pset format aligned
 BEGIN;
 SAVEPOINT s;
 UPDATE dim SET b = 2 WHERE k % 19 = 0;

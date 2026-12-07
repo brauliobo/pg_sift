@@ -28,6 +28,7 @@ extern SiftConnWhy sift_jrnl_take(Relation heap, Relation index, Snapshot snap, 
 extern SiftConnWhy sift_jrnl_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 extern uint64 sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp);
 extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
+extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 
 /*
  * The sift_col index in service of the parent table that serves the key (the lowest oid of those that track it; an index of a format that keeps a journal and has not chosen its key, track_changes

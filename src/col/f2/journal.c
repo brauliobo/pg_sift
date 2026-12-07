@@ -774,6 +774,11 @@ collect_keys(void *arg, const SiftKeyJrnlRec *rec)
 
 	if (rec->kind != SIFT_KJ_CHG)
 		return;
+	if (l->limit == 0)
+	{
+		l->n = 1;
+		return;
+	}
 	if (l->n == l->cap)
 	{
 		if (l->n >= 4096 && l->n > 2 * l->limit)

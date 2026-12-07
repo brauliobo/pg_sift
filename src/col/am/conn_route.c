@@ -57,6 +57,16 @@ sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Sna
 	return JOURNAL_OF(index)->changed(heap, index, stamp, snap, cap, out);
 }
 
+bool
+sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
+{
+	SiftConnKeys keys = {0};
+
+	return sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&
+		sift_jrnl_inserted_rows(heap, index, stamp) == 0 &&
+		sift_jrnl_changed(heap, index, stamp, snap, 0, &keys) == SIFT_CONN_OK;
+}
+
 /* ---- the parent index of a declaration ---- */
 
 /* The format major the metapage of a sift_col index tells, 0 when it tells none: a peek, which neither raises nor quarantines for a damaged index */

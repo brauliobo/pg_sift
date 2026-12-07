@@ -150,6 +150,19 @@ SELECT * FROM report('after the abort');
  after the abort |     1 | 1 hit, 0 built  | t            | 1 hit, 0 built
 (1 row)
 
+\pset format unaligned
+BEGIN;
+INSERT INTO dim VALUES (53, 0, 0, true);
+SELECT * FROM report('insert before commit');
+stage|shape|first_statement|same_answers|next_statement
+insert before commit|1|0 hit, 1 built|t|0 hit, 1 built
+(1 row)
+ROLLBACK;
+SELECT * FROM report('after insert abort');
+stage|shape|first_statement|same_answers|next_statement
+after insert abort|1|1 hit, 0 built|t|1 hit, 0 built
+(1 row)
+\pset format aligned
 BEGIN;
 SAVEPOINT s;
 UPDATE dim SET b = 2 WHERE k % 19 = 0;

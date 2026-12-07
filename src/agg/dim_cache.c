@@ -284,15 +284,11 @@ identity(const PlanState *ps, const DimScan *s, const SiftAggXDim *xd, const Sif
 	return id.data;
 }
 
-/* may a statement under the snapshot read what the stamp stands for: the journal vouches for the snapshot, no row was inserted and no key changed since (the count of the inserts
- * writes the records of this transaction held back, so it comes before the keys) */
 static bool
 readable(const SiftDimTry *t, const SiftConnStamp *stamp)
 {
 	Relation	index = index_open(t->index, NoLock);
-	SiftConnKeys keys = {0};
-	bool		ok = sift_jrnl_vouches(t->heap, index, stamp, t->snap) == SIFT_CONN_OK && sift_jrnl_inserted_rows(t->heap, index, stamp) == 0 &&
-		sift_jrnl_changed(t->heap, index, stamp, t->snap, 0, &keys) == SIFT_CONN_OK;
+	bool		ok = sift_jrnl_unchanged(t->heap, index, stamp, t->snap);
 
 	index_close(index, NoLock);
 	return ok;
