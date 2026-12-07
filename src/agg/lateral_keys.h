@@ -34,6 +34,7 @@ extern Node *sift_agg_remap_columns(Node *n, const Index *map, bool *ok);
  * the others keep more keys. NULL when a function of rels reads a relation outside them
  */
 extern Query *sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols);
+extern void sift_agg_keys_order(Query *q, List *cols, List *keys, List *probes, const Path *scan);
 /* Add a filtering inner/semi base relation r from an earlier dimension to *rels if safe and tied to *rels */
 extern void sift_agg_keys_add_scope_rel(PlannerInfo *root, int r, List **rels);
 /* Append selective, safe earlier inner/semi filtering dimensions to rels for sift_keys */

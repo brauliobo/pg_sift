@@ -534,6 +534,19 @@ vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
 	return ok;
 }
 
+int
+sift_agg_cells_vqual_absent_leaf(const SiftAggSpec *spec)
+{
+	const Node *clause = list_length(spec->vqual) == 1 ? linitial(spec->vqual) : NULL;
+	const Node *arg = is_notclause(clause) ? (const Node *) get_notclausearg(clause) : NULL;
+	const Var  *v = (const Var *) arg;
+
+	if (spec->naggs == 0 && arg != NULL && IsA(arg, Var) && v->varno == SIFT_AGG_BQ_RELID &&
+		v->varlevelsup == 0 && sift_agg_vatt_is_presence(v->varattno))
+		return v->varattno - SIFT_AGG_JPRES_VATT;
+	return -1;
+}
+
 bool
 sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 {
@@ -541,7 +554,7 @@ sift_agg_cells_vqual_ok(const SiftAggSpec *spec, int rdim)
 	Oid			vartype = InvalidOid;
 	bool		ok = spec->vqual_prune_n == list_length(spec->vqual);
 
-	if (!ok || spec->vqual == NIL)
+	if (!ok || spec->vqual == NIL || sift_agg_cells_vqual_absent_leaf(spec) >= 0)
 		return ok;
 	foreach_ptr(Node, clause, spec->vqual)
 	{
@@ -591,7 +604,8 @@ spec_ok(const SiftAggSpec *spec, bool allow_vqual, bool allow_month, int *ldim_o
 	*kdim_out = -1;
 	if (spec->nbins > (allow_month ? 1 : 0) || (!allow_month && spec->nfuncs != 0) || spec->text_queries != NIL || spec->jsonqual != NIL ||
 		(!allow_vqual && spec->vqual != NIL) || spec->genref != NIL || spec->constant_groups ||
-		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
+		spec->lock_k != 0 || spec->rows || spec->affine || spec->tid_range || spec->indexqual != NIL ||
+		(spec->naggs == 0 && (!allow_month || spec->nkeys == 0)))
 		return false;
 	if (x == NULL || !x->unnest || x->ntests != 0 || x->resid != NIL || x->elem.left || x->elem.semi ||
 		sift_agg_elem_null_cast_raises(&x->elem, 1))

@@ -113,6 +113,8 @@ typedef struct MapBind
 	bool		is_per_fact;
 	const SiftPreaggPart *pp;
 	int			cube;
+	int			nn_dim;
+	int			nn_meas;
 	int			key_dim;		/* dimension of #key (elem col 0), -1: none */
 	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
 	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY, MAP_ROWS_COUNT, MAP_DIST_ONLY, MAP_DIM_COUNT or MAP_BIN_COUNT */
@@ -135,6 +137,8 @@ struct SiftAggMapPreagg
 	const SiftAggSpec *spec;
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	uint64		fonly;			/* bit c: element column c is read by FILTER clauses alone (sift_agg_elem_filter_only) */
+	SiftAggElemEval *eev;
+	int			nn_col;
 	bool		has_count_rows;
 	uint64		rows_tag;
 	int			range_dim;
@@ -179,6 +183,9 @@ struct SiftAggMapPreagg
 };
 
 /* map_preagg_dim.c */
+extern int sift_agg_map_notnull_col(const SiftAggSpec *spec);
+extern bool sift_agg_map_bind_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb);
+extern bool sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
 extern bool sift_agg_map_dim_init(SiftAggMapPreagg *m);
 extern void sift_agg_map_dim_part_init(const SiftAggMapPreagg *m, MapDimBind *db);
 extern bool sift_agg_map_dim_bind_cube(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,

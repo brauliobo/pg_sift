@@ -4,6 +4,7 @@
  */
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "catalog/pg_inherits.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -16,6 +17,7 @@
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/lsyscache.h"
 #include "utils/selfuncs.h"
 #include "utils/typcache.h"
 
@@ -375,6 +377,49 @@ sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 		q->distinctClause = lappend(q->distinctClause, sgc);
 	}
 	return q;
+}
+
+void
+sift_agg_keys_order(Query *q, List *cols, List *keys, List *probes, const Path *scan)
+{
+	const IndexOptInfo *ix;
+
+	if (!IsA(scan, IndexPath) || (ix = ((const IndexPath *) scan)->indexinfo)->sortopfamily == NULL)
+		return;
+	for (int c = 0; c < ix->nkeycolumns; c++)
+	{
+		const Var  *probe = NULL;
+		ListCell   *kl, *pl;
+		SortGroupClause *sgc = NULL;
+
+		forboth(kl, keys, pl, probes)
+		{
+			const Node *k = lfirst(kl);
+
+			if (IsA(k, Var) && ((const Var *) k)->varattno == ix->indexkeys[c])
+			{
+				probe = lfirst_node(Var, pl);
+				break;
+			}
+		}
+		if (probe == NULL || probe->varcollid != ix->indexcollations[c] || ix->reverse_sort[c] || ix->nulls_first[c])
+			break;
+		foreach_node(Var, v, cols)
+			if (same_col(v, probe))
+			{
+				sgc = list_nth_node(SortGroupClause, q->distinctClause, foreach_current_index(v));
+				break;
+			}
+		if (sgc == NULL || sgc->sortop >= FirstNormalObjectId ||
+			sgc->sortop != get_opfamily_member(ix->sortopfamily[c], probe->vartype, probe->vartype, BTLessStrategyNumber))
+			break;
+		q->sortClause = list_append_unique_ptr(q->sortClause, sgc);
+	}
+	if (q->sortClause != NIL)
+	{
+		q->groupClause = q->distinctClause;
+		q->distinctClause = NIL;
+	}
 }
 
 static bool filter_rte_ok(PlannerInfo *root, const RangeTblEntry *rte);

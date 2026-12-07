@@ -26,6 +26,45 @@
 #include "col/f2/part/pin_scan.h"
 #include "core/hash.h"
 
+int
+sift_agg_map_notnull_col(const SiftAggSpec *spec)
+{
+	const List *quals = spec->ext->elem_where;
+	const Node *q = list_length(quals) == 1 ? linitial(quals) : NULL;
+	const NullTest *test = (const NullTest *) q;
+	const Var  *v;
+	int			col;
+
+	if (spec->naggs != 0 || q == NULL || !IsA(q, NullTest) || test->argisrow || test->nulltesttype != IS_NOT_NULL || !IsA(test->arg, Var))
+		return -1;
+	v = (const Var *) test->arg;
+	col = v->varattno - SIFT_AGG_ELEM_VATT;
+	return v->varno == INDEX_VAR && col >= 0 && col < spec->ext->elem.ncols && spec->ext->elem.col_leaf[col] >= 0 ? col : -1;
+}
+
+bool
+sift_agg_map_bind_notnull(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
+{
+	pb->nn_dim = pb->nn_meas = -1;
+	if (m->nn_col >= 0)
+	{
+		const int	leaf = sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[m->nn_col]);
+
+		pb->nn_dim = sift_agg_preagg_find_dim(cd, leaf);
+		pb->nn_meas = sift_agg_preagg_find_meas(cd, leaf);
+		return pb->nn_dim >= 0 || pb->nn_meas >= 0;
+	}
+	return true;
+}
+
+bool
+sift_agg_map_cell_notnull(const MapBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
+{
+	if (pb->nn_dim >= 0)
+		return !((grp->dim_null_mask >> pb->nn_dim) & 1);
+	return pb->nn_meas < 0 || sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != 0;
+}
+
 static bool
 in_dim_keys(const SiftColPred *in, const SiftStarDim *dim)
 {

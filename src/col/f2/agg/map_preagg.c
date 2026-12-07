@@ -80,18 +80,19 @@ sift_agg_map_preagg_begin(UnRun *u)
 {
 	const SiftAggSpec *spec = u->spec;
 	SiftAggMapPreagg *m;
+	const int	nn_col = sift_agg_map_notnull_col(spec);
+	SiftAggElemEval *eev = nn_col < 0 ? u->eev : NULL;
 	uint64		dims;
-
 	uint32		common_mask = ~UINT32_C(0);
 
 	if (u->x->elem.image != 0 || u->pipe->sink != NULL || u->pipe->rows != NULL ||
-		!sift_agg_elem_cells_ok_f2(spec, u->eev, &dims, true, true) || !sift_agg_preagg_fn_ok(u->x->elem.fn) ||
+		!sift_agg_elem_cells_ok_f2(spec, eev, &dims, true, true) || !sift_agg_preagg_fn_ok(u->x->elem.fn) ||
 		(u->x->where != NIL && !u->where_preds))
 		return NULL;
 	for (int s = 0; s < spec->nsets; s++)
 		common_mask &= spec->set_mask[s];
 	m = palloc0(sizeof(SiftAggMapPreagg));
-	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev),
+	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, eev),.eev = eev,.nn_col = nn_col,
 		.range_dim = -1,.range_leaf = -1,.month_key_idx = -1,.month_leaf = -1};
 	for (int j = 0; j < spec->naggs; j++)
 		m->has_count_rows |= spec->agg[j].kind == SAGG_COUNT_ROWS;
@@ -166,14 +167,12 @@ sift_agg_map_preagg_end(SiftAggMapPreagg *m)
 
 /* ---- the cube of a part ---- */
 
-
 /* The dimension of the cube that element column c is (in a part of a sift_table, the column the store maps its leaf to), -1: none */
 static int
 col_dim(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
 {
 	return sift_agg_preagg_find_dim(cd, sift_f2_offer_leaf(o, m->spec->ext->elem.col_leaf[c]));
 }
-
 
 /* Where each aggregate is in the cube; false when one reads what the cube does not keep */
 static bool
@@ -379,7 +378,6 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	return pb->bcol < 0 || (cuts_apart(cd) && bin_filters(m, cd, pb->bcol, &read) && bin_aggs(m, cd, read, pb->meas));
 }
 
-
 /* The cube of the part that holds the statement with the fewest dimensions (preferring cubes covering IS [NOT] NULL and row predicates) */
 static void
 bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
@@ -434,7 +432,8 @@ bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims + dim_score;
 		sift_agg_preagg_elem_bind_cube(o, cd, m->u->ps.pred, m->u->ps.npred, &try.pbind,
 									   m->range_leaf, m->month_leaf, &try.eb, &base_score);
-		if (base_score < best && bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) &&
+		if (base_score < best && sift_agg_map_bind_notnull(m, o, cd, &try) &&
+			bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) &&
 			sift_agg_preagg_dim_dicts(o, cd, try.dict) &&
 			(!m->has_count_rows || m->dim_ctx.kdim >= 0 ||
 			 sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->pcx, m->keep)))
@@ -524,8 +523,8 @@ prep_batch(SiftAggMapPreagg *m, uint32 n, bool eval_derives)
 	memset(m->keep, 0, sizeof(m->keep));
 	for (int c = 0; c < m->u->nel; c++)
 		m->ev[c].len = (uint16) n;
-	if (m->u->eev != NULL)
-		sift_agg_elem_eval(m->u->eev, m->ev, 0, n, NULL, m->keep);
+	if (m->eev != NULL)
+		sift_agg_elem_eval(m->eev, m->ev, 0, n, NULL, m->keep);
 	else
 		for (uint32 i = 0; i < n; i++)
 			m->keep[i >> 6] |= UINT64CONST(1) << (i & 63);
@@ -673,7 +672,8 @@ dist_gran_ok(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCube
 static bool
 cell_passes(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
-	return sift_agg_preagg_elem_cell_passes(o, m->u->ps.pred, m->u->ps.npred, cd, m->pb.dict, grp,
+	return sift_agg_map_cell_notnull(&m->pb, cd, grp) &&
+		sift_agg_preagg_elem_cell_passes(o, m->u->ps.pred, m->u->ps.npred, cd, m->pb.dict, grp,
 											&m->pb.pbind, &m->pb.eb, m->psets, m->pb.key_dim,
 											m->pb.is_per_fact, m->use_vq_cells);
 }

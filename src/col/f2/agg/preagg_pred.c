@@ -20,6 +20,7 @@
 #include "agg/qual/bqual.h"
 #include "agg/qual/qual.h"
 #include "agg/star/star.h"
+#include "agg/unnest/cells.h"
 #include "col/am/preds.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
@@ -605,14 +606,22 @@ SiftPreaggVqual *
 sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
 {
 	SiftPreaggVqual *vq;
+	int			absent;
 
 	if (spec->vqual_prune_n != list_length(spec->vqual))
 		return NULL;
 	vq = palloc0(sizeof(SiftPreaggVqual));
+	absent = sift_agg_cells_vqual_absent_leaf(spec);
 	if (spec->vqual == NIL)
 	{
 		vq->always_true = true;
 		return vq;
+	}
+	if (absent >= 0)
+	{
+		vq->leaf = sift_f2_offer_leaf(o, absent);
+		vq->key_absent = true;
+		return vq->leaf >= 0 ? vq : NULL;
 	}
 	foreach_ptr(Node, clause, spec->vqual)
 	{
@@ -686,7 +695,7 @@ sift_agg_preagg_vqual_implied(const SiftPreaggVqual *vq, const struct SiftStarDi
 		return false;
 	if (vq->always_true)
 		return true;
-	if (vq->leaf != range_leaf)
+	if (vq->key_absent || vq->leaf != range_leaf)
 		return false;
 	for (uint32 r = 0; r < dim->nrng; r++)
 	{
@@ -744,6 +753,12 @@ sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 
 		return Z_ALL;
 	if (z == NULL || exc)
 		return Z_MAYBE;
+	if (vq->key_absent)
+	{
+		if (!(z->flags & SIFT_ZONE_KEY_EXACT))
+			return Z_MAYBE;
+		return (z->flags & SIFT_ZONE_KEY_ALL_ABSENT) ? Z_ALL : (z->flags & SIFT_ZONE_KEY_ALL_PRESENT) ? Z_NONE : Z_MAYBE;
+	}
 	if (z->flags & SIFT_ZONE_NONE)
 		return Z_NONE;
 	if (!sift_zone_has_int_range(z) || (z->flags & (SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN)))

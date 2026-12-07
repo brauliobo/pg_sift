@@ -828,6 +828,8 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 		return false;
 	if ((keys = sift_agg_keys_query(root, rels, list_concat(sift_agg_key_ties(root, rels), gates), cols)) == NULL)
 		return false;
+	if (sh->elem != NULL)
+		sift_agg_keys_order(keys, cols, t.keys, t.probes, scan_of(native_path(lateral)));
 	planned = sift_subquery_planner(root->glob, keyed_query(lateral, sub, keys, &t, cols), root, lrte->eref->aliasname);
 	out->rel = dimension_rel(root, lateral, relid, planned, &t, out);
 	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))

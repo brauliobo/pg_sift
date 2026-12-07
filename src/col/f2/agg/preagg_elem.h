@@ -13,6 +13,7 @@
 typedef struct SiftPreaggVqual
 {
 	bool		always_true;
+	bool		key_absent;
 	Oid			vartype;
 	int			attno;
 	int			leaf;
