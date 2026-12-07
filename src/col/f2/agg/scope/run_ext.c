@@ -140,10 +140,9 @@ ext_agg_datum(const SiftAggCall *a, const ExtAggAcc *acc, bool stored_float, boo
 	}
 }
 
-Datum
-sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull)
+static Datum
+dim_input_datum(const SiftF2Scope *sc, int dim, Oid typid, int64 gkey, bool *isnull)
 {
-	const int	dim = sp->group_dims[slot];
 	const SiftScopeDimKind kind = (SiftScopeDimKind) sc->meta.dim_desc[dim].kind;
 
 	*isnull = false;
@@ -175,7 +174,7 @@ sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, in
 		*isnull = true;
 		return (Datum) 0;
 	}
-	switch (sp->group_dim_types[slot])
+	switch (typid)
 	{
 		case BOOLOID:
 			return BoolGetDatum(gkey != 0);
@@ -186,6 +185,42 @@ sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, in
 		default:
 			return Int64GetDatum(gkey);
 	}
+}
+
+Datum
+sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull)
+{
+	return dim_input_datum(sc, sp->group_dims[slot], sp->group_dim_types[slot], gkey, isnull);
+}
+
+static Datum
+eval_derived_dim(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExt *ext,
+				 int slot, int64 gkey, bool *isnull)
+{
+	TupleTableSlot *tslot = ext->derived_slot[slot];
+	ExprContext *ec = ext->derived_ectx[slot];
+	MemoryContext caller = CurrentMemoryContext;
+	MemoryContext old = MemoryContextSwitchTo(ec->ecxt_per_tuple_memory);
+	bool		in_null = false;
+	Datum		in_val;
+	Datum		res;
+
+	ExecClearTuple(tslot);
+	in_val = dim_input_datum(sc, sp->group_dims[slot], ext->derived_in_type[slot], gkey, &in_null);
+	tslot->tts_values[0] = in_val;
+	tslot->tts_isnull[0] = in_null;
+	ExecStoreVirtualTuple(tslot);
+	MemoryContextSwitchTo(old);
+	res = ExecEvalExprSwitchContext(ext->derived_state[slot], ec, isnull);
+	if (!*isnull && !ext->out_typbyvals[slot])
+	{
+		MemoryContext old2 = MemoryContextSwitchTo(caller);
+
+		res = datumCopy(res, false, ext->out_typlens[slot]);
+		MemoryContextSwitchTo(old2);
+	}
+	ResetExprContext(ec);
+	return res;
 }
 
 static void
@@ -693,7 +728,9 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 					const int	jk = sp->group_dim_joins[s];
 					const int64 dv = keys[dim_slot[sp->group_dims[s]]];
 
-					if (jk < 0)
+					if (jk == -2)
+						rvals[s] = eval_derived_dim(sp, sc, ext, s, dv, &rnulls[s]);
+					else if (jk < 0)
 						rvals[s] = sift_f2_scope_ext_dim_group_datum(sp, sc, s, dv, &rnulls[s]);
 					else
 					{

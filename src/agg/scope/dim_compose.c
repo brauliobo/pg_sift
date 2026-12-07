@@ -28,6 +28,7 @@
 #include "agg/engine.h"
 #include "agg/jsonpath.h"
 #include "agg/safety.h"
+#include "agg/scope/dim_expr.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
 #include "col/api/rel.h"
@@ -486,6 +487,7 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 	SiftScopeLayoutDimKind kind;
 	int			d,
 				slot;
+	bool		derived = false;
 
 	for (int i = 0; i < p->spec.ngroup_dims; i++)
 		if (p->spec.group_dim_joins[i] < 0 && equal(p->dim_group_exprs[i], g))
@@ -494,13 +496,17 @@ sift_agg_scope_compile_dim_group(ScopePlan *p, Node *g)
 		return false;
 	d = sift_agg_scope_scalar_dim(p, g, &kind);
 	if (d < 0)
-		return false;
+	{
+		if (!sift_agg_scope_derived_dim_match(p, g, &d))
+			return false;
+		derived = true;
+	}
 	slot = p->spec.ngroup_dims++;
 	p->spec.ngroup_key_dims++;
 	p->spec.group_dims[slot] = d;
 	p->spec.group_dim_types[slot] = exprType(g);
 	p->spec.group_dim_colls[slot] = exprCollation(g);
-	p->spec.group_dim_joins[slot] = -1;
+	p->spec.group_dim_joins[slot] = derived ? -2 : -1;
 	p->spec.group_dim_attrs[slot] = 0;
 	p->spec.dim_mask |= UINT32_C(1) << d;
 	p->dim_group_exprs[slot] = (Expr *) g;
@@ -746,23 +752,36 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 	}
 	p->spec.has_dim_usage = true;
 	if (nb == 1)
+		p->spec.use_rollup = -1;
+	else
 	{
 		p->spec.use_rollup = -1;
-		return true;
-	}
-	for (int r = 0; r < p->layout.nrollups; r++)
-	{
-		uint32		rmask = 0;
-
-		for (uint8 i = 0; i < p->layout.rollups[r].nd; i++)
-			rmask |= UINT32_C(1) << p->layout.rollups[r].dim[i];
-		if ((rmask & p->spec.dim_mask) == p->spec.dim_mask)
+		for (int r = 0; r < p->layout.nrollups; r++)
 		{
-			p->spec.use_rollup = r;
-			return true;
+			uint32		rmask = 0;
+
+			for (uint8 i = 0; i < p->layout.rollups[r].nd; i++)
+				rmask |= UINT32_C(1) << p->layout.rollups[r].dim[i];
+			if ((rmask & p->spec.dim_mask) == p->spec.dim_mask)
+			{
+				p->spec.use_rollup = r;
+				break;
+			}
 		}
+		if (p->spec.use_rollup < 0)
+			return false;
 	}
-	return false;
+	for (int s = 0; s < p->spec.ngroup_dims; s++)
+		if (p->spec.group_dim_joins[s] == -2)
+		{
+			Expr	   *re = sift_agg_scope_derived_dim_rewrite(p, p->dim_group_exprs[s]);
+
+			if (re == NULL)
+				return false;
+			p->spec.group_dim_attrs[s] = (int16) list_length(p->spec.dim_strs);
+			p->spec.dim_strs = lappend(p->spec.dim_strs, re);
+		}
+	return true;
 }
 
 bool

@@ -100,6 +100,10 @@ typedef struct SiftScopeDimExt
 	Datum	   *cur_kr_vals;
 	bool	   *cur_kr_nulls;
 	const SiftScopeMonthWindow *w_cur;
+	ExprState  *derived_state[SCOPE_DIM_GROUPS_MAX];
+	TupleTableSlot *derived_slot[SCOPE_DIM_GROUPS_MAX];
+	ExprContext *derived_ectx[SCOPE_DIM_GROUPS_MAX];
+	Oid			derived_in_type[SCOPE_DIM_GROUPS_MAX];
 } SiftScopeDimExt;
 
 extern bool sift_f2_scope_ext_cell_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,

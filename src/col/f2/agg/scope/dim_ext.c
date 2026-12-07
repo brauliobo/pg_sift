@@ -7,18 +7,22 @@
 
 #include <stdlib.h>
 
+#include "access/tupdesc.h"
 #include "catalog/pg_type.h"
 #include "executor/executor.h"
 #include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
 #include "utils/builtins.h"
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/typcache.h"
 
 #include "agg/agg.h"
 #include "col/f2/agg/scope/topn_ext.h"
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
+#include "core/compat.h"
 #include "core/hash.h"
 
 typedef struct ExtDimOrder
@@ -26,6 +30,146 @@ typedef struct ExtDimOrder
 	int64		pk;
 	int			row;
 } ExtDimOrder;
+
+typedef struct DerivedDimCache
+{
+	CustomScanState *css;
+	ExprState  *state[SCOPE_DIM_GROUPS_MAX];
+	TupleTableSlot *slot[SCOPE_DIM_GROUPS_MAX];
+	ExprContext *ectx[SCOPE_DIM_GROUPS_MAX];
+	Oid			in_type[SCOPE_DIM_GROUPS_MAX];
+	MemoryContextCallback cb;
+	struct DerivedDimCache *next;
+} DerivedDimCache;
+
+static DerivedDimCache *derived_dim_cache;
+
+static void
+derived_dim_cache_gone(void *arg)
+{
+	DerivedDimCache **pp = &derived_dim_cache;
+
+	for (; *pp != NULL; pp = &(*pp)->next)
+		if (*pp == (DerivedDimCache *) arg)
+		{
+			*pp = (*pp)->next;
+			return;
+		}
+}
+
+typedef struct InputVarFind
+{
+	bool		found;
+	Oid			typid;
+	int32		typmod;
+	Oid			collid;
+} InputVarFind;
+
+static bool
+find_input_var_walk(Node *n, InputVarFind *f)
+{
+	if (n == NULL || f->found)
+		return f->found;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varno == INDEX_VAR && v->varattno == 1)
+		{
+			f->found = true;
+			f->typid = v->vartype;
+			f->typmod = v->vartypmod;
+			f->collid = v->varcollid;
+			return true;
+		}
+		return false;
+	}
+	return expression_tree_walker(n, find_input_var_walk, f);
+}
+
+static bool
+derived_dims_prepare(CustomScanState *css, const ScopeSpec *sp, SiftScopeDimExt *ext)
+{
+	bool		has_derived = false;
+	DerivedDimCache *cached = NULL;
+	EState	   *estate = css->ss.ps.state;
+	MemoryContext old;
+	bool		ok = true;
+
+	for (int s = 0; s < sp->ngroup_dims; s++)
+		if (sp->group_dim_joins[s] == -2)
+			has_derived = true;
+	if (!has_derived)
+		return true;
+	if (estate == NULL || estate->es_query_cxt == NULL)
+		return false;
+	for (DerivedDimCache *e = derived_dim_cache; e != NULL; e = e->next)
+		if (e->css == css)
+		{
+			cached = e;
+			break;
+		}
+	if (cached != NULL)
+	{
+		for (int s = 0; s < sp->ngroup_dims; s++)
+		{
+			if (sp->group_dim_joins[s] != -2)
+				continue;
+			if (cached->state[s] == NULL)
+				return false;
+			ext->derived_state[s] = cached->state[s];
+			ext->derived_slot[s] = cached->slot[s];
+			ext->derived_ectx[s] = cached->ectx[s];
+			ext->derived_in_type[s] = cached->in_type[s];
+		}
+		return true;
+	}
+	old = MemoryContextSwitchTo(estate->es_query_cxt);
+	cached = palloc0(sizeof(*cached));
+	cached->css = css;
+	cached->cb = (MemoryContextCallback) {.func = derived_dim_cache_gone,.arg = cached};
+	cached->next = derived_dim_cache;
+	derived_dim_cache = cached;
+	MemoryContextRegisterResetCallback(estate->es_query_cxt, &cached->cb);
+	for (int s = 0; s < sp->ngroup_dims; s++)
+	{
+		Expr	   *de;
+		InputVarFind iv = {0};
+		TupleDesc	desc;
+		const int	idx = sp->group_dim_attrs[s];
+
+		if (sp->group_dim_joins[s] != -2)
+			continue;
+		if (idx < 0 || idx >= list_length(sp->dim_strs))
+		{
+			ok = false;
+			break;
+		}
+		de = (Expr *) list_nth(sp->dim_strs, idx);
+		find_input_var_walk((Node *) de, &iv);
+		if (!iv.found)
+		{
+			ok = false;
+			break;
+		}
+		desc = CreateTemplateTupleDesc(1);
+		TupleDescInitEntry(desc, 1, NULL, iv.typid, iv.typmod, 0);
+		if (OidIsValid(iv.collid))
+			TupleDescInitEntryCollation(desc, 1, iv.collid);
+		sift_tupdesc_finalize(desc);
+		cached->slot[s] = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+		cached->ectx[s] = CreateExprContext(estate);
+		cached->ectx[s]->ecxt_scantuple = cached->slot[s];
+		cached->state[s] = ExecInitExpr(de, &css->ss.ps);
+		cached->in_type[s] = iv.typid;
+		ext->derived_state[s] = cached->state[s];
+		ext->derived_slot[s] = cached->slot[s];
+		ext->derived_ectx[s] = cached->ectx[s];
+		ext->derived_in_type[s] = cached->in_type[s];
+	}
+	MemoryContextSwitchTo(old);
+	return ok;
+}
 
 static inline Size
 dim_prep_rec_size(const SiftScopeShape *s, uint32 nk)
@@ -61,6 +205,9 @@ sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
 		return false;
 	if (sp->map_each || sp->ndim_joins > 0 || sp->ngroup_dims > 1 || sp->nkey_rel_groups > 0)
 		return true;
+	for (int s = 0; s < sp->ngroup_dims; s++)
+		if (sp->group_dim_joins[s] == -2)
+			return true;
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
@@ -392,6 +539,8 @@ dim_prepare_common(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,
 				}
 			}
 		}
+		if (!derived_dims_prepare(css, sp, ext))
+			return 0;
 	}
 	dx->prepared = true;
 	dx->ok = true;
