@@ -174,6 +174,34 @@ foreign_short_walker(Node *n, ForeignShortCtx *c)
 		}
 		return false;
 	}
+	if (IsA(n, RowCompareExpr))
+	{
+		const RowCompareExpr *rc = (const RowCompareExpr *) n;
+		const bool	prev = c->in_short;
+
+		if (reads_late(n, unconstify(AggPlan *, c->p)) && (c->in_short || has_foreign_var(n, c->p)))
+			return true;
+		foreach_ptr(Node, a, rc->largs)
+		{
+			c->in_short = foreach_current_index(a) == 0 ? prev : true;
+			if (foreign_short_walker(a, c))
+			{
+				c->in_short = prev;
+				return true;
+			}
+		}
+		foreach_ptr(Node, a, rc->rargs)
+		{
+			c->in_short = foreach_current_index(a) == 0 ? prev : true;
+			if (foreign_short_walker(a, c))
+			{
+				c->in_short = prev;
+				return true;
+			}
+		}
+		c->in_short = prev;
+		return false;
+	}
 	if (c->in_short && reads_late(n, unconstify(AggPlan *, c->p)))
 		return true;
 	return expression_tree_walker(n, foreign_short_walker, c);

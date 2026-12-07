@@ -88,7 +88,8 @@ short_circuits(Node *n, void *context)
 {
 	if (n == NULL)
 		return false;
-	return IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, BoolExpr) || IsA(n, MinMaxExpr) || expression_tree_walker(n, short_circuits, context);
+	return IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, BoolExpr) || IsA(n, MinMaxExpr) || IsA(n, RowCompareExpr) ||
+		expression_tree_walker(n, short_circuits, context);
 }
 
 typedef struct Reads
@@ -239,6 +240,16 @@ always_reads(Node *n, Reads *r)
 {
 	if (n == NULL || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
 		return false;
+	if (IsA(n, RowCompareExpr))
+	{
+		const RowCompareExpr *rc = (const RowCompareExpr *) n;
+
+		if (rc->largs != NIL)
+			(void) always_reads((Node *) linitial(rc->largs), r);
+		if (rc->rargs != NIL)
+			(void) always_reads((Node *) linitial(rc->rargs), r);
+		return false;
+	}
 	if (IsA(n, CaseExpr))
 	{
 		const CaseWhen *w = ((const CaseExpr *) n)->arg == NULL ? linitial(((const CaseExpr *) n)->args) : NULL;

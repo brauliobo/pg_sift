@@ -555,6 +555,16 @@ collect_uncond_walker(Node *n, List **uncond)
 	}
 	if (IsA(n, MinMaxExpr))
 		return false;
+	if (IsA(n, RowCompareExpr))
+	{
+		const RowCompareExpr *rc = (const RowCompareExpr *) n;
+
+		if (rc->largs != NIL)
+			collect_uncond_walker((Node *) linitial(rc->largs), uncond);
+		if (rc->rargs != NIL)
+			collect_uncond_walker((Node *) linitial(rc->rargs), uncond);
+		return false;
+	}
 	if (is_andclause(n) || is_orclause(n))
 	{
 		const BoolExpr *bx = (const BoolExpr *) n;
@@ -684,6 +694,32 @@ sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const P
 		bx->args = args;
 		list_free(uncond);
 		return (Node *) bx;
+	}
+	if (IsA(n, RowCompareExpr))
+	{
+		RowCompareExpr *rc = makeNode(RowCompareExpr);
+		List	   *largs = NIL;
+		List	   *rargs = NIL;
+		List	   *uncond = NIL;
+
+		*rc = *(const RowCompareExpr *) n;
+		if (*in_short == 0)
+		{
+			if (rc->largs != NIL)
+				collect_uncond_walker((Node *) linitial(rc->largs), &uncond);
+			if (rc->rargs != NIL)
+				collect_uncond_walker((Node *) linitial(rc->rargs), &uncond);
+		}
+		foreach_ptr(Node, a, rc->largs)
+			largs = lappend(largs, foreach_current_index(a) == 0 ? fn(a, ctx) :
+							walk_short_branch(a, fn, ctx, in_short, uncond));
+		foreach_ptr(Node, a, rc->rargs)
+			rargs = lappend(rargs, foreach_current_index(a) == 0 ? fn(a, ctx) :
+							walk_short_branch(a, fn, ctx, in_short, uncond));
+		rc->largs = largs;
+		rc->rargs = rargs;
+		list_free(uncond);
+		return (Node *) rc;
 	}
 	return expression_tree_mutator(n, fn, ctx);
 }

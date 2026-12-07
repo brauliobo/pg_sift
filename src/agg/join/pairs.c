@@ -28,7 +28,7 @@ typedef struct PairCtx
 {
 	AggPlan	   *p;
 	int			in_sub;			/* below a sub-plan the evaluator may run (its parameters are its own or of an InitPlan) */
-	int			in_short;		/* below a short-circuiting operand (CASE/COALESCE/OR/AND/MinMax): never promote raising JSON reads to rcol */
+	int			in_short;		/* below a short-circuiting operand (CASE/COALESCE/OR/AND/MinMax/RowCompare): never promote raising JSON reads to rcol */
 	bool		ok;
 } PairCtx;
 
@@ -150,7 +150,7 @@ pair_var(Node *n, PairCtx *c)
 	}
 	if ((nv = pair_column(c, n)) != NULL)
 		return nv;
-	if (IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr) || is_andclause(n) || is_orclause(n))
+	if (IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr) || IsA(n, RowCompareExpr) || is_andclause(n) || is_orclause(n))
 		return sift_agg_short_mutator(n, (Node *(*)(Node *, void *)) pair_var, c, c->p->root, &c->in_short);
 	if (!IsA(n, Var))
 		return expression_tree_mutator(n, pair_var, c);

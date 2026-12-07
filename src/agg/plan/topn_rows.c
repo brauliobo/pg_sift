@@ -176,7 +176,7 @@ row_part(Node *n, void *cx)
 	const RowPartCx *rcx = cx;
 	bool		is_max;
 
-	if (n != NULL && (IsA(n, CaseExpr) || (IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop != NOT_EXPR) || IsA(n, CoalesceExpr)))
+	if (n != NULL && (IsA(n, CaseExpr) || (IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop != NOT_EXPR) || IsA(n, CoalesceExpr) || IsA(n, RowCompareExpr)))
 		return no_windows(n, cx);
 	if (n != NULL && IsA(n, SubPlan) && ((SubPlan *) n)->useHashTable)
 		return row_part(((SubPlan *) n)->testexpr, cx);
