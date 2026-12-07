@@ -6,6 +6,7 @@
  */
 #include "core/host.h"
 #include "col/f2/cube/int.h"
+#include "core/cmp.h"
 
 #define SDIM_SORTED_MAX 32
 #define SDIM_HT_MIN		128
@@ -327,4 +328,188 @@ sift_idix_find(const uint32 *ht, uint32 cap, const void *base, Size stride, int3
 		if (*(const int32 *) ((const char *) base + (Size) (ht[at] - 1) * stride) == id)
 			return (int32) (ht[at] - 1);
 	return -1;
+}
+
+static inline double
+dim_bits_double(int64 v)
+{
+	double		d;
+
+	memcpy(&d, &v, sizeof(d));
+	return d;
+}
+
+static inline int64
+dim_mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
+{
+	if (map == NULL || map->map[d] == NULL || v < 0)
+		return v;
+	SIFT_INVARIANT(v >= 0 && (uint64) v < map->nmap[d], "scope cube: dictionary code %lld outside its part dictionary", (long long) v);
+	return map->map[d][v];
+}
+
+void
+sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid)
+{
+	SiftScopeGroupM *gm = sift_rec_m(rec, nk);
+	SiftScopeGroupExt *ge = s->minmax ? sift_rec_ext(s, rec, nk) : NULL;
+
+	(*sift_rec_cnt(rec, nk))++;
+	for (uint32 m = 0; m < s->nmeas; m++)
+	{
+		int64		v;
+		bool		first;
+
+		if (!valid[m])
+			continue;
+		v = r->meas[m][row];
+		first = gm[m].nn == 0;
+		gm[m].nn++;
+		if ((s->float_meas >> m) & 1)
+			gm[m].sum_f += dim_bits_double(v);
+		else
+			gm[m].sum += v;
+		if (ge != NULL)
+		{
+			const bool	fl = ((s->float_meas >> m) & 1) != 0;
+
+			if (first || (fl ? sift_f8_cmp(dim_bits_double(v), dim_bits_double(ge[m].min)) < 0 : v < ge[m].min))
+				ge[m].min = v;
+			if (first || (fl ? sift_f8_cmp(dim_bits_double(ge[m].max), dim_bits_double(v)) < 0 : ge[m].max < v))
+				ge[m].max = v;
+		}
+	}
+}
+
+void
+sift_scube_dim_init_arr(const SiftScopeShape *s, SiftScopeDim *dims)
+{
+	for (uint32 d = 0; d < s->ndims; d++)
+		dims[d].nk = 1;
+	for (uint32 r = 0; r < s->nrollups; r++)
+		dims[s->ndims + r].nk = s->rollup[r].nd;
+}
+
+static inline Size
+dim_bytes_of(const SiftScopeShape *s, const SiftScopeDim *d)
+{
+	return (Size) d->cap * sift_rec_size(s, d->nk) + (Size) d->ht_cap * sizeof(uint16);
+}
+
+void
+sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
+					   const bool *valid, const SiftScopeDictMap *map, Size *bytes_io)
+{
+	const uint32 ndall = s->ndims + s->nrollups;
+
+	for (uint32 i = 0; i < ndall; i++)
+	{
+		SiftScopeDim *d = &dims[i];
+		const uint32 cd = i < s->ndims ? i : 0;
+		const Size	before = bytes_io != NULL ? dim_bytes_of(s, d) : 0;
+		int64		key[SIFT_SCOPE_RDIMS_CAP];
+		char	   *rec;
+		uint32		j;
+
+		for (j = 0; j < d->nk; j++)
+		{
+			const uint32 comp = i < s->ndims ? cd : s->rollup[i - s->ndims].dim[j];
+
+			if (r->dim[comp] == NULL)
+				break;
+			key[j] = dim_mapped_key(map, comp, r->dim[comp][row]);
+		}
+		if (j == d->nk && (rec = sift_sdim_group_for(s, d, key)) != NULL)
+			sift_scube_shape_dim_note(s, rec, d->nk, r, row, valid);
+		if (bytes_io != NULL)
+		{
+			const Size	after = dim_bytes_of(s, d);
+
+			*bytes_io = after >= before ? *bytes_io + (after - before) : *bytes_io - Min(*bytes_io, before - after);
+		}
+	}
+}
+
+static void
+dim_group_merge(const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk)
+{
+	SiftScopeGroupM *dm = sift_rec_m(drec, nk);
+	const SiftScopeGroupM *sm = sift_rec_m((char *) srec, nk);
+	SiftScopeGroupExt *de = a->shape.minmax ? sift_rec_ext(&a->shape, drec, nk) : NULL;
+	const SiftScopeGroupExt *se = a->shape.minmax ? sift_rec_ext(&a->shape, (char *) srec, nk) : NULL;
+
+	*sift_rec_cnt(drec, nk) += *sift_rec_cnt((char *) srec, nk);
+	for (uint32 m = 0; m < a->shape.nmeas; m++)
+	{
+		const bool	fl = ((a->shape.float_meas >> m) & 1) != 0;
+
+		if (de != NULL && sm[m].nn > 0)
+		{
+			if (dm[m].nn == 0 || (fl ? sift_f8_cmp(dim_bits_double(se[m].min), dim_bits_double(de[m].min)) < 0 : se[m].min < de[m].min))
+				de[m].min = se[m].min;
+			if (dm[m].nn == 0 || (fl ? sift_f8_cmp(dim_bits_double(de[m].max), dim_bits_double(se[m].max)) < 0 : de[m].max < se[m].max))
+				de[m].max = se[m].max;
+		}
+		dm[m].nn += sm[m].nn;
+		if (fl)
+			dm[m].sum_f += sm[m].sum_f;
+		else
+			dm[m].sum += sm[m].sum;
+	}
+}
+
+void
+sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const SiftScopeCubeAcc *src,
+						  const SiftScopeDictMap *map, Size *bytes_io)
+{
+	SiftScopeCubeAcc tmp = {.shape = *s};
+	const uint32 ndall = s->ndims + s->nrollups;
+
+	for (uint32 i = 0; i < ndall; i++)
+	{
+		SiftScopeDim *dd = &dst_dims[i];
+		const SiftScopeDim *sd = i < s->ndims ? &src->dim[i] : &src->rollup[i - s->ndims];
+		const Size	before = bytes_io != NULL ? dim_bytes_of(s, dd) : 0;
+		bool		remapped = false;
+
+		for (uint32 j = 0; map != NULL && j < sd->nk; j++)
+		{
+			const uint32 comp = i < s->ndims ? i : s->rollup[i - s->ndims].dim[j];
+
+			if (map->map[comp] != NULL)
+				remapped = true;
+		}
+		if (sd->overflow)
+			sift_sdim_overflow(dd);
+		else if (!remapped)
+		{
+			if (!dd->overflow)
+				sift_sdim_merge(&tmp, dd, (SiftScopeDim *) sd, dim_group_merge);
+		}
+		else
+		{
+			for (uint32 g = 0; g < sd->ngroups; g++)
+			{
+				char	   *srec = sift_dim_rec(&src->shape, sd, g),
+						   *drec;
+				int64		key[SIFT_SCOPE_RDIMS_CAP];
+
+				for (uint32 j = 0; j < sd->nk; j++)
+				{
+					const uint32 comp = i < s->ndims ? i : s->rollup[i - s->ndims].dim[j];
+
+					key[j] = dim_mapped_key(map, comp, sift_rec_key(srec)[j]);
+				}
+				if ((drec = sift_sdim_group_for(s, dd, key)) == NULL)
+					break;
+				dim_group_merge(&tmp, drec, srec, sd->nk);
+			}
+		}
+		if (bytes_io != NULL)
+		{
+			const Size	after = dim_bytes_of(s, dd);
+
+			*bytes_io = after >= before ? *bytes_io + (after - before) : *bytes_io - Min(*bytes_io, before - after);
+		}
+	}
 }

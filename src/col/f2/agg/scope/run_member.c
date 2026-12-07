@@ -15,8 +15,6 @@
 #include "col/f2/scope/int.h"
 #include "core/cmp.h"
 
-#define DIST_FALLBACK_MAX_MEMBERS	512
-
 static bool
 whole_month_range(const SiftScopeMonthWindow *w)
 {
@@ -56,12 +54,17 @@ member_find_i64(const int64 *v, uint32 n, int64 x, uint32 *pos_out)
 static SiftScopeShape
 em_shape_of(const SiftScopeShape s)
 {
-	return (SiftScopeShape) {
+	SiftScopeShape out = {
 		.nmeas = s.nmeas,
+		.ndims = s.ndims,
 		.float_meas = s.float_meas,
 		.bin_meas = s.bin_meas,
+		.nrollups = s.nrollups,
 		.minmax = s.minmax
 	};
+
+	memcpy(out.rollup, s.rollup, sizeof(out.rollup));
+	return out;
 }
 
 bool

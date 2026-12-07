@@ -73,7 +73,7 @@ sift_scope_merge_begin(const ScopeSpec *spec)
 		{
 			if (!spec->by_member)
 				merge->shape.ndsets = Max(merge->shape.ndsets, agg->fclause == SCOPE_FCLAUSE_DIST_NOTNULL ? 2 : 1);
-			if (agg->fclause == SCOPE_FCLAUSE_DIST_NOTNULL)
+			if (agg->fclause == SCOPE_FCLAUSE_DIST_NOTNULL && !(spec->map_agg_mask & (UINT32_C(1) << i)))
 			{
 				merge->shape.nmeas = Max(merge->shape.nmeas, agg->arg.attno + 1);
 				if (merge->dset1_meas == -1)
@@ -82,8 +82,17 @@ sift_scope_merge_begin(const ScopeSpec *spec)
 					merge->dset1_meas = -2;
 			}
 		}
-		else if (agg->kind != SAGG_COUNT_STAR)
+		else if (agg->kind != SAGG_COUNT_STAR && !(spec->map_agg_mask & (UINT32_C(1) << i)))
 			merge->shape.nmeas = Max(merge->shape.nmeas, agg->arg.attno + 1);
+	}
+	if (spec->map_each)
+	{
+		for (int s = 0; s < spec->nmap_active; s++)
+			merge->shape.nmeas = Max(merge->shape.nmeas, (uint16) (spec->map_slots[s] + 1));
+		if (spec->nmap_active == 1)
+			merge->dset1_meas = spec->map_slots[0];
+		else if (spec->nmap_active > 1)
+			merge->dset1_meas = -2;
 	}
 	return merge;
 }
@@ -225,7 +234,7 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 	if (bytes > 0)
 		memset(leaf, 0, bytes);
 	for (int i = 0; i < spec->naggs; i++)
-		if (spec->agg[i].kind != SAGG_COUNT_STAR &&
+		if (!(spec->map_agg_mask & (UINT32_C(1) << i)) && spec->agg[i].kind != SAGG_COUNT_STAR &&
 			(spec->agg[i].kind != SAGG_COUNT_DISTINCT || spec->agg[i].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
 		{
 			const int	att = spec->agg[i].arg.attno;
@@ -235,6 +244,18 @@ sift_scope_merge_add(SiftScopeMerge *merge, Datum key, int32 month, const ScopeS
 			if (l->zflags & SIFT_SLA_FLOAT)
 				merge->shape.float_meas |= UINT32_C(1) << att;
 		}
+	if (spec->map_each)
+	{
+		for (int s = 0; s < spec->nmap_active; s++)
+		{
+			const int	att = spec->map_slots[s];
+			const SiftScopeLeafAgg *l = &cube->leaf[att];
+
+			leaf[att] = *l;
+			if (l->zflags & SIFT_SLA_FLOAT)
+				merge->shape.float_meas |= UINT32_C(1) << att;
+		}
+	}
 	if (merge->sort != NULL)
 	{
 		merge_sort_put(merge, key, month, cube->row_count, 1, ndset, dset_overflow, dset_ids, leaf);

@@ -72,4 +72,19 @@ extern int	sift_agg_scope_find_layout_dim(const ScopePlan *p, int col, int path,
 /* dim_set.c: dim = ANY(array) or dim <> ALL(array) of a value of the run, the array evaluated when the summary is read */
 extern bool sift_agg_scope_compile_dim_set(ScopePlan *p, const ScalarArrayOpExpr *sa);
 
+/* dim_compose.c */
+extern bool sift_agg_scope_check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, RelOptInfo *drel,
+										 RelOptInfo *out, GroupPathExtraData *extra,
+										 AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type,
+										 bool *is_left_out, bool *check_dup_out, bool *used_out);
+
+/* map_each.c: CROSS JOIN LATERAL jsonb_each(map) over complete SiftScopeMapMeasures */
+extern bool sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
+										RelOptInfo *out, GroupPathExtraData *extra);
+extern bool sift_agg_scope_map_each_prepare(ScopePlan *p);
+extern bool sift_agg_scope_map_each_group(ScopePlan *p, Node *g);
+extern int	sift_agg_scope_map_each_out_col(ScopePlan *p, Node *n);
+extern bool sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCall *g);
+extern bool sift_agg_scope_map_each_finalize(ScopePlan *p);
+
 #endif							/* SIFT_AGG_SCOPE_EXT_H */

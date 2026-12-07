@@ -374,32 +374,7 @@ mapped_key(const SiftScopeDictMap *map, uint32 d, int64 v)
 static void
 group_note(const SiftScopeCubeAcc *a, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid)
 {
-	SiftScopeGroupM *gm = sift_rec_m(rec, nk);
-	SiftScopeGroupExt *ge = a->shape.minmax ? sift_rec_ext(&a->shape, rec, nk) : NULL;
-
-	(*sift_rec_cnt(rec, nk))++;
-	for (uint32 m = 0; m < a->shape.nmeas; m++)
-	{
-		int64		v;
-		bool		first;
-
-		if (!valid[m])
-			continue;
-		v = r->meas[m][row];
-		first = gm[m].nn == 0;
-		gm[m].nn++;
-		if (is_float(a, m))
-			gm[m].sum_f += bits_double(v);
-		else
-			gm[m].sum += v;
-		if (ge != NULL)
-		{
-			if (first || meas_less(a, m, v, ge[m].min))
-				ge[m].min = v;
-			if (first || meas_less(a, m, ge[m].max, v))
-				ge[m].max = v;
-		}
-	}
+	sift_scube_shape_dim_note(&a->shape, rec, nk, r, row, valid);
 }
 
 /* A shape is plain data, copied with its cubes into caches and shared memory: no pointer fits its 4-byte alignment */

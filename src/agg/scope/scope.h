@@ -29,6 +29,7 @@
 #define SCOPE_COL_DIM_N(i)	((i) == 0 ? SCOPE_COL_DIM : (-16 - (i)))
 #define SCOPE_COL_KEY_REL_GROUP(i) (-32 - (i))
 #define SCOPE_COL_TOPK_DIM(i) (-48 - (i))
+#define SCOPE_COL_MAP_KEY(i) (-64 - (i))
 #define SCOPE_PERIOD_LABELS_MAX 3
 #define SCOPE_PERIODS_MAX	16
 
@@ -55,6 +56,14 @@ scope_col_topk_dim_idx(int c)
 {
 	if (c <= -48 && c > -48 - SIFT_AGG_MAX_KEYS)
 		return -48 - c;
+	return -1;
+}
+
+static inline int
+scope_col_map_key_idx(int c)
+{
+	if (c <= -64 && c > -64 - SCOPE_DIM_GROUPS_MAX)
+		return -64 - c;
 	return -1;
 }
 
@@ -163,6 +172,12 @@ typedef struct ScopeSpec
 	List	   *period_labels;	/* the Consts of the labels of each period, a List each */
 	Oid			fetch_index;	/* topk: the unique index of the facts its rows are fetched by for the columns no leaf holds */
 	int			fetch_col;		/* topk: the index column of its key */
+	bool		map_each;		/* CROSS JOIN LATERAL jsonb_each(map): expand stored complete map slots */
+	int			nmap_groups;	/* number of SCOPE_COL_MAP_KEY columns */
+	int			nmap_active;	/* number of surviving stored map slots */
+	uint8		map_slots[SIFT_SCOPE_LAYOUT_MEAS];
+	uint32		map_agg_mask;	/* bit j: agg[j] reads active map slot rather than fixed attno */
+	List	   *map_slot_vals;	/* nmap_active lists of nmap_groups pre-evaluated Consts */
 } ScopeSpec;
 
 typedef struct SiftScopeMemberWeight
@@ -246,6 +261,14 @@ typedef struct ScopePlan
 	RelOptInfo *period_rel;		/* the VALUES the facts are joined to by their time leaf: a period each row (periods.c) */
 	Expr	   *period_or;		/* the OR of windows of the time leaf: a period each arm */
 	List	   *period_exprs;	/* the labels of the periods the statement groups by */
+	RelOptInfo *map_rel;		/* LATERAL jsonb_each(map) RTE_FUNCTION rel (map_each.c) */
+	List	   *map_out_exprs;	/* pure m.k expressions in GROUP BY / target */
+	int			map_col;
+	bool		map_is_text;
+	bool		map_has_cuts;
+	double		map_cuts[2];
+	bool		has_map_distinct_id;
+	bool		has_map_distinct_ent;
 } ScopePlan;
 
 /* The statement binds the keys of the summary: by an expression, or by the relations it joins to the key (intersected with the keys it names) */

@@ -3,8 +3,10 @@
 
 #include "core/host.h"
 
-#define SIFT_SCOPE_MEAS_CAP		16
+#define SIFT_SCOPE_MEAS_CAP		32
 #define SIFT_SCOPE_MAP_KEY_BYTES	64
+#define SIFT_MAP_MEAS_BINS		1U
+#define SIFT_MAP_MEAS_COMPLETE	2U
 
 typedef struct SiftScopeMapMeasure
 {
@@ -13,6 +15,7 @@ typedef struct SiftScopeMapMeasure
 	uint16		key_leaf;
 	char		key[SIFT_SCOPE_MAP_KEY_BYTES];
 	uint8		has_bins;
+	uint8		complete;		/* 1: all keys of val_leaf fit <= SIFT_SCOPE_MEAS_CAP and had zero exceptions/JNULL */
 	double		bin_cut[2];
 } SiftScopeMapMeasure;
 

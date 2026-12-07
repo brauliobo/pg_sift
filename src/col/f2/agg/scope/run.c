@@ -249,11 +249,20 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 {
 	ScopeState *st = arg;
 	const ScopeSpec *sp = st->spec;
-	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
-	Datum	   *v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
-	bool	   *n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
-	const int	d1m = st->merge != NULL ? sift_scope_merge_dset1_meas(st->merge) :
-		(st->sc != NULL ? st->sc->dset_filter_meas : st->dset1_meas);
+	const int	d1m = st->merge ? sift_scope_merge_dset1_meas(st->merge) : (st->sc ? st->sc->dset_filter_meas : st->dset1_meas);
+	MemoryContext old;
+	Datum	   *v;
+	bool	   *n;
+
+	if (sp->map_each)
+	{
+		sift_f2_scope_map_each_emit(st->sc, sp, st->w_cur, st->time_grain, d1m, key, month, c, st->cur_kr_vals,
+									st->cur_kr_nulls, row_keys(st, c), st->member_key_datum, dim_push_row, st, &st->inexact);
+		return;
+	}
+	old = MemoryContextSwitchTo(st->row_cx);
+	v = palloc(Max(sp->ncols, 1) * sizeof(Datum));
+	n = palloc0(Max(sp->ncols, 1) * sizeof(bool));
 
 	for (int i = 0; i < sp->ncols; i++)
 	{
@@ -419,7 +428,7 @@ read_key(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 		add_row(st, &cube, key, 0);
 		sift_scube_free(&cube);
 	}
-	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
+	else if (!st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
 	{
 		SiftScopeCubeAcc none = {0};
 
@@ -486,7 +495,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		add_row(st, &all, 0, 0);
 		sift_scube_free(&all);
 	}
-	else if (!st->spec->grouped_const && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
+	else if (!st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
 	{
 		SiftScopeCubeAcc none = {0};
 
@@ -589,7 +598,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 	{
 		if (nkeys == 0)
 		{
-			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
+			if (!st->spec->by_month && !st->spec->by_key && !st->spec->grouped_const && st->spec->nmap_groups == 0 && st->spec->ngroup_dims == 0 && st->spec->nkey_rel_groups == 0)
 				add_row(st, &(SiftScopeCubeAcc) {0}, 0, 0);
 			return !st->inexact;
 		}
@@ -659,11 +668,13 @@ open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, cons
 	const SiftScopeSpan span = sp->topk ? SIFT_SPAN_ALL : sift_f2_scope_window_span(w);
 	uint32		measures = 0;
 
+	if (sp->map_each)
+		for (int i = 0; i < Max(sp->nmap_active, 1); i++)
+			measures |= UINT32_C(1) << sp->map_slots[i];
 	for (int j = 0; j < sp->naggs; j++)
-		if ((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) ||
-			(sp->agg[j].kind == SAGG_COUNT_DISTINCT && sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
+		if (!(sp->map_agg_mask & (UINT32_C(1) << j)) && ((sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT) || sp->agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member);
+	return sift_f2_scope_open_keys_ex(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, sift_f2_scope_has_agg_kind(sp, true) || sp->by_member, sp->map_each);
 }
 
 static bool
@@ -691,6 +702,7 @@ read_source(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	if (sc == NULL)
 		return false;
 	memset(&st->dim_ext, 0, sizeof(st->dim_ext));
+	st->dim_ext.w_cur = st->w_cur;
 	if (st->spec->has_dim_usage)
 	{
 		const bool	use_ext = sift_f2_scope_dim_ext_needed(&st->css, st->spec) || st->time_grain != SCOPE_GRAIN_MONTH;
@@ -788,7 +800,7 @@ read_sources(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w)
 	{
 		st->dset1_meas = sift_scope_merge_dset1_meas(merge);
 		sift_scope_merge_emit(merge, emit_row, st);
-		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_member && !st->spec->by_month && !st->spec->grouped_const)
+		if (!st->inexact && st->nrows == 0 && !st->spec->by_key && !st->spec->by_member && !st->spec->by_month && !st->spec->grouped_const && st->spec->nmap_groups == 0)
 			emit_row(st, 0, 0, &(SiftScopeCubeAcc) {0});
 	}
 	else if (merge != NULL)
@@ -915,10 +927,8 @@ scope_reset(ScopeState *st)
 	st->row_cx = NULL;
 	if (st->km != NULL)
 		sift_keymap_forget(st->km);
-	st->vals = st->kr_vals = NULL;
-	st->nulls = st->kr_nulls = NULL;
-	st->cur_kr_vals = NULL;
-	st->cur_kr_nulls = NULL;
+	st->vals = st->kr_vals = NULL; st->cur_kr_vals = NULL;
+	st->nulls = st->kr_nulls = NULL; st->cur_kr_nulls = NULL;
 	st->kr_mt = NULL;
 	st->pcubes = NULL;
 	st->pkey = NULL;

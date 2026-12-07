@@ -111,6 +111,8 @@ extern void sift_f2_scope_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const S
 
 typedef void (*SiftScopeAddRowFn) (void *arg, const SiftScopeCubeAcc *c, int64 key, int32 month);
 
+#define DIST_FALLBACK_MAX_MEMBERS	512
+
 /* run_member.c: filtered COUNT(DISTINCT member) Tier 2 fallback & perset=entity (by_member) reader */
 extern SiftScopeSpan sift_f2_scope_window_span(const SiftScopeMonthWindow *w);
 extern bool sift_f2_scope_has_agg_kind(const ScopeSpec *sp, bool distinct);
@@ -124,6 +126,13 @@ extern bool sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, Scop
 									  const SiftScopeMonthWindow *w, int64 key,
 									  SiftScopeAddRowFn add_row, void *add_arg,
 									  uint64 *keys_read, bool *inexact, const char **fallback);
+
+/* run_map_each.c: CROSS JOIN LATERAL jsonb_each(map) O(1) emission over complete map slots */
+extern void sift_f2_scope_map_each_emit(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonthWindow *w,
+										ScopeTimeGrain grain, int d1m, Datum key, int32 month,
+										const SiftScopeCubeAcc *c, const Datum *kr_vals, const bool *kr_nulls,
+										int64 merged_keys, Datum member_key_datum,
+										SiftScopeEmitRow emit, void *arg, bool *inexact);
 
 extern PGDLLIMPORT const CustomScanMethods sift_agg_scope_plan_methods;
 

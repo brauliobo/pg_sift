@@ -12,7 +12,7 @@ CREATE TABLE fact (id int PRIMARY KEY, item_id int, ts date, score int, meta jso
 INSERT INTO grp SELECT i, 1 + i % 2 FROM generate_series(1, 12) i;
 INSERT INTO fact
 SELECT i, 1 + i % 12, DATE '2025-01-01' + i % 85, i,
-       jsonb_build_object('k1', (i % 25 - 12) + 0.25, 'm' || lpad((i % 16)::text, 2, '0'), i % 13 + 0.5)
+       jsonb_build_object('k1', (i % 25 - 12) + 0.25, 'm' || lpad((i % 32)::text, 2, '0'), i % 13 + 0.5)
        || CASE WHEN i % 3 <> 0 THEN jsonb_build_object('k2', i % 15 + 0.5) ELSE '{}'::jsonb END
        || CASE WHEN i = 1 THEN '{"a0":1.25}'::jsonb ELSE '{}'::jsonb END
 FROM generate_series(1, 3600) i;

@@ -672,7 +672,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			continue;
 		m = rows.member[r];
 		if (want_em)
-			sift_em_add_row(b->em, m, &rows, r, excl ? 1 : 0);
+			sift_em_add_row_map(b->em, m, &rows, r, map, excl ? 1 : 0);
 		if (!have || m != prev)
 		{
 			have = true;

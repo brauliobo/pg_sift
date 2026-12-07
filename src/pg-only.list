@@ -137,6 +137,7 @@ agg/scope/dim_set.c
 agg/scope/ext.h
 agg/scope/key_rels.c
 agg/scope/keys.c
+agg/scope/map_each.c
 agg/scope/marker.c
 agg/scope/marker.h
 agg/scope/match.c
@@ -493,6 +494,7 @@ col/f2/agg/scope/keys.c
 col/f2/agg/scope/merge.c
 col/f2/agg/scope/run.c
 col/f2/agg/scope/run_ext.c
+col/f2/agg/scope/run_map_each.c
 col/f2/agg/scope/run_member.c
 col/f2/agg/scope/run_time.c
 col/f2/agg/scope/topn.c

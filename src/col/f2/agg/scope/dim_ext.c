@@ -59,7 +59,7 @@ sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp)
 	(void) css;
 	if (!sp->has_dim_usage)
 		return false;
-	if (sp->ndim_joins > 0 || sp->ngroup_dims > 1 || sp->nkey_rel_groups > 0)
+	if (sp->map_each || sp->ndim_joins > 0 || sp->ngroup_dims > 1 || sp->nkey_rel_groups > 0)
 		return true;
 	for (int j = 0; j < sp->naggs; j++)
 	{

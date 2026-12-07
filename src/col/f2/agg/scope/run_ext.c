@@ -140,8 +140,8 @@ ext_agg_datum(const SiftAggCall *a, const ExtAggAcc *acc, bool stored_float, boo
 	}
 }
 
-static Datum
-ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull)
+Datum
+sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull)
 {
 	const int	dim = sp->group_dims[slot];
 	const SiftScopeDimKind kind = (SiftScopeDimKind) sc->meta.dim_desc[dim].kind;
@@ -209,7 +209,7 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 		else if (didx >= 0)
 		{
 			if (ext == NULL)
-				v[i] = ext_dim_group_datum(sp, sc, didx, b->gkey, &n[i]);
+				v[i] = sift_f2_scope_ext_dim_group_datum(sp, sc, didx, b->gkey, &n[i]);
 			else
 			{
 				n[i] = b->out_nulls[didx];
@@ -234,9 +234,9 @@ ext_emit_bucket(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimEx
 	emit(arg, v, n);
 }
 
-static bool
-ext_cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
-						 const int64 *keys, const int *dim_slot, bool *inexact)
+bool
+sift_f2_scope_ext_cell_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+							   const int64 *keys, const int *dim_slot, bool *inexact)
 {
 	for (int f = 0; f < sp->ndim_filters; f++)
 	{
@@ -291,10 +291,10 @@ ext_cell_matches_filters(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftS
 	return true;
 }
 
-static bool
-ext_agg_filter_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
-					   const SiftScopeDimExt *ext, int j, int fc,
-					   const int64 *keys, const int *dim_slot, bool *inexact)
+bool
+sift_f2_scope_ext_filter_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+								 const SiftScopeDimExt *ext, int j, int fc,
+								 const int64 *keys, const int *dim_slot, bool *inexact)
 {
 	if (fc & SCOPE_FCLAUSE_ARR_FLAG)
 	{
@@ -365,7 +365,7 @@ ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExe
 	{
 		const SiftAggCall *a = &sp->agg[j];
 
-		if (a->fclause != 0 && !ext_agg_filter_matches(sp, sc, dx, ext, j, a->fclause, keys, dim_slot, inexact))
+		if (a->fclause != 0 && !sift_f2_scope_ext_filter_matches(sp, sc, dx, ext, j, a->fclause, keys, dim_slot, inexact))
 		{
 			if (*inexact)
 				return;
@@ -417,8 +417,8 @@ ext_accumulate(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExe
 	}
 }
 
-static bool
-ext_pk_lookup(const SiftScopeDimExt *ext, int join_idx, int64 pk, int attr_idx, Datum *val_out, bool *null_out)
+bool
+sift_f2_scope_ext_pk_lookup(const SiftScopeDimExt *ext, int join_idx, int64 pk, int attr_idx, Datum *val_out, bool *null_out)
 {
 	const int	nout = ext->n_out[join_idx];
 	uint32		h = (uint32) sift_fmix64((uint64) pk) & ext->pk_mask[join_idx];
@@ -522,6 +522,11 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 	Size		rsz;
 	bool		needs_mm = false;
 
+	if (sp->map_each)
+	{
+		sift_f2_scope_map_dim_emit(sp, sc, dx, ext, cube, key, bucket, grain, emit, arg, inexact);
+		return;
+	}
 	for (int j = 0; j < sp->naggs; j++)
 		if (sp->agg[j].kind == SAGG_MIN || sp->agg[j].kind == SAGG_MAX)
 			needs_mm = true;
@@ -625,7 +630,7 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 			CHECK_FOR_INTERRUPTS();
 			if (cnt == 0)
 				continue;
-			if (!ext_cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
+			if (!sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact))
 			{
 				if (*inexact)
 					return;
@@ -673,7 +678,7 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 					*inexact = true;
 					return;
 				}
-			if (!ext_cell_matches_filters(sp, sc, dx, keys, dim_slot, inexact))
+			if (!sift_f2_scope_ext_cell_matches(sp, sc, dx, keys, dim_slot, inexact))
 			{
 				if (*inexact)
 					return;
@@ -689,12 +694,12 @@ dim_emit_common(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx
 					const int64 dv = keys[dim_slot[sp->group_dims[s]]];
 
 					if (jk < 0)
-						rvals[s] = ext_dim_group_datum(sp, sc, s, dv, &rnulls[s]);
+						rvals[s] = sift_f2_scope_ext_dim_group_datum(sp, sc, s, dv, &rnulls[s]);
 					else
 					{
 						const int	attr_idx = sp->group_dim_attrs[s] - 2;
 
-						if (dv == SIFT_SCOPE_DIM_NULL || !ext_pk_lookup(ext, jk, dv, attr_idx, &rvals[s], &rnulls[s]))
+						if (dv == SIFT_SCOPE_DIM_NULL || !sift_f2_scope_ext_pk_lookup(ext, jk, dv, attr_idx, &rvals[s], &rnulls[s]))
 						{
 							if (!sp->dim_join_left[jk])
 							{

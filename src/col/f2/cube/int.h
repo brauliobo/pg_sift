@@ -115,6 +115,12 @@ extern void sift_dim_size(SiftScopeCubeAcc *a, SiftScopeDim *d, uint32 ngroups);
 /* dim.c: the group tables of a cube; every reader in key order calls sift_sdim_sort first */
 typedef void (*SiftGroupFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
 typedef uint32 (*SiftGroupSubFn) (const SiftScopeCubeAcc *a, char *drec, const char *srec, uint32 nk);
+extern void sift_scube_shape_dim_note(const SiftScopeShape *s, char *rec, uint32 nk, const SiftScopeRows *r, uint32 row, const bool *valid);
+extern void sift_scube_dim_add_row(const SiftScopeShape *s, SiftScopeDim *dims, const SiftScopeRows *r, uint32 row,
+									const bool *valid, const SiftScopeDictMap *map, Size *bytes_io);
+extern void sift_scube_dim_merge_dims(const SiftScopeShape *s, SiftScopeDim *dst_dims, const SiftScopeCubeAcc *src,
+									  const SiftScopeDictMap *map, Size *bytes_io);
+extern void sift_scube_dim_init_arr(const SiftScopeShape *s, SiftScopeDim *dims);
 extern uint32 sift_sdim_search(const SiftScopeShape *s, const SiftScopeDim *d, const int64 *key, bool *found);
 extern char *sift_sdim_group_for(const SiftScopeShape *s, SiftScopeDim *d, const int64 *key);
 extern void sift_sdim_sort(const SiftScopeShape *s, SiftScopeDim *d);
@@ -545,6 +551,10 @@ typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;
 /* nrows: the rows of a full build, whose summary keeps at most nrows / SIFT_ENT_MONTH_MIN_ROWS entries; 0: a delta, kept whole */
 extern SiftEntityMonthAcc *sift_em_begin(MemoryContext mcxt, SiftScopeShape shape, const double (*bin_cut)[2], Size budget, uint64 nrows);
 extern void sift_em_set_abort(SiftEntityMonthAcc *a, volatile uint32 *flag);
+extern void sift_em_add_cube_map(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl,
+								 const SiftScopeCubeAcc *src, const SiftScopeDictMap *map);
+extern void sift_em_add_row_map(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row,
+								const SiftScopeDictMap *map, uint8 is_excl);
 extern void sift_em_add_cube(SiftEntityMonthAcc *a, int64 entity_id, int32 month_id, uint8 is_excl, const SiftScopeCubeAcc *src);
 extern void sift_em_add_row(SiftEntityMonthAcc *a, int64 entity_id, const SiftScopeRows *r, uint32 row, uint8 is_excl);
 /*

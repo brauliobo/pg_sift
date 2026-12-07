@@ -178,7 +178,8 @@ values_periods(ScopePlan *p)
 		List	   *quals = NIL;
 
 		foreach_node(RestrictInfo, ri, p->fact->joininfo)
-			quals = lappend(quals, values_mutator((Node *) ri->clause, &v));
+			if (bms_is_member(p->period_rel->relid, ri->required_relids))
+				quals = lappend(quals, values_mutator((Node *) ri->clause, &v));
 		if (!v.ok || quals == NIL)
 			return NIL;
 		periods = lappend(periods, quals);

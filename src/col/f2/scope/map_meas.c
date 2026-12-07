@@ -11,6 +11,7 @@
 #include "col/f2/cube/span.h"
 #include "col/f2/f2.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/scope/build_int.h"
 #include "col/f2/scope/map_meas.h"
 #include "core/memtrack.h"
 #include "table/f2/tbl.h"
@@ -155,6 +156,14 @@ sift_f2s_maps_sort_put(void *arg, const SiftScopeMapMeasure *m, uint64 count)
 }
 
 static void
+put_sentinel(SiftF2sMapSink sink, void *arg, int v, int key)
+{
+	const SiftScopeMapMeasure bad = {.slot = UINT16_MAX,.val_leaf = (uint16) v,.key_leaf = (uint16) key};
+
+	sink(arg, &bad, 0);
+}
+
+static bool
 put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict, uint32 code, uint64 count)
 {
 	const char *key = dict->bytes + dict->off[code];
@@ -162,9 +171,10 @@ put_candidate(SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, cons
 	SiftScopeMapMeasure entry = *m;
 
 	if (len >= sizeof(entry.key) || pg_encoding_verifymbstr(PG_UTF8, key, len) != len)
-		return;
+		return false;
 	memcpy(entry.key, key, len);
 	sink(arg, &entry, count);
+	return true;
 }
 
 static int
@@ -182,7 +192,7 @@ element_cube(const SiftPreaggPart *pp, int leaf)
 }
 
 static bool
-put_cells(Relation rel, const SiftPreaggPart *pp, int cube, SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict)
+put_cells(Relation rel, const SiftPreaggPart *pp, int cube, SiftF2sMapSink sink, void *arg, const SiftScopeMapMeasure *m, const SiftPartDict *dict, bool *inexact)
 {
 	const SiftPreaggCubeDesc *cd = &pp->cube[cube];
 	bool		covered = false;
@@ -199,7 +209,12 @@ put_cells(Relation rel, const SiftPreaggPart *pp, int cube, SiftF2sMapSink sink,
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran.cells, i);
 
 			if (grp->row_count > 0 && grp->dim_null_mask == 0 && grp->keys[0] >= 0 && grp->keys[0] < dict->n)
-				put_candidate(sink, arg, m, dict, grp->keys[0], grp->row_count);
+			{
+				if (!put_candidate(sink, arg, m, dict, grp->keys[0], grp->row_count))
+					*inexact = true;
+			}
+			else if (grp->row_count > 0)
+				*inexact = true;
 		}
 		pfree(gran.cells);
 	}
@@ -215,21 +230,40 @@ sift_f2s_maps_count(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, SiftF2sMapSink sink
 	for (int v = 0; v < p->store->ncols; v++)
 	{
 		const int	key = map_key_leaf(p->store, v);
+		const int	parent = key >= 0 ? p->store->schema->cols[v].parent : -1;
 		const SiftScopeMapMeasure m = {.val_leaf = v,.key_leaf = key};
 		const int	k = key >= 0 ? phys_direct(p, s, key) : -1;
+		const int	vp = key >= 0 ? phys_direct(p, s, v) : -1;
+		const int	pp_phys = key >= 0 ? phys_direct(p, s, parent) : -1;
 		const SiftPartDict *dict;
 		int			cube;
 		uint64		count;
+		bool		inexact = false;
 
-		if (k < 0 || !sift_f2s_kept(p->store, p->sc->spec, v) || phys_direct(p, s, v) < 0)
+		if (k < 0 || !sift_f2s_kept(p->store, p->sc->spec, v) || vp < 0)
 			continue;
+		if (pp_phys < 0 || !sift_f2s_slot_leaf_exact(p, s, pp_phys) ||
+			!sift_f2s_slot_leaf_exact(p, s, k) || !sift_f2s_slot_leaf_exact(p, s, vp))
+			inexact = true;
 		dict = sift_part_dict_load(p->rel, part, k, SIFT_DICT_KIND_STR);
 		if (dict == NULL)
+		{
+			const SiftGranuleDesc *gdir = sift_f2s_slot_gdir(p, s);
+
+			for (uint32 g = 0; !inexact && g < s->ng; g++)
+				if (sift_f2s_slot_zone(p, s, key, g).nnull < gdir[g].nrows)
+					inexact = true;
+			if (inexact)
+				put_sentinel(sink, arg, v, key);
 			continue;
+		}
 		cube = element_cube(pp, k);
-		count = cube >= 0 && put_cells(p->rel, pp, cube, sink, arg, &m, dict) ? 0 : 1;
+		count = cube >= 0 && put_cells(p->rel, pp, cube, sink, arg, &m, dict, &inexact) ? 0 : 1;
 		for (uint32 code = 0; code < dict->n; code++)
-			put_candidate(sink, arg, &m, dict, code, count);
+			if (!put_candidate(sink, arg, &m, dict, code, count))
+				inexact = true;
+		if (inexact)
+			put_sentinel(sink, arg, v, key);
 	}
 }
 
@@ -257,14 +291,38 @@ rank_add(MapCount *top, int *n, int cap, const MapCount *candidate)
 	top[i] = *candidate;
 }
 
+typedef struct MapLeafState
+{
+	uint16		val_leaf;
+	uint32		distinct;
+	bool		inexact;
+} MapLeafState;
+
+static MapLeafState *
+leaf_state_for(MapLeafState *st, int *nst, int cap, uint16 val_leaf, bool *ovf)
+{
+	for (int i = 0; i < *nst; i++)
+		if (st[i].val_leaf == val_leaf)
+			return &st[i];
+	if (*nst >= cap)
+	{
+		*ovf = true;
+		return NULL;
+	}
+	st[*nst] = (MapLeafState) {.val_leaf = val_leaf};
+	return &st[(*nst)++];
+}
+
 static int
-rank_candidates(Tuplesortstate *sort, MapCount *top, int cap)
+rank_candidates(Tuplesortstate *sort, MapCount *top, int cap, MapLeafState *st, int *nst, bool *st_ovf)
 {
 	MapCount	cur = {0};
 	Datum		d;
 	bool		isnull, have = false;
 	int			n = 0;
 
+	*nst = 0;
+	*st_ovf = false;
 	tuplesort_performsort(sort);
 	while (tuplesort_getdatum(sort, true, false, &d, &isnull, NULL))
 	{
@@ -273,8 +331,20 @@ rank_candidates(Tuplesortstate *sort, MapCount *top, int cap)
 
 		memcpy(&next.m, bytes, sizeof(next.m));
 		memcpy(&next.count, bytes + sizeof(next.m), sizeof(next.count));
+		if (next.m.slot == UINT16_MAX)
+		{
+			MapLeafState *ls = leaf_state_for(st, nst, SIFT_SCOPE_MEAS_CAP, next.m.val_leaf, st_ovf);
+
+			if (ls != NULL)
+				ls->inexact = true;
+			continue;
+		}
 		if (have && (next.m.val_leaf != cur.m.val_leaf || strcmp(next.m.key, cur.m.key) != 0))
 		{
+			MapLeafState *ls = leaf_state_for(st, nst, SIFT_SCOPE_MEAS_CAP, cur.m.val_leaf, st_ovf);
+
+			if (ls != NULL)
+				ls->distinct++;
 			rank_add(top, &n, cap, &cur);
 			cur.count = 0;
 		}
@@ -283,7 +353,13 @@ rank_candidates(Tuplesortstate *sort, MapCount *top, int cap)
 		have = true;
 	}
 	if (have)
+	{
+		MapLeafState *ls = leaf_state_for(st, nst, SIFT_SCOPE_MEAS_CAP, cur.m.val_leaf, st_ovf);
+
+		if (ls != NULL)
+			ls->distinct++;
 		rank_add(top, &n, cap, &cur);
+	}
 	return n;
 }
 
@@ -326,11 +402,22 @@ sift_f2s_maps_buckets_match(const SiftF2Store *store, const SiftScopeMapMeasures
 }
 
 static void
-finish_maps_pick(MapCount *top, int n, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
+finish_maps_pick(MapCount *top, int n, const MapLeafState *st, int nst, bool st_ovf,
+				 const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
 	for (int i = 0; i < n; i++)
 	{
+		uint32		picked = 0;
+		const MapLeafState *ls = NULL;
+
+		for (int j = 0; j < n; j++)
+			if (top[j].m.val_leaf == top[i].m.val_leaf)
+				picked++;
+		for (int s = 0; s < nst && ls == NULL; s++)
+			if (st[s].val_leaf == top[i].m.val_leaf)
+				ls = &st[s];
 		top[i].m.slot = cfg->shape.nmeas + i;
+		top[i].m.complete = (!st_ovf && ls != NULL && !ls->inexact && ls->distinct == picked) ? 1 : 0;
 		map_bins(store, &top[i].m);
 		maps->entry[maps->n++] = top[i].m;
 	}
@@ -341,18 +428,24 @@ void
 sift_f2s_maps_pick(Tuplesortstate *sort, const SiftF2Store *store, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
 	MapCount	top[SIFT_SCOPE_MEAS_CAP];
-	int			n = rank_candidates(sort, top, SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas);
+	MapLeafState st[SIFT_SCOPE_MEAS_CAP];
+	int			nst = 0;
+	bool		st_ovf = false;
+	int			n = rank_candidates(sort, top, SIFT_SCOPE_MEAS_CAP - cfg->shape.nmeas, st, &nst, &st_ovf);
 
 	tuplesort_end(sort);
-	finish_maps_pick(top, n, store, cfg, maps);
+	finish_maps_pick(top, n, st, nst, st_ovf, store, cfg, maps);
 }
 
 bool
 sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *codecs, SiftF2ScopeCfg *cfg, SiftScopeMapMeasures *maps)
 {
 	MapCount	top[SIFT_SCOPE_MEAS_CAP];
+	MapLeafState st[SIFT_SCOPE_MEAS_CAP];
+	int			nst = 0;
 	int			n = 0;
 	int			cap;
+	bool		st_ovf = false;
 
 	memset(maps, 0, sizeof(*maps));
 	if (!sift_f2s_maps_possible(store, cfg))
@@ -363,13 +456,19 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 	for (int v = 0; v < store->ncols; v++)
 	{
 		const int	key = map_key_leaf(store, v);
+		const int	parent = key >= 0 ? store->schema->cols[v].parent : -1;
 		const SiftP1ScopeCol *kc;
+		MapLeafState *ls;
 
 		if (key < 0 || !sift_f2s_kept(store, cfg->spec, v))
 			continue;
 		kc = &codecs->scope_cols[key];
 		if (kc->dict_overflow)
 			return false;
+		ls = leaf_state_for(st, &nst, SIFT_SCOPE_MEAS_CAP, (uint16) v, &st_ovf);
+		if (ls != NULL && (codecs->scope_cols[v].has_exc || kc->has_exc ||
+						   (parent >= 0 && codecs->scope_cols[parent].has_exc)))
+			ls->inexact = true;
 		if (codecs->dicts[key] == NULL)
 			continue;
 		for (uint32 code = 0; code < kc->dict_n; code++)
@@ -379,8 +478,16 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 			const uint64 freq = kc->dict_freq[code];
 			MapCount	cand = {0};
 
-			if (freq == 0 || klen >= sizeof(cand.m.key) || pg_encoding_verifymbstr(PG_UTF8, kstr, (int) klen) != (int) klen)
+			if (freq == 0)
 				continue;
+			if (klen >= sizeof(cand.m.key) || pg_encoding_verifymbstr(PG_UTF8, kstr, (int) klen) != (int) klen)
+			{
+				if (ls != NULL)
+					ls->inexact = true;
+				continue;
+			}
+			if (ls != NULL)
+				ls->distinct++;
 			cand.count = freq;
 			cand.m.val_leaf = (uint16) v;
 			cand.m.key_leaf = (uint16) key;
@@ -389,7 +496,7 @@ sift_f2s_maps_from_p1(const SiftF2Store *store, const SiftBuildSharedCodecs *cod
 			rank_add(top, &n, cap, &cand);
 		}
 	}
-	finish_maps_pick(top, n, store, cfg, maps);
+	finish_maps_pick(top, n, st, nst, st_ovf, store, cfg, maps);
 	return true;
 }
 
@@ -453,6 +560,146 @@ sift_f2s_map_part_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScope
 
 	return map_phys(p, s, m, &parent, &key, &val) &&
 		sift_f2s_slot_leaf_exact(p, s, parent) && sift_f2s_slot_leaf_exact(p, s, key) && sift_f2s_slot_leaf_exact(p, s, val);
+}
+
+static bool
+maps_have_key(const SiftScopeMapMeasures *maps, uint16 val_leaf, const char *s, uint32 len)
+{
+	for (int i = 0; i < maps->n; i++)
+	{
+		const SiftScopeMapMeasure *m = &maps->entry[i];
+
+		if (m->val_leaf == val_leaf && strlen(m->key) == len && memcmp(m->key, s, len) == 0)
+			return true;
+	}
+	return false;
+}
+
+static bool
+map_granule_keys_in(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps,
+					const SiftScopeMapMeasure *rep, int parent, int key)
+{
+	SiftPart   *part = sift_f2s_slot_part(p, s);
+	bool	   *want = palloc0(part->hdr.ncols);
+	bool		ok = true;
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift map complete granule");
+
+	want[parent] = want[key] = true;
+	for (uint32 g = 0; g < s->ng && ok; g++)
+	{
+		MemoryContext old = MemoryContextSwitchTo(cx);
+		SiftGranuleDesc gd;
+		char	   *rec = sift_part_read_granule_cols(p->rel, part, g, want, &gd);
+		SiftGranuleView v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
+		/* check-memory: allow bounded by one granule (gd.nrows <= SIFT_GRANULE_ROWS) */
+		int64	   *len = palloc(Max(gd.nrows, 1) * sizeof(int64));
+		/* check-memory: allow bounded by one granule (gd.nrows <= SIFT_GRANULE_ROWS) */
+		bool	   *ln = palloc(Max(gd.nrows, 1) * sizeof(bool));
+		uint32		n = 0;
+
+		sift_granule_ints(&v, parent, len, ln);
+		for (uint32 r = 0; r < gd.nrows; r++)
+			n += ln[r] ? 0U : (uint32) len[r];
+		if (n > 0)
+		{
+			SiftStrCell *keys = palloc(n * sizeof(SiftStrCell));
+
+			sift_granule_strs(&v, key, keys);
+			for (uint32 e = 0; e < n && ok; e++)
+				ok = !keys[e].isnull && maps_have_key(maps, rep->val_leaf, keys[e].p, keys[e].len);
+		}
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(cx);
+	}
+	MemoryContextDelete(cx);
+	return ok;
+}
+
+static bool
+map_part_leaf_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, const SiftScopeMapMeasures *maps, const SiftScopeMapMeasure *rep)
+{
+	int			parent, key, val;
+	const SiftPartDict *d;
+
+	if (!map_phys(p, s, rep, &parent, &key, &val) || !sift_f2s_slot_leaf_exact(p, s, parent) ||
+		!sift_f2s_slot_leaf_exact(p, s, key) || !sift_f2s_slot_leaf_exact(p, s, val))
+		return false;
+	d = sift_part_dict_load(p->rel, sift_f2s_slot_part(p, s), key, SIFT_DICT_KIND_STR);
+	if (d == NULL)
+		return map_granule_keys_in(p, s, maps, rep, parent, key);
+	for (uint32 c = 0; c < d->n; c++)
+		if (!maps_have_key(maps, rep->val_leaf, d->bytes + d->off[c], d->off[c + 1] - d->off[c]))
+			return false;
+	return true;
+}
+
+bool
+sift_f2s_maps_slot_complete(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
+{
+	const SiftScopeMapMeasures *maps = p->sc->map_meas;
+
+	if (s < p->s + p->n)
+		return true;
+	for (int i = 0; maps != NULL && i < maps->n; i++)
+	{
+		const SiftScopeMapMeasure *m = &maps->entry[i];
+		bool		first = true;
+
+		if (!((p->map_meas >> m->slot) & 1))
+			continue;
+		for (int j = 0; j < i && first; j++)
+			if (((p->map_meas >> maps->entry[j].slot) & 1) && maps->entry[j].val_leaf == m->val_leaf)
+				first = false;
+		if (first && (!m->complete || !map_part_leaf_complete(p, s, maps, m)))
+			return false;
+	}
+	return true;
+}
+
+bool
+sift_f2s_maps_added_parts_ok(Relation rel, SiftF2Store *store, const SiftF2ScopeCfg *cfg,
+							 const SiftManifestRead *mr, const SiftF2PartDiff *diff,
+							 const SiftScopeMapMeasures *maps)
+{
+	bool		any_complete = false, ok = true;
+	MemoryContext tmp, old;
+	SiftF2ScopeParts *p;
+
+	for (int i = 0; i < maps->n && !any_complete; i++)
+		any_complete |= maps->entry[i].complete != 0;
+	if (!any_complete || diff->nadded == 0)
+		return true;
+	tmp = sift_mem_allocset_create(CurrentMemoryContext, "sift maps added parts");
+	old = MemoryContextSwitchTo(tmp);
+	p = sift_f2s_parts_new(rel, store, rel, cfg, NULL, NULL, (int) diff->nadded);
+	for (int k = 0; k < mr->n; k++)
+	{
+		int			np;
+		SiftPartDesc *parts = sift_manifest_read_parts(rel, &mr->entries[k], &np);
+
+		for (int j = 0; j < np; j++)
+			for (uint32 a = 0; a < diff->nadded; a++)
+				if (parts[j].part_gen == diff->added[a].part_gen)
+				{
+					sift_f2s_parts_add(p, &parts[j], mr->entries[k].part_id, 0, diff->added[a].ngranules);
+					break;
+				}
+		pfree(parts);
+	}
+	for (int s = 0; s < p->n && ok; s++)
+		for (int i = 0; i < maps->n && ok; i++)
+			if (maps->entry[i].complete)
+			{
+				bool		first = true;
+
+				for (int j = 0; j < i && first; j++)
+					first &= !(maps->entry[j].complete && maps->entry[j].val_leaf == maps->entry[i].val_leaf);
+				if (first && !map_part_leaf_complete(p, &p->s[s], maps, &maps->entry[i]))
+					ok = false;
+			}
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(tmp);
+	return ok;
 }
 
 static int32
@@ -680,6 +927,52 @@ sift_f2s_maps_slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, uint32
 		if ((want >> maps->entry[i].slot) & 1 && !map_slab_exact(p, rb, &maps->entry[i], span))
 			exact &= ~(UINT32_C(1) << maps->entry[i].slot);
 	return exact;
+}
+
+static bool
+slab_tag_clean(const SiftRowBuf *rb, int leaf, uint32 idx)
+{
+	return rb->tag == NULL || rb->tag[leaf] == NULL || rb->tag[leaf][idx] == 0;
+}
+
+bool
+sift_f2s_maps_slab_complete(const SiftF2ScopeParts *p, const SiftRowBuf *rb, const SiftScopeSpan *span)
+{
+	const SiftScopeMapMeasures *maps = p->sc->map_meas;
+	const int	tl = p->sc->time_leaf;
+
+	for (int i = 0; maps != NULL && i < maps->n; i++)
+	{
+		const SiftScopeMapMeasure *m = &maps->entry[i];
+		const int	parent = parent_leaf(p, m);
+		bool		first = true;
+
+		if (!((p->map_meas >> m->slot) & 1))
+			continue;
+		for (int j = 0; j < i && first; j++)
+			if (((p->map_meas >> maps->entry[j].slot) & 1) && maps->entry[j].val_leaf == m->val_leaf)
+				first = false;
+		if (!first)
+			continue;
+		if (!m->complete || !sift_rowbuf_is_group(rb, parent))
+			return false;
+		for (int r = 0; r < rb->n; r++)
+		{
+			if (!span->all && tl >= 0 && (rb->isnull[tl][r] || !sift_scope_span_has(span, sift_scope_scale_time(rb->i[tl][r], p->sc->time_unit), false)))
+				continue;
+			if (!slab_tag_clean(rb, parent, (uint32) r))
+				return false;
+			for (uint32 e = rb->estart[parent][r]; e < rb->estart[parent][r + 1]; e++)
+			{
+				if (!slab_tag_clean(rb, m->key_leaf, e) || !slab_tag_clean(rb, m->val_leaf, e) ||
+					rb->isnull[m->key_leaf][e] || rb->isnull[m->val_leaf][e])
+					return false;
+				if (!maps_have_key(maps, m->val_leaf, rb->s[m->key_leaf][e], rb->slen[m->key_leaf][e]))
+					return false;
+			}
+		}
+	}
+	return true;
 }
 
 void

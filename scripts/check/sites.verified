@@ -185,3 +185,4 @@ src/agg/lateral_plan.c	dimension_rel	guarded	ktype is exprType of a key TargetEn
 src/core/quarantine/sql.c	spill_live	unreachable	pg_class (RelationRelationId) always exists
 src/agg/win/spill.c	sift_win_spill_begin	guarded	the type is a resolved column or order key type of the window statement, which the parser resolved; lookup_type_cache raises for an unknown type, it never returns NULL
 src/agg/jsonb_check.c	sift_agg_jsonb_rte_path_checked	guarded	the OID is the relid of an RTE_RELATION of a query the planner proves, which parse analysis locked: it cannot be dropped before the statement ends; table_open raises for a missing relation, it never returns NULL
+src/col/f2/agg/scope/run_map_each.c	const_lists_equal	guarded	the type is the resolved consttype of a pre-evaluated map-key group Const from the planner; lookup_type_cache raises for an unknown type, it never returns NULL, and eq_opr_finfo.fn_oid is tested with OidIsValid on the next line

@@ -519,7 +519,6 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 					const SiftScopeDictMap *map = NULL;
 
 					src->rows(src->arg, g, &rows, &map);
-					(void) map; /* entity_month aggregates numeric measures and bins only */
 					for (uint32 r = 0; r < rows.n; r++)
 					{
 						bool		excl = rows.excluded != NULL && rows.excluded[r];
@@ -530,7 +529,7 @@ rebuild_affected_em(const SiftRefreshJob *job, const SiftScopeGranSource *src,
 							continue;
 						if (!i64_in_sorted(affected, naffected, rows.member[r]))
 							continue;
-						sift_em_add_row(acc, rows.member[r], &rows, r, excl ? 1 : 0);
+						sift_em_add_row_map(acc, rows.member[r], &rows, r, map, excl ? 1 : 0);
 					}
 				}
 			}

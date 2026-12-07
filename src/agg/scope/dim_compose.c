@@ -740,7 +740,8 @@ sift_agg_scope_finalize_dims(ScopePlan *p)
 	{
 		const SiftAggCall *a = &p->spec.agg[j];
 
-		if (a->fclause > 0 && !(a->fclause & (SCOPE_FCLAUSE_ARR_FLAG | SCOPE_FCLAUSE_DIM_TAG_MASK)))
+		if (a->fclause > 0 && !(a->fclause & (SCOPE_FCLAUSE_ARR_FLAG | SCOPE_FCLAUSE_DIM_TAG_MASK)) &&
+			!(p->spec.map_each && a->kind == SAGG_COUNT_DISTINCT && a->fclause == SCOPE_FCLAUSE_DIST_NOTNULL))
 			return false;
 	}
 	p->spec.has_dim_usage = true;
@@ -869,9 +870,9 @@ sift_agg_scope_dim_unpack(const List *packed, ScopeSpec *s)
 	}
 }
 
-static bool
-check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra,
-			  AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, bool *is_left_out, bool *check_dup_out, bool *used_out)
+bool
+sift_agg_scope_check_dim_rel(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *pairs, RelOptInfo *drel, RelOptInfo *out, GroupPathExtraData *extra,
+							 AttrNumber *pk_att, AttrNumber *fk_att, Oid *pk_type, bool *is_left_out, bool *check_dup_out, bool *used_out)
 {
 	bool		is_union_all = false;
 	Oid			pk_index = InvalidOid;
@@ -933,8 +934,8 @@ sift_agg_scope_try_dim_compose(const SiftScopeOps *scope, PlannerInfo *root, Rel
 				if (di == fi || di == pi)
 					continue;
 				dr = root->simple_rel_array[rtis[di]];
-				if (dr == NULL || !check_dim_rel(root, fact, p.pairs, dr, out, extra, &pk_att, &fk_att, &pk_type,
-												 &is_left, &check_dup, &used_out))
+				if (dr == NULL || !sift_agg_scope_check_dim_rel(root, fact, p.pairs, dr, out, extra, &pk_att, &fk_att, &pk_type,
+																 &is_left, &check_dup, &used_out))
 					dims_ok = false;
 				else
 				{

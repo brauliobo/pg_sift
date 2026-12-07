@@ -452,6 +452,11 @@ refresh_one(Relation heap, Relation rel, SiftF2Store *store, const SiftF2ScopeCf
 		return rebuild_full(heap, rel, store, base, mr, snap);
 	}
 	sift_f2s_diff_parts(rel, &old, mr, &diff);
+	if (old.map_meas.n > 0 && diff.nadded > 0 && !sift_f2s_maps_added_parts_ok(rel, store, &cfg, mr, &diff, &old.map_meas))
+	{
+		sift_scope_meta_close(&old);
+		return rebuild_full(heap, rel, store, base, mr, snap);
+	}
 	for (int j = 0; j < sift_scope_njournals(base->spec); j++)
 		memcpy(&stamp[j], old.hdr.stamps[j].raw, sizeof(SiftConnStamp));
 	known = sift_scope_vouch(rel, base->ord, stamp, snap) == SIFT_CONN_OK &&

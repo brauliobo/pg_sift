@@ -181,6 +181,7 @@ typedef struct SiftF2ScopeParts
 	bool		need_summary_excl;
 	uint32		path_meas;
 	uint32		map_meas;
+	bool		need_complete_maps;
 	SiftScopeNeedMask need;
 	SiftScopeSpan added_span;
 	SiftF2ScopeSpanMask keys_mask[2];	/* the read masks of the keys and the changed members, by span (sift_f2s_keys_mask) */

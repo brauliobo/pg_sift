@@ -106,7 +106,7 @@ slab_exact(const SiftF2ScopeParts *p, const SiftRowBuf *rb, SiftSlabExact want, 
 {
 	SiftSlabExact x = {.path = want.path};
 
-	for (int m = 0; want.path >> m; m++)
+	for (int m = 0; m < p->sc->shape.nmeas; m++)
 		if ((want.path >> m) & 1 && !slab_path_exact(p, rb, m, span))
 			x.path &= ~(UINT32_C(1) << m);
 	x.dim = sift_f2s_dims_slab_exact(p, rb, want.dim);
@@ -436,7 +436,8 @@ sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2ScopeParts *p, co
 	else
 		matched = rb->n;
 	*rows += matched;
-	if (*rows > max_rows || !slab_exact_covers(slab_exact(p, rb, query_exact_need(p), &p->added_span), query_exact_need(p)))
+	if (*rows > max_rows || !slab_exact_covers(slab_exact(p, rb, query_exact_need(p), &p->added_span), query_exact_need(p)) ||
+		(p->need_complete_maps && !sift_f2s_maps_slab_complete(p, rb, &p->added_span)))
 	{
 		sift_rowbuf_free(rb);
 		return false;

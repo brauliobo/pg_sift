@@ -99,7 +99,20 @@ typedef struct SiftScopeDimExt
 	bool	   *join_flt_null[SCOPE_DIM_JOINS_MAX];
 	Datum	   *cur_kr_vals;
 	bool	   *cur_kr_nulls;
+	const SiftScopeMonthWindow *w_cur;
 } SiftScopeDimExt;
+
+extern bool sift_f2_scope_ext_cell_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+										   const int64 *keys, const int *dim_slot, bool *inexact);
+extern bool sift_f2_scope_ext_filter_matches(const ScopeSpec *sp, const SiftF2Scope *sc, const SiftScopeDimExec *dx,
+											 const SiftScopeDimExt *ext, int j, int fc,
+											 const int64 *keys, const int *dim_slot, bool *inexact);
+extern Datum sift_f2_scope_ext_dim_group_datum(const ScopeSpec *sp, const SiftF2Scope *sc, int slot, int64 gkey, bool *isnull);
+extern bool sift_f2_scope_ext_pk_lookup(const SiftScopeDimExt *ext, int join_idx, int64 pk, int attr_idx, Datum *val_out, bool *null_out);
+extern void sift_f2_scope_map_dim_emit(const ScopeSpec *sp, SiftF2Scope *sc, const SiftScopeDimExec *dx,
+									   const SiftScopeDimExt *ext, const SiftScopeCubeAcc *cube,
+									   Datum key, int32 bucket, ScopeTimeGrain grain,
+									   SiftScopeEmitRow emit, void *arg, bool *inexact);
 
 extern bool sift_f2_scope_dim_ext_needed(CustomScanState *css, const ScopeSpec *sp);
 extern int	sift_f2_scope_dim_ext_prepare(CustomScanState *css, const ScopeSpec *sp, SiftF2Scope *sc,

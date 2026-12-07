@@ -35,7 +35,7 @@ sift_scope_map_meas_write(StringInfo out, const SiftScopeMapMeasures *maps)
 			.key_leaf = m->key_leaf,
 			.key_len = strlen(m->key),
 			.key_off = off,
-			.flags = m->has_bins ? 1U : 0U,
+			.flags = (m->has_bins ? SIFT_MAP_MEAS_BINS : 0U) | (m->complete ? SIFT_MAP_MEAS_COMPLETE : 0U),
 			.bin_cut = {m->bin_cut[0], m->bin_cut[1]}
 		};
 
@@ -69,13 +69,15 @@ sift_scope_map_meas_read(SiftScopeMapMeasures *maps, const SiftScopeSection *sec
 
 		if (w->slot >= SIFT_SCOPE_MEAS_CAP || w->slot != wire[0].slot + i || w->key_leaf == w->val_leaf ||
 			w->key_len >= sizeof(m->key) || w->key_off != off || w->key_len > sec->len - pool - off ||
-			(w->flags & ~1U) != 0 || ((w->flags & 1U) && (!isfinite(w->bin_cut[0]) || !isfinite(w->bin_cut[1]) || !(w->bin_cut[0] < w->bin_cut[1]))))
+			(w->flags & ~(SIFT_MAP_MEAS_BINS | SIFT_MAP_MEAS_COMPLETE)) != 0 ||
+			((w->flags & SIFT_MAP_MEAS_BINS) && (!isfinite(w->bin_cut[0]) || !isfinite(w->bin_cut[1]) || !(w->bin_cut[0] < w->bin_cut[1]))))
 			return false;
 		*m = (SiftScopeMapMeasure) {
 			.slot = w->slot,
 			.val_leaf = w->val_leaf,
 			.key_leaf = w->key_leaf,
-			.has_bins = (uint8) (w->flags & 1U),
+			.has_bins = (uint8) ((w->flags & SIFT_MAP_MEAS_BINS) != 0),
+			.complete = (uint8) ((w->flags & SIFT_MAP_MEAS_COMPLETE) != 0),
 			.bin_cut = {w->bin_cut[0], w->bin_cut[1]}
 		};
 		memcpy(maps->slot_cut[w->slot], w->bin_cut, sizeof(w->bin_cut));

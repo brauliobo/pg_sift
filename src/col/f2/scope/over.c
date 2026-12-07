@@ -954,7 +954,9 @@ slot_paths_exact(SiftF2ScopeParts *p, SiftF2ScopeSlot *s)
 	for (int j = 0; p->map_meas != 0 && j < maps->n; j++)
 		if (p->map_meas >> maps->entry[j].slot & 1 && !sift_f2s_map_part_exact(p, s, &maps->entry[j]))
 			return false;
-	for (int j = 0; p->path_meas >> j; j++)
+	if (p->need_complete_maps && !sift_f2s_maps_slot_complete(p, s))
+		return false;
+	for (int j = 0; j < p->sc->shape.nmeas; j++)
 		if ((p->path_meas >> j) & 1 && !part_path_exact(p, s, p->sc->meas_leaf[j]))
 			return false;
 	return true;
@@ -964,8 +966,7 @@ static bool
 part_paths_exact(SiftF2ScopeParts *p)
 {
 	const SiftScopeSpan all = SIFT_SPAN_ALL;
-	const SiftScopeReadMask none = {0};
-	const SiftScopeReadMask *mask;
+	const SiftScopeReadMask none = {0}, *mask;
 	bool		exact = true;
 
 	if (p->path_meas == 0 && p->map_meas == 0 && (p->excl_leaf < 0 || !sift_f2s_is_table(p->store)))
@@ -973,12 +974,10 @@ part_paths_exact(SiftF2ScopeParts *p)
 	mask = p->nfkeys != 0 ? sift_f2s_keys_mask(p, &all) : &none;
 	for (int i = 0; exact && i < p->n; i++)
 	{
-		SiftF2ScopeSlot *s = &p->s[i];
-
 		if (i % SIFT_TIER_FETCH_BATCH == 0)
 			sift_f2s_prime_slots(p, i, Min(p->n, i + SIFT_TIER_FETCH_BATCH), mask, NULL, false);
-		if (s->part_gen != 0 && sift_rmask_want_span(mask, s->base, s->ng))
-			exact = slot_paths_exact(p, s);
+		if (p->s[i].part_gen != 0 && sift_rmask_want_span(mask, p->s[i].base, p->s[i].ng))
+			exact = slot_paths_exact(p, &p->s[i]);
 	}
 	return exact;
 }
