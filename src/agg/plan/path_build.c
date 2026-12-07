@@ -14,7 +14,6 @@
 #include "agg/cost/cost.h"
 #include "agg/engine.h"
 #include "agg/ext.h"
-#include "agg/join/pairs.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/scope/route.h"
@@ -248,27 +247,6 @@ sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
 	set_pathtarget_cost_width(root, agg_target);
 	return (Path *) create_agg_path(root, out, in, agg_target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, agg_having, &costs, groups);
-}
-
-Path *
-sift_agg_postgres_join_path(AggPlan *p)
-{
-	PlannerInfo *root = p->root;
-	RelOptInfo	native = *p->out;
-	Path	   *best;
-
-	if (root->tuple_fraction != 0.0 || root->parse->limitCount != NULL || root->parse->limitOffset != NULL)
-		return NULL;
-	native.pathlist = NIL;
-	foreach_ptr(Path, path, p->out->pathlist)
-		if (!sift_agg_join_has_custom_path(path))
-			native.pathlist = lappend(native.pathlist, path);
-	if (native.pathlist == NIL)
-		return NULL;
-	set_cheapest(&native);
-	best = native.cheapest_total_path;
-	return pathkeys_contained_in(root->sort_pathkeys, best->pathkeys) &&
-		pathkeys_contained_in(root->distinct_pathkeys, best->pathkeys) && pathkeys_contained_in(root->window_pathkeys, best->pathkeys) ? best : NULL;
 }
 
 static int

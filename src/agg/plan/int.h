@@ -39,7 +39,6 @@ typedef struct AggPlan
 	RelOptInfo *rel;
 	RelOptInfo *pg_input;		/* join/unnest input rel for PostgreSQL fallback path (NULL: rel) */
 	RelOptInfo *out;
-	Path	   *numeric_fallback;
 	Oid			relid;			/* the relation scanned: the index, or the table */
 	IndexOptInfo *index;		/* a sift_col: its index; NULL for a sift_table */
 	const SiftColRel *colrel;	/* a sift_col: the planner's own copy of the state of its index, which a reload of the relcache entry does not free; NULL for any other source */
@@ -102,7 +101,6 @@ typedef struct AggPlan
 /* An index of format major 2 with no expression; usable also has no predicate (a partial index serves a statement that implies it, which only plan.c judges) */
 extern bool sift_agg_index_owned(const IndexOptInfo *ix);
 extern bool sift_agg_index_usable(const IndexOptInfo *ix);
-extern Path *sift_agg_postgres_join_path(AggPlan *p);
 /* The copies of the unordered serial group paths of out that leave their groups sorted for the window, the DISTINCT or the ORDER BY of the statement (agg/plan/order.c) */
 extern void sift_agg_order_paths(PlannerInfo *root, RelOptInfo *out);
 /* The push path of a join in the orders the statement and the GroupAggregate of its own plan sort the groups by */

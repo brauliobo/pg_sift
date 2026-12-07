@@ -290,70 +290,6 @@ col_target_info(const AggPlan *p, const SiftAggCol *c, AttrNumber *heap_att, int
 	return false;
 }
 
-static bool
-numeric_cast_type(Oid type)
-{
-	return type == FLOAT8OID || type == FLOAT4OID || type == NUMERICOID;
-}
-
-static bool
-numeric_cast_path(AggPlan *p, Node *n, SiftAggCol *col)
-{
-	SiftAggRel	rel = sift_agg_plan_rel(p);
-	List	   *path;
-
-	rel.numeric_paths = true;
-	return (IsA(n, CoerceViaIO) || IsA(n, FuncExpr)) && numeric_cast_type(exprType(n)) &&
-		(sift_agg_json_read(&rel, (Expr *) n, col) || sift_agg_json_map_member(&rel, (Expr *) n, col, &path));
-}
-
-typedef struct NumericPaths
-{
-	AggPlan    *plan;
-	Bitmapset  *leaves;
-} NumericPaths;
-
-static bool
-fact_numeric_paths_walker(Node *n, NumericPaths *paths)
-{
-	SiftAggCol	col;
-
-	if (n != NULL && numeric_cast_path(paths->plan, n, &col))
-		paths->leaves = bms_add_member(paths->leaves, col.jleaf - 1);
-	return n != NULL && expression_tree_walker(n, fact_numeric_paths_walker, paths);
-}
-
-List *
-sift_agg_fact_numeric_paths(AggPlan *p)
-{
-	NumericPaths paths = {.plan = p};
-	Relation	host;
-	List	   *leaves = NIL;
-
-	if (p->pg_input == NULL || p->spec.ext == NULL || (p->index != NULL && p->index->indpred != NIL) ||
-		p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->paths_exact == NULL)
-		return NIL;
-	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
-		if (!ri->pseudoconstant)
-			fact_numeric_paths_walker((Node *) ri->clause, &paths);
-	if (paths.leaves == NULL)
-		return NIL;
-	host = relation_open(p->relid, AccessShareLock);
-	if (p->ops->jsonb->paths_exact(host, p->is_table, paths.leaves))
-		for (int leaf = bms_next_member(paths.leaves, -1); leaf >= 0; leaf = bms_next_member(paths.leaves, leaf))
-			leaves = lappend_int(leaves, leaf);
-	relation_close(host, NoLock);
-	bms_free(paths.leaves);
-	return leaves;
-}
-
-static bool
-guarded_numeric_path(const AggPlan *p, const SiftAggCol *c)
-{
-	return numeric_cast_type(c->typid) && c->jleaf > 0 && !c->jtype &&
-		list_member_int(p->spec.exact_numeric_paths, c->jleaf - 1);
-}
-
 bool
 sift_agg_json_check_safe(const AggPlan *p, const SiftAggCol *c)
 {
@@ -370,8 +306,6 @@ sift_agg_json_check_safe(const AggPlan *p, const SiftAggCol *c)
 
 	if (p == NULL || c == NULL || p->ops == NULL || p->ops->jsonb == NULL || p->ops->jsonb->paths_exact == NULL)
 		return false;
-	if (guarded_numeric_path(p, c))
-		return true;
 	if (!col_target_info(p, c, &heap_att, &leaf, &path))
 		return false;
 	rte = planner_rt_fetch(p->rel->relid, p->root);
@@ -441,12 +375,8 @@ strip_safe_mutator(Node *n, AggPlan *p)
 	}
 	if (IsA(n, FuncExpr) || IsA(n, CoerceViaIO))
 	{
-		SiftAggCol	col;
-		Expr	   *jv;
+		Expr	   *jv = sift_agg_plan_json_vars(p, (const Expr *) n, true);
 
-		if (p->spec.exact_numeric_paths != NIL && numeric_cast_path(p, n, &col) && guarded_numeric_path(p, &col))
-			return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
-		jv = sift_agg_plan_json_vars(p, (const Expr *) n, true);
 		if (IsA(jv, Var) && sift_agg_json_check_vatt_safe(p, ((const Var *) jv)->varattno))
 			return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
 	}

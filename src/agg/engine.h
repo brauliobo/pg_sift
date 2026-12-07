@@ -337,7 +337,6 @@ typedef struct SiftAggSpec
 	SiftAggCol	fcol[SIFT_AGG_MAX_FCOLS];	/* the columns the clauses read, after the columns of the aggregates in the vectors of a batch */
 	int			nbins;
 	SiftAggBin	bin[SIFT_AGG_MAX_KEYS];
-	List	   *exact_numeric_paths;
 	List	   *jmembers;		/* of each member of a document the scan reads by a path (SiftAggCol.jmember): the attribute of the document, the leaf of the values and the type the member is read as (Integer nodes), then the keys from the document (String nodes) */
 	List	   *jsonqual;		/* the quals on the keys of jsonb documents the clauses of an operator class cannot say (agg/qual/jsonb.c) */
 	List	   *vqual;			/* the quals no scan key says (a column against a column, OR, a numeric against a constant), over the columns the scan decodes (agg/qual/bqual.h): they narrow every batch */

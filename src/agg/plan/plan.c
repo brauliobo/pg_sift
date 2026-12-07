@@ -40,7 +40,6 @@
 #include "agg/distinct/distinct.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
-#include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
 #include "agg/plan/part.h"
 #include "agg/plan/qual.h"
@@ -671,10 +670,6 @@ compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs)
 		return agg_refused_at(p, AGG_REFUSE_NO_SOURCE, NULL);
 	if (!sift_agg_compile_head(p, extra, group_exprs))
 		return agg_refused_at(p, AGG_REFUSE_OTHER, NULL);
-	p->spec.exact_numeric_paths = sift_agg_fact_numeric_paths(p);
-	p->numeric_fallback = p->spec.exact_numeric_paths != NIL ? sift_agg_postgres_join_path(p) : NULL;
-	if (p->numeric_fallback == NULL)
-		p->spec.exact_numeric_paths = NIL;
 	if (!sift_agg_compile_quals(p))
 		return agg_refused_at(p, AGG_REFUSE_WHERE, NULL);
 	if (sift_agg_json_type_clash(&p->spec))
@@ -742,7 +737,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		sift_agg_arm_refused_rows("single", AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 		return;
 	}
-	if (postgres && (p->spec.nparts != 0 || p->text != NULL))
+	if ((num_paths != NULL && p->spec.ext != NULL) || (postgres && (p->spec.nparts != 0 || p->text != NULL)))
 		return;
 	if (!sift_agg_gen_fits(&p->spec, groups))
 	{
@@ -754,8 +749,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		sift_agg_refuse("search", AGG_REFUSE_COST, "a scan of a btree on the other conditions reads fewer rows than the scan walks postings", 0, -1);
 		return;
 	}
-	pg_path = p->numeric_fallback != NULL ? p->numeric_fallback : postgres ?
-		sift_agg_postgres_path(p->root, p->pg_input ? p->pg_input : p->rel, p->out, p->out->reltarget, having, groups) : NULL;
+	pg_path = postgres ? sift_agg_postgres_path(p->root, p->pg_input ? p->pg_input : p->rel, p->out, p->out->reltarget, having, groups) : NULL;
 	if (postgres && pg_path == NULL)
 		return;
 	cp = (CustomPath *) sift_agg_make_path(p->out, &sift_agg_group_path_methods, 0, 0,
@@ -971,11 +965,9 @@ sift_agg_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *t
 	cs->custom_plans = custom_plans;
 	if (spec->ext != NULL)
 	{
-		List	   *dims = list_copy_head(best->custom_paths, spec->ext->ndims);
-
 		sift_agg_exists_adopt_inits(root, spec->ext);
-		sift_agg_lateral_adopt(root, dims);
-		sift_agg_dim_keys_plan(root, dims);
+		sift_agg_lateral_adopt(root, best->custom_paths);
+		sift_agg_dim_keys_plan(root, best->custom_paths);
 		sift_agg_ext_resolve(spec->ext, custom_plans);
 		cs->custom_private = sift_agg_spec_pack(spec);
 	}
