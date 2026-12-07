@@ -384,6 +384,7 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	u->pipe->sink = stream_batch;
 	u->pipe->sink_arg = &f;
 	u->ps.router = src->router;
+	sift_f2_unnest_xtest_open(u);
 	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
 	while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
 	{

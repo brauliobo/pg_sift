@@ -54,6 +54,31 @@ arm_output(StreamArm *arm, const List *inner, int nout)
 	return true;
 }
 
+static bool
+test_parts_quiet(List *parts)
+{
+	foreach_ptr(List, quals, parts)
+		foreach_ptr(Node, q, quals)
+			if (!agg_node_quiet(IsA(q, List) ? linitial((List *) q) : q))
+				return false;
+	return true;
+}
+
+static bool
+stream_tests_ok(const SiftAggExt *x)
+{
+	foreach_ptr(List, tq, x->test_quals)
+	{
+		const SiftAggXTest *t = &x->test[foreach_current_index(tq)];
+
+		if (t->joined || t->dim >= 0 ||
+			(lsecond(tq) == NIL && sift_agg_ext_stream(x, t->stream)->fn != SAGG_E_UNNEST) ||
+			!test_parts_quiet(linitial(tq)) || !agg_node_quiet(lsecond(tq)) || !test_parts_quiet(lthird(tq)))
+			return false;
+	}
+	return agg_node_quiet((Node *) x->stream_arrays);
+}
+
 bool
 sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 {
@@ -79,13 +104,13 @@ sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 	arm->state = st = (SiftAggState *) css;
 	spec = st->spec;
 	x = spec->ext;
-	if (x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET || x->nstreams || x->row_tests || x->ntests ||
+	if (x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET || x->row_tests ||
 		x->series.lo || x->quals_first || x->key_raises || x->jexpr_row || x->late_joined || x->late_where != NIL ||
 		spec->par_strategy || spec->rows || spec->topk || spec->nsets || spec->nfuncs || spec->affine ||
 		spec->scope_weights != NULL || spec->tid_range || OidIsValid(spec->text_indexoid) ||
 		spec->naggs < 1 || spec->naggs > STREAM_MAX_AGGS || st->nsources != 1 || st->sources[0].nrt != 0 ||
 		st->sources[0].spec != spec || st->sources[0].ops->jsonb == NULL ||
-		st->sources[0].ops->jsonb->unnest_run != sift_agg_unnest_run)
+		st->sources[0].ops->jsonb->unnest_run != sift_agg_unnest_run || !stream_tests_ok(x))
 		return false;
 	foreach_ptr(Node, q, x->elem_where)
 		if (agg_node_may_raise(q))
@@ -147,6 +172,8 @@ sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 static bool
 same_col(const StreamArm *arm, const SiftAggSpec *base, const SiftAggCol *a, const SiftAggCol *b);
 
+static bool same_expr(const StreamArm *arm, Node *a, Node *b);
+
 typedef struct MapVars
 {
 	const StreamArm *arm;
@@ -190,7 +217,7 @@ same_resid(const StreamArm *a, const SiftAggSpec *b, Node *l, Node *r)
 	MapVars ctx = {.arm = a,.base = b,.ok = true};
 	Node *mapped = map_resid_vars(l, &ctx);
 
-	return ctx.ok && equal(mapped, r);
+	return ctx.ok && same_expr(a, mapped, r);
 }
 
 static bool
@@ -216,7 +243,7 @@ same_col(const StreamArm *arm, const SiftAggSpec *base, const SiftAggCol *a, con
 			return false;
 		sift_agg_pgexpr_item(spec, &spec->derive[a->derive - 1], &x);
 		sift_agg_pgexpr_item(base, &base->derive[b->derive - 1], &y);
-		if (x.nin != y.nin || !equal(x.expr, y.expr))
+		if (x.nin != y.nin || !same_expr(arm, (Node *) x.expr, (Node *) y.expr))
 			return false;
 		for (int i = 0; i < x.nin; i++)
 			if (!same_col(arm, base, &x.col[i], &y.col[i]))
@@ -267,29 +294,156 @@ same_heap_where(List *a, List *b)
 	return x.ok && y.ok && equal(l, r);
 }
 
+typedef struct StreamSubplans
+{
+	List *plans;
+	int param;
+	bool unsupported;
+} StreamSubplans;
+
+/* PostgreSQL assigns each arm its own SubPlan and output parameter IDs. */
+static Node *
+normalize_subplans(Node *n, StreamSubplans *ctx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, SubPlan))
+	{
+		SubPlan *sp = copyObject(castNode(SubPlan, n));
+
+		if (ctx->param >= 0 || list_length(sp->paramIds) != 1)
+		{
+			ctx->unsupported = true;
+			return n;
+		}
+		ctx->plans = lappend_int(ctx->plans, sp->plan_id);
+		ctx->param = linitial_int(sp->paramIds);
+		sp->testexpr = normalize_subplans(sp->testexpr, ctx);
+		ctx->param = -1;
+		sp->paramIds = list_make1_int(0);
+		sp->plan_id = 0;
+		sp->plan_name = NULL;
+		return (Node *) sp;
+	}
+	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC && ((Param *) n)->paramid == ctx->param)
+	{
+		Param *p = copyObject(castNode(Param, n));
+
+		p->paramid = 0;
+		return (Node *) p;
+	}
+	return expression_tree_mutator(n, normalize_subplans, ctx);
+}
+
+static bool
+same_lookup(const PlannedStmt *stmt, int a, int b)
+{
+	const int nplans = list_length(stmt->subplans);
+
+	if (a < 1 || a > nplans || b < 1 || b > nplans)
+		return false;
+	const Plan *l = list_nth(stmt->subplans, a - 1), *r = list_nth(stmt->subplans, b - 1);
+
+	if (!IsA(l, SeqScan) || !IsA(r, SeqScan) || l->initPlan != NIL || r->initPlan != NIL ||
+		!bms_is_empty(l->extParam) || !bms_is_empty(r->extParam) ||
+		!agg_node_quiet((Node *) l->targetlist) || !agg_node_quiet((Node *) r->targetlist) ||
+		!agg_node_quiet((Node *) l->qual) || !agg_node_quiet((Node *) r->qual))
+		return false;
+	const RangeTblEntry *lr = rt_fetch(((const SeqScan *) l)->scan.scanrelid, stmt->rtable);
+	const RangeTblEntry *rr = rt_fetch(((const SeqScan *) r)->scan.scanrelid, stmt->rtable);
+
+	return lr->relid == rr->relid && !l->parallel_aware && !r->parallel_aware &&
+		same_heap_where(l->targetlist, r->targetlist) && same_heap_where(l->qual, r->qual);
+}
+
+static bool
+same_expr(const StreamArm *arm, Node *a, Node *b)
+{
+	if (!contain_subplans(a) && !contain_subplans(b))
+		return equal(a, b);
+	if (!sift_agg_cells_pgexpr_ok(a) || !sift_agg_cells_pgexpr_ok(b))
+		return false;
+	StreamSubplans x = {.param = -1}, y = {.param = -1};
+	Node *l = normalize_subplans(a, &x), *r = normalize_subplans(b, &y);
+	const PlannedStmt *stmt = arm->state->css.ss.ps.state->es_plannedstmt;
+	ListCell *i, *j;
+
+	if (x.unsupported || y.unsupported || !equal(l, r) || list_length(x.plans) != list_length(y.plans))
+		return false;
+	forboth(i, x.plans, j, y.plans)
+		if (!same_lookup(stmt, lfirst_int(i), lfirst_int(j)))
+			return false;
+	return true;
+}
+
+static bool
+same_tests(const SiftAggExt *x, const SiftAggExt *y)
+{
+	if (x->ntests != y->ntests)
+		return false;
+	for (int i = 0; i < x->ntests; i++)
+	{
+		const SiftAggXTest *a = &x->test[i], *b = &y->test[i];
+		List *l = list_nth(x->test_quals, i), *r = list_nth(y->test_quals, i);
+
+		if (a->need != b->need || a->nullable != b->nullable || a->stream != b->stream ||
+			a->doc_leaf != b->doc_leaf || a->ncmps != b->ncmps ||
+			!equal(linitial(l), linitial(r)) || !same_heap_where(lsecond(l), lsecond(r)) || !equal(lthird(l), lthird(r)))
+			return false;
+		for (int c = 0; c < a->ncmps; c++)
+		{
+			const SiftAggXCmp *ac = &a->cmp[c], *bc = &b->cmp[c];
+
+			if (ac->op != bc->op || ac->elem != bc->elem || ac->outer != bc->outer ||
+				ac->outer_type != bc->outer_type || ac->group != bc->group)
+				return false;
+		}
+	}
+	return true;
+}
+
+static bool
+same_stream(const SiftAggXElem *a, const SiftAggXElem *b)
+{
+	if (a->fn != b->fn || a->attno != b->attno || a->group_leaf != b->group_leaf || a->left != b->left ||
+		a->semi != b->semi || a->vread != b->vread || a->ncols != b->ncols || a->image != b->image ||
+		a->type != b->type || (a->key == NULL) != (b->key == NULL) || (a->key != NULL && strcmp(a->key, b->key) != 0))
+		return false;
+	for (int c = 0; c < a->ncols; c++)
+		if (a->col_leaf[c] != b->col_leaf[c] || a->col_type[c] != b->col_type[c] ||
+			a->col_kind[c] != b->col_kind[c] || a->col_valid_type[c] != b->col_valid_type[c])
+			return false;
+	return true;
+}
+
+static bool
+same_streams(const SiftAggExt *x, const SiftAggExt *y)
+{
+	if (x->nstreams != y->nstreams || !equal(x->elem_names, y->elem_names) ||
+		!equal(x->stream_names, y->stream_names) || !same_heap_where(x->stream_arrays, y->stream_arrays))
+		return false;
+	for (int i = 0; i <= x->nstreams; i++)
+		if (!same_stream(sift_agg_ext_stream(x, i), sift_agg_ext_stream(y, i)))
+			return false;
+	return true;
+}
+
 static bool
 same_source(const SiftAggState *st, const SiftAggState *base)
 {
 	const SiftAggScanSrc *s = st->sources, *b = base->sources;
 	const SiftAggSpec *p = st->spec, *bp = base->spec;
 	const SiftAggExt *x = p->ext, *y = bp->ext;
-	const SiftAggXElem *xe = &x->elem, *ye = &y->elem;
 	const SiftAggScopeRoute *r = p->route, *br = bp->route;
 
-	if (s->heap != b->heap || s->index != b->index || !equal(p->indexqual, bp->indexqual) ||
+	if (s->heap != b->heap || s->index != b->index || !same_tests(x, y) || !same_streams(x, y) ||
+		!equal(p->indexqual, bp->indexqual) ||
 		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !equal(p->jmembers, bp->jmembers) ||
 		!equal(x->where, y->where) || !same_heap_where(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
-		!equal(x->elem_names, y->elem_names) || !equal(x->late_probe, y->late_probe) ||
-		(xe->key == NULL) != (ye->key == NULL) || (xe->key != NULL && strcmp(xe->key, ye->key) != 0) ||
-		xe->attno != ye->attno || xe->group_leaf != ye->group_leaf || xe->left != ye->left || xe->ncols != ye->ncols ||
-		xe->image != ye->image || xe->type != ye->type ||
+		!equal(x->late_probe, y->late_probe) ||
 		(s->router != NULL) != (b->router != NULL) ||
 		(s->router != NULL && (r == NULL || br == NULL || r->ord != br->ord || !equal(r->keys, br->keys))))
 		return false;
-	for (int c = 0; c < xe->ncols; c++)
-		if (xe->col_leaf[c] != ye->col_leaf[c] || xe->col_type[c] != ye->col_type[c] ||
-			xe->col_kind[c] != ye->col_kind[c] || xe->col_valid_type[c] != ye->col_valid_type[c])
-			return false;
 	return true;
 }
 
