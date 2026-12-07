@@ -130,7 +130,15 @@ INSERT INTO bm25_inc SELECT i, (i % 5) + 1, 'alpha ' || i FROM generate_series(1
 CREATE INDEX bm25_inc_idx ON bm25_inc USING sift (body) INCLUDE (k);
 VACUUM ANALYZE bm25_dim, bm25_inc;
 SET sift.test_limits = 'semi_set=3';
-EXPLAIN (COSTS OFF) SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5;
+CREATE FUNCTION bm25_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		CONTINUE WHEN l ~ '^\s*Disabled: true$';
+		RETURN NEXT l;
+	END LOOP;
+END $$;
+SELECT bm25_plan AS "QUERY PLAN" FROM bm25_plan($$SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5$$);
                            QUERY PLAN                           
 ----------------------------------------------------------------
  Limit
@@ -147,9 +155,8 @@ EXPLAIN (COSTS OFF) SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHE
                      Included-Column and Join Tests: 4
                ->  Materialize
                      ->  Seq Scan on bm25_dim d
-                           Disabled: true
                            Filter: (k <= 3)
-(16 rows)
+(15 rows)
 
 SELECT count(*) FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 3 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5) q;
  count 
@@ -165,7 +172,7 @@ SELECT count(*) FROM (SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k W
 (1 row)
 
 VACUUM ANALYZE bm25_dim;
-EXPLAIN (COSTS OFF) SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5;
+SELECT bm25_plan AS "QUERY PLAN" FROM bm25_plan($$SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHERE f.body @@> 'alpha' AND d.k <= 4 ORDER BY sift.score(f.ctid) DESC, f.id LIMIT 5$$);
                            QUERY PLAN                           
 ----------------------------------------------------------------
  Limit
@@ -181,9 +188,8 @@ EXPLAIN (COSTS OFF) SELECT f.id FROM bm25_inc f JOIN bm25_dim d ON f.k = d.k WHE
                      Candidate Limit Hint: 96
                ->  Materialize
                      ->  Seq Scan on bm25_dim d
-                           Disabled: true
                            Filter: (k <= 4)
-(15 rows)
+(14 rows)
 
 RESET sift.test_limits;
 -- Regression check for read_semi() non-power-of-2 semi_set > 1024 (htcap rehash must stay power of 2)
@@ -239,5 +245,6 @@ SELECT id FROM bm25_mf WHERE sift.sections(title, body) @@> 'title:abcdefh' ORDE
 (1 row)
 
 RESET sift.test_limits;
+DROP FUNCTION bm25_plan(text);
 DROP TABLE bm25_mf, bm25_inc_big, bm25_dim_big, bm25_inc, bm25_dim, bm25_lim;
 DROP EXTENSION pg_sift_test;

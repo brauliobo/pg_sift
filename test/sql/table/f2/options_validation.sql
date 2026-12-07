@@ -19,9 +19,14 @@ CREATE TABLE f2_opt (
 	g int NOT NULL,
 	h int NOT NULL,
 	t text,
-	num numeric(25, 2),
-	vgen int GENERATED ALWAYS AS (id + 1) VIRTUAL
+	num numeric(25, 2)
 ) USING sift_table WITH (autovacuum_enabled = false);
+DO $$
+BEGIN
+	IF current_setting('server_version_num')::int >= 180000 THEN
+		EXECUTE 'ALTER TABLE f2_opt ADD COLUMN vgen int GENERATED ALWAYS AS (id + 1) VIRTUAL';
+	END IF;
+END $$;
 INSERT INTO f2_opt (id, a, b, c, d, e, f, g, h, t, num) VALUES (1, 10, 20, 30, 40, 50, 60, 70, 80, 'hi', 12.34);
 
 CREATE FUNCTION try_set_opt(tbl regclass, opt text, val text) RETURNS text LANGUAGE plpgsql AS $$
@@ -38,7 +43,10 @@ SELECT
 	left(try_set_opt('f2_opt', 'scope', 'k: missing_col -> r(m, k)'), 5) AS scope_missing_col,
 	left(try_set_opt('f2_opt', 'key_order', 'bad, , syntax'), 5) AS bad_ko_syntax,
 	left(try_set_opt('f2_opt', 'key_order', 'missing_col'), 5) AS ko_missing_col,
-	left(try_set_opt('f2_opt', 'key_order', 'vgen'), 5) AS ko_virtual_col,
+	CASE WHEN current_setting('server_version_num')::int >= 180000
+		THEN left(try_set_opt('f2_opt', 'key_order', 'vgen'), 5) = '0A000'
+		ELSE true
+	END AS ko_virtual_col_ok,
 	left(try_set_opt('f2_opt', 'connect', 'not a connect'), 5) AS bad_connect,
 	left(try_set_opt('f2_opt', 'sketches', 'bogus(a)'), 5) AS bad_sketches,
 	left(try_set_opt('f2_opt', 'sketches', 'kll(a, a)'), 5) AS dup_sketches,

@@ -8,8 +8,8 @@ SET random_page_cost = 10000;
 \ir test/common/sql/agg/base.sql
 \set ECHO none
 \set ECHO none
-                                                                   QUERY PLAN                                                                   
-------------------------------------------------------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
    Strategy: Hashed
@@ -18,15 +18,14 @@ SET random_page_cost = 10000;
    ->  Subquery Scan on sift_ranked
          Filter: (sift_ranked.sift_rank > '0'::bigint)
          ->  WindowAgg
-               Window: w1 AS (PARTITION BY lookup_tbl.k1 ORDER BY lookup_tbl.priority, lookup_tbl.id, lookup_tbl.ctid ROWS UNBOUNDED PRECEDING)
-               Run Condition: (row_number() OVER w1 <= '3'::bigint)
+               Run Condition: (row_number() OVER (?) <= '3'::bigint)
                ->  Sort
                      Sort Key: lookup_tbl.k1, lookup_tbl.priority DESC, lookup_tbl.id, lookup_tbl.ctid
                      ->  Seq Scan on lookup_tbl
-(13 rows)
+(12 rows)
 
-                                                                          QUERY PLAN                                                                           
----------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
  Custom Scan (Sift Aggregate)
    Index: facts_col
    Strategy: Hashed
@@ -35,12 +34,11 @@ SET random_page_cost = 10000;
    ->  Subquery Scan on sift_ranked
          Filter: (sift_ranked.sift_rank > '1'::bigint)
          ->  WindowAgg
-               Window: w1 AS (PARTITION BY lookup_tbl.k1, lookup_tbl.k2 ORDER BY lookup_tbl.priority, lookup_tbl.id, lookup_tbl.ctid ROWS UNBOUNDED PRECEDING)
-               Run Condition: (row_number() OVER w1 <= '3'::bigint)
+               Run Condition: (row_number() OVER (?) <= '3'::bigint)
                ->  Sort
                      Sort Key: lookup_tbl.k1, lookup_tbl.k2, lookup_tbl.priority DESC, lookup_tbl.id, lookup_tbl.ctid
                      ->  Seq Scan on lookup_tbl
-(13 rows)
+(12 rows)
 
           name          |    rel    | same | pushed 
 ------------------------+-----------+------+--------

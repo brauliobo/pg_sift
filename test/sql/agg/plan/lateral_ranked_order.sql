@@ -28,21 +28,32 @@ INSERT INTO lookup_tbl VALUES
 VACUUM (FREEZE, ANALYZE) facts, facts_tbl, lookup_tbl;
 
 -- EXPLAIN proving WindowAgg partitions by join keys and orders by non-selected priority DESC, id
-EXPLAIN (COSTS OFF)
+CREATE FUNCTION lro_plan(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		CONTINUE WHEN l ~ '^\s*Window: ';
+		RETURN NEXT regexp_replace(l, 'OVER w\d+', 'OVER (?)');
+	END LOOP;
+END $$;
+
+SELECT lro_plan AS "QUERY PLAN" FROM lro_plan($$
 SELECT l.mapped, count(*)
 FROM facts f
 LEFT JOIN LATERAL (
 	SELECT mapped FROM lookup_tbl WHERE k1 = 'k' || f.grp ORDER BY priority DESC, id LIMIT 3
 ) l ON true
-GROUP BY 1;
+GROUP BY 1
+$$);
 
-EXPLAIN (COSTS OFF)
+SELECT lro_plan AS "QUERY PLAN" FROM lro_plan($$
 SELECT l.mapped, count(*)
 FROM facts f
 LEFT JOIN LATERAL (
 	SELECT mapped FROM lookup_tbl WHERE k1 = 'k' || f.grp AND k2 = f.k2 ORDER BY priority DESC, id LIMIT 2 OFFSET 1
 ) l ON true
-GROUP BY 1;
+GROUP BY 1
+$$);
 
 CREATE TABLE lro_cases (name text, sql text);
 INSERT INTO lro_cases VALUES
@@ -87,4 +98,4 @@ CROSS JOIN (VALUES ('facts'), ('facts_tbl')) r(rel)
 ORDER BY c.name, r.rel;
 
 DROP TABLE lro_cases, facts, facts_tbl, lookup_tbl, phv_dims;
-DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);
+DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text), lro_plan(text);

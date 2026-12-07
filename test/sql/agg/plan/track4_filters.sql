@@ -315,7 +315,7 @@ SELECT '4B_int4_filter' AS q, * FROM t4_check($$
   WHERE f.event_date >= '2025-01-01'
     AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
   GROUP BY f.entity_id
-$$);
+$$, CASE WHEN current_setting('server_version_num')::int >= 180000 THEN 1 ELSE 0 END);
 
 -- 4C: EXISTS (LATERAL jsonb_to_recordset ...) with and without LEFT JOIN LATERAL lookup beside outer unnest
 SELECT '4C_plain' AS q, * FROM t4_check($$
