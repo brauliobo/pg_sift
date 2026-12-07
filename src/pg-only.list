@@ -436,6 +436,8 @@ col/f2/agg/member.c
 col/f2/agg/preagg.c
 col/f2/agg/preagg.h
 col/f2/agg/preagg_count.c
+col/f2/agg/preagg_dist.c
+col/f2/agg/preagg_dist.h
 col/f2/agg/preagg_elem.c
 col/f2/agg/preagg_filter.c
 col/f2/agg/preagg_internal.h
