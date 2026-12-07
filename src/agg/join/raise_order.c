@@ -604,6 +604,8 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			nontest = true;
 	if (x == NULL || sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo)) return true;
 	x->cut_equi_only = false, x->dim_empty_none = 0;
+	if (sift_agg_join_preserved_exists(sh))
+		return sift_agg_preserved_exists_reads(p, sh, nontest || tests);
 	if (!nontest && !tests && !(sh->elem != NULL && d >= 0 && sift_star_preserves_only_dim(sh->dim[d].mode) &&
 		(agg_planned_rinfos_may_raise(root, sh->elem->baserestrictinfo) ||
 		 agg_planned_expr_may_raise(root, (Node *) planner_rt_fetch(sh->elem->relid, root)->functions))))
@@ -643,7 +645,6 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 		x->first_quals = sift_agg_join_first_quals(root, fact);
 	return false;
 }
-
 SiftAggEmptyReads
 sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact, Relids *none_rels)
 {
@@ -656,7 +657,6 @@ sift_agg_join_fact_empty_reads(PlannerInfo *root, RelOptInfo *out, Relids cut, c
 	return reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL) ?
 		SAGG_EMPTY_UNKNOWN : reads;
 }
-
 /* the VALUES lists or functions a relation scans, or its scan of a CTE; NULL for another kind */
 static Node *
 scanned_exprs(RangeTblEntry *rte)

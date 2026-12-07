@@ -42,6 +42,16 @@ sift_agg_exists_clause(const RestrictInfo *ri)
 	return IsA(ri->clause, SubPlan) && ((const SubPlan *) ri->clause)->subLinkType == EXISTS_SUBLINK;
 }
 
+bool
+sift_agg_exists_join_clause(const SiftAggJoinShape *sh, const RestrictInfo *ri)
+{
+	const SiftAggJoinDim *d = &sh->dim[1];
+
+	return sift_agg_exists_clause(ri) && ri->is_pushed_down && !ri->is_clone &&
+		(bms_is_empty(ri->outer_relids) || (sh->nd == 2 && d->closing && d->mode == SAGG_J_RIGHT_EQUI &&
+		 bms_equal(ri->outer_relids, d->rels) && bms_is_subset(ri->required_relids, d->under)));
+}
+
 /* a sub-select of relations and conditions only: no grouping, limit, set operation or sub-select, no volatile call, and no equality of two of its columns that a class of equal columns leaves unsaid */
 static bool
 plain_sub(const PlannerInfo *sub)
@@ -280,7 +290,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	bool	   *left;
 	int			outer_resid_len;
 
-	if (!ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
+	if (!sift_agg_exists_join_clause(sh, ri) ||
 		sh->elem != NULL || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
@@ -305,6 +315,12 @@ sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	trial.resid = list_copy(sh->resid);
 	if (!extend_shape(root, &trial, ri))
 		return false;
+	if (!bms_is_empty(ri->outer_relids))
+	{
+		if (trial.nd != trial.nmain)
+			return false;
+		trial.sub_qual = ri;
+	}
 	*sh = trial;
 	return true;
 }

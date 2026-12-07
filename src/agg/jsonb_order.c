@@ -758,6 +758,8 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 	raise = rows_raise(p, casts);
 	if (!same_vars && !raise)
 		return false;
+	if (other != NULL && p->xseed != NULL && p->xseed->unnest && !p->ops->jsonb->unnest_raise_rows)
+		return false;
 	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
 		return false;
 	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts, other, raise))

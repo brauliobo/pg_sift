@@ -15,6 +15,7 @@ typedef struct ArmMap
 	int			col[SIFT_AGG_MAX_COLS];
 	int			child[SIFT_F1_MAX_ELEM_COLS];
 	SiftVec		vcol[SIFT_AGG_MAX_COLS];
+	const uint64 *vraises[SIFT_AGG_MAX_COLS];
 	SiftF1ElemBatch eb;
 } ArmMap;
 
@@ -93,6 +94,12 @@ arm_batch(UnRun *u, ArmMap *m, const SiftAggBatch *b, const SiftF1ElemBatch *eb)
 	for (int i = 0; i < u->in.ncols; i++)
 		m->vcol[i] = b->col[m->col[i]];
 	view.col = m->vcol;
+	if (b->raises != NULL)
+	{
+		for (int i = 0; i < u->in.ncols; i++)
+			m->vraises[i] = b->raises[m->col[i]];
+		view.raises = m->vraises;
+	}
 	if (u->has_elems)
 	{
 		m->eb = *eb;

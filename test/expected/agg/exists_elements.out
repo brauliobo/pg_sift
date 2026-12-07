@@ -211,6 +211,35 @@ BEGIN
   message := on_msg;
   RETURN NEXT;
 END $$;
+-- A hash join can read the nullable input for a NULL calendar key. A merge join can skip it altogether.
+BEGIN;
+UPDATE facts SET document = '{"parts":{}}' WHERE id = 1;
+DO $$
+DECLARE q text := $q$
+ SELECT d.day, count(f.id) FROM days_dup d
+ LEFT JOIN (SELECT f.id, f.day FROM facts f JOIN dim_a e ON e.id = f.dim_a_id
+   WHERE EXISTS (SELECT 1 FROM jsonb_to_recordset(f.document -> 'parts') AS o(category text, val text, score float8, dir_a text)
+     WHERE o.category = CASE e.kind WHEN 'a' THEN 'catg_l' ELSE 'catg_a' END)) f ON f.day = d.day
+ GROUP BY d.day ORDER BY d.day$q$;
+  join_type text;
+  calendar text;
+BEGIN
+  FOREACH calendar IN ARRAY ARRAY['unmatched', 'null', 'empty'] LOOP
+    CASE calendar
+      WHEN 'unmatched' THEN UPDATE days_dup SET day = DATE '2027-01-01';
+      WHEN 'null' THEN UPDATE days_dup SET day = NULL;
+      WHEN 'empty' THEN DELETE FROM days_dup;
+    END CASE;
+    FOREACH join_type IN ARRAY ARRAY['hash', 'merge'] LOOP
+      PERFORM set_config('enable_hashjoin', (join_type = 'hash')::text, true);
+      PERFORM set_config('enable_mergejoin', (join_type = 'merge')::text, true);
+      IF NOT (SELECT same FROM check_error(q)) THEN
+        RAISE EXCEPTION 'recordset error differs for % join and % calendar', join_type, calendar;
+      END IF;
+    END LOOP;
+  END LOOP;
+END $$;
+ROLLBACK;
 -- the cast reaches the element that raises (no element of the row passes before it)
 SELECT * FROM check_error($q$
  SELECT e.kind, count(*) FROM raising r JOIN dim_a e ON e.id = r.dim_a_id

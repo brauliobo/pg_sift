@@ -554,7 +554,7 @@ place_join_clause(RestrictInfo *ri, void *arg)
 	JoinClauseCtx *ctx = arg;
 
 	ctx->seen = lappend(ctx->seen, ri);
-	if (sift_agg_exists_clause(ri) && ri->is_pushed_down && !ri->is_clone && bms_is_empty(ri->outer_relids))
+	if (sift_agg_exists_join_clause(ctx->sh, ri))
 		return (ctx->exists = lappend(ctx->exists, ri), true);
 	return place_clause(ctx->root, ctx->sh, ri);
 }

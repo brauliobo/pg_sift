@@ -128,6 +128,7 @@ above_join_empty(PlannerInfo *root, const SiftAggJoinShape *sh, const JoinPath *
 			jd = find_single_dim(sh, co);
 			if (outer_first || jd == NULL || !sift_agg_join_strict_clauses_cover(root, jd, hp->path_hashclauses, true))
 				return TD_EMPTY_UNSAFE;
+			*any_row_out = sift_agg_join_keeps_side(jp->jointype, false);
 			return TD_EMPTY_NONE;
 		}
 		if (!outer_first || (other->param_info == NULL && sift_agg_dim_provably_non_empty(root, co, true)))
@@ -304,12 +305,13 @@ walk_td_path(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh, const
 		else if (!(IsA(p, NestPath) && wo.found && sh->elem != NULL && bms_equal(ir, sh->elem->relids)))
 		{
 			const Path *other = wo.found ? jp->innerjoinpath : jp->outerjoinpath;
+			const Path *tested = wo.found ? jp->outerjoinpath : jp->innerjoinpath;
 			Relids		co = clean_rels_of(root, other, sh);
 			bool		any_row = false;
 			TdEmptyKind ek = above_join_empty(root, sh, jp, wo.found, other, co, &any_row);
 
 			has_resid = join_non_elem_resid(jp, sh, &w->resid_above);
-			if (ek == TD_EMPTY_UNSAFE)
+			if (ek == TD_EMPTY_UNSAFE || (ri == sh->sub_qual && tested->param_info != NULL))
 				w->unsafe = true;
 			else if (ek == TD_EMPTY_NONE)
 			{
@@ -369,6 +371,56 @@ td_paths(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out)
 	return kept;
 }
 
+static bool
+preserved_exists_order(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out, SiftAggJoinShape *sh)
+{
+	List	   *paths = td_paths(root, upper, out);
+	const Relids preserved = sh->dim[1].rels;
+	Path	   *cheapest = NULL;
+	bool		seen = false, skip_empty = false, skip_nulls = false;
+
+	if (paths == NIL || sh->dim[1].on != NIL || root->parent_root != NULL || root->parse->limitCount != NULL || root->tuple_fraction > 0.0)
+		return false;
+	if (upper->partial_pathlist == NIL && root->parse->sortClause == NIL && root->parse->distinctClause == NIL && !root->parse->hasWindowFuncs)
+		foreach_ptr(Path, path, upper->pathlist)
+			if (!sift_agg_join_has_custom_path(path) && (cheapest == NULL || compare_path_costs(path, cheapest, TOTAL_COST) < 0))
+				cheapest = path;
+	foreach_ptr(Path, path, paths)
+	{
+		TdWalk		w;
+		bool		empty, nulls;
+
+		if (cheapest != NULL && compare_path_costs(path, cheapest, TOTAL_COST) > 0)
+			continue;
+		walk_td_path(root, path, sh, sh->sub_qual, &w);
+		if (!w.found || w.unsafe || !bms_is_empty(w.ppi_outer) || !bms_equal(w.below_rels, sh->dim[0].rels) ||
+			!bms_equal(w.above_rels, preserved))
+			return false;
+		empty = bms_equal(w.empty_none_rels, preserved);
+		nulls = empty && bms_is_empty(w.empty_any_row_rels);
+		if (seen && (empty != skip_empty || nulls != skip_nulls))
+			return false;
+		seen = true;
+		skip_empty = empty;
+		skip_nulls = nulls;
+	}
+	sh->td_empty_none = skip_empty ? UINT32_C(1) << 1 : 0;
+	sh->td_empty_any_row = skip_empty && !skip_nulls ? sh->td_empty_none : 0;
+	return seen;
+}
+
+bool
+sift_agg_preserved_exists_reads(AggPlan *p, const SiftAggJoinShape *sh, bool fact_raises)
+{
+	SiftAggExt *x = p->xseed;
+
+	x->quals_first = false;
+	x->empty_reads = sh->td_empty_none != 0 ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
+	x->dim_empty_none = sh->td_empty_none;
+	x->dim_null_skips_fact = sh->td_empty_none & ~sh->td_empty_any_row;
+	return fact_raises;
+}
+
 bool
 sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out, SiftAggJoinShape *sh, bool *need_split)
 {
@@ -397,6 +449,8 @@ sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *ou
 	sh->td_after = sh->nmain;
 	sh->td_empty_none = 0;
 	sh->td_empty_any_row = 0;
+	if (sift_agg_join_preserved_exists(sh))
+		return !(sh->td_bad = !preserved_exists_order(root, upper, out, sh));
 	if (sh->test_dims == NIL)
 		return true;
 	if (list_length(sh->test_dims) > 1)

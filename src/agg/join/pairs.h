@@ -140,6 +140,7 @@ extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 /* A test_dim EXISTS probe whose element cast may raise when reordered past another dropping join or anti-join keeps the normal plan */
 extern List *sift_agg_join_guard_paths(PlannerInfo *root, RelOptInfo *out);
 extern bool sift_agg_join_prep_test_dim(PlannerInfo *root, RelOptInfo *upper, RelOptInfo *out, SiftAggJoinShape *sh, bool *need_split);
+extern bool sift_agg_preserved_exists_reads(AggPlan *p, const SiftAggJoinShape *sh, bool fact_raises);
 extern bool sift_agg_join_test_dims_reordered(AggPlan *p, const SiftAggJoinShape *sh);
 
 #endif							/* SIFT_AGG_JOIN_PAIRS_H */

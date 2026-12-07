@@ -194,6 +194,19 @@ ORDER BY tbl, spine;
 SELECT NOT scan AND same AS raising_on_falls_back
 FROM check_plan(replace(replace(quiet_sql('facts', 'spine_act s', 's.active'), 'avg(e.val)', 'count(e.val)'),
                         'ON s.bucket = e.bucket', 'ON s.bucket = e.bucket AND s.note::int > 0'));
+
+CREATE FUNCTION having_sql(tbl text, spine text) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$SELECT s.bucket, count(1.0 / e.x)
+FROM %s LEFT JOIN (
+  SELECT CASE WHEN f.id = 20001 THEN 0 ELSE 1 END AS x, p.bucket
+  FROM %I f JOIN periods p ON f.dt <@ p.rng WHERE f.deleted_at IS NULL
+) e ON s.bucket = e.bucket
+GROUP BY s.bucket, s.active HAVING s.active ORDER BY s.bucket$q$, spine, tbl) $$;
+
+SELECT bool_and(rows_of(q, true) = rows_of(q, false) AND rows_of(q, true) LIKE '(p1,%') AS having_keeps_parity
+FROM (VALUES ('spine_act s'), ('(VALUES (''p1'', true), (''p4'', false)) AS s(bucket, active)')) AS l(source)
+CROSS JOIN LATERAL having_sql('facts', source) AS q \gset
+\echo HAVING parity :having_keeps_parity
 RESET seq_page_cost;
 RESET random_page_cost;
 
@@ -234,6 +247,13 @@ BEGIN
 		IF NOT r.scan OR NOT r.same THEN
 			RAISE EXCEPTION 'F1 quiet subquery mismatch on %: scan=% same=%', tbl, r.scan, r.same;
 		END IF;
+		FOR q IN VALUES (having_sql(tbl, 'spine_act s')),
+			(having_sql(tbl, '(VALUES (''p1'', true), (''p4'', false)) AS s(bucket, active)'))
+		LOOP
+			IF rows_of(q, true) IS DISTINCT FROM rows_of(q, false) OR rows_of(q, true) NOT LIKE '(p1,%' THEN
+				RAISE EXCEPTION 'F1 HAVING parity mismatch on %', tbl;
+			END IF;
+		END LOOP;
 		PERFORM set_config('seq_page_cost', '1', true);
 		PERFORM set_config('random_page_cost', '4', true);
 		FOR q IN VALUES
@@ -251,5 +271,5 @@ BEGIN
 END $$;
 SELECT check_f1_flavors() AS f1_parity;
 
-DROP FUNCTION check_f1_flavors(), quiet_sql(text, text, text), flavor_sql(text, text, text, text), check_plan(text), rows_of(text, bool), spine_sql(int, text, text);
+DROP FUNCTION check_f1_flavors(), having_sql(text, text), quiet_sql(text, text, text), flavor_sql(text, text, text, text), check_plan(text), rows_of(text, bool), spine_sql(int, text, text);
 DROP TABLE facts, facts_f2t, members, periods, spine, spine_act, spine_dup, spine_clean, map_rules, item_rules;

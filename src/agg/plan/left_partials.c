@@ -112,7 +112,16 @@ pullable_sub(const Query *s)
 static bool
 plain_sub(Query *owner, Query *s)
 {
-	return pullable_sub(s) && s->sortClause == NIL && !agg_query_qual_may_raise(owner, (Node *) s);
+	Query		inputs;
+	List	   *parents;
+
+	if (!pullable_sub(s) || s->sortClause != NIL)
+		return false;
+	inputs = *s;
+	inputs.targetList = NIL;
+	parents = list_make1(owner);
+	return !agg_query_qual_may_raise(owner, (Node *) &inputs) &&
+		!agg_cte_body_expr_may_raise_stack(parents, s, (Node *) s->targetList, NIL, true);
 }
 
 typedef struct Deep
@@ -286,15 +295,17 @@ split_on(Partials *p)
 		Var		   *rv,
 				   *lv;
 
-		if (checkExprHasSubLink(c) || bms_is_member(p->join->rtindex, rels) || deep_may_raise(p, c))
+		if (checkExprHasSubLink(c) || bms_is_member(p->join->rtindex, rels))
 			return false;
 		if (key_tie(p, c, &rv, &lv))
 		{
-			if (!groups_by(p, lv))
+			if (!groups_by(p, lv) || agg_node_may_raise(c) || deep_may_raise(p, (Node *) lv))
 				return false;
 			p->key_vars = lappend(p->key_vars, rv);
 			p->ties = lappend(p->ties, c);
 		}
+		else if (deep_may_raise(p, c))
+			return false;
 		else if (bms_is_member(p->rti, rels))
 		{
 			if (bms_membership(rels) != BMS_SINGLETON)
@@ -437,7 +448,7 @@ restrictable(const Partials *p)
 	const RangeTblEntry *l = lrti != 0 ? rt_fetch(lrti, p->q->rtable) : NULL;
 	List	   *conds;
 
-	if (l == NULL || list_length(p->ties) != 1 || l->securityQuals != NIL ||
+	if (l == NULL || p->q->havingQual != NULL || list_length(p->ties) != 1 || l->securityQuals != NIL ||
 		!((l->rtekind == RTE_RELATION && l->tablesample == NULL) || values_list(l)))
 		return false;
 	conds = left_conds_of(p);
