@@ -1,0 +1,544 @@
+-- Track 4C / Worker 1: UPPERREL_DISTINCT (sift_keys) seeds unnest/path/exists tests
+-- when extra == NULL (js->topk == 0), unlocking keyed_dim + jsonb_path_exists in 4C-1a / 4C-1b
+-- plus NULL/empty/non-array/negated/raising soundness edge cases.
+BEGIN;
+
+SET LOCAL client_min_messages = warning;
+SET LOCAL work_mem = '512kB';
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL jit = off;
+SET LOCAL sift.agg_force = off;
+SET LOCAL sift.test_create_format1 = off;
+
+CREATE TEMP TABLE entities (
+  id int PRIMARY KEY,
+  kind text NOT NULL
+);
+INSERT INTO entities (id, kind)
+SELECT g, CASE WHEN g % 2 = 0 THEN 'kind_a' ELSE 'kind_b' END
+FROM generate_series(1, 20) g;
+
+CREATE TEMP TABLE entity_clusters (
+  cluster_id int NOT NULL,
+  entity_id int NOT NULL,
+  deleted_at timestamp
+);
+INSERT INTO entity_clusters (cluster_id, entity_id, deleted_at)
+SELECT 100, g, NULL::timestamp FROM generate_series(1, 8) g
+UNION ALL
+SELECT 200, g, NULL::timestamp FROM generate_series(9, 20) g;
+CREATE INDEX entity_clusters_idx
+  ON entity_clusters (cluster_id, entity_id) WHERE deleted_at IS NULL;
+
+CREATE TEMP TABLE label_maps (
+  id int PRIMARY KEY,
+  scope_ids int[],
+  entity_kind text NOT NULL,
+  cat text NOT NULL,
+  sub text NOT NULL,
+  mapped_cat text,
+  mapped_sub text
+);
+INSERT INTO label_maps (id, scope_ids, entity_kind, cat, sub, mapped_cat, mapped_sub)
+VALUES
+  (1, '{}'::int[], 'kind_a', 'raw_a', 'raw_s1', 'cat_a', 'sub_1'),
+  (2, '{}'::int[], 'kind_a', 'raw_b', 'raw_s2', 'cat_b', 'sub_2'),
+  (3, '{}'::int[], 'kind_b', 'raw_a', 'raw_s1', 'cat_a', 'sub_1'),
+  (4, '{}'::int[], 'kind_b', 'raw_b', 'raw_s2', 'cat_b', 'sub_2');
+-- Pad table so full scan exceeds sift_agg_star_budget under work_mem = 512kB, forcing keyed_dim.
+INSERT INTO label_maps (id, scope_ids, entity_kind, cat, sub, mapped_cat, mapped_sub)
+SELECT
+  10 + g,
+  '{}'::int[],
+  CASE WHEN g % 2 = 0 THEN 'kind_a' ELSE 'kind_b' END,
+  'pad_c_' || (g % 200),
+  'pad_s_' || g,
+  'cat_pad_' || (g % 50),
+  'sub_pad_' || (g % 50)
+FROM generate_series(1, 12000) g;
+CREATE UNIQUE INDEX label_maps_uniq
+  ON label_maps (COALESCE(scope_ids, '{}'::int[]), entity_kind, cat, sub);
+
+CREATE TEMP TABLE facts (
+  id int PRIMARY KEY,
+  entity_id int NOT NULL,
+  event_date date NOT NULL,
+  deleted_at timestamp,
+  doc jsonb NOT NULL,
+  notes jsonb,
+  items jsonb
+);
+INSERT INTO facts (id, entity_id, event_date, deleted_at, doc, notes, items)
+SELECT
+  g,
+  1 + (g % 20),
+  CASE WHEN g % 2 = 0
+       THEN DATE '2025-07-01' + (g % 300)
+       ELSE DATE '2024-07-01' + (g % 300) END,
+  CASE WHEN g % 50 = 0 THEN TIMESTAMP '2025-08-01 00:00:00' ELSE NULL END,
+  jsonb_build_object(
+    'm1', (5.0 + (g % 5))::float8,
+    'm2', (4.0 + (g % 6))::float8
+  ),
+  CASE WHEN g % 3 = 0
+       THEN jsonb_build_array(jsonb_build_object('type', 'mgr', 'body', 'ok'))
+       ELSE '[]'::jsonb END,
+  CASE WHEN g % 4 = 0 THEN
+    jsonb_build_object(
+      'mapped', '1',
+      'entries', jsonb_build_array(
+        jsonb_build_object('cat', 'cat_a', 'sub', 'sub_1',
+                           'pol', CASE WHEN g % 2 = 0 THEN 'pos' ELSE 'neg' END,
+                           'score', (6.0 + (g % 4))::float8),
+        jsonb_build_object('cat', 'cat_b', 'sub', 'sub_2',
+                           'pol', 'neu',
+                           'score', (5.0 + (g % 3))::float8)
+      )
+    )
+  ELSE
+    jsonb_build_object(
+      'entries', jsonb_build_array(
+        jsonb_build_object('cat', CASE WHEN g % 5 = 0 THEN 'raw_a' ELSE 'raw_b' END,
+                           'sub', CASE WHEN g % 5 = 0 THEN 'raw_s1' ELSE 'raw_s2' END,
+                           'pol', CASE WHEN g % 2 = 0 THEN 'pos' ELSE 'neg' END,
+                           'score', (7.0 + (g % 3))::float8)
+      )
+    )
+  END
+FROM generate_series(1, 2000) g;
+
+-- Edge rows: NULL / JSON null / non-array notes and NULL / empty items
+INSERT INTO facts (id, entity_id, event_date, deleted_at, doc, notes, items)
+VALUES
+  (2001, 1, DATE '2025-07-10', NULL, '{"m1":6.0}', NULL, '{"entries":[{"cat":"raw_a","sub":"raw_s1","pol":"pos","score":7.0}]}'::jsonb),
+  (2002, 2, DATE '2025-07-11', NULL, '{"m1":6.0}', 'null'::jsonb, '{"entries":[{"cat":"raw_a","sub":"raw_s1","pol":"pos","score":7.0}]}'::jsonb),
+  (2003, 3, DATE '2025-07-12', NULL, '{"m1":6.0}', '{}'::jsonb, '{"entries":[{"cat":"raw_a","sub":"raw_s1","pol":"pos","score":7.0}]}'::jsonb),
+  (2004, 4, DATE '2025-07-13', NULL, '{"m1":6.0}', '[{"type":"mgr"}]'::jsonb, NULL),
+  (2005, 5, DATE '2025-07-14', NULL, '{"m1":6.0}', '[{"type":"mgr"}]'::jsonb, '{"entries":[]}'::jsonb);
+
+CREATE INDEX facts_btree ON facts (entity_id, event_date, deleted_at);
+CREATE INDEX facts_sift_col ON facts
+  USING sift_col (id, entity_id, event_date, deleted_at, doc, notes, items)
+  WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'doc.* float8, notes[]{type text}, items.mapped astext, items.entries[]{cat astext, sub astext, pol astext, score float8}',
+    buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'
+  );
+
+ANALYZE entities, entity_clusters, label_maps, facts;
+
+CREATE FUNCTION pg_temp.check_case(
+  case_name text,
+  q text,
+  min_sift_aggs int
+) RETURNS TABLE(
+  name text,
+  sift_aggs int,
+  bad_scans text,
+  plan_ok bool,
+  parity_ok bool
+) LANGUAGE plpgsql AS $$
+DECLARE
+  plan_json jsonb;
+  sift_rows jsonb;
+  pg_rows jsonb;
+  n_sift int;
+  bad text;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO plan_json;
+
+  WITH RECURSIVE nodes(n) AS (
+    SELECT plan_json->0->'Plan'
+    UNION ALL
+    SELECT elem
+    FROM nodes, jsonb_array_elements(COALESCE(n->'Plans', '[]'::jsonb)) elem
+  )
+  SELECT
+    count(*) FILTER (WHERE n->>'Node Type' = 'Custom Scan'
+                       AND n->>'Custom Plan Provider' = 'Sift Aggregate')::int,
+    COALESCE(string_agg(DISTINCT (n->>'Node Type') || '(' || COALESCE(n->>'Relation Name', n->>'CTE Name', '?') || ')', ', ')
+      FILTER (WHERE n->>'Node Type' IN ('Seq Scan', 'Bitmap Heap Scan', 'Index Scan', 'Index Only Scan', 'CTE Scan')
+                AND COALESCE(n->>'Relation Name', n->>'CTE Name') IN ('facts', 'base_facts', 'mapped_rows')), '')
+  INTO n_sift, bad
+  FROM nodes;
+
+  EXECUTE 'SELECT COALESCE(jsonb_agg(t), ''[]''::jsonb) FROM (' || q || ') t' INTO sift_rows;
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  EXECUTE 'SELECT COALESCE(jsonb_agg(t), ''[]''::jsonb) FROM (' || q || ') t' INTO pg_rows;
+  PERFORM set_config('sift.enable_agg', 'on', true);
+
+  RETURN QUERY SELECT
+    case_name,
+    n_sift,
+    bad,
+    (n_sift >= min_sift_aggs AND bad = ''),
+    (sift_rows IS NOT DISTINCT FROM pg_rows);
+END;
+$$;
+
+CREATE FUNCTION pg_temp.err_state(q text, sift_on bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  dummy jsonb;
+BEGIN
+  PERFORM set_config('sift.enable_agg', CASE WHEN sift_on THEN 'on' ELSE 'off' END, true);
+  EXECUTE 'SELECT COALESCE(jsonb_agg(t), ''[]''::jsonb) FROM (' || q || ') t' INTO dummy;
+  RETURN 'ok';
+EXCEPTION WHEN OTHERS THEN
+  RETURN SQLSTATE;
+END;
+$$;
+
+-- Case 0 (control): keyed_dim without jsonb_path_exists
+SELECT * FROM pg_temp.check_case(
+  '4C-ctrl_keyed_dim',
+  $q$
+  WITH scoped_entities AS NOT MATERIALIZED (
+    SELECT e.* FROM entities e
+    WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+  ),
+  periods AS (
+    SELECT * FROM (VALUES
+      ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+      ('p0', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, rng)
+  )
+  SELECT p.period,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_sub ELSE rm.mapped_sub END AS sub,
+         round(avg(o.score)::numeric, 6) AS avg_score, count(f.id) AS cnt
+  FROM facts f
+  INNER JOIN periods p ON f.event_date <@ p.rng
+  INNER JOIN scoped_entities e ON e.id = f.entity_id
+  INNER JOIN LATERAL (
+    SELECT cat AS src_cat, sub AS src_sub, pol, score
+    FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, pol text, score float)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  LEFT JOIN LATERAL (
+    SELECT lm.mapped_cat, lm.mapped_sub
+    FROM label_maps lm
+    WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+      AND lm.mapped_cat IS NOT NULL
+      AND lm.entity_kind = e.kind
+      AND lm.cat = o.src_cat
+      AND lm.sub = o.src_sub
+      AND NOT jsonb_exists(f.items, 'mapped')
+    LIMIT 1
+  ) rm ON true
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND (CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END) IS NOT NULL
+  GROUP BY 1, 2, 3
+  ORDER BY 1, 2, 3
+  $q$, 2
+)
+UNION ALL
+-- Case 1a (single-arm): keyed_dim WITH jsonb_path_exists(notes, ...)
+SELECT * FROM pg_temp.check_case(
+  '4C-1a_sift_keys_jpe',
+  $q$
+  WITH scoped_entities AS NOT MATERIALIZED (
+    SELECT e.* FROM entities e
+    WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+  ),
+  periods AS (
+    SELECT * FROM (VALUES
+      ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+      ('p0', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, rng)
+  )
+  SELECT p.period,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_sub ELSE rm.mapped_sub END AS sub,
+         round(avg(o.score)::numeric, 6) AS avg_score, count(f.id) AS cnt
+  FROM facts f
+  INNER JOIN periods p ON f.event_date <@ p.rng
+  INNER JOIN scoped_entities e ON e.id = f.entity_id
+  INNER JOIN LATERAL (
+    SELECT cat AS src_cat, sub AS src_sub, pol, score
+    FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, pol text, score float)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  LEFT JOIN LATERAL (
+    SELECT lm.mapped_cat, lm.mapped_sub
+    FROM label_maps lm
+    WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+      AND lm.mapped_cat IS NOT NULL
+      AND lm.entity_kind = e.kind
+      AND lm.cat = o.src_cat
+      AND lm.sub = o.src_sub
+      AND NOT jsonb_exists(f.items, 'mapped')
+    LIMIT 1
+  ) rm ON true
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+    AND (CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END) IS NOT NULL
+  GROUP BY 1, 2, 3
+  ORDER BY 1, 2, 3
+  $q$, 2
+)
+UNION ALL
+-- Case 1b (3-arm CTE): 3 outer Sift Aggregates + 2 inner sift_keys all Sift Aggregate
+SELECT * FROM pg_temp.check_case(
+  '4C-1b_3arm_sift_keys_jpe',
+  $q$
+  WITH scoped_entities AS NOT MATERIALIZED (
+    SELECT e.* FROM entities e
+    WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+  ),
+  periods AS (
+    SELECT * FROM (VALUES
+      ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+      ('p0', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, rng)
+  ),
+  base_facts AS (
+    SELECT f.*, p.period AS bucket_period, e.kind AS entity_kind
+    FROM facts f
+    INNER JOIN periods p ON f.event_date <@ p.rng
+    INNER JOIN scoped_entities e ON e.id = f.entity_id
+    WHERE f.deleted_at IS NULL
+      AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+        OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+      AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+  ),
+  mapped_rows AS MATERIALIZED (
+    SELECT bf.id, bf.entity_id, bf.bucket_period, mo.cat, mo.sub, mo.pol, mo.score
+    FROM base_facts bf
+    INNER JOIN LATERAL (
+      SELECT
+        CASE WHEN jsonb_exists(bf.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat,
+        CASE WHEN jsonb_exists(bf.items, 'mapped') THEN o.src_sub ELSE rm.mapped_sub END AS sub,
+        o.pol, o.score
+      FROM LATERAL (
+        SELECT cat AS src_cat, sub AS src_sub, pol, score
+        FROM jsonb_to_recordset(bf.items['entries']) AS o(cat text, sub text, pol text, score float)
+        WHERE o.score IS NOT NULL
+      ) o
+      LEFT JOIN LATERAL (
+        SELECT lm.mapped_cat, lm.mapped_sub
+        FROM label_maps lm
+        WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+          AND lm.mapped_cat IS NOT NULL
+          AND lm.entity_kind = bf.entity_kind
+          AND lm.cat = o.src_cat
+          AND lm.sub = o.src_sub
+          AND NOT jsonb_exists(bf.items, 'mapped')
+        LIMIT 1
+      ) rm ON true
+    ) mo ON true
+    WHERE mo.cat IS NOT NULL
+  ),
+  arms AS (
+    SELECT id, entity_id, bucket_period, cat, sub, round(avg(score)::numeric, 6) AS score, count(id) AS cnt
+    FROM mapped_rows GROUP BY id, entity_id, bucket_period, cat, sub
+    UNION ALL
+    SELECT id, entity_id, bucket_period, cat, NULL::text AS sub, round(avg(score)::numeric, 6) AS score, count(id) AS cnt
+    FROM mapped_rows GROUP BY id, entity_id, bucket_period, cat
+    UNION ALL
+    SELECT bf.id, bf.entity_id, bf.bucket_period, NULL::text AS cat, NULL::text AS sub, round(avg(o.score)::numeric, 6) AS score, count(bf.id) AS cnt
+    FROM base_facts bf
+    INNER JOIN LATERAL (
+      SELECT pol, score FROM jsonb_to_recordset(bf.items['entries']) AS o(cat text, sub text, pol text, score float)
+      WHERE o.score IS NOT NULL
+    ) o ON true
+    GROUP BY bf.id, bf.entity_id, bf.bucket_period
+  )
+  SELECT * FROM arms
+  ORDER BY bucket_period, cat NULLS FIRST, sub NULLS FIRST, id
+  $q$, 5
+)
+UNION ALL
+-- Case 1c: negated jsonb_path_exists with keyed_dim (exercises NULL / non-array / empty notes rows)
+SELECT * FROM pg_temp.check_case(
+  '4C-1c_negated_jpe',
+  $q$
+  WITH scoped_entities AS NOT MATERIALIZED (
+    SELECT e.* FROM entities e
+    WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+  ),
+  periods AS (
+    SELECT * FROM (VALUES
+      ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+      ('p0', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, rng)
+  )
+  SELECT p.period,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_sub ELSE rm.mapped_sub END AS sub,
+         round(avg(o.score)::numeric, 6) AS avg_score, count(f.id) AS cnt
+  FROM facts f
+  INNER JOIN periods p ON f.event_date <@ p.rng
+  INNER JOIN scoped_entities e ON e.id = f.entity_id
+  INNER JOIN LATERAL (
+    SELECT cat AS src_cat, sub AS src_sub, pol, score
+    FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, pol text, score float)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  LEFT JOIN LATERAL (
+    SELECT lm.mapped_cat, lm.mapped_sub
+    FROM label_maps lm
+    WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+      AND lm.mapped_cat IS NOT NULL
+      AND lm.entity_kind = e.kind
+      AND lm.cat = o.src_cat
+      AND lm.sub = o.src_sub
+      AND NOT jsonb_exists(f.items, 'mapped')
+    LIMIT 1
+  ) rm ON true
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND NOT jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+    AND (CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END) IS NOT NULL
+  GROUP BY 1, 2, 3
+  ORDER BY 1, 2, 3
+  $q$, 2
+)
+UNION ALL
+-- Case 1d: empty cluster match set (0 rows)
+SELECT * FROM pg_temp.check_case(
+  '4C-1d_empty_cluster',
+  $q$
+  WITH scoped_entities AS NOT MATERIALIZED (
+    SELECT e.* FROM entities e
+    WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (999))
+  ),
+  periods AS (
+    SELECT * FROM (VALUES
+      ('p1', daterange('2025-07-01', '2026-06-30', '[]'))
+    ) AS p(period, rng)
+  )
+  SELECT p.period,
+         CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat,
+         count(f.id) AS cnt
+  FROM facts f
+  INNER JOIN periods p ON f.event_date <@ p.rng
+  INNER JOIN scoped_entities e ON e.id = f.entity_id
+  INNER JOIN LATERAL (
+    SELECT cat AS src_cat, sub AS src_sub, pol, score
+    FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, pol text, score float)
+    WHERE o.score IS NOT NULL
+  ) o ON true
+  LEFT JOIN LATERAL (
+    SELECT lm.mapped_cat
+    FROM label_maps lm
+    WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+      AND lm.mapped_cat IS NOT NULL
+      AND lm.entity_kind = e.kind
+      AND lm.cat = o.src_cat
+      AND lm.sub = o.src_sub
+      AND NOT jsonb_exists(f.items, 'mapped')
+    LIMIT 1
+  ) rm ON true
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+    AND (CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END) IS NOT NULL
+  GROUP BY 1, 2
+  ORDER BY 1, 2
+  $q$, 2
+);
+
+-- Raising soundness edge cases: div-by-zero and strict jsonb_path_exists must match PG SQLSTATE
+SELECT tc,
+       pg_temp.err_state(q, false) AS pg_err,
+       pg_temp.err_state(q, true) AS sift_err,
+       pg_temp.err_state(q, false) = pg_temp.err_state(q, true) AS parity_ok
+FROM (VALUES
+  ('4C-1_raise_div0_filtered', $q$
+    WITH scoped_entities AS NOT MATERIALIZED (
+      SELECT e.* FROM entities e
+      WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+    )
+    SELECT CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat, count(*) AS cnt
+    FROM facts f
+    INNER JOIN scoped_entities e ON e.id = f.entity_id
+    INNER JOIN LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, score
+      FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, score float)
+      WHERE o.score IS NOT NULL
+    ) o ON true
+    LEFT JOIN LATERAL (
+      SELECT lm.mapped_cat
+      FROM label_maps lm
+      WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+        AND lm.mapped_cat IS NOT NULL
+        AND lm.entity_kind = e.kind
+        AND lm.cat = o.src_cat
+        AND lm.sub = o.src_sub
+        AND NOT jsonb_exists(f.items, 'mapped')
+      LIMIT 1
+    ) rm ON true
+    WHERE f.deleted_at IS NULL
+      AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+      AND (10 / (f.id - 20)) > 0
+      AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+    GROUP BY 1
+  $q$),
+  ('4C-1_raise_div0_hit', $q$
+    WITH scoped_entities AS NOT MATERIALIZED (
+      SELECT e.* FROM entities e
+      WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+    )
+    SELECT CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat, count(*) AS cnt
+    FROM facts f
+    INNER JOIN scoped_entities e ON e.id = f.entity_id
+    INNER JOIN LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, score
+      FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, score float)
+      WHERE o.score IS NOT NULL
+    ) o ON true
+    LEFT JOIN LATERAL (
+      SELECT lm.mapped_cat
+      FROM label_maps lm
+      WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+        AND lm.mapped_cat IS NOT NULL
+        AND lm.entity_kind = e.kind
+        AND lm.cat = o.src_cat
+        AND lm.sub = o.src_sub
+        AND NOT jsonb_exists(f.items, 'mapped')
+      LIMIT 1
+    ) rm ON true
+    WHERE f.deleted_at IS NULL
+      AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+      AND (10 / (f.id - 24)) > 0
+      AND jsonb_path_exists(f.notes, '$[*] ? (@.type == "mgr")')
+    GROUP BY 1
+  $q$),
+  ('4C-1_raise_strict_jpe', $q$
+    WITH scoped_entities AS NOT MATERIALIZED (
+      SELECT e.* FROM entities e
+      WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+    )
+    SELECT CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat, count(*) AS cnt
+    FROM facts f
+    INNER JOIN scoped_entities e ON e.id = f.entity_id
+    INNER JOIN LATERAL (
+      SELECT cat AS src_cat, sub AS src_sub, score
+      FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, score float)
+      WHERE o.score IS NOT NULL
+    ) o ON true
+    LEFT JOIN LATERAL (
+      SELECT lm.mapped_cat
+      FROM label_maps lm
+      WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+        AND lm.mapped_cat IS NOT NULL
+        AND lm.entity_kind = e.kind
+        AND lm.cat = o.src_cat
+        AND lm.sub = o.src_sub
+        AND NOT jsonb_exists(f.items, 'mapped')
+      LIMIT 1
+    ) rm ON true
+    WHERE f.deleted_at IS NULL
+      AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+      AND jsonb_path_exists(f.notes, 'strict $[*] ? (@.type == "mgr")', '{}'::jsonb, false)
+    GROUP BY 1
+  $q$)
+) AS v(tc, q);
+
+ROLLBACK;

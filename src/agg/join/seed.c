@@ -109,7 +109,7 @@ seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe
 }
 
 bool
-sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra)
+sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraData *extra, bool allow_tests)
 {
 	SiftAggExt  *x;
 
@@ -124,16 +124,16 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		if (!sift_agg_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
 			return false;
 		p->test_dims = sh->test_dims;
-		if (extra != NULL)
+		if (allow_tests)
 			sift_agg_unnest_tests_beside(p, &sh->rte, p->out, extra, sh->splits);
 		x = p->xseed;
 		x->elem.semi = sh->semi;
 	}
-	else if (extra != NULL && sh->splits != NIL && !sift_agg_unnest_tests_seed(p, extra, sh->splits))
+	else if (allow_tests && sh->splits != NIL && !sift_agg_unnest_tests_seed(p, extra, sh->splits))
 		return false;
 	else
 	{
-		if (extra != NULL && sh->splits == NIL)
+		if (allow_tests && sh->splits == NIL)
 			sift_agg_unnest_exists_seed(p, extra);
 		if ((x = p->xseed) == NULL)
 			p->xseed = x = sift_agg_ext_new();

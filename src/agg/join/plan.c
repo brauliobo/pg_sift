@@ -849,7 +849,7 @@ join_compile(AggPlan *p, const void *arg)
 	const JoinStmt *js = arg;
 
 	p->sub_qual = js->sh->sub_qual;
-	return sift_agg_join_seed_dims(p, js->sh, js->extra) &&
+	return sift_agg_join_seed_dims(p, js->sh, js->extra, js->topk == 0) &&
 		(js->topk > 0 ? sift_agg_join_rows_quiet(p, js->sh) && sift_agg_rows_compile(p, js->topk) : sift_agg_compile_on(p, js->extra, js->group_exprs)) &&
 		sift_agg_join_seed_resid(p, js->sh) && (!has_join_conds(p->xseed) || sift_agg_json_cast_order_ok(p) || agg_refused_at(p, AGG_REFUSE_JSON_ORDER, NULL)) &&
 		sift_agg_join_raise_order_ok(p, js->sh, js->cut) && (!p->xseed->unnest || sift_agg_unnest_ready(p));
