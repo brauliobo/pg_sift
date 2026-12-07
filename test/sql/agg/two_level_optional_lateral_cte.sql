@@ -283,8 +283,7 @@ LEFT JOIN per_fact pf ON pf.period = ad.period AND (pf.b_dt IS NOT DISTINCT FROM
 GROUP BY coalesce(pf.cat, 'total'), pf.sub, ad.dt, ad.period, pf.tag, pf.dim
 $q$);
 
--- 2) Direct UNION ALL of the two mapped_rows arms: verify inner sift_keys Producer uses Scope Route,
--- arms fuse into one pass (units_delta = 2), and Arm 2 skips redundant label_maps probes.
+-- 2) The two outer arms share a scan and the second arm skips redundant lookup probes.
 CREATE FUNCTION check_shared_lookup(q text)
 RETURNS TABLE (
   shared_scans int,
@@ -308,9 +307,9 @@ BEGIN
 END $$;
 
 \pset format unaligned
-SELECT shared_scans = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 2 ELSE 3 END AS fused_ok,
+SELECT shared_scans = 2 AS fused_ok,
        scope_routes = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE 4 END AS scope_ok,
-       shared_lookup_rels = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 2 ELSE 3 END AS sharing_ok,
+       shared_lookup_rels = 2 AS sharing_ok,
        lm_never_executed
 FROM check_shared_lookup($q$
 WITH periods(period, start_date, end_date) AS (

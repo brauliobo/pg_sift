@@ -736,6 +736,7 @@ same order||20|t
 reverse order||40|t
 different NULL order||40|t
 (3 rows)
+<<<<<<< HEAD
 -- Separate fact indexes keep scan fusion from executing the second lookup before the setter.
 CREATE TEMP TABLE other_facts AS SELECT entity_id FROM facts;
 CREATE INDEX other_facts_sift ON other_facts USING sift_col (entity_id);
@@ -754,6 +755,50 @@ test|arms|searches|parity
 stable lookup||40|t
 stable key producer||17|t
 current user lookup||40|t
+(3 rows)
+CREATE FUNCTION pg_temp.lookup_arm(sub text, predicate text) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$
+  SELECT d.kind, f.id, %s AS sub, count(f.id) AS n
+  FROM facts f JOIN (
+    SELECT k.entity_id, lm.kind
+    FROM (SELECT DISTINCT entity_id FROM facts) k
+    CROSS JOIN LATERAL (SELECT kind FROM entities lm WHERE lm.id = k.entity_id LIMIT 1) lm
+    OFFSET 0
+  ) d ON d.entity_id = f.entity_id
+  WHERE %s
+  GROUP BY 1, 2, 3
+$q$, sub, predicate);
+$$;
+-- The first outer arm has a distinct scan qual, but its lookup key producer matches the second arm.
+CREATE FUNCTION pg_temp.check_lookup_fusion(workers int)
+RETURNS TABLE (test text, arms int, searches bigint, parity bool) LANGUAGE plpgsql AS $$
+DECLARE
+  q text := pg_temp.lookup_arm('f.entity_id', 'jsonb_path_exists(f.notes, ''$[*] ? (@.type == "mgr")'')') ||
+            ' UNION ALL ' || pg_temp.lookup_arm('NULL::int', 'true');
+BEGIN
+  PERFORM set_config('max_parallel_workers_per_gather', workers::text, true);
+  RETURN QUERY SELECT * FROM pg_temp.verify('append', q, 'entities_pkey');
+  RETURN QUERY SELECT v.*
+  FROM (VALUES ('base', 'kind'), ('jsonb dimension', 'jsonb_build_object(''kind'', kind)')) d(label, expr)
+  CROSS JOIN LATERAL pg_temp.verify(d.label, format($q$
+    WITH periods(period) AS (VALUES (1), (2))
+    SELECT %s AS dim, sub, p.period, sum(n), count(DISTINCT id)
+    FROM (%s) a JOIN periods p ON p.period = (a.id %% 2) + 1
+    GROUP BY 1, 2, 3
+  $q$, d.expr, q), 'entities_pkey') v;
+END;
+$$;
+SELECT 0 AS workers, checks.* FROM pg_temp.check_lookup_fusion(0) checks;
+workers|test|arms|searches|parity
+0|append||20|t
+0|base|2|20|t
+0|jsonb dimension|2|20|t
+(3 rows)
+SELECT 2 AS workers, checks.* FROM pg_temp.check_lookup_fusion(2) checks;
+workers|test|arms|searches|parity
+2|append||20|t
+2|base|2|20|t
+2|jsonb dimension|2|20|t
 (3 rows)
 \pset format aligned
 ROLLBACK;

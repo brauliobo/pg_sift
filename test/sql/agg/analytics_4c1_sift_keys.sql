@@ -739,6 +739,42 @@ CROSS JOIN LATERAL pg_temp.verify(variant,
   format(' UNION ALL SELECT set_config(''application_name'', %L, true), 0::bigint UNION ALL ', value_b) ||
   pg_temp.ordered_arm('ASC NULLS LAST', key_filter, map_filter, 'other_facts'), 'entities_pkey') checks;
 
+CREATE FUNCTION pg_temp.lookup_arm(sub text, predicate text) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$
+  SELECT d.kind, f.id, %s AS sub, count(f.id) AS n
+  FROM facts f JOIN (
+    SELECT k.entity_id, lm.kind
+    FROM (SELECT DISTINCT entity_id FROM facts) k
+    CROSS JOIN LATERAL (SELECT kind FROM entities lm WHERE lm.id = k.entity_id LIMIT 1) lm
+    OFFSET 0
+  ) d ON d.entity_id = f.entity_id
+  WHERE %s
+  GROUP BY 1, 2, 3
+$q$, sub, predicate);
+$$;
+
+-- The first outer arm has a distinct scan qual, but its lookup key producer matches the second arm.
+CREATE FUNCTION pg_temp.check_lookup_fusion(workers int)
+RETURNS TABLE (test text, arms int, searches bigint, parity bool) LANGUAGE plpgsql AS $$
+DECLARE
+  q text := pg_temp.lookup_arm('f.entity_id', 'jsonb_path_exists(f.notes, ''$[*] ? (@.type == "mgr")'')') ||
+            ' UNION ALL ' || pg_temp.lookup_arm('NULL::int', 'true');
+BEGIN
+  PERFORM set_config('max_parallel_workers_per_gather', workers::text, true);
+  RETURN QUERY SELECT * FROM pg_temp.verify('append', q, 'entities_pkey');
+  RETURN QUERY SELECT v.*
+  FROM (VALUES ('base', 'kind'), ('jsonb dimension', 'jsonb_build_object(''kind'', kind)')) d(label, expr)
+  CROSS JOIN LATERAL pg_temp.verify(d.label, format($q$
+    WITH periods(period) AS (VALUES (1), (2))
+    SELECT %s AS dim, sub, p.period, sum(n), count(DISTINCT id)
+    FROM (%s) a JOIN periods p ON p.period = (a.id %% 2) + 1
+    GROUP BY 1, 2, 3
+  $q$, d.expr, q), 'entities_pkey') v;
+END;
+$$;
+
+SELECT 0 AS workers, checks.* FROM pg_temp.check_lookup_fusion(0) checks;
+SELECT 2 AS workers, checks.* FROM pg_temp.check_lookup_fusion(2) checks;
 \pset format aligned
 
 ROLLBACK;

@@ -191,11 +191,14 @@ holds_node(PlanState *ps, void *node)
 	return ps == node || planstate_tree_walker(ps, holds_node, node);
 }
 
-/* One arm runs inside the plan of the other (a dimension, a sub-plan): the pass of the outer one needs the rows of the inner one first */
+/* Nested arms may supply dimensions that must finish loading before sibling arms open them. */
 static bool
-nested(const SiftAggFuseArm *a, const SiftAggFuseArm *b)
+has_ancestor_arm(const SiftAggFuseReg *r, const SiftAggFuseArm *arm)
 {
-	return holds_node(a->owner, b->owner) || holds_node(b->owner, a->owner);
+	foreach_ptr(SiftAggFuseArm, parent, r->arms)
+		if (parent != arm && holds_node(parent->owner, arm->owner))
+			return true;
+	return false;
 }
 
 static bool
@@ -214,7 +217,7 @@ may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b, bool cursor_exec)
 		!(cursor_exec && b->raise_mask != 0) && b->indexoid == lead->indexoid &&
 		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
 		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
-		same_route(lead->spec, b->spec) && equal(b->jsonqual, lead->jsonqual) && !nested(lead, b);
+		same_route(lead->spec, b->spec) && equal(b->jsonqual, lead->jsonqual);
 }
 
 SiftAggFuseCohort *
@@ -225,7 +228,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 	SiftAggFuseCohort *c;
 
 	if (arm->started || arm->detached || explain_only || excluded(arm) ||
-		(cursor_exec && arm->raise_mask != 0))
+		(cursor_exec && arm->raise_mask != 0) || has_ancestor_arm(r, arm))
 	{
 		arm->started = true;
 		return NULL;
@@ -243,7 +246,7 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 
 		if (c->narms >= SIFT_AGG_FUSE_MAX_ARMS)
 			break;
-		if (!may_join(arm, b, cursor_exec))
+		if (!may_join(arm, b, cursor_exec) || has_ancestor_arm(r, b))
 			continue;
 		if (different && !arm->unnest &&
 			(shared_keys_only || (arm->may_union != NULL && !arm->may_union(arm, b)) ||
