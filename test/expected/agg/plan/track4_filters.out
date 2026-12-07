@@ -47,10 +47,17 @@ ALTER TABLE t4_facts_nv ADD CONSTRAINT t4_nv_chk CHECK (
   AND NOT jsonb_path_exists(scores, '$.* ? (@.type() != "number" && @.type() != "null")')
 ) NOT VALID;
 CREATE TABLE t4_facts_ne (LIKE t4_facts) WITH (autovacuum_enabled = false);
-ALTER TABLE t4_facts_ne ADD CONSTRAINT t4_ne_chk CHECK (
-  jsonb_typeof(scores) = 'object'
-  AND NOT jsonb_path_exists(scores, '$.* ? (@.type() != "number" && @.type() != "null")')
-) NOT ENFORCED;
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
+    EXECUTE $c$
+      ALTER TABLE t4_facts_ne ADD CONSTRAINT t4_ne_chk CHECK (
+        jsonb_typeof(scores) = 'object'
+        AND NOT jsonb_path_exists(scores, '$.* ? (@.type() != "number" && @.type() != "null")')
+      ) NOT ENFORCED
+    $c$;
+  END IF;
+END $$;
 CREATE TABLE t4_facts_inh (LIKE t4_facts) WITH (autovacuum_enabled = false);
 ALTER TABLE t4_facts_inh ADD CONSTRAINT t4_inh_chk CHECK (
   jsonb_typeof(scores) = 'object'

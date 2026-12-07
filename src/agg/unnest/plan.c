@@ -282,7 +282,7 @@ sift_agg_unnest_where(AggPlan *p)
 		}
 	}
 	if (nontest_raises && where_test && p->tests != NIL)
-		return false;
+		return agg_refuse_where(p);
 	p->spec.ext->late_joined = sift_agg_late_joined(p->spec.ext);
 	p->spec.ext->late_probe = sift_agg_late_probe_plan(p);
 	if (p->spec.indexqual == NIL)
