@@ -553,6 +553,16 @@ ORDER BY label COLLATE "C";
 
 -- Neon review regressions (6e07843b62, 76a6c7901f, 6568fe1491) across F2/F1 sift_col & sift_table
 CREATE FUNCTION pg_temp.const_one(int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 1; $$;
+CREATE FUNCTION pg_temp.plan_has(q text, pat text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE line text;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+    IF line ~ pat THEN RETURN true; END IF;
+  END LOOP;
+  RETURN false;
+END;
+$$;
 
 CREATE TABLE nreg_dim (id int PRIMARY KEY, kind text NOT NULL, items jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO nreg_dim VALUES (1, 'k0', NULL), (2, 'k1', NULL);
@@ -560,18 +570,21 @@ ANALYZE nreg_dim;
 
 CREATE TABLE nreg_f2_col (
   id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL,
-  denom int NOT NULL, txt text NOT NULL, pat text NOT NULL, payload jsonb NOT NULL
+  denom int NOT NULL, txt text NOT NULL, pat text NOT NULL, payload jsonb NOT NULL,
+  metrics jsonb NOT NULL
 ) WITH (autovacuum_enabled = false);
 INSERT INTO nreg_f2_col
 SELECT g, 1 + (g % 20), DATE '2024-01-01' + (g % 60),
        CASE WHEN g = 1000 THEN 0 ELSE 1 END,
        'abc', CASE WHEN g = 1000 THEN '[bad_re' ELSE 'a' END,
        CASE WHEN g = 1000 THEN '{"items":"not_an_array","extra":"not_an_array"}'::jsonb
-            ELSE '{"items":[{"k":"k0","v":1}],"extra":[{"x":1}]}'::jsonb END
+            ELSE '{"items":[{"k":"k0","v":1}],"extra":[{"x":1}]}'::jsonb END,
+       CASE WHEN g = 1000 THEN '{"m1":"abc"}'::jsonb
+            ELSE jsonb_build_object('m1', ((g % 10) + 1)::text) END
 FROM generate_series(1, 1000) g;
-INSERT INTO nreg_f2_col VALUES (10000, 999999, DATE '2024-02-01', 1, 'abc', '[bad_re', '{"items":[{"k":"k0","v":1}],"extra":"not_an_array"}'::jsonb);
-CREATE INDEX nreg_f2_col_idx ON nreg_f2_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload)
-  WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}');
+INSERT INTO nreg_f2_col VALUES (10000, 999999, DATE '2024-02-01', 1, 'abc', '[bad_re', '{"items":[{"k":"k0","v":1}],"extra":"not_an_array"}'::jsonb, '{"m1":"abc"}'::jsonb);
+CREATE INDEX nreg_f2_col_idx ON nreg_f2_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload, metrics)
+  WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}, metrics.* float8');
 ANALYZE nreg_f2_col;
 
 DO $$
@@ -588,8 +601,8 @@ BEGIN
   END IF;
   CREATE TABLE nreg_f1_col (LIKE nreg_f2_col) WITH (autovacuum_enabled = false);
   INSERT INTO nreg_f1_col SELECT * FROM nreg_f2_col;
-  CREATE INDEX nreg_f1_col_idx ON nreg_f1_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload)
-    WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}');
+  CREATE INDEX nreg_f1_col_idx ON nreg_f1_col USING sift_col (id, entity_id, event_date, denom, txt, pat, payload, metrics)
+    WITH (paths = 'payload.items[]{k text, v int}, payload.extra[]{x int}, metrics.* float8');
   CREATE TABLE nreg_f1_tbl (LIKE nreg_f2_col) USING sift_table WITH (autovacuum_enabled = false);
   INSERT INTO nreg_f1_tbl SELECT * FROM nreg_f2_col;
   IF orig_f1 IS NOT NULL THEN
@@ -756,6 +769,128 @@ $q$),
 WITH bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
 SELECT sum(y) FROM bad WHERE EXISTS (SELECT 1 LIMIT -1)
 UNION ALL SELECT sum(y) FROM bad
+$q$),
+('R10a_parsed_metrics_sift_agg', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', DATE '2024-01-01', DATE '2024-03-01')) p(period, d0, d1)
+),
+all_dates AS (
+  SELECT d::date AS d FROM (VALUES (DATE '2024-01-01'), (DATE '2024-01-02')) v(d)
+),
+base_facts AS (
+  SELECT f.id, f.entity_id, f.event_date, f.metrics, p.period
+  FROM %I f
+  JOIN periods p ON f.event_date BETWEEN p.d0 AND p.d1
+  JOIN nreg_dim d ON d.id = f.entity_id
+  WHERE f.id <> 1000
+),
+parsed_metrics AS (
+  SELECT bf.id, bf.event_date, d2.kind, CAST((m.v #>> '{}') AS float8) AS val
+  FROM base_facts bf
+  CROSS JOIN LATERAL jsonb_each(bf.metrics) AS m(k, v)
+  LEFT JOIN nreg_dim d2 ON d2.id = bf.entity_id AND d2.kind = m.k
+),
+agg_metrics AS (
+  SELECT ad.d, agg.kind, agg.avg_val
+  FROM all_dates ad
+  LEFT JOIN (
+    SELECT event_date, kind, avg(val) AS avg_val
+    FROM parsed_metrics
+    GROUP BY event_date, kind
+  ) agg ON agg.event_date = ad.d
+)
+SELECT d::text, coalesce(kind, ''), round(avg_val::numeric, 4) FROM agg_metrics
+UNION ALL
+SELECT 'cnt', NULL::text, count(*)::numeric FROM base_facts
+$q$),
+('R10b_parsed_metrics_pg_fallback', $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('cur', DATE '2024-01-01', DATE '2024-03-01')) p(period, d0, d1)
+),
+all_dates AS (
+  SELECT d::date AS d FROM (VALUES (DATE '2024-01-01'), (DATE '2024-01-02')) v(d)
+),
+base_facts AS (
+  SELECT f.id, f.entity_id, f.event_date, f.metrics, p.period
+  FROM %I f
+  JOIN periods p ON f.event_date BETWEEN p.d0 AND p.d1
+  JOIN nreg_dim d ON d.id = f.entity_id
+  WHERE f.id <> 1000
+),
+parsed_metrics AS (
+  SELECT bf.id, bf.event_date, d2.kind, CAST((m.v #>> '{}') AS float8) AS val
+  FROM base_facts bf
+  CROSS JOIN LATERAL jsonb_each(bf.metrics) AS m(k, v)
+  LEFT JOIN nreg_dim d2 ON d2.id = bf.entity_id AND d2.kind = m.k
+),
+agg_metrics AS (
+  SELECT ad.d, agg.kind, agg.sd_val
+  FROM all_dates ad
+  LEFT JOIN (
+    SELECT event_date, kind, stddev(val) AS sd_val
+    FROM parsed_metrics
+    WHERE val > 0
+    GROUP BY event_date, kind
+  ) agg ON agg.event_date = ad.d
+)
+SELECT d::text, coalesce(kind, ''), round(sd_val::numeric, 4) FROM agg_metrics
+UNION ALL
+SELECT 'cnt', NULL::text, count(*)::numeric FROM base_facts
+$q$),
+('R10c_parsed_metrics_direct_div', $q$
+WITH base_facts AS (
+  SELECT f.id, f.entity_id, f.event_date, f.denom, f.metrics
+  FROM %I f
+  JOIN nreg_dim d ON d.id = f.entity_id
+  WHERE f.id <> 1000
+),
+parsed_metrics AS (
+  SELECT bf.id, bf.event_date, (1.0 / bf.denom)::float8 AS val
+  FROM base_facts bf
+  CROSS JOIN LATERAL jsonb_each(bf.metrics) AS m(k, v)
+)
+SELECT count(*)::bigint AS c, NULL::numeric AS s FROM base_facts
+UNION ALL
+SELECT count(*)::bigint, round(sum(val)::numeric, 4) FROM parsed_metrics
+$q$),
+('R11a_qbar_window_pushdown', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.denom FROM %I f
+  JOIN nreg_dim d ON d.id = f.entity_id
+  WHERE f.id <> 1000
+)
+SELECT count(*)::bigint FROM base_rows
+UNION ALL
+SELECT count(*)::bigint FROM (
+  SELECT entity_id, denom, count(*) OVER (PARTITION BY entity_id, denom) AS c FROM base_rows
+) m WHERE 1 / m.denom = 1
+UNION ALL
+SELECT count(*)::bigint FROM (
+  SELECT entity_id, denom FROM base_rows GROUP BY entity_id, denom
+) g WHERE 1 / g.denom = 1
+$q$),
+('R11b_mat_mid_nested_with', $q$
+WITH base_rows AS (SELECT f.id, f.entity_id, (1 / f.denom) AS y FROM %I f WHERE f.id < 0),
+m2 AS MATERIALIZED (SELECT 'bad'::int AS z),
+mid AS MATERIALIZED (SELECT z FROM m2)
+SELECT sum(y)::bigint FROM base_rows
+UNION ALL
+SELECT count(*)::bigint FROM (
+  WITH inner_c AS (SELECT z FROM mid)
+  SELECT * FROM base_rows, inner_c
+) s
+$q$),
+('R11c_left_join_b2_reduce_outer', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.denom FROM %I f
+  JOIN nreg_dim d ON d.id = f.entity_id
+  WHERE f.id <> 1000
+)
+SELECT count(*)::bigint FROM base_rows
+UNION ALL
+SELECT count(*)::bigint FROM base_rows b1
+LEFT JOIN base_rows b2 ON b1.id + 1 = b2.id
+WHERE (1 / b2.denom) + b1.id * 0 = 1
 $q$);
 
 SELECT tbl, label,
@@ -764,13 +899,20 @@ FROM unnest(ARRAY['nreg_f2_col', 'nreg_f2_tbl', 'nreg_f1_col', 'nreg_f1_tbl']) t
      nreg_cases
 ORDER BY tbl COLLATE "C", label COLLATE "C";
 
--- Verify Arm 1 still gets Sift Aggregate on R3a / R3b / R8a / R8b even while raising arm is fenced
+-- Verify Arm 1 still gets Sift Aggregate on R3a / R3b / R8a / R8b even while raising arm is fenced,
+-- and R10a keeps Sift Aggregate on parsed_metrics with no Subquery Scan fence
 BEGIN;
 SET LOCAL sift.agg_force = on;
 SELECT (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3a_semi_join_lat_regexp'), '%I', 'nreg_f2_col')) p) AS r3a_arm1_sifts_ok,
        (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3b_semi_join_lat_jrs_extra'), '%I', 'nreg_f2_col')) p) AS r3b_arm1_sifts_ok,
        (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8a_tlist_raise_in_sublink'), '%I', 'nreg_f2_col')) p) AS r8a_arm1_sifts_ok,
-       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8b_tlist_raise_inner_join'), '%I', 'nreg_f2_col')) p) AS r8b_arm1_sifts_ok;
+       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8b_tlist_raise_inner_join'), '%I', 'nreg_f2_col')) p) AS r8b_arm1_sifts_ok,
+       (SELECT p.sifts >= 2 AND p.heaps = 0 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col')) p) AS r10a_sifts_ok,
+       NOT pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), 'Subquery Scan') AS r10a_no_subq_ok,
+       pg_temp.plan_has(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), 'Expansion: Lateral jsonb_each') AS r10a_lat_sift_ok,
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10a_parsed_metrics_sift_agg'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10a_no_err_ok,
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10b_parsed_metrics_pg_fallback'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10b_no_err_ok,
+       pg_temp.outcome(replace((SELECT tpl FROM nreg_cases WHERE label = 'R10c_parsed_metrics_direct_div'), '%I', 'nreg_f2_col'), true) LIKE 'ok:%' AS r10c_no_err_ok;
 -- cte_owner_correlated() hoisted/subplan CTE with ctelevelsup == 1 (EXPLAIN + execution, no 54001)
 SELECT (SELECT p.sifts >= 1 FROM pg_temp.plan_probe($q$
   SELECT (WITH c AS MATERIALIZED (SELECT 2 AS id)

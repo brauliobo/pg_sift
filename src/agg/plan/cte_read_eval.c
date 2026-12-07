@@ -607,8 +607,7 @@ sift_cte_body_filters(const Query *body)
 static bool
 join_quals_raise_walker(Node *n, Query *chk)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	if (IsA(n, JoinExpr))
 	{
 		const JoinExpr *j = (const JoinExpr *) n;
@@ -618,17 +617,14 @@ join_quals_raise_walker(Node *n, Query *chk)
 	}
 	if (IsA(n, FromExpr))
 		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
-			if (join_quals_raise_walker(item, chk))
-				return true;
+			if (join_quals_raise_walker(item, chk)) return true;
 	return false;
 }
 
 static void
 append_fence_rtis(const Query *q, const Bitmapset *rtis, List **out)
 {
-	int			rti = -1;
-
-	while ((rti = bms_next_member(rtis, rti)) >= 0)
+	for (int rti = -1; (rti = bms_next_member(rtis, rti)) >= 0;)
 		if (rti >= 1 && rti <= list_length(q->rtable))
 			*out = list_append_unique_ptr(*out, rt_fetch(rti, q->rtable));
 }
@@ -636,8 +632,8 @@ append_fence_rtis(const Query *q, const Bitmapset *rtis, List **out)
 static bool
 any_sublink_walker(Node *n, void *cx)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
+	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, SubLink))
 		return ((const SubLink *) n)->subLinkType == ANY_SUBLINK;
@@ -670,22 +666,16 @@ has_outer_var_walker(Node *n, int *depth)
 {
 	bool		r;
 
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var))
-		return (int) ((const Var *) n)->varlevelsup > *depth;
+	if (IsA(n, Var)) return (int) ((const Var *) n)->varlevelsup > *depth;
 	if (IsA(n, Aggref))
-		return (int) ((const Aggref *) n)->agglevelsup > *depth ||
-			expression_tree_walker(n, has_outer_var_walker, depth);
-	if (IsA(n, GroupingFunc))
-		return (int) ((const GroupingFunc *) n)->agglevelsup > *depth;
+		return (int) ((const Aggref *) n)->agglevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
+	if (IsA(n, GroupingFunc)) return (int) ((const GroupingFunc *) n)->agglevelsup > *depth;
 	if (IsA(n, PlaceHolderVar))
-		return (int) ((const PlaceHolderVar *) n)->phlevelsup > *depth ||
-			expression_tree_walker(n, has_outer_var_walker, depth);
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, has_outer_var_walker, depth);
+		return (int) ((const PlaceHolderVar *) n)->phlevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
+	if (!IsA(n, Query)) return expression_tree_walker(n, has_outer_var_walker, depth);
 	(*depth)++;
 	r = query_tree_walker((Query *) n, has_outer_var_walker, depth, QTW_IGNORE_JOINALIASES);
 	(*depth)--;
@@ -695,8 +685,7 @@ has_outer_var_walker(Node *n, int *depth)
 static bool
 uncorr_scalar_sublink_walker(Node *n, void *cx)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, SubLink))
@@ -713,29 +702,35 @@ uncorr_scalar_sublink_walker(Node *n, void *cx)
 static Node *
 strip_expr_sublink_mutator(Node *n, void *cx)
 {
-	if (n == NULL)
-		return NULL;
+	if (n == NULL) return NULL;
 	if (IsA(n, SubLink) && ((const SubLink *) n)->subLinkType == EXPR_SUBLINK)
 		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
 	return IsA(n, Query) ? n : expression_tree_mutator(n, strip_expr_sublink_mutator, cx);
 }
 
 static bool
-expr_refs_rtis(Node *expr, const Bitmapset *reach_rtis)
+expr_refs_rtis(Node *expr, const Bitmapset *reach_rtis, const Bitmapset *jsonb_rtis, bool *only_jsonb)
 {
 	Relids		vnos = pull_varnos(NULL, expr);
 	bool		ok = !bms_is_empty(vnos) && bms_overlap(vnos, reach_rtis);
+	int			depth = 0;
 
+	if (ok && only_jsonb != NULL &&
+		(jsonb_rtis == NULL || !bms_is_subset(vnos, jsonb_rtis) ||
+		 sift_cte_planner_replaces(expr, NULL) || has_outer_var_walker(expr, &depth)))
+		*only_jsonb = false;
 	bms_free(vnos);
 	return ok;
 }
 
 static bool
-tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bitmapset *reach_rtis, bool *need_fence)
+tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bitmapset *reach_rtis,
+				 const Bitmapset *jsonb_rtis, bool *need_fence, bool *only_jsonb)
 {
 	ListCell   *lc;
 
 	*need_fence = false;
+	*only_jsonb = true;
 	if (list_length(chk->targetList) != list_length(f->targetList))
 		return false;
 	foreach(lc, chk->targetList)
@@ -745,7 +740,7 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 
 		if (!agg_query_expr_may_raise(chk, (Node *) te->expr))
 			continue;
-		if (expr_refs_rtis((Node *) te->expr, reach_rtis))
+		if (expr_refs_rtis((Node *) te->expr, reach_rtis, jsonb_rtis, only_jsonb))
 		{
 			if (!uncond && !filters)
 				return false;
@@ -762,15 +757,15 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 
 bool
 sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
-							 const Bitmapset *uncond_reach_rtis, const List *stack,
-							 const List *parents_top_first, const Query *owner,
+							 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
+							 const List *stack, const List *parents_top_first, const Query *owner,
 							 const Query *body, const char *name, const List *safe_queries,
 							 List **fence_rtes, List **deferred_fence_rtes)
 {
 	Query	   *chk;
 	Query		no_quals;
 	ListCell   *lc;
-	Bitmapset  *reach_rtis;
+	Bitmapset  *reach_rtis, *jsonb_rtis = NULL;
 	bool		ok = true;
 	const bool	filters = sift_cte_body_filters(body);
 
@@ -786,15 +781,14 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	}
 	no_quals = *chk;
 	no_quals.jointree = NULL;
-	reach_rtis = bms_copy(uncond_reach_rtis);
+	reach_rtis = bms_copy(all_read_rtis);
 	if (chk->jointree != NULL && join_quals_raise_walker((Node *) chk->jointree, chk))
 		ok = false;
 	foreach(lc, chk->rtable)
 	{
 		const RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
 
-		if (!ok)
-			break;
+		if (!ok) break;
 		if (rte->rtekind == RTE_FUNCTION)
 		{
 			const int	rti = foreach_current_index(lc) + 1;
@@ -807,13 +801,14 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 				!sift_cte_lateral_fn_after_body_ok(f, rt_fetch(rti, f->rtable), uncond_reach_rtis, stack,
 												   parents_top_first, owner, body, name, safe_queries, where_raises, &is_jsonb))
 			{
-				if (fn_raises)
-					ok = false;
+				if (fn_raises) ok = false;
 				continue;
 			}
 			reach_rtis = bms_add_member(reach_rtis, rti);
+			if (is_jsonb)
+				jsonb_rtis = bms_add_member(jsonb_rtis, rti);
 			if (fn_raises && filters)
-				append_fence_rtis(q, uncond_reach_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
+				append_fence_rtis(q, all_read_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
 		}
 		else if ((rte->rtekind != RTE_SUBQUERY && rte->rtekind != RTE_CTE && agg_rte_raises_itself(rte)) ||
 				 agg_query_expr_may_raise(&no_quals, (Node *) list_make4(rte->values_lists, rte->securityQuals,
@@ -826,24 +821,25 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 		if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis))
 			ok = false;
 		foreach_ptr(Node, c, make_ands_implicit((Expr *) chk->jointree->quals))
-			if (ok && agg_query_expr_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis))
+			if (ok && agg_query_expr_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL))
 				ok = false;
 		if (ok && filters)
-			append_fence_rtis(q, uncond_reach_rtis, fence_rtes);
+			append_fence_rtis(q, all_read_rtis, fence_rtes);
 	}
 	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual))))
 		ok = false;
 	if (ok && agg_query_expr_may_raise(chk, (Node *) chk->targetList))
 	{
-		bool		need_fence = false;
+		bool		need_fence = false, only_jsonb = true;
 
 		if (where_raises || bms_is_empty(uncond_reach_rtis) ||
-			!tlist_raising_ok(chk, f, uncond, filters, reach_rtis, &need_fence))
+			!tlist_raising_ok(chk, f, uncond, filters, reach_rtis, jsonb_rtis, &need_fence, &only_jsonb))
 			ok = false;
 		else if (need_fence && filters)
-			append_fence_rtis(q, uncond_reach_rtis, fence_rtes);
+			append_fence_rtis(q, all_read_rtis, only_jsonb ? deferred_fence_rtes : fence_rtes);
 	}
 	bms_free(reach_rtis);
+	bms_free(jsonb_rtis);
 	return ok;
 }
 

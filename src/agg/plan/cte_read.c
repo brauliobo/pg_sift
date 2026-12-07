@@ -508,6 +508,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	List	   *read_ctes = NIL;
 	Bitmapset  *uncond_reach_rtis = NULL,
 			   *read_reach_rtis = NULL,
+			   *all_read_rtis = NULL,
 			   *read_rtis = NULL;
 	VisitedNode *vnode;
 	SublinkWalk sw;
@@ -616,6 +617,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			}
 			if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
 				read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+			all_read_rtis = bms_add_member(all_read_rtis, rti);
 			bms_free(cols);
 		}
 		else if (rte->rtekind == RTE_SUBQUERY && q->setOperations != NULL)
@@ -629,8 +631,12 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 					uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 				local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
 			}
-			if (child_reads && sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
-				read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+			if (child_reads)
+			{
+				all_read_rtis = bms_add_member(all_read_rtis, rti);
+				if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+					read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+			}
 		}
 		else if (rte->rtekind == RTE_SUBQUERY)
 		{
@@ -644,8 +650,12 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 					uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 				local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
 			}
-			if (child_reads && sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
-				read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+			if (child_reads)
+			{
+				all_read_rtis = bms_add_member(all_read_rtis, rti);
+				if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+					read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+			}
 		}
 		else if ((mcte = cte_target(rte, rw)) != NULL)
 		{
@@ -667,8 +677,12 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 						uncond_reach_rtis = bms_add_member(uncond_reach_rtis, rti);
 					local_mat_deps = list_concat_unique_ptr(local_mat_deps, child_mat_deps);
 				}
-				if (child_reads && sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
-					read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+				if (child_reads)
+				{
+					all_read_rtis = bms_add_member(all_read_rtis, rti);
+					if (sift_cte_rel_unnullable_in_from((const Node *) f->jointree, rti))
+						read_reach_rtis = bms_add_member(read_reach_rtis, rti);
+				}
 			}
 			else if (!mcte->cterecursive)
 			{
@@ -759,7 +773,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 				sub_unexcused = true;
 				break;
 			}
-			sift_cte_record_lat_fence(q, reach, rw->body, rw->only_hoist_where, is_jsonb,
+			sift_cte_record_lat_fence(q, all_read_rtis, rw->body, rw->only_hoist_where, is_jsonb,
 									  &rw->fence_rtes, &rw->deferred_fence_rtes);
 		}
 		sw = (SublinkWalk) {.rw = rw};
@@ -792,7 +806,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 				  (f->jointree->quals == NULL || !agg_query_expr_may_raise(f, f->jointree->quals)) &&
 				  f->havingQual == NULL && f->sortClause == NIL)) &&
 				reads && sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
-													  rw->stack, rw->parents_top_first, rw->owner,
+													  all_read_rtis, rw->stack, rw->parents_top_first, rw->owner,
 													  rw->body, rw->name, rw->safe_queries,
 													  &rw->fence_rtes, &rw->deferred_fence_rtes))
 			{
@@ -834,9 +848,9 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			  q->groupingSets == NIL && q->setOperations == NULL));
 		vnode->qbar = *qbar_out = reads && !sw.reads &&
 			((!direct && all_qbar && has_qbar) ||
-			 q->hasAggs || q->groupClause != NIL || q->groupingSets != NIL ||
-			 q->hasWindowFuncs || q->distinctClause != NIL ||
-			 q->limitCount != NULL || q->limitOffset != NULL);
+			 q->limitCount != NULL || q->limitOffset != NULL ||
+			 (q->hasAggs && q->groupClause == NIL && q->groupingSets == NIL &&
+			  !q->hasWindowFuncs && q->distinctClause == NIL && q->setOperations == NULL));
 		vnode->uncond_reaches = *uncond_reach_out = uncond_reach;
 		vnode->mat_deps = local_mat_deps;
 		if (mat_deps_out != NULL)
@@ -848,9 +862,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		list_free(local_mat_deps);
 		uncovered = *raises_out = *reads_out = true, *bar_out = *qbar_out = false;
 	}
-	bms_free(uncond_reach_rtis);
-	bms_free(read_reach_rtis);
-	bms_free(read_rtis);
+	bms_free(uncond_reach_rtis); bms_free(read_reach_rtis); bms_free(all_read_rtis); bms_free(read_rtis);
 	list_free(lat_raising_rtis);
 	list_free(read_ctes);
 	list_free(rconds);

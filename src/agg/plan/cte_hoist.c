@@ -733,14 +733,18 @@ lat_jsonb_srf_in_plan(const Plan *p, const List *rtable)
 		return false;
 	if (IsA(p, FunctionScan))
 	{
-		const Index rti = ((const FunctionScan *) p)->scan.scanrelid;
+		const FunctionScan *fs = (const FunctionScan *) p;
+		const Index rti = fs->scan.scanrelid;
 		const RangeTblEntry *rte = rti >= 1 && rti <= list_length(rtable) ? list_nth_node(RangeTblEntry, rtable, rti - 1) : NULL;
 
-		if (rte != NULL && rte->rtekind == RTE_FUNCTION && rte->lateral && list_length(rte->functions) == 1)
+		if (rte != NULL && rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1)
 		{
 			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, rte->functions);
 
-			if (IsA(rtf->funcexpr, FuncExpr) && sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid))
+			if (IsA(rtf->funcexpr, FuncExpr) &&
+				sift_cte_is_jsonb_srf_oid(((const FuncExpr *) rtf->funcexpr)->funcid) &&
+				(rte->lateral || contain_var_clause((Node *) fs->functions) ||
+				 agg_node_has_exec_param((Node *) fs->functions)))
 				return true;
 		}
 	}

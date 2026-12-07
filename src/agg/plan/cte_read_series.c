@@ -886,6 +886,7 @@ typedef struct CteRefSearchCx
 {
 	const Query *root_q;
 	const char *name;
+	List	   *visited;
 	int			depth;
 	int			hop;
 } CteRefSearchCx;
@@ -905,22 +906,24 @@ cte_ref_search_walker(Node *n, CteRefSearchCx *cx)
 		{
 			if (strcmp(rte->ctename, cx->name) == 0)
 				return true;
-			if (cx->hop < 16)
-				foreach_node(CommonTableExpr, cte, cx->root_q->cteList)
-					if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive &&
-						IsA(cte->ctequery, Query) && sift_cte_inlined(cte))
-					{
-						const int	saved = cx->depth;
-						bool		found;
+			if (cx->hop >= 16)
+				return true;
+			foreach_node(CommonTableExpr, cte, cx->root_q->cteList)
+				if (strcmp(cte->ctename, rte->ctename) == 0 && IsA(cte->ctequery, Query) &&
+					!list_member_ptr(cx->visited, cte))
+				{
+					const int	saved = cx->depth;
+					bool		found;
 
-						cx->depth = 0;
-						cx->hop++;
-						found = cte_ref_search_walker(cte->ctequery, cx);
-						cx->hop--;
-						cx->depth = saved;
-						if (found)
-							return true;
-					}
+					cx->visited = lappend(cx->visited, cte);
+					cx->depth = 0;
+					cx->hop++;
+					found = cte_ref_search_walker(cte->ctequery, cx);
+					cx->hop--;
+					cx->depth = saved;
+					if (found)
+						return true;
+				}
 		}
 		return false;
 	}
@@ -929,8 +932,7 @@ cte_ref_search_walker(Node *n, CteRefSearchCx *cx)
 		bool		r;
 
 		cx->depth++;
-		r = query_tree_walker((Query *) n, cte_ref_search_walker, cx,
-							  QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
+		r = query_tree_walker((Query *) n, cte_ref_search_walker, cx, QTW_EXAMINE_RTES_BEFORE);
 		cx->depth--;
 		return r;
 	}
@@ -940,25 +942,31 @@ cte_ref_search_walker(Node *n, CteRefSearchCx *cx)
 bool
 sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes)
 {
-	CteRefSearchCx cx = {q, name, 0, 0};
+	CteRefSearchCx cx = {q, name, NIL, 0, 0};
 	Query		rest = *q;
 	int			rti = 0;
+	bool		found = false;
 
 	foreach_node(RangeTblEntry, rte, q->rtable)
 	{
 		rti++;
 		if (bms_is_member(rti, read_rtis) && rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
 			cte_ref_search_walker((Node *) rte->subquery, &cx))
-			return true;
+		{ found = true; break; }
 	}
-	foreach_ptr(CommonTableExpr, cte, read_ctes)
-		if (cte_ref_search_walker(cte->ctequery, &cx))
-			return true;
-	rest.rtable = NIL;
-	rest.cteList = NIL;
-	rest.setOperations = NULL;
-	return query_tree_walker(&rest, cte_ref_search_walker, &cx,
-							 QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+	if (!found)
+		foreach_ptr(CommonTableExpr, cte, read_ctes)
+			if (cte_ref_search_walker(cte->ctequery, &cx))
+			{ found = true; break; }
+	if (!found)
+	{
+		rest.rtable = NIL;
+		rest.cteList = NIL;
+		rest.setOperations = NULL;
+		found = query_tree_walker(&rest, cte_ref_search_walker, &cx, QTW_IGNORE_RANGE_TABLE);
+	}
+	list_free(cx.visited);
+	return found;
 }
 
 Node *
