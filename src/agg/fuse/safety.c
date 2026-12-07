@@ -5,6 +5,7 @@
 
 #include <math.h>
 
+#include "access/transam.h"
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
@@ -323,6 +324,79 @@ spec_cols_cast_ok(const SiftAggSpec *spec, Bitmapset **f8_paths)
 }
 
 static bool
+is_two_level_scan(const CustomScan *cs)
+{
+	return cs->methods != NULL && cs->methods->CustomName != NULL &&
+		strcmp(cs->methods->CustomName, "Sift Two-Level Aggregate") == 0;
+}
+
+static bool
+spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool *skip_kids)
+{
+	Bitmapset  *f8_paths = NULL;
+	bool		dr = false;
+	uint8		mask = 0;
+
+	if (skip_kids != NULL)
+		*skip_kids = spec->ext == NULL;
+	if (spec->may_raise || !spec_exprs_ok(NULL, spec, &dr) ||
+		!spec_cols_cast_ok(spec, &f8_paths) || f8_paths != NULL ||
+		(spec->ext != NULL && spec->ext->unnest))
+		return (bms_free(f8_paths), true);
+	if (spec->date_range_raises || dr)
+		mask |= FUSE_RAISE_DATE;
+	if (spec_has_agg_overflow(spec))
+		mask |= FUSE_RAISE_OVF;
+	return (mask & ~target_raise_mask) != 0;
+}
+
+static bool
+two_dim_may_raise(const List *dm)
+{
+	const List *ops = list_length(dm) >= 4 ? (const List *) lfourth(dm) : NIL;
+
+	if ((list_length(dm) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(dm))) ||
+		(list_length(dm) >= 3 && virtual_expr_may_raise(NULL, (const Node *) lthird(dm))) ||
+		(list_length(ops) >= 4 && virtual_expr_may_raise(NULL, (const Node *) lfourth(ops))))
+		return true;
+	if (ops != NIL)
+		foreach_oid(op, (const List *) linitial(ops))
+			if (op >= FirstNormalObjectId)
+				return true;
+	return false;
+}
+
+static bool
+two_post_may_raise(const CustomScan *cs, const List *dims_priv, uint8 target_raise_mask)
+{
+	const List *priv = cs->custom_private;
+
+	if ((priv != NIL && spec_may_raise(sift_agg_spec_unpack(linitial(priv), NULL), target_raise_mask, NULL)) ||
+		(list_length(priv) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(priv))) ||
+		(list_length(dims_priv) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(dims_priv))))
+		return true;
+	if (list_length(priv) >= 4)
+		foreach_ptr(List, s, (const List *) lfourth(priv))
+			if ((Oid) lsecond_int(s) >= FirstNormalObjectId)
+				return true;
+	return false;
+}
+
+static bool
+two_level_priv_may_raise(const CustomScan *cs, uint8 target_raise_mask)
+{
+	const List *dims_priv = list_length(cs->custom_private) >= 5 ? (const List *) list_nth(cs->custom_private, 4) : NIL;
+	const List *dims = dims_priv != NIL ? (const List *) linitial(dims_priv) : NIL;
+
+	if (two_post_may_raise(cs, dims_priv, target_raise_mask))
+		return true;
+	foreach_ptr(List, dm, dims)
+		if (two_dim_may_raise(dm))
+			return true;
+	return false;
+}
+
+static bool
 plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 {
 	EState	   *estate = w->estate;
@@ -432,23 +506,11 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 					return true;
 				if (sift_has_agg_spec(cs) && cs->custom_private != NIL)
 				{
-					const SiftAggSpec *spec = sift_agg_spec_unpack(cs->custom_private, NULL);
-					Bitmapset  *f8_paths = NULL;
-					bool		dr = false;
-					uint8		mask = 0;
-
-					skip_kids = spec->ext == NULL;
-					if (spec->may_raise || !spec_exprs_ok(NULL, spec, &dr) ||
-						!spec_cols_cast_ok(spec, &f8_paths) || f8_paths != NULL ||
-						(spec->ext != NULL && spec->ext->unnest))
-						return (bms_free(f8_paths), true);
-					if (spec->date_range_raises || dr)
-						mask |= FUSE_RAISE_DATE;
-					if (spec_has_agg_overflow(spec))
-						mask |= FUSE_RAISE_OVF;
-					if ((mask & ~target_raise_mask) != 0)
+					if (spec_may_raise(sift_agg_spec_unpack(cs->custom_private, NULL), target_raise_mask, &skip_kids))
 						return true;
 				}
+				else if (is_two_level_scan(cs) && two_level_priv_may_raise(cs, target_raise_mask))
+					return true;
 				if (!skip_kids)
 					foreach_ptr(Plan, child, cs->custom_plans)
 						if (plan_may_raise(w, child, target_raise_mask))
@@ -531,8 +593,7 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 			{
 				const CustomScan *cs = (const CustomScan *) plan;
 
-				if (cs->methods != NULL && cs->methods->CustomName != NULL &&
-					strcmp(cs->methods->CustomName, "Sift Two-Level Aggregate") == 0)
+				if (is_two_level_scan(cs))
 				{
 					const List *dims_priv = list_length(cs->custom_private) >= 5 ? (const List *) list_nth(cs->custom_private, 4) : NIL;
 					const List *dims = dims_priv != NIL ? (const List *) linitial(dims_priv) : NIL;
@@ -545,15 +606,10 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 					{
 						const Plan *dim = list_nth(cs->custom_plans, narms + d);
 						const List *dm = list_nth_node(List, dims, d);
-						const List *ops = list_length(dm) >= 4 ? (const List *) lfourth(dm) : NIL;
 
 						if (plan_exec_unconditional(w, dim, target, target_raise_mask, check_siblings))
 							return true;
-						if (check_siblings &&
-							(plan_may_raise(w, dim, target_raise_mask) ||
-							 (list_length(dm) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(dm))) ||
-							 (list_length(dm) >= 3 && virtual_expr_may_raise(NULL, (const Node *) lthird(dm))) ||
-							 (list_length(ops) >= 4 && virtual_expr_may_raise(NULL, (const Node *) lfourth(ops)))))
+						if (check_siblings && (plan_may_raise(w, dim, target_raise_mask) || two_dim_may_raise(dm)))
 							return false;
 					}
 					if (ndims > 0 || narms > 1)
@@ -561,8 +617,7 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 						{
 							const Plan *arm = list_nth(cs->custom_plans, i);
 
-							if (i > 0 && check_siblings && list_length(dims_priv) >= 2 &&
-								virtual_expr_may_raise(NULL, (const Node *) lsecond(dims_priv)))
+							if (i > 0 && check_siblings && two_post_may_raise(cs, dims_priv, target_raise_mask))
 								return false;
 							if (plan_exec_unconditional(w, arm, target, target_raise_mask, check_siblings))
 								return true;

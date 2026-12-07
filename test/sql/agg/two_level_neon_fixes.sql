@@ -265,6 +265,39 @@ SELECT (ts_fuse_info(:'q_two_ts_key_raise')).two_level,
        outcome(:'q_two_ts_key_raise', true) AS ts_key_on,
        outcome(:'q_two_ts_key_raise', false) AS ts_key_off;
 
+-- 7) 3-arm Append: arm1(ts_facts) UNION ALL arm2(Sift Two-Level Aggregate on other_facts) UNION ALL arm3(ts_facts date_trunc)
+-- plan_may_raise must inspect Two-Level Aggregate spine_keys, match_quals, and post_quals (22012 vs fused 22008), while quiet control still fuses.
+CREATE TABLE other_facts (
+  id bigint PRIMARY KEY,
+  dim text NOT NULL,
+  pad text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO other_facts (id, dim, pad)
+SELECT g, 'dim_' || (g % 3), repeat('x', 300) FROM generate_series(1, 10000) g;
+CREATE INDEX other_facts_sift_idx ON other_facts USING sift_col (id, dim);
+VACUUM (FREEZE, ANALYZE) other_facts;
+
+UPDATE d_dim SET x = 1;
+\set q_3arm_quiet 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 1 GROUP BY dim UNION ALL (WITH spine AS (SELECT d, x FROM d_dim), per_fact AS (SELECT f.id, f.dim, count(*) AS c FROM other_facts f GROUP BY f.id, f.dim) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s LEFT JOIN per_fact pf ON pf.dim = (s.d || '''') AND (pf.c > 0 OR s.d <> '''') WHERE (coalesce(pf.c, 1) > 0 OR s.d <> '''') GROUP BY pf.dim) UNION ALL SELECT ''arm3'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 1 GROUP BY dim, date_trunc(''millennium'', ts)'
+SELECT (check_parity(:'q_3arm_quiet')).*, (ts_fuse_info(:'q_3arm_quiet')).*;
+
+UPDATE d_dim SET x = 0;
+\set q_3arm_spine_key 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 1 GROUP BY dim UNION ALL (WITH spine AS (SELECT d, x FROM d_dim), per_fact AS (SELECT f.id, f.dim, count(*) AS c FROM other_facts f GROUP BY f.id, f.dim) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s JOIN per_fact pf ON pf.dim = (''dim_'' || (1 / s.x)::text) GROUP BY pf.dim) UNION ALL SELECT ''arm3'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 0 GROUP BY dim, date_trunc(''millennium'', ts)'
+SELECT (ts_fuse_info(:'q_3arm_spine_key')).two_level,
+       outcome(:'q_3arm_spine_key', true) AS spine_key_on,
+       outcome(:'q_3arm_spine_key', false) AS spine_key_off;
+
+\set q_3arm_match_qual 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 1 GROUP BY dim UNION ALL (WITH spine AS (SELECT d, x FROM d_dim), per_fact AS (SELECT f.id, f.dim, count(*) AS c FROM other_facts f GROUP BY f.id, f.dim) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s JOIN per_fact pf ON pf.dim = s.d AND (pf.c / s.x) > 0 GROUP BY pf.dim) UNION ALL SELECT ''arm3'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 0 GROUP BY dim, date_trunc(''millennium'', ts)'
+SELECT (ts_fuse_info(:'q_3arm_match_qual')).two_level,
+       outcome(:'q_3arm_match_qual', true) AS match_qual_on,
+       outcome(:'q_3arm_match_qual', false) AS match_qual_off;
+
+\set q_3arm_post_qual 'SELECT ''arm1'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 1 GROUP BY dim UNION ALL (WITH spine AS (SELECT d, x FROM d_dim), per_fact AS (SELECT f.id, f.dim, count(*) AS c FROM other_facts f GROUP BY f.id, f.dim) SELECT ''arm2'' AS src, pf.dim, sum(pf.c) AS n FROM spine s LEFT JOIN per_fact pf ON pf.dim = s.d WHERE (coalesce(pf.c, 1) / s.x) > 0 GROUP BY pf.dim) UNION ALL SELECT ''arm3'' AS src, dim, count(*)::numeric AS n FROM ts_facts WHERE id > 0 GROUP BY dim, date_trunc(''millennium'', ts)'
+SELECT (ts_fuse_info(:'q_3arm_post_qual')).two_level,
+       outcome(:'q_3arm_post_qual', true) AS post_qual_on,
+       outcome(:'q_3arm_post_qual', false) AS post_qual_off;
+
+DROP TABLE other_facts;
 DROP FUNCTION ts_fuse_info(text);
 DROP TABLE ts_facts;
 DROP FUNCTION cte_plan_info(text);
