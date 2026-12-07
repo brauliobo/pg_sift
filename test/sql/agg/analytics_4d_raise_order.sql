@@ -859,6 +859,16 @@ TRUNCATE null_facts;
 INSERT INTO null_facts SELECT i, 0 FROM generate_series(1, 50) i;
 ANALYZE null_facts;
 SELECT pushed(:'q') AS pushed, runq(:'q', false) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
+
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = on;
+SELECT $q$
+  SELECT count(*) FROM dim_null m
+  LEFT JOIN (SELECT dim_id FROM null_facts WHERE 1.0 / x = 0.5) f ON m.id = f.dim_id
+$q$ AS q \gset
+SELECT pushed(:'q') AS pushed, runq(:'q', false) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
+DELETE FROM dim_null;
+SELECT pushed(:'q') AS pushed, runq(:'q', false) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
 ROLLBACK;
 
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

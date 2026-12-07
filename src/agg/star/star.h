@@ -101,6 +101,12 @@ sift_star_keeps_fact(SiftAggJoinMode mode)
 	return mode == SAGG_J_LEFT_EQUI || mode == SAGG_J_FULL_EQUI || mode == SAGG_J_RANGE_LEFT;
 }
 
+static inline bool
+sift_star_preserves_only_dim(SiftAggJoinMode mode)
+{
+	return sift_star_preserves_dim(mode) && !sift_star_keeps_fact(mode);
+}
+
 /* A dimension too big for its share of work_mem is read in chunks of its rows (agg/star/run.h): its keys alone tell which fact rows match a row, including inner and right range joins. A range semi, anti or left join (its unmatched fact rows need every period) and a key join that keeps or filters fact rows with an ON condition on the pairs need the whole dimension */
 static inline bool
 sift_star_chunks(SiftAggJoinMode mode, bool on_pairs)

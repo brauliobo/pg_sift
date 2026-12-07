@@ -194,6 +194,12 @@ test/expected/agg/scope/param_keys_2.out	66855ffe4e27d81c2b4bab720c314364642f42b
 test/expected/agg/scope/param_keys_2.out	881ee112a34c4b391fc7e387fbc77fdd50af4471	17 18 18-arm64	CTE, $1                                           | force_custom_plan  | scope
 test/expected/agg/scope/refusals_1.out	bf058ddb00d60ee3be7efa7d189946e8d611bef2	17 18 18-arm64 19	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/refusals_2.out	d9c32841cc23581a067eb32b501be0c9d4075fdb	17	CTE used twice                                          | join, a sub-select ov
+test/expected/agg/scope/refusals_3.out	335cc3bc4efc9a44712fc3414c6a37ca4c6becc4	18	MATERIALIZED CTE                                        | scope read
+test/expected/agg/scope/refusals_3.out	34244e1c87004b5e141f17678ab990d1b9f9bf4b	18	lateral sub-select with range                           | join, the scope relat
+test/expected/agg/scope/refusals_3.out	5cca99ee72c276414267a4779d1cb9694ccc3e0e	18	two IN over the scope relation                          | scope read
+test/expected/agg/scope/refusals_3.out	6331434bb0658854fc3aeb6bcc995e64a547aa91	18	nested IN, the scope relation inside the sub-select     | scope read
+test/expected/agg/scope/refusals_3.out	a55f8a2d3a066de7aabafc5ff813ea8d7b6ce2e6	18	a join and an IN over the scope relation                | scope read
+test/expected/agg/scope/refusals_3.out	ecfd7f0a3b97f98cbd8ed0605d9d0515c643ef8b	18	CTE used twice                                          | join, a sub-select ov
 test/expected/agg/scope/virtual_leaf_1.out	6953d6953f4e7eaf7ce941f82f670edae6bc8bcf	17	built | member of an object    | t    | scope read | read
 test/expected/agg/scope/virtual_leaf_1.out	85bcd02130e3285b7589cd782f7000b6686de6da	17	write buffer | member of an object    | t    | scope read | read
 test/expected/agg/scope/virtual_leaf_1.out	b554fa5d1940b59969ec11de079d4eb838edd4e0	17	pairs moved | member of an object    | t    | scope read | read

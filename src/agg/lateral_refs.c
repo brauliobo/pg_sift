@@ -30,7 +30,6 @@ sift_agg_lateral_register(PlannerInfo *root, RelOptInfo *dim, Plan *plan)
 
 		rte = copyObject(rte);
 		rte->subquery = NULL;
-		rte->lateral = false;
 		expand_planner_arrays(root, 1);
 		root->parse->rtable = lappend(root->parse->rtable, rte);
 		rti = list_length(root->parse->rtable);

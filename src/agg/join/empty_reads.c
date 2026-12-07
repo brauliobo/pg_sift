@@ -355,11 +355,15 @@ sift_agg_join_dim_none_mask(const SiftAggJoinShape *sh, Relids none_rels, uint32
 	if (bms_is_empty(none_rels))
 		return true;
 	for (int d = 0; d < nmain; d++)
-		if (sift_star_emptied_by_dim(sh->dim[d].mode) && bms_is_subset(sh->dim[d].rels, none_rels))
+	{
+		const SiftAggJoinMode mode = sh->dim[d].mode;
+
+		if ((sift_star_emptied_by_dim(mode) || sift_star_preserves_only_dim(mode)) && bms_is_subset(sh->dim[d].rels, none_rels))
 		{
 			mask |= UINT32_C(1) << d;
 			covered = bms_add_members(covered, sh->dim[d].rels);
 		}
+	}
 	if (!bms_equal(covered, none_rels))
 		return bms_free(covered), false;
 	bms_free(covered);

@@ -176,7 +176,7 @@ installcheck-core/lease_retired_eviction installcheck-core/shm_manifest_leak_ddl
 tap-shell-core/shm_multitenant_registry_f20
 
 # Format 1 prices its scope arm above the single arm and the plain join: these plan-choice tests assert the Format 2 scope reads.
-installcheck-agg/scope/refusals installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
+installcheck-agg/scope/small_key_choice installcheck-agg/scope/unread
 # The guard of deletes the index did not hear is a test of the Format 2 scope summary.
 installcheck-agg/scope/deletes_heard_guard
 # A clean read of a scope of two paths that reads the summary alone, and the coverage it reports, is a test of the Format 2 scope summary.

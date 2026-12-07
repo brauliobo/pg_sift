@@ -932,5 +932,20 @@ SELECT pushed(:'q') AS pushed, runq(:'q', false) AS postgres, runq(:'q', true) =
 pushed|postgres|same
 t|ERR 22012 division by zero|t
 (1 row)
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = on;
+SELECT $q$
+  SELECT count(*) FROM dim_null m
+  LEFT JOIN (SELECT dim_id FROM null_facts WHERE 1.0 / x = 0.5) f ON m.id = f.dim_id
+$q$ AS q \gset
+SELECT pushed(:'q') AS pushed, runq(:'q', false) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
+pushed|postgres|same
+t|ERR 22012 division by zero|t
+(1 row)
+DELETE FROM dim_null;
+SELECT pushed(:'q') AS pushed, runq(:'q', false) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
+pushed|postgres|same
+t|[{"count": 0}]|t
+(1 row)
 ROLLBACK;
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);
