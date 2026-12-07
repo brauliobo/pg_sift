@@ -120,3 +120,131 @@ CASE spine key|(01-01-2025,49998)|(01-02-2025,49998)|(01-03-2025,49998)|(01-01-2
 (4 rows)
 DROP TABLE cte_qual_facts;
 RESET sift.agg_force;
+RESET max_parallel_workers_per_gather;
+CREATE TABLE spine_fold_col (dt int, grp int, val int, event_date date) WITH (autovacuum_enabled = false);
+CREATE TABLE spine_fold_table (LIKE spine_fold_col) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO spine_fold_col VALUES
+	(2024, 1, 0, DATE 'infinity'),
+	(2024, 1, 1, DATE '5874897-12-31');
+INSERT INTO spine_fold_col
+SELECT 2025, 2, 1, DATE '2025-01-01' FROM generate_series(1, 12000);
+INSERT INTO spine_fold_table SELECT * FROM spine_fold_col;
+CREATE INDEX ON spine_fold_col USING sift_col (dt, grp, val, event_date);
+VACUUM (FREEZE, ANALYZE) spine_fold_col;
+VACUUM (FREEZE, ANALYZE) spine_fold_table;
+CREATE OPERATOR pg_temp.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = pg_catalog.int4eq);
+CREATE FUNCTION pg_temp.spine_result(q text, enabled bool, arg text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE row_result text; rows text[]; result text;
+BEGIN
+	PERFORM set_config('sift.enable_agg', enabled::text, true);
+	IF arg IS NOT NULL THEN
+		EXECUTE 'PREPARE spine_fold_stmt AS ' || q;
+		q := format('EXECUTE spine_fold_stmt(%s)', arg);
+	END IF;
+	BEGIN
+		FOR row_result IN EXECUTE q LOOP
+			rows := array_append(rows, row_result);
+		END LOOP;
+		result := coalesce(array_to_string(rows, ','), 'empty');
+	EXCEPTION WHEN feature_not_supported OR datetime_field_overflow OR division_by_zero THEN
+		result := SQLSTATE;
+	END;
+	IF arg IS NOT NULL THEN
+		DEALLOCATE spine_fold_stmt;
+	END IF;
+	RETURN result;
+END $$;
+SELECT am, label, pg_temp.spine_result(q, false, arg) AS postgres, pg_temp.spine_result(q, true, arg) AS sift
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN (VALUES
+	(1, 'parameter COALESCE', '(2024, 2025, NULL), (2026, 2026, NULL)', 'COALESCE($1, gs)', 'extract(year FROM f.event_date)::int', '2025'),
+	(2, 'parameter CASE', '(2024, 2025, NULL), (2026, 2026, NULL)', 'CASE WHEN $1 = 2025 THEN 2025 ELSE gs END',
+	 'extract(year FROM f.event_date)::int', '2025'),
+	(3, 'parameter OR', '(2024, 2025, NULL), (2026, 2026, NULL)', '($1 OR gs = 2024)', 'f.event_date + 1 = DATE ''2025-01-02''', 'true'),
+	(4, 'parameter AND', '(2024, 2025, NULL), (2026, 2026, NULL)', '($1 AND gs = 2024)', 'f.event_date + 1 = DATE ''2025-01-02''', 'false'),
+	(5, 'user operator', '(2024, 2026, 2025)', 'COALESCE(v.yr, CASE WHEN gs OPERATOR(pg_temp.===) 2024 THEN gs ELSE gs END)',
+	 'extract(year FROM f.event_date)::int', NULL)
+) cases(n, label, bounds, spine_key, fact_key, arg)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH periods(start_date, end_date) AS MATERIALIZED (
+		VALUES (DATE '2025-01-01', DATE '2025-01-03'), (DATE '2024-01-01', DATE '2024-01-03')
+	),
+	spine_values AS (VALUES %s),
+	all_dates AS (
+		SELECT gs AS dt, %s AS k
+		FROM spine_values v(lo, hi, yr) CROSS JOIN LATERAL generate_series(v.lo, v.hi) gs
+	),
+	base_facts AS MATERIALIZED (
+		SELECT %s AS k
+		FROM %I f JOIN periods p ON f.event_date BETWEEN p.start_date AND p.end_date
+	),
+	grouped AS (SELECT k, count(*) AS n FROM base_facts GROUP BY k)
+	SELECT format('%%s:%%s', ad.dt, g.n)
+	FROM all_dates ad LEFT JOIN grouped g ON ad.k = g.k
+	ORDER BY ad.dt
+$q$, bounds, spine_key, fact_key, 'spine_fold_' || am) AS q) stmt
+ORDER BY am, n;
+am|label|postgres|sift
+col|parameter COALESCE|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+col|parameter CASE|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+col|parameter OR|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+col|parameter AND|2024:,2025:,2026:|2024:,2025:,2026:
+col|user operator|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+table|parameter COALESCE|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+table|parameter CASE|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+table|parameter OR|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+table|parameter AND|2024:,2025:,2026:|2024:,2025:,2026:
+table|user operator|2024:12000,2025:12000,2026:12000|2024:12000,2025:12000,2026:12000
+(10 rows)
+SELECT am, pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH spine_values(lo, hi, const_grp) AS (VALUES (2024, 2026, 2)),
+	all_dates AS (
+		SELECT gs AS dt, COALESCE(v.const_grp, gs) AS grp
+		FROM spine_values v CROSS JOIN LATERAL generate_series(v.lo, v.hi) gs
+	),
+	base_facts AS MATERIALIZED (SELECT dt, grp, 1 / val AS x FROM %I),
+	grouped AS (SELECT dt, grp, sum(x) AS s FROM base_facts GROUP BY dt, grp)
+	SELECT format('%%s:%%s', ad.dt, g.s)
+	FROM all_dates ad LEFT JOIN grouped g ON ad.dt = g.dt AND ad.grp = g.grp
+	ORDER BY ad.dt
+$q$, 'spine_fold_' || am) AS q) stmt
+ORDER BY am;
+am|postgres|sift
+col|22012|22012
+table|22012|22012
+(2 rows)
+CREATE FUNCTION pg_temp.spine_pushes(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE line text;
+BEGIN
+	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF line ~ 'Custom Scan \(Sift (Streaming )?Aggregate\)' THEN
+			RETURN true;
+		END IF;
+	END LOOP;
+	RETURN false;
+END $$;
+SELECT am, pg_temp.spine_pushes(q) AS pushes,
+       pg_temp.spine_result(q, false, NULL) = pg_temp.spine_result(q, true, NULL) AS parity
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH spine_values(lo, hi) AS (
+		VALUES (TIMESTAMP '2025-01-01', TIMESTAMP '2025-01-03')
+	),
+	all_dates AS (
+		SELECT gs::date AS dt
+		FROM spine_values v CROSS JOIN LATERAL generate_series(v.lo, v.hi, INTERVAL '1 day') gs
+	),
+	base_facts AS (SELECT event_date AS dt FROM %I WHERE event_date < DATE '2025-01-04'),
+	grouped AS (SELECT dt, count(*) AS n FROM base_facts GROUP BY dt)
+	SELECT format('%%s:%%s', ad.dt, g.n)
+	FROM all_dates ad LEFT JOIN grouped g ON ad.dt = g.dt
+	ORDER BY ad.dt
+$q$, 'spine_fold_' || am) AS q) stmt
+ORDER BY am;
+am|pushes|parity
+col|t|t
+table|t|t
+(2 rows)
+DROP TABLE spine_fold_col, spine_fold_table;

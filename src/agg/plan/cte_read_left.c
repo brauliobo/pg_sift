@@ -164,12 +164,7 @@ left_nonempty_walk(const Query *q, const List *stack, const Node *n, SiftCteSpin
 				Node	   *folded = NULL;
 				List	   *vars;
 
-				if (te == NULL || te->resjunk ||
-					!sift_cte_no_sql_func((const Node *) te->expr) ||
-					contain_volatile_functions((Node *) te->expr) ||
-					sift_cte_planner_replaces((Node *) te->expr, NULL) ||
-					agg_node_has_outer_ref((Node *) te->expr, 0) ||
-					!sift_cte_fold_consts((Node *) te->expr, &folded))
+				if (te == NULL || te->resjunk || !sift_cte_fold_spine_expr((Node *) te->expr, &folded))
 				{
 					map_ok = false;
 					break;

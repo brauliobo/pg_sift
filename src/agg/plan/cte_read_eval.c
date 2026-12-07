@@ -39,7 +39,6 @@
 typedef struct FoldConstsCtx { Node *n; Node *out; } FoldConstsCtx;
 
 static void fold_consts_cb(void *arg) { FoldConstsCtx *ctx = arg; ctx->out = eval_const_expressions(NULL, ctx->n); }
-
 static bool
 has_user_func_walker(Node *n, void *cx)
 {
@@ -48,22 +47,22 @@ has_user_func_walker(Node *n, void *cx)
 		 ((IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr)) && ((const OpExpr *) n)->opno >= FirstNormalObjectId) ||
 		 (IsA(n, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) n)->opno >= FirstNormalObjectId) ||
 		 (IsA(n, CoerceViaIO) && ((const CoerceViaIO *) n)->resulttype >= FirstNormalObjectId) ||
-		 (!IsA(n, Query) && expression_tree_walker(n, has_user_func_walker, cx)));
+		 (IsA(n, Query) ? cx != NULL : expression_tree_walker(n, has_user_func_walker, cx)));
 }
 
-/*
- * n with its constants folded as the planner folds them, in a subtransaction: an outer branch PostgreSQL drops before it folds this level (CASE WHEN false, false AND) may hold an
- * expression whose folding raises (a constant division by zero, a SQL function that does not parse). False when folding raised
- */
-bool
-sift_cte_fold_consts(Node *n, Node **out)
+/* Fold in a subtransaction, as even a branch the outer planner can drop may raise here. */
+static bool
+fold_consts(Node *n, Node **out, bool spine)
 {
 	FoldConstsCtx ctx = {.n = n,.out = n};
 	ErrorData  *e;
 
 	*out = n;
-	if (n == NULL || has_user_func_walker(n, NULL))
-		return true;
+	if (spine && n != NULL && (sift_cte_planner_replaces(n, NULL) || agg_node_has_outer_ref(n, 0) ||
+				  contain_volatile_functions(n) || !sift_cte_no_sql_func(n)))
+		return false;
+	if (n == NULL || has_user_func_walker(n, spine ? &spine : NULL))
+		return n == NULL || !spine;
 	if (IsParallelWorker() || !IsTransactionState())
 		return false;
 	e = sift_run_in_subxact(fold_consts_cb, &ctx, NULL, NULL, 0);
@@ -72,6 +71,9 @@ sift_cte_fold_consts(Node *n, Node **out)
 	*out = ctx.out;
 	return true;
 }
+
+bool sift_cte_fold_consts(Node *n, Node **out) { return fold_consts(n, out, false); }
+bool sift_cte_fold_spine_expr(Node *n, Node **out) { return fold_consts(n, out, true); }
 
 /* q with its outputs, WHERE and HAVING folded (sift_cte_fold_consts), the parts the planner keeps of them; NULL when folding raised */
 Query *

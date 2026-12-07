@@ -32,6 +32,7 @@ typedef enum SiftCteSpineProof
 } SiftCteSpineProof;
 
 extern bool sift_cte_fold_consts(Node *n, Node **out);
+extern bool sift_cte_fold_spine_expr(Node *n, Node **out);
 extern Query *sift_cte_folded_query(const Query *q);
 extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);
 extern Bitmapset *sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out);

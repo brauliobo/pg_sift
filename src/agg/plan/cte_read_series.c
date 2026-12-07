@@ -244,7 +244,7 @@ fold_values_expr(Node *n, Node **out)
 {
 	Node	   *folded;
 
-	if (!sift_cte_fold_consts(n, &folded))
+	if (!sift_cte_fold_spine_expr(n, &folded))
 		return false;
 	if (folded != NULL && !IsA(folded, Const) && !tz_calendar_only_walker(folded, NULL))
 	{
@@ -556,6 +556,18 @@ series_distinct_vals_ok(List **vals, const bool *is_srf, int ntracked)
 	return true;
 }
 
+static bool
+fold_series_target(const TargetEntry *te, Index rti, Index fn_varno, const List *rows, Node **folded)
+{
+	SeriesVarCtx ctx = {.varno = rti, .keep_varno = fn_varno, .row = list_length(rows) == 1 ? linitial(rows) : NIL, .ok = true};
+	Node	   *expr;
+
+	if (te == NULL || te->resjunk)
+		return false;
+	expr = ctx.row == NIL ? (Node *) te->expr : sift_cte_series_subst_mutator((Node *) te->expr, &ctx);
+	return ctx.ok && sift_cte_fold_spine_expr(expr, folded);
+}
+
 static void
 values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset *tracked_atts,
 					 bool *nonempty_out, bool *quiet_out, bool *multi_ok_out, bool allow_series)
@@ -599,7 +611,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 				Node	   *folded = NULL;
 				SrfScan		hs = {0};
 
-				if (te == NULL || te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded))
+				if (!fold_series_target(te, rti, 0, values_rows, &folded))
 					goto cleanup_fail;
 				if (s.series != NULL)
 					find_srf_walker(folded, &hs);
@@ -655,7 +667,7 @@ values_query_inspect(const Query *q, const List *outer_queries, const Bitmapset 
 				ct->typeMod = -1;
 				ct->collation = s.series->funccollid;
 				sub = subst_values_row_rti(replace_ptr_mutator(expr, &rcx), &scx);
-				if (!scx.ok || !sift_cte_fold_consts(sub, &folded) || agg_node_may_raise(folded))
+				if (!scx.ok || !sift_cte_fold_spine_expr(sub, &folded) || agg_node_may_raise(folded))
 					all_quiet = false;
 			}
 			else
@@ -748,23 +760,12 @@ bool
 sift_cte_series_column_ref(const Query *q, Index r1, Index r2, const List *values_lists, const Bitmapset *tracked)
 {
 	int			att;
-	const TargetEntry *te;
-	Node	   *expr, *folded;
+	Node	   *folded;
 	Relids		refs;
 	bool		found;
 
-	if (!bms_get_singleton_member(tracked, &att) || (te = get_tle_by_resno(q->targetList, att)) == NULL || te->resjunk)
-		return false;
-	expr = (Node *) te->expr;
-	if (list_length(values_lists) == 1)
-	{
-		SeriesVarCtx ctx = {.varno = r1,.keep_varno = r2,.row = linitial(values_lists),.ok = true};
-
-		expr = sift_cte_series_subst_mutator(expr, &ctx);
-		if (!ctx.ok)
-			return false;
-	}
-	if (!sift_cte_no_sql_func(expr) || !sift_cte_fold_consts(expr, &folded))
+	if (!bms_get_singleton_member(tracked, &att) ||
+		!fold_series_target(get_tle_by_resno(q->targetList, att), r1, r2, values_lists, &folded))
 		return false;
 	refs = pull_varnos(NULL, folded);
 	found = bms_is_member(r2, refs);
@@ -797,7 +798,7 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 		Node	   *folded = NULL;
 		Relids		vnos;
 
-		if (te == NULL || te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded))
+		if (!fold_series_target(te, rti, fn_varno, values_lists, &folded))
 		{ ok = false; break; }
 		vnos = pull_varnos(NULL, folded);
 		is_srf[idx] = fn_varno != 0 && bms_is_member(fn_varno, vnos);
