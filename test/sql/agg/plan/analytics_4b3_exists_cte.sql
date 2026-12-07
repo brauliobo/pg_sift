@@ -336,6 +336,21 @@ SELECT '4B-3A_empty_entries_err' AS tc,
        err_state(q, true) AS sift_err
 FROM cte_queries WHERE id = '4B-3A_cte_score_10';
 
+-- 3a3. Empty dim parity: emptying outer-first dim (entities -> dim_empty_none) vs inner-only dim (entity_clusters -> SAGG_EMPTY_ALL)
+SAVEPOINT sp_dim_empty;
+DELETE FROM entity_clusters;
+SELECT '4B-3A_empty_clusters_err' AS tc,
+       err_state(q, false) AS pg_err,
+       err_state(q, true) AS sift_err
+FROM cte_queries WHERE id = '4B-3A_cte_score_10';
+ROLLBACK TO SAVEPOINT sp_dim_empty;
+DELETE FROM entities;
+ANALYZE entities;
+SELECT '4B-3A_empty_entities_parity' AS tc,
+       err_state(q, false) = err_state(q, true) AS parity
+FROM cte_queries WHERE id = '4B-3A_cte_score_10';
+ROLLBACK TO SAVEPOINT sp_dim_empty;
+
 -- 3b. Without an unconditional reader (LIMIT 0 on outer or filtered readers only), base_facts stays materialized
 SELECT '4B-3A_no_uncond_mat' AS tc,
        has_cte_scan((SELECT q || ' LIMIT 0' FROM cte_queries WHERE id = '4B-3A_cte_score_10'), 'base_facts') AS keeps_cte,

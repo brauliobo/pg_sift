@@ -532,7 +532,7 @@ cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape 
 }
 
 static bool
-unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids elem_rels, SiftAggEmptyReads *reads_out)
+unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids elem_rels, SiftAggEmptyReads *reads_out, Relids *none_rels_out)
 {
 	List	   *paths = sift_agg_join_own_paths(root, out), *unparam = NIL, *par_u = NIL;
 	Path	   *cheapest_par = NULL;
@@ -562,7 +562,7 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 			if (!sift_agg_join_has_custom_path(p) && p->pathkeys != NIL && bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, par_u))
 				return false;
 	}
-	*reads_out = sift_agg_join_empty_reads_paths(root, unparam, cheapest_par, fact_relid, elem_rels);
+	*reads_out = sift_agg_join_empty_reads_paths_dims(root, unparam, cheapest_par, fact_relid, elem_rels, none_rels_out);
 	return true;
 }
 
@@ -583,8 +583,9 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	RelOptInfo *out = p->out;
 	const RelOptInfo *fact = sh->fact;
 	bool		nontest = false, tests = false;
-	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL;
+	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL, none_rels = NULL;
 	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
+	uint32		dim_none = 0;
 
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
 	{
@@ -598,14 +599,14 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo))
 		return true;
 	if (p->xseed != NULL)
-		p->xseed->cut_equi_only = false;
+		p->xseed->cut_equi_only = false, p->xseed->dim_empty_none = 0;
 	if (!nontest && !tests)
 	{
 		if (p->xseed != NULL)
 			p->xseed->quals_first = false, p->xseed->empty_reads = SAGG_EMPTY_NONE;
 		return false;
 	}
-	reads = sift_agg_join_empty_reads(root, out, fact->relid, elem_rels);
+	reads = sift_agg_join_empty_reads_dims(root, out, fact->relid, elem_rels, &none_rels);
 	if (bms_is_member(fact->relid, cut))
 	{
 		Relids		sf_rels = NULL;
@@ -625,14 +626,20 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			return false;
 		}
 		bms_free(sf_rels);
-		if (p->xseed == NULL || !unparam_cut_safe(root, out, fact->relid, elem_rels, &reads))
+		if (p->xseed == NULL || !unparam_cut_safe(root, out, fact->relid, elem_rels, &reads, &none_rels))
 			return true;
-		p->xseed->quals_first = true, p->xseed->empty_reads = reads;
+		p->xseed->quals_first = true;
+	}
+	if (reads == SAGG_EMPTY_UNKNOWN || !sift_agg_join_dim_none_mask(sh, none_rels, &dim_none) ||
+		(reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL)))
+		return true;
+	if (p->xseed != NULL)
+	{
+		p->xseed->empty_reads = reads, p->xseed->dim_empty_none = dim_none;
 		if (reads == SAGG_EMPTY_FIRST && p->xseed->first_quals == NIL)
 			p->xseed->first_quals = sift_agg_join_first_quals(root, fact);
 	}
-	return reads == SAGG_EMPTY_UNKNOWN ||
-		(reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL));
+	return false;
 }
 
 bool

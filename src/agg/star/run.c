@@ -593,11 +593,29 @@ sift_agg_star_found_stats(const SiftAggStarRun *r)
 	return &r->fstats;
 }
 
+static bool
+dim_none_empty(const SiftAggStarRun *r)
+{
+	if (r->x->probe_empty == SAGG_EMPTY_ALL)
+		return false;
+	for (int d = 0; d < r->x->ndims; d++)
+		if (sift_star_preserves_dim(r->x->dim[d].mode))
+			return false;
+	for (int d = 0; d < r->x->nmain; d++)
+		if (((r->x->dim_empty_none >> d) & 1) &&
+			r->found[d] == NULL && r->dim[d].nrows == 0 && r->dim[d].nnull == 0 &&
+			sift_star_emptied_by_dim(r->x->dim[d].mode))
+			return true;
+	return false;
+}
+
 bool
 sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
 	const int	n = r->x->elem.semi ? r->x->nmain : r->x->td_after;
 
+	if (dim_none_empty(r))
+		return true;
 	if (r->x->empty_reads == SAGG_EMPTY_ALL || r->x->probe_empty == SAGG_EMPTY_ALL)
 		return false;
 	for (int d = 0; d < r->x->nmain && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
@@ -655,6 +673,8 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 			if (r->found[d] == NULL && r->dim[d].nrows == 0 && (r->x->dim[d].mode == SAGG_J_RIGHT_EQUI || r->x->dim[d].mode == SAGG_J_RANGE_RIGHT || sift_star_only_marks(r->x->dim[d].mode)) && !streams_nulls(r, d))
 				return sift_agg_first_row_open(r->x, r->first);
 	}
+	if (!preserves && dim_none_empty(r))
+		return SSO_EMPTY;
 	return !preserves && sift_agg_star_joins_none(r) ? sift_agg_first_row_open(r->x, r->first) : SSO_SCAN;
 }
 

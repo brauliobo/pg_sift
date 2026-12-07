@@ -42,8 +42,11 @@ extern bool sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh,
 extern Relids sift_agg_join_cut_rels(PlannerInfo *root, RelOptInfo *out);
 /* What PostgreSQL's own plan of out reads of the fact table fact when a dimension of an inner or semi join has no row (SiftAggEmptyReads, unknown for a plan not known here) */
 extern SiftAggEmptyReads sift_agg_join_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels);
+extern SiftAggEmptyReads sift_agg_join_empty_reads_dims(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, Relids *none_rels_out);
 /* Same over a caller-supplied list of retained paths and optional partial path */
 extern SiftAggEmptyReads sift_agg_join_empty_reads_paths(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels);
+extern SiftAggEmptyReads sift_agg_join_empty_reads_paths_dims(PlannerInfo *root, const List *paths, Path *partial, Index fact, Relids elem_rels, Relids *none_rels_out);
+extern bool sift_agg_join_dim_none_mask(const SiftAggJoinShape *sh, Relids none_rels, uint32 *mask_out);
 /* What PostgreSQL's own plan of out evaluates join probes or filters on when a dimension has no row */
 extern SiftAggEmptyReads sift_agg_join_probe_empty_reads(PlannerInfo *root, RelOptInfo *out, Index fact, Relids elem_rels, bool key_raises);
 /* True if every candidate PG path of out evaluates dim_rels's raising key equality strictly first, before any other key, filter, or dimension join */

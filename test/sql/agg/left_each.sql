@@ -258,5 +258,18 @@ SELECT * FROM check_query('gsets foreign arg elem filter each', $q$
  WHERE f.id < 20000
  GROUP BY GROUPING SETS ((f.dim_a_id % 3, e.key), (f.dim_a_id % 3))
 $q$);
+-- PG19 simplifies DistinctExpr over provably non-null CASE arms to OpExpr(<>) or BoolExpr(NOT); keep scan + parity.
+SELECT * FROM check_query('child int union', $q$
+ SELECT c.b, count(*) AS n
+ FROM facts f LEFT JOIN LATERAL (SELECT key, value FROM jsonb_each(f.metrics)) ra ON ra.key = 'm_total'
+ JOIN LATERAL (SELECT 0 AS b UNION (SELECT CASE WHEN CAST(ra.value AS integer) > 6 THEN 1 ELSE 2 END)) c ON true
+ WHERE f.id < 20000 GROUP BY 1
+$q$);
+SELECT * FROM check_query('child bool union', $q$
+ SELECT c.ok, count(*) AS n
+ FROM facts f LEFT JOIN LATERAL (SELECT key, value FROM jsonb_each(f.metrics)) ra ON ra.key = 'm_total'
+ JOIN LATERAL (SELECT true AS ok UNION (SELECT CASE WHEN CAST(ra.value AS integer) > 6 THEN true ELSE false END)) c ON true
+ WHERE f.id < 20000 GROUP BY 1
+$q$);
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE facts_arr_tbl, facts_arr, facts_tbl, le_d, facts;

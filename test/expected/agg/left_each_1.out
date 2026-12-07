@@ -444,5 +444,28 @@ $q$);
  gsets foreign arg elem filter each | t    | t    | [{"k": 0, "n": 0, "key": null}, {"k": 0, "n": 642, "key": "m_total"}, {"k": 0, "n": 642, "key": null
 (1 row)
 
+-- PG19 simplifies DistinctExpr over provably non-null CASE arms to OpExpr(<>) or BoolExpr(NOT); keep scan + parity.
+SELECT * FROM check_query('child int union', $q$
+ SELECT c.b, count(*) AS n
+ FROM facts f LEFT JOIN LATERAL (SELECT key, value FROM jsonb_each(f.metrics)) ra ON ra.key = 'm_total'
+ JOIN LATERAL (SELECT 0 AS b UNION (SELECT CASE WHEN CAST(ra.value AS integer) > 6 THEN 1 ELSE 2 END)) c ON true
+ WHERE f.id < 20000 GROUP BY 1
+$q$);
+      label      | scan | same |                              outcome                              
+-----------------+------+------+-------------------------------------------------------------------
+ child int union | t    | t    | [{"b": 0, "n": 19999}, {"b": 1, "n": 5428}, {"b": 2, "n": 14571}]
+(1 row)
+
+SELECT * FROM check_query('child bool union', $q$
+ SELECT c.ok, count(*) AS n
+ FROM facts f LEFT JOIN LATERAL (SELECT key, value FROM jsonb_each(f.metrics)) ra ON ra.key = 'm_total'
+ JOIN LATERAL (SELECT true AS ok UNION (SELECT CASE WHEN CAST(ra.value AS integer) > 6 THEN true ELSE false END)) c ON true
+ WHERE f.id < 20000 GROUP BY 1
+$q$);
+      label       | scan | same |                        outcome                        
+------------------+------+------+-------------------------------------------------------
+ child bool union | t    | t    | [{"n": 14571, "ok": false}, {"n": 19999, "ok": true}]
+(1 row)
+
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
 DROP TABLE facts_arr_tbl, facts_arr, facts_tbl, le_d, facts;

@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "access/transam.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
@@ -13,6 +14,7 @@
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 
 #include "agg/agg.h"
 #include "agg/plan/ast.h"
@@ -442,6 +444,17 @@ expr_matches_vatt(const Node *orig, const Node *cur)
 }
 
 static bool
+is_distinct_ne_op(const OpExpr *op)
+{
+	Oid			neg;
+
+	return list_length(op->args) == 2 && op->opno < FirstNormalObjectId &&
+		OidIsValid(neg = get_negator(op->opno)) &&
+		(op_hashjoinable(neg, exprType(linitial(op->args))) ||
+		 agg_op_strategy(op->opno, exprType(linitial(op->args))) == AGG_OP_NE);
+}
+
+static bool
 distinct_tree_has_expr(const Node *n, const Node *expr, bool *found)
 {
 	if (n == NULL)
@@ -456,6 +469,32 @@ distinct_tree_has_expr(const Node *n, const Node *expr, bool *found)
 			*found = true;
 		return true;
 	}
+	if (IsA(n, OpExpr) && is_distinct_ne_op((const OpExpr *) n))
+	{
+		const OpExpr *op = (const OpExpr *) n;
+
+		if (expr == NULL || expr_matches_vatt(linitial(op->args), expr) || expr_matches_vatt(lsecond(op->args), expr))
+			*found = true;
+		return true;
+	}
+	if (is_notclause(n))
+	{
+		const Node *arg = (const Node *) get_notclausearg((Expr *) n);
+
+		if (expr == NULL || expr_matches_vatt(arg, expr))
+			*found = true;
+		return true;
+	}
+	if (IsA(n, BooleanTest))
+	{
+		const Node *arg = (const Node *) ((const BooleanTest *) n)->arg;
+
+		if (expr == NULL || expr_matches_vatt(arg, expr))
+			*found = true;
+		return true;
+	}
+	if ((expr == NULL && IsA(n, CaseExpr) && exprType(n) == BOOLOID) || (expr != NULL && expr_matches_vatt(n, expr)))
+		return (*found = true), true;
 	if (is_andclause(n) || is_orclause(n))
 	{
 		foreach_ptr(Node, arg, ((const BoolExpr *) n)->args)
