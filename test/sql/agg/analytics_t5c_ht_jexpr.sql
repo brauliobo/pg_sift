@@ -288,6 +288,119 @@ SELECT t5c_parity('rescan_highcard_jsonb', $q$
 	WHERE p.id <= 5
 $q$);
 
+-- 7. Vectorized COALESCE fallback parity on non-native / NaN vectors (sift_agg_coal_derive + jexpr_row)
+CREATE TABLE t5c_coal_dims (
+	id int4 PRIMARY KEY
+);
+INSERT INTO t5c_coal_dims SELECT g FROM generate_series(1, 20) g;
+
+CREATE TABLE t5c_coal_facts (
+	id int4 NOT NULL,
+	dim_id int4 NOT NULL,
+	num10 numeric(10,0),
+	num10_nan numeric(10,0),
+	u uuid,
+	iv interval,
+	f8 float8,
+	items jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO t5c_coal_facts
+SELECT
+	g,
+	((g - 1) % 18) + 1,
+	CASE WHEN g % 4 = 0 THEN NULL ELSE g::numeric(10,0) END,
+	CASE WHEN g % 6 = 0 THEN NULL WHEN g % 6 = 1 THEN 'NaN'::numeric(10,0) ELSE g::numeric(10,0) END,
+	CASE WHEN g % 5 = 0 THEN NULL ELSE ('11111111-1111-1111-1111-' || lpad(g::text, 12, '0'))::uuid END,
+	CASE WHEN g % 7 = 0 THEN NULL ELSE (g || ' minutes')::interval END,
+	CASE WHEN g % 8 = 0 THEN NULL WHEN g % 8 = 1 THEN 'NaN'::float8 ELSE g::float8 END,
+	jsonb_build_array(jsonb_build_object('k', g % 3))
+FROM generate_series(1, 120) g;
+
+CREATE INDEX t5c_coal_facts_col ON t5c_coal_facts
+	USING sift_col (id, dim_id, num10, num10_nan, u, iv, f8, items)
+	WITH (paths = 'items[]{k int4}');
+VACUUM ANALYZE t5c_coal_dims, t5c_coal_facts;
+
+SELECT t5c_parity('coal_derive_num10_scan', $q$
+	SELECT COALESCE(num10, 999::numeric) AS c, count(*)
+	FROM t5c_coal_facts
+	GROUP BY 1
+$q$);
+
+SELECT t5c_parity('coal_derive_num10_unnest', $q$
+	SELECT COALESCE(f.num10, 999::numeric) AS c, count(*)
+	FROM t5c_coal_facts f
+	CROSS JOIN LATERAL jsonb_array_elements(f.items) AS e
+	GROUP BY 1
+$q$);
+
+SELECT t5c_parity('coal_derive_num10_nan_unnest', $q$
+	SELECT COALESCE(f.num10_nan, 999::numeric) AS c, count(*)
+	FROM t5c_coal_facts f
+	CROSS JOIN LATERAL jsonb_array_elements(f.items) AS e
+	GROUP BY 1
+$q$);
+
+SELECT t5c_parity('coal_derive_uuid_scan', $q$
+	SELECT COALESCE(u, '00000000-0000-0000-0000-000000000000'::uuid) AS c, count(*)
+	FROM t5c_coal_facts
+	GROUP BY 1
+$q$);
+
+SELECT t5c_parity('coal_derive_interval_scan', $q$
+	SELECT COALESCE(iv, interval '1 day') AS c, count(*)
+	FROM t5c_coal_facts
+	GROUP BY 1
+$q$);
+
+SELECT t5c_parity('coal_derive_float8_nan_scan', $q$
+	SELECT COALESCE(f8, 999.0::float8) AS c, count(*)
+	FROM t5c_coal_facts
+	GROUP BY 1
+$q$);
+
+SELECT t5c_parity('jexpr_row_coal_num10', $q$
+	SELECT (100 / (COALESCE(f.id, 1) + d.id)) AS s1,
+	       (100 / (d.id + 1)) AS s2,
+	       COALESCE(f.num10, 999::numeric) AS c,
+	       count(*)
+	FROM t5c_coal_facts f
+	RIGHT JOIN t5c_coal_dims d ON d.id = f.dim_id
+	GROUP BY 1, 2, 3
+$q$);
+
+SELECT t5c_parity('jexpr_row_coal_uuid', $q$
+	SELECT (100 / (COALESCE(f.id, 1) + d.id)) AS s1,
+	       (100 / (d.id + 1)) AS s2,
+	       COALESCE(f.u, '00000000-0000-0000-0000-000000000000'::uuid) AS c,
+	       count(*)
+	FROM t5c_coal_facts f
+	RIGHT JOIN t5c_coal_dims d ON d.id = f.dim_id
+	GROUP BY 1, 2, 3
+$q$);
+
+SELECT t5c_parity('jexpr_row_coal_interval', $q$
+	SELECT (100 / (COALESCE(f.id, 1) + d.id)) AS s1,
+	       (100 / (d.id + 1)) AS s2,
+	       COALESCE(f.iv, interval '1 day') AS c,
+	       count(*)
+	FROM t5c_coal_facts f
+	RIGHT JOIN t5c_coal_dims d ON d.id = f.dim_id
+	GROUP BY 1, 2, 3
+$q$);
+
+SELECT t5c_parity('jexpr_row_coal_float8_nan', $q$
+	SELECT (100 / (COALESCE(f.id, 1) + d.id)) AS s1,
+	       (100 / (d.id + 1)) AS s2,
+	       COALESCE(f.f8, 999.0::float8) AS c,
+	       count(*)
+	FROM t5c_coal_facts f
+	RIGHT JOIN t5c_coal_dims d ON d.id = f.dim_id
+	GROUP BY 1, 2, 3
+$q$);
+
+DROP TABLE t5c_coal_facts, t5c_coal_dims;
 DROP FUNCTION t5c_parity(text, text);
 DROP FUNCTION t5c_err_parity(text, text);
 DROP TABLE t5c_facts, t5c_label_maps, t5c_entity_clusters, t5c_entities, t5c_periods;

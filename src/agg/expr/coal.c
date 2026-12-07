@@ -204,6 +204,19 @@ coal_put_vec(const SiftAggPgExpr *x, const SiftVec *sv, uint64 take, uint16 w, S
 {
 	const bool	native = x->res_native;
 
+	if (sv->type == SVEC_DATUM)
+	{
+		MemoryContext old = MemoryContextSwitchTo(x->result_cx != NULL ? x->result_cx : x->econtext->ecxt_per_tuple_memory);
+
+		for (uint64 bits = take; bits != 0; bits &= bits - 1)
+		{
+			const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
+
+			sift_agg_coal_put_const(x, ((const Datum *) sv->data)[r], r, out);
+		}
+		MemoryContextSwitchTo(old);
+		return;
+	}
 	for (uint64 bits = take; bits != 0; bits &= bits - 1)
 	{
 		const uint16 r = (uint16) (w * 64 + __builtin_ctzll(bits));
@@ -222,8 +235,6 @@ coal_put_vec(const SiftAggPgExpr *x, const SiftVec *sv, uint64 take, uint16 w, S
 		else if (native && (sv->type == SVEC_I64 || sv->type == SVEC_I32 || sv->type == SVEC_BOOL))
 			((int64 *) out->data)[r] = sv->type == SVEC_I32 ? ((const int32 *) sv->data)[r] :
 				sv->type == SVEC_BOOL ? ((const uint8 *) sv->data)[r] : ((const int64 *) sv->data)[r];
-		else
-			sift_agg_coal_put_const(x, ((const Datum *) sv->data)[r], r, out);
 	}
 }
 
@@ -243,7 +254,10 @@ sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 	uint64		rem[SIFT_VEC_WORDS];
 	uint16		rem_n = 0;
 	bool		all_valid = bs->all_active;
+	bool		fallback = false;
 
+	if (x->result_cx != NULL)
+		MemoryContextReset(x->result_cx);
 	memset(out->valid, 0, sizeof(out->valid));
 	memcpy(rem, bs->mask, nwords * sizeof(uint64));
 	for (int a = 0; a < x->coal.nargs; a++)
@@ -257,8 +271,11 @@ sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 			break;
 		if (ca->is_const)
 		{
+			MemoryContext old;
+
 			if (ca->constisnull)
 				continue;
+			old = MemoryContextSwitchTo(x->result_cx != NULL ? x->result_cx : x->econtext->ecxt_per_tuple_memory);
 			for (uint16 w = 0; w < nwords; w++)
 			{
 				out->valid[w] |= rem[w];
@@ -266,13 +283,17 @@ sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 					sift_agg_coal_put_const(x, ca->constval, (uint16) (w * 64 + __builtin_ctzll(bits)), out);
 				rem[w] = 0;
 			}
+			MemoryContextSwitchTo(old);
 			break;
 		}
 		{
 			const SiftVec *sv = in[ca->in_idx];
 
 			if (!coal_can_put_vec(x, sv))
+			{
+				fallback = true;
 				break;
+			}
 			for (uint16 w = 0; w < nwords; w++)
 			{
 				const uint64 take = rem[w] & (sv->all_valid ? ~UINT64CONST(0) : sv->valid[w]);
@@ -290,15 +311,13 @@ sift_agg_coal_derive(SiftAggPgExpr *x, const SiftVec *const *in, const SiftBatch
 			rem_n++;
 	if (rem_n > 0)
 	{
-		if (x->coal.all_simple)
+		if (x->coal.all_simple && !fallback)
 			all_valid = false;
 		else
 		{
 			SiftBatchSel rem_bs = {.n_raw = bs->n_raw,.n_active = rem_n};
 
 			memcpy(rem_bs.mask, rem, nwords * sizeof(uint64));
-			if (x->result_cx != NULL)
-				MemoryContextReset(x->result_cx);
 			sift_agg_pgexpr_eval_rows(x, in, &rem_bs);
 			sift_agg_pgexpr_derive_put(x, rem, nwords, out, &all_valid);
 		}
@@ -324,6 +343,8 @@ sift_agg_pgexpr_derive_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r,
 
 	if (x->coal.active)
 	{
+		bool		fallback = false;
+
 		for (int a = 0; a < x->coal.nargs; a++)
 		{
 			const SiftCoalesceArg *ca = &x->coal.arg[a];
@@ -333,14 +354,19 @@ sift_agg_pgexpr_derive_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r,
 				if (ca->constisnull)
 					continue;
 				out->valid[r >> 6] |= bit;
+				old = MemoryContextSwitchTo(x->result_cx != NULL ? x->result_cx : x->econtext->ecxt_per_tuple_memory);
 				sift_agg_coal_put_const(x, ca->constval, r, out);
+				MemoryContextSwitchTo(old);
 				return;
 			}
 			{
 				const SiftVec *sv = in[ca->in_idx];
 
 				if (!coal_can_put_vec(x, sv))
+				{
+					fallback = true;
 					break;
+				}
 				if (!sift_vec_valid_at(sv, r))
 					continue;
 				out->valid[r >> 6] |= bit;
@@ -348,7 +374,7 @@ sift_agg_pgexpr_derive_row(SiftAggPgExpr *x, const SiftVec *const *in, uint16 r,
 				return;
 			}
 		}
-		if (x->coal.all_simple)
+		if (x->coal.all_simple && !fallback)
 		{
 			*all_valid = false;
 			return;
