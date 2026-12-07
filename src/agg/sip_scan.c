@@ -293,6 +293,14 @@ kept_share(PlannerInfo *root, RelOptInfo *rel, const SipJoin *j)
 	}
 	kept = clauselist_selectivity(root, on_key, same_type ? rel->relid : 0, JOIN_INNER, NULL);
 	osel = clauselist_selectivity(root, others, j->dim->relid, JOIN_INNER, NULL);
+	/*
+	 * Any non-empty dimension match passes at least one whole row (matching PG's
+	 * clamp_row_est(dim->rows) >= 1.0). Without this floor, multiplying independent
+	 * predicates yields a fractional key (keys * share < 1), shrinking top_excess()
+	 * proportionally below a single skewed MCV's true fact-table share.
+	 */
+	if (others != NIL && osel > 0.0 && j->dim->tuples > 0.0)
+		osel = Max(osel, 1.0 / Max(j->dim->tuples, 1.0));
 	share = osel >= 1.0 ? 1.0 : -expm1(per_key * log1p(-osel));
 	return kept * Min(share + sift_agg_key_top_excess(root, rel, j->fact_key->varattno, keys * share, share), 1.0);
 }

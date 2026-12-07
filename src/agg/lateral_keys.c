@@ -19,6 +19,7 @@
 #include "utils/selfuncs.h"
 #include "utils/typcache.h"
 
+#include "agg/join/shape.h"
 #include "agg/lateral_keys.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
@@ -336,9 +337,180 @@ sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 	return q;
 }
 
+static bool
+filter_rel_ok(PlannerInfo *root, const RelOptInfo *rel)
+{
+	const RangeTblEntry *rte;
+	bool		ok = rel != NULL && rel->reloptkind == RELOPT_BASEREL && rel->lateral_relids == NULL;
+
+	if (ok)
+	{
+		rte = planner_rt_fetch(rel->relid, root);
+		ok = !rte->self_reference && rte->securityQuals == NIL && !agg_rte_has_rls(root, rte) &&
+			 !agg_rinfos_may_raise(rel->baserestrictinfo) &&
+			 !contain_volatile_functions((Node *) rel->baserestrictinfo);
+		if (ok)
+		{
+			switch (rte->rtekind)
+			{
+				case RTE_RELATION:
+				case RTE_CTE:
+					break;
+				case RTE_SUBQUERY:
+					ok = rte->subquery != NULL && !rte->security_barrier && !rte->lateral &&
+						 !rte->subquery->hasModifyingCTE && rte->subquery->rowMarks == NIL &&
+						 !contain_volatile_functions((Node *) rte->subquery) &&
+						 !contain_vars_of_level((Node *) rte->subquery, 1);
+					break;
+				case RTE_VALUES:
+					ok = !contain_volatile_functions((Node *) rte->values_lists) &&
+						 !contain_vars_of_level((Node *) rte->values_lists, 1);
+					break;
+				default:
+					ok = false;
+					break;
+			}
+		}
+	}
+	return ok;
+}
+
+static bool
+clause_connects_rel(const RestrictInfo *ri, Index relid, Relids reached, Relids with_rel, const Index *map)
+{
+	bool		ok = !ri->pseudoconstant &&
+					 bms_is_member(relid, ri->required_relids) &&
+					 bms_overlap(ri->required_relids, reached) &&
+					 bms_is_subset(ri->required_relids, with_rel) &&
+					 !agg_node_may_raise((Node *) ri->clause) &&
+					 !contain_volatile_functions((Node *) ri->clause);
+
+	if (ok)
+		(void) sift_agg_remap_columns((Node *) ri->clause, map, &ok);
+	return ok;
+}
+
+static bool
+rel_connects_to_reached(PlannerInfo *root, RelOptInfo *cand, Relids reached, Index *map)
+{
+	Relids		with_rel = bms_add_member(bms_copy(reached), cand->relid);
+	List	   *eqs;
+	bool		connected = false;
+
+	map[cand->relid] = 1;
+	eqs = generate_join_implied_equalities(root, with_rel, reached, cand, NULL);
+	foreach_node(RestrictInfo, ri, eqs)
+		connected |= clause_connects_rel(ri, cand->relid, reached, with_rel, map);
+	if (!connected)
+		foreach_node(RestrictInfo, ri, cand->joininfo)
+			connected |= clause_connects_rel(ri, cand->relid, reached, with_rel, map);
+	map[cand->relid] = 0;
+	bms_free(with_rel);
+	return connected;
+}
+
+List *
+sift_agg_key_filter_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *rels)
+{
+	Relids		reached = NULL;
+	Index	   *map = palloc0(root->simple_rel_array_size * sizeof(Index));
+
+	foreach_node(RelOptInfo, rel, rels)
+	{
+		reached = bms_add_members(reached, rel->relids);
+		if (rel->relid > 0 && rel->relid < (Index) root->simple_rel_array_size)
+			map[rel->relid] = 1;
+	}
+	for (int d = 0; d < at; d++)
+	{
+		const SiftAggJoinDim *dim = &sh->dim[d];
+		bool		unsafe_sj = false;
+		bool		dim_ok = true;
+		bool		has_filter;
+		Relids		d_base;
+		Relids		d_reached;
+		List	   *cands = NIL;
+		int			r = -1;
+		bool		progress = true;
+
+		if (dim->lateral || dim->rel == NULL ||
+			(dim->mode != SAGG_J_INNER_EQUI && dim->mode != SAGG_J_SEMI_EQUI))
+			continue;
+		foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+		{
+			if (sj->jointype != JOIN_SEMI &&
+				(bms_overlap(sj->min_righthand, dim->rels) ||
+				 (sj->jointype == JOIN_FULL && bms_overlap(sj->min_lefthand, dim->rels)) ||
+				 (sj->ojrelid != 0 && bms_is_member(sj->ojrelid, dim->rels))))
+			{
+				unsafe_sj = true;
+				break;
+			}
+		}
+		if (unsafe_sj)
+			continue;
+		d_base = bms_difference(dim->rels, root->outer_join_rels);
+		has_filter = dim->mode == SAGG_J_SEMI_EQUI || bms_num_members(d_base) > 1;
+		while ((r = bms_next_member(d_base, r)) >= 0)
+		{
+			RelOptInfo *rel = r < root->simple_rel_array_size ? root->simple_rel_array[r] : NULL;
+
+			if (rel == NULL || !filter_rel_ok(root, rel))
+			{
+				dim_ok = false;
+				break;
+			}
+			if (rel->baserestrictinfo != NIL)
+				has_filter = true;
+			cands = lappend(cands, rel);
+		}
+		if (!dim_ok || !has_filter || cands == NIL)
+		{
+			bms_free(d_base);
+			list_free(cands);
+			continue;
+		}
+		d_reached = bms_copy(reached);
+		while (progress)
+		{
+			progress = false;
+			foreach_node(RelOptInfo, cand, cands)
+			{
+				if (bms_is_member(cand->relid, d_reached))
+					continue;
+				if (rel_connects_to_reached(root, cand, d_reached, map))
+				{
+					d_reached = bms_add_member(d_reached, cand->relid);
+					map[cand->relid] = 1;
+					progress = true;
+				}
+			}
+		}
+		if (bms_is_subset(d_base, d_reached))
+		{
+			bms_free(reached);
+			reached = d_reached;
+			foreach_node(RelOptInfo, cand, cands)
+				rels = list_append_unique_ptr(rels, cand);
+		}
+		else
+		{
+			foreach_node(RelOptInfo, cand, cands)
+				if (!bms_is_member(cand->relid, reached))
+					map[cand->relid] = 0;
+			bms_free(d_reached);
+		}
+		bms_free(d_base);
+		list_free(cands);
+	}
+	bms_free(reached);
+	pfree(map);
+	return rels;
+}
+
 /*
- * the keys the sub-select is run for: the rows of the first relation (the fact table) its own conditions keep (not those of the joins above it), crossed with the rows of the others, at most the
- * distinct values of the columns cols
+ * the keys the sub-select is run for: the rows of the first relation (the fact table) its own conditions keep (not those of the joins above it), crossed with the rows of any lateral /
+ * set-returning relations, at most the distinct values of the columns cols
  */
 double
 sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
@@ -351,7 +523,7 @@ sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
 	{
 		if (rel == fact)
 			continue;
-		if (rel->rtekind == RTE_FUNCTION)
+		if (rel->lateral_relids != NULL || rel->rtekind == RTE_FUNCTION)
 			rows *= Max(rel->rows, 1.0);
 		else if (rel->rtekind == RTE_RELATION && rel->tuples > 0)
 			rows *= Min(Max(rel->rows, 1.0) / rel->tuples, 1.0);

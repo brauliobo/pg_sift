@@ -813,6 +813,7 @@ key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols)
 		rels = list_append_unique_ptr(rels, rel);
 	}
 	rels = sift_agg_keys_filter_dims(root, sh, at, rels);
+	rels = sift_agg_key_filter_rels(root, sh, at, rels);
 	for (int d = 0; d < at; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
