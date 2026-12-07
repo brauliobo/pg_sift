@@ -94,3 +94,49 @@ RESET random_page_cost;
 
 DROP TABLE fx, fm, eg, dim_a;
 DROP FUNCTION answer(text), node_of(text), check_q(text);
+
+\if :testing
+RESET sift.test_create_format1;
+\endif
+RESET sift.agg_force;
+\ir test/common/sql/agg/base.sql
+\pset format unaligned
+
+CREATE TABLE repro_eg (entity_id int NOT NULL, group_id int NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX ON repro_eg (entity_id, group_id) WHERE deleted_at IS NULL;
+INSERT INTO repro_eg SELECT e, 1, NULL FROM generate_series(1, 20) e;
+INSERT INTO repro_eg SELECT e, 2, NULL FROM generate_series(11, 32) e;
+INSERT INTO repro_eg SELECT e, 4 + (e - 41) / 20, NULL FROM generate_series(33, 180) e;
+CREATE TABLE repro_fm (id int PRIMARY KEY, entity_id int NOT NULL, m jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO repro_fm
+SELECT i, CASE WHEN i = 100 THEN 999 ELSE 1 + i % 180 END,
+  jsonb_build_object('a', i % 7, 'b', CASE WHEN i = 100 THEN to_jsonb('x'::text) ELSE to_jsonb(i % 5) END)
+FROM generate_series(1, 30000) i;
+CREATE INDEX ON repro_fm USING sift_col (id, entity_id, m) WITH (paths = 'm.* int4');
+VACUUM ANALYZE repro_fm, repro_eg;
+
+SELECT $$SELECT count(*) AS n, count(g.group_id) AS matched FROM repro_fm f CROSS JOIN LATERAL jsonb_each(f.m) e
+  LEFT JOIN repro_eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.group_id < e.value::int4$$ AS join_query \gset
+SELECT pushed(:'join_query') AS sift_scan, runq(:'join_query', false) AS pg, runq(:'join_query', true) AS sift;
+
+SELECT replace(:'join_query', 'count(*) AS n, count(g.group_id) AS matched', 'sum(e.value::int4)') AS agg_query \gset
+SELECT pushed(:'agg_query') AS sift_scan, runq(:'agg_query', false) AS pg, runq(:'agg_query', true) AS sift;
+
+SELECT replace(:'join_query', 'LEFT JOIN', 'JOIN') AS inner_query \gset
+SELECT $$SELECT count(*) FROM repro_fm f CROSS JOIN LATERAL jsonb_each(f.m) e
+  WHERE EXISTS (SELECT 1 FROM repro_eg g WHERE g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.group_id < e.value::int4)$$ AS semi_query \gset
+SELECT label, runq(q, false) AS pg, runq(q, true) AS sift
+FROM (VALUES ('inner join', :'inner_query'), ('semi join', :'semi_query')) cases(label, q);
+
+UPDATE repro_fm SET entity_id = 101 WHERE id = 100;
+SELECT pushed(:'join_query') AS sift_scan, runq(:'join_query', false) AS pg, runq(:'join_query', true) AS sift;
+
+SELECT label, runq(q, false) AS pg, runq(q, true) AS sift
+FROM (VALUES ('inner join', :'inner_query'), ('semi join', :'semi_query')) cases(label, q);
+
+SELECT replace(:'join_query', 'g.group_id <', 'g.group_id > f.id AND g.group_id <') AS prior_qual_query \gset
+SELECT pushed(:'prior_qual_query') AS sift_scan, runq(:'prior_qual_query', false) AS pg, runq(:'prior_qual_query', true) AS sift;
+
+DROP TABLE repro_fm, repro_eg;
+DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);
+\pset format aligned

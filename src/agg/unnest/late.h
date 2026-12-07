@@ -17,7 +17,7 @@
 
 /* The items of the statement p plans, (filter, args) of each key and aggregate that reads the element, (true) of one that reads what a pair does not hold (NIL: no column of the element is computed late); *ok is false when a FILTER reading foreign columns gates a late column */
 extern List *sift_agg_late_probe_plan(const AggPlan *p, bool *ok);
-/* A key, ON condition or residual condition of the join of x reads a column of the element computed late: PostgreSQL evaluates it for every pair (SiftAggExt.late_joined) */
+/* A key, ON condition or residual condition of the join of x reads a column of the element computed late (SiftAggExt.late_joined) */
 extern bool sift_agg_late_joined(const SiftAggExt *x);
 /* The quals of the element of p as the statement has them, over the member (SiftAggExt.late_where) */
 extern List *sift_agg_late_where_plan(const AggPlan *p);

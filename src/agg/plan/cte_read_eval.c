@@ -740,7 +740,8 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 {
 	ListCell   *lc;
 	const bool	single_rel_no_qual = uncond && chk->hasAggs && chk->havingQual == NULL && chk->jointree != NULL &&
-		chk->jointree->quals == NULL && list_length(chk->jointree->fromlist) == 1 && IsA(linitial(chk->jointree->fromlist), RangeTblRef);
+		chk->jointree->quals == NULL && list_length(chk->jointree->fromlist) == 1 && IsA(linitial(chk->jointree->fromlist), RangeTblRef) &&
+		bms_is_member(linitial_node(RangeTblRef, chk->jointree->fromlist)->rtindex, reach_rtis);
 	PreaggRaiseCx pcx = {.chk = chk,.skip_plain_agg = single_rel_no_qual};
 
 	*need_fence = false; *only_jsonb = true;

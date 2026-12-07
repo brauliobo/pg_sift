@@ -31,6 +31,7 @@ typedef struct SiftUnDeriveIns
 	int			ncols;
 	int			nel;
 	int			nderive;
+	const SiftAggXElem *late_elem;
 	int			nin[SIFT_AGG_MAX_DERIVE];
 	const int  *in[SIFT_AGG_MAX_DERIVE];
 } SiftUnDeriveIns;

@@ -109,8 +109,9 @@ static int
 slot_raising(const SiftUnDeriveIns *di, int slot, ErrorData *const *read)
 {
 	const int	k = slot - di->ncols - di->nel;
-	const bool	elem = slot >= di->ncols && slot < di->ncols + di->nel;
-	int			col = elem ? (read[di->ncols] != NULL ? di->ncols : -1) : slot >= 0 && slot < di->ncols && read[slot] != NULL ? slot : -1;
+	const int	el = slot - di->ncols;
+	const bool	elem = el >= 0 && el < di->nel && (di->late_elem == NULL || sift_agg_elem_late(di->late_elem, el));
+	int			col = slot >= 0 && slot < di->ncols && read[slot] != NULL ? slot : elem && read[di->ncols] != NULL ? di->ncols : -1;
 
 	for (int c = 0; col < 0 && k >= 0 && k < di->nderive && c < di->nin[k]; c++)
 		col = slot_raising(di, di->in[k][c], read);
@@ -232,23 +233,30 @@ key_raising(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, int d, ErrorData
 	return col;
 }
 
-SiftAggPipeGate
-sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
+static void
+join_reads(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, SiftAggPipeGate *g)
 {
 	const SiftAggExt *x = pipe->spec->ext;
-	SiftAggPipeGate g = {.raise = raise_read,.raise_arg = read,.derive_on = on};
 	int			col;
 
-	join_on(pipe, di, on);
 	if (x->series.lo > 0 && (col = vars_raising(pipe, di, list_make2(list_nth(x->kexpr, x->series.lo - 1), list_nth(x->kexpr, x->series.hi - 1)), read)) >= 0)
 		ThrowErrorData(read[col]);
 	for (int d = 0; d < x->ndims; d++)
-		g.key_col[d] = key_raising(pipe, di, d, read) + 1;
+		g->key_col[d] = key_raising(pipe, di, d, read) + 1;
+	for (int d = -1; d < x->ndims; d++)
+		g->first[d + 1] = first_read(pipe, di, d < 0 ? x->resid : x->on[d], read, &g->first_col[d + 1]);
+}
+
+SiftAggPipeGate
+sift_un_late_row_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorData *const *read, bool *on)
+{
+	SiftAggPipeGate g = {.raise = raise_read,.raise_arg = read,.derive_on = on};
+
+	join_on(pipe, di, on);
+	join_reads(pipe, di, read, &g);
 	sift_un_derive_clear(di, read, on);
 	g.groups_col = groups_raising(pipe, di, read);
 	g.raise_groups = g.groups_col >= 0;
-	for (int d = -1; d < x->ndims; d++)
-		g.first[d + 1] = first_read(pipe, di, d < 0 ? x->resid : x->on[d], read, &g.first_col[d + 1]);
 	return g;
 }
 
@@ -549,8 +557,6 @@ typedef struct LatePair
 	const SiftUnEmit *em;
 	uint32		member;
 	ErrorData  *err;
-	SiftAggBatchFn sink;
-	void	   *sink_arg;
 } LatePair;
 
 static void
@@ -561,8 +567,8 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 	if (bs->n_active == 0)
 		return;
 	sift_agg_late_probe_check(lp->em->probe, lp->em->econtext, lp->member, lp->err);
-	if (lp->sink != NULL)
-		lp->sink(lp->sink_arg, bs, keyvec, argvec);
+	if (lp->em->pipe->sink != NULL)
+		lp->em->pipe->sink(lp->em->pipe->sink_arg, bs, keyvec, argvec);
 	else
 		sift_agg_group_update(lp->em->pipe->group, bs, keyvec, argvec);
 }
@@ -570,26 +576,35 @@ reach_late(void *arg, const SiftBatchSel *bs, SiftVec *const *keyvec, SiftVec *c
 static void
 emit_late_pair(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k, ErrorData *err)
 {
-	LatePair	lp = {em, k, err, em->pipe->sink, em->pipe->sink_arg};
-	const SiftUnDeriveIns di = sift_un_emit_derive_ins(em);
+	const SiftAggPipeGate *outer = em->pipe->gate;
+	SiftUnDeriveIns di = sift_un_emit_derive_ins(em);
+	LatePair	lp = {em, k, err};
+	ErrorData  *read[SIFT_AGG_MAX_COLS + 1] = {0};
 	bool		on[SIFT_AGG_MAX_DERIVE];
 	bool	   *off = palloc(Max(em->pipe->njoined, 1) * sizeof(bool));
-	SiftAggPipeGate g;
+	SiftAggPipeGate g = sift_un_late_pair_gate(em->pipe, &em->x->elem, &di, on, off);
 
-	if (em->x->late_joined)
-		ThrowErrorData(err);
-	g = sift_un_late_pair_gate(em->pipe, &em->x->elem, &di, on, off);
-	for (int j = 0; em->pipe->gate->derive_on != NULL && j < di.nderive; j++)
-		on[j] &= em->pipe->gate->derive_on[j];
-	if (em->pipe->gate->raise != NULL)
+	for (int j = 0; outer->derive_on != NULL && j < di.nderive; j++)
+		on[j] &= outer->derive_on[j];
+	if (outer->raise != NULL)
 	{
-		g = *em->pipe->gate;
+		Assert(outer->raise == raise_read);
+		memcpy(read, outer->raise_arg, di.ncols * sizeof(ErrorData *));
+		g = *outer;
 		g.derive_on = on;
 	}
 	else
 	{
 		g.reach = reach_late;
 		g.reach_arg = &lp;
+	}
+	if (em->x->late_joined)
+	{
+		read[di.ncols] = err;
+		di.late_elem = &em->x->elem;
+		g.raise = raise_read;
+		g.raise_arg = read;
+		join_reads(em->pipe, &di, read, &g);
 	}
 	em->pidx[0] = row;
 	em->eidx[0] = k;

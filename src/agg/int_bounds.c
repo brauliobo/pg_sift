@@ -277,7 +277,7 @@ range_of(Node *n, Range *r, const Rows *rows)
 				narrow_any((const ScalarArrayOpExpr *) c, (const Var *) n, r);
 			else
 				narrow(c, (const Var *) n, r);
-		return true;
+		return r->lo <= r->hi;
 	}
 	if (IsA(n, Const) && (((Const *) n)->consttype == INT2OID || ((Const *) n)->consttype == INT4OID || ((Const *) n)->consttype == INT8OID))
 	{
@@ -310,7 +310,7 @@ agg_int_op_overflows(const char *name, List *args, Node *quals, List *rtable)
 	max = widest == '8' ? PG_INT64_MAX : widest == '4' ? PG_INT32_MAX : PG_INT16_MAX;
 	for (int i = 0; w != 0 && i < lengthof(ops); i++)
 		hit |= strcmp(op, ops[i]) == 0;
-	return hit && !(op_range(op, args, &r, &rows) && r.lo >= -max - 1 && r.hi <= max);
+	return hit && !(op_range(op, args, &r, &rows) && r.lo <= r.hi && r.lo >= -max - 1 && r.hi <= max);
 }
 
 bool
@@ -334,7 +334,7 @@ agg_int_expr_in(Node *n, int64 lo, int64 hi, Node *quals, List *rtable)
 	const Rows	rows = {quals, rtable};
 	Range		r;
 
-	return n != NULL && !contain_volatile_functions(n) && range_of(n, &r, &rows) && r.lo >= lo && r.hi <= hi;
+	return n != NULL && !contain_volatile_functions(n) && range_of(n, &r, &rows) && r.lo <= r.hi && r.lo >= lo && r.hi <= hi;
 }
 
 bool

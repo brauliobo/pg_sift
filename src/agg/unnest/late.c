@@ -292,7 +292,7 @@ sift_agg_late_probe_plan(const AggPlan *p, bool *ok)
 	Node	   *having;
 
 	*ok = true;
-	if (!has_late_column(&p->xseed->elem) || p->xseed->late_joined)
+	if (!has_late_column(&p->xseed->elem))
 		return NIL;
 	if (p->elem_rel == NULL)
 		return list_make1(always());

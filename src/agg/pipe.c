@@ -614,7 +614,7 @@ pairs_pass(SiftAggPipe *p, SiftAggPipeBatch *b)
 	}
 	if (p->gate->late_row != NULL && bs->n_active > 0)
 		ThrowErrorData(p->gate->late_row);
-	if (p->semi_seen != NULL && bs->n_active > 0 && p->gate->raise == NULL)
+	if (p->semi_seen != NULL && bs->n_active > 0 && (p->gate->raise == NULL || p->gate->reach != NULL))
 		semi_once(p, b);
 	return bs->n_active > 0;
 }
@@ -755,12 +755,10 @@ reach_groups_rowwise(SiftAggPipe *p, SiftAggPipeBatch *b, SiftBatchSel *bs)
 static void
 reach_groups(SiftAggPipe *p, SiftAggPipeBatch *b)
 {
-	if (p->gate->raise != NULL)
-	{
-		if (p->gate->raise_groups)
-			p->gate->raise(p->gate->raise_arg, p->gate->groups_col);
+	if (p->gate->raise_groups)
+		p->gate->raise(p->gate->raise_arg, p->gate->groups_col);
+	if (p->gate->raise != NULL && p->gate->reach == NULL)
 		return;
-	}
 	if (p->row_jexpr && b->bs->n_active > 1)
 	{
 		reach_groups_rowwise(p, b, b->bs);
