@@ -32,6 +32,7 @@ TESTING_REGRESS += bm25/query/regex_long_prefix
 TESTING_REGRESS += bm25/rank/ties_parallel_spill
 TESTING_REGRESS += bm25/rank_par_ties_stream
 TESTING_REGRESS += bm25/read/%
+TESTING_REGRESS += bm25/scan/prefetch
 TESTING_REGRESS += bm25/store/%
 TESTING_REGRESS += bm25/store/sweep_runs
 TESTING_REGRESS += bm25/tidbridge

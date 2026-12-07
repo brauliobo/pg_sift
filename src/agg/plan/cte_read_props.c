@@ -760,14 +760,17 @@ remap_seen_lhs_mutator(Node *n, RemapSeenCx *cx)
 		return NULL;
 	if (IsA(n, Var))
 	{
-		const Var  *v = (const Var *) n;
+		Var *v = (Var *) n;
 		const TargetEntry *te;
 		const Node *e;
 
 		if (v->varlevelsup != 0 || v->varno != cx->cur_rti)
 		{
+			Var *outer = copyObject(v);
+
+			outer->varlevelsup++;
 			cx->other = true;
-			return copyObject(n);
+			return (Node *) outer;
 		}
 		if (v->varattno <= 0 ||
 			(te = get_tle_by_resno((List *) cx->sub_tlist, v->varattno)) == NULL || te->resjunk)
@@ -865,7 +868,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 			Node	   *folded = NULL;
 			bool		dup = false;
 
-			if (!rcx.ok || mapped == NULL || !sift_cte_fold_spine_expr(mapped, &folded) ||
+			if (!rcx.ok || mapped == NULL || !sift_cte_fold_spine_expr_at_depth(mapped, &folded, path_len + 1) ||
 				!contain_vars_of_level(folded, 0))
 			{
 				list_free(other_seen); list_free(next_seen); list_free(seen_lhs);

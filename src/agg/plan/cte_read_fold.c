@@ -1,0 +1,93 @@
+#include "postgres.h"
+
+#include "access/parallel.h"
+#include "access/transam.h"
+#include "access/xact.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+
+#include "agg/agg.h"
+#include "agg/plan/cte_read_int.h"
+#include "agg/safety.h"
+#include "core/sift.h"
+#include "core/subxact.h"
+
+typedef enum FoldMode { FOLD_BEST_EFFORT, FOLD_REQUIRED, FOLD_SPINE } FoldMode;
+
+typedef struct FoldConstsCtx { Node *n; Node *out; } FoldConstsCtx;
+
+static void fold_consts_cb(void *arg) { FoldConstsCtx *ctx = arg; ctx->out = eval_const_expressions(NULL, ctx->n); }
+static bool
+has_user_func_walker(Node *n, void *cx)
+{
+	if (n == NULL || sift_const_list(n))
+		return false;
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+
+		if (f->funcid >= FirstNormalObjectId && f->funcid != sift_catalog()->json_build_object_func)
+			return true;
+	}
+	if (IsA(n, CoerceViaIO))
+	{
+		const CoerceViaIO *cv = (const CoerceViaIO *) n;
+
+		if (cv->resulttype >= FirstNormalObjectId || exprType((Node *) cv->arg) >= FirstNormalObjectId)
+			return true;
+	}
+	if (IsA(n, RowCompareExpr))
+		foreach_oid(op, ((const RowCompareExpr *) n)->opnos)
+			if (op >= FirstNormalObjectId)
+				return true;
+	return IsA(n, CoerceToDomain) ||
+		((IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr)) && ((const OpExpr *) n)->opno >= FirstNormalObjectId) ||
+		(IsA(n, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) n)->opno >= FirstNormalObjectId) ||
+		(IsA(n, Query) ? cx != NULL : expression_tree_walker(n, has_user_func_walker, cx));
+}
+
+/* Fold in a subtransaction, as even a branch the outer planner can drop may raise here. */
+static bool
+fold_consts(Node *n, Node **out, FoldMode mode, int depth)
+{
+	FoldConstsCtx ctx = {.n = n,.out = n};
+	ErrorData  *e;
+
+	*out = n;
+	if (n == NULL)
+		return true;
+	if (mode == FOLD_SPINE && (sift_cte_planner_replaces(n, NULL) || agg_node_has_outer_ref(n, depth) ||
+				  contain_volatile_functions(n) || !sift_cte_no_sql_func(n)))
+		return false;
+	if (has_user_func_walker(n, mode == FOLD_SPINE ? &mode : NULL))
+		return mode == FOLD_BEST_EFFORT;
+	if (IsParallelWorker() || !IsTransactionState())
+		return false;
+	e = sift_run_in_subxact(fold_consts_cb, &ctx, NULL, NULL, 0);
+	if (e != NULL)
+		return (FreeErrorData(e), false);
+	*out = ctx.out;
+	return true;
+}
+
+bool sift_cte_fold_consts(Node *n, Node **out) { return fold_consts(n, out, FOLD_BEST_EFFORT, 0); }
+bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth) { return fold_consts(n, out, FOLD_SPINE, depth); }
+bool sift_cte_fold_spine_expr(Node *n, Node **out) { return sift_cte_fold_spine_expr_at_depth(n, out, 0); }
+
+/* Fold the outputs, WHERE and HAVING before proving what a reader evaluates. */
+Query *
+sift_cte_folded_query(const Query *q)
+{
+	Query	   *f;
+	List	   *parts;
+
+	if (!fold_consts((Node *) list_make3(q->targetList, q->jointree->quals, q->havingQual), (Node **) &parts, FOLD_REQUIRED, 0))
+		return NULL;
+	f = palloc(sizeof(Query));
+	*f = *q;
+	f->targetList = linitial(parts);
+	f->jointree = makeFromExpr(q->jointree->fromlist, lsecond(parts));
+	f->havingQual = lthird(parts);
+	return f;
+}

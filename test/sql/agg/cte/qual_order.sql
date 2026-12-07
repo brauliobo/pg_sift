@@ -212,6 +212,34 @@ CROSS JOIN LATERAL (SELECT format(template, 'spine_fold_' || am,
 	'CASE WHEN true THEN 0 ELSE CASE WHEN b.dt OPERATOR(pg_temp.===) 2024 THEN b.dt ELSE b.dt END END') AS q) stmt
 ORDER BY am, n;
 
+SET sift.agg_force = on;
+SELECT am, label, pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN (VALUES
+	(1, 'T2a dead SELECT target', $q$
+		WITH base_facts AS MATERIALIZED (SELECT grp, 1 / val AS x FROM %I)
+		SELECT (CASE WHEN true THEN count(*) WHEN grp OPERATOR(pg_temp.===) 1 THEN sum(x) END)::text
+		FROM base_facts GROUP BY grp
+	$q$),
+	(2, 'T2b dead HAVING', $q$
+		WITH base_facts AS MATERIALIZED (SELECT grp, 1 / val AS x FROM %I)
+		SELECT count(*)::text FROM base_facts GROUP BY grp
+		HAVING CASE WHEN true THEN true WHEN grp OPERATOR(pg_temp.===) 1 THEN sum(x) > 0 END
+	$q$),
+	(3, 'T2c dead window wrapper branch', $q$
+		WITH base_facts AS MATERIALIZED (SELECT grp, dt FROM %I WHERE 1 / val > 0),
+		win AS (SELECT grp, dt, count(*) OVER (PARTITION BY grp) AS n FROM base_facts GROUP BY grp, dt),
+		wrap AS (
+			SELECT CASE WHEN true THEN grp WHEN dt OPERATOR(pg_temp.===) 2024 THEN dt END AS fake_grp, n
+			FROM win
+		)
+		SELECT n::text FROM wrap WHERE fake_grp = 2
+	$q$)
+) cases(n, label, template)
+CROSS JOIN LATERAL (SELECT format(template, 'spine_fold_' || am) AS q) stmt
+ORDER BY am, n;
+RESET sift.agg_force;
+
 CREATE FUNCTION pg_temp.spine_pushes(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN

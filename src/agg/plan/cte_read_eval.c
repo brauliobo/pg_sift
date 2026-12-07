@@ -1,11 +1,8 @@
 /*
- * agg/plan/cte_read_eval.c - query folding, column-read extraction, and row-preservation checks for agg/plan/cte_read.c.
+ * agg/plan/cte_read_eval.c - column-read extraction, and row-preservation checks for agg/plan/cte_read.c.
  */
 #include "postgres.h"
 
-#include "access/parallel.h"
-#include "access/transam.h"
-#include "access/xact.h"
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_language_d.h"
 #include "catalog/pg_proc.h"
@@ -34,64 +31,6 @@
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "core/sift.h"
-#include "core/subxact.h"
-
-typedef struct FoldConstsCtx { Node *n; Node *out; } FoldConstsCtx;
-
-static void fold_consts_cb(void *arg) { FoldConstsCtx *ctx = arg; ctx->out = eval_const_expressions(NULL, ctx->n); }
-static bool
-has_user_func_walker(Node *n, void *cx)
-{
-	return n != NULL && !sift_const_list(n) &&
-		((IsA(n, FuncExpr) && ((const FuncExpr *) n)->funcid >= FirstNormalObjectId) ||
-		 ((IsA(n, OpExpr) || IsA(n, DistinctExpr) || IsA(n, NullIfExpr)) && ((const OpExpr *) n)->opno >= FirstNormalObjectId) ||
-		 (IsA(n, ScalarArrayOpExpr) && ((const ScalarArrayOpExpr *) n)->opno >= FirstNormalObjectId) ||
-		 (IsA(n, CoerceViaIO) && ((const CoerceViaIO *) n)->resulttype >= FirstNormalObjectId) ||
-		 (IsA(n, Query) ? cx != NULL : expression_tree_walker(n, has_user_func_walker, cx)));
-}
-
-/* Fold in a subtransaction, as even a branch the outer planner can drop may raise here. */
-static bool
-fold_consts(Node *n, Node **out, bool spine, int depth)
-{
-	FoldConstsCtx ctx = {.n = n,.out = n};
-	ErrorData  *e;
-
-	*out = n;
-	if (spine && n != NULL && (sift_cte_planner_replaces(n, NULL) || agg_node_has_outer_ref(n, depth) ||
-				  contain_volatile_functions(n) || !sift_cte_no_sql_func(n)))
-		return false;
-	if (n == NULL || has_user_func_walker(n, spine ? &spine : NULL))
-		return n == NULL || !spine;
-	if (IsParallelWorker() || !IsTransactionState())
-		return false;
-	e = sift_run_in_subxact(fold_consts_cb, &ctx, NULL, NULL, 0);
-	if (e != NULL)
-		return (FreeErrorData(e), false);
-	*out = ctx.out;
-	return true;
-}
-
-bool sift_cte_fold_consts(Node *n, Node **out) { return fold_consts(n, out, false, 0); }
-bool sift_cte_fold_spine_expr_at_depth(Node *n, Node **out, int depth) { return fold_consts(n, out, true, depth); }
-bool sift_cte_fold_spine_expr(Node *n, Node **out) { return sift_cte_fold_spine_expr_at_depth(n, out, 0); }
-
-/* q with its outputs, WHERE and HAVING folded (sift_cte_fold_consts), the parts the planner keeps of them; NULL when folding raised */
-Query *
-sift_cte_folded_query(const Query *q)
-{
-	Query	   *f;
-	List	   *parts;
-
-	if (!sift_cte_fold_consts((Node *) list_make3(q->targetList, q->jointree->quals, q->havingQual), (Node **) &parts))
-		return NULL;
-	f = palloc(sizeof(Query));
-	*f = *q;
-	f->targetList = linitial(parts);
-	f->jointree = makeFromExpr(q->jointree->fromlist, lsecond(parts));
-	f->havingQual = lthird(parts);
-	return f;
-}
 
 typedef struct ColRefs
 {

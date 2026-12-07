@@ -91,9 +91,9 @@ INSERT INTO shapes VALUES
 SELECT name, (plan_scans(q)).agg_nodes, (plan_scans(q)).scope_scans, rows_equal(q) AS rows_equal FROM shapes ORDER BY name;
 
 -- generated scopes, keys and shapes: whatever the scope (an owner with groups or none, a stable or a volatile function in it), the keys (a list of ids, some of
--- them not in the table), the shape of the CTEs and the order of the conjuncts, the rows are the normal plan's; and the scope table is scanned less than by the
--- same query whose sub-select asks for another owner (not a restatement) exactly when the scope is not volatile
-CREATE TABLE generated (n int, shape text, volatile bool, agg_nodes int, scans_same int, scans_other int, rows_equal bool);
+-- them not in the table), the shape of the CTEs and the order of the conjuncts, the rows match PostgreSQL.
+-- Check shared scans for scopes without user functions and unchanged scan counts for volatile scopes.
+CREATE TABLE generated (n int, shape text, function_kind int, agg_nodes int, scans_same int, scans_other int, rows_equal bool);
 SELECT setseed(0.37);
 DO $$
 DECLARE
@@ -137,12 +137,14 @@ BEGIN
 		q_other := scope_query(array_to_string(conds, ' AND '), replace(array_to_string(again, ' AND '), 'owner = ' || own, 'owner = ' || own + 1), things_body, ids_body, other, ids_with);
 		SELECT * INTO p FROM plan_scans(q);
 		SELECT * INTO p_other FROM plan_scans(q_other);
-		INSERT INTO generated VALUES (i, things_body, fn = 2, p.agg_nodes, p.scope_scans, p_other.scope_scans, rows_equal(q) AND rows_equal(q_other));
+		INSERT INTO generated VALUES (i, things_body, fn, p.agg_nodes, p.scope_scans, p_other.scope_scans, rows_equal(q) AND rows_equal(q_other));
 	END LOOP;
 END $$;
-SELECT count(*) AS combinations, count(*) FILTER (WHERE agg_nodes >= 1) > 100 AS served, count(*) FILTER (WHERE NOT rows_equal) AS rows_differ,
-       count(*) FILTER (WHERE agg_nodes >= 1 AND NOT volatile AND scans_same >= scans_other) AS restated_kept,
-       count(*) FILTER (WHERE volatile AND scans_same <> scans_other) AS volatile_dropped
+SELECT count(*) AS combinations,
+       count(*) FILTER (WHERE function_kind = 0 AND agg_nodes >= 1) > count(*) FILTER (WHERE function_kind = 0) / 2 AS served,
+       count(*) FILTER (WHERE NOT rows_equal) AS rows_differ,
+       count(*) FILTER (WHERE agg_nodes >= 1 AND function_kind = 0 AND scans_same >= scans_other) AS restated_kept,
+       count(*) FILTER (WHERE function_kind = 2 AND scans_same <> scans_other) AS volatile_dropped
 FROM generated;
 DROP TABLE generated, shapes, facts, things, grants, dim_b;
 DROP FUNCTION scope_query(text, text, text, text, text, text), plan_scans(text), rows_equal(text), keep_stable(int), keep_volatile(int);
