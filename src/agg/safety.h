@@ -67,6 +67,7 @@ extern bool agg_node_may_raise(Node *n);
 /* Non-volatile, no sub-plans, and cannot raise */
 extern bool agg_node_quiet(Node *n);
 extern bool agg_plan_skip_unsafe(const struct Plan *plan);
+extern bool agg_probed_lookup_skip_unsafe(const struct Plan *plan, bool probed);
 /* The same for the query of a CTE, whose scans of the CTEs of the levels above it the caller walks itself (agg/plan/cte.c); agg_node_may_raise takes those for raising */
 extern bool agg_cte_query_may_raise(Node *n);
 extern bool agg_cte_query_may_raise_except(Node *n, const List *quiet_ctes);

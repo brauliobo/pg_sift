@@ -242,4 +242,40 @@ CROSS JOIN LATERAL (SELECT format($q$
 $q$, 'spine_fold_' || am) AS q) stmt
 ORDER BY am;
 
+SELECT am, label, pg_temp.spine_pushes(q) AS pushes,
+       pg_temp.spine_result(q, false, NULL) AS postgres,
+       pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES ('col'), ('table')) access(am)
+CROSS JOIN (VALUES
+	(1, 'nested spine', ''),
+	(2, 'filtered spine date', 'WHERE dt = DATE ''2025-01-02''')
+) cases(n, label, spine_filter)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH periods(period, rng) AS NOT MATERIALIZED (
+		VALUES ('current', daterange('2025-01-01', '2025-03-01')),
+		       ('previous', daterange('2024-01-01', '2024-03-01'))
+	),
+	all_dates AS (
+		SELECT period, generate_series(lower(rng) + 1, upper(rng) - 1, INTERVAL '1 month')::date AS dt
+		FROM periods
+	),
+	base_facts AS MATERIALIZED (
+		SELECT p.period, date_trunc('month', f.event_date::timestamp)::date + 1 AS dt
+		FROM %I f JOIN periods p ON f.event_date <@ p.rng
+		WHERE f.event_date >= DATE '2024-01-01' AND f.event_date < DATE '2025-03-01'
+	),
+	mapped_agg AS (SELECT period, dt, count(*) AS n FROM base_facts GROUP BY 1, 2),
+	grouped AS (
+		SELECT period, dt, sum(n) AS n
+		FROM (
+			SELECT ad.period, ad.dt, m.n
+			FROM all_dates ad LEFT JOIN mapped_agg m ON m.period = ad.period AND m.dt = ad.dt
+		) s
+		GROUP BY 1, 2
+	),
+	trended AS (SELECT * FROM grouped WHERE period = 'current')
+	SELECT format('%%s:%%s', to_char(dt, 'YYYY-MM-DD'), n) FROM trended %s ORDER BY dt
+$q$, 'spine_fold_' || am, spine_filter) AS q) stmt
+ORDER BY am, n;
+
 DROP TABLE spine_fold_col, spine_fold_table;

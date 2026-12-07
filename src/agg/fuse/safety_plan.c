@@ -640,6 +640,50 @@ agg_plan_skip_unsafe(const Plan *plan)
 	return (plan != NULL && !bms_is_empty(plan->extParam)) || sift_agg_fuse_plan_may_raise(&w, plan, 0);
 }
 
+static bool
+probed_join_skip_unsafe(const NestLoop *loop)
+{
+	const Plan *join = &loop->join.plan;
+	const Plan *outer = outerPlan(loop);
+	const Plan *inner = innerPlan(loop);
+	Bitmapset  *params = NULL;
+	PlanRaiseWalk w = {.reject_volatile = true};
+	bool		local_params;
+
+	if (loop->join.jointype != JOIN_INNER || loop->join.joinqual != NIL ||
+		join->qual != NIL || join->initPlan != NIL || !agg_node_quiet((Node *) join->targetlist) ||
+		outer == NULL || !IsA(outer, CustomScan) || !sift_has_agg_spec((const CustomScan *) outer) ||
+		outer->qual != NIL || outer->initPlan != NIL || !bms_is_empty(outer->extParam) ||
+		!agg_node_quiet((Node *) outer->targetlist) || inner == NULL)
+		return true;
+	foreach_node(NestLoopParam, p, loop->nestParams)
+		if (!agg_node_quiet((Node *) p->paramval))
+			return true;
+	foreach_node(NestLoopParam, p, loop->nestParams)
+		params = bms_add_member(params, p->paramno);
+	local_params = bms_is_subset(inner->extParam, params);
+	bms_free(params);
+	return !local_params || sift_agg_fuse_plan_may_raise(&w, inner, 0);
+}
+
+bool
+agg_probed_lookup_skip_unsafe(const Plan *plan, bool probed)
+{
+	const Plan *lookup = plan;
+
+	if (plan == NULL || !probed)
+		return agg_plan_skip_unsafe(plan);
+	if (!bms_is_empty(plan->extParam))
+		return true;
+	while (IsA(lookup, SubqueryScan))
+	{
+		if (lookup->qual != NIL || lookup->initPlan != NIL || !agg_node_quiet((Node *) lookup->targetlist))
+			return true;
+		lookup = ((const SubqueryScan *) lookup)->subplan;
+	}
+	return IsA(lookup, NestLoop) ? probed_join_skip_unsafe((const NestLoop *) lookup) : agg_plan_skip_unsafe(plan);
+}
+
 bool
 sift_agg_fuse_plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 									  uint8 target_raise_mask, bool check_siblings)

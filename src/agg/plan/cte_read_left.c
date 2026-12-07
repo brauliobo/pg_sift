@@ -377,14 +377,12 @@ sift_cte_spine_series_leaf(const Query *top, const List *stack, const Node *n)
 }
 
 bool
-sift_cte_left_column_nonconstant(Query *q, const RangeTblRef *leaf, AttrNumber column)
+sift_cte_left_column_nonconstant(const Query *q, const List *stack, const RangeTblRef *leaf, AttrNumber column)
 {
-	List	   *stack = list_make1(q);
 	Bitmapset  *tracked = bms_make_singleton(column);
 	bool		nonconstant = left_nonempty_walk(q, stack, (const Node *) leaf, CTE_SPINE_NONCONSTANT, tracked);
 
 	bms_free(tracked);
-	list_free(stack);
 	return nonconstant;
 }
 

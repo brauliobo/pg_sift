@@ -84,7 +84,7 @@ WITH (
 );
 ANALYZE t_10f_facts;
 
-CREATE FUNCTION pg_temp.check_10f(tag text, q text, want_two bool, min_preagg int, max_preagg int DEFAULT 999999, check_no_sort bool DEFAULT true, want_lookup bool DEFAULT NULL)
+CREATE FUNCTION pg_temp.check_10f(tag text, q text, want_two bool, min_preagg int, max_preagg int DEFAULT 999999, check_no_sort bool DEFAULT true, want_lookup bool DEFAULT NULL, lookup_rel text DEFAULT 't_10f_lmap')
 RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -99,7 +99,7 @@ DECLARE
 BEGIN
   SET LOCAL sift.enable_agg = on;
   SELECT seq_scan + coalesce(idx_scan, 0) INTO lookup_before
-    FROM pg_stat_xact_user_tables WHERE relid = 't_10f_lmap'::regclass;
+    FROM pg_stat_xact_user_tables WHERE relid = lookup_rel::regclass;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
     IF l ~ 'Custom Scan \(Sift Two-Level Aggregate\)' THEN has_two := true; END IF;
     IF l ~ 'Input Aggregate Count: 3' THEN has_three_arms := true; END IF;
@@ -107,7 +107,7 @@ BEGIN
     preagg_n := preagg_n + coalesce(substring(l from 'Pre-Aggregated Granules:\s*(\d+)')::int, 0);
   END LOOP;
   SELECT seq_scan + coalesce(idx_scan, 0) INTO lookup_after
-    FROM pg_stat_xact_user_tables WHERE relid = 't_10f_lmap'::regclass;
+    FROM pg_stat_xact_user_tables WHERE relid = lookup_rel::regclass;
   IF want_lookup IS NOT NULL AND (NOT has_three_arms OR (lookup_after > lookup_before) IS DISTINCT FROM want_lookup) THEN
     RAISE EXCEPTION '% lookup scan mismatch: scans=%', tag, lookup_after - lookup_before;
   END IF;
@@ -132,8 +132,8 @@ BEGIN
 END $$;
 
 -- P1: 1-elem-dim & 2-elem-dim per-fact two-level aggregate on mapped rows + unmapped fallback (all 3 arms use two_preagg)
-CREATE FUNCTION pg_temp.check_10f_mapped(tag text, all_mapped bool, min_preagg int, max_preagg int, want_lookup bool)
-RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
+CREATE FUNCTION pg_temp.mapped_10f_query(all_mapped bool)
+RETURNS text
 LANGUAGE plpgsql AS $$
 DECLARE
   q text := $q$
@@ -224,8 +224,15 @@ BEGIN
     q := replace(q, 'daterange(''2025-07-01'', ''2025-12-31''', 'daterange(''2025-01-01'', ''2025-12-31''');
     q := replace(q, 'daterange(''2025-01-01'', ''2025-06-30''', 'daterange(''2024-01-01'', ''2024-12-31''');
   END IF;
-  RETURN QUERY SELECT * FROM pg_temp.check_10f(tag, q, true, min_preagg, max_preagg, true, want_lookup);
+  RETURN q;
 END $$;
+
+CREATE FUNCTION pg_temp.check_10f_mapped(tag text, all_mapped bool, min_preagg int, max_preagg int, want_lookup bool)
+RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
+LANGUAGE sql AS $$
+  SELECT * FROM pg_temp.check_10f(tag, pg_temp.mapped_10f_query(all_mapped),
+    true, min_preagg, max_preagg, true, want_lookup)
+$$;
 
 CREATE FUNCTION pg_temp.check_10f_lookup_error(
   qual text, expected_state text, init_scan text DEFAULT NULL, direct_on bool DEFAULT false
@@ -326,6 +333,37 @@ SELECT 'F2' AS format, pg_temp.check_10f_lookup_error('1 / bad_div > 0', '22012'
        pg_temp.check_10f_lookup_error('bad_i4 + 1 > 0', '22003') AS overflow;
 ALTER TABLE t_10f_lmap SET (parallel_workers = 2);
 SELECT 'F2' AS format, * FROM pg_temp.check_10f_initplan_errors();
+
+CREATE FUNCTION pg_temp.probed_10f_state(qual text, enabled bool) RETURNS text
+LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('sift.enable_agg', enabled::text, true);
+  EXECUTE replace(replace(pg_temp.mapped_10f_query(false),
+    'WHERE mapped_cat IS NOT NULL', 'WHERE mapped_cat IS NOT NULL AND ' || qual),
+    't_10f_lmap', 't_10f_probe');
+  RETURN '00000';
+EXCEPTION WHEN division_by_zero THEN
+  RETURN SQLSTATE;
+END $$;
+
+BEGIN;
+CREATE TEMP TABLE t_10f_probe (LIKE t_10f_lmap INCLUDING ALL) ON COMMIT DROP;
+INSERT INTO t_10f_probe TABLE t_10f_lmap;
+INSERT INTO t_10f_probe (etype, src_cat, src_sub, mapped_cat, mapped_sub)
+SELECT 'z', i::text, 'pad', 'pad', 'pad' FROM generate_series(1, 50000) i;
+ANALYZE t_10f_probe;
+SET LOCAL seq_page_cost = 100;
+SET LOCAL sift.agg_force = on;
+SET LOCAL enable_memoize = off;
+SELECT * FROM pg_temp.check_10f('probed all mapped',
+  replace(pg_temp.mapped_10f_query(true), 't_10f_lmap', 't_10f_probe'), true, 3, 999999, true, false, 't_10f_probe');
+SELECT label, pg_temp.probed_10f_state(qual, false) AS postgres, pg_temp.probed_10f_state(qual, true) AS sift
+FROM (VALUES
+  (1, 'lookup qual', '1 / bad_div > 0'),
+  (2, 'lookup InitPlan', 'bad_div = (SELECT 1 / bad_div FROM t_10f_lmap LIMIT 1)')
+) AS cases(n, label, qual)
+ORDER BY n;
+ROLLBACK;
 
 DROP INDEX t_10f_mapped_facts_sift;
 SET sift.test_create_format1 = on;
