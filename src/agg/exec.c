@@ -101,7 +101,6 @@ begin_star(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 	PlanState  *children[SIFT_STAR_MAX_DIMS] = {0};
 	const bool	leader_reads = !(IsParallelWorker() && node->ss.ps.plan->parallel_aware && st->spec->par_strategy != 0);
 	SiftAggFirstRow *first = leader_reads && st->spec->ext->empty_reads == SAGG_EMPTY_FIRST ? palloc0(sizeof(SiftAggFirstRow)) : NULL;
-	int			d = 0;
 
 	for (int d = 0; d < st->spec->ext->ndims; d++)
 	{
