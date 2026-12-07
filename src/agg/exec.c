@@ -952,12 +952,14 @@ agg_par_worker(CustomScanState *node, shm_toc *toc, void *coordinate)
 }
 
 static void
-agg_par_shutdown(CustomScanState *node)
+agg_shutdown(CustomScanState *node)
 {
 	SiftAggState    *st = (SiftAggState *) node;
 
 	if (st->par != NULL)
 		sift_agg_par_node_shutdown(st->par);
+	if (st->pg_fallback != NULL)
+		ExecShutdownNode(st->pg_fallback);
 }
 
 static const CustomExecMethods agg_exec_methods = {
@@ -971,7 +973,7 @@ static const CustomExecMethods agg_exec_methods = {
 	.InitializeDSMCustomScan = agg_par_initialize,
 	.ReInitializeDSMCustomScan = agg_par_reinitialize,
 	.InitializeWorkerCustomScan = agg_par_worker,
-	.ShutdownCustomScan = agg_par_shutdown,
+	.ShutdownCustomScan = agg_shutdown,
 };
 
 SIFT_CSCAN_CREATE_STATE(agg_create_state, SiftAggState, agg_exec_methods, NULL)
