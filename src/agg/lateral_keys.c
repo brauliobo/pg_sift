@@ -337,42 +337,16 @@ sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 	return q;
 }
 
+static bool filter_rte_ok(PlannerInfo *root, const RangeTblEntry *rte);
+
 static bool
 filter_rel_ok(PlannerInfo *root, const RelOptInfo *rel)
 {
-	const RangeTblEntry *rte;
-	bool		ok = rel != NULL && rel->reloptkind == RELOPT_BASEREL && rel->lateral_relids == NULL;
-
-	if (ok)
-	{
-		rte = planner_rt_fetch(rel->relid, root);
-		ok = !rte->self_reference && rte->securityQuals == NIL && !agg_rte_has_rls(root, rte) &&
-			 !agg_rinfos_may_raise(rel->baserestrictinfo) &&
-			 !contain_volatile_functions((Node *) rel->baserestrictinfo);
-		if (ok)
-		{
-			switch (rte->rtekind)
-			{
-				case RTE_RELATION:
-				case RTE_CTE:
-					break;
-				case RTE_SUBQUERY:
-					ok = rte->subquery != NULL && !rte->security_barrier && !rte->lateral &&
-						 !rte->subquery->hasModifyingCTE && rte->subquery->rowMarks == NIL &&
-						 !contain_volatile_functions((Node *) rte->subquery) &&
-						 !contain_vars_of_level((Node *) rte->subquery, 1);
-					break;
-				case RTE_VALUES:
-					ok = !contain_volatile_functions((Node *) rte->values_lists) &&
-						 !contain_vars_of_level((Node *) rte->values_lists, 1);
-					break;
-				default:
-					ok = false;
-					break;
-			}
-		}
-	}
-	return ok;
+	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL)
+		return false;
+	return filter_rte_ok(root, planner_rt_fetch(rel->relid, root)) &&
+		!agg_rinfos_may_raise(rel->baserestrictinfo) &&
+		!contain_volatile_functions((Node *) rel->baserestrictinfo);
 }
 
 static bool
@@ -543,21 +517,42 @@ sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
 }
 
 static bool
-filter_rte_ok(const RangeTblEntry *rte)
+filter_rte_ok(PlannerInfo *root, const RangeTblEntry *rte)
 {
+	if (rte->tablesample != NULL || rte->securityQuals != NIL || agg_rte_has_rls(root, rte))
+		return false;
 	switch (rte->rtekind)
 	{
 		case RTE_RELATION:
 			return true;
 		case RTE_CTE:
-			return !rte->self_reference;
+			{
+				const PlannerInfo *owner = root;
+				const CommonTableExpr *cte = NULL;
+
+				if (rte->self_reference)
+					return false;
+				for (Index up = 0; up < rte->ctelevelsup && owner != NULL; up++)
+					owner = owner->parent_root;
+				if (owner == NULL || owner->parse == NULL)
+					return false;
+				foreach_node(CommonTableExpr, c, owner->parse->cteList)
+					if (strcmp(c->ctename, rte->ctename) == 0)
+						cte = c;
+				return cte != NULL && !cte->cterecursive && IsA(cte->ctequery, Query) &&
+					!contain_volatile_functions(cte->ctequery) && !agg_node_may_raise(cte->ctequery);
+			}
 		case RTE_SUBQUERY:
-			return rte->subquery != NULL && !rte->security_barrier && !rte->subquery->hasModifyingCTE &&
-				rte->subquery->rowMarks == NIL && !contain_volatile_functions((Node *) rte->subquery) &&
+			return rte->subquery != NULL && !rte->security_barrier && !rte->lateral &&
+				!rte->subquery->hasModifyingCTE && rte->subquery->rowMarks == NIL &&
+				!contain_volatile_functions((Node *) rte->subquery) &&
 				!contain_vars_of_level((Node *) rte->subquery, 1) && !agg_node_may_raise((Node *) rte->subquery);
 		case RTE_VALUES:
 			return !contain_volatile_functions((Node *) rte->values_lists) &&
-				!contain_vars_of_level((Node *) rte->values_lists, 1);
+				!agg_node_may_raise((Node *) rte->values_lists) &&
+				!contain_vars_of_level((Node *) rte->values_lists, 1) &&
+				!contain_subplans((Node *) rte->values_lists) &&
+				!agg_node_has_param((Node *) rte->values_lists);
 		default:
 			return false;
 	}
@@ -633,7 +628,7 @@ filter_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d, Relids have)
 	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL)
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
-	if (!filter_rte_ok(rte))
+	if (!filter_rte_ok(root, rte))
 		return false;
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 		if (agg_node_may_raise((Node *) ri->clause) || contain_volatile_functions((Node *) ri->clause))

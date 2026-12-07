@@ -155,7 +155,8 @@ test_dim_outer_ok(AggPlan *p, int md)
 		int32		typmod;
 		const TypeCacheEntry *tc;
 
-		if (mxd->kx[k] != 0 || mxd->kres[k] != 0 || mxd->kvarno[k] != 0 || mxd->fsrc[k] != SAGG_SRC_ATTR)
+		if (mxd->kx[k] != 0 || mxd->kres[k] != 0 || mxd->kvarno[k] != 0 || mxd->fsrc[k] != SAGG_SRC_ATTR ||
+			mxd->fatt[k] <= 0 || sift_agg_vatt_is_json(mxd->fatt[k]) || mxd->ftype[k] == JSONBOID)
 			return false;
 		get_atttypetypmodcoll(rte->relid, mxd->kcol[k], &atttype, &typmod, &coll);
 		tc = lookup_type_cache(mxd->ktype[k], TYPECACHE_EQ_OPR);
@@ -177,7 +178,10 @@ test_dim_keys_ok(AggPlan *p, const SiftAggExistsTestDim *td)
 	{
 		if (xd->kx[c] == 0)
 		{
-			if (xd->fsrc[c] != SAGG_SRC_ELEM && xd->fsrc[c] != SAGG_SRC_ATTR &&
+			const bool	attr_ok = xd->fsrc[c] == SAGG_SRC_ATTR && xd->fatt[c] > 0 &&
+				!sift_agg_vatt_is_json(xd->fatt[c]) && xd->ftype[c] != JSONBOID;
+
+			if (xd->fsrc[c] != SAGG_SRC_ELEM && !attr_ok &&
 				!(xd->fsrc[c] == SAGG_SRC_DIM && test_dim_outer_ok(p, xd->fdim[c])))
 				return false;
 			continue;
@@ -196,8 +200,10 @@ test_dim_keys_ok(AggPlan *p, const SiftAggExistsTestDim *td)
 				if (v->varattno < 1 || v->varattno > x->nrcol)
 					return false;
 				rc = &x->rcol[v->varattno - 1];
-				attr_ok = rc->src == SAGG_SRC_ATTR && rc->jmember == 0 &&
-					((rc->jleaf == 0 && !rc->jtype) || (rc->jtype && rc->typid == BOOLOID) || (rc->jleaf > 0 && !rc->jtype && rc->typid == INT8OID));
+				attr_ok = rc->src == SAGG_SRC_ATTR && rc->jmember == 0 && !rc->jint &&
+					((rc->jleaf == 0 && !rc->jtype && !sift_agg_vatt_is_json(rc->attno)) ||
+					 (rc->jtype && rc->typid == BOOLOID) ||
+					 (rc->jleaf > 0 && !rc->jtype && rc->typid == INT8OID));
 				if (rc->derive != 0 || sift_agg_col_is_flag(rc) || !(attr_ok || (rc->src == SAGG_SRC_DIM && test_dim_outer_ok(p, rc->dim))))
 					return false;
 			}

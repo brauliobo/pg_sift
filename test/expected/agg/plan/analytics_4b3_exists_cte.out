@@ -129,7 +129,8 @@ BEGIN
     SELECT elem FROM nodes, jsonb_array_elements(coalesce(n->'Plans', '[]'::jsonb)) elem
   )
   SELECT
-    coalesce(bool_or(n->>'Custom Plan Provider' = 'Sift Aggregate' AND n->>'Index' = 'facts_col'), false),
+    coalesce(bool_or((n->>'Custom Plan Provider' = 'Sift Aggregate' AND n->>'Index' = 'facts_col')
+                     OR n->>'Custom Plan Provider' = 'Sift Two-Level Aggregate'), false),
     array_agg(DISTINCT coalesce(n->>'Custom Plan Provider', n->>'Node Type') || coalesce('(' || coalesce(n->>'Index', n->>'Relation Name', n->>'CTE Name') || ')', ''))
       FILTER (WHERE
         (n->>'Relation Name' = 'facts' AND coalesce(n->>'Custom Plan Provider', '') <> 'Sift Aggregate')
@@ -438,7 +439,65 @@ SELECT '4B-2C_jcast_before_exists' AS tc,
  4B-2C_jcast_before_exists | 22P02  | 22P02
 (1 row)
 
+-- 3e. Regression: lateral_nonempty_rarg() NULL quals (no SIGSEGV), correlated outer filter, and empty uncorrelated SRFs
+SELECT tc,
+       has_cte_scan(q, 'c') AS keeps_cte,
+       err_state(q, false) AS pg_err,
+       err_state(q, true) AS sift_err
+FROM (VALUES
+  ('4B-3_lat_nowhere_no_segv', $$WITH c AS MATERIALIZED (SELECT id, entity_id FROM facts WHERE (doc ->> 'overall')::float8 = 10) SELECT count(*), max(l.kind) FROM c CROSS JOIN LATERAL (SELECT e.kind FROM entities e) l$$),
+  ('4B-3_lat_outer_filter', $$WITH c AS MATERIALIZED (SELECT id, entity_id FROM facts WHERE (doc ->> 'overall')::float8 = 10) SELECT count(*) FROM c CROSS JOIN LATERAL (SELECT 1 FROM entities e WHERE c.id = 9000) l$$),
+  ('4B-3_lat_empty_series', $$WITH c AS MATERIALIZED (SELECT id, entity_id FROM facts WHERE (doc ->> 'overall')::float8 = 10) SELECT count(*) FROM c CROSS JOIN LATERAL generate_series(1, 0) g$$),
+  ('4B-3_lat_empty_unnest', $$WITH c AS MATERIALIZED (SELECT id, entity_id FROM facts WHERE (doc ->> 'overall')::float8 = 10) SELECT count(*) FROM c CROSS JOIN LATERAL unnest('{}'::int[]) u$$)
+) AS v(tc, q);
+            tc            | keeps_cte | pg_err | sift_err 
+--------------------------+-----------+--------+----------
+ 4B-3_lat_nowhere_no_segv | t         | 22P02  | 22P02
+ 4B-3_lat_outer_filter    | t         | 22P02  | 22P02
+ 4B-3_lat_empty_series    | t         | ok     | ok
+ 4B-3_lat_empty_unnest    | t         | ok     | ok
+(4 rows)
+
 ROLLBACK;
+-- 3f. Regression: LEFT/RIGHT JOIN ... ON ... AND EXISTS(...) must preserve unmatched outer rows
+SELECT tc,
+       (SELECT parity_ok FROM check_case(tc, q)) AS parity_ok
+FROM (VALUES
+  ('4B-3_left_on_exists_plain', $$SELECT f.kind, count(*) AS cnt, count(e.id) AS matched FROM facts f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value) LEFT JOIN entities e ON e.id = f.entity_id AND e.id <= 25 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text) WHERE o.cat = 'cat_1') GROUP BY f.kind$$),
+  ('4B-3_left_on_exists_dim', $$SELECT f.kind, count(*) AS cnt, count(e.id) AS matched FROM facts f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value) LEFT JOIN entities e ON e.id = f.entity_id AND e.id <= 25 AND EXISTS (SELECT 1 FROM LATERAL (SELECT CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END AS cat FROM LATERAL (SELECT cat AS src_cat, sub AS src_sub, score FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text, sub text, score float8) WHERE o.score IS NOT NULL) o LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE lm.scope_id IS NULL AND lm.mapped_cat IS NOT NULL AND lm.entity_kind = e.kind AND lm.src_cat = o.src_cat AND lm.src_sub = o.src_sub AND NOT jsonb_exists(f.items, 'mapped') LIMIT 1) rm ON true) m WHERE m.cat = 'cat_1') GROUP BY f.kind$$),
+  ('4B-3_right_on_exists', $$SELECT e.kind, count(*) AS cnt, count(f.id) AS matched FROM facts f RIGHT JOIN entities e ON e.id = f.entity_id AND e.id <= 25 AND EXISTS (SELECT 1 FROM jsonb_to_recordset(f.items -> 'entries') AS o(cat text) WHERE o.cat = 'cat_1') GROUP BY e.kind$$)
+) AS v(tc, q);
+            tc             | parity_ok 
+---------------------------+-----------
+ 4B-3_left_on_exists_plain | t
+ 4B-3_left_on_exists_dim   | t
+ 4B-3_right_on_exists      | t
+(3 rows)
+
+-- 3g. Regression: true jint (int8 leaf) and JSON member join keys inside EXISTS / main-dim (multi-batch > 2048 rows)
+CREATE TABLE facts_jint (id int PRIMARY KEY, kind text, doc jsonb, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO facts_jint
+SELECT g, CASE WHEN g % 2 = 0 THEN 'k1' ELSE 'k2' END,
+       jsonb_build_object('n', 1 + (g % 50), 'm', 6 + (g % 5)),
+       jsonb_build_object('entries', jsonb_build_array(jsonb_build_object('cat', 'cat_1', 'score', 1 + (g % 50))))
+FROM generate_series(1, 2500) g;
+CREATE INDEX facts_jint_col ON facts_jint USING sift_col (id, kind, doc, items)
+  WITH (paths = 'doc.n int8, doc.m float8, items.entries[]{cat astext, score float8}');
+VACUUM ANALYZE facts_jint;
+SELECT tc,
+       (SELECT parity_ok FROM check_case(tc, q)) AS parity_ok
+FROM (VALUES
+  ('4B-3_exists_jint_key', $$SELECT f.kind, count(*) AS cnt FROM facts_jint f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value) WHERE EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.items -> 'entries') AS o(cat text, score float8) LEFT JOIN LATERAL (SELECT e.kind FROM entities e WHERE e.id = (f.doc ->> 'n')::int8 LIMIT 1) rm ON true WHERE rm.kind = 'type_a') GROUP BY f.kind$$),
+  ('4B-3_exists_jmember_key', $$SELECT f.kind, count(*) AS cnt FROM facts_jint f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value) WHERE EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.items -> 'entries') AS o(cat text, score float8) LEFT JOIN LATERAL (SELECT e.kind FROM entities e WHERE e.id = (f.items #>> '{entries,0,score}')::int4 LIMIT 1) rm ON true WHERE rm.kind = 'type_a') GROUP BY f.kind$$),
+  ('4B-3_exists_main_jint_key', $$SELECT f.kind, count(*) AS cnt FROM facts_jint f JOIN entities e ON e.id = (f.doc ->> 'n')::int8 CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value) WHERE EXISTS (SELECT 1 FROM LATERAL jsonb_to_recordset(f.items -> 'entries') AS o(cat text, score float8) LEFT JOIN LATERAL (SELECT lm.mapped_cat FROM label_maps lm WHERE lm.entity_kind = e.kind AND lm.src_cat = o.cat LIMIT 1) rm ON true WHERE rm.mapped_cat IS NOT NULL) GROUP BY f.kind$$)
+) AS v(tc, q);
+            tc             | parity_ok 
+---------------------------+-----------
+ 4B-3_exists_jint_key      | t
+ 4B-3_exists_jmember_key   | t
+ 4B-3_exists_main_jint_key | t
+(3 rows)
+
 -- 4. Format 1 correctness / no-crash parity check
 SET sift.test_create_format1 = on;
 CREATE TABLE facts_f1 (LIKE facts) WITH (autovacuum_enabled = false);

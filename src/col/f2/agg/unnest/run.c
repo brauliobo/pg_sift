@@ -406,15 +406,22 @@ emit_tested(UnRun *u, const SiftF2ExtBatch *b, uint64 *fallback)
 		sift_f2_unnest_emit_pairs(u, u->fv, NULL, m);
 }
 
+static bool
+test_col_ready(const UnCol *c)
+{
+	return c->mask > 0 || (!c->member && !c->month && !(c->json && c->read && (c->jint || c->cls != SAGG_C_I64)));
+}
+
 static void
 prep_test_cols(UnRun *u, const SiftF2ExtBatch *b)
 {
 	for (int i = 0; i < u->ncols; i++)
 		if (u->cols[i].mask > 0)
 			presence_column(u, i, b);
-		else if (!u->cols[i].member && !u->cols[i].month &&
-				 !(u->cols[i].json && u->cols[i].read && (u->cols[i].jint || u->cols[i].cls != SAGG_C_I64)))
+		else if (test_col_ready(&u->cols[i]))
 			u->fv[i] = b->col[i];
+		else
+			u->fv[i] = (SiftVec) {0};
 }
 
 void

@@ -461,7 +461,7 @@ SELECT '4C_probe_expr_col' AS q, * FROM t4_check($$
       WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1'
     )
   GROUP BY it.label
-$$, 0);
+$$, 1);
          q         | n | diff | plan_ok | has_cte 
 -------------------+---+------+---------+---------
  4C_probe_expr_col | 1 |    0 | t       | f
@@ -484,7 +484,7 @@ SELECT '4C_probe_expr_tbl' AS q, * FROM t4_check($$
       WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1'
     )
   GROUP BY it.label
-$$, 0);
+$$, 1);
          q         | n | diff | plan_ok | has_cte 
 -------------------+---+------+---------+---------
  4C_probe_expr_tbl | 1 |    0 | t       | f

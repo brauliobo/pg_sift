@@ -391,7 +391,7 @@ SELECT '4C_probe_expr_col' AS q, * FROM t4_check($$
       WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1'
     )
   GROUP BY it.label
-$$, 0);
+$$, 1);
 
 SET sift.agg_force = on;
 SELECT '4C_probe_expr_tbl' AS q, * FROM t4_check($$
@@ -410,7 +410,7 @@ SELECT '4C_probe_expr_tbl' AS q, * FROM t4_check($$
       WHERE COALESCE(lm.canonical_label, it2.label) = 'canon_1'
     )
   GROUP BY it.label
-$$, 0);
+$$, 1);
 
 SELECT k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
 FROM (VALUES

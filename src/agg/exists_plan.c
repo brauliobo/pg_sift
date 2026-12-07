@@ -13,6 +13,7 @@
 #include "parser/parsetree.h"
 
 #include "agg/agg.h"
+#include "agg/expr/pg.h"
 #include "agg/plan/join.h"
 #include "agg/exists_plan.h"
 #include "agg/lateral_plan.h"
@@ -251,7 +252,8 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	List	   *lateral = NIL;
 	bool	   *left;
 
-	if (sh->elem != NULL || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
+	if (!ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
+		sh->elem != NULL || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
@@ -288,8 +290,12 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	bool	   *left;
 	SiftAggExistsTestDim *td;
 
-	if (sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
+	if (!ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
+		sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
+	for (int d = 0; d < sh->nd; d++)
+		if (sift_star_preserves_dim(sh->dim[d].mode))
+			return false;
 	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
 	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
 	x.map = palloc0(x.sub->simple_rel_array_size * sizeof(Index));
@@ -314,11 +320,36 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 	for (int k = 0; k < sh->dim[td->dim].nkeys; k++)
 	{
 		const Node *probe = sh->dim[td->dim].probe[k];
-		const Var  *v = (const Var *) probe;
 
-		if (sh->dim[td->dim].kexpr[k] != NULL || probe == NULL || !IsA(probe, Var) || v->varlevelsup != 0 || v->varattno <= 0 ||
-			(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid))
+		if (sh->dim[td->dim].kexpr[k] != NULL || probe == NULL)
 			return false;
+		if (IsA(probe, Var))
+		{
+			const Var  *v = (const Var *) probe;
+			const int	role = sift_agg_join_role(sh, v);
+
+			if (v->varlevelsup != 0 || v->varattno <= 0 ||
+				(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid && !(role >= 0 && role < sh->nmain)))
+				return false;
+		}
+		else
+		{
+			List	   *vars;
+
+			if (contain_agg_clause(unconstify(Node *, probe)) ||
+				contain_window_function(unconstify(Node *, probe)) ||
+				!sift_agg_pgexpr_plan_ok(root, (const Expr *) probe))
+				return false;
+			vars = pull_var_clause(unconstify(Node *, probe), PVC_RECURSE_PLACEHOLDERS);
+			foreach_node(Var, v, vars)
+			{
+				const int	role = sift_agg_join_role(sh, v);
+
+				if (v->varlevelsup != 0 || v->varattno <= 0 ||
+					(v->varno != sh->fact->relid && !(role >= 0 && role < sh->nmain)))
+					return false;
+			}
+		}
 	}
 	return true;
 }
@@ -426,7 +457,8 @@ sift_agg_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const RestrictInf
 	const PlannerInfo *sub;
 	SiftAggExistsSplit *sx;
 
-	if (sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
+	if (!ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
+		sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
 	for (int d = 0; d < sh->nd; d++)
 		if (sift_star_preserves_dim(sh->dim[d].mode))

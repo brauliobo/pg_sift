@@ -30,6 +30,7 @@
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/path.h"
 #include "agg/unnest/test.h"
+#include "agg/vclass.h"
 
 /* the cost the scan of the table has for each row of it, in operators, for a test of a document: the leaves of the elements are read for every granule of the index (the pull prunes none by the
  * quals of the table); a test of an array column compares the elements of the row with the values of its constant (sift_agg_array_test_ops) */
@@ -121,7 +122,8 @@ cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictI
 	c->td = where != NULL ? sift_agg_exists_test_dim_of(test_dims, where) : NULL;
 	if (c->td != NULL)
 	{
-		if (c->node == NULL || !IsA(c->node, SubPlan) || c->negated)
+		if (!c->td->ri->is_pushed_down || c->td->ri->is_clone || !bms_is_empty(c->td->ri->outer_relids) ||
+			c->node == NULL || !IsA(c->node, SubPlan) || c->negated)
 			return NULL;
 		c->sp = c->td->sp;
 		c->sub = c->td->sub;
@@ -307,7 +309,8 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 			cands = member_cands(root, (Node *) ri->clause, table, cands, aggrel);
 	}
 	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
-		if (!list_member_ptr(rel->baserestrictinfo, td->ri))
+		if (td->ri->is_pushed_down && !td->ri->is_clone && bms_is_empty(td->ri->outer_relids) &&
+			!list_member_ptr(rel->baserestrictinfo, td->ri))
 		{
 			TestCand   *c = cand_of(root, (Node *) td->ri->clause, table, td->ri, aggrel, test_dims);
 
@@ -384,7 +387,8 @@ outer_cmp(AggPlan *p, const TestBuilt *b, const OpExpr *op, SiftAggXCmp *out)
 			break;
 		k++;
 	}
-	if (k == list_length(sp->parParam) || !sift_agg_plan_column(p, list_nth(sp->args, k), false, &col))
+	if (k == list_length(sp->parParam) || !sift_agg_plan_column(p, list_nth(sp->args, k), false, &col) ||
+		col.jmember > 0 || sift_agg_vatt_is_json(col.attno))
 		return false;
 	if (!((((const Var *) l)->vartype == FLOAT8OID && col.typid == FLOAT8OID) || (is_int_type(((const Var *) l)->vartype) && is_int_type(col.typid))) || !cmp_op_of(opno, &out->op))
 		return false;
