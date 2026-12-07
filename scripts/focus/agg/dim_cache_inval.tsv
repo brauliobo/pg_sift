@@ -1,0 +1,1 @@
+agg/dim_cache_inval	src/agg/dim_cache.c:ent_new src/agg/dim_cache.c:ent_publish src/agg/dim_cache.c:keyed_expr_inval src/agg/dim_cache.c:sift_dimcache_find

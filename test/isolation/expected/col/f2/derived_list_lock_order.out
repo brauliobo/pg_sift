@@ -1,0 +1,103 @@
+Parsed test spec with 2 sessions
+
+starting permutation: read_derived fact_lock entity_lock read_derived fact_ddl reader_end ddl_end
+step read_derived: SELECT bool_and(current)::int AS current FROM dl_derived('dl_facts_col');
+current
+-------
+      1
+(1 row)
+
+step fact_lock: BEGIN; LOCK TABLE dl_facts IN ACCESS SHARE MODE;
+step entity_lock: BEGIN; LOCK TABLE dl_entities IN ACCESS EXCLUSIVE MODE;
+step read_derived: SELECT bool_and(current)::int AS current FROM dl_derived('dl_facts_col');
+current
+-------
+      0
+(1 row)
+
+step fact_ddl: LOCK TABLE dl_facts IN ACCESS EXCLUSIVE MODE; <waiting ...>
+step reader_end: COMMIT;
+step fact_ddl: <... completed>
+step ddl_end: ROLLBACK;
+
+starting permutation: read_derived fact_lock lookup_lock read_derived fact_ddl reader_end ddl_end
+step read_derived: SELECT bool_and(current)::int AS current FROM dl_derived('dl_facts_col');
+current
+-------
+      1
+(1 row)
+
+step fact_lock: BEGIN; LOCK TABLE dl_facts IN ACCESS SHARE MODE;
+step lookup_lock: BEGIN; LOCK TABLE dl_labels IN ACCESS EXCLUSIVE MODE;
+step read_derived: SELECT bool_and(current)::int AS current FROM dl_derived('dl_facts_col');
+current
+-------
+      0
+(1 row)
+
+step fact_ddl: LOCK TABLE dl_facts IN ACCESS EXCLUSIVE MODE; <waiting ...>
+step reader_end: COMMIT;
+step fact_ddl: <... completed>
+step ddl_end: ROLLBACK;
+
+starting permutation: rollup results fact_lock journal_lock rollup results fact_ddl reader_end ddl_end
+step rollup: SELECT dl_preaggregated() AS preaggregated;
+preaggregated
+-------------
+            6
+(1 row)
+
+step results: EXECUTE dl_rollup;
+period|dim|cat|sub|avg|sum|count
+------+---+---+---+---+---+-----
+a     |k  |m  |n  |  9| 90|   90
+a     |k  |m  |o  |  6|  0|   90
+a     |k  |m  |   |7.5| 90|   90
+a     |k  |   |   |7.5| 90|   90
+a     |l  |m  |n  | 13| 90|   90
+a     |l  |m  |o  |  6|  0|   90
+a     |l  |m  |   |9.5| 90|   90
+a     |l  |   |   |9.5| 90|   90
+b     |k  |m  |n  |  9| 38|   38
+b     |k  |m  |o  |  6|  0|   38
+b     |k  |m  |   |7.5| 38|   38
+b     |k  |   |   |7.5| 38|   38
+b     |l  |m  |n  | 13| 38|   38
+b     |l  |m  |o  |  6|  0|   38
+b     |l  |m  |   |9.5| 38|   38
+b     |l  |   |   |9.5| 38|   38
+(16 rows)
+
+step fact_lock: BEGIN; LOCK TABLE dl_facts IN ACCESS SHARE MODE;
+step journal_lock: BEGIN; REINDEX INDEX dl_labels_journal;
+step rollup: SELECT dl_preaggregated() AS preaggregated;
+preaggregated
+-------------
+            2
+(1 row)
+
+step results: EXECUTE dl_rollup;
+period|dim|cat|sub|avg|sum|count
+------+---+---+---+---+---+-----
+a     |k  |m  |n  |  9| 90|   90
+a     |k  |m  |o  |  6|  0|   90
+a     |k  |m  |   |7.5| 90|   90
+a     |k  |   |   |7.5| 90|   90
+a     |l  |m  |n  | 13| 90|   90
+a     |l  |m  |o  |  6|  0|   90
+a     |l  |m  |   |9.5| 90|   90
+a     |l  |   |   |9.5| 90|   90
+b     |k  |m  |n  |  9| 38|   38
+b     |k  |m  |o  |  6|  0|   38
+b     |k  |m  |   |7.5| 38|   38
+b     |k  |   |   |7.5| 38|   38
+b     |l  |m  |n  | 13| 38|   38
+b     |l  |m  |o  |  6|  0|   38
+b     |l  |m  |   |9.5| 38|   38
+b     |l  |   |   |9.5| 38|   38
+(16 rows)
+
+step fact_ddl: LOCK TABLE dl_facts IN ACCESS EXCLUSIVE MODE; <waiting ...>
+step reader_end: COMMIT;
+step fact_ddl: <... completed>
+step ddl_end: ROLLBACK;

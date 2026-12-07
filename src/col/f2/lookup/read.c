@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "access/table.h"
+#include "storage/lmgr.h"
 #include "agg/safety.h"
 #include "col/am/conn_route.h"
 #include "col/f2/lookup/decl.h"
@@ -141,15 +142,30 @@ sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx)
 static bool
 unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator journal_loc, const SiftConnStamp *stamp, Snapshot snap)
 {
-	Relation	heap = try_table_open(heap_oid, AccessShareLock);
-	Relation	journal = heap ? try_index_open(journal_oid, AccessShareLock) : NULL;
-	bool		ok = journal && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
-		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) && sift_jrnl_unchanged(heap, journal, stamp, snap);
+	Relation	heap;
+	Relation	journal;
+	bool		ok;
 
+	if (!ConditionalLockRelationOid(heap_oid, AccessShareLock))
+		return false;
+	if (!ConditionalLockRelationOid(journal_oid, AccessShareLock))
+	{
+		UnlockRelationOid(heap_oid, AccessShareLock);
+		return false;
+	}
+	heap = try_table_open(heap_oid, NoLock);
+	journal = heap ? try_index_open(journal_oid, NoLock) : NULL;
+	ok = journal && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
+		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) && sift_jrnl_unchanged(heap, journal, stamp, snap);
 	if (journal)
-		index_close(journal, ok ? NoLock : AccessShareLock);
+		index_close(journal, NoLock);
 	if (heap)
-		table_close(heap, ok ? NoLock : AccessShareLock);
+		table_close(heap, NoLock);
+	if (!ok)
+	{
+		UnlockRelationOid(journal_oid, AccessShareLock);
+		UnlockRelationOid(heap_oid, AccessShareLock);
+	}
 	return ok;
 }
 
@@ -158,6 +174,11 @@ sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
 {
 	const SiftDerivedListHdr *h = &dlp->hdr;
 
-	return unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, &h->entity_stamp, snap) &&
-		unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, &h->lookup_stamp, snap);
+	if (!unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, &h->entity_stamp, snap))
+		return false;
+	if (unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, &h->lookup_stamp, snap))
+		return true;
+	UnlockRelationOid(h->entity_jrnl_oid, AccessShareLock);
+	UnlockRelationOid(h->entity_relid, AccessShareLock);
+	return false;
 }

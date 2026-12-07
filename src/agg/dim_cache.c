@@ -376,7 +376,7 @@ sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 	DimEnt	   *found = ent_find(t);
 	DimPin	   *pin;
 
-	if (found == NULL || found->dim->bytes > budget || !same_storage(found, t))
+	if (found == NULL || found->expr_epoch != keyed_expr_epoch || found->dim->bytes > budget || !same_storage(found, t))
 		return false;
 	pin = ent_pin(found, t->mcx);
 	if (!readable(t, &found->stamp) || found->dead)
