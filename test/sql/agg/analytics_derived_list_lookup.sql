@@ -448,6 +448,41 @@ EXCEPTION WHEN division_by_zero OR invalid_text_representation THEN
   RETURN SQLSTATE;
 END $$;
 
+BEGIN;
+SET LOCAL sift.agg_force = on;
+CREATE TEMP TABLE raise_facts (id int, entity_id int, divisor int);
+INSERT INTO raise_facts
+SELECT g, 1 + g % 3, CASE WHEN g = 1 THEN 0 ELSE 1 END FROM generate_series(1, 1024) g;
+CREATE TEMP TABLE raise_metrics (k text, metrics jsonb);
+INSERT INTO raise_metrics
+SELECT (g % 256)::text, '{"m":"bad"}'::jsonb FROM generate_series(1, 1024) g;
+ANALYZE raise_facts, raise_metrics;
+SELECT $query$
+  WITH periods AS (VALUES ('cur'), ('prev')),
+  all_dates AS (SELECT column1 AS period FROM periods),
+  shared_c AS MATERIALIZED (SELECT id, entity_id, divisor FROM raise_facts),
+  arms AS (
+    SELECT entity_id, 'cur'::text AS p, sum(1 / divisor) AS cnt FROM shared_c GROUP BY 1
+    UNION ALL SELECT NULL::int, 'prev'::text, count(*) FROM shared_c
+  ),
+  ratings AS (
+    SELECT coalesce(g.k, 'overall') AS k, ad.period AS bperiod, g.avg_m
+    FROM all_dates ad
+    LEFT JOIN (SELECT k, 'cur'::text AS bperiod, avg((metrics->>'m')::float8) AS avg_m FROM raise_metrics GROUP BY 1, 2) g
+      ON ad.period = g.bperiod
+  )
+  SELECT a.entity_id, a.cnt, r.k, r.avg_m FROM arms a FULL JOIN ratings r ON a.p = r.bperiod
+$query$ AS dual_raising \gset
+CREATE INDEX raise_facts_col ON raise_facts USING sift_col (id, entity_id, divisor);
+SELECT 'F2' AS format, pg_temp.query_state(:'dual_raising', false) AS postgres,
+  pg_temp.query_state(:'dual_raising', true) AS sift;
+DROP INDEX raise_facts_col;
+SET LOCAL sift.test_create_format1 = on;
+CREATE INDEX raise_facts_col ON raise_facts USING sift_col (id, entity_id, divisor);
+SELECT 'F1' AS format, pg_temp.query_state(:'dual_raising', false) AS postgres,
+  pg_temp.query_state(:'dual_raising', true) AS sift;
+ROLLBACK;
+
 SELECT replace(replace(pg_temp.rollup(true, true, rating_spine => true), 'k, CAST(v AS float8)',
   '''k''::text AS k, CAST(metrics ->> ''k'' AS float8)'),
   ' JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true', '') AS fixed_metric \gset

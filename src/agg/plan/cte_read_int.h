@@ -79,7 +79,8 @@ sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTb
 	bool		ok;
 
 	if ((flags & (RT_WHOLE | RT_UNCOND)) != (RT_WHOLE | RT_UNCOND) || rte->lateral ||
-		sub == NULL || q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
+		sub == NULL || sub->limitCount != NULL || sub->limitOffset != NULL || sub->hasTargetSRFs ||
+		q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
 		!IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	j = linitial_node(JoinExpr, q->jointree->fromlist);
@@ -90,7 +91,6 @@ sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTb
 	if (sub->hasAggs || sub->groupClause != NIL)
 		return true;
 	if (sub->jointree == NULL || sub->jointree->quals != NULL || sub->havingQual != NULL ||
-		sub->limitCount != NULL || sub->limitOffset != NULL || sub->hasTargetSRFs ||
 		list_length(sub->jointree->fromlist) != 1 || !IsA(linitial(sub->jointree->fromlist), JoinExpr))
 		return false;
 	j = linitial_node(JoinExpr, sub->jointree->fromlist);

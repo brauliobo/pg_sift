@@ -632,30 +632,32 @@ sublink_raises(SubLink *sl, RaiseWalk *w)
 		(sl->subLinkType == ANY_SUBLINK && agg_hashed_test_raises(sl->testexpr, support_call_raises, w));
 }
 
+static bool
+planned_rte_raises(RangeTblEntry *rte, RaiseWalk *w)
+{ return raising_walker((Node *) rte, w) || range_table_entry_walker(rte, raising_walker, w, 0); }
+
 /* walk the live planned range table: skip pulled-up/removed RTE_SUBQUERYs and descend into subrel->subroot so pruned outputs are ignored */
 static bool
 planned_rtable_raises(PlannerInfo *root, RaiseWalk *w)
 {
-	Index		rti = 0;
 	bool		r = false;
 
 	if (root->simple_rel_array == NULL)
 		return range_table_walker(root->parse->rtable, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
 	foreach_node(RangeTblEntry, rte, root->parse->rtable)
 	{
+		const Index rti = foreach_current_index(rte) + 1;
 		RelOptInfo *rel;
-
-		rti++;
 		if (rti >= (Index) root->simple_rel_array_size || (rel = root->simple_rel_array[rti]) == NULL)
 			continue;
 		if (rte->rtekind != RTE_SUBQUERY)
-			r |= range_table_entry_walker(rte, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
+			r |= planned_rte_raises(rte, w);
 		else if ((root->parse->setOperations != NULL || bms_is_empty(root->all_baserels)) ?
 				 (rel->reloptkind != RELOPT_BASEREL || IS_DUMMY_REL(rel)) :
 				 !bms_is_member(rti, root->all_baserels))
 			continue;
-		else if (agg_rte_raises_itself(rte) || raising_walker((Node *) rte->securityQuals, w))
-			r = true;
+		else if (raising_walker((Node *) rte->securityQuals, w))
+			return true;
 		else if (rel->subroot != NULL)
 			r |= agg_planned_query_may_raise(rel->subroot);
 		else if (rte->inh)
@@ -669,10 +671,9 @@ planned_rtable_raises(PlannerInfo *root, RaiseWalk *w)
 				c = root->simple_rel_array[app->child_relid];
 				if (c == NULL || IS_DUMMY_REL(c))
 					continue;
-				r |= c->rtekind == RTE_SUBQUERY && c->subroot != NULL ? agg_planned_query_may_raise(c->subroot) :
-					range_table_entry_walker(planner_rt_fetch(app->child_relid, root), raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
-				if (r)
-					break;
+				if (c->rtekind == RTE_SUBQUERY && c->subroot != NULL ? agg_planned_query_may_raise(c->subroot) :
+					planned_rte_raises(planner_rt_fetch(app->child_relid, root), w))
+					return true;
 			}
 		}
 		else if (!IS_DUMMY_REL(rel))
