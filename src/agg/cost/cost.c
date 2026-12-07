@@ -204,7 +204,7 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
-		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) &&
+		!agg_node_has_exec_param((const Node *) spec->indexqual) && !agg_node_has_exec_param((const Node *) spec->vqual) &&
 		!cheap_native_lookup(root, rel, is_table);
 	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
 

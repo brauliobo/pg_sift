@@ -877,6 +877,11 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	if (parse->commandType == CMD_SELECT && sift_json_build_object_calls(parse))
 		sift_json_build_object_swap(parse);
 	clear_cte_memo(&memo);
+	if (agg_query_reads_rls(parse))
+	{
+		hash_destroy(memo.rels);
+		return plan_query(SIFT_PLANNER_ARGS(parse));
+	}
 	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 	MemoryContextSwitchTo(cx);
 	alt = copyObject(parse);

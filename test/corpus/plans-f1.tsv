@@ -59,7 +59,7 @@ win_moving_avg	Sift Aggregate	single:t
 win_distinct_on	Sift Sort,Sift Window	index:t
 topn_order_limit	Sift Top-N	topn:t
 topn_order_limit_filter	-	topn:f:cost
-topn_lateral_per_entity	Sift Aggregate	single:t,topn:f:cost
+topn_lateral_per_entity	Sift Aggregate	single:t
 page_keyset	-	index:t
 page_offset	-	topn:f:cost
 minmax_by_group	Sift Aggregate	single:t
@@ -97,9 +97,9 @@ pred_jsonb_path	Sift Aggregate	single:t
 pred_array_overlap	-	single:f:cost
 pred_array_contains	-	single:f:cost
 pred_or_mix	Sift Aggregate	single:t
-pred_correlated_scalar	-	single:f:cost
+pred_correlated_scalar	Sift Aggregate	single:t
 pred_union_all_arms	-	single:f:cost
-pred_cte_inlined	Sift Aggregate	single:t,two_level:f:two_arms,two_level:f:two_arms
+pred_cte_inlined	Sift Aggregate	single:t
 acc_point_pk	-	index:f:where
 acc_point_in_small	-	index:f:where
 acc_entity_list	-	topn:f:cost
@@ -155,13 +155,13 @@ s2_topn_ties	Sift Top-N	topn:t
 s2_topn_group_limit	Sift Aggregate	single:t
 s2_topn_text_order	-	topn:f:cost
 s2_topn_offset_deep	Sift Top-N	topn:t
-s2_lateral_count	-	single:f:cost
+s2_lateral_count	Sift Aggregate	single:t
 s2_lateral_jsonb_each	-	single:f:other
 s2_unnest_array_group	Sift Aggregate	single:t
 s2_join_self_entities	-	single:f:join
 s2_exists_two_levels	Sift Aggregate	single:t
 s2_in_subselect_agg	Sift Aggregate	single:t
-s2_cte_two_aggs_join	Sift Aggregate	single:t,two_level:f:two_arms
+s2_cte_two_aggs_join	Sift Aggregate	single:t
 s2_cross_join_gs	Sift Aggregate	single:t
 s2_union_all_groups	Sift Aggregate	single:t
 s2_orders_items_nested	Sift Aggregate	single:t,two_level:f:two_arms
@@ -197,7 +197,7 @@ c2_pct_total_status	Sift Aggregate	single:t
 c2_pct_total_region_kind	Sift Aggregate	single:t
 c2_ratio_paid_share	Sift Aggregate	single:t
 c2_ratio_avg_over_avg	Sift Aggregate	single:t
-c2_pct_of_grand_total_cte	Sift Aggregate	single:t,two_level:f:two_arms
+c2_pct_of_grand_total_cte	Sift Aggregate	single:t
 c2_cd_filter_status	Sift Aggregate	single:t
 c2_cd_filter_month_active	Sift Aggregate	single:t
 c2_having_cd_kind	Sift Aggregate	single:t
@@ -214,8 +214,8 @@ c2_cal_quarter_kind	Sift Aggregate	single:t
 c2_cal_dow_hour	Sift Aggregate	single:t
 c2_cal_cross_join_days	-	single:f:cost
 c2_cohort_first_month	Sift Aggregate	single:t,two_level:f:two_arms
-c2_retention_cohort_activity	Sift Aggregate	single:t,two_level:f:two_arms
-c2_returning_two_months	Sift Aggregate	single:t
+c2_retention_cohort_activity	Sift Aggregate,Sift Sort	single:t,two_level:f:two_arms
+c2_returning_two_months	Sift Aggregate,Sift Sort	single:t
 c2_anti_orders_no_items	Sift Aggregate	single:t
 c2_semi_exists_set	Sift Join Key Aggregate	index:t
 c2_semi_in_country	Sift Aggregate	single:t
@@ -224,7 +224,7 @@ c2_union_all_sources_daily	Sift Aggregate	single:t,two_level:f:two_arms
 c2_cte_twice_selfjoin	Sift Aggregate	single:t
 c2_cte_two_levels	Sift Aggregate	single:t,two_level:f:two_arms
 c2_scalar_total_in_select	Sift Aggregate	single:t
-c2_lateral_top3_amount	Sift Aggregate	single:t,topn:f:cost
+c2_lateral_top3_amount	Sift Aggregate	single:t
 c2_coalesce_measures	Sift Aggregate	single:t
 c2_case_size_bands	Sift Aggregate	single:t
 c2_string_agg_status_entity	Sift Aggregate	single:t
@@ -240,7 +240,7 @@ c2_mode_status_kind	Sift Aggregate	single:t
 c2_group_limit_offset	Sift Aggregate	single:t
 c2_group_count_page	Sift Aggregate	single:t
 c2_distinct_on_latest_kind	Sift Window	index:t
-c2_distinct_on_entity_status	Sift Distinct On,Sift Ordered Scan	topn:t
+c2_distinct_on_entity_status	Sift Sort,Sift Window	index:t
 c2_cross_values_status	Sift Aggregate	single:t
 c2_filter_lower_label	Sift Aggregate	single:t
 c2_filter_date_trunc_eq	Sift Aggregate	single:t
@@ -407,15 +407,15 @@ scope_param_null	-	n/a(prepared)
 scope_param_topn_generic	-	n/a(prepared)
 scope_initplan_array	Sift Scope Scan	scope:t,single:f:cost
 scope_initplan_scalar	Sift Aggregate	scope:f:cost,single:f:no_source,single:t
-scope_keytable_in	Sift Aggregate	scope:f:cost,single:t
-scope_keytable_exists	Sift Aggregate	scope:f:cost,single:t
-scope_keytable_empty	Sift Aggregate	scope:f:cost,single:t
+scope_keytable_in	Sift Aggregate	scope:f:scope,single:t
+scope_keytable_exists	Sift Aggregate	scope:f:scope,single:t
+scope_keytable_empty	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_one	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_null	Sift Aggregate	scope:f:scope,single:t
 scope_keytable_join_many	Sift Aggregate	scope:f:scope,single:t
 scope_group_key	Sift Aggregate	scope:f:scope,single:t
 scope_group_key_status	Sift Aggregate	scope:f:scope,single:t
-scope_group_key_keys	Sift Aggregate	scope:f:scope,single:t
+scope_group_key_keys	Sift Aggregate	scope:f:cost,single:t
 scope_group_key_distinct	Sift Aggregate	scope:f:scope,single:t
 scope_group_key_topn	Sift Aggregate	scope:f:scope,single:t
 scope_group_key_param	-	n/a(prepared)
@@ -425,11 +425,11 @@ scope_choice_array_many	-	n/a(prepared)
 scope_choice_pairs_few	-	n/a(prepared)
 scope_choice_pairs_many	-	n/a(prepared)
 scope_pairs_predicate_join	Sift Aggregate	scope:f:cost,single:t
-scope_pairs_predicate_in	Sift Scope Scan	scope:t,single:f:cost
+scope_pairs_predicate_in	Sift Aggregate	scope:f:cost,single:t
 scope_pairs_predicate_missing	Sift Aggregate	scope:f:scope,single:t
 scope_pairs_predicate_in_missing	Sift Aggregate	scope:f:scope,single:t
 scope_union_in	Sift Aggregate	scope:f:cost,single:t
-scope_union_in_view	Sift Scope Scan	scope:t,single:f:cost
+scope_union_in_view	Sift Aggregate	scope:f:cost,single:t
 scope_union_join_view	Sift Aggregate	scope:f:cost,single:t
 scope_union_join_keys	Sift Aggregate	scope:f:cost,single:t
 scope_union_join_every_key	Sift Aggregate	scope:f:scope,single:t
@@ -445,10 +445,10 @@ scope_array_any_keys	Sift Aggregate	scope:f:scope,single:t
 scope_array_any_union	Sift Aggregate	scope:f:scope,single:t
 scope_array_limit	Sift Aggregate	scope:f:scope,single:t
 scope_array_or	-	scope:f:scope,single:f:cost
-sip_materialize_nl	Sift Join Key Aggregate	single:t
+sip_materialize_nl	Sift Join Key Aggregate	single:f:cost
 sip_materialize_twice	Sift Aggregate	single:t
 sip_materialize_semi	Sift Aggregate	single:t
-param_rescan_scalar	-	single:f:cost
+param_rescan_scalar	Sift Aggregate	single:t
 param_rescan_max	-	single:f:cost
 param_rescan_exists	-	single:f:cost
 param_rescan_lateral_group	-	single:f:cost
@@ -466,7 +466,7 @@ distinct_dict_global	Sift Aggregate	single:t
 distinct_wide_types	Sift Aggregate	single:t
 distinct_wide_filter	Sift Aggregate	single:t
 lateral_jsonb_unnest	Sift Aggregate	single:t
-lateral_jsonb_unnest_filter	-	single:f:where
+lateral_jsonb_unnest_filter	Sift Aggregate	single:t
 lateral_jsonb_unnest_exists	-	single:f:cost
 rls_heap_fetch	-	single:f:other
 rls_indexed_agg	-	single:f:other

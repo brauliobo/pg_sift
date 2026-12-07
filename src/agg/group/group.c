@@ -671,6 +671,7 @@ pack_plan(const SiftAggSpec *spec, AggSet *set)
 
 #define SET_INIT_SLOTS		64
 #define SET_PRESIZE_MAX		131072
+#define SET_FILTERED_PRESIZE_MAX	16384
 
 static void
 set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
@@ -700,8 +701,10 @@ set_init(SiftAggGroup *g, AggSet *set, uint32 mask)
 void
 group_presize_set(SiftAggGroup *g, AggSet *set)
 {
-	const uint64 room = group_presize_room(g, set, SET_PRESIZE_MAX);
-	const uint64 est = Min(g->spec->groups_est / g->nsets, SET_PRESIZE_MAX);
+	const bool	filtered = g->spec->indexqual != NIL || g->spec->vqual != NIL || g->spec->jsonqual != NIL;
+	const uint64 max_presize = filtered ? SET_FILTERED_PRESIZE_MAX : SET_PRESIZE_MAX;
+	const uint64 room = group_presize_room(g, set, max_presize);
+	const uint64 est = Min(g->spec->groups_est / g->nsets, max_presize);
 
 	if (set->nk > 0 && est >= 4 * SIFT_VEC_LEN && room > SET_INIT_SLOTS)
 		sift_ht_presize(&set->ht, (uint32) Min(est, room));
