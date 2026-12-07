@@ -392,6 +392,8 @@ sift_tbl_f2_index_fetch_tuple(struct IndexFetchTableData *scan, ItemPointer tid,
 	bool		found = fetch_one((SiftTblF2Fetch *) scan, packed, snapshot, slot);
 	TransactionId xmax;
 
+	if (found)
+		sift_epq_ack_on_mvcc_fetch(scan->rel, snapshot, packed);
 	*call_again = false;
 	if (all_dead != NULL)
 		*all_dead = !found && snapshot->snapshot_type == SNAPSHOT_MVCC && sift_row_dead_to_all(scan->rel, GlobalVisTestFor(scan->rel), packed, &xmax);

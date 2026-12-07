@@ -47,6 +47,10 @@ typedef struct SiftF2Slot
 	SiftRowState sysattrs;
 	Snapshot	sysattr_snap;
 	CommandId	sysattr_cid;
+	bool		epq_acked;
+	RelFileLocator epq_loc;
+	uint64		epq_tid;
+	CommandId	epq_cid;
 	bool		decoded_any;	/* decoded_ahead has a bit set */
 	uint64		decoded_ahead[(MaxTupleAttributeNumber + 63) / 64];	/* the attributes a read of one attribute decoded ahead of the leading ones */
 } SiftF2Slot;
@@ -236,6 +240,19 @@ sift_f2_slot_mark_written(TupleTableSlot *slot, CommandId cid)
 	ss->sysattr_cid = GetCurrentCommandId(false);
 }
 
+void
+sift_f2_slot_note_epq_ack(TupleTableSlot *slot, const RelFileLocator *loc, uint64 tid, CommandId cid)
+{
+	SiftF2Slot *ss = (SiftF2Slot *) slot;
+
+	if (slot->tts_ops != &f2_slot_ops)
+		return;
+	ss->epq_acked = true;
+	ss->epq_loc = *loc;
+	ss->epq_tid = tid;
+	ss->epq_cid = cid;
+}
+
 static void
 holder_release(void *arg)
 {
@@ -281,10 +298,20 @@ slot_init(TupleTableSlot *slot)
 }
 
 static void
+epq_ack_drop(SiftF2Slot *ss)
+{
+	if (!ss->epq_acked)
+		return;
+	sift_epq_ack_drop_unscoped(&ss->epq_loc, ss->epq_tid, ss->epq_cid);
+	ss->epq_acked = false;
+}
+
+static void
 slot_release(TupleTableSlot *slot)
 {
 	SiftF2Slot *ss = (SiftF2Slot *) slot;
 
+	epq_ack_drop(ss);
 	lazy_drop(ss);
 	if (ss->holder != NULL)
 		holder_release(ss->holder);
@@ -303,6 +330,7 @@ slot_clear(TupleTableSlot *slot)
 {
 	SiftF2Slot *ss = (SiftF2Slot *) slot;
 
+	epq_ack_drop(ss);
 	lazy_drop(ss);
 	ss->gm = NULL;
 	ss->sysattrs.found = false;

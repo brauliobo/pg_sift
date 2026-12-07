@@ -221,5 +221,6 @@ sift_tbl_v2_init(void)
 	sift_tbl_f2_locks_init();
 	sift_col_delta_fold_install();
 	sift_tbl_f2_cost_hook_init();
+	sift_epq_init();
 	sift_tbl_f2_prune_init();
 }

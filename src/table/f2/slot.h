@@ -35,6 +35,7 @@ extern void sift_f2_slot_store_packed(TupleTableSlot *slot, Relation rel, SiftF2
 extern Datum sift_f2_slot_getattr_single(TupleTableSlot *slot, int attnum, bool *isnull);
 /* The slot holds the version the running command wrote of its row (the row an UPDATE returns): its system columns name that command, which no snapshot of the command sees */
 extern void sift_f2_slot_mark_written(TupleTableSlot *slot, CommandId cid);
+extern void sift_f2_slot_note_epq_ack(TupleTableSlot *slot, const RelFileLocator *loc, uint64 tid, CommandId cid);
 extern Datum sift_f2_slot_patch_datum(const SiftF2Store *store, Form_pg_attribute att, SiftCellKind kind, uint8 scale, const SiftColDeltaPatch *p, MemoryContext cx);
 
 #endif							/* SIFT_TBL_F2_SLOT_H */

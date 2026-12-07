@@ -389,7 +389,7 @@ sift_row_locked_result(Relation rel, uint64 tid, CommandId cid, bool raised, Sna
 	return res;
 }
 
-void
+bool
 sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
@@ -398,6 +398,7 @@ sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid)
 	{
 		uint64		ver = sift_vis_f2_manifest_now(rel);
 		SiftF2Loc	loc;
+		bool		acked = false;
 
 		if (!sift_f2_locate_cached_read(rel, store, tid, &loc))
 		{
@@ -406,13 +407,13 @@ sift_row_delta_ack(Relation rel, uint64 tid, CommandId cid)
 				CHECK_FOR_INTERRUPTS();
 				continue;
 			}
-			return;
+			return false;
 		}
 		if ((loc.entry.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0)
-			sift_col_delta_ack_latest(rel, &loc, tid, cid);
+			acked = sift_col_delta_ack_latest(rel, &loc, tid, cid);
 		sift_f2_gbuf_unref(loc.gb);
 		if (sift_vis_f2_manifest_now(rel) == ver)
-			return;
+			return acked;
 		CHECK_FOR_INTERRUPTS();
 	}
 }

@@ -562,7 +562,11 @@ sift_col_delta_writers_add(SiftColDeltaWriters *w, const SiftColDeltaEntryHdr *h
 /* EvalPlanQual: the transaction acknowledged the latest patch it fetched for a row, so that the retry of the update does not meet the same patch again */
 extern bool sift_epq_ack_matches(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *last);
 extern void sift_epq_ack_drop(const RelFileLocator *loc, uint64 tid, CommandId cid);
+extern void sift_epq_ack_drop_unscoped(const RelFileLocator *loc, uint64 tid, CommandId cid);
+extern void sift_epq_ack_on_mvcc_fetch(Relation rel, Snapshot snap, uint64 tid);
+extern uint64 sift_epq_ack_scope_id(void);
 extern void sift_epq_ack_record(const RelFileLocator *loc, uint64 tid, CommandId cid, const SiftColDeltaLast *seen);
+extern void sift_epq_init(void);
 
 typedef struct SiftColDeltaVerdict
 {
@@ -920,7 +924,7 @@ extern SiftColDeltaWriters sift_col_delta_writers_of(Relation rel, const SiftF2L
 
 /* A modify of the row: what its latest patch makes of it for the statement cid and the snapshot, and the acknowledgement of EvalPlanQual */
 extern SiftColDeltaVerdict sift_col_delta_modify_verdict(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid, Snapshot snap);
-extern void sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid);
+extern bool sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid);
 
 /* VACUUM: the oldest writer of the chain of the entry (invalid with none), the removal of a chain that holds nothing a snapshot could need (a chain that holds some is rewritten onto fewer pages), and the check of the manifest */
 extern FullTransactionId sift_col_delta_min_xid(Relation rel, const SiftPartitionEntry *entry);

@@ -10,11 +10,13 @@
 #include "utils/snapmgr.h"
 
 #include "core/compat.h"
+#include "table/f2/col_delta/col_delta.h"
 #include "table/f2/lock/2pc.h"
 #include "table/f2/lock/esc.h"
 #include "table/f2/lock/int.h"
 #include "table/f2/lock/mxid.h"
 #include "table/f2/row/state.h"
+#include "table/f2/slot.h"
 #include "table/f2/spec.h"
 #include "table/f2/tbl.h"
 
@@ -227,8 +229,9 @@ sift_tbl_f2_tuple_lock(Relation rel, ItemPointer tid, Snapshot snapshot, TupleTa
 
 			SIFT_INVARIANT(found, "a locked row of table \"%s\" is gone", RelationGetRelationName(rel));
 			sift_tbl_f2_predicate_point(rel, sift_tbl_tid_pack(&cur), snapshot);
-			if (at_latest && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0)
-				sift_row_delta_ack(rel, sift_tbl_tid_pack(&cur), cid);
+			if (at_latest && (flags & TUPLE_LOCK_FLAG_LOCK_UPDATE_IN_PROGRESS) == 0 &&
+				sift_row_delta_ack(rel, sift_tbl_tid_pack(&cur), cid) && sift_epq_ack_scope_id() == 0)
+				sift_f2_slot_note_epq_ack(slot, &rel->rd_locator, sift_tbl_tid_pack(&cur), cid);
 			slot->tts_tid = cur;
 			ItemPointerCopy(&cur, &tmfd->ctid);
 			ItemPointerCopy(&cur, tid);

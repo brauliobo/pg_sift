@@ -575,13 +575,15 @@ sift_col_delta_modify_verdict(Relation rel, const SiftF2Loc *loc, uint64 tid, Co
 	return sift_col_delta_judge(&rel->rd_locator, tid, cid, &last, &ops);
 }
 
-void
+bool
 sift_col_delta_ack_latest(Relation rel, const SiftF2Loc *loc, uint64 tid, CommandId cid)
 {
 	SiftColDeltaLast last = sift_col_delta_latest_of(rel, loc, tid);
 
-	if (last.found)
-		sift_epq_ack_record(&rel->rd_locator, tid, cid, &last);
+	if (!last.found)
+		return false;
+	sift_epq_ack_record(&rel->rd_locator, tid, cid, &last);
+	return true;
 }
 
 /* ---- the plan of an UPDATE ---- */

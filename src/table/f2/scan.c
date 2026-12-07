@@ -714,6 +714,7 @@ scan_next(SiftTblF2Scan *s, ScanDirection dir, TupleTableSlot *slot)
 			}
 		if (relocated)
 			sift_f2_gbuf_unref(gb);
+		sift_epq_ack_on_mvcc_fetch(s->base.rs_rd, s->base.rs_snapshot, sift_tbl_tid_pack(&slot->tts_tid));
 		return true;
 	}
 }
