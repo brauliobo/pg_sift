@@ -1,6 +1,7 @@
 /* check-memory: allow-allocs at most STREAM_MAX_CELLS per arm of the current fact, with a hash_mem limit on variable-width keys */
 #include "postgres.h"
 
+#include "commands/explain.h"
 #include "miscadmin.h"
 #include "optimizer/clauses.h"
 #include "utils/builtins.h"
@@ -13,10 +14,9 @@
 #include "agg/settings.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/unnest/int.h"
-#include "col/f2/agg/unnest/two_stream.h"
+#include "col/f2/agg/unnest/two_stream_par.h"
+#include "core/compat.h"
 #include "core/limits.h"
-
-#define STREAM_MAX_CELLS 64
 
 typedef struct StreamCell
 {
@@ -36,6 +36,7 @@ typedef struct StreamKey
 typedef struct StreamFold
 {
 	const StreamPlan *plan;
+	StreamPar *par;
 	TwoFold *fold;
 	const TwoDirectInput *inputs;
 	TwoHash *spine;
@@ -76,64 +77,66 @@ fold_cell(StreamFold *f, const Datum *values, const bool *nulls)
 }
 
 static void
-finish_fact(StreamFold *f)
+fold_output(StreamFold *f, const StreamArm *arm, const Datum *key, uint32 valid, const Datum *agg, uint32 agg_valid)
 {
+	const int nkeys = arm->state->spec->nkeys;
+	Datum values[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
+	bool nulls[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
+
+	for (int o = 0; o < f->plan->nout; o++)
+	{
+		const StreamOutput *out = &arm->out[o];
+		const int slot = out->slot;
+
+		if (out->constant != NULL)
+		{
+			values[o] = out->constant->constvalue;
+			nulls[o] = out->constant->constisnull;
+		}
+		else if (slot < nkeys)
+		{
+			const int k = arm->key[slot];
+
+			nulls[o] = ((valid >> k) & 1) == 0;
+			values[o] = nulls[o] ? 0 : key[k];
+		}
+		else
+		{
+			values[o] = agg[slot - nkeys];
+			nulls[o] = ((agg_valid >> (slot - nkeys)) & 1) == 0;
+		}
+	}
+	fold_cell(f, values, nulls);
+}
+
+static void
+finish_fact(void *arg)
+{
+	StreamFold *f = arg;
 	const StreamPlan *p = f->plan;
 	const SiftAggSpec *spec = p->base->state->spec;
 	MemoryContext old = MemoryContextSwitchTo(f->rcx);
 
 	for (int a = 0; a < p->narms; a++)
 	{
-		const StreamArm *arm = &p->arm[a];
-		const int nkeys = arm->state->spec->nkeys;
 		StreamCell *cells = f->cell + a * STREAM_MAX_CELLS;
 
 		for (int c = 0; c < f->counts[a]; c++)
 		{
 			const StreamCell *cell = &cells[c];
 			Datum agg[STREAM_MAX_AGGS];
-			bool agg_null[STREAM_MAX_AGGS] = {false};
-			Datum values[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
-			bool nulls[SIFT_AGG_MAX_KEYS + STREAM_MAX_AGGS];
+			uint32 valid = 0;
 
 			for (int j = 0; j < spec->naggs; j++)
 			{
 				const AggAcc *acc = &cell->acc[j];
+				const bool avg = spec->agg[j].kind == SAGG_AVG;
+				const int64 n = avg ? fsum_count(acc) : acc->n;
 
-				if (spec->agg[j].kind == SAGG_AVG)
-				{
-					const int64 n = fsum_count(acc);
-
-					agg_null[j] = n == 0;
-					agg[j] = n == 0 ? 0 : Float8GetDatum((fsum_value(acc) + 0.0) / (double) n);
-				}
-				else
-					agg[j] = Int64GetDatum(acc->n);
+				agg[j] = avg && n > 0 ? Float8GetDatum((fsum_value(acc) + 0.0) / (double) n) : Int64GetDatum(n);
+				valid |= (uint32) (!avg || n > 0) << j;
 			}
-			for (int o = 0; o < p->nout; o++)
-			{
-				const StreamOutput *out = &arm->out[o];
-				const int slot = out->slot;
-
-				if (out->constant != NULL)
-				{
-					values[o] = out->constant->constvalue;
-					nulls[o] = out->constant->constisnull;
-				}
-				else if (slot < nkeys)
-				{
-					const int k = arm->key[slot];
-
-					values[o] = cell->key[k];
-					nulls[o] = (cell->valid & (UINT32_C(1) << k)) == 0;
-				}
-				else
-				{
-					values[o] = agg[slot - nkeys];
-					nulls[o] = agg_null[slot - nkeys];
-				}
-			}
-			fold_cell(f, values, nulls);
+			fold_output(f, &p->arm[a], cell->key, cell->valid, agg, valid);
 		}
 		f->counts[a] = 0;
 	}
@@ -141,6 +144,45 @@ finish_fact(StreamFold *f)
 	MemoryContextReset(f->rcx);
 	f->have_fact = false;
 	f->bytes = 0;
+}
+
+static void
+stream_par_emit(void *arg, int a, uint16 row, SiftVec *const *keys, uint32 valid, const Datum *agg, uint32 agg_valid)
+{
+	StreamFold *f = arg;
+	const StreamArm *arm = &f->plan->arm[a];
+	const SiftAggSpec *spec = f->plan->base->state->spec;
+	char short_text[SIFT_AGG_MAX_KEYS][VARATT_SHORT_MAX];
+	Datum key[SIFT_AGG_MAX_KEYS] = {0};
+	uint32 owned = 0;
+
+	for (uint32 m = valid; m != 0; m &= m - 1)
+	{
+		const int k = __builtin_ctz(m);
+		const SiftVec *v = keys[k];
+
+		if (v->type == SVEC_STRVIEW || v->type == SVEC_DICT32)
+		{
+			const SiftStrRef str = sift_two_stream_string(v, row);
+
+			if (str.len <= VARATT_SHORT_MAX - VARHDRSZ_SHORT)
+			{
+				SET_VARSIZE_SHORT(short_text[k], str.len + VARHDRSZ_SHORT);
+				memcpy(VARDATA_SHORT(short_text[k]), str.p, str.len);
+				key[k] = PointerGetDatum(short_text[k]);
+			}
+			else
+			{
+				key[k] = PointerGetDatum(cstring_to_text_with_len((const char *) str.p, str.len));
+				owned |= UINT32_C(1) << k;
+			}
+		}
+		else
+			key[k] = sift_agg_native_datum(v, row, spec->key[k].typid, 0);
+	}
+	fold_output(f, arm, key, valid, agg, agg_valid);
+	for (uint32 m = owned; m != 0; m &= m - 1)
+		pfree(DatumGetPointer(key[__builtin_ctz(m)]));
 }
 
 static bool
@@ -235,20 +277,12 @@ read_keys(const SiftAggSpec *spec, SiftVec *const *keys, StreamKey *key, uint32 
 		}
 		else if (!((strings >> k) & 1))
 			key[k].value = sift_agg_native_datum(v, r, spec->key[k].typid, 0);
-		else if (v->type == SVEC_STRVIEW)
+		else if (v->type == SVEC_STRVIEW || v->type == SVEC_DICT32)
 		{
-			const SiftStrView *sv = &((const SiftStrView *) v->data)[r];
+			const SiftStrRef str = sift_two_stream_string(v, r);
 
-			key[k].str = sift_vstr_bytes(sv);
-			key[k].len = sv->len;
-		}
-		else if (v->type == SVEC_DICT32)
-		{
-			const SiftGranuleDict *d = v->dict;
-			const uint32 i = ((const uint32 *) v->data)[r];
-
-			key[k].str = d->bytes + d->off[i];
-			key[k].len = d->off[i + 1] - d->off[i];
+			key[k].str = (const char *) str.p;
+			key[k].len = str.len;
 		}
 		else
 		{
@@ -264,12 +298,13 @@ read_keys(const SiftAggSpec *spec, SiftVec *const *keys, StreamKey *key, uint32 
 }
 
 static void
-stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
+stream_serial(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
 {
 	StreamFold *f = arg;
 	const StreamPlan *p = f->plan;
 	const SiftAggSpec *spec = p->base->state->spec;
 	const int id = p->base->id;
+	const int64 max_rows = sift_limit(float_sum_rows, SIFT_AGG_FSUM_MAX_ROWS);
 	uint64 keep[STREAM_MAX_AGGS][SIFT_VEC_WORDS];
 	uint32 strings = 0, jsonb = 0, r;
 	SiftBatchIter it;
@@ -325,17 +360,12 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 			for (uint32 m = take; m != 0; m &= m - 1)
 			{
 				const int j = __builtin_ctz(m);
-				AggAcc *acc = &cell->acc[j];
+				const bool avg = spec->agg[j].kind == SAGG_AVG;
 
-				acc->n++;
-				if (spec->agg[j].kind == SAGG_AVG)
+				if (!sift_two_stream_accumulate(&cell->acc[j], avg, avg ? score[j] : 0, max_rows))
 				{
-					fsum_add(acc, score[j]);
-					if (fsum_may_overflow(acc, false) || fsum_count(acc) >= sift_limit(float_sum_rows, SIFT_AGG_FSUM_MAX_ROWS))
-					{
-						f->rejected = true;
-						break;
-					}
+					f->rejected = true;
+					break;
 				}
 			}
 			if (f->rejected)
@@ -347,6 +377,17 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 		if (f->rejected)
 			return;
 	}
+}
+
+static void
+stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *const *args)
+{
+	StreamFold *f = arg;
+
+	if (!f->rejected && f->par != NULL &&
+		sift_two_stream_par_batch(f->par, bs, keys, args, stream_serial, finish_fact, stream_par_emit, f, &f->rejected))
+		return;
+	stream_serial(f, bs, keys, args);
 }
 
 static bool
@@ -386,13 +427,17 @@ stream_scan(const StreamPlan *plan, TwoFold *fold, const TwoDirectInput *inputs,
 	u->ps.router = src->router;
 	sift_f2_unnest_xtest_open(u);
 	u->pull = sift_f2_pull_begin(u->host, u->snap, &u->ps);
+	int batches = 0;
 	while (!f.rejected && (b = sift_f2_pull_next(u->pull)) != NULL)
 	{
 		CHECK_FOR_INTERRUPTS();
+		if (++batches == 2)
+			f.par = sift_two_stream_par_new(plan, f.budget);
 		sift_f2_unnest_batch(u, b);
 		if (f.have_fact && !f.rejected)
 			finish_fact(&f);
 	}
+	sift_two_fold_set_stream_parallel_batches(fold, sift_two_stream_par_batches(f.par));
 	sift_f2_unnest_pull_end(u);
 	sift_f2_unnest_close(u);
 	MemoryContextSwitchTo(old);
@@ -452,6 +497,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 	plan->arm = palloc0(n * sizeof(*plan->arm));
 	plan->narms = n;
 	plan->nout = arm_desc->natts;
+	plan->outer = spec;
 	foreach_ptr(PlanState, node, arms)
 	{
 		const int a = foreach_current_index(node);
@@ -523,4 +569,13 @@ done:
 	if (!ok)
 		MemoryContextDelete(plan_cx);
 	return ok ? fold : NULL;
+}
+
+void
+sift_two_stream_explain(int arms, uint64 batches, ExplainState *es)
+{
+	if (arms > 0)
+		ExplainPropertyInteger("Streamed Arms", NULL, arms, es);
+	if (batches > 0)
+		ExplainPropertyUInteger("Parallel Stream Batches", NULL, batches, es);
 }

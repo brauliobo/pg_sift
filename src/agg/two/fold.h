@@ -12,6 +12,7 @@
 
 #include "agg/engine.h"
 
+struct ExplainState;
 struct SiftTwoExtPlan;
 struct TwoHash;
 
@@ -36,5 +37,10 @@ extern SiftAggGroup *sift_two_fold_finish(TwoFold *f);
 extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
 extern SiftAggGroup *sift_two_fold_ids(const SiftAggSpec *spec, uint64 rewrite_ids, MemoryContext cx, TupleDesc desc);
 extern uint64 sift_two_fold_cells(const TwoFold *f);
+
+extern void sift_two_fold_set_stream_parallel_batches(TwoFold *f, uint64 batches);
+extern uint64 sift_two_fold_stream_parallel_batches(const TwoFold *f);
+
+extern void sift_two_stream_explain(int arms, uint64 batches, struct ExplainState *es);
 
 #endif							/* SIFT_AGG_TWO_FOLD_H */

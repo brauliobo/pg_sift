@@ -62,6 +62,7 @@ typedef struct TwoState
 	uint64		cells;
 	uint64		preagg_grans;
 	int			streamed;
+	uint64		stream_parallel_batches;
 	bool		scope_served;
 	bool		scope_dirty;
 	bool		ran;
@@ -847,6 +848,7 @@ two_run(TwoState *st, EState *estate)
 		}
 	}
 	st->group = sift_two_fold_finish(fold);
+	st->stream_parallel_batches = sift_two_fold_stream_parallel_batches(fold);
 	st->cells += sift_two_fold_cells(fold);
 	st->ran = true;
 	if (st->sort != NIL)
@@ -975,8 +977,7 @@ two_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 			ExplainPropertyText("Summary Coverage", st->scope_dirty ? "Corrected with changes" : "Current", es);
 		}
 		ExplainPropertyUInteger("Intermediate Groups", NULL, st->cells, es);
-		if (st->streamed > 0)
-			ExplainPropertyInteger("Streamed Arms", NULL, st->streamed, es);
+		sift_two_stream_explain(st->streamed, st->stream_parallel_batches, es);
 		if (st->preagg_grans > 0)
 			ExplainPropertyUInteger("Pre-Aggregated Granules", NULL, st->preagg_grans, es);
 	}

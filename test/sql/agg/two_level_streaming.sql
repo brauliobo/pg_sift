@@ -88,7 +88,7 @@ $q$, grain, dimension, CASE WHEN shifted THEN ' + p.shift' ELSE '' END, positive
 $body$;
 
 CREATE FUNCTION two_stream_check(q text, expected_arms int, preagg text DEFAULT NULL, loops int DEFAULT 1,
-  lookup_scan text DEFAULT NULL)
+  lookup_scan text DEFAULT NULL, expected_parallel bool DEFAULT NULL)
 RETURNS TABLE (parity bool, streaming bool) LANGUAGE plpgsql AS $$
 DECLARE
   plan json;
@@ -108,6 +108,9 @@ BEGIN
       WHEN 'granules' THEN (node->>'Pre-Aggregated Granules')::int > 0
       WHEN 'scan' THEN NOT (node ? 'Scope Source' OR node ? 'Pre-Aggregated Granules')
     END, false);
+  END IF;
+  IF expected_parallel IS NOT NULL THEN
+    streaming := streaming AND ((plan::text LIKE '%"Parallel Stream Batches":%') = (expected_parallel AND expected_arms > 0));
   END IF;
   EXECUTE 'CREATE TEMP TABLE got ON COMMIT DROP AS ' || q;
   SET LOCAL sift.enable_agg = off;
@@ -298,6 +301,28 @@ UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"b","score":"invalid"}]}' W
 SELECT two_stream_error(q, true) = '22P02' AND two_stream_error(q, false) = '22P02' AS error_parity
 FROM (SELECT two_stream_query('day', 'f.dim') AS q) s;
 
+UPDATE t_facts SET doc = (SELECT doc FROM t_facts WHERE id = 2) WHERE id = 1;
+INSERT INTO t_facts
+SELECT id + 5000 * copy, entity_id, happened, dim, doc, src_id
+FROM t_facts CROSS JOIN generate_series(1, 8) AS copies(copy)
+WHERE id <= 3000;
+REINDEX INDEX t_facts_sift;
+VACUUM (FREEZE, ANALYZE) t_facts;
+
+SELECT workers, checked.*
+FROM (VALUES (0), (2), (4)) AS runs(workers)
+CROSS JOIN LATERAL (SELECT set_config('max_parallel_workers_per_gather', workers::text, true)) AS config
+CROSS JOIN LATERAL (
+  SELECT replace(replace(two_stream_query('day', 'f.dim'), 'p.score < 6.0', 'p.score <= 6.0'),
+                 'p.score >= 6.0', 'p.score > 6.0') AS q
+) AS rollup
+CROSS JOIN LATERAL two_stream_check(
+  CASE WHEN workers = 4
+       THEN 'SELECT v.run_no, q.* FROM generate_series(1, 2) v(run_no) CROSS JOIN LATERAL (' ||
+            rollup.q || ' LIMIT (v.run_no + 10000)) q'
+       ELSE rollup.q END,
+  3, expected_parallel => config.set_config::int > 0) AS checked;
+
 -- The spine has one summary-only period, one streaming-only period, and one unmatched period.
 SET sift.async_maintenance = off;
 SET max_parallel_maintenance_workers = 0;
@@ -392,6 +417,6 @@ SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'gr
 RESET sift.agg_scope;
 SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'summary');
 
-DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int, text, int, text), two_stream_query(text, text, bool, text);
+DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int, text, int, text, bool), two_stream_query(text, text, bool, text);
 DROP TABLE t_sources, t_facts, t_lmap, t_group_members, t_entities;
 RESET ALL;

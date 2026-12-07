@@ -71,12 +71,13 @@ stream_tests_ok(const SiftAggExt *x)
 	{
 		const SiftAggXTest *t = &x->test[foreach_current_index(tq)];
 
-		if (t->joined || t->dim >= 0 ||
+		if (t->joined || t->dim >= 0 || agg_node_has_exec_param((Node *) tq) ||
 			(lsecond(tq) == NIL && sift_agg_ext_stream(x, t->stream)->fn != SAGG_E_UNNEST) ||
 			!test_parts_quiet(linitial(tq)) || !agg_node_quiet(lsecond(tq)) || !test_parts_quiet(lthird(tq)))
 			return false;
 	}
-	return agg_node_quiet((Node *) x->stream_arrays);
+	return x->test_inits == NIL && !agg_node_has_exec_param((Node *) x->stream_arrays) &&
+		agg_node_quiet((Node *) x->stream_arrays);
 }
 
 bool
@@ -290,9 +291,7 @@ same_scan_exprs(List *a, List *b)
 		return true;
 	if (!agg_node_alone((Node *) a) || !agg_node_alone((Node *) b))
 		return false;
-	Node *l = normalize_heap_vars((Node *) a, &x);
-	Node *r = normalize_heap_vars((Node *) b, &y);
-
+	Node *l = normalize_heap_vars((Node *) a, &x), *r = normalize_heap_vars((Node *) b, &y);
 	return x.ok && y.ok && equal(l, r);
 }
 
@@ -444,7 +443,8 @@ static bool
 same_streams(const SiftAggExt *x, const SiftAggExt *y)
 {
 	if (x->nstreams != y->nstreams || !equal(x->elem_names, y->elem_names) ||
-		!equal(x->stream_names, y->stream_names) || !same_scan_exprs(x->stream_arrays, y->stream_arrays))
+		!equal(x->stream_names, y->stream_names) || !same_scan_exprs(x->elem_array, y->elem_array) ||
+		!same_scan_exprs(x->stream_arrays, y->stream_arrays))
 		return false;
 	for (int i = 0; i <= x->nstreams; i++)
 		if (!same_stream(sift_agg_ext_stream(x, i), sift_agg_ext_stream(y, i)))

@@ -196,12 +196,11 @@ fsum_may_overflow(const AggAcc *a, bool float4)
 
 /* the sum as the double nearest to what the three bins hold */
 static inline double
-fsum_value(const AggAcc *a)
+fsum_value_unchecked(const AggAcc *a)
 {
 	const unsigned flags = fsum_flags(a);
 	int64		c[3];
 	__int128	t;
-	double		sum;
 
 	if ((flags & SIFT_AGG_FSUM_NAN) || (flags & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF)) == (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF))
 		return NAN;
@@ -211,8 +210,14 @@ fsum_value(const AggAcc *a)
 		return (flags & SIFT_AGG_FSUM_POS_ZERO) ? 0.0 : -0.0;
 	fsum_cols(a, c);
 	t = ((__int128) c[0] << (2 * SIFT_AGG_FSUM_BITS)) + ((__int128) c[1] << SIFT_AGG_FSUM_BITS) + c[2];
-	sum = ldexp((double) t, SIFT_AGG_FSUM_BITS * (fsum_top(a) - 2) - 1074);
-	if (isinf(sum))
+	return ldexp((double) t, SIFT_AGG_FSUM_BITS * (fsum_top(a) - 2) - 1074);
+}
+
+static inline double
+fsum_value(const AggAcc *a)
+{
+	const double sum = fsum_value_unchecked(a);
+	if (isinf(sum) && !(fsum_flags(a) & (SIFT_AGG_FSUM_PINF | SIFT_AGG_FSUM_NINF)))
 		float_overflow_error();
 	return sum;
 }

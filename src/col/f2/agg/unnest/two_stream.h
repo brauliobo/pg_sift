@@ -29,6 +29,7 @@ typedef struct StreamArm
 
 typedef struct StreamPlan
 {
+	const SiftAggSpec *outer;
 	StreamArm *arm;
 	StreamArm *base;
 	int narms;

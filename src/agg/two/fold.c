@@ -48,6 +48,7 @@ struct TwoFold
 	SiftBatchSel *bs;
 	uint16		n;
 	uint64		cells;
+	uint64		stream_parallel_batches;
 };
 
 static SiftVecType
@@ -445,6 +446,18 @@ uint64
 sift_two_fold_cells(const TwoFold *f)
 {
 	return f->cells;
+}
+
+void
+sift_two_fold_set_stream_parallel_batches(TwoFold *f, uint64 batches)
+{
+	f->stream_parallel_batches = batches;
+}
+
+uint64
+sift_two_fold_stream_parallel_batches(const TwoFold *f)
+{
+	return f->stream_parallel_batches;
 }
 
 SiftAggSpec *
