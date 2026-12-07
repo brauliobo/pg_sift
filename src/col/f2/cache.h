@@ -27,6 +27,8 @@ typedef struct SiftPlanPartList
 
 struct SiftScopeMapMeasures;
 struct SiftPlanScopeMap;
+struct SiftPlanPreagg;
+struct SiftPreaggCubeDesc;
 
 /* A part a card view sampled: a part that moves keeps its generation, so its header block is part of what the view may open again */
 typedef struct SiftPlanCardPart
@@ -52,6 +54,7 @@ typedef struct SiftPlanSnapshot
 	SiftManifestScopeRef *scopes;	/* ascending by scope_ord */
 	struct SiftPlanScopeMap *scope_maps;	/* [nscope_maps], cached decoded map_meas per (scope_ord, meta_gen) */
 	int			nscope_maps;
+	struct SiftPlanPreagg *preagg;			/* cached best preagg part descriptors & granule coverage, in cx; NULL until loaded */
 	struct SiftCardStatsView *card_view;	/* the statistics folded for the planner (col/f2/agg/card.c), in card_cx; NULL until built */
 	MemoryContext card_cx;			/* child context of cx holding card_view and lazy per-leaf zones */
 	MemoryContext card_old;			/* child context of cx holding the views a put replaced while another statement pinned cx: freed with the last pin */
@@ -89,6 +92,15 @@ extern void sift_plan_card_put(const SiftPlanSnapshot *snap, struct SiftCardStat
 struct SiftF2ScopeLayout;
 extern bool sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 *schema_hash, struct SiftScopeMapMeasures *out, struct SiftF2ScopeLayout *dims_out);
 extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, uint32 schema_hash, const struct SiftScopeMapMeasures *maps, const struct SiftF2ScopeLayout *dims);
+
+/* Cached preagg cube descriptors & per-cube granule coverage for the best preagg part of snap */
+extern bool sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
+								 int *ncubes, const struct SiftPreaggCubeDesc **cubes, const int16 **phys,
+								 uint16 *cov_loaded, const double **cov);
+extern void sift_plan_preagg_put(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
+								 int ncubes, const struct SiftPreaggCubeDesc *cubes, const int16 *phys, int nphys,
+								 uint16 cov_loaded, const double *cov);
+extern void sift_plan_preagg_set_cov(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash, int cube, double cov);
 
 /* Drops every snapshot nobody pins */
 extern void sift_plan_cache_evict_all(void);

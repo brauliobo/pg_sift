@@ -14,6 +14,7 @@
 #include "col/f2/meta.h"
 #include "col/f2/cache.h"
 #include "col/f2/cube/map_meas.h"
+#include "col/f2/preagg/v2.h"
 #include "col/f2/scope/scope.h"
 #include "core/hash.h"
 #include "core/memtrack.h"
@@ -34,6 +35,19 @@ typedef struct SiftPlanScopeMap
 	int			nrollups;
 	SiftScopeLayoutRollup rollups[SIFT_SCOPE_LAYOUT_ROLLUPS];
 } SiftPlanScopeMap;
+
+typedef struct SiftPlanPreagg
+{
+	uint64		part_gen;
+	BlockNumber header_blk;
+	uint32		schema_hash;
+	int			ncubes;
+	uint16		cov_loaded;
+	int			nphys;
+	int16	   *phys;
+	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
+	double		cov[SIFT_PREAGG_MAX_CUBES];
+} SiftPlanPreagg;
 
 #ifdef SIFT_TESTING
 SiftPlanCacheStats sift_plan_cache_stats;
@@ -582,6 +596,13 @@ load(SiftPlanSnapshot *s, Relation rel, const SiftShmIndexMeta *registry)
 		pfree(s->scope_maps);
 	s->scope_maps = scope_maps;
 	s->nscope_maps = scope_maps != NULL ? nscopes : 0;
+	if (s->preagg != NULL)
+	{
+		if (s->preagg->phys != NULL)
+			pfree(s->preagg->phys);
+		pfree(s->preagg);
+		s->preagg = NULL;
+	}
 	if (s->partlists != NULL)
 	{
 		pfree(s->partlists);
@@ -842,4 +863,81 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 			}
 			return;
 		}
+}
+
+bool
+sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
+					 int *ncubes, const SiftPreaggCubeDesc **cubes, const int16 **phys,
+					 uint16 *cov_loaded, const double **cov)
+{
+	const SiftPlanPreagg *pa = snap->preagg;
+
+	if (pa == NULL || pa->part_gen != part_gen || pa->header_blk != header_blk || pa->schema_hash != schema_hash)
+		return false;
+	*ncubes = pa->ncubes;
+	*cubes = pa->cube;
+	*phys = pa->phys;
+	*cov_loaded = pa->cov_loaded;
+	*cov = pa->cov;
+	return true;
+}
+
+void
+sift_plan_preagg_put(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
+					 int ncubes, const SiftPreaggCubeDesc *cubes, const int16 *phys, int nphys,
+					 uint16 cov_loaded, const double *cov)
+{
+	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
+	SiftPlanPreagg *old = s->preagg;
+	SiftPlanPreagg *pa;
+
+	pa = MemoryContextAllocZero(s->cx, sizeof(*pa));
+	pa->part_gen = part_gen;
+	pa->header_blk = header_blk;
+	pa->schema_hash = schema_hash;
+	pa->ncubes = Min(ncubes, SIFT_PREAGG_MAX_CUBES);
+	pa->cov_loaded = cov_loaded;
+	if (pa->ncubes > 0 && cubes != NULL)
+		memcpy(pa->cube, cubes, (Size) pa->ncubes * sizeof(*cubes));
+	if (cov != NULL)
+		memcpy(pa->cov, cov, sizeof(pa->cov));
+	if (phys != NULL && nphys > 0)
+	{
+		pa->nphys = nphys;
+		pa->phys = MemoryContextAlloc(s->cx, (Size) nphys * sizeof(int16));
+		memcpy(pa->phys, phys, (Size) nphys * sizeof(int16));
+	}
+	s->preagg = pa;
+	if (old != NULL)
+	{
+		Size		old_sz = MAXALIGN(sizeof(*old)) + (old->phys != NULL ? MAXALIGN((Size) old->nphys * sizeof(int16)) : 0);
+
+		s->size = s->size > old_sz ? s->size - old_sz : 0;
+		if (old->phys != NULL)
+			pfree(old->phys);
+		pfree(old);
+	}
+	s->size += MAXALIGN(sizeof(*pa)) + (pa->phys != NULL ? MAXALIGN((Size) nphys * sizeof(int16)) : 0);
+	sift_cache_resync_context(s->cx);
+	if (!s->retired && !sift_cache_commit())
+	{
+		bool		keep = s->pins > 0;
+
+		retire(s);
+		if (keep)
+			sift_cache_retire_context(s->cx);
+	}
+}
+
+void
+sift_plan_preagg_set_cov(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash, int cube, double cov)
+{
+	SiftPlanPreagg *pa = snap->preagg;
+
+	if (pa != NULL && pa->part_gen == part_gen && pa->header_blk == header_blk && pa->schema_hash == schema_hash &&
+		cube >= 0 && cube < pa->ncubes)
+	{
+		pa->cov[cube] = cov;
+		pa->cov_loaded |= (uint16) (1U << cube);
+	}
 }

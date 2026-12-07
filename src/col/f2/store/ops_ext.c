@@ -408,23 +408,71 @@ f2_preagg_answered(Oid relid, bool is_table, const SiftAggSpec *spec, List *qual
 			gran_cov = 1.0;
 		else
 		{
-			SiftPart   *part = sift_part_open_desc(rel, best_d, (uint32) best_part_id);
-			SiftPreaggPart *pp = part != NULL ? sift_preagg_part_open(rel, part) : NULL;
-			const int16 *phys = part != NULL && is_table ? sift_f2_store_part_phys(st, st->host->build_col_map(st, rel, part, cx), cx) : NULL;
+			int			ncubes = 0;
+			const SiftPreaggCubeDesc *cubes = NULL;
+			const int16 *phys = NULL;
+			uint16		cov_loaded = 0;
+			const double *cov_cached = NULL;
+			SiftPart   *part = NULL;
+			SiftPreaggPart *pp = NULL;
+			bool		from_cache = sift_plan_preagg_get(plan, best_d->part_gen, best_d->header_blk, st->schema_hash,
+														  &ncubes, &cubes, &phys, &cov_loaded, &cov_cached);
 
-			for (int k = 0; pp != NULL && k < pp->hdr.ncubes; k++)
+			if (!from_cache)
 			{
-				const SiftPreaggCubeDesc *cd = &pp->cube[k];
-				const bool	ok = spec->ext != NULL ?
-					cube_matches_unnest(rel, st, phys, cd, spec, elem_dims, fonly, quals) :
-					cube_matches_row(rel, st, phys, cd, spec, quals);
+				double		cov_buf[SIFT_PREAGG_MAX_CUBES] = {0};
 
-				if (ok)
+				part = sift_part_open_desc(rel, best_d, (uint32) best_part_id);
+				pp = part != NULL ? sift_preagg_part_open(rel, part) : NULL;
+				phys = part != NULL && is_table ? sift_f2_store_part_phys(st, st->host->build_col_map(st, rel, part, cx), cx) : NULL;
+				ncubes = pp != NULL ? pp->hdr.ncubes : 0;
+				cubes = pp != NULL ? pp->cube : NULL;
+				for (int k = 0; k < ncubes; k++)
 				{
-					const double cov = cube_granule_coverage(rel, part, pp, cd);
+					const SiftPreaggCubeDesc *cd = &cubes[k];
+					const bool	ok = spec->ext != NULL ?
+						cube_matches_unnest(rel, st, phys, cd, spec, elem_dims, fonly, quals) :
+						cube_matches_row(rel, st, phys, cd, spec, quals);
 
-					if (cov > gran_cov)
-						gran_cov = cov;
+					if (ok)
+					{
+						cov_buf[k] = cube_granule_coverage(rel, part, pp, cd);
+						cov_loaded |= (uint16) (1U << k);
+						if (cov_buf[k] > gran_cov)
+							gran_cov = cov_buf[k];
+					}
+				}
+				sift_plan_preagg_put(plan, best_d->part_gen, best_d->header_blk, st->schema_hash,
+									 ncubes, cubes, phys, st->ncols, cov_loaded, cov_buf);
+			}
+			else
+			{
+				for (int k = 0; k < ncubes; k++)
+				{
+					const SiftPreaggCubeDesc *cd = &cubes[k];
+					const bool	ok = spec->ext != NULL ?
+						cube_matches_unnest(rel, st, phys, cd, spec, elem_dims, fonly, quals) :
+						cube_matches_row(rel, st, phys, cd, spec, quals);
+
+					if (ok)
+					{
+						double		cov;
+
+						if (cov_loaded & (1U << k))
+							cov = cov_cached[k];
+						else
+						{
+							if (pp == NULL)
+							{
+								part = sift_part_open_desc(rel, best_d, (uint32) best_part_id);
+								pp = part != NULL ? sift_preagg_part_open(rel, part) : NULL;
+							}
+							cov = pp != NULL ? cube_granule_coverage(rel, part, pp, cd) : 0.0;
+							sift_plan_preagg_set_cov(plan, best_d->part_gen, best_d->header_blk, st->schema_hash, k, cov);
+						}
+						if (cov > gran_cov)
+							gran_cov = cov;
+					}
 				}
 			}
 		}
