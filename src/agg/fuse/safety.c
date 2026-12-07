@@ -653,6 +653,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 	bool		ok = true,
 				other_raise = false,
 				unnest_raise = false,
+				col_f8 = false,
 				f8_bounded = true,
 				exact_ok = true;
 	uint8		raise_mask = spec->date_range_raises ? FUSE_RAISE_DATE : 0;
@@ -669,6 +670,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 			if (plan_may_raise(&w, cp, 0))
 				other_raise = true;
 	ok = spec_cols_cast_ok(spec, &f8_paths);
+	col_f8 = (f8_paths != NULL);
 	if (ok && spec->ext != NULL && spec->ext->unnest)
 	{
 		ok = elem_cast_ok(&spec->ext->elem, &exact_paths, &f8_paths, &unnest_raise);
@@ -697,7 +699,10 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 			else
 			{
 				f8_bounded = false;
-				other_raise = true;
+				if (!col_f8 && spec->ext != NULL && spec->ext->unnest)
+					unnest_raise = true;
+				else
+					other_raise = true;
 			}
 		}
 		if (ok && exact_paths != NULL &&

@@ -24,7 +24,7 @@ FROM generate_series(1, 2400) i;
 CREATE INDEX cr_fact_col ON cr_fact USING sift_col (id, grp, val, tag);
 CREATE TABLE cr_stream (id int PRIMARY KEY, grp int NOT NULL, val int NOT NULL) WITH (autovacuum_enabled = false);
 INSERT INTO cr_stream SELECT i, 1 + (i - 1) / 400, (i * 11) % 37 FROM generate_series(1, 2400) i;
-CREATE INDEX cr_stream_col ON cr_stream USING sift_col (grp, id, val) WITH (key_order = 'grp, id');
+CREATE INDEX cr_stream_col ON cr_stream USING sift_col (grp, id, val) WITH (key_order = 'grp, id', preagg = 'off');
 CREATE TABLE cr_dim (id int NOT NULL, kind text NOT NULL);
 INSERT INTO cr_dim VALUES (1, 'alpha'), (2, 'beta'), (3, 'gamma'), (4, 'delta'), (1, 'alpha');
 CREATE TABLE cr_groups (entity_id int NOT NULL, group_id int NOT NULL, deleted_at timestamptz) WITH (autovacuum_enabled = false);
