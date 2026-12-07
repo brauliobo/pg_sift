@@ -14,8 +14,9 @@ SELECT i, CASE WHEN i % 97 = 0 THEN NULL ELSE 1 + (i * 7919) % 300 END, 1 + i % 
 FROM generate_series(1, 6000) i;
 CREATE INDEX ev_col ON ev USING sift_col (id, dim_a_id, tenant_id, region, kind, amount);
 CREATE INDEX ev_fts ON ev USING sift (memo);
-CREATE TABLE tenants (id int PRIMARY KEY, kind text, country text);
-INSERT INTO tenants SELECT i, (ARRAY['outlet', 'popup', 'flagship'])[1 + i % 3], (ARRAY['north', 'south', 'east', NULL])[1 + i % 4] FROM generate_series(1, 40) i;
+CREATE TABLE tenants (id int PRIMARY KEY, kind text, country text,
+                      pad text GENERATED ALWAYS AS (repeat(kind, 400)) STORED);
+INSERT INTO tenants (id, kind, country) SELECT i, (ARRAY['outlet', 'popup', 'flagship'])[1 + i % 3], (ARRAY['north', 'south', 'east', NULL])[1 + i % 4] FROM generate_series(1, 40) i;
 VACUUM (FREEZE, ANALYZE) ev;
 ANALYZE tenants;
 
@@ -87,7 +88,7 @@ SELECT plan_of($$SELECT s.kind, count(*) FROM ev e JOIN (SELECT kind FROM tenant
 SELECT * FROM same($$SELECT s.kind, count(*) AS n FROM ev e JOIN (SELECT id, kind FROM tenants ORDER BY id LIMIT 30) s ON e.tenant_id < s.id GROUP BY s.kind$$);
 SELECT plan_of($$SELECT s.id, count(e.id) FROM (SELECT id FROM tenants ORDER BY id LIMIT 5) s LEFT JOIN ev e ON e.tenant_id = s.id GROUP BY s.id$$) AS fact_nullable;
 SET work_mem = '64kB';
-SELECT * FROM same($$SELECT s.kind, s.pad, count(*) AS n FROM ev e JOIN (SELECT id, kind, repeat(kind, 400) AS pad FROM tenants ORDER BY id LIMIT 30) s ON e.tenant_id = s.id GROUP BY 1, 2$$);
+SELECT * FROM same($$SELECT s.kind, s.pad, count(*) AS n FROM ev e JOIN (SELECT id, kind, pad FROM tenants ORDER BY id LIMIT 30) s ON e.tenant_id = s.id GROUP BY 1, 2$$);
 RESET work_mem;
 SET sift.enable_agg = off;
 SELECT plan_of($$SELECT s.kind, count(*) FROM ev e JOIN (SELECT id, kind FROM tenants ORDER BY id LIMIT 5) s ON e.tenant_id = s.id GROUP BY s.kind$$) AS pushdown_off;
