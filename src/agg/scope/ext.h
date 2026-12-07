@@ -43,13 +43,6 @@ sift_scope_week_day(int32 d)
 	return d - (((d % 7) + 12) % 7);
 }
 
-static inline bool
-sift_agg_scope_guc_independent_io_type(Oid t)
-{
-	return t == INT2OID || t == INT4OID || t == INT8OID || t == BOOLOID ||
-		t == TEXTOID || t == VARCHAROID || t == BPCHAROID || t == NAMEOID || t == NUMERICOID;
-}
-
 /* window.c */
 extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
 extern int	sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);

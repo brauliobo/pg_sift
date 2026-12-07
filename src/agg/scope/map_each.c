@@ -25,6 +25,7 @@
 #include "agg/agg.h"
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
+#include "agg/session.h"
 #include "col/api/rel.h"
 #include "core/compat.h"
 #include "core/limits.h"
@@ -352,8 +353,8 @@ map_key_walk(Node *n, MapKeyCheckCtx *ctx)
 			{
 				const CoerceViaIO *cv = (const CoerceViaIO *) n;
 
-				if (!sift_agg_scope_guc_independent_io_type(exprType((const Node *) cv->arg)) ||
-					!sift_agg_scope_guc_independent_io_type(cv->resulttype) || !agg_coll_det(cv->resultcollid))
+				if (!sift_agg_guc_independent_io_type(exprType((const Node *) cv->arg)) ||
+					!sift_agg_guc_independent_io_type(cv->resulttype) || !agg_coll_det(cv->resultcollid))
 					return (ctx->bad = true);
 				return expression_tree_walker(n, map_key_walk, ctx);
 			}

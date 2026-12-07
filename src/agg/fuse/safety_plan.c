@@ -22,8 +22,102 @@
 #include "agg/fuse/safety_int.h"
 #include "agg/int_bounds.h"
 #include "agg/plan_id.h"
+#include "agg/session.h"
 #include "agg/sort_raises.h"
 #include "core/compat.h"
+
+static bool
+custom_session_dependent(const CustomScan *cs)
+{
+	return sift_agg_session_dependent((Node *) cs->custom_exprs) ||
+		sift_agg_session_dependent((Node *) cs->custom_private);
+}
+
+static bool
+plan_node_session_dependent(const Plan *plan)
+{
+	if (sift_agg_session_dependent((Node *) plan->targetlist) ||
+		sift_agg_session_dependent((Node *) plan->qual) ||
+		sift_agg_session_dependent((Node *) plan->initPlan))
+		return true;
+	switch (nodeTag(plan))
+	{
+		case T_CustomScan:
+			return custom_session_dependent((const CustomScan *) plan);
+		case T_Result:
+			return sift_agg_session_dependent(((const Result *) plan)->resconstantqual);
+		case T_IndexScan:
+			return sift_agg_session_dependent((Node *) ((const IndexScan *) plan)->indexqual) ||
+				sift_agg_session_dependent((Node *) ((const IndexScan *) plan)->indexqualorig) ||
+				sift_agg_session_dependent((Node *) ((const IndexScan *) plan)->indexorderby) ||
+				sift_agg_session_dependent((Node *) ((const IndexScan *) plan)->indexorderbyorig);
+		case T_IndexOnlyScan:
+			return sift_agg_session_dependent((Node *) ((const IndexOnlyScan *) plan)->indexqual) ||
+				sift_agg_session_dependent((Node *) ((const IndexOnlyScan *) plan)->recheckqual) ||
+				sift_agg_session_dependent((Node *) ((const IndexOnlyScan *) plan)->indexorderby);
+		case T_BitmapIndexScan:
+			return sift_agg_session_dependent((Node *) ((const BitmapIndexScan *) plan)->indexqual) ||
+				sift_agg_session_dependent((Node *) ((const BitmapIndexScan *) plan)->indexqualorig);
+		case T_BitmapHeapScan:
+			return sift_agg_session_dependent((Node *) ((const BitmapHeapScan *) plan)->bitmapqualorig);
+		case T_TidScan:
+			return sift_agg_session_dependent((Node *) ((const TidScan *) plan)->tidquals);
+		case T_TidRangeScan:
+			return sift_agg_session_dependent((Node *) ((const TidRangeScan *) plan)->tidrangequals);
+		case T_FunctionScan:
+			return sift_agg_session_dependent((Node *) ((const FunctionScan *) plan)->functions);
+		case T_ValuesScan:
+			return sift_agg_session_dependent((Node *) ((const ValuesScan *) plan)->values_lists);
+		case T_Limit:
+			return sift_agg_session_dependent(((const Limit *) plan)->limitCount) ||
+				sift_agg_session_dependent(((const Limit *) plan)->limitOffset);
+		case T_WindowAgg:
+			{
+				const WindowAgg *wa = (const WindowAgg *) plan;
+
+				return sift_agg_session_dependent(wa->startOffset) ||
+					sift_agg_session_dependent(wa->endOffset) ||
+					sift_agg_session_dependent((Node *) wa->runCondition);
+			}
+		case T_Memoize:
+			return sift_agg_session_dependent((Node *) ((const Memoize *) plan)->param_exprs);
+		case T_Hash:
+			return sift_agg_session_dependent((Node *) ((const Hash *) plan)->hashkeys);
+		case T_HashJoin:
+			return sift_agg_session_dependent((Node *) ((const HashJoin *) plan)->join.joinqual) ||
+				sift_agg_session_dependent((Node *) ((const HashJoin *) plan)->hashclauses) ||
+				sift_agg_session_dependent((Node *) ((const HashJoin *) plan)->hashkeys);
+		case T_MergeJoin:
+			return sift_agg_session_dependent((Node *) ((const MergeJoin *) plan)->join.joinqual) ||
+				sift_agg_session_dependent((Node *) ((const MergeJoin *) plan)->mergeclauses);
+		case T_NestLoop:
+			foreach_node(NestLoopParam, param, ((const NestLoop *) plan)->nestParams)
+				if (sift_agg_session_dependent((Node *) param->paramval))
+					return true;
+			return sift_agg_session_dependent((Node *) ((const NestLoop *) plan)->join.joinqual);
+		default:
+			return false;
+	}
+}
+
+static bool
+plan_session_dependent(PlanState *ps, void *arg)
+{
+	check_stack_depth();
+	if (plan_node_session_dependent(ps->plan))
+		return true;
+	if (IsA(ps, CteScanState) && plan_session_dependent(((CteScanState *) ps)->cteplanstate, arg))
+		return true;
+	return planstate_tree_walker(ps, plan_session_dependent, arg);
+}
+
+bool
+sift_agg_fuse_session_dependent(PlanState *arm)
+{
+	/* ExecScan applies the arm's own projection and HAVING when that arm returns rows. */
+	return custom_session_dependent((const CustomScan *) arm->plan) ||
+		planstate_tree_walker(arm, plan_session_dependent, NULL);
+}
 
 static const SiftAggFuseArm *
 find_fuse_arm(EState *estate, const Plan *plan)

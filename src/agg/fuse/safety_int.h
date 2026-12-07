@@ -37,6 +37,7 @@ sift_agg_fuse_virtual_expr_may_raise(PlannerInfo *root, const Node *n)
 	return n != NULL && agg_planned_virtual_expr_may_raise_opt(root, unconstify(Node *, n), false);
 }
 
+extern bool sift_agg_fuse_session_dependent(PlanState *arm);
 extern bool sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool *skip_kids);
 extern bool sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask);
 extern bool sift_agg_fuse_plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,

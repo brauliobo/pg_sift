@@ -160,6 +160,8 @@ agg/scope/show.c
 agg/scope/spec.c
 agg/scope/unread.c
 agg/scope/window.c
+agg/session.c
+agg/session.h
 agg/settings.c
 agg/settings.h
 agg/sip.c

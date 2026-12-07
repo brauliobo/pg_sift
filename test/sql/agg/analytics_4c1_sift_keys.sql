@@ -775,6 +775,72 @@ $$;
 
 SELECT 0 AS workers, checks.* FROM pg_temp.check_lookup_fusion(0) checks;
 SELECT 2 AS workers, checks.* FROM pg_temp.check_lookup_fusion(2) checks;
+
+ALTER TABLE entities ADD COLUMN b bytea, ADD COLUMN x float8;
+UPDATE entities SET b = decode(CASE WHEN id % 2 = 0 THEN '61' ELSE '5c783631' END, 'hex'),
+                    x = CASE WHEN id % 2 = 0 THEN 1.23456789012345 ELSE 1.23456789 END;
+ANALYZE entities;
+CREATE TEMP TABLE session_keys AS
+SELECT id AS entity_id, kind, b, x, CASE WHEN id % 2 = 0 THEN 'sift_role_a' ELSE 'sift_role_b' END AS role_name,
+       timestamptz '2025-06-16 00:00+00' + (id % 2) * interval '4 hours' AS ts
+FROM entities;
+CREATE INDEX session_keys_sift ON session_keys USING sift_col (entity_id, kind, b, x, role_name, ts);
+ANALYZE session_keys;
+
+CREATE TEMP TABLE heap_facts AS SELECT entity_id FROM facts;
+CREATE TEMP TABLE heap_other_facts AS SELECT entity_id FROM other_facts;
+
+CREATE ROLE sift_role_a;
+CREATE ROLE sift_role_b;
+GRANT SELECT ON heap_facts, heap_other_facts, entities, session_keys TO sift_role_a, sift_role_b;
+
+CREATE FUNCTION pg_temp.session_arm(shape text, predicate text, fact_source regclass)
+RETURNS text LANGUAGE sql AS $$
+SELECT CASE shape
+  WHEN 'lateral leaf' THEN pg_temp.ordered_arm('ASC NULLS LAST', 'true', predicate, fact_source)
+  WHEN 'key producer' THEN format($q$
+    SELECT d.kind, count(*) AS n FROM %s f JOIN (
+      SELECT kg.entity_id, lm.kind
+      FROM (SELECT DISTINCT entity_id FROM session_keys WHERE %s) kg
+      CROSS JOIN LATERAL (SELECT kind FROM entities lm WHERE lm.id = kg.entity_id LIMIT 1) lm
+      OFFSET 0
+    ) d ON d.entity_id = f.entity_id GROUP BY d.kind
+  $q$, fact_source, predicate)
+  ELSE format('SELECT lm.kind, count(*) AS n FROM %s f JOIN entities lm ON lm.id = f.entity_id
+               WHERE %s GROUP BY lm.kind', fact_source, predicate)
+END
+$$;
+
+CREATE FUNCTION pg_temp.session_query(guc text, first_value text, second_value text, first_arm text, second_arm text)
+RETURNS text LANGUAGE sql AS $$
+SELECT format('SELECT set_config(%1$L, %2$L, true) AS kind, 0::bigint AS n UNION ALL %3$s
+               UNION ALL SELECT set_config(%1$L, %4$L, true), 0::bigint UNION ALL %5$s',
+              guc, first_value, first_arm, second_value, second_arm)
+$$;
+
+SELECT checks.* FROM (VALUES ('lateral leaf'), ('key producer'), ('plain dimension')) s(shape)
+CROSS JOIN (VALUES
+  ('bytea_output', 'escape', 'hex', $$b::text = 'a'$$),
+  ('extra_float_digits', '1', '-5', $$x::text = '1.23456789012345'$$)
+) g(guc, first_value, second_value, predicate)
+CROSS JOIN LATERAL pg_temp.verify(s.shape || ' ' || g.guc,
+  pg_temp.session_query(g.guc, g.first_value, g.second_value,
+    pg_temp.session_arm(s.shape, g.predicate, 'facts'),
+    pg_temp.session_arm(s.shape, g.predicate, 'other_facts')), 'entities_pkey') checks;
+
+SELECT checks.* FROM (VALUES
+  ('application_name', 'kind_a', 'kind_b', $$kind = current_setting('application_name')$$),
+  ('role', 'sift_role_a', 'sift_role_b', $$role_name = CURRENT_ROLE::text$$),
+  ('TimeZone', 'UTC', 'America/New_York', $$ts::date = date '2025-06-16'$$),
+  ('TimeZone', 'UTC', 'America/New_York', $$ts = ANY(ARRAY[date '2025-06-16'])$$),
+  ('bytea_output', 'escape', 'hex', $$b::text = 'a'$$),
+  ('extra_float_digits', '1', '-5', $$x::text = '1.23456789012345'$$)
+) g(guc, first_value, second_value, predicate)
+CROSS JOIN LATERAL pg_temp.verify('key scan ' || g.guc,
+  pg_temp.session_query(g.guc, g.first_value, g.second_value,
+    pg_temp.session_arm('key producer', g.predicate, 'heap_facts'),
+    pg_temp.session_arm('key producer', g.predicate, 'heap_other_facts')), 'entities_pkey') checks;
+RESET ROLE;
 \pset format aligned
 
 ROLLBACK;

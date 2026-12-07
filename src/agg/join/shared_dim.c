@@ -4,13 +4,10 @@
 /* check-memory: allow-allocs every array here follows the columns of one statement, not the rows of the tables */
 #include "postgres.h"
 
-#include "catalog/pg_proc_d.h"
 #include "catalog/pg_type_d.h"
 #include "lib/stringinfo.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
-#include "optimizer/clauses.h"
-#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -19,6 +16,7 @@
 #include "agg/fuse/keys.h"
 #include "agg/join/lookup.h"
 #include "agg/scan_src.h"
+#include "agg/session.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
 
@@ -224,7 +222,7 @@ canon_node(StringInfo buf, Node *n, CanonExpr *c)
 {
 	Node	   *canon = canonical_expr(n, c);
 
-	if (!c->ok || contain_mutable_functions(n))
+	if (!c->ok || sift_agg_session_dependent(n))
 		return false;
 	appendStringInfo(buf, ":%s", nodeToString(canon));
 	return true;
@@ -245,12 +243,6 @@ canon_projection(StringInfo buf, const Plan *p, CanonExpr *c)
 }
 
 static bool
-mutable_func(Oid funcid, void *arg)
-{
-	return func_volatile(funcid) != PROVOLATILE_IMMUTABLE;
-}
-
-static bool
 unsafe_private_expr(Node *n, void *arg)
 {
 	if (n == NULL || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList) ||
@@ -258,8 +250,8 @@ unsafe_private_expr(Node *n, void *arg)
 		return false;
 	if (IsA(n, Param))
 		return ((const Param *) n)->paramkind != PARAM_EXTERN;
-	return IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, NextValueExpr) || IsA(n, SQLValueFunction) ||
-		check_functions_in_node(n, mutable_func, NULL) || expression_tree_walker(n, unsafe_private_expr, arg);
+	return IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) ||
+		expression_tree_walker(n, unsafe_private_expr, arg);
 }
 
 static bool
@@ -343,7 +335,8 @@ canon_agg(const SiftAggState *st, CanonCtx *cx, StringInfo buf, CanonExpr *c)
 	if (sp->rows || sp->topk != 0 || sp->lock_k != 0 || sp->par_strategy != 0 ||
 		sp->nparts > 0 || sp->prune != NULL || sp->prune_array != NULL || st->pg_fallback != NULL ||
 		(x != NULL ? x->ndims : 0) != list_length(st->css.custom_ps) ||
-		sift_agg_group_order_may_raise(sp) || unsafe_private_expr((Node *) cs->custom_private, NULL))
+		sift_agg_group_order_may_raise(sp) || unsafe_private_expr((Node *) cs->custom_private, NULL) ||
+		sift_agg_session_dependent((Node *) cs->custom_private))
 		return false;
 	/* The executor's packed spec includes predicates, streams, row tests and group order. */
 	appendStringInfo(buf, ":%u:%s:%s:%s", cs->flags, nodeToString(cs->custom_private),
@@ -617,7 +610,7 @@ sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftS
 		key = (List *) renumber((Node *) kexprs, &rn);
 		pay = (List *) renumber((Node *) pexprs, &rn);
 		relid = exec_rt_fetch(scan->scanrelid, estate)->relid;
-		if (!rn.same || !OidIsValid(relid) || contain_mutable_functions((Node *) list_make3(qual, key, pay)))
+		if (!rn.same || !OidIsValid(relid) || sift_agg_session_dependent((Node *) list_make3(qual, key, pay)))
 			return NULL;
 	}
 	for (SiftAggSharedDim *e = shared_dims; e != NULL; e = e->next)

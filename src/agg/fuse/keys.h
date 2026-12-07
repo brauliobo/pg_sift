@@ -32,7 +32,7 @@ extern bool sift_agg_fuse_cursor_exec(const EState *estate, int eflags);
 
 /* Exec-time check: true when the arm may safely share a scan pass (no raising expression, cast, or unnest element) */
 extern bool sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const struct SiftAggScanSrc *sources, int nsources,
-								 EState *estate, const Plan *arm_plan, int eflags, uint8 *raise_mask_out);
+								 PlanState *arm, int eflags, uint8 *raise_mask_out);
 
 /* Fills the key set and the quals of the arm from the quals of the spec, and the check of arms that may fuse with different keys */
 extern void sift_agg_fuse_describe(SiftAggFuseArm *arm, Relation rel, bool is_table, const SiftAggSpec *spec);

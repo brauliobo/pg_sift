@@ -29,6 +29,7 @@
 #include "agg/safety.h"
 #include "agg/scope/ext.h"
 #include "agg/scope/periods_int.h"
+#include "agg/session.h"
 #include "core/limits.h"
 #include "core/opclass.h"
 
@@ -536,7 +537,7 @@ expr_may_raise(const ScopePlan *p, Node *n)
 static bool
 guc_independent_io_type(Oid t)
 {
-	return sift_agg_scope_guc_independent_io_type(t) || t == UUIDOID;
+	return sift_agg_guc_independent_io_type(t) || t == UUIDOID;
 }
 
 static bool

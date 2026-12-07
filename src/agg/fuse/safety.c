@@ -409,8 +409,10 @@ sift_agg_fuse_cursor_exec(const EState *estate, int eflags)
 
 bool
 sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int nsources,
-					 EState *estate, const Plan *arm_plan, int eflags, uint8 *raise_mask_out)
+					 PlanState *arm, int eflags, uint8 *raise_mask_out)
 {
+	EState	   *estate = arm->state;
+	const Plan *arm_plan = arm->plan;
 	const PlannedStmt *planned = estate != NULL ? estate->es_plannedstmt : NULL;
 	PlanRaiseWalk w = {.estate = estate,.planned = planned,
 		.sub_memo = planned != NULL && planned->subplans != NIL ? palloc0(list_length(planned->subplans)) : NULL};
@@ -424,7 +426,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 				exact_ok = true;
 	uint8		raise_mask = spec->date_range_raises ? FUSE_RAISE_DATE : 0;
 
-	if (spec->may_raise || expr_may_raise(NULL, (const Node *) spec->vqual) ||
+	if (spec->may_raise || sift_agg_fuse_session_dependent(arm) || expr_may_raise(NULL, (const Node *) spec->vqual) ||
 		expr_may_raise(NULL, (const Node *) spec->filter) ||
 		expr_may_raise(NULL, (const Node *) spec->indexqual))
 	{
@@ -432,7 +434,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 			pfree(w.sub_memo);
 		return false;
 	}
-	if (arm_plan != NULL && IsA(arm_plan, CustomScan) && spec->ext != NULL)
+	if (IsA(arm_plan, CustomScan) && spec->ext != NULL)
 		foreach_ptr(Plan, cp, ((const CustomScan *) arm_plan)->custom_plans)
 			if (sift_agg_fuse_plan_may_raise(&w, cp, 0))
 				other_raise = true;
@@ -495,7 +497,7 @@ sift_agg_fuse_arm_ok(const SiftAggSpec *spec, const SiftAggScanSrc *sources, int
 	if (ok && raise_mask != 0)
 	{
 		w.target_mask = raise_mask;
-		ok = planned != NULL && arm_plan != NULL &&
+		ok = planned != NULL &&
 			!sift_agg_fuse_cursor_exec(estate, eflags) &&
 			sift_agg_fuse_plan_exec_unconditional(&w, planned->planTree, arm_plan, raise_mask, true);
 	}
