@@ -7,7 +7,6 @@
 #include "access/tupdesc.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
-#include "optimizer/optimizer.h"
 #include "storage/relfilelocator.h"
 #include "utils/inval.h"
 #include "utils/memutils.h"
@@ -18,6 +17,7 @@
 #include "agg/dim_cache.h"
 #include "agg/safety.h"
 #include "agg/scan_src.h"
+#include "agg/session.h"
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "core/cachebudget.h"
@@ -211,11 +211,11 @@ unstable_walker(Node *n, void *ctx)
 	return expression_tree_walker(n, unstable_walker, ctx);
 }
 
-/* a filter or a computed column that two statements may not read the same: a parameter, a sub-select, or a function that is not immutable */
+/* a filter or a computed column that two statements may not read the same: a parameter, a sub-select, or a session-dependent expression */
 static bool
 unstable(List *filters)
 {
-	return unstable_walker((Node *) filters, NULL) || contain_mutable_functions((Node *) filters);
+	return unstable_walker((Node *) filters, NULL) || sift_agg_session_dependent((Node *) filters);
 }
 
 /* the index whose journal vouches for every change of the table (a partial index does not see the rows outside its predicate), locked; InvalidOid when there is none */

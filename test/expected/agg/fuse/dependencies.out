@@ -60,6 +60,40 @@ FROM scans;
 cte_producers|cte_loops|cte_fused|outer_fused|parity
 1|1|0|2|t
 (1 row)
+CREATE TEMP TABLE keys AS
+SELECT id, entity_id, CASE WHEN id % 2 = 0 THEN 'even' ELSE 'odd' END AS kind,
+       decode(CASE WHEN id % 2 = 0 THEN '61' ELSE '62' END, 'hex') AS b
+FROM facts;
+ALTER TABLE keys ADD PRIMARY KEY (id);
+CREATE INDEX keys_sift ON keys USING sift_col (id, entity_id, kind, b);
+ANALYZE keys;
+SELECT $q$
+SELECT d.n::text, count(*) FROM facts f JOIN (
+  SELECT entity_id, sum(n) AS n FROM (
+    SELECT entity_id, id, count(*) AS n FROM keys WHERE %s GROUP BY entity_id, id
+  ) per_key GROUP BY entity_id
+) d ON d.entity_id = f.entity_id GROUP BY d.n
+$q$ AS two_arm \gset
+SELECT label,
+       jsonb_array_length(jsonb_path_query_array(p, 'strict $.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")')) AS two_level,
+       sift_helpers.agg_arms_in_one_pass(q) AS shared,
+       sift_helpers.agg_fuse_agrees(q) AS parity
+FROM (VALUES
+  (1, 'control', 'application_name', 'odd', 'even', 'true'),
+  (2, 'current_setting', 'application_name', 'odd', 'even', $$kind = current_setting('application_name')$$),
+  (3, 'output cast', 'bytea_output', 'hex', 'escape', $$b::text = 'a'$$)
+) t(n, label, guc, first_value, second_value, predicate)
+CROSS JOIN LATERAL (SELECT format(
+  'SELECT set_config(%1$L, %2$L, true), 0::bigint UNION ALL %3$s
+   UNION ALL SELECT set_config(%1$L, %4$L, true), 0::bigint UNION ALL %5$s',
+  guc, first_value, format(:'two_arm', 'true'), second_value, format(:'two_arm', predicate)) AS q) query
+CROSS JOIN LATERAL (SELECT pg_temp.plan(q) AS p) plan
+ORDER BY n;
+label|two_level|shared|parity
+control|2|2|t
+current_setting|2|0|t
+output cast|2|0|t
+(3 rows)
 \pset format aligned
 ROLLBACK;
 DROP EXTENSION pg_sift_helpers;

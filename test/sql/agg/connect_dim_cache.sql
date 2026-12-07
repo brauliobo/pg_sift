@@ -108,11 +108,36 @@ ALTER INDEX ev_col SET (connect = 'off');
 DROP INDEX dim_col;
 SELECT * FROM report('journal dropped');
 DROP TABLE dim CASCADE;
-CREATE TABLE dim (k int PRIMARY KEY, a int, b int, flag bool) WITH (autovacuum_enabled = false);
-INSERT INTO dim SELECT i, i % 5, i % 2, i % 3 = 0 FROM generate_series(0, 799) i;
-CREATE INDEX dim_col ON dim USING sift_col (k, a, b, flag);
+CREATE TABLE dim (k int PRIMARY KEY, a int, b int, flag bool, bytes bytea, x float8) WITH (autovacuum_enabled = false);
+INSERT INTO dim SELECT i, i % 5, i % 2, i % 3 = 0, decode('61', 'hex'), 1.23456789012345 FROM generate_series(0, 799) i;
+CREATE INDEX dim_col ON dim USING sift_col (k, a, b, flag, bytes, x);
 CREATE INDEX ev_col2 ON ev USING sift_col (id, k, k2, v) WITH (connect = 'k -> dim(k)');
 SELECT * FROM report('table dropped and made again');
+
+INSERT INTO shapes VALUES
+ (3, $$SELECT d.a::text, count(*) FROM ev JOIN dim d ON d.k = ev.k WHERE d.bytes::text = 'a' GROUP BY 1$$),
+ (4, $$SELECT d.a::text, count(*) FROM ev JOIN dim d ON d.k = ev.k WHERE d.x::text = '1.23456789012345' GROUP BY 1$$);
+\pset format unaligned
+SET bytea_output = escape;
+SET extra_float_digits = 1;
+SELECT n, engaged(sql) AS engine, cache(sql) AS cache,
+       sift_helpers.answer(sql, true) IS NOT DISTINCT FROM sift_helpers.answer(sql, false) AS parity
+FROM shapes WHERE n IN (3, 4) ORDER BY n;
+SET bytea_output = hex;
+SET extra_float_digits = -5;
+SELECT n, cache(sql) AS cache, sift_helpers.answer(sql, true) IS NOT DISTINCT FROM sift_helpers.answer(sql, false) AS parity
+FROM shapes WHERE n IN (3, 4) ORDER BY n;
+
+SELECT guc, sift_helpers.agg_fuse_agrees(format(
+  'SELECT set_config(%1$L, %2$L, true), 0::bigint UNION ALL %3$s
+   UNION ALL SELECT set_config(%1$L, %4$L, true), 0::bigint UNION ALL %3$s',
+  guc, first_value, sql, second_value)) AS parity
+FROM shapes JOIN (VALUES (3, 'bytea_output', 'escape', 'hex'), (4, 'extra_float_digits', '1', '-5'))
+  g(n, guc, first_value, second_value) USING (n) ORDER BY n;
+RESET bytea_output;
+RESET extra_float_digits;
+\pset format aligned
+DELETE FROM shapes WHERE n IN (3, 4);
 
 -- users: a kept table is of the user that read it; a table under row level security is read by every statement
 CREATE ROLE dcache_a;

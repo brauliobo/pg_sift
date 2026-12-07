@@ -87,10 +87,13 @@ SET max_parallel_workers_per_gather = 2;
 SELECT same(:'beyond') AS beyond_par_same, same(:'own') AS own_par_same, same(:'lines') AS lines_par_same, same(:'lines_row') AS lines_row_par_same;
 
 SET max_parallel_workers_per_gather = 0;
-SET sift.agg_force = on;
 CREATE TABLE days AS
 SELECT i, DATE '2026-01-01' + i / 256 AS day FROM generate_series(0, 49151) i;
-CREATE INDEX days_col ON days USING sift_col (day, i) WITH (key_order = 'day DESC');
+DO $$ BEGIN
+  IF current_setting('sift.agg_force', true) IS NOT NULL THEN SET sift.agg_force = on; END IF;
+  EXECUTE format('CREATE INDEX days_col ON days USING sift_col (day, i) WITH (key_order = %L)',
+    CASE current_setting('sift.test_create_format1', true) WHEN 'on' THEN 'day' ELSE 'day DESC' END);
+END $$;
 VACUUM (FREEZE, ANALYZE) days;
 SELECT string_agg(format('SELECT %s AS arm, count(*) AS n, sum(i) FROM days WHERE day >= DATE %L AND DATE %L > day',
                         i, DATE '2026-01-01' + i * 8, DATE '2026-01-03' + i * 8), ' UNION ALL ' ORDER BY i) AS spans

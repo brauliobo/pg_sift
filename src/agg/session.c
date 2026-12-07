@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "catalog/pg_type_d.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
 #include "optimizer/optimizer.h"
@@ -22,6 +23,14 @@ session_value(Node *n, void *arg)
 			!sift_agg_guc_independent_io_type(c->resulttype) || !agg_coll_det(c->resultcollid))
 			return true;
 	}
+	if (IsA(n, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) n;
+
+		if (f->funcresulttype == CSTRINGOID &&
+			(list_length(f->args) != 1 || !sift_agg_guc_independent_io_type(exprType((const Node *) linitial(f->args)))))
+			return true;
+	}
 	return expression_tree_walker(n, session_value, arg);
 }
 
@@ -37,6 +46,19 @@ sift_agg_session_dependent(Node *n)
 				if (sift_agg_session_dependent(item))
 					return true;
 			return false;
+		case T_PartitionPruneInfo:
+			return sift_agg_session_dependent((Node *) ((const PartitionPruneInfo *) n)->prune_infos);
+		case T_PartitionedRelPruneInfo:
+			{
+				const PartitionedRelPruneInfo *pi = (const PartitionedRelPruneInfo *) n;
+
+				return sift_agg_session_dependent((Node *) pi->initial_pruning_steps) ||
+					sift_agg_session_dependent((Node *) pi->exec_pruning_steps);
+			}
+		case T_PartitionPruneStepOp:
+			return sift_agg_session_dependent((Node *) ((const PartitionPruneStepOp *) n)->exprs);
+		case T_PartitionPruneStepCombine:
+		case T_Bitmapset:
 		case T_IntList:
 		case T_OidList:
 		case T_XidList:
@@ -45,19 +67,7 @@ sift_agg_session_dependent(Node *n)
 		case T_String:
 		case T_Boolean:
 		case T_BitString:
-		case T_PartitionPruneStepCombine:
 			return false;
-		case T_PartitionPruneInfo:
-			return sift_agg_session_dependent((Node *) ((const PartitionPruneInfo *) n)->prune_infos);
-		case T_PartitionedRelPruneInfo:
-			{
-				const PartitionedRelPruneInfo *p = (const PartitionedRelPruneInfo *) n;
-
-				return sift_agg_session_dependent((Node *) p->initial_pruning_steps) ||
-					sift_agg_session_dependent((Node *) p->exec_pruning_steps);
-			}
-		case T_PartitionPruneStepOp:
-			return sift_agg_session_dependent((Node *) ((const PartitionPruneStepOp *) n)->exprs);
 		default:
 			return session_value(n, NULL) || contain_mutable_functions(n);
 	}

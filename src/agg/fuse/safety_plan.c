@@ -13,6 +13,7 @@
 #include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
 #include "parser/parsetree.h"
+#include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/syscache.h"
 
@@ -24,6 +25,7 @@
 #include "agg/plan_id.h"
 #include "agg/session.h"
 #include "agg/sort_raises.h"
+#include "agg/two/two.h"
 #include "core/compat.h"
 
 static bool
@@ -66,6 +68,10 @@ plan_node_session_dependent(const Plan *plan)
 			return sift_agg_session_dependent((Node *) ((const TidRangeScan *) plan)->tidrangequals);
 		case T_FunctionScan:
 			return sift_agg_session_dependent((Node *) ((const FunctionScan *) plan)->functions);
+		case T_TableFuncScan:
+			return sift_agg_session_dependent((Node *) ((const TableFuncScan *) plan)->tablefunc);
+		case T_SampleScan:
+			return sift_agg_session_dependent((Node *) ((const SampleScan *) plan)->tablesample);
 		case T_ValuesScan:
 			return sift_agg_session_dependent((Node *) ((const ValuesScan *) plan)->values_lists);
 		case T_Limit:
@@ -106,17 +112,37 @@ plan_session_dependent(PlanState *ps, void *arg)
 	check_stack_depth();
 	if (plan_node_session_dependent(ps->plan))
 		return true;
-	if (IsA(ps, CteScanState) && plan_session_dependent(((CteScanState *) ps)->cteplanstate, arg))
-		return true;
+	if (IsA(ps, CteScanState))
+	{
+		PlanState  *producer = ((CteScanState *) ps)->cteplanstate;
+		bool		found;
+
+		hash_search(arg, &producer, HASH_ENTER, &found);
+		if (!found && plan_session_dependent(producer, arg))
+			return true;
+	}
+	if (IsA(ps->plan, CustomScan) && ((const CustomScan *) ps->plan)->methods == &sift_agg_two_plan_methods)
+		foreach_ptr(PlanState, input, sift_agg_two_input_states((const CustomScanState *) ps))
+			if (plan_session_dependent(input, arg))
+				return true;
 	return planstate_tree_walker(ps, plan_session_dependent, arg);
 }
 
 bool
 sift_agg_fuse_session_dependent(PlanState *arm)
 {
+	HASHCTL		ctl = {.keysize = sizeof(PlanState *),.entrysize = sizeof(PlanState *),.hcxt = arm->state->es_query_cxt};
+	HTAB	   *visited;
+	bool		dependent;
+
 	/* ExecScan applies the arm's own projection and HAVING when that arm returns rows. */
-	return custom_session_dependent((const CustomScan *) arm->plan) ||
-		planstate_tree_walker(arm, plan_session_dependent, NULL);
+	if (custom_session_dependent((const CustomScan *) arm->plan) ||
+		sift_agg_session_dependent((Node *) arm->plan->initPlan))
+		return true;
+	visited = hash_create("sift fuse session dependencies", 32, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	dependent = planstate_tree_walker(arm, plan_session_dependent, visited);
+	hash_destroy(visited);
+	return dependent;
 }
 
 static const SiftAggFuseArm *

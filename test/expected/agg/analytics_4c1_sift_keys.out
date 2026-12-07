@@ -874,5 +874,23 @@ key scan bytea_output||10|t
 key scan extra_float_digits||10|t
 (6 rows)
 RESET ROLE;
+CREATE EXTENSION pg_sift_helpers;
+-- Matching fact scans can fuse, and different fact scans can still share their dimension.
+SELECT g.guc, scope, sift_helpers.agg_arms_in_one_pass(q) AS shared, sift_helpers.agg_fuse_agrees(q) AS parity
+FROM (VALUES
+  ('bytea_output', 'escape', 'hex', $$textin(byteaout(lm.b)) = 'a'$$),
+  ('extra_float_digits', '1', '-5', $$textin(float8out(lm.x)) = '1.23456789012345'$$)
+) g(guc, first_value, second_value, predicate)
+CROSS JOIN (VALUES ('scan fusion', 'facts'::regclass), ('shared dimension', 'other_facts'::regclass)) s(scope, second_fact)
+CROSS JOIN LATERAL (SELECT pg_temp.session_query(guc, first_value, second_value,
+  pg_temp.session_arm('plain dimension', predicate, 'facts'),
+  pg_temp.session_arm('plain dimension', predicate, second_fact)) AS q) query
+ORDER BY scope, g.guc;
+guc|scope|shared|parity
+bytea_output|scan fusion|0|t
+extra_float_digits|scan fusion|0|t
+bytea_output|shared dimension|0|t
+extra_float_digits|shared dimension|0|t
+(4 rows)
 \pset format aligned
 ROLLBACK;
