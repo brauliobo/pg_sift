@@ -822,23 +822,26 @@ agg_query_expr_may_raise(Query *q, Node *n)
 { RaiseWalk w = {.queries = list_make1(q),.quals = agg_inner_quals((Node *) q->jointree),.base_queries = 1}; return raising_walker(n, &w); }
 
 bool
-agg_cte_body_expr_may_raise_except(Query *owner, Query *body, Node *n, const List *quiet_ctes)
+agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, Node *n, const List *quiet_ctes)
 {
 	const bool	is_q = n != NULL && IsA(n, Query);
-	RaiseWalk	w = {
-		.queries = is_q ? (owner != NULL && owner != body ? list_make1(owner) : NIL)
-						: (owner != NULL && owner != body ? list_make2(owner, body) : list_make1(body)),
-		.quals = (is_q || (body->jointree != NULL && n == body->jointree->quals)) ? NULL : agg_inner_quals((Node *) body->jointree),
+	List	   *queries = list_copy(parents_top_first);
+	RaiseWalk	w;
+	bool		r;
+
+	if (!is_q && body != NULL)
+		queries = lappend(queries, body);
+	w = (RaiseWalk) {
+		.queries = queries,
+		.quals = (is_q || body == NULL || body->jointree == NULL || n == body->jointree->quals) ? NULL : agg_inner_quals((Node *) body->jointree),
 		.quiet_ctes = list_copy(quiet_ctes)
 	};
-
 	w.base_queries = list_length(w.queries) + (is_q ? 1 : 0);
-	return raising_walker(n, &w);
+	r = raising_walker(n, &w);
+	list_free(queries);
+	list_free(w.quiet_ctes);
+	return r;
 }
-
-bool
-agg_cte_body_expr_may_raise(Query *owner, Query *body, Node *n)
-{ return agg_cte_body_expr_may_raise_except(owner, body, n, NIL); }
 
 bool
 agg_planned_expr_may_raise(PlannerInfo *root, Node *n)

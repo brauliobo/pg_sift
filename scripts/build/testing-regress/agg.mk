@@ -11,6 +11,7 @@ TESTING_REGRESS += agg/analytics_4d_raise_order
 TESTING_REGRESS += agg/analytics_8b1_safety_dead
 TESTING_REGRESS += agg/analytics_8b2_dim_guard
 TESTING_REGRESS += agg/analytics_8b3_cte_hoist
+TESTING_REGRESS += agg/analytics_8b3_nested_uncond
 TESTING_REGRESS += agg/analytics_r4_preagg_exec
 TESTING_REGRESS += agg/analytics_t11a_sip_keys
 TESTING_REGRESS += agg/analytics_t11b_val_cache

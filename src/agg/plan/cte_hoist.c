@@ -146,11 +146,104 @@ sift_cte_hoist(SubLink *sl, int n)
 	return cte;
 }
 
+typedef struct FindAncestorsCtx
+{
+	const Query *target;
+	List	   *ancestors;
+} FindAncestorsCtx;
+
 static bool
-hoistable_where_sublink(const Query *owner, const Query *body, Node *qual, const List *safe_queries)
+find_ancestors_walker(Node *n, FindAncestorsCtx *ctx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		if (n == (const Node *) ctx->target)
+		{
+			ctx->ancestors = list_make1(n);
+			return true;
+		}
+		if (query_tree_walker((Query *) n, find_ancestors_walker, ctx, QTW_IGNORE_JOINALIASES))
+		{
+			ctx->ancestors = lappend(ctx->ancestors, n);
+			return true;
+		}
+		return false;
+	}
+	return expression_tree_walker(n, find_ancestors_walker, ctx);
+}
+
+List *
+sift_cte_ancestors(const Query *top, const Query *target)
+{
+	FindAncestorsCtx ctx = {.target = target};
+
+	if (top != NULL && find_ancestors_walker((Node *) unconstify(Query *, top), &ctx))
+		return ctx.ancestors;
+	return list_make1(unconstify(Query *, target));
+}
+
+List *
+sift_cte_parents_top_first(const List *ancestors)
+{
+	List	   *out = NIL;
+
+	for (int i = list_length(ancestors) - 1; i >= 0; i--)
+		out = lappend(out, list_nth((List *) ancestors, i));
+	return out;
+}
+
+static Query *
+find_cte_owner(const List *ancestors, const CommonTableExpr *dep, int *dist_out)
+{
+	int			d = 0;
+
+	foreach_ptr(Query, q, ancestors)
+	{
+		if (list_member_ptr(q->cteList, dep))
+		{
+			*dist_out = d;
+			return q;
+		}
+		d++;
+	}
+	return NULL;
+}
+
+static bool
+hoistable_where_sublink(const List *parents_top_first, const Query *body, Node *qual, const List *safe_queries)
 {
 	return IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false) &&
-		!agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), unconstify(Query *, body), ((const SubLink *) qual)->testexpr, safe_queries);
+		!agg_cte_body_expr_may_raise_stack(parents_top_first, unconstify(Query *, body), ((const SubLink *) qual)->testexpr, safe_queries);
+}
+
+static bool
+hoisted_cte_ref(const Query *dep_owner, Node *qual, const List *safe_queries, const List *hoisted_ctes, bool *raises)
+{
+	const SubLink *sl = IsA(qual, SubLink) ? (const SubLink *) qual : NULL;
+	const Query *sub;
+	const RangeTblEntry *rte;
+
+	if (sl == NULL || sl->subLinkType != ANY_SUBLINK || !IsA(sl->subselect, Query))
+		return false;
+	sub = (const Query *) sl->subselect;
+	if (list_length(sub->rtable) != 1)
+		return false;
+	rte = linitial_node(RangeTblEntry, sub->rtable);
+	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup != 2)
+		return false;
+	foreach_node(CommonTableExpr, c, dep_owner->cteList)
+	{
+		if (list_member_ptr(hoisted_ctes, c) && strcmp(c->ctename, rte->ctename) == 0)
+		{
+			*raises |= agg_cte_query_may_raise_except(c->ctequery, safe_queries);
+			return true;
+		}
+	}
+	return false;
 }
 
 static bool
@@ -183,7 +276,7 @@ rte_unnullable_in_from(const Node *n, Index rti)
 }
 
 static bool
-reader_reads_cte_unnullable(const Query *owner, const Query *reader, const CommonTableExpr *dep)
+reader_reads_cte_unnullable(const Query *reader, const CommonTableExpr *dep, int ctelevelsup)
 {
 	Index		rti = 0;
 
@@ -192,58 +285,164 @@ reader_reads_cte_unnullable(const Query *owner, const Query *reader, const Commo
 	foreach_node(RangeTblEntry, rte, reader->rtable)
 	{
 		rti++;
-		if (rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup == 1 &&
+		if (rte->rtekind == RTE_CTE && !rte->self_reference && rte->ctelevelsup == (Index) ctelevelsup &&
 			strcmp(rte->ctename, dep->ctename) == 0 && rte_unnullable_in_from((const Node *) reader->jointree, rti))
 			return true;
 	}
 	return false;
 }
 
+/* True if mid forwards unnullability of any RTE on its non-nullable FROM side (no filter, limit, agg, or inner-join quals) */
+static bool
+plain_unnullable_forwarder(const Query *mq)
+{
+	const Node *n;
+
+	if (mq == NULL || mq->commandType != CMD_SELECT || mq->rowMarks != NIL || mq->hasAggs || mq->groupClause != NIL ||
+		mq->groupingSets != NIL || mq->havingQual != NULL || mq->limitCount != NULL || mq->limitOffset != NULL ||
+		mq->setOperations != NULL || mq->hasWindowFuncs || mq->distinctClause != NIL || mq->cteList != NIL ||
+		mq->jointree == NULL || mq->jointree->quals != NULL || list_length(mq->jointree->fromlist) != 1)
+		return false;
+	n = linitial(mq->jointree->fromlist);
+	while (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		if (j->jointype == JOIN_LEFT || j->jointype == JOIN_SEMI || j->jointype == JOIN_ANTI)
+			n = j->larg;
+		else if (j->jointype == JOIN_RIGHT)
+			n = j->rarg;
+		else
+			return false;
+	}
+	return IsA(n, RangeTblRef);
+}
+
+static bool
+body_reads_cte_unnullable(const List *ancestors, const Query *body, const CommonTableExpr *dep, const List *deps, int dep_dist)
+{
+	List	   *reach_q = list_make1(unconstify(Query *, body));
+	List	   *reach_dist = list_make1_int(0);
+	bool		grew = true;
+	bool		ok = false;
+
+	if (reader_reads_cte_unnullable(body, dep, dep_dist + 1))
+	{
+		list_free(reach_q);
+		list_free(reach_dist);
+		return true;
+	}
+	while (grew)
+	{
+		grew = false;
+		foreach_ptr(CommonTableExpr, mid, deps)
+		{
+			const Query *mq = IsA(mid->ctequery, Query) ? (const Query *) mid->ctequery : NULL;
+			int			mid_dist = 0;
+
+			if (mid == dep || !sift_cte_inlined(mid) || !plain_unnullable_forwarder(mq) ||
+				list_member_ptr(reach_q, mq) || find_cte_owner(ancestors, mid, &mid_dist) == NULL)
+				continue;
+			for (int i = 0; i < list_length(reach_q); i++)
+			{
+				const Query *rq = list_nth_node(Query, reach_q, i);
+				const int	rdist = list_nth_int(reach_dist, i);
+
+				if (mid_dist >= rdist && reader_reads_cte_unnullable(rq, mid, mid_dist - rdist + 1))
+				{
+					reach_q = lappend(reach_q, unconstify(Query *, mq));
+					reach_dist = lappend_int(reach_dist, mid_dist);
+					grew = true;
+					break;
+				}
+			}
+		}
+	}
+	for (int i = 0; i < list_length(reach_q); i++)
+	{
+		const Query *rq = list_nth_node(Query, reach_q, i);
+		const int	rdist = list_nth_int(reach_dist, i);
+
+		if (dep_dist >= rdist && reader_reads_cte_unnullable(rq, dep, dep_dist - rdist + 1))
+		{
+			ok = true;
+			break;
+		}
+	}
+	list_free(reach_q);
+	list_free(reach_dist);
+	return ok;
+}
+
 /*
- * True when dep is an inlined CTE of owner whose only raising expressions are hoistable, quiet-testexpr uncorrelated ANY_SUBLINKs in its WHERE,
- * and reader reads dep on a non-nullable side of its FROM tree.
+ * True when dep is an inlined CTE (in owner or an enclosing WITH) whose only raising expressions are hoistable,
+ * quiet-testexpr uncorrelated ANY_SUBLINKs in its WHERE, and body reads dep on a non-nullable path.
  */
 static bool
-inlined_hoist_dep(const Query *owner, const Query *reader, const CommonTableExpr *dep, const List *safe_queries, bool *hoist_raises)
+inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExpr *dep, const List *deps,
+				  const List *safe_queries, const List *hoisted_ctes, bool *hoist_raises)
 {
 	const Query *dq = IsA(dep->ctequery, Query) ? (const Query *) dep->ctequery : NULL;
+	int			dist = 0;
+	const Query *dep_owner = find_cte_owner(ancestors, dep, &dist);
+	List	   *dep_ancestors;
+	List	   *dep_parents;
+	Query	   *chk_dq;
 	List	   *keep = NIL;
 	bool		has_hoist = false;
 	bool		raises = false;
+	bool		rem_raises;
 	Query		chk;
 
-	if (dq == NULL || !list_member_ptr(owner->cteList, dep) || !sift_cte_inlined(dep) ||
-		!reader_reads_cte_unnullable(owner, reader, dep))
+	if (dq == NULL || dep_owner == NULL || !sift_cte_inlined(dep) ||
+		!body_reads_cte_unnullable(ancestors, body, dep, deps, dist))
 		return false;
 	if (dq->commandType != CMD_SELECT || dq->rowMarks != NIL || dq->hasAggs || dq->groupClause != NIL ||
 		dq->groupingSets != NIL || dq->havingQual != NULL || dq->limitCount != NULL || dq->limitOffset != NULL ||
 		dq->setOperations != NULL || dq->hasWindowFuncs || dq->distinctClause != NIL || dq->cteList != NIL ||
 		dq->jointree == NULL)
 		return false;
+	dep_ancestors = list_copy_tail((List *) ancestors, dist);
+	dep_parents = sift_cte_parents_top_first(dep_ancestors);
+	chk_dq = sift_cte_resolve_values_rtes(unconstify(Query *, dq), dep_ancestors);
 	foreach_ptr(Node, qual, make_ands_implicit((Expr *) dq->jointree->quals))
 	{
-		if (hoistable_where_sublink(owner, dq, qual, safe_queries))
+		if (hoistable_where_sublink(dep_parents, chk_dq, qual, safe_queries))
 		{
 			has_hoist = true;
-			raises |= agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), unconstify(Query *, dq), qual, safe_queries);
+			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries);
 		}
+		else if (hoisted_cte_ref(dep_owner, qual, safe_queries, hoisted_ctes, &raises))
+			has_hoist = true;
 		else
 			keep = lappend(keep, qual);
 	}
 	if (!has_hoist)
+	{
+		list_free(dep_parents);
+		if (dep_ancestors != ancestors)
+			list_free(dep_ancestors);
 		return false;
-	chk = *dq;
+	}
+	chk = *chk_dq;
 	chk.jointree = makeFromExpr(dq->jointree->fromlist, keep == NIL ? NULL : (Node *) make_ands_explicit(keep));
-	if (agg_cte_body_expr_may_raise_except(unconstify(Query *, owner), &chk, (Node *) &chk, safe_queries))
+	rem_raises = agg_cte_body_expr_may_raise_stack(dep_parents, &chk, (Node *) &chk, safe_queries);
+	list_free(keep);
+	list_free(dep_parents);
+	if (dep_ancestors != ancestors)
+		list_free(dep_ancestors);
+	if (rem_raises)
 		return false;
 	*hoist_raises = raises;
 	return true;
 }
 
 bool
-sift_cte_prepare_safe_queries(const Query *owner, const Query *body, const List *deps, bool raises_below,
-							  const List *safe_queries, List **eval_safe, bool *force_where_raises)
+sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query *body, const List *deps,
+							  bool raises_below, const List *safe_queries, const List *hoisted_ctes,
+							  List **eval_safe, bool *force_where_raises)
 {
+	List	   *ancestors = sift_cte_ancestors(top, owner);
 	List	   *extra = list_copy(safe_queries);
 	bool		force = false;
 
@@ -256,18 +455,46 @@ sift_cte_prepare_safe_queries(const Query *owner, const Query *body, const List 
 			if (list_member_ptr(safe_queries, dep->ctequery) ||
 				!agg_cte_query_may_raise_except(dep->ctequery, safe_queries))
 				continue;
-			if (!inlined_hoist_dep(owner, body, dep, safe_queries, &hoist_raises))
+			if (!inlined_hoist_dep(ancestors, body, dep, deps, safe_queries, hoisted_ctes, &hoist_raises))
 			{
 				list_free(extra);
+				list_free(ancestors);
 				return false;
 			}
 			extra = lappend(extra, dep->ctequery);
 			force |= hoist_raises;
 		}
 	}
+	list_free(ancestors);
 	*eval_safe = extra;
 	*force_where_raises = force;
 	return true;
+}
+
+bool
+sift_cte_body_only_hoist_where_raises(const List *parents_top_first, const List *ancestors,
+									  const Query *body, const List *safe_queries)
+{
+	Query	   *chk_body;
+	List	   *keep = NIL;
+	Query		chk;
+	bool		rem_raises;
+
+	if (body == NULL || body->commandType != CMD_SELECT || body->rowMarks != NIL ||
+		body->hasAggs || body->groupClause != NIL || body->groupingSets != NIL ||
+		body->havingQual != NULL || body->limitCount != NULL || body->limitOffset != NULL ||
+		body->setOperations != NULL || body->hasWindowFuncs || body->distinctClause != NIL ||
+		body->jointree == NULL)
+		return false;
+	chk_body = sift_cte_resolve_values_rtes(unconstify(Query *, body), ancestors);
+	foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
+		if (!hoistable_where_sublink(parents_top_first, chk_body, qual, safe_queries))
+			keep = lappend(keep, qual);
+	chk = *chk_body;
+	chk.jointree = makeFromExpr(body->jointree->fromlist, keep == NIL ? NULL : (Node *) make_ands_explicit(keep));
+	rem_raises = agg_cte_body_expr_may_raise_stack(parents_top_first, &chk, (Node *) &chk, safe_queries);
+	list_free(keep);
+	return !rem_raises;
 }
 
 static List *
@@ -286,25 +513,162 @@ insert_ctes_before(List *ctes, const CommonTableExpr *target, List *added)
 	return out;
 }
 
-List *
-sift_cte_hoist_in_body_and_deps(Query *body, const List *deps, List *ctes, int *hoisted)
+typedef struct NameUsedCtx
 {
+	const char *name;
+} NameUsedCtx;
+
+static bool
+cte_name_used_walker(Node *n, NameUsedCtx *ctx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		const Query *q = (const Query *) n;
+
+		foreach_node(CommonTableExpr, cte, q->cteList)
+			if (strcmp(cte->ctename, ctx->name) == 0)
+				return true;
+		return query_tree_walker((Query *) q, cte_name_used_walker, ctx, QTW_IGNORE_JOINALIASES);
+	}
+	return expression_tree_walker(n, cte_name_used_walker, ctx);
+}
+
+static bool
+cte_name_used_in_list(const List *ctes, NameUsedCtx *ctx)
+{
+	foreach_node(CommonTableExpr, cte, ctes)
+		if (strcmp(cte->ctename, ctx->name) == 0 || cte_name_used_walker(cte->ctequery, ctx))
+			return true;
+	return false;
+}
+
+static int
+next_hoisted_id(const Query *top, const List *hoisted_ctes, int *hoisted)
+{
+	for (;;)
+	{
+		char	   *name = psprintf("sift_hoisted_%d", ++(*hoisted));
+		NameUsedCtx ctx = {.name = name};
+		const bool	used = cte_name_used_in_list(hoisted_ctes, &ctx) ||
+			(top != NULL && cte_name_used_walker((Node *) unconstify(Query *, top), &ctx));
+
+		pfree(name);
+		if (!used)
+			return *hoisted;
+	}
+}
+
+List *
+sift_cte_hoist_in_body_and_deps(Query *top, const Query *owner, Query *body, const List *deps,
+								List *ctes, int *hoisted, List **hoisted_ctes)
+{
+	List	   *ancestors = sift_cte_ancestors(top, owner);
+
 	if (body->jointree != NULL)
 		foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
 			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual, body->cteList == NIL && sift_agg_cte_drop_restated((SubLink *) qual, ctes)))
-				ctes = lappend(ctes, sift_cte_hoist((SubLink *) qual, ++(*hoisted)));
+			{
+				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
+
+				ctes = lappend(ctes, h);
+				*hoisted_ctes = lappend(*hoisted_ctes, h);
+			}
 	foreach_ptr(CommonTableExpr, dep, deps)
 	{
 		Query	   *dq = IsA(dep->ctequery, Query) ? (Query *) dep->ctequery : NULL;
+		int			dist = 0;
+		Query	   *dep_owner = find_cte_owner(ancestors, dep, &dist);
 		List	   *added = NIL;
 
-		if (dq == NULL || !list_member_ptr(ctes, dep) || !sift_cte_inlined(dep) ||
+		if (dq == NULL || dep_owner == NULL || !sift_cte_inlined(dep) ||
 			dq->cteList != NIL || dq->jointree == NULL)
 			continue;
 		foreach_ptr(Node, qual, make_ands_implicit((Expr *) dq->jointree->quals))
 			if (IsA(qual, SubLink) && sift_cte_hoistable((SubLink *) qual, false))
-				added = lappend(added, sift_cte_hoist((SubLink *) qual, ++(*hoisted)));
-		ctes = insert_ctes_before(ctes, dep, added);
+			{
+				CommonTableExpr *h = sift_cte_hoist((SubLink *) qual, next_hoisted_id(top, *hoisted_ctes, hoisted));
+
+				added = lappend(added, h);
+				*hoisted_ctes = lappend(*hoisted_ctes, h);
+			}
+		if (added == NIL)
+			continue;
+		if (dep_owner == owner)
+			ctes = insert_ctes_before(ctes, dep, added);
+		else
+			dep_owner->cteList = insert_ctes_before(dep_owner->cteList, dep, added);
 	}
+	list_free(ancestors);
 	return ctes;
+}
+
+bool
+sift_cte_resolve_uncond_reach_ctes(List *uncond_reach_ctes, const List *mat_edge_ctes,
+								   const List *mat_edge_deps, const List *need_uncond_groups)
+{
+	List	   *reach = list_copy(uncond_reach_ctes);
+	bool		grew = true;
+	bool		ok = true;
+
+	if (need_uncond_groups == NIL)
+	{
+		list_free(reach);
+		return true;
+	}
+	while (grew)
+	{
+		const ListCell *lc_cte,
+					   *lc_deps;
+
+		grew = false;
+		forboth(lc_cte, mat_edge_ctes, lc_deps, mat_edge_deps)
+		{
+			CommonTableExpr *cte = lfirst(lc_cte);
+			const List *deps = lfirst(lc_deps);
+
+			if (list_member_ptr(reach, cte))
+				continue;
+			foreach_ptr(CommonTableExpr, d, deps)
+			{
+				if (list_member_ptr(reach, d))
+				{
+					reach = lappend(reach, cte);
+					grew = true;
+					break;
+				}
+			}
+		}
+	}
+	foreach_ptr(List, grp, need_uncond_groups)
+	{
+		bool		hit = false;
+
+		foreach_ptr(CommonTableExpr, c, grp)
+		{
+			if (list_member_ptr(reach, c))
+			{
+				hit = true;
+				break;
+			}
+		}
+		if (!hit)
+		{
+			ok = false;
+			break;
+		}
+	}
+	list_free(reach);
+	return ok;
+}
+
+void
+sift_cte_free_list_of_lists(List *lists)
+{
+	foreach_ptr(List, l, lists)
+		list_free(l);
+	list_free(lists);
 }

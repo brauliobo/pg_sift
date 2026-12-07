@@ -8,9 +8,10 @@
 
 #include "nodes/parsenodes.h"
 
-#define RT_WHOLE	1
-#define RT_UNCOND	2
-#define RT_UNCOND_W	4
+#define RT_WHOLE			1
+#define RT_UNCOND			2
+#define RT_UNCOND_W			4
+#define RT_LOCAL_UNCOND_W	8
 
 static inline bool
 sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
@@ -20,6 +21,7 @@ sift_cte_kept(const TargetEntry *te, bool all, const Bitmapset *used)
 
 extern bool sift_cte_fold_consts(Node *n, Node **out);
 extern Query *sift_cte_folded_query(const Query *q);
+extern Query *sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q);
 extern Bitmapset *sift_cte_cols_read(Query *q, Index rti, bool all, const Bitmapset *used, bool *all_out);
 extern bool sift_cte_union_all(const Node *n);
 extern bool sift_cte_col_evaluated(const Query *q, Index rti, AttrNumber col, bool all, const Bitmapset *used);
@@ -33,5 +35,10 @@ extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q);
 extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
 										 int from_wrap, int nwrap, const Query *win_sub, bool *any_pushable);
 extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j);
+extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
+extern bool sift_cte_left_join_quals_ok(const JoinExpr *j);
+extern bool sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable, struct HTAB *folded_cache);
+extern bool sift_cte_series_nonempty(const Query *q, const List *outer_queries);
+extern bool sift_cte_series_query_safe(const Query *q, const List *outer_queries);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

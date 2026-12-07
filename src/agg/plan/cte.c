@@ -412,7 +412,7 @@ reads_scannable_walker(Node *n, ScanWalk *w)
  * The readers of a CTE below that may raise are proven with this one kept as a copy that computes all of them: one over such a CTE stays a copy
  */
 static bool
-shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo, const List *safe_queries)
+shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo *memo, const List *safe_queries, const List *hoisted_ctes, bool *serial_append_needed)
 {
 	const Query *body = castNode(Query, cte->ctequery);
 	const CteKey key = {owner, cte};
@@ -420,16 +420,19 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, Query *top, ScanMemo 
 	const int	cap = read != NULL && read->copies > 1 ? CTE_MAX_NESTED_COPIES : CTE_MAX_COPIES;
 	List	   *eval_safe = NIL;
 	bool		force_where_raises = false;
-	bool		ok;
+	bool		ok,
+				need_serial = false;
 
 	if (cte->cterecursive || cte->ctematerialized == CTEMaterializeNever || (cte->cterefcount <= 1 && cte->ctematerialized != CTEMaterializeAlways) ||
 		body->commandType != CMD_SELECT || body->rowMarks != NIL || read == NULL || !read->scannable ||
 		(cte->cterefcount > 1 && cte->cterefcount * read->copies > cap))
 		return false;
-	if (!sift_cte_prepare_safe_queries(owner, body, read->deps, read->raises_below, safe_queries, &eval_safe, &force_where_raises))
+	if (!sift_cte_prepare_safe_queries(top, owner, body, read->deps, read->raises_below, safe_queries, hoisted_ctes, &eval_safe, &force_where_raises))
 		return false;
-	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, eval_safe, force_where_raises) ||
-		sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE, eval_safe, force_where_raises);
+	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_TAKE, eval_safe, force_where_raises, &need_serial) ||
+		sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_EVALUATE, eval_safe, force_where_raises, &need_serial);
+	if (ok && serial_append_needed != NULL)
+		*serial_append_needed |= need_serial;
 	list_free(eval_safe);
 	return ok;
 }
@@ -548,10 +551,12 @@ typedef struct CteWalk
 	Query	   *top;			/* the statement walked */
 	ScanMemo   *memo;
 	List	   *safe_queries;	/* bodies of CTEs already marked CTEMaterializeNever */
+	List	   *hoisted_ctes;	/* CommonTableExpr *s created by sift_cte_hoist */
 	bool		scope_only;		/* inline the scope-key CTEs alone */
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
 	int			hoisted;
+	bool		serial_append_needed;
 } CteWalk;
 
 /* the shared CTEs of one WITH, each after the CTEs hoisted out of its body (or its inlined dependencies) */
@@ -564,7 +569,7 @@ mark_ctes(Query *q, CteWalk *w)
 	{
 		Query	   *body = castNode(Query, cte->ctequery);
 
-		const bool	shared = shared_cte(cte, q, w->top, w->memo, w->safe_queries);
+		const bool	shared = shared_cte(cte, q, w->top, w->memo, w->safe_queries, w->hoisted_ctes, &w->serial_append_needed);
 		const bool	scope_key = !shared && scope_key_cte(cte, q, w->top, w->memo);
 
 		if ((shared && !w->scope_only) || scope_key)
@@ -578,7 +583,8 @@ mark_ctes(Query *q, CteWalk *w)
 				const CteRead *read = hash_search(w->memo->ctes, &key, HASH_FIND, NULL);
 
 				w->safe_queries = lappend(w->safe_queries, body);
-				ctes = sift_cte_hoist_in_body_and_deps(body, read != NULL ? read->deps : NIL, ctes, &w->hoisted);
+				ctes = sift_cte_hoist_in_body_and_deps(w->top, q, body, read != NULL ? read->deps : NIL,
+													   ctes, &w->hoisted, &w->hoisted_ctes);
 			}
 		}
 		ctes = lappend(ctes, cte);
@@ -634,6 +640,41 @@ agg_scan_in(const Plan *p)
 	if (IsA(p, SubqueryScan) && agg_scan_in(((const SubqueryScan *) p)->subplan))
 		return true;
 	return agg_scan_in(p->lefttree) || agg_scan_in(p->righttree);
+}
+
+static bool
+parallel_append_in(const Plan *p)
+{
+	if (p == NULL)
+		return false;
+	if ((IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware)
+		return true;
+	if (IsA(p, CustomScan))
+		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
+			if (parallel_append_in(c))
+				return true;
+	if (IsA(p, Append))
+		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
+			if (parallel_append_in(c))
+				return true;
+	if (IsA(p, MergeAppend))
+		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
+			if (parallel_append_in(c))
+				return true;
+	if (IsA(p, SubqueryScan) && parallel_append_in(((const SubqueryScan *) p)->subplan))
+		return true;
+	return parallel_append_in(p->lefttree) || parallel_append_in(p->righttree);
+}
+
+static bool
+has_parallel_append_stmt(const PlannedStmt *stmt)
+{
+	if (parallel_append_in(stmt->planTree))
+		return true;
+	foreach_ptr(Plan, sp, stmt->subplans)
+		if (parallel_append_in(sp))
+			return true;
+	return false;
 }
 
 /* does the statement run an aggregate scan, in its plan or in a subplan (a CTE, an InitPlan) */
@@ -802,10 +843,13 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		MemoryContextSwitchTo(cx);
 		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
 		MemoryContextSwitchTo(caller);
-		if (runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
-			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree))
+		if ((!w.serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+			(runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
+			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree)))
 			return rewritten;
-		sift_agg_arms_restore(saved, runs_agg_scan(rewritten) && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)),
+		sift_agg_arms_restore(saved,
+							  (!w.serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
+							  runs_agg_scan(rewritten) && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)),
 							  rewritten->planTree->total_cost, plain->planTree->total_cost);
 	}
 	MemoryContextDelete(cx);
