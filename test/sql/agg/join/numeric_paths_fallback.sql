@@ -94,6 +94,13 @@ SET max_parallel_workers_per_gather = 0;
 SELECT pg_temp.plan_matches('ratings_serial', true, 'PostgreSQL plan', 'PostgreSQL fallback') AS serial_dirty_plan;
 SET max_parallel_workers_per_gather = 2;
 SELECT pg_temp.plan_matches('ratings_parallel', true, 'PostgreSQL parallel hash', 'PostgreSQL fallback') AS parallel_dirty_plan;
+LOAD 'auto_explain';
+BEGIN;
+SET LOCAL auto_explain.log_min_duration = 0;
+SET LOCAL auto_explain.log_analyze = off;
+EXECUTE ratings_serial;
+ROLLBACK;
+
 INSERT INTO rating_members VALUES (1);
 SELECT * FROM pg_temp.rating_rows('ratings_parallel') ORDER BY period, key;
 DELETE FROM rating_members;
@@ -221,6 +228,47 @@ DEALLOCATE native_two;
 DEALLOCATE sift_arm;
 DEALLOCATE sift_two;
 DROP TABLE facts, entities, members, mapping;
+BEGIN;
+SET LOCAL sift.agg_force = on;
+SET LOCAL join_collapse_limit = 1;
+SET LOCAL enable_nestloop = off;
+CREATE TABLE empty_read_fact(k int, j int, x float8);
+INSERT INTO empty_read_fact SELECT i, i, CASE WHEN i = 1 THEN 2 ELSE 0 END FROM generate_series(1, 50) i;
+CREATE INDEX empty_read_idx ON empty_read_fact USING sift_col(k, j, x);
+CREATE TABLE empty_read_m1(k int, j int);
+CREATE TABLE empty_read_m2(j int);
+INSERT INTO empty_read_m1 SELECT i, i FROM generate_series(1, 5000) i;
+INSERT INTO empty_read_m2 VALUES (5001), (5002);
+ANALYZE empty_read_fact, empty_read_m1, empty_read_m2;
+
+SELECT $q$SELECT count(*) FROM (empty_read_m1 a JOIN empty_read_m2 b ON a.j = b.j)
+JOIN empty_read_fact f ON f.k = a.k WHERE 1.0 / f.x = 0.5$q$ AS disjoint \gset
+
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = on;
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF) :disjoint;
+SELECT runq(:'disjoint', false) AS postgres, runq(:'disjoint', true) AS sift;
+
+SET LOCAL enable_hashjoin = on;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF) :disjoint;
+SELECT runq(:'disjoint', false) AS postgres, runq(:'disjoint', true) AS sift;
+
+TRUNCATE empty_read_m2;
+INSERT INTO empty_read_m2 VALUES (NULL);
+ANALYZE empty_read_m2;
+SELECT $q$SELECT count(*) FROM empty_read_m2 b JOIN (empty_read_fact f JOIN empty_read_m1 a ON f.k = a.k)
+ON f.j = b.j WHERE 1.0 / f.x = 0.5$q$ AS null_only \gset
+
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = on;
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF) :null_only;
+SELECT runq(:'null_only', false) AS postgres, runq(:'null_only', true) AS sift;
+ROLLBACK;
+
 SELECT dblink_disconnect('writer');
 DROP EXTENSION dblink;
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

@@ -186,6 +186,7 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 	const bool	outer_first = !IsA(jp, HashPath) || sift_agg_join_hash_outer_first((const HashPath *) jp);
 	const bool	keeps_o = sift_agg_join_keeps_side(jp->jointype, !outer);
 	EmptyReads	in_s;
+	int			reads;
 
 	bms_free(outer_rels);
 	if (!outer)
@@ -223,6 +224,11 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 	if (sift_agg_join_keeps_side(jp->jointype, outer))
 		return in_s;
+	if (outer && outer_first)
+		reads = IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :
+			fact_serial_seq_scan(s, fact) ? SAGG_EMPTY_FIRST : SAGG_EMPTY_UNKNOWN;
+	else
+		reads = outer_first || outer ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
 	{
 		Relids		o_rels = sift_agg_join_rels_of(o);
 		const bool	non_empty = o->param_info == NULL && sift_agg_join_dim_provably_non_empty(root, jp, o_rels);
@@ -246,10 +252,14 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 			bms_free(o_rels);
 			return ok ? same_state(in_s, SAGG_EMPTY_ALL) : (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
 		}
-		if (!outer && outer_first && track_none &&
-			(IsA(jp, NestPath) || IsA(jp, HashPath) ||
-			 ((in_s.reads == SAGG_EMPTY_FIRST || in_s.reads == SAGG_EMPTY_ALL) &&
-			  IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp))))
+		if (bms_membership(o_rels) != BMS_SINGLETON)
+		{
+			EmptyReads	res = same_state(in_s, reads);
+
+			bms_free(o_rels);
+			return res.reads == SAGG_EMPTY_ALL && res.none_rels == NULL ? res : (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
+		}
+		if (!outer && outer_first && track_none && (IsA(jp, NestPath) || IsA(jp, HashPath)))
 		{
 			if (o->param_info == NULL)
 				return (EmptyReads) {in_s.reads, bms_join(in_s.none_rels, o_rels)};
@@ -258,12 +268,7 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		}
 		bms_free(o_rels);
 	}
-	if (outer && outer_first)
-		return same_state(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :
-						  fact_serial_seq_scan(s, fact) ? SAGG_EMPTY_FIRST : SAGG_EMPTY_UNKNOWN);
-	if (outer_first || outer)
-		return same_state(in_s, SAGG_EMPTY_NONE);
-	return same_state(in_s, SAGG_EMPTY_ALL);
+	return same_state(in_s, reads);
 }
 
 /* what a path of PostgreSQL reads of the fact table when a dimension of an inner join in it has no row */

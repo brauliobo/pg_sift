@@ -823,7 +823,7 @@ agg_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 	uint32		dim_hits,
 				dim_built;
 
-	if (st->fallback != NULL && es->analyze)
+	if (st->fallback != NULL && (es->analyze || !(st->eflags & EXEC_FLAG_EXPLAIN_ONLY)))
 	{
 		ExplainPropertyText("Aggregate Source", "PostgreSQL", es);
 		return;
