@@ -229,6 +229,16 @@ SET jit = off;
  t
 (1 row)
 
+label|pg|sift
+add|ERR 22003 integer out of range|ERR 22003 integer out of range
+subtract|ERR 22003 integer out of range|ERR 22003 integer out of range
+multiply|ERR 22003 integer out of range|ERR 22003 integer out of range
+negate|ERR 22003 integer out of range|ERR 22003 integer out of range
+abs|ERR 22003 integer out of range|ERR 22003 integer out of range
+(5 rows)
+safe_lookup_pushed|safe_lookup_result
+t|[{"matched": 0}]
+(1 row)
  raising_el_pushed 
 -------------------
  f

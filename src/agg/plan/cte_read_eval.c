@@ -493,7 +493,7 @@ sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinE
 	rte = rt_fetch(j->rtindex, f->rtable);
 	if (rte->rtekind != RTE_JOIN || rte->jointype != JOIN_FULL ||
 		agg_node_has_outer_ref(f->jointree->quals, 0) || sift_cte_planner_replaces(f->jointree->quals, NULL) ||
-		contain_volatile_functions(f->jointree->quals) || agg_query_expr_may_raise(unconstify(Query *, f), f->jointree->quals) ||
+		contain_volatile_functions(f->jointree->quals) || agg_query_qual_may_raise(unconstify(Query *, f), f->jointree->quals) ||
 		(j->quals != NULL && (agg_node_has_outer_ref(j->quals, 0) || sift_cte_planner_replaces(j->quals, NULL) || contain_volatile_functions(j->quals))))
 		return false;
 	lrels = get_relids_in_jointree(j->larg, true, true);
@@ -594,7 +594,7 @@ join_quals_raise_walker(Node *n, Query *chk)
 	if (IsA(n, JoinExpr))
 	{
 		const JoinExpr *j = (const JoinExpr *) n;
-		return (j->quals != NULL && agg_query_expr_may_raise(chk, j->quals)) ||
+		return (j->quals != NULL && agg_query_qual_may_raise(chk, j->quals)) ||
 			join_quals_raise_walker(j->larg, chk) || join_quals_raise_walker(j->rarg, chk);
 	}
 	if (IsA(n, FromExpr))
@@ -825,11 +825,11 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 			ok = false;
 	}
 	if (ok && chk->jointree != NULL && chk->jointree->quals != NULL &&
-		agg_query_expr_may_raise(chk, chk->jointree->quals))
+		agg_query_qual_may_raise(chk, chk->jointree->quals))
 	{
 		if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis)) ok = false;
 		foreach_ptr(Node, c, make_ands_implicit((Expr *) chk->jointree->quals))
-			if (ok && agg_query_expr_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL)) ok = false;
+			if (ok && agg_query_qual_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis, NULL, NULL)) ok = false;
 		if (ok && filters) append_fence_rtis(q, all_read_rtis, fence_rtes);
 	}
 	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual))))

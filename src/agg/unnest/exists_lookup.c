@@ -525,7 +525,7 @@ try_rewrite_join(Query *sub)
 			else
 			{
 				if (agg_node_has_outer_ref(c, 0) ||
-					contain_volatile_functions(c) || agg_query_expr_may_raise(sub, c))
+					contain_volatile_functions(c) || agg_query_qual_may_raise(sub, c))
 					return false;
 				lk_quals = lappend(lk_quals, c);
 			}

@@ -69,6 +69,8 @@ extern bool agg_cte_query_may_raise(Node *n);
 extern bool agg_cte_query_may_raise_except(Node *n, const List *quiet_ctes);
 /* The same for n, an expression of q computed for the rows its WHERE keeps (a key of its groups or its order, an argument of an aggregate, an output) */
 extern bool agg_query_expr_may_raise(Query *q, Node *n);
+/* A WHERE or JOIN predicate of q may run before its sibling predicates. */
+extern bool agg_query_qual_may_raise(Query *q, Node *n);
 /* The same for an output expression of CTE body inside parents_top_first (so outer CTEs in enclosing WITHs are visible) */
 extern bool agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, Node *n, const List *quiet_ctes);
 /* The same for n, an expression computed for rows kept by WHERE, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */

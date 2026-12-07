@@ -847,7 +847,7 @@ lat_sub_left_spine_ok(const Node *n, const Query *sub, int *larg_rti)
 		const RangeTblEntry *rrte;
 
 		if (j->jointype != JOIN_LEFT || j->rarg == NULL || !IsA(j->rarg, RangeTblRef) ||
-			(j->quals != NULL && agg_query_expr_may_raise(unconstify(Query *, sub), j->quals)))
+			(j->quals != NULL && agg_query_qual_may_raise(unconstify(Query *, sub), j->quals)))
 			return false;
 		rrte = rt_fetch(((const RangeTblRef *) j->rarg)->rtindex, sub->rtable);
 		if (rrte->rtekind != RTE_SUBQUERY || rrte->subquery == NULL || rrte->securityQuals != NIL ||
@@ -875,7 +875,7 @@ sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmaps
 	if (bms_is_empty(uncond_reach_rtis) || q == NULL || q->commandType != CMD_SELECT ||
 		q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
 		q->rowMarks != NIL || q->jointree == NULL ||
-		(q->jointree->quals != NULL && agg_query_expr_may_raise(unconstify(Query *, q), q->jointree->quals)) ||
+		(q->jointree->quals != NULL && agg_query_qual_may_raise(unconstify(Query *, q), q->jointree->quals)) ||
 		lat_rti < 1 || lat_rti > list_length(q->rtable) || !lat_join_after_uncond_ok((const Node *) q->jointree, lat_rti, true))
 		return false;
 	rte = rt_fetch(lat_rti, q->rtable);
@@ -893,7 +893,7 @@ sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmaps
 			agg_query_sorts_raise(sub) || sub->jointree == NULL ||
 			list_length(sub->jointree->fromlist) != 1 ||
 			agg_query_expr_may_raise(sub, (Node *) sub->targetList) ||
-			agg_query_expr_may_raise(sub, sub->jointree->quals))
+			agg_query_qual_may_raise(sub, sub->jointree->quals))
 			return false;
 		if (list_length(sub->rtable) == 1 && IsA(linitial(sub->jointree->fromlist), RangeTblRef) &&
 			linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex == 1)

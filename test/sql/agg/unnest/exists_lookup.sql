@@ -159,6 +159,31 @@ outcome($$SELECT grp, count(*) FROM elr_empty WHERE EXISTS (
 ) GROUP BY 1$$, false) AS raising_lk_same;
 DROP TABLE elr_empty;
 
+-- The lookup scan can evaluate an arithmetic qual before its sibling filter and before reading the empty list.
+CREATE TABLE el_empty_lists (id int, items jsonb) WITH (autovacuum_enabled = false);
+INSERT INTO el_empty_lists SELECT i, '[]' FROM generate_series(1, 50000) i;
+CREATE INDEX ON el_empty_lists USING sift_col (id, items) WITH (paths = 'items[].code text');
+CREATE TABLE lookup_overflow (code text, a int);
+INSERT INTO lookup_overflow VALUES ('high', 2147483647), ('low', -2147483648), ('ok', 1);
+VACUUM (FREEZE, ANALYZE) el_empty_lists, lookup_overflow;
+
+SELECT $$SELECT count(*) AS matched FROM el_empty_lists f WHERE EXISTS (
+	SELECT 1 FROM jsonb_to_recordset(f.items) e(code text) JOIN lookup_overflow lk ON lk.code = e.code
+	WHERE %s AND lk.a = ANY('{1,1,1,1,1}'::int[])
+)$$ AS lookup_qual \gset
+
+\pset format unaligned
+SELECT label, runq(q, false) AS pg, runq(q, true) AS sift
+FROM (VALUES (1, 'add', 'lk.a + 1 > 0'), (2, 'subtract', 'lk.a - 1 > 0'), (3, 'multiply', 'lk.a * 2 > 0'),
+	(4, 'negate', '-lk.a > 0'), (5, 'abs', 'abs(lk.a) > 0')) cases(n, label, qual)
+CROSS JOIN LATERAL (SELECT format('SELECT (SELECT count(*) FROM el_empty_lists) AS total, (%s)', format(:'lookup_qual', qual)) AS q) stmt
+ORDER BY n;
+
+SELECT format(:'lookup_qual', 'lk.a > 0') AS safe_lookup \gset
+SELECT pushed(:'safe_lookup') AS safe_lookup_pushed, runq(:'safe_lookup', true) AS safe_lookup_result;
+\pset format aligned
+DROP TABLE el_empty_lists, lookup_overflow;
+
 -- raising expression in element predicate: refuse & parity
 SELECT pushed($$SELECT grp, count(*) FROM elrh WHERE EXISTS (
 	SELECT 1 FROM jsonb_to_recordset(events) e(type text, score int) JOIN lookup_cat l ON l.code = e.type WHERE l.cat_id = 1 AND 1 / e.score > 0

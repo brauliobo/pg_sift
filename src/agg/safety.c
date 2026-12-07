@@ -784,10 +784,7 @@ cte_query(const Query *q, const char *name)
 	return found;
 }
 
-/*
- * a scan of a CTE raises through the query of the CTE, walked from the query that owns it: one of queries, else a parent of planned; with neither, unless the caller walks the CTEs
- * above (agg_cte_query_may_raise). A recursive CTE's scan of itself is in the query of the CTE, walked already.
- */
+/* A CTE scan raises through the query owned by an enclosing query or planner root, unless the caller checks it or it is a recursive self-reference. */
 static bool
 cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
 {
@@ -818,10 +815,13 @@ cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
 	return raises;
 }
 
-/* n, an expression of query q that its WHERE runs before, may raise (agg_node_may_raise): its columns are those of q's range table */
 bool
 agg_query_expr_may_raise(Query *q, Node *n)
 { RaiseWalk w = {.queries = list_make1(q),.quals = agg_inner_quals((Node *) q->jointree),.base_queries = 1}; return raising_walker(n, &w); }
+
+bool
+agg_query_qual_may_raise(Query *q, Node *n)
+{ RaiseWalk w = {.queries = list_make1(q),.quals = NULL}; return raising_walker(n, &w); }
 
 bool
 agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, Node *n, const List *quiet_ctes)

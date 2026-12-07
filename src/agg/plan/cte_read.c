@@ -163,9 +163,9 @@ query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tl
 																	rte->securityQuals, rte->tablesample,
 																	rte->tablefunc)))
 			return (*pre_scan_raises = true), true;
-	other = list_make4(chk->rtable, chk->jointree, chk->setOperations, list_make2(chk->limitOffset, chk->limitCount));
+	other = list_make5(chk->rtable, chk->jointree, chk->setOperations, chk->limitOffset, chk->limitCount);
 	if (agg_limit_raises(chk->limitCount) || agg_limit_raises(chk->limitOffset) ||
-		agg_query_expr_may_raise(chk, (Node *) other))
+		agg_query_qual_may_raise(chk, (Node *) other))
 		return (*pre_scan_raises = true), true;
 	*pre_scan_raises = false;
 	if (!skip_tlist && agg_query_sorts_raise(chk))
@@ -803,7 +803,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			if ((rw->quiet_body ||
 				 (rw->where_raises && rw->raising == NULL && !rw->rest_raises &&
 				  uncond && f->jointree != NULL &&
-				  (f->jointree->quals == NULL || !agg_query_expr_may_raise(f, f->jointree->quals)) &&
+				  (f->jointree->quals == NULL || !agg_query_qual_may_raise(f, f->jointree->quals)) &&
 				  f->havingQual == NULL && f->sortClause == NIL)) &&
 				reads && sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
 													  all_read_rtis, rw->stack, rw->parents_top_first, rw->owner,
