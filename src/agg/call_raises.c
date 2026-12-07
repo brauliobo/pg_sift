@@ -43,6 +43,7 @@
 #include "core/catmemo.h"
 #include "core/dispatch.h"
 #include "core/host.h"
+#include "core/sift.h"
 #include "utils/fmgroids.h"
 
 /* an integer division or remainder by a constant other than 0 and -1 (the overflow of the smallest value) cannot raise */
@@ -243,7 +244,7 @@ setting_raises(List *args)
 
 /* json[b]_build_object raises on an odd argument list, a NULL/non-constant key, or a value whose JSON conversion may raise */
 static bool
-build_object_raises(List *args)
+build_object_raises(List *args, bool is_jsonb)
 {
 	int			i = 0;
 
@@ -262,7 +263,9 @@ build_object_raises(List *args)
 				return true;
 		}
 		else if (t != TEXTOID && t != VARCHAROID && t != UNKNOWNOID && t != BOOLOID && t != INT2OID && t != INT4OID && t != INT8OID &&
-				 t != DATEOID && t != TIMESTAMPOID && t != TIMESTAMPTZOID && t != UUIDOID && t != JSONBOID)
+				 t != FLOAT4OID && t != FLOAT8OID && t != NUMERICOID &&
+				 t != DATEOID && t != TIMESTAMPOID && t != TIMESTAMPTZOID && t != UUIDOID && t != JSONBOID &&
+				 (is_jsonb || t != JSONOID))
 			return true;
 		i++;
 	}
@@ -395,7 +398,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
-		((strcmp(name, "jsonb_build_object") == 0 || strcmp(name, "json_build_object") == 0) && build_object_raises(args)) ||
+		((strcmp(name, "jsonb_build_object") == 0 || strcmp(name, "json_build_object") == 0) && build_object_raises(args, strcmp(name, "jsonb_build_object") == 0)) ||
 		((strcmp(name, "timestamp_trunc") == 0 || strcmp(name, "timestamptz_trunc") == 0 || strcmp(name, "timestamptz_trunc_zone") == 0 ||
 		  strcmp(name, "interval_trunc") == 0) && cal_unit_raises(name, args, false, quals, rtable, queries, ignore_bc_trunc)) ||
 		((strcmp(name, "timestamp_part") == 0 || strcmp(name, "timestamptz_part") == 0 || strcmp(name, "interval_part") == 0 ||
@@ -777,6 +780,15 @@ bool
 agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable)
 {
 	return agg_builtin_call_raises_queries(name, src, args, result, inputcollid, quals, rtable, NIL, false);
+}
+
+int
+agg_ext_call_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool fixed_args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
+{
+	if (!OidIsValid(sift_catalog()->json_build_object_func) || fid != sift_catalog()->json_build_object_func)
+		return -1;
+	return !fixed_args ||
+		agg_builtin_call_raises_queries("json_build_object", "json_build_object", args, result, inputcollid, quals, rtable, queries, ignore_bc_trunc);
 }
 
 Node *

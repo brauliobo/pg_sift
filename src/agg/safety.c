@@ -163,8 +163,7 @@ cte_owner_correlated(PlannerInfo *owner)
 static bool
 outer_ref_walker(Node *n, OuterRef *o)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
@@ -448,16 +447,19 @@ static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
 {
 	Node	   *quals = w->depth == 0 && w->quals != NULL && (list_length(w->queries) == Max(w->base_queries, 1)) ? w->quals : NULL;
-	const bool	virtual_top = w->virtual_top && list_length(w->queries) == 1;
-	List	   *queries = virtual_top ? NIL : w->queries;
+	List	   *queries = (w->virtual_top && list_length(w->queries) == 1) ? NIL : w->queries;
 	Query	   *cur_query = queries != NIL ? (Query *) llast(queries) : NULL;
 	List	   *rtable = cur_query != NULL ? cur_query->rtable : NIL;
 	HeapTuple	tup;
 	char	   *src;
+	int			ext;
 	bool		r;
 
 	if (c->fid >= FirstNormalObjectId)
-		return !planned_constant(c, w) && !sift_bm25_call_quiet(c->fid, c->args, cur_query) && user_call_raises(c, w);
+		return !planned_constant(c, w) && !sift_bm25_call_quiet(c->fid, c->args, cur_query) &&
+			((ext = agg_ext_call_raises(c->fid, c->args, c->type, c->inputcollid, c->inlinable, quals, rtable, queries, w->ignore_bc_trunc)) >= 0 ? ext != 0 : user_call_raises(c, w));
+	if (!c->inlinable && (c->fid == F_JSON_BUILD_OBJECT_ANY || c->fid == F_JSONB_BUILD_OBJECT_ANY))
+		return true;
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
@@ -870,8 +872,7 @@ agg_planned_query_may_raise(PlannerInfo *root)
 static bool
 aggs_raise_walker(Node *n, Query *q)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	SIFT_SKIP_CONST_LIST(n, false);
 	return IsA(n, Aggref) ? agg_query_expr_may_raise(q, n) : expression_tree_walker(n, aggs_raise_walker, q);
 }
@@ -900,8 +901,7 @@ agg_cte_query_may_raise(Node *n)
 static bool
 nonstrict_walker(Node *n, void *context)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	return IsA(n, JsonExpr) || IsA(n, CoerceToDomain) || expression_tree_walker(n, nonstrict_walker, context);
@@ -915,8 +915,7 @@ agg_node_nonstrict(Node *n)
 static bool
 column_walker(Node *n, void *context)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	return IsA(n, Var) ? ((Var *) n)->varlevelsup == 0 : expression_tree_walker(n, column_walker, context);

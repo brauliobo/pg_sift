@@ -120,7 +120,7 @@ reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, co
 	return res;
 }
 
-typedef struct StripAggCx { Query *q; bool rest_only; bool rest_covered; bool raises; } StripAggCx;
+typedef struct StripAggCx { Query *q; bool rest_only; bool rest_covered; bool float_agg_ok; bool raises; } StripAggCx;
 
 /* Replace level-0 Aggrefs with NULL constants of their type after checking the Aggref itself and its sort/distinct/args/filter for raising expressions. */
 static Node *
@@ -132,7 +132,7 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 	{
 		const Aggref *a = (const Aggref *) n;
 
-		if (!((cx->rest_only || cx->rest_covered) && sift_cte_float_agg_ok(a, cx->q)) &&
+		if (!((cx->rest_only || cx->rest_covered || cx->float_agg_ok) && sift_cte_float_agg_ok(a, cx->q)) &&
 			((!cx->rest_only && agg_aggref_raises(a)) ||
 			 agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter))))
 			cx->raises = true;
@@ -182,7 +182,7 @@ static bool
 query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
-	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.rest_covered = rest_covered};
+	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.rest_covered = rest_covered,.float_agg_ok = rw->raising == NULL && (rw->rest_raises || rw->where_raises)};
 	List	   *other;
 	int			depth = -1;
 

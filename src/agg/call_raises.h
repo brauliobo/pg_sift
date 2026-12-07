@@ -15,6 +15,8 @@
  */
 extern bool agg_builtin_call_raises(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable);
 extern bool agg_builtin_call_raises_queries(const char *name, const char *src, List *args, Oid result, Oid inputcollid, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
+/* -1 if fid is not a handled extension function, 0 if safe, 1 if it may raise */
+extern int	agg_ext_call_raises(Oid fid, List *args, Oid result, Oid inputcollid, bool fixed_args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 extern Node *agg_inner_quals(Node *n);
 /*
  * The node raises by itself for some input: a domain's check, a JSON query or constructor, an XML expression, a table function, a sequence's next value, a cast through text
