@@ -95,7 +95,7 @@ SELECT
       )
     )
   )
-FROM generate_series(1, 60000) g;
+FROM generate_series(1, 60000) g; -- 60k rows exceeds the small-table cost threshold without agg_force
 
 INSERT INTO t4_facts_nv SELECT * FROM t4_facts WHERE id <= 3000;
 INSERT INTO t4_facts_ne SELECT * FROM t4_facts WHERE id <= 3000;
