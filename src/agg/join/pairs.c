@@ -19,6 +19,7 @@
 #include "agg/sort_raises.h"
 #include "agg/unnest/exists.h"
 #include "agg/unnest/jsonb.h"
+#include "core/compat.h"
 
 typedef struct PairCtx
 {
@@ -390,6 +391,62 @@ sift_agg_join_seed_resid(AggPlan *p, const SiftAggJoinShape *sh)
 	return true;
 }
 
+/* the input of a path that reads every row of it (a Limit or a Memoize does not), or NULL */
+Path *
+sift_agg_join_whole_input(Path *p)
+{
+	if (sift_is_sorted_unique_path(p))
+		return ((SiftSortedUniquePath *) p)->subpath;
+	switch (nodeTag(p))
+	{
+		case T_AggPath: return ((AggPath *) p)->subpath;
+		case T_GroupPath: return ((GroupPath *) p)->subpath;
+		case T_GroupingSetsPath: return ((GroupingSetsPath *) p)->subpath;
+		case T_WindowAggPath: return ((WindowAggPath *) p)->subpath;
+		case T_SortPath: return ((SortPath *) p)->subpath;
+		case T_IncrementalSortPath: return ((IncrementalSortPath *) p)->spath.subpath;
+		case T_ProjectionPath: return ((ProjectionPath *) p)->subpath;
+		case T_ProjectSetPath: return ((ProjectSetPath *) p)->subpath;
+		case T_MaterialPath: return ((MaterialPath *) p)->subpath;
+		case T_UniquePath: return ((UniquePath *) p)->subpath;
+		case T_GatherPath: return ((GatherPath *) p)->subpath;
+		case T_GatherMergePath: return ((GatherMergePath *) p)->subpath;
+		default: return NULL;
+	}
+}
+
+/* True iff p or any descendant path in the current query level is a CustomPath (SubqueryScanPath is a leaf scan of an independent subroot). */
+bool
+sift_agg_join_has_custom_path(const Path *p)
+{
+	const Path *in;
+
+	if (p == NULL)
+		return false;
+	if (IsA(p, CustomPath))
+		return true;
+	if ((in = sift_agg_join_whole_input(unconstify(Path *, p))) != NULL)
+		return sift_agg_join_has_custom_path(in);
+	if (IsA(p, LimitPath))
+		return sift_agg_join_has_custom_path(((const LimitPath *) p)->subpath);
+	if (IsA(p, MemoizePath))
+		return sift_agg_join_has_custom_path(((const MemoizePath *) p)->subpath);
+	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
+	{
+		const JoinPath *jp = (const JoinPath *) p;
+
+		return sift_agg_join_has_custom_path(jp->outerjoinpath) || sift_agg_join_has_custom_path(jp->innerjoinpath);
+	}
+	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
+	{
+		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths)
+			if (sift_agg_join_has_custom_path(sub))
+				return true;
+		return false;
+	}
+	return false;
+}
+
 bool
 sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt)
 {
@@ -485,7 +542,7 @@ bool
 sift_agg_join_whole_input_block(PlannerInfo *root, const Path *p, bool need_block)
 {
 	if (IsA(p, SortPath))
-		return (root->parse->limitCount != NULL && agg_query_sorts_raise(root->parse)) ||
+		return agg_query_sorts_raise(root->parse) ||
 			sift_agg_join_target_raises(root, ((const SortPath *) p)->subpath->pathtarget);
 	if (IsA(p, AggPath))
 	{

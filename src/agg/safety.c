@@ -871,7 +871,7 @@ aggs_raise_walker(Node *n, Query *q)
 
 bool
 agg_query_aggs_may_raise(Query *q)
-{ return aggs_raise_walker((Node *) q->targetList, q); }
+{ return aggs_raise_walker((Node *) q->targetList, q) || aggs_raise_walker(q->havingQual, q); }
 
 bool
 agg_node_may_raise(Node *n)

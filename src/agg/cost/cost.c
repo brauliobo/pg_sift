@@ -209,7 +209,7 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
 		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(root, rel, is_table);
-	const bool	ext_warm = warm_ok && (spec->ext != NULL || ((root->query_level > 1 || root->init_plans != NIL) && !cheap_native_lookup(root, rel, is_table)));
+	const bool	ext_warm = warm_ok && (root->query_level > 1 || root->init_plans != NIL) && !cheap_native_lookup(root, rel, is_table);
 	const SiftStoreOps *ops = (direct || ext_warm) ? sift_store_ops_for_oid(relid, is_table) : NULL;
 
 	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;

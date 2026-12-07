@@ -544,4 +544,92 @@ SELECT * FROM f1_parity(
   $$
 );
 
+-- Neon Batch G #2: HAVING sum(f.s::int) > 0 raises 22P02 on row 1 before outer NestLoop row 2 (22012)
+CREATE TABLE facts_cast (id bigint, entity_id int, tag int, s text, pad text DEFAULT repeat('x', 200));
+INSERT INTO facts_cast (id, entity_id, tag, s) VALUES (1, 1, 1, 'bad');
+INSERT INTO facts_cast (id, entity_id, tag, s) SELECT g, 2 + (g % 1999), g % 5, '1' FROM generate_series(2, 20000) g;
+CREATE INDEX facts_cast_ent_idx ON facts_cast USING hash (entity_id);
+CREATE INDEX facts_cast_sift_idx ON facts_cast USING sift_col (id, entity_id, tag, s);
+CREATE TABLE dim_div0 (entity_id int, denom int);
+INSERT INTO dim_div0 VALUES (1, 1), (2, 0);
+ANALYZE facts_cast, dim_div0;
+
+SET LOCAL enable_sort = off;
+SELECT * FROM err_probe(
+  'E3_nestloop_having_22p02_before_22012',
+  $$
+  SELECT f.tag
+  FROM facts_cast f
+  JOIN dim_div0 d ON d.entity_id = f.entity_id
+  WHERE 1 / d.denom > 0
+  GROUP BY f.tag
+  HAVING sum(f.s::int) > 0
+  $$
+);
+SET LOCAL enable_sort = on;
+
+-- Neon Batch G #3: HashJoin with hash_outer_first=true and a NULL-key guard row still builds inner hash (22P02)
+CREATE TABLE dim_null_guard (entity_id int);
+INSERT INTO dim_null_guard SELECT NULL FROM generate_series(1, 500);
+ANALYZE dim_null_guard;
+
+SET LOCAL enable_nestloop = off;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL sift.agg_force = on;
+SELECT * FROM err_probe(
+  'E4_hash_outer_first_null_guard',
+  $$
+  SELECT f.entity_id, count(*)
+  FROM facts f
+  JOIN dim_null_guard ng ON ng.entity_id = f.entity_id
+  WHERE f.ts = DATE '2025-06-15'
+    AND f.entity_id IN (
+      SELECT _ranked.entity_id FROM (
+        SELECT cur.entity_id, row_number() OVER (ORDER BY cur.score_avg DESC NULLS LAST, cur.entity_id ASC) AS _rn
+        FROM (
+          SELECT f2.entity_id, avg(CAST(f2.doc ->> 'overall' AS float8)) AS score_avg
+          FROM facts f2
+          WHERE f2.entity_id IN (SELECT ec2.entity_id FROM entity_clusters ec2 WHERE ec2.cluster_id = 4)
+            AND f2.ts >= DATE '2025-01-01' AND f2.ts <= DATE '2025-12-31'
+          GROUP BY f2.entity_id
+        ) cur
+      ) _ranked WHERE _ranked._rn <= 5 LIMIT 5
+    )
+  GROUP BY f.entity_id
+  $$
+);
+SET LOCAL sift.agg_force = off;
+SET LOCAL enable_mergejoin = on;
+SET LOCAL enable_nestloop = on;
+
+-- Neon Batch G #4: nested CustomPath (Sift Join Filter) on sift_table with empty ec must not fool own_paths()
+INSERT INTO entity_clusters SELECT 5, g FROM generate_series(1, 5) g;
+CREATE TABLE facts_tbl (id bigint NOT NULL, entity_id int NOT NULL, ts date NOT NULL, doc jsonb NOT NULL, pad text) USING sift_table;
+INSERT INTO facts_tbl SELECT id, entity_id, ts, doc, repeat('x', 200) FROM facts;
+ANALYZE entity_clusters, facts_tbl;
+DELETE FROM entity_clusters WHERE cluster_id = 5;
+
+SELECT * FROM err_probe(
+  'E5_sift_table_nested_join_filter_empty_ec',
+  $$
+  SELECT f.entity_id, count(*)
+  FROM facts_tbl f
+  JOIN entity_clusters ec ON ec.entity_id = f.entity_id
+  WHERE ec.cluster_id = 5
+    AND f.entity_id IN (
+      SELECT _ranked.entity_id FROM (
+        SELECT cur.entity_id, row_number() OVER (ORDER BY cur.score_avg DESC NULLS LAST, cur.entity_id ASC) AS _rn
+        FROM (
+          SELECT f2.entity_id, avg(CAST(f2.doc ->> 'overall' AS float8)) AS score_avg
+          FROM facts f2
+          WHERE f2.entity_id IN (SELECT ec2.entity_id FROM entity_clusters ec2 WHERE ec2.cluster_id = 4)
+            AND f2.ts >= DATE '2025-01-01' AND f2.ts <= DATE '2025-12-31'
+          GROUP BY f2.entity_id
+        ) cur
+      ) _ranked WHERE _ranked._rn <= 5 LIMIT 5
+    )
+  GROUP BY f.entity_id
+  $$
+);
+
 ROLLBACK;

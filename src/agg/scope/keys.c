@@ -75,7 +75,7 @@ sift_agg_scope_member_count(const ScopePlan *p, const Aggref *a, SiftAggCall *g)
 		sift_agg_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr) : NULL;
 	const Var  *v = arg != NULL && IsA(arg, Var) ? (const Var *) arg : NULL;
 	const int	col = v != NULL ? sift_agg_scope_index_col(p, v) : -1;
-	const bool	ok = col > 0 && col == p->layout.member_col &&
+	const bool	ok = col > 0 && col == p->layout.member_col && !sift_keymap_type(v->vartype) &&
 		(!type_is_collatable(exprType(arg)) || !OidIsValid(a->inputcollid) ||
 		 get_collation_isdeterministic(a->inputcollid));
 

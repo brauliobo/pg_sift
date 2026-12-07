@@ -206,24 +206,7 @@ raising_reordered(PlannerInfo *root, const SiftAggJoinShape *sh)
 static Path *
 whole_input(Path *p)
 {
-	if (sift_is_sorted_unique_path(p))
-		return ((SiftSortedUniquePath *) p)->subpath;
-	switch (nodeTag(p))
-	{
-		case T_AggPath: return ((AggPath *) p)->subpath;
-		case T_GroupPath: return ((GroupPath *) p)->subpath;
-		case T_GroupingSetsPath: return ((GroupingSetsPath *) p)->subpath;
-		case T_WindowAggPath: return ((WindowAggPath *) p)->subpath;
-		case T_SortPath: return ((SortPath *) p)->subpath;
-		case T_IncrementalSortPath: return ((IncrementalSortPath *) p)->spath.subpath;
-		case T_ProjectionPath: return ((ProjectionPath *) p)->subpath;
-		case T_ProjectSetPath: return ((ProjectSetPath *) p)->subpath;
-		case T_MaterialPath: return ((MaterialPath *) p)->subpath;
-		case T_UniquePath: return ((UniquePath *) p)->subpath;
-		case T_GatherPath: return ((GatherPath *) p)->subpath;
-		case T_GatherMergePath: return ((GatherMergePath *) p)->subpath;
-		default: return NULL;
-	}
+	return sift_agg_join_whole_input(p);
 }
 
 /* a path that scans a relation (or computes rows) with no path below it, a custom scan (a text search) too */
@@ -308,7 +291,7 @@ own_paths(PlannerInfo *root, RelOptInfo *out)
 	double		fraction = root->tuple_fraction;
 
 	foreach_ptr(Path, p, out->pathlist)
-		if (!IsA(p, CustomPath))
+		if (!sift_agg_join_has_custom_path(p))
 		{
 			total = total == NULL || compare_path_costs(p, total, TOTAL_COST) < 0 ? p : total;
 			startup = startup == NULL || compare_path_costs(p, startup, STARTUP_COST) < 0 ? p : startup;
@@ -319,7 +302,7 @@ own_paths(PlannerInfo *root, RelOptInfo *out)
 		return total == NULL ? NIL : lcons(total, sorted);
 	fraction = fraction >= 1.0 && total->rows > 0 ? Min(fraction / total->rows, 1.0) : fraction;
 	foreach_ptr(Path, p, out->pathlist)
-		if (!IsA(p, CustomPath) && (part == NULL || compare_fractional_path_costs(p, part, fraction) < 0))
+		if (!sift_agg_join_has_custom_path(p) && (part == NULL || compare_fractional_path_costs(p, part, fraction) < 0))
 			part = p;
 	return list_concat(list_make3(total, startup, part), sorted);
 }

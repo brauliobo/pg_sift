@@ -322,9 +322,9 @@ ORDER BY ord;
               test_name              | parity_ok | got_summary 
 -------------------------------------+-----------+-------------
  T2_periods_month_summary            | t         | t
- T2_periods_month_dist_entity_parity | t         | f
+ T2_periods_month_dist_entity_parity | t         | t
  T7_tenant_summary                   | t         | t
- T7_tenant_dist_entity_parity        | t         | f
+ T7_tenant_dist_entity_parity        | t         | t
  T7_plus_T2_periods_month_summary    | t         | t
  periods_commuted_contains_overlap   | t         | t
  periods_all_empty_and_null          | t         | t
@@ -356,9 +356,9 @@ ORDER BY ord;
                 test_name                 | parity_ok | got_summary 
 ------------------------------------------+-----------+-------------
  T2_periods_month_summary_live            | t         | t
- T2_periods_month_dist_entity_parity_live | t         | f
+ T2_periods_month_dist_entity_parity_live | t         | t
  T7_tenant_summary_live                   | t         | t
- T7_tenant_dist_entity_parity_live        | t         | f
+ T7_tenant_dist_entity_parity_live        | t         | t
  T7_plus_T2_periods_month_summary_live    | t         | t
  periods_commuted_contains_overlap_live   | t         | t
  periods_unbounded_lo_with_nulls_live     | t         | t
