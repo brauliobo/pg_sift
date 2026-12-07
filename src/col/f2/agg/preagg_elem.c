@@ -802,11 +802,14 @@ sift_agg_preagg_map_injective(const SiftAggSpec *spec, SiftUnEmit *em, SiftAggEl
 	InjKeyCell *cells;
 	uint64	   *hashes;
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
+	uint32		common_mask = ~UINT32_C(0);
 
-	if (spec->nsets != 0)
-		return false;
+	for (int s = 0; s < spec->nsets; s++)
+		common_mask &= spec->set_mask[s];
 	for (int i = 0; i < spec->nkeys; i++)
-		if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_ELEM && spec->key[i].slot == 0)
+		if (spec->nsets != 0 && !((common_mask >> i) & 1))
+			continue;
+		else if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_ELEM && spec->key[i].slot == 0)
 			return true;
 		else if (col_only_slot0(spec, &spec->key[i]))
 		{

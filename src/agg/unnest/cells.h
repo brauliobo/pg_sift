@@ -29,6 +29,13 @@ extern bool sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElem
  */
 extern uint64 sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee);
 
+typedef enum SiftMonthUnit
+{
+	SIFT_MUNIT_MONTH = 0,
+	SIFT_MUNIT_QUARTER = 1,
+	SIFT_MUNIT_YEAR = 2
+} SiftMonthUnit;
+
 /* ---- two-level post-cube re-aggregation over per-fact element cubes ---- */
 
 #define SIFT_TWO_CELLS_MAX_AGGS	64
@@ -47,7 +54,8 @@ typedef enum SiftTwoAggSrc
 	STWO_AGG_ELEM_CNT_STAR,		/* outer SUM/AVG(inner_count_star) -> sum=row_count, n=fact_count */
 	STWO_AGG_ELEM_CNT_COL,		/* outer SUM/AVG(inner_count(ecol)) -> sum=meas.count_nonnull, n=fact_count */
 	STWO_AGG_BIN_COUNT,			/* outer COUNT(*)/COUNT(col) FILTER (WHERE bin_pred) -> bins / fact_bins */
-	STWO_AGG_DIST_ATTR			/* outer COUNT(DISTINCT row_attr) [FILTER (WHERE bin_pred)] -> dist_leaf */
+	STWO_AGG_DIST_ATTR,			/* outer COUNT(DISTINCT row_attr) [FILTER (WHERE bin_pred)] -> dist_leaf */
+	STWO_AGG_GROUPING			/* GROUPING(keys): metadata computed by SiftAggGroup */
 } SiftTwoAggSrc;
 
 typedef enum SiftTwoBinOp
@@ -111,5 +119,8 @@ extern bool sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *out
  */
 extern bool sift_agg_shifted_month_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
 										  SiftAggCol *date_col_out, int *iv_pay_out, Interval *const_iv_out);
+extern bool sift_agg_month_expr_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
+									   SiftMonthUnit *unit_out, SiftAggCol *date_col_out,
+									   int *iv_pay_out, Interval *const_iv_out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_H */

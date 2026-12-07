@@ -17,6 +17,7 @@
 
 #include "agg/datum.h"
 #include "agg/distinct/pg.h"
+#include "agg/pg_exec.h"
 #include "agg/star/int.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/cells_int.h"
@@ -65,13 +66,6 @@ dim_ok(const UnRun *u, int d, int *ldim_out)
 		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && in_dim_keys(&u->ps.pred[k], dim))
 			return true;
 	return false;
-}
-
-static bool
-shifted_month_jexpr_info(const SiftAggSpec *spec, int jexpr_idx, int rdim,
-						 int *date_rcol_out, int *iv_pay_out, Interval *const_iv_out)
-{
-	return sift_agg_shifted_month_jexpr(spec, jexpr_idx, rdim, date_rcol_out, iv_pay_out, const_iv_out);
 }
 
 static bool
@@ -207,16 +201,21 @@ ldim_distinct_ok(const SiftAggMapPreagg *m)
 	const SiftStarDim *dim = m->u->pipe->dim[dc->ldim];
 	int			pay[SIFT_STAR_MAX_PAY];
 	int			np = 0;
+	uint32		common_mask = ~UINT32_C(0);
 
-	if (dim->unique_keys || !m->has_count_rows)
+	if (!m->has_count_rows || sift_agg_ldim_keys_unique(dim))
 		return true;
 	if (dc->njexpr > 0)
 		return false;
+	for (int s = 0; s < spec->nsets; s++)
+		common_mask &= spec->set_mask[s];
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		const SiftAggCol *k = &spec->key[i];
 		bool		seen = false;
 
+		if (spec->nsets > 0 && !((common_mask >> i) & 1))
+			continue;
 		if (k->derive != 0 || k->src != SAGG_SRC_DIM || k->dim != dc->ldim)
 			continue;
 		if (sift_agg_key_generic(spec, k))
@@ -253,94 +252,147 @@ add_req_leaf(MapDimCtx *dc, int raw_leaf, bool is_str)
 	for (int i = 0; i < dc->nreq; i++)
 		if (dc->req[i].raw_leaf == raw_leaf && dc->req[i].is_str == is_str)
 			return i;
+	if (dc->nreq >= lengthof(dc->req))
+		return -1;
 	dc->req[dc->nreq] = (MapReqLeaf) {.raw_leaf = raw_leaf,.is_str = is_str};
 	return dc->nreq++;
 }
 
 static bool
+add_attr_slot(SiftAggMapPreagg *m, int slot, Oid typid)
+{
+	UnRun	   *u = m->u;
+	MapDimCtx  *dc = &m->dim_ctx;
+	const bool	is_str = sift_agg_class(typid) == SAGG_C_TEXT;
+	int			req;
+
+	if (slot < 0 || slot >= u->ncols ||
+		(dc->month_shifted && !dc->month_in_jexpr && slot == dc->month_date_slot))
+		return false;
+	for (int i = 0; i < dc->nattr; i++)
+		if (dc->attr[i].slot == slot)
+			return true;
+	if (dc->nattr >= lengthof(dc->attr) || (req = add_req_leaf(dc, u->cols[slot].leaf, is_str)) < 0)
+		return false;
+	dc->attr[dc->nattr++] = (MapAttrKey) {.req_idx = req,.slot = slot};
+	*u->em.out[slot] = (SiftVec) {.data = u->em.out_data[slot],.valid = u->em.out_valid[slot],
+		.dense = true,.type = u->pipe->type[slot]};
+	return true;
+}
+
+static bool
+bind_jexpr_in(SiftAggMapPreagg *m, MapJExpr *mj, int c, const SiftAggCol *rc, int attr_slot, SiftAggPgIn *pin)
+{
+	MapDimCtx  *dc = &m->dim_ctx;
+
+	if (dc->ldim >= 0 && rc->derive == 0 && rc->src == SAGG_SRC_DIM && rc->dim == dc->ldim)
+	{
+		mj->is_attr[c] = false;
+		mj->pay[c] = rc->slot;
+		dc->ldim_pay_used |= UINT32_C(1) << rc->slot;
+	}
+	else if (sift_agg_cells_attr_input_ok(rc))
+	{
+		if (!add_attr_slot(m, attr_slot, rc->typid))
+			return false;
+		mj->is_attr[c] = true;
+		mj->pay[c] = attr_slot;
+	}
+	else
+		return false;
+	*pin = (SiftAggPgIn) {.typid = rc->typid,.scale = rc->scale};
+	return true;
+}
+
+static bool
 init_jexpr(SiftAggMapPreagg *m)
 {
+	UnRun	   *u = m->u;
 	const SiftAggSpec *spec = m->spec;
-	const SiftAggExt *x = m->u->x;
+	const SiftAggExt *x = u->x;
 	MapDimCtx  *dc = &m->dim_ctx;
+	PlanState  *ps = spec->exec != NULL ? spec->exec->ps : NULL;
 
 	for (int i = 0; i < SIFT_AGG_MAX_KEYS; i++)
 		dc->key_jexpr[i] = -1;
 	for (int k = 0; k < spec->nderive; k++)
 		dc->derive_on[k] = true;
-	if (x->jexpr != NIL)
+	foreach_ptr(Expr, je, x->jexpr)
 	{
-		foreach_ptr(Expr, je, x->jexpr)
+		const int	ji = foreach_current_index(je);
+		MapJExpr   *mj;
+		List	   *vars = NIL;
+		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
+		MemoryContext ex_cx,
+					old;
+
+		if (dc->month_shifted && dc->month_in_jexpr && ji == dc->month_jexpr_idx)
+			continue;
+		if (dc->njexpr >= SIFT_AGG_MAX_KEYS || (sift_agg_pgexpr_exec((const Node *) je) && ps == NULL))
+			return false;
+		if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
+			return false;
+		mj = &dc->jexpr[dc->njexpr];
+		mj->is_jexpr = true;
+		mj->idx = ji;
+		mj->nin = list_length(vars);
+		for (int c = 0; c < mj->nin; c++)
 		{
-			const int	ji = foreach_current_index(je);
-			MapJExpr   *mj;
-			List	   *vars = NIL;
-			SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
+			const int	ridx = ((const Var *) list_nth(vars, c))->varattno - 1;
 
-			if (dc->month_shifted && dc->month_in_jexpr && ji == dc->month_jexpr_idx)
-				continue;
-			if (dc->ldim < 0 || dc->njexpr >= SIFT_AGG_MAX_KEYS || sift_agg_pgexpr_exec((const Node *) je))
-				return false;
-			if (!sift_agg_pgexpr_vars(je, SIFT_AGG_PGX_RELID, 0, &vars) || vars == NIL)
-				return false;
-			mj = &dc->jexpr[dc->njexpr];
-			mj->is_jexpr = true;
-			mj->idx = ji;
-			mj->nin = list_length(vars);
-			for (int c = 0; c < mj->nin; c++)
+			if (!bind_jexpr_in(m, mj, c, &x->rcol[ridx], u->pipe->rslot[ridx], &pin[c]))
 			{
-				const SiftAggCol *rc = &x->rcol[((const Var *) list_nth(vars, c))->varattno - 1];
-
-				if (rc->src != SAGG_SRC_DIM || rc->dim != dc->ldim)
-					return false;
-				mj->pay[c] = rc->slot;
-				dc->ldim_pay_used |= UINT32_C(1) << rc->slot;
-				pin[c] = (SiftAggPgIn) {.typid = rc->typid,.scale = rc->scale};
+				list_free(vars);
+				return false;
 			}
-			mj->pg = sift_agg_pgexpr_open(CurrentMemoryContext, NULL,
-										  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
-										  mj->nin, pin);
-			mj->pg->restype = getBaseType(exprType((const Node *) je));
-			sift_vx_out_init(&mj->out, CurrentMemoryContext);
-			list_free(vars);
-			dc->njexpr++;
 		}
+		ex_cx = ps != NULL ? ps->state->es_query_cxt : CurrentMemoryContext;
+		old = MemoryContextSwitchTo(ex_cx);
+		mj->pg = sift_agg_pgexpr_open(ex_cx, ps,
+									  sift_agg_pgexpr_renumber(je, SIFT_AGG_PGX_RELID, 0, vars),
+									  mj->nin, pin);
+		mj->pg->restype = getBaseType(exprType((const Node *) je));
+		MemoryContextSwitchTo(old);
+		sift_vx_out_init(&mj->out, CurrentMemoryContext);
+		list_free(vars);
+		dc->njexpr++;
 	}
 	for (int k = 0; k < spec->nderive; k++)
 	{
 		SiftAggPgItem it;
 		bool		reads_ldim = false;
+		MapJExpr   *mj;
+		SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
 
-		if (spec->derive[k].kind != SVD_PG_EXPR)
+		if (spec->derive[k].kind != SVD_PG_EXPR ||
+			(dc->month_shifted && !dc->month_in_jexpr && k == dc->month_derive_idx))
 			continue;
 		sift_agg_pgexpr_item(spec, &spec->derive[k], &it);
+		if (sift_agg_pgexpr_exec((const Node *) it.expr) && (ps == NULL || spec->exec->item[spec->derive[k].aux] == NULL))
+			return false;
 		for (int c = 0; c < it.nin; c++)
-			reads_ldim |= it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->ldim;
+			reads_ldim |= dc->ldim >= 0 && it.col[c].src == SAGG_SRC_DIM && it.col[c].dim == dc->ldim;
 		if (!reads_ldim)
+		{
+			for (int c = 0; c < it.nin; c++)
+				if (sift_agg_cells_attr_input_ok(&it.col[c]) && !add_attr_slot(m, u->pgslot[k][c], it.col[c].typid))
+					return false;
 			continue;
+		}
 		if (dc->njexpr >= SIFT_AGG_MAX_KEYS)
 			return false;
-		{
-			MapJExpr   *mj = &dc->jexpr[dc->njexpr];
-			SiftAggPgIn pin[SIFT_AGG_MAX_COLS];
-
-			mj->is_jexpr = false;
-			mj->idx = k;
-			mj->nin = it.nin;
-			for (int c = 0; c < it.nin; c++)
-			{
-				if (it.col[c].src != SAGG_SRC_DIM || it.col[c].dim != dc->ldim)
-					return false;
-				mj->pay[c] = it.col[c].slot;
-				dc->ldim_pay_used |= UINT32_C(1) << it.col[c].slot;
-				pin[c] = (SiftAggPgIn) {.typid = it.col[c].typid,.scale = it.col[c].scale};
-			}
-			mj->pg = sift_agg_pgexpr_of(CurrentMemoryContext, spec, &spec->derive[k], &it, pin);
-			sift_vx_out_init(&mj->out, CurrentMemoryContext);
-			dc->derive_on[k] = false;
-			dc->has_ldim_derive = true;
-			dc->njexpr++;
-		}
+		mj = &dc->jexpr[dc->njexpr];
+		mj->is_jexpr = false;
+		mj->idx = k;
+		mj->nin = it.nin;
+		for (int c = 0; c < it.nin; c++)
+			if (!bind_jexpr_in(m, mj, c, &it.col[c], u->pgslot[k][c], &pin[c]))
+				return false;
+		mj->pg = sift_agg_pgexpr_of(CurrentMemoryContext, spec, &spec->derive[k], &it, pin);
+		sift_vx_out_init(&mj->out, CurrentMemoryContext);
+		dc->derive_on[k] = false;
+		dc->has_ldim_derive = true;
+		dc->njexpr++;
 	}
 	for (int i = 0; i < spec->nkeys; i++)
 	{
@@ -393,7 +445,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 			m->month_leaf = u->cols[u->pipe->key_slot[i]].leaf;
 			break;
 		}
-		if (k->derive > 0 && sift_agg_shifted_month_derive(spec, k->derive - 1, m->range_dim, &date_col, &iv_pay, &const_iv))
+		if (k->derive > 0 && sift_agg_month_expr_derive(spec, k->derive - 1, m->range_dim, &dc->month_unit, &date_col, &iv_pay, &const_iv))
 		{
 			const int	didx = k->derive - 1;
 			const int	dslot = u->pgslot[didx][0];
@@ -411,7 +463,7 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 			break;
 		}
 		if (k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == SIFT_AGG_JOINED_DIM &&
-			shifted_month_jexpr_info(spec, k->slot, m->range_dim, &date_rcol, &iv_pay, &const_iv))
+			sift_agg_month_expr_jexpr(spec, k->slot, m->range_dim, true, &dc->month_unit, &date_rcol, &iv_pay, &const_iv))
 		{
 			const int	dslot = u->pipe->rslot[date_rcol];
 
@@ -442,15 +494,8 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 
 		if (k->derive == 0 && k->src == SAGG_SRC_ATTR && !sift_agg_cells_month_key_ok(spec, i))
 		{
-			const int	slot = u->pipe->key_slot[i];
-			const bool	is_str = sift_agg_class(k->typid) == SAGG_C_TEXT;
-			const int	req = add_req_leaf(dc, u->cols[slot].leaf, is_str);
-
-			if (slot < 0 || slot >= u->ncols || (dc->month_shifted && !dc->month_in_jexpr && slot == dc->month_date_slot))
+			if (!add_attr_slot(m, u->pipe->key_slot[i], k->typid))
 				return false;
-			dc->attr[dc->nattr++] = (MapAttrKey) {.key_idx = i,.req_idx = req,.slot = slot};
-			*u->em.out[slot] = (SiftVec) {.data = u->em.out_data[slot],.valid = u->em.out_valid[slot],
-				.dense = true,.type = u->pipe->type[slot]};
 		}
 	}
 	if (!init_jexpr(m))
@@ -461,6 +506,8 @@ sift_agg_map_dim_init(SiftAggMapPreagg *m)
 		const int	fslot = u->pipe->fslot[dc->ldim][0];
 
 		dc->ldim_req = add_req_leaf(dc, u->cols[fslot].leaf, false);
+		if (dc->ldim_req < 0)
+			return false;
 		for (int i = 0; i < spec->nkeys; i++)
 			if (spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == dc->ldim)
 				dc->ldim_pay_used |= UINT32_C(1) << spec->key[i].slot;
@@ -616,21 +663,47 @@ shift_date_safe(int32 d0, const Interval *iv, int32 *out)
 	return true;
 }
 
-static bool
-month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, int32 *d0_out)
+static int32
+month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok)
 {
+	int64		fm;
+	int32		m_coarsen,
+				target;
+
+	if (unit == SIFT_MUNIT_MONTH)
+		return sift_agg_preagg_month_start_date(month_id, ok);
+	fm = sift_pag_floor_div(month_id, 12);
+	m_coarsen = unit == SIFT_MUNIT_YEAR ? (int32) (fm * 12) :
+		month_id - (int32) ((month_id - fm * 12) % 3);
+	target = sift_pag_month_first_day(m_coarsen);
+	*ok = sift_agg_month_unit_dst_ok(unit, sift_pag_month_first_day(month_id),
+									 sift_pag_month_first_day(month_id + 1) - 1, target);
+	return *ok ? target : 0;
+}
+
+static bool
+month_start_of_cell(const SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, int32 *d0_out, bool *ok_out)
+{
+	const SiftMonthUnit unit = m->dim_ctx.month_unit;
 	bool		ok = false;
 
+	*ok_out = true;
 	if (m->has_const_month)
 	{
-		*d0_out = m->const_month;
-		return true;
+		if (unit == SIFT_MUNIT_MONTH)
+		{
+			*d0_out = m->const_month;
+			return true;
+		}
+		*d0_out = month_unit_start_date(sift_pag_date_month(m->const_month), unit, &ok);
+		*ok_out = ok;
+		return ok;
 	}
 	if ((grp->dim_null_mask >> m->pb.eb.month_key_dim) & 1)
 		return false;
-	*d0_out = sift_agg_preagg_month_start_date((int32) grp->keys[m->pb.eb.month_key_dim], &ok);
-	SIFT_INVARIANT(ok, "sift: preagg month %d is outside the verified month-date range", (int) grp->keys[m->pb.eb.month_key_dim]);
-	return true;
+	*d0_out = month_unit_start_date((int32) grp->keys[m->pb.eb.month_key_dim], unit, &ok);
+	*ok_out = ok;
+	return ok;
 }
 
 static bool
@@ -667,20 +740,25 @@ sift_agg_map_dim_verify_shift(SiftAggMapPreagg *m, const SiftF2GranOffer *o, con
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 		int32		d0;
 		uint32		cmatch = m->range_dim >= 0 && !m->use_month_cells ? nmatch : 1;
+		bool		mok = true;
 
 		if (grp->row_count == 0 || !cell_ok(m, o, cd, grp))
 			continue;
 		if (dc->ldim >= 0 && sift_agg_map_dim_ldim_first(m, grp) == 0)
 			continue;
-		if (!month_start_of_cell(m, grp, &d0))
+		if (!month_start_of_cell(m, grp, &d0, &mok))
+		{
+			if (!mok)
+				return false;
 			continue;
+		}
 		if (m->use_month_cells)
 		{
 			if (((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
 				!sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
 													(int32) grp->keys[m->pb.eb.range_month_dim],
-													m->has_count_rows, m->rpay, m->spec->nkeys,
-													m->match_rows, &cmatch) || cmatch == 0)
+													m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
+													m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0)
 				continue;
 		}
 		if (m->range_dim < 0)
@@ -747,8 +825,9 @@ sift_agg_map_dim_cell(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32
 	if (dc->month_shifted)
 	{
 		int32		d0;
+		bool		mok = true;
 
-		if (month_start_of_cell(m, grp, &d0))
+		if (month_start_of_cell(m, grp, &d0, &mok))
 		{
 			if (dc->month_in_jexpr)
 			{
@@ -851,7 +930,7 @@ sift_agg_map_dim_eval_jexpr(SiftAggMapPreagg *m, const SiftBatchSel *bs, uint32 
 		const SiftVec *in[SIFT_AGG_MAX_COLS];
 
 		for (int c = 0; c < mj->nin; c++)
-			in[c] = &dc->lvec[mj->pay[c]];
+			in[c] = mj->is_attr[c] ? em->out[mj->pay[c]] : &dc->lvec[mj->pay[c]];
 		sift_agg_pgexpr_derive(mj->pg, in, bs, &mj->out);
 		if (!mj->is_jexpr)
 			em->out[em->ncols + em->nel + mj->idx] = &mj->out.vec;

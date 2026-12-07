@@ -17,6 +17,24 @@
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/pred/pred.h"
 
+typedef struct TwoReqAttr
+{
+	int			raw_leaf;
+	bool		is_str;
+	Oid			typid;
+} TwoReqAttr;
+
+typedef struct TwoJExpr
+{
+	bool		is_jexpr;
+	int			idx;
+	SiftAggPgExpr *pg;
+	int			nin;
+	bool		is_attr[SIFT_AGG_MAX_COLS];
+	int			in_idx[SIFT_AGG_MAX_COLS];
+	Oid			in_typid[SIFT_AGG_MAX_COLS];
+} TwoJExpr;
+
 typedef struct TwoPartBind
 {
 	uint64		gen;
@@ -37,6 +55,10 @@ typedef struct TwoPartBind
 	int			spine_attr_zleaf[SIFT_STAR_MAX_KEYS];
 	const SiftZone *spine_attr_zones[SIFT_STAR_MAX_KEYS];
 	bool		spine_attr_zones_done[SIFT_STAR_MAX_KEYS];
+	int			jattr_dim[SIFT_AGG_MAX_KEYS * 2];
+	int			jattr_zleaf[SIFT_AGG_MAX_KEYS * 2];
+	const SiftZone *jattr_zones[SIFT_AGG_MAX_KEYS * 2];
+	bool		jattr_zones_done[SIFT_AGG_MAX_KEYS * 2];
 	int			lookup_dim;		/* cube dim for lookup_key_leaf, -1: zone-const */
 	int			lookup_zleaf;	/* physical leaf for zone-const lookup key */
 	const SiftZone *lookup_zones;
@@ -84,6 +106,12 @@ typedef struct TwoSpineState
 	uint32		filter_len[SIFT_TWO_CELLS_MAX_AGGS];
 	int64		filter_int[SIFT_TWO_CELLS_MAX_AGGS];
 	MemoryContext batch_cx;
+	int			njexpr;
+	TwoJExpr	jexpr[SIFT_AGG_MAX_KEYS];
+	int			key_jexpr[SIFT_AGG_MAX_KEYS];
+	int			spine_jexpr[SIFT_STAR_MAX_KEYS];
+	int			njattr;
+	TwoReqAttr	jattr[SIFT_AGG_MAX_KEYS * 2];
 } TwoSpineState;
 
 typedef struct TwoPreaggCtx
@@ -149,5 +177,10 @@ extern void two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind 
 									int dim, int zleaf, const SiftZone *zones, SiftVec *v, uint32 n);
 extern void two_preagg_put_lookup_pay(const SiftStarDim *dim, uint32 row1, int pay, SiftVec *v, uint32 n);
 extern void two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, SiftVec *v, uint32 n);
+extern bool two_preagg_bind_jexpr_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+									   TwoPartBind *pb, int *score_io);
+extern bool two_preagg_verify_jexpr_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
+extern bool two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd,
+										 const SiftPreaggGran *gran, uint32 nmatch);
 
 #endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

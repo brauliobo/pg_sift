@@ -34,7 +34,6 @@ typedef struct MapReqBind
 
 typedef struct MapAttrKey
 {
-	int			key_idx;
 	int			req_idx;
 	int			slot;			/* u->pipe->key_slot[key_idx] (< u->ncols) */
 } MapAttrKey;
@@ -45,6 +44,7 @@ typedef struct MapJExpr
 	int			idx;
 	SiftAggPgExpr *pg;
 	int			nin;
+	bool		is_attr[SIFT_AGG_MAX_COLS];
 	int			pay[SIFT_AGG_MAX_COLS];
 	SiftVxOut	out;
 } MapJExpr;
@@ -58,11 +58,12 @@ typedef struct MapDimCtx
 	SiftVec		lvec[SIFT_STAR_MAX_PAY];
 	uint64	   *lvalid[SIFT_STAR_MAX_PAY];
 	int			nreq;
-	MapReqLeaf	req[SIFT_AGG_MAX_KEYS + 1];
+	MapReqLeaf	req[SIFT_AGG_MAX_KEYS * 2 + 1];
 	int			nattr;
-	MapAttrKey	attr[SIFT_AGG_MAX_KEYS];
+	MapAttrKey	attr[SIFT_AGG_MAX_KEYS * 2 + 1];
 	bool		month_shifted;
 	bool		month_in_jexpr;
+	SiftMonthUnit month_unit;
 	int			month_derive_idx;
 	int			month_jexpr_idx;
 	int			month_date_slot;
@@ -80,7 +81,7 @@ typedef struct MapDimCtx
 
 typedef struct MapDimBind
 {
-	MapReqBind	req[SIFT_AGG_MAX_KEYS + 1];
+	MapReqBind	req[SIFT_AGG_MAX_KEYS * 2 + 1];
 	const SiftZone **req_zones;
 	bool	   *req_zones_done;
 } MapDimBind;
@@ -130,6 +131,7 @@ struct SiftAggMapPreagg
 	bool		has_period_row;
 	uint32		period_row;
 	int			rpay[SIFT_AGG_MAX_KEYS];	/* -1: element/derived key, >= 0: range_dim payload col */
+	int			dist_rpay[SIFT_AGG_MAX_KEYS];	/* rpay masked by common_mask across grouping sets */
 	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
 	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
 	SiftVec   **keyvec;
@@ -147,8 +149,8 @@ struct SiftAggMapPreagg
 	MemoryContext gcx;			/* what a granule reads */
 	MapBind		pb;
 	MapDimCtx	dim_ctx;
-	bool		req_const_null[SIFT_AGG_MAX_KEYS + 1];
-	int64		req_const_val[SIFT_AGG_MAX_KEYS + 1];
+	bool		req_const_null[SIFT_AGG_MAX_KEYS * 2 + 1];
+	int64		req_const_val[SIFT_AGG_MAX_KEYS * 2 + 1];
 	Oid			relid;
 	struct
 	{

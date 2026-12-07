@@ -23,10 +23,6 @@
 #include "col/f2/preagg/delta.h"
 #include "col/f2/pred/pred.h"
 
-
-
-
-
 static int
 col_dim(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int c)
 {
@@ -156,6 +152,7 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 		switch (am->src)
 		{
 			case STWO_AGG_FACT_COUNT:
+			case STWO_AGG_GROUPING:
 				break;
 			case STWO_AGG_ELEM_CNT_STAR:
 				if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0 && pb->comp_cube < 0)
@@ -270,7 +267,8 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
 		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &try.pbind,
 									   ctx->range_leaf, ctx->month_leaf, &try.eb, &base_score);
-		if (base_score < best && two_preagg_bind_ext_part(ctx, o, cd, &try))
+		if (base_score < best && two_preagg_bind_ext_part(ctx, o, cd, &try) &&
+			two_preagg_bind_jexpr_part(ctx, o, cd, &try, &base_score))
 		{
 			if (ctx->ext != NULL && ctx->ext->lookup_dim >= 0 && try.lookup_dim < 0)
 				base_score += 50;
@@ -452,6 +450,7 @@ cell_acc(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreagg
 			}
 			break;
 		case STWO_AGG_DIST_ATTR:
+		case STWO_AGG_GROUPING:
 		default:
 			break;
 	}
@@ -840,7 +839,9 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 			sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
 											  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
 											  ctx->use_vq_cells, has_month && !ctx->has_const_month) &&
-			two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch))
+			two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch) &&
+			two_preagg_verify_jexpr_gran(ctx, o) &&
+			two_preagg_verify_month_unit(ctx, cd, &gran, nmatch))
 		{
 			ctx->has_period_row = false;
 			if (ctx->range_dim < 0 || ctx->use_month_cells)
@@ -891,7 +892,9 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	if (!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
 	for (int i = 0; i < outer_spec->nkeys; i++)
-		if (plan->key_ecol[i] < 0 && i != plan->month_key_idx && sift_agg_key_generic(outer_spec, &outer_spec->key[i]))
+		if (plan->key_ecol[i] < 0 && i != plan->month_key_idx && sift_agg_key_generic(outer_spec, &outer_spec->key[i]) &&
+			(ext == NULL || (ext->keys[i].kind != STWO_KEY_JEXPR && ext->keys[i].kind != STWO_KEY_DERIVE &&
+							 ext->keys[i].kind != STWO_KEY_SPINE && ext->keys[i].kind != STWO_KEY_CONST)))
 			return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
 	if ((inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(u, ext))
@@ -938,9 +941,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 		const uint8 kind = ext != NULL ? ext->keys[i].kind : STWO_KEY_NONE;
 
 		ctx.rpay[i] = -1;
-		if (ext != NULL && (kind == STWO_KEY_SPINE || kind == STWO_KEY_CONST_NULL ||
-							kind == STWO_KEY_ATTR || kind == STWO_KEY_DIM ||
-							kind == STWO_KEY_MONTH || kind == STWO_KEY_SHIFTED_MONTH))
+		if (ext != NULL && kind != STWO_KEY_NONE && kind != STWO_KEY_ELEM && kind != STWO_KEY_RDIM_PAY)
 			two_preagg_alloc_key_vec(&ctx, i, outer_spec->key[i].typid);
 		else if (i == plan->month_key_idx)
 			two_preagg_alloc_key_vec(&ctx, i, DATEOID);

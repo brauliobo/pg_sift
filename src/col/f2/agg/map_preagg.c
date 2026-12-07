@@ -82,10 +82,14 @@ sift_agg_map_preagg_begin(UnRun *u)
 	SiftAggMapPreagg *m;
 	uint64		dims;
 
+	uint32		common_mask = ~UINT32_C(0);
+
 	if (u->x->elem.image != 0 || u->pipe->sink != NULL || u->pipe->rows != NULL ||
 		!sift_agg_elem_cells_ok_f2(spec, u->eev, &dims, true, true) || !sift_agg_preagg_fn_ok(u->x->elem.fn) ||
 		(u->x->where != NIL && !u->where_preds))
 		return NULL;
+	for (int s = 0; s < spec->nsets; s++)
+		common_mask &= spec->set_mask[s];
 	m = palloc0(sizeof(SiftAggMapPreagg));
 	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev),
 		.range_dim = -1,.range_leaf = -1,.month_key_idx = -1,.month_leaf = -1};
@@ -101,6 +105,7 @@ sift_agg_map_preagg_begin(UnRun *u)
 	for (int i = 0; i < spec->nkeys; i++)
 	{
 		m->rpay[i] = (m->range_dim >= 0 && spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == m->range_dim) ? spec->key[i].slot : -1;
+		m->dist_rpay[i] = (spec->nsets == 0 || ((common_mask >> i) & 1)) ? m->rpay[i] : -1;
 		if (m->rpay[i] >= 0 && m->has_count_rows && sift_agg_key_generic(spec, &spec->key[i]))
 		{
 			pfree(m);
@@ -186,6 +191,8 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		pb->dist_str[j] = false;
 		if (a->kind == SAGG_COUNT_STAR)
 			pb->meas[j] = MAP_ROWS_ONLY;
+		else if (a->kind == SAGG_GROUPING)
+			pb->meas[j] = MAP_DIST_ONLY;
 		else if (a->kind == SAGG_COUNT_ROWS)
 			pb->meas[j] = MAP_ROWS_COUNT;
 		else if (a->kind == SAGG_COUNT_DISTINCT)
@@ -274,7 +281,8 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 			if (cd->dim_kind[d] == SIFT_PDIM_NULLFLAG && nf_dim < 0 && (is_map || pb->is_per_fact))
 				nf_dim = d;
 			else if ((cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_MONTH || cd->dim_kind[d] == SIFT_PDIM_DICT32) &&
-					 (is_map || pb->is_per_fact) && sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d]))
+					 (((is_map || pb->is_per_fact) && sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d])) ||
+					  (!is_map && !m->has_count_rows && !sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d]))))
 				continue;
 			else
 				return false;
@@ -784,8 +792,8 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				(((grp->dim_null_mask >> pb->eb.range_month_dim) & 1) ||
 				 !sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
 													 (int32) grp->keys[pb->eb.range_month_dim],
-													 m->has_count_rows, m->rpay, m->spec->nkeys,
-													 m->match_rows, &cmatch) || cmatch == 0))
+													 m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
+													 m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0))
 				continue;
 			if (m->dim_ctx.ldim >= 0)
 			{
@@ -845,8 +853,8 @@ fold_cells(SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDe
 			(((grp->dim_null_mask >> m->pb.eb.range_month_dim) & 1) ||
 			 !sift_agg_preagg_month_cell_matches(m->u->pipe->dim[m->range_dim],
 												 (int32) grp->keys[m->pb.eb.range_month_dim],
-												 m->has_count_rows, m->rpay, m->spec->nkeys,
-												 m->match_rows, &cmatch) || cmatch == 0))
+												 m->has_count_rows, m->has_count_rows ? m->dist_rpay : m->rpay,
+												 m->spec->nkeys, m->match_rows, &cmatch) || cmatch == 0))
 			continue;
 		if (m->dim_ctx.ldim >= 0)
 		{
@@ -914,7 +922,8 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	}
 	if (!sift_agg_preagg_elem_post_vis_ok(o, m->pcx, cd,
 										  m->range_dim >= 0 ? m->u->pipe->dim[m->range_dim] : NULL,
-										  m->range_leaf, m->month_leaf, m->has_count_rows, m->rpay,
+										  m->range_leaf, m->month_leaf, m->has_count_rows,
+										  m->has_count_rows ? m->dist_rpay : m->rpay,
 										  m->spec->nkeys, &pb->pbind, &pb->eb,
 										  &m->use_vq_cells, &m->use_month_cells,
 										  &m->has_const_month, &m->const_month, &pruned,
