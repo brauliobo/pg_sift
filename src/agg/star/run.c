@@ -596,7 +596,7 @@ sift_agg_star_found_stats(const SiftAggStarRun *r)
 bool
 sift_agg_star_joins_none(const SiftAggStarRun *r)
 {
-	const int	n = r->x->nmain;
+	const int	n = r->x->elem.semi ? r->x->nmain : r->x->td_after;
 
 	for (int d = 0; r->x->empty_reads != SAGG_EMPTY_ALL && r->x->probe_empty != SAGG_EMPTY_ALL && d < n && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
 		if (r->found[d] == NULL && r->dim[d].nrows == 0 && sift_star_emptied_by_dim(r->x->dim[d].mode))
@@ -829,7 +829,7 @@ sift_agg_star_cache(const SiftAggStarRun *r, uint32 *hits, uint32 *built)
 static bool
 filters_fact(const SiftAggStarRun *r, int d)
 {
-	if (d >= r->x->nmain && !r->x->elem.semi)
+	if (d >= (r->x->elem.semi ? r->x->nmain : r->x->td_after) && !r->x->elem.semi)
 		return false;
 	for (int e = 0; e <= d; e++)
 		if (sift_star_preserves_dim(r->x->dim[e].mode))

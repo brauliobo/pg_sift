@@ -387,7 +387,7 @@ sift_agg_join_make_dims(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 		}
 		else if (under_semi(sj, root->join_info_list))
 			continue;
-		else if (dim_filter(root, sj, rest))
+		else if (!sh->split_semi && dim_filter(root, sj, rest))
 		{
 			filters = lappend(filters, sj);
 			filtering = bms_add_members(filtering, sj->min_righthand);
@@ -710,7 +710,7 @@ chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows, bool
 		{
 			Path	   *path;
 
-			if (d == e || joined[d] || (has_raising && sh->dim[e].mode == SAGG_J_SEMI_EQUI) ||
+			if (d == e || joined[d] || ((has_raising || sh->split_semi) && sh->dim[e].mode == SAGG_J_SEMI_EQUI) ||
 				unplaced_fact_join(root, sh, &sh->dim[e]) || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
 				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d], rows)) == NULL)
 				continue;

@@ -788,7 +788,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	}
 	if ((p->gate->raise != NULL || keys_computed(p, d)) && !pairs_reach(p, d, b))
 		return;
-	if (p->gate->exists_err != NULL && d == p->spec->ext->nmain)
+	if (p->gate->exists_err != NULL && d == (p->spec->ext->elem.semi ? p->spec->ext->nmain : p->spec->ext->td_after))
 		ThrowErrorData(p->gate->exists_err);
 	if (p->found[d] == NULL && p->dim[d] != NULL && p->dim[d]->nrows == 0 && p->nparts[d] == 1 && p->spec->ext->probe_empty != SAGG_EMPTY_ALL)
 	{

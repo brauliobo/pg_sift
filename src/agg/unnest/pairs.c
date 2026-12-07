@@ -300,7 +300,8 @@ sift_un_late_fn_gate(const SiftAggPipe *pipe, const SiftUnDeriveIns *di, ErrorDa
 	all[di->ncols] = at == SIFT_UN_FN_JOIN ? err : NULL;
 	g = sift_un_late_row_gate(pipe, di, all, on);
 	all[di->ncols] = err;
-	if (at == SIFT_UN_FN_EXISTS && pipe->spec->ext->elem.semi && pipe->spec->ext->nmain < pipe->spec->ext->ndims)
+	if (at == SIFT_UN_FN_EXISTS &&
+		(pipe->spec->ext->elem.semi ? pipe->spec->ext->nmain < pipe->spec->ext->ndims : pipe->spec->ext->td_after < pipe->spec->ext->nmain))
 		g.exists_err = err;
 	else if (at == SIFT_UN_FN_EXISTS && pipe->spec->ext->resid != NIL)
 	{

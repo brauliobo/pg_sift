@@ -914,12 +914,16 @@ try_fact(PlannerInfo *root, RelOptInfo *output_rel, RelOptInfo *fact, RelOptInfo
 	JoinStmt	js = *stmt;
 	const Relids base = sift_agg_plan_base_relids(root, js.input_rel);
 	double		guess;
+	bool		need_split = false;
 
 	js.sh = &sh;
 	if (!(elem != NULL ? sift_agg_plan_fact_ok(root, fact) && (sift_agg_unnest_rte_joined(root, fact, elem, &sh.rte) || sift_agg_series_rte(root, fact, elem, &sh.series)) :
 		  sift_agg_join_fact_ok(root, fact)) || !shape_of(root, js.input_rel, base, &sh, js.topk > 0) ||
 		(js.topk > 0 && !rows_shape_ok(root, &sh)))
 		return;
+	if (js.topk == 0 && !sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split) && need_split &&
+		(sh = (SiftAggJoinShape) {.fact = fact,.elem = elem,.rte = sh.rte,.series = sh.series,.split_semi = true}, shape_of(root, js.input_rel, base, &sh, false)))
+		(void) sift_agg_join_prep_test_dim(root, output_rel, js.input_rel, &sh, &need_split);
 	plan_dims(root, &sh);
 	guess = sift_agg_join_guessed_keys(root, &sh, js.input_rel->rows);
 	js.lift_rows = sift_agg_join_charge_and_lift(fact, output_rel, guess, sift_agg_join_skew_keys(root, &sh, js.input_rel->rows), js.input_rel->rows, js.charge);

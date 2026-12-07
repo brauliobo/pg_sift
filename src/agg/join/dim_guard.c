@@ -71,8 +71,8 @@ merge_sorts_outer(const MergePath *m)
 	return sift_agg_join_merge_sorts_outer(m);
 }
 
-static List *
-own_paths(PlannerInfo *root, RelOptInfo *out)
+List *
+sift_agg_join_guard_paths(PlannerInfo *root, RelOptInfo *out)
 {
 	Path	   *total = NULL,
 			   *startup = NULL,
@@ -817,7 +817,7 @@ bool
 sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, const SiftAggGuardDim *dims, int nd, int nmain,
 						 uint32 *guards, uint32 *any_row_guards)
 {
-	List	   *paths = own_paths(root, out);
+	List	   *paths = sift_agg_join_guard_paths(root, out);
 	const bool	need_block = sift_agg_join_need_block(root);
 	bool		first = true;
 	uint32		g0 = 0,
@@ -876,106 +876,4 @@ sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAgg
 		}
 	}
 	return sift_agg_join_dim_guards(root, out, sh->dim[d].rels, dims, sh->nd, nmain, guards, any_row_guards);
-}
-
-static bool
-test_dim_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggExistsTestDim *td)
-{
-	const Expr *arr = td->rte.array;
-	const char *want = (td->rte.fn == SAGG_E_ELEMS_TEXT || td->rte.fn == SAGG_E_MEMBERS) ? "array" :
-		(td->rte.fn == SAGG_E_EACH || td->rte.fn == SAGG_E_EACH_TEXT || td->rte.fn == SAGG_E_OBJECT_KEYS) ? "object" : NULL;
-
-	if (agg_planned_expr_may_raise(root, (Node *) arr))
-		return true;
-	if (td->rte.fn == SAGG_E_UNNEST)
-		return false;
-	return want == NULL || !sift_agg_jsonb_expr_typeof_checked(root, sh->fact, 1, arr, want);
-}
-
-static bool
-path_drops_after_ri(const Path *p, const SiftAggJoinShape *sh, const RestrictInfo *ri, bool *found)
-{
-	const Path *in = p != NULL ? (IsA(p, MemoizePath) ? ((const MemoizePath *) p)->subpath : whole_input(unconstify(Path *, p))) : NULL;
-
-	*found = false;
-	if (p == NULL)
-		return false;
-	if (in != NULL)
-		return path_drops_after_ri(in, sh, ri, found);
-	if (scan_path(p))
-	{
-		if (p->param_info != NULL)
-			foreach_node(RestrictInfo, pri, p->param_info->ppi_clauses)
-				*found |= pri == ri || equal(pri->clause, ri->clause);
-		return false;
-	}
-	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
-	{
-		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths)
-		{
-			bool		sub_found = false;
-
-			if (path_drops_after_ri(sub, sh, ri, &sub_found))
-				return true;
-			*found |= sub_found;
-		}
-		return false;
-	}
-	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
-	{
-		const JoinPath *jp = (const JoinPath *) p;
-		bool		fo = false, fi = false;
-
-		if (path_drops_after_ri(jp->outerjoinpath, sh, ri, &fo) || path_drops_after_ri(jp->innerjoinpath, sh, ri, &fi))
-			return true;
-		*found = fo || fi;
-		if (!*found)
-		{
-			foreach_node(RestrictInfo, jri, jp->joinrestrictinfo)
-				*found |= jri == ri || equal(jri->clause, ri->clause);
-			return false;
-		}
-		if (sh->elem != NULL && (bms_equal(rels_of(jp->innerjoinpath), sh->elem->relids) ||
-								 bms_equal(rels_of(jp->outerjoinpath), sh->elem->relids)))
-			return false;
-		{
-			bool		has_resid = false;
-
-			foreach_node(RestrictInfo, sri, sh->resid)
-				if (sh->elem == NULL || !bms_is_member(sh->elem->relid, sri->clause_relids))
-					has_resid |= list_member_ptr(jp->joinrestrictinfo, sri);
-			return jp->jointype == JOIN_ANTI || jp->jointype == JOIN_RIGHT_ANTI || has_resid;
-		}
-	}
-	return false;
-}
-
-bool
-sift_agg_join_test_dims_reordered(AggPlan *p, const SiftAggJoinShape *sh)
-{
-	bool		has_late_drop = false;
-	List	   *paths;
-
-	foreach_node(RestrictInfo, sri, sh->resid)
-		has_late_drop |= sh->elem == NULL || !bms_is_member(sh->elem->relid, sri->clause_relids);
-	for (int d = 0; d < sh->nmain; d++)
-		has_late_drop |= sift_star_anti(sh->dim[d].mode);
-	if (sh->test_dims == NIL || !has_late_drop)
-		return false;
-	paths = sift_agg_join_own_paths(p->root, p->out);
-	foreach_ptr(SiftAggExistsTestDim, td, sh->test_dims)
-	{
-		if (bms_is_subset(td->ri->required_relids, sh->fact->relids) || !test_dim_may_raise(p->root, sh, td))
-			continue;
-		if (paths == NIL)
-			return true;
-		foreach_ptr(Path, path, paths)
-		{
-			bool		found = false;
-
-			if (path_drops_after_ri(path, sh, td->ri, &found) || !found)
-				return true;
-		}
-	}
-	return false;
 }

@@ -50,7 +50,7 @@ sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b)
 	SiftAggPipe *p = u->pipe;
 	uint64		any = 0;
 
-	const int	nd = u->x->elem.semi ? p->ndims : u->x->nmain;
+	const int	nd = u->x->elem.semi ? p->ndims : u->x->td_after;
 
 	for (int d = 0; d < nd; d++)
 	{

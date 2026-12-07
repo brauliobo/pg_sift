@@ -140,6 +140,7 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 	}
 	p->spec.ext = x;
 	x->nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
+	x->td_after = sh->td_split ? sh->td_after : x->nmain;
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
@@ -224,7 +225,7 @@ sift_agg_spec_ext(AggPlan *p)
 	if (x == NULL)
 		return NULL;
 	if (!x->elem.semi && p->test_dims == NIL)
-		x->nmain = x->ndims;
+		x->nmain = x->td_after = x->ndims;
 	x->quals_first = agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo);
 	if (x->elem.semi && x->nmain == 0)
 		x->empty_reads = (x->quals_first || x->elem.fn != SAGG_E_UNNEST || x->elem_array != NIL) ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE;
