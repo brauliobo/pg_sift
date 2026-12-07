@@ -52,6 +52,10 @@ extern List *sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out);
 extern List *sift_agg_join_first_quals(PlannerInfo *root, const RelOptInfo *fact);
 /* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
 extern bool sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row);
+/* True if expr is guaranteed non-NULL on the guaranteed non-NULL row of a provably non-empty dimension (bare Var of dim_rels, non-NULL Const, ArrayExpr, or json[b]_build_{array,object}). */
+extern bool sift_agg_dim_expr_non_null(PlannerInfo *root, const Node *expr, Relids dim_rels);
+/* True if equality operator op and its hash/merge support procs are built-in and cannot raise. */
+extern bool sift_agg_join_eq_builtin_nonraising(PlannerInfo *root, const RestrictInfo *ri, const OpExpr *op);
 /* True if VALUES dim o_rels joined by jp is provably non-empty with bare-Var equi keys and non-empty range bounds. */
 extern bool sift_agg_join_dim_provably_non_empty(PlannerInfo *root, const JoinPath *jp, Relids o_rels);
 /* True if VALUES dim jd in SiftAggJoinShape is provably non-empty with bare-Var equi keys and non-empty range bounds. */

@@ -126,6 +126,36 @@ subquery_may_vary_on_rescan(PlannerInfo *root)
 		subplan_may_vary_walker((Node *) root->init_plans, &w);
 }
 
+static bool
+join_outer_keys_non_null(PlannerInfo *root, const List *clauses, Relids o_rels)
+{
+	if (clauses == NIL || !sift_agg_dim_provably_non_empty(root, o_rels, false))
+		return false;
+	foreach_node(RestrictInfo, ri, clauses)
+	{
+		const OpExpr *op = (const OpExpr *) ri->clause;
+		const Node *l, *r, *dim_arg = NULL;
+		Relids		lv, rv;
+
+		if (!IsA(op, OpExpr) || list_length(op->args) != 2)
+			return false;
+		l = linitial(op->args);
+		r = lsecond(op->args);
+		lv = pull_varnos(root, unconstify(Node *, l));
+		rv = pull_varnos(root, unconstify(Node *, r));
+		if (bms_is_subset(lv, o_rels) && !bms_overlap(rv, o_rels) && (!bms_is_empty(lv) || !bms_is_empty(rv)))
+			dim_arg = l;
+		else if (bms_is_subset(rv, o_rels) && !bms_overlap(lv, o_rels) && (!bms_is_empty(lv) || !bms_is_empty(rv)))
+			dim_arg = r;
+		bms_free(lv);
+		bms_free(rv);
+		if (dim_arg == NULL || agg_planned_expr_may_raise(root, unconstify(Node *, dim_arg)) ||
+			!sift_agg_dim_expr_non_null(root, dim_arg, o_rels))
+			return false;
+	}
+	return true;
+}
+
 static int	empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_probe, bool key_raises);
 
 /*
@@ -182,12 +212,24 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		const bool	any_row = !non_empty && !outer && outer_first && o->param_info == NULL &&
 			sift_agg_dim_provably_non_empty(root, o_rels, true);
 
-		bms_free(o_rels);
 		if (non_empty)
+		{
+			bms_free(o_rels);
 			return in_s;
+		}
 		if (any_row)
-			return (IsA(jp, MergePath) && ((const MergePath *) jp)->innersortkeys == NIL) ?
-				SAGG_EMPTY_UNKNOWN : same_reads(in_s, SAGG_EMPTY_ALL);
+		{
+			bool		ok = true;
+
+			if (IsA(jp, MergePath))
+				ok = ((const MergePath *) jp)->innersortkeys != NIL &&
+					join_outer_keys_non_null(root, ((const MergePath *) jp)->path_mergeclauses, o_rels);
+			else if (IsA(jp, HashPath) && !sift_agg_join_keeps_side(jp->jointype, true))
+				ok = join_outer_keys_non_null(root, ((const HashPath *) jp)->path_hashclauses, o_rels);
+			bms_free(o_rels);
+			return ok ? same_reads(in_s, SAGG_EMPTY_ALL) : SAGG_EMPTY_UNKNOWN;
+		}
+		bms_free(o_rels);
 	}
 	if (outer && outer_first)
 		return same_reads(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :

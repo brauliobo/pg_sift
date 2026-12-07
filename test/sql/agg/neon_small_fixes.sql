@@ -452,6 +452,45 @@ SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 
   $q$SELECT f.grp, count(*) FROM %s f JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$)) v(name, q),
  check_q(t || ': ' || v.name, format(v.q, t)) c;
 
+-- Finding 15 (Neon 5b81cec45b #2): MergePath with NULL outer merge key must preserve 22012 parity across F2 & F1
+SET enable_hashjoin = off;
+SET enable_nestloop = off;
+SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
+ ('F15 MergePath NULL outer merge key 22012',
+  $q$SELECT g.n, count(f.id) FROM generate_series(1, 2) g(n) LEFT JOIN %s f ON to_tsvector('simple', f.id::text) = (CASE WHEN g.n > 0 THEN NULL::tsvector END) AND 1000 / f.denom > 0 GROUP BY 1 ORDER BY 1$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+RESET enable_nestloop;
+RESET enable_hashjoin;
+
+-- Finding 16 (Neon 5b81cec45b #3): HashJoin / unordered_join_eq_safe with NULL dim join key VALUES (NULL::jsonb) must preserve 22012 parity across F2 & F1
+SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
+ ('F16 HashJoin NULL dim key in raising eq 22012',
+  $q$SELECT count(*) FROM %s f JOIN (VALUES (NULL::jsonb), (NULL::jsonb)) v(k) ON jsonb_build_array((1000 / f.denom)::numeric) = v.k$q$),
+ ('F16 HashJoin NULL dim key with raising WHERE 22012',
+  $q$SELECT count(*) FROM %s f JOIN (VALUES (NULL::jsonb), (NULL::jsonb)) v(k) ON jsonb_build_array(f.id::numeric) = v.k WHERE 1000 / f.denom > 0$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+
+-- Finding 17 (Neon 5b81cec45b #4): user-defined raising HASHES operator === in unordered_join_eq_safe must preserve P0001 parity across F2 & F1
+CREATE FUNCTION eq_raise_fn(int, int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF $1 <> $2 THEN RAISE EXCEPTION 'eq_raise % vs %', $1, $2; END IF;
+  RETURN true;
+END $$;
+CREATE OPERATOR === (LEFTARG = int4, RIGHTARG = int4, FUNCTION = eq_raise_fn, COMMUTATOR = ===, HASHES);
+CREATE OPERATOR FAMILY my_int_hash_ops USING hash;
+CREATE OPERATOR CLASS my_int_hash_cls FOR TYPE int4 USING hash FAMILY my_int_hash_ops AS
+  OPERATOR 1 === (int4, int4),
+  FUNCTION 1 hashint4(int4);
+
+SET enable_nestloop = off;
+SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
+ ('F17 user HASHES === match 1',
+  $q$SELECT count(*) FROM %s f JOIN (VALUES (1), (999)) v(k) ON f.id === v.k$q$),
+ ('F17 user HASHES === match none',
+  $q$SELECT count(*) FROM %s f JOIN (VALUES (-999), (-998)) v(k) ON f.id === v.k$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+RESET enable_nestloop;
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

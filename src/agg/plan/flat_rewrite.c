@@ -39,6 +39,7 @@
 #include "agg/plan/flat_rewrite.h"
 #include "agg/order/order.h"
 #include "agg/safety.h"
+#include "agg/source_rel.h"
 #include "agg/unique_key.h"
 
 #if PG_VERSION_NUM >= 180000
@@ -396,7 +397,7 @@ decor_lateral(const Query *q, Index lrti, Index jrti, const RangeTblEntry *rte, 
 	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral)
 		return NULL;
 	s = ungrouped(copyObject(rte->subquery));
-	if (sift_agg_topk_limit(s, NULL) > 0 && topk_ties(s, eqs, rest))
+	if (sift_agg_topk_limit(s, NULL) > 0 && sift_agg_rel_scannable(rt_fetch(1, s->rtable)->relid) && topk_ties(s, eqs, rest))
 		return s;
 	if (!sift_agg_one_table(s) || agg_node_may_raise((Node *) s->targetList) || !s->hasAggs ||
 		contain_vars_of_level((Node *) s->targetList, 1) || !sift_agg_split_ties(s, eqs, rest))

@@ -580,6 +580,7 @@ sift_agg_topk_limit(Query *s, bool *unique)
 	int			n = 0;
 	Oid			relid;
 	bool		image = true,
+				all_in_sort = true,
 				ordered_unique;
 
 	if (s->limitOption != LIMIT_OPTION_COUNT || s->limitCount == NULL || s->hasAggs || s->groupClause != NIL || s->sortClause == NIL)
@@ -601,6 +602,7 @@ sift_agg_topk_limit(Query *s, bool *unique)
 			(!te->resjunk && (!OidIsValid(get_array_type(type)) || type_is_array(type) || type_is_rowtype(type))))
 			return 0;
 		image &= te->resjunk || sift_agg_topk_tie_safe(te->expr);
+		all_in_sort &= te->resjunk || (te->ressortgroupref != 0 && get_sortgroupref_clause_noerr(te->ressortgroupref, s->sortClause) != NULL);
 	}
 	keys = palloc_array(SiftAggKey, list_length(s->sortClause));
 	foreach_node(SortGroupClause, sc, s->sortClause)
@@ -617,7 +619,7 @@ sift_agg_topk_limit(Query *s, bool *unique)
 	ordered_unique = n > 0 && !has_subclass(relid) && sift_agg_unique_key(relid, 1, 0, n, keys);
 	if (unique != NULL)
 		*unique = ordered_unique;
-	if (!image && !ordered_unique)
+	if (!ordered_unique && (!image || (k == 1 && !all_in_sort)))
 		return 0;
 	return (int32) k;
 }

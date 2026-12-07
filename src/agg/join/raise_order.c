@@ -88,7 +88,7 @@ out_param_rels(PlannerInfo *root, const RelOptInfo *out, bool *memoize_raises)
 
 	*memoize_raises = false;
 	if (out == NULL)
-		return bms_copy(root->all_baserels);
+		return (*memoize_raises = true), bms_copy(root->all_baserels);
 	foreach_ptr(Path, p, out->pathlist)
 		if (!sift_agg_join_has_custom_path(p))
 		{
@@ -101,7 +101,7 @@ out_param_rels(PlannerInfo *root, const RelOptInfo *out, bool *memoize_raises)
 			rels = bms_join(rels, path_param_rels(root, p, memoize_raises));
 			seen = true;
 		}
-	return seen ? rels : bms_copy(root->all_baserels);
+	return seen ? rels : ((*memoize_raises = true), bms_copy(root->all_baserels));
 }
 
 /* key of a parameterized index scan in a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
@@ -160,6 +160,7 @@ unordered_join_eq_safe(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, int d
 	const OpExpr *op = (const OpExpr *) ri->clause;
 	const SiftAggJoinDim *jd = &sh->dim[0];
 	bool		ok = join_key_equality(ri) && IsA(op, OpExpr) && list_length(op->args) == 2 &&
+		sift_agg_join_eq_builtin_nonraising(root, ri, op) &&
 		sh->nd == 1 && sh->elem == NULL && sh->splits == NIL && sh->test_dims == NIL &&
 		!bms_is_member(sh->fact->relid, cut) &&
 		!agg_planned_rinfos_may_raise(root, sh->fact->baserestrictinfo) &&
@@ -169,7 +170,7 @@ unordered_join_eq_safe(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, int d
 		(dim_idx < 0 ? (jd->on == NIL && list_length(sh->resid) == 1 && jd->mode == SAGG_J_INNER_EQUI)
 					 : (sh->resid == NIL && list_length(jd->on) == 1)) &&
 		!sift_agg_join_dim_quals_raise(root, jd->rels) &&
-		sift_agg_dim_provably_non_empty(root, jd->rels, true);
+		sift_agg_dim_provably_non_empty(root, jd->rels, false);
 
 	if (ok)
 	{
@@ -183,7 +184,8 @@ unordered_join_eq_safe(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, int d
 			(bms_is_subset(bv, sh->fact->relids) && bms_is_subset(av, jd->rels)) ? a : NULL;
 		bms_free(av);
 		bms_free(bv);
-		ok = dim_arg != NULL && !agg_planned_expr_may_raise(root, dim_arg);
+		ok = dim_arg != NULL && !agg_planned_expr_may_raise(root, dim_arg) &&
+			sift_agg_dim_expr_non_null(root, dim_arg, jd->rels);
 	}
 	return ok;
 }

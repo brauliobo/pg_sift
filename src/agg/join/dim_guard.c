@@ -4,7 +4,10 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
+#include "access/transam.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_collation_d.h"
+#include "catalog/pg_opfamily.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
@@ -22,8 +25,10 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rangetypes.h"
+#include "utils/syscache.h"
 #include "utils/typcache.h"
 
+#include "agg/call_raises.h"
 #include "agg/exists_plan.h"
 #include "agg/join/pairs.h"
 #include "agg/jsonb_check.h"
@@ -31,6 +36,7 @@
 #include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
+#include "core/catalog.h"
 #include "core/compat.h"
 #include "miscadmin.h"
 
@@ -269,6 +275,83 @@ sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_ro
 			sift_cte_func_series_nonempty(linitial_node(RangeTblFunction, rte->functions));
 	}
 	return ok;
+}
+
+bool
+sift_agg_dim_expr_non_null(PlannerInfo *root, const Node *expr, Relids dim_rels)
+{
+	const Node *s = strip_relabel(expr);
+
+	if (s == NULL)
+		return false;
+	if (IsA(s, Const))
+		return !((const Const *) s)->constisnull;
+	if (IsA(s, Var))
+	{
+		const Var  *v = (const Var *) s;
+
+		return v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) &&
+			bms_is_member(v->varno, dim_rels);
+	}
+	if (IsA(s, ArrayExpr))
+		return true;
+	if (IsA(s, FuncExpr))
+	{
+		const FuncExpr *f = (const FuncExpr *) s;
+
+		return !f->funcvariadic &&
+			(f->funcid == F_JSONB_BUILD_ARRAY_ANY || f->funcid == F_JSON_BUILD_ARRAY_ANY ||
+			 f->funcid == F_JSONB_BUILD_OBJECT_ANY || f->funcid == F_JSON_BUILD_OBJECT_ANY ||
+			 (OidIsValid(sift_catalog()->json_build_object_func) &&
+			  f->funcid == sift_catalog()->json_build_object_func));
+	}
+	return false;
+}
+
+static bool
+btree_pair_user_proc(Oid opf, Oid lt, Oid rt)
+{
+	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
+	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
+	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
+	Oid			lhash = InvalidOid, rhash = InvalidOid;
+
+	if (HeapTupleIsValid(tup))
+		ReleaseSysCache(tup);
+	if (OidIsValid(eq))
+		get_op_hash_functions(eq, &lhash, &rhash);
+	return btree && ((OidIsValid(eq) && get_opcode(eq) >= FirstNormalObjectId) || lhash >= FirstNormalObjectId ||
+					 rhash >= FirstNormalObjectId || get_opfamily_proc(opf, lt, rt, BTORDER_PROC) >= FirstNormalObjectId);
+}
+
+bool
+sift_agg_join_eq_builtin_nonraising(PlannerInfo *root, const RestrictInfo *ri, const OpExpr *op)
+{
+	Node	   *l = linitial(op->args), *r = lsecond(op->args);
+	const Oid	lt = exprType(l), rt = exprType(r), fn = get_opcode(op->opno);
+	Oid			lhash = InvalidOid, rhash = InvalidOid;
+
+	if (op->opno >= FirstNormalObjectId || !OidIsValid(fn) || fn >= FirstNormalObjectId ||
+		agg_planned_support_call_may_raise(root, fn, op->args, BOOLOID, op->inputcollid) ||
+		agg_type_user_compared(lt) || agg_type_user_compared(rt))
+		return false;
+	if (OidIsValid(ri->hashjoinoperator))
+	{
+		const Oid	hfn = get_opcode(ri->hashjoinoperator);
+
+		if (ri->hashjoinoperator >= FirstNormalObjectId || !OidIsValid(hfn) || hfn >= FirstNormalObjectId ||
+			agg_planned_support_call_may_raise(root, hfn, op->args, BOOLOID, op->inputcollid) ||
+			!get_op_hash_functions(ri->hashjoinoperator, &lhash, &rhash) ||
+			lhash >= FirstNormalObjectId || rhash >= FirstNormalObjectId ||
+			agg_planned_support_call_may_raise(root, lhash, list_make1(l), INT4OID, op->inputcollid) ||
+			agg_planned_support_call_may_raise(root, rhash, list_make1(r), INT4OID, op->inputcollid))
+			return false;
+	}
+	foreach_oid(opf, ri->mergeopfamilies)
+		if (opf >= FirstNormalObjectId || btree_pair_user_proc(opf, lt, rt) ||
+			btree_pair_user_proc(opf, lt, lt) || btree_pair_user_proc(opf, rt, rt))
+			return false;
+	return true;
 }
 
 static Node *
