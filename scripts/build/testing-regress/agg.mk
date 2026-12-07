@@ -123,6 +123,7 @@ TESTING_REGRESS += agg/jsonb/wide_forms_f1
 TESTING_REGRESS += agg/jsonb_exists
 TESTING_REGRESS += agg/jsonpath_kinds
 TESTING_REGRESS += agg/key/cube_fallback
+TESTING_REGRESS += agg/keyed_dim_cache
 TESTING_REGRESS += agg/kll/heap_visible
 TESTING_REGRESS += agg/kll/mvcc
 TESTING_REGRESS += agg/kll/nonfinite

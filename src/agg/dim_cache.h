@@ -5,7 +5,8 @@
  * local, under the budget of core/cachebudget.h. A later statement reads one as it is when the journal vouches for its snapshot, and no row was inserted into the table and no key changed in it
  * since the horizon the table was read under (the protocol of col/f1/conn/conn.h, taken before the read and asked again after it). Any change, committed or not, the statement's own included,
  * makes the next statement read the plan again. What the plan reads is part of what an entry stands for: the table, the user, the columns and the filters of the scan.
- * A table under row level security, a filter that is not immutable or takes a parameter, and any plan but a plain scan of one table are not kept.
+ * Row level security and mutable expressions preclude caching. A plain scan must have no parameters. A keyed dimension keeps individual results of a
+ * LIMIT 1 index scan, whose parameters are all bound by the lookup's nested loop.
  */
 #ifndef SIFT_AGG_DIM_CACHE_H
 #define SIFT_AGG_DIM_CACHE_H
@@ -17,6 +18,12 @@
 #include "agg/ext.h"
 
 typedef struct SiftDimTry SiftDimTry;
+typedef struct SiftKeyedDim SiftKeyedDim;
+
+extern char *sift_dimcache_keyed_identity(const PlanState *scan, const List *params);
+extern SiftKeyedDim *sift_dimcache_keyed_open(PlanState *ps, MemoryContext parent);
+extern TupleTableSlot *sift_dimcache_keyed_next(SiftKeyedDim *k);
+extern void sift_dimcache_keyed_close(SiftKeyedDim *k);
 
 /* What a statement may keep of dimension xd (read by the plan ps into a table of shape sh); NULL when the plan is not one whose rows a journal can vouch for. Takes the stamp: call before the read. */
 extern SiftDimTry *sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx);

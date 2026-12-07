@@ -99,7 +99,7 @@ prove(const SiftAggFoundFact *fact, Relation parent, Relation pidx, SiftAggFound
 		return sift_conn_why_name(verdict);
 	if (!clean && sift_jrnl_inserted_rows(parent, pidx, &stamp) > 0)
 		return "parent rows inserted since the stamp";
-	if ((verdict = sift_jrnl_changed(parent, pidx, &stamp, fact->snap, FOUND_MAX_KEYS, &f->changed)) != SIFT_CONN_OK)
+	if ((verdict = sift_jrnl_changed(parent, pidx, &stamp, fact->snap, FOUND_MAX_KEYS, false, &f->changed)) != SIFT_CONN_OK)
 		return sift_conn_why_name(verdict);
 	for (uint32 i = 0; i < f->changed.n; i++)
 		nprobe += !f->changed.kept[i];

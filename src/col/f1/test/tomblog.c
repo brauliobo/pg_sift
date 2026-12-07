@@ -598,7 +598,7 @@ sift_test_conn_changed(PG_FUNCTION_ARGS)
 	ReturnSetInfo *rsi = (ReturnSetInfo *) fcinfo->resultinfo;
 
 	InitMaterializedSRF(fcinfo, 0);
-	why = sift_conn_changed(heap, index, &st, GetTransactionSnapshot(), PG_GETARG_INT32(3), &keys);
+	why = sift_conn_changed(heap, index, &st, GetTransactionSnapshot(), PG_GETARG_INT32(3), false, &keys);
 	v[0] = CStringGetTextDatum(sift_conn_why_name(why));
 	if (why != SIFT_CONN_OK || keys.n == 0)
 		tuplestore_putvalues(rsi->setResult, rsi->setDesc, v, nulls);

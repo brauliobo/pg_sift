@@ -6,12 +6,14 @@
 
 #include "catalog/pg_type_d.h"
 #include "lib/stringinfo.h"
+#include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 
+#include "agg/dim_cache.h"
 #include "agg/exec/int.h"
 #include "agg/fuse/keys.h"
 #include "agg/join/lookup.h"
@@ -173,6 +175,7 @@ typedef struct CanonExpr
 	const List *params;
 	Index		rti;
 	bool		ok;
+	bool		keyed;
 } CanonExpr;
 
 static Node *
@@ -188,7 +191,7 @@ canonical_expr(Node *n, CanonExpr *c)
 			v->varno = 1;
 		else if (v->varno != OUTER_VAR && v->varno != INNER_VAR && v->varno != INDEX_VAR)
 			c->ok = false;
-		c->ok &= v->varlevelsup == 0;
+		c->ok &= v->varlevelsup == 0 && (!c->keyed || v->varattno > 0);
 		v->varnosyn = v->varattnosyn = 0;
 		v->varnullingrels = NULL;
 		return (Node *) v;
@@ -197,7 +200,7 @@ canonical_expr(Node *n, CanonExpr *c)
 	{
 		Param	   *prm = copyObject((Param *) n);
 
-		if (prm->paramkind == PARAM_EXTERN)
+		if (prm->paramkind == PARAM_EXTERN && !c->keyed)
 			return (Node *) prm;
 		if (prm->paramkind == PARAM_EXEC)
 			foreach_node(NestLoopParam, nlp, c->params)
@@ -209,7 +212,8 @@ canonical_expr(Node *n, CanonExpr *c)
 		c->ok = false;
 		return NULL;
 	}
-	if (IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar))
+	if (IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, PlaceHolderVar) ||
+		(c->keyed && IsA(n, CoerceToDomain)))
 	{
 		c->ok = false;
 		return NULL;
@@ -277,6 +281,30 @@ canon_scan(StringInfo buf, const Scan *scan, EState *estate, CanonExpr *c)
 			canon_node(buf, (Node *) ix->indexorderby, c) && canon_node(buf, (Node *) ix->indextlist, c);
 	}
 	return true;
+}
+
+char *
+sift_dimcache_keyed_identity(const PlanState *scan, const List *params)
+{
+	const Plan *p = scan->plan;
+	CanonExpr	c = {.params = params,.rti = ((const Scan *) p)->scanrelid,.ok = true,.keyed = true};
+	StringInfoData buf;
+
+	initStringInfo(&buf);
+	appendStringInfo(&buf, "keyed:%u:%d", GetUserId(), nodeTag(p));
+	foreach_node(NestLoopParam, param, params)
+	{
+		const Var  *var = param->paramval;
+
+		appendStringInfo(&buf, ":%u:%d:%u", var->vartype, var->vartypmod, var->varcollid);
+	}
+	if (!canon_scan(&buf, (const Scan *) p, scan->state, &c) ||
+		!canon_node(&buf, (Node *) p->qual, &c) || !canon_projection(&buf, p, &c))
+	{
+		pfree(buf.data);
+		return NULL;
+	}
+	return buf.data;
 }
 
 static bool

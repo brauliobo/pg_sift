@@ -12,12 +12,14 @@
 #include "utils/snapmgr.h"
 #include "catalog/pg_am_d.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "col/am/format_ops.h"
 #include "col/scope/scope.h"
 #include "col/track_hear.h"
+#include "core/compat.h"
 #include "core/errctx.h"
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
@@ -31,6 +33,22 @@ bool
 sift_jrnl_on(Relation index)
 {
 	return !sift_index_quarantined(index) && JOURNAL_OF(index)->on(index);
+}
+
+bool
+sift_jrnl_covers_rows(Relation heap, Relation index)
+{
+	AttrNumber	key;
+
+	if (!sift_index_ready(index) || !index->rd_index->indisvalid || !index->rd_index->indislive ||
+		!sift_col_is_index(index) || RelationGetIndexPredicate(index) != NIL || !sift_jrnl_on(index))
+		return false;
+	/* Format 2 records changes to rows with a NULL key in its row counter. */
+	if (sift_col_ops(index)->major == SIFT_FORMAT2_MAJOR)
+		return true;
+	key = sift_col_track_ctid(index) ? index->rd_index->indkey.values[0] : sift_col_row_key_attno(index, heap);
+	return key > 0 && TupleDescAttr(RelationGetDescr(heap), key - 1)->attnotnull &&
+		sift_att_notnull_validated(RelationGetRelid(heap), key);
 }
 
 SiftConnWhy
@@ -52,19 +70,24 @@ sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stam
 }
 
 SiftConnWhy
-sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out)
+sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out)
 {
-	return JOURNAL_OF(index)->changed(heap, index, stamp, snap, cap, out);
+	return JOURNAL_OF(index)->changed(heap, index, stamp, snap, cap, heap_rows, out);
 }
 
 bool
 sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap)
 {
+	MemoryContext cx = AllocSetContextCreate(CurrentMemoryContext, "sift dimension journal", ALLOCSET_SMALL_SIZES);
+	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftConnKeys keys = {0};
-
-	return sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&
+	bool		ok = sift_jrnl_vouches(heap, index, stamp, snap) == SIFT_CONN_OK &&
 		sift_jrnl_inserted_rows(heap, index, stamp) == 0 &&
-		sift_jrnl_changed(heap, index, stamp, snap, 0, &keys) == SIFT_CONN_OK;
+		sift_jrnl_changed(heap, index, stamp, snap, 0, true, &keys) == SIFT_CONN_OK;
+
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
+	return ok;
 }
 
 /* ---- the parent index of a declaration ---- */

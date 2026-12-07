@@ -172,7 +172,7 @@ journal_hold(Relation index, Oid keytype, Datum key)
 {
 	SiftTomb	rec;
 
-	if (sift_conn_record(index, keytype, key, true, &rec))
+	if (sift_conn_record(index, keytype, key, SIFT_TOMB_KEPT, &rec))
 		tomb_hold(index, &rec);
 }
 

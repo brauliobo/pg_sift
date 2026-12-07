@@ -9,6 +9,7 @@
 #include "nodes/pathnodes.h"
 
 extern PGDLLIMPORT bool sift_enable_agg;
+extern PGDLLIMPORT bool sift_enable_dim_cache;
 extern PGDLLIMPORT bool sift_agg_exact_float;
 extern PGDLLIMPORT bool sift_agg_force;
 

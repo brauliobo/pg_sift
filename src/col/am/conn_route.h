@@ -16,7 +16,7 @@ typedef struct SiftColJournalOps
 	SiftConnWhy (*take) (Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
 	SiftConnWhy (*vouches) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 	uint64		(*inserted_rows) (Relation heap, Relation index, const SiftConnStamp *stamp);
-	SiftConnWhy (*changed) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
+	SiftConnWhy (*changed) (Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
 	bool		(*state) (Relation index, uint64 *lineage, uint64 *records);
 	void		(*alter) (Relation heap, Relation index);
 	Datum		(*fill) (Relation index, FunctionCallInfo fcinfo);
@@ -24,10 +24,12 @@ typedef struct SiftColJournalOps
 
 extern Datum sift_conn_fill_none(Relation index, FunctionCallInfo fcinfo);
 extern bool sift_jrnl_on(Relation index);
+extern bool sift_jrnl_covers_rows(Relation heap, Relation index);
 extern SiftConnWhy sift_jrnl_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp);
 extern SiftConnWhy sift_jrnl_vouches(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 extern uint64 sift_jrnl_inserted_rows(Relation heap, Relation index, const SiftConnStamp *stamp);
-extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
+/* heap_rows also includes heap changes that did not end a row key or replace an index entry. */
+extern SiftConnWhy sift_jrnl_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
 extern bool sift_jrnl_unchanged(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap);
 
 /*

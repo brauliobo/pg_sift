@@ -8,6 +8,7 @@
 #include "agg/settings.h"
 
 bool		sift_enable_agg = true;
+bool		sift_enable_dim_cache = true;
 bool		sift_agg_exact_float = false;
 bool		sift_agg_force = false;
 
@@ -32,6 +33,10 @@ sift_agg_define_gucs(void)
 	DefineCustomBoolVariable("sift.enable_agg",
 							 "Enables aggregate pushdown into sift_col column indexes (Custom Scan (SiftAgg)).",
 							 NULL, &sift_enable_agg, true,
+							 PGC_USERSET, 0, NULL, NULL, NULL);
+	DefineCustomBoolVariable("sift.enable_dim_cache",
+							 "Caches journal-validated aggregate lookup dimensions across statements.",
+							 NULL, &sift_enable_dim_cache, true,
 							 PGC_USERSET, 0, NULL, NULL, NULL);
 	DefineCustomBoolVariable("sift.agg_exact_float",
 							 "Adds float8 values in the order of the rows, in one process, instead of the order of the vector kernels, so that a sum repeats to the last bit.",

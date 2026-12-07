@@ -42,6 +42,7 @@ struct SiftAggStarRun
 	SiftAggFoundFact fact;		/* the fact scan whose found flags may answer a dimension (ops NULL: none) */
 	SiftAggFound *found[SIFT_STAR_MAX_DIMS];
 	SiftAggFoundStats fstats;
+	SiftKeyedDim *keyed_read;
 	SiftDimTry *dc[SIFT_STAR_MAX_DIMS];	/* what the pass may keep of the dimension (agg/dim_cache.h) */
 	bool		kept[SIFT_STAR_MAX_DIMS];	/* the table is an entry of the cache: pinned until the tables are freed, not freed with them */
 	uint32		hits;			/* the dimensions read from the cache, and those read from the plan to be kept */
@@ -153,7 +154,8 @@ static TupleTableSlot *
 next_row(SiftAggStarRun *r, int d)
 {
 	MemoryContext old = MemoryContextSwitchTo(r->qcx);
-	TupleTableSlot *slot = r->leaves[d] != NULL ? sift_agg_dim_leaves_next(r->leaves[d]) : ExecProcNode(r->ps[d]);
+	TupleTableSlot *slot = r->keyed_read != NULL ? sift_dimcache_keyed_next(r->keyed_read) :
+		r->leaves[d] != NULL ? sift_agg_dim_leaves_next(r->leaves[d]) : ExecProcNode(r->ps[d]);
 
 	MemoryContextSwitchTo(old);
 	return slot;
@@ -282,8 +284,15 @@ read_dim(SiftAggStarRun *r, int d, uint32 nparts, uint32 part, uint64 budget, bo
 		dim->nnull = r->nulls_seen[d];
 		return true;
 	}
+	if (rewind && nparts == 1 && r->leaves[d] == NULL)
+		r->keyed_read = sift_dimcache_keyed_open(r->ps[d], r->qcx);
 	while (fits && next_taken(r, d, &sh, nparts, part, false, &row))
 		fits = r->in_keys[d] ? sift_star_dim_add_key(dim, &row) : sift_star_dim_add(dim, &row);
+	if (r->keyed_read != NULL)
+	{
+		sift_dimcache_keyed_close(r->keyed_read);
+		r->keyed_read = NULL;
+	}
 	if (fits)
 		sift_star_dim_finish(dim);
 	dim->nnull = r->nulls;

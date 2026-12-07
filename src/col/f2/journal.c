@@ -793,7 +793,7 @@ collect_keys(void *arg, const SiftKeyJrnlRec *rec)
 }
 
 static SiftConnWhy
-f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out)
+f2_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out)
 {
 	SiftKeyJrnlHeader h;
 	SiftConnWhy why = vouch(heap, index, stamp, snap, &h);

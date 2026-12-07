@@ -39,7 +39,7 @@ extern void sift_col_tombs_end(void);
 extern bool sift_col_track_ok_log(Relation index, Relation heap, Snapshot snap, SiftTombLog *log);
 extern bool sift_col_track_own(const struct SiftTombLog *log);
 /* Tombstones for the addresses the unique index lists for key that no version is live for (col/f1/rowkey.c) */
-extern void sift_col_tomb_dead_keys(Relation index, Relation heap, Relation old_rel, struct Tuplestorestate *old_rows);
+extern void sift_col_track_old_keys(Relation index, Relation heap, Relation old_rel, struct Tuplestorestate *old_rows, bool tombstone);
 
 /*
  * The addresses a statement left dead in the index, held until it is done with them and then written to the log (col/f1/track/dv.c): as deletion records for the units that hold enough of them, as

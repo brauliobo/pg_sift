@@ -129,7 +129,7 @@ sift_col_repack_origin(Relation rel)
 /*
  * build: the key may come later. A dump restores the index before the primary key when pg_restore runs in parallel and when pg_upgrade does, and the dumps of 4.0.0 name the
  * column ('auto' is stored as the key's name), so CREATE INDEX and REINDEX accept a column without a unique index, with a NOTICE. That cannot give a wrong row: a read takes
- * the log only with a valid unique index of the column (sift_col_track_ok), and a statement that finds none ends the completeness (sift_col_tomb_dead_keys). ALTER INDEX is
+ * the log only with a valid unique index of the column (sift_col_track_ok), and a statement that finds none ends the completeness (sift_col_track_old_keys). ALTER INDEX is
  * the user's word and keeps the error.
  */
 static void
@@ -277,6 +277,7 @@ typedef struct DeadKeys
 	Tuplestorestate *old_rows;
 	CommandId	cid;
 	SubTransactionId sub;
+	bool		tombstone;
 } DeadKeys;
 #define DEAD_SHARE_MAX	(4 << 20)
 
@@ -353,7 +354,7 @@ sift_col_row_key_attno(Relation index, Relation rel)
 
 /* The key journal of a connected parent: a record for the key of every old row of the statement (more than the entries it ended, which is all the journal needs) */
 static void
-journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog *log, Tuplestorestate *old_rows)
+journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog *log, Tuplestorestate *old_rows, uint16 flags)
 {
 	Oid			typid = TupleDescAttr(RelationGetDescr(old_rel), oatt - 1)->atttypid;
 	TupleTableSlot *old = MakeSingleTupleTableSlot(RelationGetDescr(old_rel), &TTSOpsMinimalTuple);
@@ -366,7 +367,7 @@ journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog 
 		bool		isnull;
 		Datum		key = slot_getattr(old, oatt, &isnull);
 
-		if (!isnull && sift_conn_record(index, typid, key, false, &recs[n]) && ++n == DEAD_KEYS_CHUNK)
+		if (!isnull && sift_conn_record(index, typid, key, flags, &recs[n]) && ++n == DEAD_KEYS_CHUNK)
 		{
 			sift_tomb_append_many(index, log, recs, n);
 			n = 0;
@@ -395,7 +396,8 @@ dead_keys_write(void *arg)
 	Tuplestorestate *old_rows = dk->old_rows;
 	AttrNumber	hatt = index->rd_index->indkey.values[sift_col_rel(index)->rowkey_attno - 1];
 	AttrNumber	oatt = sift_col_row_key_attno(index, old_rel);
-	Oid			uoid = sift_col_row_key_unique(heap, hatt);
+	Oid			uoid = dk->tombstone ? sift_col_row_key_unique(heap, hatt) : InvalidOid;
+	const bool	journal = sift_conn_journal_on(index);
 	SiftTombLog *log;
 	Relation	uidx;
 	IndexScanDesc scan;
@@ -411,7 +413,9 @@ dead_keys_write(void *arg)
 	bool		more = true;
 	bool		keep;
 
-	if (!OidIsValid(uoid))
+	if (!dk->tombstone && !journal)
+		return;
+	if (dk->tombstone && !OidIsValid(uoid))
 	{
 		/* no unique index to find the rows by (not made yet, dropped, being built): what this statement removed is not heard, so the log is no longer complete */
 		if ((log = sift_col_log(index)) != NULL && log->chan.flags != 0)
@@ -423,8 +427,10 @@ dead_keys_write(void *arg)
 		sift_col_log_create(index);
 		log = sift_col_log(index);
 	}
-	if (sift_conn_journal_on(index))
-		journal_old_rows(index, old_rel, oatt, log, old_rows);
+	if (journal)
+		journal_old_rows(index, old_rel, oatt, log, old_rows, dk->tombstone ? 0 : SIFT_TOMB_KEY_WITNESS);
+	if (!dk->tombstone)
+		return;
 	dead = sift_col_dead_begin(index, log, old_rel);
 	if (dead_share_is(dk, heap, uoid))
 	{
@@ -535,9 +541,9 @@ dead_keys_write(void *arg)
 }
 
 void
-sift_col_tomb_dead_keys(Relation index, Relation heap, Relation old_rel, Tuplestorestate *old_rows)
+sift_col_track_old_keys(Relation index, Relation heap, Relation old_rel, Tuplestorestate *old_rows, bool tombstone)
 {
-	DeadKeys	dk = {index, heap, old_rel, old_rows, sift_col_stmt_cid(), GetCurrentSubTransactionId()};
+	DeadKeys	dk = {index, heap, old_rel, old_rows, sift_col_stmt_cid(), GetCurrentSubTransactionId(), tombstone};
 
 	sift_quarantine_run(index, SIFT_SKIP_WRITE, dead_keys_write, &dk);
 }

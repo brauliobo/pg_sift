@@ -93,7 +93,7 @@ extern uint64 sift_conn_inserted_rows(Relation parent_heap, Relation parent_inde
  * puts it in the stamp it takes (sift_conn_stamp_set_horizon), and the advice of a rewrite is the difference with the horizon now (the rows of a transaction that rolled back count).
  */
 extern uint32 sift_conn_horizon(Relation parent_index);
-extern SiftConnWhy sift_conn_changed(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
+extern SiftConnWhy sift_conn_changed(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out);
 /* The same without the keys that only updates which kept the key touched (nkept counts their records, each an entry written for a key the index held): the keys whose parent rows ended or whose key changed, which are the ones a flag filled before the stamp may no longer tell */
 extern SiftConnWhy sift_conn_moved(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out);
 /*
@@ -122,12 +122,12 @@ extern SiftConnWhy sift_conn_changed_by(Relation heap, Relation index, const Sif
  * The journal of a scope relation: a sift_col index with track_changes = 'ctid' whose first column is the member key. The row trigger of the index writes a KEYCHG record for the old
  * version of each row an UPDATE or DELETE ended (ended), its aminsert a KEYADD record for each version inserted (added); both are held with the tombstones.
  */
-extern void sift_conn_ended_row(Relation index, Relation heap, HeapTuple old);
+extern void sift_conn_ended_row(Relation index, Relation heap, HeapTuple old, bool hot);
 extern void sift_conn_added_row(Relation index, Relation heap, const Datum *values, const bool *isnull);
 
-/* Writers: does the index keep a journal, and the KEYCHG record (for the current transaction and statement) for a key of the column type keytype; kept: an update that wrote a new version with the same key; false when it keeps no journal */
+/* Writers: does the index keep a journal, and the KEYCHG record (for the current transaction and statement) for a key of the column type keytype, with flags from core/f1/tomb/tomb.h; false when it keeps no journal */
 extern bool sift_conn_journal_on(Relation index);
-extern bool sift_conn_record(Relation index, Oid keytype, Datum key, bool kept, SiftTomb *rec);
+extern bool sift_conn_record(Relation index, Oid keytype, Datum key, uint16 flags, SiftTomb *rec);
 
 /* The same checks without the keys: may a derivation stamped so be read by snap at all (the first four conditions above) */
 extern SiftConnWhy sift_conn_vouches(Relation parent_heap, Relation parent_index, const SiftConnStamp *stamp, Snapshot snap);

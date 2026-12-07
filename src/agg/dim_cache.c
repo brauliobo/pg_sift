@@ -1,13 +1,20 @@
 /*
- * agg/dim_cache.c - the dimensions of a star join kept for the next statement (agg/dim_cache.h).
+ * agg/dim_cache.c - the dimensions and keyed probes of a star join kept for the next statement (agg/dim_cache.h).
  */
 #include "postgres.h"
 
 #include "access/genam.h"
+#include "access/htup_details.h"
+#include "access/detoast.h"
 #include "access/tupdesc.h"
+#include "catalog/pg_am_d.h"
+#include "catalog/pg_type_d.h"
+#include "common/hashfn.h"
+#include "executor/instrument.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "storage/relfilelocator.h"
+#include "utils/hsearch.h"
 #include "utils/inval.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
@@ -15,12 +22,15 @@
 #include "utils/syscache.h"
 
 #include "agg/dim_cache.h"
+#include "agg/exec/int.h"
 #include "agg/safety.h"
 #include "agg/scan_src.h"
 #include "agg/session.h"
+#include "agg/settings.h"
 #include "col/am.h"
 #include "col/am/conn_route.h"
 #include "core/cachebudget.h"
+#include "core/compat.h"
 #include "core/dispatch.h"
 
 /* what a scan reads of a table: the table, the index it reads by (none: the heap), and the filters it applies to the rows it finds */
@@ -43,6 +53,8 @@ typedef struct DimEnt
 	TupleDesc	desc;			/* the columns, defaults and constraints of the table */
 	SiftConnStamp stamp;
 	SiftStarDim *dim;
+	HTAB	   *probes;
+	uint64		expr_epoch;
 	MemoryContext cx;			/* the table: the arrays of dim, this entry */
 	uint64		used;
 	int			pins;
@@ -70,6 +82,7 @@ typedef struct DimPin
 
 static MemoryContext cache_cx;
 static List *entries;
+static uint64 keyed_expr_epoch;
 
 static void
 ent_drop(DimEnt *e)
@@ -116,12 +129,19 @@ dimcache_inval(Datum arg, int cacheid, uint32 hash)
 		e->stale |= hash == 0 || e->rel_hash == hash || e->index_hash == hash;
 }
 
+static void
+keyed_expr_inval(Datum arg, int cacheid, uint32 hash)
+{
+	keyed_expr_epoch++;
+}
+
 /* the table and the index of the try are those of the entry, with the storage and the columns they had when it was kept */
 static bool
 same_storage(const DimEnt *e, const SiftDimTry *t)
 {
 	return RelFileLocatorEquals(e->loc, t->heap->rd_locator) && e->index == t->index &&
-		(!e->stale || (RelFileLocatorEquals(e->index_loc, t->index_loc) && equalTupleDescs(e->desc, RelationGetDescr(t->heap))));
+		((!e->stale && e->probes == NULL) ||
+		 (RelFileLocatorEquals(e->index_loc, t->index_loc) && equalTupleDescs(e->desc, RelationGetDescr(t->heap))));
 }
 
 static DimEnt *
@@ -229,7 +249,7 @@ journal_index(Relation heap)
 	{
 		Relation	idx = index_open(ioid, AccessShareLock);
 
-		if (!OidIsValid(found) && sift_index_ready(idx) && idx->rd_index->indisvalid && sift_col_is_index(idx) && RelationGetIndexPredicate(idx) == NIL && sift_jrnl_on(idx))
+		if (!OidIsValid(found) && sift_jrnl_covers_rows(heap, idx))
 			found = ioid;
 		index_close(idx, found == ioid ? NoLock : AccessShareLock);
 	}
@@ -307,47 +327,55 @@ sift_dimcache_whole_table(PlanState *ps, int col, AttrNumber *att)
 	return s.heap;
 }
 
+static bool
+journal_try(SiftDimTry *t, Relation heap, Snapshot snap)
+{
+	Relation	index;
+	bool		stamped;
+
+	if (agg_relid_has_rls(RelationGetRelid(heap)) || !OidIsValid(t->index = journal_index(heap)))
+		return false;
+	t->snap = snap;
+	t->heap = heap;
+	index = index_open(t->index, NoLock);
+	t->index_loc = index->rd_locator;
+	stamped = sift_jrnl_take(heap, index, snap, &t->stamp) == SIFT_CONN_OK;
+	index_close(index, NoLock);
+	return stamped;
+}
+
 SiftDimTry *
 sift_dimcache_try(PlanState *ps, const SiftAggXDim *xd, const SiftStarShape *sh, MemoryContext mcx)
 {
 	DimScan		s = {0};
-	SiftDimTry *t;
-	Relation	index;
-	Oid			ioid;
-	bool		stamped;
+	SiftDimTry	t = {.mcx = mcx};
+	SiftDimTry *out;
 
-	if (!plain_scan(ps, &s) || unstable(s.filters) || unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
-		agg_relid_has_rls(RelationGetRelid(s.heap)))
+	if (!sift_enable_dim_cache || !plain_scan(ps, &s) || unstable(s.filters) ||
+		unstable(ps->plan->targetlist) || unstable(s.scan->plan->targetlist) ||
+		!journal_try(&t, s.heap, ps->state->es_snapshot))
 		return NULL;
-	if (!OidIsValid(ioid = journal_index(s.heap)))
-		return NULL;
-	t = MemoryContextAllocZero(mcx, sizeof(SiftDimTry));
-	t->mcx = mcx;
-	t->snap = ps->state->es_snapshot;
-	t->heap = s.heap;
-	t->index = ioid;
-	index = index_open(ioid, NoLock);
-	t->index_loc = index->rd_locator;
-	stamped = sift_jrnl_take(s.heap, index, t->snap, &t->stamp) == SIFT_CONN_OK;
-	index_close(index, NoLock);
-	if (!stamped)
-	{
-		pfree(t);
-		return NULL;
-	}
-	t->key = MemoryContextStrdup(mcx, identity(ps, &s, xd, sh));
-	return t;
+	t.key = MemoryContextStrdup(mcx, identity(ps, &s, xd, sh));
+	out = MemoryContextAlloc(mcx, sizeof(t));
+	*out = t;
+	return out;
+}
+
+static DimEnt *
+ent_find(const SiftDimTry *t)
+{
+	foreach_ptr(DimEnt, e, entries)
+		if (!e->dead && match_key(e, t->key))
+			return e;
+	return NULL;
 }
 
 bool
 sift_dimcache_find(SiftDimTry *t, uint64 budget, SiftStarDim *out)
 {
-	DimEnt	   *found = NULL;
+	DimEnt	   *found = ent_find(t);
 	DimPin	   *pin;
 
-	foreach_ptr(DimEnt, e, entries)
-		if (!e->dead && strcmp(e->key, t->key) == 0)
-			found = e;
 	if (found == NULL || found->dim->bytes > budget || !same_storage(found, t))
 		return false;
 	pin = ent_pin(found, t->mcx);
@@ -369,29 +397,14 @@ sift_dimcache_read_cx(SiftDimTry *t)
 	return t->rcx;
 }
 
-bool
-sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
+static DimEnt *
+ent_new(const SiftDimTry *t)
 {
-	DimEnt	   *e;
-	MemoryContext old;
+	MemoryContext old = MemoryContextSwitchTo(t->rcx);
+	DimEnt	   *e = palloc0(sizeof(DimEnt));
 
-	if (!readable(t, &t->stamp))
-		return false;
-	e = MemoryContextAllocZero(t->rcx, sizeof(DimEnt));
-	e->key = MemoryContextStrdup(t->rcx, t->key);
-	e->dim = MemoryContextAlloc(t->rcx, sizeof(SiftStarDim));
-	*e->dim = *dim;
-	old = MemoryContextSwitchTo(t->rcx);
+	e->key = pstrdup(t->key);
 	e->desc = CreateTupleDescCopyConstr(RelationGetDescr(t->heap));
-	MemoryContextSwitchTo(old);
-	if (!sift_cache_room(MemoryContextMemAllocated(t->rcx, true)))
-		return false;
-	if (cache_cx == NULL)
-	{
-		cache_cx = sift_cache_create_context("sift cache dimensions");
-		sift_cache_register(&dimcache_kind);
-		sift_syscache_register(RELOID, dimcache_inval, (Datum) 0);
-	}
 	e->rel_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(RelationGetRelid(t->heap)));
 	e->index_hash = GetSysCacheHashValue1(RELOID, ObjectIdGetDatum(t->index));
 	e->loc = t->heap->rd_locator;
@@ -399,6 +412,28 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 	e->index_loc = t->index_loc;
 	e->stamp = t->stamp;
 	e->cx = t->rcx;
+	e->expr_epoch = keyed_expr_epoch;
+	MemoryContextSwitchTo(old);
+	return e;
+}
+
+static bool
+ent_publish(SiftDimTry *t, DimEnt *e)
+{
+	MemoryContext old;
+
+	if (!sift_cache_room(MemoryContextMemAllocated(e->cx, true)))
+		return false;
+	if (cache_cx == NULL)
+	{
+		cache_cx = sift_cache_create_context("sift cache dimensions");
+		sift_cache_register(&dimcache_kind);
+		sift_syscache_register(RELOID, dimcache_inval, (Datum) 0);
+		sift_syscache_register(PROCOID, keyed_expr_inval, (Datum) 0);
+		sift_syscache_register(OPEROID, keyed_expr_inval, (Datum) 0);
+		sift_syscache_register(TYPEOID, keyed_expr_inval, (Datum) 0);
+		sift_syscache_register(COLLOID, keyed_expr_inval, (Datum) 0);
+	}
 	ent_retire(match_key, t->key);
 	e->used = sift_cache_tick();
 	old = MemoryContextSwitchTo(cache_cx);
@@ -406,7 +441,7 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 	MemoryContextSwitchTo(old);
 	PG_TRY();
 	{
-		sift_cache_adopt_in(t->rcx, cache_cx);
+		sift_cache_adopt_in(e->cx, cache_cx);
 	}
 	PG_CATCH();
 	{
@@ -417,10 +452,393 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 	if (!sift_cache_commit())
 	{
 		entries = list_delete_ptr(entries, e);
-		e->dead = true;
 		sift_cache_adopt_in(e->cx, t->mcx);
 		return false;
 	}
+	return true;
+}
+
+bool
+sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
+{
+	DimEnt	   *e;
+
+	if (!readable(t, &t->stamp))
+		return false;
+	e = ent_new(t);
+	e->dim = MemoryContextAlloc(t->rcx, sizeof(SiftStarDim));
+	*e->dim = *dim;
+	if (!ent_publish(t, e))
+		return false;
 	ent_pin(e, t->mcx);
 	return true;
+}
+
+typedef struct KeyedProbe
+{
+	MinimalTuple key;
+	MinimalTuple row;
+} KeyedProbe;
+
+struct SiftKeyedDim
+{
+	SiftDimTry	t;
+	NestLoopState *loop;
+	List	   *wrappers;
+	PlanState  *inner;
+	DimEnt	   *ent;
+	DimPin	   *pin;
+	MemoryContext scratch;
+	TupleTableSlot *key_slot;
+	TupleTableSlot *hit_slot;
+	MemoryContextCallback abort;
+	bool		dirty;
+};
+
+static uint32
+probe_hash(const void *key, Size size)
+{
+	const MinimalTuple t = *(MinimalTuple const *) key;
+
+	return hash_bytes((const unsigned char *) t, t->t_len);
+}
+
+static int
+probe_cmp(const void *a, const void *b, Size size)
+{
+	const MinimalTuple l = *(MinimalTuple const *) a;
+	const MinimalTuple r = *(MinimalTuple const *) b;
+
+	return l->t_len != r->t_len || memcmp(l, r, l->t_len) != 0;
+}
+
+static void
+probe_abort(void *arg)
+{
+	SiftKeyedDim *k = arg;
+
+	if (k->dirty)
+		k->ent->dead = true;
+}
+
+static bool
+plain_node(const PlanState *ps)
+{
+	return ps->plan->qual == NIL && ps->plan->initPlan == NIL && ps->subPlan == NIL &&
+		!ps->plan->parallel_aware && ps->chgParam == NULL;
+}
+
+static bool
+keyed_outer(const Plan *p)
+{
+	while (IsA(p, Sort) || IsA(p, IncrementalSort) || IsA(p, Gather) || IsA(p, GatherMerge))
+		p = outerPlan(p);
+	return IsA(p, CustomScan) && ((const CustomScan *) p)->methods == &sift_agg_plan_methods;
+}
+
+static bool
+keyed_shape(PlanState *ps, SiftKeyedDim *k, Relation *heap, Relation *btree)
+{
+	const NestLoop *nl;
+	const Limit *lim;
+	const Const *count;
+	PlanState  *scan;
+	const Plan *outer;
+	Bitmapset  *params = NULL;
+
+	while (IsA(ps, SubqueryScanState) && plain_node(ps))
+	{
+		if (expression_returns_set((Node *) ps->plan->targetlist))
+			return false;
+		k->wrappers = lcons(ps, k->wrappers);
+		ps = ((SubqueryScanState *) ps)->subplan;
+	}
+	if (!IsA(ps, NestLoopState) || !plain_node(ps))
+		return false;
+	k->loop = (NestLoopState *) ps;
+	nl = (const NestLoop *) ps->plan;
+	k->inner = innerPlanState(ps);
+	outer = outerPlanState(ps)->plan;
+	if ((nl->join.jointype != JOIN_INNER && nl->join.jointype != JOIN_LEFT) ||
+		nl->join.joinqual != NIL || nl->nestParams == NIL || !keyed_outer(outer) ||
+		!IsA(k->inner, LimitState) || !plain_node(k->inner))
+		return false;
+	lim = (const Limit *) k->inner->plan;
+	count = (const Const *) lim->limitCount;
+	if (lim->limitOption != LIMIT_OPTION_COUNT || lim->limitOffset != NULL ||
+		count == NULL || !IsA(count, Const) || count->constisnull || count->consttype != INT8OID ||
+		DatumGetInt64(count->constvalue) != 1)
+		return false;
+	scan = outerPlanState(k->inner);
+	if (scan->plan->initPlan != NIL || scan->subPlan != NIL || scan->plan->parallel_aware ||
+		(!IsA(scan, IndexScanState) && !IsA(scan, IndexOnlyScanState)))
+		return false;
+	foreach_node(NestLoopParam, p, nl->nestParams)
+	{
+		if (p->paramval->varno != OUTER_VAR || p->paramval->varattno <= 0)
+			return false;
+		params = bms_add_member(params, p->paramno);
+	}
+	if (!bms_is_subset(k->inner->plan->allParam, params))
+		return false;
+	*heap = ((ScanState *) scan)->ss_currentRelation;
+	*btree = IsA(scan, IndexScanState) ? ((IndexScanState *) scan)->iss_RelationDesc :
+		((IndexOnlyScanState *) scan)->ioss_RelationDesc;
+	return (*heap)->rd_rel->relkind == RELKIND_RELATION && (*heap)->rd_rel->relam == HEAP_TABLE_AM_OID &&
+		(*btree)->rd_rel->relam == BTREE_AM_OID && (*btree)->rd_index->indisvalid &&
+		!unstable(RelationGetIndexPredicate(*btree));
+}
+
+static void
+keyed_slots(SiftKeyedDim *k)
+{
+	const List *params = ((const NestLoop *) k->loop->js.ps.plan)->nestParams;
+	TupleDesc	desc = CreateTemplateTupleDesc(list_length(params));
+	bool		fixed;
+	const TupleTableSlotOps *ops = ExecGetResultSlotOps(k->inner, &fixed);
+
+	foreach_node(NestLoopParam, p, params)
+	{
+		const Var  *v = p->paramval;
+
+		TupleDescInitEntry(desc, foreach_current_index(p) + 1, NULL, v->vartype, v->vartypmod, 0);
+	}
+	sift_tupdesc_finalize(desc);
+	k->key_slot = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
+	/* The loop projection may specialize attribute fetches for the inner slot's ops. */
+	k->hit_slot = MakeSingleTupleTableSlot(CreateTupleDescCopy(ExecGetResultType(k->inner)), ops != NULL ? ops : &TTSOpsVirtual);
+}
+
+static bool
+keyed_open(PlanState *ps, SiftKeyedDim *k)
+{
+	Relation	heap;
+	Relation	btree;
+	DimEnt	   *e;
+	char	   *sig;
+
+	if (!keyed_shape(ps, k, &heap, &btree) || !journal_try(&k->t, heap, ps->state->es_snapshot))
+		return false;
+	sig = sift_dimcache_keyed_identity(outerPlanState(k->inner), ((const NestLoop *) k->loop->js.ps.plan)->nestParams);
+	if (sig == NULL)
+		return false;
+	k->t.key = psprintf("%s:%u:%u:%u", sig, btree->rd_locator.spcOid, btree->rd_locator.dbOid, btree->rd_locator.relNumber);
+	e = ent_find(&k->t);
+	if (e != NULL && e->pins != 0)
+		return false;
+	if (e != NULL)
+	{
+		k->pin = ent_pin(e, k->t.mcx);
+		if (e->expr_epoch != keyed_expr_epoch || !same_storage(e, &k->t) || !readable(&k->t, &e->stamp))
+		{
+			e->dead = true;
+			pin_release(k->pin);
+			k->pin = NULL;
+			e = NULL;
+		}
+	}
+	if (e != NULL && !sift_cache_room(0))
+		return false;
+	if (e == NULL)
+	{
+		HASHCTL		ctl = {.keysize = sizeof(MinimalTuple),.entrysize = sizeof(KeyedProbe),
+			.hash = probe_hash,.match = probe_cmp};
+
+		if (!readable(&k->t, &k->t.stamp))
+			return false;
+		ctl.hcxt = sift_dimcache_read_cx(&k->t);
+		e = ent_new(&k->t);
+		e->probes = hash_create("sift keyed dimension probes", 32, &ctl, HASH_ELEM | HASH_FUNCTION | HASH_COMPARE | HASH_CONTEXT);
+	}
+	k->ent = e;
+	k->abort = (MemoryContextCallback) {probe_abort, k, NULL};
+	MemoryContextRegisterResetCallback(k->t.mcx, &k->abort);
+	k->scratch = AllocSetContextCreate(k->t.mcx, "sift keyed dimension tuple", ALLOCSET_SMALL_SIZES);
+	keyed_slots(k);
+	return true;
+}
+
+SiftKeyedDim *
+sift_dimcache_keyed_open(PlanState *ps, MemoryContext parent)
+{
+	MemoryContext cx;
+	MemoryContext old;
+	SiftKeyedDim *k;
+	bool		ok;
+
+	if (!sift_enable_dim_cache || (!IsA(ps, NestLoopState) && !IsA(ps, SubqueryScanState)) ||
+		sift_cache_limit_bytes() == 0 || ps->state->es_epq_active != NULL ||
+		!ScanDirectionIsForward(ps->state->es_direction))
+		return NULL;
+	cx = AllocSetContextCreate(parent, "sift keyed dimension read", ALLOCSET_SMALL_SIZES);
+	old = MemoryContextSwitchTo(cx);
+	k = palloc0(sizeof(SiftKeyedDim));
+	k->t.mcx = cx;
+	ok = keyed_open(ps, k);
+	MemoryContextSwitchTo(old);
+	if (ok)
+		return k;
+	MemoryContextDelete(cx);
+	return NULL;
+}
+
+static MinimalTuple
+flat_tuple(TupleTableSlot *slot)
+{
+	TupleDesc	desc = slot->tts_tupleDescriptor;
+	Datum	   *values = palloc_array(Datum, desc->natts);
+
+	for (int a = 0; a < desc->natts; a++)
+		values[a] = !slot->tts_isnull[a] && TupleDescAttr(desc, a)->attlen == -1 ?
+			PointerGetDatum(PG_DETOAST_DATUM(slot->tts_values[a])) : slot->tts_values[a];
+	return sift_form_minimal_tuple(desc, values, slot->tts_isnull);
+}
+
+static void
+keep_probe(SiftKeyedDim *k, MinimalTuple key, TupleTableSlot *slot)
+{
+	DimEnt	   *e = k->ent;
+	const Size	before = MemoryContextMemAllocated(e->cx, true);
+	const Size	limit = sift_cache_limit_bytes();
+	MemoryContext old = MemoryContextSwitchTo(k->scratch);
+	MinimalTuple row = NULL;
+	KeyedProbe *probe;
+
+	if (!TupIsNull(slot))
+	{
+		slot_getallattrs(slot);
+		row = flat_tuple(slot);
+	}
+	if (key->t_len + (row == NULL ? 0 : row->t_len) <= limit && before <= limit)
+	{
+		k->dirty = true;
+		probe = hash_search(e->probes, &key, HASH_ENTER, NULL);
+		probe->key = memcpy(MemoryContextAlloc(e->cx, key->t_len), key, key->t_len);
+		probe->row = row == NULL ? NULL : memcpy(MemoryContextAlloc(e->cx, row->t_len), row, row->t_len);
+		if (before != MemoryContextMemAllocated(e->cx, true))
+		{
+			if (k->pin != NULL)
+				sift_cache_resync_context(e->cx);
+			e->dead = k->pin != NULL ? !sift_cache_commit() : MemoryContextMemAllocated(e->cx, true) > limit;
+		}
+	}
+	MemoryContextSwitchTo(old);
+}
+
+static TupleTableSlot *
+keyed_probe(SiftKeyedDim *k, TupleTableSlot *outer)
+{
+	const List *params = ((const NestLoop *) k->loop->js.ps.plan)->nestParams;
+	MemoryContext old;
+	MinimalTuple key;
+	KeyedProbe *probe;
+	TupleTableSlot *slot;
+
+	MemoryContextReset(k->scratch);
+	foreach_node(NestLoopParam, p, params)
+	{
+		const int	i = foreach_current_index(p);
+
+		k->key_slot->tts_values[i] = slot_getattr(outer, p->paramval->varattno, &k->key_slot->tts_isnull[i]);
+	}
+	old = MemoryContextSwitchTo(k->scratch);
+	key = flat_tuple(k->key_slot);
+	probe = hash_search(k->ent->probes, &key, HASH_FIND, NULL);
+	MemoryContextSwitchTo(old);
+	if (probe != NULL)
+	{
+		if (probe->row == NULL)
+			return NULL;
+		ExecForceStoreMinimalTuple(probe->row, k->hit_slot, false);
+		return k->hit_slot;
+	}
+	foreach_node(NestLoopParam, p, params)
+	{
+		const int	i = foreach_current_index(p);
+		ParamExecData *param = &k->inner->state->es_param_exec_vals[p->paramno];
+
+		param->value = k->key_slot->tts_values[i];
+		param->isnull = k->key_slot->tts_isnull[i];
+		k->inner->chgParam = bms_add_member(k->inner->chgParam, p->paramno);
+	}
+	ExecReScan(k->inner);
+	slot = ExecProcNode(k->inner);
+	if (!k->ent->dead)
+		keep_probe(k, key, slot);
+	return slot;
+}
+
+static TupleTableSlot *
+keyed_next(SiftKeyedDim *k)
+{
+	PlanState  *loop = &k->loop->js.ps;
+	ExprContext *ec = loop->ps_ExprContext;
+	TupleTableSlot *slot;
+
+	for (;;)
+	{
+		CHECK_FOR_INTERRUPTS();
+		ResetExprContext(ec);
+		ExecClearTuple(k->hit_slot);
+		ec->ecxt_outertuple = ExecProcNode(outerPlanState(loop));
+		if (TupIsNull(ec->ecxt_outertuple))
+			return NULL;
+		slot = keyed_probe(k, ec->ecxt_outertuple);
+		if (!TupIsNull(slot))
+			break;
+		if (k->loop->nl_NullInnerTupleSlot != NULL)
+		{
+			slot = k->loop->nl_NullInnerTupleSlot;
+			break;
+		}
+	}
+	ec->ecxt_innertuple = slot;
+	slot = ExecProject(loop->ps_ProjInfo);
+	return slot;
+}
+
+TupleTableSlot *
+sift_dimcache_keyed_next(SiftKeyedDim *k)
+{
+	PlanState  *loop = &k->loop->js.ps;
+	TupleTableSlot *slot;
+
+	foreach_ptr(PlanState, wrapper, k->wrappers)
+		if (wrapper->instrument != NULL)
+			InstrStartNode(wrapper->instrument);
+	if (loop->instrument != NULL)
+		InstrStartNode(loop->instrument);
+	slot = keyed_next(k);
+	if (loop->instrument != NULL)
+		InstrStopNode(loop->instrument, TupIsNull(slot) ? 0 : 1);
+	foreach_ptr(PlanState, wrapper, k->wrappers)
+	{
+		ResetExprContext(wrapper->ps_ExprContext);
+		if (!TupIsNull(slot) && wrapper->ps_ProjInfo != NULL)
+		{
+			wrapper->ps_ExprContext->ecxt_scantuple = slot;
+			slot = ExecProject(wrapper->ps_ProjInfo);
+		}
+		if (wrapper->instrument != NULL)
+			InstrStopNode(wrapper->instrument, TupIsNull(slot) ? 0 : 1);
+	}
+	return slot;
+}
+
+void
+sift_dimcache_keyed_close(SiftKeyedDim *k)
+{
+	DimEnt	   *e = k->ent;
+
+	ExecDropSingleTupleTableSlot(k->hit_slot);
+	ExecDropSingleTupleTableSlot(k->key_slot);
+	if (k->dirty && !e->dead)
+	{
+		if (e->expr_epoch != keyed_expr_epoch || !readable(&k->t, &e->stamp))
+			e->dead = true;
+		else if (k->pin == NULL)
+			(void) ent_publish(&k->t, e);
+	}
+	k->dirty = false;
+	sift_cache_delete_context(k->t.mcx);
 }

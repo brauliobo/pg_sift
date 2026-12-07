@@ -119,28 +119,19 @@ chain_root(Relation heap, ItemPointer tid)
 
 /*
  * The row trigger of track_changes = ctid (AFTER UPDATE and AFTER DELETE, for each row): a tombstone for the address of the version the statement ended, held with the transaction's others
- * (sift_col_tomb_hold_tid). A version made by a HOT update has no entry and its predecessor's entry stays right (the indexed columns are the same), so that update writes nothing; any other
- * update writes the entry of its new version at its aminsert, which this tombstone ends the old one for.
+ * (sift_col_tomb_hold_tid). A HOT update leaves the index entry live and writes only a key journal record.
  */
 static Datum
 track_row(TriggerData *td)
 {
 	Relation	index;
 	ItemPointerData tid;
+	const bool	hot = TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data);
 
 #ifdef SIFT_TESTING
 	if (sift_test_no_track)
 		return PointerGetDatum(NULL);
 #endif
-	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && HeapTupleHeaderIsHeapOnly(td->tg_newtuple->t_data))
-		return PointerGetDatum(NULL);
-	tid = td->tg_trigtuple->t_self;
-	if (HeapTupleHeaderIsHeapOnly(td->tg_trigtuple->t_data)
-#ifdef SIFT_TESTING
-		&& !sift_test_no_chain_root
-#endif
-		)
-		ItemPointerSetOffsetNumber(&tid, chain_root(td->tg_relation, &tid));
 	sift_xact_touch();
 	if (!rowmemo.hooked)
 	{
@@ -165,9 +156,19 @@ track_row(TriggerData *td)
 		index_close(index, NoLock);
 		return PointerGetDatum(NULL);
 	}
-	sift_col_tomb_hold_tid(index, &tid);
+	if (!hot)
+	{
+		tid = td->tg_trigtuple->t_self;
+		if (HeapTupleHeaderIsHeapOnly(td->tg_trigtuple->t_data)
+#ifdef SIFT_TESTING
+			&& !sift_test_no_chain_root
+#endif
+			)
+			ItemPointerSetOffsetNumber(&tid, chain_root(td->tg_relation, &tid));
+		sift_col_tomb_hold_tid(index, &tid);
+	}
 	if (sift_conn_journal_on(index))
-		sift_conn_ended_row(index, td->tg_relation, td->tg_trigtuple);
+		sift_conn_ended_row(index, td->tg_relation, td->tg_trigtuple, hot);
 	index_close(index, NoLock);
 	return PointerGetDatum(NULL);
 }
@@ -210,6 +211,7 @@ sift_col_f1_track_old_rows(PG_FUNCTION_ARGS)
 	AttrNumber	oatt;
 	Oid			indexoid,
 				heapoid;
+	bool		superseded;
 
 	if (CALLED_AS_TRIGGER(fcinfo) && TRIGGER_FIRED_AFTER(td->tg_event) && TRIGGER_FIRED_FOR_ROW(td->tg_event) && !TRIGGER_FIRED_BY_INSERT(td->tg_event))
 		return track_row(td);
@@ -240,24 +242,16 @@ sift_col_f1_track_old_rows(PG_FUNCTION_ARGS)
 	heap = heapoid == RelationGetRelid(old_rel) ? old_rel : table_open(heapoid, RowExclusiveLock);
 	/*
 	 * An UPDATE that does not assign the key column (and no BEFORE ROW trigger that could) leaves every row its key: the version it ends has its entry tombstoned by the
-	 * replacement (sift_col_supersede, which runs for every row of an UPDATE that writes a new entry), and one a HOT update left is live. Nothing is left to find, unless the
-	 * index is partial: a version outside its predicate gets no entry, so no replacement, and the entry of the version before it is the trigger's to tombstone; or the row moved
-	 * to another partition, which the replacement of the new partition's index does not see.
+	 * replacement (sift_col_supersede), and a HOT update leaves its entry live. A partial index or a move to another partition still needs tombstones.
+	 * The key journal also records the old rows of HOT updates.
 	 */
-	if (TRIGGER_FIRED_BY_UPDATE(td->tg_event) && td->tg_updatedcols != NULL && !bms_is_member(oatt - FirstLowInvalidHeapAttributeNumber, td->tg_updatedcols) &&
+	superseded = TRIGGER_FIRED_BY_UPDATE(td->tg_event) && td->tg_updatedcols != NULL && !bms_is_member(oatt - FirstLowInvalidHeapAttributeNumber, td->tg_updatedcols) &&
 		(heap->trigdesc == NULL || !heap->trigdesc->trig_update_before_row) && RelationGetIndexPredicate(index) == NIL && sift_col_updates_supersede() &&
-		!update_may_move_rows(old_rel, td->tg_updatedcols)
+		!update_may_move_rows(old_rel, td->tg_updatedcols);
 #ifdef SIFT_TESTING
-		&& !sift_test_no_supersede
+	superseded &= !sift_test_no_supersede;
 #endif
-		)
-	{
-		if (heap != old_rel)
-			table_close(heap, NoLock);
-		index_close(index, NoLock);
-		return PointerGetDatum(NULL);
-	}
-	sift_col_tomb_dead_keys(index, heap, old_rel, td->tg_oldtable);
+	sift_col_track_old_keys(index, heap, old_rel, td->tg_oldtable, !superseded);
 	if (heap != old_rel)
 		table_close(heap, NoLock);
 	index_close(index, NoLock);

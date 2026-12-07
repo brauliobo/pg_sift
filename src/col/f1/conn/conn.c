@@ -113,9 +113,9 @@ journal_record(Relation index, Oid keytype, Datum key, bool member, SiftTombKind
 }
 
 bool
-sift_conn_record(Relation index, Oid keytype, Datum key, bool kept, SiftTomb *rec)
+sift_conn_record(Relation index, Oid keytype, Datum key, uint16 flags, SiftTomb *rec)
 {
-	return journal_record(index, keytype, key, false, SIFT_TOMB_KEYCHG, kept ? SIFT_TOMB_KEPT : 0, rec);
+	return journal_record(index, keytype, key, false, SIFT_TOMB_KEYCHG, flags, rec);
 }
 
 /*
@@ -126,23 +126,22 @@ sift_conn_record(Relation index, Oid keytype, Datum key, bool kept, SiftTomb *re
 static uint16 sift_conn_key_tag(int64 key);
 
 static void
-journal_row(Relation index, Relation heap, SiftTombKind kind, Datum key, bool isnull, Datum tagkey, bool tagnull)
+journal_row(Relation index, Relation heap, SiftTombKind kind, Datum key, bool isnull, Datum tagkey, bool tagnull, uint16 flags)
 {
 	SiftTomb	rec;
 	AttrNumber	att = index->rd_index->indkey.values[0],
 				tagatt = sift_col_rel(index)->f1->journal_tagatt;
 	int64		tagval;
-	uint16		flags = 0;
 
 	if (tagatt != InvalidAttrNumber && !tagnull && journal_word(TupleDescAttr(RelationGetDescr(heap), tagatt - 1)->atttypid, tagkey, true, &tagval))
-		flags = sift_conn_key_tag(tagval) << SIFT_TOMB_TAG_SHIFT;
+		flags |= sift_conn_key_tag(tagval) << SIFT_TOMB_TAG_SHIFT;
 	if (!isnull && journal_record(index, TupleDescAttr(RelationGetDescr(heap), att - 1)->atttypid, key, true, kind, flags, &rec))
 		sift_col_tomb_hold_rec(index, &rec);
 }
 
 /* The column of the journal's tags (read from the log's header before): its value in the old version of a row */
 void
-sift_conn_ended_row(Relation index, Relation heap, HeapTuple old)
+sift_conn_ended_row(Relation index, Relation heap, HeapTuple old, bool hot)
 {
 	bool		isnull,
 				tagnull = true;
@@ -152,7 +151,7 @@ sift_conn_ended_row(Relation index, Relation heap, HeapTuple old)
 	journal_lineage(index);
 	if (sift_col_rel(index)->f1->journal_tagatt != InvalidAttrNumber)
 		tag = heap_getattr(old, sift_col_rel(index)->f1->journal_tagatt, RelationGetDescr(heap), &tagnull);
-	journal_row(index, heap, SIFT_TOMB_KEYCHG, key, isnull, tag, tagnull);
+	journal_row(index, heap, SIFT_TOMB_KEYCHG, key, isnull, tag, tagnull, hot ? SIFT_TOMB_KEY_WITNESS : 0);
 }
 
 /* ... and in the values the index gets for a new version, which are those of its own columns */
@@ -171,7 +170,7 @@ sift_conn_added_row(Relation index, Relation heap, const Datum *values, const bo
 			tag = values[i];
 			tagnull = isnull[i];
 		}
-	journal_row(index, heap, SIFT_TOMB_KEYADD, values[0], isnull[0], tag, tagnull);
+	journal_row(index, heap, SIFT_TOMB_KEYADD, values[0], isnull[0], tag, tagnull, 0);
 }
 
 bool
@@ -577,17 +576,24 @@ sift_conn_horizon(Relation index)
 	return horizon;
 }
 
-static SiftConnWhy changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags,
+typedef enum ConnRead
+{
+	CONN_CHANGED,
+	CONN_HEAP_CHANGED,
+	CONN_MOVED
+} ConnRead;
+
+static SiftConnWhy changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, ConnRead mode, SiftConnTags *tags,
 								SiftErrCtx *journal, SiftConnKeys *out);
 
 static SiftConnWhy
-changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags, SiftConnKeys *out)
+changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, ConnRead mode, SiftConnTags *tags, SiftConnKeys *out)
 {
 	SiftErrCtx	ctx;
 	SiftConnWhy why;
 
 	sift_errctx_push(&ctx, RelationGetRelid(index));
-	why = changed_keys(heap, index, stamp, snap, cap, adds, moved_only, tags, &ctx, out);
+	why = changed_keys(heap, index, stamp, snap, cap, adds, mode, tags, &ctx, out);
 	sift_errctx_pop(&ctx);
 	return why;
 }
@@ -595,19 +601,19 @@ changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot s
 SiftConnWhy
 sift_conn_changed_by(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, SiftConnTags *tags, SiftConnKeys *out)
 {
-	return changed_by(heap, index, stamp, snap, cap, adds, false, tags, out);
+	return changed_by(heap, index, stamp, snap, cap, adds, CONN_CHANGED, tags, out);
 }
 
 SiftConnWhy
-sift_conn_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out)
+sift_conn_changed(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool heap_rows, SiftConnKeys *out)
 {
-	return changed_by(heap, index, stamp, snap, cap, false, false, NULL, out);
+	return changed_by(heap, index, stamp, snap, cap, false, heap_rows ? CONN_HEAP_CHANGED : CONN_CHANGED, NULL, out);
 }
 
 SiftConnWhy
 sift_conn_moved(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, SiftConnKeys *out)
 {
-	return changed_by(heap, index, stamp, snap, cap, false, true, NULL, out);
+	return changed_by(heap, index, stamp, snap, cap, false, CONN_MOVED, NULL, out);
 }
 
 static uint16
@@ -733,7 +739,7 @@ keyset_add(KeySet *ks, const SiftTomb *rec, bool keeps)
  * what the read holds is the table of the keys and one block of a run, whatever the number of records.
  */
 static KeySet
-journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags, SiftErrCtx *journal)
+journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds, ConnRead mode, SiftConnTags *tags, SiftErrCtx *journal)
 {
 	KeySet		ks = {.tab = key_table_new(KEY_TABLE_START),.mask = KEY_TABLE_START - 1};
 	MemoryContext walkcx = AllocSetContextCreate(CurrentMemoryContext, "sift key journal walk", ALLOCSET_SMALL_SIZES);
@@ -748,14 +754,15 @@ journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds
 	sift_tomb_key_begin(&walk, log, SIFT_TOMB_KEYS_KEY, walkcx);
 	for (uint64 i = 0; ks.n <= cap && (rec = sift_tomb_key_next(&walk)) != NULL; i++)
 	{
-		bool		keeps = (rec->flags & SIFT_TOMB_KEPT) != 0;
+		const bool	witness = (rec->flags & SIFT_TOMB_KEY_WITNESS) != 0;
+		const bool	keeps = (rec->flags & SIFT_TOMB_KEPT) != 0;
 
 		if ((i & 1023) == 0)
 			sift_mem_assert_within(&mt_col_conn_changed);
 		if ((rec->kind != SIFT_TOMB_KEYCHG && !(adds && rec->kind == SIFT_TOMB_KEYADD)) || TransactionIdPrecedes(rec->xid, stamp->xmin) ||
-			!tag_wanted(tags, journal, log, rec->flags))
+			(witness && mode != CONN_HEAP_CHANGED) || !tag_wanted(tags, journal, log, rec->flags))
 			continue;
-		if (moved_only && keeps)
+		if (mode == CONN_MOVED && keeps)
 		{
 			ks.nkept++;
 			continue;
@@ -766,16 +773,16 @@ journal_keys(SiftTombLog *log, const SiftConnStamp *stamp, uint32 cap, bool adds
 			last_void = sift_xid_state(last) == SIFT_XID_ABORTED;
 		}
 		if (!last_void)
-			keyset_add(&ks, rec, keeps);
+			keyset_add(&ks, rec, keeps || witness);
 	}
 	sift_tomb_key_end(&walk);
 	MemoryContextDelete(walkcx);
 	return ks;
 }
 
-/* adds: the keys of the records of inserted entries (KEYADD, a scope relation's journal) are in the set as well as those of ended ones; tags: only those of the pairs of the keys it names; moved_only: the records of updates that kept the key are left out and counted in nkept */
+/* adds: the keys of the records of inserted entries (KEYADD, a scope relation's journal) are in the set as well as those of ended ones; tags: only those of the pairs of the keys it names; CONN_MOVED skips and counts updates that wrote a replacement entry under the same key */
 static SiftConnWhy
-changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, bool moved_only, SiftConnTags *tags, SiftErrCtx *journal,
+changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, uint32 cap, bool adds, ConnRead mode, SiftConnTags *tags, SiftErrCtx *journal,
 			 SiftConnKeys *out)
 {
 	SiftTombLog *log;
@@ -790,7 +797,7 @@ changed_keys(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot
 	*out = (SiftConnKeys) {0};
 	if (why != SIFT_CONN_OK)
 		return why;
-	ks = journal_keys(sift_col_log(index), stamp, cap, adds, moved_only, tags, journal);
+	ks = journal_keys(sift_col_log(index), stamp, cap, adds, mode, tags, journal);
 	tab = ks.tab;
 	nk = ks.n;
 	if (nk > cap)
