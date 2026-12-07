@@ -137,12 +137,7 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 		read->scannable = w.scannable;
 		read->copies = Max(w.copies, 1);
 		read->raises_below = w.raises;
-<<<<<<< HEAD
-		read->raises = agg_cte_query_may_raise(key->cte->ctequery);
 		read->deps = w.deps;
-||||||| parent of 9eff71296f (agg, col: two, fuse, cte, lookup: support optional 1-row lateral, scoped keys, lookup sharing, and calendar CTE inlining)
-		read->raises = agg_cte_query_may_raise(key->cte->ctequery);
-=======
 		if (IsA(key->cte->ctequery, Query))
 		{
 			List	   *parents = NIL;
@@ -156,7 +151,6 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 		}
 		else
 			read->raises = agg_cte_query_may_raise(key->cte->ctequery);
->>>>>>> 9eff71296f (agg, col: two, fuse, cte, lookup: support optional 1-row lateral, scoped keys, lookup sharing, and calendar CTE inlining)
 	}
 	return read;
 }

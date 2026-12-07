@@ -185,7 +185,7 @@ def strip_test_comments(text, path):
                         break
                     else:
                         i += 1
-            elif c == '#' and (is_py or i == 0 or text[i - 1] in ' \t\n;|&({'):
+            elif c == '#' and (is_py or i == 0 or text[i - 1] in ' \t\n;&|({'):
                 j = text.find('\n', i)
                 j = n if j < 0 else j
                 out.append(' ' * (j - i))
