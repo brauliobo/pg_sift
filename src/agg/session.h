@@ -12,5 +12,6 @@ sift_agg_guc_independent_io_type(Oid t)
 }
 
 extern bool sift_agg_session_dependent(Node *n);
+extern bool sift_agg_packed_has_volatile(Node *n);
 
 #endif

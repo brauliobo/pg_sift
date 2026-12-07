@@ -12,6 +12,7 @@
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
@@ -646,6 +647,7 @@ probed_join_skip_unsafe(const NestLoop *loop)
 	const Plan *join = &loop->join.plan;
 	const Plan *outer = outerPlan(loop);
 	const Plan *inner = innerPlan(loop);
+	const CustomScan *keys;
 	Bitmapset  *params = NULL;
 	PlanRaiseWalk w = {.reject_volatile = true};
 	bool		local_params;
@@ -655,6 +657,14 @@ probed_join_skip_unsafe(const NestLoop *loop)
 		outer == NULL || !IsA(outer, CustomScan) || !sift_has_agg_spec((const CustomScan *) outer) ||
 		outer->qual != NIL || outer->initPlan != NIL || !bms_is_empty(outer->extParam) ||
 		!agg_node_quiet((Node *) outer->targetlist) || inner == NULL)
+		return true;
+	keys = (const CustomScan *) outer;
+	if (keys->custom_private == NIL ||
+		sift_agg_fuse_spec_may_raise(sift_agg_spec_unpack(keys->custom_private, NULL), 0, NULL) ||
+		sift_agg_packed_has_volatile((Node *) keys->custom_private) ||
+		contain_volatile_functions((Node *) keys->custom_exprs) ||
+		contain_volatile_functions((Node *) keys->custom_scan_tlist) ||
+		plan_list_may_raise(&w, keys->custom_plans, 0))
 		return true;
 	foreach_node(NestLoopParam, p, loop->nestParams)
 		if (!agg_node_quiet((Node *) p->paramval))
@@ -675,13 +685,13 @@ agg_probed_lookup_skip_unsafe(const Plan *plan, bool probed)
 		return agg_plan_skip_unsafe(plan);
 	if (!bms_is_empty(plan->extParam))
 		return true;
-	while (IsA(lookup, SubqueryScan))
+	while (lookup != NULL && IsA(lookup, SubqueryScan))
 	{
 		if (lookup->qual != NIL || lookup->initPlan != NIL || !agg_node_quiet((Node *) lookup->targetlist))
 			return true;
 		lookup = ((const SubqueryScan *) lookup)->subplan;
 	}
-	return IsA(lookup, NestLoop) ? probed_join_skip_unsafe((const NestLoop *) lookup) : agg_plan_skip_unsafe(plan);
+	return lookup != NULL && IsA(lookup, NestLoop) ? probed_join_skip_unsafe((const NestLoop *) lookup) : agg_plan_skip_unsafe(plan);
 }
 
 bool

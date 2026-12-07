@@ -255,6 +255,109 @@ SET max_parallel_workers_per_gather = 2;
 SELECT pg_temp.check_rollup('unmapped with workers', pg_temp.rollup(), false);
 SET max_parallel_workers_per_gather = 0;
 
+CREATE TEMP SEQUENCE lookup_visits;
+CREATE TEMP TABLE lookup_unique (cat text PRIMARY KEY, mapped_cat text, mapped_sub text);
+CREATE TEMP TABLE lookup_duplicate () INHERITS (lookup_unique);
+INSERT INTO lookup_unique VALUES ('x', 'parent', 'same');
+INSERT INTO lookup_duplicate VALUES ('x', 'child', 'same');
+
+CREATE FUNCTION pg_temp.check_overall_lookups() RETURNS void
+LANGUAGE plpgsql SET sift.agg_force = on SET enable_memoize = off AS $$
+DECLARE
+  q text := pg_temp.rollup(true, overall_only => true);
+  dup text := replace(q, 'AND COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[]', '');
+  inherited text := regexp_replace(q, 'LEFT JOIN LATERAL \(.*?\) rm ON true',
+    'LEFT JOIN lookup_unique rm ON rm.cat = it.src_cat');
+  enabled bool;
+  c record;
+  items bigint;
+BEGIN
+  FOREACH enabled IN ARRAY ARRAY[false, true] LOOP
+    PERFORM set_config('sift.enable_agg', enabled::text, true);
+    FOR c IN SELECT * FROM (VALUES
+      ('non-unique lookup', replace(dup, 'LIMIT 1', ''), 2048),
+      ('lookup with limit two', replace(dup, 'LIMIT 1', 'LIMIT 2'), 2048),
+      ('inherited lookup', inherited, 2048),
+      ('lookup without children', replace(inherited, 'JOIN lookup_unique', 'JOIN ONLY lookup_unique'), 1536),
+      ('volatile lookup', replace(q, 'WHERE mapped_cat IS NOT NULL',
+        'WHERE nextval(''lookup_visits'') > 0 AND mapped_cat IS NOT NULL'), 1536),
+      ('lookup used by filter', replace(q, 'FROM mapped_items bf', 'FROM mapped_items bf WHERE bf.cat IS NOT NULL'), 1024),
+      ('lookup used by aggregate', replace(q, 'count(*) AS items_cnt', 'count(bf.cat) AS items_cnt'), 1024)
+    ) cases(label, query, expected) LOOP
+      PERFORM setval('lookup_visits', 1, false);
+      EXECUTE 'SELECT sum(items_cnt) FROM (' || c.query || ') totals' INTO items;
+      IF items IS DISTINCT FROM c.expected THEN
+        RAISE EXCEPTION '% with sift.enable_agg = % returned % items, expected %', c.label, enabled, items, c.expected;
+      END IF;
+      IF c.label = 'volatile lookup' AND NOT (SELECT is_called FROM lookup_visits) THEN
+        RAISE EXCEPTION 'volatile lookup with sift.enable_agg = % did not advance the sequence', enabled;
+      END IF;
+    END LOOP;
+  END LOOP;
+END $$;
+
+CREATE FUNCTION pg_temp.check_foreign_lookups() RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+  enabled bool;
+  dim text;
+  q text;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_available_extensions WHERE name = 'file_fdw') THEN
+    RETURN;
+  END IF;
+  CREATE EXTENSION file_fdw;
+  CREATE SERVER lookup_files FOREIGN DATA WRAPPER file_fdw;
+  CREATE FOREIGN TABLE lookup_file (id int) SERVER lookup_files OPTIONS (program 'exit 1');
+  CREATE TABLE lookup_parent (id int);
+  CREATE FOREIGN TABLE lookup_child () INHERITS (lookup_parent) SERVER lookup_files OPTIONS (program 'exit 1');
+  CREATE TABLE lookup_part_parent (id int) PARTITION BY RANGE (id);
+  CREATE FOREIGN TABLE lookup_part PARTITION OF lookup_part_parent FOR VALUES FROM (1) TO (1000)
+    SERVER lookup_files OPTIONS (program 'exit 1');
+
+  FOREACH enabled IN ARRAY ARRAY[false, true] LOOP
+    PERFORM set_config('sift.enable_agg', enabled::text, true);
+    FOREACH dim IN ARRAY ARRAY['lookup_file', 'lookup_parent', 'lookup_part_parent'] LOOP
+      FOREACH q IN ARRAY ARRAY[
+        'SELECT count(*) FROM t_facts f LEFT JOIN LATERAL (SELECT 1 FROM %I d WHERE d.id = f.id LIMIT 1) d ON true',
+        'WITH f AS MATERIALIZED (SELECT id FROM t_facts)
+         SELECT a.n, b.n FROM (SELECT count(*) AS n FROM f) a
+         FULL JOIN (SELECT count(*) AS n FROM %I) b ON true'
+      ] LOOP
+        BEGIN
+          EXECUTE format(q, dim);
+          RAISE EXCEPTION '% with sift.enable_agg = % did not raise 38000: %', dim, enabled, q;
+        EXCEPTION WHEN SQLSTATE '38000' THEN
+          NULL;
+        END;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+
+  DROP TABLE lookup_parent, lookup_part_parent CASCADE;
+  DROP EXTENSION file_fdw CASCADE;
+END $$;
+
+DO $$ BEGIN
+  PERFORM pg_temp.check_overall_lookups();
+  PERFORM pg_temp.check_foreign_lookups();
+END $$;
+
+BEGIN;
+DROP INDEX t_facts_col;
+SET LOCAL sift.test_create_format1 = on;
+CREATE INDEX t_facts_col ON t_facts USING sift_col
+  (id, entity_id, event_date, deleted_at, doc, source_id, composition, metrics)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'metrics.* float8, doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+DO $$ BEGIN
+  PERFORM pg_temp.check_overall_lookups();
+  PERFORM pg_temp.check_foreign_lookups();
+END $$;
+ROLLBACK;
+DROP SEQUENCE lookup_visits;
+DROP TABLE lookup_duplicate, lookup_unique;
+
 UPDATE t_facts
 SET doc = jsonb_set(doc, '{items}', (doc->'items') || '[{"cat":"x","sub":null,"pol":"positive","score":8},{"cat":"x","sub":"a","pol":"positive"}]'::jsonb)
 WHERE id = 6;
@@ -335,11 +438,6 @@ SELECT pg_temp.check_rollup('lateral rescans',
      pg_temp.rollup() ||
      ') r OFFSET g % 2) a', false, 3, 4);
 
-INSERT INTO t_lmap (id, etype, cat, sub, mapped_cat, mapped_sub)
-SELECT i + 100, 'z', i::text, 'pad', 'pad', 'pad' FROM generate_series(1, 50000) i;
-VACUUM (FREEZE, ANALYZE) t_lmap;
-REINDEX INDEX t_facts_col;
-
 CREATE FUNCTION pg_temp.query_state(q text, enabled bool)
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
@@ -350,11 +448,28 @@ EXCEPTION WHEN division_by_zero OR invalid_text_representation THEN
   RETURN SQLSTATE;
 END $$;
 
+SELECT replace(replace(pg_temp.rollup(true, true, rating_spine => true), 'k, CAST(v AS float8)',
+  '''k''::text AS k, CAST(metrics ->> ''k'' AS float8)'),
+  ' JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true', '') AS fixed_metric \gset
+SELECT pg_temp.check_rollup('fixed metric key with ratings spine', :'fixed_metric', false, 12);
+SELECT replace(:'fixed_metric', 'metrics ->> ''k''',
+  $$(metrics || '{"k":"invalid"}'::jsonb) ->> 'k'$$) AS bad_metric \gset
+SELECT pg_temp.query_state(:'bad_metric', false) AS postgres, pg_temp.query_state(:'bad_metric', true) AS sift;
+SELECT pg_temp.check_rollup('empty ratings spine with invalid metric',
+  replace(:'bad_metric', 'FROM all_dates ad LEFT JOIN (',
+          'FROM (SELECT period FROM all_dates WHERE false) ad LEFT JOIN ('),
+  true, min_loops => 0);
+
+INSERT INTO t_lmap (id, etype, cat, sub, mapped_cat, mapped_sub)
+SELECT i + 100, 'z', i::text, 'pad', 'pad', 'pad' FROM generate_series(1, 50000) i;
+VACUUM (FREEZE, ANALYZE) t_lmap;
+REINDEX INDEX t_facts_col;
+
 BEGIN;
 SET LOCAL seq_page_cost = 100;
 SET LOCAL sift.agg_force = on;
 SET LOCAL enable_memoize = off;
-SELECT pg_temp.check_rollup('parameterized lookup', pg_temp.rollup(), false, 12);
+SELECT pg_temp.check_rollup('parameterized lookup with unnest keys', pg_temp.rollup(), true, 4);
 SELECT label, pg_temp.query_state(q, false) AS postgres, pg_temp.query_state(q, true) AS sift
 FROM (VALUES
   (1, 'lookup qual', '1 / bad_div > 0'),
@@ -380,18 +495,6 @@ CROSS JOIN LATERAL (
 ) p
 ORDER BY n, materialization;
 COMMIT;
-
-SELECT replace(replace(pg_temp.rollup(true, true, rating_spine => true), 'k, CAST(v AS float8)',
-  '''k''::text AS k, CAST(metrics ->> ''k'' AS float8)'),
-  ' JOIN LATERAL jsonb_each_text(metrics) r(k, v) ON true', '') AS fixed_metric \gset
-SELECT pg_temp.check_rollup('fixed metric key with ratings spine', :'fixed_metric', false, 12);
-SELECT replace(:'fixed_metric', 'metrics ->> ''k''',
-  $$(metrics || '{"k":"invalid"}'::jsonb) ->> 'k'$$) AS bad_metric \gset
-SELECT pg_temp.query_state(:'bad_metric', false) AS postgres, pg_temp.query_state(:'bad_metric', true) AS sift;
-SELECT pg_temp.check_rollup('empty ratings spine with invalid metric',
-  replace(:'bad_metric', 'FROM all_dates ad LEFT JOIN (',
-          'FROM (SELECT period FROM all_dates WHERE false) ad LEFT JOIN ('),
-  true, min_loops => 0);
 
 SELECT count(*) AS errors FROM sift.check('t_facts_col');
 

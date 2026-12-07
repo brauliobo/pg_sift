@@ -79,7 +79,7 @@ sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTb
 	bool		ok;
 
 	if ((flags & (RT_WHOLE | RT_UNCOND)) != (RT_WHOLE | RT_UNCOND) || rte->lateral ||
-		sub == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
+		sub == NULL || q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
 		!IsA(linitial(q->jointree->fromlist), JoinExpr))
 		return false;
 	j = linitial_node(JoinExpr, q->jointree->fromlist);

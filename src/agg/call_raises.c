@@ -13,6 +13,7 @@
 #include "catalog/pg_amop.h"
 #include "catalog/pg_amproc.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_opfamily.h"
 #include "catalog/pg_type_d.h"
 #include "datatype/timestamp.h"
@@ -513,6 +514,22 @@ agg_volatile_call_quiet(const char *src, List *args)
 	return false;
 }
 
+static bool
+foreign_inheritor(Oid relid)
+{
+	List	   *children = has_subclass(relid) ? find_all_inheritors(relid, AccessShareLock, NULL) : NIL;
+	bool		found = false;
+
+	foreach_oid(child, children)
+		if (get_rel_relkind(child) == RELKIND_FOREIGN_TABLE)
+		{
+			found = true;
+			break;
+		}
+	list_free(children);
+	return found;
+}
+
 bool
 agg_rte_raises_itself(const RangeTblEntry *rte)
 {
@@ -521,7 +538,7 @@ agg_rte_raises_itself(const RangeTblEntry *rte)
 
 	if (rte->rtekind != RTE_RELATION)
 		return rte->rtekind == RTE_TABLEFUNC;
-	if (rte->tablesample != NULL)
+	if (rte->tablesample != NULL || rte->relkind == RELKIND_FOREIGN_TABLE || (rte->inh && foreign_inheritor(rte->relid)))
 		return true;
 	if (rte->relkind != RELKIND_MATVIEW)
 		return false;

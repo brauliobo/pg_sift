@@ -34,8 +34,8 @@ session_value(Node *n, void *arg)
 	return expression_tree_walker(n, session_value, arg);
 }
 
-bool
-sift_agg_session_dependent(Node *n)
+static bool
+packed_expr_matches(Node *n, bool (*matches)(Node *))
 {
 	if (n == NULL)
 		return false;
@@ -43,20 +43,20 @@ sift_agg_session_dependent(Node *n)
 	{
 		case T_List:
 			foreach_ptr(Node, item, (List *) n)
-				if (sift_agg_session_dependent(item))
+				if (packed_expr_matches(item, matches))
 					return true;
 			return false;
 		case T_PartitionPruneInfo:
-			return sift_agg_session_dependent((Node *) ((const PartitionPruneInfo *) n)->prune_infos);
+			return packed_expr_matches((Node *) ((const PartitionPruneInfo *) n)->prune_infos, matches);
 		case T_PartitionedRelPruneInfo:
 			{
 				const PartitionedRelPruneInfo *pi = (const PartitionedRelPruneInfo *) n;
 
-				return sift_agg_session_dependent((Node *) pi->initial_pruning_steps) ||
-					sift_agg_session_dependent((Node *) pi->exec_pruning_steps);
+				return packed_expr_matches((Node *) pi->initial_pruning_steps, matches) ||
+					packed_expr_matches((Node *) pi->exec_pruning_steps, matches);
 			}
 		case T_PartitionPruneStepOp:
-			return sift_agg_session_dependent((Node *) ((const PartitionPruneStepOp *) n)->exprs);
+			return packed_expr_matches((Node *) ((const PartitionPruneStepOp *) n)->exprs, matches);
 		case T_PartitionPruneStepCombine:
 		case T_Bitmapset:
 		case T_IntList:
@@ -69,6 +69,24 @@ sift_agg_session_dependent(Node *n)
 		case T_BitString:
 			return false;
 		default:
-			return session_value(n, NULL) || contain_mutable_functions(n);
+			return matches(n);
 	}
+}
+
+static bool
+expr_session_dependent(Node *n)
+{
+	return session_value(n, NULL) || contain_mutable_functions(n);
+}
+
+bool
+sift_agg_session_dependent(Node *n)
+{
+	return packed_expr_matches(n, expr_session_dependent);
+}
+
+bool
+sift_agg_packed_has_volatile(Node *n)
+{
+	return packed_expr_matches(n, contain_volatile_functions);
 }

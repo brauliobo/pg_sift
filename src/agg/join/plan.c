@@ -20,7 +20,9 @@
 #include "optimizer/paths.h"
 #include "optimizer/restrictinfo.h"
 #include "optimizer/tlist.h"
+#include "catalog/pg_class_d.h"
 #include "catalog/pg_collation_d.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "parser/parsetree.h"
@@ -127,16 +129,10 @@ sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var 
 	return true;
 }
 
-static bool
-sift_agg_join_add_expr_key(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid)
-{
-	return sift_agg_join_add_key_expr_mode(d, probe, key, kexpr, opno, inputcollid, false);
-}
-
 bool
 sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid)
 {
-	return sift_agg_join_add_expr_key(d, probe, key, NULL, opno, inputcollid);
+	return sift_agg_join_add_key_expr_mode(d, probe, key, NULL, opno, inputcollid, false);
 }
 
 /* the dimension e is a key of, and the key: a column of it, or an expression of its columns that the plan of the dimension computes (key is then a Var of the type of the expression, and kexpr the expression) */
@@ -181,7 +177,10 @@ dim_rels_ok(PlannerInfo *root, SiftAggJoinShape *sh)
 			return false;
 		else
 			d->rel = rel;
-		d->key_relid = d->rel->rtekind == RTE_RELATION ? d->rel->relid : 0;
+		const RangeTblEntry *rte = d->rel->rtekind == RTE_RELATION && d->rel->relid != 0 ?
+			planner_rt_fetch(d->rel->relid, root) : NULL;
+		d->key_relid = rte != NULL && !(rte->inh && rte->relkind == RELKIND_RELATION && has_subclass(rte->relid)) ?
+			d->rel->relid : 0;
 	}
 	return true;
 }
@@ -358,7 +357,8 @@ equivalence_keys(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 
 			if (d < 0 || d == probe_role)
 				continue;
-			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) || !sift_agg_join_add_expr_key(&sh->dim[d], probe, key, kexpr, class_equality(ec, probe, key, kexpr), ec->ec_collation))
+			if ((sh->dim[d].mode != SAGG_J_INNER_EQUI && sh->dim[d].mode != SAGG_J_SEMI_EQUI) ||
+				!sift_agg_join_add_key_expr_mode(&sh->dim[d], probe, key, kexpr, class_equality(ec, probe, key, kexpr), ec->ec_collation, false))
 				return false;
 		}
 	}
