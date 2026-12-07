@@ -116,7 +116,10 @@ sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts)
 		counts |= p->spec.col[i] == SCOPE_COL_KEYS;
 	for (int j = 0; j < p->spec.naggs; j++)
 		if (p->spec.agg[j].kind == SAGG_COUNT_DISTINCT &&
-			((p->spec.has_dim_usage && !(p->spec.map_each && nparts == 1 && p->layout.has_entity_month && !sift_keymap_type(p->spec.agg[j].arg.typid))) ||
+			((p->spec.has_dim_usage && !(p->spec.map_each && nparts == 1 && p->layout.has_entity_month &&
+										 !sift_keymap_type(p->spec.agg[j].arg.typid) &&
+										 j < 32 && ((p->spec.map_agg_mask >> j) & 1U) != 0 &&
+										 p->spec.agg[j].fclause == SCOPE_FCLAUSE_DIST_NOTNULL)) ||
 			 (nparts > 1 && sift_keymap_type(p->spec.agg[j].arg.typid))))
 			dist_ok = false;
 	return dist_ok && (!counts || (!p->spec.has_dim_usage && (nparts == 1 || p->spec.by_key || (sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec)))));

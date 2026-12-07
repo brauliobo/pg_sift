@@ -48,7 +48,6 @@
 #include "agg/settings.h"
 #include "agg/vexpr.h"
 #include "col/api/rel.h"
-#include "utils/lsyscache.h"
 
 static Plan *scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist, List *clauses, List *custom_plans);
 
@@ -420,6 +419,17 @@ order_like_target(ScopePlan *p, const PathTarget *target)
 }
 
 static bool
+grain_distinct_ok(const ScopePlan *p)
+{
+	const ScopeTimeGrain g = p->spec.by_month ? sift_agg_scope_expr_grain((const Node *) p->month_expr) : SCOPE_GRAIN_MONTH;
+
+	for (int j = 0; (g == SCOPE_GRAIN_DAY || g == SCOPE_GRAIN_WEEK) && j < p->spec.naggs; j++)
+		if (p->spec.agg[j].kind == SAGG_COUNT_DISTINCT)
+			return false;
+	return true;
+}
+
+static bool
 compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 {
 	sift_agg_scope_periods_begin(p);
@@ -430,7 +440,7 @@ compile_target(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
 		  sift_agg_scope_finalize_dims(p) && (p->spec.nperiods == 0 || p->spec.ndim_joins == 0) &&
 		  (!p->spec.map_each || sift_agg_scope_map_each_finalize(p)) &&
 		  (!p->spec.by_member || (p->layout.has_entity_month && p->spec.key_given && !p->spec.key_array && !p->spec.has_dim_usage && p->spec.nkey_rel_groups == 0 && !p->spec.by_key)) &&
-		  sift_agg_scope_key_count_ok(p, 1)))
+		  sift_agg_scope_key_count_ok(p, 1) && grain_distinct_ok(p)))
 		return false;
 	order_like_target(p, out->reltarget);
 	return true;
@@ -477,13 +487,8 @@ reset_spec(ScopePlan *p, int ord)
 	p->key_expr = p->month_expr = p->dim_group_expr = NULL;
 	memset(p->dim_group_exprs, 0, sizeof(p->dim_group_exprs));
 	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
-	{
-		p->spec.dim_join_dim[k] = -1;
-		p->dim_out_exprs[k] = NIL;
-	}
-	p->dim_null_exprs = NIL;
-	p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = NIL;
-	p->scan_tlist = NIL;
+		p->spec.dim_join_dim[k] = -1, p->dim_out_exprs[k] = NIL;
+	p->dim_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;
 	p->f8_aggs = NULL;
 	p->map_has_cuts = p->has_map_distinct_id = p->has_map_distinct_ent = false;
 }
@@ -980,20 +985,15 @@ scope_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlis
 	foreach_ptr(List, scope, scopes)
 	{
 		const List *ints = linitial(scope);
+		const Oid	fetch_idx = (Oid) list_nth_int(ints, 32);
 
 		root->glob->relationOids = lappend_oid(root->glob->relationOids, (Oid) linitial_int(ints));
-		{
-			const Oid fetch_idx = (Oid) list_nth_int(ints, 32);
-
-			if (OidIsValid(fetch_idx))
-				root->glob->relationOids = lappend_oid(root->glob->relationOids, fetch_idx);
-		}
+		if (OidIsValid(fetch_idx))
+			root->glob->relationOids = lappend_oid(root->glob->relationOids, fetch_idx);
 	}
 	for (int k = 0; k < spec->ntopk_dims; k++)
 		if (OidIsValid(spec->topk_dim_pk_index[k]))
-		{
-			root->glob->relationOids = lappend_oid(root->glob->relationOids, spec->topk_dim_pk_index[k]);
-			root->glob->relationOids = lappend_oid(root->glob->relationOids, IndexGetRelation(spec->topk_dim_pk_index[k], false));
-		}
+			root->glob->relationOids = lappend_oid(lappend_oid(root->glob->relationOids, spec->topk_dim_pk_index[k]),
+												   IndexGetRelation(spec->topk_dim_pk_index[k], false));
 	return &cs->scan.plan;
 }

@@ -346,6 +346,7 @@ extern List *sift_agg_scope_spec_pack(const ScopeSpec *s);
 extern ScopeSpec *sift_agg_scope_spec_unpack(const List *ints);
 
 /* periods.c: the windows of a VALUES join or of an OR of the time leaf, a read each, and the labels that tell their tuples apart */
+extern List *sift_agg_scope_period_rel_rows(PlannerInfo *root, const RelOptInfo *rel);
 extern bool sift_agg_scope_try_periods(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, GroupPathExtraData *extra);
 extern void sift_agg_scope_periods_begin(ScopePlan *p);
 extern int	sift_agg_scope_period_col(ScopePlan *p, const Node *n);

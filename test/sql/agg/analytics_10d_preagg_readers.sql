@@ -89,20 +89,29 @@ DECLARE
   stored_agg int := 0;
   two_pre int := 0;
   has_two bool := false;
+  has_scope_summary bool := false;
   gran_scanned int := 0;
   diff bigint := 0;
   is_f1 bool := coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on';
+  has_scope bool := current_setting('sift.agg_scope', true) IS NOT NULL;
 BEGIN
   PERFORM set_config('sift.enable_scan', 'on', true);
   PERFORM set_config('sift.enable_agg', 'on', true);
   PERFORM set_config('sift.enable_col_scan', 'on', true);
+  IF has_scope AND want_mode = 'map' THEN
+    PERFORM set_config('sift.agg_scope', 'off', true);
+  END IF;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
     IF l ~ 'Custom Scan \(Sift Two-Level Aggregate\)' THEN has_two := true; END IF;
+    has_scope_summary := has_scope_summary OR (l LIKE '%Scope Source: Stored summary%');
     stored_agg := stored_agg + coalesce(substring(l from '(\d+) answered from stored aggregates')::int, 0);
     two_pre := two_pre + coalesce(substring(l from 'Pre-Aggregated Granules:\s*(\d+)')::int, 0);
     gran_scanned := gran_scanned + coalesce(substring(l from 'Granules:\s*(\d+) scanned')::int, 0);
   END LOOP;
   EXECUTE 'CREATE TEMP TABLE _on ON COMMIT DROP AS ' || q;
+  IF has_scope AND want_mode = 'map' THEN
+    PERFORM set_config('sift.agg_scope', 'on', true);
+  END IF;
   PERFORM set_config('sift.enable_scan', 'off', true);
   PERFORM set_config('sift.enable_agg', 'off', true);
   PERFORM set_config('sift.enable_col_scan', 'off', true);
@@ -117,7 +126,8 @@ BEGIN
   IF is_f1 THEN
     plan_ok := true;
   ELSIF want_mode = 'map' THEN
-    plan_ok := ((stored_agg > 0) = want_preagg) AND (NOT want_preagg OR gran_scanned = 0);
+    plan_ok := (((stored_agg > 0) = want_preagg) AND (NOT want_preagg OR gran_scanned = 0))
+      OR (NOT has_scope AND want_preagg AND has_scope_summary);
   ELSIF want_mode = 'two' THEN
     plan_ok := has_two AND ((two_pre > 0) = want_preagg);
   ELSE

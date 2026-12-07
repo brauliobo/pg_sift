@@ -125,67 +125,6 @@ map_rel_isolated(PlannerInfo *root, const RelOptInfo *map_rel, Relids all_rels)
 	return true;
 }
 
-static bool
-period_rte_nrows(PlannerInfo *root, const RangeTblEntry *rte, int *nrows_out)
-{
-	PlannerInfo *owner = root;
-	const CommonTableExpr *cte = NULL;
-	const Query *cq;
-	const RangeTblEntry *vrte;
-	int			ncols;
-
-	if (rte->rtekind == RTE_VALUES)
-	{
-		if (rte->securityQuals != NIL || rte->lateral)
-			return false;
-		*nrows_out = list_length(rte->values_lists);
-		return true;
-	}
-	if (rte->rtekind != RTE_CTE || rte->self_reference || rte->securityQuals != NIL)
-		return false;
-	for (Index up = rte->ctelevelsup; up > 0 && owner != NULL; up--)
-		owner = owner->parent_root;
-	if (owner == NULL)
-		return false;
-	foreach_node(CommonTableExpr, c, owner->parse->cteList)
-		if (strcmp(c->ctename, rte->ctename) == 0)
-			cte = c;
-	if (cte == NULL || cte->cterecursive || !IsA(cte->ctequery, Query))
-		return false;
-	cq = (const Query *) cte->ctequery;
-	if (cq->commandType != CMD_SELECT || cq->hasModifyingCTE || cq->hasAggs || cq->hasWindowFuncs ||
-		cq->hasTargetSRFs || cq->hasDistinctOn || cq->hasSubLinks || cq->hasRowSecurity ||
-		cq->setOperations != NULL || cq->distinctClause != NIL || cq->groupClause != NIL ||
-		cq->groupingSets != NIL || cq->havingQual != NULL || cq->sortClause != NIL ||
-		cq->limitCount != NULL || cq->limitOffset != NULL || cq->cteList != NIL ||
-		cq->rowMarks != NIL || cq->jointree == NULL || cq->jointree->quals != NULL ||
-		list_length(cq->jointree->fromlist) != 1 || !IsA(linitial(cq->jointree->fromlist), RangeTblRef) ||
-		list_length(cq->rtable) != 1)
-		return false;
-	vrte = linitial_node(RangeTblEntry, cq->rtable);
-	if (vrte->rtekind != RTE_VALUES || vrte->values_lists == NIL || vrte->securityQuals != NIL || vrte->lateral)
-		return false;
-	ncols = list_length(linitial_node(List, vrte->values_lists));
-	foreach_ptr(List, row, vrte->values_lists)
-		foreach_ptr(Node, expr, row)
-			if (!IsA(expr, Const))
-				return false;
-	foreach_node(TargetEntry, te, cq->targetList)
-	{
-		const Node *e = sift_agg_strip_relabel((Node *) te->expr);
-
-		if (te->resjunk)
-			return false;
-		if (IsA(e, Const))
-			continue;
-		if (!IsA(e, Var) || ((const Var *) e)->varno != 1 || ((const Var *) e)->varlevelsup != 0 ||
-			((const Var *) e)->varattno < 1 || ((const Var *) e)->varattno > ncols)
-			return false;
-	}
-	*nrows_out = list_length(vrte->values_lists);
-	return true;
-}
-
 bool
 sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel,
 							RelOptInfo *out, GroupPathExtraData *extra)
@@ -206,7 +145,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 	while ((r = bms_next_member(rels, r)) >= 0)
 	{
 		RelOptInfo *rel = root->simple_rel_array[r];
-		int			nrows = 0;
+		List	   *prows;
 
 		if (map_rel_fn(root, rel, NULL, NULL, NULL))
 		{
@@ -214,10 +153,10 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 				return false;
 			map_rel = rel;
 		}
-		else if (period_rte_nrows(root, planner_rt_fetch(r, root), &nrows))
+		else if (rel != NULL && (prows = sift_agg_scope_period_rel_rows(root, rel)) != NIL)
 		{
 			if (period_rel != NULL || rel->baserestrictinfo != NIL || rel->has_eclass_joins ||
-				rel->lateral_relids != NULL || nrows > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
+				rel->lateral_relids != NULL || list_length(prows) > sift_limit(scope_periods, SCOPE_PERIODS_MAX))
 				return false;
 			period_rel = rel;
 		}
@@ -229,7 +168,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 		no_mp = bms_del_member(no_mp, period_rel->relid);
 	if (bms_num_members(no_mp) < 2 || bms_num_members(no_mp) > 2 + max_joins)
 		return false;
-	if (period_rel != NULL && bms_num_members(no_mp) != 2)
+	if (period_rel != NULL && (bms_num_members(no_mp) != 2 || sift_agg_scope_outer_join(root)))
 		return false;
 	if (list_length(root->join_info_list) > 1 + (period_rel == NULL ? max_joins : 0))
 		return false;
@@ -246,6 +185,7 @@ sift_agg_scope_try_map_each(const SiftScopeOps *scope, PlannerInfo *root, RelOpt
 		for (int pi = 0; pi < nr; pi++)
 		{
 			ScopePlan	p = {.scope = scope,.root = root,.fact = fact,.pairs = root->simple_rel_array[rtis[pi]],
+				.outer = nr == 2 ? sift_agg_scope_outer_join(root) : false,
 				.folded = folded,.period_rel = period_rel,.map_rel = map_rel};
 			bool		dims_ok = true;
 			Relids		dim_relids = NULL;
@@ -871,29 +811,6 @@ sift_agg_scope_map_each_agg(ScopePlan *p, Aggref *written, Aggref *a, SiftAggCal
 		g->restype = written->aggtype;
 		g->fclause = (bmask & 31) + 1;
 		p->spec.map_agg_mask |= UINT32_C(1) << p->spec.naggs;
-		return true;
-	}
-	if (kind == SAGG_COUNT_DISTINCT)
-	{
-		const Node *darg = sift_agg_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr);
-		const Var  *v = darg != NULL && IsA(darg, Var) ? (const Var *) darg : NULL;
-
-		if (v == NULL || sift_agg_scope_index_col(p, v) != p->layout.member_col ||
-			(type_is_collatable(exprType(darg)) && OidIsValid(a->inputcollid) && !get_collation_isdeterministic(a->inputcollid)))
-			return false;
-		if (a->aggfilter != NULL)
-		{
-			const Node *flt = sift_agg_strip_relabel((Node *) a->aggfilter);
-			const NullTest *nt = flt != NULL && IsA(flt, NullTest) ? (const NullTest *) flt : NULL;
-
-			if (nt == NULL || nt->argisrow || nt->nulltesttype != IS_NOT_NULL ||
-				!match_map_val_extract(p, (Node *) nt->arg, &typid))
-				return false;
-		}
-		*g = (SiftAggCall) {.kind = SAGG_COUNT_DISTINCT,.arg = {.attno = rep,.typid = v->vartype},
-			.restype = a->aggtype,.fclause = SCOPE_FCLAUSE_DIST_NOTNULL};
-		p->spec.map_agg_mask |= UINT32_C(1) << p->spec.naggs;
-		p->has_map_distinct_ent = true;
 		return true;
 	}
 	arg = ((TargetEntry *) linitial(a->args))->expr;

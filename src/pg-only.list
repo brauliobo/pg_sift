@@ -145,6 +145,8 @@ agg/scope/marker.h
 agg/scope/match.c
 agg/scope/path.c
 agg/scope/periods.c
+agg/scope/periods_case.c
+agg/scope/periods_int.h
 agg/scope/plan.c
 agg/scope/plan_ext.c
 agg/scope/rewrite.c

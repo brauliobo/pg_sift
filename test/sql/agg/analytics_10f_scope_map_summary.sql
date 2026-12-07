@@ -717,5 +717,34 @@ SELECT * FROM pg_temp.check_10f('P6_int8_lossless_casts_stored', 't_int_cast_10f
 	GROUP BY 1 ORDER BY 1
 $q$, 'stored');
 
+-- Neon Finding 2: LEFT JOIN to VALUES or MATERIALIZED VALUES CTE periods must fall back cleanly with exact PG parity
+SELECT * FROM pg_temp.check_10f('N9_left_join_values_periods_fallback', 't_facts_10f_sift', $q$
+	WITH periods(period, rng) AS (
+		VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))
+	)
+	SELECT p.period, m.k, count(*), round(avg((m.v #>> '{}')::float8)::numeric, 6)
+	FROM t_facts_10f f
+	LEFT JOIN periods p ON f.event_date <@ p.rng
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2
+$q$, 'fallback');
+
+SELECT * FROM pg_temp.check_10f('N9_left_join_mat_values_cte_fallback', 't_facts_10f_sift', $q$
+	WITH periods AS MATERIALIZED (
+		VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]'))
+	)
+	SELECT p.column1, m.k, count(*), round(avg((m.v #>> '{}')::float8)::numeric, 6)
+	FROM t_facts_10f f
+	LEFT JOIN periods p ON f.event_date <@ p.column2
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1, 2 ORDER BY 1 NULLS LAST, 2
+$q$, 'fallback');
+
 DROP TABLE t_int_cast_10f, t_cast_10f, t_empty_key_10f, t_n2_10f, t_n3_10f, t_merge_10f, t_wide_10f, t_facts_10f, t_gm_10f CASCADE;
 RESET TimeZone;

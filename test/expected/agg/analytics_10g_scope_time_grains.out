@@ -640,4 +640,388 @@ BEGIN
 	END IF;
 	RAISE NOTICE 'N1c_overflow_error_parity: ok (sqlstate=%)', sift_err;
 END $$;
-DROP TABLE t_ts_10g, t_facts_10g, t_gm_10g;
+-- Finding 1: day/week + COUNT(DISTINCT entity_id) [FILTER ...] must refuse Sift Scope Summary at plan time (never runtime-fallback to PG Seq Scan)
+CREATE FUNCTION pg_temp.check_no_scope_summary(label text, q text)
+RETURNS TABLE(test_case text, ok boolean) LANGUAGE plpgsql AS $$
+DECLARE
+	p text;
+	plan text := '';
+	sift_rows jsonb;
+	pg_rows jsonb;
+BEGIN
+	SET LOCAL sift.enable_agg = on;
+	FOR p IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
+		plan := plan || p || E'\n';
+	END LOOP;
+	IF plan LIKE '%Sift Scope Summary%' THEN
+		RAISE EXCEPTION '% picked Sift Scope Summary instead of refusing at plan time: %', label, plan;
+	END IF;
+	EXECUTE 'SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), ''[]''::jsonb) FROM (' || q || ') t' INTO sift_rows;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text), ''[]''::jsonb) FROM (' || q || ') t' INTO pg_rows;
+	SET LOCAL sift.enable_agg = on;
+	IF sift_rows IS DISTINCT FROM pg_rows THEN
+		RAISE EXCEPTION '% parity mismatch: sift=% pg=%', label, sift_rows, pg_rows;
+	END IF;
+	RETURN QUERY SELECT label, true;
+END $$;
+SELECT * FROM pg_temp.check_no_scope_summary('F1_day_dist_entity_plan_refusal', $$
+	SELECT date_trunc('day', f.event_date)::date AS d,
+	       count(DISTINCT f.entity_id) AS n_ent,
+	       count(DISTINCT f.entity_id) FILTER (WHERE f.val IS NOT NULL) AS n_ent_flt
+	FROM t_facts_10g f
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-01-31'
+	GROUP BY 1
+	ORDER BY 1
+$$);
+            test_case            | ok 
+---------------------------------+----
+ F1_day_dist_entity_plan_refusal | t
+(1 row)
+
+SELECT * FROM pg_temp.check_no_scope_summary('F1_week_dist_entity_plan_refusal', $$
+	SELECT date_trunc('week', f.event_date)::date AS w,
+	       count(DISTINCT f.entity_id) AS n_ent,
+	       count(DISTINCT f.entity_id) FILTER (WHERE f.val IS NOT NULL) AS n_ent_flt
+	FROM t_facts_10g f
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+	GROUP BY 1
+	ORDER BY 1
+$$);
+            test_case             | ok 
+----------------------------------+----
+ F1_week_dist_entity_plan_refusal | t
+(1 row)
+
+-- Finding 2: CoerceViaIO(CaseExpr(text) -> date) unshifted, omitted ELSE, shifted (+ p.iv), and invalid-date parity
+SELECT * FROM pg_temp.check_10g('F2_coerce_case_text_to_date_unshifted', 't_facts_10g_sift', $$
+	WITH periods(period, rng) AS (
+		VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'))
+	)
+	SELECT p.period,
+	       CAST(CASE
+	         WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN '2025-01-01'
+	         WHEN f.event_date >= '2025-07-01' AND f.event_date <= '2025-09-30' THEN '2025-07-01'
+	         ELSE NULL
+	       END AS date) AS bdate,
+	       count(*) AS n, round(avg(f.val)::numeric, 6) AS a
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, true);
+               test_case               | ok | got_summary 
+---------------------------------------+----+-------------
+ F2_coerce_case_text_to_date_unshifted | t  | t
+(1 row)
+
+SELECT * FROM pg_temp.check_10g('F2_coerce_case_text_to_date_omitted_else', 't_facts_10g_sift', $$
+	SELECT CAST(CASE
+	         WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31' THEN '2025-01-01'
+	         WHEN f.event_date >= '2025-04-01' AND f.event_date <= '2025-06-30' THEN '2025-04-01'
+	       END AS date) AS bdate,
+	       count(*) AS n
+	FROM t_facts_10g f
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1
+	ORDER BY 1
+$$, true);
+                test_case                 | ok | got_summary 
+------------------------------------------+----+-------------
+ F2_coerce_case_text_to_date_omitted_else | t  | t
+(1 row)
+
+SELECT * FROM pg_temp.check_10g('F2_coerce_case_text_to_date_shifted', 't_facts_10g_sift', $$
+	WITH periods AS (
+		SELECT * FROM (VALUES
+			('cur',  daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+			('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 year')
+		) p(period, rng, iv)
+	)
+	SELECT p.period,
+	       CAST((CAST(CASE
+	         WHEN f.event_date >= '2024-01-01' AND f.event_date <= '2024-06-30' THEN '2024-01-01'
+	         WHEN f.event_date >= '2024-07-01' AND f.event_date <= '2024-12-31' THEN '2024-07-01'
+	         WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN '2025-01-01'
+	         WHEN f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31' THEN '2025-07-01'
+	         ELSE NULL::text
+	       END AS date) + p.iv) AS date) AS bdate,
+	       count(*) AS n, round(avg(f.val)::numeric, 6) AS a
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, true);
+              test_case              | ok | got_summary 
+-------------------------------------+----+-------------
+ F2_coerce_case_text_to_date_shifted | t  | t
+(1 row)
+
+-- Adversarial F2: invalid date strings fail closed with exact PG error parity (reachable) & success parity (unreachable)
+SELECT * FROM pg_temp.check_10g('F2_adv_unreachable_invalid_date_fallback', 't_facts_10g_sift', $$
+	WITH periods(period, rng) AS (
+		VALUES ('cur', daterange('2025-01-01', '2025-06-30', '[]'))
+	)
+	SELECT p.period,
+	       CAST(CASE
+	         WHEN f.event_date >= '2026-01-01' AND f.event_date <= '2026-01-31' THEN '2024-02-30'
+	         WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN '2025-01-01'
+	       END AS date) AS bdate,
+	       count(*) AS n
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, false);
+                test_case                 | ok | got_summary 
+------------------------------------------+----+-------------
+ F2_adv_unreachable_invalid_date_fallback | t  | f
+(1 row)
+
+CREATE FUNCTION pg_temp.check_err_10g(label text, q text)
+RETURNS TABLE(test_case text, ok boolean, sqlstate text) LANGUAGE plpgsql AS $$
+DECLARE
+	s1 text := 'OK';
+	s2 text := 'OK';
+BEGIN
+	BEGIN
+		SET LOCAL sift.enable_agg = on;
+		EXECUTE q;
+	EXCEPTION WHEN OTHERS THEN
+		s1 := SQLSTATE;
+	END;
+	BEGIN
+		SET LOCAL sift.enable_agg = off;
+		EXECUTE q;
+	EXCEPTION WHEN OTHERS THEN
+		s2 := SQLSTATE;
+	END;
+	SET LOCAL sift.enable_agg = on;
+	IF s1 IS DISTINCT FROM s2 OR s1 = 'OK' THEN
+		RAISE EXCEPTION '% error parity mismatch: sift=% pg=%', label, s1, s2;
+	END IF;
+	RETURN QUERY SELECT label, true, s1;
+END $$;
+SELECT * FROM pg_temp.check_err_10g('F2_adv_reachable_not_a_date_err', $$
+	SELECT CAST(CASE
+	         WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31' THEN 'not-a-date'
+	         ELSE '2025-04-01'
+	       END AS date) AS bdate,
+	       count(*) AS n
+	FROM t_facts_10g f
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'
+	GROUP BY 1
+$$);
+            test_case            | ok | sqlstate 
+---------------------------------+----+----------
+ F2_adv_reachable_not_a_date_err | t  | 22007
+(1 row)
+
+-- Finding 3: Companion JSONBOID derived label over the same CASE WHEN t >= ... arms
+SELECT * FROM pg_temp.check_10g('F3_companion_jsonb_label_summary', 't_facts_10g_sift', $$
+	WITH periods(period, rng) AS (
+		VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'))
+	)
+	SELECT p.period,
+	       CASE
+	         WHEN (CASE
+	                 WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN 's1'
+	                 WHEN f.event_date >= '2025-07-01' AND f.event_date <= '2025-09-30' THEN 's2'
+	                 ELSE NULL
+	               END) IS NOT NULL
+	         THEN jsonb_build_object(
+	                'name', CASE
+	                          WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN 's1'
+	                          WHEN f.event_date >= '2025-07-01' AND f.event_date <= '2025-09-30' THEN 's2'
+	                          ELSE NULL
+	                        END,
+	                'year', CASE
+	                          WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN 2025
+	                          WHEN f.event_date >= '2025-07-01' AND f.event_date <= '2025-09-30' THEN 2025
+	                          ELSE NULL
+	                        END)
+	         ELSE NULL
+	       END AS meta,
+	       count(*) AS n, round(avg(f.val)::numeric, 6) AS a
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, true);
+            test_case             | ok | got_summary 
+----------------------------------+----+-------------
+ F3_companion_jsonb_label_summary | t  | t
+(1 row)
+
+-- Adversarial F3: raising jsonb_build_object(NULL, 1) and non-time Var fail closed with exact PG parity
+SELECT * FROM pg_temp.check_err_10g('F3_adv_jsonb_null_key_err', $$
+	WITH periods(period, rng) AS (
+		VALUES ('cur', daterange('2025-01-01', '2025-06-30', '[]'))
+	)
+	SELECT p.period,
+	       CASE
+	         WHEN (CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN 's1' END) IS NOT NULL
+	         THEN jsonb_build_object(NULL, 1)
+	         ELSE NULL
+	       END AS meta,
+	       count(*) AS n
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+$$);
+         test_case         | ok | sqlstate 
+---------------------------+----+----------
+ F3_adv_jsonb_null_key_err | t  | 22023
+(1 row)
+
+SELECT * FROM pg_temp.check_10g('F3_adv_non_time_var_fallback', 't_facts_10g_sift', $$
+	WITH periods(period, rng) AS (
+		VALUES ('cur', daterange('2025-01-01', '2025-06-30', '[]'))
+	)
+	SELECT p.period,
+	       jsonb_build_object(
+	         'name', CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN 's1' END,
+	         'ent', f.entity_id
+	       ) AS meta,
+	       count(*) AS n
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, false);
+          test_case           | ok | got_summary 
+------------------------------+----+-------------
+ F3_adv_non_time_var_fallback | t  | f
+(1 row)
+
+-- Neon Blocking Root Cause: unbounded daterange + CASE, and +/-infinity timestamp boundaries
+SELECT * FROM pg_temp.check_10g('N4a_unbounded_daterange_case_fallback', 't_facts_10g_sift', $$
+	WITH periods(period, rng) AS (
+		VALUES ('lo_open', daterange(NULL, '2024-06-30', '[]')),
+		       ('hi_open', daterange('2025-07-01', NULL, '[]'))
+	)
+	SELECT p.period,
+	       CASE
+	         WHEN f.event_date >= '2024-01-01' AND f.event_date <= '2024-12-31' THEN 'y24'
+	         ELSE 'y25'
+	       END AS yr,
+	       count(*) AS n
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, false);
+               test_case               | ok | got_summary 
+---------------------------------------+----+-------------
+ N4a_unbounded_daterange_case_fallback | t  | f
+(1 row)
+
+CREATE TABLE t_inf_10g (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_ts timestamp NOT NULL,
+	val float8
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_inf_10g VALUES
+	(1, 1, '-infinity'::timestamp, 1.0),
+	(2, 1, TIMESTAMP '2025-01-15 12:00:00', 2.0),
+	(3, 1, TIMESTAMP '294276-12-31 23:59:59.999999', 3.0),
+	(4, 1, 'infinity'::timestamp, 4.0);
+VACUUM (FREEZE, ANALYZE) t_inf_10g;
+CREATE INDEX t_inf_10g_sift ON t_inf_10g USING sift_col (id, entity_id, event_ts, val)
+	WITH (key_order = 'entity_id, event_ts', scope = 'group_id: entity_id -> t_gm_10g(entity_id, group_id) using t_gm_10g_active max_multiplicity(3)');
+SELECT * FROM pg_temp.check_10g('N4b_strict_gt_max_ts_inf_fallback', 't_inf_10g_sift', $$
+	SELECT CASE
+	         WHEN f.event_ts > '294276-12-31 23:59:59.999999'::timestamp THEN 'inf'
+	         ELSE 'fin'
+	       END AS seg,
+	       count(*) AS n, sum(f.val) AS s
+	FROM t_inf_10g f
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_ts >= '2025-01-01 00:00:00'::timestamp
+	GROUP BY 1
+	ORDER BY 1
+$$, false);
+             test_case             | ok | got_summary 
+-----------------------------------+----+-------------
+ N4b_strict_gt_max_ts_inf_fallback | t  | f
+(1 row)
+
+SELECT * FROM pg_temp.check_10g('N4c_le_max_ts_else_inf_fallback', 't_inf_10g_sift', $$
+	SELECT CASE
+	         WHEN f.event_ts <= '294276-12-31 23:59:59.999999'::timestamp THEN 'finite'
+	         ELSE 'inf'
+	       END AS seg,
+	       count(*) AS n, sum(f.val) AS s
+	FROM t_inf_10g f
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_ts >= '2025-01-01 00:00:00'::timestamp
+	GROUP BY 1
+	ORDER BY 1
+$$, false);
+            test_case            | ok | got_summary 
+---------------------------------+----+-------------
+ N4c_le_max_ts_else_inf_fallback | t  | f
+(1 row)
+
+SELECT * FROM pg_temp.check_10g('N4d_ge_min_ts_else_neginf_fallback', 't_inf_10g_sift', $$
+	SELECT CASE
+	         WHEN f.event_ts >= '4714-11-24 00:00:00 BC'::timestamp THEN 'finite'
+	         ELSE 'neg_inf'
+	       END AS seg,
+	       count(*) AS n, sum(f.val) AS s
+	FROM t_inf_10g f
+	WHERE f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_ts <= '2025-12-31 00:00:00'::timestamp
+	GROUP BY 1
+	ORDER BY 1
+$$, false);
+             test_case              | ok | got_summary 
+------------------------------------+----+-------------
+ N4d_ge_min_ts_else_neginf_fallback | t  | f
+(1 row)
+
+SELECT * FROM pg_temp.check_10g('F2_map_each_orm_subquery_values_periods', 't_facts_10g_sift', $$
+	WITH periods AS (
+		SELECT * FROM (VALUES
+			('cur',  daterange('2025-07-01', '2025-12-31', '[]')),
+			('prev', daterange('2025-01-01', '2025-06-30', '[]'))
+		) p(period, rng)
+	)
+	SELECT p.period, m.k, count(*) AS n, round(avg((m.v #>> '{}')::float8)::numeric, 6) AS a
+	FROM t_facts_10g f
+	JOIN periods p ON f.event_date <@ p.rng
+	CROSS JOIN LATERAL jsonb_each(f.doc) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2
+	ORDER BY 1, 2
+$$, true);
+                test_case                | ok | got_summary 
+-----------------------------------------+----+-------------
+ F2_map_each_orm_subquery_values_periods | t  | t
+(1 row)
+
+DROP TABLE t_inf_10g, t_ts_10g, t_facts_10g, t_gm_10g;

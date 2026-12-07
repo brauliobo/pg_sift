@@ -391,7 +391,8 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		"time_pl_interval", "time_mi_interval", "timetz_pl_interval", "timetz_mi_interval", "interval_pl_time", "interval_pl_timetz",
 		"interval_pl", "interval_mi", "interval_um", "interval_mul", "interval_div", "mul_d_interval",
 		"justify_days", "justify_hours", "justify_interval", "interval_justify_days", "interval_justify_hours",
-		"interval_justify_interval", "interval_time"};
+		"interval_justify_interval", "interval_time",
+		"text_format", "text_format_nv", "textoverlay", "textoverlay_no_len", "jsonb_set", "jsonb_set_lax", "jsonb_insert"};
 
 	if (strncmp(name, "pg_advisory_", 12) == 0 || strncmp(name, "pg_try_advisory_", 16) == 0)
 		return true;
