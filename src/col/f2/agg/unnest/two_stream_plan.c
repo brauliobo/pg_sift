@@ -428,6 +428,20 @@ same_streams(const SiftAggExt *x, const SiftAggExt *y)
 	return true;
 }
 
+/* Member positions are virtual attribute numbers, including in the shared scan quals. */
+static bool
+same_member_slots(const List *members, const List *base)
+{
+	ListCell *a, *b;
+
+	if (list_length(members) > list_length(base))
+		return false;
+	forboth(a, members, b, base)
+		if (!equal(lfirst(a), lfirst(b)))
+			return false;
+	return true;
+}
+
 static bool
 same_source(const SiftAggState *st, const SiftAggState *base)
 {
@@ -438,7 +452,7 @@ same_source(const SiftAggState *st, const SiftAggState *base)
 
 	if (s->heap != b->heap || s->index != b->index || !same_tests(x, y) || !same_streams(x, y) ||
 		!equal(p->indexqual, bp->indexqual) ||
-		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !equal(p->jmembers, bp->jmembers) ||
+		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !same_member_slots(p->jmembers, bp->jmembers) ||
 		!equal(x->where, y->where) || !same_heap_where(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
 		!equal(x->late_probe, y->late_probe) ||
 		(s->router != NULL) != (b->router != NULL) ||
@@ -710,6 +724,84 @@ bind_dim(StreamArm *arm, const StreamArm *base, const SiftStarDim *a, int d, con
 }
 
 static bool
+filter_dim(const SiftAggExt *x, const SiftStarDim *dim, int d)
+{
+	const SiftAggXDim *xd = &x->dim[d];
+	const SiftAggJoinMode mode = xd->mode;
+
+	return x->on[d] == NIL && xd->nkeys == 1 && xd->kx[0] == 0 && xd->fsrc[0] == SAGG_SRC_ATTR &&
+		(mode == SAGG_J_SEMI_EQUI || (mode == SAGG_J_INNER_EQUI && dim->unique_keys));
+}
+
+static uint64
+key_row(const SiftStarDim *dim, uint64 row)
+{
+	return dim->dense ? sift_star_dense_next(dim, row) : row;
+}
+
+static bool
+in_intersection(const SiftStarDim *const *dims, int n, const SiftStarDim *src, uint32 row)
+{
+	for (int i = 0; i < n; i++)
+		if (dims[i] != src && sift_star_probe_key(dims[i], src, row) == 0)
+			return false;
+	return true;
+}
+
+static bool
+same_intersection(const SiftStarDim *a, const SiftStarDim *const *dims, int n, const SiftStarDim *small)
+{
+	const uint64 aend = a->dense ? a->dcap : a->nrows;
+	const uint64 bend = small->dense ? small->dcap : small->nrows;
+
+	for (uint64 i = key_row(a, 0); i < aend; i = key_row(a, i + 1))
+		if (!sift_star_row_null_key(a, i) && !in_intersection(dims, n, a, i))
+			return false;
+	for (uint64 i = key_row(small, 0); i < bend; i = key_row(small, i + 1))
+		if (!sift_star_row_null_key(small, i) && sift_star_probe_key(a, small, i) == 0 &&
+			in_intersection(dims, n, small, i))
+			return false;
+	return true;
+}
+
+static uint32
+bind_intersection(const StreamArm *arm, const StreamArm *base, const SiftStarDim *a, int d,
+				  const SiftAggPipe *bp, uint32 used)
+{
+	const SiftAggSpec *spec = base->state->spec;
+	const SiftAggExt *x = arm->state->spec->ext, *y = spec->ext;
+	const SiftAggXDim *xd = &x->dim[d];
+	const SiftStarShape *s = &a->shape;
+	const SiftStarDim *dims[SIFT_STAR_MAX_DIMS], *small = NULL;
+	uint32 mask = 0;
+	int n = 0;
+
+	if (xd->npay != 0 || a->nrows > 4096 || !filter_dim(x, a, d))
+		return 0;
+	const SiftAggCol ak = sift_agg_xdim_key_col(xd, 0);
+
+	for (int j = 0; j < y->ndims; j++)
+	{
+		const SiftStarDim *b = bp->dim[j];
+		const SiftStarShape *t = &b->shape;
+
+		if (((used >> j) & 1) || !filter_dim(y, b, j) || s->kcls[0] != t->kcls[0] ||
+			s->null_safe != t->null_safe || s->date_to_ts_mask != t->date_to_ts_mask ||
+			s->dim_date_to_ts_mask != t->dim_date_to_ts_mask)
+			continue;
+		const SiftAggCol bk = sift_agg_xdim_key_col(&y->dim[j], 0);
+
+		if (!same_col(arm, spec, &ak, &bk))
+			continue;
+		mask |= UINT32_C(1) << j;
+		dims[n++] = b;
+		if (small == NULL || b->nrows < small->nrows)
+			small = b;
+	}
+	return n >= 2 && small->nrows <= 4096 && same_intersection(a, dims, n, small) ? mask : 0;
+}
+
+static bool
 bind_dims(StreamArm *arm, const StreamArm *base)
 {
 	const SiftAggExt *x = arm->state->spec->ext, *y = base->state->spec->ext;
@@ -735,10 +827,22 @@ bind_dims(StreamArm *arm, const StreamArm *base)
 			return false;
 		while (j < y->ndims && (((used >> j) & 1) || !bind_dim(arm, base, a, d, bp.dim[j], j)))
 			j++;
-		if (j == y->ndims)
+		if (j < y->ndims)
+			used |= UINT32_C(1) << j;
+		else if (x->ndims == y->ndims)
 			return false;
-		used |= UINT32_C(1) << j;
 	}
+	if (x->ndims < y->ndims)
+		for (int d = 0; d < x->ndims; d++)
+		{
+			const int j = arm->dim[d];
+			const uint32 matched = j < 0 ? 0 : UINT32_C(1) << j;
+			const uint32 group = bind_intersection(arm, base, ap.dim[d], d, &bp, used & ~matched);
+
+			if (j < 0 && group == 0)
+				return false;
+			used |= group;
+		}
 	for (int j = 0; j < y->ndims; j++)
 	{
 		const SiftStarDim *b = bp.dim[j];

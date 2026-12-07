@@ -169,6 +169,26 @@ slot_first(const SiftStarDim *d, uint32 slot, const Cell *k)
 	return 0;
 }
 
+uint32
+sift_star_probe_key(const SiftStarDim *d, const SiftStarDim *src, uint32 row)
+{
+	Assert(d->shape.nkeys == 1 && src->shape.nkeys == 1 && d->shape.kcls[0] == src->shape.kcls[0]);
+	if (sift_star_row_null_key(src, row))
+		return 0;
+	const int64 bits = src->dense ? src->dbase + (int64) row : (int64) src->col[0][row];
+
+	if (d->dense)
+		return src->dense || !src->null[0][row] ? sift_star_dense_row(d, bits) : 0;
+	Cell key = {.i = bits,.isnull = !src->dense && src->null[0][row]};
+
+	if (!key.isnull && src->shape.kcls[0] == SSC_STR)
+	{
+		key.p = src->arena + bits;
+		key.len = src->len[0][row];
+	}
+	return slot_first(d, (uint32) sift_star_row_hash(src, row) & (d->ht_cap - 1), &key);
+}
+
 /* the first row of the key of fact row r (1-based), 0 when there is none or a non-null-safe key has a NULL */
 static uint32
 hash_first(const SiftStarDim *d, const SiftStarProbe *p, uint32 r)

@@ -257,6 +257,8 @@ extern bool sift_star_dim_splits(const SiftStarDim *d, uint32 nparts);
 extern uint32 sift_star_probe_part(const SiftStarShape *sh, const SiftStarProbe *p, uint32 r, uint32 nparts);
 
 /* match[r] = the 1-based first dimension row of the key of fact row r (0: none) for the rows of active; returns the rows that matched. An equi join only */
+/* Probe a single key in its stored form, after any dimension-side conversion. */
+extern uint32 sift_star_probe_key(const SiftStarDim *d, const SiftStarDim *src, uint32 row);
 extern uint32 sift_star_probe(const SiftStarDim *d, const SiftStarProbe *p, uint32 *match);
 /*
  * mask &= the rows the join keeps (inner and semi: those with a match; anti: those without; left: all); gate, when not NULL, are the rows the join applies to: a row that is not in it has no match.

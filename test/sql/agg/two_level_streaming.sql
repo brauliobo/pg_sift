@@ -184,6 +184,37 @@ RESET sift.agg_force;
 DROP VIEW f_nopk_query;
 DROP TABLE f_nopk;
 
+INSERT INTO t_entities SELECT g, 'a', NULL FROM generate_series(5, 44) g;
+INSERT INTO t_group_members SELECT 1, g FROM generate_series(5, 10) g;
+ANALYZE t_entities, t_group_members;
+
+CREATE FUNCTION two_stream_folded_query(membership text DEFAULT 'group_id = 1') RETURNS text LANGUAGE sql AS $$
+SELECT replace(replace(two_stream_query('day', 'f.dim'),
+  'WITH periods', format('WITH selected AS NOT MATERIALIZED (
+    SELECT id FROM t_entities WHERE id IN (
+      SELECT entity_id FROM t_group_members WHERE (%s) AND id <= entity_id)
+  ), periods', membership)),
+  'FROM base CROSS JOIN LATERAL jsonb_to_recordset(doc',
+  'FROM (
+    SELECT f.id, f.entity_id, f.doc, f.dim, p.period, date_trunc(''day'', f.happened)::date AS day
+    FROM t_facts f
+    JOIN selected e ON e.id = f.entity_id
+    JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
+  ) b CROSS JOIN LATERAL jsonb_to_recordset(doc')
+$$;
+SET join_collapse_limit = 1;
+SELECT * FROM two_stream_check(two_stream_folded_query(), 3);
+SELECT * FROM two_stream_check(two_stream_folded_query('group_id = 1 AND entity_id <> 3'), 2);
+SELECT * FROM two_stream_check(two_stream_folded_query('group_id IN (1, 2)'), 2);
+BEGIN;
+UPDATE t_group_members SET entity_id = 1 WHERE group_id = 2;
+SELECT (two_stream_check(two_stream_folded_query('group_id IN (1, 2)'), 2)).parity;
+DELETE FROM t_group_members;
+SELECT * FROM two_stream_check(two_stream_folded_query(), 0);
+ROLLBACK;
+RESET join_collapse_limit;
+DROP FUNCTION two_stream_folded_query(text);
+
 UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"a","pol":"pos","score":9},{"cat":"a","sub":"a","score":null}]}' WHERE id % 199 = 0;
 DELETE FROM t_facts WHERE id % 151 = 0;
 INSERT INTO t_facts (id, entity_id, happened, dim, doc) VALUES (4001, 2, '2025-01-20', NULL, '{}'), (4002, 2, '2025-01-20', NULL, '{"items":[]}');
