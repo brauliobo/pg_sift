@@ -341,5 +341,5 @@ SIFT_PREAGG_VQUAL_MAX_SPANS	maximum date/time OR-of-ANDs spans (32 in col/f2/agg
 ORPHAN_SHM_SLOTS	per-database shared slots (64 in col/f1/track/drop.c) coalescing concurrent orphan-trigger cleanup workers; overflow databases fall back to registering a worker directly without refusing drops
 ORPHAN_RETRY_MAX_US	bounded retry window (30 s in col/f1/track/drop.c) for the orphan-trigger cleanup worker on busy tables; triggers still remaining after 30 s are retried on the next statement firing them
 SIFT_PAG_ENUM_SLOTS	fixed inline element-enum counter slots (4 in col/f2/preagg/v2.h) on SIFT_PCUBE_ELEM_ENUM cells; higher-cardinality columns stay unattached with identical query results
-SIFT_TWO_MAX_JEXPR	maximum cached jexpr slots per arm (8 in agg/unnest/cells_two.h) in Sift Two-Level Aggregate; arms with more bypass two_preagg with identical results
+SIFT_TWO_MAX_JEXPR	maximum cached jexpr slots per arm (32 in agg/unnest/cells_two.h) in Sift Two-Level Aggregate; arms with more bypass two_preagg with identical results
 FOLD_WIN_MAX_PATCHES	bounded granule-window patch batch size (2048 in table/f2/col_delta/fold_idx.c) loaded into resettable wcx per fold window to cap RSS; larger chains process in consecutive windows with identical output

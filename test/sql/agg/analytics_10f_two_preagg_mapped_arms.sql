@@ -619,6 +619,59 @@ WITH (key_order = 'entity_id, event_date',
       buckets = 'doc.items[].score: [6.0, 8.0]');
 SELECT * FROM pg_temp.check_10f_overall('P2_f1_overall_src_id', 0, 0);
 
+-- Two arms share the NULL-sub group in the first two granules. The other four
+-- granules use stored counts with an equivalent key in a different representation.
+SET sift.test_limits = 'f2_granule_rows=2048';
+CREATE TABLE t_10f_key_facts (id int PRIMARY KEY, entity_id int NOT NULL, doc jsonb NOT NULL)
+  WITH (autovacuum_enabled = false);
+INSERT INTO t_10f_key_facts
+SELECT g, CASE WHEN g <= 4096 THEN 1 ELSE 2 END,
+       jsonb_build_object('items', jsonb_build_array(jsonb_build_object(
+         'cat', 'c' || (g % 5), 'sub', CASE WHEN g <= 4096 THEN NULL ELSE 's' || (g % 3) END, 'score', 7.0)))
+FROM generate_series(1, 12288) g;
+VACUUM (FREEZE, ANALYZE) t_10f_key_facts;
+
+CREATE FUNCTION pg_temp.check_10f_id_key(tag text, first_key text, next_key text, preagg int)
+RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
+LANGUAGE sql AS $$
+SELECT * FROM pg_temp.check_10f(tag, format($q$
+SELECT * FROM (
+  WITH items AS (
+    SELECT f.id, CASE WHEN f.entity_id = 1 THEN %s ELSE %s END AS k, i.cat, i.sub, i.score
+    FROM t_10f_key_facts f
+    CROSS JOIN LATERAL (SELECT * FROM jsonb_to_recordset(f.doc -> 'items') AS i(cat text, sub text, score float8)
+                        WHERE i.score IS NOT NULL) i
+  ), arms AS (
+    SELECT id, k, cat, sub, avg(score) AS score FROM items GROUP BY 1, 2, 3, 4
+    UNION ALL
+    SELECT id, k, cat, NULL::text, avg(score) FROM items GROUP BY 1, 2, 3
+  )
+  SELECT cat, sub, k, count(DISTINCT id), avg(score)
+  FROM arms GROUP BY 1, 2, 3
+) grouped WHERE sub IS NULL
+$q$, first_key, next_key), true, preagg, preagg);
+$$;
+
+SET sift.test_create_format1 = off;
+CREATE INDEX t_10f_key_idx ON t_10f_key_facts USING sift_col (id, entity_id, doc)
+WITH (key_order = 'entity_id, id', paths = 'doc.items[]{cat astext, sub astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT * FROM pg_temp.check_10f_id_key('f2_numeric_id_key', $$'1.0000'::numeric$$, $$'1'::numeric$$, 8);
+SELECT * FROM pg_temp.check_10f_id_key('f2_float_id_key', $$'+0.0'::float8$$, $$'-0.0'::float8$$, 8);
+SELECT * FROM pg_temp.check_10f_id_key('f2_nan_id_key', $$'NaN'::float8$$, $$-'NaN'::float8$$, 8);
+
+DROP INDEX t_10f_key_idx;
+SET sift.test_create_format1 = on;
+CREATE INDEX t_10f_key_idx ON t_10f_key_facts USING sift_col (id, entity_id, doc)
+WITH (key_order = 'entity_id, id', paths = 'doc.items[]{cat astext, sub astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT * FROM pg_temp.check_10f_id_key('f1_numeric_id_key', $$'1.0000'::numeric$$, $$'1'::numeric$$, 0);
+SELECT * FROM pg_temp.check_10f_id_key('f1_float_id_key', $$'+0.0'::float8$$, $$'-0.0'::float8$$, 0);
+SELECT * FROM pg_temp.check_10f_id_key('f1_nan_id_key', $$'NaN'::float8$$, $$-'NaN'::float8$$, 0);
+
+DROP TABLE t_10f_key_facts;
+RESET sift.test_limits;
+
 DROP TABLE t_10f_facts, t_10f_lmap, t_10f_group_members, t_10f_entities;
 DROP EXTENSION pg_sift_test;
 RESET sift.enable_agg;

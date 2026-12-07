@@ -220,7 +220,7 @@ sift_hybrid_granule_codec_bad(Relation rel, const SiftPart *part, const SiftGran
 	return bad;
 }
 
-/* Whether a cube of the pre-aggregates reads the dictionary codes of string column c: a dimension or a set of distinct values of it */
+/* Whether a cube of the pre-aggregates reads the dictionary codes of string column c: a dimension, a set of distinct values, or an element enum */
 static bool
 preagg_reads_codes(const SiftHybridCtx *hx, int c)
 {
@@ -228,6 +228,8 @@ preagg_reads_codes(const SiftHybridCtx *hx, int c)
 	{
 		const SiftPreaggCubeDesc *cd = &hx->pa_plan.cube[k];
 
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) && cd->enum_leaf == c)
+			return true;
 		for (int d = 0; d < cd->ndims; d++)
 			if (cd->dim_leaf[d] == c && cd->dim_kind[d] != SIFT_PDIM_NULLFLAG)
 				return true;
@@ -281,6 +283,14 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 			if (part_has_pass[p] && sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR) != NULL)
 				need_pass_dict = true;
 		if (!build_dict_for_col(hx, c, he, total_rows, need_pass_dict))
+			return false;
+	}
+	for (int k = 0; hx->has_preagg && k < hx->pa_plan.ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &hx->pa_plan.cube[k];
+
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) &&
+			(dp->dicts[cd->enum_leaf] == NULL || dp->dicts[cd->enum_leaf]->n > SIFT_PAG_ENUM_SLOTS))
 			return false;
 	}
 	if (hx->in[dom].d.nrows * 4 >= total_rows || hx->in[dom].d.nrows >= 500000 || any_part_has_pass)

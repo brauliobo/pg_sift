@@ -322,5 +322,93 @@ $$) AS c2_joined_granules;
  same preagg=0 two=29 scan=0 scope=f
 (1 row)
 
+CREATE TABLE enum_facts (id int PRIMARY KEY, entity_id int NOT NULL, doc jsonb NOT NULL)
+	WITH (autovacuum_enabled = false);
+CREATE FUNCTION pg_temp.enum_doc(pol text, i int) RETURNS jsonb LANGUAGE sql AS $$
+	SELECT jsonb_build_object('items', jsonb_build_array(
+		jsonb_build_object('cat', 'c' || (i % 6), 'pol', pol, 'score', 7.0)))
+$$;
+INSERT INTO enum_facts
+SELECT i, 1 + (i - 1) / 4096, pg_temp.enum_doc((ARRAY['pos', 'neg'])[1 + i % 2], i)
+FROM generate_series(1, 25000) i;
+VACUUM (FREEZE, ANALYZE) enum_facts;
+CREATE INDEX enum_facts_idx ON enum_facts USING sift_col (id, entity_id, doc)
+WITH (key_order = 'entity_id, id', paths = 'doc.items[]{cat astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+CREATE TEMP VIEW enum_counts AS
+WITH per_fact AS (
+	SELECT f.id, i.cat,
+	       count(f.id) FILTER (WHERE i.pol = 'neg') AS neg,
+	       count(f.id) FILTER (WHERE i.pol = 'neu') AS neu,
+	       count(f.id) FILTER (WHERE i.pol = 'pos') AS pos,
+	       count(f.id) FILTER (WHERE i.pol = 'mixed') AS mixed,
+	       count(f.id) FILTER (WHERE i.pol = 'unknown') AS unknown
+	FROM enum_facts f
+	CROSS JOIN LATERAL (SELECT * FROM jsonb_to_recordset(f.doc -> 'items') AS i(cat text, pol text, score float8)
+		WHERE i.score IS NOT NULL) i
+	GROUP BY f.id, i.cat
+)
+SELECT cat, sum(neg) AS neg, sum(neu) AS neu, sum(pos) AS pos, sum(mixed) AS mixed, sum(unknown) AS unknown
+FROM per_fact GROUP BY cat;
+-- The sorted union moves pos from code 1 to code 2 in both input dictionaries.
+INSERT INTO enum_facts
+SELECT i, 5, pg_temp.enum_doc((ARRAY['neu', 'pos'])[1 + i % 2], i)
+FROM generate_series(25001, 25500) i;
+VACUUM (FREEZE, ANALYZE) enum_facts;
+SELECT sift.col_maintain('enum_facts_idx') AS maintained;
+ maintained 
+------------
+ t
+(1 row)
+
+SELECT sift.col_merge('enum_facts_idx', true) > 0 AS merged;
+ merged 
+--------
+ t
+(1 row)
+
+SELECT count(*) = 0 AS enum_union_clean FROM sift.check('enum_facts_idx', true);
+ enum_union_clean 
+------------------
+ t
+(1 row)
+
+SELECT check_q('SELECT * FROM enum_counts') AS enum_union_parity;
+         enum_union_parity          
+------------------------------------
+ same preagg=0 two=4 scan=0 scope=f
+(1 row)
+
+-- The next union has five values and cannot retain the element enum cube.
+INSERT INTO enum_facts
+SELECT i, 5, pg_temp.enum_doc((ARRAY['mixed', 'unknown'])[1 + i % 2], i)
+FROM generate_series(25501, 26000) i;
+VACUUM (FREEZE, ANALYZE) enum_facts;
+SELECT sift.col_maintain('enum_facts_idx') AS maintained;
+ maintained 
+------------
+ t
+(1 row)
+
+SELECT sift.col_merge('enum_facts_idx', true) > 0 AS merged;
+ merged 
+--------
+ t
+(1 row)
+
+SELECT count(*) = 0 AS enum_overflow_clean FROM sift.check('enum_facts_idx', true);
+ enum_overflow_clean 
+---------------------
+ t
+(1 row)
+
+SELECT check_q('SELECT * FROM enum_counts') AS enum_overflow_parity;
+        enum_overflow_parity        
+------------------------------------
+ same preagg=0 two=4 scan=0 scope=f
+(1 row)
+
+DROP VIEW enum_counts;
+DROP TABLE enum_facts;
 DROP TABLE facts, entity_clusters;
 DROP FUNCTION check_q(text), explain_agg(text), answer(text);

@@ -13,11 +13,11 @@
 #include "parser/parsetree.h"
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
-#include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/typcache.h"
 
+#include "agg/ht/generic.h"
 #include "agg/ht/ht.h"
 #include "agg/two/plan_int.h"
 #include "agg/unnest/cells_two.h"
@@ -516,8 +516,7 @@ sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
 typedef struct TwoIdEnt
 {
 	bool		used;
-	Datum	   *keys;
-	bool	   *isnull;
+	uint32	   *keys;
 	int64	   *adds;
 } TwoIdEnt;
 
@@ -528,53 +527,23 @@ typedef struct TwoIdMap
 	uint64		rewrite_mask;
 	uint32		cap;
 	TwoIdEnt   *slots;
-	Oid		   *typid;
-	int16	   *typlen;
-	bool	   *typbyval;
+	SiftGenKey *intern[SIFT_AGG_MAX_KEYS];
 } TwoIdMap;
 
 static uint64
-id_key_hash(const TwoIdMap *m, const Datum *vals, const bool *isnull)
+id_key_hash(const TwoIdMap *m, const uint32 *keys)
 {
 	uint64		h = 1;
 
 	for (int i = 0; i < m->nkeys; i++)
-	{
-		if (isnull[i])
-			h = sift_fold64(h, 0x9e37);
-		else if (m->typbyval[i])
-			h = sift_fold64(h, (uint64) vals[i]);
-		else if (m->typlen[i] == -1)
-		{
-			struct varlena *p = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(vals[i]));
-
-			h = sift_fold64(h, DatumGetUInt32(hash_any((const unsigned char *) VARDATA_ANY(p), VARSIZE_ANY_EXHDR(p))));
-			if ((Pointer) p != DatumGetPointer(vals[i]))
-				pfree(p);
-		}
-		else
-			h = sift_fold64(h, DatumGetUInt32(hash_any((const unsigned char *) DatumGetPointer(vals[i]), m->typlen[i])));
-	}
+		h = sift_fold64(h, keys[i]);
 	return sift_fmix64(h);
-}
-
-static bool
-id_key_eq(const TwoIdMap *m, const Datum *a, const bool *anull, const Datum *b, const bool *bnull)
-{
-	for (int i = 0; i < m->nkeys; i++)
-	{
-		if (anull[i] != bnull[i])
-			return false;
-		if (!anull[i] && !datumIsEqual(a[i], b[i], m->typbyval[i], m->typlen[i]))
-			return false;
-	}
-	return true;
 }
 
 static void
 id_map_insert(TwoIdMap *m, TwoIdEnt ent)
 {
-	uint32		at = (uint32) id_key_hash(m, ent.keys, ent.isnull) & (m->cap - 1);
+	uint32		at = (uint32) id_key_hash(m, ent.keys) & (m->cap - 1);
 
 	while (m->slots[at].used)
 		at = (at + 1) & (m->cap - 1);
@@ -597,14 +566,8 @@ sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot 
 	m->rewrite_mask = rewrite_mask;
 	m->cap = 64;
 	m->slots = MemoryContextAllocZero(cx, m->cap * sizeof(TwoIdEnt));
-	m->typid = MemoryContextAlloc(cx, Max(nk, 1) * sizeof(Oid));
-	m->typlen = MemoryContextAlloc(cx, Max(nk, 1) * sizeof(int16));
-	m->typbyval = MemoryContextAlloc(cx, Max(nk, 1) * sizeof(bool));
 	for (int i = 0; i < nk; i++)
-	{
-		m->typid[i] = TupleDescAttr(slot->tts_tupleDescriptor, i)->atttypid;
-		get_typlenbyval(m->typid[i], &m->typlen[i], &m->typbyval[i]);
-	}
+		m->intern[i] = sift_genkey_new(cx, getBaseType(spec->key[i].typid), spec->key[i].collid);
 	for (ExecClearTuple(slot); sift_agg_group_next(id_group, slot->tts_values, slot->tts_isnull); ExecClearTuple(slot))
 	{
 		TwoIdEnt	ent = {.used = true};
@@ -618,7 +581,7 @@ sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot 
 			for (uint32 i = 0; i < m->cap; i++)
 				if (m->slots[i].used)
 				{
-					uint32		at = (uint32) id_key_hash(m, m->slots[i].keys, m->slots[i].isnull) & (ncap - 1);
+					uint32		at = (uint32) id_key_hash(m, m->slots[i].keys) & (ncap - 1);
 
 					while (ns[at].used)
 						at = (at + 1) & (ncap - 1);
@@ -628,14 +591,10 @@ sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot 
 			m->slots = ns;
 			m->cap = ncap;
 		}
-		ent.keys = palloc(Max(nk, 1) * sizeof(Datum));
-		ent.isnull = palloc(Max(nk, 1) * sizeof(bool));
+		ent.keys = palloc(Max(nk, 1) * sizeof(uint32));
 		ent.adds = palloc0(na * sizeof(int64));
 		for (int i = 0; i < nk; i++)
-		{
-			ent.isnull[i] = slot->tts_isnull[i];
-			ent.keys[i] = ent.isnull[i] ? (Datum) 0 : datumCopy(slot->tts_values[i], m->typbyval[i], m->typlen[i]);
-		}
+			ent.keys[i] = slot->tts_isnull[i] ? 0 : sift_genkey_intern(m->intern[i], slot->tts_values[i]);
 		for (int j = 0; j < na; j++)
 			if (((rewrite_mask >> j) & 1) && !slot->tts_isnull[nk + j])
 				ent.adds[j] = DatumGetInt64(slot->tts_values[nk + j]);
@@ -649,14 +608,21 @@ sift_two_id_map_drain(MemoryContext cx, const SiftAggSpec *spec, TupleTableSlot 
 void
 sift_two_id_map_apply(const struct TwoIdMap *m, Datum *vals, bool *isnull)
 {
+	uint32		keys[SIFT_AGG_MAX_KEYS];
 	uint32		at;
 
 	if (m == NULL)
 		return;
-	at = (uint32) id_key_hash(m, vals, isnull) & (m->cap - 1);
+	for (int i = 0; i < m->nkeys; i++)
+	{
+		keys[i] = isnull[i] ? 0 : sift_genkey_find(m->intern[i], vals[i]);
+		if (!isnull[i] && keys[i] == 0)
+			return;
+	}
+	at = (uint32) id_key_hash(m, keys) & (m->cap - 1);
 	while (m->slots[at].used)
 	{
-		if (id_key_eq(m, m->slots[at].keys, m->slots[at].isnull, vals, isnull))
+		if (memcmp(m->slots[at].keys, keys, m->nkeys * sizeof(uint32)) == 0)
 		{
 			for (int j = 0; j < m->naggs; j++)
 				if ((m->rewrite_mask >> j) & 1)
