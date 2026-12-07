@@ -414,7 +414,7 @@ sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 		if (leader_only(root, linitial(item)))
 			return "an expression it computes reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->vqual) || leader_only(root, (Node *) s->filter) || leader_only(root, (Node *) s->prune_array) ||
-		(s->ext != NULL && leader_only(root, (Node *) s->ext->test_quals)) ||
+		(s->ext != NULL && (s->ext->test_inits != NIL || leader_only(root, (Node *) sift_agg_ext_exprs(s->ext)))) ||
 		(s->route != NULL && leader_only(root, (Node *) s->route->keys)) ||
 		!is_parallel_safe(root, (Node *) s->indexqual))
 		return "a condition it tests reads a value the leader sets or runs a function that is not parallel safe";

@@ -4,7 +4,7 @@
 
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP included columns require Format 2'; exit 0; fi
 
-plan 25
+plan 37
 node_init cliffs 1 "autovacuum = off
 max_parallel_workers_per_gather = 0"
 node_start cliffs || bail "start failed"
@@ -75,6 +75,51 @@ out=$(parallel_topk "SET plan_cache_mode = force_generic_plan" \
 	"PREPARE best (bigint) AS ${q%3}\$1" \
 	"EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) EXECUTE best(3)")
 check "parallel aggregation binds a generic group limit at execution" test "$out" != "${out//'Group Bound: 3'/}"
+
+
+sql cliffs "CREATE TABLE groups (g int, v float8, doc jsonb)" \
+	"INSERT INTO groups SELECT i % 7, i % 11, jsonb_build_array(jsonb_build_object('qty', i % 9)) FROM generate_series(1, 3000) i" \
+	"CREATE INDEX groups_col ON groups USING sift_col (g, v, doc) WITH (key_order = 'g', preagg = 'off', paths = 'doc[]{qty int4}')" \
+	"CREATE TABLE hashed_groups AS SELECT g, v FROM groups" \
+	"CREATE INDEX ON hashed_groups USING sift_col (g, v) WITH (key_order = 'off', preagg = 'off')" \
+	"VACUUM (FREEZE, ANALYZE) groups, hashed_groups" >/dev/null || bail "parallel safety setup failed"
+matches() { [[ $1 == $2 ]]; }
+for agg in sum avg; do
+	q="SELECT g, $agg(v) FROM groups GROUP BY g ORDER BY g"
+	out=$(parallel_topk "RESET sift.test_agg_par_min_rows" "SET debug_parallel_query = on" "EXPLAIN (VERBOSE, COSTS OFF) $q")
+	check "a streaming $agg can run below Gather" matches "$out" "*Single Copy: true*Custom Scan (Sift Streaming Aggregate)*"
+	out=$(parallel_topk "RESET sift.test_agg_par_min_rows" "SET debug_parallel_query = on" "SET sift.agg_exact_float = on" "EXPLAIN (VERBOSE, COSTS OFF) $q")
+	check "an exact streaming $agg stays in the leader" matches "$out" "Custom Scan (Sift Streaming Aggregate)*"
+
+	arm="SELECT g, $agg(v) FROM hashed_groups GROUP BY g"
+	q="($arm) UNION ALL ($arm)"
+	out=$(parallel_topk "RESET sift.test_agg_par_min_rows" "EXPLAIN (VERBOSE, COSTS OFF) $q")
+	check "a grouped $agg can run in Parallel Append" matches "$out" "*Parallel Append*Custom Scan (Sift Aggregate)*"
+	out=$(parallel_topk "RESET sift.test_agg_par_min_rows" "SET sift.agg_exact_float = on" "EXPLAIN (VERBOSE, COSTS OFF) $q")
+	check "an exact grouped $agg keeps both branches in the leader" matches "$out" "Append*Custom Scan (Sift Aggregate)*sift.agg_exact_float*"
+done
+
+restricted_elem() {
+	parallel_topk "SET debug_parallel_query = on" "CREATE TEMP TABLE leader_only (id int)" \
+		"CREATE FUNCTION pg_temp.qty_ok(qty int) RETURNS bool LANGUAGE plpgsql IMMUTABLE PARALLEL RESTRICTED AS
+		\$\$BEGIN PERFORM FROM leader_only; RETURN qty <> 0; END\$\$" "$@"
+}
+q="SELECT * FROM (SELECT g, count(*) FROM groups CROSS JOIN LATERAL jsonb_to_recordset(doc) e(qty int)
+	WHERE pg_temp.qty_ok(e.qty) GROUP BY g OFFSET 0) a"
+out=$(restricted_elem "EXPLAIN (VERBOSE, COSTS OFF) $q")
+check "a restricted element filter keeps its Sift aggregate in the leader" matches "$out" "Custom Scan (Sift Aggregate)*Parallel Restriction:*not parallel safe*"
+check "the element filter reads its leader-local table" test "$(restricted_elem "SELECT sum(count) FROM ($q) a")" == 2667
+
+sql cliffs "CREATE TABLE outer_fact (id int, v int)" "INSERT INTO outer_fact VALUES (1, 2), (2, NULL)" \
+	"CREATE INDEX outer_fact_col ON outer_fact USING sift_col (id, v, (coalesce(v, 11)))" \
+	"CREATE TABLE outer_dim (id int PRIMARY KEY)" "INSERT INTO outer_dim VALUES (1), (3)" \
+	"VACUUM (FREEZE, ANALYZE) outer_fact, outer_dim" >/dev/null || bail "outer join setup failed"
+q="SELECT coalesce(f.v, 11), count(*) FROM outer_fact f FULL JOIN outer_dim d USING (id) GROUP BY 1 ORDER BY 1"
+out=$(sql cliffs "SET sift.agg_force = on" "EXPLAIN (COSTS OFF) $q" "$q")
+check "a stored non-strict expression preserves the unmatched dimension group" matches "$out" "*Lookup Joins: d (full)*"$'\n2|1\n11|2'
+
+out=$(sql cliffs "SELECT reason FROM sift.explain_why(\$\$SELECT count(*) FROM groups WHERE false\$\$) WHERE arm = 'single'")
+check "a known-empty aggregate input has a refusal reason" matches "$out" "*PostgreSQL proved the input holds no row*"
 
 
 keys=$(printf '%s,' {1..1500})

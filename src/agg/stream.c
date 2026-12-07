@@ -15,8 +15,10 @@
 #include "executor/executor.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -571,6 +573,20 @@ has_covering_proj(const RelOptInfo *out)
 	return false;
 }
 
+static bool
+stream_parallel_safe(const StreamPlan *p, const SiftAggStreamSpec *spec)
+{
+	Node	   *exprs = (Node *) list_make3(p->quals, p->extra->havingQual, p->scan_tlist);
+	bool		safe = p->root->glob->parallelModeOK && p->rel->consider_parallel && !agg_query_has_rls(p->root) &&
+		is_parallel_safe(p->root, exprs) && !agg_node_has_exec_param(exprs);
+
+	if (sift_agg_exact_float)
+		for (int j = 0; safe && j < spec->naggs; j++)
+			safe &= !((spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG) &&
+					  spec->agg[j].val >= 0 && spec->val[spec->agg[j].val].is_f64);
+	return safe;
+}
+
 static void
 stream_try(StreamPlan *p)
 {
@@ -604,10 +620,13 @@ stream_try(StreamPlan *p)
 	sift_agg_source_scan_price(p->root, p->rel, p->src, 0, &open, &scan);
 	const Cost cached = sift_agg_open_cost(p->root, p->rel, &(SiftAggSpec) {.is_table = p->src->is_table,.vqual = p->quals}, p->src->reloid, p->src->is_table);
 	const Cost saving = SIFT_OPEN_OPS * cpu_operator_cost - cached;
+	Path	   *path;
 
 	open -= saving;
 	scan += cpu_tuple_cost * groups - saving;
-	sift_agg_add_path(p->out, &sift_agg_stream_path_methods, sift_agg_forced(open + (scan - open) / Max(groups, 1.0)), sift_agg_forced(scan), groups, p->root->group_pathkeys, priv, NIL);
+	path = sift_agg_make_path(p->out, &sift_agg_stream_path_methods, sift_agg_forced(open + (scan - open) / Max(groups, 1.0)), sift_agg_forced(scan), groups, p->root->group_pathkeys, priv, NIL);
+	path->parallel_safe = stream_parallel_safe(p, &spec);
+	add_path(p->out, path);
 }
 
 void

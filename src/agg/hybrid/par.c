@@ -9,7 +9,6 @@
 #include <math.h>
 
 #include "access/parallel.h"
-#include "catalog/pg_type_d.h"
 #include "executor/nodeAgg.h"
 #include "miscadmin.h"
 #include "optimizer/clauses.h"
@@ -92,16 +91,6 @@ struct HybridAggPar
 	bool		escalated;
 };
 
-static bool
-has_float_sum_avg(const SiftAggSpec *spec)
-{
-	for (int j = 0; j < spec->naggs; j++)
-		if ((spec->agg[j].kind == SAGG_SUM || spec->agg[j].kind == SAGG_AVG) &&
-			(spec->agg[j].arg.typid == FLOAT4OID || spec->agg[j].arg.typid == FLOAT8OID))
-			return true;
-	return false;
-}
-
 void
 sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, const SiftHybridEst *e, SiftHybridDir dir, double cost,
 							 const SiftAggSpec *spec, double groups, List *priv_base, List *exprs, List *scan_tlist, List *having, int ngroup,
@@ -131,7 +120,7 @@ sift_hybrid_agg_add_par_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 	foreach_node(Aggref, a, spec->gen_written)
 		if (sift_agg_gen_serial_why(root, a) != NULL)
 			return;
-	if (sift_agg_exact_float && has_float_sum_avg(spec))
+	if (sift_agg_exact_float && sift_agg_has_float_sum_avg(spec))
 		return;
 	if (sift_agg_par_distinct_why(spec) != NULL)
 		return;

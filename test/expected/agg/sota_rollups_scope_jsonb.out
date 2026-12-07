@@ -90,7 +90,7 @@ SELECT id, why(q) FROM cases ORDER BY id;
   id  |    why     
 ------+------------
  S24  | -
- S25  | other
+ S25  | cost
  S26a | cost
  S26b | cost
  S26c | cost,scope

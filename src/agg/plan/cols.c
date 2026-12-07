@@ -397,6 +397,17 @@ sift_agg_plan_json_test(AggPlan *p, const Expr *test, bool values)
 	return json_vars(p, test, values, true);
 }
 
+static bool
+unmatched_nonstrict(const AggPlan *p, const Expr *e)
+{
+	const SiftAggExt *x = p->xseed;
+
+	for (int d = 0; x != NULL && !p->unmatched_null && d < x->ndims; d++)
+		if (sift_star_preserves_dim(x->dim[d].mode))
+			return agg_node_nonstrict(sift_agg_placeholder_above_join((Node *) e));
+	return false;
+}
+
 /* An expression of the query that is a column of the index (its indexprs entry, which PostgreSQL has built over the same range table entry): the scan reads what the index stored of it */
 static bool
 index_expr_of(const AggPlan *p, const Expr *e, SiftAggCol *out)
@@ -408,7 +419,7 @@ index_expr_of(const AggPlan *p, const Expr *e, SiftAggCol *out)
 		return false;
 	for (int i = 0; i < p->index->ncolumns; i++)
 		if (p->index->indexkeys[i] == 0 && equal(e, list_nth(p->index->indexprs, k++)))
-			return index_column(p, i + 1, typid, out);
+			return !unmatched_nonstrict(p, e) && index_column(p, i + 1, typid, out);
 	return false;
 }
 
@@ -505,7 +516,7 @@ generated_expr_of(AggPlan *p, const Expr *e, SiftAggCol *out)
 	if (!p->generated_loaded)
 		load_generated(p);
 	foreach_ptr(GeneratedColumn, g, p->generated)
-		if (equal(e, g->expr) && column_of(p, (Expr *) g->var, false, out))
+		if (equal(e, g->expr) && !unmatched_nonstrict(p, e) && column_of(p, (Expr *) g->var, false, out))
 			return true;
 	return false;
 }
@@ -710,16 +721,11 @@ expr_may_raise(const AggPlan *p, const Expr *e)
 static bool
 join_derive_ok(const AggPlan *p, const Expr *e)
 {
-	const SiftAggExt *x = p->xseed;
-	bool		preserved = false;
-
-	if (x == NULL)
+	if (p->xseed == NULL)
 		return true;
-	if (sift_agg_ext_piped(x) && !sift_agg_piped_keeps_fact(p) && expr_may_raise(p, e))
+	if (sift_agg_ext_piped(p->xseed) && !sift_agg_piped_keeps_fact(p) && expr_may_raise(p, e))
 		return false;
-	for (int d = 0; d < x->ndims; d++)
-		preserved |= sift_star_preserves_dim(x->dim[d].mode);
-	if (preserved && !p->unmatched_null && agg_node_nonstrict(sift_agg_placeholder_above_join((Node *) e)))
+	if (unmatched_nonstrict(p, e))
 		return false;
 	foreach_ptr(Var, v, pull_var_clause((Node *) e, PVC_RECURSE_PLACEHOLDERS))
 		if (v->varno != p->rel->relid && (p->elem_rel == NULL || v->varno != p->elem_rel->relid))

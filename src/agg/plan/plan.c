@@ -783,13 +783,17 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 	p->spec.serial_because = (num_paths != NULL || (p->spec.ext != NULL && path_avgs > 0)) ? NULL :
 		sift_agg_par_add_path(p->root, p->rel, p->out, &p->spec, &sift_agg_group_path_methods, p->scan_tlist, having, groups, serial_total, sift_agg_forced(extra_startup), child_paths, passes,
 							  outputs_as_written(p));
+	const bool	par_added = !postgres && max_parallel_workers_per_gather > 0 && p->spec.serial_because == NULL;
+
+	/* The serial path can run under an enclosing parallel plan when it has no Gather alternative of its own. */
+	cp->path.parallel_safe = !postgres && !par_added && p->root->parent_root != NULL &&
+		sift_agg_join_parallel_safe(p->root, p->rel, p->out, &p->spec, having, child_paths);
 	p->spec.date_range_raises = false;
 	p->spec.may_raise = !sift_agg_fuse_plan_ok(p->root, &p->spec, &p->spec.date_range_raises);
 	cp->custom_private = list_make3(sift_agg_spec_pack(&p->spec), p->scan_tlist, having);
 	p->spec.proj = p->spec.serial_because = NULL; p->spec.lock_k = 0;
 	sift_agg_arm_priced_spill("single", p->rel->tuples, cp->path.total_cost, sift_agg_normal_cost(p->out, -1), spill, spill > 0 && sift_agg_arms_noted() ? psprintf("%.0f groups need %.0f kB, a hash aggregate gets %zu kB", held, need / 1024, get_hash_memory_limit() / 1024) : NULL);
 	sift_agg_arm_plan_note("single", p, cp->path.total_cost, groups, input_rows);
-	cp->path.parallel_safe = !postgres && sift_agg_join_parallel_safe(p->root, p->rel, p->out, &p->spec, having, child_paths);
 	sift_agg_force_price(&cp->path);
 	add_path(p->out, &cp->path);
 }
@@ -833,9 +837,12 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 {
 	List	   *group_exprs = NIL;
 
-	if (IS_DUMMY_REL(input_rel))
-		return;
 	sift_agg_note_normal(output_rel);
+	if (IS_DUMMY_REL(input_rel))
+	{
+		sift_agg_arm_refused_rows("single", AGG_REFUSE_COST, "PostgreSQL proved the input holds no row", input_rel->tuples);
+		return;
+	}
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
 		group_exprs = sift_agg_group_exprs_of(root);

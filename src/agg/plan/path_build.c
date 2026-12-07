@@ -112,6 +112,7 @@ sift_agg_plan_scan(PlannerInfo *root, CustomPath *best, List *tlist, const Custo
 	cs->scan.plan.targetlist = tlist;
 	cs->scan.scanrelid = 0;
 	cs->flags = best->flags;
+	cs->scan.plan.parallel_safe = best->path.parallel_safe;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_private = best->custom_private;
 	sift_agg_collect_params((Node *) exprs, &cs->custom_exprs);

@@ -508,7 +508,7 @@ sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *sp
 }
 
 static bool
-unsafe_for_workers(PlannerInfo *root, const SiftAggSpec *spec, RelOptInfo *output_rel, List *having)
+unsafe_for_workers(PlannerInfo *root, const SiftAggSpec *spec, const RelOptInfo *output_rel, List *having)
 {
 	return !is_parallel_safe(root, (Node *) spec->indexqual) || !is_parallel_safe(root, (Node *) spec->filter) ||
 		!is_parallel_safe(root, (Node *) output_rel->reltarget->exprs) || !is_parallel_safe(root, (Node *) having);
@@ -543,13 +543,9 @@ par_input(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const Sift
 		.granule_workers = granule_worker_budget(root, rel, spec, groups),
 		.est_groups = groups,.hash_limit = (double) get_hash_memory_limit(),.cost_workers = pick_workers,.cost_arg = pick};
 	for (int j = 0; j < spec->naggs; j++)
-	{
-		const SiftAggCall *a = &spec->agg[j];
-
-		in.has_distinct |= sift_agg_kind_distinct(a->kind);
-		in.float_sum_avg |= (a->kind == SAGG_SUM || a->kind == SAGG_AVG) && sift_agg_class(a->arg.typid) == SAGG_C_F64;
-	}
+		in.has_distinct |= sift_agg_kind_distinct(spec->agg[j].kind);
 	in.has_rls = agg_query_has_rls(root);
+	in.float_sum_avg = sift_agg_has_float_sum_avg(spec);
 	if ((in.hazard = sift_agg_par_distinct_why(spec)) == NULL && OidIsValid(spec->text_indexoid))
 		in.hazard = "the text search of its index runs in one process";
 	else if (in.hazard == NULL && unsafe_for_workers(root, spec, output_rel, having))
@@ -973,24 +969,15 @@ sift_agg_join_parallel_safe(PlannerInfo *root, const RelOptInfo *rel, const RelO
 {
 	if (!root->glob->parallelModeOK || !rel->consider_parallel || agg_query_has_rls(root) ||
 		OidIsValid(spec->text_indexoid) || spec->nparts > 0 || spec->proj != NULL ||
-		sift_agg_spec_expr_serial_why(root, spec) != NULL ||
-		unsafe_for_workers(root, spec, unconstify(RelOptInfo *, output_rel), having) ||
+		(sift_agg_exact_float && sift_agg_has_float_sum_avg(spec)) || sift_agg_spec_serial_why(root, spec) != NULL ||
+		unsafe_for_workers(root, spec, output_rel, having) ||
 		agg_node_has_exec_param((Node *) list_make3(spec->indexqual, output_rel->reltarget->exprs, having)))
 		return false;
 	foreach_node(Aggref, a, spec->gen_written)
 		if (sift_agg_gen_serial_why(root, a) != NULL)
 			return false;
-	if (spec->ext != NULL)
-	{
-		const SiftAggExt *x = spec->ext;
-		List	   *ex = list_make5(x->kexpr, x->jexpr, x->resid, x->where, x->heap_where);
-
-		if ((x->unnest && spec->is_table) || !is_parallel_safe(root, (Node *) ex) || agg_node_has_exec_param((Node *) ex))
-			return false;
-		for (int d = 0; d < x->ndims; d++)
-			if (!is_parallel_safe(root, (Node *) x->on[d]) || agg_node_has_exec_param((Node *) x->on[d]))
-				return false;
-	}
+	if (spec->ext != NULL && spec->ext->unnest && spec->is_table)
+		return false;
 	foreach_ptr(Path, child, child_paths)
 		if (!child->parallel_safe || child->param_info != NULL)
 			return false;

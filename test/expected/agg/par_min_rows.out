@@ -1,6 +1,5 @@
 -- sift.test_agg_par_min_rows: a parallel aggregate scan takes the workers the settings allow on a table far under the rows and granules a plan needs to launch them, and
 -- its rows are those of the heap plan (sift.agg_force: the forced scan is priced, and the heap plan with workers is cheaper on so few rows). Without the setting the same small scan is not a parallel Sift Aggregate node.
-SET sift.test_create_format1 = off;
 SET client_min_messages = warning;
 SET jit = off;
 SET parallel_setup_cost = 0;

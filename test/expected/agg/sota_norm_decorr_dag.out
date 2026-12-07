@@ -82,12 +82,12 @@ SELECT id, pushed(q) FROM cases ORDER BY id;
 
 -- 3. diagnostics: the refusal slugs of every arm sift.explain_why plans
 SELECT id, why(q) FROM cases ORDER BY id;
-  id  |  why  
-------+-------
+  id  |    why    
+------+-----------
  S07  | cost
- S08a | cost
+ S08a | aggregate
  S08b | cost
- S09a | other
+ S09a | join
  S09b | cost
  S10a | other
  S10b | cost
