@@ -40,5 +40,12 @@ extern bool sift_cte_left_join_quals_ok(const JoinExpr *j);
 extern bool sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable, struct HTAB *folded_cache);
 extern bool sift_cte_series_nonempty(const Query *q, const List *outer_queries);
 extern bool sift_cte_series_query_safe(const Query *q, const List *outer_queries);
+extern bool sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node *c,
+									 Index reader_varno, const RangeTblEntry *fn_rte, int depth,
+									 const Bitmapset *tvars, const List *safe_queries);
+extern void sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack,
+									   const Query *owner, const char *name,
+									   bool whole, uint8 *rt_flags, int nrtable,
+									   List **barriers_out);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

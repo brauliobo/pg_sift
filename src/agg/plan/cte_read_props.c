@@ -13,6 +13,7 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/prep.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
@@ -479,16 +480,20 @@ sift_cte_left_join_quals_ok(const JoinExpr *j)
 }
 
 static bool
-window_quals_safe(Node *quals)
+quals_have_vars(Node *quals, bool level0_only)
 {
-	if (agg_node_has_outer_ref(quals, 0) || sift_cte_planner_replaces(quals, NULL) ||
-		contain_volatile_functions(quals))
-		return false;
 	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
 		if (IsA(c, Const) ? (((const Const *) c)->constisnull || !DatumGetBool(((const Const *) c)->constvalue))
-						  : !contain_var_clause(c))
+						  : (level0_only ? !contain_vars_of_level(c, 0) : !contain_var_clause(c)))
 			return false;
 	return true;
+}
+
+static bool
+window_quals_safe(Node *quals)
+{
+	return !agg_node_has_outer_ref(quals, 0) && !sift_cte_planner_replaces(quals, NULL) &&
+		!contain_volatile_functions(quals) && quals_have_vars(quals, false);
 }
 
 bool
@@ -569,4 +574,226 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 		(q->rowMarks == NIL && q->setOperations == NULL && !sift_cte_planner_replaces((Node *) q->targetList, NULL) &&
 		 !sift_cte_planner_replaces(q->havingQual, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0);
 	return true;
+}
+
+static bool
+rel_unnullable_in_from(const Node *n, Index rti)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblRef))
+		return ((const RangeTblRef *) n)->rtindex == (int) rti;
+	if (IsA(n, FromExpr))
+	{
+		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
+			if (rel_unnullable_in_from(item, rti))
+				return true;
+		return false;
+	}
+	return IsA(n, JoinExpr) &&
+		((((const JoinExpr *) n)->jointype == JOIN_INNER &&
+		  (rel_unnullable_in_from(((const JoinExpr *) n)->larg, rti) || rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti))) ||
+		 ((((const JoinExpr *) n)->jointype == JOIN_LEFT || ((const JoinExpr *) n)->jointype == JOIN_SEMI || ((const JoinExpr *) n)->jointype == JOIN_ANTI) &&
+		  rel_unnullable_in_from(((const JoinExpr *) n)->larg, rti)) ||
+		 (((const JoinExpr *) n)->jointype == JOIN_RIGHT && rel_unnullable_in_from(((const JoinExpr *) n)->rarg, rti)));
+}
+
+typedef struct RemapReaderCx { const Query *body; Index reader_varno; int depth; bool ok; } RemapReaderCx;
+typedef struct ExistsVarsCx { int depth; bool ok; } ExistsVarsCx;
+
+static Node *
+remap_reader_vars_mutator(Node *n, RemapReaderCx *cx)
+{
+	if (n == NULL || !cx->ok)
+		return NULL;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		const TargetEntry *te = ((int) v->varlevelsup == cx->depth && v->varno == cx->reader_varno && v->varattno > 0)
+			? get_tle_by_resno(cx->body->targetList, v->varattno) : NULL;
+
+		return (te == NULL || te->resjunk) ? ((cx->ok = false), NULL) : copyObject((Node *) te->expr);
+	}
+	return (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query)) ? ((cx->ok = false), NULL)
+		: expression_tree_mutator(n, remap_reader_vars_mutator, cx);
+}
+
+static bool
+exists_vars_at_depth_walker(Node *n, ExistsVarsCx *cx)
+{
+	if (n == NULL || !cx->ok)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Var))
+		return ((int) ((const Var *) n)->varlevelsup != cx->depth || ((const Var *) n)->varattno <= 0 ||
+				!bms_is_empty(((const Var *) n)->varnullingrels)) ? ((cx->ok = false), true) : false;
+	if (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query) || IsA(n, Aggref) ||
+		IsA(n, WindowFunc) || IsA(n, GroupingFunc) || IsA(n, PlaceHolderVar))
+		return (cx->ok = false), true;
+	return expression_tree_walker(n, exists_vars_at_depth_walker, cx);
+}
+
+static bool
+match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte, int depth,
+			  const RangeTblEntry *er, int er_depth, const Bitmapset *tvars)
+{
+	const RangeTblFunction *rd_rtf, *er_rtf;
+	const FuncExpr *rd_fn, *er_fn;
+	RemapReaderCx rcx = {.body = body, .reader_varno = reader_varno, .depth = depth, .ok = true};
+	ExistsVarsCx ecx = {.depth = er_depth, .ok = true};
+	Node	   *remapped_args, *er_args;
+	Relids		rvars;
+	bool		args_match;
+
+	if (fn_rte == NULL || er == NULL || fn_rte->rtekind != RTE_FUNCTION || er->rtekind != RTE_FUNCTION ||
+		fn_rte->securityQuals != NIL || er->securityQuals != NIL || fn_rte->funcordinality != er->funcordinality ||
+		list_length(fn_rte->functions) != 1 || list_length(er->functions) != 1)
+		return false;
+	rd_rtf = linitial_node(RangeTblFunction, fn_rte->functions);
+	er_rtf = linitial_node(RangeTblFunction, er->functions);
+	if (rd_rtf->funcparams != NULL || er_rtf->funcparams != NULL || rd_rtf->funccolcount != er_rtf->funccolcount ||
+		!equal(rd_rtf->funccolnames, er_rtf->funccolnames) || !equal(rd_rtf->funccoltypes, er_rtf->funccoltypes) ||
+		!equal(rd_rtf->funccoltypmods, er_rtf->funccoltypmods) || !equal(rd_rtf->funccolcollations, er_rtf->funccolcollations) ||
+		!IsA(rd_rtf->funcexpr, FuncExpr) || !IsA(er_rtf->funcexpr, FuncExpr))
+		return false;
+	rd_fn = (const FuncExpr *) rd_rtf->funcexpr;
+	er_fn = (const FuncExpr *) er_rtf->funcexpr;
+	if (rd_fn->funcid != er_fn->funcid || rd_fn->funcresulttype != er_fn->funcresulttype ||
+		rd_fn->funccollid != er_fn->funccollid || rd_fn->inputcollid != er_fn->inputcollid || rd_fn->funcvariadic != er_fn->funcvariadic)
+		return false;
+	remapped_args = remap_reader_vars_mutator((Node *) rd_fn->args, &rcx);
+	if (!rcx.ok || !sift_cte_fold_consts(remapped_args, &remapped_args))
+		return false;
+	rvars = pull_varnos(NULL, remapped_args);
+	args_match = bms_is_subset(rvars, tvars);
+	bms_free(rvars);
+	exists_vars_at_depth_walker((Node *) er_fn->args, &ecx);
+	if (!args_match || !ecx.ok)
+		return false;
+	er_args = copyObject((Node *) er_fn->args);
+	IncrementVarSublevelsUp(er_args, -er_depth, er_depth);
+	return sift_cte_fold_consts(er_args, &er_args) && equal(er_args, remapped_args);
+}
+
+bool
+sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node *c,
+						 Index reader_varno, const RangeTblEntry *fn_rte, int depth,
+						 const Bitmapset *tvars, const List *safe_queries)
+{
+	const SubLink *sl = IsA(c, SubLink) ? (const SubLink *) c : NULL;
+	const Query *sq, *cur;
+	const RangeTblEntry *er = NULL;
+	int			path_rtis[4], path_len = 0, r = -1;
+	Query	   *chk_sq, *cq;
+
+	if (sl == NULL || bms_is_empty(tvars) || sl->subLinkType != EXISTS_SUBLINK ||
+		sl->testexpr != NULL || sl->subselect == NULL || !IsA(sl->subselect, Query))
+		return false;
+	while ((r = bms_next_member(tvars, r)) >= 0)
+		if (r < 1 || r > list_length(body->rtable) || rt_fetch(r, body->rtable)->rtekind == RTE_JOIN ||
+			!rel_unnullable_in_from((const Node *) body->jointree, (Index) r))
+			return false;
+	cur = sq = (const Query *) sl->subselect;
+	for (int hop = 0; hop < lengthof(path_rtis); hop++)
+	{
+		Node	   *n;
+		int			rti;
+		const RangeTblEntry *rte;
+
+		if (cur == NULL || cur->commandType != CMD_SELECT || cur->hasModifyingCTE || cur->hasRowSecurity ||
+			cur->setOperations != NULL || cur->limitCount != NULL || cur->limitOffset != NULL ||
+			cur->cteList != NIL || cur->rowMarks != NIL || cur->hasTargetSRFs || cur->hasWindowFuncs ||
+			cur->hasAggs || cur->groupClause != NIL || cur->groupingSets != NIL || cur->havingQual != NULL ||
+			cur->distinctClause != NIL || cur->jointree == NULL ||
+			list_length(cur->jointree->fromlist) != 1 || !quals_have_vars(cur->jointree->quals, true))
+			return false;
+		for (n = linitial(cur->jointree->fromlist); IsA(n, JoinExpr); n = ((const JoinExpr *) n)->larg)
+			if (((const JoinExpr *) n)->jointype != JOIN_LEFT)
+				return false;
+		if (!IsA(n, RangeTblRef) || (rti = ((const RangeTblRef *) n)->rtindex) < 1 || rti > list_length(cur->rtable))
+			return false;
+		path_rtis[path_len++] = rti;
+		rte = rt_fetch(rti, cur->rtable);
+		if (rte->rtekind == RTE_FUNCTION) { er = rte; break; }
+		if (rte->rtekind != RTE_SUBQUERY || rte->subquery == NULL || rte->securityQuals != NIL)
+			return false;
+		cur = rte->subquery;
+	}
+	if (!match_srf_rte(body, reader_varno, fn_rte, depth, er, path_len, tvars))
+		return false;
+	cq = chk_sq = copyObject(unconstify(Query *, sq));
+	for (int i = 0; i < path_len - 1; i++)
+		cq = rt_fetch(path_rtis[i], cq->rtable)->subquery;
+	rt_fetch(path_rtis[path_len - 1], cq->rtable)->functions = NIL;
+	return !contain_volatile_functions((Node *) chk_sq) && !agg_query_has_extern_param((Node *) chk_sq) &&
+		!agg_cte_body_expr_may_raise_stack(parents_top_first, unconstify(Query *, body), (Node *) list_make1(chk_sq), safe_queries);
+}
+
+static void
+mat_barrier_from_walk(const Query *q, const List *stack, const Node *n, const Query *owner, const char *name,
+					  const Bitmapset *qvars, uint8 keep_flags, uint8 *rt_flags, int nrtable, List **barriers_out)
+{
+	if (n == NULL)
+		return;
+	if (IsA(n, RangeTblRef))
+	{
+		const int	rti = ((const RangeTblRef *) n)->rtindex;
+		const RangeTblEntry *rte = (rti >= 1 && rti <= nrtable && rt_flags[rti] == 0) ? rt_fetch(rti, q->rtable) : NULL;
+		CommonTableExpr *cte = NULL;
+
+		if (rte == NULL || rte->rtekind != RTE_CTE || rte->self_reference || rte->securityQuals != NIL ||
+			rte->lateral || rte->ctelevelsup >= (Index) list_length(stack))
+			return;
+		foreach_node(CommonTableExpr, c, list_nth_node(Query, stack, rte->ctelevelsup)->cteList)
+			if (strcmp(c->ctename, rte->ctename) == 0) { cte = c; break; }
+		if (cte == NULL || cte->cterecursive || (list_nth(stack, rte->ctelevelsup) == owner && strcmp(cte->ctename, name) == 0) ||
+			sift_cte_inlined(cte) || !(cte->ctematerialized == CTEMaterializeAlways ||
+									   (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount > 1)) ||
+			(!bms_is_empty(qvars) && (bms_num_members(qvars) != 1 || !bms_is_member(rti, qvars))))
+			return;
+		rt_flags[rti] = keep_flags;
+		if (barriers_out != NULL)
+			*barriers_out = list_append_unique_ptr(*barriers_out, cte);
+	}
+	else if (IsA(n, FromExpr) && list_length(((const FromExpr *) n)->fromlist) == 1)
+		mat_barrier_from_walk(q, stack, linitial(((const FromExpr *) n)->fromlist), owner, name, qvars, keep_flags, rt_flags, nrtable, barriers_out);
+	else if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+		const Node *sides[2] = {(j->jointype == JOIN_LEFT || j->jointype == JOIN_FULL) ? j->larg : NULL,
+			(j->jointype == JOIN_RIGHT || j->jointype == JOIN_FULL) ? j->rarg : NULL}, *other[2] = {j->rarg, j->larg};
+
+		for (int i = 0; i < 2; i++)
+			if (sides[i] != NULL)
+			{
+				Relids rels = get_relids_in_jointree(unconstify(Node *, other[i]), true, true);
+
+				if (!bms_overlap(qvars, rels))
+					mat_barrier_from_walk(q, stack, sides[i], owner, name, qvars, keep_flags, rt_flags, nrtable, barriers_out);
+				bms_free(rels);
+			}
+	}
+}
+
+void
+sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, const Query *owner,
+						   const char *name, bool whole, uint8 *rt_flags, int nrtable, List **barriers_out)
+{
+	Node	   *quals = f->jointree != NULL ? f->jointree->quals : NULL;
+	Relids		qvars;
+
+	if (q->commandType != CMD_SELECT || q->limitCount != NULL || q->limitOffset != NULL ||
+		f->havingQual != NULL || q->havingQual != NULL || q->setOperations != NULL ||
+		q->rowMarks != NIL || q->hasTargetSRFs || quals == NULL ||
+		agg_node_has_outer_ref(quals, 0) || agg_node_has_param(quals) ||
+		sift_cte_planner_replaces(quals, NULL) || contain_volatile_functions(quals) ||
+		agg_node_may_raise(quals) || !quals_have_vars(quals, false))
+		return;
+	qvars = pull_varnos(NULL, quals);
+	mat_barrier_from_walk(q, stack, (const Node *) f->jointree, owner, name, qvars,
+						  RT_UNCOND | (whole ? RT_WHOLE : 0) |
+						  (!sift_cte_planner_replaces((Node *) q->targetList, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0),
+						  rt_flags, nrtable, barriers_out);
+	bms_free(qvars);
 }

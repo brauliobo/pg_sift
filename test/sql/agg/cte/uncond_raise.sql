@@ -489,7 +489,18 @@ INSERT INTO win_cases VALUES
 	      SELECT 1 AS k, sum(v)::bigint AS sv FROM c GROUP BY a
 	      UNION ALL
 	      SELECT 2 AS k, sum(v)::bigint AS sv FROM c GROUP BY b
-	    ) g ON g.k = ad.k$q$);
+	    ) g ON g.k = ad.k$q$),
+	('neg: inner lateral ON true EC-contradictory WHERE',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.id, e.a, e.items FROM ev_win e
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         )
+	    SELECT it.k, count(c.a)::bigint AS n
+	    FROM c INNER JOIN LATERAL (
+	      SELECT k, v FROM jsonb_to_recordset(c.items) AS x(k text, v int) WHERE v = 1 AND v = 2
+	    ) it ON true GROUP BY it.k
+	    UNION ALL
+	    SELECT NULL::text, count(c.a)::bigint FROM c WHERE c.a = 1$q$);
 
 SELECT label, p.cte_scans, p.agg_scans >= 2 AS used_sift,
        outcome(q, false) = outcome(q, true) AS same_ok
@@ -509,6 +520,223 @@ SELECT label, shared_copy(q) AS shared_copy,
 FROM win_cases
 ORDER BY label COLLATE "C";
 DELETE FROM ev_win WHERE id = 99999;
+
+-- 6. Fix 2b (multi-table EXISTS sharing same SRF) + Micro-Fix D (materialized CTE Scan barrier)
+CREATE TABLE ev_win_dim (id int PRIMARY KEY, kind text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO ev_win_dim VALUES (1, 'ka'), (2, 'kb'), (3, 'ka'), (4, 'kb');
+CREATE TABLE ev_win_maps (kind text NOT NULL, k text NOT NULL, m text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO ev_win_maps VALUES ('ka', 'k0', 'k0'), ('kb', 'k1', 'k1');
+ANALYZE ev_win_dim, ev_win_maps;
+
+CREATE FUNCTION cte_scan_count(q text, cname text) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE l text; n int := 0;
+BEGIN
+	PERFORM set_config('sift.enable_agg', 'on', true);
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ ('CTE Scan on ' || cname || '\M') THEN n := n + 1; END IF;
+	END LOOP;
+	RETURN n;
+END $$;
+
+CREATE TABLE cte_fix_cases (label text PRIMARY KEY, cname text NOT NULL, q text NOT NULL);
+INSERT INTO cte_fix_cases VALUES
+	('fix2b pos: multi-table EXISTS same SRF', 'base_facts',
+	 $q$WITH base_facts AS (
+	           SELECT e.id, e.a, e.b, e.items, dim.kind
+	           FROM ev_win e
+	           INNER JOIN ev_win_dim dim ON dim.id = e.a
+	           WHERE EXISTS (
+	             SELECT 1
+	             FROM LATERAL (
+	               SELECT it.k, it.v
+	               FROM jsonb_to_recordset(e.items) AS it(k text, v int)
+	               WHERE it.v IS NOT NULL
+	             ) o
+	             LEFT JOIN LATERAL (
+	               SELECT m.m FROM ev_win_maps m
+	               WHERE m.kind = dim.kind AND m.k = o.k
+	               LIMIT 1
+	             ) rm ON true
+	             WHERE COALESCE(rm.m, o.k) = 'k0'
+	           )
+	         ),
+	         mapped_rows AS MATERIALIZED (
+	           SELECT bf.a, o.v
+	           FROM base_facts bf
+	           INNER JOIN LATERAL (
+	             SELECT it.k, it.v
+	             FROM jsonb_to_recordset(bf.items) AS it(k text, v int)
+	             WHERE it.v IS NOT NULL
+	           ) o ON true
+	           WHERE o.k = 'k0'
+	         )
+	    SELECT a, sum(v)::bigint AS sv FROM mapped_rows GROUP BY a
+	    UNION ALL
+	    SELECT bf.a, sum(o.v)::bigint FROM base_facts bf
+	    INNER JOIN LATERAL (
+	      SELECT it.k, it.v
+	      FROM jsonb_to_recordset(bf.items) AS it(k text, v int)
+	      WHERE it.v IS NOT NULL
+	    ) o ON true
+	    GROUP BY bf.a$q$),
+	('fix2b neg: extra raising expr in EXISTS', 'base_facts',
+	 $q$WITH base_facts AS (
+	           SELECT e.id, e.a, e.b, e.items, dim.kind
+	           FROM ev_win e
+	           INNER JOIN ev_win_dim dim ON dim.id = e.a
+	           WHERE EXISTS (
+	             SELECT 1
+	             FROM LATERAL (
+	               SELECT it.k, it.v
+	               FROM jsonb_to_recordset(e.items) AS it(k text, v int)
+	               WHERE it.v IS NOT NULL
+	             ) o
+	             LEFT JOIN LATERAL (
+	               SELECT m.m FROM ev_win_maps m
+	               WHERE m.kind = dim.kind AND m.k = o.k
+	               LIMIT 1
+	             ) rm ON true
+	             WHERE (1 / o.v) > 0 AND COALESCE(rm.m, o.k) = 'k0'
+	           )
+	         )
+	    SELECT bf.a, sum(o.v)::bigint FROM base_facts bf
+	    INNER JOIN LATERAL (
+	      SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
+	    ) o ON true
+	    GROUP BY bf.a
+	    UNION ALL
+	    SELECT bf.a, count(*)::bigint FROM base_facts bf
+	    INNER JOIN LATERAL (
+	      SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
+	    ) o ON true
+	    GROUP BY bf.a$q$),
+	('fix2b neg: mismatched SRF coltype in EXISTS', 'base_facts',
+	 $q$WITH base_facts AS (
+	           SELECT e.id, e.a, e.b, e.items, dim.kind
+	           FROM ev_win e
+	           INNER JOIN ev_win_dim dim ON dim.id = e.a
+	           WHERE EXISTS (
+	             SELECT 1
+	             FROM LATERAL (
+	               SELECT it.k, it.v
+	               FROM jsonb_to_recordset(e.items) AS it(k text, v text)
+	               WHERE it.v IS NOT NULL
+	             ) o
+	             LEFT JOIN LATERAL (
+	               SELECT m.m FROM ev_win_maps m
+	               WHERE m.kind = dim.kind AND m.k = o.k
+	               LIMIT 1
+	             ) rm ON true
+	             WHERE COALESCE(rm.m, o.k) = 'k0'
+	           )
+	         )
+	    SELECT bf.a, sum(o.v)::bigint FROM base_facts bf
+	    INNER JOIN LATERAL (
+	      SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
+	    ) o ON true
+	    GROUP BY bf.a
+	    UNION ALL
+	    SELECT bf.a, count(*)::bigint FROM base_facts bf
+	    INNER JOIN LATERAL (
+	      SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
+	    ) o ON true
+	    GROUP BY bf.a$q$),
+	('microd pos: mat CTE barrier outer WHERE', 'inner_cte',
+	 $q$WITH inner_cte AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, e.items
+	           FROM ev_win e
+	           WHERE (e.items -> 0 ->> 'v')::int > 0
+	         ),
+	         shared_rows AS (
+	           SELECT i.id, i.a, i.b, sum(it.v)::bigint AS sv
+	           FROM inner_cte i
+	           CROSS JOIN LATERAL jsonb_to_recordset(i.items) AS it(k text, v int)
+	           GROUP BY i.id, i.a, i.b
+	         ),
+	         peer_agg AS MATERIALIZED (
+	           SELECT s.a, count(*) AS peers FROM shared_rows s WHERE s.b = 'b1' GROUP BY s.a
+	         )
+	    SELECT s.id, s.a, s.sv, p.peers
+	    FROM shared_rows s LEFT JOIN peer_agg p ON p.a = s.a
+	    WHERE s.b = 'b0' AND s.a IS NOT NULL$q$),
+	('microd neg: outer LIMIT 1', 'inner_cte',
+	 $q$WITH inner_cte AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, e.items
+	           FROM ev_win e
+	           WHERE (e.items -> 0 ->> 'v')::int > 0
+	         ),
+	         shared_rows AS (
+	           SELECT i.id, i.a, i.b, sum(it.v)::bigint AS sv
+	           FROM inner_cte i
+	           CROSS JOIN LATERAL jsonb_to_recordset(i.items) AS it(k text, v int)
+	           GROUP BY i.id, i.a, i.b
+	         ),
+	         peer_agg AS MATERIALIZED (
+	           SELECT s.a, count(*) AS peers FROM shared_rows s WHERE s.b = 'b1' GROUP BY s.a
+	         )
+	    SELECT s.id, s.a, s.sv, p.peers
+	    FROM shared_rows s LEFT JOIN peer_agg p ON p.a = s.a
+	    WHERE s.b = 'b0'
+	    ORDER BY s.id LIMIT 1$q$),
+	('microd neg: outer WHERE false', 'inner_cte',
+	 $q$WITH inner_cte AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, e.items
+	           FROM ev_win e
+	           WHERE (e.items -> 0 ->> 'v')::int > 0
+	         ),
+	         shared_rows AS (
+	           SELECT i.id, i.a, i.b, sum(it.v)::bigint AS sv
+	           FROM inner_cte i
+	           CROSS JOIN LATERAL jsonb_to_recordset(i.items) AS it(k text, v int)
+	           GROUP BY i.id, i.a, i.b
+	         ),
+	         peer_agg AS MATERIALIZED (
+	           SELECT s.a, count(*) AS peers FROM shared_rows s WHERE s.b = 'b1' GROUP BY s.a
+	         )
+	    SELECT s.id, s.a, s.sv, p.peers
+	    FROM shared_rows s LEFT JOIN peer_agg p ON p.a = s.a
+	    WHERE false$q$),
+	('microd neg: outer raising WHERE div0', 'inner_cte',
+	 $q$WITH inner_cte AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, e.items
+	           FROM ev_win e
+	           WHERE (e.items -> 0 ->> 'v')::int > 0
+	         ),
+	         shared_rows AS (
+	           SELECT i.id, i.a, i.b, sum(it.v)::bigint AS sv
+	           FROM inner_cte i
+	           CROSS JOIN LATERAL jsonb_to_recordset(i.items) AS it(k text, v int)
+	           GROUP BY i.id, i.a, i.b
+	         ),
+	         peer_agg AS MATERIALIZED (
+	           SELECT s.a, count(*) AS peers FROM shared_rows s WHERE s.b = 'b1' GROUP BY s.a
+	         )
+	    SELECT s.id, s.a, s.sv, p.peers
+	    FROM shared_rows s LEFT JOIN peer_agg p ON p.a = s.a
+	    WHERE 1 / (s.a - 2) > 0$q$);
+
+SELECT label, cte_scan_count(q, cname) AS target_cte_scans,
+       p.agg_scans >= 1 AS used_sift,
+       outcome(q, false) = outcome(q, true) AS same_ok
+FROM cte_fix_cases, LATERAL plan_counts(q) p
+WHERE label <> 'microd neg: outer raising WHERE div0'
+ORDER BY label COLLATE "C";
+
+SELECT label, cte_scan_count(q, cname) AS target_cte_scans,
+       outcome(q, false) = outcome(q, true) AS same_ok
+FROM cte_fix_cases
+WHERE label = 'microd neg: outer raising WHERE div0';
+
+INSERT INTO ev_win VALUES (99999, 2, 'b2', '2025-01-15', '[{"k":"k0","v":"bad"}]'::jsonb);
+SELECT label, cte_scan_count(q, cname) AS target_cte_scans,
+       outcome(q, false) = outcome(q, true) AS same_err,
+       left(outcome(q, true), 5) AS sqlstate
+FROM cte_fix_cases
+ORDER BY label COLLATE "C";
+DELETE FROM ev_win WHERE id = 99999;
+
+DROP TABLE cte_fix_cases, ev_win_maps, ev_win_dim;
+DROP FUNCTION cte_scan_count(text, text);
 
 RESET seq_page_cost;
 DROP TABLE win_cases, ev_win;
