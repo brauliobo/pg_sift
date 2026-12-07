@@ -177,6 +177,52 @@ renumber_aggs_walker(Node *n, List **seen)
 	return expression_tree_walker(n, renumber_aggs_walker, seen);
 }
 
+static Path *
+find_groupingsets_path(const List *paths, ProjectionPath **pp_out)
+{
+	foreach_ptr(Path, path, paths)
+	{
+		if (IsA(path, GroupingSetsPath))
+		{
+			*pp_out = NULL;
+			return path;
+		}
+		if (IsA(path, ProjectionPath) && IsA(((ProjectionPath *) path)->subpath, GroupingSetsPath))
+		{
+			*pp_out = (ProjectionPath *) path;
+			return ((ProjectionPath *) path)->subpath;
+		}
+	}
+	return NULL;
+}
+
+static Path *
+postgres_groupingsets_path(PlannerInfo *root, RelOptInfo *out, PathTarget *target, List *having)
+{
+	ProjectionPath *pp = NULL;
+	const GroupingSetsPath *gsp = (const GroupingSetsPath *) find_groupingsets_path(out->pathlist, &pp);
+	AggClauseCosts costs = {0};
+	GroupingSetsPath *fresh;
+
+	if (gsp == NULL)
+		foreach_ptr(Path, path, out->pathlist)
+			if (IsA(path, CustomPath) &&
+				(gsp = (const GroupingSetsPath *) find_groupingsets_path(((const CustomPath *) path)->custom_paths, &pp)) != NULL)
+				break;
+	if (gsp == NULL)
+		return NULL;
+	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
+	fresh = create_groupingsets_path(root, out, gsp->subpath, copyObject(having), gsp->aggstrategy, gsp->rollups, &costs);
+	if (pp != NULL)
+	{
+		fresh->path.pathtarget = gsp->path.pathtarget;
+		return (Path *) create_projection_path(root, out, (Path *) fresh, target);
+	}
+	if (target != out->reltarget && !equal(target->exprs, out->reltarget->exprs))
+		return (Path *) create_projection_path(root, out, (Path *) fresh, target);
+	return (Path *) fresh;
+}
+
 Path *
 sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, PathTarget *target, List *having, double groups)
 {
@@ -184,9 +230,14 @@ sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 	const bool	hashed = root->processed_groupClause != NIL && root->numOrderedAggs == 0 && grouping_is_hashable(root->processed_groupClause);
 	AggStrategy strategy = hashed ? AGG_HASHED : root->parse->groupClause != NIL ? AGG_SORTED : AGG_PLAIN;
 	Path	   *in = input_rel->cheapest_total_path;
-	PathTarget *agg_target = copy_pathtarget(target);
-	List	   *agg_having = copyObject(having);
+	PathTarget *agg_target;
+	List	   *agg_having;
 	List	   *seen = NIL;
+
+	if (root->parse->groupingSets != NIL)
+		return postgres_groupingsets_path(root, out, target, having);
+	agg_target = copy_pathtarget(target);
+	agg_having = copyObject(having);
 
 	agg_target->exprs = copyObject(target->exprs);
 	renumber_aggs_walker((Node *) agg_target->exprs, &seen);

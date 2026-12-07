@@ -732,7 +732,7 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		sift_agg_arm_refused_rows("single", AGG_REFUSE_FORMAT, lack, p->rel->tuples);
 		return;
 	}
-	if ((num_paths != NULL && p->spec.ext != NULL) || (postgres && (p->spec.nparts != 0 || p->text != NULL || p->root->parse->groupingSets != NIL)))
+	if ((num_paths != NULL && p->spec.ext != NULL) || (postgres && (p->spec.nparts != 0 || p->text != NULL)))
 		return;
 	if (!sift_agg_gen_fits(&p->spec, groups))
 	{
@@ -745,6 +745,8 @@ sift_agg_add_join_path(AggPlan *p, List *group_exprs, List *having, List *child_
 		return;
 	}
 	pg_path = postgres ? sift_agg_postgres_path(p->root, p->pg_input ? p->pg_input : p->rel, p->out, p->out->reltarget, having, groups) : NULL;
+	if (postgres && pg_path == NULL)
+		return;
 	cp = (CustomPath *) sift_agg_make_path(p->out, &sift_agg_group_path_methods, 0, 0,
 		sift_agg_reported_groups(p, group_exprs, groups) * (having == NIL ? 1.0 : sift_agg_quals_sel(p->root, having, 0)),
 		NIL, NIL, pg_path != NULL ? (child_paths != NIL ? list_concat_copy(child_paths, list_make1(pg_path)) : list_make1(pg_path)) : child_paths);

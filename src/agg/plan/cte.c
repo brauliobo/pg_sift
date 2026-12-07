@@ -106,6 +106,8 @@ typedef struct ScanWalk
 	int			copies;
 	bool		raises;
 	List	   *deps;
+	const List *hoist_quals;
+	bool		skip_copies;
 } ScanWalk;
 
 static bool reads_scannable_walker(Node *n, ScanWalk *w);
@@ -126,14 +128,27 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 
 	if (!exists)
 	{
-		ScanWalk w = {.memo = memo, .outer = list_copy(outer), .copies = 0};
+		ScanWalk	w = {.memo = memo, .outer = list_copy(outer), .copies = 0};
+		List	   *hoist_quals = NIL;
 
+		if (IsA(key->cte->ctequery, Query))
+		{
+			const Query *body = (const Query *) key->cte->ctequery;
+
+			if (body->jointree != NULL &&
+				(key->cte->cterefcount > 1 || key->cte->ctematerialized == CTEMaterializeAlways || body->cteList == NIL))
+				foreach_ptr(Node, qual, make_ands_implicit((Expr *) body->jointree->quals))
+					if (IsA(qual, SubLink) && sift_cte_hoistable((const SubLink *) qual, false))
+						hoist_quals = lappend(hoist_quals, qual);
+		}
+		w.hoist_quals = hoist_quals;
 		read->scannable = false;
 		read->copies = 1;
 		read->raises_below = false;
 		read->raises = false;
 		read->deps = NIL;
 		reads_scannable_walker(key->cte->ctequery, &w);
+		list_free(hoist_quals);
 		list_free(w.outer);
 		read->scannable = w.scannable;
 		read->copies = Max(w.copies, 1);
@@ -209,7 +224,7 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 	w->raises |= read->raises_below || read->raises;
 	w->deps = list_append_unique_ptr(w->deps, unconstify(CommonTableExpr *, entry->cte));
 	w->deps = list_concat_unique_ptr(w->deps, read->deps);
-	if (read->scannable)
+	if (read->scannable && !w->skip_copies)
 		w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
 }
 
@@ -402,6 +417,19 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 			w->scannable |= read->scannable;
 		}
 		return false;
+	}
+	if (IsA(n, SubLink) && w->hoist_quals != NIL && list_member_ptr(w->hoist_quals, n))
+	{
+		const SubLink *sl = (const SubLink *) n;
+		const bool	prev_skip = w->skip_copies;
+		bool		r;
+
+		if (reads_scannable_walker(sl->testexpr, w))
+			return true;
+		w->skip_copies = true;
+		r = reads_scannable_walker(sl->subselect, w);
+		w->skip_copies = prev_skip;
+		return r;
 	}
 	return expression_tree_walker(n, reads_scannable_walker, w);
 }
