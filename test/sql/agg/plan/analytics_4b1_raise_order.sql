@@ -176,6 +176,30 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION check_pg_nested_plan(case_id text, fact_rel text, outer_node text, sql_text text)
+RETURNS TABLE(id text, has_outer_join_filter boolean, has_param_fact_scan boolean) LANGUAGE plpgsql AS $$
+DECLARE
+  plan_json jsonb;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  EXECUTE format('EXPLAIN (FORMAT JSON) %s', sql_text) INTO plan_json;
+  WITH RECURSIVE nodes(n) AS (
+    SELECT plan_json->0->'Plan'
+    UNION ALL
+    SELECT elem FROM nodes, jsonb_array_elements(coalesce(n->'Plans', '[]'::jsonb)) elem
+  )
+  SELECT
+    coalesce(bool_or(n->>'Node Type' = 'Nested Loop' AND coalesce(n->>'Join Filter', '') LIKE '%c_id%' AND EXISTS (
+      SELECT 1 FROM jsonb_array_elements(coalesce(n->'Plans', '[]'::jsonb)) c WHERE c->>'Node Type' = outer_node
+    )), false),
+    coalesce(bool_or(n->>'Relation Name' = fact_rel AND n->>'Node Type' IN ('Bitmap Heap Scan', 'Index Scan') AND coalesce(n->>'Filter', '') LIKE '%overall%'), false)
+  INTO has_outer_join_filter, has_param_fact_scan
+  FROM nodes;
+  id := case_id;
+  RETURN NEXT;
+END;
+$$;
+
 -- 4B-1A: JSONB float8 cast in WHERE beside selective semi-join (cluster 99 puts facts in cut) + periods + jsonb_each
 SELECT * FROM check_case('4B-1A_score_eq_10', $$
   WITH periods AS (
@@ -430,25 +454,26 @@ WHERE id = (SELECT id FROM facts_c_n WHERE entity_id = 1 AND c_id = 1 LIMIT 1);
 UPDATE facts_t_n SET doc = '{"overall":"bad_num"}'::jsonb
 WHERE id = (SELECT id FROM facts_t_n WHERE entity_id = 1 AND c_id = 1 LIMIT 1);
 
--- Confirm PG's own plan is NestLoop(outer = dim_b_n, inner = NestLoop(dim_a_n -> BitmapHeapScan(facts)))
+-- Confirm PG's own plan is NestLoop(outer = dim_b_n, inner = NestLoop(dim_a_n -> BitmapHeapScan/IndexScan(facts)))
 SAVEPOINT sp_nested_explain;
-SET LOCAL sift.enable_agg = off;
-EXPLAIN (COSTS OFF)
-SELECT split_part(r.key, '_', 1), count(*) FROM facts_c_n f
-JOIN dim_b_n b ON b.c_id = f.c_id
-CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-WHERE f.deleted_at IS NULL AND b.tag = 'rare'
-  AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
-  AND (f.doc->>'overall')::float8 = 10
-GROUP BY 1;
-EXPLAIN (COSTS OFF)
-SELECT split_part(r.key, '_', 1), count(*) FROM facts_t_n f
-JOIN dim_b_n b ON b.c_id = f.c_id
-CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-WHERE f.deleted_at IS NULL AND b.tag = 'rare'
-  AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
-  AND (f.doc->>'overall')::float8 = 10
-GROUP BY 1;
+SELECT * FROM check_pg_nested_plan('nested_col', 'facts_c_n', 'Seq Scan', $$
+  SELECT split_part(r.key, '_', 1), count(*) FROM facts_c_n f
+  JOIN dim_b_n b ON b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND b.tag = 'rare'
+    AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+SELECT * FROM check_pg_nested_plan('nested_tbl', 'facts_t_n', 'Seq Scan', $$
+  SELECT split_part(r.key, '_', 1), count(*) FROM facts_t_n f
+  JOIN dim_b_n b ON b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND b.tag = 'rare'
+    AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
 ROLLBACK TO SAVEPOINT sp_nested_explain;
 
 SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_nested_nestloop_col', $$
@@ -482,23 +507,24 @@ INSERT INTO dim_b_hj SELECT g, 1 + (g % 1000), 2, CASE WHEN g % 10 = 0 THEN 'rar
 ANALYZE dim_a_hj, dim_b_hj;
 
 SAVEPOINT sp_hj_explain;
-SET LOCAL sift.enable_agg = off;
-EXPLAIN (COSTS OFF)
-SELECT split_part(r.key, '_', 1), count(*) FROM facts_c_n f
-JOIN dim_a_hj a ON a.entity_id = f.entity_id
-JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
-CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
-  AND (f.doc->>'overall')::float8 = 10
-GROUP BY 1;
-EXPLAIN (COSTS OFF)
-SELECT split_part(r.key, '_', 1), count(*) FROM facts_t_n f
-JOIN dim_a_hj a ON a.entity_id = f.entity_id
-JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
-CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
-  AND (f.doc->>'overall')::float8 = 10
-GROUP BY 1;
+SELECT * FROM check_pg_nested_plan('hj_col', 'facts_c_n', 'Hash Join', $$
+  SELECT split_part(r.key, '_', 1), count(*) FROM facts_c_n f
+  JOIN dim_a_hj a ON a.entity_id = f.entity_id
+  JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+SELECT * FROM check_pg_nested_plan('hj_tbl', 'facts_t_n', 'Hash Join', $$
+  SELECT split_part(r.key, '_', 1), count(*) FROM facts_t_n f
+  JOIN dim_a_hj a ON a.entity_id = f.entity_id
+  JOIN dim_b_hj b ON b.a_id = a.id AND b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND a.cluster_id = 99 AND b.tag = 'rare'
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
 ROLLBACK TO SAVEPOINT sp_hj_explain;
 
 SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_hashjoin_outer_col', $$

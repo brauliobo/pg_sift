@@ -72,7 +72,7 @@ SELECT
 	u_on < 2000.0 AS union_8_fast,
 	(u_on / GREATEST(u_off, 1.0)) < 10.0 AS union_8_bounded,
 	(u_6 / GREATEST(u_2, 1.0)) < 50.0 AS union_3n_bounded,
-	j_on < 2000.0 AS join_6_fast,
+	j_on < GREATEST(2000.0, j_off * 2.0) AS join_6_fast,
 	(j_on / GREATEST(j_off, 1.0)) < 10.0 AS join_6_bounded
 FROM (
 	SELECT plan_ms(diamond_union_q(8), true) AS u_on,

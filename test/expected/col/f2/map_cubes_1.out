@@ -133,8 +133,8 @@ SELECT same(q) FROM unnest(ARRAY[
 ]) q;
       same      
 ----------------
- same preagg ok
  same scan ok
+ same preagg ok
  same scan ok
  same scan ok
  same scan ok

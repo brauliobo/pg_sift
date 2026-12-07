@@ -236,6 +236,7 @@ typedef struct SiftF2ScopeLayout
 {
 	int			member_col;
 	int			time_col;
+	bool		has_entity_month;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_MEAS_CAP];
 	int			meas_path[SIFT_SCOPE_MEAS_CAP];

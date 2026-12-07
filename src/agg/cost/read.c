@@ -239,7 +239,8 @@ dim_price(const PlannerInfo *root, const Path *child, bool keyed, Index fact_rel
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
 	if (fact != NULL &&
-		((fact->pages > 0 && (double) rel->pages > (double) fact->pages * 2.0) ||
+		((fact->pages > 0 && (double) rel->pages > (double) fact->pages * 2.0 &&
+		  (rel_scannable(root, rel) || (fact->tuples > 0 && rel->tuples > fact->tuples))) ||
 		 (fact->tuples > 0 && (rel->tuples > fact->tuples * 2.0 ||
 							   (rel->tuples > fact->tuples && rel_scannable(root, rel))))))
 		return child->total_cost;

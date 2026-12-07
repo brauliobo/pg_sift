@@ -27,6 +27,7 @@ typedef struct SiftPlanScopeMap
 {
 	uint16		scope_ord;
 	bool		loaded;
+	bool		has_entity_month;
 	uint64		meta_gen;
 	uint32		schema_hash;
 	SiftScopeMapMeasures maps;
@@ -816,6 +817,7 @@ sift_plan_scope_map_get(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 			*out = m->maps;
 			if (dims_out != NULL)
 			{
+				dims_out->has_entity_month = m->has_entity_month;
 				dims_out->ndims = m->ndims;
 				memcpy(dims_out->dims, m->dims, sizeof(m->dims));
 				dims_out->nrollups = m->nrollups;
@@ -856,6 +858,7 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 			.schema_hash = schema_hash,.maps = *maps};
 			if (dims != NULL)
 			{
+				s->scope_maps[i].has_entity_month = dims->has_entity_month;
 				s->scope_maps[i].ndims = dims->ndims;
 				memcpy(s->scope_maps[i].dims, dims->dims, sizeof(dims->dims));
 				s->scope_maps[i].nrollups = dims->nrollups;

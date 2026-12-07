@@ -40,7 +40,7 @@ scope_layout(Relation rel, int ord, SiftScopeLayout *out)
 	sift_errctx_pop(&ctx);
 	if (!found)
 		return false;
-	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.nmeas = l.nmeas,.bin_meas = l.bin_meas,.ndims = l.ndims,.nrollups = l.nrollups};
+	*out = (SiftScopeLayout) {.member_col = l.member_col,.time_col = l.time_col,.has_entity_month = l.has_entity_month,.nmeas = l.nmeas,.bin_meas = l.bin_meas,.ndims = l.ndims,.nrollups = l.nrollups};
 	memcpy(out->meas_col, l.meas_col, sizeof(l.meas_col));
 	memcpy(out->meas_path, l.meas_path, sizeof(l.meas_path));
 	memcpy(out->meas_key, l.meas_key, sizeof(l.meas_key));

@@ -778,6 +778,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 			}
 			else
 			{
+				dims_layout.has_entity_month = false;
 				dims_layout.ndims = 0;
 				dims_layout.nrollups = 0;
 			}
@@ -797,6 +798,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 						if (sift_f2s_maps_possible(store, &sc))
 							(void) sift_f2s_maps_of(&sc, store, &meta);
 						sift_f2s_dims_layout(store, &meta, &dims_layout);
+						dims_layout.has_entity_month = (meta.hdr.flags & SIFT_SMETA_ENTITY_MONTH) != 0 && meta.entity_month.len > 0;
 					}
 					sift_plan_scope_map_put(plan, ord, ref->meta_gen, meta.hdr.schema_hash, &meta.map_meas, &dims_layout);
 					sift_scope_meta_close(&meta);
@@ -809,7 +811,7 @@ sift_f2_scope_layout(Relation rel, int ord, SiftF2ScopeLayout *out)
 			PG_END_TRY();
 		}
 	}
-	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.nmeas = sc.shape.nmeas,
+	*out = (SiftF2ScopeLayout) {.member_col = member_def(store, ord)->attno,.time_col = sc.time_leaf >= 0 ? store->schema->cols[sc.time_leaf].attno : 0,.has_entity_month = dims_layout.has_entity_month,.nmeas = sc.shape.nmeas,
 	.float_meas = sc.shape.float_meas,.ndims = dims_layout.ndims,.nrollups = dims_layout.nrollups};
 	memcpy(out->dims, dims_layout.dims, sizeof(out->dims));
 	memcpy(out->rollups, dims_layout.rollups, sizeof(out->rollups));

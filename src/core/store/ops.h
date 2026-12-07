@@ -221,6 +221,7 @@ typedef struct SiftScopeLayout
 {
 	int			member_col;
 	int			time_col;		/* 0: none */
+	bool		has_entity_month;
 	int			nmeas;
 	int			meas_col[SIFT_SCOPE_LAYOUT_MEAS];
 	int			meas_path[SIFT_SCOPE_LAYOUT_MEAS];	/* 1 + the leaf of a shredded measure, 0 for an attribute */
