@@ -37,6 +37,7 @@
 #include "agg/ht/ht.h"
 #include "agg/plan/int.h"
 #include "agg/plan/join.h"
+#include "agg/plan/lateral_union.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/unnest.h"
 #include "agg/par/pg.h"
@@ -809,17 +810,33 @@ doc_nulls_mutator(Node *n, const AggPlan *p)
 	return expression_tree_mutator(n, doc_nulls_mutator, (void *) p);
 }
 
+typedef struct MemberVarCtx
+{
+	AggPlan	   *p;
+	int			in_short;
+} MemberVarCtx;
+
 /* n with each read of the value of a member of jsonb_each that a column of the element holds (its cast, or its type test and cast) as the virtual Var of that column, which the evaluator reads as an input */
 static Node *
-member_value_vars(Node *n, AggPlan *p)
+member_value_vars_mutator(Node *n, MemberVarCtx *c)
 {
-	SiftAggCol	c;
+	SiftAggCol	col;
 
 	if (n == NULL)
 		return NULL;
-	if ((IsA(n, FuncExpr) || IsA(n, CoerceViaIO) || IsA(n, CaseExpr)) && sift_agg_unnest_column(p, (const Expr *) n, &c) && c.src == SAGG_SRC_ELEM)
-		return (Node *) makeVar(p->elem_rel->relid, (AttrNumber) (SIFT_AGG_ELEM_VATT + c.slot), c.typid, -1, exprCollation(n), 0);
-	return expression_tree_mutator(n, member_value_vars, p);
+	if (!(c->in_short > 0 && agg_node_may_raise(n)) &&
+		(IsA(n, FuncExpr) || IsA(n, CoerceViaIO) || IsA(n, CaseExpr)) &&
+		sift_agg_unnest_column(c->p, (const Expr *) n, &col) && col.src == SAGG_SRC_ELEM)
+		return (Node *) makeVar(c->p->elem_rel->relid, (AttrNumber) (SIFT_AGG_ELEM_VATT + col.slot), col.typid, -1, exprCollation(n), 0);
+	return sift_agg_short_mutator(n, (Node *(*)(Node *, void *)) member_value_vars_mutator, c, c->p->root, &c->in_short);
+}
+
+static Node *
+member_value_vars(Node *n, AggPlan *p)
+{
+	MemberVarCtx c = {.p = p};
+
+	return member_value_vars_mutator(n, &c);
 }
 
 /* e is a key or argument PostgreSQL's executor computes from columns of the scan (agg/expr/pg.h): col is its column, typed as e; an argument has a native vector or holds datums an exact distinct

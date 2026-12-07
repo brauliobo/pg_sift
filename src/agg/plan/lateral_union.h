@@ -9,11 +9,17 @@
 #define SIFT_AGG_PLAN_LATERAL_UNION_H
 
 #include "nodes/parsenodes.h"
+#include "nodes/pathnodes.h"
+#include "nodes/primnodes.h"
 
 #define SIFT_LATERAL_UNION_MAX_ARMS		64
 #define SIFT_LATERAL_UNION_MAX_DISTINCT	512
 
 /* rewrite any sub-select or function of the FROM lists of q (at any level) that is such a set operation, read by the relations before it, into the sub-select of its arms' numbers */
 extern bool sift_agg_lateral_union(Query *q);
+/* true when cx is the synthetic arm-dispatch CASE over an unfiltered lateral_union VALUES(1..n) arms relation */
+extern bool sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx);
+/* walk n via expression_tree_mutator / fn while maintaining short-circuiting depth *in_short (skipping lateral_union arm-dispatch CASE) */
+extern Node *sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short);
 
 #endif							/* SIFT_AGG_PLAN_LATERAL_UNION_H */

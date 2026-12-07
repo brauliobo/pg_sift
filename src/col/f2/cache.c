@@ -870,12 +870,13 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 
 bool
 sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
-					 int *ncubes, const SiftPreaggCubeDesc **cubes, const int16 **phys,
+					 int nphys, int *ncubes, const SiftPreaggCubeDesc **cubes, const int16 **phys,
 					 uint32 *cov_loaded, const double **cov)
 {
 	const SiftPlanPreagg *pa = snap->preagg;
 
-	if (pa == NULL || pa->part_gen != part_gen || pa->header_blk != header_blk || pa->schema_hash != schema_hash)
+	if (pa == NULL || pa->part_gen != part_gen || pa->header_blk != header_blk || pa->schema_hash != schema_hash ||
+		(pa->phys != NULL && pa->nphys != nphys))
 		return false;
 	*ncubes = pa->ncubes;
 	*cubes = pa->cube;

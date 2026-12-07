@@ -15,6 +15,7 @@
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
+#include "agg/plan/lateral_union.h"
 #include "agg/plan/qual.h"
 #include "agg/plan_id.h"
 #include "agg/safety.h"
@@ -97,7 +98,7 @@ pair_column(PairCtx *c, Node *n)
 
 	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && !each_read && (!(IsA(src, FuncExpr) || IsA(src, OpExpr) || IsA(src, CoerceViaIO)) || !contain_var_clause(src)))
 		return NULL;
-	if (c->in_short > 0 && !IsA(src, Var) && !sift_agg_placeholder_below_join(src) && !each_read && agg_node_may_raise(src))
+	if (c->in_short > 0 && !IsA(src, Var) && !sift_agg_placeholder_below_join(src) && agg_node_may_raise(src))
 		return NULL;
 	if ((i = pair_col(c->p, src)) < 0)
 		return NULL;
@@ -149,61 +150,8 @@ pair_var(Node *n, PairCtx *c)
 	}
 	if ((nv = pair_column(c, n)) != NULL)
 		return nv;
-	if (IsA(n, CaseExpr))
-	{
-		CaseExpr   *cx = makeNode(CaseExpr);
-		List	   *args = NIL;
-
-		*cx = *(const CaseExpr *) n;
-		cx->arg = (Expr *) pair_var((Node *) cx->arg, c);
-		c->in_short++;
-		foreach_node(CaseWhen, w, cx->args)
-		{
-			CaseWhen   *nw = makeNode(CaseWhen);
-
-			*nw = *w;
-			if (cx->arg == NULL && foreach_current_index(w) == 0)
-			{
-				c->in_short--;
-				nw->expr = (Expr *) pair_var((Node *) w->expr, c);
-				c->in_short++;
-			}
-			else
-				nw->expr = (Expr *) pair_var((Node *) w->expr, c);
-			nw->result = (Expr *) pair_var((Node *) w->result, c);
-			args = lappend(args, nw);
-		}
-		cx->args = args;
-		cx->defresult = (Expr *) pair_var((Node *) cx->defresult, c);
-		c->in_short--;
-		return (Node *) cx;
-	}
-	if (IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
-	{
-		Node	   *out;
-
-		c->in_short++;
-		out = expression_tree_mutator(n, pair_var, c);
-		c->in_short--;
-		return out;
-	}
-	if (is_andclause(n) || is_orclause(n))
-	{
-		BoolExpr   *bx = makeNode(BoolExpr);
-		List	   *args = NIL;
-
-		*bx = *(const BoolExpr *) n;
-		foreach_ptr(Node, a, bx->args)
-		{
-			if (foreach_current_index(a) == 1)
-				c->in_short++;
-			args = lappend(args, pair_var(a, c));
-		}
-		if (list_length(bx->args) > 1)
-			c->in_short--;
-		bx->args = args;
-		return (Node *) bx;
-	}
+	if (IsA(n, CaseExpr) || IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr) || is_andclause(n) || is_orclause(n))
+		return sift_agg_short_mutator(n, (Node *(*)(Node *, void *)) pair_var, c, c->p->root, &c->in_short);
 	if (!IsA(n, Var))
 		return expression_tree_mutator(n, pair_var, c);
 	c->ok = false;

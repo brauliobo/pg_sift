@@ -16,9 +16,11 @@
 #include "agg/ht/ht.h"
 #include "agg/filter/pg.h"
 #include "agg/plan/int.h"
+#include "agg/plan/lateral_union.h"
 #include "agg/plan/qual.h"
 #include "agg/plan/unnest.h"
 #include "agg/refuse.h"
+#include "agg/safety.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/late.h"
@@ -41,22 +43,31 @@ elem_var(const AggPlan *p, const Node *n, bool late_ok)
 	return (Expr *) makeVar(INDEX_VAR, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
 }
 
+typedef struct ElemReadsCtx
+{
+	AggPlan	   *p;
+	int			in_short;
+} ElemReadsCtx;
+
 static Node *
-elem_reads_mutator(Node *n, AggPlan *p)
+elem_reads_mutator(Node *n, ElemReadsCtx *c)
 {
 	SiftAggCol	col;
 
 	if (n == NULL || IsA(n, Var))
 		return n;
-	if (sift_agg_unnest_column(p, (const Expr *) n, &col) && col.src == SAGG_SRC_ELEM)
-		return (Node *) makeVar(p->elem_rel->relid, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
-	return expression_tree_mutator(n, elem_reads_mutator, p);
+	if (!(c->in_short > 0 && !c->p->in_filter_case && agg_node_may_raise(n)) &&
+		sift_agg_unnest_column(c->p, (const Expr *) n, &col) && col.src == SAGG_SRC_ELEM)
+		return (Node *) makeVar(c->p->elem_rel->relid, SIFT_AGG_ELEM_VATT + col.slot, exprType(n), exprTypmod(n), exprCollation(n), 0);
+	return sift_agg_short_mutator(n, (Node *(*)(Node *, void *)) elem_reads_mutator, c, c->p->root, &c->in_short);
 }
 
 Expr *
 sift_agg_elem_reads_as_vars(AggPlan *p, Expr *e)
 {
-	return p->elem_rel == NULL ? e : (Expr *) elem_reads_mutator((Node *) e, p);
+	ElemReadsCtx c = {.p = p};
+
+	return p->elem_rel == NULL ? e : (Expr *) elem_reads_mutator((Node *) e, &c);
 }
 
 static bool

@@ -124,5 +124,67 @@ SELECT * FROM check_query('string member', $q$SELECT count(*), sum(CAST(r.value 
  string member | t    | t    | 22023 cannot cast jsonb string to type double precision
 (1 row)
 
+-- Short-circuited value casts in join residuals and lateral_union CASE arms never raise eagerly on rows PG short-circuits past.
+CREATE TABLE le_d (id int PRIMARY KEY, flag bool);
+INSERT INTO le_d SELECT id, id < 20000 FROM facts;
+VACUUM (FREEZE, ANALYZE) le_d;
+SELECT * FROM check_query('filter or short-circuit', $q$
+ SELECT count(*), sum(r.value::float8) FILTER (WHERE d.flag)
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
+ WHERE f.id <= 20005 AND f.id <> 20003 AND (NOT d.flag OR r.value::float8 > 3)
+$q$);
+          label          | scan | same |              outcome              
+-------------------------+------+------+-----------------------------------
+ filter or short-circuit | f    | t    | [{"sum": 51999.5, "count": 8005}]
+(1 row)
+
+SELECT * FROM check_query('and short-circuit no filter', $q$
+ SELECT count(*), sum(r.value::float8)
+ FROM facts f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
+ WHERE f.id <= 20005 AND f.id <> 20003 AND (d.flag AND r.value::float8 > 3)
+$q$);
+            label            | scan | same |              outcome              
+-----------------------------+------+------+-----------------------------------
+ and short-circuit no filter | f    | t    | [{"sum": 51999.5, "count": 8000}]
+(1 row)
+
+CREATE TABLE facts_tbl (id int, dim_a_id int, metrics jsonb) USING sift_table;
+INSERT INTO facts_tbl SELECT * FROM facts;
+VACUUM (FREEZE, ANALYZE) facts_tbl;
+SELECT * FROM check_query('filter or short-circuit table', $q$
+ SELECT count(*), sum(r.value::float8) FILTER (WHERE d.flag)
+ FROM facts_tbl f JOIN le_d d ON d.id = f.id
+ LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
+ WHERE f.id <= 20005 AND f.id <> 20003 AND (NOT d.flag OR r.value::float8 > 3)
+$q$);
+             label             | scan | same |              outcome              
+-------------------------------+------+------+-----------------------------------
+ filter or short-circuit table | f    | t    | [{"sum": 51999.5, "count": 8005}]
+(1 row)
+
+SELECT * FROM check_query('child union all short-circuit', $q$
+ SELECT c.category, count(*) AS n
+ FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
+ JOIN LATERAL (SELECT 'all' AS category UNION ALL SELECT CASE WHEN f.id < 20000 AND r.value::int > 3 THEN 'high' ELSE 'low' END) c ON true
+ WHERE f.id <= 20001 GROUP BY 1
+$q$);
+             label             | scan | same |                                               outcome                                               
+-------------------------------+------+------+-----------------------------------------------------------------------------------------------------
+ child union all short-circuit | f    | t    | [{"n": 12001, "category": "low"}, {"n": 20001, "category": "all"}, {"n": 8000, "category": "high"}]
+(1 row)
+
+SELECT * FROM check_query('child union short-circuit', $q$
+ SELECT c.category, count(*) AS n
+ FROM facts f LEFT JOIN LATERAL jsonb_each(f.metrics) r ON r.key = 'm_total'
+ JOIN LATERAL (SELECT 'all' AS category UNION SELECT CASE WHEN f.id < 20000 AND r.value::int > 3 THEN 'high' ELSE 'low' END) c ON true
+ WHERE f.id <= 20001 GROUP BY 1
+$q$);
+           label           | scan | same |                                               outcome                                               
+---------------------------+------+------+-----------------------------------------------------------------------------------------------------
+ child union short-circuit | f    | t    | [{"n": 12001, "category": "low"}, {"n": 20001, "category": "all"}, {"n": 8000, "category": "high"}]
+(1 row)
+
 DROP FUNCTION check_query(text, text), outcome(text, bool), runs_in_scan(text), pushed, runq;
-DROP TABLE facts;
+DROP TABLE facts_tbl, le_d, facts;

@@ -236,11 +236,16 @@ sift_agg_compile_agg_native(AggPlan *p, Aggref *agg)
 		}
 		const bool	score = !two && !string_agg && !sift_agg_kind_distinct(g.kind) && sift_agg_score_col(p, arg, &g.arg);
 		const bool	derived_ok = !two && !sift_agg_kind_valued(g.kind) && !(g.fclause != 0 && sift_agg_ext_piped(p->xseed) && (p->root != NULL ? agg_planned_expr_may_raise(p->root, (Node *) arg) : agg_node_may_raise((Node *) arg)));
+		const bool	prev_filter_case = p->in_filter_case;
+		bool		arg_ok;
 
-		if (list_length(unfiltered.args) != (two || string_agg ? 2 : 1) ||
-			!(score || ((sift_agg_read_of(p, arg, !two, &g.arg) || sift_agg_read_numeric_path(p, arg, &g.arg) ||
-			  (derived_ok && (sift_agg_derived_col(p, arg, false, &g.arg) || sift_agg_pg_derived_col(p, arg, false, &g.arg)))) && sift_agg_kind_takes_col(&g, p->check_path_avg))) ||
-			(sift_agg_col_class(&g.arg) == SAGG_C_DATUM && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid))))
+		p->in_filter_case = (a != agg);
+		arg_ok = list_length(unfiltered.args) == (two || string_agg ? 2 : 1) &&
+			(score || ((sift_agg_read_of(p, arg, !two, &g.arg) || sift_agg_read_numeric_path(p, arg, &g.arg) ||
+			  (derived_ok && (sift_agg_derived_col(p, arg, false, &g.arg) || sift_agg_pg_derived_col(p, arg, false, &g.arg)))) && sift_agg_kind_takes_col(&g, p->check_path_avg))) &&
+			!(sift_agg_col_class(&g.arg) == SAGG_C_DATUM && !(g.kind == SAGG_COUNT_DISTINCT && sift_dkey_datum_type(g.arg.typid)));
+		p->in_filter_case = prev_filter_case;
+		if (!arg_ok)
 			return sift_agg_compile_fail(p, &snap);
 		if (sift_agg_class(g.arg.typid) == SAGG_C_NONE)
 			g.arg.scale = SIFT_AGG_SCALE_DATUM;

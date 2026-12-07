@@ -621,9 +621,8 @@ is_number_guard(const AggPlan *p, const Expr *e)
  * index (SAGG_V_INT*)
  */
 static SiftAggValueRead
-value_read(const AggPlan *p, const Expr *e)
+value_read(const AggPlan *p, const SiftAggXElem *el, const Expr *e)
 {
-	const SiftAggXElem *el = &p->xseed->elem;
 	const SiftAggValueRead cast = IsA(e, FuncExpr) ? number_cast_read(((const FuncExpr *) e)->funcid) : SAGG_V_NONE;
 
 	if (el->fn == SAGG_E_EACH && is_number_guard(p, e))
@@ -679,7 +678,7 @@ sift_agg_each_value_read(const AggPlan *p, const Expr *e)
 
 	return p->elem_rel != NULL && el != NULL && el->fn >= SAGG_E_EACH && el->vread != SAGG_V_NONE &&
 		(!IsA(e, Var) || v->varattno == 2) &&
-		value_read(p, e) == el->vread && exprType((const Node *) e) == el->col_type[1];
+		value_read(p, el, e) == el->vread && exprType((const Node *) e) == el->col_type[1];
 }
 
 int
@@ -711,8 +710,8 @@ sift_agg_each_kind_slot(AggPlan *p, const Node *n)
 static bool
 value_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 {
-	SiftAggXElem *el = &p->xseed->elem;
-	const SiftAggValueRead read = value_read(p, e);
+	SiftAggXElem *el = p->elem_stream == 0 ? &p->xseed->elem : &p->xseed->streams[p->elem_stream - 1];
+	const SiftAggValueRead read = value_read(p, el, e);
 	Oid			type;
 
 	if (read == SAGG_V_NONE || (el->vread != SAGG_V_NONE && el->vread != read))

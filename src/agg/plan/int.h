@@ -58,6 +58,7 @@ typedef struct AggPlan
 	bool		generated_loaded;
 	SiftFilterReg *freg;		/* the distinct FILTER clauses of the statement */
 	bool		in_filter;		/* compiling a FILTER clause: its operands are constants, which the clause folds into its bitmaps at plan time */
+	bool		in_filter_case; /* compiling an unnest FILTER rewritten into CASE WHEN filter THEN expr ELSE NULL END (sift_agg_unnest_filter_as_case) */
 	bool		pg_derive;		/* a key or argument that PostgreSQL's evaluator computes is not computed by the native derivations: the partitions of one table compile to one plan whichever kinds of relation they are */
 	AggRefusal	why;			/* the first reason the compile gave up for, which sift_agg_compile_on names for the arm, and the expression of the statement it refused (NULL: no one) */
 	Node	   *why_at;

@@ -374,7 +374,7 @@ part_preagg_cov(Relation rel, const SiftF2Store *st, const SiftPlanSnapshot *pla
 	SiftPart   *part = NULL;
 	SiftPreaggPart *pp = NULL;
 	bool		from_cache = sift_plan_preagg_get(plan, d->part_gen, d->header_blk, st->schema_hash,
-												  &ncubes, &cubes, &phys, &cov_loaded, &cov_cached);
+												  st->ncols, &ncubes, &cubes, &phys, &cov_loaded, &cov_cached);
 	double		cov = 0.0;
 
 	if (!from_cache)

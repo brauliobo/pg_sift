@@ -7,6 +7,7 @@
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_coerce.h"
 #include "parser/parsetree.h"
@@ -300,4 +301,173 @@ sift_agg_lateral_union(Query *q)
 		return false;
 	walk((Node *) q, &found);
 	return found;
+}
+
+static bool
+arm_eq_var(const Expr *e, Index *rti, int32 *arm)
+{
+	const OpExpr *op = (const OpExpr *) e;
+	const Node *l,
+			   *r;
+	const Var  *v;
+	const Const *c;
+
+	if (!IsA(e, OpExpr) || op->opno != Int4EqualOperator || list_length(op->args) != 2)
+		return false;
+	l = linitial(op->args);
+	r = lsecond(op->args);
+	if (IsA(r, Var) && IsA(l, Const))
+	{
+		const Node *t = l;
+
+		l = r;
+		r = t;
+	}
+	if (!IsA(l, Var) || !IsA(r, Const))
+		return false;
+	v = (const Var *) l;
+	c = (const Const *) r;
+	if (v->varlevelsup != 0 || v->varattno != 1 || v->vartype != INT4OID || c->constisnull || c->consttype != INT4OID)
+		return false;
+	*rti = v->varno;
+	*arm = DatumGetInt32(c->constvalue);
+	return true;
+}
+
+static bool
+matches_arms_case(const CaseExpr *cx, Index *rti_out, int *n_out)
+{
+	Index		rti = 0;
+	int			k = 0;
+
+	if (cx == NULL || !IsA(cx, CaseExpr) || cx->arg != NULL || cx->args == NIL)
+		return false;
+	foreach_node(CaseWhen, w, cx->args)
+	{
+		Index		wrti;
+		int32		arm;
+
+		if (!arm_eq_var(w->expr, &wrti, &arm) || arm != k + 1)
+			return false;
+		if (k == 0)
+			rti = wrti;
+		else if (wrti != rti)
+			return false;
+		k++;
+	}
+	*rti_out = rti;
+	*n_out = k + 1;
+	return true;
+}
+
+bool
+sift_agg_is_lateral_arm_case(const PlannerInfo *root, const CaseExpr *cx)
+{
+	Index		rti;
+	int			n;
+	const RangeTblEntry *rte;
+	const RelOptInfo *rel;
+	int			k = 0;
+
+	if (root == NULL || !matches_arms_case(cx, &rti, &n) || (int) rti >= root->simple_rel_array_size)
+		return false;
+	rte = planner_rt_fetch(rti, unconstify(PlannerInfo *, root));
+	if (rte->rtekind != RTE_VALUES || rte->eref == NULL || rte->eref->aliasname == NULL ||
+		strcmp(rte->eref->aliasname, "arms") != 0 || list_length(rte->values_lists) != n)
+		return false;
+	foreach_ptr(List, row, rte->values_lists)
+	{
+		const Const *c;
+
+		if (list_length(row) != 1 || !IsA(linitial(row), Const))
+			return false;
+		c = linitial_node(Const, row);
+		if (c->constisnull || c->consttype != INT4OID || DatumGetInt32(c->constvalue) != ++k)
+			return false;
+	}
+	rel = root->simple_rel_array[rti];
+	if (rel == NULL || rel->baserestrictinfo != NIL)
+		return false;
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+		if (bms_is_member(rti, ec->ec_relids))
+			foreach_node(EquivalenceMember, em, ec->ec_members)
+			{
+				const Var  *v = IsA(em->em_expr, Var) ? (const Var *) em->em_expr : NULL;
+
+				if (v != NULL && v->varno == rti)
+					return false;
+			}
+	foreach_node(RestrictInfo, ri, rel->joininfo)
+	{
+		Index		jrti;
+		int			jn;
+
+		if (!matches_arms_case((const CaseExpr *) ri->clause, &jrti, &jn) || jrti != rti || jn != n)
+			return false;
+	}
+	return true;
+}
+
+Node *
+sift_agg_short_mutator(Node *n, Node *(*fn) (Node *, void *), void *ctx, const PlannerInfo *root, int *in_short)
+{
+	if (IsA(n, CaseExpr))
+	{
+		CaseExpr   *cx = makeNode(CaseExpr);
+		List	   *args = NIL;
+		const bool	arm_dispatch = sift_agg_is_lateral_arm_case(root, (const CaseExpr *) n);
+
+		*cx = *(const CaseExpr *) n;
+		cx->arg = (Expr *) fn((Node *) cx->arg, ctx);
+		if (!arm_dispatch)
+			(*in_short)++;
+		foreach_node(CaseWhen, w, cx->args)
+		{
+			CaseWhen   *nw = makeNode(CaseWhen);
+
+			*nw = *w;
+			if (!arm_dispatch && cx->arg == NULL && foreach_current_index(w) == 0)
+			{
+				(*in_short)--;
+				nw->expr = (Expr *) fn((Node *) w->expr, ctx);
+				(*in_short)++;
+			}
+			else
+				nw->expr = (Expr *) fn((Node *) w->expr, ctx);
+			nw->result = (Expr *) fn((Node *) w->result, ctx);
+			args = lappend(args, nw);
+		}
+		cx->args = args;
+		cx->defresult = (Expr *) fn((Node *) cx->defresult, ctx);
+		if (!arm_dispatch)
+			(*in_short)--;
+		return (Node *) cx;
+	}
+	if (IsA(n, CoalesceExpr) || IsA(n, MinMaxExpr))
+	{
+		Node	   *out;
+
+		(*in_short)++;
+		out = expression_tree_mutator(n, fn, ctx);
+		(*in_short)--;
+		return out;
+	}
+	if (is_andclause(n) || is_orclause(n))
+	{
+		BoolExpr   *bx = makeNode(BoolExpr);
+		List	   *args = NIL;
+
+		*bx = *(const BoolExpr *) n;
+		foreach_ptr(Node, a, bx->args)
+		{
+			if (foreach_current_index(a) == 1)
+				(*in_short)++;
+			args = lappend(args, fn(a, ctx));
+		}
+		if (list_length(bx->args) > 1)
+			(*in_short)--;
+		bx->args = args;
+		return (Node *) bx;
+	}
+	return expression_tree_mutator(n, fn, ctx);
 }
