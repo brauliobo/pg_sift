@@ -46,6 +46,8 @@ sift_agg_copy_custom_path(const CustomPath *cp)
 
 /* The plain level-0 Var inside any RelabelType or empty-nulling PlaceHolderVar wrapper; NULL if not one */
 extern const Var *sift_agg_plain_var(const Node *n);
+/* Expression references above allowed_levels; CTE names are resolved separately. */
+extern bool sift_agg_has_outer_vars(Node *n, int allowed_levels);
 /* CASE WHEN cond THEN e END (NULL else) */
 extern Node *sift_agg_case_when(Node *cond, Node *e);
 

@@ -34,6 +34,6 @@ extern bool sift_cte_body_may_raise(Query *chk);
 extern bool sift_cte_inlined(const CommonTableExpr *cte);
 
 /* Prune unread rank inputs and return the materialized CTE filters the inliner must keep. */
-extern List *sift_cte_prepare_filters(Query *q);
+extern List *sift_cte_prepare_filters(Query *q, bool prune_outputs);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_H */

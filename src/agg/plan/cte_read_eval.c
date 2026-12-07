@@ -26,6 +26,7 @@
 #include "agg/agg.h"
 #include "agg/call_raises.h"
 #include "agg/jsonb_check.h"
+#include "agg/plan/ast.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
@@ -584,27 +585,6 @@ sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,
 }
 
 static bool
-has_outer_var_walker(Node *n, int *depth)
-{
-	bool		r;
-
-	if (n == NULL) return false;
-	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
-	if (IsA(n, Var)) return (int) ((const Var *) n)->varlevelsup > *depth;
-	if (IsA(n, Aggref))
-		return (int) ((const Aggref *) n)->agglevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
-	if (IsA(n, GroupingFunc)) return (int) ((const GroupingFunc *) n)->agglevelsup > *depth;
-	if (IsA(n, PlaceHolderVar))
-		return (int) ((const PlaceHolderVar *) n)->phlevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
-	if (!IsA(n, Query)) return expression_tree_walker(n, has_outer_var_walker, depth);
-	(*depth)++;
-	r = query_tree_walker((Query *) n, has_outer_var_walker, depth, QTW_IGNORE_JOINALIASES);
-	(*depth)--;
-	return r;
-}
-
-static bool
 uncorr_scalar_sublink_walker(Node *n, void *cx)
 {
 	if (n == NULL) return false;
@@ -613,9 +593,8 @@ uncorr_scalar_sublink_walker(Node *n, void *cx)
 	if (IsA(n, SubLink))
 	{
 		const SubLink *sl = (const SubLink *) n;
-		int			depth = 0;
 
-		return sl->subLinkType != EXPR_SUBLINK || has_outer_var_walker(sl->subselect, &depth) ||
+		return sl->subLinkType != EXPR_SUBLINK || sift_agg_has_outer_vars(sl->subselect, 1) ||
 			uncorr_scalar_sublink_walker(sl->testexpr, cx);
 	}
 	return IsA(n, Query) || expression_tree_walker(n, uncorr_scalar_sublink_walker, cx);
@@ -635,11 +614,10 @@ expr_refs_rtis(Node *expr, const Bitmapset *reach_rtis, const Bitmapset *jsonb_r
 {
 	Relids		vnos = pull_varnos(NULL, expr);
 	bool		ok = !bms_is_empty(vnos) && bms_overlap(vnos, reach_rtis);
-	int			depth = 0;
 
 	if (ok && only_jsonb != NULL &&
 		(jsonb_rtis == NULL || !bms_is_subset(vnos, jsonb_rtis) ||
-		 sift_cte_planner_replaces(expr, NULL) || has_outer_var_walker(expr, &depth)))
+		 sift_cte_planner_replaces(expr, NULL) || sift_agg_has_outer_vars(expr, 0)))
 		*only_jsonb = false;
 	bms_free(vnos);
 	return ok;

@@ -17,7 +17,8 @@ CREATE INDEX union_events_col ON union_events USING sift_col (id, dim, day, remo
     WITH (paths = 'doc.* astext');
 VACUUM (FREEZE, ANALYZE) union_events;
 SET enable_nestloop = off;
-CREATE FUNCTION union_check(q text, expect_scan bool DEFAULT true, expect_count int DEFAULT NULL)
+CREATE FUNCTION union_check(q text, expect_scan bool DEFAULT true, expect_count int DEFAULT NULL,
+                            inlined_cte text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     l text;
@@ -32,6 +33,9 @@ BEGIN
         RAISE EXCEPTION 'expected an aggregate scan without Append:%', plan;
     ELSIF NOT expect_scan AND plan ~ 'Custom Scan \(Sift (Two-Level )?Aggregate\)' THEN
         RAISE EXCEPTION 'expected PostgreSQL to plan this query:%', plan;
+    END IF;
+    IF inlined_cte IS NOT NULL AND plan LIKE '%CTE Scan on ' || inlined_cte || '%' THEN
+        RAISE EXCEPTION 'expected an inlined dimension:%', plan;
     END IF;
     EXECUTE format('SELECT jsonb_agg(to_jsonb(r) ORDER BY to_jsonb(r)) FROM (%s) r', q) INTO sift_rows;
     PERFORM set_config('sift.enable_agg', 'off', true);
@@ -172,7 +176,95 @@ SELECT union_error(q, true) AS sift_sqlstate, union_error(q, false) AS pg_sqlsta
 sift_sqlstate|pg_sqlstate
 22008|22008
 (1 row)
-DROP FUNCTION union_check(text, bool, int), union_error(text, bool);
+SELECT union_check($q$
+    SELECT d.id, counts.*
+    FROM union_dims d CROSS JOIN LATERAL (
+        WITH events AS (
+            SELECT doc, d.id AS outer_id FROM union_events WHERE day = DATE '2024-02-29'
+            UNION ALL
+            SELECT doc, d.id FROM union_events WHERE day = DATE '2025-02-01'
+        )
+        SELECT e.key, count(*) AS n FROM events, LATERAL jsonb_each_text(doc) e GROUP BY 1
+    ) counts
+$q$, false, 6) AS correlated;
+correlated
+ok
+(1 row)
+INSERT INTO union_events VALUES
+    (8, 1, '5874897-12-31', true, '{"a":"end"}'),
+    (9, 1, '-infinity', true, '{"a":"past"}'),
+    (10, 1, 'infinity', true, '{"a":"future"}'),
+    (11, 1, '0001-12-31 BC', true, '{"a":"bc"}'),
+    (12, 1, '0001-01-01', true, '{"a":"ad"}');
+VACUUM (FREEZE, ANALYZE) union_events;
+SELECT union_check($q$
+    WITH events AS (
+        SELECT doc, day::timestamp AS bucket FROM union_events WHERE day = DATE '2024-02-29'
+        UNION ALL
+        SELECT doc, day::timestamp FROM union_events WHERE day = DATE '2025-02-01'
+        UNION ALL
+        SELECT doc, day::timestamp FROM union_events WHERE day = DATE '2025-02-28'
+        UNION ALL
+        SELECT doc, day::timestamp FROM union_events WHERE day = DATE '2025-03-01'
+    )
+    SELECT e.key, count(*) AS n
+    FROM events, LATERAL jsonb_each_text(doc) e WHERE bucket >= TIMESTAMP '2025-01-01' GROUP BY 1
+$q$, NULL, 4) AS pulled_up;
+pulled_up
+ok
+(1 row)
+SELECT union_check($q$
+    WITH events AS (
+        SELECT doc, 'past' AS period FROM union_events WHERE day = DATE '-infinity'
+        UNION ALL
+        SELECT doc, 'end' FROM union_events WHERE day = DATE '5874897-12-31'
+        UNION ALL
+        SELECT doc, 'future' FROM union_events WHERE day > DATE '5874897-12-31' AND day <= DATE 'infinity'
+        UNION ALL
+        SELECT doc, 'bc' FROM union_events WHERE day >= DATE '0002-01-01 BC' AND day < DATE '0001-01-01'
+    )
+    SELECT period, e.key, count(*) AS n FROM events, LATERAL jsonb_each_text(doc) e GROUP BY 1, 2
+$q$, true, 4) AS date_edges;
+date_edges
+ok
+(1 row)
+SELECT union_check($q$
+    WITH selected AS MATERIALIZED (
+        SELECT dim FROM (SELECT dim, (doc->>'a')::float8 AS unused FROM union_events) candidates
+        GROUP BY dim ORDER BY count(*) DESC, dim LIMIT 1
+    ), events AS (
+        SELECT doc, 'a' AS period FROM union_events
+        WHERE NOT removed AND day = DATE '2024-02-29' AND dim IN (SELECT dim FROM selected)
+        UNION ALL
+        SELECT doc, 'b' FROM union_events
+        WHERE NOT removed AND day = DATE '2025-02-28' AND dim IN (SELECT dim FROM selected)
+    )
+    SELECT period, e.key, count(*) AS n FROM events, LATERAL jsonb_each_text(doc) e GROUP BY 1, 2
+$q$, true, 3) AS ranked_filter;
+ranked_filter
+ok
+(1 row)
+INSERT INTO union_dims SELECT g FROM generate_series(4, 256) g;
+INSERT INTO union_events
+    SELECT 20 + g, 1 + g % 4,
+        CASE WHEN g % 2 = 0 THEN DATE '2024-02-29' ELSE DATE '2025-02-28' END, false, '{"a":"x"}'
+    FROM generate_series(1, 8192) g;
+VACUUM (FREEZE, ANALYZE) union_events, union_dims;
+SELECT union_check($q$
+    WITH dims AS MATERIALIZED (SELECT id FROM union_dims), events AS (
+        SELECT 'a' AS period
+        FROM union_events f JOIN dims d ON f.dim = d.id
+        WHERE NOT f.removed AND f.day = DATE '2025-02-28'
+        UNION ALL
+        SELECT 'b' FROM union_events f JOIN dims d ON f.dim = d.id
+        WHERE NOT f.removed AND f.day = DATE '2024-02-29'
+    )
+    SELECT period, count(*) AS n FROM events GROUP BY 1
+$q$, true, 6146, 'dims') AS materialized_dimension;
+materialized_dimension
+ok
+(1 row)
+DROP FUNCTION union_check(text, bool, int, text), union_error(text, bool);
 DROP TABLE union_events, union_dims;
 RESET enable_nestloop;
 RESET timezone;

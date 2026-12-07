@@ -475,6 +475,7 @@ typedef struct FilterProjectionWalk
 {
 	const ProjectionScope *scope;
 	List	   *materialized;
+	bool		prune_outputs;
 } FilterProjectionWalk;
 
 static bool
@@ -492,10 +493,11 @@ filter_projection_walk(Node *n, FilterProjectionWalk *w)
 
 		if (cte != NULL && !list_member_ptr(w->materialized, cte))
 		{
-			prune_unused_subquery_outputs(castNode(Query, cte->ctequery));
+			if (w->prune_outputs)
+				prune_unused_subquery_outputs(castNode(Query, cte->ctequery));
 			w->materialized = lappend(w->materialized, cte);
 		}
-		else if (cte == NULL && sift_cte_has_agg_or_window(sub))
+		else if (w->prune_outputs && cte == NULL && sift_cte_has_agg_or_window(sub))
 			prune_unused_subquery_outputs(sub);
 	}
 	if (IsA(n, Query))
@@ -512,9 +514,9 @@ filter_projection_walk(Node *n, FilterProjectionWalk *w)
 }
 
 List *
-sift_cte_prepare_filters(Query *q)
+sift_cte_prepare_filters(Query *q, bool prune_outputs)
 {
-	FilterProjectionWalk w = {0};
+	FilterProjectionWalk w = {.prune_outputs = prune_outputs};
 
 	filter_projection_walk((Node *) q, &w);
 	return w.materialized;

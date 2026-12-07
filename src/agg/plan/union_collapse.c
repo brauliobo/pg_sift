@@ -17,6 +17,7 @@
 #include "utils/timestamp.h"
 #include "utils/typcache.h"
 
+#include "agg/call_raises.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/union_collapse.h"
 #include "agg/safety.h"
@@ -62,7 +63,7 @@ collect_arms(UnionCollapse *u, const Query *set, Node *n, int max_arms)
 		Query	   *q = rte->subquery;
 
 		if (u->narms == max_arms || rte->rtekind != RTE_SUBQUERY || rte->security_barrier ||
-			q->setOperations != NULL || !plain_select(q) || contain_vars_of_level((Node *) q, 1) ||
+			q->setOperations != NULL || !plain_select(q) || sift_agg_has_outer_vars((Node *) q, 0) ||
 			contain_volatile_functions((Node *) q))
 			return false;
 		u->arms[u->narms++] = (UnionArm) {.query = q, .quals = make_ands_implicit((Expr *) q->jointree->quals)};
@@ -196,7 +197,7 @@ arm_range(UnionCollapse *u, const UnionArm *arm, TypeCacheEntry *tc)
 			return NULL;
 	}
 
-	/* Containment uses the exact bounds, including date infinities and the last finite date. */
+	/* Skip canonicalization so advancing an inclusive bound cannot overflow the last finite date. */
 	empty = !lower.infinite && !upper.infinite &&
 		(int64) DatumGetDateADT(lower.val) + !lower.inclusive > (int64) DatumGetDateADT(upper.val) - !upper.inclusive;
 	range = range_serialize(tc, &lower, &upper, empty, NULL);
@@ -331,7 +332,7 @@ column_type(const Expr *e, const SetOperationStmt *set, int col)
 }
 
 static Expr *
-merge_column(UnionCollapse *u, const SetOperationStmt *set, int col)
+merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard)
 {
 	Expr	   *exprs[SIFT_UNION_COLLAPSE_MAX_ARMS] = {0};
 	Expr	   *constants[SIFT_UNION_COLLAPSE_MAX_ARMS];
@@ -348,7 +349,7 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col)
 			return NULL;
 		exprs[i] = e;
 		identical &= equal(e, exprs[0]);
-		if (!IsA(e, Const) && !IsA(e, Param) && !contain_var_clause((Node *) e) && !contain_subplans((Node *) e) &&
+		if (!IsA(e, Const) && !IsA(e, Param) && !contain_var_clause((Node *) e) && !checkExprHasSubLink((Node *) e) &&
 			!contain_mutable_functions((Node *) e) && !agg_query_qual_may_raise(q, (Node *) e))
 			e = (Expr *) eval_const_expressions(NULL, (Node *) e);
 		constants[i] = e;
@@ -356,7 +357,12 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col)
 			column_type(e, set, col);
 	}
 	if (identical)
+	{
+		/* A pulled-up outer filter can evaluate this before the join or its WHERE. */
+		if (agg_query_qual_may_raise(u->arms[0].query, (Node *) exprs[0]))
+			return (Expr *) sift_agg_case_when(guard, (Node *) exprs[0]);
 		return exprs[0];
+	}
 	snprintf(name, sizeof(name), "_out%d", col + 1);
 	if (uniform_values)
 		return (Expr *) values_column(u, name, constants);
@@ -380,8 +386,9 @@ collapse_union(Query *q, const List *parents)
 	Expr	   *ranges[SIFT_UNION_COLLAPSE_MAX_ARMS];
 	Var		   *range_col;
 	Expr	   *contains;
-	Query	   *first;
-	Query	   *body;
+	Node	   *guard, *range_qual;
+	Query	   *first, *body;
+	FromExpr   *common;
 	bool		has_sublinks = false;
 	bool		has_rows = false, same_inputs;
 	int			ncols;
@@ -421,6 +428,11 @@ collapse_union(Query *q, const List *parents)
 	u.values->inFromCl = true;
 	u.values_rti = list_length(first->rtable) + 1;
 	range_col = values_column(&u, "_rng", ranges);
+	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
+							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
+	range_qual = (Node *) make_orclause(bounds);
+	common = makeFromExpr(first->jointree->fromlist, (Node *) make_ands_explicit(quals));
+	guard = make_and_qual(range_qual, agg_inner_quals((Node *) common));
 
 	foreach_node(TargetEntry, tle, q->targetList)
 	{
@@ -429,7 +441,7 @@ collapse_union(Query *q, const List *parents)
 
 		if (te->resjunk || col < 0 || col >= ncols)
 			return NULL;
-		te->expr = merge_column(&u, set, col);
+		te->expr = merge_column(&u, set, col, guard);
 		if (te->expr == NULL || !column_type(te->expr, set, col))
 			return NULL;
 		outputs = lappend(outputs, te);
@@ -445,8 +457,6 @@ collapse_union(Query *q, const List *parents)
 	body->targetList = outputs;
 	body->hasSubLinks = has_sublinks;
 
-	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
-							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
 	from = first->jointree->fromlist;
 	if (list_length(from) == 1)
 	{
@@ -470,7 +480,7 @@ collapse_union(Query *q, const List *parents)
 		from = lappend(list_copy(from), sift_agg_rtr(u.values_rti));
 		quals = lappend(quals, contains);
 	}
-	quals = lappend(quals, make_orclause(bounds));
+	quals = lappend(quals, range_qual);
 	body->jointree = makeFromExpr(from, (Node *) make_ands_explicit(quals));
 
 	body = copyObject(body);

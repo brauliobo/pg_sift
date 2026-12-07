@@ -563,8 +563,12 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 
 	w->top = q;
 	w->scope_only = scope_only;
-	if (!scope_only)
-		w->keep_materialized = sift_cte_prepare_filters(q);
+	/* Collapsing an arm can copy a nested filter CTE. */
+	if (w->union_collapsed && w->keep_materialized != NIL)
+	{
+		list_free(w->keep_materialized);
+		w->keep_materialized = sift_cte_prepare_filters(q, false);
+	}
 	w->memo->collect_with = true;
 	reads_scannable_walker((Node *) q, &scan);
 	foreach_ptr(Query, with, w->memo->with_queries)
@@ -805,8 +809,9 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 								 &saved, plain->planTree->total_cost);
 	MemoryContextSwitchTo(caller);
 	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-		sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best) &&
-		no_costlier(rewritten->planTree, plain->planTree, CTE_COST_FUZZ) &&
+		((sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best)) ||
+		 (w->union_collapsed && runs_agg_scan(rewritten))) &&
+		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, CTE_COST_FUZZ))
 		return rewritten;
 	sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, best->planTree->total_cost);
@@ -854,14 +859,19 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	cx = sift_mem_allocset_create(caller, "sift rewritten plan");
 	MemoryContextSwitchTo(cx);
 	alt = copyObject(parse);
-	w.union_collapsed = has_cte && sift_agg_union_cte_collapse(alt);
 	if (has_cte)
+	{
+		w.keep_materialized = sift_cte_prepare_filters(alt, true);
+		w.union_collapsed = sift_agg_union_cte_collapse(alt);
 		inline_ctes(alt, &w, false, false);
+	}
 	if (w.scope_dimensions)
 	{
 		dcx = sift_mem_allocset_create(caller, "sift inlined dimensions plan");
 		MemoryContextSwitchTo(dcx);
 		dimensions = copyObject(parse);
+		dw.keep_materialized = sift_cte_prepare_filters(dimensions, true);
+		dw.union_collapsed = sift_agg_union_cte_collapse(dimensions);
 		inline_ctes(dimensions, &dw, false, true);
 		MemoryContextSwitchTo(cx);
 	}

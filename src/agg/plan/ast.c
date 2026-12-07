@@ -3,6 +3,7 @@
  */
 #include "postgres.h"
 
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/tlist.h"
@@ -10,6 +11,7 @@
 #include "parser/parse_oper.h"
 #include "utils/typcache.h"
 
+#include "agg/agg.h"
 #include "agg/plan/ast.h"
 
 const Var *
@@ -18,6 +20,34 @@ sift_agg_plain_var(const Node *n)
 	while (n != NULL && (IsA(n, RelabelType) || (IsA(n, PlaceHolderVar) && bms_is_empty(((const PlaceHolderVar *) n)->phnullingrels))))
 		n = IsA(n, RelabelType) ? (const Node *) ((const RelabelType *) n)->arg : (const Node *) ((const PlaceHolderVar *) n)->phexpr;
 	return n != NULL && IsA(n, Var) && ((const Var *) n)->varlevelsup == 0 ? (const Var *) n : NULL;
+}
+
+static bool
+has_outer_var_walker(Node *n, int *depth)
+{
+	bool		r;
+
+	if (n == NULL) return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Var)) return (int) ((const Var *) n)->varlevelsup > *depth;
+	if (IsA(n, Aggref))
+		return (int) ((const Aggref *) n)->agglevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
+	if (IsA(n, GroupingFunc))
+		return (int) ((const GroupingFunc *) n)->agglevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
+	if (IsA(n, PlaceHolderVar))
+		return (int) ((const PlaceHolderVar *) n)->phlevelsup > *depth || expression_tree_walker(n, has_outer_var_walker, depth);
+	if (!IsA(n, Query)) return expression_tree_walker(n, has_outer_var_walker, depth);
+	(*depth)++;
+	r = query_tree_walker((Query *) n, has_outer_var_walker, depth, QTW_IGNORE_JOINALIASES);
+	(*depth)--;
+	return r;
+}
+
+bool
+sift_agg_has_outer_vars(Node *n, int allowed_levels)
+{
+	return query_or_expression_tree_walker(n, has_outer_var_walker, &allowed_levels, QTW_IGNORE_JOINALIASES);
 }
 
 Node *
