@@ -120,15 +120,11 @@ agg_node_has_param(const Node *node)
 
 bool
 agg_eflags_rescannable(int eflags)
-{
-	return (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)) != 0;
-}
+{ return (eflags & (EXEC_FLAG_REWIND | EXEC_FLAG_BACKWARD | EXEC_FLAG_MARK)) != 0; }
 
 bool
 agg_index_complete(const IndexOptInfo *ii)
-{
-	return !ii->hypothetical && (ii->indpred == NIL || ii->predOK);
-}
+{ return !ii->hypothetical && (ii->indpred == NIL || ii->predOK); }
 
 int
 agg_index_col(const IndexOptInfo *ii, AttrNumber attno)
@@ -205,19 +201,11 @@ outer_ref_walker(Node *n, OuterRef *o)
 
 bool
 agg_node_has_outer_ref(const Node *node, int depth)
-{
-	OuterRef	o = {NULL, depth, 0};
-
-	return outer_ref_walker((Node *) node, &o);
-}
+{ OuterRef o = {NULL, depth, 0}; return outer_ref_walker((Node *) node, &o); }
 
 bool
 agg_query_has_outer_refs(const Query *q)
-{
-	OuterRef	o = {NULL, 0, 0};
-
-	return query_tree_walker((Query *) q, outer_ref_walker, &o, QTW_EXAMINE_RTES_BEFORE);
-}
+{ OuterRef o = {NULL, 0, 0}; return query_tree_walker((Query *) q, outer_ref_walker, &o, QTW_EXAMINE_RTES_BEFORE); }
 
 /* the walk of raising_walker: with a query, a PARAM_EXEC is the parameter of one of its init plans; the user's SQL functions whose inlined bodies it is in, innermost last */
 typedef struct RaiseWalk
@@ -244,9 +232,7 @@ typedef struct RaiseWalk
 /* a sub-select whose value is its row: it raises when it gives more than one */
 static bool
 row_sublink(SubLinkType t)
-{
-	return t == EXPR_SUBLINK || t == ROWCOMPARE_SUBLINK || t == MULTIEXPR_SUBLINK;
-}
+{ return t == EXPR_SUBLINK || t == ROWCOMPARE_SUBLINK || t == MULTIEXPR_SUBLINK; }
 
 /* an aggregate of no group, window or limit: exactly one row, so a sub-select of it raises only through what it computes */
 bool
@@ -259,9 +245,7 @@ agg_query_one_row(const Query *q)
 /* a LIMIT or OFFSET that may be negative: anything but a constant of 0 or more */
 static bool
 limit_raises(Node *l)
-{
-	return l != NULL && !agg_int_const_in(l, 0, PG_INT64_MAX, true);
-}
+{ return l != NULL && !agg_int_const_in(l, 0, PG_INT64_MAX, true); }
 
 /* a call of a function: the types its node resolved, whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call), or fold it (not a support function fmgr calls) */
 typedef struct RaiseCall
@@ -386,11 +370,7 @@ typedef struct GuardedBodyCtx
 
 static void
 guarded_body_cb(void *arg)
-{
-	GuardedBodyCtx *ctx = arg;
-
-	ctx->r = inlined_body_raises(ctx->c, ctx->w);
-}
+{ GuardedBodyCtx *ctx = arg; ctx->r = inlined_body_raises(ctx->c, ctx->w); }
 
 /*
  * the body of the outermost call, read in a subtransaction: PostgreSQL parses, rewrites and folds it only where it plans the call, not in a branch it drops, so an error of that reading
@@ -515,9 +495,7 @@ node_call_raises(Node *n, RaiseWalk *w)
 /* a support function PostgreSQL calls by fmgr on args; one it does not find raises */
 static bool
 support_call_raises(Oid fid, List *args, Oid type, Oid inputcollid, void *w)
-{
-	return !OidIsValid(fid) || raising_call(&(RaiseCall) {fid, args, type, InvalidOid, inputcollid, false, true}, w);
-}
+{ return !OidIsValid(fid) || raising_call(&(RaiseCall) {fid, args, type, InvalidOid, inputcollid, false, true}, w); }
 
 /* a row comparison calls the btree comparison of the family of each pair of columns (not its operator) up to the first pair that differs */
 static bool
@@ -571,9 +549,7 @@ table_read_walker(Node *n, TableRead *t)
 /* a column of an outer join's nullable side: NULL on a row that join adds */
 static bool
 nulled_walker(Node *n, void *cx)
-{
-	return n != NULL && (IsA(n, Var) ? !bms_is_empty(((Var *) n)->varnullingrels) : expression_tree_walker(n, nulled_walker, cx));
-}
+{ return n != NULL && (IsA(n, Var) ? !bms_is_empty(((Var *) n)->varnullingrels) : expression_tree_walker(n, nulled_walker, cx)); }
 
 /* n without the outer joins of its columns, as an index expression reads them */
 static Node *
@@ -652,6 +628,55 @@ sublink_raises(SubLink *sl, RaiseWalk *w)
 		(sl->subLinkType == ANY_SUBLINK && agg_hashed_test_raises(sl->testexpr, support_call_raises, w));
 }
 
+/* walk the live planned range table: skip pulled-up/removed RTE_SUBQUERYs and descend into subrel->subroot so pruned outputs are ignored */
+static bool
+planned_rtable_raises(PlannerInfo *root, RaiseWalk *w)
+{
+	Index		rti = 0;
+	bool		r = false;
+
+	if (root->simple_rel_array == NULL)
+		return range_table_walker(root->parse->rtable, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
+	foreach_node(RangeTblEntry, rte, root->parse->rtable)
+	{
+		RelOptInfo *rel;
+
+		rti++;
+		if (rti >= (Index) root->simple_rel_array_size || (rel = root->simple_rel_array[rti]) == NULL)
+			continue;
+		if (rte->rtekind != RTE_SUBQUERY)
+			r |= range_table_entry_walker(rte, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
+		else if (!bms_is_member(rti, root->all_baserels))
+			continue;
+		else if (agg_rte_raises_itself(rte) || raising_walker((Node *) rte->securityQuals, w))
+			r = true;
+		else if (rel->subroot != NULL)
+			r |= agg_planned_query_may_raise(rel->subroot);
+		else if (rte->inh)
+		{
+			foreach_node(AppendRelInfo, app, root->append_rel_list)
+			{
+				RelOptInfo *c;
+
+				if (app->parent_relid != rti || app->child_relid >= (Index) root->simple_rel_array_size)
+					continue;
+				c = root->simple_rel_array[app->child_relid];
+				if (c == NULL || IS_DUMMY_REL(c))
+					continue;
+				r |= c->rtekind == RTE_SUBQUERY && c->subroot != NULL ? agg_planned_query_may_raise(c->subroot) :
+					range_table_entry_walker(planner_rt_fetch(app->child_relid, root), raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
+				if (r)
+					break;
+			}
+		}
+		else if (!IS_DUMMY_REL(rel))
+			r |= raising_walker((Node *) rte->subquery, w);
+		if (r)
+			break;
+	}
+	return r;
+}
+
 /*
  * A query raises unless it only reads, within a limit of no negative count, under the privileges of the invoker when it is a statement of a user's function (the statement it is in had
  * them checked). Functions that raise an error for some values of their input (raising_call, a user's function, an aggregate or window function but the plain ones of agg_fn_raises, a
@@ -680,11 +705,15 @@ raising_walker(Node *n, RaiseWalk *w)
 			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q) || agg_query_derives_raising(q))
 			return true;
 		w->queries = lappend(w->queries, n);
-		if (w->top_quals && list_length(w->queries) == 1)
+		if (w->top_quals && w->planned != NULL && q == w->planned->parse)
 		{
 			Query		post = *q;
+			Node	   *quals = w->quals;
+			const int	base_q = w->base_queries;
 
-			r = range_table_walker(q->rtable, raising_walker, w, QTW_EXAMINE_RTES_BEFORE) ||
+			w->quals = NULL;
+			w->base_queries = list_length(w->queries);
+			r = planned_rtable_raises(w->planned, w) ||
 				raising_walker((Node *) q->jointree, w) || raising_walker(q->setOperations, w);
 			foreach_node(CommonTableExpr, cte, q->cteList)
 				r = r || raising_walker(cte->ctequery, w);
@@ -693,7 +722,8 @@ raising_walker(Node *n, RaiseWalk *w)
 			post.jointree = NULL;
 			post.setOperations = NULL;
 			r = r || query_tree_walker(&post, raising_walker, w, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
-			w->quals = NULL;
+			w->quals = quals;
+			w->base_queries = base_q;
 		}
 		else
 			r = query_tree_walker((Query *) n, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
@@ -720,15 +750,18 @@ static bool
 subplan_raises(SubPlan *sp, RaiseWalk *w)
 {
 	PlannerInfo *sub = w->glob != NULL ? list_nth(w->glob->subroots, sp->plan_id - 1) : NULL;
-	PlannerInfo *inits = w->inits;
+	PlannerInfo *inits = w->inits,
+			   *planned = w->planned;
 	const bool	unrun = w->unrun;
 	bool		raises = sub == NULL || (row_sublink(sp->subLinkType) && !agg_query_one_row(sub->parse)) || agg_sublink_accumulates_arrays(sp->subLinkType, sp->firstColType) ||
 		(sp->useHashTable && agg_hashed_test_raises(sp->testexpr, support_call_raises, w));
 
 	w->inits = sub;
+	w->planned = sub;
 	w->unrun = true;
 	raises = raises || raising_walker((Node *) sub->parse, w);
 	w->unrun = unrun;
+	w->planned = planned;
 	w->inits = inits;
 	return raises || expression_tree_walker((Node *) sp, raising_walker, w);
 }
@@ -782,11 +815,7 @@ cte_raises(const RangeTblEntry *rte, RaiseWalk *w)
 /* n, an expression of query q that its WHERE runs before, may raise (agg_node_may_raise): its columns are those of q's range table */
 bool
 agg_query_expr_may_raise(Query *q, Node *n)
-{
-	RaiseWalk	w = {.queries = list_make1(q),.quals = agg_inner_quals((Node *) q->jointree),.base_queries = 1};
-
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {.queries = list_make1(q),.quals = agg_inner_quals((Node *) q->jointree),.base_queries = 1}; return raising_walker(n, &w); }
 
 bool
 agg_cte_body_expr_may_raise_except(Query *owner, Query *body, Node *n, const List *quiet_ctes)
@@ -805,25 +834,15 @@ agg_cte_body_expr_may_raise_except(Query *owner, Query *body, Node *n, const Lis
 
 bool
 agg_cte_body_expr_may_raise(Query *owner, Query *body, Node *n)
-{
-	return agg_cte_body_expr_may_raise_except(owner, body, n, NIL);
-}
+{ return agg_cte_body_expr_may_raise_except(owner, body, n, NIL); }
 
 bool
 agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
-{
-	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob,
-	.planned = root,.base_queries = 1};
-
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob,.planned = root,.base_queries = 1}; return raising_walker(n, &w); }
 
 bool
 agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc)
-{
-	RaiseWalk	w = {.inits = root,.queries = root != NULL ? list_make1(root->parse) : NIL,.glob = root != NULL ? root->glob : NULL,.planned = root,.virtual_top = true,.ignore_bc_trunc = ignore_bc_trunc};
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {.inits = root,.queries = root != NULL ? list_make1(root->parse) : NIL,.glob = root != NULL ? root->glob : NULL,.planned = root,.virtual_top = true,.ignore_bc_trunc = ignore_bc_trunc}; return raising_walker(n, &w); }
 
 bool
 agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n)
@@ -831,27 +850,15 @@ agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n)
 
 bool
 agg_query_dropped_may_raise(Query *q, Node *n)
-{
-	RaiseWalk	w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL,.unrun = true,.unplanned = true};
-
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {.queries = list_make1(q),.quals = q->jointree != NULL ? q->jointree->quals : NULL,.unrun = true,.unplanned = true}; return raising_walker(n, &w); }
 
 bool
 agg_planned_dim_may_raise(PlannerInfo *root, Node *n)
-{
-	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root,.unrun = true};
-
-	return raising_walker(n, &w);
-}
+{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root,.unrun = true}; return raising_walker(n, &w); }
 
 bool
 agg_planned_query_may_raise(PlannerInfo *root)
-{
-	RaiseWalk	w = {.inits = root,.glob = root->glob,.planned = root,.unrun = true,.base_queries = 1,.top_quals = true};
-
-	return raising_walker((Node *) root->parse, &w);
-}
+{ RaiseWalk w = {.inits = root,.glob = root->glob,.planned = root,.unrun = true,.base_queries = 1,.top_quals = true}; return raising_walker((Node *) root->parse, &w); }
 
 static bool
 aggs_raise_walker(Node *n, Query *q)
@@ -895,9 +902,7 @@ nonstrict_walker(Node *n, void *context)
 
 bool
 agg_node_nonstrict(Node *n)
-{
-	return contain_nonstrict_functions(n) || nonstrict_walker(n, NULL);
-}
+{ return contain_nonstrict_functions(n) || nonstrict_walker(n, NULL); }
 
 /* a column of the query, read directly or by a placeholder: contain_var_clause takes every placeholder for one, whatever it computes */
 static bool
@@ -912,9 +917,7 @@ column_walker(Node *n, void *context)
 
 bool
 agg_node_null_on_null(Node *n)
-{
-	return column_walker(n, NULL) && !agg_node_nonstrict(n);
-}
+{ return column_walker(n, NULL) && !agg_node_nonstrict(n); }
 
 bool
 agg_rinfos_may_raise(const List *rinfos)
@@ -928,19 +931,11 @@ agg_rinfos_may_raise(const List *rinfos)
 
 static bool
 agg_planned_clauses_may_raise(PlannerInfo *root, List *clauses)
-{
-	RaiseWalk	w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root};
-
-	return raising_walker((Node *) clauses, &w);
-}
+{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return raising_walker((Node *) clauses, &w); }
 
 bool
 agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid)
-{
-	RaiseWalk	w = {.queries = list_make1(root->parse),.glob = root->glob,.planned = root};
-
-	return support_call_raises(fid, args, type, inputcollid, &w);
-}
+{ RaiseWalk w = {.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return support_call_raises(fid, args, type, inputcollid, &w); }
 
 bool
 agg_planned_rinfos_may_raise(PlannerInfo *root, const List *rinfos)

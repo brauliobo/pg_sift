@@ -1,5 +1,6 @@
 # one name or % pattern per line, in byte order (LC_ALL=C sort) inside each block (scripts/build/testing-regress.mk)
 TESTING_REGRESS += agg/adaptive_star
+TESTING_REGRESS += agg/analytics_8b1_safety_dead
 TESTING_REGRESS += agg/analytics_r4_preagg_exec
 TESTING_REGRESS += agg/analytics_t11a_sip_keys
 TESTING_REGRESS += agg/analytics_t11b_val_cache
