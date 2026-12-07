@@ -35,8 +35,9 @@ check "parallel pool recovers cleanly with 0 bad rows" test "$(sql l1 "SET max_p
 
 # 2. sift_maint_rescan_db() recovers SIFT_MK_QUARANTINE_MARK when worker slots were saturated
 sql l1 "CREATE TABLE qm (id int, v int)" "INSERT INTO qm SELECT i, i % 7 FROM generate_series(1, 20000) i" \
-	"CREATE INDEX qm_idx ON qm USING sift_col (id, v)" "ANALYZE qm" \
-	"CREATE TABLE wake_tbl (id int, v int)" "CREATE INDEX wake_idx ON wake_tbl USING sift_col (id, v)" >/dev/null || bail "qm setup failed"
+	"CREATE INDEX qm_idx ON qm USING sift_col (id, v)" "ANALYZE qm" >/dev/null || bail "qm setup failed"
+# wake_idx uses _test_maint_enqueue(..., 3) (F2 COMPACT_PART) to wake the launcher on F1 runs too
+sql l1 "SET sift.test_create_format1 = off" "CREATE TABLE wake_tbl (id int, v int)" "CREATE INDEX wake_idx ON wake_tbl USING sift_col (id, v)" >/dev/null || bail "wake setup failed"
 # Damage qm_idx while holding legacy worker slots so SIFT_WK_QUARANTINE fails and queues SIFT_MK_QUARANTINE_MARK; keep a psql session holding legacy slots across both steps
 sess_open l1 slot_holder
 sess_say slot_holder "SELECT sift._test_worker_slots(4); \\echo @@held"
@@ -53,8 +54,8 @@ flagged() { [[ $(sql l1 "SELECT sift._meta_quarantined('qm_idx'::regclass) AND p
 check "sift_maint_rescan_db() recovers SIFT_MK_QUARANTINE_MARK and flags metapage" wait_for flagged 30
 check "qm_idx stays out of service after rescan mark" grep -q 'Seq Scan on qm' <<<"$(sql l1 "EXPLAIN (COSTS OFF) SELECT count(*) FROM qm WHERE v = 3")"
 
-# 3. WAL pacer enforces sift.maintenance_wal_rate without hanging across SLAB_FLUSH / MERGE_PART maintenance
-sql l1 "CREATE TABLE wp (id int, v int)" "INSERT INTO wp SELECT i, i % 100 FROM generate_series(1, 15000) i" \
+# 3. WAL pacer enforces sift.maintenance_wal_rate without hanging across SLAB_FLUSH / MERGE_PART maintenance (F2 queue steps)
+sql l1 "SET sift.test_create_format1 = off" "CREATE TABLE wp (id int, v int)" "INSERT INTO wp SELECT i, i % 100 FROM generate_series(1, 15000) i" \
 	"CREATE INDEX wp_idx ON wp USING sift_col (id, v)" >/dev/null || bail "wp setup failed"
 sql l1 "SET sift.async_maintenance = off" "DELETE FROM wp WHERE id % 2 = 0" >/dev/null
 sql l1 "SET sift.async_maintenance = off" "INSERT INTO wp SELECT i, i % 100 FROM generate_series(15001, 22000) i" >/dev/null

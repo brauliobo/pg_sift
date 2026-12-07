@@ -47,15 +47,17 @@ UNION ALL SELECT 'quarter', date_trunc('quarter', placed_at)::date, count(DISTIN
  397 |    0 |     4 | f        |        4
 (1 row)
 
--- two granularities with another measure in each arm
-SELECT * FROM check_query($q$WITH base AS (
+-- two granularities with another measure in each arm (F2 proves paths_exact so arm 2 has raise_mask=0; F1 has no paths_exact so arm 2 carries FUSE_RAISE_UNNEST and refuses to fuse behind arm 1's FUSE_RAISE_DATE)
+SELECT n, diff, scans, cte_scan,
+       one_pass = CASE WHEN coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' THEN 0 ELSE 2 END AS one_pass_ok
+FROM check_query($q$WITH base AS (
   SELECT o.id AS order_id, o.placed_at, i.category, i.qty FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int)
   WHERE o.deleted_at IS NULL)
 SELECT 'month' AS grain, date_trunc('month', placed_at)::date AS bucket, count(*) AS n, max(qty) AS m FROM base GROUP BY 2
 UNION ALL SELECT 'category', NULL, count(*), max(qty) FROM base GROUP BY category$q$);
- n  | diff | scans | cte_scan | one_pass 
-----+------+-------+----------+----------
- 18 |    0 |     2 | f        |        2
+ n  | diff | scans | cte_scan | one_pass_ok 
+----+------+-------+----------+-------------
+ 18 |    0 |     2 | f        | t
 (1 row)
 
 -- per-item arms with a second count(DISTINCT) over another column of the row: the rows and the tenant, in one scan
