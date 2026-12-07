@@ -114,7 +114,7 @@ SELECT
 		'neg',
 		round((4.0 + (g % 21) * 0.1)::numeric, 1)
 	)::jsonb
-FROM generate_series(1, 65536) g;
+FROM generate_series(1, 65536) g; -- 65536 rows fills 25 full granules to verify multi-granule preagg cube retention and budget exemption
 
 VACUUM (FREEZE, ANALYZE) facts;
 VACUUM (FREEZE, ANALYZE) entity_clusters;
