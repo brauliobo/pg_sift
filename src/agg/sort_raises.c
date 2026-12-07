@@ -12,6 +12,7 @@
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 
+#include "agg/call_raises.h"
 #include "agg/int_bounds.h"
 #include "agg/sort_raises.h"
 
@@ -119,6 +120,20 @@ agg_aggref_raises(const Aggref *a)
 		return true;
 	if (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC)
 		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
+	if ((a->aggfnoid == F_JSON_AGG
+#ifdef F_JSON_AGG_STRICT
+		 || a->aggfnoid == F_JSON_AGG_STRICT
+#endif
+		) && !a->aggvariadic && !a->aggstar && a->args != NIL)
+	{
+		const TargetEntry *te = linitial_node(TargetEntry, a->args);
+		ListCell   *lc;
+		bool		one = !te->resjunk;
+
+		for_each_from(lc, a->args, 1)
+			one = one && lfirst_node(TargetEntry, lc)->resjunk;
+		return !one || !agg_json_value_type_safe(exprType((const Node *) te->expr), false);
+	}
 	return agg_fn_raises(a->aggfnoid);
 }
 
@@ -127,4 +142,16 @@ agg_aggref_trans_raises(const Aggref *a)
 {
 	return (a->aggfnoid != F_SUM_NUMERIC && a->aggfnoid != F_AVG_NUMERIC) ? agg_aggref_raises(a) :
 		(a->aggkind != AGGKIND_NORMAL || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args));
+}
+
+bool
+agg_winfunc_raises(const WindowFunc *w)
+{
+	if ((w->winfnoid == F_JSON_AGG
+#ifdef F_JSON_AGG_STRICT
+		 || w->winfnoid == F_JSON_AGG_STRICT
+#endif
+		) && !w->winstar && list_length(w->args) == 1)
+		return !agg_json_value_type_safe(exprType((const Node *) linitial(w->args)), false);
+	return agg_fn_raises(w->winfnoid);
 }

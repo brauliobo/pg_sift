@@ -52,5 +52,7 @@ extern bool agg_op_support_raises(const OpExpr *op, AggSupportRaises raises, voi
 extern bool agg_query_derives_raising(const Query *q);
 /* A value of the type is compared by a comparison of a user's: a range of a user's type, or an array or composite that holds a value of one */
 extern bool agg_type_user_compared(Oid type);
+/* Whether datum_to_json[b]_internal on a value of type t raises for no value (domains, composites and arrays are not in the allowlist) */
+extern bool agg_json_value_type_safe(Oid t, bool is_jsonb);
 
 #endif

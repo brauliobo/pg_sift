@@ -740,7 +740,7 @@ raising_walker(Node *n, RaiseWalk *w)
 		return subplan_raises((SubPlan *) n, w);
 	if (IsA(n, Param) && ((Param *) n)->paramkind == PARAM_EXEC && (w->root || (w->inits != NULL && initplan_of(w->inits, (Param *) n) != NULL && !initplan_ok(w->inits, (Param *) n))))
 		return true;
-	if ((IsA(n, Aggref) && agg_aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_fn_raises(((WindowFunc *) n)->winfnoid)))
+	if ((IsA(n, Aggref) && agg_aggref_raises((Aggref *) n)) || (IsA(n, WindowFunc) && agg_winfunc_raises((WindowFunc *) n)))
 		return true;
 	if (IsA(n, SubLink) && ((row_sublink(((SubLink *) n)->subLinkType) && !agg_query_one_row(castNode(Query, ((SubLink *) n)->subselect))) || sublink_raises((SubLink *) n, w)))
 		return true;

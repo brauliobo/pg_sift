@@ -242,6 +242,17 @@ setting_raises(List *args)
 	return !safe;
 }
 
+/* whether datum_to_json[b]_internal on a value of type t raises for no value (no getBaseType: domains, composites and arrays stay rejected) */
+bool
+agg_json_value_type_safe(Oid t, bool is_jsonb)
+{
+	return t == TEXTOID || t == VARCHAROID || t == UNKNOWNOID || t == BOOLOID ||
+		t == INT2OID || t == INT4OID || t == INT8OID ||
+		t == FLOAT4OID || t == FLOAT8OID || t == NUMERICOID ||
+		t == DATEOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID ||
+		t == UUIDOID || t == JSONBOID || (!is_jsonb && t == JSONOID);
+}
+
 /* json[b]_build_object raises on an odd argument list, a NULL/non-constant key, or a value whose JSON conversion may raise */
 static bool
 build_object_raises(List *args, bool is_jsonb)
@@ -262,10 +273,7 @@ build_object_raises(List *args, bool is_jsonb)
 				(t != TEXTOID && t != VARCHAROID && t != UNKNOWNOID && t != INT2OID && t != INT4OID && t != INT8OID && t != BOOLOID))
 				return true;
 		}
-		else if (t != TEXTOID && t != VARCHAROID && t != UNKNOWNOID && t != BOOLOID && t != INT2OID && t != INT4OID && t != INT8OID &&
-				 t != FLOAT4OID && t != FLOAT8OID && t != NUMERICOID &&
-				 t != DATEOID && t != TIMESTAMPOID && t != TIMESTAMPTZOID && t != UUIDOID && t != JSONBOID &&
-				 (is_jsonb || t != JSONOID))
+		else if (!agg_json_value_type_safe(t, is_jsonb))
 			return true;
 		i++;
 	}
