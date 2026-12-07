@@ -414,6 +414,24 @@ VACUUM (FREEZE, ANALYZE) tdocs;
 SELECT * FROM check_query('text match of ANY of an array joined to a dimension', $q$ SELECT d.kind, count(*) FROM tdocs f JOIN dims d ON d.id = f.dim_id
  WHERE f.body @@> ANY (ARRAY['hello', 'world']) GROUP BY 1 $q$);
 
+-- Reader predicates must preserve errors in materialized groups that neither reader selects.
+CREATE TABLE builtin_facts (k int, input text, n int);
+INSERT INTO builtin_facts SELECT g % 10, '1', 1 FROM generate_series(1, 1000) g;
+INSERT INTO builtin_facts VALUES (99, 'a &', '-2147483648');
+CREATE INDEX builtin_facts_col ON builtin_facts USING sift_col (k, input, n);
+VACUUM (FREEZE, ANALYZE) builtin_facts;
+SET sift.agg_force = on;
+SELECT name, left(outcome(q, false), 5) AS native_state, outcome(q, false) = outcome(q, true) AS same
+FROM (VALUES ('to_tsquery', $$sum(numnode(to_tsquery('simple', input)))$$),
+             ('repeat', $$sum(length(repeat(input, CASE WHEN n < 0 THEN 2147483647 ELSE n END)))$$),
+             ('pg_size_bytes', $$sum(pg_size_bytes(input))$$),
+             ('lcm', $$sum(lcm(n, 1))$$)) f(name, expr)
+CROSS JOIN LATERAL (SELECT format($q$
+ WITH s AS (SELECT k, %s AS a FROM builtin_facts GROUP BY k)
+ SELECT (SELECT max(a) FROM s WHERE k = 5), (SELECT min(a) FROM s WHERE k = 6)
+$q$, expr) AS q) x ORDER BY name;
+RESET sift.agg_force;
+
 SET client_min_messages = warning;
 DROP SCHEMA rsafe CASCADE;
 DROP OWNED BY regress_rsafe_reader;
