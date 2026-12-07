@@ -3,7 +3,6 @@
  */
 #include "postgres.h"
 
-#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -12,7 +11,6 @@
 #include "optimizer/optimizer.h"
 #include "optimizer/paths.h"
 #include "optimizer/placeholder.h"
-#include "core/store/ops.h"
 
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
@@ -620,32 +618,6 @@ sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p)
 		   ((const CustomPath *) sub)->methods == &sift_agg_two_path_methods)));
 }
 
-static bool
-btree_leading_bound(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, int k)
-{
-	Bitmapset  *atts = NULL;
-
-	if (ix->relam != BTREE_AM_OID || k == 0)
-		return true;
-	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-		pull_varattnos((Node *) ri->clause, rel->relid, &atts);
-	foreach_node(RestrictInfo, ri, rel->joininfo)
-		pull_varattnos((Node *) ri->clause, rel->relid, &atts);
-	foreach_node(EquivalenceClass, ec, root->eq_classes)
-		if (bms_overlap(ec->ec_relids, rel->relids) && (ec->ec_has_const || bms_membership(ec->ec_relids) == BMS_MULTIPLE))
-			foreach_node(EquivalenceMember, em, ec->ec_members)
-				if (bms_overlap(em->em_relids, rel->relids))
-					pull_varattnos((Node *) em->em_expr, rel->relid, &atts);
-	for (int c = 0; c < k; c++)
-		if (ix->indexkeys[c] > 0 && !bms_is_member(ix->indexkeys[c] - FirstLowInvalidHeapAttributeNumber, atts))
-		{
-			bms_free(atts);
-			return false;
-		}
-	bms_free(atts);
-	return true;
-}
-
 bool
 sift_agg_join_rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
 {
@@ -654,11 +626,7 @@ sift_agg_join_rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
 	if (rel->indexlist != NIL && rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
 		e = adjust_appendrel_attrs_multilevel(root, e, rel, rel->top_parent);
 	foreach_node(IndexOptInfo, ix, rel->indexlist)
-	{
-		if (sift_store_ops_may_own(ix->relam, false))
-			continue;
 		for (int k = 0; !key && k < ix->nkeycolumns; k++)
-			key = match_index_to_operand(e, k, ix) && btree_leading_bound(root, rel, ix, k);
-	}
+			key = match_index_to_operand(e, k, ix);
 	return key;
 }

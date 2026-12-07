@@ -3,14 +3,24 @@
  */
 #include "postgres.h"
 
+#include "access/nbtree.h"
+#include "catalog/pg_collation_d.h"
+#include "catalog/pg_operator_d.h"
+#include "catalog/pg_type_d.h"
+#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
+#include "optimizer/tlist.h"
 #include "parser/parsetree.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/rangetypes.h"
+#include "utils/typcache.h"
 
 #include "agg/join/pairs.h"
 #include "agg/plan/cte_read_int.h"
@@ -119,6 +129,14 @@ own_paths(PlannerInfo *root, RelOptInfo *out)
 	return list_concat(list_make3(total, startup, part), sorted);
 }
 
+static const Node *
+strip_relabel(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
 static bool
 const_non_null(Node *n)
 {
@@ -134,6 +152,17 @@ const_non_null(Node *n)
 }
 
 static bool
+row_non_null(const List *row)
+{
+	if (row == NIL)
+		return false;
+	foreach_ptr(Node, cell, row)
+		if (!const_non_null(cell))
+			return false;
+	return true;
+}
+
+static bool
 values_non_empty(const List *values_lists, bool need_any_row)
 {
 	if (values_lists == NIL)
@@ -141,58 +170,48 @@ values_non_empty(const List *values_lists, bool need_any_row)
 	if (need_any_row)
 		return true;
 	foreach_ptr(List, row, values_lists)
-	{
-		bool		all_nonnull = row != NIL;
-
-		foreach_ptr(Node, cell, row)
-			if (!const_non_null(cell))
-			{
-				all_nonnull = false;
-				break;
-			}
-		if (all_nonnull)
+		if (row_non_null(row))
 			return true;
-	}
 	return false;
 }
 
+typedef struct ValuesSrc
+{
+	Index		rti;
+	const Query *queries[8];
+	int			nqueries;
+	const List *values_lists;
+} ValuesSrc;
+
 static bool
-query_non_empty_values_depth(const Query *q, bool need_any_row, int depth)
+query_values_src(const Query *q, bool need_any_row, ValuesSrc *src)
 {
 	const RangeTblEntry *vrte;
 
-	if (depth >= 8 || q == NULL || q->commandType != CMD_SELECT || q->setOperations != NULL || q->limitCount != NULL ||
+	if (src->nqueries >= 8 || q == NULL || q->commandType != CMD_SELECT || q->setOperations != NULL || q->limitCount != NULL ||
 		q->limitOffset != NULL || q->havingQual != NULL || q->hasAggs || q->hasTargetSRFs || q->groupClause != NIL ||
 		q->distinctClause != NIL || q->hasSubLinks || q->rowMarks != NIL || q->hasModifyingCTE ||
 		q->jointree == NULL || q->jointree->quals != NULL || list_length(q->jointree->fromlist) != 1 ||
 		!IsA(linitial(q->jointree->fromlist), RangeTblRef))
 		return false;
-	vrte = rt_fetch(linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex, q->rtable);
-	if (vrte->securityQuals != NIL || vrte->lateral)
-		return false;
-	if (vrte->rtekind == RTE_SUBQUERY)
-	{
-		if (!query_non_empty_values_depth(vrte->subquery, need_any_row, depth + 1))
-			return false;
-	}
-	else if (vrte->rtekind != RTE_VALUES || !values_non_empty(vrte->values_lists, need_any_row))
-		return false;
 	if (!need_any_row)
 		foreach_node(TargetEntry, te, q->targetList)
 			if (!IsA(te->expr, Var) && !const_non_null((Node *) te->expr))
 				return false;
-	return true;
+	src->queries[src->nqueries++] = q;
+	vrte = rt_fetch(linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex, q->rtable);
+	if (vrte->securityQuals != NIL || vrte->lateral)
+		return false;
+	if (vrte->rtekind == RTE_SUBQUERY)
+		return query_values_src(vrte->subquery, need_any_row, src);
+	if (vrte->rtekind != RTE_VALUES)
+		return false;
+	src->values_lists = vrte->values_lists;
+	return values_non_empty(src->values_lists, need_any_row);
 }
 
 static bool
-query_non_empty_values(const Query *q, bool need_any_row)
-{
-	return query_non_empty_values_depth(q, need_any_row, 0);
-}
-
-/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
-bool
-sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row)
+values_src_of(PlannerInfo *root, Relids rels, bool need_any_row, ValuesSrc *src)
 {
 	Index		rti;
 	const RelOptInfo *rel;
@@ -205,10 +224,14 @@ sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_ro
 	if (rel == NULL || rel->baserestrictinfo != NIL)
 		return false;
 	rte = planner_rt_fetch(rti, root);
+	*src = (ValuesSrc) {.rti = rti};
 	if (rte->rtekind == RTE_VALUES)
-		return values_non_empty(rte->values_lists, need_any_row);
+	{
+		src->values_lists = rte->values_lists;
+		return values_non_empty(src->values_lists, need_any_row);
+	}
 	if (rte->rtekind == RTE_SUBQUERY)
-		return query_non_empty_values(rel->subroot != NULL ? rel->subroot->parse : rte->subquery, need_any_row);
+		return query_values_src(rel->subroot != NULL ? rel->subroot->parse : rte->subquery, need_any_row, src);
 	if (rte->rtekind == RTE_CTE && !rte->self_reference)
 	{
 		PlannerInfo *cr = root;
@@ -219,7 +242,306 @@ sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_ro
 			return false;
 		foreach_node(CommonTableExpr, cte, cr->parse->cteList)
 			if (strcmp(cte->ctename, rte->ctename) == 0)
-				return IsA(cte->ctequery, Query) && query_non_empty_values((const Query *) cte->ctequery, need_any_row);
+				return IsA(cte->ctequery, Query) && query_values_src((const Query *) cte->ctequery, need_any_row, src);
+	}
+	return false;
+}
+
+/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
+bool
+sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row)
+{
+	ValuesSrc	src;
+
+	return values_src_of(root, rels, need_any_row, &src);
+}
+
+static Node *
+resolve_values_col(const ValuesSrc *src, const List *row, AttrNumber attno)
+{
+	for (int i = 0; i < src->nqueries; i++)
+	{
+		const TargetEntry *te = get_tle_by_resno(src->queries[i]->targetList, attno);
+
+		if (te == NULL || te->resjunk)
+			return NULL;
+		if (!IsA(te->expr, Var))
+			return (Node *) te->expr;
+		attno = ((const Var *) te->expr)->varattno;
+	}
+	return attno >= 1 && attno <= list_length(row) ? (Node *) list_nth(row, attno - 1) : NULL;
+}
+
+typedef struct SubstValuesCx
+{
+	const ValuesSrc *src;
+	const List *row;
+	bool		ok;
+} SubstValuesCx;
+
+static Node *
+subst_values_vars_mutator(Node *n, SubstValuesCx *cx)
+{
+	if (n == NULL || !cx->ok)
+		return NULL;
+	if (IsA(n, Query) || IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Param))
+	{
+		cx->ok = false;
+		return NULL;
+	}
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+		Node	   *val = v->varno == cx->src->rti && v->varlevelsup == 0 ?
+			resolve_values_col(cx->src, cx->row, v->varattno) : NULL;
+
+		if (val == NULL)
+		{
+			cx->ok = false;
+			return NULL;
+		}
+		return copyObject(val);
+	}
+	return expression_tree_mutator(n, subst_values_vars_mutator, cx);
+}
+
+static bool
+fold_row_const(const ValuesSrc *src, const List *row, const Node *expr, Const **out)
+{
+	SubstValuesCx cx = {.src = src,.row = row,.ok = true};
+	Node	   *sub = subst_values_vars_mutator(unconstify(Node *, expr), &cx);
+	Node	   *folded;
+
+	if (!cx.ok || sub == NULL || contain_var_clause(sub) || contain_volatile_functions(sub) ||
+		!sift_cte_fold_consts(sub, &folded) || !IsA(folded, Const) || ((const Const *) folded)->constisnull)
+		return false;
+	*out = (Const *) folded;
+	return true;
+}
+
+static bool
+const_range_non_empty(const Const *c)
+{
+	return c != NULL && !c->constisnull && type_is_range(c->consttype) &&
+		!RangeIsEmpty(DatumGetRangeTypeP(c->constvalue));
+}
+
+static Oid
+range_ctor_of(Oid elem, Oid *range_out)
+{
+	switch (elem)
+	{
+		case DATEOID: *range_out = DATERANGEOID; return F_DATERANGE_DATE_DATE_TEXT;
+		case INT4OID: *range_out = INT4RANGEOID; return F_INT4RANGE_INT4_INT4_TEXT;
+		case INT8OID: *range_out = INT8RANGEOID; return F_INT8RANGE_INT8_INT8_TEXT;
+		case TIMESTAMPOID: *range_out = TSRANGEOID; return F_TSRANGE_TIMESTAMP_TIMESTAMP_TEXT;
+		case TIMESTAMPTZOID: *range_out = TSTZRANGEOID; return F_TSTZRANGE_TIMESTAMPTZ_TIMESTAMPTZ_TEXT;
+		default: *range_out = InvalidOid; return InvalidOid;
+	}
+}
+
+static bool
+bounds_row_non_empty(Oid elem_type, const Const *lo, bool lo_inc, const Const *hi, bool hi_inc)
+{
+	const Oid	opf = lookup_type_cache(elem_type, TYPECACHE_BTREE_OPFAMILY)->btree_opf;
+	const Oid	cmp_op = OidIsValid(opf) ? get_opfamily_member(opf, elem_type, elem_type,
+															   (lo_inc && hi_inc) ? BTLessEqualStrategyNumber : BTLessStrategyNumber) : InvalidOid;
+	OpExpr	   *cmp;
+	Node	   *folded;
+	Oid			range_oid;
+	Oid			ctor;
+	char		flags[3];
+	FuncExpr   *rng_call;
+
+	if (!OidIsValid(cmp_op))
+		return false;
+	cmp = (OpExpr *) make_opclause(cmp_op, BOOLOID, false, (Expr *) copyObject(unconstify(Const *, lo)),
+								   (Expr *) copyObject(unconstify(Const *, hi)), InvalidOid, InvalidOid);
+	set_opfuncid(cmp);
+	if (!sift_cte_fold_consts((Node *) cmp, &folded) || !IsA(folded, Const) ||
+		((const Const *) folded)->constisnull || !DatumGetBool(((const Const *) folded)->constvalue))
+		return false;
+	if (lo_inc && hi_inc)
+		return true;
+	ctor = range_ctor_of(elem_type, &range_oid);
+	if (!OidIsValid(ctor))
+		return false;
+	flags[0] = lo_inc ? '[' : '(';
+	flags[1] = hi_inc ? ']' : ')';
+	flags[2] = '\0';
+	rng_call = makeFuncExpr(ctor, range_oid,
+							list_make3(copyObject(unconstify(Const *, lo)), copyObject(unconstify(Const *, hi)),
+									   makeConst(TEXTOID, -1, DEFAULT_COLLATION_OID, -1, CStringGetTextDatum(flags), false, false)),
+							InvalidOid, DEFAULT_COLLATION_OID, COERCE_EXPLICIT_CALL);
+	return sift_cte_fold_consts((Node *) rng_call, &folded) && IsA(folded, Const) &&
+		const_range_non_empty((const Const *) folded);
+}
+
+static bool
+split_dim_op_args(PlannerInfo *root, const RestrictInfo *ri, Relids o_rels, const Node **dim_out, const Node **other_out)
+{
+	const OpExpr *op;
+	Relids		lv;
+	Relids		rv;
+	bool		ok = false;
+
+	if (!IsA(ri->clause, OpExpr) || list_length(((const OpExpr *) ri->clause)->args) != 2)
+		return false;
+	op = (const OpExpr *) ri->clause;
+	lv = pull_varnos(root, linitial(op->args));
+	rv = pull_varnos(root, lsecond(op->args));
+	if (!bms_is_empty(lv) && bms_is_subset(lv, o_rels) && !bms_overlap(rv, o_rels))
+		*dim_out = (const Node *) linitial(op->args), *other_out = (const Node *) lsecond(op->args), ok = true;
+	else if (!bms_is_empty(rv) && bms_is_subset(rv, o_rels) && !bms_overlap(lv, o_rels))
+		*dim_out = (const Node *) lsecond(op->args), *other_out = (const Node *) linitial(op->args), ok = true;
+	bms_free(lv);
+	bms_free(rv);
+	return ok;
+}
+
+static bool
+bare_dim_var(const Node *n, Relids o_rels)
+{
+	const Node *s = strip_relabel(n);
+
+	return s != NULL && IsA(s, Var) && ((const Var *) s)->varlevelsup == 0 && bms_is_member(((const Var *) s)->varno, o_rels);
+}
+
+typedef struct JoinBoundChk
+{
+	const Node *fact_arg;
+	const Node *dim_arg;
+	bool		upper;
+	bool		inc;
+} JoinBoundChk;
+
+static bool
+nest_row_ok(const ValuesSrc *src, const List *row, const List *range_exprs, const JoinBoundChk *bounds, int nb)
+{
+	Const	   *bvals[8];
+
+	if (!row_non_null(row))
+		return false;
+	foreach_ptr(Node, rexpr, range_exprs)
+	{
+		Const	   *c;
+
+		if (!fold_row_const(src, row, rexpr, &c) || !const_range_non_empty(c))
+			return false;
+	}
+	for (int i = 0; i < nb; i++)
+		if (!fold_row_const(src, row, bounds[i].dim_arg, &bvals[i]))
+			return false;
+	for (int i = 0; i < nb; i++)
+		for (int j = 0; j < nb; j++)
+			if (!bounds[i].upper && bounds[j].upper && equal(bounds[i].fact_arg, bounds[j].fact_arg) &&
+				!bounds_row_non_empty(exprType(bounds[i].fact_arg), bvals[i], bounds[i].inc, bvals[j], bounds[j].inc))
+				return false;
+	return true;
+}
+
+static bool
+nest_dim_provably_non_empty(PlannerInfo *root, const NestPath *np, const ValuesSrc *src, Relids o_rels)
+{
+	List	   *range_exprs = NIL;
+	JoinBoundChk bounds[8];
+	int			nb = 0;
+
+	foreach_node(RestrictInfo, ri, np->jpath.joinrestrictinfo)
+	{
+		const Node *dim_arg, *fact_arg;
+		const OpExpr *op;
+		Oid			ftype, opf, rng_oid;
+		int			strat;
+
+		if (!bms_overlap(ri->clause_relids, o_rels))
+			continue;
+		if (!split_dim_op_args(root, ri, o_rels, &dim_arg, &fact_arg))
+			return false;
+		op = (const OpExpr *) ri->clause;
+		if (op->opno == OID_RANGE_ELEM_CONTAINED_OP || op->opno == OID_RANGE_CONTAINS_ELEM_OP)
+		{
+			if (!bare_dim_var(dim_arg, o_rels))
+				return false;
+			range_exprs = lappend(range_exprs, unconstify(Node *, dim_arg));
+			continue;
+		}
+		ftype = exprType(fact_arg);
+		opf = ftype == exprType(dim_arg) && OidIsValid(range_ctor_of(ftype, &rng_oid)) ?
+			lookup_type_cache(ftype, TYPECACHE_BTREE_OPFAMILY)->btree_opf : InvalidOid;
+		strat = OidIsValid(opf) ? get_op_opfamily_strategy(op->opno, opf) : 0;
+		if (strat == BTLessStrategyNumber || strat == BTLessEqualStrategyNumber ||
+			strat == BTGreaterStrategyNumber || strat == BTGreaterEqualStrategyNumber)
+		{
+			const bool	commuted = dim_arg == linitial(op->args);
+			const int	s = commuted ? BTCommuteStrategyNumber(strat) : strat;
+
+			if (nb >= 8 || contain_volatile_functions(unconstify(Node *, dim_arg)))
+				return false;
+			bounds[nb++] = (JoinBoundChk) {
+				.fact_arg = fact_arg,
+				.dim_arg = dim_arg,
+				.upper = s == BTLessStrategyNumber || s == BTLessEqualStrategyNumber,
+				.inc = s == BTLessEqualStrategyNumber || s == BTGreaterEqualStrategyNumber
+			};
+		}
+		else if (!bare_dim_var(dim_arg, o_rels))
+			return false;
+	}
+	if (range_exprs == NIL && nb == 0)
+		return true;
+	foreach_ptr(List, row, src->values_lists)
+		if (nest_row_ok(src, row, range_exprs, bounds, nb))
+			return true;
+	return false;
+}
+
+bool
+sift_agg_join_dim_provably_non_empty(PlannerInfo *root, const JoinPath *jp, Relids o_rels)
+{
+	ValuesSrc	src;
+
+	if (!values_src_of(root, o_rels, false, &src))
+		return false;
+	if (IsA(jp, HashPath) || IsA(jp, MergePath))
+	{
+		const List *clauses = IsA(jp, HashPath) ? ((const HashPath *) jp)->path_hashclauses : ((const MergePath *) jp)->path_mergeclauses;
+
+		if (clauses == NIL)
+			return false;
+		foreach_node(RestrictInfo, ri, clauses)
+		{
+			const Node *dim_arg, *other_arg;
+
+			if (!split_dim_op_args(root, ri, o_rels, &dim_arg, &other_arg) || !bare_dim_var(dim_arg, o_rels))
+				return false;
+		}
+		return true;
+	}
+	return IsA(jp, NestPath) && nest_dim_provably_non_empty(root, (const NestPath *) jp, &src, o_rels);
+}
+
+bool
+sift_agg_shape_dim_provably_non_empty(PlannerInfo *root, const SiftAggJoinDim *jd)
+{
+	ValuesSrc	src;
+
+	if (!values_src_of(root, jd->rels, false, &src))
+		return false;
+	if (!sift_star_period(jd->mode))
+	{
+		for (int k = 0; k < jd->nkeys; k++)
+			if (!jd->null_safe[k] && (jd->kexpr[k] != NULL || jd->key[k] == NULL))
+				return false;
+		return true;
+	}
+	foreach_ptr(List, row, src.values_lists)
+	{
+		const Node *expr = jd->kexpr[0] != NULL ? jd->kexpr[0] : (const Node *) jd->key[0];
+		Const	   *c;
+
+		if (row_non_null(row) && expr != NULL && fold_row_const(&src, row, expr, &c) && const_range_non_empty(c))
+			return true;
 	}
 	return false;
 }
@@ -249,22 +571,24 @@ quiet_guard_dim(PlannerInfo *root, const SiftAggGuardDim *dims, int nd, int nmai
 			sift_star_emptied_by_dim(dims[g].mode) && !dims[g].has_on &&
 			!sift_agg_join_dim_quals_raise(root, dims[g].rels))
 		{
+			bool		keys_var = need_any_row || !sift_star_period(dims[g].mode);
+
+			if (!need_any_row)
+				for (int k = 0; keys_var && k < dims[g].nkeys; k++)
+					if (!((dims[g].null_safe >> k) & 1))
+					{
+						const Node *karg = strip_relabel(dims[g].keys[k]);
+
+						keys_var = karg != NULL && IsA(karg, Var);
+					}
 			*guard_out = g;
-			*non_empty_out = sift_agg_dim_provably_non_empty(root, dims[g].rels, need_any_row);
+			*non_empty_out = keys_var && sift_agg_dim_provably_non_empty(root, dims[g].rels, need_any_row);
 			bms_free(rels);
 			return true;
 		}
 	}
 	bms_free(rels);
 	return false;
-}
-
-static const Node *
-strip_relabel(const Node *n)
-{
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
 }
 
 static bool

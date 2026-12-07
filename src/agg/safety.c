@@ -171,8 +171,8 @@ outer_ref_walker(Node *n, OuterRef *o)
 		return ((Var *) n)->varlevelsup > o->depth + o->skip;
 	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup > o->depth + o->skip)
 		return true;
-	if (o->root == NULL && ((IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > o->depth + o->skip) ||
-						   (IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > o->depth + o->skip)))
+	if ((IsA(n, GroupingFunc) && ((GroupingFunc *) n)->agglevelsup > o->depth + o->skip) ||
+		(IsA(n, PlaceHolderVar) && ((PlaceHolderVar *) n)->phlevelsup > o->depth + o->skip))
 		return true;
 	if (IsA(n, RangeTblEntry))
 	{

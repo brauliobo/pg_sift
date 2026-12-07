@@ -489,7 +489,7 @@ has_uncovered_emptying_dim(PlannerInfo *root, const SiftAggExt *x, const SiftAgg
 {
 	for (int d = 0; d < x->nmain; d++)
 		if (sift_star_emptied_by_dim(x->dim[d].mode) && !bms_overlap(sh->dim[d].rels, sf_rels) &&
-			!sift_agg_dim_provably_non_empty(root, sh->dim[d].rels, false))
+			!sift_agg_shape_dim_provably_non_empty(root, &sh->dim[d]))
 			return true;
 	return false;
 }

@@ -76,7 +76,8 @@ subplan_may_vary_walker(Node *n, RescanWalk *w)
 		return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if (w->depth == 0 && IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC)
+	if (IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC &&
+		(w->depth == 0 || initplan_of(w->root, (const Param *) n) == NULL))
 		return true;
 	if (IsA(n, SubPlan))
 	{
@@ -85,17 +86,20 @@ subplan_may_vary_walker(Node *n, RescanWalk *w)
 		PlannerInfo *prev = w->root;
 		bool		r;
 
+		check_stack_depth();
 		if (w->root->glob == NULL || sp->plan_id < 1 || sp->plan_id > list_length(w->root->glob->subroots))
 			return true;
 		sub = list_nth(w->root->glob->subroots, sp->plan_id - 1);
 		if (sub == NULL || sub->parse == NULL || sub->parse->commandType != CMD_SELECT ||
 			sub->parse->hasModifyingCTE || sub->parse->rowMarks != NIL ||
+			sub->plan_params != NIL ||
 			contain_volatile_functions((Node *) sub->parse) ||
-			agg_node_has_outer_ref((Node *) sub->parse, 0))
+			agg_planned_query_has_outer_refs(sub))
 			return true;
 		w->root = sub;
 		w->depth++;
-		r = subplan_may_vary_walker((Node *) sub->parse, w);
+		r = subplan_may_vary_walker((Node *) sub->parse, w) ||
+			subplan_may_vary_walker((Node *) sub->init_plans, w);
 		w->depth--;
 		w->root = prev;
 		return r || expression_tree_walker(n, subplan_may_vary_walker, w);
@@ -118,7 +122,8 @@ subquery_may_vary_on_rescan(PlannerInfo *root)
 	return root->plan_params != NIL ||
 		agg_planned_query_has_outer_refs(root) ||
 		contain_volatile_functions((Node *) root->parse) ||
-		subplan_may_vary_walker((Node *) root->parse, &w);
+		subplan_may_vary_walker((Node *) root->parse, &w) ||
+		subplan_may_vary_walker((Node *) root->init_plans, &w);
 }
 
 static int	empty_reads(PlannerInfo *root, Path *p, Index fact, Relids elem_rels, bool for_probe, bool key_raises);
@@ -173,11 +178,15 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		return in_s;
 	{
 		Relids		o_rels = sift_agg_join_rels_of(o);
-		const bool	non_empty = o->param_info == NULL && sift_agg_dim_provably_non_empty(root, o_rels, false);
+		const bool	non_empty = o->param_info == NULL && sift_agg_join_dim_provably_non_empty(root, jp, o_rels);
+		const bool	any_row = !non_empty && !outer && outer_first && o->param_info == NULL &&
+			sift_agg_dim_provably_non_empty(root, o_rels, true);
 
 		bms_free(o_rels);
 		if (non_empty)
 			return in_s;
+		if (any_row)
+			return IsA(jp, MergePath) ? SAGG_EMPTY_UNKNOWN : same_reads(in_s, SAGG_EMPTY_ALL);
 	}
 	if (outer && outer_first)
 		return same_reads(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :

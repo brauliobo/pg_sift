@@ -404,4 +404,238 @@ $q$, 0, 'seq');
  4D-1a_sound_vol_subq        |     0 |          0 |         0 |          1 | t         | ERR:22P02 | ->  Seq Scan on facts f
 (7 rows)
 
+-- Part C: Neon 4D live repros (NULLIF join key, inverted/empty range bounds, guarded raising dim,
+-- and nested SubPlan / InitPlan soundness for SAGG_EMPTY_FIRST) on both sift_col and sift_table.
+CREATE TABLE t_fact_col (
+  id int PRIMARY KEY,
+  k int NOT NULL,
+  dt date NOT NULL,
+  s text NOT NULL,
+  doc jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_fact_col
+SELECT g, 1 + (g % 5), date '2025-08-01', CASE WHEN g = 1000 THEN 'bad' ELSE g::text END, '{"a":1}'::jsonb
+FROM generate_series(1, 2000) g;
+CREATE INDEX t_fact_col_idx ON t_fact_col USING sift_col (id, k, dt, s, doc) WITH (paths = 'doc.* float8');
+CREATE TABLE t_fact_tbl (
+  id int PRIMARY KEY,
+  k int NOT NULL,
+  dt date NOT NULL,
+  s text NOT NULL,
+  doc jsonb NOT NULL
+) USING sift_table;
+SELECT sift.table_set_paths('t_fact_tbl', 'doc', 'doc.* float8');
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
+INSERT INTO t_fact_tbl SELECT * FROM t_fact_col;
+DO $$ BEGIN PERFORM sift.table_maintain('t_fact_tbl'); END $$;
+CREATE TABLE t_dim_raise (k int NOT NULL, bad text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO t_dim_raise SELECT g, CASE WHEN g = 1 THEN 'bad' ELSE g::text END FROM generate_series(1, 500) g;
+ANALYZE t_fact_col, t_fact_tbl, t_dim_raise;
+CREATE FUNCTION neon_chk(lbl text, q text, force bool DEFAULT false, def_cost bool DEFAULT false)
+RETURNS TABLE(label text, sift_nodes int, pg_out text, sift_out text, parity_ok bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  l text;
+BEGIN
+  PERFORM set_config('jit', 'off', true);
+  PERFORM set_config('max_parallel_workers_per_gather', '0', true);
+  PERFORM set_config('seq_page_cost', CASE WHEN def_cost THEN '1' ELSE '20' END, true);
+  PERFORM set_config('random_page_cost', CASE WHEN def_cost THEN '4' ELSE '80' END, true);
+  PERFORM set_config('sift.agg_force', CASE WHEN force THEN 'on' ELSE 'off' END, true);
+
+  sift_nodes := 0;
+  PERFORM set_config('sift.enable_agg', 'on', true);
+  BEGIN
+    FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+      sift_nodes := sift_nodes + (l ~ 'Custom Scan \(Sift Aggregate\)')::int;
+    END LOOP;
+  EXCEPTION WHEN OTHERS THEN
+    sift_nodes := 0;
+  END;
+
+  BEGIN
+    PERFORM set_config('sift.enable_agg', 'off', true);
+    EXECUTE format('SELECT coalesce(string_agg(x::text, ''|'' ORDER BY x::text), ''<empty>'') FROM (%s) x', q) INTO pg_out;
+  EXCEPTION WHEN OTHERS THEN
+    pg_out := 'ERR:' || SQLSTATE;
+  END;
+  BEGIN
+    PERFORM set_config('sift.enable_agg', 'on', true);
+    EXECUTE format('SELECT coalesce(string_agg(x::text, ''|'' ORDER BY x::text), ''<empty>'') FROM (%s) x', q) INTO sift_out;
+  EXCEPTION WHEN OTHERS THEN
+    sift_out := 'ERR:' || SQLSTATE;
+  END;
+
+  PERFORM set_config('sift.agg_force', 'off', true);
+  label := lbl;
+  parity_ok := (pg_out = sift_out);
+  RETURN NEXT;
+END $$;
+SELECT * FROM neon_chk('reproA_nullif_col', $q$
+  SELECT count(*) FROM t_fact_col f
+  INNER JOIN (VALUES (1), (1)) v(x) ON f.k = NULLIF(v.x, 1)
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproA_nullif_tbl', $q$
+  SELECT count(*) FROM t_fact_tbl f
+  INNER JOIN (VALUES (1), (1)) v(x) ON f.k = NULLIF(v.x, 1)
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproB_inv_bounds_col', $q$
+  SELECT count(*) FROM t_fact_col f
+  INNER JOIN (VALUES ('p1', DATE '2026-01-01', DATE '2025-01-01'), ('p2', DATE '2026-02-01', DATE '2025-02-01')) p(period, lo, hi)
+    ON f.dt >= p.lo AND f.dt <= p.hi
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproB_inv_bounds_tbl', $q$
+  SELECT count(*) FROM t_fact_tbl f
+  INNER JOIN (VALUES ('p1', DATE '2026-01-01', DATE '2025-01-01'), ('p2', DATE '2026-02-01', DATE '2025-02-01')) p(period, lo, hi)
+    ON f.dt >= p.lo AND f.dt <= p.hi
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproB_empty_daterange_col', $q$
+  SELECT count(*) FROM t_fact_col f
+  INNER JOIN (VALUES ('e1', 'empty'::daterange), ('e2', daterange('2025-07-01', '2025-07-01', '()'))) p(period, rng)
+    ON f.dt <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproB_empty_daterange_tbl', $q$
+  SELECT count(*) FROM t_fact_tbl f
+  INNER JOIN (VALUES ('e1', 'empty'::daterange), ('e2', daterange('2025-07-01', '2025-07-01', '()'))) p(period, rng)
+    ON f.dt <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproB_inv_daterange_lit_col', $q$
+  SELECT count(*) FROM t_fact_col f
+  INNER JOIN (VALUES ('e1', daterange('2026-01-01', '2025-01-01', '[]'))) p(period, rng)
+    ON f.dt <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int = 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('reproC_guard_nullif_col', $q$
+  SELECT count(*) FROM t_fact_col f
+  INNER JOIN (VALUES (1), (1)) v(x) ON f.k = NULLIF(v.x, 1)
+  INNER JOIN (SELECT DISTINCT k FROM t_dim_raise WHERE bad::int > 0) dr ON f.k = dr.k
+$q$, true)
+UNION ALL
+SELECT * FROM neon_chk('reproC_guard_nullif_tbl', $q$
+  SELECT count(*) FROM t_fact_tbl f
+  INNER JOIN (VALUES (1), (1)) v(x) ON f.k = NULLIF(v.x, 1)
+  INNER JOIN (SELECT DISTINCT k FROM t_dim_raise WHERE bad::int > 0) dr ON f.k = dr.k
+$q$, true)
+UNION ALL
+SELECT * FROM neon_chk('4D-1a_valid_bounds_col', $q$
+  SELECT p.period, count(*) FROM t_fact_col f
+  INNER JOIN (VALUES ('cur', DATE '2025-07-01', DATE '2026-06-30'), ('prev', DATE '2024-07-01', DATE '2025-06-30')) p(period, lo, hi)
+    ON f.dt >= p.lo AND f.dt <= p.hi
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s <> 'bad'
+  GROUP BY 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('hardening_nested_subplan_corr', $q$
+  SELECT d.cid, agg.cat, agg.n
+  FROM (VALUES (999999), (584)) d(cid)
+  LEFT JOIN LATERAL (
+    SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+    FROM facts f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+    WHERE f.removed_at IS NULL
+      AND f.entity_id IN (
+        SELECT e.id FROM entities e
+        WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.removed_at IS NULL AND ec.cluster_id = d.cid)
+      )
+      AND (f.doc ->> 'k0')::float8 = 10
+    GROUP BY 1
+  ) agg ON true
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('hardening_nested_initplan_vol', $q$
+  SELECT d.period, agg.cat, agg.n
+  FROM (VALUES ('cur'), ('prev')) d(period)
+  LEFT JOIN (
+    SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+    FROM facts f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+    WHERE f.removed_at IS NULL
+      AND f.entity_id IN (
+        SELECT e.id FROM entities e
+        WHERE e.id = (SELECT CASE WHEN random() >= -1 THEN -1 END)
+      )
+      AND (f.doc ->> 'k0')::float8 = 10
+    GROUP BY 1
+  ) agg ON true
+$q$);
+             label             | sift_nodes |      pg_out      |     sift_out     | parity_ok 
+-------------------------------+------------+------------------+------------------+-----------
+ reproA_nullif_col             |          1 | ERR:22P02        | ERR:22P02        | t
+ reproA_nullif_tbl             |          1 | ERR:22P02        | ERR:22P02        | t
+ reproB_inv_bounds_col         |          1 | ERR:22P02        | ERR:22P02        | t
+ reproB_inv_bounds_tbl         |          1 | ERR:22P02        | ERR:22P02        | t
+ reproB_empty_daterange_col    |          1 | ERR:22P02        | ERR:22P02        | t
+ reproB_empty_daterange_tbl    |          1 | ERR:22P02        | ERR:22P02        | t
+ reproB_inv_daterange_lit_col  |          0 | ERR:22000        | ERR:22000        | t
+ reproC_guard_nullif_col       |          1 | (0)              | (0)              | t
+ reproC_guard_nullif_tbl       |          0 | (0)              | (0)              | t
+ 4D-1a_valid_bounds_col        |          1 | (cur,1999)       | (cur,1999)       | t
+ hardening_nested_subplan_corr |          1 | ERR:22P02        | ERR:22P02        | t
+ hardening_nested_initplan_vol |          0 | (cur,,)|(prev,,) | (cur,,)|(prev,,) | t
+(12 rows)
+
+-- Bonus Neon repros 1A & 1B: PG 18 B-tree Skip Scan on non-leading column and sift_col dim Bitmap Index Scan
+-- must both recognize raising Index Cond operands (22012 parity, never silently returning 0 rows).
+CREATE TABLE dim_skip_bt (
+  low_card int NOT NULL,
+  b int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO dim_skip_bt SELECT g % 2, g FROM generate_series(1, 5000) g;
+CREATE INDEX dim_skip_bt_idx ON dim_skip_bt (low_card, b);
+CREATE TABLE dim_skip_col (
+  low_card int NOT NULL,
+  b int NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO dim_skip_col SELECT g % 2, g FROM generate_series(1, 5000) g;
+CREATE INDEX dim_skip_col_idx ON dim_skip_col USING sift_col (low_card, b);
+CREATE TABLE f_skip (
+  id int PRIMARY KEY,
+  denom int NOT NULL,
+  doc jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO f_skip VALUES (1, 0, '{"a":1}');
+CREATE INDEX f_skip_col ON f_skip USING sift_col (id, denom, doc) WITH (paths = 'doc.* float8');
+ANALYZE dim_skip_bt, dim_skip_col, f_skip;
+DELETE FROM dim_skip_bt;
+DELETE FROM dim_skip_col;
+SELECT * FROM neon_chk('repro1A_btree_skip_scan_22012', $q$
+  SELECT count(*) FROM f_skip f
+  JOIN dim_skip_bt d ON d.b = ANY (ARRAY[1000 / f.denom, -1])
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+$q$, true, true)
+UNION ALL
+SELECT * FROM neon_chk('repro1B_sift_col_dim_22012', $q$
+  SELECT count(*) FROM f_skip f
+  JOIN dim_skip_col d ON d.b = ANY (ARRAY[1000 / f.denom, -1])
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+$q$, true, false);
+             label             | sift_nodes |  pg_out   | sift_out  | parity_ok 
+-------------------------------+------------+-----------+-----------+-----------
+ repro1A_btree_skip_scan_22012 |          0 | ERR:22012 | ERR:22012 | t
+ repro1B_sift_col_dim_22012    |          0 | ERR:22012 | ERR:22012 | t
+(2 rows)
+
 ROLLBACK;
