@@ -36,7 +36,8 @@ CREATE TABLE t_10f_facts (
   entity_id int NOT NULL,
   event_date date NOT NULL,
   deleted_at timestamp,
-  doc jsonb
+  doc jsonb,
+  src_id int NOT NULL
 ) WITH (autovacuum_enabled = false);
 -- Entities 1 & 2 (mapped granule 0 + mixed granule 1): mapped = true; Entity 3: unmapped -> falls back to t_lmap
 INSERT INTO t_10f_facts
@@ -59,7 +60,8 @@ SELECT
         jsonb_build_object('cat', 'raw_c1', 'sub', 'raw_u1', 'pol', 'pos', 'score', (7.0 + (g % 4))::float8)
       )
     )
-  END
+  END,
+  1 + (g % 4)
 FROM generate_series(1, 12000) g;
 VACUUM (FREEZE, ANALYZE) t_10f_entities, t_10f_group_members, t_10f_lmap, t_10f_facts;
 CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col
@@ -80,7 +82,6 @@ DECLARE
   has_sort bool := false;
   preagg_n int := 0;
   diff bigint := 0;
-  is_f1 bool := coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on';
 BEGIN
   SET LOCAL sift.enable_agg = on;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
@@ -97,7 +98,7 @@ BEGIN
   label := tag;
   parity_ok := (diff = 0);
   plan_ok := (has_two = want_two) AND (NOT want_two OR NOT check_no_sort OR NOT has_sort) AND
-             (is_f1 OR (preagg_n >= min_preagg AND preagg_n <= max_preagg));
+             preagg_n BETWEEN min_preagg AND max_preagg;
   IF NOT parity_ok THEN
     RAISE EXCEPTION '% parity mismatch: diff=%', tag, diff;
   END IF;
@@ -595,6 +596,56 @@ $q$, true, 0);
              label             | parity_ok | plan_ok 
 -------------------------------+-----------+---------
  D1_f1_gsets_1toN_lookup_spine | t         | t
+(1 row)
+
+CREATE FUNCTION pg_temp.check_10f_overall(tag text, min_preagg int, max_preagg int)
+RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
+LANGUAGE sql AS $$
+SELECT * FROM pg_temp.check_10f(tag, $q$
+WITH periods AS (
+  SELECT * FROM (VALUES ('h1', daterange('2025-01-01', '2025-06-30', '[]')),
+                        ('h2', daterange('2025-07-01', '2025-12-31', '[]'))) p(period, rng)
+),
+per_fact AS (
+  SELECT f.id, f.entity_id, f.src_id, p.period, avg(it.score) AS score,
+         count(f.id) FILTER (WHERE it.pol = 'pos') AS pos_cnt
+  FROM t_10f_facts f
+  JOIN periods p ON f.event_date <@ p.rng
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+  WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_10f_group_members WHERE deleted_at IS NULL AND group_id = 10)
+    AND ((f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30')
+      OR (f.event_date >= '2025-07-01' AND f.event_date <= '2025-12-31'))
+  GROUP BY f.id, f.entity_id, f.src_id, p.period
+)
+SELECT p.period, f.src_id, round(avg(f.score)::numeric, 6), sum(f.pos_cnt), count(DISTINCT f.id)
+FROM periods p
+LEFT JOIN per_fact f ON f.period = p.period
+GROUP BY p.period, f.src_id
+$q$, true, min_preagg, max_preagg);
+$$;
+DROP INDEX t_10f_facts_sift;
+SET sift.test_create_format1 = off;
+CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col (id, entity_id, src_id, event_date, deleted_at, doc)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'doc.items[]{pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT * FROM pg_temp.check_10f_overall('P2_f2_overall_src_id', 1, 999999);
+        label         | parity_ok | plan_ok 
+----------------------+-----------+---------
+ P2_f2_overall_src_id | t         | t
+(1 row)
+
+DROP INDEX t_10f_facts_sift;
+SET sift.test_create_format1 = on;
+CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col (id, entity_id, src_id, event_date, deleted_at, doc)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'doc.items[]{pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]');
+SELECT * FROM pg_temp.check_10f_overall('P2_f1_overall_src_id', 0, 0);
+        label         | parity_ok | plan_ok 
+----------------------+-----------+---------
+ P2_f1_overall_src_id | t         | t
 (1 row)
 
 DROP TABLE t_10f_facts, t_10f_lmap, t_10f_group_members, t_10f_entities;

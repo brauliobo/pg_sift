@@ -509,6 +509,13 @@ typedef struct SiftPreaggBudget
 	uint64		slack;
 } SiftPreaggBudget;
 
+static inline void
+sift_preagg_budget_add_granule(SiftPreaggBudget *b, uint64 bytes, uint32 nrows, int ncols)
+{
+	b->data += Max(bytes, (uint64) nrows * sizeof(int64));
+	b->elem_data += Max(bytes, (uint64) nrows * (uint64) Max(ncols, 1) * sizeof(int32));
+}
+
 static inline bool
 sift_preagg_v2_fits(const SiftPreaggBudget *b, bool elements, uint64 bytes)
 {

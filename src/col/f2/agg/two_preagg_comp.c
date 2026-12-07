@@ -149,9 +149,18 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 		const int	f_phys = sift_f2_offer_leaf(o, ctx->inner_spec->ext->elem.col_leaf[ext->filter_ecol]);
 		const bool	is_str = ctx->ev[ext->filter_ecol].type == SVEC_STRVIEW;
 		const uint8 f_kind = is_str ? SIFT_PDIM_DICT32 : SIFT_PDIM_INT64;
+		const bool	has_enum = is_str && (cd->flags & SIFT_PCUBE_ELEM_ENUM) &&
+			(cd->flags & SIFT_PCUBE_PER_FACT) && cd->enum_leaf == f_phys;
 		const SiftPartDict *pd = NULL;
 
-		if (is_str && (cd->flags & SIFT_PCUBE_ELEM_ENUM) && (cd->flags & SIFT_PCUBE_PER_FACT) && cd->enum_leaf == f_phys)
+		if (!has_enum || pb->nn_meas >= 0)
+			for (int k = 0; k < pb->pp->hdr.ncubes; k++)
+				if (match_companion_cube(ctx, o, cd, &pb->pp->cube[k], f_phys, f_kind, pb))
+				{
+					pb->comp_cube = k;
+					break;
+				}
+		if (has_enum && pb->comp_cube < 0)
 		{
 			if ((pd = sift_part_dict_load(o->rel, o->part, f_phys, SIFT_DICT_KIND_STR)) == NULL)
 				return false;
@@ -176,12 +185,6 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 			pb->enum_used = true;
 			return true;
 		}
-		for (int k = 0; k < pb->pp->hdr.ncubes; k++)
-			if (match_companion_cube(ctx, o, cd, &pb->pp->cube[k], f_phys, f_kind, pb))
-			{
-				pb->comp_cube = k;
-				break;
-			}
 		if (pb->comp_cube < 0 || (is_str && (pd = sift_part_dict_load(o->rel, o->part, f_phys, SIFT_DICT_KIND_STR)) == NULL))
 			return false;
 		pb->comp_is_str = is_str;

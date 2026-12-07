@@ -777,8 +777,7 @@ sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, 
 	bool		all = true;
 	MemoryContext old = MemoryContextSwitchTo(b->gcx);
 
-	b->budget->data += Max(granule_bytes, (uint64) nrows * sizeof(int64));
-	b->budget->elem_data += Max(granule_bytes, (uint64) nrows * (uint64) Max(b->plan.ncols, 1) * sizeof(int32));
+	sift_preagg_budget_add_granule(b->budget, granule_bytes, nrows, b->plan.ncols);
 	for (int k = 0; k < b->plan.ncubes; k++)
 	{
 		SiftPartBuf cells = {0},

@@ -632,6 +632,8 @@ add_map_row_dim_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, Sif
 			!joint_fits_group(rows, dicts, flags, g1, dims, dkind, nd, groups))
 			continue;
 		add_cube_group(rows, plan, flags, g1, dims, dkind, nd, groups, dist, ndist);
+		if (flags == SIFT_PCUBE_KIND)
+			attach_elem_enum(rows, dicts, &plan->cube[plan->ncubes - 1], g1);
 		emitted++;
 	}
 }
@@ -682,6 +684,8 @@ sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts
 			}
 			if (flags == SIFT_PCUBE_KIND)
 			{
+				const int	before = plan->ncubes;
+
 				if (ent_leaf >= 0 && mon_leaf >= 0)
 					add_elem_combo_group(rows, plan, flags, g1, nf_leaf, ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH, -1, 0, PAG_MAP_ROW_GROUPS, n_ent_dist > 0 ? ent_dist : NULL, n_ent_dist);
 				if (ent_leaf >= 0)
@@ -689,6 +693,8 @@ sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts
 				if (mon_leaf >= 0)
 					add_elem_combo_group(rows, plan, flags, g1, nf_leaf, mon_leaf, SIFT_PDIM_MONTH, -1, 0, -1, 0, PAG_MAP_ROW_GROUPS, dist, ndist);
 				add_elem_combo_group(rows, plan, flags, g1, nf_leaf, -1, 0, -1, 0, -1, 0, PAG_MAP_GROUPS, dist, ndist);
+				for (int j = before; j < plan->ncubes; j++)
+					attach_elem_enum(rows, dicts, &plan->cube[j], g1);
 			}
 		}
 	for (int k = 0; k < nelem && plan->ncubes < SIFT_PREAGG_MAX_CUBES; k++)

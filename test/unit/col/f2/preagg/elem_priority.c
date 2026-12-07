@@ -59,7 +59,7 @@ check_r3_planning(void)
 	SiftPreaggPlan plan = {0};
 	int			gstart[3] = {0, 160, NROWS};
 	SiftRows	rows = {0};
-	int			idx_doc, idx_l3, idx_l2, idx_del_doc;
+	int			idx_doc, idx_l3, idx_l2, idx_del_doc, idx_list_row;
 
 	for (int r = 0; r < NROWS; r++)
 	{
@@ -151,10 +151,17 @@ check_r3_planning(void)
 	SIFT_CHECK((plan.exempt & (1U << idx_l2)) != 0);
 	SIFT_CHECK((plan.exempt & (1U << idx_l3)) != 0);
 
+	idx_list_row = find_elem_cube2(&plan, 3, 1, SIFT_PCUBE_KIND);
+	SIFT_CHECK(idx_list_row >= 0);
+	SIFT_CHECK((plan.cube[idx_list_row].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) ==
+			   (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM));
+	SIFT_CHECK(plan.cube[idx_list_row].enum_leaf == 10);
+
 	/* (deleted_at_nullflag=3, doc#key=5) cube exists and receives edist */
 	idx_del_doc = find_elem_cube2(&plan, 3, 5, SIFT_PCUBE_ELEMENTS);
 	SIFT_CHECK(idx_del_doc >= 0);
 	SIFT_CHECK(plan.cube[idx_del_doc].dim_kind[0] == SIFT_PDIM_NULLFLAG);
+	SIFT_CHECK((plan.cube[idx_del_doc].flags & SIFT_PCUBE_ELEM_ENUM) == 0);
 	SIFT_CHECK(plan.cube[idx_del_doc].ndistinct == 2);
 	SIFT_CHECK(plan.cube[idx_del_doc].dist_leaf[0] == 1);
 	SIFT_CHECK((plan.exempt & (1U << idx_del_doc)) != 0);
@@ -263,7 +270,7 @@ main(void)
 	SiftPreaggPlan plan = {0};
 	int			gstart[2] = {0, NROWS};
 	SiftRows	rows = {0};
-	int			idx_buckets, idx_m1, idx_m2, idx_m3, idx_l2;
+	int			idx_buckets, idx_m1, idx_m2, idx_m3, idx_l2, idx_row;
 
 	for (int r = 0; r < NROWS; r++)
 	{
@@ -339,6 +346,12 @@ main(void)
 	SIFT_CHECK((plan.cube[idx_buckets].flags & SIFT_PCUBE_PER_FACT) != 0);
 	SIFT_CHECK(plan.cube[idx_buckets].ndistinct > 0);
 	SIFT_CHECK((plan.exempt & (1U << idx_buckets)) != 0);
+
+	idx_row = find_elem_cube(&plan, 0, SIFT_PCUBE_KIND);
+	SIFT_CHECK(idx_row >= 0);
+	SIFT_CHECK((plan.cube[idx_row].flags & (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) ==
+			   (SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM));
+	SIFT_CHECK(plan.cube[idx_row].enum_leaf == 20);
 
 	/* Tier 2: all 3 maps (cols 8, 11, 14) + remaining list (col 17) are ahead of auto row cubes */
 	idx_m1 = find_elem_cube(&plan, 8, SIFT_PCUBE_ELEMENTS);

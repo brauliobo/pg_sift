@@ -329,7 +329,7 @@ splice_rew_preagg_gran(const SiftHybridOutGran *og, int k, SiftPartBuf *cells, S
 
 /*
  * The pre-aggregates of the output part: the cells of each granule passed through or re-encoded, under the budget and the offsets of sift_preagg_v2_join. A cube a granule does not
- * fit keeps none of its cells and the granule is flagged SIFT_GDESC_PREAGG_SKIP in dir; the cells of the dominant part's granules were budgeted when it was written.
+ * fit marks the granule SIFT_GDESC_PREAGG_SKIP. Budget cubes in plan order so optional cubes in earlier granules cannot displace a higher-priority cube in later granules.
  */
 void *
 sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *grans, uint32 ng, SiftGranuleDesc *dir, uint64 *len)
@@ -355,17 +355,24 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 	{
 		const SiftHybridOutGran *og = &grans[g];
 		const SiftPreaggSecHdr *rh = (const SiftPreaggSecHdr *) og->rew_pa_sec;
-		const SiftPreaggCubeDesc *rcd = rh != NULL ? (const SiftPreaggCubeDesc *) ((const char *) rh + rh->cubes_off) : NULL;
-		const bool	budgeted = !(og->is_pass && og->src_part == hx->dp.dominant);
 
-		budget.data += dir[g].data_len;
+		sift_preagg_budget_add_granule(&budget, dir[g].data_len, dir[g].nrows, hx->pa_plan.ncols);
 		flags |= og->is_pass ? hx->in[og->src_part].pp->hdr.flags : rh != NULL ? rh->flags : 0;
-		for (int k = 0; k < ncubes; k++)
+	}
+	for (int k = 0; k < ncubes; k++)
+	{
+		const uint32 csize = sift_pag_cell_size(&cube[k]);
+		const bool	elements = (cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
+		const bool	explicit_cube = (hx->pa_plan.exempt >> k) & 1;
+
+		for (uint32 g = 0; g < ng; g++)
 		{
-			const uint32 csize = sift_pag_cell_size(&cube[k]);
+			const SiftHybridOutGran *og = &grans[g];
+			const SiftPreaggSecHdr *rh = (const SiftPreaggSecHdr *) og->rew_pa_sec;
+			const SiftPreaggCubeDesc *rcd = rh != NULL ? (const SiftPreaggCubeDesc *) ((const char *) rh + rh->cubes_off) : NULL;
+			const bool	budgeted = !(og->is_pass && og->src_part == hx->dp.dominant);
 			const uint64 at = cells[k].len,
 						dat = dist.len;
-			const bool	elements = (cube[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
 			uint64		bytes;
 
 			first[k][g] = (uint32) (at / csize);
@@ -383,7 +390,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 			if (bytes == 0)
 				continue;
 			if (!sift_preagg_v2_cells_fit(ncubes, ng, cells, &dist, cells[k].len / csize) ||
-				(budgeted && !(((hx->pa_plan.exempt >> k) & 1)
+				(budgeted && !(explicit_cube
 							   ? sift_preagg_v2_exempt_fits(&budget, budget.used[0] + budget.used[1], bytes)
 							   : sift_preagg_v2_fits(&budget, elements, bytes))))
 			{
@@ -394,9 +401,8 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 			else
 				budget.used[elements] += bytes;
 		}
+		first[k][ng] = (uint32) (cells[k].len / csize);
 	}
-	for (int k = 0; k < ncubes; k++)
-		first[k][ng] = (uint32) (cells[k].len / sift_pag_cell_size(&cube[k]));
 	out = sift_preagg_v2_assemble(ncubes, cube, ng, flags, first, cells, &dist, len);
 	for (int k = 0; k < ncubes; k++)
 	{
