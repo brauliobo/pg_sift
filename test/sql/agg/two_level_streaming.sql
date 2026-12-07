@@ -412,6 +412,9 @@ SET max_parallel_workers_per_gather = 0;
 SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'summary');
 SET sift.agg_scope = off;
 SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'granules');
+SELECT * FROM two_stream_check(
+  'SELECT v.run_no, q.* FROM generate_series(1, 3) v(run_no) CROSS JOIN LATERAL (' ||
+  pg_temp.preagg_stream_query('LEFT', true) || ' LIMIT (v.run_no + 10)) q', 2, 'granules', 3);
 SET max_parallel_workers_per_gather = 2;
 SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'granules');
 RESET sift.agg_scope;

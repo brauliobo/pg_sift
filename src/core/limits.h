@@ -217,7 +217,7 @@
 	X(prefetch_blocks, "SIFT_PREFETCH_MAX_BLKS", "core/f1/store/store.h", 512, "blocks", \
 	  "blocks of segment pages one wave of the read-ahead of a ranked query asks for", \
 	  "the next wave starts after the blocks of this one", "-", 1) \
-	X(star_join_parts, "STAR_MAX_PARTS", "agg/star/run.c", 65536, "parts", \
+	X(star_join_parts, "STAR_MAX_PARTS", "agg/star/cost.h", 65536, "parts", \
 	  "parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts", \
 	  "ERROR 54000 naming work_mem and hash_mem_multiplier", "work_mem, hash_mem_multiplier", 1) \
 	X(proj_cols, "SIFT_PROJ_MAX_COLS", "col/f2/proj/proj.h", SIFT_PROJ_MAX_COLS, "columns", \

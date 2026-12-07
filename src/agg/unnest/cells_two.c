@@ -510,7 +510,7 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 		ext->elem_where_cols = other_cols;
 		ext->elem_notnull_cols = nn_cols;
 		ext->lookup_dim = lookup_dim;
-		ext->dead_left_dim = dead_left_dim;
+		sift_two_dead_lookup(x, dead_left_dim, mapped_rcol, ext);
 		ext->mapped_raw_leaf = mapped_rcol >= 0 ? x->rcol[mapped_rcol].jleaf - 1 : -1;
 		ext->mapped_notnull_elem_mask = mapped_nn_mask;
 		ext->jexpr_mask = ext_jexpr_mask;

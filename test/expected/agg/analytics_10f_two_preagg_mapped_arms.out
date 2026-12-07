@@ -73,7 +73,7 @@ WITH (
   scope = 'group_id: entity_id -> t_10f_group_members(entity_id, group_id) using t_10f_gm_active max_multiplicity(3)'
 );
 ANALYZE t_10f_facts;
-CREATE FUNCTION pg_temp.check_10f(tag text, q text, want_two bool, min_preagg int, max_preagg int DEFAULT 999999, check_no_sort bool DEFAULT true)
+CREATE FUNCTION pg_temp.check_10f(tag text, q text, want_two bool, min_preagg int, max_preagg int DEFAULT 999999, check_no_sort bool DEFAULT true, want_lookup bool DEFAULT NULL)
 RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -82,13 +82,24 @@ DECLARE
   has_sort bool := false;
   preagg_n int := 0;
   diff bigint := 0;
+  lookup_before bigint;
+  lookup_after bigint;
+  has_three_arms bool := false;
 BEGIN
   SET LOCAL sift.enable_agg = on;
+  SELECT seq_scan + coalesce(idx_scan, 0) INTO lookup_before
+    FROM pg_stat_xact_user_tables WHERE relid = 't_10f_lmap'::regclass;
   FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, SUMMARY OFF, TIMING OFF) ' || q LOOP
     IF l ~ 'Custom Scan \(Sift Two-Level Aggregate\)' THEN has_two := true; END IF;
+    IF l ~ 'Input Aggregate Count: 3' THEN has_three_arms := true; END IF;
     IF l ~ 'Sift Sort|GroupAggregate' THEN has_sort := true; END IF;
     preagg_n := preagg_n + coalesce(substring(l from 'Pre-Aggregated Granules:\s*(\d+)')::int, 0);
   END LOOP;
+  SELECT seq_scan + coalesce(idx_scan, 0) INTO lookup_after
+    FROM pg_stat_xact_user_tables WHERE relid = 't_10f_lmap'::regclass;
+  IF want_lookup IS NOT NULL AND (NOT has_three_arms OR (lookup_after > lookup_before) IS DISTINCT FROM want_lookup) THEN
+    RAISE EXCEPTION '% lookup scan mismatch: scans=%', tag, lookup_after - lookup_before;
+  END IF;
   EXECUTE 'CREATE TEMP TABLE _on ON COMMIT DROP AS ' || q;
   SET LOCAL sift.enable_agg = off;
   EXECUTE 'CREATE TEMP TABLE _off ON COMMIT DROP AS ' || q;
@@ -109,7 +120,11 @@ BEGIN
   RETURN NEXT;
 END $$;
 -- P1: 1-elem-dim & 2-elem-dim per-fact two-level aggregate on mapped rows + unmapped fallback (all 3 arms use two_preagg)
-SELECT * FROM pg_temp.check_10f('P1_f2_3arms_mapped_bypass', $q$
+CREATE FUNCTION pg_temp.check_10f_mapped(tag text, all_mapped bool, min_preagg int, max_preagg int, want_lookup bool)
+RETURNS TABLE(label text, parity_ok bool, plan_ok bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+  q text := $q$
 WITH periods AS (
   SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2025-12-31', '[]')),
                         ('prev', daterange('2025-01-01', '2025-06-30', '[]'))) p(period, rng)
@@ -190,12 +205,46 @@ FROM all_dates ad
 LEFT JOIN arms a ON ad.period = a.bperiod
 GROUP BY a.cat, a.sub, ad.period
 ORDER BY 1, 2 NULLS FIRST, 3
-$q$, true, 3);
-           label           | parity_ok | plan_ok 
----------------------------+-----------+---------
- P1_f2_3arms_mapped_bypass | t         | t
+$q$;
+BEGIN
+  IF all_mapped THEN
+    q := replace(q, 't_10f_facts', 't_10f_mapped_facts');
+    q := replace(q, 'daterange(''2025-07-01'', ''2025-12-31''', 'daterange(''2025-01-01'', ''2025-12-31''');
+    q := replace(q, 'daterange(''2025-01-01'', ''2025-06-30''', 'daterange(''2024-01-01'', ''2024-12-31''');
+  END IF;
+  RETURN QUERY SELECT * FROM pg_temp.check_10f(tag, q, true, min_preagg, max_preagg, true, want_lookup);
+END $$;
+CREATE TABLE t_10f_mapped_facts (LIKE t_10f_facts, PRIMARY KEY (id)) WITH (autovacuum_enabled = false);
+INSERT INTO t_10f_mapped_facts
+  SELECT * FROM t_10f_facts WHERE jsonb_exists(doc, 'mapped');
+VACUUM (FREEZE, ANALYZE) t_10f_mapped_facts;
+CREATE INDEX t_10f_mapped_facts_sift ON t_10f_mapped_facts USING sift_col (id, entity_id, event_date, deleted_at, doc)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [6.0, 8.0]',
+      scope = 'group_id: entity_id -> t_10f_group_members(entity_id, group_id) using t_10f_gm_active max_multiplicity(3)');
+ANALYZE t_10f_mapped_facts;
+\pset format unaligned
+SELECT * FROM pg_temp.check_10f_mapped('P1_f2_3arms_all_mapped_pw0', true, 3, 999999, false);
+label|parity_ok|plan_ok
+P1_f2_3arms_all_mapped_pw0|t|t
 (1 row)
-
+SELECT * FROM pg_temp.check_10f_mapped('P1_f2_3arms_mapped_bypass', false, 3, 999999, true);
+label|parity_ok|plan_ok
+P1_f2_3arms_mapped_bypass|t|t
+(1 row)
+SET max_parallel_workers_per_gather = 2;
+SELECT * FROM pg_temp.check_10f_mapped('P1_f2_3arms_all_mapped_pw2', true, 3, 999999, false);
+label|parity_ok|plan_ok
+P1_f2_3arms_all_mapped_pw2|t|t
+(1 row)
+SELECT * FROM pg_temp.check_10f_mapped('P1_f2_3arms_mixed_pw2', false, 3, 999999, true);
+label|parity_ok|plan_ok
+P1_f2_3arms_mixed_pw2|t|t
+(1 row)
+SET max_parallel_workers_per_gather = 0;
+\pset format aligned
+DROP TABLE t_10f_mapped_facts;
 -- N1 (Adversarial): doc = '{"mapped": null, "items": [...]}' -> jsonb_exists(doc, 'mapped') is TRUE even though doc->>'mapped' is NULL
 CREATE TABLE t_10f_adv_n1 (
   id int PRIMARY KEY,
@@ -467,6 +516,18 @@ FROM (
 (1 row)
 
 -- Format 1 parity check
+DROP INDEX t_10f_facts_sift;
+CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col (id, entity_id, event_date, deleted_at, doc)
+WITH (key_order = 'entity_id, event_date',
+      paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      buckets = 'doc.items[].score: [5.0, 9.0]',
+      scope = 'group_id: entity_id -> t_10f_group_members(entity_id, group_id) using t_10f_gm_active max_multiplicity(3)');
+\pset format unaligned
+SELECT * FROM pg_temp.check_10f_mapped('P1_f2_3arms_no_cube', false, 0, 0, true);
+label|parity_ok|plan_ok
+P1_f2_3arms_no_cube|t|t
+(1 row)
+\pset format aligned
 DROP INDEX t_10f_facts_sift;
 SET sift.test_create_format1 = on;
 CREATE INDEX t_10f_facts_sift ON t_10f_facts USING sift_col

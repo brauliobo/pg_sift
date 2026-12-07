@@ -44,6 +44,26 @@ typedef struct SiftTwoKeyPlan
 	AttrNumber	attno;			/* 1-based arm output column (spine_keys) */
 } SiftTwoKeyPlan;
 
+typedef struct SiftTwoDeadLookupPlan
+{
+	Oid			lookup_relid;
+	AttrNumber	out_attnum[SIFT_STAR_MAX_PAY];
+	AttrNumber	key_attnum[SIFT_STAR_MAX_KEYS];
+	AttrNumber	out_slot[SIFT_STAR_MAX_PAY];	/* dimension plan result columns */
+	AttrNumber	key_slot[SIFT_STAR_MAX_KEYS];
+	List	   *static_quals;
+	bool		has_limit_one;
+	bool		parameterized;
+} SiftTwoDeadLookupPlan;
+
+typedef struct SiftTwoDeadLookup
+{
+	SiftAggCol	key[SIFT_STAR_MAX_KEYS];
+	uint32		key_mask;
+	int8		jexpr_dead_pay[SIFT_TWO_MAX_JEXPR];
+	SiftTwoDeadLookupPlan plan;
+} SiftTwoDeadLookup;
+
 typedef struct SiftTwoExtPlan
 {
 	SiftTwoCellsPlan base;
@@ -76,6 +96,7 @@ typedef struct SiftTwoExtPlan
 	int			nconsts;
 	const struct Const *consts[SIFT_AGG_MAX_KEYS + SIFT_STAR_MAX_KEYS];
 	int			dead_left_dim;	/* SAGG_J_LEFT_EQUI dim dead when mapped_raw_leaf is all-present (-1: none) */
+	SiftTwoDeadLookup dead_lookup;
 	int			mapped_raw_leaf;	/* raw schema leaf for jsonb_exists(doc, 'mapped') (-1: none) */
 	uint64		mapped_notnull_elem_mask;	/* elem cols tested IS NOT NULL in x->resid via mapped guard */
 	int8		jexpr_elem_slot[SIFT_TWO_MAX_JEXPR];	/* >=0: x->jexpr[s] simplifies to SAGG_SRC_ELEM slot */
@@ -96,6 +117,9 @@ extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
 extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, bool allow_lookup, int *lookup_dim_out,
 										int *dead_left_out, int *mapped_rcol_out);
 extern bool sift_agg_two_dead_jexpr_elem(const SiftAggExt *x, int mapped_rcol, const Node *expr, int *elem_slot_out);
+extern void sift_two_dead_lookup(const SiftAggExt *x, int dim, int mapped_rcol, SiftTwoExtPlan *ext);
+extern bool sift_two_inspect_dead_lookup_plan(PlanState *dim_ps, SiftTwoDeadLookupPlan *out);
+extern void sift_two_bind_dead_lookup_plan(const SiftAggXDim *dim, PlanState *ps, SiftTwoDeadLookup *lookup, MemoryContext cx);
 extern bool sift_agg_two_dead_resid_ok(const SiftAggExt *x, int mapped_rcol, uint64 *notnull_elem_mask_out);
 
 struct TwoIdMap;

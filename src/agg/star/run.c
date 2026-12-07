@@ -4,8 +4,6 @@
 /* check-memory: allow-allocs every array here follows the dimensions of one statement, not the rows of the table */
 #include "postgres.h"
 
-#include <math.h>
-
 #include "miscadmin.h"
 #include "catalog/pg_type_d.h"
 #include "executor/nodeHash.h"
@@ -26,8 +24,6 @@
 #include "agg/star/dense.h"
 #include "core/limits.h"
 #include "core/memtrack.h"
-
-#define STAR_MAX_PARTS	(1 << 16)
 
 struct SiftAggStarRun
 {
@@ -60,6 +56,7 @@ struct SiftAggStarRun
 	SiftStarRow pend_row[SIFT_STAR_MAX_DIMS];
 	MemoryContext pend_cx[SIFT_STAR_MAX_DIMS];
 	bool		dirty[SIFT_STAR_MAX_DIMS];	/* the part or chunk of the pass is not the one the table holds */
+	int			deferred;
 	uint32		passes;
 	uint32		nulls;			/* the rows of a NULL key the read of a dimension in hand passed over (take_row) */
 	uint32		key_filters;	/* the columns of the fact table the keys of a dimension filtered in its last scan (sift_agg_star_scan_keys) */
@@ -133,6 +130,7 @@ sift_agg_star_begin(const SiftAggExt *x, PlanState *const *children, SiftAggFirs
 	SiftAggStarRun *r = MemoryContextAllocZero(cx, sizeof(SiftAggStarRun));
 
 	r->x = x;
+	r->deferred = -1;
 	r->first = first;
 	r->qcx = cx;
 	r->cx = sift_mem_allocset_create(cx, "sift agg star dimensions");
@@ -485,52 +483,6 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 	MemoryContextSwitchTo(old);
 }
 
-/* the bytes of strings a row of width bytes puts in the arena of the table: each string is aligned */
-static double
-str_bytes(const SiftStarShape *sh, double width)
-{
-	int			nstr = 0;
-
-	for (int k = 0; k < sh->nkeys; k++)
-		nstr += sh->kcls[k] == SSC_STR;
-	for (int c = 0; c < sh->npay; c++)
-		nstr += sh->pcls[c] == SSC_STR;
-	return nstr > 0 ? width + MAXIMUM_ALIGNOF * nstr : 0;
-}
-
-double
-sift_agg_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget)
-{
-	SiftStarShape sh = {.mode = mode,.nkeys = 1,.npay = npay,.budget = budget,.lo_inc = true,.hi_inc = true};
-
-	sh.kcls[0] = sift_star_cls_of_type(ktype);
-	for (int c = 0; c < npay; c++)
-	{
-		sh.pcls[c] = sift_star_cls_of_type(ptypes[c]);
-		sh.pwidth[c] = sift_star_int_width(ptypes[c]);
-	}
-	return sift_star_dense_est(&sh, rows, span, str_bytes(&sh, width));
-}
-
-double
-sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes)
-{
-	const uint64 budget = sift_agg_star_budget(x->ndims);
-	SiftStarShape sh;
-	double		strs,
-				bytes;
-
-	sift_star_shape_of(x, d, budget, &sh);
-	strs = str_bytes(&sh, width);
-	bytes = x->dim[d].span > 0 ? sift_star_dense_est(&sh, rows, x->dim[d].span, strs) : -1;
-	if (bytes < 0)
-		bytes = sift_star_table_est(&sh, rows, strs);
-	*passes = 1;
-	if (bytes <= budget)
-		return 1;
-	return sift_agg_star_spill_reads(&sh, rows, strs, bytes, (uint32) sift_limit(star_join_parts, STAR_MAX_PARTS), passes);
-}
-
 /* The pass sends the rows of a NULL key of preserved dimension d once the last row chunk of part 0 reached EOF */
 static bool
 streams_nulls(const SiftAggStarRun *r, int d)
@@ -551,26 +503,32 @@ reset_dim(SiftAggStarRun *r, int d, uint32 part, bool reread)
 	r->nulls_seen[d] = 0;
 }
 
+static bool
+next_dim_pass(SiftAggStarRun *r, int d)
+{
+	if (r->chunk_more[d] || (r->keyed[d] && !r->in_keys[d]))
+	{
+		r->in_keys[d] |= !r->chunk_more[d];
+		r->chunk[d]++;
+		r->dirty[d] = true;
+		return true;
+	}
+	if (r->part[d] + 1 < r->nparts[d])
+	{
+		reset_dim(r, d, r->part[d] + 1, true);
+		return true;
+	}
+	reset_dim(r, d, 0, r->part[d] != 0 || r->chunk[d] != 0 || r->in_keys[d]);
+	return false;
+}
+
 /* The odometer of the passes: streamed chunks of a part, its distinct-keys pass, its parts, then the next dimension's */
 static bool
 next_pass(SiftAggStarRun *r)
 {
 	for (int d = 0; d < r->x->ndims; d++)
-	{
-		if (r->chunk_more[d] || (r->keyed[d] && !r->in_keys[d]))
-		{
-			r->in_keys[d] |= !r->chunk_more[d];
-			r->chunk[d]++;
-			r->dirty[d] = true;
+		if (next_dim_pass(r, d))
 			return true;
-		}
-		if (r->part[d] + 1 < r->nparts[d])
-		{
-			reset_dim(r, d, r->part[d] + 1, true);
-			return true;
-		}
-		reset_dim(r, d, 0, r->part[d] != 0 || r->chunk[d] != 0 || r->in_keys[d]);
-	}
 	return false;
 }
 
@@ -644,8 +602,8 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 	return false;
 }
 
-SiftStarOpen
-sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
+static SiftStarOpen
+star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 {
 	bool		preserves = false;
 	int			split = 0;
@@ -661,11 +619,13 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	for (int d = 0; d < r->x->ndims; d++)
 		if (r->dirty[d])
 			free_dim(r, d);
+	if (r->deferred >= 0)
+		r->dim[r->deferred] = (SiftStarDim) {0};
 	for (int d = 0; d < r->x->ndims; d++)
-		if (r->x->dim[d].guard_dims == 0 && r->dirty[d])
+		if (d != r->deferred && r->x->dim[d].guard_dims == 0 && r->dirty[d])
 			build_dim(r, d, pass);
 	for (int d = 0; d < r->x->ndims; d++)
-		if (r->x->dim[d].guard_dims != 0)
+		if (d != r->deferred && r->x->dim[d].guard_dims != 0)
 		{
 			if (!guards_ok(r, d))
 				skip_dim(r, d);
@@ -694,6 +654,49 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 	if (!preserves && dim_none_empty(r))
 		return SSO_EMPTY;
 	return !preserves && sift_agg_star_joins_none(r) ? sift_agg_first_row_open(r->x, r->first) : SSO_SCAN;
+}
+
+SiftStarOpen
+sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
+{
+	r->deferred = -1;
+	return star_open(r, pass, scans);
+}
+
+SiftStarOpen
+sift_agg_star_open_deferred(SiftAggStarRun *r, uint32 scans, int d)
+{
+	r->deferred = d;
+	if (d >= 0)
+		r->nparts[d] = 1;
+	return star_open(r, 0, scans);
+}
+
+void
+sift_agg_star_open_raw(SiftAggStarRun *r)
+{
+	const int d = r->deferred;
+
+	if (d < 0 || !r->dirty[d])
+		return;
+	if (guards_ok(r, d))
+		build_dim(r, d, (r->nparts[d] > 1 || r->chunk[d] > 0) ? 1 : 0);
+	else
+		skip_dim(r, d);
+	r->dirty[d] = false;
+	r->bytes = Max(r->bytes, r->dim[d].bytes);
+	sift_mem_used(&r->mt);
+}
+
+bool
+sift_agg_star_next_raw(SiftAggStarRun *r)
+{
+	const int d = r->deferred;
+
+	if (d < 0 || !dim_split(r, d) || !next_dim_pass(r, d))
+		return false;
+	sift_agg_star_open_raw(r);
+	return true;
 }
 
 /* The rows of a NULL key of preserved dimension d, read from its plan in tables of a budget each, come out as rows no fact row matched */
@@ -733,6 +736,11 @@ sift_agg_star_scan_end(SiftAggStarRun *r, SiftAggPipe *p)
 {
 	bool		last = true;
 
+	if (r->deferred >= 0)
+	{
+		sift_agg_pipe_finish(p);
+		return;
+	}
 	if (--r->scans_left > 0)
 		return;
 	for (int d = 0; d < r->x->ndims; d++)
@@ -945,6 +953,9 @@ sift_agg_star_close(SiftAggStarRun *r)
 		r->pend_cx[d] = NULL;
 		reset_dim(r, d, 0, true);
 	}
+	if (r->deferred >= 0)
+		r->nparts[r->deferred] = 1;
+	r->deferred = -1;
 	MemoryContextReset(r->cx);
 	sift_mem_release_os(r->bytes);
 }

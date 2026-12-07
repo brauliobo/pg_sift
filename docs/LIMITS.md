@@ -8,7 +8,7 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 
 | Limit | Default | At the limit | Tuned by | Source |
 |---|---|---|---|---|
-| parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts | `65,536 parts` | ERROR 54000 naming work_mem and hash_mem_multiplier | `work_mem, hash_mem_multiplier` | `agg/star/run.c` `STAR_MAX_PARTS` |
+| parts one small relation of a star join is read in when it does not fit hash memory: each part is one more pass over the facts | `65,536 parts` | ERROR 54000 naming work_mem and hash_mem_multiplier | `work_mem, hash_mem_multiplier` | `agg/star/cost.h` `STAR_MAX_PARTS` |
 | PARTITION BY keys, and ORDER BY keys, of a window the window operator runs | `4 keys` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_KEYS` |
 | window functions of one window the window operator runs | `8 functions` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_FUNCS` |
 | LAG and LEAD offset the window operator reads | `4,096 rows` | normal plan | — | `agg/window.h` `SIFT_WIN_MAX_OFFSET` |

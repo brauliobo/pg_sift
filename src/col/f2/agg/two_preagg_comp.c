@@ -15,9 +15,11 @@
 
 #include "agg/datum.h"
 #include "agg/star/dense.h"
+#include "agg/star/run.h"
 #include "agg/unnest/cells_int.h"
 #include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/part/pin_scan.h"
+#include "col/f2/sink/ext.h"
 #include "core/hash.h"
 
 static bool
@@ -582,16 +584,13 @@ gran_set_insert(TwoGranKey *slots, uint32 mask, TwoGranKey k)
 	return true;
 }
 
-bool
-two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+static bool
+gran_set_contains(const struct TwoGranSet *s, const SiftF2GranOffer *o)
 {
-	const struct TwoGranSet *s = ctx->ext != NULL ? ctx->ext->pair_check_grans : NULL;
 	Oid			relid;
 	uint32		mask,
 				at;
 
-	if (s == NULL)
-		return true;
 	relid = RelationGetRelid(o->rel);
 	mask = s->cap - 1;
 	at = (uint32) gran_key_hash(relid, o->desc->part_gen, o->g) & mask;
@@ -604,10 +603,17 @@ two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	return false;
 }
 
-void
-two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+bool
+two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 {
-	struct TwoGranSet *s = ctx->ext != NULL ? ctx->ext->pair_ok_grans : NULL;
+	const struct TwoGranSet *s = ctx->ext != NULL ? ctx->ext->pair_check_grans : NULL;
+
+	return s == NULL || gran_set_contains(s, o);
+}
+
+static void
+gran_set_add(struct TwoGranSet *s, const SiftF2GranOffer *o)
+{
 	Oid			relid;
 	TwoGranKey	k;
 
@@ -631,6 +637,62 @@ two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	k = (TwoGranKey) {.relid = relid,.g = o->g,.part_gen = o->desc->part_gen};
 	if (gran_set_insert(s->slots, s->cap - 1, k))
 		s->count++;
+}
+
+void
+two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
+{
+	gran_set_add(ctx->served, o);
+	gran_set_add(ctx->ext != NULL ? ctx->ext->pair_ok_grans : NULL, o);
+}
+
+static bool
+gran_set_skip(void *arg, const SiftF2GranOffer *o)
+{
+	return gran_set_contains(arg, o);
+}
+
+bool
+two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback)
+{
+	UnRun *u = ctx->u;
+	const uint64 grans0 = u->stats->grans_preagg;
+	const SiftF2ExtBatch *b;
+
+	if (ctx->ext != NULL && ctx->ext->dead_left_dim >= 0)
+		ctx->served = two_preagg_gran_set_new(CurrentMemoryContext);
+	do
+	{
+		u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
+		while ((b = sift_f2_pull_next(u->pull)) != NULL)
+		{
+			if (!*used_fallback)
+			{
+				if (ctx->ext != NULL && ctx->ext->bail_no_cube && u->stats->grans_preagg == grans0 &&
+					ctx->pb.bound && !ctx->pb.usable)
+				{
+					sift_f2_unnest_pull_end(u);
+					return false;
+				}
+				if (u->star != NULL)
+				{
+					sift_agg_star_open_raw(u->star);
+					sift_agg_star_attach(u->star, u->pipe);
+				}
+				*used_fallback = true;
+			}
+			sift_f2_unnest_batch(u, b);
+		}
+		sift_f2_unnest_pull_end(u);
+		if (!*used_fallback || u->star == NULL || !sift_agg_star_next_raw(u->star))
+			break;
+		sift_agg_star_attach(u->star, u->pipe);
+		sift_f2_unnest_dict_close(u);
+		sift_f2_unnest_dict_open(u);
+		u->ps.gran_sink = gran_set_skip;
+		u->ps.gran_arg = ctx->served;
+	} while (true);
+	return true;
 }
 
 int32

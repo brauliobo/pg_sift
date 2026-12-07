@@ -16,6 +16,7 @@
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
+#include "agg/exec/int.h"
 #include "agg/safety.h"
 #include "agg/two/fold.h"
 #include "agg/two/hash.h"
@@ -518,4 +519,22 @@ sift_two_fold_ids(const SiftAggSpec *spec, uint64 rewrite_ids, MemoryContext cx,
 	for (int j = 0; j < ispec->naggs; j++)
 		iaggs[j] = (SiftAggCall) {.kind = SAGG_COUNT_STAR, .restype = INT8OID};
 	return sift_agg_group_new(ispec, cx, desc);
+}
+
+
+void
+sift_two_run_raw(SiftAggState *ist, SiftAggScanSrc *src, SiftAggGroup *group, ScanKey keys, int nkeys, Snapshot snap)
+{
+	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg two raw pass");
+	MemoryContext old = MemoryContextSwitchTo(cx);
+
+	if (ist->star != NULL)
+		sift_agg_star_open_raw(ist->star);
+	do
+	{
+		src->ops->jsonb->unnest_run(src->spec, group, src->heap, src->index, keys, nkeys, snap, src->router, &ist->stats, ist->star);
+		MemoryContextReset(cx);
+	} while (ist->star != NULL && sift_agg_star_next_raw(ist->star));
+	MemoryContextSwitchTo(old);
+	MemoryContextDelete(cx);
 }

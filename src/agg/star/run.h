@@ -36,6 +36,9 @@ extern bool sift_agg_star_found_col(const SiftAggStarRun *r, int d, SiftAggCol *
 extern const SiftAggFoundStats *sift_agg_star_found_stats(const SiftAggStarRun *r);
 /* Reads the dimensions of the pass, which the node joins in scans fact scans (one for each partition of a partitioned fact); the first call (pass 0) chooses the classes of the ones that do not fit */
 extern SiftStarOpen sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans);
+extern SiftStarOpen sift_agg_star_open_deferred(SiftAggStarRun *r, uint32 scans, int d);
+extern void sift_agg_star_open_raw(SiftAggStarRun *r);
+extern bool sift_agg_star_next_raw(SiftAggStarRun *r);
 /* No fact row of the pass gets past the dimensions before the first one whose rows the join keeps: one of them is an inner or semi join with no row; a scan then reads no fact row, unless
  * PostgreSQL's plan reads every one (SAGG_EMPTY_ALL) */
 extern bool sift_agg_star_joins_none(const SiftAggStarRun *r);

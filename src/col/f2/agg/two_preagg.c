@@ -867,12 +867,10 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 {
 	const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) plan)->magic == SIFT_TWO_EXT_MAGIC
 		? (const SiftTwoExtPlan *) plan : NULL;
-	const uint64 grans0 = stats->grans_preagg;
-	bool		bailed = false;
+	bool		ok;
 	UnRun		run;
 	UnRun	   *u = &run;
 	TwoPreaggCtx ctx = {0};
-	const SiftF2ExtBatch *b;
 
 	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
 	*used_fallback = false;
@@ -965,23 +963,11 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	u->ps.router = router;
 	u->ps.gran_sink = two_preagg_try_granule;
 	u->ps.gran_arg = &ctx;
-	u->pull = sift_f2_pull_begin(u->host, snap, &u->ps);
-	while ((b = sift_f2_pull_next(u->pull)) != NULL)
-	{
-		if (ext != NULL && ext->bail_no_cube && !*used_fallback &&
-			stats->grans_preagg == grans0 && ctx.pb.bound && !ctx.pb.usable)
-		{
-			bailed = true;
-			break;
-		}
-		*used_fallback = true;
-		sift_f2_unnest_batch(u, b);
-	}
-	sift_f2_unnest_pull_end(u);
+	ok = two_preagg_pull(&ctx, snap, used_fallback);
 	MemoryContextDelete(ctx.pcx);
 	MemoryContextDelete(ctx.gcx);
 	two_preagg_spine_close(&ctx);
 	u->star = NULL;
 	sift_f2_unnest_close(u);
-	return !bailed;
+	return ok;
 }

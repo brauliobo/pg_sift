@@ -122,6 +122,7 @@ typedef struct TwoSpineState
 
 typedef struct TwoPreaggCtx
 {
+	struct TwoGranSet *served;
 	UnRun	   *u;
 	const SiftAggSpec *outer_spec;
 	SiftAggGroup *outer_group;
@@ -192,6 +193,7 @@ extern bool two_preagg_verify_month_unit(TwoPreaggCtx *ctx, const SiftPreaggCube
 extern int32 two_preagg_month_unit_start_date(int32 month_id, SiftMonthUnit unit, bool *ok);
 extern bool two_preagg_compile_bin_mask(const SiftPreaggCubeDesc *cd, const SiftTwoBinPred *bp, uint8 *mask_out);
 extern bool two_preagg_cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp);
+extern bool two_preagg_pull(TwoPreaggCtx *ctx, Snapshot snap, bool *used_fallback);
 extern bool two_preagg_pair_gran_ok(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern void two_preagg_pair_note_gran(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o);
 extern struct TwoGranSet *two_preagg_gran_set_new(MemoryContext cx);

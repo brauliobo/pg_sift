@@ -1196,3 +1196,4 @@ src/agg/join/shared_dim.c	src/agg/join/lookup.c
 src/agg/date_bounds.c	src/agg/int_bounds.c	
 src/agg/unnest/cells_two.c	src/agg/unnest/cells.c	
 src/agg/two/disjoint.c	src/agg/two/plan.c	sift_two_
+src/agg/star/cost.c	src/agg/star/run.c	sift_agg_star_

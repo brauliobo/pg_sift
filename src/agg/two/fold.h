@@ -9,11 +9,18 @@
 
 #include "executor/tuptable.h"
 #include "nodes/execnodes.h"
+#include "utils/snapshot.h"
 
 #include "agg/engine.h"
 
 struct ExplainState;
 struct SiftTwoExtPlan;
+struct SiftAggState;
+struct SiftAggScanSrc;
+struct ScanKeyData;
+
+extern void sift_two_run_raw(struct SiftAggState *ist, struct SiftAggScanSrc *src, struct SiftAggGroup *group,
+							 struct ScanKeyData *keys, int nkeys, Snapshot snap);
 struct TwoHash;
 
 typedef struct TwoFold TwoFold;

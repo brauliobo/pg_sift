@@ -352,16 +352,21 @@ sort_groups(TwoState *st)
 	tuplesort_performsort(st->sorted);
 }
 
-/* The dimensions of the star join of the arm, read for the one pass every source of it shares: false when they need more (the arm then runs as its node does) */
 static bool
-arm_star_open(SiftAggState *ist)
+arm_star_open(SiftAggState *ist, const SiftTwoExtPlan *plan, const SiftAggSpec *outer)
 {
+	const SiftAggExt *x = ist->spec->ext;
+	int d = plan->dead_left_dim;
+
 	if (ist->star == NULL)
 		return true;
-	if (sift_agg_star_open(ist->star, 0, ist->nsources) == SSO_SCAN && sift_agg_star_one_pass(ist->star))
-		return true;
-	sift_agg_star_close(ist->star);
-	return false;
+	for (int g = 0; d >= 0 && g < x->ndims; g++)
+		if ((x->dim[g].guard_dims >> d) & 1)
+			d = -1;
+	return sift_agg_star_open_deferred(ist->star, ist->nsources, d) == SSO_SCAN &&
+		sift_agg_star_one_pass(ist->star) &&
+		(plan->base.rewrite_dist_id == 0 || plan->lookup_dim < 0 ||
+		 ist->sources[0].ops->jsonb->two_lookup_distinct_ok(ist->star, outer, plan));
 }
 
 static void
@@ -411,6 +416,9 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 	for (int j = 0; j < plan_out->base.naggs; j++)
 		if (plan_out->base.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
 			return false;
+	if (plan_out->dead_left_dim >= 0)
+		sift_two_bind_dead_lookup_plan(&ist->spec->ext->dim[plan_out->dead_left_dim],
+									  list_nth(css->custom_ps, plan_out->dead_left_dim), &plan_out->dead_lookup, st->gcx);
 	*sub_out = sub;
 	*css_out = css;
 	*ist_out = ist;
@@ -455,8 +463,7 @@ run_preagg_arm(TwoState *st, EState *estate, SubqueryScanState *sub, CustomScanS
 								   plan->lookup_dim < 0 ||
 								   src->ops->jsonb->two_lookup_distinct_ok(ist->star, st->spec, plan),
 								   "two_preagg: fallback with rewritten count(distinct id) requires distinct lookup");
-					src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, keys, nkeys, estate->es_snapshot,
-												src->router, &ist->stats, ist->star);
+					sift_two_run_raw(ist, src, igroup, keys, nkeys, estate->es_snapshot);
 					used_fallback = true;
 				}
 			}
@@ -664,16 +671,8 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 
 				if (run_preagg)
 				{
-					if (!arm_star_open(ists[a]))
-						run_preagg = false;
-					else if (plans[a].base.rewrite_dist_id != 0 && plans[a].lookup_dim >= 0 &&
-							 !ists[a]->sources[0].ops->jsonb->two_lookup_distinct_ok(ists[a]->star, st->spec, &plans[a]))
-					{
-						arm_star_close(ists[a]);
-						run_preagg = false;
-					}
-					else
-						opened_mask |= UINT32_C(1) << a;
+					opened_mask |= UINT32_C(1) << a;
+					run_preagg = arm_star_open(ists[a], &plans[a], st->spec);
 				}
 				if (run_preagg && hash != NULL)
 				{
