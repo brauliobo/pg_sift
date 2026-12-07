@@ -650,7 +650,7 @@ weight_capacity(const ScopeScanSource *source)
 	const uint64 n = source->members.n;
 	const bool	unnest = source->scan_spec->ext != NULL && source->scan_spec->ext->unnest;
 
-	return n > 0 && (source->spec->is_table || unnest || use_hash_filter(source) || (!source->spec->once && source->pairs > n)) ?
+	return n > 0 && (source->spec->is_table || (unnest && !source->spec->once) || use_hash_filter(source) || (!source->spec->once && source->pairs > n)) ?
 		Min(pg_nextpower2_64(2 * n), UINT64CONST(1) << 32) : 0;
 }
 

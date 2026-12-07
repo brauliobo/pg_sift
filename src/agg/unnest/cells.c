@@ -14,6 +14,7 @@
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 
+#include "agg/datum.h"
 #include "agg/expr/pg.h"
 #include "agg/filter/pg.h"
 #include "agg/safety.h"
@@ -21,9 +22,9 @@
 #include "agg/unnest/cells.h"
 #include "agg/unnest/jsonb.h"
 
-/* The aggregate counts the elements, or counts or reads a column of them as it is */
+/* The aggregate counts the elements, counts unique rows of a map unnest, or reads a column of them as it is */
 static bool
-agg_ok(const SiftAggCall *a)
+agg_ok(const SiftAggSpec *spec, const SiftAggCall *a)
 {
 	const SiftAggClass cls = sift_agg_class(a->arg.typid);
 
@@ -31,6 +32,9 @@ agg_ok(const SiftAggCall *a)
 		return false;
 	if (a->kind == SAGG_COUNT_STAR)
 		return true;
+	if (a->kind == SAGG_COUNT_ROWS)
+		return spec->ext != NULL &&
+			(spec->ext->elem.fn == SAGG_E_EACH || spec->ext->elem.fn == SAGG_E_EACH_TEXT);
 	if (a->kind == SAGG_COUNT_DISTINCT)
 	{
 		if (a->arg.src == SAGG_SRC_ELEM)
@@ -99,16 +103,37 @@ filter_cols(const SiftAggSpec *spec)
 	return cols;
 }
 
-/* Each dimension only keeps the fact rows whose one column is one of its keys, and the statement reads nothing of it: the cells of a granule every row of which joins once are the answer */
+/* The single SAGG_J_RANGE_SMALL period dimension of x, or -1 if none */
+static int
+range_dim_of(const SiftAggExt *x)
+{
+	if (x == NULL)
+		return -1;
+	for (int d = 0; d < x->ndims; d++)
+		if (x->dim[d].mode == SAGG_J_RANGE_SMALL)
+			return d;
+	return -1;
+}
+
+/* Each dimension only filters the fact rows (equi/semi) or is a single period range join (<@) whose payload may be grouped by */
 static bool
 filter_dims(const SiftAggExt *x)
 {
+	bool		has_range = false;
+
 	for (int d = 0; d < x->ndims; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];
 
-		if ((xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI) || xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 ||
-			xd->npay != 0 || x->on[d] != NIL)
+		if (xd->first_row || xd->probed || xd->nkeys != 1 || xd->fsrc[0] != SAGG_SRC_ATTR || xd->kx[0] != 0 || x->on[d] != NIL)
+			return false;
+		if (xd->mode == SAGG_J_RANGE_SMALL)
+		{
+			if (has_range || xd->fatt[0] <= 0)
+				return false;
+			has_range = true;
+		}
+		else if ((xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI) || xd->npay != 0)
 			return false;
 	}
 	return true;
@@ -129,7 +154,7 @@ spec_ok(const SiftAggSpec *spec)
 		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
 			return false;
 	for (int j = 0; j < spec->naggs; j++)
-		if (!agg_ok(&spec->agg[j]))
+		if (!agg_ok(spec, &spec->agg[j]))
 			return false;
 	return true;
 }
@@ -179,12 +204,22 @@ sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee)
 bool
 sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims)
 {
+	int			rdim;
+
 	*dims = ee != NULL ? sift_agg_elem_eval_cols(ee) : 0;
 	if (!spec_ok(spec) || may_raise(spec))
 		return false;
+	rdim = range_dim_of(spec->ext);
 	for (int i = 0; i < spec->nkeys; i++)
-		if (!col_dims(spec, &spec->key[i], dims))
+	{
+		const SiftAggCol *k = &spec->key[i];
+
+		if (rdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == rdim &&
+			k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(spec, i) == NULL)
+			continue;
+		if (!col_dims(spec, k, dims))
 			return false;
+	}
 	for (uint64 f = filter_cols(spec); f != 0; f &= f - 1)
 		if (!col_dims(spec, &spec->fcol[pg_rightmost_one_pos64(f)], dims))
 			return false;
@@ -456,6 +491,8 @@ two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
 	for (int c = 0; c < x->elem.ncols; c++)
 		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
 			return false;
+	const int	rdim = range_dim_of(x);
+
 	*elem_dims = 0;
 	for (int i = 0; i < inner->nkeys; i++)
 	{
@@ -465,6 +502,8 @@ two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
 			return false;
 		if (k->src == SAGG_SRC_ELEM)
 			*elem_dims |= UINT64CONST(1) << k->slot;
+		else if (rdim >= 0 && k->src == SAGG_SRC_DIM && k->dim == rdim && k->scale == 0 && sift_agg_type_native(k->typid))
+			continue;
 		else if (k->src != SAGG_SRC_ATTR || k->scale != 0 || k->jleaf != 0 || k->jtype || k->jsonb_cast || k->jmember || k->jint)
 			return false;
 	}
@@ -653,6 +692,9 @@ sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, cons
 						const List *sub_tlist, const List *inner_tlist, int id_attno, SiftTwoCellsPlan *out)
 {
 	uint64		outer_keys_mask = 0;
+	uint32		inner_rdim_pay = 0,
+				outer_rdim_pay = 0;
+	int			rdim;
 	bool		covers_all;
 
 	*out = (SiftTwoCellsPlan) {0};
@@ -662,6 +704,10 @@ sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, cons
 		return false;
 	if (!two_inner_ok(inner, &out->inner_elem_dims))
 		return false;
+	rdim = range_dim_of(inner->ext);
+	for (int i = 0; i < inner->nkeys; i++)
+		if (rdim >= 0 && inner->key[i].src == SAGG_SRC_DIM && inner->key[i].dim == rdim)
+			inner_rdim_pay |= UINT32_C(1) << inner->key[i].slot;
 	for (int i = 0; i < outer->nkeys; i++)
 	{
 		const SiftAggCol *ok = &outer->key[i];
@@ -675,13 +721,23 @@ sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, cons
 		in_expr = (const Node *) list_nth(outer_inputs, ok->attno - 1);
 		if (!resolve_sub_var(in_expr, sub_tlist, inner_tlist, inner, &is_key, &idx, NULL) || !is_key)
 			return false;
-		if (inner->key[idx].src != SAGG_SRC_ELEM)
+		if (rdim >= 0 && inner->key[idx].src == SAGG_SRC_DIM && inner->key[idx].dim == rdim)
+		{
+			if (inner->key[idx].scale != 0 || !sift_agg_type_native(inner->key[idx].typid) || sift_agg_key_bin(outer, i) != NULL)
+				return false;
+			out->key_ecol[i] = -1 - inner->key[idx].slot;
+			outer_rdim_pay |= UINT32_C(1) << inner->key[idx].slot;
+		}
+		else if (inner->key[idx].src == SAGG_SRC_ELEM)
+		{
+			out->key_ecol[i] = inner->key[idx].slot;
+			outer_keys_mask |= UINT64CONST(1) << inner->key[idx].slot;
+		}
+		else
 			return false;
-		out->key_ecol[i] = inner->key[idx].slot;
-		outer_keys_mask |= UINT64CONST(1) << inner->key[idx].slot;
 	}
 	out->outer_dims = outer_keys_mask;
-	covers_all = (out->inner_elem_dims & ~outer_keys_mask) == 0;
+	covers_all = (out->inner_elem_dims & ~outer_keys_mask) == 0 && (inner_rdim_pay & ~outer_rdim_pay) == 0;
 	out->naggs = outer->naggs;
 	for (int j = 0; j < outer->naggs; j++)
 	{

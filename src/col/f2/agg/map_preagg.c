@@ -16,10 +16,13 @@
 #include "col/f2/agg/preagg.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/delta.h"
+#include "col/f2/pred/pred.h"
 #include "core/cmp.h"
+#include "core/popcount.h"
 
 #define MAP_ROWS_ONLY	(-1)
 #define MAP_DIST_ONLY	(-100)	/* COUNT(DISTINCT): folded separately via SiftPreaggDistRef */
+#define MAP_ROWS_COUNT	(-101)	/* SAGG_COUNT_ROWS: COUNT(DISTINCT pk) on injective map keys */
 #define MAP_DIM_COUNT(d)	(-2 - (d))	/* the count of the elements whose dimension d is not NULL */
 #define MAP_BIN_COUNT	SIFT_PREAGG_MAX_MEAS	/* the count of the elements whose value of the bin measure is not NULL */
 
@@ -32,10 +35,12 @@ typedef struct MapBind
 	bool		has_dist;
 	const SiftPreaggPart *pp;
 	int			cube;
+	int			key_dim;		/* dimension of #key (elem col 0), -1: none */
 	int			cdim[SIFT_AGG_XELEM_COLS];	/* of each element column the statement reads as a dimension, the dimension of the cube */
-	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY, MAP_DIST_ONLY, MAP_DIM_COUNT or MAP_BIN_COUNT */
+	int		   *meas;			/* of each aggregate the measure of the cube it reads, MAP_ROWS_ONLY, MAP_ROWS_COUNT, MAP_DIST_ONLY, MAP_DIM_COUNT or MAP_BIN_COUNT */
 	int		   *dist;			/* of each COUNT(DISTINCT) aggregate the distinct column of the cube, -1: none */
 	bool	   *dist_str;		/* whether dist[j] holds dictionary-coded strings */
+	SiftPreaggPredBind pbind;
 	int			bcol;			/* the element column only FILTER clauses read that is the bin measure of the cube: each cell goes on as one cell a bin, -1: none */
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];	/* of each dimension of strings */
 	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];	/* of each distinct column of strings */
@@ -47,6 +52,18 @@ struct SiftAggMapPreagg
 	const SiftAggSpec *spec;
 	uint64		dims;			/* bit c: element column c is a dimension the statement reads */
 	uint64		fonly;			/* bit c: element column c is read by FILTER clauses alone (sift_agg_elem_filter_only) */
+	bool		has_count_rows;
+	uint64		rows_tag;
+	int			range_dim;
+	int			range_leaf;
+	int			rpay[SIFT_AGG_MAX_KEYS];	/* -1: element/derived key, >= 0: range_dim payload col */
+	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
+	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
+	SiftVec   **keyvec;
+	SiftVec   **argvec;
+	SiftPredSet *psets;
+	uint32	   *match_rows;
+	uint32		match_cap;
 	SiftVec		ev[SIFT_AGG_XELEM_COLS];	/* the element columns of a batch of cells */
 	SiftVec		dv;				/* the values of one COUNT(DISTINCT) aggregate of a batch of cells */
 	int64	   *dvals;
@@ -114,7 +131,11 @@ dim_keys_pulled(const UnRun *u, int d)
 	const int	slot = p->fslot[d][0];
 
 	if (dim == NULL || p->found[d] != NULL || p->nparts[d] > 1 || dim->shape.nkeys != 1 || dim->shape.kcls[0] != SSC_INT || slot < 0 || slot >= u->ncols || u->cols[slot].mask > 0 ||
-		u->cols[slot].member || u->cols[slot].json || u->cols[slot].month || !(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
+		u->cols[slot].member || u->cols[slot].json || u->cols[slot].month)
+		return false;
+	if (dim->shape.mode == SAGG_J_RANGE_SMALL && !dim->shape.on)
+		return true;
+	if (!(dim->unique_keys || dim->shape.mode == SAGG_J_SEMI_EQUI))
 		return false;
 	for (int k = 0; k < u->ps.npred; k++)
 		if (u->ps.pred[k].col == u->cols[slot].leaf && u->ps.pred[k].op == SIFT_COLOP_IN && in_dim_keys(&u->ps.pred[k], dim))
@@ -140,10 +161,41 @@ sift_agg_map_preagg_begin(UnRun *u)
 	SiftAggMapPreagg *m;
 	uint64		dims;
 
-	if (u->x->elem.image != 0 || !sift_agg_elem_cells_ok(spec, u->eev, &dims) || !sift_agg_preagg_fn_ok(u->x->elem.fn) || (u->x->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
+	if (u->x->elem.image != 0 || u->pipe->sink != NULL || u->pipe->rows != NULL || u->pipe->group == NULL || u->pipe->njoined != 0 ||
+		!sift_agg_elem_cells_ok(spec, u->eev, &dims) || !sift_agg_preagg_fn_ok(u->x->elem.fn) ||
+		(u->x->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
 		return NULL;
 	m = palloc0(sizeof(SiftAggMapPreagg));
-	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev)};
+	*m = (SiftAggMapPreagg) {.u = u,.spec = spec,.dims = dims,.fonly = sift_agg_elem_filter_only(spec, u->eev),.range_dim = -1,.range_leaf = -1};
+	for (int j = 0; j < spec->naggs; j++)
+		m->has_count_rows |= spec->agg[j].kind == SAGG_COUNT_ROWS;
+	for (int d = 0; d < u->x->ndims; d++)
+		if (u->x->dim[d].mode == SAGG_J_RANGE_SMALL)
+		{
+			m->range_dim = d;
+			m->range_leaf = u->cols[u->pipe->fslot[d][0]].leaf;
+			break;
+		}
+	for (int i = 0; i < spec->nkeys; i++)
+		m->rpay[i] = (m->range_dim >= 0 && spec->key[i].derive == 0 && spec->key[i].src == SAGG_SRC_DIM && spec->key[i].dim == m->range_dim) ? spec->key[i].slot : -1;
+	if (m->range_dim >= 0)
+	{
+		const SiftStarDim *dim = u->pipe->dim[m->range_dim];
+
+		m->keyvec = palloc0(Max(spec->nkeys, 1) * sizeof(SiftVec *));
+		m->argvec = palloc0(Max(sift_agg_spec_nvec(spec), 1) * sizeof(SiftVec *));
+		for (int i = 0; i < spec->nkeys; i++)
+			if (m->rpay[i] >= 0)
+			{
+				const SiftVecType vt = sift_agg_preagg_star_vec_type(dim, m->rpay[i]);
+
+				m->rvalid[i] = palloc0(SIFT_VEC_WORDS * sizeof(uint64));
+				m->rvec[i] = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sift_gather_width(vt) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
+					.valid = m->rvalid[i],.dense = true,.type = vt};
+			}
+	}
+	if (u->ps.npred > 0)
+		m->psets = sift_f2_pred_sets_new(CurrentMemoryContext, u->ps.npred);
 	for (int c = 0; c < u->nel; c++)
 		m->ev[c] = (SiftVec) {.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),.dense = true,.type = u->st[0].etype[c]};
@@ -199,6 +251,8 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 		pb->dist_str[j] = false;
 		if (a->kind == SAGG_COUNT_STAR)
 			pb->meas[j] = MAP_ROWS_ONLY;
+		else if (a->kind == SAGG_COUNT_ROWS)
+			pb->meas[j] = MAP_ROWS_COUNT;
 		else if (a->kind == SAGG_COUNT_DISTINCT)
 		{
 			const bool	is_str = sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
@@ -232,13 +286,20 @@ bind_aggs(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 	return true;
 }
 
-/* Every element column the statement reads as a dimension is one of the cube, as the statement reads it: a string a dimension of codes, an integer one of integers */
+/* Every element column the statement reads as a dimension is one of the cube, as the statement reads it: plus at most one SIFT_PDIM_NULLFLAG dim bound to IS [NOT] NULL predicates */
 static bool
-bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb)
+bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, MapBind *pb, int *nf_covered)
 {
 	const uint8 kind = sift_agg_preagg_fn_map(m->spec->ext->elem.fn) ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
+	const bool	is_map = kind == SIFT_PCUBE_ELEMENTS;
+	uint32		bound_mask = 0;
+	int			nf_dim = -1;
 
-	if ((cd->flags & SIFT_PCUBE_KIND) != kind || (kind == SIFT_PCUBE_ELEMENTS && cd->ndims != 1))
+	*nf_covered = 0;
+	pb->key_dim = -1;
+	for (int c = 0; c < SIFT_AGG_XELEM_COLS; c++)
+		pb->cdim[c] = -1;
+	if ((cd->flags & SIFT_PCUBE_KIND) != kind || (is_map && (cd->ndims < 1 || cd->ndims > 2)))
 		return false;
 	for (int c = 0; c < m->u->nel; c++)
 		if ((m->dims >> c) & 1)
@@ -249,8 +310,25 @@ bind_dims(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 				continue;
 			if (pb->cdim[c] < 0 || cd->dim_kind[pb->cdim[c]] != want || (m->ev[c].type != SVEC_STRVIEW && m->ev[c].type != SVEC_I64))
 				return false;
+			bound_mask |= UINT32_C(1) << pb->cdim[c];
 		}
-	return true;
+	if (is_map)
+	{
+		pb->key_dim = col_dim(m, o, cd, 0);
+		if (m->has_count_rows && (pb->key_dim < 0 || cd->dim_kind[pb->key_dim] != SIFT_PDIM_DICT32))
+			return false;
+		if (pb->key_dim >= 0)
+			bound_mask |= UINT32_C(1) << pb->key_dim;
+	}
+	for (int d = 0; d < cd->ndims; d++)
+		if (!((bound_mask >> d) & 1))
+		{
+			if (cd->dim_kind[d] != SIFT_PDIM_NULLFLAG || nf_dim >= 0 || (!is_map && !(cd->flags & SIFT_PCUBE_PER_FACT)))
+				return false;
+			nf_dim = d;
+		}
+	sift_agg_preagg_bind_nullflag_preds(o, cd, m->u->ps.pred, m->u->ps.npred, nf_dim, &pb->pbind, nf_covered);
+	return pb->pbind.nf_dim < 0 || pb->pbind.nf_want != 2;
 }
 
 /* The bins of the cube tell apart the values a predicate of a FILTER clause tells apart: it compares the bin measure with a cut, or tests it for NULL */
@@ -338,40 +416,65 @@ bind_bins(const SiftAggMapPreagg *m, const SiftF2GranOffer *o, const SiftPreaggC
 }
 
 
-/* The cube of the part that holds the statement with the fewest dimensions */
+/* The cube of the part that holds the statement with the fewest dimensions (preferring cubes covering IS [NOT] NULL predicates) */
 static void
 bind_part(SiftAggMapPreagg *m, const SiftF2GranOffer *o)
 {
 	MapBind    *pb = &m->pb;
-	MapBind		try;
-	int			best = SIFT_PREAGG_MAX_DIMS + 1;
+	MapBind		try = {0};
+	int			best = INT_MAX,
+				n_nf_preds = 0;
+	uint64		len;
 	MemoryContext old;
 
 	MemoryContextReset(m->pcx);
 	old = MemoryContextSwitchTo(m->pcx);
-	*pb = (MapBind) {.gen = o->desc->part_gen,.bound = true};
+	*pb = (MapBind) {.gen = o->desc->part_gen,.bound = true,.key_dim = -1,.pbind = {.nf_dim = -1,.nf_want = 2}};
+	for (int k = 0; k < m->u->ps.npred; k++)
+		if (m->u->ps.pred[k].op == SIFT_COLOP_ISNULL || m->u->ps.pred[k].op == SIFT_COLOP_NOTNULL)
+			n_nf_preds++;
 	try.meas = palloc(m->spec->naggs * sizeof(int));
 	try.dist = palloc(m->spec->naggs * sizeof(int));
 	try.dist_str = palloc(m->spec->naggs * sizeof(bool));
+	try.pbind.pred_nf_dim = palloc(Max(m->u->ps.npred, 1) * sizeof(int));
+	try.pbind.pred_nf_want = palloc(Max(m->u->ps.npred, 1));
 	pb->meas = palloc(m->spec->naggs * sizeof(int));
 	pb->dist = palloc(m->spec->naggs * sizeof(int));
 	pb->dist_str = palloc(m->spec->naggs * sizeof(bool));
+	pb->pbind.pred_nf_dim = palloc(Max(m->u->ps.npred, 1) * sizeof(int));
+	pb->pbind.pred_nf_want = palloc(Max(m->u->ps.npred, 1));
+	pb->pbind.pred_zones = palloc0(Max(m->u->ps.npred, 1) * sizeof(SiftZone *));
+	pb->pbind.pred_zones_done = palloc0(Max(m->u->ps.npred, 1) * sizeof(bool));
 	pb->pp = sift_preagg_part_open(o->rel, o->part);
+	pb->pbind.exc = sift_part_read_section(o->rel, o->part, SEC_VARIANT_EXC, &len);
+	pb->pbind.nexc = pb->pbind.exc != NULL ? (int) (len / sizeof(*pb->pbind.exc)) : 0;
 	for (int k = 0; pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pb->pp->cube[k];
+		int			nf_covered = 0,
+					score;
 
-		if (cd->ndims < best && bind_dims(m, o, cd, &try) && bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) && sift_agg_preagg_dim_dicts(o, cd, try.dict))
+		if (!bind_dims(m, o, cd, &try, &nf_covered))
+			continue;
+		score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
+		if (score < best && bind_aggs(m, o, cd, &try) && bind_bins(m, o, cd, &try) &&
+			sift_agg_preagg_dim_dicts(o, cd, try.dict) &&
+			(!m->has_count_rows || sift_agg_preagg_map_injective(m->spec, &m->u->em, m->u->eev, m->u->pipe, &try.dict[try.key_dim].d, m->pcx, m->keep)))
 		{
-			best = cd->ndims;
+			best = score;
 			pb->bcol = try.bcol;
 			pb->has_dist = try.has_dist;
+			pb->key_dim = try.key_dim;
+			pb->pbind.nf_dim = try.pbind.nf_dim;
+			pb->pbind.nf_want = try.pbind.nf_want;
 			memcpy(pb->cdim, try.cdim, sizeof(pb->cdim));
 			memcpy(pb->dict, try.dict, sizeof(pb->dict));
 			memcpy(pb->ddict, try.ddict, sizeof(pb->ddict));
 			memcpy(pb->meas, try.meas, m->spec->naggs * sizeof(int));
 			memcpy(pb->dist, try.dist, m->spec->naggs * sizeof(int));
 			memcpy(pb->dist_str, try.dist_str, m->spec->naggs * sizeof(bool));
+			memcpy(pb->pbind.pred_nf_dim, try.pbind.pred_nf_dim, Max(m->u->ps.npred, 1) * sizeof(int));
+			memcpy(pb->pbind.pred_nf_want, try.pbind.pred_nf_want, Max(m->u->ps.npred, 1));
 			pb->cube = k;
 			pb->usable = true;
 		}
@@ -402,7 +505,7 @@ cell_dims(SiftAggMapPreagg *m, const SiftPreaggGroupHdr *grp, uint32 n)
 
 /* The state of aggregate j from n elements of cell grp, nv of them with a value of the bin measure; whole: the measures of the whole cell go with them */
 static void
-cell_acc(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int j, uint64 n, uint64 nv, bool whole, AggAcc *out)
+cell_acc(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int j, uint64 n, uint64 nv, bool whole, AggAcc *out)
 {
 	const int	meas = m->pb.meas[j];
 
@@ -411,12 +514,64 @@ cell_acc(const SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPrea
 		return;
 	if (meas == MAP_ROWS_ONLY)
 		out->n = n;
+	else if (meas == MAP_ROWS_COUNT)
+	{
+		out->n = n;
+		if (n > 0)
+		{
+			const uint64 tag = (UINT64CONST(0xD6E8FEB86659FD93) ^ (++m->rows_tag * UINT64CONST(0x9E3779B97F4A7C15))) | UINT64CONST(0xC000000000000000);
+
+			out->v0 = tag;
+			out->v1 = (int64) (tag ^ UINT64CONST(1));
+		}
+	}
 	else if (meas == MAP_BIN_COUNT)
 		out->n = nv;
 	else if (meas < MAP_ROWS_ONLY)
 		out->n = ((grp->dim_null_mask >> (MAP_DIM_COUNT(0) - meas)) & 1) ? 0 : n;
 	else if (whole)
 		sift_agg_preagg_meas_acc(&m->spec->agg[j], sift_pag_measure(cd, grp, meas), out);
+}
+
+static void
+emit_cells_range(SiftAggMapPreagg *m, int dist_agg, SiftVec *dist_arg, uint32 n)
+{
+	const SiftUnEmit *em = &m->u->em;
+	SiftAggPipe *p = em->pipe;
+	SiftBatchSel *bs = em->obs;
+
+	for (uint32 i = 0; i < n; i++)
+		em->eidx[i] = i;
+	for (int c = 0; c < em->nel; c++)
+		if (em->eused[c])
+			sift_vec_gather(em->out[em->ncols + c], em->out_valid[em->ncols + c], em->out_data[em->ncols + c], &m->ev[c], em->eidx, n);
+	*bs = (SiftBatchSel) {.n_raw = (uint16) n};
+	for (uint32 w = 0; w < (n + 63) / 64; w++)
+		bs->n_active += (uint16) sift_pc64(bs->mask[w] = m->keep[w]);
+	bs->all_active = bs->n_active == n;
+	sift_un_emit_derive_pairs(em, n);
+	if (bs->n_active == 0)
+		return;
+	for (int i = 0; i < m->spec->nkeys; i++)
+	{
+		if (m->rpay[i] >= 0)
+		{
+			m->rvec[i].len = (uint16) n;
+			m->keyvec[i] = &m->rvec[i];
+		}
+		else
+			m->keyvec[i] = em->out[p->key_slot[i]];
+	}
+	for (int j = 0; j < sift_agg_spec_nvec(m->spec); j++)
+		m->argvec[j] = p->arg_slot[j] < 0 ? NULL : em->out[p->arg_slot[j]];
+	if (dist_arg != NULL)
+	{
+		m->argvec[dist_agg] = dist_arg;
+		sift_agg_group_update_dist_cells(p->group, dist_agg, bs, m->keyvec, m->argvec, true);
+		m->argvec[dist_agg] = NULL;
+	}
+	else
+		sift_agg_group_update_cells(p->group, bs, m->keyvec, m->argvec, m->acc);
 }
 
 /* The n cells in the element columns and the states, through the quals of the element, on to the groups */
@@ -431,7 +586,10 @@ emit_batch(SiftAggMapPreagg *m, uint32 n)
 			m->keep[i >> 6] |= UINT64CONST(1) << (i & 63);
 	for (int c = 0; c < m->u->nel; c++)
 		m->ev[c].len = (uint16) n;
-	sift_f2_unnest_emit_cells(m->u, m->ev, m->keep, m->acc, n);
+	if (m->range_dim >= 0)
+		emit_cells_range(m, 0, NULL, n);
+	else
+		sift_f2_unnest_emit_cells(m->u, m->ev, m->keep, m->acc, n);
 }
 
 static void
@@ -511,7 +669,23 @@ emit_dist_batch(SiftAggMapPreagg *m, int agg, uint32 n)
 	for (int c = 0; c < m->u->nel; c++)
 		m->ev[c].len = (uint16) n;
 	m->dv.len = (uint16) n;
-	sift_f2_unnest_emit_dist_cells(m->u, agg, m->ev, m->keep, &m->dv, n);
+	if (m->range_dim >= 0)
+		emit_cells_range(m, agg, &m->dv, n);
+	else
+		sift_f2_unnest_emit_dist_cells(m->u, agg, m->ev, m->keep, &m->dv, n);
+}
+
+static bool
+cell_passes(const MapBind *pb, const SiftPreaggGroupHdr *grp)
+{
+	if (pb->pbind.nf_dim >= 0)
+	{
+		if (pb->key_dim >= 0 && ((grp->dim_null_mask >> pb->key_dim) & 1))
+			return false;
+		if (pb->pbind.nf_want > 1 || (grp->keys[pb->pbind.nf_dim] != 0) != (pb->pbind.nf_want == 1))
+			return false;
+	}
+	return true;
 }
 
 static void
@@ -545,7 +719,7 @@ fold_dist_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPre
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 
-			if (grp->row_count == 0)
+			if (grp->row_count == 0 || !cell_passes(pb, grp))
 				continue;
 			for (int b = 0; b < nb; b++)
 			{
@@ -591,7 +765,7 @@ fold_cells(SiftAggMapPreagg *m, const SiftPreaggCubeDesc *cd, const SiftPreaggGr
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 
-		if (grp->row_count == 0)
+		if (grp->row_count == 0 || !cell_passes(&m->pb, grp))
 			continue;
 		if (m->pb.bcol >= 0)
 		{
@@ -611,8 +785,9 @@ bool
 sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 {
 	SiftAggMapPreagg *m = arg;
-	const MapBind *pb = &m->pb;
+	MapBind    *pb = &m->pb;
 	uint16		dead[SIFT_PREAGG_DEAD_MAX];
+	uint32		nmatch = 1;
 	MemoryContext old;
 	SiftPreaggGran gran;
 	bool		done = false;
@@ -629,16 +804,16 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "col_delta_patch", false);
 		return false;
 	}
-	if (m->u->ps.npred > 0 && !o->rows_pass)
-	{
-		note_miss(m, o->rel, "pred_not_in_cube", true);
-		return false;
-	}
 	if (!pb->bound || pb->gen != o->desc->part_gen)
 		bind_part(m, o);
 	if (!pb->usable)
 	{
 		note_miss(m, o->rel, "no_matching_cube", true);
+		return false;
+	}
+	if (!sift_agg_preagg_preds_pass(o, m->pcx, m->u->ps.pred, m->u->ps.npred, m->psets, &pb->pbind))
+	{
+		note_miss(m, o->rel, "pred_not_in_cube", true);
 		return false;
 	}
 	if (!sift_agg_preagg_rows_known(&m->u->vet, &m->u->vis, o))
@@ -651,6 +826,18 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 		note_miss(m, o->rel, "dead_rows_in_granule", true);
 		return false;
 	}
+	if (m->range_dim >= 0 &&
+		!sift_agg_preagg_range_match(o, m->pcx, m->u->pipe->dim[m->range_dim], m->range_leaf, &pb->pbind,
+									 m->has_count_rows, m->rpay, m->spec->nkeys, &m->match_rows, &m->match_cap, &nmatch))
+	{
+		note_miss(m, o->rel, "pred_not_in_cube", true);
+		return false;
+	}
+	if (m->range_dim >= 0 && nmatch == 0)
+	{
+		m->u->stats->grans_preagg++;
+		return true;
+	}
 	MemoryContextReset(m->gcx);
 	old = MemoryContextSwitchTo(m->gcx);
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
@@ -660,9 +847,20 @@ sift_agg_map_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 
 		if (!pb->has_dist || dist_gran_ok(m, cd, &gran))
 		{
-			fold_cells(m, cd, &gran);
-			if (pb->has_dist)
-				fold_dist_cells(m, cd, &gran);
+			if (m->range_dim < 0)
+			{
+				fold_cells(m, cd, &gran);
+				if (pb->has_dist)
+					fold_dist_cells(m, cd, &gran);
+			}
+			else
+				for (uint32 p = 0; p < nmatch; p++)
+				{
+					sift_agg_preagg_range_set_period(m->u->pipe->dim[m->range_dim], m->match_rows[p], m->rpay, m->spec->nkeys, m->rvec, m->rvalid);
+					fold_cells(m, cd, &gran);
+					if (pb->has_dist)
+						fold_dist_cells(m, cd, &gran);
+				}
 			done = true;
 		}
 		else

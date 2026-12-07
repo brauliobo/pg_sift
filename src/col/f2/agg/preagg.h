@@ -52,4 +52,38 @@ extern bool sift_agg_preagg_dist_dict(const SiftF2GranOffer *o, int leaf, bool i
 extern void sift_agg_preagg_dict_str_vec(SiftVec *v, const SiftKeyDict *dict, int64 code_key, uint32 n);
 extern bool sift_agg_preagg_dist_gran_ok(const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran, int naggs, const int *dist, const bool *dist_str, const uint8 *bin_mask);
 
+/* preagg_elem.c: shared nullflag predicate binding, zone/period-range matching, and map-key injectivity check */
+struct SiftStarDim;
+struct SiftUnEmit;
+struct SiftAggElemEval;
+struct SiftAggPipe;
+struct SiftPredSet;
+
+typedef struct SiftPreaggPredBind
+{
+	int			nf_dim;			/* extra SIFT_PDIM_NULLFLAG dim, -1: none */
+	uint8		nf_want;		/* 0: IS NULL, 1: IS NOT NULL, 2: unset, 3: contradictory */
+	int		   *pred_nf_dim;	/* [npred] */
+	uint8	   *pred_nf_want;	/* [npred] */
+	const SiftZone **pred_zones;	/* [npred] */
+	bool	   *pred_zones_done;	/* [npred] */
+	const SiftZone *range_zones;
+	bool		range_zones_done;
+	const SiftVariantExcSummary *exc;
+	int			nexc;
+} SiftPreaggPredBind;
+
+extern void sift_agg_preagg_bind_nullflag_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColPred *preds, int npred,
+												int nf_dim, SiftPreaggPredBind *pb, int *nf_covered);
+extern bool sift_agg_preagg_preds_pass(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *preds, int npred,
+									   struct SiftPredSet *psets, SiftPreaggPredBind *pb);
+extern bool sift_agg_preagg_range_match(const SiftF2GranOffer *o, MemoryContext pcx, const struct SiftStarDim *dim, int range_leaf,
+										SiftPreaggPredBind *pb, bool distinct_pay, const int *rpay, int nkeys,
+										uint32 **match_rows, uint32 *match_cap, uint32 *nmatch);
+extern SiftVecType sift_agg_preagg_star_vec_type(const struct SiftStarDim *dim, int pay);
+extern void sift_agg_preagg_range_set_period(const struct SiftStarDim *dim, uint32 row, const int *rpay, int nkeys, SiftVec *rvec, uint64 **rvalid);
+extern bool sift_agg_preagg_map_injective(const SiftAggSpec *spec, struct SiftUnEmit *em, struct SiftAggElemEval *eev,
+										  const struct SiftAggPipe *pipe, const SiftGranuleDict *dict, MemoryContext pcx,
+										  uint64 *keep);
+
 #endif							/* SIFT_COL_F2_AGG_PREAGG_H */
