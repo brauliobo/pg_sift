@@ -834,7 +834,8 @@ filters_fact(const SiftAggStarRun *r, int d)
 	for (int e = 0; e <= d; e++)
 		if (sift_star_preserves_dim(r->x->dim[e].mode))
 			return false;
-	return r->found[d] == NULL && !r->x->quals_first && !r->x->key_raises && sift_star_emptied_by_dim(r->x->dim[d].mode);
+	return r->found[d] == NULL && !r->x->quals_first && !r->x->key_raises && sift_star_emptied_by_dim(r->x->dim[d].mode) &&
+		(!r->x->cut_equi_only || !sift_star_period(r->x->dim[d].mode));
 }
 
 static int

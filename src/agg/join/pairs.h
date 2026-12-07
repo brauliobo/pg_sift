@@ -120,7 +120,7 @@ extern bool sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const Li
 extern bool sift_agg_join_need_block(PlannerInfo *root);
 extern bool sift_agg_join_whole_input_block(PlannerInfo *root, const Path *p, bool need_block);
 extern bool sift_agg_join_subquery_blocking(PlannerInfo *root, const Path *p);
-/* True iff e matches a reachable key column/expr of a native PG index of rel (leading btree cols must have a clause). */
+/* True iff e matches a key column/expr of an index of rel. */
 extern bool sift_agg_join_rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);

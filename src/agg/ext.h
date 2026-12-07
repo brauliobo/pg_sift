@@ -229,6 +229,7 @@ typedef struct SiftAggExt
 	bool		late_joined;	/* unnest: a key, ON or residual condition of the join reads a column of the element computed late: the pair of a member whose cast raised raises when it is made,
 								 * as PostgreSQL evaluates the condition before the join can drop the pair */
 	bool		quals_first;	/* a qual of the fact table may raise: the keys of the dimensions narrow no fact row ahead of it (scan keys, a filter of an unnest, a scope route), as PostgreSQL tests it before the join */
+	bool		cut_equi_only;	/* quals_first cleared via star_filter_covers_cut(): only equi/semi dimensions filter the fact scan ahead of raising quals, never uncovered period dimensions */
 	bool		jexpr_row;		/* more than one expression in jexpr may raise: reach_groups evaluates jexpr and folds row by row */
 	bool		key_raises;		/* a key probe expression of a dimension may raise: dimension keys do not filter the fact scan ahead of evaluating it */
 	List	   *late_where;		/* unnest: the quals of the element as the statement has them, over the member, when elem_where reads a late column (agg/unnest/late.h); NIL otherwise */

@@ -7,6 +7,7 @@
 #include "catalog/pg_collation_d.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
+#include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -17,6 +18,7 @@
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/builtins.h"
+#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rangetypes.h"
@@ -322,8 +324,45 @@ fold_row_const(const ValuesSrc *src, const List *row, const Node *expr, Const **
 static bool
 const_range_non_empty(const Const *c)
 {
-	return c != NULL && !c->constisnull && type_is_range(c->consttype) &&
-		!RangeIsEmpty(DatumGetRangeTypeP(c->constvalue));
+	TypeCacheEntry *tc;
+	RangeBound	lower,
+				upper;
+	bool		empty = false;
+	int64		lo,
+				hi;
+
+	if (c == NULL || c->constisnull || !type_is_range(c->consttype))
+		return false;
+	if (c->consttype != TSRANGEOID && c->consttype != TSTZRANGEOID &&
+		c->consttype != DATERANGEOID && c->consttype != INT4RANGEOID && c->consttype != INT8RANGEOID)
+		return !RangeIsEmpty(DatumGetRangeTypeP(c->constvalue));
+	tc = lookup_type_cache(c->consttype, TYPECACHE_RANGE_INFO);
+	range_deserialize(tc, DatumGetRangeTypeP(c->constvalue), &lower, &upper, &empty);
+	if (empty)
+		return false;
+	if (c->consttype == DATERANGEOID)
+	{
+		lo = lower.infinite ? PG_INT64_MIN : (int64) DatumGetDateADT(lower.val);
+		hi = upper.infinite ? PG_INT64_MAX : (int64) DatumGetDateADT(upper.val);
+	}
+	else if (c->consttype == INT4RANGEOID)
+	{
+		lo = lower.infinite ? PG_INT64_MIN : (int64) DatumGetInt32(lower.val);
+		hi = upper.infinite ? PG_INT64_MAX : (int64) DatumGetInt32(upper.val);
+	}
+	else
+	{
+		lo = lower.infinite ? PG_INT64_MIN : DatumGetInt64(lower.val);
+		hi = upper.infinite ? PG_INT64_MAX : DatumGetInt64(upper.val);
+	}
+	if ((!lower.infinite && !lower.inclusive &&
+		 (lo == PG_INT64_MAX || ((c->consttype == TSRANGEOID || c->consttype == TSTZRANGEOID) && TIMESTAMP_IS_NOEND(lo)))) ||
+		(!upper.infinite && !upper.inclusive &&
+		 (hi == PG_INT64_MIN || ((c->consttype == TSRANGEOID || c->consttype == TSTZRANGEOID) && TIMESTAMP_IS_NOBEGIN(hi)))))
+		return false;
+	lo += !lower.infinite && !lower.inclusive;
+	hi -= !upper.infinite && !upper.inclusive;
+	return lo <= hi;
 }
 
 static Oid

@@ -515,6 +515,8 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	}
 	if (sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo))
 		return true;
+	if (p->xseed != NULL)
+		p->xseed->cut_equi_only = false;
 	if (!nontest && !tests)
 	{
 		if (p->xseed != NULL)
@@ -535,6 +537,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			 !has_uncovered_emptying_dim(root, p->xseed, sh, sf_rels)))
 		{
 			p->xseed->quals_first = false;
+			p->xseed->cut_equi_only = true;
 			p->xseed->empty_reads = (reads == SAGG_EMPTY_NONE || !has_uncovered_emptying_dim(root, p->xseed, sh, sf_rels)) ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;
 			bms_free(sf_rels);
 			return false;

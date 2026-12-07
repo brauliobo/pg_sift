@@ -638,4 +638,148 @@ $q$, true, false);
  repro1B_sift_col_dim_22012    |          0 | ERR:22012 | ERR:22012 | t
 (2 rows)
 
+-- Part D: Neon 4D-2 blocking repros (uncovered period dim cut_equi_only, continuous tsrange/tstzrange emptiness) on F2 and F1
+DO $$ BEGIN
+  IF current_setting('sift.test_limits', true) IS NOT NULL THEN
+    PERFORM set_config('sift.test_limits', 'f2_granule_rows=256', true);
+  END IF;
+END $$;
+CREATE TABLE d_one (k int PRIMARY KEY) WITH (autovacuum_enabled = false);
+INSERT INTO d_one VALUES (1);
+CREATE TABLE f_cut_period_f2 (
+  id int PRIMARY KEY,
+  k int NOT NULL,
+  dt date NOT NULL,
+  ts timestamp NOT NULL,
+  tstz timestamptz NOT NULL,
+  s text NOT NULL,
+  doc jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO f_cut_period_f2
+SELECT g, 1 + (g % 5),
+  CASE WHEN g = 2400 THEN date '2023-01-01' ELSE date '2025-08-01' END,
+  CASE WHEN g = 2400 THEN timestamp '2023-01-01 00:00:00' ELSE timestamp '2025-08-01 00:00:00' END,
+  CASE WHEN g = 2400 THEN timestamptz '2023-01-01 00:00:00+00' ELSE timestamptz '2025-08-01 00:00:00+00' END,
+  CASE WHEN g = 2400 THEN 'bad' ELSE g::text END,
+  '{"a":1}'::jsonb
+FROM generate_series(1, 2500) g;
+UPDATE f_cut_period_f2 SET k = 1 WHERE id = 2400;
+CREATE INDEX f_cut_period_f2_k_idx ON f_cut_period_f2 (k);
+CREATE INDEX f_cut_period_f2_sift ON f_cut_period_f2 USING sift_col (id, k, dt, ts, tstz, s, doc)
+  WITH (key_order = 'dt', paths = 'doc.* float8');
+DO $$ BEGIN
+  IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
+    PERFORM set_config('sift.test_create_format1', 'on', true);
+  END IF;
+END $$;
+CREATE TABLE f_cut_period_f1 (LIKE f_cut_period_f2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO f_cut_period_f1 SELECT * FROM f_cut_period_f2;
+CREATE INDEX f_cut_period_f1_sift ON f_cut_period_f1 USING sift_col (id, k, dt, ts, tstz, s, doc)
+  WITH (paths = 'doc.* float8');
+DO $$ BEGIN
+  IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN
+    PERFORM set_config('sift.test_create_format1', 'off', true);
+  END IF;
+END $$;
+ANALYZE d_one, f_cut_period_f2, f_cut_period_f1;
+SELECT * FROM neon_chk('repro_cut_equi_period_bounds_f2_22P02', $q$
+  SELECT p.period, count(*) FROM f_cut_period_f2 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('cur', date '2025-07-01', date '2026-06-30'), ('prev', date '2024-07-01', date '2025-06-30')) p(period, lo, hi)
+    ON f.dt >= p.lo AND f.dt <= p.hi
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+  GROUP BY 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_cut_equi_period_range_f2_22P02', $q$
+  SELECT p.period, count(*) FROM f_cut_period_f2 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('cur', daterange('2025-07-01', '2026-06-30', '[]')), ('prev', daterange('2024-07-01', '2025-06-30', '[]'))) p(period, rng)
+    ON f.dt <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+  GROUP BY 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_cut_equi_period_bounds_f1_22P02', $q$
+  SELECT p.period, count(*) FROM f_cut_period_f1 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('cur', date '2025-07-01', date '2026-06-30'), ('prev', date '2024-07-01', date '2025-06-30')) p(period, lo, hi)
+    ON f.dt >= p.lo AND f.dt <= p.hi
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+  GROUP BY 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_cut_equi_period_range_f1_22P02', $q$
+  SELECT p.period, count(*) FROM f_cut_period_f1 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('cur', daterange('2025-07-01', '2026-06-30', '[]')), ('prev', daterange('2024-07-01', '2025-06-30', '[]'))) p(period, rng)
+    ON f.dt <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+  GROUP BY 1
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_tsrange_1us_open_f2_22P02', $q$
+  SELECT count(*) FROM f_cut_period_f2 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('e1', tsrange('2025-07-01 00:00:00', '2025-07-01 00:00:00.000001', '()')),
+               ('e2', tsrange('2025-08-01 00:00:00', '2025-08-01 00:00:00.000001', '()'))) p(period, rng)
+    ON f.ts <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_tsrange_1us_open_f1_22P02', $q$
+  SELECT count(*) FROM f_cut_period_f1 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('e1', tsrange('2025-07-01 00:00:00', '2025-07-01 00:00:00.000001', '()')),
+               ('e2', tsrange('2025-08-01 00:00:00', '2025-08-01 00:00:00.000001', '()'))) p(period, rng)
+    ON f.ts <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_tsrange_inf_open_f2_22P02', $q$
+  SELECT count(*) FROM f_cut_period_f2 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('e1', tsrange('infinity', NULL, '()')), ('e2', tsrange(NULL, '-infinity', '()'))) p(period, rng)
+    ON f.ts <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_tsrange_inf_open_f1_22P02', $q$
+  SELECT count(*) FROM f_cut_period_f1 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('e1', tsrange('infinity', NULL, '()')), ('e2', tsrange(NULL, '-infinity', '()'))) p(period, rng)
+    ON f.ts <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+$q$)
+UNION ALL
+SELECT * FROM neon_chk('repro_tstzrange_1us_open_f2_22P02', $q$
+  SELECT count(*) FROM f_cut_period_f2 f
+  JOIN d_one d ON f.k = d.k
+  JOIN (VALUES ('e1', tstzrange('2025-07-01 00:00:00+00', '2025-07-01 00:00:00.000001+00', '()')),
+               ('e2', tstzrange('2025-08-01 00:00:00+00', '2025-08-01 00:00:00.000001+00', '()'))) p(period, rng)
+    ON f.tstz <@ p.rng
+  CROSS JOIN LATERAL jsonb_each(f.doc) r(key, value)
+  WHERE f.s::int > 0
+$q$);
+                 label                 | sift_nodes |  pg_out   | sift_out  | parity_ok 
+---------------------------------------+------------+-----------+-----------+-----------
+ repro_cut_equi_period_bounds_f2_22P02 |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_cut_equi_period_range_f2_22P02  |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_cut_equi_period_bounds_f1_22P02 |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_cut_equi_period_range_f1_22P02  |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_tsrange_1us_open_f2_22P02       |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_tsrange_1us_open_f1_22P02       |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_tsrange_inf_open_f2_22P02       |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_tsrange_inf_open_f1_22P02       |          1 | ERR:22P02 | ERR:22P02 | t
+ repro_tstzrange_1us_open_f2_22P02     |          1 | ERR:22P02 | ERR:22P02 | t
+(9 rows)
+
 ROLLBACK;
