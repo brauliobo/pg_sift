@@ -51,7 +51,7 @@ memoize_probe_safe(PlannerInfo *root, const SiftAggJoinShape *sh, Relids cut, co
 	foreach_ptr(Node, pe, ok ? mp->param_exprs : NIL)
 		if (ok && agg_planned_expr_may_raise(root, pe))
 			for (int d = (ok = false); !ok && d < sh->nd; d++)
-				for (int k = (!sift_star_preserves_dim(sh->dim[d].mode) && bms_overlap(sh->dim[d].rels, mp->subpath->parent->relids)) ? 0 : sh->dim[d].nkeys;
+				for (int k = (!sift_star_preserves_dim(sh->dim[d].mode) && sh->dim[d].on == NIL && bms_overlap(sh->dim[d].rels, mp->subpath->parent->relids)) ? 0 : sh->dim[d].nkeys;
 					 !ok && k < sh->dim[d].nkeys; k++)
 					ok = equal(pe, sh->dim[d].probe[k]);
 	return ok;
@@ -142,8 +142,7 @@ index_comparison(PlannerInfo *root, Relids param_rels, Node *e)
 	return cmp;
 }
 
-static bool virtual_expr_may_raise(PlannerInfo *root, const Node *expr);
-static bool pre_derive_raises(const AggPlan *p);
+static bool post_join_may_raise(const AggPlan *p);
 
 /*
  * An unkeyed join_key_equality(ri) on a single provably non-empty unkeyed dimension where fact is not cut, neither fact's WHERE nor the dim arg nor generic aggs raise, and no other
@@ -160,12 +159,7 @@ unordered_join_eq_safe(AggPlan *p, const SiftAggJoinShape *sh, Relids cut, int d
 		sh->nd == 1 && sh->elem == NULL && sh->splits == NIL && sh->test_dims == NIL &&
 		!bms_is_member(sh->fact->relid, cut) &&
 		!agg_planned_rinfos_may_raise(root, sh->fact->baserestrictinfo) &&
-		!sift_agg_gen_raises(p->spec.gen_written) && !sift_agg_gen_raises(p->spec.genref) &&
-		!pre_derive_raises(p) &&
-		(p->xseed == NULL || p->xseed->jexpr == NIL || !virtual_expr_may_raise(root, (const Node *) p->xseed->jexpr)) &&
-		!agg_planned_expr_may_raise(root, (Node *) p->spec.filter) &&
-		!agg_planned_expr_may_raise(root, (Node *) root->parse->targetList) &&
-		!agg_planned_expr_may_raise(root, root->parse->havingQual) &&
+		!post_join_may_raise(p) &&
 		sift_agg_join_empty_reads(root, p->out, sh->fact->relid, NULL) != SAGG_EMPTY_UNKNOWN &&
 		jd->nkeys == 0 && !sift_star_filters(jd->mode) &&
 		(dim_idx < 0 ? (jd->on == NIL && list_length(sh->resid) == 1 && jd->mode == SAGG_J_INNER_EQUI)
@@ -866,20 +860,20 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 }
 
 static bool
-probe_raises_unsafe(PlannerInfo *root, RelOptInfo *out, Relids cut, const SiftAggJoinShape *sh)
+probe_raises_unsafe(const AggPlan *p, Relids cut, const SiftAggJoinShape *sh)
 {
-	bool		key_raises = false, filter_raises = agg_planned_rinfos_may_raise(root, sh->resid);
+	bool		key_raises = false, filter_raises = agg_planned_rinfos_may_raise(p->root, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
 	{
-		filter_raises |= agg_planned_rinfos_may_raise(root, sh->dim[d].on);
+		filter_raises |= agg_planned_rinfos_may_raise(p->root, sh->dim[d].on);
 		for (int k = 0; k < sh->dim[d].nkeys; k++)
-			key_raises |= agg_planned_expr_may_raise(root, unconstify(Node *, sh->dim[d].probe[k]));
+			key_raises |= agg_planned_expr_may_raise(p->root, unconstify(Node *, sh->dim[d].probe[k]));
 	}
 	if (!key_raises && !filter_raises)
 		return false;
-	return bms_is_member(sh->fact->relid, cut) ||
-		sift_agg_join_probe_empty_reads(root, out, sh->fact->relid, sh->elem != NULL ? sh->elem->relids : NULL, key_raises) == SAGG_EMPTY_UNKNOWN;
+	return (key_raises && filter_raises) || post_join_may_raise(p) || bms_is_member(sh->fact->relid, cut) ||
+		sift_agg_join_probe_empty_reads(p->root, p->out, sh->fact->relid, sh->elem != NULL ? sh->elem->relids : NULL, key_raises) == SAGG_EMPTY_UNKNOWN;
 }
 
 static bool
@@ -904,6 +898,15 @@ pre_derive_raises(const AggPlan *p)
 			return true;
 	}
 	return false;
+}
+
+static bool
+post_join_may_raise(const AggPlan *p)
+{
+	return sift_agg_gen_raises(p->spec.gen_written) || sift_agg_gen_raises(p->spec.genref) || pre_derive_raises(p) ||
+		(p->xseed != NULL && p->xseed->jexpr != NIL && virtual_expr_may_raise(p->root, (const Node *) p->xseed->jexpr)) ||
+		agg_planned_expr_may_raise(p->root, (Node *) p->spec.filter) ||
+		agg_planned_expr_may_raise(p->root, (Node *) p->root->parse->targetList) || agg_planned_expr_may_raise(p->root, p->root->parse->havingQual);
 }
 
 static bool
@@ -972,7 +975,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	Relids		param_rels = out_param_rels(p->root, p->out, sh, cut, &memoize_raises, &paths_unknown);
 	bool		raises = memoize_raises || (paths_unknown && memoize_params_may_raise(p->root, sh)) ||
 		raising_unordered(p, sh, cut, param_rels, -1, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
-		sift_agg_join_test_dims_reordered(p, sh) || probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
+		sift_agg_join_test_dims_reordered(p, sh) || probe_raises_unsafe(p, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)
 	{
