@@ -90,6 +90,7 @@ struct SiftSrcFold
 	FoldDerived *derived;
 	List	   *clauses;		/* of bq */
 	SiftAggBq   *bq;
+	SiftAggBq   *bq_prefix;
 	SiftAggBq   *bq_uncast;		/* those of them that convert no value of a key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
 	SiftClause *gate_clause;	/* the FILTER clauses of the statement when a column that can raise is read under them only: a row raises when one of its gates keeps it (NULL: none) */
 	SiftAggPipe *pipe;
@@ -303,31 +304,23 @@ setup_gates(SiftSrcFold *f)
 			SIFT_INVARIANT(false, "the FILTER clause %d of the aggregate scan of %s is not compiled", g, sift_rel_label(spec->relid));
 }
 
-static bool
-reads_raising(Node *n, void *context)
-{
-	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, reads_raising, context));
-}
-
 static void
 setup_bq(SiftSrcFold *f)
 {
+	const SiftAggSpec *spec = f->a.spec;
 	SiftAggInput in;
-	List	   *uncast = NIL;
 
-	f->clauses = list_concat_copy(f->a.spec->vqual, f->residual);
+	f->clauses = spec->vqual_ordered ? spec->vqual : list_concat_copy(spec->vqual, f->residual);
 	if (f->clauses == NIL)
 		return;
 	if (f->a.is_table)
 		sift_agg_input_init_table(&in, f->a.host);
 	else
 		sift_agg_input_init_rel(&in, f->a.host);
-	f->bq = sift_agg_bq_open(f->cx, f->clauses, &in, bq_col, f, f->a.spec->exec, f->residual == NIL && f->a.spec->vqual_ordered);
-	foreach_ptr(Node, q, f->clauses)
-		if (!reads_raising(q, NULL))
-			uncast = lappend(uncast, q);
-	if (uncast != NIL && list_length(uncast) < list_length(f->clauses))
-		f->bq_uncast = sift_agg_bq_open(f->cx, uncast, &in, bq_col, f, f->a.spec->exec, false);
+	if (spec->vqual_ordered && f->residual != NIL)
+		f->bq_prefix = sift_agg_bq_open(f->cx, f->residual, &in, bq_col, f, NULL, false);
+	f->bq = sift_agg_bq_open(f->cx, f->clauses, &in, bq_col, f, spec->exec, spec->vqual_ordered);
+	f->bq_uncast = sift_agg_bq_open_uncast(f->cx, f->clauses, &in, bq_col, f, spec->exec, spec->vqual_ordered);
 }
 
 static void
@@ -667,6 +660,8 @@ sift_srcfold_batch(SiftSrcFold *f, const SiftAggBatch *b)
 		v->sel = NULL;
 		refuse_nan(&f->col[i], v, bs);
 	}
+	if (f->bq_prefix != NULL)
+		sift_agg_bq_filter(f->bq_prefix, bs);
 	if (b->raises != NULL)
 		take_where_raises(f, b->raises);
 	if (f->bq != NULL)
@@ -719,7 +714,7 @@ SiftAggSource *
 sift_srcfold_open(SiftSrcFold *f, SiftSrcOpen open, void *open_arg)
 {
 	f->seen = (SiftAggGranCounts) {0};
-	return f->src = open(open_arg, &f->in, f->quals, f->bq);
+	return f->src = open(open_arg, &f->in, f->quals, f->bq_prefix != NULL ? f->bq_prefix : f->bq);
 }
 
 /* The granules a source counts are of every run it served: the statistics take what this run added */

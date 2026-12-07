@@ -21,9 +21,12 @@ sift_agg_exec_begin(SiftAggSpec *spec, PlanState *ps)
 	SiftAggExec *x = MemoryContextAllocZero(cx, sizeof(SiftAggExec));
 	const int	nitems = list_length(spec->pgexpr);
 	MemoryContext old = MemoryContextSwitchTo(cx);
+	List	   *uncast = sift_agg_bq_uncast(spec->vqual);
 
 	x->ps = ps;
 	x->qual = sift_agg_pgqual_prepare(cx, ps, spec->vqual, spec->vqual_ordered);
+	x->qual_uncast = sift_agg_pgqual_prepare(cx, ps, uncast, spec->vqual_ordered);
+	list_free(uncast);
 	x->heap_qual = spec->ext != NULL ? ExecInitQual(spec->ext->heap_where, ps) : NULL;
 	MemoryContextSwitchTo(old);
 	x->item = MemoryContextAllocZero(cx, Max(nitems, 1) * sizeof(SiftAggPgExpr *));
@@ -58,6 +61,7 @@ sift_agg_exec_reset(const SiftAggSpec *spec)
 	if (x == NULL)
 		return;
 	sift_agg_pgexpr_reset_cache(x->qual);
+	sift_agg_pgexpr_reset_cache(x->qual_uncast);
 	for (int i = 0; i < list_length(spec->pgexpr); i++)
 		sift_agg_pgexpr_reset_cache(x->item[i]);
 	if (x->joined != NULL && spec->ext != NULL)

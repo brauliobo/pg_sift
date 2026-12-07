@@ -325,19 +325,12 @@ pg_col(void *arg, const SiftAggInCol *c)
 	return input_col(arg, c, true);
 }
 
-static bool
-reads_raising(Node *n, void *context)
-{
-	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, reads_raising, context));
-}
-
 /* the quals no scan key says: their input is the relation's, their columns are decoded with the others */
 static void
 setup_bq(AggScan *s, const int *first)
 {
 	BqCols		cols = {s, first};
 	SiftAggInput in;
-	List	   *uncast = NIL;
 
 	if (s->spec->vqual == NIL)
 		return;
@@ -346,11 +339,7 @@ setup_bq(AggScan *s, const int *first)
 	else
 		sift_agg_input_init_rel(&in, s->host);
 	s->bq = sift_agg_bq_open(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec, s->spec->vqual_ordered);
-	foreach_ptr(Node, q, s->spec->vqual)
-		if (!reads_raising((Node *) q, NULL))
-			uncast = lappend(uncast, q);
-	if (uncast != NIL && list_length(uncast) < list_length(s->spec->vqual))
-		s->bq_uncast = sift_agg_bq_open(CurrentMemoryContext, uncast, &in, bq_col, &cols, s->spec->exec, false);
+	s->bq_uncast = sift_agg_bq_open_uncast(CurrentMemoryContext, s->spec->vqual, &in, bq_col, &cols, s->spec->exec, s->spec->vqual_ordered);
 }
 
 static void

@@ -293,8 +293,8 @@ open_machine(SiftAggBq *bq, MemoryContext cx, List *machine, List **pg)
 	list_free(valid);
 }
 
-SiftAggBq *
-sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)
+static SiftAggBq *
+bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, SiftAggPgExpr *prepared, bool ordered)
 {
 	SiftAggBq   *bq = MemoryContextAllocZero(cx, sizeof(SiftAggBq));
 	MemoryContext old = MemoryContextSwitchTo(cx);
@@ -342,8 +342,8 @@ sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Si
 		bq->pg = sift_agg_pgqual_open(cx, pg, &bq->in, NULL);
 	if (needs_exec != NIL)
 	{
-		SIFT_INVARIANT(exec != NULL && exec->qual != NULL, "the node of the aggregate scan of relation %u prepared its batch quals that need the executor", in->indexoid);
-		bq->pgx = sift_agg_pgqual_open(cx, needs_exec, &bq->in, exec->qual);
+		SIFT_INVARIANT(prepared != NULL, "the node of the aggregate scan of relation %u prepared its batch quals that need the executor", in->indexoid);
+		bq->pgx = sift_agg_pgqual_open(cx, needs_exec, &bq->in, prepared);
 	}
 	bq->ctx = sift_vexpr_ctx_new(cx);
 	for (int i = 0; i < bq->in.ncols; i++)
@@ -354,6 +354,42 @@ sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, Si
 			bq->narrow[i] = MemoryContextAllocAligned(cx, SIFT_VEC_LEN * sizeof(int32) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
 	}
 	MemoryContextSwitchTo(old);
+	return bq;
+}
+
+SiftAggBq *
+sift_agg_bq_open(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)
+{
+	return bq_open(cx, quals, in, col, arg, exec != NULL ? exec->qual : NULL, ordered);
+}
+
+static bool
+reads_raising(Node *n, void *context)
+{
+	return n != NULL && ((IsA(n, Var) && sift_agg_vatt_raises(((const Var *) n)->varattno)) || expression_tree_walker(n, reads_raising, context));
+}
+
+List *
+sift_agg_bq_uncast(const List *quals)
+{
+	List	   *uncast = NIL;
+
+	foreach_ptr(Node, q, quals)
+		if (!reads_raising(q, NULL))
+			uncast = lappend(uncast, q);
+	if (list_length(uncast) < list_length(quals))
+		return uncast;
+	list_free(uncast);
+	return NIL;
+}
+
+SiftAggBq *
+sift_agg_bq_open_uncast(MemoryContext cx, const List *quals, const SiftAggInput *in, SiftAggBqCol col, void *arg, const struct SiftAggExec *exec, bool ordered)
+{
+	List	   *uncast = sift_agg_bq_uncast(quals);
+	SiftAggBq   *bq = uncast != NIL ? bq_open(cx, uncast, in, col, arg, exec != NULL ? exec->qual_uncast : NULL, ordered) : NULL;
+
+	list_free(uncast);
 	return bq;
 }
 

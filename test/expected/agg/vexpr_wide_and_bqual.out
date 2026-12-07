@@ -268,5 +268,58 @@ FROM regexp_matches(
                16
 (1 row)
 
+CREATE TABLE vw_qual_dim (k int, flag text);
+INSERT INTO vw_qual_dim VALUES (1, 'ok'), (2, 'no');
+CREATE TABLE vw_qual (id int, s text, a int, b int, c int, tag text, doc jsonb);
+INSERT INTO vw_qual VALUES
+	(1, 'bad', 1, 1, 1, 'keep', '{"score":"badnum"}'),
+	(2, '100', 1, 0, 2, 'drop', '{"score":100}');
+CREATE INDEX vw_qual_col ON vw_qual USING sift_col (id, s, a, b, c, tag, doc) WITH (paths = 'doc.score float8');
+VACUUM (FREEZE, ANALYZE) vw_qual;
+CREATE FUNCTION vw_qual_result(pred text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+	q text := 'SELECT count(*) FROM vw_qual WHERE ' || pred;
+	n bigint;
+BEGIN
+	IF vw_plan(q) !~ 'Custom Scan \(Sift Aggregate\)' THEN
+		RAISE EXCEPTION 'expected Sift Aggregate for %', pred;
+	END IF;
+	SET LOCAL sift.enable_agg = on;
+	BEGIN
+		EXECUTE q INTO n;
+		RETURN n::text;
+	EXCEPTION WHEN invalid_text_representation OR division_by_zero THEN
+		RETURN SQLSTATE;
+	END;
+END $$;
+\pset format unaligned
+SELECT k, vw_qual_result(pred) AS result
+FROM (VALUES
+	(1, 'json_distinct_initplan', $q$s IS DISTINCT FROM 'zzz' AND (c = (SELECT min(k) FROM vw_qual_dim WHERE flag = 'ok') OR c = 99) AND (doc->>'score')::float8 > c::float8$q$),
+	(2, 'json_initplan', $q$(c = (SELECT min(k) FROM vw_qual_dim WHERE flag = 'ok') OR c = 99) AND (doc->>'score')::float8 > c::float8$q$),
+	(3, 'text_initplan', $q$tag = 'keep' AND (c + 0) = (SELECT min(k) FROM vw_qual_dim WHERE flag = 'ok') AND (a + b + c) / b > 0$q$),
+	(4, 'raising_stages', $q$a / b > 0 AND (s || '')::int > 0$q$)
+) v(ord, k, pred)
+ORDER BY ord;
+k|result
+json_distinct_initplan|22P02
+json_initplan|22P02
+text_initplan|1
+raising_stages|22P02
+(4 rows)
+UPDATE vw_qual SET b = 0 WHERE id = 1;
+VACUUM (FREEZE, ANALYZE) vw_qual;
+SELECT k, vw_qual_result(pred) AS result
+FROM (VALUES
+	(1, 'text_short_circuit', $q$tag = 'keep' AND octet_length(s) = 99 AND (a + b + c) / b > 0$q$),
+	(2, 'text_raising_order', $q$tag = 'keep' AND s::int > 0 AND (a + b + c) / b > 0$q$)
+) v(ord, k, pred)
+ORDER BY ord;
+k|result
+text_short_circuit|0
+text_raising_order|22P02
+(2 rows)
+DROP FUNCTION vw_qual_result(text);
+DROP TABLE vw_qual, vw_qual_dim;
 DROP FUNCTION vw_check(text, text, text), vw_rows(text, bool), vw_plan(text);
 DROP TABLE vw_tbl;

@@ -145,6 +145,7 @@ INSERT INTO olap_cases (tag, want_topn, tmpl) VALUES
 	('regex_ncs_topn',       true,  $q$SELECT id FROM @T WHERE label !~ '^Row_' ORDER BY id LIMIT 20$q$),
 	('regex_nci_agg',        false, $q$SELECT count(*), sum(metric) FROM @T WHERE label !~* 'row_|café'$q$),
 	('regex_nci_topn',       true,  $q$SELECT id FROM @T WHERE label !~* 'row_|café' ORDER BY id LIMIT 20$q$),
+	-- A literal NULL pattern folds to a one-time filter before pushdown.
 	('ilike_null_pat_agg',   false, $q$SELECT count(*) FROM @T WHERE label ILIKE NULL::text$q$),
 	('regex_null_pat_agg',   false, $q$SELECT count(*) FROM @T WHERE label ~ NULL::text$q$),
 	('regex_nci_null_pat',   false, $q$SELECT count(*) FROM @T WHERE label !~* NULL::text$q$);
@@ -183,9 +184,9 @@ ORDER BY s.store, c.n;
  sift_col   | 20 | regex_ncs_topn           | t    | t      | t
  sift_col   | 21 | regex_nci_agg            | t    | t      | t
  sift_col   | 22 | regex_nci_topn           | t    | t      | t
- sift_col   | 23 | ilike_null_pat_agg       | t    | t      | t
- sift_col   | 24 | regex_null_pat_agg       | t    | t      | t
- sift_col   | 25 | regex_nci_null_pat       | t    | t      | t
+ sift_col   | 23 | ilike_null_pat_agg       | t    | f      | t
+ sift_col   | 24 | regex_null_pat_agg       | t    | f      | t
+ sift_col   | 25 | regex_nci_null_pat       | t    | f      | t
  sift_table |  1 | in_6000_agg              | t    | t      | t
  sift_table |  2 | not_in_5000_col_nulls    | t    | t      | t
  sift_table |  3 | not_in_5000_arr_null_3vl | t    | t      | t
@@ -208,9 +209,9 @@ ORDER BY s.store, c.n;
  sift_table | 20 | regex_ncs_topn           | t    | t      | t
  sift_table | 21 | regex_nci_agg            | t    | t      | t
  sift_table | 22 | regex_nci_topn           | t    | t      | t
- sift_table | 23 | ilike_null_pat_agg       | t    | t      | t
- sift_table | 24 | regex_null_pat_agg       | t    | t      | t
- sift_table | 25 | regex_nci_null_pat       | t    | t      | t
+ sift_table | 23 | ilike_null_pat_agg       | t    | f      | t
+ sift_table | 24 | regex_null_pat_agg       | t    | f      | t
+ sift_table | 25 | regex_nci_null_pat       | t    | f      | t
 (50 rows)
 
 -- Invalid regex error parity on both sift_col and sift_table (enable_agg = on vs off)

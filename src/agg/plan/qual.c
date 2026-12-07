@@ -642,12 +642,25 @@ qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, in
 	}
 }
 
+static const Var *
+document_arg(const Expr *clause)
+{
+	const List *args = IsA(clause, OpExpr) ? ((const OpExpr *) clause)->args :
+		IsA(clause, FuncExpr) ? ((const FuncExpr *) clause)->args : NIL;
+
+	foreach_ptr(Node, arg, args)
+		if (IsA(arg, Var) && ((const Var *) arg)->vartype == JSONBOID)
+			return (const Var *) arg;
+	return NULL;
+}
+
 bool
 sift_agg_compile_quals(AggPlan *p)
 {
 	const SiftAggRel rel = sift_agg_plan_rel(p);
 	SiftAggInput bq_in = {.indexoid = p->relid,.is_table = p->is_table,.nkeys = p->is_table ? p->sch.natts : 0,.part_att = p->tab_att};
 	List	   *vars;
+	Expr	   *document_batch = NULL;
 	bool		batch_fits;
 	int			prev_max_stage = -1,
 				prev_max_raising = -1;
@@ -691,10 +704,14 @@ sift_agg_compile_quals(AggPlan *p)
 			p->why_at = (Node *) ri->clause;
 			return false;
 		}
+		if (document_batch == NULL && list_length(p->spec.vqual) > vq_before && document_arg(ri->clause) != NULL)
+			document_batch = ri->clause;
 		ri_raises = !ri->pseudoconstant && agg_planned_expr_may_raise(p->root, (Node *) ri->clause);
-		if (min_st < prev_max_raising || (ri_raises && (min_st < prev_max_stage || min_st < max_st)))
+		if (min_st < prev_max_raising ||
+			(ri_raises && (min_st < prev_max_stage || min_st < max_st ||
+						  (prev_max_raising >= SIFT_BQ_VX && max_st > prev_max_raising))))
 		{
-			if (min_st >= SIFT_BQ_VX && max_st <= SIFT_BQ_PGX)
+			if (min_st >= SIFT_BQ_VX && max_st <= SIFT_BQ_PGX && prev_max_stage <= SIFT_BQ_PGX && prev_max_raising <= SIFT_BQ_PGX)
 			{
 				p->spec.vqual_ordered = true;
 				min_st = max_st = Max(prev_max_stage, max_st);
@@ -711,6 +728,13 @@ sift_agg_compile_quals(AggPlan *p)
 			prev_max_raising = Max(prev_max_raising, max_st);
 	}
 	if (p->spec.vqual_ordered)
+	{
+		if (document_batch != NULL)
+		{
+			p->why = AGG_REFUSE_WHERE;
+			p->why_at = (Node *) document_batch;
+			return false;
+		}
 		foreach_ptr(Expr, q, p->spec.vqual)
 			if (!sift_agg_pgqual_plan_ok(p->root, &bq_in, q))
 			{
@@ -718,6 +742,7 @@ sift_agg_compile_quals(AggPlan *p)
 				p->why_at = (Node *) q;
 				return false;
 			}
+	}
 	if (prev_max_raising >= 0 && !p->spec.vqual_ordered && p->spec.vqual != NIL && !sift_agg_bq_vx_stable(&bq_in, p->spec.vqual))
 	{
 		p->why = AGG_REFUSE_WHERE;

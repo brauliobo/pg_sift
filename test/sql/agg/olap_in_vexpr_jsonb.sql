@@ -155,6 +155,7 @@ INSERT INTO olap_cases (tag, want_topn, tmpl) VALUES
 	('regex_ncs_topn',       true,  $q$SELECT id FROM @T WHERE label !~ '^Row_' ORDER BY id LIMIT 20$q$),
 	('regex_nci_agg',        false, $q$SELECT count(*), sum(metric) FROM @T WHERE label !~* 'row_|café'$q$),
 	('regex_nci_topn',       true,  $q$SELECT id FROM @T WHERE label !~* 'row_|café' ORDER BY id LIMIT 20$q$),
+	-- A literal NULL pattern folds to a one-time filter before pushdown.
 	('ilike_null_pat_agg',   false, $q$SELECT count(*) FROM @T WHERE label ILIKE NULL::text$q$),
 	('regex_null_pat_agg',   false, $q$SELECT count(*) FROM @T WHERE label ~ NULL::text$q$),
 	('regex_nci_null_pat',   false, $q$SELECT count(*) FROM @T WHERE label !~* NULL::text$q$);
