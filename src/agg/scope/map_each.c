@@ -298,8 +298,6 @@ map_key_walk(Node *n, MapKeyCheckCtx *ctx)
 		case T_BoolExpr: case T_NullTest: case T_BooleanTest:
 		case T_RowExpr: case T_ConvertRowtypeExpr: case T_NamedArgExpr:
 			return expression_tree_walker(n, map_key_walk, ctx);
-		case T_SQLValueFunction:
-			return false;
 		case T_Const:
 			return (ctx->bad = !agg_coll_det(((const Const *) n)->constcollid));
 		case T_Var:
@@ -330,9 +328,13 @@ map_key_walk(Node *n, MapKeyCheckCtx *ctx)
 				return (ctx->bad = true);
 			return expression_tree_walker(n, map_key_walk, ctx);
 		case T_FuncExpr:
-			if (!agg_coll_det(((const FuncExpr *) n)->funccollid) || !agg_coll_det(((const FuncExpr *) n)->inputcollid))
-				return (ctx->bad = true);
-			return expression_tree_walker(n, map_key_walk, ctx);
+			{
+				const FuncExpr *fe = (const FuncExpr *) n;
+
+				if (fe->funcresulttype == CSTRINGOID || !agg_coll_det(fe->funccollid) || !agg_coll_det(fe->inputcollid))
+					return (ctx->bad = true);
+				return expression_tree_walker(n, map_key_walk, ctx);
+			}
 		case T_ScalarArrayOpExpr:
 			if (!agg_coll_det(((const ScalarArrayOpExpr *) n)->inputcollid))
 				return (ctx->bad = true);
@@ -346,7 +348,16 @@ map_key_walk(Node *n, MapKeyCheckCtx *ctx)
 				if (!agg_coll_det(coll))
 					return (ctx->bad = true);
 			return expression_tree_walker(n, map_key_walk, ctx);
-		case T_RelabelType: case T_CoerceViaIO: case T_CoerceToDomain:
+		case T_CoerceViaIO:
+			{
+				const CoerceViaIO *cv = (const CoerceViaIO *) n;
+
+				if (!sift_agg_scope_guc_independent_io_type(exprType((const Node *) cv->arg)) ||
+					!sift_agg_scope_guc_independent_io_type(cv->resulttype) || !agg_coll_det(cv->resultcollid))
+					return (ctx->bad = true);
+				return expression_tree_walker(n, map_key_walk, ctx);
+			}
+		case T_RelabelType: case T_CoerceToDomain:
 		case T_CollateExpr: case T_CoalesceExpr: case T_ArrayExpr:
 		case T_FieldSelect: case T_SubscriptingRef:
 			if (!agg_coll_det(exprCollation(n)))

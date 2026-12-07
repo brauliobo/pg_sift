@@ -169,6 +169,49 @@ SET TimeZone = 'UTC';
 SELECT :'tokyo_labels' = :'pg_tokyo_labels' AS tokyo_labels_match,
        :'utc_labels' = :'pg_utc_labels' AS utc_labels_match;
 
+CREATE FUNCTION pg_temp.check_map_io(q text, setting text, initial text, changed text)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE results text[] := '{}'; enabled text; result text;
+BEGIN
+    FOREACH enabled IN ARRAY ARRAY['off', 'on'] LOOP
+        PERFORM set_config('sift.enable_agg', enabled, true);
+        PERFORM set_config(setting, initial, true);
+        EXECUTE 'PREPARE map_io AS SELECT string_agg(x::text, ''|'' ORDER BY x::text) FROM (' || q || ') x';
+        EXECUTE 'EXECUTE map_io' INTO result;
+        results := array_append(results, result);
+        PERFORM set_config(setting, changed, true);
+        EXECUTE 'EXECUTE map_io' INTO result;
+        results := array_append(results, result);
+        DEALLOCATE map_io;
+    END LOOP;
+    RETURN results[1] IS DISTINCT FROM results[2] AND results[1:2] IS NOT DISTINCT FROM results[3:4];
+END $$;
+
+\set map_from ' FROM events e JOIN members g USING (entity_id) CROSS JOIN LATERAL jsonb_each(e.metrics) m(k, v) WHERE g.group_id = 1'
+SELECT label, pg_temp.check_map_io(query, setting, initial, changed) AS ok
+FROM (VALUES
+    ('bytea_where', 'bytea_output', 'hex', 'escape',
+        'SELECT count(*)' || :'map_from' || $q$ AND (CASE WHEN m.k = 'score' THEN '\x4142'::bytea ELSE '\x4344'::bytea END)::text = 'AB'$q$),
+    ('bytea_array', 'bytea_output', 'hex', 'escape',
+        'SELECT count(*)' || :'map_from' || $q$ AND (ARRAY[CASE WHEN m.k = 'score' THEN '\x4142'::bytea END]::text[])[1] = 'AB'$q$),
+    ('bytea_output_call', 'bytea_output', 'hex', 'escape',
+        'SELECT count(*)' || :'map_from' || $q$ AND textin(byteaout(CASE WHEN m.k = 'score' THEN '\x4142'::bytea END)) = 'AB'$q$),
+    ('bytea_group', 'bytea_output', 'hex', 'escape',
+        $q$SELECT (CASE WHEN m.k IS NOT NULL THEN '\x4142'::bytea END)::text || ':' || m.k, count(*)$q$
+        || :'map_from' || ' GROUP BY 1'),
+    ('float_where', 'extra_float_digits', '1', '-5',
+        'SELECT count(*)' || :'map_from' || $q$ AND (CASE WHEN m.k = 'score' THEN 1.2345678901234567::float8 END)::text = '1.23456789'$q$),
+    ('float_group', 'extra_float_digits', '1', '-5',
+        $q$SELECT (CASE WHEN m.k IS NOT NULL THEN 1.2345678901234567::float8 END)::text || ':' || m.k, count(*)$q$
+        || :'map_from' || ' GROUP BY 1')
+) AS cases(label, setting, initial, changed, query)
+ORDER BY label;
+
+SELECT check_scope('SELECT count(*)' || :'map_from' ||
+           $q$ AND (CASE WHEN m.k = 'score' THEN 1 ELSE 2 END)::text = '1'$q$, 'stored') AS int_text_where,
+       check_scope($q$SELECT (CASE WHEN m.k = 'score' THEN 1 ELSE 2 END)::text::varchar, count(*)$q$
+           || :'map_from' || ' GROUP BY 1', 'stored') AS int_text_group;
+
 SELECT check_scope($q$
     SELECT jsonb_build_object(e.lang, 'value'), m.k, count(*)
     FROM events e JOIN members g USING (entity_id) CROSS JOIN LATERAL jsonb_each(e.metrics) m(k, v)

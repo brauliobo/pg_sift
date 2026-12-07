@@ -536,8 +536,7 @@ expr_may_raise(const ScopePlan *p, Node *n)
 static bool
 guc_independent_io_type(Oid t)
 {
-	return t == INT2OID || t == INT4OID || t == INT8OID || t == BOOLOID ||
-		t == TEXTOID || t == VARCHAROID || t == BPCHAROID || t == UUIDOID || t == NUMERICOID;
+	return sift_agg_scope_guc_independent_io_type(t) || t == UUIDOID;
 }
 
 static bool
@@ -594,6 +593,8 @@ derived_label_walk(Node *n, DerivedLabelCtx *ctx)
 			{
 				const FuncExpr *fe = (const FuncExpr *) n;
 
+				if (fe->funcresulttype == CSTRINGOID)
+					return ctx->bad = true;
 				if (fe->funcid == F_JSONB_BUILD_OBJECT_ANY || fe->funcid == F_JSONB_BUILD_OBJECT_)
 				{
 					foreach_ptr(Node, a, fe->args)

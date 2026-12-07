@@ -5,6 +5,8 @@
 #ifndef SIFT_AGG_SCOPE_EXT_H
 #define SIFT_AGG_SCOPE_EXT_H
 
+#include "catalog/pg_type_d.h"
+
 #include "agg/scope/scope.h"
 
 #define SCOPE_TOPK_MAX_KEYS			64
@@ -39,6 +41,13 @@ static inline int32
 sift_scope_week_day(int32 d)
 {
 	return d - (((d % 7) + 12) % 7);
+}
+
+static inline bool
+sift_agg_scope_guc_independent_io_type(Oid t)
+{
+	return t == INT2OID || t == INT4OID || t == INT8OID || t == BOOLOID ||
+		t == TEXTOID || t == VARCHAROID || t == BPCHAROID || t == NAMEOID || t == NUMERICOID;
 }
 
 /* window.c */
