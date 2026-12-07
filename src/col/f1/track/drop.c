@@ -293,6 +293,16 @@ orphan_slot_locked(OrphanShm *shm, Oid db, TimestampTz now)
 	return free_slot;
 }
 
+/* Caller holds shm->lock. Lookup-only variant for an existing database slot. */
+static OrphanDbSlot *
+orphan_slot_find_locked(OrphanShm *shm, Oid db)
+{
+	for (int i = 0; i < ORPHAN_SHM_SLOTS; i++)
+		if (shm->slots[i].db == db)
+			return &shm->slots[i];
+	return NULL;
+}
+
 static void
 ask_orphans(TransactionId xid)
 {
@@ -496,6 +506,7 @@ drop_orphans(Oid funcoid, MemoryContext cx)
 	MemoryContext pass_cx = sift_mem_allocset_create(cx, "sift_col drop orphans");
 	MemoryContext old = MemoryContextSwitchTo(pass_cx);
 	List	   *orphans;
+	List	   *busy = NIL;
 	bool		all = true;
 
 	StartTransactionCommand();
@@ -504,7 +515,16 @@ drop_orphans(Oid funcoid, MemoryContext cx)
 	CommitTransactionCommand();
 	MemoryContextSwitchTo(pass_cx);
 	foreach_ptr(TrackTrigger, t, orphans)
-		all &= drop_orphan(t, funcoid, pass_cx);
+	{
+		if (list_member_oid(busy, t->relid))
+			continue;
+		if (!drop_orphan(t, funcoid, pass_cx))
+		{
+			MemoryContextSwitchTo(pass_cx);
+			busy = lappend_oid(busy, t->relid);
+			all = false;
+		}
+	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(pass_cx);
 	return all;
@@ -551,13 +571,30 @@ sift_col_track_orphans_main(Datum main_arg)
 	TimestampTz deadline;
 	TransactionId pending[ORPHAN_PENDING_XIDS + 1];
 	int			npending = 0;
+	bool		first = true;
+	uint64		last_seq = 0;
 
 	StartTransactionCommand();
 	SET_LOCKTAG_ADVISORY(tag, MyDatabaseId, 0x51F8, 1, 2);
 	if (LockAcquire(&tag, ExclusiveLock, true, !TransactionIdIsValid(xid)) == LOCKACQUIRE_NOT_AVAIL)
 	{
-		CommitTransactionCommand();
-		return;
+		bool		wait_claim = false;
+
+		if (shm != NULL)
+		{
+			OrphanDbSlot *s;
+
+			SpinLockAcquire(&shm->lock);
+			s = orphan_slot_find_locked(shm, MyDatabaseId);
+			wait_claim = s != NULL && s->state != 0 && s->worker_pid == 0;
+			SpinLockRelease(&shm->lock);
+		}
+		if (!wait_claim)
+		{
+			CommitTransactionCommand();
+			return;
+		}
+		(void) LockAcquire(&tag, ExclusiveLock, true, false);
 	}
 	before_shmem_exit(orphan_worker_exit, (Datum) 0);
 	if (shm != NULL)
@@ -580,7 +617,11 @@ sift_col_track_orphans_main(Datum main_arg)
 	CommitTransactionCommand();
 	MemoryContextSwitchTo(cx);
 	if (!OidIsValid(funcoid))
+	{
+		orphan_worker_exit(0, (Datum) 0);
+		(void) LockRelease(&tag, ExclusiveLock, true);
 		return;
+	}
 
 	if (TransactionIdIsValid(xid))
 		pending[npending++] = xid;
@@ -594,6 +635,7 @@ sift_col_track_orphans_main(Datum main_arg)
 		if (shm != NULL && slot != NULL)
 		{
 			int			take;
+			bool		new_work;
 
 			SpinLockAcquire(&shm->lock);
 			seen_seq = slot->seq;
@@ -604,7 +646,15 @@ sift_col_track_orphans_main(Datum main_arg)
 				npending += take;
 				slot->nxids = 0;
 			}
+			new_work = (!first && slot->seq != last_seq) || take > 0;
+			last_seq = seen_seq;
+			first = false;
 			SpinLockRelease(&shm->lock);
+			if (new_work)
+			{
+				nap_ms = ORPHAN_NAP_START_MS;
+				deadline = GetCurrentTimestamp() + ORPHAN_RETRY_MAX_US;
+			}
 		}
 		if (npending > 0)
 		{
@@ -625,6 +675,7 @@ sift_col_track_orphans_main(Datum main_arg)
 			bool		done = false;
 
 			ResetLatch(MyLatch);
+			CHECK_FOR_INTERRUPTS();
 			SpinLockAcquire(&shm->lock);
 			rerun = slot->seq != seen_seq;
 			if (!rerun && (all || now >= deadline))
@@ -652,6 +703,7 @@ sift_col_track_orphans_main(Datum main_arg)
 		sift_worker_nap(nap_ms);
 		nap_ms = Min(nap_ms * 2, ORPHAN_NAP_CAP_MS);
 	}
+	(void) LockRelease(&tag, ExclusiveLock, true);
 }
 
 /*
