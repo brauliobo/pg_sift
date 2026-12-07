@@ -703,17 +703,19 @@ $$;
 SELECT * FROM pg_temp.check_prepared();
 
 -- OFFSET 0 keeps the nested loop as one dimension and Group Order puts the sort inside its key producer.
-CREATE FUNCTION pg_temp.ordered_arm(ordering text) RETURNS text LANGUAGE sql AS $$
+CREATE FUNCTION pg_temp.ordered_arm(ordering text, key_filter text DEFAULT 'true',
+                                    map_filter text DEFAULT 'true', fact_source regclass DEFAULT 'facts')
+RETURNS text LANGUAGE sql AS $$
 SELECT format($q$
   SELECT d.kind, count(*) AS n
-  FROM facts f JOIN (
+  FROM %s f JOIN (
     SELECT kg.entity_id, lm.kind
-    FROM (SELECT entity_id FROM facts GROUP BY entity_id ORDER BY entity_id %s) kg
-    CROSS JOIN LATERAL (SELECT kind FROM entities lm WHERE lm.id = kg.entity_id LIMIT 1) lm
+    FROM (SELECT entity_id FROM facts WHERE %s GROUP BY entity_id ORDER BY entity_id %s) kg
+    CROSS JOIN LATERAL (SELECT kind FROM entities lm WHERE lm.id = kg.entity_id AND %s LIMIT 1) lm
     OFFSET 0
   ) d ON d.entity_id = f.entity_id
   GROUP BY d.kind
-$q$, ordering);
+$q$, fact_source, key_filter, ordering, map_filter);
 $$;
 
 SET LOCAL sift.agg_force = on;
@@ -722,6 +724,21 @@ SELECT checks.* FROM (VALUES ('same order', 'ASC NULLS LAST'), ('reverse order',
                              ('different NULL order', 'ASC NULLS FIRST')) t(variant, ordering)
 CROSS JOIN LATERAL pg_temp.verify(variant,
   pg_temp.ordered_arm('ASC NULLS LAST') || ' UNION ALL ' || pg_temp.ordered_arm(ordering), 'entities_pkey') checks;
+-- Separate fact indexes keep scan fusion from executing the second lookup before the setter.
+CREATE TEMP TABLE other_facts AS SELECT entity_id FROM facts;
+CREATE INDEX other_facts_sift ON other_facts USING sift_col (entity_id);
+ANALYZE other_facts;
+SELECT checks.* FROM (VALUES
+  ('stable lookup', 'kind_a', 'kind_b', 'true', 'lm.kind = current_setting(''application_name'')'),
+  ('stable key producer', '2', '3', 'entity_id % current_setting(''application_name'')::int = 1', 'true'),
+  ('current user lookup', 'kind_a', 'kind_b', 'true', 'lm.kind <> CURRENT_USER::text')
+) t(variant, value_a, value_b, key_filter, map_filter)
+CROSS JOIN LATERAL pg_temp.verify(variant,
+  format('SELECT set_config(''application_name'', %L, true) AS kind, 0::bigint AS n UNION ALL ', value_a) ||
+  pg_temp.ordered_arm('ASC NULLS LAST', key_filter, map_filter) ||
+  format(' UNION ALL SELECT set_config(''application_name'', %L, true), 0::bigint UNION ALL ', value_b) ||
+  pg_temp.ordered_arm('ASC NULLS LAST', key_filter, map_filter, 'other_facts'), 'entities_pkey') checks;
+
 \pset format aligned
 
 ROLLBACK;

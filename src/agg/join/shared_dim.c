@@ -224,7 +224,7 @@ canon_node(StringInfo buf, Node *n, CanonExpr *c)
 {
 	Node	   *canon = canonical_expr(n, c);
 
-	if (!c->ok || contain_volatile_functions(n))
+	if (!c->ok || contain_mutable_functions(n))
 		return false;
 	appendStringInfo(buf, ":%s", nodeToString(canon));
 	return true;
@@ -245,9 +245,9 @@ canon_projection(StringInfo buf, const Plan *p, CanonExpr *c)
 }
 
 static bool
-volatile_func(Oid funcid, void *arg)
+mutable_func(Oid funcid, void *arg)
 {
-	return func_volatile(funcid) == PROVOLATILE_VOLATILE;
+	return func_volatile(funcid) != PROVOLATILE_IMMUTABLE;
 }
 
 static bool
@@ -258,8 +258,8 @@ unsafe_private_expr(Node *n, void *arg)
 		return false;
 	if (IsA(n, Param))
 		return ((const Param *) n)->paramkind != PARAM_EXTERN;
-	return IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, NextValueExpr) ||
-		check_functions_in_node(n, volatile_func, NULL) || expression_tree_walker(n, unsafe_private_expr, arg);
+	return IsA(n, SubPlan) || IsA(n, AlternativeSubPlan) || IsA(n, NextValueExpr) || IsA(n, SQLValueFunction) ||
+		check_functions_in_node(n, mutable_func, NULL) || expression_tree_walker(n, unsafe_private_expr, arg);
 }
 
 static bool
@@ -437,10 +437,15 @@ nl_payload(Node *n, NlPayload *c)
 	{
 		const Var  *v = (const Var *) n;
 		const PlanState *base;
-		Node	   *e = (Node *) ((const TargetEntry *) list_nth(c->inner->plan->targetlist, v->varattno - 1))->expr;
-		Node	   *resolved = resolve_subquery_expr(c->inner, e, &base);
+		const List *tlist = c->inner->plan->targetlist;
+		Node	   *e;
+		Node	   *resolved;
 		Renumber	rn = {.same = true};
 
+		if (v->varattno < 1 || v->varattno > list_length(tlist))
+			return (c->ok = false), NULL;
+		e = (Node *) ((const TargetEntry *) list_nth(tlist, v->varattno - 1))->expr;
+		resolved = resolve_subquery_expr(c->inner, e, &base);
 		if (resolved == NULL)
 			return (c->ok = false), NULL;
 		rn.scanrelid = ((const Scan *) base->plan)->scanrelid;
@@ -612,7 +617,7 @@ sift_agg_shared_dim_open(const PlanState *ps, const SiftAggXDim *xd, const SiftS
 		key = (List *) renumber((Node *) kexprs, &rn);
 		pay = (List *) renumber((Node *) pexprs, &rn);
 		relid = exec_rt_fetch(scan->scanrelid, estate)->relid;
-		if (!rn.same || !OidIsValid(relid) || contain_volatile_functions((Node *) list_make3(qual, key, pay)))
+		if (!rn.same || !OidIsValid(relid) || contain_mutable_functions((Node *) list_make3(qual, key, pay)))
 			return NULL;
 	}
 	for (SiftAggSharedDim *e = shared_dims; e != NULL; e = e->next)
