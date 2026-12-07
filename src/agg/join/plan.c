@@ -888,18 +888,10 @@ join_add(AggPlan *p, const void *arg)
 	List	   *children = NIL;
 
 	key_prune(p, js->sh);
-	sift_agg_scope_route_attach(p);
-	if (js->topk == 0 && p->spec.route != NULL && p->spec.key_runs == 0)
-	{
-		const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
-		const double rshare = sift_agg_scope_plan_route_share(p, Min(js->input_rel->rows / denom, 1.0));
-
-		if (rshare < p->spec.key_share)
-		{
-			p->spec.key_share = rshare;
-			p->spec.key_runs = 1.0;
-		}
-	}
+	if (js->topk == 0)
+		sift_agg_scope_route_price(p, js->input_rel->rows);
+	else
+		sift_agg_scope_route_attach(p);
 	if (js->sh->elem != NULL)
 		xt += js->sh->series != NULL ? sift_agg_series_cost(js->input_rel->rows) : sift_agg_unnest_pairs_cost(p, js->input_rel);
 	for (int d = 0; d < js->sh->nd; d++)

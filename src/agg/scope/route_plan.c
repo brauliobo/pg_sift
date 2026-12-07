@@ -18,6 +18,7 @@
 #include "agg/cost/card.h"
 #include "agg/ext.h"
 #include "agg/scalar.h"
+#include "agg/plan_id.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/int.h"
 #include "agg/scope/route.h"
@@ -25,6 +26,7 @@
 #include "agg/vexpr.h"
 #include "col/scope/scope.h"
 #include "core/compat.h"
+#include "optimizer/pathnode.h"
 
 /* Matches ROUTE_MAX_SHARE_PCT in the scope router: above this share, routing does not activate and every granule is read. */
 #define ROUTE_SHARE_MAX		0.60
@@ -263,6 +265,34 @@ sift_agg_scope_route_attach(AggPlan *p)
 				return;
 			}
 		}
+}
+
+static bool
+out_has_scope_path(const RelOptInfo *out)
+{
+	if (out == NULL)
+		return false;
+	foreach_ptr(Path, path, out->pathlist)
+		if (IsA(path, CustomPath) && ((const CustomPath *) path)->methods == &sift_agg_scope_path_methods)
+			return true;
+	return false;
+}
+
+void
+sift_agg_scope_route_price(AggPlan *p, double input_rows)
+{
+	sift_agg_scope_route_attach(p);
+	if (p->spec.route != NULL && p->spec.key_runs == 0 && !out_has_scope_path(p->out))
+	{
+		const double denom = Max(p->rel->rows * (p->elem_rel != NULL ? Max(p->elem_rel->tuples, 1.0) : 1.0), 1.0);
+		const double rshare = sift_agg_scope_plan_route_share(p, Min(input_rows / denom, 1.0));
+
+		if (rshare < p->spec.key_share)
+		{
+			p->spec.key_share = rshare;
+			p->spec.key_runs = 1.0;
+		}
+	}
 }
 
 List *

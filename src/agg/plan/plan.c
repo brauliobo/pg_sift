@@ -824,11 +824,11 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
 		group_exprs = sift_agg_group_exprs_of(root);
-		sift_agg_lookup_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
-		sift_agg_unnest_upper_paths(root, input_rel, output_rel, extra);
 		for (int i = 0; i < sift_store_ops_count(); i++)
 			if (sift_store_ops_at(i)->scope != NULL)
 				sift_store_ops_at(i)->scope->upper_paths(root, input_rel, output_rel, extra);
+		sift_agg_lookup_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra, group_exprs);
+		sift_agg_unnest_upper_paths(root, input_rel, output_rel, extra);
 		sift_agg_join_push_paths(root, input_rel, output_rel, extra);
 		return;
 	}

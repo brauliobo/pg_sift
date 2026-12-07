@@ -41,20 +41,6 @@ nulled_var(Node *n, void *cx)
 	return n != NULL && ((IsA(n, Var) && ((Var *) n)->varnullingrels != NULL) || expression_tree_walker(n, nulled_var, cx));
 }
 
-/* a key column or expression of an index of rel, or of a partition or inheritance child of it, whose expressions name its own columns */
-static bool
-rel_index_key(PlannerInfo *root, RelOptInfo *rel, Node *e)
-{
-	bool		key = false;
-
-	if (rel->indexlist != NIL && rel->reloptkind == RELOPT_OTHER_MEMBER_REL)
-		e = adjust_appendrel_attrs_multilevel(root, e, rel, rel->top_parent);
-	foreach_node(IndexOptInfo, ix, rel->indexlist)
-		for (int k = 0; !key && k < ix->nkeycolumns; k++)
-			key = match_index_to_operand(e, k, ix);
-	return key;
-}
-
 /* key of an index of a joined relation (including fact); nulled outer-join Vars live above the join, never in a relation scan */
 static bool
 index_key(PlannerInfo *root, Node *e)
@@ -63,7 +49,7 @@ index_key(PlannerInfo *root, Node *e)
 
 	if (!nulled_var(e, NULL))
 		for (int r = 1; !key && r < root->simple_rel_array_size; r++)
-			key = root->simple_rel_array[r] != NULL && rel_index_key(root, root->simple_rel_array[r], e);
+			key = root->simple_rel_array[r] != NULL && sift_agg_join_rel_index_key(root, root->simple_rel_array[r], e);
 	return key;
 }
 
@@ -102,18 +88,18 @@ raising_unordered(PlannerInfo *root, List *conds)
 	bool		raises = false;
 
 	foreach_node(RestrictInfo, ri, conds)
-		raises |= agg_node_may_raise((Node *) ri->clause) && (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause));
+		raises |= agg_planned_expr_may_raise(root, (Node *) ri->clause) && (join_key_equality(ri) || index_comparison(root, (Node *) ri->clause));
 	return raises;
 }
 
 /* a key or an ON clause of the dimension may raise */
 static bool
-dim_raises(const SiftAggJoinDim *d)
+dim_raises(PlannerInfo *root, const SiftAggJoinDim *d)
 {
-	bool		raises = agg_rinfos_may_raise(d->on);
+	bool		raises = agg_planned_rinfos_may_raise(root, d->on);
 
 	for (int k = 0; k < d->nkeys; k++)
-		raises |= agg_node_may_raise(unconstify(Node *, d->probe[k]));
+		raises |= agg_planned_expr_may_raise(root, unconstify(Node *, d->probe[k]));
 	return raises;
 }
 
@@ -176,10 +162,10 @@ lateral_drops_raising(PlannerInfo *root, const SiftAggJoinShape *sh)
 		return false;
 	after = post_lateral_rels(root, sh);
 	foreach_node(RestrictInfo, ri, sh->resid)
-		if (!bms_overlap(ri->clause_relids, after) && agg_node_may_raise((Node *) ri->clause))
+		if (!bms_overlap(ri->clause_relids, after) && agg_planned_expr_may_raise(root, (Node *) ri->clause))
 			return true;
 	for (int d = 0; d < sh->nd; d++)
-		if (!bms_overlap(sh->dim[d].rels, after) && dim_raises(&sh->dim[d]))
+		if (!bms_overlap(sh->dim[d].rels, after) && dim_raises(root, &sh->dim[d]))
 			return true;
 	return false;
 }
@@ -195,9 +181,9 @@ raising_reordered(PlannerInfo *root, const SiftAggJoinShape *sh)
 	int			raising = 0;
 
 	foreach_node(RestrictInfo, ri, sh->resid)
-		raises |= agg_node_may_raise((Node *) ri->clause) && drops_beside(sh, ri->clause_relids);
+		raises |= agg_planned_expr_may_raise(root, (Node *) ri->clause) && drops_beside(sh, ri->clause_relids);
 	for (int d = 0; d < sh->nd; d++)
-		if (dim_raises(&sh->dim[d]))
+		if (dim_raises(root, &sh->dim[d]))
 			raises |= ++raising > 1 || drops_beside(sh, sh->dim[d].rels);
 	return raises;
 }
@@ -892,13 +878,13 @@ dim_key_raises(PlannerInfo *root, const SiftAggJoinShape *sh)
 static bool
 probe_raises_unsafe(PlannerInfo *root, RelOptInfo *out, Relids cut, const SiftAggJoinShape *sh)
 {
-	bool		key_raises = false, filter_raises = agg_rinfos_may_raise(sh->resid);
+	bool		key_raises = false, filter_raises = agg_planned_rinfos_may_raise(root, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
 	{
-		filter_raises |= agg_rinfos_may_raise(sh->dim[d].on);
+		filter_raises |= agg_planned_rinfos_may_raise(root, sh->dim[d].on);
 		for (int k = 0; k < sh->dim[d].nkeys; k++)
-			key_raises |= agg_node_may_raise(unconstify(Node *, sh->dim[d].probe[k]));
+			key_raises |= agg_planned_expr_may_raise(root, unconstify(Node *, sh->dim[d].probe[k]));
 	}
 	if (!key_raises && !filter_raises)
 		return false;
@@ -944,11 +930,11 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 		if (sift_star_keeps_fact(x->dim[d].mode) && x->on[d] != NIL)
 		{
 			if (gen_raises || (x->jexpr != NIL && virtual_expr_may_raise(p->root, (const Node *) x->jexpr)) ||
-				agg_rinfos_may_raise(sh->resid) || (x->resid != NIL && virtual_expr_may_raise(p->root, (const Node *) x->resid)))
+				agg_planned_rinfos_may_raise(p->root, sh->resid) || (x->resid != NIL && virtual_expr_may_raise(p->root, (const Node *) x->resid)))
 				return true;
 			for (int j = d + 1; j < sh->nd; j++)
 			{
-				if (dim_raises(&sh->dim[j]) || (x->on[j] != NIL && virtual_expr_may_raise(p->root, (const Node *) x->on[j])))
+				if (dim_raises(p->root, &sh->dim[j]) || (x->on[j] != NIL && virtual_expr_may_raise(p->root, (const Node *) x->on[j])))
 					return true;
 				for (int k = 0; k < x->dim[j].nkeys; k++)
 					if (x->dim[j].kx[k] > 0 && virtual_expr_may_raise(p->root, (const Node *) list_nth(x->kexpr, x->dim[j].kx[k] - 1)))
@@ -972,8 +958,8 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	for (int d = 0; d < sh->nd; d++)
 	{
 		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p, sh, d)) ||
-			(sift_star_filters(sh->dim[d].mode) && agg_rinfos_may_raise(sh->dim[d].on));
-		for (int j = 0; !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(&sh->dim[d]) && j < sh->nd; j++)
+			(sift_star_filters(sh->dim[d].mode) && agg_planned_rinfos_may_raise(p->root, sh->dim[d].on));
+		for (int j = 0; !sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(p->root, &sh->dim[d]) && j < sh->nd; j++)
 			raises |= j != d && sift_star_preserves_dim(sh->dim[j].mode);
 	}
 	if (!raises)
@@ -985,9 +971,9 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 bool
 sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh)
 {
-	bool		raises = agg_rinfos_may_raise(sh->resid);
+	bool		raises = agg_planned_rinfos_may_raise(p->root, sh->resid);
 
 	for (int d = 0; d < sh->nd; d++)
-		raises |= dim_raises(&sh->dim[d]);
+		raises |= dim_raises(p->root, &sh->dim[d]);
 	return !raises || agg_refused_at(p, AGG_REFUSE_JOIN, NULL);
 }

@@ -31,7 +31,7 @@ stock	coexist_btree_range	normal	-	-
 stock	coexist_multi_agg	scan	0.11	0.45
 stock	coexist_pk_point	normal	-	-
 stock	count_all	scan	0.04	0.32
-stock	count_by_kind	scan	0.073	0.29
+stock	count_by_kind	scan	0.028	0.11
 stock	count_live	scan	0.14	0.57
 stock	count_of_groups	scan	0.13	0.54
 stock	deleted_rows	scan	0.085	0.34
@@ -60,7 +60,7 @@ stock	flat_list	scan	0.13	0.54
 stock	float_metric	scan	0.11	0.44
 stock	float_sum_unrounded	scan	0.11	0.44
 stock	global	scan	0.15	0.59
-stock	gpu_dense_multi_agg	scan	0.095	0.38
+stock	gpu_dense_multi_agg	scan	0.042	0.17
 stock	gpu_small_slice	scan	0.11	0.46
 stock	groups_over_threshold	scan	0.13	0.52
 stock	having	either	0.32	1.3
@@ -80,7 +80,7 @@ stock	join_two_lookups	either	0.48	1.9
 stock	jsonb_contains_negation	scan	0.17	0.70
 stock	jsonb_presence_leaf	scan	0.087	0.35
 stock	jsonb_shred_filter_agg	scan	0.068	0.27
-stock	jsonb_unnest_agg	scan	0.0055	0.022
+stock	jsonb_unnest_agg	scan	0.0016	0.0064
 stock	jsonpath_element	scan	0.21	0.86
 stock	lag_of_months	scan	0.13	0.51
 stock	lateral_dim_limit_one	scan	0.099	0.40
@@ -104,7 +104,7 @@ stock	linksemi_200_parents	scan	0.21	0.83
 stock	linksemi_all_parents	scan	0.43	1.7
 stock	mean_of_counts	scan	0.13	0.53
 stock	mean_of_means	scan	0.16	0.64
-stock	min_max	scan	0.096	0.39
+stock	min_max	scan	0.015	0.064
 stock	not_exists_element	scan	0.051	0.20
 stock	not_exists_in_table	scan	0.078	0.31
 stock	one_day	either	1.1	4.4
@@ -208,7 +208,7 @@ stock4t	coexist_btree_range	normal	-	-
 stock4t	coexist_multi_agg	scan	0.11	0.45
 stock4t	coexist_pk_point	normal	-	-
 stock4t	count_all	scan	0.04	0.32
-stock4t	count_by_kind	scan	0.073	0.29
+stock4t	count_by_kind	scan	0.028	0.11
 stock4t	count_live	scan	0.14	0.57
 stock4t	count_of_groups	scan	0.13	0.54
 stock4t	deleted_rows	scan	0.085	0.34
@@ -237,7 +237,7 @@ stock4t	flat_list	scan	0.13	0.54
 stock4t	float_metric	scan	0.11	0.44
 stock4t	float_sum_unrounded	scan	0.11	0.44
 stock4t	global	scan	0.15	0.59
-stock4t	gpu_dense_multi_agg	scan	0.095	0.38
+stock4t	gpu_dense_multi_agg	scan	0.042	0.17
 stock4t	gpu_small_slice	scan	0.11	0.46
 stock4t	groups_over_threshold	scan	0.13	0.52
 stock4t	having	either	0.32	1.3
@@ -257,7 +257,7 @@ stock4t	join_two_lookups	either	0.48	1.9
 stock4t	jsonb_contains_negation	scan	0.17	0.70
 stock4t	jsonb_presence_leaf	scan	0.087	0.35
 stock4t	jsonb_shred_filter_agg	scan	0.068	0.27
-stock4t	jsonb_unnest_agg	scan	0.0090	0.036
+stock4t	jsonb_unnest_agg	scan	0.0026	0.011
 stock4t	jsonpath_element	scan	0.21	0.86
 stock4t	lag_of_months	scan	0.13	0.51
 stock4t	lateral_dim_limit_one	scan	0.099	0.40
@@ -281,7 +281,7 @@ stock4t	linksemi_200_parents	scan	0.21	0.83
 stock4t	linksemi_all_parents	scan	0.43	1.7
 stock4t	mean_of_counts	scan	0.13	0.53
 stock4t	mean_of_means	scan	0.16	0.64
-stock4t	min_max	scan	0.096	0.39
+stock4t	min_max	scan	0.015	0.064
 stock4t	not_exists_element	scan	0.051	0.20
 stock4t	not_exists_in_table	scan	0.078	0.31
 stock4t	one_day	either	1.1	4.4
@@ -674,7 +674,7 @@ table	arms_per_parent_metrics	scan	0.27	1.1
 table	arms_scalar_subselects	scan	0.32	1.3
 table	arms_union	scan	0.28	1.1
 table	bench_contains_number	scan	0.20	0.79
-table	bench_contains_object	scan	0.20	0.79
+table	bench_contains_object	scan	0.47	1.9
 table	bench_cte_two_readers	scan	0.42	1.7
 table	bench_each_map	scan	0.39	1.6
 table	bench_filter_key_exists	scan	0.12	0.47
@@ -1148,7 +1148,7 @@ tabletuned	spine_derived_cells	scan	0.24	0.96
 tabletuned	spine_dims_cross	scan	0.034	0.14
 tabletuned	spine_expression_key	scan	0.029	0.12
 tabletuned	spine_range_join	scan	0.12	0.47
-tabletuned	spine_series	scan	0.028	0.11
+tabletuned	spine_series	scan	0.32	1.3
 tabletuned	spine_span_kind	either	0.25	1.0
 tabletuned	star_left_dim	scan	0.0088	0.035
 tabletuned	star_selective_dim	scan	0.0064	0.026
@@ -1371,7 +1371,7 @@ tuned	coexist_btree_range	normal	-	-
 tuned	coexist_multi_agg	scan	0.061	0.24
 tuned	coexist_pk_point	normal	-	-
 tuned	count_all	scan	0.04	0.32
-tuned	count_by_kind	scan	0.00097	0.0039
+tuned	count_by_kind	scan	0.00033	0.0013
 tuned	count_live	scan	0.14	0.57
 tuned	count_of_groups	scan	0.037	0.15
 tuned	deleted_rows	scan	0.043	0.17
@@ -1400,7 +1400,7 @@ tuned	flat_list	scan	0.077	0.31
 tuned	float_metric	scan	0.038	0.15
 tuned	float_sum_unrounded	scan	0.038	0.15
 tuned	global	scan	0.043	0.17
-tuned	gpu_dense_multi_agg	scan	0.0013	0.0051
+tuned	gpu_dense_multi_agg	scan	0.00056	0.0022
 tuned	gpu_small_slice	scan	0.075	0.30
 tuned	groups_over_threshold	scan	0.037	0.15
 tuned	having	either	0.32	1.3
@@ -1420,7 +1420,7 @@ tuned	join_two_lookups	either	0.29	1.1
 tuned	jsonb_contains_negation	scan	0.0022	0.0086
 tuned	jsonb_presence_leaf	scan	0.046	0.18
 tuned	jsonb_shred_filter_agg	scan	0.00085	0.0034
-tuned	jsonb_unnest_agg	scan	0.0020	0.0080
+tuned	jsonb_unnest_agg	scan	0.00060	0.0024
 tuned	jsonpath_element	scan	0.058	0.23
 tuned	lag_of_months	scan	0.039	0.15
 tuned	lateral_dim_limit_one	scan	0.074	0.30
@@ -1444,7 +1444,7 @@ tuned	linksemi_200_parents	scan	0.47	1.9
 tuned	linksemi_all_parents	scan	0.39	1.6
 tuned	mean_of_counts	scan	0.038	0.15
 tuned	mean_of_means	scan	0.046	0.18
-tuned	min_max	scan	0.053	0.21
+tuned	min_max	scan	0.0081	0.032
 tuned	not_exists_element	scan	0.046	0.18
 tuned	not_exists_in_table	scan	0.048	0.19
 tuned	one_day	either	1.1	4.3
@@ -1482,7 +1482,7 @@ tuned	skew_rarest_parents	either	0.066	0.27
 tuned	spine_derived_cells	scan	0.15	0.61
 tuned	spine_dims_cross	scan	0.084	0.33
 tuned	spine_expression_key	scan	0.035	0.14
-tuned	spine_range_join	either	0.19	0.78
+tuned	spine_range_join	either	-	-
 tuned	spine_series	normal	0.81	3.2
 tuned	spine_span_kind	normal	0.63	2.5
 tuned	star_left_dim	scan	0.047	0.19

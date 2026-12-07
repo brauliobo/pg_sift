@@ -840,6 +840,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	Cost		base;
 	const double *keep;
 	double		answered,
+				open_prune,
 				range_share,
 				join_range_share,
 				sel;
@@ -850,6 +851,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	join_range_share = sift_agg_range_join_prune(root, rel, ix, spec, b.view, b.granules);
 
 	b.f_prune = Min(b.f_prune, Min(range_share, join_range_share));
+	open_prune = b.f_prune;
 	keep = sift_agg_card_undecided(root, rel, ix, b.view);
 	if (spec->nparts > 0)
 		b.surv = Min(Max(clauselist_selectivity(root, rel->baserestrictinfo, rel->relid, JOIN_INNER, NULL) * b.table_rows, 1.0), b.table_rows);
@@ -881,7 +883,7 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 	for (int i = 0; i < spec->nkeys; i++)
 		if (sift_agg_col_class(&spec->key[i]) == SAGG_C_DATUM)
 			price.in.qual_row += 3 * cpu_operator_cost * price.selectivity;
-	price.open = open_cost(base, b.f_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
+	price.open = open_cost(base, open_prune * (stats_parts(b.view) - (rel->baserestrictinfo == NIL && spec->indexqual == NIL && spec->jsonqual == NIL && spec->ext == NULL)));
 	price.granule_rows = b.table_rows / b.granules;
 	return price;
 }

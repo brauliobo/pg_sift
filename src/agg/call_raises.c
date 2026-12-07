@@ -276,6 +276,78 @@ safe_extract_date_int4(List *args, Node *quals, List *rtable)
 	return agg_extract_date_range(args, quals, rtable, NULL, NULL);
 }
 
+/* true when d is a Var of generate_series(lo, hi, step) over date/timestamp bounds within the safe range */
+static bool
+series_ts_safe(const Node *d, List *rtable, List *queries)
+{
+	const Var  *v;
+	const RangeTblEntry *rte;
+	const RangeTblFunction *rtf;
+	const FuncExpr *f;
+	const int64 lo_us = MIN_TIMESTAMP + INT64CONST(366002) * USECS_PER_DAY,
+				hi_us = (END_TIMESTAMP - 1) - INT64CONST(366002) * USECS_PER_DAY;
+	int64		slo,
+				shi;
+	const Const *step;
+	const Interval *iv;
+
+	while (d != NULL && IsA(d, RelabelType))
+		d = (const Node *) ((const RelabelType *) d)->arg;
+	if (d == NULL || !IsA(d, Var) || rtable == NIL)
+		return false;
+	v = (const Var *) d;
+	if (v->varlevelsup != 0 || v->varattno != 1 || v->varno < 1 || v->varno > (Index) list_length(rtable))
+		return false;
+	rte = rt_fetch(v->varno, rtable);
+	if (rte->rtekind != RTE_FUNCTION || list_length(rte->functions) != 1)
+		return false;
+	rtf = linitial_node(RangeTblFunction, rte->functions);
+	if (!IsA(rtf->funcexpr, FuncExpr))
+		return false;
+	f = (const FuncExpr *) rtf->funcexpr;
+	if ((f->funcid != F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL &&
+		 f->funcid != F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL) ||
+		list_length(f->args) != 3)
+		return false;
+	step = lthird(f->args);
+	if (!IsA(step, Const) || step->constisnull || step->consttype != INTERVALOID)
+		return false;
+	iv = DatumGetIntervalP(step->constvalue);
+	if (INTERVAL_NOT_FINITE(iv) || (iv->month == 0 && iv->day == 0 && iv->time == 0))
+		return false;
+	return agg_interval_day_bounds(lthird(f->args), rtable, queries, &slo, &shi) &&
+		slo >= -200000 && shi <= 200000 &&
+		agg_time_in_range(linitial(f->args), lo_us, hi_us, false, NULL, rtable) &&
+		agg_time_in_range(lsecond(f->args), lo_us, hi_us, false, NULL, rtable);
+}
+
+/* date/timestamp/timestamptz +/- bounded interval over generate_series or qual-bounded timestamp cannot raise */
+static bool
+series_ts_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries)
+{
+	bool		iv_first;
+	Node	   *iv,
+			   *ts;
+	int64		iv_lo,
+				iv_hi;
+
+	if (list_length(args) != 2)
+		return false;
+	if (strcmp(name, "date_pl_interval") == 0 || strcmp(name, "date_mi_interval") == 0 || strcmp(name, "interval_pl_date") == 0)
+		iv_first = strcmp(name, "interval_pl_date") == 0;
+	else if (strcmp(name, "timestamp_pl_interval") == 0 || strcmp(name, "timestamp_mi_interval") == 0 || strcmp(name, "interval_pl_timestamp") == 0 ||
+			 strcmp(name, "timestamptz_pl_interval") == 0 || strcmp(name, "timestamptz_mi_interval") == 0 || strcmp(name, "interval_pl_timestamptz") == 0)
+		iv_first = strncmp(name, "interval_pl_", 12) == 0;
+	else
+		return false;
+	iv = iv_first ? linitial(args) : lsecond(args);
+	ts = iv_first ? lsecond(args) : linitial(args);
+	if (!agg_interval_day_bounds(iv, rtable, queries, &iv_lo, &iv_hi))
+		return false;
+	return iv_lo >= -200000 && iv_hi <= 200000 &&
+		(series_ts_safe(ts, rtable, queries) || agg_ts_arg_safe_in_quals(ts, quals, rtable, queries, true));
+}
+
 static bool
 name_raises(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
@@ -318,7 +390,8 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		return false;
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
-			return !safe_int_divisor(name, args) && !agg_date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc);
+			return !safe_int_divisor(name, args) && !agg_date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc) &&
+				!series_ts_op_safe(name, args, quals, rtable, queries);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||

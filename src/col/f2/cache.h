@@ -96,10 +96,10 @@ extern void sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint6
 /* Cached preagg cube descriptors & per-cube granule coverage for the best preagg part of snap */
 extern bool sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
 								 int *ncubes, const struct SiftPreaggCubeDesc **cubes, const int16 **phys,
-								 uint16 *cov_loaded, const double **cov);
+								 uint32 *cov_loaded, const double **cov);
 extern void sift_plan_preagg_put(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
 								 int ncubes, const struct SiftPreaggCubeDesc *cubes, const int16 *phys, int nphys,
-								 uint16 cov_loaded, const double *cov);
+								 uint32 cov_loaded, const double *cov);
 extern void sift_plan_preagg_set_cov(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash, int cube, double cov);
 
 /* Drops every snapshot nobody pins */

@@ -623,12 +623,12 @@ quals_in_order(const AggPlan *p)
 	return list_concat(text, rest);
 }
 
-/* execution stage range [min_st, max_st] of the clause just compiled into p; imply_idx counts non-raising implied keys added by add_implied_qual */
+/* execution stage range [min_st, max_st] of the clause just compiled into p; imply_idx and batch_only ignore non-raising implied keys added by add_implied_qual */
 static void
-qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, int imply_idx, int vq_before, int text_before, bool tid_before, int *min_st, int *max_st)
+qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, int imply_idx, int vq_before, int text_before, bool tid_before, bool batch_only, int *min_st, int *max_st)
 {
-	const bool	scan = list_length(p->spec.indexqual) + list_length(p->spec.jsonqual) - imply_idx > idx_before ||
-		list_length(p->text_quals) > text_before || (!tid_before && p->spec.tid_range);
+	const bool	scan = !batch_only && (list_length(p->spec.indexqual) + list_length(p->spec.jsonqual) - imply_idx > idx_before ||
+		list_length(p->text_quals) > text_before || (!tid_before && p->spec.tid_range));
 	const int	vq_after = list_length(p->spec.vqual);
 
 	*min_st = scan ? SIFT_BQ_SCAN : SIFT_BQ_HEAP;
@@ -666,6 +666,7 @@ sift_agg_compile_quals(AggPlan *p)
 	{
 		const int	idx_before = list_length(p->spec.indexqual) + list_length(p->spec.jsonqual),
 					vq_before = list_length(p->spec.vqual),
+					bq_before = list_length(p->batch_quals),
 					text_before = list_length(p->text_quals);
 		const bool	tid_before = p->spec.tid_range;
 		bool		ri_raises;
@@ -683,7 +684,7 @@ sift_agg_compile_quals(AggPlan *p)
 			min_st = max_st = SIFT_BQ_SCAN;
 		else if ((!ri->pseudoconstant && (sift_agg_tid_qual(p, ri) || sift_agg_text_qual(p, ri))) ||
 				 compile_clause(p, &rel, ri, prev_max_raising <= SIFT_BQ_SCAN, &imply_idx))
-			qual_stage_range(p, &bq_in, idx_before, imply_idx, vq_before, text_before, tid_before, &min_st, &max_st);
+			qual_stage_range(p, &bq_in, idx_before, imply_idx, vq_before, text_before, tid_before, list_length(p->batch_quals) > bq_before, &min_st, &max_st);
 		else
 		{
 			p->why = AGG_REFUSE_WHERE;

@@ -200,17 +200,13 @@ row_search(Node *n, void *context)
 Cost
 sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, Oid relid, bool is_table)
 {
-	const bool	warm_ok = spec->nparts == 0 && !spec->is_table &&
-		!OidIsValid(spec->text_indexoid) && spec->marker == NULL &&
-		!row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
-		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual);
 	const bool	direct = root->query_level == 1 && root->glob->boundParams == NULL &&
 		bms_membership(root->all_baserels) == BMS_SINGLETON && spec->nparts == 0 &&
 		!root->parse->hasSubLinks && root->init_plans == NIL && spec->marker == NULL && spec->ext == NULL &&
 		!OidIsValid(spec->text_indexoid) && !row_search((Node *) spec->vqual, unconstify(SiftCatalog *, sift_catalog())) &&
-		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) && !cheap_native_lookup(root, rel, is_table);
-	const bool	ext_warm = warm_ok && (root->query_level > 1 || root->init_plans != NIL) && !cheap_native_lookup(root, rel, is_table);
-	const SiftStoreOps *ops = (direct || ext_warm) ? sift_store_ops_for_oid(relid, is_table) : NULL;
+		!agg_node_has_param((const Node *) spec->indexqual) && !agg_node_has_param((const Node *) spec->vqual) &&
+		!cheap_native_lookup(root, rel, is_table);
+	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
 
 	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;
 }
