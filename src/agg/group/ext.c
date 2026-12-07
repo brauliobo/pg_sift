@@ -12,6 +12,7 @@
 #include "agg/group/ext.h"
 #include "agg/group/int.h"
 #include "agg/osa/round.h"
+#include "core/scan_types.h"
 
 static const struct
 {
@@ -228,17 +229,30 @@ group_ext_fold_row(SiftAggGroup *g, const SiftAggCall *a, AggAcc *acc, const Sif
 			count_row(acc, int_at(v, r));
 			break;
 		case SAGG_STRING_AGG:
-			{
-				const SiftStrView *s = &((const SiftStrView *) v->data)[r];
-
-				string_append(&g->tx, (SiftTextSlot *) acc, a->sep, (const char *) sift_strview_bytes(s), s->len, 1);
-			}
-			break;
 		default:
 			{
-				const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+				const char *p;
+				uint32		len;
 
-				sift_tslot_offer(&g->tx, (SiftTextSlot *) acc, a->kind == SAGG_MIN, (const char *) sift_strview_bytes(s), s->len, NULL, NULL);
+				if (v->type == SVEC_DICT32)
+				{
+					const SiftGranuleDict *d = v->dict;
+					const uint32 code = ((const uint32 *) v->data)[r];
+
+					p = d->bytes + d->off[code];
+					len = d->off[code + 1] - d->off[code];
+				}
+				else
+				{
+					const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+
+					p = (const char *) sift_strview_bytes(s);
+					len = s->len;
+				}
+				if (a->kind == SAGG_STRING_AGG)
+					string_append(&g->tx, (SiftTextSlot *) acc, a->sep, p, len, 1);
+				else
+					sift_tslot_offer(&g->tx, (SiftTextSlot *) acc, a->kind == SAGG_MIN, p, len, NULL, NULL);
 			}
 	}
 }

@@ -21,6 +21,7 @@
 #include "agg/datum.h"
 #include "agg/expr/str.h"
 #include "agg/gather.h"
+#include "agg/group/fast.h"
 #include "agg/expr/pg.h"
 #include "agg/plan/rewrite.h"
 #include "agg/pipe.h"
@@ -193,6 +194,8 @@ typedef struct UnRun
 	MemoryContext bcx;			/* the columns of the rows of a batch */
 	SiftMemTracker rmt;			/* a row read from the heap, taken apart (agg_unnest_heap_row): its array or document and the rows of its function, reset after each row */
 	MemoryContext ccx;			/* a chunk of the elements of that row, at most SIFT_VEC_LEN, reset after each */
+	SiftUnPairBuf hb;			/* cross-row 2048-pair accumulator for heap-reread rows */
+	SiftKeyDict elem_kdict[SIFT_AGG_XELEM_COLS];	/* SiftKeyDict wrapper (gen = 0) for SVEC_DICT32 element vectors */
 	struct UnDictMap *dict_map;	/* dictionary-level derivation and LEFT JOIN mapping cache for SAGG_E_EACH* */
 	int			scope_col;		/* the column of the batch holding the scope member (spec->scope_weights), -1: none */
 	struct UnXTest *xtest;		/* dict-bitmask SIMD evaluator for simple == / != element row tests */
@@ -242,6 +245,7 @@ extern void sift_f2_unnest_setup_bq(UnRun *u, const UnLeaves *r);
 extern void sift_f2_unnest_grow_cols(UnRun *u);
 extern int	sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month);
 extern void sift_f2_unnest_emit_heap_row(UnRun *u, const SiftVec *fact, uint64 tid, uint32 row);
+extern void sift_f2_unnest_heap_flush(UnRun *u, const SiftVec *fact);
 /* member.c: the column of the batch that is the member c reads by a path, and its values on the rows the statement keeps */
 extern int	sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c);
 /* the members of the rows of the batch the layout holds; a row whose array it cannot hold is the heap's, which the quals of the table decide before its members are cast */

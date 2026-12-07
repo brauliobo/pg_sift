@@ -106,4 +106,27 @@ extern void sift_un_emit_dist_cells(const SiftUnEmit *em, int agg, const SiftVec
 extern void sift_un_emit_late_row(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at);
 extern uint32 sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
 
+/* Cross-row pair accumulator up to SIFT_VEC_LEN (2048) pairs before flushing to sift_un_emit_pairs */
+typedef struct SiftUnPairBuf
+{
+	bool		init;
+	MemoryContext cx;
+	MemoryContext str_cx;
+	uint32		n;
+	int			nel;
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];
+	uint64	   *valid[SIFT_AGG_XELEM_COLS];
+	void	   *data[SIFT_AGG_XELEM_COLS];
+	Oid			typid[SIFT_AGG_XELEM_COLS];
+	int16		typlen[SIFT_AGG_XELEM_COLS];
+	bool		typbyval[SIFT_AGG_XELEM_COLS];
+	uint32		pidx[SIFT_VEC_LEN];
+	uint32		eidx[SIFT_VEC_LEN];
+} SiftUnPairBuf;
+
+extern void sift_un_pair_buf_free(SiftUnPairBuf *buf);
+extern void sift_un_pair_buf_flush(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact);
+extern void sift_un_pair_buf_push(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k);
+extern uint32 sift_un_emit_chunk_batched(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late);
+
 #endif							/* SIFT_AGG_UNNEST_PAIRS_H */

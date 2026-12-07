@@ -51,6 +51,15 @@ probe_cell(const SiftVec *v, uint32 r, bool date_to_ts, Cell *c)
 		return;
 	switch (v->type)
 	{
+		case SVEC_DICT32:
+			{
+				const SiftGranuleDict *d = v->dict;
+				const uint32 code = ((const uint32 *) v->data)[r];
+
+				c->p = d->bytes + d->off[code];
+				c->len = d->off[code + 1] - d->off[code];
+				break;
+			}
 		case SVEC_STRVIEW:
 			c->p = sift_vstr_bytes(&((const SiftStrView *) v->data)[r]);
 			c->len = ((const SiftStrView *) v->data)[r].len;

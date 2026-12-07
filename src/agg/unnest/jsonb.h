@@ -160,6 +160,14 @@ typedef struct SiftAggRecFn
 	FmgrInfo	vin[SIFT_AGG_XELEM_COLS];	/* the input function of the type of a column computed late: the value of jsonb_each, the cast of a member of SAGG_E_MEMBERS */
 	Oid			vio[SIFT_AGG_XELEM_COLS];
 	text	   *member[SIFT_AGG_XELEM_COLS];	/* SAGG_E_MEMBERS: the key each column reads of an element */
+	const char *mkey[SIFT_AGG_XELEM_COLS];
+	int			mkeylen[SIFT_AGG_XELEM_COLS];
+	bool		has_late;		/* SAGG_E_MEMBERS: has non-TEXTOID cast columns */
+	bool		need_val;		/* SAGG_E_MEMBERS: late_where requires element Jsonb Datum in val[] */
+	Jsonb	   *jb;				/* SAGG_E_MEMBERS: detoasted input array */
+	JsonbIterator *jit;			/* SAGG_E_MEMBERS: direct iterator over jb */
+	uint32		jrem;			/* SAGG_E_MEMBERS: remaining elements in jit */
+	JsonbValue *elem_jbv;		/* SAGG_E_MEMBERS: element values for late member_casts */
 	Datum	   *val;			/* the value of jsonb_each, the element of SAGG_E_MEMBERS */
 	bool	   *val_null;
 	Datum	   *key;			/* the key of jsonb_each */

@@ -288,9 +288,14 @@ elem_vecs(const UnRun *u, int s, const SiftF2ElemStream *es, SiftVec *ev)
 		const int	c = u->st[s].child_slot[pc];
 
 		if (es->child_type[pc] == SVEC_DICT32 && es->child_dict[pc] != NULL)
+		{
+			SiftKeyDict *kd = unconstify(SiftKeyDict *, &u->elem_kdict[c]);
+
+			*kd = (SiftKeyDict) {.d = *es->child_dict[pc],.gen = 0};
 			ev[c] = (SiftVec) {.type = SVEC_DICT32,.data = unconstify(void *, es->child_data[pc]),
 				.valid = unconstify(uint64 *, es->child_valid[pc]),.len = (uint16) Min(es->n_elems, UINT16_MAX),
-				.all_valid = false,.dict = es->child_dict[pc]};
+				.all_valid = false,.dict = &kd->d};
+		}
 		else
 			ev[c] = sift_agg_elem_col_vec(u->st[s].el, c, u->st[s].etype[c], es->child_data[pc], es->child_valid[pc], es->n_elems, u->bcx);
 	}
@@ -455,8 +460,9 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 				uint64	   *wkeep = MemoryContextAllocZero(u->bcx, ((es->n_elems + 63) / 64 + 1) * sizeof(uint64));
 
 				memcpy(ev_eval, ev, sizeof(ev_eval));
-				if (ev_eval[0].type == SVEC_DICT32)
-					sift_granule_dict_materialize(&ev_eval[0], es->n_elems, u->bcx);
+				for (int c = 0; c < u->nel; c++)
+					if (ev_eval[c].type == SVEC_DICT32)
+						sift_granule_dict_materialize(&ev_eval[c], es->n_elems, u->bcx);
 				sift_agg_elem_eval(u->eev, ev_eval, 0, es->n_elems, &in, wkeep);
 				keep = wkeep;
 			}
@@ -481,6 +487,7 @@ sift_f2_unnest_batch(UnRun *u, const SiftF2ExtBatch *b)
 			else
 				sift_f2_unnest_emit_heap_row(u, u->fv, b->tid[row], row);
 		}
+	sift_f2_unnest_heap_flush(u, u->fv);
 }
 
 /* a statement of plain columns of the table and of the element, the pairs of which the compute threads can fold as the serial run does (no qual of the element PostgreSQL evaluates, no numeric
@@ -490,7 +497,9 @@ par_plain(const UnRun *u)
 {
 	const SiftAggElemFn fn = u->x->elem.fn;
 
-	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET && fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT && fn != SAGG_E_OBJECT_KEYS) ||
+	if ((fn != SAGG_E_UNNEST && fn != SAGG_E_RECORDSET && fn != SAGG_E_EACH && fn != SAGG_E_EACH_TEXT &&
+		 fn != SAGG_E_OBJECT_KEYS && fn != SAGG_E_MEMBERS) ||
+		(fn == SAGG_E_MEMBERS && u->x->elem.group_leaf < 0) ||
 		sift_agg_elem_ord_slot(&u->x->elem) >= 0 ||
 		u->ntests > 0 || u->bq != NULL || u->row_slot >= 0 || u->spec->scope_weights != NULL ||
 		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
@@ -535,6 +544,8 @@ par_fold_heap_rows(UnRun *u, const SiftF2ExtBatch *b, const SiftVec *cols, uint6
 		for (uint64 bits = heap; u->pulled > u->seen && bits != 0; bits &= bits - 1)
 			sift_f2_unnest_emit_heap_row(u, cols, b->tid[w * 64 + __builtin_ctzll(bits)], w * 64 + __builtin_ctzll(bits));
 	}
+	if (u->pulled > u->seen)
+		sift_f2_unnest_heap_flush(u, cols);
 }
 
 /* The columns of the batch the threads read: those the leader computes (months, through the zone of the session, and key presences) for the rows of mask, the others as the pull decoded them */
@@ -607,8 +618,11 @@ par_elem_keep(void *arg, const SiftF2ExtBatch *b)
 		dk = sift_f2_unnest_dict_elem_keep(u, b, ev);
 		if (dk != NULL)
 			return dk;
-		sift_granule_dict_materialize(&ev[0], b->elem->n_elems, u->bcx);
 	}
+	if (u->eev != NULL)
+		for (int c = 0; c < u->nel; c++)
+			if (ev[c].type == SVEC_DICT32)
+				sift_granule_dict_materialize(&ev[c], b->elem->n_elems, u->bcx);
 	return batch_keep(u, b, ev);
 }
 
@@ -708,6 +722,22 @@ setup_clauses(UnRun *u, const UnLeaves *r, const SiftAggStarRun *star)
 	}
 }
 
+static bool
+elem_col_in_distinct(const SiftAggSpec *spec, int c)
+{
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		const SiftAggCall *a = &spec->agg[j];
+
+		if (sift_agg_kind_distinct(a->kind) && a->arg.src == SAGG_SRC_ELEM && a->arg.slot == c)
+			return true;
+		for (int x = 0; x < a->nxcols; x++)
+			if (a->xcol[x].src == SAGG_SRC_ELEM && a->xcol[x].slot == c)
+				return true;
+	}
+	return false;
+}
+
 /* stream s: the columns of its elements, and how a row read from the heap gives them */
 static void
 stream_init(UnRun *u, int s, AttrNumber heap_att)
@@ -719,13 +749,18 @@ stream_init(UnRun *u, int s, AttrNumber heap_att)
 	st->nchild = 0;
 	for (int c = 0; c < el->ncols; c++)
 	{
+		const Oid	rtype = sift_agg_elem_read_type(el, c);
+		const bool	dict32 = s == 0 &&
+			((c == 0 && (el->fn == SAGG_E_EACH || el->fn == SAGG_E_EACH_TEXT || el->fn == SAGG_E_OBJECT_KEYS)) ||
+			 (el->fn == SAGG_E_MEMBERS && el->col_leaf[c] >= 0 && !OidIsValid(el->col_valid_type[c]) &&
+			  sift_agg_class(rtype) == SAGG_C_TEXT && !elem_col_in_distinct(u->spec, c)));
+
 		st->etype[c] = c == sift_agg_elem_ord_slot(el) ? SVEC_I64 :
 			el->col_type[c] == NUMERICOID ? SVEC_DATUM : vec_type(sift_agg_class(el->col_type[c]));
 		if (el->col_leaf[c] == SIFT_AGG_ORD_LEAF)
 			continue;
 		st->child_slot[st->nchild] = c;
-		st->ctype[st->nchild] = (s == 0 && c == 0 && (el->fn == SAGG_E_EACH || el->fn == SAGG_E_EACH_TEXT || el->fn == SAGG_E_OBJECT_KEYS))
-			? SVEC_DICT32 : vec_type(sift_agg_class(sift_agg_elem_read_type(el, c)));
+		st->ctype[st->nchild] = dict32 ? SVEC_DICT32 : vec_type(sift_agg_class(rtype));
 		st->nchild++;
 	}
 	st->heap_att = heap_att;
@@ -760,6 +795,8 @@ unrun_init(UnRun *u, const SiftAggSpec *spec, Relation heap, SiftAggScanStats *s
 		u->hrow = MakeSingleTupleTableSlot(RelationGetDescr(heap), &TTSOpsVirtual);
 		for (int s = 0; s < u->nst; s++)
 			u->st[s].arr = sift_agg_ext_stream_array(u->x, s) != NULL ? ExecPrepareExpr(unconstify(Expr *, sift_agg_ext_stream_array(u->x, s)), u->estate) : NULL;
+		if (u->st[0].rec != NULL)
+			u->st[0].rec->need_val = u->x->late_where != NIL;
 		u->probe = u->st[0].rec != NULL ? sift_agg_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->st[0].rec) : NULL;
 		u->econtext = sift_agg_exec_context(spec);
 		MemoryContextSwitchTo(old);
@@ -836,6 +873,7 @@ sift_f2_unnest_close(UnRun *u)
 	for (int s = 0; s < u->nst; s++)
 		if (u->st[s].rec != NULL)
 			sift_agg_recfn_free(u->st[s].rec);
+	sift_un_pair_buf_free(&u->hb);
 	MemoryContextDelete(u->bcx);
 	sift_mem_end(&u->rmt);
 }

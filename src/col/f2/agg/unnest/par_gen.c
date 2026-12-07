@@ -90,7 +90,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 	x = u->x;
 	if (sp->is_table || sp->nparts != 0 || sp->rows || sp->nsets != 0 ||
 		sp->nfilters != 0 || sp->lock_k != 0 || sp->affine || sp->jsonqual != NIL || OidIsValid(sp->text_indexoid) ||
-		sp->naggs < 1 || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) ||
+		sp->naggs < 0 || (sp->naggs == 0 && sp->nkeys == 0) || sp->naggs > SIFT_PAR_WORD_AGGS || sp->topk != 0 || sp->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) ||
 		x->series.lo > 0 || x->elem.semi || x->resid != NIL || x->jexpr != NIL || x->ndims > SIFT_STAR_MAX_DIMS ||
 		p->rows != NULL || u->ncols > SIFT_UN_COLS_MAX)
 		return false;

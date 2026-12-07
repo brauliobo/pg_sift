@@ -22,6 +22,7 @@
 
 #include "agg/cost/cost.h"
 #include "agg/cost/model.h"
+#include "agg/datum.h"
 #include "agg/safety.h"
 #include "agg/cost/card.h"
 #include "agg/expr/pg.h"
@@ -30,6 +31,7 @@
 #include "agg/par/pinrun.h"
 #include "agg/par/run.h"
 #include "agg/par/pg.h"
+#include "agg/par/wordsink.h"
 #include "agg/pipe.h"
 #include "agg/test_gucs.h"
 #include "agg/plan/ast.h"
@@ -77,6 +79,12 @@ extern PGDLLIMPORT bool sift_agg_exact_float;
 #define PAR_LAUNCH_MS		17.0	/* the workers join 5 to 6 ms after the leader starts, and the Gather waits for them to leave: measured on the 1M-row table */
 #define PAR_PER_WORKER_MS	1.0
 #define PAR_MIN_GAIN		0.78	/* a parallel plan is added when it takes at most this share of the serial time: the model is not finer than that */
+#define PAR_UNNEST_NS		80.0	/* unnest pair expansion and element column decode per pair */
+#define PAR_REREAD_NS		2000.0	/* heap tuple fetch and JSONB extraction per reread fact row */
+#define PAR_JEXPR_NS		1000.0	/* post-join PG expression evaluation per pair per expression */
+#define PAR_GENKEY_NS		1500.0	/* generic key (e.g. jsonb) interning and hashing per pair */
+#define PAR_DIM_PROBE_NS	25.0	/* single-key lookup table probe per pair */
+#define PAR_DIM_COMP_KEY_NS	40.0	/* each extra key of a composite-key lookup probe per pair */
 
 typedef struct CostPick
 {
@@ -274,9 +282,77 @@ cold_ns(const PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec)
 }
 
 static double
-scan_ms(const SiftAggSpec *spec, double tuples, double rows, double groups)
+unnest_rows(const SiftAggSpec *spec, double fact_rows)
+{
+	const SiftAggExt *x = spec->ext;
+	const SiftCardStatsView *v;
+	const SiftColCardStats *cs;
+	double		per_row = 2.0;
+
+	if (x == NULL || !x->unnest || x->elem.semi)
+		return fact_rows;
+	v = sift_agg_rel_card_view(spec->relid, spec->is_table);
+	cs = x->elem.group_leaf >= 0 && v != NULL ? sift_card_col(v, (uint32) x->elem.group_leaf) : NULL;
+	if (cs != NULL && cs->total_rows > 0)
+	{
+		const double mean = sift_card_mean(cs) * (1.0 - (double) cs->null_rows / cs->total_rows);
+
+		per_row = x->elem.left ? Max(mean, 1.0) : Max(mean, 0.0);
+	}
+	return fact_rows * per_row;
+}
+
+static double
+unnest_reread_rows(const SiftAggSpec *spec, double fact_rows)
+{
+	const SiftAggExt *x = spec->ext;
+	const SiftCardStatsView *v;
+	double		rows = 0.0;
+
+	if (x == NULL || !x->unnest)
+		return 0.0;
+	if (x->elem.group_leaf < 0)
+		return fact_rows;
+	v = sift_agg_rel_card_view(spec->relid, spec->is_table);
+	if (v == NULL)
+		return 0.0;
+	for (int c = -1; c < x->elem.ncols; c++)
+	{
+		const int	leaf = c < 0 ? x->elem.group_leaf : x->elem.col_leaf[c];
+
+		if (leaf >= 0 && (uint32) leaf < v->ncols)
+			rows = Max(rows, (double) v->cols[leaf].unheld_rows);
+	}
+	return Min(rows, fact_rows);
+}
+
+static double
+ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows)
+{
+	const SiftAggExt *x = spec->ext;
+	double		ns = 0.0;
+	double		reread_ms = 0.0;
+
+	for (int i = 0; i < spec->nkeys; i++)
+		if (sift_agg_key_generic(spec, &spec->key[i]))
+			ns += PAR_GENKEY_NS;
+	if (x != NULL)
+	{
+		if (x->unnest && !x->elem.semi)
+			ns += PAR_UNNEST_NS;
+		ns += (double) list_length(x->jexpr) * PAR_JEXPR_NS;
+		for (int d = 0; d < x->ndims; d++)
+			ns += PAR_DIM_PROBE_NS + (double) Max(x->dim[d].nkeys - 1, 0) * PAR_DIM_COMP_KEY_NS;
+		reread_ms = unnest_reread_rows(spec, fact_rows) * PAR_REREAD_NS / 1e6;
+	}
+	return pair_rows * ns / 1e6 + reread_ms;
+}
+
+static double
+scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups)
 {
 	const double text_key_ns = groups <= SIFT_DICT_MAX_VALUES ? PAR_DICT_KEY_NS : PAR_TEXT_KEY_NS;
+	const double pair_rows = unnest_rows(spec, fact_rows);
 	double		ns = 0;
 
 	for (int i = 0; i < spec->nkeys; i++)
@@ -288,7 +364,7 @@ scan_ms(const SiftAggSpec *spec, double tuples, double rows, double groups)
 		ns += col_ns(spec, &spec->agg[j].arg, distinct ? PAR_DICT_DISTINCT_NS : PAR_TEXT_AGG_NS, spec->nkeys == 0 ? PAR_VECTOR_AGG_NS : PAR_AGG_NS) +
 			(distinct ? (spec->nkeys == 0 ? PAR_DISTINCT_NS : PAR_GROUP_DISTINCT_NS) : 0.0);
 	}
-	return (tuples * (PAR_TUPLE_NS + text_qual_ns(spec, groups)) + rows * ns) / 1e6;
+	return (tuples * (PAR_TUPLE_NS + text_qual_ns(spec, groups)) + pair_rows * ns) / 1e6 + ext_ms(spec, fact_rows, pair_rows);
 }
 
 static double
@@ -330,13 +406,66 @@ par_total(const CostPick *c, int nworkers, bool forced)
 	return (c->serial_total - c->once_total) * (forced ? Min(share, PAR_MIN_GAIN) : share) + c->once_total;
 }
 
+static bool
+unnest_threads_wanted(const SiftAggSpec *spec)
+{
+	const SiftAggExt *x = spec->ext;
+
+	if (x == NULL || !x->unnest || spec->is_table || spec->nparts != 0 || x->elem.group_leaf < 0 ||
+		sift_par_pool_threads() < 2)
+		return false;
+	if (x->elem.fn != SAGG_E_UNNEST && x->elem.fn != SAGG_E_RECORDSET &&
+		x->elem.fn != SAGG_E_EACH && x->elem.fn != SAGG_E_EACH_TEXT &&
+		x->elem.fn != SAGG_E_OBJECT_KEYS && x->elem.fn != SAGG_E_MEMBERS)
+		return false;
+	if (spec->rows || spec->nsets != 0 || spec->nfilters != 0 || spec->lock_k != 0 || spec->affine ||
+		spec->jsonqual != NIL || spec->vqual != NIL || OidIsValid(spec->text_indexoid) ||
+		spec->naggs < 0 || (spec->naggs == 0 && spec->nkeys == 0) || spec->naggs > SIFT_PAR_WORD_AGGS ||
+		spec->topk != 0 || spec->nkeys > SIFT_PAR_GROUP_MAX_KEYS || spec->scope_weights != NULL ||
+		sift_agg_elem_ord_slot(&x->elem) >= 0 || x->ntests > 0 || x->elem.semi ||
+		x->elem_where != NIL || x->series.lo > 0 || x->resid != NIL || x->jexpr != NIL ||
+		x->ndims > SIFT_STAR_MAX_DIMS)
+		return false;
+	for (int d = 0; d < x->ndims; d++)
+		if ((x->dim[d].mode != SAGG_J_LEFT_EQUI && x->dim[d].mode != SAGG_J_INNER_EQUI) ||
+			x->on[d] != NIL || x->dim[d].first_row || x->dim[d].probed || x->dim[d].kx[0] > 0)
+			return false;
+	for (int i = 0; i < spec->nkeys; i++)
+	{
+		const SiftAggClass cls = sift_agg_class(spec->key[i].typid);
+
+		if (sift_agg_key_generic(spec, &spec->key[i]) || spec->key[i].derive > 0 ||
+			(cls != SAGG_C_TEXT && cls != SAGG_C_I32 && cls != SAGG_C_I64 && cls != SAGG_C_BOOL))
+			return false;
+	}
+	for (int j = 0; j < spec->naggs; j++)
+	{
+		const SiftAggCall *a = &spec->agg[j];
+
+		if (a->fclause != 0 || a->nxcols != 0)
+			return false;
+		if (a->kind == SAGG_COUNT_STAR)
+			continue;
+		if (a->arg.derive > 0 || a->arg.typid == NUMERICOID)
+			return false;
+		if (a->kind != SAGG_COUNT && a->kind != SAGG_SUM && a->kind != SAGG_AVG)
+			return false;
+		if ((a->kind == SAGG_SUM || a->kind == SAGG_AVG) &&
+			((a->arg.typid == FLOAT8OID && sift_agg_exact_float) ||
+			 (a->arg.typid != FLOAT8OID && a->arg.typid != INT8OID && a->arg.typid != INT4OID && a->arg.typid != INT2OID)))
+			return false;
+	}
+	return true;
+}
+
 /* The compute threads of the backend take the scan: a shape they run, and the granules that are worth their start */
 static bool
 threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	const double granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
 
-	return (sift_agg_pin_wanted(spec) && granules >= 2.0) || (sift_agg_par_wanted(spec) && granules >= SIFT_PAR_ITEMS_MIN);
+	return (sift_agg_pin_wanted(spec) && granules >= 2.0) ||
+		((sift_agg_par_wanted(spec) || unnest_threads_wanted(spec)) && granules >= SIFT_PAR_ITEMS_MIN);
 }
 
 /* The threads split the scan as the participants of a Gather do, with no launch; the waits for memory of a large table and what the path pays once (once: the open of its sources,
@@ -345,7 +474,8 @@ void
 sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path)
 {
 	const double scan = scan_ms(spec, sift_agg_granule_rows(root, rel, spec, groups), rel->rows, groups);
-	const double serial = scan + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
+	const double pair_rows = unnest_rows(spec, rel->rows);
+	const double serial = scan + (groups >= PAR_COLD_GROUPS ? pair_rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
 	double		share;
 
 	if (spec->proj != NULL || (parallel_setup_cost == 0 && max_parallel_workers_per_gather > 0) ||
@@ -462,15 +592,80 @@ quals_hold_subplans(const List *rinfos)
  * serial (statement_serial_why). The plan of a sub-select runs below the node, so it is one the leader runs alone: a Gather in it would start workers under the Gather of the node, as would
  * one in a SubPlan of the quals or the columns of the scan of the CTE or the sub-select
  */
+/* A probed lateral dim (SubqueryScan -> NestPath -> SubqueryScan -> LimitPath) executes only on the leader before workers attach; verify no nested Gather or parallel hazard outside LimitPath. */
 static bool
-leader_plan(const Path *p)
+probed_subpath_safe(const Path *p)
+{
+	while (IsA(p, ProjectionPath))
+		p = ((const ProjectionPath *) p)->subpath;
+	if (!IsA(p, NestPath))
+		return false;
+	{
+		const NestPath *np = (const NestPath *) p;
+		const Path *outer = np->jpath.outerjoinpath;
+		const Path *inner = np->jpath.innerjoinpath;
+
+		while (IsA(outer, ProjectionPath))
+			outer = ((const ProjectionPath *) outer)->subpath;
+		if (IsA(outer, SubqueryScanPath))
+		{
+			const SubqueryScanPath *sp = (const SubqueryScanPath *) outer;
+
+			if (quals_hold_subplans(sp->path.parent->baserestrictinfo) ||
+				contain_subplans((Node *) sp->path.pathtarget->exprs))
+				return false;
+			outer = sp->subpath;
+			while (IsA(outer, ProjectionPath))
+				outer = ((const ProjectionPath *) outer)->subpath;
+		}
+		if (IsA(outer, GatherPath) || IsA(outer, GatherMergePath))
+			return false;
+		if (!outer->parallel_safe && !IsA(outer, CustomPath))
+			return false;
+		while (IsA(inner, ProjectionPath) || IsA(inner, MemoizePath))
+			inner = IsA(inner, ProjectionPath) ? ((const ProjectionPath *) inner)->subpath :
+				((const MemoizePath *) inner)->subpath;
+		if (IsA(inner, SubqueryScanPath))
+		{
+			const SubqueryScanPath *sp = (const SubqueryScanPath *) inner;
+
+			if (quals_hold_subplans(sp->path.parent->baserestrictinfo) ||
+				contain_subplans((Node *) sp->path.pathtarget->exprs))
+				return false;
+			inner = sp->subpath;
+			while (IsA(inner, ProjectionPath))
+				inner = ((const ProjectionPath *) inner)->subpath;
+		}
+		if (IsA(inner, LimitPath))
+			inner = ((const LimitPath *) inner)->subpath;
+		while (inner != NULL && (IsA(inner, ProjectionPath) || IsA(inner, SortPath) || IsA(inner, IncrementalSortPath)))
+			inner = IsA(inner, ProjectionPath) ? ((const ProjectionPath *) inner)->subpath :
+				IsA(inner, SortPath) ? ((const SortPath *) inner)->subpath :
+				((const IncrementalSortPath *) inner)->spath.subpath;
+		if (inner == NULL || IsA(inner, GatherPath) || IsA(inner, GatherMergePath))
+			return false;
+		if (quals_hold_subplans(inner->parent->baserestrictinfo) ||
+			contain_subplans((Node *) inner->pathtarget->exprs))
+			return false;
+		return inner->parallel_safe || IsA(inner, IndexPath);
+	}
+}
+
+static bool
+leader_plan(const Path *p, bool probed)
 {
 	if (p->parallel_safe)
 		return true;
 	if (p->parent->reloptkind != RELOPT_BASEREL || quals_hold_subplans(p->parent->baserestrictinfo) ||
 		contain_subplans((Node *) p->pathtarget->exprs))
 		return false;
-	return p->parent->rtekind == RTE_CTE || (IsA(p, SubqueryScanPath) && ((const SubqueryScanPath *) p)->subpath->parallel_safe);
+	if (p->parent->rtekind == RTE_CTE)
+		return true;
+	if (!IsA(p, SubqueryScanPath))
+		return false;
+	if (((const SubqueryScanPath *) p)->subpath->parallel_safe)
+		return true;
+	return probed && probed_subpath_safe(((const SubqueryScanPath *) p)->subpath);
 }
 
 /*
@@ -478,13 +673,15 @@ leader_plan(const Path *p)
  * the columns of the plan it replaces (the pipe reads the lookup rows by their position); NIL when a dimension has none
  */
 static List *
-parallel_safe_children(PlannerInfo *root, List *child_paths)
+parallel_safe_children(PlannerInfo *root, List *child_paths, const SiftAggExt *ext)
 {
 	List	   *safe = NIL;
+	int			d = 0;
 
 	foreach_ptr(Path, child, child_paths)
 	{
-		Path	   *best = leader_plan(child) && child->param_info == NULL ? child : NULL;
+		const bool	probed = ext != NULL && d < ext->ndims && ext->dim[d].probed;
+		Path	   *best = leader_plan(child, probed) && child->param_info == NULL ? child : NULL;
 
 		if (child->parent->lateral_relids != NULL)
 			return NIL;
@@ -493,9 +690,10 @@ parallel_safe_children(PlannerInfo *root, List *child_paths)
 				best = p;
 		if (best != NULL && best->pathtarget != child->pathtarget)
 			best = (Path *) create_projection_path(root, best->parent, best, child->pathtarget);
-		if (best == NULL || !leader_plan(best))
+		if (best == NULL || !leader_plan(best, probed))
 			return NIL;
 		safe = lappend(safe, best);
+		d++;
 	}
 	return safe;
 }
@@ -556,7 +754,7 @@ sift_agg_par_add_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *ser
 
 		if (spec.ext->unnest || spec.ext->series.lo > 0)
 			return "the join expands rows outside the scan";
-		children = parallel_safe_children(root, children);
+		children = parallel_safe_children(root, children, spec.ext);
 		for (int d = 0; d < list_length(children); d++)
 		{
 			const Path *child = list_nth(children, d);
@@ -622,7 +820,7 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 		return why;
 	if (spec->proj != NULL)
 		return "a materialized projection answers it in one process";
-	*child_paths = parallel_safe_children(root, *child_paths);
+	*child_paths = parallel_safe_children(root, *child_paths, spec->ext);
 	if (spec->ext != NULL && (spec->ext->unnest ? spec->is_table || spec->nparts > 0 : !sift_agg_ext_piped(spec->ext)))
 		return "the rows it unnests are made by the process that runs the scan";
 	if (spec->ext != NULL && spec->ext->unnest && !unnest_dims_par(spec->ext))
@@ -665,9 +863,9 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	if (parallel_setup_cost > 0 && debug_parallel_query == DEBUG_PARALLEL_OFF && threads_take(root, rel, &spec, groups))
 		return "the threads of the backend share its scan";
 	pick.topk = spec.topk;
-	pick.rows = rel->rows;
+	pick.rows = unnest_rows(&spec, rel->rows);
 	pick.scan_ms = scan_ms(&spec, sift_agg_granule_rows(root, rel, &spec, groups), rel->rows, groups);
-	pick.serial_ms = pick.scan_ms + (groups >= PAR_COLD_GROUPS ? rel->rows * cold_ns(root, rel, &spec) / 1e6 : 0.0);
+	pick.serial_ms = pick.scan_ms + (groups >= PAR_COLD_GROUPS ? pick.rows * cold_ns(root, rel, &spec) / 1e6 : 0.0);
 	pick.values = false;
 	pick.nkeys = spec.nkeys;
 	for (int j = 0; j < spec.naggs; j++)

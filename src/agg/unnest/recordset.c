@@ -76,7 +76,11 @@ sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 		if (c == f->ord_slot)
 			c++;
 		if (f->fn == SAGG_E_MEMBERS)
+		{
 			f->member[c] = cstring_to_text(strVal(n));
+			f->mkey[c] = VARDATA_ANY(f->member[c]);
+			f->mkeylen[c] = VARSIZE_ANY_EXHDR(f->member[c]);
+		}
 		else
 		{
 			TupleDescInitEntry(f->desc, dc + 1, strVal(n), e->col_kind[c] ? JSONBOID : e->col_type[c], -1, 0);
@@ -89,6 +93,8 @@ sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	{
 		f->type[c] = e->col_type[c];
 		f->present[c] = e->col_kind[c];
+		if (f->fn == SAGG_E_MEMBERS && c != f->ord_slot && f->type[c] != TEXTOID)
+			f->has_late = true;
 		if (!sift_agg_elem_late(e, c))
 			continue;
 		getTypeInputInfo(f->type[c], &typinput, &f->vio[c]);
@@ -192,18 +198,110 @@ recfn_invoke(SiftAggRecFn *f, Datum doc, MemoryContext cx)
 	MemoryContextSwitchTo(old);
 }
 
+static void
+put_jbv_text(SiftVec *v, uint32 k, const JsonbValue *fv)
+{
+	v->valid[k >> 6] |= UINT64CONST(1) << (k & 63);
+	switch (fv->type)
+	{
+		case jbvString:
+			((SiftStrView *) v->data)[k] = sift_vstr_make(fv->val.string.val, (uint32) fv->val.string.len);
+			break;
+		case jbvBool:
+			((SiftStrView *) v->data)[k] = sift_vstr_make(fv->val.boolean ? "true" : "false", fv->val.boolean ? 4 : 5);
+			break;
+		case jbvNumeric:
+		case jbvBinary:
+			{
+				char	   *s = fv->type == jbvNumeric ?
+					DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(fv->val.numeric))) :
+					JsonbToCString(NULL, fv->val.binary.data, fv->val.binary.len);
+				const uint32 len = (uint32) strlen(s);
+
+				((SiftStrView *) v->data)[k] = sift_vstr_make(s, len);
+				if (len <= 12)
+					pfree(s);
+				break;
+			}
+		default:
+			v->valid[k >> 6] &= ~(UINT64CONST(1) << (k & 63));
+			break;
+	}
+}
+
+static const char *
+jbv_cstr(const JsonbValue *fv, char *stack, Size stack_sz, bool *need_free)
+{
+	*need_free = false;
+	switch (fv->type)
+	{
+		case jbvString:
+			if ((Size) fv->val.string.len < stack_sz)
+			{
+				if (fv->val.string.len > 0)
+					memcpy(stack, fv->val.string.val, fv->val.string.len);
+				stack[fv->val.string.len] = '\0';
+				return stack;
+			}
+			*need_free = true;
+			return pnstrdup(fv->val.string.val, fv->val.string.len);
+		case jbvNumeric:
+			*need_free = true;
+			return DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(fv->val.numeric)));
+		case jbvBool:
+			return fv->val.boolean ? "true" : "false";
+		case jbvBinary:
+			*need_free = true;
+			return JsonbToCString(NULL, fv->val.binary.data, fv->val.binary.len);
+		default:
+			return NULL;
+	}
+}
+
+static void
+members_open(SiftAggRecFn *f, Datum doc, MemoryContext cx)
+{
+	MemoryContext old = MemoryContextSwitchTo(cx);
+	Jsonb	   *jb = DatumGetJsonbP(doc);
+	JsonbValue	v;
+
+	if (!JB_ROOT_IS_ARRAY(jb) || JB_ROOT_IS_SCALAR(jb))
+	{
+		MemoryContextSwitchTo(old);
+		recfn_invoke(f, doc, cx);
+		return;
+	}
+	f->jb = jb;
+	f->jrem = JB_ROOT_COUNT(jb);
+	if (f->jrem > 0)
+	{
+		f->jit = JsonbIteratorInit(&jb->root);
+		(void) JsonbIteratorNext(&f->jit, &v, true);
+	}
+	MemoryContextSwitchTo(old);
+}
+
 void
 sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **err)
 {
 	f->ord = 0;
+	f->jb = NULL;
+	f->jit = NULL;
+	f->jrem = 0;
 	if (err == NULL)
 	{
-		recfn_invoke(f, doc, cx);
+		if (f->fn == SAGG_E_MEMBERS)
+			members_open(f, doc, cx);
+		else
+			recfn_invoke(f, doc, cx);
 		return;
 	}
 	SIFT_PG_TRY_QUIET();
 	{
-		recfn_invoke(f, doc, cx);
+		if (f->fn == SAGG_E_MEMBERS)
+			members_open(f, doc, cx);
+		else
+			recfn_invoke(f, doc, cx);
 	}
 	SIFT_PG_CATCH_QUIET();
 	{
@@ -216,6 +314,9 @@ sift_agg_recfn_open(SiftAggRecFn *f, Datum doc, MemoryContext cx, ErrorData **er
 		FlushErrorState();
 		f->rsinfo.setResult = NULL;
 		f->flinfo.fn_extra = NULL;
+		f->jb = NULL;
+		f->jit = NULL;
+		f->jrem = 0;
 	}
 	SIFT_PG_END_TRY_QUIET();
 }
@@ -224,7 +325,8 @@ uint32
 sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 {
 	Tuplestorestate *ts = f->rsinfo.setResult;
-	const uint32 room = ts == NULL ? 0 : Min((uint64) tuplestore_tuple_count(ts), max);
+	const uint32 room = f->fn == SAGG_E_MEMBERS ? Min(f->jrem, max) :
+		ts == NULL ? 0 : Min((uint64) tuplestore_tuple_count(ts), max);
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	uint32		k = 0;
 
@@ -238,47 +340,66 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 	}
 	if (f->fn >= SAGG_E_MEMBERS)
 	{
-		f->val = MemoryContextAlloc(cx, Max(room, 1) * sizeof(Datum));
-		f->val_null = MemoryContextAllocZero(cx, Max(room, 1) * sizeof(bool));
-		f->key = MemoryContextAlloc(cx, Max(room, 1) * sizeof(Datum));
+		f->val = f->fn == SAGG_E_MEMBERS && !f->has_late && !f->need_val ? NULL : MemoryContextAllocZero(cx, Max(room, 1) * sizeof(Datum));
+		f->val_null = f->fn == SAGG_E_MEMBERS && !f->has_late && !f->need_val ? NULL : MemoryContextAllocZero(cx, Max(room, 1) * sizeof(bool));
+		f->key = f->fn >= SAGG_E_EACH ? MemoryContextAlloc(cx, Max(room, 1) * sizeof(Datum)) : NULL;
+		f->elem_jbv = f->fn == SAGG_E_MEMBERS && (f->has_late || f->need_val) ? MemoryContextAlloc(cx, Max(room, 1) * sizeof(JsonbValue)) : NULL;
 	}
-	for (; k < max && ts != NULL && tuplestore_gettupleslot(ts, true, false, f->slot); k++)
+	if (f->fn == SAGG_E_MEMBERS)
 	{
-		slot_getallattrs(f->slot);
-		f->ord++;
-		if (f->ord_slot >= 0)
-			put_cell(cx, &ev[f->ord_slot], INT8OID, k, Int64GetDatum((int64) f->ord), false);
-		if (f->fn == SAGG_E_MEMBERS)
+		for (; k < room; k++)
 		{
-			f->val[k] = datumCopy(f->slot->tts_values[0], false, -1);
-			for (int c = 0; c < f->ncols; c++)
-				if (c != f->ord_slot && f->type[c] == TEXTOID)
-				{
-					bool		isnull;
-					const Datum d = sift_agg_member_text(f->val[k], f->member[c], &isnull);
+			JsonbValue	v;
+			JsonbIteratorToken tok = JsonbIteratorNext(&f->jit, &v, true);
 
-					put_cell(cx, &ev[c], TEXTOID, k, d, isnull);
-				}
-			continue;
+			SIFT_INVARIANT(tok == WJB_ELEM, "direct jsonb_array_elements iterator yields an element");
+			f->ord++;
+			if (f->ord_slot >= 0)
+				put_cell(cx, &ev[f->ord_slot], INT8OID, k, Int64GetDatum((int64) f->ord), false);
+			if (f->elem_jbv != NULL)
+				f->elem_jbv[k] = v;
+			if (v.type == jbvBinary && JsonContainerIsObject(v.val.binary.data))
+				for (int c = 0; c < f->ncols; c++)
+					if (c != f->ord_slot && f->type[c] == TEXTOID)
+					{
+						JsonbValue	fv;
+
+						if (getKeyJsonValueFromContainer(v.val.binary.data, f->mkey[c], f->mkeylen[c], &fv) != NULL && fv.type != jbvNull)
+							put_jbv_text(&ev[c], k, &fv);
+					}
 		}
-		if (f->fn >= SAGG_E_EACH)
+		f->jrem -= k;
+		if (f->jrem == 0)
 		{
-			put_cell(cx, &ev[0], TEXTOID, k, f->slot->tts_values[0], f->slot->tts_isnull[0]);
-			f->key[k] = datumCopy(f->slot->tts_values[0], false, -1);
-			f->val_null[k] = f->slot->tts_isnull[1];
-			f->val[k] = f->val_null[k] ? (Datum) 0 : datumCopy(f->slot->tts_values[1], false, -1);
-			if (f->kind_slot >= 0)
-				put_cell(cx, &ev[f->kind_slot], INT8OID, k, Int64GetDatum(sift_agg_json_type(f->val[k]) == jbvNull ? SIFT_ELEM_KIND_JNULL : SIFT_ELEM_KIND_VALUE), false);
-			continue;
-		}
-		for (int c = 0, dc = 0; c < f->ncols; c++)
-		{
-			if (c == f->ord_slot)
-				continue;
-			put_cell(cx, &ev[c], f->type[c], k, f->present[c] ? Int64GetDatum(1) : f->slot->tts_values[dc], f->present[c] ? false : f->slot->tts_isnull[dc]);
-			dc++;
+			f->jit = NULL;
+			f->jb = NULL;
 		}
 	}
+	else
+		for (; k < max && ts != NULL && tuplestore_gettupleslot(ts, true, false, f->slot); k++)
+		{
+			slot_getallattrs(f->slot);
+			f->ord++;
+			if (f->ord_slot >= 0)
+				put_cell(cx, &ev[f->ord_slot], INT8OID, k, Int64GetDatum((int64) f->ord), false);
+			if (f->fn >= SAGG_E_EACH)
+			{
+				put_cell(cx, &ev[0], TEXTOID, k, f->slot->tts_values[0], f->slot->tts_isnull[0]);
+				f->key[k] = datumCopy(f->slot->tts_values[0], false, -1);
+				f->val_null[k] = f->slot->tts_isnull[1];
+				f->val[k] = f->val_null[k] ? (Datum) 0 : datumCopy(f->slot->tts_values[1], false, -1);
+				if (f->kind_slot >= 0)
+					put_cell(cx, &ev[f->kind_slot], INT8OID, k, Int64GetDatum(sift_agg_json_type(f->val[k]) == jbvNull ? SIFT_ELEM_KIND_JNULL : SIFT_ELEM_KIND_VALUE), false);
+				continue;
+			}
+			for (int c = 0, dc = 0; c < f->ncols; c++)
+			{
+				if (c == f->ord_slot)
+					continue;
+				put_cell(cx, &ev[c], f->type[c], k, f->present[c] ? Int64GetDatum(1) : f->slot->tts_values[dc], f->present[c] ? false : f->slot->tts_isnull[dc]);
+				dc++;
+			}
+		}
 	for (int c = 0; c < f->ncols; c++)
 		ev[c].len = (uint16) Min(k, UINT16_MAX);
 	if (k < max)
@@ -295,13 +416,20 @@ sift_agg_recfn_next(SiftAggRecFn *f, MemoryContext cx, SiftVec *ev, uint32 max)
 uint32
 sift_agg_recfn_call(SiftAggRecFn *f, Datum doc, MemoryContext cx, SiftVec *ev, ErrorData **err)
 {
+	uint32		max;
+
 	sift_agg_recfn_open(f, doc, cx, err);
-	return sift_agg_recfn_next(f, cx, ev, f->rsinfo.setResult == NULL ? 0 : (uint32) tuplestore_tuple_count(f->rsinfo.setResult) + 1);
+	max = f->fn == SAGG_E_MEMBERS ? f->jrem :
+		f->rsinfo.setResult == NULL ? 0 : (uint32) tuplestore_tuple_count(f->rsinfo.setResult) + 1;
+	return sift_agg_recfn_next(f, cx, ev, max);
 }
 
 void
 sift_agg_recfn_free(SiftAggRecFn *f)
 {
+	f->jb = NULL;
+	f->jit = NULL;
+	f->jrem = 0;
 	FreeExprContext(f->econtext, true);
 	ExecDropSingleTupleTableSlot(f->slot);
 }
@@ -334,30 +462,54 @@ json_cast_error(SiftAggRecFn *f, Datum value, MemoryContext cx)
 }
 
 static void
-put_text_cast(SiftAggRecFn *f, int c, uint32 k, MemoryContext cx, SiftVec *ev, Datum value, ErrorData **error)
+put_cstr_cast(SiftAggRecFn *f, int c, uint32 k, MemoryContext cx, SiftVec *ev, const char *cstr, ErrorData **error)
 {
 	ErrorSaveContext es = {.type = T_ErrorSaveContext,.details_wanted = true};
 	Datum		out;
 
-	if (InputFunctionCallSafe(&f->vin[c], TextDatumGetCString(value), f->vio[c], -1, (Node *) &es, &out))
+	if (InputFunctionCallSafe(&f->vin[c], unconstify(char *, cstr), f->vio[c], -1, (Node *) &es, &out))
 		put_cell(cx, &ev[c], f->type[c], k, out, false);
 	else if (*error == NULL)
 		*error = es.error_data;
+}
+
+static void
+put_text_cast(SiftAggRecFn *f, int c, uint32 k, MemoryContext cx, SiftVec *ev, Datum value, ErrorData **error)
+{
+	put_cstr_cast(f, c, k, cx, ev, TextDatumGetCString(value), error);
 }
 
 /* every cast column of member k: one that raises leaves its own cell NULL and the others theirs, its error the member's when it is the first */
 static void
 member_casts(SiftAggRecFn *f, uint32 k, MemoryContext cx, SiftVec *ev, ErrorData **error)
 {
-	for (int c = 0; c < f->ncols; c++)
-		if (c != f->ord_slot && f->type[c] != TEXTOID)
-		{
-			bool		isnull;
-			const Datum t = sift_agg_member_text(f->val[k], f->member[c], &isnull);
+	const JsonbValue *ev_jbv = f->elem_jbv != NULL ? &f->elem_jbv[k] : NULL;
 
-			if (!isnull)
-				put_text_cast(f, c, k, cx, ev, t, error);
-		}
+	if (ev_jbv != NULL && ev_jbv->type == jbvBinary && JsonContainerIsObject(ev_jbv->val.binary.data))
+		for (int c = 0; c < f->ncols; c++)
+			if (c != f->ord_slot && f->type[c] != TEXTOID)
+			{
+				JsonbValue	fv;
+
+				if (getKeyJsonValueFromContainer(ev_jbv->val.binary.data, f->mkey[c], f->mkeylen[c], &fv) != NULL && fv.type != jbvNull)
+				{
+					char		stack[256];
+					bool		need_free;
+					const char *cstr = jbv_cstr(&fv, stack, sizeof(stack), &need_free);
+
+					if (cstr != NULL)
+					{
+						put_cstr_cast(f, c, k, cx, ev, cstr, error);
+						if (need_free)
+							pfree(unconstify(char *, cstr));
+					}
+				}
+			}
+	if ((f->need_val || *error != NULL) && ev_jbv != NULL && f->val != NULL)
+	{
+		f->val[k] = JsonbPGetDatum(JsonbValueToJsonb(unconstify(JsonbValue *, ev_jbv)));
+		f->val_null[k] = false;
+	}
 }
 
 enum jbvType

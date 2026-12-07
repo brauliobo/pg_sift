@@ -61,7 +61,7 @@ array_elems(const UnStream *st, ArrayIterator it, SiftVec *ev, MemoryContext cx)
 static uint32
 emit_chunk(UnRun *u, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late)
 {
-	return sift_un_emit_chunk(&u->em, fact, ev, keep, nel, row, late);
+	return sift_un_emit_chunk_batched(&u->hb, &u->em, fact, ev, keep, nel, row, late);
 }
 
 /* read p of row from its heap row: member column p, then (p - ncols) the value of a key whose cast raised in the batch, which raises */
@@ -179,6 +179,7 @@ heap_next(UnRun *u, HeapElems *h, SiftVec *ev)
 static void
 emit_late_row(UnRun *u, const SiftVec *fact, const SiftVec *ev, uint32 row, ErrorData *const *read, ErrorData *err, SiftUnFnAt at)
 {
+	sift_un_pair_buf_flush(&u->hb, &u->em, fact);
 	sift_un_emit_late_row(&u->em, fact, ev, row, read, err, at);
 }
 
@@ -234,11 +235,7 @@ heap_emit(UnRun *u, const SiftVec *fact, uint32 row)
 	uint32		kept;
 
 	if (heap_chunks(u, fact, row, NULL, false, ev, &kept) && u->x->elem.left && kept == 0)
-	{
-		u->pidx[0] = row;
-		u->eidx[0] = SIFT_GATHER_NONE;
-		sift_f2_unnest_emit_pairs(u, fact, ev, 1);
-	}
+		sift_un_pair_buf_push(&u->hb, &u->em, fact, NULL, row, SIFT_GATHER_NONE);
 }
 
 /* a heap row: whole, the row is its one pair with no element (a row of tests) */
@@ -267,7 +264,10 @@ heap_row_run(void *arg)
 	const HeapRow *hr = arg;
 
 	if (!hr->whole)
+	{
 		heap_emit(hr->u, hr->fact, hr->row);
+		sift_un_pair_buf_flush(&hr->u->hb, &hr->u->em, hr->fact);
+	}
 	else
 	{
 		hr->u->pidx[0] = hr->row;
@@ -308,9 +308,24 @@ heap_pairs(UnRun *u, const SiftVec *fact, uint32 row, ErrorData *const *read, bo
 	HeapRow		hr = {u, fact, row, read, whole};
 
 	if (read == NULL)
-		heap_row_run(&hr);
-	else if (heap_reaches(&hr) && late_reads(&hr, read, on))
-		sift_agg_pipe_gated(u->pipe, &g, heap_row_run, &hr);
+	{
+		if (whole)
+			sift_un_pair_buf_push(&u->hb, &u->em, fact, NULL, row, SIFT_GATHER_NONE);
+		else
+			heap_emit(u, fact, row);
+	}
+	else
+	{
+		sift_un_pair_buf_flush(&u->hb, &u->em, fact);
+		if (heap_reaches(&hr) && late_reads(&hr, read, on))
+			sift_agg_pipe_gated(u->pipe, &g, heap_row_run, &hr);
+	}
+}
+
+void
+sift_f2_unnest_heap_flush(UnRun *u, const SiftVec *fact)
+{
+	sift_un_pair_buf_flush(&u->hb, &u->em, fact);
 }
 
 /* a row whose array the index cannot hold: the array of its heap row taken apart, the error of a read of its members held for its pairs (heap_pairs) when it has a lateral relation */

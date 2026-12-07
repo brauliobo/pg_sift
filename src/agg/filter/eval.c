@@ -12,6 +12,7 @@
 #include "common/hashfn.h"
 #include "utils/fmgrprotos.h"
 #include "utils/numeric.h"
+#include "core/scan_types.h"
 #include "core/wide_datum.h"
 
 static inline bool
@@ -54,10 +55,24 @@ str_bytes(const SiftStrView *s)
 	return s->len <= 12 ? s->prefix : (const uint8 *) s->u.ptr;
 }
 
-static inline bool
-str_equal(const SiftStrView *s, const uint8 *b, uint32 len)
+static inline void
+str_cell(const SiftVec *v, uint32 r, const uint8 **bytes, uint32 *len)
 {
-	return s->len == len && (len == 0 || memcmp(str_bytes(s), b, len) == 0);
+	if (v->type == SVEC_DICT32)
+	{
+		const SiftGranuleDict *d = v->dict;
+		const uint32 code = ((const uint32 *) v->data)[r];
+
+		*bytes = (const uint8 *) (d->bytes + d->off[code]);
+		*len = d->off[code + 1] - d->off[code];
+		return;
+	}
+	{
+		const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+
+		*bytes = str_bytes(s);
+		*len = s->len;
+	}
 }
 
 static SiftPredValue
@@ -71,9 +86,11 @@ pred_value(const SiftVec *v, uint32 r, SiftPredKind kind)
 		return (SiftPredValue) {.num = ((const Datum *) v->data)[r]};
 	if (kind == SPK_STR)
 	{
-		const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+		const uint8 *bytes;
+		uint32		len;
 
-		return (SiftPredValue) {.s = {str_bytes(s), s->len}};
+		str_cell(v, r, &bytes, &len);
+		return (SiftPredValue) {.s = {bytes, len}};
 	}
 	return (SiftPredValue) {.i = int_at(v, r)};
 }
@@ -242,11 +259,15 @@ pred_holds(const SiftPred *p, const SiftVec *v, uint32 r)
 		return op_holds(p->op, sift_i64_cmp(int_at(v, r), p->i));
 	if (p->kind == SPK_F64)
 		return op_holds(p->op, sift_f8_cmp(((const double *) v->data)[r], p->f));
-	const SiftStrView *s = &((const SiftStrView *) v->data)[r];
+	{
+		const uint8 *bytes;
+		uint32		len;
 
-	if (p->op == SPO_LIKE)
-		return sift_like_shape_holds(p->like, &p->needle, str_bytes(s), s->len);
-	return str_equal(s, p->s.bytes, p->s.len) == (p->op == SPO_EQ);
+		str_cell(v, r, &bytes, &len);
+		if (p->op == SPO_LIKE)
+			return sift_like_shape_holds(p->like, &p->needle, bytes, len);
+		return (len == p->s.len && (len == 0 || memcmp(bytes, p->s.bytes, len) == 0)) == (p->op == SPO_EQ);
+	}
 }
 
 bool

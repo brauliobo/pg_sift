@@ -7,14 +7,19 @@
 #include <stdalign.h>
 
 #include "optimizer/optimizer.h"
+#include "utils/datum.h"
 #include "utils/float.h"
+#include "utils/lsyscache.h"
+#include "utils/memutils.h"
 
 #include "agg/datum.h"
 #include "agg/engine.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/late.h"
 #include "agg/unnest/pairs.h"
+#include "agg/vexpr/str.h"
 #include "agg/vexpr/vexpr.h"
+#include "core/memtrack.h"
 #include "core/popcount.h"
 
 #define SIFT_UN_SLOTS	(SIFT_VEXPR_MAX_REGS + SIFT_UN_ELEMS_MAX)
@@ -595,5 +600,126 @@ sift_un_emit_chunk(const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev,
 		}
 	if (m > 0)
 		sift_un_emit_pairs(em, fact, ev, m);
+	return sift_unnest_count_bits(keep, 0, nel);
+}
+
+static void
+pair_buf_init(SiftUnPairBuf *buf, const SiftUnEmit *em)
+{
+	MemoryContext old;
+
+	buf->cx = sift_mem_allocset_create(GetMemoryChunkContext(em->pipe), "sift unnest pair buf");
+	buf->str_cx = sift_mem_allocset_create(buf->cx, "sift unnest pair buf strings");
+	buf->nel = em->nel;
+	buf->n = 0;
+	old = MemoryContextSwitchTo(buf->cx);
+	for (int c = 0; c < em->nel; c++)
+	{
+		const SiftVecType t = em->pipe->type[em->ncols + c];
+		const size_t w = sift_gather_width(t);
+
+		buf->data[c] = MemoryContextAllocAligned(buf->cx, SIFT_VEC_LEN * w + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+		buf->valid[c] = MemoryContextAllocZero(buf->cx, SIFT_VEC_WORDS * sizeof(uint64));
+		buf->typid[c] = em->spec->ext->elem.col_type[c];
+		if (t == SVEC_DATUM)
+			get_typlenbyval(buf->typid[c], &buf->typlen[c], &buf->typbyval[c]);
+		buf->ev[c] = (SiftVec) {.data = buf->data[c],.valid = buf->valid[c],.all_valid = false,.dense = true,.type = t,
+			.typid = t == SVEC_DATUM ? buf->typid[c] : InvalidOid,.typlen = buf->typlen[c],.typbyval = buf->typbyval[c]};
+	}
+	MemoryContextSwitchTo(old);
+	buf->init = true;
+}
+
+void
+sift_un_pair_buf_free(SiftUnPairBuf *buf)
+{
+	if (!buf->init)
+		return;
+	MemoryContextDelete(buf->cx);
+	*buf = (SiftUnPairBuf) {0};
+}
+
+void
+sift_un_pair_buf_flush(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact)
+{
+	if (!buf->init || buf->n == 0)
+		return;
+	memcpy(em->pidx, buf->pidx, buf->n * sizeof(uint32));
+	memcpy(em->eidx, buf->eidx, buf->n * sizeof(uint32));
+	for (int c = 0; c < buf->nel; c++)
+		buf->ev[c].len = (uint16) buf->n;
+	sift_un_emit_pairs(em, fact, buf->ev, buf->n);
+	buf->n = 0;
+	for (int c = 0; c < buf->nel; c++)
+		memset(buf->valid[c], 0, SIFT_VEC_WORDS * sizeof(uint64));
+	MemoryContextReset(buf->str_cx);
+}
+
+void
+sift_un_pair_buf_push(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, uint32 row, uint32 k)
+{
+	uint32		dst;
+
+	if (!buf->init)
+		pair_buf_init(buf, em);
+	if (buf->n == SIFT_VEC_LEN)
+		sift_un_pair_buf_flush(buf, em, fact);
+	dst = buf->n++;
+	buf->pidx[dst] = row;
+	if (k == SIFT_GATHER_NONE)
+	{
+		buf->eidx[dst] = SIFT_GATHER_NONE;
+		return;
+	}
+	buf->eidx[dst] = dst;
+	for (int c = 0; c < buf->nel; c++)
+	{
+		const SiftVec *src = &ev[c];
+		const bool	ok = src->all_valid || (src->valid != NULL && ((src->valid[k >> 6] >> (k & 63)) & 1));
+		const SiftVecType t = buf->ev[c].type;
+
+		if (!ok)
+			continue;
+		buf->valid[c][dst >> 6] |= UINT64CONST(1) << (dst & 63);
+		if (t == SVEC_STRVIEW)
+		{
+			SiftStrView sv = ((const SiftStrView *) src->data)[k];
+
+			if (sv.len > 12)
+			{
+				char	   *copy = MemoryContextAlloc(buf->str_cx, sv.len);
+
+				memcpy(copy, sift_vstr_bytes(&sv), sv.len);
+				sv = sift_vstr_make(copy, sv.len);
+			}
+			((SiftStrView *) buf->data[c])[dst] = sv;
+		}
+		else if (t == SVEC_DATUM && !buf->typbyval[c])
+		{
+			MemoryContext old = MemoryContextSwitchTo(buf->str_cx);
+
+			((Datum *) buf->data[c])[dst] = datumCopy(((const Datum *) src->data)[k], false, buf->typlen[c]);
+			MemoryContextSwitchTo(old);
+		}
+		else
+		{
+			const size_t w = sift_gather_width(t);
+
+			memcpy((char *) buf->data[c] + (size_t) dst * w, (const char *) src->data + (size_t) k * w, w);
+		}
+	}
+}
+
+uint32
+sift_un_emit_chunk_batched(SiftUnPairBuf *buf, const SiftUnEmit *em, const SiftVec *fact, const SiftVec *ev, const uint64 *keep, uint32 nel, uint32 row, ErrorData *const *late)
+{
+	for (uint32 k = 0; k < nel; k++)
+		if (late != NULL && late[k] != NULL)
+		{
+			sift_un_pair_buf_flush(buf, em, fact);
+			emit_late_pair(em, fact, ev, row, k, late[k]);
+		}
+		else if (keep == NULL || ((keep[k >> 6] >> (k & 63)) & 1))
+			sift_un_pair_buf_push(buf, em, fact, ev, row, k);
 	return sift_unnest_count_bits(keep, 0, nel);
 }

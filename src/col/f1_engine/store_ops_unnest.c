@@ -618,6 +618,8 @@ sift_f1_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	u->hqual = sift_f1_unnest_heap_qual(u);
 	for (int s = 0; s < u->nst; s++)
 		stream_open(u, s);
+	if (u->st[0].rec != NULL)
+		u->st[0].rec->need_val = u->x->late_where != NIL;
 	u->probe = u->st[0].rec != NULL ? sift_agg_late_probe_open(u->x->late_probe, u->x->late_where, u->estate, u->st[0].rec) : NULL;
 	foreach_ptr(Var, v, pull_var_clause((Node *) u->x->late_probe, 0))
 		if (v->varno != INNER_VAR)
