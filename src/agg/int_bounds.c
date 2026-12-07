@@ -7,8 +7,11 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
+#include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
+#include "datatype/timestamp.h"
+#include "fmgr.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
@@ -16,6 +19,7 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
+#include "utils/datetime.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
@@ -331,4 +335,108 @@ agg_series_raises(List *args)
 	Node	   *step = list_length(args) == 3 ? lthird(args) : NULL;
 
 	return (t != INT4OID && t != INT8OID) || (step != NULL && !agg_int_const_in(step, 1, PG_INT64_MAX, false) && !agg_int_const_in(step, PG_INT64_MIN, -1, false));
+}
+
+bool
+agg_const_iso_date(const Node *n, DateADT *out, bool *is_null)
+{
+	static const int mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	const Const *c;
+	const text *t;
+	const char *p;
+	int			len,
+				y = 0,
+				m,
+				d,
+				maxd;
+
+	if (n == NULL || !IsA(n, Const))
+		return false;
+	c = (const Const *) n;
+	if (c->constisnull)
+	{
+		if (c->consttype >= FirstNormalObjectId)
+			return false;
+		if (is_null != NULL)
+			*is_null = true;
+		return true;
+	}
+	if (c->consttype != TEXTOID)
+		return false;
+	t = DatumGetTextPP(c->constvalue);
+	len = VARSIZE_ANY_EXHDR(t);
+	p = VARDATA_ANY(t);
+	if (len != 10 || p[4] != '-' || p[7] != '-')
+		return false;
+	for (int i = 0; i < 10; i++)
+	{
+		if (i == 4 || i == 7)
+			continue;
+		if (p[i] < '0' || p[i] > '9')
+			return false;
+	}
+	for (int i = 0; i < 4; i++)
+		y = y * 10 + (p[i] - '0');
+	m = (p[5] - '0') * 10 + (p[6] - '0');
+	d = (p[8] - '0') * 10 + (p[9] - '0');
+	if (y < 1 || y > 9999 || m < 1 || m > 12 || d < 1)
+		return false;
+	maxd = mdays[m - 1] + (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0));
+	if (d > maxd)
+		return false;
+	if (is_null != NULL)
+		*is_null = false;
+	if (out != NULL)
+		*out = (DateADT) (date2j(y, m, d) - POSTGRES_EPOCH_JDATE);
+	return true;
+}
+
+bool
+agg_iso_date_cast_bounds(const CoerceViaIO *c, DateADT *lo_out, DateADT *hi_out, bool *has_date)
+{
+	const Node *arg;
+	DateADT		lo = PG_INT32_MAX,
+				hi = PG_INT32_MIN,
+				d;
+	bool		any = false,
+				isnull = false;
+
+	if (c == NULL || c->resulttype != DATEOID)
+		return false;
+	arg = (const Node *) c->arg;
+	if (agg_const_iso_date(arg, &d, &isnull))
+	{
+		if (!isnull)
+			lo = hi = d, any = true;
+		if (has_date != NULL)
+			*has_date = any;
+		if (any && lo_out != NULL)
+			*lo_out = lo;
+		if (any && hi_out != NULL)
+			*hi_out = hi;
+		return true;
+	}
+	if (arg == NULL || !IsA(arg, CaseExpr))
+		return false;
+	foreach_node(CaseWhen, w, ((const CaseExpr *) arg)->args)
+	{
+		if (!agg_const_iso_date((const Node *) w->result, &d, &isnull))
+			return false;
+		if (!isnull)
+			lo = Min(lo, d), hi = Max(hi, d), any = true;
+	}
+	if (((const CaseExpr *) arg)->defresult != NULL)
+	{
+		if (!agg_const_iso_date((const Node *) ((const CaseExpr *) arg)->defresult, &d, &isnull))
+			return false;
+		if (!isnull)
+			lo = Min(lo, d), hi = Max(hi, d), any = true;
+	}
+	if (has_date != NULL)
+		*has_date = any;
+	if (any && lo_out != NULL)
+		*lo_out = lo;
+	if (any && hi_out != NULL)
+		*hi_out = hi;
+	return true;
 }

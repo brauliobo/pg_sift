@@ -8,6 +8,8 @@
 
 #include "nodes/nodes.h"
 #include "nodes/pg_list.h"
+#include "nodes/primnodes.h"
+#include "utils/date.h"
 
 /*
  * The function named name (int4pl, int48mul, int8um, int2abs) is an integer operation that may overflow its type for the arguments args, of the rows the conditions quals (an AND or a list
@@ -31,5 +33,9 @@ extern bool agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 
 extern bool agg_extract_date_range(List *args, Node *quals, List *rtable, int64 *lo, int64 *hi);
 /* true when date operation name(args...) cannot raise for values admitted by quals/CTE VALUES */
 extern bool agg_date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
+/* true when n is NULL or a 10-byte TEXTOID Const matching strict ISO YYYY-MM-DD (valid calendar date 0001..9999) */
+extern bool agg_const_iso_date(const Node *n, DateADT *out, bool *is_null);
+/* true when CoerceViaIO c casts NULL or strict ISO YYYY-MM-DD Const / CaseExpr branches to DATEOID; computes [lo_out, hi_out] if any non-null branch */
+extern bool agg_iso_date_cast_bounds(const CoerceViaIO *c, DateADT *lo_out, DateADT *hi_out, bool *has_date);
 
 #endif

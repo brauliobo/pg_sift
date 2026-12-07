@@ -346,6 +346,90 @@ FROM unnest(ARRAY['h4_f', 'h4_ft']) tbl, (VALUES
 ) v(label, q) ORDER BY 1;
 DROP TABLE h4_setop_d;
 
+-- 7. Sound DateStyle-independent CoerceViaIO(DATEOID, CaseExpr(TEXTOID)) in shared AS MATERIALIZED CTE
+CREATE TABLE h4_iso_f (id int PRIMARY KEY, g int NOT NULL, event_date date NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO h4_iso_f SELECT i, 1 + i % 3, date '2024-06-01' + (i % 150) FROM generate_series(1, 500) i;
+CREATE INDEX h4_iso_f_col ON h4_iso_f USING sift_col (id, g, event_date);
+CREATE TABLE h4_iso_ft (LIKE h4_iso_f INCLUDING DEFAULTS) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO h4_iso_ft SELECT * FROM h4_iso_f;
+VACUUM (FREEZE, ANALYZE) h4_iso_f, h4_iso_ft;
+
+CREATE FUNCTION h4_iso_pos(ds text, tbl text)
+RETURNS TABLE (datestyle text, src text, rows_on bigint, diff bigint, agg_plan bool, cte_scan bool) LANGUAGE plpgsql AS $$
+DECLARE q text;
+BEGIN
+	EXECUTE 'SET LOCAL DateStyle = ' || quote_literal(ds);
+	q := format($q$
+		WITH periods(k, shift) AS (VALUES ('cur', interval '0 days'), ('prev', interval '7 days')),
+		c AS MATERIALIZED (
+			SELECT e.g,
+			       CAST((CAST((CASE WHEN e.event_date >= '2024-06-20' AND e.event_date <= '2024-09-21'
+			                        THEN '2024-06-20' ELSE NULL END) AS date) + p.shift) AS date) AS d
+			FROM %s e CROSS JOIN periods p
+		)
+		SELECT 1 AS arm, g, d, count(*) FROM c WHERE g = 1 GROUP BY g, d
+		UNION ALL
+		SELECT 2 AS arm, g, d, count(*) FROM c WHERE g = 2 GROUP BY g, d
+	$q$, tbl);
+	RETURN QUERY SELECT ds, tbl, p.rows_on, p.diff, h4_has_plan(q, 'Sift Aggregate'), h4_has_plan(q, 'CTE Scan')
+	FROM h4_parity(q) p;
+END $$;
+
+SELECT (h4_iso_pos(ds, tbl)).*
+FROM unnest(ARRAY['ISO, MDY', 'SQL, DMY', 'Postgres, DMY', 'German, YMD']) ds,
+     unnest(ARRAY['h4_iso_f', 'h4_iso_ft']) tbl
+ORDER BY 1, 2;
+
+SELECT tbl || ':' || label AS case_name,
+       h4_has_plan(format(q, tbl), 'CTE Scan') AS stays_materialized,
+       h4_outcome(format(q, tbl), true) = h4_outcome(format(q, tbl), false) AS same,
+       h4_outcome(format(q, tbl), true) AS outcome
+FROM unnest(ARRAY['h4_iso_f', 'h4_iso_ft']) tbl, (VALUES
+	('bad_text_22007',
+	 $q$WITH periods(k, shift) AS (VALUES ('cur', interval '0 days')),
+	    c AS MATERIALIZED (
+	      SELECT e.g, CAST((CAST((CASE WHEN e.event_date >= '2024-06-20' AND e.event_date <= '2024-09-21' THEN 'not-a-date' ELSE NULL END) AS date) + p.shift) AS date) AS d
+	      FROM %s e CROSS JOIN periods p
+	    )
+	    SELECT 1 AS arm, g, count(*) FROM c WHERE g = -999 GROUP BY g
+	    UNION ALL SELECT 2, g, count(d) FROM c WHERE g = -999 GROUP BY g$q$),
+	('feb_30_22008',
+	 $q$WITH periods(k, shift) AS (VALUES ('cur', interval '0 days')),
+	    c AS MATERIALIZED (
+	      SELECT e.g, CAST((CAST((CASE WHEN e.event_date >= '2024-06-20' AND e.event_date <= '2024-09-21' THEN '2024-02-30' ELSE NULL END) AS date) + p.shift) AS date) AS d
+	      FROM %s e CROSS JOIN periods p
+	    )
+	    SELECT 1 AS arm, g, count(*) FROM c WHERE g = -999 GROUP BY g
+	    UNION ALL SELECT 2, g, count(d) FROM c WHERE g = -999 GROUP BY g$q$),
+	('nonleap_feb29_22008',
+	 $q$WITH periods(k, shift) AS (VALUES ('cur', interval '0 days')),
+	    c AS MATERIALIZED (
+	      SELECT e.g, CAST((CAST((CASE WHEN e.event_date >= '2024-06-20' AND e.event_date <= '2024-09-21' THEN '2023-02-29' ELSE NULL END) AS date) + p.shift) AS date) AS d
+	      FROM %s e CROSS JOIN periods p
+	    )
+	    SELECT 1 AS arm, g, count(*) FROM c WHERE g = -999 GROUP BY g
+	    UNION ALL SELECT 2, g, count(d) FROM c WHERE g = -999 GROUP BY g$q$),
+	('year_zero_22008',
+	 $q$WITH periods(k, shift) AS (VALUES ('cur', interval '0 days')),
+	    c AS MATERIALIZED (
+	      SELECT e.g, CAST((CAST((CASE WHEN e.event_date >= '2024-06-20' AND e.event_date <= '2024-09-21' THEN '0000-01-01' ELSE NULL END) AS date) + p.shift) AS date) AS d
+	      FROM %s e CROSS JOIN periods p
+	    )
+	    SELECT 1 AS arm, g, count(*) FROM c WHERE g = -999 GROUP BY g
+	    UNION ALL SELECT 2, g, count(d) FROM c WHERE g = -999 GROUP BY g$q$),
+	('raising_when_22012',
+	 $q$WITH periods(k, shift) AS (VALUES ('cur', interval '0 days')),
+	    c AS MATERIALIZED (
+	      SELECT e.g, CAST((CASE WHEN 1 / (e.id - 1) > 0 THEN '2024-06-20' END::date + p.shift) AS date) AS d
+	      FROM %s e CROSS JOIN periods p
+	    )
+	    SELECT 1 AS arm, g, count(*) FROM c WHERE g = -999 GROUP BY g
+	    UNION ALL SELECT 2, g, count(d) FROM c WHERE g = -999 GROUP BY g$q$)
+) v(label, q) ORDER BY 1;
+
+DROP FUNCTION h4_iso_pos(text, text);
+DROP TABLE h4_iso_f, h4_iso_ft;
+
 RESET enable_indexonlyscan;
 RESET enable_indexscan;
 RESET enable_bitmapscan;

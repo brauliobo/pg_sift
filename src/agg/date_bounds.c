@@ -310,6 +310,15 @@ date_in_range_depth(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, Li
 		return ce->defresult == NULL ||
 			date_in_range_depth((Node *) ce->defresult, lo, hi, allow_inf, quals, rtable, depth + 1);
 	}
+	if (IsA(n, CoerceViaIO))
+	{
+		DateADT		clo,
+					chi;
+		bool		has_d = false;
+
+		return depth < 4 && agg_iso_date_cast_bounds((const CoerceViaIO *) n, &clo, &chi, &has_d) &&
+			(!has_d || (clo >= lo && chi <= hi));
+	}
 	if (IsA(n, FuncExpr) && list_length(((FuncExpr *) n)->args) == 1 &&
 		(((FuncExpr *) n)->funcid == F_DATE_TIMESTAMPTZ || ((FuncExpr *) n)->funcid == F_DATE_TIMESTAMP))
 	{

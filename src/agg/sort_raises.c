@@ -44,6 +44,8 @@ compare_raises(Oid type, const SortGroupClause *sgc)
 bool
 agg_cast_raises(const CoerceViaIO *c)
 {
+	if (c->resulttype == DATEOID && agg_iso_date_cast_bounds(c, NULL, NULL, NULL))
+		return false;
 	return c->resulttype != TEXTOID || !builtin_scalar(exprType((const Node *) c->arg));
 }
 
