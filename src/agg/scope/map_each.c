@@ -870,9 +870,21 @@ slot_vals_equal(const List *a, const List *b)
 bool
 sift_agg_scope_map_each_finalize(ScopePlan *p)
 {
+	int			d1m = -1;
+
 	if (!p->spec.map_each)
 		return true;
 	if (p->spec.naggs > 32 || (p->has_map_distinct_ent && !p->layout.has_entity_month))
+		return false;
+	for (int m = 0; m < p->layout.nmeas; m++)
+		if (p->layout.meas_key[m][0] != '\0' && ((p->layout.bin_meas >> m) & 1) != 0)
+		{
+			d1m = m;
+			break;
+		}
+	if (p->has_map_distinct_ent && !p->spec.by_member &&
+		(p->spec.has_dim_usage || p->spec.nmap_active > 1 || d1m < 0 || p->spec.map_slots[0] != d1m) &&
+		!sift_agg_scope_windows_whole_units(p))
 		return false;
 	p->spec.map_slot_vals = NIL;
 	if (p->spec.nmap_groups > 0)

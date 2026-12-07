@@ -358,12 +358,14 @@ span_bounds(Oid time_type, const PeriodSpan *s, Node **lo_out, Node **hi_out)
 
 /* Refine each initial period span across all period_exprs (VALUES columns + multi-arm CASE / derived labels); 1 ok, 0 fail */
 static int
-refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_proc, List **refined_spans_out, List **refined_labels_out)
+refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_proc,
+			   List **refined_spans_out, List **refined_labels_out, List **refined_rows_out)
 {
 	const int	max_p = sift_limit(scope_periods, SCOPE_PERIODS_MAX);
 	const Oid	time_type = p->spec.time_type;
 	List	   *out_spans = NIL,
-			   *out_labels = NIL;
+			   *out_labels = NIL,
+			   *out_rows = NIL;
 
 	foreach_ptr(PeriodSpan, s0, spans)
 	{
@@ -412,12 +414,59 @@ refine_periods(const ScopePlan *p, const List *rows, const List *spans, Oid cmp_
 		}
 		out_spans = list_concat(out_spans, cur_spans);
 		out_labels = list_concat(out_labels, cur_labels);
+		for (int k = 0; k < list_length(cur_spans); k++)
+			out_rows = lappend(out_rows, unconstify(List *, vrow));
 		if (list_length(out_spans) > max_p)
 			return 0;
 	}
 	*refined_spans_out = out_spans;
 	*refined_labels_out = out_labels;
+	if (refined_rows_out != NULL)
+		*refined_rows_out = out_rows;
 	return out_spans != NIL ? 1 : 0;
+}
+
+static bool
+assign_period_shifts(ScopePlan *p, const List *period_rows)
+{
+	if (p->period_shift_var == NULL)
+		return true;
+	if (p->period_rel == NULL || period_rows == NIL || list_length(period_rows) != p->spec.nperiods)
+		return false;
+	for (int i = 0; i < p->spec.nperiods; i++)
+	{
+		const List *vrow = (const List *) list_nth(period_rows, i);
+		const int	att = p->period_shift_var->varattno;
+		const Node *ivn = (vrow != NIL && att > 0 && att <= list_length(vrow)) ? list_nth(vrow, att - 1) : NULL;
+		const Const *ivc;
+		const Interval *raw;
+
+		if (ivn == NULL || !IsA(ivn, Const))
+			return false;
+		ivc = (const Const *) ivn;
+		if (ivc->constisnull || ivc->consttype != INTERVALOID)
+			return false;
+		raw = DatumGetIntervalP(ivc->constvalue);
+		if (INTERVAL_NOT_FINITE(raw))
+			return false;
+		if (p->period_shift_neg)
+		{
+			if (raw->month == PG_INT32_MIN || raw->day == PG_INT32_MIN || raw->time == PG_INT64_MIN)
+				return false;
+			p->spec.period_shift_months[i] = -raw->month;
+			p->spec.period_shift_days[i] = -raw->day;
+			p->spec.period_shift_time[i] = -raw->time;
+		}
+		else
+		{
+			p->spec.period_shift_months[i] = raw->month;
+			p->spec.period_shift_days[i] = raw->day;
+			p->spec.period_shift_time[i] = raw->time;
+		}
+	}
+	p->spec.has_period_shift = true;
+	p->spec.month_shifted = true;
+	return true;
 }
 
 /* The windows of each period after those of the WHERE, the same strategies for every period; the arms of an OR never meet, and no two periods have the same labels */
@@ -445,6 +494,8 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 		PeriodSpan	s0 = {0},
 					norm = {0};
 
+		if (p->period_shift_var != NULL)
+			return false;
 		if (p->period_exprs == NIL)
 			return true;
 		if (p->leaf != NULL || p->ndim_rels > 0 || p->layout.time_col == 0 || !OidIsValid(p->spec.time_type) ||
@@ -511,41 +562,47 @@ sift_agg_scope_compile_periods(ScopePlan *p)
 	if (p->period_rel != NULL && p->period_or != NULL && !redundant_or_implies(p, spans, cmp_proc))
 		return false;
 refine_only:
-	if (has_case)
 	{
-		List	   *r_spans = NIL,
-				   *r_labels = NIL;
+		List	   *period_rows = rows;
 
-		if (!plain_period_strats || refine_periods(p, rows, spans, cmp_proc, &r_spans, &r_labels) == 0)
-			return false;
-		lo = hi = NIL;
-		foreach_ptr(PeriodSpan, rs, r_spans)
+		if (has_case)
 		{
-			Node	   *rlo,
-					   *rhi;
+			List	   *r_spans = NIL,
+					   *r_labels = NIL,
+					   *r_rows = NIL;
 
-			span_bounds(p->spec.time_type, rs, &rlo, &rhi);
-			lo = list_concat(lo, list_concat_copy(shared_lo, list_make1(rlo)));
-			hi = list_concat(hi, list_concat_copy(shared_hi, list_make1(rhi)));
-		}
-		first_lo = list_make1_int(BTGreaterEqualStrategyNumber);
-		first_hi = list_make1_int(BTLessEqualStrategyNumber);
-		labels = r_labels;
-		periods = r_spans;
-	}
-	for (int i = 0; i < list_length(periods); i++)
-		for (int j = 0; j < i; j++)
-			if (sift_agg_scope_period_same_labels(list_nth(labels, i), list_nth(labels, j)))
+			if (!plain_period_strats || refine_periods(p, rows, spans, cmp_proc, &r_spans, &r_labels, &r_rows) == 0)
 				return false;
-	p->lo_exprs = lo;
-	p->hi_exprs = hi;
-	p->lo_strats = list_concat_copy(shared_lo_strats, first_lo);
-	p->hi_strats = list_concat_copy(shared_hi_strats, first_hi);
-	p->spec.nperiods = list_length(periods);
-	p->spec.nlabels = list_length(p->period_exprs);
-	p->spec.period_labels = labels;
-	p->spec.grouped_const = true;
-	return true;
+			lo = hi = NIL;
+			foreach_ptr(PeriodSpan, rs, r_spans)
+			{
+				Node	   *rlo,
+						   *rhi;
+
+				span_bounds(p->spec.time_type, rs, &rlo, &rhi);
+				lo = list_concat(lo, list_concat_copy(shared_lo, list_make1(rlo)));
+				hi = list_concat(hi, list_concat_copy(shared_hi, list_make1(rhi)));
+			}
+			first_lo = list_make1_int(BTGreaterEqualStrategyNumber);
+			first_hi = list_make1_int(BTLessEqualStrategyNumber);
+			labels = r_labels;
+			periods = r_spans;
+			period_rows = r_rows;
+		}
+		for (int i = 0; i < list_length(periods); i++)
+			for (int j = 0; j < i; j++)
+				if (sift_agg_scope_period_same_labels(list_nth(labels, i), list_nth(labels, j)))
+					return false;
+		p->lo_exprs = lo;
+		p->hi_exprs = hi;
+		p->lo_strats = list_concat_copy(shared_lo_strats, first_lo);
+		p->hi_strats = list_concat_copy(shared_hi_strats, first_hi);
+		p->spec.nperiods = list_length(periods);
+		p->spec.nlabels = list_length(p->period_exprs);
+		p->spec.period_labels = labels;
+		p->spec.grouped_const = true;
+		return assign_period_shifts(p, period_rows);
+	}
 }
 
 /* The facts joined to the pairs and to a VALUES list (or pure VALUES CTE) by clauses of the two alone */

@@ -459,6 +459,7 @@ sift_f2s_fuse_cfg(Relation index, const SiftF2Store *store, const FuseScope *fs,
 	SIFT_INVARIANT(sift_f2s_bind_maps(cfg, store, maps), "scope fused build: the map measures of the leader do not bind");
 	cfg->shape.ndims = fs->spec.shape.ndims;
 	cfg->shape.nrollups = fs->spec.shape.nrollups;
+	cfg->shape.dim_bins = fs->spec.shape.dim_bins;
 	memcpy(cfg->shape.rollup, fs->spec.shape.rollup, sizeof(cfg->shape.rollup));
 	for (uint16 d = 0; d < cfg->shape.ndims; d++)
 	{

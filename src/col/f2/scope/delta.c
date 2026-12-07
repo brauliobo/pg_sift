@@ -419,7 +419,7 @@ sift_f2_scope_range_cube(SiftF2Scope *sc, int64 key, const SiftScopeQueryNeeds *
 				else if (cur == mo_d0 && w_dhi >= mo_d1)
 				{
 					SIFT_XS_ADD(months, 1);
-					if (sift_scope_key_cube_for(m, r, m_id, qq.distinct, &c))
+					if (sift_scope_key_cube_needs(m, r, m_id, qq.distinct, qq.dim_bins, &c))
 						fold_into(out, &have, &c);
 					if (qq.unfiltered_excl && m->excl.len > 0 && sift_scope_excl_cube(m, key_ord, m_id, &c))
 						fold_into(out, &have, &c);

@@ -324,5 +324,38 @@ SELECT * FROM pg_temp.check_10gc('N2b_no_buckets_fallback', 't_facts_10gc_sift',
 	GROUP BY 1
 $q$, 'fallback');
 
+-- P6: Multi-granule pure-granule table (>= 10k rows for entity_id=1) preserves SIFT_SCUBE_DIM_BINS via src_cube()
+CREATE TABLE t_pure_10gc (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	seg text,
+	event_date date NOT NULL,
+	deleted_at timestamp,
+	val float8
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_pure_10gc
+SELECT g, 1, CASE (g % 3) WHEN 0 THEN 's0' WHEN 1 THEN 's1' ELSE 's2' END,
+       DATE '2025-01-01' + (g % 360), NULL, (5.0 + (g % 6))::float8
+FROM generate_series(1, 10000) g;
+VACUUM (FREEZE, ANALYZE) t_pure_10gc;
+CREATE INDEX t_pure_10gc_sift ON t_pure_10gc USING sift_col (id, entity_id, seg, event_date, deleted_at, val)
+WITH (
+	key_order = 'entity_id, event_date',
+	buckets = 'val: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> t_gm_10gc(entity_id, group_id) using t_gm_10gc_active max_multiplicity(3)'
+);
+SELECT * FROM pg_temp.check_10gc('P6_pure_granule_dim_bins_stored', 't_pure_10gc_sift', $q$
+	SELECT f.seg, count(*), round(avg(f.val)::numeric, 6),
+	       count(*) FILTER (WHERE f.val >= 8.0) AS hi,
+	       count(*) FILTER (WHERE f.val < 6.0) AS lo
+	FROM t_pure_10gc f
+	JOIN t_gm_10gc g ON g.entity_id = f.entity_id
+	WHERE f.deleted_at IS NULL AND g.deleted_at IS NULL AND g.group_id = 10
+	GROUP BY 1
+	ORDER BY 1
+$q$, 'stored');
+DROP TABLE t_pure_10gc;
+
 DROP TABLE t_facts_10gc, t_ref_src_10gc, t_gm_10gc;
 RESET TimeZone;

@@ -460,3 +460,81 @@ sift_scube_read_needs(const char *p, uint32 len, SiftScopeCubeAcc *a, bool disti
 
 bool sift_scube_read_for(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct) { return sift_scube_read_needs(p, len, a, distinct, true); }
 bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a) { return sift_scube_read_needs(p, len, a, true, true); }
+
+static bool
+get_leaf_nn(const char *p, uint32 len, uint16 nleaf_aggs, uint32 meas_mask,
+			uint64 *nnull_out, uint16 *zflags_out)
+{
+	WireCur		c;
+	int64		tb[2];
+	uint32		rem = meas_mask;
+
+	wire_cur(&c, p, len);
+	(void) wire_get_u8(&c);
+	wire_get_bytes(&c, tb, sizeof(tb));
+	for (uint32 m = 0; m < nleaf_aggs && !c.bad; m++)
+	{
+		const uint8 zf = wire_get_u8(&c);
+		const uint64 nn = wire_get_var(&c);
+
+		(void) wire_get_var(&c);
+		(void) wire_get_var(&c);
+		(void) wire_get_var128(&c);
+		if (zf & SIFT_SLA_FLOAT)
+		{
+			if ((Size) (c.end - c.p) < sizeof(double))
+			{
+				c.bad = true;
+				break;
+			}
+			c.p += sizeof(double);
+		}
+		if (zf & SIFT_SLA_BINS)
+			for (int b = 0; b < 5; b++)
+				(void) wire_get_var(&c);
+		if (c.bad)
+			break;
+		zflags_out[m] = zf;
+		nnull_out[m] = nn;
+		if (meas_mask != 0)
+		{
+			rem &= ~(UINT32_C(1) << m);
+			if (rem == 0)
+				break;
+		}
+	}
+	return !c.bad;
+}
+
+bool
+sift_scube_read_leaf_nn(const char *p, uint32 len, uint32 meas_mask,
+						uint64 *row_count_out, uint64 *nnull_out,
+						uint16 *zflags_out, uint16 *nmeas_out)
+{
+	SiftScopeCubeHeader h;
+	char		sbuf[4096];
+	char	   *raw;
+	bool		ok;
+
+	if (len < sizeof(h))
+		return false;
+	memcpy(&h, p, sizeof(h));
+	if ((h.flags & ~SIFT_SCUBE_KNOWN) || h.nleaf_aggs > SIFT_SCOPE_MEAS_CAP ||
+		h.ndims > SIFT_SCOPE_DIMS_CAP || h.nrollups > SIFT_SCOPE_ROLLUPS_CAP ||
+		!!(h.flags & SIFT_SCUBE_HAS_ROLLUP) != (h.nrollups > 0) ||
+		((h.flags & SIFT_SCUBE_DIM_BINS) && (!(h.flags & SIFT_SCUBE_SPARSE_DIM) || (h.ndims == 0 && h.nrollups == 0))) ||
+		(uint64) h.comp_len + sizeof(h) != len)
+		return false;
+	*row_count_out = h.row_count;
+	*nmeas_out = h.nleaf_aggs;
+	if (!(h.flags & SIFT_SCUBE_LZ4))
+		return h.comp_len == h.raw_len && get_leaf_nn(p + sizeof(h), h.raw_len, h.nleaf_aggs, meas_mask, nnull_out, zflags_out);
+	if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len || !sift_colz_available(SIFT_CC_ALG_LZ4))
+		return false;
+	raw = h.raw_len <= sizeof(sbuf) ? sbuf : palloc(h.raw_len);
+	ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p + sizeof(h), h.comp_len, raw, h.raw_len) &&
+		get_leaf_nn(raw, h.raw_len, h.nleaf_aggs, meas_mask, nnull_out, zflags_out);
+	if (raw != sbuf)
+		pfree(raw);
+	return ok;
+}

@@ -82,7 +82,7 @@ const_interval_val(const Node *n, bool neg, Interval *iv_out)
 }
 
 const Node *
-sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
+sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_out, const Var **iv_var_out, bool *neg_out, bool *shifted)
 {
 	const Node *orig = e;
 	const FuncExpr *outer_cast = NULL;
@@ -94,6 +94,10 @@ sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
 	Interval	iv;
 
 	*iv_out = (Interval) {0};
+	if (iv_var_out != NULL)
+		*iv_var_out = NULL;
+	if (neg_out != NULL)
+		*neg_out = false;
 	*shifted = false;
 	e = sift_agg_strip_relabel((Node *) e);
 	if (e == NULL)
@@ -136,11 +140,38 @@ sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
 		if (!ok_fn)
 			return orig;
 	}
-	if (!const_interval_val(iv_node, neg, &iv))
-		return NULL;
-	*iv_out = iv;
-	*shifted = true;
-	return sift_agg_strip_relabel((Node *) arg);
+	if (const_interval_val(iv_node, neg, &iv))
+	{
+		*iv_out = iv;
+		*shifted = true;
+		return sift_agg_strip_relabel((Node *) arg);
+	}
+	if (iv_var_out != NULL)
+	{
+		const Node *ivn = sift_agg_strip_relabel((Node *) iv_node);
+
+		if (ivn != NULL && IsA(ivn, Var))
+		{
+			const Var  *v = (const Var *) ivn;
+
+			if (v->varlevelsup == 0 && v->varattno > 0 && v->vartype == INTERVALOID &&
+				(p == NULL || (p->period_rel != NULL && v->varno == p->period_rel->relid)))
+			{
+				*iv_var_out = v;
+				if (neg_out != NULL)
+					*neg_out = neg;
+				*shifted = true;
+				return sift_agg_strip_relabel((Node *) arg);
+			}
+		}
+	}
+	return NULL;
+}
+
+const Node *
+sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
+{
+	return sift_agg_strip_period_interval(e, NULL, iv_out, NULL, NULL, shifted);
 }
 
 ScopeTimeGrain
@@ -149,12 +180,16 @@ sift_agg_scope_expr_grain(const Node *e)
 	const Node *inner = sift_agg_strip_relabel((Node *) e);
 	ScopeTimeGrain grain = SCOPE_GRAIN_MONTH;
 	Interval	iv;
+	const Var  *iv_var = NULL;
+	bool		neg = false;
 	bool		shifted;
 
 	if (inner != NULL)
-		inner = sift_agg_strip_const_interval(inner, &iv, &shifted);
+		inner = sift_agg_strip_period_interval(inner, NULL, &iv, &iv_var, &neg, &shifted);
 	if (inner == NULL)
 		return SCOPE_GRAIN_MONTH;
+	if (!shifted)
+		inner = sift_agg_strip_zero_interval(inner);
 	if (IsA(inner, FuncExpr) && list_length(((const FuncExpr *) inner)->args) == 1 &&
 		(((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMP || ((const FuncExpr *) inner)->funcid == F_DATE_TIMESTAMPTZ))
 		inner = sift_agg_strip_relabel(linitial(((const FuncExpr *) inner)->args));
@@ -633,11 +668,13 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	int			nargs;
 	bool		cast_tz = false;
 	Interval	iv;
+	const Var  *iv_var = NULL;
+	bool		neg_iv = false;
 	bool		shifted = false;
 
 	if (p->layout.time_col == 0 || p->month_expr != NULL)
 		return false;
-	inner = sift_agg_strip_const_interval(inner, &iv, &shifted);
+	inner = sift_agg_strip_period_interval(inner, p, &iv, &iv_var, &neg_iv, &shifted);
 	if (inner == NULL)
 		return false;
 	if (!shifted)
@@ -654,6 +691,8 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 		(nargs != 2 && nargs != 3) || (fe->funcresulttype != TIMESTAMPTZOID && fe->funcresulttype != TIMESTAMPOID))
 		return false;
 	if (!parse_grain(linitial(fe->args), &grain))
+		return false;
+	if (iv_var != NULL && (p->period_rel == NULL || (grain != SCOPE_GRAIN_MONTH && grain != SCOPE_GRAIN_QUARTER && grain != SCOPE_GRAIN_YEAR)))
 		return false;
 	arg = lsecond(fe->args);
 	zone = nargs == 3 ? lthird(fe->args) : NULL;
@@ -679,6 +718,8 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	p->spec.shift_months = iv.month;
 	p->spec.shift_days = iv.day;
 	p->spec.shift_time = iv.time;
+	p->period_shift_var = iv_var;
+	p->period_shift_neg = neg_iv;
 	return true;
 }
 
@@ -722,4 +763,155 @@ sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out)
 		return 0;
 	*out = ts;
 	return 1;
+}
+
+static bool
+ts_is_unit_start(int64 t, ScopeTimeGrain grain)
+{
+	struct pg_tm tm;
+	fsec_t		fsec = 0;
+
+	if (t == PG_INT64_MIN)
+		return true;
+	if (t < MIN_TIMESTAMP || t >= END_TIMESTAMP || (t % USECS_PER_DAY) != 0 ||
+		timestamp2tm(t, NULL, &tm, &fsec, NULL, NULL) != 0 ||
+		tm.tm_mday != 1 || tm.tm_hour != 0 || tm.tm_min != 0 || tm.tm_sec != 0 || fsec != 0)
+		return false;
+	if (grain == SCOPE_GRAIN_YEAR)
+		return tm.tm_mon == 1;
+	if (grain == SCOPE_GRAIN_QUARTER)
+		return tm.tm_mon == 1 || tm.tm_mon == 4 || tm.tm_mon == 7 || tm.tm_mon == 10;
+	return true;
+}
+
+static bool
+const_bound_to_ts(Oid coltype, const Node *e, int strat, bool upper, int64 *out, bool *hi_max, bool *empty, bool *known)
+{
+	const Const *c;
+	Oid			btype;
+	int			base = strat & ~SCOPE_BOUND_UTC_ONLY;
+
+	*empty = false;
+	*known = false;
+	if (upper)
+		*hi_max = false;
+	if ((strat & SCOPE_BOUND_UTC_ONLY) != 0 || e == NULL || !IsA(e, Const))
+		return true;
+	c = (const Const *) e;
+	if (c->constisnull)
+		return (*empty = true), true;
+	btype = c->consttype;
+	if (btype == DATEOID ? DatumGetDateADT(c->constvalue) == DATEVAL_NOBEGIN : DatumGetInt64(c->constvalue) == DT_NOBEGIN)
+	{
+		if (base == BTLessStrategyNumber)
+			return (*empty = true), true;
+		*out = base == BTGreaterEqualStrategyNumber ? PG_INT64_MIN : PG_INT64_MIN + 1;
+		return (*known = true), true;
+	}
+	if (btype == DATEOID ? DatumGetDateADT(c->constvalue) == DATEVAL_NOEND : DatumGetInt64(c->constvalue) == DT_NOEND)
+	{
+		if (base == BTGreaterStrategyNumber)
+			return (*empty = true), true;
+		if (coltype == DATEOID && base != BTLessEqualStrategyNumber)
+			return true;
+		*out = PG_INT64_MAX;
+		if (upper)
+			*hi_max = (base == BTLessEqualStrategyNumber);
+		return (*known = true), true;
+	}
+	if (coltype == DATEOID)
+	{
+		int64		day_bound;
+
+		if (btype == DATEOID)
+			day_bound = (int64) DatumGetDateADT(c->constvalue) + (base == BTGreaterStrategyNumber || base == BTLessEqualStrategyNumber);
+		else if (btype == TIMESTAMPOID)
+		{
+			const int64 t = DatumGetTimestamp(c->constvalue);
+			const int64 fd = t / USECS_PER_DAY - (t % USECS_PER_DAY < 0);
+
+			day_bound = (base == BTGreaterStrategyNumber || base == BTLessEqualStrategyNumber) ? fd + 1 :
+				(t == fd * USECS_PER_DAY ? fd : fd + 1);
+		}
+		else
+			return true;
+		if (pg_mul_s64_overflow(day_bound, USECS_PER_DAY, out))
+			return true;
+		return (*known = true), true;
+	}
+	if ((coltype == TIMESTAMPOID && btype == TIMESTAMPOID) || (coltype == TIMESTAMPTZOID && btype == TIMESTAMPTZOID))
+	{
+		const int64 t = DatumGetInt64(c->constvalue);
+		const bool	plus1 = (!upper && base == BTGreaterStrategyNumber) || (upper && base == BTLessEqualStrategyNumber);
+
+		if (plus1 && t == PG_INT64_MAX)
+			return true;
+		*out = t + plus1;
+		return (*known = true), true;
+	}
+	if (coltype == TIMESTAMPOID && btype == DATEOID)
+	{
+		const int64 d = (int64) DatumGetDateADT(c->constvalue);
+		const bool	plus1 = (!upper && base == BTGreaterStrategyNumber) || (upper && base == BTLessEqualStrategyNumber);
+		int64		t;
+
+		if (pg_mul_s64_overflow(d, USECS_PER_DAY, &t) || (plus1 && t == PG_INT64_MAX))
+			return true;
+		*out = t + plus1;
+		return (*known = true), true;
+	}
+	return true;
+}
+
+bool
+sift_agg_scope_windows_whole_units(const ScopePlan *p)
+{
+	const int	np = Max(p->spec.nperiods, 1);
+	const ScopeTimeGrain grain = p->spec.by_month ? sift_agg_scope_expr_grain((const Node *) p->month_expr) : SCOPE_GRAIN_MONTH;
+
+	if (!p->spec.ranged)
+		return true;
+	for (int pi = 0; pi < np; pi++)
+	{
+		int64		lo = PG_INT64_MIN,
+					hi = PG_INT64_MAX;
+		bool		has_lo = false,
+					hi_max = true,
+					empty = false,
+					lo_known = true,
+					hi_known = true;
+
+		for (int i = 0; i < p->spec.nlo && !empty; i++)
+		{
+			int64		v = 0;
+			bool		hm = false,
+						k = false;
+
+			const_bound_to_ts(p->spec.time_type, list_nth(p->lo_exprs, pi * p->spec.nlo + i),
+							  p->spec.bound_strat[i], false, &v, &hm, &empty, &k);
+			if (!k)
+				lo_known = false;
+			else if (!empty)
+				has_lo |= (v > PG_INT64_MIN), lo = Max(lo, v);
+		}
+		for (int i = 0; i < p->spec.nhi && !empty; i++)
+		{
+			int64		v = 0;
+			bool		hm = false,
+						k = false;
+
+			const_bound_to_ts(p->spec.time_type, list_nth(p->hi_exprs, pi * p->spec.nhi + i),
+							  p->spec.bound_strat[p->spec.nlo + i], true, &v, &hm, &empty, &k);
+			if (!k)
+				hi_known = false;
+			else if (!empty && !hm)
+				hi = hi_max ? v : Min(hi, v), hi_max = false;
+		}
+		if (empty || (lo_known && hi_known && !hi_max && lo >= hi))
+			continue;
+		if ((lo_known && has_lo && !ts_is_unit_start(lo, grain)) ||
+			(hi_known && !hi_max && !ts_is_unit_start(hi, grain)))
+			return false;
+	}
+	return true;
 }

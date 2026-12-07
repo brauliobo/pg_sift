@@ -193,6 +193,7 @@ sift_f2s_dims_finalize(SiftDimCand *raw, uint32 nraw, SiftF2ScopeCfg *cfg, SiftS
 			}
 		cfg->shape.nrollups = (uint8) nr;
 	}
+	cfg->shape.dim_bins = cfg->shape.bin_meas != 0 && (cfg->shape.ndims > 0 || cfg->shape.nrollups > 0);
 	sift_f2s_spec_shape(spec, cfg);
 }
 

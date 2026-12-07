@@ -852,5 +852,188 @@ $q$, 'fallback');
  N9_left_join_mat_values_cte_fallback | t
 (1 row)
 
-DROP TABLE t_int_cast_10f, t_cast_10f, t_empty_key_10f, t_n2_10f, t_n3_10f, t_merge_10f, t_wide_10f, t_facts_10f, t_gm_10f CASCADE;
+-- =========================================================================
+-- Section D: fix-10g-scope-polish (Item 1: plan-time refusal, Item 2: p.iv, Item 3: ent_month presence + REPEATABLE READ)
+-- =========================================================================
+CREATE TABLE t_gm_pol_10f (
+	group_id int NOT NULL,
+	entity_id int NOT NULL,
+	deleted_at timestamp
+) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX t_gm_pol_10f_active ON t_gm_pol_10f (entity_id, group_id) WHERE deleted_at IS NULL;
+CREATE INDEX t_gm_pol_10f_journal ON t_gm_pol_10f USING sift_col (entity_id, group_id)
+	WITH (track_changes = 'ctid') WHERE deleted_at IS NULL;
+INSERT INTO t_gm_pol_10f VALUES (10, 1, NULL), (10, 2, NULL), (10, 3, NULL), (20, 4, NULL);
+CREATE TABLE t_pol_10f (
+	id int PRIMARY KEY,
+	entity_id int NOT NULL,
+	event_date date NOT NULL,
+	deleted_at timestamp,
+	metrics jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_pol_10f
+SELECT g, 1 + ((g - 1) % 3), DATE '2024-01-01' + ((g * 5) % 730), NULL,
+       CASE WHEN g % 7 = 0 THEN jsonb_build_object('a_overall', 6.0 + (g % 4), 'b_1', 5.0 + (g % 5))
+            ELSE jsonb_build_object('a_overall', 6.0 + (g % 4), 'b_1', 5.0 + (g % 5), 'b_2', 7.0 + (g % 3)) END
+FROM generate_series(1, 10000) g;
+VACUUM (FREEZE, ANALYZE) t_gm_pol_10f, t_pol_10f;
+CREATE INDEX t_pol_10f_sift ON t_pol_10f USING sift_col (id, entity_id, event_date, deleted_at, metrics)
+WITH (
+	key_order = 'entity_id, event_date',
+	paths = 'metrics.* float8',
+	buckets = 'metrics.*: [6.0, 8.0]',
+	track_changes = 'ctid',
+	scope = 'group_id: entity_id -> t_gm_pol_10f(entity_id, group_id) using t_gm_pol_10f_active max_multiplicity(3)'
+);
+-- Item 1: non-whole-month CASE + multi-slot map_each + COUNT(DISTINCT entity_id) must refuse Sift Scope Summary at plan time
+DO $$
+DECLARE p text; plan text := ''; a text; b text; q text;
+BEGIN
+	q := $q$
+		SELECT split_part(m.k, '_', 1) AS cat,
+		       CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-19' THEN 'q1_part'
+		            ELSE 'rest' END AS p,
+		       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+		       count(DISTINCT f.entity_id)
+		FROM t_pol_10f f
+		CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+		WHERE f.deleted_at IS NULL
+		  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10)
+		  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'
+		GROUP BY 1, 2 ORDER BY 1, 2
+	$q$;
+	SET LOCAL sift.enable_agg = on;
+	FOR p IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q LOOP
+		plan := plan || p || E'\n';
+	END LOOP;
+	IF plan LIKE '%Sift Scope Summary%' THEN
+		RAISE EXCEPTION 'Item 1 expected plan-time refusal of Sift Scope Summary, got: %', plan;
+	END IF;
+	EXECUTE 'SELECT string_agg(x::text, ''|'' ORDER BY x::text) FROM (' || q || ') x' INTO a;
+	SET LOCAL sift.enable_agg = off;
+	EXECUTE 'SELECT string_agg(x::text, ''|'' ORDER BY x::text) FROM (' || q || ') x' INTO b;
+	IF a IS DISTINCT FROM b THEN
+		RAISE EXCEPTION 'Item 1 parity mismatch: % vs %', a, b;
+	END IF;
+	RAISE NOTICE 'Item1_non_whole_month_case_map_dist_ent_refusal: ok';
+END $$;
+-- Item 1 positive control: single d1m slot with non-whole-month CASE still uses Stored summary
+SELECT * FROM pg_temp.check_10f('Item1_single_d1m_non_whole_month_stored', 't_pol_10f_sift', $q$
+	SELECT m.k,
+	       CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-19' THEN 'q1_part'
+	            ELSE 'rest' END AS p,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_pol_10f f
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL AND m.k = 'a_overall'
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'
+	GROUP BY 1, 2 ORDER BY 1, 2
+$q$, 'stored');
+                test_case                | ok 
+-----------------------------------------+----
+ Item1_single_d1m_non_whole_month_stored | t
+(1 row)
+
+-- Item 2: map_each + per=month/quarter/year + periods p.iv + COUNT(DISTINCT entity_id)
+SELECT * FROM pg_temp.check_10f('Item2_map_each_per_month_yoy', 't_pol_10f_sift', $q$
+	WITH periods AS (
+		SELECT * FROM (VALUES
+			('cur',  daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+			('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 year')
+		) p(period, rng, iv)
+	)
+	SELECT split_part(m.k, '_', 1) AS cat, p.period,
+	       CAST((CAST(date_trunc('month', f.event_date) AS date) + p.iv) AS date) AS bdate,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_pol_10f f
+	JOIN periods p ON f.event_date <@ p.rng
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+$q$, 'stored');
+          test_case           | ok 
+------------------------------+----
+ Item2_map_each_per_month_yoy | t
+(1 row)
+
+SELECT * FROM pg_temp.check_10f('Item2_map_each_per_quarter_yoy', 't_pol_10f_sift', $q$
+	WITH periods AS (
+		SELECT * FROM (VALUES
+			('cur',  daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+			('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 year')
+		) p(period, rng, iv)
+	)
+	SELECT split_part(m.k, '_', 1) AS cat, p.period,
+	       CAST((CAST(date_trunc('quarter', f.event_date) AS date) + p.iv) AS date) AS bdate,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_pol_10f f
+	JOIN periods p ON f.event_date <@ p.rng
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+$q$, 'stored');
+           test_case            | ok 
+--------------------------------+----
+ Item2_map_each_per_quarter_yoy | t
+(1 row)
+
+SELECT * FROM pg_temp.check_10f('Item2_map_each_per_year_yoy', 't_pol_10f_sift', $q$
+	WITH periods AS (
+		SELECT * FROM (VALUES
+			('cur',  daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+			('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 year')
+		) p(period, rng, iv)
+	)
+	SELECT split_part(m.k, '_', 1) AS cat, p.period,
+	       CAST((CAST(date_trunc('year', f.event_date) AS date) + p.iv) AS date) AS bdate,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_pol_10f f
+	JOIN periods p ON f.event_date <@ p.rng
+	CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+$q$, 'stored');
+          test_case          | ok 
+-----------------------------+----
+ Item2_map_each_per_year_yoy | t
+(1 row)
+
+-- Item 3: REPEATABLE READ snapshot isolation with concurrent DML overlay on map_each + dist_ent
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+SELECT count(DISTINCT f.entity_id) AS rr_before
+FROM t_pol_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+WHERE f.deleted_at IS NULL AND m.k LIKE 'b_%'
+  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10);
+ rr_before 
+-----------
+         3
+(1 row)
+
+INSERT INTO t_pol_10f VALUES (99901, 4, DATE '2025-06-01', NULL, '{"a_overall": 9.0, "b_1": 9.0, "b_2": 9.0}'::jsonb);
+INSERT INTO t_gm_pol_10f VALUES (10, 4, NULL);
+SELECT * FROM pg_temp.check_10f('Item3_rr_after_own_dml', 't_pol_10f_sift', $q$
+	SELECT split_part(m.k, '_', 1) AS cat,
+	       round(avg((m.v #>> '{}')::float8)::numeric, 6),
+	       count(DISTINCT f.entity_id)
+	FROM t_pol_10f f CROSS JOIN LATERAL jsonb_each(f.metrics) m(k, v)
+	WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_pol_10f WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-12-31'
+	GROUP BY 1 ORDER BY 1
+$q$, 'fallback');
+       test_case        | ok 
+------------------------+----
+ Item3_rr_after_own_dml | t
+(1 row)
+
+COMMIT;
+DROP TABLE t_pol_10f, t_gm_pol_10f, t_int_cast_10f, t_cast_10f, t_empty_key_10f, t_n2_10f, t_n3_10f, t_merge_10f, t_wide_10f, t_facts_10f, t_gm_10f CASCADE;
 RESET TimeZone;

@@ -448,6 +448,13 @@ SELECT * FROM pg_temp.check_10g('N3e_reachable_overflow_arm_fallback', 't_facts_
 	ORDER BY 1, 2
 $$, false);
 
+-- Neon Finding 3: date_trunc('day'|'week', event_date)::date + 0 must NOT misclassify grain as month
+SELECT * FROM pg_temp.check_10g('NF3_day_plus_zero_count_stored', 't_facts_10g_sift', $$
+	SELECT date_trunc('day', f.event_date)::date + 0 AS d, count(*) AS n
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-01-10' GROUP BY 1 ORDER BY 1 $$, true);
+
 -- Live L0 INSERT/DELETE/UPDATE + pair-edit overlay parity across P1, P2, P3
 INSERT INTO t_facts_10g VALUES
 	(20001, 1, DATE '2024-02-29', NULL, 9.5, '{"overall":9.5}'::jsonb),
@@ -884,5 +891,92 @@ SELECT * FROM pg_temp.check_10g('F2_map_each_orm_subquery_values_periods', 't_fa
 	GROUP BY 1, 2
 	ORDER BY 1, 2
 $$, true);
+
+-- Item 2: per=month/quarter/year + periods p.iv + adversarial NULL / ungrouped period
+SELECT * FROM pg_temp.check_10g('P4_per_month_periods_iv', 't_facts_10g_sift', $$
+	WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+	                                       ('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 year')) p(period, rng, iv))
+	SELECT p.period, CAST((CAST(date_trunc('month', f.event_date) AS date) + p.iv) AS date) AS bdate,
+	       count(*) AS n, round(avg(f.val)::numeric, 6) AS a, count(DISTINCT f.entity_id) AS ne
+	FROM t_facts_10g f JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2 ORDER BY 1, 2 $$, true);
+SELECT * FROM pg_temp.check_10g('P4_per_quarter_periods_iv_mi', 't_facts_10g_sift', $$
+	WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+	                                       ('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '-1 year')) p(period, rng, iv))
+	SELECT p.period, CAST((CAST(date_trunc('quarter', f.event_date) AS date) - p.iv) AS date) AS bdate,
+	       count(*) AS n, count(DISTINCT f.entity_id) AS ne
+	FROM t_facts_10g f JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2 ORDER BY 1, 2 $$, true);
+SELECT * FROM pg_temp.check_10g('P4_per_year_periods_iv', 't_facts_10g_sift', $$
+	WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'), interval '0 day'),
+	                                       ('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 year')) p(period, rng, iv))
+	SELECT p.period, CAST((CAST(date_trunc('year', f.event_date) AS date) + p.iv) AS date) AS bdate,
+	       count(*) AS n, count(DISTINCT f.entity_id) AS ne
+	FROM t_facts_10g f JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2 ORDER BY 1, 2 $$, true);
+SELECT * FROM pg_temp.check_10g('N5_periods_null_iv_fallback', 't_facts_10g_sift', $$
+	WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-06-30', '[]'), interval '0 day'),
+	                                       ('nul', daterange('2024-01-01', '2024-06-30', '[]'), NULL::interval)) p(period, rng, iv))
+	SELECT p.period, CAST((CAST(date_trunc('month', f.event_date) AS date) + p.iv) AS date) AS bdate, count(*) AS n
+	FROM t_facts_10g f JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1, 2 ORDER BY 1, 2 NULLS FIRST $$, false);
+SELECT * FROM pg_temp.check_10g('N5_periods_iv_no_period_group_fallback', 't_facts_10g_sift', $$
+	WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-06-30', '[]'), interval '0 day'),
+	                                       ('prev', daterange('2024-01-01', '2024-06-30', '[]'), interval '1 year')) p(period, rng, iv))
+	SELECT CAST((CAST(date_trunc('month', f.event_date) AS date) + p.iv) AS date) AS bdate, count(*) AS n
+	FROM t_facts_10g f JOIN periods p ON f.event_date <@ p.rng
+	WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	GROUP BY 1 ORDER BY 1 $$, false);
+-- Neon Findings 1, 2, 3 adversarial regression tests
+BEGIN;
+SET LOCAL DateStyle = 'SQL, DMY';
+SELECT * FROM pg_temp.check_10g('NF1_datestyle_dmy_fallback', 't_facts_10g_sift', $$
+	SELECT CAST(CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31' THEN '01/02/2025'
+	                 ELSE '2025-04-01' END AS date) AS bdate, count(*) AS n
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' GROUP BY 1 ORDER BY 1 $$, false);
+COMMIT;
+SELECT * FROM pg_temp.check_10g('NF1_formfeed_today_fallback', 't_facts_10g_sift', $$
+	SELECT CAST(CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31' THEN E'\ftoday'
+	                 ELSE '2025-04-01' END AS date) AS bdate, count(*) AS n
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' GROUP BY 1 ORDER BY 1 $$, false);
+BEGIN;
+SET LOCAL extra_float_digits = -3;
+PREPARE p_nf2_f8 AS SELECT jsonb_build_object('v', CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' THEN 0.1234567890123456::float8 END) AS meta, count(*) AS n
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10) AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' GROUP BY 1 ORDER BY 1;
+EXECUTE p_nf2_f8;
+SET LOCAL extra_float_digits = 0;
+EXECUTE p_nf2_f8;
+DEALLOCATE p_nf2_f8;
+SELECT * FROM pg_temp.check_10g('NF2_jsonb_float8_efd_fallback', 't_facts_10g_sift', $$
+	SELECT jsonb_build_object('v', CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'
+	                                    THEN 0.1234567890123456::float8 END) AS meta, count(*) AS n
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' GROUP BY 1 ORDER BY 1 $$, false);
+COMMIT;
+SELECT * FROM pg_temp.check_10g('NF2_coerce_daterange_text_fallback', 't_facts_10g_sift', $$
+	SELECT jsonb_build_object('r', CASE WHEN f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30'
+	                                    THEN daterange('2025-01-01', '2025-06-30', '[]')::text END) AS meta, count(*) AS n
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-06-30' GROUP BY 1 ORDER BY 1 $$, false);
+SELECT * FROM pg_temp.check_no_scope_summary('NF3_day_plus_zero_dist_ent_refuse', $$
+	SELECT date_trunc('day', f.event_date)::date + 0 AS d, count(DISTINCT f.entity_id) AS n_ent
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-01-31' GROUP BY 1 ORDER BY 1 $$);
+SELECT * FROM pg_temp.check_no_scope_summary('NF3_week_plus_zero_dist_ent_refuse', $$
+	SELECT date_trunc('week', f.event_date)::date + 0 AS w, count(DISTINCT f.entity_id) AS n_ent
+	FROM t_facts_10g f WHERE f.deleted_at IS NULL
+	  AND f.entity_id IN (SELECT entity_id FROM t_gm_10g WHERE deleted_at IS NULL AND group_id = 10)
+	  AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31' GROUP BY 1 ORDER BY 1 $$);
 
 DROP TABLE t_inf_10g, t_ts_10g, t_facts_10g, t_gm_10g;

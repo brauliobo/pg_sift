@@ -44,6 +44,8 @@ sift_scope_week_day(int32 d)
 /* window.c */
 extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
 extern int	sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);
+extern const Node *sift_agg_strip_period_interval(const Node *e, const ScopePlan *p, Interval *iv_out, const Var **iv_var_out, bool *neg_out, bool *shifted);
+extern bool sift_agg_scope_windows_whole_units(const ScopePlan *p);
 
 /* path.c */
 extern int	sift_agg_scope_measure_col(ScopePlan *p, const Expr *arg, bool *is_f8_leaf);

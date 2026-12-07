@@ -449,3 +449,21 @@ sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *co
 		w->last = sift_scope_month_of(w->hi - 1);
 	return spec->by_month || !w->has_lo || w->hi_max || (int64) w->last - w->first < MONTH_WINDOW_MAX;
 }
+
+void
+sift_f2_scope_apply_period_shift(List *scopes, ScopeSpec *spec0, int period)
+{
+	if (!spec0->has_period_shift || period < 0 || period >= spec0->nperiods)
+		return;
+	spec0->month_shifted = true;
+	spec0->shift_months = spec0->period_shift_months[period];
+	spec0->shift_days = spec0->period_shift_days[period];
+	spec0->shift_time = spec0->period_shift_time[period];
+	foreach_ptr(ScopeSpec, sp, scopes)
+	{
+		sp->month_shifted = true;
+		sp->shift_months = sp->period_shift_months[period];
+		sp->shift_days = sp->period_shift_days[period];
+		sp->shift_time = sp->period_shift_time[period];
+	}
+}

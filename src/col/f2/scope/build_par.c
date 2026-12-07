@@ -320,6 +320,7 @@ participate(Relation heap, Relation rel, Snapshot snap, ParShared *sh, uint64 *o
 		SIFT_INVARIANT(sift_f2s_bind_maps(&cfg, store, &sh->maps), "scope parallel build: the map measures of the leader do not bind");
 		cfg.shape.ndims = sh->spec.shape.ndims;
 		cfg.shape.nrollups = sh->spec.shape.nrollups;
+		cfg.shape.dim_bins = sh->spec.shape.dim_bins;
 		memcpy(cfg.shape.rollup, sh->spec.shape.rollup, sizeof(cfg.shape.rollup));
 		for (uint16 d = 0; d < cfg.shape.ndims; d++)
 		{

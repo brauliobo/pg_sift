@@ -305,8 +305,10 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 					  ScopeTimeGrain grain, int32 month, const SiftScopeCubeAcc *c, int d1m,
 					  const int *slot_grp, int ngroups, uint64 *grp_dist, bool *inexact)
 {
-	bool		need_em[SIFT_SCOPE_LAYOUT_MEAS] = {0};
-	bool		any_em = false;
+	uint32		grp_masks[SIFT_SCOPE_LAYOUT_MEAS];
+	int			grp_idx[SIFT_SCOPE_LAYOUT_MEAS];
+	int			ngrps = 0;
+	uint32		need_mask = 0;
 	int32		mo_lo = 0,
 				mo_hi = 0;
 	const uint32 *ids = NULL;
@@ -315,7 +317,7 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 	memset(grp_dist, 0, (Size) ngroups * sizeof(uint64));
 	for (int g = 0; g < ngroups; g++)
 	{
-		bool		have_rows = false;
+		uint32		gm = 0;
 		bool		any_zero_nnull = false;
 		int			nslots_in_g = 0;
 		int			only_attno = -1;
@@ -326,13 +328,13 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 
 			if (slot_grp[s] != g || c->row_count <= c->leaf[attno].nnull)
 				continue;
-			have_rows = true;
+			gm |= UINT32_C(1) << attno;
 			nslots_in_g++;
 			only_attno = attno;
 			if (c->leaf[attno].nnull == 0)
 				any_zero_nnull = true;
 		}
-		if (!have_rows)
+		if (gm == 0)
 			continue;
 		if (sp->by_member)
 			grp_dist[g] = 1;
@@ -350,45 +352,31 @@ compute_map_each_dist(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeMonth
 		}
 		else
 		{
-			need_em[g] = true;
-			any_em = true;
+			if (ngrps >= SIFT_SCOPE_LAYOUT_MEAS)
+				return !(*inexact = true);
+			grp_masks[ngrps] = gm;
+			grp_idx[ngrps++] = g;
+			need_mask |= gm;
 		}
 	}
-	if (!any_em)
+	if (ngrps == 0)
 		return true;
 	if (!can_ent_month_dist(sp, sc, w, grain, month, c, &mo_lo, &mo_hi, &ids, &nent))
 		return !(*inexact = true);
 	for (uint32 ei = 0; ei < nent; ei++)
 	{
-		SiftScopeCubeAcc ec;
+		uint32		present_mask = 0,
+					skip_mask = 0;
 
 		CHECK_FOR_INTERRUPTS();
-		if (!sift_scope_entity_month_cube(&sc->meta, (int64) ids[ei], mo_lo, mo_hi, true, sp->excl_col == 0, c->shape, &ec))
+		if (!sift_scope_entity_month_presence(&sc->meta, (int64) ids[ei], mo_lo, mo_hi, true, sp->excl_col == 0,
+											  need_mask, grp_masks, ngrps, &present_mask, &skip_mask))
 			continue;
-		for (int g = 0; g < ngroups; g++)
-		{
-			bool		hit = false;
-
-			if (!need_em[g])
-				continue;
-			for (int s = 0; s < sp->nmap_active; s++)
-			{
-				const int	attno = sp->map_slots[s];
-
-				if (slot_grp[s] != g)
-					continue;
-				if (ec.leaf[attno].zflags & SIFT_SLA_SKIP)
-				{
-					sift_scube_free(&ec);
-					return !(*inexact = true);
-				}
-				if (ec.row_count > ec.leaf[attno].nnull)
-					hit = true;
-			}
-			if (hit)
-				grp_dist[g]++;
-		}
-		sift_scube_free(&ec);
+		if (skip_mask & need_mask)
+			return !(*inexact = true);
+		for (int i = 0; i < ngrps; i++)
+			if (present_mask & grp_masks[i])
+				grp_dist[grp_idx[i]]++;
 	}
 	return true;
 }

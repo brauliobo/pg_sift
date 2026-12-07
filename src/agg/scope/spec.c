@@ -15,7 +15,7 @@ extra_pack(const ScopeSpec *s)
 	List	   *ints;
 	List	   *quals = NIL;
 
-	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0 && !s->month_shifted && !s->by_member && !s->map_each)
+	if (s->nkey_rel_groups == 0 && s->ntopk_dims == 0 && !s->month_shifted && !s->by_member && !s->map_each && !s->has_period_shift)
 		return NIL;
 	ints = list_make3_int(s->nkey_rel_groups, s->nkey_rel_key_groups, s->ntopk_dims);
 	for (int i = 0; i < s->nkey_rel_groups; i++)
@@ -26,20 +26,28 @@ extra_pack(const ScopeSpec *s)
 												(int) s->topk_dim_fk_att[k], (int) s->topk_dim_fk_type[k]));
 		quals = lappend(quals, s->topk_dim_quals[k]);
 	}
-	if (s->month_shifted || s->by_member || s->map_each)
+	if (s->month_shifted || s->by_member || s->map_each || s->has_period_shift)
 	{
 		ints = list_concat(ints, list_make5_int(s->month_shifted, s->shift_months, s->shift_days,
 												(int) (int32) ((uint64) s->shift_time >> 32),
 												(int) (int32) (uint32) s->shift_time));
 		ints = lappend_int(ints, s->by_member);
 	}
-	if (s->map_each)
+	if (s->map_each || s->has_period_shift)
 	{
-		const int	nslots = Max(s->nmap_active, 1);
+		const int	nslots = s->map_each ? Max(s->nmap_active, 1) : 0;
 
-		ints = list_concat(ints, list_make4_int(1, s->nmap_groups, s->nmap_active, (int) s->map_agg_mask));
+		ints = list_concat(ints, list_make4_int(s->map_each ? 1 : 0, s->nmap_groups, s->nmap_active, (int) s->map_agg_mask));
 		for (int i = 0; i < nslots; i++)
 			ints = lappend_int(ints, s->map_slots[i]);
+	}
+	if (s->has_period_shift)
+	{
+		ints = lappend_int(ints, s->nperiods);
+		for (int i = 0; i < s->nperiods; i++)
+			ints = list_concat(ints, list_make4_int(s->period_shift_months[i], s->period_shift_days[i],
+													(int) (int32) ((uint64) s->period_shift_time[i] >> 32),
+													(int) (int32) (uint32) s->period_shift_time[i]));
 	}
 	return list_make4(ints, quals, s->topk_dim_exprs, s->map_slot_vals);
 }
@@ -99,7 +107,7 @@ extra_unpack(const List *extra, ScopeSpec *s)
 		s->nmap_groups = list_nth_int(ints, at + 1);
 		s->nmap_active = list_nth_int(ints, at + 2);
 		s->map_agg_mask = (uint32) list_nth_int(ints, at + 3);
-		nslots = Max(s->nmap_active, 1);
+		nslots = s->map_each ? Max(s->nmap_active, 1) : 0;
 		at += 4;
 		SIFT_INVARIANT(s->nmap_groups >= 0 && s->nmap_groups <= SCOPE_DIM_GROUPS_MAX &&
 					   s->nmap_active >= 0 && s->nmap_active <= SIFT_SCOPE_LAYOUT_MEAS &&
@@ -107,6 +115,23 @@ extra_unpack(const List *extra, ScopeSpec *s)
 					   "corrupt packed scope spec map_each");
 		for (int i = 0; i < nslots; i++)
 			s->map_slots[i] = (uint8) list_nth_int(ints, at++);
+	}
+	if (at < list_length(ints))
+	{
+		const int	np = list_nth_int(ints, at++);
+
+		SIFT_INVARIANT(np > 0 && np <= SCOPE_PERIODS_MAX && at + np * 4 <= list_length(ints),
+					   "corrupt packed scope spec period_shift");
+		s->has_period_shift = true;
+		for (int i = 0; i < np; i++, at += 4)
+		{
+			const uint32 hi = (uint32) list_nth_int(ints, at + 2);
+			const uint32 lo = (uint32) list_nth_int(ints, at + 3);
+
+			s->period_shift_months[i] = list_nth_int(ints, at);
+			s->period_shift_days[i] = list_nth_int(ints, at + 1);
+			s->period_shift_time[i] = (int64) (((uint64) hi << 32) | lo);
+		}
 	}
 }
 

@@ -484,13 +484,13 @@ reset_spec(ScopePlan *p, int ord)
 {
 	p->spec = (ScopeSpec) {.relid = RelationGetRelid(p->irel),.is_table = p->index == NULL,.ord = ord,.key_type = p->spec.key_type,.group_dim = -1,.use_rollup = -1};
 	p->cap_aggs = p->cap_cols = 0;
-	p->key_expr = p->month_expr = p->dim_group_expr = NULL;
+	p->key_expr = p->month_expr = p->dim_group_expr = NULL; p->period_shift_var = NULL;
 	memset(p->dim_group_exprs, 0, sizeof(p->dim_group_exprs));
 	for (int k = 0; k < SCOPE_DIM_JOINS_MAX; k++)
 		p->spec.dim_join_dim[k] = -1, p->dim_out_exprs[k] = NIL;
 	p->dim_null_exprs = p->lo_exprs = p->hi_exprs = p->lo_strats = p->hi_strats = p->dim_set_exprs = p->period_exprs = p->map_out_exprs = p->scan_tlist = NIL;
 	p->f8_aggs = NULL;
-	p->map_has_cuts = p->has_map_distinct_id = p->has_map_distinct_ent = false;
+	p->map_has_cuts = p->has_map_distinct_id = p->has_map_distinct_ent = p->period_shift_neg = false;
 }
 
 /* What no cube tells (a qual on a leaf of the facts, a key of a document) is the scan of the facts that are the members of the key K of the pairs */

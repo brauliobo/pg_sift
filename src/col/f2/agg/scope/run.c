@@ -841,8 +841,8 @@ scope_run(ScopeState *st, EState *estate)
 		st->fallback = "the months of the summary are those of UTC, not of the session time zone";
 	for (st->period = 0; st->from_summary && st->period < Max(st->spec->nperiods, 1); st->period++)
 	{
-		const int	lo = st->period * st->spec->nlo,
-					hi = st->period * st->spec->nhi;
+		const int	lo = st->period * st->spec->nlo, hi = st->period * st->spec->nhi;
+		sift_f2_scope_apply_period_shift(st->scopes, st->spec, st->period);
 
 		if (!sift_f2_scope_month_window(st->css.ss.ps.ps_ExprContext, st->spec, lo > 0 ? st->lo + lo : st->lo, lo > 0 ? st->lo_type + lo : st->lo_type,
 										hi > 0 ? st->hi + hi : st->hi, hi > 0 ? st->hi_type + hi : st->hi_type, &w))

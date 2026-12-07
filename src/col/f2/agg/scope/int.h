@@ -45,6 +45,7 @@ extern bool sift_f2_scope_date_utc_bucket_safe(ScopeTimeGrain grain, int32 bucke
 
 extern bool sift_f2_scope_month_window(ExprContext *ec, const ScopeSpec *spec, ExprState *const *lo, const Oid *lo_type,
 									   ExprState *const *hi, const Oid *hi_type, SiftScopeMonthWindow *w);
+extern void sift_f2_scope_apply_period_shift(List *scopes, ScopeSpec *spec0, int period);
 
 /* What names the keys of a run (keys.c): the expression of the statement (NULL: none; array: of an array type, key_type its element), the child of the relations joined to the key (NULL: none) */
 typedef struct SiftScopeKeyArgs

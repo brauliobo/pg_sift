@@ -114,6 +114,10 @@ typedef struct ScopeSpec
 	int32		shift_months;
 	int32		shift_days;
 	int64		shift_time;
+	bool		has_period_shift;
+	int32		period_shift_months[SCOPE_PERIODS_MAX];
+	int32		period_shift_days[SCOPE_PERIODS_MAX];
+	int64		period_shift_time[SCOPE_PERIODS_MAX];
 	Oid			month_type;		/* date, timestamptz or timestamp */
 	bool		ranged;			/* a window [lo, hi) of the time leaf is the only other condition on the facts */
 	int			nlo;
@@ -261,6 +265,8 @@ typedef struct ScopePlan
 	RelOptInfo *period_rel;		/* the VALUES the facts are joined to by their time leaf: a period each row (periods.c) */
 	Expr	   *period_or;		/* the OR of windows of the time leaf: a period each arm */
 	List	   *period_exprs;	/* the labels of the periods the statement groups by */
+	const Var  *period_shift_var;	/* per-period INTERVALOID Var from period_rel on date_trunc(...) + p.iv */
+	bool		period_shift_neg;
 	RelOptInfo *map_rel;		/* LATERAL jsonb_each(map) RTE_FUNCTION rel (map_each.c) */
 	List	   *map_out_exprs;	/* pure m.k expressions in GROUP BY / target */
 	int			map_col;

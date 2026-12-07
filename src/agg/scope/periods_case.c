@@ -221,6 +221,8 @@ cast_text_to_date(const Const *c)
 {
 	char	   *s;
 	const char *t;
+	size_t		len;
+	bool		ok = false;
 	FmgrInfo	fl;
 	ErrorSaveContext es = {T_ErrorSaveContext};
 	Datum		d;
@@ -231,10 +233,24 @@ cast_text_to_date(const Const *c)
 		return NULL;
 	s = TextDatumGetCString(c->constvalue);
 	t = s;
-	while (*t == ' ' || *t == '\t' || *t == '\n' || *t == '\r')
+	while (isspace((unsigned char) *t))
 		t++;
-	if (pg_strncasecmp(t, "now", 3) == 0 || pg_strncasecmp(t, "today", 5) == 0 ||
-		pg_strncasecmp(t, "tomorrow", 8) == 0 || pg_strncasecmp(t, "yesterday", 9) == 0)
+	len = strlen(t);
+	while (len > 0 && isspace((unsigned char) t[len - 1]))
+		len--;
+	if (len == 10 &&
+		isdigit((unsigned char) t[0]) && isdigit((unsigned char) t[1]) &&
+		isdigit((unsigned char) t[2]) && isdigit((unsigned char) t[3]) &&
+		t[4] == '-' &&
+		isdigit((unsigned char) t[5]) && isdigit((unsigned char) t[6]) &&
+		t[7] == '-' &&
+		isdigit((unsigned char) t[8]) && isdigit((unsigned char) t[9]))
+		ok = true;
+	else if ((len == 8 && pg_strncasecmp(t, "infinity", 8) == 0) ||
+			 (len == 9 && (pg_strncasecmp(t, "+infinity", 9) == 0 || pg_strncasecmp(t, "-infinity", 9) == 0)) ||
+			 (len == 5 && pg_strncasecmp(t, "epoch", 5) == 0))
+		ok = true;
+	if (!ok)
 	{
 		pfree(s);
 		return NULL;
@@ -518,9 +534,16 @@ expr_may_raise(const ScopePlan *p, Node *n)
 }
 
 static bool
-date_or_time_type(Oid t)
+guc_independent_io_type(Oid t)
 {
-	return t == DATEOID || t == TIMEOID || t == TIMETZOID || t == TIMESTAMPOID || t == TIMESTAMPTZOID || t == INTERVALOID;
+	return t == INT2OID || t == INT4OID || t == INT8OID || t == BOOLOID ||
+		t == TEXTOID || t == VARCHAROID || t == BPCHAROID || t == UUIDOID || t == NUMERICOID;
+}
+
+static bool
+guc_independent_jsonb_arg_type(Oid t)
+{
+	return guc_independent_io_type(t) || t == JSONBOID || t == JSONOID || t == UNKNOWNOID;
 }
 
 static bool
@@ -551,6 +574,18 @@ derived_label_walk(Node *n, DerivedLabelCtx *ctx)
 	}
 	switch (nodeTag(n))
 	{
+		case T_List:
+		case T_CaseExpr:
+		case T_CaseWhen:
+		case T_BoolExpr:
+		case T_NullTest:
+		case T_BooleanTest:
+		case T_CoalesceExpr:
+		case T_RelabelType:
+			return expression_tree_walker(n, derived_label_walk, ctx);
+		case T_Const:
+		case T_CaseTestExpr:
+			return false;
 		case T_Var:
 			if (ctx->p->period_rel != NULL && sift_agg_scope_period_values_label(ctx->p, n))
 				return false;
@@ -559,14 +594,14 @@ derived_label_walk(Node *n, DerivedLabelCtx *ctx)
 			{
 				const FuncExpr *fe = (const FuncExpr *) n;
 
-				if (func_volatile(fe->funcid) != PROVOLATILE_IMMUTABLE)
+				if (fe->funcid == F_JSONB_BUILD_OBJECT_ANY || fe->funcid == F_JSONB_BUILD_OBJECT_)
 				{
-					if (fe->funcid != F_JSONB_BUILD_OBJECT_ANY && fe->funcid != F_JSONB_BUILD_OBJECT_)
-						return ctx->bad = true;
 					foreach_ptr(Node, a, fe->args)
-						if (exprType(a) == TIMESTAMPTZOID || exprType(a) == TIMETZOID)
+						if (!guc_independent_jsonb_arg_type(exprType(a)))
 							return ctx->bad = true;
 				}
+				else if (func_volatile(fe->funcid) != PROVOLATILE_IMMUTABLE)
+					return ctx->bad = true;
 				return expression_tree_walker(n, derived_label_walk, ctx);
 			}
 		case T_OpExpr:
@@ -576,29 +611,22 @@ derived_label_walk(Node *n, DerivedLabelCtx *ctx)
 				const OpExpr *op = (const OpExpr *) n;
 				const Oid	fn = OidIsValid(op->opfuncid) ? op->opfuncid : get_opcode(op->opno);
 
-				if (!OidIsValid(fn) || func_volatile(fn) != PROVOLATILE_IMMUTABLE || !agg_coll_det(op->inputcollid))
+				if (!OidIsValid(fn) || func_volatile(fn) != PROVOLATILE_IMMUTABLE ||
+					!agg_coll_det(op->opcollid) || !agg_coll_det(op->inputcollid))
 					return ctx->bad = true;
 				return expression_tree_walker(n, derived_label_walk, ctx);
 			}
 		case T_CoerceViaIO:
-			if (date_or_time_type(exprType((const Node *) ((const CoerceViaIO *) n)->arg)))
-				return ctx->bad = true;
-			return expression_tree_walker(n, derived_label_walk, ctx);
-		case T_Param:
-		case T_Aggref:
-		case T_WindowFunc:
-		case T_GroupingFunc:
-		case T_PlaceHolderVar:
-		case T_SubLink:
-		case T_SubPlan:
-		case T_AlternativeSubPlan:
-		case T_CurrentOfExpr:
-		case T_NextValueExpr:
-		case T_SQLValueFunction:
-		case T_Query:
-			return ctx->bad = true;
+			{
+				const CoerceViaIO *cv = (const CoerceViaIO *) n;
+
+				if (!guc_independent_io_type(exprType((const Node *) cv->arg)) ||
+					!guc_independent_io_type(cv->resulttype))
+					return ctx->bad = true;
+				return expression_tree_walker(n, derived_label_walk, ctx);
+			}
 		default:
-			return expression_tree_walker(n, derived_label_walk, ctx);
+			return ctx->bad = true;
 	}
 }
 
