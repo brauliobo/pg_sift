@@ -76,14 +76,17 @@ VACUUM (FREEZE, ANALYZE) cte_qual_facts;
 SELECT label, pg_temp.cte_qual_result(q, false) AS postgres, pg_temp.cte_qual_result(q, true) AS sift
 FROM (VALUES
 	(1, 'literal spine key', 'DATE ''2025-01-02''', 'f.event_date + 1'),
-	(2, 'VALUES spine key', 'v.yr', 'extract(year FROM f.event_date)::int4')
+	(2, 'VALUES spine key', 'v.yr', 'extract(year FROM f.event_date)::int4'),
+	(3, 'COALESCE spine key', 'COALESCE(v.const_dt, gs::date)', 'f.event_date + 1'),
+	(4, 'CASE spine key', 'CASE WHEN v.yr = 2025 THEN 2025 ELSE extract(year FROM gs)::int4 END',
+	 'extract(year FROM f.event_date)::int4')
 ) cases(n, label, spine_key, fact_key)
 CROSS JOIN LATERAL (SELECT format($q$
 	WITH periods(start_date, end_date) AS MATERIALIZED (
 		VALUES (DATE '2025-01-01', DATE '2025-01-03'), (DATE '2024-01-01', DATE '2024-01-03')
 	),
-	spine_values(start_date, end_date, yr) AS (
-		VALUES (DATE '2025-01-01', DATE '2025-01-03', 2025)
+	spine_values(start_date, end_date, yr, const_dt) AS (
+		VALUES (DATE '2025-01-01', DATE '2025-01-03', 2025, DATE '2025-01-02')
 	),
 	all_dates AS (
 		SELECT gs::date AS dt, %s AS k

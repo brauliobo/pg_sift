@@ -30,19 +30,8 @@
 #include "agg/sort_raises.h"
 #include "core/sift.h"
 
-typedef struct SeriesVarCtx
-{
-	Index		varno;
-	Index		keep_varno;
-	Index		fn_varno;
-	const FuncExpr *fn;
-	const Const *fn_val;
-	const List *row;
-	bool		ok;
-} SeriesVarCtx;
-
-static Node *
-series_subst_mutator(Node *n, SeriesVarCtx *c)
+Node *
+sift_cte_series_subst_mutator(Node *n, SeriesVarCtx *c)
 {
 	if (n == NULL || !c->ok)
 		return NULL;
@@ -66,7 +55,7 @@ series_subst_mutator(Node *n, SeriesVarCtx *c)
 	}
 	if (IsA(n, Param) || IsA(n, SubLink) || IsA(n, Query))
 		return (c->ok = false), NULL;
-	return expression_tree_mutator(n, series_subst_mutator, c);
+	return expression_tree_mutator(n, sift_cte_series_subst_mutator, c);
 }
 
 static bool
@@ -357,7 +346,7 @@ static bool
 series_row_ok(const RangeTblFunction *rtf, Index r1, const List *row, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d, bool *multi_out)
 {
 	SeriesVarCtx ctx = {.varno = r1,.row = row,.ok = true};
-	Node	   *fexpr = series_subst_mutator(rtf->funcexpr, &ctx);
+	Node	   *fexpr = sift_cte_series_subst_mutator(rtf->funcexpr, &ctx);
 
 	if (!ctx.ok)
 		return false;
@@ -371,7 +360,7 @@ sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varn
 						  Node **expr_out)
 {
 	SeriesVarCtx ctx = {.varno = rti,.fn_varno = fn_varno,.fn = fn,.fn_val = fn_val,.row = row,.ok = true};
-	Node	   *sub = series_subst_mutator(fn_expr, &ctx);
+	Node	   *sub = sift_cte_series_subst_mutator(fn_expr, &ctx);
 
 	if (clean_empty_out != NULL) *clean_empty_out = false;
 	if (!ctx.ok)
@@ -379,24 +368,6 @@ sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varn
 	if (expr_out != NULL)
 		return sift_cte_fold_consts(sub, expr_out);
 	return series_fn_ok(sub, NULL, NULL, NULL, multi_out, c0_out, c1_out, clean_empty_out);
-}
-
-static bool
-series_column_ref(const Query *q, Index rti, const Bitmapset *tracked)
-{
-	int			att;
-	Node	   *folded;
-	Relids		refs;
-	bool		found;
-	const TargetEntry *te;
-
-	if (!bms_get_singleton_member(tracked, &att) || (te = get_tle_by_resno(q->targetList, att)) == NULL ||
-		te->resjunk || !sift_cte_fold_consts((Node *) te->expr, &folded))
-		return false;
-	refs = pull_varnos(NULL, folded);
-	found = bms_is_member(rti, refs);
-	bms_free(refs);
-	return found;
 }
 
 bool
@@ -409,7 +380,8 @@ sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSp
 
 	if (!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
 		return false;
-	if (proof == CTE_SPINE_DISTINCT || (proof == CTE_SPINE_NONCONSTANT && !series_column_ref(rq, r2, tracked)))
+	if (proof == CTE_SPINE_DISTINCT || (proof == CTE_SPINE_NONCONSTANT &&
+		!sift_cte_series_column_ref(rq, r1, r2, rte1->values_lists, tracked)))
 		return sift_cte_series_multi_ok(rq, rte1->values_lists, r1, r2, NULL, rtf, tracked);
 	foreach_node(List, row, rte1->values_lists)
 		if (series_row_ok(rtf, r1, row, NULL, NULL, NULL, NULL))
@@ -512,7 +484,7 @@ sift_cte_series_query_safe(const Query *q, const List *outer_queries)
 		foreach_node(TargetEntry, te, rq->targetList)
 		{
 			SeriesVarCtx ctx = {.varno = r1,.keep_varno = r2,.row = row,.ok = true};
-			Node	   *e = series_subst_mutator((Node *) te->expr, &ctx);
+			Node	   *e = sift_cte_series_subst_mutator((Node *) te->expr, &ctx);
 
 			if (!ctx.ok || !sift_cte_fold_consts(e, &e) || !series_expr_safe(e, r2, lo_d, hi_d))
 				return false;
@@ -997,4 +969,19 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 						  (!sift_cte_planner_replaces((Node *) q->targetList, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0),
 						  rt_flags, nrtable, barriers_out);
 	bms_free(qvars);
+}
+
+Node *
+sift_cte_strip_safe_aggs(Node *n, Query *chk)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (sift_cte_float_agg_ok(a, chk))
+			return (Node *) makeNullConst(a->aggtype, -1, InvalidOid);
+	}
+	return expression_tree_mutator(n, sift_cte_strip_safe_aggs, chk);
 }

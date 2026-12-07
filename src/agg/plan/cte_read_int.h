@@ -57,6 +57,20 @@ extern bool sift_cte_quals_ec_safe(Node *quals, uint8 flags);
 extern bool sift_cte_quals_ec_safe_seen(Node *quals, uint8 flags, List **seen_lhs_io);
 extern bool sift_cte_no_sql_func(const Node *n);
 extern bool sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable, struct HTAB *folded_cache);
+typedef struct SeriesVarCtx
+{
+	Index		varno;
+	Index		keep_varno;
+	Index		fn_varno;
+	const FuncExpr *fn;
+	const Const *fn_val;
+	const List *row;
+	bool		ok;
+} SeriesVarCtx;
+
+extern Node *sift_cte_series_subst_mutator(Node *n, SeriesVarCtx *c);
+extern bool sift_cte_series_column_ref(const Query *q, Index r1, Index r2, const List *values_lists,
+									  const Bitmapset *tracked);
 extern bool sift_cte_series_eval_fn(Node *fn_expr, Index rti, const List *row, Index fn_varno,
 									const FuncExpr *fn, const Const *fn_val,
 									bool *multi_out, Const **c0_out, Const **c1_out, bool *clean_empty_out,

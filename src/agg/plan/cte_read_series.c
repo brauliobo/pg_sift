@@ -745,6 +745,34 @@ sift_cte_values_query_quiet(const Query *q, const List *outer_queries)
 }
 
 bool
+sift_cte_series_column_ref(const Query *q, Index r1, Index r2, const List *values_lists, const Bitmapset *tracked)
+{
+	int			att;
+	const TargetEntry *te;
+	Node	   *expr, *folded;
+	Relids		refs;
+	bool		found;
+
+	if (!bms_get_singleton_member(tracked, &att) || (te = get_tle_by_resno(q->targetList, att)) == NULL || te->resjunk)
+		return false;
+	expr = (Node *) te->expr;
+	if (list_length(values_lists) == 1)
+	{
+		SeriesVarCtx ctx = {.varno = r1,.keep_varno = r2,.row = linitial(values_lists),.ok = true};
+
+		expr = sift_cte_series_subst_mutator(expr, &ctx);
+		if (!ctx.ok)
+			return false;
+	}
+	if (!sift_cte_no_sql_func(expr) || !sift_cte_fold_consts(expr, &folded))
+		return false;
+	refs = pull_varnos(NULL, folded);
+	found = bms_is_member(r2, refs);
+	bms_free(refs);
+	return found;
+}
+
+bool
 sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, Index fn_varno,
 						 const FuncExpr *fn, const RangeTblFunction *rtf, const Bitmapset *tracked)
 {
@@ -967,19 +995,4 @@ sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_
 	}
 	list_free(cx.visited);
 	return found;
-}
-
-Node *
-sift_cte_strip_safe_aggs(Node *n, Query *chk)
-{
-	if (n == NULL)
-		return NULL;
-	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
-	{
-		const Aggref *a = (const Aggref *) n;
-
-		if (sift_cte_float_agg_ok(a, chk))
-			return (Node *) makeNullConst(a->aggtype, -1, InvalidOid);
-	}
-	return expression_tree_mutator(n, sift_cte_strip_safe_aggs, chk);
 }
