@@ -128,8 +128,10 @@ test/expected/agg/jsonb_map_keyread_1.out	dca4d93920e74ec2c453e930608bf5a86a9d53
 test/expected/agg/jsonb_map_keyread_1.out	f584e0bcf3fdc3c1a992f77226cbdd80a0ba34b0	17	QUERY PLAN
 test/expected/agg/jsonb/not_exist_1.out	848c8c154bba2b414e49af0aea3cb4f1c38875e3	17	115 | jx: document is null, where         | plain same
 test/expected/agg/jsonb/not_exist_1.out	ab61dd48596c537d1980c6d9c7846e90c4404818	17	122 | jx: document not null, not          | plain same
+test/expected/agg/jsonb/not_exist_2.out	4cfbfd2329d7a00c0f2db559e726654b1f8d6eb1	19	125 | jx: document not null, is false     | scan same
 test/expected/agg/jsonb/not_exist_f1_1.out	848c8c154bba2b414e49af0aea3cb4f1c38875e3	17	115 | jx: document is null, where         | plain same
 test/expected/agg/jsonb/not_exist_f1_1.out	ab61dd48596c537d1980c6d9c7846e90c4404818	17	122 | jx: document not null, not          | plain same
+test/expected/agg/jsonb/not_exist_f1_2.out	4cfbfd2329d7a00c0f2db559e726654b1f8d6eb1	19	125 | jx: document not null, is false     | scan same
 test/expected/agg/lateral_flatten_f2_1.out	6f540c46750276a381d5c0b16ae5a727f774094b	17	cast of an excluded row | t    | t    | [{"n": 1, "day": "2026-02-01", "total":
 test/expected/agg/lateral_flatten_f2_1.out	c898e7851734dc226ee26ee83ef2e75072874d9d	17	cast out of range | t    | t    | 22003 integer out of range
 test/expected/agg/lateral_table_params_1.out	dca3cde8c6c22a3c3bdec2ec717d22ab8d31e66d	17	5 | f1  | Sift Distinct On  |           4 |       0
