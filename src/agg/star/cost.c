@@ -31,7 +31,7 @@ sift_agg_star_spill_reads(const SiftStarShape *sh, double rows, double strings, 
 static Cost
 dim_reread_cost(const Path *child)
 {
-	return sift_strip_disable_cost(sift_agg_dim_cost(child));
+	return sift_strip_disable_cost(sift_agg_dim_cost(NULL, child, NULL));
 }
 
 Cost

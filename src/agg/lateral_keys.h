@@ -12,6 +12,8 @@
 
 #include "nodes/pathnodes.h"
 
+#include "agg/join/shape.h"
+
 /* The columns of the relations one level up that the sub-select reads, as Vars of them; NIL when it reads none, a system column or a relation further up */
 extern List *sift_agg_outer_cols(Query *sub);
 /* true when cols is non-empty, every probe in probes is a Var, and every column of cols matches a probe */
@@ -30,5 +32,7 @@ extern Node *sift_agg_remap_columns(Node *n, const Index *map, bool *ok);
 extern Query *sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols);
 /* The keys of the rows of rels (the fact table first) the query of the keys gives: at most the distinct values of the columns cols */
 extern double sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols);
+/* Appends non-raising inner/semi filter dims of sh (other than at) whose join conditions depend only on rels */
+extern List *sift_agg_keys_filter_dims(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *rels);
 
 #endif							/* SIFT_AGG_LATERAL_KEYS_H */

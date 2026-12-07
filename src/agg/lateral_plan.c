@@ -798,7 +798,7 @@ key_rel(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const Var *col)
 		 rte->rtekind == RTE_CTE || rte->rtekind == RTE_VALUES) ? rel : NULL;
 }
 
-/* the relations the keys are of, the fact table first (a function of the element reads its rows); NIL when a key is of another */
+/* the relations the keys are of, the fact table first (a function of the element reads its rows), plus non-raising inner/semi filter dims; NIL when a key is of another */
 static List *
 key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols)
 {
@@ -812,7 +812,7 @@ key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols)
 			return NIL;
 		rels = list_append_unique_ptr(rels, rel);
 	}
-	return rels;
+	return sift_agg_keys_filter_dims(root, sh, at, rels);
 }
 
 /* the conditions that join the relations of the keys, those of PostgreSQL's classes of equal columns as well: a key of rows they do not join is never probed (its columns are NULL) */
@@ -830,7 +830,7 @@ key_ties(PlannerInfo *root, List *rels)
 
 		foreach_node(RestrictInfo, ri, joins)
 			if (bms_is_subset(ri->required_relids, all) && !agg_node_may_raise((Node *) ri->clause) && !contain_volatile_functions((Node *) ri->clause))
-				ties = lappend(ties, ri->clause);
+				ties = list_append_unique_ptr(ties, ri->clause);
 	}
 	return ties;
 }
@@ -880,7 +880,7 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
 		return false;
 	path = dimension_path(out->rel, path);
 	path->rows = out->rel->rows = Min(sift_agg_keys_rows(root, rels, cols), loop->outerjoinpath->rows);
-	path->total_cost = sift_agg_dim_cost(loop->outerjoinpath) + path->rows * (run + cpu_tuple_cost);
+	path->total_cost = sift_agg_dim_cost(root, loop->outerjoinpath, sh->fact) + path->rows * (run + cpu_tuple_cost);
 	out->rel->pathlist = out->rel->cheapest_parameterized_paths = list_make1(path);
 	out->rel->cheapest_startup_path = out->rel->cheapest_total_path = path;
 	return true;
@@ -891,12 +891,12 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
  * sub-select for each, the other the plan of its query as the cache holds the pages it reads
  */
 static Cost
-dim_load(const RelOptInfo *rel, bool keyed)
+dim_load(PlannerInfo *root, const RelOptInfo *fact, const RelOptInfo *rel, bool keyed)
 {
 	const Path *path = rel->cheapest_total_path;
 	const Path *sub = ((const SubqueryScanPath *) path)->subpath;
 
-	return (keyed ? path->total_cost : sift_agg_read_cost(sub) + path->total_cost - sub->total_cost) + rel->rows * cpu_operator_cost * 2.0;
+	return (keyed ? path->total_cost : sift_agg_read_cost(root, sub, fact) + path->total_cost - sub->total_cost) + rel->rows * cpu_operator_cost * 2.0;
 }
 
 /* the probe of the first key where the outer row passes the gates, else NULL, which matches no row of the sub-select: a row that fails a gate has none, as the sub-select gives it no row */
@@ -950,7 +950,7 @@ sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map
 	if (!sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &ld))
 		return false;
 	has_keyed = map == NULL && !unread && keyed_dim(root, lateral, relid, sh, at, ld.gates, &kld);
-	d->probed = has_keyed && (dim_load(kld.rel, true) < dim_load(ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, sh->nd));
+	d->probed = has_keyed && (dim_load(root, sh->fact, kld.rel, true) < dim_load(root, sh->fact, ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, sh->nd));
 	used = d->probed ? &kld : &ld;
 	if (ld.gates != NIL)
 		used->probe[0] = gated_probe(used->probe[0], ld.gates);

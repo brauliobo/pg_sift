@@ -260,7 +260,7 @@ sampled_key_path(PlannerInfo *root, RelOptInfo *dim, Path *best, const Var *key,
 		{
 			Path	   *p = key_path(root, ix, cond, entries);
 
-			if (p->total_cost < sift_agg_dim_cost(best))
+			if (p->total_cost < sift_agg_dim_cost(root, best, NULL))
 				best = p;
 		}
 	}

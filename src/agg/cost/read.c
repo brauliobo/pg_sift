@@ -9,10 +9,15 @@
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
 #include "utils/spccache.h"
 
 #include "agg/cost/card.h"
 #include "agg/cost/model.h"
+#include "agg/par/pg.h"
+#include "agg/plan/int.h"
+#include "agg/source_rel.h"
+#include "col/scope/scope.h"
 #include "core/compat.h"
 
 Cost
@@ -176,9 +181,25 @@ in_list_keys(const IndexPath *ip)
 	return keys;
 }
 
-/* the price of a dimension read with child (sift_agg_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_agg_read_cost); fact_relid > 0: fallback join of a scope scan, where fact_relid and hash/merge joins of the fact table are not discounted as cached dimensions */
+static bool
+rel_scannable(const PlannerInfo *root, const RelOptInfo *rel)
+{
+	if (root != NULL && rel->relid > 0 && rel->relid < (Index) root->simple_rel_array_size)
+	{
+		const RangeTblEntry *rte = planner_rt_fetch(rel->relid, root);
+
+		if (rte->rtekind == RTE_RELATION)
+			return sift_agg_rel_scannable(rte->relid);
+	}
+	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
+		if (sift_agg_index_owned(ix) && !sift_scope_journal_managed(ix->indexoid))
+			return true;
+	return false;
+}
+
+/* the price of a dimension read with child (sift_agg_dim_cost); keyed: a btree read for the keys of IN lists as the cache holds its pages too (sift_agg_read_cost); fact_relid > 0: fallback join of a scope scan, where fact_relid and hash/merge joins of the fact table are not discounted as cached dimensions; fact != NULL: never discount a dimension larger than fact (or a scannable table larger in tuples than fact) as a cached dimension */
 static Cost
-dim_price(const Path *child, bool keyed, Index fact_relid)
+dim_price(const PlannerInfo *root, const Path *child, bool keyed, Index fact_relid, const RelOptInfo *fact)
 {
 	const RelOptInfo *rel = child->parent;
 	const Path *sub = passed_on(child);
@@ -186,7 +207,7 @@ dim_price(const Path *child, bool keyed, Index fact_relid)
 
 	if (sub != NULL)
 	{
-		const Cost	sc = dim_price(sub, keyed, fact_relid);
+		const Cost	sc = dim_price(root, sub, keyed, fact_relid, fact);
 
 		return scale_discount(child->total_cost, sub->total_cost, Max(sub->total_cost - sc, 0.0));
 	}
@@ -198,18 +219,18 @@ dim_price(const Path *child, bool keyed, Index fact_relid)
 		const Cost	run = IsA(child, NestPath) ? sift_agg_probe_run_cost(inner) : -1;
 
 		if (run >= 0)
-			return dim_price(outer, keyed, fact_relid) + outer->rows * run + child->rows * cpu_tuple_cost;
+			return dim_price(root, outer, keyed, fact_relid, fact) + outer->rows * run + child->rows * cpu_tuple_cost;
 		if (fact_relid != 0)
 			return child->total_cost;
 		{
-			const Cost	oc = dim_price(outer, keyed, fact_relid),
-						ic = dim_price(inner, keyed, fact_relid);
+			const Cost	oc = dim_price(root, outer, keyed, fact_relid, fact),
+						ic = dim_price(root, inner, keyed, fact_relid, fact);
 
 			return scale_discount(child->total_cost, outer->total_cost + inner->total_cost,
 								  Max(outer->total_cost - oc, 0.0) + Max(inner->total_cost - ic, 0.0));
 		}
 	}
-	if (fact_relid != 0 && rel->relid == fact_relid)
+	if ((fact_relid != 0 && rel->relid == fact_relid) || (fact != NULL && rel->relid == fact->relid))
 		return child->total_cost;
 	if (ip != NULL && in_list_keys(ip) > 1)
 		return keyed ? cached_index_cost(child, child->rows, Min(in_list_keys(ip), Max((double) ip->indexinfo->pages, 1.0))) : child->total_cost;
@@ -217,23 +238,34 @@ dim_price(const Path *child, bool keyed, Index fact_relid)
 		return cached_index_cost(child, child->rows, 1);
 	if (child->pathtype != T_SeqScan)
 		return child->total_cost;
-	return Max(child->total_cost - seq_cold_discount(rel), 0.0);
+	if (fact != NULL &&
+		((double) rel->pages > (double) fact->pages * 2.0 || rel->tuples > fact->tuples * 2.0 ||
+		 (rel->tuples > fact->tuples && rel_scannable(root, rel))))
+		return child->total_cost;
+	{
+		const double div = child->parallel_workers > 0 ? sift_agg_par_participants(child->parallel_workers) : 1.0;
+		const Cost	cpu = (cpu_tuple_cost + rel->baserestrictcost.per_tuple) * rel->tuples / div;
+		const Cost	io = Max(child->total_cost - child->startup_cost - cpu, 0.0);
+		const Cost	disc = Min(seq_cold_discount(rel) / div, io);
+
+		return Max(child->total_cost - disc, 0.0);
+	}
 }
 
 Cost
-sift_agg_dim_cost(const Path *child)
+sift_agg_dim_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact)
 {
-	return dim_price(child, false, 0);
+	return dim_price(root, child, false, 0, fact);
 }
 
 Cost
-sift_agg_read_cost(const Path *child)
+sift_agg_read_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact)
 {
-	return dim_price(child, true, 0);
+	return dim_price(root, child, true, 0, fact);
 }
 
 Cost
 sift_agg_scope_join_cost(const Path *child, Index fact_relid)
 {
-	return dim_price(child, true, fact_relid);
+	return dim_price(NULL, child, true, fact_relid, NULL);
 }

@@ -302,8 +302,8 @@ star_add_fn(AggPlan *p, const void *arg)
 		const bool	dense = s->dims[d].span > 0;
 
 		children = lappend(children, child);
-		xs += found ? 0 : sift_agg_dim_cost(child);
-		xt += (found ? 0 : sift_agg_dim_cost(child) + child->rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_LOAD_OPS : SIFT_STAR_LOAD_OPS)) +
+		xs += found ? 0 : sift_agg_dim_cost(p->root, child, p->rel);
+		xt += (found ? 0 : sift_agg_dim_cost(p->root, child, p->rel) + child->rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_LOAD_OPS : SIFT_STAR_LOAD_OPS)) +
 			s->input_rows * cpu_operator_cost * (dense ? SIFT_STAR_DENSE_PROBE_OPS : SIFT_STAR_PROBE_OPS);
 	}
 	p->lift_rows = s->lift_rows;
@@ -368,7 +368,7 @@ dims_dominated(PlannerInfo *root, const RelOptInfo *fact, const StarDim *dims, i
 	if (sift_agg_force || fact_connects(fact))
 		return false;
 	for (int d = 0; d < nd; d++)
-		reads += sift_agg_dim_cost(dims[d].path);
+		reads += sift_agg_dim_cost(root, dims[d].path, fact);
 	foreach_ptr(Path, p, output_rel->pathlist)
 		if (!sift_path_disabled(p) &&
 			p->total_cost <= reads && pathkeys_contained_in(root->query_pathkeys, p->pathkeys))

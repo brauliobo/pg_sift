@@ -96,6 +96,9 @@ extern bool sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh);
 /* What the lookups cost: they probe each row of the fact table the join keeps once, before its elements join it (the rows of the join over PostgreSQL's constant count of rows a call of the element function); a lookup the fact rows only mark (the outer side of an anti join of them) is probed by every fact row */
 extern Cost sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const RelOptInfo *input_rel, Cost *startup);
 
+/* true when another relation in base is a scannable parent of a LATERAL unnest/series and much larger than fact */
+extern bool sift_agg_join_demotes_lateral_fact(PlannerInfo *root, Relids base, const RelOptInfo *fact);
+
 /*
  * An inner dimension whose keys are all probed by columns of another one (a table of the sets the rows of a dimension name, or of their tenants: a snowflake) or by the columns another one is
  * probed by (a list of ids joined to the table of their rows, both to one column of the fact table, or a semi one: an EXISTS of a list of ids, which joins as its distinct keys), or that has no

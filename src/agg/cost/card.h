@@ -123,7 +123,7 @@ extern Cost sift_agg_rel_read_cost(const RelOptInfo *rel);
  * index-only scan reads the whole index (no condition bounds its leading key); a nested loop is its two sides so priced, and either a probe of the cached index of the inner side for
  * each outer row or PostgreSQL's own price of the loop's rescans and joined rows
  */
-extern Cost sift_agg_dim_cost(const Path *child);
+extern Cost sift_agg_dim_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact);
 
 /*
  * The same with the btree reads for the keys of IN lists as the cache holds their pages: their descents (one a key the sorted keys do not find on a page already read), their entries and
@@ -131,7 +131,7 @@ extern Cost sift_agg_dim_cost(const Path *child);
  * nothing of, whose index PostgreSQL prices for a heap order it does not know; the plans of the join of chained dimensions); the statement keeps PostgreSQL's price of an index read for
  * keys, as the normal plan that reads the same index is priced
  */
-extern Cost sift_agg_read_cost(const Path *child);
+extern Cost sift_agg_read_cost(const PlannerInfo *root, const Path *child, const RelOptInfo *fact);
 
 /* The price of the fallback join of a scope scan (fact_relid: the fact table relation, never discounted as a cached dimension; Hash/Merge joins keep PostgreSQL's plan price) */
 extern Cost sift_agg_scope_join_cost(const Path *child, Index fact_relid);

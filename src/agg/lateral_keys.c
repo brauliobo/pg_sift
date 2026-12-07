@@ -9,6 +9,8 @@
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
 #include "parser/parse_clause.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
@@ -18,6 +20,10 @@
 
 #include "agg/lateral_keys.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/int.h"
+#include "agg/plan/join.h"
+#include "agg/safety.h"
+#include "agg/unique_key.h"
 
 /* the columns of the relations one level up that a sub-select reads; ok unset when it reads a system column or a relation further up */
 typedef struct OuterCols
@@ -295,4 +301,155 @@ sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
 		ReleaseVariableStats(vd);
 	}
 	return Min(rows, keys);
+}
+
+static bool
+filter_rte_ok(const RangeTblEntry *rte)
+{
+	switch (rte->rtekind)
+	{
+		case RTE_RELATION:
+			return true;
+		case RTE_CTE:
+			return !rte->self_reference;
+		case RTE_SUBQUERY:
+			return rte->subquery != NULL && !rte->security_barrier && !rte->subquery->hasModifyingCTE &&
+				rte->subquery->rowMarks == NIL && !contain_volatile_functions((Node *) rte->subquery) &&
+				!contain_vars_of_level((Node *) rte->subquery, 1) && !agg_node_may_raise((Node *) rte->subquery);
+		case RTE_VALUES:
+			return !contain_volatile_functions((Node *) rte->values_lists) &&
+				!contain_vars_of_level((Node *) rte->values_lists, 1);
+		default:
+			return false;
+	}
+}
+
+static void
+add_joininfo_key(RelOptInfo *rel, Relids have, const RestrictInfo *ri, SiftAggKey *keys, int *nkeys)
+{
+	bool		ns = false;
+	const OpExpr *op = sift_agg_join_key_op(ri, &ns);
+	Node	   *a,
+			   *b,
+			   *k = NULL;
+
+	if (op == NULL || ns || *nkeys >= SIFT_STAR_MAX_KEYS)
+		return;
+	a = linitial(op->args);
+	b = lsecond(op->args);
+	if (bms_is_subset(pull_varnos(NULL, a), rel->relids) && bms_is_subset(pull_varnos(NULL, b), have))
+		k = a;
+	else if (bms_is_subset(pull_varnos(NULL, b), rel->relids) && bms_is_subset(pull_varnos(NULL, a), have))
+		k = b;
+	if (k != NULL)
+		keys[(*nkeys)++] = (SiftAggKey) {.expr = k,.opno = op->opno,.collid = op->inputcollid};
+}
+
+static void
+add_ec_keys(PlannerInfo *root, RelOptInfo *rel, Relids have, SiftAggKey *keys, int *nkeys)
+{
+	foreach_node(EquivalenceClass, ec, root->eq_classes)
+	{
+		const Node *probe = NULL,
+				   *kexpr = NULL;
+		Oid			eq = InvalidOid;
+
+		if (ec->ec_has_const || ec->ec_has_volatile || ec->ec_broken || !sift_agg_ec_equates(ec) || !sift_agg_std_ec_ops(ec))
+			continue;
+		foreach_node(EquivalenceMember, em, ec->ec_members)
+		{
+			Relids		vr = em->em_is_child ? NULL : pull_varnos(root, (Node *) em->em_expr);
+
+			if (em->em_is_child || bms_is_empty(vr) || agg_node_may_raise((Node *) em->em_expr) ||
+				contain_volatile_functions((Node *) em->em_expr))
+				continue;
+			if (bms_is_subset(vr, rel->relids) && kexpr == NULL)
+				kexpr = (const Node *) em->em_expr;
+			else if (bms_is_subset(vr, have) && probe == NULL)
+				probe = (const Node *) em->em_expr;
+		}
+		if (probe == NULL || kexpr == NULL || *nkeys >= SIFT_STAR_MAX_KEYS)
+			continue;
+		foreach_oid(opf, ec->ec_opfamilies)
+			if (opf < FirstNormalObjectId && OidIsValid(eq = get_opfamily_member(opf, exprType(probe), exprType(kexpr), BTEqualStrategyNumber)))
+				break;
+		if (OidIsValid(eq) && eq < FirstNormalObjectId)
+			keys[(*nkeys)++] = (SiftAggKey) {.expr = kexpr,.opno = eq,.collid = ec->ec_collation};
+	}
+}
+
+static bool
+filter_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d, Relids have)
+{
+	RelOptInfo *rel;
+	const RangeTblEntry *rte;
+	Relids		both;
+	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
+	int			nkeys = 0,
+				h = -1;
+
+	if (bms_membership(d->rels) != BMS_SINGLETON)
+		return false;
+	rel = find_base_rel(root, bms_singleton_member(d->rels));
+	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL)
+		return false;
+	rte = planner_rt_fetch(rel->relid, root);
+	if (!filter_rte_ok(rte))
+		return false;
+	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
+		if (agg_node_may_raise((Node *) ri->clause) || contain_volatile_functions((Node *) ri->clause))
+			return false;
+	both = bms_union(have, rel->relids);
+	while ((h = bms_next_member(both, h)) >= 0)
+	{
+		const RelOptInfo *hr = h < root->simple_rel_array_size ? root->simple_rel_array[h] : NULL;
+
+		if (hr == NULL)
+			continue;
+		foreach_node(RestrictInfo, ri, hr->joininfo)
+		{
+			if (!bms_overlap(ri->required_relids, rel->relids))
+				continue;
+			if (!bms_is_subset(ri->required_relids, both) || agg_node_may_raise((Node *) ri->clause) ||
+				contain_volatile_functions((Node *) ri->clause))
+				return false;
+			add_joininfo_key(rel, have, ri, keys, &nkeys);
+		}
+	}
+	add_ec_keys(root, rel, have, keys, &nkeys);
+	if (nkeys == 0)
+		return false;
+	return d->mode == SAGG_J_SEMI_EQUI || (rte->rtekind == RTE_RELATION && sift_agg_rel_unique_on(rel, nkeys, keys));
+}
+
+List *
+sift_agg_keys_filter_dims(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *rels)
+{
+	Relids		have = NULL;
+	bool		added = true;
+
+	for (int j = 0; j < sh->nd; j++)
+		if (sift_star_preserves_dim(sh->dim[j].mode))
+			return rels;
+	foreach_node(RelOptInfo, rel, rels)
+		have = bms_add_members(have, rel->relids);
+	while (added)
+	{
+		added = false;
+		for (int i = 0; i < sh->nd; i++)
+		{
+			const SiftAggJoinDim *d = &sh->dim[i];
+			RelOptInfo *rel = bms_membership(d->rels) == BMS_SINGLETON ?
+				find_base_rel(root, bms_singleton_member(d->rels)) : NULL;
+
+			if (i == at || rel == NULL || list_member_ptr(rels, rel) ||
+				(d->mode != SAGG_J_SEMI_EQUI && !(i < at && d->mode == SAGG_J_INNER_EQUI)) ||
+				!filter_dim_ok(root, d, have))
+				continue;
+			rels = lappend(rels, rel);
+			have = bms_add_members(have, rel->relids);
+			added = true;
+		}
+	}
+	return rels;
 }

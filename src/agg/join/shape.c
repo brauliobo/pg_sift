@@ -17,10 +17,13 @@
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
 #include "agg/join/push.h"
+#include "agg/join/series_plan.h"
 #include "agg/join/shape.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/join.h"
 #include "agg/safety.h"
+#include "agg/source_rel.h"
+#include "parser/parsetree.h"
 
 bool
 sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode)
@@ -613,15 +616,15 @@ load_at(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, C
 }
 
 static Cost
-sift_agg_join_dim_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path)
+sift_agg_join_dim_load(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path)
 {
-	return load_at(sh, d, path, sift_agg_dim_cost(path));
+	return load_at(sh, d, path, sift_agg_dim_cost(root, path, sh->fact));
 }
 
 static Cost
-choice_load(const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, bool rows)
+choice_load(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim *d, const Path *path, bool rows)
 {
-	return load_at(sh, d, path, rows ? path->total_cost : sift_agg_read_cost(path));
+	return load_at(sh, d, path, rows ? path->total_cost : sift_agg_read_cost(root, path, sh->fact));
 }
 
 /* a pair the conditions of a dimension check: its tuple is built (sift_agg_resid_filter), then its ON and the statement's conditions run on it */
@@ -647,8 +650,8 @@ sift_agg_join_lookup_cost(PlannerInfo *root, const SiftAggJoinShape *sh, const R
 		const double probes = sift_star_only_marks(sh->dim[d].mode) ? sh->fact->rows : kept;
 		const double pairs = sh->dim[d].nkeys == 0 ? sh->fact->rows * sh->dim[d].path->rows : sift_agg_join_key_pairs(root, sh, probes);
 
-		*startup += sift_agg_dim_cost(sh->dim[d].path);
-		total += sift_agg_join_dim_load(sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
+		*startup += sift_agg_dim_cost(root, sh->dim[d].path, sh->fact);
+		total += sift_agg_join_dim_load(root, sh, &sh->dim[d], sh->dim[d].path) + probes * cpu_operator_cost;
 		if (sh->dim[d].on != NIL || sh->resid != NIL || sh->splits != NIL)
 			total += pairs * check_cost(root, sh, d);
 	}
@@ -665,13 +668,13 @@ cheaper_join(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJoinDim
 	RelOptInfo *rel = find_join_rel(root, bms_union(e->rels, d->rels));
 	const bool	fit = !reached_through(e, d) || (sift_agg_dim_rel_ok(root, e->rel, sh->nd) && sift_agg_dim_rel_ok(root, d->rel, sh->nd));
 	Path	   *best = NULL;
-	Cost		cost = choice_load(sh, e, read_path(e), rows) + choice_load(sh, d, read_path(d), rows);
+	Cost		cost = choice_load(root, sh, e, read_path(e), rows) + choice_load(root, sh, d, read_path(d), rows);
 
 	if (rel == NULL || rel->lateral_relids != NULL || !sift_agg_dim_rel_readable(root, rel))
 		return NULL;
 	foreach_ptr(Path, p, sift_agg_dim_join_paths(root, rel, read_path(e), read_path(d), !scoping_dim(e)))
 	{
-		const Cost	price = choice_load(sh, d, p, rows);
+		const Cost	price = choice_load(root, sh, d, p, rows);
 
 		if (price < cost || (!fit && best == NULL))
 		{
@@ -778,4 +781,37 @@ sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh)
 		}
 		d->nkeys = n;
 	}
+}
+
+bool
+sift_agg_join_demotes_lateral_fact(PlannerInfo *root, Relids base, const RelOptInfo *fact)
+{
+	int			o = -1;
+
+	if (!root->hasLateralRTEs)
+		return false;
+	while ((o = bms_next_member(base, o)) >= 0)
+	{
+		RelOptInfo *other = root->simple_rel_array[o];
+		const RangeTblEntry *rte;
+		int			r = -1;
+
+		if (other == NULL || other == fact || other->tuples <= fact->tuples * 4.0)
+			continue;
+		rte = planner_rt_fetch(other->relid, root);
+		if (rte->rtekind != RTE_RELATION || !sift_agg_rel_scannable(rte->relid))
+			continue;
+		while ((r = bms_next_member(base, r)) >= 0)
+		{
+			RelOptInfo *elem = root->simple_rel_array[r];
+			SiftAggElemRte dummy;
+			const FuncExpr *fn;
+
+			if (elem != NULL && elem != other &&
+				(sift_agg_unnest_rte_joined(root, other, elem, &dummy) ||
+				 sift_agg_series_rte(root, other, elem, &fn)))
+				return true;
+		}
+	}
+	return false;
 }

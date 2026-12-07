@@ -905,7 +905,7 @@ join_add(AggPlan *p, const void *arg)
 	p->lift_rows = js->lift_rows;
 	if (js->topk > 0)
 		foreach_ptr(Path, child, children)
-			xt += child->total_cost - sift_agg_dim_cost(child);
+			xt += child->total_cost - sift_agg_dim_cost(p->root, child, js->sh->fact);
 	sift_agg_join_add_result(p, js->topk, js->extra, js->group_exprs, children, xs, xt, js->input_rel->rows);
 }
 
@@ -951,7 +951,8 @@ try_facts(PlannerInfo *root, RelOptInfo *output_rel, const JoinStmt *js)
 		RelOptInfo *fact = root->simple_rel_array[f];
 		int			e = -1;
 
-		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !has_exists_clause(fact))))
+		if (fact == NULL || (nrels == 1 && (js->topk > 0 || !has_exists_clause(fact))) ||
+			sift_agg_join_demotes_lateral_fact(root, base, fact))
 			continue;
 		try_fact(root, output_rel, fact, NULL, js);
 		while (js->topk == 0 && root->hasLateralRTEs && (e = bms_next_member(base, e)) >= 0)
