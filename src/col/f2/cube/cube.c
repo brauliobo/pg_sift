@@ -728,7 +728,7 @@ sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32
 			mask |= sift_sdim_sub(dst, dd, (SiftScopeDim *) sd, group_sub);
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)
-		if (src->dset[d] != NULL && src->dset[d]->n > 0)
+		if (src->dset[d] != NULL && (src->dset[d]->n > 0 || src->dset[d]->overflow))
 			mask |= SIFT_SUB_DSETS;
 	return mask;
 }

@@ -178,7 +178,166 @@ SELECT * FROM pg_temp.run_suite('pair_edit', true);
 VACUUM facts;
 SELECT * FROM pg_temp.run_suite('post_vacuum');
 
+-- 7. Live settled-member pair-add (already-settled entity 3 added to cluster 1)
+INSERT INTO entity_clusters (entity_id, cluster_id) VALUES (3, 1);
+SELECT * FROM pg_temp.run_suite('settled_pair_add', true);
+
+-- 8. Live settled-member pair soft-delete (entity 2 soft-deleted from cluster 1)
+UPDATE entity_clusters SET deleted_at = TIMESTAMPTZ '2025-10-01 00:00:00Z'
+WHERE entity_id = 2 AND cluster_id = 1 AND deleted_at IS NULL;
+SELECT * FROM pg_temp.run_suite('settled_pair_softdel', true);
+
+-- 9. Live settled-member pair DELETE (entity 3 hard-deleted from cluster 1)
+DELETE FROM entity_clusters WHERE entity_id = 3 AND cluster_id = 1;
+SELECT * FROM pg_temp.run_suite('settled_pair_delete', true);
+
 DROP TABLE facts, entity_clusters;
+
+-- 10. Settled-member live pair-add, pair soft-delete, and pair DELETE across int4 / int8 / text / uuid
+CREATE FUNCTION pg_temp.setup_member_type(typ text) RETURNS void
+LANGUAGE plpgsql AS $$
+DECLARE
+	m1 text;
+	m2 text;
+	m3 text;
+BEGIN
+	m1 := CASE typ
+		WHEN 'int4' THEN '1'
+		WHEN 'int8' THEN '1'
+		WHEN 'text' THEN '''ent-1'''
+		ELSE '''00000000-0000-4000-8000-000000000001''::uuid'
+	END;
+	m2 := CASE typ
+		WHEN 'int4' THEN '2'
+		WHEN 'int8' THEN '2'
+		WHEN 'text' THEN '''ent-2'''
+		ELSE '''00000000-0000-4000-8000-000000000002''::uuid'
+	END;
+	m3 := CASE typ
+		WHEN 'int4' THEN '3'
+		WHEN 'int8' THEN '3'
+		WHEN 'text' THEN '''ent-3'''
+		ELSE '''00000000-0000-4000-8000-000000000003''::uuid'
+	END;
+
+	EXECUTE format(
+		'CREATE TABLE ec_%1$s (
+			id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+			entity_id %1$s NOT NULL,
+			cluster_id bigint NOT NULL,
+			deleted_at timestamptz
+		) WITH (autovacuum_enabled = false)', typ);
+	EXECUTE format(
+		'CREATE UNIQUE INDEX ec_%1$s_active ON ec_%1$s (entity_id, cluster_id) WHERE deleted_at IS NULL',
+		typ);
+	EXECUTE format(
+		'CREATE TABLE f_%1$s (
+			id bigint PRIMARY KEY,
+			entity_id %1$s,
+			event_date date NOT NULL,
+			deleted_at timestamptz,
+			doc jsonb NOT NULL
+		) WITH (autovacuum_enabled = false)', typ);
+
+	EXECUTE format('INSERT INTO ec_%1$s (entity_id, cluster_id) VALUES (%2$s, 1), (%3$s, 1), (%3$s, 2), (%4$s, 2)',
+		typ, m1, m2, m3);
+	EXECUTE format(
+		'INSERT INTO f_%1$s
+		 SELECT g,
+		        CASE WHEN g %% 300 = 0 THEN NULL
+		             ELSE (ARRAY[%2$s, %3$s, %4$s])[1 + ((g - 1) / 512)]
+		        END,
+		        DATE ''2025-01-01'' + ((g - 1) %% 365),
+		        CASE WHEN g %% 256 = 0 THEN TIMESTAMPTZ ''2025-06-01 00:00:00Z'' ELSE NULL END,
+		        format(''{"overall":%%s}'', round((4.0 + (g %% 61) * 0.1)::numeric, 1))::jsonb
+		 FROM generate_series(1, 1536) g',
+		typ, m1, m2, m3);
+END $$;
+
+SELECT pg_temp.setup_member_type(t) FROM unnest(ARRAY['int4', 'int8', 'text', 'uuid']) t;
+INSERT INTO ec_int8 (entity_id, cluster_id) VALUES (5000000001, 3), (1, 3);
+INSERT INTO f_int8
+SELECT 2000 + g, 5000000001, DATE '2025-01-01' + ((g - 1) % 365), NULL,
+       format('{"overall":%s}', round((4.0 + (g % 61) * 0.1)::numeric, 1))::jsonb
+FROM generate_series(1, 64) g;
+
+VACUUM (FREEZE, ANALYZE) f_int4, ec_int4, f_int8, ec_int8, f_text, ec_text, f_uuid, ec_uuid;
+
+SELECT format(
+	'CREATE INDEX f_%1$s_col ON f_%1$s USING sift_col (id, entity_id, event_date, deleted_at, doc)
+	 WITH (
+		key_order = ''entity_id, event_date'',
+		paths = ''doc.* float8'',
+		buckets = ''doc.*: [6.0, 8.0]'',
+		track_changes = ''ctid'',
+		scope = ''cluster_id: entity_id -> ec_%1$s(entity_id, cluster_id) using ec_%1$s_active max_multiplicity(3)''
+	 )', t)
+FROM unnest(ARRAY['int4', 'int8', 'text', 'uuid']) t \gexec
+
+CREATE FUNCTION pg_temp.check_member_type(typ text)
+RETURNS TABLE(test_name text, parity_ok boolean, summary_hit boolean)
+LANGUAGE plpgsql AS $$
+DECLARE
+	m2 text;
+	m3 text;
+	q_c1 text;
+	q_merge text;
+BEGIN
+	m2 := CASE typ
+		WHEN 'int4' THEN '2'
+		WHEN 'int8' THEN '2'
+		WHEN 'text' THEN '''ent-2'''
+		ELSE '''00000000-0000-4000-8000-000000000002''::uuid'
+	END;
+	m3 := CASE typ
+		WHEN 'int4' THEN '3'
+		WHEN 'int8' THEN '3'
+		WHEN 'text' THEN '''ent-3'''
+		ELSE '''00000000-0000-4000-8000-000000000003''::uuid'
+	END;
+	q_c1 := format(
+		'SELECT round(avg((f.doc->>''overall'')::float8)::numeric, 6) AS avg_v,
+		        count(DISTINCT f.entity_id) AS n_ent,
+		        count(*) AS n_rows
+		 FROM f_%1$s f
+		 WHERE f.deleted_at IS NULL
+		   AND f.event_date >= DATE ''2025-01-01'' AND f.event_date <= DATE ''2025-12-31''
+		   AND f.entity_id IN (SELECT entity_id FROM ec_%1$s WHERE deleted_at IS NULL AND cluster_id = 1)', typ);
+	q_merge := format(
+		'SELECT count(*) AS n_rows, count(DISTINCT f.entity_id) AS n_ent
+		 FROM f_%1$s f JOIN ec_%1$s ec ON ec.entity_id = f.entity_id
+		 WHERE ec.deleted_at IS NULL AND f.deleted_at IS NULL AND ec.cluster_id IN (1, 2)', typ);
+
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_settled_c1', q_c1);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_settled_merge', q_merge);
+
+	EXECUTE format('INSERT INTO ec_%1$s (entity_id, cluster_id) VALUES (%2$s, 1)', typ, m3);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_pair_add_c1', q_c1);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_pair_add_merge', q_merge);
+
+	EXECUTE format(
+		'UPDATE ec_%1$s SET deleted_at = TIMESTAMPTZ ''2025-10-01 00:00:00Z''
+		 WHERE entity_id = %2$s AND cluster_id = 1 AND deleted_at IS NULL', typ, m2);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_pair_softdel_c1', q_c1);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_pair_softdel_merge', q_merge);
+
+	EXECUTE format('DELETE FROM ec_%1$s WHERE entity_id = %2$s AND cluster_id = 1', typ, m3);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_pair_delete_c1', q_c1);
+	RETURN QUERY SELECT * FROM pg_temp.check_scope(typ || '_pair_delete_merge', q_merge);
+END $$;
+
+SELECT c.* FROM unnest(ARRAY['int4', 'int8', 'text', 'uuid']) t, LATERAL pg_temp.check_member_type(t) c;
+
+-- Verify overflowed (> UINT32_MAX) settled-member pair-delete parity on int8
+DELETE FROM ec_int8 WHERE entity_id = 5000000001 AND cluster_id = 3;
+SELECT * FROM pg_temp.check_scope('int8_overflow_pair_delete',
+	$$SELECT count(*) AS n_rows, count(DISTINCT f.entity_id) AS n_ent
+	  FROM f_int8 f
+	  WHERE f.deleted_at IS NULL
+	    AND f.entity_id IN (SELECT entity_id FROM ec_int8 WHERE deleted_at IS NULL AND cluster_id = 3)$$, true);
+
+DROP TABLE f_int4, ec_int4, f_int8, ec_int8, f_text, ec_text, f_uuid, ec_uuid;
+
 RESET TimeZone;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

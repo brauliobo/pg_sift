@@ -174,6 +174,19 @@ check_dset_cap_and_wire(void)
 	SIFT_CHECKF(sift_scube_read(wire.data, (uint32) wire.len, &w) && w.dset[0] != NULL && w.dset[0]->overflow && sift_scube_equal(&a, &w),
 				"overflow dset sentinel round-trips through wire");
 	pfree(wire.data);
+	{
+		SiftScopeCubeAcc dst;
+		uint32		sub_mask;
+
+		sift_scube_init(&dst, shape);
+		dst.row_count = 10;
+		id = 1;
+		sift_scube_dset_append(&dst, 0, &id, 1);
+		sub_mask = sift_scube_sub_masked(&dst, &a, UINT32_MAX);
+		SIFT_CHECKF((sub_mask & SIFT_SUB_DSETS) != 0,
+					"subtracting an overflowed dset sets SIFT_SUB_DSETS");
+		sift_scube_free(&dst);
+	}
 	sift_scube_free(&a);
 	sift_scube_free(&b);
 	sift_scube_free(&w);

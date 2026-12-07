@@ -49,11 +49,13 @@ fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *mem
 	uint16		owners[SIFT_GRANULE_ROWS];
 	uint32		n = 0;
 	SiftScopeRows r = {0};
+	int64	   *sel_members;
 	MemoryContext old;
 
 	MemoryContextReset(p->gcx);
 	old = MemoryContextSwitchTo(p->gcx);
 	sift_f2s_decode_cols(p, s, g, NULL, 0, SIFT_F2S_NEED_MEMBER, &r);
+	sel_members = palloc(Max(r.n, 1) * sizeof(*sel_members));
 	for (uint32 i = 0; i < r.n; i++)
 	{
 		uint16		slot;
@@ -64,12 +66,17 @@ fold_granule(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const int64 *mem
 		if (slot != 0)
 		{
 			Assert(n < lengthof(rows));
+			sel_members[n] = r.member[i];
 			rows[n] = i;
 			owners[n++] = slot - 1;
 		}
 	}
 	if (n > 0)
+	{
 		sift_f2s_decode_cols(p, s, g, rows, n, SIFT_F2S_NEED_ALL & ~SIFT_F2S_NEED_MEMBER, &r);
+		r.member = sel_members;
+		r.member_null = palloc0(n);
+	}
 	MemoryContextSwitchTo(out_cx);
 	for (uint32 i = 0; i < n; i++)
 		if (span.all || sift_scope_span_has(&span, r.time[i], r.time_null[i]))
