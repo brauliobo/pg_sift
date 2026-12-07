@@ -543,7 +543,7 @@ join_keys_raise(const PlannerInfo *root, const RelOptInfo *rel)
 			return true;
 	foreach_node(EquivalenceClass, ec, root->eq_classes)
 	{
-		if (ec->ec_merged != NULL || !bms_is_member(rel->relid, ec->ec_relids))
+		if (ec->ec_merged != NULL || !bms_is_member(rel->relid, ec->ec_relids) || bms_num_members(ec->ec_relids) < 2)
 			continue;
 		foreach_node(EquivalenceMember, em, ec->ec_members)
 			if (!em->em_is_child && agg_node_may_raise((Node *) em->em_expr))

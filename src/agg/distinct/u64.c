@@ -475,7 +475,7 @@ bucket_dedup_final(SiftDu64G *d, DuBucket *b)
 		return;
 	if (cap <= d->scratch_cap)
 		tab = d->scratch;
-	else if (sift_du64g_bytes(d) + (cap - d->scratch_cap) * sizeof(DuPair) <= d->budget)
+	else if (sift_du64g_bytes(d) + cap * sizeof(DuPair) <= d->budget)
 		tab = MemoryContextAllocExtended(d->cx, cap * sizeof(DuPair), MCXT_ALLOC_HUGE);
 	else
 	{

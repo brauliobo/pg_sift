@@ -17,7 +17,7 @@
 static inline bool
 sift_const_list(Node *n)
 {
-	if (!IsA(n, ArrayExpr))
+	if (!IsA(n, ArrayExpr) || ((ArrayExpr *) n)->multidims)
 		return false;
 	foreach_ptr(Node, e, ((ArrayExpr *) n)->elements)
 		if (!IsA(e, Const))

@@ -284,14 +284,17 @@ open_scan(ParEnv *e, uint32 child)
 }
 
 static ParLocal *
-local_make(ParEnv *e, const SiftAggSpec *spec, bool whole)
+local_make(ParEnv *e, const SiftAggSpec *spec, bool whole, bool scan)
 {
 	ParLocal   *l = MemoryContextAllocZero(e->cx, sizeof(ParLocal));
 	MemoryContext old = CurrentMemoryContext;
+	const uint64 budget = e->hdr == NULL ? (uint64) get_hash_memory_limit() :
+		(scan || whole) ? Max((uint64) get_hash_memory_limit(), sift_agg_par_share(e->hdr) * 3) :
+		sift_agg_par_worker_budget(e->hdr);
 
 	l->env = e;
 	l->cx = sift_mem_allocset_create(e->cx, "sift agg parallel state");
-	l->g = sift_agg_group_new_within(spec, l->cx, e->desc, e->hdr != NULL ? sift_agg_par_worker_budget(e->hdr) : get_hash_memory_limit());
+	l->g = sift_agg_group_new_within(spec, l->cx, e->desc, budget);
 	MemoryContextSwitchTo(l->cx);
 	if (l->g->gkeys != NULL)
 		sift_hbytes_init(&l->keys, l->cx);
@@ -308,7 +311,7 @@ par_local_new(void *env, bool whole)
 {
 	ParEnv	   *e = env;
 
-	return local_make(e, whole ? e->spec : &e->part_spec, whole);
+	return local_make(e, whole ? e->spec : &e->part_spec, whole, false);
 }
 
 static void *
@@ -316,7 +319,7 @@ par_scan_new(void *env)
 {
 	ParEnv	   *e = env;
 
-	return local_make(e, &e->scan_spec, false);
+	return local_make(e, &e->scan_spec, false, true);
 }
 
 static void

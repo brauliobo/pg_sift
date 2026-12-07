@@ -28,12 +28,12 @@ dsm_chunks(uint32 max_chunks)
 	return Min(Max(max_chunks, 1U), SIFT_RADIX_DSM_POOL_MAX_CHUNKS);
 }
 
-/* MEM[MEM-AGG-18]: parallel DSM chunk pool (coordinated against half of hash memory and capped at SIFT_RADIX_DSM_POOL_MAX_BYTES; overflow goes to temporary files) */
+/* MEM[MEM-AGG-18]: parallel DSM chunk pool (coordinated against hash memory and capped at SIFT_RADIX_DSM_POOL_MAX_BYTES; overflow goes to temporary files) */
 uint32
 sift_agg_par_chunks(SiftAggParStrategy strategy, double expected_bytes)
 {
 	const double share = strategy == SAGG_P_TWO_STAGE ? 0.5 : 1.0;
-	const double pool_cap = Min((double) get_hash_memory_limit() / 2.0, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES);
+	const double pool_cap = Min((double) get_hash_memory_limit(), (double) SIFT_RADIX_DSM_POOL_MAX_BYTES);
 	const double capped = Min(expected_bytes * share, pool_cap);
 
 	return dsm_chunks((uint32) Max(1.0, capped / SIFT_RADIX_CHUNK_SIZE));

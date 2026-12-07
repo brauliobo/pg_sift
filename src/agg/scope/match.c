@@ -621,13 +621,20 @@ unread_output(const Expr *e)
 	return IsA(e, Const) && ((const Const *) e)->constisnull;
 }
 
+static bool
+plain_table_entry(const RangeTblEntry *rte)
+{
+	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
+		!(rte->inh && has_subclass(rte->relid)) && rte->tablesample == NULL && rte->securityQuals == NIL;
+}
+
 /* One table, its rows by one condition, its columns as they are: no row it says is another's (a security qual, a limit, a grouping, a second relation) */
 static bool
 single_table_query(const Query *q)
 {
 	if (q->commandType != CMD_SELECT || q->hasAggs || q->hasWindowFuncs || q->hasSubLinks || q->hasTargetSRFs || q->hasRowSecurity || q->groupClause != NIL || q->distinctClause != NIL ||
 		q->sortClause != NIL || q->limitCount != NULL || q->limitOffset != NULL || q->setOperations != NULL || q->cteList != NIL || q->rowMarks != NIL || q->havingQual != NULL ||
-		list_length(q->rtable) != 1 || list_length(q->jointree->fromlist) != 1 || !sift_agg_plain_table(linitial(q->rtable)) || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
+		list_length(q->rtable) != 1 || list_length(q->jointree->fromlist) != 1 || !plain_table_entry(linitial(q->rtable)) || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
 		return false;
 	foreach_node(TargetEntry, te, q->targetList)
 		if (te->resjunk || !(IsA(te->expr, Var) ? ((Var *) te->expr)->varno == 1 : unread_output(te->expr)))

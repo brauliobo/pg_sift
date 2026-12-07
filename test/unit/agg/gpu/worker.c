@@ -572,8 +572,9 @@ test_result_host_budget_limit(void)
 	answer_bytes = SIFT_VK_HOST_MIN_BYTES + 8;
 	answer_pages = 0;
 	SIFT_CHECK(remote_run(&conn, &job, &res) == SIFT_VK_FAIL);
-	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_FREE);
+	SIFT_CHECK(slot_state(0) == SIFT_GPU_S_PAGE && pg_atomic_read_u32(&shm->slot[0].cancelled) == slot_gen(0));
 
+	fresh_shm();
 	answer_bytes = SIFT_VK_HOST_MIN_BYTES;
 	answer_pages = 0;
 	SIFT_CHECK(remote_run(&conn, &job, &res) == SIFT_VK_OK);

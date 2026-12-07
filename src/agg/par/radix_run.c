@@ -110,6 +110,13 @@ settle_exports(SiftAggParRun *r)
 }
 
 static void
+check_overflow_body(SiftAggParRun *r)
+{
+	sift_agg_par_check_overflow(r);
+	wait_for_exports(r);
+}
+
+static void
 grouped_body(SiftAggParRun *r)
 {
 	r->local = r->eng->scan_new(r->eng->env);
@@ -127,12 +134,15 @@ grouped_body(SiftAggParRun *r)
 static void
 run_grouped(SiftAggParRun *r)
 {
-	const int phase = sift_agg_par_attach(r);
+	const int	overflow_phase = r->eng->scan_unmatched != NULL ? 2 : 1;
+	const int	phase = sift_agg_par_attach(r);
 
 	if (phase == 0)
 		sift_agg_par_guarded(r, grouped_body);
 	else if (phase == 1 && r->eng->scan_unmatched != NULL)
 		sift_agg_par_guarded(r, settle_exports);
+	else if (phase == overflow_phase && pg_atomic_read_u32(&r->hdr->overflow_risk) != 0)
+		sift_agg_par_guarded(r, check_overflow_body);
 	sift_agg_par_leave(r);
 	r->stage = pg_atomic_read_u32(&r->hdr->aborted) == 0 ? SAGG_S_PARTS : SAGG_S_DONE;
 }

@@ -41,7 +41,7 @@ sift_agg_par_worker_budget(const SiftAggParDsmHdr *hdr)
 uint64
 sift_agg_par_share(const SiftAggParDsmHdr *hdr)
 {
-	return Min(sift_agg_par_worker_budget(hdr), SIFT_PAR_LOCAL_BYTES);
+	return Max(Min((uint64) get_hash_memory_limit() / ((uint64) hdr->nworkers_planned + 1), SIFT_PAR_LOCAL_BYTES), SIFT_PAR_MIN_SHARE_BYTES);
 }
 
 SiftAggParRun *

@@ -664,11 +664,11 @@ raising_walker(Node *n, RaiseWalk *w)
 	if (n == NULL || IsA(n, IntList) || IsA(n, OidList) || IsA(n, XidList))
 		return false;
 	CHECK_FOR_INTERRUPTS();
-	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, RangeTblEntry))
 		return agg_rte_raises_itself((RangeTblEntry *) n) || (((RangeTblEntry *) n)->rtekind == RTE_CTE && cte_raises((RangeTblEntry *) n, w));
 	if (agg_node_raises_itself(n))
 		return true;
+	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
 	{
 		Query	   *q = (Query *) n;

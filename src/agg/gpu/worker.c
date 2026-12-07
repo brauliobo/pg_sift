@@ -857,9 +857,9 @@ remote_run_impl(SiftGpuConn *c, const SiftVkJob *job, SiftVkResult *res, SiftGpu
 
 				if (sink == NULL && job->host_budget > 0 && res_bytes > job->host_budget)
 				{
-					s->status = SIFT_VK_FAIL;
-					strlcpy(s->error, "the device result exceeds the host memory budget", sizeof(s->error));
-					answered = true;
+					st = SIFT_VK_FAIL;
+					snprintf(c->error, sizeof(c->error), "the device result exceeds the host memory budget");
+					answered = false;
 				}
 				else
 					answered = sink != NULL ? sift_gpu_slot_stream(shm, s, gen, stage, res, sink, arg)
