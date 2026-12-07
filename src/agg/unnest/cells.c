@@ -5,22 +5,32 @@
 
 #include <math.h>
 
+#include "access/nbtree.h"
+#include "catalog/pg_am_d.h"
 #include "catalog/pg_type_d.h"
+#include "commands/defrem.h"
+#include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
 #include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "port/pg_bitutils.h"
 #include "utils/builtins.h"
+#include "utils/date.h"
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 
 #include "agg/datum.h"
 #include "agg/expr/pg.h"
 #include "agg/filter/pg.h"
+#include "agg/qual/bqual.h"
 #include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/unnest/cells.h"
 #include "agg/unnest/jsonb.h"
+#include "agg/win/datebin.h"
+#include "col/f2/agg/preagg_elem.h"
 
 /* The aggregate counts the elements, counts unique rows of a map unnest, or reads a column of them as it is */
 static bool
@@ -139,16 +149,137 @@ filter_dims(const SiftAggExt *x)
 	return true;
 }
 
+static const Node *
+strip_relabel(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
 static bool
-spec_ok(const SiftAggSpec *spec)
+vqual_atom_ok(const Node *atom, int *attno, Oid *vartype)
+{
+	const OpExpr *op;
+	const Node *lhs, *rhs, *vn = NULL, *kn = NULL;
+	const Var  *v = NULL;
+	const Const *c = NULL;
+	Oid			opno = InvalidOid, family;
+	int			strat;
+	bool		ok = atom != NULL && IsA(atom, OpExpr) && list_length(((const OpExpr *) atom)->args) == 2;
+
+	if (ok)
+	{
+		op = (const OpExpr *) atom;
+		lhs = (const Node *) linitial(op->args);
+		rhs = (const Node *) lsecond(op->args);
+		opno = op->opno;
+		vn = strip_relabel(lhs);
+		kn = rhs;
+		if (vn == NULL || !IsA(vn, Var))
+		{
+			vn = strip_relabel(rhs);
+			kn = lhs;
+			opno = get_commutator(opno);
+		}
+		ok = vn != NULL && IsA(vn, Var) && OidIsValid(opno) && kn != NULL && IsA(kn, Const);
+	}
+	if (ok)
+	{
+		v = (const Var *) vn;
+		c = (const Const *) kn;
+		ok = v->varno == SIFT_AGG_BQ_RELID && v->varlevelsup == 0 && v->varattno > 0 && !c->constisnull && c->consttype == v->vartype;
+	}
+	if (ok)
+	{
+		if (v->vartype == DATEOID)
+		{
+			const DateADT d = DatumGetDateADT(c->constvalue);
+
+			ok = !DATE_NOT_FINITE(d) && d >= SIFT_PAG_MONTH_DAY_MIN && d <= SIFT_PAG_MONTH_DAY_MAX;
+		}
+		else if (v->vartype == TIMESTAMPOID || v->vartype == TIMESTAMPTZOID)
+			ok = !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(c->constvalue));
+		else
+			ok = false;
+	}
+	if (ok)
+	{
+		if (*attno == 0)
+			*attno = v->varattno, *vartype = v->vartype;
+		else
+			ok = *attno == v->varattno && *vartype == v->vartype;
+	}
+	if (ok)
+	{
+		family = get_opclass_family(GetDefaultOpClass(v->vartype, BTREE_AM_OID));
+		strat = get_op_opfamily_strategy(opno, family);
+		ok = strat >= BTLessStrategyNumber && strat <= BTGreaterStrategyNumber;
+	}
+	return ok;
+}
+
+static bool
+vqual_preagg_ok(const SiftAggSpec *spec, int rdim)
+{
+	int			attno = 0;
+	Oid			vartype = InvalidOid;
+	bool		ok = true;
+
+	if (spec->vqual == NIL)
+		return true;
+	foreach_ptr(Node, clause, spec->vqual)
+	{
+		const BoolExpr *or_be = (const BoolExpr *) clause;
+
+		ok = !contain_volatile_functions(clause) && !contain_subplans(clause) && !agg_node_may_raise(clause) &&
+			is_orclause(clause) && or_be->args != NIL;
+		for (ListCell *lc = ok ? list_head(or_be->args) : NULL; ok && lc != NULL; lc = lnext(or_be->args, lc))
+		{
+			const Node *arm = (const Node *) lfirst(lc);
+
+			if (is_andclause(arm))
+			{
+				const BoolExpr *and_be = (const BoolExpr *) arm;
+
+				ok = and_be->args != NIL;
+				for (ListCell *ac = ok ? list_head(and_be->args) : NULL; ok && ac != NULL; ac = lnext(and_be->args, ac))
+					ok = vqual_atom_ok((const Node *) lfirst(ac), &attno, &vartype);
+			}
+			else
+				ok = vqual_atom_ok(arm, &attno, &vartype);
+		}
+		if (!ok)
+			break;
+	}
+	return ok && attno > 0 && (rdim < 0 || vartype == spec->ext->dim[rdim].ftype[0]);
+}
+
+static bool
+month_key_ok(const SiftAggSpec *spec, int key_idx)
+{
+	const SiftAggCol *k = &spec->key[key_idx];
+	const SiftAggBin *bin = sift_agg_key_bin(spec, key_idx);
+
+	return k->derive == 0 && k->src == SAGG_SRC_ATTR && k->attno > 0 &&
+		k->scale == 0 && k->jleaf == 0 && !k->jtype && !k->jsonb_cast &&
+		!k->jmember && !k->jint && k->typid == DATEOID &&
+		bin != NULL && bin->stride_us == SIFT_DATEBIN_MONTH;
+}
+
+static bool
+spec_ok(const SiftAggSpec *spec, bool allow_vqual)
 {
 	const SiftAggExt *x = spec->ext;
 
-	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL || spec->vqual != NIL || spec->genref != NIL || spec->constant_groups ||
+	if (spec->nbins != 0 || spec->nfuncs != 0 || spec->text_queries != NIL || spec->jsonqual != NIL ||
+		(!allow_vqual && spec->vqual != NIL) || spec->genref != NIL || spec->constant_groups ||
 		spec->lock_k != 0 || spec->rows || spec->affine || spec->naggs < 1 || spec->tid_range || spec->indexqual != NIL)
 		return false;
 	if (x == NULL || !x->unnest || !filter_dims(x) || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL || x->elem.left || x->elem.semi ||
 		sift_agg_elem_null_cast_raises(&x->elem, 1))
+		return false;
+	if (spec->vqual != NIL && !vqual_preagg_ok(spec, range_dim_of(x)))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
 		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
@@ -202,39 +333,48 @@ sift_agg_elem_filter_only(const SiftAggSpec *spec, const SiftAggElemEval *ee)
 }
 
 bool
-sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims)
+sift_agg_elem_cells_ok_f2(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims, bool allow_vqual, bool allow_month)
 {
 	int			rdim;
+	bool		has_month = false;
+	bool		ok = true;
 
 	*dims = ee != NULL ? sift_agg_elem_eval_cols(ee) : 0;
-	if (!spec_ok(spec) || may_raise(spec))
-		return false;
-	rdim = range_dim_of(spec->ext);
-	for (int i = 0; i < spec->nkeys; i++)
+	if (!spec_ok(spec, allow_vqual) || may_raise(spec))
+		ok = false;
+	rdim = ok ? range_dim_of(spec->ext) : -1;
+	for (int i = 0; ok && i < spec->nkeys; i++)
 	{
 		const SiftAggCol *k = &spec->key[i];
 
 		if (rdim >= 0 && k->derive == 0 && k->src == SAGG_SRC_DIM && k->dim == rdim &&
 			k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(spec, i) == NULL)
 			continue;
+		if (allow_month && month_key_ok(spec, i))
+		{
+			if (has_month)
+				ok = false;
+			has_month = true;
+			continue;
+		}
 		if (!col_dims(spec, k, dims))
-			return false;
+			ok = false;
 	}
-	for (uint64 f = filter_cols(spec); f != 0; f &= f - 1)
+	for (uint64 f = ok ? filter_cols(spec) : 0; ok && f != 0; f &= f - 1)
 		if (!col_dims(spec, &spec->fcol[pg_rightmost_one_pos64(f)], dims))
-			return false;
-	for (int k = 0; k < spec->nderive; k++)
+			ok = false;
+	for (int k = 0; ok && k < spec->nderive; k++)
 		if (!derive_dims(spec, k, dims))
-			return false;
-	return true;
+			ok = false;
+	return ok;
 }
 
-static const Node *
-strip_relabel(const Node *n)
+bool
+sift_agg_elem_cells_ok(const SiftAggSpec *spec, const SiftAggElemEval *ee, uint64 *dims)
 {
-	while (n != NULL && IsA(n, RelabelType))
-		n = (const Node *) ((const RelabelType *) n)->arg;
-	return n;
+	if (!sift_agg_elem_cells_ok_f2(spec, ee, dims, false, false))
+		return false;
+	return true;
 }
 
 static bool
@@ -477,16 +617,19 @@ two_bin_pred(const Node *pred, const List *sub_tlist, const List *inner_tlist, c
 }
 
 static bool
-two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
+two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, uint64 *elem_dims)
 {
 	const SiftAggExt *x = inner->ext;
+	int			nmonth = 0;
 
 	if (inner->nfilters != 0 || inner->nbins != 0 || inner->nfuncs != 0 || inner->nderive != 0 || inner->nsets != 0 ||
-		inner->text_queries != NIL || inner->jsonqual != NIL || inner->vqual != NIL || inner->genref != NIL ||
+		inner->text_queries != NIL || inner->jsonqual != NIL || (!allow_vqual && inner->vqual != NIL) || inner->genref != NIL ||
 		inner->constant_groups || inner->lock_k != 0 || inner->rows || inner->affine || inner->tid_range || inner->indexqual != NIL)
 		return false;
 	if (x == NULL || !x->unnest || !filter_dims(x) || x->nrcol != 0 || x->ntests != 0 || x->resid != NIL || x->jexpr != NIL ||
 		x->elem.left || x->elem.semi || sift_agg_elem_null_cast_raises(&x->elem, 1) || may_raise(inner))
+		return false;
+	if (inner->vqual != NIL && !vqual_preagg_ok(inner, range_dim_of(x)))
 		return false;
 	for (int c = 0; c < x->elem.ncols; c++)
 		if (x->elem.col_leaf[c] == SIFT_AGG_ORD_LEAF || x->elem.col_kind[c] || sift_agg_elem_int_bits(&x->elem, c) > 0)
@@ -504,7 +647,15 @@ two_inner_ok(const SiftAggSpec *inner, uint64 *elem_dims)
 			*elem_dims |= UINT64CONST(1) << k->slot;
 		else if (rdim >= 0 && k->src == SAGG_SRC_DIM && k->dim == rdim && k->scale == 0 && sift_agg_type_native(k->typid))
 			continue;
-		else if (k->src != SAGG_SRC_ATTR || k->scale != 0 || k->jleaf != 0 || k->jtype || k->jsonb_cast || k->jmember || k->jint)
+		else if (k->src == SAGG_SRC_ATTR && k->scale == 0 && k->jleaf == 0 && !k->jtype && !k->jsonb_cast && !k->jmember && !k->jint)
+		{
+			if (sift_agg_key_bin(inner, i) != NULL)
+			{
+				if (!allow_month || !month_key_ok(inner, i) || ++nmonth > 1)
+					return false;
+			}
+		}
+		else
 			return false;
 	}
 	return *elem_dims != 0;
@@ -688,27 +839,40 @@ two_map_agg(const SiftAggSpec *outer, int j, const Node *expr, const List *sub_t
 }
 
 bool
-sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
-						const List *sub_tlist, const List *inner_tlist, int id_attno, SiftTwoCellsPlan *out)
+sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
+						   const List *sub_tlist, const List *inner_tlist, int id_attno,
+						   bool allow_vqual, bool allow_month, int *month_key_idx_out, SiftTwoCellsPlan *out)
 {
 	uint64		outer_keys_mask = 0;
 	uint32		inner_rdim_pay = 0,
 				outer_rdim_pay = 0;
-	int			rdim;
+	int			inner_month_idx = -1,
+				outer_month_idx = -1;
+	int			rdim = -1;
 	bool		covers_all;
+	bool		ok_plan = true;
 
 	*out = (SiftTwoCellsPlan) {0};
+	if (month_key_idx_out != NULL)
+		*month_key_idx_out = -1;
 	if (outer->naggs < 1 || outer->naggs > SIFT_TWO_CELLS_MAX_AGGS || outer->nfilters != 0 ||
 		outer->nbins != 0 || outer->nfuncs != 0 || outer->nderive != 0 ||
 		outer->constant_groups || outer->lock_k != 0)
-		return false;
-	if (!two_inner_ok(inner, &out->inner_elem_dims))
-		return false;
-	rdim = range_dim_of(inner->ext);
-	for (int i = 0; i < inner->nkeys; i++)
-		if (rdim >= 0 && inner->key[i].src == SAGG_SRC_DIM && inner->key[i].dim == rdim)
-			inner_rdim_pay |= UINT32_C(1) << inner->key[i].slot;
-	for (int i = 0; i < outer->nkeys; i++)
+		ok_plan = false;
+	if (ok_plan && !two_inner_ok(inner, allow_vqual, allow_month, &out->inner_elem_dims))
+		ok_plan = false;
+	if (ok_plan)
+	{
+		rdim = range_dim_of(inner->ext);
+		for (int i = 0; i < inner->nkeys; i++)
+		{
+			if (rdim >= 0 && inner->key[i].src == SAGG_SRC_DIM && inner->key[i].dim == rdim)
+				inner_rdim_pay |= UINT32_C(1) << inner->key[i].slot;
+			else if (allow_month && month_key_ok(inner, i))
+				inner_month_idx = i;
+		}
+	}
+	for (int i = 0; ok_plan && i < outer->nkeys; i++)
 	{
 		const SiftAggCol *ok = &outer->key[i];
 		const Node *in_expr;
@@ -717,16 +881,37 @@ sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, cons
 
 		if (ok->attno < 1 || ok->attno > list_length(outer_inputs) || ok->derive != 0 ||
 			ok->scale == SIFT_AGG_SCALE_DATUM)
-			return false;
+		{
+			ok_plan = false;
+			break;
+		}
 		in_expr = (const Node *) list_nth(outer_inputs, ok->attno - 1);
 		if (!resolve_sub_var(in_expr, sub_tlist, inner_tlist, inner, &is_key, &idx, NULL) || !is_key)
-			return false;
+		{
+			ok_plan = false;
+			break;
+		}
 		if (rdim >= 0 && inner->key[idx].src == SAGG_SRC_DIM && inner->key[idx].dim == rdim)
 		{
 			if (inner->key[idx].scale != 0 || !sift_agg_type_native(inner->key[idx].typid) || sift_agg_key_bin(outer, i) != NULL)
-				return false;
+			{
+				ok_plan = false;
+				break;
+			}
 			out->key_ecol[i] = -1 - inner->key[idx].slot;
 			outer_rdim_pay |= UINT32_C(1) << inner->key[idx].slot;
+		}
+		else if (allow_month && month_key_ok(inner, idx))
+		{
+			if (outer_month_idx >= 0 || ok->scale != 0 || ok->typid != DATEOID || sift_agg_key_bin(outer, i) != NULL)
+			{
+				ok_plan = false;
+				break;
+			}
+			out->key_ecol[i] = -1;
+			outer_month_idx = i;
+			if (month_key_idx_out != NULL)
+				*month_key_idx_out = i;
 		}
 		else if (inner->key[idx].src == SAGG_SRC_ELEM)
 		{
@@ -734,24 +919,45 @@ sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, cons
 			outer_keys_mask |= UINT64CONST(1) << inner->key[idx].slot;
 		}
 		else
-			return false;
+			ok_plan = false;
 	}
-	out->outer_dims = outer_keys_mask;
-	covers_all = (out->inner_elem_dims & ~outer_keys_mask) == 0 && (inner_rdim_pay & ~outer_rdim_pay) == 0;
-	out->naggs = outer->naggs;
-	for (int j = 0; j < outer->naggs; j++)
+	if (ok_plan)
 	{
-		const SiftAggCall *oa = &outer->agg[j];
-		const Node *expr = NULL;
-
-		if (oa->kind != SAGG_COUNT_STAR)
+		out->outer_dims = outer_keys_mask;
+		covers_all = (out->inner_elem_dims & ~outer_keys_mask) == 0 &&
+			(inner_rdim_pay & ~outer_rdim_pay) == 0 &&
+			(inner_month_idx < 0 || outer_month_idx >= 0);
+		out->naggs = outer->naggs;
+		for (int j = 0; j < outer->naggs; j++)
 		{
-			if (oa->arg.attno < 1 || oa->arg.attno > list_length(outer_inputs))
-				return false;
-			expr = (const Node *) list_nth(outer_inputs, oa->arg.attno - 1);
+			const SiftAggCall *oa = &outer->agg[j];
+			const Node *expr = NULL;
+
+			if (oa->kind != SAGG_COUNT_STAR)
+			{
+				if (oa->arg.attno < 1 || oa->arg.attno > list_length(outer_inputs))
+				{
+					ok_plan = false;
+					break;
+				}
+				expr = (const Node *) list_nth(outer_inputs, oa->arg.attno - 1);
+			}
+			if (!two_map_agg(outer, j, expr, sub_tlist, inner_tlist, inner, id_attno, covers_all, out))
+			{
+				ok_plan = false;
+				break;
+			}
 		}
-		if (!two_map_agg(outer, j, expr, sub_tlist, inner_tlist, inner, id_attno, covers_all, out))
-			return false;
 	}
+	return ok_plan;
+}
+
+bool
+sift_agg_two_cells_plan(const SiftAggSpec *outer, const List *outer_inputs, const SiftAggSpec *inner,
+						const List *sub_tlist, const List *inner_tlist, int id_attno, SiftTwoCellsPlan *out)
+{
+	if (!sift_agg_two_cells_plan_f2(outer, outer_inputs, inner, sub_tlist, inner_tlist, id_attno,
+									   false, false, NULL, out))
+		return false;
 	return true;
 }

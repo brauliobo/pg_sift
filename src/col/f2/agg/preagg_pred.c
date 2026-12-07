@@ -4,17 +4,24 @@
 /* check-memory: allow-allocs a header of one granule and the constants of one statement */
 #include "postgres.h"
 
+#include "access/stratnum.h"
 #include "catalog/pg_am_d.h"
+#include "catalog/pg_type_d.h"
 #include "commands/defrem.h"
+#include "datatype/timestamp.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
 #include "utils/array.h"
 #include "utils/builtins.h"
+#include "utils/date.h"
 #include "utils/lsyscache.h"
 
 #include "agg/plan/int.h"
 #include "agg/qual/bqual.h"
 #include "agg/qual/qual.h"
+#include "agg/star/star.h"
 #include "col/am/preds.h"
+#include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/preagg_internal.h"
 #include "col/f2/part/pin_scan.h"
 #include "col/f2/pred/pred.h"
@@ -247,42 +254,6 @@ sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q, int *nleaves
 	return compile_node(clause, q, nleaves);
 }
 
-/* A test the cube can make on the keys of a dimension */
-static bool
-pred_on_dim(const SiftColDef *d, const SiftColPred *p, SiftPreaggDimKind kind)
-{
-	if (!sift_agg_preagg_row_dim(d) || (kind != SIFT_PDIM_DICT32 ? d->store != SIFT_COLS_INT : (d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT)))
-		return false;
-	if (kind == SIFT_PDIM_NULLFLAG)
-		return p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL;
-	for (int j = 0; j < p->nvals; j++)
-		if (p->vals[j].isnull || p->vals[j].overflow)
-			return false;
-	switch (p->op)
-	{
-		case SIFT_COLOP_ISNULL:
-		case SIFT_COLOP_NOTNULL:
-			return true;
-		case SIFT_COLOP_EQ:
-		case SIFT_COLOP_NE:
-		case SIFT_COLOP_IN:
-		case SIFT_COLOP_NOTIN:
-			return kind == SIFT_PDIM_INT64 || !sift_f2_collation_undecided(p);
-		case SIFT_COLOP_LT:
-		case SIFT_COLOP_LE:
-		case SIFT_COLOP_GT:
-		case SIFT_COLOP_GE:
-			return kind == SIFT_PDIM_INT64;
-		case SIFT_COLOP_PREFIX:
-		case SIFT_COLOP_CONTAINS:
-		case SIFT_COLOP_NOTCONTAINS:
-		case SIFT_COLOP_SUFFIX:
-			return kind == SIFT_PDIM_DICT32 && p->nvals == 1;
-		default:
-			return false;
-	}
-}
-
 static int
 pred_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColPred *p, int col)
 {
@@ -290,7 +261,7 @@ pred_dim(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftColPr
 	const SiftColDef *d = &o->schema->cols[col];
 
 	for (int i = 0; i < cd->ndims; i++)
-		if (cd->dim_leaf[i] == leaf && pred_on_dim(d, p, cd->dim_kind[i]))
+		if (cd->dim_leaf[i] == leaf && sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[i]))
 			return i;
 	return -1;
 }
@@ -431,47 +402,6 @@ sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2GranOffer *o)
 }
 
 static bool
-int_pred(SiftPredSet *ps, const SiftColPred *p, int64 x)
-{
-	switch (p->op)
-	{
-		case SIFT_COLOP_EQ:
-			return x == p->vals[0].v.i;
-		case SIFT_COLOP_NE:
-			return x != p->vals[0].v.i;
-		case SIFT_COLOP_LT:
-			return x < p->vals[0].v.i;
-		case SIFT_COLOP_LE:
-			return x <= p->vals[0].v.i;
-		case SIFT_COLOP_GT:
-			return x > p->vals[0].v.i;
-		case SIFT_COLOP_GE:
-			return x >= p->vals[0].v.i;
-		default:
-			return sift_f2_in_i64(ps, p, x) == (p->op == SIFT_COLOP_IN);
-	}
-}
-
-static bool
-dim_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int d, const SiftColPred *p, SiftPredSet *ps)
-{
-	const bool	null = cd->dim_kind[d] == SIFT_PDIM_NULLFLAG ? grp->keys[d] == 0 : (grp->dim_null_mask >> d) & 1;
-	const SiftGranuleDict *dict = &pb->dict[d].d;
-	uint32		code,
-				off;
-
-	if (p->op == SIFT_COLOP_ISNULL || p->op == SIFT_COLOP_NOTNULL)
-		return null == (p->op == SIFT_COLOP_ISNULL);
-	if (null)
-		return false;
-	if (cd->dim_kind[d] == SIFT_PDIM_INT64)
-		return int_pred(ps, p, grp->keys[d]);
-	code = sift_granule_dict_code(grp->keys[d], dict);
-	off = dict->off[code];
-	return sift_f2_str_pred_in(ps, p, dict->bytes + off, dict->off[code + 1] - off);
-}
-
-static bool
 qual_exact_node(const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggQual *q, const SiftGranuleHeader **hdr)
 {
 	if (q->kind == PQ_PRED)
@@ -519,7 +449,7 @@ static bool
 qual_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, const SiftPreaggQual *q)
 {
 	if (q->kind == PQ_PRED)
-		return dim_passes(pb, cd, grp, pb->qual_dim[q->leaf_id], &q->pred, NULL);
+		return sift_agg_preagg_dim_passes(cd, pb->dict, grp, pb->qual_dim[q->leaf_id], &q->pred, NULL);
 	if (q->kind == PQ_AND)
 	{
 		for (int i = 0; i < q->nkids; i++)
@@ -537,10 +467,301 @@ bool
 sift_agg_preagg_cell_passes(const PartBind *pb, const SiftPreaggCubeDesc *cd, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp)
 {
 	for (int k = 0; k < o->npreds; k++)
-		if (pb->pred_dim[k] >= 0 && !o->decided[k] && !dim_passes(pb, cd, grp, pb->pred_dim[k], &o->preds[k], &o->psets[k]))
+		if (pb->pred_dim[k] >= 0 && !o->decided[k] && !sift_agg_preagg_dim_passes(cd, pb->dict, grp, pb->pred_dim[k], &o->preds[k], &o->psets[k]))
 			return false;
 	for (int k = 0; k < pb->nquals; k++)
 		if (!qual_passes(pb, cd, grp, &pb->quals[k]))
 			return false;
 	return true;
+}
+
+/* ---- OR-of-ANDs date/time vqual compilation & interval evaluation ---- */
+
+typedef struct VqSpan
+{
+	int64		lo;
+	int64		hi;
+} VqSpan;
+
+static int
+vq_span_cmp(const void *a, const void *b)
+{
+	const VqSpan *x = a,
+			   *y = b;
+
+	if (x->lo != y->lo)
+		return x->lo < y->lo ? -1 : 1;
+	return x->hi < y->hi ? -1 : x->hi > y->hi;
+}
+
+static bool
+vq_arm_span(const SiftPreaggQual *arm, int *attno, Oid *vartype, VqSpan *out)
+{
+	const int	n = arm->kind == PQ_AND ? arm->nkids : 1;
+	const SiftPreaggQual *kids = arm->kind == PQ_AND ? arm->kids : arm;
+
+	*out = (VqSpan) {.lo = PG_INT64_MIN,.hi = PG_INT64_MAX};
+	for (int i = 0; i < n; i++)
+	{
+		const SiftPreaggQual *p = &kids[i];
+		int64		k;
+
+		if (p->kind != PQ_PRED || p->attno <= 0)
+			return false;
+		if (p->type != DATEOID && p->type != TIMESTAMPOID && p->type != TIMESTAMPTZOID)
+			return false;
+		if (*attno == 0)
+		{
+			*attno = p->attno;
+			*vartype = p->type;
+		}
+		else if (*attno != p->attno || *vartype != p->type)
+			return false;
+		if (p->pred.nvals != 1 || p->pred.vals[0].isnull || p->pred.vals[0].overflow)
+			return false;
+		k = p->pred.vals[0].v.i;
+		if (p->type == DATEOID ? (k < SIFT_PAG_MONTH_DAY_MIN || k > SIFT_PAG_MONTH_DAY_MAX) : TIMESTAMP_NOT_FINITE(k))
+			return false;
+		switch (p->pred.op)
+		{
+			case SIFT_COLOP_GE:
+				out->lo = Max(out->lo, k);
+				break;
+			case SIFT_COLOP_GT:
+				if (k == PG_INT64_MAX)
+					out->lo = 1, out->hi = 0;
+				else
+					out->lo = Max(out->lo, k + 1);
+				break;
+			case SIFT_COLOP_LE:
+				out->hi = Min(out->hi, k);
+				break;
+			case SIFT_COLOP_LT:
+				if (k == PG_INT64_MIN)
+					out->lo = 1, out->hi = 0;
+				else
+					out->hi = Min(out->hi, k - 1);
+				break;
+			case SIFT_COLOP_EQ:
+				out->lo = Max(out->lo, k);
+				out->hi = Min(out->hi, k);
+				break;
+			default:
+				return false;
+		}
+	}
+	return true;
+}
+
+static int
+vq_merge_spans(VqSpan *sp, int n)
+{
+	int			out = 0;
+
+	if (n <= 0)
+		return 0;
+	qsort(sp, n, sizeof(VqSpan), vq_span_cmp);
+	for (int i = 0; i < n; i++)
+	{
+		if (out == 0 || (sp[out - 1].hi < PG_INT64_MAX && sp[i].lo > sp[out - 1].hi + 1))
+			sp[out++] = sp[i];
+		else
+			sp[out - 1].hi = Max(sp[out - 1].hi, sp[i].hi);
+	}
+	return out;
+}
+
+static int
+vq_find_leaf(const SiftF2GranOffer *o, int attno)
+{
+	int			idx_att = attno;
+
+	if (o->rel->rd_index != NULL)
+	{
+		int			found = -1;
+
+		for (int i = 0; i < o->rel->rd_index->indnatts; i++)
+			if (o->rel->rd_index->indkey.values[i] == attno)
+			{
+				found = i + 1;
+				break;
+			}
+		if (found < 0)
+			return -1;
+		idx_att = found;
+	}
+	for (int c = 0; c < o->schema->ncols; c++)
+	{
+		const SiftColDef *d = &o->schema->cols[c];
+
+		if (d->attno == idx_att && d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR &&
+			(d->path == NULL || d->path[0] == '\0') && sift_agg_preagg_row_dim(d))
+			return sift_f2_offer_leaf(o, c);
+	}
+	return -1;
+}
+
+SiftPreaggVqual *
+sift_agg_preagg_vqual_compile(const SiftAggSpec *spec, const SiftF2GranOffer *o)
+{
+	SiftPreaggVqual *vq = palloc0(sizeof(SiftPreaggVqual));
+
+	if (spec->vqual == NIL)
+	{
+		vq->always_true = true;
+		return vq;
+	}
+	foreach_ptr(Node, clause, spec->vqual)
+	{
+		SiftPreaggQual pq;
+		int			nleaves = 0;
+		const SiftPreaggQual *arms;
+		int			narms;
+		VqSpan		sp[SIFT_PREAGG_VQUAL_MAX_SPANS];
+		int			nsp = 0;
+
+		if (!sift_agg_preagg_compile_qual(clause, &pq, &nleaves))
+			return NULL;
+		narms = pq.kind == PQ_OR ? pq.nkids : 1;
+		arms = pq.kind == PQ_OR ? pq.kids : &pq;
+		if (narms > SIFT_PREAGG_VQUAL_MAX_SPANS)
+			return NULL;
+		for (int i = 0; i < narms; i++)
+		{
+			VqSpan		s;
+
+			if (!vq_arm_span(&arms[i], &vq->attno, &vq->vartype, &s))
+				return NULL;
+			if (s.lo <= s.hi)
+				sp[nsp++] = s;
+		}
+		nsp = vq_merge_spans(sp, nsp);
+		if (foreach_current_index(clause) == 0)
+		{
+			vq->nspans = nsp;
+			for (int i = 0; i < nsp; i++)
+			{
+				vq->lo[i] = sp[i].lo;
+				vq->hi[i] = sp[i].hi;
+			}
+		}
+		else
+		{
+			VqSpan		isect[SIFT_PREAGG_VQUAL_MAX_SPANS];
+			int			ni = 0;
+
+			for (int a = 0; a < vq->nspans; a++)
+				for (int b = 0; b < nsp; b++)
+				{
+					const int64 lo = Max(vq->lo[a], sp[b].lo);
+					const int64 hi = Min(vq->hi[a], sp[b].hi);
+
+					if (lo <= hi)
+					{
+						if (ni >= SIFT_PREAGG_VQUAL_MAX_SPANS)
+							return NULL;
+						isect[ni++] = (VqSpan) {lo, hi};
+					}
+				}
+			vq->nspans = vq_merge_spans(isect, ni);
+			for (int i = 0; i < vq->nspans; i++)
+			{
+				vq->lo[i] = isect[i].lo;
+				vq->hi[i] = isect[i].hi;
+			}
+		}
+	}
+	if (vq->attno <= 0 || (vq->leaf = vq_find_leaf(o, vq->attno)) < 0)
+		return NULL;
+	return vq;
+}
+
+bool
+sift_agg_preagg_vqual_implied(const SiftPreaggVqual *vq, const struct SiftStarDim *dim, int range_leaf)
+{
+	if (vq == NULL)
+		return false;
+	if (vq->always_true)
+		return true;
+	if (vq->leaf != range_leaf)
+		return false;
+	for (uint32 r = 0; r < dim->nrng; r++)
+	{
+		int64		lo = dim->rng_lo[r],
+					hi = dim->rng_hi[r];
+		bool		covered = false;
+
+		if (!dim->shape.lo_inc)
+		{
+			if (lo == PG_INT64_MAX)
+				continue;
+			lo++;
+		}
+		if (!dim->shape.hi_inc)
+		{
+			if (hi == PG_INT64_MIN)
+				continue;
+			hi--;
+		}
+		if (lo > hi)
+			continue;
+		for (int i = 0; i < vq->nspans; i++)
+			if (vq->lo[i] <= lo && hi <= vq->hi[i])
+			{
+				covered = true;
+				break;
+			}
+		if (!covered)
+			return false;
+	}
+	return true;
+}
+
+static ZoneVerdict
+vq_interval_verdict(const SiftPreaggVqual *vq, int64 lo, int64 hi, bool nonnull)
+{
+	bool		any = false;
+
+	for (int i = 0; i < vq->nspans; i++)
+	{
+		if (nonnull && vq->lo[i] <= lo && hi <= vq->hi[i])
+			return Z_ALL;
+		if (hi >= vq->lo[i] && lo <= vq->hi[i])
+			any = true;
+	}
+	return any ? Z_MAYBE : Z_NONE;
+}
+
+ZoneVerdict
+sift_agg_preagg_vqual_zone(const SiftPreaggVqual *vq, const SiftZone *z, uint16 nrows, bool exc)
+{
+	if (vq == NULL)
+		return Z_MAYBE;
+	if (vq->always_true)
+		return Z_ALL;
+	if (z == NULL || exc)
+		return Z_MAYBE;
+	if (z->flags & SIFT_ZONE_NONE)
+		return Z_NONE;
+	if (!sift_zone_has_int_range(z) || (z->flags & (SIFT_ZONE_PROMO | SIFT_ZONE_PROMO_EXC | SIFT_ZONE_FLOAT | SIFT_ZONE_HAS_NAN)))
+		return Z_MAYBE;
+	(void) nrows;
+	return vq_interval_verdict(vq, z->min, z->max, z->nnull == 0);
+}
+
+ZoneVerdict
+sift_agg_preagg_vqual_month(const SiftPreaggVqual *vq, int32 month_id)
+{
+	int64		lo,
+				hi;
+
+	if (vq == NULL)
+		return Z_MAYBE;
+	if (vq->always_true)
+		return Z_ALL;
+	if (vq->vartype != DATEOID)
+		return Z_MAYBE;
+	lo = sift_pag_month_first_day(month_id);
+	hi = (int64) sift_pag_month_first_day(month_id + 1) - 1;
+	return vq_interval_verdict(vq, lo, hi, true);
 }

@@ -141,6 +141,8 @@ sift_pag_plan_key(const SiftColIn *col, const SiftDictEnc *dict, SiftPreaggDimKi
 		return col->isnull == NULL || !col->isnull[r];
 	if (col->isnull != NULL && col->isnull[r])
 		return -1;
+	if (kind == SIFT_PDIM_MONTH)
+		return (col->i[r] < SIFT_PAG_MONTH_DAY_MIN || col->i[r] > SIFT_PAG_MONTH_DAY_MAX) ? PG_INT64_MIN : (int64) sift_pag_date_month((int32) col->i[r]);
 	return col->kind == SIFT_CELL_STR ? (int64) (col->dcode != NULL ? col->dcode[r] : dict->row_codes[r]) : col->i[r];
 }
 
@@ -484,8 +486,15 @@ plan_holds(const SiftRows *rows, const SiftDictEnc *const *dicts, const SiftPrea
 		const SiftPreaggCubeDesc *cd = &plan->cube[k];
 
 		for (int d = 0; d < cd->ndims; d++)
-			if (cd->dim_kind[d] != SIFT_PDIM_NULLFLAG && !leaf_holds(rows, dicts, cd->dim_leaf[d], cd->dim_kind[d] == SIFT_PDIM_DICT32, false))
+		{
+			if (cd->dim_kind[d] == SIFT_PDIM_NULLFLAG)
+				continue;
+			if (!leaf_holds(rows, dicts, cd->dim_leaf[d], cd->dim_kind[d] == SIFT_PDIM_DICT32, false))
 				return false;
+			if (cd->dim_kind[d] == SIFT_PDIM_MONTH &&
+				(rows->cols[cd->dim_leaf[d]].hint != SIFT_CHINT_AUTO || rows->cols[cd->dim_leaf[d]].astext || rows->cols[cd->dim_leaf[d]].group1 != 0))
+				return false;
+		}
 		for (int m = 0; m < cd->nmeasures; m++)
 			if (!leaf_holds(rows, dicts, cd->meas_leaf[m], false, cd->meas_kind[m] >= SIFT_PMEAS_F4))
 				return false;

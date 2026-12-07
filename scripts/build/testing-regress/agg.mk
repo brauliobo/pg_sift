@@ -2,6 +2,7 @@
 TESTING_REGRESS += agg/adaptive_star
 TESTING_REGRESS += agg/analytics_10b1_par_preagg
 TESTING_REGRESS += agg/analytics_10b2_dist_preagg
+TESTING_REGRESS += agg/analytics_10b3_cube_periods
 TESTING_REGRESS += agg/analytics_10b4_scope_or_dim
 TESTING_REGRESS += agg/analytics_8b1_safety_dead
 TESTING_REGRESS += agg/analytics_8b2_dim_guard

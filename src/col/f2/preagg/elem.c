@@ -9,6 +9,7 @@
 #include "port/pg_bitutils.h"
 
 #define PAG_MAP_GROUPS			256		/* the most keys a granule has in the cube of the elements of a map or an array */
+#define PAG_MAP_ROW_GROUPS		1024	/* the most cells a granule holds in an entity/month-keyed bucketed element or list cube */
 
 /* The measure a value leaf of a map or an element is: an integer or a float8 */
 static bool
@@ -150,10 +151,10 @@ add_cube(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, const int *dim
 }
 
 static bool
-joint_fits(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *dims, const uint8 *dkind, int ndims, uint32 cap)
+joint_fits(const SiftRows *rows, const SiftDictEnc *const *dicts, uint8 flags, const int *dims, const uint8 *dkind, int ndims, uint32 cap)
 {
 	const SiftColIn *len = &rows->cols[rows->cols[dims[ndims - 1]].group1 - 1];
-	const bool	row_dim = rows->cols[dims[0]].group1 == 0;
+	const bool	row_dim = (flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && rows->cols[dims[0]].group1 == 0;
 	const int	n = Min(rows->nrows, SIFT_GRANULE_ROWS);
 	const uint32 size = pg_nextpower2_32(cap * 2);
 	uint64	   *seen = palloc0(size * sizeof(uint64));
@@ -191,7 +192,7 @@ joint_fits(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *dim
 
 /* Of dims, in their order, those whose groups fit one cube of at most cap groups together with the ones taken before them, moved to the front: how many */
 static int
-joint_prefix(const SiftRows *rows, const SiftDictEnc *const *dicts, int *dims, uint8 *dkind, int nd, uint32 cap)
+joint_prefix(const SiftRows *rows, const SiftDictEnc *const *dicts, uint8 flags, int *dims, uint8 *dkind, int nd, uint32 cap)
 {
 	int			n = 0;
 
@@ -204,7 +205,7 @@ joint_prefix(const SiftRows *rows, const SiftDictEnc *const *dicts, int *dims, u
 		dkind[d] = dkind[n];
 		dims[n] = dim;
 		dkind[n] = kind;
-		n += n == 0 || joint_fits(rows, dicts, dims, dkind, n + 1, cap);
+		n += n == 0 || joint_fits(rows, dicts, flags, dims, dkind, n + 1, cap);
 	}
 	return n;
 }
@@ -275,12 +276,12 @@ add_list_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreagg
 	uint8		dkind[SIFT_PREAGG_MAX_DIMS];
 	const int	nd = list_dims(rows, dicts, l, declared, dims, dkind);
 	const bool	room = nd > 1 && plan->ncubes < SIFT_PREAGG_MAX_CUBES;
-	const int	nj = !room ? 0 : declared ? (joint_fits(rows, dicts, dims, dkind, nd, groups) ? nd : 0) : joint_prefix(rows, dicts, dims, dkind, nd, groups);
+	const int	nj = !room ? 0 : declared ? (joint_fits(rows, dicts, SIFT_PCUBE_KIND, dims, dkind, nd, groups) ? nd : 0) : joint_prefix(rows, dicts, SIFT_PCUBE_KIND, dims, dkind, nd, groups);
 
 	if (nj > 1)
 		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, nj, groups, dist, ndist);
 	if (group_has_buckets(rows, l + 1) && nd >= 3 && nj != 2 && plan->ncubes < SIFT_PREAGG_MAX_CUBES &&
-		(nj > 2 || joint_fits(rows, dicts, dims, dkind, 2, groups)))
+		(nj > 2 || joint_fits(rows, dicts, SIFT_PCUBE_KIND, dims, dkind, 2, groups)))
 		add_cube(rows, plan, SIFT_PCUBE_KIND, dims, dkind, 2, groups, dist, ndist);
 	for (int d = declared || nj < 2 ? 0 : nj; d < nd && plan->ncubes < SIFT_PREAGG_MAX_CUBES; d++)
 		if (dkind[d] == SIFT_PDIM_INT64)
@@ -327,9 +328,29 @@ add_tier_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreagg
 			add_list_cubes(rows, dicts, plan, l, dist, ndist);
 }
 
-static void
-add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, int key, const int *dist, int ndist)
+static bool
+cube_exists(const SiftPreaggPlan *plan, uint8 flags, const int *dims, const uint8 *dkind, int ndims)
 {
+	for (int k = 0; k < plan->ncubes; k++)
+	{
+		const SiftPreaggCubeDesc *cd = &plan->cube[k];
+		bool		same = (cd->flags & SIFT_PCUBE_KIND) == (flags & SIFT_PCUBE_KIND) && cd->ndims == ndims;
+
+		for (int d = 0; same && d < ndims; d++)
+			same = cd->dim_leaf[d] == dims[d] && cd->dim_kind[d] == dkind[d];
+		if (same)
+			return true;
+	}
+	return false;
+}
+
+static void
+add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, int cube_idx, const int *dist, int ndist)
+{
+	const SiftPreaggCubeDesc *elem = &plan->cube[cube_idx];
+	const uint8 flags = elem->flags & SIFT_PCUBE_KIND;
+	const int	key = elem->dim_leaf[0];
+	const uint8 key_kind = elem->dim_kind[0];
 	const SiftPreaggCubeDesc *best = NULL;
 	uint32		best_rank = UINT32_MAX;
 
@@ -344,8 +365,8 @@ add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPrea
 		dims[0] = row->dim_leaf[0];
 		dims[1] = key;
 		dkind[0] = row->dim_kind[0];
-		dkind[1] = SIFT_PDIM_DICT32;
-		if (joint_fits(rows, dicts, dims, dkind, 2, PAG_MAP_GROUPS))
+		dkind[1] = key_kind;
+		if (joint_fits(rows, dicts, flags, dims, dkind, 2, PAG_MAP_GROUPS))
 		{
 			best = row;
 			best_rank = rank[k];
@@ -354,10 +375,109 @@ add_map_row_cube(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPrea
 	if (best != NULL)
 	{
 		const int	dims[] = {best->dim_leaf[0], key};
-		const uint8 dkind[] = {best->dim_kind[0], SIFT_PDIM_DICT32};
+		const uint8 dkind[] = {best->dim_kind[0], key_kind};
 
-		add_cube(rows, plan, SIFT_PCUBE_ELEMENTS, dims, dkind, 2, PAG_MAP_GROUPS, dist, ndist);
+		if (!cube_exists(plan, flags, dims, dkind, 2))
+			add_cube(rows, plan, flags, dims, dkind, 2, PAG_MAP_GROUPS, dist, ndist);
 	}
+}
+
+static int
+best_nullflag_leaf(const SiftPreaggPlan *plan, int row_first, int row_last)
+{
+	for (int k = row_first; k < row_last; k++)
+		if (plan->cube[k].ndims == 1 && plan->cube[k].dim_kind[0] == SIFT_PDIM_NULLFLAG)
+			return plan->cube[k].dim_leaf[0];
+	return -1;
+}
+
+static int
+sort_entity_leaf(const SiftRows *rows, int nf_leaf)
+{
+	int			c;
+	const SiftColIn *col;
+
+	if (rows->nsort <= 0 || rows->sort_cols == NULL)
+		return -1;
+	c = rows->sort_cols[0];
+	if (c < 0 || c >= rows->ncols || c == nf_leaf || c == rows->time_cols[0] - 1)
+		return -1;
+	col = &rows->cols[c];
+	if (col->kind != SIFT_CELL_INT || col->hint != SIFT_CHINT_AUTO || col->astext || col->group1 != 0)
+		return -1;
+	return c;
+}
+
+static int
+date_time_leaf(const SiftRows *rows, int nf_leaf, int ent_leaf)
+{
+	const int	c = rows->time_cols[0] - 1;
+	const SiftColIn *col;
+	const int	step = Max(1, rows->nrows / 16384);
+	int			nonnull = 0;
+
+	if (c < 0 || c >= rows->ncols || c == nf_leaf || c == ent_leaf)
+		return -1;
+	col = &rows->cols[c];
+	if (col->kind != SIFT_CELL_INT || col->hint != SIFT_CHINT_AUTO || col->astext || col->group1 != 0)
+		return -1;
+	for (int r = 0; r < rows->nrows; r += step)
+	{
+		if (col->isnull != NULL && col->isnull[r])
+			continue;
+		if (col->i[r] < SIFT_PAG_MONTH_DAY_MIN || col->i[r] > SIFT_PAG_MONTH_DAY_MAX)
+			return -1;
+		nonnull++;
+	}
+	return nonnull > 0 ? c : -1;
+}
+
+static void
+add_elem_combo(const SiftRows *rows, SiftPreaggPlan *plan, uint8 flags, int nf_leaf, int d0, uint8 k0, int d1, uint8 k1, int elem_leaf, uint8 elem_kind, uint32 groups, const int *dist, int ndist)
+{
+	int			dims[SIFT_PREAGG_MAX_DIMS];
+	uint8		dkind[SIFT_PREAGG_MAX_DIMS];
+	int			nd = 0;
+
+	if (plan->ncubes >= SIFT_PREAGG_MAX_CUBES)
+		return;
+	if (nf_leaf >= 0)
+	{
+		dims[nd] = nf_leaf;
+		dkind[nd++] = SIFT_PDIM_NULLFLAG;
+	}
+	if (d0 >= 0)
+	{
+		dims[nd] = d0;
+		dkind[nd++] = k0;
+	}
+	if (d1 >= 0)
+	{
+		dims[nd] = d1;
+		dkind[nd++] = k1;
+	}
+	dims[nd] = elem_leaf;
+	dkind[nd++] = elem_kind;
+	if (!cube_exists(plan, flags, dims, dkind, nd))
+		add_cube(rows, plan, flags, dims, dkind, nd, groups, dist, ndist);
+}
+
+static bool
+is_primary_bucket_cube(const SiftRows *rows, const SiftPreaggPlan *plan, int k)
+{
+	const SiftPreaggCubeDesc *cd = &plan->cube[k];
+
+	if (cd->ndims != 1 || cd->bin_meas == 0)
+		return false;
+	if ((cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS)
+		return true;
+	if ((cd->flags & SIFT_PCUBE_KIND) != SIFT_PCUBE_KIND)
+		return false;
+	for (int j = 0; j < k; j++)
+		if (plan->cube[j].ndims == 1 && (plan->cube[j].flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_KIND &&
+			rows->cols[plan->cube[j].dim_leaf[0]].group1 == rows->cols[cd->dim_leaf[0]].group1)
+			return false;
+	return true;
 }
 
 void
@@ -376,12 +496,40 @@ void
 sift_pag_add_map_row_cubes(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, const int *dist, int ndist)
 {
 	const int	nelem = plan->ncubes;
+	const int	nf_leaf = row_first < row_last ? best_nullflag_leaf(plan, row_first, row_last) : -1;
+	const int	ent_leaf = sort_entity_leaf(rows, nf_leaf);
+	const int	mon_leaf = date_time_leaf(rows, nf_leaf, ent_leaf);
 
+	for (int k = 0; k < nelem && plan->ncubes < SIFT_PREAGG_MAX_CUBES; k++)
+		if (is_primary_bucket_cube(rows, plan, k))
+		{
+			const uint8 flags = plan->cube[k].flags & SIFT_PCUBE_KIND;
+			const int	el = plan->cube[k].dim_leaf[0];
+			const uint8 ek = plan->cube[k].dim_kind[0];
+
+			if (flags == SIFT_PCUBE_ELEMENTS && row_first < row_last)
+				add_map_row_cube(rows, dicts, plan, row_first, row_last, rank, k, dist, ndist);
+			else if (flags == SIFT_PCUBE_KIND && nf_leaf >= 0)
+				add_elem_combo(rows, plan, flags, nf_leaf, -1, 0, -1, 0, el, ek, PAG_MAP_GROUPS, dist, ndist);
+			if (ent_leaf >= 0)
+				add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+			if (mon_leaf >= 0)
+				add_elem_combo(rows, plan, flags, nf_leaf, mon_leaf, SIFT_PDIM_MONTH, -1, 0, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+			if (ent_leaf >= 0 && mon_leaf >= 0)
+				add_elem_combo(rows, plan, flags, nf_leaf, ent_leaf, SIFT_PDIM_INT64, mon_leaf, SIFT_PDIM_MONTH, el, ek, PAG_MAP_ROW_GROUPS, dist, ndist);
+		}
 	if (row_first >= row_last)
 		return;
 	for (int pass = 0; pass < 2; pass++)
 		for (int k = 0; k < nelem && plan->ncubes < SIFT_PREAGG_MAX_CUBES; k++)
-			if ((plan->cube[k].flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && plan->cube[k].ndims == 1 &&
-				(plan->cube[k].bin_meas != 0) == (pass == 0))
-				add_map_row_cube(rows, dicts, plan, row_first, row_last, rank, plan->cube[k].dim_leaf[0], dist, ndist);
+		{
+			const uint8 kind = plan->cube[k].flags & SIFT_PCUBE_KIND;
+
+			if (plan->cube[k].ndims != 1 || (plan->cube[k].bin_meas != 0) != (pass == 0))
+				continue;
+			if (kind == SIFT_PCUBE_ELEMENTS)
+				add_map_row_cube(rows, dicts, plan, row_first, row_last, rank, k, dist, ndist);
+			else if (kind == SIFT_PCUBE_KIND && nf_leaf >= 0)
+				add_elem_combo(rows, plan, kind, nf_leaf, -1, 0, -1, 0, plan->cube[k].dim_leaf[0], plan->cube[k].dim_kind[0], PAG_MAP_GROUPS, dist, ndist);
+		}
 }

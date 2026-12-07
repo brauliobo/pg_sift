@@ -240,6 +240,11 @@ col_value(const SiftColIn *c, SiftPreaggDimKind kind, int r, int64 *v)
 	}
 	if (c->isnull != NULL && c->isnull[r])
 		return false;
+	if (kind == SIFT_PDIM_MONTH)
+	{
+		*v = sift_pag_date_month((int32) c->i[r]);
+		return true;
+	}
 	*v = c->kind == SIFT_CELL_STR ? (int64) c->dcode[r] : c->i[r];
 	return true;
 }
@@ -535,6 +540,14 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int n
 		for (int r = 0; c->tag != NULL && r < n; r++)
 			if (c->tag[r] != 0 && c->tag[r] != SIFT_COLTAG_JNULL)
 				return false;
+		if (i < cd->ndims && cd->dim_kind[i] == SIFT_PDIM_MONTH)
+		{
+			if (c->kind != SIFT_CELL_INT)
+				return false;
+			for (int r = 0; r < n; r++)
+				if ((c->isnull == NULL || !c->isnull[r]) && (c->i[r] < SIFT_PAG_MONTH_DAY_MIN || c->i[r] > SIFT_PAG_MONTH_DAY_MAX))
+					return false;
+		}
 	}
 	return true;
 }
@@ -562,7 +575,7 @@ lengths_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
 static bool
 list_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nvals)
 {
-	const int	group1 = cols[cd->dim_leaf[0]].group1;
+	const int	group1 = cols[cd->dim_leaf[cd->ndims - 1]].group1;
 
 	for (int c = 0; c < ncols; c++)
 		for (int r = 0; cols[c].group1 == group1 && cols[c].tag != NULL && r < nvals; r++)
@@ -600,7 +613,7 @@ static void
 fold_rows(GranCtx *x, const SiftColIn *len, int nrows, bool *full)
 {
 	const SiftPreaggCubeDesc *cd = x->cd;
-	const bool	row_dim = len != NULL && x->cols[cd->dim_leaf[0]].group1 == 0;
+	const bool	row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && x->cols[cd->dim_leaf[0]].group1 == 0;
 	const bool	per_fact = (cd->flags & SIFT_PCUBE_PER_FACT) != 0;
 	RowFactAcc *rfa = NULL;
 	int			rfa_cap = 0;
@@ -641,7 +654,7 @@ cube_granule(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int
 {
 	const SiftColIn *len = (cd->flags & SIFT_PCUBE_ELEMENTS) ? elem_lengths(cd, cols) : NULL;
 	const int	nvals = len != NULL ? (int) (len->eoff[nrows] - len->eoff[0]) : nrows;
-	const bool	row_dim = len != NULL && cols[cd->dim_leaf[0]].group1 == 0;
+	const bool	row_dim = len != NULL && (cd->flags & SIFT_PCUBE_KIND) == SIFT_PCUBE_ELEMENTS && cols[cd->dim_leaf[0]].group1 == 0;
 	GranCtx		x = {.cd = cd,.cols = cols,.dicts = dicts};
 	const uint32 size = pg_nextpower2_32(Max(cd->max_groups_per_gran, 4) * 2);
 	bool		full = false;
