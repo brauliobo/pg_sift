@@ -449,7 +449,7 @@ append_refs(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 
 /* The rows of a partition as one batch of its micro-slab, with the deletes of the run when few of both are written */
 static SiftL0Append
-append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
+append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi, volatile bool *committed)
 {
 	SiftL0Append done = SIFT_L0_NO_ROOM;
 
@@ -459,11 +459,11 @@ append_slab(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const
 		int			nrecs;
 		SiftPendDelRec *recs = run_recs(st->dels, run, &nrecs, true);
 
-		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, key_hi, p->rb, recs, nrecs);
+		done = sift_l0_slab_append_deleting(rel, p->part_id, p->key_lo, key_hi, p->rb, recs, nrecs, committed);
 		run->done = done == SIFT_L0_APPENDED;
 		pfree(recs);
 	}
-	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, key_hi, p->rb, &st->spec) : done;
+	return done == SIFT_L0_NO_ROOM ? sift_l0_slab_append(rel, p->part_id, p->key_lo, key_hi, p->rb, &st->spec, committed) : done;
 }
 
 /* The part goes to the manifest while the partition is still the one its rows were routed to; false, the part given back, when a split or a merge changed it */
@@ -549,6 +549,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 	if (done == SIFT_L0_NO_ROOM)
 	{
 		MemoryContext old_cx = CurrentMemoryContext;
+		volatile bool committed = false;
 
 		PG_TRY();
 		{
@@ -560,7 +561,7 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 #endif
 			{
 				if (p->rb->n < SIFT_L0_MICRO_MIN && !layout_uncommitted(rel))
-					done = append_slab(rel, st, p, run, key_hi);
+					done = append_slab(rel, st, p, run, key_hi, &committed);
 				if (done == SIFT_L0_NO_ROOM)
 					done = write_part(rel, st, p, key_hi);
 			}
@@ -571,6 +572,8 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		PG_CATCH();
 		{
 			MemoryContextSwitchTo(old_cx);
+			if (committed)
+				disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
 			sift_fsm_note_orphans(&rel->rd_locator);
 			PG_RE_THROW();
 		}

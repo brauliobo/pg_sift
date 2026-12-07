@@ -225,7 +225,7 @@ sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0
 }
 
 uint32
-sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied)
+sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed)
 {
 	SiftL0Table *t = table_try();
 	BlockNumber dir;
@@ -251,7 +251,11 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 			if (result == SIFT_L0_GC_NO_PAGES)
 				sift_href_io_spare_fill(&h);
 			else if (result == SIFT_L0_GC_APPLIED)
+			{
 				(*applied)++;
+				if (committed != NULL)
+					*committed = true;
+			}
 			else
 				break;
 		}

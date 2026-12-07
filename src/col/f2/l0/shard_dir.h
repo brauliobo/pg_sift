@@ -214,7 +214,7 @@ typedef enum SiftL0Route
  */
 extern bool sift_l0_hot_active(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_refs(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0HeapRef *refs, uint32 n, uint32 *applied);
-extern uint32 sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied);
+extern uint32 sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftL0BatchHeader *const *recs, uint32 nrecs, uint32 *applied, volatile bool *committed);
 
 /* Whether the lock of the partition is held by another backend now (a probe that takes it and lets it go when it is free) */
 extern bool sift_l0_lock_busy(Relation rel, uint64 part_id);

@@ -264,7 +264,7 @@ slab_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const ch
 
 /* A new reverse tail links to the former tail. A forward chain keeps its original anchor. */
 static void
-add_page(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
+add_page(Relation rel, uint64 part_id, SlabChain *c, const char *rec, volatile bool *committed)
 {
 	SiftMetaNew page = sift_meta_new(rel);
 	BlockNumber blk = page.blk;
@@ -288,13 +288,15 @@ add_page(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
 		slab_seal(prev, SiftPageGetUsed(prev));
 	}
 	sift_xlog_done(&x);
+	if (!c->reverse && committed != NULL)
+		*committed = true;
 	c->tail = blk;
 	c->pages++;
 }
 
 /* The batch at the end of the tail page when it fits there, else in a page of its own; c follows the chain */
 static void
-place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
+place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec, BlockNumber anchor, volatile bool *committed)
 {
 	Buffer		buf = InvalidBuffer;
 
@@ -306,12 +308,14 @@ place_or_add(Relation rel, uint64 part_id, SlabChain *c, const char *rec)
 
 		place_batch(sift_xlog_register(&x, buf, 0), rec, c->pages, c->rows);
 		sift_xlog_done(&x);
+		if ((!c->reverse || c->tail == anchor) && committed != NULL)
+			*committed = true;
 	}
 	else
 	{
 		if (BufferIsValid(buf))
 			UnlockReleaseBuffer(buf);
-		add_page(rel, part_id, c, rec);
+		add_page(rel, part_id, c, rec, committed);
 	}
 	c->rows += ((const SiftL0BatchHeader *) rec)->nrows;
 }
@@ -338,7 +342,7 @@ recs_encode(const SiftRowBuf *rows, int *nrecs)
 }
 
 static SiftL0Append
-append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPartSpec *spec, StringInfo *recs, int nrecs)
+append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftPartSpec *spec, StringInfo *recs, int nrecs, volatile bool *committed)
 {
 	bool		hot_ok,
 				first;
@@ -358,7 +362,7 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 		bool		busy;
 
 		CHECK_FOR_INTERRUPTS();
-		hot = hot_ok ? sift_l0_hot_batches(rel, part_id, key_lo, &rec, 1, &applied) : SIFT_L0_NOT_HOT;
+		hot = hot_ok ? sift_l0_hot_batches(rel, part_id, key_lo, &rec, 1, &applied, committed) : SIFT_L0_NOT_HOT;
 		if (hot == SIFT_L0_GC_APPLIED)
 			return SIFT_L0_APPENDED;
 		if (hot == SIFT_L0_OTHER_KIND)
@@ -399,9 +403,9 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 	PG_TRY();
 	{
 		for (int i = 0; i < nrecs; i++)
-			place_or_add(rel, part_id, &c, recs[i]->data);
+			place_or_add(rel, part_id, &c, recs[i]->data, anchor, committed);
 		if (c.reverse && c.tail != anchor)
-			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail});
+			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail,.committed = committed});
 	}
 	PG_CATCH();
 	{
@@ -421,7 +425,7 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 }
 
 SiftL0Append
-sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec)
+sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPartSpec *spec, volatile bool *committed)
 {
 	int			nrecs;
 	StringInfo *recs = recs_encode(rows, &nrecs);
@@ -429,17 +433,17 @@ sift_l0_slab_append(Relation rel, uint64 part_id, const uint8 *key_lo, const uin
 
 	if (recs == NULL)
 		return SIFT_L0_NO_ROOM;
-	res = append_recs(rel, part_id, key_lo, key_hi, spec, recs, nrecs);
+	res = append_recs(rel, part_id, key_lo, key_hi, spec, recs, nrecs, committed);
 	recs_free(recs, nrecs);
 	return res;
 }
 
 static SiftL0Append
-append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, StringInfo *recs, int nrecs, const SiftPendDelRec *dels, int ndel)
+append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, StringInfo *recs, int nrecs, const SiftPendDelRec *dels, int ndel, volatile bool *committed)
 {
 	SiftPartitionEntry e;
 	BlockNumber lock = SIFT_PART_LOCK_BLKNO(part_id);
-	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo};
+	SiftManifestEdit edit = {.part_id = part_id,.key_lo = key_lo,.committed = committed};
 	SiftMetaNew slab_page = {InvalidBlockNumber},
 				pend_page = {InvalidBlockNumber};
 	bool		slab_used = false,
@@ -487,6 +491,8 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 		if (fused)
 		{
 			sift_xlog_done(&x);
+			if (!edit.set_l0_slab && committed != NULL)
+				*committed = true;
 			if (edit.set_l0_slab || edit.set_pend_del)
 				sift_manifest_commit(rel, &edit);
 		}
@@ -514,7 +520,7 @@ append_deleting_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const ui
 }
 
 SiftL0Append
-sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel)
+sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_hi, const SiftRowBuf *rows, const SiftPendDelRec *dels, int ndel, volatile bool *committed)
 {
 	int			nrecs;
 	StringInfo *recs = recs_encode(rows, &nrecs);
@@ -522,7 +528,7 @@ sift_l0_slab_append_deleting(Relation rel, uint64 part_id, const uint8 *key_lo, 
 
 	if (recs == NULL)
 		return SIFT_L0_NO_ROOM;
-	res = append_deleting_recs(rel, part_id, key_lo, key_hi, recs, nrecs, dels, ndel);
+	res = append_deleting_recs(rel, part_id, key_lo, key_hi, recs, nrecs, dels, ndel, committed);
 	recs_free(recs, nrecs);
 	return res;
 }
