@@ -22,6 +22,7 @@
 #include "utils/hsearch.h"
 
 #include "agg/agg.h"
+#include "agg/jsonb_check.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
@@ -177,13 +178,14 @@ strip_sublink_ctes_walker(Node *n, int *depth)
 
 /* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
 static bool
-query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tlist, bool *pre_scan_raises)
+query_own_raises(const Query *q, bool rest_only, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
 	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.rest_covered = rest_covered};
 	List	   *other;
 	int			depth = -1;
 
+	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(rw->stack, 1), rw->owner, rw->body, rw->name);
 	chk->cteList = NIL;
 	strip_sublink_ctes_walker((Node *) chk, &depth);
 	other = list_make4(chk->rtable, chk->jointree, chk->setOperations, list_make2(chk->limitOffset, chk->limitCount));
@@ -759,7 +761,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		own_raises = !list_member_ptr(rw->safe_queries, q) &&
 			query_own_raises(f, rw->raising == NULL && rw->rest_raises,
 							 direct && !uncovered && rw->rest_raises, skip_tlist && !sw.reads,
-							 &pre_scan_raises);
+							 &pre_scan_raises, rw);
 		if (own_raises)
 		{
 			List	   *outer = list_copy_tail(rw->stack, 1);
@@ -849,8 +851,8 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	Query	   *body = castNode(Query, cte->ctequery);
 	List	   *ancestors = sift_cte_ancestors(top, owner);
 	List	   *parents_top_first = sift_cte_parents_top_first(ancestors);
-	Query	   *chk_body = sift_cte_resolve_values_rtes(body, ancestors);
-	Query		rest = *(Query *) copyObject(chk_body);
+	Query	   *chk_body = copyObject(sift_cte_resolve_values_rtes(body, ancestors));
+	Query		rest;
 	int			depth = 0;
 	Bitmapset  *raising = NULL, *folded = NULL;
 	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,.how = how,.all_covered = true,.all_uncond = true,.rest_whole = true};
@@ -860,6 +862,8 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 
 	if (serial_append_needed != NULL)
 		*serial_append_needed = false;
+	sift_agg_strip_checked_jsonb_srfs(chk_body, ancestors, owner, body, cte->ctename);
+	rest = *(Query *) copyObject(chk_body);
 	/* Caller checked !read->raises_below: every outer CTE referenced inside body was already proven quiet. */
 	strip_sublink_ctes_walker((Node *) &rest, &depth);
 	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL;
@@ -954,15 +958,17 @@ outer_selfref(Node *n, Index *depth)
 bool
 sift_cte_body_may_raise(Query *chk)
 {
+	Query	   *clean = copyObject(chk);
 	Query		rest;
 
-	if (!agg_cte_query_may_raise((Node *) chk))
+	sift_agg_strip_checked_jsonb_srfs(clean, NIL, NULL, NULL, NULL);
+	if (!agg_cte_query_may_raise((Node *) clean))
 		return false;
-	if (chk->jointree == NULL || chk->jointree->quals == NULL || agg_query_sorts_raise(chk))
+	if (clean->jointree == NULL || clean->jointree->quals == NULL || agg_query_sorts_raise(clean))
 		return true;
-	rest = *chk;
+	rest = *clean;
 	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL; rest.havingQual = NULL;
-	return agg_cte_query_may_raise((Node *) &rest) || agg_query_expr_may_raise(chk, (Node *) list_make2(chk->targetList, chk->havingQual));
+	return agg_cte_query_may_raise((Node *) &rest) || agg_query_expr_may_raise(clean, (Node *) list_make2(clean->targetList, clean->havingQual));
 }
 
 bool

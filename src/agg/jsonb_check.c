@@ -8,6 +8,7 @@
 #include "catalog/pg_class.h"
 #include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -19,10 +20,13 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 
+#include "agg/agg.h"
+#include "agg/engine.h"
 #include "agg/jsonb_check.h"
 #include "agg/plan/qual.h"
 #include "agg/qual/qual.h"
 #include "core/compat.h"
+#include "optimizer/tlist.h"
 
 static bool
 jpi_is_current(JsonPathItem *v)
@@ -382,4 +386,258 @@ Node *
 sift_agg_strip_safe_json_casts(AggPlan *p, Node *node)
 {
 	return p == NULL ? node : strip_safe_mutator(node, p);
+}
+
+const char *
+sift_agg_jsonb_srf_want_type(Oid funcid)
+{
+	if (funcid == F_JSONB_TO_RECORDSET || funcid == F_JSONB_ARRAY_ELEMENTS || funcid == F_JSONB_ARRAY_ELEMENTS_TEXT)
+		return "array";
+	if (funcid == F_JSONB_EACH || funcid == F_JSONB_EACH_TEXT || funcid == F_JSONB_OBJECT_KEYS)
+		return "object";
+	return NULL;
+}
+
+static bool
+is_typeof_match(const Node *n, AttrNumber attno, const List *path, const char *want_type)
+{
+	const OpExpr *op = (const OpExpr *) strip_rel(n);
+	const Node *lhs;
+	const FuncExpr *f;
+	const Expr *doc_expr;
+	const Var  *v;
+	List	   *cpath = NIL;
+
+	if (op == NULL || !IsA(op, OpExpr) || get_opcode(op->opno) != F_TEXTEQ || list_length(op->args) != 2)
+		return false;
+	if (is_text_const(lsecond(op->args), want_type))
+		lhs = linitial(op->args);
+	else if (is_text_const(linitial(op->args), want_type))
+		lhs = lsecond(op->args);
+	else
+		return false;
+	f = (const FuncExpr *) strip_rel(lhs);
+	if (f == NULL || !IsA(f, FuncExpr) || f->funcid != F_JSONB_TYPEOF || list_length(f->args) != 1)
+		return false;
+	doc_expr = (const Expr *) strip_rel(linitial(f->args));
+	if (doc_expr == NULL || exprType((const Node *) doc_expr) != JSONBOID)
+		return false;
+	v = sift_agg_doc_chain(doc_expr, &cpath);
+	return v != NULL && v->varno == 1 && v->varlevelsup == 0 && v->varattno == attno && equal(cpath, path);
+}
+
+static bool
+is_null_prefix(const Node *n, AttrNumber attno, const List *path)
+{
+	const NullTest *nt = (const NullTest *) strip_rel(n);
+	const Expr *arg;
+	const Var  *v;
+	List	   *cpath = NIL;
+
+	if (nt == NULL || !IsA(nt, NullTest) || nt->argisrow || nt->nulltesttype != IS_NULL)
+		return false;
+	arg = (const Expr *) strip_rel((const Node *) nt->arg);
+	if (arg == NULL || exprType((const Node *) arg) != JSONBOID)
+		return false;
+	v = sift_agg_doc_chain(arg, &cpath);
+	if (v == NULL || v->varno != 1 || v->varlevelsup != 0 || v->varattno != attno ||
+		list_length(cpath) > list_length(path))
+		return false;
+	for (int i = 0; i < list_length(cpath); i++)
+		if (!equal(list_nth(cpath, i), list_nth(path, i)))
+			return false;
+	return true;
+}
+
+static bool
+typeof_expr_conj_matches(const Node *conjunct, AttrNumber attno, const List *path, const char *want_type)
+{
+	const BoolExpr *be = (const BoolExpr *) strip_rel(conjunct);
+
+	if (is_typeof_match(conjunct, attno, path, want_type))
+		return true;
+	if (be != NULL && is_orclause(be) && list_length(be->args) == 2)
+		return (is_null_prefix(linitial(be->args), attno, path) && is_typeof_match(lsecond(be->args), attno, path, want_type)) ||
+			(is_null_prefix(lsecond(be->args), attno, path) && is_typeof_match(linitial(be->args), attno, path, want_type));
+	return false;
+}
+
+bool
+sift_agg_jsonb_rte_path_checked(const RangeTblEntry *rte, AttrNumber attno, const List *path, const char *want_type)
+{
+	Relation	heap;
+	const TupleConstr *constr;
+	bool		checked = false;
+
+	if (rte == NULL || rte->rtekind != RTE_RELATION || attno <= 0 || want_type == NULL)
+		return false;
+	heap = table_open(rte->relid, AccessShareLock);
+	constr = heap->rd_att->constr;
+	if (constr != NULL && all_children_checked(rte, heap))
+		for (int i = 0; !checked && i < constr->num_check; i++)
+		{
+			if (!constr->check[i].ccvalid || !sift_check_enforced(&constr->check[i]) || (rte->inh && constr->check[i].ccnoinherit))
+				continue;
+			foreach_ptr(Node, conj, make_ands_implicit((Expr *) stringToNode(constr->check[i].ccbin)))
+				if (typeof_expr_conj_matches(conj, attno, path, want_type))
+				{
+					checked = true;
+					break;
+				}
+		}
+	table_close(heap, NoLock);
+	return checked;
+}
+
+bool
+sift_agg_jsonb_expr_typeof_checked(PlannerInfo *root, const RelOptInfo *fact, Index fact_varno, const Expr *expr, const char *want_type)
+{
+	const Expr *stripped = (const Expr *) strip_rel((const Node *) expr);
+	List	   *path = NIL;
+	const Var  *doc;
+
+	if (stripped == NULL || want_type == NULL || exprType((const Node *) stripped) != JSONBOID)
+		return false;
+	doc = sift_agg_doc_chain(stripped, &path);
+	if (doc == NULL || doc->varno != fact_varno || doc->varlevelsup != 0 || doc->varattno <= 0)
+		return false;
+	return sift_agg_jsonb_rte_path_checked(planner_rt_fetch(fact->relid, root), doc->varattno, path, want_type);
+}
+
+typedef struct StripCheckedCx
+{
+	List	   *stack;
+	const Query *owner;
+	const Query *body;
+	const char *cte_name;
+} StripCheckedCx;
+
+static const Query *
+cte_body_for(const RangeTblEntry *rte, const List *stk, const StripCheckedCx *cx)
+{
+	const Query *qowner;
+
+	if (rte->self_reference || (int) rte->ctelevelsup >= list_length(stk))
+		return NULL;
+	qowner = list_nth_node(Query, stk, rte->ctelevelsup);
+	if (cx->body != NULL && cx->owner != NULL && cx->cte_name != NULL &&
+		qowner == cx->owner && strcmp(rte->ctename, cx->cte_name) == 0)
+		return cx->body;
+	foreach_node(CommonTableExpr, cte, qowner->cteList)
+		if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive && IsA(cte->ctequery, Query))
+			return (const Query *) cte->ctequery;
+	return NULL;
+}
+
+static bool
+srf_arg_checked_for(const Expr *arg, const char *want_type, const Query *q, const StripCheckedCx *cx)
+{
+	List	   *path = NIL;
+	const Var  *v;
+	List	   *stk = list_copy(cx->stack);
+	const Query *cur_q = q;
+	bool		checked = false;
+
+	if (arg == NULL || exprType((const Node *) arg) != JSONBOID)
+	{
+		list_free(stk);
+		return false;
+	}
+	v = sift_agg_doc_chain(arg, &path);
+	for (int hop = 0; hop < 16 && v != NULL; hop++)
+	{
+		const RangeTblEntry *rte;
+		const Query *sub = NULL;
+		const TargetEntry *te;
+		List	   *subpath = NIL;
+
+		if ((int) v->varlevelsup >= list_length(stk))
+			break;
+		cur_q = list_nth_node(Query, stk, v->varlevelsup);
+		if (v->varlevelsup > 0)
+		{
+			List	   *next_stk = list_copy_tail(stk, v->varlevelsup);
+
+			list_free(stk);
+			stk = next_stk;
+		}
+		if (v->varno < 1 || v->varno > list_length(cur_q->rtable))
+			break;
+		rte = rt_fetch(v->varno, cur_q->rtable);
+		if (rte->rtekind == RTE_RELATION)
+		{
+			checked = v->varattno > 0 && sift_agg_jsonb_rte_path_checked(rte, v->varattno, path, want_type);
+			break;
+		}
+		if (rte->rtekind == RTE_SUBQUERY)
+			sub = rte->subquery;
+		else if (rte->rtekind == RTE_CTE)
+			sub = cte_body_for(rte, stk, cx);
+		if (sub == NULL || v->varattno <= 0 || sub->setOperations != NULL)
+			break;
+		te = get_tle_by_resno(sub->targetList, v->varattno);
+		if (te == NULL || te->resjunk || exprType((const Node *) te->expr) != JSONBOID)
+			break;
+		v = sift_agg_doc_chain((const Expr *) te->expr, &subpath);
+		path = list_concat(subpath, path);
+		stk = lcons(unconstify(Query *, sub), stk);
+	}
+	list_free(stk);
+	return checked;
+}
+
+static bool strip_checked_srfs_walker(Node *n, StripCheckedCx *cx);
+
+static void
+strip_checked_srfs_query(Query *q, StripCheckedCx *cx)
+{
+	if (q == NULL)
+		return;
+	check_stack_depth();
+	cx->stack = lcons(q, cx->stack);
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		if (rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL)
+			strip_checked_srfs_query(rte->subquery, cx);
+		else if (rte->rtekind == RTE_FUNCTION && list_length(rte->functions) == 1)
+		{
+			const RangeTblFunction *rtf = linitial_node(RangeTblFunction, rte->functions);
+
+			if (IsA(rtf->funcexpr, FuncExpr))
+			{
+				const FuncExpr *fe = (const FuncExpr *) rtf->funcexpr;
+				const char *want = sift_agg_jsonb_srf_want_type(fe->funcid);
+
+				if (want != NULL && list_length(fe->args) == 1 &&
+					srf_arg_checked_for(linitial(fe->args), want, q, cx))
+					rte->functions = NIL;
+			}
+		}
+	}
+	query_tree_walker(q, strip_checked_srfs_walker, cx, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+	cx->stack = list_delete_first(cx->stack);
+}
+
+static bool
+strip_checked_srfs_walker(Node *n, StripCheckedCx *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Query))
+	{
+		strip_checked_srfs_query((Query *) n, cx);
+		return false;
+	}
+	return expression_tree_walker(n, strip_checked_srfs_walker, cx);
+}
+
+void
+sift_agg_strip_checked_jsonb_srfs(Query *q, const List *stack, const Query *owner, const Query *body, const char *cte_name)
+{
+	StripCheckedCx cx = {.stack = list_copy(stack),.owner = owner,.body = body,.cte_name = cte_name};
+
+	strip_checked_srfs_query(q, &cx);
+	list_free(cx.stack);
 }

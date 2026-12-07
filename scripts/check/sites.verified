@@ -184,3 +184,4 @@ src/agg/plan/ast.c	sift_agg_sort_clause	guarded	the type is exprType of a Target
 src/agg/lateral_plan.c	dimension_rel	guarded	ktype is exprType of a key TargetEntry of the statement being planned, which the parser resolved; lookup_type_cache never returns NULL and eq_opr is tested with OidIsValid on the next line
 src/core/quarantine/sql.c	spill_live	unreachable	pg_class (RelationRelationId) always exists
 src/agg/win/spill.c	sift_win_spill_begin	guarded	the type is a resolved column or order key type of the window statement, which the parser resolved; lookup_type_cache raises for an unknown type, it never returns NULL
+src/agg/jsonb_check.c	sift_agg_jsonb_rte_path_checked	guarded	the OID is the relid of an RTE_RELATION of a query the planner proves, which parse analysis locked: it cannot be dropped before the statement ends; table_open raises for a missing relation, it never returns NULL

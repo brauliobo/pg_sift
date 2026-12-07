@@ -67,7 +67,8 @@ CREATE TEMP TABLE facts (
   tag text NOT NULL,
   doc jsonb NOT NULL,
   notes jsonb NOT NULL,
-  items jsonb
+  items jsonb,
+  CONSTRAINT facts_entries_arr_chk CHECK (jsonb_typeof(items->'entries') = 'array')
 );
 INSERT INTO facts (id, entity_id, event_date, deleted_at, tag, doc, notes, items)
 SELECT
@@ -634,5 +635,186 @@ FROM (VALUES
     GROUP BY bf.id
   $q$)
 ) AS v(tc, q);
+
+-- Un-CHECKed table with covered outer filters still uses keyed_dim + Sift Aggregate
+CREATE TEMP TABLE facts_nocheck (LIKE facts EXCLUDING CONSTRAINTS);
+INSERT INTO facts_nocheck SELECT * FROM facts;
+CREATE INDEX facts_nocheck_btree ON facts_nocheck (entity_id, event_date, deleted_at);
+CREATE INDEX facts_nocheck_col ON facts_nocheck
+  USING sift_col (id, entity_id, event_date, deleted_at, tag, doc, notes, items)
+  WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'doc.* float8, notes[]{type text}, items.mapped astext, items.entries[]{cat astext, sub astext, pol astext, score float8}',
+    buckets = 'doc.*: [6.0, 8.0]; items.entries[].score: [6.0, 8.0]'
+  );
+ANALYZE facts_nocheck;
+
+SELECT * FROM pg_temp.check_case(
+  '4C-2_nocheck_plain_exists',
+  $q$
+  SELECT count(*) AS cnt
+  FROM facts_nocheck f
+  INNER JOIN entities e ON e.id = f.entity_id
+  WHERE f.deleted_at IS NULL
+    AND f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30'
+    AND EXISTS (
+      SELECT 1
+      FROM LATERAL (
+        SELECT cat AS src_cat, sub AS src_sub, pol, score
+        FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, pol text, score float)
+        WHERE o.score IS NOT NULL
+      ) o
+      LEFT JOIN LATERAL (
+        SELECT lm.mapped_cat
+        FROM label_maps lm
+        WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+          AND lm.mapped_cat IS NOT NULL
+          AND lm.entity_kind = e.kind
+          AND lm.cat = o.src_cat
+          AND lm.sub = o.src_sub
+          AND NOT jsonb_exists(f.items, 'mapped')
+        LIMIT 1
+      ) rm ON true
+      WHERE (CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END) = 'cat_a'
+    )
+  $q$, 2
+)
+UNION ALL
+SELECT * FROM pg_temp.check_case(
+  '4C-2_nocheck_keyed_dim',
+  $q$
+  WITH scoped_entities AS NOT MATERIALIZED (
+    SELECT e.* FROM entities e
+    WHERE e.id IN (SELECT ec.entity_id FROM entity_clusters ec WHERE ec.deleted_at IS NULL AND ec.cluster_id IN (100))
+  ),
+  periods AS (
+    SELECT * FROM (VALUES
+      ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+      ('p0', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, rng)
+  )
+  SELECT p.period, d.key AS metric, count(*) AS cnt
+  FROM facts_nocheck f
+  INNER JOIN periods p ON f.event_date <@ p.rng
+  INNER JOIN scoped_entities e ON e.id = f.entity_id
+  CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND EXISTS (
+      SELECT 1
+      FROM LATERAL (
+        SELECT cat AS src_cat, sub AS src_sub, pol, score
+        FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text, pol text, score float)
+        WHERE o.score IS NOT NULL
+      ) o
+      LEFT JOIN LATERAL (
+        SELECT lm.mapped_cat
+        FROM label_maps lm
+        WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+          AND lm.mapped_cat IS NOT NULL
+          AND lm.entity_kind = e.kind
+          AND lm.cat = o.src_cat
+          AND lm.sub = o.src_sub
+          AND NOT jsonb_exists(f.items, 'mapped')
+        LIMIT 1
+      ) rm ON true
+      WHERE (CASE WHEN jsonb_exists(f.items, 'mapped') THEN o.src_cat ELSE rm.mapped_cat END) = 'cat_a'
+        AND o.pol = 'pos'
+    )
+  GROUP BY p.period, d.key
+  ORDER BY p.period, d.key
+  $q$, 2
+);
+
+-- Adversarial soundness: dirty row (items = '{"entries":"not_an_array"}') dropped by an un-included
+-- range subquery dim or another EXISTS filter must NOT spuriously raise 22023 when PG succeeds.
+CREATE TEMP TABLE periods_sub (period text NOT NULL, rng daterange NOT NULL);
+INSERT INTO periods_sub VALUES ('p1', daterange('2025-07-01', '2026-06-30', '[]'));
+CREATE TEMP TABLE facts_adv (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, doc jsonb NOT NULL, items jsonb);
+INSERT INTO facts_adv
+SELECT g, 1 + (g % 20), DATE '2025-08-01', '{"m1":5.0}'::jsonb, '{"entries":[{"cat":"raw_a","sub":"raw_s1"}]}'::jsonb
+FROM generate_series(1, 2000) g;
+INSERT INTO facts_adv VALUES
+  (9998, 1, DATE '2025-08-01', '{"m1":5.0}'::jsonb, '{"entries":"not_an_array"}'::jsonb),
+  (9999, 1, DATE '2020-01-01', '{"m1":5.0}'::jsonb, '{"entries":"not_an_array"}'::jsonb);
+CREATE INDEX facts_adv_btree ON facts_adv (entity_id, event_date);
+CREATE INDEX facts_adv_col ON facts_adv USING sift_col (id, entity_id, event_date, doc, items)
+  WITH (paths = 'doc.* float8, items.entries[]{cat astext, sub astext}');
+ANALYZE periods_sub, facts_adv;
+
+SELECT tc,
+       pg_temp.err_state(q, false) AS pg_err,
+       pg_temp.err_state(q, true) AS sift_err,
+       (SELECT parity_ok FROM pg_temp.check_case(tc, q, 0)) AS parity_ok
+FROM (VALUES
+  ('4C-2_adv_subq_range', $q$
+    SELECT p.period, d.key, count(*) AS cnt
+    FROM facts_adv f
+    JOIN (SELECT period, rng FROM periods_sub WHERE period = 'p1' OFFSET 0) p ON f.event_date <@ p.rng
+    JOIN entities e ON e.id = f.entity_id
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE f.id <> 9998
+      AND EXISTS (
+      SELECT 1 FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text)
+      LEFT JOIN LATERAL (
+        SELECT lm.mapped_cat FROM label_maps lm
+        WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+          AND lm.entity_kind = e.kind AND lm.cat = o.cat AND lm.sub = o.sub
+        LIMIT 1
+      ) rm ON true
+      WHERE rm.mapped_cat = 'cat_a'
+    )
+    GROUP BY p.period, d.key ORDER BY p.period, d.key
+  $q$),
+  ('4C-2_adv_other_exists', $q$
+    SELECT d.key, count(*) AS cnt
+    FROM facts_adv f
+    JOIN entities e ON e.id = f.entity_id
+    CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+    WHERE EXISTS (SELECT 1 FROM periods_sub ps WHERE f.id < 9000 AND ps.period = 'p1')
+      AND EXISTS (
+        SELECT 1 FROM jsonb_to_recordset(f.items['entries']) AS o(cat text, sub text)
+        LEFT JOIN LATERAL (
+          SELECT lm.mapped_cat FROM label_maps lm
+          WHERE COALESCE(lm.scope_ids, '{}'::int[]) = '{}'::int[]
+            AND lm.entity_kind = e.kind AND lm.cat = o.cat AND lm.sub = o.sub
+          LIMIT 1
+        ) rm ON true
+        WHERE rm.mapped_cat = 'cat_a'
+      )
+    GROUP BY d.key ORDER BY d.key
+  $q$)
+) AS v(tc, q);
+
+-- Bug #2 regression: ORDER BY ... LIMIT 2 lateral dim inside EXISTS beside outer unnest
+-- where row 1 fails residual and row 2 passes must return exact 200 == 200 PG parity.
+CREATE TEMP TABLE lm_rank (k text NOT NULL, ord int NOT NULL, mapped_cat text NOT NULL);
+INSERT INTO lm_rank VALUES ('raw_a', 1, 'wrong_cat'), ('raw_a', 2, 'cat_a');
+CREATE TEMP TABLE f_rank (id int PRIMARY KEY, doc jsonb NOT NULL, items jsonb NOT NULL);
+INSERT INTO f_rank
+SELECT g, '{"m1":5.0,"m2":6.0}'::jsonb, '{"entries":[{"cat":"raw_a"}]}'::jsonb
+FROM generate_series(1, 200) g;
+CREATE INDEX f_rank_col ON f_rank USING sift_col (id, doc, items)
+  WITH (paths = 'doc.* float8, items.entries[]{cat astext}');
+ANALYZE lm_rank, f_rank;
+
+SELECT name, parity_ok FROM pg_temp.check_case(
+  '4C-2_ranked_limit2_parity',
+  $q$
+  SELECT d.key, count(*) AS cnt
+  FROM f_rank f
+  CROSS JOIN LATERAL jsonb_each_text(f.doc) d(key, value)
+  WHERE EXISTS (
+    SELECT 1
+    FROM LATERAL jsonb_to_recordset(f.items['entries']) AS o(cat text)
+    LEFT JOIN LATERAL (
+      SELECT r.mapped_cat FROM lm_rank r WHERE r.k = o.cat ORDER BY r.ord LIMIT 2
+    ) rm ON true
+    WHERE rm.mapped_cat = 'cat_a'
+  )
+  GROUP BY d.key ORDER BY d.key
+  $q$, 0
+);
 
 ROLLBACK;

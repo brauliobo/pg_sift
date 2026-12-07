@@ -32,6 +32,7 @@
 #include "agg/plan/ast.h"
 #include "agg/plan/join.h"
 #include "agg/cost/card.h"
+#include "agg/exists_plan.h"
 #include "agg/lateral_keys.h"
 #include "agg/lateral_plan.h"
 #include "agg/source_rel.h"
@@ -719,7 +720,10 @@ sift_agg_lateral_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, Rel
 	if (!unique && lrte->subquery->sortClause != NIL && native_backward(lateral) && !total_order(rte, lrte->subquery, &t))
 		return false;
 	if (ranked_rows(lrte->subquery, &from, &to))
+	{
+		out->ranked = true;
 		dq = ranked_query(lateral, lrte->subquery, &t, from, to, &r);
+	}
 	else
 	{
 		if (!unique && lrte->subquery->sortClause == NIL && reads_row_value(lateral, lrte->subquery))
@@ -794,7 +798,7 @@ ungated(const Query *sub, const Ties *t)
  * query of the keys and the planner may make a nested loop of the keys and the sub-select; the rows of the keys pass the gates. NULL for none
  */
 static bool
-keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates, SiftAggLateralDim *out)
+keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates, SiftAggLateralDim *out, List **rels_out)
 {
 	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
 	const RangeTblEntry *frte = planner_rt_fetch(sh->fact->relid, root);
@@ -838,6 +842,8 @@ keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *la
 	path->total_cost = sift_agg_dim_cost(root, loop->outerjoinpath, sh->fact) + path->rows * (run + cpu_tuple_cost);
 	out->rel->pathlist = out->rel->cheapest_parameterized_paths = list_make1(path);
 	out->rel->cheapest_startup_path = out->rel->cheapest_total_path = path;
+	if (rels_out != NULL)
+		*rels_out = rels;
 	return true;
 }
 
@@ -892,21 +898,33 @@ unread_left(const RelOptInfo *lateral, const RangeTblEntry *rte, SiftAggJoinMode
 	return true;
 }
 
-bool
-sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at)
+static bool
+lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid,
+				 SiftAggJoinShape *sh, int at, bool check_raise, const SubPlan *sp, int outer_resid_len, int ndims)
 {
 	SiftAggJoinDim *d = &sh->dim[at];
-	SiftAggLateralDim ld,
-				kld;
+	SiftAggLateralDim ld = {0},
+				kld = {0};
 	SiftAggLateralDim *used;
 	const bool	unread = unread_left(lateral, planner_rt_fetch(lateral->relid, home), d->mode);
+	List	   *krels = NIL;
 	bool		has_keyed;
 
 	if (!sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &ld))
 		return false;
-	has_keyed = !unread && keyed_dim(root, home, map, lateral, relid, sh, at, ld.gates, &kld);
-	d->probed = has_keyed && (dim_load(root, sh->fact, kld.rel, true) < dim_load(root, sh->fact, ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, sh->nd));
+	has_keyed = !unread && keyed_dim(root, home, map, lateral, relid, sh, at, ld.gates, &kld, &krels);
+	d->probed = has_keyed && (dim_load(root, sh->fact, kld.rel, true) < dim_load(root, sh->fact, ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, ndims));
+	if (d->probed && check_raise &&
+		(!sift_agg_dim_rel_ok(root, kld.rel, ndims) ||
+		 sift_agg_keyed_dim_may_raise(root, sh, at, krels, kld.rel->subroot, sp, outer_resid_len)))
+	{
+		if (!sift_agg_dim_rel_ok(root, ld.rel, ndims) ||
+			(ld.rel->subroot != NULL && agg_planned_query_may_raise(ld.rel->subroot)))
+			return false;
+		d->probed = false;
+	}
 	used = d->probed ? &kld : &ld;
+	d->ranked = used->ranked;
 	if (ld.gates != NIL)
 	{
 		int			gk = -1;
@@ -937,6 +955,19 @@ sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map
 			return false;
 	}
 	return true;
+}
+
+bool
+sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at)
+{
+	return lateral_join_dim(root, home, map, lateral, relid, sh, at, false, NULL, 0, sh->nd);
+}
+
+bool
+sift_agg_lateral_join_exists_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at,
+								 const SubPlan *sp, int outer_resid_len, int ndims)
+{
+	return lateral_join_dim(root, home, map, lateral, relid, sh, at, true, sp, outer_resid_len, ndims);
 }
 
 void

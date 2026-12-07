@@ -44,7 +44,8 @@ CREATE TABLE facts (
   kind        text,
   doc         jsonb,
   notes       jsonb,
-  items       jsonb
+  items       jsonb,
+  CONSTRAINT facts_entries_arr_chk CHECK (jsonb_typeof(items->'entries') = 'array')
 ) WITH (fillfactor = 40, autovacuum_enabled = false);
 
 INSERT INTO entities

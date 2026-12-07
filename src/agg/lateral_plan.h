@@ -33,6 +33,7 @@ typedef struct SiftAggLateralDim
 	Oid			op[SIFT_STAR_MAX_KEYS];	/* and the equality operator */
 	bool		null_safe[SIFT_STAR_MAX_KEYS];	/* IS NOT DISTINCT FROM: NULL keys match NULL keys */
 	List	   *gates;			/* the conditions of the sub-select over the relations before it alone (NOT jsonb_exists(f.doc, 'k')), in the terms of the planner of the node */
+	bool		ranked;
 } SiftAggLateralDim;
 
 /*
@@ -45,6 +46,8 @@ typedef struct SiftAggLateralDim
  * LEFT JOIN whose outputs no one reads has a dimension of no row; the dimension of one whose keys are columns of those relations may be read by probes for the keys their rows hold
  */
 extern bool sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at);
+extern bool sift_agg_lateral_join_exists_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, SiftAggJoinShape *sh, int at,
+											 const SubPlan *sp, int outer_resid_len, int ndims);
 
 /* The plan of the node is made: the relations of its dimensions stand for the sub-selects they replace (their plans are read by set_plan_references) */
 extern void sift_agg_lateral_adopt(PlannerInfo *root, const List *dim_paths);

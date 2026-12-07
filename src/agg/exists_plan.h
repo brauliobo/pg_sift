@@ -65,4 +65,8 @@ extern bool sift_agg_exists_filters_late(const List *filters, Node *exprs);
  * is probed by the row once it passed (agg/pipe.h): it may repeat a key */
 extern bool sift_agg_exists_main_unique(PlannerInfo *root, const SiftAggJoinShape *sh);
 
+/* True when keyed_dim's planned query may spuriously raise (allowing JSONB element SRFs in sift_keys only when CHECK-proven or covered by outer filters) */
+extern bool sift_agg_keyed_dim_may_raise(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const List *rels,
+										 PlannerInfo *kld_subroot, const SubPlan *this_sp, int outer_resid_len);
+
 #endif							/* SIFT_AGG_EXISTS_PLAN_H */
