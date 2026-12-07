@@ -93,7 +93,9 @@ CREATE TABLE oc_wide (id int NOT NULL, grp int NOT NULL, seq int NOT NULL, score
 INSERT INTO oc_wide SELECT g, g % 8, g / 2, (g * 7919 % 1000) / 10.0, g % 500, 'l' || (g * 31 % 26), CASE WHEN g % 100 = 0 THEN jsonb_build_object('rare', g, 'n', g % 3) ELSE jsonb_build_object('n', g % 3) END
 -- 200000 rows are 25 granules of 8192: enough that a bound leaves a share of them and the decode of the granules outweighs the open of the scan in its price
 FROM generate_series(1, 200000) g ORDER BY g * 7919 % 200000;
-CREATE INDEX oc_wide_s ON oc_wide USING sift_col (id, grp, seq, score, price, label, doc) WITH (key_order = 'id', paths = 'doc.rare int8, doc.n int8');
+-- The full scan is the baseline for granule reads, so it must also decode its rows.
+CREATE INDEX oc_wide_s ON oc_wide USING sift_col (id, grp, seq, score, price, label, doc)
+	WITH (key_order = 'id', paths = 'doc.rare int8, doc.n int8', preagg = 'off');
 VACUUM ANALYZE oc_wide;
 
 \set full 'SELECT grp, count(*) FROM oc_wide GROUP BY grp'
