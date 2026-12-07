@@ -121,6 +121,13 @@ estimate_num_groups(PlannerInfo *root, List *groupExprs, double input_rows, List
 }
 
 void
+bms_free(Bitmapset *a)
+{
+	if (a != NULL)
+		pfree(a);
+}
+
+void
 list_free(List *list)
 {
 	if (list == NIL)
