@@ -68,6 +68,13 @@ sift_depend(const ObjectAddress *dependent, const ObjectAddress *referenced, Dep
 }
 
 void
+sift_depend_expr(const ObjectAddress *dependent, Node *expr, List *rtable, DependencyType type)
+{
+	sift_catalog_write_guard("a dependency");
+	recordDependencyOnExpr(dependent, expr, rtable, type);
+}
+
+void
 sift_undepend(Oid classId, Oid objectId, DependencyType deptype, Oid refClassId, Oid refObjectId)
 {
 	sift_catalog_write_guard("a dependency");

@@ -21,6 +21,7 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
+#include "col/api/rel.h"
 #include "core/cachebudget.h"
 #include "core/catalog.h"
 #include "core/ops.h"
@@ -441,6 +442,29 @@ call_after(Relation rel, const SiftTableFormatOps *before, Node *stmt)
 }
 
 static void
+check_lookup_types(Node *parse, Oid named, LOCKMODE lock)
+{
+	AlterTableStmt *stmt;
+	List	   *columns = NIL;
+	List	   *tables;
+
+	if (!OidIsValid(named) || !IsA(parse, AlterTableStmt))
+		return;
+	stmt = castNode(AlterTableStmt, parse);
+	foreach_node(AlterTableCmd, cmd, stmt->cmds)
+		if (cmd->subtype == AT_AlterColumnType)
+			columns = lappend(columns, cmd->name);
+	if (columns == NIL || !OidIsValid(named = lock_owned(stmt->relation, lock)))
+		return;
+	tables = stmt->relation->inh ? find_all_inheritors(named, lock, NULL) : list_make1_oid(named);
+	foreach_oid(heap, tables)
+		foreach_ptr(char, col, columns)
+			sift_list_lookup_check_type(heap, col);
+	list_free(tables);
+	list_free(columns);
+}
+
+static void
 tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtilityContext context, ParamListInfo params, QueryEnvironment *env, DestReceiver *dest, QueryCompletion *qc)
 {
 	Node	   *parse = pstmt->utilityStmt;
@@ -453,6 +477,7 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	List	   *rebuilt = named_indexes(parse);
 
 	check_brin_guard(parse);
+	check_lookup_types(parse, named, lock);
 	each_table(relids, formats, named, parse, call_before);
 	PG_TRY();
 	{

@@ -32,6 +32,7 @@ extern void sift_cat_update(Relation catalog, HeapTuple tup);
 extern void sift_cat_insert(Relation catalog, HeapTuple tup);
 extern void sift_cat_delete(Relation catalog, ItemPointer tid);
 extern void sift_depend(const ObjectAddress *dependent, const ObjectAddress *referenced, DependencyType type);
+extern void sift_depend_expr(const ObjectAddress *dependent, Node *expr, List *rtable, DependencyType type);
 extern void sift_undepend(Oid classId, Oid objectId, DependencyType deptype, Oid refClassId, Oid refObjectId);
 extern ObjectAddress sift_create_trigger(CreateTrigStmt *stmt, Oid relid, Oid funcoid);
 extern void sift_drop_object(const ObjectAddress *object);

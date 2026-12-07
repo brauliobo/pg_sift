@@ -236,6 +236,10 @@ SELECT pg_temp.check_rollup('unmapped', pg_temp.rollup(), false, 12);
 SELECT pg_temp.check_rollup('shared mapped arms', pg_temp.rollup(true), false, 12);
 SELECT pg_temp.check_rollup('shared facts with metrics', pg_temp.rollup(true, true), false, 12, want_metrics => true);
 SELECT pg_temp.check_rollup('inner spine', replace(pg_temp.rollup(), 'LEFT JOIN arms', 'JOIN arms'), false);
+ALTER TABLE t_lmap RENAME COLUMN scope_ids TO renamed_scope_ids;
+SELECT pg_temp.check_rollup('stale lookup predicate',
+  replace(pg_temp.rollup(), 'scope_ids', 'renamed_scope_ids'), true);
+ALTER TABLE t_lmap RENAME COLUMN renamed_scope_ids TO scope_ids;
 SET max_parallel_workers_per_gather = 2;
 SELECT pg_temp.check_rollup('unmapped with workers', pg_temp.rollup(), false);
 SET max_parallel_workers_per_gather = 0;

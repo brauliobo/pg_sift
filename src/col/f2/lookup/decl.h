@@ -25,9 +25,11 @@ typedef struct SiftListLookupResolved
 {
 	Relation	heap[2];
 	Relation	journal[2];
+	Oid			unique;
 	AttrNumber	entity_pk, entity_attr, lk_attr, key[2], out[2];
 	int			fk, group, raw[2], bypass;
 	List	   *qual;
+	List	   *where_columns;
 	const char *where;
 } SiftListLookupResolved;
 
@@ -35,7 +37,7 @@ extern bool sift_list_lookup_resolve(Relation index, const SiftColSchema *schema
 extern void sift_list_lookup_resolved_close(SiftListLookupResolved *r);
 extern void sift_list_lookup_ddl(Relation index);
 extern void sift_list_lookup_reset(Relation index, Datum before);
-extern List *sift_list_lookup_predicate(Relation index, Relation lookup, const char *text);
+extern bool sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual);
 extern bool sift_list_lookup_journal(Relation idx, Oid heap);
 
 extern const char *sift_list_lookup_option(Relation index);

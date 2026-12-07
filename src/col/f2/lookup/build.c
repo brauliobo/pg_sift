@@ -1,5 +1,6 @@
 #include "postgres.h"
 
+#include "access/detoast.h"
 #include "access/nbtree.h"
 #include "access/sysattr.h"
 #include "access/table.h"
@@ -74,6 +75,8 @@ struct SiftDerivedListBuild
 	HTAB	   *entity;
 	HTAB	   *lookup;
 	HTAB	   *dict[2];
+	uint64		entity_bytes;
+	uint64		lookup_bytes;
 	SiftPartBuf dict_entries[2];
 	uint64		dict_bytes[2];
 	Relation	btree;
@@ -122,13 +125,33 @@ lookup_hash_create(MemoryContext cx, const char *name, Size entrysize)
 	return hash_create(name, 128, &ctl, HASH_ELEM | HASH_CONTEXT | HASH_FUNCTION | HASH_COMPARE);
 }
 
+static bool
+cache_take(SiftDerivedListBuild *b, uint64 *bytes, Size len)
+{
+	if (len > DERIVED_DICT_BYTES - (bytes ? *bytes : 0))
+	{
+		b->skip = true;
+		return false;
+	}
+	if (bytes)
+		*bytes += len;
+	return true;
+}
+
 static char *
-slot_text(TupleTableSlot *slot, AttrNumber a)
+slot_text(SiftDerivedListBuild *b, TupleTableSlot *slot, AttrNumber a, uint64 *bytes)
 {
 	bool		null;
 	Datum		value = slot_getattr(slot, a, &null);
+	MemoryContext old;
+	char	   *str;
 
-	return null ? NULL : TextDatumGetCString(value);
+	if (null || b->skip || !cache_take(b, bytes, toast_raw_datum_size(value) - VARHDRSZ + 1))
+		return NULL;
+	old = MemoryContextSwitchTo(bytes ? b->cx : CurrentMemoryContext);
+	str = TextDatumGetCString(value);
+	MemoryContextSwitchTo(old);
+	return str;
 }
 
 static void
@@ -140,7 +163,7 @@ scan_entity(SiftDerivedListBuild *b)
 	TableScanDesc scan = sift_table_beginscan(heap, b->snap, 0, NULL);
 	TupleTableSlot *slot = table_slot_create(heap, NULL);
 
-	while (table_scan_getnextslot(scan, ForwardScanDirection, slot))
+	while (!b->skip && table_scan_getnextslot(scan, ForwardScanDirection, slot))
 	{
 		bool		null,
 					found;
@@ -151,13 +174,18 @@ scan_entity(SiftDerivedListBuild *b)
 		if (null)
 			continue;
 		key = type == INT8OID ? DatumGetInt64(value) : type == INT4OID ? DatumGetInt32(value) : DatumGetInt16(value);
+		if (hash_get_num_entries(b->entity) == DERIVED_DICT_MAX)
+		{
+			b->skip = true;
+			break;
+		}
 		e = hash_search(b->entity, &key, HASH_ENTER, &found);
 		if (found)
 		{
 			b->skip = true;
 			break;
 		}
-		e->attr = slot_text(slot, b->r.entity_attr);
+		e->attr = slot_text(b, slot, b->r.entity_attr, &b->entity_bytes);
 	}
 	ExecDropSingleTupleTableSlot(slot);
 	table_endscan(scan);
@@ -203,25 +231,37 @@ lookup_qual(SiftDerivedListBuild *b)
 static void
 lookup_add(SiftDerivedListBuild *b, LookupEntry *e)
 {
-	MemoryContext old;
-
 	if (e->found)
 	{
 		e->duplicate = true;
 		return;
 	}
 	e->found = true;
-	old = MemoryContextSwitchTo(b->cx);
-	for (int i = 0; i < b->h.n_out; i++)
-		e->out[i] = slot_text(b->slot, b->r.out[i]);
-	MemoryContextSwitchTo(old);
+	for (int i = 0; i < b->h.n_out && !b->skip; i++)
+		e->out[i] = slot_text(b, b->slot, b->r.out[i], &b->lookup_bytes);
 }
 
-static void
-keep_key(LookupEntry *e)
+static LookupEntry *
+cache_key(SiftDerivedListBuild *b, const LookupKey *key, bool *found)
 {
-	for (int i = 0; i < 3 && e->key.v[i]; i++)
-		e->key.v[i] = pstrdup(e->key.v[i]);
+	bool		full = hash_get_num_entries(b->lookup) == DERIVED_DICT_MAX;
+	LookupEntry *e = hash_search(b->lookup, key, full ? HASH_FIND : HASH_ENTER, found);
+
+	if (e == NULL)
+	{
+		b->skip = true;
+		return NULL;
+	}
+	if (*found)
+		return e;
+	*e = (LookupEntry) {0};
+	for (int i = 0; i < lengthof(key->v) && key->v[i]; i++)
+	{
+		if (!cache_take(b, &b->lookup_bytes, strlen(key->v[i]) + 1))
+			return NULL;
+		e->key.v[i] = MemoryContextStrdup(b->cx, key->v[i]);
+	}
+	return e;
 }
 
 static void
@@ -230,7 +270,7 @@ scan_lookup(SiftDerivedListBuild *b)
 	TableScanDesc scan = sift_table_beginscan(b->r.heap[1], b->snap, 0, NULL);
 	MemoryContext old = MemoryContextSwitchTo(b->granule);
 
-	while (table_scan_getnextslot(scan, ForwardScanDirection, b->slot))
+	while (!b->skip && table_scan_getnextslot(scan, ForwardScanDirection, b->slot))
 	{
 		LookupKey	key = {0};
 		bool		found;
@@ -239,21 +279,15 @@ scan_lookup(SiftDerivedListBuild *b)
 		MemoryContextReset(b->granule);
 		if (!lookup_qual(b))
 			continue;
-		key.v[0] = slot_text(b->slot, b->r.lk_attr);
-		key.v[1] = slot_text(b->slot, b->r.key[0]);
+		key.v[0] = slot_text(b, b->slot, b->r.lk_attr, NULL);
+		key.v[1] = slot_text(b, b->slot, b->r.key[0], NULL);
 		if (b->r.key[1])
-			key.v[2] = slot_text(b->slot, b->r.key[1]);
+			key.v[2] = slot_text(b, b->slot, b->r.key[1], NULL);
 		if (!key.v[0] || !key.v[1] || (b->r.key[1] && !key.v[2]))
 			continue;
-		MemoryContextSwitchTo(b->cx);
-		e = hash_search(b->lookup, &key, HASH_ENTER, &found);
-		if (!found)
-		{
-			*e = (LookupEntry) {.key = key};
-			keep_key(e);
-		}
-		MemoryContextSwitchTo(b->granule);
-		lookup_add(b, e);
+		e = cache_key(b, &key, &found);
+		if (e)
+			lookup_add(b, e);
 	}
 	ExecClearTuple(b->slot);
 	table_endscan(scan);
@@ -304,7 +338,6 @@ lookup_btree(SiftDerivedListBuild *b)
 static LookupEntry *
 probe(SiftDerivedListBuild *b, const LookupKey *key)
 {
-	MemoryContext old;
 	LookupEntry *e;
 	bool		found;
 	ScanKeyData sk[3];
@@ -313,13 +346,9 @@ probe(SiftDerivedListBuild *b, const LookupKey *key)
 
 	if (!b->btree)
 		return hash_search(b->lookup, key, HASH_FIND, NULL);
-	e = hash_search(b->lookup, key, HASH_ENTER, &found);
-	if (found)
+	e = cache_key(b, key, &found);
+	if (e == NULL || found)
 		return e;
-	old = MemoryContextSwitchTo(b->cx);
-	*e = (LookupEntry) {.key = *key};
-	keep_key(e);
-	MemoryContextSwitchTo(old);
 	for (int i = 0; i < n; i++)
 		ScanKeyEntryInitialize(&sk[i], 0, i + 1, BTEqualStrategyNumber, TEXTOID, b->btree->rd_indcollation[i],
 							   F_TEXTEQ, CStringGetTextDatum(key->v[b->probe_att[i]]));
@@ -329,7 +358,7 @@ probe(SiftDerivedListBuild *b, const LookupKey *key)
 		if (lookup_qual(b))
 		{
 			lookup_add(b, e);
-			if (e->duplicate)
+			if (e->duplicate || b->skip)
 				break;
 		}
 	ExecClearTuple(b->slot);
@@ -531,7 +560,7 @@ derive(SiftDerivedListBuild *b, const SiftColIn *cols, const SiftDictEnc *const 
 				key.v[i + 1] = element_text(&cols[b->r.raw[i]], dicts[b->r.raw[i]], e);
 			if (key.v[0] && key.v[1] && (!b->r.key[1] || key.v[2]))
 				entry = probe(b, &key);
-			if (entry && entry->duplicate)
+			if (b->skip || (entry && entry->duplicate))
 				return false;
 			for (int i = 0; i < b->h.n_out; i++)
 			{

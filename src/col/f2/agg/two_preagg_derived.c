@@ -144,10 +144,17 @@ outputs_match(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftDeriv
 static bool
 quals_match(Relation index, const SiftDerivedListPart *dlp, List *actual)
 {
-	Relation lookup = table_open(dlp->hdr.lookup_relid, AccessShareLock);
-	List *expected = sift_list_lookup_predicate(index, lookup, dlp->where);
+	Relation	lookup = try_table_open(dlp->hdr.lookup_relid, AccessShareLock);
+	List	   *expected;
+	bool		parsed;
+
+	if (!lookup)
+		return false;
+	parsed = sift_list_lookup_predicate(index, lookup, dlp->where, &expected);
 
 	table_close(lookup, AccessShareLock);
+	if (!parsed)
+		return false;
 	fix_opfuncids((Node *) expected);
 	actual = make_ands_implicit(canonicalize_qual((Expr *) eval_const_expressions(NULL, (Node *) make_ands_explicit(actual)), true));
 	foreach_ptr(Node, clause, expected)

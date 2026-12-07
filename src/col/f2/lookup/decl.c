@@ -3,9 +3,11 @@
 #include <ctype.h>
 
 #include "access/table.h"
+#include "access/relation.h"
 #include "access/reloptions.h"
 #include "access/genam.h"
 #include "catalog/pg_depend.h"
+#include "catalog/index.h"
 #include "commands/defrem.h"
 #include "miscadmin.h"
 #include "storage/lmgr.h"
@@ -22,10 +24,12 @@
 #include "parser/parse_collate.h"
 #include "parser/parse_relation.h"
 #include "utils/lsyscache.h"
+#include "utils/syscache.h"
 #include "common/keywords.h"
 #include "parser/scanner.h"
 #include "parser/parser.h"
 
+#include "agg/safety.h"
 #include "col/am/int.h"
 #include "col/am/conn_route.h"
 #include "core/meta_peek.h"
@@ -223,7 +227,7 @@ unsafe_predicate(Node *node, void *context)
 }
 
 static List *
-parse_predicate(Relation rel, const char *text)
+parse_predicate(Relation rel, const char *text, List **columns)
 {
 	ParseState *ps;
 	Node	   *expr;
@@ -234,6 +238,8 @@ parse_predicate(Relation rel, const char *text)
 		return NIL;
 	sql = psprintf("CREATE INDEX ON t (x) WHERE (%s\n)", text);
 	raw = raw_parser(sql, RAW_PARSE_DEFAULT);
+	if (list_length(raw) != 1 || !IsA(linitial_node(RawStmt, raw)->stmt, IndexStmt))
+		syntax_error("a WHERE expression");
 	ps = make_parsestate(NULL);
 	ps->p_sourcetext = sql;
 	addNSItemToQuery(ps, addRangeTableEntryForRelation(ps, rel, AccessShareLock, NULL, false, true), false, true, true);
@@ -241,13 +247,17 @@ parse_predicate(Relation rel, const char *text)
 	assign_expr_collations(ps, expr);
 	if (unsafe_predicate(expr, NULL) || contain_mutable_functions(expr))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup WHERE must be immutable and reference only lookup columns")));
+	if (!agg_node_quiet(expr))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup WHERE must not raise errors")));
+	if (columns)
+		*columns = pull_var_clause(expr, 0);
 	expr = eval_const_expressions(NULL, expr);
 	free_parsestate(ps);
 	return make_ands_implicit(canonicalize_qual((Expr *) expr, true));
 }
 
-List *
-sift_list_lookup_predicate(Relation index, Relation lookup, const char *text)
+static List *
+owner_predicate(Relation index, Relation lookup, const char *text, List **columns)
 {
 	Oid			uid;
 	int			sec,
@@ -262,7 +272,7 @@ sift_list_lookup_predicate(Relation index, Relation lookup, const char *text)
 	RestrictSearchPath();
 	PG_TRY();
 	{
-		qual = parse_predicate(lookup, text);
+		qual = parse_predicate(lookup, text, columns);
 	}
 	PG_FINALLY();
 	{
@@ -271,6 +281,28 @@ sift_list_lookup_predicate(Relation index, Relation lookup, const char *text)
 	}
 	PG_END_TRY();
 	return qual;
+}
+
+bool
+sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual)
+{
+	*qual = NIL;
+	SIFT_PG_TRY_QUIET();
+	{
+		*qual = owner_predicate(index, lookup, text, NULL);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		int			category = ERRCODE_TO_CATEGORY(geterrcode());
+
+		if (category != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION && category != ERRCODE_DATA_EXCEPTION &&
+			category != ERRCODE_FEATURE_NOT_SUPPORTED)
+			PG_RE_THROW();
+		FlushErrorState();
+		return false;
+	}
+	SIFT_PG_END_TRY_QUIET();
+	return true;
 }
 
 static bool
@@ -332,24 +364,36 @@ find_journal(Relation heap, bool ddl)
 }
 
 static AttrNumber
-column(Relation rel, const char *col, bool integer)
+column(Relation rel, const char *col, bool integer, bool ddl)
 {
 	AttrNumber	a = attnameAttNum(rel, col, false);
 	Form_pg_attribute attr;
 	Oid			type;
 
 	if (!AttributeNumberIsValid(a))
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("list_lookup: column %s.%s does not exist", RelationGetRelationName(rel), col)));
+	{
+		if (ddl)
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("list_lookup: column %s.%s does not exist", RelationGetRelationName(rel), col)));
+		return InvalidAttrNumber;
+	}
 	attr = TupleDescAttr(RelationGetDescr(rel), a - 1);
 	type = getBaseType(attr->atttypid);
 
 	if (integer ? !sift_conn_integer_type(type) : type != TEXTOID && type != VARCHAROID)
-		ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("list_lookup: %s.%s must be an existing %s column",
-																RelationGetRelationName(rel), col, integer ? "integer" : "text or varchar")));
+	{
+		if (ddl)
+			ereport(ERROR, (errcode(ERRCODE_DATATYPE_MISMATCH), errmsg("list_lookup: %s.%s must be an existing %s column",
+																	RelationGetRelationName(rel), col, integer ? "integer" : "text or varchar")));
+		return InvalidAttrNumber;
+	}
 	if (!integer && !get_collation_isdeterministic(attr->attcollation))
-		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("list_lookup column %s.%s must have deterministic collation",
-																	RelationGetRelationName(rel), col),
-							errhint("Use a deterministic collation on list_lookup columns.")));
+	{
+		if (ddl)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("list_lookup column %s.%s must have deterministic collation",
+																		RelationGetRelationName(rel), col),
+								errhint("Use a deterministic collation on list_lookup columns.")));
+		return InvalidAttrNumber;
+	}
 	return a;
 }
 
@@ -390,7 +434,7 @@ sift_list_lookup_resolved_close(SiftListLookupResolved *r)
 		if (r->journal[i])
 			index_close(r->journal[i], NoLock);
 		if (r->heap[i])
-			table_close(r->heap[i], NoLock);
+			relation_close(r->heap[i], NoLock);
 	}
 }
 
@@ -430,43 +474,68 @@ sift_list_lookup_resolve(Relation index, const SiftColSchema *s, SiftListLookupR
 		if (!OidIsValid(oid))
 			return false;
 		if (oid == index->rd_index->indrelid)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup relations must differ from the indexed table")));
+		{
+			if (ddl)
+				ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup relations must differ from the indexed table")));
+			return false;
+		}
 		if (pg_class_aclcheck(oid, index->rd_rel->relowner, ACL_SELECT) != ACLCHECK_OK)
 		{
 			if (!ddl)
 				return false;
 			aclcheck_error(ACLCHECK_NO_PRIV, OBJECT_TABLE, d->relation[i]);
 		}
-		r->heap[i] = table_open(sift_rel_must_exist(oid), NoLock);
+		r->heap[i] = relation_open(sift_rel_must_exist(oid), NoLock);
 		if (r->heap[i]->rd_rel->relkind != RELKIND_RELATION || r->heap[i]->rd_rel->relam != HEAP_TABLE_AM_OID)
-			ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("list_lookup: %s must be a heap table", d->relation[i])));
+		{
+			if (ddl)
+				ereport(ERROR, (errcode(ERRCODE_WRONG_OBJECT_TYPE), errmsg("list_lookup: %s must be a heap table", d->relation[i])));
+			return false;
+		}
 	}
-	r->entity_pk = column(r->heap[0], d->entity_pk, true);
-	if (!OidIsValid(sift_col_row_key_unique(r->heap[0], r->entity_pk)))
-		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup entity key must be unique")));
-	r->entity_attr = column(r->heap[0], d->entity_attr, false);
-	r->lk_attr = column(r->heap[1], d->lk_attr, false);
+	r->entity_pk = column(r->heap[0], d->entity_pk, true, ddl);
+	r->entity_attr = column(r->heap[0], d->entity_attr, false, ddl);
+	r->lk_attr = column(r->heap[1], d->lk_attr, false, ddl);
+	if (!r->entity_pk || !r->entity_attr || !r->lk_attr)
+		return false;
+	r->unique = sift_col_row_key_unique(r->heap[0], r->entity_pk);
+	if (!OidIsValid(r->unique))
+	{
+		if (ddl)
+			ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup entity key must be unique")));
+		return false;
+	}
 	for (int i = 0; i < 2; i++)
 	{
-		r->key[i] = d->key[i] ? column(r->heap[1], d->key[i], false) : InvalidAttrNumber;
-		r->out[i] = d->out[i] ? column(r->heap[1], d->out[i], false) : InvalidAttrNumber;
+		if (d->key[i] && !(r->key[i] = column(r->heap[1], d->key[i], false, ddl)))
+			return false;
+		if (d->out[i] && !(r->out[i] = column(r->heap[1], d->out[i], false, ddl)))
+			return false;
 	}
-	r->qual = sift_list_lookup_predicate(index, r->heap[1], d->where);
+	if (ddl)
+		r->qual = owner_predicate(index, r->heap[1], d->where, &r->where_columns);
+	else if (!sift_list_lookup_predicate(index, r->heap[1], d->where, &r->qual))
+		return false;
 	r->where = d->where;
 	first = RelationGetRelid(r->heap[0]) > RelationGetRelid(r->heap[1]);
 
 	for (int j = 0; j < 2; j++)
 	{
 		const int i = first ^ j;
+		Relation	journal;
 
-		r->journal[i] = journals ? index_open(sift_rel_must_exist(journals[i]), AccessShareLock) : find_journal(r->heap[i], ddl);
-		if (r->journal[i] == NULL)
+		if (journals)
+			journal = try_index_open(journals[i], AccessShareLock);
+		else
+			journal = find_journal(r->heap[i], ddl);
+		if (!journal)
 		{
 			if (!ddl)
 				return false;
 			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_OBJECT), errmsg("list_lookup: %s has no Format 2 key journal", d->relation[i]),
 							errhint("Create a non-partial sift_col index with track_changes on an integer primary key.")));
 		}
+		r->journal[i] = journal;
 	}
 	return true;
 
@@ -476,96 +545,162 @@ bad_leaf:
 	return false;
 }
 
-static List *
-table_edges(Oid index)
+static void
+clear_lookup_columns(Relation index, const Oid *legacy)
 {
-	Relation	catalog = table_open(DependRelationId, AccessShareLock);
+	Relation	catalog = table_open(DependRelationId, RowExclusiveLock);
 	ScanKeyData keys[2];
 	SysScanDesc scan;
 	HeapTuple	tuple;
-	List	   *edges = NIL;
 
 	ScanKeyInit(&keys[0], Anum_pg_depend_classid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
-	ScanKeyInit(&keys[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(index));
+	ScanKeyInit(&keys[1], Anum_pg_depend_objid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationGetRelid(index)));
 	scan = systable_beginscan(catalog, DependDependerIndexId, true, NULL, lengthof(keys), keys);
 	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
 	{
 		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tuple);
 
 		if (d->refclassid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 &&
-			d->refobjsubid == 0 && get_rel_relkind(d->refobjid) == RELKIND_RELATION)
-			edges = list_append_unique_oid(edges, d->refobjid);
+			d->refobjid != index->rd_index->indrelid &&
+			(d->refobjsubid > 0 || (legacy && (d->refobjid == legacy[0] || d->refobjid == legacy[1]))))
+			sift_cat_delete(catalog, &tuple->t_self);
 	}
 	systable_endscan(scan);
-	table_close(catalog, AccessShareLock);
-	return edges;
+	table_close(catalog, RowExclusiveLock);
+}
+
+static void
+depend_on_lookup(Relation index, const SiftListLookupResolved *r)
+{
+	ObjectAddress from;
+	ObjectAddress to;
+	AttrNumber	entity[] = {r->entity_pk, r->entity_attr};
+	AttrNumber	lookup[] = {r->lk_attr, r->key[0], r->key[1], r->out[0], r->out[1]};
+	List	   *columns = r->where_columns;
+	RangeTblEntry *rte = makeNode(RangeTblEntry);
+
+	LockRelationOid(r->unique, AccessShareLock);
+	if (sift_col_row_key_unique(r->heap[0], r->entity_pk) != r->unique)
+		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup entity key must be unique")));
+
+	ObjectAddressSet(from, RelationRelationId, RelationGetRelid(index));
+	ObjectAddressSet(to, RelationRelationId, r->unique);
+	sift_depend(&from, &to, DEPENDENCY_NORMAL);
+	for (int i = 0; i < lengthof(entity); i++)
+	{
+		ObjectAddressSubSet(to, RelationRelationId, RelationGetRelid(r->heap[0]), entity[i]);
+		sift_depend(&from, &to, DEPENDENCY_NORMAL);
+	}
+	for (int i = 0; i < lengthof(lookup); i++)
+		if (lookup[i])
+		{
+			Form_pg_attribute a = TupleDescAttr(RelationGetDescr(r->heap[1]), lookup[i] - 1);
+
+			columns = lappend(columns, makeVar(1, lookup[i], a->atttypid, a->atttypmod, a->attcollation, 0));
+		}
+	rte->rtekind = RTE_RELATION;
+	rte->relid = RelationGetRelid(r->heap[1]);
+	sift_depend_expr(&from, (Node *) columns, list_make1(rte), DEPENDENCY_NORMAL);
+	for (int i = 0; i < 2; i++)
+		sift_conn_depend(index, r->journal[i]);
 }
 
 void
 sift_list_lookup_ddl(Relation index)
 {
 	SiftListLookupResolved r = {0};
-	Oid			oid = RelationGetRelid(index);
-	List	   *edges;
-	List	   *keep = NIL;
-	ObjectAddress from;
 
 	if (!sift_list_lookup_option(index))
 		return;
-	edges = table_edges(oid);
-	ObjectAddressSet(from, RelationRelationId, oid);
 	if (sift_list_lookup_resolve(index, sift_col_rel(index)->schema, &r, true, NULL))
-		for (int i = 0; i < 2; i++)
-		{
-			Oid			heap = RelationGetRelid(r.heap[i]);
-
-			if (!list_member_oid(edges, heap) && !list_member_oid(keep, heap))
-			{
-				ObjectAddress to;
-
-				ObjectAddressSet(to, RelationRelationId, heap);
-				sift_depend(&from, &to, DEPENDENCY_NORMAL);
-			}
-			keep = list_append_unique_oid(keep, heap);
-			sift_conn_depend(index, r.journal[i]);
-		}
+	{
+		clear_lookup_columns(index, NULL);
+		depend_on_lookup(index, &r);
+	}
 	sift_list_lookup_resolved_close(&r);
+}
+
+static Node *
+native_index_expr(Relation index, AttrNumber att)
+{
+	bool		isnull;
+	Datum		expr = SysCacheGetAttr(INDEXRELID, index->rd_indextuple, att, &isnull);
+
+	return isnull ? NULL : stringToNode(TextDatumGetCString(expr));
+}
+
+static bool
+native_table_ref(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Const))
+	{
+		Const	   *c = castNode(Const, node);
+
+		return c->consttype == REGCLASSOID && !c->constisnull && DatumGetObjectId(c->constvalue) == *(Oid *) context;
+	}
+	return expression_tree_walker(node, native_table_ref, context);
 }
 
 void
 sift_list_lookup_reset(Relation index, Datum before)
 {
-	Oid			fact = index->rd_index->indrelid;
-	Oid			oid = RelationGetRelid(index);
-	const char *current = sift_list_lookup_option(index);
-
 	foreach_ptr(DefElem, option, untransformRelOptions(before))
 		if (strcmp(option->defname, "list_lookup") == 0)
 		{
+			Oid			fact = index->rd_index->indrelid;
 			const char *old = defGetString(option);
-			SiftListLookupDecl *was,
-					   *now;
-			List	   *keep = NIL,
-					   *stale = NIL;
+			const char *current = sift_list_lookup_option(index);
+			SiftListLookupDecl *d;
+			Node	   *predicate,
+					   *expressions;
+			Oid			legacy[2];
 
 			if (current && strcmp(old, current) == 0)
 				return;
-			was = sift_list_lookup_parse(old);
-			now = current ? sift_list_lookup_parse(current) : NULL;
+			d = sift_list_lookup_parse(old);
+			predicate = native_index_expr(index, Anum_pg_index_indpred);
+			expressions = native_index_expr(index, Anum_pg_index_indexprs);
 			for (int i = 0; i < 2; i++)
 			{
-				Oid			prior = sift_conn_relation_oid(fact, was->schema[i], was->relation[i], NoLock, true);
-
-				if (OidIsValid(prior))
-					stale = list_append_unique_oid(stale, prior);
-				if (now)
-					keep = lappend_oid(keep, sift_conn_relation_oid(fact, now->schema[i], now->relation[i], NoLock, false));
+				legacy[i] = sift_conn_relation_oid(fact, d->schema[i], d->relation[i], NoLock, true);
+				if (native_table_ref(predicate, &legacy[i]) || native_table_ref(expressions, &legacy[i]))
+					legacy[i] = InvalidOid;
 			}
-			foreach_oid(edge, stale)
-				if (!list_member_oid(keep, edge))
-					sift_undepend(RelationRelationId, oid, DEPENDENCY_NORMAL, RelationRelationId, edge);
+			clear_lookup_columns(index, legacy);
 			return;
 		}
+}
+
+void
+sift_list_lookup_check_type(Oid heap, const char *col)
+{
+	AttrNumber	att = get_attnum(heap, col);
+	Relation	catalog;
+	ScanKeyData keys[3];
+	SysScanDesc scan;
+	HeapTuple	tuple;
+
+	if (!AttributeNumberIsValid(att))
+		return;
+	catalog = table_open(DependRelationId, AccessShareLock);
+	ScanKeyInit(&keys[0], Anum_pg_depend_refclassid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(RelationRelationId));
+	ScanKeyInit(&keys[1], Anum_pg_depend_refobjid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heap));
+	ScanKeyInit(&keys[2], Anum_pg_depend_refobjsubid, BTEqualStrategyNumber, F_INT4EQ, Int32GetDatum(att));
+	scan = systable_beginscan(catalog, DependReferenceIndexId, true, NULL, lengthof(keys), keys);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		Form_pg_depend d = (Form_pg_depend) GETSTRUCT(tuple);
+
+		if (d->classid == RelationRelationId && d->deptype == DEPENDENCY_NORMAL && d->objsubid == 0 &&
+			sift_col_is_index_oid(d->objid) && IndexGetRelation(d->objid, true) != heap)
+			ereport(ERROR, (errcode(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+							errmsg("cannot alter type of a column used by list_lookup"),
+							errdetail("Index %s depends on column \"%s\".", get_rel_name(d->objid), col)));
+	}
+	systable_endscan(scan);
+	table_close(catalog, AccessShareLock);
 }
 
 void

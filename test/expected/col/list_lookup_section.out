@@ -4,7 +4,7 @@ SET sift.test_create_format1 = off;
 SET max_parallel_maintenance_workers = 0;
 CREATE TABLE t_entities (entity_id int PRIMARY KEY, etype text);
 CREATE TABLE t_lmap (
-  id int PRIMARY KEY, etype text, cat text, sub text, mapped_cat text, mapped_sub text, scope_ids int[]
+  id int PRIMARY KEY, etype text, cat text, sub text, mapped_cat text, mapped_sub text, scope_ids int[], div_col int DEFAULT 0
 );
 CREATE TABLE t_facts (id int PRIMARY KEY, entity_id int, event_date date, doc jsonb);
 CREATE INDEX t_lmap_key ON t_lmap (etype, cat, sub);
@@ -34,6 +34,10 @@ ERROR:  list_lookup: invalid foreign key, list, element key or bypass leaf
 CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (paths = :'paths', list_lookup = 'doc.items: entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat) -> (mapped_cat) where random() > 0');
 ERROR:  list_lookup WHERE must be immutable and reference only lookup columns
+SELECT replace(:'lookup', 'COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[]', '1 / div_col > 0') AS raising_lookup \gset
+CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'raising_lookup');
+ERROR:  list_lookup WHERE must not raise errors
 CREATE FUNCTION pg_temp.derived(regclass)
   RETURNS TABLE(cat text, facts bigint, sum_of_avgs double precision, bins int[], current boolean, has_enum boolean)
   AS '$libdir/pg_sift', 'sift_test_derived_list' LANGUAGE C STRICT;
@@ -47,6 +51,23 @@ SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
 cells
 0
 (1 row)
+ALTER TABLE t_lmap DROP COLUMN mapped_sub;
+ERROR:  cannot drop column mapped_sub of table t_lmap because other objects depend on it
+DETAIL:  index t_facts_col depends on column mapped_sub of table t_lmap
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+ALTER TABLE t_lmap DROP COLUMN scope_ids;
+ERROR:  cannot drop column scope_ids of table t_lmap because other objects depend on it
+DETAIL:  index t_facts_col depends on column scope_ids of table t_lmap
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+ALTER TABLE t_lmap ALTER COLUMN scope_ids TYPE bigint[];
+ERROR:  cannot alter type of a column used by list_lookup
+DETAIL:  Index t_facts_col depends on column "scope_ids".
+ALTER TABLE t_entities DROP CONSTRAINT t_entities_pkey;
+ERROR:  cannot drop constraint t_entities_pkey on table t_entities because other objects depend on it
+DETAIL:  index t_facts_col depends on index t_entities_pkey
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
+ALTER INDEX t_facts_col SET (list_lookup = :'raising_lookup');
+ERROR:  list_lookup WHERE must not raise errors
 ALTER INDEX t_facts_col SET (list_lookup = :'lookup');
 ALTER INDEX t_facts_col SET (list_lookup =
   'doc.items: entity_id -> t_entities(entity_id, bad) | t_lmap(etype, cat=cat) -> (mapped_cat)');
@@ -55,12 +76,23 @@ ALTER INDEX t_facts_col RESET (list_lookup);
 SELECT count(*) AS parents FROM pg_depend
 WHERE classid = 'pg_class'::regclass AND objid = 't_facts_col'::regclass
   AND refclassid = 'pg_class'::regclass AND refobjid IN (
-    't_entities'::regclass, 't_lmap'::regclass, 't_entities_journal'::regclass, 't_lmap_journal'::regclass
+    't_entities'::regclass, 't_lmap'::regclass, 't_entities_journal'::regclass, 't_lmap_journal'::regclass,
+    't_entities_pkey'::regclass
   );
 parents
 0
 (1 row)
 ALTER INDEX t_facts_col SET (list_lookup = :'lookup');
+CREATE INDEX t_facts_native ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'lookup') WHERE id::oid <> 't_lmap'::regclass;
+ALTER INDEX t_facts_native RESET (list_lookup);
+SELECT count(*) AS native_reference FROM pg_depend
+WHERE classid = 'pg_class'::regclass AND objid = 't_facts_native'::regclass
+  AND refclassid = 'pg_class'::regclass AND refobjid = 't_lmap'::regclass AND refobjsubid = 0;
+native_reference
+1
+(1 row)
+DROP INDEX t_facts_native;
 INSERT INTO t_facts VALUES
   (1, 1, '2024-01-01', '{"items":[{"cat":"x","sub":"a","pol":"p","score":2},{"cat":"y","sub":"b","pol":"n","score":10}]}'),
   (2, 1, '2024-01-01', '{"mapped":null,"items":[{"cat":"b","sub":"c","pol":"p","score":9}]}'),
@@ -90,6 +122,30 @@ b|1|9|{0,0,0,0,1}|t|t
 z|33|198|{0,0,33,0,0}|t|t
 |1|1|{1,0,0,0,0}|t|t
 (3 rows)
+BEGIN;
+ALTER TABLE t_lmap RENAME COLUMN scope_ids TO renamed_scope_ids;
+SELECT done FROM sift._test_f2_compact('t_facts_col', 1, NULL,
+  (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('t_facts_col', 1, NULL)), false, true);
+done
+t
+(1 row)
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+cells
+0
+(1 row)
+ROLLBACK;
+ALTER INDEX t_facts_col SET (preagg = 'off');
+SELECT done FROM sift._test_f2_compact('t_facts_col', 1, NULL,
+  (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('t_facts_col', 1, NULL)), false, true);
+done
+t
+(1 row)
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+cells
+0
+(1 row)
+ALTER INDEX t_facts_col RESET (preagg);
+REINDEX INDEX t_facts_col;
 DROP EXTENSION pg_sift_test;
 CREATE INDEX t_facts_mapped ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (paths = :'paths', list_lookup = :'lookup') WHERE id = 2;
@@ -168,4 +224,11 @@ SELECT count(*) AS problems FROM sift.check('t_facts_col');
 problems
 0
 (1 row)
+DROP INDEX t_facts_mapped, t_facts_unmapped, t_facts_empty_list;
+ALTER INDEX t_facts_col SET (list_lookup = 'doc.items: entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat) -> (mapped_cat)');
+ALTER TABLE t_lmap DROP COLUMN scope_ids;
+ALTER INDEX t_facts_col RESET (list_lookup);
+ALTER TABLE t_lmap DROP COLUMN mapped_sub;
+ALTER TABLE t_lmap ALTER COLUMN mapped_cat TYPE varchar;
+ALTER TABLE t_entities DROP CONSTRAINT t_entities_pkey;
 DROP TABLE t_facts, t_lmap, t_entities;

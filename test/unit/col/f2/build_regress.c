@@ -513,13 +513,15 @@ test_preagg_and_skip_agg_caps(void)
 	SIFT_CHECK(!sift_preagg_v2_fits(&b, false, 1025));
 
 	/* Declared/exempt cube: fits up to min(50% data, SIFT_PAG_AGG_CAP) = 64 MiB */
-	SIFT_CHECK(sift_preagg_v2_exempt_fits(&b, SIFT_PAG_AGG_CAP - 1024, 1024));
-	SIFT_CHECK(!sift_preagg_v2_exempt_fits(&b, SIFT_PAG_AGG_CAP - 1024, 1025));
+	b.used_exempt = SIFT_PAG_AGG_CAP - 1024;
+	SIFT_CHECK(sift_preagg_v2_exempt_fits(&b, 1024));
+	SIFT_CHECK(!sift_preagg_v2_exempt_fits(&b, 1025));
 
 	/* Small table declared preagg uses 4 MiB slack floor rather than 0 */
-	b.data = 4096;
-	SIFT_CHECK(sift_preagg_v2_exempt_fits(&b, SIFT_PAG_EXPLICIT_SLACK - 64, 64));
-	SIFT_CHECK(!sift_preagg_v2_exempt_fits(&b, SIFT_PAG_EXPLICIT_SLACK - 64, 65));
+	b.data        = 4096;
+	b.used_exempt = SIFT_PAG_EXPLICIT_SLACK - 64;
+	SIFT_CHECK(sift_preagg_v2_exempt_fits(&b, 64));
+	SIFT_CHECK(!sift_preagg_v2_exempt_fits(&b, 65));
 
 	/* Skip aggregate ceiling matches 64 MiB cap */
 	SIFT_CHECK(SIFT_AUX_SKIP_AGG_CAP == (UINT64_C(64) << 20));

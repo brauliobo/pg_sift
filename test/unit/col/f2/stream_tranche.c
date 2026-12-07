@@ -200,7 +200,7 @@ sift_par_enter(bool concurrent)
 }
 
 bool
-sift_par_setup(SiftParLeader *ldr, const char *fn, int nworkers, Size shared_size, Size parts_size, bool need_snapshot)
+sift_par_setup(SiftParLeader *ldr, const char *fn, int nworkers, Size shared_size, Size parts_size, Snapshot snapshot)
 {
 	SIFT_CHECK(shared_size <= sizeof(mock_shared_buf));
 	SIFT_CHECK(parts_size <= sizeof(mock_parts_buf));

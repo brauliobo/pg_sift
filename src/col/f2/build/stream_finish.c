@@ -157,7 +157,7 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 {
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
 	SiftSecInput secs[23];
-	SiftSecDirEntry dir[21] = {{0}};
+	SiftSecDirEntry dir[lengthof(secs)] = {{0}};
 	int			nsec = 0;
 	const SiftPartSpec *spec = &w->f->spec;
 	int			nc = w->f->ncols;

@@ -617,7 +617,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		if (dicts != NULL || codecs->nentries > 0)
 			put_dicts(rows, tier, dicts, codecs, &dictsec);
 	}
-	if (level > 0 && memory == NULL)
+	if (want_preagg && memory == NULL)
 		dl = sift_derived_list_begin(rel, nc, rows->sort_cols, rows->nsort, rows->preagg_decl, rows->derived);
 	if (want_preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
