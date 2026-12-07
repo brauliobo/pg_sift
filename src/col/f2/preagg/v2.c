@@ -552,11 +552,22 @@ cols_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows, int n
 	return true;
 }
 
+/* The element leaf of the cube (last element dim, or meas_leaf[0] for a 0-elem-dim per-fact list cube) */
+static int
+elem_group_leaf(const SiftPreaggCubeDesc *cd, const SiftColIn *cols)
+{
+	for (int d = cd->ndims - 1; d >= 0; d--)
+		if (cols[cd->dim_leaf[d]].group1 != 0)
+			return cd->dim_leaf[d];
+	Assert(cd->nmeasures > 0);
+	return cd->meas_leaf[0];
+}
+
 /* The column of the lengths of the arrays a cube of elements is of */
 static const SiftColIn *
 elem_lengths(const SiftPreaggCubeDesc *cd, const SiftColIn *cols)
 {
-	return &cols[cols[cd->dim_leaf[cd->ndims - 1]].group1 - 1];
+	return &cols[cols[elem_group_leaf(cd, cols)].group1 - 1];
 }
 
 /* The arrays of every row are ones the leaves hold: a row whose document they cannot (a tag on its lengths) sends its elements to the heap */
@@ -575,7 +586,7 @@ lengths_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int nrows)
 static bool
 list_exact(const SiftPreaggCubeDesc *cd, const SiftColIn *cols, int ncols, int nvals)
 {
-	const int	group1 = cols[cd->dim_leaf[cd->ndims - 1]].group1;
+	const int	group1 = cols[elem_group_leaf(cd, cols)].group1;
 
 	for (int c = 0; c < ncols; c++)
 		for (int r = 0; cols[c].group1 == group1 && cols[c].tag != NULL && r < nvals; r++)

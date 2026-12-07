@@ -503,6 +503,9 @@ col/f2/agg/source.c
 col/f2/agg/topn.c
 col/f2/agg/two_preagg.c
 col/f2/agg/two_preagg.h
+col/f2/agg/two_preagg_comp.c
+col/f2/agg/two_preagg_int.h
+col/f2/agg/two_preagg_spine.c
 col/f2/agg/unit_zones.c
 col/f2/agg/unnest/arms.c
 col/f2/agg/unnest/cols.c

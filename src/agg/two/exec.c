@@ -21,6 +21,7 @@
 #include "agg/star/run.h"
 #include "agg/two/fold.h"
 #include "agg/unnest/cells.h"
+#include "agg/unnest/cells_two.h"
 #include "core/memtrack.h"
 #include "agg/two/hash.h"
 #include "agg/two/int.h"
@@ -342,16 +343,29 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	PlanState  *arm;
 	SubqueryScanState *sub = NULL;
 	List	   *sub_tlist = NIL;
+	List	   *spine_cell_keys = NIL;
 	CustomScanState *css;
 	SiftAggState *ist;
-	SiftTwoCellsPlan plan;
+	SiftTwoExtPlan plan;
 	SiftAggSpec *outer_spec;
 	SiftAggCall *outer_aggs;
-	TwoFold    *fold;
+	TwoFold    *fold = NULL;
+	TwoHash *volatile hash = NULL;
 	uint64		grans0;
 
-	if (st->ndims != 0 || list_length(st->arms) != 1)
+	if (list_length(st->arms) != 1)
 		return false;
+	if (st->ndims != 0 && !(st->ndims == 1 && st->dim_kind[0] != 2 && st->post == NULL))
+		return false;
+	if (st->ndims == 1)
+	{
+		const List *dm = linitial(st->dims);
+		const List *ops_list = lfourth(dm);
+
+		if (lfourth(ops_list) != NIL)
+			return false;
+		spine_cell_keys = (List *) lsecond(dm);
+	}
 	arm = linitial(st->arms);
 	if (IsA(arm, SubqueryScanState))
 	{
@@ -374,90 +388,138 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	for (int k = 0; k < ist->nsources; k++)
 		if (ist->sources[k].ops == NULL || ist->sources[k].ops->jsonb == NULL || ist->sources[k].ops->jsonb->unnest_two_level == NULL)
 			return false;
-	if (!sift_agg_two_cells_plan_f2(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist,
-									st->id_attno, true, true, NULL, &plan))
+	if (!sift_agg_two_ext_plan_f2(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist,
+								  st->id_attno, true, true, spine_cell_keys, &plan))
 		return false;
-	for (int j = 0; j < plan.naggs; j++)
-		if (plan.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
+	for (int j = 0; j < plan.base.naggs; j++)
+		if (plan.base.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
 			return false;
+	if (st->ndims == 1)
+	{
+		hash = sift_two_hash_new(linitial(st->dims), linitial(st->css.custom_ps), st->hash_cx, st->gcx, true);
+		if (sift_two_hash_spilled(hash))
+		{
+			fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+			st->group = sift_two_fold_group(fold);
+			PG_TRY();
+			{
+				fold_hashed(st, fold, hash);
+			}
+			PG_FINALLY();
+			{
+				sift_two_hash_close(hash);
+			}
+			PG_END_TRY();
+			*fold_out = fold;
+			return true;
+		}
+		plan.spine_hash = hash;
+		plan.arm_desc = ExecGetResultType(arm);
+	}
 	if (!arm_star_open(ist))
+	{
+		if (hash != NULL)
+			sift_two_hash_close(hash);
 		return false;
+	}
 	outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));
 	*outer_spec = *st->spec;
 	outer_aggs = MemoryContextAlloc(st->gcx, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
 	memcpy(outer_aggs, st->spec->agg, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));
 	for (int j = 0; j < outer_spec->naggs; j++)
-		if ((plan.rewrite_dist_id >> j) & 1)
-			outer_aggs[j].kind = plan.agg[j].src == STWO_AGG_FACT_COUNT ? SAGG_COUNT_STAR : SAGG_COUNT;
+		if ((plan.base.rewrite_dist_id >> j) & 1)
+			outer_aggs[j].kind = (plan.base.agg[j].src == STWO_AGG_FACT_COUNT &&
+								  !(st->ndims == 1 && st->dim_kind[0] == 1))
+				? SAGG_COUNT_STAR : SAGG_COUNT;
 	outer_spec->agg = outer_aggs;
 	fold = sift_two_fold_new(outer_spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
 	st->group = sift_two_fold_group(fold);
 	grans0 = ist->stats.grans_preagg;
-	for (int k = 0; k < ist->nsources; k++)
+	PG_TRY();
 	{
-		SiftAggScanSrc *src = &ist->sources[k];
-		MemoryContext icx = sift_mem_allocset_create(st->gcx, "sift agg two inner fallback");
-		TupleTableSlot *iscan = css->ss.ss_ScanTupleSlot;
-		SiftAggGroup *igroup = sift_agg_group_new(src->spec, icx, iscan->tts_tupleDescriptor);
-		bool		used_fallback = false;
-		ScanKey		keys = src->keys;
-		int			nkeys = src->nkeys;
-		bool		ok;
-
-		if (src->nrt > 0)
-			ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
-		if (ist->star != NULL && src->index != NULL)
-			keys = sift_agg_star_scan_keys(ist->star, src->index, src->keys, 0, src->ops->zone->in_keys_max, &nkeys);
-		ok = src->ops->jsonb->unnest_two_level(outer_spec, sift_two_fold_group(fold), &plan, src->spec, igroup,
-											   src->heap, src->index, keys, nkeys, estate->es_snapshot,
-											   src->router, &ist->stats, ist->star, &used_fallback);
-		if (!ok)
+		for (int k = 0; k < ist->nsources; k++)
 		{
-			if (k == 0 && ist->stats.grans_preagg == grans0)
-			{
-				sift_agg_group_free(igroup);
-				MemoryContextDelete(icx);
-				st->group = NULL;
-				sift_agg_group_free(sift_two_fold_group(fold));
-				MemoryContextReset(st->gcx);
-				arm_star_close(ist);
-				return false;
-			}
-			src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, keys, nkeys, estate->es_snapshot,
-										src->router, &ist->stats, ist->star);
-			used_fallback = true;
-		}
-		if (used_fallback)
-		{
-			ExprContext *icontext = css->ss.ps.ps_ExprContext;
-			ExprContext *scontext = sub != NULL ? sub->ss.ps.ps_ExprContext : NULL;
+			SiftAggScanSrc *src = &ist->sources[k];
+			MemoryContext icx = sift_mem_allocset_create(st->gcx, "sift agg two inner fallback");
+			TupleTableSlot *iscan = css->ss.ss_ScanTupleSlot;
+			SiftAggGroup *igroup = sift_agg_group_new(src->spec, icx, iscan->tts_tupleDescriptor);
+			bool		used_fallback = false;
+			ScanKey		keys = src->keys;
+			int			nkeys = src->nkeys;
+			bool		ok;
 
-			sift_agg_group_finish(igroup);
-			for (ExecClearTuple(iscan); sift_agg_group_next(igroup, iscan->tts_values, iscan->tts_isnull); ExecClearTuple(iscan))
+			if (src->nrt > 0)
+				ExecIndexEvalRuntimeKeys(css->ss.ps.ps_ExprContext, src->rtkeys, src->nrt);
+			if (ist->star != NULL && src->index != NULL)
+				keys = sift_agg_star_scan_keys(ist->star, src->index, src->keys, 0, src->ops->zone->in_keys_max, &nkeys);
+			ok = src->ops->jsonb->unnest_two_level(outer_spec, sift_two_fold_group(fold), &plan.base, src->spec, igroup,
+												   src->heap, src->index, keys, nkeys, estate->es_snapshot,
+												   src->router, &ist->stats, ist->star, &used_fallback);
+			if (!ok)
 			{
-				TupleTableSlot *mid = ExecStoreVirtualTuple(iscan);
-				TupleTableSlot *out_slot;
-
-				if (css->ss.ps.ps_ProjInfo != NULL)
+				if (k == 0 && ist->stats.grans_preagg == grans0 && hash == NULL)
 				{
-					ResetExprContext(icontext);
-					icontext->ecxt_scantuple = mid;
-					mid = ExecProject(css->ss.ps.ps_ProjInfo);
+					sift_agg_group_free(igroup);
+					MemoryContextDelete(icx);
+					st->group = NULL;
+					sift_agg_group_free(sift_two_fold_group(fold));
+					MemoryContextReset(st->gcx);
+					arm_star_close(ist);
+					return false;
 				}
-				if (sub != NULL && sub->ss.ps.ps_ProjInfo != NULL)
-				{
-					ResetExprContext(scontext);
-					scontext->ecxt_scantuple = mid;
-					out_slot = ExecProject(sub->ss.ps.ps_ProjInfo);
-				}
-				else
-					out_slot = mid;
-				sift_two_fold_cell(fold, out_slot, NULL);
+				src->ops->jsonb->unnest_run(src->spec, igroup, src->heap, src->index, keys, nkeys, estate->es_snapshot,
+											src->router, &ist->stats, ist->star);
+				used_fallback = true;
 			}
+			if (used_fallback)
+			{
+				ExprContext *icontext = css->ss.ps.ps_ExprContext;
+				ExprContext *scontext = sub != NULL ? sub->ss.ps.ps_ExprContext : NULL;
+
+				sift_agg_group_finish(igroup);
+				for (ExecClearTuple(iscan); sift_agg_group_next(igroup, iscan->tts_values, iscan->tts_isnull); ExecClearTuple(iscan))
+				{
+					TupleTableSlot *mid = ExecStoreVirtualTuple(iscan);
+					TupleTableSlot *out_slot;
+
+					if (css->ss.ps.ps_ProjInfo != NULL)
+					{
+						ResetExprContext(icontext);
+						icontext->ecxt_scantuple = mid;
+						mid = ExecProject(css->ss.ps.ps_ProjInfo);
+					}
+					if (sub != NULL && sub->ss.ps.ps_ProjInfo != NULL)
+					{
+						ResetExprContext(scontext);
+						scontext->ecxt_scantuple = mid;
+						out_slot = ExecProject(sub->ss.ps.ps_ProjInfo);
+					}
+					else
+						out_slot = mid;
+					if (hash != NULL)
+					{
+						TupleTableSlot *sp;
+
+						sift_two_hash_probe(hash, out_slot);
+						while ((sp = sift_two_hash_next(hash)) != NULL)
+							fold_pair(st, fold, out_slot, sp);
+					}
+					else
+						sift_two_fold_cell(fold, out_slot, NULL);
+				}
+			}
+			sift_agg_group_free(igroup);
+			MemoryContextDelete(icx);
 		}
-		sift_agg_group_free(igroup);
-		MemoryContextDelete(icx);
+		if (hash != NULL && sift_two_hash_left(hash))
+			fold_unmatched(st, fold, hash);
 	}
+	PG_FINALLY();
+	{
+		if (hash != NULL)
+			sift_two_hash_close(hash);
+	}
+	PG_END_TRY();
 	arm_star_close(ist);
 	st->preagg_grans = ist->stats.grans_preagg - grans0;
 	*fold_out = fold;

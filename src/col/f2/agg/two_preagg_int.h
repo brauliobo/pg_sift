@@ -1,0 +1,153 @@
+/*
+ * col/f2/agg/two_preagg_int.h - shared state and spine/companion/dim helpers between two_preagg.c and two_preagg_spine.c.
+ */
+#ifndef SIFT_COL_F2_AGG_TWO_PREAGG_INT_H
+#define SIFT_COL_F2_AGG_TWO_PREAGG_INT_H
+
+#include "postgres.h"
+
+#include "agg/group/int.h"
+#include "agg/star/star.h"
+#include "agg/unnest/cells.h"
+#include "agg/unnest/cells_two.h"
+#include "col/f2/f2.h"
+#include "col/f2/agg/preagg.h"
+#include "col/f2/agg/preagg_dist.h"
+#include "col/f2/agg/preagg_elem.h"
+#include "col/f2/agg/unnest/int.h"
+#include "col/f2/pred/pred.h"
+
+typedef struct TwoPartBind
+{
+	uint64		gen;
+	bool		bound;
+	bool		usable;
+	bool		is_list;
+	bool		has_dist;
+	const SiftPreaggPart *pp;
+	int			cube;
+	int			key_dim;
+	int			cdim[SIFT_AGG_XELEM_COLS];
+	int			nn_meas;		/* >= 0: measure index for elem_notnull_cols, -1: none */
+	int			attr_dim[SIFT_AGG_MAX_KEYS];	/* cube dim for STWO_KEY_ATTR, -1: zone/none */
+	int			attr_zleaf[SIFT_AGG_MAX_KEYS];	/* physical leaf for zone-const STWO_KEY_ATTR */
+	const SiftZone *attr_zones[SIFT_AGG_MAX_KEYS];
+	bool		attr_zones_done[SIFT_AGG_MAX_KEYS];
+	int			spine_attr_dim[SIFT_STAR_MAX_KEYS];
+	int			spine_attr_zleaf[SIFT_STAR_MAX_KEYS];
+	const SiftZone *spine_attr_zones[SIFT_STAR_MAX_KEYS];
+	bool		spine_attr_zones_done[SIFT_STAR_MAX_KEYS];
+	int			lookup_dim;		/* cube dim for lookup_key_leaf, -1: zone-const */
+	int			lookup_zleaf;	/* physical leaf for zone-const lookup key */
+	const SiftZone *lookup_zones;
+	bool		lookup_zones_done;
+	int			comp_cube;		/* companion filter cube index, -1: none */
+	int			comp_filter_dim;
+	int			comp_nn_meas;
+	int			comp_dim_map[SIFT_PREAGG_MAX_DIMS];
+	bool		comp_is_str;
+	int64		filter_code[SIFT_TWO_CELLS_MAX_AGGS];	/* -1: unused, -2: absent from dict */
+	int			meas[SIFT_TWO_CELLS_MAX_AGGS];
+	uint8		dist_mode[SIFT_TWO_CELLS_MAX_AGGS];
+	int			dist[SIFT_TWO_CELLS_MAX_AGGS];
+	bool		dist_str[SIFT_TWO_CELLS_MAX_AGGS];
+	uint8		bin_mask[SIFT_TWO_CELLS_MAX_AGGS];
+	const SiftZone *dist_zones[SIFT_TWO_CELLS_MAX_AGGS];
+	bool		dist_zones_done[SIFT_TWO_CELLS_MAX_AGGS];
+	SiftPreaggPredBind pbind;
+	SiftPreaggElemBind eb;
+	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];
+	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];
+} TwoPartBind;
+
+typedef struct TwoCompIndex
+{
+	const SiftPreaggCubeDesc *cd;
+	const SiftPreaggGran *gran;
+	uint32		mask;
+	int32	   *slots;
+} TwoCompIndex;
+
+typedef struct TwoSpineState
+{
+	struct TwoHash *hash;
+	TupleTableSlot *probe_slot;
+	ExprContext *spine_cx;
+	ExprState  *spine_expr[SIFT_AGG_MAX_KEYS];
+	const SiftStarDim *lookup_star;
+	int			lookup_raw_leaf;
+	bool		lookup_unique_ok;
+	int			attr_raw_leaf[SIFT_AGG_MAX_KEYS];
+	int			spine_attr_raw_leaf[SIFT_STAR_MAX_KEYS];
+	bool		filter_is_str[SIFT_TWO_CELLS_MAX_AGGS];
+	const char *filter_str[SIFT_TWO_CELLS_MAX_AGGS];
+	uint32		filter_len[SIFT_TWO_CELLS_MAX_AGGS];
+	int64		filter_int[SIFT_TWO_CELLS_MAX_AGGS];
+	MemoryContext batch_cx;
+} TwoSpineState;
+
+typedef struct TwoPreaggCtx
+{
+	UnRun	   *u;
+	const SiftAggSpec *outer_spec;
+	SiftAggGroup *outer_group;
+	const SiftTwoCellsPlan *plan;
+	const SiftTwoExtPlan *ext;
+	const SiftAggSpec *inner_spec;
+	SiftAggElemEval *eev;
+	uint64		eev_cols;
+	int			range_dim;
+	int			range_leaf;
+	int			month_leaf;
+	bool		use_vq_cells;
+	bool		use_month_cells;
+	bool		has_const_month;
+	int32		const_month;
+	bool		has_period_row;
+	uint32		period_row;
+	uint32		lookup_row;
+	int			rpay[SIFT_AGG_MAX_KEYS];
+	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
+	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
+	SiftPredSet *psets;
+	uint32	   *match_rows;
+	uint32		match_cap;
+	SiftVec		ev[SIFT_AGG_XELEM_COLS];
+	SiftVec		kv_buf[SIFT_AGG_MAX_KEYS];
+	SiftVec	   *keyvec[SIFT_AGG_MAX_KEYS];
+	SiftVec		dv;
+	SiftVec	  **argvec;
+	int64	   *dvals;
+	uint32		dvals_cap;
+	uint64		keep[SIFT_VEC_WORDS + 1];
+	AggAcc	   *acc;
+	MemoryContext pcx;
+	MemoryContext gcx;
+	TwoPartBind pb;
+	TwoCompIndex comp_ix;
+	TwoSpineState sp;
+} TwoPreaggCtx;
+
+extern void two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid);
+extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext);
+extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
+extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
+extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext);
+extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb);
+extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
+									   const SiftPreaggGran *gran, uint32 nmatch);
+extern uint32 two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+									   uint32 *rows_out, uint32 cap);
+extern uint64 two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, int agg);
+extern void two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+									TupleTableSlot *sp_slot, uint32 n);
+extern void two_preagg_probe_spine(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp);
+extern bool two_preagg_shifted_month_safe(int32 d0, const Interval *iv);
+extern DateADT two_preagg_shift_month_date(int32 d0, const Interval *iv);
+extern const Interval *two_preagg_rdim_interval_at(const SiftStarDim *rdim, int pay, uint32 row, bool *isnull);
+extern void two_preagg_put_attr_val(const SiftF2GranOffer *o, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp,
+									int dim, int zleaf, const SiftZone *zones, SiftVec *v, uint32 n);
+extern void two_preagg_put_lookup_pay(const SiftStarDim *dim, uint32 row1, int pay, SiftVec *v, uint32 n);
+extern void two_preagg_put_month_key(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, SiftVec *v, uint32 n);
+
+#endif							/* SIFT_COL_F2_AGG_TWO_PREAGG_INT_H */

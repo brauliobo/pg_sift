@@ -9,6 +9,7 @@
 
 #include "agg/datum.h"
 #include "agg/group/int.h"
+#include "agg/two/hash.h"
 #include "agg/unnest/cells.h"
 #include "col/f2/f2.h"
 #include "col/f2/agg/colstat.h"
@@ -17,70 +18,10 @@
 #include "col/f2/agg/preagg_dist.h"
 #include "col/f2/agg/preagg_elem.h"
 #include "col/f2/agg/two_preagg.h"
+#include "col/f2/agg/two_preagg_int.h"
 #include "col/f2/agg/unnest/int.h"
 #include "col/f2/preagg/delta.h"
 #include "col/f2/pred/pred.h"
-
-typedef struct TwoPartBind
-{
-	uint64		gen;
-	bool		bound;
-	bool		usable;
-	bool		is_list;
-	bool		has_dist;
-	const SiftPreaggPart *pp;
-	int			cube;
-	int			key_dim;
-	int			cdim[SIFT_AGG_XELEM_COLS];
-	int			meas[SIFT_TWO_CELLS_MAX_AGGS];
-	uint8		dist_mode[SIFT_TWO_CELLS_MAX_AGGS];
-	int			dist[SIFT_TWO_CELLS_MAX_AGGS];
-	bool		dist_str[SIFT_TWO_CELLS_MAX_AGGS];
-	uint8		bin_mask[SIFT_TWO_CELLS_MAX_AGGS];
-	const SiftZone *dist_zones[SIFT_TWO_CELLS_MAX_AGGS];
-	bool		dist_zones_done[SIFT_TWO_CELLS_MAX_AGGS];
-	SiftPreaggPredBind pbind;
-	SiftPreaggElemBind eb;
-	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];
-	SiftKeyDict ddict[SIFT_PREAGG_MAX_DIST];
-} TwoPartBind;
-
-typedef struct TwoPreaggCtx
-{
-	UnRun	   *u;
-	const SiftAggSpec *outer_spec;
-	SiftAggGroup *outer_group;
-	const SiftTwoCellsPlan *plan;
-	const SiftAggSpec *inner_spec;
-	uint64		eev_cols;
-	int			range_dim;
-	int			range_leaf;
-	int			month_leaf;
-	bool		use_vq_cells;
-	bool		use_month_cells;
-	bool		has_const_month;
-	int32		const_month;
-	bool		has_period_row;
-	uint32		period_row;
-	int			rpay[SIFT_AGG_MAX_KEYS];
-	SiftVec		rvec[SIFT_AGG_MAX_KEYS];
-	uint64	   *rvalid[SIFT_AGG_MAX_KEYS];
-	SiftPredSet *psets;
-	uint32	   *match_rows;
-	uint32		match_cap;
-	SiftVec		ev[SIFT_AGG_XELEM_COLS];
-	SiftVec		kv_buf[SIFT_AGG_MAX_KEYS];
-	SiftVec	   *keyvec[SIFT_AGG_MAX_KEYS];
-	SiftVec		dv;
-	SiftVec	  **argvec;
-	int64	   *dvals;
-	uint32		dvals_cap;
-	uint64		keep[SIFT_VEC_WORDS + 1];
-	AggAcc	   *acc;
-	MemoryContext pcx;
-	MemoryContext gcx;
-	TwoPartBind pb;
-} TwoPreaggCtx;
 
 
 
@@ -148,7 +89,7 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 {
 	const bool	is_map = sift_agg_preagg_fn_map(ctx->inner_spec->ext->elem.fn);
 	const uint8 want_kind = is_map ? SIFT_PCUBE_ELEMENTS : SIFT_PCUBE_KIND;
-	const uint64 req_dims = ctx->plan->inner_elem_dims;
+	const uint64 req_dims = ctx->plan->inner_elem_dims | (ctx->ext != NULL ? ctx->ext->elem_where_cols : 0);
 	const int	nreq = pg_popcount64(req_dims);
 	uint32		bound_mask = 0;
 	int			nf_dim = -1;
@@ -184,7 +125,8 @@ bind_dims(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 		{
 			if (cd->dim_kind[d] == SIFT_PDIM_NULLFLAG && nf_dim < 0)
 				nf_dim = d;
-			else if ((cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_MONTH) &&
+			else if ((cd->dim_kind[d] == SIFT_PDIM_INT64 || cd->dim_kind[d] == SIFT_PDIM_MONTH ||
+					  cd->dim_kind[d] == SIFT_PDIM_DICT32) &&
 					 (is_map || (cd->flags & SIFT_PCUBE_PER_FACT)) && sift_agg_preagg_row_dim_leaf(o, cd->dim_leaf[d]))
 				continue;
 			else
@@ -214,7 +156,10 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 		switch (am->src)
 		{
 			case STWO_AGG_FACT_COUNT:
+				break;
 			case STWO_AGG_ELEM_CNT_STAR:
+				if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0 && pb->comp_cube < 0)
+					return false;
 				break;
 			case STWO_AGG_DIM_COUNT:
 				if (pb->cdim[am->ecol] < 0)
@@ -244,6 +189,8 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 					cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
 					!compile_bin_mask(cd, &am->bin, &pb->bin_mask[j]))
 					return false;
+				if (pb->nn_meas >= 0)
+					pb->bin_mask[j] &= 31;
 				break;
 			case STWO_AGG_DIST_ATTR:
 				{
@@ -259,6 +206,8 @@ bind_aggs(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCub
 										cd->meas_leaf[cd->bin_meas - 1] != sift_f2_offer_leaf(o, e->col_leaf[am->bin.ecol]) ||
 										!compile_bin_mask(cd, &am->bin, &pb->bin_mask[j])))
 						return false;
+					if (pb->nn_meas >= 0)
+						pb->bin_mask[j] &= 31;
 					uc = &ctx->u->cols[slot];
 					leaf = sift_f2_offer_leaf(o, uc->leaf);
 					col_zone_ok = !uc->month && !uc->json && !uc->member && uc->mask == 0 && !uc->jtype;
@@ -289,6 +238,8 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	MemoryContext old;
 
 	MemoryContextReset(ctx->pcx);
+	ctx->match_rows = NULL;
+	ctx->match_cap = 0;
 	old = MemoryContextSwitchTo(ctx->pcx);
 	*pb = (TwoPartBind) {.gen = o->desc->part_gen,.bound = true,.key_dim = -1,.pbind = {.nf_dim = -1,.nf_want = 2}};
 	if (!sift_agg_preagg_elem_bind_init(&pb->eb, ctx->inner_spec, o, rdim, ctx->range_leaf, ctx->u->ps.npred))
@@ -306,34 +257,41 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 	for (int k = 0; pb->pp != NULL && k < pb->pp->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pb->pp->cube[k];
-		TwoPartBind try = {.eb = pb->eb};
+		TwoPartBind try = {.pp = pb->pp,.eb = pb->eb};
 		int			nf_covered = 0,
 					base_score;
 
 		sift_agg_preagg_pred_bind_alloc(&try.pbind, ctx->u->ps.npred, false);
+		try.pbind.exc = pb->pbind.exc;
+		try.pbind.nexc = pb->pbind.nexc;
 		try.eb.pred_dim = palloc(Max(ctx->u->ps.npred, 1) * sizeof(int));
 		if (!bind_dims(ctx, o, cd, &try, &nf_covered))
 			continue;
 		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
 		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &try.pbind,
 									   ctx->range_leaf, ctx->month_leaf, &try.eb, &base_score);
-		if (base_score < best && bind_aggs(ctx, o, cd, &try) && sift_agg_preagg_dim_dicts(o, cd, try.dict))
+		if (base_score < best && two_preagg_bind_ext_part(ctx, o, cd, &try))
 		{
-			const int	score = base_score + sift_agg_preagg_dist_score(try.dist_mode, ctx->plan->naggs);
+			if (ctx->ext != NULL && ctx->ext->lookup_dim >= 0 && try.lookup_dim < 0)
+				base_score += 50;
+			if (base_score < best && bind_aggs(ctx, o, cd, &try) && sift_agg_preagg_dim_dicts(o, cd, try.dict))
+			{
+				const int	score = base_score + sift_agg_preagg_dist_score(try.dist_mode, ctx->plan->naggs);
 
-			if (score >= best)
-				continue;
-			best = score;
-			try.gen = pb->gen;
-			try.bound = true;
-			try.usable = true;
-			try.pp = pb->pp;
-			try.cube = k;
-			try.pbind.pred_zones = pb->pbind.pred_zones;
-			try.pbind.pred_zones_done = pb->pbind.pred_zones_done;
-			try.pbind.exc = pb->pbind.exc;
-			try.pbind.nexc = pb->pbind.nexc;
-			*pb = try;
+				if (score >= best)
+					continue;
+				best = score;
+				try.gen = pb->gen;
+				try.bound = true;
+				try.usable = true;
+				try.pp = pb->pp;
+				try.cube = k;
+				try.pbind.pred_zones = pb->pbind.pred_zones;
+				try.pbind.pred_zones_done = pb->pbind.pred_zones_done;
+				try.pbind.exc = pb->pbind.exc;
+				try.pbind.nexc = pb->pbind.nexc;
+				*pb = try;
+			}
 		}
 	}
 	MemoryContextSwitchTo(old);
@@ -350,22 +308,23 @@ dist_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDe
 static void
 batch_reset(TwoPreaggCtx *ctx)
 {
+	if (ctx->sp.batch_cx != NULL)
+		MemoryContextReset(ctx->sp.batch_cx);
 	for (int c = 0; c < ctx->u->nel; c++)
 		memset(ctx->ev[c].valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		if (ctx->kv_buf[i].valid != NULL)
 			memset(ctx->kv_buf[i].valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
-	if (ctx->use_month_cells)
-		for (int i = 0; i < ctx->outer_spec->nkeys; i++)
-			if (ctx->rpay[i] >= 0)
-			{
-				ctx->rvec[i].all_valid = false;
-				memset(ctx->rvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
-			}
+	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
+		if (ctx->rpay[i] >= 0)
+		{
+			ctx->rvec[i].all_valid = false;
+			memset(ctx->rvalid[i], 0, SIFT_VEC_WORDS * sizeof(uint64));
+		}
 }
 
 static void
-cell_dims(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, uint32 n)
+cell_dims(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp, TupleTableSlot *sp_slot, uint32 n)
 {
 	const TwoPartBind *pb = &ctx->pb;
 
@@ -379,6 +338,11 @@ cell_dims(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, uint32 n)
 			sift_agg_preagg_dict_str_vec(&ctx->ev[c], &pb->dict[d], grp->keys[d], n);
 			ctx->ev[c].valid[n >> 6] |= UINT64CONST(1) << (n & 63);
 		}
+	if (ctx->ext != NULL)
+	{
+		two_preagg_put_ext_keys(ctx, o, grp, sp_slot, n);
+		return;
+	}
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 	{
 		if (i == ctx->plan->month_key_idx)
@@ -411,7 +375,9 @@ cell_acc(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreagg
 	const TwoPartBind *pb = &ctx->pb;
 	const SiftTwoAggMap *am = &ctx->plan->agg[j];
 	const SiftAggCall *oa = &ctx->outer_spec->agg[j];
-	const uint64 fcnt = pb->is_list ? *sift_pag_fact_count(cd, grp) : grp->row_count;
+	const uint64 fcnt = !pb->is_list ? grp->row_count
+		: pb->nn_meas >= 0 ? sift_pag_fact_meas(cd, grp, pb->nn_meas)->count_nonnull
+		: *sift_pag_fact_count(cd, grp);
 	const int	m = pb->meas[j];
 
 	*out = (AggAcc) {0};
@@ -446,7 +412,12 @@ cell_acc(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreagg
 			break;
 		case STWO_AGG_ELEM_CNT_STAR:
 			out->n = fcnt;
-			out->v0 = (int64) grp->row_count;
+			if (ctx->ext != NULL && ctx->ext->agg_fclause[j] > 0)
+				out->v0 = (int64) two_preagg_comp_count(ctx, grp, j);
+			else if (pb->nn_meas >= 0)
+				out->v0 = (int64) sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull;
+			else
+				out->v0 = (int64) grp->row_count;
 			out->v1 = 0;
 			break;
 		case STWO_AGG_ELEM_CNT_COL:
@@ -483,8 +454,8 @@ static void
 prep_batch_sel(TwoPreaggCtx *ctx, uint32 n, SiftBatchSel *bs)
 {
 	memset(ctx->keep, 0, sizeof(ctx->keep));
-	if (ctx->u->eev != NULL)
-		sift_agg_elem_eval(ctx->u->eev, ctx->ev, 0, n, NULL, ctx->keep);
+	if (ctx->eev != NULL)
+		sift_agg_elem_eval(ctx->eev, ctx->ev, 0, n, NULL, ctx->keep);
 	else
 		for (uint32 i = 0; i < n; i++)
 			ctx->keep[i >> 6] |= UINT64CONST(1) << (i & 63);
@@ -524,16 +495,20 @@ emit_dist(TwoPreaggCtx *ctx, int agg, uint32 n)
 static bool
 cell_passes(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
-	return sift_agg_preagg_elem_cell_passes(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, ctx->pb.dict, grp,
-											&ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
-											ctx->pb.is_list, ctx->use_vq_cells);
+	if (!sift_agg_preagg_elem_cell_passes(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, ctx->pb.dict, grp,
+										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
+										  ctx->pb.is_list, ctx->use_vq_cells))
+		return false;
+	return ctx->pb.nn_meas < 0 || sift_pag_fact_meas(cd, grp, ctx->pb.nn_meas)->count_nonnull > 0;
 }
 
 static bool
 two_bin_hits(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp, uint8 mask)
 {
 	const SiftPreaggBins *bins = pb->is_list ? sift_pag_fact_bins(cd, grp) : sift_pag_bins(cd, grp);
-	const uint64 fcnt = pb->is_list ? *sift_pag_fact_count(cd, grp) : grp->row_count;
+	const uint64 fcnt = !pb->is_list ? grp->row_count
+		: pb->nn_meas >= 0 ? sift_pag_fact_meas(cd, grp, pb->nn_meas)->count_nonnull
+		: *sift_pag_fact_count(cd, grp);
 	uint64		sum = 0,
 				tot = 0;
 
@@ -552,6 +527,7 @@ static void
 fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGran *gran)
 {
 	const int	naggs = ctx->outer_spec->naggs;
+	const bool	has_lookup = ctx->ext != NULL && ctx->ext->lookup_dim >= 0;
 	uint32		n = 0;
 
 	batch_reset(ctx);
@@ -559,6 +535,8 @@ fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc
 	{
 		const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 		uint32		cmatch = 1;
+		uint32		lrows[64];
+		uint32		nl = 1;
 
 		if (grp->row_count == 0 || !cell_passes(ctx, o, cd, grp))
 			continue;
@@ -569,24 +547,76 @@ fold_cells(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc
 												 true, ctx->rpay, ctx->outer_spec->nkeys,
 												 ctx->match_rows, &cmatch) || cmatch == 0))
 			continue;
+		if (has_lookup)
+		{
+			nl = two_preagg_lookup_rows(ctx, o, grp, lrows, lengthof(lrows));
+			if (nl == 0)
+				continue;
+		}
+		else
+			lrows[0] = 0;
 		for (uint32 p = 0; p < cmatch; p++)
 		{
-			ctx->has_period_row = ctx->use_month_cells;
-			ctx->period_row = ctx->use_month_cells ? ctx->match_rows[p] : 0;
-			cell_dims(ctx, grp, n);
-			for (int j = 0; j < naggs; j++)
-				cell_acc(ctx, cd, grp, j, &ctx->acc[n * naggs + j]);
-			if (++n == SIFT_VEC_LEN)
+			if (ctx->use_month_cells)
 			{
-				emit_cells(ctx, n);
-				batch_reset(ctx);
-				n = 0;
+				ctx->has_period_row = true;
+				ctx->period_row = ctx->match_rows[p];
+			}
+			for (uint32 lr = 0; lr < nl; lr++)
+			{
+				ctx->lookup_row = lrows[lr];
+				if (ctx->sp.hash != NULL)
+				{
+					TupleTableSlot *sp;
+
+					two_preagg_probe_spine(ctx, o, grp);
+					while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
+					{
+						cell_dims(ctx, o, grp, sp, n);
+						for (int j = 0; j < naggs; j++)
+							cell_acc(ctx, cd, grp, j, &ctx->acc[n * naggs + j]);
+						if (++n == SIFT_VEC_LEN)
+						{
+							emit_cells(ctx, n);
+							batch_reset(ctx);
+							n = 0;
+						}
+					}
+				}
+				else
+				{
+					cell_dims(ctx, o, grp, NULL, n);
+					for (int j = 0; j < naggs; j++)
+						cell_acc(ctx, cd, grp, j, &ctx->acc[n * naggs + j]);
+					if (++n == SIFT_VEC_LEN)
+					{
+						emit_cells(ctx, n);
+						batch_reset(ctx);
+						n = 0;
+					}
+				}
 			}
 		}
 	}
 	if (n > 0)
 		emit_cells(ctx, n);
-	ctx->has_period_row = false;
+	if (ctx->use_month_cells)
+		ctx->has_period_row = false;
+}
+
+static uint32
+push_dist_emit(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,
+			   TupleTableSlot *sp, int j, const SiftKeyDict *dict, int64 val, uint32 n)
+{
+	cell_dims(ctx, o, grp, sp, n);
+	sift_agg_preagg_dict_str_vec(&ctx->dv, dict, val, n);
+	if (++n == SIFT_VEC_LEN)
+	{
+		emit_dist(ctx, j, n);
+		batch_reset(ctx);
+		return 0;
+	}
+	return n;
 }
 
 static void
@@ -594,6 +624,7 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 {
 	const TwoPartBind *pb = &ctx->pb;
 	const int	nb = cd->bin_meas != 0 ? SIFT_PAG_NBINS + 1 : 1;
+	const bool	has_lookup = ctx->ext != NULL && ctx->ext->lookup_dim >= 0;
 
 	for (int j = 0; j < ctx->plan->naggs; j++)
 	{
@@ -627,6 +658,8 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 			uint32		cmatch = 1;
+			uint32		lrows[64];
+			uint32		nl = 1;
 
 			if (grp->row_count == 0 || !cell_passes(ctx, o, cd, grp))
 				continue;
@@ -637,6 +670,14 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 													 true, ctx->rpay, ctx->outer_spec->nkeys,
 													 ctx->match_rows, &cmatch) || cmatch == 0))
 				continue;
+			if (has_lookup)
+			{
+				nl = two_preagg_lookup_rows(ctx, o, grp, lrows, lengthof(lrows));
+				if (nl == 0)
+					continue;
+			}
+			else
+				lrows[0] = 0;
 			if (mode != DIST_SRC_LIST)
 			{
 				if (mode == DIST_SRC_DIM && ((grp->dim_null_mask >> d) & 1))
@@ -645,16 +686,28 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 					continue;
 				for (uint32 p = 0; p < cmatch; p++)
 				{
-					ctx->has_period_row = ctx->use_month_cells;
-					ctx->period_row = ctx->use_month_cells ? ctx->match_rows[p] : 0;
-					cell_dims(ctx, grp, n);
-					sift_agg_preagg_dict_str_vec(&ctx->dv, mode == DIST_SRC_DIM && is_str ? &pb->dict[d] : NULL,
-												 mode == DIST_SRC_DIM ? grp->keys[d] : zval, n);
-					if (++n == SIFT_VEC_LEN)
+					if (ctx->use_month_cells)
 					{
-						emit_dist(ctx, j, n);
-						batch_reset(ctx);
-						n = 0;
+						ctx->has_period_row = true;
+						ctx->period_row = ctx->match_rows[p];
+					}
+					for (uint32 lr = 0; lr < nl; lr++)
+					{
+						ctx->lookup_row = lrows[lr];
+						if (ctx->sp.hash != NULL)
+						{
+							TupleTableSlot *sp;
+
+							two_preagg_probe_spine(ctx, o, grp);
+							while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
+								n = push_dist_emit(ctx, o, grp, sp, j,
+												   mode == DIST_SRC_DIM && is_str ? &pb->dict[d] : NULL,
+												   mode == DIST_SRC_DIM ? grp->keys[d] : zval, n);
+						}
+						else
+							n = push_dist_emit(ctx, o, grp, NULL, j,
+											   mode == DIST_SRC_DIM && is_str ? &pb->dict[d] : NULL,
+											   mode == DIST_SRC_DIM ? grp->keys[d] : zval, n);
 					}
 				}
 				continue;
@@ -676,18 +729,30 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 					SIFT_FAIL_CORRUPT("sift: a set of distinct values names more codes than its dictionary holds");
 				for (uint32 p = 0; p < cmatch; p++)
 				{
-					ctx->has_period_row = ctx->use_month_cells;
-					ctx->period_row = ctx->use_month_cells ? ctx->match_rows[p] : 0;
-					for (uint32 v = 0; v < nv; v++)
+					if (ctx->use_month_cells)
 					{
-						cell_dims(ctx, grp, n);
-						sift_agg_preagg_dict_str_vec(&ctx->dv, is_str ? &pb->ddict[d] : NULL, ctx->dvals[v], n);
-						if (++n == SIFT_VEC_LEN)
+						ctx->has_period_row = true;
+						ctx->period_row = ctx->match_rows[p];
+					}
+					for (uint32 lr = 0; lr < nl; lr++)
+					{
+						ctx->lookup_row = lrows[lr];
+						if (ctx->sp.hash != NULL)
 						{
-							emit_dist(ctx, j, n);
-							batch_reset(ctx);
-							n = 0;
+							TupleTableSlot *sp;
+
+							two_preagg_probe_spine(ctx, o, grp);
+							while ((sp = sift_two_hash_next(ctx->sp.hash)) != NULL)
+								for (uint32 v = 0; v < nv; v++)
+									n = push_dist_emit(ctx, o, grp, sp, j,
+													   is_str ? &pb->ddict[d] : NULL,
+													   ctx->dvals[v], n);
 						}
+						else
+							for (uint32 v = 0; v < nv; v++)
+								n = push_dist_emit(ctx, o, grp, NULL, j,
+												   is_str ? &pb->ddict[d] : NULL,
+												   ctx->dvals[v], n);
 					}
 				}
 			}
@@ -695,7 +760,8 @@ fold_dist(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc 
 		if (n > 0)
 			emit_dist(ctx, j, n);
 	}
-	ctx->has_period_row = false;
+	if (ctx->use_month_cells)
+		ctx->has_period_row = false;
 }
 
 static bool
@@ -744,11 +810,13 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 	sift_preagg_gran_read(o->rel, pb->pp, pb->cube, o->g, &gran);
 	if (gran.ncells > 0)
 	{
+		const bool	has_month = ctx->ext != NULL ? ctx->ext->has_month : (ctx->plan->month_key_idx >= 0);
+
 		if ((!pb->has_dist || dist_gran_ok(ctx, o, cd, &gran)) &&
 			sift_agg_preagg_elem_verify_cells(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, pb->dict, &gran,
 											  &pb->pbind, &pb->eb, ctx->psets, pb->key_dim, pb->is_list,
-											  ctx->use_vq_cells,
-											  ctx->plan->month_key_idx >= 0 && !ctx->has_const_month))
+											  ctx->use_vq_cells, has_month && !ctx->has_const_month) &&
+			two_preagg_verify_ext_gran(ctx, o, cd, &gran, nmatch))
 		{
 			ctx->has_period_row = false;
 			if (ctx->range_dim < 0 || ctx->use_month_cells)
@@ -758,14 +826,19 @@ two_preagg_try_granule(void *arg, const SiftF2GranOffer *o)
 					fold_dist(ctx, o, cd, &gran);
 			}
 			else
+			{
 				for (uint32 p = 0; p < nmatch; p++)
 				{
 					sift_agg_preagg_range_set_period(ctx->u->pipe->dim[ctx->range_dim], ctx->match_rows[p],
 													 ctx->rpay, ctx->outer_spec->nkeys, ctx->rvec, ctx->rvalid);
+					ctx->has_period_row = true;
+					ctx->period_row = ctx->match_rows[p];
 					fold_cells(ctx, o, cd, &gran);
 					if (pb->has_dist)
 						fold_dist(ctx, o, cd, &gran);
 				}
+				ctx->has_period_row = false;
+			}
 			done = true;
 		}
 	}
@@ -782,11 +855,14 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 						  const struct SiftScopeRouter *router, SiftAggScanStats *stats,
 						  struct SiftAggStarRun *star, bool *used_fallback)
 {
+	const SiftTwoExtPlan *ext = ((const SiftTwoExtPlan *) plan)->magic == SIFT_TWO_EXT_MAGIC
+		? (const SiftTwoExtPlan *) plan : NULL;
 	UnRun		run;
 	UnRun	   *u = &run;
 	TwoPreaggCtx ctx = {0};
 	const SiftF2ExtBatch *b;
 
+	StaticAssertStmt(offsetof(SiftTwoExtPlan, base) == 0, "SiftTwoExtPlan.base must be first");
 	*used_fallback = false;
 	if (!sift_agg_preagg_fn_ok(inner_spec->ext->elem.fn) || !sift_agg_group_takes_cells(outer_group))
 		return false;
@@ -794,7 +870,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 		if (plan->key_ecol[i] < 0 && i != plan->month_key_idx && sift_agg_key_generic(outer_spec, &outer_spec->key[i]))
 			return false;
 	sift_f2_unnest_open(u, inner_spec, inner_group, heap, index, keys, nkeys, snap, stats, star);
-	if ((inner_spec->ext->where != NIL && !u->where_preds) || !sift_agg_unnest_joins_once(u))
+	if ((inner_spec->ext->where != NIL && !u->where_preds) || !two_preagg_joins_ok(u, ext))
 	{
 		u->star = NULL;
 		sift_f2_unnest_close(u);
@@ -804,18 +880,18 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	ctx.outer_spec = outer_spec;
 	ctx.outer_group = outer_group;
 	ctx.plan = plan;
+	ctx.ext = ext;
 	ctx.inner_spec = inner_spec;
-	ctx.eev_cols = u->eev != NULL ? sift_agg_elem_eval_cols(u->eev) : 0;
+	if (!two_preagg_spine_init(&ctx))
+	{
+		two_preagg_spine_close(&ctx);
+		u->star = NULL;
+		sift_f2_unnest_close(u);
+		return false;
+	}
 	ctx.range_dim = -1;
 	ctx.range_leaf = -1;
-	ctx.month_leaf = -1;
-	if (plan->month_key_idx >= 0)
-		for (int i = 0; i < inner_spec->nkeys; i++)
-			if (sift_agg_key_bin(inner_spec, i) != NULL)
-			{
-				ctx.month_leaf = u->cols[u->pipe->key_slot[i]].leaf;
-				break;
-			}
+	ctx.month_leaf = two_preagg_find_month_leaf(u, ext);
 	for (int d = 0; d < u->x->ndims; d++)
 		if (u->x->dim[d].mode == SAGG_J_RANGE_SMALL)
 		{
@@ -835,18 +911,15 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	for (int i = 0; i < outer_spec->nkeys; i++)
 	{
 		const int	c = plan->key_ecol[i];
+		const uint8 kind = ext != NULL ? ext->keys[i].kind : STWO_KEY_NONE;
 
 		ctx.rpay[i] = -1;
-		if (i == plan->month_key_idx)
-		{
-			ctx.kv_buf[i] = (SiftVec) {
-				.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int32) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-				.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
-				.dense = true,
-				.type = SVEC_I32
-			};
-			ctx.keyvec[i] = &ctx.kv_buf[i];
-		}
+		if (ext != NULL && (kind == STWO_KEY_SPINE || kind == STWO_KEY_CONST_NULL ||
+							kind == STWO_KEY_ATTR || kind == STWO_KEY_DIM ||
+							kind == STWO_KEY_MONTH || kind == STWO_KEY_SHIFTED_MONTH))
+			two_preagg_alloc_key_vec(&ctx, i, outer_spec->key[i].typid);
+		else if (i == plan->month_key_idx)
+			two_preagg_alloc_key_vec(&ctx, i, DATEOID);
 		else if (c < 0)
 		{
 			const int	pay = -1 - c;
@@ -864,15 +937,7 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 			ctx.keyvec[i] = &ctx.rvec[i];
 		}
 		else if (sift_agg_class(outer_spec->key[i].typid) == SAGG_C_I32 && ctx.ev[c].type == SVEC_I64)
-		{
-			ctx.kv_buf[i] = (SiftVec) {
-				.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * sizeof(int32) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-				.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
-				.dense = true,
-				.type = SVEC_I32
-			};
-			ctx.keyvec[i] = &ctx.kv_buf[i];
-		}
+			two_preagg_alloc_key_vec(&ctx, i, outer_spec->key[i].typid);
 		else
 			ctx.keyvec[i] = &ctx.ev[c];
 	}
@@ -897,6 +962,8 @@ sift_agg_unnest_two_level(const SiftAggSpec *outer_spec, SiftAggGroup *outer_gro
 	sift_f2_unnest_pull_end(u);
 	MemoryContextDelete(ctx.pcx);
 	MemoryContextDelete(ctx.gcx);
+	two_preagg_spine_close(&ctx);
+	u->star = NULL;
 	sift_f2_unnest_close(u);
 	return true;
 }

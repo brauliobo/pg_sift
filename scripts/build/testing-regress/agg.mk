@@ -6,6 +6,7 @@ TESTING_REGRESS += agg/analytics_10b3_cube_periods
 TESTING_REGRESS += agg/analytics_10b4_scope_or_dim
 TESTING_REGRESS += agg/analytics_10b_e2e_rollups
 TESTING_REGRESS += agg/analytics_10c1_map_preagg
+TESTING_REGRESS += agg/analytics_10c2_two_preagg
 TESTING_REGRESS += agg/analytics_4c1_sift_keys
 TESTING_REGRESS += agg/analytics_4c2_exists_mapped_elem
 TESTING_REGRESS += agg/analytics_4d_raise_order

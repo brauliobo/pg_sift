@@ -789,6 +789,16 @@ leaves_in_granule(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v)
 	return ok;
 }
 
+static uint16
+elem_group_leaf(const SiftPreaggCubeDesc *cd, const SiftGranuleView *v)
+{
+	for (int d = cd->ndims - 1; d >= 0; d--)
+		if (v->hdr->chunks[cd->dim_leaf[d] + 1].flags & SIFT_CHUNK_ELEMS)
+			return cd->dim_leaf[d];
+	Assert(cd->nmeasures > 0);
+	return cd->meas_leaf[0];
+}
+
 bool
 sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, const SiftGranuleView *v, const uint16 *rows, uint16 nrows, const SiftPreaggReads *reads)
 {
@@ -813,11 +823,11 @@ sift_preagg_v2_subtract(const SiftPreaggCubeDesc *cd, SiftPreaggGran *gran, cons
 	SubFactSlot *sf_map = per_fact ? palloc0(Max(gran->ncells, 1) * sizeof(SubFactSlot)) : NULL;
 	int			sfa_cap = 0;
 
-	if (elements && cd->ndims > 0 && !leaves_in_granule(cd, v))
+	if (elements && (cd->ndims > 0 || cd->nmeasures > 0) && !leaves_in_granule(cd, v))
 		return false;
-	if (elements && cd->ndims > 0)
+	if (elements && (cd->ndims > 0 || cd->nmeasures > 0))
 	{
-		const uint16 len_col = (uint16) (v->hdr->chunks[cd->dim_leaf[cd->ndims - 1] + 1].flags >> SIFT_CHUNK_GROUP_SHIFT);
+		const uint16 len_col = (uint16) (v->hdr->chunks[elem_group_leaf(cd, v) + 1].flags >> SIFT_CHUNK_GROUP_SHIFT);
 		uint32		total = 0;
 
 		for (int d = 0; d < cd->ndims; d++)
