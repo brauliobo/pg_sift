@@ -17,6 +17,7 @@
 #include "utils/array.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 #include "utils/tuplestore.h"
 #include "utils/rel.h"
 #include "utils/syscache.h"
@@ -363,7 +364,7 @@ sift_col_row_key_attno(Relation index, Relation rel)
 
 /* The key journal of a connected parent: a record for the key of every old row of the statement (more than the entries it ended, which is all the journal needs) */
 static void
-journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog *log, Tuplestorestate *old_rows, uint16 flags)
+journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog *log, Tuplestorestate *old_rows)
 {
 	Oid			typid = TupleDescAttr(RelationGetDescr(old_rel), oatt - 1)->atttypid;
 	TupleTableSlot *old = MakeSingleTupleTableSlot(RelationGetDescr(old_rel), &TTSOpsMinimalTuple);
@@ -376,7 +377,7 @@ journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog 
 		bool		isnull;
 		Datum		key = slot_getattr(old, oatt, &isnull);
 
-		if (!isnull && sift_conn_record(index, typid, key, flags, &recs[n]) && ++n == DEAD_KEYS_CHUNK)
+		if (!isnull && sift_conn_record(index, typid, key, 0, &recs[n]) && ++n == DEAD_KEYS_CHUNK)
 		{
 			sift_tomb_append_many(index, log, recs, n);
 			n = 0;
@@ -386,6 +387,33 @@ journal_old_rows(Relation index, Relation old_rel, AttrNumber oatt, SiftTombLog 
 		sift_tomb_append_many(index, log, recs, n);
 	pfree(recs);
 	ExecDropSingleTupleTableSlot(old);
+}
+
+/* The command's snapshot sees the old version. Only a HOT version lacks a replacement entry and its KEPT record. */
+static void
+journal_hot_rows(Relation index, IndexScanDesc scan, TupleTableSlot *slot, AttrNumber hatt, CommandId cid)
+{
+	Oid			typid = TupleDescAttr(slot->tts_tupleDescriptor, hatt - 1)->atttypid;
+
+	while (index_getnext_slot(scan, ForwardScanDirection, slot))
+	{
+		bool		free_tuple;
+		HeapTuple	tuple = ExecFetchSlotHeapTuple(slot, false, &free_tuple);
+		HeapTupleHeader hdr = tuple->t_data;
+
+		if (HeapTupleHeaderIsHotUpdated(hdr) && TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetUpdateXid(hdr)) &&
+			HeapTupleHeaderGetCmax(hdr) == cid)
+		{
+			SiftTomb	rec;
+			bool		isnull;
+			Datum		key = slot_getattr(slot, hatt, &isnull);
+
+			if (sift_conn_record(index, typid, key, SIFT_TOMB_KEY_WITNESS, &rec))
+				sift_col_tomb_hold_rec(index, &rec);
+		}
+		if (free_tuple)
+			heap_freetuple(tuple);
+	}
 }
 
 /*
@@ -405,9 +433,11 @@ dead_keys_write(void *arg)
 	Tuplestorestate *old_rows = dk->old_rows;
 	AttrNumber	hatt = index->rd_index->indkey.values[sift_col_rel(index)->rowkey_attno - 1];
 	AttrNumber	oatt = sift_col_row_key_attno(index, old_rel);
-	Oid			uoid = dk->tombstone ? sift_col_row_key_unique(heap, hatt) : InvalidOid;
 	const bool	journal = sift_conn_journal_on(index);
+	const bool	write = dk->tombstone || journal;
+	Oid			uoid = write ? sift_col_row_key_unique(heap, hatt) : InvalidOid;
 	SiftTombLog *log;
+	Snapshot	snap = SnapshotAny;
 	Relation	uidx;
 	IndexScanDesc scan;
 	IndexFetchTableData *fetch;
@@ -422,25 +452,27 @@ dead_keys_write(void *arg)
 	bool		more = true;
 	bool		keep;
 
-	if (!sift_col_row_key_notnull(heap, hatt) || (dk->tombstone && !OidIsValid(uoid)))
+	if (!sift_col_row_key_notnull(heap, hatt) || (write && !OidIsValid(uoid)))
 	{
 		if ((log = sift_col_log(index)) != NULL && log->chan.flags != 0)
 			sift_tomb_set_chan(index, log, &(SiftTombChan) {0});
 		return;
 	}
-	if (!dk->tombstone && !journal)
+	if (!write)
 		return;
-	if ((log = sift_col_log(index)) == NULL)
+	dead = NULL;
+	if (dk->tombstone)
 	{
-		sift_col_log_create(index);
-		log = sift_col_log(index);
+		if ((log = sift_col_log(index)) == NULL)
+		{
+			sift_col_log_create(index);
+			log = sift_col_log(index);
+		}
+		if (journal)
+			journal_old_rows(index, old_rel, oatt, log, old_rows);
+		dead = sift_col_dead_begin(index, log, old_rel);
 	}
-	if (journal)
-		journal_old_rows(index, old_rel, oatt, log, old_rows, dk->tombstone ? 0 : SIFT_TOMB_KEY_WITNESS);
-	if (!dk->tombstone)
-		return;
-	dead = sift_col_dead_begin(index, log, old_rel);
-	if (dead_share_is(dk, heap, uoid))
+	if (dead != NULL && dead_share_is(dk, heap, uoid))
 	{
 		for (int i = 0; i < dead_share.n; i++)
 			if (!own_entry(log, dead_share.keys[i]))
@@ -448,7 +480,7 @@ dead_keys_write(void *arg)
 		sift_col_dead_end(dead);
 		return;
 	}
-	keep = other_tracker(index, heap, hatt);
+	keep = dead != NULL && other_tracker(index, heap, hatt);
 	if (keep)
 	{
 		static bool registered;
@@ -466,8 +498,13 @@ dead_keys_write(void *arg)
 	intype = uidx->rd_opcintype[0];
 	eq = get_opcode(get_opfamily_member(uidx->rd_opfamily[0], intype, intype, BTEqualStrategyNumber));
 	InitDirtySnapshot(dirty);
-	scan = sift_index_beginscan(heap, uidx, SnapshotAny, 1);
-	fetch = sift_table_index_fetch_begin(heap);
+	if (dead == NULL)
+	{
+		snap = RegisterSnapshot(GetLatestSnapshot());
+		snap->curcid = dk->cid;
+	}
+	scan = sift_index_beginscan(heap, uidx, snap, 1);
+	fetch = dead != NULL ? sift_table_index_fetch_begin(heap) : NULL;
 	old = MakeSingleTupleTableSlot(RelationGetDescr(old_rel), &TTSOpsMinimalTuple);
 	seen = table_slot_create(heap, NULL);
 	chunk_cxt = AllocSetContextCreate(CurrentMemoryContext, "sift dead keys", ALLOCSET_DEFAULT_SIZES);
@@ -484,7 +521,8 @@ dead_keys_write(void *arg)
 
 			if (!(more = tuplestore_gettupleslot(old_rows, true, false, old)))
 				break;
-			sift_col_dead_note_row(dead, old, oatt);
+			if (dead != NULL)
+				sift_col_dead_note_row(dead, old, oatt);
 			key = slot_getattr(old, oatt, &isnull);
 			if (isnull)
 				continue;
@@ -497,6 +535,12 @@ dead_keys_write(void *arg)
 
 			ScanKeyEntryInitialize(&sk, SK_SEARCHARRAY, 1, BTEqualStrategyNumber, intype, uidx->rd_indcollation[0], eq, arr);
 			index_rescan(scan, &sk, 1, NULL, 0);
+			if (dead == NULL)
+			{
+				journal_hot_rows(index, scan, seen, hatt, dk->cid);
+				MemoryContextReset(chunk_cxt);
+				continue;
+			}
 			for (ItemPointer t; (t = index_getnext_tid(scan, ForwardScanDirection)) != NULL;)
 			{
 				ItemPointerData tid = *t;
@@ -537,14 +581,18 @@ dead_keys_write(void *arg)
 		dead_share.sub = dk->sub;
 		dead_share.whole = true;
 	}
-	else
+	else if (dead != NULL)
 		dead_share_reset(XACT_EVENT_COMMIT, NULL);
-	sift_col_dead_end(dead);
+	if (dead != NULL)
+		sift_col_dead_end(dead);
 	MemoryContextDelete(chunk_cxt);
 	ExecDropSingleTupleTableSlot(seen);
 	ExecDropSingleTupleTableSlot(old);
-	table_index_fetch_end(fetch);
+	if (fetch != NULL)
+		table_index_fetch_end(fetch);
 	index_endscan(scan);
+	if (snap != SnapshotAny)
+		UnregisterSnapshot(snap);
 	index_close(uidx, NoLock);
 }
 

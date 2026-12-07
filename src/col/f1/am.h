@@ -30,6 +30,7 @@ extern void sift_col_log_create(Relation index);
 /* The log to append to (made when the index has none): no read of the directory, for the writer of many tombstones */
 extern struct SiftTombLog *sift_col_log_appender(Relation index);
 /* The tombstones of the replaced entries that a statement holds back (col/f1/supersede.c): written before the log is read, before commit and before a savepoint starts, dropped when the transaction or the savepoint aborts */
+extern void sift_col_supersede(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer newtid, bool speculative_stmt);
 extern void sift_col_batch_hook(void);
 extern void sift_col_tomb_hold_tid(Relation index, ItemPointer tid);
 extern void sift_col_tomb_hold_rec(Relation index, const SiftTomb *rec);

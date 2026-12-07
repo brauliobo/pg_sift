@@ -219,7 +219,6 @@ tomb_replaced(Relation index, TupleTableSlot *slot, AttrNumber hatt, Form_pg_att
 	if (isnull || !DatumGetBool(FunctionCall2Coll(&tc->eq_opr_finfo, att->attcollation, old, key)))
 		return false;
 	tomb_hold(index, &(SiftTomb) {.key = sift_key_from_tid(entry), .xid = GetCurrentTransactionId(), .cid = sift_col_stmt_cid(), .succ = succ, .kind = SIFT_TOMB_UPDATE});
-	journal_hold(index, att->atttypid, key);
 	probed_found = true;
 	probed_old = *entry;
 	return true;
@@ -300,13 +299,13 @@ supersede_by_scan(Relation index, Relation heap, Snapshot snap, int attno, AttrN
 }
 
 void
-sift_col_supersede(Relation index, Relation heap, const Datum *values, ItemPointer newtid, bool speculative_stmt)
+sift_col_supersede(Relation index, Relation heap, const Datum *values, const bool *isnull, ItemPointer newtid, bool speculative_stmt)
 {
 	int attno = sift_col_rel(index)->rowkey_attno;
 	AttrNumber hatt = index->rd_index->indkey.values[attno - 1];
-	Datum key = values[attno - 1];
-	Form_pg_attribute att = TupleDescAttr(RelationGetDescr(heap), hatt - 1);
-	TypeCacheEntry *tc = lookup_type_cache(att->atttypid, TYPECACHE_EQ_OPR_FINFO);
+	Datum key;
+	Form_pg_attribute att;
+	TypeCacheEntry *tc;
 	Snapshot snap;
 	Oid uoid;
 	uint64 succ = sift_key_from_tid(newtid);
@@ -315,15 +314,23 @@ sift_col_supersede(Relation index, Relation heap, const Datum *values, ItemPoint
 	if (sift_test_no_supersede)
 		return;
 #endif
+	if (isnull[attno - 1] || !sift_col_row_key_notnull(heap, hatt))
+		return;
 	if (speculative_stmt && sift_col_is_speculative(heap, newtid))
 		return;
+	key = values[attno - 1];
+	att = TupleDescAttr(RelationGetDescr(heap), hatt - 1);
 	if (probed.heap == RelationGetRelid(heap) && probed.att == hatt && ItemPointerEquals(&probed.newtid, newtid) && probed.xid == GetCurrentTransactionId() &&
 		probed.cid == sift_col_stmt_cid())
 	{
 		if (probed.found)
+		{
 			tomb_hold(index, &(SiftTomb) {.key = sift_key_from_tid(&probed.old), .xid = probed.xid, .cid = probed.cid, .succ = succ, .kind = SIFT_TOMB_UPDATE});
+			journal_hold(index, att->atttypid, key);
+		}
 		return;
 	}
+	tc = lookup_type_cache(att->atttypid, TYPECACHE_EQ_OPR_FINFO);
 	probed_found = false;
 	uoid = sift_col_row_key_unique(heap, hatt);
 	snap = RegisterSnapshot(GetLatestSnapshot());
@@ -338,6 +345,8 @@ sift_col_supersede(Relation index, Relation heap, const Datum *values, ItemPoint
 	else
 		supersede_by_scan(index, heap, snap, attno, hatt, att, tc, key, newtid, succ);
 	UnregisterSnapshot(snap);
+	if (probed_found)
+		journal_hold(index, att->atttypid, key);
 	probed.heap = RelationGetRelid(heap);
 	probed.att = hatt;
 	probed.newtid = *newtid;

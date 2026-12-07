@@ -1,6 +1,7 @@
 -- The same cache for a dimension that is the parent of a connection of Format 1 (the fact table's index is Format 2.0, the parent's index and its child are Format 1): the journal is asked through the
 -- same route, and every write or DDL of the parent makes the next statement read it again. Testing build only: only it can make a Format 1 index.
 CREATE EXTENSION pg_sift_helpers;
+CREATE EXTENSION pg_sift_test;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 SET enable_hashagg = off;
@@ -277,6 +278,41 @@ stage|shape|first_statement|same_answers|next_statement
 after validation|1|none|t|none
 after validation|2|none|t|none
 (2 rows)
+CREATE TABLE nullable_int (ref_id int UNIQUE NOT NULL, payload int) WITH (fillfactor = 80, autovacuum_enabled = false);
+INSERT INTO nullable_int VALUES (0, 10), (1, 20), (2, 30);
+CREATE INDEX nullable_int_col ON nullable_int USING sift_col (ref_id) WITH (track_changes = 'ref_id');
+VACUUM (FREEZE, ANALYZE) nullable_int;
+ALTER TABLE nullable_int ALTER COLUMN ref_id DROP NOT NULL;
+UPDATE nullable_int SET ref_id = NULL WHERE ref_id = 1;
+SELECT NOT EXISTS (
+  SELECT FROM sift._test_col_log_entries('nullable_int_col') WHERE kind = 2 AND tid = (SELECT ctid FROM nullable_int WHERE ref_id = 0)
+) AS zero_has_no_tombstone;
+zero_has_no_tombstone
+t
+(1 row)
+DELETE FROM nullable_int WHERE ref_id IS NULL;
+VACUUM nullable_int;
+ALTER TABLE nullable_int ALTER COLUMN ref_id SET NOT NULL;
+UPDATE nullable_int SET payload = 11 WHERE ref_id = 0;
+SET sift.agg_force = on;
+SELECT engaged(q) AS sift_scan, sift_helpers.answer(q, true) = sift_helpers.answer(q, false) AS same_count_and_sum
+FROM (VALUES ('SELECT count(*), sum(ref_id) FROM nullable_int')) AS queries(q);
+sift_scan|same_count_and_sum
+t|t
+(1 row)
+CREATE TABLE nullable_text (ref_id text UNIQUE NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO nullable_text VALUES ('k1'), ('k2'), ('k3');
+CREATE INDEX nullable_text_col ON nullable_text USING sift_col (ref_id) WITH (track_changes = 'ref_id');
+ALTER TABLE nullable_text ALTER COLUMN ref_id DROP NOT NULL;
+UPDATE nullable_text SET ref_id = NULL WHERE ref_id = 'k1';
+SELECT engaged(q) AS sift_scan, sift_helpers.answer(q, true) = sift_helpers.answer(q, false) AS same_count_and_sum
+FROM (VALUES ('SELECT count(*), sum(length(ref_id)) FROM nullable_text')) AS queries(q);
+sift_scan|same_count_and_sum
+t|t
+(1 row)
+RESET sift.agg_force;
+DROP TABLE nullable_int, nullable_text;
 DROP FUNCTION report(text, int), engaged(text), cache(text);
 DROP TABLE shapes, ev, kid, dim, ev_f1, ev_f1_tbl, dim_ref;
+DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift_helpers;

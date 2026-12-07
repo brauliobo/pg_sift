@@ -167,7 +167,7 @@ track_row(TriggerData *td)
 			ItemPointerSetOffsetNumber(&tid, chain_root(td->tg_relation, &tid));
 		sift_col_tomb_hold_tid(index, &tid);
 	}
-	if (sift_conn_journal_on(index))
+	if ((!hot || RelationGetIndexPredicate(index) == NIL) && sift_conn_journal_on(index))
 		sift_conn_ended_row(index, td->tg_relation, td->tg_trigtuple, hot);
 	index_close(index, NoLock);
 	return PointerGetDatum(NULL);

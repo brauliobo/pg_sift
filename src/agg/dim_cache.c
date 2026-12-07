@@ -517,7 +517,7 @@ probe_abort(void *arg)
 {
 	SiftKeyedDim *k = arg;
 
-	if (k->dirty)
+	if (k->dirty && k->pin != NULL)
 		k->ent->dead = true;
 }
 

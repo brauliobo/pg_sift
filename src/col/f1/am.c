@@ -520,7 +520,7 @@ sift_col_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_
 		sift_cwbuf_arena_gc();
 	/* after the append: the scan of the candidates reads the catalog, which can reload the relcache entry and free r */
 	if (supersede)
-		sift_col_supersede(index, heap, values, heap_tid, batch_stmts > 0);
+		sift_col_supersede(index, heap, values, isnull, heap_tid, batch_stmts > 0);
 	else if (sift_col_rel(index)->track && !sift_col_rel(index)->rowkey && !sift_col_journal_validating && sift_conn_journal_on(index))
 		sift_conn_added_row(index, heap, values, isnull);
 	sift_col_maint_tick(RelationGetRelid(index), 0);

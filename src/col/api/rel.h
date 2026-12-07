@@ -117,7 +117,6 @@ extern bool sift_col_writing(void);
 extern bool sift_col_ends_rows(Oid heapoid);
 extern CommandId sift_col_stmt_cid(void);
 extern bool sift_col_is_speculative(Relation heap, ItemPointer newtid);
-extern void sift_col_supersede(Relation index, Relation heap, const Datum *values, ItemPointer newtid, bool speculative_stmt);
 #ifdef SIFT_TESTING
 extern PGDLLIMPORT bool sift_test_no_supersede;
 extern PGDLLIMPORT bool sift_test_tombs_at_once;
