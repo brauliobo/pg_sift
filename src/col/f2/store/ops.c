@@ -112,21 +112,6 @@ sift_f2_ops_sorted_by(Oid relid, bool is_table, const int *atts, int n)
 	return true;
 }
 
-/* The leaves of the declared paths of a table are the scan's once every part has them (table/f2/paths.c); until then the columns have the one leaf of their bytes */
-static bool
-paths_shown(Oid relid, const SiftF2Store *st)
-{
-	Relation	rel;
-	bool		ready;
-
-	if (st->paths == NULL)
-		return true;
-	rel = relation_open(relid, AccessShareLock);
-	ready = sift_tbl_f2_paths_ready(rel, (SiftF2Store *) st);
-	relation_close(rel, NoLock);
-	return ready;
-}
-
 static const void *
 dup_of(const void *src, Size len)
 {
@@ -152,13 +137,15 @@ leaf_kinds(const SiftF2Store *st, SiftCellKind **kinds, uint8 **hints)
 static bool
 f2_schema(Oid relid, bool is_table, SiftStoreSchema *out)
 {
-	const SiftF2Store *st = sift_f2_store_from_oid(relid);
-	const bool	paths = !is_table || paths_shown(relid, st);
+	Relation	rel = relation_open(relid, AccessShareLock);
+	SiftF2Store *st = sift_f2_store_open(rel);
+	const bool	paths = !is_table || st->paths == NULL || sift_tbl_f2_paths_ready(rel, st);
 	const int	ncols = st->schema->ncols;
 	int		   *nleaves = palloc0((st->natts + 1) * sizeof(int));
 	SiftCellKind *kinds;
 	uint8	   *hints;
 
+	relation_close(rel, NoLock);
 	for (int a = 1; a <= st->natts; a++)
 		nleaves[a] = !paths && st->path_first[a] >= 0 ? 1 : sift_f2_store_attr_leaves(st, a);
 	leaf_kinds(st, &kinds, &hints);

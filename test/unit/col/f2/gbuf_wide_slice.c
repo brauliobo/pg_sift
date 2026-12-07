@@ -301,10 +301,29 @@ test_gpu_chunk_fill_sliced_gbuf(void)
 	pgshim_reset();
 }
 
+static void
+test_pin_gone_clears_slot(void)
+{
+	SiftF2PartPin *pin = palloc0(sizeof(*pin));
+	SiftF2PartPin *holder = NULL;
+	SiftF2PinSlot slot = {0};
+
+	dlist_init(&pin->holds);
+	sift_f2_pin_slot_attach(pin, &slot, &holder);
+	SIFT_CHECK(holder == pin && slot.pin == pin);
+	pin_gone(pin);
+	pfree(pin);
+	SIFT_CHECK(holder == NULL && slot.pin == NULL);
+	sift_f2_pin_slot_detach(&slot);
+	SIFT_CHECK(holder == NULL);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
 	test_wide_granule_over_max_alloc();
 	test_gpu_chunk_fill_sliced_gbuf();
+	test_pin_gone_clears_slot();
 	return sift_check_summary();
 }

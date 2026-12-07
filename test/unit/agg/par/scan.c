@@ -43,9 +43,29 @@ test_exit_in_a_nested_run_leaves_every_barrier(void)
 	SIFT_CHECKF(detached == 2, "%d barriers left", detached);
 }
 
+static void
+test_xact_abort_before_exit_detaches_once(void)
+{
+	SiftAggParDsmHdr h = {0};
+	SiftAggParRun *r = calloc(1, sizeof(*r));
+
+	*r = (SiftAggParRun) {.hdr = &h,.attached = true};
+	detached = 0;
+	Guarded g = {r, guarded};
+
+	guarded = &g;
+	guarded_xact_end(XACT_EVENT_PARALLEL_ABORT, 0);
+	SIFT_CHECKF(!r->attached && detached == 1, "xact abort detaches once (attached=%d detached=%d)", r->attached, detached);
+	free(r);
+	par_host_before_shmem_exit();
+	SIFT_CHECKF(detached == 1, "before_shmem_exit after xact abort must not re-read freed run (detached=%d)", detached);
+	guarded = g.outer;
+}
+
 int
 main(void)
 {
 	test_exit_in_a_nested_run_leaves_every_barrier();
+	test_xact_abort_before_exit_detaches_once();
 	return sift_check_summary();
 }

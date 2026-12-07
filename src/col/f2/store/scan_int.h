@@ -131,7 +131,7 @@ struct SiftStorePart
 	const SiftPartDesc *d;
 	const SiftPendDelIndex *px;
 	SiftF2PartPin *pin;			/* held while the part is read, outside its context: an abandoned scan gives it back */
-	SiftF2GranuleBuf *gb;		/* held while a granule of the part is read, outside its context: an abandoned scan gives it back */
+	SiftF2PinSlot pin_slot;
 	MemoryContext cx;
 	SiftPartRead *r;
 	bool		started;

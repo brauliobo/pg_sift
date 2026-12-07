@@ -171,6 +171,7 @@ gbuf_subxact_end(SubXactEvent event, SubTransactionId mySubid, SubTransactionId 
 static void
 gbuf_ensure_subxact(void)
 {
+	sift_xact_touch();
 	if (!xact_hooked)
 	{
 		sift_xact_callback(gbuf_xact_end, NULL);

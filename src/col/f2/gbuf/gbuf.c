@@ -320,6 +320,18 @@ sift_f2_pin_tidx(Relation rel, SiftF2PartPin *pin)
 	return pin->tidx;
 }
 
+static void
+pin_gone(void *arg)
+{
+	SiftF2PartPin *pin = arg;
+	dlist_mutable_iter it;
+
+	sift_f2_pin_untrack_xact(pin);
+	if (pin->holds.head.next != NULL)
+		dlist_foreach_modify(it, &pin->holds)
+			sift_f2_pin_slot_detach(dlist_container(SiftF2PinSlot, node, it.cur));
+}
+
 static SiftF2PartPin *
 pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
 {
@@ -327,6 +339,10 @@ pin_build(Relation rel, SiftF2Store *store, const SiftPartDesc *d, uint32 part_i
 	MemoryContext cx = AllocSetContextCreateInternal(CurrentMemoryContext, "sift cache f2 part pin", ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, PIN_CX_MAX_BLOCK);
 	MemoryContext old = MemoryContextSwitchTo(cx);
 	SiftF2PartPin *pin = palloc0(sizeof(SiftF2PartPin));
+
+	dlist_init(&pin->holds);
+	pin->gone = (MemoryContextCallback) {pin_gone, pin, NULL};
+	MemoryContextRegisterResetCallback(cx, &pin->gone);
 
 	pin->locator = rel->rd_locator;
 	pin->part_gen = d->part_gen;
@@ -485,11 +501,15 @@ static void
 gbuf_gone(void *arg)
 {
 	SiftF2GranuleBuf *gb = arg;
+	SiftF2PartPin *pin = gb->pin;
 
 	sift_f2_gbuf_untrack_xact(gb);
-	if (gb->pin != NULL)
-		gb->pin->ext_holds--;
-	sift_f2_pin_release(gb->pin);
+	if (pin != NULL)
+	{
+		sift_f2_pin_slot_detach(&gb->pin_slot);
+		pin->ext_holds--;
+		sift_f2_pin_release(pin);
+	}
 }
 
 static SiftF2GranuleBuf *
@@ -503,7 +523,7 @@ gbuf_make(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, Memory
 	gb->refcnt = 1;
 	gb->cx = cx;
 	gb->store = lazy ? NULL : store;
-	gb->pin = pin;
+	sift_f2_pin_slot_attach(pin, &gb->pin_slot, &gb->pin);
 	pin->refcnt++;
 	pin->ext_holds++;
 	*gone = (MemoryContextCallback) {gbuf_gone, gb, NULL};
@@ -561,11 +581,11 @@ sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uin
 }
 
 SiftF2GranuleBuf *
-sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g)
+sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent)
 {
 	if (!pin->uncached)
 		pin->entry->scan_touched = true;
-	return gbuf_make(rel, store, pin, g, TopTransactionContext, false, NULL, false);
+	return gbuf_make(rel, store, pin, g, parent != NULL ? parent : TopTransactionContext, false, NULL, false);
 }
 
 void
@@ -614,6 +634,9 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 	pin->uncached = true;
 	pin->lru_tick = sift_cache_tick();
 	pin->cx = pin_cx;
+	dlist_init(&pin->holds);
+	pin->gone = (MemoryContextCallback) {pin_gone, pin, NULL};
+	MemoryContextRegisterResetCallback(pin_cx, &pin->gone);
 	pin->desc.header_blk = e->l0_slab_blk;
 	pin->desc.ext_flags = SIFT_PART_EXT_SLAB;
 	pin->desc.dv_blk = InvalidBlockNumber;
@@ -623,7 +646,7 @@ sift_f2_gbuf_single_row(Relation rel, const SiftPartitionEntry *e, const SiftRow
 
 	gb->refcnt = 1;
 	gb->cx = cx;
-	gb->pin = pin;
+	sift_f2_pin_slot_attach(pin, &gb->pin_slot, &gb->pin);
 	*gone = (MemoryContextCallback) {gbuf_gone, gb, NULL};
 	MemoryContextRegisterResetCallback(cx, gone);
 	gb->granule_id = 0;

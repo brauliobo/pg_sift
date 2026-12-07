@@ -57,6 +57,7 @@ typedef struct HeapVm
 typedef struct PlanPart
 {
 	SiftF2PartPin *pin;
+	SiftF2PinSlot *pin_slot;	/* in pv->plan_cx: stable across pv->part repalloc */
 	uint32		part_id;
 	uint64		part_gen;
 	uint32		g0;				/* the plan's granule of the part's first the zones leave */
@@ -296,6 +297,8 @@ admit(const Admit *a, const SiftPartDesc *d, PlanPart *pp, const char **why)
 	else if (columns_ok(q, pin, pp, why) && read_zones(q, pp, why) && (cls != SIFT_VIS_PER_ROW || inserters_settled(d, pin, a->xmin, why)))
 	{
 		pp->pend = a->pdel != NULL ? pending_masks(q->rel, pin, a->pdel) : NULL;
+		pp->pin_slot = palloc(sizeof(SiftF2PinSlot));
+		sift_f2_pin_slot_attach(pin, pp->pin_slot, NULL);
 		pin->ext_holds++;
 		sift_f2_pin_disown(pin);
 		return true;
@@ -509,8 +512,14 @@ release_pins(Priv *pv)
 	pv->released = true;
 	for (uint32 i = 0; i < pv->npart; i++)
 	{
-		pv->part[i].pin->ext_holds--;
-		sift_f2_pin_release(pv->part[i].pin);
+		SiftF2PartPin *pin = pv->part[i].pin_slot != NULL ? pv->part[i].pin_slot->pin : NULL;
+
+		if (pin != NULL)
+		{
+			sift_f2_pin_slot_detach(pv->part[i].pin_slot);
+			pin->ext_holds--;
+			sift_f2_pin_release(pin);
+		}
 	}
 }
 

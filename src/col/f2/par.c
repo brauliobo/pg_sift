@@ -140,17 +140,20 @@ typedef struct MorselCx
 	SiftPartDesc desc;
 	PartCx		cx;
 	MemoryContextCallback release;
+	SiftF2PinSlot pin_slot;
 } MorselCx;
 
 static void
 morsel_release(MorselCx *m)
 {
-	if (m->pin != NULL)
+	SiftF2PartPin *pin = m->pin;
+
+	if (pin != NULL)
 	{
-		m->pin->ext_holds--;
-		sift_f2_pin_release(m->pin);
+		sift_f2_pin_slot_detach(&m->pin_slot);
+		pin->ext_holds--;
+		sift_f2_pin_release(pin);
 	}
-	m->pin = NULL;
 }
 
 static void
@@ -212,7 +215,7 @@ morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, c
 	m->desc = ref->desc;
 	m->part_gen = ref->desc.part_gen;
 	m->part_id = ref->part_id;
-	m->pin = sift_f2_scan_pin(rel, &m->desc, (uint32) ref->part_id);
+	sift_f2_pin_slot_attach(sift_f2_scan_pin(rel, &m->desc, (uint32) ref->part_id), &m->pin_slot, &m->pin);
 	m->pin->ext_holds++;
 	s->part = &m->desc;
 	s->tids_unneeded = false;

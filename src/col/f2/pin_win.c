@@ -21,6 +21,7 @@
 typedef struct SiftPinPart
 {
 	SiftF2PartPin *pin;			/* held until sift_pin_win_end */
+	SiftF2PinSlot *pin_slot;	/* in w->cx: stable across w->parts repalloc */
 	PartPreds	pp;				/* a copy: what it points to lives as long as the scan */
 	const SiftColPred *preds;
 	int			npreds;
@@ -86,8 +87,14 @@ pin_win_release(void *arg)
 
 	for (uint32 i = 0; i < w->nparts; i++)
 	{
-		w->parts[i].pin->ext_holds--;
-		sift_f2_pin_release(w->parts[i].pin);
+		SiftF2PartPin *pin = w->parts[i].pin_slot->pin;
+
+		if (pin != NULL)
+		{
+			sift_f2_pin_slot_detach(w->parts[i].pin_slot);
+			pin->ext_holds--;
+			sift_f2_pin_release(pin);
+		}
 	}
 }
 
@@ -230,9 +237,16 @@ part_of(SiftPinWin *w, const SiftColSchema *schema, SiftF2PartPin *pin, const Pa
 	if (w->nparts > 0 && w->parts[w->nparts - 1].pp.cf == pp->cf && w->parts[w->nparts - 1].host == host && w->parts[w->nparts - 1].pin->part_gen == pin->part_gen)
 		return w->nparts - 1;
 	if (w->nparts == w->part_cap)
-		w->parts = repalloc(w->parts, sizeof(SiftPinPart) * (w->part_cap = Min(w->part_cap * 2, PIN_WIN_ITEMS_MAX)));
+	{
+		uint32		cap = Min(w->part_cap * 2, PIN_WIN_ITEMS_MAX);
+
+		w->parts = repalloc(w->parts, sizeof(SiftPinPart) * cap);
+		w->part_cap = cap;
+	}
 	p = &w->parts[w->nparts];
 	p->pin = pin;
+	p->pin_slot = MemoryContextAlloc(w->cx, sizeof(SiftF2PinSlot));
+	sift_f2_pin_slot_attach(pin, p->pin_slot, NULL);
 	pin->refcnt++;
 	pin->ext_holds++;
 	p->pp = *pp;

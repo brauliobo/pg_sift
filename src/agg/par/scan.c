@@ -11,6 +11,7 @@
 #include "agg/par/par.h"
 #include "agg/topn/topk_run.h"
 #include "agg/test_gucs.h"
+#include "core/dispatch.h"
 
 uint32
 sift_agg_par_barrier_event(void)
@@ -99,15 +100,32 @@ typedef struct Guarded
 
 static Guarded *guarded;
 
-/* The exit of the process in guarded runs: the barrier of the others is not left waiting for it, in any run it is inside of */
+/* The exit of the process or abort of its transaction in guarded runs: the barrier of the others is not left waiting for it, before transaction cleanup frees run */
+static void
+guarded_abort(void)
+{
+	for (Guarded *g = guarded; g != NULL; g = g->outer)
+		if (g->run != NULL)
+		{
+			SiftAggParRun *r = g->run;
+
+			g->run = NULL;
+			pg_atomic_write_u32(&r->hdr->aborted, 1);
+			sift_agg_par_leave(r);
+		}
+}
+
+static void
+guarded_xact_end(XactEvent ev, void *arg pg_attribute_unused())
+{
+	if (sift_xact_is_end(ev))
+		guarded_abort();
+}
+
 static void
 guarded_exit(int code, Datum arg)
 {
-	for (Guarded *g = guarded; g != NULL; g = g->outer)
-	{
-		pg_atomic_write_u32(&g->run->hdr->aborted, 1);
-		sift_agg_par_leave(g->run);
-	}
+	guarded_abort();
 }
 
 /* The hook is made once and never cancelled: a callback another part of the process registers inside the run (the first pin of a shared dictionary) cannot get between it and its cancel */
@@ -120,8 +138,10 @@ sift_agg_par_guarded(SiftAggParRun *r, void (*body) (SiftAggParRun *r))
 	if (!hooked)
 	{
 		before_shmem_exit(guarded_exit, 0);
+		sift_xact_callback(guarded_xact_end, NULL);
 		hooked = true;
 	}
+	sift_xact_touch();
 	guarded = &g;
 	PG_TRY();
 	{

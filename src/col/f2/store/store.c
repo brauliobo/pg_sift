@@ -200,6 +200,7 @@ store_xact_find(Relation rel)
 static SiftF2Store *
 store_xact_keep(Relation rel, SiftF2Store *s, uint64 ag, uint64 ig, uint64 asig, uint64 isig)
 {
+	sift_xact_touch();
 	if (!store_xact_hooked)
 	{
 		sift_xact_callback(store_xact_end, NULL);

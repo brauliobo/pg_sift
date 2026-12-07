@@ -31,6 +31,7 @@ typedef struct OrdCursor
 {
 	struct SiftOrdStream *os;
 	SiftF2PartPin *pin;			/* NULL for the slab */
+	SiftF2PinSlot pin_slot;
 	PartCx		pcx;
 	const SiftPointCands *cands;
 	const SiftPartitionEntry *e;

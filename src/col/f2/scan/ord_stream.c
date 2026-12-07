@@ -61,11 +61,16 @@ ord_release(void *arg)
 	SiftOrdStream *os = arg;
 
 	for (int i = 0; i < os->ncur; i++)
-		if (os->cur[i].pin != NULL)
+	{
+		SiftF2PartPin *pin = os->cur[i].pin;
+
+		if (pin != NULL)
 		{
-			os->cur[i].pin->ext_holds--;
-			sift_f2_pin_release(os->cur[i].pin);
+			sift_f2_pin_slot_detach(&os->cur[i].pin_slot);
+			pin->ext_holds--;
+			sift_f2_pin_release(pin);
 		}
+	}
 	os->ncur = 0;
 }
 
@@ -105,7 +110,7 @@ part_cursors(SiftOrdStream *os, int idx)
 			continue;
 		ord_cur_init(os, c, e, d, px);
 		os->ncur++;
-		c->pin = sift_f2_scan_pin(os->rel, d, (uint32) e->part_id);
+		sift_f2_pin_slot_attach(sift_f2_scan_pin(os->rel, d, (uint32) e->part_id), &c->pin_slot, &c->pin);
 		c->pin->ext_holds++;
 		s->part = d;
 		c->ngran = 0;
@@ -126,9 +131,11 @@ part_cursors(SiftOrdStream *os, int idx)
 		}
 		if (c->ngran == 0)
 		{
-			c->pin->ext_holds--;
-			sift_f2_pin_release(c->pin);
-			c->pin = NULL;
+			SiftF2PartPin *pin = c->pin;
+
+			sift_f2_pin_slot_detach(&c->pin_slot);
+			pin->ext_holds--;
+			sift_f2_pin_release(pin);
 			MemoryContextDelete(c->datacx);
 			os->ncur--;
 		}

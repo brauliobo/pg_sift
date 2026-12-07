@@ -39,3 +39,42 @@ SELECT count(*) AS granules_kept FROM pg_backend_memory_contexts WHERE name = 's
 (1 row)
 
 DROP TABLE asr;
+-- A parallel aggregate scan (par4, leader out, tight cache) that errors mid-scan in workers cleanly unwinds pins, granule buffers, and barrier guards.
+CREATE TABLE asr_par (id int, g int, doc jsonb) USING sift_table;
+SELECT sift.table_set_paths('asr_par', 'doc', 'doc.* float8') IS NOT NULL AS par_paths_set;
+ par_paths_set 
+---------------
+ t
+(1 row)
+
+INSERT INTO asr_par SELECT i, i % 7, jsonb_build_object('v', CASE WHEN i % 1000 = 500 THEN 1e-50::float8 ELSE (i % 100)::float8 END) FROM generate_series(1, 100000) i; -- 100k rows spans multiple granules so all 4 parallel workers race on mid-scan abort
+VACUUM ANALYZE asr_par;
+SET sift.enable_agg = on;
+SET sift.agg_force = on;
+SET max_parallel_workers_per_gather = 4;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET parallel_leader_participation = off;
+SET sift.backend_cache_kb = 1;
+DO $$
+DECLARE plan text := ''; l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT g, max((doc->>''v'')::float4) FROM asr_par GROUP BY g' LOOP
+		plan := plan || l || E'\n';
+	END LOOP;
+	IF plan !~ 'Gather' OR plan !~ 'Custom Scan \(Sift Aggregate\)' THEN
+		RAISE EXCEPTION 'expected parallel Sift Aggregate plan, got:%', E'\n' || plan;
+	END IF;
+END $$;
+SELECT max((doc->>'v')::float4) FROM asr_par;
+ERROR:  "0.00000000000000000000000000000000000000000000000001" is out of range for type real
+SELECT g, max((doc->>'v')::float4) FROM asr_par GROUP BY g;
+ERROR:  "0.00000000000000000000000000000000000000000000000001" is out of range for type real
+SELECT count(*) FROM asr_par;
+ count  
+--------
+ 100000
+(1 row)
+
+DROP TABLE asr_par;

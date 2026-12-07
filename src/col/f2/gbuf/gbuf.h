@@ -9,7 +9,9 @@
 
 #include "postgres.h"
 
+#include "lib/ilist.h"
 #include "storage/relfilelocator.h"
+#include "utils/memutils.h"
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/store/store.h"
@@ -35,6 +37,8 @@ typedef struct SiftF2PartPin
 	SubTransactionId subid;
 	bool		on_xact_list;
 	int			ext_holds;
+	MemoryContextCallback gone;
+	dlist_head	holds;			/* SiftF2PinSlot holders cleared if pin->cx goes before them */
 
 	SiftPart   *part;
 	SiftPartDesc desc;
@@ -66,12 +70,46 @@ typedef struct SiftF2PartPin
 	struct SiftRescanPart *rescan;	/* the granules an ordered scan decoded (scan/rescan_cache.c) */
 } SiftF2PartPin;
 
+typedef struct SiftF2PinSlot
+{
+	SiftF2PartPin *pin;
+	SiftF2PartPin **slot;
+	dlist_node	node;
+} SiftF2PinSlot;
+
+static inline void
+sift_f2_pin_slot_attach(SiftF2PartPin *pin, SiftF2PinSlot *s, SiftF2PartPin **slot)
+{
+	if (slot != NULL)
+		*slot = pin;
+	s->pin = pin;
+	s->slot = slot;
+	if (pin == NULL)
+		return;
+	if (pin->holds.head.next == NULL)
+		dlist_init(&pin->holds);
+	dlist_push_tail(&pin->holds, &s->node);
+}
+
+static inline void
+sift_f2_pin_slot_detach(SiftF2PinSlot *s)
+{
+	if (s->pin == NULL)
+		return;
+	dlist_delete(&s->node);
+	if (s->slot != NULL)
+		*s->slot = NULL;
+	s->pin = NULL;
+	s->slot = NULL;
+}
+
 typedef struct SiftF2GranuleBuf
 {
 	uint32		refcnt;
 	MemoryContext cx;
 	const SiftF2Store *store;
 	SiftF2PartPin *pin;
+	SiftF2PinSlot pin_slot;
 
 	uint32		granule_id;
 	uint16		nrows;
@@ -152,7 +190,7 @@ extern void sift_f2_pin_granule_tids(Relation rel, SiftF2PartPin *pin, uint32 g,
 extern SiftF2GranuleBuf *sift_f2_gbuf_load(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
 extern SiftF2GranuleBuf *sift_f2_gbuf_load_cols(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, const bool *want);
 /* Header + SEC_VERS only; caller loads individual chunks on demand with sift_f2_gbuf_ensure_chunks. */
-extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g);
+extern SiftF2GranuleBuf *sift_f2_gbuf_open_sliced(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 g, MemoryContext parent);
 /* Load any missing chunks into per-column slices in gb->cx; returns bytes read from storage. */
 extern uint64 sift_f2_gbuf_ensure_chunks(Relation rel, SiftF2GranuleBuf *gb, const int *chunks, int nchunks);
 struct SiftRowBuf;
