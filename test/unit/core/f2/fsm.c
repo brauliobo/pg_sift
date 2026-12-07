@@ -116,9 +116,9 @@ test_sweep_coalesce(void)
 	uint64		blocks = 0;
 
 	for (BlockNumber b = 100; b < 10100; b++)
-		hold(&s, NAMED_LIST, b, 1);
+		hold(&s, SIFT_BLK_FSM_LIST, b, 1);
 	for (BlockNumber b = 30000; b > 20000; b--)
-		hold(&s, NAMED_PART, b, 1);
+		hold(&s, SIFT_BLK_PART, b, 1);
 	SIFT_CHECKF(s.held.n == 2, "20,000 contiguous blocks coalesced to %zu extents (expected 2)", (size_t) s.held.n);
 	SIFT_CHECK(s.held.v[0].start == 100 && s.held.v[0].nblocks == 10000);
 	SIFT_CHECK(s.held.v[1].start == 20001 && s.held.v[1].nblocks == 10000);
@@ -130,8 +130,8 @@ test_sweep_coalesce(void)
 	pfree(orphans.v);
 
 	/* Overlapping hold() must NOT be coalesced and must fail orphan_runs() */
-	hold(&s, NAMED_LIST, 40000, 5);
-	hold(&s, NAMED_LIST, 40004, 2);
+	hold(&s, SIFT_BLK_FSM_LIST, 40000, 5);
+	hold(&s, SIFT_BLK_FSM_LIST, 40004, 2);
 	orphans = (ExtVec) {0};
 	SIFT_CHECKF(!orphan_runs(&s, &orphans, &blocks), "overlapping extents must still be detected by orphan_runs");
 	pfree(s.held.v);

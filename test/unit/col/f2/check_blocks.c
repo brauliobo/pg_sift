@@ -15,6 +15,7 @@
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+#include "core/f2/block_walk.c"
 #include "col/f2/check_blocks.c"
 
 #define NBLOCKS 4
@@ -79,15 +80,16 @@ static void
 walk_cycle(void *arg)
 {
 	BlockMap   *m = arg;
+	SiftF2BlockWalk w = {.rel = m->rel,.meta = m->meta,.emit = claim,.ctx = m,.strict = true};
 	SiftPartitionEntry e = {.part_id = 1,.manifest_blk = 2,.nparts = PG_UINT32_MAX};
 
-	claim_partition(m, &e);
+	(void) walk_partition(&w, &e);
 }
 
 static void
 test_list_cycle_outside_window(void)
 {
-	uint8		owner[1] = {OWN_NONE};
+	uint8		owner[1] = {0};
 	BlockMap	m = {.rel = &fake_rel,.owner = owner,.from = 0,.span = 1,.complete = true};
 
 	m.meta.high_water = NBLOCKS;
@@ -100,11 +102,63 @@ test_list_cycle_outside_window(void)
 	pgshim_reset();
 }
 
+typedef struct PackedCount
+{
+	int			packed;
+	BlockNumber blk;
+} PackedCount;
+
+static void
+count_packed(void *arg, SiftF2BlockKind kind, uint64 gen, BlockNumber start, uint32 nblocks)
+{
+	PackedCount *pc = arg;
+
+	(void) gen;
+	if (kind == SIFT_BLK_PACKED)
+	{
+		pc->packed++;
+		pc->blk = start;
+		SIFT_CHECK(nblocks == 1);
+	}
+}
+
+static void
+test_non_strict_list_cycle(void)
+{
+	uint8		owner[1] = {0};
+	BlockMap	m = {.rel = &fake_rel,.owner = owner,.from = 0,.span = 1,.complete = true};
+	SiftF2BlockWalk w = {.rel = m.rel,.meta = m.meta,.emit = claim,.ctx = &m,.strict = false};
+	SiftPartitionEntry e = {.part_id = 1,.manifest_blk = 2,.nparts = PG_UINT32_MAX};
+
+	m.meta.high_water = NBLOCKS;
+	w.meta = m.meta;
+	list_page(2, 3);
+	list_page(3, 2);
+	SIFT_CHECK(!walk_partition(&w, &e));
+	SIFT_CHECK(w.why != NULL);
+}
+
+static void
+test_packed_dedup(void)
+{
+	PackedCount pc = {0};
+	SiftF2BlockWalk w = {.rel = &fake_rel,.emit = count_packed,.ctx = &pc};
+
+	w.cx = CurrentMemoryContext;
+	record_packed(&w, 77);
+	record_packed(&w, 99);
+	record_packed(&w, 77);
+	flush_packed(&w);
+	SIFT_CHECKF(pc.packed == 2, "deduplicated 3 packed parts into %d blocks", pc.packed);
+}
+
 int
 main(void)
 {
 	BufferBlocks = calloc(NBLOCKS, BLCKSZ);
 	test_list_cycle_outside_window();
+	test_non_strict_list_cycle();
+	test_packed_dedup();
 	free(BufferBlocks);
 	return sift_check_summary();
 }

@@ -35,6 +35,7 @@
 #include "core/check.h"
 #include "core/cpu.h"
 #include "core/errctx.h"
+#include "core/f2/block_walk.h"
 #include "core/f2/progress.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/inspect.h"
@@ -70,6 +71,22 @@ open_f2(Oid relid)
 	return open_f2_under(relid, AccessShareLock);
 }
 
+/* Opens a sift_col index or a Format 2 sift_table for block/extent inspection. */
+static Relation
+open_f2_rel(Oid relid)
+{
+	Relation	rel;
+
+	if (get_rel_relkind(relid) == RELKIND_INDEX)
+		return open_f2(relid);
+	sift_inspect_expect(relid, NULL, NULL);
+	sift_check_inspect(relid);
+	rel = try_relation_open(relid, AccessShareLock);
+	if (rel == NULL)
+		sift_rel_missing(relid);
+	return rel;
+}
+
 /* The relation of a worker inspector, a sift_col index or a sift_table of format major 2, locked for reading: NULL while another session holds it in a lock the probe would wait for, or when it is gone */
 static Relation
 open_f2_worker(Oid relid)
@@ -89,74 +106,6 @@ open_f2_worker(Oid relid)
 	return rel;
 }
 
-/* The extents of the file that something holds: the parts with their deletion vectors, the summaries of the scopes, the projection parts and the pages of the projection directory */
-typedef void (*ExtentFn) (void *arg, const char *what, uint64 gen, const SiftExtent *ext, int n);
-
-static void
-each_proj_extent(Relation index, ExtentFn fn, void *arg)
-{
-	SiftColMetaPageData meta = sift_col_meta_read(index);
-	int			nrefs,
-				nb;
-	SiftManifestProjRef *refs;
-	BlockNumber *blk;
-
-	if (meta.nprojs == 0)
-		return;
-	refs = sift_manifest_read_projs(index, &meta, &nrefs);
-	blk = sift_proj_ref_dir_blocks(index, &meta, &nb);
-	for (int i = 0; i < nb; i++)
-		fn(arg, "proj_dir", 0, &(SiftExtent) {blk[i], 1}, 1);
-	for (int i = 0; i < nrefs; i++)
-	{
-		SiftProjParts parts = sift_manifest_read_proj_parts(index, &refs[i]);
-
-		blk = sift_proj_one_dir_blocks(index, &refs[i], &nb);
-		for (int k = 0; k < nb; k++)
-			fn(arg, "proj_dir", 0, &(SiftExtent) {blk[k], 1}, 1);
-		for (int k = 0; k < parts.nparts; k++)
-		{
-			int			n;
-			SiftExtent *ext = sift_proj_part_extents(index, &parts.parts[k], &n);
-
-			fn(arg, "proj_part", parts.parts[k].part_gen, ext, n);
-		}
-	}
-}
-
-static void
-each_extent(Relation index, ExtentFn fn, void *arg)
-{
-	SiftManifestRead mr = sift_manifest_read_range(index, NULL, NULL);
-
-	for (int i = 0; i < mr.n; i++)
-	{
-		int			np;
-		SiftPartDesc *parts = sift_manifest_read_parts(index, &mr.entries[i], &np);
-
-		if (mr.entries[i].l0_slab_blk != InvalidBlockNumber)
-			fn(arg, "slab", 0, &(SiftExtent) {mr.entries[i].l0_slab_blk, 1}, 1);
-		for (int p = 0; p < np; p++)
-		{
-			int			n;
-			SiftExtent *ext = sift_part_blocks(sift_part_open_desc(index, &parts[p], (uint32) mr.entries[i].part_id), &n);
-
-			fn(arg, "part", parts[p].part_gen, ext, n);
-			if (parts[p].dv_blk != InvalidBlockNumber)
-				fn(arg, "delvec", parts[p].part_gen, &(SiftExtent) {parts[p].dv_blk, parts[p].dv_nblocks}, 1);
-		}
-	}
-	each_proj_extent(index, fn, arg);
-	for (int s = 0; s < sift_col_rel(index)->nscope; s++)
-	{
-		SiftExtent *ext;
-		int			n;
-
-		if (sift_f2_scope_blocks(index, s, &ext, &n))
-			fn(arg, "scope", 0, ext, n);
-	}
-}
-
 typedef struct ExtentRows
 {
 	FunctionCallInfo fcinfo;
@@ -164,28 +113,39 @@ typedef struct ExtentRows
 } ExtentRows;
 
 static void
-put_extent_row(void *arg, const char *what, uint64 gen, const SiftExtent *ext, int n)
+put_extent_row(void *arg, SiftF2BlockKind kind, uint64 gen, BlockNumber start, uint32 nblocks)
 {
 	ExtentRows *er = arg;
+	Datum		v[5] = {
+		CStringGetTextDatum(sift_f2_block_extent_name(kind)),
+		Int64GetDatum((int64) gen),
+		Int64GetDatum(start),
+		Int64GetDatum(nblocks),
+		BoolGetDatum(false)
+	};
+	bool		nulls[5] = {false};
 
-	for (int i = 0; i < n; i++)
-	{
-		Datum		v[5] = {CStringGetTextDatum(what), Int64GetDatum((int64) gen), Int64GetDatum(ext[i].start), Int64GetDatum(ext[i].nblocks), BoolGetDatum(false)};
-		bool		nulls[5] = {false};
-
-		tuplestore_putvalues(er->rsi->setResult, er->rsi->setDesc, v, nulls);
-	}
+	tuplestore_putvalues(er->rsi->setResult, er->rsi->setDesc, v, nulls);
 }
 
 static Datum
 f2_extents(FunctionCallInfo fcinfo)
 {
-	Relation	index = open_f2(PG_GETARG_OID(0));
+	Relation	rel = open_f2_rel(PG_GETARG_OID(0));
 	ExtentRows	er = {fcinfo, (ReturnSetInfo *) fcinfo->resultinfo};
+	SiftF2BlockWalk w = {
+		.rel = rel,
+		.meta = sift_col_meta_read(rel),
+		.emit = put_extent_row,
+		.ctx = &er,
+		.strict = true,
+		.walk_free = false,
+		.emit_pool = true,
+	};
 
 	InitMaterializedSRF(fcinfo, 0);
-	each_extent(index, put_extent_row, &er);
-	index_close(index, AccessShareLock);
+	(void) sift_f2_walk_blocks(&w);
+	relation_close(rel, AccessShareLock);
 	return (Datum) 0;
 }
 

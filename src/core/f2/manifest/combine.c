@@ -18,9 +18,11 @@
 #include "core/shm/dsmreg.h"
 #include "core/catname.h"
 #include "core/f2/extent.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/int.h"
 #include "core/manifest_combiner.h"
 #include "core/memtrack.h"
+#include "core/sift.h"
 #include "core/waits.h"
 
 #define MC_NAME			"sift_shm_mc"
@@ -272,12 +274,17 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 {
 	McTable    *t = entry_only(ch) ? mc_get() : NULL;
 	SiftManifestEntryDelta d = {.part_id = part_id,.min_xid = U64FromFullTransactionId(ch->new_min_xid),.key_sig = ch->key_sig,.key_least_gen = ch->key_lists > 0 ? ch->key_least_gen : 0};
-	CombineCtx	ctx = {.rel = rel,.committed = ch->committed,.caller_created = created,.combined_committed = combined_committed};
+	volatile bool local_committed = false;
+	volatile bool *committed = combined_committed != NULL ? combined_committed : &local_committed;
+	CombineCtx	ctx = {.rel = rel,.committed = ch->committed,.caller_created = created,.combined_committed = committed};
+	SiftUncommittedGuard guard;
+	MemoryContext old_cx = CurrentMemoryContext;
 
 	if (t == NULL)
 		return false;
 	memcpy(d.entry, &ch->ents[sift_mf_find_entry_idx(ch, part_id, key_lo)], sizeof(SiftPartitionEntry));
 	d.nrelease = ch->old.n + ch->nrelease;
+	sift_uncommitted_guard_init(&guard, rel);
 	if (d.nrelease <= SIFT_MC_MAX_RELEASE)
 	{
 		for (int i = 0; i < ch->old.n; i++)
@@ -288,6 +295,9 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 	else
 	{
 		SiftExtent *ext = palloc(d.nrelease * sizeof(SiftExtent));
+		BlockNumber *pages;
+		int			npages;
+		SiftExtent *read_ext;
 
 		for (int i = 0; i < ch->old.n; i++)
 			ext[i] = (SiftExtent) {ch->old.v[i], 1};
@@ -295,14 +305,37 @@ sift_mf_commit_combined(Relation rel, Change *ch, BlkVec *created, volatile bool
 			memcpy(ext + ch->old.n, ch->release, ch->nrelease * sizeof(SiftExtent));
 		d.release_blk = sift_extlist_write(rel, 0, (uint32) part_id, ext, d.nrelease);
 		pfree(ext);
+		read_ext = sift_extlist_read(rel, d.release_blk, 0, (uint32) part_id, d.nrelease, &pages, &npages);
+		sift_uncommitted_guard_track_blocks(&guard, pages, npages);
+		pfree(read_ext);
+		pfree(pages);
 	}
-	*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, &ctx);
+	PG_TRY();
+	{
+		*version = sift_mc_commit(&t->mc, &rel->rd_locator, &d, publish_batch, &ctx);
+		*committed = true;
+		sift_uncommitted_guard_disarm(&guard);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		HOLD_INTERRUPTS();
+		if (*committed)
+			sift_uncommitted_guard_disarm(&guard);
+		else
+			sift_uncommitted_guard_abort_quiet(&guard);
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
 	if (ch->committed != NULL)
 		*ch->committed = true;
 	if (created != NULL)
 		created->n = 0;
-	if (combined_committed != NULL)
-		*combined_committed = true;
 	return true;
 }
 

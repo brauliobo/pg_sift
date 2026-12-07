@@ -14,6 +14,7 @@
 #include "col/f2/tid/hash.h"
 #include "col/f2/vacuum/run.h"
 #include "core/compat.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/hash.h"
 #include "core/horizon.h"
 #include "core/limits.h"
@@ -25,10 +26,7 @@
 
 /* An array of n of width bytes, as many as the deletes of a bulk delete or of the adoption of a compaction, which are more than one allocation holds */
 static void *
-del_array(Size n, Size width, int flags)
-{
-	return palloc_extended(Max(n, 1) * width, MCXT_ALLOC_HUGE | flags);
-}
+del_array(Size n, Size width, int flags) { return palloc_extended(Max(n, 1) * width, MCXT_ALLOC_HUGE | flags); }
 
 /* The rows that are dead already: the stream of the vector of the part, the rows of aborted deleters dropped (sift_dv_image_read), NULL for none */
 typedef struct DeadRows
@@ -518,11 +516,27 @@ typedef struct LockfreePartWork
 } LockfreePartWork;
 
 static void
-release_staged_dvs(Relation rel, const LockfreePartWork *work, int nparts)
+write_merged_dv(Relation rel, uint32 part_id, const SiftPartDesc *d, const SiftDvImage *img, const Marks *mk, uint32 ngranules, const uint16 *grows,
+				uint64 *gen, uint64 *gen_end, uint64 nwant, SiftUncommittedGuard *guard, SiftPartDesc *outp)
 {
-	for (int p = 0; p < nparts; p++)
-		if (work[p].stream_written)
-			sift_dv_release(rel, &work[p].out);
+	SiftDvStream stream;
+	SiftExtent *exts;
+	int			ne;
+
+	if (*gen == *gen_end)
+	{
+		*gen = sift_manifest_new_gen(rel, nwant);
+		*gen_end = *gen + nwant;
+	}
+	stream.dv_gen = (*gen)++;
+	stream.bytes = sift_dv_image_merge(img, mk->v, mk->n, d->part_gen, stream.dv_gen, ngranules, grows, &stream.len);
+	*outp = *d;
+	outp->dv_blk = InvalidBlockNumber;
+	sift_dv_write_streams(rel, part_id, &stream, &outp, 1);
+	ne = sift_dv_extents(rel, outp, &exts);
+	sift_uncommitted_guard_track_extents(guard, exts, ne);
+	if (exts != NULL)
+		pfree(exts);
 }
 
 /* What an attempt holds while it runs: the guard of its reads without the part lock, then the part lock */
@@ -534,7 +548,8 @@ typedef struct LockfreeHold
 
 static bool
 lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs_in, int n_in,
-			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, volatile LockfreeHold *hold)
+			 bool fold, const SiftPartSpec *spec, SiftMemTracker *mem, int *resolved_out, volatile LockfreeHold *hold,
+			 SiftUncommittedGuard *guard, volatile bool *committed)
 {
 	SiftPartitionEntry entry, now_entry;
 	SiftPartDesc *parts, *updated;
@@ -603,20 +618,8 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 				work[p].can_append = true;
 			else
 			{
-				SiftDvStream stream;
-				SiftPartDesc *outp = &work[p].out;
-
-				if (gen == gen_end)
-				{
-					uint64		nwant = (uint64) (nparts - p);
-
-					gen = sift_manifest_new_gen(rel, nwant);
-					gen_end = gen + nwant;
-				}
-				stream.dv_gen = gen++;
-				stream.bytes = sift_dv_image_merge(dead_rows.img, work[p].mk.v, work[p].mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, work[p].grows, &stream.len);
-				*outp = *d;
-				sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
+				write_merged_dv(rel, (uint32) part_id, d, dead_rows.img, &work[p].mk, part->hdr.ngranules, work[p].grows,
+								&gen, &gen_end, (uint64) (nparts - p), guard, &work[p].out);
 				work[p].stream_written = true;
 			}
 			resolved += work[p].mk.n;
@@ -649,66 +652,54 @@ lockfree_run(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDe
 	{
 		sift_manifest_lock_pair(rel, part_id, part_id, false);
 		hold->part_locked = false;
-		release_staged_dvs(rel, work, nparts);
+		sift_uncommitted_guard_abort_quiet(guard);
 		return false;
 	}
 	updated = palloc(Max(nparts, 1) * sizeof(*updated));
+	rel_ext = palloc((Size) (nparts + 1) * sizeof(*rel_ext));
+	for (int p = 0; p < nparts; p++)
 	{
-		rel_ext = palloc((Size) (nparts + 1) * sizeof(*rel_ext));
-		for (int p = 0; p < nparts; p++)
+		LockfreePartWork *w = &work[p];
+		SiftPartDesc *d = &parts[p];
+
+		if (!w->has_marks)
+			continue;
+		if (w->can_append)
 		{
-			LockfreePartWork *w = &work[p];
-			SiftPartDesc *d = &parts[p];
+			bool		unaborted = false;
+			const SiftDvImage *img = sift_dv_image_read(rel, d, w->grows, &unaborted);
 
-			if (!w->has_marks)
+			if (!unaborted && img != NULL && sift_dv_append_delta(rel, d, img, w->mk.v, w->mk.n))
+			{
+				const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
+
+				if ((d->flags & flags) != flags)
+				{
+					updated[nupdated] = *d;
+					updated[nupdated++].flags |= flags;
+				}
 				continue;
-			if (w->can_append)
-			{
-				bool		unaborted = false;
-				const SiftDvImage *img = sift_dv_image_read(rel, d, w->grows, &unaborted);
-
-				if (!unaborted && img != NULL && sift_dv_append_delta(rel, d, img, w->mk.v, w->mk.n))
-				{
-					const uint32 flags = SIFT_PART_FLAG_DV_TAIL_KNOWN | SIFT_PART_FLAG_HAS_DELTA_TAIL;
-
-					if ((d->flags & flags) != flags)
-					{
-						updated[nupdated] = *d;
-						updated[nupdated++].flags |= flags;
-					}
-					continue;
-				}
-				{
-					SiftDvStream stream;
-					SiftPartDesc *outp = &updated[nupdated++];
-
-					if (gen == gen_end)
-					{
-						uint64		nwant = (uint64) (nparts - p);
-
-						gen = sift_manifest_new_gen(rel, nwant);
-						gen_end = gen + nwant;
-					}
-					stream.dv_gen = gen++;
-					stream.bytes = sift_dv_image_merge(img, w->mk.v, w->mk.n, d->part_gen, stream.dv_gen, w->ngranules, w->grows, &stream.len);
-					*outp = *d;
-					sift_dv_write_streams(rel, (uint32) part_id, &stream, &outp, 1);
-					sift_dv_extents_push(rel, d, &rel_ext, &nrel);
-				}
 			}
-			else if (w->stream_written)
-			{
-				updated[nupdated++] = w->out;
-				sift_dv_extents_push(rel, d, &rel_ext, &nrel);
-			}
+			write_merged_dv(rel, (uint32) part_id, d, img, &w->mk, w->ngranules, w->grows, &gen, &gen_end,
+							(uint64) (nparts - p), guard, &updated[nupdated++]);
+			w->stream_written = true;
+			sift_dv_extents_push(rel, d, &rel_ext, &nrel);
+		}
+		else if (w->stream_written)
+		{
+			updated[nupdated++] = w->out;
+			sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 		}
 	}
 	e.update_parts = updated;
 	e.nupdate = nupdated;
 	e.release = rel_ext;
 	e.nrelease = nrel;
+	e.committed = committed;
 	if (e.nupdate > 0 || e.nrelease > 0)
 		sift_manifest_commit(rel, &e);
+	*committed = true;
+	sift_uncommitted_guard_disarm(guard);
 	if (nkeep > 0)
 		(void) sift_pend_del_append(rel, part_id, key_lo, keep, nkeep);
 	if (nwaiting > 0)
@@ -733,7 +724,8 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	bool	   *done, slab_busy = false;
 	CandSet		cs;
 	SiftU64Set	remapped;
-	uint64		gen = 0;
+	uint64		gen = 0,
+				gen_end = 0;
 	SiftCdRemapMap *rm;
 	SiftExtent *rel_ext;
 	SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo};
@@ -742,7 +734,9 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 	BlockNumber volatile v_settled = InvalidBlockNumber, v_pend_head = InvalidBlockNumber, v_pend_base = InvalidBlockNumber;
 	int volatile v_nsettled_pages = 0;
 	bool volatile v_committed = false, retry_bail = false;
+	SiftUncommittedGuard guard;
 
+	sift_uncommitted_guard_init(&guard, rel);
 	sift_manifest_lock_part(rel, &part_id, &key_lo, &locked);
 	PG_TRY();
 	{
@@ -826,15 +820,8 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 				}
 				else if (mk.n > 0)
 				{
-					SiftDvStream stream;
-					SiftPartDesc *out = &updated[nupdated++];
-
-					if (gen == 0)
-						gen = sift_manifest_new_gen(rel, nparts - p);
-					stream.dv_gen = gen++;
-					stream.bytes = sift_dv_image_merge(dead_rows.img, mk.v, mk.n, d->part_gen, stream.dv_gen, part->hdr.ngranules, grows, &stream.len);
-					*out = *d;
-					sift_dv_write_streams(rel, (uint32) part_id, &stream, &out, 1);
+					write_merged_dv(rel, (uint32) part_id, d, dead_rows.img, &mk, part->hdr.ngranules, grows,
+									&gen, &gen_end, (uint64) (nparts - p), &guard, &updated[nupdated++]);
 					sift_dv_extents_push(rel, d, &rel_ext, &nrel);
 				}
 				resolved += mk.n;
@@ -858,9 +845,11 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			}
 			e.release = rel_ext;
 			e.nrelease = nrel;
+			e.committed = &v_committed;
 			if (e.nupdate > 0 || e.set_pend_del || e.nrelease > 0)
 				sift_manifest_commit(rel, &e);
 			v_committed = true;
+			sift_uncommitted_guard_disarm(&guard);
 			if (nkeep > nsettle)
 				(void) sift_pend_del_append(rel, part_id, key_lo, keep + nsettle, nkeep - nsettle);
 			if (!fold && nwaiting > 0)
@@ -882,11 +871,12 @@ del_bulk_locked(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPen
 			sift_pend_del_release_trimmed(rel, part_id, key_lo, v_settled, v_settled_pages, v_nsettled_pages, true);
 			RESUME_INTERRUPTS();
 		}
-		sift_fsm_note_orphans(&rel->rd_locator);
+		sift_uncommitted_guard_finish(&guard, v_committed);
 		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
+	sift_uncommitted_guard_disarm(&guard);
 	MemoryContextDelete(part_cx);
 	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
 	return retry_bail ? 0 : resolved;
@@ -902,11 +892,14 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 	volatile LockfreeHold hold = {.reading = true};
 	MemoryContext old_cx = CurrentMemoryContext;
 	bool volatile ok = false;
+	volatile bool committed = false;
+	SiftUncommittedGuard guard;
 
+	sift_uncommitted_guard_init(&guard, rel);
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		ok = lockfree_run(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, resolved, &hold);
+		ok = lockfree_run(rel, part_id, key_lo, recs_in, n_in, fold, spec, mem, resolved, &hold, &guard, &committed);
 	}
 	PG_CATCH();
 	{
@@ -919,12 +912,13 @@ lockfree_attempt(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPe
 			sift_horizon_vacuum_read_end(rel);
 		if (hold.part_locked)
 			sift_manifest_lock_pair(rel, part_id, part_id, false);
-		sift_fsm_note_orphans(&rel->rd_locator);
+		sift_uncommitted_guard_finish(&guard, committed);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	if (hold.reading)
 		sift_horizon_vacuum_read_end(rel);
+	sift_uncommitted_guard_disarm(&guard);
 	return ok;
 }
 

@@ -14,6 +14,10 @@
 #include "core/limits.h"
 #include "core/range.h"
 
+#ifndef SIFT_COLTAG_WIDE_BLOB
+#define SIFT_COLTAG_WIDE_BLOB		0xFE
+#endif
+
 typedef struct SiftCell
 {
 	bool		isnull;
@@ -122,6 +126,44 @@ sift_rowbuf_visit_top_tag(const SiftRowBuf *rb, uint8 tag, int r0, int r1, SiftR
 			if (rb->tag[c][r] == tag)
 				visit(rb, c, r, arg);
 	}
+}
+
+typedef void (*SiftRowBufWideVisit) (const SiftRowBuf *rb, int col, int row, const char *bytes, uint32 len, void *arg);
+
+/* Calls visit for every un-disarmed wide blob cell in top-level columns in rows [r0, r1). */
+static inline void
+sift_rowbuf_visit_wide(const SiftRowBuf *rb, int r0, int r1, SiftRowBufWideVisit visit, void *arg)
+{
+	if (rb == NULL || rb->tag == NULL || rb->xpay == NULL)
+		return;
+	r0 = Max(r0, 0);
+	r1 = Min(r1, rb->n);
+	for (int c = 0; c < rb->ncols; c++)
+	{
+		if (sift_rowbuf_is_child(rb, c) || rb->tag[c] == NULL || rb->xpay[c] == NULL)
+			continue;
+		for (int r = r0; r < r1; r++)
+			if (rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB && rb->xpay[c][r] != NULL)
+				visit(rb, c, r, rb->xpay[c][r], rb->xplen[c][r], arg);
+	}
+}
+
+/* True if any top-level cell in rows matching sub (InvalidSubTransactionId: any row) holds an un-disarmed wide blob reference. */
+static inline bool
+sift_rowbuf_has_wide(const SiftRowBuf *rb, SubTransactionId sub)
+{
+	if (rb == NULL || rb->tag == NULL || rb->xpay == NULL)
+		return false;
+	for (int c = 0; c < rb->ncols; c++)
+	{
+		if (sift_rowbuf_is_child(rb, c) || rb->tag[c] == NULL || rb->xpay[c] == NULL)
+			continue;
+		for (int r = 0; r < rb->n; r++)
+			if ((sub == InvalidSubTransactionId || rb->subxid[r] == sub) &&
+				rb->tag[c][r] == SIFT_COLTAG_WIDE_BLOB && rb->xpay[c][r] != NULL)
+				return true;
+	}
+	return false;
 }
 
 extern SiftRowBuf *sift_rowbuf_new(const SiftPartSpec *spec);

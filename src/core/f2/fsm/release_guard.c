@@ -5,9 +5,12 @@
  */
 #include "core/host.h"
 
+#include "col/f2/part/format.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/meta.h"
+#include "core/sift.h"
 
 static int
 ext_start_cmp(const void *a, const void *b)
@@ -81,4 +84,191 @@ sift_fsm_release_guard(Relation rel, Page root, const SiftExtent *ext, int n)
 #if defined(SIFT_TESTING) || defined(USE_ASSERT_CHECKING)
 	check_unheld(rel, root, ext, n);
 #endif
+}
+
+void
+sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
+{
+	if (rel == NULL || ext == NULL || n <= 0)
+		return;
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		sift_fsm_release(rel, ext, n, safexid);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
+}
+
+void
+sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n)
+{
+	SiftExtent * volatile ext = NULL;
+
+	if (rel == NULL || blks == NULL || n <= 0)
+		return;
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		ext = palloc((Size) n * sizeof(SiftExtent));
+		for (int i = 0; i < n; i++)
+			ext[i] = (SiftExtent) {blks[i], 1};
+		sift_fsm_release(rel, ext, n, InvalidFullTransactionId);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
+	if (ext != NULL)
+		pfree(ext);
+	RESUME_INTERRUPTS();
+}
+
+void
+sift_fsm_release_part_quiet(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)
+{
+	if (rel == NULL || header_blk == InvalidBlockNumber)
+		return;
+	HOLD_INTERRUPTS();
+	SIFT_PG_TRY_QUIET();
+	{
+		int			nb;
+		SiftExtent *blocks = sift_part_blocks(sift_part_open(rel, header_blk, part_gen, part_id), &nb);
+
+		if (nb > 0)
+			sift_fsm_release(rel, blocks, nb, InvalidFullTransactionId);
+		if (blocks != NULL)
+			pfree(blocks);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		sift_fsm_note_orphans(&rel->rd_locator);
+	}
+	SIFT_PG_END_TRY_QUIET();
+	RESUME_INTERRUPTS();
+}
+
+void
+sift_uncommitted_guard_init(SiftUncommittedGuard *g, Relation rel)
+{
+	memset(g, 0, sizeof(*g));
+	g->rel = rel;
+	g->cx = CurrentMemoryContext;
+	g->ext = g->ext_inline;
+	g->cap_ext = SIFT_UNCOMMITTED_EXT_INLINE;
+	g->parts = g->part_inline;
+	g->cap_parts = SIFT_UNCOMMITTED_PART_INLINE;
+	g->armed = true;
+}
+
+void
+sift_uncommitted_guard_track_extents(SiftUncommittedGuard *g, const SiftExtent *ext, int n)
+{
+	if (g == NULL || !g->armed || ext == NULL || n <= 0)
+		return;
+	if (g->next + n > g->cap_ext)
+	{
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
+		int			ncap = Max(g->cap_ext * 2, g->next + n);
+		SiftExtent *nv;
+
+		g->may_orphan = true;
+		nv = g->ext == g->ext_inline
+			? memcpy(palloc((Size) ncap * sizeof(SiftExtent)), g->ext, (Size) g->next * sizeof(SiftExtent))
+			: repalloc(g->ext, (Size) ncap * sizeof(SiftExtent));
+		g->ext = nv;
+		g->cap_ext = ncap;
+		g->may_orphan = false;
+		MemoryContextSwitchTo(old);
+	}
+	memcpy(g->ext + g->next, ext, (Size) n * sizeof(SiftExtent));
+	g->next += n;
+}
+
+void
+sift_uncommitted_guard_track_blocks(SiftUncommittedGuard *g, const BlockNumber *blks, int n)
+{
+	if (g == NULL || !g->armed || blks == NULL || n <= 0)
+		return;
+	for (int i = 0; i < n; i++)
+		if (blks[i] != InvalidBlockNumber)
+		{
+			SiftExtent	e = {blks[i], 1};
+
+			sift_uncommitted_guard_track_extents(g, &e, 1);
+		}
+}
+
+void
+sift_uncommitted_guard_track_part(SiftUncommittedGuard *g, const SiftPartDesc *d, uint32 part_id)
+{
+	if (g == NULL || !g->armed || d == NULL || d->header_blk == InvalidBlockNumber || (d->ext_flags & SIFT_PART_EXT_REMOTE) != 0)
+		return;
+	if (g->nparts == g->cap_parts)
+	{
+		MemoryContext old = MemoryContextSwitchTo(g->cx);
+		int			ncap = g->cap_parts * 2;
+		SiftUncommittedPart *nv;
+
+		g->may_orphan = true;
+		nv = g->parts == g->part_inline
+			? memcpy(palloc((Size) ncap * sizeof(SiftUncommittedPart)), g->parts, (Size) g->nparts * sizeof(SiftUncommittedPart))
+			: repalloc(g->parts, (Size) ncap * sizeof(SiftUncommittedPart));
+		g->parts = nv;
+		g->cap_parts = ncap;
+		g->may_orphan = false;
+		MemoryContextSwitchTo(old);
+	}
+	g->parts[g->nparts++] = (SiftUncommittedPart) {.desc = *d,.part_id = part_id};
+}
+
+void
+sift_uncommitted_guard_disarm(SiftUncommittedGuard *g)
+{
+	if (g == NULL)
+		return;
+	g->armed = false;
+	g->may_orphan = false;
+	if (g->ext != NULL && g->ext != g->ext_inline)
+		pfree(g->ext);
+	if (g->parts != NULL && g->parts != g->part_inline)
+		pfree(g->parts);
+	g->ext = NULL;
+	g->parts = NULL;
+	g->next = 0;
+	g->nparts = 0;
+}
+
+void
+sift_uncommitted_guard_abort_quiet(SiftUncommittedGuard *g)
+{
+	if (g == NULL || !g->armed)
+		return;
+	g->armed = false;
+	if (g->may_orphan && g->rel != NULL)
+		sift_fsm_note_orphans(&g->rel->rd_locator);
+	if (g->next > 0)
+		sift_fsm_release_quiet(g->rel, g->ext, g->next, InvalidFullTransactionId);
+	for (int i = 0; i < g->nparts; i++)
+		sift_fsm_release_part_quiet(g->rel, g->parts[i].desc.header_blk, g->parts[i].desc.part_gen, g->parts[i].part_id);
+	sift_uncommitted_guard_disarm(g);
+}
+
+void
+sift_uncommitted_guard_finish(SiftUncommittedGuard *g, bool committed)
+{
+	HOLD_INTERRUPTS();
+	if (committed)
+		sift_uncommitted_guard_disarm(g);
+	else
+		sift_uncommitted_guard_abort_quiet(g);
+	RESUME_INTERRUPTS();
 }

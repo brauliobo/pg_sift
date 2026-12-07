@@ -17,6 +17,7 @@
 #include "col/scope/scope.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/gate.h"
 #include "core/horizon.h"
 #include "core/cmp.h"
@@ -672,16 +673,12 @@ sift_f2s_release_made_quiet(Relation rel, SiftManifestScopeRef *refs, int nrefs)
 {
 	if (refs == NULL || nrefs <= 0)
 		return;
-	SIFT_PG_TRY_QUIET();
+	for (int i = 0; i < nrefs; i++)
 	{
-		release_made(rel, refs, nrefs);
+		if ((refs[i].flags & SIFT_SCOPEREF_HELD) != 0 && refs[i].header_blk != InvalidBlockNumber)
+			sift_fsm_release_part_quiet(rel, refs[i].header_blk, refs[i].meta_gen, 0);
+		refs[i].flags = 0;
 	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		FlushErrorState();
-		sift_fsm_note_orphans(&rel->rd_locator);
-	}
-	SIFT_PG_END_TRY_QUIET();
 }
 
 /* Compare-and-swap variant for concurrent scope refreshes: rejects stale summaries if another refresh committed first */

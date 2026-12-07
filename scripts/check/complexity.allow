@@ -13,30 +13,29 @@ hash-seq-hot	src/bm25/wbind.c	1	a bounded table walked once per call
 hash-seq-hot	src/col/f2/gbuf/int.h	1	a bounded table walked once per call
 hash-seq-hot	src/core/f1/tomb/tomb.c	1	a bounded table walked once per call
 hash-seq-hot	src/table/f1/store.c	3	a bounded table walked once per call
-manifest-unbounded	src/col/f2/check_blocks.c	1	sift.check proves the ownership of every block of the relation: it reads every partition by definition
-manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/cache.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/scope/refresh.c	1	a scope summary names the parts of every partition: whether its refresh is due is the diff of all of them, once after a compaction
 manifest-unbounded	src/col/f2/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/choices.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/compact/neighbours.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/drop/parts.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/granules.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/inspect.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/kll/sql.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/maint.c	5	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/maint.c	4	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/pack.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/proj/build.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/rel.c	1	ALTER INDEX asks whether the index holds any row (parts, slabs or pending deletes of any partition): an inspection of the whole relation, once a statement
+manifest-unbounded	src/col/f2/scope/refresh.c	1	a scope summary names the parts of every partition: whether its refresh is due is the diff of all of them, once after a compaction
 manifest-unbounded	src/col/f2/tail.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/tier/check.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/tier/maint.c	2	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/maint.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/vacuum/run.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/col/f2/write.c	3	maintenance or inspection of a whole relation
-manifest-unbounded	src/col/f2/part/format.c	1	maintenance or inspection of a whole relation
+manifest-unbounded	src/core/f2/block_walk.c	1	whole-relation block walker (sift.check, orphan sweep, sift.col_extents) visits every partition by definition
 manifest-unbounded	src/core/f2/inspect.c	1	whole-relation inspection counts and visits every partition once
 manifest-unbounded	src/core/f2/progress.c	1	maintenance or inspection of a whole relation
-manifest-unbounded	src/core/f2/fsm/sweep.c	1	the orphan sweep names everything the relation holds
 manifest-unbounded	src/table/f2/ddl.c	1	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vacuum.c	3	maintenance or inspection of a whole relation
 manifest-unbounded	src/table/f2/vm/vm.c	1	maintenance or inspection of a whole relation

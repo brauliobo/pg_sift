@@ -27,6 +27,7 @@
 #include "core/crash_point.h"
 #include "core/compat.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/horizon.h"
 #include "core/limits.h"
 #include "core/maint/pace.h"
@@ -99,6 +100,7 @@ typedef struct Built
 	int			n;
 	int			cap;
 	uint16		proj_id;
+	SiftUncommittedGuard *guard;
 } Built;
 
 static void
@@ -114,6 +116,8 @@ built_add(Built *b, SiftPartDesc part, SiftProjLink link)
 	}
 	b->parts[b->n] = part;
 	b->links[b->n++] = link;
+	if (b->guard != NULL)
+		sift_uncommitted_guard_track_part(b->guard, &part, SIFT_PROJ_PART_ID);
 }
 
 typedef struct BuildRows
@@ -358,18 +362,9 @@ name_idx_cmp(const void *a, const void *b)
 	return strcmp(((const NameRefIdx *) a)->name, ((const NameRefIdx *) b)->name);
 }
 
+/* The parts built from a base part that changed since are kept in discard (for release after commit), the others stay; the parts of the projection they replace go with them */
 static void
-release_part(Relation rel, const SiftPartDesc *d)
-{
-	int			nb;
-	SiftExtent *extents = sift_proj_part_extents(rel, d, &nb);
-
-	sift_fsm_release(rel, extents, nb, InvalidFullTransactionId);
-}
-
-/* The parts built from a base part that changed since are released, the others stay; the parts of the projection they replace go with them */
-static void
-keep_unchanged(Relation rel, Built *b, const SiftProjBaseSnap *was, const SiftProjBaseSnap *now)
+keep_unchanged(Built *b, const SiftProjBaseSnap *was, const SiftProjBaseSnap *now, SiftUncommittedGuard *discard)
 {
 	SiftU64Set	built_src;
 	int			kept = 0;
@@ -382,7 +377,7 @@ keep_unchanged(Relation rel, Built *b, const SiftProjBaseSnap *was, const SiftPr
 			b->links[kept++] = b->links[k];
 		}
 		else
-			release_part(rel, &b->parts[k]);
+			sift_uncommitted_guard_track_part(discard, &b->parts[k], SIFT_PROJ_PART_ID);
 	}
 	b->n = kept;
 	b->ndrop = 0;
@@ -432,7 +427,14 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 	SiftProjDelta *deltas;
 	Built	   *bs = NULL;
 	bool volatile guarded = sift_horizon_read_guard(rel);
+	volatile bool committed = false;
+	volatile bool part_locked = false;
+	SiftUncommittedGuard guard;
+	SiftUncommittedGuard discard;
+	MemoryContext old_cx = CurrentMemoryContext;
 
+	sift_uncommitted_guard_init(&guard, rel);
+	sift_uncommitted_guard_init(&discard, rel);
 	PG_TRY();
 	{
 		mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
@@ -447,6 +449,7 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 			{
 				const SiftProjDef *def = refs[i].state == SIFT_PROJ_STALE ? NULL : def_of(defs, ndefs, &refs[i]);
 
+				bs[i].guard = &guard;
 				if (def != NULL)
 					refresh_projection(rel, store, cols, &refs[i], &def->spec, base, nbase, entry->part_id, budget, &bs[i]);
 			}
@@ -454,40 +457,89 @@ refresh_partition(Relation rel, const SiftF2Store *store, const SiftProjColumns 
 	}
 	PG_CATCH();
 	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
 		sift_horizon_read_unguard(rel, guarded);
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
+		HOLD_INTERRUPTS();
+		sift_uncommitted_guard_abort_quiet(&guard);
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	sift_horizon_read_unguard(rel, guarded);
 	if (bs == NULL)
+	{
+		sift_uncommitted_guard_disarm(&guard);
+		sift_uncommitted_guard_disarm(&discard);
 		return 0;
-	LockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
-	mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
-	now = mr.n == 1 && mr.entries[0].part_id == entry->part_id && !(mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA) ? sift_manifest_read_parts(rel, &mr.entries[0], &nnow) : NULL;
-	after = base_snap(rel, now, now != NULL ? nnow : 0);
-	deltas = palloc(nrefs * sizeof(SiftProjDelta));
-	for (int i = 0; i < nrefs; i++)
-	{
-		if (bs[i].parts != NULL)
-			keep_unchanged(rel, &bs[i], &was, &after);
-		if (bs[i].n == 0)
-			continue;
-		deltas[nd++] = (SiftProjDelta) {.proj_id = refs[i].proj_id, .drop_proj_gens = bs[i].drop_proj, .ndrop_parts = bs[i].ndrop, .add_parts = bs[i].parts, .nadd_parts = bs[i].n,
-									  .drop_src_gens = bs[i].drop_src, .ndrop_links = bs[i].ndrop, .add_links = bs[i].links, .nadd_links = bs[i].n};
-		built += bs[i].n;
 	}
-	sift_proj_base_snap_free(&was);
-	sift_proj_base_snap_free(&after);
-	if (nd > 0)
+	PG_TRY();
 	{
-		SiftManifestProjUpdate upd = {.deltas = deltas, .ndeltas = nd};
-		SiftManifestEdit e = {.part_id = entry->part_id, .key_lo = entry->key_lo, .update_projs = &upd};
+		LockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+		part_locked = true;
+		mr = sift_manifest_read_range(rel, entry->key_lo, entry->key_hi);
+		now = mr.n == 1 && mr.entries[0].part_id == entry->part_id && !(mr.entries[0].flags & SIFT_PARTENTRY_HAS_COL_DELTA) ? sift_manifest_read_parts(rel, &mr.entries[0], &nnow) : NULL;
+		after = base_snap(rel, now, now != NULL ? nnow : 0);
+		deltas = palloc(nrefs * sizeof(SiftProjDelta));
+		for (int i = 0; i < nrefs; i++)
+		{
+			if (bs[i].parts != NULL)
+				keep_unchanged(&bs[i], &was, &after, &discard);
+			if (bs[i].n == 0)
+				continue;
+			deltas[nd++] = (SiftProjDelta) {.proj_id = refs[i].proj_id,.drop_proj_gens = bs[i].drop_proj,.ndrop_parts = bs[i].ndrop,.add_parts = bs[i].parts,.nadd_parts = bs[i].n,
+											.drop_src_gens = bs[i].drop_src,.ndrop_links = bs[i].ndrop,.add_links = bs[i].links,.nadd_links = bs[i].n};
+			built += bs[i].n;
+		}
+		sift_proj_base_snap_free(&was);
+		sift_proj_base_snap_free(&after);
+		if (nd > 0)
+		{
+			SiftManifestProjUpdate upd = {.deltas = deltas,.ndeltas = nd};
+			SiftManifestEdit e = {.part_id = entry->part_id,.key_lo = entry->key_lo,.update_projs = &upd,.committed = &committed};
 
-		SIFT_CRASH_POINT(f2_proj_refresh_post_p1_pre_p2);
-		sift_manifest_commit(rel, &e);
+			SIFT_CRASH_POINT(f2_proj_refresh_post_p1_pre_p2);
+			sift_manifest_commit(rel, &e);
+			committed = true;
+			sift_uncommitted_guard_disarm(&guard);
+		}
+		else
+		{
+			/* Nothing to commit: every built part was discarded and must be released. */
+			sift_uncommitted_guard_abort_quiet(&guard);
+			sift_uncommitted_guard_disarm(&discard);
+		}
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+		part_locked = false;
 	}
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+	PG_CATCH();
+	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		if (part_locked)
+			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(entry->part_id), ExclusiveLock);
+		HOLD_INTERRUPTS();
+		if (committed)
+		{
+			sift_uncommitted_guard_disarm(&guard);
+			sift_uncommitted_guard_abort_quiet(&discard);
+		}
+		else
+		{
+			sift_uncommitted_guard_disarm(&discard);
+			sift_uncommitted_guard_abort_quiet(&guard);
+		}
+		RESUME_INTERRUPTS();
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
+	sift_uncommitted_guard_abort_quiet(&discard);
 	return built;
 }
 
@@ -754,7 +806,6 @@ commit_move(Relation rel, SiftProjDelta *d, volatile bool *committed, volatile b
 bool
 sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 {
-	int			nb;
 	SiftPartDesc moved = {0};
 	SiftProjLink moved_link = {0};
 	volatile bool joinable = false;
@@ -825,16 +876,14 @@ sift_proj_move_part(Relation rel, uint16 proj_id, uint64 proj_gen)
 		FlushErrorState();
 		HOLD_INTERRUPTS();
 		if (!(committed && applied))
-			sift_compact_release_outputs_quiet(rel, SIFT_PROJ_PART_ID, &moved, 1);
+			sift_fsm_release_part_quiet(rel, moved.header_blk, moved.part_gen, SIFT_PROJ_PART_ID);
 		RESUME_INTERRUPTS();
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
 	if (moved_ok)
 		return true;
-	SiftExtent *extents = sift_part_blocks(sift_part_open_desc(rel, &moved, SIFT_PROJ_PART_ID), &nb);
-
-	sift_fsm_release(rel, extents, nb, InvalidFullTransactionId);
+	sift_fsm_release_part_quiet(rel, moved.header_blk, moved.part_gen, SIFT_PROJ_PART_ID);
 	return false;
 }
 

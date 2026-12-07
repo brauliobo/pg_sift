@@ -15,6 +15,7 @@
 #include "col/f2/part/format.h"
 #include "core/cmp.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/horizon.h"
 #include "core/maint/pace.h"
 #include "core/memtrack.h"
@@ -185,14 +186,6 @@ source_pages(const PackCand *c, int n)
 	return pages;
 }
 
-/* The locks of a swap, innermost first: a compaction of the partition is held off (it frees the same header blocks); the locks of the splits is the batch's, taken once for the pages it judges */
-static void
-unlock_swap(Relation rel, uint64 part_id)
-{
-	UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-	UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(part_id), ExclusiveLock);
-}
-
 /* The parts of the batch that sit in the partition of the slots' first part still as the batch read them: the descriptors the commit expects and the ones it puts in their place */
 static int
 swap_prepare(Relation rel, const PackCand *c, const int *slots, int n, const SiftPartDesc *parts, int np, BlockNumber blk, SiftLivePackedSet *live, SiftPartDesc *upd, SiftPartDesc *expect,
@@ -231,7 +224,8 @@ typedef struct PackGroup
 	uint64		part_id;
 	int			slots[SIFT_PACKED_MAX_SLOTS];
 	int			n;
-	bool		locked;
+	bool		compact_locked;
+	bool		part_locked;
 } PackGroup;
 
 static int
@@ -266,7 +260,8 @@ group_slots(const PackCand *c, int n, PackGroup *groups)
 
 /* The slots of a batch leave their pages in one commit of the manifest for all their partitions (those whose compaction is not running): the parts swapped */
 static int
-swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live, bool *live_valid, MemoryContext live_cx)
+swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLivePackedSet *live, bool *live_valid, MemoryContext live_cx,
+			  SiftUncommittedGuard *guard, volatile bool *committed)
 {
 	PackGroup	groups[SIFT_PACKED_MAX_SLOTS];
 	SiftPartitionEntry entries[SIFT_PACKED_MAX_SLOTS];
@@ -279,54 +274,70 @@ swap_to_slots(Relation rel, const PackCand *c, int n, BlockNumber blk, SiftLiveP
 				nupd = 0,
 				nrel = 0;
 
-	for (int g = 0; g < ng; g++)
-		groups[g].locked = ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
-	for (int g = 0; g < ng; g++)
-		if (groups[g].locked)
-			LockPage(rel, SIFT_PART_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
-	for (int g = 0; g < ng; g++)
+	PG_TRY();
 	{
-		SiftPartDesc *parts;
-		int			np,
-					k,
-					r0 = nrel;
-
-		if (!groups[g].locked)
-			continue;
-		if (!sift_manifest_find_entry(rel, groups[g].part_id, c[groups[g].slots[0]].key_lo, &entries[g]))
-			continue;
-		parts = sift_manifest_read_parts(rel, &entries[g], &np);
-		k = swap_prepare(rel, c, groups[g].slots, groups[g].n, parts, np, blk, live, upd + nupd, expect + nupd, rel_ext, &nrel);
-		pfree(parts);
-		if (k > 0)
-			edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = entries[g].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,
-			.release = rel_ext + r0,.nrelease = nrel - r0};
-		nupd += k;
-	}
-	if (nedits > 0)
-	{
-		uint64		committed_ver = sift_manifest_commit_many(rel, edits, nedits);
-
-		SIFT_COMPACT_NOTE_PACK(nupd, rel_ext, nrel);
-
-		if (*live_valid)
-		{
-			if (committed_ver == live->version + 1)
+		for (int g = 0; g < ng; g++)
+			groups[g].compact_locked = ConditionalLockPage(rel, SIFT_COMPACT_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+		for (int g = 0; g < ng; g++)
+			if (groups[g].compact_locked)
 			{
-				MemoryContext prev = MemoryContextSwitchTo(live_cx);
-
-				for (int i = 0; i < nupd; i++)
-					sift_live_packed_set_add(live, blk, upd[i].part_gen);
-				MemoryContextSwitchTo(prev);
-				live->version = committed_ver;
+				LockPage(rel, SIFT_PART_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+				groups[g].part_locked = true;
 			}
-			else
-				*live_valid = false;
+		for (int g = 0; g < ng; g++)
+		{
+			SiftPartDesc *parts;
+			int			np,
+						k,
+						r0 = nrel;
+
+			if (!groups[g].part_locked)
+				continue;
+			if (!sift_manifest_find_entry(rel, groups[g].part_id, c[groups[g].slots[0]].key_lo, &entries[g]))
+				continue;
+			parts = sift_manifest_read_parts(rel, &entries[g], &np);
+			k = swap_prepare(rel, c, groups[g].slots, groups[g].n, parts, np, blk, live, upd + nupd, expect + nupd, rel_ext, &nrel);
+			pfree(parts);
+			if (k > 0)
+				edits[nedits++] = (SiftManifestEdit) {.part_id = groups[g].part_id,.key_lo = entries[g].key_lo,.update_parts = upd + nupd,.expect_parts = expect + nupd,.nupdate = k,
+				.release = rel_ext + r0,.nrelease = nrel - r0,.committed = committed};
+			nupd += k;
+		}
+		if (nedits > 0)
+		{
+			uint64		committed_ver = sift_manifest_commit_many(rel, edits, nedits);
+
+			*committed = true;
+			sift_uncommitted_guard_disarm(guard);
+			SIFT_COMPACT_NOTE_PACK(nupd, rel_ext, nrel);
+
+			if (*live_valid)
+			{
+				if (committed_ver == live->version + 1)
+				{
+					MemoryContext prev = MemoryContextSwitchTo(live_cx);
+
+					for (int i = 0; i < nupd; i++)
+						sift_live_packed_set_add(live, blk, upd[i].part_gen);
+					MemoryContextSwitchTo(prev);
+					live->version = committed_ver;
+				}
+				else
+					*live_valid = false;
+			}
 		}
 	}
-	for (int g = ng - 1; g >= 0; g--)
-		if (groups[g].locked)
-			unlock_swap(rel, groups[g].part_id);
+	PG_FINALLY();
+	{
+		for (int g = ng - 1; g >= 0; g--)
+		{
+			if (groups[g].part_locked)
+				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+			if (groups[g].compact_locked)
+				UnlockPage(rel, SIFT_COMPACT_LOCK_BLKNO(groups[g].part_id), ExclusiveLock);
+		}
+	}
+	PG_END_TRY();
 	return nupd;
 }
 
@@ -335,8 +346,12 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, bool *
 {
 	SiftPackItem items[SIFT_PACKED_MAX_SLOTS] = {0};
 	BlockNumber blk;
-	int			swapped;
+	int			swapped = 0;
 	bool		from_packed = false;
+	volatile bool split_locked = false;
+	volatile bool committed = false;
+	SiftUncommittedGuard guard;
+	MemoryContext old_cx = CurrentMemoryContext;
 
 	for (int i = 0; i < n; i++)
 	{
@@ -346,33 +361,51 @@ pack_bin(Relation rel, const PackCand *c, int n, SiftLivePackedSet *live, bool *
 		from_packed |= c[i].from != InvalidBlockNumber;
 		items[i] = (SiftPackItem) {.part_gen = c[i].d.part_gen,.part_id = ((const SiftPartHeaderData *) image)->part_id,.image = image,.len = (uint16) len};
 	}
+	sift_uncommitted_guard_init(&guard, rel);
 	blk = sift_pack_write(rel, items, n);
-	if (from_packed)
+	sift_uncommitted_guard_track_blocks(&guard, &blk, 1);
+	PG_TRY();
 	{
-		uint64		cur_ver;
-
-		if (!ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
+		if (from_packed)
 		{
-			sift_fsm_release(rel, &(SiftExtent) {blk, 1}, 1, InvalidFullTransactionId);
-			return 0;
-		}
-		cur_ver = sift_col_meta_read(rel).manifest_version;
-		if (!*live_valid || live->version != cur_ver)
-		{
-			MemoryContext prev = MemoryContextSwitchTo(live_cx);
+			if (ConditionalLockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock))
+			{
+				uint64		cur_ver;
 
-			if (*live_valid)
-				sift_live_packed_set_free(live);
-			sift_live_packed_set_build(rel, live);
-			MemoryContextSwitchTo(prev);
-			*live_valid = true;
+				split_locked = true;
+				cur_ver = sift_col_meta_read(rel).manifest_version;
+				if (!*live_valid || live->version != cur_ver)
+				{
+					MemoryContext prev = MemoryContextSwitchTo(live_cx);
+
+					if (*live_valid)
+						sift_live_packed_set_free(live);
+					sift_live_packed_set_build(rel, live);
+					MemoryContextSwitchTo(prev);
+					*live_valid = true;
+				}
+			}
 		}
+		if (!from_packed || split_locked)
+			swapped = swap_to_slots(rel, c, n, blk, live, live_valid, live_cx, &guard, &committed);
 	}
-	swapped = swap_to_slots(rel, c, n, blk, live, live_valid, live_cx);
-	if (from_packed)
+	PG_CATCH();
+	{
+		ErrorData  *edata;
+
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		if (split_locked)
+			UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
+		sift_uncommitted_guard_finish(&guard, committed);
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
+	if (split_locked)
 		UnlockPage(rel, SIFT_F2_SPLIT_LOCK_BLKNO, ExclusiveLock);
 	if (swapped == 0)
-		sift_fsm_release(rel, &(SiftExtent) {blk, 1}, 1, InvalidFullTransactionId);
+		sift_uncommitted_guard_abort_quiet(&guard);
 	return swapped;
 }
 

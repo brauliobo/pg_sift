@@ -16,6 +16,7 @@
 #include "col/f2/cache.h"
 #include "col/f2/part/idx.h"
 #include "core/f2/fsm/fsm.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/page_io.h"
 #include "core/popcount.h"
@@ -353,6 +354,38 @@ sift_dvd_read_granule(SiftDvGran *g, const SiftDvGranuleEntry *e, const SiftDvGr
 	return why;
 }
 
+static const char *
+decode_chunk_hdr(const char *p, uint32 avail, SiftDvDeltaChunkHdr32 *out, Size *hdr_bytes, uint32 *need)
+{
+	uint16		magic;
+
+	if (avail < sizeof(uint16))
+		return "a chunk of the delta tail is cut off";
+	memcpy(&magic, p, sizeof(magic));
+	if (magic == SIFT_DV_DELTA_MAGIC)
+	{
+		SiftDvDeltaChunkHdr c;
+
+		if (avail < sizeof(c))
+			return "a chunk of the delta tail is cut off";
+		memcpy(&c, p, sizeof(c));
+		*out = (SiftDvDeltaChunkHdr32) {.magic = c.magic,.nmarks = c.nmarks,.granule_id = c.granule_id,.chunk_flags = c.chunk_flags,.xmax = c.xmax,.cmax = c.cmax};
+		*hdr_bytes = sizeof(c);
+		*need = SIFT_DV_CHUNK_BYTES(c.nmarks);
+		return NULL;
+	}
+	if (magic == SIFT_DV_DELTA_MAGIC32)
+	{
+		if (avail < sizeof(*out))
+			return "a chunk of the delta tail is cut off";
+		memcpy(out, p, sizeof(*out));
+		*hdr_bytes = sizeof(*out);
+		*need = SIFT_DV_CHUNK32_BYTES(out->nmarks);
+		return out->pad != 0 ? "a chunk of the delta tail has non-zero padding" : NULL;
+	}
+	return "a chunk of the delta tail has no magic, no rows, a granule that is not in the part or flags that are not its";
+}
+
 const char *
 sift_dvd_read_tail(SiftDv *dv, const char *bytes, uint32 from, uint32 len, const uint16 *granule_rows, uint32 ngranules, const SiftDvOps *ops)
 {
@@ -362,75 +395,25 @@ sift_dvd_read_tail(SiftDv *dv, const char *bytes, uint32 from, uint32 len, const
 	buckets_init(&bs);
 	for (uint32 pos = from; pos < len && why == NULL;)
 	{
-		uint16		magic,
-					nmarks = 0,
-					chunk_flags = 0;
-		uint32		granule_id = 0,
-					need = 0;
-		TransactionId xmax = InvalidTransactionId;
-		CommandId	cmax = 0;
+		SiftDvDeltaChunkHdr32 c = {0};
+		uint32		need = 0;
 		Size		hdr_bytes = 0;
 
-		if (len - pos < sizeof(uint16))
-			why = "a chunk of the delta tail is cut off";
-		else
-		{
-			memcpy(&magic, bytes + pos, sizeof(magic));
-			if (magic == SIFT_DV_DELTA_MAGIC)
-			{
-				SiftDvDeltaChunkHdr c = {0};
-
-				if (len - pos < sizeof(c))
-					why = "a chunk of the delta tail is cut off";
-				else
-				{
-					memcpy(&c, bytes + pos, sizeof(c));
-					hdr_bytes = sizeof(c);
-					granule_id = c.granule_id;
-					nmarks = c.nmarks;
-					chunk_flags = c.chunk_flags;
-					xmax = c.xmax;
-					cmax = c.cmax;
-					need = SIFT_DV_CHUNK_BYTES(nmarks);
-				}
-			}
-			else if (magic == SIFT_DV_DELTA_MAGIC32)
-			{
-				SiftDvDeltaChunkHdr32 c = {0};
-
-				if (len - pos < sizeof(c))
-					why = "a chunk of the delta tail is cut off";
-				else
-				{
-					memcpy(&c, bytes + pos, sizeof(c));
-					if (c.pad != 0)
-						why = "a chunk of the delta tail has non-zero padding";
-					hdr_bytes = sizeof(c);
-					granule_id = c.granule_id;
-					nmarks = c.nmarks;
-					chunk_flags = c.chunk_flags;
-					xmax = c.xmax;
-					cmax = c.cmax;
-					need = SIFT_DV_CHUNK32_BYTES(nmarks);
-				}
-			}
-			else
-				why = "a chunk of the delta tail has no magic, no rows, a granule that is not in the part or flags that are not its";
-		}
-		if (why == NULL && (nmarks == 0 || nmarks > SIFT_DV_DELTA_MAX_MARKS || granule_id >= ngranules || (chunk_flags & ~SIFT_DV_DELTA_SETTLED) != 0))
+		why = decode_chunk_hdr(bytes + pos, len - pos, &c, &hdr_bytes, &need);
+		if (why == NULL && (c.nmarks == 0 || c.nmarks > SIFT_DV_DELTA_MAX_MARKS || c.granule_id >= ngranules || (c.chunk_flags & ~SIFT_DV_DELTA_SETTLED) != 0))
 			why = "a chunk of the delta tail has no magic, no rows, a granule that is not in the part or flags that are not its";
-		if (why == NULL && (need > len - pos || ((chunk_flags & SIFT_DV_DELTA_SETTLED) != 0 && (xmax != InvalidTransactionId || cmax != 0))))
+		if (why == NULL && (need > len - pos || ((c.chunk_flags & SIFT_DV_DELTA_SETTLED) != 0 && (c.xmax != InvalidTransactionId || c.cmax != 0))))
 			why = "a chunk of the delta tail lies outside the vector or is settled and has a deleter";
 		if (why == NULL)
 		{
-			uint16	   *rows = palloc(nmarks * sizeof(uint16));
+			uint16	   *rows = palloc(c.nmarks * sizeof(uint16));
 
-			memcpy(rows, bytes + pos + hdr_bytes, nmarks * sizeof(uint16));
-			for (uint32 r = 0; r < nmarks && why == NULL; r++)
-				if (rows[r] >= granule_rows[granule_id] || (r > 0 && rows[r] <= rows[r - 1]))
+			memcpy(rows, bytes + pos + hdr_bytes, c.nmarks * sizeof(uint16));
+			for (uint32 r = 0; r < c.nmarks && why == NULL; r++)
+				if (rows[r] >= granule_rows[c.granule_id] || (r > 0 && rows[r] <= rows[r - 1]))
 					why = "a chunk of the delta tail lists a row out of order or out of range";
 			if (why == NULL)
-				bucket_add(&bs, granule_id, granule_rows[granule_id], rows, nmarks, (SiftDvXmaxEntry) {xmax, cmax}, ops);
+				bucket_add(&bs, c.granule_id, granule_rows[c.granule_id], rows, c.nmarks, (SiftDvXmaxEntry) {c.xmax, c.cmax}, ops);
 			pfree(rows);
 			pos += need;
 		}
@@ -654,11 +637,7 @@ dv_head(Relation rel, BlockNumber blk, uint64 gen, Buffer *buf)
 uint32
 sift_dv_stream_len(Relation rel, BlockNumber dv_blk)
 {
-	Buffer		buf;
-	uint32		len = dv_head(rel, dv_blk, 0, &buf)->stream_len;
-
-	UnlockReleaseBuffer(buf);
-	return len;
+	return sift_dv_stamp(rel, dv_blk).pages;
 }
 
 SiftChainStamp
@@ -766,36 +745,18 @@ sift_dv_dirty_granules(Relation rel, const SiftPartDesc *d, const uint16 *granul
 		{
 			uint32		pos = h->pad;
 
-			while (pos < end)
-			{
-				uint16		magic = 0;
-				uint32		gid = UINT32_MAX,
-							need = 0;
+		while (pos < end)
+		{
+			SiftDvDeltaChunkHdr32 c = {0};
+			uint32		need = 0;
+			Size		hdr_bytes;
 
-				if (end - pos >= sizeof(magic))
-					memcpy(&magic, (const char *) h + pos, sizeof(magic));
-				if (magic == SIFT_DV_DELTA_MAGIC && pos + sizeof(SiftDvDeltaChunkHdr) <= end)
-				{
-					SiftDvDeltaChunkHdr c;
-
-					memcpy(&c, (const char *) h + pos, sizeof(c));
-					gid = c.granule_id;
-					need = SIFT_DV_CHUNK_BYTES(c.nmarks);
-				}
-				else if (magic == SIFT_DV_DELTA_MAGIC32 && pos + sizeof(SiftDvDeltaChunkHdr32) <= end)
-				{
-					SiftDvDeltaChunkHdr32 c;
-
-					memcpy(&c, (const char *) h + pos, sizeof(c));
-					gid = c.granule_id;
-					need = SIFT_DV_CHUNK32_BYTES(c.nmarks);
-				}
-				if (need == 0 || need > end - pos)
-					SIFT_CORRUPT(rel, "Block %u: a chunk of the delta tail of part %llu is cut off or has no magic.", d->dv_blk, (unsigned long long) d->part_gen);
-				if (gid < ngranules)
-					bits[gid >> 6] |= UINT64CONST(1) << (gid & 63);
-				pos += need;
-			}
+			if (decode_chunk_hdr((const char *) h + pos, end - pos, &c, &hdr_bytes, &need) != NULL || need == 0 || need > end - pos)
+				SIFT_CORRUPT(rel, "Block %u: a chunk of the delta tail of part %llu is cut off or has no magic.", d->dv_blk, (unsigned long long) d->part_gen);
+			if (c.granule_id < ngranules)
+				bits[c.granule_id >> 6] |= UINT64CONST(1) << (c.granule_id & 63);
+			pos += need;
+		}
 		}
 	}
 	UnlockReleaseBuffer(buf);
@@ -847,6 +808,21 @@ fold_current(Relation rel, const Fold *fold, const SiftPartDesc *now)
 	return stamp.lsn == fold->stamp.lsn && stamp.pages == fold->stamp.pages && stamp.count == fold->stamp.count;
 }
 
+static void
+track_dv_extents(Relation rel, SiftUncommittedGuard *guard, const SiftPartDesc *updated, int n)
+{
+	for (int i = 0; i < n; i++)
+		if (updated[i].dv_blk != InvalidBlockNumber)
+		{
+			SiftExtent *exts;
+			int			ne = sift_dv_extents(rel, &updated[i], &exts);
+
+			sift_uncommitted_guard_track_extents(guard, exts, ne);
+			if (exts != NULL)
+				pfree(exts);
+		}
+}
+
 static int
 folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int n, MemoryContext held)
 {
@@ -875,16 +851,40 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 			if (!fold_current(rel, &folds[i], now))
 				continue;
 			updated[out] = *now;
+			updated[out].dv_blk = InvalidBlockNumber;
 			descs[out] = &updated[out];
 			sift_dv_extents_push(rel, now, &release, &nrel);
 			streams[out++] = folds[i].stream;
 		}
 		if (out > 0)
 		{
-			SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = out,.release = release,.nrelease = nrel};
+			volatile bool committed = false;
+			SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = out,.release = release,.nrelease = nrel,.committed = &committed};
+			SiftUncommittedGuard guard;
+			MemoryContext old_cx = CurrentMemoryContext;
 
-			sift_dv_write_streams(rel, (uint32) part_id, streams, descs, out);
-			sift_manifest_commit(rel, &e);
+			sift_uncommitted_guard_init(&guard, rel);
+			PG_TRY();
+			{
+				sift_dv_write_streams(rel, (uint32) part_id, streams, descs, out);
+				track_dv_extents(rel, &guard, updated, out);
+				sift_manifest_commit(rel, &e);
+				sift_uncommitted_guard_disarm(&guard);
+			}
+			PG_CATCH();
+			{
+				ErrorData  *edata;
+
+				MemoryContextSwitchTo(old_cx);
+				edata = CopyErrorData();
+				FlushErrorState();
+				if (!committed && guard.next == 0)
+					track_dv_extents(rel, &guard, updated, out);
+				sift_uncommitted_guard_finish(&guard, committed);
+				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+				ReThrowError(edata);
+			}
+			PG_END_TRY();
 		}
 		sift_part_gen_idx_free(&by_gen);
 		pfree(parts);

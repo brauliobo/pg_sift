@@ -296,6 +296,18 @@ stage_xact(XactEvent event, void *arg)
 	}
 	else if (event == XACT_EVENT_COMMIT || event == XACT_EVENT_PREPARE || event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_COMMIT || event == XACT_EVENT_PARALLEL_ABORT)
 	{
+		if (event == XACT_EVENT_ABORT || event == XACT_EVENT_PARALLEL_ABORT)
+		{
+			foreach_ptr(SiftTxnStage, st, stages)
+			{
+				for (int i = 0; i < st->nparts; i++)
+					if (sift_rowbuf_has_wide(st->parts[i].rb, InvalidSubTransactionId))
+					{
+						sift_fsm_note_orphans(&st->locator);
+						break;
+					}
+			}
+		}
 		stages = NIL;
 		stage_htab = NULL;
 		stages_mem = 0;
@@ -321,6 +333,8 @@ end_sub(SiftTxnStage *st, bool commit, SubTransactionId mySubid, SubTransactionI
 	{
 		SiftStagePart *p = &st->parts[i];
 
+		if (!commit && sift_rowbuf_has_wide(p->rb, mySubid))
+			sift_fsm_note_orphans(&st->locator);
 		if (sift_rowbuf_drop_sub(p->rb, mySubid, parent, !p->sub_disordered) > 0)
 		{
 			sift_stage_part_changed(st, p);

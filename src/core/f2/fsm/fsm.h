@@ -186,6 +186,10 @@ extern void sift_fsm_meta_pool_drain(Relation rel);
 /* Queues the extents for reuse once safexid is past the horizon (an invalid safexid: at once); a one-block extent of a slab goes back to its bitmap at that time */
 extern void sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
 
+/* Error-safe quiet release for unwind paths: catches any secondary error, flushes it, and notes orphans so the caller's original error is never masked */
+extern void sift_fsm_release_quiet(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid);
+extern void sift_fsm_release_blocks_quiet(Relation rel, const BlockNumber *blks, int n);
+
 /*
  * The same inside the record of a manifest commit (P2): sift_fsm_prepare_release makes room in the tail of the queue for n <= SIFT_FSM_PAGE_CAP extents (its own record, under block 0 of its own:
  * it may grow the metadata slabs, extend the relation and reclaim) before the commit takes block 0; under it, sift_fsm_release_room tells whether the room is still there (no other release took it

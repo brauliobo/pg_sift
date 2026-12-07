@@ -1094,6 +1094,8 @@ core/f1/tomb/iter.c
 core/f1/tomb/tomb.c
 core/f1/tomb/tomb.h
 core/f1/tomb/write.c
+core/f2/block_walk.c
+core/f2/block_walk.h
 core/f2/bulk_io.c
 core/f2/bulk_io.h
 core/f2/bulk_run.c
@@ -1113,6 +1115,7 @@ core/f2/fsm/lists.c
 core/f2/fsm/reclaim.c
 core/f2/fsm/rehome.c
 core/f2/fsm/release_guard.c
+core/f2/fsm/release_guard.h
 core/f2/fsm/slab.c
 core/f2/fsm/sweep.c
 core/f2/gate.h

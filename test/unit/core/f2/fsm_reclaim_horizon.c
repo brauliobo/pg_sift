@@ -16,6 +16,7 @@
 #undef qsort
 
 #include "access/xact.h"
+#include "miscadmin.h"
 #include "catalog/pg_class.h"
 #include "catalog/index.h"
 #include "storage/bufmgr.h"
@@ -34,6 +35,11 @@ static bool mock_self_vac_share = false;
 static bool mock_self_vac_excl = false;
 static int mock_lock_count = 0;
 static int mock_xlog_finishes = 0;
+static int mock_buf0_releases = 0;
+static int mock_orphan_notes = 0;
+static bool mock_xlog_start_fail = false;
+static bool mock_part_open_fail = false;
+static bool mock_track_holdoff = false;
 static SubTransactionId mock_subxid = 1;
 static XactCallback mock_xact_cb = NULL;
 static void *mock_xact_arg = NULL;
@@ -275,8 +281,9 @@ ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum, Read
 {
 	(void) reln;
 	(void) forkNum;
-	(void) mode;
 	(void) strategy;
+	if (mock_track_holdoff && mode == RBM_ZERO_AND_LOCK)
+		HOLD_INTERRUPTS();
 	if (blockNum == P_NEW)
 		return 1;
 	SIFT_CHECK(blockNum < MOCK_NBLOCKS);
@@ -287,13 +294,21 @@ void
 LockBuffer(Buffer buffer, int mode)
 {
 	(void) buffer;
-	(void) mode;
+	if (!mock_track_holdoff)
+		return;
+	if (mode == BUFFER_LOCK_UNLOCK)
+		RESUME_INTERRUPTS();
+	else
+		HOLD_INTERRUPTS();
 }
 
 void
 UnlockReleaseBuffer(Buffer buffer)
 {
-	(void) buffer;
+	if (mock_track_holdoff && buffer != InvalidBuffer)
+		RESUME_INTERRUPTS();
+	if (buffer == 1)
+		mock_buf0_releases++;
 }
 
 BlockNumber
@@ -326,6 +341,40 @@ sift_wal_snapshot_conflict(Relation rel, BlockNumber blk, FullTransactionId xid)
 #include "core/f2/fsm/slab.c"
 #include "core/f2/fsm/chain.c"
 #include "core/f2/fsm/release_guard.c"
+#include "test/common/pgtry.h"
+
+void
+sift_fsm_note_orphans(const RelFileLocator *loc)
+{
+	(void) loc;
+	mock_orphan_notes++;
+}
+
+static SiftPart mock_guard_part = {0};
+static SiftExtent mock_guard_part_ext;
+
+SiftPart *
+sift_part_open(Relation rel, BlockNumber header_blk, uint64 part_gen, uint32 part_id)
+{
+	(void) rel;
+	(void) part_id;
+	if (mock_part_open_fail)
+		ereport(ERROR, (errmsg("mock part open fail")));
+	mock_guard_part.header_blk = header_blk;
+	mock_guard_part.hdr.part_gen = part_gen;
+	return &mock_guard_part;
+}
+
+SiftExtent *
+sift_part_blocks(const SiftPart *part, int *n)
+{
+	SiftExtent *out = palloc(sizeof(SiftExtent));
+
+	*out = (SiftExtent) {.start = part->header_blk,.nblocks = 2};
+	mock_guard_part_ext = *out;
+	*n = 1;
+	return out;
+}
 
 static SMgrRelationData mock_smgr = {0};
 
@@ -408,6 +457,8 @@ GenericXLogState *
 GenericXLogStart(Relation relation)
 {
 	(void) relation;
+	if (mock_xlog_start_fail)
+		ereport(ERROR, (errmsg("mock xlog start fail")));
 	mock_xlog_n = 0;
 	return (GenericXLogState *) (uintptr_t) 1;
 }
@@ -448,6 +499,8 @@ sift_col_meta_lock(Relation rel, int mode)
 {
 	(void) rel;
 	(void) mode;
+	if (mock_track_holdoff)
+		HOLD_INTERRUPTS();
 	return (Buffer) 1;
 }
 
@@ -826,6 +879,105 @@ test_two_page_pinned_rotation_stops_on_wraparound(void)
 	SIFT_CHECK(FSMM(p1)->quarantine_tail == 3);
 }
 
+static void
+release_should_fail(void *arg)
+{
+	const SiftExtent ext = {.start = 20,.nblocks = 2};
+
+	(void) arg;
+	sift_fsm_release(&mock_rel, &ext, 1, InvalidFullTransactionId);
+}
+
+static void
+test_sift_fsm_release_error_unwinds_block0(void)
+{
+	setup_mock_fsm(200, 0, InvalidFullTransactionId);
+	pgshim_error_hook = pgtry_throw;
+	mock_buf0_releases = 0;
+	mock_xlog_start_fail = true;
+	mock_track_holdoff = true;
+	InterruptHoldoffCount = 0;
+	SIFT_CHECK(!pgshim_try(release_should_fail, NULL));
+	SIFT_CHECKF(mock_buf0_releases == 1, "block 0 released on sift_fsm_release error (%d)", mock_buf0_releases);
+	SIFT_CHECKF(InterruptHoldoffCount == 0, "interrupt holdoff restored after catch (%u)", InterruptHoldoffCount);
+	mock_track_holdoff = false;
+	mock_xlog_start_fail = false;
+	pgshim_error_hook = NULL;
+	pgshim_reset();
+}
+
+static void
+test_uncommitted_guard_release_and_disarm(void)
+{
+	SiftUncommittedGuard g;
+	SiftExtent			many[10];
+	BlockNumber			blks[3] = {40, InvalidBlockNumber, 42};
+	uint64				expected = 0;
+	const SiftFsmMetaPageData *m1 = FSMM(mock_pages[1].data);
+
+	setup_mock_fsm(200, 0, InvalidFullTransactionId);
+	pgshim_error_hook = pgtry_throw;
+	mock_track_holdoff = true;
+	InterruptHoldoffCount = 0;
+
+	/* 1. Disarm suppresses later abort_quiet across >8 inline extents & >4 inline parts */
+	sift_uncommitted_guard_init(&g, &mock_rel);
+	for (int i = 0; i < 10; i++)
+		many[i] = (SiftExtent) {.start = (BlockNumber) (10 + i * 2),.nblocks = 1};
+	sift_uncommitted_guard_track_extents(&g, many, 10);
+	sift_uncommitted_guard_track_blocks(&g, blks, 3);
+	for (int i = 0; i < 5; i++)
+	{
+		SiftPartDesc d = {.header_blk = (BlockNumber) (60 + i * 4),.part_gen = (uint64) (i + 1)};
+
+		sift_uncommitted_guard_track_part(&g, &d, 1);
+	}
+	sift_uncommitted_guard_finish(&g, true);
+	sift_uncommitted_guard_abort_quiet(&g);
+	SIFT_CHECK(m1->quarantine_blocks == 0);
+	SIFT_CHECK(InterruptHoldoffCount == 0);
+
+	/* 2. Uncommitted abort_quiet releases extents, non-invalid blocks, and local parts (skipping SIFT_PART_EXT_REMOTE) */
+	sift_uncommitted_guard_init(&g, &mock_rel);
+	for (int i = 0; i < 9; i++)
+	{
+		many[i] = (SiftExtent) {.start = (BlockNumber) (100 + i * 3),.nblocks = 2};
+		expected += 2;
+	}
+	sift_uncommitted_guard_track_extents(&g, many, 9);
+	sift_uncommitted_guard_track_blocks(&g, blks, 3);
+	expected += 2;				/* blocks 40 and 42; InvalidBlockNumber skipped */
+	{
+		SiftPartDesc local_p = {.header_blk = 150,.part_gen = 11};
+		SiftPartDesc remote_p = {.header_blk = 160,.part_gen = 12,.ext_flags = SIFT_PART_EXT_REMOTE};
+
+		sift_uncommitted_guard_track_part(&g, &local_p, 1);
+		sift_uncommitted_guard_track_part(&g, &remote_p, 1);
+		expected += 2;			/* remote part skipped */
+	}
+	sift_uncommitted_guard_finish(&g, false);
+	SIFT_CHECKF(m1->quarantine_blocks == expected, "released %llu blocks into quarantine (expected %llu)",
+				(unsigned long long) m1->quarantine_blocks, (unsigned long long) expected);
+	SIFT_CHECK(InterruptHoldoffCount == 0);
+
+	/* 3. Release errors inside _quiet paths swallow cleanly and call sift_fsm_note_orphans */
+	mock_orphan_notes = 0;
+	mock_xlog_start_fail = true;
+	mock_part_open_fail = true;
+	sift_uncommitted_guard_init(&g, &mock_rel);
+	sift_uncommitted_guard_track_extents(&g, many, 1);
+	sift_uncommitted_guard_track_part(&g, &(SiftPartDesc) {.header_blk = 170,.part_gen = 13}, 1);
+	sift_uncommitted_guard_finish(&g, false);
+	SIFT_CHECKF(mock_orphan_notes == 2, "noted orphans for both failing releases (%d)", mock_orphan_notes);
+	SIFT_CHECK(InterruptHoldoffCount == 0);
+
+	mock_track_holdoff = false;
+	mock_xlog_start_fail = false;
+	mock_part_open_fail = false;
+	pgshim_error_hook = NULL;
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -834,5 +986,7 @@ main(void)
 	test_quarantine_backpressure();
 	test_rotate_past_unmatured_head();
 	test_two_page_pinned_rotation_stops_on_wraparound();
+	test_sift_fsm_release_error_unwinds_block0();
+	test_uncommitted_guard_release_and_disarm();
 	return sift_check_summary();
 }

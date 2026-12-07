@@ -22,48 +22,16 @@
 
 #include "core/shm/dsmreg.h"
 #include "col/f2/meta.h"
-#include "col/f2/f2.h"
-#include "col/f2/drop/parts.h"
-#include "col/f2/journal.h"
-#include "col/f2/l0/shard_dir.h"
-#include "col/f2/l0/slab.h"
-#include "col/f2/part/format.h"
-#include "col/f2/del/delvec_delta.h"
-#include "col/f2/del/pend.h"
 #include "core/cachebudget.h"
+#include "core/f2/block_walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/int.h"
-#include "core/f2/manifest/manifest.h"
-#include "core/f2/proj.h"
 #include "core/maint/maint.h"
 #include "core/memtrack.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
-#include "table/f2/blob.h"
-#include "table/f2/col_delta/dir.h"
-#include "table/f2/tbl.h"
 
 #define SIFT_FSM_SWEEP_MAX_PCT	50		/* the share of the index the orphans may be: more is a reference the sweep missed, not a leak */
-
-enum
-{
-	NAMED_DIR,
-	NAMED_LIST,
-	NAMED_PART,
-	NAMED_DV,
-	NAMED_SLAB,
-	NAMED_PEND,
-	NAMED_DELTA,
-	NAMED_SCOPE,
-	NAMED_PROJ,
-	NAMED_JRNL,
-	NAMED_WIDE,
-	NAMED_TIER,
-	NAMED_FREE,
-	NNAMED
-};
-
-static const char *const NAMED_LABEL[NNAMED] = {"directory", "list", "part", "delvec", "slab", "pend_del", "delta", "scope", "projection", "journal", "wide value", "tier directory", "free slab"};
 
 typedef struct Sweep
 {
@@ -72,37 +40,13 @@ typedef struct Sweep
 	PGAlignedBlock root;		/* the allocator root */
 	SiftFsmSlabDir slabs;		/* its slabs and the pages of its chain */
 	ExtVec		held;			/* the extents something names, the free lists and the queue included */
-	ExtVec		packed;			/* the packed pages the parts name: one page holds the header of up to 16 of them */
-	uint32		named[NNAMED];	/* how many of each kind of block the sweep named, for DEBUG1 */
+	uint32		named[SIFT_NBLK_KINDS];	/* how many of each kind of block the sweep named, for DEBUG1 */
 	const char *why;			/* why the sweep gave up */
 	MemoryContext cx;			/* what the sweep keeps */
-	MemoryContext open_cx;		/* the part being named: reset when its blocks are held */
 } Sweep;
 
-/* How the pages of a chain link: where the next block sits in the payload, and the flags that make a chain one the sweep cannot follow */
-typedef struct ChainSpec
-{
-	SiftPageType type;
-	uint32		magic;
-	bool		sum;			/* the checksum is kept (a page that is open keeps none) */
-	uint32		link_off;
-	int			flags_off;		/* the offset of a uint16 of flags in the payload, -1: none */
-	uint16		unsupported;
-} ChainSpec;
-
-static const ChainSpec SCOPE_DIR = {SIFT_PT_SCOPEDIR, SIFT_SCOPEDIR_MAGIC, true, offsetof(SiftScopeDirPageData, next_blk), -1, 0};
-static const ChainSpec L0_SLAB = {SIFT_PT_L0_SLAB, SIFT_L0_SLAB_MAGIC, false, offsetof(SiftL0SlabPageData, next_blk), offsetof(SiftL0SlabPageData, flags), SIFT_L0_SLAB_SHARD_DIR};
-static const ChainSpec PEND_DEL = {SIFT_PT_PEND_DEL, SIFT_PEND_DEL_MAGIC, false, offsetof(SiftPendDelPageData, next_blk), offsetof(SiftPendDelPageData, flags), SIFT_PEND_DEL_SHARD_DIR};
-
-static bool
-give_up(Sweep *s, const char *why)
-{
-	s->why = why;
-	return false;
-}
-
 static void
-hold(Sweep *s, int kind, BlockNumber start, uint32 nblocks)
+hold(Sweep *s, SiftF2BlockKind kind, BlockNumber start, uint32 nblocks)
 {
 	if (nblocks > 0 && s->held.n > 0)
 	{
@@ -128,439 +72,11 @@ hold(Sweep *s, int kind, BlockNumber start, uint32 nblocks)
 	s->named[kind] += nblocks;
 }
 
-static void
-hold_extents(Sweep *s, int kind, const SiftExtent *ext, int n)
-{
-	for (int i = 0; i < n; i++)
-		hold(s, kind, ext[i].start, ext[i].nblocks);
-}
-
-static void
-hold_blocks(Sweep *s, int kind, const BlockNumber *blk, int n)
-{
-	for (int i = 0; i < n; i++)
-		hold(s, kind, blk[i], 1);
-}
-
-/* A copy of the page when it is a page of the type with the magic (and, for sum, a good checksum), else NULL: a reference to a page that is not what it says ends the sweep */
-static Page
-read_page(Relation rel, BlockNumber blk, SiftPageType type, uint32 magic, bool sum)
-{
-	Page		copy;
-	Buffer		buf;
-
-	if (blk >= RelationGetNumberOfBlocks(rel))
-		return NULL;
-	copy = palloc(BLCKSZ);
-	buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
-	memcpy(copy, BufferGetPage(buf), BLCKSZ);
-	UnlockReleaseBuffer(buf);
-	if (PageIsNew(copy) || !sift_page_layout_ok(copy) || SiftPageGetOpaque(copy)->type != type || *(uint32 *) SiftPageGetData(copy) != magic || (sum && !sift_page_sum_ok(copy)))
-	{
-		pfree(copy);
-		return NULL;
-	}
-	return copy;
-}
-
-/* Every page of a chain, from head on, held; false when a page is not of the chain, the chain loops or a page says it is one the sweep cannot follow */
 static bool
-hold_chain(Sweep *s, int kind, BlockNumber head, const ChainSpec *c)
+give_up(Sweep *s, const char *why)
 {
-	uint32		limit = RelationGetNumberOfBlocks(s->rel);
-
-	for (BlockNumber blk = head; blk != InvalidBlockNumber;)
-	{
-		Page		p = read_page(s->rel, blk, c->type, c->magic, c->sum);
-
-		if (p == NULL || limit-- == 0)
-			return give_up(s, "a chain page is not what its link says, or the chain loops");
-		if (c->flags_off >= 0 && (*(uint16 *) (SiftPageGetData(p) + c->flags_off) & c->unsupported) != 0)
-			return give_up(s, "a chain is a shard directory");
-		hold(s, kind, blk, 1);
-		memcpy(&blk, SiftPageGetData(p) + c->link_off, sizeof(blk));
-		CHECK_FOR_INTERRUPTS();
-		pfree(p);
-	}
-	return true;
-}
-
-static void
-hold_slab_page(void *ctx, BlockNumber blk, const char *pg)
-{
-	hold(ctx, SiftPageGetOpaque((Page) pg)->type == SIFT_PT_PEND_DEL ? NAMED_PEND : NAMED_SLAB, blk, 1);
-}
-
-/* The micro-slab of a partition: a chain, or a shard directory with the chains of its shards */
-static bool
-hold_slab(Sweep *s, const SiftPartitionEntry *e)
-{
-	if (e->l0_slab_blk == InvalidBlockNumber || !sift_l0_slab_is_dir(s->rel, e->part_id, e->l0_slab_blk))
-		return hold_chain(s, NAMED_SLAB, e->l0_slab_blk, &L0_SLAB);
-	sift_l0_dir_pages_frozen(s->rel, e->part_id, e->l0_slab_blk, hold_slab_page, s);
-	return true;
-}
-
-/* A page of the directory of the partitions with its level, held */
-static bool
-hold_dir_page(Sweep *s, BlockNumber blk, uint32 level, Page *out)
-{
-	Page		p = read_page(s->rel, blk, SIFT_PT_PARTDIR, SIFT_PARTDIR_MAGIC, true);
-	const SiftPartDirPageData *d = p != NULL ? (const SiftPartDirPageData *) SiftPageGetData(p) : NULL;
-	Size		esz = level == 0 ? sizeof(SiftPartitionEntry) : sizeof(SiftPartDirKey);
-
-	if (d == NULL || d->level != level || d->nentries == 0)
-		return give_up(s, "a page of the directory of the partitions is not the level it was named as");
-	if (d->nentries > (level == 0 ? SIFT_PARTDIR_LEAF_CAP : SIFT_PARTDIR_INT_CAP) || SiftPageGetUsed(p) < sizeof(SiftPartDirPageData) + d->nentries * esz)
-		return give_up(s, "a page of the directory of the partitions names more entries than it holds");
-	hold(s, NAMED_DIR, blk, 1);
-	*out = p;
-	return true;
-}
-
-/* The pages of the directory of the partitions: the root, the interior pages under it and the leaves */
-static bool
-hold_tree(Sweep *s, BlockNumber blk, uint32 level)
-{
-	Page		p;
-	const SiftPartDirKey *k;
-	int			n;
-
-	if (level > SIFT_PARTDIR_MAX_LEVEL)
-		return give_up(s, "the directory of the partitions has more levels than the format");
-	if (!hold_dir_page(s, blk, level, &p))
-		return false;
-	if (level == 0)
-		return true;
-	k = (const SiftPartDirKey *) (SiftPageGetData(p) + sizeof(SiftPartDirPageData));
-	n = ((const SiftPartDirPageData *) SiftPageGetData(p))->nentries;
-	for (int i = 0; i < n; i++)
-		if (!hold_tree(s, k[i].child_blk, level - 1))
-			return false;
-	return true;
-}
-
-/* A part is opened in a context of its own, which hold_opened resets: the sweep keeps the blocks of every part, not the header page and the lists of each */
-static void
-open_part_begin(Sweep *s)
-{
-	MemoryContextSwitchTo(s->open_cx);
-}
-
-/* The blocks of the part opened after open_part_begin: its header, extent lists and stream, or the packed page that holds its header */
-static void
-hold_opened(Sweep *s, int kind, const SiftPart *part)
-{
-	SiftExtent *ext;
-	int			n;
-
-	MemoryContextSwitchTo(s->cx);
-	if (part->is_packed)
-		sift_fsm_extvec_add(&s->packed, part->header_blk, 1, InvalidFullTransactionId);
-	else
-	{
-		ext = sift_part_blocks(part, &n);
-		hold_extents(s, kind, ext, n);
-		pfree(ext);
-	}
-	MemoryContextReset(s->open_cx);
-}
-
-/* The extents of the wide values a sift_table keeps beside its parts (a text, jsonb or array value over the wide threshold): named by the granules that refer to them */
-static SiftF2Store *
-wide_store(const Sweep *s)
-{
-	SiftF2Store *store = sift_f2_store_open(s->rel);
-
-	return store->host->reclaim_dead_blobs != NULL ? store : NULL;
-}
-
-/* The extents collected in the part's context, held in the sweep's */
-static void
-hold_wide(Sweep *s, const SiftExtVec *wide)
-{
-	MemoryContextSwitchTo(s->cx);
-	hold_extents(s, NAMED_WIDE, wide->ext, wide->n);
-	MemoryContextReset(s->open_cx);
-}
-
-static void
-hold_part_wide(Sweep *s, SiftF2Store *store, const SiftPartDesc *d, uint32 part_id)
-{
-	SiftExtVec	wide = {0};
-	SiftF2PartPin *pin;
-
-	open_part_begin(s);
-	pin = sift_f2_pin_hold(sift_f2_pin_open(s->rel, store, d, part_id));
-	sift_part_wide_extents(s->rel, store, pin, &wide);
-	sift_f2_pin_unhold(pin);
-	hold_wide(s, &wide);
-}
-
-static bool
-hold_delta(Sweep *s, const SiftColDeltaAnchor *a, uint32 part_id)
-{
-	SiftColDeltaDiskReader disk = {.rel = s->rel,.part_id = part_id};
-	SiftColDeltaPageReader reader = sift_col_delta_disk_reader(&disk);
-	SiftColDeltaChain chain;
-	SiftExtent *ext;
-	int			n;
-
-	if (!sift_col_delta_anchor_has_chain(a))
-		return true;
-	if (sift_col_delta_chain_read(a, &reader, &chain) != NULL)
-		return give_up(s, "a column delta chain is not what its anchor says");
-	ext = sift_col_delta_chain_extents(&chain, &n);
-	hold_extents(s, NAMED_DELTA, ext, n);
-	pfree(ext);
-	sift_col_delta_chain_free(&chain);
-	return true;
-}
-
-static bool
-hold_part(Sweep *s, const SiftPartDesc *d, uint32 part_id)
-{
-	if (d->col_delta_blk != InvalidBlockNumber)
-	{
-		SiftColDeltaAnchor a = sift_col_delta_anchor_none();
-
-		if (d->col_delta_nblocks == 0 || d->col_delta_nblocks > SIFT_COL_DELTA_MAX_PAGES)
-			return give_up(s, "a part has an invalid column delta page count");
-		a.delta_head_blkno = d->col_delta_blk;
-		a.npages = d->col_delta_nblocks;
-		if (!hold_delta(s, &a, part_id))
-			return false;
-	}
-	if (d->dv_blk != InvalidBlockNumber)
-	{
-		SiftExtent *exts;
-		int			n = sift_dv_extents(s->rel, d, &exts);
-
-		hold_extents(s, NAMED_DV, exts, n);
-		pfree(exts);
-	}
-	if ((d->ext_flags & SIFT_PART_EXT_REMOTE) == 0)
-	{
-		SiftF2Store *wide = wide_store(s);
-
-		if (wide != NULL)
-			hold_part_wide(s, wide, d, part_id);
-		open_part_begin(s);
-		hold_opened(s, NAMED_PART, sift_part_open_desc(s->rel, d, part_id));
-	}
-	return true;
-}
-
-typedef struct SlabWideCtx
-{
-	Relation	rel;
-	SiftExtVec *wide;
-} SlabWideCtx;
-
-static void
-hold_slab_wide_cb(const SiftRowBuf *rb, int col, int row, void *arg)
-{
-	SlabWideCtx *ctx = arg;
-
-	if (rb->xpay != NULL && rb->xpay[col] != NULL && rb->xpay[col][row] != NULL)
-		sift_tbl_blob_release_ref(ctx->rel, rb->xpay[col][row], rb->xplen[col][row], ctx->wide);
-}
-
-/* The wide values the rows of the micro-slab refer to: they are written before the rows are, and a part takes the references over when the slab is flushed */
-static bool
-hold_slab_wide(Sweep *s, const SiftPartitionEntry *e)
-{
-	SiftF2Store *store = wide_store(s);
-	SiftExtVec	wide = {0};
-	SlabWideCtx ctx = {.rel = s->rel,.wide = &wide};
-	SiftRowBuf *rb;
-	BlockNumber *pages;
-	int			npages;
-
-	if (store == NULL || e->l0_slab_blk == InvalidBlockNumber)
-		return true;
-	open_part_begin(s);
-	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-	rb = sift_rowbuf_new(&store->spec);
-	sift_l0_slab_read(s->rel, e->part_id, e->l0_slab_blk, rb, &store->spec, InvalidSnapshot, &pages, &npages);
-	sift_rowbuf_visit_top_tag(rb, SIFT_COLTAG_WIDE_BLOB, 0, rb->n, hold_slab_wide_cb, &ctx);
-	sift_rowbuf_free(rb);
-	hold_wide(s, &wide);
-	return true;
-}
-
-/* The part list pages of the partition, then its parts, micro-slab, pending deletes and column delta chain */
-static bool
-hold_partition(Sweep *s, const SiftPartitionEntry *e)
-{
-	SiftPartDesc *parts;
-	SiftColDeltaAnchor a;
-	int			np;
-	uint32		listed = 0;
-
-	for (BlockNumber blk = e->manifest_blk; blk != InvalidBlockNumber;)
-	{
-		Page		p = read_page(s->rel, blk, SIFT_PT_PARTLIST, SIFT_PARTLIST_MAGIC, true);
-		const SiftPartListPageData *l = p != NULL ? (const SiftPartListPageData *) SiftPageGetData(p) : NULL;
-
-		if (l == NULL || l->part_id != e->part_id || l->nparts == 0 || (listed += l->nparts) > e->nparts)
-			return give_up(s, "a part list page is not the partition's");
-		hold(s, NAMED_LIST, blk, 1);
-		blk = l->next_blk;
-		pfree(p);
-	}
-	if (listed != e->nparts)
-		return give_up(s, "a partition lists other parts than its entry counts");
-	parts = sift_manifest_read_parts(s->rel, e, &np);
-	for (int i = 0; i < np; i++)
-		if (!hold_part(s, &parts[i], (uint32) e->part_id))
-			return false;
-	pfree(parts);
-	a = sift_manifest_read_col_delta(s->rel, e);
-	return hold_delta(s, &a, (uint32) e->part_id) && hold_slab(s, e) && hold_slab_wide(s, e) &&
-		hold_chain(s, NAMED_PEND, e->pend_del_blk, &PEND_DEL);
-}
-
-static bool
-hold_scopes(Sweep *s)
-{
-	int			n;
-	SiftManifestScopeRef *refs = sift_manifest_read_scopes(s->rel, &s->meta, &n);
-
-	if (s->meta.scope_dir_blk != InvalidBlockNumber)
-	{
-		if (!hold_chain(s, NAMED_SCOPE, s->meta.scope_dir_blk, &SCOPE_DIR))
-			return false;
-	}
-	for (int i = 0; i < n; i++)
-		if ((refs[i].flags & SIFT_SCOPEREF_HELD) && refs[i].header_blk != InvalidBlockNumber)
-		{
-			open_part_begin(s);
-			hold_opened(s, NAMED_SCOPE, sift_part_open(s->rel, refs[i].header_blk, refs[i].meta_gen, 0));
-		}
-	return true;
-}
-
-static bool
-hold_projections(Sweep *s)
-{
-	int			nrefs,
-				nb;
-	SiftManifestProjRef *refs;
-	BlockNumber *blk;
-
-	if (s->meta.nprojs == 0)
-		return true;
-	refs = sift_manifest_read_projs(s->rel, &s->meta, &nrefs);
-	blk = sift_proj_ref_dir_blocks(s->rel, &s->meta, &nb);
-	hold_blocks(s, NAMED_PROJ, blk, nb);
-	for (int i = 0; i < nrefs; i++)
-	{
-		SiftProjParts parts = sift_manifest_read_proj_parts(s->rel, &refs[i]);
-
-		blk = sift_proj_one_dir_blocks(s->rel, &refs[i], &nb);
-		hold_blocks(s, NAMED_PROJ, blk, nb);
-		for (int k = 0; k < parts.nparts; k++)
-		{
-			open_part_begin(s);
-			hold_opened(s, NAMED_PROJ, sift_part_open(s->rel, parts.parts[k].header_blk, parts.parts[k].part_gen, SIFT_PROJ_PART_ID));
-		}
-	}
-	return true;
-}
-
-/* The header of the key journal and the pages of its records */
-static bool
-hold_journal(Sweep *s)
-{
-	Page		p;
-	const SiftKeyJrnlHeader *h;
-
-	if (s->meta.jrnl_blk == InvalidBlockNumber)
-		return true;
-	p = read_page(s->rel, s->meta.jrnl_blk, SIFT_PT_KEYJRNL, SIFT_KJ_MAGIC, true);
-	h = p != NULL ? (const SiftKeyJrnlHeader *) SiftPageGetData(p) : NULL;
-	if (h == NULL || h->nslots != SIFT_KJ_SLOTS)
-		return give_up(s, "the key journal header is not what the metapage says");
-	hold(s, NAMED_JRNL, s->meta.jrnl_blk, 1);
-	hold_blocks(s, NAMED_JRNL, h->slot_blk, h->nslots);
-	return true;
-}
-
-/* The partitions: their directory pages and everything each of them holds */
-static bool
-hold_partitions(Sweep *s)
-{
-	SiftManifestRead mr;
-
-	int			ntier;
-	BlockNumber *tier = sift_manifest_tier_blocks(s->rel, &s->meta, &ntier);
-
-	hold_blocks(s, NAMED_TIER, tier, ntier);
-	if (tier != NULL)
-		pfree(tier);
-	if (!hold_tree(s, s->meta.partdir_root_blk, s->meta.partdir_level))
-		return false;
-	mr = sift_manifest_read_range(s->rel, NULL, NULL);
-	for (int i = 0; i < mr.n; i++)
-	{
-		sift_vacuum_delay_point();
-		if (!hold_partition(s, &mr.entries[i]))
-			return false;
-	}
-	return true;
-}
-
-/* The lists of the allocator with their pages, the queue, the pages of the chain of the slabs and the free blocks of every slab; the root and the slabs are copied */
-static void
-hold_allocator(Sweep *s)
-{
-	Buffer		buf = sift_blk_read(s->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	const SiftFsmMetaPageData *m;
-	ExtVec		pages = {0};
-
-	sift_fsm_check_root(s->rel, buf);
-	memcpy(s->root.data, BufferGetPage(buf), BLCKSZ);
-	s->slabs = sift_fsm_dir_read(s->rel, s->root.data, NULL);
-	UnlockReleaseBuffer(buf);
-	m = FSMM(s->root.data);
-	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
-		sift_fsm_walk_list(s->rel, m->class_head[k], k, &s->held, &pages);
-	sift_fsm_walk_list(s->rel, m->quarantine_head, SIFT_FSM_CLASS_QUEUE, &s->held, &pages);
-	for (Size i = 0; i < pages.n; i++)
-		hold(s, NAMED_LIST, pages.v[i].start, 1);
-	for (int p = 1; p < s->slabs.npages; p++)
-		hold(s, NAMED_LIST, s->slabs.blk[p], 1);
-	for (uint32 k = 0; k < s->slabs.n; k++)
-	{
-		const SiftFsmSlab *sl = s->slabs.slab[k];
-
-		for (uint32 b = 0, run = 0; b <= sl->nblocks; b++)
-		{
-			bool		free = b < sl->nblocks && (sl->free[b / 64] & (UINT64CONST(1) << (b % 64))) != 0;
-
-			if (free)
-				run++;
-			else if (run > 0)
-			{
-				hold(s, NAMED_FREE, sl->start + b - run, run);
-				run = 0;
-			}
-		}
-	}
-}
-
-static void
-sort_unique_packed(Sweep *s)
-{
-	Size		n = 0;
-
-	sift_fsm_ext_sort(&s->packed);
-	for (Size i = 0; i < s->packed.n; i++)
-		if (n == 0 || s->packed.v[n - 1].start != s->packed.v[i].start)
-			s->packed.v[n++] = s->packed.v[i];
-	for (Size i = 0; i < n; i++)
-		hold(s, NAMED_PART, s->packed.v[i].start, 1);
+	s->why = why;
+	return false;
 }
 
 /* Cuts [start, end) at the edges of the slabs: a metadata page goes back to its bitmap, a block of the data zone to a list, and one extent is never both */
@@ -592,7 +108,6 @@ orphan_runs(Sweep *s, ExtVec *out, uint64 *blocks)
 {
 	uint64		cur = 0;
 
-	sort_unique_packed(s);
 	sift_fsm_ext_sort(&s->held);
 	for (Size i = 0; i < s->held.n; i++)
 	{
@@ -774,13 +289,32 @@ sift_fsm_mark_clean_init(Relation rel)
 	remember_swept_clean(rel);
 }
 
+static void
+sweep_emit(void *ctx, SiftF2BlockKind kind, uint64 gen pg_attribute_unused(), BlockNumber start, uint32 nblocks)
+{
+	hold(ctx, kind, start, nblocks);
+}
+
 /* Names everything the relation holds; false (and why) when it holds something the sweep cannot name */
 static bool
 collect(Sweep *s)
 {
-	hold(s, NAMED_DIR, 0, SIFT_FSM_BLKNO + 1);
-	hold_allocator(s);
-	return hold_partitions(s) && hold_scopes(s) && hold_projections(s) && hold_journal(s);
+	SiftF2BlockWalk w = {
+		.rel = s->rel,
+		.meta = s->meta,
+		.emit = sweep_emit,
+		.ctx = s,
+		.strict = false,
+		.walk_free = true,
+		.emit_pool = false,
+		.keep_slabs = true,
+	};
+	bool		ok = sift_f2_walk_blocks(&w);
+
+	s->root = w.root;
+	s->slabs = w.slabs;
+	s->why = w.why;
+	return ok;
 }
 
 static struct
@@ -842,8 +376,9 @@ say_named(const Sweep *s, uint64 orphans)
 	StringInfoData buf;
 
 	initStringInfo(&buf);
-	for (int k = 0; k < NNAMED; k++)
-		appendStringInfo(&buf, "%s%s %u", k > 0 ? ", " : "", NAMED_LABEL[k], s->named[k]);
+	for (int k = 0; k < SIFT_NBLK_KINDS; k++)
+		if (s->named[k] > 0)
+			appendStringInfo(&buf, "%s%s %u", buf.len > 0 ? ", " : "", sift_f2_block_label((SiftF2BlockKind) k), s->named[k]);
 	ereport(DEBUG1, (errmsg("sift index \"%s\": the orphan sweep named %s; free and queued extents %zu; orphans %llu", RelationGetRelationName(s->rel), buf.data, (size_t) s->held.n, (unsigned long long) orphans)));
 	pfree(buf.data);
 }
@@ -851,8 +386,7 @@ say_named(const Sweep *s, uint64 orphans)
 static uint64
 sweep_locked(Relation rel)
 {
-	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel),.cx = CurrentMemoryContext,
-		.open_cx = sift_mem_allocset_create(CurrentMemoryContext, "sift orphan sweep part")};
+	Sweep		s = {.rel = rel,.meta = sift_col_meta_read(rel),.cx = CurrentMemoryContext};
 	ExtVec		orphans = {0};
 	uint64		blocks = 0;
 	uint32		hint = orphan_hint_read(rel);

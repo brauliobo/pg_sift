@@ -307,28 +307,32 @@ part_alloc(Relation rel, const SiftPartIn *in, uint64 npages, uint64 chunk, Sift
 static void
 part_abandon_quiet(Relation rel, const SiftPartIn *in, const SiftExtent *ext, int n, BlockNumber extlist, int nlisted, BlockNumber hdr_blk)
 {
+	if (extlist == InvalidBlockNumber)
+	{
+		sift_fsm_release_quiet(rel, ext, n, InvalidFullTransactionId);
+		if (hdr_blk != InvalidBlockNumber)
+			sift_fsm_release_blocks_quiet(rel, &hdr_blk, 1);
+		return;
+	}
 	SIFT_PG_TRY_QUIET();
 	{
-		if (n > 0 || extlist != InvalidBlockNumber)
-		{
-			BlockNumber *pages = NULL;
-			int			npages = 0;
-			SiftExtent *back;
+		BlockNumber *pages = NULL;
+		int			npages = 0;
+		SiftExtent *back;
 
-			if (extlist != InvalidBlockNumber)
-				(void) sift_extlist_read(rel, extlist, in->part_gen, in->part_id, nlisted, &pages, &npages);
-			back = palloc(Max(n + npages + 1, 1) * sizeof(SiftExtent));
-			if (n > 0)
-				memcpy(back, ext, n * sizeof(SiftExtent));
-			for (int i = 0; i < npages; i++)
-				back[n + i] = (SiftExtent) {pages[i], 1};
-			if (hdr_blk != InvalidBlockNumber)
-				back[n + npages++] = (SiftExtent) {hdr_blk, 1};
-			if (n + npages > 0)
-				sift_fsm_release(rel, back, n + npages, InvalidFullTransactionId);
-		}
-		else if (hdr_blk != InvalidBlockNumber)
-			sift_fsm_release(rel, &(SiftExtent) {hdr_blk, 1}, 1, InvalidFullTransactionId);
+		(void) sift_extlist_read(rel, extlist, in->part_gen, in->part_id, nlisted, &pages, &npages);
+		back = palloc(Max(n + npages + 1, 1) * sizeof(SiftExtent));
+		if (n > 0)
+			memcpy(back, ext, n * sizeof(SiftExtent));
+		for (int i = 0; i < npages; i++)
+			back[n + i] = (SiftExtent) {pages[i], 1};
+		if (hdr_blk != InvalidBlockNumber)
+			back[n + npages++] = (SiftExtent) {hdr_blk, 1};
+		if (n + npages > 0)
+			sift_fsm_release_quiet(rel, back, n + npages, InvalidFullTransactionId);
+		pfree(back);
+		if (pages != NULL)
+			pfree(pages);
 	}
 	SIFT_PG_CATCH_QUIET();
 	{

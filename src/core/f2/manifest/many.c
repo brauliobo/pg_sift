@@ -32,6 +32,8 @@ build_commit_many(Relation rel, Tree *t, Change *ch, BlkVec *created, void *arg)
 		hi = Max(hi, leaf);
 	}
 	sift_mf_read_leaves(rel, t, lo, hi - lo + 1, ch, 2);
+	if (a->n > 0)
+		ch->committed = a->edits[0].committed;
 	for (int i = 0; i < a->n; i++)
 		sift_mf_apply_edit(rel, t, ch, created, &a->edits[i]);
 	ch->release = a->release;

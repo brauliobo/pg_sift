@@ -30,6 +30,7 @@ mock_fsm_reclaim(Relation rel)
 
 #define sift_fsm_release mock_fsm_release
 #define sift_fsm_reclaim mock_fsm_reclaim
+#include "core/f2/block_walk.c"
 #include "core/f2/fsm/sweep.c"
 #undef sift_fsm_release
 #undef sift_fsm_reclaim
@@ -157,23 +158,27 @@ dir_page(uint32 level, uint32 n, uint32 used)
 }
 
 static void
+noop_emit(void *ctx pg_attribute_unused(), SiftF2BlockKind kind pg_attribute_unused(), uint64 gen pg_attribute_unused(),
+		  BlockNumber start pg_attribute_unused(), uint32 nblocks pg_attribute_unused())
+{
+}
+
+static void
 test_dir_page_bounds(void)
 {
 	RelationData rel = {0};
-	Sweep		s = {.rel = &rel};
+	SiftF2BlockWalk w = {.rel = &rel,.emit = noop_emit};
 	Page		p = NULL;
 
 	dir_page(0, 2, sizeof(SiftPartDirPageData) + 2 * sizeof(SiftPartitionEntry));
-	SIFT_CHECK(hold_dir_page(&s, 7, 0, &p) && p != NULL);
+	SIFT_CHECK(walk_dir_page(&w, 7, 0, &p) && p != NULL);
 	pfree(p);
 	dir_page(0, 2, sizeof(SiftPartDirPageData) + sizeof(SiftPartitionEntry));
-	SIFT_CHECKF(!hold_dir_page(&s, 7, 0, &p), "a leaf naming more entries than its bytes hold gives the sweep up");
+	SIFT_CHECKF(!walk_dir_page(&w, 7, 0, &p), "a leaf naming more entries than its bytes hold gives the sweep up");
 	dir_page(0, SIFT_PARTDIR_LEAF_CAP + 1, SIFT_PAGE_PAYLOAD);
-	SIFT_CHECKF(!hold_dir_page(&s, 7, 0, &p), "a leaf naming more entries than a leaf holds gives the sweep up");
+	SIFT_CHECKF(!walk_dir_page(&w, 7, 0, &p), "a leaf naming more entries than a leaf holds gives the sweep up");
 	dir_page(1, SIFT_PARTDIR_INT_CAP + 1, SIFT_PAGE_PAYLOAD);
-	SIFT_CHECKF(!hold_dir_page(&s, 7, 1, &p), "an interior page naming more keys than it holds gives the sweep up");
-	if (s.held.v != NULL)
-		pfree(s.held.v);
+	SIFT_CHECKF(!walk_dir_page(&w, 7, 1, &p), "an interior page naming more keys than it holds gives the sweep up");
 }
 
 static void

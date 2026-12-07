@@ -665,16 +665,9 @@ sift_mf_publish(Relation rel, Tree *t, Change *ch, BlkVec *created, volatile uin
 	PG_END_TRY();
 	if (nrel > first_batch)
 	{
-		SIFT_PG_TRY_QUIET();
-		{
-			sift_fsm_release(rel, rel_ext + first_batch, nrel - first_batch, FullTransactionIdFromU64(safexid_u64));
-		}
-		SIFT_PG_CATCH_QUIET();
-		{
-			FlushErrorState();
-			sift_fsm_note_orphans(&rel->rd_locator);
-		}
-		SIFT_PG_END_TRY_QUIET();
+		HOLD_INTERRUPTS();
+		sift_fsm_release_quiet(rel, rel_ext + first_batch, nrel - first_batch, FullTransactionIdFromU64(safexid_u64));
+		RESUME_INTERRUPTS();
 	}
 	*version = new_version;
 	return true;
@@ -698,26 +691,10 @@ sift_mf_free_created(Relation rel, BlkVec *created)
 void
 sift_mf_free_created_quiet(Relation rel, BlkVec *created)
 {
-	MemoryContext cx;
-	uint32		holdoff;
-
 	if (created->n == 0)
 		return;
-	cx = CurrentMemoryContext;
-	holdoff = InterruptHoldoffCount;
-	PG_TRY();
-	{
-		sift_mf_free_created(rel, created);
-	}
-	PG_CATCH();
-	{
-		InterruptHoldoffCount = holdoff;
-		MemoryContextSwitchTo(cx);
-		FlushErrorState();
-		sift_fsm_note_orphans(&rel->rd_locator);
-		created->n = 0;
-	}
-	PG_END_TRY();
+	sift_fsm_release_blocks_quiet(rel, created->v, created->n);
+	created->n = 0;
 }
 
 /* The pages that lock the partitions (one or two), in the order of their blocks and once each: backends that lock two partitions at once (a split, a merge) take them in one order, whatever the ids of the partitions */

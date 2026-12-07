@@ -48,8 +48,7 @@ sift_fsm_extvec_add(ExtVec *e, BlockNumber start, uint32 nblocks, FullTransactio
 int
 sift_fsm_ext_cmp(const void *a, const void *b)
 {
-	BlockNumber x = ((const SiftFsmExtent *) a)->start,
-				y = ((const SiftFsmExtent *) b)->start;
+	BlockNumber x = ((const SiftFsmExtent *) a)->start, y = ((const SiftFsmExtent *) b)->start;
 
 	return x < y ? -1 : x > y;
 }
@@ -66,11 +65,7 @@ sift_fsm_root_seal(Page page)
 }
 
 void
-sift_fsm_list_seal(Page page)
-{
-	SiftPageSetUsed(page, offsetof(SiftFsmPageData, ext) + FSMP(page)->nentries * sizeof(SiftFsmExtent));
-	sift_page_seal(page);
-}
+sift_fsm_list_seal(Page page) { SiftPageSetUsed(page, offsetof(SiftFsmPageData, ext) + FSMP(page)->nentries * sizeof(SiftFsmExtent)); sift_page_seal(page); }
 
 /* The smallest class that holds nblocks */
 static int
@@ -130,7 +125,6 @@ Buffer
 sift_fsm_lock_root(Relation rel)
 {
 	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_EXCLUSIVE);
-
 	sift_fsm_check_root(rel, buf);
 	return buf;
 }
@@ -148,16 +142,10 @@ read_list_page(Relation rel, BlockNumber blk, uint16 size_class, int mode)
 }
 
 Buffer
-sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class)
-{
-	return read_list_page(rel, blk, size_class, BUFFER_LOCK_EXCLUSIVE);
-}
+sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class) { return read_list_page(rel, blk, size_class, BUFFER_LOCK_EXCLUSIVE); }
 
 Buffer
-sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 size_class)
-{
-	return read_list_page(rel, blk, size_class, BUFFER_LOCK_SHARE);
-}
+sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 size_class) { return read_list_page(rel, blk, size_class, BUFFER_LOCK_SHARE); }
 
 void
 sift_fsm_init_list_page(Page page, uint16 size_class, uint16 flags, BlockNumber next)
@@ -207,11 +195,7 @@ xlog_release_own(FsmCtx *c, SiftXlog *x)
 }
 
 void
-sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x)
-{
-	sift_xlog_finish(x);
-	xlog_release_own(c, x);
-}
+sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x) { sift_xlog_finish(x); xlog_release_own(c, x); }
 
 void
 sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
@@ -485,16 +469,11 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 static void
 ctx_catch_close(FsmCtx *c, uint32 holdoff)
 {
-	SiftXlog	none = {0};
-
-	sift_xlog_catch_release(&none, holdoff, c->buf0);
+	sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, c->buf0);
 }
 
 void
-sift_fsm_ctx_close(FsmCtx *c)
-{
-	UnlockReleaseBuffer(c->buf0);
-}
+sift_fsm_ctx_close(FsmCtx *c) { UnlockReleaseBuffer(c->buf0); }
 
 SiftExtent
 sift_fsm_alloc(Relation rel, uint32 nblocks)
@@ -608,9 +587,7 @@ sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
 	{
 		uint32		top = (uint32) Min(nblocks, SIFT_FSM_MAX_EXTENT);
 		uint64		spare = (uint64) (max - n) - eof_extents(nblocks);
-		int			cls = sift_fsm_class_floor(top),
-					k = spare > 0 ? find_class(&c, cls) : SIFT_FSM_NCLASSES,
-					small = -1;
+		int			cls = sift_fsm_class_floor(top), k = spare > 0 ? find_class(&c, cls) : SIFT_FSM_NCLASSES, small = -1;
 
 		if (k == SIFT_FSM_NCLASSES && spare > 0 && (small = reuse_class(&c, nblocks, cls, max - n, &k)) >= 0)
 			cls = small;
@@ -742,13 +719,6 @@ sift_fsm_alloc_meta_page(Relation rel)
 	return blk;
 }
 
-static void
-reserve_release(FsmCtx *c, int n)
-{
-	if (!sift_fsm_release_room(c->rel, n))
-		sift_fsm_queue_new_tail(c);
-}
-
 /* Room in the queue for n, made under block 0 shared (a new tail is one record under block 1, which a release under block 0 exclusive waits for): block 0 is exclusive only to grow the slabs */
 void
 sift_fsm_prepare_release(Relation rel, int n)
@@ -772,23 +742,47 @@ sift_fsm_prepare_release(Relation rel, int n)
 	sift_fsm_ctx_close(&c);
 }
 
-void
-sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
+static void
+release_loop(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid)
 {
-	FsmCtx		c = sift_fsm_ctx_open(rel);
-
 	while (n > 0)
 	{
 		int			take = Min(n, (int) SIFT_FSM_PAGE_CAP);
-		SiftXlog	x;
 
-		reserve_release(&c, take);
-		x = sift_xlog_start(rel);
-		sift_fsm_release_in(rel, &x, ext, take, safexid);
-		sift_xlog_done(&x);
+		if (!sift_fsm_release_room(c->rel, take))
+			sift_fsm_queue_new_tail(c);
+		*x = sift_xlog_start(c->rel);
+		sift_fsm_release_in(c->rel, x, ext, take, safexid);
+		sift_xlog_done(x);
 		ext += take;
 		n -= take;
 	}
+}
+
+void
+sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
+{
+	uint32		holdoff;
+	FsmCtx		c;
+	SiftXlog	x = {0};
+
+	if (n <= 0)
+		return;
+	holdoff = InterruptHoldoffCount;
+	c = sift_fsm_ctx_open(rel);
+	PG_TRY();
+	{
+		release_loop(&c, &x, ext, n, safexid);
+	}
+	PG_CATCH();
+	{
+		if (x.n > 0 || x.state != NULL)
+			sift_xlog_catch_release(&x, holdoff, c.buf0);
+		else
+			ctx_catch_close(&c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	sift_fsm_ctx_close(&c);
 }
 
@@ -957,8 +951,7 @@ SiftTailShrinkResult
 sift_fsm_tail_shrink(Relation rel, bool relocated)
 {
 	SiftTailShrinkResult res = {0};
-	BlockNumber new_hw,
-				nblocks;
+	BlockNumber new_hw, nblocks;
 	FullTransactionId standby;
 	FsmCtx		c;
 

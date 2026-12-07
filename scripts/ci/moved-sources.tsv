@@ -1182,3 +1182,5 @@ src/agg/cost/card.c	src/agg/cost/price.c
 src/agg/plan/all_rewrite.c	src/agg/plan/flat_rewrite.c	
 src/agg/plan/lateral_inline.c	src/agg/plan/flat_rewrite.c	
 src/col/am/options_test.c	src/col/am/options.c	
+src/core/f2/block_walk.c	src/col/f2/check_blocks.c	
+src/core/f2/block_walk.c	src/core/f2/fsm/sweep.c	

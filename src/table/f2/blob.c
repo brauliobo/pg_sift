@@ -8,6 +8,7 @@
 #include "core/damage.h"
 #include "core/f2/bulk_io.h"
 #include "core/f2/bulk_run.h"
+#include "core/f2/fsm/fsm.h"
 #include "core/f2/meta.h"
 #include "core/page_io.h"
 
@@ -129,22 +130,6 @@ take_pages(const SiftExtent *ext, int *e, uint32 *off, uint64 npages, SiftExtent
 	return n;
 }
 
-/* The extents of a stage whose write failed, which nothing names, go back to the allocator; when that fails too, the next VACUUM sweeps them */
-static void
-give_back(Relation rel, const SiftExtent *ext, int n)
-{
-	PG_TRY();
-	{
-		sift_fsm_release(rel, ext, n, InvalidFullTransactionId);
-	}
-	PG_CATCH();
-	{
-		sift_fsm_note_orphans(&rel->rd_locator);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
-}
-
 /* The values that do not fit in their reference, in one stream of extents taken at once and cut in their order: one allocation and full batches of pages for the whole stage */
 static void
 write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uint64 npages)
@@ -188,7 +173,9 @@ write_values(Relation rel, const SiftRowBuf *rb, WideValue *vals, int nvals, uin
 		FlushErrorState();
 		if (run != NULL)
 			sift_bulk_run_abort(run);
-		give_back(rel, ext, next);
+		HOLD_INTERRUPTS();
+		sift_fsm_release_quiet(rel, ext, next, InvalidFullTransactionId);
+		RESUME_INTERRUPTS();
 		ReThrowError(err);
 	}
 	PG_END_TRY();
