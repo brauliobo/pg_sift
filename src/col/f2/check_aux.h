@@ -18,6 +18,8 @@ typedef struct SiftAuxPart
 	const SiftGranuleDesc *dir;
 	const SiftKeySpec *km_spec;	/* the key of the marks, of the sort order of the part; NULL: it sorts by no such key */
 	const uint32 *dict_n;		/* the strings of the dictionary of the part of each column (0: none), NULL: the part has no dictionary */
+	uint16		nderived;
+	uint32		derived_n[2];
 } SiftAuxPart;
 
 /* SEC_SCHEMA of the part: its columns, its sort order and, for a sift_table, the identity of each column (NULL for a column index) */

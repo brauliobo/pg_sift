@@ -150,6 +150,22 @@ sift_part_dicts(Relation rel, const SiftPart *cpart)
 	return out;
 }
 
+/* The strings of the dictionary of the part of each column (0: none), NULL when the part has no dictionary: what the codes of its pre-aggregates lie below */
+uint32 *
+sift_part_dict_strings(Relation rel, const SiftPart *part)
+{
+	const SiftPartDicts *ds = sift_part_dicts(rel, part);
+	uint32	   *n;
+
+	if (ds == NULL)
+		return NULL;
+	n = palloc0(Max(part->hdr.ncols, 1) * sizeof(uint32));
+	for (int i = 0; i < ds->n; i++)
+		if (ds->d[i].kind == SIFT_DICT_KIND_STR)
+			n[ds->dir[i].col] = ds->dir[i].n;
+	return n;
+}
+
 /* The strings of a dictionary of the part are distinct and in byte order, as the codes of its chunks and the pruning of its zones need them */
 static void
 str_dict_ascends(Relation rel, const SiftPart *part, const SiftPartDict *d)

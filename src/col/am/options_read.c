@@ -2,6 +2,7 @@
  * col/am/options_read.c - how an index reads its reloptions (am_col_amoptions put them in the rd_options of the index) and the checks of an ALTER of them
  */
 #include "postgres.h"
+#include "col/f2/lookup/decl.h"
 #include "access/reloptions.h"
 #include "access/table.h"
 #include "col/am/int.h"
@@ -147,6 +148,7 @@ sift_col_alter_reconcile(Relation index)
 	heap = sift_col_open_heap_briefly(index, AccessShareLock, "resolve its connections and scopes");
 	sift_conn_route_alter(heap, index);
 	sift_scope_alter(heap, index);
+	sift_list_lookup_ddl(index);
 	table_close(heap, NoLock);
 	if (sift_col_rel(index)->stale && (ops->take_leaves == NULL || !ops->take_leaves(index)))
 		sift_lane_alter_refuse(index, "column definitions");

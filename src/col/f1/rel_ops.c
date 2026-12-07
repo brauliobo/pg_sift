@@ -286,6 +286,7 @@ sift_f1_alter_check(Relation index, Datum before)
 		return;
 	}
 	sift_col_alter_reconcile(index);
+	sift_list_lookup_format1(index);
 }
 
 void

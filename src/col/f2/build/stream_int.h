@@ -43,6 +43,8 @@ typedef struct PointStreamCol
 	uint32		cap;
 } PointStreamCol;
 
+#include "col/f2/lookup/build.h"
+
 struct SiftPartStreamWriter
 {
 	SiftF2Build *bs;
@@ -111,6 +113,7 @@ struct SiftPartStreamWriter
 	/* Preagg, col_stats, key_marks, skip, point_dir, kll */
 	bool		want_preagg;
 	SiftPreaggBuild *pa;
+	SiftDerivedListBuild *derived;
 	uint32		pa_cap;
 	SiftColStatsBuilder *col_stats;
 	SiftKeySpec km_spec;

@@ -9,6 +9,7 @@
 #include "col/f2/compact/adopt.h"
 #include "col/f2/compact/dead.h"
 #include "col/f2/compact/hybrid.h"
+#include "col/f2/lookup/decl.h"
 #include "col/f2/compact/merge.h"
 #include "col/f2/compact/par.h"
 #include "col/f2/compact/reorder.h"
@@ -599,7 +600,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	out_level = keep_level ? level : Min(level + 1, SIFT_MAX_PART_LEVEL);
 	res->nparts_in = ngens;
 	reorder = !slice && !join_only && sift_compact_should_reorder(at, ngens);
-	if (!reorder && !slice && !mapped && !folds_any(fold, at, ngens) &&
+	if (!sift_list_lookup_option(rel) && !reorder && !slice && !mapped && !folds_any(fold, at, ngens) &&
 		sift_compact_join_parts_at_level(rel, part_id, at, ngens, spec, cut, bounds_hold, hc->horizon, keep_level, rel_ext, nrel, res, &joined))
 	{
 		*out = memcpy(palloc(sizeof(SiftPartDesc)), &joined, sizeof(SiftPartDesc));
@@ -616,7 +617,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	for (int i = 0; i < ngens; i++)
 		if (in[i].dead.unsettled)
 			return false;
-	if (!keep_dead && !reorder && !slice && !mapped && !folds_any(fold, at, ngens) && out_level >= SIFT_MAX_PART_LEVEL &&
+	if (!sift_list_lookup_option(rel) && !keep_dead && !reorder && !slice && !mapped && !folds_any(fold, at, ngens) && out_level >= SIFT_MAX_PART_LEVEL &&
 		(spec->nsort == 0 || sift_compact_hybrid_parts_disjoint(at, ngens)) &&
 		(par = par_written(rel, part_id, in, sift_compact_key_order(at, ngens), ngens, cut, bounds_hold, hc, res, rel_ext, nrel, out, nout)) != SIFT_COMPACT_PAR_OFF)
 		return par == SIFT_COMPACT_PAR_DONE;
@@ -624,7 +625,7 @@ write_outputs(Relation rel, uint64 part_id, CompactIn *in, int ngens, const Sift
 	deads = palloc(Max(ngens, 1) * sizeof(SiftCompactDead));
 	for (int i = 0; i < ngens; i++)
 		deads[i] = in[i].dead;
-	if (!keep_dead && !slice && !mapped && !folds_any(fold, at, ngens) && out_level >= SIFT_MAX_PART_LEVEL &&
+	if (!sift_list_lookup_option(rel) && !keep_dead && !slice && !mapped && !folds_any(fold, at, ngens) && out_level >= SIFT_MAX_PART_LEVEL &&
 		sift_compact_hybrid_write(rel, part_id, at, opened, remap, deads, ngens, spec, cut, bounds_hold, hc, slack, mem, res, rel_ext, nrel, out, nout))
 		return true;
 	for (int i = 0; i < ngens; i++)

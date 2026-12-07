@@ -408,7 +408,7 @@ sift_compact_par_write(Relation rel, uint64 part_id, const SiftPartDesc *in, con
 	if (cap > MaxAllocSize / sizeof(SiftPartDesc) || slot_size(cap) > MaxAllocSize / nshares)
 		return SIFT_COMPACT_PAR_OFF;
 	ldr = sift_par_enter(false);
-	if (!sift_par_setup(ldr, "sift_compact_par_worker", (int) n - 1, shared_size(nin), mul_size(slot_size(cap), nshares), false))
+	if (!sift_par_setup(ldr, "sift_compact_par_worker", (int) n - 1, shared_size(nin), mul_size(slot_size(cap), nshares), NULL))
 		return SIFT_COMPACT_PAR_OFF;
 	sh = ldr->shared;
 	*sh = (CompactParShared) {.common = {index ? InvalidOid : RelationGetRelid(rel), index ? RelationGetRelid(rel) : InvalidOid, false},.part_id = (uint32) part_id,.bounds_hold = bounds_hold,

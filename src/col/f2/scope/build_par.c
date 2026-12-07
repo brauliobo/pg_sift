@@ -603,7 +603,7 @@ launch(SiftF2ScopePar *par, const ParShared *hdr, const SiftScopeDimPlan *dim_pl
 	int			np;
 
 	ldr->snapshot = RegisterSnapshot(par->snap);
-	if (!sift_par_setup(ldr, "sift_f2_scope_par_worker", par->nworkers, size, mul_size(sizeof(uint64), par->nworkers + 1), true))
+	if (!sift_par_setup(ldr, "sift_f2_scope_par_worker", par->nworkers, size, mul_size(sizeof(uint64), par->nworkers + 1), ldr->snapshot))
 		return false;
 	sh = ldr->shared;
 	fill(par, sh, &probe, dim_plan);

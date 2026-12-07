@@ -1,0 +1,171 @@
+\pset format unaligned
+SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
+SET max_parallel_maintenance_workers = 0;
+CREATE TABLE t_entities (entity_id int PRIMARY KEY, etype text);
+CREATE TABLE t_lmap (
+  id int PRIMARY KEY, etype text, cat text, sub text, mapped_cat text, mapped_sub text, scope_ids int[]
+);
+CREATE TABLE t_facts (id int PRIMARY KEY, entity_id int, event_date date, doc jsonb);
+CREATE INDEX t_lmap_key ON t_lmap (etype, cat, sub);
+INSERT INTO t_entities VALUES (1, 'a');
+INSERT INTO t_lmap VALUES
+  (1, 'a', 'x', 'a', 'z', 'a', NULL),
+  (2, 'a', 'y', 'b', 'z', 'b', '{}'),
+  (3, 'a', 'x', 'a', 'ignored', 'a', '{1}'),
+  (4, 'a', 'x', 'a', NULL, 'a', '{}');
+\set paths 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}'
+SELECT $$doc.items: entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub) where COALESCE(scope_ids, '{}'::int[]) = '{}'::int[] AND mapped_cat IS NOT NULL bypass doc.mapped$$ AS lookup \gset
+SET sift.test_create_format1 = on;
+CREATE INDEX t_missing ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'lookup');
+ERROR:  list_lookup requires Format 2
+HINT:  Use a Format 2 index for list_lookup.
+SET sift.test_create_format1 = off;
+CREATE INDEX t_missing ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'lookup');
+ERROR:  list_lookup: t_entities has no Format 2 key journal
+HINT:  Create a non-partial sift_col index with track_changes on an integer primary key.
+CREATE INDEX t_entities_journal ON t_entities USING sift_col (entity_id) WITH (track_changes = 'entity_id');
+CREATE INDEX t_lmap_journal ON t_lmap USING sift_col (id) WITH (track_changes = 'id');
+CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = 'doc.items: bad -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat) -> (mapped_cat)');
+ERROR:  list_lookup: invalid foreign key, list, element key or bypass leaf
+CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = 'doc.items: entity_id -> t_entities(entity_id, etype) | t_lmap(etype, cat=cat) -> (mapped_cat) where random() > 0');
+ERROR:  list_lookup WHERE must be immutable and reference only lookup columns
+CREATE FUNCTION pg_temp.derived(regclass)
+  RETURNS TABLE(cat text, facts bigint, sum_of_avgs double precision, bins int[], current boolean, has_enum boolean)
+  AS '$libdir/pg_sift', 'sift_test_derived_list' LANGUAGE C STRICT;
+CREATE INDEX t_facts_col ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', buckets = 'doc.items[].score: [4, 8]', list_lookup = :'lookup');
+SELECT count(*) AS problems FROM sift.check('t_facts_col');
+problems
+0
+(1 row)
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+cells
+0
+(1 row)
+ALTER INDEX t_facts_col SET (list_lookup = :'lookup');
+ALTER INDEX t_facts_col SET (list_lookup =
+  'doc.items: entity_id -> t_entities(entity_id, bad) | t_lmap(etype, cat=cat) -> (mapped_cat)');
+ERROR:  list_lookup: column t_entities.bad does not exist
+ALTER INDEX t_facts_col RESET (list_lookup);
+SELECT count(*) AS parents FROM pg_depend
+WHERE classid = 'pg_class'::regclass AND objid = 't_facts_col'::regclass
+  AND refclassid = 'pg_class'::regclass AND refobjid IN (
+    't_entities'::regclass, 't_lmap'::regclass, 't_entities_journal'::regclass, 't_lmap_journal'::regclass
+  );
+parents
+0
+(1 row)
+ALTER INDEX t_facts_col SET (list_lookup = :'lookup');
+INSERT INTO t_facts VALUES
+  (1, 1, '2024-01-01', '{"items":[{"cat":"x","sub":"a","pol":"p","score":2},{"cat":"y","sub":"b","pol":"n","score":10}]}'),
+  (2, 1, '2024-01-01', '{"mapped":null,"items":[{"cat":"b","sub":"c","pol":"p","score":9}]}'),
+  (3, 1, '2024-01-01', '{"items":[{"cat":"missing","sub":"a","pol":"p","score":1}]}'),
+  (4, 1, '2024-01-01', '{"items":[]}');
+INSERT INTO t_facts SELECT i, entity_id, event_date, doc FROM t_facts CROSS JOIN generate_series(5, 36) i WHERE id = 1;
+REINDEX INDEX t_facts_col;
+SELECT count(*) AS problems FROM sift.check('t_facts_col');
+problems
+0
+(1 row)
+SELECT * FROM pg_temp.derived('t_facts_col') ORDER BY cat;
+cat|facts|sum_of_avgs|bins|current|has_enum
+b|1|9|{0,0,0,0,1}|t|t
+z|33|198|{0,0,33,0,0}|t|t
+|1|1|{1,0,0,0,0}|t|t
+(3 rows)
+CREATE EXTENSION pg_sift_test;
+SELECT done FROM sift._test_f2_compact('t_facts_col', 1, NULL,
+  (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('t_facts_col', 1, NULL)), false, true);
+done
+t
+(1 row)
+SELECT * FROM pg_temp.derived('t_facts_col') ORDER BY cat;
+cat|facts|sum_of_avgs|bins|current|has_enum
+b|1|9|{0,0,0,0,1}|t|t
+z|33|198|{0,0,33,0,0}|t|t
+|1|1|{1,0,0,0,0}|t|t
+(3 rows)
+DROP EXTENSION pg_sift_test;
+CREATE INDEX t_facts_mapped ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'lookup') WHERE id = 2;
+CREATE INDEX t_facts_unmapped ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'lookup') WHERE id = 3;
+CREATE INDEX t_facts_empty_list ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'lookup') WHERE id = 4;
+SELECT name, (SELECT count(*) FROM sift.check(name::regclass)) AS problems
+FROM (VALUES ('t_facts_mapped'), ('t_facts_unmapped'), ('t_facts_empty_list')) AS tests(name)
+ORDER BY name;
+name|problems
+t_facts_empty_list|0
+t_facts_mapped|0
+t_facts_unmapped|0
+(3 rows)
+BEGIN;
+UPDATE t_lmap SET mapped_sub = 'c' WHERE id = 1;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+f
+(1 row)
+COMMIT;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+f
+(1 row)
+REINDEX INDEX t_facts_col;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+t
+(1 row)
+BEGIN;
+INSERT INTO t_lmap VALUES (5, 'a', 'x', 'a', 'duplicate', 'a', '{}');
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+f
+(1 row)
+COMMIT;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+f
+(1 row)
+REINDEX INDEX t_facts_col;
+SELECT count(*) AS problems FROM sift.check('t_facts_col');
+problems
+0
+(1 row)
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+cells
+0
+(1 row)
+DELETE FROM t_lmap WHERE id = 5;
+DROP INDEX t_lmap_key;
+REINDEX INDEX t_facts_col;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+t
+(1 row)
+BEGIN;
+DELETE FROM t_entities WHERE entity_id = 1;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+f
+(1 row)
+COMMIT;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+f
+(1 row)
+REINDEX INDEX t_facts_col;
+SELECT bool_and(current) AS current FROM pg_temp.derived('t_facts_col');
+current
+t
+(1 row)
+SELECT count(*) AS problems FROM sift.check('t_facts_col');
+problems
+0
+(1 row)
+DROP TABLE t_facts, t_lmap, t_entities;

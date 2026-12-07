@@ -37,7 +37,7 @@ typedef struct SiftKeyJrnlHeader
 	uint32		flags;
 	TransactionId trim;			/* the records of the transactions from this id on are complete */
 	uint32		witness[2];		/* the identities of the triggers (core/track_hear.h) the journal was made under */
-	uint32		pad;
+	TransactionId baseline_xid;
 	uint64		lineage;
 	BlockNumber slot_blk[SIFT_KJ_SLOTS];
 } SiftKeyJrnlHeader;
@@ -75,7 +75,7 @@ extern bool sift_f2_journal_on(Relation index);
  * The journal of the index, made when the identities of the triggers it was made under are not the ones now (a new lineage, the records start at the next transaction id): the caller holds the
  * writers of the table out (ShareLock on it). The index must track a key column that is an int2, int4 or int8.
  */
-extern uint64 sift_f2_journal_make(Relation heap, Relation index);
+extern uint64 sift_f2_journal_make(Relation heap, Relation index, bool drained);
 /* Whether the index has the journal its table's triggers feed: a connection to it needs no lock of the table */
 extern bool sift_f2_journal_ready(Relation heap, Relation index);
 /* ... made for a connection when it is not ready: the caller locked the table in ShareLock before the index (col/f2/connect.c) */
@@ -87,6 +87,7 @@ extern void sift_f2_journal_ended(Oid index, AttrNumber att, Relation heap, Heap
 extern void sift_f2_journal_added(Relation index);
 /* Writes what the transaction holds (at its commit and before it reads a journal) */
 extern void sift_f2_journal_flush(void);
+extern SiftConnWhy sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp);
 
 /* VACUUM and maintenance: drops the records of aborted transactions and those older than SIFT_KJ_AGE_MAX, raising the trim first */
 extern void sift_f2_journal_trim(Relation index);

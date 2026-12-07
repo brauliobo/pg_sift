@@ -180,7 +180,7 @@ sift_f2_connect_build(Relation heap, Relation index)
 	if (!wanted && (origin = sift_col_swap_origin(heap, index, false)) != InvalidOid)
 		wanted = sift_conn_children(origin) != NIL;
 	if (wanted && sift_col_track_on(index))
-		(void) sift_f2_journal_make(heap, index);
+		(void) sift_f2_journal_make(heap, index, false);
 	each_parent(heap, index, &enable_journals);
 }
 

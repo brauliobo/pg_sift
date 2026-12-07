@@ -791,6 +791,13 @@ col/f2/pin_win.h
 col/f2/point_dir.c
 col/f2/point_dir.h
 col/f2/point_dir_test.c
+col/f2/lookup/build.c
+col/f2/lookup/build.h
+col/f2/lookup/decl.c
+col/f2/lookup/decl.h
+col/f2/lookup/read.c
+col/f2/lookup/sec.h
+col/f2/lookup/test.c
 col/f2/preagg/decl.c
 col/f2/preagg/delta.c
 col/f2/preagg/delta.h

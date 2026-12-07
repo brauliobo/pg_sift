@@ -111,6 +111,28 @@ The same option is read by `sift.table_set_option(tbl, 'preagg', ...)` on a Form
 
 The workers of a parallel aggregate over a `sift_col` index answer granules from the cubes as the serial scan does. A table part answers once it is sealed (`VACUUM (FREEZE)` or maintenance), under a snapshot of a transaction that is not serializable. A granule with at most 64 dead rows (and under 5% of its rows) from deletes, updates, pending deletes or staged deletes is corrected from its cube; one with more, one patched by a column delta, a float sum over dead rows and a `count(DISTINCT)` over dead rows are scanned in the same plan. A parallel aggregate over a `sift_table` is not planned.
 
+### Derived List Keys (`list_lookup`)
+
+A Format 2 column index can store per-fact list cubes whose grouping keys are
+resolved through two journaled tables. The declaration names the shredded list,
+its index foreign key, the entity key and attribute, and the lookup keys and
+outputs.
+
+```text
+list_lookup = 'doc.items: entity_id -> t_entities(entity_id, etype) |
+  t_lmap(etype, cat=cat, sub=sub) -> (mapped_cat, mapped_sub)
+  where COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[] AND mapped_cat IS NOT NULL
+  bypass doc.mapped'
+```
+
+Both tables need a non-partial Format 2 index with `track_changes` on an
+integer primary key. The declaration enables their key journals. The optional
+`where` expression reads only the lookup row and must be immutable. The optional
+`bypass` path names a top-level key whose presence preserves the element's
+original keys. A missing match yields NULL. Multiple qualifying matches for a
+key suppress the derived section for the part. The section records both journal
+stamps, and `sift.check` validates its dictionaries and cubes.
+
 ## 4. Shredding `JSONB` Columns (`paths`)
 
 Declare typed paths inside `JSONB` columns so `Sift Aggregate` evaluates `payload->>'channel'`, `(payload->>'discount')::float8`, `@>`, `?`, and `jsonb_array_elements()` directly on compressed columns.

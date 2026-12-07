@@ -391,7 +391,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 				continue;
 			if (!sift_preagg_v2_cells_fit(ncubes, ng, cells, &dist, cells[k].len / csize) ||
 				(budgeted && !(explicit_cube
-							   ? sift_preagg_v2_exempt_fits(&budget, budget.used[0] + budget.used[1], bytes)
+							   ? sift_preagg_v2_exempt_fits(&budget, bytes)
 							   : sift_preagg_v2_fits(&budget, elements, bytes))))
 			{
 				cells[k].len = at;
@@ -399,7 +399,7 @@ sift_hybrid_splice_preagg(const SiftHybridCtx *hx, const SiftHybridOutGran *gran
 				dir[g].flags |= SIFT_GDESC_PREAGG_SKIP;
 			}
 			else
-				budget.used[elements] += bytes;
+				sift_preagg_budget_use(&budget, explicit_cube, elements, bytes);
 		}
 		first[k][ng] = (uint32) (cells[k].len / csize);
 	}

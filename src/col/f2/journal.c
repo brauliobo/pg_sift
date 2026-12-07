@@ -581,7 +581,7 @@ new_lineage(void)
 }
 
 static void
-fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h)
+fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h, bool drained)
 {
 	bool		ok[2];
 
@@ -589,13 +589,14 @@ fill_header(Relation heap, Relation index, SiftKeyJrnlHeader *h)
 	h->version = SIFT_KJ_VERSION;
 	h->nslots = SIFT_KJ_SLOTS;
 	h->lineage = new_lineage();
-	h->trim = ReadNextTransactionId();
+	h->baseline_xid = drained ? GetTopTransactionId() : InvalidTransactionId;
+	h->trim = drained ? GetLatestSnapshot()->xmin : ReadNextTransactionId();
 	if (!track_state(heap, index, ok, h->witness) || (!(ok[0] && ok[1]) && !sift_col_swap_witness(heap, index, h->witness)))
 		memset(h->witness, 0, sizeof(h->witness));
 }
 
 uint64
-sift_f2_journal_make(Relation heap, Relation index)
+sift_f2_journal_make(Relation heap, Relation index, bool drained)
 {
 	SiftKeyJrnlHeader h = {0};
 	SiftNewPageLog log = SIFT_NEWLOG_BEGIN(index);
@@ -603,7 +604,7 @@ sift_f2_journal_make(Relation heap, Relation index)
 
 	check_key(heap, index);
 	have = read_header(index, &h);
-	fill_header(heap, index, &h);
+	fill_header(heap, index, &h, drained);
 	if (have)
 	{
 		SiftXlog	x = sift_xlog_start(index);
@@ -652,7 +653,7 @@ sift_f2_journal_enable(Relation heap, Relation index)
 	if (sift_f2_journal_ready(heap, index))
 		return;
 	Assert(CheckRelationLockedByMe(heap, ShareLock, true));
-	(void) sift_f2_journal_make(heap, index);
+	(void) sift_f2_journal_make(heap, index, true);
 }
 
 /* ---- reading: the verdicts of col/f1/conn/conn.h ---- */
@@ -664,7 +665,7 @@ aged(TransactionId xmin)
 }
 
 static SiftConnWhy
-journal_for(Relation heap, Relation index, Snapshot snap, SiftKeyJrnlHeader *h)
+journal_for(Relation heap, Relation index, Snapshot snap, bool latest, SiftKeyJrnlHeader *h)
 {
 	if (snap->snapshot_type != SNAPSHOT_MVCC || IsolationIsSerializable() || !TransactionIdIsNormal(snap->xmin) || RecoveryInProgress() ||
 		(IsParallelWorker() && TransactionIdIsValid(GetTopTransactionIdIfAny())))
@@ -672,6 +673,10 @@ journal_for(Relation heap, Relation index, Snapshot snap, SiftKeyJrnlHeader *h)
 	sift_f2_journal_flush();
 	if (!sift_col_track_on(index) || !read_header(index, h))
 		return SIFT_CONN_NO_JOURNAL;
+	/* A snapshot that sees the journal initializer sees every writer it drained before making the journal. */
+	if (TransactionIdIsNormal(h->baseline_xid) && !aged(h->baseline_xid) &&
+		(TransactionIdIsCurrentTransactionId(h->baseline_xid) ? !latest : XidInMVCCSnapshot(h->baseline_xid, snap)))
+		return SIFT_CONN_TRIMMED;
 	return complete(heap, index, h) ? SIFT_CONN_OK : SIFT_CONN_NOT_COMPLETE;
 }
 
@@ -681,11 +686,11 @@ trimmed(TransactionId trim, TransactionId xmin)
 	return TransactionIdIsNormal(trim) && TransactionIdPrecedes(xmin, trim);
 }
 
-static SiftConnWhy
-f2_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp)
+SiftConnWhy
+sift_f2_journal_take(Relation heap, Relation index, Snapshot snap, bool latest, SiftConnStamp *stamp)
 {
 	SiftKeyJrnlHeader h;
-	SiftConnWhy why = journal_for(heap, index, snap, &h);
+	SiftConnWhy why = journal_for(heap, index, snap, latest, &h);
 
 	if (why != SIFT_CONN_OK)
 		return why;
@@ -696,9 +701,15 @@ f2_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp)
 }
 
 static SiftConnWhy
+f2_take(Relation heap, Relation index, Snapshot snap, SiftConnStamp *stamp)
+{
+	return sift_f2_journal_take(heap, index, snap, false, stamp);
+}
+
+static SiftConnWhy
 vouch(Relation heap, Relation index, const SiftConnStamp *stamp, Snapshot snap, SiftKeyJrnlHeader *h)
 {
-	SiftConnWhy why = journal_for(heap, index, snap, h);
+	SiftConnWhy why = journal_for(heap, index, snap, false, h);
 
 	if (why != SIFT_CONN_OK)
 		return why;

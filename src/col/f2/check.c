@@ -111,28 +111,12 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
  * The auxiliary sections a reader trusts once their checksum matches, checked whole (col/f2/check_aux.h) and the row versions its granules need, then the skipping indexes, the delete vector and
  * the address sections. The key marks are of the sort order of the part (spec), which its writer kept them in.
  */
-/* The strings of the dictionary of the part of each column (0: none), NULL when the part has no dictionary: what the codes of its pre-aggregates lie below */
-static uint32 *
-part_dict_strings(Relation rel, const SiftPart *part)
-{
-	const SiftPartDicts *ds = sift_part_dicts(rel, part);
-	uint32	   *n;
-
-	if (ds == NULL)
-		return NULL;
-	n = palloc0(Max(part->hdr.ncols, 1) * sizeof(uint32));
-	for (int i = 0; i < ds->n; i++)
-		if (ds->d[i].kind == SIFT_DICT_KIND_STR)
-			n[ds->dir[i].col] = ds->dir[i].n;
-	return n;
-}
-
 static void
 check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, const SiftPart *part, uint32 part_id, const uint16 *granule_rows)
 {
 	SiftKeySpec km;
 	const SiftAuxPart ap = {.ngranules = part->hdr.ngranules,.ncols = part->hdr.ncols,.km_spec = sift_f2_part_key_spec(spec, &km) ? &km : NULL,
-		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL,.dict_n = part_dict_strings(rel, part)};
+		.dir = part->hdr.ngranules > 0 ? sift_part_granule_dir(rel, part) : NULL,.dict_n = sift_part_dict_strings(rel, part)};
 	const char *err;
 
 	sift_part_dicts_verify(rel, part);

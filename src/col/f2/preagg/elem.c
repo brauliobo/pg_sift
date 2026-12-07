@@ -313,7 +313,7 @@ attach_elem_enum(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPrea
 						cd->ndims > 3 ? cd->dim_leaf[3] : -1}, cd->ndims);
 	if (el < 0)
 		return;
-	cd->flags |= SIFT_PCUBE_ELEM_ENUM;
+	cd->flags |= SIFT_PCUBE_ELEM_ENUM | (cd->bin_meas ? SIFT_PCUBE_ELEM_ENUM_NN : 0);
 	cd->enum_leaf = (uint16) el;
 }
 
@@ -511,6 +511,94 @@ date_time_leaf(const SiftRows *rows, int nf_leaf, int ent_leaf)
 		nonnull++;
 	}
 	return nonnull > 0 ? c : -1;
+}
+
+bool
+sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int fk, int month, int nout, const int *raw)
+{
+	const int	first = rows->ncols - nout;
+	const int	group1 = rows->cols[first].group1;
+	const uint8 flags = SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT;
+	const int	enum_exclude[2] = {raw[0], raw[1]};
+	const int	enum_leaf = pick_enum_leaf(rows, dicts, group1, enum_exclude, lengthof(enum_exclude));
+	int			dist[SIFT_PREAGG_MAX_DIST];
+	int			ndist = sift_pag_derived_dist(rows, dicts, first, dist);
+	struct
+	{
+		int			leaf;
+		uint8		kind;
+		uint32		card;
+	} best[PAG_MAP_ROW_DIMS] = {{0}};
+
+	plan->ncols = rows->ncols;
+	for (int n = 1; n <= nout; n++)
+	{
+		const int	dims[4] = {fk, month, first, first + 1};
+		const uint8 kinds[4] = {SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PDIM_DICT32, SIFT_PDIM_DICT32};
+
+		if (month >= 0)
+			add_cube_group(rows, plan, flags, group1, dims, kinds, n + 2, n == 1 ? 4096 : 8192, NULL, 0);
+		add_cube_group(rows, plan, flags, group1, dims + 2, kinds + 2, n, 4096, dist, ndist);
+	}
+	plan->exempt = (UINT64_C(1) << plan->ncubes) - 1;
+	for (int c = 0; month >= 0 && c < first; c++)
+	{
+		const SiftColIn *col = &rows->cols[c];
+		uint32		card;
+		uint8		kind;
+
+		if (c == fk || c == month || col->group1 || col->eoff || col->promo || col->scale)
+			continue;
+		if (col->kind == SIFT_CELL_INT)
+		{
+			card = sift_pag_sample_distinct(col, rows->nrows, 64);
+			kind = SIFT_PDIM_INT64;
+		}
+		else if (sift_pag_dict_codes_kept(col, dicts[c]))
+		{
+			card = dicts[c]->n;
+			kind = SIFT_PDIM_DICT32;
+		}
+		else
+			continue;
+		if (card == 0 || card > 64)
+			continue;
+		for (int i = 0; i < lengthof(best); i++)
+			if (best[i].card == 0 || card < best[i].card)
+			{
+				memmove(&best[i + 1], &best[i], (lengthof(best) - i - 1) * sizeof(best[0]));
+				best[i].leaf = c;
+				best[i].kind = kind;
+				best[i].card = card;
+				break;
+			}
+	}
+	for (int i = 0; i < lengthof(best) && best[i].card; i++)
+	{
+		const int leaf = best[i].leaf;
+		const uint8 kind = best[i].kind;
+
+		add_cube_group(rows, plan, flags, group1, (int[]) {fk, month, leaf, first},
+					   (uint8[]) {SIFT_PDIM_INT64, SIFT_PDIM_MONTH, kind, SIFT_PDIM_DICT32}, 4, 4096, NULL, 0);
+		if (nout == 2)
+		{
+			add_cube_group(rows, plan, flags, group1, (int[]) {fk, leaf, first, first + 1},
+						   (uint8[]) {SIFT_PDIM_INT64, kind, SIFT_PDIM_DICT32, SIFT_PDIM_DICT32}, 4, 4096, NULL, 0);
+			add_cube_group(rows, plan, flags, group1, (int[]) {month, leaf, first, first + 1},
+						   (uint8[]) {SIFT_PDIM_MONTH, kind, SIFT_PDIM_DICT32, SIFT_PDIM_DICT32}, 4, 4096, &fk, 1);
+		}
+	}
+	for (int i = 0; i < plan->ncubes; i++)
+	{
+		SiftPreaggCubeDesc *cd = &plan->cube[i];
+
+		if (enum_leaf >= 0)
+		{
+			cd->flags |= SIFT_PCUBE_ELEM_ENUM | (cd->bin_meas ? SIFT_PCUBE_ELEM_ENUM_NN : 0);
+			cd->enum_leaf = enum_leaf;
+		}
+	}
+	return plan->ncubes != 0;
 }
 
 static void

@@ -291,7 +291,7 @@ load_ring_start(Load *ld, Relation rel, SiftTblRel *st)
 	(void) GetCurrentTransactionId();
 	old = MemoryContextSwitchTo(ld->cxt);
 	ldr = sift_par_enter(false);
-	if (!sift_par_setup(ldr, "sift_tbl_load_ring_worker", nworkers, head + nslots * cap, sizeof(uint64), false))
+	if (!sift_par_setup(ldr, "sift_tbl_load_ring_worker", nworkers, head + nslots * cap, sizeof(uint64), NULL))
 	{
 		MemoryContextSwitchTo(old);
 		UnlockPage(rel, SIFT_LOAD_LOCK_BLKNO, ShareLock);

@@ -38,9 +38,9 @@ extern SiftParLeader *sift_par_enter(bool concurrent);
 
 /*
  * Creates the context of the function `worker` of pg_sift for nworkers workers, and its memory. False, with the context ended, when there is no
- * memory for it. ship_snapshot: the snapshot of a concurrent build goes to the workers.
+ * memory for it. A supplied snapshot is sent to the workers.
  */
-extern bool sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared_size, Size parts_size, bool ship_snapshot);
+extern bool sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared_size, Size parts_size, Snapshot snapshot);
 
 /* Testing: the workers the last sift_par_launch of the session started (sift.test_par_workers; a test sets it to 0 before the build: a serial build leaves it) */
 extern PGDLLIMPORT int sift_test_par_workers;

@@ -28,6 +28,7 @@
 #include "col/f1/conn/conn.h"
 #include "col/f2/compact/epoch.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/lookup/decl.h"
 #include "col/scope/scope.h"
 #include "col/shred/shred.h"
 #include "core/cmp.h"
@@ -393,6 +394,9 @@ sift_col_init(void)
 	add_string_reloption(col_relopt_kind, "connect",
 						 "connects this index to the sift_col index of the table it joins: 'fk -> [schema.]parent(key)' names the column of this index that holds the parent key, the parent table (in the schema of this index's table when not qualified) and its key column; the parent columns that queries read come from the parent's own index. The parent index (the one that tracks the key) keeps a journal of the keys its updates and deletes end, and this index depends on it, so DROP INDEX of the parent index needs CASCADE (column format minor 44, which only 4.3 and later read); the key is an int2, int4 or int8 column (default none)",
 						 "", sift_col_validate_connect, ShareUpdateExclusiveLock);
+	add_string_reloption(col_relopt_kind, "list_lookup",
+							 "Format 2.0: derive list keys through journaled relations",
+							 NULL, sift_list_lookup_validate, AccessExclusiveLock);
 	add_string_reloption(col_relopt_kind, "scope",
 						 "Declares that the rows of this index are also cut by a key they reach through a table of (member, scope) pairs: 'key_name: fk -> [schema.]relation(member, scope_key) [cols(..)] [max_multiplicity(n)]' names the derived key, the column of this index that holds the member key, the relation (in the schema of this index's table when not qualified) and its two integer columns, which a btree covers (unique, or not: a pair may then be several rows); several scopes are separated by ';' (4 at most). The index depends on that btree, so DROP INDEX of it needs CASCADE; 'off' or RESET removes the declaration (column format minor 45, which only 5.0 and later read; default none)",
 						 "", sift_col_validate_scope, ShareUpdateExclusiveLock);
@@ -452,6 +456,7 @@ static const relopt_parse_elt col_relopt_tab[] = {
 	{"track_changes", RELOPT_TYPE_STRING, offsetof(SiftColOptions, track_changes)},
 	{"connect", RELOPT_TYPE_STRING, offsetof(SiftColOptions, connect)},
 	{"scope", RELOPT_TYPE_STRING, offsetof(SiftColOptions, scope)},
+	{"list_lookup", RELOPT_TYPE_STRING, offsetof(SiftColOptions, list_lookup)},
 	{"projection", RELOPT_TYPE_STRING, offsetof(SiftColOptions, projection)},
 };
 

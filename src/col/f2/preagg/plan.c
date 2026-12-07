@@ -424,6 +424,20 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 	return nedist;
 }
 
+int
+sift_pag_derived_dist(const SiftRows *rows, const SiftDictEnc *const *dicts, int ncols, int *dist)
+{
+	ColInfo    *info = palloc0_array(ColInfo, ncols);
+	int			dir[2] = {0, rows->nrows};
+	int			n;
+
+	for (int c = 0; c < ncols; c++)
+		col_info(rows, dicts, c, &info[c]);
+	n = bucket_dist(rows, info, ncols, dir, 1, dist);
+	pfree(info);
+	return n;
+}
+
 static bool
 plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gstart, int ng, SiftPreaggPlan *plan)
 {

@@ -176,7 +176,7 @@ colb_btree_build_par(Relation heap, Relation index, IndexInfo *info, const BtPla
 	if (snapshot != NULL)
 		ldr->snapshot = snapshot;
 	if (!sift_par_setup(ldr, "sift_col_btree_worker", nworkers, offsetof(BtShared, keys) + keybytes,
-						mul_size(sift_colp_part_size(segcap), nworkers + 1), true))
+						mul_size(sift_colp_part_size(segcap), nworkers + 1), ldr->snapshot))
 		return NULL;
 	sh = ldr->shared;
 	*sh = (BtShared) {.common = {RelationGetRelid(heap), RelationGetRelid(index), info->ii_Concurrent}, .btree = plan->btree,

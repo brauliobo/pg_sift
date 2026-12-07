@@ -25,7 +25,7 @@ check_places(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, ui
 }
 
 static void
-check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, const SiftPreaggCubeDesc *cube, uint64 len)
+check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, const SiftPreaggCubeDesc *cube, uint64 len, int nvirtual)
 {
 	if (hdr->magic != SIFT_PREAGG_MAGIC || hdr->version != SIFT_PREAGG_VERSION || hdr->ncubes < 1 || hdr->ncubes > SIFT_PREAGG_MAX_CUBES || hdr->ngranules != part->hdr.ngranules)
 		CORRUPT(rel, part, "its header");
@@ -39,7 +39,8 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 			cd->gran_dir_off % sizeof(uint32) != 0 || (uint64) cd->gran_dir_off + ((uint64) hdr->ngranules + 1) * sizeof(uint32) > len || cd->cells_off > len)
 			CORRUPT(rel, part, "a cube");
 		for (int d = 0; d < cd->ndims; d++)
-			if (cd->dim_leaf[d] >= part->hdr.ncols)
+			if (cd->dim_leaf[d] >= part->hdr.ncols &&
+				(cd->dim_leaf[d] < SIFT_DERIVED_LEAF_BASE || cd->dim_leaf[d] >= SIFT_DERIVED_LEAF(nvirtual) || cd->dim_kind[d] != SIFT_PDIM_DICT32))
 				CORRUPT(rel, part, "a dimension of a cube");
 		for (int m = 0; m < cd->nmeasures; m++)
 			if (cd->meas_leaf[m] >= part->hdr.ncols)
@@ -47,31 +48,46 @@ check_cubes(Relation rel, const SiftPart *part, const SiftPreaggSecHdr *hdr, con
 		for (int d = 0; d < cd->ndistinct; d++)
 			if (cd->dist_leaf[d] >= part->hdr.ncols)
 				CORRUPT(rel, part, "a distinct column of a cube");
+		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) && (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) || !cd->bin_meas))
+			CORRUPT(rel, part, "non-null enum counts without a bucketed enum cube");
 		if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) &&
 			(!(cd->flags & SIFT_PCUBE_PER_FACT) || cd->enum_leaf >= part->hdr.ncols))
 			CORRUPT(rel, part, "an enum column of a cube");
 	}
 }
 
+static void
+preagg_read(Relation rel, const SiftPreaggPart *pp, uint64 off, uint64 len, void *out)
+{
+	sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, pp->sec_tag), pp->sec_base + off, len, out);
+}
+
+SiftPreaggPart *
+sift_preagg_part_open_embedded(Relation rel, const SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, tag);
+	SiftPreaggPart *pp = palloc0(sizeof(SiftPreaggPart));
+
+	pp->part = part;
+	pp->sec_tag = tag;
+	pp->sec_base = off;
+	pp->sec_len = len;
+	if (len < sizeof(pp->hdr) || !sift_range_within(off, len, sec->len))
+		CORRUPT(rel, part, "its size");
+	preagg_read(rel, pp, 0, sizeof(pp->hdr), &pp->hdr);
+	check_places(rel, part, &pp->hdr, len);
+	preagg_read(rel, pp, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc), pp->cube);
+	check_cubes(rel, part, &pp->hdr, pp->cube, len, nvirtual);
+	pp->read = palloc0_array(SiftPreaggRead, pp->hdr.ncubes);
+	return pp;
+}
+
 SiftPreaggPart *
 sift_preagg_part_open(Relation rel, const SiftPart *part)
 {
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_PREAGG);
-	SiftPreaggPart *pp;
 
-	if (sec == NULL)
-		return NULL;
-	pp = palloc0(sizeof(SiftPreaggPart));
-	pp->part = part;
-	pp->sec_len = sec->len;
-	if (sec->len < sizeof(pp->hdr))
-		CORRUPT(rel, part, "its size");
-	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(pp->hdr), &pp->hdr);
-	check_places(rel, part, &pp->hdr, sec->len);
-	sift_part_read_section_bytes(rel, part, sec, pp->hdr.cubes_off, pp->hdr.ncubes * sizeof(SiftPreaggCubeDesc), pp->cube);
-	check_cubes(rel, part, &pp->hdr, pp->cube, sec->len);
-	pp->read = palloc0_array(SiftPreaggRead, pp->hdr.ncubes);
-	return pp;
+	return sec ? sift_preagg_part_open_embedded(rel, part, SEC_PREAGG, 0, sec->len, 0) : NULL;
 }
 
 /* [base + off, + len) lies within a section of slen bytes, by comparisons that cannot wrap */
@@ -84,7 +100,6 @@ sec_within(uint64 base, uint64 off, uint64 len, uint64 slen)
 void
 sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g, SiftPreaggGran *out)
 {
-	const SiftSecDirEntry *sec = sift_part_section(pp->part, SEC_PREAGG);
 	const SiftPreaggCubeDesc *cd;
 	SiftPreaggRead *r;
 	uint32		size;
@@ -102,7 +117,7 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		Size		bytes = ((Size) pp->hdr.ngranules + 1) * sizeof(uint32);
 
 		r->dir = MemoryContextAlloc(GetMemoryChunkContext(pp->read), bytes);
-		sift_part_read_section_bytes(rel, pp->part, sec, cd->gran_dir_off, bytes, r->dir);
+		preagg_read(rel, pp, cd->gran_dir_off, bytes, r->dir);
 	}
 	if (!sift_pag_gran_cells_ok(cd, r->dir, g, pp->sec_len))
 		CORRUPT(rel, pp->part, "the cells of a granule");
@@ -117,7 +132,7 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 		return;
 	if (len > PREAGG_SPAN_BYTES)
 	{
-		sift_part_read_section_bytes(rel, pp->part, sec, from, len, out->cells);
+		preagg_read(rel, pp, from, len, out->cells);
 		return;
 	}
 	if (r->cells == NULL)
@@ -134,7 +149,7 @@ sift_preagg_gran_read(Relation rel, const SiftPreaggPart *pp, int cube, uint32 g
 				break;
 			end = next;
 		}
-		sift_part_read_section_bytes(rel, pp->part, sec, from, end - from, r->cells);
+		preagg_read(rel, pp, from, end - from, r->cells);
 		r->from = from;
 		r->to = end;
 	}
@@ -151,7 +166,7 @@ sift_preagg_dist_read(Relation rel, const SiftPreaggPart *pp, const SiftPreaggDi
 	if (pp->hdr.dist_off == 0 || !sec_within(pp->hdr.dist_off, ref->off, ref->len, pp->sec_len) || !AllocSizeIsValid(ref->len))
 		CORRUPT(rel, pp->part, "a set of distinct values");
 	out = palloc(ref->len);
-	sift_part_read_section_bytes(rel, pp->part, sift_part_section(pp->part, SEC_PREAGG), pp->hdr.dist_off + ref->off, ref->len, out);
+	preagg_read(rel, pp, pp->hdr.dist_off + ref->off, ref->len, out);
 	return out;
 }
 
@@ -221,7 +236,7 @@ sift_preagg_dist_values(const SiftPreaggDistRef *ref, const uint8 *bytes, int64 
 static bool
 same_cube(const SiftPreaggCubeDesc *a, const SiftPreaggCubeDesc *b)
 {
-	return ((a->flags ^ b->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) == 0 &&
+	return ((a->flags ^ b->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) == 0 &&
 		(!(a->flags & SIFT_PCUBE_ELEM_ENUM) || a->enum_leaf == b->enum_leaf) &&
 		a->ndims == b->ndims && a->nmeasures == b->nmeasures && a->ndistinct == b->ndistinct && a->max_groups_per_gran == b->max_groups_per_gran &&
 		memcmp(a->dim_leaf, b->dim_leaf, sizeof(a->dim_leaf)) == 0 && memcmp(a->dim_kind, b->dim_kind, sizeof(a->dim_kind)) == 0 &&
@@ -309,7 +324,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 			CORRUPT(rel, src[i], "its size");
 		check_places(rel, src[i], hdr, slen);
 		cd = (const SiftPreaggCubeDesc *) (sec + hdr->cubes_off);
-		check_cubes(rel, src[i], hdr, cd, slen);
+		check_cubes(rel, src[i], hdr, cd, slen, 0);
 		if (i == 0)
 		{
 			h0 = *hdr;
@@ -343,6 +358,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 			{
 				const uint32 *pf = (const uint32 *) (sec + cd[k].gran_dir_off);
 				const bool	elements = (cd[k].flags & SIFT_PCUBE_ELEMENTS) != 0;
+				const bool	exempt = sift_preagg_cube_declared(decl, &cd[k]);
 				const uint32 csize = sift_pag_cell_size(&cd[k]);
 				const uint64 at = cells[k].len,
 							dat = dist.len;
@@ -353,8 +369,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 					continue;
 				bytes = copy_cells(rel, src[i], sec, slen, &cd[k], pf, g, &cells[k], &dist);
 				if (!sift_preagg_v2_cells_fit(h0.ncubes, ng, cells, &dist, at / csize + (pf[g + 1] - pf[g])) ||
-					(i > 0 && !(sift_preagg_cube_declared(decl, &cd[k])
-								? sift_preagg_v2_exempt_fits(&budget, budget.used[0] + budget.used[1], bytes)
+					(i > 0 && !(exempt ? sift_preagg_v2_exempt_fits(&budget, bytes)
 								: sift_preagg_v2_fits(&budget, elements, bytes))))
 				{
 					cells[k].len = at;
@@ -362,7 +377,7 @@ sift_preagg_v2_join(Relation rel, SiftPart *const *src, int n, SiftGranuleDesc *
 					dir[goff + g].flags |= SIFT_GDESC_PREAGG_SKIP;
 				}
 				else
-					budget.used[elements] += bytes;
+					sift_preagg_budget_use(&budget, exempt, elements, bytes);
 			}
 		}
 		goff += hdr->ngranules;

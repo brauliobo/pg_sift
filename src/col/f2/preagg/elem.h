@@ -24,4 +24,7 @@ extern void sift_pag_add_elem_cubes(const SiftRows *rows, const struct SiftDictE
  */
 extern void sift_pag_add_map_row_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, const int *cand_dims, const uint8 *cand_kinds, int ncand, const int *dist, int ndist);
 
+extern int sift_pag_derived_dist(const SiftRows *rows, const SiftDictEnc *const *dicts, int ncols, int *dist);
+extern bool sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int fk, int month, int nout, const int *raw);
+
 #endif							/* SIFT_PREAGG_ELEM_H */

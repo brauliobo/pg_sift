@@ -10,6 +10,7 @@
 #include "lib/stringinfo.h"
 #include "utils/memutils.h"
 
+#include "col/f2/build/int.h"
 #include "col/f2/build/stream_int.h"
 #include "col/f2/compact/compact.h"
 #include "col/granule/int.h"
@@ -259,6 +260,7 @@ sift_stream_flush_granule(SiftPartStreamWriter *w)
 		w->dir[g].flags |= SIFT_GDESC_HAS_PREAGG |
 			(sift_preagg_v2_add_granule(w->pa, g, w->gcols, cnt, gi.dicts, w->granule_enc.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
 	}
+	sift_derived_list_add(w->derived, g, w->gcols, cnt, gi.dicts, w->granule_enc.len);
 	w->tid_min = g == 0 ? w->dir[g].tid_min : Min(w->tid_min, w->dir[g].tid_min);
 	w->tid_max = g == 0 ? w->dir[g].tid_max : Max(w->tid_max, w->dir[g].tid_max);
 	sift_granule_summarize(g, cnt, nc, &gi, w->gcols, w->granule_enc.data,
@@ -523,6 +525,7 @@ sift_part_stream_begin(SiftF2Build *bs, int part_idx, const SiftBuildSharedCodec
 	w->has_km_spec = sift_f2_rel_key_spec(f, &w->km_spec);
 	if (w->has_km_spec)
 		w->km_builder = sift_key_marks_begin(&w->km_spec, true);
+	w->derived = f->spec.preagg ? sift_derived_list_begin(w->rel, f->ncols, f->spec.sort_cols, f->spec.nsort, f->spec.preagg_decl, &bs->derived) : NULL;
 	w->want_preagg = f->spec.preagg;
 	if (w->want_preagg)
 	{
@@ -598,6 +601,7 @@ sift_part_stream_free(SiftPartStreamWriter *w)
 		sift_bulk_end(&w->fallback_w);
 		w->fallback_open = false;
 	}
+	sift_derived_list_abort(w->derived);
 	freed = MemoryContextMemAllocated(w->cx, true);
 	if (w->gbuf != NULL)
 	{

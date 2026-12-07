@@ -19,6 +19,7 @@
 
 #include "col/f2/f2.h"
 #include "col/f2/heap_probe.h"
+#include "col/f2/lookup/decl.h"
 #include "col/pg.h"
 #include "col/f2/agg/colstat.h"
 #include "col/f2/build/int.h"
@@ -188,6 +189,7 @@ write_part_rb(BuildState *bs, SiftRowBuf *rb, uint32 flags)
 	sift_rowbuf_cluster(rb, &bs->f->spec, SIFT_BUILD_TIER);
 	rows = sift_rowbuf_rows(rb, cols, &bs->f->spec);
 	rows.part_flags = flags;
+	rows.derived = &bs->derived;
 	/* STOR[STOR-WAL-02]: enable bulk_tail on F2 build (32-page smgr_bulk_write; F6 CIC WAL 26.45 -> 26.43 B/row measured) */
 	rows.bulk_tail = true;
 	SIFT_INVARIANT(bs->nwritten < SIFT_PARTLIST_CAP, "a build commits its parts before the list of them is full");
@@ -877,7 +879,9 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		if (choices.key_order || choices.paths)
 			sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
 		pending = resolve_auto(heap, index);
+		sift_list_lookup_ddl(index);
 		bs = sift_f2_build_begin(heap, index, info->ii_ParallelWorkers + 1);
+		bs->derived = sift_derived_list_prepare(index);
 		sift_col_meta_init(index, SIFT_AM_COL, sift_col_track_on(index) ? SIFT_COMPAT_TRACK_DELETES : 0, sift_col_rel(index)->schema->hash, meta_flags(bs->f, pending));
 		build_ranges(bs, info);
 		sift_f2_progress_heap(heap);
@@ -929,6 +933,8 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	res->index_tuples += bs->rows;
 	tiny = bs->tiny;
 	fused = bs->scopes_fused;
+	if (bs->derived.snapshot)
+		UnregisterSnapshot(bs->derived.snapshot);
 	sift_f2_build_end(bs);
 	if (sift_f2_scoped(index) && !IsBinaryUpgrade && sift_f2_scope_pending(index, fused) &&
 		(!info->ii_Concurrent || sift_f2_scope_prebuildable(index)))

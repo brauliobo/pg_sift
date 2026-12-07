@@ -175,7 +175,7 @@ load_write_parallel(const LoadRun *r, const char *rows, Relation rel, int ngroup
 
 	(void) GetCurrentTransactionId();	/* parallel mode assigns none */
 	ldr = sift_par_enter(false);
-	if (!sift_par_setup(ldr, "sift_tbl_load_worker", nworkers, sizeof(LoadShared) + rowsz, ngroups * sizeof(SiftSegEntry), false))
+	if (!sift_par_setup(ldr, "sift_tbl_load_worker", nworkers, sizeof(LoadShared) + rowsz, ngroups * sizeof(SiftSegEntry), NULL))
 		return false;
 	sh = ldr->shared;
 	sh->run = *r;

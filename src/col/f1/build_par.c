@@ -273,7 +273,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info)
 	nblocks = RelationGetNumberOfBlocks(heap);
 	nsbs = ((uint64) nblocks + SIFT_SB_PAGES - 1) >> SIFT_SB_SHIFT;
 	if (!sift_par_setup(ldr, "sift_col_build_worker", nworkers, sizeof(ColShared),
-						mul_size(sift_colp_part_size(sift_colb_segs_bound(index, nsbs)), nworkers + 1), info->ii_Concurrent))
+						mul_size(sift_colp_part_size(sift_colb_segs_bound(index, nsbs)), nworkers + 1), info->ii_Concurrent ? ldr->snapshot : NULL))
 		return NULL;
 	sh = ldr->shared;
 	init_shared(sh, index, info, nblocks, nworkers + 1);
@@ -332,7 +332,7 @@ sift_colp_merge(Relation index, const SiftSegEntry *in, int n, int nworkers, int
 	int			nout = 0;
 	int			nmax = merge_slice_room(in, n, nworkers + 1, nslices);
 
-	if (!sift_par_setup(ldr, "sift_col_merge_worker", nworkers, offsetof(MergeShared, in) + n * sizeof(SiftSegEntry), (Size) nslices * nmax * sizeof(SiftSegEntry), false))
+	if (!sift_par_setup(ldr, "sift_col_merge_worker", nworkers, offsetof(MergeShared, in) + n * sizeof(SiftSegEntry), (Size) nslices * nmax * sizeof(SiftSegEntry), NULL))
 		return false;
 	sh = ldr->shared;
 	out = ldr->parts;

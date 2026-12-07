@@ -1,0 +1,163 @@
+#include "postgres.h"
+
+#include "access/table.h"
+#include "agg/safety.h"
+#include "col/am/conn_route.h"
+#include "col/f2/lookup/decl.h"
+#include "col/f2/lookup/sec.h"
+#include "col/granule/part/int.h"
+#include "core/memtrack.h"
+#include "core/page_io.h"
+#include "core/span.h"
+
+static bool
+span(uint32 off, uint32 len, uint64 limit)
+{
+	return off >= sizeof(SiftDerivedListHdr) && sift_range_within(off, len, limit);
+}
+
+static bool
+dict_decode(char *data, uint32 len, int out, SiftPartDict *dict)
+{
+	uint32		n;
+	uint64		head;
+	uint32	   *off;
+	char	   *str;
+
+	if (len < 2 * sizeof(uint32))
+		return false;
+	memcpy(&n, data, sizeof(n));
+	head = ((uint64) n + 2) * sizeof(uint32);
+	if (head > len)
+		return false;
+	off = (uint32 *) (data + sizeof(n));
+	str = data + head;
+	if (off[0] != 0 || off[n] != len - head)
+		return false;
+	for (uint32 i = 0; i < n; i++)
+	{
+		if (off[i + 1] < off[i] || off[i + 1] > off[n])
+			return false;
+		if (i > 0)
+		{
+			uint32		a = off[i] - off[i - 1],
+						b = off[i + 1] - off[i];
+			int			cmp = memcmp(str + off[i - 1], str + off[i], Min(a, b));
+
+			if (cmp > 0 || (cmp == 0 && a >= b))
+				return false;
+		}
+	}
+	*dict = (SiftPartDict) {.col = SIFT_DERIVED_LEAF(out),.kind = SIFT_DICT_KIND_STR,.n = n,.off = off,.bytes = str};
+	return true;
+}
+
+static const char *
+decode_prefix(const void *section, uint64 size, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict)
+{
+	const char *data = section;
+	uint64		end = sizeof(*h);
+
+	if (size < sizeof(*h))
+		return "the derived list header is truncated";
+	memcpy(h, data, sizeof(*h));
+	if (h->magic != SIFT_DERIVED_MAGIC || h->version != SIFT_DERIVED_VERSION || h->flags != 0 ||
+		h->n_out < 1 || h->n_out > 2 || h->fk_leaf < 0 || h->fk_leaf >= ncols || h->list_group1 < 1 || h->list_group1 > ncols ||
+		h->bypass_leaf < -1 || h->bypass_leaf >= ncols || h->raw_key_leaf[0] < 0 || h->raw_key_leaf[0] >= ncols ||
+		h->raw_key_leaf[1] < -1 || h->raw_key_leaf[1] >= ncols || h->entity_pk_attnum < 1 ||
+		h->entity_attr_attnum < 1 || h->lk_attr_attnum < 1 || h->lk_key_attnum[0] < 1 ||
+		!OidIsValid(h->entity_relid) || !OidIsValid(h->entity_jrnl_oid) || !OidIsValid(h->lookup_relid) || !OidIsValid(h->lookup_jrnl_oid))
+		return "the derived list header has invalid fields";
+	if (h->preagg_off > size || h->preagg_off % MAXIMUM_ALIGNOF != 0 ||
+		!span(h->preagg_off, h->preagg_len, len) || (uint64) h->preagg_off + h->preagg_len != len)
+		return "the embedded pre-aggregate lies outside the derived list";
+	if (h->where_str_len != 0)
+	{
+		if (!span(h->where_str_off, h->where_str_len, h->preagg_off) || memchr(data + h->where_str_off, 0, h->where_str_len))
+			return "the derived list predicate is invalid";
+		end = (uint64) h->where_str_off + h->where_str_len;
+	}
+	for (int i = 0; i < h->n_out; i++)
+	{
+		if (h->out_attnum[i] < 1 || h->dict_off[i] < end || h->dict_off[i] % sizeof(uint32) != 0 ||
+			!span(h->dict_off[i], h->dict_len[i], h->preagg_off) || !dict_decode((char *) data + h->dict_off[i], h->dict_len[i], i, &dict[i]))
+			return "a derived list dictionary is invalid";
+		end = (uint64) h->dict_off[i] + h->dict_len[i];
+	}
+	return NULL;
+}
+
+const char *
+sift_derived_list_decode(const void *section, uint64 len, int ncols, SiftDerivedListHdr *h, SiftPartDict *dict)
+{
+	return decode_prefix(section, len, len, ncols, h, dict);
+}
+
+SiftDerivedListPart *
+sift_derived_list_open(Relation rel, const SiftPart *part)
+{
+	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
+	MemoryContext cx, old;
+	SiftDerivedListPart *dlp;
+	SiftDerivedListHdr hdr;
+	char	   *data;
+	const char *error;
+
+	if (!sec)
+		return NULL;
+	sift_part_read_section_bytes(rel, part, sec, 0, sizeof(hdr), &hdr);
+	if (hdr.preagg_off < sizeof(hdr) || hdr.preagg_off > sec->len || !AllocSizeIsValid(hdr.preagg_off))
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list prefix lies outside the section.");
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift derived list");
+	old = MemoryContextSwitchTo(cx);
+	dlp = palloc0(sizeof(*dlp));
+	dlp->cx = cx;
+	data = palloc(hdr.preagg_off);
+	memcpy(data, &hdr, sizeof(hdr));
+	sift_part_read_section_bytes(rel, part, sec, sizeof(hdr), hdr.preagg_off - sizeof(hdr), data + sizeof(hdr));
+	error = decode_prefix(data, hdr.preagg_off, sec->len, part->hdr.ncols, &dlp->hdr, dlp->dict);
+	if (error)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "The derived list section is damaged: %s.", error);
+	if (dlp->hdr.where_str_len)
+		dlp->where = pnstrdup((char *) data + dlp->hdr.where_str_off, dlp->hdr.where_str_len);
+	dlp->preagg = sift_preagg_part_open_embedded(rel, part, SEC_DERIVED_LIST, dlp->hdr.preagg_off, dlp->hdr.preagg_len, dlp->hdr.n_out);
+	MemoryContextSwitchTo(old);
+	return dlp;
+}
+
+void
+sift_derived_list_close(SiftDerivedListPart *dlp)
+{
+	MemoryContextDelete(dlp->cx);
+}
+
+const SiftPartDict *
+sift_derived_list_dict(const SiftDerivedListPart *dlp, int out_idx)
+{
+	Assert(out_idx >= 0 && out_idx < dlp->hdr.n_out);
+	return &dlp->dict[out_idx];
+}
+
+static bool
+unchanged(Oid heap_oid, Oid journal_oid, RelFileLocator heap_loc, RelFileLocator journal_loc, const SiftConnStamp *stamp, Snapshot snap)
+{
+	Relation	heap = try_table_open(heap_oid, AccessShareLock);
+	Relation	journal = heap ? try_index_open(journal_oid, AccessShareLock) : NULL;
+	bool		ok = journal && RelFileLocatorEquals(heap_loc, heap->rd_locator) && RelFileLocatorEquals(journal_loc, journal->rd_locator) &&
+		!agg_relid_has_rls(heap_oid) && sift_list_lookup_journal(journal, heap_oid) && sift_jrnl_unchanged(heap, journal, stamp, snap);
+
+	if (journal)
+		index_close(journal, ok ? NoLock : AccessShareLock);
+	if (heap)
+		table_close(heap, ok ? NoLock : AccessShareLock);
+	return ok;
+}
+
+bool
+sift_derived_list_mvcc_ok(const SiftDerivedListPart *dlp, Snapshot snap)
+{
+	const SiftDerivedListHdr *h = &dlp->hdr;
+
+	return unchanged(h->entity_relid, h->entity_jrnl_oid, h->entity_rel_loc, h->entity_jrnl_loc, &h->entity_stamp, snap) &&
+		unchanged(h->lookup_relid, h->lookup_jrnl_oid, h->lookup_rel_loc, h->lookup_jrnl_loc, &h->lookup_stamp, snap);
+}

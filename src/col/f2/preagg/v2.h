@@ -28,6 +28,8 @@
 #define SIFT_PREAGG_MAX_MEAS	8
 #define SIFT_PREAGG_MAX_DIST	4
 #define SIFT_PREAGG_MAX_OFF		PG_UINT32_MAX
+#define SIFT_DERIVED_LEAF_BASE 0xFF00
+#define SIFT_DERIVED_LEAF(i) (SIFT_DERIVED_LEAF_BASE + (i))
 
 #define SIFT_PAG_HAS_FLOAT		(UINT32_C(1) << 0)
 #define SIFT_PAG_HAS_DISTINCT	(UINT32_C(1) << 1)
@@ -124,6 +126,7 @@ typedef enum SiftPreaggMeasKind
  */
 #define SIFT_PCUBE_PER_FACT		(UINT8_C(1) << 3)
 #define SIFT_PCUBE_ELEM_ENUM	(UINT8_C(1) << 4)	/* SIFT_PCUBE_PER_FACT cell also keeps SiftPreaggElemEnum for enum_leaf */
+#define SIFT_PCUBE_ELEM_ENUM_NN (UINT8_C(1) << 5)
 #define SIFT_PCUBE_KIND			(SIFT_PCUBE_ELEMENTS | SIFT_PCUBE_LIST)	/* the flags that say what a cube groups, not what its cells hold */
 
 #define SIFT_PAG_ENUM_SLOTS		4
@@ -355,7 +358,8 @@ sift_pag_bins_size(const SiftPreaggCubeDesc *c)
 static inline uint32
 sift_pag_enum_size(const SiftPreaggCubeDesc *c)
 {
-	return (c->flags & SIFT_PCUBE_ELEM_ENUM) ? (uint32) sizeof(SiftPreaggElemEnum) : 0;
+	return ((c->flags & SIFT_PCUBE_ELEM_ENUM) ? (uint32) sizeof(SiftPreaggElemEnum) : 0) +
+		((c->flags & SIFT_PCUBE_ELEM_ENUM_NN) ? SIFT_PAG_ENUM_SLOTS * (uint32) sizeof(uint32) : 0);
 }
 
 static inline uint32
@@ -423,6 +427,12 @@ static inline const SiftPreaggElemEnum *
 sift_pag_fact_enum(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
 {
 	return (const SiftPreaggElemEnum *) ((const char *) sift_pag_fact_count(c, grp) + sizeof(uint64) + c->nmeasures * sizeof(SiftPreaggMeasure) + sift_pag_bins_size(c));
+}
+
+static inline const uint32 *
+sift_pag_fact_enum_nn(const SiftPreaggCubeDesc *c, const SiftPreaggGroupHdr *grp)
+{
+	return (const uint32 *) (sift_pag_fact_enum(c, grp) + 1);
 }
 
 static inline const SiftPreaggDistRef *
@@ -506,6 +516,7 @@ typedef struct SiftPreaggBudget
 	uint64		data;			/* the bytes of the granules */
 	uint64		elem_data;		/* logical column-row floor for element/map cubes */
 	uint64		used[2];		/* the bytes of the cells and sets of the cubes of the rows, and of the cubes of the members of the maps */
+	uint64		used_exempt;
 	uint64		slack;
 } SiftPreaggBudget;
 
@@ -522,16 +533,25 @@ sift_preagg_v2_fits(const SiftPreaggBudget *b, bool elements, uint64 bytes)
 	const uint64 data = elements ? Max(b->data, b->elem_data) : b->data;
 
 	return b->used[elements] + bytes <= data / 100 * SIFT_PAG_BUDGET_PERCENT + b->slack &&
-		b->used[0] + b->used[1] + bytes <= SIFT_PAG_AGG_CAP;
+		b->used[0] + b->used[1] + b->used_exempt + bytes <= SIFT_PAG_AGG_CAP;
 }
 
 static inline bool
-sift_preagg_v2_exempt_fits(const SiftPreaggBudget *b, uint64 used_total, uint64 add_bytes)
+sift_preagg_v2_exempt_fits(const SiftPreaggBudget *b, uint64 add_bytes)
 {
 	uint64		cap = Max(SIFT_PAG_EXPLICIT_SLACK, b->data / 100 * SIFT_PAG_EXPLICIT_PCT);
 
 	cap = Min(cap, SIFT_PAG_AGG_CAP);
-	return used_total + add_bytes <= cap;
+	return b->used_exempt + add_bytes <= cap;
+}
+
+static inline void
+sift_preagg_budget_use(SiftPreaggBudget *b, bool exempt, bool elements, uint64 bytes)
+{
+	if (exempt)
+		b->used_exempt += bytes;
+	else
+		b->used[elements] += bytes;
 }
 
 /*
@@ -550,6 +570,7 @@ typedef struct SiftPreaggShare
 extern SiftPreaggBuild *sift_preagg_v2_begin(const SiftPreaggPlan *plan, uint32 ngranules, SiftPreaggBudget *budget);
 /* Grow the per-cube granule directory capacity when a streaming part exceeds its initial granule estimate. */
 extern void sift_preagg_v2_grow(SiftPreaggBuild *b, uint32 new_ng);
+extern void sift_preagg_v2_skip_granule(SiftPreaggBuild *b, uint32 g);
 /* The granule g: its columns (nrows rows), the dictionaries of the part per column and its bytes. True when every cube holds it; false when one left it out (the caller marks SIFT_GDESC_PREAGG_SKIP) */
 extern bool sift_preagg_v2_add_granule(SiftPreaggBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 granule_bytes);
 /* The section, palloc'd in the context the build was begun in */
@@ -586,11 +607,15 @@ typedef struct SiftPreaggPart
 	SiftPreaggSecHdr hdr;
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 	uint64		sec_len;
+	uint64		sec_base;
+	uint16		sec_tag;
 	SiftPreaggRead *read;
 } SiftPreaggPart;
 
 /* The header and the cubes of the section of the part, validated against its size; NULL when the part has none */
 extern SiftPreaggPart *sift_preagg_part_open(Relation rel, const struct SiftPart *part);
+
+extern SiftPreaggPart *sift_preagg_part_open_embedded(Relation rel, const struct SiftPart *part, uint16 tag, uint64 off, uint64 len, int nvirtual);
 
 typedef struct SiftPreaggGran
 {

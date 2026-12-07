@@ -12,6 +12,7 @@
 #include "col/granule/part/range_zone.h"
 #include "col/f2/aux_budget.h"
 #include "col/f2/kll/kll.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/tid/hash.h"
 #include "col/f2/marks.h"
@@ -553,7 +554,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	bool		want_preagg = rows->preagg && level > 0;
 	SiftPreaggPlan pa_plan;
 	SiftPreaggBuild *pa = NULL;
-	SiftSecInput secs[22];
+	SiftSecInput secs[23];
+	SiftDerivedListBuild *dl = NULL;
 	const Oid  *range_types = sift_range_zone_types(rel, rows);
 	uint32	   *tstride_off;
 	int			nsec = 0;
@@ -615,6 +617,8 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		if (dicts != NULL || codecs->nentries > 0)
 			put_dicts(rows, tier, dicts, codecs, &dictsec);
 	}
+	if (level > 0 && memory == NULL)
+		dl = sift_derived_list_begin(rel, nc, rows->sort_cols, rows->nsort, rows->preagg_decl, rows->derived);
 	if (want_preagg && sift_preagg_v2_plan(rows, (const SiftDictEnc *const *) dicts, gstart, ng, &pa_plan))
 		pa = sift_preagg_v2_begin(&pa_plan, ng, rows->preagg_share != NULL ? &rows->preagg_share->budget : NULL);
 	sum.col_stats = sift_col_stats_begin((uint16) nc);
@@ -623,6 +627,7 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 	{
 		int			from = gstart[g],
 					cnt = gstart[g + 1] - from;
+		uint64		gran_len;
 		SiftGranuleIn gi = {.nrows = cnt,.ncols = nc,.tid = rows->tid + from,.cols = gcols,.f8_codec = f8_codec,.row_base = from,.compress_alg = rows->compress_alg,.tier = tier,
 			.dicts = (const SiftDictEnc *const *) dicts,.part_fsst = codecs != NULL ? (const SiftFsst *const *) codecs->fsst : NULL,.part_cdict = codecs != NULL ? codecs->cdict : NULL,
 			.framed = rows->ncol_ids > 0 && SIFT_TIER_IS_COLD(tier)};
@@ -642,12 +647,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 			dir[g] = sift_granule_encode_buf(&granule, &gi);
 			MemoryContextSwitchTo(old);
 		}
+		gran_len = granule.len;
 		dir[g].data_off = gdata.len;
-		sift_part_buf_append(&gdata, granule.data, granule.len);
+		sift_part_buf_append(&gdata, granule.data, gran_len);
 		if (pa != NULL)
-			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, granule.len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
+			dir[g].flags |= SIFT_GDESC_HAS_PREAGG | (sift_preagg_v2_add_granule(pa, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len) ? 0 : SIFT_GDESC_PREAGG_SKIP);
 		MemoryContextReset(granule_cx);
 		granule = (SiftPartBuf) {0};
+		sift_derived_list_add(dl, g, gcols, cnt, (const SiftDictEnc *const *) dicts, gran_len);
 		sift_granule_summarize((uint32) g, cnt, nc, &gi, gcols, gdata.data + dir[g].data_off,
 							   &dir[g], &tix[g], &tid_end[g], &zones[g], (Size) ng,
 							   range_types, rows->time_col, &tstride_off[g],
@@ -692,6 +699,14 @@ write_rows(Relation rel, uint32 part_id, uint64 part_gen, uint16 level, SiftComp
 		void	   *pa_sec = sift_preagg_v2_finish(pa, &pa_len);
 
 		sift_part_add_section(secs, &nsec, SEC_PREAGG, 0, pa_sec, pa_len, false);
+	}
+	if (dl)
+	{
+		uint64		len;
+		void	   *sec = sift_derived_list_finish(dl, ng, &len);
+
+		if (sec)
+			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, sec, len, false);
 	}
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones, (uint64) nc * ng * sizeof(SiftZone), false);
 	if (range_zones.len > 0)

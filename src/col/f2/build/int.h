@@ -8,6 +8,7 @@
 #include "col/f2/build/stage.h"
 #include "col/f2/del/pend.h"
 #include "col/f2/f2.h"
+#include "col/f2/lookup/build.h"
 #include "col/f2/uniq/unique.h"
 #include "core/f2/progress.h"
 
@@ -24,6 +25,7 @@ struct SiftF2Build
 	Relation	heap;
 	Relation	index;
 	SiftF2Rel  *f;
+	SiftDerivedListBuildView derived;
 	SiftRowBuf *rb;
 	SiftCell   *cells;
 	SiftCell  **elem;

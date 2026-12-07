@@ -1,0 +1,27 @@
+#ifndef SIFT_DERIVED_LIST_BUILD_H
+#define SIFT_DERIVED_LIST_BUILD_H
+
+#include "col/api/journal.h"
+#include "col/granule/granule.h"
+
+typedef struct SiftDerivedListBuild SiftDerivedListBuild;
+
+typedef struct SiftDerivedListStamps
+{
+	Oid			journal[2];
+	SiftConnStamp stamp[2];
+} SiftDerivedListStamps;
+
+typedef struct SiftDerivedListBuildView
+{
+	Snapshot	snapshot;
+	SiftDerivedListStamps stamps;
+} SiftDerivedListBuildView;
+
+extern SiftDerivedListBuildView sift_derived_list_prepare(Relation index);
+extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const uint16 *sort_cols, int nsort, const struct SiftPreaggDecl *decl, const SiftDerivedListBuildView *view);
+extern void sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes);
+extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len);
+extern void sift_derived_list_abort(SiftDerivedListBuild *b);
+
+#endif

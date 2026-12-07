@@ -59,7 +59,6 @@ extern uint64 sift_conn_enable(Relation parent_heap, Relation parent_index, bool
  */
 extern void sift_conn_connect(Relation child_index, Relation parent_heap, Relation parent_index);
 /* Only the dependency of the first half: the journal is made when the child has read its table (sift_conn_start) */
-extern void sift_conn_depend(Relation child_index, Relation parent_index);
 /*
  * The build of a parent index (CREATE INDEX, REINDEX, the copy of REINDEX CONCURRENTLY or pg_repack, which the swap puts in the place of an index that has children) makes its journal
  * when children are connected to the index it is or replaces, so that a parent with a connected child never loses it. The writers are out (the lock of the build) or cannot see the

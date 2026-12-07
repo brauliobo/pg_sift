@@ -278,7 +278,7 @@ begin_parallel(Relation heap, Relation index, IndexInfo *info)
 	Size		shared_size = add_size(BUFFERALIGN(sizeof(SiftBuildShared)), table_parallelscan_estimate(heap, ldr->snapshot));
 	SiftBuildShared *shared;
 
-	if (!sift_par_setup(ldr, "sift_build_worker", nworkers, shared_size, mul_size(sizeof(int), nworkers), false))
+	if (!sift_par_setup(ldr, "sift_build_worker", nworkers, shared_size, mul_size(sizeof(int), nworkers), NULL))
 		return NULL;
 	shared = ldr->shared;
 	MemSet(shared, 0, sizeof(SiftBuildShared));

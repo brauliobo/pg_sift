@@ -169,7 +169,7 @@ sift_merge_ranges(Relation index, SiftWriteTarget *wt, const SiftSegEntry *in, i
 	GetCurrentTransactionId();
 	PushActiveSnapshot(GetTransactionSnapshot());
 	ldr = sift_par_enter(false);
-	if (!sift_par_setup(ldr, "sift_merge_worker", nworkers, sizeof(SiftBuildShared), sizeof(int), false))
+	if (!sift_par_setup(ldr, "sift_merge_worker", nworkers, sizeof(SiftBuildShared), sizeof(int), NULL))
 	{
 		PopActiveSnapshot();
 		MemoryContextDelete(cxt);

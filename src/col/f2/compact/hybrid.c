@@ -96,7 +96,7 @@ same_preagg_cubes(const SiftPreaggPart *a, const SiftPreaggPart *b)
 		const SiftPreaggCubeDesc *ca = &a->cube[k],
 				   *cb = &b->cube[k];
 
-		if (((ca->flags ^ cb->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM)) != 0 ||
+		if (((ca->flags ^ cb->flags) & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT | SIFT_PCUBE_ELEM_ENUM | SIFT_PCUBE_ELEM_ENUM_NN)) != 0 ||
 			((ca->flags & SIFT_PCUBE_ELEM_ENUM) != 0 && ca->enum_leaf != cb->enum_leaf) ||
 			ca->ndims != cb->ndims ||
 			ca->nmeasures != cb->nmeasures || ca->ndistinct != cb->ndistinct ||

@@ -17,6 +17,8 @@
 #define SIFT_DICT_ENTRY_NCHUNKS(nc)	((uint16) ((nc) & SIFT_DICT_NCHUNKS_MASK))
 #define SIFT_DICT_PACK_NC(kind, nc)	((uint16) (((uint16) (kind) << SIFT_DICT_KIND_SHIFT) | ((nc) & SIFT_DICT_NCHUNKS_MASK)))
 
+extern uint32 *sift_part_dict_strings(Relation rel, const SiftPart *part);
+
 typedef struct SiftDictsEntry
 {
 	uint16		col;

@@ -156,7 +156,7 @@ SiftPartDesc
 sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_out, int *nended_out)
 {
 	MemoryContext old = MemoryContextSwitchTo(w->cx);
-	SiftSecInput secs[22];
+	SiftSecInput secs[23];
 	SiftSecDirEntry dir[21] = {{0}};
 	int			nsec = 0;
 	const SiftPartSpec *spec = &w->f->spec;
@@ -204,6 +204,15 @@ sift_part_stream_finish(SiftPartStreamWriter *w, const SiftPendDelRec **ended_ou
 	{
 		pa_sec = sift_preagg_v2_finish_ng(w->pa, w->ngranules, &pa_len);
 		sift_part_add_section(secs, &nsec, SEC_PREAGG, 0, pa_sec, pa_len, false);
+	}
+	if (w->derived)
+	{
+		uint64		len;
+		void	   *sec = sift_derived_list_finish(w->derived, w->ngranules, &len);
+
+		w->derived = NULL;
+		if (sec)
+			sift_part_add_section(secs, &nsec, SEC_DERIVED_LIST, 0, sec, len, false);
 	}
 	sift_part_add_section(secs, &nsec, SEC_ZONES, 0, zones_by_column(w, nc), (uint64) nc * w->ngranules * sizeof(SiftZone), false);
 	if (w->range_zones.len > 0)

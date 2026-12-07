@@ -7,6 +7,7 @@
 #include "col/compress.h"
 #include "col/f2/check_aux.h"
 #include "col/f2/defaults.h"
+#include "col/f2/lookup/sec.h"
 #include "col/f2/part/format.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/v2.h"
@@ -213,6 +214,8 @@ check_point(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 static uint32
 dict_strings(const SiftAuxPart *p, uint16 col)
 {
+	if (col >= SIFT_DERIVED_LEAF_BASE && col < SIFT_DERIVED_LEAF(p->nderived))
+		return p->derived_n[col - SIFT_DERIVED_LEAF_BASE];
 	return p->dict_n != NULL && col < p->ncols ? p->dict_n[col] : 0;
 }
 
@@ -291,16 +294,29 @@ check_cells_dist(const SiftAuxPart *p, const SiftPreaggSecHdr *h, const SiftPrea
 static const char *
 check_cube_leaves(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd)
 {
+	bool		has_derived = false;
+
 	for (int d = 0; d < cd->ndims; d++)
-		if (cd->dim_leaf[d] >= p->ncols || cd->dim_kind[d] < SIFT_PDIM_INT64 || cd->dim_kind[d] > SIFT_PDIM_MONTH ||
-			(cd->dim_kind[d] == SIFT_PDIM_DICT32 && dict_strings(p, cd->dim_leaf[d]) == 0))
+	{
+		const uint16 leaf = cd->dim_leaf[d];
+		bool		derived = leaf >= SIFT_DERIVED_LEAF_BASE && leaf < SIFT_DERIVED_LEAF(p->nderived);
+
+		has_derived |= derived;
+		if (derived ? cd->dim_kind[d] != SIFT_PDIM_DICT32 :
+			leaf >= p->ncols || cd->dim_kind[d] < SIFT_PDIM_INT64 || cd->dim_kind[d] > SIFT_PDIM_MONTH ||
+			(cd->dim_kind[d] == SIFT_PDIM_DICT32 && dict_strings(p, leaf) == 0))
 			return "a dimension of a cube of the pre-aggregates is no column of the part, or of a kind it cannot be";
+	}
+	if (p->nderived && (!has_derived || (cd->flags & (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)) != (SIFT_PCUBE_KIND | SIFT_PCUBE_PER_FACT)))
+		return "a derived list cube has no derived dimension or per-fact cells";
 	for (int m = 0; m < cd->nmeasures; m++)
 		if (cd->meas_leaf[m] >= p->ncols || cd->meas_kind[m] < SIFT_PMEAS_INT64 || cd->meas_kind[m] > SIFT_PMEAS_F8)
 			return "a measure of a cube of the pre-aggregates is no column of the part, or of a kind it cannot be";
 	for (int d = 0; d < cd->ndistinct; d++)
 		if (cd->dist_leaf[d] >= p->ncols)
 			return "a set of distinct values of a cube of the pre-aggregates is of no column of the part";
+	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM_NN) && (!(cd->flags & SIFT_PCUBE_ELEM_ENUM) || !cd->bin_meas))
+		return "non-null enum counts require a bucketed enum cube";
 	if ((cd->flags & SIFT_PCUBE_ELEM_ENUM) != 0 &&
 		(!(cd->flags & SIFT_PCUBE_PER_FACT) || cd->enum_leaf >= p->ncols ||
 		 dict_strings(p, cd->enum_leaf) == 0 || dict_strings(p, cd->enum_leaf) > SIFT_PAG_ENUM_SLOTS))
@@ -314,9 +330,29 @@ check_cells_keys(const SiftAuxPart *p, const SiftPreaggCubeDesc *cd, const uint8
 {
 	for (uint32 i = 0; i < ncells; i++)
 	{
+		const SiftPreaggGroupHdr *cell = sift_pag_group(cd, sec + cd->cells_off, i);
 		SiftPreaggGroupHdr gh;
 
-		memcpy(&gh, sec + cd->cells_off + (uint64) i * sift_pag_cell_size(cd), sizeof(gh));
+		memcpy(&gh, cell, sizeof(gh));
+		if (cd->flags & SIFT_PCUBE_ELEM_ENUM_NN)
+		{
+			SiftPreaggElemEnum counts;
+			uint32		nn[SIFT_PAG_ENUM_SLOTS];
+			uint64		total = 0;
+			uint64		nonnull;
+
+			memcpy(&counts, sift_pag_fact_enum(cd, cell), sizeof(counts));
+			memcpy(nn, sift_pag_fact_enum_nn(cd, cell), sizeof(nn));
+			memcpy(&nonnull, sift_pag_measure(cd, cell, cd->bin_meas - 1), sizeof(nonnull));
+			for (int slot = 0; slot < SIFT_PAG_ENUM_SLOTS; slot++)
+			{
+				if (nn[slot] > counts.cnt[slot])
+					return "a non-null enum count exceeds the count of its value";
+				total += nn[slot];
+			}
+			if (total > nonnull)
+				return "non-null enum counts exceed the count of the bucketed measure";
+		}
 		if ((gh.dim_null_mask >> cd->ndims) != 0)
 			return "a cell of the pre-aggregates has a NULL of a dimension its cube does not have";
 		for (int d = 0; d < cd->ndims; d++)
@@ -365,6 +401,22 @@ check_preagg(const SiftAuxPart *p, const uint8 *sec, uint64 len)
 			return err;
 	}
 	return NULL;
+}
+
+static const char *
+check_derived_list(const SiftAuxPart *p, const uint8 *sec, uint64 len)
+{
+	SiftDerivedListHdr h;
+	SiftPartDict dict[2];
+	const char *err = sift_derived_list_decode(sec, len, p->ncols, &h, dict);
+	SiftAuxPart	pag = *p;
+
+	if (err)
+		return err;
+	pag.nderived = h.n_out;
+	for (int i = 0; i < h.n_out; i++)
+		pag.derived_n[i] = dict[i].n;
+	return check_preagg(&pag, sec + h.preagg_off, h.preagg_len);
 }
 
 static uint64
@@ -441,6 +493,7 @@ static const struct
 	{SEC_TID_OFFSETS, check_tid_offsets},
 	{SEC_ZONES, check_zones},
 	{SEC_PREAGG, check_preagg},
+	{SEC_DERIVED_LIST, check_derived_list},
 	{SEC_GRANULE_TSTRIDE, check_tstride},
 	{SEC_RANGE_ZONES, check_range_zones},
 	{SEC_VARIANT_EXC, check_variant_exc},

@@ -39,10 +39,10 @@ sift_par_enter(bool concurrent)
 }
 
 bool
-sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared_size, Size parts_size, bool ship_snapshot)
+sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared_size, Size parts_size, Snapshot snapshot)
 {
 	ParallelContext *pcxt = ldr->pcxt = CreateParallelContext("pg_sift", worker, nworkers);
-	Size		snaplen = ship_snapshot ? EstimateSnapshotSpace(ldr->snapshot) : 0;
+	Size		snaplen = snapshot ? EstimateSnapshotSpace(snapshot) : 0;
 	int			nkeys = 4 + (snaplen != 0) + (debug_query_string != NULL);
 
 	shm_toc_estimate_chunk(&pcxt->estimator, shared_size);
@@ -72,7 +72,7 @@ sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared
 	{
 		char	   *snap = shm_toc_allocate(pcxt->toc, snaplen);
 
-		SerializeSnapshot(ldr->snapshot, snap);
+		SerializeSnapshot(snapshot, snap);
 		shm_toc_insert(pcxt->toc, KEY_SNAPSHOT, snap);
 	}
 	if (debug_query_string)

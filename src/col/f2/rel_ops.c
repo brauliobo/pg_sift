@@ -6,6 +6,7 @@
 #include "utils/inval.h"
 #include "utils/memutils.h"
 
+#include "col/f2/lookup/decl.h"
 #include "col/am/int.h"
 #include "col/f2/rel_ops.h"
 #include "col/f2/f2.h"
@@ -182,4 +183,5 @@ sift_f2_alter_check(Relation index, Datum before)
 {
 	sift_col_warn_f2_deprecated_relopts(index, before);
 	sift_col_alter_reconcile(index);
+	sift_list_lookup_reset(index, before);
 }

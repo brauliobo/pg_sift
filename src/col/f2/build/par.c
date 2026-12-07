@@ -13,6 +13,7 @@
 #include "core/shm/dsmreg.h"
 #include "col/granule/granule.h"
 #include "col/f2/build/p1_summary.h"
+#include "col/f2/build/int.h"
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
 #include "col/f2/build/stream_write.h"
@@ -58,6 +59,7 @@ build_commit_tranche(void)
 typedef struct F2BuildShared
 {
 	SiftParCommon common;
+	SiftDerivedListStamps derived_stamps;
 	int			nparticipants;
 	Size		sort_offset;
 	Size		range_offset;
@@ -284,6 +286,7 @@ init_shared(SiftParLeader *ldr, const ParLayout *lay, Relation heap, Relation in
 		.shared_codecs_dp = InvalidDsaPointer,
 		.fuse_dp = InvalidDsaPointer
 	};
+	sh->derived_stamps = leader->derived.stamps;
 	SpinLockInit(&sh->mutex);
 	sift_par_barrier_init(&sh->phase);
 	if (lay->nranges > 1)
@@ -451,7 +454,7 @@ sift_f2_build_par(Relation heap, Relation index, IndexInfo *info, SiftF2Build *l
 	PG_TRY();
 	{
 		layout(&lay, heap, info, leader, ldr->snapshot, nworkers);
-		live = entered = sift_par_setup(ldr, "sift_f2_build_worker", nworkers, lay.shared_size, lay.parts_size, false);
+		live = entered = sift_par_setup(ldr, "sift_f2_build_worker", nworkers, lay.shared_size, lay.parts_size, leader->derived.snapshot);
 		if (live)
 		{
 			sh = init_shared(ldr, &lay, heap, index, info, leader, nworkers, &sort);
@@ -516,6 +519,11 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	sift_col_building = RelationGetRelid(w.index);
 	outer_bulk = sift_bulk_run_set_building(sh->file_private ? RelationGetRelid(w.index) : InvalidOid);
 	bs = sift_f2_build_begin(w.heap, w.index, sh->nparticipants);
+	if (w.restored)
+	{
+		bs->derived.snapshot = w.snapshot;
+		bs->derived.stamps = sh->derived_stamps;
+	}
 	PG_TRY();
 	{
 		if (ranged)
