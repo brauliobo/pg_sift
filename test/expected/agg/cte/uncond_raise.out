@@ -37,7 +37,10 @@ END $$;
 CREATE TABLE ev (id int PRIMARY KEY, g int NOT NULL, kind text NOT NULL, doc jsonb) WITH (autovacuum_enabled = false);
 INSERT INTO ev SELECT i, i % 10, (ARRAY['a','b','c'])[1 + i % 3], jsonb_build_object('v', (i % 50)::text) FROM generate_series(1, 20000) i;
 CREATE INDEX ev_col ON ev USING sift_col (id, g, kind, doc) WITH (paths = 'doc.v int');
-VACUUM (FREEZE, ANALYZE) ev;
+CREATE TABLE ev_dim (g int PRIMARY KEY) WITH (autovacuum_enabled = false);
+INSERT INTO ev_dim SELECT i FROM generate_series(0, 9) i;
+CREATE INDEX ev_dim_col ON ev_dim USING sift_col (g);
+VACUUM (FREEZE, ANALYZE) ev, ev_dim;
 CREATE TABLE empty_dim (g int PRIMARY KEY) WITH (autovacuum_enabled = false);
 ANALYZE empty_dim;
 CREATE TABLE cte_cases (label text PRIMARY KEY, q text NOT NULL);
@@ -182,10 +185,11 @@ FROM unnest(ARRAY[10, 33]) n, plan_counts(mk_fanout(n)) p;
  33 |        33 |         0 |           0 | t
 (2 rows)
 
--- Nested CTE chain: c (2 readers: d and r0) -> d (4 readers: 4*2 = 8 <= 8 -> inline; 5 readers: 5*2 = 10 > 8 -> d stays materialized)
+-- Nested CTE chain: c (2 readers: d and r0) + cd (1 reader: d) -> d (copies=2; 4 readers: 4*2 = 8 <= 8 -> inline; 5 readers: 5*2 = 10 > 8 -> d stays materialized)
 CREATE FUNCTION mk_nested(outer_n int) RETURNS text LANGUAGE sql AS $$
 	SELECT format($q$WITH c AS (SELECT id, g, kind FROM ev WHERE id > 0),
-	                     d AS (SELECT id, g, kind FROM c WHERE kind <> 'c'),
+	                     cd AS (SELECT g FROM ev_dim),
+	                     d AS (SELECT c.id, c.g, c.kind FROM c JOIN cd USING (g) WHERE c.kind <> 'c'),
 	                     r0 AS (SELECT g, count(*) AS v FROM c GROUP BY g),
 	                     %s
 	                 SELECT r0.g, r0.v AS v0, %s FROM r0 %s$q$,
@@ -203,6 +207,6 @@ FROM unnest(ARRAY[4, 5]) outer_n, plan_counts(mk_nested(outer_n)) p;
        5 | t     |         1 |           0 | t
 (2 rows)
 
-DROP TABLE cte_cases, empty_dim, ev;
+DROP TABLE cte_cases, empty_dim, ev, ev_dim;
 DROP FUNCTION mk_nested(int), mk_fanout(int), outcome(text, bool), plan_counts(text), shared_copy(text);
 DROP EXTENSION pg_sift_helpers;

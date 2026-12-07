@@ -783,16 +783,19 @@ ungated(const Query *sub, const Ties *t)
 	return q;
 }
 
-/* the relation of the probes of the column: the fact table, the element of its rows (a function of them) or a table of an earlier dimension; NULL for any other */
+/* the relation of the probes of the column: the fact table, the element of its rows (a function of them) or an earlier non-lateral dimension; NULL for any other */
 static RelOptInfo *
 key_rel(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const Var *col)
 {
 	const int	role = sift_agg_join_role(sh, col);
 	RelOptInfo *rel = find_base_rel(root, col->varno);
+	const RangeTblEntry *rte = planner_rt_fetch(col->varno, root);
 
-	if (role == ROLE_FACT || (role == ROLE_ELEM && planner_rt_fetch(col->varno, root)->rtekind == RTE_FUNCTION))
+	if (role == ROLE_FACT || (role == ROLE_ELEM && rte->rtekind == RTE_FUNCTION))
 		return rel;
-	return role >= 0 && role < at && !sh->dim[role].lateral && planner_rt_fetch(col->varno, root)->rtekind == RTE_RELATION && rel->lateral_relids == NULL ? rel : NULL;
+	return role >= 0 && role < at && !sh->dim[role].lateral && rel->lateral_relids == NULL &&
+		(rte->rtekind == RTE_RELATION || rte->rtekind == RTE_SUBQUERY ||
+		 rte->rtekind == RTE_CTE || rte->rtekind == RTE_VALUES) ? rel : NULL;
 }
 
 /* the relations the keys are of, the fact table first (a function of the element reads its rows); NIL when a key is of another */

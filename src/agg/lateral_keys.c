@@ -6,11 +6,13 @@
 
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
 #include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_clause.h"
 #include "parser/parse_relation.h"
 #include "parser/parsetree.h"
+#include "rewrite/rewriteManip.h"
 #include "utils/selfuncs.h"
 #include "utils/typcache.h"
 
@@ -178,13 +180,39 @@ sift_agg_remap_columns(Node *n, const Index *map, bool *ok)
 	return out;
 }
 
-/* the relation of root as the relation at of the query of the keys: its columns and those of the function it calls as map names them; NULL when the function reads another relation */
+/* the relation of root as the relation at of the query of the keys (2 levels below root: root -> keyed_query -> sift_keys); NULL when unsafe or unreadable there */
 static RangeTblEntry *
 keys_rte(PlannerInfo *root, Query *q, const RelOptInfo *rel, const Index *map)
 {
 	RangeTblEntry *rte = copyObject(planner_rt_fetch(rel->relid, root));
 	bool		ok = true;
 
+	switch (rte->rtekind)
+	{
+		case RTE_RELATION:
+		case RTE_FUNCTION:
+			break;
+		case RTE_CTE:
+			if (rte->self_reference)
+				return NULL;
+			rte->ctelevelsup += 2;
+			break;
+		case RTE_SUBQUERY:
+			if (rte->subquery == NULL || rte->security_barrier || rte->lateral ||
+				rte->subquery->hasModifyingCTE || rte->subquery->rowMarks != NIL ||
+				contain_volatile_functions((Node *) rte->subquery) ||
+				contain_vars_of_level((Node *) rte->subquery, 1))
+				return NULL;
+			IncrementVarSublevelsUp((Node *) rte->subquery, 2, 1);
+			break;
+		case RTE_VALUES:
+			if (contain_volatile_functions((Node *) rte->values_lists) ||
+				contain_vars_of_level((Node *) rte->values_lists, 1))
+				return NULL;
+			break;
+		default:
+			return NULL;
+	}
 	if (rte->perminfoindex != 0)
 	{
 		q->rteperminfos = lappend(q->rteperminfos, copyObject(getRTEPermissionInfo(root->parse->rteperminfos, rte)));

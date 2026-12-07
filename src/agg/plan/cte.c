@@ -122,7 +122,7 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 
 	if (!exists)
 	{
-		ScanWalk w = {.memo = memo, .outer = list_copy(outer), .copies = 1};
+		ScanWalk w = {.memo = memo, .outer = list_copy(outer), .copies = 0};
 
 		read->scannable = false;
 		read->copies = 1;
@@ -130,7 +130,7 @@ cte_read(ScanMemo *memo, List *outer, const CteKey *key)
 		reads_scannable_walker(key->cte->ctequery, &w);
 		list_free(w.outer);
 		read->scannable = w.scannable;
-		read->copies = w.copies;
+		read->copies = Max(w.copies, 1);
 		read->raises_below = w.raises;
 	}
 	return read;
@@ -187,7 +187,8 @@ cte_reference(ScanWalk *w, const RangeTblEntry *rte)
 	}
 	w->scannable |= read->scannable;
 	w->raises |= read->raises_below || agg_cte_query_may_raise(entry->cte->ctequery);
-	w->copies = Max(w->copies, Min(read->copies * (read->scannable ? Max(key.cte->cterefcount, 1) : 1), CTE_MAX_COPIES + 1));
+	if (read->scannable)
+		w->copies = Min(w->copies + read->copies, CTE_MAX_COPIES + 1);
 }
 
 static bool
@@ -206,7 +207,6 @@ reads_scannable_walker(Node *n, ScanWalk *w)
 			const CteRead *read = cte_read(w->memo, w->outer, &key);
 
 			w->scannable |= read->scannable;
-			w->copies = Max(w->copies, read->copies);
 		}
 		query_tree_walker((Query *) n, reads_scannable_walker, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
 		w->outer = list_delete_last(w->outer);
