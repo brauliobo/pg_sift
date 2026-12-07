@@ -139,7 +139,7 @@ if [[ $MODE == --selftest ]]; then
 		done
 	fi
 	if st_on budgets; then
-		# the budget of a job: the slowest job of a hosted run is the floor of its shard, so a job over the ceiling is sliced or shrunk (CI_JOB_TIMEOUT kills it at 3 times the ceiling)
+		# the budget of a job: the slowest job of a hosted run is the floor of its shard, so a job over the ceiling is sliced or shrunk
 		over=$(awk -F'\t' -v max=330 '!/^#/ && ($2 > max || $3 > max) {print $1 " " $2 "/" $3}' "$REPO/scripts/ci/weights-quick.tsv")
 		[[ -z $over ]] || { echo "FAIL: scripts/ci/weights-quick.tsv: a job takes more than 330 lane seconds (PostgreSQL 17/18): $over"; bad=1; }
 		# the batches a job runs at once (job_par): one in a hosted shard of 4 lanes, the runner for a run of one job or a job after the pool, never past the scratch budget

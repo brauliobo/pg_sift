@@ -31,7 +31,6 @@
 | `sift.dead_rewrite_pct` | `10` | `1..100` | superuser | Default dead-row percentage triggering compaction of sift_col and sift_table (per relation: dead_rewrite_pct) ([OPERATIONS.md](OPERATIONS.md#2-disk-compression-and-wal-sizing)) |
 | `sift.enable_agg` | `on` | `on`, `off` | session | Allow planner to select Custom Scan (SiftAgg) and Top-N pushdown ([ANALYTICS.md](ANALYTICS.md#1-designing-a-sift_col-index)) |
 | `sift.enable_col_scan` | `on` | `on`, `off` | session | Allow planner to use sift_col bitmap and index-only scans ([ANALYTICS.md](ANALYTICS.md#6-bitmap-and-index-only-scans-siftcol__ops)) |
-| `sift.enable_dim_cache` | `on` | `on`, `off` | session | Reuse journal-validated aggregate lookup dimensions across statements ([OPERATIONS.md](OPERATIONS.md#1-the-3-budget-o1-memory-model)) |
 | `sift.enable_scan` | `on` | `on`, `off` | session | Allow planner to use sift BM25 ranked and count(*) index scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
 | `sift.explain_refusals` | `off` | `on`, `off` | session | Emit NOTICE explaining why a candidate query kept PostgreSQL's native plan ([ARCHITECTURE.md](ARCHITECTURE.md#refusal-slugs)) |
 | `sift.filter_pushdown` | `on` | `off`, `on`, `force` | session | Push bitmap filters from other indexes into BM25 ranked scans ([SEARCH.md](SEARCH.md#1-creating-a-sift-index-and-include-filters)) |
