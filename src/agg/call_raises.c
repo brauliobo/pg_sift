@@ -250,11 +250,11 @@ build_object_raises(List *args)
 	return false;
 }
 
-/* extract(field FROM date)::int for calendar fields bounded in [-4713, 5874897] cannot overflow int4 */
+/* extract(field FROM date)::int for NULL-on-infinity fields or finite-proven date operands cannot overflow int4 */
 static bool
-safe_extract_date_int4(List *args)
+safe_extract_date_int4(List *args, Node *quals, List *rtable)
 {
-	return agg_extract_date_range(args, NULL, NULL);
+	return agg_extract_date_range(args, quals, rtable, NULL, NULL);
 }
 
 /* date + int4, date - int4, int4 + date, date + interval, date::timestamp, date::timestamptz cannot raise when bounded in range by quals */
@@ -352,7 +352,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		return true;
 	if (strncmp(name, "jsonb_path_", 11) == 0)
 		return strstr(name, "_opr") == NULL && (strncmp(name + 11, "match", 5) == 0 || path_call_raises(args));
-	if (strcmp(name, "numeric_int4") == 0 && safe_extract_date_int4(args))
+	if (strcmp(name, "numeric_int4") == 0 && safe_extract_date_int4(args, quals, rtable))
 		return false;
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)

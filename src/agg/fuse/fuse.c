@@ -735,10 +735,25 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 			if (cs->methods != NULL && cs->methods->CustomName != NULL &&
 				strcmp(cs->methods->CustomName, "Sift Two-Level Aggregate") == 0)
 			{
-				const List *dims = list_length(cs->custom_private) >= 5 ? (const List *) list_nth(cs->custom_private, 4) : NIL;
-				const int	ndims = dims != NIL ? list_length(linitial(dims)) : 0;
+				const List *dims_priv = list_length(cs->custom_private) >= 5 ? (const List *) list_nth(cs->custom_private, 4) : NIL;
+				const List *dims = dims_priv != NIL ? (const List *) linitial(dims_priv) : NIL;
+				const int	ndims = list_length(dims);
 				const int	narms = list_length(cs->custom_plans) - ndims;
 
+				if (narms < 0)
+					return false;
+				for (int d = 0; d < ndims; d++)
+				{
+					const Plan *dim = list_nth(cs->custom_plans, narms + d);
+					const List *dm = list_nth_node(List, dims, d);
+
+					if (plan_exec_unconditional(w, dim, target, target_date_range_only, check_siblings))
+						return true;
+					if (check_siblings &&
+						(plan_may_raise(w, dim, target_date_range_only) ||
+						 (list_length(dm) >= 2 && virtual_expr_may_raise(NULL, (const Node *) lsecond(dm)))))
+						return false;
+				}
 				if (ndims > 0 || narms > 1)
 					for (int i = 0; i < narms; i++)
 					{

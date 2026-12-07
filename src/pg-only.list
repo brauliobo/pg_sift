@@ -25,6 +25,7 @@ agg/cost/
 agg/cscan.h
 agg/cube.c
 agg/cube.h
+agg/date_bounds.c
 agg/datum.c
 agg/datum.h
 agg/dictseen.c

@@ -26,7 +26,7 @@ extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf,
 extern bool agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi);
 /* conservative [min_days, max_days] shift bounds for a constant or VALUES INTERVAL expression; false if unbounded */
 extern bool agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, int64 *max_days);
-/* calendar field bounds for extract(field FROM date)::int4 (numeric_int4); false if field not bounded */
-extern bool agg_extract_date_range(List *args, int64 *lo, int64 *hi);
+/* calendar field bounds for extract(field FROM date)::int4 (numeric_int4); false if field not bounded or infinity-raising without finite date proof */
+extern bool agg_extract_date_range(List *args, Node *quals, List *rtable, int64 *lo, int64 *hi);
 
 #endif

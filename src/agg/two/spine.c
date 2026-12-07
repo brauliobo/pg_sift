@@ -289,7 +289,8 @@ sift_two_optional_lateral(const PlannerInfo *sub, Index rti)
 
 	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || (sq = rte->subquery) == NULL ||
 		sq->commandType != CMD_SELECT || sq->setOperations != NULL || sq->hasModifyingCTE ||
-		sq->rowMarks != NIL || sq->limitOffset != NULL || sq->limitCount == NULL)
+		sq->rowMarks != NIL || sq->limitOffset != NULL || sq->limitCount == NULL ||
+		sq->limitOption == LIMIT_OPTION_WITH_TIES)
 		return false;
 	lim = (const Const *) eval_const_expressions(NULL, sq->limitCount);
 	if (lim == NULL || !IsA(lim, Const) || lim->constisnull || lim->consttype != INT8OID || DatumGetInt64(lim->constvalue) != 1)

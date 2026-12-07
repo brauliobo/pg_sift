@@ -1184,3 +1184,5 @@ src/agg/plan/lateral_inline.c	src/agg/plan/flat_rewrite.c
 src/col/am/options_test.c	src/col/am/options.c	
 src/core/f2/block_walk.c	src/col/f2/check_blocks.c	
 src/core/f2/block_walk.c	src/core/f2/fsm/sweep.c	
+src/agg/join/shared_dim.c	src/agg/join/lookup.c	
+src/agg/date_bounds.c	src/agg/int_bounds.c	
