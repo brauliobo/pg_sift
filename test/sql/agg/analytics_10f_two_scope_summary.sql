@@ -45,6 +45,9 @@ BEGIN
 			AND plan LIKE '%Summary Coverage: Corrected with changes%'
 		WHEN expect = 'fallback' THEN
 			plan NOT LIKE '%Scope Source: Stored summary%'
+		WHEN expect = 'two_fallback' THEN
+			plan LIKE '%Custom Scan (Sift Two-Level Aggregate)%'
+			AND plan NOT LIKE '%Scope Source: Stored summary%'
 		WHEN expect = 'parity' THEN true
 		ELSE false
 	END;
@@ -292,6 +295,30 @@ CROSS JOIN LATERAL pg_temp.check_10f_ts(c.tag, 'facts_ts_10f_sift', format($q$
 $q$, c.entity_filter), c.expected) r;
 \pset format aligned
 DROP TABLE t_entities;
+
+BEGIN;
+CREATE TABLE scope_duplicates_10f (entity_id int NOT NULL);
+INSERT INTO scope_duplicates_10f SELECT 1 FROM generate_series(1, 5000);
+ANALYZE scope_duplicates_10f;
+SET LOCAL work_mem = '64kB';
+\pset format unaligned
+SELECT * FROM pg_temp.check_10f_ts('scope_joined_semi_duplicates', 'facts_ts_10f_sift', $q$
+	SELECT count(s.avg_score)
+	FROM (
+		SELECT f.id, avg(it.score) AS avg_score
+		FROM facts_ts_10f f
+		CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS it(pol text, score float8)
+		WHERE f.deleted_at IS NULL AND it.score IS NOT NULL
+		  AND f.entity_id IN (
+			SELECT gm.entity_id FROM gm_ts_10f gm
+			JOIN scope_duplicates_10f d USING (entity_id)
+			WHERE gm.deleted_at IS NULL AND gm.group_id = 10
+		  )
+		GROUP BY f.id
+	) s
+$q$, 'two_fallback');
+\pset format aligned
+ROLLBACK;
 
 SELECT * FROM pg_temp.check_10f_ts('P1c_month_and_unfiltered_excl', 'facts_ts_10f_sift', $q$
 	SELECT s.mo,

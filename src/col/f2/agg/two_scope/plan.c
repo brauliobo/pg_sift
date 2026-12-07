@@ -580,8 +580,7 @@ check_inner_joins(TwoScopePlan *tp, SiftAggStarRun *star)
 		if (routed && (xd->mode == SAGG_J_INNER_EQUI || (xd->mode == SAGG_J_SEMI_EQUI && route->once)) &&
 			xd->kres[0] == 0 && leaf == tp->cfg.member_leaf)
 		{
-			const SiftStarDim *dim = star != NULL ? sift_agg_star_dim(star, d) : NULL;
-
+			const SiftStarDim *dim = sift_agg_star_dim_try(star, d);
 			const bool verify = route->joined || (route->once && xd->mode == SAGG_J_INNER_EQUI);
 
 			if ((xd->mode == SAGG_J_INNER_EQUI && (dim == NULL || !dim->unique_keys)) ||
@@ -596,7 +595,7 @@ check_inner_joins(TwoScopePlan *tp, SiftAggStarRun *star)
 				 leaf == tp->cfg.time_leaf)
 		{
 			tp->rdim_idx = d;
-			tp->rdim = sift_agg_star_dim(star, d);
+			tp->rdim = sift_agg_star_dim_try(star, d);
 			if (tp->rdim == NULL)
 				return false;
 		}

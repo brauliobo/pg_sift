@@ -918,6 +918,7 @@ two_reset(TwoState *st)
 	st->scope_served = false;
 	st->scope_dirty = false;
 	st->streamed = 0;
+	st->stream_parallel_batches = 0;
 	st->ran = false;
 	ResetExprContext(st->fold_cx);
 }

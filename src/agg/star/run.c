@@ -772,16 +772,26 @@ sift_agg_star_attach(const SiftAggStarRun *r, SiftAggPipe *p)
 	}
 }
 
+static bool
+dim_limited(const SiftAggStarRun *r, int d)
+{
+	return r->nparts[d] > 1 || r->chunk_more[d] || r->keyed[d];
+}
+
+const SiftStarDim *
+sift_agg_star_dim_try(const SiftAggStarRun *r, int d)
+{
+	return r != NULL && r->have[d] && r->found[d] == NULL && !dim_limited(r, d) ? &r->dim[d] : NULL;
+}
+
 const SiftStarDim *
 sift_agg_star_dim(const SiftAggStarRun *r, int d)
 {
-	if (r == NULL)
-		return NULL;
-	if (r->nparts[d] > 1 || r->chunk_more[d] || r->keyed[d])
+	if (r != NULL && dim_limited(r, d))
 		ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 						errmsg("a lookup dimension of an EXISTS exceeded work_mem"),
 						errhint("Increase work_mem or run the statement with sift.enable_agg = off.")));
-	return r->have[d] && r->found[d] == NULL ? &r->dim[d] : NULL;
+	return sift_agg_star_dim_try(r, d);
 }
 
 bool
