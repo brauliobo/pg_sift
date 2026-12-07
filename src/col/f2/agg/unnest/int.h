@@ -66,6 +66,7 @@ typedef struct UnCol
 	List	   *path;			/* member: the keys from the document of heap_att to the member, key the last */
 	bool		length;			/* member: jsonb_array_length of the list whose group is the leaf (path: the keys to the list) */
 	bool		ileaf;			/* member: a path whose leaf holds integers or booleans, which the pull reads as int64 (a map's values are floats) */
+	const Const *numeric_match; /* member: jsonb_eq with an exact integer constant on a float8 leaf */
 	int			mask;			/* 1 + the key-presence mask of the pull (SiftF2PullMask) the column is: whether the document has the key of the leaf, 1 or 0; 0: a column of values */
 	bool		nan_refused;	/* a numeric column one of whose uses folds no NaN (sift_agg_vec_takes_nan): a NaN of a row the batch keeps is refused */
 } UnCol;

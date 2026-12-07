@@ -8,10 +8,12 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "nodes/nodeFuncs.h"
 #include "utils/jsonb.h"
 
 #include "agg/vexpr/str.h"
 #include "col/f2/agg/unnest/int.h"
+#include "col/shred/pg.h"
 
 void
 sift_f2_unnest_grow_cols(UnRun *u)
@@ -63,18 +65,21 @@ sift_f2_unnest_member_col(UnRun *u, const UnLeaves *r, const SiftAggCol *c)
 	const int	map = !length && r->schema->cols[c->jleaf - 1].parent >= 0 ? 1 + map_of(u, r, c->jleaf - 1) : 0;
 	const int	leaf = map > 0 ? u->map[map - 1].group : c->jleaf - 1;
 	List	   *path = sift_agg_member_path(u->spec, c->jmember);
+	const Const *numeric_match = sift_agg_member_numeric_match(u->spec, c->jmember);
 	const char *key = length ? "" : strVal(llast(path));
 
 	SIFT_INVARIANT(c->typid == FLOAT8OID || c->typid == FLOAT4OID || c->typid == INT8OID ||
-				   c->typid == INT4OID || c->typid == INT2OID || c->typid == BOOLOID,
+				   c->typid == INT4OID || c->typid == INT2OID ||
+				   (c->typid == BOOLOID && (c->jsonb_cast || numeric_match != NULL)),
 				   "an unnest member column is a float, integer, or boolean");
 	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].member && u->cols[i].leaf == leaf && u->cols[i].jsonb_cast == c->jsonb_cast && u->cols[i].typid == c->typid && strcmp(u->cols[i].key, key) == 0)
+		if (u->cols[i].member && u->cols[i].leaf == leaf && u->cols[i].jsonb_cast == c->jsonb_cast && u->cols[i].typid == c->typid &&
+			equal(u->cols[i].numeric_match, numeric_match) && strcmp(u->cols[i].key, key) == 0)
 			return i;
 	sift_f2_unnest_grow_cols(u);
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_class(c->typid),.json = true,.typid = c->typid,.read = true,.jsonb_cast = c->jsonb_cast,
 		.heap_att = heap_attno(u, c->attno),.key = key,.keylen = strlen(key),.member = true,.map = map,.path = path,.length = length,
-		.ileaf = !length && map == 0 && r->schema->cols[leaf].store == SIFT_COLS_INT};
+		.ileaf = !length && map == 0 && r->schema->cols[leaf].store == SIFT_COLS_INT,.numeric_match = numeric_match};
 	return u->ncols++;
 }
 
@@ -86,6 +91,15 @@ put(UnRun *u, int i, uint32 r, bool number, double f, const char *pay, uint32 le
 	SiftAggJsonValue val = {.value = Float8GetDatum(f)};
 	SiftAggJsonExc res = SAGG_JX_VALUE;
 
+	if (!number && c->numeric_match != NULL)
+	{
+		const int64 wanted = DatumGetInt64(c->numeric_match->constvalue);
+		int64		num;
+
+		((int64 *) u->jdata[i])[r] = sift_shred_held_int(pay, len, &num) && num == wanted;
+		u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+		return true;
+	}
 	if (number && c->cls != SAGG_C_F64 && sift_agg_json_float_int(c->typid, f, &val.value) != SAGG_JX_VALUE)
 		return false;
 	if (!number)
@@ -162,7 +176,21 @@ number_member(UnRun *u, int i, uint64 tid, uint32 r, double f)
 {
 	Datum		ignored;
 
-	if (u->cols[i].cls != SAGG_C_F64 && sift_agg_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT)
+	if (u->cols[i].numeric_match != NULL)
+	{
+		const int64 wanted = DatumGetInt64(u->cols[i].numeric_match->constvalue);
+
+		if (f == (double) wanted && !sift_f8_exact_int(f))
+			heap_member(u, i, tid, r);
+		else
+		{
+			((int64 *) u->jdata[i])[r] = (f == (double) wanted);
+			u->jvalid[i][r >> 6] |= UINT64CONST(1) << (r & 63);
+		}
+		return;
+	}
+	if (u->cols[i].cls != SAGG_C_F64 &&
+		(!u->cols[i].jsonb_cast || sift_agg_json_float_int(u->cols[i].typid, f, &ignored) == SAGG_JX_INEXACT))
 		heap_member(u, i, tid, r);
 	else if (!put(u, i, r, true, f, NULL, 0))
 		raised(u, r);

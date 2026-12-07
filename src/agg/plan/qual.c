@@ -596,36 +596,85 @@ gate_raises(PlannerInfo *root, const List *rinfos)
 	return gated && agg_planned_expr_may_raise(root, (Node *) clauses);
 }
 
+/* execution stage range [min_st, max_st] of the clause just compiled into p */
+static void
+qual_stage_range(const AggPlan *p, const SiftAggInput *bq_in, int idx_before, int vq_before, int text_before, bool tid_before, int *min_st, int *max_st)
+{
+	const bool	scan = list_length(p->spec.indexqual) + list_length(p->spec.jsonqual) > idx_before ||
+		list_length(p->text_quals) > text_before || (!tid_before && p->spec.tid_range);
+	const int	vq_after = list_length(p->spec.vqual);
+
+	*min_st = scan ? SIFT_BQ_SCAN : SIFT_BQ_HEAP;
+	*max_st = scan ? SIFT_BQ_SCAN : SIFT_BQ_HEAP;
+	for (int k = vq_before; k < vq_after; k++)
+	{
+		const int	st = sift_agg_bq_clause_stage(bq_in, (const Expr *) list_nth(p->spec.vqual, k));
+
+		*min_st = scan ? SIFT_BQ_SCAN : k == vq_before ? st : Min(*min_st, st);
+		*max_st = k == vq_before && !scan ? st : Max(*max_st, st);
+	}
+}
+
 bool
 sift_agg_compile_quals(AggPlan *p)
 {
 	const SiftAggRel rel = sift_agg_plan_rel(p);
+	SiftAggInput bq_in = {.indexoid = p->relid,.is_table = p->is_table,.nkeys = p->is_table ? p->sch.natts : 0,.part_att = p->tab_att};
 	List	   *vars;
 	bool		batch_fits;
+	int			prev_max_stage = -1,
+				prev_max_raising = -1;
 
 	p->spec.marker = NULL;
 	p->batch_quals = NIL;
+	if (!p->is_table && p->index != NULL)
+		sift_agg_input_init_info(&bq_in, p->index);
 	if (gate_raises(p->root, p->rel->baserestrictinfo))
 	{
 		p->why = AGG_REFUSE_WHERE;
 		return false;
 	}
-	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
+	foreach_node(RestrictInfo, ri, sift_agg_quals_in_order(p->root, p->rel->baserestrictinfo))
 	{
+		const int	idx_before = list_length(p->spec.indexqual) + list_length(p->spec.jsonqual),
+					vq_before = list_length(p->spec.vqual),
+					text_before = list_length(p->text_quals);
+		const bool	tid_before = p->spec.tid_range;
+		bool		ri_raises;
+		int			min_st,
+					max_st;
+
 		if (unsafe_initplan_walker((Node *) ri->clause, p->root))
 			return false;
-		if (sift_agg_unnest_test_ri(p, ri) || sift_agg_marker_take(p, ri))
+		if (sift_agg_unnest_test_ri(p, ri))
 			continue;
 		if (p->index != NULL && p->index->indpred != NIL && predicate_implied_by(list_make1(ri->clause), p->index->indpred, false))
 			continue;
-		if (!ri->pseudoconstant && (sift_agg_tid_qual(p, ri) || sift_agg_text_qual(p, ri)))
-			continue;
-		if (!compile_clause(p, &rel, ri))
+		if (sift_agg_marker_take(p, ri))
+			min_st = max_st = SIFT_BQ_SCAN;
+		else if ((!ri->pseudoconstant && (sift_agg_tid_qual(p, ri) || sift_agg_text_qual(p, ri))) || compile_clause(p, &rel, ri))
+			qual_stage_range(p, &bq_in, idx_before, vq_before, text_before, tid_before, &min_st, &max_st);
+		else
 		{
 			p->why = AGG_REFUSE_WHERE;
 			p->why_at = (Node *) ri->clause;
 			return false;
 		}
+		ri_raises = !ri->pseudoconstant && agg_planned_expr_may_raise(p->root, (Node *) ri->clause);
+		if (min_st < prev_max_raising || (ri_raises && (min_st < prev_max_stage || min_st < max_st)))
+		{
+			p->why = AGG_REFUSE_WHERE;
+			p->why_at = (Node *) ri->clause;
+			return false;
+		}
+		prev_max_stage = Max(prev_max_stage, max_st);
+		if (ri_raises)
+			prev_max_raising = Max(prev_max_raising, max_st);
+	}
+	if (prev_max_raising >= 0 && p->spec.vqual != NIL && !sift_agg_bq_vx_stable(&bq_in, p->spec.vqual))
+	{
+		p->why = AGG_REFUSE_WHERE;
+		return false;
 	}
 	batch_fits = sift_agg_pgexpr_vars((const Expr *) p->spec.vqual, SIFT_AGG_BQ_RELID, 0, &vars);
 	list_free_deep(vars);

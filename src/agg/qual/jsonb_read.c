@@ -159,6 +159,7 @@ sift_agg_json_float_int(Oid typid, double f, Datum *out)
 {
 	const double r = round(f);
 
+	SIFT_INVARIANT(typid == INT2OID || typid == INT4OID || typid == INT8OID, "the float8 cast to an integer reads an integer type");
 	if (fabs(f) < 4503599627370496.0 ? fabs(f - r) == 0.5 : typid == INT8OID && fabs(f) <= 9223372036854775808.0)
 		return SAGG_JX_INEXACT;
 	if (typid == INT2OID ? !(r >= PG_INT16_MIN && r <= PG_INT16_MAX) : typid == INT4OID ? !(r >= PG_INT32_MIN && r <= PG_INT32_MAX) : !(r >= -9223372036854775808.0 && r < 9223372036854775808.0))
@@ -170,6 +171,7 @@ sift_agg_json_float_int(Oid typid, double f, Datum *out)
 void
 sift_agg_json_float_int_raise(Oid typid, double f)
 {
+	SIFT_INVARIANT(typid == INT2OID || typid == INT4OID || typid == INT8OID, "the float8 cast to an integer raises for an integer type");
 	(void) DirectFunctionCall1(typid == INT2OID ? numeric_int2 : typid == INT4OID ? numeric_int4 : numeric_int8, DirectFunctionCall1(float8_numeric, Float8GetDatum(f)));
 	SIFT_INVARIANT(false, "the integer cast of a number out of the range of its type raises");
 }

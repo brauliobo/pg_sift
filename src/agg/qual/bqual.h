@@ -16,8 +16,22 @@
 typedef struct SiftAggBq SiftAggBq;
 struct SiftAggExec;
 
+/* Execution stages for WHERE batch quals; scan keys / table predicates run before all of them, heap_decides after */
+typedef enum SiftBqStage
+{
+	SIFT_BQ_SCAN = 0,
+	SIFT_BQ_VX = 1,
+	SIFT_BQ_STEP = 2,
+	SIFT_BQ_TEXT = 3,
+	SIFT_BQ_PG = 4,
+	SIFT_BQ_PGX = 5,
+	SIFT_BQ_HEAP = 6
+} SiftBqStage;
+
 /* The clause is one the machine runs over the columns of the input (a relation as the planner or the executor opened it): true */
 extern bool sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *clause);
+extern int	sift_agg_bq_clause_stage(const SiftAggInput *in, const Expr *clause);
+extern bool sift_agg_bq_vx_stable(const SiftAggInput *in, const List *quals);
 
 /* The step of a clause of a calendar step of a timestamp column (agg/qual/step.h) that the batch quals evaluate once for each run of rows in one step; 0 for any other clause */
 extern int64 sift_agg_bq_step(const Expr *clause);

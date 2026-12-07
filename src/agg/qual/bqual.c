@@ -115,6 +115,45 @@ sift_agg_bq_plan_ok(PlannerInfo *root, const SiftAggInput *in, const Expr *claus
 	return text_slot(&scratch, clause, &q) >= 0 || machine_runs(in, clause) || sift_agg_pgqual_plan_ok(root, in, clause);
 }
 
+int
+sift_agg_bq_clause_stage(const SiftAggInput *in, const Expr *clause)
+{
+	SiftAggInput scratch = *in;
+	SiftTextQual q;
+
+	if (text_slot(&scratch, clause, &q) >= 0)
+		return SIFT_BQ_TEXT;
+	if (sift_agg_bq_step(clause) > 0)
+		return SIFT_BQ_STEP;
+	if (sift_agg_pgexpr_exec((const Node *) clause))
+		return SIFT_BQ_PGX;
+	if (machine_runs(in, clause))
+		return SIFT_BQ_VX;
+	return SIFT_BQ_PG;
+}
+
+/* True if all SIFT_BQ_VX clauses compile as one program with no deferred insets that would run after later raising ops */
+bool
+sift_agg_bq_vx_stable(const SiftAggInput *in, const List *quals)
+{
+	List	   *machine = NIL;
+	SiftAggInput scratch = *in;
+	SiftAggVexpr vx;
+	MemoryContext trial;
+	bool		ok;
+
+	foreach_ptr(Expr, clause, quals)
+		if (sift_agg_bq_clause_stage(in, clause) == SIFT_BQ_VX)
+			machine = lappend(machine, clause);
+	if (machine == NIL)
+		return true;
+	trial = AllocSetContextCreate(CurrentMemoryContext, "sift batch qual stage probe", ALLOCSET_SMALL_SIZES);
+	ok = machine_compile(trial, machine, &scratch, &vx) && vx.ninsets == 0;
+	MemoryContextDelete(trial);
+	list_free(machine);
+	return ok;
+}
+
 int64
 sift_agg_bq_step(const Expr *clause)
 {

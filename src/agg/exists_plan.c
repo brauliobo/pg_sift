@@ -316,7 +316,7 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 		const Node *probe = sh->dim[td->dim].probe[k];
 		const Var  *v = (const Var *) probe;
 
-		if (sh->dim[td->dim].kexpr[k] != NULL || !IsA(probe, Var) || v->varlevelsup != 0 || v->varattno <= 0 ||
+		if (sh->dim[td->dim].kexpr[k] != NULL || probe == NULL || !IsA(probe, Var) || v->varlevelsup != 0 || v->varattno <= 0 ||
 			(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid))
 			return false;
 	}

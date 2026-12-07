@@ -614,6 +614,189 @@ $$, 'single', false, 'cost');
  4D_cost_rejected | t
 (1 row)
 
+-- Declared scalar float8 leaf + raising WHERE ordering parity (sift_col & sift_table, agg_force = off)
+CREATE TABLE t4_neon (
+  id bigint PRIMARY KEY,
+  entity_id int NOT NULL,
+  event_date date NOT NULL,
+  bad_txt text NOT NULL,
+  notes jsonb NOT NULL,
+  doc jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t4_neon
+SELECT
+  g,
+  (g % 500) + 1,
+  date '2025-01-01' + (g % 365),
+  CASE WHEN (g % 500) + 1 = 1 THEN 'bad' ELSE ((g % 10) + 1)::text END,
+  CASE WHEN (g % 500) + 1 = 1 THEN '[]'::jsonb WHEN g % 3 = 0 THEN '[{"kind":"reply"}]'::jsonb ELSE '[]'::jsonb END,
+  CASE
+    WHEN g = 3 THEN '{"status":"ok","num":10.0,"items":[{"label":"lbl_3"}]}'::jsonb
+    WHEN g = 6 THEN '{"status":"ok","num":"10","items":[{"label":"lbl_6"}]}'::jsonb
+    WHEN g = 9 THEN '{"status":"ok","num":null,"items":[{"label":"lbl_9"}]}'::jsonb
+    WHEN g = 12 THEN '{"status":"ok","items":[{"label":"lbl_2"}]}'::jsonb
+    WHEN g = 15 THEN '{"status":"ok","num":9007199254740993,"items":[{"label":"lbl_5"}]}'::jsonb
+    ELSE jsonb_build_object(
+      'status', CASE WHEN (g % 500) + 1 = 1 THEN 'pending' WHEN g % 2 = 0 THEN 'ok' ELSE 'pending' END,
+      'num', (g % 10) + 1,
+      'items', jsonb_build_array(jsonb_build_object('label', 'lbl_' || (g % 10)))
+    )
+  END
+FROM generate_series(1, 60000) g; -- 60k rows exceeds the small-table cost threshold without agg_force
+CREATE INDEX t4_neon_sift ON t4_neon USING sift_col (entity_id, event_date, bad_txt, notes, doc)
+WITH (paths = 'doc.status text, doc.num float8, doc.items[]{label text}, notes[]{kind text}');
+CREATE TABLE t4_neon_tbl (LIKE t4_neon) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO t4_neon_tbl SELECT * FROM t4_neon;
+SELECT sift.table_set_paths('t4_neon_tbl', 'notes', 'notes[]{kind text}');
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
+SELECT sift.table_set_paths('t4_neon_tbl', 'doc', 'doc.status text, doc.num float8, doc.items[]{label text}');
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
+VACUUM FULL ANALYZE t4_neon, t4_neon_tbl;
+-- Bug #1: doc @> '{"num": N}' on declared scalar float8 leaf beside jsonb_path_exists & jsonb_to_recordset
+SELECT 'neon1_path10_col' AS q, * FROM t4_check($$
+  SELECT f.entity_id, count(*) AS cnt
+  FROM t4_neon f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  WHERE f.event_date >= '2025-01-01'
+    AND f.doc @> '{"num": 10}'
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY f.entity_id
+$$);
+        q         | n | diff | plan_ok | has_cte 
+------------------+---+------+---------+---------
+ neon1_path10_col | 1 |    0 | t       | f
+(1 row)
+
+SELECT 'neon1_path1_col' AS q, * FROM t4_check($$
+  SELECT f.entity_id, count(*) AS cnt
+  FROM t4_neon f
+  JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1
+  WHERE f.event_date >= '2025-01-01'
+    AND f.doc @> '{"num": 1}'
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY f.entity_id
+$$);
+        q        | n | diff | plan_ok | has_cte 
+-----------------+---+------+---------+---------
+ neon1_path1_col | 0 |    0 | t       | f
+(1 row)
+
+SELECT 'neon1_rec10_col' AS q, * FROM t4_check($$
+  SELECT it.label, count(*) AS cnt
+  FROM t4_neon f
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text)
+  WHERE f.event_date >= '2025-01-01'
+    AND f.doc @> '{"num": 10}'
+  GROUP BY it.label
+$$);
+        q        | n | diff | plan_ok | has_cte 
+-----------------+---+------+---------+---------
+ neon1_rec10_col | 2 |    0 | t       | f
+(1 row)
+
+SELECT 'neon1_rec1_col' AS q, * FROM t4_check($$
+  SELECT it.label, count(*) AS cnt
+  FROM t4_neon f
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text)
+  WHERE f.event_date >= '2025-01-01'
+    AND f.doc @> '{"num": 1}'
+  GROUP BY it.label
+$$);
+       q        | n | diff | plan_ok | has_cte 
+----------------+---+------+---------+---------
+ neon1_rec1_col | 1 |    0 | t       | f
+(1 row)
+
+SELECT 'neon1_rec10_tbl' AS q, * FROM t4_check($$
+  SELECT it.label, count(*) AS cnt
+  FROM t4_neon_tbl f
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text)
+  WHERE f.event_date >= '2025-01-01'
+    AND f.doc @> '{"num": 10}'
+  GROUP BY it.label
+$$, 0);
+        q        | n | diff | plan_ok | has_cte 
+-----------------+---+------+---------+---------
+ neon1_rec10_tbl | 2 |    0 | t       | f
+(1 row)
+
+-- Bug #2: (doc ->> 'num')::int4 on decimal JSON 10.0 beside jsonb_path_exists / jsonb_to_recordset raises 22P02
+SELECT k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
+FROM (VALUES
+  ('neon2_path_filter_col', $$SELECT f.entity_id, count(*) FILTER (WHERE (f.doc ->> 'num')::int4 = 10) AS c FROM t4_neon f JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1 WHERE f.event_date >= '2025-01-01' AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")') GROUP BY f.entity_id HAVING count(*) FILTER (WHERE (f.doc ->> 'num')::int4 = 10) >= 0$$),
+  ('neon2_path_where_col', $$SELECT f.entity_id, count(*) FROM t4_neon f JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1 WHERE f.event_date >= '2025-01-01' AND (f.doc ->> 'num')::int4 = 10 AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")') GROUP BY f.entity_id$$),
+  ('neon2_rec_filter_col', $$SELECT it.label, count(*) FILTER (WHERE (f.doc ->> 'num')::int4 = 10) AS c FROM t4_neon f CROSS JOIN LATERAL jsonb_to_recordset(f.doc->'items') AS it(label text) WHERE f.event_date >= '2025-01-01' GROUP BY it.label HAVING count(*) FILTER (WHERE (f.doc ->> 'num')::int4 = 10) >= 0$$),
+  ('neon2_path_filter_tbl', $$SELECT f.entity_id, count(*) FILTER (WHERE (f.doc ->> 'num')::int4 = 10) AS c FROM t4_neon_tbl f JOIN t4_clusters ec ON ec.entity_id = f.entity_id AND ec.cluster_id = 1 WHERE f.event_date >= '2025-01-01' AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")') GROUP BY f.entity_id HAVING count(*) FILTER (WHERE (f.doc ->> 'num')::int4 = 10) >= 0$$)
+) v(k, q);
+           k           | parity |    err    
+-----------------------+--------+-----------
+ neon2_path_filter_col | t      | err 22P02
+ neon2_path_where_col  | t      | err 22P02
+ neon2_rec_filter_col  | t      | err 22P02
+ neon2_path_filter_tbl | t      | err 22P02
+(4 rows)
+
+-- Bug #3: F2 sift_table raising WHERE beside jsonb_path_exists / @> (short-circuited by PG)
+SELECT 'neon3_div_path_tbl' AS q, * FROM t4_check($$
+  SELECT f.entity_id, count(*) AS cnt
+  FROM t4_neon_tbl f
+  WHERE f.event_date >= '2025-01-01'
+    AND (100 / (f.entity_id - 1)) > 0
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY f.entity_id
+$$, 0);
+         q          |  n  | diff | plan_ok | has_cte 
+--------------------+-----+------+---------+---------
+ neon3_div_path_tbl | 100 |    0 | t       | f
+(1 row)
+
+SELECT 'neon3_div_contains_tbl' AS q, * FROM t4_check($$
+  SELECT f.entity_id, count(*) AS cnt
+  FROM t4_neon_tbl f
+  WHERE f.event_date >= '2025-01-01'
+    AND (100 / (f.entity_id - 1)) > 0
+    AND f.doc @> '{"status":"ok"}'
+  GROUP BY f.entity_id
+$$, 0);
+           q            | n  | diff | plan_ok | has_cte 
+------------------------+----+------+---------+---------
+ neon3_div_contains_tbl | 53 |    0 | t       | f
+(1 row)
+
+SELECT 'neon3_cast_path_tbl' AS q, * FROM t4_check($$
+  SELECT f.entity_id, count(*) AS cnt
+  FROM t4_neon_tbl f
+  WHERE f.event_date >= '2025-01-01'
+    AND (f.bad_txt::int) > 0
+    AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")')
+  GROUP BY f.entity_id
+$$);
+          q          |  n  | diff | plan_ok | has_cte 
+---------------------+-----+------+---------+---------
+ neon3_cast_path_tbl | 499 |    0 | t       | f
+(1 row)
+
+SELECT k, t4_err(q, true) = t4_err(q, false) AS parity, t4_err(q, false) AS err
+FROM (VALUES
+  ('neon3_div_path_ok', $$SELECT f.entity_id, count(*) FROM t4_neon_tbl f WHERE f.event_date >= '2025-01-01' AND (100 / (f.entity_id - 1)) > 0 AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")') GROUP BY f.entity_id$$),
+  ('neon3_div_contains_ok', $$SELECT f.entity_id, count(*) FROM t4_neon_tbl f WHERE f.event_date >= '2025-01-01' AND (100 / (f.entity_id - 1)) > 0 AND f.doc @> '{"status":"ok"}' GROUP BY f.entity_id$$),
+  ('neon3_cast_path_ok', $$SELECT f.entity_id, count(*) FROM t4_neon_tbl f WHERE f.event_date >= '2025-01-01' AND (f.bad_txt::int) > 0 AND jsonb_path_exists(f.notes, '$[*] ? (@.kind == "reply")') GROUP BY f.entity_id$$)
+) v(k, q);
+           k           | parity |  err   
+-----------------------+--------+--------
+ neon3_div_path_ok     | t      | ok 100
+ neon3_div_contains_ok | t      | ok 53
+ neon3_cast_path_ok    | t      | ok 499
+(3 rows)
+
 DROP FUNCTION t4_is_f2(), t4_check(text, int), t4_why(text, text, text, bool, text), t4_err(text, bool);
 DROP TABLE t4_facts_inh_child, t4_facts_inh, t4_facts_ne, t4_facts_nv, t4_facts, t4_tbl,
-           t4_label_empty, t4_label_maps, t4_clusters, t4_sources;
+           t4_neon, t4_neon_tbl, t4_label_empty, t4_label_maps, t4_clusters, t4_sources;
