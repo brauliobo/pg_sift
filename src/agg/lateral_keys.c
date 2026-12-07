@@ -19,6 +19,7 @@
 #include "utils/selfuncs.h"
 #include "utils/typcache.h"
 
+#include "agg/exists_plan.h"
 #include "agg/join/shape.h"
 #include "agg/lateral_keys.h"
 #include "agg/plan/ast.h"
@@ -126,6 +127,44 @@ sift_agg_key_cols_query(const Query *sub, List *cols)
 	KeyCols		k = {cols, 1};
 
 	return query_tree_mutator((Query *) copyObject(sub), key_cols_mutator, &k, 0);
+}
+
+typedef struct LiftOuter
+{
+	const Index *map;
+	bool		ok;
+} LiftOuter;
+
+static Node *
+lift_outer_mutator(Node *n, LiftOuter *l)
+{
+	Var		   *v;
+
+	if (n == NULL)
+		return NULL;
+	if (!IsA(n, Var))
+		return expression_tree_mutator(n, lift_outer_mutator, l);
+	v = copyObject((Var *) n);
+	if (v->varlevelsup == 1)
+	{
+		v->varno = v->varnosyn = l->map[v->varno];
+		l->ok &= v->varno != 0;
+	}
+	else if (v->varlevelsup == 2)
+		v->varlevelsup = 1;
+	else if (v->varlevelsup > 2)
+		l->ok = false;
+	v->varnullingrels = NULL;
+	return (Node *) v;
+}
+
+Query *
+sift_agg_lift_outer_cols(const Query *sub, const Index *map)
+{
+	LiftOuter	l = {map, true};
+	Query	   *q = query_tree_mutator((Query *) copyObject(sub), lift_outer_mutator, &l, 0);
+
+	return l.ok ? q : NULL;
 }
 
 Node *
@@ -251,7 +290,7 @@ tie_ok(PlannerInfo *root, Relids all, Relids rel_ids, const RestrictInfo *ri)
 void
 sift_agg_keys_add_scope_rel(PlannerInfo *root, int r, List **rels)
 {
-	RelOptInfo *rel = find_base_rel(root, r);
+	RelOptInfo *rel = r > 0 && r < root->simple_rel_array_size ? root->simple_rel_array[r] : NULL;
 	const RangeTblEntry *rte;
 	Relids		all = NULL;
 	List	   *ties;
@@ -278,7 +317,8 @@ sift_agg_keys_add_scope_rel(PlannerInfo *root, int r, List **rels)
 		contain_subplans((Node *) rte->values_lists) || agg_node_has_param((Node *) rte->values_lists)))
 		return;
 	foreach_node(RelOptInfo, prev, *rels)
-		all = bms_add_members(all, prev->relids);
+		if (prev->relid < (Index) root->simple_rel_array_size && root->simple_rel_array[prev->relid] != NULL)
+			all = bms_add_members(all, prev->relids);
 	all = bms_add_members(all, rel->relids);
 	ties = list_concat(generate_join_implied_equalities(root, all, bms_difference(all, rel->relids), rel, NULL), rel->joininfo);
 	foreach_node(RestrictInfo, ri, ties)
@@ -295,7 +335,7 @@ Query *
 sift_agg_keys_query(PlannerInfo *root, List *rels, List *quals, List *cols)
 {
 	Query	   *q = sift_agg_make_query(NIL, NIL, NIL, NULL, NIL);
-	Index	   *map = palloc0(root->simple_rel_array_size * sizeof(Index));
+	Index	   *map = palloc0(Max(root->simple_rel_array_size, list_length(root->parse->rtable) + 1) * sizeof(Index));
 	List	   *from = NIL,
 			   *conds = NIL;
 
@@ -390,11 +430,11 @@ sift_agg_key_filter_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, 
 	Index	   *map = palloc0(root->simple_rel_array_size * sizeof(Index));
 
 	foreach_node(RelOptInfo, rel, rels)
-	{
-		reached = bms_add_members(reached, rel->relids);
-		if (rel->relid > 0 && rel->relid < (Index) root->simple_rel_array_size)
+		if (rel->relid > 0 && rel->relid < (Index) root->simple_rel_array_size && root->simple_rel_array[rel->relid] != NULL)
+		{
+			reached = bms_add_members(reached, rel->relids);
 			map[rel->relid] = 1;
-	}
+		}
 	for (int d = 0; d < at; d++)
 	{
 		const SiftAggJoinDim *dim = &sh->dim[d];
@@ -508,6 +548,11 @@ sift_agg_keys_rows(PlannerInfo *root, List *rels, List *cols)
 		VariableStatData vd;
 		bool		isdefault;
 
+		if (v->varno >= (Index) root->simple_rel_array_size || root->simple_rel_array[v->varno] == NULL)
+		{
+			keys *= DEFAULT_NUM_DISTINCT;
+			continue;
+		}
 		v->varlevelsup = 0;
 		examine_variable(root, (Node *) v, 0, &vd);
 		keys *= get_variable_numdistinct(&vd, &isdefault);
@@ -624,7 +669,11 @@ filter_dim_ok(PlannerInfo *root, const SiftAggJoinDim *d, Relids have)
 
 	if (bms_membership(d->rels) != BMS_SINGLETON)
 		return false;
-	rel = find_base_rel(root, bms_singleton_member(d->rels));
+	{
+		const int	r = bms_singleton_member(d->rels);
+
+		rel = r > 0 && r < root->simple_rel_array_size ? root->simple_rel_array[r] : NULL;
+	}
 	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL || rel->lateral_relids != NULL)
 		return false;
 	rte = planner_rt_fetch(rel->relid, root);
@@ -673,10 +722,10 @@ sift_agg_keys_filter_dims(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 		for (int i = 0; i < sh->nd; i++)
 		{
 			const SiftAggJoinDim *d = &sh->dim[i];
-			RelOptInfo *rel = bms_membership(d->rels) == BMS_SINGLETON ?
-				find_base_rel(root, bms_singleton_member(d->rels)) : NULL;
+			const int	r = bms_membership(d->rels) == BMS_SINGLETON ? bms_singleton_member(d->rels) : 0;
+			RelOptInfo *rel = r > 0 && r < root->simple_rel_array_size ? root->simple_rel_array[r] : NULL;
 
-			if (i == at || rel == NULL || list_member_ptr(rels, rel) ||
+			if (i == at || d->lateral || rel == NULL || list_member_ptr(rels, rel) ||
 				(d->mode != SAGG_J_SEMI_EQUI && !(i < at && d->mode == SAGG_J_INNER_EQUI)) ||
 				!filter_dim_ok(root, d, have))
 				continue;
@@ -686,4 +735,88 @@ sift_agg_keys_filter_dims(PlannerInfo *root, const SiftAggJoinShape *sh, int at,
 		}
 	}
 	return rels;
+}
+
+static RelOptInfo *
+elem_key_rel(const SiftAggJoinShape *sh, Index relid)
+{
+	if (sh->elem != NULL && sh->elem->relid == relid)
+		return sh->elem;
+	foreach_ptr(SiftAggExistsTestDim, td, sh->test_dims)
+		if (td->elem_rel != NULL && td->elem_rel->relid == relid)
+			return td->elem_rel;
+	return NULL;
+}
+
+/* the relation of the probes of the column: the fact table, the element of its rows (a function of them) or an earlier non-lateral dimension; NULL for any other */
+static RelOptInfo *
+key_rel(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const Var *col)
+{
+	const int	role = sift_agg_join_role(sh, col);
+	const RangeTblEntry *rte = planner_rt_fetch(col->varno, root);
+	RelOptInfo *rel;
+
+	if (role == ROLE_ELEM)
+	{
+		rel = elem_key_rel(sh, col->varno);
+		return rel != NULL && rte->rtekind == RTE_FUNCTION ? rel : NULL;
+	}
+	if (col->varno >= (Index) root->simple_rel_array_size || root->simple_rel_array[col->varno] == NULL)
+		return NULL;
+	rel = find_base_rel(root, col->varno);
+	if (role == ROLE_FACT)
+		return rel;
+	return role >= 0 && role < at && !sh->dim[role].lateral && rel->lateral_relids == NULL &&
+		(rte->rtekind == RTE_RELATION || rte->rtekind == RTE_SUBQUERY ||
+		 rte->rtekind == RTE_CTE || rte->rtekind == RTE_VALUES) ? rel : NULL;
+}
+
+List *
+sift_agg_key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols)
+{
+	List	   *rels = list_make1(sh->fact);
+
+	foreach_node(Var, c, cols)
+	{
+		RelOptInfo *rel = key_rel(root, sh, at, c);
+
+		if (rel == NULL)
+			return NIL;
+		rels = list_append_unique_ptr(rels, rel);
+	}
+	rels = sift_agg_keys_filter_dims(root, sh, at, rels);
+	rels = sift_agg_key_filter_rels(root, sh, at, rels);
+	for (int d = 0; d < at; d++)
+	{
+		const SiftAggJoinDim *jd = &sh->dim[d];
+		int			r = -1;
+
+		if (!jd->lateral && (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI || jd->mode == SAGG_J_RANGE_SMALL || jd->mode == SAGG_J_RANGE_SEMI))
+			while ((r = bms_next_member(jd->rels, r)) >= 0)
+				sift_agg_keys_add_scope_rel(root, r, &rels);
+	}
+	return rels;
+}
+
+List *
+sift_agg_key_ties(PlannerInfo *root, List *rels)
+{
+	Relids		all = NULL;
+	List	   *ties = NIL;
+
+	foreach_node(RelOptInfo, rel, rels)
+		if (rel->relid < (Index) root->simple_rel_array_size && root->simple_rel_array[rel->relid] != NULL)
+			all = bms_add_members(all, rel->relids);
+	foreach_node(RelOptInfo, rel, rels)
+	{
+		List	   *joins;
+
+		if (rel->relid >= (Index) root->simple_rel_array_size || root->simple_rel_array[rel->relid] == NULL)
+			continue;
+		joins = list_concat(generate_join_implied_equalities(root, all, bms_difference(all, rel->relids), rel, NULL), rel->joininfo);
+		foreach_node(RestrictInfo, ri, joins)
+			if (bms_is_subset(ri->required_relids, all) && !agg_node_may_raise((Node *) ri->clause) && !contain_volatile_functions((Node *) ri->clause))
+				ties = list_append_unique_ptr(ties, ri->clause);
+	}
+	return ties;
 }

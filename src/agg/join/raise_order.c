@@ -464,8 +464,12 @@ star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh, Relids *sf_
 
 	if (sf_rels != NULL)
 		*sf_rels = NULL;
-	if (x == NULL || !x->unnest || x->row_tests || x->elem.semi || x->resid != NIL)
+	if (x == NULL || !x->unnest || x->row_tests || x->elem.semi || sh->splits != NIL)
 		return false;
+	if (x->resid != NIL)
+		foreach_node(RestrictInfo, ri, sh->resid)
+			if (sh->elem == NULL || !bms_is_member(sh->elem->relid, ri->clause_relids))
+				return false;
 	for (int d = 0; d < x->nmain; d++)
 	{
 		const SiftAggXDim *xd = &x->dim[d];

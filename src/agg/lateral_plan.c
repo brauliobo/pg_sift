@@ -783,80 +783,17 @@ ungated(const Query *sub, const Ties *t)
 	return q;
 }
 
-/* the relation of the probes of the column: the fact table, the element of its rows (a function of them) or an earlier non-lateral dimension; NULL for any other */
-static RelOptInfo *
-key_rel(PlannerInfo *root, const SiftAggJoinShape *sh, int at, const Var *col)
-{
-	const int	role = sift_agg_join_role(sh, col);
-	RelOptInfo *rel = find_base_rel(root, col->varno);
-	const RangeTblEntry *rte = planner_rt_fetch(col->varno, root);
-
-	if (role == ROLE_FACT || (role == ROLE_ELEM && rte->rtekind == RTE_FUNCTION))
-		return rel;
-	return role >= 0 && role < at && !sh->dim[role].lateral && rel->lateral_relids == NULL &&
-		(rte->rtekind == RTE_RELATION || rte->rtekind == RTE_SUBQUERY ||
-		 rte->rtekind == RTE_CTE || rte->rtekind == RTE_VALUES) ? rel : NULL;
-}
-
-/* the relations the keys are of, the fact table first (a function of the element reads its rows), plus non-raising inner/semi filter dims; NIL when a key is of another */
-static List *
-key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols)
-{
-	List	   *rels = list_make1(sh->fact);
-
-	foreach_node(Var, c, cols)
-	{
-		RelOptInfo *rel = key_rel(root, sh, at, c);
-
-		if (rel == NULL)
-			return NIL;
-		rels = list_append_unique_ptr(rels, rel);
-	}
-	rels = sift_agg_keys_filter_dims(root, sh, at, rels);
-	rels = sift_agg_key_filter_rels(root, sh, at, rels);
-	for (int d = 0; d < at; d++)
-	{
-		const SiftAggJoinDim *jd = &sh->dim[d];
-		int			r = -1;
-
-		if (!jd->lateral && (jd->mode == SAGG_J_INNER_EQUI || jd->mode == SAGG_J_SEMI_EQUI || jd->mode == SAGG_J_RANGE_SMALL || jd->mode == SAGG_J_RANGE_SEMI))
-			while ((r = bms_next_member(jd->rels, r)) >= 0)
-				sift_agg_keys_add_scope_rel(root, r, &rels);
-	}
-	return rels;
-}
-
-/* the conditions that join the relations of the keys, those of PostgreSQL's classes of equal columns as well: a key of rows they do not join is never probed (its columns are NULL) */
-static List *
-key_ties(PlannerInfo *root, List *rels)
-{
-	Relids		all = NULL;
-	List	   *ties = NIL;
-
-	foreach_node(RelOptInfo, rel, rels)
-		all = bms_add_members(all, rel->relids);
-	foreach_node(RelOptInfo, rel, rels)
-	{
-		List	   *joins = list_concat(generate_join_implied_equalities(root, all, bms_difference(all, rel->relids), rel, NULL), rel->joininfo);
-
-		foreach_node(RestrictInfo, ri, joins)
-			if (bms_is_subset(ri->required_relids, all) && !agg_node_may_raise((Node *) ri->clause) && !contain_volatile_functions((Node *) ri->clause))
-				ties = list_append_unique_ptr(ties, ri->clause);
-	}
-	return ties;
-}
-
 /*
  * The dimension of the lateral relation read by probes of its sub-select for the keys of the rows before it (keyed_query), where the sub-select is cut to its first row and reads nothing outside
  * it but its gates and the columns its keys are equal to, of the fact table (a plain table), of the element of its rows or of the table of an earlier dimension, so that each key is one row of the
  * query of the keys and the planner may make a nested loop of the keys and the sub-select; the rows of the keys pass the gates. NULL for none
  */
 static bool
-keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates, SiftAggLateralDim *out)
+keyed_dim(PlannerInfo *root, PlannerInfo *home, const Index *map, RelOptInfo *lateral, Index relid, const SiftAggJoinShape *sh, int at, List *gates, SiftAggLateralDim *out)
 {
-	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, root);
+	const RangeTblEntry *lrte = planner_rt_fetch(lateral->relid, home);
 	const RangeTblEntry *frte = planner_rt_fetch(sh->fact->relid, root);
-	Ties		t = {0};
+	Ties		t = {.map = map};
 	List	   *cols,
 			   *rels,
 			   *vis,
@@ -875,14 +812,16 @@ keyed_dim(PlannerInfo *root, RelOptInfo *lateral, Index relid, const SiftAggJoin
 	sub = ungated(lrte->subquery, &t);
 	vis = visible_outputs(lateral, sub, &junk);
 	sub->targetList = list_concat(vis, junk);
-	cols = sift_agg_outer_cols(sub);
-	if (!sift_agg_outer_cols_match(cols, t.probes) || (rels = key_rels(root, sh, at, cols)) == NIL)
+	if (map != NULL && (sub = sift_agg_lift_outer_cols(sub, map)) == NULL)
 		return false;
-	if ((keys = sift_agg_keys_query(root, rels, list_concat(key_ties(root, rels), gates), cols)) == NULL)
+	cols = sift_agg_outer_cols(sub);
+	if (!sift_agg_outer_cols_match(cols, t.probes) || (rels = sift_agg_key_rels(root, sh, at, cols)) == NIL)
+		return false;
+	if ((keys = sift_agg_keys_query(root, rels, list_concat(sift_agg_key_ties(root, rels), gates), cols)) == NULL)
 		return false;
 	planned = sift_subquery_planner(root->glob, keyed_query(lateral, sub, keys, &t, cols), root, lrte->eref->aliasname);
 	out->rel = dimension_rel(root, lateral, relid, planned, &t, out);
-	if (out->rel == NULL || !dimension_quals(out->rel, lateral, NULL))
+	if (out->rel == NULL || !dimension_quals(out->rel, lateral, map))
 		return false;
 	set_cheapest(fetch_upper_rel(planned, UPPERREL_FINAL, NULL));
 	path = fetch_upper_rel(planned, UPPERREL_FINAL, NULL)->cheapest_total_path;
@@ -960,11 +899,26 @@ sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map
 
 	if (!sift_agg_lateral_dim(root, home, map, lateral, relid, unread, &ld))
 		return false;
-	has_keyed = map == NULL && !unread && keyed_dim(root, lateral, relid, sh, at, ld.gates, &kld);
+	has_keyed = !unread && keyed_dim(root, home, map, lateral, relid, sh, at, ld.gates, &kld);
 	d->probed = has_keyed && (dim_load(root, sh->fact, kld.rel, true) < dim_load(root, sh->fact, ld.rel, false) || !sift_agg_dim_rel_ok(root, ld.rel, sh->nd));
 	used = d->probed ? &kld : &ld;
 	if (ld.gates != NIL)
-		used->probe[0] = gated_probe(used->probe[0], ld.gates);
+	{
+		int			gk = 0;
+
+		if (map != NULL)
+			for (int k = 0; k < used->nkeys; k++)
+			{
+				const int	r = sift_agg_join_expr_role(sh, used->probe[k]);
+
+				if (r != ROLE_NONE && r != ROLE_ELEM)
+				{
+					gk = k;
+					break;
+				}
+			}
+		used->probe[gk] = gated_probe(used->probe[gk], ld.gates);
+	}
 	d->rel = used->rel;
 	d->lateral = true;
 	for (int k = 0; k < used->nkeys; k++)

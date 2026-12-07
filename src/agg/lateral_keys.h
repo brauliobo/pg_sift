@@ -20,7 +20,11 @@ extern List *sift_agg_outer_cols(Query *sub);
 extern bool sift_agg_outer_cols_match(List *cols, List *probes);
 /* The sub-select (a copy) and an expression of the planner with the columns cols lists as the columns of the query of the keys: relation 1, one level up in the sub-select */
 extern Query *sift_agg_key_cols_query(const Query *sub, List *cols);
+extern Query *sift_agg_lift_outer_cols(const Query *sub, const Index *map);
 extern Node *sift_agg_key_cols(Node *n, List *cols);
+/* The relations the probes of cols belong to and the join conditions tying them together */
+extern List *sift_agg_key_rels(PlannerInfo *root, const SiftAggJoinShape *sh, int at, List *cols);
+extern List *sift_agg_key_ties(PlannerInfo *root, List *rels);
 /* The relation of a sub-select query named name, lateral or not, with the names of its outputs */
 extern RangeTblEntry *sift_agg_subquery_rte(Query *sub, const char *name, bool lateral);
 /* The columns of a condition of root as the relations map (indexed by relid) names them; ok unset when it reads another relation, a parameter, a sub-plan or a placeholder */

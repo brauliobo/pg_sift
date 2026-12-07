@@ -8,6 +8,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
@@ -129,14 +130,42 @@ sift_agg_unnest_test_elem_col(const AggPlan *p, int dim, const Var *v, SiftAggCo
 	return ok;
 }
 
+static Index
+semi_chained_key_rel(PlannerInfo *root, Relids relids)
+{
+	Index		krelid = 0;
+	int			r = -1;
+
+	if (bms_overlap(relids, root->outer_join_rels))
+		return 0;
+	while ((r = bms_next_member(relids, r)) >= 0)
+	{
+		bool		semi = false;
+
+		foreach_node(SpecialJoinInfo, sj, root->join_info_list)
+			if (sj->jointype == JOIN_SEMI && bms_is_member(r, sj->min_righthand))
+				semi = true;
+		if (!semi)
+		{
+			if (krelid != 0)
+				return 0;
+			krelid = (Index) r;
+		}
+	}
+	return krelid;
+}
+
 static bool
 test_dim_outer_ok(AggPlan *p, int md)
 {
 	const SiftAggExt *x = p->xseed;
 	const SiftAggXDim *mxd;
-	const RelOptInfo *drel;
+	const RelOptInfo *drel,
+			   *brel;
 	const RangeTblEntry *rte;
 	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
+	Index		krelid;
+	int			nk = 0;
 
 	if (md < 0 || md >= x->nmain || list_length(p->dim_rels) <= md)
 		return false;
@@ -145,9 +174,23 @@ test_dim_outer_ok(AggPlan *p, int md)
 		mxd->first_row || mxd->probed || x->on[md] != NIL || mxd->nkeys <= 0)
 		return false;
 	drel = (const RelOptInfo *) list_nth(p->dim_rels, md);
-	if (drel->relid == 0 || drel->rtekind != RTE_RELATION)
+	if (drel->relid != 0)
+	{
+		if (drel->rtekind != RTE_RELATION)
+			return false;
+		krelid = drel->relid;
+		brel = drel;
+	}
+	else if (drel->reloptkind == RELOPT_JOINREL)
+	{
+		krelid = semi_chained_key_rel(p->root, drel->relids);
+		brel = krelid != 0 ? find_base_rel(p->root, krelid) : NULL;
+		if (brel == NULL || brel->rtekind != RTE_RELATION)
+			return false;
+	}
+	else
 		return false;
-	rte = planner_rt_fetch(drel->relid, p->root);
+	rte = planner_rt_fetch(krelid, p->root);
 	for (int k = 0; k < mxd->nkeys; k++)
 	{
 		Oid			atttype,
@@ -155,17 +198,20 @@ test_dim_outer_ok(AggPlan *p, int md)
 		int32		typmod;
 		const TypeCacheEntry *tc;
 
-		if (mxd->kx[k] != 0 || mxd->kres[k] != 0 || mxd->kvarno[k] != 0 || mxd->fsrc[k] != SAGG_SRC_ATTR ||
-			mxd->fatt[k] <= 0 || sift_agg_vatt_is_json(mxd->fatt[k]) || mxd->ftype[k] == JSONBOID)
+		if (mxd->kx[k] != 0 || mxd->kres[k] != 0 || mxd->fsrc[k] != SAGG_SRC_ATTR ||
+			mxd->fatt[k] <= 0 || sift_agg_vatt_is_json(mxd->fatt[k]) || mxd->ftype[k] == JSONBOID ||
+			(drel->relid != 0 ? mxd->kvarno[k] != 0 : !bms_is_member(mxd->kvarno[k], drel->relids)))
 			return false;
+		if (drel->relid == 0 && mxd->kvarno[k] != krelid)
+			continue;
 		get_atttypetypmodcoll(rte->relid, mxd->kcol[k], &atttype, &typmod, &coll);
 		tc = lookup_type_cache(mxd->ktype[k], TYPECACHE_EQ_OPR);
 		if (!OidIsValid(tc->eq_opr))
 			return false;
-		keys[k] = (SiftAggKey) {.expr = (const Node *) makeVar(drel->relid, mxd->kcol[k], mxd->ktype[k], -1, coll, 0),
+		keys[nk++] = (SiftAggKey) {.expr = (const Node *) makeVar(krelid, mxd->kcol[k], mxd->ktype[k], -1, coll, 0),
 			.opno = tc->eq_opr,.collid = coll,.null_safe = (mxd->null_safe >> k) & 1};
 	}
-	return sift_agg_rel_unique_on(unconstify(RelOptInfo *, drel), mxd->nkeys, keys);
+	return nk > 0 && sift_agg_rel_unique_on(unconstify(RelOptInfo *, brel), nk, keys);
 }
 
 static bool
