@@ -10,6 +10,7 @@
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
+#include "col/f2/gbuf/int.h"
 #include "core/cachebudget.h"
 #include "table/f2/gcache.h"
 #include "table/f2/row/pack.h"
@@ -227,6 +228,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 	if (cache_limit == 0 || pin->uncached || gcache_cached_bytes + entry_bytes > limit || !sift_cache_room(entry_bytes))
 	{
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
+		sift_f2_gbuf_track_xact(gb);
 		return gb;
 	}
 	relhash = sift_f2_rel_hash(rel);
@@ -255,6 +257,7 @@ sift_f2_gcache_get(Relation rel, SiftF2Store *store, SiftF2PartPin *pin, uint32 
 		hash_search(gcache, &key, HASH_REMOVE, NULL);
 		gb->cached = false;
 		sift_cache_adopt_in(gb->cx, TopTransactionContext);
+		sift_f2_gbuf_track_xact(gb);
 		sift_f2_gbuf_unref(gb);
 	}
 	return gb;

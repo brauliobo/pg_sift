@@ -35,6 +35,24 @@ GetMemoryChunkContext(void *pointer)
 	return CurrentMemoryContext;
 }
 
+void
+sift_cache_resync_context(MemoryContext cx)
+{
+	(void) cx;
+}
+
+bool
+sift_cache_commit(void)
+{
+	return true;
+}
+
+void
+sift_f2_pin_uncache(SiftF2PartPin *pin)
+{
+	pin->uncached = true;
+}
+
 static SiftPart *
 part_new(void)
 {

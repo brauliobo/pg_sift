@@ -588,7 +588,7 @@ weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights
 		case SQ_PHRASE:
 		case SQ_REGEX:
 			if (++(*nleaves) > max_leaves)
-				LIMIT(n->loc, "more than %d terms", max_leaves);
+				LIMIT_HINT(n->loc, "Search fewer terms or split the query.", "more than %d terms", max_leaves);
 			return n;
 		default:
 			return n;
@@ -596,11 +596,11 @@ weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights
 	if (under_not || n->fieldname)
 	{
 		if (++(*nleaves) > max_leaves)
-			LIMIT(n->loc, "more than %d terms", max_leaves);
+			LIMIT_HINT(n->loc, "Search fewer terms or split the query.", "more than %d terms", max_leaves);
 		return n;
 	}
 	if (*nleaves + nf > max_leaves)
-		LIMIT(n->loc, "more than %d terms", max_leaves);
+		LIMIT_HINT(n->loc, "Search fewer terms or split the query.", "more than %d terms", max_leaves);
 	*nleaves += nf;
 	grp = nf > 1 ? sift_query_new_node(SQ_OR, n->loc) : n;
 	if (nf > 1)
@@ -614,7 +614,7 @@ weigh_node(SiftQNode *n, int nf, const char *const *names, const double *weights
 		double		boost = n->boost * weights[i];
 
 		if (boost > (double) sift_limit(boost, SIFT_MAX_BOOST))
-			LIMIT(n->loc, "boost over %g", (double) sift_limit(boost, SIFT_MAX_BOOST));
+			LIMIT_HINT(n->loc, "Use a smaller boost value.", "boost over %g", (double) sift_limit(boost, SIFT_MAX_BOOST));
 		*c = *n;
 		c->fieldname = (char *) names[i];
 		c->field = 1;

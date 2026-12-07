@@ -637,7 +637,8 @@ sift_query_parse_any(const char *const *srcs, const int *lens, int n)
 					(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 					 errmsg("sift query array is too long"),
 					 errdetail("The queries have %lld bytes, the maximum is %lld.",
-							   (long long) total_bytes, (long long) max_any_bytes)));
+							   (long long) total_bytes, (long long) max_any_bytes),
+					 errhint("Search fewer terms or split the query.")));
 		e = parse_query(srcs[i], lens[i], q->nleaves);
 		CHECK_FOR_INTERRUPTS();
 		kids = sift_query_add_child(kids, e->root, SQ_OR);

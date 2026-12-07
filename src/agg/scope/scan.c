@@ -452,10 +452,9 @@ scale_wide_add(AggAcc *dst, const SiftVec *v, uint16 r, uint32 mult)
 static void
 scale_agg_cell(const SiftAggCall *a, AggAcc *acc, const SiftVec *v, uint16 r, uint32 extra)
 {
-	if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
+	if (a->kind == SAGG_COUNT_STAR || (is_valid(v, r) && a->kind == SAGG_COUNT))
 	{
-		if (a->kind == SAGG_COUNT_STAR || is_valid(v, r))
-			acc->n = extra;
+		acc->n = extra;
 		return;
 	}
 	if (!is_valid(v, r))

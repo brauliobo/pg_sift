@@ -387,17 +387,27 @@ sift_dimcache_keep(SiftDimTry *t, const SiftStarDim *dim)
 	e->stamp = t->stamp;
 	e->cx = t->rcx;
 	ent_retire(match_key, t->key);
+	e->used = sift_cache_tick();
 	old = MemoryContextSwitchTo(cache_cx);
 	entries = lappend(entries, e);
 	MemoryContextSwitchTo(old);
-	MemoryContextSetParent(t->rcx, cache_cx);
-	ent_pin(e, t->mcx);
+	PG_TRY();
+	{
+		sift_cache_adopt_in(t->rcx, cache_cx);
+	}
+	PG_CATCH();
+	{
+		entries = list_delete_ptr(entries, e);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	if (!sift_cache_commit())
 	{
 		entries = list_delete_ptr(entries, e);
 		e->dead = true;
-		MemoryContextSetParent(e->cx, t->mcx);
+		sift_cache_adopt_in(e->cx, t->mcx);
 		return false;
 	}
+	ent_pin(e, t->mcx);
 	return true;
 }

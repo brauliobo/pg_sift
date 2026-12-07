@@ -11,6 +11,10 @@
 					errmsg("sift query: %s at position %d", psprintf(__VA_ARGS__), (loc))))
 #define SYNTAX(loc, ...)	QERROR(ERRCODE_SYNTAX_ERROR, loc, __VA_ARGS__)
 #define LIMIT(loc, ...)		QERROR(ERRCODE_PROGRAM_LIMIT_EXCEEDED, loc, __VA_ARGS__)
+#define LIMIT_HINT(loc, hint, ...) \
+	ereport(ERROR, (errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED), \
+					errmsg("sift query: %s at position %d", psprintf(__VA_ARGS__), (loc)), \
+					errhint(hint)))
 
 static inline int
 char_len(const char *s, const char *end)

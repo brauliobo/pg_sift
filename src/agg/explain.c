@@ -105,6 +105,7 @@ search_desc(const SiftAggSpec *spec)
 	return buf.data;
 }
 
+/* Render PARAM_EXEC (e.g. LATERAL outer refs) as $n: synthetic PlannedStmt has no Plan tree for ruleutils.c */
 static Node *
 unwrap_phv(Node *n, void *cx)
 {
@@ -112,13 +113,15 @@ unwrap_phv(Node *n, void *cx)
 		return NULL;
 	if (IsA(n, PlaceHolderVar))
 		return unwrap_phv((Node *) ((PlaceHolderVar *) n)->phexpr, cx);
+	if (IsA(n, Param) && ((const Param *) n)->paramkind == PARAM_EXEC)
+		{ Param *p = copyObject((Param *) n); p->paramkind = PARAM_EXTERN; p->paramid += 1; return (Node *) p; }
 	return expression_tree_mutator(n, unwrap_phv, cx);
 }
 
 char *
 sift_agg_deparse_planning(PlannerInfo *root, Node *e, bool prefix)
 {
-	PlannedStmt stmt = {.type = T_PlannedStmt,.rtable = root->parse->rtable};
+	PlannedStmt stmt = {.type = T_PlannedStmt,.rtable = root->parse->rtable,.subplans = root->glob != NULL ? root->glob->subplans : NIL,.paramExecTypes = root->glob != NULL ? root->glob->paramExecTypes : NIL};
 	List	   *names = select_rtable_names_for_explain(stmt.rtable, bms_add_range(NULL, 1, list_length(stmt.rtable)));
 
 	return deparse_expression(unwrap_phv(e, NULL), deparse_context_for_plan_tree(&stmt, names), prefix, false);

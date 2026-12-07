@@ -243,6 +243,9 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 				(a->fclause > 0 && !(c->leaf[a->arg.attno].zflags & SIFT_SLA_BINS)))
 			{
 				st->inexact = true;
+				MemoryContextSwitchTo(old);
+				if (old != st->row_cx)
+					MemoryContextReset(st->row_cx);
 				return;
 			}
 		}
@@ -267,15 +270,13 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 static void
 add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 {
-	MemoryContext old = MemoryContextSwitchTo(st->row_cx);
-	const Datum datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
+	MemoryContext old;
+	Datum		datum;
 
 	if (st->spec->by_month && !sift_f2_scope_bucket_ok(st->spec->time_type, st->time_grain, month))
 	{
 		st->fallback = "a bucket of the dates from 294277-01-01 on, which date_trunc raises on";
 		st->inexact = true;
-		MemoryContextSwitchTo(old);
-		MemoryContextReset(st->row_cx);
 		return;
 	}
 	if (st->buf_cubes)
@@ -303,6 +304,8 @@ add_row(ScopeState *st, const SiftScopeCubeAcc *c, int64 key, int32 month)
 			sift_smonth_merge_cube(st->kr_mt, c->shape, month, c, NULL);
 		return;
 	}
+	old = MemoryContextSwitchTo(st->row_cx);
+	datum = st->emit_key ? key_datum(st, key) : (Datum) 0;
 	if (st->spec->has_dim_usage)
 	{
 		if (st->dim_ext.use_ext)
