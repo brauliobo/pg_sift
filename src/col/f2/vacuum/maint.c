@@ -326,13 +326,8 @@ compact_part_step(Relation rel, const SiftPartSpec *spec, const SiftMaintClaim *
 		if (*written > 0 || *progress)
 		{
 			sift_f2_vac_seal_parts(rel, horizon, sealed);
-			if (scoped && r != SIFT_MSTEP_MORE && !backpressure &&
-				!sift_maint_rel_has_other(sift_maint_table(), MyDatabaseId, RelationGetRelid(rel), SIFT_MK_COMPACT_PART, claim->part_id) &&
-				sift_f2_scope_retired_named(rel))
-			{
-				(void) sift_f2_scope_refresh(rel);
-				refreshed = true;
-			}
+			if (scoped && !backpressure && sift_f2_scope_retired_named(rel))
+				refreshed = sift_f2_scope_refresh(rel) > 0;
 		}
 	}
 	PG_FINALLY();

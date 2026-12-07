@@ -14,7 +14,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 16
+plan 17
 node_init scp 0 "autovacuum = off
 sift.async_maintenance = on
 sift.maintenance_naptime = 200
@@ -258,5 +258,37 @@ check "concurrent live scoped queries had 0 fallbacks and 0 parity mismatches ($
 check "final post-compaction parity and sift.check clean" \
 	test "$(parity_check "SELECT g.group_id, count(*), sum(f.metrics) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id GROUP BY 1 ORDER BY 1")" = "same" \
 	-a "$(sql scp "SELECT count(*) FROM sift.check('facts_cic', true, 50)")" = "0"
+
+step_plan=$(sql scp <<'SQL'
+\set ON_ERROR_STOP on
+SET sift.async_maintenance = off;
+CREATE TABLE split_facts (id int, entity_id int NOT NULL, event_date timestamptz, metrics int);
+CREATE INDEX split_facts_scope ON split_facts USING sift_col (id, entity_id, event_date, metrics)
+	WITH (key_order = 'entity_id, event_date', track_changes = 'ctid', scope = 'group_id: entity_id -> entity_groups(entity_id, group_id)');
+SELECT sift._test_f2_split_many('split_facts_scope', 1, NULL, 1, 100);
+DO $$
+BEGIN
+	FOR batch IN 0..1 LOOP
+		INSERT INTO split_facts
+		SELECT i, CASE i % 2 WHEN 0 THEN 1 ELSE 101 END, timestamptz '2026-01-01 00:00:00+00' + i * interval '1 second', i
+		FROM generate_series(1 + batch * 100, (batch + 1) * 100) i;
+		COMMIT;
+		PERFORM sift._test_f2_slab_flush('split_facts_scope', part_id, key_lo)
+		FROM sift._test_f2_partitions('split_facts_scope') WHERE has_slab;
+		COMMIT;
+	END LOOP;
+END $$;
+INSERT INTO entity_groups VALUES (500, 1);
+SELECT sift._test_f2_scope_refresh('split_facts_scope');
+SET sift.test_limits = 'compact_l0_max=2';
+SELECT sift._test_f2_compact_step('split_facts_scope', 0, 1);
+EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+SELECT count(*), sum(f.metrics) FROM split_facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1;
+SQL
+) || bail "split compaction setup failed"
+step=$(grep -x more <<<"$step_plan")
+source=$(sed -n 's/^ *Scope Source: //p' <<<"$step_plan")
+check "scope summary stays readable after an unfinished compaction step ($step|$source)" \
+	test "$step" = more -a "$source" = "Stored summary"
 
 finish
