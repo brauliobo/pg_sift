@@ -37,14 +37,14 @@ BEGIN
 	RETURN NEXT;
 END $$;
 
--- Date bucketing can raise. A later arm cannot fuse ahead of an unchecked sibling unnest.
+-- a calendar series at four granularities: every arm groups the same CTE independently of TimeZone
 SELECT * FROM check_query($q$WITH base AS (
   SELECT o.id AS order_id, o.placed_at, i.qty FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty int)
   WHERE o.tenant_id IN (1, 2, 3, 4, 5, 6, 7, 8) AND o.deleted_at IS NULL)
 SELECT 'day' AS grain, placed_at AS bucket, count(DISTINCT order_id) AS orders, sum(qty) AS units FROM base GROUP BY 2
-UNION ALL SELECT 'week', date_trunc('week', placed_at)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2
-UNION ALL SELECT 'month', date_trunc('month', placed_at)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2
-UNION ALL SELECT 'quarter', date_trunc('quarter', placed_at)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2$q$);
+UNION ALL SELECT 'week', date_trunc('week', placed_at::timestamp)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2
+UNION ALL SELECT 'month', date_trunc('month', placed_at::timestamp)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2
+UNION ALL SELECT 'quarter', date_trunc('quarter', placed_at::timestamp)::date, count(DISTINCT order_id), sum(qty) FROM base GROUP BY 2$q$);
 -- two granularities with another measure in each arm (F2 proves paths_exact so arm 2 has raise_mask=0; F1 has no paths_exact so arm 2 carries FUSE_RAISE_UNNEST and refuses to fuse behind arm 1's FUSE_RAISE_DATE)
 SELECT n, diff, scans, cte_scan,
        one_pass = CASE WHEN coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' THEN 0 ELSE 2 END AS one_pass_ok

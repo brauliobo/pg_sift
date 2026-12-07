@@ -29,7 +29,6 @@ struct SiftAggFuseCohort;
 
 typedef struct SiftAggFuseArm
 {
-	const PlanState *scope;	/* Two-Level Aggregate whose inputs may share a pass */
 	void	   *owner;			/* the node of the arm, its PlanState first */
 	Oid			indexoid;
 	bool		is_table;		/* the arm scans a sift_table directly (no index) */

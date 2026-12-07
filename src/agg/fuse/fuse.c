@@ -266,7 +266,6 @@ sift_agg_fuse_dependencies(EState *estate, PlanState *root)
 		const FuseVisit *visit = hash_search(walk.visited, &ps, HASH_FIND, NULL);
 
 		arm->dependency = visit != NULL && visit->dependency;
-		arm->scope = visit != NULL ? visit->scope : NULL;
 	}
 	hash_destroy(walk.visited);
 }
@@ -283,7 +282,7 @@ same_route(const SiftAggSpec *a, const SiftAggSpec *b)
 static bool
 may_join(const SiftAggFuseArm *lead, const SiftAggFuseArm *b, bool cursor_exec)
 {
-	return b != lead && !b->started && !b->detached && !excluded(b) && b->scope == lead->scope &&
+	return b != lead && !b->started && !b->detached && !excluded(b) &&
 		!(cursor_exec && b->raise_mask != 0) && b->indexoid == lead->indexoid &&
 		b->is_table == lead->is_table && b->nparts == lead->nparts && b->parts_sig == lead->parts_sig &&
 		b->snap == lead->snap && b->ordered == lead->ordered && b->unnest == lead->unnest &&
