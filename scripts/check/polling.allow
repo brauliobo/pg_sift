@@ -23,5 +23,5 @@ src/core/f2/fsm/fsm.c	WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, SIFT_TAIL
 src/col/f2/cache.c	pg_usleep((long) (backoff_us / 2 + jitter % (backoff_us / 2 + 1)));	jittered exponential backoff when reloading an index directory across concurrent uncommitted manifest writers
 src/col/f2/locate.c	pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));	jittered exponential backoff when chasing manifest_version across concurrent partition writers
 src/core/f2/manifest/manifest.c	pg_usleep((long) (backoff_us / 2 + (sift_fmix64((uint64) MyProcPid ^ tries) % (backoff_us / 2 + 1))));	jittered exponential backoff when locking partition 0 against concurrent splits/merges in sift_manifest_commit_directory
-src/col/f2/l0/shard_io.c	pg_usleep(5000);	test wait after releasing SIFT_F2_GATE_L0_SHARD so the leader enters submit first, SIFT_TESTING only
+src/col/f2/l0/shard_io.c	pg_usleep(1000);	test wait after releasing SIFT_F2_GATE_L0_SHARD until leader sets test_gathering, SIFT_TESTING only
 src/core/shm/combiner.c	pg_usleep(1000);	test wait for followers to push onto lock-free wait_head under l0_shard_gather, SIFT_TESTING only

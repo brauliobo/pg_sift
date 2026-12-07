@@ -246,18 +246,32 @@ sift_l0_hot_batches(Relation rel, uint64 part_id, const uint8 *key_lo, const Sif
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
 	sift_href_io_init(&h, rel, (uint32) part_id);
 	c = (SiftL0ShardCtx) {.io = &h.io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno()};
-#ifdef SIFT_TESTING
-	if (sift_test_dsm_fail != NULL &&
-		(strstr(sift_test_dsm_fail, "l0_shard_wait_leader") != NULL ||
-		 strstr(sift_test_dsm_fail, "l0_shard_wait_follower") != NULL))
-	{
-		SIFT_F2_GATE(SIFT_F2_GATE_L0_SHARD);
-		if (strstr(sift_test_dsm_fail, "l0_shard_wait_follower") != NULL)
-			pg_usleep(5000);
-	}
-#endif
 	PG_TRY();
 	{
+#ifdef SIFT_TESTING
+		if (sift_test_dsm_fail != NULL &&
+			(strstr(sift_test_dsm_fail, "l0_shard_wait_leader") != NULL ||
+			 strstr(sift_test_dsm_fail, "l0_shard_wait_follower") != NULL))
+		{
+			if (strstr(sift_test_dsm_fail, "l0_shard_wait_leader") != NULL)
+				sift_href_io_spare_fill(&h);
+			SIFT_F2_GATE(SIFT_F2_GATE_L0_SHARD);
+			if (strstr(sift_test_dsm_fail, "l0_shard_wait_follower") != NULL)
+			{
+				SiftCombQueue *q = &sift_part_stripes()[sift_part_shard_stripe(&rel->rd_locator, part_id, my_shard() & SIFT_L0_GC_SHARD_MASK)];
+				bool		second = strstr(sift_test_dsm_fail, "l0_shard_wait_follower_2") != NULL;
+
+				for (int i = 0; i < 5000; i++)
+				{
+					if (pg_atomic_read_u32(&q->test_gathering) != 0 &&
+						(!second || pg_atomic_read_u32(&q->wait_head) != SIFT_COMB_NONE))
+						break;
+					CHECK_FOR_INTERRUPTS();
+					pg_usleep(1000);
+				}
+			}
+		}
+#endif
 		while (*applied < nrecs)
 		{
 			SiftL0GcReq req = {.locator = rel->rd_locator,.part_id = part_id,.shard_id = (uint16) my_shard(),.expect_slab_blk = dir,

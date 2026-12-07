@@ -39,6 +39,9 @@ sift_comb_queue_init(SiftCombQueue *q, int tranche_id)
 	pg_atomic_init_u32(&q->contend_streak, 0);
 	pg_atomic_init_u32(&q->hot_epoch, 0);
 	q->appliers = 0;
+#if defined(SIFT_TESTING) && !defined(SIFT_SHM_STANDALONE)
+	pg_atomic_init_u32(&q->test_gathering, 0);
+#endif
 }
 
 static inline SiftCombHdr *
@@ -141,7 +144,8 @@ gather(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops)
 	{
 		uint32		want = strstr(sift_test_dsm_fail, "l0_shard_gather_2") != NULL ? 2 : 1;
 
-		for (int i = 0; i < 500; i++)
+		pg_atomic_write_membarrier_u32(&q->test_gathering, 1);
+		for (int i = 0; i < 5000; i++)
 		{
 			uint32		cnt = 0;
 
@@ -151,6 +155,7 @@ gather(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops)
 				break;
 			pg_usleep(1000);
 		}
+		pg_atomic_write_u32(&q->test_gathering, 0);
 	}
 #endif
 	if (ops->gather_spins == 0 || !sift_comb_queue_hot(q))

@@ -21,7 +21,7 @@ step s2follow1:
 	INSERT INTO r9_hot VALUES (102, r9_uncomp(102, 513));
  <waiting ...>
 step s3follow2: 
-	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower';
+	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower_2';
 	INSERT INTO r9_hot VALUES (103, r9_uncomp(103, 60));
  <waiting ...>
 step s0unlock: SELECT pg_advisory_unlock(9118);

@@ -100,7 +100,7 @@ step s2follow1	{
 session s3
 setup	{ SET sift.test_create_format1 = off; SET sift.test_phase_gate = 9100; }
 step s3follow2	{
-	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower';
+	SET LOCAL sift.test_dsm_fail = 'l0_shard_0,l0_shard_wait_follower_2';
 	INSERT INTO r9_hot VALUES (103, r9_uncomp(103, 60));
 }
 
