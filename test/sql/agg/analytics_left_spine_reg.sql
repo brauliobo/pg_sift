@@ -727,6 +727,35 @@ WITH p AS (SELECT CASE WHEN true THEN 1 ELSE generate_series(1, 2) END AS k),
 bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
 SELECT p.k, g.sv FROM p
 LEFT JOIN (SELECT 1 AS k, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.k = p.k
+$q$),
+('R8a_tlist_raise_in_sublink', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.denom FROM %I f
+  WHERE f.id <> 999999 AND f.entity_id IN (SELECT d.id FROM nreg_dim d WHERE d.kind = 'k1' GROUP BY d.id)
+)
+SELECT count(*)::bigint AS c FROM base_rows
+UNION ALL SELECT sum(entity_id)::bigint FROM base_rows
+UNION ALL SELECT count(*)::bigint FROM (SELECT 1 / br.denom AS x FROM base_rows br) s WHERE s.x = 1
+$q$),
+('R8b_tlist_raise_inner_join', $q$
+WITH base_rows AS (
+  SELECT f.id, f.entity_id, f.denom FROM %I f
+  INNER JOIN nreg_dim d ON d.id = f.entity_id
+  WHERE f.id <> 999999 AND d.id = 2
+)
+SELECT count(*)::bigint AS c FROM base_rows
+UNION ALL SELECT sum(entity_id)::bigint FROM base_rows
+UNION ALL SELECT count(*)::bigint FROM (SELECT 1 / br.denom AS x FROM base_rows br) s WHERE s.x = 1
+$q$),
+('R9a_limit_neg_raising_cte', $q$
+WITH bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT count(*) FROM (SELECT * FROM bad LIMIT -1) s
+UNION ALL SELECT sum(y) FROM bad
+$q$),
+('R9b_limit_neg_sublink', $q$
+WITH bad AS (SELECT id, entity_id, (1 / denom) AS y FROM %I)
+SELECT sum(y) FROM bad WHERE EXISTS (SELECT 1 LIMIT -1)
+UNION ALL SELECT sum(y) FROM bad
 $q$);
 
 SELECT tbl, label,
@@ -735,11 +764,25 @@ FROM unnest(ARRAY['nreg_f2_col', 'nreg_f2_tbl', 'nreg_f1_col', 'nreg_f1_tbl']) t
      nreg_cases
 ORDER BY tbl COLLATE "C", label COLLATE "C";
 
--- Verify Arm 1 still gets Sift Aggregate on R3a / R3b even while Arm 2 is fenced
+-- Verify Arm 1 still gets Sift Aggregate on R3a / R3b / R8a / R8b even while raising arm is fenced
 BEGIN;
 SET LOCAL sift.agg_force = on;
 SELECT (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3a_semi_join_lat_regexp'), '%I', 'nreg_f2_col')) p) AS r3a_arm1_sifts_ok,
-       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3b_semi_join_lat_jrs_extra'), '%I', 'nreg_f2_col')) p) AS r3b_arm1_sifts_ok;
+       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R3b_semi_join_lat_jrs_extra'), '%I', 'nreg_f2_col')) p) AS r3b_arm1_sifts_ok,
+       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8a_tlist_raise_in_sublink'), '%I', 'nreg_f2_col')) p) AS r8a_arm1_sifts_ok,
+       (SELECT p.sifts >= 2 FROM pg_temp.plan_probe(replace((SELECT tpl FROM nreg_cases WHERE label = 'R8b_tlist_raise_inner_join'), '%I', 'nreg_f2_col')) p) AS r8b_arm1_sifts_ok;
+-- cte_owner_correlated() hoisted/subplan CTE with ctelevelsup == 1 (EXPLAIN + execution, no 54001)
+SELECT (SELECT p.sifts >= 1 FROM pg_temp.plan_probe($q$
+  SELECT (WITH c AS MATERIALIZED (SELECT 2 AS id)
+          SELECT count(*) FROM nreg_f2_col f WHERE f.entity_id IN (SELECT id FROM c))
+$q$) p) AS cte_corr_explain_ok,
+       pg_temp.outcome($q$
+  SELECT (WITH c AS MATERIALIZED (SELECT 2 AS id)
+          SELECT count(*) FROM nreg_f2_col f WHERE f.entity_id IN (SELECT id FROM c))
+$q$, false) = pg_temp.outcome($q$
+  SELECT (WITH c AS MATERIALIZED (SELECT 2 AS id)
+          SELECT count(*) FROM nreg_f2_col f WHERE f.entity_id IN (SELECT id FROM c))
+$q$, true) AS cte_corr_parity_ok;
 COMMIT;
 
 -- Plan-time EXPLAIN overflow / SQLValueFunction safety (must not error)
@@ -754,6 +797,23 @@ $q$) p) AS ts_ovf_explain_ok,
        bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
   SELECT p.n, g.sv FROM p LEFT JOIN (SELECT 1::numeric AS n, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.n = p.n
 $q$) p) AS num_ovf_explain_ok,
+       (SELECT p.sifts >= 0 FROM pg_temp.plan_probe($q$
+  -- 1-row max numeric stop+step overflow boundary test (test-budget)
+  WITH p AS (SELECT generate_series(9e131071::numeric, 9e131071::numeric, 9e131071::numeric) AS n),
+       bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
+  SELECT p.n, g.sv FROM p LEFT JOIN (SELECT 1::numeric AS n, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.n = p.n
+$q$) p) AS num_max_ovf_explain_ok,
+       pg_temp.outcome($q$
+  -- 1-row max numeric stop+step overflow parity test (test-budget)
+  WITH p AS (SELECT generate_series(9e131071::numeric, 9e131071::numeric, 9e131071::numeric) AS n),
+       bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
+  SELECT p.n, g.sv FROM p LEFT JOIN (SELECT 1::numeric AS n, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.n = p.n
+$q$, false) = pg_temp.outcome($q$
+  -- 1-row max numeric stop+step overflow parity test (test-budget)
+  WITH p AS (SELECT generate_series(9e131071::numeric, 9e131071::numeric, 9e131071::numeric) AS n),
+       bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)
+  SELECT p.n, g.sv FROM p LEFT JOIN (SELECT 1::numeric AS n, sum(y) AS sv FROM bad GROUP BY entity_id) g ON g.n = p.n
+$q$, true) AS num_max_ovf_parity_ok,
        (SELECT p.sifts >= 0 FROM pg_temp.plan_probe($q$
   WITH p AS (SELECT CURRENT_DATE + generate_series(0, 1) AS d),
        bad AS (SELECT id, entity_id, (1 / denom) AS y FROM nreg_f2_col)

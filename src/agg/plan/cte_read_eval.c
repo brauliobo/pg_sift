@@ -665,6 +665,101 @@ sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_reach_rtis,
 		append_fence_rtis(q, uncond_reach_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
 }
 
+static bool
+has_outer_var_walker(Node *n, int *depth)
+{
+	bool		r;
+
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Var))
+		return (int) ((const Var *) n)->varlevelsup > *depth;
+	if (IsA(n, Aggref))
+		return (int) ((const Aggref *) n)->agglevelsup > *depth ||
+			expression_tree_walker(n, has_outer_var_walker, depth);
+	if (IsA(n, GroupingFunc))
+		return (int) ((const GroupingFunc *) n)->agglevelsup > *depth;
+	if (IsA(n, PlaceHolderVar))
+		return (int) ((const PlaceHolderVar *) n)->phlevelsup > *depth ||
+			expression_tree_walker(n, has_outer_var_walker, depth);
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, has_outer_var_walker, depth);
+	(*depth)++;
+	r = query_tree_walker((Query *) n, has_outer_var_walker, depth, QTW_IGNORE_JOINALIASES);
+	(*depth)--;
+	return r;
+}
+
+static bool
+uncorr_scalar_sublink_walker(Node *n, void *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, SubLink))
+	{
+		const SubLink *sl = (const SubLink *) n;
+		int			depth = 0;
+
+		return sl->subLinkType != EXPR_SUBLINK || has_outer_var_walker(sl->subselect, &depth) ||
+			uncorr_scalar_sublink_walker(sl->testexpr, cx);
+	}
+	return IsA(n, Query) || expression_tree_walker(n, uncorr_scalar_sublink_walker, cx);
+}
+
+static Node *
+strip_expr_sublink_mutator(Node *n, void *cx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, SubLink) && ((const SubLink *) n)->subLinkType == EXPR_SUBLINK)
+		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+	return IsA(n, Query) ? n : expression_tree_mutator(n, strip_expr_sublink_mutator, cx);
+}
+
+static bool
+expr_refs_rtis(Node *expr, const Bitmapset *reach_rtis)
+{
+	Relids		vnos = pull_varnos(NULL, expr);
+	bool		ok = !bms_is_empty(vnos) && bms_overlap(vnos, reach_rtis);
+
+	bms_free(vnos);
+	return ok;
+}
+
+static bool
+tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bitmapset *reach_rtis, bool *need_fence)
+{
+	ListCell   *lc;
+
+	*need_fence = false;
+	if (list_length(chk->targetList) != list_length(f->targetList))
+		return false;
+	foreach(lc, chk->targetList)
+	{
+		TargetEntry *te = lfirst_node(TargetEntry, lc);
+		const TargetEntry *orig = list_nth_node(TargetEntry, f->targetList, foreach_current_index(lc));
+
+		if (!agg_query_expr_may_raise(chk, (Node *) te->expr))
+			continue;
+		if (expr_refs_rtis((Node *) te->expr, reach_rtis))
+		{
+			if (!uncond && !filters)
+				return false;
+			*need_fence = true;
+			continue;
+		}
+		if (!chk->hasAggs || !uncond || contain_vars_of_level((Node *) orig->expr, 0) ||
+			uncorr_scalar_sublink_walker((Node *) orig->expr, NULL) ||
+			agg_query_expr_may_raise(chk, strip_expr_sublink_mutator((Node *) te->expr, NULL)))
+			return false;
+	}
+	return true;
+}
+
 bool
 sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool where_raises,
 							 const Bitmapset *uncond_reach_rtis, const List *stack,
@@ -675,61 +770,81 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	Query	   *chk;
 	Query		no_quals;
 	ListCell   *lc;
+	Bitmapset  *reach_rtis;
+	bool		ok = true;
 	const bool	filters = sift_cte_body_filters(body);
-	const bool	semi = body->hasSubLinks && body->jointree != NULL && any_sublink_walker(body->jointree->quals, NULL);
-	const bool	hard_fence = semi || body->havingQual != NULL || body->limitCount != NULL ||
-							 body->limitOffset != NULL || body->setOperations != NULL ||
-							 body->groupClause != NIL || body->groupingSets != NIL ||
-							 body->distinctClause != NIL || body->hasWindowFuncs;
 
 	if (f->setOperations != NULL || f->limitCount != NULL || f->limitOffset != NULL || f->rowMarks != NIL)
 		return false;
 	chk = copyObject(unconstify(Query *, f));
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(stack, 1), owner, body, name);
+	sift_cte_strip_sublinks((Node *) chk, true);
+	if (!where_raises)
+	{
+		chk->targetList = (List *) sift_cte_strip_safe_aggs((Node *) chk->targetList, chk);
+		chk->havingQual = sift_cte_strip_safe_aggs(chk->havingQual, chk);
+	}
 	no_quals = *chk;
 	no_quals.jointree = NULL;
-	if (chk->jointree != NULL)
-	{
-		if (join_quals_raise_walker((Node *) chk->jointree, chk))
-			return false;
-		if (chk->jointree->quals != NULL && agg_query_expr_may_raise(chk, chk->jointree->quals))
-		{
-			if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis) || !contain_vars_of_level(chk->jointree->quals, 0))
-				return false;
-			if (filters)
-				append_fence_rtis(q, uncond_reach_rtis, fence_rtes);
-		}
-	}
+	reach_rtis = bms_copy(uncond_reach_rtis);
+	if (chk->jointree != NULL && join_quals_raise_walker((Node *) chk->jointree, chk))
+		ok = false;
 	foreach(lc, chk->rtable)
 	{
 		const RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
 
+		if (!ok)
+			break;
 		if (rte->rtekind == RTE_FUNCTION)
 		{
 			const int	rti = foreach_current_index(lc) + 1;
 			bool		is_jsonb = false;
+			const bool	fn_raises = agg_query_expr_may_raise(&no_quals, (Node *) rte->functions);
 
-			if (!agg_query_expr_may_raise(&no_quals, (Node *) rte->functions))
+			if (!fn_raises && (!rte->lateral || rte->securityQuals != NIL || rti > list_length(f->rtable)))
 				continue;
 			if (!rte->lateral || rte->securityQuals != NIL || rti > list_length(f->rtable) ||
 				!sift_cte_lateral_fn_after_body_ok(f, rt_fetch(rti, f->rtable), uncond_reach_rtis, stack,
 												   parents_top_first, owner, body, name, safe_queries, where_raises, &is_jsonb))
-				return false;
-			if (filters)
+			{
+				if (fn_raises)
+					ok = false;
+				continue;
+			}
+			reach_rtis = bms_add_member(reach_rtis, rti);
+			if (fn_raises && filters)
 				append_fence_rtis(q, uncond_reach_rtis, is_jsonb ? deferred_fence_rtes : fence_rtes);
 		}
 		else if ((rte->rtekind != RTE_SUBQUERY && rte->rtekind != RTE_CTE && agg_rte_raises_itself(rte)) ||
 				 agg_query_expr_may_raise(&no_quals, (Node *) list_make4(rte->values_lists, rte->securityQuals,
 																		 rte->tablesample, rte->tablefunc)))
-			return false;
+			ok = false;
 	}
-	if (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual)))
-		return false;
-	if (agg_query_expr_may_raise(chk, (Node *) chk->targetList) &&
-		(where_raises || bms_is_empty(uncond_reach_rtis) || !contain_vars_of_level((Node *) chk->targetList, 0)))
-		return false;
-	(void) hard_fence;
-	return true;
+	if (ok && chk->jointree != NULL && chk->jointree->quals != NULL &&
+		agg_query_expr_may_raise(chk, chk->jointree->quals))
+	{
+		if (where_raises || !uncond || bms_is_empty(uncond_reach_rtis))
+			ok = false;
+		foreach_ptr(Node, c, make_ands_implicit((Expr *) chk->jointree->quals))
+			if (ok && agg_query_expr_may_raise(chk, c) && !expr_refs_rtis(c, reach_rtis))
+				ok = false;
+		if (ok && filters)
+			append_fence_rtis(q, uncond_reach_rtis, fence_rtes);
+	}
+	if (ok && (agg_query_sorts_raise(chk) || (chk->havingQual != NULL && agg_query_expr_may_raise(chk, chk->havingQual))))
+		ok = false;
+	if (ok && agg_query_expr_may_raise(chk, (Node *) chk->targetList))
+	{
+		bool		need_fence = false;
+
+		if (where_raises || bms_is_empty(uncond_reach_rtis) ||
+			!tlist_raising_ok(chk, f, uncond, filters, reach_rtis, &need_fence))
+			ok = false;
+		else if (need_fence && filters)
+			append_fence_rtis(q, uncond_reach_rtis, fence_rtes);
+	}
+	bms_free(reach_rtis);
+	return ok;
 }
 
 typedef struct ColRelCx

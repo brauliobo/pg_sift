@@ -95,5 +95,8 @@ extern void sift_cte_record_lat_fence(const Query *q, const Bitmapset *uncond_re
 									  List **fence_rtes, List **deferred_fence_rtes);
 extern void sift_cte_wrap_rte_offset_zero(RangeTblEntry *rte);
 extern bool sift_cte_has_lat_jsonb_srf_stmt(const PlannedStmt *stmt);
+extern void sift_cte_strip_sublinks(Node *n, bool strip_sublinks);
+extern bool sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes);
+extern Node *sift_cte_strip_safe_aggs(Node *n, Query *chk);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

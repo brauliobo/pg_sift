@@ -167,9 +167,11 @@ sift_cte_ts_pl_interval_safe(Oid ts_type, Datum ts, Datum iv, Datum *out)
 
 typedef struct NumAddCtx
 {
-	Datum		a;
-	Datum		b;
-	Datum		out;
+	Datum		start;
+	Datum		stop;
+	Datum		step;
+	bool		compute_nxt;
+	Datum		nxt;
 } NumAddCtx;
 
 static void
@@ -177,7 +179,9 @@ num_add_cb(void *arg)
 {
 	NumAddCtx *c = arg;
 
-	c->out = DirectFunctionCall2(numeric_add, c->a, c->b);
+	DirectFunctionCall2(numeric_add, c->stop, c->step);
+	if (c->compute_nxt)
+		c->nxt = DirectFunctionCall2(numeric_add, c->start, c->step);
 }
 
 static bool
@@ -357,38 +361,37 @@ eval_series_row(Oid funcid, List *args, bool *nonempty, bool *raises,
 						return false;
 				}
 				cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, c0->constvalue, c1->constvalue));
-				*raises = false;
 				nonemp = (step_cmp > 0 && cmp <= 0) || (step_cmp < 0 && cmp >= 0);
-				*nonempty = nonemp;
-				if (nonemp && (multi_out != NULL || first_out != NULL || second_out != NULL))
+				if (nonemp)
 				{
+					const Datum step_d = c2 != NULL ? c2->constvalue : DirectFunctionCall1(int8_numeric, Int64GetDatum(1));
+					NumAddCtx	nctx = {.start = c0->constvalue, .stop = c1->constvalue, .step = step_d,
+										.compute_nxt = multi_out != NULL || second_out != NULL};
+					ErrorData  *e;
+
+					if (IsParallelWorker() || !IsTransactionState())
+						return false;
+					e = sift_run_in_subxact(num_add_cb, &nctx, NULL, NULL, 0);
+					if (e != NULL)
+					{
+						FreeErrorData(e);
+						return false;
+					}
 					if (first_out != NULL)
 						*first_out = (Const *) c0;
-					if (multi_out != NULL || second_out != NULL)
+					if (nctx.compute_nxt)
 					{
-						const Datum step_d = c2 != NULL ? c2->constvalue : DirectFunctionCall1(int8_numeric, Int64GetDatum(1));
-						NumAddCtx	nctx = {.a = c0->constvalue, .b = step_d};
-						ErrorData  *e;
-						int32		nxt_cmp;
-						bool		multi;
-
-						if (IsParallelWorker() || !IsTransactionState())
-							return false;
-						e = sift_run_in_subxact(num_add_cb, &nctx, NULL, NULL, 0);
-						if (e != NULL)
-						{
-							FreeErrorData(e);
-							return false;
-						}
-						nxt_cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, nctx.out, c1->constvalue));
-						multi = step_cmp > 0 ? (nxt_cmp <= 0) : (nxt_cmp >= 0);
+						const int32 nxt_cmp = DatumGetInt32(DirectFunctionCall2(numeric_cmp, nctx.nxt, c1->constvalue));
+						const bool	multi = step_cmp > 0 ? (nxt_cmp <= 0) : (nxt_cmp >= 0);
 
 						if (multi_out != NULL)
 							*multi_out = multi;
 						if (second_out != NULL && multi)
-							*second_out = makeConst(NUMERICOID, -1, InvalidOid, -1, nctx.out, false, false);
+							*second_out = makeConst(NUMERICOID, -1, InvalidOid, -1, nctx.nxt, false, false);
 					}
 				}
+				*raises = false;
+				*nonempty = nonemp;
 				return true;
 			}
 		case F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL:
@@ -803,4 +806,172 @@ sift_cte_series_multi_ok(const Query *rq, const List *values_lists, Index rti, I
 		list_free(vals[i]);
 	pfree(vals); pfree(is_srf); pfree(tes);
 	return ok;
+}
+
+typedef struct StripSublinkCx
+{
+	int			depth;
+	bool		strip_sublinks;
+} StripSublinkCx;
+
+static RangeTblEntry *
+dummy_cte_rte(List *securityQuals)
+{
+	RangeTblEntry *dummy = makeNode(RangeTblEntry);
+
+	dummy->rtekind = RTE_VALUES;
+	dummy->eref = makeAlias("cte", NIL);
+	dummy->securityQuals = securityQuals;
+	return dummy;
+}
+
+static bool
+strip_sublink_ctes_walker(Node *n, StripSublinkCx *cx)
+{
+	if (n == NULL)
+		return false;
+	if (cx->strip_sublinks && cx->depth == 0 && IsA(n, SubLink))
+	{
+		SubLink    *sl = (SubLink *) n;
+		Query	   *sub = IsA(sl->subselect, Query) ? (Query *) sl->subselect : NULL;
+
+		if (sub != NULL)
+		{
+			Query	   *clean = makeNode(Query);
+
+			clean->commandType = CMD_SELECT;
+			clean->hasAggs = agg_query_one_row(sub);
+			if ((sl->subLinkType == ARRAY_SUBLINK || sl->subLinkType == EXPR_SUBLINK) &&
+				sub->targetList != NIL)
+			{
+				Node	   *e = (Node *) linitial_node(TargetEntry, sub->targetList)->expr;
+				Const	   *nc = makeNullConst(exprType(e), exprTypmod(e), exprCollation(e));
+
+				clean->targetList = list_make1(makeTargetEntry((Expr *) nc, 1, NULL, false));
+			}
+			sl->subselect = (Node *) clean;
+		}
+		return strip_sublink_ctes_walker(sl->testexpr, cx);
+	}
+	if (IsA(n, Query))
+	{
+		Query	   *q = (Query *) n;
+		ListCell   *lc;
+
+		cx->depth++;
+		foreach(lc, q->rtable)
+		{
+			const RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
+
+			if ((cx->depth == 0 && rte->rtekind == RTE_SUBQUERY) ||
+				(rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup >= cx->depth))
+				lfirst(lc) = dummy_cte_rte(rte->securityQuals);
+		}
+		query_tree_walker(q, strip_sublink_ctes_walker, cx, QTW_IGNORE_JOINALIASES | QTW_IGNORE_CTE_SUBQUERIES);
+		cx->depth--;
+		return false;
+	}
+	return expression_tree_walker(n, strip_sublink_ctes_walker, cx);
+}
+
+void
+sift_cte_strip_sublinks(Node *n, bool strip_sublinks)
+{
+	StripSublinkCx cx = {-1, strip_sublinks};
+
+	strip_sublink_ctes_walker(n, &cx);
+}
+
+typedef struct CteRefSearchCx
+{
+	const Query *root_q;
+	const char *name;
+	int			depth;
+	int			hop;
+} CteRefSearchCx;
+
+static bool
+cte_ref_search_walker(Node *n, CteRefSearchCx *cx)
+{
+	if (n == NULL)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, RangeTblEntry))
+	{
+		const RangeTblEntry *rte = (const RangeTblEntry *) n;
+
+		if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup == cx->depth)
+		{
+			if (strcmp(rte->ctename, cx->name) == 0)
+				return true;
+			if (cx->hop < 16)
+				foreach_node(CommonTableExpr, cte, cx->root_q->cteList)
+					if (strcmp(cte->ctename, rte->ctename) == 0 && !cte->cterecursive &&
+						IsA(cte->ctequery, Query) && sift_cte_inlined(cte))
+					{
+						const int	saved = cx->depth;
+						bool		found;
+
+						cx->depth = 0;
+						cx->hop++;
+						found = cte_ref_search_walker(cte->ctequery, cx);
+						cx->hop--;
+						cx->depth = saved;
+						if (found)
+							return true;
+					}
+		}
+		return false;
+	}
+	if (IsA(n, Query))
+	{
+		bool		r;
+
+		cx->depth++;
+		r = query_tree_walker((Query *) n, cte_ref_search_walker, cx,
+							  QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_CTE_SUBQUERIES);
+		cx->depth--;
+		return r;
+	}
+	return expression_tree_walker(n, cte_ref_search_walker, cx);
+}
+
+bool
+sift_cte_ref_in_reading(const Query *q, const char *name, const Bitmapset *read_rtis, const List *read_ctes)
+{
+	CteRefSearchCx cx = {q, name, 0, 0};
+	Query		rest = *q;
+	int			rti = 0;
+
+	foreach_node(RangeTblEntry, rte, q->rtable)
+	{
+		rti++;
+		if (bms_is_member(rti, read_rtis) && rte->rtekind == RTE_SUBQUERY && rte->subquery != NULL &&
+			cte_ref_search_walker((Node *) rte->subquery, &cx))
+			return true;
+	}
+	foreach_ptr(CommonTableExpr, cte, read_ctes)
+		if (cte_ref_search_walker(cte->ctequery, &cx))
+			return true;
+	rest.rtable = NIL;
+	rest.cteList = NIL;
+	rest.setOperations = NULL;
+	return query_tree_walker(&rest, cte_ref_search_walker, &cx,
+							 QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
+}
+
+Node *
+sift_cte_strip_safe_aggs(Node *n, Query *chk)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (sift_cte_float_agg_ok(a, chk))
+			return (Node *) makeNullConst(a->aggtype, -1, InvalidOid);
+	}
+	return expression_tree_mutator(n, sift_cte_strip_safe_aggs, chk);
 }

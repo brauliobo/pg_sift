@@ -182,7 +182,7 @@ outer_ref_walker(Node *n, OuterRef *o)
 			return false;
 		if (owner == NULL)
 			return true;
-		for (int up = e->ctelevelsup - o->depth - 1; up > 0 && owner != NULL; up--)
+		for (int up = e->ctelevelsup - o->depth; up > 0 && owner != NULL; up--)
 			owner = owner->parent_root;
 		return owner == NULL || cte_owner_correlated(owner);
 	}
@@ -246,8 +246,8 @@ agg_query_one_row(const Query *q)
 }
 
 /* a LIMIT or OFFSET that may be negative: anything but a constant of 0 or more */
-static bool
-limit_raises(Node *l)
+bool
+agg_limit_raises(Node *l)
 { return l != NULL && !agg_int_const_in(l, 0, PG_INT64_MAX, true); }
 
 /* a call of a function: the types its node resolved, whether PostgreSQL may inline it (no ScalarArrayOpExpr over an array, no VARIADIC call), or fold it (not a support function fmgr calls) */
@@ -707,7 +707,7 @@ raising_walker(Node *n, RaiseWalk *w)
 		bool		r;
 
 		check_stack_depth();
-		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || limit_raises(q->limitCount) || limit_raises(q->limitOffset) ||
+		if (q->commandType != CMD_SELECT || q->utilityStmt != NULL || q->rowMarks != NIL || q->hasModifyingCTE || agg_limit_raises(q->limitCount) || agg_limit_raises(q->limitOffset) ||
 			(w->depth > 0 && !ExecCheckPermissions(q->rtable, q->rteperminfos, false)) || agg_query_sorts_raise(q) || agg_query_derives_raising(q))
 			return true;
 		w->queries = lappend(w->queries, n);

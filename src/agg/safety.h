@@ -85,6 +85,7 @@ extern bool agg_planned_query_may_raise(PlannerInfo *root);
 /* An aggregate of q may raise for the rows it folds: PostgreSQL folds the rows of every group before it gives the first, so the rows of no group may be left unread */
 extern bool agg_query_aggs_may_raise(Query *q);
 extern bool agg_query_one_row(const Query *q);
+extern bool agg_limit_raises(Node *l);
 /* A condition (RestrictInfo, other than a pseudo-constant) may raise (agg_node_may_raise): PostgreSQL tests those of a table on every row of it before a join drops one, so no key of a joined
  * table may narrow the rows ahead of them */
 extern bool agg_rinfos_may_raise(const List *rinfos);
