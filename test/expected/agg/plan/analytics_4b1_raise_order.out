@@ -408,6 +408,155 @@ $$);
 (1 row)
 
 ROLLBACK TO SAVEPOINT sp_above;
+-- Soundness (Neon Batch I2): nested NestLoop where outer dim_b joins above inner NestLoop(dim_a -> ParamBitmapHeapScan(facts)):
+-- dim_b's join filter executes AFTER facts's raising Filter, so Sift MUST refuse single:join and match PG's 22P02
+-- on both sift_col and sift_table under default GUCs (sift.agg_force = off), never silently returning 0 rows.
+SAVEPOINT sp_nested_nest;
+CREATE TABLE dim_a_n (cluster_id int NOT NULL, entity_id int NOT NULL);
+CREATE TABLE dim_b_n (id int PRIMARY KEY, c_id int NOT NULL, tag text NOT NULL);
+CREATE TABLE facts_c_n (
+  id int PRIMARY KEY,
+  entity_id int NOT NULL,
+  c_id int NOT NULL,
+  event_date date NOT NULL,
+  deleted_at timestamptz,
+  doc jsonb
+) WITH (fillfactor = 40);
+CREATE TABLE facts_t_n (
+  id int PRIMARY KEY,
+  entity_id int NOT NULL,
+  c_id int NOT NULL,
+  event_date date NOT NULL,
+  deleted_at timestamptz,
+  doc jsonb
+) USING sift_table;
+SELECT sift.table_set_paths('facts_t_n', 'doc', 'doc.* float8');
+ table_set_paths 
+-----------------
+ 
+(1 row)
+
+INSERT INTO dim_a_n SELECT 99, g FROM generate_series(1, 8) g;
+INSERT INTO dim_a_n SELECT 1, g FROM generate_series(9, 1000) g;
+INSERT INTO dim_b_n SELECT g, 1 + (g % 2), CASE WHEN g = 1 THEN 'rare' ELSE 'common' END FROM generate_series(1, 2000) g;
+INSERT INTO facts_c_n
+SELECT g, 1 + (g % 1000), 1 + (g % 2), DATE '2025-08-01', NULL,
+       jsonb_build_object(
+         'overall', CASE WHEN g % 5 = 0 AND (1 + (g % 2)) = 1 THEN 10 ELSE 7 END,
+         'p1', md5(g::text), 'p2', md5((g+1)::text), 'p3', md5((g+2)::text), 'p4', md5((g+3)::text),
+         'p5', md5((g+4)::text), 'p6', md5((g+5)::text), 'p7', md5((g+6)::text), 'p8', md5((g+7)::text)
+       )
+FROM generate_series(1, 50000) g;
+INSERT INTO facts_t_n SELECT * FROM facts_c_n;
+CREATE INDEX facts_c_n_col ON facts_c_n USING sift_col (id, entity_id, c_id, event_date, deleted_at, doc)
+  WITH (key_order = 'entity_id, event_date', paths = 'doc.* float8');
+CREATE INDEX facts_c_n_btree ON facts_c_n (entity_id, event_date, deleted_at);
+CREATE INDEX facts_t_n_btree ON facts_t_n (entity_id, event_date, deleted_at);
+DO $$ BEGIN PERFORM sift.table_maintain('facts_t_n'); END $$;
+ANALYZE dim_a_n, dim_b_n, facts_c_n, facts_t_n;
+UPDATE facts_c_n SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_c_n WHERE entity_id = 1 AND c_id = 1 LIMIT 1);
+UPDATE facts_t_n SET doc = '{"overall":"bad_num"}'::jsonb
+WHERE id = (SELECT id FROM facts_t_n WHERE entity_id = 1 AND c_id = 1 LIMIT 1);
+-- Confirm PG's own plan is NestLoop(outer = dim_b_n, inner = NestLoop(dim_a_n -> BitmapHeapScan(facts)))
+SAVEPOINT sp_nested_explain;
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF)
+SELECT split_part(r.key, '_', 1), count(*) FROM facts_c_n f
+JOIN dim_b_n b ON b.c_id = f.c_id
+CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+WHERE f.deleted_at IS NULL AND b.tag = 'rare'
+  AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
+  AND (f.doc->>'overall')::float8 = 10
+GROUP BY 1;
+                                                    QUERY PLAN                                                    
+------------------------------------------------------------------------------------------------------------------
+ GroupAggregate
+   Group Key: (split_part(r.key, '_'::text, 1))
+   ->  Sort
+         Sort Key: (split_part(r.key, '_'::text, 1))
+         ->  Nested Loop
+               ->  Nested Loop
+                     Join Filter: (f.c_id = b.c_id)
+                     ->  Seq Scan on dim_b_n b
+                           Filter: (tag = 'rare'::text)
+                     ->  Nested Loop
+                           ->  HashAggregate
+                                 Group Key: dim_a_n.entity_id
+                                 ->  Seq Scan on dim_a_n
+                                       Filter: (cluster_id = 99)
+                           ->  Bitmap Heap Scan on facts_c_n f
+                                 Recheck Cond: ((entity_id = dim_a_n.entity_id) AND (deleted_at IS NULL))
+                                 Filter: (((doc ->> 'overall'::text))::double precision = '10'::double precision)
+                                 ->  Bitmap Index Scan on facts_c_n_btree
+                                       Index Cond: ((entity_id = dim_a_n.entity_id) AND (deleted_at IS NULL))
+               ->  Function Scan on jsonb_each r
+(20 rows)
+
+EXPLAIN (COSTS OFF)
+SELECT split_part(r.key, '_', 1), count(*) FROM facts_t_n f
+JOIN dim_b_n b ON b.c_id = f.c_id
+CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+WHERE f.deleted_at IS NULL AND b.tag = 'rare'
+  AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
+  AND (f.doc->>'overall')::float8 = 10
+GROUP BY 1;
+                                                    QUERY PLAN                                                    
+------------------------------------------------------------------------------------------------------------------
+ GroupAggregate
+   Group Key: (split_part(r.key, '_'::text, 1))
+   ->  Sort
+         Sort Key: (split_part(r.key, '_'::text, 1))
+         ->  Nested Loop
+               ->  Nested Loop
+                     Join Filter: (f.c_id = b.c_id)
+                     ->  Seq Scan on dim_b_n b
+                           Filter: (tag = 'rare'::text)
+                     ->  Nested Loop
+                           ->  HashAggregate
+                                 Group Key: dim_a_n.entity_id
+                                 ->  Seq Scan on dim_a_n
+                                       Filter: (cluster_id = 99)
+                           ->  Bitmap Heap Scan on facts_t_n f
+                                 Recheck Cond: ((entity_id = dim_a_n.entity_id) AND (deleted_at IS NULL))
+                                 Filter: (((doc ->> 'overall'::text))::double precision = '10'::double precision)
+                                 ->  Bitmap Index Scan on facts_t_n_btree
+                                       Index Cond: ((entity_id = dim_a_n.entity_id) AND (deleted_at IS NULL))
+               ->  Function Scan on jsonb_each r
+(20 rows)
+
+ROLLBACK TO SAVEPOINT sp_nested_explain;
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_nested_nestloop_col', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_c_n f
+  JOIN dim_b_n b ON b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND b.tag = 'rare'
+    AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+            id             | parity_ok | why_used | why_slug |  outcome  
+---------------------------+-----------+----------+----------+-----------
+ 4B-1A_nested_nestloop_col | t         | f        | join     | ERR:22P02
+(1 row)
+
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_nested_nestloop_tbl', $$
+  SELECT split_part(r.key, '_', 1) AS cat, count(*) AS n
+  FROM facts_t_n f
+  JOIN dim_b_n b ON b.c_id = f.c_id
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL AND b.tag = 'rare'
+    AND f.entity_id IN (SELECT entity_id FROM dim_a_n WHERE cluster_id = 99)
+    AND (f.doc->>'overall')::float8 = 10
+  GROUP BY 1
+$$);
+            id             | parity_ok | why_used | why_slug |  outcome  
+---------------------------+-----------+----------+----------+-----------
+ 4B-1A_nested_nestloop_tbl | t         | f        | join     | ERR:22P02
+(1 row)
+
+ROLLBACK TO SAVEPOINT sp_nested_nest;
 -- Soundness 1: malformed JSONB float8 OUTSIDE cluster 99 MUST NOT raise (matches PG) and uses facts_col
 UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;
 SELECT * FROM check_case('4B-1_sound_outside_cut', $$

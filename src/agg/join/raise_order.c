@@ -210,11 +210,17 @@ whole_input(Path *p)
 }
 
 /* a path that scans a relation (or computes rows) with no path below it, a custom scan (a text search) too */
-static bool
-scan_path(const Path *p)
+bool
+sift_agg_join_scan_path(const Path *p)
 {
 	return IsA(p, Path) || IsA(p, IndexPath) || IsA(p, BitmapHeapPath) || IsA(p, TidPath) || IsA(p, TidRangePath) || IsA(p, SubqueryScanPath) || IsA(p, ForeignPath) ||
 		IsA(p, GroupResultPath) || IsA(p, MinMaxAggPath) || (IsA(p, CustomPath) && ((const CustomPath *) p)->custom_paths == NIL);
+}
+
+static bool
+scan_path(const Path *p)
+{
+	return sift_agg_join_scan_path(p);
 }
 
 /* the base relations of the rows of a path (those of the parent of a partition or inheritance child) */
@@ -488,42 +494,46 @@ star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh, Relids *sf_
 	return true;
 }
 
-/* True if path p only places fact_relid in cut via parameterized single-rel scans whose outer relids are a non-empty subset of sf_rels and sf_rels are all joined on enclosing NestPath outer sides. */
+/* True if path p only places fact_relid in cut via parameterized single-rel scans whose outer relids and enforced index quals cover sf_rels on enclosing NestPath outer sides. */
 static bool
-fact_cut_params(PlannerInfo *root, Path *p, Index fact_relid, Relids sf_rels, Relids outer_rels, bool *seen_param, bool *seen_unparam)
+fact_cut_params(PlannerInfo *root, Path *p, const SiftAggJoinShape *sh, Index fact_relid, Relids sf_rels,
+				const SiftNestOuter *outers, bool *seen_param, bool *seen_unparam)
 {
 	Path	   *in = whole_input(p);
 
-	if (p->param_info != NULL)
-	{
-		if (!bms_is_member(fact_relid, rels_of(p)))
-			return true;
-		if (bms_membership(rels_of(p)) != BMS_SINGLETON || bms_is_empty(p->param_info->ppi_req_outer) ||
-			!bms_is_subset(p->param_info->ppi_req_outer, sf_rels) || !bms_is_subset(sf_rels, outer_rels))
-			return false;
-		return (*seen_param = true);
-	}
-	if (in != NULL)
-		return fact_cut_params(root, in, fact_relid, sf_rels, outer_rels, seen_param, seen_unparam);
-	if (scan_path(p))
-		return (*seen_unparam |= bms_is_member(fact_relid, rels_of(p))), true;
+	if (in != NULL && (p->param_info == NULL || in->param_info != NULL))
+		return fact_cut_params(root, in, sh, fact_relid, sf_rels, outers, seen_param, seen_unparam);
 	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
 	{
 		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((AppendPath *) p)->subpaths : ((MergeAppendPath *) p)->subpaths)
-			if (!fact_cut_params(root, sub, fact_relid, sf_rels, outer_rels, seen_param, seen_unparam))
+			if (!fact_cut_params(root, sub, sh, fact_relid, sf_rels, outers, seen_param, seen_unparam))
 				return false;
 		return true;
 	}
+	if (p->param_info != NULL)
+	{
+		if (!IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, rels_of(p)))
+			return true;
+		if (bms_membership(rels_of(p)) != BMS_SINGLETON || bms_is_empty(p->param_info->ppi_req_outer) ||
+			!bms_is_subset(p->param_info->ppi_req_outer, sf_rels) ||
+			!sift_agg_param_scan_covers_sf_rels(root, p, sh, sf_rels, outers))
+			return false;
+		return (*seen_param = true);
+	}
+	if (scan_path(p))
+		return (*seen_unparam |= bms_is_member(fact_relid, rels_of(p))), true;
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
 		const JoinPath *jp = (JoinPath *) p;
-		Relids		in_outer = IsA(p, NestPath) && bms_is_member(fact_relid, rels_of(jp->innerjoinpath)) ?
-			bms_union(outer_rels, rels_of(jp->outerjoinpath)) : outer_rels;
+		const SiftNestOuter frame = {jp->outerjoinpath, outers};
+		const SiftNestOuter *in_outers = IsA(p, NestPath) &&
+			(jp->jointype == JOIN_INNER || jp->jointype == JOIN_SEMI) &&
+			bms_is_member(fact_relid, rels_of(jp->innerjoinpath)) ? &frame : outers;
 
 		return !((!join_side_whole(p, true) && bms_is_member(fact_relid, rels_of(jp->outerjoinpath))) ||
 				 (!join_side_whole(p, false) && bms_is_member(fact_relid, rels_of(jp->innerjoinpath)))) &&
-			fact_cut_params(root, jp->outerjoinpath, fact_relid, sf_rels, outer_rels, seen_param, seen_unparam) &&
-			fact_cut_params(root, jp->innerjoinpath, fact_relid, sf_rels, in_outer, seen_param, seen_unparam);
+			fact_cut_params(root, jp->outerjoinpath, sh, fact_relid, sf_rels, outers, seen_param, seen_unparam) &&
+			fact_cut_params(root, jp->innerjoinpath, sh, fact_relid, sf_rels, in_outers, seen_param, seen_unparam);
 	}
 	return !IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, rels_of(p));
 }
@@ -558,7 +568,7 @@ sorted_beaten(PlannerInfo *root, RelOptInfo *out, const Path *s, List *winners)
 }
 
 static bool
-cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids sf_rels)
+cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, Relids sf_rels)
 {
 	List	   *paths = own_paths(root, out), *param = NIL, *unparam = NIL;
 
@@ -568,7 +578,7 @@ cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relid
 	{
 		bool		p = false, u = false;
 
-		if (!fact_cut_params(root, path, fact_relid, sf_rels, NULL, &p, &u) || (p && u) || (path == (Path *) linitial(paths) && (!p || u)))
+		if (!fact_cut_params(root, path, sh, sh->fact->relid, sf_rels, NULL, &p, &u) || (p && u) || (path == (Path *) linitial(paths) && (!p || u)))
 			return false;
 		if (u)
 			unparam = lappend(unparam, path);
@@ -660,7 +670,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 			((!nontest && tests) ||
 			 (p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows &&
 			  (p->spec.indexqual == NIL || !agg_planned_expr_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) p->spec.indexqual))) &&
-			  cut_param_rels_match(root, out, fact->relid, sf_rels))))
+			  cut_param_rels_match(root, out, sh, sf_rels))))
 		{
 			p->xseed->quals_first = false;
 			p->xseed->empty_reads = (!nontest || reads == SAGG_EMPTY_NONE) ? SAGG_EMPTY_NONE : SAGG_EMPTY_ALL;

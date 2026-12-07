@@ -65,6 +65,14 @@ extern bool sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids 
 extern bool sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, int d, uint32 *guards, uint32 *any_row_guards);
 /* Helpers for path_always_read_first and dim_guard: whole-input unwrapping, nested CustomPath detection, whether a PathTarget or Path subtree may raise, whether root has post-join raising/limit, and whether a SubqueryScanPath is self-blocking */
 extern Path *sift_agg_join_whole_input(Path *p);
+extern bool sift_agg_join_scan_path(const Path *p);
+typedef struct SiftNestOuter
+{
+	Path	   *path;
+	const struct SiftNestOuter *next;
+} SiftNestOuter;
+extern bool sift_agg_param_scan_covers_sf_rels(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh,
+											   Relids sf_rels, const SiftNestOuter *outers);
 extern bool sift_agg_join_has_custom_path(const Path *p);
 extern bool sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt);
 extern bool sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals);
