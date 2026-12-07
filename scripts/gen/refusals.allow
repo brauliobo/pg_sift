@@ -61,7 +61,6 @@ lateral_plan.c: first_row_of_a_key keyed_dim levels_walker needed_column reads_r
 open_scan.c: agg_ok sift_agg_open_scan_ok # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 order/cut.c: uses_walker # walker of the uses of an aggregate: false keeps walking, no arm of the planner is given up
 order/latest.c: beyond_window_node count_window_funcs cut_add_column cut_columns cut_in cut_of dense_text_cut sift_agg_first_value_distinct sift_agg_topk_tie_safe sift_agg_window_cut # shape predicates and walkers of a rewrite: false is not this shape, and the rewritten plan that does not run the scan is not taken
-order/rank.c: rank_varied # a test of the executor: false keeps the rank sort, which hands its rows to a tuplesort otherwise
 order/rank_plan.c: sort_keys_ok # shape test of a finished plan: false keeps the Sort of PostgreSQL, no arm of the planner is given up
 osa/mode.c: count_pair countable agg_mode_take_count # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 osa/osa.c: sift_agg_osa_eligible # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal

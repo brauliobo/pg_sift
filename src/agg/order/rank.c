@@ -1,14 +1,9 @@
 /*
- * agg/order/rank.c - Sift Sort: a Sort of many rows whose keys have few distinct values, sorted by the ranks of the values
+ * agg/order/rank.c - Sift Sort: hybrid direct scalar + value-rank LSD radix sort + tie-group tail sort
  *
- * The tail of an analytics statement (a window over the groups of two scans, an ORDER BY of a join of them) sorts tens of thousands of rows by keys that are a handful of
- * distinct values each: the text of a category, the id of an entity, a month, a flag. The Sort of PostgreSQL calls the comparator of every key for every compare, n log n times.
- * This node reads the rows of the child, gives each distinct value of a key (found by its bytes) an id, sorts the distinct values once with the comparator of the key (the sort
- * operator, collation and nulls order the Sort would have used), and sorts the rows by the packed ranks with a radix sort: integer work per row, whatever the types. The rows and
- * their order are the Sort's; rows that tie come in the order they were read.
- *
- * A node that finds its input too small, its keys too varied or its rows more than work_mem hands what it read to a tuplesort (the Sort's own) and goes on with that. The plan
- * puts the node where a Sort was (agg/order/rank_plan.c).
+ * Keys whose comparator is an integer/unsigned datum comparator (int4, date, int8, timestamp, oid) are stored directly as order-preserving unsigned bits in columnar arrays
+ * without hash-interning. Low-cardinality keys of other types are hash-interned by bytes and mapped to distinct-value ranks. Any high-cardinality ranked key is individually
+ * demoted to RK_RAW without aborting prefix keys; only if key[0] becomes RK_RAW (or rows exceed work_mem) does the node hand off to a PostgreSQL tuplesort.
  */
 /* check-memory: allow-allocs a rank sort takes at most RANK_MAX_ROWS rows (40 million) and its bytes up to work_mem, then hands over to a tuplesort */
 #include "postgres.h"
@@ -27,75 +22,18 @@
 #include "utils/tuplesort.h"
 
 #include "agg/order/order.h"
+#include "agg/order/rank_int.h"
 #include "agg/cscan.h"
 #include "agg/rescan.h"
 #include "core/cmp.h"
 #include "core/host.h"
 #include "core/memtrack.h"
 
-/* a key with more than a fourth of the rows distinct, seen after this many rows or at the end, is not a key to rank */
-#define RANK_SAMPLE 4096
-/* ... and one that has read this many rows hands them to the tuplesort: the ranks are kept in memory */
-#define RANK_MAX_ROWS 40000000
-/* the rows come out in an order that is not the order in memory: the next ones are fetched ahead */
-#define RANK_AHEAD 8
-
-typedef struct RankKey
-{
-	AttrNumber	att;
-	Oid			sortop;
-	Oid			collation;
-	bool		nulls_first;
-	int16		typlen;
-	bool		byval;
-	SortSupportData ssup;
-	uint32	   *slot;			/* open addressing: id + 1 of the value, 0 free */
-	uint32		mask;
-	Datum	   *val;			/* by id - 1 */
-	uint32	   *hash;
-	uint32		nd;
-	uint32		cap;
-} RankKey;
-
-typedef struct RankExec
-{
-	CustomScanState css;
-	int			nkeys;
-	RankKey    *key;
-	MemoryContext pcxt;			/* what lives as long as the node */
-	MemoryContext cxt;			/* the rows and their keys of one pass */
-	MemoryContext rowcxt;		/* one row */
-	MinimalTuple *tup;
-	uint32	   *ids;			/* nkeys ids a row */
-	uint64		nrows;
-	uint64		cap;
-	Size		bytes;
-	Size		key_bytes;
-	uint32	   *perm;
-	bool		done;			/* the rows are sorted */
-	Tuplesortstate *ts;			/* the tuplesort they went to */
-	const char *why;			/* ... and why */
-	bool		random;			/* backward, mark and restore: the plan needs a sort that can */
-	uint64		current;
-	bool		eof;
-	uint64		mark;
-	bool		mark_eof;
-	Size		mem;
-} RankExec;
-
-/* a distinct value of a key and its id */
 typedef struct IdVal
 {
 	uint32		id;
 	Datum		val;
 } IdVal;
-
-/* the ranks of a row packed into one integer, the first key in the high bits */
-typedef struct PackedRow
-{
-	uint64		key;
-	uint32		row;
-} PackedRow;
 
 #define PACKED_LESS(x, y) ((x)->key != (y)->key ? (x)->key < (y)->key : (x)->row < (y)->row)
 SIFT_DEFINE_SORT(packed_cmp, PackedRow, PACKED_LESS)
@@ -112,73 +50,13 @@ packed_copy(size_t bytes)
 #define PACKED_ROW(x) ((x)->row)
 SIFT_DEFINE_RADIX_SORT(packed_sort, PackedRow, PACKED_KEY, PACKED_ZERO, PACKED_ROW, packed_copy, pfree, packed_cmp)
 
-typedef struct RankTuples
-{
-	int			nord;
-	const uint32 *rank;			/* per row, nord ranks */
-} RankTuples;
+/* ---- the keys: direct scalar bits or distinct values by their bytes ---- */
 
-static int
-tuple_cmp(const void *a, const void *b, void *arg)
+static inline Datum
+rank_mask(const RankKey *k, Datum d)
 {
-	const RankTuples *t = arg;
-	const uint32 x = *(const uint32 *) a,
-				y = *(const uint32 *) b;
-	const uint32 *rx = t->rank + (Size) x * t->nord,
-			   *ry = t->rank + (Size) y * t->nord;
-
-	for (int o = 0; o < t->nord; o++)
-		if (rx[o] != ry[o])
-			return rx[o] < ry[o] ? -1 : 1;
-	return x < y ? -1 : x > y;
+	return rank_mask_bits(k, d);
 }
-
-/* the order of n rows by their ranks (nord of them each, row by row in tup), rows that tie in the order they came in: a radix sort of the packed ranks when they fit 64 bits, else a sort by tuple */
-static uint32 *
-rank_perm(const uint32 *tup, uint32 n, int nord)
-{
-	const RankTuples t = {nord, tup};
-	uint32	   *perm = palloc(n * sizeof(uint32));
-	uint32	   *top = palloc0(nord * sizeof(uint32));
-	int			bits = 0;
-
-	for (uint32 i = 0; i < n; i++)
-	{
-		CHECK_FOR_INTERRUPTS();
-		for (int o = 0; o < nord; o++)
-			top[o] = Max(top[o], tup[(Size) i * nord + o]);
-	}
-	for (int o = 0; o < nord; o++)
-		bits += pg_leftmost_one_pos32(top[o] | 1) + 1;
-	if (bits <= 64)
-	{
-		PackedRow  *pk = palloc(n * sizeof(PackedRow));
-
-		for (uint32 i = 0; i < n; i++)
-		{
-			uint64		k = 0;
-
-			CHECK_FOR_INTERRUPTS();
-			for (int o = 0; o < nord; o++)
-				k = (k << (pg_leftmost_one_pos32(top[o] | 1) + 1)) | tup[(Size) i * nord + o];
-			pk[i] = (PackedRow) {k, i};
-		}
-		packed_sort(pk, n);
-		for (uint32 i = 0; i < n; i++)
-			perm[i] = pk[i].row;
-		pfree(pk);
-	}
-	else
-	{
-		for (uint32 i = 0; i < n; i++)
-			perm[i] = i;
-		qsort_arg(perm, n, sizeof(uint32), tuple_cmp, (void *) &t);
-	}
-	pfree(top);
-	return perm;
-}
-
-/* ---- the keys: the distinct values of a column by their bytes ---- */
 
 static void
 rank_key_init(RankExec *ex, RankKey *k, TupleDesc desc, AttrNumber att, Oid sortop, Oid collation, bool nulls_first)
@@ -192,46 +70,52 @@ rank_key_init(RankExec *ex, RankKey *k, TupleDesc desc, AttrNumber att, Oid sort
 	k->ssup.ssup_collation = collation;
 	k->ssup.ssup_nulls_first = nulls_first;
 	PrepareSortSupportFromOrderingOp(sortop, &k->ssup);
+	if (k->byval && k->ssup.comparator == ssup_datum_int32_cmp)
+		k->init_kind = RK_DIRECT_I32;
+	else if (k->byval && k->ssup.comparator == ssup_datum_signed_cmp)
+		k->init_kind = RK_DIRECT_I64;
+	else if (k->byval && k->ssup.comparator == ssup_datum_unsigned_cmp)
+		k->init_kind = RK_DIRECT_U64;
+	else
+		k->init_kind = RK_RANKED;
+	k->kind = k->init_kind;
 }
 
 static void
 rank_key_reset(RankKey *k)
 {
+	if (k->valcxt)
+	{
+		MemoryContextDelete(k->valcxt);
+		k->valcxt = NULL;
+	}
+	k->kind = k->init_kind;
 	k->slot = NULL;
 	k->val = NULL;
 	k->hash = NULL;
+	k->ids = NULL;
+	k->u32 = NULL;
+	k->u64 = NULL;
+	k->nullbits = NULL;
 	k->nd = 0;
 	k->cap = 0;
 	k->mask = 0;
-}
-
-static inline Datum
-rank_mask(const RankKey *k, Datum d)
-{
-	switch (k->typlen)
-	{
-		case 1:
-			return (Datum) (uint8) d;
-		case 2:
-			return (Datum) (uint16) d;
-		case 4:
-			return (Datum) (uint32) d;
-		default:
-			return d;
-	}
+	k->min_u = 0;
+	k->max_u = 0;
+	k->has_null = false;
+	k->has_val = false;
+	k->row_bytes = 0;
+	k->hash_bytes = 0;
 }
 
 static bool
 rank_same(const RankKey *k, Datum a, Datum b)
 {
-	Size		la;
-
 	if (k->byval)
 		return a == b;
 	if (k->typlen != -1)
 		return memcmp(DatumGetPointer(a), DatumGetPointer(b), k->typlen) == 0;
-	la = VARSIZE_ANY_EXHDR(DatumGetPointer(a));
-	return la == VARSIZE_ANY_EXHDR(DatumGetPointer(b)) && memcmp(VARDATA_ANY(DatumGetPointer(a)), VARDATA_ANY(DatumGetPointer(b)), la) == 0;
+	return rank_varlena_eq(a, b);
 }
 
 static uint32
@@ -251,6 +135,7 @@ rank_key_grow(RankExec *ex, RankKey *k)
 	const uint32 nmask = ncap * 2 - 1;
 	MemoryContext old = MemoryContextSwitchTo(ex->cxt);
 	uint32	   *nslot = palloc0((Size) (nmask + 1) * sizeof(uint32));
+	const Size	added = (Size) (ncap - k->cap) * (sizeof(Datum) + 3 * sizeof(uint32));
 
 	SIFT_REGROW(k->val, ncap * sizeof(Datum));
 	SIFT_REGROW(k->hash, ncap * sizeof(uint32));
@@ -266,7 +151,8 @@ rank_key_grow(RankExec *ex, RankKey *k)
 		pfree(k->slot);
 	k->slot = nslot;
 	k->mask = nmask;
-	ex->key_bytes += (Size) (ncap - k->cap) * (sizeof(Datum) + 3 * sizeof(uint32));
+	k->hash_bytes += added;
+	ex->key_bytes += added;
 	k->cap = ncap;
 	MemoryContextSwitchTo(old);
 }
@@ -295,10 +181,14 @@ rank_intern(RankExec *ex, RankKey *k, Datum d)
 	if (!k->byval)
 	{
 		const Size	len = k->typlen == -1 ? VARSIZE_ANY(DatumGetPointer(d)) : (Size) k->typlen;
-		void	   *copy = MemoryContextAlloc(ex->cxt, len);
+		void	   *copy;
 
+		if (k->valcxt == NULL)
+			k->valcxt = sift_mem_allocset_create(ex->cxt, "sift rank key");
+		copy = MemoryContextAlloc(k->valcxt, len);
 		memcpy(copy, DatumGetPointer(d), len);
 		d = PointerGetDatum(copy);
+		k->hash_bytes += MAXALIGN(len);
 		ex->key_bytes += MAXALIGN(len);
 	}
 	k->val[k->nd] = d;
@@ -315,15 +205,24 @@ idval_cmp(const void *a, const void *b, void *arg)
 
 /* the rank of each id: the distinct values sorted by the comparator of the key, values it calls equal one rank, NULL before them or after */
 static uint32 *
-rank_of(RankKey *k)
+rank_of(RankExec *ex, RankKey *k, uint32 *max_rank)
 {
-	IdVal	   *vals = palloc((Size) k->nd * sizeof(IdVal) + sizeof(IdVal));
-	uint32	   *rank = palloc0(((Size) k->nd + 1) * sizeof(uint32));
+	MemoryContext old;
+	IdVal	   *vals;
+	uint32	   *rank;
 	uint32		r = 0;
 
+	if (k->nd == 0)
+	{
+		*max_rank = 0;
+		return NULL;
+	}
+	old = MemoryContextSwitchTo(ex->rowcxt);
+	vals = palloc((Size) k->nd * sizeof(IdVal));
 	for (uint32 i = 0; i < k->nd; i++)
 		vals[i] = (IdVal) {i + 1, k->val[i]};
 	qsort_arg(vals, k->nd, sizeof(IdVal), idval_cmp, &k->ssup);
+	rank = MemoryContextAllocZero(ex->cxt, ((Size) k->nd + 1) * sizeof(uint32));
 	for (uint32 i = 0; i < k->nd; i++)
 	{
 		if (i == 0 || ApplySortComparator(vals[i - 1].val, false, vals[i].val, false, &k->ssup) != 0)
@@ -331,8 +230,190 @@ rank_of(RankKey *k)
 		rank[vals[i].id] = r;
 	}
 	rank[0] = k->nulls_first ? 0 : r + 1;
-	pfree(vals);
+	MemoryContextSwitchTo(old);
+	MemoryContextReset(ex->rowcxt);
+	*max_rank = r;
 	return rank;
+}
+
+static inline void
+pack64_push(uint64 *k, int bits, uint64 val)
+{
+	if (bits == 0)
+		return;
+	if (bits == 64)
+		*k = val;
+	else
+		*k = (*k << bits) | val;
+}
+
+static void
+rank_sort(RankExec *ex)
+{
+	MemoryContext old = MemoryContextSwitchTo(ex->cxt);
+	const uint32 n = (uint32) ex->nrows;
+	KeyPackMeta meta[8] = {{0}};
+	int			p = 0;
+	int			prefix_bits = 0;
+	PackedRow  *pk = NULL;
+	PackedRow128 *pk128 = NULL;
+
+	while (p < ex->nkeys && ex->key[p].kind != RK_RAW)
+		p++;
+	ex->prefix_keys = p;
+	ex->ntie_groups = 0;
+
+	/* compute ranks for every remaining RK_RANKED key (including keys after an RK_RAW key) and remap ids in place */
+	for (int i = 0; i < ex->nkeys; i++)
+	{
+		RankKey    *k = &ex->key[i];
+		uint32		max_rank = 0;
+		uint32	   *rank;
+
+		if (k->kind != RK_RANKED)
+			continue;
+		rank = rank_of(ex, k, &max_rank);
+		if (rank != NULL)
+		{
+			for (uint32 r = 0; r < n; r++)
+			{
+				CHECK_FOR_INTERRUPTS();
+				k->ids[r] = rank[k->ids[r]];
+			}
+			pfree(rank);
+		}
+		if (k->slot)
+		{
+			pfree(k->slot);
+			k->slot = NULL;
+		}
+		if (k->val)
+		{
+			pfree(k->val);
+			k->val = NULL;
+		}
+		if (k->hash)
+		{
+			pfree(k->hash);
+			k->hash = NULL;
+		}
+		if (k->valcxt)
+		{
+			MemoryContextDelete(k->valcxt);
+			k->valcxt = NULL;
+		}
+		ex->key_bytes -= k->hash_bytes;
+		k->hash_bytes = 0;
+
+		if (i < p)
+		{
+			uint32		min_r = 0,
+						max_r = 0,
+						span;
+
+			if (max_rank > 0)
+			{
+				min_r = (k->has_null && k->nulls_first) ? 0 : 1;
+				max_r = (k->has_null && !k->nulls_first) ? max_rank + 1 : max_rank;
+			}
+			span = max_r - min_r;
+			meta[i].kind = RK_RANKED;
+			meta[i].min_r = min_r;
+			meta[i].val_bits = span == 0 ? 0 : pg_leftmost_one_pos32(span) + 1;
+			meta[i].ids = k->ids;
+			prefix_bits += meta[i].val_bits;
+		}
+	}
+
+	for (int i = 0; i < p; i++)
+	{
+		const RankKey *k = &ex->key[i];
+
+		if (k->kind == RK_RANKED)
+			continue;
+		meta[i].kind = k->kind;
+		meta[i].has_null = k->has_null;
+		meta[i].nulls_first = k->nulls_first;
+		meta[i].min_u = k->min_u;
+		meta[i].u32 = k->u32;
+		meta[i].u64 = k->u64;
+		meta[i].nullbits = k->nullbits;
+		if (k->has_val)
+		{
+			const uint64 range = k->max_u - k->min_u;
+
+			meta[i].null_bits = k->has_null ? 1 : 0;
+			meta[i].val_bits = range == 0 ? 0 : pg_leftmost_one_pos64(range) + 1;
+			prefix_bits += meta[i].null_bits + meta[i].val_bits;
+		}
+	}
+
+	ex->perm = palloc((Size) n * sizeof(uint32));
+	if (prefix_bits <= 64)
+	{
+		pk = palloc((Size) n * sizeof(PackedRow));
+		for (uint32 r = 0; r < n; r++)
+		{
+			uint64		key = 0;
+
+			CHECK_FOR_INTERRUPTS();
+			for (int o = 0; o < p; o++)
+			{
+				uint64		nb = 0,
+							v = rank_meta_val(&meta[o], r, &nb);
+
+				pack64_push(&key, meta[o].null_bits, nb);
+				pack64_push(&key, meta[o].val_bits, v);
+			}
+			pk[r] = (PackedRow) {key, r};
+		}
+		packed_sort(pk, n);
+		for (uint32 i = 0; i < n; i++)
+			ex->perm[i] = pk[i].row;
+	}
+	else if (prefix_bits <= 128)
+		pk128 = rank_sort_pack128(ex, p, meta);
+	else
+		rank_prefix_sort(ex, p);
+
+	if (p < ex->nkeys)
+		rank_tie_sort(ex, p, pk, pk128);
+
+	if (pk)
+		pfree(pk);
+	if (pk128)
+		pfree(pk128);
+	for (int i = 0; i < ex->nkeys; i++)
+	{
+		RankKey    *k = &ex->key[i];
+
+		if (k->ids)
+		{
+			pfree(k->ids);
+			k->ids = NULL;
+		}
+		if (k->u32)
+		{
+			pfree(k->u32);
+			k->u32 = NULL;
+		}
+		if (k->u64)
+		{
+			pfree(k->u64);
+			k->u64 = NULL;
+		}
+		if (k->nullbits)
+		{
+			pfree(k->nullbits);
+			k->nullbits = NULL;
+		}
+		ex->bytes -= k->row_bytes;
+		k->row_bytes = 0;
+	}
+	MemoryContextSwitchTo(old);
+	ex->mem = ex->bytes + ex->key_bytes + (Size) n * sizeof(uint32);
+	ex->current = 0;
+	ex->eof = false;
 }
 
 /* ---- the rows ---- */
@@ -340,16 +421,19 @@ rank_of(RankKey *k)
 static void
 rank_free(RankExec *ex)
 {
+	for (int i = 0; i < ex->nkeys; i++)
+		rank_key_reset(&ex->key[i]);
+	if (ex->tupcxt)
+		MemoryContextReset(ex->tupcxt);
 	MemoryContextReset(ex->cxt);
 	ex->tup = NULL;
-	ex->ids = NULL;
 	ex->perm = NULL;
 	ex->nrows = 0;
 	ex->cap = 0;
 	ex->bytes = 0;
 	ex->key_bytes = 0;
-	for (int i = 0; i < ex->nkeys; i++)
-		rank_key_reset(&ex->key[i]);
+	ex->prefix_keys = 0;
+	ex->ntie_groups = 0;
 }
 
 static void
@@ -381,69 +465,86 @@ rank_to_tuplesort(RankExec *ex, const char *why)
 	rank_free(ex);
 }
 
-static bool
-rank_varied(const RankExec *ex)
-{
-	for (int i = 0; i < ex->nkeys; i++)
-		if ((uint64) ex->key[i].nd * 4 > ex->nrows)
-			return true;
-	return false;
-}
-
-/* one row of the child kept with the ids of its keys */
+/* one row of the child kept with direct scalar bits or the interned ids of its keys */
 static void
 rank_put(RankExec *ex, TupleTableSlot *in, uint64 max_rows)
 {
 	MemoryContext old = MemoryContextSwitchTo(ex->cxt);
+	MinimalTuple tup;
 
 	if (ex->nrows == ex->cap)
 	{
-		const uint64 ncap = Min(max_rows, ex->cap ? ex->cap * 2 : 1024);
+		const uint64 old_cap = ex->cap;
+		const uint64 ncap = Min(max_rows, old_cap ? old_cap * 2 : 1024);
+		const Size	delta_rows = (Size) (ncap - old_cap);
 
-		SIFT_REGROW(ex->tup, ncap * sizeof(MinimalTuple));
-		SIFT_REGROW(ex->ids, ncap * ex->nkeys * sizeof(uint32));
+		SIFT_REGROW(ex->tup, (Size) ncap * sizeof(MinimalTuple));
+		ex->bytes += delta_rows * sizeof(MinimalTuple);
+		for (int i = 0; i < ex->nkeys; i++)
+		{
+			RankKey    *k = &ex->key[i];
+
+			if (k->kind == RK_RANKED)
+			{
+				SIFT_REGROW(k->ids, (Size) ncap * sizeof(uint32));
+				k->row_bytes += delta_rows * sizeof(uint32);
+				ex->bytes += delta_rows * sizeof(uint32);
+			}
+			else if (k->kind == RK_DIRECT_I32)
+			{
+				SIFT_REGROW(k->u32, (Size) ncap * sizeof(uint32));
+				k->row_bytes += delta_rows * sizeof(uint32);
+				ex->bytes += delta_rows * sizeof(uint32);
+			}
+			else if (k->kind == RK_DIRECT_I64 || k->kind == RK_DIRECT_U64)
+			{
+				SIFT_REGROW(k->u64, (Size) ncap * sizeof(uint64));
+				k->row_bytes += delta_rows * sizeof(uint64);
+				ex->bytes += delta_rows * sizeof(uint64);
+			}
+			if (k->nullbits != NULL)
+			{
+				const uint64 old_w = (old_cap + 63) / 64;
+				const uint64 new_w = (ncap + 63) / 64;
+
+				if (new_w > old_w)
+				{
+					SIFT_REGROW(k->nullbits, (Size) new_w * sizeof(uint64));
+					memset(k->nullbits + old_w, 0, (Size) (new_w - old_w) * sizeof(uint64));
+					k->row_bytes += (Size) (new_w - old_w) * sizeof(uint64);
+					ex->bytes += (Size) (new_w - old_w) * sizeof(uint64);
+				}
+			}
+		}
 		ex->cap = ncap;
 	}
-	ex->tup[ex->nrows] = ExecCopySlotMinimalTuple(in);
-	ex->bytes += MAXALIGN(ex->tup[ex->nrows]->t_len) + sizeof(MinimalTuple) + ex->nkeys * (3 * sizeof(uint32));
+	MemoryContextSwitchTo(ex->tupcxt);
+	tup = ExecCopySlotMinimalTuple(in);
+	ex->tup[ex->nrows] = tup;
+	ex->bytes += MAXALIGN(tup->t_len);
 	MemoryContextSwitchTo(ex->rowcxt);
 	for (int i = 0; i < ex->nkeys; i++)
 	{
 		RankKey    *k = &ex->key[i];
+		const bool	isnull = in->tts_isnull[k->att - 1];
+		const Datum d = in->tts_values[k->att - 1];
 
-		ex->ids[ex->nrows * ex->nkeys + i] = in->tts_isnull[k->att - 1] ? 0 : rank_intern(ex, k, in->tts_values[k->att - 1]);
+		if (k->kind == RK_RANKED)
+		{
+			if (isnull)
+			{
+				k->has_null = true;
+				k->ids[ex->nrows] = 0;
+			}
+			else
+				k->ids[ex->nrows] = rank_intern(ex, k, d);
+		}
+		else if (k->kind != RK_RAW)
+			rank_direct_put(ex, k, ex->nrows, d, isnull);
 	}
 	ex->nrows++;
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(ex->rowcxt);
-}
-
-/* the rows by the ranks of their keys */
-static void
-rank_sort(RankExec *ex)
-{
-	MemoryContext old = MemoryContextSwitchTo(ex->cxt);
-	uint32	   *tup = palloc((Size) ex->nrows * ex->nkeys * sizeof(uint32));
-
-	for (int i = 0; i < ex->nkeys; i++)
-	{
-		uint32	   *rank = rank_of(&ex->key[i]);
-
-		for (uint64 r = 0; r < ex->nrows; r++)
-		{
-			CHECK_FOR_INTERRUPTS();
-			tup[r * ex->nkeys + i] = rank[ex->ids[r * ex->nkeys + i]];
-		}
-		pfree(rank);
-	}
-	ex->perm = rank_perm(tup, (uint32) ex->nrows, ex->nkeys);
-	pfree(tup);
-	pfree(ex->ids);
-	ex->ids = NULL;
-	MemoryContextSwitchTo(old);
-	ex->mem = ex->bytes + ex->key_bytes + ex->nrows * sizeof(uint32);
-	ex->current = 0;
-	ex->eof = false;
 }
 
 /* read the child, sort what it gave */
@@ -451,7 +552,7 @@ static void
 rank_fill(RankExec *ex)
 {
 	PlanState  *child = outerPlanState(ex);
-	const Size row_width = Max(Max(sizeof(PackedRow), sizeof(IdVal)), (Size) ex->nkeys * sizeof(uint32));
+	const Size	row_width = Max(Max(sizeof(PackedRow128), sizeof(IdVal)), (Size) ex->nkeys * sizeof(uint32));
 	const uint64 max_rows = Min(RANK_MAX_ROWS, MaxAllocSize / row_width - 1);
 	uint64		sample = RANK_SAMPLE;
 	int			maxatt = 0;
@@ -476,19 +577,38 @@ rank_fill(RankExec *ex)
 			rank_to_tuplesort(ex, "memory");
 		else if (ex->nrows == sample)
 		{
-			if (rank_varied(ex))
+			rank_demote_varied(ex);
+			if (ex->key[0].kind == RK_RAW)
 				rank_to_tuplesort(ex, "distinct values");
 			sample *= 2;
 		}
 	}
-	if (ex->ts == NULL && ex->nrows < SIFT_RANK_MIN_ROWS)
-		rank_to_tuplesort(ex, "rows");
-	else if (ex->ts == NULL && rank_varied(ex))
-		rank_to_tuplesort(ex, "distinct values");
 	if (ex->ts)
 		tuplesort_performsort(ex->ts);
+	else if (ex->nrows <= 1)
+	{
+		if (ex->nrows == 1)
+		{
+			ex->perm = MemoryContextAlloc(ex->cxt, sizeof(uint32));
+			ex->perm[0] = 0;
+		}
+		ex->prefix_keys = ex->nkeys;
+		ex->ntie_groups = 0;
+		ex->mem = ex->bytes + ex->key_bytes + (ex->nrows ? sizeof(uint32) : 0);
+		ex->current = 0;
+		ex->eof = false;
+	}
 	else
-		rank_sort(ex);
+	{
+		rank_demote_varied(ex);
+		if (ex->key[0].kind == RK_RAW)
+		{
+			rank_to_tuplesort(ex, "distinct values");
+			tuplesort_performsort(ex->ts);
+		}
+		else
+			rank_sort(ex);
+	}
 	ex->done = true;
 }
 
@@ -544,6 +664,8 @@ rank_begin(CustomScanState *node, EState *estate, int eflags)
 	ex->pcxt = CurrentMemoryContext;
 	/* MEM[MEM-AGG-25]: the rows of a rank sort and the distinct values of its keys, up to work_mem (then a tuplesort takes them) */
 	ex->cxt = sift_mem_allocset_create(ex->pcxt, "sift rank sort");
+	ex->tupcxt = BumpContextCreate(ex->pcxt, "sift rank sort tuples",
+								   ALLOCSET_DEFAULT_MINSIZE, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK);
 	ex->rowcxt = AllocSetContextCreate(ex->pcxt, "sift rank sort row", ALLOCSET_SMALL_SIZES);
 	ex->nkeys = list_length(att);
 	ex->key = palloc0(ex->nkeys * sizeof(RankKey));
@@ -563,6 +685,7 @@ rank_end(CustomScanState *node)
 		tuplesort_end(ex->ts);
 	ExecEndNode(outerPlanState(node));
 	MemoryContextDelete(ex->cxt);
+	MemoryContextDelete(ex->tupcxt);
 	MemoryContextDelete(ex->rowcxt);
 }
 
@@ -648,23 +771,55 @@ rank_explain(CustomScanState *node, List *ancestors, ExplainState *es)
 		return;
 	if (ex->ts)
 	{
+		TuplesortInstrumentation stats;
+
+		tuplesort_get_stats(ex->ts, &stats);
 		ExplainPropertyText("Sort Method", "PostgreSQL sort", es);
 		ExplainPropertyText("Sort Fallback", ex->why, es);
+		ExplainPropertyText("Sort Algorithm", tuplesort_method_name(stats.sortMethod), es);
+		ExplainPropertyText("Sort Space Type", tuplesort_space_type_name(stats.spaceType), es);
+		ExplainPropertyInteger("Sort Space Used", "kB", stats.spaceUsed, es);
 		return;
 	}
-	ExplainPropertyText("Sort Method", "Value ranks", es);
+	if (ex->prefix_keys < ex->nkeys)
+	{
+		ExplainPropertyText("Sort Method", "Value ranks (prefix)", es);
+		ExplainPropertyInteger("Prefix Sort Keys", NULL, ex->prefix_keys, es);
+		ExplainPropertyUInteger("Tie Groups", NULL, ex->ntie_groups, es);
+	}
+	else
+		ExplainPropertyText("Sort Method", "Value ranks", es);
 	if (es->format == EXPLAIN_FORMAT_TEXT)
 	{
 		initStringInfo(&buf);
 		for (int i = 0; i < ex->nkeys; i++)
-			appendStringInfo(&buf, "%s%u", i ? ", " : "", ex->key[i].nd);
+		{
+			const RankKey *k = &ex->key[i];
+
+			if (k->kind == RK_RANKED)
+				appendStringInfo(&buf, "%s%u", i ? ", " : "", k->nd);
+			else if (k->kind == RK_RAW)
+				appendStringInfo(&buf, "%sraw", i ? ", " : "");
+			else
+				appendStringInfo(&buf, "%sdirect", i ? ", " : "");
+		}
 		ExplainPropertyText("Distinct Values Per Sort Key", buf.data, es);
 	}
 	else
 	{
 		ExplainOpenGroup("Distinct Values Per Sort Key", "Distinct Values Per Sort Key", true, es);
 		for (int i = 0; i < ex->nkeys; i++)
-			ExplainPropertyUInteger(psprintf("Key %d", i + 1), NULL, ex->key[i].nd, es);
+		{
+			const RankKey *k = &ex->key[i];
+			char	   *label = psprintf("Key %d", i + 1);
+
+			if (k->kind == RK_RANKED)
+				ExplainPropertyUInteger(label, NULL, k->nd, es);
+			else if (k->kind == RK_RAW)
+				ExplainPropertyText(label, "raw", es);
+			else
+				ExplainPropertyText(label, "direct", es);
+		}
 		ExplainCloseGroup("Distinct Values Per Sort Key", "Distinct Values Per Sort Key", true, es);
 	}
 	ExplainPropertyInteger("Sort Memory", "kB", (int64) ((ex->mem + 1023) / 1024), es);
