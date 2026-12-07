@@ -9,6 +9,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/lsyscache.h"
@@ -18,6 +19,7 @@
 #include "agg/explain.h"
 #include "agg/expr/pg.h"
 #include "agg/safety.h"
+#include "agg/scope/ext.h"
 #include "agg/scope/scope.h"
 #include "core/catname.h"
 
@@ -384,4 +386,73 @@ sift_agg_scope_bin_filter(ScopePlan *p, const Node *n, int *meas, int *mask)
 		return true;
 	}
 	return false;
+}
+
+typedef struct ScanByKeyWalk
+{
+	Index		pairs_relid;
+	const Var  *kv;
+	bool		in_agg;
+} ScanByKeyWalk;
+
+static bool
+scan_by_key_bad_walker(Node *n, ScanByKeyWalk *w)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		return v->varno == w->pairs_relid && v->varlevelsup == 0 && (w->in_agg || !equal(v, w->kv));
+	}
+	if (IsA(n, Aggref) || IsA(n, GroupingFunc) || IsA(n, WindowFunc))
+	{
+		const bool	saved = w->in_agg;
+		bool		bad;
+
+		w->in_agg = true;
+		bad = expression_tree_walker(n, scan_by_key_bad_walker, w);
+		w->in_agg = saved;
+		return bad;
+	}
+	return expression_tree_walker(n, scan_by_key_bad_walker, w);
+}
+
+bool
+sift_agg_scope_scan_by_key_ok(const ScopePlan *p, const RelOptInfo *out, const GroupPathExtraData *extra, bool *by_key, Var **key_var)
+{
+	Var		   *kv = NULL;
+	const PathTarget *upper = p->root->upper_targets[UPPERREL_GROUP_AGG];
+	ScanByKeyWalk w;
+
+	*by_key = false;
+	*key_var = NULL;
+	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+	{
+		Node	   *g = get_sortgroupclause_expr(sgc, p->root->parse->targetList);
+
+		if (sift_agg_scope_key_var(p, g))
+			kv = (Var *) g;
+	}
+	if (kv == NULL)
+		return true;
+	if (!p->spec.key_array || kv->vartype != p->spec.key_type || !get_typbyval(kv->vartype) ||
+		exprType((Node *) p->key_expr) != get_array_type(p->spec.key_type) ||
+		(IsA(p->key_expr, Const) && sift_agg_scope_const_keys((const Const *) p->key_expr) > SCOPE_TOPK_MAX_KEYS))
+		return false;
+	w = (ScanByKeyWalk) {.pairs_relid = p->pairs->relid,.kv = kv,.in_agg = true};
+	foreach_node(SortGroupClause, sgc, p->root->processed_groupClause)
+	{
+		Node	   *g = get_sortgroupclause_expr(sgc, p->root->parse->targetList);
+
+		if (!sift_agg_scope_key_var(p, g) && scan_by_key_bad_walker(g, &w))
+			return false;
+	}
+	w.in_agg = false;
+	if (scan_by_key_bad_walker((Node *) list_make3(out->reltarget->exprs, extra->havingQual, upper != NULL ? upper->exprs : NIL), &w))
+		return false;
+	*by_key = true;
+	*key_var = kv;
+	return true;
 }

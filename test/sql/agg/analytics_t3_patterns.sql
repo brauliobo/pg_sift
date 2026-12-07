@@ -97,6 +97,11 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
       FROM facts f
       GROUP BY GROUPING SETS ((1, 2, 3), (1, 2), ())
       ORDER BY 4, 3 NULLS FIRST$q$),
+  ('1a_const_asym_dup',
+   $q$SELECT 'x'::text AS a, 'x'::text AS b, f.tag, count(*) AS n
+      FROM facts f
+      GROUP BY GROUPING SETS ((1, 2, 3), (1, 3))
+      ORDER BY 2 NULLS FIRST, 3 NULLS FIRST$q$),
   ('1a_const_diff_presence_fallback',
    $q$SELECT 'cur'::text AS c1, 'cur'::text AS c2, count(*) AS n
       FROM facts f
@@ -192,8 +197,80 @@ SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
    $q$SELECT ec.cluster_id, count(*) AS n, count(DISTINCT f.entity_id) AS n_ent
       FROM facts f JOIN entity_clusters ec ON ec.entity_id = f.entity_id
       WHERE ec.cluster_id IN (1, 2) AND ec.deleted_at IS NULL AND f.tag = 'never_matches'
-      GROUP BY ec.cluster_id$q$)
+      GROUP BY ec.cluster_id$q$),
+  ('2c_scope_scan_by_key_in_agg',
+   $q$SELECT ec.cluster_id, sum(ec.cluster_id) AS sk, count(*) FILTER (WHERE ec.cluster_id = 1) AS cf
+      FROM facts f JOIN entity_clusters ec ON ec.entity_id = f.entity_id
+      WHERE ec.cluster_id IN (1, 2) AND ec.deleted_at IS NULL AND f.tag IS NOT NULL
+      GROUP BY ec.cluster_id
+      ORDER BY 1$q$)
 ) t(name, q) ORDER BY name;
+
+-- 2D: Gather -> Parallel Append -> Sift Scope Scan & Sift Aggregate with exact PG parity
+CREATE TABLE par_clusters (
+    cluster_id int NOT NULL,
+    entity_id int NOT NULL,
+    deleted_at timestamp
+) WITH (autovacuum_enabled = false);
+CREATE UNIQUE INDEX par_clusters_live ON par_clusters (cluster_id, entity_id) WHERE deleted_at IS NULL;
+INSERT INTO par_clusters SELECT 1, g, NULL FROM generate_series(1, 3000) g;
+INSERT INTO par_clusters SELECT 2, g, NULL FROM generate_series(1, 3000) g;
+INSERT INTO par_clusters SELECT 3, g, NULL FROM generate_series(1, 2000) g;
+
+CREATE TABLE par_facts (
+    id int PRIMARY KEY,
+    entity_id int NOT NULL,
+    tag text,
+    amount float8
+) WITH (autovacuum_enabled = false);
+INSERT INTO par_facts
+SELECT g, 1 + ((g * 7919) % 200),
+       CASE WHEN g % 13 = 0 THEN NULL ELSE 't' || (g % 4) END,
+       ((g % 47) * 0.5)::float8
+FROM generate_series(1, 3200) g;
+CREATE INDEX par_facts_col ON par_facts USING sift_col (id, entity_id, tag, amount)
+    WITH (key_order = 'entity_id', scope = 'cluster_id: entity_id -> par_clusters(entity_id, cluster_id)', track_changes = 'ctid');
+ANALYZE par_clusters, par_facts;
+
+CREATE FUNCTION par_plan_tags(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE l text; out text := '';
+BEGIN
+    SET LOCAL sift.enable_agg = on;
+    FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+        IF l ~ '(Gather|Parallel Append|Custom Scan \(Sift (Scope Scan|Aggregate)\)|Scope Group Key|Scope Source)' THEN
+            out := out || CASE WHEN out = '' THEN '' ELSE ' | ' END || btrim(l);
+        END IF;
+    END LOOP;
+    RETURN out;
+END $$;
+
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SELECT name, par_plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES
+  ('2d_par_append_scope_scan',
+   $q$SELECT 'a'::text AS branch, pc.cluster_id, pf.tag, count(DISTINCT pf.entity_id) AS n_ent, round(sum(pf.amount)::numeric, 1) AS s
+      FROM par_facts pf JOIN par_clusters pc ON pc.entity_id = pf.entity_id
+      WHERE pc.cluster_id IN (1, 2) AND pc.deleted_at IS NULL AND pf.tag IS NOT NULL
+      GROUP BY pc.cluster_id, pf.tag
+      UNION ALL
+      SELECT 'b'::text AS branch, pc.cluster_id, pf.tag, count(DISTINCT pf.entity_id) AS n_ent, round(sum(pf.amount)::numeric, 1) AS s
+      FROM par_facts pf JOIN par_clusters pc ON pc.entity_id = pf.entity_id
+      WHERE pc.cluster_id IN (1, 2) AND pc.deleted_at IS NULL AND pf.amount > 5
+      GROUP BY pc.cluster_id, pf.tag
+      ORDER BY 1, 2, 3 NULLS FIRST$q$),
+  ('2d_par_append_sift_agg',
+   $q$SELECT 'a'::text AS branch, f.tag, count(DISTINCT f.entity_id) AS n_ent, round(sum(f.amount)::numeric, 1) AS s
+      FROM facts f WHERE f.tag IS NOT NULL GROUP BY f.tag
+      UNION ALL
+      SELECT 'b'::text AS branch, f.tag, count(DISTINCT f.entity_id) AS n_ent, round(sum(f.amount)::numeric, 1) AS s
+      FROM facts f WHERE f.amount > 5 GROUP BY f.tag
+      ORDER BY 1, 2 NULLS FIRST$q$)
+) t(name, q) ORDER BY name;
+SET max_parallel_workers_per_gather = 0;
+DROP FUNCTION par_plan_tags(text);
+DROP TABLE par_facts, par_clusters;
 
 -- 3A: top_N_entities IN (SELECT ... LIMIT N) + GROUPING SETS
 SELECT name, plan_tags(q) AS plan, parity_ok(q) AS parity FROM (VALUES

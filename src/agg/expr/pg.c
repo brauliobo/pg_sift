@@ -21,6 +21,7 @@
 #include "agg/ext.h"
 #include "agg/pg_exec.h"
 #include "agg/expr/pg.h"
+#include "agg/scope/route.h"
 #include "core/memtrack.h"
 
 typedef struct PlanOkCtx
@@ -411,6 +412,7 @@ sift_agg_spec_expr_serial_why(PlannerInfo *root, const SiftAggSpec *s)
 			return "an expression it computes reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->vqual) || leader_only(root, (Node *) s->filter) || leader_only(root, (Node *) s->prune_array) ||
 		(s->ext != NULL && leader_only(root, (Node *) s->ext->test_quals)) ||
+		(s->route != NULL && leader_only(root, (Node *) s->route->keys)) ||
 		!is_parallel_safe(root, (Node *) s->indexqual))
 		return "a condition it tests reads a value the leader sets or runs a function that is not parallel safe";
 	if (leader_only(root, (Node *) s->topk_count) || leader_only(root, s->skip))

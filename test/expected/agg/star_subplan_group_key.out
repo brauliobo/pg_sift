@@ -88,18 +88,31 @@ FROM unnest(ARRAY['facts_c', 'facts_t']) AS t,
      FROM %I f
      JOIN dims d ON d.id = f.dim_id
      WHERE f.dim_id IN (SELECT id FROM semi_tbl WHERE active)
-     GROUP BY 1, 2$q$)
+     GROUP BY 1, 2$q$),
+ ('nested materialized CTE inside subquery SubPlan',
+  $q$WITH outer_c AS MATERIALIZED (SELECT 1 AS id)
+     SELECT * FROM (
+       WITH inner_c AS MATERIALIZED (SELECT id FROM lookup_tbl)
+       SELECT (f.dim_id IN (SELECT id FROM inner_c)) AS hit, count(*) AS n
+       FROM %I f
+       JOIN dims d ON d.id = f.dim_id
+       WHERE f.dim_id IN (SELECT id FROM semi_tbl WHERE active)
+       GROUP BY 1
+     ) sub
+     ORDER BY 1$q$)
 ) AS v(label, q)
 ORDER BY t, v.label;
     t    |                                         label                                          | sift_agg | parity 
 ---------+----------------------------------------------------------------------------------------+----------+--------
+ facts_c | nested materialized CTE inside subquery SubPlan                                        | t        | t
  facts_c | post-join dim SubPlan GROUP BY key + lateral jsonb_each + VALUES daterange + semi-join | t        | t
  facts_c | pre-join + post-join SubPlans + semi-join                                              | t        | t
  facts_c | pre-join SubPlan GROUP BY key + lateral jsonb_each + VALUES daterange + semi-join      | t        | t
+ facts_t | nested materialized CTE inside subquery SubPlan                                        | t        | t
  facts_t | post-join dim SubPlan GROUP BY key + lateral jsonb_each + VALUES daterange + semi-join | t        | t
  facts_t | pre-join + post-join SubPlans + semi-join                                              | t        | t
  facts_t | pre-join SubPlan GROUP BY key + lateral jsonb_each + VALUES daterange + semi-join      | t        | t
-(6 rows)
+(8 rows)
 
 -- F1 coverage when testing GUC sift.test_create_format1 is available (identical output on release build)
 CREATE FUNCTION check_f1_star_subplan() RETURNS bool LANGUAGE plpgsql AS $$

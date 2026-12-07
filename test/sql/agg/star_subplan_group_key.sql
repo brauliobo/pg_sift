@@ -93,7 +93,18 @@ FROM unnest(ARRAY['facts_c', 'facts_t']) AS t,
      FROM %I f
      JOIN dims d ON d.id = f.dim_id
      WHERE f.dim_id IN (SELECT id FROM semi_tbl WHERE active)
-     GROUP BY 1, 2$q$)
+     GROUP BY 1, 2$q$),
+ ('nested materialized CTE inside subquery SubPlan',
+  $q$WITH outer_c AS MATERIALIZED (SELECT 1 AS id)
+     SELECT * FROM (
+       WITH inner_c AS MATERIALIZED (SELECT id FROM lookup_tbl)
+       SELECT (f.dim_id IN (SELECT id FROM inner_c)) AS hit, count(*) AS n
+       FROM %I f
+       JOIN dims d ON d.id = f.dim_id
+       WHERE f.dim_id IN (SELECT id FROM semi_tbl WHERE active)
+       GROUP BY 1
+     ) sub
+     ORDER BY 1$q$)
 ) AS v(label, q)
 ORDER BY t, v.label;
 

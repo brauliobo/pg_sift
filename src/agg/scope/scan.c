@@ -99,11 +99,11 @@ scan_source_unpack(ScopeScanSource *src, PlanState *ps, List *scope, List *scan,
 	src->spec = sift_agg_scope_spec_unpack(scope);
 	src->scan_spec = sift_agg_spec_unpack(scan, ps->state->es_param_list_info);
 	sift_agg_exec_begin(src->scan_spec, ps);
-	src->open = floatVal(linitial(prices));
-	src->body = floatVal(lsecond(prices));
-	src->out = floatVal(lthird(prices));
-	src->parts = floatVal(list_nth(prices, 5));
-	src->part_cost = floatVal(list_nth(prices, 6));
+	src->open = strtod(strVal(linitial(prices)), NULL);
+	src->body = strtod(strVal(lsecond(prices)), NULL);
+	src->out = strtod(strVal(lthird(prices)), NULL);
+	src->parts = strtod(strVal(list_nth(prices, 5)), NULL);
+	src->part_cost = strtod(strVal(list_nth(prices, 6)), NULL);
 	src->ops = sift_store_ops_require(src->spec->relid, src->spec->is_table);
 }
 
@@ -139,8 +139,8 @@ scan_begin(CustomScanState *node, EState *estate, int eflags)
 			   *price;
 
 	st->sources = palloc0(Max(bms_num_members(kept), 1) * sizeof(*st->sources));
-	st->pairs = floatVal(lfourth(first_price));
-	st->join = floatVal(list_nth(first_price, 4));
+	st->pairs = strtod(strVal(lfourth(first_price)), NULL);
+	st->join = strtod(strVal(list_nth(first_price, 4)), NULL);
 	st->serial_why = list_length(scopes) > 1 ? "a scope scan of more than one partition runs in one process" :
 		!intVal(list_nth(first_price, 7)) ? "PostgreSQL plans no workers for the statement or its table, or an expression it computes is not parallel safe" : NULL;
 	st->par_workers = st->serial_why == NULL && list_length(first_price) > 8 ? intVal(list_nth(first_price, 8)) : 0;

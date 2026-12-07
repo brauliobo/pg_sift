@@ -235,6 +235,7 @@ typedef struct RaiseWalk
 	bool		outer_ctes_walked;	/* agg_cte_query_may_raise: the caller walks the CTEs of the levels above the walk's first query */
 	bool		unrun;			/* what PostgreSQL may never run (a dimension, a sub-plan run at the start, a dropped LATERAL): a volatile builtin raises or has an effect */
 	bool		unplanned;		/* what a rewrite drops before PostgreSQL plans it (a LATERAL), which then folds no constant of it */
+	bool		virtual_top;	/* queries[0] is a planned target with virtual Vars, not base table columns */
 	bool		ignore_bc_trunc;
 	bool		top_quals;
 	int			base_queries;
@@ -621,7 +622,7 @@ indexed_expr(Node *n, const RaiseWalk *w)
 	bool		held = false;
 
 	if ((!IsA(n, FuncExpr) && !IsA(n, OpExpr)) || table_read_walker(n, &t) || t.varno == 0 || t.levelsup >= (Index) list_length(w->queries) ||
-		(nulled_walker(n, NULL) && agg_node_nonstrict(n)))
+		(w->virtual_top && (int) t.levelsup == list_length(w->queries) - 1) || (nulled_walker(n, NULL) && agg_node_nonstrict(n)))
 		return false;
 	q = (const Query *) list_nth(w->queries, list_length(w->queries) - 1 - t.levelsup);
 	if (t.varno > (Index) list_length(q->rtable))
@@ -813,8 +814,7 @@ agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
 bool
 agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc)
 {
-	RaiseWalk	w = {.inits = root,.glob = root != NULL ? root->glob : NULL,.planned = root,.ignore_bc_trunc = ignore_bc_trunc};
-
+	RaiseWalk	w = {.inits = root,.queries = root != NULL ? list_make1(root->parse) : NIL,.glob = root != NULL ? root->glob : NULL,.planned = root,.virtual_top = true,.ignore_bc_trunc = ignore_bc_trunc};
 	return raising_walker(n, &w);
 }
 

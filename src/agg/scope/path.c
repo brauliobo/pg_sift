@@ -148,9 +148,9 @@ sift_agg_scope_scan_price(ScopePlan *p, double kept, RelOptInfo *input_rel, doub
 
 	if (parallel_safe && !p->spec.is_table && max_parallel_workers_per_gather > 0 && sift_parallel_scan && sift_agg_par_shareable(&p->scan_spec))
 		par_workers = compute_parallel_worker(rel, Max(rel->pages, (BlockNumber) 1), -1, max_parallel_workers_per_gather);
-	*prices = list_make5(makeFloat(psprintf("%.17g", open)), makeFloat(psprintf("%.17g", scan)), makeFloat(psprintf("%.17g", out)),
-						 makeFloat(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeFloat(psprintf("%.17g", join)));
-	*prices = lappend(lappend(*prices, makeFloat(psprintf("%.17g", parts))), makeFloat(psprintf("%.17g", part_cost)));
+	*prices = list_make5(makeString(psprintf("%.17g", open)), makeString(psprintf("%.17g", scan)), makeString(psprintf("%.17g", out)),
+						 makeString(psprintf("%.17g", clamp_row_est(p->pairs->rows))), makeString(psprintf("%.17g", join)));
+	*prices = lappend(lappend(*prices, makeString(psprintf("%.17g", parts))), makeString(psprintf("%.17g", part_cost)));
 	*prices = lappend(lappend(*prices, makeInteger(parallel_safe)), makeInteger(par_workers));
 }
 

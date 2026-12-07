@@ -35,10 +35,21 @@ const_of(const Node *e)
 	return IsA(e, Const) ? (const Const *) e : NULL;
 }
 
-static GroupingFunc *
-output_grouping(Index ref, const Const *key, List *scan_tlist)
+static bool
+ref_in_all_sets(const List *sets, Index ref)
 {
-	GroupingFunc *gf = ref != 0 && key != NULL ? const_key_grouping(ref, key) : NULL;
+	if (sets == NIL)
+		return false;
+	foreach_ptr(List, set, sets)
+		if (!list_member_int(set, (int) ref))
+			return false;
+	return true;
+}
+
+static GroupingFunc *
+output_grouping(const List *sets, Index ref, const Const *key, List *scan_tlist)
+{
+	GroupingFunc *gf = ref != 0 && key != NULL && !ref_in_all_sets(sets, ref) ? const_key_grouping(ref, key) : NULL;
 
 	return gf != NULL && tlist_member((Expr *) gf, scan_tlist) != NULL ? gf : NULL;
 }
@@ -53,7 +64,7 @@ sift_agg_const_keys_as_written(const AggPlan *p)
 		{
 			const Const *k = const_of((Node *) e);
 
-			if (k != NULL && output_grouping(get_pathtarget_sortgroupref(target, foreach_current_index(e)), k, p->scan_tlist) != NULL)
+			if (k != NULL && output_grouping(p->root->parse->groupingSets, get_pathtarget_sortgroupref(target, foreach_current_index(e)), k, p->scan_tlist) != NULL)
 				return false;
 		}
 	return true;
@@ -190,7 +201,7 @@ sift_agg_const_keys_output(PlannerInfo *root, List *tlist, List *scan_tlist, Lis
 	foreach_node(TargetEntry, te, tlist)
 	{
 		const Const *k = const_of((Node *) te->expr);
-		GroupingFunc *gf = output_grouping(te->ressortgroupref, k, scan_tlist);
+		GroupingFunc *gf = output_grouping(root->parse->groupingSets, te->ressortgroupref, k, scan_tlist);
 		Node	   *out;
 
 		if (gf == NULL)
