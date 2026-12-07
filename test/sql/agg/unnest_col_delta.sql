@@ -25,10 +25,10 @@ CREATE FUNCTION shapes() RETURNS SETOF text LANGUAGE sql AS $$ SELECT unnest(ARR
 	'SELECT o.tenant_id, i.category, count(*) AS items, round(avg(i.price)::numeric, 3) AS avg_price FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, price float8)
 	 WHERE o.deleted_at IS NULL GROUP BY o.tenant_id, i.category ORDER BY items DESC, o.tenant_id, i.category LIMIT 10',
 	'SELECT o.tenant_id, count(*) AS n FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, price float8) GROUP BY 1',
-	'WITH base AS (SELECT o.id AS order_id, o.placed_at, i.qty, i.qty * (i.price - i.discount) AS net
+	'WITH base AS (SELECT o.id AS order_id, o.placed_at, i.qty, i.price, i.discount
 				   FROM o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(qty int, price float8, discount float8) WHERE o.deleted_at IS NULL)
-	 SELECT ''day'' AS grain, placed_at AS bucket, count(DISTINCT order_id) AS orders, sum(qty) AS units, round(sum(net)::numeric, 3) AS revenue FROM base GROUP BY 2
-	 UNION ALL SELECT ''month'', date_trunc(''month'', placed_at)::date, count(DISTINCT order_id), sum(qty), round(sum(net)::numeric, 3) FROM base GROUP BY 2']) $$;
+	 SELECT ''day'' AS grain, placed_at AS bucket, count(DISTINCT order_id) AS orders, sum(qty) AS units, round(sum(qty * (price - discount))::numeric, 3) AS revenue FROM base GROUP BY 2
+	 UNION ALL SELECT ''month'', date_trunc(''month'', placed_at)::date, count(DISTINCT order_id), sum(qty), round(sum(qty * (price - discount))::numeric, 3) FROM base GROUP BY 2']) $$;
 CREATE FUNCTION answer(q text, agg boolean, workers int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE r text;
 BEGIN
