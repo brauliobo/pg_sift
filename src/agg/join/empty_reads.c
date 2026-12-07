@@ -40,7 +40,7 @@ sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out)
 	double		fraction = root->tuple_fraction;
 
 	foreach_ptr(Path, p, out->pathlist)
-		if (!sift_agg_join_has_custom_path(p))
+		if (!sift_agg_join_has_opaque_custom_path(p))
 		{
 			total = total == NULL || compare_path_costs(p, total, TOTAL_COST) < 0 ? p : total;
 			startup = startup == NULL || compare_path_costs(p, startup, STARTUP_COST) < 0 ? p : startup;
@@ -51,7 +51,7 @@ sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out)
 		return total == NULL ? NIL : lcons(total, sorted);
 	fraction = fraction >= 1.0 && total->rows > 0 ? Min(fraction / total->rows, 1.0) : fraction;
 	foreach_ptr(Path, p, out->pathlist)
-		if (!sift_agg_join_has_custom_path(p) && (part == NULL || compare_fractional_path_costs(p, part, fraction) < 0))
+		if (!sift_agg_join_has_opaque_custom_path(p) && (part == NULL || compare_fractional_path_costs(p, part, fraction) < 0))
 			part = p;
 	return list_concat(list_make3(total, startup, part), sorted);
 }
@@ -499,11 +499,12 @@ sift_agg_join_probe_key_first(PlannerInfo *root, RelOptInfo *out, Index fact, Re
 	if (paths == NIL)
 		return false;
 	foreach_ptr(Path, p, paths)
-		if (!path_probe_key_first(root, p, fact, dim_rels))
+		if (sift_agg_join_has_custom_path(p) || !path_probe_key_first(root, p, fact, dim_rels))
 			return false;
 	if (out != NULL && out->consider_parallel && out->partial_pathlist != NIL)
 		foreach_ptr(Path, p, out->partial_pathlist)
-			if (!sift_agg_join_has_custom_path(p) && !path_probe_key_first(root, p, fact, dim_rels))
+			if (!sift_agg_join_has_opaque_custom_path(p) &&
+				(sift_agg_join_has_custom_path(p) || !path_probe_key_first(root, p, fact, dim_rels)))
 				return false;
 	return true;
 }

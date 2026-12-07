@@ -127,7 +127,7 @@ NOTICE:  table "tp_b" does not exist, skipping
  bigint_key  |       6 |      0 |    6
  exists_in   |       6 |      0 |    0
  filtered    |       6 |      0 |    1
- grouped     |       6 |      0 |    6
+ grouped     |       6 |      0 |    1
  hash_inside |       6 |      0 |    6
  inner_join  |       6 |      0 |    6
  left        |       6 |      0 |    1
@@ -148,7 +148,7 @@ NOTICE:  table "tp_b" does not exist, skipping
  ties_first  |       6 |      0 |    1
  ts_asc      |       6 |      0 |    1
  ts_desc     |       6 |      0 |    1
- twice       |       6 |      0 |    6
+ twice       |       6 |      0 |    1
  two_keys    |       6 |      0 |    6
  two_levels  |       6 |      0 |    6
  wide_key    |       6 |      0 |    0
@@ -166,7 +166,7 @@ SELECT * FROM tp_stage(ARRAY['present', 'repeated', 'null']);
  bigint_key  |       3 |      0 |    3
  exists_in   |       3 |      0 |    0
  filtered    |       3 |      0 |    0
- grouped     |       3 |      0 |    3
+ grouped     |       3 |      0 |    0
  hash_inside |       3 |      0 |    3
  inner_join  |       3 |      0 |    3
  left        |       3 |      0 |    0
@@ -187,7 +187,7 @@ SELECT * FROM tp_stage(ARRAY['present', 'repeated', 'null']);
  ties_first  |       3 |      0 |    0
  ts_asc      |       3 |      0 |    0
  ts_desc     |       3 |      0 |    0
- twice       |       3 |      0 |    3
+ twice       |       3 |      0 |    0
  two_keys    |       3 |      0 |    3
  two_levels  |       3 |      0 |    3
  wide_key    |       3 |      0 |    0
@@ -201,7 +201,7 @@ SELECT * FROM tp_stage(ARRAY['present', 'repeated', 'null']);
  bigint_key  |       3 |      0 |    3
  exists_in   |       3 |      0 |    0
  filtered    |       3 |      0 |    0
- grouped     |       3 |      0 |    3
+ grouped     |       3 |      0 |    0
  hash_inside |       3 |      0 |    3
  inner_join  |       3 |      0 |    3
  left        |       3 |      0 |    0
@@ -222,7 +222,7 @@ SELECT * FROM tp_stage(ARRAY['present', 'repeated', 'null']);
  ties_first  |       3 |      0 |    0
  ts_asc      |       3 |      0 |    0
  ts_desc     |       3 |      0 |    0
- twice       |       3 |      0 |    3
+ twice       |       3 |      0 |    0
  two_keys    |       3 |      0 |    3
  two_levels  |       3 |      0 |    3
  wide_key    |       3 |      0 |    0
@@ -237,7 +237,7 @@ SELECT * FROM tp_stage(ARRAY['present', 'repeated']);
  bigint_key  |       2 |      0 |    2
  exists_in   |       2 |      0 |    0
  filtered    |       2 |      0 |    0
- grouped     |       2 |      0 |    2
+ grouped     |       2 |      0 |    0
  hash_inside |       2 |      0 |    2
  inner_join  |       2 |      0 |    2
  left        |       2 |      0 |    0
@@ -258,7 +258,7 @@ SELECT * FROM tp_stage(ARRAY['present', 'repeated']);
  ties_first  |       2 |      0 |    0
  ts_asc      |       2 |      0 |    0
  ts_desc     |       2 |      0 |    0
- twice       |       2 |      0 |    2
+ twice       |       2 |      0 |    0
  two_keys    |       2 |      0 |    2
  two_levels  |       2 |      0 |    2
  wide_key    |       2 |      0 |    0

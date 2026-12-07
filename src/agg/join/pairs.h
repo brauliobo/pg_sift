@@ -126,7 +126,9 @@ typedef struct SiftNestOuter
 } SiftNestOuter;
 extern bool sift_agg_param_scan_covers_sf_rels(PlannerInfo *root, const Path *p, const SiftAggJoinShape *sh,
 											   Relids sf_rels, const SiftNestOuter *outers);
+extern bool sift_agg_join_is_sip_path(const Path *p);
 extern bool sift_agg_join_has_custom_path(const Path *p);
+extern bool sift_agg_join_has_opaque_custom_path(const Path *p);
 extern bool sift_agg_join_target_raises(PlannerInfo *root, const PathTarget *pt);
 extern bool sift_agg_join_path_raises(PlannerInfo *root, const Path *p, const List *joinquals);
 extern bool sift_agg_join_need_block(PlannerInfo *root);

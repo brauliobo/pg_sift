@@ -104,8 +104,7 @@ col_refs_walker(Node *n, ColRefs *c)
 {
 	bool		r;
 
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Var))
@@ -114,10 +113,8 @@ col_refs_walker(Node *n, ColRefs *c)
 
 		if (v->varno == c->varno && v->varlevelsup == c->depth)
 		{
-			if (v->varattno <= 0)
-				c->all = true;
-			else
-				c->cols = bms_add_member(c->cols, v->varattno);
+			if (v->varattno <= 0) c->all = true;
+			else c->cols = bms_add_member(c->cols, v->varattno);
 			return false;
 		}
 		if ((int) v->varlevelsup < list_length(c->qstack))
@@ -133,30 +130,23 @@ col_refs_walker(Node *n, ColRefs *c)
 
 				if (v->varattno < 0 || v->varattno > list_length(rte->joinaliasvars))
 				{
-					if (sliced != saved_qstack)
-						list_free(sliced);
+					if (sliced != saved_qstack) list_free(sliced);
 					c->all = true;
 					return false;
 				}
-				c->depth -= v->varlevelsup;
-				c->qstack = sliced;
+				c->depth -= v->varlevelsup; c->qstack = sliced;
 				r = col_refs_walker(v->varattno == 0 ? (Node *) rte->joinaliasvars : list_nth(rte->joinaliasvars, v->varattno - 1), c);
-				c->qstack = saved_qstack;
-				c->depth = saved_depth;
-				if (sliced != saved_qstack)
-					list_free(sliced);
+				c->qstack = saved_qstack; c->depth = saved_depth;
+				if (sliced != saved_qstack) list_free(sliced);
 				return r;
 			}
 		}
 		return false;
 	}
-	if (!IsA(n, Query))
-		return expression_tree_walker(n, col_refs_walker, c);
-	c->depth++;
-	c->qstack = lcons(n, c->qstack);
+	if (!IsA(n, Query)) return expression_tree_walker(n, col_refs_walker, c);
+	c->depth++; c->qstack = lcons(n, c->qstack);
 	r = query_tree_walker((Query *) n, col_refs_walker, c, QTW_IGNORE_JOINALIASES);
-	c->qstack = list_delete_first(c->qstack);
-	c->depth--;
+	c->qstack = list_delete_first(c->qstack); c->depth--;
 	return r;
 }
 
@@ -201,14 +191,12 @@ typedef struct AggArg
 static bool
 agg_arg_walker(Node *n, AggArg *a)
 {
-	if (n == NULL)
-		return false;
+	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Aggref) && ((Aggref *) n)->agglevelsup == 0 && ((Aggref *) n)->aggfilter == NULL)
 		foreach_node(TargetEntry, arg, ((Aggref *) n)->args)
-			if (is_col((Node *) arg->expr, a->rti, a->col))
-				return true;
+			if (is_col((Node *) arg->expr, a->rti, a->col)) return true;
 	return !IsA(n, Query) && expression_tree_walker(n, agg_arg_walker, a);
 }
 
@@ -724,16 +712,26 @@ has_level0_agg_walker(Node *n, void *cx)
 	return !IsA(n, Query) && !IsA(n, SubLink) && expression_tree_walker(n, has_level0_agg_walker, cx);
 }
 
+typedef struct PreaggRaiseCx { Query *chk; bool skip_plain_agg; } PreaggRaiseCx;
+
 static bool
-expr_has_preagg_raise(Node *n, Query *chk)
+expr_has_preagg_raise(Node *n, PreaggRaiseCx *cx)
 {
 	if (n == NULL) return false;
 	CHECK_FOR_INTERRUPTS();
 	SIFT_SKIP_CONST_LIST(n, false);
-	if ((IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0) ||
-		IsA(n, SubLink) || !has_level0_agg_walker(n, NULL))
-		return agg_query_expr_may_raise(chk, n);
-	return expression_tree_walker(n, expr_has_preagg_raise, chk);
+	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0)
+	{
+		const Aggref *a = (const Aggref *) n;
+
+		if (cx->skip_plain_agg && a->aggfilter == NULL && a->aggdirectargs == NIL &&
+			!contain_volatile_functions((Node *) a->args) && !sift_cte_planner_replaces((Node *) a->args, NULL))
+			return false;
+		return agg_query_expr_may_raise(cx->chk, n);
+	}
+	if (IsA(n, SubLink) || !has_level0_agg_walker(n, NULL))
+		return agg_query_expr_may_raise(cx->chk, n);
+	return expression_tree_walker(n, expr_has_preagg_raise, cx);
 }
 
 static bool
@@ -741,9 +739,11 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 				 const Bitmapset *jsonb_rtis, bool *need_fence, bool *only_jsonb)
 {
 	ListCell   *lc;
+	const bool	single_rel_no_qual = uncond && chk->hasAggs && chk->havingQual == NULL && chk->jointree != NULL &&
+		chk->jointree->quals == NULL && list_length(chk->jointree->fromlist) == 1 && IsA(linitial(chk->jointree->fromlist), RangeTblRef);
+	PreaggRaiseCx pcx = {.chk = chk,.skip_plain_agg = single_rel_no_qual};
 
-	*need_fence = false;
-	*only_jsonb = true;
+	*need_fence = false; *only_jsonb = true;
 	if (list_length(chk->targetList) != list_length(f->targetList)) return false;
 	foreach(lc, chk->targetList)
 	{
@@ -751,12 +751,11 @@ tlist_raising_ok(Query *chk, const Query *f, bool uncond, bool filters, const Bi
 		const TargetEntry *orig = list_nth_node(TargetEntry, f->targetList, foreach_current_index(lc));
 
 		if (!agg_query_expr_may_raise(chk, (Node *) te->expr)) continue;
-		if (chk->hasAggs && !expr_has_preagg_raise((Node *) te->expr, chk)) continue;
+		if (chk->hasAggs && !expr_has_preagg_raise((Node *) te->expr, &pcx)) continue;
 		if (expr_refs_rtis((Node *) te->expr, reach_rtis, jsonb_rtis, only_jsonb))
 		{
 			if (!uncond && !filters) return false;
-			*need_fence = true;
-			continue;
+			*need_fence = true; continue;
 		}
 		if (!chk->hasAggs || !uncond || contain_vars_of_level((Node *) orig->expr, 0) ||
 			uncorr_scalar_sublink_walker((Node *) orig->expr, NULL) ||

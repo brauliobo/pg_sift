@@ -89,10 +89,10 @@ out_param_rels(PlannerInfo *root, const RelOptInfo *out, const SiftAggJoinShape 
 	if (out == NULL)
 		return (*unknown = true), bms_copy(root->all_baserels);
 	foreach_ptr(Path, p, out->pathlist)
-		if (!sift_agg_join_has_custom_path(p))
+		if (!sift_agg_join_has_opaque_custom_path(p))
 			rels = bms_join(rels, path_param_rels(root, sh, cut, p, memoize_raises)), seen = true;
 	foreach_ptr(Path, p, out->partial_pathlist)
-		if (!sift_agg_join_has_custom_path(p))
+		if (!sift_agg_join_has_opaque_custom_path(p))
 			rels = bms_join(rels, path_param_rels(root, sh, cut, p, memoize_raises)), seen = true;
 	return (*unknown = !seen), seen ? rels : bms_copy(root->all_baserels);
 }
@@ -554,7 +554,7 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 	if (out->consider_parallel && out->partial_pathlist != NIL)
 	{
 		foreach_ptr(Path, p, out->partial_pathlist)
-			if (!sift_agg_join_has_custom_path(p))
+			if (!sift_agg_join_has_opaque_custom_path(p))
 			{
 				if (cheapest_par == NULL || compare_path_costs(p, cheapest_par, TOTAL_COST) < 0)
 					cheapest_par = p;
@@ -564,7 +564,7 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 		if (cheapest_par != NULL && bms_is_member(fact_relid, cut_rels(root, cheapest_par)))
 			return false;
 		foreach_ptr(Path, p, out->partial_pathlist)
-			if (!sift_agg_join_has_custom_path(p) && p->pathkeys != NIL && bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, par_u))
+			if (!sift_agg_join_has_opaque_custom_path(p) && p->pathkeys != NIL && bms_is_member(fact_relid, cut_rels(root, p)) && !sorted_beaten(root, out, p, par_u))
 				return false;
 	}
 	*reads_out = sift_agg_join_empty_reads_paths_dims(root, unparam, cheapest_par, fact_relid, elem_rels, none_rels_out);
@@ -770,7 +770,7 @@ path_always_read_first(PlannerInfo *root, Path *p, Relids dim_rels, bool need_bl
 {
 	Path	   *in;
 
-	if (p == NULL || p->param_info != NULL)
+	if (p == NULL || p->param_info != NULL || sift_agg_join_is_sip_path(p))
 		return false;
 	if ((in = whole_input(p)) != NULL)
 		return path_always_read_first(root, in, dim_rels, sift_agg_join_whole_input_block(root, p, need_block));

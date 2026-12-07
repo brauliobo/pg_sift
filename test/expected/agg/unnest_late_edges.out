@@ -85,7 +85,7 @@ SELECT q, (check_q(q)).* FROM (VALUES
                  LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.tier < e.value::int4                                               |                  |      | 
  SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e                                                        +| Sift Aggregate   | t    | error: cannot cast jsonb string to type integer
                  WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.tier < e.value::int4                                                                |                  |      | 
- SELECT count(*), count(g.group_id) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e                                                                            +| none             | t    | error: cannot cast jsonb string to type integer
+ SELECT count(*), count(g.group_id) FROM fm f CROSS JOIN LATERAL jsonb_each(f.m) e                                                                            +| Sift Aggregate   | t    | error: cannot cast jsonb string to type integer
                  LEFT JOIN eg g ON g.entity_id = f.entity_id AND g.deleted_at IS NULL AND g.group_id < e.value::int4                                           |                  |      | 
  SELECT count(*) FROM fm f JOIN eg g ON g.entity_id = f.entity_id CROSS JOIN LATERAL jsonb_each(f.m) e                                                        +| Sift Join Filter | t    | error: cannot cast jsonb string to type integer
                  WHERE g.group_id IN (1, 2) AND g.deleted_at IS NULL AND g.group_id < e.value::int4                                                            |                  |      | 

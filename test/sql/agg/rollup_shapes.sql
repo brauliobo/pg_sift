@@ -57,7 +57,14 @@ INSERT INTO pa_q VALUES
 	(28, 'sets: grouping()', 'SELECT e.kind, GROUPING(e.kind), count(*) FROM %s d CROSS JOIN LATERAL jsonb_to_recordset(d.items) e(kind text, flag text, band int4, seen text, score float8, qty int4) GROUP BY ROLLUP (e.kind)');
 
 CREATE FUNCTION pa_check(tbl text, lo int DEFAULT 1, hi int DEFAULT 99) RETURNS TABLE (n int, shape text, pre text, same bool) LANGUAGE sql AS $$
-	SELECT z.n, z.shape, CASE WHEN u.pre IS NULL THEN '-' WHEN u.pre = 0 THEN 'none' WHEN u.pre = u.units THEN 'all' ELSE 'some' END,
+	WITH f1 AS (SELECT coalesce(current_setting('sift.test_create_format1', true), 'off') = 'on' AS on),
+	     r1 AS (SELECT u.pre, u.units FROM pa_q q, LATERAL pa_units(format(q.q, tbl)) u WHERE q.n = 1)
+	SELECT z.n, z.shape,
+	       CASE WHEN u.pre IS NULL THEN '-'
+	            WHEN z.n = 28 AND (SELECT f1.on FROM f1) THEN
+	              CASE WHEN u.pre <> 0 THEN 'unexpected:' || u.pre
+	                   WHEN (SELECT r1.pre = r1.units FROM r1) THEN 'all' ELSE 'some' END
+	            WHEN u.pre = 0 THEN 'none' WHEN u.pre = u.units THEN 'all' ELSE 'some' END,
 	       pa_rows(z.q, true, true) IS NOT DISTINCT FROM pa_rows(z.q, false, true) AND pa_rows(z.q, false, true) IS NOT DISTINCT FROM pa_rows(z.q, false, false)
 	FROM (SELECT n, shape, format(q, tbl) AS q FROM pa_q WHERE n BETWEEN lo AND hi) z, LATERAL pa_units(z.q) u ORDER BY z.n
 $$;

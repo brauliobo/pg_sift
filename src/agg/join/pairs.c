@@ -367,56 +367,74 @@ sift_agg_join_whole_input(Path *p)
 	}
 }
 
-/* True iff p or any descendant path in the current query level is a CustomPath (SubqueryScanPath is a leaf scan of an independent subroot). */
 bool
-sift_agg_join_has_custom_path(const Path *p)
+sift_agg_join_is_sip_path(const Path *p)
+{
+	return p != NULL && IsA(p, CustomPath) && ((const CustomPath *) p)->methods == &sift_agg_sip_path_methods;
+}
+
+/* True iff p or any descendant path in the current query level is a CustomPath (SubqueryScanPath is a leaf scan of an independent subroot). */
+static bool
+has_custom_path(const Path *p, bool allow_sip)
 {
 	const Path *in;
 
 	if (p == NULL)
 		return false;
 	if (IsA(p, CustomPath))
-		return true;
+		return !allow_sip || !sift_agg_join_is_sip_path(p);
 	if ((in = sift_agg_join_whole_input(unconstify(Path *, p))) != NULL)
-		return sift_agg_join_has_custom_path(in);
+		return has_custom_path(in, allow_sip);
 	if (IsA(p, LimitPath))
-		return sift_agg_join_has_custom_path(((const LimitPath *) p)->subpath);
+		return has_custom_path(((const LimitPath *) p)->subpath, allow_sip);
 	if (IsA(p, MemoizePath))
-		return sift_agg_join_has_custom_path(((const MemoizePath *) p)->subpath);
+		return has_custom_path(((const MemoizePath *) p)->subpath, allow_sip);
 	if (IsA(p, LockRowsPath))
-		return sift_agg_join_has_custom_path(((const LockRowsPath *) p)->subpath);
+		return has_custom_path(((const LockRowsPath *) p)->subpath, allow_sip);
 	if (IsA(p, ModifyTablePath))
-		return sift_agg_join_has_custom_path(((const ModifyTablePath *) p)->subpath);
+		return has_custom_path(((const ModifyTablePath *) p)->subpath, allow_sip);
 	if (IsA(p, SetOpPath))
 	{
 		const SetOpPath *sp = (const SetOpPath *) p;
 
 #if PG_VERSION_NUM >= 180000
-		return sift_agg_join_has_custom_path(sp->leftpath) || sift_agg_join_has_custom_path(sp->rightpath);
+		return has_custom_path(sp->leftpath, allow_sip) || has_custom_path(sp->rightpath, allow_sip);
 #else
-		return sift_agg_join_has_custom_path(sp->subpath);
+		return has_custom_path(sp->subpath, allow_sip);
 #endif
 	}
 	if (IsA(p, RecursiveUnionPath))
 	{
 		const RecursiveUnionPath *rp = (const RecursiveUnionPath *) p;
 
-		return sift_agg_join_has_custom_path(rp->leftpath) || sift_agg_join_has_custom_path(rp->rightpath);
+		return has_custom_path(rp->leftpath, allow_sip) || has_custom_path(rp->rightpath, allow_sip);
 	}
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
 		const JoinPath *jp = (const JoinPath *) p;
 
-		return sift_agg_join_has_custom_path(jp->outerjoinpath) || sift_agg_join_has_custom_path(jp->innerjoinpath);
+		return has_custom_path(jp->outerjoinpath, allow_sip) || has_custom_path(jp->innerjoinpath, allow_sip);
 	}
 	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
 	{
 		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((const AppendPath *) p)->subpaths : ((const MergeAppendPath *) p)->subpaths)
-			if (sift_agg_join_has_custom_path(sub))
+			if (has_custom_path(sub, allow_sip))
 				return true;
 		return false;
 	}
 	return false;
+}
+
+bool
+sift_agg_join_has_custom_path(const Path *p)
+{
+	return has_custom_path(p, false);
+}
+
+bool
+sift_agg_join_has_opaque_custom_path(const Path *p)
+{
+	return has_custom_path(p, true);
 }
 
 bool

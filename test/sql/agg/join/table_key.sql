@@ -60,12 +60,12 @@ SELECT * FROM each_join('d.n4::bigint = f.k');
 SELECT * FROM each_join('d.n8 = f.k AND d.n2::int = f.k');
 -- two keys, one of them a column and one a cast
 SELECT * FROM each_join('d.n4 = f.k AND d.at::date = f.ts');
--- an addition that can overflow keeps the normal plan: the node computes it for every loaded row before the first fact row (one of a smallint cannot);
--- not keys: a timestamp with a time zone (it depends on the setting), a function of a fact's column too
+-- an addition that can overflow or a timestamptz cast (depends on TimeZone and may raise) keeps the normal plan; an expression of a fact's column stays a condition of the rows
 SELECT j, pushed(q) AS scan, runq(q, false) = runq(q, true) AS same_rows FROM (VALUES ('preserved', report(true, 'LEFT JOIN', 'd.n4 + 1 = f.k')),
 	('lookup', report(false, 'LEFT JOIN', 'd.n4 + 1 = f.k', 'd.label, f.ts')), ('inner', report(false, 'JOIN', 'd.n4 + 1 = f.k'))) v(j, q);
 SELECT * FROM each_join('d.n2 + 1 = f.k');
-SELECT * FROM each_join('d.at::timestamptz::date = f.ts');
+SELECT j, pushed(q) AS scan, runq(q, false) = runq(q, true) AS same_rows FROM (VALUES ('preserved', report(true, 'LEFT JOIN', 'd.at::timestamptz::date = f.ts')),
+	('lookup', report(false, 'LEFT JOIN', 'd.at::timestamptz::date = f.ts', 'd.label, f.ts')), ('inner', report(false, 'JOIN', 'd.at::timestamptz::date = f.ts'))) v(j, q);
 SELECT * FROM each_join('d.at::date = f.ts + (d.n4 - d.n4)');
 -- a plain column key next to them is the reference
 SELECT * FROM each_join('d.n4 = f.k');

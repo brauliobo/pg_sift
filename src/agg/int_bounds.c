@@ -329,6 +329,15 @@ agg_int_const_in(Node *n, int64 lo, int64 hi, bool null_ok)
 }
 
 bool
+agg_int_expr_in(Node *n, int64 lo, int64 hi, Node *quals, List *rtable)
+{
+	const Rows	rows = {quals, rtable};
+	Range		r;
+
+	return n != NULL && !contain_volatile_functions(n) && range_of(n, &r, &rows) && r.lo >= lo && r.hi <= hi;
+}
+
+bool
 agg_series_raises(List *args)
 {
 	const Oid	t = exprType(linitial(args));

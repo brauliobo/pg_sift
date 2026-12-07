@@ -949,10 +949,10 @@ agg_date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *
 		int64		lo,
 					hi;
 
-		if (!IsA(k, Const) || k->consttype != INT4OID)
-			return false;
-		if (k->constisnull)
-			return true;
+		if (!IsA(k, Const))
+			return exprType((const Node *) k) == INT4OID && agg_int_expr_in((Node *) k, 0, 0, quals, rtable);
+		if (k->consttype != INT4OID) return false;
+		if (k->constisnull) return true;
 		delta = strcmp(name, "date_mii") == 0 ? -(int64) DatumGetInt32(k->constvalue) : (int64) DatumGetInt32(k->constvalue);
 		lo = Max((int64) min_d, (int64) min_d - delta);
 		hi = Min((int64) max_d, (int64) max_d - delta);
