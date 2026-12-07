@@ -53,7 +53,7 @@ sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique)
 }
 
 void
-sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_worker_stage_bytes,
+sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_stage_bytes,
 						  int worker_id, int nparticipants,
 						  dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
 						  pg_atomic_uint64 *shared_pool_used
@@ -65,7 +65,7 @@ sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Siz
 	MemoryContext old = MemoryContextSwitchTo(bs->cx);
 
 	bs->stage = sift_f2_stage_begin(bs->f, bs->splits, bs->ranges, bs->budget, parallel,
-									direct_spill, est_worker_stage_bytes,
+									direct_spill, est_stage_bytes,
 									worker_id, nparticipants, dsa, fileset, slots,
 									shared_pool_used
 #ifdef SIFT_TESTING

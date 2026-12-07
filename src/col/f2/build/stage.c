@@ -88,7 +88,7 @@ sift_f2_stage_direct_spill(double est_comp_bytes, Size pool_cap)
 
 SiftF2Stage *
 sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int nparts,
-					Size budget, bool parallel, bool direct_spill, Size est_worker_stage_bytes,
+					Size budget, bool parallel, bool direct_spill, Size est_stage_bytes,
 					int worker_id, int nparticipants,
 					dsa_area *dsa, SharedFileSet *fileset, SiftF2StageWorkerSlot *slots,
 					pg_atomic_uint64 *shared_pool_used
@@ -133,9 +133,7 @@ sift_f2_stage_begin(const SiftF2Rel *f, const SiftF2BuildRange *splits, int npar
 	st->cx = cx;
 	if (!parallel && !direct_spill)
 		st->pool_cx = sift_mem_allocset_create(cx, "sift f2 stage pool");
-	st->nbuckets = est_worker_stage_bytes >= ((Size) 8 << 20)
-		? Min(nparts, Min(SIFT_STAGE_DIRECT_BUCKETS, Max(1, (int) (est_worker_stage_bytes / ((Size) 4 << 20)))))
-		: 1;
+	st->nbuckets = Max(1, Min(Min(nparts, SIFT_STAGE_DIRECT_BUCKETS), est_stage_bytes / ((Size) 4 << 20)));
 	st->spill_buckets = palloc0((Size) Max(st->nbuckets, 1) * sizeof(BufFile *));
 	st->caplocal = Max(32, nparts * 2);
 	st->local = palloc((Size) st->caplocal * sizeof(StageLocalSlice));

@@ -63,7 +63,7 @@ extern void sift_f2_build_use_ranges(SiftF2Build *bs, const SiftF2BuildRange *ra
 extern void sift_f2_build_use_range_out(SiftF2Build *bs, SiftF2BuildRangeOut *out);
 extern double sift_f2_build_est_comp_bytes(const SiftF2Build *bs);
 extern void sift_f2_build_refresh_budget(SiftF2Build *bs, int nparticipants, bool is_unique);
-extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_worker_stage_bytes,
+extern void sift_f2_build_stage_begin(SiftF2Build *bs, bool parallel, bool direct_spill, Size est_stage_bytes,
 									  int worker_id, int nparticipants,
 									  dsa_area *dsa, SharedFileSet *fileset, struct SiftF2StageWorkerSlot *slots,
 									  pg_atomic_uint64 *shared_pool_used

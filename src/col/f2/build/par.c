@@ -68,7 +68,7 @@ typedef struct F2BuildShared
 	Size		dsa_size;
 	int			dsa_tranche;
 	int			range_count;
-	Size		est_worker_stage_bytes;
+	Size		est_stage_bytes;
 	bool		direct_spill;
 	bool		file_private;	/* only this build reads or writes the index file (sift_bulk_run_file_private) */
 	dsa_pointer shared_codecs_dp;
@@ -250,7 +250,7 @@ init_ranged(F2BuildShared *sh, const ParLayout *lay, Relation index, IndexInfo *
 	uint64		first_gen = sift_manifest_new_gen(index, lay->nranges);
 
 	sh->direct_spill = sift_f2_stage_direct_spill(est_comp, total_pool_cap);
-	sh->est_worker_stage_bytes = (Size) (est_comp / (double) sh->nparticipants);
+	sh->est_stage_bytes = (Size) est_comp;
 	sh->gens.first = first_gen;
 	sh->gens.end = first_gen + (uint64) lay->nranges;
 	pg_atomic_init_u64(&sh->gens.next, sh->gens.end);
@@ -364,7 +364,7 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 	{
 		sift_f2_build_share(leader, NULL, &sh->gens, NULL);
 		sift_f2_build_use_range_out(leader, RANGE_OUT_OF(sh));
-		sift_f2_build_stage_begin(leader, true, sh->direct_spill, sh->est_worker_stage_bytes,
+		sift_f2_build_stage_begin(leader, true, sh->direct_spill, sh->est_stage_bytes,
 								  0, sh->nparticipants, dsa, &sh->fileset, ldr->parts, &sh->pool_used
 #ifdef SIFT_TESTING
 								  ,&sh->stage_stats
@@ -534,7 +534,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 			SharedFileSetAttach(&sh->fileset, seg);
 			sift_tranche_register(sh->dsa_tranche, SIFT_STAGE_DSA_TRANCHE);
 			dsa = dsa_attach_in_place((char *) sh + sh->dsa_offset, seg);
-			sift_f2_build_stage_begin(bs, true, sh->direct_spill, sh->est_worker_stage_bytes,
+			sift_f2_build_stage_begin(bs, true, sh->direct_spill, sh->est_stage_bytes,
 									  ParallelWorkerNumber + 1, sh->nparticipants, dsa, &sh->fileset, w.parts, &sh->pool_used
 #ifdef SIFT_TESTING
 									  ,&sh->stage_stats
