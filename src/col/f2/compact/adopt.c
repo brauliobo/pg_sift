@@ -194,7 +194,7 @@ sift_compact_adopt_deletes(Relation rel, uint64 part_id, const SiftCompactDelete
 		stream.dv_gen = sift_manifest_new_gen(rel, 1);
 		stream.bytes = sift_dv_image_merge(base, a->marks, a->nmarks, out[k].part_gen, stream.dv_gen, a->ngranules, a->grows, &stream.len);
 		sift_compact_release_outputs_dv(rel, &out[k]);
-		sift_dv_write_streams(rel, (uint32) part_id, &stream, &outk, 1);
+		sift_dv_write_streams(rel, (uint32) part_id, &stream, &outk, 1, NULL);
 		MemoryContextReset(scratch);
 	}
 	MemoryContextSwitchTo(old);

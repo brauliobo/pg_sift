@@ -18,6 +18,7 @@
 #include "core/xlog.h"
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
+#include "test/common/pgtry.h"
 
 #define BUF_PAGES		16
 #define STREAM_BASE_BLK	100U
@@ -33,6 +34,15 @@ static FormData_pg_class rel_form = {.relkind = RELKIND_INDEX};
 static RelationData fake_rel = {.rd_rel = &rel_form};
 static Buffer registered[MAX_GENERIC_XLOG_PAGES];
 static int	nregistered;
+static BlockNumber mock_next_blk = STREAM_BASE_BLK;
+static bool mock_seq_alloc = false;
+static bool mock_alloc_stream_fail = false;
+static BlockNumber mock_blk_new_fail = InvalidBlockNumber;
+static bool mock_release_fail = false;
+static int	mock_release_calls = 0;
+static int	mock_released_next = 0;
+static SiftExtent mock_released_exts[16];
+static int	mock_orphan_notes = 0;
 
 uint32
 sift_crc32c(const void *data, Size len)
@@ -94,6 +104,8 @@ sift_blk_read(Relation rel, BlockNumber blk, int lockmode)
 Buffer
 sift_blk_new(Relation rel, BlockNumber blk)
 {
+	if (blk == mock_blk_new_fail)
+		ereport(ERROR, (errmsg("mock blk_new failure at %u", blk)));
 	return sift_blk_read(rel, blk, 0);
 }
 
@@ -130,6 +142,16 @@ GenericXLogAbort(GenericXLogState *state)
 void
 sift_xlog_done(SiftXlog *x)
 {
+	x->n = 0;
+	x->state = NULL;
+}
+
+void
+sift_xlog_catch_release(SiftXlog *x, uint32 holdoff, Buffer extra pg_attribute_unused())
+{
+	InterruptHoldoffCount = holdoff;
+	x->n = 0;
+	x->state = NULL;
 }
 
 const char *
@@ -141,13 +163,43 @@ sift_index_ident(Relation index)
 SiftExtent
 sift_fsm_alloc(Relation rel, uint32 nblocks)
 {
-	return (SiftExtent) {STREAM_BASE_BLK, nblocks};
+	BlockNumber start = mock_seq_alloc ? mock_next_blk : STREAM_BASE_BLK;
+
+	if (mock_seq_alloc)
+		mock_next_blk += nblocks;
+	return (SiftExtent) {start, nblocks};
 }
 
 BlockNumber
 sift_fsm_alloc_meta_page(Relation rel)
 {
-	return STREAM_BASE_BLK;
+	return mock_seq_alloc ? mock_next_blk++ : STREAM_BASE_BLK;
+}
+
+int
+sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
+{
+	if (mock_alloc_stream_fail)
+		ereport(ERROR, (errmsg("mock alloc_stream failure")));
+	SIFT_CHECK(max >= 1 && nblocks <= SIFT_FSM_MAX_EXTENT);
+	out[0] = sift_fsm_alloc(rel, (uint32) nblocks);
+	return 1;
+}
+
+void
+sift_fsm_release(Relation rel pg_attribute_unused(), const SiftExtent *ext, int n, FullTransactionId safexid pg_attribute_unused())
+{
+	if (mock_release_fail)
+		ereport(ERROR, (errmsg("mock release failure")));
+	mock_release_calls++;
+	for (int i = 0; i < n && mock_released_next < lengthof(mock_released_exts); i++)
+		mock_released_exts[mock_released_next++] = ext[i];
+}
+
+void
+sift_fsm_note_orphans(const RelFileLocator *loc pg_attribute_unused())
+{
+	mock_orphan_notes++;
 }
 
 FullTransactionId
@@ -429,6 +481,95 @@ test_multi_extent(void)
 	pgshim_reset();
 }
 
+typedef struct PartialFailArg
+{
+	SiftDvStream streams[2];
+	SiftPartDesc d[2];
+	SiftPartDesc *dp[2];
+	SiftUncommittedGuard *guard;
+} PartialFailArg;
+
+static void
+run_partial_write_streams(void *arg)
+{
+	PartialFailArg *a = arg;
+
+	sift_dv_write_streams(&fake_rel, 1, a->streams, a->dp, 2, a->guard);
+}
+
+/* Partial failure mid-batch in sift_dv_write_streams tracks/releases already-allocated extents or notes orphans */
+static void
+test_dv_write_streams_partial_failure(void)
+{
+	SiftDvHeaderData h0 = {.magic = SIFT_DV_MAGIC, .version = SIFT_DV_VERSION, .stream_len = 1};
+	SiftDvHeaderData h1_big = {.magic = SIFT_DV_MAGIC, .version = SIFT_DV_VERSION, .stream_len = (uint32) ((SIFT_FSM_MAX_EXTENT + 1) * SIFT_PAGE_PAYLOAD)};
+	SiftDvHeaderData h1_small = {.magic = SIFT_DV_MAGIC, .version = SIFT_DV_VERSION, .stream_len = 1};
+	SiftUncommittedGuard guard;
+	PartialFailArg a = {0};
+
+	pgshim_error_hook = pgtry_throw;
+
+	/* 1. Caller guard tracks stream 0 extent + stream 1 dir_blk before sift_fsm_alloc_stream fails */
+	mock_seq_alloc = true;
+	mock_next_blk = STREAM_BASE_BLK;
+	mock_alloc_stream_fail = true;
+	mock_blk_new_fail = InvalidBlockNumber;
+	mock_release_fail = false;
+	mock_release_calls = 0;
+	mock_released_next = 0;
+	mock_orphan_notes = 0;
+	InterruptHoldoffCount = 0;
+	nregistered = 0;
+
+	sift_uncommitted_guard_init(&guard, &fake_rel);
+	a.streams[0] = (SiftDvStream) {.bytes = (char *) &h0, .len = sizeof(h0), .dv_gen = 10};
+	a.streams[1] = (SiftDvStream) {.bytes = (char *) &h1_big, .len = h1_big.stream_len, .dv_gen = 11};
+	a.dp[0] = &a.d[0];
+	a.dp[1] = &a.d[1];
+	a.guard = &guard;
+
+	SIFT_CHECK(!pgshim_try(run_partial_write_streams, &a));
+	SIFT_CHECKF(guard.next == 2, "expected 2 tracked extents (stream0 + stream1 dir_blk), got %d", guard.next);
+	SIFT_CHECK(guard.ext[0].start == STREAM_BASE_BLK && guard.ext[0].nblocks == 1);
+	SIFT_CHECK(guard.ext[1].start == STREAM_BASE_BLK + 1 && guard.ext[1].nblocks == 1);
+	sift_uncommitted_guard_finish(&guard, false);
+	SIFT_CHECKF(mock_release_calls == 1 && mock_released_next == 2,
+				"expected quiet release of both extents (calls=%d exts=%d)", mock_release_calls, mock_released_next);
+	SIFT_CHECK(InterruptHoldoffCount == 0);
+
+	/* 2. guard == NULL uses internal guard: write_queued failure releases stream 0 + stream 1 extents */
+	mock_alloc_stream_fail = false;
+	mock_next_blk = STREAM_BASE_BLK;
+	mock_blk_new_fail = STREAM_BASE_BLK + 1;
+	mock_release_calls = 0;
+	mock_released_next = 0;
+	mock_orphan_notes = 0;
+	nregistered = 0;
+	a.streams[1] = (SiftDvStream) {.bytes = (char *) &h1_small, .len = sizeof(h1_small), .dv_gen = 12};
+	a.guard = NULL;
+
+	SIFT_CHECK(!pgshim_try(run_partial_write_streams, &a));
+	SIFT_CHECKF(mock_release_calls == 1 && mock_released_next == 2,
+				"guard==NULL must release both extents on mid-batch write error (calls=%d exts=%d)", mock_release_calls, mock_released_next);
+	SIFT_CHECK(mock_released_exts[0].start == STREAM_BASE_BLK && mock_released_exts[1].start == STREAM_BASE_BLK + 1);
+	SIFT_CHECK(InterruptHoldoffCount == 0);
+
+	/* 3. When quiet release itself fails during guard==NULL unwind, sift_fsm_note_orphans is called */
+	mock_next_blk = STREAM_BASE_BLK;
+	mock_release_fail = true;
+	mock_orphan_notes = 0;
+	nregistered = 0;
+	SIFT_CHECK(!pgshim_try(run_partial_write_streams, &a));
+	SIFT_CHECKF(mock_orphan_notes == 1, "expected orphan note when quiet release fails (%d)", mock_orphan_notes);
+	SIFT_CHECK(InterruptHoldoffCount == 0);
+
+	mock_seq_alloc = false;
+	mock_blk_new_fail = InvalidBlockNumber;
+	mock_release_fail = false;
+	pgshim_error_hook = NULL;
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -437,5 +578,6 @@ main(void)
 	test_delta_gran65536();
 	test_delta_spans_pages();
 	test_dvb_past_512m_and_1g();
+	test_dv_write_streams_partial_failure();
 	return sift_check_summary();
 }

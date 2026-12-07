@@ -40,6 +40,8 @@ static int mock_orphan_notes = 0;
 static bool mock_xlog_start_fail = false;
 static bool mock_part_open_fail = false;
 static bool mock_track_holdoff = false;
+static bool mock_check_deadlock = false;
+static int	mock_buf_locks[256];
 static SubTransactionId mock_subxid = 1;
 static XactCallback mock_xact_cb = NULL;
 static void *mock_xact_arg = NULL;
@@ -115,38 +117,11 @@ static RelationData mock_rel = {
 static PGPROC mock_proc = {0};
 PGPROC *MyProc = &mock_proc;
 
-FullTransactionId
-ReadNextFullTransactionId(void)
-{
-	return mock_next_xid;
-}
-
-TransactionId
-GetOldestNonRemovableTransactionId(Relation rel)
-{
-	(void) rel;
-	return XidFromFullTransactionId(mock_oldest_xid);
-}
-
-Relation
-RelationIdGetRelation(Oid relationId)
-{
-	(void) relationId;
-	return &mock_heap;
-}
-
-void
-RelationClose(Relation relation)
-{
-	(void) relation;
-}
-
-bool
-GlobalVisCheckRemovableFullXid(Relation rel, FullTransactionId xid)
-{
-	(void) rel;
-	return FullTransactionIdPrecedes(xid, mock_oldest_xid);
-}
+FullTransactionId ReadNextFullTransactionId(void) { return mock_next_xid; }
+TransactionId GetOldestNonRemovableTransactionId(Relation rel pg_attribute_unused()) { return XidFromFullTransactionId(mock_oldest_xid); }
+Relation RelationIdGetRelation(Oid relationId pg_attribute_unused()) { return &mock_heap; }
+void RelationClose(Relation relation pg_attribute_unused()) {}
+bool GlobalVisCheckRemovableFullXid(Relation rel pg_attribute_unused(), FullTransactionId xid) { return FullTransactionIdPrecedes(xid, mock_oldest_xid); }
 
 bool
 LockHeldByMe(const LOCKTAG *locktag, LOCKMODE lockmode, bool sessionLock)
@@ -277,13 +252,20 @@ PageInit(Page page, Size pageSize, Size specialSize)
 }
 
 Buffer
-ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum, ReadBufferMode mode, BufferAccessStrategy strategy)
+ReadBufferExtended(Relation reln pg_attribute_unused(), ForkNumber forkNum pg_attribute_unused(), BlockNumber blockNum, ReadBufferMode mode, BufferAccessStrategy strategy pg_attribute_unused())
 {
-	(void) reln;
-	(void) forkNum;
-	(void) strategy;
-	if (mock_track_holdoff && mode == RBM_ZERO_AND_LOCK)
-		HOLD_INTERRUPTS();
+	if (mode == RBM_ZERO_AND_LOCK)
+	{
+		if (mock_track_holdoff)
+			HOLD_INTERRUPTS();
+		if (mock_check_deadlock)
+		{
+			BlockNumber b = blockNum == P_NEW ? 0 : blockNum;
+
+			SIFT_CHECKF(mock_buf_locks[b] == 0, "self-deadlock on block %u (RBM_ZERO_AND_LOCK)", b);
+			mock_buf_locks[b]++;
+		}
+	}
 	if (blockNum == P_NEW)
 		return 1;
 	SIFT_CHECK(blockNum < MOCK_NBLOCKS);
@@ -293,7 +275,18 @@ ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum, Read
 void
 LockBuffer(Buffer buffer, int mode)
 {
-	(void) buffer;
+	if (mock_check_deadlock && buffer != InvalidBuffer)
+	{
+		int			idx = (int) buffer - 1;
+
+		if (mode == BUFFER_LOCK_UNLOCK)
+			mock_buf_locks[idx]--;
+		else
+		{
+			SIFT_CHECKF(mock_buf_locks[idx] == 0, "self-deadlock on block %d", idx);
+			mock_buf_locks[idx]++;
+		}
+	}
 	if (!mock_track_holdoff)
 		return;
 	if (mode == BUFFER_LOCK_UNLOCK)
@@ -305,6 +298,8 @@ LockBuffer(Buffer buffer, int mode)
 void
 UnlockReleaseBuffer(Buffer buffer)
 {
+	if (mock_check_deadlock && buffer != InvalidBuffer)
+		mock_buf_locks[(int) buffer - 1]--;
 	if (mock_track_holdoff && buffer != InvalidBuffer)
 		RESUME_INTERRUPTS();
 	if (buffer == 1)
@@ -377,77 +372,16 @@ sift_part_blocks(const SiftPart *part, int *n)
 }
 
 static SMgrRelationData mock_smgr = {0};
-
-SMgrRelation
-smgropen(RelFileLocator rlocator, ProcNumber backend)
-{
-	(void) rlocator;
-	(void) backend;
-	return &mock_smgr;
-}
-
-BlockNumber
-smgrnblocks(SMgrRelation reln, ForkNumber forknum)
-{
-	(void) reln;
-	(void) forknum;
-	return 200;
-}
-
-void
-smgrpin(SMgrRelation reln)
-{
-	(void) reln;
-}
-
-bool
-ConditionalLockRelation(Relation relation, LOCKMODE lockmode)
-{
-	(void) relation;
-	(void) lockmode;
-	return true;
-}
-
-void
-UnlockRelation(Relation relation, LOCKMODE lockmode)
-{
-	(void) relation;
-	(void) lockmode;
-}
-
-TimestampTz
-GetCurrentTimestamp(void)
-{
-	return 1000000;
-}
-
-const char *
-sift_index_ident(Relation rel)
-{
-	(void) rel;
-	return "mock_idx";
-}
-
-bool
-sift_f2_maint_request(Relation rel, SiftMaintKind kind, uint64 part_id)
-{
-	(void) rel;
-	(void) kind;
-	(void) part_id;
-	return true;
-}
-
-void
-ReleaseBuffer(Buffer buffer)
-{
-	(void) buffer;
-}
-
-bool
-RecoveryInProgress(void)
-{
-	return false;
-}
+SMgrRelation smgropen(RelFileLocator r pg_attribute_unused(), ProcNumber b pg_attribute_unused()) { return &mock_smgr; }
+BlockNumber smgrnblocks(SMgrRelation r pg_attribute_unused(), ForkNumber f pg_attribute_unused()) { return 200; }
+void smgrpin(SMgrRelation r pg_attribute_unused()) {}
+bool ConditionalLockRelation(Relation r pg_attribute_unused(), LOCKMODE m pg_attribute_unused()) { return true; }
+void UnlockRelation(Relation r pg_attribute_unused(), LOCKMODE m pg_attribute_unused()) {}
+TimestampTz GetCurrentTimestamp(void) { return 1000000; }
+const char *sift_index_ident(Relation r pg_attribute_unused()) { return "mock_idx"; }
+bool sift_f2_maint_request(Relation r pg_attribute_unused(), SiftMaintKind k pg_attribute_unused(), uint64 p pg_attribute_unused()) { return true; }
+void ReleaseBuffer(Buffer b pg_attribute_unused()) {}
+bool RecoveryInProgress(void) { return false; }
 
 static Buffer mock_xlog_bufs[8];
 static char mock_xlog_copy[8][BLCKSZ];
@@ -495,10 +429,13 @@ GenericXLogAbort(GenericXLogState *state)
 }
 
 Buffer
-sift_col_meta_lock(Relation rel, int mode)
+sift_col_meta_lock(Relation rel pg_attribute_unused(), int mode pg_attribute_unused())
 {
-	(void) rel;
-	(void) mode;
+	if (mock_check_deadlock)
+	{
+		SIFT_CHECKF(mock_buf_locks[0] == 0, "self-deadlock on block 0");
+		mock_buf_locks[0]++;
+	}
 	if (mock_track_holdoff)
 		HOLD_INTERRUPTS();
 	return (Buffer) 1;
@@ -978,6 +915,52 @@ test_uncommitted_guard_release_and_disarm(void)
 	pgshim_reset();
 }
 
+static void
+test_sift_fsm_release_quiet_corrupt_tail_no_deadlock(void)
+{
+	const SiftExtent ext1 = {.start = 20,.nblocks = 2};
+	const SiftExtent ext2 = {.start = 30,.nblocks = 3};
+	uint32		saved_magic;
+
+	setup_mock_fsm(200, 0, InvalidFullTransactionId);
+	memset(mock_buf_locks, 0, sizeof(mock_buf_locks));
+	pgshim_error_hook = pgtry_throw;
+	mock_track_holdoff = true;
+	mock_check_deadlock = true;
+	mock_orphan_notes = 0;
+	InterruptHoldoffCount = 0;
+
+	/* 1. Corrupt quarantine tail throws inside sift_fsm_release_room -> queue_tail_with_room */
+	FSMM(mock_pages[1].data)->quarantine_tail = 5;
+	sift_fsm_root_seal(mock_pages[1].data);
+	memset(mock_pages[5].data, 0, BLCKSZ);
+	sift_fsm_release_quiet(&mock_rel, &ext1, 1, InvalidFullTransactionId);
+	SIFT_CHECKF(mock_buf_locks[0] == 0 && mock_buf_locks[SIFT_FSM_BLKNO] == 0 && mock_buf_locks[5] == 0,
+				"locks leaked after release_room throw: b0=%d b1=%d b5=%d", mock_buf_locks[0], mock_buf_locks[1], mock_buf_locks[5]);
+	SIFT_CHECK(InterruptHoldoffCount == 0 && mock_orphan_notes == 1);
+
+	/* 2. Corrupt Block 1 throws inside sift_fsm_lock_root -> sift_fsm_check_root */
+	saved_magic = FSMM(mock_pages[1].data)->magic;
+	FSMM(mock_pages[1].data)->quarantine_tail = InvalidBlockNumber;
+	FSMM(mock_pages[1].data)->magic = 0;
+	sift_fsm_release_quiet(&mock_rel, &ext1, 1, InvalidFullTransactionId);
+	SIFT_CHECKF(mock_buf_locks[0] == 0 && mock_buf_locks[SIFT_FSM_BLKNO] == 0,
+				"locks leaked after corrupt root throw: b0=%d b1=%d", mock_buf_locks[0], mock_buf_locks[1]);
+	SIFT_CHECK(InterruptHoldoffCount == 0 && mock_orphan_notes == 2);
+
+	/* 3. Subsequent quiet release acquires Block 1 cleanly without self-deadlock */
+	FSMM(mock_pages[1].data)->magic = saved_magic;
+	sift_fsm_root_seal(mock_pages[1].data);
+	sift_fsm_release_quiet(&mock_rel, &ext2, 1, InvalidFullTransactionId);
+	SIFT_CHECK(mock_buf_locks[0] == 0 && mock_buf_locks[SIFT_FSM_BLKNO] == 0);
+	SIFT_CHECK(InterruptHoldoffCount == 0 && FSMM(mock_pages[1].data)->quarantine_blocks == 3);
+
+	mock_check_deadlock = false;
+	mock_track_holdoff = false;
+	pgshim_error_hook = NULL;
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -988,5 +971,6 @@ main(void)
 	test_two_page_pinned_rotation_stops_on_wraparound();
 	test_sift_fsm_release_error_unwinds_block0();
 	test_uncommitted_guard_release_and_disarm();
+	test_sift_fsm_release_quiet_corrupt_tail_no_deadlock();
 	return sift_check_summary();
 }

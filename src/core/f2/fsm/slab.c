@@ -226,25 +226,54 @@ claim_slab_record(FsmCtx *c, SiftXlog *x)
 }
 
 /* The record lets its pages but block 0 go before an error goes on: the caller's cleanup may lock the root again */
-void
-sift_fsm_claim_slab(FsmCtx *c)
+static pg_noinline BlockNumber
+claim_slab_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
 {
-	SiftXlog	x = {0};
-	uint32		holdoff = InterruptHoldoffCount;
 	BlockNumber emptied = InvalidBlockNumber;
 
 	PG_TRY();
 	{
-		emptied = claim_slab_record(c, &x);
+		emptied = claim_slab_record(c, x);
 	}
 	PG_CATCH();
 	{
-		sift_fsm_xlog_catch(c, &x, holdoff);
+		sift_fsm_xlog_catch(c, x, holdoff);
 		PG_RE_THROW();
 	}
 	PG_END_TRY();
+	return emptied;
+}
+
+void
+sift_fsm_claim_slab(FsmCtx *c)
+{
+	SiftXlog	x = {0};
+	BlockNumber emptied = claim_slab_try(c, &x, InterruptHoldoffCount);
+
 	if (emptied != InvalidBlockNumber)
 		sift_fsm_slab_mark(c->rel, &emptied, 1, true);
+}
+
+static pg_noinline void
+adopt_slab_try(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		SiftFsmSlabDir d;
+
+		*x = sift_xlog_start(c->rel);
+		d = sift_fsm_dir_read(c->rel, sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0), x);
+		sift_fsm_dir_add(&d, c, ext->start, ext->nblocks);
+		sift_fsm_root_seal(d.page[0]);
+		sift_fsm_dir_free(&d);
+		sift_fsm_xlog_done(c, x);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 }
 
 /* Extents the caller took out of the lists (each at most SIFT_FSM_META_SLAB blocks) become metadata slabs, one record each */
@@ -253,13 +282,9 @@ sift_fsm_adopt_slabs(FsmCtx *c, const SiftExtent *ext, int n)
 {
 	for (int i = 0; i < n; i++)
 	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		SiftFsmSlabDir d = sift_fsm_dir_read(c->rel, sift_xlog_register(&x, sift_fsm_lock_root(c->rel), 0), &x);
+		SiftXlog	x = {0};
 
-		sift_fsm_dir_add(&d, c, ext[i].start, ext[i].nblocks);
-		sift_fsm_root_seal(d.page[0]);
-		sift_fsm_dir_free(&d);
-		sift_fsm_xlog_done(c, &x);
+		adopt_slab_try(c, &x, &ext[i], InterruptHoldoffCount);
 	}
 }
 
@@ -311,25 +336,34 @@ meta_take_record(FsmCtx *c, SiftXlog *x)
 	return blk;
 }
 
+static pg_noinline BlockNumber
+meta_take_try(FsmCtx *c, SiftXlog *x, uint32 holdoff)
+{
+	BlockNumber blk = InvalidBlockNumber;
+
+	PG_TRY();
+	{
+		blk = meta_take_record(c, x);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return blk;
+}
+
 BlockNumber
 sift_fsm_alloc_meta_locked(FsmCtx *c)
 {
-	SiftXlog	x = {0};
-	uint32		holdoff = InterruptHoldoffCount;
 	BlockNumber blk = InvalidBlockNumber;
 
 	while (blk == InvalidBlockNumber)
 	{
-		PG_TRY();
-		{
-			blk = meta_take_record(c, &x);
-		}
-		PG_CATCH();
-		{
-			sift_xlog_catch_release(&x, holdoff, InvalidBuffer);
-			PG_RE_THROW();
-		}
-		PG_END_TRY();
+		SiftXlog	x = {0};
+
+		blk = meta_take_try(c, &x, InterruptHoldoffCount);
 		if (blk == InvalidBlockNumber)
 			sift_fsm_grow_meta(c);
 	}
@@ -405,24 +439,32 @@ meta_batch_record(Relation rel, SiftXlog *x, BlockNumber *out, bool pool_lost)
 	return got;
 }
 
+static pg_noinline int
+meta_batch_try(Relation rel, SiftXlog *x, BlockNumber *out, bool pool_lost, Buffer buf0, uint32 holdoff)
+{
+	int			got = 0;
+
+	PG_TRY();
+	{
+		got = meta_batch_record(rel, x, out, pool_lost);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, buf0);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return got;
+}
+
 int
 sift_fsm_alloc_meta_batch(Relation rel, BlockNumber *out, bool pool_lost)
 {
 	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	SiftXlog	x = {0};
-	int			got = 0;
+	int			got = meta_batch_try(rel, &x, out, pool_lost, buf0, holdoff);
 
-	PG_TRY();
-	{
-		got = meta_batch_record(rel, &x, out, pool_lost);
-	}
-	PG_CATCH();
-	{
-		sift_xlog_catch_release(&x, holdoff, buf0);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
 	UnlockReleaseBuffer(buf0);
 	return got;
 }
@@ -438,4 +480,25 @@ sift_fsm_free_meta_batch(Relation rel, const BlockNumber *blks, int n)
 	buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	sift_fsm_slab_mark(rel, blks, n, true);
 	UnlockReleaseBuffer(buf0);
+}
+
+pg_noinline BlockNumber
+sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff)
+{
+	BlockNumber blk = InvalidBlockNumber;
+
+	PG_TRY();
+	{
+		blk = sift_fsm_alloc_meta_locked(c);
+		*grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(c);
+		if (*grew)
+			sift_fsm_grow_meta(c);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_ctx_catch(c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return blk;
 }

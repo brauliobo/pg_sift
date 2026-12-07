@@ -121,23 +121,48 @@ sift_fsm_check_root(Relation rel, Buffer buf)
 		SIFT_CORRUPT(rel, "The allocator root (block %u) is damaged.", BufferGetBlockNumber(buf));
 }
 
-Buffer
-sift_fsm_lock_root(Relation rel)
+static Buffer
+read_root(Relation rel, int mode)
 {
-	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_EXCLUSIVE);
-	sift_fsm_check_root(rel, buf);
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer volatile buf = sift_blk_read(rel, SIFT_FSM_BLKNO, mode);
+
+	PG_TRY();
+	{
+		sift_fsm_check_root(rel, buf);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return buf;
 }
+
+Buffer sift_fsm_lock_root(Relation rel) { return read_root(rel, BUFFER_LOCK_EXCLUSIVE); }
+Buffer sift_fsm_share_root(Relation rel) { return read_root(rel, BUFFER_LOCK_SHARE); }
 
 static Buffer
 read_list_page(Relation rel, BlockNumber blk, uint16 size_class, int mode)
 {
-	Buffer		buf = sift_blk_read(rel, blk, mode);
-	Page		page = BufferGetPage(buf);
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer volatile buf = sift_blk_read(rel, blk, mode);
 
-	sift_page_expect(rel, page, blk, SIFT_PT_FSM_PAGE, 0, 0);
-	if (!sift_fsm_list_page_ok(page, size_class))
-		SIFT_CORRUPT(rel, "The allocator page at block %u is damaged.", blk);
+	PG_TRY();
+	{
+		Page		page = BufferGetPage(buf);
+
+		sift_page_expect(rel, page, blk, SIFT_PT_FSM_PAGE, 0, 0);
+		if (!sift_fsm_list_page_ok(page, size_class))
+			SIFT_CORRUPT(rel, "The allocator page at block %u is damaged.", blk);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	return buf;
 }
 
@@ -196,6 +221,9 @@ xlog_release_own(FsmCtx *c, SiftXlog *x)
 
 void
 sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x) { sift_xlog_finish(x); xlog_release_own(c, x); }
+
+void
+sift_fsm_xlog_abort_own(FsmCtx *c, SiftXlog *x) { sift_xlog_abort(x); xlog_release_own(c, x); }
 
 void
 sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff)
@@ -272,22 +300,9 @@ sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent 
 static bool
 sift_fsm_pop_class(FsmCtx *c, int cls, SiftFsmExtent *e)
 {
-	SiftXlog	x = sift_xlog_start(c->rel);
-	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-	Page		root = sift_xlog_register(&x, rootbuf, 0);
-	BlockNumber emptied;
+	SiftXlog	x = {0};
 
-	if (!sift_fsm_pop_class_in(c, &x, root, cls, e, &emptied))
-	{
-		sift_xlog_abort(&x);
-		UnlockReleaseBuffer(rootbuf);
-		return false;
-	}
-	if (emptied != InvalidBlockNumber)
-		sift_fsm_slab_put(c->rel, &x, root, emptied);
-	sift_fsm_root_seal(root);
-	sift_xlog_done(&x);
-	return true;
+	return sift_fsm_pop_class_try(c, &x, cls, e, InterruptHoldoffCount);
 }
 
 /* The block of the lowest free extent of class cls (the head page of its list is popped from its end), false when there is none; the caller holds the root */
@@ -317,24 +332,34 @@ typedef struct FsmBestClass
 static FsmBestClass
 lowest_class(FsmCtx *c, int cls)
 {
-	Buffer		rootbuf = sift_blk_read(c->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		rootbuf = sift_fsm_share_root(c->rel);
 	FsmBestClass found = {.id = SIFT_FSM_NCLASSES};
-	BlockNumber lowest = InvalidBlockNumber;
 
-	sift_fsm_check_root(c->rel, rootbuf);
-	found.queued = m->quarantine_extents > 0;
-	found.reusable = sift_fsm_root_reusable(m);
-	for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
+	PG_TRY();
 	{
-		BlockNumber start;
+		const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
+		BlockNumber lowest = InvalidBlockNumber;
 
-		if (peek_lowest(c, m, k, &start) && (found.id == SIFT_FSM_NCLASSES || start < lowest))
+		found.queued = m->quarantine_extents > 0;
+		found.reusable = sift_fsm_root_reusable(m);
+		for (int k = cls; k < SIFT_FSM_NCLASSES; k++)
 		{
-			found.id = k;
-			lowest = start;
+			BlockNumber start;
+
+			if (peek_lowest(c, m, k, &start) && (found.id == SIFT_FSM_NCLASSES || start < lowest))
+			{
+				found.id = k;
+				lowest = start;
+			}
 		}
 	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, rootbuf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(rootbuf);
 	return found;
 }
@@ -363,31 +388,15 @@ sift_fsm_push_free_run(FsmCtx *c, BlockNumber start, uint32 n)
 {
 	while (n > 0)
 	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		uint32		before = n;
+		SiftXlog	x = {0};
+		uint32		done = sift_fsm_push_free_run_step(c, &x, start, n, InterruptHoldoffCount);
 
-		while (n > 0 && x.n < MAX_GENERIC_XLOG_PAGES)
-		{
-			int			cls = sift_fsm_class_floor(n);
-			SiftFsmExtent extent = {.start = start,.nblocks = SIFT_FSM_CLASS_BLOCKS(cls)};
-
-			if (sift_fsm_push_class_in(c, &x, root, cls, &extent, 1) == 0)
-				break;
-			start += extent.nblocks;
-			n -= extent.nblocks;
-		}
-		if (n == before)
-		{
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
+		if (done == 0)
 			sift_fsm_grow_meta(c);
-		}
 		else
 		{
-			sift_fsm_root_seal(root);
-			sift_xlog_done(&x);
+			start += done;
+			n -= done;
 		}
 	}
 }
@@ -466,8 +475,8 @@ sift_fsm_ctx_exclusive(FsmCtx *c)
 }
 
 /* The PG_CATCH of a step under the ctx: block 0 is let go before the error goes on, so that a cleanup of the caller that locks it again (sift_mf_free_created_quiet) does not wait for itself */
-static void
-ctx_catch_close(FsmCtx *c, uint32 holdoff)
+void
+sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff)
 {
 	sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, c->buf0);
 }
@@ -493,28 +502,39 @@ sift_fsm_alloc(Relation rel, uint32 nblocks)
 static bool
 find_below(FsmCtx *c, uint64 npages, BlockNumber max_blk, bool one_run, uint32 *take, int *from)
 {
+	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
-	const uint32 want = (uint32) Min(npages, SIFT_FSM_MAX_EXTENT);
-	const int	whole = class_ceil(want);
-	BlockNumber start = InvalidBlockNumber,
-				run;
 	bool		found = false;
 
-	for (int j = sift_fsm_class_floor(want); j >= 0 && !found; j--)
-		for (int k = j; k < SIFT_FSM_NCLASSES && !found; k++)
-			if (peek_lowest(c, m, k, &start) && (uint64) start + SIFT_FSM_CLASS_BLOCKS(j) <= max_blk)
-			{
-				*take = SIFT_FSM_CLASS_BLOCKS(j);
-				*from = k;
-				found = true;
-			}
-	if (one_run && want < SIFT_FSM_CLASS_BLOCKS(whole) && peek_lowest(c, m, whole, &run) && (uint64) run + want <= max_blk && (!found || run <= start))
+	PG_TRY();
 	{
-		*take = want;
-		*from = whole;
-		found = true;
+		const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
+		const uint32 want = (uint32) Min(npages, SIFT_FSM_MAX_EXTENT);
+		const int	whole = class_ceil(want);
+		BlockNumber start = InvalidBlockNumber,
+					run;
+
+		for (int j = sift_fsm_class_floor(want); j >= 0 && !found; j--)
+			for (int k = j; k < SIFT_FSM_NCLASSES && !found; k++)
+				if (peek_lowest(c, m, k, &start) && (uint64) start + SIFT_FSM_CLASS_BLOCKS(j) <= max_blk)
+				{
+					*take = SIFT_FSM_CLASS_BLOCKS(j);
+					*from = k;
+					found = true;
+				}
+		if (one_run && want < SIFT_FSM_CLASS_BLOCKS(whole) && peek_lowest(c, m, whole, &run) && (uint64) run + want <= max_blk && (!found || run <= start))
+		{
+			*take = want;
+			*from = whole;
+			found = true;
+		}
 	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, rootbuf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(rootbuf);
 	return found;
 }
@@ -601,8 +621,7 @@ sift_fsm_alloc_stream(Relation rel, uint64 nblocks, SiftExtent *out, int max)
 }
 
 #define META_POOL_RETRY_EVERY	8
-
-#define META_DRY_SIZE	128
+#define META_DRY_SIZE			128
 
 typedef struct MetaPoolMisses
 {
@@ -690,26 +709,14 @@ sift_fsm_alloc_meta_page(Relation rel)
 {
 	BlockNumber blk;
 	FsmCtx		c;
-	bool		grew;
+	bool		grew = false;
 	uint32		holdoff;
 
 	if (sift_lease_page_pop(&rel->rd_locator, &blk) || (meta_pool_refill(rel) && sift_lease_page_pop(&rel->rd_locator, &blk)))
 		return blk;
 	holdoff = InterruptHoldoffCount;
 	c = sift_fsm_ctx_open(rel);
-	PG_TRY();
-	{
-		blk = sift_fsm_alloc_meta_locked(&c);
-		grew = !sift_fsm_meta_move_active(rel) && sift_fsm_below_reserve(&c);
-		if (grew)
-			sift_fsm_grow_meta(&c);
-	}
-	PG_CATCH();
-	{
-		ctx_catch_close(&c, holdoff);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
+	blk = sift_fsm_alloc_meta_page_try(rel, &c, &grew, holdoff);
 	sift_fsm_ctx_close(&c);
 	if (grew)
 	{
@@ -729,16 +736,7 @@ sift_fsm_prepare_release(Relation rel, int n)
 	if (sift_fsm_release_room(rel, n))
 		return;
 	c = ctx_open_shared(rel);
-	PG_TRY();
-	{
-		sift_fsm_queue_new_tail(&c);
-	}
-	PG_CATCH();
-	{
-		ctx_catch_close(&c, holdoff);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
+	sift_fsm_prepare_release_try(&c, holdoff);
 	sift_fsm_ctx_close(&c);
 }
 
@@ -759,6 +757,24 @@ release_loop(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, int n, FullTransacti
 	}
 }
 
+static pg_noinline void
+release_try(FsmCtx *c, SiftXlog *x, const SiftExtent *ext, int n, FullTransactionId safexid, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		release_loop(c, x, ext, n, safexid);
+	}
+	PG_CATCH();
+	{
+		if (x->n > 0 || x->state != NULL)
+			sift_xlog_catch_release(x, holdoff, c->buf0);
+		else
+			sift_fsm_ctx_catch(c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
 void
 sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId safexid)
 {
@@ -770,19 +786,7 @@ sift_fsm_release(Relation rel, const SiftExtent *ext, int n, FullTransactionId s
 		return;
 	holdoff = InterruptHoldoffCount;
 	c = sift_fsm_ctx_open(rel);
-	PG_TRY();
-	{
-		release_loop(&c, &x, ext, n, safexid);
-	}
-	PG_CATCH();
-	{
-		if (x.n > 0 || x.state != NULL)
-			sift_xlog_catch_release(&x, holdoff, c.buf0);
-		else
-			ctx_catch_close(&c, holdoff);
-		PG_RE_THROW();
-	}
-	PG_END_TRY();
+	release_try(&c, &x, ext, n, safexid, holdoff);
 	sift_fsm_ctx_close(&c);
 }
 
@@ -919,12 +923,17 @@ static bool
 has_shrink_work(Relation rel, bool upper_bound, bool relocated, FullTransactionId standby)
 {
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
-	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(root));
-	uint64		free;
 	BlockNumber hw = SIFT_COL_META(BufferGetPage(buf0))->high_water;
+	Buffer		root;
+	PGAlignedBlock copy;
+	const SiftFsmMetaPageData *m;
+	uint64		free;
 
-	sift_fsm_check_root(rel, root);
+	UnlockReleaseBuffer(buf0);
+	root = sift_fsm_share_root(rel);
+	memcpy(copy.data, BufferGetPage(root), BLCKSZ);
+	UnlockReleaseBuffer(root);
+	m = FSMM(copy.data);
 	free = sift_fsm_root_reusable(m);
 	if (upper_bound)
 		free += m->quarantine_blocks + m->meta_free_count + pg_popcount32(m->pool_mask);
@@ -933,15 +942,12 @@ has_shrink_work(Relation rel, bool upper_bound, bool relocated, FullTransactionI
 		ExtVec		idle = {0};
 
 		free += sift_fsm_quarantine_cuttable(rel, m, standby);
-		sift_fsm_slabs_idle(rel, SLABS(BufferGetPage(root)), m->meta_free_count, hw, relocated && rel->rd_rel->relkind == RELKIND_INDEX, &idle);
+		sift_fsm_slabs_idle(rel, SLABS(copy.data), m->meta_free_count, hw, relocated && rel->rd_rel->relkind == RELKIND_INDEX, &idle);
 		for (Size i = 0; i < idle.n; i++)
 			free += idle.v[i].nblocks;
 		if (idle.v != NULL)
 			pfree(idle.v);
 	}
-
-	UnlockReleaseBuffer(root);
-	UnlockReleaseBuffer(buf0);
 	return (relocated && free > 0) ||
 		(free >= SIFT_TAIL_SHRINK_MIN_BLOCKS && free * 100 >= (uint64) hw * SIFT_TAIL_SHRINK_FREE_PCT) ||
 		RelationGetNumberOfBlocks(rel) > hw;

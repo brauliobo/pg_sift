@@ -1,6 +1,7 @@
 #include "core/host.h"
 
 #include "core/f2/fsm/int.h"
+#include "core/page_io.h"
 
 void
 sift_fsm_ext_sort(ExtVec *v)
@@ -78,4 +79,139 @@ sift_fsm_push_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, const SiftFsm
 	m->class_free_extents[cls] += take;
 	sift_fsm_list_seal(page);
 	return take;
+}
+
+pg_noinline bool
+sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExtent *e, uint32 holdoff)
+{
+	bool		ok = false;
+
+	PG_TRY();
+	{
+		Page		root;
+		BlockNumber emptied;
+
+		*x = sift_xlog_start(c->rel);
+		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+		if (!sift_fsm_pop_class_in(c, x, root, cls, e, &emptied))
+			sift_fsm_xlog_abort_own(c, x);
+		else
+		{
+			if (emptied != InvalidBlockNumber)
+				sift_fsm_slab_put(c->rel, x, root, emptied);
+			sift_fsm_root_seal(root);
+			sift_fsm_xlog_done(c, x);
+			ok = true;
+		}
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return ok;
+}
+
+pg_noinline uint32
+sift_fsm_push_free_run_step(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff)
+{
+	uint32		before = n;
+
+	PG_TRY();
+	{
+		Page		root;
+
+		*x = sift_xlog_start(c->rel);
+		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+		while (n > 0 && x->n < MAX_GENERIC_XLOG_PAGES)
+		{
+			int			cls = sift_fsm_class_floor(n);
+			SiftFsmExtent extent = {.start = start,.nblocks = SIFT_FSM_CLASS_BLOCKS(cls)};
+
+			if (sift_fsm_push_class_in(c, x, root, cls, &extent, 1) == 0)
+				break;
+			start += extent.nblocks;
+			n -= extent.nblocks;
+		}
+		if (n == before)
+			sift_fsm_xlog_abort_own(c, x);
+		else
+		{
+			sift_fsm_root_seal(root);
+			sift_fsm_xlog_done(c, x);
+		}
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return before - n;
+}
+
+pg_noinline void
+sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		sift_fsm_queue_new_tail(c);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_ctx_catch(c, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
+pg_noinline void
+sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExtent home,
+						  const BlockNumber *take_root, int ntake_root, const BlockNumber *put_root, int nput_root,
+						  const BlockNumber *heads, const ExtVec *byclass, const bool *keep, bool meta_only,
+						  BlockNumber qhead, BlockNumber qtail, const ExtVec *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		Relation	rel = c->rel;
+		Page		wroot;
+		SiftFsmSlabDir dir;
+		SiftFsmMetaPageData *m;
+
+		*x = sift_xlog_start(rel);
+		wroot = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
+		sift_fsm_slabs_drop(wroot, idle);
+		if (home.nblocks > 0)
+			sift_fsm_slab_add(wroot, home.start, home.nblocks);
+		dir = sift_fsm_dir_read(rel, wroot, x);
+		for (int i = 0; i < ntake_root; i++)
+			sift_fsm_dir_claim(&dir, take_root[i]);
+		for (int i = 0; i < nput_root; i++)
+			sift_fsm_dir_put(&dir, put_root[i]);
+		sift_fsm_dir_free(&dir);
+		m = FSMM(wroot);
+		for (int k = 0; k < SIFT_FSM_NCLASSES && !meta_only; k++)
+			if (!keep[k])
+			{
+				m->class_head[k] = heads[k];
+				m->class_free_extents[k] = (uint32) byclass[k].n;
+			}
+		m->quarantine_head = qhead;
+		m->quarantine_tail = qtail;
+		m->quarantine_extents = (uint32) pending->n;
+		m->quarantine_blocks = 0;
+		for (Size i = 0; i < pending->n; i++)
+			m->quarantine_blocks += pending->v[i].nblocks;
+		sift_fsm_root_seal(wroot);
+		if (new_hw != NULL && cut != InvalidBlockNumber)
+			sift_fsm_set_high_water(c, x, cut);
+		sift_fsm_xlog_done(c, x);
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 }

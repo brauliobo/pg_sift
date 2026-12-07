@@ -1,6 +1,7 @@
 -- R4: FSM release-guard (out-of-range, duplicate batch, double-release while queued/free) and SiftUncommittedGuard rollback/unwind vs orphan sweep.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET sift.test_create_format1 = off;
+SET sift.async_maintenance = off;
 SET client_min_messages = warning;
 \set VERBOSITY terse
 
@@ -63,5 +64,6 @@ SELECT sift._test_f2_sweep('r4_idx') = 5 AS sweep_freed_5;
 SELECT count(*) = 0 AS clean_after_sweep FROM sift.check('r4_idx', true);
 
 DROP TABLE r4_t, r4_tbl;
+RESET sift.async_maintenance;
 DROP EXTENSION pg_sift_test;
 DROP EXTENSION pg_sift;

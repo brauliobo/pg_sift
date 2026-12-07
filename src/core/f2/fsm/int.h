@@ -64,12 +64,22 @@ extern void sift_fsm_init_list_page(Page page, uint16 size_class, uint16 flags, 
 extern bool sift_fsm_list_page_ok(Page page, uint16 size_class);
 extern void sift_fsm_list_seal(Page page);
 extern Buffer sift_fsm_lock_root(Relation rel);
+extern Buffer sift_fsm_share_root(Relation rel);
 extern Buffer sift_fsm_lock_list_page(Relation rel, BlockNumber blk, uint16 size_class);
 extern Buffer sift_fsm_share_list_page(Relation rel, BlockNumber blk, uint16 size_class);
 extern FsmCtx sift_fsm_ctx_open(Relation rel);
 extern void sift_fsm_ctx_horizon(FsmCtx *c);
 extern void sift_fsm_queue_new_tail(FsmCtx *c);
 extern void sift_fsm_ctx_close(FsmCtx *c);
+extern void sift_fsm_ctx_catch(FsmCtx *c, uint32 holdoff);
+extern bool sift_fsm_pop_class_try(FsmCtx *c, SiftXlog *x, int cls, SiftFsmExtent *e, uint32 holdoff);
+extern uint32 sift_fsm_push_free_run_step(FsmCtx *c, SiftXlog *x, BlockNumber start, uint32 n, uint32 holdoff);
+extern void sift_fsm_prepare_release_try(FsmCtx *c, uint32 holdoff);
+extern BlockNumber sift_fsm_alloc_meta_page_try(Relation rel, FsmCtx *c, bool *grew, uint32 holdoff);
+extern void sift_fsm_repack_write_try(FsmCtx *c, SiftXlog *x, const ExtVec *idle, SiftFsmExtent home,
+									  const BlockNumber *take_root, int ntake_root, const BlockNumber *put_root, int nput_root,
+									  const BlockNumber *heads, const ExtVec *byclass, const bool *keep, bool meta_only,
+									  BlockNumber qhead, BlockNumber qtail, const ExtVec *pending, BlockNumber *new_hw, BlockNumber cut, uint32 holdoff);
 extern void sift_fsm_ctx_exclusive(FsmCtx *c);
 extern void sift_fsm_root_seal(Page page);
 extern bool sift_fsm_pop_class_in(FsmCtx *c, SiftXlog *x, Page root, int cls, SiftFsmExtent *e, BlockNumber *emptied);
@@ -79,6 +89,7 @@ extern BlockNumber sift_fsm_high_water(FsmCtx *c);
 extern void sift_fsm_set_high_water(FsmCtx *c, SiftXlog *x, BlockNumber high_water);
 extern void sift_fsm_set_chain_flag(FsmCtx *c, SiftXlog *x, bool on);
 extern void sift_fsm_xlog_done(FsmCtx *c, SiftXlog *x);
+extern void sift_fsm_xlog_abort_own(FsmCtx *c, SiftXlog *x);
 /* The PG_CATCH of a record x under the ctx (x where a longjmp keeps it): its pages but block 0 go, holdoff the count before the first of them was locked */
 extern void sift_fsm_xlog_catch(FsmCtx *c, SiftXlog *x, uint32 holdoff);
 extern void sift_fsm_reclaim_batch(FsmCtx *c);

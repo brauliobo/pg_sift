@@ -5,9 +5,11 @@
 #include "core/host.h"
 
 #include "col/f2/del/delvec_delta.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/meta.h"
 #include "core/hash.h"
 #include "core/limits.h"
+#include "core/xlog.h"
 
 #define PAY_LEAD	sizeof(uint64)
 
@@ -370,3 +372,99 @@ sift_dvd_serialize(const SiftDv *dv, const SiftDvOps *ops, uint32 *len)
 		sift_dvb_gran(b, &dv->gran[i]);
 	return sift_dvb_finish(b, len);
 }
+
+#ifndef SIFT_HREF_STANDALONE
+
+void
+sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n,
+						   SiftUncommittedGuard *g, void (*write_fn) (Relation, const SiftDvQPage *, int))
+{
+	SiftDvQPage q[MAX_GENERIC_XLOG_PAGES];
+	int			nq = 0;
+
+	for (int i = 0; i < n; i++)
+	{
+		const char *bytes = streams[i].bytes;
+		const uint32 len = streams[i].len;
+		const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
+		uint32		npages = (uint32) SIFT_PAYLOAD_PAGES((uint64) len);
+
+		if (npages > SIFT_FSM_MAX_EXTENT)
+		{
+			SiftExtent *exts = palloc(SIFT_DV_MAX_EXTENTS * sizeof(SiftExtent));
+			BlockNumber dir_blk = sift_fsm_alloc_meta_page(rel);
+			int			next;
+			uint32		dir_len;
+			char	   *dir_pay;
+			SiftDvHeaderData hdir = *h;
+			uint32		total_blocks = 1;
+			uint64		from = 0;
+
+			sift_uncommitted_guard_track_blocks(g, &dir_blk, 1);
+			next = sift_fsm_alloc_stream(rel, npages, exts, SIFT_DV_MAX_EXTENTS);
+			sift_uncommitted_guard_track_extents(g, exts, next);
+			dir_len = (uint32) (sizeof(SiftDvHeaderData) + (Size) next * sizeof(SiftExtent));
+			dir_pay = palloc(dir_len);
+			if (nq > 0)
+			{
+				write_fn(rel, q, nq);
+				nq = 0;
+			}
+			hdir.nextents = (uint32) next;
+			hdir.flags &= ~SIFT_DV_FLAG_DELTA_TAIL;
+			memcpy(dir_pay, &hdir, sizeof(hdir));
+			memcpy(dir_pay + sizeof(hdir), exts, (Size) next * sizeof(SiftExtent));
+			q[0] = (SiftDvQPage) {dir_blk, dir_pay, dir_len, streams[i].dv_gen, part_id};
+			write_fn(rel, q, 1);
+			pfree(dir_pay);
+			for (int e = 0; e < next; e++)
+			{
+				total_blocks += exts[e].nblocks;
+				for (uint32 p = 0; p < exts[e].nblocks; p++)
+				{
+					uint32		chunk = from < len ? (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD) : 0;
+
+					if (nq == MAX_GENERIC_XLOG_PAGES)
+					{
+						write_fn(rel, q, nq);
+						nq = 0;
+					}
+					q[nq++] = (SiftDvQPage) {exts[e].start + p, bytes + from, chunk, streams[i].dv_gen, part_id};
+					from += chunk;
+				}
+			}
+			pfree(exts);
+			descs[i]->dv_blk = dir_blk;
+			descs[i]->dv_nblocks = total_blocks;
+		}
+		else
+		{
+			uint32		capacity = npages + (npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
+			SiftExtent	ext = capacity == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, capacity);
+
+			sift_uncommitted_guard_track_extents(g, &ext, 1);
+			for (uint32 p = 0; p < capacity; p++)
+			{
+				uint32		from = (uint32) Min((uint64) len, SIFT_PAYLOAD_BYTES(p));
+
+				if (nq == MAX_GENERIC_XLOG_PAGES)
+				{
+					write_fn(rel, q, nq);
+					nq = 0;
+				}
+				q[nq++] = (SiftDvQPage) {ext.start + p, bytes + from, (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD), streams[i].dv_gen, part_id};
+			}
+			descs[i]->dv_blk = ext.start;
+			descs[i]->dv_nblocks = ext.nblocks;
+		}
+		descs[i]->dv_gen = streams[i].dv_gen;
+		descs[i]->dv_max_xid = h->xid_max;
+		descs[i]->ndead = h->ndead_total;
+		descs[i]->flags = (descs[i]->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
+			SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+	}
+	if (nq > 0)
+		write_fn(rel, q, nq);
+}
+
+#endif

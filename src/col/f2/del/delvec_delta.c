@@ -508,115 +508,69 @@ sift_dvd_horizon_open(SiftDvHorizon *h)
 	h->ops = (SiftDvOps) {.ctx = h,.committed = horizon_committed,.fxid = horizon_fxid};
 }
 
-typedef struct QPage
+static pg_noinline void
+write_queued_try(Relation rel, const SiftDvQPage *q, int nq, SiftXlog *x, uint32 holdoff)
 {
-	BlockNumber blk;
-	const char *bytes;
-	uint32		n;
-	uint64		gen;
-	uint32		part_id;
-} QPage;
+	PG_TRY();
+	{
+		*x = sift_xlog_start(rel);
+		for (int i = 0; i < nq; i++)
+		{
+			Page		pg = sift_xlog_register(x, sift_blk_new(rel, q[i].blk), GENERIC_XLOG_FULL_IMAGE);
+
+			sift_page_init_part(pg, SIFT_PT_DELVEC, q[i].gen, q[i].part_id);
+			if (q[i].n > 0)
+				memcpy(SiftPageGetData(pg), q[i].bytes, q[i].n);
+			SiftPageSetUsed(pg, q[i].n);
+		}
+		sift_xlog_done(x);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
 
 static void
-write_queued(Relation rel, const QPage *q, int nq)
+write_queued(Relation rel, const SiftDvQPage *q, int nq)
 {
-	SiftXlog	x = sift_xlog_start(rel);
+	SiftXlog	x = {0};
 
-	for (int i = 0; i < nq; i++)
+	write_queued_try(rel, q, nq, &x, InterruptHoldoffCount);
+}
+
+static pg_noinline void
+dv_write_streams_guarded(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n, SiftUncommittedGuard *local_guard)
+{
+	PG_TRY();
 	{
-		Page		pg = sift_xlog_register(&x, sift_blk_new(rel, q[i].blk), GENERIC_XLOG_FULL_IMAGE);
-
-		sift_page_init_part(pg, SIFT_PT_DELVEC, q[i].gen, q[i].part_id);
-		if (q[i].n > 0)
-			memcpy(SiftPageGetData(pg), q[i].bytes, q[i].n);
-		SiftPageSetUsed(pg, q[i].n);
+		sift_dv_write_streams_body(rel, part_id, streams, descs, n, local_guard, write_queued);
 	}
-	sift_xlog_done(&x);
+	PG_CATCH();
+	{
+		HOLD_INTERRUPTS();
+		sift_uncommitted_guard_abort_quiet(local_guard);
+		RESUME_INTERRUPTS();
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 }
 
 void
-sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n)
+sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n, SiftUncommittedGuard *guard)
 {
-	QPage		q[MAX_GENERIC_XLOG_PAGES];
-	int			nq = 0;
-
-	for (int i = 0; i < n; i++)
+	if (guard != NULL)
+		sift_dv_write_streams_body(rel, part_id, streams, descs, n, guard, write_queued);
+	else
 	{
-		const char *bytes = streams[i].bytes;
-		const uint32 len = streams[i].len;
-		const SiftDvHeaderData *h = (const SiftDvHeaderData *) bytes;
-		uint32		npages = (uint32) SIFT_PAYLOAD_PAGES((uint64) len);
+		SiftUncommittedGuard local_guard;
 
-		if (npages > SIFT_FSM_MAX_EXTENT)
-		{
-			BlockNumber dir_blk = sift_fsm_alloc_meta_page(rel);
-			SiftExtent *exts = palloc(SIFT_DV_MAX_EXTENTS * sizeof(SiftExtent));
-			int			next = sift_fsm_alloc_stream(rel, npages, exts, SIFT_DV_MAX_EXTENTS);
-			uint32		dir_len = (uint32) (sizeof(SiftDvHeaderData) + (Size) next * sizeof(SiftExtent));
-			char	   *dir_pay = palloc(dir_len);
-			SiftDvHeaderData hdir = *h;
-			uint32		total_blocks = 1;
-			uint64		from = 0;
-
-			if (nq > 0)
-			{
-				write_queued(rel, q, nq);
-				nq = 0;
-			}
-			hdir.nextents = (uint32) next;
-			hdir.flags &= ~SIFT_DV_FLAG_DELTA_TAIL;
-			memcpy(dir_pay, &hdir, sizeof(hdir));
-			memcpy(dir_pay + sizeof(hdir), exts, (Size) next * sizeof(SiftExtent));
-			q[0] = (QPage) {dir_blk, dir_pay, dir_len, streams[i].dv_gen, part_id};
-			write_queued(rel, q, 1);
-			pfree(dir_pay);
-			for (int e = 0; e < next; e++)
-			{
-				total_blocks += exts[e].nblocks;
-				for (uint32 p = 0; p < exts[e].nblocks; p++)
-				{
-					uint32		chunk = from < len ? (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD) : 0;
-
-					if (nq == MAX_GENERIC_XLOG_PAGES)
-					{
-						write_queued(rel, q, nq);
-						nq = 0;
-					}
-					q[nq++] = (QPage) {exts[e].start + p, bytes + from, chunk, streams[i].dv_gen, part_id};
-					from += chunk;
-				}
-			}
-			pfree(exts);
-			descs[i]->dv_blk = dir_blk;
-			descs[i]->dv_nblocks = total_blocks;
-		}
-		else
-		{
-			uint32		capacity = npages + (npages > 1 && npages < SIFT_FSM_MAX_EXTENT);
-			SiftExtent	ext = capacity == 1 ? (SiftExtent) {sift_fsm_alloc_meta_page(rel), 1} : sift_fsm_alloc(rel, capacity);
-
-			for (uint32 p = 0; p < capacity; p++)
-			{
-				uint32		from = (uint32) Min((uint64) len, SIFT_PAYLOAD_BYTES(p));
-
-				if (nq == MAX_GENERIC_XLOG_PAGES)
-				{
-					write_queued(rel, q, nq);
-					nq = 0;
-				}
-				q[nq++] = (QPage) {ext.start + p, bytes + from, (uint32) Min((uint64) len - from, (uint64) SIFT_PAGE_PAYLOAD), streams[i].dv_gen, part_id};
-			}
-			descs[i]->dv_blk = ext.start;
-			descs[i]->dv_nblocks = ext.nblocks;
-		}
-		descs[i]->dv_gen = streams[i].dv_gen;
-		descs[i]->dv_max_xid = h->xid_max;
-		descs[i]->ndead = h->ndead_total;
-		descs[i]->flags = (descs[i]->flags & ~(SIFT_PART_FLAG_DV_SETTLED | SIFT_PART_FLAG_HAS_DELTA_TAIL)) |
-		SIFT_PART_FLAG_DV_TAIL_KNOWN | ((h->flags & SIFT_DV_FLAG_ALL_SETTLED) ? SIFT_PART_FLAG_DV_SETTLED : 0);
+		sift_uncommitted_guard_init(&local_guard, rel);
+		dv_write_streams_guarded(rel, part_id, streams, descs, n, &local_guard);
+		sift_uncommitted_guard_disarm(&local_guard);
 	}
-	if (nq > 0)
-		write_queued(rel, q, nq);
 }
 
 /* The header of the deletion vector at blk (of generation gen, 0: any), share-locked in *buf: another page, magic or version, or a tail outside its stream is damage */
@@ -808,19 +762,28 @@ fold_current(Relation rel, const Fold *fold, const SiftPartDesc *now)
 	return stamp.lsn == fold->stamp.lsn && stamp.pages == fold->stamp.pages && stamp.count == fold->stamp.count;
 }
 
-static void
-track_dv_extents(Relation rel, SiftUncommittedGuard *guard, const SiftPartDesc *updated, int n)
+static pg_noinline void
+folds_flush_try(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int out,
+				SiftManifestEdit *e, SiftUncommittedGuard *guard, volatile bool *committed, MemoryContext old_cx)
 {
-	for (int i = 0; i < n; i++)
-		if (updated[i].dv_blk != InvalidBlockNumber)
-		{
-			SiftExtent *exts;
-			int			ne = sift_dv_extents(rel, &updated[i], &exts);
+	PG_TRY();
+	{
+		sift_dv_write_streams(rel, part_id, streams, descs, out, guard);
+		sift_manifest_commit(rel, e);
+		sift_uncommitted_guard_disarm(guard);
+	}
+	PG_CATCH();
+	{
+		ErrorData  *edata;
 
-			sift_uncommitted_guard_track_extents(guard, exts, ne);
-			if (exts != NULL)
-				pfree(exts);
-		}
+		MemoryContextSwitchTo(old_cx);
+		edata = CopyErrorData();
+		FlushErrorState();
+		sift_uncommitted_guard_finish(guard, *committed);
+		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
+		ReThrowError(edata);
+	}
+	PG_END_TRY();
 }
 
 static int
@@ -861,30 +824,9 @@ folds_flush(Relation rel, uint64 part_id, const uint8 *key_lo, Fold *folds, int 
 			volatile bool committed = false;
 			SiftManifestEdit e = {.part_id = part_id,.key_lo = key_lo,.update_parts = updated,.nupdate = out,.release = release,.nrelease = nrel,.committed = &committed};
 			SiftUncommittedGuard guard;
-			MemoryContext old_cx = CurrentMemoryContext;
 
 			sift_uncommitted_guard_init(&guard, rel);
-			PG_TRY();
-			{
-				sift_dv_write_streams(rel, (uint32) part_id, streams, descs, out);
-				track_dv_extents(rel, &guard, updated, out);
-				sift_manifest_commit(rel, &e);
-				sift_uncommitted_guard_disarm(&guard);
-			}
-			PG_CATCH();
-			{
-				ErrorData  *edata;
-
-				MemoryContextSwitchTo(old_cx);
-				edata = CopyErrorData();
-				FlushErrorState();
-				if (!committed && guard.next == 0)
-					track_dv_extents(rel, &guard, updated, out);
-				sift_uncommitted_guard_finish(&guard, committed);
-				UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-				ReThrowError(edata);
-			}
-			PG_END_TRY();
+			folds_flush_try(rel, (uint32) part_id, streams, descs, out, &e, &guard, &committed, CurrentMemoryContext);
 		}
 		sift_part_gen_idx_free(&by_gen);
 		pfree(parts);

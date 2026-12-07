@@ -520,8 +520,6 @@ write_merged_dv(Relation rel, uint32 part_id, const SiftPartDesc *d, const SiftD
 				uint64 *gen, uint64 *gen_end, uint64 nwant, SiftUncommittedGuard *guard, SiftPartDesc *outp)
 {
 	SiftDvStream stream;
-	SiftExtent *exts;
-	int			ne;
 
 	if (*gen == *gen_end)
 	{
@@ -532,11 +530,7 @@ write_merged_dv(Relation rel, uint32 part_id, const SiftPartDesc *d, const SiftD
 	stream.bytes = sift_dv_image_merge(img, mk->v, mk->n, d->part_gen, stream.dv_gen, ngranules, grows, &stream.len);
 	*outp = *d;
 	outp->dv_blk = InvalidBlockNumber;
-	sift_dv_write_streams(rel, part_id, &stream, &outp, 1);
-	ne = sift_dv_extents(rel, outp, &exts);
-	sift_uncommitted_guard_track_extents(guard, exts, ne);
-	if (exts != NULL)
-		pfree(exts);
+	sift_dv_write_streams(rel, part_id, &stream, &outp, 1, guard);
 }
 
 /* What an attempt holds while it runs: the guard of its reads without the part lock, then the part lock */

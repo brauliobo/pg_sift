@@ -86,53 +86,85 @@ next_of(Relation rel, int cls, BlockNumber blk)
  * The page at blk, which follows prev in the list of cls, copied to the lowest free page of the slabs and the link to it changed in the same record, when that page is lower than blk: where the page is
  * after the call. The old block goes back to its slab in that record when the page of its slab fits, else in a record after it.
  */
+static pg_noinline BlockNumber
+rehome_page_try(FsmCtx *c, SiftXlog *x, int cls, BlockNumber prev, BlockNumber blk, uint32 holdoff)
+{
+	Buffer volatile old = InvalidBuffer;
+	BlockNumber res = blk;
+	bool		freed = false;
+
+	PG_TRY();
+	{
+		Page		root,
+					page;
+		SiftFsmMetaPageData *m;
+		SiftFsmSlabDir d;
+		BlockNumber to;
+
+		*x = sift_xlog_start(c->rel);
+		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+		m = FSMM(root);
+		d = sift_fsm_dir_read(c->rel, root, x);
+		to = sift_fsm_dir_take(&d);
+		if (to == InvalidBlockNumber || to >= blk)
+		{
+			sift_fsm_dir_free(&d);
+			sift_fsm_xlog_abort_own(c, x);
+		}
+		else
+		{
+			old = sift_fsm_lock_list_page(c->rel, blk, cls);
+			page = sift_xlog_register(x, sift_blk_new(c->rel, to), GENERIC_XLOG_FULL_IMAGE);
+			memcpy(page, BufferGetPage(old), BLCKSZ);
+			UnlockReleaseBuffer(old);
+			old = InvalidBuffer;
+			sift_fsm_list_seal(page);
+			if (prev != InvalidBlockNumber)
+			{
+				Page		before = sift_xlog_register(x, sift_fsm_lock_list_page(c->rel, prev, cls), 0);
+
+				FSMP(before)->next_blk = to;
+				sift_fsm_list_seal(before);
+			}
+			else if (cls == SIFT_FSM_CLASS_QUEUE)
+				m->quarantine_head = to;
+			else
+				m->class_head[cls] = to;
+			if (cls == SIFT_FSM_CLASS_QUEUE && m->quarantine_tail == blk)
+				m->quarantine_tail = to;
+			freed = sift_fsm_dir_fits(&d, blk);
+			if (freed)
+				sift_fsm_dir_put(&d, blk);
+			sift_fsm_dir_free(&d);
+			sift_fsm_root_seal(root);
+			sift_fsm_xlog_done(c, x);
+			res = to;
+		}
+	}
+	PG_CATCH();
+	{
+		uint32		nown = old != InvalidBuffer;
+
+		for (int i = 0; i < x->n; i++)
+			nown += x->buf[i] != c->buf0;
+		InterruptHoldoffCount = Max(InterruptHoldoffCount, holdoff + nown);
+		if (old != InvalidBuffer)
+			UnlockReleaseBuffer(old);
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	if (res != blk && !freed)
+		sift_fsm_slab_mark(c->rel, &blk, 1, true);
+	return res;
+}
+
 static BlockNumber
 rehome_page(FsmCtx *c, int cls, BlockNumber prev, BlockNumber blk)
 {
-	SiftXlog	x = sift_xlog_start(c->rel);
-	Page		root = sift_xlog_register(&x, sift_fsm_lock_root(c->rel), 0);
-	SiftFsmMetaPageData *m = FSMM(root);
-	SiftFsmSlabDir d = sift_fsm_dir_read(c->rel, root, &x);
-	BlockNumber to = sift_fsm_dir_take(&d);
-	Buffer		old;
-	Page		page;
-	bool		freed;
+	SiftXlog	x = {0};
 
-	if (to == InvalidBlockNumber || to >= blk)
-	{
-		sift_fsm_dir_free(&d);
-		sift_xlog_abort(&x);
-		for (int i = 0; i < x.n; i++)
-			UnlockReleaseBuffer(x.buf[i]);
-		return blk;
-	}
-	old = sift_fsm_lock_list_page(c->rel, blk, cls);
-	page = sift_xlog_register(&x, sift_blk_new(c->rel, to), GENERIC_XLOG_FULL_IMAGE);
-	memcpy(page, BufferGetPage(old), BLCKSZ);
-	UnlockReleaseBuffer(old);
-	sift_fsm_list_seal(page);
-	if (prev != InvalidBlockNumber)
-	{
-		Page		before = sift_xlog_register(&x, sift_fsm_lock_list_page(c->rel, prev, cls), 0);
-
-		FSMP(before)->next_blk = to;
-		sift_fsm_list_seal(before);
-	}
-	else if (cls == SIFT_FSM_CLASS_QUEUE)
-		m->quarantine_head = to;
-	else
-		m->class_head[cls] = to;
-	if (cls == SIFT_FSM_CLASS_QUEUE && m->quarantine_tail == blk)
-		m->quarantine_tail = to;
-	freed = sift_fsm_dir_fits(&d, blk);
-	if (freed)
-		sift_fsm_dir_put(&d, blk);
-	sift_fsm_dir_free(&d);
-	sift_fsm_root_seal(root);
-	sift_xlog_done(&x);
-	if (!freed)
-		sift_fsm_slab_mark(c->rel, &blk, 1, true);
-	return to;
+	return rehome_page_try(c, &x, cls, prev, blk, InterruptHoldoffCount);
 }
 
 uint32

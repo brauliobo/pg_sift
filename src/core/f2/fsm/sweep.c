@@ -266,17 +266,36 @@ sift_fsm_sweep_due(Relation rel)
 }
 
 /* Records that this server has swept the relation: the sweep named every page and freed what nothing names, so the window of the last batch of a pool has none that it leaves unnamed any more */
+static pg_noinline void
+mark_swept_try(Relation rel, Buffer buf0, SiftXlog *x, uint32 holdoff)
+{
+	PG_TRY();
+	{
+		Page		root;
+
+		*x = sift_xlog_start(rel);
+		root = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
+		FSMM(root)->swept_start = server_start();
+		FSMM(root)->pool_lo = FSMM(root)->pool_mask = 0;
+		sift_fsm_root_seal(root);
+		sift_xlog_done(x);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, buf0);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+}
+
 static void
 mark_swept(Relation rel)
 {
+	uint32		holdoff = InterruptHoldoffCount;
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
-	SiftXlog	x = sift_xlog_start(rel);
-	Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
+	SiftXlog	x = {0};
 
-	FSMM(root)->swept_start = server_start();
-	FSMM(root)->pool_lo = FSMM(root)->pool_mask = 0;
-	sift_fsm_root_seal(root);
-	sift_xlog_done(&x);
+	mark_swept_try(rel, buf0, &x, holdoff);
 	UnlockReleaseBuffer(buf0);
 }
 

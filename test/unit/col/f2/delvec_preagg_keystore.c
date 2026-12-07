@@ -697,7 +697,7 @@ run_c13_multi_extent(void *arg)
 				npages, SIFT_FSM_MAX_EXTENT);
 
 	stream = (SiftDvStream) {.bytes = bytes, .len = len, .dv_gen = 88};
-	sift_dv_write_streams(&fake_rel, 1, &stream, &descp, 1);
+	sift_dv_write_streams(&fake_rel, 1, &stream, &descp, 1, NULL);
 	SIFT_CHECKF(dv_alloc_stream_calls == 1, "C13: expected sift_fsm_alloc_stream call, got %d", dv_alloc_stream_calls);
 	SIFT_CHECKF(desc.dv_nblocks > SIFT_FSM_MAX_EXTENT, "C13: expected multi-extent dv_nblocks > %u, got %u",
 				SIFT_FSM_MAX_EXTENT, desc.dv_nblocks);

@@ -11,14 +11,23 @@
 bool
 sift_fsm_is_meta_block(Relation rel, BlockNumber blk)
 {
-	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	SiftFsmSlabDir d;
-	bool		is;
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		buf = sift_fsm_share_root(rel);
+	bool		is = false;
 
-	sift_fsm_check_root(rel, buf);
-	d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
-	is = sift_fsm_dir_find(&d, blk) >= 0;
-	sift_fsm_dir_free(&d);
+	PG_TRY();
+	{
+		SiftFsmSlabDir d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
+
+		is = sift_fsm_dir_find(&d, blk) >= 0;
+		sift_fsm_dir_free(&d);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(buf);
 	return is;
 }
@@ -34,21 +43,30 @@ typedef struct SlabSplit
 static SlabSplit
 split_slabs(Relation rel, BlockNumber from)
 {
-	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	SiftFsmSlabDir d;
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		buf = sift_fsm_share_root(rel);
 	SlabSplit	s = {0};
 
-	sift_fsm_check_root(rel, buf);
-	d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
-	for (uint32 k = 0; k < d.n; k++)
-		if (d.slab[k]->start >= from)
-			s.used += sift_fsm_slab_used(d.slab[k]);
-		else
-		{
-			s.room += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
-			s.below++;
-		}
-	sift_fsm_dir_free(&d);
+	PG_TRY();
+	{
+		SiftFsmSlabDir d = sift_fsm_dir_read(rel, BufferGetPage(buf), NULL);
+
+		for (uint32 k = 0; k < d.n; k++)
+			if (d.slab[k]->start >= from)
+				s.used += sift_fsm_slab_used(d.slab[k]);
+			else
+			{
+				s.room += d.slab[k]->nblocks - sift_fsm_slab_used(d.slab[k]);
+				s.below++;
+			}
+		sift_fsm_dir_free(&d);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(buf);
 	return s;
 }
@@ -57,28 +75,37 @@ split_slabs(Relation rel, BlockNumber from)
 BlockNumber
 sift_fsm_slab_rehome_start(Relation rel, BlockNumber end)
 {
-	Buffer		buf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
-	Page		root = BufferGetPage(buf);
-	SiftFsmSlabDir d;
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer		buf = sift_fsm_share_root(rel);
 	BlockNumber start = InvalidBlockNumber;
-	uint32		top = 0;
 
-	sift_fsm_check_root(rel, buf);
-	d = sift_fsm_dir_read(rel, root, NULL);
-	for (uint32 k = 1; k < d.n; k++)
-		if (d.slab[k]->start > d.slab[top]->start)
-			top = k;
-	if (top > 0)
+	PG_TRY();
 	{
-		const SiftFsmSlab *slab = d.slab[top];
-		uint32		used = sift_fsm_slab_used(slab);
+		Page		root = BufferGetPage(buf);
+		SiftFsmSlabDir d = sift_fsm_dir_read(rel, root, NULL);
+		uint32		top = 0;
 
-		if (slab->start + slab->nblocks == end ||
-			(d.on[top] == 0 && used > 0 && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
-			 FSMM(root)->meta_free_count >= slab->nblocks + sift_fsm_meta_reserve(d.n - 1)))
-			start = slab->start;
+		for (uint32 k = 1; k < d.n; k++)
+			if (d.slab[k]->start > d.slab[top]->start)
+				top = k;
+		if (top > 0)
+		{
+			const SiftFsmSlab *slab = d.slab[top];
+			uint32		used = sift_fsm_slab_used(slab);
+
+			if (slab->start + slab->nblocks == end ||
+				(d.on[top] == 0 && used > 0 && slab->nblocks >= used + SIFT_TAIL_SHRINK_MIN_BLOCKS &&
+				 FSMM(root)->meta_free_count >= slab->nblocks + sift_fsm_meta_reserve(d.n - 1)))
+				start = slab->start;
+		}
+		sift_fsm_dir_free(&d);
 	}
-	sift_fsm_dir_free(&d);
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
 	UnlockReleaseBuffer(buf);
 	return start;
 }
@@ -118,7 +145,7 @@ sift_fsm_check(Relation rel)
 	MemoryContext old = MemoryContextSwitchTo(scratch);
 	Buffer		buf0 = sift_col_meta_lock(rel, BUFFER_LOCK_SHARE);
 	const SiftColMetaPageData *meta = SIFT_COL_META(BufferGetPage(buf0));
-	Buffer		rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	Buffer		rootbuf = sift_fsm_share_root(rel);
 	Page		root = BufferGetPage(rootbuf);
 	SiftFsmMetaPageData *m = FSMM(root);
 	ExtVec		all = {0}, pages = {0}, queue = {0};
@@ -126,7 +153,6 @@ sift_fsm_check(Relation rel)
 	uint64		freebits = 0,
 				tail_end;
 
-	sift_fsm_check_root(rel, rootbuf);
 	tail_end = meta->high_water;
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 	{
@@ -204,10 +230,9 @@ SiftFsmStats
 sift_fsm_stats_fast(Relation rel)
 {
 	SiftFsmStats st = {0};
-	Buffer		rootbuf = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	Buffer		rootbuf = sift_fsm_share_root(rel);
 	const SiftFsmMetaPageData *m = FSMM(BufferGetPage(rootbuf));
 
-	sift_fsm_check_root(rel, rootbuf);
 	for (int k = 0; k < SIFT_FSM_NCLASSES; k++)
 	{
 		st.class_extents[k] = m->class_free_extents[k];
@@ -233,10 +258,9 @@ sift_fsm_root_reusable(const SiftFsmMetaPageData *m)
 uint64
 sift_fsm_reusable_blocks(Relation rel)
 {
-	Buffer		root = sift_blk_read(rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	Buffer		root = sift_fsm_share_root(rel);
 	uint64		reusable;
 
-	sift_fsm_check_root(rel, root);
 	reusable = sift_fsm_root_reusable(FSMM(BufferGetPage(root)));
 	UnlockReleaseBuffer(root);
 	return reusable;

@@ -319,7 +319,7 @@ sift_dv_write(Relation rel, const SiftDv *dv, uint32 part_id, SiftPartDesc *desc
 	char	   *bytes = sift_dv_serialize(dv, &len);
 	SiftDvStream stream = {.bytes = bytes,.len = len,.dv_gen = dv->dv_gen};
 
-	sift_dv_write_streams(rel, part_id, &stream, &desc, 1);
+	sift_dv_write_streams(rel, part_id, &stream, &desc, 1, NULL);
 	pfree(bytes);
 	return (SiftExtent) {desc->dv_blk, desc->dv_nblocks};
 }

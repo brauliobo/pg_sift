@@ -14,7 +14,7 @@ LIB_col/f2/vac_sparse = col/f2/vac_sparse.c col/f2/tid/hash.c col/f2/vacuum/vm.c
 $(foreach t,$(F2_TESTS),$(eval XFLAGS_$(t) = $(XFLAGS_BASE)))
 XFLAGS_col/f2/tier_cache += -Wno-format-truncation
 XFLAGS_col/f2/tier_policy += -Wno-format-truncation
-LIB_col/f2/del/delvec_big = col/f2/del/delvec_write.c col/f2/del/delvec_delta.c col/f2/del/delvec_append.c col/f2/del/delvec.c core/extent.c
+LIB_col/f2/del/delvec_big = col/f2/del/delvec_write.c col/f2/del/delvec_delta.c col/f2/del/delvec_append.c col/f2/del/delvec.c core/extent.c core/f2/fsm/release_guard.c
 LIB_col/f2/del/bulk_big = core/f2/fsm/release_guard.c
 LIB_col/f2/compact/adopt = col/f2/compact/outputs.c
 LIB_col/f2/tid_point_ceilings = col/f2/tid/hash.c col/f2/point_dir.c
@@ -52,7 +52,7 @@ LIB_col/f2/cube/refresh = col/f2/cube/object.c col/f2/cube/sdict.c col/f2/cube/e
 TESTS += col/f2/delvec_preagg_keystore
 AUTOSTUB += col/f2/delvec_preagg_keystore
 XFLAGS_col/f2/delvec_preagg_keystore = $(XFLAGS_BASE)
-LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c
+LIB_col/f2/delvec_preagg_keystore = core/par/arena.c col/f2/preagg/plan.c col/f2/preagg/v2.c col/f2/preagg/v2_read.c col/f2/preagg/elem.c col/f2/preagg/decl.c col/f2/preagg/delta.c col/f2/del/delvec_delta.c col/f2/del/delvec_write.c col/f2/del/delvec.c col/f2/del/delvec_append.c col/keystore/run.c col/f1/dict/dict.c core/f2/fsm/release_guard.c
 
 TESTS += col/f2/build/stream_row_elems
 AUTOSTUB += col/f2/build/stream_row_elems

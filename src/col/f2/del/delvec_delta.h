@@ -15,6 +15,7 @@
 
 #include "col/f2/del/delvec.h"
 #include "col/f2/part/format.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/f2/manifest/manifest.h"
 #include "core/xid_cache.h"
 
@@ -122,7 +123,18 @@ typedef struct SiftDvStream
 } SiftDvStream;
 
 /* Writes the streams into extents of their own and fills in the dv fields of the descriptors: up to MAX_GENERIC_XLOG_PAGES one-page vectors to a record; the extents they replace are the caller's to release */
-extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n);
+typedef struct SiftDvQPage
+{
+	BlockNumber blk;
+	const char *bytes;
+	uint32		n;
+	uint64		gen;
+	uint32		part_id;
+} SiftDvQPage;
+
+extern void sift_dv_write_streams_body(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n,
+									   SiftUncommittedGuard *g, void (*write_fn) (Relation, const SiftDvQPage *, int));
+extern void sift_dv_write_streams(Relation rel, uint32 part_id, const SiftDvStream *streams, SiftPartDesc **descs, int n, SiftUncommittedGuard *guard);
 
 /* Extents occupied by a deletion vector (1 extent for single-extent vectors, 1 + nextents for multi-extent vectors); palloc'd in *out */
 extern int	sift_dv_extents(Relation rel, const SiftPartDesc *d, SiftExtent **out);

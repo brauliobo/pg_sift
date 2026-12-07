@@ -144,13 +144,31 @@ registered(const SiftXlog *x, BlockNumber blk)
 	return NULL;
 }
 
+static Buffer
+read_chain_buf(Relation rel, BlockNumber blk, int mode)
+{
+	uint32		holdoff = InterruptHoldoffCount;
+	Buffer volatile buf = sift_blk_read(rel, blk, mode);
+
+	PG_TRY();
+	{
+		check_chain_page(rel, BufferGetPage(buf), blk);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(&(SiftXlog) {0}, holdoff, buf);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return buf;
+}
+
 static Page
 read_copy(Relation rel, BlockNumber blk)
 {
-	Buffer		buf = sift_blk_read(rel, blk, BUFFER_LOCK_SHARE);
+	Buffer		buf = read_chain_buf(rel, blk, BUFFER_LOCK_SHARE);
 	Page		copy = palloc(BLCKSZ);
 
-	check_chain_page(rel, BufferGetPage(buf), blk);
 	memcpy(copy, BufferGetPage(buf), BLCKSZ);
 	UnlockReleaseBuffer(buf);
 	return copy;
@@ -202,12 +220,11 @@ writable(SiftFsmSlabDir *d, int p)
 {
 	if (d->x != NULL && d->own[p])
 	{
-		Buffer		buf = sift_blk_read(d->rel, d->blk[p], BUFFER_LOCK_EXCLUSIVE);
+		Buffer		buf = read_chain_buf(d->rel, d->blk[p], BUFFER_LOCK_EXCLUSIVE);
 		Page		old_page = d->page[p];
 		SiftFsmSlabTable *old_t = table_of(d, p);
 		SiftFsmSlabTable *new_t;
 
-		check_chain_page(d->rel, BufferGetPage(buf), d->blk[p]);
 		d->page[p] = sift_xlog_register(d->x, buf, 0);
 		d->own[p] = false;
 		new_t = table_of(d, p);
@@ -579,9 +596,8 @@ chain_lock(Relation rel, SiftXlog *x, BlockNumber blk, Buffer *buf)
 	*buf = InvalidBuffer;
 	if (page == NULL)
 	{
-		*buf = sift_blk_read(rel, blk, BUFFER_LOCK_EXCLUSIVE);
+		*buf = read_chain_buf(rel, blk, BUFFER_LOCK_EXCLUSIVE);
 		page = BufferGetPage(*buf);
-		check_chain_page(rel, page, blk);
 	}
 	return page;
 }
@@ -706,25 +722,45 @@ sift_fsm_slab_put(Relation rel, SiftXlog *x, Page root, BlockNumber blk)
 	slab_set(rel, x, root, slab_owner(rel, root, x, blk), blk, true);
 }
 
+static pg_noinline int
+slab_mark_step(Relation rel, SiftXlog *x, const BlockNumber *blk, int n, bool free, uint32 holdoff)
+{
+	int			done = 0;
+
+	PG_TRY();
+	{
+		Page		root;
+
+		*x = sift_xlog_start(rel);
+		root = sift_xlog_register(x, sift_fsm_lock_root(rel), 0);
+		for (; done < n; done++)
+		{
+			BlockNumber owner = slab_owner(rel, root, x, blk[done]);
+
+			if (owner != SIFT_FSM_BLKNO && x->n == MAX_GENERIC_XLOG_PAGES && registered(x, owner) == NULL)
+				break;
+			slab_set(rel, x, root, owner, blk[done], free);
+		}
+		sift_fsm_root_seal(root);
+		sift_xlog_done(x);
+	}
+	PG_CATCH();
+	{
+		sift_xlog_catch_release(x, holdoff, InvalidBuffer);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return done;
+}
+
 void
 sift_fsm_slab_mark(Relation rel, const BlockNumber *blk, int n, bool free)
 {
 	while (n > 0)
 	{
-		SiftXlog	x = sift_xlog_start(rel);
-		Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
-		int			done = 0;
+		SiftXlog	x = {0};
+		int			done = slab_mark_step(rel, &x, blk, n, free, InterruptHoldoffCount);
 
-		for (; done < n; done++)
-		{
-			BlockNumber owner = slab_owner(rel, root, &x, blk[done]);
-
-			if (owner != SIFT_FSM_BLKNO && x.n == MAX_GENERIC_XLOG_PAGES && registered(&x, owner) == NULL)
-				break;
-			slab_set(rel, &x, root, owner, blk[done], free);
-		}
-		sift_fsm_root_seal(root);
-		sift_xlog_done(&x);
 		blk += done;
 		n -= done;
 	}
@@ -819,6 +855,56 @@ drop_slab(SiftFsmSlabDir *d, FsmCtx *c, int k)
  * The slab leaves the directory in one record and its blocks join the lists of the data zone in the next: a crash between the two leaves blocks that belong to no list and no part, which the orphan
  * sweep finds, never a block with two owners (the order of fsm.c for every step that moves an extent).
  */
+static pg_noinline uint32
+recycle_empty_step(FsmCtx *c, SiftXlog *x, uint32 n, uint32 *max, uint32 holdoff)
+{
+	uint32		got = 0;
+
+	PG_TRY();
+	{
+		Page		root;
+		SiftFsmSlabDir d;
+		BlockNumber hw = sift_fsm_high_water(c);
+		int			victim;
+		SiftFsmExtent gone;
+		bool		at_end;
+
+		*x = sift_xlog_start(c->rel);
+		root = sift_xlog_register(x, sift_fsm_lock_root(c->rel), 0);
+		d = sift_fsm_dir_read(c->rel, root, x);
+		if (n == 0)
+			*max = Min(*max, d.n);
+		victim = empty_slab(&d, hw);
+		if (victim < 0)
+		{
+			sift_fsm_dir_free(&d);
+			sift_fsm_xlog_abort_own(c, x);
+			got = PG_UINT32_MAX;
+		}
+		else
+		{
+			gone = (SiftFsmExtent) {.start = d.slab[victim]->start,.nblocks = d.slab[victim]->nblocks,.safexid = InvalidFullTransactionId};
+			drop_slab(&d, c, victim);
+			sift_fsm_dir_free(&d);
+			sift_fsm_root_seal(root);
+			at_end = gone.start + gone.nblocks == hw;
+			if (at_end)
+				sift_fsm_set_high_water(c, x, gone.start);
+			sift_fsm_xlog_done(c, x);
+			if (!at_end)
+				sift_fsm_push_free_run(c, gone.start, gone.nblocks);
+			got = gone.nblocks;
+		}
+	}
+	PG_CATCH();
+	{
+		sift_fsm_xlog_catch(c, x, holdoff);
+		PG_RE_THROW();
+	}
+	PG_END_TRY();
+	return got;
+}
+
 uint32
 sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 {
@@ -827,36 +913,12 @@ sift_fsm_recycle_empty_slabs(FsmCtx *c, uint32 limit)
 
 	for (uint32 n = 0; n < max; n++)
 	{
-		SiftXlog	x = sift_xlog_start(c->rel);
-		Buffer		rootbuf = sift_fsm_lock_root(c->rel);
-		Page		root = sift_xlog_register(&x, rootbuf, 0);
-		SiftFsmSlabDir d = sift_fsm_dir_read(c->rel, root, &x);
-		BlockNumber hw = sift_fsm_high_water(c);
-		int			victim;
-		SiftFsmExtent gone;
-		bool		at_end;
+		SiftXlog	x = {0};
+		uint32		got = recycle_empty_step(c, &x, n, &max, InterruptHoldoffCount);
 
-		if (n == 0)
-			max = Min(max, d.n);
-		victim = empty_slab(&d, hw);
-		if (victim < 0)
-		{
-			sift_fsm_dir_free(&d);
-			sift_xlog_abort(&x);
-			UnlockReleaseBuffer(rootbuf);
+		if (got == PG_UINT32_MAX)
 			return returned;
-		}
-		gone = (SiftFsmExtent) {.start = d.slab[victim]->start,.nblocks = d.slab[victim]->nblocks,.safexid = InvalidFullTransactionId};
-		drop_slab(&d, c, victim);
-		sift_fsm_dir_free(&d);
-		sift_fsm_root_seal(root);
-		at_end = gone.start + gone.nblocks == hw;
-		if (at_end)
-			sift_fsm_set_high_water(c, &x, gone.start);
-		sift_fsm_xlog_done(c, &x);
-		if (!at_end)
-			sift_fsm_push_free_run(c, gone.start, gone.nblocks);
-		returned += gone.nblocks;
+		returned += got;
 	}
 	return returned;
 }

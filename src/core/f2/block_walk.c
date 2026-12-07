@@ -273,7 +273,7 @@ walk_dir_page(SiftF2BlockWalk *w, BlockNumber blk, uint32 level, Page *out)
 static bool
 walk_tree(SiftF2BlockWalk *w, BlockNumber blk, uint32 level)
 {
-	Page		p;
+	Page		p = NULL;
 	const SiftPartDirKey *k;
 	int			n;
 	bool		ok = true;
@@ -640,15 +640,14 @@ walk_journal(SiftF2BlockWalk *w)
 static void
 walk_allocator(SiftF2BlockWalk *w)
 {
-	Buffer		buf = sift_blk_read(w->rel, SIFT_FSM_BLKNO, BUFFER_LOCK_SHARE);
+	Buffer		buf = sift_fsm_share_root(w->rel);
 	const SiftFsmMetaPageData *m;
 	ExtVec		pages = {0},
 				free_ext = {0};
 
-	sift_fsm_check_root(w->rel, buf);
 	memcpy(w->root.data, BufferGetPage(buf), BLCKSZ);
-	w->slabs = sift_fsm_dir_read(w->rel, w->root.data, NULL);
 	UnlockReleaseBuffer(buf);
+	w->slabs = sift_fsm_dir_read(w->rel, w->root.data, NULL);
 	m = FSMM(w->root.data);
 	w->pool_lo = m->pool_lo;
 	w->pool_mask = m->pool_mask;
