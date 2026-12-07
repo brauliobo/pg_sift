@@ -87,16 +87,27 @@ GROUP BY coalesce(p.cat, 'overall'), p.sub, a.day, a.period, p.dim
 $q$, grain, dimension, CASE WHEN shifted THEN ' + p.shift' ELSE '' END, positive_filter)
 $body$;
 
-CREATE FUNCTION two_stream_check(q text, expected_arms int) RETURNS TABLE (parity bool, streaming bool) LANGUAGE plpgsql AS $$
+CREATE FUNCTION two_stream_check(q text, expected_arms int, preagg text DEFAULT NULL, loops int DEFAULT 1)
+RETURNS TABLE (parity bool, streaming bool) LANGUAGE plpgsql AS $$
 DECLARE
   plan json;
+  node jsonb;
 BEGIN
   IF (SELECT format_major FROM sift.status('t_facts_sift') LIMIT 1) = 1 THEN
     expected_arms := 0;
+    preagg := NULL;
   END IF;
   SET LOCAL sift.enable_agg = on;
   EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, FORMAT JSON) ' || q INTO plan;
   streaming := coalesce(substring(plan::text from '"Streamed Arms": ([0-9]+)')::int, 0) = expected_arms;
+  IF preagg IS NOT NULL THEN
+    node := jsonb_path_query_first(plan::jsonb, 'lax $.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
+    streaming := streaming AND coalesce((node->>'Actual Loops')::int = loops AND CASE preagg
+      WHEN 'summary' THEN node->>'Scope Source' = 'Stored summary'
+      WHEN 'granules' THEN (node->>'Pre-Aggregated Granules')::int > 0
+      WHEN 'scan' THEN NOT (node ? 'Scope Source' OR node ? 'Pre-Aggregated Granules')
+    END, false);
+  END IF;
   EXECUTE 'CREATE TEMP TABLE got ON COMMIT DROP AS ' || q;
   SET LOCAL sift.enable_agg = off;
   EXECUTE 'CREATE TEMP TABLE want ON COMMIT DROP AS ' || q;
@@ -262,6 +273,100 @@ UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"b","score":"invalid"}]}' W
 SELECT two_stream_error(q, true) = '22P02' AND two_stream_error(q, false) = '22P02' AS error_parity
 FROM (SELECT two_stream_query('day', 'f.dim') AS q) s;
 
-DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int), two_stream_query(text, text, bool, text);
+-- The spine has one summary-only period, one streaming-only period, and one unmatched period.
+SET sift.async_maintenance = off;
+SET max_parallel_maintenance_workers = 0;
+SET sift.agg_force = on;
+SET timezone = 'UTC';
+DROP INDEX t_facts_sift;
+TRUNCATE t_facts;
+INSERT INTO t_facts
+SELECT g, CASE WHEN g <= 2000 THEN 1 ELSE 4 END,
+       CASE WHEN g <= 2000 THEN DATE '2025-01-01' ELSE DATE '2025-02-01' END,
+       'a', jsonb_build_object('items', jsonb_build_array(
+         jsonb_build_object('cat', CASE WHEN g <= 2000 THEN 'missing' ELSE 'a' END, 'sub', 'a', 'pol', 'pos', 'score', 8)))
+FROM generate_series(1, 4000) g;
+CREATE UNIQUE INDEX t_group_members_entity ON t_group_members (entity_id, group_id);
+CREATE INDEX t_group_members_sift ON t_group_members USING sift_col (entity_id, group_id) WITH (track_changes = 'ctid');
+VACUUM (FREEZE, ANALYZE) t_facts, t_group_members;
+CREATE INDEX t_facts_sift ON t_facts USING sift_col (entity_id, happened, id, dim, doc)
+WITH (key_order = 'entity_id, happened', track_changes = 'ctid',
+      buckets = 'doc.items[].score: [6.0, 8.0]',
+      paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}',
+      scope = 'group_id: entity_id -> t_group_members(entity_id, group_id) using t_group_members_entity max_multiplicity(3)');
+
+CREATE FUNCTION pg_temp.preagg_stream_query(spine_join text, paired bool DEFAULT false) RETURNS text LANGUAGE sql AS $body$
+SELECT format($q$
+WITH periods(period, lo, hi) AS NOT MATERIALIZED (
+  VALUES ('summary', DATE '2025-01-01', DATE '2025-01-31'),
+         ('stream', DATE '2025-02-01', DATE '2025-02-28'),
+         ('empty', DATE '2025-03-01', DATE '2025-03-31')
+),
+mapped AS NOT MATERIALIZED (
+  SELECT f.id, p.period, %3$s AS cat, %4$s AS sub, i.score
+  FROM t_facts f
+  JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') i(cat text, sub text, score float8)
+  LEFT JOIN LATERAL (
+    SELECT mapped_cat, mapped_sub FROM t_lmap l
+    WHERE l.kind = f.dim AND l.cat = i.cat AND l.sub = i.sub %5$s LIMIT 1
+  ) l ON true
+  WHERE %3$s IS NOT NULL AND i.score IS NOT NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE group_id = 2)
+),
+per_fact AS (
+  SELECT id, period, cat, sub, avg(score) score FROM mapped GROUP BY id, period, cat, sub
+  UNION ALL
+  SELECT id, period, cat, NULL::text, avg(score) FROM mapped GROUP BY id, period, cat
+  UNION ALL
+  SELECT f.id, p.period, NULL::text, NULL::text, avg(i.score)
+  FROM t_facts f
+  JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
+  CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') i(score float8)
+  WHERE i.score IS NOT NULL
+    AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE group_id = 1)
+  GROUP BY f.id, p.period
+)
+SELECT %1$s.period, f.cat, f.sub, avg(f.score) score, count(DISTINCT f.id) n, count(*) cells
+FROM %2$s
+GROUP BY 1, 2, 3
+$q$, CASE WHEN spine_join IS NULL THEN 'f' ELSE 'p' END,
+     CASE WHEN spine_join IS NULL THEN 'per_fact f'
+          ELSE '(SELECT period FROM periods) p ' || spine_join || ' JOIN per_fact f USING (period)' END,
+     CASE WHEN paired THEN $$CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.cat ELSE l.mapped_cat END$$
+          ELSE $$CASE WHEN f.doc ? 'mapped' THEN i.cat ELSE l.mapped_cat END$$ END,
+     CASE WHEN paired THEN 'i.sub' ELSE $$CASE WHEN f.doc ? 'mapped' THEN i.sub ELSE l.mapped_sub END$$ END,
+     CASE WHEN paired THEN $$AND l.mapped_cat IS NOT NULL AND NOT jsonb_exists(f.doc, 'mapped')$$ ELSE '' END)
+$body$;
+
+SELECT spine_join, (two_stream_check(pg_temp.preagg_stream_query(spine_join), 2, 'summary')).*
+FROM (VALUES ('INNER'), ('LEFT')) cases(spine_join);
+SET max_parallel_workers_per_gather = 2;
+SELECT spine_join, (two_stream_check(pg_temp.preagg_stream_query(spine_join), 2, 'summary')).*
+FROM (VALUES ('INNER'), ('LEFT')) cases(spine_join);
+
+SELECT * FROM two_stream_check(
+  'SELECT v.run_no, q.* FROM generate_series(1, 3) v(run_no) CROSS JOIN LATERAL (' ||
+  pg_temp.preagg_stream_query('LEFT') || ' LIMIT (v.run_no + 10)) q', 2, 'summary', 3);
+
+SET sift.agg_scope = off;
+SELECT * FROM two_stream_check(pg_temp.preagg_stream_query(NULL), 2, 'granules');
+SELECT * FROM two_stream_check(replace(pg_temp.preagg_stream_query(NULL),
+  'WHERE i.score IS NOT NULL', 'WHERE i.score IS NOT NULL AND i.score <> 7'), 2, 'scan');
+
+-- Store a score cube without cat or sub so the mapped pair must stream.
+ALTER INDEX t_facts_sift SET (preagg = 'rollup(doc.items[].pol: doc.items[].score)');
+REINDEX INDEX t_facts_sift;
+RESET sift.agg_scope;
+SET max_parallel_workers_per_gather = 0;
+SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'summary');
+SET sift.agg_scope = off;
+SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'granules');
+SET max_parallel_workers_per_gather = 2;
+SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'granules');
+RESET sift.agg_scope;
+SELECT * FROM two_stream_check(pg_temp.preagg_stream_query('LEFT', true), 2, 'summary');
+
+DROP FUNCTION two_stream_error(text, bool), two_stream_check(text, int, text, int), two_stream_query(text, text, bool, text);
 DROP TABLE t_sources, t_facts, t_lmap, t_group_members, t_entities;
 RESET ALL;

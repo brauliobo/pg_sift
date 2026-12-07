@@ -428,39 +428,9 @@ close_stars(const StreamPlan *plan, uint32 opened)
 		sift_agg_star_close(plan->arm[__builtin_ctz(m)].state->star);
 }
 
-static void
-fold_remaining(List *arms, int streamed, TwoFold *fold, const TwoDirectInput *in, TwoHash *hash)
-{
-	foreach_ptr(PlanState, arm, arms)
-	{
-		if (foreach_current_index(arm) < streamed)
-			continue;
-		for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
-		{
-			if (hash == NULL)
-				sift_two_fold_cell(fold, cell, NULL);
-			else
-			{
-				TupleTableSlot *spine;
-
-				sift_two_hash_probe(hash, cell);
-				while ((spine = sift_two_hash_next(hash)) != NULL)
-					sift_two_fold_cell(fold, cell, spine);
-			}
-		}
-	}
-	if (hash != NULL && sift_two_hash_left(hash))
-	{
-		TupleTableSlot *spine;
-
-		while ((spine = sift_two_hash_unmatched(hash)) != NULL)
-			sift_two_fold_values(fold, in, NULL, NULL, spine);
-	}
-}
-
 TwoFold *
 sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
-				ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, int *streamed)
+				ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, TwoHash *shared_hash, int *streamed)
 {
 	const int n = list_length(arms);
 	TupleDesc arm_desc = ExecGetResultType(linitial(arms));
@@ -468,7 +438,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 	StreamPlan *plan;
 	TwoDirectInput *in;
 	volatile uint32 opened = 0;
-	TwoHash *volatile hash = NULL;
+	TwoHash *volatile hash = shared_hash;
 	TupleTableSlot *volatile probe = NULL;
 	TwoFold *volatile fold = NULL;
 	volatile bool ok = false;
@@ -510,11 +480,10 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 		}
 		if (plan->narms >= 2 && plan->base < plan->arm + plan->narms && sift_two_stream_bind(plan))
 		{
-			if (spine != NULL)
-			{
+			if (hash == NULL && spine != NULL)
 				hash = sift_two_hash_new(dim, spine, hash_cx, plan_cx, true);
+			if (hash != NULL)
 				probe = ExecStoreAllNullTuple(MakeSingleTupleTableSlot(arm_desc, &TTSOpsVirtual));
-			}
 			if (hash == NULL || !sift_two_hash_spilled(hash))
 			{
 				fold = sift_two_fold_new(spec, inputs, fold_cx, plan_cx, desc);
@@ -524,7 +493,11 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 					opened = 0;
 					for (int a = 0; a < plan->narms; a++)
 						sift_agg_fuse_detach(&plan->arm[a].state->arm);
-					fold_remaining(arms, plan->narms, fold, in, hash);
+					for (int a = plan->narms; a < n; a++)
+						sift_two_fold_arm(fold, list_nth(arms, a), hash);
+					if (shared_hash == NULL && hash != NULL && sift_two_hash_left(hash))
+						for (TupleTableSlot *sp = sift_two_hash_unmatched(hash); sp != NULL; sp = sift_two_hash_unmatched(hash))
+							sift_two_fold_values(fold, in, NULL, NULL, sp);
 					ok = true;
 				}
 			}
@@ -532,7 +505,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 	}
 	PG_FINALLY();
 	{
-		if (hash != NULL)
+		if (shared_hash == NULL && hash != NULL)
 			sift_two_hash_close(hash);
 		if (probe != NULL)
 			ExecDropSingleTupleTableSlot(probe);
@@ -541,7 +514,7 @@ sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attn
 			sift_agg_group_free(sift_two_fold_group(fold));
 	}
 	PG_END_TRY();
-	if (!ok && hash != NULL)
+	if (!ok && shared_hash == NULL && hash != NULL)
 		ExecReScan(spine);
 	if (ok)
 		*streamed = plan->narms;

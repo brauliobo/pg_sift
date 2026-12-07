@@ -6,6 +6,7 @@
 /* check-memory: allow-allocs the vectors of one batch of cells and the state of one fold */
 #include "postgres.h"
 
+#include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
@@ -15,7 +16,9 @@
 #include "utils/memutils.h"
 
 #include "agg/datum.h"
+#include "agg/safety.h"
 #include "agg/two/fold.h"
+#include "agg/two/hash.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/unnest/cells_two.h"
 #include "core/memtrack.h"
@@ -458,4 +461,48 @@ sift_two_fold_outer_spec(const SiftAggSpec *spec, const SiftTwoExtPlan *plan, bo
 				? SAGG_COUNT_STAR : SAGG_COUNT;
 	outer_spec->agg = outer_aggs;
 	return outer_spec;
+}
+
+bool
+sift_two_fold_arm_projection_raises(PlanState *arm)
+{
+	if (agg_node_may_raise((Node *) arm->plan->targetlist))
+		return true;
+	return IsA(arm, SubqueryScanState) &&
+		agg_node_may_raise((Node *) ((SubqueryScanState *) arm)->subplan->plan->targetlist);
+}
+
+void
+sift_two_fold_arm(TwoFold *fold, PlanState *arm, TwoHash *hash)
+{
+	for (TupleTableSlot *cell = ExecProcNode(arm); !TupIsNull(cell); cell = ExecProcNode(arm))
+	{
+		if (hash == NULL)
+			sift_two_fold_cell(fold, cell, NULL);
+		else
+		{
+			TupleTableSlot *spine;
+
+			sift_two_hash_probe(hash, cell);
+			while ((spine = sift_two_hash_next(hash)) != NULL)
+				sift_two_fold_cell(fold, cell, spine);
+		}
+	}
+}
+
+SiftAggGroup *
+sift_two_fold_ids(const SiftAggSpec *spec, uint64 rewrite_ids, MemoryContext cx, TupleDesc desc)
+{
+	if (rewrite_ids == 0)
+		return NULL;
+	SiftAggSpec *ispec = MemoryContextAllocZero(cx, sizeof(SiftAggSpec));
+	SiftAggCall *iaggs = MemoryContextAllocZero(cx, Max(spec->naggs, 1) * sizeof(SiftAggCall));
+
+	*ispec = *spec;
+	ispec->genref = NIL;
+	ispec->nfuncs = ispec->nfilters = ispec->nbins = ispec->nderive = 0;
+	ispec->agg = iaggs;
+	for (int j = 0; j < ispec->naggs; j++)
+		iaggs[j] = (SiftAggCall) {.kind = SAGG_COUNT_STAR, .restype = INT8OID};
+	return sift_agg_group_new(ispec, cx, desc);
 }

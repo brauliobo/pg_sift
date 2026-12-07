@@ -13,6 +13,7 @@
 #include "agg/engine.h"
 
 struct SiftTwoExtPlan;
+struct TwoHash;
 
 typedef struct TwoFold TwoFold;
 typedef struct TwoDirectInput TwoDirectInput;
@@ -20,7 +21,9 @@ typedef struct TwoDirectInput TwoDirectInput;
 extern TwoDirectInput *sift_two_fold_direct_inputs(List *inputs, int natts);
 extern void sift_two_fold_values(TwoFold *f, const TwoDirectInput *inputs, const Datum *values, const bool *nulls, TupleTableSlot *spine);
 extern TwoFold *sift_two_stream(const SiftAggSpec *spec, List *inputs, List *arms, List *id_attnos, List *dim, PlanState *spine,
-                               ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, int *streamed);
+                               ExprContext *fold_cx, ExprContext *hash_cx, MemoryContext cx, TupleDesc desc, struct TwoHash *shared_hash, int *streamed);
+extern bool sift_two_fold_arm_projection_raises(PlanState *arm);
+extern void sift_two_fold_arm(TwoFold *fold, PlanState *arm, struct TwoHash *hash);
 
 extern SiftAggSpec *sift_two_fold_outer_spec(const SiftAggSpec *spec, const struct SiftTwoExtPlan *plan, bool left_spine, MemoryContext cx);
 
@@ -31,6 +34,7 @@ extern void sift_two_fold_cell(TwoFold *f, TupleTableSlot *cell, TupleTableSlot 
 /* the last cells folded: the groups, done */
 extern SiftAggGroup *sift_two_fold_finish(TwoFold *f);
 extern SiftAggGroup *sift_two_fold_group(TwoFold *f);
+extern SiftAggGroup *sift_two_fold_ids(const SiftAggSpec *spec, uint64 rewrite_ids, MemoryContext cx, TupleDesc desc);
 extern uint64 sift_two_fold_cells(const TwoFold *f);
 
 #endif							/* SIFT_AGG_TWO_FOLD_H */

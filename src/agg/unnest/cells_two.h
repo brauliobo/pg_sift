@@ -66,6 +66,7 @@ typedef struct SiftTwoExtPlan
 	uint32		lookup_pay_mask;
 	uint32		common_lookup_pay_mask;
 	bool		has_lookup_jexpr;
+	bool		bail_no_cube;
 	uint32		jexpr_mask;
 	uint32		derive_mask;
 	struct TwoHash *spine_hash;
