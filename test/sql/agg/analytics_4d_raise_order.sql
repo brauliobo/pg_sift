@@ -754,3 +754,77 @@ SELECT * FROM neon_chk('repro_tstzrange_1us_open_f2_22P02', $q$
 $q$);
 
 ROLLBACK;
+
+-- A private hash join under Gather prefetches from the fact scan once per participant.
+\pset format unaligned
+SET max_parallel_maintenance_workers = 0;
+\ir test/common/sql/agg/base.sql
+
+CREATE TABLE pref_members (entity_id int PRIMARY KEY, group_id int NOT NULL, deleted_at timestamp)
+WITH (parallel_workers = 0);
+CREATE UNIQUE INDEX pref_members_active ON pref_members (entity_id, group_id) WHERE deleted_at IS NULL;
+INSERT INTO pref_members VALUES (1, 1, NULL);
+
+CREATE TABLE pref_facts (id int, entity_id int NOT NULL, day date, doc jsonb, padding text STORAGE PLAIN)
+WITH (parallel_workers = 2);
+INSERT INTO pref_facts
+SELECT i, i, date '2025-01-01', jsonb_build_object('val', CASE WHEN i = 1 THEN '10' ELSE 'bad' END), repeat('x', 5000)
+FROM generate_series(1, 702) i;
+CREATE INDEX pref_facts_sift ON pref_facts USING sift_col (id, entity_id, day, doc)
+WITH (key_order = 'entity_id, day', paths = 'doc.* float8',
+      scope = 'group_id: entity_id -> pref_members(entity_id, group_id) using pref_members_active max_multiplicity(3)');
+ANALYZE pref_facts, pref_members;
+
+CREATE FUNCTION pg_temp.has_private_parallel_hash(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+  EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO plan;
+  RETURN jsonb_path_exists(plan, 'lax $.** ? (@."Node Type" == "Gather" && @.Plans[0]."Node Type" == "Hash Join"
+    && @.Plans[0]."Parallel Aware" == false && @.Plans[0].Plans[0]."Node Type" == "Seq Scan"
+    && @.Plans[0].Plans[0]."Parallel Aware" == true && @.Plans[0].Plans[0]."Relation Name" == "pref_facts")');
+END $$;
+
+BEGIN;
+SET LOCAL enable_parallel_hash = off;
+SET LOCAL enable_nestloop = off;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL synchronize_seqscans = off;
+SET LOCAL parallel_leader_participation = off;
+SET LOCAL min_parallel_table_scan_size = 0;
+SET LOCAL parallel_setup_cost = 0;
+SET LOCAL parallel_tuple_cost = 50;
+SET LOCAL cpu_tuple_cost = 1;
+SET LOCAL seq_page_cost = 20;
+SET LOCAL random_page_cost = 80;
+
+SELECT $q$
+  SELECT p.period, e.key, count(*)
+  FROM pref_facts f
+  JOIN (VALUES ('cur', daterange('2025-01-01', '2026-01-01')),
+               ('prev', daterange('2024-01-01', '2025-01-01'))) p(period, days) ON f.day <@ p.days
+  CROSS JOIN LATERAL jsonb_each(f.doc) e
+  WHERE f.entity_id IN (SELECT entity_id FROM pref_members WHERE deleted_at IS NULL AND group_id IN (1))
+    AND CAST((f.doc ->> 'val') AS float) = 10
+  GROUP BY 1, 2
+$q$ AS q \gset
+
+SELECT replace(:'q', 'group_id IN (1)', 'group_id IN (2)') AS empty_q \gset
+
+SET LOCAL max_parallel_workers_per_gather = 0;
+SELECT pushed(:'q') AS sift, left(runq(:'q', false), 9) AS nonempty, runq(:'q', false) = runq(:'q', true) AS same;
+SELECT runq(:'empty_q', false) AS empty_good_prefix, runq(:'empty_q', false) = runq(:'empty_q', true) AS same;
+
+SET LOCAL max_parallel_workers_per_gather = 2;
+SET LOCAL sift.enable_agg = off;
+SELECT pg_temp.has_private_parallel_hash(:'q') AS nonempty_hash, pg_temp.has_private_parallel_hash(:'empty_q') AS empty_hash;
+SELECT pushed(:'q') AS sift, left(runq(:'q', false), 9) AS nonempty, runq(:'q', false) = runq(:'q', true) AS same;
+
+SET LOCAL max_parallel_workers = 0;
+SELECT runq(:'empty_q', false) AS empty_good_prefix, runq(:'empty_q', false) = runq(:'empty_q', true) AS same;
+
+UPDATE pref_facts SET doc = '{"val": "bad"}' WHERE id = 1;
+SELECT left(runq(:'empty_q', false), 9) AS empty_bad_prefix, runq(:'empty_q', false) = runq(:'empty_q', true) AS same;
+ROLLBACK;
+
+DROP TABLE pref_facts, pref_members;
+DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);

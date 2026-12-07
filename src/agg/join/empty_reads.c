@@ -56,9 +56,9 @@ sift_agg_join_own_paths(PlannerInfo *root, RelOptInfo *out)
 	return list_concat(list_make3(total, startup, part), sorted);
 }
 
-/* the plain scan of the fact table in the order of the table, its quals tested on each row, which a hash join reads up to the first row they keep */
+/* A private hash join beneath Gather can prefetch one qualifying tuple per participant. */
 static bool
-fact_seq_scan(const Path *p, Index fact)
+fact_serial_seq_scan(const Path *p, Index fact)
 {
 	return IsA(p, Path) && p->pathtype == T_SeqScan && !p->parallel_aware && p->parent->reloptkind == RELOPT_BASEREL && p->parent->relid == fact;
 }
@@ -251,7 +251,7 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 	}
 	if (outer && outer_first)
 		return same_state(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :
-						  fact_seq_scan(s, fact) ? SAGG_EMPTY_FIRST : SAGG_EMPTY_UNKNOWN);
+						  fact_serial_seq_scan(s, fact) ? SAGG_EMPTY_FIRST : SAGG_EMPTY_UNKNOWN);
 	if (outer_first || outer)
 		return (EmptyReads) {same_reads(in_s.reads, SAGG_EMPTY_NONE), NULL};
 	return same_state(in_s, SAGG_EMPTY_ALL);
