@@ -128,11 +128,7 @@ em_shape(SiftScopeShape s)
 	return out;
 }
 
-static inline SiftScopeDim *
-em_slot_dims(const SiftEntityMonthAcc *a, uint32 dim_slot)
-{
-	return a->slot_dims + (Size) dim_slot * a->ndim_all;
-}
+static inline SiftScopeDim *em_slot_dims(const SiftEntityMonthAcc *a, uint32 dim_slot) { return a->slot_dims + (Size) dim_slot * a->ndim_all; }
 
 static void
 em_release_dims(SiftEntityMonthAcc *a, bool free_arr)
@@ -158,7 +154,7 @@ static inline double em_bits_double(int64 v) { double d; memcpy(&d, &v, sizeof(d
 static inline bool em_meas_less(const SiftScopeShape *sh, uint32 m, int64 x, int64 y) { return ((sh->float_meas >> m) & 1) ? sift_f8_cmp(em_bits_double(x), em_bits_double(y)) < 0 : x < y; }
 
 static void
-em_slot_to_cube(const SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst)
+em_slot_to_cube(SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc *dst)
 {
 	const EmSlotHdr *h = (const EmSlotHdr *) slot;
 	const EmLeaf *el = (const EmLeaf *) (slot + sizeof(EmSlotHdr));
@@ -188,8 +184,14 @@ em_slot_to_cube(const SiftEntityMonthAcc *a, const char *slot, SiftScopeCubeAcc 
 	}
 	if (a->slot_dims != NULL)
 	{
-		const SiftScopeDim *sd = em_slot_dims(a, h->dim_slot);
+		SiftScopeDim *sd = em_slot_dims(a, h->dim_slot);
 
+		/* Sort slot dims in place before shallow-copying into dst so sift_sdim_sort frees sd->ht here, not in a local copy later double-freed by em_release_dims. */
+		for (uint32 i = 0; i < a->ndim_all; i++)
+		{
+			a->dim_bytes -= Min(a->dim_bytes, (Size) sd[i].ht_cap * sizeof(uint16));
+			sift_sdim_sort(&a->shape, &sd[i]);
+		}
 		for (uint32 d = 0; d < a->shape.ndims; d++)
 			dst->dim[d] = sd[d];
 		for (uint32 r = 0; r < a->shape.nrollups; r++)
@@ -540,20 +542,10 @@ em_write_run(SiftEntityMonthAcc *a, void (*fill) (SiftEntityMonthAcc *a, EmRunWr
 	pfree(w);
 }
 
-static void
-em_fill_merged(SiftEntityMonthAcc *a, EmRunWriter *w)
-{
-	(void) em_merge(a, em_run_put, w);
-	em_close_runs(a, sift_buffile_close);
-}
+static void em_fill_merged(SiftEntityMonthAcc *a, EmRunWriter *w) { (void) em_merge(a, em_run_put, w); em_close_runs(a, sift_buffile_close); }
 
 /* The runs merged into one, equal entries summed, once there are EM_MAX_RUNS of them: the build never holds more temporary files than that */
-static void
-em_compact_runs(SiftEntityMonthAcc *a)
-{
-	Assert(a->n == 0);
-	em_write_run(a, em_fill_merged, CurrentMemoryContext);
-}
+static void em_compact_runs(SiftEntityMonthAcc *a) { Assert(a->n == 0); em_write_run(a, em_fill_merged, CurrentMemoryContext); }
 
 static void
 em_fill_slots(SiftEntityMonthAcc *a, EmRunWriter *w)
@@ -796,7 +788,7 @@ sift_em_fold_rows(SiftEntityMonthAcc *a, const SiftScopeGranSource *src, uint32 
 /* Per-run cursor for k-way heap merge of LZ4-framed BufFiles + optional in-memory sorted slots */
 typedef struct EmCursor
 {
-	const SiftEntityMonthAcc *acc;
+	SiftEntityMonthAcc *acc;
 	BufFile   **run_f;			/* points to a->runs[r].f for early BufFileClose */
 	uint32		mem_pos;
 	uint32		rem;
