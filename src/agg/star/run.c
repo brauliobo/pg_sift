@@ -37,6 +37,7 @@ struct SiftAggStarRun
 	SiftAggDimLeaves *leaves[SIFT_STAR_MAX_DIMS];	/* the rows of the plan from the leaves of an index of its table (agg/star/leaves.h); NULL: from the plan */
 	SiftStarDim dim[SIFT_STAR_MAX_DIMS];
 	bool		have[SIFT_STAR_MAX_DIMS];
+	bool		any_row[SIFT_STAR_MAX_DIMS];	/* at least one tuple read from the plan (even with NULL join key) */
 	bool		read[SIFT_STAR_MAX_DIMS];	/* the plan has run: it is rescanned before it runs again */
 	SiftAggFoundFact fact;		/* the fact scan whose found flags may answer a dimension (ops NULL: none) */
 	SiftAggFound *found[SIFT_STAR_MAX_DIMS];
@@ -171,6 +172,7 @@ rewind_dim(SiftAggStarRun *r, int d)
 		MemoryContextSwitchTo(old);
 	}
 	r->read[d] = true;
+	r->any_row[d] = false;
 	r->nulls = 0;
 }
 
@@ -185,6 +187,7 @@ next_taken(SiftAggStarRun *r, int d, const StarRead *rd, uint32 nparts, uint32 p
 	{
 		MemoryContext old;
 
+		r->any_row[d] = true;
 		CHECK_FOR_INTERRUPTS();
 		MemoryContextReset(r->rowcx);
 		old = MemoryContextSwitchTo(r->rowcx);
@@ -310,6 +313,49 @@ find_kept(SiftAggStarRun *r, int d, uint64 budget)
 	return true;
 }
 
+static uint32
+guard_mask(const SiftAggStarRun *r, bool any_row_only)
+{
+	uint32		mask = 0;
+
+	for (int d = 0; d < r->x->ndims; d++)
+		mask |= any_row_only ? r->x->dim[d].guard_any_row : r->x->dim[d].guard_dims;
+	return mask;
+}
+
+static bool
+guards_ok(const SiftAggStarRun *r, int d)
+{
+	const uint32 guards = r->x->dim[d].guard_dims;
+	const uint32 any_row = r->x->dim[d].guard_any_row;
+
+	for (int g = 0; g < r->x->ndims; g++)
+	{
+		if ((guards & (UINT32_C(1) << g)) == 0)
+			continue;
+		if (r->dim[g].nrows == 0 && ((any_row & (UINT32_C(1) << g)) == 0 || !r->any_row[g]))
+			return false;
+	}
+	return true;
+}
+
+static void
+skip_dim(SiftAggStarRun *r, int d)
+{
+	MemoryContext old = MemoryContextSwitchTo(r->cx);
+	SiftStarShape sh;
+
+	free_dim(r, d);
+	r->dc[d] = NULL;
+	r->found[d] = NULL;
+	sift_star_shape_of(r->x, d, dim_budget(r, d), &sh);
+	sift_star_dim_init(&r->dim[d], &sh);
+	sift_star_dim_finish(&r->dim[d]);
+	r->have[d] = true;
+	r->dirty[d] = true;
+	MemoryContextSwitchTo(old);
+}
+
 /* Reads dimension d for the pass; in the first pass, with the classes of keys it needs to fit, or as the cache holds it when it need not be read. A table that fits whole and is not kept for later statements is the statement's: a node that joins the same relation takes it */
 static void
 build_dim(SiftAggStarRun *r, int d, uint32 pass)
@@ -320,7 +366,8 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 
 	free_dim(r, d);
 	r->dc[d] = NULL;
-	if (pass == 0 && r->fact.ops != NULL && !(r->x->ntests > 0 && !r->x->quals_first))
+	if (pass == 0 && r->fact.ops != NULL && !(r->x->ntests > 0 && !r->x->quals_first) &&
+		(guard_mask(r, false) & (UINT32_C(1) << d)) == 0)
 		r->found[d] = sift_agg_found_open(&r->fact, r->x, d, r->ps[d], r->cx, &r->fstats);
 	if (r->found[d] != NULL)
 	{
@@ -338,7 +385,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 		MemoryContextSwitchTo(old);
 		return;
 	}
-	if (pass == 0 && r->nparts[d] == 1 && find_kept(r, d, budget))
+	if (pass == 0 && r->nparts[d] == 1 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0 && find_kept(r, d, budget))
 	{
 		r->dirty[d] = false;
 		MemoryContextSwitchTo(old);
@@ -355,7 +402,7 @@ build_dim(SiftAggStarRun *r, int d, uint32 pass)
 					last,
 					whole = true;
 
-		if (pass == 0 && r->nparts[d] == 1)
+		if (pass == 0 && r->nparts[d] == 1 && (guard_mask(r, true) & (UINT32_C(1) << d)) == 0)
 		{
 			sift_star_shape_of(r->x, d, budget, &sh);
 			share = sift_agg_shared_dim_open(r->ps[d], &r->x->dim[d], &sh, &r->dim[d], &hit);
@@ -487,6 +534,8 @@ static void
 reset_dim(SiftAggStarRun *r, int d, uint32 part, bool reread)
 {
 	r->dirty[d] |= reread;
+	if (reread)
+		r->any_row[d] = false;
 	r->part[d] = part;
 	r->chunk[d] = 0;
 	r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = false;
@@ -573,8 +622,16 @@ sift_agg_star_open(SiftAggStarRun *r, uint32 pass, uint32 scans)
 		if (r->dirty[d])
 			free_dim(r, d);
 	for (int d = 0; d < r->x->ndims; d++)
-		if (r->dirty[d])
+		if (r->x->dim[d].guard_dims == 0 && r->dirty[d])
 			build_dim(r, d, pass);
+	for (int d = 0; d < r->x->ndims; d++)
+		if (r->x->dim[d].guard_dims != 0)
+		{
+			if (!guards_ok(r, d))
+				skip_dim(r, d);
+			else if (r->dirty[d])
+				build_dim(r, d, pass);
+		}
 	sift_mem_used(&r->mt);
 	for (int d = 0; d < r->x->ndims; d++)
 	{
@@ -727,7 +784,7 @@ sift_agg_star_map(SiftAggStarRun *r, const char *src)
 		r->have[d] = r->shared[d] = r->found[d] == NULL;
 		r->part[d] = r->chunk[d] = 0;
 		r->nparts[d] = 1;
-		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = r->dirty[d] = false;
+		r->chunk_more[d] = r->keyed[d] = r->in_keys[d] = r->has_pending[d] = r->dirty[d] = r->any_row[d] = false;
 	}
 	r->passes = 1;
 }

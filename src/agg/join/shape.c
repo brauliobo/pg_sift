@@ -16,6 +16,7 @@
 
 #include "agg/cost/card.h"
 #include "agg/dim_keys.h"
+#include "agg/join/pairs.h"
 #include "agg/join/push.h"
 #include "agg/join/series_plan.h"
 #include "agg/join/shape.h"
@@ -702,14 +703,15 @@ unplaced_fact_join(PlannerInfo *root, const SiftAggJoinShape *sh, const SiftAggJ
 
 /* joins one dimension not yet joined to the one it is chained to; false when none is */
 static bool
-chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows)
+chain_one(PlannerInfo *root, SiftAggJoinShape *sh, bool *joined, bool rows, bool has_raising)
 {
 	for (int e = 0; e < sh->nd; e++)
 		for (int d = 0; d < sh->nd && !joined[e]; d++)
 		{
 			Path	   *path;
 
-			if (d == e || joined[d] || unplaced_fact_join(root, sh, &sh->dim[e]) || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
+			if (d == e || joined[d] || (has_raising && sh->dim[e].mode == SAGG_J_SEMI_EQUI) ||
+				unplaced_fact_join(root, sh, &sh->dim[e]) || !(chainable_dim(&sh->dim[e]) || scoping_dim(&sh->dim[e])) || !chainable_dim(&sh->dim[d]) || sh->dim[d].nkeys == 0 || !keys_within(&sh->dim[e], &sh->dim[d]) ||
 				(path = cheaper_join(root, sh, &sh->dim[e], &sh->dim[d], rows)) == NULL)
 				continue;
 			if (!scoping_dim(&sh->dim[e]))
@@ -727,9 +729,12 @@ void
 sift_agg_join_chain_dims(PlannerInfo *root, SiftAggJoinShape *sh, bool rows)
 {
 	bool		joined[SIFT_STAR_MAX_DIMS] = {0};
+	bool		has_raising = false;
 	int			n = 0;
 
-	while (chain_one(root, sh, joined, rows))
+	for (int r = 0; r < sh->nd && !has_raising; r++)
+		has_raising = sift_agg_join_dim_quals_raise(root, sh->dim[r].rels);
+	while (chain_one(root, sh, joined, rows, has_raising))
 		;
 	for (int i = 0; i < sh->nd; i++)
 		if (!joined[i])

@@ -54,6 +54,8 @@ typedef struct SiftAggXDim
 	bool		probed;			/* ... read by probes of the sub-select for the keys of the fact rows */
 	int			nkeys;
 	uint32		null_safe;		/* bit k: key k compares IS NOT DISTINCT FROM (NULL matches NULL) */
+	uint32		guard_dims;		/* bit g: quiet emptying dim g must hold rows before this dim runs */
+	uint32		guard_any_row;	/* bit g: any tuple from guard dim g (even NULL key) suffices */
 	int			fatt[SIFT_STAR_MAX_KEYS];	/* the attribute of the index each key is of the fact table (fsrc SAGG_SRC_ATTR) */
 	Oid			ftype[SIFT_STAR_MAX_KEYS];
 	SiftAggSrc	fsrc[SIFT_STAR_MAX_KEYS];	/* where the probing side has the key: a column of the index, the element of the unnest (fslot: its column) or a payload column of an earlier dimension (fdim, fslot) */

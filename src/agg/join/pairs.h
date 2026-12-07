@@ -54,6 +54,15 @@ extern bool sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out,
 extern bool sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels);
 /* Every PG path of out executes the single base relation dim_rels strictly first and in full before any other relation */
 extern bool sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rels);
+typedef struct SiftAggGuardDim
+{
+	Relids		rels;
+	SiftAggJoinMode mode;
+	bool		has_on;
+} SiftAggGuardDim;
+/* Every PG path of out executes dim_rels either first or guarded by the same bitmask of quiet emptying dimensions; sets *guards and *any_row_guards */
+extern bool sift_agg_join_dim_guards(PlannerInfo *root, RelOptInfo *out, Relids dim_rels, const SiftAggGuardDim *dims, int nd, int nmain, uint32 *guards, uint32 *any_row_guards);
+extern bool sift_agg_join_shape_dim_guards(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinShape *sh, int d, uint32 *guards, uint32 *any_row_guards);
 /* No key, ON clause or condition of the join of a row Top-N may raise: the scan skips the rows of the granules past its bound; else the refusal of p */
 extern bool sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh);
 

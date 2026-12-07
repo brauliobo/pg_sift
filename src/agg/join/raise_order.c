@@ -842,25 +842,26 @@ sift_agg_join_dim_always_read(PlannerInfo *root, RelOptInfo *out, Relids dim_rel
 }
 
 static bool
-dim_quals_raise_unsafe(PlannerInfo *root, RelOptInfo *out, const SiftAggJoinDim *jd)
+dim_quals_raise_unsafe(AggPlan *p, const SiftAggJoinShape *sh, int d)
 {
+	const SiftAggJoinDim *jd = &sh->dim[d];
 	int			r = -1;
 
-	if (!sift_agg_join_dim_quals_raise(root, jd->rels))
+	if (!sift_agg_join_dim_quals_raise(p->root, jd->rels))
 		return false;
 	if (bms_membership(jd->rels) == BMS_SINGLETON)
-		return !sift_agg_join_dim_always_read(root, out, jd->rels);
-	if (eclasses_raise(root, jd->rels))
+		return !sift_agg_join_shape_dim_guards(p->root, p->out, sh, d, &p->xseed->dim[d].guard_dims, &p->xseed->dim[d].guard_any_row);
+	if (eclasses_raise(p->root, jd->rels))
 		return true;
 	while ((r = bms_next_member(jd->rels, r)) >= 0)
 	{
-		RelOptInfo *rel = r < root->simple_rel_array_size ? root->simple_rel_array[r] : NULL;
+		RelOptInfo *rel = r < p->root->simple_rel_array_size ? p->root->simple_rel_array[r] : NULL;
 		Relids		one;
 
-		if (rel == NULL || !rel_raises(root, rel, jd->rels))
+		if (rel == NULL || !rel_raises(p->root, rel, jd->rels))
 			continue;
 		one = bms_make_singleton(r);
-		if (!(sift_agg_join_dim_always_read(root, out, one) && path_always_read_first(jd->path, one, false)))
+		if (!(sift_agg_join_dim_always_read(p->root, p->out, one) && path_always_read_first(jd->path, one, false)))
 			return true;
 	}
 	return false;
@@ -972,7 +973,7 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 
 	for (int d = 0; d < sh->nd; d++)
 	{
-		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p->root, p->out, &sh->dim[d])) ||
+		raises |= raising_unordered(p->root, sh->dim[d].on) || (!sift_star_preserves_dim(sh->dim[d].mode) && dim_quals_raise_unsafe(p, sh, d)) ||
 			(sift_star_filters(sh->dim[d].mode) && agg_rinfos_may_raise(sh->dim[d].on));
 		if (!sift_star_preserves_dim(sh->dim[d].mode) && dim_raises(&sh->dim[d]))
 			for (int j = 0; j < sh->nd; j++)

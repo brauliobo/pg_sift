@@ -58,6 +58,8 @@ typedef struct StarDim
 	bool		limited;		/* a sub-select with LIMIT or OFFSET: it must fit twice over (sift_agg_dim_rel_readable_lim) */
 	double		span;			/* SiftAggXDim.span */
 	bool		sparse;			/* SiftAggXDim.sparse */
+	uint32		guard_dims;
+	uint32		guard_any_row;
 	int			nkeys;
 	const Var  *fvar[SIFT_STAR_MAX_KEYS];
 	const Var  *dvar[SIFT_STAR_MAX_KEYS];
@@ -223,6 +225,8 @@ seed_dims(AggPlan *p, StarDim *dims, int nd)
 		}
 		xd->span = dims[d].span;
 		xd->sparse = dims[d].sparse;
+		xd->guard_dims = dims[d].guard_dims;
+		xd->guard_any_row = dims[d].guard_any_row;
 		p->dim_rels = lappend(p->dim_rels, dims[d].rel);
 	}
 	p->xseed = x;
@@ -397,6 +401,7 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	StarDim		dims[SIFT_STAR_MAX_DIMS] = {0};
 	const int	nd = bms_num_members(base) - 1;
 	const uint64 budget = sift_agg_star_budget(nd);
+	SiftAggGuardDim gdims[SIFT_STAR_MAX_DIMS];
 	StarStmt	stmt = {dims, nd, goal, input_rel->rows};
 	double		guess;
 	int			n = 0,
@@ -419,9 +424,11 @@ try_fact(PlannerInfo *root, RelOptInfo *input_rel, Relids base, RelOptInfo *outp
 	if (sift_agg_join_fact_probed_raises(root, output_rel, goal->cut, fact))
 		return;
 	for (int d = 0; d < nd; d++)
+		gdims[d] = (SiftAggGuardDim) {.rels = dims[d].rel->relids,.mode = dims[d].left ? SAGG_J_LEFT_EQUI : SAGG_J_INNER_EQUI,.has_on = false};
+	for (int d = 0; d < nd; d++)
 		if (dims[d].nkeys == 0 ||
 			(sift_agg_join_dim_quals_raise(root, dims[d].rel->relids) &&
-			 !sift_agg_join_dim_always_read(root, output_rel, dims[d].rel->relids)))
+			 !sift_agg_join_dim_guards(root, output_rel, dims[d].rel->relids, gdims, nd, nd, &dims[d].guard_dims, &dims[d].guard_any_row)))
 			return;
 		else if (!dim_fits(root, &dims[d], budget))
 		{
