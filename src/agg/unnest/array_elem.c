@@ -123,6 +123,8 @@ length_leaf(const AggPlan *p, const Expr *arg, int lane)
 
 	if (!IsA(arg, Var) || v->varno != p->rel->relid || v->varlevelsup != 0 || v->varattno <= 0)
 		return -1;
+	if (p->index == NULL)
+		return v->varattno == e->attno && lane == 1 ? e->group_leaf : -1;
 	for (int a = 1; a <= p->index->ncolumns; a++)
 		if (p->index->indexkeys[a - 1] == v->varattno)
 		{
@@ -154,7 +156,7 @@ length_vars(Node *n, AggPlan *p)
 Expr *
 sift_agg_unnest_length_vars(AggPlan *p, Expr *qual)
 {
-	if (p->index == NULL || p->xseed == NULL || !p->xseed->unnest || p->xseed->elem.fn != SAGG_E_UNNEST || p->xseed->elem.group_leaf < 0)
+	if (p->xseed == NULL || !p->xseed->unnest || p->xseed->elem.fn != SAGG_E_UNNEST || p->xseed->elem.group_leaf < 0)
 		return qual;
 	return (Expr *) length_vars((Node *) qual, p);
 }

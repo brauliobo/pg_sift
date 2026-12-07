@@ -44,6 +44,11 @@ typedef enum SiftWinFuncKind
 	SWIN_LAG,
 	SWIN_LEAD,
 	SWIN_FIRST_VALUE,
+	SWIN_LAST_VALUE,
+	SWIN_NTH_VALUE,
+	SWIN_NTILE,
+	SWIN_PERCENT_RANK,
+	SWIN_CUME_DIST,
 	SWIN_COUNT_STAR,
 	SWIN_COUNT,
 	SWIN_SUM,
@@ -51,6 +56,40 @@ typedef enum SiftWinFuncKind
 	SWIN_MIN,
 	SWIN_MAX
 } SiftWinFuncKind;
+
+typedef enum SiftWinFrameMode
+{
+	SWIN_FRAME_RANGE = 0,
+	SWIN_FRAME_ROWS,
+	SWIN_FRAME_GROUPS
+} SiftWinFrameMode;
+
+typedef enum SiftWinBoundKind
+{
+	SWIN_BND_UNBOUNDED_PRECEDING = 0,
+	SWIN_BND_OFFSET_PRECEDING,
+	SWIN_BND_CURRENT_ROW,
+	SWIN_BND_OFFSET_FOLLOWING,
+	SWIN_BND_UNBOUNDED_FOLLOWING
+} SiftWinBoundKind;
+
+typedef enum SiftWinExcludeKind
+{
+	SWIN_EXCL_NONE = 0,
+	SWIN_EXCL_CURRENT_ROW,
+	SWIN_EXCL_GROUP,
+	SWIN_EXCL_TIES
+} SiftWinExcludeKind;
+
+typedef struct SiftWinFrame
+{
+	SiftWinFrameMode mode;
+	SiftWinBoundKind start_kind;
+	SiftWinBoundKind end_kind;
+	SiftWinExcludeKind exclude;
+	int64		start_off;
+	int64		end_off;
+} SiftWinFrame;
 
 typedef enum SiftWinMode
 {
@@ -92,11 +131,16 @@ typedef union SiftWinVal
 typedef struct SiftWinFuncSpec
 {
 	SiftWinFuncKind kind;
-	SiftVecType arg_type;		/* SVEC_I32, SVEC_I64 or SVEC_F64 of the argument column; unused by the ranks and COUNT(*) */
+	SiftVecType arg_type;		/* vector type of the argument column; unused by ranks, COUNT(*), PERCENT_RANK, CUME_DIST */
 	bool		range_frame;	/* COUNT .. MAX: RANGE (the default with an ORDER BY) and not ROWS; needs n_ord > 0 */
 	uint32		offset;			/* LAG, LEAD: the offset (1 where the SQL has none), 0 .. SIFT_WIN_MAX_OFFSET */
 	bool		has_default;	/* LAG, LEAD: default_val is the value of a row outside the partition, NULL otherwise */
 	SiftWinVal	default_val;
+	bool		nth_const;		/* NTILE, NTH_VALUE: constant/param n is in nth_null / nth_val (else from batch arg/arg2) */
+	bool		nth_null;
+	int64		nth_val;
+	uint32		arg_typid;		/* PostgreSQL type OID when arg_type is SVEC_STRVIEW / SVEC_DATUM / SVEC_NUM* */
+	int16		arg_scale;		/* numeric scale for SVEC_NUM64 / SVEC_NUM128 */
 } SiftWinFuncSpec;
 
 typedef struct SiftWinTopK
@@ -114,6 +158,8 @@ typedef struct SiftWindowSpec
 	uint16		n_funcs;
 	SiftWinFuncSpec funcs[SIFT_WIN_MAX_FUNCS];
 	SiftWinTopK topk;
+	bool		has_frame;
+	SiftWinFrame frame;
 	uint64		offset;			/* rows skipped before the first one emitted */
 	uint64		limit;			/* rows emitted, SIFT_WIN_NO_LIMIT for all: the source is not read past them */
 } SiftWindowSpec;
@@ -124,6 +170,7 @@ typedef struct SiftWinBatch
 	const SiftVec *part[SIFT_WIN_MAX_KEYS];
 	const SiftVec *ord[SIFT_WIN_MAX_KEYS];
 	const SiftVec *arg[SIFT_WIN_MAX_FUNCS];	/* the argument column of each function that has one, NULL for the others */
+	const SiftVec *arg2[SIFT_WIN_MAX_FUNCS];	/* NTH_VALUE: non-constant second argument column, NULL when constant */
 	const uint64 *tag;			/* a number per row, given back with it (the row of the input, a row id): NULL = none */
 	const uint64 *mask;			/* the rows taken, NULL = all n */
 } SiftWinBatch;
@@ -133,6 +180,7 @@ typedef struct SiftWinRow
 	uint64		tag;
 	uint64		part_idx;		/* the row's place in its partition, from 0 */
 	uint16		res_nulls;
+	uint16		res_nans;
 	SiftWinVal	res[FLEXIBLE_ARRAY_MEMBER];
 } SiftWinRow;
 

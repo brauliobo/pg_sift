@@ -89,6 +89,7 @@ extern const SiftTableFormatOps *sift_tbl_ops_for_new(void);
 
 extern const TableAmRoutine *sift_tbl_routine(void);
 extern bool sift_tbl_is_table(Relation rel);
+extern bool sift_tbl_is_f2(Relation rel);
 
 static inline Datum
 sift_tbl_slot_getattr(Relation rel, TupleTableSlot *slot, int attnum, bool *isnull)

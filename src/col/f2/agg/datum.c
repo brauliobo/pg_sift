@@ -79,17 +79,17 @@ sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyva
 }
 
 static Datum
-int_datum(const AggCol *c, int64 i, MemoryContext cx)
+int_datum(const SiftColDef *def, int16 typlen, int64 i, MemoryContext cx)
 {
-	if (c->def->type == SIFT_COLT_NUMERIC)
+	if (def->type == SIFT_COLT_NUMERIC)
 	{
 		MemoryContext old = MemoryContextSwitchTo(cx);
-		Datum		d = sift_col_key_numeric(c->def->scale, i);
+		Datum		d = sift_col_key_numeric(def->scale, i);
 
 		MemoryContextSwitchTo(old);
 		return d;
 	}
-	switch (c->typlen)
+	switch (typlen)
 	{
 		case 1:
 			return CharGetDatum((char) i);
@@ -102,12 +102,12 @@ int_datum(const AggCol *c, int64 i, MemoryContext cx)
 	}
 }
 
-static bool
-table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *d)
+bool
+sift_f2_table_datum(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d)
 {
 	if (cv->isnull[r])
 	{
-		if (c->def->type != SIFT_COLT_NUMERIC || !nan_cell(cv, r))
+		if (def->type != SIFT_COLT_NUMERIC || !nan_cell(cv, r))
 			return false;
 		*d = numeric_exception(cv, r, cx);
 		return true;
@@ -115,18 +115,25 @@ table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *
 	switch (cv->kind)
 	{
 		case SIFT_CELL_INT:
-			*d = int_datum(c, cv->i[r], cx);
+			*d = int_datum(def, typlen, cv->i[r], cx);
 			break;
 		case SIFT_CELL_F8:
-			*d = c->typid == FLOAT4OID ? Float4GetDatum((float4) cv->f[r]) : Float8GetDatum(cv->f[r]);
+			*d = typid == FLOAT4OID ? Float4GetDatum((float4) cv->f[r]) : Float8GetDatum(cv->f[r]);
 			break;
 		default:
-			if (c->bare && !(cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB))
-				*d = sift_f2_bare_datum_of(c->typid, cv->s[r], cv->slen[r], cx);
+			if (bare && !(cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB))
+				*d = sift_f2_bare_datum_of(typid, cv->s[r], cv->slen[r], cx);
 			else
 				*d = PointerGetDatum(memcpy(MemoryContextAlloc(cx, cv->slen[r]), cv->s[r], cv->slen[r]));
+			break;
 	}
 	return true;
+}
+
+static bool
+table_datum(const AggCol *c, const ColView *cv, int r, MemoryContext cx, Datum *d)
+{
+	return sift_f2_table_datum(c->def, c->typid, c->typlen, c->bare, cv, r, cx, d);
 }
 
 static bool

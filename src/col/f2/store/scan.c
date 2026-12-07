@@ -85,14 +85,6 @@ index_pending(SiftStoreScan *s, const SiftPartitionEntry *e)
 
 /* ---- a granule ---- */
 
-static bool
-in_bridge(const SiftTidBridge *br, uint64 tid)
-{
-	float4		score;
-
-	return sift_tidbridge_probe_tid(br, tid, &score) != SIFT_TIDPROBE_NO;
-}
-
 /* the rows of the loaded granule as a batch; false when no row is left */
 static bool
 granule_batch(SiftStorePart *p, SiftF2Batch *b)
@@ -109,6 +101,7 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	uint32		live = 0;
 	int			any = 0,
 				nsparse;
+	float4	   *bscores = NULL;
 
 	memset(r->live, 0, sizeof(r->live));
 	memset(r->maybe, 0, sizeof(r->maybe));
@@ -140,13 +133,19 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 		{
 			sift_store_ensure_want_chunks(p, NULL, true);
 			r->tids = sift_f2_gbuf_tids(r->gb);
+			if (s->o->bridge != NULL && s->o->bridge->scores != NULL)
+				bscores = MemoryContextAllocZero(r->gcx, SIFT_GRANULE_ROWS * sizeof(float4));
 			for (int w = 0; w * 64 < n; w++)
 				for (uint64 bits = candidates[w]; bits != 0; bits &= bits - 1)
 				{
 					const int	row = w * 64 + pg_rightmost_one_pos64(bits);
+					float4		score = 0;
 
-					if (!s->vis->row(p, (uint16) row) || (s->o->bridge != NULL && !in_bridge(s->o->bridge, r->tids[row])))
+					if (!s->vis->row(p, (uint16) row) ||
+						(s->o->bridge != NULL && sift_tidbridge_probe_tid(s->o->bridge, r->tids[row], &score) == SIFT_TIDPROBE_NO))
 						candidates[w] &= ~(UINT64CONST(1) << (row & 63));
+					else if (bscores != NULL)
+						bscores[row] = score;
 				}
 			pdel_checked = true;
 		}
@@ -177,7 +176,7 @@ granule_batch(SiftStorePart *p, SiftF2Batch *b)
 	nsparse = sift_store_extract_sparse_rows(keep, (uint32) any, n, sparse_rows);
 	sift_store_scan_load_views(p, s->out_want, keep, nsparse > 0 ? sparse_rows : NULL, nsparse);
 	sift_store_scan_refuse_unsure(p);
-	*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.maybe = r->maybe,.n = n};
+	*b = (SiftF2Batch) {.views = r->views,.tid = r->tids,.live = r->live,.scores = bscores,.maybe = r->maybe,.n = n};
 	return true;
 }
 

@@ -29,11 +29,25 @@ typedef struct AggBind
 	const char *member;
 } AggBind;
 
+typedef enum PreaggQualKind
+{
+	PQ_PRED = 0,
+	PQ_AND,
+	PQ_OR
+} PreaggQualKind;
+
 typedef struct SiftPreaggQual
 {
+	PreaggQualKind kind;
 	SiftColPred pred;
 	SiftColValue val;
+	SiftColValue *vals;
 	Oid			type;
+	int			attno;			/* > 0: plain table/index column; <= 0: JSONB path */
+	bool		is_jint;
+	int			leaf_id;		/* index in PartBind.qual_dim for PQ_PRED */
+	struct SiftPreaggQual *kids;
+	int			nkids;
 } SiftPreaggQual;
 
 /* What the statement makes of the cubes of one part: the cube that holds it and where each key, aggregate and predicate is in it */
@@ -47,10 +61,12 @@ typedef struct PartBind
 	int			key_dim[SIFT_AGG_MAX_KEYS];
 	AggBind    *agg;
 	int		   *pred_dim;		/* the dimension a predicate is on, -1: none, or the cube cannot test it */
-	int		   *qual_dim;
+	int		   *qual_dim;		/* per qual leaf: dimension in the cube, -1: none */
 	int		   *fcol_dim;		/* [nfcols]: the dimension a column of the FILTER clauses is, -1: one no clause reads */
 	const SiftPreaggQual *quals;
 	int			nquals;
+	int			nqual_leaves;
+	const int  *first;			/* attno -> first leaf in host schema */
 	SiftKeyDict dict[SIFT_PREAGG_MAX_DIMS];
 	SiftKeyDict *dist_dict;		/* [naggs]: of a distinct count of strings, the dictionary of the part that names its set */
 	Relation	rel;
@@ -64,9 +80,11 @@ typedef struct PartBind
 
 extern bool sift_agg_preagg_row_dim(const SiftColDef *d);
 extern bool sift_agg_preagg_path_count(const SiftAggCol *arg, const SiftColDef *d);
-extern bool sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q);
+extern bool sift_agg_preagg_compile_qual(const Node *clause, SiftPreaggQual *q, int *nleaves);
 extern int sift_agg_preagg_bind_preds(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_preds_answerable(const PartBind *pb, const SiftF2GranOffer *o);
+extern bool sift_agg_preagg_quals_exact(const PartBind *pb, const SiftF2GranOffer *o, const SiftGranuleHeader **hdr);
+extern bool sift_agg_preagg_quals_patched(const PartBind *pb, const SiftF2GranOffer *o);
 extern bool sift_agg_preagg_leaf_exact(const PartBind *pb, const SiftF2GranOffer *o, int leaf, const SiftGranuleHeader **hdr);
 extern bool sift_agg_preagg_bind_map(const SiftAggSpec *spec, const int *agg_leaf, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, PartBind *pb);
 extern bool sift_agg_preagg_fold_map(SiftAggPreagg *pa, const SiftAggSpec *spec, const PartBind *pb, const SiftF2GranOffer *o, const SiftPreaggGran *gran);

@@ -25,7 +25,8 @@ sift_f2_agg_scan_nan_leaves(const AggScan *s, int nleaves)
 	bool	   *nan_ok = palloc0(Max(nleaves, 1) * sizeof(bool));
 
 	for (int i = 0; i < s->ncols; i++)
-		nan_ok[s->cols[i].leaf] = s->cols[i].nan_ok;
+		if (s->cols[i].leaf >= 0)
+			nan_ok[s->cols[i].leaf] = s->cols[i].nan_ok;
 	return nan_ok;
 }
 
@@ -79,14 +80,16 @@ sift_f2_agg_scan_table_morsels(AggScan *s, Relation rel, const SiftStoreQuals *q
 	SiftF2Store *store = sift_f2_store_open(rel);
 	SiftStoreScanOpts *o = palloc(sizeof(SiftStoreScanOpts));
 
+	int			nleaves;
+
 	SIFT_INVARIANT(!quals->recheck, "sift: an aggregate scan of a table with a qual its store does not decide exactly (core/store/table_qual.c)");
 	s->host = rel;
 	s->is_table = true;
 	s->rows_rel = rel;
 	s->rows_snap = snap;
 	sift_f2_agg_scan_setup(s, store->schema->cols, store->att_first, star);
-	s->leaves = sift_f2_agg_scan_leaves(s);
-	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = s->ncols,
+	s->leaves = sift_f2_agg_scan_leaves(s, &nleaves);
+	*o = (SiftStoreScanOpts) {.rel = rel,.store = store,.snap = snap,.preds = quals->preds,.npreds = quals->npreds,.leaves = s->leaves,.nleaves = nleaves,
 		.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols),.grans = &s->grans,.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range};
 	table_merge_ext(s->spec, rel, store, o);
 	table_set_bound(s, o);
@@ -195,10 +198,9 @@ sift_f2_agg_scan_table_run(AggScan *s, Relation rel, const SiftStoreQuals *quals
 	s->rows_snap = snap;
 	sift_f2_agg_scan_setup(s, store->schema->cols, store->att_first, star);
 	reads = use_quals->possible && (s->pipe == NULL || !sift_agg_star_joins_none(star));
-	o.leaves = sift_f2_agg_scan_leaves(s);
+	o.leaves = sift_f2_agg_scan_leaves(s, &o.nleaves);
 	o.zones = sift_f2_agg_zone_tests(s->spec, rel, star, &o.nzones, s->stats);
 	table_merge_ext(s->spec, rel, store, &o);
-	o.nleaves = s->ncols;
 	o.nan_leaves = sift_f2_agg_scan_nan_leaves(s, store->ncols);
 	o.dict_leaves = s->rows != NULL ? table_dict_leaves(s, store->ncols) : NULL;
 	o.tids_unneeded = s->rows == NULL && !s->members && !s->spec->tid_range;

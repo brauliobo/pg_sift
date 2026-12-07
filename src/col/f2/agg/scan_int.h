@@ -152,6 +152,7 @@ struct SiftAggScan
 	SiftStoreScan *store_scan;	/* the same for a sift_table, which has no index to scan */
 	bool		unsatisfiable;	/* a sift_table whose quals no row satisfies */
 	int		   *leaves;
+	int			nleaves;
 	SiftAggRecheck recheck;		/* a fold: whether the heap keeps a row the stored values could not decide */
 	void	   *recheck_arg;
 	int			nstore;			/* a fold: the columns that are a column of the index; the others (the score) are the caller's */
@@ -189,7 +190,7 @@ typedef struct F2MorselCursor
 
 /* source.c: the next unit the participant takes, its ref and in *g its granule in the ref; NULL when every unit is taken */
 extern const SiftParPartRef *sift_f2_agg_morsel_next(F2MorselCursor *c, const SiftSourceParState *par, uint32 *g);
-extern int *sift_f2_agg_scan_leaves(const AggScan *s);
+extern int *sift_f2_agg_scan_leaves(const AggScan *s, int *nleaves);
 /* The place among the scan's columns of the first sort column of a row Top-N, -1 when the sort key is computed from a column (a date bin) and no column of the scan holds its values */
 extern int sift_f2_agg_rows_bound_leaf(const AggScan *s);
 /* Per column of the scan: a text the sink takes as the codes of a granule's dictionary when the chunk has one */
@@ -234,6 +235,8 @@ extern void sift_f2_agg_refuse_nans(const AggScan *s);
 extern void sift_f2_agg_fill_datum(AggCol *c, const ColView *views, int off, int n, MemoryContext cx, const uint64 *mask);
 /* The datum of row r of the column of an index whose head leaf (then its lanes) head is; false for a NULL */
 extern bool sift_f2_index_datum(const SiftColDef *def, Oid typid, int16 typlen, bool typbyval, const ColView *head, int r, MemoryContext cx, Datum *d);
+/* The datum of row r of the column of a sift_table; false for a NULL */
+extern bool sift_f2_table_datum(const SiftColDef *def, Oid typid, int16 typlen, bool bare, const ColView *cv, int r, MemoryContext cx, Datum *d);
 /* the values of the exceptions of the rows the batch keeps; the rows whose cast raises, NULL: none */
 /* jsonb_typeof of the key of a leaf: the name of the type each row's chunk keeps (a value of the leaf's own type, an exception's tag, a JSON null), NULL for a row with no value for the key */
 /* col/f2/agg/member.c: the member a column reads by a path, of a map found by its key in the elements of each row; the rows the batch keeps whose cast raises, NULL: none */

@@ -705,7 +705,7 @@ sift_f2_agg_fill_cols(AggScan *s, const ColView *views, const uint64 *tid, const
 	for (int i = 0; i < s->ncols; i++)
 	{
 		AggCol	   *c = &s->cols[i];
-		const ColView *cv = &views[c->leaf];
+		const ColView *cv = c->leaf >= 0 ? &views[c->leaf] : NULL;
 
 		if (c->lane)
 			continue;

@@ -23,7 +23,7 @@ sift_f2s_granule_cells(SiftF2ScopeParts *p, SiftF2ScopeSlot *s, uint32 g, const 
 	v = sift_granule_open_part(p->rel, part, rec, gd.data_len, &gd);
 	for (int j = 0; j < nleaves; j++)
 	{
-		const SiftColDef *d = &sift_col_rel(p->rel)->schema->cols[leaves[j]];
+		const SiftColDef *d = &sift_f2_store_open(p->rel)->schema->cols[leaves[j]];
 		const int	n = gd.nrows;
 		int64	   *iv = d->store == SIFT_COLS_INT ? palloc(n * sizeof(int64)) : NULL;
 		double	   *fv = d->store == SIFT_COLS_F4 || d->store == SIFT_COLS_F8 ? palloc(n * sizeof(double)) : NULL;

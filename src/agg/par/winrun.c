@@ -10,6 +10,7 @@
 #include "agg/par/winpart.h"
 #include "agg/par/winrun.h"
 #include "agg/par/winspill.h"
+#include "agg/win/frame.h"
 #include "agg/batch.h"
 #include "core/memtrack.h"
 #include "core/par/morsel.h"
@@ -102,7 +103,8 @@ sift_agg_par_win_wanted(const SiftAggWindowSpec *spec, const SiftAggInput *in)
 {
 	const SiftWindowSpec *win = &spec->win;
 
-	if (spec->winx != NULL || !spec->partsort || win->mode != SWIN_MODE_WINDOW || win->topk.active || win->n_part == 0 || sift_par_pool_threads() < 2)
+	if (spec->winx != NULL || !spec->partsort || win->mode != SWIN_MODE_WINDOW || win->topk.active ||
+		sift_win_needs_frame_buf(win) || win->n_part == 0 || sift_par_pool_threads() < 2)
 		return false;
 	for (int k = 0; k < win->n_part; k++)
 		if (in->col[spec->part_slot[k]].type != SVEC_I32 && in->col[spec->part_slot[k]].type != SVEC_I64)

@@ -539,7 +539,7 @@ compile_on(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOp
 		if (mode != SCOPE_SCAN && p->scope->exec != NULL && compile_target(p, extra, out) && sift_agg_scope_semi_ok(p) &&
 			(like == NULL || sift_agg_scope_alike(like, p)))
 			ok = true;
-		else if (mode != SCOPE_SUMMARY && (p->index != NULL || p->leaf != NULL))
+		else if (mode != SCOPE_SUMMARY)
 		{
 			reset_spec(p, ord);
 			ok = compile_scan(p, extra, out) && sift_agg_scope_semi_ok(p) && (like == NULL || sift_agg_scope_alike(like, p));
@@ -649,7 +649,7 @@ topk_fetch_key(ScopePlan *p)
 		const int	col = ix->relam == BTREE_AM_OID && ix->unique && ix->immediate && !ix->hypothetical && ix->indpred == NIL && ix->nkeycolumns == 1 &&
 			v.varattno > 0 && bms_is_member(v.varattno, p->fact->notnullattnums) && is_int(get_atttype(relid, v.varattno)) ? sift_agg_scope_index_col(p, &v) : -1;
 
-		if (col > 0 && p->ops->leaf_holds(RelationGetRelid(p->irel), false, col, sift_agg_class(get_atttype(relid, v.varattno))))
+		if (col > 0 && p->ops->leaf_holds(RelationGetRelid(p->irel), p->index == NULL, col, sift_agg_class(get_atttype(relid, v.varattno))))
 		{
 			p->spec.fetch_index = ix->indexoid;
 			p->spec.fetch_col = col;
@@ -683,7 +683,7 @@ topk_output(ScopePlan *p, const PathTarget *target)
 
 			if (dwhat == -1)
 			{
-				if (!IsA(e, Var) || v->varno != p->fact->relid || v->varlevelsup != 0 || v->varattno <= 0 || p->index == NULL)
+				if (!IsA(e, Var) || v->varno != p->fact->relid || v->varlevelsup != 0 || v->varattno <= 0)
 					return false;
 				what = SCOPE_COL_HEAP;
 				fetch = true;
@@ -731,12 +731,7 @@ topk_why(ScopePlan *p, bool ok, const char *why)
 }
 
 static bool
-topk_keys_ok(const ScopePlan *p)
-{
-	if (!p->spec.key_array)
-		return true;
-	return !IsA(p->key_expr, Const) || sift_agg_scope_const_keys((const Const *) p->key_expr) <= SCOPE_TOPK_MAX_KEYS;
-}
+topk_keys_ok(const ScopePlan *p) { return !p->spec.key_array || !IsA(p->key_expr, Const) || sift_agg_scope_const_keys((const Const *) p->key_expr) <= SCOPE_TOPK_MAX_KEYS; }
 
 static bool
 compile_topk(ScopePlan *p, const PathTarget *target)
@@ -770,6 +765,28 @@ compile_topk(ScopePlan *p, const PathTarget *target)
  * child of the node, for a snapshot the summary does not count exactly. The child is a sorted path of the ordered relation, which create_ordered_paths filled from the paths of the join: the input
  * relation lists paths that add_path freed there.
  */
+static bool
+try_topk_path(ScopePlan *p, PlannerInfo *root, RelOptInfo *out, PathTarget *target)
+{
+	CustomPath *cp;
+	Path	   *join;
+
+	if (!compile_topk(p, target) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
+		return false;
+	cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_scope_path_methods, 0, 0,
+		p->spec.limit > 0 ? p->spec.limit : join->rows, root->sort_pathkeys, NIL, list_make1(join));
+	cp->path.pathtarget = target;
+	sift_agg_scope_read_price(p, &cp->path);
+	sift_agg_scope_out_price(p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);
+	p->spec.once = p->once;
+	cp->custom_private = list_make5(list_make1(sift_agg_scope_spec_pack(&p->spec)), p->fact_tlist, NIL, sift_agg_scope_exprs(p), sift_agg_spec_pack(&p->scan_spec));
+	sift_agg_force_price(&cp->path);
+	add_path(out, &cp->path);
+	if (!list_member_ptr(out->pathlist, cp))
+		add_path(out, join);
+	return true;
+}
+
 void
 sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out)
 {
@@ -793,26 +810,14 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 				!sift_agg_scope_pairs_ok(&p) || !sift_agg_scope_pairs_joined(&p) || p.outer || p.pairs->joininfo != NIL ||
 				(nr > 2 && !sift_agg_scope_topk_find_dims(&p, brels, target)))
 				continue;
+			if (table_usable(&p) && try_topk_path(&p, root, out, target))
+				return;
+			p.table_opfamily = NULL;
 			foreach_ptr(IndexOptInfo, ix, p.fact->indexlist)
 			{
-				CustomPath *cp;
-				Path	   *join;
-
 				p.index = ix;
-				if (!index_usable(&p, ix) || !compile_topk(&p, target) || (join = sift_agg_scope_take_child(out, root->limit_tuples)) == NULL)
-					continue;
-				cp = (CustomPath *) sift_agg_make_path(out, &sift_agg_scope_path_methods, 0, 0,
-					p.spec.limit > 0 ? p.spec.limit : join->rows, root->sort_pathkeys, NIL, list_make1(join));
-				cp->path.pathtarget = target;
-				sift_agg_scope_read_price(&p, &cp->path);
-				sift_agg_scope_out_price(&p, Min(cp->path.rows, SCOPE_TOPK_MAX), &cp->path);
-				p.spec.once = p.once;
-				cp->custom_private = list_make5(list_make1(sift_agg_scope_spec_pack(&p.spec)), p.fact_tlist, NIL, sift_agg_scope_exprs(&p), sift_agg_spec_pack(&p.scan_spec));
-				sift_agg_force_price(&cp->path);
-				add_path(out, &cp->path);
-				if (!list_member_ptr(out->pathlist, cp))
-					add_path(out, join);
-				return;
+				if (index_usable(&p, ix) && try_topk_path(&p, root, out, target))
+					return;
 			}
 			why = why != NULL ? why : p.why;
 		}
@@ -821,12 +826,7 @@ sift_agg_scope_topk_paths(const SiftScopeOps *scope, PlannerInfo *root, RelOptIn
 
 /* The keys of a route are integers: one, or an array of them */
 static bool
-int_keys(const Expr *keys)
-{
-	const Oid	t = exprType((const Node *) keys);
-
-	return is_int(type_is_array(t) ? get_element_type(t) : t);
-}
+int_keys(const Expr *keys) { const Oid t = exprType((const Node *) keys); return is_int(type_is_array(t) ? get_element_type(t) : t); }
 
 /* The facts only need to be a plain table: the route prunes its granules, the joins of the plan still run */
 bool
@@ -854,18 +854,14 @@ sift_agg_scope_route_key(const SiftScopeOps *scope, PlannerInfo *root, RelOptInf
 }
 
 static void
-scope_refuse(const char *why, bool of_shape)
-{
-	if (why != NULL)
-		(of_shape ? sift_agg_arm_refused_by_shape : sift_agg_arm_refused_by) ("scope", AGG_REFUSE_SCOPE, why);
-}
+scope_refuse(const char *why, bool of_shape) { if (why != NULL) (of_shape ? sift_agg_arm_refused_by_shape : sift_agg_arm_refused_by) ("scope", AGG_REFUSE_SCOPE, why); }
 
 static bool
 compile_relation(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra, RelOptInfo *out, ScopeMode mode)
 {
 	RelOptInfo *rel = p->leaf == NULL ? p->fact : p->leaf;
 
-	if ((p->leaf != NULL || mode != SCOPE_SCAN) && table_usable(p) && compile_on(p, like, extra, out, p->leaf == NULL ? SCOPE_SUMMARY : mode))
+	if (table_usable(p) && compile_on(p, like, extra, out, mode))
 		return true;
 	p->table_opfamily = NULL;
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
@@ -881,10 +877,7 @@ compile_relation(ScopePlan *p, const ScopePlan *like, GroupPathExtraData *extra,
 }
 
 bool
-sift_agg_scope_compile_summary_rel(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out)
-{
-	return compile_relation(p, NULL, extra, out, SCOPE_SUMMARY);
-}
+sift_agg_scope_compile_summary_rel(ScopePlan *p, GroupPathExtraData *extra, RelOptInfo *out) { return compile_relation(p, NULL, extra, out, SCOPE_SUMMARY); }
 
 static List *
 compile_partitions(ScopePlan *p, List *leaves, GroupPathExtraData *extra, RelOptInfo *out, ScopeMode mode)

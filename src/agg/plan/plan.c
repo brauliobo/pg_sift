@@ -480,6 +480,8 @@ key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 	const Oid	typid = getBaseType(exprType((Node *) e));
 	const SiftAggRel rel = sift_agg_plan_rel(p);
 
+	if (sift_agg_score_col(p, e, k))
+		return true;
 	if ((p->xseed == NULL && sift_agg_json_group(&rel, e, k)) || sift_agg_read_of(p, e, false, k) || compile_bin(p, e, k) || sift_agg_derived_col(p, e, true, k) || sift_agg_pg_derived_col(p, e, true, k) ||
 		(typid == NUMERICOID && sift_agg_plan_column(p, e, true, k)))
 	{
@@ -493,16 +495,11 @@ key_of(AggPlan *p, Expr *source, SiftAggCol *k)
 static bool
 compile_key(AggPlan *p, Expr *source, SiftAggCol *k)
 {
-	if (!key_of(p, source, k))
-		return false;
-	return sift_agg_col_class(k) != SAGG_C_DATUM || sift_genkey_supported(getBaseType(k->typid));
+	return key_of(p, source, k) && (sift_agg_col_class(k) != SAGG_C_DATUM || sift_genkey_supported(getBaseType(k->typid)));
 }
 
 bool
-sift_agg_compile_sort_key(AggPlan *p, Expr *e, SiftAggCol *k)
-{
-	return key_of(p, e, k);
-}
+sift_agg_compile_sort_key(AggPlan *p, Expr *e, SiftAggCol *k) { return key_of(p, e, k); }
 
 static bool
 compile_keys(AggPlan *p, List *group_exprs)

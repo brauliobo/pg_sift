@@ -36,12 +36,7 @@
 #include "core/visibility/visibility.h"
 
 static const SiftCardStatsView *
-index_view(const IndexOptInfo *ix)
-{
-	if (ix == NULL || ix->hypothetical)
-		return NULL;
-	return sift_agg_rel_card_view(ix->indexoid, false);
-}
+index_view(const IndexOptInfo *ix) { return ix == NULL || ix->hypothetical ? NULL : sift_agg_rel_card_view(ix->indexoid, false); }
 
 #define SIFT_CORR_CLUSTERED	0.7		/* the |correlation| from which a column counts as following the order of the rows */
 #define SIFT_WORD_BYTES		sizeof(int64)
@@ -53,19 +48,18 @@ yao_share(double sel)
 	return sel >= 1.0 ? 1.0 : -expm1(sift_f2_granule_rows() * log1p(-sel));
 }
 
-/* |correlation| of the column of a Var with the order of the rows of the table, from its statistics; 0 without them. The first key column of a sorted store is the order itself, whatever
- * the sample of the statistics says of the heap order */
+/* |correlation| of the column of a Var with the order of the rows, from its statistics; 0 without them. strict_lead rejects non-leading columns on an ordered index whose heap order differs. */
 static double
-var_correlation(PlannerInfo *root, Node *var, AttrNumber lead_att)
+var_correlation(PlannerInfo *root, Node *var, AttrNumber lead_att, bool strict_lead)
 {
 	VariableStatData vd;
 	AttStatsSlot slot;
 	double		corr = 0;
 
-	if (lead_att < 0 || (lead_att > 0 && (!IsA(var, Var) || ((Var *) var)->varattno != lead_att)))
-		return 0.0;
-	if (lead_att > 0)
+	if (lead_att > 0 && IsA(var, Var) && ((Var *) var)->varattno == lead_att)
 		return 1.0;
+	if (lead_att < 0 || (strict_lead && lead_att > 0))
+		return 0.0;
 
 	examine_variable(root, var, 0, &vd);
 	if (HeapTupleIsValid(vd.statsTuple) && get_attstatsslot(&slot, vd.statsTuple, STATISTIC_KIND_CORRELATION, InvalidOid, ATTSTATSSLOT_NUMBERS))
@@ -80,7 +74,7 @@ var_correlation(PlannerInfo *root, Node *var, AttrNumber lead_att)
 double
 sift_agg_var_clustered(PlannerInfo *root, Node *var, AttrNumber lead_att)
 {
-	return Min(Max((var_correlation(root, var, lead_att) - SIFT_CORR_CLUSTERED) / (1.0 - SIFT_CORR_CLUSTERED), 0.0), 1.0);
+	return Min(Max((var_correlation(root, var, lead_att, true) - SIFT_CORR_CLUSTERED) / (1.0 - SIFT_CORR_CLUSTERED), 0.0), 1.0);
 }
 
 /* an operator that is an equality or an ordering comparison, by its estimator */
@@ -115,12 +109,13 @@ zone_answers(const Expr *clause)
  * no zone answers leaves every granule
  */
 static double
-clause_share(PlannerInfo *root, RestrictInfo *ri, AttrNumber lead_att)
+clause_share(PlannerInfo *root, RestrictInfo *ri, AttrNumber lead_att, bool strict_lead)
 {
 	const double sel = zone_answers(ri->clause) ? clause_selectivity(root, (Node *) ri, 0, JOIN_INNER, NULL) : 1.0;
 	List	   *vars = pull_var_clause((Node *) ri->clause, PVC_RECURSE_PLACEHOLDERS);
 	List	   *distinct = list_concat_unique(NIL, vars);
-	const double alpha = list_length(distinct) == 1 ? sift_agg_var_clustered(root, linitial(distinct), lead_att) : 0;
+	const double c = list_length(distinct) == 1 ? var_correlation(root, linitial(distinct), lead_att, strict_lead) : 0;
+	const double alpha = Min(Max((c - SIFT_CORR_CLUSTERED) / (1.0 - SIFT_CORR_CLUSTERED), 0.0), 1.0);
 
 	return alpha * sel + (1.0 - alpha) * yao_share(sel);
 }
@@ -198,15 +193,18 @@ sift_agg_reported_groups(const AggPlan *p, List *group_exprs, double groups)
 	return Max(groups, Min(sift_agg_card_group_estimate(p->root, p->rel, p->index, group_exprs, p->lift_rows) * Max(p->spec.nsets, 1), groups + SIFT_AGG_LIFT_GROUPS));
 }
 
-double
-sift_agg_clause_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att)
+static double
+clauses_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att, bool strict_lead)
 {
 	double		share = 1.0;
 
 	foreach_node(RestrictInfo, ri, (List *) clauses)
-		share *= clause_share(root, ri, lead_att);
+		share *= clause_share(root, ri, lead_att, strict_lead);
 	return share;
 }
+
+double
+sift_agg_clause_prune(PlannerInfo *root, const List *clauses, AttrNumber lead_att) { return clauses_prune(root, clauses, lead_att, true); }
 
 /* the share of the sampled granules of view that have a row on a block of the TID range [lo, hi) (blocks, as the scan compares them: an index keeps the root of a HOT chain); -1: the view keeps
  * no TID envelope of its granules */
@@ -254,9 +252,9 @@ sift_agg_table_prune(PlannerInfo *root, Index relid, const List *clauses, AttrNu
 	double		share;
 
 	if (!sift_agg_tid_bounds(relid, clauses, &lo, &hi, &rest))
-		return sift_agg_clause_prune(root, clauses, lead_att);
+		return clauses_prune(root, clauses, lead_att, false);
 	share = tid_share(sift_agg_rel_card_view(reloid, true), lo, hi);
-	return (share >= 0 ? share : block_share(reloid, lo, hi, lead_att)) * sift_agg_clause_prune(root, rest, lead_att);
+	return (share >= 0 ? share : block_share(reloid, lo, hi, lead_att)) * clauses_prune(root, rest, lead_att, false);
 }
 
 AttrNumber
@@ -309,7 +307,7 @@ f_prune(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const SiftCa
 		rest = others;
 	share = sift_agg_card_shape_prune(root, rel, ix, view, rest, &rest) * (zones < 0 ? 1.0 : zones) * (tids < 0 ? 1.0 : tids);
 	foreach_node(RestrictInfo, ri, rest)
-		share *= clause_share(root, ri, lead > 0 || (view != NULL && param_zone_clause(ri)) ? lead : -1);
+		share *= clause_share(root, ri, lead > 0 || (view != NULL && param_zone_clause(ri)) ? lead : -1, true);
 	return Min(Max(share, 1.0 / granules), 1.0);
 }
 

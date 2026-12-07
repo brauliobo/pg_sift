@@ -23,6 +23,7 @@
 #include "agg/agg.h"
 #include "col/api/rel.h"
 #include "col/f2/agg/scope/topn_ext.h"
+#include "col/f2/store/store.h"
 #include "core/compat.h"
 
 Datum
@@ -47,13 +48,14 @@ sift_f2_scope_cell_datum(const SiftColDef *d, Oid typid, const SiftF2ScopeCell *
 static bool
 same_value(const SiftScopeFetch *f, TupleTableSlot *slot, int col, const SiftF2ScopeCell *c, int at)
 {
-	const AttrNumber att = f->rel->rd_index->indkey.values[col - 1];
+	const SiftColSchema *sch = f->sp->is_table ? sift_f2_store_open(f->rel)->schema : sift_col_rel(f->rel)->schema;
+	const AttrNumber att = f->sp->is_table ? (AttrNumber) col : f->rel->rd_index->indkey.values[col - 1];
 	const Form_pg_attribute a = TupleDescAttr(slot->tts_tupleDescriptor, att - 1);
 	bool		isnull;
 	const Datum v = slot_getattr(slot, att, &isnull);
 
 	return !isnull && !c->isnull &&
-		datum_image_eq(v, sift_f2_scope_cell_datum(&sift_col_rel(f->rel)->schema->cols[f->leaves[at]], a->atttypid, c), a->attbyval, a->attlen);
+		datum_image_eq(v, sift_f2_scope_cell_datum(&sch->cols[f->leaves[at]], a->atttypid, c), a->attbyval, a->attlen);
 }
 
 static void
@@ -74,8 +76,9 @@ fill_row(const SiftScopeFetch *f, TupleTableSlot *slot, Datum *vals, bool *nulls
 bool
 sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n, Datum **vals, bool **nulls, uint64 *fetches, const char **why)
 {
+	const SiftColSchema *sch = f->sp->is_table ? sift_f2_store_open(f->rel)->schema : sift_col_rel(f->rel)->schema;
 	const int	key_at = f->nleaves - (f->sp->tie_col > 0 ? 3 : 2);
-	Relation	heap = table_open(f->rel->rd_index->indrelid, AccessShareLock);
+	Relation	heap = f->sp->is_table ? f->rel : table_open(f->rel->rd_index->indrelid, AccessShareLock);
 	Relation	uix = index_open(f->sp->fetch_index, AccessShareLock);
 	const Oid	ktype = uix->rd_opcintype[0];
 	const Oid	eq = get_opcode(get_opfamily_member(uix->rd_opfamily[0], ktype, ktype, BTEqualStrategyNumber));
@@ -97,7 +100,7 @@ sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n,
 		ok = !c->isnull;
 		if (!ok)
 			break;
-		ScanKeyInit(&key, 1, BTEqualStrategyNumber, eq, sift_f2_scope_cell_datum(&sift_col_rel(f->rel)->schema->cols[f->leaves[key_at]], ktype, c));
+		ScanKeyInit(&key, 1, BTEqualStrategyNumber, eq, sift_f2_scope_cell_datum(&sch->cols[f->leaves[key_at]], ktype, c));
 		index_rescan(scan, &key, 1, NULL, 0);
 		ok = index_getnext_slot(scan, ForwardScanDirection, slot) && same_value(f, slot, f->sp->fetch_col, c, key_at) &&
 			same_value(f, slot, f->sp->ring_col, c + 1, key_at + 1) && (f->sp->tie_col == 0 || same_value(f, slot, f->sp->tie_col, c + 2, key_at + 2));
@@ -119,7 +122,8 @@ sift_f2_scope_topk_fetch(SiftScopeFetch *f, const SiftF2ScopeCell *cells, int n,
 	index_endscan(scan);
 	ExecDropSingleTupleTableSlot(slot);
 	index_close(uix, NoLock);
-	table_close(heap, NoLock);
+	if (!f->sp->is_table)
+		table_close(heap, NoLock);
 	if (!ok)
 		*why = "a row of the ring is not the row its unique key fetches";
 	return ok;
@@ -169,6 +173,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 						  const int *leaves, int nleaves, int n, const SiftScopeFetch *f,
 						  Datum **vals, bool **nulls, const char **why)
 {
+	const SiftColSchema *sch = sp->is_table ? sift_f2_store_open(rel)->schema : sift_col_rel(rel)->schema;
 	ExprContext *ec = css->ss.ps.ps_ExprContext;
 	TupleTableSlot *saved = ec->ecxt_scantuple;
 	bool		ok = true;
@@ -243,7 +248,7 @@ sift_f2_scope_topk_enrich(CustomScanState *css, const ScopeSpec *sp, Relation re
 				}
 				fk_null = c->isnull;
 				if (!fk_null)
-					fk_d = sift_f2_scope_cell_datum(&sift_col_rel(rel)->schema->cols[leaves[f->fk_leaf_pos[d]]], sp->topk_dim_fk_type[d], c);
+					fk_d = sift_f2_scope_cell_datum(&sch->cols[leaves[f->fk_leaf_pos[d]]], sp->topk_dim_fk_type[d], c);
 			}
 			else if (f->fk_vals[d] != NULL)
 			{
@@ -308,6 +313,7 @@ topk_tuples(const ScopeSpec *sp, const SiftAggSpec *scan_spec, Relation rel, Sif
 			const SiftF2ScopeCell *cells, const int64 *row_keys, int n, const int *leaves, int nleaves,
 			Datum ***vals_out, bool ***nulls_out, int *nrows_out, int *cap_out, const char **why)
 {
+	const SiftColSchema *sch = sp->is_table ? sift_f2_store_open(rel)->schema : sift_col_rel(rel)->schema;
 	const int	nk = scan_spec->nkeys;
 	Datum	  **vals = palloc(Max(n, 1) * sizeof(Datum *));
 	bool	  **nulls = palloc(Max(n, 1) * sizeof(bool *));
@@ -322,7 +328,7 @@ topk_tuples(const ScopeSpec *sp, const SiftAggSpec *scan_spec, Relation rel, Sif
 		{
 			nulls[k][j] = scan_spec->key[j].attno != SCOPE_COL_KEY;
 			vals[k][j] = scan_spec->key[j].attno == SCOPE_COL_KEY ? sift_scope_key_datum(sp->key_type, km, row_keys[k]) : (Datum) 0;
-			if (scan_spec->key[j].attno < 0)
+			if (scan_spec->key[j].attno <= 0)
 				continue;
 			{
 				const SiftF2ScopeCell *c = &cells[k * nleaves + lf];
@@ -333,7 +339,7 @@ topk_tuples(const ScopeSpec *sp, const SiftAggSpec *scan_spec, Relation rel, Sif
 					return false;
 				}
 				nulls[k][j] = c->isnull;
-				vals[k][j] = c->isnull ? (Datum) 0 : sift_f2_scope_cell_datum(&sift_col_rel(rel)->schema->cols[leaves[lf]], scan_spec->key[j].typid, c);
+				vals[k][j] = c->isnull ? (Datum) 0 : sift_f2_scope_cell_datum(&sch->cols[leaves[lf]], scan_spec->key[j].typid, c);
 				lf++;
 			}
 		}
@@ -353,8 +359,8 @@ sift_f2_scope_topk_run(CustomScanState *css, const ScopeSpec *sp_in, const SiftA
 {
 	ScopeSpec	sp = *sp_in;
 	const int	nk = scan_spec->nkeys;
-	const int  *first = sift_col_rel(rel)->first;
-	int			leaves[SIFT_AGG_MAX_KEYS + SCOPE_DIM_JOINS_MAX + 3],
+	const int  *first = sp.is_table ? sift_f2_store_open(rel)->att_first : sift_col_rel(rel)->first;
+	int			leaves[SIFT_AGG_MAX_KEYS + SCOPE_DIM_JOINS_MAX + 3] = {0},
 				nleaves = 0,
 				n = 0;
 	SiftF2ScopeCell *cells = NULL;

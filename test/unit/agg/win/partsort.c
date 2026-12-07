@@ -22,6 +22,12 @@ sift_win_spill_begin(MemoryContext cx, const SiftWinPsSpec *spec, uint64 max_byt
 	return &fake_spill;
 }
 
+MemoryContext
+sift_mem_allocset_create(MemoryContext parent, const char *name)
+{
+	return AllocSetContextCreateInternal(parent, name, ALLOCSET_DEFAULT_SIZES);
+}
+
 void
 sift_win_spill_put(SiftWinSpill *sp, uint64 tag, const uint8 *state, const char *const *cell)
 {

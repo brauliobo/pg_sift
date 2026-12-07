@@ -240,7 +240,7 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 		extra->havingQual = mask_scan_key_mutator(saved_having, &m);
 		fact.out = out;
 	}
-	if (p->spec.is_table)
+	if (p->spec.is_table && p->leaf != NULL)
 		fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
 	ok = sift_agg_compile_fact_source(&fact, extra, p->irel);
 	p->root->parse->targetList = saved_tlist;
@@ -254,7 +254,7 @@ sift_agg_scope_compile_scan_fact(ScopePlan *p, GroupPathExtraData *extra, RelOpt
 		if (sift_agg_unnest_match_type(matt->atttypid))
 		{
 			fact = (AggPlan) {.root = p->root,.rel = p->fact,.out = out,.relid = p->spec.relid,.index = p->index};
-			if (p->spec.is_table)
+			if (p->spec.is_table && p->leaf != NULL)
 				fact.tab_att = sift_agg_table_attnos(p->root, p->leaf, p->fact);
 			if (fact.index != NULL)
 				sift_agg_plan_index(&fact, p->irel);

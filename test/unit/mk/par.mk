@@ -41,7 +41,7 @@ LIB_agg/par/star       = $(SINK_LIB) agg/par/star.c
 FX_agg/par/star        = $(HOST) $(B)/agg/par/pipe_stubs.o
 LIB_agg/par/unnest     = $(SINK_LIB) agg/par/unnest.c agg/unnest/unnest.c agg/unnest/pairs.c
 FX_agg/par/unnest      = $(HOST) $(B)/agg/par/pipe_stubs.o
-LIB_agg/par/win        = core/par/arena.c agg/par/winpart.c agg/window.c $(WINDOW_LIB)
+LIB_agg/par/win        = core/par/arena.c agg/par/winpart.c agg/window.c agg/win/frame.c $(WINDOW_LIB)
 FX_agg/par/win         = $(HOST)
 
 TESTS    += agg/group/topk

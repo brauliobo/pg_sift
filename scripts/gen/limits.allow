@@ -330,4 +330,5 @@ EM_MAX_RUNS	spill runs of the per-entity months (8 in col/f2/cube/ent_month.c) m
 CTE_MAX_COPIES	copies of a shared CTE body that inlining a chain of shared CTEs may make: a planning bound, the CTEs past it stay one shared copy as PostgreSQL plans them
 CTE_MAX_NESTED_COPIES	copies of a shared CTE body allowed when nested shared CTEs multiply readers: prevents exponential expansion across levels
 TIER_QUOTA_SLOTS	slots of a fixed shared hash table of local tier cache directory quotas (col/f2/tier/cache.c): hashes beyond the table fall back to local directory sync without refusing reads
+PREAGG_QUAL_MAX_LEAVES	leaves (32) of a boolean tree of preagg batch quals (col/f2/agg/preagg_pred.c): quals with more do not read the cubes and the scan tests every row, the rows are the same
 SIFT_DATE_CACHE_SLOTS	direct-mapped memoization table slots (2048 in agg/expr/pg.h) for deterministic DATEOID expression evaluation: collisions recompute with identical results, never refuses statements

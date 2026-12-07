@@ -29,8 +29,8 @@ typedef struct SiftAggWinx
 	int			filter_func[SIFT_WINX_MAX_FILTERS];	/* the function whose FILTER each clause is */
 } SiftAggWinx;
 
-/* Does a function of the window (a List of WindowFunc) carry a FILTER, or take a numeric: the executor of agg/window.h takes neither */
-extern bool sift_agg_winx_wanted(const List *funcs);
+/* True when any function uses FILTER, variance/stddev, or numeric arithmetic (only when no custom frame or unsupported function prevents SiftWinx). */
+extern bool sift_agg_winx_wanted(const List *funcs, bool custom_frame);
 /* The spec of SiftWinx for the functions; false when it does not have one of them. range: RANGE, not ROWS */
 extern bool sift_agg_winx_spec(const List *funcs, bool range, SiftAggInput *in, SiftAggWinx *out);
 /* Whether no result of the functions depends on the order of the rows of a partition: rank, dense_rank and an aggregate over the RANGE frame of its peers */

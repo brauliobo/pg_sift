@@ -22,6 +22,8 @@ typedef struct SiftWinPsKey
 	int			slot;			/* the column of the input */
 	bool		desc;
 	bool		nulls_first;
+	Oid			typid;
+	Oid			collid;
 } SiftWinPsKey;
 
 typedef struct SiftWinPsSpec
@@ -29,6 +31,8 @@ typedef struct SiftWinPsSpec
 	int			ncols;
 	SiftVecType type[SIFT_AGG_MAX_COLS];
 	int16		scale[SIFT_AGG_MAX_COLS];
+	Oid			typid[SIFT_AGG_MAX_COLS];
+	Oid			collid[SIFT_AGG_MAX_COLS];
 	int			n_part;			/* 0: the whole input is one partition */
 	int			part_slot[SIFT_WIN_MAX_KEYS];
 	int			n_ord;

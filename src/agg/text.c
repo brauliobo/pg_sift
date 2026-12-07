@@ -52,6 +52,8 @@ struct SiftAggText
 	TextArm    *arm;
 	SiftPageMatch page;			/* the page of the union being handed out */
 	int			word;
+	bool		scored;
+	SiftRanker *rank;
 	SiftVis		vis;			/* the rows whose text decides a hit: the heap, under the snapshot of the statement */
 	IndexInfo  *info;
 	EState	   *estate;
@@ -197,7 +199,7 @@ sift_agg_search_key_first(PlannerInfo *root, RelOptInfo *rel, double postings)
 
 /* The plan of an arm: the AND of its queries; NULL when one is NULL (a parameter the execution gave no text), which no row matches */
 static SiftPlan *
-arm_plan(SiftIndexState *ist, List *queries)
+arm_plan(SiftIndexState *ist, List *queries, int flags)
 {
 	SiftQuery **q = palloc(list_length(queries) * sizeof(SiftQuery *));
 	int			n = 0;
@@ -211,7 +213,7 @@ arm_plan(SiftIndexState *ist, List *queries)
 		t = DatumGetTextPP(c->constvalue);
 		q[n++] = sift_state_query(ist, VARDATA_ANY(t), VARSIZE_ANY_EXHDR(t));
 	}
-	return sift_plan_bind(ist, q, n, 0);
+	return sift_plan_bind(ist, q, n, flags);
 }
 
 /* The heap rows whose text decides the hits the index leaves undecided, read as the snapshot sees them; plan: one whose hits may need them */
@@ -224,6 +226,33 @@ heap_text_begin(SiftAggText *t, Relation heap, Snapshot snapshot, const SiftPlan
 	t->estate = CreateExecutorState();
 	t->slot = table_slot_create(heap, NULL);
 	t->tmp = sift_mem_allocset_create(t->cx, "sift agg text recheck");
+}
+
+static bool
+rank_verify(void *arg, ItemPointer tid, bool want_doc, text **doc)
+{
+	SiftAggText *t = arg;
+	MemoryContext old = MemoryContextSwitchTo(t->tmp);
+	bool		ok = true;
+
+	if (!sift_vis_fetch(&t->vis, tid, t->slot))
+	{
+		MemoryContextSwitchTo(old);
+		MemoryContextReset(t->tmp);
+		return false;
+	}
+	if (want_doc)
+	{
+		*doc = sift_bm25_slot_doc(t->heap, t->index, t->info, t->slot, t->estate);
+		ok = *doc != NULL;
+	}
+	else
+		*doc = NULL;
+	MemoryContextSwitchTo(old);
+	ResetPerTupleExprContext(t->estate);
+	if (!want_doc || !ok)
+		MemoryContextReset(t->tmp);
+	return ok;
 }
 
 /* The text of the visible version of the row of the index entry (blk, off) matches the plan */
@@ -276,18 +305,29 @@ sift_agg_text_open(const SiftAggSpec *spec, Relation heap, Snapshot snapshot, Me
 	pgstat_count_index_scan(t->index);
 	t->ist = sift_state_open(t->index, cx);
 	t->narms = list_length(spec->text_queries);
+	t->scored = sift_agg_spec_reads_score(spec);
 	t->arm = palloc0(t->narms * sizeof(TextArm));
-	for (int i = 0; i < t->narms; i++)
+	if (t->scored)
 	{
-		TextArm    *a = &t->arm[i];
-
-		if ((a->plan = arm_plan(t->ist, list_nth_node(List, spec->text_queries, i))) == NULL)
-			continue;
-		if (t->slot == NULL && sift_plan_recheck_needed(a->plan))
-			heap_text_begin(t, heap, snapshot, a->plan);
-		a->it = sift_iter_begin(a->plan);
-		arm_next(t, a);
+		SIFT_INVARIANT(t->narms == 1, "sift agg text score requires a single query arm");
+		if ((t->arm[0].plan = arm_plan(t->ist, list_nth_node(List, spec->text_queries, 0), SIFT_BIND_SCORE)) != NULL)
+		{
+			heap_text_begin(t, heap, snapshot, t->arm[0].plan);
+			t->rank = sift_rank_begin(t->arm[0].plan, 0, rank_verify, t);
+		}
 	}
+	else
+		for (int i = 0; i < t->narms; i++)
+		{
+			TextArm    *a = &t->arm[i];
+
+			if ((a->plan = arm_plan(t->ist, list_nth_node(List, spec->text_queries, i), 0)) == NULL)
+				continue;
+			if (t->slot == NULL && sift_plan_recheck_needed(a->plan))
+				heap_text_begin(t, heap, snapshot, a->plan);
+			a->it = sift_iter_begin(a->plan);
+			arm_next(t, a);
+		}
 	t->word = SIFT_OFFMASK_WORDS;
 	t->run = sift_hybrid_begin(cx, SIFT_HYB_BM25_TO_COL, &agg_text_store, (Size) work_mem * 1024 / 2, NULL, NULL);
 	MemoryContextSwitchTo(old);
@@ -332,12 +372,30 @@ union_next(void *arg, SiftKey *key, float4 *score)
 	return true;
 }
 
+static bool
+scored_next(void *arg, SiftKey *key, float4 *score)
+{
+	SiftAggText *t = arg;
+	ItemPointerData tid;
+	bool		ok;
+
+	if (t->rank == NULL)
+		return false;
+	ok = sift_rank_next(t->rank, &tid, score);
+	if (t->tmp != NULL)
+		MemoryContextReset(t->tmp);
+	if (!ok)
+		return false;
+	*key = sift_f2_tid(&tid);
+	return true;
+}
+
 bool
 sift_agg_text_chunk(void *arg, const SiftTidBridge **bridge)
 {
 	SiftAggText *t = arg;
 
-	if (!sift_hybrid_b_chunk(t->run, union_next, t, false))
+	if (!sift_hybrid_b_chunk(t->run, t->scored ? scored_next : union_next, t, t->scored))
 		return false;
 	*bridge = t->run->br;
 	return true;
@@ -346,6 +404,8 @@ sift_agg_text_chunk(void *arg, const SiftTidBridge **bridge)
 void
 sift_agg_text_close(SiftAggText *t)
 {
+	if (t->rank != NULL)
+		sift_rank_end(t->rank);
 	for (int i = 0; i < t->narms; i++)
 		if (t->arm[i].it != NULL)
 			sift_iter_end(t->arm[i].it);

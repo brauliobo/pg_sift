@@ -7,6 +7,8 @@
 
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
+#include "utils/datum.h"
+#include "utils/lsyscache.h"
 
 #include "agg/batch.h"
 #include "agg/engine.h"
@@ -24,6 +26,15 @@ sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 	{
 		ps->type[i] = in->col[i].type;
 		ps->scale[i] = in->col[i].scale;
+		ps->typid[i] = in->col[i].typid;
+	}
+	for (int k = 0; k < spec->win.n_part; k++)
+		ps->collid[spec->part_slot[k]] = spec->part_collid[k];
+	for (int k = 0; k < spec->win.n_ord; k++)
+	{
+		ps->ord[k].typid = in->col[ps->ord[k].slot].typid;
+		ps->ord[k].collid = spec->ord_collid[k];
+		ps->collid[ps->ord[k].slot] = spec->ord_collid[k];
 	}
 	ps->n_part = spec->win.n_part;
 	memcpy(ps->part_slot, spec->part_slot, sizeof(spec->part_slot));
@@ -41,12 +52,14 @@ sift_agg_window_partsort(SiftAggWindowSpec *spec, const SiftAggInput *in)
 	}
 }
 
-/* the Datum of an int2, int4, date, int8, timestamp or timestamptz integer */
+/* the Datum of an int2, int4, date, int8, timestamp, timestamptz or bool */
 static Datum
 int_datum(Oid typid, int64 v)
 {
 	switch (typid)
 	{
+		case BOOLOID:
+			return BoolGetDatum(v != 0);
 		case INT2OID:
 			return Int16GetDatum((int16) v);
 		case INT4OID:
@@ -64,6 +77,11 @@ sift_agg_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 
 	switch (fs->kind)
 	{
+		case SWIN_NTILE:
+			return Int32GetDatum((int32) v->i);
+		case SWIN_PERCENT_RANK:
+		case SWIN_CUME_DIST:
+			return Float8GetDatum(v->f);
 		case SWIN_SUM:
 			if (fs->arg_type == SVEC_F64)
 				return Float8GetDatum(v->f);
@@ -79,6 +97,24 @@ sift_agg_window_datum(const SiftAggWindowSpec *s, int f, const SiftWinVal *v)
 		case SWIN_LAG:
 		case SWIN_LEAD:
 		case SWIN_FIRST_VALUE:
+		case SWIN_LAST_VALUE:
+		case SWIN_NTH_VALUE:
+			if (fs->arg_type == SVEC_STRVIEW)
+				return datumCopy((Datum) v->i, false, -1);
+			if (fs->arg_type == SVEC_DATUM)
+			{
+				int16		typlen;
+				bool		typbyval;
+
+				get_typlenbyval(s->arg_typid[f], &typlen, &typbyval);
+				return datumCopy((Datum) v->i, typbyval, typlen);
+			}
+			if (fs->arg_type == SVEC_NUM64)
+				return sift_agg_scaled_numeric((SiftI128) {.lo = (uint64) v->i,.hi = v->i < 0 ? -1 : 0}, s->arg_scale[f]);
+			if (fs->arg_type == SVEC_NUM128)
+				return sift_agg_scaled_numeric(v->w, s->arg_scale[f]);
+			if (s->arg_typid[f] == FLOAT4OID)
+				return Float4GetDatum((float4) v->f);
 			return s->arg_typid[f] == FLOAT8OID ? Float8GetDatum(v->f) : int_datum(s->arg_typid[f], v->i);
 		default:
 			return Int64GetDatum(v->i);
@@ -109,7 +145,10 @@ feed_next(void *p, SiftWinBatch *out)
 	for (int i = 0; i < s->win.n_ord; i++)
 		out->ord[i] = &fd->b.col[s->ord_slot[i]];
 	for (int f = 0; f < s->win.n_funcs; f++)
+	{
 		out->arg[f] = s->arg_slot[f] >= 0 ? &fd->b.col[s->arg_slot[f]] : NULL;
+		out->arg2[f] = s->arg2_slot[f] >= 0 ? &fd->b.col[s->arg2_slot[f]] : NULL;
+	}
 	return true;
 }
 

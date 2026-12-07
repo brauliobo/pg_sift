@@ -188,10 +188,16 @@ sift_tbl_is_table(Relation rel)
 }
 
 bool
+sift_tbl_is_f2(Relation rel)
+{
+	return sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR;
+}
+
+bool
 sift_tbl_is_f2_oid(Oid relid)
 {
 	Relation	rel = table_open(relid, NoLock);
-	bool		f2 = sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR;
+	bool		f2 = sift_tbl_is_f2(rel);
 
 	table_close(rel, NoLock);
 	return f2;

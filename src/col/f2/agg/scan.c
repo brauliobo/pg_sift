@@ -654,7 +654,7 @@ sift_f2_agg_sink(void *arg, const SiftF2Batch *b)
 		s->stats->batches++;
 		if (sift_f2_agg_vet_slice(s, b->part, b->live, b->tid, sift_agg_vet_why(visible, b->part != NULL), off, n) == 0)
 			continue;
-		sift_f2_agg_fold_slice(s, b->views, NULL, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
+		sift_f2_agg_fold_slice(s, b->views, b->scores, b->tid, b->part != NULL ? b->part->part_gen : 0, off, n);
 	}
 }
 
@@ -670,12 +670,15 @@ sift_f2_agg_flush_grans(AggScan *s)
 }
 
 int *
-sift_f2_agg_scan_leaves(const AggScan *s)
+sift_f2_agg_scan_leaves(const AggScan *s, int *nleaves)
 {
 	int		   *leaves = palloc(Max(s->ncols, 1) * sizeof(int));
+	int			n = 0;
 
 	for (int i = 0; i < s->ncols; i++)
-		leaves[i] = s->cols[i].leaf;
+		if (s->cols[i].leaf >= 0)
+			leaves[n++] = s->cols[i].leaf;
+	*nleaves = n;
 	return leaves;
 }
 
@@ -748,11 +751,12 @@ static void
 scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Snapshot snap, const uint64 *skip, int nskip, const SiftTidBridge *bridge)
 {
 	IndexScanDesc scan = sift_index_beginscan(heap, index, snap, nkeys);
-	int			nzones;
+	int			nzones,
+				nleaves;
 	const SiftColPrune *zones = sift_f2_agg_zone_tests(s->spec, index, s->star, &nzones, s->stats);
-	const int  *leaves = sift_f2_agg_scan_leaves(s);
+	const int  *leaves = sift_f2_agg_scan_leaves(s, &nleaves);
 	SiftPinWin *window = s->par == NULL && s->pin == NULL && s->group != NULL && s->rows == NULL && s->pipe == NULL &&
-		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, s->ncols, s->defs, par_part_ok, s) : NULL;
+		s->emit == NULL && s->gate == NULL && bridge == NULL ? sift_pin_win_json(index, snap, leaves, nleaves, s->defs, par_part_ok, s) : NULL;
 	index_rescan(scan, keys, nkeys, NULL, 0);
 	sift_f2_scan_skip_parts(scan, skip, nskip);
 	sift_f2_scan_set_row_mask(scan, s->spec->cpu_rows);
@@ -770,7 +774,7 @@ scan_pass(AggScan *s, Relation heap, Relation index, ScanKey keys, int nkeys, Sn
 	sift_f2_scan_set_pin_win(scan, s->par != NULL ? sift_agg_par_window(s->par) : s->pin != NULL ? sift_agg_pinrun_window(s->pin) : window);
 	sift_f2_scan_count_granules(scan, &s->grans);
 	sift_f2_scan_set_zones(scan, zones, nzones); sift_f2_agg_scan_set_ext(scan, s->spec, index);
-	sift_f2_scan_sink(scan, sift_f2_agg_sink, s, leaves, s->ncols);
+	sift_f2_scan_sink(scan, sift_f2_agg_sink, s, leaves, nleaves);
 	if (window != NULL)
 		sift_pin_win_drain(window, &s->stats->window_granules, &s->stats->window_parts, &s->stats->window_batches);
 	sift_f2_agg_flush_grans(s);
@@ -888,7 +892,7 @@ sift_agg_scan_begin(const SiftAggSpec *spec, Relation heap, Relation index, Scan
 	}
 	s->host = index;
 	sift_f2_agg_scan_setup(s, sift_col_rel(index)->schema->cols, sift_col_rel(index)->first, star);
-	s->leaves = sift_f2_agg_scan_leaves(s);
+	s->leaves = sift_f2_agg_scan_leaves(s, &s->nleaves);
 	sift_agg_vet_begin(&s->vet, heap, snap, stats);
 	sift_agg_vis_ask_index(&s->vet, index);
 	s->rows_rel = heap;
@@ -930,7 +934,7 @@ void
 sift_agg_scan_morsel_begin(SiftAggScan *s, const uint64 *staged_dead, uint32 nstaged)
 {
 	if (s->scan != NULL)
-		sift_f2_scan_morsel_begin(s->scan, sift_f2_agg_sink, s, s->leaves, s->ncols, staged_dead, nstaged);
+		sift_f2_scan_morsel_begin(s->scan, sift_f2_agg_sink, s, s->leaves, s->nleaves, staged_dead, nstaged);
 	else
 		sift_f2_store_scan_morsel_begin(s->store_scan, staged_dead, nstaged);
 }

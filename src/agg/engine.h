@@ -457,10 +457,13 @@ sift_agg_spec_distinct(const SiftAggSpec *s)
 	return false;
 }
 
-/* An aggregate over sift.score(ctid): the rows of the fold have to come with their scores */
+/* An aggregate or key over sift.score(ctid): the rows of the fold have to come with their scores */
 static inline bool
 sift_agg_spec_reads_score(const SiftAggSpec *s)
 {
+	for (int i = 0; i < s->nkeys; i++)
+		if (s->key[i].attno == SIFT_AGG_SCORE_ATTNO)
+			return true;
 	for (int j = 0; j < s->naggs; j++)
 		if (sift_agg_kind_reads_column(s->agg[j].kind) && s->agg[j].arg.attno == SIFT_AGG_SCORE_ATTNO)
 			return true;

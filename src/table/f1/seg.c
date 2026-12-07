@@ -38,11 +38,12 @@
 
 #include "col/am.h"
 #include "col/pg.h"
+#include "col/shred/pg.h"
 #include "col/f1/runs.h"
-#include "col/am.h"
 #include "col/f1/seg/seg.h"
 #include "core/limits.h"
 #include "core/meta_peek.h"
+#include "table/dispatch.h"
 #include "table/f1/table.h"
 #include "table/f1/seg_int.h"
 #include "core/catname.h"
@@ -652,8 +653,13 @@ sift_table_paths_check(PG_FUNCTION_ARGS)
 	attno = get_attnum(RelationGetRelid(rel), col);
 	cx = AllocSetContextCreate(CurrentMemoryContext, "sift_table paths check", ALLOCSET_SMALL_SIZES);
 	sift_tbl_require(rel);
-	if (attno <= 0 || TupleDescAttr(RelationGetDescr(rel), attno - 1)->atttypid != JSONBOID)
-		ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("\"%s\" is not a jsonb column of \"%s\"", col, RelationGetRelationName(rel))));
+	{
+		const Oid	typid = attno > 0 ? TupleDescAttr(RelationGetDescr(rel), attno - 1)->atttypid : InvalidOid;
+		const bool	arr_ok = sift_tbl_is_f2(rel) && OidIsValid(typid) && sift_shred_array_elem_ok(get_element_type(typid));
+
+		if (attno <= 0 || (typid != JSONBOID && !arr_ok))
+			ereport(ERROR, (errcode(ERRCODE_UNDEFINED_COLUMN), errmsg("\"%s\" is not a jsonb column of \"%s\"", col, RelationGetRelationName(rel))));
+	}
 	if (spec && spec[0])
 	{
 		SiftColShredAdapter *a = sift_col_shred_create_for(cx, RelationGetDescr(rel), RelationGetDescr(rel)->natts, spec);

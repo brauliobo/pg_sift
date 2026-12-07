@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -21,6 +22,7 @@
 #include "agg/plan/join.h"
 #include "agg/plan/rows.h"
 #include "agg/topn/rows.h"
+#include "bm25/planner/planner.h"
 
 /* a window that frames the whole set: no partition, no order, and a frame from the first row to the last (or to the peers of the current row, which are all of them without an order) */
 static bool
@@ -181,12 +183,31 @@ sort_key_out(AggPlan *p, const Var *v, SiftAggRowOut *out)
 }
 
 static bool
+score_out(AggPlan *p, const Expr *e, SiftAggRowOut *out)
+{
+	SiftAggCol	col;
+	int			k;
+
+	if (!sift_agg_score_col(p, e, &col))
+		return false;
+	k = column_key(p, &col);
+	if (k == SIFT_AGG_MAX_KEYS)
+		return false;
+	if (k == p->spec.nkeys)
+		p->spec.key[p->spec.nkeys++] = col;
+	*out = (SiftAggRowOut) {.from = SAGG_OUT_KEY,.at = k};
+	return true;
+}
+
+static bool
 row_out(AggPlan *p, const Node *n, SiftAggRowOut *out)
 {
 	const Var  *v = (const Var *) n;
 
 	if (IsA(n, WindowFunc))
 		return total_out(p, (const WindowFunc *) n, out);
+	if (score_out(p, (const Expr *) n, out))
+		return true;
 	if (!IsA(n, Var) || v->varlevelsup != 0)
 		return false;
 	if (v->varno != p->rel->relid)
@@ -199,6 +220,27 @@ row_out(AggPlan *p, const Node *n, SiftAggRowOut *out)
 		return true;
 	*out = (SiftAggRowOut) {.from = SAGG_OUT_HEAP};
 	return true;
+}
+
+typedef struct RowsOutCtx
+{
+	AggPlan    *p;
+	List	   *outs;
+} RowsOutCtx;
+
+static bool
+collect_outs_walker(Node *n, RowsOutCtx *ctx)
+{
+	SiftAggCol	dummy;
+
+	if (n == NULL)
+		return false;
+	if (IsA(n, Var) || IsA(n, WindowFunc) || IsA(n, PlaceHolderVar) || sift_agg_score_col(ctx->p, (const Expr *) n, &dummy))
+	{
+		ctx->outs = lappend(ctx->outs, n);
+		return false;
+	}
+	return expression_tree_walker(n, collect_outs_walker, ctx);
 }
 
 static Node *
@@ -221,8 +263,11 @@ sift_agg_rows_window_aggs(Node *expr)
 bool
 sift_agg_rows_outputs(AggPlan *p)
 {
-	List	   *vars = pull_var_clause((Node *) p->out->reltarget->exprs, PVC_INCLUDE_WINDOWFUNCS | PVC_INCLUDE_PLACEHOLDERS);
+	RowsOutCtx	ctx = {.p = p,.outs = NIL};
+	List	   *vars;
 
+	collect_outs_walker((Node *) p->out->reltarget->exprs, &ctx);
+	vars = ctx.outs;
 	p->scan_tlist = NIL;
 	p->spec.out = palloc(Max(list_length(vars), 1) * sizeof(SiftAggRowOut));
 	foreach_ptr(Node, n, vars)

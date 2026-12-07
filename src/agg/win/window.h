@@ -31,8 +31,12 @@ typedef struct SiftAggWindowSpec
 	int			part_slot[SIFT_WIN_MAX_KEYS];	/* the slots of the input of the keys and of the arguments of the functions (-1: none) */
 	int			ord_slot[SIFT_WIN_MAX_KEYS];
 	int			arg_slot[SIFT_WIN_MAX_FUNCS];
+	int			arg2_slot[SIFT_WIN_MAX_FUNCS];
 	Oid			arg_typid[SIFT_WIN_MAX_FUNCS];
 	Oid			res_typid[SIFT_WIN_MAX_FUNCS];
+	int16		arg_scale[SIFT_WIN_MAX_FUNCS];
+	Oid			part_collid[SIFT_WIN_MAX_KEYS];
+	Oid			ord_collid[SIFT_WIN_MAX_KEYS];
 	struct SiftAggWinx *winx;	/* a function has a FILTER or a numeric argument: SiftWinx runs the window (agg/win/x_glue.h), win has only its keys and the number of functions */
 	bool		partsort;		/* the parts are sorted by the PARTITION BY keys only: each partition is sorted by the window order as it is read (agg/win/partsort.h) */
 	bool		regroup;		/* with partsort: the parts are not sorted by the keys either: the rows of each partition are put together first (agg/win/par.h) */

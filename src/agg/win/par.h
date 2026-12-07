@@ -25,7 +25,7 @@
  * (0: all of them): the planner's estimate */
 extern bool sift_win_regroup_fits(const SiftAggInput *input, const List *vars, int n_part, double rows, double groups, uint64 keep, uint64 max_bytes);
 
-/* Regroup the source. A spill sorts both keys in one pass and replaces the order columns with peer counters. */
-extern SiftAggSource *sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, SiftAggWindowSpec *spec, uint64 max_bytes);
+/* Regroup the source. Appends the normalized SVEC_I64 partition-id column to in (or order peer counters on spill). */
+extern SiftAggSource *sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, SiftAggInput *in, SiftAggWindowSpec *spec, uint64 max_bytes);
 
 #endif							/* SIFT_AGG_WIN_PAR_H */

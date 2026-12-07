@@ -164,6 +164,8 @@ sift_agg_text_qual(AggPlan *p, RestrictInfo *ri)
 bool
 sift_agg_compile_text(AggPlan *p)
 {
+	if (sift_agg_spec_reads_score(&p->spec) && (p->text == NULL || list_length(p->text_queries) != 1))
+		return false;
 	if (p->text == NULL)
 		return true;
 	if (p->xseed != NULL && p->xseed->unnest)

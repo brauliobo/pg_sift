@@ -7,6 +7,11 @@
 #include <math.h>
 #include <stdalign.h>
 
+#include "utils/datum.h"
+#include "utils/lsyscache.h"
+#include "utils/typcache.h"
+#include "utils/varlena.h"
+
 #include "agg/batch.h"
 #include "agg/scalar.h"
 #include "agg/win/partsort.h"
@@ -20,6 +25,12 @@ typedef struct PsCol
 {
 	SiftVecType type;
 	size_t		esz;
+	Oid			typid;
+	Oid			collid;
+	int16		typlen;
+	bool		typbyval;
+	bool		cmp_set;
+	FmgrInfo	cmp_fn;
 	char	   *data;
 	uint8	   *valid;			/* of each row: SIFT_CELL_STATE_* */
 } PsCol;
@@ -36,6 +47,7 @@ typedef struct PartSort
 	SiftAggSource src;			/* first: the source handed out */
 	SiftAggSource *in;
 	MemoryContext cx;
+	MemoryContext part_mem;		/* copied SVEC_DATUM values for one partition */
 	SiftWinPsSpec spec;
 	SiftAggBatch ib;
 	uint16		ipos;
@@ -68,11 +80,14 @@ sift_win_ps_elem_size(SiftVecType t)
 {
 	switch (t)
 	{
+		case SVEC_BOOL:
+			return 1;
 		case SVEC_I32:
 			return 4;
 		case SVEC_I64:
 		case SVEC_F64:
 		case SVEC_NUM64:
+		case SVEC_DATUM:
 			return 8;
 		case SVEC_NUM128:
 			return sizeof(SiftI128);
@@ -84,7 +99,8 @@ sift_win_ps_elem_size(SiftVecType t)
 bool
 sift_win_ps_type_ok(SiftVecType t)
 {
-	return t == SVEC_I32 || t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_NUM128 || t == SVEC_STRVIEW;
+	return t == SVEC_I32 || t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_NUM128 ||
+		t == SVEC_STRVIEW || t == SVEC_BOOL || t == SVEC_DATUM;
 }
 
 static const char *
@@ -94,20 +110,34 @@ sv_bytes(const SiftStrView *v)
 }
 
 static int
-sv_cmp(const SiftStrView *a, const SiftStrView *b)
+sv_cmp(const SiftStrView *a, const SiftStrView *b, Oid collid)
 {
-	const uint32 m = Min(a->len, b->len);
-	const int	r = m == 0 ? 0 : memcmp(sv_bytes(a), sv_bytes(b), m);
+	if (OidIsValid(collid) && !sift_collate_is_c(collid))
+	{
+		const int	c = varstr_cmp(sv_bytes(a), (int) a->len, sv_bytes(b), (int) b->len, collid);
 
-	return r != 0 ? r : (a->len < b->len ? -1 : a->len > b->len);
+		return c < 0 ? -1 : c > 0;
+	}
+	{
+		const uint32 m = Min(a->len, b->len);
+		const int	r = m == 0 ? 0 : memcmp(sv_bytes(a), sv_bytes(b), m);
+
+		return r != 0 ? r : (a->len < b->len ? -1 : a->len > b->len);
+	}
 }
 
 /* the order of the cells i and j of a column: the values only, both valid */
 static int
-cell_cmp(const PsCol *c, uint32 i, uint32 j)
+cell_cmp(const PsCol *c, uint32 i, uint32 j, Oid collid)
 {
 	switch (c->type)
 	{
+		case SVEC_BOOL:
+			{
+				const uint8 *p = (const uint8 *) c->data;
+
+				return (p[i] != 0) - (p[j] != 0);
+			}
 		case SVEC_I32:
 			return sift_i32_cmp(((const int32 *) c->data)[i], ((const int32 *) c->data)[j]);
 		case SVEC_F64:
@@ -115,7 +145,14 @@ cell_cmp(const PsCol *c, uint32 i, uint32 j)
 		case SVEC_NUM128:
 			return sift_i128_cmp(((const SiftI128 *) c->data)[i], ((const SiftI128 *) c->data)[j]);
 		case SVEC_STRVIEW:
-			return sv_cmp(&((const SiftStrView *) c->data)[i], &((const SiftStrView *) c->data)[j]);
+			return sv_cmp(&((const SiftStrView *) c->data)[i], &((const SiftStrView *) c->data)[j], collid);
+		case SVEC_DATUM:
+			{
+				const Datum *p = (const Datum *) c->data;
+				const int32 r = DatumGetInt32(FunctionCall2Coll((FmgrInfo *) &c->cmp_fn, collid, p[i], p[j]));
+
+				return r < 0 ? -1 : r > 0;
+			}
 		default:
 			return sift_i64_cmp(((const int64 *) c->data)[i], ((const int64 *) c->data)[j]);
 	}
@@ -125,13 +162,13 @@ static int
 key_cmp(const PartSort *ps, const SiftWinPsKey *k, uint32 i, uint32 j)
 {
 	const PsCol *c = &ps->col[k->slot];
-	const uint8	si = c->valid[i],
+	const uint8 si = c->valid[i],
 				sj = c->valid[j];
 	int			r;
 
 	if (si == SIFT_CELL_STATE_NULL || sj == SIFT_CELL_STATE_NULL)
 		return si == sj ? 0 : ((si == SIFT_CELL_STATE_NULL) == k->nulls_first ? -1 : 1);
-	r = si != sj ? (si == SIFT_CELL_STATE_NAN ? 1 : -1) : si == SIFT_CELL_STATE_NAN ? 0 : cell_cmp(c, i, j);
+	r = si != sj ? (si == SIFT_CELL_STATE_NAN ? 1 : -1) : si == SIFT_CELL_STATE_NAN ? 0 : cell_cmp(c, i, j, k->collid);
 	return k->desc ? -r : r;
 }
 
@@ -229,6 +266,7 @@ release_chunks(PartSort *ps)
 {
 	free_chunks(ps->chunks);
 	ps->chunks = NULL;
+	MemoryContextReset(ps->part_mem);
 }
 
 static inline bool
@@ -245,7 +283,7 @@ same_partition(const PartSort *ps, uint32 r)
 	{
 		const SiftVec *v = &ps->ib.col[ps->spec.part_slot[k]];
 		const PsCol *c = &ps->col[ps->spec.part_slot[k]];
-		const uint8	state = sift_vec_state_at(v, r);
+		const uint8 state = sift_vec_state_at(v, r);
 
 		if (state != c->valid[0])
 			return false;
@@ -253,6 +291,10 @@ same_partition(const PartSort *ps, uint32 r)
 			continue;
 		switch (v->type)
 		{
+			case SVEC_BOOL:
+				if ((((const uint8 *) v->data)[r] != 0) != (((const uint8 *) c->data)[0] != 0))
+					return false;
+				break;
 			case SVEC_I32:
 				if (((const int32 *) v->data)[r] != ((const int32 *) c->data)[0])
 					return false;
@@ -266,7 +308,11 @@ same_partition(const PartSort *ps, uint32 r)
 					return false;
 				break;
 			case SVEC_STRVIEW:
-				if (sv_cmp(&((const SiftStrView *) v->data)[r], (const SiftStrView *) c->data) != 0)
+				if (sv_cmp(&((const SiftStrView *) v->data)[r], (const SiftStrView *) c->data, c->collid) != 0)
+					return false;
+				break;
+			case SVEC_DATUM:
+				if (DatumGetInt32(FunctionCall2Coll((FmgrInfo *) &c->cmp_fn, c->collid, ((const Datum *) v->data)[r], ((const Datum *) c->data)[0])) != 0)
 					return false;
 				break;
 			default:
@@ -336,6 +382,8 @@ retain(PartSort *ps, const uint8 *take)
 					strings += sv->len;
 				}
 			}
+			else if (pc->type == SVEC_DATUM && !pc->typbyval && pc->valid[o] == SIFT_CELL_STATE_VALUE)
+				strings += datumGetSize(((const Datum *) pc->data)[o], pc->typbyval, pc->typlen);
 		}
 		ps->tag[o++] = ps->tag[i];
 	}
@@ -378,12 +426,22 @@ add_row(PartSort *ps, uint32 r)
 	{
 		const SiftVec *v = &ps->ib.col[c];
 		PsCol	   *pc = &ps->col[c];
-		const uint8	state = sift_vec_state_at(v, r);
+		const uint8 state = sift_vec_state_at(v, r);
 
 		pc->valid[i] = state;
 		memset(pc->data + i * pc->esz, 0, pc->esz);
 		if (state != SIFT_CELL_STATE_VALUE)
 			continue;
+		if (pc->type == SVEC_DATUM && !pc->typbyval)
+		{
+			MemoryContext old = MemoryContextSwitchTo(ps->part_mem);
+			const Datum d = datumCopy(((const Datum *) v->data)[r], pc->typbyval, pc->typlen);
+
+			MemoryContextSwitchTo(old);
+			memcpy(pc->data + i * pc->esz, &d, sizeof(d));
+			ps->bytes += datumGetSize(d, pc->typbyval, pc->typlen);
+			continue;
+		}
 		memcpy(pc->data + i * pc->esz, (const char *) v->data + (size_t) r * pc->esz, pc->esz);
 		if (pc->type == SVEC_STRVIEW)
 		{
@@ -501,9 +559,9 @@ peers_of(PartSort *ps)
 				const PsCol *c = &ps->col[key->slot];
 				const uint32 a = ps->perm[i - 1],
 							b = ps->perm[i];
-				const uint8	sa = c->valid[a];
+				const uint8 sa = c->valid[a];
 
-				if (sa != c->valid[b] || (sa == SIFT_CELL_STATE_VALUE && cell_cmp(c, a, b) != 0))
+				if (sa != c->valid[b] || (sa == SIFT_CELL_STATE_VALUE && cell_cmp(c, a, b, key->collid) != 0))
 					no++;
 			}
 			ps->peer[k][i] = no;
@@ -661,6 +719,7 @@ ps_close(SiftAggSource *s)
 	if (ps->sp != NULL)
 		sift_win_spill_end(ps->sp);
 	MemoryContextDelete(ps->bcx);
+	MemoryContextDelete(ps->part_mem);
 	release_chunks(ps);
 	if (ps->cap > 0)
 	{
@@ -690,10 +749,23 @@ sift_win_partsort_open(MemoryContext cx, SiftAggSource *in, const SiftWinPsSpec 
 	ps->spec = *spec;
 	ps->row_bytes = sizeof(uint64) + sizeof(uint32) + sizeof(int64) * spec->n_ord;
 	ps->bcx = AllocSetContextCreate(cx, "sift window spill batch", ALLOCSET_SMALL_SIZES);
+	ps->part_mem = sift_mem_allocset_create(cx, "sift window partsort mem");
 	for (int c = 0; c < spec->ncols; c++)
 	{
 		SIFT_INVARIANT(sift_win_ps_type_ok(spec->type[c]), "window: a column of a type the partition sort does not hold");
-		ps->col[c] = (PsCol) {.type = spec->type[c],.esz = sift_win_ps_elem_size(spec->type[c])};
+		ps->col[c] = (PsCol) {.type = spec->type[c],.esz = sift_win_ps_elem_size(spec->type[c]),.typid = spec->typid[c],.collid = spec->collid[c]};
+		if (spec->type[c] == SVEC_DATUM && OidIsValid(spec->typid[c]))
+		{
+			TypeCacheEntry *te = lookup_type_cache(getBaseType(spec->typid[c]), TYPECACHE_CMP_PROC_FINFO);
+
+			ps->col[c].typlen = te->typlen;
+			ps->col[c].typbyval = te->typbyval;
+			if (OidIsValid(te->cmp_proc))
+			{
+				fmgr_info_copy(&ps->col[c].cmp_fn, &te->cmp_proc_finfo, cx);
+				ps->col[c].cmp_set = true;
+			}
+		}
 		ps->row_bytes += ps->col[c].esz + 1;
 	}
 	for (int i = 0; i < spec->ncols + 1 + spec->n_ord; i++)

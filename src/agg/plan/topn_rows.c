@@ -44,6 +44,7 @@
 #include "agg/safety.h"
 #include "agg/settings.h"
 #include "agg/vexpr.h"
+#include "bm25/planner/planner.h"
 #include "core/compat.h"
 #include "core/store/ops.h"
 
@@ -142,12 +143,23 @@ rows_quals(AggPlan *p)
 	return ok;
 }
 
-/* n with no window function: the scan computes those over the whole set from every row */
+typedef struct RowPartCx
+{
+	Index		relid;
+	bool		scored;
+} RowPartCx;
+
+/* n with no window function or scan-computed score: the scan computes those from the rows it reads */
 static Node *
 no_windows(Node *n, void *cx)
 {
+	const RowPartCx *rcx = cx;
+	bool		is_max;
+
 	if (n != NULL && IsA(n, WindowFunc))
 		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+	if (n != NULL && rcx != NULL && rcx->scored && sift_is_score_expr(n, rcx->relid, &is_max) && !is_max)
+		return (Node *) makeNullConst(FLOAT4OID, -1, InvalidOid);
 	return expression_tree_mutator(n, no_windows, cx);
 }
 
@@ -159,10 +171,15 @@ no_windows(Node *n, void *cx)
 static Node *
 row_part(Node *n, void *cx)
 {
+	const RowPartCx *rcx = cx;
+	bool		is_max;
+
 	if (n != NULL && (IsA(n, CaseExpr) || (IsA(n, BoolExpr) && ((BoolExpr *) n)->boolop != NOT_EXPR) || IsA(n, CoalesceExpr)))
 		return no_windows(n, cx);
 	if (n != NULL && IsA(n, SubPlan) && ((SubPlan *) n)->useHashTable)
 		return row_part(((SubPlan *) n)->testexpr, cx);
+	if (n != NULL && rcx != NULL && rcx->scored && sift_is_score_expr(n, rcx->relid, &is_max) && !is_max)
+		return (Node *) makeNullConst(FLOAT4OID, -1, InvalidOid);
 	if (n != NULL && (IsA(n, WindowFunc) || (!IsA(n, List) && !IsA(n, TargetEntry) && !IsA(n, Const) && !contain_var_clause(n))))
 		return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
 	return expression_tree_mutator(n, row_part, cx);
@@ -183,7 +200,8 @@ output_late(PlannerInfo *root, Node *e)
 static bool
 row_raises(AggPlan *p, Node *n)
 {
-	Node	   *e = p->root->parse->limitOffset != NULL ? n : row_part(n, NULL);
+	RowPartCx	cx = {.relid = p->rel->relid,.scored = p->text != NULL && list_length(p->text_queries) == 1};
+	Node	   *e = p->root->parse->limitOffset != NULL ? no_windows(n, &cx) : row_part(n, &cx);
 
 	return agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, e));
 }
@@ -502,13 +520,13 @@ rows_rel_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, uint32 k, boo
 
 	if (sift_agg_rel_owned(relid, true))
 	{
-		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.batch_ok = true,.rows_from_store = from_store};
+		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = relid,.score_ok = true,.batch_ok = true,.rows_from_store = from_store};
 
 		return rows_table_scan(&p, relid, k, &scan) ? rows_path(&p, k, rel->rows, scan, rel->rows, NIL, 0, 0) : NULL;
 	}
 	foreach_ptr(IndexOptInfo, ix, rel->indexlist)
 	{
-		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = ix->indexoid,.index = ix,.batch_ok = true,.rows_from_store = from_store};
+		AggPlan		p = {.root = root,.rel = rel,.out = out,.relid = ix->indexoid,.index = ix,.score_ok = true,.batch_ok = true,.rows_from_store = from_store};
 		double		fed;
 		Path	   *path;
 

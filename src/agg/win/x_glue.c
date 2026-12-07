@@ -40,17 +40,23 @@ kind_of(const WindowFunc *wf, SiftWinxKind *kind)
 }
 
 bool
-sift_agg_winx_wanted(const List *funcs)
+sift_agg_winx_wanted(const List *funcs, bool custom_frame)
 {
+	bool		want = false;
+
+	if (custom_frame)
+		return false;
 	foreach_node(WindowFunc, wf, (List *) funcs)
 	{
 		const Node *a = wf->args != NIL ? linitial(wf->args) : NULL;
 		SiftWinxKind kind;
 
-		if (wf->aggfilter != NULL || (a != NULL && exprType(a) == NUMERICOID) || (kind_of(wf, &kind) && sift_winx_is_var(kind)))
-			return true;
+		if (!kind_of(wf, &kind))
+			return false;
+		if (wf->aggfilter != NULL || (a != NULL && exprType(a) == NUMERICOID) || sift_winx_is_var(kind))
+			want = true;
 	}
-	return false;
+	return want;
 }
 
 /* the type PostgreSQL gives the result of the function over an argument of type arg */

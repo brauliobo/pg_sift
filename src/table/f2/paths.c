@@ -22,6 +22,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/cache.h"
 #include "col/pg.h"
+#include "col/shred/pg.h"
 #include "table/f2/tbl.h"
 #include "table/options_int.h"
 
@@ -73,7 +74,9 @@ append_table_paths(Relation rel, Oid paths_relid, AttrNumber attno, const char *
 		{
 			Form_pg_attribute att = TupleDescAttr(desc, a - 1);
 
-			if (a != attno && sift_f2_attr_has_leaf(att) && att->atttypid == JSONBOID && namestrcmp(name, NameStr(att->attname)) == 0)
+			if (a != attno && sift_f2_attr_has_leaf(att) &&
+				(att->atttypid == JSONBOID || sift_shred_array_elem_ok(get_element_type(att->atttypid))) &&
+				namestrcmp(name, NameStr(att->attname)) == 0)
 				appendStringInfo(spec, "%s%s", spec->len ? ", " : "", TextDatumGetCString(heap_getattr(tup, 3, RelationGetDescr(pr), &isnull)));
 		}
 	}
@@ -131,9 +134,15 @@ static uint32
 path_hash(const SiftColDef *d)
 {
 	const char *below = strncmp(d->path, d->name, strlen(d->name)) == 0 ? d->path + strlen(d->name) : d->path;	/* under the name of its column: a rename of the column keeps the leaves */
-	uint32		h = hash_bytes((const unsigned char *) below, strlen(below));
+	const uint32 h = hash_bytes((const unsigned char *) below, strlen(below));
+	const size_t plen = strlen(d->path);
+	uint32		tag = (uint32) d->kind << 24 | (uint32) d->store << 16 | (uint32) d->type << 8 | (d->flags & 0xFF);
 
-	return hash_combine(h, (uint32) d->kind << 24 | (uint32) d->store << 16 | (uint32) d->type << 8 | (d->flags & 0xFF)) & 0x00FFFFFF;
+	/* hash_combine discards bits 24..31 after & 0x00FFFFFF, colliding group vs child int8[] leaves whose store/type/flags match */
+	if (d->kind == SIFT_COLK_SCALAR && d->parent >= 0 && d->store == SIFT_COLS_INT && d->type == SIFT_COLT_INT8 &&
+		(d->flags & 0xFF) == 0 && plen >= 2 && strcmp(d->path + plen - 2, "[]") == 0)
+		tag |= UINT32_C(1) << 20;
+	return hash_combine(h, tag) & 0x00FFFFFF;
 }
 
 /* ERROR when two of the k leaves of column `name` hash alike, or one hashes as the column itself (0): a part could not tell them apart */

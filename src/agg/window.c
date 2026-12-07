@@ -16,6 +16,7 @@
 #include "agg/kern/int.h"
 #include "agg/window.h"
 #include "agg/win/datebin.h"
+#include "agg/win/frame.h"
 
 typedef struct FuncState
 {
@@ -66,6 +67,9 @@ struct SiftWindowExec
 	uint32		cap;
 	FuncState	fs[SIFT_WIN_MAX_FUNCS];
 	SiftWinRow *distinct_row;	/* the row DISTINCT ON emits; SWIN_MODE_DISTINCT_LAST: the last row of the partition so far */
+	SiftWinFrameBuf *fb;		/* partition buffer for general frames / whole-partition / navigation funcs */
+	SiftWinRow *frame_row;
+	bool		frame_draining;
 	bool		has_cand;
 	uint64		yield_at;
 	uint64		seen;			/* rows that reached the offset and limit gate */
@@ -100,9 +104,13 @@ sift_win_result_type(const SiftWinFuncSpec *f)
 		case SWIN_ROW_NUMBER:
 		case SWIN_RANK:
 		case SWIN_DENSE_RANK:
+		case SWIN_NTILE:
 		case SWIN_COUNT_STAR:
 		case SWIN_COUNT:
 			return SVEC_I64;
+		case SWIN_PERCENT_RANK:
+		case SWIN_CUME_DIST:
+			return SVEC_F64;
 		case SWIN_SUM:
 			return f->arg_type == SVEC_F64 ? SVEC_F64 : SVEC_NUM128;
 		case SWIN_AVG:
@@ -157,6 +165,17 @@ sift_window_create(MemoryContext cxt, const SiftWindowSpec *spec, uint64 max_byt
 	w->col = MemoryContextAllocAligned(cxt, (Size) ncols * SIFT_VEC_LEN * sizeof(int64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	w->colv = MemoryContextAllocAligned(cxt, (Size) ncols * SIFT_VEC_WORDS * sizeof(uint64) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
 	w->sel = MemoryContextAllocAligned(cxt, (SIFT_VEC_LEN + SIFT_SEL_SLACK) * sizeof(uint16), SIFT_VEC_ALIGN, MCXT_ALLOC_ZERO);
+	w->row_size = offsetof(SiftWinRow, res) + spec->n_funcs * sizeof(SiftWinVal);
+	if (sift_win_needs_frame_buf(spec))
+	{
+		if (spec->topk.active)
+			ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("a top-K of each partition cannot go with a general frame or ranking value function"),
+							errhint("Run the window function in PostgreSQL.")));
+		w->max_bytes = Max(max_bytes, w->fixed_bytes + (uint64) 128 * w->row_size);
+		w->fb = sift_win_frame_create(cxt, spec, w->max_bytes);
+		w->frame_row = alloc_i128(cxt, w->row_size);
+		return w;
+	}
 	for (int f = 0; f < spec->n_funcs; f++)
 	{
 		const SiftWinFuncSpec *fn = &spec->funcs[f];
@@ -200,13 +219,18 @@ sift_window_free(SiftWindowExec *w)
 		if (w->fs[f].hist_null)
 			pfree(w->fs[f].hist_null);
 	}
+	if (w->fb)
+		sift_win_frame_free(w->fb);
+	if (w->frame_row)
+		pfree(w->frame_row);
 	if (w->spill)
 		BufFileClose(w->spill);
 	if (w->replay)
 		pfree(w->replay);
 	if (w->distinct_row)
 		pfree(w->distinct_row);
-	pfree(w->ring);
+	if (w->ring)
+		pfree(w->ring);
 	pfree(w->col);
 	pfree(w->colv);
 	pfree(w->sel);
@@ -470,6 +494,19 @@ drain(SiftWindowExec *w, bool closing)
 {
 	uint64		upto = w->n_recv;
 
+	if (w->fb != NULL)
+	{
+		if (!closing)
+			return;
+		sift_win_frame_finish(w->fb);
+		while (wants_row(w) && sift_win_frame_next(w->fb, w->frame_row))
+		{
+			emit_row(w, w->frame_row);
+			if ((w->pend_first++ & 1023) == 0)
+				CHECK_FOR_INTERRUPTS();
+		}
+		return;
+	}
 	if (!closing)
 	{
 		upto = w->n_recv > w->max_lead ? w->n_recv - w->max_lead : 0;
@@ -499,6 +536,18 @@ close_partition(SiftWindowExec *w)
 	}
 	if (w->spec.mode == SWIN_MODE_WINDOW)
 	{
+		if (w->fb != NULL)
+		{
+			w->frame_draining = true;
+			drain(w, true);
+			if (sift_win_frame_draining(w->fb))
+				return;
+			sift_win_frame_reset(w->fb);
+			w->frame_draining = false;
+			w->has_cur = false;
+			w->n_recv = w->pend_first = w->group_first = 0;
+			return;
+		}
 		if (w->has_range)
 			finish_peer(w);
 		drain(w, true);
@@ -620,6 +669,16 @@ take_row(SiftWindowExec *w, uint16 i, bool peer_start)
 {
 	SiftWinRow *r;
 
+	if (w->fb != NULL)
+	{
+		const uint32 orig_r = w->batch.mask ? w->sel[i] : i;
+		const uint64 tag = w->batch.tag ? w->batch.tag[orig_r] : 0;
+
+		sift_win_frame_push(w->fb, &w->batch, orig_r, tag, peer_start);
+		w->n_recv++;
+		w->st.max_pending = Max(w->st.max_pending, w->n_recv);
+		return;
+	}
 	if (w->n_recv - w->pend_first >= w->cap)
 		grow_ring(w);
 	r = slot_of(w, w->n_recv);
@@ -784,7 +843,7 @@ prepare_batch(SiftWindowExec *w)
 		norm_col(w, PCOL(k), b->part[k]);
 	for (int k = 0; k < no; k++)
 		norm_col(w, OCOL(w, k), b->ord[k]);
-	for (int f = 0; f < w->spec.n_funcs; f++)
+	for (int f = 0; w->fb == NULL && f < w->spec.n_funcs; f++)
 		if (b->arg[f])
 			norm_col(w, ACOL(w, f), b->arg[f]);
 	memset(w->pchg, 0, sizeof(w->pchg));
@@ -819,6 +878,19 @@ sift_window_step(SiftWindowExec *w)
 	w->yield_at = w->st.rows_out + 1;
 	while (wants_row(w))
 	{
+		if (w->frame_draining)
+		{
+			drain(w, true);
+			if (!sift_win_frame_draining(w->fb))
+			{
+				sift_win_frame_reset(w->fb);
+				w->frame_draining = false;
+				w->has_cur = false;
+				w->n_recv = w->pend_first = w->group_first = 0;
+			}
+			if (!wants_row(w))
+				break;
+		}
 		if (w->spill_rewound)
 			replay_spill(w);
 		if (w->spec.mode == SWIN_MODE_WINDOW)

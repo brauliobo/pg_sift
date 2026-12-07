@@ -253,22 +253,18 @@ text_cell(JoinSrc *s, const ColView *cv, int r)
 	return v;
 }
 
-static Datum
-datum_cell(MemoryContext cx, const SiftAggInCol *ic, bool bare, const ColView *cv, int r)
-{
-	if (cv->kind == SIFT_CELL_INT)
-		return ic->typid == INT2OID ? Int16GetDatum((int16) cv->i[r]) :
-			ic->typid == INT4OID || ic->typid == DATEOID ? Int32GetDatum((int32) cv->i[r]) : Int64GetDatum(cv->i[r]);
-	if (cv->kind == SIFT_CELL_F8)
-		return ic->typid == FLOAT4OID ? Float4GetDatum((float4) cv->f[r]) : Float8GetDatum(cv->f[r]);
-	if (bare && !(cv->tag != NULL && cv->tag[r] == SIFT_COLTAG_WIDE_BLOB))
-		return sift_f2_bare_datum_of(ic->typid, cv->s[r], cv->slen[r], cx);
-	return PointerGetDatum(memcpy(MemoryContextAlloc(cx, cv->slen[r]), cv->s[r], cv->slen[r]));
-}
-
 static void
 put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
 {
+	if (s->in.col[i].type == SVEC_DATUM)
+	{
+		Datum		d = (Datum) 0;
+		const bool	ok = sift_f2_table_datum(&s->store->schema->cols[s->leaf[i]], s->in.col[i].typid, s->typlen[i], s->bare[i], cv, r, s->strings, &d);
+
+		s->valid[i][n >> 6] |= (uint64) ok << (n & 63);
+		((Datum *) s->data[i])[n] = d;
+		return;
+	}
 	const bool	valid = !cv->isnull[r];
 
 	if (!valid && cv->tag != NULL && cv->tag[r] != 0)
@@ -284,14 +280,14 @@ put_col(JoinSrc *s, int i, const ColView *cv, int r, int n)
 		case SVEC_I32:
 			((int32 *) s->data[i])[n] = valid ? (int32) cv->i[r] : 0;
 			break;
+		case SVEC_BOOL:
+			((uint8 *) s->data[i])[n] = valid && cv->i[r] != 0;
+			break;
 		case SVEC_F64:
 			((double *) s->data[i])[n] = valid ? cv->f[r] : 0;
 			break;
 		case SVEC_STRVIEW:
 			((SiftStrView *) s->data[i])[n] = valid ? text_cell(s, cv, r) : (SiftStrView) {0};
-			break;
-		case SVEC_DATUM:
-			((Datum *) s->data[i])[n] = valid ? datum_cell(s->strings, &s->in.col[i], s->bare[i], cv, r) : (Datum) 0;
 			break;
 		default:
 			((int64 *) s->data[i])[n] = valid ? cv->i[r] : 0;
@@ -409,6 +405,16 @@ par_gran_sink(void *arg, const SiftF2Batch *b)
 		for (int i = 0; i < s->in.ncols; i++)
 		{
 			const ColView *cv = &b->views[s->leaf[i]];
+
+			if (s->in.col[i].type == SVEC_DATUM)
+			{
+				Datum		d = (Datum) 0;
+				const bool	ok = sift_f2_table_datum(&s->store->schema->cols[s->leaf[i]], s->in.col[i].typid, s->typlen[i], s->bare[i], cv, r, s->par_gran_cx, &d);
+
+				s->par_valid[i][n >> 6] |= (uint64) ok << (n & 63);
+				((Datum *) s->par_data[i])[n] = d;
+				continue;
+			}
 			const bool	valid = !cv->isnull[r];
 
 			if (!valid && cv->tag != NULL && cv->tag[r] != 0)
@@ -423,6 +429,9 @@ par_gran_sink(void *arg, const SiftF2Batch *b)
 			{
 				case SVEC_I32:
 					((int32 *) s->par_data[i])[n] = valid ? (int32) cv->i[r] : 0;
+					break;
+				case SVEC_BOOL:
+					((uint8 *) s->par_data[i])[n] = valid && cv->i[r] != 0;
 					break;
 				case SVEC_F64:
 					((double *) s->par_data[i])[n] = valid ? cv->f[r] : 0;
@@ -441,9 +450,6 @@ par_gran_sink(void *arg, const SiftF2Batch *b)
 						}
 						((SiftStrView *) s->par_data[i])[n] = sv;
 					}
-					break;
-				case SVEC_DATUM:
-					((Datum *) s->par_data[i])[n] = valid ? datum_cell(s->par_gran_cx, &s->in.col[i], s->bare[i], cv, r) : (Datum) 0;
 					break;
 				default:
 					((int64 *) s->par_data[i])[n] = valid ? cv->i[r] : 0;
@@ -684,11 +690,10 @@ sift_f2_agg_source_open(EState *estate, const SiftAggInput *in, const SiftAggVex
 	s->opts = (SiftStoreScanOpts) {.rel = s->rel,.store = s->store,.snap = s->snap};
 	s->opts.leaves = scan_leaves(s, &s->opts.nleaves);
 	for (int i = 0; i < in->ncols; i++)
-		if (s->in.col[i].type == SVEC_DATUM)
-		{
-			get_typlenbyval(s->in.col[i].typid, &s->typlen[i], &s->typbyval[i]);
-			s->bare[i] = s->store->headerless && sift_f2_type_bare_bytes(s->in.col[i].typid);
-		}
+	{
+		get_typlenbyval(in->col[i].typid, &s->typlen[i], &s->typbyval[i]);
+		s->bare[i] = s->store->headerless && sift_f2_type_bare_bytes(in->col[i].typid);
+	}
 	s->opts.nan_leaves = numeric_leaves(s);
 	if (in->sip != NULL && in->sip_slot >= 0 && in->sip_slot < in->ncols)
 	{

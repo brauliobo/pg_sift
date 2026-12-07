@@ -2,29 +2,51 @@
  * agg/win/par.c - the partition regroup of agg/win/par.h.
  */
 /* check-memory: allow-allocs the rows are held up to max_bytes, which the planner takes from work_mem; the arrays follow its rows and partitions */
-#include "core/host.h"
+#include "postgres.h"
 
 #include <math.h>
 #include <stdalign.h>
 
+#include "catalog/pg_type_d.h"
+#include "utils/datum.h"
+#include "utils/lsyscache.h"
+#include "utils/memutils.h"
+#include "utils/typcache.h"
+#include "utils/varlena.h"
+
 #include "agg/batch.h"
+#include "agg/datum.h"
+#include "agg/ht/generic.h"
 #include "agg/scalar.h"
 #include "agg/win/par.h"
 #include "agg/win/spill.h"
+#include "agg/win/x_glue.h"
+#include "core/memtrack.h"
 
 #define RG_FIRST_ROWS		SIFT_VEC_LEN
 #define RG_FIRST_SLOTS		1024
 #define RG_MAX_ROWS			(MaxAllocSize / sizeof(SiftI128))
 #define RG_MAX_GROUPS		(MaxAllocSize / (sizeof(int64) * SIFT_WIN_MAX_KEYS))
 #define RG_NO_GROUP			UINT32_MAX
+#define RG_CHUNK			65536
+
+typedef struct RgChunk
+{
+	struct RgChunk *next;
+	size_t		used;
+	char		bytes[RG_CHUNK];
+} RgChunk;
 
 typedef struct SiftWinRegroupSpec
 {
 	int			ncols;
 	SiftVecType type[SIFT_AGG_MAX_COLS];
 	int16		scale[SIFT_AGG_MAX_COLS];
+	Oid			typid[SIFT_AGG_MAX_COLS];
+	Oid			collid[SIFT_AGG_MAX_COLS];
 	int			n_part;
 	int			part_slot[SIFT_WIN_MAX_KEYS];
+	Oid			part_collid[SIFT_WIN_MAX_KEYS];
 	int			n_ord;
 	SiftWinPsKey ord[SIFT_WIN_MAX_KEYS];
 	uint64		keep;
@@ -36,9 +58,20 @@ typedef struct Regroup
 	SiftAggSource src;			/* first: the source handed out */
 	SiftAggSource *in;
 	MemoryContext cx;
+	MemoryContext data_cx;		/* SVEC_DATUM copies & generic key interners */
+	MemoryContext tmp_cx;		/* transient Datum conversions per batch */
+	MemoryContext spill_cx;		/* decoded varlena strings/datums per spill output batch */
 	SiftWinRegroupSpec spec;
 	size_t		esz[SIFT_AGG_MAX_COLS];
+	int16		typlen[SIFT_AGG_MAX_COLS];
+	bool		typbyval[SIFT_AGG_MAX_COLS];
+	FmgrInfo	ord_cmp[SIFT_WIN_MAX_KEYS];
+	bool		ord_has_cmp[SIFT_WIN_MAX_KEYS];
+	SiftGenKey *gen[SIFT_WIN_MAX_KEYS];
+	uint32		nan_code[SIFT_WIN_MAX_KEYS];
 	uint64		row_bytes;
+	uint64		extra_bytes;
+	RgChunk    *chunks;
 	uint32		n;
 	uint32		cap;
 	char	   *data[SIFT_AGG_MAX_COLS];
@@ -55,30 +88,49 @@ typedef struct Regroup
 	uint32		pos;
 	SiftWinSpill *sp;			/* the rows are more than max_bytes: they are here, sorted by the partition keys */
 	uint8		ostate[SIFT_AGG_MAX_COLS][SIFT_VEC_LEN];
-	int64		opeer[SIFT_WIN_MAX_KEYS][SIFT_VEC_LEN];
+	int64		opart[SIFT_VEC_LEN];
+	int64		opeer[SIFT_WIN_SORT_KEYS][SIFT_VEC_LEN];
+	int64		spill_part_id;
+	int64		spill_prev_part[SIFT_WIN_MAX_KEYS];
+	bool		spill_have_prev;
 	char	   *obuf[SIFT_AGG_MAX_COLS];
 	uint64		ovalid[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
 	uint64		onan[SIFT_AGG_MAX_COLS][SIFT_VEC_WORDS];
-	SiftVec		ovec[SIFT_AGG_MAX_COLS + SIFT_WIN_MAX_KEYS];
+	SiftVec		ovec[SIFT_AGG_MAX_COLS + 1 + SIFT_WIN_MAX_KEYS];
 	uint64	   *otag;
 } Regroup;
 
 static bool
 sift_win_regroup_type_ok(SiftVecType t)
 {
-	return t == SVEC_I32 || t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_NUM128;
+	return t == SVEC_I32 || t == SVEC_I64 || t == SVEC_F64 || t == SVEC_NUM64 || t == SVEC_NUM128 ||
+		t == SVEC_STRVIEW || t == SVEC_BOOL || t == SVEC_DATUM;
 }
 
 static size_t
 elem_size(SiftVecType t)
 {
-	return t == SVEC_I32 ? sizeof(int32) : t == SVEC_NUM128 ? sizeof(SiftI128) : sizeof(int64);
+	switch (t)
+	{
+		case SVEC_BOOL:
+			return sizeof(uint8);
+		case SVEC_I32:
+			return sizeof(int32);
+		case SVEC_NUM128:
+			return sizeof(SiftI128);
+		case SVEC_STRVIEW:
+			return sizeof(SiftStrView);
+		default:
+			return sizeof(int64);
+	}
 }
 
 static inline void
 copy_elem(char *dst, uint32 di, const char *src, uint32 si, size_t esz)
 {
-	if (esz == sizeof(int32))
+	if (esz == sizeof(uint8))
+		((uint8 *) dst)[di] = ((const uint8 *) src)[si];
+	else if (esz == sizeof(int32))
 		((int32 *) dst)[di] = ((const int32 *) src)[si];
 	else if (esz == sizeof(int64))
 		((int64 *) dst)[di] = ((const int64 *) src)[si];
@@ -92,7 +144,7 @@ row_bytes_of(const SiftVecType *type, int ncols)
 	uint64		b = sizeof(uint64) + 2 * sizeof(uint32);
 
 	for (int c = 0; c < ncols; c++)
-		b += elem_size(type[c]) + 1;
+		b += elem_size(type[c]) + 1 + (type[c] == SVEC_STRVIEW || type[c] == SVEC_DATUM ? 32 : 0);
 	return b;
 }
 
@@ -110,6 +162,8 @@ sift_win_regroup_fits(const SiftAggInput *input, const List *vars, int n_part, d
 
 	foreach_ptr(Var, v, (List *) vars)
 		sift_agg_input_add_var(&in, v);
+	if (in.ncols >= SIFT_AGG_MAX_COLS)
+		return false;
 	for (int i = 0; i < in.ncols; i++)
 	{
 		if (!sift_win_regroup_type_ok(in.col[i].type))
@@ -125,21 +179,28 @@ sift_win_regroup_fits(const SiftAggInput *input, const List *vars, int n_part, d
 static bool
 grow_rows(Regroup *g)
 {
-	const uint64 used = g->gcap * regroup_group_bytes(g->spec.n_part);
-	const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / g->row_bytes : 0;
-	const uint32 cap = (uint32) Min(Min(room, RG_MAX_ROWS), g->cap == 0 ? RG_FIRST_ROWS : (uint64) g->cap * 2);
+	const uint64 used = g->gcap * regroup_group_bytes(g->spec.n_part) + g->extra_bytes;
+	const uint64 rsz = sizeof(uint64) + 2 * sizeof(uint32);
+	uint64		per_row = rsz;
 
-	if (cap <= g->cap)
-		return false;
 	for (int c = 0; c < g->spec.ncols; c++)
+		per_row += g->esz[c] + 1;
 	{
-		g->data[c] = g->cap == 0 ? MemoryContextAllocAligned(g->cx, (Size) cap * g->esz[c], alignof(SiftI128), 0) : repalloc(g->data[c], (Size) cap * g->esz[c]);
-		g->valid[c] = g->cap == 0 ? MemoryContextAlloc(g->cx, cap) : repalloc(g->valid[c], cap);
+		const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / per_row : 0;
+		const uint32 cap = (uint32) Min(Min(room, RG_MAX_ROWS), g->cap == 0 ? RG_FIRST_ROWS : (uint64) g->cap * 2);
+
+		if (cap <= g->cap)
+			return false;
+		for (int c = 0; c < g->spec.ncols; c++)
+		{
+			g->data[c] = g->cap == 0 ? MemoryContextAllocAligned(g->cx, (Size) cap * g->esz[c], alignof(SiftI128), 0) : repalloc(g->data[c], (Size) cap * g->esz[c]);
+			g->valid[c] = g->cap == 0 ? MemoryContextAlloc(g->cx, cap) : repalloc(g->valid[c], cap);
+		}
+		g->tag = g->cap == 0 ? MemoryContextAlloc(g->cx, (Size) cap * sizeof(uint64)) : repalloc(g->tag, (Size) cap * sizeof(uint64));
+		g->gid = g->cap == 0 ? MemoryContextAlloc(g->cx, (Size) cap * sizeof(uint32)) : repalloc(g->gid, (Size) cap * sizeof(uint32));
+		g->cap = cap;
+		return true;
 	}
-	g->tag = g->cap == 0 ? MemoryContextAlloc(g->cx, (Size) cap * sizeof(uint64)) : repalloc(g->tag, (Size) cap * sizeof(uint64));
-	g->gid = g->cap == 0 ? MemoryContextAlloc(g->cx, (Size) cap * sizeof(uint32)) : repalloc(g->gid, (Size) cap * sizeof(uint32));
-	g->cap = cap;
-	return true;
 }
 
 static inline uint64
@@ -180,16 +241,22 @@ rehash(Regroup *g, uint32 nslot)
 static bool
 grow_groups(Regroup *g)
 {
-	const uint64 used = (uint64) g->cap * g->row_bytes;
-	const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / regroup_group_bytes(g->spec.n_part) : 0;
-	const uint32 gcap = (uint32) Min(Min(room, RG_MAX_GROUPS), g->gcap == 0 ? RG_FIRST_SLOTS : (uint64) g->gcap * 2);
+	uint64		used = g->extra_bytes;
 
-	if (gcap <= g->gcap)
-		return false;
-	g->gkey = g->gcap == 0 ? MemoryContextAlloc(g->cx, (Size) gcap * g->spec.n_part * sizeof(int64)) : repalloc(g->gkey, (Size) gcap * g->spec.n_part * sizeof(int64));
-	g->gnull = g->gcap == 0 ? MemoryContextAlloc(g->cx, gcap) : repalloc(g->gnull, gcap);
-	g->gcap = gcap;
-	return true;
+	for (int c = 0; c < g->spec.ncols; c++)
+		used += (uint64) g->cap * (g->esz[c] + 1);
+	used += (uint64) g->cap * (sizeof(uint64) + sizeof(uint32));
+	{
+		const uint64 room = g->spec.max_bytes > used ? (g->spec.max_bytes - used) / regroup_group_bytes(g->spec.n_part) : 0;
+		const uint32 gcap = (uint32) Min(Min(room, RG_MAX_GROUPS), g->gcap == 0 ? RG_FIRST_SLOTS : (uint64) g->gcap * 2);
+
+		if (gcap <= g->gcap)
+			return false;
+		g->gkey = g->gcap == 0 ? MemoryContextAlloc(g->cx, (Size) gcap * g->spec.n_part * sizeof(int64)) : repalloc(g->gkey, (Size) gcap * g->spec.n_part * sizeof(int64));
+		g->gnull = g->gcap == 0 ? MemoryContextAlloc(g->cx, gcap) : repalloc(g->gnull, gcap);
+		g->gcap = gcap;
+		return true;
+	}
 }
 
 /* the partition of the key (the number of a new one when the key has not been seen), RG_NO_GROUP when a new one does not fit */
@@ -215,11 +282,43 @@ group_of(Regroup *g, const int64 *key, uint8 nulls)
 static inline int64
 int_at(const SiftVec *v, uint32 r)
 {
+	if (v->type == SVEC_BOOL)
+		return ((const uint8 *) v->data)[r];
 	return v->type == SVEC_I32 ? ((const int32 *) v->data)[r] : ((const int64 *) v->data)[r];
 }
 
 static void
-free_rows(Regroup *g)
+free_chunks(RgChunk *ch)
+{
+	while (ch != NULL)
+	{
+		RgChunk    *next = ch->next;
+
+		pfree(ch);
+		ch = next;
+	}
+}
+
+static char *
+arena_copy(Regroup *g, const char *p, uint32 len)
+{
+	RgChunk    *ch = g->chunks;
+
+	if (ch == NULL || ch->used + len > RG_CHUNK)
+	{
+		ch = MemoryContextAlloc(g->cx, sift_alloc_grow(0, Max(sizeof(RgChunk), offsetof(RgChunk, bytes) + (Size) len), "a string of a window partition"));
+		ch->next = g->chunks;
+		ch->used = 0;
+		g->chunks = ch;
+	}
+	memcpy(ch->bytes + ch->used, p, len);
+	ch->used += len;
+	g->extra_bytes += len;
+	return ch->bytes + ch->used - len;
+}
+
+static void
+free_rows(Regroup *g, bool drop_gid)
 {
 	if (g->cap > 0)
 	{
@@ -230,8 +329,11 @@ free_rows(Regroup *g)
 		}
 		pfree(g->tag);
 	}
-	if (g->gid != NULL)
+	if (drop_gid && g->gid != NULL)
+	{
 		pfree(g->gid);
+		g->gid = NULL;
+	}
 	if (g->gkey != NULL)
 	{
 		pfree(g->gkey);
@@ -239,9 +341,21 @@ free_rows(Regroup *g)
 	}
 	if (g->slot != NULL)
 		pfree(g->slot);
+	free_chunks(g->chunks);
+	g->chunks = NULL;
+	g->extra_bytes = 0;
+	for (int k = 0; k < g->spec.n_part; k++)
+	{
+		if (g->gen[k] != NULL)
+		{
+			sift_genkey_free(g->gen[k]);
+			g->gen[k] = NULL;
+		}
+	}
+	if (g->data_cx != NULL && drop_gid)
+		MemoryContextReset(g->data_cx);
 	g->cap = 0;
 	g->n = 0;
-	g->gid = NULL;
 	g->gkey = NULL;
 	g->gnull = NULL;
 	g->slot = NULL;
@@ -255,9 +369,19 @@ start_spill(Regroup *g)
 
 	memcpy(ps.type, g->spec.type, sizeof(ps.type));
 	memcpy(ps.scale, g->spec.scale, sizeof(ps.scale));
+	memcpy(ps.typid, g->spec.typid, sizeof(ps.typid));
+	memcpy(ps.collid, g->spec.collid, sizeof(ps.collid));
 	for (int k = 0; k < g->spec.n_part; k++)
-		ps.ord[k] = (SiftWinPsKey) {.slot = g->spec.part_slot[k]};
-	memcpy(ps.ord + g->spec.n_part, g->spec.ord, g->spec.n_ord * sizeof(SiftWinPsKey));
+	{
+		const int	slot = g->spec.part_slot[k];
+
+		ps.ord[k] = (SiftWinPsKey) {.slot = slot,.typid = g->spec.typid[slot],.collid = g->spec.part_collid[k]};
+	}
+	for (int k = 0; k < g->spec.n_ord; k++)
+	{
+		ps.ord[g->spec.n_part + k] = g->spec.ord[k];
+		ps.ord[g->spec.n_part + k].typid = g->spec.typid[g->spec.ord[k].slot];
+	}
 	g->sp = sift_win_spill_begin(g->cx, &ps, g->spec.max_bytes);
 	for (uint32 i = 0; i < g->n; i++)
 	{
@@ -271,7 +395,7 @@ start_spill(Regroup *g)
 		}
 		sift_win_spill_put(g->sp, g->tag[i], state, cell);
 	}
-	free_rows(g);
+	free_rows(g, true);
 }
 
 static void
@@ -288,17 +412,54 @@ spill_row(Regroup *g, const SiftAggBatch *b, uint32 r)
 	sift_win_spill_put(g->sp, b->tag[r], state, cell);
 }
 
+static const char *
+sv_bytes(const SiftStrView *v)
+{
+	return v->len > 12 ? v->u.ptr : (const char *) v->prefix;
+}
+
 static int
-cell_cmp(const Regroup *g, int c, uint32 i, uint32 j)
+cell_cmp(const Regroup *g, int c, int ord_k, uint32 i, uint32 j, Oid collid)
 {
 	switch (g->spec.type[c])
 	{
+		case SVEC_BOOL:
+			{
+				const uint8 *p = (const uint8 *) g->data[c];
+
+				return (p[i] != 0) - (p[j] != 0);
+			}
 		case SVEC_I32:
 			return sift_i32_cmp(((const int32 *) g->data[c])[i], ((const int32 *) g->data[c])[j]);
 		case SVEC_F64:
 			return sift_f8_cmp(((const double *) g->data[c])[i], ((const double *) g->data[c])[j]);
 		case SVEC_NUM128:
 			return sift_i128_cmp(((const SiftI128 *) g->data[c])[i], ((const SiftI128 *) g->data[c])[j]);
+		case SVEC_STRVIEW:
+			{
+				const SiftStrView *a = &((const SiftStrView *) g->data[c])[i],
+								  *b = &((const SiftStrView *) g->data[c])[j];
+
+				if (OidIsValid(collid) && !sift_collate_is_c(collid))
+				{
+					const int	r = varstr_cmp(sv_bytes(a), (int) a->len, sv_bytes(b), (int) b->len, collid);
+
+					return r < 0 ? -1 : r > 0;
+				}
+				{
+					const uint32 m = Min(a->len, b->len);
+					const int	r = m == 0 ? 0 : memcmp(sv_bytes(a), sv_bytes(b), m);
+
+					return r != 0 ? r : (a->len < b->len ? -1 : a->len > b->len);
+				}
+			}
+		case SVEC_DATUM:
+			{
+				const Datum *p = (const Datum *) g->data[c];
+				const int32 r = DatumGetInt32(FunctionCall2Coll((FmgrInfo *) &g->ord_cmp[ord_k], collid, p[i], p[j]));
+
+				return r < 0 ? -1 : r > 0;
+			}
 		default:
 			return sift_i64_cmp(((const int64 *) g->data[c])[i], ((const int64 *) g->data[c])[j]);
 	}
@@ -325,7 +486,7 @@ row_cmp(const void *a, const void *b, void *arg)
 			r = si == sj ? 0 : ((si == SIFT_CELL_STATE_NULL) == o->nulls_first ? -1 : 1);
 		else
 		{
-			r = si != sj ? (si == SIFT_CELL_STATE_NAN ? 1 : -1) : si == SIFT_CELL_STATE_NAN ? 0 : cell_cmp(g, o->slot, i, j);
+			r = si != sj ? (si == SIFT_CELL_STATE_NAN ? 1 : -1) : si == SIFT_CELL_STATE_NAN ? 0 : cell_cmp(g, o->slot, k, i, j, o->collid);
 			r = o->desc ? -r : r;
 		}
 		if (r != 0)
@@ -340,6 +501,8 @@ keep_best(Regroup *g)
 {
 	uint32	   *perm;
 	uint8	   *take;
+	RgChunk    *old;
+	uint32		before;
 	uint32		n = 0;
 
 	if (g->spec.keep == 0)
@@ -354,22 +517,106 @@ keep_best(Regroup *g)
 		run = i > 0 && g->gid[perm[i]] == g->gid[perm[i - 1]] ? run + 1 : 0;
 		take[perm[i]] = run < g->spec.keep;
 	}
-	for (uint32 i = 0; i < g->n; i++)
+	old = g->chunks;
+	g->chunks = NULL;
+	g->extra_bytes = 0;
+	before = g->n;
+	for (uint32 i = 0; i < before; i++)
 	{
-		if (!take[i] || n++ == i)
+		if (!take[i])
 			continue;
 		for (int c = 0; c < g->spec.ncols; c++)
 		{
-			copy_elem(g->data[c], n - 1, g->data[c], i, g->esz[c]);
-			g->valid[c][n - 1] = g->valid[c][i];
+			if (n != i)
+			{
+				copy_elem(g->data[c], n, g->data[c], i, g->esz[c]);
+				g->valid[c][n] = g->valid[c][i];
+			}
+			if (g->spec.type[c] == SVEC_STRVIEW && g->valid[c][n] == SIFT_CELL_STATE_VALUE)
+			{
+				SiftStrView *sv = &((SiftStrView *) g->data[c])[n];
+
+				if (sv->len > 12)
+					sv->u.ptr = arena_copy(g, sv->u.ptr, sv->len);
+			}
+			else if (g->spec.type[c] == SVEC_DATUM && !g->typbyval[c] && g->valid[c][n] == SIFT_CELL_STATE_VALUE)
+				g->extra_bytes += datumGetSize(((const Datum *) g->data[c])[n], g->typbyval[c], g->typlen[c]);
 		}
-		g->tag[n - 1] = g->tag[i];
-		g->gid[n - 1] = g->gid[i];
+		if (n != i)
+		{
+			g->tag[n] = g->tag[i];
+			g->gid[n] = g->gid[i];
+		}
+		n++;
 	}
+	free_chunks(old);
 	pfree(perm);
 	pfree(take);
 	g->n = n;
+	for (int k = 0; k < g->spec.n_part; k++)
+		if (g->gen[k] != NULL)
+			g->extra_bytes += sift_genkey_bytes(g->gen[k]);
 	return (uint64) n * 4 <= (uint64) g->cap * 3;
+}
+
+static Oid
+genkey_type(SiftVecType vt, Oid typid)
+{
+	if (vt == SVEC_F64)
+		return FLOAT8OID;
+	if (vt == SVEC_NUM64 || vt == SVEC_NUM128)
+		return NUMERICOID;
+	if (vt == SVEC_STRVIEW)
+		return TEXTOID;
+	return getBaseType(typid);
+}
+
+static int64
+part_key_value(Regroup *g, int k, const SiftVec *v, uint32 r, bool *is_null)
+{
+	if (g->gen[k] == NULL)
+	{
+		*is_null = !sift_vec_valid_at(v, r);
+		return *is_null ? 0 : int_at(v, r);
+	}
+	if (sift_vec_nan_at(v, r))
+	{
+		*is_null = false;
+		if (g->nan_code[k] == 0)
+		{
+			MemoryContext old = MemoryContextSwitchTo(g->tmp_cx);
+			const Datum nan_d = v->type == SVEC_F64 ? Float8GetDatum(((const double *) v->data)[r]) : sift_agg_numeric_nan();
+
+			g->nan_code[k] = sift_genkey_intern(g->gen[k], nan_d);
+			MemoryContextSwitchTo(old);
+		}
+		return (int64) g->nan_code[k];
+	}
+	if (!sift_vec_valid_at(v, r))
+	{
+		*is_null = true;
+		return 0;
+	}
+	*is_null = false;
+	{
+		MemoryContext old = MemoryContextSwitchTo(g->tmp_cx);
+		const Datum d = sift_agg_native_datum(v, (uint16) r, genkey_type(v->type, g->spec.typid[g->spec.part_slot[k]]), v->scale);
+		const int64 code = (int64) sift_genkey_intern(g->gen[k], d);
+
+		MemoryContextSwitchTo(old);
+		return code;
+	}
+}
+
+static uint64
+genkey_total_bytes(const Regroup *g)
+{
+	uint64		b = 0;
+
+	for (int k = 0; k < g->spec.n_part; k++)
+		if (g->gen[k] != NULL)
+			b += sift_genkey_bytes(g->gen[k]);
+	return b;
 }
 
 static void
@@ -379,7 +626,8 @@ append_row(Regroup *g, const SiftAggBatch *b, uint32 r)
 	uint8		nulls = 0;
 	uint32		gid;
 
-	if (g->sp == NULL && g->n == g->cap && !grow_rows(g) && !keep_best(g))
+	if (g->sp == NULL && (g->n == g->cap || genkey_total_bytes(g) + g->extra_bytes > g->spec.max_bytes) &&
+		!grow_rows(g) && !keep_best(g))
 		start_spill(g);
 	if (g->sp != NULL)
 	{
@@ -389,10 +637,10 @@ append_row(Regroup *g, const SiftAggBatch *b, uint32 r)
 	for (int k = 0; k < g->spec.n_part; k++)
 	{
 		const SiftVec *v = &b->col[g->spec.part_slot[k]];
+		bool		isnull;
 
-		if (sift_vec_valid_at(v, r))
-			key[k] = int_at(v, r);
-		else
+		key[k] = part_key_value(g, k, v, r, &isnull);
+		if (isnull)
 			nulls |= (uint8) (1 << k);
 	}
 	gid = group_of(g, key, nulls);
@@ -405,9 +653,32 @@ append_row(Regroup *g, const SiftAggBatch *b, uint32 r)
 	for (int c = 0; c < g->spec.ncols; c++)
 	{
 		const SiftVec *v = &b->col[c];
+		const uint8 state = sift_vec_state_at(v, r);
 
-		copy_elem(g->data[c], g->n, v->data, r, g->esz[c]);
-		g->valid[c][g->n] = sift_vec_state_at(v, r);
+		g->valid[c][g->n] = state;
+		memset(g->data[c] + (size_t) g->n * g->esz[c], 0, g->esz[c]);
+		if (state != SIFT_CELL_STATE_VALUE)
+			continue;
+		if (g->spec.type[c] == SVEC_DATUM && !g->typbyval[c])
+		{
+			MemoryContext old = MemoryContextSwitchTo(g->data_cx);
+			const Datum d = datumCopy(((const Datum *) v->data)[r], g->typbyval[c], g->typlen[c]);
+
+			MemoryContextSwitchTo(old);
+			memcpy(g->data[c] + (size_t) g->n * g->esz[c], &d, sizeof(d));
+			g->extra_bytes += datumGetSize(d, g->typbyval[c], g->typlen[c]);
+		}
+		else
+		{
+			copy_elem(g->data[c], g->n, v->data, r, g->esz[c]);
+			if (g->spec.type[c] == SVEC_STRVIEW)
+			{
+				SiftStrView *sv = &((SiftStrView *) g->data[c])[g->n];
+
+				if (sv->len > 12)
+					sv->u.ptr = arena_copy(g, sv->u.ptr, sv->len);
+			}
+		}
 	}
 	g->tag[g->n] = b->tag[r];
 	g->gid[g->n] = gid;
@@ -430,14 +701,11 @@ sort_rows(Regroup *g)
 	pfree(next);
 	pfree(g->slot);
 	g->slot = NULL;
-	if (g->gid != NULL)
-		pfree(g->gid);
 	if (g->gkey != NULL)
 	{
 		pfree(g->gkey);
 		pfree(g->gnull);
 	}
-	g->gid = NULL;
 	g->gkey = NULL;
 	g->gnull = NULL;
 }
@@ -454,6 +722,7 @@ drain(Regroup *g)
 		for (uint32 r = 0; r < b.n; r++)
 			if (b.mask == NULL || ((b.mask[r >> 6] >> (r & 63)) & 1))
 				append_row(g, &b, r);
+		MemoryContextReset(g->tmp_cx);
 	}
 	if (g->sp != NULL)
 		sift_win_spill_sort(g->sp);
@@ -475,7 +744,12 @@ memory_batch(Regroup *g)
 			g->ostate[c][i] = g->valid[c][row];
 		}
 	for (uint32 i = 0; i < m; i++)
-		g->otag[i] = g->tag[g->order[g->pos + i]];
+	{
+		const uint32 row = g->order[g->pos + i];
+
+		g->opart[i] = (int64) g->gid[row];
+		g->otag[i] = g->tag[row];
+	}
 	g->pos += m;
 	return m;
 }
@@ -483,16 +757,34 @@ memory_batch(Regroup *g)
 static uint32
 spill_batch(Regroup *g)
 {
-	SiftWinSpillOut o = {.cx = CurrentMemoryContext,.tag = g->otag};
+	SiftWinSpillOut o = {.cx = g->spill_cx,.tag = g->otag};
+	uint32		m;
 
+	MemoryContextReset(g->spill_cx);
 	for (int c = 0; c < g->spec.ncols; c++)
 	{
 		o.col[c] = g->obuf[c];
 		o.state[c] = g->ostate[c];
 	}
-	for (int k = 0; k < g->spec.n_ord; k++)
-		o.peer[g->spec.n_part + k] = g->opeer[k];
-	return sift_win_spill_read(g->sp, SIFT_VEC_LEN, &o);
+	for (int k = 0; k < g->spec.n_part + g->spec.n_ord; k++)
+		o.peer[k] = g->opeer[k];
+	m = sift_win_spill_read(g->sp, SIFT_VEC_LEN, &o);
+	for (uint32 i = 0; i < m; i++)
+	{
+		bool		chg = !g->spill_have_prev;
+
+		for (int k = 0; k < g->spec.n_part; k++)
+		{
+			if (g->spill_have_prev && o.peer[k][i] != g->spill_prev_part[k])
+				chg = true;
+			g->spill_prev_part[k] = o.peer[k][i];
+		}
+		if (g->spill_have_prev && chg)
+			g->spill_part_id++;
+		g->spill_have_prev = true;
+		g->opart[i] = g->spill_part_id;
+	}
+	return m;
 }
 
 static bool
@@ -521,9 +813,10 @@ rg_next(SiftAggSource *s, SiftAggBatch *out)
 		g->ovec[c] = (SiftVec) {.data = g->obuf[c],.valid = all_valid ? NULL : words,.nan = has_nan ? g->onan[c] : NULL,.len = (uint16) m,.all_valid = all_valid,.dense = true,
 								.type = g->spec.type[c],.scale = g->spec.scale[c]};
 	}
+	g->ovec[g->spec.ncols] = (SiftVec) {.data = g->opart,.len = m,.all_valid = true,.dense = true,.type = SVEC_I64};
 	if (g->sp != NULL)
 		for (int k = 0; k < g->spec.n_ord; k++)
-			g->ovec[g->spec.ncols + k] = (SiftVec) {.data = g->opeer[k],.len = m,.all_valid = true,.dense = true,.type = SVEC_I64};
+			g->ovec[g->spec.ncols + 1 + k] = (SiftVec) {.data = g->opeer[g->spec.n_part + k],.len = m,.all_valid = true,.dense = true,.type = SVEC_I64};
 	*out = (SiftAggBatch) {.n = (uint16) m,.col = g->ovec,.tag = g->otag};
 	return true;
 }
@@ -544,7 +837,10 @@ rg_close(SiftAggSource *s)
 	g->in->close(g->in);
 	if (g->sp != NULL)
 		sift_win_spill_end(g->sp);
-	free_rows(g);
+	free_rows(g, true);
+	MemoryContextDelete(g->spill_cx);
+	MemoryContextDelete(g->tmp_cx);
+	MemoryContextDelete(g->data_cx);
 	if (g->order != NULL)
 		pfree(g->order);
 	g->order = NULL;
@@ -555,16 +851,44 @@ regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec
 {
 	Regroup    *g = MemoryContextAllocZero(cx, sizeof(Regroup));
 
-	SIFT_INVARIANT(spec->ncols <= SIFT_AGG_MAX_COLS && spec->n_part >= 1 && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to put together");
+	SIFT_INVARIANT(spec->ncols < SIFT_AGG_MAX_COLS && spec->n_part >= 1 && spec->n_part <= SIFT_WIN_MAX_KEYS, "window: too many columns or keys to put together");
 	g->in = in;
 	g->cx = cx;
+	g->data_cx = sift_mem_allocset_create(cx, "sift win regroup data");
+	g->tmp_cx = AllocSetContextCreate(cx, "sift win regroup tmp", ALLOCSET_SMALL_SIZES);
+	g->spill_cx = AllocSetContextCreate(cx, "sift win regroup spill", ALLOCSET_SMALL_SIZES);
 	g->spec = *spec;
 	g->row_bytes = row_bytes_of(spec->type, spec->ncols);
 	for (int c = 0; c < spec->ncols; c++)
 	{
 		SIFT_INVARIANT(sift_win_regroup_type_ok(spec->type[c]), "window: a column of a type the partition regroup does not hold");
 		g->esz[c] = elem_size(spec->type[c]);
+		if (spec->type[c] == SVEC_DATUM && OidIsValid(spec->typid[c]))
+			get_typlenbyval(getBaseType(spec->typid[c]), &g->typlen[c], &g->typbyval[c]);
 		g->obuf[c] = MemoryContextAllocAligned(cx, g->esz[c] * SIFT_VEC_LEN + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+	}
+	for (int k = 0; k < spec->n_part; k++)
+	{
+		const int	slot = spec->part_slot[k];
+		const SiftVecType vt = spec->type[slot];
+
+		if (vt != SVEC_I32 && vt != SVEC_I64 && vt != SVEC_BOOL)
+			g->gen[k] = sift_genkey_new(g->data_cx, genkey_type(vt, spec->typid[slot]), spec->part_collid[k]);
+	}
+	for (int k = 0; k < spec->n_ord; k++)
+	{
+		const int	slot = spec->ord[k].slot;
+
+		if (spec->type[slot] == SVEC_DATUM && OidIsValid(spec->typid[slot]))
+		{
+			TypeCacheEntry *te = lookup_type_cache(getBaseType(spec->typid[slot]), TYPECACHE_CMP_PROC_FINFO);
+
+			if (OidIsValid(te->cmp_proc))
+			{
+				fmgr_info_copy(&g->ord_cmp[k], &te->cmp_proc_finfo, cx);
+				g->ord_has_cmp[k] = true;
+			}
+		}
 	}
 	g->otag = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint64));
 	rehash(g, RG_FIRST_SLOTS);
@@ -573,26 +897,41 @@ regroup_open(MemoryContext cx, SiftAggSource *in, const SiftWinRegroupSpec *spec
 }
 
 SiftAggSource *
-sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, const SiftAggInput *in, SiftAggWindowSpec *spec, uint64 max_bytes)
+sift_win_regroup_over(MemoryContext cx, SiftAggSource *src, SiftAggInput *in, SiftAggWindowSpec *spec, uint64 max_bytes)
 {
 	SiftWinRegroupSpec rg = {.ncols = in->ncols,.n_part = spec->win.n_part,.n_ord = spec->win.n_ord,.keep = sift_agg_window_keep(spec),.max_bytes = max_bytes};
-
 	Regroup    *g;
 
 	memcpy(rg.part_slot, spec->part_slot, sizeof(rg.part_slot));
+	memcpy(rg.part_collid, spec->part_collid, sizeof(rg.part_collid));
 	memcpy(rg.ord, spec->ps.ord, rg.n_ord * sizeof(SiftWinPsKey));
 	for (int i = 0; i < in->ncols; i++)
 	{
 		rg.type[i] = in->col[i].type;
 		rg.scale[i] = in->col[i].scale;
+		rg.typid[i] = in->col[i].typid;
+	}
+	for (int k = 0; k < rg.n_part; k++)
+		rg.collid[rg.part_slot[k]] = spec->part_collid[k];
+	for (int k = 0; k < rg.n_ord; k++)
+	{
+		rg.ord[k].typid = in->col[rg.ord[k].slot].typid;
+		rg.ord[k].collid = spec->ord_collid[k];
+		rg.collid[rg.ord[k].slot] = spec->ord_collid[k];
 	}
 	g = regroup_open(cx, src, &rg);
 	drain(g);
+	spec->part_slot[0] = rg.ncols;
+	spec->win.n_part = 1;
+	if (spec->winx != NULL)
+		spec->winx->spec.n_part = 1;
 	if (g->sp != NULL)
 	{
 		spec->partsort = false;
 		for (int k = 0; k < rg.n_ord; k++)
-			spec->ord_slot[k] = rg.ncols + k;
+			spec->ord_slot[k] = rg.ncols + 1 + k;
 	}
+	else
+		in->col[in->ncols++] = (SiftAggInCol) {.typid = INT8OID,.type = SVEC_I64};
 	return &g->src;
 }
