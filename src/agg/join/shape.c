@@ -538,7 +538,7 @@ sift_agg_join_elem_nest_ok(const SiftAggJoinShape *sh)
 		if (!bms_is_subset(sh->dim[d].rels, sh->elem_nest))
 			continue;
 		for (int k = 0; k < sh->dim[d].nkeys; k++)
-			keyed |= null_without_elem(sh, sh->dim[d].probe[k]);
+			keyed |= !sh->dim[d].null_safe[k] && null_without_elem(sh, sh->dim[d].probe[k]);
 		if (!keyed || sh->dim[d].on != NIL)
 			return false;
 	}

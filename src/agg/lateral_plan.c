@@ -114,6 +114,7 @@ typedef struct Ties
 	List	   *probes;			/* the expression of the outer relations it is equal to, in the terms of the planner of the node */
 	List	   *colls;			/* the collation each equality compares by */
 	List	   *ops;			/* and its operator */
+	List	   *null_safe;		/* IS NOT DISTINCT FROM: NULL matches NULL */
 	List	   *rest;
 	List	   *gates;			/* the conditions of the outer relations alone, in the terms of the planner of the node: a row that fails one has no row of the sub-select */
 	List	   *gate_quals;		/* the same as conditions of the sub-select */
@@ -121,7 +122,7 @@ typedef struct Ties
 } Ties;
 
 static bool
-tie_sides(Ties *t, Node *inner, Node *outer, const OpExpr *op)
+tie_sides(Ties *t, Node *inner, Node *outer, const OpExpr *op, bool null_safe)
 {
 	const Var  *key = sift_agg_plain_var(inner);
 	Levels		r = levels_of(outer);
@@ -139,6 +140,7 @@ tie_sides(Ties *t, Node *inner, Node *outer, const OpExpr *op)
 	t->probes = lappend(t->probes, probe);
 	t->colls = lappend_oid(t->colls, op->inputcollid);
 	t->ops = lappend_oid(t->ops, op->opno);
+	t->null_safe = lappend_int(t->null_safe, null_safe);
 	return true;
 }
 
@@ -159,7 +161,8 @@ gate_clause(Ties *t, Node *qual, Levels r)
 static bool
 tie_clause(Ties *t, Node *qual)
 {
-	const OpExpr *op = (const OpExpr *) qual;
+	const bool	ns = is_notclause(qual) && IsA(get_notclausearg((Expr *) qual), DistinctExpr);
+	const OpExpr *op = ns ? (const OpExpr *) get_notclausearg((Expr *) qual) : (const OpExpr *) qual;
 	Levels		r = levels_of(qual);
 
 	if (r.deeper)
@@ -169,8 +172,8 @@ tie_clause(Ties *t, Node *qual)
 		t->rest = lappend(t->rest, qual);
 		return true;
 	}
-	if (IsA(qual, OpExpr) && list_length(op->args) == 2 && op->opno < FirstNormalObjectId && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
-		(tie_sides(t, linitial(op->args), lsecond(op->args), op) || tie_sides(t, lsecond(op->args), linitial(op->args), op)))
+	if ((IsA(qual, OpExpr) || ns) && list_length(op->args) == 2 && op->opno < FirstNormalObjectId && op_hashjoinable(op->opno, exprType(linitial(op->args))) &&
+		(tie_sides(t, linitial(op->args), lsecond(op->args), op, ns) || tie_sides(t, lsecond(op->args), linitial(op->args), op, ns)))
 		return true;
 	return gate_clause(t, qual, r);
 }
@@ -236,6 +239,7 @@ gate_key(Ties *t)
 	t->probes = list_make1(copyObject(one));
 	t->colls = list_make1_oid(InvalidOid);
 	t->ops = list_make1_oid(InvalidOid);
+	t->null_safe = list_make1_int(false);
 }
 
 static bool
@@ -257,7 +261,7 @@ unique_key(const RangeTblEntry *rte, const Ties *t)
 	const int	nkeys = Min(list_length(t->keys), SIFT_STAR_MAX_KEYS);
 
 	for (int k = 0; k < nkeys; k++)
-		keys[k] = (SiftAggKey) {.expr = list_nth(t->keys, k),.opno = list_nth_oid(t->ops, k),.collid = list_nth_oid(t->colls, k)};
+		keys[k] = (SiftAggKey) {.expr = list_nth(t->keys, k),.opno = list_nth_oid(t->ops, k),.collid = list_nth_oid(t->colls, k),.null_safe = list_nth_int(t->null_safe, k) != 0};
 	return sift_agg_unique_key_under(rte->relid, 1, nkeys, keys, t->rest);
 }
 
@@ -668,6 +672,7 @@ dimension_rel(PlannerInfo *root, const RelOptInfo *lateral, Index relid, Planner
 		out->probe[k] = list_nth(t->probes, k);
 		out->coll[k] = list_nth_oid(t->colls, k);
 		out->op[k] = list_nth_oid(t->ops, k);
+		out->null_safe[k] = list_nth_int(t->null_safe, k) != 0;
 		if (ktype != exprType(list_nth(t->keys, k)))
 		{
 			const TypeCacheEntry *tc = lookup_type_cache(ktype, TYPECACHE_EQ_OPR);
@@ -904,19 +909,21 @@ sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map
 	used = d->probed ? &kld : &ld;
 	if (ld.gates != NIL)
 	{
-		int			gk = 0;
+		int			gk = -1;
 
-		if (map != NULL)
-			for (int k = 0; k < used->nkeys; k++)
+		for (int k = 0; k < used->nkeys; k++)
+		{
+			const int	r = map != NULL ? sift_agg_join_expr_role(sh, used->probe[k]) : ROLE_FACT;
+
+			if (!used->null_safe[k] && (gk < 0 || (r != ROLE_NONE && r != ROLE_ELEM)))
 			{
-				const int	r = sift_agg_join_expr_role(sh, used->probe[k]);
-
-				if (r != ROLE_NONE && r != ROLE_ELEM)
-				{
-					gk = k;
+				gk = k;
+				if (map == NULL || (r != ROLE_NONE && r != ROLE_ELEM))
 					break;
-				}
 			}
+		}
+		if (gk < 0)
+			return false;
 		used->probe[gk] = gated_probe(used->probe[gk], ld.gates);
 	}
 	d->rel = used->rel;
@@ -925,7 +932,8 @@ sift_agg_lateral_join_dim(PlannerInfo *root, PlannerInfo *home, const Index *map
 	{
 		const int	role = sift_agg_join_expr_role(sh, used->probe[k]);
 
-		if (role == ROLE_NONE || role >= at || (!IsA(used->probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) used->probe[k])) || !sift_agg_join_add_key(d, used->probe[k], used->key[k], used->op[k], used->coll[k]))
+		if (role == ROLE_NONE || role >= at || (!IsA(used->probe[k], Var) && !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) used->probe[k])) ||
+			!sift_agg_join_add_key_expr_mode(d, used->probe[k], used->key[k], NULL, used->op[k], used->coll[k], used->null_safe[k]))
 			return false;
 	}
 	return true;

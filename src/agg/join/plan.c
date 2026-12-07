@@ -109,7 +109,7 @@ same_probe(const Node *a, const Node *b)
 	return equal(a, b);
 }
 
-static bool
+bool
 sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe)
 {
 	for (int k = 0; k < d->nkeys; k++)

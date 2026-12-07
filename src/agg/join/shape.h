@@ -71,6 +71,7 @@ extern int	sift_agg_join_role(const SiftAggJoinShape *sh, const Var *v);
 /* the part of the latest relation the columns of e are of; ROLE_NONE when it reads a column the join does not know, or none */
 extern int	sift_agg_join_expr_role(const SiftAggJoinShape *sh, const Node *e);
 extern bool sift_agg_join_add_key(SiftAggJoinDim *d, const Node *probe, const Var *key, Oid opno, Oid inputcollid);
+extern bool sift_agg_join_add_key_expr_mode(SiftAggJoinDim *d, const Node *probe, const Var *key, const Node *kexpr, Oid opno, Oid inputcollid, bool null_safe);
 extern bool sift_agg_join_add_dim(SiftAggJoinShape *sh, Relids rels, SiftAggJoinMode mode);
 /*
  * An inner dimension keyed on the element of the lateral relation and on other columns is keyed on those alone, its keys of the element conditions of the join: PostgreSQL may join it

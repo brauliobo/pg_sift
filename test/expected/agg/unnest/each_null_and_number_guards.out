@@ -215,9 +215,9 @@ SELECT r.* FROM cases, LATERAL pg_temp.check_route(cases.name, cases.q) r ORDER 
  null_guard_or_key             | Sift Aggregate   | t      | t      | t
  number_guard_aggs             | Sift Aggregate   | t      | t      | t
  number_guard_compacted_tenant | Sift Aggregate   | t      | t      | t
- number_guard_else_zero        | Sift Hash Join   | f      |        | t
+ number_guard_else_zero        | Sift Join Filter | f      |        | t
  number_guard_simple_case      | Sift Aggregate   | t      | t      | t
- number_guard_two_whens        | Sift Hash Join   | f      |        | t
+ number_guard_two_whens        | Sift Join Filter | f      |        | t
  number_guard_with_null_guard  | Sift Aggregate   | t      | t      | t
  value_is_null                 | Sift Aggregate   | t      | t      | t
 (16 rows)
