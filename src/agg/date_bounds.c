@@ -238,10 +238,21 @@ agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, i
 			iv->day < -30000000 || iv->day > 30000000 ||
 			(td = iv->time / USECS_PER_DAY) < -30000000 || td > 30000000)
 			return false;
-		*min_days = (int64) iv->day + (iv->month >= 0 ? (int64) iv->month * 28 : (int64) iv->month * 31) +
-			td - (iv->time % USECS_PER_DAY < 0 ? 1 : 0);
-		*max_days = (int64) iv->day + (iv->month >= 0 ? (int64) iv->month * 31 : (int64) iv->month * 28) +
-			td + (iv->time % USECS_PER_DAY > 0 ? 1 : 0);
+		{
+			const int64 m_lo = iv->month >= 0 ? (int64) iv->month * 28 : (int64) iv->month * 31;
+			const int64 m_hi = iv->month >= 0 ? (int64) iv->month * 31 : (int64) iv->month * 28;
+			const int64 md_lo = m_lo + (int64) iv->day;
+			const int64 md_hi = m_hi + (int64) iv->day;
+			const int64 mdt_lo = md_lo + td - (iv->time % USECS_PER_DAY < 0 ? 1 : 0);
+			const int64 mdt_hi = md_hi + td + (iv->time % USECS_PER_DAY > 0 ? 1 : 0);
+			int64		lo = Min(0, m_lo);
+			int64		hi = Max(0, m_hi);
+
+			lo = Min(lo, md_lo);
+			*min_days = Min(lo, mdt_lo);
+			hi = Max(hi, md_hi);
+			*max_days = Max(hi, mdt_hi);
+		}
 		return true;
 	}
 	if (IsA(n, Var) && rtable != NIL)

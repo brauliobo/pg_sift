@@ -129,7 +129,6 @@ sift_agg_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 	List	  **names = p->elem_stream == 0 ? &x->elem_names : (List **) &list_nth_cell(x->stream_names, p->elem_stream - 1)->ptr_value;
 	Oid			type;
 	const char *name = member_read(p, e, &type);
-	const int	ord = sift_agg_elem_ord_slot(el);
 	int			at = 0;
 
 	if (name == NULL)

@@ -671,7 +671,7 @@ sift_agg_gen_raises(const List *aggs)
 		if (agg_node_may_raise((Node *) a->args) || agg_node_may_raise((Node *) a->aggdirectargs) ||
 			agg_node_may_raise((Node *) a->aggfilter) || agg_sort_raises(a->aggorder, a->args) ||
 			agg_sort_raises(a->aggdistinct, a->args) || a->aggfnoid >= FirstNormalObjectId ||
-			(a->aggkind != AGGKIND_NORMAL && a->aggdirectargs != NIL))
+			(a->aggkind != AGGKIND_NORMAL && a->aggdirectargs != NIL) || agg_aggref_raises(a))
 			return true;
 	return false;
 }

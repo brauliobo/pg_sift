@@ -70,7 +70,7 @@ SELECT arms_shared(:'none') AS none_shared, same(:'none') AS none_same;
 SELECT arms_shared(:'lines') AS lines_shared, same(:'lines') AS lines_same;
  lines_shared | lines_same 
 --------------+------------
-            3 | t
+            0 | t
 (1 row)
 
 -- a percentile in both arms or in one: each arm keeps its own aggregates in the pass
@@ -115,7 +115,7 @@ SELECT arms_shared(:'flag_a') AS mapped_shared, same(:'flag_a') AS mapped_same;
 SELECT arms_shared(:'lines') AS lines_shared, same(:'lines') AS lines_same;
  lines_shared | lines_same 
 --------------+------------
-            3 | t
+            0 | t
 (1 row)
 
 SELECT arms_shared(:'where_aggs') AS where_aggs_shared, same(:'where_aggs') AS where_aggs_same;

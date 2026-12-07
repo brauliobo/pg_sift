@@ -601,6 +601,69 @@ SELECT c.* FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VA
  fact_c1: F11 INT64_MIN/INT64_MAX dim keys FULL JOIN | t    | t    | [{"sum": 1244, "tag": null, "count": 253}, {"sum": 250, "tag": "two", "count": 5
 (8 rows)
 
+-- Finding 12: mixed-sign interval in agg_interval_day_bounds (Const + VALUES CTE) must preserve 22008 parity
+SELECT c.label, c.same, c.outcome FROM unnest(ARRAY['fact_t2', 'fact_t1', 'fact_c2', 'fact_c1']) t, (VALUES
+ ('F12 mixed-sign interval Const 22008',
+  $q$SELECT count(*) FROM %s f WHERE f.dd + interval '-1000000 months 30000000 days' > timestamp '1900-01-01' AND (f.metrics ->> 'x') = 'never'$q$),
+ ('F12 mixed-sign interval mi Const 22008',
+  $q$SELECT count(*) FROM %s f WHERE f.dd - interval '1000000 months -30000000 days' > timestamp '1900-01-01' AND (f.metrics ->> 'x') = 'never'$q$),
+ ('F12 mixed-sign interval VALUES CTE 22008',
+  $q$WITH ivs AS (SELECT k, iv FROM (VALUES (5, interval '-1000000 months 30000000 days'), (6, interval '1 day')) v(k, iv))
+     SELECT count(*) FROM %s f JOIN ivs v ON v.k = f.dim_id WHERE f.dd + v.iv > timestamp '1900-01-01' AND 1 / (f.dim_id - v.k) >= 0$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+                       label                       | same |           outcome            
+---------------------------------------------------+------+------------------------------
+ fact_t2: F12 mixed-sign interval Const 22008      | t    | 22008 timestamp out of range
+ fact_t1: F12 mixed-sign interval Const 22008      | t    | 22008 timestamp out of range
+ fact_c2: F12 mixed-sign interval Const 22008      | t    | 22008 timestamp out of range
+ fact_c1: F12 mixed-sign interval Const 22008      | t    | 22008 timestamp out of range
+ fact_t2: F12 mixed-sign interval mi Const 22008   | t    | 22008 timestamp out of range
+ fact_t1: F12 mixed-sign interval mi Const 22008   | t    | 22008 timestamp out of range
+ fact_c2: F12 mixed-sign interval mi Const 22008   | t    | 22008 timestamp out of range
+ fact_c1: F12 mixed-sign interval mi Const 22008   | t    | 22008 timestamp out of range
+ fact_t2: F12 mixed-sign interval VALUES CTE 22008 | t    | 22008 timestamp out of range
+ fact_t1: F12 mixed-sign interval VALUES CTE 22008 | t    | 22008 timestamp out of range
+ fact_c2: F12 mixed-sign interval VALUES CTE 22008 | t    | 22008 timestamp out of range
+ fact_c1: F12 mixed-sign interval VALUES CTE 22008 | t    | 22008 timestamp out of range
+(12 rows)
+
+-- Finding 13: sift_agg_gen_raises must include agg_aggref_raises (jsonb_object_agg NULL key 22023 vs f.big + 1 22003 in piped LEFT JOIN)
+CREATE TABLE gen_pipe_t2 (
+  id int PRIMARY KEY, dim_id int NOT NULL, k text, big int4 NOT NULL
+) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO gen_pipe_t2 VALUES (1, 1, NULL, 1), (2, 1, 'a', 2147483647);
+INSERT INTO gen_pipe_t2 SELECT i, 1 + (i % 20), 'k' || (i % 5), i FROM generate_series(3, 300) i;
+SET sift.test_create_format1 = on;
+CREATE TABLE gen_pipe_t1 (LIKE gen_pipe_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+SET sift.test_create_format1 = off;
+INSERT INTO gen_pipe_t1 SELECT * FROM gen_pipe_t2;
+CREATE TABLE gen_pipe_c2 (LIKE gen_pipe_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO gen_pipe_c2 SELECT * FROM gen_pipe_t2;
+CREATE INDEX gen_pipe_c2_col ON gen_pipe_c2 USING sift_col (id, dim_id, k, big);
+CREATE TABLE gen_pipe_c1 (LIKE gen_pipe_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO gen_pipe_c1 SELECT * FROM gen_pipe_t2;
+SET sift.test_create_format1 = on;
+CREATE INDEX gen_pipe_c1_col ON gen_pipe_c1 USING sift_col (id, dim_id, k, big);
+SET sift.test_create_format1 = off;
+VACUUM (FREEZE, ANALYZE) gen_pipe_t2, gen_pipe_t1, gen_pipe_c2, gen_pipe_c1;
+SELECT c.label, c.same, c.outcome FROM unnest(ARRAY['gen_pipe_t2', 'gen_pipe_t1', 'gen_pipe_c2', 'gen_pipe_c1']) t, (VALUES
+ ('F13 piped LEFT JOIN jsonb_object_agg vs derive ovf',
+  $q$SELECT d.kind, jsonb_object_agg(f.k, 1), sum(f.big + 1) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id GROUP BY 1$q$),
+ ('F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf',
+  $q$SELECT d.kind, jsonb_object_agg(f.k, 1), sum(CASE WHEN d.id IS NULL THEN 0 ELSE f.big + 1 END) FROM %s f LEFT JOIN dim_e d ON d.id = f.dim_id GROUP BY 1$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+                              label                              | same |              outcome              
+-----------------------------------------------------------------+------+-----------------------------------
+ gen_pipe_t2: F13 piped LEFT JOIN jsonb_object_agg vs derive ovf | t    | 22023 field name must not be null
+ gen_pipe_t1: F13 piped LEFT JOIN jsonb_object_agg vs derive ovf | t    | 22023 field name must not be null
+ gen_pipe_c2: F13 piped LEFT JOIN jsonb_object_agg vs derive ovf | t    | 22023 field name must not be null
+ gen_pipe_c1: F13 piped LEFT JOIN jsonb_object_agg vs derive ovf | t    | 22023 field name must not be null
+ gen_pipe_t2: F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf  | t    | 22023 field name must not be null
+ gen_pipe_t1: F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf  | t    | 22023 field name must not be null
+ gen_pipe_c2: F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf  | t    | 22023 field name must not be null
+ gen_pipe_c1: F13 piped LEFT JOIN jsonb_object_agg vs jexpr ovf  | t    | 22023 field name must not be null
+(8 rows)
+
 RESET sift.agg_force;
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;

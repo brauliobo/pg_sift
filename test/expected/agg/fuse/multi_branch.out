@@ -289,6 +289,37 @@ FROM (VALUES
  ancestor div0 over JSONB SRF UNION ALL | t        | 22012  | 22012    | t
 (4 rows)
 
+-- Unnest sum(float8) overflow (22003) + non-array jsonb_to_recordset (22023) must not fuse or swap SQLSTATE
+CREATE TABLE un_ovf (id int, kind text, arr jsonb, big float8) WITH (autovacuum_enabled = false);
+INSERT INTO un_ovf VALUES
+	(1, 'b', '123', 1.0),
+	(2, 'a', '[{"k":"x"}]', 1e308),
+	(3, 'a', '[{"k":"x"}]', 1e308);
+INSERT INTO un_ovf SELECT i, CASE WHEN i % 2 = 0 THEN 'c' ELSE 'd' END, '[{"k":"y"}]', 1.0 FROM generate_series(4, 3000) i;
+CREATE INDEX un_ovf_col ON un_ovf USING sift_col (id, kind, arr, big) WITH (paths = 'arr[]{k text}');
+VACUUM (FREEZE, ANALYZE) un_ovf;
+SELECT label, not_shared(q) AS unshared, outcome(q, false) AS pg_err, outcome(q, true) AS sift_err,
+       outcome(q, false) = outcome(q, true) AS parity
+FROM (VALUES
+	('unnest ovf first vs non-array UNION ALL',
+	 $q$SELECT kind, sum(big) AS x FROM un_ovf CROSS JOIN LATERAL jsonb_to_recordset(arr) AS l(k text) WHERE kind = 'a' GROUP BY kind
+	    UNION ALL SELECT kind, count(*)::float8 FROM un_ovf CROSS JOIN LATERAL jsonb_to_recordset(arr) AS l(k text) WHERE kind = 'b' GROUP BY kind$q$),
+	('unnest non-array first vs ovf UNION ALL',
+	 $q$SELECT kind, count(*)::float8 AS x FROM un_ovf CROSS JOIN LATERAL jsonb_to_recordset(arr) AS l(k text) WHERE kind = 'b' GROUP BY kind
+	    UNION ALL SELECT kind, sum(big) FROM un_ovf CROSS JOIN LATERAL jsonb_to_recordset(arr) AS l(k text) WHERE kind = 'a' GROUP BY kind$q$),
+	('unnest ovf vs non-array FULL JOIN',
+	 $q$WITH a AS (SELECT kind, sum(big) AS s FROM un_ovf CROSS JOIN LATERAL jsonb_to_recordset(arr) AS l(k text) WHERE kind = 'a' GROUP BY kind),
+	         b AS (SELECT kind, id, count(*) AS n FROM un_ovf CROSS JOIN LATERAL jsonb_to_recordset(arr) AS l(k text) WHERE kind IN ('b', 'c') GROUP BY kind, id)
+	    SELECT coalesce(a.kind, b.kind), a.s, b.n FROM a FULL JOIN b USING (kind)$q$)
+) v(label, q) ORDER BY label;
+                  label                  | unshared | pg_err | sift_err | parity 
+-----------------------------------------+----------+--------+----------+--------
+ unnest non-array first vs ovf UNION ALL | t        | 22023  | 22023    | t
+ unnest ovf first vs non-array UNION ALL | t        | 22003  | 22003    | t
+ unnest ovf vs non-array FULL JOIN       | t        | 22003  | 22003    | t
+(3 rows)
+
+DROP TABLE un_ovf;
 DROP FUNCTION not_shared(text);
 DELETE FROM tev WHERE id IN (5002, 5003);
 DROP FUNCTION outcome(text, bool);

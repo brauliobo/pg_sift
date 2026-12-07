@@ -427,13 +427,7 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 				bool		skip_kids = false;
 
 				if (arm != NULL)
-				{
-					uint8		allowed = target_raise_mask;
-
-					if ((target_raise_mask & FUSE_RAISE_UNNEST) && arm->unnest && !(target_raise_mask & FUSE_RAISE_OTHER))
-						allowed |= FUSE_RAISE_OVF;
-					return (arm->raise_mask & ~allowed) != 0;
-				}
+					return (arm->raise_mask & ~target_raise_mask) != 0;
 				if (virtual_expr_may_raise(NULL, (const Node *) cs->custom_scan_tlist))
 					return true;
 				if (sift_has_agg_spec(cs) && cs->custom_private != NIL)
