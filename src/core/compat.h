@@ -963,6 +963,15 @@ sift_ts_to_tz(Timestamp ts, int *ovf)
 #define SIFT_SLOT_COPY_EXTRA_ARG
 #endif
 
+/* PostgreSQL 18 renamed SetOp dupColIdx/dupOperators to cmpColIdx/cmpOperators */
+#if PG_VERSION_NUM >= 180000
+#define SIFT_SETOP_COL_IDX(so)		((so)->cmpColIdx)
+#define SIFT_SETOP_OPERATORS(so)	((so)->cmpOperators)
+#else
+#define SIFT_SETOP_COL_IDX(so)		((so)->dupColIdx)
+#define SIFT_SETOP_OPERATORS(so)	((so)->dupOperators)
+#endif
+
 /* PostgreSQL 18 renamed the reorder buffer allocators */
 #if PG_VERSION_NUM < 180000
 #define ReorderBufferAllocChange(rb)		ReorderBufferGetChange(rb)

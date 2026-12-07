@@ -26,6 +26,7 @@
 #include "agg/scan_src.h"
 #include "agg/sort_raises.h"
 #include "agg/vexpr.h"
+#include "core/compat.h"
 
 static bool
 safe_pct_directarg(const Aggref *a)
@@ -584,7 +585,7 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 			{
 				const SetOp *so = (const SetOp *) plan;
 
-				if (cols_may_raise(plan->lefttree, so->numCols, so->cmpColIdx, so->cmpOperators))
+				if (cols_may_raise(plan->lefttree, so->numCols, SIFT_SETOP_COL_IDX(so), SIFT_SETOP_OPERATORS(so)))
 					return true;
 				break;
 			}
