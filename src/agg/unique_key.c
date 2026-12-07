@@ -88,7 +88,7 @@ index_holds_keys(Relation index, Index varno, int nkey, int nord, const SiftAggK
 
 /* a usable unique index of the table holds only keys, and a partial one has a predicate quals (of varno) imply */
 static bool
-unique_index_on(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys, const List *quals)
+unique_index_on(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys, const List *quals, int max_index_keys)
 {
 	Relation	rel = table_open(relid, AccessShareLock);
 	List	   *indexes = RelationGetIndexList(rel);
@@ -102,7 +102,8 @@ unique_index_on(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *ke
 
 		ChangeVarNodes((Node *) pred, 1, varno, 0);
 		/* as the planner's own use of an index (get_relation_info): one that is not valid yet or is deferrable proves nothing, a partial one only for rows of its predicate */
-		found = ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive && ix->indnkeyatts > 0 &&
+		found = ix->indisunique && ix->indimmediate && ix->indisvalid && ix->indislive &&
+			ix->indnkeyatts > 0 && ix->indnkeyatts <= max_index_keys &&
 			(pred == NIL || predicate_implied_by(pred, (List *) quals, false)) &&
 			(!ix->indcheckxmin || TransactionIdPrecedes(HeapTupleHeaderGetXmin(index->rd_indextuple->t_data), TransactionXmin)) &&
 			index_holds_keys(index, varno, nkey, nord, keys);
@@ -118,7 +119,16 @@ unique_index_on(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *ke
 bool
 sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys)
 {
-	return unique_index_on(relid, varno, nkey, nord, keys, NIL);
+	return unique_index_on(relid, varno, nkey, nord, keys, NIL, INDEX_MAX_KEYS);
+}
+
+bool
+sift_agg_unique_column(Oid relid, AttrNumber attno, Oid opno)
+{
+	const Var column = {.xpr = {.type = T_Var},.varno = 1,.varattno = attno};
+	const SiftAggKey key = {.expr = (const Node *) &column,.opno = opno,.null_safe = true};
+
+	return unique_index_on(relid, 1, 1, 0, &key, NIL, 1);
 }
 
 bool
@@ -146,7 +156,7 @@ sift_agg_unique_key_under(Oid relid, Index varno, int nkey, const SiftAggKey *ke
 			!contain_volatile_functions((Node *) e))
 			all[n++] = (SiftAggKey) {.expr = e,.opno = opno,.collid = op->inputcollid};
 	}
-	return unique_index_on(relid, varno, n, 0, all, quals);
+	return unique_index_on(relid, varno, n, 0, all, quals, INDEX_MAX_KEYS);
 }
 
 static List *

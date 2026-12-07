@@ -8,12 +8,14 @@
 #include "parser/parsetree.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/typcache.h"
 
 #include "agg/expr/pg.h"
 #include "agg/filter/pg.h"
 #include "agg/safety.h"
 #include "agg/scope/route.h"
 #include "agg/star/dense.h"
+#include "agg/unique_key.h"
 #include "agg/unnest/cells_int.h"
 #include "agg/win/datebin.h"
 #include "col/f2/agg/unnest/run.h"
@@ -132,8 +134,14 @@ sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 		if (spec->agg[a].kind == SAGG_COUNT && !sift_agg_col_same(&spec->agg[a].arg, id))
 			return false;
 
-	return id->src == SAGG_SRC_ATTR && id->derive == 0 && id->jleaf == 0 && id->attno > 0 &&
-		(id->typid == INT2OID || id->typid == INT4OID || id->typid == INT8OID);
+	if (id->src != SAGG_SRC_ATTR || id->derive != 0 || id->jleaf != 0 || id->attno <= 0 ||
+		(id->typid != INT2OID && id->typid != INT4OID && id->typid != INT8OID))
+		return false;
+	const SiftAggScanSrc *src = &st->sources[0];
+	const AttrNumber attno = src->index != NULL ? src->index->rd_index->indkey.values[id->attno - 1] : id->attno;
+	const Oid eqop = lookup_type_cache(id->typid, TYPECACHE_EQ_OPR)->eq_opr;
+
+	return attno > 0 && sift_agg_unique_column(RelationGetRelid(src->heap), attno, eqop);
 }
 
 static bool
@@ -275,7 +283,8 @@ same_source(const SiftAggState *st, const SiftAggState *base)
 		(xe->key == NULL) != (ye->key == NULL) || (xe->key != NULL && strcmp(xe->key, ye->key) != 0) ||
 		xe->attno != ye->attno || xe->group_leaf != ye->group_leaf || xe->left != ye->left || xe->ncols != ye->ncols ||
 		xe->image != ye->image || xe->type != ye->type ||
-		(s->router != NULL && b->router != NULL && (r == NULL || br == NULL || r->ord != br->ord || !equal(r->keys, br->keys))))
+		(s->router != NULL) != (b->router != NULL) ||
+		(s->router != NULL && (r == NULL || br == NULL || r->ord != br->ord || !equal(r->keys, br->keys))))
 		return false;
 	for (int c = 0; c < xe->ncols; c++)
 		if (xe->col_leaf[c] != ye->col_leaf[c] || xe->col_type[c] != ye->col_type[c] ||

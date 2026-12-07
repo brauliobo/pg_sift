@@ -31,6 +31,8 @@ typedef struct SiftAggKey
  */
 extern bool sift_agg_unique_key(Oid relid, Index varno, int nkey, int nord, const SiftAggKey *keys);
 
+extern bool sift_agg_unique_column(Oid relid, AttrNumber attno, Oid opno);
+
 #define SIFT_AGG_UNIQUE_KEYS	32
 
 /*

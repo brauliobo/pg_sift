@@ -132,6 +132,32 @@ SELECT expected_arms, (two_stream_check(replace(two_stream_query('day', 'e.tag')
 FROM (VALUES ('JOIN t_group_members m ON m.entity_id = f.entity_id AND m.group_id = 1', 3), ('', 0))
   cases(members, expected_arms);
 
+CREATE TABLE f_nopk AS SELECT * FROM t_facts ORDER BY id;
+CREATE INDEX f_nopk_sift ON f_nopk USING sift_col (id, entity_id, happened, dim, doc)
+WITH (paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, pol astext, score float8}');
+VACUUM (FREEZE, ANALYZE) f_nopk;
+SET sift.agg_force = on;
+SELECT parity, NOT streaming AS streaming FROM two_stream_check(
+  replace(replace(two_stream_query('day', 'f.dim'), 'FROM t_facts f', 'FROM f_nopk f'),
+          'SELECT f.id, f.entity_id', 'SELECT e.id, f.entity_id'), 0);
+CREATE VIEW f_nopk_query AS
+SELECT replace(replace(two_stream_query('day', 'f.dim'), 'FROM t_facts f', 'FROM f_nopk f'),
+               'JOIN periods p ON f.happened BETWEEN p.lo AND p.hi',
+               'JOIN periods p ON f.happened BETWEEN p.lo AND p.hi WHERE f.id IS NOT NULL') AS query;
+CREATE UNIQUE INDEX f_nopk_id ON f_nopk (id);
+SELECT parity, NOT streaming AS streaming FROM f_nopk_query, LATERAL two_stream_check(query, 0);
+
+ALTER TABLE f_nopk ALTER COLUMN id SET NOT NULL;
+SELECT parity, streaming FROM f_nopk_query, LATERAL two_stream_check(query, 3);
+
+ALTER TABLE f_nopk ALTER COLUMN id DROP NOT NULL;
+DROP INDEX f_nopk_id;
+CREATE UNIQUE INDEX f_nopk_id ON f_nopk (id) NULLS NOT DISTINCT;
+SELECT parity, streaming FROM f_nopk_query, LATERAL two_stream_check(query, 3);
+RESET sift.agg_force;
+DROP VIEW f_nopk_query;
+DROP TABLE f_nopk;
+
 UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"a","pol":"pos","score":9},{"cat":"a","sub":"a","score":null}]}' WHERE id % 199 = 0;
 DELETE FROM t_facts WHERE id % 151 = 0;
 INSERT INTO t_facts VALUES (4001, 2, '2025-01-20', NULL, '{}'), (4002, 2, '2025-01-20', NULL, '{"items":[]}');
