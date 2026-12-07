@@ -700,7 +700,7 @@ unnest_par(UnRun *u, SiftAggGroup *g)
 }
 
 static void
-setup_clauses(UnRun *u, const UnLeaves *r, const SiftAggStarRun *star)
+setup_clauses(UnRun *u, const UnLeaves *r)
 {
 	const SiftAggSpec *spec = u->spec;
 	int			k = 0;
@@ -730,8 +730,6 @@ setup_clauses(UnRun *u, const UnLeaves *r, const SiftAggStarRun *star)
 		u->eev = sift_agg_elem_eval_open(CurrentMemoryContext, u->x->elem_where);
 	if (u->ntests == 0)
 		return;
-	u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
-	sift_agg_row_tests_bind_dims(u->tests, star, u->dim_key_slot, u->dim_res_slot, u->rcol_slot, u->main_key_slot);
 	u->path_bounds = sift_f2_unnest_path_bounds(u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
@@ -923,7 +921,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	r = host_leaves(u->host, u->table);
 	unrun_init(u, spec, heap, stats);
 	sift_f2_unnest_setup_cols(u, &r);
-	setup_clauses(u, &r, star);
+	setup_clauses(u, &r);
 	sift_f2_unnest_setup_bq(u, &r);
 	setup_pipe(u, &r, g, star);
 	sift_f2_unnest_dict_open(u);

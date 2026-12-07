@@ -375,7 +375,7 @@ extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 				const int	role = sift_agg_join_role(sh, v);
 
 				if (v->varlevelsup != 0 || v->varattno <= 0 ||
-					(v->varno != sh->fact->relid && !(role >= 0 && role < sh->nmain)))
+					(v->varno != sh->fact->relid && v->varno != td->elem_rel->relid && !(role >= 0 && role < sh->nmain)))
 					return false;
 			}
 		}

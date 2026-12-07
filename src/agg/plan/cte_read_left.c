@@ -925,7 +925,7 @@ sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmaps
 			agg_query_qual_may_raise(sub, sub->jointree->quals))
 			return false;
 		if (list_length(sub->rtable) == 1 && IsA(linitial(sub->jointree->fromlist), RangeTblRef) &&
-			linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex == 1)
+			linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex == 1 && linitial_node(RangeTblEntry, sub->rtable)->rtekind == RTE_FUNCTION)
 			return lat_fn_rte_ok(q, linitial_node(RangeTblEntry, sub->rtable), sub, var_depth, uncond_reach_rtis,
 								 stack, parents_top_first, owner, body, name, safe_queries, where_raises, is_jsonb_srf_out);
 		if (peel == 0)

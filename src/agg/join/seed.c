@@ -92,8 +92,18 @@ probe_col(AggPlan *p, const SiftAggJoinShape *sh, const Var *v, int dim, SiftAgg
 static bool
 seed_key_expr(AggPlan *p, const SiftAggJoinShape *sh, int dim, const Node *probe, SiftAggXDim *xd, int k)
 {
-	Node	   *e = sift_agg_pair_expr(p, (Node *) probe);
+	RelOptInfo *elem = p->elem_rel;
+	const int  *map = p->elem_map;
+	const int	stream = p->elem_stream;
+	Node	   *e;
 
+	if (sh->test_dims != NIL && dim >= sh->nmain &&
+		!sift_agg_unnest_test_info(p, dim, true, &p->elem_rel, &p->elem_map, &p->elem_stream, NULL, NULL))
+		return false;
+	e = sift_agg_pair_expr(p, (Node *) probe);
+	p->elem_rel = elem;
+	p->elem_map = map;
+	p->elem_stream = stream;
 	if (e == NULL)
 		return false;
 	foreach_node(Var, v, pull_var_clause(e, PVC_RECURSE_PLACEHOLDERS))

@@ -39,9 +39,8 @@ extern Expr *sift_agg_unnest_or_arms(List *arms);
 typedef struct SiftAggRowTests SiftAggRowTests;
 
 extern SiftAggRowTests *sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec);
-extern void sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, int (*const dim_key_slot)[SIFT_STAR_MAX_KEYS],
-										 int (*const dim_res_slot)[SIFT_AGG_MAX_COLS], const int *rcol_slot,
-										 int (*const main_key_slot)[SIFT_STAR_MAX_KEYS]);
+typedef int (*SiftAggTestColumnSlot) (void *arg, const SiftAggCol *col);
+extern void sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, SiftAggTestColumnSlot slot, void *arg);
 /* The elements of one stream of a batch (SiftAggExt: an array of the rows): its layout, the rows that have the array, and the element columns of the granule */
 typedef struct SiftAggStreamIn
 {

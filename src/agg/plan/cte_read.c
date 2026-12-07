@@ -189,12 +189,6 @@ sift_cte_folded_query_cached(struct HTAB *folded_cache, const Query *q)
 	return entry->folded;
 }
 
-static Query *
-folded_query_cached(ReadWalk *rw, const Query *q)
-{
-	return sift_cte_folded_query_cached(rw->folded_cache, q);
-}
-
 static CommonTableExpr *
 cte_target(const RangeTblEntry *rte, const ReadWalk *rw)
 {
@@ -301,23 +295,25 @@ lateral_nonempty_rarg(const Query *q, const Node *larg, const Node *n, ReadWalk 
 	if (!IsA(n, RangeTblRef))
 		return false;
 	rte = rt_fetch(((const RangeTblRef *) n)->rtindex, q->rtable);
-	if (!rte->lateral || rte->securityQuals != NIL || (lhs = lhs_rels(larg)) == NULL)
+	if ((lhs = lhs_rels(larg)) == NULL)
 		return false;
-	if (rte->rtekind == RTE_FUNCTION)
-		return lateral_func_ok(q, rte, 0, lhs, rw);
-	if (rte->rtekind != RTE_SUBQUERY || (sub = folded_query_cached(rw, rte->subquery)) == NULL ||
-		sub->commandType != CMD_SELECT || sub->limitCount != NULL || sub->limitOffset != NULL || sub->setOperations != NULL ||
-		sub->cteList != NIL || sub->rowMarks != NIL || sub->hasAggs || sub->hasWindowFuncs || sub->hasSubLinks ||
-		sub->hasTargetSRFs || sub->groupClause != NIL || sub->groupingSets != NIL || sub->havingQual != NULL ||
-		sub->distinctClause != NIL || contain_volatile_functions((Node *) sub) || sub->jointree == NULL || !sub_quals_ok(sub->jointree->quals))
-		return false;
-	if (sub->jointree->fromlist == NIL)
-		return sub->jointree->quals == NULL || IsA(sub->jointree->quals, Const);
-	if (list_length(sub->jointree->fromlist) == 1 && IsA(linitial(sub->jointree->fromlist), RangeTblRef))
+	for (int depth = 0; depth <= 2; depth++)
 	{
-		const int	rti = linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex;
-
-		return rti >= 1 && rti <= list_length(sub->rtable) && lateral_func_ok(q, rt_fetch(rti, sub->rtable), 1, lhs, rw);
+		if (rte->rtekind == RTE_FUNCTION)
+			return lateral_func_ok(q, rte, depth, lhs, rw);
+		if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->securityQuals != NIL || (sub = sift_cte_folded_query_cached(rw->folded_cache, rte->subquery)) == NULL ||
+			sub->commandType != CMD_SELECT || sub->limitCount != NULL || sub->limitOffset != NULL || sub->setOperations != NULL ||
+			sub->cteList != NIL || sub->rowMarks != NIL || sub->hasAggs || sub->hasWindowFuncs || sub->hasSubLinks ||
+			sub->hasTargetSRFs || sub->groupClause != NIL || sub->groupingSets != NIL || sub->havingQual != NULL ||
+			sub->distinctClause != NIL || contain_volatile_functions((Node *) sub) || sub->jointree == NULL || !sub_quals_ok(sub->jointree->quals))
+			return false;
+		if (sub->jointree->fromlist == NIL)
+			return depth == 0 && (sub->jointree->quals == NULL || IsA(sub->jointree->quals, Const));
+		if (list_length(sub->jointree->fromlist) != 1 || !IsA(linitial(sub->jointree->fromlist), RangeTblRef))
+			return false;
+		rte = rt_fetch(linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex, sub->rtable);
+		if (rte->rtekind != RTE_FUNCTION && sub->jointree->quals != NULL)
+			return false;
 	}
 	return false;
 }
@@ -527,7 +523,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	}
 	if (++rw->steps > rw->max_steps)
 		return (rw->aborted = rw->other_raises = *raises_out = *reads_out = true, rw->all_covered = *bar_out = *qbar_out = false, true);
-	if ((f = folded_query_cached(rw, q)) == NULL)
+	if ((f = sift_cte_folded_query_cached(rw->folded_cache, q)) == NULL)
 		return (rw->other_raises = *raises_out = *reads_out = true, rw->all_covered = *bar_out = *qbar_out = false, true);
 	rt_flags = palloc0(nrtable + 1);
 	rconds = f->jointree != NULL ? sift_cte_reader_conds(f) : NIL;

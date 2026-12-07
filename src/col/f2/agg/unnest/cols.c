@@ -159,21 +159,6 @@ attr_cols(const SiftAggSpec *spec, UnColFn fn, void *arg)
 	for (int i = 0; x->where != NIL && i < spec->nfcols; i++)
 		if (spec->fcol[i].src == SAGG_SRC_ATTR && spec->fcol[i].derive == 0 && !sift_agg_col_is_flag(&spec->fcol[i]))
 			fn(arg, &spec->fcol[i], false, true);
-	foreach_ptr(List, tq, x->test_quals)
-	{
-		const Const *ccols = list_length(tq) > 3 ? lsecond((List *) list_nth(tq, 3)) : NULL;
-		const bytea *b = ccols != NULL ? DatumGetByteaPP(ccols->constvalue) : NULL;
-		const int	n = b != NULL ? (int) (VARSIZE_ANY_EXHDR(b) / sizeof(SiftAggCol)) : 0;
-
-		for (int i = 0; i < n; i++)
-		{
-			SiftAggCol	c;
-
-			memcpy(&c, VARDATA_ANY(b) + (Size) i * sizeof(SiftAggCol), sizeof(SiftAggCol));
-			if (c.src == SAGG_SRC_ATTR && c.derive == 0 && !sift_agg_col_is_flag(&c))
-				fn(arg, &c, false, false);
-		}
-	}
 }
 
 typedef struct ColsOf
@@ -191,25 +176,26 @@ add_col(void *arg, const SiftAggCol *c, bool month, bool takes_nan)
 	co->u->cols[i].nan_refused |= !takes_nan;
 }
 
+static int
+test_col(void *arg, const SiftAggCol *c)
+{
+	const ColsOf *co = arg;
+	const int	i = sift_f2_unnest_col_index(co->u, co->r, c, false);
+
+	co->u->cols[i].nan_refused = true;
+	return i;
+}
+
 void
 sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r)
 {
 	attr_cols(u->spec, add_col, &(ColsOf) {u, r});
+	if (u->ntests > 0)
+	{
+		u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
+		sift_agg_row_tests_bind_dims(u->tests, u->star, test_col, &(ColsOf) {u, r});
+	}
 	u->scope_col = u->spec->scope_weights != NULL ? sift_f2_unnest_col_index(u, r, &u->spec->scope_weights->col, false) : -1;
-	for (int i = 0; i < SIFT_AGG_RESID_COLS; i++)
-		u->rcol_slot[i] = i < u->x->nrcol && u->x->rcol[i].src == SAGG_SRC_ATTR && u->x->rcol[i].derive == 0 && !sift_agg_col_is_flag(&u->x->rcol[i])
-			? sift_f2_unnest_col_index(u, r, &u->x->rcol[i], false) : -1;
-	for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
-		for (int c = 0; c < SIFT_STAR_MAX_KEYS; c++)
-			if (d < u->x->nmain && c < u->x->dim[d].nkeys &&
-				sift_agg_xdim_key_is_col(&u->x->dim[d], c) && u->x->dim[d].fsrc[c] == SAGG_SRC_ATTR)
-			{
-				const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], c);
-
-				u->main_key_slot[d][c] = sift_f2_unnest_col_index(u, r, &key, false);
-			}
-			else
-				u->main_key_slot[d][c] = -1;
 	for (int k = 0; k < u->ntests; k++)
 	{
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
@@ -220,31 +206,6 @@ sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r)
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f2_unnest_col_index(u, r, &outer, false);
 		}
 		u->doc_slot[k] = u->x->test[k].doc_leaf >= 0 ? source_col(u, r, u->x->test[k].doc_leaf, BOOLOID) : -1;
-		if (u->x->test[k].dim >= 0)
-		{
-			const int	d = u->x->test[k].dim;
-			const List *tq = list_nth(u->x->test_quals, k);
-			const Const *ccols = list_length(tq) > 3 ? lsecond((List *) list_nth(tq, 3)) : NULL;
-			const bytea *b = ccols != NULL ? DatumGetByteaPP(ccols->constvalue) : NULL;
-			const int	n = b != NULL ? (int) (VARSIZE_ANY_EXHDR(b) / sizeof(SiftAggCol)) : 0;
-
-			for (int c = 0; c < u->x->dim[d].nkeys; c++)
-				if (sift_agg_xdim_key_is_col(&u->x->dim[d], c) && u->x->dim[d].fsrc[c] == SAGG_SRC_ATTR)
-				{
-					const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], c);
-
-					u->dim_key_slot[k][c] = sift_f2_unnest_col_index(u, r, &key, false);
-				}
-				else
-					u->dim_key_slot[k][c] = -1;
-			for (int i = 0; i < n; i++)
-			{
-				SiftAggCol	col;
-
-				memcpy(&col, VARDATA_ANY(b) + (Size) i * sizeof(SiftAggCol), sizeof(SiftAggCol));
-				u->dim_res_slot[k][i] = col.src == SAGG_SRC_ATTR ? sift_f2_unnest_col_index(u, r, &col, false) : -1;
-			}
-		}
 	}
 }
 

@@ -142,7 +142,7 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 
 /* the tests of array s of the heap row that its elements decide (an EXISTS); the error of its function in *err when held, else raised */
 static void
-heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err, bool held)
+heap_stream_flags(UnRun *u, int s, uint32 row, const bool *elems, bool *yes, ErrorData **err, bool held)
 {
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	SiftAggRecFn *rec = u->st[s].rec;
@@ -166,7 +166,7 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 			continue;
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 			outer[c] = heap_outer(u, k, c, &cell[c], &valid[c]);
-		yes[k] = nel > 0 && sift_agg_row_test_one(u->tests, k, ev, nel, outer, NULL, 0, late, held ? err : NULL);
+		yes[k] = nel > 0 && sift_agg_row_test_one(u->tests, k, ev, nel, outer, u->fv, row, late, held ? err : NULL);
 	}
 }
 
@@ -181,7 +181,7 @@ need_met(const SiftAggXTest *xt, bool yes, bool known)
  * function of an array the conditions of the join or the FILTER clauses alone read is *err, with true when the FILTER clauses alone read it
  */
 static bool
-heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
+heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData **err)
 {
 	bool		elems[SIFT_AGG_XTESTS] = {0};
 	bool		streams[SIFT_AGG_XSTREAMS] = {0};
@@ -213,7 +213,7 @@ heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
 		{
 			const bool	joined = sift_agg_stream_joined(u->x, s);
 
-			heap_stream_flags(u, s, elems, yes, err, !where || joined);
+			heap_stream_flags(u, s, row, elems, yes, err, !where || joined);
 			if (*err != NULL)
 				return !joined;
 			if (where)
@@ -236,11 +236,11 @@ sift_f1_unnest_tests_from_heap(UnRun *u, uint64 tag, uint32 row)
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
-		heap_flags(u, true, yes, known, &err);
+		heap_flags(u, row, true, yes, known, &err);
 	for (int k = 0; kept && err == NULL && k < u->ntests; k++)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	if (kept && err == NULL)
-		groups = heap_flags(u, false, yes, known, &err);
+		groups = heap_flags(u, row, false, yes, known, &err);
 	if (kept && err != NULL)
 	{
 		for (int c = 0; c < u->nel; c++)

@@ -414,19 +414,22 @@ row_tests_open_exec(MemoryContext cx, const SiftAggExt *x, ParamListInfo params,
 	return t;
 }
 
-void
-sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, int (*const dim_key_slot)[SIFT_STAR_MAX_KEYS],
-							 int (*const dim_res_slot)[SIFT_AGG_MAX_COLS], const int *rcol_slot,
-							 int (*const main_key_slot)[SIFT_STAR_MAX_KEYS])
+static int
+dim_key_slot(const SiftAggXDim *dim, int key, SiftAggTestColumnSlot slot, void *arg)
 {
-	if (t == NULL)
-		return;
+	if (sift_agg_xdim_key_is_col(dim, key) && dim->fsrc[key] == SAGG_SRC_ATTR)
+	{
+		const SiftAggCol col = sift_agg_xdim_key_col(dim, key);
+
+		return slot(arg, &col);
+	}
+	return -1;
+}
+
+void
+sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, SiftAggTestColumnSlot slot, void *arg)
+{
 	t->star = star;
-	for (int i = 0; i < SIFT_AGG_RESID_COLS; i++)
-		t->rcol_slot[i] = rcol_slot != NULL ? rcol_slot[i] : -1;
-	for (int d = 0; d < SIFT_STAR_MAX_DIMS; d++)
-		for (int c = 0; c < SIFT_STAR_MAX_KEYS; c++)
-			t->main_key_slot[d][c] = main_key_slot != NULL ? main_key_slot[d][c] : -1;
 	for (int k = 0; k < t->x->ntests; k++)
 	{
 		DimTestRes *dr = t->dim_res[k];
@@ -434,14 +437,28 @@ sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *st
 
 		if (dr == NULL || d < 0)
 			continue;
-		for (int c = 0; c < t->x->dim[d].nkeys; c++)
+		const SiftAggXDim *xd = &t->x->dim[d];
+
+		for (int c = 0; c < xd->nkeys; c++)
 		{
-			dr->key_attr_slot[c] = dim_key_slot[k][c];
-			if (dr->key_attr_slot[c] >= 0 && dr->gdata[c] == NULL)
+			dr->key_attr_slot[c] = dim_key_slot(xd, c, slot, arg);
+			if (dr->key_attr_slot[c] >= 0)
 				dr->gdata[c] = MemoryContextAllocAligned(t->cx, SIFT_VEC_LEN * sizeof(SiftStrView) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0);
+			for (int j = 0; dr->kpg[c] != NULL && j < dr->kpg[c]->nin; j++)
+			{
+				const int ri = dr->krcol[c][j];
+
+				if (t->x->rcol[ri].src == SAGG_SRC_ATTR)
+					t->rcol_slot[ri] = slot(arg, &t->x->rcol[ri]);
+			}
 		}
 		for (int i = 0; i < dr->pg->nin; i++)
-			dr->res_attr_slot[i] = dim_res_slot[k][i];
+			if (dr->col[i].src == SAGG_SRC_ATTR)
+				dr->res_attr_slot[i] = slot(arg, &dr->col[i]);
+		for (int md = 0; md < t->x->nmain; md++)
+			if ((dr->need_main_dim >> md) & 1)
+				for (int c = 0; c < t->x->dim[md].nkeys; c++)
+					t->main_key_slot[md][c] = dim_key_slot(&t->x->dim[md], c, slot, arg);
 	}
 }
 
@@ -665,6 +682,8 @@ eval_dim_resid(SiftAggRowTests *t, int k, const SiftVec *ev, const SiftVec *col,
 						if (rc->src == SAGG_SRC_DIM)
 							gather_star_col(mdims[rc->dim], rc->slot, dr->m_match[rc->dim], cnt, dr->k_ptype[c][j],
 											rc->typid, dr->k_typlen[c][j], dr->k_typbyval[c][j], dr->k_pdata[c][j], dr->k_pvalid[c][j], &kin_v[j]);
+						else if (rc->src == SAGG_SRC_ELEM)
+							slice_vec(&kin_v[j], &ev[rc->slot], at, cnt);
 						else
 						{
 							SIFT_INVARIANT(t->rcol_slot[ri] >= 0, "test_dim kexpr attribute slot is bound");

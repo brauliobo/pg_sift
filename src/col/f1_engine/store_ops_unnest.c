@@ -93,6 +93,16 @@ add_col(UnRun *u, const SiftAggCol *c, bool month, bool takes_nan)
 	u->cols[i].nan_refused |= !takes_nan;
 }
 
+static int
+test_col(void *arg, const SiftAggCol *col)
+{
+	UnRun	   *u = arg;
+	const int	i = sift_f1_unnest_col_index(u, col, false);
+
+	u->cols[i].nan_refused = true;
+	return i;
+}
+
 static void
 setup_cols(UnRun *u)
 {
@@ -398,6 +408,9 @@ sift_f1_unnest_batch(UnRun *u, const SiftAggBatch *b, const SiftF1ElemBatch *con
 		u->poison[w] = 0;
 		for (int s = 0; s < u->nst; s++)
 			u->poison[w] |= eb[s]->poison[w];
+		for (int c = 0; b->raises != NULL && c < u->nbq; c++)
+			if (u->bqcol[c] >= 0 && b->raises[u->bqcol[c]] != NULL)
+				u->poison[w] |= b->raises[u->bqcol[c]][w];
 	}
 	if (u->ntests > 0)
 		sift_f1_unnest_decide_tests(u, b, eb);
@@ -473,6 +486,8 @@ setup_clauses(UnRun *u, Relation host)
 		u->eev = sift_agg_elem_eval_open(CurrentMemoryContext, u->x->elem_where);
 	setup_bq(u, host);
 	sift_f1_unnest_setup_tests(u);
+	if (u->tests != NULL)
+		sift_agg_row_tests_bind_dims(u->tests, u->star, test_col, u);
 }
 
 /* the expression reads a virtual attribute of the scan (a leaf of a key of a document), which no column of the heap row is */

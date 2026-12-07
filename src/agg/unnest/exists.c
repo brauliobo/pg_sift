@@ -529,7 +529,8 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 
 	if (c->td != NULL)
 	{
-		if (p->ops->jsonb == NULL || !p->ops->jsonb->exact_values || !sift_agg_unnest_array_ok(p->root, p->rel, c->td->rte.array))
+		if (p->ops->jsonb == NULL || (!p->ops->jsonb->exact_values && b->test.joined) ||
+			!sift_agg_unnest_array_ok(p->root, p->rel, c->td->rte.array))
 			return false;
 		b->elem_rel = c->td->elem_rel;
 		b->test.dim = c->td->dim;

@@ -250,7 +250,8 @@ test_dim_keys_ok(AggPlan *p, const SiftAggExistsTestDim *td)
 					((rc->jleaf == 0 && !rc->jtype && !sift_agg_vatt_is_json(rc->attno)) ||
 					 (rc->jtype && rc->typid == BOOLOID) ||
 					 (rc->jleaf > 0 && !rc->jtype && rc->typid == INT8OID));
-				if (rc->derive != 0 || sift_agg_col_is_flag(rc) || !(attr_ok || (rc->src == SAGG_SRC_DIM && test_dim_outer_ok(p, rc->dim))))
+				if (rc->derive != 0 || sift_agg_col_is_flag(rc) ||
+					!(attr_ok || rc->src == SAGG_SRC_ELEM || (rc->src == SAGG_SRC_DIM && test_dim_outer_ok(p, rc->dim))))
 					return false;
 			}
 		}

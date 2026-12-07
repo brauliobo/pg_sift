@@ -4,7 +4,7 @@
  * before, which its own plan orders by cost and then by position, keep. The scan decides its scan keys on every row first and converts the others on the rows they keep, so it raises for the same rows
  * only when no other condition of the statement can drop a row after the cast has run; a format that raises only for the rows its batch quals keep (SiftJsonbOps.raise_after_quals) lets those run too, and
  * converts the value of a WHERE clause on the rows its other batch quals keep, which PostgreSQL tests before it, when those raise no error of their own. An unnest that reads a row whose cast raises
- * from the heap (SiftJsonbOps.unnest_raise_rows) has its WHERE clauses decide it there in PostgreSQL's order: the casts of several members, and batch quals or tests of the elements PostgreSQL tests
+ * from the heap has its WHERE clauses decide it there in PostgreSQL's order: the casts of several members, and batch quals or tests of the elements PostgreSQL tests
  * before or after them, raise as PostgreSQL does.
  */
 /* check-memory: allow-allocs every list here follows the quals of one statement, not the rows of the table */
@@ -514,7 +514,7 @@ join_drops_rows(const SiftAggExt *x)
  * (SiftJsonbOps.tests_raise_in_groups), whose rows the quals of the table keep before the join drops them
  */
 static bool
-raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other)
+raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other, bool raise_rows)
 {
 	const SiftAggExt *x = p->xseed;
 	bool		held = casts == NIL && x->resid == NIL &&
@@ -522,7 +522,7 @@ raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other)
 
 	if (!x->unnest)
 		return p->ops->jsonb->raise_in_groups;
-	if (other == NULL && casts != NIL && p->ops->jsonb->unnest_raise_rows)
+	if (other == NULL && casts != NIL && (raise_rows || p->ops->jsonb->unnest_raise_rows))
 		return true;
 	for (int d = 0; d < x->ndims; d++)
 		held &= !sift_star_preserves_dim(x->dim[d].mode);
@@ -627,13 +627,12 @@ one_error(const AggPlan *p, const Bitmapset *other, const Bitmapset *cast_reads)
 }
 
 /*
- * The unnest reads a row whose cast raises from the heap, where the quals of the table decide it in PostgreSQL's order (SiftJsonbOps.unnest_raise_rows), and every clause that casts is a batch qual,
- * which the scan runs after the casts
+ * Every clause that casts is a batch qual, and a row whose cast raises is read from the heap so that PostgreSQL decides which of its quals raise.
  */
 static bool
 rows_raise(const AggPlan *p, const List *casts)
 {
-	bool		batch = p->xseed != NULL && p->xseed->unnest && p->ops->jsonb->unnest_raise_rows;
+	bool		batch = p->xseed != NULL && p->xseed->unnest && p->ops->jsonb->raise_after_quals;
 
 	foreach_node(RestrictInfo, ri, casts)
 		batch &= list_member_ptr(p->batch_quals, ri);
@@ -761,7 +760,7 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 		return false;
 	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
 		return false;
-	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts, other))
+	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts, other, raise))
 		return false;
 	if (s->rows && (other != NULL || casts != NIL) && !rows_other_safe(p, other, casts))
 		return false;
