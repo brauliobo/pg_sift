@@ -350,7 +350,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	SiftTwoExtPlan plan;
 	SiftAggSpec *outer_spec;
 	SiftAggCall *outer_aggs;
-	TwoFold    *fold = NULL;
+	TwoFold *volatile fold = NULL;
 	TwoHash *volatile hash = NULL;
 	uint64		grans0;
 
@@ -399,12 +399,14 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	if (st->ndims == 1)
 	{
 		hash = sift_two_hash_new(linitial(st->dims), linitial(st->css.custom_ps), st->hash_cx, st->gcx, true);
-		if (sift_two_hash_spilled(hash))
+		if (sift_two_hash_spilled(hash) ||
+			(plan.base.rewrite_dist_id != 0 && !sift_two_hash_unique_keys(hash)) ||
+			!arm_star_open(ist))
 		{
-			fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
-			st->group = sift_two_fold_group(fold);
 			PG_TRY();
 			{
+				fold = sift_two_fold_new(st->spec, st->inputs, st->fold_cx, st->gcx, st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor);
+				st->group = sift_two_fold_group(fold);
 				fold_hashed(st, fold, hash);
 			}
 			PG_FINALLY();
@@ -415,24 +417,11 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			*fold_out = fold;
 			return true;
 		}
-		if (plan.base.rewrite_dist_id != 0 && !sift_two_hash_unique_keys(hash))
-		{
-			sift_two_hash_close(hash);
-			ExecReScan(linitial(st->css.custom_ps));
-			return false;
-		}
 		plan.spine_hash = hash;
 		plan.arm_desc = ExecGetResultType(arm);
 	}
-	if (!arm_star_open(ist))
-	{
-		if (hash != NULL)
-		{
-			sift_two_hash_close(hash);
-			ExecReScan(linitial(st->css.custom_ps));
-		}
+	else if (!arm_star_open(ist))
 		return false;
-	}
 	outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));
 	*outer_spec = *st->spec;
 	outer_aggs = MemoryContextAlloc(st->gcx, Max(outer_spec->naggs, 1) * sizeof(SiftAggCall));

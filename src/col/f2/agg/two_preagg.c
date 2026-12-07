@@ -369,15 +369,22 @@ cell_dims(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr 
 											 ctx->rpay, ctx->outer_spec->nkeys, ctx->rvec, ctx->rvalid, n);
 }
 
+static inline uint64
+cell_fcnt(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp)
+{
+	if (pb->nn_meas >= 0)
+		return (pb->is_list ? sift_pag_fact_meas(cd, grp, pb->nn_meas)
+							: sift_pag_measure(cd, grp, pb->nn_meas))->count_nonnull;
+	return pb->is_list ? *sift_pag_fact_count(cd, grp) : grp->row_count;
+}
+
 static void
 cell_acc(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp, int j, AggAcc *out)
 {
 	const TwoPartBind *pb = &ctx->pb;
 	const SiftTwoAggMap *am = &ctx->plan->agg[j];
 	const SiftAggCall *oa = &ctx->outer_spec->agg[j];
-	const uint64 fcnt = !pb->is_list ? grp->row_count
-		: pb->nn_meas >= 0 ? sift_pag_fact_meas(cd, grp, pb->nn_meas)->count_nonnull
-		: *sift_pag_fact_count(cd, grp);
+	const uint64 fcnt = cell_fcnt(cd, pb, grp);
 	const int	m = pb->meas[j];
 
 	*out = (AggAcc) {0};
@@ -516,7 +523,7 @@ cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDes
 										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
 										  ctx->pb.is_list, ctx->use_vq_cells))
 		return false;
-	if (ctx->pb.nn_meas >= 0 && sift_pag_fact_meas(cd, grp, ctx->pb.nn_meas)->count_nonnull == 0)
+	if (ctx->pb.nn_meas >= 0 && cell_fcnt(cd, &ctx->pb, grp) == 0)
 		return false;
 	return ctx->eev == NULL || elem_where_passes(ctx, grp);
 }
@@ -525,9 +532,7 @@ static bool
 two_bin_hits(const SiftPreaggCubeDesc *cd, const TwoPartBind *pb, const SiftPreaggGroupHdr *grp, uint8 mask)
 {
 	const SiftPreaggBins *bins = pb->is_list ? sift_pag_fact_bins(cd, grp) : sift_pag_bins(cd, grp);
-	const uint64 fcnt = !pb->is_list ? grp->row_count
-		: pb->nn_meas >= 0 ? sift_pag_fact_meas(cd, grp, pb->nn_meas)->count_nonnull
-		: *sift_pag_fact_count(cd, grp);
+	const uint64 fcnt = cell_fcnt(cd, pb, grp);
 	uint64		sum = 0,
 				tot = 0;
 

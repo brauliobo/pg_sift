@@ -422,6 +422,9 @@ init_test_two_hash(TwoHash *h, uint32 nparts, uint64 budget, bool left, ExprCont
 	h->cell_key[0] = cell_es;
 	h->spine_key[0] = spine_es;
 	h->eq = palloc0(sizeof(FmgrInfo));
+	h->spine_eq = palloc0(sizeof(FmgrInfo));
+	h->eq[0].fn_oid = 1;
+	h->spine_eq[0].fn_oid = 1;
 	h->cell_hash = palloc0(sizeof(FmgrInfo));
 	h->spine_hash = palloc0(sizeof(FmgrInfo));
 	h->coll = palloc0(sizeof(Oid));

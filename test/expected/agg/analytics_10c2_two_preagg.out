@@ -859,6 +859,53 @@ SELECT * FROM c10c2_bug_suite('T2');
  T2_bug5_float4_int2_spine        | t         |          3
 (7 rows)
 
+-- Volatile spine: duplicate spine keys + count(DISTINCT) must not ExecReScan / double-eval nextval
+CREATE SEQUENCE seq_10c2_vol;
+DO $$
+DECLARE s_res text; p_res text; s_cur bigint; p_cur bigint; plan_txt text := ''; l text;
+    q text := $q$WITH periods(period, rng) AS (VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]')), ('prev', daterange('2024-07-01', '2025-06-30', '[]'))),
+        mapped AS (SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.score) AS score, count(f.id) AS total_cnt
+                   FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(score float8)
+                   WHERE f.deleted_at IS NULL AND e.score IS NOT NULL GROUP BY f.id, f.entity_id, p.period)
+        SELECT d.period, round(avg(m.score)::numeric, 6), coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id)
+        FROM (VALUES ('current', nextval('seq_10c2_vol')), ('current', nextval('seq_10c2_vol')), ('prev', nextval('seq_10c2_vol'))) AS d(period, sv)
+        LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.period$q$;
+BEGIN
+    FOR l IN EXECUTE 'EXPLAIN (COSTS off) ' || q LOOP plan_txt := plan_txt || l || E'\n'; END LOOP;
+    IF position('Sift Two-Level Aggregate' in plan_txt) = 0 THEN RAISE EXCEPTION 'expected two-level plan: %', plan_txt; END IF;
+    PERFORM setval('seq_10c2_vol', 1, false);
+    EXECUTE 'SELECT string_agg(t::text, E''\n'' ORDER BY t::text) FROM (' || q || ') t' INTO s_res; s_cur := currval('seq_10c2_vol');
+    PERFORM set_config('sift.enable_scan', 'off', true); PERFORM set_config('sift.enable_agg', 'off', true); PERFORM set_config('sift.enable_col_scan', 'off', true);
+    PERFORM setval('seq_10c2_vol', 1, false);
+    EXECUTE 'SELECT string_agg(t::text, E''\n'' ORDER BY t::text) FROM (' || q || ') t' INTO p_res; p_cur := currval('seq_10c2_vol');
+    PERFORM set_config('sift.enable_scan', 'on', true); PERFORM set_config('sift.enable_agg', 'on', true); PERFORM set_config('sift.enable_col_scan', 'on', true);
+    IF s_res IS DISTINCT FROM p_res OR s_cur <> p_cur OR s_cur <> 3 THEN
+        RAISE EXCEPTION 'volatile spine mismatch: s_cur=% p_cur=% s=% p=%', s_cur, p_cur, s_res, p_res;
+    END IF;
+END $$;
+DROP SEQUENCE seq_10c2_vol;
+-- Map cube (!pb->is_list) with NULL map values (nn_meas >= 0) + count(DISTINCT)
+CREATE TABLE facts_10c2_map (id bigint PRIMARY KEY, entity_id bigint NOT NULL, event_date date NOT NULL, deleted_at timestamptz, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO facts_10c2_map SELECT g, 1 + ((g - 1) % 20), DATE '2024-07-01' + ((g * 7) % 730),
+    CASE WHEN g % 100 = 0 THEN TIMESTAMPTZ '2026-01-15 00:00:00Z' ELSE NULL END,
+    CASE WHEN g % 6 = 0 THEN '{"k1":null,"k2":null,"k3":null}'::jsonb
+         WHEN g % 3 = 0 THEN format('{"k1":%s,"k2":null}', round((4.0 + (g % 50) * 0.1)::numeric, 1))::jsonb
+         ELSE format('{"k1":%s,"k2":%s}', round((4.0 + (g % 50) * 0.1)::numeric, 1), round((5.0 + ((g * 3) % 50) * 0.1)::numeric, 1))::jsonb END
+FROM generate_series(1, 12288) g;
+VACUUM (FREEZE, ANALYZE) facts_10c2_map;
+CREATE INDEX facts_10c2_map_col ON facts_10c2_map USING sift_col (id, entity_id, event_date, deleted_at, doc) WITH (key_order = 'entity_id, event_date', paths = 'doc.* float8', buckets = 'doc.*: [6.0, 8.0]');
+SELECT * FROM c10c2_check('T2_map_cube_nn_meas', $q$
+SELECT m.k, round(avg(m.score)::numeric, 6), coalesce(sum(m.cnt), 0), count(DISTINCT m.id), count(DISTINCT m.id) FILTER (WHERE m.score >= 8.0)
+FROM (SELECT f.id, r.key AS k, avg((r.value #>> '{}')::float8) AS score, count(f.id) AS cnt
+      FROM facts_10c2_map f CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+      WHERE f.deleted_at IS NULL AND (r.value #>> '{}')::float8 IS NOT NULL GROUP BY f.id, r.key) m
+GROUP BY m.k$q$);
+      test_name      | parity_ok | two_preagg 
+---------------------+-----------+------------
+ T2_map_cube_nn_meas | t         |          4
+(1 row)
+
+DROP TABLE facts_10c2_map;
 -- Exact PG parity on Format 1 index as well
 DROP INDEX facts_10c2_col;
 SET sift.test_create_format1 = on;

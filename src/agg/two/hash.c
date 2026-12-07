@@ -114,8 +114,8 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 	h->nkeys = list_length(cell_keys);
 	h->cell_key = palloc(h->nkeys * sizeof(ExprState *));
 	h->spine_key = palloc(h->nkeys * sizeof(ExprState *));
-	h->eq = palloc(h->nkeys * sizeof(FmgrInfo));
-	h->spine_eq = palloc(h->nkeys * sizeof(FmgrInfo));
+	h->eq = palloc0(h->nkeys * sizeof(FmgrInfo));
+	h->spine_eq = palloc0(h->nkeys * sizeof(FmgrInfo));
 	h->cell_hash = palloc(h->nkeys * sizeof(FmgrInfo));
 	h->spine_hash = palloc(h->nkeys * sizeof(FmgrInfo));
 	h->coll = palloc(h->nkeys * sizeof(Oid));
@@ -265,8 +265,8 @@ spine_rows_eq(const TwoHash *h, const HashRow *r0, const HashRow *r1)
 				return false;
 			continue;
 		}
-		if (!OidIsValid(h->spine_eq[k].fn_oid))
-			return true;
+		if (h->spine_eq == NULL || !OidIsValid(h->spine_eq[k].fn_oid))
+			continue;
 		if (!DatumGetBool(FunctionCall2Coll(&h->spine_eq[k], h->coll[k], r0->key[k], r1->key[k])))
 			return false;
 	}
