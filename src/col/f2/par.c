@@ -146,7 +146,10 @@ static void
 morsel_release(MorselCx *m)
 {
 	if (m->pin != NULL)
+	{
+		m->pin->ext_holds--;
 		sift_f2_pin_release(m->pin);
+	}
 	m->pin = NULL;
 }
 
@@ -210,6 +213,7 @@ morsel_open(Relation rel, F2Scan *s, MorselCx *m, const SiftColSchema *schema, c
 	m->part_gen = ref->desc.part_gen;
 	m->part_id = ref->part_id;
 	m->pin = sift_f2_scan_pin(rel, &m->desc, (uint32) ref->part_id);
+	m->pin->ext_holds++;
 	s->part = &m->desc;
 	s->tids_unneeded = false;
 	s->cands = NULL;

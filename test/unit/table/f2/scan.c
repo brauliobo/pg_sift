@@ -180,6 +180,14 @@ sift_tbl_f2_vis_row(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, const SiftP
 	return true;
 }
 
+bool
+sift_tbl_f2_vis_scan_dirty_row(SiftTblVis *v, SiftF2Store **store, SiftF2GranuleBuf *gb, uint16 row,
+							   const SiftPartitionEntry *entry, uint64 manifest_ver, SiftF2Loc *relocated, bool *use_relocated)
+{
+	*use_relocated = false;
+	return true;
+}
+
 const uint64 *
 sift_f2_gbuf_tids(SiftF2GranuleBuf *gb)
 {

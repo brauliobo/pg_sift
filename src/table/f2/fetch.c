@@ -68,6 +68,7 @@ typedef struct SiftTblF2Fetch
 	SiftF2GranuleBuf *gb;
 	uint64		gb_version;		/* the manifest version gb and entry were located under: a newer one may have given the partition its first pending delete or column delta */
 	bool		held;			/* gb is held across the calls of an index scan (sift_f2_gbuf_hold); the fetch of a transaction gives it back at its end itself */
+	bool		gb_ext_held;	/* gb->ext_holds was bumped for a transaction fetch that outlives subtransaction rollbacks */
 	bool		reset;			/* reset since its last row: an index scan that ends resets it too, so its next row, not the reset, writes the column deltas staged since */
 	SiftPartitionEntry entry;
 	SnapKey		vis_key;
@@ -165,7 +166,14 @@ fetch_drop_granule(SiftTblF2Fetch *f)
 	if (f->held)
 		sift_f2_gbuf_unhold(f->gb);
 	else
+	{
+		if (f->gb_ext_held)
+		{
+			f->gb->ext_holds--;
+			f->gb_ext_held = false;
+		}
 		sift_f2_gbuf_unref(f->gb);
+	}
 	f->gb = NULL;
 }
 
@@ -364,6 +372,9 @@ fetch_one(SiftTblF2Fetch *f, uint64 tid, Snapshot snapshot, TupleTableSlot *slot
 			return true;
 		}
 		f->gb = loc.gb;
+		f->gb_ext_held = !f->held;
+		if (f->gb_ext_held)
+			f->gb->ext_holds++;
 		f->entry = loc.entry;
 		row = loc.row;
 	}
@@ -408,6 +419,16 @@ tx_fetch_xact_callback(XactEvent event, void *arg pg_attribute_unused())
 	tx_fetch = NULL;
 }
 
+static void
+tx_fetch_subxact_callback(SubXactEvent event, SubTransactionId mySubid pg_attribute_unused(),
+						  SubTransactionId parentSubid pg_attribute_unused(), void *arg pg_attribute_unused())
+{
+	if (tx_fetch == NULL || event != SUBXACT_EVENT_ABORT_SUB)
+		return;
+	fetch_drop_granule(tx_fetch);
+	fetch_drop_pdel(tx_fetch);
+}
+
 /* The fetch for rows of the relation: kept while the relation, its store and its manifest are the ones it was made for, so that a transaction that fetches a row after row of it pays for the fetch once */
 static SiftTblF2Fetch *
 tx_fetch_for(Relation rel)
@@ -431,6 +452,7 @@ tx_fetch_for(Relation rel)
 		if (!tx_callback_registered)
 		{
 			sift_xact_callback(tx_fetch_xact_callback, NULL);
+			sift_subxact_callback(tx_fetch_subxact_callback, NULL);
 			tx_callback_registered = true;
 		}
 	}

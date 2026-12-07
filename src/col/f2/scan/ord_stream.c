@@ -62,7 +62,10 @@ ord_release(void *arg)
 
 	for (int i = 0; i < os->ncur; i++)
 		if (os->cur[i].pin != NULL)
+		{
+			os->cur[i].pin->ext_holds--;
 			sift_f2_pin_release(os->cur[i].pin);
+		}
 	os->ncur = 0;
 }
 
@@ -103,6 +106,7 @@ part_cursors(SiftOrdStream *os, int idx)
 		ord_cur_init(os, c, e, d, px);
 		os->ncur++;
 		c->pin = sift_f2_scan_pin(os->rel, d, (uint32) e->part_id);
+		c->pin->ext_holds++;
 		s->part = d;
 		c->ngran = 0;
 		c->nspans = sift_f2_granule_spans(os->rel, c->pin->part, os->f, &s->keys, &s->keyplan, &c->spans, os->pcx);
@@ -122,6 +126,7 @@ part_cursors(SiftOrdStream *os, int idx)
 		}
 		if (c->ngran == 0)
 		{
+			c->pin->ext_holds--;
 			sift_f2_pin_release(c->pin);
 			c->pin = NULL;
 			MemoryContextDelete(c->datacx);

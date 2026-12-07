@@ -52,6 +52,11 @@ sift_xact_callback(XactCallback cb, void *arg)
 {
 }
 
+void
+sift_subxact_callback(SubXactCallback cb, void *arg)
+{
+}
+
 static void
 fetch_other(void *arg)
 {
@@ -78,7 +83,20 @@ main(void)
 	fail_begin = true;
 	SIFT_CHECKF(!pgshim_try(fetch_other, &b), "the fetch for another relation fails to be made");
 	SIFT_CHECKF(tx_fetch == NULL, "a failed fetch leaves none whose context it deleted");
+	fail_begin = false;
 	tx_fetch_xact_callback(XACT_EVENT_ABORT, NULL);
 	SIFT_CHECKF(unrefs == 2, "the granule of the fetch is given back once: %d", unrefs);
+	{
+		SiftF2GranuleBuf sb = {.refcnt = 1};
+
+		f = tx_fetch_for(&a);
+		f->gb = &sb;
+		f->gb_ext_held = true;
+		sb.ext_holds = 1;
+		tx_fetch_subxact_callback(SUBXACT_EVENT_ABORT_SUB, 2, 1, NULL);
+		SIFT_CHECKF(f->gb == NULL && !f->gb_ext_held && sb.ext_holds == 0 && unrefs == 3,
+					"subxact abort drops tx_fetch granule and releases ext_holds: ext=%d unrefs=%d", sb.ext_holds, unrefs);
+		tx_fetch_xact_callback(XACT_EVENT_ABORT, NULL);
+	}
 	return sift_check_summary();
 }

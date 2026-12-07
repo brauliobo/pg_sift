@@ -85,7 +85,10 @@ pin_win_release(void *arg)
 	const SiftPinWin *w = arg;
 
 	for (uint32 i = 0; i < w->nparts; i++)
+	{
+		w->parts[i].pin->ext_holds--;
 		sift_f2_pin_release(w->parts[i].pin);
+	}
 }
 
 SiftPinWin *
@@ -231,6 +234,7 @@ part_of(SiftPinWin *w, const SiftColSchema *schema, SiftF2PartPin *pin, const Pa
 	p = &w->parts[w->nparts];
 	p->pin = pin;
 	pin->refcnt++;
+	pin->ext_holds++;
 	p->pp = *pp;
 	p->preds = preds;
 	p->npreds = npreds;

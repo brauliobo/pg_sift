@@ -675,29 +675,47 @@ scan_next(SiftTblF2Scan *s, ScanDirection dir, TupleTableSlot *slot)
 		if (s->par != NULL)
 			s->span_hi = s->span_lo = 0;
 	}
-	while (!s->loaded || (s->r = next_selected(s, step)) < 0)
-		if (!next_granule(s, step))
-			return false;
-	sift_f2_slot_store(slot, s->base.rs_rd, s->store, s->gb, (uint16) s->r, NULL, NULL, s->rowcx, NULL);
-	TupleDesc	desc = slot->tts_tupleDescriptor;
-	const SiftF2ColMap *map = s->pin->col_map;
+	for (;;)
+	{
+		SiftF2Loc	loc;
+		bool		relocated = false;
+		SiftF2GranuleBuf *gb;
+		uint16		row;
+		const SiftColDeltaGranMap *gm = NULL;
 
-	/* ALTER TABLE can clear catalog defaults before it reads the old rows into a slot with the old descriptor. */
-	if (desc != RelationGetDescr(s->base.rs_rd) && map != NULL && map->has_missing)
-		for (int a = 1; a <= Min(desc->natts, s->store->natts); a++)
-		{
-			int			leaf = s->store->att_first[a];
+		while (!s->loaded || (s->r = next_selected(s, step)) < 0)
+			if (!next_granule(s, step))
+				return false;
+		if (s->base.rs_snapshot->snapshot_type == SNAPSHOT_DIRTY &&
+			!sift_tbl_f2_vis_scan_dirty_row(&s->vis, &s->store, s->gb, (uint16) s->r, &s->parts[s->units[s->unit].part_idx].entry,
+											s->cursor.view != NULL ? s->cursor.view->manifest_version : 0, &loc, &relocated))
+			continue;
+		gb = relocated ? loc.gb : s->gb;
+		row = relocated ? loc.row : (uint16) s->r;
+		gm = relocated ? sift_col_delta_scan_map(s->delta, &loc.entry, gb) : NULL;
+		sift_f2_slot_store(slot, s->base.rs_rd, s->store, gb, row, relocated ? sift_col_delta_scan_part_map(s->delta) : NULL, gm, s->rowcx, NULL);
+		TupleDesc	desc = slot->tts_tupleDescriptor;
+		const SiftF2ColMap *map = gb->pin != NULL ? gb->pin->col_map : NULL;
 
-			if (leaf >= 0 && map->phys_col[leaf] < 0 && TupleDescAttr(desc, a - 1)->atthasmissing &&
-				sift_col_delta_find_row(s->gb->patch_arg, a, s->r) == NULL)
+		/* ALTER TABLE can clear catalog defaults before it reads the old rows into a slot with the old descriptor. */
+		if (desc != RelationGetDescr(s->base.rs_rd) && map != NULL && map->has_missing)
+			for (int a = 1; a <= Min(desc->natts, s->store->natts); a++)
 			{
-				bool		isnull;
+				int			leaf = s->store->att_first[a];
 
-				(void) sift_f2_slot_getattr_single(slot, a, &isnull);
-				slot->tts_values[a - 1] = getmissingattr(desc, a, &slot->tts_isnull[a - 1]);
+				if (leaf >= 0 && map->phys_col[leaf] < 0 && TupleDescAttr(desc, a - 1)->atthasmissing &&
+					sift_col_delta_find_row(gm != NULL ? gm : gb->patch_arg, a, row) == NULL)
+				{
+					bool		isnull;
+
+					(void) sift_f2_slot_getattr_single(slot, a, &isnull);
+					slot->tts_values[a - 1] = getmissingattr(desc, a, &slot->tts_isnull[a - 1]);
+				}
 			}
-		}
-	return true;
+		if (relocated)
+			sift_f2_gbuf_unref(gb);
+		return true;
+	}
 }
 SiftF2Loc
 sift_tbl_f2_scan_location(TableScanDesc scan)
@@ -943,17 +961,8 @@ sift_tbl_f2_scan_page_view(TableScanDesc scan, MemoryContext *owner)
 	return sift_f2_tid_scan_view(s->page->scan);
 }
 
-void
-sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets)
-{
-	page_load((SiftTblF2Scan *) scan, vblock, offsets, noffsets);
-}
-
-bool
-sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot)
-{
-	return page_emit((SiftTblF2Scan *) scan, slot);
-}
+void sift_tbl_f2_scan_page_load(TableScanDesc scan, BlockNumber vblock, const OffsetNumber *offsets, int noffsets) { page_load((SiftTblF2Scan *) scan, vblock, offsets, noffsets); }
+bool sift_tbl_f2_scan_page_emit(TableScanDesc scan, TupleTableSlot *slot) { return page_emit((SiftTblF2Scan *) scan, slot); }
 
 OffsetNumber
 sift_tbl_f2_scan_page_max_off(TableScanDesc scan)

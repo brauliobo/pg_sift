@@ -68,6 +68,27 @@ sift_tbl_f2_delta_visible(SiftTblVis *v, TransactionId xmin, CommandId cid)
 	return change_visible(v, xmin, cid, true);
 }
 
+typedef struct DirtySnapState
+{
+	TransactionId xmin;
+	TransactionId xmax;
+	uint32		speculative_token;
+} DirtySnapState;
+
+static inline DirtySnapState
+dirty_snap_save(Snapshot snap)
+{
+	return (DirtySnapState) {snap->xmin, snap->xmax, snap->speculativeToken};
+}
+
+static inline void
+dirty_snap_restore(Snapshot snap, DirtySnapState st)
+{
+	snap->xmin = st.xmin;
+	snap->xmax = st.xmax;
+	snap->speculativeToken = st.speculative_token;
+}
+
 /* ---- pending deletes ---- */
 
 SiftPendDelIndex *
@@ -81,9 +102,11 @@ sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapsho
 				nstaged = st != NULL ? st->ndels : 0,
 				ndead = 0;
 	SiftPendDelIndex *px;
+	DirtySnapState dstate;
 
 	if ((entry->pend_del_blk == InvalidBlockNumber && nstaged == 0) || snap->snapshot_type == SNAPSHOT_ANY)
 		return NULL;
+	dstate = dirty_snap_save(snap);
 	sift_tbl_f2_vis_begin(&v, rel, snap);
 	if (entry->pend_del_blk != InvalidBlockNumber)
 		recs = sift_pend_del_read(rel, entry->part_id, entry->pend_del_blk, &n, NULL, NULL);
@@ -98,6 +121,8 @@ sift_tbl_f2_pending_index(Relation rel, const SiftPartitionEntry *entry, Snapsho
 	pfree(dead);
 	if (recs != NULL)
 		pfree(recs);
+	if (snap->snapshot_type == SNAPSHOT_DIRTY)
+		dirty_snap_restore(snap, dstate);
 	return px;
 }
 
@@ -173,6 +198,7 @@ sift_tbl_f2_vis_dirty_point(SiftTblVis *v, SiftF2GranuleBuf *gb, uint16 row, con
 
 	*retry = false;
 	v->snap->xmin = v->snap->xmax = InvalidTransactionId;
+	v->snap->speculativeToken = 0;
 	if (!row_inserted(v, gb, row))
 		return false;
 	sift_tbl_rowlock_dirty_probe(v->rel, tid, entry, v->snap);
@@ -263,14 +289,19 @@ inserts_all_visible(SiftTblVis *v, SiftF2GranuleBuf *gb)
 uint16
 sift_tbl_f2_vis_inserts(SiftTblVis *v, SiftF2GranuleBuf *gb, uint64 *sel)
 {
+	bool		dirty = v->snap->snapshot_type == SNAPSHOT_DIRTY;
+	DirtySnapState dstate = dirty ? dirty_snap_save(v->snap) : (DirtySnapState) {0};
+
 	select_all(sel, gb->nrows);
 	if (inserts_all_visible(v, gb))
 		return gb->nrows;
 	if (gb->is_single_xact && !change_visible(v, gb->single_xmin, gb->single_cmin, true))
-		return memset(sel, 0, sizeof(uint64) * SIFT_DV_MASK_WORDS), 0;
+		memset(sel, 0, sizeof(uint64) * SIFT_DV_MASK_WORDS);
 	for (uint16 r = 0; !gb->is_single_xact && r < gb->nrows; r++)
 		if (!change_visible(v, gb->vers[r].xmin, gb->vers[r].cmin, true))
 			sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
+	if (dirty)
+		dirty_snap_restore(v->snap, dstate);
 	return count_set(sel);
 }
 
@@ -309,8 +340,8 @@ sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIn
 {
 	const SiftDvGran *dvg = gb->pin != NULL ? sift_f2_pin_dv_granule(v->rel, gb->pin, gb->granule_id) : NULL;
 	bool		fast = v->snap->snapshot_type == SNAPSHOT_MVCC && !v->serializable;
-
-	SIFT_INVARIANT(v->snap->snapshot_type != SNAPSHOT_DIRTY, "dirty snapshot delete visibility must use sift_tbl_f2_vis_dirty_point");
+	bool		dirty = v->snap->snapshot_type == SNAPSHOT_DIRTY;
+	DirtySnapState dstate = dirty ? dirty_snap_save(v->snap) : (DirtySnapState) {0};
 
 	if (dvg != NULL && fast)
 	{
@@ -332,7 +363,29 @@ sift_tbl_f2_vis_deletes(SiftTblVis *v, SiftF2GranuleBuf *gb, const SiftPendDelIn
 			if ((sel[r / 64] & (UINT64CONST(1) << (r % 64))) != 0 && sift_pdel_idx_has(pdel, tids[r]))
 				sel[r / 64] &= ~(UINT64CONST(1) << (r % 64));
 	}
+	if (dirty)
+		dirty_snap_restore(v->snap, dstate);
 	return count_set(sel);
+}
+
+bool
+sift_tbl_f2_vis_scan_dirty_row(SiftTblVis *v, SiftF2Store **store, SiftF2GranuleBuf *gb, uint16 row,
+							   const SiftPartitionEntry *entry, uint64 manifest_ver, SiftF2Loc *relocated, bool *use_relocated)
+{
+	bool		retry = false;
+	bool		waiting = false;
+
+	*use_relocated = false;
+	if (manifest_ver != 0 && sift_tbl_f2_vis_dirty_point(v, gb, row, entry, manifest_ver, &retry))
+		return true;
+	if (!retry && manifest_ver != 0)
+		return false;
+	if (sift_tbl_f2_locate_visible(v->rel, store, sift_f2_gbuf_tids(gb)[row], v, false, relocated, NULL, &waiting) && !waiting)
+	{
+		*use_relocated = true;
+		return true;
+	}
+	return false;
 }
 
 uint16

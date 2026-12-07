@@ -296,6 +296,7 @@ admit(const Admit *a, const SiftPartDesc *d, PlanPart *pp, const char **why)
 	else if (columns_ok(q, pin, pp, why) && read_zones(q, pp, why) && (cls != SIFT_VIS_PER_ROW || inserters_settled(d, pin, a->xmin, why)))
 	{
 		pp->pend = a->pdel != NULL ? pending_masks(q->rel, pin, a->pdel) : NULL;
+		pin->ext_holds++;
 		sift_f2_pin_disown(pin);
 		return true;
 	}
@@ -507,7 +508,10 @@ release_pins(Priv *pv)
 		return;
 	pv->released = true;
 	for (uint32 i = 0; i < pv->npart; i++)
+	{
+		pv->part[i].pin->ext_holds--;
 		sift_f2_pin_release(pv->part[i].pin);
+	}
 }
 
 static void

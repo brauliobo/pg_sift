@@ -5,10 +5,11 @@
 # the oldest MultiXactId a row lock still holds, and a VACUUM that has a cost delay pays it (pg_stat_progress_vacuum.delay_time).
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
-plan 12
+plan 13
 node_init am 0 "wal_level = logical
 shared_preload_libraries = 'pg_sift'
-max_replication_slots = 4
+max_replication_slots = 6
+max_wal_senders = 6
 autovacuum = off
 sift.async_maintenance = off
 ${SIFT_TESTING:+sift.test_create_format1 = off}"
@@ -45,6 +46,27 @@ sql am "INSERT INTO pub_j SELECT g, jsonb_build_object('k', g, 's', repeat('x', 
 	"UPDATE pub_j SET doc = doc || '{\"u\": 1}' WHERE id % 2 = 0" "DELETE FROM pub_j WHERE id % 5 = 0" >/dev/null
 check "the UPDATE and DELETE of staged jsonb rows publish their old rows" test "$(sql am "SELECT count(*) FILTER (WHERE get_byte(data, 0) = ascii('U')) || '|' || count(*) FILTER (WHERE get_byte(data, 0) = ascii('D'))
 	FROM pg_logical_slot_get_binary_changes('cdcj', NULL, NULL, 'proto_version', '1', 'publication_names', 'pj')")" == "25|10"
+
+sql am "CREATE TABLE pub_rif (id int, v int, pad text) USING sift_table" "ALTER TABLE pub_rif REPLICA IDENTITY FULL" \
+	"INSERT INTO pub_rif SELECT g, 0, repeat(md5(g::text), 64) FROM generate_series(1, 20) g" \
+	"CREATE PUBLICATION pj_live FOR TABLE pub_rif" \
+	"SELECT pg_create_logical_replication_slot('cdcj_live', 'pgoutput')" \
+	"CREATE DATABASE am_sub" >/dev/null || bail "live rif setup failed"
+psql -X -qAt -h "$D/sock" -p "$(port am)" -U postgres -d am_sub \
+	-c "CREATE EXTENSION pg_sift" \
+	-c "CREATE TABLE pub_rif (id int, v int, pad text) USING sift_table" \
+	-c "ALTER TABLE pub_rif REPLICA IDENTITY FULL" \
+	-c "CREATE SUBSCRIPTION sub_live CONNECTION '$(conninfo am)' PUBLICATION pj_live WITH (create_slot = false, slot_name = 'cdcj_live')" >/dev/null || bail "live rif sub failed"
+sub_synced() { [[ $(psql -X -qAt -h "$D/sock" -p "$(port am)" -U postgres -d am_sub -c "SELECT count(*) FROM pg_subscription_rel WHERE srsubstate <> 'r'") == 0 ]]; }
+wait_for sub_synced 30 || bail "live rif sync failed"
+sql am "UPDATE pub_rif SET v = v + 1 WHERE id % 2 = 0" "UPDATE pub_rif SET pad = 'wide-' || id WHERE id = 5" \
+	"DELETE FROM pub_rif WHERE id % 3 = 0" >/dev/null || bail "live rif dml failed"
+rif_caught_up() { [[ $(sql am "SELECT count(*), md5(string_agg(id || ':' || v || ':' || pad, ',' ORDER BY id)) FROM pub_rif") == \
+	"$(psql -X -qAt -h "$D/sock" -p "$(port am)" -U postgres -d am_sub -c "SELECT count(*), md5(string_agg(id || ':' || v || ':' || pad, ',' ORDER BY id)) FROM pub_rif")" ]]; }
+wait_for rif_caught_up 30
+check "live subscriber applies REPLICA IDENTITY FULL updates (col-delta and wide) and deletes" rif_caught_up
+psql -X -qAt -h "$D/sock" -p "$(port am)" -U postgres -d am_sub -c "DROP SUBSCRIPTION sub_live" >/dev/null
+sql am "DROP DATABASE am_sub WITH (FORCE)" >/dev/null
 
 sql am "CREATE TABLE locked (id int PRIMARY KEY, v int) USING sift_table" "INSERT INTO locked SELECT g, 0 FROM generate_series(1, 10) g" >/dev/null
 rm -f "$D"/held.* "$D/release"

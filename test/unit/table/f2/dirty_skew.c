@@ -288,6 +288,34 @@ main(void)
 	SIFT_CHECKF(locate_calls == 2 && unref_calls == 2 && rs.xmax == 501 && guard_depth == 0,
 				"sift_row_state_read retried on guard skew and returned xmax=501 (locate=%d xmax=%u)", locate_calls, rs.xmax);
 
+	/* 6. SNAPSHOT_DIRTY scan delete visibility: vis_deletes preserves snap->xmin/xmax and scan_dirty_row populates them per row */
+	{
+		static uint16 drows[1] = {0};
+		static SiftDvXmaxEntry dxmax[1] = {{.xmax = 501,.cmax = 0}};
+		uint64		sel[SIFT_DV_MASK_WORDS] = {1};
+		SiftF2Loc	reloc = {0};
+		bool		use_reloc = false;
+
+		reset_state(&pin, &gb);
+		mock_dvg = (SiftDvGran) {.ndead = 1,.rows = drows,.xmax = dxmax};
+		snap = (SnapshotData) {.snapshot_type = SNAPSHOT_DIRTY,.xmin = 123,.xmax = 456};
+		vis = (SiftTblVis) {.snap = &snap};
+		SIFT_CHECKF(sift_tbl_f2_vis_deletes(&vis, &gb, NULL, sel) == 0 && snap.xmin == 123 && snap.xmax == 456,
+					"vis_deletes supports SNAPSHOT_DIRTY and preserves dirty snapshot xids");
+		mock_dvg = (SiftDvGran) {0};
+		gb.is_all_frozen = false;
+		gb.is_single_xact = true;
+		gb.single_xmin = 500;
+		SIFT_CHECKF(sift_tbl_f2_vis_scan_dirty_row(&vis, &store, &gb, 0, &mock_loc.entry, mock_manifest_ver, &reloc, &use_reloc) &&
+					!use_reloc && snap.xmin == InvalidTransactionId && snap.xmax == InvalidTransactionId,
+					"vis_scan_dirty_row clears stale dirty snapshot xids and accepts committed row");
+		bump_in_pin_dv = 1;
+		use_refreshed_dv = true;
+		SIFT_CHECKF(!sift_tbl_f2_vis_scan_dirty_row(&vis, &store, &gb, 0, &mock_loc.entry, mock_manifest_ver, &reloc, &use_reloc) &&
+					locate_calls == 1,
+					"vis_scan_dirty_row retries via locate_visible on manifest skew");
+	}
+
 	pgshim_error_hook = NULL;
 	return sift_check_summary();
 }

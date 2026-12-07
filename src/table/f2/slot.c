@@ -453,6 +453,15 @@ slot_materialize(TupleTableSlot *slot)
 		holder_release(ss->holder);
 }
 
+static void
+slot_copyslot(TupleTableSlot *dstslot, TupleTableSlot *srcslot)
+{
+	slot_clear(dstslot);
+	TTSOpsVirtual.copyslot(dstslot, srcslot);
+	dstslot->tts_tid = srcslot->tts_tid;
+	dstslot->tts_tableOid = srcslot->tts_tableOid;
+}
+
 static HeapTuple
 slot_copy_heap_tuple(TupleTableSlot *slot)
 {
@@ -486,6 +495,7 @@ sift_f2_slot_ops(void)
 		f2_slot_ops.getsysattr = f2_slot_getsysattr;
 		f2_slot_ops.is_current_xact_tuple = f2_slot_is_current_xact_tuple;
 		f2_slot_ops.materialize = slot_materialize;
+		f2_slot_ops.copyslot = slot_copyslot;
 		f2_slot_ops.copy_heap_tuple = slot_copy_heap_tuple;
 		f2_slot_ops.copy_minimal_tuple = slot_copy_minimal_tuple;
 		f2_slot_ops_ready = true;
