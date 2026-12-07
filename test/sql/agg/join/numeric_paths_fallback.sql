@@ -229,6 +229,16 @@ DEALLOCATE native_two;
 DEALLOCATE sift_arm;
 DEALLOCATE sift_two;
 DROP TABLE facts, entities, members, mapping;
+CREATE FUNCTION pg_temp.native_join(statement text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE plan jsonb;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
+  RETURN (SELECT concat(CASE WHEN (j->>'Parallel Aware')::bool THEN 'Parallel ' END,
+                        split_part(j->>'Node Type', ' ', 1), ' ', j->>'Join Type', ' Join')
+          FROM jsonb_path_query_first(plan, 'lax $.** ? (exists(@."Join Type"))') j);
+END $$;
+
 BEGIN;
 SET LOCAL sift.agg_force = on;
 SET LOCAL join_collapse_limit = 1;
@@ -281,16 +291,6 @@ INSERT INTO preserved_col SELECT i, 0, '[{"value":1}]' FROM generate_series(1, 5
 INSERT INTO preserved_table SELECT * FROM preserved_col;
 CREATE INDEX preserved_idx ON preserved_col USING sift_col(j, x, items) WITH (paths = 'items[]{value float8}');
 ANALYZE preserved_col, preserved_table;
-
-CREATE FUNCTION pg_temp.native_join(statement text) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE plan jsonb;
-BEGIN
-  PERFORM set_config('sift.enable_agg', 'off', true);
-  EXECUTE 'EXPLAIN (FORMAT JSON) ' || statement INTO plan;
-  RETURN (SELECT concat(CASE WHEN (j->>'Parallel Aware')::bool THEN 'Parallel ' END,
-                        split_part(j->>'Node Type', ' ', 1), ' ', j->>'Join Type', ' Join')
-          FROM jsonb_path_query_first(plan, 'lax $.** ? (exists(@."Join Type"))') j);
-END $$;
 
 SET LOCAL enable_mergejoin = off;
 SET LOCAL enable_hashjoin = on;
@@ -462,23 +462,71 @@ LEFT JOIN (SELECT f.dim_id, u FROM fact_arr f CROSS JOIN LATERAL unnest(f.arr) A
 GROUP BY m.id$q$ AS filtered_elem \gset
 SELECT runq(:'filtered_elem', false) AS postgres, runq(:'filtered_elem', true) AS sift;
 
+CREATE FUNCTION pg_temp.direct_outcome(q text, agg bool) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE r record;
+BEGIN
+  PERFORM set_config('sift.enable_agg', agg::text, true);
+  EXECUTE q INTO STRICT r;
+  RETURN r::text;
+EXCEPTION WHEN division_by_zero THEN RETURN SQLSTATE;
+END $$;
+
 CREATE TABLE lateral_filter_dim(j int);
-INSERT INTO lateral_filter_dim SELECT NULL FROM generate_series(1, 50);
-CREATE TABLE lateral_filter_facts(j int, zero int, arr int[], items jsonb, obj jsonb);
-INSERT INTO lateral_filter_facts SELECT i, 0, ARRAY[0, 2], '[{"value": 0}, {"value": 2}]', '{"first": 0, "second": 2}' FROM generate_series(1, 512) i;
-CREATE INDEX lateral_filter_idx ON lateral_filter_facts USING sift_col(j, zero, arr, items, obj) WITH (paths = 'items[]{value float8}, obj.* float8');
-ANALYZE lateral_filter_dim, lateral_filter_facts;
+INSERT INTO lateral_filter_dim SELECT NULL FROM generate_series(1, 250);
+CREATE INDEX ON lateral_filter_dim(j);
+CREATE TABLE lateral_filter_col(j int, x float8, arr int[], items jsonb, obj jsonb);
+CREATE TABLE lateral_filter_table(LIKE lateral_filter_col) USING sift_table;
+INSERT INTO lateral_filter_col SELECT i, 0, ARRAY[0, 2], '[{"value": 0}, {"value": 2}]', '{"first": 0, "second": 2}'
+FROM generate_series(1, 512) i;
+INSERT INTO lateral_filter_table SELECT * FROM lateral_filter_col;
+CREATE INDEX lateral_filter_idx ON lateral_filter_col USING sift_col(j, x, arr, items, obj)
+WITH (paths = 'items[]{value float8}, obj.* float8');
+ANALYZE lateral_filter_dim, lateral_filter_col, lateral_filter_table;
+
+SELECT $q$(SELECT f.j FROM %I f %s WHERE 1.0 / (%s) = 0.5) p$q$ AS filtered,
+       $q$SELECT m.j, count(*) AS preserved, count(p.j) AS matched FROM %s ON p.j = m.j GROUP BY m.j$q$ AS grouped \gset
+CREATE TEMP VIEW lateral_filter_cases AS
+SELECT fact, kind, format(:'filtered', fact, srf, divisor) AS input
+FROM (VALUES ('lateral_filter_col'), ('lateral_filter_table')) AS facts(fact)
+CROSS JOIN (VALUES ('plain', 'f.x', ''),
+                   ('array', 'e.value + f.x', 'CROSS JOIN LATERAL unnest(f.arr) AS e(value)'),
+                   ('recordset', 'e.value + f.x', 'CROSS JOIN LATERAL jsonb_to_recordset(f.items) AS e(value float8)'),
+                   ('each', 'e.value::float8 + f.x', 'CROSS JOIN LATERAL jsonb_each(f.obj) AS e')) AS inputs(kind, divisor, srf);
+
+-- With default planner settings, sorting the result can change whether the nullable side is read.
+SELECT fact, ordered, pg_temp.native_join(q) AS native_join, NOT pushed(q) AS falls_back,
+       pg_temp.direct_outcome(q, false) AS postgres, pg_temp.direct_outcome(q, true) AS sift
+FROM lateral_filter_cases
+CROSS JOIN (VALUES (false), (true)) AS orders(ordered)
+CROSS JOIN LATERAL (SELECT format(:'grouped', 'lateral_filter_dim m LEFT JOIN ' || input) ||
+                     CASE WHEN ordered THEN ' ORDER BY m.j' ELSE '' END AS q) AS query
+WHERE kind = 'recordset'
+ORDER BY fact, ordered;
+
+CREATE INDEX ON lateral_filter_col(j);
+CREATE INDEX ON lateral_filter_table(j);
+INSERT INTO lateral_filter_col SELECT i, 0, ARRAY[0, 2], '[{"value": 0}, {"value": 2}]', '{"first": 0, "second": 2}'
+FROM generate_series(513, 50000) i;
+INSERT INTO lateral_filter_table SELECT * FROM lateral_filter_col WHERE j >= 513;
+ANALYZE lateral_filter_col, lateral_filter_table;
+SELECT fact, kind, pg_temp.native_join(q) IN ('Merge Left Join', 'Nested Left Join') AS skips_nullable,
+       NOT pushed(q) AS falls_back,
+       pg_temp.direct_outcome(q, false) AS postgres, pg_temp.direct_outcome(q, true) AS sift
+FROM lateral_filter_cases
+CROSS JOIN LATERAL (SELECT format(:'grouped', 'lateral_filter_dim m LEFT JOIN ' || input) || ' ORDER BY m.j' AS q) AS query
+ORDER BY fact, kind;
+
+SET LOCAL sift.agg_force = on;
 SET LOCAL enable_mergejoin = off;
 SET LOCAL enable_nestloop = off;
-SELECT kind, runq(q, false) AS postgres, runq(q, true) AS sift
-FROM (VALUES ('array', 'e.value', 'unnest(f.arr) AS e(value)'),
-             ('recordset', 'e.value', 'jsonb_to_recordset(f.items) AS e(value float8)'),
-             ('each', 'e.value::float8', 'jsonb_each(f.obj) AS e')) AS unnests(kind, value, srf)
-CROSS JOIN LATERAL (SELECT format($q$SELECT m.j, count(*) AS preserved, count(p.j) AS matched
-FROM lateral_filter_dim m LEFT JOIN (
-    SELECT f.j, %1$s AS v FROM lateral_filter_facts f CROSS JOIN LATERAL %2$s WHERE 1.0 / (%1$s + f.zero) = 0.5
-) p ON p.j = m.j GROUP BY m.j$q$, value, srf) AS q) AS query
-ORDER BY kind;
+SELECT fact, kind, direction, NOT pushed(q) AS falls_back,
+       pg_temp.direct_outcome(q, false) AS postgres, pg_temp.direct_outcome(q, true) AS sift
+FROM lateral_filter_cases
+CROSS JOIN LATERAL (VALUES ('left', 'lateral_filter_dim m LEFT JOIN ' || input),
+                           ('right', input || ' RIGHT JOIN lateral_filter_dim m')) AS joins(direction, join_sql)
+CROSS JOIN LATERAL (SELECT format(:'grouped', join_sql) AS q) AS query
+WHERE kind <> 'plain'
+ORDER BY fact, kind, direction;
 ROLLBACK;
 
 SELECT dblink_disconnect('writer');

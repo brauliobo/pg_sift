@@ -110,9 +110,9 @@ pullable_sub(const Query *s)
 }
 
 static bool
-plain_sub(const Query *s)
+plain_sub(Query *owner, Query *s)
 {
-	return pullable_sub(s) && s->sortClause == NIL;
+	return pullable_sub(s) && s->sortClause == NIL && !agg_query_qual_may_raise(owner, (Node *) s);
 }
 
 typedef struct Deep
@@ -237,7 +237,7 @@ shape(Partials *p)
 		return false;
 	p->rti = ((RangeTblRef *) p->join->rarg)->rtindex;
 	p->sub = sub_of(p, rt_fetch(p->rti, q->rtable));
-	return plain_sub(p->sub);
+	return plain_sub(q, p->sub);
 }
 
 /* `l.col = r.col` by the equality that groups their type, in the collation both group by: *rv the column of r */
@@ -286,7 +286,7 @@ split_on(Partials *p)
 		Var		   *rv,
 				   *lv;
 
-		if (checkExprHasSubLink(c) || bms_is_member(p->join->rtindex, rels))
+		if (checkExprHasSubLink(c) || bms_is_member(p->join->rtindex, rels) || deep_may_raise(p, c))
 			return false;
 		if (key_tie(p, c, &rv, &lv))
 		{
@@ -295,10 +295,12 @@ split_on(Partials *p)
 			p->key_vars = lappend(p->key_vars, rv);
 			p->ties = lappend(p->ties, c);
 		}
-		else if (bms_is_member(p->rti, rels) && (bms_membership(rels) != BMS_SINGLETON || deep_may_raise(p, c)))
-			return false;
 		else if (bms_is_member(p->rti, rels))
+		{
+			if (bms_membership(rels) != BMS_SINGLETON)
+				return false;
 			p->pushed = lappend(p->pushed, c);
+		}
 		else
 			p->left_conds = lappend(p->left_conds, c);
 	}

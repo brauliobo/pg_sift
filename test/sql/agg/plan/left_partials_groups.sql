@@ -1,8 +1,5 @@
--- A list of buckets LEFT JOINed to a sub-select of the facts that unnests a JSONB document (agg/plan/left_partials.c) is aggregated by the scan below the join when the statement also
--- groups by a key of the sub-select, averages a float or counts distinct rows: the sub-select groups by that key too and reads the buckets of the list alone, so a cast that raises
--- or a float sum that overflows on a bucket the list lacks raises nowhere. A mapping LEFT JOIN beside a lateral unnest is inlined (agg/plan/lateral_inline.c) under a statement with
--- sub-selects, grouping sets and CTEs, and jsonb_path_exists filters run beside a range join of a list of periods under grouping sets. Every answer is the normal plan's: buckets no
--- row matches, an empty sub-select, NULL and empty documents, rows in no, one or both periods, and the error of a raising cast.
+-- A grouped LEFT JOIN to a quiet subquery can aggregate its rows by join key before joining the spine.
+-- Subqueries with raising JSON expansion keep PostgreSQL's evaluation order, including errors in matched buckets.
 SET client_min_messages = warning;
 DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 SET max_parallel_workers_per_gather = 0;
@@ -157,9 +154,9 @@ SELECT 'dup values spine 22003' AS case_name,
        rows_of(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'), false) =
        rows_of(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'), true) AS same,
        rows_of(flavor_sql('facts', 'avg(e.val)', '(VALUES (''p6''), (''p6'')) AS s(bucket)'), true) AS outcome;
-SELECT 'pk spine pushes avg(float8)' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val)', 'spine_clean s'));
+SELECT 'pk spine with JSON expansion' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val)', 'spine_clean s'));
 
--- Finding #3: raising derivations avg(e.val::float4) / avg(e.val * 2.0) defer past lookup joins on excluded p5/p6 containing 1e308
+-- Raising derivations keep PostgreSQL parity when p5/p6 contain 1e308 and the spine excludes them.
 SELECT 'excluded 1e308 float4 cast' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val::float4)', 'spine_clean s'));
 SELECT 'excluded 1e308 mul 2.0' AS case_name, * FROM check_plan(flavor_sql('facts', 'avg(e.val * 2.0)', 'spine_clean s'));
 
@@ -173,12 +170,30 @@ SELECT 'f2_table dup 22003' AS case_name,
        rows_of(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_dup s'), false) = rows_of(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_dup s'), true) AS same,
        rows_of(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_dup s'), true) AS outcome;
 
+CREATE FUNCTION quiet_sql(tbl text, spine text, predicate text) RETURNS text LANGUAGE sql AS $$
+SELECT format($q$SELECT s.bucket, e.kind, avg(e.val), count(DISTINCT e.id), count(*)
+FROM %s LEFT JOIN (
+  SELECT f.id, f.kind, f.entity_id::float8 AS val, p.bucket
+  FROM %I f JOIN periods p ON f.dt <@ p.rng WHERE f.deleted_at IS NULL
+) e ON s.bucket = e.bucket
+WHERE %s
+GROUP BY s.bucket, e.kind$q$, spine, tbl, predicate) $$;
+
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
 SELECT 'f2_table where active' AS case_name, * FROM check_plan(replace(flavor_sql('facts_f2t', 'avg(e.val)', 'spine_act s'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
 SELECT 'f2_table where active values' AS case_name, * FROM check_plan(replace(flavor_sql('facts_f2t', 'avg(e.val)', '(VALUES (''p1'', true), (''p2'', true), (''p4'', false)) AS s(bucket, active)'), 'GROUP BY 1, 2', 'WHERE s.active GROUP BY 1, 2'));
 SELECT 'f2_table excluded 1e308 float4' AS case_name, * FROM check_plan(flavor_sql('facts_f2t', 'avg(e.val::float4)', 'spine_clean s'));
 SELECT 'f2_table excluded 1e308 mul 2.0' AS case_name, * FROM check_plan(flavor_sql('facts_f2t', 'avg(e.val * 2.0)', 'spine_clean s'));
+SELECT tbl, spine, scan AND same AS pushed_with_parity
+FROM (VALUES ('facts'), ('facts_f2t')) AS f(tbl)
+CROSS JOIN (VALUES ('spine_act s', 's.active'),
+                   ('(VALUES (''p1'', true), (''p4'', false), (NULL, true)) AS s(bucket, active)', 's.active')) AS l(spine, predicate)
+CROSS JOIN LATERAL check_plan(quiet_sql(tbl, spine, predicate))
+ORDER BY tbl, spine;
+SELECT NOT scan AND same AS raising_on_falls_back
+FROM check_plan(replace(replace(quiet_sql('facts', 'spine_act s', 's.active'), 'avg(e.val)', 'count(e.val)'),
+                        'ON s.bucket = e.bucket', 'ON s.bucket = e.bucket AND s.note::int > 0'));
 RESET seq_page_cost;
 RESET random_page_cost;
 
@@ -211,10 +226,14 @@ BEGIN
 			(flavor_sql(tbl, 'avg(e.val * 2.0)', 'spine_clean s'))
 		LOOP
 			SELECT * INTO r FROM check_plan(q);
-			IF NOT r.scan OR NOT r.same THEN
-				RAISE EXCEPTION 'F1 scan/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
+			IF r.scan OR NOT r.same THEN
+				RAISE EXCEPTION 'F1 fallback/parity mismatch on %: scan=% same=% q=%', tbl, r.scan, r.same, q;
 			END IF;
 		END LOOP;
+		SELECT * INTO r FROM check_plan(quiet_sql(tbl, 'spine_act s', 's.active'));
+		IF NOT r.scan OR NOT r.same THEN
+			RAISE EXCEPTION 'F1 quiet subquery mismatch on %: scan=% same=%', tbl, r.scan, r.same;
+		END IF;
 		PERFORM set_config('seq_page_cost', '1', true);
 		PERFORM set_config('random_page_cost', '4', true);
 		FOR q IN VALUES
@@ -232,5 +251,5 @@ BEGIN
 END $$;
 SELECT check_f1_flavors() AS f1_parity;
 
-DROP FUNCTION check_f1_flavors(), flavor_sql(text, text, text, text), check_plan(text), rows_of(text, bool), spine_sql(int, text, text);
+DROP FUNCTION check_f1_flavors(), quiet_sql(text, text, text), flavor_sql(text, text, text, text), check_plan(text), rows_of(text, bool), spine_sql(int, text, text);
 DROP TABLE facts, facts_f2t, members, periods, spine, spine_act, spine_dup, spine_clean, map_rules, item_rules;
