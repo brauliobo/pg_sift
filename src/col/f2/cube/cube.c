@@ -224,7 +224,10 @@ sift_scube_clear(SiftScopeCubeAcc *a)
 		*dim_at(a, i) = keep[i];
 	for (uint32 s = 0; s < a->shape.ndsets; s++)
 		if ((a->dset[s] = sets[s]) != NULL)
+		{
 			a->dset[s]->n = a->dset[s]->sorted = 0;
+			a->dset[s]->overflow = false;
+		}
 }
 
 void
@@ -242,6 +245,22 @@ sift_scube_free(SiftScopeCubeAcc *a)
 	memset(a->dim, 0, sizeof(a->dim));
 	memset(a->rollup, 0, sizeof(a->rollup));
 	memset(a->dset, 0, sizeof(a->dset));
+}
+
+static inline void
+dset_fold(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 d)
+{
+	if (src->dset[d] == NULL)
+		return;
+	if (src->dset[d]->overflow)
+		sift_scube_dset_append(dst, d, NULL, 1);
+	else
+	{
+		uint32		n;
+		const uint32 *ids = sift_scube_dset_ids(src, d, &n);
+
+		sift_scube_dset_append(dst, d, ids, n);
+	}
 }
 
 void
@@ -267,11 +286,8 @@ sift_scube_copy(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 	}
 	for (uint32 s = 0; s < SIFT_SCOPE_DSETS_CAP; s++)
 	{
-		uint32		n;
-		const uint32 *ids = sift_scube_dset_ids(src, s, &n);
-
 		dst->dset[s] = NULL;
-		sift_scube_dset_append(dst, s, ids, n);
+		dset_fold(dst, src, s);
 	}
 }
 
@@ -290,6 +306,16 @@ sift_scube_bytes(const SiftScopeCubeAcc *a)
 
 /* 2. The distinct sets */
 
+static inline void
+dset_mark_overflow(SiftScopeDSet *s)
+{
+	if (s->ids != NULL)
+		pfree(s->ids);
+	s->ids = NULL;
+	s->n = s->sorted = s->cap = 0;
+	s->overflow = true;
+}
+
 static void
 dset_norm(SiftScopeDSet *s)
 {
@@ -298,7 +324,7 @@ dset_norm(SiftScopeDSet *s)
 				j,
 				u = 0;
 
-	if (s->sorted == s->n)
+	if (s->overflow || s->sorted == s->n)
 		return;
 	qsort(s->ids + s->sorted, s->n - s->sorted, sizeof(uint32), sift_cmp_u32);
 	merged = palloc(sizeof(uint32) * s->n);
@@ -309,6 +335,12 @@ dset_norm(SiftScopeDSet *s)
 
 		if (u == 0 || merged[u - 1] != v)
 			merged[u++] = v;
+	}
+	if (u > SIFT_SCOPE_DSET_CAP)
+	{
+		pfree(merged);
+		dset_mark_overflow(s);
+		return;
 	}
 	memcpy(s->ids, merged, sizeof(uint32) * u);
 	pfree(merged);
@@ -324,6 +356,13 @@ sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 
 		return;
 	if (s == NULL)
 		s = a->dset[d] = palloc0(sizeof(*s));
+	if (s->overflow)
+		return;
+	if (ids == NULL)
+	{
+		dset_mark_overflow(s);
+		return;
+	}
 	if (s->n + n > s->cap)
 	{
 		s->cap = Max(Max(s->cap * 2, 16), s->n + n);
@@ -332,6 +371,8 @@ sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 
 	memcpy(s->ids + s->n, ids, sizeof(uint32) * n);
 	s->n += n;
 	if (s->n - s->sorted > Max(64, s->sorted))
+		dset_norm(s);
+	if (!s->overflow && s->n > SIFT_SCOPE_DSET_CAP)
 		dset_norm(s);
 }
 
@@ -350,14 +391,7 @@ sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n)
 	return s->ids;
 }
 
-uint32
-sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d)
-{
-	uint32		n;
-
-	(void) sift_scube_dset_ids(a, d, &n);
-	return n;
-}
+uint32 sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d) { uint32 n; (void) sift_scube_dset_ids(a, d, &n); return n; }
 
 /* 3. Groups */
 
@@ -476,6 +510,12 @@ sift_scube_add_row(SiftScopeCubeAcc *a, const SiftScopeRows *r, uint32 row, cons
 	for (uint32 d = 0; d < s.ndsets; d++)
 		if (r->dset[d] != NULL && (r->dset_null[d] == NULL || !r->dset_null[d][row]))
 			sift_scube_dset_append(a, d, &r->dset[d][row], 1);
+		else if (d == 0 && r->dset[0] == NULL && r->member != NULL && (r->member_null == NULL || !r->member_null[row]))
+		{
+			const uint32 id = (uint32) r->member[row];
+
+			sift_scube_dset_append(a, 0, (uint64) r->member[row] <= UINT32_MAX ? &id : NULL, 1);
+		}
 	a->row_count++;
 }
 
@@ -594,13 +634,7 @@ sift_scube_merge(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, const SiftS
 		}
 	}
 	for (uint32 d = 0; d < s.ndsets; d++)
-		if (src->dset[d] != NULL)
-		{
-			uint32		n;
-			const uint32 *ids = sift_scube_dset_ids(src, d, &n);
-
-			sift_scube_dset_append(dst, d, ids, n);
-		}
+		dset_fold(dst, src, d);
 }
 
 /* A float sum that a subtraction took down to a small share of what it was, or to no number: the digits that are left are the rounding of the ones that went */
@@ -767,18 +801,16 @@ sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ign
 						ny;
 			const uint32 *ix = sift_scube_dset_ids(a, d, &nx),
 					   *iy = sift_scube_dset_ids(b, d, &ny);
+			bool		ox = a->dset[d] != NULL && a->dset[d]->overflow;
+			bool		oy = b->dset[d] != NULL && b->dset[d]->overflow;
 
-			if (nx != ny || (nx > 0 && memcmp(ix, iy, sizeof(uint32) * nx) != 0))
+			if (ox != oy || (!ox && (nx != ny || (nx > 0 && memcmp(ix, iy, sizeof(uint32) * nx) != 0))))
 				return false;
 		}
 	return true;
 }
 
-bool
-sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b)
-{
-	return sift_scube_same(a, b, 0);
-}
+bool sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b) { return sift_scube_same(a, b, 0); }
 
 const SiftScopeGroup *
 sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key)
@@ -791,11 +823,7 @@ sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key)
 	return found ? (const SiftScopeGroup *) sift_dim_rec(&a->shape, &a->dim[dim], at) : NULL;
 }
 
-uint32
-sift_scube_rollup_cells(const SiftScopeCubeAcc *a, uint32 r)
-{
-	return a->rollup[r].ngroups;
-}
+uint32 sift_scube_rollup_cells(const SiftScopeCubeAcc *a, uint32 r) { return a->rollup[r].ngroups; }
 
 uint64
 sift_scube_rollup_rows(const SiftScopeCubeAcc *a, uint32 r, const int64 *tuple)
@@ -813,10 +841,7 @@ sift_scube_rollup_rows(const SiftScopeCubeAcc *a, uint32 r, const int64 *tuple)
 #define SMONTH_SORTED_MAX 16
 
 void
-sift_smonth_init(SiftScopeMonthTable *t)
-{
-	memset(t, 0, sizeof(*t));
-}
+sift_smonth_init(SiftScopeMonthTable *t) { memset(t, 0, sizeof(*t)); }
 
 void
 sift_smonth_clear(SiftScopeMonthTable *t)
@@ -832,10 +857,8 @@ void
 sift_smonth_free(SiftScopeMonthTable *t)
 {
 	sift_smonth_clear(t);
-	if (t->e != NULL)
-		pfree(t->e);
-	if (t->ht != NULL)
-		pfree(t->ht);
+	if (t->e != NULL) pfree(t->e);
+	if (t->ht != NULL) pfree(t->ht);
 	memset(t, 0, sizeof(*t));
 }
 
@@ -937,10 +960,8 @@ const SiftScopeCubeAcc *
 sift_smonth_find(const SiftScopeMonthTable *t, int32 month_id)
 {
 	bool		found;
-	uint32		at;
+	uint32		at = (sift_smonth_sort(t), month_search(t, month_id, &found));
 
-	sift_smonth_sort(t);
-	at = month_search(t, month_id, &found);
 	return found ? &t->e[at].cube : NULL;
 }
 
@@ -974,15 +995,6 @@ sift_smonth_merge_cube(SiftScopeMonthTable *t, SiftScopeShape shape, int32 month
 	t->bytes += sift_scube_bytes(c) - before;
 }
 
-void
-sift_smonth_merge(SiftScopeMonthTable *dst, SiftScopeShape shape, const SiftScopeMonthTable *src, const SiftScopeDictMap *map)
-{
-	for (uint32 i = 0; i < src->n; i++)
-		sift_smonth_merge_cube(dst, shape, src->e[i].month_id, &src->e[i].cube, map);
-}
+void sift_smonth_merge(SiftScopeMonthTable *dst, SiftScopeShape shape, const SiftScopeMonthTable *src, const SiftScopeDictMap *map) { for (uint32 i = 0; i < src->n; i++) sift_smonth_merge_cube(dst, shape, src->e[i].month_id, &src->e[i].cube, map); }
 
-Size
-sift_smonth_bytes(const SiftScopeMonthTable *t)
-{
-	return t->bytes + (Size) t->ht_cap * sizeof(*t->ht);
-}
+Size sift_smonth_bytes(const SiftScopeMonthTable *t) { return t->bytes + (Size) t->ht_cap * sizeof(*t->ht); }

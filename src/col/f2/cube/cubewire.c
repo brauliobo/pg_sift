@@ -83,8 +83,14 @@ put_dsets(StringInfo out, const SiftScopeCubeAcc *a)
 	for (uint32 d = 0; d < a->shape.ndsets; d++)
 	{
 		uint32		n;
-		const uint32 *ids = sift_scube_dset_ids(a, d, &n);
+		const uint32 *ids;
 
+		if (a->dset[d] != NULL && a->dset[d]->overflow)
+		{
+			wire_put_var(out, UINT64_MAX);
+			continue;
+		}
+		ids = sift_scube_dset_ids(a, d, &n);
 		wire_put_var(out, n);
 		for (uint32 i = 0; i < n; i++)
 			wire_put_var(out, i == 0 ? ids[0] : ids[i] - ids[i - 1]);
@@ -292,6 +298,11 @@ get_dsets(WireCur *c, SiftScopeCubeAcc *a)
 		uint32		prev = 0;
 		uint32	   *ids;
 
+		if (!c->bad && n == UINT64_MAX)
+		{
+			sift_scube_dset_append(a, d, NULL, 1);
+			continue;
+		}
 		if (n > (uint64) (c->end - c->p))
 			c->bad = true;
 		if (c->bad)
@@ -317,7 +328,7 @@ get_dsets(WireCur *c, SiftScopeCubeAcc *a)
 }
 
 static bool
-get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCubeAcc *a)
+get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCubeAcc *a, bool distinct)
 {
 	WireCur		c;
 	SiftScopeShape s = {0};
@@ -361,8 +372,20 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 	for (uint32 i = 0; i < s.ndims + s.nrollups && !c.bad; i++)
 		get_dim(&c, a, i, (h->flags & SIFT_SCUBE_SPARSE_DIM) != 0);
 	if (!c.bad && (h->flags & SIFT_SCUBE_HAS_DSETS))
-		get_dsets(&c, a);
-	if (c.bad || c.p != c.end)
+	{
+		if (distinct)
+			get_dsets(&c, a);
+		else
+		{
+			const uint32 nd = wire_get_u8(&c);
+
+			if (nd > SIFT_SCOPE_DSETS_CAP)
+				c.bad = true;
+			else
+				a->shape.ndsets = nd;
+		}
+	}
+	if (c.bad || (distinct || !(h->flags & SIFT_SCUBE_HAS_DSETS) ? c.p != c.end : c.p > c.end))
 	{
 		sift_scube_free(a);
 		return false;
@@ -371,7 +394,7 @@ get_payload(const char *p, uint32 len, const SiftScopeCubeHeader *h, SiftScopeCu
 }
 
 bool
-sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a)
+sift_scube_read_for(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct)
 {
 	SiftScopeCubeHeader h;
 	bool		ok;
@@ -383,15 +406,17 @@ sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a)
 		!!(h.flags & SIFT_SCUBE_HAS_ROLLUP) != (h.nrollups > 0) || (uint64) h.comp_len + sizeof(h) != len)
 		return false;
 	if (!(h.flags & SIFT_SCUBE_LZ4))
-		return h.comp_len == h.raw_len && get_payload(p + sizeof(h), h.raw_len, &h, a);
+		return h.comp_len == h.raw_len && get_payload(p + sizeof(h), h.raw_len, &h, a, distinct);
 	/* LZ4 cannot expand more than 255 to 1: a longer claim is a damaged header, and the buffer below is never larger than the bytes can fill */
 	if (h.comp_len == 0 || h.comp_len >= h.raw_len || h.raw_len / 255 > h.comp_len || !sift_colz_available(SIFT_CC_ALG_LZ4))
 		return false;
 	{
 		char	   *raw = palloc(h.raw_len);
 
-		ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p + sizeof(h), h.comp_len, raw, h.raw_len) && get_payload(raw, h.raw_len, &h, a);
+		ok = sift_colz_decompress(SIFT_CC_ALG_LZ4, p + sizeof(h), h.comp_len, raw, h.raw_len) && get_payload(raw, h.raw_len, &h, a, distinct);
 		pfree(raw);
 	}
 	return ok;
 }
+
+bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a) { return sift_scube_read_for(p, len, a, true); }

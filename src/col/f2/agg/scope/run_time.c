@@ -87,10 +87,14 @@ int_as_float_datum(const SiftAggCall *a, const SiftScopeLeafAgg *l, uint64 nn)
 Datum
 sift_f2_scope_agg_datum(const SiftAggCall *a, const SiftScopeCubeAcc *c, bool *isnull)
 {
-	const SiftScopeLeafAgg *l = a->kind == SAGG_COUNT_STAR ? NULL : &c->leaf[a->arg.attno];
-	const uint64 nn = l == NULL ? c->row_count : c->row_count - l->nnull;
+	const SiftScopeLeafAgg *l;
+	uint64		nn;
 
 	*isnull = false;
+	if (a->kind == SAGG_COUNT_DISTINCT)
+		return Int64GetDatum((int64) (c->row_count > 0 ? sift_scube_distinct(c, 0) : 0));
+	l = a->kind == SAGG_COUNT_STAR ? NULL : &c->leaf[a->arg.attno];
+	nn = l == NULL ? c->row_count : c->row_count - l->nnull;
 	if (a->fclause > 0)
 	{
 		const uint32 mask = (uint32) (a->fclause - 1);
@@ -285,9 +289,10 @@ sift_f2_scope_key_months(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key
 
 /* c into acc: the first one taken, the next merged */
 static void
-take_cube(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c)
+take_cube(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c, bool flatten)
 {
-	sift_scube_flatten_leaves(c);
+	if (flatten)
+		sift_scube_flatten_leaves(c);
 	if (*have)
 	{
 		sift_scube_merge(acc, c, NULL);
@@ -346,12 +351,12 @@ read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *r
 			SiftScopeCubeAcc c;
 
 			if (sift_scope_key_year_cube(&sc->meta, key_ord, bk, &c))
-				take_cube(&acc, &have, &c);
+				take_cube(&acc, &have, &c, !q.distinct);
 			if (q.unfiltered_excl && sc->meta.excl.len > 0 && sift_scope_excl_year_cube(&sc->meta, key_ord, bk, &c))
-				take_cube(&acc, &have, &c);
+				take_cube(&acc, &have, &c, !q.distinct);
 			if (sc->entity.added_cube != NULL &&
 				sc->entity.added_cube(sc->entity.arg, key, sift_scope_span_months((bk - 2000) * 12, (bk - 2000) * 12 + 11), &c))
-				take_cube(&acc, &have, &c);
+				take_cube(&acc, &have, &c, !q.distinct);
 		}
 		else
 		{
@@ -386,7 +391,7 @@ read_month_rollup(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *r
 				}
 				if (!has)
 					continue;
-				if (!sp->has_dim_usage || sift_f2_scope_flat_need(&q))
+				if ((!sp->has_dim_usage && !q.distinct) || sift_f2_scope_flat_need(&q))
 					sift_scube_flatten_leaves(&c);
 				if (have)
 				{
@@ -458,7 +463,7 @@ take_day(SiftScopeCubeAcc *acc, bool *have, SiftScopeCubeAcc *c, bool *has)
 	if (!*has)
 		return;
 	*has = false;
-	take_cube(acc, have, c);
+	take_cube(acc, have, c, true);
 }
 
 /* The overlay of a day on acc: its gone rows taken out, its added rows put in (each taken from its sink); false when what is left cannot serve the query */
@@ -479,7 +484,7 @@ day_overlay(SiftScopeCubeAcc *acc, bool *have, const SiftScopeQueryNeeds *q, Sif
 	}
 	if (added != NULL)
 	{
-		take_cube(acc, have, added);
+		take_cube(acc, have, added, true);
 		pfree(added);
 	}
 	return ok;
@@ -624,7 +629,7 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 
 	if (w->empty)
 		return true;
-	if (sp->has_dim_usage || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
+	if (q.distinct || sp->has_dim_usage || sc->nchanged > 0 || p->need_summary_excl || m->hdr.time_leaf < 0 || m->dayblocks.len == 0)
 		return false;
 	if (!w->ranged || !w->has_lo || w->hi_max)
 	{

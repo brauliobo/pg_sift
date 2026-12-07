@@ -66,15 +66,38 @@ sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a)
 		(!type_is_collatable(exprType(arg)) || !OidIsValid(a->inputcollid) || get_collation_isdeterministic(a->inputcollid));
 }
 
+bool
+sift_agg_scope_member_count(const ScopePlan *p, const Aggref *a, SiftAggCall *g)
+{
+	SiftAggKind kind;
+	const Node *arg = a->aggfilter == NULL && list_length(a->args) == 1 &&
+		sift_agg_agg_kind(a, &kind) && kind == SAGG_COUNT_DISTINCT ?
+		sift_agg_strip_relabel((Node *) linitial_node(TargetEntry, a->args)->expr) : NULL;
+	const Var  *v = arg != NULL && IsA(arg, Var) ? (const Var *) arg : NULL;
+	const int	col = v != NULL ? sift_agg_scope_index_col(p, v) : -1;
+	const bool	ok = col > 0 && col == p->layout.member_col &&
+		(!type_is_collatable(exprType(arg)) || !OidIsValid(a->inputcollid) ||
+		 get_collation_isdeterministic(a->inputcollid));
+
+	if (ok)
+		*g = (SiftAggCall) {.kind = SAGG_COUNT_DISTINCT,.arg = {.typid = v->vartype},.restype = a->aggtype};
+	return ok;
+}
+
 /* A tuple of the summary is the cube of one key, or of every key the statement names when its scope is one summary: what the count of the keys of the tuple is read from */
 bool
 sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts)
 {
 	bool		counts = false;
+	bool		dist_ok = true;
 
 	for (int i = 0; i < p->spec.ncols; i++)
 		counts |= p->spec.col[i] == SCOPE_COL_KEYS;
-	return !counts || (!p->spec.has_dim_usage && (nparts == 1 || p->spec.by_key || (sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec))));
+	for (int j = 0; j < p->spec.naggs; j++)
+		if (p->spec.agg[j].kind == SAGG_COUNT_DISTINCT &&
+			(p->spec.has_dim_usage || (nparts > 1 && sift_keymap_type(p->spec.agg[j].arg.typid))))
+			dist_ok = false;
+	return dist_ok && (!counts || (!p->spec.has_dim_usage && (nparts == 1 || p->spec.by_key || (sift_agg_scope_keys_bound(&p->spec) && !sift_agg_scope_keys_listed(&p->spec)))));
 }
 
 /* Is opno the equality of the scope key column, under a deterministic collation for a string key */

@@ -239,6 +239,8 @@ sift_f2s_spec_init(Relation rel, const SiftF2Store *store, const SiftF2ScopeCfg 
 	build_stamps(rel, sc->ord, sc->spec, snap, spec);
 	if (sc->time_leaf >= 0)
 		spec->flags |= SIFT_SMETA_ENTITY_MONTH;
+	if (sc->shape.ndsets > 0)
+		spec->flags |= SIFT_SMETA_DSETS;
 	if (sift_scope_pairs_multiset(rel, sc->spec))
 		spec->flags |= SIFT_SMETA_MULTISET;
 }

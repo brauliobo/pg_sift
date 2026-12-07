@@ -169,6 +169,8 @@ compile_agg(ScopePlan *p, Aggref *written)
 			g.fclause = bmask + 1;
 		}
 	}
+	else if (sift_agg_scope_member_count(p, a, &g))
+		;
 	else if (!sift_agg_agg_kind(a, &g.kind) || sift_agg_kind_distinct(g.kind) ||
 			 (g.kind != SAGG_COUNT_STAR && !compile_agg_arg(p, a, &g)))
 		return false;

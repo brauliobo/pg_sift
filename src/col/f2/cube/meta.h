@@ -47,6 +47,7 @@ typedef struct SiftScopeMeta SiftScopeMeta;
 #define SIFT_SMETA_CHUNKED		(1U << 16)	/* chunked Hot/Cold page-tree layout */
 #define SIFT_SMETA_L0_OFF64		(1U << 17)	/* SEC_SCOPE_L0_SLICE footer carries uint32 hi[nl0_slices] */
 #define SIFT_SMETA_L1_OFF64		(1U << 18)	/* SEC_SCOPE_L1 footer carries uint32 hi[nl1_nodes] */
+#define SIFT_SMETA_DSETS		(1U << 19)	/* cubes carry SiftScopeDSet[0] */
 #define SIFT_SMETA_CLUSTERED		(SIFT_SMETA_CLUSTERED_11 | SIFT_SMETA_CLUSTERED_PP)
 
 /* A scope that is not asked to cluster is clustered by primary key when at least this share of its members has one key */
@@ -84,6 +85,7 @@ sift_scope_min_slice_rows(uint32 nrows)
 #define SIFT_SCOPE_RDIMS_CAP		6
 #define SIFT_SCOPE_ROLLUP_TUPLES	4096
 #define SIFT_SCOPE_DSETS_CAP		4
+#define SIFT_SCOPE_DSET_CAP			65536
 
 #define SIFT_SCUBE_LZ4				(1U << 0)
 #define SIFT_SCUBE_HAS_DSETS		(1U << 1)
@@ -172,9 +174,10 @@ typedef struct SiftScopeNeedMask
 	uint32		meas_mask;
 	uint32		dim_mask;
 	uint32		map_mask;
+	bool		distinct;
 } SiftScopeNeedMask;
 
-#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX})
+#define SIFT_SCOPE_NEED_ALL ((SiftScopeNeedMask) {.meas_mask = UINT32_MAX,.dim_mask = UINT32_MAX,.map_mask = UINT32_MAX,.distinct = true})
 
 typedef struct SiftScopeLeafAgg
 {
@@ -227,13 +230,14 @@ typedef struct SiftScopeDim
 	char	   *groups;
 } SiftScopeDim;
 
-/* The ids of the rows of a cube for one declared set, ascending; the tail from sorted on is appended and not yet merged in */
+/* The ids of the rows of a cube for one declared set, ascending; sorted..n is unsorted tail */
 typedef struct SiftScopeDSet
 {
 	uint32		n;
 	uint32		sorted;
 	uint32		cap;
 	uint32	   *ids;
+	bool		overflow;
 } SiftScopeDSet;
 
 typedef struct SiftScopeCubeAcc
@@ -367,7 +371,6 @@ extern int64 sift_scope_year_end(int32 year);
 /* Month cells are UTC months: a read by local month of a timestamptz asks sift_scope_monthmap_tz_safe(zoned, tz_is_utc) first, and when it is false takes only the cells sift_scope_months_inside gives and scans the rest. The ring/month map of ORDER BY ts LIMIT needs no guard */
 extern bool sift_scope_monthmap_tz_safe(bool zoned, bool tz_is_utc);
 extern bool sift_scope_months_inside(int64 lo, int64 hi, int32 *first, int32 *last);
-
 extern void sift_scube_init(SiftScopeCubeAcc *a, SiftScopeShape shape);
 extern void sift_scube_clear(SiftScopeCubeAcc *a);
 extern void sift_scube_free(SiftScopeCubeAcc *a);
@@ -382,6 +385,8 @@ extern uint32 sift_scube_sub(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src)
 extern uint32 sift_scube_sub_masked(SiftScopeCubeAcc *dst, const SiftScopeCubeAcc *src, uint32 meas_mask);
 /* The distinct ids of declared set d, and the cells of rollup r (and the rows of one of them) */
 extern uint32 sift_scube_distinct(const SiftScopeCubeAcc *a, uint32 d);
+extern const uint32 *sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n);
+extern void sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 n);
 extern uint32 sift_scube_rollup_cells(const SiftScopeCubeAcc *a, uint32 r);
 extern uint64 sift_scube_rollup_rows(const SiftScopeCubeAcc *a, uint32 r, const int64 *tuple);
 extern bool sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b);
@@ -392,6 +397,7 @@ extern bool sift_scube_equal(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *
 extern bool sift_scube_same(const SiftScopeCubeAcc *a, const SiftScopeCubeAcc *b, uint32 ignore);
 extern void sift_scube_write(StringInfo out, const SiftScopeCubeAcc *a);
 extern bool sift_scube_read(const char *p, uint32 len, SiftScopeCubeAcc *a);
+extern bool sift_scube_read_for(const char *p, uint32 len, SiftScopeCubeAcc *a, bool distinct);
 extern const SiftScopeGroup *sift_scube_group(const SiftScopeCubeAcc *a, uint32 dim, int64 key);
 
 extern void sift_smonth_init(SiftScopeMonthTable *t);
@@ -695,13 +701,13 @@ extern uint32 sift_scope_dict_count(const SiftScopeMeta *m);
 extern int64 sift_scope_dict_find(const SiftScopeMeta *m, const char *s, uint32 len);
 /* The cube of a key (month SIFT_SCOPE_NO_MONTH: all time): false when the key has no rows in that month */
 extern bool sift_scope_key_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, SiftScopeCubeAcc *out);
+extern bool sift_scope_key_cube_for(const SiftScopeMeta *m, const SiftScopeL2Root *r, int32 month, bool distinct, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
 extern bool sift_scope_key_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_cube(const SiftScopeMeta *m, uint32 key_ord, int32 month, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_year_cube(const SiftScopeMeta *m, uint32 key_ord, int32 year, SiftScopeCubeAcc *out);
 extern bool sift_scope_excl_dayrange_cube(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *out);
-/* The day cubes of key_ord (its excluded rows) for each day d of [lo_day, hi_day] into day[d - lo_day], merged into it when has[d - lo_day]: a block of a month
- * decompressed once for all its days; false for a damaged block */
+/* Day cubes [lo_day, hi_day] into day[d - lo_day], merged when has[d - lo_day] */
 extern bool sift_scope_key_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
 extern bool sift_scope_excl_days_cubes(const SiftScopeMeta *m, uint32 key_ord, int32 lo_day, int32 hi_day, SiftScopeCubeAcc *day, bool *has);
 extern uint32 sift_scope_excl_months(const SiftScopeMeta *m, uint32 key_ord, int32 **months);
@@ -709,11 +715,10 @@ extern bool sift_scope_entity_month_cube(const SiftScopeMeta *m, int64 entity_id
 extern uint32 sift_scope_entity_months(const SiftScopeMeta *m, int64 entity_id, bool include_live, bool include_excl, int32 *months, uint32 max);
 extern uint32 sift_scope_root_ordinal(const SiftScopeMeta *m, const SiftScopeL2Root *r);
 extern bool sift_scope_node_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, SiftScopeCubeAcc *out);
+extern bool sift_scope_node_cube_for(const SiftScopeMeta *m, const SiftScopeL1Node *n, int32 month, bool distinct, SiftScopeCubeAcc *out);
 extern bool sift_scope_slice_cube(const SiftScopeMeta *m, uint32 slice_id, SiftScopeCubeAcc *out);
-
-/* ---------------------------------------------------------------------------
- * 6. Top-K ring, month map and time strides
- * ------------------------------------------------------------------------- */
+extern bool sift_scope_slice_cube_for(const SiftScopeMeta *m, uint32 slice_id, bool distinct, SiftScopeCubeAcc *out);
+/* Top-K ring, month map and time strides */
 
 typedef struct SiftScopeNewest
 {
@@ -956,7 +961,6 @@ typedef struct SiftScopePartSwap
 
 /* The refresh after a compaction: each ref to a retired part becomes a ref to the granules of the new parts; only nodes with a retired ref are built again, every other node is copied */
 extern void sift_scope_refresh_parts(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
-
 /* A compaction and pair edits in one pass (sift_scope_refresh_parts): the nodes of a key with a retired ref or a changed member of dirty (ascending by key) are built again, every other node and key is copied as bytes */
 extern void sift_scope_refresh_combined(const SiftScopeMeta *old, const SiftScopeBuildSpec *spec, SiftScopePairMap *pm, const SiftScopePartSwap *swap, const SiftScopeDirty *dirty, uint32 ndirty, const SiftScopeGranSource *src, StringInfo out, SiftScopeBuildStats *stats);
 
@@ -993,5 +997,4 @@ typedef struct SiftScopeMergeJob
 
 /* The object of the granules of every source: a key of one source is copied as bytes, a key of several is joined from their nodes; the slices of each follow those of the one before */
 extern void sift_scope_merge(const SiftScopeMergeJob *job, StringInfo out);
-
 #endif							/* SIFT_COL_SCOPE_META_H */

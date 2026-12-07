@@ -186,6 +186,7 @@ sift_f2s_cfg(Relation rel, const SiftF2Store *store, int ord, SiftF2ScopeCfg *sc
 		}
 	/* STOR[STOR-SCOPE-04]: cube measure min/max for every int/float leaf (24 months * keys * 40 B) */
 	sc->shape.minmax = true;
+	sc->shape.ndsets = 1;
 }
 
 static bool
@@ -506,7 +507,7 @@ sift_f2s_stored_measures(const SiftF2ScopeCfg *sc, const SiftScopeMeta *meta)
 
 /* live: the rows the summary lacks or counts too many for the snapshot are read from the parts (f2_scope_over.c); NULL when it cannot be served from the summary and the parts */
 static SiftF2Scope *
-scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span)
+scope_open(Relation rel, int ord, Snapshot snap, int excl_col, bool live, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 	bool		retried = false;
@@ -534,6 +535,10 @@ retry_manifest:;
 						errhint("Run VACUUM on the table: it builds the summary again.")));
 	}
 	sift_f2s_cfg(rel, store, ord, cfg);
+	if (!(sc->meta.hdr.flags & SIFT_SMETA_DSETS))
+		cfg->shape.ndsets = 0;
+	if (distinct && cfg->shape.ndsets == 0)
+		return scope_abandon(sc, cx, old, rel, heap);
 	if (!sift_f2s_maps_of(cfg, store, &sc->meta))
 		return scope_abandon(sc, cx, old, rel, heap);
 	cfg->shape.nmeas = sift_f2s_stored_measures(cfg, &sc->meta);
@@ -553,7 +558,8 @@ retry_manifest:;
 		p->need = (SiftScopeNeedMask) {
 			.meas_mask = live ? (measures & base_mask) : UINT32_MAX,
 			.dim_mask = live ? dim_mask : UINT32_MAX,
-			.map_mask = live ? p->map_meas : UINT32_MAX
+			.map_mask = live ? p->map_meas : UINT32_MAX,
+			.distinct = live ? distinct : true
 		};
 		p->added_span = span;
 	}
@@ -662,18 +668,18 @@ retry_manifest:;
 SiftF2Scope *
 sift_f2_scope_open(Relation rel, int ord, Snapshot snap, int excl_col)
 {
-	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL);
+	return scope_open(rel, ord, snap, excl_col, false, NULL, 0, NULL, 0, UINT32_MAX, NIL, SIFT_SPAN_ALL, false);
 }
 
 /* The summary read for the snapshot of a statement whatever the parts and the slabs hold that it does not count, and the pairs of the keys it reads as the journal says they changed (NULL: it cannot be served, the join answers) */
 SiftF2Scope *
-sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span)
+sift_f2_scope_open_keys(Relation rel, int ord, Snapshot snap, int excl_col, const int64 *keys, uint32 nkeys, SiftKeyMap *km, uint32 measures, uint32 dim_mask, const List *maps, SiftScopeSpan span, bool distinct)
 {
 	SiftF2Store *store = sift_f2_store_open(rel);
 
 	if (snap->snapshot_type != SNAPSHOT_MVCC || sift_f2s_unreadable(rel, store, snap) || !sift_f2s_supported(rel, store, ord))
 		return NULL;
-	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span);
+	return scope_open(rel, ord, snap, excl_col, true, keys, nkeys, km, measures, dim_mask, maps, span, distinct);
 }
 
 SiftScopeNeedMask

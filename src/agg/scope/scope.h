@@ -268,6 +268,7 @@ extern bool sift_agg_scope_key_var(const ScopePlan *p, const Node *n);
 extern bool sift_agg_scope_key_filter(ScopePlan *p);
 extern bool sift_agg_scope_key_bound(ScopePlan *p);
 extern bool sift_agg_scope_key_count(const ScopePlan *p, const Aggref *a);
+extern bool sift_agg_scope_member_count(const ScopePlan *p, const Aggref *a, SiftAggCall *g);
 extern bool sift_agg_scope_key_count_ok(const ScopePlan *p, int nparts);
 extern bool sift_agg_scope_scan_by_key_ok(const ScopePlan *p, const RelOptInfo *out, const GroupPathExtraData *extra, bool *by_key, Var **key_var);
 extern bool sift_agg_scope_runtime_stable_expr(Node *r);

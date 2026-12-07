@@ -239,14 +239,19 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 		{
 			const SiftAggCall *a = &sp->agg[sp->col[i]];
 
-			if ((a->kind != SAGG_COUNT_STAR && (c->leaf[a->arg.attno].zflags & SIFT_SLA_SKIP)) ||
-				(a->fclause > 0 && !(c->leaf[a->arg.attno].zflags & SIFT_SLA_BINS)))
+			if (a->kind == SAGG_COUNT_DISTINCT)
+			{
+				if (c->shape.ndsets == 0 || (c->dset[0] != NULL && c->dset[0]->overflow))
+				{
+					st->inexact = true;
+					break;
+				}
+			}
+			else if ((a->kind != SAGG_COUNT_STAR && (c->leaf[a->arg.attno].zflags & SIFT_SLA_SKIP)) ||
+					 (a->fclause > 0 && !(c->leaf[a->arg.attno].zflags & SIFT_SLA_BINS)))
 			{
 				st->inexact = true;
-				MemoryContextSwitchTo(old);
-				if (old != st->row_cx)
-					MemoryContextReset(st->row_cx);
-				return;
+				break;
 			}
 		}
 		if (kridx >= 0 && st->cur_kr_vals != NULL)
@@ -261,7 +266,8 @@ emit_row(void *arg, Datum key, int32 month, const SiftScopeCubeAcc *c)
 				sp->col[i] == SCOPE_COL_KEYS ? Int64GetDatum(row_keys(st, c)) : sift_f2_scope_agg_datum(&sp->agg[sp->col[i]], c, &n[i]);
 		}
 	}
-	push_row(st, v, n);
+	if (!st->inexact)
+		push_row(st, v, n);
 	MemoryContextSwitchTo(old);
 	if (old != st->row_cx)
 		MemoryContextReset(st->row_cx);
@@ -325,6 +331,15 @@ static void
 emit_bucket_cb(void *arg, const SiftScopeCubeAcc *c, int64 key, int32 bucket)
 {
 	add_row((ScopeState *) arg, c, key, bucket);
+}
+
+static bool
+needs_distinct(const ScopeSpec *sp)
+{
+	for (int j = 0; j < sp->naggs; j++)
+		if (sp->agg[j].kind == SAGG_COUNT_DISTINCT)
+			return true;
+	return false;
 }
 
 static bool
@@ -454,7 +469,7 @@ read_merged(ScopeState *st, SiftF2Scope *sc, const int64 *keys, uint32 nkeys, co
 		if (!sift_f2_scope_read_cube(sc, root, key, *q, w, &c, &st->inexact))
 			continue;
 		st->merged_keys += c.row_count > 0;
-		if (!st->spec->has_dim_usage)
+		if (!st->spec->has_dim_usage && !q->distinct)
 			sift_scube_flatten_leaves(&c);
 		if (any)
 		{
@@ -560,6 +575,7 @@ read_summary(ScopeState *st, SiftF2Scope *sc, const SiftScopeMonthWindow *w, con
 {
 	const SiftScopeQueryNeeds q = {
 		.minmax = needs_minmax(st->spec),
+		.distinct = needs_distinct(st->spec),
 		.month = SIFT_SCOPE_NO_MONTH,
 		.has_need = true,
 		.need = sift_f2_scope_need(sc),
@@ -654,9 +670,9 @@ open_summary(ScopeState *st, EState *estate, const SiftScopeMonthWindow *w, cons
 	uint32		measures = 0;
 
 	for (int j = 0; j < sp->naggs; j++)
-		if (sp->agg[j].kind != SAGG_COUNT_STAR)
+		if (sp->agg[j].kind != SAGG_COUNT_STAR && sp->agg[j].kind != SAGG_COUNT_DISTINCT)
 			measures |= UINT32_C(1) << sp->agg[j].arg.attno;
-	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span);
+	return sift_f2_scope_open_keys(st->rel, sp->ord, estate->es_snapshot, sp->excl_col, keys, nkeys, st->km, measures, sp->dim_mask, sp->map_meas, span, needs_distinct(sp));
 }
 
 static bool

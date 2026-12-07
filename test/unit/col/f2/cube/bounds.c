@@ -138,11 +138,53 @@ check_cuts_not_kept(void)
 	sift_scube_free(&b);
 }
 
+static void
+check_dset_cap_and_wire(void)
+{
+	const SiftScopeShape shape = {.nmeas = 1,.ndsets = 1};
+	SiftScopeCubeAcc a,
+				b,
+				w;
+	StringInfoData wire;
+	uint32		id;
+
+	sift_scube_init(&a, shape);
+	for (uint32 i = 1; i <= 5; i++)
+		sift_scube_dset_append(&a, 0, &i, 1);
+	id = 3;
+	sift_scube_dset_append(&a, 0, &id, 1);
+	SIFT_CHECKF(a.dset[0] != NULL && !a.dset[0]->overflow && sift_scube_distinct(&a, 0) == 5,
+				"exact dset tracks 5 distinct ids");
+	initStringInfo(&wire);
+	sift_scube_write(&wire, &a);
+	SIFT_CHECKF(sift_scube_read(wire.data, (uint32) wire.len, &w) && sift_scube_equal(&a, &w),
+				"exact dset round-trips through wire");
+	pfree(wire.data);
+	sift_scube_free(&w);
+
+	for (uint32 i = 6; i <= SIFT_SCOPE_DSET_CAP + 1; i++)
+		sift_scube_dset_append(&a, 0, &i, 1);
+	SIFT_CHECKF(a.dset[0]->overflow && a.dset[0]->ids == NULL && sift_scube_distinct(&a, 0) == 0,
+				"exceeding SIFT_SCOPE_DSET_CAP marks overflow and frees ids");
+	sift_scube_copy(&b, &a);
+	SIFT_CHECKF(b.dset[0] != NULL && b.dset[0]->overflow && sift_scube_equal(&a, &b),
+				"copy preserves overflow state");
+	initStringInfo(&wire);
+	sift_scube_write(&wire, &a);
+	SIFT_CHECKF(sift_scube_read(wire.data, (uint32) wire.len, &w) && w.dset[0] != NULL && w.dset[0]->overflow && sift_scube_equal(&a, &w),
+				"overflow dset sentinel round-trips through wire");
+	pfree(wire.data);
+	sift_scube_free(&a);
+	sift_scube_free(&b);
+	sift_scube_free(&w);
+}
+
 int
 main(void)
 {
 	check_key_refs_overflow();
 	check_wire_group_count();
 	check_cuts_not_kept();
+	check_dset_cap_and_wire();
 	return sift_check_summary();
 }

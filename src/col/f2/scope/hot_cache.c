@@ -387,7 +387,8 @@ need_covers(SiftScopeNeedMask have, SiftScopeNeedMask want)
 {
 	return (have.meas_mask & want.meas_mask) == want.meas_mask &&
 		(have.dim_mask & want.dim_mask) == want.dim_mask &&
-		(have.map_mask & want.map_mask) == want.map_mask;
+		(have.map_mask & want.map_mask) == want.map_mask &&
+		(!want.distinct || have.distinct);
 }
 
 const char *

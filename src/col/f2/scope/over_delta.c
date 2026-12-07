@@ -696,7 +696,8 @@ sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span,
 	const SiftScopeNeedMask decode_need = {
 		.meas_mask = plain_mask | p->need.meas_mask,
 		.dim_mask = all_dims | p->need.dim_mask,
-		.map_mask = p->need.map_mask
+		.map_mask = p->need.map_mask,
+		.distinct = true
 	};
 
 	if (p->need_summary_excl || !sift_f2s_snap_cacheable(p))

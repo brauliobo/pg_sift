@@ -95,7 +95,7 @@ granule_gross(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeG
 			sift_scube_free(&c);
 		}
 	}
-	else if (month == SIFT_SCOPE_NO_MONTH && SIFT_SCOPE_REF_SLICED(ref->slice_id) && !q->unfiltered_excl && sift_scope_slice_cube(m, ref->slice_id, &c))
+	else if (month == SIFT_SCOPE_NO_MONTH && SIFT_SCOPE_REF_SLICED(ref->slice_id) && !q->unfiltered_excl && sift_scope_slice_cube_for(m, ref->slice_id, q->distinct, &c))
 		*out = c;
 	else
 		rows_cube(m, r, ref, q, e, ROWS_ALL, shape, out);
@@ -201,7 +201,7 @@ granule_contribution(const SiftScopeMeta *m, const SiftScopeL2Root *r, const Sif
 bool
 sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
 {
-	bool		have = sift_scope_node_cube(m, n, q->month, out);
+	bool		have = sift_scope_node_cube_for(m, n, q->month, q->distinct, out);
 
 	if (q->unfiltered_excl && (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) && n->excl_len > 0)
 	{
@@ -243,7 +243,7 @@ sift_scope_node_gross_cube(const SiftScopeMeta *m, const SiftScopeL1Node *n, con
 bool
 sift_scope_key_gross_cube(const SiftScopeMeta *m, const SiftScopeL2Root *r, const SiftScopeQueryNeeds *q, SiftScopeCubeAcc *out)
 {
-	bool		have = sift_scope_key_cube(m, r, q->month, out);
+	bool		have = sift_scope_key_cube_for(m, r, q->month, q->distinct, out);
 
 	if (q->unfiltered_excl && (m->hdr.flags & SIFT_SMETA_DUAL_EXCL) && m->excl.len > 0)
 	{

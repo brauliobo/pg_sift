@@ -104,9 +104,6 @@ sift_rec_ext(const SiftScopeShape *s, char *rec, uint32 nk)
 	return (SiftScopeGroupExt *) (rec + (Size) (nk + 1) * sizeof(int64) + (Size) s->nmeas * sizeof(SiftScopeGroupM));
 }
 
-/* The dsets are merged in lazily: the ids of a declared set, ascending, distinct */
-extern const uint32 *sift_scube_dset_ids(const SiftScopeCubeAcc *a, uint32 d, uint32 *n);
-extern void sift_scube_dset_append(SiftScopeCubeAcc *a, uint32 d, const uint32 *ids, uint32 n);
 /* The cube's groups need the same shape as the cube it is merged or compared with */
 extern bool sift_scope_shape_equal(const SiftScopeShape *a, const SiftScopeShape *b);
 /* The dim or rollup a group record belongs to: where its bytes begin, how many it holds at most */
