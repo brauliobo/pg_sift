@@ -158,13 +158,33 @@ f
 DEALLOCATE ratings_native;
 DEALLOCATE ratings_serial;
 DEALLOCATE ratings_parallel;
+SET sift.agg_force = on;
+SET max_parallel_workers_per_gather = 0;
+TRUNCATE rating_facts, rating_members;
+INSERT INTO rating_facts
+SELECT i, i, date '2025-01-01', '{"overall":0,"negative":-1,"large":1e308}', ''
+FROM generate_series(1, 50) i;
+REINDEX INDEX rating_facts_sift;
+INSERT INTO rating_members VALUES (1), (2);
+ANALYZE rating_facts, rating_members;
+DELETE FROM rating_members;
+SELECT name, left(runq(statement, false), 9) AS postgres, runq(statement, true) = runq(statement, false) AS same
+FROM (VALUES (1, 'division', $$1.0 / (f.metrics->>'overall')::float8 = 0.5$$),
+             (2, 'sqrt', $$sqrt((f.metrics->>'negative')::float8) > 0$$),
+             (3, 'overflow', $$(f.metrics->>'large')::float8 * 10.0 > 0$$)) AS t(n, name, filter)
+CROSS JOIN LATERAL (SELECT replace(:'q', $$CAST((f.metrics ->> 'overall') AS float) = 10$$, filter) AS statement) q
+ORDER BY n;
+name|postgres|same
+division|ERR 22012|t
+sqrt|ERR 2201F|t
+overflow|ERR 22003|t
+(3 rows)
 DROP TABLE rating_facts, rating_members;
 RESET enable_nestloop;
 RESET enable_mergejoin;
 RESET cpu_tuple_cost;
 RESET random_page_cost;
 RESET seq_page_cost;
-SET sift.agg_force = on;
 SET max_parallel_workers_per_gather = 0;
 CREATE TABLE facts(id int PRIMARY KEY, entity_id int, event_date date, deleted_at timestamptz, metrics jsonb, doc jsonb);
 CREATE TABLE entities(id int PRIMARY KEY, kind text);

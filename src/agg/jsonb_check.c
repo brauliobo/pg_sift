@@ -427,6 +427,20 @@ sift_agg_json_check_vatt_safe(const AggPlan *p, int attno)
 }
 
 static Node *
+safe_cast_param(const Node *n)
+{
+	Param	   *param = makeNode(Param);
+
+	param->paramkind = PARAM_EXTERN;
+	param->paramid = 1;
+	param->paramtype = exprType(n);
+	param->paramtypmod = exprTypmod(n);
+	param->paramcollid = exprCollation(n);
+	param->location = -1;
+	return (Node *) param;
+}
+
+static Node *
 strip_safe_mutator(Node *n, AggPlan *p)
 {
 	if (n == NULL)
@@ -437,7 +451,7 @@ strip_safe_mutator(Node *n, AggPlan *p)
 
 		if ((sift_agg_vatt_is_member(v->varattno) || sift_agg_vatt_raises(v->varattno)) &&
 			sift_agg_json_check_vatt_safe(p, v->varattno))
-			return (Node *) makeNullConst(v->vartype, v->vartypmod, v->varcollid);
+			return safe_cast_param(n);
 	}
 	if (IsA(n, FuncExpr) || IsA(n, CoerceViaIO))
 	{
@@ -445,10 +459,10 @@ strip_safe_mutator(Node *n, AggPlan *p)
 		Expr	   *jv;
 
 		if (p->spec.exact_numeric_paths != NIL && numeric_cast_path(p, n, &col) && guarded_numeric_path(p, &col))
-			return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+			return safe_cast_param(n);
 		jv = sift_agg_plan_json_vars(p, (const Expr *) n, true);
 		if (IsA(jv, Var) && sift_agg_json_check_vatt_safe(p, ((const Var *) jv)->varattno))
-			return (Node *) makeNullConst(exprType(n), exprTypmod(n), exprCollation(n));
+			return safe_cast_param(n);
 	}
 	return expression_tree_mutator(n, strip_safe_mutator, p);
 }
