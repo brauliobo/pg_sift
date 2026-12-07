@@ -116,6 +116,8 @@ sift_agg_numeric_paths(const SiftAggSpec *spec)
 {
 	Bitmapset *paths = NULL;
 
+	foreach_int(leaf, spec->exact_numeric_paths)
+		paths = bms_add_member(paths, leaf);
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].arg.typid == NUMERICOID && spec->agg[j].arg.jleaf > 0)
 			paths = bms_add_member(paths, spec->agg[j].arg.jleaf - 1);
@@ -125,6 +127,8 @@ sift_agg_numeric_paths(const SiftAggSpec *spec)
 bool
 sift_agg_has_numeric_paths(const SiftAggSpec *spec)
 {
+	if (spec->exact_numeric_paths != NIL)
+		return true;
 	for (int j = 0; j < spec->naggs; j++)
 		if (spec->agg[j].arg.typid == NUMERICOID && spec->agg[j].arg.jleaf > 0)
 			return true;

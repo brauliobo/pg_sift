@@ -213,12 +213,21 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 			open_table(&st->sources[k], sift_agg_spec_part_oid(st->spec, k));
 		else
 			open_index(&st->sources[k], sift_agg_spec_part_oid(st->spec, k));
-	if (sift_agg_ext_piped(st->spec->ext))
-		begin_star(st, node, estate, eflags);
 	if (!(eflags & EXEC_FLAG_EXPLAIN_ONLY))
 		for (int k = 0; k < st->nsources; k++)
 			sift_agg_source_enter(source_host(&st->sources[k]), st->sources[k].index == NULL, estate->es_snapshot);
 	require_formats(st);
+	paths = st->nsources > 0 && list_length(plan->custom_plans) > (st->spec->ext == NULL ? 0 : st->spec->ext->ndims) ? sift_agg_numeric_paths(st->spec) : NULL;
+	if (paths != NULL && !(eflags & EXEC_FLAG_EXPLAIN_ONLY))
+	{
+		const SiftAggScanSrc *src = &st->sources[0];
+
+		if (!src->ops->jsonb->paths_exact(source_host(src), src->index == NULL, paths))
+		{
+			exec_agg_use_postgres(st);
+			return;
+		}
+	}
 	sift_agg_marker_begin(st->spec, estate, eflags);
 	sift_agg_scope_route_begin(st->spec, &node->ss.ps, eflags);
 	for (int k = 0; k < st->nsources; k++)
@@ -226,21 +235,15 @@ agg_begin(CustomScanState *node, EState *estate, int eflags)
 		st->sources[k].spec = sift_agg_spec_of_source(st->spec, k);
 		begin_source(st, node, estate, &st->sources[k]);
 	}
-	paths = st->nsources > 0 && st->spec->ext == NULL && plan->custom_plans != NIL ? sift_agg_numeric_paths(st->spec) : NULL;
-	if (paths != NULL)
-	{
-		const SiftAggScanSrc *src = &st->sources[0];
-
-		if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) || !src->ops->jsonb->paths_exact(source_host(src), src->index == NULL, paths))
-			exec_agg_use_postgres(st);
-	}
-	if (st->fallback != NULL)
-		return;
-	st->path_avgs = st->nsources > 0 ? sift_agg_spec_path_avgs(st->spec) : 0;
-	if (paths != NULL)
-		return;
+	if (paths != NULL && (eflags & EXEC_FLAG_EXPLAIN_ONLY) && st->spec->ext == NULL)
+		exec_agg_use_postgres(st);
+	if (sift_agg_ext_piped(st->spec->ext))
+		begin_star(st, node, estate, eflags);
 	if (st->star != NULL && st->nsources == 1)
 		sift_agg_star_fact(st->star, st->spec, &(SiftAggFoundFact) {st->sources[0].ops, st->sources[0].heap, st->sources[0].index, estate->es_snapshot});
+	st->path_avgs = st->fallback == NULL && st->nsources > 0 ? sift_agg_spec_path_avgs(st->spec) : 0;
+	if (paths != NULL)
+		return;
 	begin_arm(st, node, estate, eflags);
 	if (st->spec->par_strategy != 0)
 		begin_par(st, node, estate);
