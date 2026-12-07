@@ -215,7 +215,7 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 }
 
 static bool
-zone_const_ok(const SiftF2GranOffer *o, MemoryContext pcx, int phys, const SiftZone **zones, bool *done)
+zone_key_ok(const SiftF2GranOffer *o, MemoryContext pcx, int phys, const SiftZone **zones, bool *done, const SiftStarDim *membership)
 {
 	const SiftZone *z;
 
@@ -227,15 +227,28 @@ zone_const_ok(const SiftF2GranOffer *o, MemoryContext pcx, int phys, const SiftZ
 	if (*zones == NULL)
 		return false;
 	z = &(*zones)[o->g];
-	return z->nnull == o->gd->nrows || (z->nnull == 0 && sift_zone_has_int_range(z) && z->min == z->max);
+	if (z->nnull == o->gd->nrows)
+		return true;
+	if (z->nnull != 0 || !sift_zone_has_int_range(z))
+		return false;
+	if (z->min == z->max)
+		return true;
+	if (membership != NULL)
+	{
+		const SiftStarPush push = sift_star_push(membership, 0);
+
+		/* When every key matches, the membership probe can use the zone minimum. */
+		return push.kind == SSP_EXACT && sift_set_covers_i64(push.keys, push.nkeys, z->min, z->max);
+	}
+	return false;
 }
 
 static bool
-lookup_key_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoLookupKey *key)
+lookup_key_gran_ok(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, TwoLookupKey *key, const SiftStarDim *membership)
 {
 	return key->zleaf < 0 ||
 		(!sift_f2_exc_has(ctx->pb.pbind.exc, ctx->pb.pbind.nexc, o->g, key->zleaf) &&
-		 zone_const_ok(o, ctx->pcx, key->zleaf, &key->zones, &key->zones_done));
+		 zone_key_ok(o, ctx->pcx, key->zleaf, &key->zones, &key->zones_done, membership));
 }
 
 static uint64
@@ -302,17 +315,17 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		if (pb->attr_zleaf[i] >= 0 &&
 			(sift_f2_exc_has(pb->pbind.exc, pb->pbind.nexc, o->g, pb->attr_zleaf[i]) ||
-			 !zone_const_ok(o, ctx->pcx, pb->attr_zleaf[i], &pb->attr_zones[i], &pb->attr_zones_done[i])))
+			 !zone_key_ok(o, ctx->pcx, pb->attr_zleaf[i], &pb->attr_zones[i], &pb->attr_zones_done[i], NULL)))
 			return false;
 	for (int s = 0; s < ext->n_spine_keys; s++)
 		if (pb->spine_attr_zleaf[s] >= 0 &&
 			(sift_f2_exc_has(pb->pbind.exc, pb->pbind.nexc, o->g, pb->spine_attr_zleaf[s]) ||
-			 !zone_const_ok(o, ctx->pcx, pb->spine_attr_zleaf[s], &pb->spine_attr_zones[s], &pb->spine_attr_zones_done[s])))
+			 !zone_key_ok(o, ctx->pcx, pb->spine_attr_zleaf[s], &pb->spine_attr_zones[s], &pb->spine_attr_zones_done[s], NULL)))
 			return false;
 	for (uint32 m = ext->lookup_dims; m != 0; m &= m - 1)
-		if (!lookup_key_gran_ok(ctx, o, &pb->lookup[pg_rightmost_one_pos32(m)]))
+		if (!lookup_key_gran_ok(ctx, o, &pb->lookup[pg_rightmost_one_pos32(m)], NULL))
 			return false;
-	if (!lookup_key_gran_ok(ctx, o, &pb->entity_key))
+	if (!lookup_key_gran_ok(ctx, o, &pb->entity_key, ctx->sp.entity_star))
 		return false;
 	if (pb->mapped_zleaf >= 0)
 	{

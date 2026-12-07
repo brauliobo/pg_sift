@@ -34,6 +34,7 @@
 #define DERIVED_DICT_MAX 65536
 #define DERIVED_DICT_BYTES (UINT64CONST(32) << 20)
 #define DERIVED_ELEMENT_BYTES 128
+#define DERIVED_ROW_SLACK (UINT64CONST(2) << 20)
 
 typedef struct LookupKey
 {
@@ -67,11 +68,9 @@ struct SiftDerivedListBuild
 	SiftListLookupResolved r;
 	SiftDerivedListHdr h;
 	const SiftColSchema *schema;
-	bool	   *row_dims;
+	uint8	   *row_card;
 	const SiftPreaggDecl *decl;
 	int			ncols;
-	const uint16 *sort_cols;
-	int			nsort;
 	HTAB	   *entity;
 	HTAB	   *lookup;
 	HTAB	   *dict[2];
@@ -87,6 +86,7 @@ struct SiftDerivedListBuild
 	Snapshot	snap;
 	Oid			owner;
 	SiftPreaggBuild *pa;
+	SiftPreaggBudget budget;
 	bool		skip;
 };
 
@@ -416,30 +416,38 @@ sift_derived_list_prepare(Relation index)
 	return view;
 }
 
-static bool *
-derived_row_dims(Relation index, const SiftColSchema *schema, int ncols)
+static uint8 *
+derived_row_card(Relation index, const SiftColSchema *schema, int ncols, const uint8 *int_card, const SiftRows *rows)
 {
 	Relation	heap = table_open(sift_rel_must_exist(index->rd_index->indrelid), AccessShareLock);
 	Bitmapset  *pk = RelationGetIndexAttrBitmap(heap, INDEX_ATTR_BITMAP_PRIMARY_KEY);
-	bool	   *dims = palloc_array(bool, ncols);
+	uint8	   *card = palloc0_array(uint8, ncols);
 
 	for (int c = 0; c < ncols; c++)
 	{
 		const SiftColDef *d = &schema->cols[c];
 		const int	att = index->rd_index->indkey.values[d->attno - 1];
 
-		dims[c] = d->parent < 0 && d->kind == SIFT_COLK_SCALAR && !sift_col_def_is_wide(d) &&
-			!(d->flags & SIFT_COLD_DERIVED) && d->type != SIFT_COLT_DATE &&
-			d->type != SIFT_COLT_TIMESTAMP && d->type != SIFT_COLT_TIMESTAMPTZ &&
-			!bms_is_member(att - FirstLowInvalidHeapAttributeNumber, pk);
+		if (d->parent >= 0 || d->kind != SIFT_COLK_SCALAR || sift_col_def_is_wide(d) ||
+			(d->flags & SIFT_COLD_DERIVED) || bms_is_member(att - FirstLowInvalidHeapAttributeNumber, pk))
+			continue;
+		if (d->type == SIFT_COLT_TEXT)
+			card[c] = 1;			/* use the part dictionary cardinality */
+		else if (d->type == SIFT_COLT_INT2 || d->type == SIFT_COLT_INT4 || d->type == SIFT_COLT_INT8 || d->type == SIFT_COLT_BOOL)
+		{
+			if (int_card != NULL)
+				card[c] = int_card[c];
+			else if (rows != NULL)
+				card[c] = sift_pag_sample_distinct(&rows->cols[c], rows->nrows, SIFT_PAG_DERIVED_CARD);
+		}
 	}
 	bms_free(pk);
 	table_close(heap, AccessShareLock);
-	return dims;
+	return card;
 }
 
 SiftDerivedListBuild *
-sift_derived_list_begin(Relation index, int ncols, const uint16 *sort_cols, int nsort, const SiftPreaggDecl *decl, const SiftDerivedListBuildView *view)
+sift_derived_list_begin(Relation index, int ncols, const SiftPreaggDecl *decl, const SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows)
 {
 	SiftDerivedListBuildView local;
 	MemoryContext cx,
@@ -464,9 +472,7 @@ sift_derived_list_begin(Relation index, int ncols, const uint16 *sort_cols, int 
 	b->schema = sift_col_rel(index)->schema;
 	b->decl = decl;
 	b->ncols = ncols;
-	b->row_dims = derived_row_dims(index, b->schema, ncols);
-	b->sort_cols = sort_cols;
-	b->nsort = nsort;
+	b->row_card = derived_row_card(index, b->schema, ncols, int_card, rows);
 	b->owner = index->rd_rel->relowner;
 	b->snap = view == &local ? local.snapshot : RegisterSnapshot(view->snapshot);
 	r = &b->r;
@@ -639,8 +645,7 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 	if (!b->skip && !b->pa)
 	{
 		SiftPreaggPlan plan = {0};
-		SiftRows	rows = {.ncols = n,.nrows = nrows,.cols = all,.preagg_decl = b->decl,
-			.sort_cols = b->sort_cols,.nsort = b->nsort};
+		SiftRows	rows = {.ncols = n,.nrows = nrows,.cols = all,.preagg_decl = b->decl};
 		int			month = -1;
 
 		for (int c = 0; c < b->ncols; c++)
@@ -649,10 +654,11 @@ sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, 
 				month = c;
 				break;
 			}
-		if (sift_pag_plan_derived(&rows, adict, &plan, b->r.fk, month, b->h.n_out, b->r.raw, b->row_dims))
+		if (sift_pag_plan_derived(&rows, adict, &plan, b->r.fk, month, b->h.n_out, b->r.raw, b->row_card))
 		{
 			MemoryContextSwitchTo(b->cx);
-			b->pa = sift_preagg_v2_begin(&plan, 1, NULL);
+			b->budget.slack = DERIVED_ROW_SLACK;
+			b->pa = sift_preagg_v2_begin(&plan, 1, &b->budget);
 			MemoryContextSwitchTo(b->granule);
 		}
 	}

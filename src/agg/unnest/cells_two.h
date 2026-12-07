@@ -120,6 +120,7 @@ extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer
 									 const List *spine_cell_keys, const List *spine_join_keys,
 									 SiftTwoExtPlan *out);
 extern bool sift_agg_two_fact_probe(const SiftAggXDim *xd, bool repeated);
+extern void sift_agg_two_classify_mapping_dim(SiftTwoExtPlan *ext, uint32 key_lookup_dims);
 extern int sift_two_unused_left_dim(const SiftAggExt *x, const List *states);
 extern bool sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext,
 										uint32 *lookup_dims_out, int *dead_left_out, int *mapped_rcol_out);

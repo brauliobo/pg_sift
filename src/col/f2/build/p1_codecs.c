@@ -620,6 +620,7 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 	sc->codecs->raw = palloc0((Size) nc * sizeof(uint8 *));
 	sc->codecs->rawlen = palloc0((Size) nc * sizeof(uint32));
 	sc->f8_codec = palloc0((Size) nc);
+	sc->int_card = palloc0((Size) nc);
 	sc->total_rows = total_rows;
 	sc->non_null = palloc0((Size) nc * sizeof(uint64));
 	sc->scope_cols = palloc0((Size) nc * sizeof(SiftP1ScopeCol));
@@ -630,6 +631,8 @@ sift_p1_build_shared_codecs(const SiftF2Rel *f, SiftCompressTier tier,
 		SiftP1ScopeCol *scol = &sc->scope_cols[c];
 		uint64		ndv = sift_p1_hll_estimate(m->hll);
 
+		if (m->kind == SIFT_CELL_INT && m->group1 == 0)
+			sc->int_card[c] = m->int_overflow ? Min(Max(ndv, SIFT_P1_INT_CARD_CAP + 1), UINT8_MAX) : m->int_ndist;
 		sc->non_null[c] = m->non_null_count;
 		scol->dict_overflow = m->dict_overflow || (m->kind == SIFT_CELL_STR && m->hint != SIFT_CHINT_AUTO);
 		scol->has_exc = m->has_exc;
@@ -730,6 +733,7 @@ sift_shared_codecs_serialize(const SiftBuildSharedCodecs *sc, Size *out_len)
 	sift_p1_sb_put_u64(&buf, sc->point_dir_colmask);
 	sift_p1_sb_put_u64(&buf, sc->skip_colmask);
 	appendBinaryStringInfo(&buf, (const char *) sc->f8_codec, Max(sc->ncols, 1));
+	appendBinaryStringInfo(&buf, (const char *) sc->int_card, Max(sc->ncols, 1));
 	appendBinaryStringInfo(&buf, (const char *) sc->promos, (int) (Max(sc->ncols, 1) * sizeof(SiftColPromo)));
 	if (sc->has_preagg_plan)
 		appendBinaryStringInfo(&buf, (const char *) &sc->preagg_plan, sizeof(SiftPreaggPlan));
@@ -791,8 +795,10 @@ sift_shared_codecs_deserialize(const SiftF2Rel *f, const void *blob, Size len)
 	sc->point_dir_colmask = sift_p1_rd_u64(&p, end);
 	sc->skip_colmask = sift_p1_rd_u64(&p, end);
 	sc->f8_codec = palloc(nalloc);
+	sc->int_card = palloc(nalloc);
 	sc->promos = palloc((Size) nalloc * sizeof(SiftColPromo));
 	sift_p1_rd_bytes(&p, end, sc->f8_codec, nalloc);
+	sift_p1_rd_bytes(&p, end, sc->int_card, nalloc);
 	sift_p1_rd_bytes(&p, end, sc->promos, (Size) nalloc * sizeof(SiftColPromo));
 	if (sc->has_preagg_plan)
 		sift_p1_rd_bytes(&p, end, &sc->preagg_plan, sizeof(SiftPreaggPlan));

@@ -204,6 +204,17 @@ mapping_entity_dim(const SiftTwoDeadLookup *lookup, uint32 dims)
 	return pg_popcount32(entity_dims) == 1 ? pg_rightmost_one_pos32(entity_dims) : -1;
 }
 
+void
+sift_agg_two_classify_mapping_dim(SiftTwoExtPlan *ext, uint32 key_lookup_dims)
+{
+	if (ext->mapping_entity_dim < 0 && key_lookup_dims == 0 && pg_popcount32(ext->lookup_dims) == 1)
+	{
+		ext->mapping_entity_dim = mapping_entity_dim(&ext->dead_lookup, ext->lookup_dims);
+		if (ext->mapping_entity_dim >= 0)
+			ext->lookup_dims = 0;
+	}
+}
+
 bool
 sift_agg_two_filter_dims_ok(const SiftAggSpec *inner, int unused_left_dim, SiftTwoExtPlan *ext, uint32 *lookup_dims_out,
 							int *dead_left_out, int *mapped_rcol_out)

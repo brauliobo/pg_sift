@@ -514,7 +514,7 @@ date_time_leaf(const SiftRows *rows, int nf_leaf, int ent_leaf)
 }
 
 bool
-sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int fk, int month, int nout, const int *raw, const bool *row_dims)
+sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int fk, int month, int nout, const int *raw, const uint8 *row_card)
 {
 	const int	first = rows->ncols - nout;
 	const int	group1 = rows->cols[first].group1;
@@ -547,11 +547,11 @@ sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, Sif
 		uint32		card;
 		uint8		kind;
 
-		if (c == fk || c == month || !row_dims[c] || col->hint != SIFT_CHINT_AUTO || col->promo || col->scale)
+		if (c == fk || c == month || row_card[c] == 0 || col->hint != SIFT_CHINT_AUTO || col->promo || col->scale)
 			continue;
 		if (col->kind == SIFT_CELL_INT)
 		{
-			card = sift_pag_sample_distinct(col, rows->nrows, 64);
+			card = row_card[c];
 			kind = SIFT_PDIM_INT64;
 		}
 		else if (sift_pag_dict_codes_kept(col, dicts[c]))
@@ -561,7 +561,7 @@ sift_pag_plan_derived(const SiftRows *rows, const SiftDictEnc *const *dicts, Sif
 		}
 		else
 			continue;
-		if (card <= 1 || card > 64)
+		if (card <= 1 || card > SIFT_PAG_DERIVED_CARD)
 			continue;
 		for (int i = 0; i < lengthof(best); i++)
 			if (best[i].card == 0 || card < best[i].card)

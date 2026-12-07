@@ -366,7 +366,8 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 	const SiftAggExt *x = inner->ext;
 	int			nmonth = 0;
 	int			rdim;
-	uint32		lookup_dims = 0;
+	uint32		lookup_dims = 0,
+				key_lookup_dims = 0;
 	int			dead_left_dim = -1;
 	int			mapped_rcol = -1;
 	uint64		raw_elem_keys = 0;
@@ -418,7 +419,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 				set_ext_month(ext, true, munit, date_col, -1, iv_pay, const_iv);
 				continue;
 			}
-			if (sift_agg_cells_derive_inputs_ok(inner, k->derive - 1, lookup_dims))
+			if (sift_agg_cells_derive_inputs_ok(inner, k->derive - 1, lookup_dims, &key_lookup_dims))
 			{
 				ext_derive_mask |= UINT32_C(1) << (k->derive - 1);
 				continue;
@@ -450,7 +451,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 				elem_jexpr_mask |= UINT32_C(1) << k->slot;
 				continue;
 			}
-			if (sift_agg_cells_jexpr_inputs_ok(inner, (const Expr *) list_nth(x->jexpr, k->slot), lookup_dims))
+			if (sift_agg_cells_jexpr_inputs_ok(inner, (const Expr *) list_nth(x->jexpr, k->slot), lookup_dims, &key_lookup_dims))
 			{
 				ext_jexpr_mask |= UINT32_C(1) << k->slot;
 				continue;
@@ -470,7 +471,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 		else if (allow_ext && k->src == SAGG_SRC_DIM && ((lookup_dims >> k->dim) & 1) &&
 				 k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(inner, i) == NULL &&
 				 !sift_agg_key_generic(inner, k))
-			continue;
+			key_lookup_dims |= UINT32_C(1) << k->dim;
 		else if (k->src == SAGG_SRC_ATTR && k->scale == 0 &&
 				 (k->jleaf == 0 || (allow_ext && sift_agg_class(k->typid) == SAGG_C_TEXT)) &&
 				 !k->jtype && !k->jsonb_cast && !k->jmember && !k->jint && !sift_agg_key_generic(inner, k))
@@ -510,6 +511,7 @@ two_inner_ok(const SiftAggSpec *inner, int unused_left_dim, bool allow_vqual, bo
 		ext->elem_where_cols = other_cols;
 		ext->elem_notnull_cols = nn_cols;
 		ext->lookup_dims = lookup_dims;
+		sift_agg_two_classify_mapping_dim(ext, key_lookup_dims);
 		ext->mapped_raw_leaf = mapped_rcol >= 0 ? x->rcol[mapped_rcol].jleaf - 1 : -1;
 		ext->jexpr_mask = ext_jexpr_mask;
 		ext->derive_mask = ext_derive_mask;

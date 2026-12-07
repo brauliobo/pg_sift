@@ -333,14 +333,19 @@ sift_agg_cells_attr_input_ok(const SiftAggCol *k)
 }
 
 static bool
-two_lookup_input(const SiftAggCol *col, uint32 lookup_dims)
+two_key_input(const SiftAggCol *col, uint32 lookup_dims, uint32 *key_lookup_dims)
 {
-	return col->derive == 0 && col->src == SAGG_SRC_DIM && ((lookup_dims >> col->dim) & 1) &&
-		col->slot >= 0 && col->slot < SIFT_STAR_MAX_PAY;
+	if (col->derive == 0 && col->src == SAGG_SRC_DIM && ((lookup_dims >> col->dim) & 1) &&
+		col->slot >= 0 && col->slot < SIFT_STAR_MAX_PAY)
+	{
+		*key_lookup_dims |= UINT32_C(1) << col->dim;
+		return true;
+	}
+	return sift_agg_cells_attr_input_ok(col);
 }
 
 bool
-sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, uint32 lookup_dims)
+sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, uint32 lookup_dims, uint32 *key_lookup_dims)
 {
 	const SiftAggExt *x = spec->ext;
 	List	   *vars;
@@ -361,7 +366,7 @@ sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, uint32 l
 			break;
 		}
 		rc = &x->rcol[v->varattno - 1];
-		if (!two_lookup_input(rc, lookup_dims) && !sift_agg_cells_attr_input_ok(rc))
+		if (!two_key_input(rc, lookup_dims, key_lookup_dims))
 		{
 			ok = false;
 			break;
@@ -372,7 +377,7 @@ sift_agg_cells_jexpr_inputs_ok(const SiftAggSpec *spec, const Expr *je, uint32 l
 }
 
 bool
-sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint32 lookup_dims)
+sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint32 lookup_dims, uint32 *key_lookup_dims)
 {
 	const SiftAggDerive *d = &spec->derive[k];
 	SiftAggPgItem it;
@@ -386,7 +391,7 @@ sift_agg_cells_derive_inputs_ok(const SiftAggSpec *spec, int k, uint32 lookup_di
 	{
 		const SiftAggCol *rc = &it.col[c];
 
-		if (!two_lookup_input(rc, lookup_dims) && !sift_agg_cells_attr_input_ok(rc))
+		if (!two_key_input(rc, lookup_dims, key_lookup_dims))
 			return false;
 	}
 	return true;

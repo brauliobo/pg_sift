@@ -19,7 +19,7 @@ typedef struct SiftDerivedListBuildView
 } SiftDerivedListBuildView;
 
 extern SiftDerivedListBuildView sift_derived_list_prepare(Relation index);
-extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const uint16 *sort_cols, int nsort, const struct SiftPreaggDecl *decl, const SiftDerivedListBuildView *view);
+extern SiftDerivedListBuild *sift_derived_list_begin(Relation index, int ncols, const struct SiftPreaggDecl *decl, const SiftDerivedListBuildView *view, const uint8 *int_card, const SiftRows *rows);
 extern void sift_derived_list_add(SiftDerivedListBuild *b, uint32 g, const SiftColIn *cols, int nrows, const SiftDictEnc *const *dicts, uint64 bytes);
 extern void *sift_derived_list_finish(SiftDerivedListBuild *b, uint32 ng, uint64 *len);
 extern void sift_derived_list_abort(SiftDerivedListBuild *b);

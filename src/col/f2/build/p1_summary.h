@@ -111,6 +111,7 @@ typedef struct SiftBuildSharedCodecs
 	int			npromo;
 	SiftPartCodecs *codecs;
 	uint8	   *f8_codec;
+	uint8	   *int_card;
 	bool		has_preagg_plan;
 	SiftPreaggPlan preagg_plan;
 	uint64		point_dir_colmask;
