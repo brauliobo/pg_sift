@@ -86,7 +86,7 @@ SELECT n, answer('du_h', q) = answer('du_i', q) AS same, ran('du_i', q) AS uses_
   5 | t    | t
   6 | t    | t
   7 | t    | t
-  8 | t    | t
+  8 | t    | f
   9 | t    | t
  10 | t    | t
  11 | t    | t

@@ -62,6 +62,8 @@ extern Expr *sift_agg_unnest_elem_qual(const AggPlan *p, Node *clause);
 extern Expr *sift_agg_unnest_exists_qual(const AggPlan *p, Node *clause);
 /* n is the jsonb value of the members of jsonb_each, which is never NULL (a JSON null is the jsonb 'null') */
 extern bool sift_agg_each_value(const AggPlan *p, const Node *n);
+/* e reads the value of jsonb_each with the same read and type that the element already decodes unconditionally */
+extern bool sift_agg_each_value_read(const AggPlan *p, const Expr *e);
 /* the column of the element that is the kind of that value (SIFT_ELEM_KIND_VALUE or _JNULL) the leaf of the map gives, added at its first read; -1 when n is not the value or there is no room */
 extern int	sift_agg_each_kind_slot(AggPlan *p, const Node *n);
 /* the type of the JSON value of a jsonb: of its scalar, else jbvArray or jbvObject */

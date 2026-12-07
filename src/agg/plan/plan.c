@@ -823,6 +823,7 @@ group_agg_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *output_rel
 
 	if (IS_DUMMY_REL(input_rel))
 		return;
+	sift_agg_note_normal(output_rel);
 	if (input_rel->reloptkind == RELOPT_JOINREL)
 	{
 		group_exprs = sift_agg_group_exprs_of(root);

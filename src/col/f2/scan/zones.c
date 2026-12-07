@@ -25,7 +25,7 @@ table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint
 	const int	head = z->range_head - 1;
 	const int	leaf = phys != NULL ? phys[head] : head;
 	const SiftRangeZone *range = leaf >= 0 ? sift_f2_pin_range_zone(rel, pin, g, leaf, z->range_type) : NULL;
-	const SiftColDef d = {.store = SIFT_COLS_INT,.parent = -1};
+	const SiftColDef d = {.store = SIFT_COLS_INT,.type = SIFT_COLT_INT8,.parent = -1};
 
 	if (range == NULL)
 		return true;

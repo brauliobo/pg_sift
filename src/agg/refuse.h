@@ -72,6 +72,8 @@ extern void sift_agg_arm_used(int level, const char *arm);
 extern void sift_agg_arm_cost_note(const char *arm, double scan, const char *note);
 /* the cheapest path of rel that no arm of the aggregate added, once a LIMIT stops it after k rows (k < 0: all of them); -1: none */
 extern double sift_agg_normal_cost(const RelOptInfo *rel, double k);
+/* snapshot the cheapest normal path of rel before aggregate/scope paths added to it can evict it */
+extern void sift_agg_note_normal(const RelOptInfo *rel);
 extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char *detail);
 /* the same for the scan of a table of rows rows: its reason outranks a later reason about a smaller one, and the cost of the scans of smaller tables the arm priced (rows: those of priced_spill) */
 extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
@@ -80,6 +82,8 @@ extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const
 extern void *sift_agg_arms_save(void);
 extern void sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost);
 extern bool sift_agg_arms_noted(void);
+/* true when p is a Sift Aggregate candidate path (CustomPath with sift_is_agg_path, optionally under Projection/Gather) */
+extern bool sift_agg_path_is_agg(const Path *p);
 extern int	sift_agg_refuse_enter_level(int level);
 extern void sift_agg_refuse_leave_level(int prev);
 

@@ -671,6 +671,17 @@ sift_agg_each_value(const AggPlan *p, const Node *n)
 	return p->elem_stream == 0 && p->xseed->elem.fn == SAGG_E_EACH && is_value_var(p, n, JSONBOID);
 }
 
+bool
+sift_agg_each_value_read(const AggPlan *p, const Expr *e)
+{
+	const SiftAggXElem *el = p->xseed != NULL ? sift_agg_ext_stream(p->xseed, p->elem_stream) : NULL;
+	const Var  *v = (const Var *) e;
+
+	return p->elem_rel != NULL && el != NULL && el->fn >= SAGG_E_EACH && el->vread != SAGG_V_NONE &&
+		(!IsA(e, Var) || v->varattno == 2) &&
+		value_read(p, e) == el->vread && exprType((const Node *) e) == el->col_type[1];
+}
+
 int
 sift_agg_each_kind_slot(AggPlan *p, const Node *n)
 {

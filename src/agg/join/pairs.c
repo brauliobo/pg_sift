@@ -93,9 +93,11 @@ pair_column(PairCtx *c, Node *n)
 	Var		   *nv;
 	int			i;
 
-	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && (!(IsA(src, FuncExpr) || IsA(src, OpExpr) || IsA(src, CoerceViaIO)) || !contain_var_clause(src)))
+	const bool	each_read = sift_agg_each_value_read(c->p, (const Expr *) src);
+
+	if (!IsA(src, Var) && !sift_agg_placeholder_below_join(src) && !each_read && (!(IsA(src, FuncExpr) || IsA(src, OpExpr) || IsA(src, CoerceViaIO)) || !contain_var_clause(src)))
 		return NULL;
-	if (c->in_short > 0 && !IsA(src, Var) && !sift_agg_placeholder_below_join(src) && agg_node_may_raise(src))
+	if (c->in_short > 0 && !IsA(src, Var) && !sift_agg_placeholder_below_join(src) && !each_read && agg_node_may_raise(src))
 		return NULL;
 	if ((i = pair_col(c->p, src)) < 0)
 		return NULL;

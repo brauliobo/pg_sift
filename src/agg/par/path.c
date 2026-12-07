@@ -470,12 +470,15 @@ unnest_threads_wanted(const SiftAggSpec *spec)
 	return true;
 }
 
-/* The compute threads of the backend take the scan: a shape they run, and the granules that are worth their start */
+/* The compute threads of the backend take the scan: a shape they run, a store with morsels, and the granules that are worth their start */
 static bool
 threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
+	const SiftStoreOps *ops = spec->nparts == 0 ? sift_store_ops_for_oid(spec->relid, spec->is_table) : NULL;
 	const double granules = sift_agg_granule_rows(root, rel, spec, groups) / GRANULE_ROWS;
 
+	if (ops == NULL || ops->order == NULL || !(ops->order->rows_serves & SIFT_ROWS_MORSELS))
+		return false;
 	return (sift_agg_pin_wanted(spec) && granules >= 2.0) ||
 		((sift_agg_par_wanted(spec) || unnest_threads_wanted(spec)) && granules >= SIFT_PAR_ITEMS_MIN);
 }

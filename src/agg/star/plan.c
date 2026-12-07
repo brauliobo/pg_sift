@@ -379,7 +379,7 @@ dims_dominated(PlannerInfo *root, const RelOptInfo *fact, const StarDim *dims, i
 	for (int d = 0; d < nd; d++)
 		reads += sift_agg_dim_cost(root, dims[d].path, fact);
 	foreach_ptr(Path, p, output_rel->pathlist)
-		if (!sift_path_disabled(p) &&
+		if (!sift_path_disabled(p) && !(sift_agg_arms_noted() && sift_agg_path_is_agg(p)) &&
 			p->total_cost <= reads && pathkeys_contained_in(root->query_pathkeys, p->pathkeys))
 			return true;
 	return false;

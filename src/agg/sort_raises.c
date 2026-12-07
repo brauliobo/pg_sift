@@ -93,6 +93,11 @@ agg_fn_raises(Oid fid)
 {
 	static const Oid safe[] = {F_COUNT_, F_COUNT_ANY, F_BOOL_AND, F_BOOL_OR, F_EVERY, F_ROW_NUMBER, F_RANK_, F_DENSE_RANK_, F_PERCENT_RANK_, F_CUME_DIST_,
 		F_SUM_INT2, F_SUM_INT4, F_SUM_INT8, F_AVG_INT2, F_AVG_INT4, F_AVG_INT8,
+		F_STDDEV_INT2, F_STDDEV_INT4, F_STDDEV_INT8, F_STDDEV_SAMP_INT2, F_STDDEV_SAMP_INT4, F_STDDEV_SAMP_INT8,
+		F_STDDEV_POP_INT2, F_STDDEV_POP_INT4, F_STDDEV_POP_INT8,
+		F_VARIANCE_INT2, F_VARIANCE_INT4, F_VARIANCE_INT8, F_VAR_SAMP_INT2, F_VAR_SAMP_INT4, F_VAR_SAMP_INT8,
+		F_VAR_POP_INT2, F_VAR_POP_INT4, F_VAR_POP_INT8,
+		F_ARRAY_AGG_ANYNONARRAY, F_STRING_AGG_TEXT_TEXT, F_STRING_AGG_BYTEA_BYTEA, F_MODE,
 		F_MIN_INT2, F_MIN_INT4, F_MIN_INT8, F_MIN_OID, F_MIN_FLOAT4, F_MIN_FLOAT8, F_MIN_NUMERIC, F_MIN_DATE, F_MIN_TIME, F_MIN_TIMETZ, F_MIN_TIMESTAMP,
 		F_MIN_TIMESTAMPTZ, F_MIN_INTERVAL, F_MIN_MONEY, F_MIN_TEXT, F_MIN_BPCHAR, F_MIN_TID, F_MIN_INET, F_MIN_PG_LSN, F_MIN_XID8,
 		F_MAX_INT2, F_MAX_INT4, F_MAX_INT8, F_MAX_OID, F_MAX_FLOAT4, F_MAX_FLOAT8, F_MAX_NUMERIC, F_MAX_DATE, F_MAX_TIME, F_MAX_TIMETZ, F_MAX_TIMESTAMP,
@@ -110,7 +115,7 @@ agg_aggref_raises(const Aggref *a)
 {
 	const Node *arg = list_length(a->args) == 1 ? (Node *) linitial_node(TargetEntry, a->args)->expr : NULL;
 
-	if (a->aggkind != AGGKIND_NORMAL || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args))
+	if ((a->aggkind != AGGKIND_NORMAL && a->aggdirectargs != NIL) || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args))
 		return true;
 	if (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC)
 		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
