@@ -753,14 +753,15 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 		}
 		if (s->n != h->nrows && s->n < sift_scope_min_slice_rows(h->nrows))
 			slice = SIFT_SCOPE_INLINE_SCAN;
-		if (b->spec.shape.ndsets > 0 || (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN))
-			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
 		if (s->n != h->nrows && slice != SIFT_SCOPE_INLINE_SCAN)
 		{
 			StringInfoData sb;
 			uint64		off = b->l0pool.len;
-			SiftScopeL0SliceEntry e = {gidx, s->n, 0, 0, thin.has_time ? thin.time_min : 0, thin.has_time ? thin.time_max : 0};
+			SiftScopeL0SliceEntry e = {gidx, s->n, 0, 0, 0, 0};
 
+			sift_scube_add_rows(&thin, &rows, s->rows, s->n, map, b->spec.bin_cut);
+			e.time_min = thin.has_time ? thin.time_min : 0;
+			e.time_max = thin.has_time ? thin.time_max : 0;
 			initStringInfo(&sb);
 			sift_scube_write(&sb, &thin);
 			e.cube_off = (uint32) off;
@@ -776,39 +777,7 @@ granule_cut(SiftScopeBuild *b, const SiftScopeGranSource *src, uint32 gidx, cons
 			b->slices[b->nslices++] = e;
 			slice = b->spec.slice_base + b->nslices - 1;
 		}
-		if (b->spec.shape.ndsets == 0)
-			sift_sbld_l1_push_rows(b, k, &rows, s->rows, s->n, map);
-		else
-		{
-			if (has_time(b))
-			{
-				if (!roll_day_to_month(b))
-					sift_smonth_add_rows(&tm, b->spec.shape, &rows, s->rows, s->n, map, b->spec.bin_cut);
-				else if (thin.has_time && (!sift_day_time_ok(thin.time_min) || !sift_day_time_ok(thin.time_max)))
-				{
-					for (uint32 ri = 0; ri < s->n; ri++)
-					{
-						uint32		row = s->rows[ri];
-
-						if ((rows.time_null == NULL || !rows.time_null[row]) && !sift_day_time_ok(rows.time[row]))
-						{
-							sift_smonth_add_rows(&k->l1_months, b->spec.shape, &rows, &row, 1, map, b->spec.bin_cut);
-							sift_mmap_add(&k->mmap, sift_scope_month_of(rows.time[row]), k->narrivals);
-						}
-					}
-				}
-				sift_sday_add_rows(&td, b->spec.shape, &rows, s->rows, s->n, map, b->spec.bin_cut);
-			}
-			sift_scube_merge(&k->l1_all, &thin, NULL);
-			if (!roll_day_to_month(b))
-			{
-				sift_smonth_merge(&k->l1_months, b->spec.shape, &tm, NULL);
-				months_note(k, &tm, k->narrivals);
-			}
-			else
-				months_note_days(k, &td, k->narrivals);
-			sift_sday_merge(&k->l1_days, b->spec.shape, &td, NULL);
-		}
+		sift_sbld_l1_push_rows(b, k, &rows, s->rows, s->n, map);
 		for (uint32 i = 0; i < s->n; i++)
 		{
 			uint32		r = s->rows[i];

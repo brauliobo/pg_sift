@@ -505,7 +505,16 @@ disk_append_head(void *ctx, BlockNumber head, BlockNumber dir_head, SiftColDelta
 
 static BlockNumber sift_cddir_io_newest_data(Relation rel, uint32 part_id, BlockNumber dir_head);
 static BlockNumber sift_cddir_io_promote(Relation rel, uint32 part_id, BlockNumber data_head, int npages);
-static BlockNumber sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n, BlockNumber **created_out, int *ncreated_out, bool *superseded);
+static BlockNumber sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n, bool cow, BlockNumber **created_out, int *ncreated_out, bool *superseded);
+
+static bool
+disk_has_alloc(const SiftColDeltaDiskChain *d, BlockNumber blk)
+{
+	for (int i = 0; i < d->nalloc; i++)
+		if (d->alloc_blks[i] == blk)
+			return true;
+	return false;
+}
 
 static BlockNumber
 disk_dir_data_head(void *ctx, BlockNumber dir_head)
@@ -550,7 +559,7 @@ disk_dir_add(void *ctx, BlockNumber dir_head, const BlockNumber *blks, const Sif
 	BlockNumber new_head;
 
 	sift_newlog_end(&d->new_pages);
-	new_head = sift_cddir_io_add(d->rel, (uint32) d->entry->part_id, dir_head, blks, parts, n, &created, &ncreated, &superseded);
+	new_head = sift_cddir_io_add(d->rel, (uint32) d->entry->part_id, dir_head, blks, parts, n, !disk_has_alloc(d, dir_head), &created, &ncreated, &superseded);
 	for (int i = 0; i < ncreated; i++)
 		disk_track_blk(&d->alloc_blks, &d->nalloc, &d->alloc_cap, created[i]);
 	if (created != NULL)
@@ -677,14 +686,14 @@ parts_xid_range(const SiftColDeltaBatch *parts, int n, FullTransactionId *lo, Fu
 }
 
 /*
- * Copy-on-write directory growth: if dir_head has room for fit > 0 entries, clone dir_head + fit into a new directory page without touching live dir_head; any remaining entries form
- * overflow directory pages chaining onto the new head. The caller tracks all newly allocated blocks in alloc_blks and releases superseded dir_head only when the manifest anchor commits.
+ * Copy-on-write directory growth: if dir_head is already published (cow) and has room for fit > 0 entries, clone dir_head + fit into a new directory page without touching live dir_head;
+ * if dir_head is still unpublished in this chain (!cow), append fit entries to it in place. Any remaining entries form overflow directory pages chaining onto the head.
  */
 static BlockNumber
-sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n,
+sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const BlockNumber *blks, const SiftColDeltaBatch *parts, int n, bool cow,
 				  BlockNumber **created_out, int *ncreated_out, bool *superseded)
 {
-	Buffer		buf = dir_buffer(rel, dir_head, part_id, BUFFER_LOCK_SHARE);
+	Buffer		buf = dir_buffer(rel, dir_head, part_id, cow ? BUFFER_LOCK_SHARE : BUFFER_LOCK_EXCLUSIVE);
 	const char *pg = (const char *) BufferGetPage(buf);
 	const char *why = sift_cddir_page_check(pg);
 	SiftColDeltaDirHdr old_h;
@@ -704,27 +713,39 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	}
 	old_h = *sift_cddir_page_hdr(pg);
 	fit = Min(n, SIFT_CDDIR_MAX_ENTRIES - (int) old_h.nentries);
-	if (fit > 0)
-	{
-		/* check-memory: allow old_h.nentries + fit <= SIFT_CDDIR_MAX_ENTRIES (at most one directory page) */
-		cow_ents = palloc((Size) (old_h.nentries + fit) * sizeof(SiftColDeltaDirEntry));
-		memcpy(cow_ents, sift_cddir_page_entries(pg), (Size) old_h.nentries * sizeof(SiftColDeltaDirEntry));
-	}
-	UnlockReleaseBuffer(buf);
-	total = old_h.total_delta_pages;
-	*superseded = fit > 0;
 	ents = palloc(Max(n, 1) * sizeof(SiftColDeltaDirEntry));
 	for (int i = 0; i < n; i++)
 		ents[i] = sift_cddir_entry_of_batch(blks[i], &parts[i]);
-	if (fit > 0)
-		memcpy(cow_ents + old_h.nentries, ents, (Size) fit * sizeof(SiftColDeltaDirEntry));
+	if (fit > 0 && !cow)
+	{
+		SiftXlog	x = sift_xlog_start(rel);
+		Page		page = sift_xlog_register(&x, buf, 0);
+
+		for (int i = 0; i < fit; i++)
+			SIFT_INVARIANT(sift_cddir_page_add(page, &ents[i], parts[i].min_xid, parts[i].max_xid), "an entry that fit the unpublished directory page did not");
+		sift_xlog_done(&x);
+		*superseded = false;
+	}
+	else
+	{
+		if (fit > 0)
+		{
+			/* check-memory: allow old_h.nentries + fit <= SIFT_CDDIR_MAX_ENTRIES (at most one directory page) */
+			cow_ents = palloc((Size) (old_h.nentries + fit) * sizeof(SiftColDeltaDirEntry));
+			memcpy(cow_ents, sift_cddir_page_entries(pg), (Size) old_h.nentries * sizeof(SiftColDeltaDirEntry));
+			memcpy(cow_ents + old_h.nentries, ents, (Size) fit * sizeof(SiftColDeltaDirEntry));
+		}
+		UnlockReleaseBuffer(buf);
+		*superseded = fit > 0;
+	}
+	total = old_h.total_delta_pages + (fit > 0 && !cow ? (uint32) fit : 0);
 	PG_TRY();
 	{
 		BlockNumber *c_blks = NULL;
 		int			c_n = 0,
 					c_cap = 0;
 
-		if (fit > 0)
+		if (fit > 0 && cow)
 		{
 			FullTransactionId lo,
 						hi;

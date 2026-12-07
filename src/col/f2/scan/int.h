@@ -185,6 +185,8 @@ extern uint32 sift_f2_filter_chunks(Relation rel, F2Scan *s, uint32 g, SiftLazyG
 /* col/f2/scan/zones.c: the leaves the zone tests of the scan read are set in leaves (the patches of a column delta on them are exceptions of their zones); granule g of the pinned part, of nrows rows, holds no row that passes one of the zone tests of the scan */
 extern void sift_f2_zones_leaves(const F2Scan *s, bool *leaves);
 extern bool sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc);
+extern bool sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
+									   const SiftVariantExcSummary *exc, int nexc);
 
 /* col/f2/scan/verdict.c */
 extern Verdict sift_f2_heap_verdict(const F2Scan *s, const bool *decided);

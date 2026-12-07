@@ -337,7 +337,7 @@ slice_rows(Sink *s, int nrows, int left)
 	Size		held = sift_epoch_sink_held(&s->es);
 	int			row_cap = sift_rowbuf_row_cap();
 
-	if (!s->cut_deferred && held == 0 && !granule_sliced(s, nrows))
+	if (!s->cut_deferred && !granule_sliced(s, nrows))
 		return Min(left, row_cap);
 	Size		used = sift_mem_used(s->mem);
 	Size		limit = s->cut_deferred ? s->mem->budget : s->flush_bytes;

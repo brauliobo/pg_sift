@@ -42,44 +42,82 @@ table_range_admits(Relation rel, SiftF2PartPin *pin, const SiftColPrune *z, uint
 	return true;
 }
 
-bool
-sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc,
-					const int16 *phys)
+typedef struct ZoneSrc
+{
+	Relation	rel;
+	SiftF2PartPin *pin;
+	const SiftPart *part;
+	const SiftSecDirEntry *zs;
+} ZoneSrc;
+
+static bool
+read_zone(const ZoneSrc *src, int leaf, uint32 g, SiftZone *out)
+{
+	if (leaf < 0)
+		return false;
+	if (src->pin != NULL)
+	{
+		const SiftZone *zones = sift_f2_pin_zones(src->rel, src->pin, leaf);
+
+		if (zones == NULL)
+			return false;
+		*out = zones[g];
+		return true;
+	}
+	if (src->zs == NULL || (uint32) leaf >= src->part->hdr.ncols ||
+		src->zs->len != (uint64) src->part->hdr.ncols * src->part->hdr.ngranules * sizeof(SiftZone))
+		return false;
+	sift_part_read_section_bytes(src->rel, src->part, src->zs, ((uint64) leaf * src->part->hdr.ngranules + g) * sizeof(SiftZone), sizeof(SiftZone), out);
+	return true;
+}
+
+static bool
+zone_admits(const ZoneSrc *src, const struct SiftColSchema *schema, const SiftColPrune *z, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc,
+			const int16 *phys)
 {
 	if (z->sip != NULL || z->set != NULL)
 	{
 		const int	leaf = phys != NULL ? phys[z->key_col] : z->key_col;
-		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
+		SiftZone	zv;
 
-		if (zones != NULL && !sift_f2_exc_has(exc, nexc, g, leaf) && sift_zone_has_int_range(&zones[g]) &&
-			!(z->sip != NULL ? sift_sip_probe_granule(z->sip, zones[g].min, zones[g].max, z->sip_stats) : sift_set_meets_i64(z->set, z->nset, zones[g].min, zones[g].max)))
+		if (read_zone(src, leaf, g, &zv) && !sift_f2_exc_has(exc, nexc, g, leaf) && sift_zone_has_int_range(&zv) &&
+			!(z->sip != NULL ? sift_sip_probe_granule(z->sip, zv.min, zv.max, z->sip_stats) : sift_set_meets_i64(z->set, z->nset, zv.min, zv.max)))
 			return false;
 	}
 	if (z->range_head > 0)
-		return table_range_admits(rel, pin, z, g, nrows, phys);
+		return src->pin != NULL ? table_range_admits(src->rel, src->pin, z, g, nrows, phys) : true;
 	for (int k = 0; k < z->npreds; k++)
 	{
 		const SiftColPred *p = &z->preds[k];
 		const int	leaf = phys != NULL ? phys[p->col] : p->col;
-		const SiftZone *zones = leaf >= 0 ? sift_f2_pin_zones(rel, pin, leaf) : NULL;
-
 		const SiftColDef *def = &schema->cols[p->col];
+		SiftZone	zv;
+		bool		has_z = read_zone(src, leaf, g, &zv);
 
-		if (zones != NULL && sift_col_def_range_lane(def) && zones[g].nnull > 0)
+		if (has_z && sift_col_def_range_lane(def) && zv.nnull > 0)
 		{
 			const int	head = phys != NULL ? phys[p->col - def->lane] : leaf - def->lane;
-			const SiftZone *heads = head >= 0 ? sift_f2_pin_zones(rel, pin, head) : NULL;
+			SiftZone	hv;
 
-			if (heads == NULL || zones[g].nnull > heads[g].nnull)
+			if (!read_zone(src, head, g, &hv) || zv.nnull > hv.nnull)
 				continue;
 		}
-		if (zones != NULL && sift_f2_zone_verdict(&schema->cols[p->col], p, &zones[g], nrows, sift_f2_exc_has(exc, nexc, g, leaf), NULL) == Z_NONE)
+		if (has_z && sift_f2_zone_verdict(&schema->cols[p->col], p, &zv, nrows, sift_f2_exc_has(exc, nexc, g, leaf), NULL) == Z_NONE)
 			return false;
 	}
 	for (int i = 0; i < z->nkids; i++)
-		if (sift_f2_zone_admits(rel, schema, pin, &z->kids[i], g, nrows, exc, nexc, phys) == z->any)
+		if (zone_admits(src, schema, &z->kids[i], g, nrows, exc, nexc, phys) == z->any)
 			return z->any;
 	return !z->any || z->nkids == 0;
+}
+
+bool
+sift_f2_zone_admits(Relation rel, const struct SiftColSchema *schema, SiftF2PartPin *pin, const SiftColPrune *z, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc,
+					const int16 *phys)
+{
+	const ZoneSrc src = {.rel = rel,.pin = pin};
+
+	return zone_admits(&src, schema, z, g, nrows, exc, nexc, phys);
 }
 
 static void
@@ -106,8 +144,22 @@ sift_f2_zones_leaves(const F2Scan *s, bool *leaves)
 bool
 sift_f2_zones_exclude(Relation rel, const F2Scan *s, const SiftColSchema *schema, SiftF2PartPin *pin, uint32 g, uint32 nrows, const SiftVariantExcSummary *exc, int nexc)
 {
+	const ZoneSrc src = {.rel = rel,.pin = pin};
+
 	for (int i = 0; i < s->nzones; i++)
-		if (!sift_f2_zone_admits(rel, schema, pin, &s->zones[i], g, nrows, exc, nexc, NULL))
+		if (!zone_admits(&src, schema, &s->zones[i], g, nrows, exc, nexc, NULL))
+			return true;
+	return false;
+}
+
+bool
+sift_f2_zones_exclude_part(Relation rel, const F2Scan *s, const SiftColSchema *schema, const SiftPart *part, const SiftSecDirEntry *zs, uint32 g, uint32 nrows,
+						   const SiftVariantExcSummary *exc, int nexc)
+{
+	const ZoneSrc src = {.rel = rel,.part = part,.zs = zs};
+
+	for (int i = 0; i < s->nzones; i++)
+		if (!zone_admits(&src, schema, &s->zones[i], g, nrows, exc, nexc, NULL))
 			return true;
 	return false;
 }

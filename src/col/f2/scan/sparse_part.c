@@ -383,7 +383,7 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 	uint32		ng;
 	MemoryContext old;
 
-	if (s->router == NULL || d->ngranules == 0 || s->nzones > 0 || s->preloaded != NULL || s->cands != NULL ||
+	if (s->router == NULL || d->ngranules == 0 || s->preloaded != NULL || s->cands != NULL ||
 		(s->npreds == 0 && (s->part_dict_sink != NULL || s->zone_sink != NULL)) ||
 		(sift_cache_limit_bytes() > 0 && sift_f2_pin_is_cached(rel, sift_f2_store_open(rel), d)))
 		return false;
@@ -460,6 +460,17 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 						F2_GRANS(s, pruned_zone);
 						continue;
 					}
+				}
+			}
+			if (s->nzones > 0)
+			{
+				if (!exc_loaded)
+					ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
+				if (sift_f2_zones_exclude_part(rel, s, schema, part, zs, g, gds[i].nrows, exc, nexc))
+				{
+					F2_STAT(zone_skipped);
+					F2_GRANS(s, pruned_zone);
+					continue;
 				}
 			}
 			/* Cheap numeric/int/date/float predicates first; defer string/exc reads until needed. */
