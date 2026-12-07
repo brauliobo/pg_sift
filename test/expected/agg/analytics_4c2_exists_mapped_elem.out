@@ -834,4 +834,50 @@ SELECT name, parity_ok FROM pg_temp.check_case(
  4C-2_ranked_limit2_parity | t
 (1 row)
 
+-- Part B #4: EC-contradictory quals inside EXISTS (o.v = 1 AND o.v = 2) with a shared CTE SRF must not spuriously raise 22P02
+CREATE TEMP TABLE ev_4c2_ec (id int PRIMARY KEY, a int NOT NULL, items jsonb NOT NULL);
+INSERT INTO ev_4c2_ec SELECT g, 1 + (g % 4), jsonb_build_array(jsonb_build_object('k', 'k0', 'v', g::text)) FROM generate_series(1, 200) g;
+INSERT INTO ev_4c2_ec VALUES (99999, 2, jsonb_build_array(jsonb_build_object('k', 'k0', 'v', 'bad')));
+CREATE TEMP TABLE lm_4c2_ec (k text NOT NULL, m text NOT NULL);
+INSERT INTO lm_4c2_ec VALUES ('k0', 'k0');
+ANALYZE ev_4c2_ec, lm_4c2_ec;
+SELECT name, parity_ok FROM pg_temp.check_case(
+  '4C-2_exists_ec_contradictory_no_spurious_22p02',
+  $q$
+  WITH base_facts AS (
+    SELECT e.id, e.a, e.items
+    FROM ev_4c2_ec e
+    WHERE EXISTS (
+      SELECT 1
+      FROM LATERAL (
+        SELECT it.k, it.v
+        FROM jsonb_to_recordset(e.items) AS it(k text, v int)
+        WHERE it.v IS NOT NULL
+      ) o
+      LEFT JOIN LATERAL (
+        SELECT lm.m FROM lm_4c2_ec lm WHERE lm.k = o.k LIMIT 1
+      ) rm ON true
+      WHERE COALESCE(rm.m, o.k) = 'k0' AND o.v = 1 AND o.v = 2
+    )
+  )
+  SELECT bf.a, sum(o.v)::bigint AS sv
+  FROM base_facts bf
+  INNER JOIN LATERAL (
+    SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
+  ) o ON true
+  GROUP BY bf.a
+  UNION ALL
+  SELECT bf.a, count(*)::bigint
+  FROM base_facts bf
+  INNER JOIN LATERAL (
+    SELECT it.k, it.v FROM jsonb_to_recordset(bf.items) AS it(k text, v int) WHERE it.v IS NOT NULL
+  ) o ON true
+  GROUP BY bf.a
+  $q$, 0
+);
+                      name                      | parity_ok 
+------------------------------------------------+-----------
+ 4C-2_exists_ec_contradictory_no_spurious_22p02 | t
+(1 row)
+
 ROLLBACK;

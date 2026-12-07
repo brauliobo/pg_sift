@@ -17,6 +17,7 @@
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
+#include "utils/fmgrprotos.h"
 #include "utils/hsearch.h"
 #include "utils/lsyscache.h"
 #include "utils/timestamp.h"
@@ -133,7 +134,20 @@ interval_max_days(const Interval *v, int64 *days_out)
 }
 
 static bool
-series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d)
+ts_trunc_multi(Oid fn1, const Const *unit, const Const *d1, const Const *d2, const Node *step)
+{
+	const Datum ts1 = DirectFunctionCall2(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? timestamp_trunc : timestamptz_trunc,
+										  unit->constvalue, DirectFunctionCall1(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? date_timestamp : date_timestamptz, d1->constvalue));
+	const Datum ts2 = DirectFunctionCall2(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? timestamp_trunc : timestamptz_trunc,
+										  unit->constvalue, DirectFunctionCall1(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? date_timestamp : date_timestamptz, d2->constvalue));
+	const Datum nxt = DirectFunctionCall2(fn1 == F_DATE_TRUNC_TEXT_TIMESTAMP ? timestamp_pl_interval : timestamptz_pl_interval,
+										  ts1, ((const Const *) step)->constvalue);
+
+	return timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ts2)) <= 0;
+}
+
+static bool
+series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d, bool *multi_out)
 {
 	const Node *lo,
 			   *hi,
@@ -147,6 +161,8 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 
 	if (has_date_bounds != NULL)
 		*has_date_bounds = false;
+	if (multi_out != NULL)
+		*multi_out = false;
 	if (list_length(fn->args) < 2 || list_length(fn->args) > 3)
 		return false;
 	lo = (const Node *) linitial(fn->args);
@@ -162,24 +178,44 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 			return false;
 		if (cl->consttype == INT4OID && (cs == NULL || cs->consttype == INT4OID))
 		{
-			const int32 s = cs != NULL ? DatumGetInt32(cs->constvalue) : 1;
+			const int32 a = DatumGetInt32(cl->constvalue),
+						b = DatumGetInt32(ch->constvalue),
+						s = cs != NULL ? DatumGetInt32(cs->constvalue) : 1;
 
-			return s != 0 && (s > 0 ? DatumGetInt32(cl->constvalue) <= DatumGetInt32(ch->constvalue)
-									: DatumGetInt32(cl->constvalue) >= DatumGetInt32(ch->constvalue));
+			if (s == 0 || (s > 0 ? a > b : a < b))
+				return false;
+			if (multi_out != NULL)
+				*multi_out = s > 0 ? ((int64) b - (int64) a >= (int64) s) : ((int64) a - (int64) b >= -(int64) s);
+			return true;
 		}
 		if (cl->consttype == INT8OID && (cs == NULL || cs->consttype == INT8OID))
 		{
-			const int64 s = cs != NULL ? DatumGetInt64(cs->constvalue) : 1;
+			const int64 a = DatumGetInt64(cl->constvalue),
+						b = DatumGetInt64(ch->constvalue),
+						s = cs != NULL ? DatumGetInt64(cs->constvalue) : 1;
 
-			return s != 0 && (s > 0 ? DatumGetInt64(cl->constvalue) <= DatumGetInt64(ch->constvalue)
-									: DatumGetInt64(cl->constvalue) >= DatumGetInt64(ch->constvalue));
+			if (s == 0 || (s > 0 ? a > b : a < b))
+				return false;
+			if (multi_out != NULL)
+				*multi_out = s > 0 ? ((uint64) b - (uint64) a >= (uint64) s) : ((uint64) a - (uint64) b >= -(uint64) s);
+			return true;
 		}
 		if ((cl->consttype == TIMESTAMPOID || cl->consttype == TIMESTAMPTZOID) && cs != NULL && cs->consttype == INTERVALOID)
 		{
 			const int	ss = interval_sign(cs->constvalue);
 			const int	cmp = DatumGetInt32(DirectFunctionCall2(timestamp_cmp, cl->constvalue, ch->constvalue));
 
-			return ss != 0 && (ss > 0 ? cmp <= 0 : cmp >= 0);
+			if (ss == 0 || (ss > 0 ? cmp > 0 : cmp < 0))
+				return false;
+			if (multi_out != NULL && ss > 0 && !TIMESTAMP_NOT_FINITE(DatumGetTimestamp(cl->constvalue)) &&
+				!TIMESTAMP_NOT_FINITE(DatumGetTimestamp(ch->constvalue)) && !INTERVAL_NOT_FINITE(DatumGetIntervalP(cs->constvalue)))
+			{
+				const Datum nxt = DirectFunctionCall2(cl->consttype == TIMESTAMPOID ? timestamp_pl_interval : timestamptz_pl_interval,
+													  cl->constvalue, cs->constvalue);
+
+				*multi_out = timestamp_cmp_internal(DatumGetTimestamp(nxt), DatumGetTimestamp(ch->constvalue)) <= 0;
+			}
+			return true;
 		}
 		return false;
 	}
@@ -203,6 +239,8 @@ series_args_nonempty(const FuncExpr *fn, bool *has_date_bounds, DateADT *lo_d, D
 			*lo_d = a;
 			*hi_d = b;
 		}
+		if (multi_out != NULL)
+			*multi_out = ts_trunc_multi(fn1, u1, d1, d2, step);
 		return true;
 	}
 	return false;
@@ -270,7 +308,7 @@ series_rel_unpack(const Query *q, const List *outer_queries, Query **rq_out, Ind
 }
 
 static bool
-series_row_ok(const RangeTblFunction *rtf, Index r1, const List *row, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d)
+series_row_ok(const RangeTblFunction *rtf, Index r1, const List *row, bool *has_date_bounds, DateADT *lo_d, DateADT *hi_d, bool *multi_out)
 {
 	SeriesVarCtx ctx = {.varno = r1,.row = row,.ok = true};
 	Node	   *fexpr = series_subst_mutator(rtf->funcexpr, &ctx);
@@ -285,24 +323,39 @@ series_row_ok(const RangeTblFunction *rtf, Index r1, const List *row, bool *has_
 	is_gs = get_func_namespace(fn->funcid) == PG_CATALOG_NAMESPACE && name != NULL && strcmp(name, "generate_series") == 0;
 	if (name != NULL)
 		pfree(name);
-	return is_gs && series_args_nonempty(fn, has_date_bounds, lo_d, hi_d);
+	return is_gs && series_args_nonempty(fn, has_date_bounds, lo_d, hi_d, multi_out);
 }
 
 bool
-sift_cte_series_nonempty(const Query *q, const List *outer_queries)
+sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi)
 {
 	Query	   *rq;
 	Index		r1,
 				r2;
 	const RangeTblEntry *rte1;
 	const RangeTblFunction *rtf;
+	int			total = 0;
 
 	if (!series_rel_unpack(q, outer_queries, &rq, &r1, &r2, &rte1, &rtf))
 		return false;
 	foreach_node(List, row, rte1->values_lists)
-		if (series_row_ok(rtf, r1, row, NULL, NULL, NULL))
-			return true;
-	return false;
+	{
+		bool		row_multi = false;
+
+		if (series_row_ok(rtf, r1, row, NULL, NULL, NULL, &row_multi))
+		{
+			if (!need_multi)
+				return true;
+			total += row_multi ? 2 : 1;
+		}
+	}
+	return need_multi && total >= 2;
+}
+
+bool
+sift_cte_series_nonempty(const Query *q, const List *outer_queries)
+{
+	return sift_cte_series_nonempty_ex(q, outer_queries, false);
 }
 
 static bool
@@ -370,7 +423,7 @@ sift_cte_series_query_safe(const Query *q, const List *outer_queries)
 		DateADT		lo_d = 0,
 					hi_d = 0;
 
-		if (!series_row_ok(rtf, r1, row, &has_date_bounds, &lo_d, &hi_d) || !has_date_bounds)
+		if (!series_row_ok(rtf, r1, row, &has_date_bounds, &lo_d, &hi_d, NULL) || !has_date_bounds)
 			return false;
 		foreach_node(TargetEntry, te, rq->targetList)
 		{
@@ -384,116 +437,75 @@ sift_cte_series_query_safe(const Query *q, const List *outer_queries)
 	return true;
 }
 
-bool
-sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n)
-{
-	List	   *cur_stack = list_copy(stack);
-	bool		ok = false;
-
-	for (int hop = 0; hop < 64 && n != NULL && IsA(n, RangeTblRef); hop++)
-	{
-		const int	rti = ((const RangeTblRef *) n)->rtindex;
-		const RangeTblEntry *rte;
-
-		if (rti < 1 || rti > list_length(q->rtable))
-			break;
-		rte = rt_fetch(rti, q->rtable);
-		if (rte->rtekind == RTE_VALUES)
-		{
-			ok = rte->values_lists != NIL;
-			break;
-		}
-		if (rte->rtekind == RTE_SUBQUERY)
-		{
-			q = rte->subquery;
-			cur_stack = lcons(unconstify(Query *, q), cur_stack);
-		}
-		else if (rte->rtekind == RTE_CTE && !rte->self_reference && (int) rte->ctelevelsup < list_length(cur_stack))
-		{
-			const int	idx = (int) rte->ctelevelsup;
-			const Query *owner = list_nth_node(Query, cur_stack, idx);
-			const CommonTableExpr *cte = NULL;
-			List	   *next_stack;
-
-			foreach_node(CommonTableExpr, c, owner->cteList)
-				if (strcmp(c->ctename, rte->ctename) == 0 && !c->cterecursive && IsA(c->ctequery, Query))
-				{
-					cte = c;
-					break;
-				}
-			if (cte == NULL)
-				break;
-			q = castNode(Query, cte->ctequery);
-			next_stack = lcons(unconstify(Query *, q), list_copy_tail(cur_stack, idx));
-			list_free(cur_stack);
-			cur_stack = next_stack;
-		}
-		else
-			break;
-		if (q->commandType != CMD_SELECT || q->setOperations != NULL || q->limitCount != NULL ||
-			q->limitOffset != NULL || q->havingQual != NULL || q->jointree == NULL ||
-			q->jointree->quals != NULL)
-			break;
-		if (q->hasTargetSRFs)
-		{
-			List	   *outer = list_copy_tail(cur_stack, 1);
-
-			ok = sift_cte_target_series_nonempty(q, outer);
-			list_free(outer);
-			break;
-		}
-		if (list_length(q->jointree->fromlist) != 1 || IsA(linitial(q->jointree->fromlist), JoinExpr))
-		{
-			List	   *outer = list_copy_tail(cur_stack, 1);
-
-			ok = sift_cte_series_nonempty(q, outer);
-			list_free(outer);
-			break;
-		}
-		n = linitial(q->jointree->fromlist);
-	}
-	list_free(cur_stack);
-	return ok;
-}
-
-bool
-sift_cte_left_join_quals_ok(const JoinExpr *j)
-{
-	Relids		lrels;
-	Relids		rrels;
-	bool		ok = true;
-
-	if (j->quals == NULL)
-		return true;
-	lrels = get_relids_in_jointree(j->larg, true, true);
-	rrels = get_relids_in_jointree(j->rarg, true, true);
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
-	{
-		Relids		vnos = pull_varnos(NULL, c);
-
-		ok &= bms_overlap(vnos, lrels) && bms_overlap(vnos, rrels);
-		bms_free(vnos);
-	}
-	bms_free(lrels);
-	bms_free(rrels);
-	return ok;
-}
-
-static bool
-quals_have_vars(Node *quals, bool level0_only)
-{
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
-		if (IsA(c, Const) ? (((const Const *) c)->constisnull || !DatumGetBool(((const Const *) c)->constvalue))
-						  : (level0_only ? !contain_vars_of_level(c, 0) : !contain_var_clause(c)))
-			return false;
-	return true;
-}
-
 static bool
 window_quals_safe(Node *quals)
 {
 	return !agg_node_has_outer_ref(quals, 0) && !sift_cte_planner_replaces(quals, NULL) &&
-		!contain_volatile_functions(quals) && quals_have_vars(quals, false);
+		!contain_volatile_functions(quals) && sift_cte_quals_ec_safe(quals, false, false, true);
+}
+
+static bool
+window_qual_cols_distinct(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
+						  int from_wrap, int nwrap, const Query *win_sub, Bitmapset **seen_atts, List **seen_exprs)
+{
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) quals))
+	{
+		List	   *vars;
+		Var		   *v;
+		Bitmapset  *cur;
+
+		if (IsA(c, Const))
+			continue;
+		vars = pull_var_clause(c, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+		if (list_length(vars) != 1)
+			return (list_free(vars), false);
+		v = linitial_node(Var, vars);
+		list_free(vars);
+		if (v->varlevelsup != 0 || v->varno != rti || v->varattno <= 0)
+			return false;
+		cur = bms_make_singleton(v->varattno);
+		for (int i = from_wrap; i < nwrap; i++)
+		{
+			Bitmapset  *next = NULL;
+			int			att = -1;
+
+			while ((att = bms_next_member(cur, att)) >= 0)
+			{
+				const TargetEntry *te = get_tle_by_resno(wraps[i]->targetList, (AttrNumber) att);
+				List	   *wvars = te != NULL && !te->resjunk ? pull_var_clause((Node *) te->expr, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS) : NIL;
+
+				if (wvars == NIL)
+					return (bms_free(cur), bms_free(next), false);
+				foreach_node(Var, wv, wvars)
+				{
+					if (wv->varlevelsup != 0 || wv->varno != wrap_rtis[i] || wv->varattno <= 0)
+						return (list_free(wvars), bms_free(cur), bms_free(next), false);
+					next = bms_add_member(next, wv->varattno);
+				}
+				list_free(wvars);
+			}
+			bms_free(cur);
+			cur = next;
+		}
+		{
+			int			att = -1;
+
+			while ((att = bms_next_member(cur, att)) >= 0)
+			{
+				const TargetEntry *te = get_tle_by_resno(win_sub->targetList, (AttrNumber) att);
+
+				if (te == NULL || te->resjunk || bms_is_member(att, *seen_atts))
+					return (bms_free(cur), false);
+				foreach_ptr(Node, prev, *seen_exprs)
+					if (equal(te->expr, prev))
+						return (bms_free(cur), false);
+				*seen_atts = bms_add_member(*seen_atts, att);
+				*seen_exprs = lappend(*seen_exprs, te->expr);
+			}
+		}
+		bms_free(cur);
+	}
+	return true;
 }
 
 bool
@@ -563,10 +575,16 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 	if (win_sub != NULL && rti >= 1 && rti <= nrtable &&
 		sift_cte_window_quals_status(f->jointree->quals, (Index) rti, wraps, wrap_rtis, 0, nwrap, win_sub, &any_push))
 	{
-		ok = true;
+		Bitmapset  *seen_atts = NULL;
+		List	   *seen_exprs = NIL;
+
+		ok = window_qual_cols_distinct(f->jointree->quals, (Index) rti, wraps, wrap_rtis, 0, nwrap, win_sub, &seen_atts, &seen_exprs);
 		for (int i = 0; i < nwrap && ok; i++)
 			if (wraps[i]->jointree->quals != NULL)
-				ok = sift_cte_window_quals_status(wraps[i]->jointree->quals, wrap_rtis[i], wraps, wrap_rtis, i + 1, nwrap, win_sub, &any_push);
+				ok = sift_cte_window_quals_status(wraps[i]->jointree->quals, wrap_rtis[i], wraps, wrap_rtis, i + 1, nwrap, win_sub, &any_push) &&
+					window_qual_cols_distinct(wraps[i]->jointree->quals, wrap_rtis[i], wraps, wrap_rtis, i + 1, nwrap, win_sub, &seen_atts, &seen_exprs);
+		bms_free(seen_atts);
+		list_free(seen_exprs);
 	}
 	if (!ok || any_push)
 		return false;
@@ -655,7 +673,8 @@ match_srf_rte(const Query *body, Index reader_varno, const RangeTblEntry *fn_rte
 	if (rd_rtf->funcparams != NULL || er_rtf->funcparams != NULL || rd_rtf->funccolcount != er_rtf->funccolcount ||
 		!equal(rd_rtf->funccolnames, er_rtf->funccolnames) || !equal(rd_rtf->funccoltypes, er_rtf->funccoltypes) ||
 		!equal(rd_rtf->funccoltypmods, er_rtf->funccoltypmods) || !equal(rd_rtf->funccolcollations, er_rtf->funccolcollations) ||
-		!IsA(rd_rtf->funcexpr, FuncExpr) || !IsA(er_rtf->funcexpr, FuncExpr))
+		!IsA(rd_rtf->funcexpr, FuncExpr) || !IsA(er_rtf->funcexpr, FuncExpr) ||
+		!sift_cte_no_sql_func((const Node *) er->functions) || !sift_cte_no_sql_func((const Node *) fn_rte->functions))
 		return false;
 	rd_fn = (const FuncExpr *) rd_rtf->funcexpr;
 	er_fn = (const FuncExpr *) er_rtf->funcexpr;
@@ -706,7 +725,7 @@ sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node 
 			cur->cteList != NIL || cur->rowMarks != NIL || cur->hasTargetSRFs || cur->hasWindowFuncs ||
 			cur->hasAggs || cur->groupClause != NIL || cur->groupingSets != NIL || cur->havingQual != NULL ||
 			cur->distinctClause != NIL || cur->jointree == NULL ||
-			list_length(cur->jointree->fromlist) != 1 || !quals_have_vars(cur->jointree->quals, true))
+			list_length(cur->jointree->fromlist) != 1 || !sift_cte_quals_ec_safe(cur->jointree->quals, true, true, false))
 			return false;
 		for (n = linitial(cur->jointree->fromlist); IsA(n, JoinExpr); n = ((const JoinExpr *) n)->larg)
 			if (((const JoinExpr *) n)->jointype != JOIN_LEFT)
@@ -788,7 +807,7 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 		q->rowMarks != NIL || q->hasTargetSRFs || quals == NULL ||
 		agg_node_has_outer_ref(quals, 0) || agg_node_has_param(quals) ||
 		sift_cte_planner_replaces(quals, NULL) || contain_volatile_functions(quals) ||
-		agg_node_may_raise(quals) || !quals_have_vars(quals, false))
+		agg_node_may_raise(quals) || !sift_cte_quals_ec_safe(quals, false, false, false))
 		return;
 	qvars = pull_varnos(NULL, quals);
 	mat_barrier_from_walk(q, stack, (const Node *) f->jointree, owner, name, qvars,

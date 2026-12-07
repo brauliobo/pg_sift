@@ -276,13 +276,14 @@ lhs_col_nonconst(Index reader_varno, const RangeTblEntry *lrte, AttrNumber attno
 	foreach_node(TargetEntry, te, body->targetList)
 		if (!te->resjunk && te->resno == attno)
 		{
+			Node	   *folded;
 			Relids		tvars;
 
-			if (!contain_var_clause((Node *) te->expr))
+			if (!sift_cte_fold_consts((Node *) te->expr, &folded) || !contain_var_clause(folded))
 				return false;
 			if (!is_own || !rw->where_raises || list_length(body->rtable) <= 1 || body->jointree == NULL)
 				return true;
-			tvars = pull_varnos(NULL, (Node *) te->expr);
+			tvars = pull_varnos(NULL, folded);
 			foreach_ptr(Node, c, make_ands_implicit((Expr *) body->jointree->quals))
 				if (agg_cte_body_expr_may_raise_stack(rw->parents_top_first, unconstify(Query *, body), c, rw->safe_queries) &&
 					!bms_is_subset(pull_varnos(NULL, c), tvars) &&
@@ -318,6 +319,7 @@ lateral_func_ok(const Query *q, const RangeTblEntry *rte, int depth, Relids lhs,
 	LhsVarCx	cx = {q, rw, lhs, rte, depth};
 
 	return rte->rtekind == RTE_FUNCTION && (depth > 0 || rte->lateral) && rte->securityQuals == NIL &&
+		sift_cte_no_sql_func((const Node *) rte->functions) &&
 		!contain_volatile_functions((Node *) rte->functions) && !sift_cte_planner_replaces((Node *) rte->functions, NULL) &&
 		sift_cte_fold_consts((Node *) rte->functions, &fns) && has_lhs_var_walker(fns, &cx);
 }
@@ -410,7 +412,7 @@ from_props(const Query *q, const List *stack, const Node *n, uint8 flags, uint8 
 		else if (j->jointype == JOIN_LEFT)
 		{
 			from_props(q, stack, j->larg, flags, rt_flags, nrtable, rw);
-			if ((flags & RT_UNCOND) && sift_cte_left_nonempty(q, stack, j->larg) && sift_cte_left_join_quals_ok(j))
+			if ((flags & RT_UNCOND) && ((is_const_true_or_null(j->quals) && sift_cte_left_nonempty(q, stack, j->larg)) || sift_cte_left_spine_ok(q, stack, j)))
 				from_props(q, stack, j->rarg, flags, rt_flags, nrtable, rw);
 		}
 		else if (j->jointype == JOIN_RIGHT)

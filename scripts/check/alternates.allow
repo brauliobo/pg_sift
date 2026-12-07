@@ -264,7 +264,6 @@ test/expected/col/f2/limits_ios_1.out	249561578dcfd0c9b91abb490c1d15337fe25019	1
 test/expected/col/f2/limits_ios_1.out	8481a0645a2c954df0f872340fa448023a6bfd4c	17	stored_column
 test/expected/col/f2/limits_ios_1.out	95619856ce9edbf838a0448ef76078d4c93be62e	17	virtual_column_by_heap
 test/expected/col/f2/limits_ios_1.out	d7ad5c22599ccafaf004618b1835ddbd7c3d2a8b	17	ERROR:  indexes on virtual generated columns are not supported
-test/expected/col/f2/map_cubes_1.out	224a91d96b8129aa4b92c98668f84be188bce275	17	same
 test/expected/col/f2/map_cubes_1.out	2674f56104d70ea7697ad4e424b7faac1dafc60d	17	same preagg ok
 test/expected/col/f2/map_cubes_1.out	393bf2fbdd5da3fffc753ba0b9d3a36b9fc7ed61	17	same preagg ok
 test/expected/col/f2/map_cubes_1.out	3993714840d36a870bbaceaef9860785924d511c	17	r

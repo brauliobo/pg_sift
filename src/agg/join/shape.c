@@ -757,6 +757,11 @@ key_condition(PlannerInfo *root, SiftAggJoinDim *d, int k)
 								  InvalidOid, d->kcoll[k]);
 
 	fix_opfuncids((Node *) e);
+	if (d->null_safe[k])
+	{
+		NodeSetTag(e, T_DistinctExpr);
+		e = (Expr *) makeBoolExpr(NOT_EXPR, list_make1(e), -1);
+	}
 	return make_simple_restrictinfo(root, e);
 }
 
@@ -784,6 +789,7 @@ sift_agg_join_elem_keys_late(PlannerInfo *root, SiftAggJoinShape *sh)
 			d->kexpr[n] = d->kexpr[k];
 			d->kcoll[n] = d->kcoll[k];
 			d->kopno[n] = d->kopno[k];
+			d->null_safe[n] = d->null_safe[k];
 			d->key[n++] = d->key[k];
 		}
 		d->nkeys = n;

@@ -362,7 +362,7 @@ total_order(const RangeTblEntry *rte, const Query *q, const Ties *t)
 	{
 		if (nkeys == INDEX_MAX_KEYS)
 			return false;
-		keys[nkeys] = (SiftAggKey) {.expr = key,.opno = list_nth_oid(t->ops, nkeys),.collid = list_nth_oid(t->colls, nkeys)};
+		keys[nkeys] = (SiftAggKey) {.expr = key,.opno = list_nth_oid(t->ops, nkeys),.collid = list_nth_oid(t->colls, nkeys),.null_safe = list_nth_int(t->null_safe, nkeys) != 0};
 		nkeys++;
 	}
 	foreach_node(SortGroupClause, sgc, q->sortClause)

@@ -248,7 +248,7 @@ SET seq_page_cost = 1000;
 
 CREATE TABLE win_cases (label text PRIMARY KEY, q text NOT NULL);
 INSERT INTO win_cases VALUES
-	('pos: window lag + non-part WHERE + 2-hop month series',
+	('neg: window lag + non-part WHERE + 2-hop month series',
 	 $q$WITH periods AS (
 	           SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-03-01', '[)'), interval '0 months'),
 	                                 ('prev', daterange('2024-01-01', '2024-03-01', '[)'), interval '1 year')) p(p, rng, iv)
@@ -294,7 +294,7 @@ INSERT INTO win_cases VALUES
 	      FROM trended
 	    ) r
 	    WHERE r.b IS NULL$q$),
-	('pos: 3-hop sibling VALUES + int series',
+	('neg: 3-hop sibling VALUES + int series',
 	 $q$WITH v0 AS (SELECT * FROM (VALUES (1), (2)) t(x)),
 	         p1 AS (SELECT x FROM v0),
 	         p2 AS (SELECT generate_series(1, x) AS k FROM p1),
@@ -499,6 +499,55 @@ INSERT INTO win_cases VALUES
 	    FROM c INNER JOIN LATERAL (
 	      SELECT k, v FROM jsonb_to_recordset(c.items) AS x(k text, v int) WHERE v = 1 AND v = 2
 	    ) it ON true GROUP BY it.k
+	    UNION ALL
+	    SELECT NULL::text, count(c.a)::bigint FROM c WHERE c.a = 1$q$),
+	('neg: window EC-contradictory WHERE',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, it.v FROM ev_win e
+	           CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         ),
+	         trended AS (
+	           SELECT a, b, sum(v)::bigint AS sv FROM c GROUP BY a, b
+	           UNION ALL
+	           SELECT a, NULL::text, sum(v)::bigint AS sv FROM c GROUP BY a
+	         )
+	    SELECT a, agg_sv
+	    FROM (
+	      SELECT a, b, jsonb_agg(sv) OVER (PARTITION BY a ORDER BY b NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS agg_sv
+	      FROM trended
+	    ) r
+	    WHERE r.b = 'b0' AND r.b = 'b1'
+	    UNION ALL
+	    SELECT a, NULL::jsonb FROM c WHERE c.a = 1$q$),
+	('neg: multi-wrapper window cross-level EC-contradictory WHERE',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, it.v FROM ev_win e
+	           CROSS JOIN LATERAL jsonb_to_recordset(e.items) AS it(k text, v int)
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         ),
+	         trended AS (
+	           SELECT a, b, sum(v)::bigint AS sv FROM c GROUP BY a, b
+	           UNION ALL
+	           SELECT a, NULL::text, sum(v)::bigint AS sv FROM c GROUP BY a
+	         ),
+	         win_q AS (
+	           SELECT a, b, sv, jsonb_agg(sv) OVER (PARTITION BY a ORDER BY b NULLS FIRST ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS agg_sv
+	           FROM trended
+	         ),
+	         wrap1 AS (SELECT a, b, sv, agg_sv FROM win_q WHERE b = 'b0')
+	    SELECT a, agg_sv FROM wrap1 WHERE b = 'b1'
+	    UNION ALL
+	    SELECT a, NULL::jsonb FROM c WHERE c.a = 1$q$),
+	('neg: unfolded CASE WHEN false lateral arg',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.id, e.a, CASE WHEN false THEN e.items ELSE NULL::jsonb END AS items
+	           FROM ev_win e
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         )
+	    SELECT it.k, count(c.a)::bigint AS n
+	    FROM c INNER JOIN LATERAL jsonb_to_recordset(c.items) AS it(k text, v int) ON true
+	    GROUP BY it.k
 	    UNION ALL
 	    SELECT NULL::text, count(c.a)::bigint FROM c WHERE c.a = 1$q$);
 
@@ -713,7 +762,24 @@ INSERT INTO cte_fix_cases VALUES
 	         )
 	    SELECT s.id, s.a, s.sv, p.peers
 	    FROM shared_rows s LEFT JOIN peer_agg p ON p.a = s.a
-	    WHERE 1 / (s.a - 2) > 0$q$);
+	    WHERE 1 / (s.a - 2) > 0$q$),
+	('microd neg: outer EC-contradictory WHERE', 'inner_cte',
+	 $q$WITH inner_cte AS MATERIALIZED (
+	           SELECT e.id, e.a, e.b, e.items
+	           FROM ev_win e
+	           WHERE (e.items -> 0 ->> 'v')::int > 0
+	         ),
+	         shared_rows AS MATERIALIZED (
+	           SELECT i.id, i.a, i.b, sum(it.v)::bigint AS sv
+	           FROM inner_cte i
+	           CROSS JOIN LATERAL jsonb_to_recordset(i.items) AS it(k text, v int)
+	           GROUP BY i.id, i.a, i.b
+	         )
+	    SELECT sum(s.sv) AS s, NULL::bigint AS p
+	    FROM shared_rows s
+	    WHERE s.b = 'b0' AND s.b = 'b1'
+	    UNION ALL
+	    SELECT count(*), NULL::bigint FROM inner_cte WHERE id < 0$q$);
 
 SELECT label, cte_scan_count(q, cname) AS target_cte_scans,
        p.agg_scans >= 1 AS used_sift,
@@ -737,6 +803,89 @@ DELETE FROM ev_win WHERE id = 99999;
 
 DROP TABLE cte_fix_cases, ev_win_maps, ev_win_dim;
 DROP FUNCTION cte_scan_count(text, text);
+
+-- 7. SQL-language SRF rejection in lateral_func_ok and LEFT JOIN RHS error parity (22012)
+CREATE FUNCTION pg_temp.empty_sql_srf(j jsonb) RETURNS TABLE(k text, v int) LANGUAGE sql IMMUTABLE AS $$
+  SELECT 'x'::text, 1 WHERE false;
+$$;
+CREATE FUNCTION pg_temp.null_sql_srf(j jsonb) RETURNS TABLE(k text, v int) LANGUAGE sql IMMUTABLE AS $$
+  SELECT NULL::text, NULL::int;
+$$;
+INSERT INTO ev_win VALUES (99999, 2, 'b0', '2025-01-15', '123'::jsonb);
+SELECT label, shared_copy(q) AS shared_copy,
+       outcome(q, false) = outcome(q, true) AS same_err,
+       left(outcome(q, true), 5) AS sqlstate
+FROM (VALUES
+	('sql empty_srf in inner lateral',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.id, e.a, e.items FROM ev_win e
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         )
+	    SELECT it.k, count(c.a)::bigint AS n
+	    FROM c INNER JOIN LATERAL pg_temp.empty_sql_srf(c.items) it ON true GROUP BY it.k
+	    UNION ALL SELECT NULL::text, count(c.a)::bigint FROM c WHERE c.a = 1$q$),
+	('sql null_srf IS NOT NULL in inner lateral',
+	 $q$WITH c AS MATERIALIZED (
+	           SELECT e.id, e.a, e.items FROM ev_win e
+	           WHERE CASE WHEN e.id = 99999 THEN 1 / (e.a - 2) ELSE 1 END <> 0
+	         )
+	    SELECT it.k, count(c.a)::bigint AS n
+	    FROM c INNER JOIN LATERAL (SELECT k, v FROM pg_temp.null_sql_srf(c.items) WHERE v IS NOT NULL) it ON true GROUP BY it.k
+	    UNION ALL SELECT NULL::text, count(c.a)::bigint FROM c WHERE c.a = 1$q$)
+) v(label, q) ORDER BY label;
+DELETE FROM ev_win WHERE id = 99999;
+
+CREATE TABLE facts_lj (id int PRIMARY KEY, grp int NOT NULL, k1 int NOT NULL, denom int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO facts_lj SELECT i, i % 5, i % 10, CASE WHEN i = 45000 THEN 0 ELSE 1 END FROM generate_series(1, 50000) i;
+CREATE INDEX facts_lj_col ON facts_lj USING sift_col (id, grp, k1, denom);
+VACUUM (FREEZE, ANALYZE) facts_lj;
+
+SELECT label,
+       outcome(q, false) AS pg_out,
+       outcome(q, true) AS sift_out,
+       outcome(q, false) = outcome(q, true) AS same_err
+FROM (VALUES
+	('left join 1-row values into GROUP BY id',
+	 $q$WITH v(k) AS (VALUES (1)),
+	         p AS (SELECT k FROM (SELECT k FROM v) s),
+	         bad AS (SELECT id, grp, (1 / denom) AS y FROM facts_lj)
+	    SELECT 'a' AS tag, sum(sub.s)::bigint AS c
+	    FROM p LEFT JOIN (SELECT id, sum(y) AS s FROM bad GROUP BY id) sub ON p.k = sub.id
+	    UNION ALL SELECT 'b', count(*) FROM bad WHERE id <= 40000
+	    UNION ALL SELECT 'c', sum(grp) FROM bad WHERE id <= 40000$q$),
+	('left join 1-row values prunes UNION ALL arm',
+	 $q$WITH p2(k) AS (VALUES (1)),
+	         bad AS (SELECT id, grp, (1 / denom) AS y FROM facts_lj)
+	    SELECT p2.k, g.tag, g.sv FROM p2
+	    LEFT JOIN (
+	      SELECT 1 AS k, 'a' AS tag, count(*) AS sv FROM bad WHERE id <= 40000
+	      UNION ALL
+	      SELECT 2 AS k, 'b' AS tag, sum(y) AS sv FROM bad
+	    ) g ON g.k = p2.k$q$),
+	('left join 2-row values index scan skips raising WHERE',
+	 $q$WITH p(k) AS (VALUES (1), (2)),
+	         bad AS (SELECT id, grp, k1 FROM facts_lj WHERE 1 / denom = 1)
+	    SELECT 'a' AS tag, count(*) AS c FROM p LEFT JOIN bad ON p.k = bad.id
+	    UNION ALL SELECT 'b', count(*) FROM bad WHERE id <= 40000
+	    UNION ALL SELECT 'c', sum(k1) FROM bad WHERE id <= 40000$q$),
+	('left join 2-row NULL values into GROUP BY id',
+	 $q$WITH p(k) AS (VALUES (NULL::int), (NULL::int)),
+	         bad AS (SELECT id, grp, (1 / denom) AS y FROM facts_lj)
+	    SELECT 'a' AS tag, sum(sub.s)::bigint AS c
+	    FROM p LEFT JOIN (SELECT id, sum(y) AS s FROM bad GROUP BY id) sub ON p.k = sub.id
+	    UNION ALL SELECT 'b', count(*) FROM bad WHERE id <= 40000
+	    UNION ALL SELECT 'c', sum(grp) FROM bad WHERE id <= 40000$q$),
+	('left join 2-row duplicate values into GROUP BY id',
+	 $q$WITH p(k) AS (VALUES (1), (1)),
+	         bad AS (SELECT id, grp, (1 / denom) AS y FROM facts_lj)
+	    SELECT 'a' AS tag, sum(sub.s)::bigint AS c
+	    FROM p LEFT JOIN (SELECT id, sum(y) AS s FROM bad GROUP BY id) sub ON p.k = sub.id
+	    UNION ALL SELECT 'b', count(*) FROM bad WHERE id <= 40000
+	    UNION ALL SELECT 'c', sum(grp) FROM bad WHERE id <= 40000$q$)
+) v(label, q)
+ORDER BY label;
+
+DROP TABLE facts_lj;
 
 RESET seq_page_cost;
 DROP TABLE win_cases, ev_win;

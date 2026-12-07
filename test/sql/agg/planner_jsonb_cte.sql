@@ -397,6 +397,36 @@ SELECT * FROM check_query('overflow in WHERE beside a join', $q$
  SELECT d.kind, count(*) FROM rx f JOIN rdims d ON d.id = f.dim_id WHERE f.id::int8 + 9223372036854775807 > 0 GROUP BY 1
 $q$);
 
+-- element key with IS NOT DISTINCT FROM beside a strict fact key in a lateral lookup, in both clause orders
+CREATE TABLE dim_two (a int, b int, val int);
+INSERT INTO dim_two VALUES (1, 10, 5), (1, NULL, 7), (NULL, 10, 13), (NULL, NULL, 19), (2, 20, 23);
+CREATE TABLE facts_two (id int, k1 int, doc jsonb);
+INSERT INTO facts_two
+SELECT i,
+       CASE i % 5 WHEN 0 THEN 1 WHEN 1 THEN 1 WHEN 2 THEN NULL WHEN 3 THEN NULL ELSE 2 END,
+       CASE i % 5 WHEN 0 THEN '[{"v": 10}]'::jsonb
+                  WHEN 1 THEN '[{"v": null}]'::jsonb
+                  WHEN 2 THEN '[{"v": 10}]'::jsonb
+                  WHEN 3 THEN '[{"v": null}]'::jsonb
+                  ELSE '[{"v": 20}]'::jsonb END
+FROM generate_series(1, 6000) i;
+CREATE INDEX facts_two_col ON facts_two USING sift_col (id, k1, doc) WITH (paths = 'doc[]{v int}');
+VACUUM (FREEZE, ANALYZE) facts_two, dim_two;
+SELECT * FROM check_query('elem key IS NOT DISTINCT FROM after strict key', $q$
+ SELECT f.k1, e.v, count(*), sum(l.val)
+ FROM facts_two f
+ CROSS JOIN LATERAL jsonb_to_recordset(f.doc) AS e(v int)
+ JOIN LATERAL (SELECT d.val FROM dim_two d WHERE d.a = f.k1 AND d.b IS NOT DISTINCT FROM e.v LIMIT 1) l ON true
+ GROUP BY 1, 2
+$q$);
+SELECT * FROM check_query('elem key IS NOT DISTINCT FROM before strict key', $q$
+ SELECT f.k1, e.v, count(*), sum(l.val)
+ FROM facts_two f
+ CROSS JOIN LATERAL jsonb_to_recordset(f.doc) AS e(v int)
+ JOIN LATERAL (SELECT d.val FROM dim_two d WHERE d.b IS NOT DISTINCT FROM e.v AND d.a = f.k1 LIMIT 1) l ON true
+ GROUP BY 1, 2
+$q$);
+
 SET client_min_messages = warning;
 DROP SCHEMA pjc CASCADE;
 RESET ALL;
