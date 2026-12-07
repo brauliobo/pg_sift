@@ -4,6 +4,7 @@
 #include "miscadmin.h"
 #include "optimizer/clauses.h"
 #include "utils/builtins.h"
+#include "utils/jsonb.h"
 #include "utils/memutils.h"
 
 #include "agg/acc.h"
@@ -143,7 +144,7 @@ finish_fact(StreamFold *f)
 }
 
 static bool
-matches(const StreamCell *cell, const StreamKey *key, uint32 valid, uint32 strings)
+matches(const StreamCell *cell, const StreamKey *key, uint32 valid, uint32 strings, uint32 jsonb)
 {
 	if (cell->valid != valid)
 		return false;
@@ -158,6 +159,14 @@ matches(const StreamCell *cell, const StreamKey *key, uint32 valid, uint32 strin
 			if (VARSIZE_ANY_EXHDR(value) != key[k].len || memcmp(VARDATA_ANY(value), key[k].str, key[k].len) != 0)
 				return false;
 		}
+		else if ((jsonb >> k) & 1)
+		{
+			Jsonb *a = (Jsonb *) DatumGetPointer(cell->key[k]);
+			Jsonb *b = (Jsonb *) DatumGetPointer(key[k].value);
+
+			if (compareJsonbContainers(&a->root, &b->root) != 0)
+				return false;
+		}
 		else if (cell->key[k] != key[k].value)
 			return false;
 	}
@@ -165,13 +174,13 @@ matches(const StreamCell *cell, const StreamKey *key, uint32 valid, uint32 strin
 }
 
 static StreamCell *
-find_cell(StreamFold *f, int arm, const StreamKey *key, uint32 valid, uint32 strings)
+find_cell(StreamFold *f, int arm, const StreamKey *key, uint32 valid, uint32 strings, uint32 jsonb)
 {
 	StreamCell *cells = f->cell + arm * STREAM_MAX_CELLS;
 	const int n = f->counts[arm];
 
 	for (int j = 0; j < n; j++)
-		if (matches(&cells[j], key, valid, strings))
+		if (matches(&cells[j], key, valid, strings, jsonb))
 			return &cells[j];
 	if (n == STREAM_MAX_CELLS)
 		return NULL;
@@ -183,15 +192,16 @@ find_cell(StreamFold *f, int arm, const StreamKey *key, uint32 valid, uint32 str
 	{
 		const int k = __builtin_ctz(m);
 
-		if ((strings >> k) & 1)
+		if (((strings | jsonb) >> k) & 1)
 		{
-			f->bytes += key[k].len + VARHDRSZ;
+			f->bytes += (strings >> k) & 1 ? key[k].len + VARHDRSZ : VARSIZE_ANY(DatumGetPointer(key[k].value));
 			if (f->bytes > f->budget)
 			{
 				MemoryContextSwitchTo(old);
 				return NULL;
 			}
-			cell->key[k] = PointerGetDatum(cstring_to_text_with_len(key[k].str, key[k].len));
+			cell->key[k] = (strings >> k) & 1 ? PointerGetDatum(cstring_to_text_with_len(key[k].str, key[k].len)) :
+				PointerGetDatum(PG_DETOAST_DATUM_COPY(key[k].value));
 		}
 		else
 			cell->key[k] = key[k].value;
@@ -203,7 +213,7 @@ find_cell(StreamFold *f, int arm, const StreamKey *key, uint32 valid, uint32 str
 }
 
 static uint32
-read_keys(const SiftAggSpec *spec, SiftVec *const *keys, StreamKey *key, uint32 strings, uint32 r)
+read_keys(const SiftAggSpec *spec, SiftVec *const *keys, StreamKey *key, uint32 strings, uint32 jsonb, uint32 r)
 {
 	uint32 valid = 0;
 
@@ -215,7 +225,15 @@ read_keys(const SiftAggSpec *spec, SiftVec *const *keys, StreamKey *key, uint32 
 			continue;
 		valid |= UINT32_C(1) << k;
 		key[k].owned = NULL;
-		if (!((strings >> k) & 1))
+		if ((jsonb >> k) & 1)
+		{
+			const Datum d = sift_agg_native_datum(v, r, spec->key[k].typid, 0);
+			Jsonb *value = DatumGetJsonbP(d);
+
+			key[k].value = JsonbPGetDatum(value);
+			key[k].owned = (Pointer) value != DatumGetPointer(d) ? (Pointer) value : NULL;
+		}
+		else if (!((strings >> k) & 1))
 			key[k].value = sift_agg_native_datum(v, r, spec->key[k].typid, 0);
 		else if (v->type == SVEC_STRVIEW)
 		{
@@ -253,7 +271,7 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 	const SiftAggSpec *spec = p->base->state->spec;
 	const int id = p->base->id;
 	uint64 keep[STREAM_MAX_AGGS][SIFT_VEC_WORDS];
-	uint32 strings = 0, r;
+	uint32 strings = 0, jsonb = 0, r;
 	SiftBatchIter it;
 
 	if (f->rejected)
@@ -264,12 +282,14 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 	for (int k = 0; k < spec->nkeys; k++)
 		if (sift_agg_class(spec->key[k].typid) == SAGG_C_TEXT)
 			strings |= UINT32_C(1) << k;
+		else if (spec->key[k].typid == JSONBOID)
+			jsonb |= UINT32_C(1) << k;
 	/* A pull batch owns each visible version of a fact. Expanding a list and the eligible joins preserves parent order. */
 	sift_batch_iter_init(&it, bs);
 	while (sift_batch_iter_next(&it, &r))
 	{
 		StreamKey key[SIFT_AGG_MAX_KEYS];
-		const uint32 valid = read_keys(spec, keys, key, strings, r);
+		const uint32 valid = read_keys(spec, keys, key, strings, jsonb, r);
 		double score[STREAM_MAX_AGGS];
 		uint32 take = 0;
 
@@ -295,7 +315,7 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 
 			if ((arm->notnull & valid) != arm->notnull)
 				continue;
-			StreamCell *cell = find_cell(f, a, key, valid & arm->key_mask, strings);
+			StreamCell *cell = find_cell(f, a, key, valid & arm->key_mask, strings, jsonb);
 
 			if (cell == NULL)
 			{
@@ -321,7 +341,7 @@ stream_batch(void *arg, const SiftBatchSel *bs, SiftVec *const *keys, SiftVec *c
 			if (f->rejected)
 				break;
 		}
-		for (uint32 m = valid & strings; m != 0; m &= m - 1)
+		for (uint32 m = valid & (strings | jsonb); m != 0; m &= m - 1)
 			if (key[__builtin_ctz(m)].owned != NULL)
 				pfree(key[__builtin_ctz(m)].owned);
 		if (f->rejected)

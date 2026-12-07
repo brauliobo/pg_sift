@@ -103,6 +103,43 @@ grain|dimension|parity|streaming
 day|f.dim|t|t
 month|e.tag|t|t
 (2 rows)
+SELECT dimension, (two_stream_check(two_stream_query('day', dimension), 3)).*
+FROM (VALUES ('jsonb_build_object(''tag'', e.tag)'),
+             ('CASE WHEN f.dim IS NOT NULL THEN jsonb_build_object(''tag'', e.tag, ''dim'', f.dim) END'),
+             ('COALESCE(jsonb_build_object(''tag'', e.tag), ''{}''::jsonb)'),
+             ('NULL::jsonb')) cases(dimension);
+dimension|parity|streaming
+jsonb_build_object('tag', e.tag)|t|t
+CASE WHEN f.dim IS NOT NULL THEN jsonb_build_object('tag', e.tag, 'dim', f.dim) END|t|t
+COALESCE(jsonb_build_object('tag', e.tag), '{}'::jsonb)|t|t
+NULL::jsonb|t|t
+(4 rows)
+SELECT * FROM two_stream_check(replace(two_stream_query('day', 'f.dim'),
+  'JOIN periods p ON f.happened BETWEEN p.lo AND p.hi',
+  'JOIN periods p ON f.happened BETWEEN p.lo AND p.hi WHERE f.id % 5 <> 0'), 3);
+parity|streaming
+t|t
+(1 row)
+-- The overall arm has a different fact filter and cannot share the scan.
+SELECT * FROM two_stream_check(replace(two_stream_query('day', 'f.dim'),
+  'GROUP BY id, entity_id, day, period, dim' || chr(10) || ')',
+  'WHERE id % 5 <> 0 GROUP BY id, entity_id, day, period, dim' || chr(10) || ')'), 2);
+parity|streaming
+t|t
+(1 row)
+SELECT expected_arms, (two_stream_check(replace(two_stream_query('day', 'e.tag'),
+  'FROM base CROSS JOIN LATERAL',
+  'FROM (SELECT f.id, f.entity_id, f.doc, e.tag AS dim, p.period, date_trunc(''day'', f.happened)::date AS day
+         FROM t_facts f
+         JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
+         ' || members || '
+         JOIN t_entities e ON e.id = f.entity_id) b CROSS JOIN LATERAL'), expected_arms)).*
+FROM (VALUES ('JOIN t_group_members m ON m.entity_id = f.entity_id AND m.group_id = 1', 3), ('', 0))
+  cases(members, expected_arms);
+expected_arms|parity|streaming
+3|t|t
+0|t|t
+(2 rows)
 UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"a","pol":"pos","score":9},{"cat":"a","sub":"a","score":null}]}' WHERE id % 199 = 0;
 DELETE FROM t_facts WHERE id % 151 = 0;
 INSERT INTO t_facts VALUES (4001, 2, '2025-01-20', NULL, '{}'), (4002, 2, '2025-01-20', NULL, '{"items":[]}');

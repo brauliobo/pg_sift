@@ -23,6 +23,7 @@ typedef struct StreamArm
 	int id;
 	uint32 notnull;
 	uint32 key_mask;
+	int dim[SIFT_STAR_MAX_DIMS];
 	int pay[SIFT_STAR_MAX_DIMS][SIFT_STAR_MAX_PAY];
 } StreamArm;
 

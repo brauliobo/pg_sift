@@ -104,6 +104,31 @@ $$;
 SELECT grain, dimension, (two_stream_check(two_stream_query(grain, dimension), 3)).*
 FROM (VALUES ('day', 'f.dim'), ('month', 'e.tag')) cases(grain, dimension);
 
+SELECT dimension, (two_stream_check(two_stream_query('day', dimension), 3)).*
+FROM (VALUES ('jsonb_build_object(''tag'', e.tag)'),
+             ('CASE WHEN f.dim IS NOT NULL THEN jsonb_build_object(''tag'', e.tag, ''dim'', f.dim) END'),
+             ('COALESCE(jsonb_build_object(''tag'', e.tag), ''{}''::jsonb)'),
+             ('NULL::jsonb')) cases(dimension);
+
+SELECT * FROM two_stream_check(replace(two_stream_query('day', 'f.dim'),
+  'JOIN periods p ON f.happened BETWEEN p.lo AND p.hi',
+  'JOIN periods p ON f.happened BETWEEN p.lo AND p.hi WHERE f.id % 5 <> 0'), 3);
+
+-- The overall arm has a different fact filter and cannot share the scan.
+SELECT * FROM two_stream_check(replace(two_stream_query('day', 'f.dim'),
+  'GROUP BY id, entity_id, day, period, dim' || chr(10) || ')',
+  'WHERE id % 5 <> 0 GROUP BY id, entity_id, day, period, dim' || chr(10) || ')'), 2);
+
+SELECT expected_arms, (two_stream_check(replace(two_stream_query('day', 'e.tag'),
+  'FROM base CROSS JOIN LATERAL',
+  'FROM (SELECT f.id, f.entity_id, f.doc, e.tag AS dim, p.period, date_trunc(''day'', f.happened)::date AS day
+         FROM t_facts f
+         JOIN periods p ON f.happened BETWEEN p.lo AND p.hi
+         ' || members || '
+         JOIN t_entities e ON e.id = f.entity_id) b CROSS JOIN LATERAL'), expected_arms)).*
+FROM (VALUES ('JOIN t_group_members m ON m.entity_id = f.entity_id AND m.group_id = 1', 3), ('', 0))
+  cases(members, expected_arms);
+
 UPDATE t_facts SET doc = '{"items":[{"cat":"a","sub":"a","pol":"pos","score":9},{"cat":"a","sub":"a","score":null}]}' WHERE id % 199 = 0;
 DELETE FROM t_facts WHERE id % 151 = 0;
 INSERT INTO t_facts VALUES (4001, 2, '2025-01-20', NULL, '{}'), (4002, 2, '2025-01-20', NULL, '{"items":[]}');

@@ -106,7 +106,8 @@ sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 		const Oid typid = c->typid;
 
 		if (!agg_coll_det(c->collid) || (typid != TEXTOID && typid != VARCHAROID && typid != INT2OID && typid != INT4OID &&
-			typid != INT8OID && typid != DATEOID && typid != BOOLOID && typid != TIMESTAMPOID && typid != TIMESTAMPTZOID))
+			typid != INT8OID && typid != DATEOID && typid != BOOLOID && typid != TIMESTAMPOID && typid != TIMESTAMPTZOID &&
+			typid != JSONBOID))
 			return false;
 		if (!sift_agg_col_is_flag(c) && c->derive > 0)
 		{
@@ -193,11 +194,10 @@ same_col(const StreamArm *arm, const SiftAggSpec *base, const SiftAggCol *a, con
 		return false;
 	if (a->src == SAGG_SRC_DIM)
 	{
-		if (a->dim != b->dim)
-			return false;
 		if (a->dim == SIFT_AGG_JOINED_DIM)
-			return same_resid(arm, base, list_nth(spec->ext->jexpr, a->slot), list_nth(base->ext->jexpr, b->slot));
-		return arm->pay[a->dim][a->slot] == b->slot;
+			return b->dim == SIFT_AGG_JOINED_DIM &&
+				same_resid(arm, base, list_nth(spec->ext->jexpr, a->slot), list_nth(base->ext->jexpr, b->slot));
+		return arm->dim[a->dim] == b->dim && arm->pay[a->dim][a->slot] == b->slot;
 	}
 	if (a->derive == 0 || b->derive == 0)
 		return sift_agg_col_same(a, b);
@@ -217,6 +217,48 @@ same_col(const StreamArm *arm, const SiftAggSpec *base, const SiftAggCol *a, con
 	return true;
 }
 
+typedef struct HeapVars
+{
+	Index rti;
+	bool ok;
+} HeapVars;
+
+static Node *
+normalize_heap_vars(Node *n, HeapVars *ctx)
+{
+	if (n == NULL || !ctx->ok)
+		return n;
+	if (IsA(n, Var))
+	{
+		Var *v = copyObject(castNode(Var, n));
+
+		if (ctx->rti == 0)
+			ctx->rti = v->varno;
+		ctx->ok = v->varlevelsup == 0 && v->varno == ctx->rti && v->varno > 0 && !IS_SPECIAL_VARNO(v->varno);
+		v->varno = 1;
+		v->varnosyn = 0;
+		v->varattnosyn = 0;
+		return (Node *) v;
+	}
+	return expression_tree_mutator(n, normalize_heap_vars, ctx);
+}
+
+/* Both baserestrictinfo lists run against the same heap slot. */
+static bool
+same_heap_where(List *a, List *b)
+{
+	HeapVars x = {.ok = true}, y = {.ok = true};
+
+	if (equal(a, b))
+		return true;
+	if (!agg_node_alone((Node *) a) || !agg_node_alone((Node *) b))
+		return false;
+	Node *l = normalize_heap_vars((Node *) a, &x);
+	Node *r = normalize_heap_vars((Node *) b, &y);
+
+	return x.ok && y.ok && equal(l, r);
+}
+
 static bool
 same_source(const SiftAggState *st, const SiftAggState *base)
 {
@@ -228,7 +270,7 @@ same_source(const SiftAggState *st, const SiftAggState *base)
 
 	if (s->heap != b->heap || s->index != b->index || !equal(p->indexqual, bp->indexqual) ||
 		!equal(p->vqual, bp->vqual) || !equal(p->jsonqual, bp->jsonqual) || !equal(p->jmembers, bp->jmembers) ||
-		!equal(x->where, y->where) || !equal(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
+		!equal(x->where, y->where) || !same_heap_where(x->heap_where, y->heap_where) || !equal(x->elem_where, y->elem_where) ||
 		!equal(x->elem_names, y->elem_names) || !equal(x->late_probe, y->late_probe) ||
 		(xe->key == NULL) != (ye->key == NULL) || (xe->key != NULL && strcmp(xe->key, ye->key) != 0) ||
 		xe->attno != ye->attno || xe->group_leaf != ye->group_leaf || xe->left != ye->left || xe->ncols != ye->ncols ||
@@ -467,61 +509,84 @@ bounded_date_key(const StreamArm *arm, const Node *n, const SiftAggPipe *dims)
 }
 
 static bool
+bind_dim(StreamArm *arm, const StreamArm *base, const SiftStarDim *a, int d, const SiftStarDim *b, int j)
+{
+	const SiftAggExt *x = arm->state->spec->ext, *y = base->state->spec->ext;
+	const SiftAggSpec *spec = base->state->spec;
+	const SiftAggXDim *xd = &x->dim[d], *yd = &y->dim[j];
+
+	if (a != b && !same_dim_keys(a, b))
+		return false;
+	for (int k = 0; k < xd->nkeys; k++)
+	{
+		const SiftAggCol ak = sift_agg_xdim_key_col(xd, k), bk = sift_agg_xdim_key_col(yd, k);
+
+		if (xd->kx[k] == 0 || yd->kx[k] == 0)
+		{
+			if (xd->kx[k] != yd->kx[k] || !same_col(arm, spec, &ak, &bk))
+				return false;
+		}
+		else if (!same_resid(arm, spec, list_nth(x->kexpr, xd->kx[k] - 1), list_nth(y->kexpr, yd->kx[k] - 1)))
+			return false;
+	}
+	for (int p = 0; p < xd->npay; p++)
+	{
+		int q = 0;
+
+		while (q < yd->npay && (xd->ptype[p] != yd->ptype[q] || !same_payload_column(a, p, b, q)))
+			q++;
+		if (q == yd->npay)
+			return false;
+		arm->pay[d][p] = arm == base ? p : q;
+	}
+	arm->dim[d] = j;
+	if (same_resid(arm, spec, (Node *) x->on[d], (Node *) y->on[j]))
+		return true;
+	arm->dim[d] = -1;
+	return false;
+}
+
+static bool
 bind_dims(StreamArm *arm, const StreamArm *base)
 {
 	const SiftAggExt *x = arm->state->spec->ext, *y = base->state->spec->ext;
 	SiftAggPipe ap = {0}, bp = {0};
 	bool live_lookup = false;
+	uint32 used = 0;
 
 	if (arm->state->star != NULL)
 		sift_agg_star_attach(arm->state->star, &ap);
 	if (base->state->star != NULL)
 		sift_agg_star_attach(base->state->star, &bp);
-	for (int d = 0; d < y->ndims; d++)
-	{
-		const SiftStarDim *b = bp.dim[d];
-		const SiftAggXDim *yd = &y->dim[d];
-
-		if (b == NULL || bp.found[d] != NULL || !b->finished)
+	for (int j = 0; j < y->ndims; j++)
+		if (bp.dim[j] == NULL || bp.found[j] != NULL || !bp.dim[j]->finished)
 			return false;
-		if (yd->mode == SAGG_J_LEFT_EQUI && b->unique_keys && b->nrows > 0)
+	for (int d = 0; d < x->ndims; d++)
+		arm->dim[d] = -1;
+	for (int d = 0; d < x->ndims; d++)
+	{
+		const SiftStarDim *a = ap.dim[d];
+		int j = arm == base ? d : 0;
+
+		if (a == NULL || ap.found[d] != NULL || !a->finished)
+			return false;
+		while (j < y->ndims && (((used >> j) & 1) || !bind_dim(arm, base, a, d, bp.dim[j], j)))
+			j++;
+		if (j == y->ndims)
+			return false;
+		used |= UINT32_C(1) << j;
+	}
+	for (int j = 0; j < y->ndims; j++)
+	{
+		const SiftStarDim *b = bp.dim[j];
+		const SiftAggXDim *yd = &y->dim[j];
+		const bool optional = yd->mode == SAGG_J_LEFT_EQUI && b->unique_keys;
+
+		if (!((used >> j) & 1) && !optional)
+			return false;
+		if (optional && b->nrows > 0)
 			for (int k = 0; k < yd->nkeys; k++)
 				live_lookup |= yd->fsrc[k] == SAGG_SRC_ELEM;
-		if (d >= x->ndims)
-		{
-			if (yd->mode != SAGG_J_LEFT_EQUI || !b->unique_keys)
-				return false;
-			continue;
-		}
-		const SiftStarDim *a = ap.dim[d];
-		const SiftAggXDim *xd = &x->dim[d];
-
-		if (a == NULL || ap.found[d] != NULL || !a->finished || (a != b && !same_dim_keys(a, b)))
-			return false;
-		for (int p = 0; p < xd->npay; p++)
-		{
-			int q = 0;
-
-			while (q < yd->npay && (xd->ptype[p] != yd->ptype[q] || !same_payload_column(a, p, b, q)))
-				q++;
-			if (q == yd->npay)
-				return false;
-			arm->pay[d][p] = arm == base ? p : q;
-		}
-		for (int k = 0; k < xd->nkeys; k++)
-		{
-			const SiftAggCol ak = sift_agg_xdim_key_col(xd, k), bk = sift_agg_xdim_key_col(yd, k);
-
-			if (xd->kx[k] == 0 || yd->kx[k] == 0)
-			{
-				if (xd->kx[k] != yd->kx[k] || !same_col(arm, base->state->spec, &ak, &bk))
-					return false;
-			}
-			else if (!same_resid(arm, base->state->spec, list_nth(x->kexpr, xd->kx[k] - 1), list_nth(y->kexpr, yd->kx[k] - 1)))
-				return false;
-		}
-		if (!same_resid(arm, base->state->spec, (Node *) x->on[d], (Node *) y->on[d]))
-			return false;
 	}
 	if (!live_lookup)
 		return false;
