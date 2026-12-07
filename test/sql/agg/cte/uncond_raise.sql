@@ -168,6 +168,63 @@ $$;
 SELECT outer_n, p.cte_scans > 0 AS d_mat, p.agg_scans, p.arms_shared, outcome(mk_nested(outer_n), false) = outcome(mk_nested(outer_n), true) AS parity
 FROM unnest(ARRAY[4, 5]) outer_n, plan_counts(mk_nested(outer_n)) p;
 
+-- 3. JSONB SRF in CTE FROM + CTE WHERE d::timestamp alongside JOIN periods d <@ p.r
+CREATE TABLE ev_srf (id int PRIMARY KEY, g int NOT NULL, d date NOT NULL, doc jsonb NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO ev_srf SELECT i, 1 + i % 3, date '2024-01-01' + (i % 10), jsonb_build_object('k', i) FROM generate_series(1, 500) i;
+INSERT INTO ev_srf VALUES (99999, 1, '5874897-12-31', '[1, 2]');
+CREATE INDEX ev_srf_col ON ev_srf USING sift_col (id, g, d, doc);
+VACUUM (FREEZE, ANALYZE) ev_srf;
+
+SELECT label, shared_copy(q) AS shared_copy, outcome(q, false) = outcome(q, true) AS parity, left(outcome(q, true), 5) AS sqlstate
+FROM (VALUES
+	('srf from filtered',
+	 $q$WITH c AS (SELECT e.g, k FROM ev_srf e CROSS JOIN LATERAL jsonb_object_keys(e.doc) AS k)
+	    SELECT g, count(*) FROM c WHERE g = 1 GROUP BY 1 UNION ALL SELECT g, count(*) FROM c GROUP BY 1$q$),
+	('where ts cast beside range join',
+	 $q$WITH p AS MATERIALIZED (SELECT * FROM (VALUES (daterange('2020-01-01', '2030-01-01', '[]'))) t(r)),
+	         c AS (SELECT e.g, e.d FROM ev_srf e JOIN p ON e.d <@ p.r WHERE e.d::timestamp >= '2020-01-01'::timestamp)
+	    SELECT g, count(*) FROM c GROUP BY 1 UNION ALL SELECT g, max(d)::text::int FROM c GROUP BY 1$q$),
+	('srf left join right-only ON filter',
+	 $q$WITH p AS (SELECT * FROM (VALUES (1)) v(id)),
+	         c AS (SELECT e.g, k FROM ev_srf e CROSS JOIN LATERAL jsonb_object_keys(e.doc) AS k)
+	    SELECT p.id, count(*) FROM p LEFT JOIN c ON c.g = 999 GROUP BY 1
+	    UNION ALL SELECT id, count(*) FROM p LEFT JOIN c ON c.g = p.id GROUP BY 1$q$)
+) v(label, q) ORDER BY label;
+DROP TABLE ev_srf;
+
+-- 4. Bounded CaseExpr + period interval in shared CTE (F2): safe CASE inlines + fuses; overflowing arm keeps 22008 parity
+CREATE TABLE ev_case (id int PRIMARY KEY, g int NOT NULL, event_date date NOT NULL) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO ev_case SELECT i, 1 + i % 3, date '2024-06-01' + (i % 400) FROM generate_series(1, 2000) i;
+VACUUM (FREEZE, ANALYZE) ev_case;
+SET seq_page_cost = 1000;
+
+SELECT 'case_expr_bounded' AS label, p.cte_scans, p.agg_scans >= 3 AS fused_aggs,
+       outcome(q, false) = outcome(q, true) AS parity,
+       left(outcome(q, true), 5) AS outcome_prefix
+FROM (VALUES
+	($q$WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'), interval '1 day'),
+	                                           ('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '7 days')) p(k, r, iv)),
+	         c AS (SELECT e.g, ((CASE WHEN e.event_date >= date '2025-01-01' THEN date '2025-01-01' ELSE date '2024-01-01' END) + p.iv)::date AS shifted
+	               FROM ev_case e JOIN periods p ON e.event_date <@ p.r)
+	    SELECT 1 AS arm, g, shifted, count(*) FROM c WHERE g = 1 GROUP BY 2, 3
+	    UNION ALL SELECT 2, g, shifted, count(*) FROM c WHERE g = 2 GROUP BY 2, 3
+	    UNION ALL SELECT 3, g, shifted, count(*) FROM c GROUP BY 2, 3$q$)
+) v(q), LATERAL plan_counts(q) p;
+
+SELECT 'case_expr_294276_ovf' AS label, shared_copy(q) AS shared_copy,
+       outcome(q, false) = outcome(q, true) AS parity,
+       left(outcome(q, true), 5) AS outcome_prefix
+FROM (VALUES
+	($q$WITH periods AS (SELECT * FROM (VALUES ('cur', daterange('2025-01-01', '2025-12-31', '[]'), interval '7 days'),
+	                                           ('prev', daterange('2024-01-01', '2024-12-31', '[]'), interval '1 day')) p(k, r, iv)),
+	         c AS (SELECT e.g, ((CASE WHEN e.event_date >= date '2025-01-01' THEN date '294276-12-31' ELSE date '2024-01-01' END) + p.iv)::date AS shifted
+	               FROM ev_case e JOIN periods p ON e.event_date <@ p.r)
+	    SELECT 1 AS arm, g, count(*) FROM c GROUP BY 2
+	    UNION ALL SELECT 2, g, count(shifted) FROM c WHERE g = 999 GROUP BY 2$q$)
+) v(q);
+RESET seq_page_cost;
+DROP TABLE ev_case;
+
 DROP TABLE cte_cases, empty_dim, ev, ev_dim;
 DROP FUNCTION mk_nested(int), mk_fanout(int), outcome(text, bool), plan_counts(text), shared_copy(text);
 DROP EXTENSION pg_sift_helpers;

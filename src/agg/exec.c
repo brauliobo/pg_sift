@@ -145,10 +145,10 @@ fusable_source(const SiftAggState *st)
 }
 
 static bool
-agg_fusable(const SiftAggState *st, bool *may_raise_exec, bool *date_range_only)
+agg_fusable(const SiftAggState *st, uint8 *raise_mask)
 {
 	if (IsParallelWorker() || st->nsources == 0 || st->spec->part_finish || st->spec->tid_range || st->spec->scope_weights != NULL ||
-		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state, st->css.ss.ps.plan, may_raise_exec, date_range_only) ||
+		!sift_agg_fuse_arm_ok(st->spec, st->sources, st->nsources, st->css.ss.ps.state, st->css.ss.ps.plan, raise_mask) ||
 		!fusable_source(st) ||
 		st->spec->par_strategy != 0 || OidIsValid(st->spec->text_indexoid) || st->spec->rows || st->spec->topk != 0)
 		return false;
@@ -167,10 +167,9 @@ static void
 begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 {
 	const SiftAggScanSrc *src = &st->sources[0];
-	bool		may_raise_exec = true;
-	bool		date_range_only = false;
+	uint8		raise_mask = FUSE_RAISE_OTHER;
 
-	if (!agg_fusable(st, &may_raise_exec, &date_range_only))
+	if (!agg_fusable(st, &raise_mask))
 		return;
 	st->explain_only = (eflags & EXEC_FLAG_EXPLAIN_ONLY) != 0;
 	st->arm = (SiftAggFuseArm) {.owner = st,.indexoid = st->spec->relid,.is_table = sift_agg_spec_part_is_table(st->spec, 0),
@@ -179,7 +178,7 @@ begin_arm(SiftAggState *st, CustomScanState *node, EState *estate, int eflags)
 		.parallel = node->ss.ps.plan->parallel_aware,
 		.param_exec = node->ss.ps.plan->extParam != NULL && !sift_agg_fuse_const_params(estate, node->ss.ps.plan),
 		.unnest = st->spec->ext != NULL && st->spec->ext->unnest,
-		.may_raise_exec = may_raise_exec, .date_range_only = date_range_only};
+		.raise_mask = raise_mask};
 	sift_agg_fuse_describe(&st->arm, source_host(src), src->index == NULL, src->spec);
 	sift_agg_fuse_arm_add(estate, &st->arm);
 }

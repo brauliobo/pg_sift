@@ -103,6 +103,8 @@ INSERT INTO qs (label, q) VALUES
 	('each_text ord',            'SELECT t.k, t.ord, count(*) AS c FROM $T CROSS JOIN LATERAL jsonb_each_text(doc) WITH ORDINALITY AS t(k, v, ord) WHERE t.ord = 2 GROUP BY 1, 2'),
 	('recordset left ord',       'SELECT t.k, t.ord, round(sum(t.score)::numeric, 2) AS s FROM $T LEFT JOIN LATERAL ROWS FROM (jsonb_to_recordset(arr_num) AS (k text, score float8)) WITH ORDINALITY AS t(k, score, ord) ON true GROUP BY 1, 2'),
 	('array_elements left ord',  'SELECT t.elem->>''k'' AS k, t.ord, count(*) AS c FROM $T LEFT JOIN LATERAL jsonb_array_elements(arr) WITH ORDINALITY AS t(elem, ord) ON true GROUP BY 1, 2'),
+	('elems members ord first',   'SELECT t.ord, t.elem->>''k'' AS k, sum((t.elem->>''score'')::float8) FILTER (WHERE t.ord <= 2) AS s FROM $T CROSS JOIN LATERAL jsonb_array_elements(arr_num) WITH ORDINALITY AS t(elem, ord) GROUP BY 1, 2'),
+	('elems members ord last',    'SELECT t.elem->>''k'' AS k, sum((t.elem->>''score'')::float8) AS s, sum(t.ord) AS so FROM $T LEFT JOIN LATERAL ROWS FROM (jsonb_array_elements(arr_num)) WITH ORDINALITY AS t(elem, ord) ON true GROUP BY 1'),
 	('array_elems_text ord',     'SELECT t.v, t.ord, count(*) AS c FROM $T LEFT JOIN LATERAL jsonb_array_elements_text(tags) WITH ORDINALITY AS t(v, ord) ON true GROUP BY 1, 2'),
 	('path top float8 case',     'SELECT CASE WHEN jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'') THEN ''hi'' ELSE ''lo'' END AS b, count(*) FILTER (WHERE jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'')) AS hits, count(*) AS tot FROM $T GROUP BY 1'),
 	('path top neg float case',  'SELECT CASE WHEN arr @? ''$[*] ? (@.score <= -1.5)'' THEN 1 ELSE 0 END AS b, count(*) AS c FROM $T GROUP BY 1'),
@@ -140,27 +142,29 @@ ORDER BY tb.ord, q.ord;
  i1_f2 |   9 | each_text ord           | scan same
  i1_f2 |  10 | recordset left ord      | scan same
  i1_f2 |  11 | array_elements left ord | scan same
- i1_f2 |  12 | array_elems_text ord    | scan same
- i1_f2 |  13 | path top float8 case    | scan same
- i1_f2 |  14 | path top neg float case | scan same
- i1_f2 |  15 | path top strict silent  | scan same
- i1_f2 |  16 | map exists any          | scan same
- i1_f2 |  17 | map exists all          | scan same
- i1_f2 |  18 | map is false any        | scan same
- i1_f2 |  19 | map is not true any     | scan same
- i1_f2 |  20 | map is not false any    | scan same
- i1_f2 |  21 | map empty any           | scan same
- i1_f2 |  22 | map empty all           | scan same
- i1_f2 |  23 | map null elem any       | scan same
- i1_f2 |  24 | map null elem all       | scan same
- i1_f2 |  25 | scalar mixed any        | plain same
- i1_f2 |  26 | scalar mixed all        | plain same
- i1_f2 |  27 | scalar empty any        | scan same
- i1_f2 |  28 | scalar empty all        | scan same
- i1_f2 |  29 | scalar any null         | scan same
- i1_f2 |  30 | scalar all null         | scan same
- i1_f2 |  31 | scalar not empty any    | scan same
- i1_f2 |  32 | scalar not empty all    | scan same
+ i1_f2 |  12 | elems members ord first | scan same
+ i1_f2 |  13 | elems members ord last  | scan same
+ i1_f2 |  14 | array_elems_text ord    | scan same
+ i1_f2 |  15 | path top float8 case    | scan same
+ i1_f2 |  16 | path top neg float case | scan same
+ i1_f2 |  17 | path top strict silent  | scan same
+ i1_f2 |  18 | map exists any          | scan same
+ i1_f2 |  19 | map exists all          | scan same
+ i1_f2 |  20 | map is false any        | scan same
+ i1_f2 |  21 | map is not true any     | scan same
+ i1_f2 |  22 | map is not false any    | scan same
+ i1_f2 |  23 | map empty any           | scan same
+ i1_f2 |  24 | map empty all           | scan same
+ i1_f2 |  25 | map null elem any       | scan same
+ i1_f2 |  26 | map null elem all       | scan same
+ i1_f2 |  27 | scalar mixed any        | plain same
+ i1_f2 |  28 | scalar mixed all        | plain same
+ i1_f2 |  29 | scalar empty any        | scan same
+ i1_f2 |  30 | scalar empty all        | scan same
+ i1_f2 |  31 | scalar any null         | scan same
+ i1_f2 |  32 | scalar all null         | scan same
+ i1_f2 |  33 | scalar not empty any    | scan same
+ i1_f2 |  34 | scalar not empty all    | scan same
  i1_f1 |   1 | object_keys basic       | scan same
  i1_f1 |   2 | object_keys sub         | scan same
  i1_f1 |   3 | object_keys exists      | scan same
@@ -172,28 +176,30 @@ ORDER BY tb.ord, q.ord;
  i1_f1 |   9 | each_text ord           | scan same
  i1_f1 |  10 | recordset left ord      | scan same
  i1_f1 |  11 | array_elements left ord | scan same
- i1_f1 |  12 | array_elems_text ord    | scan same
- i1_f1 |  13 | path top float8 case    | plain same
- i1_f1 |  14 | path top neg float case | plain same
- i1_f1 |  15 | path top strict silent  | plain same
- i1_f1 |  16 | map exists any          | plain same
- i1_f1 |  17 | map exists all          | plain same
- i1_f1 |  18 | map is false any        | plain same
- i1_f1 |  19 | map is not true any     | plain same
- i1_f1 |  20 | map is not false any    | plain same
- i1_f1 |  21 | map empty any           | scan same
- i1_f1 |  22 | map empty all           | scan same
- i1_f1 |  23 | map null elem any       | plain same
- i1_f1 |  24 | map null elem all       | plain same
- i1_f1 |  25 | scalar mixed any        | plain same
- i1_f1 |  26 | scalar mixed all        | plain same
- i1_f1 |  27 | scalar empty any        | scan same
- i1_f1 |  28 | scalar empty all        | scan same
- i1_f1 |  29 | scalar any null         | scan same
- i1_f1 |  30 | scalar all null         | scan same
- i1_f1 |  31 | scalar not empty any    | scan same
- i1_f1 |  32 | scalar not empty all    | scan same
-(64 rows)
+ i1_f1 |  12 | elems members ord first | scan same
+ i1_f1 |  13 | elems members ord last  | scan same
+ i1_f1 |  14 | array_elems_text ord    | scan same
+ i1_f1 |  15 | path top float8 case    | plain same
+ i1_f1 |  16 | path top neg float case | plain same
+ i1_f1 |  17 | path top strict silent  | plain same
+ i1_f1 |  18 | map exists any          | plain same
+ i1_f1 |  19 | map exists all          | plain same
+ i1_f1 |  20 | map is false any        | plain same
+ i1_f1 |  21 | map is not true any     | plain same
+ i1_f1 |  22 | map is not false any    | plain same
+ i1_f1 |  23 | map empty any           | scan same
+ i1_f1 |  24 | map empty all           | scan same
+ i1_f1 |  25 | map null elem any       | plain same
+ i1_f1 |  26 | map null elem all       | plain same
+ i1_f1 |  27 | scalar mixed any        | plain same
+ i1_f1 |  28 | scalar mixed all        | plain same
+ i1_f1 |  29 | scalar empty any        | scan same
+ i1_f1 |  30 | scalar empty all        | scan same
+ i1_f1 |  31 | scalar any null         | scan same
+ i1_f1 |  32 | scalar all null         | scan same
+ i1_f1 |  33 | scalar not empty any    | scan same
+ i1_f1 |  34 | scalar not empty all    | scan same
+(68 rows)
 
 -- Float8 jsonb_path_exists / @? boundary rows combined with LATERAL unnest / recordset / array_elements / WITH ORDINALITY
 CREATE FUNCTION make_lat(tbl text, f1 bool, use_table bool) RETURNS void LANGUAGE plpgsql AS $$

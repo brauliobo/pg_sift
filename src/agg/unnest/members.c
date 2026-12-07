@@ -136,14 +136,11 @@ sift_agg_members_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 		return false;
 	foreach_node(String, n, *names)
 	{
-		if (at == ord)
-			at++;
-		if (strcmp(strVal(n), name) == 0 && el->col_type[at] == type)
+		if (el->col_leaf[at] != SIFT_AGG_ORD_LEAF && !el->col_kind[at] &&
+			strcmp(strVal(n), name) == 0 && el->col_type[at] == type)
 			break;
 		at++;
 	}
-	if (at == ord)
-		at++;
 	if (at == el->ncols)
 	{
 		int			leaf = el->group_leaf >= 0 ? sift_agg_unnest_member_leaf(&p->leaves, el->attno, el->group_leaf, name) : -1;

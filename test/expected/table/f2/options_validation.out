@@ -54,10 +54,12 @@ SELECT
 	left(try_set_opt('f2_opt', 'skip_index', 'no_colon'), 5) AS bad_skip_syntax,
 	left(try_set_opt('f2_opt', 'skip_index', ': bloom'), 5) AS empty_skip_col,
 	left(try_set_opt('f2_opt', 'skip_index', 'a: bloom,'), 5) AS trailing_comma_skip,
-	left(try_set_opt('f2_opt', 'compression', 'lz4; zstd'), 5) AS dup_comp_defaults;
- bad_scope | scope_missing_col | bad_ko_syntax | ko_missing_col | ko_virtual_col_ok | bad_connect | bad_sketches | dup_sketches | wrong_type_sketches | wide_num_sketches | missing_col_sketches | bad_skip_kind | bad_skip_syntax | empty_skip_col | trailing_comma_skip | dup_comp_defaults 
------------+-------------------+---------------+----------------+-------------------+-------------+--------------+--------------+---------------------+-------------------+----------------------+---------------+-----------------+----------------+---------------------+-------------------
- 22023     | 42703             | 22023         | 42703          | t                 | 22023       | 22023        | 22023        | 42804               | 42804             | 42703                | 22023         | 22023           | 22023          | 22023               | 22023
+	left(try_set_opt('f2_opt', 'compression', 'lz4; zstd'), 5) AS dup_comp_defaults,
+	left(try_set_opt('f2_opt', 'compression', '=none'), 5) AS empty_comp_col,
+	left(try_set_opt('f2_opt', 'compression', '""=none'), 5) AS quoted_empty_comp_col;
+ bad_scope | scope_missing_col | bad_ko_syntax | ko_missing_col | ko_virtual_col_ok | bad_connect | bad_sketches | dup_sketches | wrong_type_sketches | wide_num_sketches | missing_col_sketches | bad_skip_kind | bad_skip_syntax | empty_skip_col | trailing_comma_skip | dup_comp_defaults | empty_comp_col | quoted_empty_comp_col 
+-----------+-------------------+---------------+----------------+-------------------+-------------+--------------+--------------+---------------------+-------------------+----------------------+---------------+-----------------+----------------+---------------------+-------------------+----------------+-----------------------
+ 22023     | 42703             | 22023         | 42703          | t                 | 22023       | 22023        | 22023        | 42804               | 42804             | 42703                | 22023         | 22023           | 22023          | 22023               | 22023             | 22023          | 22023
 (1 row)
 
 -- Table remains completely usable after all rejected option attempts

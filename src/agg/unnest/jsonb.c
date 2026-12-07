@@ -750,6 +750,8 @@ sift_agg_unnest_column(AggPlan *p, const Expr *e, SiftAggCol *out)
 			mut->col_leaf[slot] = SIFT_AGG_ORD_LEAF;
 			mut->col_type[slot] = INT8OID;
 			mut->col_kind[slot] = false;
+			if (mut->fn < SAGG_E_EACH)
+				p->xseed->elem_names = lappend(p->xseed->elem_names, makeString(pstrdup("")));
 		}
 		*out = (SiftAggCol) {.attno = el->attno,.typid = INT8OID,.src = SAGG_SRC_ELEM,.slot = slot};
 		return true;

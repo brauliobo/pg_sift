@@ -256,7 +256,8 @@ FROM unnest(ARRAY['h4_f', 'h4_ft']) tbl, (VALUES
 	('ovf_empty_date_pli', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.d >= d.d AND f.d <= d.d + 30 WHERE f.g = -999 GROUP BY 1'),
 	('ovf_empty_ts_pl_iv', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.ts >= d.ts AND f.ts <= d.ts + interval ''7 days'' WHERE f.g = -999 GROUP BY 1'),
 	('ovf_empty_date_ts', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.ts >= d.ts AND f.ts <= d.d::timestamp WHERE f.g = -999 GROUP BY 1'),
-	('ovf_hit_raises_22008', 'SELECT d.id, count(*) FROM %s f LEFT JOIN h4_dim_ovf d ON f.d >= d.d AND f.d <= d.d + 30 GROUP BY 1')
+	('ovf_hit_raises_22008', 'SELECT d.id, count(*) FROM %s f LEFT JOIN h4_dim_ovf d ON f.d >= d.d AND f.d <= d.d + 30 GROUP BY 1'),
+	('ovf_trunc_swapped_cmp_22008', 'SELECT d.id, count(*) FROM %s f JOIN h4_dim_ovf d ON f.g = d.id AND date_trunc(''month'', d.d) >= ''2020-01-01''::timestamptz WHERE d.d >= ''2020-01-01'' AND ''2019-01-01''::date <= d.d GROUP BY 1')
 ) v(label, q) ORDER BY 1;
 
 -- Non-finite floats in sift_table after VACUUM FREEZE (covers F1 exceptions + F2)
@@ -300,6 +301,50 @@ FROM unnest(ARRAY['h4_sip_raise_f', 'h4_sip_raise_ft']) tbl, (VALUES
 	('eq_div_first', 'SELECT f.id FROM %s f JOIN h4_sip_raise_d d ON f.dim_id = d.id AND 100 / f.z = d.k WHERE d.keep'),
 	('eq_div_second', 'SELECT f.id FROM %s f JOIN h4_sip_raise_d d ON 100 / f.z = d.k AND f.dim_id = d.id WHERE d.keep')
 ) v(label, q) ORDER BY 1;
+
+-- Overflowing numeric Aggref in piped star join (sift_agg_gen_raises) beside raising join ON
+SELECT tbl || ':' || label AS case_name,
+       h4_outcome(format(q, tbl), true) = h4_outcome(format(q, tbl), false) AS same,
+       h4_outcome(format(q, tbl), true) AS outcome
+FROM unnest(ARRAY['h4_f', 'h4_ft']) tbl, (VALUES
+	('gen_sum_n2_inf_vs_div', 'SELECT d.id, sum(f.n2) FROM %s f LEFT JOIN h4_dim_ovf d ON f.g = d.id AND 1 / (d.id - 1) > 0 GROUP BY 1')
+) v(label, q) ORDER BY 1;
+
+-- virtual_top must not resolve virtual Var(1, attno) against rtable[0] (RIGHT JOIN generate_series)
+CREATE TABLE h4_vtop_f (
+	id int PRIMARY KEY,
+	g int NOT NULL,
+	big int4 NOT NULL,
+	z int4 NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO h4_vtop_f SELECT i, 1 + (i % 2), CASE WHEN i = 500 THEN 2147483647 ELSE i END, CASE WHEN i = 500 THEN 0 ELSE 1 + (i % 5) END FROM generate_series(1, 500) i;
+CREATE INDEX h4_vtop_f_col ON h4_vtop_f USING sift_col (id, g, big, z);
+CREATE TABLE h4_vtop_ft (LIKE h4_vtop_f INCLUDING DEFAULTS) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO h4_vtop_ft SELECT * FROM h4_vtop_f;
+VACUUM (FREEZE, ANALYZE) h4_vtop_f, h4_vtop_ft;
+
+SELECT tbl || ':' || label AS case_name,
+       h4_outcome(format(q, tbl), true) = h4_outcome(format(q, tbl), false) AS same,
+       h4_outcome(format(q, tbl), true) AS outcome
+FROM unnest(ARRAY['h4_vtop_f', 'h4_vtop_ft']) tbl, (VALUES
+	('virtual_top_right_gs_int4_ovf', 'SELECT f.g, sum(f.big + 1) FROM generate_series(1, 2) gs(k) RIGHT JOIN %s f ON gs.k = f.g WHERE 1 / f.z > 0 GROUP BY f.g')
+) v(label, q) ORDER BY 1;
+DROP TABLE h4_vtop_f, h4_vtop_ft;
+
+-- planned_rtable_raises must inspect setOperations arms where PG leaves subroot->all_baserels NULL
+CREATE TABLE h4_setop_d (id int PRIMARY KEY, k int NOT NULL, txt text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO h4_setop_d VALUES (1, 1, 'bad');
+ANALYZE h4_setop_d;
+
+SELECT tbl || ':' || label AS case_name,
+       h4_outcome(format(q, tbl), true) = h4_outcome(format(q, tbl), false) AS same,
+       h4_outcome(format(q, tbl), true) AS outcome
+FROM unnest(ARRAY['h4_f', 'h4_ft']) tbl, (VALUES
+	('setop_union_dim_empty_outer', 'SELECT d.k, count(*) FROM %s f JOIN (SELECT id, k FROM h4_setop_d UNION SELECT id, txt::int FROM h4_setop_d) d ON f.g = d.k WHERE f.id = -999 GROUP BY d.k'),
+	('setop_intersect_dim_empty_outer', 'SELECT d.k, count(*) FROM %s f JOIN (SELECT id, k FROM h4_setop_d INTERSECT SELECT id, txt::int FROM h4_setop_d) d ON f.g = d.k WHERE f.id = -999 GROUP BY d.k'),
+	('setop_except_dim_empty_outer', 'SELECT d.k, count(*) FROM %s f JOIN (SELECT id, k FROM h4_setop_d EXCEPT SELECT id, txt::int FROM h4_setop_d) d ON f.g = d.k WHERE f.id = -999 GROUP BY d.k')
+) v(label, q) ORDER BY 1;
+DROP TABLE h4_setop_d;
 
 RESET enable_indexonlyscan;
 RESET enable_indexscan;

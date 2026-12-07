@@ -444,19 +444,22 @@ static bool
 raising_call(const RaiseCall *c, RaiseWalk *w)
 {
 	Node	   *quals = w->depth == 0 && w->quals != NULL && (list_length(w->queries) == Max(w->base_queries, 1)) ? w->quals : NULL;
-	List	   *rtable = w->queries != NIL ? ((Query *) llast(w->queries))->rtable : NIL;
+	const bool	virtual_top = w->virtual_top && list_length(w->queries) == 1;
+	List	   *queries = virtual_top ? NIL : w->queries;
+	Query	   *cur_query = queries != NIL ? (Query *) llast(queries) : NULL;
+	List	   *rtable = cur_query != NULL ? cur_query->rtable : NIL;
 	HeapTuple	tup;
 	char	   *src;
 	bool		r;
 
 	if (c->fid >= FirstNormalObjectId)
-		return !planned_constant(c, w) && !sift_bm25_call_quiet(c->fid, c->args, w->queries != NIL ? llast(w->queries) : NULL) && user_call_raises(c, w);
+		return !planned_constant(c, w) && !sift_bm25_call_quiet(c->fid, c->args, cur_query) && user_call_raises(c, w);
 	tup = SearchSysCache1(PROCOID, ObjectIdGetDatum(c->fid));
 	SIFT_INVARIANT(HeapTupleIsValid(tup), "function %u of an expression is in pg_proc", c->fid);
 	src = TextDatumGetCString(SysCacheGetAttrNotNull(PROCOID, tup, Anum_pg_proc_prosrc));
 	r = (w->unrun && ((func_volatile(c->fid) == PROVOLATILE_VOLATILE && !agg_volatile_call_quiet(src, c->args)) ||
 					  (w->unplanned && agg_unplanned_const_call(c->fid, c->args)))) ||
-		(!planned_constant(c, w) && agg_builtin_call_raises_queries(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable, w->queries, w->ignore_bc_trunc));
+		(!planned_constant(c, w) && agg_builtin_call_raises_queries(NameStr(((Form_pg_proc) GETSTRUCT(tup))->proname), src, c->args, c->type, c->inputcollid, quals, rtable, queries, w->ignore_bc_trunc));
 	pfree(src);
 	ReleaseSysCache(tup);
 	return r;
@@ -501,17 +504,12 @@ support_call_raises(Oid fid, List *args, Oid type, Oid inputcollid, void *w)
 static bool
 row_compare_raises(const RowCompareExpr *rc, RaiseWalk *w)
 {
-	ListCell   *o,
-			   *f,
-			   *ic,
-			   *l,
-			   *r;
+	ListCell   *o, *f, *ic, *l, *r;
 	bool		raises = false;
 
 	forfive(o, rc->opnos, f, rc->opfamilies, ic, rc->inputcollids, l, rc->largs, r, rc->rargs)
 	{
-		Oid			lt,
-					rt;
+		Oid			lt, rt;
 
 		op_input_types(lfirst_oid(o), &lt, &rt);
 		raises = raises || support_call_raises(get_opfamily_proc(lfirst_oid(f), lt, rt, BTORDER_PROC), list_make2(lfirst(l), lfirst(r)), INT4OID, lfirst_oid(ic), w);
@@ -646,7 +644,9 @@ planned_rtable_raises(PlannerInfo *root, RaiseWalk *w)
 			continue;
 		if (rte->rtekind != RTE_SUBQUERY)
 			r |= range_table_entry_walker(rte, raising_walker, w, QTW_EXAMINE_RTES_BEFORE);
-		else if (!bms_is_member(rti, root->all_baserels))
+		else if ((root->parse->setOperations != NULL || bms_is_empty(root->all_baserels)) ?
+				 (rel->reloptkind != RELOPT_BASEREL || IS_DUMMY_REL(rel)) :
+				 !bms_is_member(rti, root->all_baserels))
 			continue;
 		else if (agg_rte_raises_itself(rte) || raising_walker((Node *) rte->securityQuals, w))
 			r = true;
@@ -824,7 +824,7 @@ agg_cte_body_expr_may_raise_except(Query *owner, Query *body, Node *n, const Lis
 	RaiseWalk	w = {
 		.queries = is_q ? (owner != NULL && owner != body ? list_make1(owner) : NIL)
 						: (owner != NULL && owner != body ? list_make2(owner, body) : list_make1(body)),
-		.quals = agg_inner_quals((Node *) body->jointree),
+		.quals = is_q ? NULL : agg_inner_quals((Node *) body->jointree),
 		.quiet_ctes = list_copy(quiet_ctes)
 	};
 

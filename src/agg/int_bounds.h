@@ -1,5 +1,5 @@
 /*
- * agg/int_bounds.h - whether an integer operation of an expression can overflow, from the ranges its constants give its operands (agg/int_bounds.c)
+ * agg/int_bounds.h - integer and temporal value bounds from constants and conditions (agg/int_bounds.c, agg/date_bounds.c)
  */
 #ifndef SIFT_AGG_INT_BOUNDS_H
 #define SIFT_AGG_INT_BOUNDS_H
@@ -23,10 +23,13 @@ extern bool agg_series_raises(List *args);
 extern bool agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List *rtable);
 /* true when TIMESTAMP/TIMESTAMPTZ/DATE expression n stays within [lo_us, hi_us] microseconds since 2000-01-01 (or is NULL, or infinite when allow_inf) under quals */
 extern bool agg_time_in_range(Node *n, int64 lo_us, int64 hi_us, bool allow_inf, Node *quals, List *rtable);
+/* true when ts_arg (DATE/TIMESTAMP/TIMESTAMPTZ expression) is safely bounded away from 22008 in quals/CTE VALUES */
 extern bool agg_ts_arg_safe_in_quals(const Node *ts_arg, Node *quals, List *rtable, List *queries, bool check_hi);
 /* conservative [min_days, max_days] shift bounds for a constant or VALUES INTERVAL expression; false if unbounded */
 extern bool agg_interval_day_bounds(Node *n, List *rtable, List *queries, int64 *min_days, int64 *max_days);
 /* calendar field bounds for extract(field FROM date)::int4 (numeric_int4); false if field not bounded or infinity-raising without finite date proof */
 extern bool agg_extract_date_range(List *args, Node *quals, List *rtable, int64 *lo, int64 *hi);
+/* true when date operation name(args...) cannot raise for values admitted by quals/CTE VALUES */
+extern bool agg_date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc);
 
 #endif

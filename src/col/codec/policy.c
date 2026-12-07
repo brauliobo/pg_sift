@@ -218,7 +218,7 @@ sift_cc_policy_for_columns(const char *spec, const char *const *colnames, int nc
 
 			while (l && ent[l - 1] == ' ')
 				l--;
-			err = sift_cc_policy_parse(eq + 1, &pol);
+			err = (l == 0 || (l == 2 && ent[0] == '"' && ent[1] == '"')) ? "empty column name before '='" : sift_cc_policy_parse(eq + 1, &pol);
 			if (!err && ncols > 0 && policies != NULL)
 			{
 				if (nent == cap)

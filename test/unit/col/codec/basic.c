@@ -257,6 +257,10 @@ check_policy(void)
 	SIFT_CHECK(sift_cc_policy_validate_list("\"a;b\"=gzip") != NULL);
 	SIFT_CHECK(sift_cc_policy_validate_list("id:zstd") != NULL);
 	SIFT_CHECK(sift_cc_policy_validate_list("lz4; zstd") != NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("=none") != NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list(" = none") != NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("\"\"=none") != NULL);
+	SIFT_CHECK(sift_cc_policy_validate_list("lz4; =none") != NULL);
 	initStringInfo(&a);
 	initStringInfo(&b);
 	encode(&a, SIFT_CC_INT, keys, lengthof(keys), NULL, "");

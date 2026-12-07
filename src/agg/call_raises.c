@@ -139,6 +139,25 @@ field_raises(List *args)
 	return k == NULL || !IsA(k, Const) || (!k->constisnull && DatumGetInt32(k->constvalue) == 0);
 }
 
+static List *
+append_quals(List *q, Node *n)
+{
+	if (n == NULL)
+		return q;
+	if (IsA(n, List))
+	{
+		foreach_ptr(Node, c, (List *) n)
+			q = append_quals(q, c);
+		return q;
+	}
+	if (is_andclause(n))
+	{
+		foreach_ptr(Node, c, ((BoolExpr *) n)->args)
+			q = append_quals(q, c);
+		return q;
+	}
+	return lappend(q, n);
+}
 /* date_trunc and date_part raise unless the field is a valid constant (or NULL, as strict) on a timestamp/timestamptz, the 3-arg timezone is a valid constant, and any trunc unit that can move below MIN_TIMESTAMP has a safe in-range constant or bounded expression */
 static bool
 cal_unit_raises(const char *src, List *args, bool part, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
@@ -257,68 +276,6 @@ safe_extract_date_int4(List *args, Node *quals, List *rtable)
 	return agg_extract_date_range(args, quals, rtable, NULL, NULL);
 }
 
-/* date + int4, date - int4, int4 + date, date + interval, date::timestamp, date::timestamptz cannot raise when bounded in range by quals */
-static bool
-date_op_safe(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
-{
-	if ((strcmp(name, "date_timestamp") == 0 || strcmp(name, "date_timestamptz") == 0) && list_length(args) == 1)
-	{
-		const int32 margin = strcmp(name, "date_timestamptz") == 0 ? 1 : 0;
-
-		return ignore_bc_trunc ||
-			agg_date_in_range(linitial(args), (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + margin,
-							  (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - margin, true, quals, rtable) ||
-			agg_ts_arg_safe_in_quals(linitial(args), quals, rtable, queries, true);
-	}
-	if ((strcmp(name, "date_pli") == 0 || strcmp(name, "date_mii") == 0 || strcmp(name, "integer_pl_date") == 0) && list_length(args) == 2)
-	{
-		const bool	int_first = strcmp(name, "integer_pl_date") == 0;
-		const Const *k = int_first ? linitial(args) : lsecond(args);
-		Node	   *d = int_first ? lsecond(args) : linitial(args);
-		int64		delta;
-		const int32 min_d = DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE,
-					max_d = DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1;
-		int64		lo,
-					hi;
-
-		if (!IsA(k, Const) || k->consttype != INT4OID)
-			return false;
-		if (k->constisnull)
-			return true;
-		delta = strcmp(name, "date_mii") == 0 ? -(int64) DatumGetInt32(k->constvalue) : (int64) DatumGetInt32(k->constvalue);
-		lo = Max((int64) min_d, (int64) min_d - delta);
-		hi = Min((int64) max_d, (int64) max_d - delta);
-		return lo <= hi && agg_date_in_range(d, (int32) lo, (int32) hi, true, quals, rtable);
-	}
-	if ((strcmp(name, "date_pl_interval") == 0 || strcmp(name, "date_mi_interval") == 0 || strcmp(name, "interval_pl_date") == 0) &&
-		list_length(args) == 2)
-	{
-		const bool	iv_first = strcmp(name, "interval_pl_date") == 0;
-		Node	   *iv = iv_first ? linitial(args) : lsecond(args);
-		Node	   *d = iv_first ? lsecond(args) : linitial(args);
-		const int32 min_d = (DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE) + 2,
-					max_d = (TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1) - 2;
-		int64		iv_lo,
-					iv_hi,
-					dlo,
-					dhi;
-
-		if (!agg_interval_day_bounds(iv, rtable, queries, &iv_lo, &iv_hi))
-			return false;
-		if (strcmp(name, "date_mi_interval") == 0)
-		{
-			const int64 t = -iv_hi;
-
-			iv_hi = -iv_lo;
-			iv_lo = t;
-		}
-		dlo = Max((int64) min_d, (int64) min_d - iv_lo);
-		dhi = Min((int64) max_d, (int64) max_d - iv_hi);
-		return (dlo <= dhi && agg_date_in_range(d, (int32) dlo, (int32) dhi, true, quals, rtable)) ||
-			(iv_lo >= -200000 && iv_hi <= 200000 && agg_ts_arg_safe_in_quals(d, quals, rtable, queries, true));
-	}
-	return false;
-}
 static bool
 name_raises(const char *name, List *args, Node *quals, List *rtable, List *queries, bool ignore_bc_trunc)
 {
@@ -329,7 +286,11 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		"numeric_log", "dsqrt", "numeric_sqrt", "dcbrt", "acos", "asin", "acosh", "atanh", "int84", "int82", "i4toi2", "dtoi2", "dtoi4",
 		"dtoi8", "ftoi2", "ftoi4", "ftoi8", "dtof", "numeric_int2", "numeric_int4", "numeric_int8", "numeric_float4", "numeric_float8",
 		"jsonb_int2", "jsonb_int4", "jsonb_int8", "jsonb_float4", "jsonb_float8", "jsonb_numeric", "jsonb_bool", "jsonb_array_length",
-		"json_array_length", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp", "float8_timestamptz", "to_number",
+		"json_array_length", "jsonb_to_recordset", "json_to_recordset", "jsonb_to_record", "json_to_record", "jsonb_populate_recordset",
+		"json_populate_recordset", "jsonb_populate_record", "json_populate_record", "jsonb_each", "json_each", "jsonb_each_text",
+		"json_each_text", "jsonb_array_elements", "json_array_elements", "jsonb_array_elements_text", "json_array_elements_text",
+		"jsonb_object_keys", "json_object_keys", "date_bin", "timestamp_bin", "timestamptz_bin", "to_date", "to_timestamp",
+		"float8_timestamptz", "to_number",
 		"numeric_to_number", "make_date", "make_time", "make_timestamp", "make_timestamptz", "make_interval", "decode", "get_byte",
 		"set_byte", "get_bit", "set_bit", "width_bucket", "textregexeq", "textregexne", "texticregexeq", "texticregexne", "nameregexeq",
 		"nameregexne", "nameicregexeq", "nameicregexne", "regexp_match", "regexp_matches", "regexp_replace", "textregexreplace",
@@ -344,6 +305,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		"timestamptz_pl_interval", "timestamptz_mi_interval", "interval_pl_timestamptz", "timestamptz_pl_interval_at_zone",
 		"timestamptz_mi_interval_at_zone", "timestamptz_mi", "timestamptz_timestamp", "timestamptz_zone", "timestamptz_izone",
 		"timestamptz_at_local", "timetz_zone",
+		"time_pl_interval", "time_mi_interval", "timetz_pl_interval", "timetz_mi_interval", "interval_pl_time", "interval_pl_timetz",
 		"interval_pl", "interval_mi", "interval_um", "interval_mul", "interval_div", "mul_d_interval",
 		"justify_days", "justify_hours", "justify_interval", "interval_justify_days", "interval_justify_hours",
 		"interval_justify_interval", "interval_time"};
@@ -356,7 +318,7 @@ name_raises(const char *name, List *args, Node *quals, List *rtable, List *queri
 		return false;
 	for (int i = 0; i < lengthof(names); i++)
 		if (strcmp(name, names[i]) == 0)
-			return !safe_int_divisor(name, args) && !date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc);
+			return !safe_int_divisor(name, args) && !agg_date_op_safe(name, args, quals, rtable, queries, ignore_bc_trunc);
 	return agg_int_op_overflows(name, args, quals, rtable) || (strcmp(name, "numeric") == 0 && list_length(args) == 2) || (strcmp(name, "substring") == 0 && list_length(args) == 3) ||
 		(strcmp(name, "split_part") == 0 && field_raises(args)) || (strcmp(name, "generate_series") == 0 && agg_series_raises(args)) ||
 		(strcmp(name, "current_setting") == 0 && setting_raises(args)) ||
@@ -744,14 +706,6 @@ agg_builtin_call_raises(const char *name, const char *src, List *args, Oid resul
 	return agg_builtin_call_raises_queries(name, src, args, result, inputcollid, quals, rtable, NIL, false);
 }
 
-static List *
-qual_conjuncts(Node *quals)
-{
-	if (quals == NULL)
-		return NIL;
-	return IsA(quals, List) ? (List *) quals : make_ands_implicit((Expr *) quals);
-}
-
 Node *
 agg_inner_quals(Node *n)
 {
@@ -763,9 +717,9 @@ agg_inner_quals(Node *n)
 	{
 		const FromExpr *f = (const FromExpr *) n;
 
-		q = list_concat_copy(q, qual_conjuncts(f->quals));
+		q = append_quals(q, f->quals);
 		foreach_ptr(Node, item, f->fromlist)
-			q = list_concat_copy(q, qual_conjuncts(agg_inner_quals(item)));
+			q = append_quals(q, agg_inner_quals(item));
 	}
 	else if (IsA(n, JoinExpr))
 	{
@@ -773,9 +727,9 @@ agg_inner_quals(Node *n)
 
 		if (j->jointype == JOIN_INNER)
 		{
-			q = list_concat_copy(q, qual_conjuncts(agg_inner_quals(j->larg)));
-			q = list_concat_copy(q, qual_conjuncts(agg_inner_quals(j->rarg)));
-			q = list_concat_copy(q, qual_conjuncts(j->quals));
+			q = append_quals(q, agg_inner_quals(j->larg));
+			q = append_quals(q, agg_inner_quals(j->rarg));
+			q = append_quals(q, j->quals);
 		}
 	}
 	return q == NIL ? NULL : list_length(q) == 1 ? linitial(q) : (Node *) makeBoolExpr(AND_EXPR, q, -1);

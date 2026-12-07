@@ -7,10 +7,8 @@
 #include "postgres.h"
 
 #include "access/nbtree.h"
-#include "access/transam.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
-#include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/primnodes.h"
@@ -18,14 +16,9 @@
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
 #include "utils/array.h"
-#include "utils/builtins.h"
-#include "utils/date.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
-#include "utils/rangetypes.h"
-#include "utils/timestamp.h"
-#include "utils/typcache.h"
 
 #include "agg/int_bounds.h"
 
@@ -241,9 +234,9 @@ narrow_values(List *values_lists, int col, Range *r)
 
 	foreach_node(List, row, values_lists)
 	{
-		Node	   *v = list_nth(row, col);
+		Node	   *v = col < list_length(row) ? list_nth(row, col) : NULL;
 
-		if (!IsA(v, Const) || !range_of(v, &c, NULL))
+		if (v == NULL || !IsA(v, Const) || !range_of(v, &c, NULL))
 			return;
 		if (!((Const *) v)->constisnull)
 			b = (Range) {Min(b.lo, c.lo), Max(b.hi, c.hi)};

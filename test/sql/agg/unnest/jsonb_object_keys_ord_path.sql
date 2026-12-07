@@ -96,6 +96,8 @@ INSERT INTO qs (label, q) VALUES
 	('each_text ord',            'SELECT t.k, t.ord, count(*) AS c FROM $T CROSS JOIN LATERAL jsonb_each_text(doc) WITH ORDINALITY AS t(k, v, ord) WHERE t.ord = 2 GROUP BY 1, 2'),
 	('recordset left ord',       'SELECT t.k, t.ord, round(sum(t.score)::numeric, 2) AS s FROM $T LEFT JOIN LATERAL ROWS FROM (jsonb_to_recordset(arr_num) AS (k text, score float8)) WITH ORDINALITY AS t(k, score, ord) ON true GROUP BY 1, 2'),
 	('array_elements left ord',  'SELECT t.elem->>''k'' AS k, t.ord, count(*) AS c FROM $T LEFT JOIN LATERAL jsonb_array_elements(arr) WITH ORDINALITY AS t(elem, ord) ON true GROUP BY 1, 2'),
+	('elems members ord first',   'SELECT t.ord, t.elem->>''k'' AS k, sum((t.elem->>''score'')::float8) FILTER (WHERE t.ord <= 2) AS s FROM $T CROSS JOIN LATERAL jsonb_array_elements(arr_num) WITH ORDINALITY AS t(elem, ord) GROUP BY 1, 2'),
+	('elems members ord last',    'SELECT t.elem->>''k'' AS k, sum((t.elem->>''score'')::float8) AS s, sum(t.ord) AS so FROM $T LEFT JOIN LATERAL ROWS FROM (jsonb_array_elements(arr_num)) WITH ORDINALITY AS t(elem, ord) ON true GROUP BY 1'),
 	('array_elems_text ord',     'SELECT t.v, t.ord, count(*) AS c FROM $T LEFT JOIN LATERAL jsonb_array_elements_text(tags) WITH ORDINALITY AS t(v, ord) ON true GROUP BY 1, 2'),
 	('path top float8 case',     'SELECT CASE WHEN jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'') THEN ''hi'' ELSE ''lo'' END AS b, count(*) FILTER (WHERE jsonb_path_exists(arr, ''$[*] ? (@.score >= 5.5)'')) AS hits, count(*) AS tot FROM $T GROUP BY 1'),
 	('path top neg float case',  'SELECT CASE WHEN arr @? ''$[*] ? (@.score <= -1.5)'' THEN 1 ELSE 0 END AS b, count(*) AS c FROM $T GROUP BY 1'),

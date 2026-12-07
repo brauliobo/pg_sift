@@ -74,7 +74,10 @@ sift_agg_recfn_new(MemoryContext cx, const SiftAggXElem *e, const List *names)
 	foreach_node(String, n, names)
 	{
 		if (c == f->ord_slot)
+		{
 			c++;
+			continue;
+		}
 		if (f->fn == SAGG_E_MEMBERS)
 		{
 			f->member[c] = cstring_to_text(strVal(n));

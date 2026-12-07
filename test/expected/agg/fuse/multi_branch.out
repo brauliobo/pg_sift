@@ -252,6 +252,44 @@ SELECT outcome(:'append_sibling', false) AS pg_err, outcome(:'append_sibling', t
  22012  | 22012    | t
 (1 row)
 
+-- Ancestor targetlist/DISTINCT above T_Append, FULL JOIN with raising sibling, and JSONB SRF raising parity
+CREATE FUNCTION not_shared(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text;
+BEGIN
+	FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+		IF l ~ 'Aggregates Sharing Scan' THEN RETURN false; END IF;
+	END LOOP;
+	RETURN true;
+END $$;
+SELECT label, not_shared(q) AS unshared, outcome(q, false) AS pg_err, outcome(q, true) AS sift_err,
+       outcome(q, false) = outcome(q, true) AS parity
+FROM (VALUES
+	('ancestor div0 over Append',
+	 $q$SELECT kind, (1 / (x - x))::bigint FROM (
+	      SELECT kind, count(*)::bigint AS x FROM tev WHERE day >= '2026-03-05' AND kind = 'a' GROUP BY kind
+	      UNION ALL SELECT kind, sum(price)::bigint FROM tev WHERE day >= '2026-03-05' AND kind = 'c' GROUP BY kind) s$q$),
+	('DISTINCT ancestor div0 over Append',
+	 $q$SELECT DISTINCT kind, (1 / (x - x))::bigint FROM (
+	      SELECT kind, count(*)::bigint AS x FROM tev WHERE day >= '2026-03-05' AND kind = 'a' GROUP BY kind
+	      UNION ALL SELECT kind, sum(price)::bigint FROM tev WHERE day >= '2026-03-05' AND kind = 'c' GROUP BY kind) s$q$),
+	('FULL JOIN raising sibling',
+	 $q$WITH b AS (SELECT kind, sum((1 / (qty - qty))::bigint) AS y FROM tev WHERE day >= '2026-03-05' AND kind = 'b' GROUP BY kind),
+	         c AS (SELECT kind, sum(price)::bigint AS x FROM tev WHERE day >= '2026-03-05' AND kind = 'c' GROUP BY kind)
+	    SELECT coalesce(c.kind, b.kind), c.x, b.y FROM c FULL JOIN b USING (kind)$q$),
+	('ancestor div0 over JSONB SRF UNION ALL',
+	 $q$SELECT kind, (1 / (n - n))::bigint FROM (
+	      SELECT kind, count(*) AS n FROM un_ev WHERE kind = 'b' GROUP BY kind
+	      UNION ALL SELECT kind, count(*) FROM un_ev CROSS JOIN LATERAL jsonb_object_keys(arr) AS k WHERE kind = 'a' GROUP BY kind) s$q$)
+) v(label, q) ORDER BY label;
+                 label                  | unshared | pg_err | sift_err | parity 
+----------------------------------------+----------+--------+----------+--------
+ DISTINCT ancestor div0 over Append     | t        | 22012  | 22012    | t
+ FULL JOIN raising sibling              | t        | 22003  | 22003    | t
+ ancestor div0 over Append              | t        | 22012  | 22012    | t
+ ancestor div0 over JSONB SRF UNION ALL | t        | 22012  | 22012    | t
+(4 rows)
+
+DROP FUNCTION not_shared(text);
 DELETE FROM tev WHERE id IN (5002, 5003);
 DROP FUNCTION outcome(text, bool);
 DROP TABLE bin_ev, fuse_dim, fuse_safe_cases, un_ev;

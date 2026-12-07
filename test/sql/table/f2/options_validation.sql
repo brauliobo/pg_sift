@@ -57,7 +57,9 @@ SELECT
 	left(try_set_opt('f2_opt', 'skip_index', 'no_colon'), 5) AS bad_skip_syntax,
 	left(try_set_opt('f2_opt', 'skip_index', ': bloom'), 5) AS empty_skip_col,
 	left(try_set_opt('f2_opt', 'skip_index', 'a: bloom,'), 5) AS trailing_comma_skip,
-	left(try_set_opt('f2_opt', 'compression', 'lz4; zstd'), 5) AS dup_comp_defaults;
+	left(try_set_opt('f2_opt', 'compression', 'lz4; zstd'), 5) AS dup_comp_defaults,
+	left(try_set_opt('f2_opt', 'compression', '=none'), 5) AS empty_comp_col,
+	left(try_set_opt('f2_opt', 'compression', '""=none'), 5) AS quoted_empty_comp_col;
 
 -- Table remains completely usable after all rejected option attempts
 INSERT INTO f2_opt (id, a, b, c, d, e, f, g, h, t, num) VALUES (2, 11, 21, 31, 41, 51, 61, 71, 81, 'yo', 56.78);

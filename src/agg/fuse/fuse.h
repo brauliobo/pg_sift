@@ -43,8 +43,7 @@ typedef struct SiftAggFuseArm
 	bool		cube_served;	/* reads a pre-aggregate, which is cheaper than any shared pass */
 	bool		started;
 	bool		detached;
-	bool		may_raise_exec;		/* true if executing this arm can still raise (overflow, unverified cast, date_range, or dim subplan) */
-	bool		date_range_only;	/* true if this arm's only execution-time raising risk is date_range_raises (22008) */
+	uint8		raise_mask;		/* bitmask of execution-time raising classes (FUSE_RAISE_*) */
 	SiftScanSpans key_set;
 	SiftF2TimeWin time_win;
 	int			lead_att;		/* the lead key column as the index numbers it, 0 when the arm has none to unite */
@@ -85,6 +84,7 @@ extern uint64 sift_agg_fuse_parts_sig(const struct SiftAggSpec *spec, int nsourc
 extern bool sift_agg_fuse_same_parts(const struct SiftAggSpec *a, int na, const struct SiftAggSpec *b, int nb);
 
 /* The registry of the estate (made on first use, gone with the memory of the query) */
+extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
 
 /* The arm joins the registry of the estate and is not started */
 extern void sift_agg_fuse_arm_add(EState *estate, SiftAggFuseArm *arm);
