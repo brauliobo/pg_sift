@@ -136,7 +136,7 @@ sift_agg_strip_const_interval(const Node *e, Interval *iv_out, bool *shifted)
 	if (!const_interval_val(iv_node, neg, &iv))
 		return NULL;
 	*iv_out = iv;
-	*shifted = iv.month != 0 || iv.day != 0 || iv.time != 0;
+	*shifted = true;
 	return sift_agg_strip_relabel((Node *) arg);
 }
 
@@ -657,10 +657,10 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	p->month_expr = (Expr *) g;
 	p->spec.by_month = true;
 	p->spec.time_type = ((const Var *) arg)->vartype;
-	p->spec.month_type = shifted ? exprType(g) : (outer_type != InvalidOid ? outer_type : fe->funcresulttype);
+	p->spec.month_type = exprType(g);
 	p->spec.month_utc = nargs == 3 && outer_type == InvalidOid && !shifted;
 	p->spec.month_zoned = (p->spec.time_type == DATEOID) ?
-		((nargs == 3 && outer_type == DATEOID) || (shifted && outer_type == InvalidOid)) :
+		((nargs == 3 && outer_type == DATEOID) || (shifted && outer_type == InvalidOid && fe->funcresulttype == TIMESTAMPTZOID)) :
 		((fe->funcresulttype == TIMESTAMPTZOID) || cast_tz);
 	p->spec.month_shifted = shifted;
 	p->spec.shift_months = iv.month;

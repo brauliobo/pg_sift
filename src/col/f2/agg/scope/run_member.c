@@ -219,15 +219,20 @@ member_overlay_free(MemberOverlay *ov)
 }
 
 static bool
-collect_members(SiftF2Scope *sc, SiftF2ScopeParts *p, const SiftScopeL2Root *r, int64 key,
+collect_members(SiftF2Scope *sc, SiftF2ScopeParts *p, const SiftScopeL2Root *r, int64 key, bool incl_excl,
 				const uint32 *runs, uint32 nruns, int64 **members_out, uint32 *nm_out)
 {
 	SiftScopeCubeAcc base_all;
+	const SiftScopeQueryNeeds bq = {
+		.month = SIFT_SCOPE_NO_MONTH,
+		.distinct = true,
+		.unfiltered_excl = incl_excl && (sc->meta.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0
+	};
 	uint32		cap = 16;
 	int64	   *members = palloc(cap * sizeof(int64));
 	uint32		nm = 0;
 
-	if (r != NULL && sift_scope_key_cube(&sc->meta, r, SIFT_SCOPE_NO_MONTH, &base_all))
+	if (r != NULL && sift_scope_key_gross_cube(&sc->meta, r, &bq, &base_all))
 	{
 		uint32		nb = 0;
 		const uint32 *ids;
@@ -518,7 +523,7 @@ sift_f2_scope_read_member(SiftF2Scope *sc, const ScopeSpec *sp, ScopeTimeGrain g
 	r = sift_scope_l2_find(&sc->meta, key, &scratch);
 	if (p->added != NULL)
 		runs = sift_f2s_key_runs(p, p->added, key, &nruns);
-	if (!collect_members(sc, p, r, key, runs, nruns, &ov.members, &ov.nm))
+	if (!collect_members(sc, p, r, key, incl_excl, runs, nruns, &ov.members, &ov.nm))
 	{
 		if (runs != NULL)
 			pfree(runs);
