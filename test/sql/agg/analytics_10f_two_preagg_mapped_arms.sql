@@ -227,28 +227,36 @@ BEGIN
   RETURN QUERY SELECT * FROM pg_temp.check_10f(tag, q, true, min_preagg, max_preagg, true, want_lookup);
 END $$;
 
-CREATE FUNCTION pg_temp.check_10f_lookup_error(qual text, expected_state text) RETURNS text
+CREATE FUNCTION pg_temp.check_10f_lookup_error(
+  qual text, expected_state text, init_scan text DEFAULT NULL, direct_on bool DEFAULT false
+) RETURNS text
 LANGUAGE plpgsql
 SET enable_mergejoin = off SET enable_nestloop = off SET enable_memoize = off
 SET max_parallel_workers_per_gather = 2 SET min_parallel_table_scan_size = 0
-SET parallel_setup_cost = 0 SET parallel_tuple_cost = 0 SET sift.enable_agg = off AS $$
+SET parallel_setup_cost = 0 SET parallel_tuple_cost = 0 SET sift.enable_agg = off
+SET enable_bitmapscan = off SET random_page_cost = 4 SET min_parallel_index_scan_size = 0 AS $$
 DECLARE
   enabled text;
   observed_state text;
   plan_json text;
+  lookup_plan jsonb;
   q text := format($q$
 WITH per_fact AS (
   SELECT f.id, CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.cat ELSE rm.mapped_cat END AS cat, avg(i.score) AS score
   FROM t_10f_mapped_facts f
   CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS i(cat text, score float8)
-  LEFT JOIN (SELECT src_cat, mapped_cat FROM t_10f_lmap WHERE %s) rm
-    ON rm.src_cat = i.cat AND NOT jsonb_exists(f.doc, 'mapped')
+  LEFT JOIN %s ON rm.src_cat = i.cat AND NOT jsonb_exists(f.doc, 'mapped') AND %s
   WHERE i.score IS NOT NULL
   GROUP BY 1, 2
 )
 SELECT cat, count(DISTINCT id), avg(score) FROM per_fact GROUP BY cat
-$q$, qual);
+$q$, CASE WHEN direct_on THEN 't_10f_lmap rm'
+          ELSE format('(SELECT src_cat, mapped_cat FROM t_10f_lmap rm WHERE %s) rm', qual) END,
+     CASE WHEN direct_on THEN qual ELSE 'true' END);
 BEGIN
+  IF init_scan = 'Index Scan' THEN
+    SET LOCAL random_page_cost = 0;
+  END IF;
   FOREACH enabled IN ARRAY ARRAY['off', 'on'] LOOP
     PERFORM set_config('sift.enable_agg', enabled, true);
     EXECUTE 'EXPLAIN (FORMAT JSON) ' || q INTO plan_json;
@@ -258,10 +266,20 @@ BEGIN
     IF enabled = 'on' AND plan_json !~ 'Sift Two-Level Aggregate' THEN
       RAISE EXCEPTION 'expected Sift Two-Level Aggregate for %', qual;
     END IF;
+    IF enabled = 'off' AND init_scan IS NOT NULL THEN
+      lookup_plan := jsonb_path_query_first(plan_json::jsonb, '$.** ? (@."Alias" == "rm")');
+      IF plan_json !~ '"Parent Relationship": "InitPlan"' OR
+         lookup_plan->>'Node Type' IS DISTINCT FROM init_scan OR
+         coalesce(lookup_plan->>(CASE WHEN init_scan = 'Index Scan' THEN 'Index Cond' ELSE 'Filter' END), '')
+           !~ 'InitPlan|[$][0-9]+' THEN
+        RAISE EXCEPTION 'sift.enable_agg=%: expected InitPlan and % qual for %, got %',
+          enabled, init_scan, qual, lookup_plan;
+      END IF;
+    END IF;
     BEGIN
       EXECUTE q;
       observed_state := '00000';
-    EXCEPTION WHEN data_exception THEN
+    EXCEPTION WHEN data_exception OR cardinality_violation THEN
       observed_state := SQLSTATE;
     END;
     IF observed_state <> expected_state THEN
@@ -270,6 +288,21 @@ BEGIN
   END LOOP;
   RETURN observed_state;
 END $$;
+CREATE FUNCTION pg_temp.check_10f_initplan_errors()
+RETURNS TABLE(seq_division text, cardinality text, index_division text, invalid_cast text, on_division text)
+LANGUAGE sql AS $$
+  SELECT pg_temp.check_10f_lookup_error(
+           'bad_div = (SELECT 1 / bad_div FROM t_10f_lmap LIMIT 1)', '22012', 'Seq Scan'),
+         pg_temp.check_10f_lookup_error(
+           'bad_div = (SELECT bad_div FROM t_10f_lmap)', '21000', 'Seq Scan'),
+         pg_temp.check_10f_lookup_error(
+           'etype = (SELECT (1 / bad_div)::text FROM t_10f_lmap LIMIT 1)', '22012', 'Index Scan'),
+         pg_temp.check_10f_lookup_error(
+           'bad_div = (SELECT bad_txt::int FROM t_10f_lmap LIMIT 1)', '22P02', 'Seq Scan'),
+         pg_temp.check_10f_lookup_error(
+           'rm.bad_div = (SELECT 1 / bad_div FROM t_10f_lmap LIMIT 1)', '22012', 'Seq Scan', true);
+$$;
+
 
 CREATE TABLE t_10f_mapped_facts (LIKE t_10f_facts, PRIMARY KEY (id)) WITH (autovacuum_enabled = false);
 INSERT INTO t_10f_mapped_facts
@@ -291,6 +324,8 @@ SET max_parallel_workers_per_gather = 0;
 SELECT 'F2' AS format, pg_temp.check_10f_lookup_error('1 / bad_div > 0', '22012') AS division,
        pg_temp.check_10f_lookup_error('bad_txt::int > 0', '22P02') AS cast,
        pg_temp.check_10f_lookup_error('bad_i4 + 1 > 0', '22003') AS overflow;
+ALTER TABLE t_10f_lmap SET (parallel_workers = 2);
+SELECT 'F2' AS format, * FROM pg_temp.check_10f_initplan_errors();
 
 DROP INDEX t_10f_mapped_facts_sift;
 SET sift.test_create_format1 = on;
@@ -302,6 +337,8 @@ WITH (key_order = 'entity_id, event_date',
 SELECT 'F1' AS format, pg_temp.check_10f_lookup_error('1 / bad_div > 0', '22012') AS division,
        pg_temp.check_10f_lookup_error('bad_txt::int > 0', '22P02') AS cast,
        pg_temp.check_10f_lookup_error('bad_i4 + 1 > 0', '22003') AS overflow;
+SELECT 'F1' AS format, * FROM pg_temp.check_10f_initplan_errors();
+ALTER TABLE t_10f_lmap RESET (parallel_workers);
 SET sift.test_create_format1 = off;
 \pset format aligned
 DROP TABLE t_10f_mapped_facts;

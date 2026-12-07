@@ -637,7 +637,7 @@ agg_plan_skip_unsafe(const Plan *plan)
 {
 	PlanRaiseWalk w = {.reject_volatile = true};
 
-	return sift_agg_fuse_plan_may_raise(&w, plan, 0);
+	return (plan != NULL && !bms_is_empty(plan->extParam)) || sift_agg_fuse_plan_may_raise(&w, plan, 0);
 }
 
 bool
