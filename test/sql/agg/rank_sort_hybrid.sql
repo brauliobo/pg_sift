@@ -427,7 +427,9 @@ SELECT g, g % 2,
        CASE WHEN g <= 4096 THEN lpad((g % 2500)::text, 5, '0')
             ELSE repeat('x', 16000) || lpad(((g * 17) % 12000)::text, 5, '0') END
 FROM generate_series(1, 12000) g;
+SET LOCAL maintenance_work_mem = '256MB';
 CREATE INDEX wide_tie_idx ON wide_tie USING sift_col (id, k_grp, k_wide);
+RESET maintenance_work_mem;
 ANALYZE wide_tie;
 
 CREATE TEMP TABLE wide_ext (id int4, k_grp int4, k_ext text) ON COMMIT DROP;
@@ -511,7 +513,9 @@ SELECT g, 1,
        CASE WHEN g <= 4096 THEN lpad((g % 2500)::text, 5, '0')
             ELSE repeat('x', 16000) || lpad(((g::bigint * 7919) % 12000)::text, 5, '0') END
 FROM generate_series(1, 12000) g;
+SET LOCAL maintenance_work_mem = '256MB';
 CREATE INDEX timeout_tie_idx ON timeout_tie USING sift_col (id, k_grp, k_wide);
+RESET maintenance_work_mem;
 ANALYZE timeout_tie;
 SET LOCAL work_mem = '4MB';
 SET LOCAL max_parallel_workers_per_gather = 0;

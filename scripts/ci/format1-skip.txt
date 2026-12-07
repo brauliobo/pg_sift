@@ -208,3 +208,7 @@ installcheck-agg/sota_* tap-shell-agg/sota_plan_latency
 installcheck-agg/plan/q1d_algebraic_rollups
 # Template costing and 0-open partition pruning test Format 2 plans.
 installcheck-agg/plan/q1c_partition_planning
+# Limits boundary suite asserts Format 2 f2_granule_rows, compute-thread Top-N (par_rows_k), Sift Scope Summary, and key_order streaming plans.
+installcheck-agg/limits_plan_exec_boundary
+# Two-level lateral CTE suite asserts Format 2 Scope Route plans.
+installcheck-agg/two_level_optional_lateral_cte

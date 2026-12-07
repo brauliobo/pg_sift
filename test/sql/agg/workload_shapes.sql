@@ -75,12 +75,12 @@ SELECT * FROM same($$WITH b AS (SELECT r.id AS rid, i.category AS k, CASE WHEN i
 	FROM ev r, jsonb_to_recordset(op_txt(r.doc) -> 'parts') AS i(category text, score text) WHERE r.deleted_at IS NULL)
 	SELECT k, round(avg(a)::numeric, 10) AS value, count(DISTINCT rid) AS items, round(sum(s)::numeric, 6) AS total
 	FROM (SELECT rid, k, avg(n) AS a, sum(n) AS s FROM b GROUP BY rid, k UNION ALL SELECT rid, NULL::text, avg(n), sum(n) FROM b GROUP BY rid) x GROUP BY k$$);
--- the arms share a WHERE that keeps the cast off the text scores: it is the scan's own, and the scan casts only what passes it
+-- unchecked jsonb_to_recordset in CTE b alongside raising n::float8 in reader arms keeps b materialized for 22023/22003 parity (normal plan)
 SELECT * FROM same($$WITH b AS (SELECT r.id AS rid, i.category AS k, i.score AS n
 	FROM ev r, jsonb_to_recordset(op_txt(r.doc) -> 'parts') AS i(category text, score text) WHERE r.deleted_at IS NULL)
 	SELECT k, round(avg(a)::numeric, 10) AS value, count(DISTINCT rid) AS items
 	FROM (SELECT rid, k, avg(n::float8) AS a FROM b WHERE n ~ '^[0-9.]+$' GROUP BY rid, k UNION ALL SELECT rid, NULL::text, avg(n::float8) FROM b WHERE n ~ '^[0-9.]+$' GROUP BY rid) x GROUP BY k$$);
--- a WHERE of each arm's own (they differ) would have the fused scan cast every item, the text scores too: not fused (each arm scans alone under the two-level node)
+-- differing arm WHERE clauses over the same unchecked CTE also keep b materialized (normal plan)
 SELECT * FROM same($$WITH b AS (SELECT r.id AS rid, i.category AS k, i.score AS n
 	FROM ev r, jsonb_to_recordset(op_txt(r.doc) -> 'parts') AS i(category text, score text) WHERE r.deleted_at IS NULL)
 	SELECT k, round(avg(a)::numeric, 10) AS value, count(DISTINCT rid) AS items

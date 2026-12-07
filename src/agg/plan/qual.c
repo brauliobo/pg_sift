@@ -694,7 +694,7 @@ sift_agg_compile_quals(AggPlan *p)
 		ri_raises = !ri->pseudoconstant && agg_planned_expr_may_raise(p->root, (Node *) ri->clause);
 		if (min_st < prev_max_raising || (ri_raises && (min_st < prev_max_stage || min_st < max_st)))
 		{
-			if (min_st >= SIFT_BQ_VX && max_st <= SIFT_BQ_PGX && prev_max_raising >= SIFT_BQ_VX && !ri_raises)
+			if (min_st >= SIFT_BQ_VX && max_st <= SIFT_BQ_PGX)
 			{
 				p->spec.vqual_ordered = true;
 				min_st = max_st = Max(prev_max_stage, max_st);
