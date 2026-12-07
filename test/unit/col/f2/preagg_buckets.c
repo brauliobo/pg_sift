@@ -55,6 +55,14 @@ test_parse(void)
 	SIFT_CHECK(strstr(parse(": [6, 8]", true, &d), "name is missing") != NULL);
 	SIFT_CHECK(strstr(parse("metrics.*: [6, 8] items[].qty: [1, 2]", true, &d), "expected ;") != NULL);
 	SIFT_CHECK(strstr(parse("metrics.*: [6, 8]; metrics.*: [1, 2]", true, &d), "named twice") != NULL);
+	{
+		SiftPreaggCubeDesc cd = {.bin_meas = 1};
+
+		d = (SiftPreaggDecl) {0};
+		SIFT_CHECK(!sift_preagg_cube_declared(&d, &cd));
+		d.nbuckets = 1;
+		SIFT_CHECK(sift_preagg_cube_declared(&d, &cd));
+	}
 }
 
 /* The comparison of PostgreSQL's float8: a NaN above every number and equal to a NaN */

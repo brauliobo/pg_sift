@@ -370,7 +370,7 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 	cand = palloc(Max(nc, 1) * sizeof(int));
 	ncand = ranked(ci, nc, false, nc, cand);
 	for (int i = 0; i < ncand && nedist < 2; i++)
-		if (!listed(dist, nedist, cand[i]))
+		if (ci[cand[i]].dkind != SIFT_PDIM_NULLFLAG && !listed(dist, nedist, cand[i]))
 			dist[nedist++] = cand[i];
 	pfree(cand);
 	for (int c = 0; c < nc && nedist < 2 && ng > 0; c++)
@@ -378,9 +378,16 @@ bucket_dist(const SiftRows *rows, const ColInfo *ci, int nc, const int *gstart, 
 		const SiftColIn *col = &rows->cols[c];
 
 		if (col_plain(col) && col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM64 && col->hint != SIFT_CHINT_NUM128 &&
-			ci[c].dkind != SIFT_PDIM_NULLFLAG && !listed(dist, nedist, c) &&
-			sift_pag_sample_distinct(col, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
-			dist[nedist++] = c;
+			ci[c].dkind != SIFT_PDIM_NULLFLAG && !listed(dist, nedist, c))
+		{
+			SiftColIn	slice = *col;
+
+			slice.i += gstart[0];
+			if (slice.isnull != NULL)
+				slice.isnull += gstart[0];
+			if (sift_pag_sample_distinct(&slice, gstart[1] - gstart[0], SIFT_PAG_DIST_LIST_MAX) <= SIFT_PAG_DIST_LIST_MAX)
+				dist[nedist++] = c;
+		}
 	}
 	return nedist;
 }

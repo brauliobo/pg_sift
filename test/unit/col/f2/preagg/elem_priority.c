@@ -160,6 +160,86 @@ check_r3_planning(void)
 	SIFT_CHECK((plan.exempt & (1U << idx_del_doc)) != 0);
 }
 
+static void
+check_nullflag_excluded_from_edist(void)
+{
+	/*
+	 * Sparse SIFT_PDIM_NULLFLAG columns (card=2, dist=true) must be excluded from bucket_dist()
+	 * across Steps 1 (sort_cols[0]), 2 (ranked), and 3 (granule-0 fallback).
+	 * Cols: 0=sparse_sort (sort_cols[0], nullflag), 1=sparse_other (nullflag), 2=real_dist (card 5),
+	 *       3..5=doc map (len, #key, val with buckets).
+	 */
+	enum { NROWS = 200, NCOLS = 6 };
+	SiftColIn	cols[NCOLS] = {0};
+	const SiftDictEnc *dicts[NCOLS] = {0};
+	SiftDictEnc dict = {0};
+	const char *dict_strs[] = {"k0", "k1"};
+	uint32		dict_lens[2] = {2, 2};
+	uint32		eoff[NROWS + 1];
+	uint32		elem_codes[NROWS];
+	double		elem_vals[NROWS];
+	int64		sp0_vals[NROWS], sp1_vals[NROWS], real_vals[NROWS];
+	bool		sp_null[NROWS];
+	bool		map_key[NCOLS] = {0};
+	uint16		sort_cols[1] = {0};
+	SiftPreaggDecl decl = {0};
+	SiftPreaggPlan plan = {0};
+	int			gstart[2] = {100, NROWS};
+	SiftRows	rows = {0};
+	int			idx_doc;
+
+	for (int r = 0; r < NROWS; r++)
+	{
+		sp_null[r] = (r != 150);
+		sp0_vals[r] = 1000 + r;
+		sp1_vals[r] = 2000 + r;
+		real_vals[r] = r % 5;
+		eoff[r] = (uint32) r;
+		elem_codes[r] = (uint32) (r % 2);
+		elem_vals[r] = (double) (r % 10);
+	}
+	eoff[NROWS] = NROWS;
+	dict = (SiftDictEnc) {.n = 2, .nrows = NROWS, .p = dict_strs, .len = dict_lens, .row_codes = elem_codes};
+
+	cols[0] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .i = sp0_vals, .isnull = sp_null};
+	cols[1] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .i = sp1_vals, .isnull = sp_null};
+	cols[2] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_AUTO, .i = real_vals};
+	cols[3] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_LIST, .eoff = eoff};
+	cols[4] = (SiftColIn) {.kind = SIFT_CELL_STR, .hint = SIFT_CHINT_AUTO, .group1 = 4, .dcode = elem_codes};
+	cols[5] = (SiftColIn) {.kind = SIFT_CELL_F8, .hint = SIFT_CHINT_AUTO, .group1 = 4, .f = elem_vals};
+	map_key[4] = true;
+	dicts[4] = &dict;
+
+	decl.nbuckets = 1;
+	decl.bleaf[0] = 5;
+	decl.bcut[0][0] = 6.0;
+	decl.bcut[0][1] = 8.0;
+
+	rows = (SiftRows) {
+		.nrows = NROWS,
+		.ncols = NCOLS,
+		.cols = cols,
+		.nsort = 1,
+		.sort_cols = sort_cols,
+		.preagg = true,
+		.preagg_decl = &decl,
+		.map_key = map_key,
+	};
+
+	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
+	idx_doc = find_elem_cube(&plan, 4, SIFT_PCUBE_ELEMENTS);
+	SIFT_CHECK(idx_doc == 0);
+	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 1);
+	SIFT_CHECK(plan.cube[idx_doc].dist_leaf[0] == 2);
+
+	/* Without real_vals (make col 2 a scaled numeric), neither nullflag column may enter edist across Steps 1-3 */
+	cols[2] = (SiftColIn) {.kind = SIFT_CELL_INT, .hint = SIFT_CHINT_NUM64, .i = real_vals};
+	SIFT_CHECK(sift_preagg_v2_plan(&rows, dicts, gstart, 1, &plan));
+	idx_doc = find_elem_cube(&plan, 4, SIFT_PCUBE_ELEMENTS);
+	SIFT_CHECK(idx_doc == 0);
+	SIFT_CHECK(plan.cube[idx_doc].ndistinct == 0);
+}
+
 int
 main(void)
 {
@@ -286,6 +366,7 @@ main(void)
 	SIFT_CHECK(find_elem_cube(&plan, 17, SIFT_PCUBE_KIND) == 1);
 	SIFT_CHECK((plan.exempt & (1U << 1)) != 0);
 	check_r3_planning();
+	check_nullflag_excluded_from_edist();
 	pgshim_reset();
 	return sift_check_summary();
 }

@@ -247,7 +247,7 @@ SELECT check_q($$
 $$) AS a_del_nullflag_parity;
         a_del_nullflag_parity        
 -------------------------------------
- same preagg=1 two=0 scan=24 scope=f
+ same preagg=25 two=0 scan=0 scope=f
 (1 row)
 
 -- Part join (sift_preagg_v2_join): append 8,192 rows, compact, and verify all granules retain exempt buckets cubes

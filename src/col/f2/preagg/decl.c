@@ -357,7 +357,7 @@ sift_preagg_cube_declared(const SiftPreaggDecl *decl, const SiftPreaggCubeDesc *
 
 	if (decl == NULL)
 		return false;
-	if (cd->bin_meas != 0)
+	if (cd->bin_meas != 0 && decl->nbuckets > 0)
 		return true;
 	if (kind != 0 && kind != SIFT_PCUBE_KIND)
 		return false;
