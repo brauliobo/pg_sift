@@ -26,11 +26,28 @@ typedef struct SiftAggExistsSplit
 	const CaseExpr *cx;			/* the same in the terms of the statement */
 } SiftAggExistsSplit;
 
+/* An EXISTS (LATERAL recordset LEFT JOIN LATERAL (... LIMIT 1) ...) evaluated as a row test beside an outer unnest. */
+typedef struct SiftAggExistsTestDim
+{
+	const RestrictInfo *ri;
+	const SubPlan *sp;
+	const PlannerInfo *sub;
+	RelOptInfo *elem_rel;
+	SiftAggElemRte rte;
+	int			dim;			/* index of the lookup dimension in sh->dim[] (>= sh->nmain) */
+	List	   *elem_quals;		/* clauses over elem_rel alone */
+	List	   *resid;			/* clauses referencing the lookup dim (e.g. COALESCE(lm.col, e.col) = 'x') */
+} SiftAggExistsTestDim;
+
 /* the clause is an EXISTS sub-plan */
 extern bool sift_agg_exists_clause(const RestrictInfo *ri);
 
 /* The EXISTS clause ri of the join of sh as the elements, dimensions and conditions it adds to it; false when the sub-select is not of the shape above */
 extern bool sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri);
+
+/* Like sift_agg_exists_join when sh->elem != NULL: records the EXISTS stream + lookup dim without replacing sh->elem. */
+extern bool sift_agg_exists_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri);
+extern const SiftAggExistsTestDim *sift_agg_exists_test_dim_of(const List *test_dims, const RestrictInfo *where);
 
 /* The EXISTS clause ri of the join of sh, which reads a joined relation by a CASE of constants only, as a split of sh (SiftAggExistsSplit); false when it is not one */
 extern bool sift_agg_exists_split(PlannerInfo *root, SiftAggJoinShape *sh, const RestrictInfo *ri);

@@ -173,6 +173,22 @@ any_col(const AggPlan *p, ColTest test)
 			if (test(p, &it.col[c]))
 				return true;
 	}
+	if (s->ext != NULL)
+		foreach_ptr(List, tq, s->ext->test_quals)
+		{
+			const Const *ccols = list_length(tq) > 3 ? lsecond((List *) list_nth(tq, 3)) : NULL;
+			const bytea *b = ccols != NULL ? DatumGetByteaPP(ccols->constvalue) : NULL;
+			const int	n = b != NULL ? (int) (VARSIZE_ANY_EXHDR(b) / sizeof(SiftAggCol)) : 0;
+
+			for (int i = 0; i < n; i++)
+			{
+				SiftAggCol	c;
+
+				memcpy(&c, VARDATA_ANY(b) + (Size) i * sizeof(SiftAggCol), sizeof(SiftAggCol));
+				if (read_passes(p, &c, test))
+					return true;
+			}
+		}
 	return false;
 }
 
@@ -180,7 +196,8 @@ any_col(const AggPlan *p, ColTest test)
 static bool
 is_type_tag(const AggPlan *p, const SiftAggCol *c)
 {
-	return c->jtype && c->typid != BOOLOID;
+	return c->jtype && c->typid != BOOLOID &&
+		!(p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_keys && p->ops->jsonb->exact_values);
 }
 
 /*
@@ -510,12 +527,16 @@ Cost
 sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 {
 	const List *quals = p->rel->baserestrictinfo;
-	const double sel = Max(clauselist_selectivity(p->root, quals_of(quals, false), 0, JOIN_INNER, NULL), p->rel->rows / Max(p->rel->tuples, 1.0)),
+	const double fact_kept = p->elem_rel != NULL && p->elem_rel->tuples > 0 ? input_rel->rows / p->elem_rel->tuples : input_rel->rows;
+	const double dim_sel = p->xseed != NULL && p->xseed->ndims > 0 ? Min(Max(fact_kept / Max(p->rel->rows, 1.0), 0.0), 1.0) : 1.0;
+	const double base_sel = Max(clauselist_selectivity(p->root, quals_of(quals, false), 0, JOIN_INNER, NULL), p->rel->rows / Max(p->rel->tuples, 1.0)),
+				sel = Max(base_sel * dim_sel, fact_kept / Max(p->rel->tuples, 1.0)),
 				guess = clauselist_selectivity(p->root, quals_of(quals, true), 0, JOIN_INNER, NULL),
-				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL), sel),
+				keys = Max(clauselist_selectivity(p->root, quals_of(p->key_quals, false), 0, JOIN_INNER, NULL) * dim_sel, sel),
 				unnest_rows = sift_agg_unnest_rows(p, input_rel->rows),
-				pairs = unnest_rows / sel;
+				pairs = unnest_rows / Max(sel, 1e-9);
 	const double read = sift_agg_unnest_read_share(p, input_rel->rows);
+	const double pull_share = dim_sel < 1.0 ? Max(read * dim_sel, read / PULL_ROW_OPS) : read;
 	int			heavy = 0;
 	int			fused_cols = 0;
 
@@ -538,7 +559,7 @@ sift_agg_unnest_pairs_cost(const AggPlan *p, const RelOptInfo *input_rel)
 			heavy += sift_agg_kind_distinct(a->kind) || a->kind == SAGG_OSA;
 	}
 	heavy += fused_cols;
-	return (Max(pairs * Min(keys, read), unnest_rows) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + read * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
+	return (Max(pairs * Min(keys, read), unnest_rows) * (1 + HEAVY_AGG_PAIR_FACTOR * heavy) + pull_share * guess * p->rel->tuples * PULL_ROW_OPS) * cpu_operator_cost + reread_cost(p);
 }
 
 static void

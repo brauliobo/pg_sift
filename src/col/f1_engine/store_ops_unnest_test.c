@@ -166,7 +166,7 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, bool *yes, ErrorData **err
 			continue;
 		for (int c = 0; c < u->x->test[k].ncmps; c++)
 			outer[c] = heap_outer(u, k, c, &cell[c], &valid[c]);
-		yes[k] = nel > 0 && sift_agg_row_test_one(u->tests, k, ev, nel, outer, late);
+		yes[k] = nel > 0 && sift_agg_row_test_one(u->tests, k, ev, nel, outer, NULL, 0, late);
 	}
 }
 

@@ -189,9 +189,9 @@ in_root(Exists *x, const RestrictInfo *ri)
 	return c;
 }
 
-/* the tests of the element alone are the quals of the elements; the others, with the conditions of the join of the sub-select, run on the pairs */
+/* the tests of the element alone are the quals of the elements; the others, with the conditions of the join of the sub-select, run on the pairs (or into elem_quals_out/resid_out for test dims) */
 static bool
-quals_of(Exists *x, SiftAggJoinShape *sh, const RelOptInfo *elem, List *lateral)
+quals_of(Exists *x, RelOptInfo *elem_out, List **resid_out, const RelOptInfo *elem, List *lateral)
 {
 	List	   *seen = NIL;
 	List	   *rels = lcons((void *) elem, list_copy(lateral));
@@ -202,10 +202,10 @@ quals_of(Exists *x, SiftAggJoinShape *sh, const RelOptInfo *elem, List *lateral)
 
 		if (c == NULL)
 			return false;
-		if (bms_is_subset(pull_varnos(x->root, (Node *) c->clause), sh->elem->relids))
-			sh->elem->baserestrictinfo = lappend(sh->elem->baserestrictinfo, c);
+		if (bms_is_subset(pull_varnos(x->root, (Node *) c->clause), elem_out->relids))
+			elem_out->baserestrictinfo = lappend(elem_out->baserestrictinfo, c);
 		else
-			sh->resid = lappend(sh->resid, c);
+			*resid_out = lappend(*resid_out, c);
 	}
 	foreach_ptr(RelOptInfo, rel, rels)
 		foreach_node(RestrictInfo, ri, rel->joininfo)
@@ -217,7 +217,7 @@ quals_of(Exists *x, SiftAggJoinShape *sh, const RelOptInfo *elem, List *lateral)
 			seen = lappend(seen, ri);
 			if (!ri->is_pushed_down || (c = in_root(x, ri)) == NULL)
 				return false;
-			sh->resid = lappend(sh->resid, c);
+			*resid_out = lappend(*resid_out, c);
 		}
 	return true;
 }
@@ -263,7 +263,7 @@ extend_shape(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 		x.map[rel->relid] = add_rte(root, dimension_rte(planner_rt_fetch(rel->relid, x.sub)));
 	sh->semi = true;
 	sh->nmain = sh->nd;
-	return quals_of(&x, sh, elem, lateral) && add_dims(&x, sh, lateral, left);
+	return quals_of(&x, sh->elem, &sh->resid, elem, lateral) && add_dims(&x, sh, lateral, left);
 }
 
 bool
@@ -276,6 +276,65 @@ sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 		return false;
 	*sh = trial;
 	return true;
+}
+
+static bool
+extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
+{
+	const SubPlan *sp = (const SubPlan *) ri->clause;
+	Exists		x = {.root = root,.sp = sp,.ok = true};
+	RelOptInfo *elem = NULL;
+	List	   *lateral = NIL;
+	bool	   *left;
+	SiftAggExistsTestDim *td;
+
+	if (sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
+		return false;
+	x.sub = list_nth(root->glob->subroots, sp->plan_id - 1);
+	left = palloc0(x.sub->simple_rel_array_size * sizeof(bool));
+	x.map = palloc0(x.sub->simple_rel_array_size * sizeof(Index));
+	if (!plain_sub(x.sub) || !sub_rels(x.sub, &elem, &lateral) || list_length(lateral) != 1 || sh->nd + 1 > SIFT_STAR_MAX_DIMS || !left_joins(x.sub, left) || left[elem->relid])
+		return false;
+	td = palloc0(sizeof(*td));
+	if (!elem_function(&x, elem, sh->fact, &td->rte))
+		return false;
+	td->ri = ri;
+	td->sp = sp;
+	td->sub = x.sub;
+	td->dim = sh->nd;
+	x.map[elem->relid] = (td->elem_rel = element_rel(root, planner_rt_fetch(elem->relid, x.sub), elem))->relid;
+	foreach_ptr(RelOptInfo, rel, lateral)
+		x.map[rel->relid] = add_rte(root, dimension_rte(planner_rt_fetch(rel->relid, x.sub)));
+	if (sh->test_dims == NIL)
+		sh->nmain = sh->nd;
+	sh->test_dims = lappend(list_copy(sh->test_dims), td);
+	if (!quals_of(&x, td->elem_rel, &td->resid, elem, lateral) || td->resid == NIL || !add_dims(&x, sh, lateral, left) ||
+		sh->dim[td->dim].probed || sh->dim[td->dim].on != NIL)
+		return false;
+	for (int k = 0; k < sh->dim[td->dim].nkeys; k++)
+		if (sh->dim[td->dim].kexpr[k] != NULL)
+			return false;
+	return true;
+}
+
+bool
+sift_agg_exists_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
+{
+	SiftAggJoinShape trial = *sh;
+
+	if (!extend_test_dim(root, &trial, ri))
+		return false;
+	*sh = trial;
+	return true;
+}
+
+const SiftAggExistsTestDim *
+sift_agg_exists_test_dim_of(const List *test_dims, const RestrictInfo *where)
+{
+	foreach_ptr(SiftAggExistsTestDim, td, test_dims)
+		if (td->ri == where)
+			return td;
+	return NULL;
 }
 
 bool

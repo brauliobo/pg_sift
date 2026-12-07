@@ -50,7 +50,9 @@ sift_f2_unnest_star_filter(UnRun *u, const SiftF2ExtBatch *b)
 	SiftAggPipe *p = u->pipe;
 	uint64		any = 0;
 
-	for (int d = 0; d < p->ndims; d++)
+	const int	nd = u->x->elem.semi ? p->ndims : u->x->nmain;
+
+	for (int d = 0; d < nd; d++)
 	{
 		SiftStarProbe pr = {.n = (uint16) b->n,.active = u->bs.mask};
 

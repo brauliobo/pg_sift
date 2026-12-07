@@ -29,6 +29,7 @@
 #include "agg/plan/qual.h"
 #include "agg/plan/rows.h"
 #include "agg/group/topk.h"
+#include "agg/jsonb_check.h"
 #include "agg/engine.h"
 #include "agg/cost/card.h"
 #include "agg/cost/cost.h"
@@ -180,9 +181,22 @@ output_late(PlannerInfo *root, Node *e)
 /* n, an output or a sort key of the query, may raise for one row its WHERE keeps and not another; for any row of them, an init plan's parameter too, when the scan skips the rows of an OFFSET,
  * which PostgreSQL computes */
 static bool
-row_raises(PlannerInfo *root, Node *n)
+row_raises(AggPlan *p, Node *n)
 {
-	return agg_planned_expr_may_raise(root, root->parse->limitOffset != NULL ? n : row_part(n, NULL));
+	Node	   *e = p->root->parse->limitOffset != NULL ? n : row_part(n, NULL);
+
+	return agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, e));
+}
+
+static bool
+rows_rinfos_raise(AggPlan *p)
+{
+	List	   *clauses = NIL;
+
+	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
+		if (!ri->pseudoconstant)
+			clauses = lappend(clauses, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause));
+	return clauses != NIL && agg_planned_expr_may_raise(p->root, (Node *) clauses);
 }
 
 /* a path that sorts every row of its input: a Sort, under a projection or a Gather Merge */
@@ -218,8 +232,8 @@ rows_quiet(AggPlan *p)
 	Query	   *q = p->root->parse;
 	const SiftAggCol *lead = &p->spec.key[p->spec.topk_item[0].pos];
 	const List *sorted = list_copy_head(q->sortClause, p->spec.ntopk);
-	const bool	unbounded = agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo) ||
-		row_raises(p->root, (Node *) get_sortgrouplist_exprs((List *) sorted, q->targetList));
+	const bool	unbounded = rows_rinfos_raise(p) ||
+		row_raises(p, (Node *) get_sortgrouplist_exprs((List *) sorted, q->targetList));
 	const bool	bounded = !unbounded && lead->derive == 0 && lead->src != SAGG_SRC_DIM;
 	const List *tied = list_copy_tail(q->sortClause, p->spec.ntopk);
 	bool		raises = (unbounded && reads_in_order(p->out)) || (p->spec.ext != NULL && p->spec.ext->jexpr_row);
@@ -229,9 +243,9 @@ rows_quiet(AggPlan *p)
 	{
 		const SortGroupClause *key = get_sortgroupref_clause_noerr(te->ressortgroupref, q->sortClause);
 
-		raises |= (unbounded && contain_window_function((Node *) te->expr) && agg_planned_expr_may_raise(p->root, (Node *) te->expr)) ||
+		raises |= (unbounded && contain_window_function((Node *) te->expr) && agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) te->expr))) ||
 			((key != NULL ? bounded || list_member_ptr(tied, key) : q->limitOffset != NULL || q->limitOption == LIMIT_OPTION_WITH_TIES || !output_late(p->root, (Node *) te->expr)) &&
-			 row_raises(p->root, (Node *) te->expr));
+			 row_raises(p, (Node *) te->expr));
 	}
 	return !raises || agg_refused_at(p, AGG_REFUSE_TOPN_SHAPE, NULL);
 }

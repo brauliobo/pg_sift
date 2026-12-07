@@ -61,6 +61,15 @@ payload_before(const SiftAggJoinShape *sh, int d, int dim)
 	return d == SIFT_AGG_SERIES_DIM || (d < dim && (sh->dim[d].mode == SAGG_J_INNER_EQUI || sh->dim[d].mode == SAGG_J_LEFT_EQUI || sh->dim[d].mode == SAGG_J_RANGE_SMALL || sh->dim[d].mode == SAGG_J_RANGE_LEFT));
 }
 
+static bool
+d_is_test_elem(const AggPlan *p, const Var *v, int dim, SiftAggCol *out)
+{
+	foreach_ptr(SiftAggExistsTestDim, td, p->test_dims)
+		if (td->dim == dim && td->elem_rel != NULL && v->varno == td->elem_rel->relid)
+			return sift_agg_unnest_test_elem_col(p, dim, v, out);
+	return false;
+}
+
 /* the column of the probing side a key is: of the index, of the unnest's element, or a payload column of an earlier dimension */
 static bool
 probe_col(AggPlan *p, const SiftAggJoinShape *sh, const Var *v, int dim, SiftAggCol *out)
@@ -71,6 +80,8 @@ probe_col(AggPlan *p, const SiftAggJoinShape *sh, const Var *v, int dim, SiftAgg
 		ok = sift_agg_plan_read_column(p, (const Expr *) v, false, out);
 	else if (p->elem_rel != NULL && v->varno == p->elem_rel->relid)
 		ok = sift_agg_unnest_column(p, (const Expr *) v, out);
+	else if (sh->test_dims != NIL && d_is_test_elem(p, v, dim, out))
+		ok = true;
 	else
 		ok = sift_agg_star_column(p, (const Expr *) v, out) && (out->src != SAGG_SRC_DIM || payload_before(sh, out->dim, dim));
 	return ok && sift_agg_key_type_ok(out->typid);
@@ -112,6 +123,7 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 	{
 		if (!sift_agg_unnest_seed(p, sh->elem, &sh->rte, sh->elem_left))
 			return false;
+		p->test_dims = sh->test_dims;
 		if (extra != NULL)
 			sift_agg_unnest_tests_beside(p, &sh->rte, p->out, extra, sh->splits);
 		x = p->xseed;
@@ -127,7 +139,7 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 			p->xseed = x = sift_agg_ext_new();
 	}
 	p->spec.ext = x;
-	x->nmain = sh->semi ? sh->nmain : sh->nd;
+	x->nmain = (sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd;
 	for (int d = 0; d < sh->nd; d++)
 	{
 		const SiftAggJoinDim *jd = &sh->dim[d];
@@ -172,6 +184,8 @@ sift_agg_join_seed_dims(AggPlan *p, const SiftAggJoinShape *sh, GroupPathExtraDa
 		p->dim_rels = lappend(p->dim_rels, jd->rel);
 		x->ndims = d + 1;
 	}
+	if (p->test_dims != NIL && !sift_agg_unnest_seed_test_dims(p))
+		return false;
 	return true;
 }
 
@@ -209,9 +223,9 @@ sift_agg_spec_ext(AggPlan *p)
 
 	if (x == NULL)
 		return NULL;
-	if (!x->elem.semi)
+	if (!x->elem.semi && p->test_dims == NIL)
 		x->nmain = x->ndims;
-	x->quals_first = agg_rinfos_may_raise(p->rel->baserestrictinfo);
+	x->quals_first = agg_planned_rinfos_may_raise(p->root, p->rel->baserestrictinfo);
 	if (x->elem.semi && x->nmain == 0)
 		x->empty_reads = (x->quals_first || x->elem.fn != SAGG_E_UNNEST || x->elem_array != NIL) ? SAGG_EMPTY_ALL : SAGG_EMPTY_NONE;
 	else

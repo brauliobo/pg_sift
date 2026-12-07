@@ -601,12 +601,12 @@ sources_par(const SiftAggSpec *spec)
 	return true;
 }
 
-/* each lookup join of an unnest is an equality join of one row of a table to the row, inner or left, that every participant builds from its own plan of the table */
+/* each lookup join of an unnest is an equality join of one row of a table (or first row of each key) to the row, inner or left, that every participant builds from its own plan of the table */
 static bool
 unnest_dims_par(const SiftAggExt *x)
 {
 	for (int d = 0; d < x->ndims; d++)
-		if ((x->dim[d].mode != SAGG_J_INNER_EQUI && x->dim[d].mode != SAGG_J_LEFT_EQUI) || x->on[d] != NIL || x->dim[d].first_row)
+		if ((x->dim[d].mode != SAGG_J_INNER_EQUI && x->dim[d].mode != SAGG_J_LEFT_EQUI) || x->on[d] != NIL)
 			return false;
 	return true;
 }

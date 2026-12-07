@@ -52,6 +52,15 @@ fill_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	sift_f2_pull_nan_reset(p, i);
 	for (uint16 j = 0; j < cnt; j++)
 	{
+		if (p->spec.col[i].jtype)
+		{
+			bool		ok_tag;
+
+			((SiftStrView *) v->data)[j] = sift_f2_pull_jtype_view(cv->tag != NULL ? cv->tag[off + j] : 0, cv->isnull[off + j], p->spec.col[i].jbase, &ok_tag);
+			p->valid[i][j >> 6] |= (uint64) ok_tag << (j & 63);
+			nulls |= !ok_tag;
+			continue;
+		}
 		const bool	ok = !cv->isnull[off + j];
 
 		p->valid[i][j >> 6] |= (uint64) ok << (j & 63);
@@ -66,6 +75,49 @@ fill_col(SiftF2Pull *p, int i, uint16 off, uint16 cnt)
 	}
 	v->valid = nulls ? p->valid[i] : NULL;
 	v->all_valid = !nulls;
+	v->len = cnt;
+	v->dense = true;
+	v->sel = NULL;
+}
+
+SiftStrView
+sift_f2_pull_jtype_view(uint8 tag, bool isnull, uint8 jbase, bool *ok)
+{
+	static const char *const names[] = {NULL, "string", "number", "boolean", "object", "array", NULL, "null"};
+	const uint8 type = isnull ? tag : tag == SIFT_COLTAG_NUMBER || tag == SIFT_COLTAG_BOOLEAN ? tag : jbase;
+	const char *name = type < lengthof(names) ? names[type] : NULL;
+
+	*ok = name != NULL;
+	return name != NULL ? sift_vstr_make(name, strlen(name)) : (SiftStrView) {0};
+}
+
+SiftVecType
+sift_f2_pull_jtype_raw(const SiftF2Pull *p, int leaf)
+{
+	return p->kinds[leaf] == SIFT_CELL_F8 ? SVEC_F64 : p->kinds[leaf] == SIFT_CELL_INT ? SVEC_I64 : SVEC_STRVIEW;
+}
+
+void
+sift_f2_pull_fill_jtype(SiftF2Pull *p, int i, const uint8 *tags, uint16 off, uint16 cnt)
+{
+	SiftVec    *v = &p->vec[i];
+	bool		all = true;
+	uint64		valid[SIFT_VEC_WORDS] = {0};
+
+	for (uint16 j = 0; j < cnt; j++)
+	{
+		const bool	isnull = !(v->all_valid || ((v->valid[j >> 6] >> (j & 63)) & 1));
+		bool		ok;
+
+		((SiftStrView *) v->data)[j] = sift_f2_pull_jtype_view(tags[off + j], isnull, p->spec.col[i].jbase, &ok);
+		valid[j >> 6] |= (uint64) ok << (j & 63);
+		all &= ok;
+	}
+	memcpy(p->valid[i], valid, SIFT_VEC_WORDS * sizeof(uint64));
+	v->type = SVEC_STRVIEW;
+	v->dict = NULL;
+	v->valid = all ? NULL : p->valid[i];
+	v->all_valid = all;
 	v->len = cnt;
 	v->dense = true;
 	v->sel = NULL;

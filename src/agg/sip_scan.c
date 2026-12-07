@@ -367,7 +367,32 @@ rel_covered(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src)
 }
 
 static Cost
-sip_fetch_cost(const RelOptInfo *rel, bool is_table, double rows)
+toast_fetch_cost(const RelOptInfo *rel, Oid heapoid, double rows, Cost spc_random)
+{
+	int			ntoast = 0;
+	double		io = 0;
+
+	if (rel->reltarget == NULL || !OidIsValid(heapoid))
+		return 0;
+	foreach_node(Var, v, pull_var_clause((Node *) rel->reltarget->exprs, PVC_RECURSE_PLACEHOLDERS))
+	{
+		int32		w;
+
+		if (v->varno != rel->relid || v->varattno <= 0)
+			continue;
+		w = get_attavgwidth(heapoid, v->varattno);
+		if (v->vartype == JSONBOID || (get_typlen(v->vartype) == -1 && w > 128))
+		{
+			ntoast++;
+			if (w > 200)
+				io += sift_agg_cold_share(rel->pages) * spc_random * 0.25;
+		}
+	}
+	return ntoast == 0 ? 0 : rows * (ntoast * SIFT_INDEX_DESCENT_OPS * cpu_operator_cost + io);
+}
+
+static Cost
+sip_fetch_cost(const RelOptInfo *rel, Oid heapoid, bool is_table, bool cover, double rows)
 {
 	Cost		spc_random;
 
@@ -375,7 +400,8 @@ sip_fetch_cost(const RelOptInfo *rel, bool is_table, double rows)
 		return sift_agg_fetch_cost(true) * rows;
 	get_tablespace_page_costs(rel->reltablespace, &spc_random, NULL);
 	return rows * (sift_agg_fetch_cost(false) + SIFT_HEAP_VISIT_OPS * cpu_operator_cost) +
-		sift_agg_cold_share(rel->pages) * Min(rows, Max((double) rel->pages, 1.0)) * spc_random;
+		sift_agg_cold_share(rel->pages) * Min(rows, Max((double) rel->pages, 1.0)) * spc_random +
+		(!cover ? toast_fetch_cost(rel, heapoid, rows, spc_random) : 0);
 }
 
 static bool
@@ -421,7 +447,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 			scan = Max(scan, floor);
 	}
 	if (!cover || src->is_table)
-		scan += sip_fetch_cost(rel, src->is_table, rows);
+		scan += sip_fetch_cost(rel, src->heapoid, src->is_table, cover, rows);
 	if (cover && (!src->is_table || cover_scan < scan))
 		open = cover_open, scan = cover_scan;
 	else

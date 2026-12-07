@@ -68,6 +68,12 @@ presence_col(UnRun *u, const UnLeaves *r, int leaf)
 	return u->ncols++;
 }
 
+static uint8
+jbase_of(const SiftColDef *d)
+{
+	return d->type == SIFT_COLT_BOOL ? SIFT_COLTAG_BOOLEAN : d->type == SIFT_COLT_TEXT ? SIFT_COLTAG_STRING : SIFT_COLTAG_NUMBER;
+}
+
 int
 sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool month)
 {
@@ -86,9 +92,15 @@ sift_f2_unnest_col_index(UnRun *u, const UnLeaves *r, const SiftAggCol *c, bool 
 	if (sift_agg_vatt_is_presence(c->attno) || (c->jtype && c->typid == BOOLOID))
 		return presence_col(u, r, leaf);
 	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].leaf == leaf && !u->cols[i].member && u->cols[i].mask == 0 && u->cols[i].month == month && u->cols[i].jint == c->jint)
+		if (u->cols[i].leaf == leaf && !u->cols[i].member && u->cols[i].mask == 0 && u->cols[i].month == month &&
+			u->cols[i].jint == c->jint && u->cols[i].jtype == c->jtype)
 			return i;
 	sift_f2_unnest_grow_cols(u);
+	if (c->jtype)
+	{
+		u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = SAGG_C_TEXT,.jtype = true,.jbase = jbase_of(&r->schema->cols[leaf]),.typid = TEXTOID,.read = true};
+		return u->ncols++;
+	}
 	u->cols[u->ncols] = (UnCol) {.leaf = leaf,.cls = sift_agg_unnest_class(c->typid),.month = month,.json = (c->jleaf > 0 || sift_agg_vatt_is_json(c->attno)) && !sift_col_def_arrlen_lane(&r->schema->cols[leaf]),.typid = c->typid,
 		.jint = c->jint || sift_agg_vatt_is_int_cast(c->attno),.read = true};
 	if (r->key_leaf[leaf] && sift_f2_def_top_key(&r->schema->cols[leaf], &key, &keylen))
@@ -147,6 +159,21 @@ attr_cols(const SiftAggSpec *spec, UnColFn fn, void *arg)
 	for (int i = 0; x->where != NIL && i < spec->nfcols; i++)
 		if (spec->fcol[i].src == SAGG_SRC_ATTR && spec->fcol[i].derive == 0 && !sift_agg_col_is_flag(&spec->fcol[i]))
 			fn(arg, &spec->fcol[i], false, true);
+	foreach_ptr(List, tq, x->test_quals)
+	{
+		const Const *ccols = list_length(tq) > 3 ? lsecond((List *) list_nth(tq, 3)) : NULL;
+		const bytea *b = ccols != NULL ? DatumGetByteaPP(ccols->constvalue) : NULL;
+		const int	n = b != NULL ? (int) (VARSIZE_ANY_EXHDR(b) / sizeof(SiftAggCol)) : 0;
+
+		for (int i = 0; i < n; i++)
+		{
+			SiftAggCol	c;
+
+			memcpy(&c, VARDATA_ANY(b) + (Size) i * sizeof(SiftAggCol), sizeof(SiftAggCol));
+			if (c.src == SAGG_SRC_ATTR && c.derive == 0 && !sift_agg_col_is_flag(&c))
+				fn(arg, &c, false, false);
+		}
+	}
 }
 
 typedef struct ColsOf
@@ -179,6 +206,31 @@ sift_f2_unnest_setup_cols(UnRun *u, const UnLeaves *r)
 			u->outer_slot[k * SIFT_AGG_XCMPS + c] = sift_f2_unnest_col_index(u, r, &outer, false);
 		}
 		u->doc_slot[k] = u->x->test[k].doc_leaf >= 0 ? source_col(u, r, u->x->test[k].doc_leaf, BOOLOID) : -1;
+		if (u->x->test[k].dim >= 0)
+		{
+			const int	d = u->x->test[k].dim;
+			const List *tq = list_nth(u->x->test_quals, k);
+			const Const *ccols = list_length(tq) > 3 ? lsecond((List *) list_nth(tq, 3)) : NULL;
+			const bytea *b = ccols != NULL ? DatumGetByteaPP(ccols->constvalue) : NULL;
+			const int	n = b != NULL ? (int) (VARSIZE_ANY_EXHDR(b) / sizeof(SiftAggCol)) : 0;
+
+			for (int c = 0; c < u->x->dim[d].nkeys; c++)
+				if (sift_agg_xdim_key_is_col(&u->x->dim[d], c) && u->x->dim[d].fsrc[c] == SAGG_SRC_ATTR)
+				{
+					const SiftAggCol key = sift_agg_xdim_key_col(&u->x->dim[d], c);
+
+					u->dim_key_slot[k][c] = sift_f2_unnest_col_index(u, r, &key, false);
+				}
+				else
+					u->dim_key_slot[k][c] = -1;
+			for (int i = 0; i < n; i++)
+			{
+				SiftAggCol	col;
+
+				memcpy(&col, VARDATA_ANY(b) + (Size) i * sizeof(SiftAggCol), sizeof(SiftAggCol));
+				u->dim_res_slot[k][i] = col.src == SAGG_SRC_ATTR ? sift_f2_unnest_col_index(u, r, &col, false) : -1;
+			}
+		}
 	}
 }
 

@@ -120,6 +120,9 @@ struct SiftF2Pull
 
 /* ext.c: the `->>` text of a boolean of a bool leaf; a value a vector of a column cannot hold (the rows of the granule are then the consumer's, or the scan has no answer); every row of the granule poison */
 extern void sift_f2_pull_put_cell(SiftF2Pull *p, SiftVecType type, void *data, uint32 j, const SiftCell *c, bool bools);
+extern SiftStrView sift_f2_pull_jtype_view(uint8 tag, bool isnull, uint8 jbase, bool *ok);
+extern SiftVecType sift_f2_pull_jtype_raw(const SiftF2Pull *p, int leaf);
+extern void sift_f2_pull_fill_jtype(SiftF2Pull *p, int i, const uint8 *tags, uint16 off, uint16 cnt);
 /* ext_nan.c: cell j of the slice of column i is a NaN (a null cell tagged SIFT_COLTAG_UNSURE of a numeric column) or not; nan_reset before the first cell of a slice */
 extern void sift_f2_pull_nan_reset(SiftF2Pull *p, int i);
 extern void sift_f2_pull_put_nan(SiftF2Pull *p, int i, uint32 j, bool isnull, uint8 tag);

@@ -308,6 +308,50 @@ sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detai
 	arm_refused(arm, why, detail, true, 0);
 }
 
+void *
+sift_agg_arms_save(void)
+{
+	List	   *saved = NIL;
+	MemoryContext old;
+
+	if (!noting_arms())
+		return NULL;
+	old = MemoryContextSwitchTo(arms_cx);
+	foreach_ptr(ArmPrice, x, arms)
+	{
+		ArmPrice   *c = palloc(sizeof(ArmPrice));
+
+		*c = *x;
+		saved = lappend(saved, c);
+	}
+	arms = NIL;
+	MemoryContextSwitchTo(old);
+	return saved;
+}
+
+void
+sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost)
+{
+	ArmPrice   *a;
+
+	if (!noting_arms())
+		return;
+	arms = (List *) saved;
+	if (!cost_rejected)
+		return;
+	a = arm_of("single");
+	a->used = false;
+	a->scan = scan_cost;
+	a->normal = normal_cost;
+	a->why = AGG_REFUSE_COST;
+	a->detail = NULL;
+	a->spill = 0;
+	a->spill_detail = NULL;
+	a->of_shape = false;
+	a->placed = false;
+	a->why_rows = a->scan_rows;
+}
+
 /* sift.explain_why is planning the statement: the rows of its arms are kept */
 bool
 sift_agg_arms_noted(void)

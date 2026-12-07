@@ -62,6 +62,9 @@ role_of_rel(const SiftAggJoinShape *sh, Index relid)
 		return ROLE_FACT;
 	if (sh->elem != NULL && relid == sh->elem->relid)
 		return ROLE_ELEM;
+	foreach_ptr(SiftAggExistsTestDim, td, sh->test_dims)
+		if (td->elem_rel != NULL && relid == td->elem_rel->relid)
+			return ROLE_ELEM;
 	for (int i = 0; i < sh->nd; i++)
 		if (bms_is_member(relid, sh->dim[i].rels))
 			return i;
@@ -562,10 +565,15 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	{
 		SiftAggJoinShape trial = *sh;
 
-		if (sift_agg_exists_clause(ri) && sift_agg_exists_join(root, &trial, ri) && sift_agg_exists_main_unique(root, &trial))
+		if (sift_agg_exists_clause(ri))
 		{
-			*sh = trial;
-			sh->sub_qual = ri;
+			if (sh->elem == NULL && sift_agg_exists_join(root, &trial, ri) && sift_agg_exists_main_unique(root, &trial))
+			{
+				*sh = trial;
+				sh->sub_qual = ri;
+			}
+			else if (sh->elem != NULL && !sh->semi && sift_agg_exists_test_dim(root, &trial, ri))
+				*sh = trial;
 		}
 	}
 	if (sh->sub_qual != NULL)

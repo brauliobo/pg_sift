@@ -38,7 +38,7 @@ presence_qual(AggPlan *p, Expr *c)
 {
 	const BooleanTest *bt = IsA(c, BooleanTest) ? (const BooleanTest *) c : NULL;
 	const bool	has = bt == NULL || bt->booltesttype == IS_TRUE;
-	const int	attno = p->xseed == NULL && (has || bt->booltesttype == IS_NOT_TRUE) ? presence_of(p, bt != NULL ? bt->arg : c) : InvalidAttrNumber;
+	const int	attno = (p->xseed == NULL || sift_agg_plan_unnest_keys(p)) && (has || bt->booltesttype == IS_NOT_TRUE) ? presence_of(p, bt != NULL ? bt->arg : c) : InvalidAttrNumber;
 	Var		   *v = makeVar(p->rel->relid, attno, BOOLOID, -1, InvalidOid, 0);
 
 	if (attno == InvalidAttrNumber)
@@ -65,7 +65,7 @@ bool_compare(AggPlan *p, Expr *c)
 	const bool	negated = is_notclause(c);
 	Expr	   *arg = negated ? get_notclausearg(c) : c;
 
-	if (exprType((Node *) arg) == BOOLOID && !IsA(arg, Var))
+	if (exprType((Node *) arg) == BOOLOID && !IsA(arg, Var) && sift_agg_unnest_test_qual(p, (Node *) arg) == NULL)
 		arg = sift_agg_plan_json_vars(p, arg, true);
 	if (!IsA(arg, Var) || ((const Var *) arg)->vartype != BOOLOID)
 		return c;

@@ -301,7 +301,7 @@ parse_test_item(const UnRun *u, int k, const List *tq, MemoryContext cx, UnXTest
 	const List *ors = (const List *) lthird(tq);
 	int			p = 0;
 
-	if (xt->ncmps != 0 || ors != NIL || parts == NIL || list_length(parts) > SIFT_AGG_XPARTS)
+	if (xt->dim >= 0 || xt->ncmps != 0 || ors != NIL || parts == NIL || list_length(parts) > SIFT_AGG_XPARTS)
 		return false;
 	*it = (UnXTestItem) {.stream = xt->stream,.nparts = list_length(parts)};
 	foreach_ptr(List, quals, parts)

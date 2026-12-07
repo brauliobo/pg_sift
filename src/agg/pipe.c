@@ -716,12 +716,13 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	SiftBatchSel *bs = b->bs;
 	const SiftStarDim *dim;
 	const uint32 *match;
+	const int	stop_dim = p->spec->ext != NULL && !p->spec->ext->elem.semi ? p->spec->ext->nmain : p->ndims;
 
 	if (bs->n_active == 0)
 		return;
 	if (d == p->pass_dim && !pairs_pass(p, b))
 		return;
-	if (d == p->ndims)
+	if (d == stop_dim)
 	{
 		reach_groups(p, b);
 		return;

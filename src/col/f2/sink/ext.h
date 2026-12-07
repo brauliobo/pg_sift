@@ -39,6 +39,8 @@ typedef struct SiftF2PullCol
 	int16		scale;
 	bool		kind;			/* an element leaf: not its values but, as SVEC_I64 for each element, whether it holds a value (1), the member is a JSON null (7) or it is missing (0); the leaf is also a column of the spec that is not a kind */
 	bool		null_raises;
+	bool		jtype;			/* table column: the JSON type name ("string", "number", ...) of the leaf as SVEC_STRVIEW */
+	uint8		jbase;			/* jtype: the SIFT_COLTAG_* of a row that holds a value of the leaf */
 	uint8		int_bits;		/* an element column of type SVEC_F64 read as the integers of this many bits its jsonb cast gives (sift_unnest_int_cells); 0: as it is */
 	bool		nan;			/* a numeric column read as its scaled integer: a null cell tagged SIFT_COLTAG_UNSURE is a NaN (SiftVec.nan), which the consumer folds or refuses */
 } SiftF2PullCol;

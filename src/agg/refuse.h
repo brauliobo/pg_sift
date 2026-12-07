@@ -77,6 +77,8 @@ extern void sift_agg_arm_refused_by(const char *arm, AggRefusal why, const char 
 extern void sift_agg_arm_refused_rows(const char *arm, AggRefusal why, const char *detail, double rows);
 /* the same, for a reason about the shape of the form of the statement being planned: one that a planning of another form of it names (agg/plan/cte.c) replaces */
 extern void sift_agg_arm_refused_by_shape(const char *arm, AggRefusal why, const char *detail);
+extern void *sift_agg_arms_save(void);
+extern void sift_agg_arms_restore(void *saved, bool cost_rejected, double scan_cost, double normal_cost);
 extern bool sift_agg_arms_noted(void);
 
 extern bool sift_explain_refusals;

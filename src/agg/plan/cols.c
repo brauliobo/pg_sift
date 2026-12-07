@@ -376,9 +376,9 @@ json_vars(AggPlan *p, const Expr *e, bool values, bool truth)
 {
 	const SiftAggRel rel = sift_agg_plan_rel(p);
 
-	if (p->xseed != NULL && p->xseed->unnest)
-		return sift_agg_plan_unnest_keys(p) ? sift_agg_json_unnest_vars(&rel, e, values, truth, map_member_vatt, p) : (Expr *) e;
-	return sift_agg_json_vars(&rel, index_docs_as_columns(p, e), values, truth, member_vatt, p);
+	if (p->xseed != NULL && p->xseed->unnest && !sift_agg_plan_unnest_keys(p))
+		return (Expr *) e;
+	return sift_agg_json_vars(&rel, p->xseed != NULL && p->xseed->unnest ? e : index_docs_as_columns(p, e), values, truth, member_vatt, p);
 }
 
 Expr *
@@ -544,11 +544,12 @@ member_of(AggPlan *p, const SiftAggRel *rel, const Expr *e, SiftAggCol *out)
 	if (!length && (!(p->members || (rel->ops != NULL && rel->ops->jsonb != NULL && rel->ops->jsonb->exact_values)) || !sift_agg_json_map_member(rel, e, out, &path)))
 		return false;
 	if (p->xseed != NULL && p->xseed->unnest && out->typid != FLOAT8OID && !out->jsonb_cast &&
-		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0)
+		sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].parent >= 0 &&
+		(!sift_agg_plan_unnest_keys(p) || sift_agg_rel_leaves(rel)->cols[out->jleaf - 1].store != SIFT_COLS_F8 || out->typid == BOOLOID))
 		return false;
 	if (path == NIL && !length)
 		return true;
-	if (p->xseed != NULL && p->xseed->unnest && !length && !out->jsonb_cast &&
+	if (p->xseed != NULL && p->xseed->unnest && !sift_agg_plan_unnest_keys(p) && !length && !out->jsonb_cast &&
 		(out->typid == BOOLOID || out->typid == INT2OID || out->typid == INT4OID || out->typid == INT8OID))
 		return false;
 	member = list_concat(list_make3(makeInteger(out->attno), makeInteger(out->jleaf - 1), makeInteger((int) out->typid)), path);

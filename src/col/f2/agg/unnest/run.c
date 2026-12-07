@@ -56,7 +56,7 @@ pull_spec(const UnRun *u)
 	for (int i = 0; i < u->ncols; i++)
 	{
 		ps.col[i] = (SiftF2PullCol) {.leaf = u->cols[i].leaf,.type = !u->cols[i].member ? vec_type(u->cols[i].cls) : u->cols[i].map > 0 || u->cols[i].length || u->cols[i].ileaf ? SVEC_I64 : SVEC_F64,
-		.nan = sift_f2_unnest_nan_col(&u->cols[i])};
+		.jtype = u->cols[i].jtype,.jbase = u->cols[i].jbase,.nan = sift_f2_unnest_nan_col(&u->cols[i])};
 		if (u->cols[i].mask > 0)
 			ps.mask[u->cols[i].mask - 1].leaf = u->cols[i].leaf;
 	}
@@ -130,7 +130,9 @@ setup_pipe(UnRun *u, const UnLeaves *r, SiftAggGroup *g, const SiftAggStarRun *s
 		sift_agg_pipe_semi(u->pipe, u->row_slot);
 	if (star != NULL)
 		sift_agg_star_attach(star, u->pipe);
-	for (int d = 0; d < u->x->ndims; d++)
+	const int	pipe_ndims = u->x->elem.semi ? u->x->ndims : u->x->nmain;
+
+	for (int d = 0; d < pipe_ndims; d++)
 		for (int k = 0; k < u->x->dim[d].nkeys; k++)
 			if (sift_agg_xdim_key_is_col(&u->x->dim[d], k))
 			{
@@ -494,7 +496,7 @@ par_plain(const UnRun *u)
 		(u->eev != NULL && sift_agg_elem_eval_pg(u->eev)))
 		return false;
 	for (int i = 0; i < u->ncols; i++)
-		if (u->cols[i].json || sift_f2_unnest_nan_col(&u->cols[i]))
+		if (u->cols[i].json || u->cols[i].jtype || sift_f2_unnest_nan_col(&u->cols[i]))
 			return false;
 	return sift_f2_unnest_par_ok(u);
 }
@@ -661,7 +663,7 @@ unnest_par(UnRun *u, SiftAggGroup *g)
 }
 
 static void
-setup_clauses(UnRun *u, const UnLeaves *r)
+setup_clauses(UnRun *u, const UnLeaves *r, const SiftAggStarRun *star)
 {
 	const SiftAggSpec *spec = u->spec;
 	int			k = 0;
@@ -692,6 +694,7 @@ setup_clauses(UnRun *u, const UnLeaves *r)
 	if (u->ntests == 0)
 		return;
 	u->tests = sift_agg_row_tests_open_exec(CurrentMemoryContext, u->spec);
+	sift_agg_row_tests_bind_dims(u->tests, star, u->dim_key_slot, u->dim_res_slot);
 	u->path_bounds = sift_f2_unnest_path_bounds(u->x);
 	foreach_ptr(List, tq, u->x->test_quals)
 	{
@@ -859,7 +862,7 @@ sift_f2_unnest_open(UnRun *u, const SiftAggSpec *spec, SiftAggGroup *g, Relation
 	r = host_leaves(u->host, u->table);
 	unrun_init(u, spec, heap, stats);
 	sift_f2_unnest_setup_cols(u, &r);
-	setup_clauses(u, &r);
+	setup_clauses(u, &r, star);
 	sift_f2_unnest_setup_bq(u, &r);
 	setup_pipe(u, &r, g, star);
 	sift_f2_unnest_dict_open(u);

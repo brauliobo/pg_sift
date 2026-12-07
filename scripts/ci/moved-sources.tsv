@@ -301,6 +301,7 @@ src/agg/unique_key.h	src/agg/v6/v6_unique_key.h
 src/agg/unnest/unnest.c	src/agg/v6/v6_unnest.c	
 src/agg/unnest/unnest.h	src/agg/v6/v6_unnest.h	
 src/agg/unnest/exists.c	src/agg/v6/v6_unnest_exists.c	
+src/agg/unnest/exists_flags.c	src/agg/unnest/exists.c	
 src/agg/unnest/exists.h	src/agg/v6/v6_unnest_exists.h	
 src/agg/unnest/jsonb.c	src/agg/v6/v6_unnest_jsonb.c	
 src/agg/unnest/recordset.c	src/agg/unnest/jsonb.c	

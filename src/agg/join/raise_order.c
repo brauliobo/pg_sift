@@ -9,6 +9,7 @@
 #include "catalog/pg_opfamily.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/appendinfo.h"
+#include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
 #include "optimizer/paths.h"
@@ -19,6 +20,7 @@
 #include "agg/call_raises.h"
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
+#include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
 #include "core/compat.h"
@@ -505,6 +507,75 @@ alternative_subplan(Node *n, void *cx)
 	return n != NULL && (IsA(n, AlternativeSubPlan) || expression_tree_walker(n, alternative_subplan, cx));
 }
 
+static bool
+star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh)
+{
+	const SiftAggExt *x = p->xseed;
+
+	if (x == NULL || !x->unnest || x->row_tests || x->elem.semi || x->resid != NIL)
+		return false;
+	for (int d = 0; d < x->nmain; d++)
+	{
+		const SiftAggXDim *xd = &x->dim[d];
+
+		if (xd->mode != SAGG_J_INNER_EQUI && xd->mode != SAGG_J_SEMI_EQUI)
+			continue;
+		if (x->on[d] != NIL || xd->first_row || xd->probed || xd->nkeys == 0 ||
+			!sift_agg_dim_rel_ok(p->root, sh->dim[d].rel, sh->nd))
+			return false;
+		for (int k = 0; k < xd->nkeys; k++)
+			if (!sift_agg_xdim_key_is_col(xd, k) || xd->fsrc[k] != SAGG_SRC_ATTR || xd->kx[k] != 0)
+				return false;
+	}
+	return true;
+}
+
+static bool
+fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
+{
+	PlannerInfo *root = p->root;
+	RelOptInfo *out = p->out;
+	const RelOptInfo *fact = sh->fact;
+	bool		nontest = false,
+				tests = false;
+	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
+
+	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
+	{
+		if (ri->pseudoconstant)
+			continue;
+		if (sift_agg_unnest_test_ri(p, ri))
+		{
+			if (contain_subplans((Node *) ri->clause) || agg_planned_expr_may_raise(root, (Node *) ri->clause))
+				tests = true;
+		}
+		else if (agg_planned_expr_may_raise(root, (Node *) ri->clause))
+			nontest = true;
+	}
+	if (!nontest && !tests)
+	{
+		if (p->xseed != NULL)
+		{
+			p->xseed->quals_first = false;
+			p->xseed->empty_reads = SAGG_EMPTY_NONE;
+		}
+		return false;
+	}
+	reads = sift_agg_join_empty_reads(root, out, fact->relid);
+	if (bms_is_member(fact->relid, cut))
+	{
+		if (!nontest && tests && star_filter_covers_cut(p, sh))
+		{
+			p->xseed->quals_first = false;
+			p->xseed->empty_reads = SAGG_EMPTY_NONE;
+			return false;
+		}
+		return true;
+	}
+	return reads == SAGG_EMPTY_UNKNOWN ||
+		(reads == SAGG_EMPTY_FIRST && alternative_subplan((Node *) sift_agg_join_first_quals(root, fact), NULL));
+}
+
 bool
 sift_agg_join_fact_probed_raises(PlannerInfo *root, RelOptInfo *out, Relids cut, const RelOptInfo *fact)
 {
@@ -735,7 +806,7 @@ piped_derive_order_unsafe(const AggPlan *p, const SiftAggJoinShape *sh)
 bool
 sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 {
-	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(p->root, sh) || sift_agg_join_fact_probed_raises(p->root, p->out, cut, sh->fact) ||
+	bool		raises = raising_unordered(p->root, sh->resid) || raising_reordered(p->root, sh) || fact_probed_raises(p, sh, cut) ||
 		probe_raises_unsafe(p->root, p->out, cut, sh) || dim_key_raises(p->root, sh) || piped_derive_order_unsafe(p, sh);
 
 	for (int d = 0; d < sh->nd; d++)

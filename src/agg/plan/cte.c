@@ -512,7 +512,7 @@ agg_scan_in(const Plan *p)
 {
 	if (p == NULL)
 		return false;
-	if (IsA(p, CustomScan) && sift_is_agg_family_scan((const CustomScan *) p))
+	if (IsA(p, CustomScan) && sift_is_agg_scan_excl_join_filter((const CustomScan *) p))
 		return true;
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
@@ -691,12 +691,18 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		MemoryContextDelete(cx);
 		return plain;
 	}
-	MemoryContextSwitchTo(cx);
-	rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
-	MemoryContextSwitchTo(caller);
-	if (runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
-		keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree))
-		return rewritten;
+	{
+		void	   *saved = sift_agg_arms_save();
+
+		MemoryContextSwitchTo(cx);
+		rewritten = sift_hybrid_plan_base(SIFT_PLANNER_ARGS(alt));
+		MemoryContextSwitchTo(caller);
+		if (runs_agg_scan(rewritten) ? (!scoped || sift_agg_scope_planned(rewritten)) && (!priced || sift_agg_force || no_costlier(rewritten->planTree, plain->planTree)) :
+			keyed && !sift_agg_force && !no_costlier(plain->planTree, rewritten->planTree))
+			return rewritten;
+		sift_agg_arms_restore(saved, runs_agg_scan(rewritten) && !runs_agg_scan(plain) && (!scoped || sift_agg_scope_planned(rewritten)),
+							  rewritten->planTree->total_cost, plain->planTree->total_cost);
+	}
 	MemoryContextDelete(cx);
 	return plain;
 }

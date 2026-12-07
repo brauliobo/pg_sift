@@ -356,7 +356,7 @@ heap_outer(UnRun *u, int k, int c, HeapCell *cell, uint64 *valid)
 
 /* the tests of stream s of the heap row that its elements decide (an EXISTS): the elements the function gives, a chunk at a time; the error of the function in *err when held, else raised */
 static void
-heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_AGG_XCMPS], bool *yes, ErrorData **err, bool held)
+heap_stream_flags(UnRun *u, int s, uint32 row, const bool *elems, SiftVec (*outer)[SIFT_AGG_XCMPS], bool *yes, ErrorData **err, bool held)
 {
 	SiftVec		ev[SIFT_AGG_XELEM_COLS] = {0};
 	HeapElems	h;
@@ -371,7 +371,7 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_AGG_
 			sift_agg_recfn_values(h.st->rec, NULL, u->ccx, ev, nel, late);
 		for (int k = 0; k < u->ntests; k++)
 			if (elems[k] && u->x->test[k].stream == s && !yes[k])
-				yes[k] = sift_agg_row_test_one(u->tests, k, ev, nel, outer[k], late);
+				yes[k] = sift_agg_row_test_one(u->tests, k, ev, nel, outer[k], u->fv, row, late);
 	}
 }
 
@@ -380,7 +380,7 @@ heap_stream_flags(UnRun *u, int s, const bool *elems, SiftVec (*outer)[SIFT_AGG_
  * function of a stream the conditions of the join or the FILTER clauses alone read is *err, with true when the FILTER clauses alone read it
  */
 static bool
-heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
+heap_flags(UnRun *u, uint32 row, bool where, bool *yes, bool *known, ErrorData **err)
 {
 	SiftVec		outer[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
 	HeapCell	cell[SIFT_AGG_XTESTS][SIFT_AGG_XCMPS];
@@ -413,7 +413,7 @@ heap_flags(UnRun *u, bool where, bool *yes, bool *known, ErrorData **err)
 		{
 			const bool	joined = sift_agg_stream_joined(u->x, s);
 
-			heap_stream_flags(u, s, elems, outer, yes, err, !where || joined);
+			heap_stream_flags(u, s, row, elems, outer, yes, err, !where || joined);
 			if (*err != NULL)
 				return !joined;
 		}
@@ -444,11 +444,11 @@ sift_f2_unnest_emit_test_heap_row(UnRun *u, uint64 tid, uint32 row)
 	SiftVec		none[SIFT_AGG_XELEM_COLS] = {0};
 
 	if (kept)
-		heap_flags(u, true, yes, known, &err);
+		heap_flags(u, row, true, yes, known, &err);
 	for (int k = 0; kept && k < u->ntests; k++)
 		kept = need_met(&u->x->test[k], yes[k], known[k]);
 	if (kept && err == NULL)
-		groups = heap_flags(u, false, yes, known, &err);
+		groups = heap_flags(u, row, false, yes, known, &err);
 	if (kept)
 		read = held_row_reads(u, row);
 	if (kept && err != NULL)

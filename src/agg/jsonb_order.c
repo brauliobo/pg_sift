@@ -23,6 +23,7 @@
 #include "agg/plan/unnest.h"
 #include "agg/expr/pg.h"
 #include "agg/ext.h"
+#include "agg/jsonb_check.h"
 #include "agg/safety.h"
 #include "agg/star/star.h"
 #include "agg/unnest/jsonb.h"
@@ -54,6 +55,20 @@ raising_read(const SiftAggCol *c)
 	return -1;
 }
 
+static int
+col_raising_read(const AggPlan *p, const SiftAggCol *c)
+{
+	const int	r = raising_read(c);
+
+	return r >= 0 && sift_agg_json_check_safe(p, c) ? -1 : r;
+}
+
+static bool
+vatt_raising(const AggPlan *p, int attno)
+{
+	return (raising_attno(attno) || sift_agg_vatt_is_member(attno)) && !sift_agg_json_check_vatt_safe(p, attno);
+}
+
 /* the FILTER of the aggregate is the presence of the one key it reads a value of that raises: a row the FILTER drops has not the key, so no value to convert */
 static bool
 filter_is_presence(const SiftAggSpec *s, int fclause, const Bitmapset *own)
@@ -78,6 +93,7 @@ short_circuits(Node *n, void *context)
 
 typedef struct Reads
 {
+	const AggPlan *p;
 	const SiftAggSpec *s;
 	Bitmapset  *leaves;
 	bool		inputs;			/* an expression of SiftAggSpec.pgexpr, whose Vars are its inputs: the inputs read, not the reads */
@@ -87,9 +103,9 @@ typedef struct Reads
 } Reads;
 
 static void
-note_col(const SiftAggSpec *s, Bitmapset **leaves, const SiftAggCol *c)
+note_col(const AggPlan *p, Bitmapset **leaves, const SiftAggCol *c)
 {
-	const int	read = raising_read(c);
+	const int	read = col_raising_read(p, c);
 
 	if (read >= 0)
 		*leaves = bms_add_member(*leaves, read);
@@ -102,25 +118,37 @@ note_var(Reads *r, const Var *v)
 	if (r->rcols)
 	{
 		if (r->s->ext != NULL && v->varattno >= 1 && v->varattno <= r->s->ext->nrcol)
-			note_col(r->s, &r->leaves, &r->s->ext->rcol[v->varattno - 1]);
+			note_col(r->p, &r->leaves, &r->s->ext->rcol[v->varattno - 1]);
 	}
 	else if (r->inputs)
 		r->leaves = bms_add_member(r->leaves, v->varattno);
 	else if (sift_agg_vatt_is_member(v->varattno))
-		r->leaves = bms_add_member(r->leaves, member_read(v->varattno));
+	{
+		if (!sift_agg_json_check_vatt_safe(r->p, v->varattno))
+			r->leaves = bms_add_member(r->leaves, member_read(v->varattno));
+	}
 	else if (raising_attno(v->varattno))
-		r->leaves = bms_add_member(r->leaves, sift_agg_vatt_leaf(v->varattno));
+	{
+		if (!sift_agg_json_check_vatt_safe(r->p, v->varattno))
+			r->leaves = bms_add_member(r->leaves, sift_agg_vatt_leaf(v->varattno));
+	}
 	else if (v->varattno >= SIFT_AGG_ELEM_VATT && v->varattno < SIFT_AGG_ELEM_VATT + SIFT_AGG_XELEM_COLS)
-		note_col(r->s, &r->leaves, &(SiftAggCol) {.typid = v->vartype,.src = SAGG_SRC_ELEM,.slot = v->varattno - SIFT_AGG_ELEM_VATT});
+		note_col(r->p, &r->leaves, &(SiftAggCol) {.typid = v->vartype,.src = SAGG_SRC_ELEM,.slot = v->varattno - SIFT_AGG_ELEM_VATT});
 }
+
+typedef struct RaisingVarsCtx
+{
+	const AggPlan *p;
+	List	   *vars;
+} RaisingVarsCtx;
 
 /* the Vars of an expression whose conversion can raise: a key of a document as a type, a member of a map */
 static bool
-raising_vars(Node *n, List **vars)
+raising_vars(Node *n, RaisingVarsCtx *ctx)
 {
-	if (n != NULL && IsA(n, Var) && (raising_attno(((const Var *) n)->varattno) || sift_agg_vatt_is_member(((const Var *) n)->varattno)))
-		*vars = list_append_unique(*vars, n);
-	return n != NULL && !IsA(n, Var) && expression_tree_walker(n, raising_vars, vars);
+	if (n != NULL && IsA(n, Var) && vatt_raising(ctx->p, ((const Var *) n)->varattno))
+		ctx->vars = list_append_unique(ctx->vars, n);
+	return n != NULL && !IsA(n, Var) && expression_tree_walker(n, raising_vars, ctx);
 }
 
 /* the reads that raise of an expression */
@@ -134,19 +162,23 @@ reads_raising_var(Node *n, Reads *r)
 
 /* the read that raises of an input of an SiftAggSpec.pgexpr item (attno, c), -1: none */
 static int
-input_read(int attno, const SiftAggCol *c)
+input_read(const AggPlan *p, int attno, const SiftAggCol *c)
 {
-	return sift_agg_vatt_is_member(attno) ? member_read(attno) : raising_attno(attno) ? sift_agg_vatt_leaf(attno) : raising_read(c);
+	if (sift_agg_vatt_is_member(attno))
+		return sift_agg_json_check_vatt_safe(p, attno) ? -1 : member_read(attno);
+	if (raising_attno(attno))
+		return sift_agg_json_check_vatt_safe(p, attno) ? -1 : sift_agg_vatt_leaf(attno);
+	return col_raising_read(p, c);
 }
 
 /* the read that raises of input idx (1-based) of an SiftAggSpec.pgexpr item, -1: none */
 static int
-input_leaf(const List *ints, int idx)
+input_leaf(const AggPlan *p, const List *ints, int idx)
 {
 	const int	i = 1 + (idx - 1) * SIFT_AGG_PGX_INTS;
 	const SiftAggCol in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftAggSrc) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
 
-	return input_read(list_nth_int(ints, i), &in);
+	return input_read(p, list_nth_int(ints, i), &in);
 }
 
 /* the leaf whose key the test n is the presence of (`doc ? 'k'`, alone or `= true`), -1: none */
@@ -173,14 +205,14 @@ static bool always_reads(Node *n, Reads *r);
 static void
 guarded_reads(Node *n, Reads *r, int leaf)
 {
-	Reads		g = {r->s,.inputs = r->inputs,.ints = r->ints};
+	Reads		g = {r->p, r->s,.inputs = r->inputs,.ints = r->ints};
 	int			m = -1;
 
 	if (leaf < 0)
 		return;
 	(void) always_reads(n, &g);
 	while ((m = bms_next_member(g.leaves, m)) >= 0)
-		if ((r->inputs ? input_leaf(r->ints, m) : m) == leaf)
+		if ((r->inputs ? input_leaf(r->p, r->ints, m) : m) == leaf)
 		{
 			r->leaves = bms_add_member(r->leaves, m);
 			r->guarded = true;
@@ -228,9 +260,9 @@ always_reads(Node *n, Reads *r)
 }
 
 static Bitmapset *
-expr_leaves(const SiftAggSpec *s, const Expr *e)
+expr_leaves(const AggPlan *p, const SiftAggSpec *s, const Expr *e)
 {
-	Reads		r = {s};
+	Reads		r = {p, s};
 
 	(void) reads_raising_var((Node *) e, &r);
 	return r.leaves;
@@ -241,14 +273,14 @@ expr_leaves(const SiftAggSpec *s, const Expr *e)
  * keeps, raises as PostgreSQL does only for a read the first conjunct makes on every row (filtered: a clause reads another)
  */
 static Bitmapset *
-filter_leaves(const SiftAggSpec *s, bool *filtered, bool *guarded)
+filter_leaves(const AggPlan *p, const SiftAggSpec *s, bool *filtered, bool *guarded)
 {
 	Bitmapset  *leaves = NULL;
 
 	foreach_ptr(List, quals, s->filter)
 	{
-		Reads		always = {s};
-		Bitmapset  *reads = expr_leaves(s, (const Expr *) quals);
+		Reads		always = {p, s};
+		Bitmapset  *reads = expr_leaves(p, s, (const Expr *) quals);
 
 		always_conjuncts(quals, &always);
 		*filtered |= !bms_is_subset(reads, always.leaves);
@@ -260,33 +292,33 @@ filter_leaves(const SiftAggSpec *s, bool *filtered, bool *guarded)
 
 /* the reads that raise of a column an aggregate takes: its own, or of a derived one those of what the derivation computes it from */
 static void
-note_arg(const SiftAggSpec *s, Bitmapset **own, Bitmapset **derived, const SiftAggCol *c)
+note_arg(const AggPlan *p, const SiftAggSpec *s, Bitmapset **own, Bitmapset **derived, const SiftAggCol *c)
 {
 	const SiftAggDerive *d = c->derive > 0 ? &s->derive[c->derive - 1] : NULL;
 	SiftAggPgItem it;
 
 	if (d == NULL)
-		note_col(s, own, c);
+		note_col(p, own, c);
 	else if (d->kind != SVD_PG_EXPR)
 	{
-		note_col(s, derived, &d->src);
+		note_col(p, derived, &d->src);
 		for (int i = 0; i < d->ncond; i++)
-			note_col(s, derived, &d->cond[i]);
+			note_col(p, derived, &d->cond[i]);
 	}
 	else
 	{
 		sift_agg_pgexpr_item(s, d, &it);
 		for (int i = 0; i < it.nin; i++)
-			if (input_read(it.col[i].attno, &it.col[i]) >= 0)
-				*derived = bms_add_member(*derived, input_read(it.col[i].attno, &it.col[i]));
+			if (input_read(p, it.col[i].attno, &it.col[i]) >= 0)
+				*derived = bms_add_member(*derived, input_read(p, it.col[i].attno, &it.col[i]));
 	}
 }
 
 /* the reads that raise the first conjunct of FILTER clause f makes on every row: PostgreSQL meets their error there before the aggregate casts anything */
 static Bitmapset *
-filter_always(const SiftAggSpec *s, int f)
+filter_always(const AggPlan *p, const SiftAggSpec *s, int f)
 {
-	Reads		always = {s};
+	Reads		always = {p, s};
 
 	always_conjuncts(list_nth(s->filter, f - 1), &always);
 	return always.leaves;
@@ -323,7 +355,7 @@ filter_quiet(const SiftAggSpec *s, int f)
 static bool
 filter_misses_raise(const AggPlan *p, const SiftAggCall *a, const Bitmapset *own, const Bitmapset *derived)
 {
-	const Bitmapset *always = filter_always(&p->spec, a->fclause);
+	const Bitmapset *always = filter_always(p, &p->spec, a->fclause);
 
 	if (bms_is_subset(own, always) && bms_is_subset(derived, always))
 		return false;
@@ -361,12 +393,12 @@ rcol_in_join(const SiftAggExt *x, int idx)
 }
 
 static bool
-join_exprs_computed(const SiftAggSpec *s, List *exprs)
+join_exprs_computed(const AggPlan *p, const SiftAggSpec *s, List *exprs)
 {
 	foreach_ptr(Expr, e, exprs)
 	{
-		Reads		all = {s, .rcols = true};
-		Reads		always = {s, .rcols = true};
+		Reads		all = {p, s, .rcols = true};
+		Reads		always = {p, s, .rcols = true};
 
 		if (!short_circuits((Node *) e, NULL))
 			continue;
@@ -384,47 +416,47 @@ read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
 {
 	const SiftAggSpec *s = &p->spec;
 	List	   *made = NIL;
-	Bitmapset  *leaves = filter_leaves(s, filtered, guarded);
+	Bitmapset  *leaves = filter_leaves(p, s, filtered, guarded);
 
 	for (int i = 0; i < s->nkeys; i++)
-		note_col(s, &leaves, &s->key[i]);
+		note_col(p, &leaves, &s->key[i]);
 	for (int i = 0; s->ext != NULL && p->ops != NULL && p->ops->jsonb != NULL && i < s->ext->nrcol; i++)
 		if (!(s->ext->unnest && !s->ext->row_tests && p->ops->jsonb->unnest_raise_rows) && (p->ops->jsonb->raise_in_groups || rcol_in_join(s->ext, i)))
-			note_col(s, &leaves, &s->ext->rcol[i]);
+			note_col(p, &leaves, &s->ext->rcol[i]);
 	if (s->ext != NULL && p->ops != NULL && p->ops->jsonb != NULL)
 	{
-		*computed |= join_exprs_computed(s, s->ext->kexpr) || join_exprs_computed(s, s->ext->resid) || join_exprs_computed(s, s->ext->jexpr);
+		*computed |= join_exprs_computed(p, s, s->ext->kexpr) || join_exprs_computed(p, s, s->ext->resid) || join_exprs_computed(p, s, s->ext->jexpr);
 		for (int d = 0; d < s->ext->ndims; d++)
-			*computed |= join_exprs_computed(s, s->ext->on[d]);
+			*computed |= join_exprs_computed(p, s, s->ext->on[d]);
 	}
 	for (int a = 0; a < s->naggs; a++)
 	{
 		Bitmapset  *own = NULL,
 				   *derived = NULL;
 
-		note_arg(s, &own, &derived, &s->agg[a].arg);
-		note_arg(s, &own, &derived, &s->agg[a].arg2);
+		note_arg(p, s, &own, &derived, &s->agg[a].arg);
+		note_arg(p, s, &own, &derived, &s->agg[a].arg2);
 		for (int c = 0; c < s->agg[a].nxcols; c++)
-			note_arg(s, &own, &derived, &s->agg[a].xcol[c]);
+			note_arg(p, s, &own, &derived, &s->agg[a].xcol[c]);
 		*filtered |= (own != NULL || derived != NULL) && s->agg[a].fclause != 0 && filter_misses_raise(p, &s->agg[a], own, derived);
-		if (raising_read(&s->agg[a].arg) >= 0 && (s->agg[a].fclause == 0 || filter_is_presence(s, s->agg[a].fclause, own)))
-			made = lappend_int(lappend_int(made, raising_read(&s->agg[a].arg)), (int) s->agg[a].arg.typid);
+		if (col_raising_read(p, &s->agg[a].arg) >= 0 && (s->agg[a].fclause == 0 || filter_is_presence(s, s->agg[a].fclause, own)))
+			made = lappend_int(lappend_int(made, col_raising_read(p, &s->agg[a].arg)), (int) s->agg[a].arg.typid);
 		leaves = bms_union(leaves, bms_union(own, derived));
 	}
 	for (int d = 0; d < s->nderive; d++)
-		note_col(s, &leaves, &s->derive[d].src);
+		note_col(p, &leaves, &s->derive[d].src);
 	for (int pass = 0; pass < 2; pass++)
 		foreach_ptr(List, item, s->pgexpr)
 		{
 			const List *ints = lsecond(item);
-			Reads		always = {s,.inputs = true,.ints = ints};
+			Reads		always = {p, s,.inputs = true,.ints = ints};
 
 			(void) always_reads(linitial(item), &always);
 			*guarded |= always.guarded;
 			for (int i = 1; i < list_length(ints); i += SIFT_AGG_PGX_INTS)
 			{
 				const SiftAggCol in = {.typid = (Oid) list_nth_int(ints, i + 1),.src = (SiftAggSrc) list_nth_int(ints, i + 3),.slot = list_nth_int(ints, i + 4)};
-				const int	read = input_read(list_nth_int(ints, i), &in);
+				const int	read = input_read(p, list_nth_int(ints, i), &in);
 				const bool	every = bms_is_member(1 + (i - 1) / SIFT_AGG_PGX_INTS, always.leaves);
 
 				if (read < 0 || (pass == 0 && !every))
@@ -441,10 +473,10 @@ read_leaves(const AggPlan *p, bool *filtered, bool *computed, bool *guarded)
 
 /* the batch quals other than the one that casts raise no error (their functions are leakproof): the cast's error is the first PostgreSQL raises, whichever row it is */
 static bool
-others_quiet(const SiftAggSpec *s)
+others_quiet(const AggPlan *p, const SiftAggSpec *s)
 {
 	foreach_ptr(Node, q, s->vqual)
-		if (expr_leaves(s, (const Expr *) q) == NULL && contain_leaked_vars(q))
+		if (expr_leaves(p, s, (const Expr *) q) == NULL && contain_leaked_vars(q))
 			return false;
 	return true;
 }
@@ -466,13 +498,15 @@ join_drops_rows(const SiftAggExt *x)
  * (SiftJsonbOps.tests_raise_in_groups), whose rows the quals of the table keep before the join drops them
  */
 static bool
-raises_in_groups(const AggPlan *p, const List *casts)
+raises_in_groups(const AggPlan *p, const List *casts, const Bitmapset *other)
 {
 	const SiftAggExt *x = p->xseed;
 	bool		held = x->row_tests && casts == NIL && x->resid == NIL && p->ops->jsonb->tests_raise_in_groups;
 
 	if (!x->unnest)
 		return p->ops->jsonb->raise_in_groups;
+	if (other == NULL && casts != NIL && p->ops->jsonb->unnest_raise_rows)
+		return true;
 	for (int d = 0; d < x->ndims; d++)
 		held &= !sift_star_preserves_dim(x->dim[d].mode);
 	return held;
@@ -506,29 +540,29 @@ tested_before(PlannerInfo *root, const List *clauses, const List *casts, const R
 
 /* the column reads a leaf of leaves as another type than type */
 static bool
-reads_else(const SiftAggCol *c, const Bitmapset *leaves, Oid type)
+reads_else(const AggPlan *p, const SiftAggCol *c, const Bitmapset *leaves, Oid type)
 {
-	return raising_read(c) >= 0 && bms_is_member(raising_read(c), leaves) && c->typid != type;
+	return col_raising_read(p, c) >= 0 && bms_is_member(col_raising_read(p, c), leaves) && c->typid != type;
 }
 
 /* every read of the leaves outside the WHERE converts as the clauses that cast them do (to type): a row raises the one error, whichever read PostgreSQL meets first */
 static bool
-reads_as(const SiftAggSpec *s, const Bitmapset *leaves, Oid type)
+reads_as(const AggPlan *p, const SiftAggSpec *s, const Bitmapset *leaves, Oid type)
 {
 	bool		filtered = false,
 				guarded = false;
-	bool		same = !bms_overlap(filter_leaves(s, &filtered, &guarded), leaves);
+	bool		same = !bms_overlap(filter_leaves(p, s, &filtered, &guarded), leaves);
 
 	for (int i = 0; i < s->nkeys; i++)
-		same &= !reads_else(&s->key[i], leaves, type);
+		same &= !reads_else(p, &s->key[i], leaves, type);
 	for (int a = 0; a < s->naggs; a++)
 	{
-		same &= !reads_else(&s->agg[a].arg, leaves, type) && !reads_else(&s->agg[a].arg2, leaves, type);
+		same &= !reads_else(p, &s->agg[a].arg, leaves, type) && !reads_else(p, &s->agg[a].arg2, leaves, type);
 		for (int c = 0; c < s->agg[a].nxcols; c++)
-			same &= !reads_else(&s->agg[a].xcol[c], leaves, type);
+			same &= !reads_else(p, &s->agg[a].xcol[c], leaves, type);
 	}
 	for (int d = 0; d < s->nderive; d++)
-		same &= !reads_else(&s->derive[d].src, leaves, InvalidOid);
+		same &= !reads_else(p, &s->derive[d].src, leaves, InvalidOid);
 	return same;
 }
 
@@ -636,9 +670,9 @@ tests_after_casts(const AggPlan *p, const List *casts)
 }
 
 static bool
-same_other_type(const SiftAggCol *c, const Bitmapset *other, Oid *typid)
+same_other_type(const AggPlan *p, const SiftAggCol *c, const Bitmapset *other, Oid *typid)
 {
-	const int	r = raising_read(c);
+	const int	r = col_raising_read(p, c);
 
 	if (r < 0 || !bms_is_member(r, other))
 		return true;
@@ -661,19 +695,19 @@ rows_other_safe(AggPlan *p, const Bitmapset *other, const List *casts)
 	if (bms_num_members(conversions(s, other)) > 1)
 		return false;
 	for (int i = 0; i < s->nkeys; i++)
-		if (!same_other_type(&s->key[i], other, &typid))
+		if (!same_other_type(p, &s->key[i], other, &typid))
 			return false;
 	for (int a = 0; a < s->naggs; a++)
-		if (!same_other_type(&s->agg[a].arg, other, &typid))
+		if (!same_other_type(p, &s->agg[a].arg, other, &typid))
 			return false;
 	foreach_node(SortGroupClause, sgc, list_copy_head(q->sortClause, s->ntopk))
-		if (agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, (Expr *) get_sortgroupclause_expr(sgc, q->targetList), true)))
+		if (agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) sift_agg_plan_json_vars(p, (Expr *) get_sortgroupclause_expr(sgc, q->targetList), true))))
 			return false;
 	foreach_node(TargetEntry, te, q->targetList)
 		if (contain_window_function((Node *) te->expr) &&
-			agg_planned_expr_may_raise(p->root, (Node *) sift_agg_plan_json_vars(p, te->expr, true)))
+			agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) sift_agg_plan_json_vars(p, te->expr, true))))
 			return false;
-	return casts != NIL || s->vqual == NIL || !agg_planned_expr_may_raise(p->root, (Node *) s->vqual);
+	return casts != NIL || s->vqual == NIL || !agg_planned_expr_may_raise(p->root, sift_agg_strip_safe_json_casts(p, (Node *) s->vqual));
 }
 
 bool
@@ -694,15 +728,15 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 	foreach_node(RestrictInfo, ri, p->rel->baserestrictinfo)
 	{
 		Expr	   *e = ri->pseudoconstant ? NULL : sift_agg_plan_json_vars(p, ri->clause, true);
-		Bitmapset  *leaves = e != NULL ? expr_leaves(s, e) : NULL;
-		List	   *vars = NIL;
+		Bitmapset  *leaves = e != NULL ? expr_leaves(p, s, e) : NULL;
+		RaisingVarsCtx vctx = {.p = p,.vars = NIL};
 
 		if (leaves == NULL)
 			continue;
-		(void) raising_vars((Node *) e, &vars);
-		same_vars &= casts == NIL || (list_difference(vars, cast_vars) == NIL && list_difference(cast_vars, vars) == NIL);
+		(void) raising_vars((Node *) e, &vctx);
+		same_vars &= casts == NIL || (list_difference(vctx.vars, cast_vars) == NIL && list_difference(cast_vars, vctx.vars) == NIL);
 		casts = lappend(casts, ri);
-		cast_vars = vars;
+		cast_vars = vctx.vars;
 		cast_leaves = bms_union(cast_leaves, leaves);
 	}
 	raise = rows_raise(p, casts);
@@ -710,12 +744,12 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 		return false;
 	if (guarded && bms_num_members(conversions(s, bms_union(other, cast_leaves))) > 1)
 		return false;
-	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts))
+	if (join_drops_rows(p->xseed) && (casts != NIL || other != NULL) && !raises_in_groups(p, casts, other))
 		return false;
 	if (s->rows && (other != NULL || casts != NIL) && !rows_other_safe(p, other, casts))
 		return false;
 	if (casts == NIL)
 		return other == NULL || (!filtered && !computed && (s->vqual == NIL || p->ops->jsonb->raise_after_quals));
-	return (list_length(s->vqual) == 1 || (p->ops->jsonb->raise_after_quals && others_quiet(s))) && !filtered && !computed && p->text == NULL && one_error(p, other, cast_leaves) &&
-		(list_length(casts) == 1 || reads_as(s, cast_leaves, ((const Var *) linitial(cast_vars))->vartype)) && casts_last(p->root, tested_first(p, casts, raise), casts) && (!raise || tests_after_casts(p, casts));
+	return (list_length(s->vqual) == 1 || (p->ops->jsonb->raise_after_quals && others_quiet(p, s))) && !filtered && !computed && p->text == NULL && one_error(p, other, cast_leaves) &&
+		(list_length(casts) == 1 || reads_as(p, s, cast_leaves, ((const Var *) linitial(cast_vars))->vartype)) && casts_last(p->root, tested_first(p, casts, raise), casts) && (!raise || tests_after_casts(p, casts));
 }

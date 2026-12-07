@@ -68,6 +68,8 @@ extern uint64 sift_agg_star_budget(int ndims);
 extern double sift_agg_star_dim_bytes(SiftAggJoinMode mode, Oid ktype, const Oid *ptypes, int npay, double rows, double width, double span, uint64 budget);
 /* What the planner expects of dimension d of rows rows of width bytes: the times the node reads its plan, and in passes the passes of the fact table its parts or chunks make */
 extern double sift_agg_star_reads(const SiftAggExt *x, int d, double rows, double width, double *passes);
+/* The table of dimension d of the pass when built in one pass and not answered by found flags; NULL if unbuilt/empty. */
+extern const SiftStarDim *sift_agg_star_dim(const SiftAggStarRun *r, int d);
 /* The tables of the pass, every dimension in one (sift_agg_star_one_pass), as one block of bytes: its size, its copy into dst (MAXALIGN'd; returns the rows of the tables), and the run that reads the
  * tables of such a block in place, which it neither writes nor frees: the leader of a parallel scan reads its dimensions once and the participants map them from the shared block */
 extern uint64 sift_agg_star_flat_bytes(const SiftAggStarRun *r);

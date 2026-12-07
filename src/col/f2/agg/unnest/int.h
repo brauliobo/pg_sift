@@ -51,7 +51,9 @@ typedef struct UnCol
 	SiftAggClass cls;
 	bool		month;			/* the month of the date, which PostgreSQL finds through timestamptz and the zone of the session: a date is asked of it once while it holds its slot */
 	bool		json;			/* the leaf of a key of a jsonb document: a row that holds a value of another JSON type than the leaf's has it as the payload of an exception */
-	Oid			typid;			/* json: the type the statement reads the value as (the `->>` text or its cast) */
+	bool		jtype;			/* the column is jsonb_typeof(doc -> 'key') as text */
+	uint8		jbase;			/* jtype: the SIFT_COLTAG_* of a row that holds a value of the leaf */
+	Oid			typid;			/* json: the type the statement reads the value as (the `->` text or its cast) */
 	bool		jint;			/* json: SiftAggCol.jint, the integer cast of the text of an integer leaf */
 	bool		read;			/* the statement reads the column itself; it may be only the source of a test of the elements */
 	bool		jsonb_cast;		/* json: SiftAggCol.jsonb_cast, the cast of the jsonb of the value */
@@ -149,6 +151,8 @@ typedef struct UnRun
 	int			ntests;
 	int			outer_slot[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* the column of the batch each comparison of a test is with */
 	AttrNumber	outer_att[SIFT_AGG_XTESTS * SIFT_AGG_XCMPS];	/* and its column of the heap */
+	int			dim_key_slot[SIFT_AGG_XTESTS][SIFT_STAR_MAX_KEYS];	/* batch col slots for test_dim lookup keys */
+	int			dim_res_slot[SIFT_AGG_XTESTS][SIFT_AGG_MAX_COLS];	/* batch col slots for test_dim resid fact cols */
 	int			doc_slot[SIFT_AGG_XTESTS];	/* the column of the batch that is the presence of the document of a test (SiftAggXTest.doc_leaf), -1: none */
 	ExprState  *heap_test[SIFT_AGG_XTESTS];	/* a jsonpath test: the call a row the leaves cannot hold is decided by */
 	bool		flag_used[SIFT_AGG_XTESTS];	/* a FILTER of the statement reads the flag of the test */

@@ -44,6 +44,7 @@ typedef struct TestCand
 	const RestrictInfo *where;
 	const SubPlan *sp;
 	const PlannerInfo *sub;
+	const SiftAggExistsTestDim *td;
 	const CaseExpr *bind;		/* of a split (SiftAggExistsSplit): the CASE of the sub-select its constant stands for (NULL: none) */
 	const Const *value;
 } TestCand;
@@ -111,12 +112,21 @@ test_node(const Node *c, bool table, bool *negated)
 }
 
 static TestCand *
-cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictInfo *where, const SiftAggRel *aggrel)
+cand_of(const PlannerInfo *root, const Node *clause, bool table, const RestrictInfo *where, const SiftAggRel *aggrel, const List *test_dims)
 {
 	TestCand   *c = palloc0(sizeof(TestCand));
 
 	c->node = test_node(clause, table, &c->negated);
 	c->where = where;
+	c->td = where != NULL ? sift_agg_exists_test_dim_of(test_dims, where) : NULL;
+	if (c->td != NULL)
+	{
+		if (c->node == NULL || !IsA(c->node, SubPlan) || c->negated)
+			return NULL;
+		c->sp = c->td->sp;
+		c->sub = c->td->sub;
+		return c;
+	}
 	if (c->node == NULL || (IsA(c->node, SubPlan) && (c->sp = exists_subplan(root, c->node, &c->sub)) == NULL))
 		return NULL;
 	if (aggrel != NULL && c->sp == NULL && sift_agg_json_presence(aggrel, (const Expr *) c->node) != InvalidAttrNumber)
@@ -155,7 +165,7 @@ filter_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const Sif
 {
 	foreach_ptr(Node, conjunct, make_ands_implicit((Expr *) clause))
 	{
-		TestCand   *c = is_orclause(conjunct) ? NULL : cand_of(root, conjunct, table, NULL, aggrel);
+		TestCand   *c = is_orclause(conjunct) ? NULL : cand_of(root, conjunct, table, NULL, aggrel, NIL);
 		bool		seen = false;
 
 		if (is_orclause(conjunct))
@@ -185,59 +195,6 @@ where_or_cands(PlannerInfo *root, Node *clause, bool table, List *cands, const S
 			cands = lappend(cands, c);
 	}
 	return cands;
-}
-
-/* the three values of a boolean, and the bit of each in a set of them */
-typedef enum
-{
-	TV_TRUE,
-	TV_FALSE,
-	TV_NULL
-} TruthValue;
-
-#define TV_BIT(v)	(1 << (v))
-
-/* x passes the test t (IS [NOT] TRUE, FALSE or UNKNOWN) */
-static bool
-boolean_test(BoolTestType t, TruthValue x)
-{
-	static const TruthValue of[] = {[IS_TRUE] = TV_TRUE, [IS_NOT_TRUE] = TV_TRUE, [IS_FALSE] = TV_FALSE, [IS_NOT_FALSE] = TV_FALSE, [IS_UNKNOWN] = TV_NULL, [IS_NOT_UNKNOWN] = TV_NULL};
-
-	return (x == of[t]) == (t == IS_TRUE || t == IS_FALSE || t == IS_UNKNOWN);
-}
-
-/* the clause under its NOTs and IS [NOT] TRUE, FALSE or UNKNOWN, and in v the value of the whole for each value of it */
-static const Node *
-truth_under(const Node *n, TruthValue v[3])
-{
-	const BooleanTest *bt = IsA(n, BooleanTest) ? (const BooleanTest *) n : NULL;
-	const Node *arg = bt != NULL ? (const Node *) bt->arg : is_notclause(n) ? (const Node *) get_notclausearg((const Expr *) n) : NULL;
-	const Node *c;
-
-	if (arg == NULL)
-	{
-		v[TV_TRUE] = TV_TRUE;
-		v[TV_FALSE] = TV_FALSE;
-		v[TV_NULL] = TV_NULL;
-		return n;
-	}
-	c = truth_under(arg, v);
-	for (int i = 0; i < 3; i++)
-		v[i] = bt != NULL ? (boolean_test(bt->booltesttype, v[i]) ? TV_TRUE : TV_FALSE) : v[i] == TV_NULL ? TV_NULL : v[i] == TV_TRUE ? TV_FALSE : TV_TRUE;
-	return c;
-}
-
-/* the clause under its NOTs and boolean tests, and the values of it for which the whole is true (TV_BIT set) */
-static const Node *
-truth_of(const Node *n, int *passes)
-{
-	TruthValue	v[3];
-	const Node *c = truth_under(n, v);
-
-	*passes = 0;
-	for (int i = 0; i < 3; i++)
-		*passes |= v[i] == TV_TRUE ? TV_BIT(i) : 0;
-	return c;
 }
 
 typedef struct MemberWalk
@@ -276,7 +233,7 @@ split_cands(PlannerInfo *root, const List *splits, bool table, List *cands, cons
 	foreach_ptr(SiftAggExistsSplit, sx, splits)
 		foreach_node(Const, value, sift_agg_exists_split_values(sx))
 		{
-			TestCand   *c = cand_of(root, (const Node *) sx->sp, table, NULL, aggrel);
+			TestCand   *c = cand_of(root, (const Node *) sx->sp, table, NULL, aggrel, NIL);
 
 			if (c == NULL)
 				return NIL;
@@ -333,14 +290,14 @@ filter_exists_ordered(const PlannerInfo *root, const List *filters, Node *exprs)
 /* the tests the WHERE and the FILTERs of the statement have (a SELECT DISTINCT has no extra, and no FILTER): a WHERE that is a test, the tests of the arms of an OR of the WHERE where the scan reads their flags
  * (agg/plan/filter.c), and those of the splits of its join */
 static List *
-collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, bool or_arms, bool table, const List *splits, const SiftAggRel *aggrel)
+collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtraData *extra, bool or_arms, bool table, const List *splits, const SiftAggRel *aggrel, const List *test_dims)
 {
 	List	   *cands = NIL;
 	List	   *filters = NIL;
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 	{
-		TestCand   *c = ri->pseudoconstant ? NULL : cand_of(root, (Node *) ri->clause, table, ri, aggrel);
+		TestCand   *c = ri->pseudoconstant ? NULL : cand_of(root, (Node *) ri->clause, table, ri, aggrel, test_dims);
 
 		if (c != NULL)
 			cands = lappend(cands, c);
@@ -558,9 +515,20 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 	SiftAggElemRte *rte;
 	SiftAggElemFn fn;
 
-	b->elem_rel = sub_rel(c->sub);
-	if (!sift_agg_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_agg_unnest_array_ok(p->root, p->rel, one.array))
-		return false;
+	if (c->td != NULL)
+	{
+		if (p->ops->jsonb == NULL || !p->ops->jsonb->exact_values || !sift_agg_unnest_array_ok(p->root, p->rel, c->td->rte.array))
+			return false;
+		b->elem_rel = c->td->elem_rel;
+		b->test.dim = c->td->dim;
+		one = c->td->rte;
+	}
+	else
+	{
+		b->elem_rel = sub_rel(c->sub);
+		if (!sift_agg_unnest_exists_rte(planner_rt_fetch(b->elem_rel->relid, (PlannerInfo *) c->sub), c->sp, &one) || !sift_agg_unnest_array_ok(p->root, p->rel, one.array))
+			return false;
+	}
 	fn = one.fn == SAGG_E_MEMBERS || one.fn == SAGG_E_ELEMS_TEXT || one.fn == SAGG_E_OBJECT_KEYS ? one.fn : SAGG_E_RECORDSET;
 	if ((rte = stream_of(p, st, one.array, fn, &b->test.stream)) == NULL)
 		return false;
@@ -625,14 +593,13 @@ build_tests(AggPlan *p, const List *cands, SiftAggTestStreams *st)
 {
 	foreach_ptr(TestCand, c, cands)
 	{
-		TestBuilt  *b;
+		TestBuilt  *b = palloc0(sizeof(TestBuilt));
 
 		if (c->sp == NULL && sift_agg_array_test_call(c->node) && !array_elems_held(p, c->node))
 			continue;
-		b = palloc0(sizeof(TestBuilt));
 		b->cand = c;
 		b->index = list_length(p->tests);
-		b->test = (SiftAggXTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL,.doc_leaf = -1};
+		b->test = (SiftAggXTest) {.need = c->where == NULL ? 0 : c->negated ? 2 : 1,.joined = c->bind != NULL,.doc_leaf = -1,.dim = -1};
 		if (!(c->sp != NULL ? build_exists(p, st, b) : build_path(p, st, b)))
 			return false;
 		p->tests = lappend(p->tests, b);
@@ -692,34 +659,57 @@ store_tests(AggPlan *p)
 	return true;
 }
 
-/* the source reads the elements of several arrays of a row (SiftAggExt.nstreams) */
-static bool
-source_streams(const AggPlan *p)
+bool
+sift_agg_unnest_test_info(const AggPlan *p, int at, bool by_dim, RelOptInfo **elem_rel, const int **elem_map, int *stream, const void **td, List ***tq)
 {
-	return p->ops->jsonb != NULL && p->ops->jsonb->streams;
-}
+	int			k = 0;
 
-/* the batches of the source give the WHERE the flags of the tests to read (a table decides its quals in the scan of its store, which reads no flag) */
-static bool
-where_flags(const AggPlan *p)
-{
-	return p->ops->jsonb != NULL && p->ops->jsonb->where_flags && !p->is_table;
+	foreach_ptr(TestBuilt, b, p->tests)
+	{
+		if (by_dim ? b->test.dim == at : k == at)
+		{
+			if (elem_rel != NULL)
+				*elem_rel = b->elem_rel;
+			if (elem_map != NULL)
+				*elem_map = b->map;
+			if (stream != NULL)
+				*stream = b->test.stream;
+			if (td != NULL)
+				*td = b->cand->td;
+			if (tq != NULL)
+				*tq = (List **) &list_nth_cell(p->xseed->test_quals, k)->ptr_value;
+			return true;
+		}
+		k++;
+	}
+	return false;
 }
 
 void
 sift_agg_unnest_tests_beside(AggPlan *p, const SiftAggElemRte *own, RelOptInfo *out, GroupPathExtraData *extra, const List *splits)
 {
-	SiftAggTestStreams st = {.n = 1,.nfixed = 1,.rte = {*own}};
-	const bool	streams = source_streams(p);
+	const bool	streams = p->ops->jsonb != NULL && p->ops->jsonb->streams;
+	const bool	wflags = p->ops->jsonb != NULL && p->ops->jsonb->where_flags && !p->is_table;
 	const SiftAggRel aggrel = sift_agg_plan_rel(p);
-	const List *cands = collect_cands(p->root, p->rel, out, extra, where_flags(p), p->is_table, splits, &aggrel);
+	const List *cands = collect_cands(p->root, p->rel, out, extra, wflags, p->is_table, splits, &aggrel, p->test_dims);
 	SiftAggExt  *x = p->xseed;
 
-	if (cands == NIL || (streams && build_tests(p, cands, &st) && seed_streams(p, &st) && build_exists_quals(p) && store_tests(p)))
+	if (cands == NIL || !streams)
 		return;
-	p->tests = NIL;
-	x->nstreams = x->ntests = 0;
-	x->stream_names = x->stream_arrays = x->test_quals = x->test_inits = NIL;
+	for (int pass = 0; pass < 2; pass++)
+	{
+		SiftAggTestStreams st = {.n = 1,.nfixed = 1,.rte = {*own}};
+		List	   *try_cands = pass == 0 ? (List *) cands : NIL;
+
+		for (const ListCell *lc = pass == 1 ? list_head(cands) : NULL; lc != NULL; lc = lnext(cands, lc))
+			if (((const TestCand *) lfirst(lc))->where == NULL)
+				try_cands = lappend(try_cands, lfirst(lc));
+		if (try_cands != NIL && build_tests(p, try_cands, &st) && seed_streams(p, &st) && build_exists_quals(p) && store_tests(p))
+			return;
+		p->tests = NIL;
+		x->nstreams = x->ntests = 0;
+		x->stream_names = x->stream_arrays = x->test_quals = x->test_inits = NIL;
+	}
 }
 
 /* the test of the plan whose flag a FILTER reads that the node is, -1: none */
@@ -751,144 +741,6 @@ sift_agg_unnest_test_vatt(const AggPlan *p, const Expr *e)
 	const int	k = node != NULL && !negated && node == (const Node *) e ? test_flag(p, node) : -1;
 
 	return k < 0 ? InvalidAttrNumber : SIFT_AGG_XFLAG_VATT + k;
-}
-
-/* the document side of a member test (doc -> 'key') @> '[..]' (sift_agg_unnest_path_members) */
-static Expr *
-member_doc(const Expr *member)
-{
-	return linitial(((const OpExpr *) linitial(((const OpExpr *) member)->args))->args);
-}
-
-/* doc IS NULL */
-static Expr *
-is_null(const Expr *doc)
-{
-	NullTest   *nt = makeNode(NullTest);
-
-	*nt = (NullTest) {.xpr.type = T_NullTest,.arg = copyObject(unconstify(Expr *, doc)),.nulltesttype = IS_NULL,.location = -1};
-	return (Expr *) nt;
-}
-
-/* the quals of the flags of the lists of strings among the members of the containment c, and in rest the containment of the other members; NIL: none, or one the plan does not test */
-static List *
-member_flags(const AggPlan *p, const Node *c, Expr **rest)
-{
-	List	   *flags = NIL;
-
-	*rest = NULL;
-	foreach_ptr(Expr, member, p->tests == NIL ? NIL : sift_agg_unnest_path_members(c, rest))
-	{
-		Expr	   *q = sift_agg_unnest_test_qual(p, (const Node *) member);
-
-		if (q == NULL)
-			return NIL;
-		flags = lappend(flags, q);
-	}
-	return flags;
-}
-
-/*
- * A containment whose lists of strings the tests of the plan read, as the value it is: NULL exactly where its document is, else true where the flags of the tests and the containment of the
- * other members all are (where it is false the parts are false or NULL, a missing key)
- */
-static Node *
-split_mutator(Node *n, const AggPlan *p)
-{
-	Expr	   *rest;
-	List	   *parts = n != NULL ? member_flags(p, n, &rest) : NIL;
-	BooleanTest *holds;
-	CaseExpr   *value;
-	CaseWhen   *null_doc;
-	Expr	   *doc;
-
-	if (parts == NIL)
-		return expression_tree_mutator(n, split_mutator, (void *) p);
-	parts = sift_agg_unnest_path_members(n, &rest);
-	doc = member_doc(linitial(parts));
-	holds = makeNode(BooleanTest);
-	*holds = (BooleanTest) {.xpr.type = T_BooleanTest,.arg = make_ands_explicit(rest != NULL ? lappend(parts, rest) : parts),.booltesttype = IS_TRUE,.location = -1};
-	if (IsA(doc, Var) && bms_is_member(((const Var *) doc)->varattno, sift_agg_plan_rel(p).notnull))
-		return (Node *) holds;
-	null_doc = makeNode(CaseWhen);
-	*null_doc = (CaseWhen) {.xpr.type = T_CaseWhen,.expr = is_null(doc),.result = (Expr *) makeNullConst(BOOLOID, -1, InvalidOid),.location = -1};
-	value = makeNode(CaseExpr);
-	*value = (CaseExpr) {.xpr.type = T_CaseExpr,.casetype = BOOLOID,.args = list_make1(null_doc),.defresult = (Expr *) holds,.location = -1};
-	return (Node *) value;
-}
-
-Expr *
-sift_agg_tests_split(const AggPlan *p, const Expr *e)
-{
-	return p->tests == NIL ? (Expr *) e : (Expr *) split_mutator((Node *) e, p);
-}
-
-static NullTest *
-null_test(Expr *arg, NullTestType type)
-{
-	NullTest   *nt = makeNode(NullTest);
-
-	*nt = (NullTest) {.xpr.type = T_NullTest,.arg = arg,.nulltesttype = type,.location = -1};
-	return nt;
-}
-
-/* IS [NOT] NULL of the document of the containment c, as a qual of the scan (inside an OR, as a FILTER reads it); NULL: none */
-static Expr *
-doc_null_qual(AggPlan *p, const Node *c, NullTestType type, bool in_or)
-{
-	const bool	was = p->in_filter;
-	Expr	   *q;
-
-	p->in_filter |= in_or;
-	q = sift_agg_index_qual(p, (Expr *) null_test(copyObject(unconstify(Expr *, sift_agg_unnest_path_doc(c))), type));
-	p->in_filter = was;
-	return q;
-}
-
-/*
- * The quals of a test of the containment c that passes where it is false or NULL too (passes): where it is true, every flag is true (a NULL document has none); where it is false, one flag is
- * not true (it is NULL for a document without the member's key, whose containment is false) and the document is not NULL. NIL: a test the flags do not decide
- */
-static List *
-truth_quals(AggPlan *p, const Node *c, List *flags, int passes)
-{
-	const Expr *doc = sift_agg_unnest_path_doc(c);
-	const SiftAggRel rel = sift_agg_plan_rel(p);
-	const bool	nullable = !IsA(doc, Var) || !bms_is_member(((const Var *) doc)->varattno, rel.notnull);
-	List	   *arms = NIL;
-	Expr	   *q;
-
-	foreach_node(OpExpr, f, flags)
-		arms = lappend(arms, makeBoolExpr(OR_EXPR, list_make2(make_opclause(f->opno, BOOLOID, false, linitial(f->args), (Expr *) makeBoolConst(false, false), InvalidOid, InvalidOid),
-															  null_test(copyObject(linitial(f->args)), IS_NULL)), -1));
-	switch (passes)
-	{
-		case TV_BIT(TV_FALSE) | TV_BIT(TV_NULL):
-			return list_make1(make_orclause(arms));
-		case TV_BIT(TV_FALSE):
-			return !nullable ? list_make1(make_orclause(arms)) : (q = doc_null_qual(p, c, IS_NOT_NULL, false)) != NULL ? list_make2(make_orclause(arms), q) : NIL;
-		case TV_BIT(TV_TRUE) | TV_BIT(TV_NULL):
-			return !nullable ? flags : (q = doc_null_qual(p, c, IS_NULL, true)) != NULL ? list_make1(make_orclause(list_make2(make_ands_explicit(flags), q))) : NIL;
-		default:
-			return NIL;
-	}
-}
-
-List *
-sift_agg_tests_contains_quals(AggPlan *p, const Expr *clause, Expr **rest)
-{
-	int			passes;
-	const Node *c = truth_of((const Node *) clause, &passes);
-	List	   *flags = member_flags(p, c, rest);
-
-	if (passes == TV_BIT(TV_TRUE) || flags == NIL)
-		return flags;
-	if (*rest != NULL)
-	{
-		*rest = NULL;
-		return NIL;
-	}
-	return truth_quals(p, c, flags, passes);
 }
 
 int
@@ -935,7 +787,7 @@ sift_agg_unnest_tests_seed(AggPlan *p, GroupPathExtraData *extra, const List *sp
 {
 	SiftAggTestStreams st = {0};
 	const SiftAggRel aggrel = sift_agg_plan_rel(p);
-	const List *cands = collect_cands(p->root, p->rel, p->out, extra, where_flags(p), p->is_table, splits, &aggrel);
+	const List *cands = collect_cands(p->root, p->rel, p->out, extra, p->ops->jsonb != NULL && p->ops->jsonb->where_flags && !p->is_table, p->is_table, splits, &aggrel, NIL);
 
 	if (cands == NIL)
 		return true;
@@ -991,6 +843,6 @@ sift_agg_unnest_exists_paths(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out
 		return;
 	src = sift_agg_rel_sources_alloc(root, rel, &nsrc);
 	for (int i = 0; i < nsrc; i++)
-		if (collect_cands(root, rel, out, extra, true, src[i].is_table, NIL, NULL) != NIL)
+		if (collect_cands(root, rel, out, extra, true, src[i].is_table, NIL, NULL, NIL) != NIL)
 			try_source(root, rel, out, extra, group_exprs, &src[i]);
 }

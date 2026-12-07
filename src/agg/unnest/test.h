@@ -12,10 +12,12 @@
 #include "nodes/primnodes.h"
 
 #include "agg/ext.h"
+#include "agg/expr/pg.h"
 #include "agg/vec.h"
 #include "col/col.h"
 
 struct SiftUnnestIn;
+struct SiftAggStarRun;
 
 typedef struct SiftAggElemEval SiftAggElemEval;
 
@@ -37,6 +39,8 @@ extern Expr *sift_agg_unnest_or_arms(List *arms);
 typedef struct SiftAggRowTests SiftAggRowTests;
 
 extern SiftAggRowTests *sift_agg_row_tests_open_exec(MemoryContext cx, const SiftAggSpec *spec);
+extern void sift_agg_row_tests_bind_dims(SiftAggRowTests *t, const struct SiftAggStarRun *star, int (*const dim_key_slot)[SIFT_STAR_MAX_KEYS],
+										 int (*const dim_res_slot)[SIFT_AGG_MAX_COLS]);
 /* The elements of one stream of a batch (SiftAggExt: an array of the rows): its layout, the rows that have the array, and the element columns of the granule */
 typedef struct SiftAggStreamIn
 {
@@ -57,7 +61,7 @@ extern void sift_agg_row_tests_eval_mask(SiftAggRowTests *t, const SiftAggStream
  * Test k of one row whose nel elements are ev, with the one value outer[c] each comparison c is with. late[e] (late NULL: none) is the error the members of element e raised
  * (sift_agg_recfn_values): as PostgreSQL's EXISTS, which stops at the first element that passes, it is the statement's when no element before it passes
  */
-extern bool sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, ErrorData *const *late);
+extern bool sift_agg_row_test_one(SiftAggRowTests *t, int k, const SiftVec *ev, uint32 nel, const SiftVec *outer, const SiftVec *col, uint32 row, ErrorData *const *late);
 
 /*
  * The equalities `element column = constant` (OpExprs over SIFT_AGG_ELEM_VATT + the column) of the tests of stream s that every row the statement keeps passes (need 1, or a WHERE that reads the
