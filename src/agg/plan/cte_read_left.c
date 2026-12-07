@@ -204,7 +204,7 @@ sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n)
 }
 
 static bool
-rte_inline_subquery(const Query *q, const List *stack, int rti, const Query **sub_out, List **stack_out)
+rte_subquery(const Query *q, const List *stack, int rti, bool inline_only, const Query **sub_out, List **stack_out)
 {
 	const RangeTblEntry *rte;
 
@@ -224,7 +224,8 @@ rte_inline_subquery(const Query *q, const List *stack, int rti, const Query **su
 		const Query *owner = list_nth_node(Query, stack, rte->ctelevelsup);
 
 		foreach_node(CommonTableExpr, c, owner->cteList)
-			if (strcmp(c->ctename, rte->ctename) == 0 && !c->cterecursive && IsA(c->ctequery, Query) && sift_cte_inlined(c))
+			if (strcmp(c->ctename, rte->ctename) == 0 && !c->cterecursive && IsA(c->ctequery, Query) &&
+				(!inline_only || sift_cte_inlined(c)))
 			{
 				const Query *sub = castNode(Query, c->ctequery);
 
@@ -251,7 +252,7 @@ grouped_setop_ok(const Query *parent, const List *stack, const Node *n, int dept
 		List	   *sub_stack = NIL;
 		bool		ok;
 
-		if (!rte_inline_subquery(parent, stack, ((const RangeTblRef *) n)->rtindex, &sub, &sub_stack))
+		if (!rte_subquery(parent, stack, ((const RangeTblRef *) n)->rtindex, true, &sub, &sub_stack))
 			return false;
 		ok = grouped_barrier_query(sub, sub_stack, depth + 1);
 		list_free(sub_stack);
@@ -302,7 +303,7 @@ grouped_barrier_query(const Query *sub, const List *stack, int depth)
 		}
 		ok = tlist_ok && !bms_is_empty(seen);
 		bms_free(seen);
-		if (!ok || !rte_inline_subquery(sub, stack, (int) inner_rti, &inner, &sub_stack))
+		if (!ok || !rte_subquery(sub, stack, (int) inner_rti, true, &inner, &sub_stack))
 			return false;
 		ok = grouped_barrier_query(inner, sub_stack, depth + 1);
 		list_free(sub_stack);
@@ -311,8 +312,8 @@ grouped_barrier_query(const Query *sub, const List *stack, int depth)
 	return false;
 }
 
-static bool
-right_grouped_barrier(const Query *q, const List *stack, const Node *n)
+bool
+sift_cte_right_grouped_barrier(const Query *q, const List *stack, const Node *n)
 {
 	const Query *sub = NULL;
 	List	   *sub_stack = NIL;
@@ -320,67 +321,44 @@ right_grouped_barrier(const Query *q, const List *stack, const Node *n)
 
 	if (n == NULL || !IsA(n, RangeTblRef))
 		return false;
-	if (!rte_inline_subquery(q, stack, ((const RangeTblRef *) n)->rtindex, &sub, &sub_stack))
+	if (!rte_subquery(q, stack, ((const RangeTblRef *) n)->rtindex, true, &sub, &sub_stack))
 		return false;
 	ok = grouped_barrier_query(sub, sub_stack, 0);
 	list_free(sub_stack);
 	return ok;
 }
 
-const RangeTblRef *
-sift_cte_spine_series_leaf(const Query *top, const List *stack, const Node *n)
+bool
+sift_cte_projection_source(const Query *q, const List *stack, Index rti, bool cross)
 {
-	if (IsA(n, RangeTblRef))
+	const RangeTblEntry *rte = rt_fetch(rti, q->rtable);
+	const Query *sub;
+	List	   *sub_stack;
+	bool		ok;
+
+	if (rte->rtekind == RTE_VALUES)
 	{
-		const Index rti = castNode(RangeTblRef, n)->rtindex;
-		const Query *sub;
-		List	   *sub_stack;
-		bool		series;
+		Node	   *folded;
 
-		if (!rte_inline_subquery(top, stack, rti, &sub, &sub_stack))
-			return NULL;
-		sub_stack = list_delete_first(sub_stack);
-		series = sub->hasTargetSRFs || sift_cte_series_nonempty(sub, sub_stack);
-		list_free(sub_stack);
-		return series ? castNode(RangeTblRef, n) : NULL;
+		return cross && rte->securityQuals == NIL && !rte->lateral &&
+			sift_cte_fold_spine_expr((Node *) rte->values_lists, &folded) && !agg_node_may_raise(folded);
 	}
-	if (!IsA(n, JoinExpr))
-		return NULL;
-
-	const JoinExpr *j = castNode(JoinExpr, n);
-	const RangeTblRef *leaf;
-	Index		l, r;
-	check_stack_depth();
-	if (j->jointype != JOIN_LEFT || !right_grouped_barrier(top, stack, j->rarg))
-		return NULL;
-	leaf = sift_cte_spine_series_leaf(top, stack, j->larg);
-	if (leaf == NULL)
-		return NULL;
-	l = leaf->rtindex;
-	r = castNode(RangeTblRef, j->rarg)->rtindex;
-	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
-	{
-		const OpExpr *op = IsA(c, OpExpr) ? castNode(OpExpr, c) : NULL;
-		const Var  *a, *b;
-
-		if (op == NULL || op->opno >= FirstNormalObjectId || list_length(op->args) != 2 ||
-			!IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Var) ||
-			!op_hashjoinable(op->opno, exprType(linitial(op->args))))
-			return NULL;
-		a = linitial_node(Var, op->args);
-		b = lsecond_node(Var, op->args);
-		if (a->varlevelsup != 0 || b->varlevelsup != 0 || a->varattno <= 0 || b->varattno <= 0 ||
-			!((a->varno == l && b->varno == r) || (a->varno == r && b->varno == l)))
-			return NULL;
-	}
-	return leaf;
+	if (!rte_subquery(q, stack, rti, !cross, &sub, &sub_stack))
+		return false;
+	sub_stack = list_delete_first(sub_stack);
+	ok = sift_cte_series_nonempty(sub, sub_stack) ||
+		(cross ? sift_cte_target_series_nonempty(sub, sub_stack) && sift_cte_values_query_quiet(sub, sub_stack) :
+		 sub->hasTargetSRFs);
+	list_free(sub_stack);
+	return ok;
 }
 
 bool
-sift_cte_left_column_nonconstant(const Query *q, const List *stack, const RangeTblRef *leaf, AttrNumber column)
+sift_cte_left_column_nonconstant(const Query *q, const List *stack, const Var *v)
 {
-	Bitmapset  *tracked = bms_make_singleton(column);
-	bool		nonconstant = left_nonempty_walk(q, stack, (const Node *) leaf, CTE_SPINE_NONCONSTANT, tracked);
+	const RangeTblRef leaf = {.type = T_RangeTblRef, .rtindex = v->varno};
+	Bitmapset  *tracked = bms_make_singleton(v->varattno);
+	bool		nonconstant = left_nonempty_walk(q, stack, (const Node *) &leaf, CTE_SPINE_NONCONSTANT, tracked);
 
 	bms_free(tracked);
 	return nonconstant;
@@ -600,7 +578,7 @@ sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j)
 
 	if (j->quals == NULL || !sift_cte_fold_spine_expr(j->quals, &folded_quals) ||
 		!left_join_quals_vars_ok(j, folded_quals) || j->larg == NULL || !IsA(j->larg, RangeTblRef) ||
-		!right_grouped_barrier(q, stack, j->rarg))
+		!sift_cte_right_grouped_barrier(q, stack, j->rarg))
 		return false;
 	l_rti = ((const RangeTblRef *) j->larg)->rtindex;
 	lrels = get_relids_in_jointree(j->larg, true, true);

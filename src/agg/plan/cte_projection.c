@@ -6,6 +6,7 @@
 #include "nodes/plannodes.h"
 #include "optimizer/optimizer.h"
 #include "parser/parsetree.h"
+#include "utils/lsyscache.h"
 
 #include "agg/plan/cte_read_int.h"
 
@@ -24,11 +25,12 @@ typedef struct ProjectionWalk
 	const ProjectionScope *scope;
 	AttrNumber	column;
 	bool		predicate;
-	const RangeTblRef *spine;
+	bool		nulling_join;
+	const Bitmapset *spine;
 } ProjectionWalk;
 
 static bool projection_walk(Node *n, ProjectionWalk *w);
-static const RangeTblRef *projection_spine(const ProjectionScope *scope);
+static Bitmapset *projection_spine(const ProjectionScope *scope);
 
 static const ProjectionScope *
 ancestor(const ProjectionScope *scope, Index levels)
@@ -145,13 +147,35 @@ predicate_reads_column(Node *n, ProjectionWalk *w)
 }
 
 static bool
-spine_column_filtered(const ProjectionWalk *w, AttrNumber column)
+spine_column_filtered(const ProjectionWalk *w, const Var *v)
 {
 	ProjectionWalk filter = {
 		.top = w->top,
 		.owner = w->scope->query,
-		.leaf_rti = (Index) w->spine->rtindex,
-		.column = column,
+		.leaf_rti = v->varno,
+		.column = v->varattno,
+	};
+
+	return projection_walk((Node *) w->top, &filter);
+}
+
+static bool
+var_nulled_by_join(const Var *v, const ProjectionWalk *w)
+{
+	const ProjectionScope *scope = ancestor(w->scope, v->varlevelsup);
+
+	return scope != NULL && scope->query == w->owner && bms_is_member(w->leaf_rti, v->varnullingrels);
+}
+
+static bool
+full_join_may_reduce(const JoinExpr *j, const ProjectionWalk *w)
+{
+	/* Reduction can turn match conditions into input restrictions. */
+	ProjectionWalk filter = {
+		.top = w->top,
+		.owner = w->scope->query,
+		.leaf_rti = (Index) j->rtindex,
+		.nulling_join = true,
 	};
 
 	return projection_walk((Node *) w->top, &filter);
@@ -160,9 +184,13 @@ spine_column_filtered(const ProjectionWalk *w, AttrNumber column)
 static bool
 join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
 {
-	/* The originating spine's join tree was already certified by projection_spine. */
-	if (w->leaf_rti != 0 && w->scope->query == w->owner)
-		return false;
+	if (w->leaf_rti != 0)
+	{
+		if (w->scope->query == w->owner && (!w->nulling_join || j->rtindex == (int) w->leaf_rti))
+			return false;
+		if (!w->nulling_join && j->jointype == JOIN_FULL)
+			return predicate_reads_column(j->quals, w) && full_join_may_reduce(j, w);
+	}
 	if (w->spine == NULL || j->jointype != JOIN_LEFT)
 		return predicate_reads_column(j->quals, w);
 
@@ -179,12 +207,12 @@ join_quals_read_column(JoinExpr *j, ProjectionWalk *w)
 			return true;
 		args = castNode(OpExpr, c)->args;
 		left = linitial_node(Var, args);
-		if (left->varno != (Index) w->spine->rtindex)
+		if (!bms_is_member(left->varno, w->spine))
 			left = lsecond_node(Var, args);
 		stack = projection_stack(w->scope);
-		nonconstant = sift_cte_left_column_nonconstant(w->scope->query, stack, w->spine, left->varattno);
+		nonconstant = sift_cte_left_column_nonconstant(w->scope->query, stack, left);
 		list_free(stack);
-		if (!nonconstant || (w->scope->parent != NULL && spine_column_filtered(w, left->varattno)))
+		if (!nonconstant || (w->scope->parent != NULL && spine_column_filtered(w, left)))
 			return true;
 	}
 	return false;
@@ -201,28 +229,46 @@ projection_walk(Node *n, ProjectionWalk *w)
 		Query	   *q = castNode(Query, n);
 		ProjectionScope scope = {.query = q, .parent = w->scope};
 		ProjectionWalk query = *w;
+		Bitmapset  *spine;
+		bool		reads;
 
 		if (w->cte != NULL && n == w->cte->ctequery)
 			return false;
 		query.scope = &scope;
-		query.spine = w->cte != NULL ? projection_spine(&scope) : NULL;
-		return predicate_reads_column(q->havingQual, &query) ||
+		spine = w->cte != NULL ? projection_spine(&scope) : NULL;
+		query.spine = spine;
+		reads = predicate_reads_column(q->havingQual, &query) ||
 			query_tree_walker(q, projection_walk, &query,
 							  QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES);
+		bms_free(spine);
+		return reads;
 	}
 	if (IsA(n, Var))
 	{
 		const Var  *v = castNode(Var, n);
 		ProjectionWalk source = *w;
 
-		if (!w->predicate || v->varattno < 0)
+		if (!w->predicate)
+			return false;
+		if (w->nulling_join && var_nulled_by_join(v, w))
+			return true;
+		if (v->varattno < 0)
 			return false;
 		source.scope = ancestor(w->scope, v->varlevelsup);
 		if (source.scope == NULL)
 			return w->leaf_rti != 0;
-		if (source.scope->query == w->owner && v->varno == w->leaf_rti)
+		if (!w->nulling_join && source.scope->query == w->owner && v->varno == w->leaf_rti)
 			return v->varattno == InvalidAttrNumber || v->varattno == w->column;
 		return projection_column(rt_fetch(v->varno, source.scope->query->rtable), v->varattno, &source);
+	}
+	if (w->nulling_join && IsA(n, CoalesceExpr))
+	{
+		List	   *args = castNode(CoalesceExpr, n)->args;
+
+		/* Null-extended Vars keep COALESCE intact through PostgreSQL's simplifier. */
+		if (list_length(args) == 2 && IsA(linitial(args), Var) && IsA(lsecond(args), Var) &&
+			var_nulled_by_join(linitial_node(Var, args), w) && var_nulled_by_join(lsecond_node(Var, args), w))
+			return false;
 	}
 	if (IsA(n, RangeTblEntry))
 	{
@@ -274,7 +320,51 @@ inner_join_tree(const Node *n)
 	return j->jointype == JOIN_INNER && inner_join_tree(j->larg) && inner_join_tree(j->rarg);
 }
 
-static const RangeTblRef *
+static bool
+projection_sources(const Query *q, const List *stack, const Node *n, bool cross, Bitmapset **sources)
+{
+	if (IsA(n, RangeTblRef))
+	{
+		const Index rti = castNode(RangeTblRef, n)->rtindex;
+
+		if (!sift_cte_projection_source(q, stack, rti, cross))
+			return false;
+		*sources = bms_add_member(*sources, rti);
+		return true;
+	}
+	if (!IsA(n, JoinExpr))
+		return false;
+
+	const JoinExpr *j = castNode(JoinExpr, n);
+	Index		r;
+	check_stack_depth();
+	if (j->jointype == JOIN_INNER && j->quals == NULL)
+		return projection_sources(q, stack, j->larg, true, sources) &&
+			projection_sources(q, stack, j->rarg, true, sources);
+	if (cross || j->jointype != JOIN_LEFT || !sift_cte_right_grouped_barrier(q, stack, j->rarg) ||
+		!projection_sources(q, stack, j->larg, cross, sources))
+		return false;
+	r = castNode(RangeTblRef, j->rarg)->rtindex;
+	foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
+	{
+		const OpExpr *op = IsA(c, OpExpr) ? castNode(OpExpr, c) : NULL;
+		const Var  *a, *b;
+
+		if (op == NULL || op->opno >= FirstNormalObjectId || list_length(op->args) != 2 ||
+			!IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Var) ||
+			!op_hashjoinable(op->opno, exprType(linitial(op->args))))
+			return false;
+		a = linitial_node(Var, op->args);
+		b = lsecond_node(Var, op->args);
+		if (a->varlevelsup != 0 || b->varlevelsup != 0 || a->varattno <= 0 || b->varattno <= 0 ||
+			!((b->varno == r && bms_is_member(a->varno, *sources)) ||
+			  (a->varno == r && bms_is_member(b->varno, *sources))))
+			return false;
+	}
+	return true;
+}
+
+static Bitmapset *
 projection_spine(const ProjectionScope *scope)
 {
 	const Query *q = scope->query;
@@ -284,10 +374,16 @@ projection_spine(const ProjectionScope *scope)
 		!IsA(linitial(from->fromlist), JoinExpr))
 		return NULL;
 	List	   *stack = projection_stack(scope);
-	const RangeTblRef *leaf = sift_cte_spine_series_leaf(q, stack, linitial(from->fromlist));
+	Bitmapset  *sources = NULL;
+	bool		ok = projection_sources(q, stack, linitial(from->fromlist), false, &sources);
 
 	list_free(stack);
-	return leaf;
+	if (!ok)
+	{
+		bms_free(sources);
+		return NULL;
+	}
+	return sources;
 }
 
 bool

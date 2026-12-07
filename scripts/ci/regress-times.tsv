@@ -53,6 +53,7 @@ agg/cte/inline_upper	1.90
 agg/cte/lift	0.30
 agg/cte/lookup_subquery	0.11
 agg/cte/materialized	0.36
+agg/cte/multi_spine_projection	0.19
 agg/cte/preinline	0.15
 agg/cte/scalar_consumers	4.50
 agg/cte/scope_lineage	5.55

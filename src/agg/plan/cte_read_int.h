@@ -59,7 +59,8 @@ extern bool sift_cte_col_evaluated(const Query *q, Index rti, AttrNumber col, bo
 extern bool sift_cte_planner_replaces(Node *n, void *cx);
 extern List *sift_cte_reader_conds(const Query *q);
 extern bool sift_cte_projects_after_join(Query *top, const Query *owner, const CommonTableExpr *cte, AttrNumber column);
-extern const RangeTblRef *sift_cte_spine_series_leaf(const Query *top, const List *stack, const Node *n);
+extern bool sift_cte_projection_source(const Query *q, const List *stack, Index rti, bool cross);
+extern bool sift_cte_right_grouped_barrier(const Query *q, const List *stack, const Node *n);
 extern bool sift_cte_conds_on_folded(List *conds, Index rti, const Bitmapset *folded);
 extern bool sift_cte_drops_rows(Node *n, const Query *body);
 extern bool sift_cte_target_series_nonempty(const Query *q, const List *outer_queries);
@@ -69,7 +70,7 @@ extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q);
 extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
 										 int from_wrap, int nwrap, const Query *win_sub, bool *any_pushable);
 extern bool sift_cte_full_join_merged_nonnull_ok(const Query *q, const Query *f, const JoinExpr *j);
-extern bool sift_cte_left_column_nonconstant(const Query *q, const List *stack, const RangeTblRef *leaf, AttrNumber column);
+extern bool sift_cte_left_column_nonconstant(const Query *q, const List *stack, const Var *v);
 extern bool sift_cte_left_nonempty(const Query *q, const List *stack, const Node *n);
 extern bool sift_cte_left_spine_ok(const Query *q, const List *stack, const JoinExpr *j);
 extern bool sift_cte_quals_ec_safe(Node *quals, uint8 flags);
