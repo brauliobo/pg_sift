@@ -49,7 +49,6 @@ mem-alloc-hot	src/col/f1/tomblog.c	1	a census or a budget check; the call is not
 mem-alloc-hot	src/col/f1/wbuf/batches.c	2	a census or a budget check; the call is not per row
 mem-alloc-hot	src/table/f1/gscan/cache.c	1	a census or a budget check; the call is not per row
 memmove-in-loop	src/agg/filter_adapt.c	1	bounded: at most SIFT_AFILT_MAX (64) entries, a shift of at most 128 bytes
-memmove-in-loop	src/agg/fuse/fuse.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/bm25/bitmap/bitmap.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/col/f1/build/build.c	1	a bounded array shifted in a cold path
 memmove-in-loop	src/col/f1/order/order.c	1	a bounded array shifted in a cold path

@@ -235,6 +235,16 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		const bool	any_row = !non_empty && !outer && outer_first && o->param_info == NULL &&
 			sift_agg_dim_provably_non_empty(root, o_rels, true);
 
+		if (!outer && keeps_o && IsA(jp, MergePath) && bms_membership(o_rels) == BMS_SINGLETON)
+		{
+			const List *clauses = ((const MergePath *) jp)->path_mergeclauses;
+			const bool	all_keys = clauses != NIL && list_difference_ptr(jp->joinrestrictinfo, clauses) == NIL;
+
+			bms_free(o_rels);
+			if (!all_keys || o->param_info != NULL)
+				return (EmptyReads) {SAGG_EMPTY_UNKNOWN, NULL};
+			return non_empty ? in_s : same_state(in_s, SAGG_EMPTY_NONE);
+		}
 		if (non_empty)
 		{
 			bms_free(o_rels);

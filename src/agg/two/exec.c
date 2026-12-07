@@ -401,7 +401,8 @@ preagg_arm_plan(const TwoState *st, PlanState *arm, int id_attno, List *spine_ce
 		strcmp(css->methods->CustomName, "Sift Aggregate") != 0 || css->ss.ps.qual != NULL)
 		return false;
 	ist = (SiftAggState *) css;
-	if (ist->fallback != NULL || ist->spec == NULL || ist->spec->ext == NULL || !ist->spec->ext->unnest || ist->spec->par_strategy != 0 ||
+	if (ist->ran || ist->arm.started || ist->fallback != NULL || ist->spec == NULL || ist->spec->ext == NULL ||
+		!ist->spec->ext->unnest || ist->spec->par_strategy != 0 ||
 		OidIsValid(ist->spec->text_indexoid) || ist->spec->rows || ist->spec->topk != 0 || ist->nsources < 1)
 		return false;
 	for (int k = 0; k < ist->nsources; k++)

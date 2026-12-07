@@ -36,7 +36,7 @@ custom_session_dependent(const CustomScan *cs)
 }
 
 static bool
-plan_node_session_dependent(const Plan *plan)
+plan_node_session_dependent(const Plan *plan, const PlannedStmt *stmt)
 {
 	if (sift_agg_session_dependent((Node *) plan->targetlist) ||
 		sift_agg_session_dependent((Node *) plan->qual) ||
@@ -46,6 +46,20 @@ plan_node_session_dependent(const Plan *plan)
 	{
 		case T_CustomScan:
 			return custom_session_dependent((const CustomScan *) plan);
+		case T_Append:
+#if PG_VERSION_NUM >= 180000
+			return SIFT_APPEND_HAS_PART_PRUNE((const Append *) plan) &&
+				sift_agg_session_dependent(list_nth(stmt->partPruneInfos, ((const Append *) plan)->part_prune_index));
+#else
+			return sift_agg_session_dependent((Node *) ((const Append *) plan)->part_prune_info);
+#endif
+		case T_MergeAppend:
+#if PG_VERSION_NUM >= 180000
+			return SIFT_MERGEAPPEND_HAS_PART_PRUNE((const MergeAppend *) plan) &&
+				sift_agg_session_dependent(list_nth(stmt->partPruneInfos, ((const MergeAppend *) plan)->part_prune_index));
+#else
+			return sift_agg_session_dependent((Node *) ((const MergeAppend *) plan)->part_prune_info);
+#endif
 		case T_Result:
 			return sift_agg_session_dependent(((const Result *) plan)->resconstantqual);
 		case T_IndexScan:
@@ -110,7 +124,7 @@ static bool
 plan_session_dependent(PlanState *ps, void *arg)
 {
 	check_stack_depth();
-	if (plan_node_session_dependent(ps->plan))
+	if (plan_node_session_dependent(ps->plan, ps->state->es_plannedstmt))
 		return true;
 	if (IsA(ps, CteScanState))
 	{

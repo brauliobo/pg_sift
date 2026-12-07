@@ -383,6 +383,27 @@ SELECT runq(:'null_only', false) AS postgres, runq(:'null_only', true) AS sift;
 postgres|sift
 [{"count": 0}]|[{"count": 0}]
 (1 row)
+SELECT $q$SELECT count(*) AS preserved, count(f.k) AS matched
+FROM empty_read_m2 b LEFT JOIN empty_read_fact f ON f.j = b.j AND 1.0 / f.x = 0.5$q$ AS preserved_null_only \gset
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF) :preserved_null_only;
+QUERY PLAN
+Aggregate
+  ->  Merge Left Join
+        Merge Cond: (b.j = f.j)
+        ->  Sort
+              Sort Key: b.j
+              ->  Seq Scan on empty_read_m2 b
+        ->  Sort
+              Sort Key: f.j
+              ->  Seq Scan on empty_read_fact f
+                    Filter: (('1'::double precision / x) = '0.5'::double precision)
+(10 rows)
+SELECT pushed(:'preserved_null_only') AS sift_plan,
+       runq(:'preserved_null_only', false) AS postgres, runq(:'preserved_null_only', true) AS sift;
+sift_plan|postgres|sift
+t|[{"matched": 0, "preserved": 1}]|[{"matched": 0, "preserved": 1}]
+(1 row)
 ROLLBACK;
 SELECT dblink_disconnect('writer');
 dblink_disconnect

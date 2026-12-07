@@ -9,6 +9,7 @@
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
+#include "port/pg_bitutils.h"
 #include "utils/hsearch.h"
 
 #include "agg/engine.h"
@@ -349,24 +350,34 @@ sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, b
 	return c;
 }
 
+bool
+sift_agg_fuse_keep(SiftAggFuseCohort *c, uint32 keep)
+{
+	int			n = 0;
+
+	Assert(!c->ran);
+	if (pg_popcount32(keep) < 2)
+		keep = 0;
+	for (int i = 0; i < c->narms; i++)
+		if ((keep >> i) & 1)
+			c->arms[n++] = c->arms[i];
+		else
+		{
+			c->arms[i]->cohort = NULL;
+			c->arms[i]->detached = true;
+		}
+	if (n == 0)
+		pfree(c);
+	else
+		c->narms = n;
+	return n != 0;
+}
+
 void
 sift_agg_fuse_detach(SiftAggFuseArm *arm)
 {
-	SiftAggFuseCohort *c = arm->cohort;
-
-	arm->detached = true;
-	arm->cohort = NULL;
-	if (c == NULL)
-		return;
-	for (int i = 0; i < c->narms; i++)
-		if (c->arms[i] == arm)
-		{
-			memmove(&c->arms[i], &c->arms[i + 1], sizeof(SiftAggFuseArm *) * (c->narms - i - 1));
-			c->narms--;
-			break;
-		}
-	if (c->narms == 0)
-		pfree(c);
+	if (!arm->started)
+		arm->detached = true;
 }
 
 void

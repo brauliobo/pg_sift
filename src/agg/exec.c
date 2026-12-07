@@ -11,6 +11,7 @@
 #include "commands/explain.h"
 #include "lib/stringinfo.h"
 #include "executor/nodeIndexscan.h"
+#include "port/pg_bitutils.h"
 #include "utils/builtins.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
@@ -292,7 +293,6 @@ star_fits_pass(SiftAggState *owner)
 static void
 run_alone(SiftAggState *owner, EState *estate)
 {
-	sift_agg_fuse_detach(&owner->arm);
 	if (owner->gcx == NULL)
 		owner->gcx = sift_mem_allocset_create(estate->es_query_cxt, "sift agg groups");
 	owner->ran = true;
@@ -320,6 +320,7 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	const SiftAggScanSrc *src = &st->sources[0];
 	SiftAggScanArm *arms = palloc(c->narms * sizeof(SiftAggScanArm));
 	bool		alone[SIFT_AGG_FUSE_MAX_ARMS];
+	uint32		keep = 0;
 
 	for (int i = 0; i < c->narms; i++)
 	{
@@ -328,9 +329,11 @@ run_fused_unnest(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	}
 	src->ops->jsonb->unnest_arms(c, arms, src->heap, src->index, estate->es_snapshot, alone);
 	finish_arms(c, arms);
-	for (int i = c->narms - 1; i >= 0; i--)
-		if (alone[i])
-			sift_agg_fuse_detach(c->arms[i]);
+	for (int i = 0; i < c->narms; i++)
+		if (!alone[i])
+			keep |= UINT32_C(1) << i;
+	if (sift_agg_fuse_keep(c, keep))
+		c->ran = true;
 }
 
 static void bind_params(SiftAggState *st);
@@ -342,8 +345,9 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 	SiftAggState *alone[SIFT_AGG_FUSE_MAX_ARMS];
 	SiftAggScanArm *arms;
 	int			nkeys,
-				nalone = 0,
-				left;
+				nalone = 0;
+	uint32		keep = 0;
+	bool		fused;
 
 	for (int i = 0; i < c->narms; i++)
 	{
@@ -351,17 +355,16 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 
 		if (!star_fits_pass(owner) || !sift_agg_fuse_same_parts(st->spec, st->nsources, owner->spec, owner->nsources))
 			alone[nalone++] = owner;
+		else
+			keep |= UINT32_C(1) << i;
 	}
-	left = c->narms - nalone;
+	if (c->narms - nalone == 1)
+		alone[nalone++] = c->arms[pg_rightmost_one_pos32(keep)]->owner;
+	fused = sift_agg_fuse_keep(c, keep);
 	for (int i = 0; i < nalone; i++)
 		run_alone(alone[i], estate);
-	if (left == 0)
+	if (!fused)
 		return;
-	if (left == 1)
-	{
-		run_alone(c->arms[0]->owner, estate);
-		return;
-	}
 	if (st->spec->ext != NULL && st->spec->ext->unnest)
 	{
 		run_fused_unnest(st, c, estate);
@@ -386,6 +389,7 @@ agg_run_fused(SiftAggState *st, SiftAggFuseCohort *c, EState *estate)
 		src->ops->zone->scan_arms(c, arms, src->heap, src->index, keys, nkeys, estate->es_snapshot);
 	}
 	finish_arms(c, arms);
+	c->ran = true;
 }
 
 static bool
@@ -800,7 +804,8 @@ agg_rescan(CustomScanState *node)
 	st->sweep = NULL;
 	st->stats = (SiftAggScanStats) {0};
 	sift_agg_exec_reset(st->spec);
-	sift_agg_fuse_detach(&st->arm);
+	st->arm.cohort = NULL;
+	st->arm.detached = true;
 	sift_cscan_rescan(node);
 }
 

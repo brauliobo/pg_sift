@@ -66,6 +66,32 @@ SELECT * FROM check_query($q$WITH b AS (
 SELECT count(DISTINCT rid) AS rows, count(DISTINCT pid) AS tenants, sum(a) AS s
 FROM (SELECT rid, pid, k, sum(n) AS a FROM b GROUP BY rid, pid, k UNION ALL SELECT rid, pid, NULL::text, sum(n) FROM b GROUP BY rid, pid) x$q$);
 
+\pset format unaligned
+DROP INDEX orders_col;
+CREATE INDEX orders_col ON orders USING sift_col (id, tenant_id, placed_at, deleted_at, items)
+WITH (key_order = 'tenant_id, id', paths = 'items[]{category astext, qty float8}', buckets = 'items[].qty: [2, 4]');
+SELECT $q$
+SELECT k, count(DISTINCT id), min(units) AS units
+FROM (
+  SELECT o.id, i.category AS k, min(i.qty) AS units
+  FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty float8)
+  GROUP BY o.id, i.category
+) a GROUP BY k
+$q$ AS rollup \gset
+SELECT $q$
+SELECT i.category AS k, count(DISTINCT o.id), min(i.qty) AS units
+FROM orders o CROSS JOIN LATERAL jsonb_to_recordset(o.items) AS i(category text, qty float8)
+GROUP BY i.category
+$q$ || ' UNION ALL ' || :'rollup' AS sibling \gset
+SELECT n, diff FROM check_query(:'sibling');
+SELECT current_setting('sift.test_create_format1', true) = 'on' OR
+       sift_helpers.plan_text(:'rollup', true) ~ 'Pre-Aggregated Granules: [1-9]' AS preagg_eligible;
+WITH plan AS MATERIALIZED (SELECT sift_helpers.plan_text(:'sibling', true) AS body)
+SELECT body ~ 'Custom Scan \(Sift Aggregate\)' AND body ~ 'Custom Scan \(Sift Two-Level Aggregate\)' AS sibling_plans,
+       body !~ 'Aggregates Sharing Scan: 1\M' AND
+       (current_setting('sift.test_create_format1', true) = 'on' OR body ~ 'Aggregates Sharing Scan: 2\M') AS sharing_ok
+FROM plan;
+
 DROP FUNCTION check_query(text);
 DROP TABLE orders;
 DROP EXTENSION pg_sift_helpers;

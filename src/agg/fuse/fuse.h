@@ -112,7 +112,10 @@ extern bool sift_agg_fuse_const_params(EState *estate, const Plan *arm_plan);
  */
 extern SiftAggFuseCohort *sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only);
 
-/* The arm scans again with other parameters, or ends: it leaves its cohort; the cohort is gone with its last arm */
+/* Keep the arms of a candidate cohort that share the pass. A cohort with fewer than two arms is discarded. */
+extern bool sift_agg_fuse_keep(SiftAggFuseCohort *c, uint32 keep);
+
+/* Exclude an unstarted arm from fusion. */
 extern void sift_agg_fuse_detach(SiftAggFuseArm *arm);
 
 /* Fused Arms, Fused Role (leader, follower), Fused Keys and Shared Rows Vetted of an arm of a cohort; nothing for a node that scans alone */

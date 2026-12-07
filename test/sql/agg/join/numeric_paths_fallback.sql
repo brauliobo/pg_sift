@@ -267,6 +267,13 @@ SET LOCAL enable_mergejoin = on;
 SET LOCAL sift.enable_agg = off;
 EXPLAIN (COSTS OFF) :null_only;
 SELECT runq(:'null_only', false) AS postgres, runq(:'null_only', true) AS sift;
+
+SELECT $q$SELECT count(*) AS preserved, count(f.k) AS matched
+FROM empty_read_m2 b LEFT JOIN empty_read_fact f ON f.j = b.j AND 1.0 / f.x = 0.5$q$ AS preserved_null_only \gset
+SET LOCAL sift.enable_agg = off;
+EXPLAIN (COSTS OFF) :preserved_null_only;
+SELECT pushed(:'preserved_null_only') AS sift_plan,
+       runq(:'preserved_null_only', false) AS postgres, runq(:'preserved_null_only', true) AS sift;
 ROLLBACK;
 
 SELECT dblink_disconnect('writer');

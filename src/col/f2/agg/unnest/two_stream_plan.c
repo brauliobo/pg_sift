@@ -105,10 +105,10 @@ sift_two_stream_arm(StreamArm *arm, PlanState *node, int id_attno, int nout)
 	arm->state = st = (SiftAggState *) css;
 	spec = st->spec;
 	x = spec->ext;
-	if (x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET || x->row_tests ||
-		x->series.lo || x->quals_first || x->key_raises || x->jexpr_row || x->late_joined || x->late_where != NIL ||
-		spec->par_strategy || spec->rows || spec->topk || spec->nsets || spec->nfuncs || spec->affine ||
-		spec->scope_weights != NULL || spec->tid_range || OidIsValid(spec->text_indexoid) ||
+	if (st->ran || st->arm.started || x == NULL || !x->unnest || x->elem.semi || x->elem.fn != SAGG_E_RECORDSET ||
+		x->row_tests || x->series.lo || x->quals_first || x->key_raises || x->jexpr_row || x->late_joined ||
+		x->late_where != NIL || spec->par_strategy || spec->rows || spec->topk || spec->nsets || spec->nfuncs ||
+		spec->affine || spec->scope_weights != NULL || spec->tid_range || OidIsValid(spec->text_indexoid) ||
 		spec->naggs < 1 || spec->naggs > STREAM_MAX_AGGS || st->nsources != 1 || st->sources[0].nrt != 0 ||
 		st->sources[0].spec != spec || st->sources[0].ops->jsonb == NULL ||
 		st->sources[0].ops->jsonb->unnest_run != sift_agg_unnest_run || !stream_tests_ok(x))
