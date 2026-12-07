@@ -278,7 +278,12 @@ latest_only(Collected *v, uint64 n)
 	uint64		kept = 0;
 
 	if (!collected_sorted(v, n))
-		collected_sort(v, n);
+	{
+		if (n <= 4096)
+			collected_sort_cmp(v, n);
+		else
+			collected_sort(v, n);
+	}
 	for (uint64 i = 0; i < n; i++)
 	{
 		if (kept > 0 && same_cell(&v[kept - 1], &v[i]))

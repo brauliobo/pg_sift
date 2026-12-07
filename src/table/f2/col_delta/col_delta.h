@@ -751,12 +751,14 @@ extern void sift_col_delta_compact_plan(const SiftColDeltaChain *chain, const ui
 										SiftColDeltaCompactPlan *plan);
 extern void sift_col_delta_compact_plan_free(SiftColDeltaCompactPlan *plan);
 
-/* The patches a compaction folds, by part (gen: its place in the parts rewritten, ascending) and granule, the newest of each cell: added as the pass that classifies the chain meets them */
+/* The patches a compaction folds, by part (gen: its place in the parts rewritten, ascending) and granule, loaded a bounded granule window at a time */
 typedef struct SiftColDeltaFoldIdx SiftColDeltaFoldIdx;
-extern SiftColDeltaFoldIdx *sift_col_delta_fold_idx_new(const uint64 *gens, int ngens);
-extern void sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, const uint8 *rec, const SiftColDeltaEntryHdr *h);
-extern void sift_col_delta_fold_idx_seal(SiftColDeltaFoldIdx *x);
-extern const SiftColDeltaPartMap *sift_col_delta_fold_idx_part(const SiftColDeltaFoldIdx *x, int gen);
+typedef const char *(*SiftColDeltaFoldPageFn) (void *ctx, int i, uint32 *first_seq, uint32 *nrecords);
+extern SiftColDeltaFoldIdx *sift_col_delta_fold_idx_new(const uint64 *gens, int ngens, int npages);
+extern void sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, int page, uint32 seq, const SiftColDeltaEntryHdr *h);
+extern bool sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen);
+extern void sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x);
+extern const SiftColDeltaGranMap *sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, bool tid_remap_only);
 
 /* One fold written over the row of a granule's buffer (leaf: the column of the attribute there); true when it replaced a wide value, whose reference is left in old_ref */
 extern bool sift_col_delta_fold_apply(SiftRowBuf *rb, int leaf, const SiftColDeltaPatch *p, const char **old_ref, uint32 *old_ref_len);

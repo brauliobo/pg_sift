@@ -7,57 +7,198 @@
 
 #include "col/f2/gbuf/gbuf.h"
 #include "col/f2/store/schema.h"
+#include "core/memtrack.h"
+#include "table/f2/col_delta/batch_enc.h"
 #include "table/f2/col_delta/col_delta.h"
+
+#define FOLD_WIN_MAX_PATCHES	2048
+#define FOLD_GRAN_TRACK_MAX		65536
+
+typedef struct FoldPageInfo
+{
+	uint64		part_gen_bloom;
+	uint32		glo;
+	uint32		ghi;
+} FoldPageInfo;
 
 struct SiftColDeltaFoldIdx
 {
 	int			ngens;
 	const uint64 *gens;			/* the parts rewritten, ascending */
-	SiftColDeltaCollector **c;	/* of each part, NULL until a record of it folds */
-	uint32	   *ngranules;		/* of each part: one past the last granule a record folds into */
-	SiftColDeltaPartMap **map;	/* of each part once sealed, NULL for one no record folds into */
+	bool	   *has_part;
+	uint32	   *ngranules;		/* one past the last granule a record folds into */
+	uint32	   *gcap;
+	uint32	  **gcount;			/* patches per granule up to min(ngranules, FOLD_GRAN_TRACK_MAX) */
+	FoldPageInfo *pages;
+	int			npages;
+	uint8	   *fold_bits;		/* 1 bit per folded record seq */
+	uint32		bits_cap;
+	MemoryContext wcx;			/* per-window scratch + map, reset on window change */
+	bool		has_win;
+	bool		win_tid_only;
+	int			win_gen;
+	uint32		win_lo;
+	uint32		win_hi;
+	SiftColDeltaPartMap *win_map;
 };
 
 SiftColDeltaFoldIdx *
-sift_col_delta_fold_idx_new(const uint64 *gens, int ngens)
+sift_col_delta_fold_idx_new(const uint64 *gens, int ngens, int npages)
 {
 	SiftColDeltaFoldIdx *x = palloc0(sizeof(SiftColDeltaFoldIdx));
 
 	x->ngens = ngens;
 	x->gens = gens;
-	x->c = palloc0(sizeof(SiftColDeltaCollector *) * Max(ngens, 1));
+	x->has_part = palloc0(sizeof(bool) * Max(ngens, 1));
 	x->ngranules = palloc0(sizeof(uint32) * Max(ngens, 1));
-	x->map = palloc0(sizeof(SiftColDeltaPartMap *) * Max(ngens, 1));
+	x->gcap = palloc0(sizeof(uint32) * Max(ngens, 1));
+	x->gcount = palloc0(sizeof(uint32 *) * Max(ngens, 1));
+	x->npages = npages;
+	x->pages = palloc(sizeof(FoldPageInfo) * Max(npages, 1));
+	for (int i = 0; i < npages; i++)
+		x->pages[i] = (FoldPageInfo) {.glo = PG_UINT32_MAX};
+	x->wcx = sift_mem_allocset_create(CurrentMemoryContext, "sift column delta fold window");
 	return x;
 }
 
-void
-sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, const uint8 *rec, const SiftColDeltaEntryHdr *h)
+static void
+fold_bit_set(SiftColDeltaFoldIdx *x, uint32 seq)
 {
-	if (x->c[gen] == NULL)
-		x->c[gen] = sift_col_delta_collector_new();
-	sift_col_delta_collect_record(x->c[gen], rec, h);
-	x->ngranules[gen] = Max(x->ngranules[gen], h->granule_id + 1);
+	uint32		byte = seq >> 3;
+
+	if (byte >= x->bits_cap)
+	{
+		uint32		ncap = Max(256, x->bits_cap);
+
+		while (ncap <= byte)
+			ncap = Min(ncap * 2, (uint32) MaxAllocSize);
+		/* check-memory: allow 1 bit per folded record seq in the partition chain */
+		x->fold_bits = x->fold_bits ? repalloc(x->fold_bits, ncap) : palloc(ncap);
+		memset(x->fold_bits + x->bits_cap, 0, ncap - x->bits_cap);
+		x->bits_cap = ncap;
+	}
+	x->fold_bits[byte] |= (uint8) (1U << (seq & 7));
+}
+
+static inline bool
+fold_bit_test(const SiftColDeltaFoldIdx *x, uint32 seq)
+{
+	uint32		byte = seq >> 3;
+
+	return byte < x->bits_cap && (x->fold_bits[byte] & (1U << (seq & 7))) != 0;
 }
 
 void
-sift_col_delta_fold_idx_seal(SiftColDeltaFoldIdx *x)
+sift_col_delta_fold_idx_add(SiftColDeltaFoldIdx *x, int gen, int page, uint32 seq, const SiftColDeltaEntryHdr *h)
 {
-	for (int g = 0; g < x->ngens; g++)
+	x->has_part[gen] = true;
+	x->ngranules[gen] = Max(x->ngranules[gen], h->granule_id + 1);
+	fold_bit_set(x, seq);
+	x->pages[page].part_gen_bloom |= sift_cd_part_bit(h->part_gen);
+	x->pages[page].glo = Min(x->pages[page].glo, h->granule_id);
+	x->pages[page].ghi = Max(x->pages[page].ghi, h->granule_id);
+	if (h->granule_id < FOLD_GRAN_TRACK_MAX)
 	{
-		CHECK_FOR_INTERRUPTS();
-		if (x->c[g] == NULL)
-			continue;
-		x->map[g] = sift_col_delta_part_map_take(x->c[g], x->gens[g], x->ngranules[g]);
-		sift_col_delta_collector_free(x->c[g]);
-		x->c[g] = NULL;
+		if (h->granule_id >= x->gcap[gen])
+		{
+			uint32		ncap = Max(16, x->gcap[gen]);
+
+			while (ncap <= h->granule_id)
+				ncap = Min(ncap * 2, FOLD_GRAN_TRACK_MAX);
+			/* check-memory: allow patch counts per granule bounded by FOLD_GRAN_TRACK_MAX */
+			x->gcount[gen] = x->gcount[gen] ? repalloc(x->gcount[gen], (Size) ncap * sizeof(uint32)) : palloc((Size) ncap * sizeof(uint32));
+			memset(x->gcount[gen] + x->gcap[gen], 0, (Size) (ncap - x->gcap[gen]) * sizeof(uint32));
+			x->gcap[gen] = ncap;
+		}
+		x->gcount[gen][h->granule_id] += h->ncols;
 	}
 }
 
-const SiftColDeltaPartMap *
-sift_col_delta_fold_idx_part(const SiftColDeltaFoldIdx *x, int gen)
+bool
+sift_col_delta_fold_idx_has_part(const SiftColDeltaFoldIdx *x, int gen)
 {
-	return x->map[gen];
+	return x->has_part[gen];
+}
+
+void
+sift_col_delta_fold_idx_reset(SiftColDeltaFoldIdx *x)
+{
+	if (x == NULL)
+		return;
+	MemoryContextReset(x->wcx);
+	x->has_win = false;
+	x->win_map = NULL;
+}
+
+const SiftColDeltaGranMap *
+sift_col_delta_fold_idx_gran(SiftColDeltaFoldIdx *x, int gen, uint32 granule_id, SiftColDeltaFoldPageFn page_fn, void *page_ctx, int npages, uint32 nrecords, bool tid_remap_only)
+{
+	uint32		win_hi,
+				patches = 0;
+	int			pages_lim = Min(npages, x->npages);
+	MemoryContext old;
+	SiftColDeltaCollector *c;
+
+	if (granule_id >= x->ngranules[gen])
+		return NULL;
+	if (x->has_win && x->win_gen == gen && granule_id >= x->win_lo && granule_id < x->win_hi && (!x->win_tid_only || tid_remap_only))
+		return sift_col_delta_gran_map(x->win_map, granule_id);
+	sift_col_delta_fold_idx_reset(x);
+	win_hi = granule_id + 1;
+	if (granule_id < x->gcap[gen])
+	{
+		patches = x->gcount[gen][granule_id];
+		while (win_hi < x->ngranules[gen] && win_hi < x->gcap[gen] && patches + x->gcount[gen][win_hi] <= FOLD_WIN_MAX_PATCHES)
+			patches += x->gcount[gen][win_hi++];
+		if (patches == 0)
+		{
+			x->has_win = true;
+			x->win_gen = gen;
+			x->win_lo = granule_id;
+			x->win_hi = win_hi;
+			x->win_tid_only = tid_remap_only;
+			return NULL;
+		}
+	}
+	old = MemoryContextSwitchTo(x->wcx);
+	c = sift_col_delta_collector_new();
+	for (int i = 0; i < pages_lim; i++)
+	{
+		const FoldPageInfo *pi = &x->pages[i];
+		uint32		first_seq,
+					nrec,
+					left;
+		const char *pg;
+		SiftColDeltaRecs recs;
+		const uint8 *rec;
+		SiftColDeltaEntryHdr h;
+
+		if ((pi->part_gen_bloom & sift_cd_part_bit(x->gens[gen])) == 0 || pi->ghi < granule_id || pi->glo >= win_hi)
+			continue;
+		pg = page_fn(page_ctx, i, &first_seq, &nrec);
+		sift_col_delta_recs_init(&recs, sift_col_delta_page_first(pg), sift_col_delta_page_end(pg));
+		left = nrec;
+		while (left > 0 && sift_col_delta_recs_next(&recs, &rec, &h))
+		{
+			uint32		seq = first_seq++;
+
+			left--;
+			if (seq >= nrecords)
+				break;
+			if (fold_bit_test(x, seq) && h.part_gen == x->gens[gen] && h.granule_id >= granule_id && h.granule_id < win_hi &&
+				(!tid_remap_only || (h.flags & SIFT_CDENT_FLAG_LEAF_ADDR) != 0))
+				sift_col_delta_collect_record(c, rec, &h);
+		}
+	}
+	x->win_map = sift_col_delta_part_map_take(c, x->gens[gen], win_hi);
+	sift_col_delta_collector_free(c);
+	MemoryContextSwitchTo(old);
+	x->has_win = true;
+	x->win_gen = gen;
+	x->win_lo = granule_id;
+	x->win_hi = win_hi;
+	x->win_tid_only = tid_remap_only;
+	return sift_col_delta_gran_map(x->win_map, granule_id);
 }
 
 void
