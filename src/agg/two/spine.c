@@ -310,6 +310,19 @@ sift_two_optional_lateral(const PlannerInfo *sub, Index rti)
 	return false;
 }
 
+bool
+sift_two_optional_left_join(const PlannerInfo *sub, Index rti)
+{
+	const RangeTblEntry *rte = planner_rt_fetch(rti, sub);
+
+	if (rte->lateral)
+		return sift_two_optional_lateral(sub, rti);
+	foreach_node(SpecialJoinInfo, sj, sub->join_info_list)
+		if (sj->jointype == JOIN_LEFT && bms_is_member(rti, sj->syn_righthand))
+			return true;
+	return false;
+}
+
 typedef struct DimSlotMap
 {
 	Relids		rels;

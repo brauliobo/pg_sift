@@ -1,0 +1,442 @@
+/*
+ * agg/two/disjoint.c - per-arm row-id discovery and fail-closed outer-group disjointness analysis for Sift Two-Level Aggregate.
+ */
+#include "postgres.h"
+
+#include "catalog/pg_type_d.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/clauses.h"
+#include "optimizer/optimizer.h"
+#include "parser/parsetree.h"
+#include "utils/builtins.h"
+#include "utils/lsyscache.h"
+
+#include "agg/ht/ht.h"
+#include "agg/two/plan_int.h"
+#include "core/compat.h"
+
+static const Var *
+row_column(Node *e)
+{
+	while (IsA(e, RelabelType) || (IsA(e, PlaceHolderVar) && bms_is_empty(((PlaceHolderVar *) e)->phnullingrels)))
+		e = IsA(e, RelabelType) ? (Node *) ((RelabelType *) e)->arg : (Node *) ((PlaceHolderVar *) e)->phexpr;
+	if (!IsA(e, Var))
+		return NULL;
+	const Var  *v = (const Var *) e;
+
+	return v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) ? v : NULL;
+}
+
+static List *
+index_id(const RelOptInfo *rel, const IndexOptInfo *ix, const List *groups)
+{
+	List	   *id = NIL;
+	const bool	nnd = sift_index_nulls_not_distinct(ix);
+
+	if (!ix->unique || !ix->immediate || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
+		return NIL;
+	for (int k = 0; k < ix->nkeycolumns; k++)
+	{
+		const AttrNumber att = ix->indexkeys[k];
+		Node	   *key = NULL;
+
+		if (att <= 0)
+			return NIL;
+		foreach_ptr(Node, e, groups)
+		{
+			const Var  *v = row_column(e);
+
+			if (v != NULL && v->varno == rel->relid && v->varattno == att && v->varcollid == ix->indexcollations[k])
+			{
+				key = e;
+				break;
+			}
+		}
+		if (key == NULL)
+			return NIL;
+		if (!nnd && !bms_is_member(att, rel->notnullattnums))
+		{
+			NullTest   *nn = makeNode(NullTest);
+
+			nn->arg = (Expr *) row_column(key);
+			nn->nulltesttype = IS_NOT_NULL;
+			if (!predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
+				return NIL;
+		}
+		id = lappend(id, key);
+	}
+	return id;
+}
+
+List *
+sift_two_row_id(PlannerInfo *sub)
+{
+	const Query *q = sub->parse;
+	List	   *groups = NIL;
+	List	   *best = NIL;
+
+	foreach_node(SortGroupClause, sgc, q->groupClause)
+		groups = lappend(groups, get_sortgroupclause_expr(sgc, q->targetList));
+	for (int i = 1; i < sub->simple_rel_array_size; i++)
+	{
+		const RelOptInfo *rel = sub->simple_rel_array[i];
+
+		if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
+			continue;
+		foreach_node(IndexOptInfo, ix, rel->indexlist)
+		{
+			List	   *id = index_id(rel, ix, groups);
+
+			if (id != NIL && (best == NIL || list_length(id) < list_length(best)))
+				best = id;
+		}
+	}
+	return best;
+}
+
+static const Node *
+strip_relabel(const Node *n)
+{
+	while (n != NULL && IsA(n, RelabelType))
+		n = (const Node *) ((const RelabelType *) n)->arg;
+	return n;
+}
+
+static Node *
+strip_nulling_mutator(Node *n, void *ctx)
+{
+	if (n == NULL)
+		return NULL;
+	if (IsA(n, RelabelType))
+		return strip_nulling_mutator((Node *) ((RelabelType *) n)->arg, ctx);
+	if (IsA(n, Var))
+	{
+		Var		   *v = copyObject((Var *) n);
+
+		v->varnullingrels = NULL;
+		return (Node *) v;
+	}
+	if (IsA(n, PlaceHolderVar))
+	{
+		PlaceHolderVar *phv = copyObject((PlaceHolderVar *) n);
+
+		phv->phnullingrels = NULL;
+		phv->phexpr = (Expr *) strip_nulling_mutator((Node *) phv->phexpr, ctx);
+		return (Node *) phv;
+	}
+	return expression_tree_mutator(n, strip_nulling_mutator, ctx);
+}
+
+static List *
+quals_list(Node *quals)
+{
+	if (quals == NULL)
+		return NIL;
+	return IsA(quals, List) ? list_copy((List *) quals) : list_copy(make_ands_implicit((Expr *) quals));
+}
+
+static void
+collect_uncond_quals(const Node *jt, List **out)
+{
+	if (jt == NULL || IsA(jt, RangeTblRef))
+		return;
+	if (IsA(jt, FromExpr))
+	{
+		const FromExpr *fe = (const FromExpr *) jt;
+
+		*out = list_concat(*out, quals_list(fe->quals));
+		foreach_ptr(Node, item, fe->fromlist)
+			collect_uncond_quals(item, out);
+	}
+	else if (IsA(jt, JoinExpr))
+	{
+		const JoinExpr *je = (const JoinExpr *) jt;
+
+		if (je->jointype == JOIN_INNER)
+		{
+			*out = list_concat(*out, quals_list(je->quals));
+			collect_uncond_quals(je->larg, out);
+			collect_uncond_quals(je->rarg, out);
+		}
+		else if (je->jointype == JOIN_LEFT)
+			collect_uncond_quals(je->larg, out);
+	}
+}
+
+static bool
+qual_proves_notnull(const Node *q, const Node *norm_expr)
+{
+	q = strip_relabel(q);
+	if (q == NULL)
+		return false;
+	if (IsA(q, NullTest))
+	{
+		const NullTest *nt = (const NullTest *) q;
+
+		return !nt->argisrow && nt->nulltesttype == IS_NOT_NULL &&
+			equal(strip_nulling_mutator((Node *) nt->arg, NULL), norm_expr);
+	}
+	if (is_notclause((Node *) q))
+	{
+		const Node *inner = strip_relabel((const Node *) get_notclausearg((Expr *) q));
+
+		if (inner != NULL && IsA(inner, NullTest))
+		{
+			const NullTest *nt = (const NullTest *) inner;
+
+			return !nt->argisrow && nt->nulltesttype == IS_NULL &&
+				equal(strip_nulling_mutator((Node *) nt->arg, NULL), norm_expr);
+		}
+	}
+	if (IsA(q, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) q;
+
+		if (!op_strict(op->opno))
+			return false;
+		foreach_ptr(Node, arg, op->args)
+			if (equal(strip_nulling_mutator(arg, NULL), norm_expr))
+				return true;
+	}
+	return false;
+}
+
+static bool
+expr_proven_notnull(PlannerInfo *sub, Node *e)
+{
+	const Node *s = strip_relabel((const Node *) e);
+	List	   *quals = NIL;
+	Node	   *norm;
+
+	if (s == NULL)
+		return false;
+	if (IsA(s, Const))
+		return !((const Const *) s)->constisnull;
+	if (IsA(s, Var))
+	{
+		const Var  *v = (const Var *) s;
+
+		if (v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) &&
+			v->varno >= 1 && v->varno < sub->simple_rel_array_size)
+		{
+			const RelOptInfo *rel = sub->simple_rel_array[v->varno];
+
+			if (rel != NULL && rel->reloptkind == RELOPT_BASEREL)
+			{
+				NullTest   *nn;
+
+				if (bms_is_member(v->varattno, rel->notnullattnums))
+					return true;
+				nn = makeNode(NullTest);
+				nn->arg = (Expr *) v;
+				nn->nulltesttype = IS_NOT_NULL;
+				if (predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
+					return true;
+			}
+		}
+	}
+	collect_uncond_quals((const Node *) sub->parse->jointree, &quals);
+	quals = list_concat(quals, quals_list(sub->parse->havingQual));
+	if (quals == NIL)
+		return false;
+	norm = strip_nulling_mutator(eval_const_expressions(sub, (Node *) e), NULL);
+	foreach_ptr(Node, q, quals)
+	{
+		Node	   *folded = eval_const_expressions(sub, q);
+
+		foreach_ptr(Node, conj, quals_list(folded))
+			if (qual_proves_notnull(conj, norm))
+				return true;
+	}
+	return false;
+}
+
+static bool
+const_bitwise_ok(const Const *c, Oid collid)
+{
+	switch (c->consttype)
+	{
+		case INT2OID:
+		case INT4OID:
+		case INT8OID:
+		case BOOLOID:
+			return true;
+		case TEXTOID:
+		case VARCHAROID:
+			return sift_text_bytes_equal(collid);
+		default:
+			return false;
+	}
+}
+
+static bool
+const_int_val(const Const *c, int64 *out)
+{
+	switch (c->consttype)
+	{
+		case INT2OID:
+			*out = DatumGetInt16(c->constvalue);
+			return true;
+		case INT4OID:
+			*out = DatumGetInt32(c->constvalue);
+			return true;
+		case INT8OID:
+			*out = DatumGetInt64(c->constvalue);
+			return true;
+		default:
+			return false;
+	}
+}
+
+static bool
+texts_differ(Datum a, Datum b)
+{
+	struct varlena *x = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(a));
+	struct varlena *y = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(b));
+	const Size	lx = VARSIZE_ANY_EXHDR(x);
+	const Size	ly = VARSIZE_ANY_EXHDR(y);
+	const bool	diff = lx != ly || (lx > 0 && memcmp(VARDATA_ANY(x), VARDATA_ANY(y), lx) != 0);
+
+	if ((Pointer) x != DatumGetPointer(a))
+		pfree(x);
+	if ((Pointer) y != DatumGetPointer(b))
+		pfree(y);
+	return diff;
+}
+
+static bool
+consts_differ(const Const *a, const Const *b, Oid collid)
+{
+	int64		va,
+				vb;
+
+	if (const_int_val(a, &va) && const_int_val(b, &vb))
+		return va != vb;
+	if (a->consttype == BOOLOID && b->consttype == BOOLOID)
+		return DatumGetBool(a->constvalue) != DatumGetBool(b->constvalue);
+	if ((a->consttype == TEXTOID || a->consttype == VARCHAROID) &&
+		(b->consttype == TEXTOID || b->consttype == VARCHAROID))
+		return sift_text_bytes_equal(collid) && texts_differ(a->constvalue, b->constvalue);
+	return false;
+}
+
+static bool
+arm_disjoint_via_key(const TwoPlan *t, int arm_idx, AttrNumber att, Oid collid)
+{
+	const Node *sa = strip_relabel((const Node *) list_nth(t->arm[arm_idx].cols, att - 1));
+	const Const *ca;
+
+	if (sa == NULL || !IsA(sa, Const))
+		return false;
+	ca = (const Const *) sa;
+	if (ca->constisnull)
+	{
+		for (int b = 0; b < t->narms; b++)
+			if (b != arm_idx && !expr_proven_notnull(t->arm[b].sub, (Node *) list_nth(t->arm[b].cols, att - 1)))
+				return false;
+		return true;
+	}
+	if (!const_bitwise_ok(ca, collid))
+		return false;
+	for (int b = 0; b < t->narms; b++)
+	{
+		const Node *sb;
+		const Const *cb;
+
+		if (b == arm_idx)
+			continue;
+		sb = strip_relabel((const Node *) list_nth(t->arm[b].cols, att - 1));
+		if (sb == NULL || !IsA(sb, Const))
+			return false;
+		cb = (const Const *) sb;
+		if (!cb->constisnull && !consts_differ(ca, cb, collid))
+			return false;
+	}
+	return true;
+}
+
+int
+sift_two_arm_id_attno(const TwoPlan *t, int arm_idx)
+{
+	const TwoArm *a;
+	const Node *id_expr;
+	const Var  *v;
+	const RelOptInfo *rel;
+
+	if (arm_idx < 0 || arm_idx >= t->narms || list_length(t->arm[arm_idx].id) != 1)
+		return 0;
+	a = &t->arm[arm_idx];
+	id_expr = (const Node *) linitial(a->id);
+	v = row_column((Node *) id_expr);
+	if (v == NULL || v->varno < 1 || v->varno >= a->sub->simple_rel_array_size)
+		return 0;
+	rel = a->sub->simple_rel_array[v->varno];
+	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
+		return 0;
+	if (!bms_is_member(v->varattno, rel->notnullattnums))
+	{
+		NullTest   *nn = makeNode(NullTest);
+
+		nn->arg = (Expr *) v;
+		nn->nulltesttype = IS_NOT_NULL;
+		if (!predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
+			return 0;
+	}
+	foreach_ptr(Node, col, a->cols)
+		if (equal(col, id_expr))
+			return foreach_current_index(col) + 1;
+	return 0;
+}
+
+uint32
+sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos)
+{
+	uint32		common_mask;
+	uint32		disjoint_mask = 0;
+	bool		has_spine_left = false;
+
+	*arm_id_attnos = NIL;
+	for (int a = 0; a < t->narms; a++)
+		*arm_id_attnos = lappend_int(*arm_id_attnos, sift_two_arm_id_attno(t, a));
+	if (t->narms <= 1 || t->spec->nkeys == 0)
+		return 0;
+	if (t->spec->nsets == 0)
+		common_mask = t->spec->nkeys == 32 ? ~UINT32_C(0) : (UINT32_C(1) << t->spec->nkeys) - 1;
+	else
+	{
+		common_mask = t->spec->set_mask[0];
+		for (int s = 1; s < t->spec->nsets; s++)
+			common_mask &= t->spec->set_mask[s];
+	}
+	if (common_mask == 0)
+		return 0;
+	for (int d = 0; d < t->ndims; d++)
+		has_spine_left |= (t->dim[d].kind == TWO_DIM_SPINE_LEFT);
+	for (int k = 0; k < t->spec->nkeys; k++)
+	{
+		const SiftAggCol *ok = &t->spec->key[k];
+		const Node *ke;
+		const Var  *kv;
+
+		if (!((common_mask >> k) & 1) || ok->attno < 1 || ok->attno > list_length(t->inputs))
+			continue;
+		ke = strip_relabel((const Node *) list_nth(t->inputs, ok->attno - 1));
+		if (ke == NULL || !IsA(ke, Var))
+			continue;
+		kv = (const Var *) ke;
+		if (kv->varlevelsup != 0 || kv->varno != t->srti || kv->varattno < 1 || kv->varattno > t->ncols)
+			continue;
+		if (has_spine_left ? bms_num_members(kv->varnullingrels) > 1 : !bms_is_empty(kv->varnullingrels))
+			continue;
+		for (int a = 0; a < t->narms; a++)
+		{
+			if (((disjoint_mask >> a) & 1))
+				continue;
+			if (arm_disjoint_via_key(t, a, kv->varattno, ok->collid))
+				disjoint_mask |= UINT32_C(1) << a;
+		}
+	}
+	return disjoint_mask;
+}

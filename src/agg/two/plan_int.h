@@ -70,6 +70,14 @@ typedef struct TwoPlan
 extern bool sift_two_from(TwoPlan *t);
 /* True when rti in sub is a single-subquery LEFT JOIN LATERAL (... LIMIT 1) with no OFFSET/setOps/rowMarks */
 extern bool sift_two_optional_lateral(const PlannerInfo *sub, Index rti);
+/* True when rti in sub is an optional LEFT JOIN RHS (lateral LIMIT 1 or non-lateral JOIN_LEFT RHS) */
+extern bool sift_two_optional_left_join(const PlannerInfo *sub, Index rti);
+/* The shortest unique row id in sub's GROUP BY, or NIL (agg/two/disjoint.c) */
+extern List *sift_two_row_id(PlannerInfo *sub);
+/* 1-based output column of arm_idx that is a single non-null unique row id, or 0 (agg/two/disjoint.c) */
+extern int	sift_two_arm_id_attno(const TwoPlan *t, int arm_idx);
+/* Bitmask of arms provably outer-group-disjoint from all other arms; fills *arm_id_attnos (agg/two/disjoint.c) */
+extern uint32 sift_two_disjoint_arms(const TwoPlan *t, List **arm_id_attnos);
 /* the Vars of e are columns of the FROM item (0), of dim k (k + 1), or -1 if mixed / unknown */
 extern int	sift_two_side(const TwoPlan *t, Node *e);
 /* Rewrite plan references to outer dim Vars into OUTER_VAR / INNER_VAR slots and pack dims private list (agg/two/spine.c) */

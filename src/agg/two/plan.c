@@ -89,85 +89,6 @@ arm_agg_path(PlannerInfo *sub)
 	return NULL;
 }
 
-static const Var *
-row_column(Node *e)
-{
-	while (IsA(e, RelabelType) || (IsA(e, PlaceHolderVar) && bms_is_empty(((PlaceHolderVar *) e)->phnullingrels)))
-		e = IsA(e, RelabelType) ? (Node *) ((RelabelType *) e)->arg : (Node *) ((PlaceHolderVar *) e)->phexpr;
-	if (!IsA(e, Var))
-		return NULL;
-	const Var  *v = (const Var *) e;
-
-	return v->varlevelsup == 0 && v->varattno > 0 && bms_is_empty(v->varnullingrels) ? v : NULL;
-}
-
-static List *
-index_id(const RelOptInfo *rel, const IndexOptInfo *ix, const List *groups)
-{
-	List	   *id = NIL;
-	const bool	nnd = sift_index_nulls_not_distinct(ix);
-
-	if (!ix->unique || !ix->immediate || ix->hypothetical || (ix->indpred != NIL && !ix->predOK))
-		return NIL;
-	for (int k = 0; k < ix->nkeycolumns; k++)
-	{
-		const AttrNumber att = ix->indexkeys[k];
-		Node	   *key = NULL;
-
-		if (att <= 0)
-			return NIL;
-		foreach_ptr(Node, e, groups)
-		{
-			const Var  *v = row_column(e);
-
-			if (v != NULL && v->varno == rel->relid && v->varattno == att && v->varcollid == ix->indexcollations[k])
-			{
-				key = e;
-				break;
-			}
-		}
-		if (key == NULL)
-			return NIL;
-		if (!nnd && !bms_is_member(att, rel->notnullattnums))
-		{
-			NullTest   *nn = makeNode(NullTest);
-
-			nn->arg = (Expr *) row_column(key);
-			nn->nulltesttype = IS_NOT_NULL;
-			if (!predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
-				return NIL;
-		}
-		id = lappend(id, key);
-	}
-	return id;
-}
-
-static List *
-row_id(PlannerInfo *sub)
-{
-	const Query *q = sub->parse;
-	List	   *groups = NIL;
-	List	   *best = NIL;
-
-	foreach_node(SortGroupClause, sgc, q->groupClause)
-		groups = lappend(groups, get_sortgroupclause_expr(sgc, q->targetList));
-	for (int i = 1; i < sub->simple_rel_array_size; i++)
-	{
-		const RelOptInfo *rel = sub->simple_rel_array[i];
-
-		if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
-			continue;
-		foreach_node(IndexOptInfo, ix, rel->indexlist)
-		{
-			List	   *id = index_id(rel, ix, groups);
-
-			if (id != NIL && (best == NIL || list_length(id) < list_length(best)))
-				best = id;
-		}
-	}
-	return best;
-}
-
 /* the relation an entry of the FROM of an arm stands for: a table by its Oid, a sub-select of one table (which PostgreSQL pulls up in one arm and not in another) by that table's */
 static Oid
 from_table(const Query *q, Index rti)
@@ -194,7 +115,7 @@ arm_tables(PlannerInfo *sub, bool drop_opt)
 		const RelOptInfo *r = sub->simple_rel_array[i];
 
 		if (r == NULL ? planner_rt_fetch(i, sub)->rtekind == RTE_RELATION :
-			(r->reloptkind == RELOPT_BASEREL && (!drop_opt || !sift_two_optional_lateral(sub, i))))
+			(r->reloptkind == RELOPT_BASEREL && (!drop_opt || !sift_two_optional_left_join(sub, i))))
 			rels = lappend_oid(rels, from_table(sub->parse, i));
 	}
 	list_sort(rels, list_oid_cmp);
@@ -233,7 +154,7 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	if ((path = arm_agg_path(a->sub)) == NULL)
 		return refused(t, psprintf("arm %d is not an aggregate of the scan", t->narms + 1));
 	t->candidate = true;
-	if ((a->id = row_id(a->sub)) == NIL)
+	if ((a->id = sift_two_row_id(a->sub)) == NIL)
 		return refused(t, psprintf("arm %d groups by no unique row id", t->narms + 1));
 	if (t->narms > 0)
 	{
@@ -244,7 +165,13 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 			return refused(t, psprintf("arm %d does not read the scan of arm 1: its tables or joins differ", t->narms + 1));
 	}
 	foreach_ptr(Var, v, vars)
-		a->cols = lappend(a->cols, get_tle_by_resno(q->targetList, v->varattno)->expr);
+	{
+		const TargetEntry *te = get_tle_by_resno(q->targetList, v->varattno);
+
+		if (te == NULL)
+			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+		a->cols = lappend(a->cols, te->expr);
+	}
 	a->path = &create_subqueryscan_path(t->root, rel, path, list_length(a->sub->processed_tlist) == t->ncols, NIL, NULL)->path;
 	a->path->pathtarget = cell_target(t->root, vars);
 	a->path->rows = path->rows;
@@ -252,14 +179,12 @@ add_arm(TwoPlan *t, RelOptInfo *rel, List *vars)
 	return true;
 }
 
-/* the Vars of rel that are the columns 1..ncols of the FROM item, translated to the arm (an appendrel child) */
+/* the Vars of rel that are the columns 1..ncols of the FROM item */
 static List *
-arm_vars(TwoPlan *t, const AppendRelInfo *ai)
+arm_vars(TwoPlan *t)
 {
 	List	   *vars = NIL;
 
-	if (ai != NULL)
-		return list_copy_head(ai->translated_vars, t->ncols);
 	for (int c = 1; c <= t->ncols; c++)
 	{
 		const TargetEntry *te = get_tle_by_resno(t->rel->subroot->parse->targetList, c);
@@ -270,27 +195,74 @@ arm_vars(TwoPlan *t, const AppendRelInfo *ai)
 }
 
 static bool
+collect_arms(TwoPlan *t, Index parent_rti, List *parent_vars, int depth)
+{
+	bool		found = false;
+
+	if (depth > 8)
+		return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+	foreach_node(AppendRelInfo, ai, t->root->append_rel_list)
+	{
+		const RangeTblEntry *child_rte;
+		RelOptInfo *child;
+		List	   *child_vars = NIL;
+
+		if (ai->parent_relid != parent_rti)
+			continue;
+		found = true;
+		if (ai->child_relid < 1 || ai->child_relid >= t->root->simple_rel_array_size)
+			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+		child_rte = planner_rt_fetch(ai->child_relid, t->root);
+		child = t->root->simple_rel_array[ai->child_relid];
+		if (child_rte->rtekind != RTE_SUBQUERY || child == NULL || IS_DUMMY_REL(child) || child->lateral_relids != NULL)
+			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+		if (parent_vars == NIL)
+		{
+			if (list_length(ai->translated_vars) < t->ncols)
+				return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+			for (int c = 1; c <= t->ncols; c++)
+			{
+				Node	   *tv = list_nth(ai->translated_vars, c - 1);
+
+				if (!IsA(tv, Var) || ((const Var *) tv)->varno != ai->child_relid || ((const Var *) tv)->varattno <= 0)
+					return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+				child_vars = lappend(child_vars, tv);
+			}
+		}
+		else
+		{
+			foreach_ptr(Var, pv, parent_vars)
+			{
+				Node	   *tv;
+
+				if (pv->varattno < 1 || pv->varattno > list_length(ai->translated_vars))
+					return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+				tv = list_nth(ai->translated_vars, pv->varattno - 1);
+				if (!IsA(tv, Var) || ((const Var *) tv)->varno != ai->child_relid || ((const Var *) tv)->varattno <= 0)
+					return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
+				child_vars = lappend(child_vars, tv);
+			}
+		}
+		if (child_rte->inh)
+		{
+			if (!collect_arms(t, ai->child_relid, child_vars, depth + 1))
+				return false;
+		}
+		else if (!add_arm(t, child, child_vars))
+			return false;
+	}
+	return found && t->narms > 0;
+}
+
+static bool
 arms_of(TwoPlan *t)
 {
 	const RangeTblEntry *rte = planner_rt_fetch(t->srti, t->root);
 
 	t->ncols = list_length(rte->eref->colnames);
 	if (!rte->inh)
-		return add_arm(t, t->rel, arm_vars(t, NULL));
-	foreach_node(AppendRelInfo, ai, t->root->append_rel_list)
-	{
-		RelOptInfo *child;
-
-		if (ai->parent_relid != t->srti)
-			continue;
-		child = find_base_rel(t->root, ai->child_relid);
-		foreach_ptr(Node, v, ai->translated_vars)
-			if (!IsA(v, Var))
-				return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
-		if (planner_rt_fetch(ai->child_relid, t->root)->rtekind != RTE_SUBQUERY || !add_arm(t, child, arm_vars(t, ai)))
-			return refused(t, psprintf("arm %d is not a sub-select the outer statement reads alone", t->narms + 1));
-	}
-	return t->narms > 0;
+		return add_arm(t, t->rel, arm_vars(t));
+	return collect_arms(t, t->srti, NIL, 0);
 }
 
 /* e with each placeholder that no outer join nulls (one the grouping sets mark) as its expression: the node computes it for every cell and the sets null the keys themselves */
@@ -605,40 +577,6 @@ spine_private(const TwoPlan *t)
 	return list_make2(dims, t->post_quals);
 }
 
-/* 1-based output column of arm 0 that is a single non-null unique row id, or 0 */
-static int
-arm_id_attno(const TwoPlan *t)
-{
-	const TwoArm *a;
-	const Node *id_expr;
-	const Var  *v;
-	const RelOptInfo *rel;
-
-	if (t->narms != 1 || list_length(t->arm[0].id) != 1)
-		return 0;
-	a = &t->arm[0];
-	id_expr = (const Node *) linitial(a->id);
-	v = row_column((Node *) id_expr);
-	if (v == NULL || v->varno < 1 || v->varno >= a->sub->simple_rel_array_size)
-		return 0;
-	rel = a->sub->simple_rel_array[v->varno];
-	if (rel == NULL || rel->reloptkind != RELOPT_BASEREL)
-		return 0;
-	if (!bms_is_member(v->varattno, rel->notnullattnums))
-	{
-		NullTest   *nn = makeNode(NullTest);
-
-		nn->arg = (Expr *) v;
-		nn->nulltesttype = IS_NOT_NULL;
-		if (!predicate_implied_by(list_make1(nn), rel->baserestrictinfo, false))
-			return 0;
-	}
-	foreach_ptr(Node, col, a->cols)
-		if (equal(col, id_expr))
-			return foreach_current_index(col) + 1;
-	return 0;
-}
-
 static bool
 op_parallel_safe(Oid op)
 {
@@ -922,12 +860,20 @@ add_two_path(TwoPlan *t, RelOptInfo *output_rel, List *having)
 	if (sorted && groups > 1)
 		startup += 2.0 * cpu_operator_cost * groups * log2(groups);
 	t->spec->groups_est = (uint32) Min(groups, (double) INT_MAX);
-	cp = (CustomPath *) sift_agg_make_path(output_rel, &sift_agg_two_path_methods, startup, startup + groups * cpu_tuple_cost,
-		groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL,
-		list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs,
-				   list_make4(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t),
-							  makeInteger(arm_id_attno(t)))),
-		arms);
+	{
+		List	   *arm_id_attnos = NIL;
+		const uint32 disjoint_mask = sift_two_disjoint_arms(t, &arm_id_attnos);
+		const int	single_id = t->narms == 1 ? linitial_int(arm_id_attnos) : 0;
+		List	   *rest = lappend(lappend(list_make4(sift_two_labels(t), sorted ? t->sort : NIL, spine_private(t),
+													  makeInteger(single_id)),
+										   makeInteger((int64) disjoint_mask)),
+								   arm_id_attnos);
+
+		cp = (CustomPath *) sift_agg_make_path(output_rel, &sift_agg_two_path_methods, startup, startup + groups * cpu_tuple_cost,
+			groups, sorted ? make_pathkeys_for_sortclauses(t->root, t->root->processed_groupClause, t->root->processed_tlist) : NIL,
+			list_make5(sift_agg_spec_pack(t->spec), t->scan_tlist, having, t->inputs, rest),
+			arms);
+	}
 	cp->path.parallel_safe = parallel_safe;
 	sift_agg_arm_priced(TWO_ARM, cp->path.total_cost, normal);
 	sift_agg_force_price(&cp->path);
@@ -983,7 +929,10 @@ two_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best, List *tlist,
 	cs->flags = best->flags;
 	cs->custom_scan_tlist = lsecond(best->custom_private);
 	cs->custom_plans = custom_plans;
-	cs->custom_private = lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), dims), lfourth(rest));
+	cs->custom_private = lappend(lappend(lappend(list_make5(linitial(best->custom_private), inputs, linitial(rest), lsecond(rest), dims),
+												 lfourth(rest)),
+										 list_nth(rest, 4)),
+								 list_nth(rest, 5));
 	cs->scan.plan.qual = lthird(best->custom_private);
 	cs->methods = &sift_agg_two_plan_methods;
 	return &cs->scan.plan;
