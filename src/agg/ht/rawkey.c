@@ -57,9 +57,11 @@ sift_rawkeys_presize(SiftRawKeys *m, uint32 n)
 		slots <<= 1;
 	if (slots > m->slots)
 	{
+		uint32	   *ntab = MemoryContextAllocExtended(m->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+
 		pfree(m->tab);
 		m->slots = slots;
-		m->tab = MemoryContextAllocExtended(m->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		m->tab = ntab;
 	}
 	cap = Min(n, (uint32) 65536);
 	if (m->ent == NULL && cap > RAW_FIRST_TABLE)

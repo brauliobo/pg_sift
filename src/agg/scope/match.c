@@ -652,16 +652,11 @@ sift_agg_scope_plain_relation(PlannerInfo *root, RelOptInfo *rel)
 /* An output of a planned sub-select that the statement does not read: PostgreSQL computes NULL in its place */
 static bool
 unread_output(const Expr *e)
-{
-	return IsA(e, Const) && ((const Const *) e)->constisnull;
-}
+{ return IsA(e, Const) && ((const Const *) e)->constisnull; }
 
 static bool
 plain_table_entry(const RangeTblEntry *rte)
-{
-	return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION &&
-		!(rte->inh && has_subclass(rte->relid)) && rte->tablesample == NULL && rte->securityQuals == NIL;
-}
+{ return rte->rtekind == RTE_RELATION && rte->relkind == RELKIND_RELATION && !(rte->inh && has_subclass(rte->relid)) && rte->tablesample == NULL && rte->securityQuals == NIL; }
 
 /* One table, its rows by one condition, its columns as they are: no row it says is another's (a security qual, a limit, a grouping, a second relation) */
 static bool

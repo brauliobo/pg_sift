@@ -95,9 +95,11 @@ sift_genkey_presize(SiftGenKey *k, uint32 n)
 		slots <<= 1;
 	if (slots > k->slots)
 	{
+		uint32	   *ntab = MemoryContextAllocExtended(k->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+
 		pfree(k->tab);
 		k->slots = slots;
-		k->tab = MemoryContextAllocExtended(k->cx, (Size) slots * sizeof(uint32), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
+		k->tab = ntab;
 	}
 	cap = Min(n, (uint32) 65536);
 	if (k->vals == NULL && cap > GEN_FIRST_TABLE)
