@@ -14,6 +14,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/restrictinfo.h"
 #include "utils/builtins.h"
 #include "utils/date.h"
 #include "utils/fmgroids.h"
@@ -144,6 +145,22 @@ typedef struct Bound
 	bool		inc;
 } Bound;
 
+/* The period key is projected on top of the dimension path, after its scan restrictions. */
+static bool
+bound_raises(PlannerInfo *root, const RelOptInfo *rel, Node *of)
+{
+	List	   *quals = NIL;
+	bool		raises;
+
+	if (root == NULL)
+		return agg_node_may_raise(of);
+	if (rel != NULL && rel->reloptkind == RELOPT_BASEREL && !agg_planned_rinfos_may_raise(root, rel->baserestrictinfo))
+		quals = extract_actual_clauses(rel->baserestrictinfo, false);
+	raises = agg_planned_expr_may_raise_after(root, of, (Node *) quals);
+	list_free(quals);
+	return raises;
+}
+
 /* the single dimension whose columns every Var of of reads, all present in its target and safe to compute per dimension row; -1 for any other expression */
 static int
 bound_dim(PlannerInfo *root, const SiftAggJoinShape *sh, const Node *of)
@@ -154,8 +171,7 @@ bound_dim(PlannerInfo *root, const SiftAggJoinShape *sh, const Node *of)
 
 	if (v != NULL)
 		return v->varlevelsup == 0 ? sift_agg_join_role(sh, v) : -1;
-	if (contain_volatile_functions((Node *) of) || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) of) ||
-		(root != NULL ? agg_query_qual_may_raise(root->parse, unconstify(Node *, of)) : agg_node_may_raise(unconstify(Node *, of))))
+	if (contain_volatile_functions((Node *) of) || !sift_agg_pgexpr_plan_ok(NULL, (const Expr *) of))
 		return -1;
 	vars = pull_var_clause(unconstify(Node *, of), PVC_RECURSE_PLACEHOLDERS);
 	if (vars == NIL)
@@ -172,7 +188,7 @@ bound_dim(PlannerInfo *root, const SiftAggJoinShape *sh, const Node *of)
 		dim = r;
 	}
 	list_free(vars);
-	return dim;
+	return bound_raises(root, sh->dim[dim].rel, unconstify(Node *, of)) ? -1 : dim;
 }
 
 static bool

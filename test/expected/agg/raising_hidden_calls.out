@@ -222,56 +222,56 @@ SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, unnest(ARRAY['ran
  check_plan(t || ': ' || v.name || ' of ' || e, format(v.q, t, e)) c;
                                        label                                       | same |                                outcome                                 
 -----------------------------------------------------------------------------------+------+------------------------------------------------------------------------
- fs: init plan of random(10, b.d)                                                  | t    | [{"count": 0}]
- fs: init plan of a CTE of random(10, b.d)                                         | t    | [{"count": 0}]
+ fs: init plan of random(10, b.d)                                                  | t    | ERR 22023 lower bound must be less than or equal to upper bound
+ fs: init plan of a CTE of random(10, b.d)                                         | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: NOT IN of random(10, b.d)                                                     | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: NOT IN of a CTE of random(10, b.d)                                            | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: LEFT JOIN of a sub-select of random(10, b.d)                                  | t    | [{"count": 0}]
  fs: LEFT JOIN of a CTE of random(10, b.d)                                         | t    | [{"count": 0}]
  fs: unused LATERAL of random(10, b.d)                                             | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: unused LATERAL of a CTE of random(10, b.d)                                    | t    | ERR 22023 lower bound must be less than or equal to upper bound
- fs: init plan of num_nulls(setseed(2.0))                                          | t    | [{"count": 0}]
- fs: init plan of a CTE of num_nulls(setseed(2.0))                                 | t    | [{"count": 0}]
+ fs: init plan of num_nulls(setseed(2.0))                                          | t    | ERR 22023 setseed parameter 2 is out of allowed range [-1,1]
+ fs: init plan of a CTE of num_nulls(setseed(2.0))                                 | t    | ERR 22023 setseed parameter 2 is out of allowed range [-1,1]
  fs: NOT IN of num_nulls(setseed(2.0))                                             | t    | ERR 22023 setseed parameter 2 is out of allowed range [-1,1]
  fs: NOT IN of a CTE of num_nulls(setseed(2.0))                                    | t    | ERR 22023 setseed parameter 2 is out of allowed range [-1,1]
  fs: LEFT JOIN of a sub-select of num_nulls(setseed(2.0))                          | t    | [{"count": 0}]
  fs: LEFT JOIN of a CTE of num_nulls(setseed(2.0))                                 | t    | [{"count": 0}]
  fs: unused LATERAL of num_nulls(setseed(2.0))                                     | t    | ERR 22023 setseed parameter 2 is out of allowed range [-1,1]
  fs: unused LATERAL of a CTE of num_nulls(setseed(2.0))                            | t    | ERR 22023 setseed parameter 2 is out of allowed range [-1,1]
- fs: init plan of length(lo_get(999999))                                           | t    | [{"count": 0}]
- fs: init plan of a CTE of length(lo_get(999999))                                  | t    | [{"count": 0}]
+ fs: init plan of length(lo_get(999999))                                           | t    | ERR 42704 large object 999999 does not exist
+ fs: init plan of a CTE of length(lo_get(999999))                                  | t    | ERR 42704 large object 999999 does not exist
  fs: NOT IN of length(lo_get(999999))                                              | t    | ERR 42704 large object 999999 does not exist
  fs: NOT IN of a CTE of length(lo_get(999999))                                     | t    | ERR 42704 large object 999999 does not exist
  fs: LEFT JOIN of a sub-select of length(lo_get(999999))                           | t    | [{"count": 0}]
  fs: LEFT JOIN of a CTE of length(lo_get(999999))                                  | t    | [{"count": 0}]
  fs: unused LATERAL of length(lo_get(999999))                                      | t    | ERR 42704 large object 999999 does not exist
  fs: unused LATERAL of a CTE of length(lo_get(999999))                             | t    | ERR 42704 large object 999999 does not exist
- fs: init plan of cardinality(array_sample(ARRAY[1, 2], -1))                       | t    | [{"count": 0}]
- fs: init plan of a CTE of cardinality(array_sample(ARRAY[1, 2], -1))              | t    | [{"count": 0}]
+ fs: init plan of cardinality(array_sample(ARRAY[1, 2], -1))                       | t    | ERR 22023 sample size must be between 0 and 2
+ fs: init plan of a CTE of cardinality(array_sample(ARRAY[1, 2], -1))              | t    | ERR 22023 sample size must be between 0 and 2
  fs: NOT IN of cardinality(array_sample(ARRAY[1, 2], -1))                          | t    | ERR 22023 sample size must be between 0 and 2
  fs: NOT IN of a CTE of cardinality(array_sample(ARRAY[1, 2], -1))                 | t    | ERR 22023 sample size must be between 0 and 2
  fs: LEFT JOIN of a sub-select of cardinality(array_sample(ARRAY[1, 2], -1))       | t    | [{"count": 0}]
  fs: LEFT JOIN of a CTE of cardinality(array_sample(ARRAY[1, 2], -1))              | t    | [{"count": 0}]
  fs: unused LATERAL of cardinality(array_sample(ARRAY[1, 2], -1))                  | t    | ERR 22023 sample size must be between 0 and 2
  fs: unused LATERAL of a CTE of cardinality(array_sample(ARRAY[1, 2], -1))         | t    | ERR 22023 sample size must be between 0 and 2
- fs: init plan of length(pg_read_file('/nonexistent/sift'))                        | t    | [{"count": 0}]
- fs: init plan of a CTE of length(pg_read_file('/nonexistent/sift'))               | t    | [{"count": 0}]
+ fs: init plan of length(pg_read_file('/nonexistent/sift'))                        | t    | ERR 58P01 could not open file "/nonexistent/sift" for reading: No such
+ fs: init plan of a CTE of length(pg_read_file('/nonexistent/sift'))               | t    | ERR 58P01 could not open file "/nonexistent/sift" for reading: No such
  fs: NOT IN of length(pg_read_file('/nonexistent/sift'))                           | t    | ERR 58P01 could not open file "/nonexistent/sift" for reading: No such
  fs: NOT IN of a CTE of length(pg_read_file('/nonexistent/sift'))                  | t    | ERR 58P01 could not open file "/nonexistent/sift" for reading: No such
  fs: LEFT JOIN of a sub-select of length(pg_read_file('/nonexistent/sift'))        | t    | [{"count": 0}]
  fs: LEFT JOIN of a CTE of length(pg_read_file('/nonexistent/sift'))               | t    | [{"count": 0}]
  fs: unused LATERAL of length(pg_read_file('/nonexistent/sift'))                   | t    | ERR 58P01 could not open file "/nonexistent/sift" for reading: No such
  fs: unused LATERAL of a CTE of length(pg_read_file('/nonexistent/sift'))          | t    | ERR 58P01 could not open file "/nonexistent/sift" for reading: No such
- fs: init plan of (pg_stat_file('/nonexistent/sift')).size::int                    | t    | [{"count": 0}]
- fs: init plan of a CTE of (pg_stat_file('/nonexistent/sift')).size::int           | t    | [{"count": 0}]
+ fs: init plan of (pg_stat_file('/nonexistent/sift')).size::int                    | t    | ERR 58P01 could not stat file "/nonexistent/sift": No such file or dir
+ fs: init plan of a CTE of (pg_stat_file('/nonexistent/sift')).size::int           | t    | ERR 58P01 could not stat file "/nonexistent/sift": No such file or dir
  fs: NOT IN of (pg_stat_file('/nonexistent/sift')).size::int                       | t    | ERR 58P01 could not stat file "/nonexistent/sift": No such file or dir
  fs: NOT IN of a CTE of (pg_stat_file('/nonexistent/sift')).size::int              | t    | ERR 58P01 could not stat file "/nonexistent/sift": No such file or dir
  fs: LEFT JOIN of a sub-select of (pg_stat_file('/nonexistent/sift')).size::int    | t    | [{"count": 0}]
  fs: LEFT JOIN of a CTE of (pg_stat_file('/nonexistent/sift')).size::int           | t    | [{"count": 0}]
  fs: unused LATERAL of (pg_stat_file('/nonexistent/sift')).size::int               | t    | ERR 58P01 could not stat file "/nonexistent/sift": No such file or dir
  fs: unused LATERAL of a CTE of (pg_stat_file('/nonexistent/sift')).size::int      | t    | ERR 58P01 could not stat file "/nonexistent/sift": No such file or dir
- fs: init plan of vol_sql_wrap(b.d)                                                | t    | [{"count": 0}]
- fs: init plan of a CTE of vol_sql_wrap(b.d)                                       | t    | [{"count": 0}]
+ fs: init plan of vol_sql_wrap(b.d)                                                | t    | ERR 22023 lower bound must be less than or equal to upper bound
+ fs: init plan of a CTE of vol_sql_wrap(b.d)                                       | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: NOT IN of vol_sql_wrap(b.d)                                                   | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: NOT IN of a CTE of vol_sql_wrap(b.d)                                          | t    | ERR 22023 lower bound must be less than or equal to upper bound
  fs: LEFT JOIN of a sub-select of vol_sql_wrap(b.d)                                | t    | [{"count": 0}]
@@ -548,7 +548,7 @@ SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
  fs: derived equality, LEFT JOIN sub-select    | t    | [{"count": 0}]
  fs: derived equality, CTE                     | t    | [{"count": 0}]
  fs: derived equality, NOT IN                  | t    | ERR P0001 boom_ab
- fs: derived equality, init plan               | t    | [{"count": 0}]
+ fs: derived equality, init plan               | t    | ERR P0001 boom_ab
  fs_c: derived equality, LEFT JOIN             | t    | []
  fs_c: derived equality, LEFT JOIN sub-select  | t    | [{"count": 0}]
  fs_c: derived equality, CTE                   | t    | [{"count": 0}]

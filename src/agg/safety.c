@@ -846,8 +846,11 @@ agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Query *body, No
 }
 
 bool
-agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
-{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.quals = root->parse->jointree != NULL ? root->parse->jointree->quals : NULL,.glob = root->glob,.planned = root,.base_queries = 1}; return raising_walker(n, &w); }
+agg_planned_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals)
+{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.quals = quals,.glob = root->glob,.planned = root,.base_queries = 1}; return raising_walker(n, &w); }
+
+bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n)
+{ return agg_planned_expr_may_raise_after(root, n, root->parse->jointree != NULL ? root->parse->jointree->quals : NULL); }
 
 bool
 agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc)
@@ -935,10 +938,7 @@ agg_rinfos_may_raise(const List *rinfos)
 	return raises;
 }
 
-bool
-agg_planned_qual_may_raise(PlannerInfo *root, Node *n)
-{ RaiseWalk w = {.inits = root,.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return raising_walker(n, &w); }
-
+bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n) { return agg_planned_expr_may_raise_after(root, n, NULL); }
 bool
 agg_planned_support_call_may_raise(PlannerInfo *root, Oid fid, List *args, Oid type, Oid inputcollid)
 { RaiseWalk w = {.queries = list_make1(root->parse),.glob = root->glob,.planned = root}; return support_call_raises(fid, args, type, inputcollid, &w); }

@@ -908,7 +908,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	ReadWalk	rw = {.owner = owner,.body = body,.name = cte->ctename,.safe_queries = safe_queries,.parents_top_first = parents_top_first,.how = how,.all_covered = true,.all_uncond = true,.rest_whole = true};
 	HASHCTL		fctl = {.keysize = sizeof(const Query *),.entrysize = sizeof(FoldedEntry),.hcxt = CurrentMemoryContext};
 	HASHCTL		vctl = {.keysize = sizeof(VisitedKey),.entrysize = sizeof(VisitedBucket),.hcxt = CurrentMemoryContext};
-	bool		any_raises = false, any_reads = false, any_bar = false, any_qbar = false, any_uncond_reach = false, ok;
+	bool		any_raises = false, any_reads = false, any_bar = false, any_qbar = false, any_uncond_reach = false, projection_quals, ok;
 
 	if (serial_append_needed != NULL)
 		*serial_append_needed = false;
@@ -938,9 +938,11 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 		list_free(parents_top_first);
 		return false;
 	}
+	projection_quals = !rw.where_raises && !rw.rest_raises && sift_cte_projects_after_join(top, owner, cte);
+
 	foreach_node(TargetEntry, te, chk_body->targetList)
 	{
-		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, IsA(te->expr, Aggref)))
+		if (!agg_cte_body_expr_may_raise_stack(parents_top_first, chk_body, (Node *) te->expr, safe_queries, projection_quals || IsA(te->expr, Aggref)))
 			continue;
 		if (te->resjunk)
 		{

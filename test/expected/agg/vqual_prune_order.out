@@ -5,14 +5,14 @@ SET random_page_cost = 10000;
 SET enable_indexscan = off;
 SET enable_indexonlyscan = off;
 SET enable_bitmapscan = off;
-CREATE TABLE prune_col (id int, a int, b int, s text, ts timestamp, tag text, doc jsonb, c int);
+CREATE TABLE prune_col (id int, a int, b int, s text, ts timestamp, tag text, doc jsonb, c int, t text);
 CREATE TABLE prune_table (LIKE prune_col) USING sift_table;
 INSERT INTO prune_col
-SELECT i, 1, CASE WHEN i = 1 THEN 0 ELSE 1 END, CASE WHEN i = 1 THEN 'bad' ELSE '1' END,
-       timestamp '2025-01-01', 'keep', '{"k":"v1"}', 1
+SELECT i, CASE WHEN i = 1 THEN 2147483647 ELSE 1 END, CASE WHEN i = 1 THEN 0 ELSE 1 END, CASE WHEN i = 1 THEN 'bad' ELSE '1' END,
+       timestamp '2025-01-01', 'keep', '{"k":"v1"}', 1, CASE WHEN i = 1 THEN 'bad' ELSE '42' END
 FROM generate_series(1, 131072) i; -- 16 granules so F1/F2 granule pruning activates
 INSERT INTO prune_table SELECT * FROM prune_col;
-CREATE INDEX prune_idx ON prune_col USING sift_col (id, a, b, s, ts, tag, doc, c) WITH (paths = 'doc.k astext');
+CREATE INDEX prune_idx ON prune_col USING sift_col (id, a, b, s, ts, tag, doc, c, t) WITH (paths = 'doc.k astext');
 VACUUM (FREEZE, ANALYZE) prune_col, prune_table;
 CREATE FUNCTION pg_temp.run_prune(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE n bigint;
@@ -46,7 +46,9 @@ FROM (VALUES
 	(5, 'in list', $$a / b > 0 AND tag IN ('n1','n2','n3','n4','n5','n6','n7','n8','n9','n10')$$, ARRAY['table']),
 	(6, 'or ranges', $$a / b > 0 AND ((c >= 991 AND c <= 992) OR (c >= 993 AND c <= 994))$$, ARRAY['col', 'table']),
 	(7, 'multiple raises', $$a / b > 0 AND (s || '')::int > 0 AND lower(tag) = 'nomatch'$$, ARRAY['col', 'table']),
-	(8, 'safe prefix', $$lower(tag) = 'nomatch' AND a / b + 0 > 0$$, ARRAY['col', 'table'])
+	(8, 'safe prefix', $$lower(tag) = 'nomatch' AND a / b + 0 > 0$$, ARRAY['col', 'table']),
+	(9, 'text any before cast', $$t::int > 0 AND t = ANY('{42,42,42,42,42}'::text[])$$, ARRAY['col']),
+	(10, 'text any before division', $$100 / (a - 2147483647) > 0 AND t = ANY('{42,42,42,42,42}'::text[])$$, ARRAY['col'])
 ) cases(n, label, predicate, methods),
 LATERAL unnest(methods) am,
 LATERAL (SELECT format('SELECT count(*) FROM %I WHERE %s', 'prune_' || am, predicate) AS q) stmt
@@ -65,7 +67,9 @@ col|multiple raises|t|22012|22012
 table|multiple raises|t|22012|22012
 col|safe prefix|t|0|0
 table|safe prefix|t|0|0
-(13 rows)
+col|text any before cast|t|131071|131071
+col|text any before division|t|0|0
+(15 rows)
 DROP TABLE prune_col, prune_table;
 CREATE TABLE overflow_col (id int, a int, b smallint, c bigint);
 CREATE TABLE overflow_table (LIKE overflow_col) USING sift_table;

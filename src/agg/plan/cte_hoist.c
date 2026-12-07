@@ -256,9 +256,10 @@ hoistable_where_sublink(const List *parents_top_first, const CommonTableExpr *ta
 }
 
 static bool
-hoisted_cte_ref(const Query *dep_owner, Node *qual, const List *safe_queries, const List *hoisted_ctes, bool *raises)
+hoisted_cte_ref(const List *parents_top_first, Query *body, Node *qual, const List *safe_queries, const List *hoisted_ctes, bool *raises)
 {
 	const SubLink *sl = IsA(qual, SubLink) ? (const SubLink *) qual : NULL;
+	const Query *dep_owner = llast(parents_top_first);
 	const Query *sub;
 	const RangeTblEntry *rte;
 
@@ -274,6 +275,8 @@ hoisted_cte_ref(const Query *dep_owner, Node *qual, const List *safe_queries, co
 	{
 		if (list_member_ptr(hoisted_ctes, c) && strcmp(c->ctename, rte->ctename) == 0)
 		{
+			if (agg_cte_body_expr_may_raise_stack(parents_top_first, body, sl->testexpr, safe_queries, false))
+				return false;
 			*raises |= agg_cte_query_may_raise_except(c->ctequery, safe_queries);
 			return true;
 		}
@@ -447,7 +450,7 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 			has_hoist = true;
 			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries, false);
 		}
-		else if (hoisted_cte_ref(dep_owner, qual, safe_queries, hoisted_ctes, &raises))
+		else if (hoisted_cte_ref(dep_parents, chk_dq, qual, safe_queries, hoisted_ctes, &raises))
 			has_hoist = true;
 		else
 			keep = lappend(keep, qual);

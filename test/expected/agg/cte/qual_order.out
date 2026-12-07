@@ -47,4 +47,20 @@ label|postgres|sift
 WHERE conjunct|22003|22003
 IN sublink|(10000)|(1250024996)|(10000)|(1250024996)
 (2 rows)
+SELECT pg_temp.cte_qual_result(q, false) AS postgres, pg_temp.cte_qual_result(q, true) AS sift,
+       pg_temp.cte_qual_result(replace(q, 'WITH c AS (', 'WITH c AS NOT MATERIALIZED ('), false) AS forced_inline
+FROM (VALUES ($q$
+	WITH c AS (
+		SELECT r.id, r.grp, r.a + 1 AS b
+		FROM cte_qual_rows r JOIN (VALUES (1), (2)) g(grp)
+		ON r.grp = g.grp AND r.a = ANY('{1,1,1,1,1}'::int[])
+	),
+	projected AS (SELECT grp, b FROM c)
+	SELECT count(*) FROM projected WHERE b > 0 GROUP BY grp
+	UNION ALL SELECT count(*) FROM c GROUP BY grp
+	ORDER BY 1
+$q$)) stmt(q);
+postgres|sift|forced_inline
+(9999)|(9999)|(10000)|(10000)|(9999)|(9999)|(10000)|(10000)|22003
+(1 row)
 DROP TABLE cte_qual_rows;

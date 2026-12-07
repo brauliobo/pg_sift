@@ -220,7 +220,7 @@ SELECT c.* FROM unnest(ARRAY['fs', 'fs_c', 'fs1', 'fs_c1']) t, (VALUES
  fs: unused LATERAL of an XMLTABLE CTE    | f    | t    | ERR 22P02 invalid input syntax for type integer: "a"
  fs: unused LATERAL of a quiet CTE        | t    | t    | [{"count": 20000}]
  fs: NOT IN of a set_config CTE           | f    | t    | ERR 22023 invalid value for parameter "work_mem": "not_a_size"
- fs: init plan of a nextval CTE           | f    | t    | [{"count": 0}]
+ fs: init plan of a nextval CTE           | f    | t    | ERR 2200H nextval: reached maximum value of sequence "seq_exhaust" (1)
  fs: LEFT JOIN of a nextval CTE           | f    | t    | [{"count": 0}]
  fs: LEFT JOIN of a nextval sub-select    | f    | t    | [{"count": 0}]
  fs_c: unused LATERAL of a raising CTE    | f    | t    | ERR 22012 division by zero

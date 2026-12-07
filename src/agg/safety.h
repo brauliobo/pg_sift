@@ -76,6 +76,7 @@ extern bool agg_cte_body_expr_may_raise_stack(const List *parents_top_first, Que
 /* The same for n, an expression computed for rows kept by WHERE, where the parameter of an init plan of it raises as its sub-select does, a correlated one never, and a sub-plan through its sub-select */
 extern bool agg_planned_expr_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_qual_may_raise(PlannerInfo *root, Node *n);
+extern bool agg_planned_expr_may_raise_after(PlannerInfo *root, Node *n, Node *quals);
 /* The same for n with virtual/renumbered Vars (INDEX_VAR, INNER_VAR, SIFT_AGG_PGX_RELID, rcol): checks initplans/subplans via root without resolving Vars against root->parse->rtable */
 extern bool agg_planned_virtual_expr_may_raise(PlannerInfo *root, Node *n);
 extern bool agg_planned_virtual_expr_may_raise_opt(PlannerInfo *root, Node *n, bool ignore_bc_trunc);

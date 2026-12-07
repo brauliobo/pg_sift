@@ -318,7 +318,7 @@ SELECT 'fs8: InitPlan pg_current_xact_id' AS label, (SELECT count(*) FROM fs8 f 
 SELECT 'fs8: InitPlan pg_current_xact_id' AS label, pg_current_xact_id_if_assigned() IS NOT NULL AS on_xid
               label               | on_xid 
 ----------------------------------+--------
- fs8: InitPlan pg_current_xact_id | f
+ fs8: InitPlan pg_current_xact_id | t
 (1 row)
 
 ROLLBACK
@@ -333,7 +333,7 @@ SELECT 'fs8: InitPlan pg_current_xact_id' AS label, (SELECT count(*) FROM fs8 f 
 SELECT 'fs8: InitPlan pg_current_xact_id' AS label, pg_current_xact_id_if_assigned() IS NOT NULL AS off_xid
               label               | off_xid 
 ----------------------------------+---------
- fs8: InitPlan pg_current_xact_id | f
+ fs8: InitPlan pg_current_xact_id | t
 (1 row)
 
 ROLLBACK

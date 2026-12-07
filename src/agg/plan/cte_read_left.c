@@ -332,6 +332,42 @@ right_grouped_barrier(const Query *q, const List *stack, const Node *n)
 	return ok;
 }
 
+bool
+sift_cte_spine_keeps_quals_above(const Query *top, const JoinExpr *j)
+{
+	const Query *left;
+	List	   *stack = list_make1(unconstify(Query *, top)), *left_stack = NIL;
+	bool		ok = false;
+
+	if (j->jointype == JOIN_LEFT && IsA(j->larg, RangeTblRef) && IsA(j->rarg, RangeTblRef) &&
+		rte_inline_subquery(top, stack, castNode(RangeTblRef, j->larg)->rtindex, &left, &left_stack) &&
+		left->hasTargetSRFs && right_grouped_barrier(top, stack, j->rarg))
+	{
+		const Index	l = castNode(RangeTblRef, j->larg)->rtindex;
+		const Index	r = castNode(RangeTblRef, j->rarg)->rtindex;
+
+		ok = true;
+		foreach_ptr(Node, c, make_ands_implicit((Expr *) j->quals))
+		{
+			const OpExpr *op = IsA(c, OpExpr) ? castNode(OpExpr, c) : NULL;
+			const Var  *a, *b;
+
+			if (op == NULL || op->opno >= FirstNormalObjectId || list_length(op->args) != 2 ||
+				!IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Var) ||
+				!op_hashjoinable(op->opno, exprType(linitial(op->args))))
+			{ ok = false; break; }
+			a = linitial_node(Var, op->args);
+			b = lsecond_node(Var, op->args);
+			if (a->varlevelsup != 0 || b->varlevelsup != 0 || a->varattno <= 0 || b->varattno <= 0 ||
+				!((a->varno == l && b->varno == r) || (a->varno == r && b->varno == l)))
+			{ ok = false; break; }
+		}
+	}
+	list_free(left_stack);
+	list_free(stack);
+	return ok;
+}
+
 static bool
 rel_unnullable_here(const Node *n, Index rti)
 {

@@ -88,7 +88,6 @@ struct SiftSrcFold
 	FoldBin	   *bins;
 	int			nderived;
 	FoldDerived *derived;
-	List	   *clauses;		/* of bq */
 	SiftAggBq   *bq;
 	SiftAggBq   *bq_prefix;
 	SiftAggBq   *bq_uncast;		/* those of them that convert no value of a key that can raise: the rows PostgreSQL keeps before the cast of the others runs (NULL: none) */
@@ -310,18 +309,19 @@ setup_bq(SiftSrcFold *f)
 	const SiftAggSpec *spec = f->a.spec;
 	SiftAggInput in;
 
-	f->clauses = spec->vqual_ordered ? spec->vqual : list_concat_copy(spec->vqual, f->residual);
-	if (f->clauses == NIL)
+	if (spec->vqual == NIL && f->residual == NIL)
 		return;
 	if (f->a.is_table)
 		sift_agg_input_init_table(&in, f->a.host);
 	else
 		sift_agg_input_init_rel(&in, f->a.host);
-	if (spec->vqual_ordered && f->residual != NIL)
+	if (f->residual != NIL)
 		f->bq_prefix = sift_agg_bq_open(f->cx, f->residual, &in, bq_col, f, NULL, false);
-	f->bq = sift_agg_bq_open(f->cx, f->clauses, &in, bq_col, f, spec->exec, spec->vqual_ordered);
+	if (spec->vqual == NIL)
+		return;
+	f->bq = sift_agg_bq_open(f->cx, spec->vqual, &in, bq_col, f, spec->exec, spec->vqual_ordered);
 	sift_agg_bq_limit_text_pruning(f->bq, spec->vqual_prune_n, list_length(spec->vqual));
-	f->bq_uncast = sift_agg_bq_open_uncast(f->cx, f->clauses, &in, bq_col, f, spec->exec, spec->vqual_ordered);
+	f->bq_uncast = sift_agg_bq_open_uncast(f->cx, spec->vqual, &in, bq_col, f, spec->exec, spec->vqual_ordered);
 }
 
 static void
@@ -546,7 +546,7 @@ raise_kind(const SiftSrcFold *f, int slot)
 
 	if (c == NULL)
 		return FR_READ;
-	if (f->bq != NULL && (c->jmember > 0 || !f->in.col[slot].jsonb_cast) && reads_vatt((Node *) f->clauses, (void *) &c->vatt))
+	if (f->bq != NULL && (c->jmember > 0 || !f->in.col[slot].jsonb_cast) && reads_vatt((Node *) f->a.spec->vqual, (void *) &c->vatt))
 		return FR_WHERE;
 	return only_gated(c) ? FR_GATED : FR_READ;
 }
