@@ -167,6 +167,85 @@ SELECT engaged(q) AS sift_scan, sift_helpers.answer(q, true) = sift_helpers.answ
 FROM (VALUES ('SELECT count(*), sum(length(ref_id)) FROM nullable_text')) AS queries(q);
 RESET sift.agg_force;
 
+-- Start a fresh backend for each write and count its HOT updates before commit or rollback.
+CREATE EXTENSION dblink;
+CREATE FUNCTION pg_temp.hot_write(target regclass, stmt text, undo bool DEFAULT false) RETURNS bigint LANGUAGE plpgsql AS $$
+DECLARE hot bigint;
+BEGIN
+  PERFORM dblink_connect('writer', format('dbname=%L user=%L port=%L host=%L',
+    current_database(), current_user, current_setting('port'), current_setting('unix_socket_directories')));
+  PERFORM dblink_exec('writer', 'BEGIN');
+  IF undo THEN PERFORM dblink_exec('writer', 'SAVEPOINT s'); END IF;
+  PERFORM dblink_exec('writer', stmt);
+  SELECT n INTO STRICT hot FROM dblink('writer', format(
+    'SELECT pg_stat_get_xact_tuples_hot_updated(%s)', target::oid)) AS stat(n bigint);
+  IF undo THEN PERFORM dblink_exec('writer', 'ROLLBACK TO SAVEPOINT s'); END IF;
+  PERFORM dblink_exec('writer', 'COMMIT');
+  PERFORM dblink_disconnect('writer');
+  RETURN hot;
+END $$;
+
+SET sift.test_create_format1 = on;
+CREATE TABLE hot_key (k int PRIMARY KEY, payload int, indexed int NOT NULL)
+WITH (fillfactor = 70, autovacuum_enabled = false);
+CREATE TABLE hot_ctid (LIKE hot_key INCLUDING ALL) WITH (fillfactor = 70, autovacuum_enabled = false);
+INSERT INTO hot_key VALUES (1, 10, 0), (2, 20, 0);
+INSERT INTO hot_ctid SELECT * FROM hot_key;
+CREATE INDEX hot_key_col ON hot_key USING sift_col (k) WITH (track_changes = 'k');
+CREATE INDEX hot_key_other ON hot_key USING sift_col (k, indexed) WITH (track_changes = 'k');
+CREATE UNIQUE INDEX hot_ctid_pair ON hot_ctid (k, indexed);
+CREATE INDEX hot_ctid_col ON hot_ctid USING sift_col (k, indexed) WITH (track_changes = 'ctid');
+CREATE TABLE hot_partial (LIKE hot_key INCLUDING ALL) WITH (fillfactor = 70, autovacuum_enabled = false);
+INSERT INTO hot_partial SELECT * FROM hot_key;
+CREATE UNIQUE INDEX hot_partial_pair ON hot_partial (k, indexed) WHERE k = 1;
+CREATE INDEX hot_partial_col ON hot_partial USING sift_col (k, indexed) WITH (track_changes = 'ctid') WHERE k = 1;
+CREATE TABLE hot_fact (id int PRIMARY KEY, k int NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO hot_fact VALUES (1, 1), (2, 1), (3, 2);
+CREATE INDEX hot_fact_key ON hot_fact USING sift_col (id, k) WITH (connect = 'k -> hot_key(k)');
+SET sift.test_create_format1 = off;
+CREATE INDEX hot_fact_ctid ON hot_fact USING sift_col (id, k) WITH (scope = 'indexed: k -> hot_ctid(k, indexed) using hot_ctid_pair');
+CREATE INDEX hot_fact_partial ON hot_fact USING sift_col (id, k) WITH (scope = 'indexed: k -> hot_partial(k, indexed) using hot_partial_pair');
+VACUUM (FREEZE, ANALYZE) hot_key, hot_ctid, hot_partial, hot_fact;
+
+SET sift.agg_force = on;
+CREATE FUNCTION pg_temp.hot_reads() RETURNS TABLE (tracking text, lookup text, n bigint, total bigint, witnesses bigint)
+LANGUAGE plpgsql AS $$
+DECLARE
+  q text;
+  idx regclass;
+BEGIN
+  FOREACH tracking IN ARRAY ARRAY['key', 'ctid'] LOOP
+    q := format('SELECT count(*), sum(d.payload) FROM hot_fact f JOIN %I d ON d.k = f.k', 'hot_' || tracking);
+    idx := ('hot_' || tracking || '_col')::regclass;
+    lookup := cache(q);
+    EXECUTE q INTO n, total;
+    SELECT count(*) INTO witnesses FROM sift._test_col_log_entries(idx) WHERE kind = 4 AND flags & 1 = 1;
+    RETURN NEXT;
+  END LOOP;
+END $$;
+
+SELECT 'cold' AS stage, * FROM pg_temp.hot_reads();
+SELECT 'warm' AS stage, * FROM pg_temp.hot_reads();
+SELECT pg_temp.hot_write('hot_key', 'UPDATE hot_key SET payload = 11 WHERE k = 1') AS key_hot;
+SELECT pg_temp.hot_write('hot_ctid', 'UPDATE hot_ctid SET payload = 11 WHERE k = 1') AS ctid_hot;
+SELECT 'committed' AS stage, * FROM pg_temp.hot_reads();
+SELECT pg_temp.hot_write('hot_key', 'UPDATE hot_key SET payload = 99 WHERE k = 2', true) AS key_hot_rolled_back;
+SELECT pg_temp.hot_write('hot_ctid', 'UPDATE hot_ctid SET payload = 99 WHERE k = 2', true) AS ctid_hot_rolled_back;
+SELECT 'rolled back' AS stage, * FROM pg_temp.hot_reads();
+
+SELECT pg_temp.hot_write('hot_key', 'UPDATE hot_key SET payload = payload + 10, indexed = k - 1') AS one_hot_of_two;
+SELECT 'mixed' AS stage, * FROM pg_temp.hot_reads();
+SELECT count(*) FILTER (WHERE flags & 1 = 1) AS hot, count(*) FILTER (WHERE flags & 2 = 2) AS kept
+FROM sift._test_col_log_entries('hot_key_col') WHERE kind = 4;
+SELECT stamp FROM sift.col_connection_state('hot_partial_col');
+SELECT pg_temp.hot_write('hot_partial', 'UPDATE hot_partial SET payload = payload + 1') AS partial_hot;
+SELECT count(*) AS ended FROM sift._test_col_log_entries('hot_partial_col') WHERE kind IN (1, 2, 4);
+SELECT complete, heap_free FROM sift.col_tracking('hot_partial_col');
+RESET sift.agg_force;
+
+DROP TABLE hot_fact, hot_key, hot_ctid, hot_partial;
+DROP EXTENSION dblink;
+
 DROP TABLE nullable_int, nullable_text;
 DROP FUNCTION report(text, int), engaged(text), cache(text);
 DROP TABLE shapes, ev, kid, dim, ev_f1, ev_f1_tbl, dim_ref;

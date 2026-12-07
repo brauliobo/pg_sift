@@ -92,6 +92,52 @@ SELECT body ~ 'Custom Scan \(Sift Aggregate\)' AND body ~ 'Custom Scan \(Sift Tw
        (current_setting('sift.test_create_format1', true) = 'on' OR body ~ 'Aggregates Sharing Scan: 2\M') AS sharing_ok
 FROM plan;
 
+-- TimeZone-dependent startup pruning keeps the sibling scans separate.
+CREATE TABLE prune_fact (id int PRIMARY KEY, k int);
+INSERT INTO prune_fact VALUES (1, 1), (2, 1), (3, 2);
+CREATE INDEX prune_fact_col ON prune_fact USING sift_col (id, k);
+CREATE TABLE prune_dim (day date, k int, payload int) PARTITION BY LIST (day);
+CREATE TABLE prune_dim_2 PARTITION OF prune_dim FOR VALUES IN ('2025-01-02');
+CREATE TABLE prune_dim_3 PARTITION OF prune_dim FOR VALUES IN ('2025-01-03');
+INSERT INTO prune_dim VALUES ('2025-01-02', 1, 10), ('2025-01-03', 1, 20);
+CREATE INDEX prune_dim_k ON prune_dim (k);
+VACUUM (FREEZE, ANALYZE) prune_fact, prune_dim;
+
+CREATE FUNCTION pg_temp.prune_check(ordering text, node text, removed int DEFAULT NULL)
+RETURNS TABLE (pruned bool, scans int, shared bool, sift_rows text, pg_rows text)
+LANGUAGE plpgsql SET sift.enable_agg = on SET sift.agg_force = on
+SET seq_page_cost = 100 SET random_page_cost = 4 SET enable_sort = off
+SET enable_hashjoin = off SET enable_mergejoin = off SET enable_nestloop = off AS $fn$
+DECLARE
+  arm text := format($q$
+    SELECT count(*) AS n, sum(d.payload) AS total
+    FROM prune_fact f JOIN (
+      SELECT k, payload FROM prune_dim WHERE day >= %s %s
+    ) d ON d.k = f.k
+  $q$, CASE WHEN removed IS NULL THEN $$date '2025-01-02'$$
+            ELSE $$timestamptz '2025-01-04 02:00+00'::date$$ END, ordering);
+  q text := arm || ' UNION ALL ' || arm;
+  plan text := sift_helpers.plan_text(q, true);
+BEGIN
+  pruned := plan ~ ('->  ' || node || '[^\n]*\n( +Sort Key:[^\n]*\n)? +Subplans Removed: ' || removed);
+  scans := regexp_count(plan, 'Custom Scan \(Sift Aggregate\)');
+  shared := plan ~ 'Aggregates Sharing Scan: 2\M';
+  sift_rows := sift_helpers.answer(q, true);
+  pg_rows := sift_helpers.answer(q, false);
+  RETURN NEXT;
+END $fn$;
+
+SELECT a.shared AS append_shares, m.shared AS merge_append_shares
+FROM pg_temp.prune_check('', 'Append') a, pg_temp.prune_check('ORDER BY k LIMIT 10', 'Merge Append') m;
+SET TimeZone = 'UTC';
+SELECT 'Append' AS node, * FROM pg_temp.prune_check('', 'Append', 2);
+SELECT 'Merge Append' AS node, * FROM pg_temp.prune_check('ORDER BY k LIMIT 10', 'Merge Append', 2);
+SET TimeZone = 'America/Sao_Paulo';
+SELECT 'Append' AS node, * FROM pg_temp.prune_check('', 'Append', 1);
+SELECT 'Merge Append' AS node, * FROM pg_temp.prune_check('ORDER BY k LIMIT 10', 'Merge Append', 1);
+RESET TimeZone;
+DROP TABLE prune_fact, prune_dim;
+
 DROP FUNCTION check_query(text);
 DROP TABLE orders;
 DROP EXTENSION pg_sift_helpers;

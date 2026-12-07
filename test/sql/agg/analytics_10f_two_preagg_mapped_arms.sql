@@ -825,6 +825,62 @@ SELECT * FROM pg_temp.check_10f_id_key('f1_nan_id_key', $$'NaN'::float8$$, $$-'N
 DROP TABLE t_10f_key_facts;
 RESET sift.test_limits;
 
+-- Even when every fact has a mapped category, the left join must run its volatile lookup qual.
+CREATE EXTENSION pg_sift_helpers;
+CREATE TABLE volatile_facts (id int PRIMARY KEY, doc jsonb);
+INSERT INTO volatile_facts VALUES
+  (1, '{"mapped":true,"items":[{"cat":"a","score":6},{"cat":"b","score":9}]}'),
+  (2, '{"mapped":true,"items":[{"cat":"a","score":6}]}'),
+  (3, '{"mapped":true,"items":[{"cat":"b","score":9}]}');
+CREATE TABLE volatile_lookup (src text, cat text);
+INSERT INTO volatile_lookup VALUES ('a', 'lookup a'), ('b', 'lookup b');
+CREATE TEMP SEQUENCE lookup_visits;
+VACUUM (FREEZE, ANALYZE) volatile_facts, volatile_lookup;
+
+CREATE FUNCTION pg_temp.check_volatile_lookup()
+RETURNS TABLE (control_eligible bool, volatile_fallback bool, same_rows bool, pg_visits bigint, sift_visits bigint)
+LANGUAGE plpgsql SET sift.enable_agg = on SET sift.agg_force = on SET seq_page_cost = 100
+SET enable_hashjoin = on SET enable_mergejoin = off SET enable_nestloop = off SET enable_memoize = off AS $$
+DECLARE
+  control text := $q$
+    WITH per_fact AS (
+      SELECT f.id, CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.cat ELSE rm.cat END AS cat,
+             avg(i.score) AS score
+      FROM volatile_facts f
+      CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS i(cat text, score float8)
+      LEFT JOIN (SELECT * FROM volatile_lookup WHERE true OFFSET 0) rm
+        ON rm.src = i.cat AND NOT jsonb_exists(f.doc, 'mapped')
+      WHERE i.score IS NOT NULL GROUP BY 1, 2
+    )
+    SELECT cat, count(DISTINCT id), avg(score) FROM per_fact GROUP BY cat
+  $q$;
+  q text := replace(control, 'WHERE true', $q$WHERE nextval('lookup_visits') > 0$q$);
+  pg_rows text;
+BEGIN
+  control_eligible := sift_helpers.plan_text(control) LIKE '%Sift Two-Level Aggregate%';
+  volatile_fallback := sift_helpers.plan_text(q) NOT LIKE '%Sift Two-Level Aggregate%';
+  PERFORM setval('lookup_visits', 1, false);
+  pg_rows := sift_helpers.answer(q, false);
+  SELECT CASE WHEN is_called THEN last_value ELSE 0 END INTO pg_visits FROM lookup_visits;
+  PERFORM setval('lookup_visits', 1, false);
+  same_rows := sift_helpers.answer(q, true) = pg_rows;
+  SELECT CASE WHEN is_called THEN last_value ELSE 0 END INTO sift_visits FROM lookup_visits;
+  RETURN NEXT;
+END $$;
+
+\pset format unaligned
+SELECT format($q$
+  SET sift.test_create_format1 = %s;
+  CREATE INDEX volatile_facts_col ON volatile_facts USING sift_col (id, doc)
+    WITH (paths = 'doc.mapped astext, doc.items[]{cat astext, score float8}', buckets = 'doc.items[].score: [6.0, 8.0]');
+  SELECT * FROM pg_temp.check_volatile_lookup();
+  DROP INDEX volatile_facts_col;
+$q$, mode) FROM (VALUES ('off'), ('on')) f(mode) \gexec
+DROP TABLE volatile_facts, volatile_lookup;
+DROP SEQUENCE lookup_visits;
+\pset format aligned
+DROP EXTENSION pg_sift_helpers;
+
 DROP TABLE t_10f_facts, t_10f_lmap, t_10f_group_members, t_10f_entities;
 DROP EXTENSION pg_sift_test;
 RESET sift.enable_agg;

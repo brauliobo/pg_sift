@@ -54,12 +54,14 @@ CREATE FUNCTION pg_temp.lookup_query(lo date, hi date, payload text DEFAULT 'map
   $query$, payload, lo, hi)
 $$;
 
-CREATE FUNCTION pg_temp.probes(q text, only_scan text DEFAULT NULL, workers int DEFAULT NULL) RETURNS int LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.probes(
+  q text, only_scan text DEFAULT NULL, workers int DEFAULT NULL, idx text DEFAULT 't_lmap_probe'
+) RETURNS int LANGUAGE plpgsql AS $$
 DECLARE plan jsonb;
 BEGIN
   EXECUTE 'EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
   RETURN (SELECT sum(coalesce((i ->> 'Index Searches')::int, (i ->> 'Actual Loops')::int))
-    FROM jsonb_path_query(plan, 'strict $.** ? (@."Index Name" == "t_lmap_probe")') i
+    FROM jsonb_path_query(plan, 'strict $.** ? (@."Index Name" == $idx)', jsonb_build_object('idx', idx)) i
     WHERE (only_scan IS NULL OR i ->> 'Node Type' = only_scan)
       AND (workers IS NULL OR jsonb_path_exists(plan, 'strict $.** ? (@."Workers Planned" == $workers)',
                                                jsonb_build_object('workers', workers))));
@@ -187,6 +189,67 @@ SELECT pg_temp.parity(:'q') AS refilled;
 DROP TABLE t_link;
 DROP INDEX t_lmap_sift_journal;
 SELECT pg_temp.probes(:'q') > 0 AND pg_temp.probes(:'q') > 0 AND pg_temp.parity(:'q') AS dropped_journal;
+
+-- Fail on a cold key after adding another key to the published cache.
+SET max_parallel_workers_per_gather = 0;
+SET sift.agg_force = on;
+CREATE FUNCTION pg_temp.probe_compare(a int, b int) RETURNS int LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+BEGIN
+  IF a = 99 OR b = 99 THEN RAISE division_by_zero; END IF;
+  RETURN btint4cmp(a, b);
+END $$;
+CREATE OPERATOR CLASS probe_int_ops FOR TYPE int USING btree AS
+  OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >,
+  FUNCTION 1 pg_temp.probe_compare(int, int);
+CREATE TABLE probe_fact (id int PRIMARY KEY, doc jsonb);
+INSERT INTO probe_fact VALUES (0, '[{"k":2}]'), (1, '[{"k":1}]'), (2, '[{"k":1},{"k":99}]');
+CREATE INDEX probe_fact_col ON probe_fact USING sift_col (id, doc) WITH (paths = 'doc[]{k int4}');
+CREATE TABLE probe_dim (id int PRIMARY KEY, k int, payload int);
+INSERT INTO probe_dim VALUES (1, 1, 2), (2, 2, 3);
+CREATE UNIQUE INDEX probe_dim_k ON probe_dim (k probe_int_ops);
+CREATE INDEX probe_dim_col ON probe_dim USING sift_col (id) WITH (track_changes = 'id');
+CREATE TABLE probe_link (id int, dim_id int NOT NULL);
+CREATE INDEX probe_link_col ON probe_link USING sift_col (id, dim_id) WITH (connect = 'dim_id -> probe_dim(id)');
+VACUUM (FREEZE, ANALYZE) probe_fact, probe_dim, probe_link;
+
+SELECT $q$
+SELECT m.v, count(*) AS n
+FROM probe_fact f
+CROSS JOIN LATERAL jsonb_to_recordset(f.doc) e(k int)
+LEFT JOIN LATERAL (SELECT payload AS v FROM probe_dim WHERE k = e.k LIMIT 1) m ON true
+WHERE f.id >= %s AND f.id <= %s
+GROUP BY m.v ORDER BY m.v
+$q$ AS probe_template \gset
+SELECT format(:'probe_template', 0, 0) AS seed_probe,
+       format(:'probe_template', 1, 1) AS good_probe,
+       format(:'probe_template', 2, 2) AS bad_probe \gset
+
+CREATE FUNCTION pg_temp.cold_abort(q text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE plan text;
+BEGIN
+  EXECUTE 'EXPLAIN (COSTS OFF, FORMAT JSON) ' || q INTO plan;
+  IF plan NOT LIKE '%Sift Aggregate%' OR plan NOT LIKE '%probe_dim_k%' THEN
+    RAISE EXCEPTION 'cold miss did not use the Sift lookup plan';
+  END IF;
+  BEGIN
+    EXECUTE q;
+  EXCEPTION WHEN division_by_zero THEN
+    RETURN SQLSTATE;
+  END;
+  RETURN 'no error';
+END $$;
+BEGIN;
+SELECT pg_temp.probes(:'seed_probe', idx => 'probe_dim_k') = 1 AS seeded;
+SELECT pg_temp.cold_abort(:'bad_probe') AS cold_miss;
+SELECT pg_temp.probes(:'good_probe', idx => 'probe_dim_k') = 1 AS recovered_cold;
+:good_probe;
+COMMIT;
+SELECT pg_temp.probes(:'good_probe', idx => 'probe_dim_k') = 0 AS recovered_warm;
+
+DROP TABLE probe_link, probe_dim, probe_fact;
+DROP OPERATOR CLASS probe_int_ops USING btree;
+DROP OPERATOR FAMILY probe_int_ops USING btree;
+RESET sift.agg_force;
 
 DROP TABLE t_lmap, t_dims, t_facts;
 DROP EXTENSION dblink;
