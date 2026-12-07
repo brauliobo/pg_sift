@@ -23,9 +23,11 @@
 #include "utils/timestamp.h"
 
 #include "agg/agg.h"
+#include "agg/jsonb_check.h"
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 #include "core/sift.h"
 
 typedef struct SeriesVarCtx
@@ -815,4 +817,53 @@ sift_cte_mat_barrier_props(const Query *q, const Query *f, const List *stack, co
 						  (!sift_cte_planner_replaces((Node *) q->targetList, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0),
 						  rt_flags, nrtable, barriers_out);
 	bms_free(qvars);
+}
+
+static bool
+writes_or_locks(Node *n, void *cx)
+{
+	if (n == NULL) return false;
+	SIFT_SKIP_CONST_LIST(n, false);
+	return !IsA(n, Query) ? expression_tree_walker(n, writes_or_locks, cx)
+		: ((Query *) n)->commandType != CMD_SELECT || ((Query *) n)->rowMarks != NIL || query_tree_walker((Query *) n, writes_or_locks, cx, 0);
+}
+
+static bool
+outer_selfref(Node *n, Index *depth)
+{
+	bool		r;
+
+	if (n == NULL) return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, RangeTblEntry))
+		return ((RangeTblEntry *) n)->rtekind == RTE_CTE && ((RangeTblEntry *) n)->self_reference && ((RangeTblEntry *) n)->ctelevelsup >= *depth;
+	if (!IsA(n, Query))
+		return expression_tree_walker(n, outer_selfref, depth);
+	(*depth)++; r = query_tree_walker((Query *) n, outer_selfref, depth, QTW_EXAMINE_RTES_BEFORE); (*depth)--;
+	return r;
+}
+
+bool
+sift_cte_body_may_raise(Query *chk)
+{
+	Query	   *clean = copyObject(chk);
+	Query		rest;
+
+	sift_agg_strip_checked_jsonb_srfs(clean, NIL, NULL, NULL, NULL);
+	if (!agg_cte_query_may_raise((Node *) clean))
+		return false;
+	if (clean->jointree == NULL || clean->jointree->quals == NULL || agg_query_sorts_raise(clean))
+		return true;
+	rest = *clean;
+	rest.targetList = rest.windowClause = rest.groupClause = rest.distinctClause = rest.sortClause = NIL; rest.havingQual = NULL;
+	return agg_cte_query_may_raise((Node *) &rest) || agg_query_expr_may_raise(clean, (Node *) list_make2(clean->targetList, clean->havingQual));
+}
+
+bool
+sift_cte_inlined(const CommonTableExpr *cte)
+{
+	Index		depth = 0;
+
+	return (cte->ctematerialized == CTEMaterializeNever || (cte->ctematerialized == CTEMaterializeDefault && cte->cterefcount == 1)) && !cte->cterecursive && !writes_or_locks(cte->ctequery, NULL) && (cte->cterefcount <= 1 || !outer_selfref(cte->ctequery, &depth)) && !contain_volatile_functions(cte->ctequery);
 }

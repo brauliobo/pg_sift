@@ -27,6 +27,7 @@
 #include "agg/plan/cte_read.h"
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
+#include "agg/sort_raises.h"
 #include "core/sift.h"
 
 static const Node *
@@ -601,4 +602,190 @@ bool
 sift_cte_no_sql_func(const Node *n)
 {
 	return !sql_func_walker(unconstify(Node *, n), NULL);
+}
+
+static bool
+lat_from_contains_rti(const Node *n, Index rti)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblRef))
+		return ((const RangeTblRef *) n)->rtindex == (int) rti;
+	if (IsA(n, FromExpr))
+	{
+		foreach_ptr(Node, item, ((const FromExpr *) n)->fromlist)
+			if (lat_from_contains_rti(item, rti))
+				return true;
+		return false;
+	}
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+
+		return lat_from_contains_rti(j->larg, rti) || lat_from_contains_rti(j->rarg, rti);
+	}
+	return false;
+}
+
+static bool
+lat_join_after_uncond_ok(const Node *n, Index rti)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, RangeTblRef))
+		return ((const RangeTblRef *) n)->rtindex == (int) rti;
+	if (IsA(n, FromExpr))
+	{
+		const FromExpr *fe = (const FromExpr *) n;
+
+		if (fe->quals != NULL)
+			return false;
+		foreach_ptr(Node, item, fe->fromlist)
+			if (lat_from_contains_rti(item, rti))
+				return lat_join_after_uncond_ok(item, rti);
+		return false;
+	}
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = (const JoinExpr *) n;
+		const bool	true_quals = j->quals == NULL ||
+			(IsA(j->quals, Const) && !((const Const *) j->quals)->constisnull && DatumGetBool(((const Const *) j->quals)->constvalue));
+
+		if (lat_from_contains_rti(j->larg, rti))
+			return (j->jointype == JOIN_LEFT || (j->jointype == JOIN_INNER && true_quals)) &&
+				lat_join_after_uncond_ok(j->larg, rti);
+		if (lat_from_contains_rti(j->rarg, rti))
+			return (j->jointype == JOIN_INNER || j->jointype == JOIN_LEFT) && true_quals &&
+				lat_join_after_uncond_ok(j->rarg, rti);
+		return false;
+	}
+	return false;
+}
+
+typedef struct LatSrfVarsCx
+{
+	const Query *q;
+	const Bitmapset *uncond_reach_rtis;
+	const List *stack;
+	const Query *owner;
+	const Query *body;
+	const char *name;
+	bool		has_uncond_var;
+	bool		bad;
+} LatSrfVarsCx;
+
+static bool
+lat_rte_col_nonconst(const Query *q, Index varno, AttrNumber attno, const List *stack,
+					 const Query *owner, const Query *body, const char *name)
+{
+	const RangeTblEntry *lrte;
+	const Query *src = NULL;
+
+	if (varno < 1 || varno > list_length(q->rtable) || attno <= 0)
+		return false;
+	lrte = rt_fetch(varno, q->rtable);
+	if (lrte->rtekind == RTE_RELATION)
+		return true;
+	if (lrte->rtekind == RTE_SUBQUERY)
+		src = lrte->subquery;
+	else if (lrte->rtekind == RTE_CTE && !lrte->self_reference && (int) lrte->ctelevelsup < list_length(stack))
+	{
+		if (strcmp(lrte->ctename, name) == 0 && list_nth(stack, lrte->ctelevelsup) == owner)
+			src = body;
+		else
+		{
+			foreach_node(CommonTableExpr, cte, list_nth_node(Query, stack, lrte->ctelevelsup)->cteList)
+				if (strcmp(cte->ctename, lrte->ctename) == 0 && sift_cte_inlined(cte))
+				{
+					src = castNode(Query, cte->ctequery);
+					break;
+				}
+		}
+	}
+	if (src == NULL)
+		return false;
+	foreach_node(TargetEntry, te, src->targetList)
+		if (!te->resjunk && te->resno == attno)
+		{
+			Node	   *folded;
+
+			return sift_cte_fold_consts((Node *) te->expr, &folded) && contain_var_clause(folded);
+		}
+	return false;
+}
+
+static bool
+lat_srf_vars_walker(Node *n, LatSrfVarsCx *cx)
+{
+	if (n == NULL || cx->bad)
+		return false;
+	CHECK_FOR_INTERRUPTS();
+	SIFT_SKIP_CONST_LIST(n, false);
+	if (IsA(n, Var))
+	{
+		const Var  *v = (const Var *) n;
+
+		if (v->varlevelsup != 1)
+			return (cx->bad = true), true;
+		if (bms_is_member(v->varno, cx->uncond_reach_rtis) &&
+			lat_rte_col_nonconst(cx->q, v->varno, v->varattno, cx->stack, cx->owner, cx->body, cx->name))
+			cx->has_uncond_var = true;
+		return false;
+	}
+	if (IsA(n, Query) || IsA(n, Param) || IsA(n, SubLink) || IsA(n, SubPlan))
+		return (cx->bad = true), true;
+	return expression_tree_walker(n, lat_srf_vars_walker, cx);
+}
+
+bool
+sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmapset *uncond_reach_rtis,
+									struct HTAB *folded_cache, const List *stack,
+									const Query *owner, const Query *body, const char *name)
+{
+	const RangeTblEntry *rte,
+			   *fn_rte;
+	Query	   *sub;
+	Node	   *fns;
+	const RangeTblFunction *rtf;
+	const FuncExpr *fe;
+	LatSrfVarsCx cx = {.q = q,.uncond_reach_rtis = uncond_reach_rtis,.stack = stack,.owner = owner,.body = body,.name = name};
+
+	if (bms_is_empty(uncond_reach_rtis) || q == NULL || q->commandType != CMD_SELECT ||
+		q->setOperations != NULL || q->limitCount != NULL || q->limitOffset != NULL ||
+		q->rowMarks != NIL || q->jointree == NULL || q->jointree->quals != NULL ||
+		lat_rti < 1 || lat_rti > list_length(q->rtable) || !lat_join_after_uncond_ok((const Node *) q->jointree, lat_rti))
+		return false;
+	rte = rt_fetch(lat_rti, q->rtable);
+	if (rte->rtekind != RTE_SUBQUERY || !rte->lateral || rte->securityQuals != NIL || rte->subquery == NULL)
+		return false;
+	sub = sift_cte_folded_query_cached(folded_cache, rte->subquery);
+	if (sub == NULL || sub->commandType != CMD_SELECT || sub->hasModifyingCTE || sub->hasRowSecurity ||
+		sub->limitCount != NULL || sub->limitOffset != NULL || sub->setOperations != NULL ||
+		sub->cteList != NIL || sub->rowMarks != NIL || sub->hasAggs || sub->hasWindowFuncs ||
+		sub->hasSubLinks || sub->hasTargetSRFs || sub->groupClause != NIL || sub->groupingSets != NIL ||
+		sub->havingQual != NULL || sub->distinctClause != NIL ||
+		contain_volatile_functions((Node *) sub) || sift_cte_planner_replaces((Node *) sub, NULL) ||
+		agg_query_sorts_raise(sub) || sub->jointree == NULL ||
+		list_length(sub->rtable) != 1 || list_length(sub->jointree->fromlist) != 1 ||
+		!IsA(linitial(sub->jointree->fromlist), RangeTblRef) ||
+		linitial_node(RangeTblRef, sub->jointree->fromlist)->rtindex != 1 ||
+		agg_query_expr_may_raise(sub, (Node *) sub->targetList) ||
+		agg_query_expr_may_raise(sub, sub->jointree->quals))
+		return false;
+	fn_rte = linitial_node(RangeTblEntry, sub->rtable);
+	if (fn_rte->rtekind != RTE_FUNCTION || fn_rte->securityQuals != NIL || list_length(fn_rte->functions) != 1 ||
+		!sift_cte_no_sql_func((const Node *) fn_rte->functions) ||
+		contain_volatile_functions((Node *) fn_rte->functions) ||
+		sift_cte_planner_replaces((Node *) fn_rte->functions, NULL) ||
+		!sift_cte_fold_consts((Node *) fn_rte->functions, &fns) ||
+		!IsA(fns, List) || list_length((List *) fns) != 1)
+		return false;
+	rtf = linitial_node(RangeTblFunction, (List *) fns);
+	if (!IsA(rtf->funcexpr, FuncExpr))
+		return false;
+	fe = (const FuncExpr *) rtf->funcexpr;
+	if (!fe->funcretset || agg_query_expr_may_raise(sub, (Node *) fe->args))
+		return false;
+	lat_srf_vars_walker((Node *) fe->args, &cx);
+	return !cx.bad && cx.has_uncond_var;
 }

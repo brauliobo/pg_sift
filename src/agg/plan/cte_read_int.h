@@ -50,5 +50,8 @@ extern void sift_cte_mat_barrier_props(const Query *q, const Query *f, const Lis
 									   const Query *owner, const char *name,
 									   bool whole, uint8 *rt_flags, int nrtable,
 									   List **barriers_out);
+extern bool sift_cte_lateral_subq_after_body_ok(const Query *q, Index lat_rti, const Bitmapset *uncond_reach_rtis,
+												struct HTAB *folded_cache, const List *stack,
+												const Query *owner, const Query *body, const char *name);
 
 #endif							/* SIFT_AGG_PLAN_CTE_READ_INT_H */

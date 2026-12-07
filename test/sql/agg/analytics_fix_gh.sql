@@ -1,5 +1,6 @@
 -- Fix G (sift.json_build_object raise safety + build_object_raises float/numeric/json types)
--- + Fix H (cte_read.c float_agg_ok exemption under where_raises)
+-- + Fix H reverted (where_raises + float_agg_ok stays materialized for 22003/22023 parity)
+-- + Fix H2 (only_hoist_where + correlated LATERAL RTE_SUBQUERY)
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
@@ -356,7 +357,7 @@ SELECT count(jsonb_build_object('a', '{"x":"\u0000"}'::json)) FROM unpacked
 $q$);
 
 -- =========================================================================
--- Fix H positive targets: where_raises CTE + downstream avg(float8) reader
+-- Fix H reverted: where_raises CTE + avg(float8) reader must stay materialized
 -- =========================================================================
 SELECT * FROM pg_temp.check_gh('H1_where_raises_float_avg_neg', $q$
 WITH base_facts AS (
@@ -384,7 +385,7 @@ SELECT cat, avg_score, cnt FROM agg1
 UNION ALL
 SELECT cat, avg_score, cnt FROM agg2
 ORDER BY 1
-$q$, true);
+$q$, false);
 
 SELECT * FROM pg_temp.check_gh('H2_where_raises_float_avg_cat_lmap', $q$
 WITH base_facts AS (
@@ -415,7 +416,7 @@ SELECT grp, avg_score, cnt FROM agg1
 UNION ALL
 SELECT grp, avg_score, cnt FROM agg2
 ORDER BY 1
-$q$, true, true);
+$q$, false);
 
 -- =========================================================================
 -- Fix H adversarial negative controls
@@ -465,7 +466,7 @@ CROSS JOIN LATERAL jsonb_to_recordset(b.notes -> 'items') AS op(cat text, pol te
 ORDER BY 1
 $q$, false);
 
--- 2. Raising row in CTE WHERE + avg(float8) reader: both PG and Sift raise identically
+-- 2. Raising row in CTE WHERE + avg(float8) reader + 1e308 overflow parity (22023 vs 22003)
 INSERT INTO _gh_facts VALUES (
     99999, 1, DATE '2025-02-01', NULL,
     '{"overall": 5.0}'::jsonb,
@@ -494,6 +495,53 @@ FROM base_facts b
 CROSS JOIN LATERAL jsonb_to_recordset(b.notes -> 'items') AS op(cat text, pol text, score float8)
 $q$);
 
+INSERT INTO _gh_facts VALUES
+    (99997, 1, DATE '2025-02-01', NULL, '{"overall": 5.0}'::jsonb, '{"items": [{"cat": "alpha", "pol": "neg", "score": 1e308}]}'::jsonb),
+    (99998, 1, DATE '2025-02-01', NULL, '{"overall": 5.0}'::jsonb, '{"items": [{"cat": "alpha", "pol": "neg", "score": 1e308}]}'::jsonb);
+ANALYZE _gh_facts;
+
+SELECT * FROM pg_temp.check_gh_err('H_neg2b_where_raises_22023_vs_ovf_22003', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.event_date, f.notes
+    FROM _gh_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id <= 10
+      AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+      AND EXISTS (
+          SELECT 1 FROM jsonb_to_recordset(f.notes -> 'items') AS op(cat text, pol text, score float8)
+          WHERE op.pol = 'neg'
+      )
+)
+SELECT op.cat, avg(op.score) AS avg_score
+FROM base_facts b
+CROSS JOIN LATERAL jsonb_to_recordset(b.notes -> 'items') AS op(cat text, pol text, score float8)
+GROUP BY op.cat
+UNION ALL
+SELECT '__all__', count(b.id)::float8
+FROM base_facts b
+CROSS JOIN LATERAL jsonb_to_recordset(b.notes -> 'items') AS op(cat text, pol text, score float8)
+$q$);
+
+SELECT * FROM pg_temp.check_gh_err('H_neg2c_ovf_22003_only', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.event_date, f.notes
+    FROM _gh_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id <= 10 AND f.id <> 99999
+      AND f.event_date >= '2025-01-01' AND f.event_date <= '2025-03-31'
+      AND EXISTS (
+          SELECT 1 FROM jsonb_to_recordset(f.notes -> 'items') AS op(cat text, pol text, score float8)
+          WHERE op.pol = 'neg'
+      )
+)
+SELECT op.cat, avg(op.score) AS avg_score
+FROM base_facts b
+CROSS JOIN LATERAL jsonb_to_recordset(b.notes -> 'items') AS op(cat text, pol text, score float8)
+GROUP BY op.cat
+UNION ALL
+SELECT '__all__', count(b.id)::float8
+FROM base_facts b
+CROSS JOIN LATERAL jsonb_to_recordset(b.notes -> 'items') AS op(cat text, pol text, score float8)
+$q$);
+
 -- 3. Conditional readers only (InitPlan false WHERE) with raising row present: materialized & no spurious error
 SELECT * FROM pg_temp.check_gh('H_neg3_conditional_reader_only', $q$
 WITH base_facts AS (
@@ -514,7 +562,370 @@ WHERE (SELECT count(*) FROM _gh_lmap WHERE cat = '__never2__') > 0
 ORDER BY 1
 $q$, false);
 
-DELETE FROM _gh_facts WHERE id = 99999;
+DELETE FROM _gh_facts WHERE id IN (99997, 99998, 99999);
+
+-- =========================================================================
+-- Fix H2: only_hoist_where + correlated LATERAL RTE_SUBQUERY
+-- =========================================================================
+CREATE TEMP TABLE t_h2_facts (
+    id int PRIMARY KEY,
+    entity_id int NOT NULL,
+    event_date date NOT NULL,
+    deleted_at timestamp,
+    doc jsonb NOT NULL,
+    notes jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO t_h2_facts
+SELECT
+    g,
+    ((g - 1) % 15) + 1,
+    DATE '2024-01-01' + ((g * 7) % 360),
+    NULL,
+    jsonb_build_object('overall', ((g % 10) + 1)::float8),
+    jsonb_build_object('items', jsonb_build_array(
+        jsonb_build_object('cat', (ARRAY['alpha','beta','gamma'])[1 + (g % 3)],
+                           'sub', (ARRAY['s1','s2'])[1 + (g % 2)],
+                           'pol', (ARRAY['pos','neg'])[1 + (g % 2)],
+                           'score', ((g % 10) + 1)::float8)
+    ))
+FROM generate_series(1, 3000) g;
+
+CREATE INDEX t_h2_facts_col ON t_h2_facts USING sift_col (
+    id, entity_id, event_date, deleted_at, doc, notes
+) WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'doc.* float8, notes.items[]{cat astext, sub astext, pol astext, score float8}'
+);
+ANALYZE t_h2_facts;
+
+CREATE FUNCTION pg_temp.check_h2(tag text, q text, expect_inlined bool)
+RETURNS TABLE(name text, parity_ok bool, plan_ok bool)
+LANGUAGE plpgsql AS $$
+DECLARE
+    pg_rows text;
+    sf_rows text;
+    plan_txt text := '';
+    line text;
+    sifts int;
+    heaps int;
+    hoisted int;
+    cte_base int;
+    cte_unpacked int;
+BEGIN
+    SET LOCAL sift.enable_agg = off;
+    EXECUTE format('SELECT coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''') FROM (%s) t', q) INTO pg_rows;
+    SET LOCAL sift.enable_agg = on;
+    EXECUTE format('SELECT coalesce(string_agg(t::text, E''\n'' ORDER BY t::text), '''') FROM (%s) t', q) INTO sf_rows;
+    FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+        plan_txt := plan_txt || line || E'\n';
+    END LOOP;
+    sifts := coalesce((SELECT count(*) FROM regexp_matches(plan_txt, 'Sift (Aggregate|Two-Level Aggregate|Join Filter)', 'g')), 0);
+    heaps := coalesce((SELECT count(*) FROM regexp_matches(plan_txt, '(Seq Scan|Bitmap Heap Scan|Index Scan|Index Only Scan) on t_h2_facts', 'g')), 0);
+    hoisted := coalesce((SELECT count(*) FROM regexp_matches(plan_txt, 'sift_hoisted_', 'g')), 0);
+    cte_base := coalesce((SELECT count(*) FROM regexp_matches(plan_txt, 'CTE Scan on base_facts', 'g')), 0);
+    cte_unpacked := coalesce((SELECT count(*) FROM regexp_matches(plan_txt, 'CTE Scan on unpacked', 'g')), 0);
+    name := tag;
+    parity_ok := (pg_rows = sf_rows);
+    IF expect_inlined THEN
+        plan_ok := (cte_base = 0 AND cte_unpacked = 0 AND hoisted >= 2 AND sifts >= 1);
+    ELSE
+        plan_ok := (cte_base >= 1);
+    END IF;
+    IF NOT parity_ok THEN
+        RAISE EXCEPTION '% parity mismatch: pg=% sf=%', tag, pg_rows, sf_rows;
+    END IF;
+    IF NOT plan_ok THEN
+        RAISE EXCEPTION '% plan mismatch: expect_inlined=% sifts=% heaps=% hoisted=% cte_base=% cte_unpacked=% plan=%',
+            tag, expect_inlined, sifts, heaps, hoisted, cte_base, cte_unpacked, plan_txt;
+    END IF;
+    RETURN NEXT;
+END;
+$$;
+
+SELECT * FROM pg_temp.check_h2('H2_only_hoist_where_lateral_srf', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.event_date, f.doc, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL
+      AND f.event_date BETWEEN DATE '2024-01-01' AND DATE '2024-12-31'
+      AND f.entity_id IN (
+          SELECT r.entity_id FROM (
+              SELECT cur.entity_id, row_number() OVER (ORDER BY cur.cnt DESC, cur.entity_id) AS rn
+              FROM (
+                  SELECT f1.entity_id, count(f1.id) AS cnt,
+                         avg((f1.doc ->> 'overall')::float8) AS val
+                  FROM t_h2_facts f1
+                  WHERE f1.deleted_at IS NULL AND f1.event_date BETWEEN DATE '2024-01-01' AND DATE '2024-12-31'
+                  GROUP BY f1.entity_id
+              ) cur
+              LEFT JOIN (
+                  SELECT f2.entity_id, avg((f2.doc ->> 'overall')::float8) AS val
+                  FROM t_h2_facts f2
+                  WHERE f2.deleted_at IS NULL AND f2.event_date BETWEEN DATE '2023-01-01' AND DATE '2023-12-31'
+                  GROUP BY f2.entity_id
+              ) prev ON prev.entity_id = cur.entity_id
+              WHERE (100.0 * ((cur.val / nullif(prev.val, 0.0)) - 1.0)) IS NULL OR true
+          ) r WHERE r.rn <= 5
+      )
+),
+unpacked AS MATERIALIZED (
+    SELECT b.id, b.entity_id, op.cat, op.sub, op.pol, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT cat, sub, pol, score
+        FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, sub text, pol text, score float8)
+        WHERE op.score IS NOT NULL
+    ) op ON true
+),
+rolled AS (
+    SELECT id, entity_id, cat, sub, avg(score) AS score, count(id) AS cnt
+    FROM unpacked
+    GROUP BY id, entity_id, cat, sub
+    UNION ALL
+    SELECT id, entity_id, cat, NULL::text AS sub, avg(score) AS score, count(id) AS cnt
+    FROM unpacked
+    GROUP BY id, entity_id, cat
+    UNION ALL
+    SELECT b.id, b.entity_id, NULL::text AS cat, NULL::text AS sub, avg(op.score) AS score, count(b.id) AS cnt
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT score
+        FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, sub text, pol text, score float8)
+        WHERE op.score IS NOT NULL
+    ) op ON true
+    GROUP BY b.id, b.entity_id
+)
+SELECT cat, sub, round(avg(score)::numeric, 4) AS val, sum(cnt) AS total_cnt
+FROM rolled
+GROUP BY GROUPING SETS ((cat, sub, entity_id), (cat, sub))
+ORDER BY cat NULLS LAST, sub NULLS LAST
+$q$, true);
+
+-- Fix H2 adversarial negative controls (base_facts has only_hoist_where = true)
+-- 1. Uncorrelated raising LATERAL subquery (must stay materialized)
+SELECT * FROM pg_temp.check_h2('H2_neg1_uncorr_lateral_const', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn,
+                   avg((f1.doc ->> 'overall')::float8) AS val
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 0 AND (r.val / nullif(r.val, 0.0) IS NULL OR true)
+    )
+)
+SELECT count(*) AS cnt FROM base_facts b
+UNION ALL
+SELECT count(bad.x) FROM base_facts b INNER JOIN LATERAL (SELECT lm.cat::int AS x FROM _gh_lmap lm WHERE lm.cat = 'nonexistent' LIMIT 1) bad ON true
+$q$, false);
+
+-- 2a. Correlated LATERAL with non-SRF raising expression when body has 0 rows (must stay materialized)
+SELECT * FROM pg_temp.check_h2('H2_neg2a_corr_lateral_raise_empty_body', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn,
+                   avg((f1.doc ->> 'overall')::float8) AS val
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 0 AND (r.val / nullif(r.val, 0.0) IS NULL OR true)
+    )
+)
+SELECT count(*) AS cnt FROM base_facts b
+UNION ALL
+SELECT count(bad.x) FROM base_facts b INNER JOIN LATERAL (SELECT (b.id::text || '_x')::int AS x) bad ON true
+$q$, false);
+
+-- 2b. Correlated LATERAL with 1/0 constant when body has 0 rows (PG vs Sift error parity)
+SELECT * FROM pg_temp.check_gh_err('H2_neg2b_corr_lateral_1div0_empty_body', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn,
+                   avg((f1.doc ->> 'overall')::float8) AS val
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 0 AND (r.val / nullif(r.val, 0.0) IS NULL OR true)
+    )
+)
+SELECT count(*) AS cnt FROM base_facts b
+UNION ALL
+SELECT count(bad.x) FROM base_facts b INNER JOIN LATERAL (SELECT 1 / 0 AS x, b.id) bad ON true
+$q$);
+
+-- 3a. Correlated raising LATERAL subquery with LIMIT 0 on reader (must stay materialized)
+SELECT * FROM pg_temp.check_h2('H2_neg3a_lateral_limit_0', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn,
+                   avg((f1.doc ->> 'overall')::float8) AS val
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 5 AND (r.val / nullif(r.val, 0.0) IS NULL OR true)
+    )
+)
+SELECT count(*) AS cnt FROM base_facts b
+UNION ALL
+SELECT count(*) FROM (
+    SELECT b.id, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT cat::int AS score FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, score float8)
+    ) op ON true
+    LIMIT 0
+) s
+$q$, false);
+
+-- 3b. Correlated raising LATERAL subquery with LIMIT 1 on reader (must stay materialized)
+SELECT * FROM pg_temp.check_h2('H2_neg3b_lateral_limit_1', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn,
+                   avg((f1.doc ->> 'overall')::float8) AS val
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 5 AND (r.val / nullif(r.val, 0.0) IS NULL OR true)
+    )
+)
+SELECT count(*) AS cnt FROM base_facts b
+UNION ALL
+SELECT count(*) FROM (
+    SELECT b.id, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT cat::int AS score FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, score float8)
+    ) op ON true
+    LIMIT 1
+) s
+$q$, false);
+
+-- 4. Conditional LEFT JOIN reader with correlated raising LATERAL (must stay materialized)
+SELECT * FROM pg_temp.check_h2('H2_neg4_left_join_cond_reader', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn,
+                   avg((f1.doc ->> 'overall')::float8) AS val
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 5 AND (r.val / nullif(r.val, 0.0) IS NULL OR true)
+    )
+)
+SELECT count(*) AS cnt FROM base_facts b
+UNION ALL
+SELECT count(s.id) FROM _gh_lmap lm
+LEFT JOIN (
+    SELECT b.id, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT cat::int AS score FROM jsonb_to_recordset(b.notes -> 'items') AS op(cat text, score float8)
+    ) op ON true
+) s ON lm.cat = 'never'
+$q$, false);
+
+-- 5. Raising hoisted SubLink (22012) + correlated LATERAL: both PG and Sift raise 22012
+SELECT * FROM pg_temp.check_gh_err('H2_err5_hoisted_sublink_raises_22012', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY f1.entity_id) AS rn
+            FROM t_h2_facts f1
+            WHERE (1 / (f1.entity_id - f1.entity_id)) > 0
+            GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 5
+    )
+),
+unpacked AS MATERIALIZED (
+    SELECT b.id, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT score FROM jsonb_to_recordset(b.notes -> 'items') AS op(score float8)
+        WHERE op.score IS NOT NULL
+    ) op ON true
+)
+SELECT count(*) FROM unpacked
+UNION ALL
+SELECT count(*) FROM base_facts b
+INNER JOIN LATERAL (
+    SELECT score FROM jsonb_to_recordset(b.notes -> 'items') AS op(score float8)
+    WHERE op.score IS NOT NULL
+) op ON true
+$q$);
+
+-- 6. Raising LATERAL jsonb_to_recordset on a row passing hoisted SubLink: both raise 22023
+INSERT INTO t_h2_facts VALUES
+    (99901, 1, DATE '2024-06-01', NULL, '{"overall": 5.0}'::jsonb, '{"items": "not_an_array"}'::jsonb),
+    (99902, 999, DATE '2024-06-01', NULL, '{"overall": 5.0}'::jsonb, '{"items": "not_an_array"}'::jsonb);
+ANALYZE t_h2_facts;
+
+SELECT * FROM pg_temp.check_gh_err('H2_err6_lateral_raises_on_kept_row_22023', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY count(*) DESC, f1.entity_id) AS rn
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 5
+    )
+),
+unpacked AS MATERIALIZED (
+    SELECT b.id, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT score FROM jsonb_to_recordset(b.notes -> 'items') AS op(score float8)
+        WHERE op.score IS NOT NULL
+    ) op ON true
+)
+SELECT count(*) FROM unpacked
+UNION ALL
+SELECT count(*) FROM base_facts b
+INNER JOIN LATERAL (
+    SELECT score FROM jsonb_to_recordset(b.notes -> 'items') AS op(score float8)
+    WHERE op.score IS NOT NULL
+) op ON true
+$q$);
+
+-- 7. Raising LATERAL jsonb_to_recordset on a row FILTERED OUT by hoisted SubLink (entity_id=999): neither raises
+SELECT * FROM pg_temp.check_gh_err('H2_err7_lateral_filtered_row_no_raise', $q$
+WITH base_facts AS (
+    SELECT f.id, f.entity_id, f.notes
+    FROM t_h2_facts f
+    WHERE f.deleted_at IS NULL AND f.id <> 99901 AND f.entity_id IN (
+        SELECT r.entity_id FROM (
+            SELECT f1.entity_id, row_number() OVER (ORDER BY count(*) DESC, f1.entity_id) AS rn
+            FROM t_h2_facts f1 GROUP BY f1.entity_id
+        ) r WHERE r.rn <= 5
+    )
+),
+unpacked AS MATERIALIZED (
+    SELECT b.id, op.score
+    FROM base_facts b
+    INNER JOIN LATERAL (
+        SELECT score FROM jsonb_to_recordset(b.notes -> 'items') AS op(score float8)
+        WHERE op.score IS NOT NULL
+    ) op ON true
+)
+SELECT count(*) FROM unpacked
+UNION ALL
+SELECT count(*) FROM base_facts b
+INNER JOIN LATERAL (
+    SELECT score FROM jsonb_to_recordset(b.notes -> 'items') AS op(score float8)
+    WHERE op.score IS NOT NULL
+) op ON true
+$q$);
+
+DROP TABLE t_h2_facts;
 
 RESET random_page_cost;
 RESET seq_page_cost;
