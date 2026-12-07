@@ -92,6 +92,38 @@ sift_agg_fuse_same_parts(const SiftAggSpec *a, int na, const SiftAggSpec *b, int
 	return true;
 }
 
+static SiftAggFuseRunScope *active_runs;
+
+bool
+sift_agg_fuse_run_active(void)
+{
+	return active_runs != NULL;
+}
+
+void
+sift_agg_fuse_run_enter(SiftAggFuseRunScope *scope, const EState *estate, bool bounded)
+{
+	scope->prev = active_runs;
+	scope->estate = estate;
+	scope->bounded = bounded;
+	active_runs = scope;
+}
+
+void
+sift_agg_fuse_run_leave(const SiftAggFuseRunScope *scope)
+{
+	active_runs = scope->prev;
+}
+
+bool
+sift_agg_fuse_run_bounded(const EState *estate)
+{
+	for (const SiftAggFuseRunScope *s = active_runs; s != NULL; s = s->prev)
+		if (s->estate == estate)
+			return s->bounded;
+	return false;
+}
+
 /* ---- the registry ---- */
 
 typedef struct RegEntry
@@ -189,7 +221,7 @@ SiftAggFuseCohort *
 sift_agg_fuse_lead(EState *estate, SiftAggFuseArm *arm, bool shared_keys_only, bool explain_only)
 {
 	SiftAggFuseReg *r = sift_agg_fuse_reg(estate);
-	const bool	cursor_exec = sift_agg_fuse_cursor_exec(estate, 0);
+	const bool	cursor_exec = sift_agg_fuse_cursor_exec(estate, 0) || sift_agg_fuse_run_bounded(estate);
 	SiftAggFuseCohort *c;
 
 	if (arm->started || arm->detached || explain_only || excluded(arm) ||

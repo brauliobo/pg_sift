@@ -475,6 +475,78 @@ window_agg_may_raise(const WindowAgg *wa)
 }
 
 static bool
+memoize_may_raise(const Memoize *m)
+{
+	if (expr_may_raise(NULL, (const Node *) m->param_exprs))
+		return true;
+	if (m->numKeys <= 0)
+		return false;
+	if (m->hashOperators == NULL || list_length(m->param_exprs) < m->numKeys)
+		return true;
+	for (int i = 0; i < m->numKeys; i++)
+	{
+		const Node *e = (const Node *) list_nth(m->param_exprs, i);
+
+		if (win_op_raises(m->hashOperators[i]) || agg_type_user_compared(exprType(e)))
+			return true;
+	}
+	return false;
+}
+
+static bool
+agg_may_raise(PlanRaiseWalk *w, const Agg *a, uint8 target_raise_mask)
+{
+	if (cols_may_raise(a->plan.lefttree, a->numCols, a->grpColIdx, a->grpOperators))
+		return true;
+	foreach_ptr(Plan, ch, a->chain)
+	{
+		const Agg  *ca;
+		const Sort *s;
+
+		if (!IsA(ch, Agg) || virtual_expr_may_raise(NULL, (const Node *) ch->targetlist) ||
+			virtual_expr_may_raise(NULL, (const Node *) ch->qual) ||
+			(ch->initPlan != NIL && initplans_may_raise(w, ch->initPlan)) || ch->righttree != NULL)
+			return true;
+		ca = (const Agg *) ch;
+		if (ca->chain != NIL || cols_may_raise(a->plan.lefttree, ca->numCols, ca->grpColIdx, ca->grpOperators))
+			return true;
+		if (ch->lefttree == NULL)
+			continue;
+		s = IsA(ch->lefttree, Sort) && ch->lefttree->lefttree == NULL && ch->lefttree->righttree == NULL &&
+			ch->lefttree->qual == NIL && ch->lefttree->initPlan == NIL &&
+			!virtual_expr_may_raise(NULL, (const Node *) ch->lefttree->targetlist) ? (const Sort *) ch->lefttree : NULL;
+		if (s != NULL ? cols_may_raise(a->plan.lefttree, s->numCols, s->sortColIdx, s->sortOperators) :
+			plan_may_raise(w, ch->lefttree, target_raise_mask))
+			return true;
+	}
+	return false;
+}
+
+static bool
+single_child_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
+{
+	switch (nodeTag(plan))
+	{
+		case T_WindowAgg:
+			return window_agg_may_raise((const WindowAgg *) plan);
+		case T_Agg:
+			return agg_may_raise(w, (const Agg *) plan, target_raise_mask);
+		case T_Sort:
+			return cols_may_raise(plan->lefttree, ((const Sort *) plan)->numCols, ((const Sort *) plan)->sortColIdx, ((const Sort *) plan)->sortOperators);
+		case T_IncrementalSort:
+			return cols_may_raise(plan->lefttree, ((const IncrementalSort *) plan)->sort.numCols, ((const IncrementalSort *) plan)->sort.sortColIdx, ((const IncrementalSort *) plan)->sort.sortOperators);
+		case T_Unique:
+			return cols_may_raise(plan->lefttree, ((const Unique *) plan)->numCols, ((const Unique *) plan)->uniqColIdx, ((const Unique *) plan)->uniqOperators);
+		case T_GatherMerge:
+			return cols_may_raise(plan->lefttree, ((const GatherMerge *) plan)->numCols, ((const GatherMerge *) plan)->sortColIdx, ((const GatherMerge *) plan)->sortOperators);
+		case T_Memoize:
+			return memoize_may_raise((const Memoize *) plan);
+		default:
+			return false;
+	}
+}
+
+static bool
 plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 {
 	EState	   *estate = w->estate;
@@ -530,65 +602,30 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 				return true;
 			break;
 		case T_Limit:
-			{
-				const Limit *l = (const Limit *) plan;
-
-				if (virtual_expr_may_raise(NULL, l->limitCount) || virtual_expr_may_raise(NULL, l->limitOffset))
-					return true;
-				break;
-			}
-		case T_WindowAgg:
-			if (window_agg_may_raise((const WindowAgg *) plan))
+			if (virtual_expr_may_raise(NULL, ((const Limit *) plan)->limitCount) ||
+				virtual_expr_may_raise(NULL, ((const Limit *) plan)->limitOffset))
 				return true;
 			break;
+		case T_WindowAgg:
 		case T_Sort:
-			{
-				const Sort *s = (const Sort *) plan;
-
-				if (cols_may_raise(plan->lefttree, s->numCols, s->sortColIdx, s->sortOperators))
-					return true;
-				break;
-			}
 		case T_IncrementalSort:
-			{
-				const IncrementalSort *is = (const IncrementalSort *) plan;
-
-				if (cols_may_raise(plan->lefttree, is->sort.numCols, is->sort.sortColIdx, is->sort.sortOperators))
-					return true;
-				break;
-			}
 		case T_Unique:
-			{
-				const Unique *u = (const Unique *) plan;
-
-				if (cols_may_raise(plan->lefttree, u->numCols, u->uniqColIdx, u->uniqOperators))
-					return true;
-				break;
-			}
 		case T_Agg:
-			{
-				const Agg *a = (const Agg *) plan;
-
-				if (cols_may_raise(plan->lefttree, a->numCols, a->grpColIdx, a->grpOperators))
-					return true;
-				break;
-			}
+		case T_GatherMerge:
+		case T_Memoize:
+			if (single_child_may_raise(w, plan, target_raise_mask))
+				return true;
+			break;
 		case T_Group:
-			{
-				const Group *g = (const Group *) plan;
-
-				if (cols_may_raise(plan->lefttree, g->numCols, g->grpColIdx, g->grpOperators))
-					return true;
-				break;
-			}
+			if (cols_may_raise(plan->lefttree, ((const Group *) plan)->numCols, ((const Group *) plan)->grpColIdx,
+							   ((const Group *) plan)->grpOperators))
+				return true;
+			break;
 		case T_SetOp:
-			{
-				const SetOp *so = (const SetOp *) plan;
-
-				if (cols_may_raise(plan->lefttree, so->numCols, SIFT_SETOP_COL_IDX(so), SIFT_SETOP_OPERATORS(so)))
-					return true;
-				break;
-			}
+			if (cols_may_raise(plan->lefttree, ((const SetOp *) plan)->numCols,
+							   SIFT_SETOP_COL_IDX((const SetOp *) plan), SIFT_SETOP_OPERATORS((const SetOp *) plan)))
+				return true;
+			break;
 		case T_SubqueryScan:
 			if (plan_may_raise(w, ((const SubqueryScan *) plan)->subplan, target_raise_mask))
 				return true;
@@ -683,40 +720,14 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 			return plan_exec_unconditional(w, ((const SubqueryScan *) plan)->subplan, target,
 										   target_raise_mask, check_siblings);
 		case T_WindowAgg:
-			{
-				const WindowAgg *wa = (const WindowAgg *) plan;
-
-				return !window_agg_may_raise(wa) && wa->runCondition == NIL &&
-					plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
-			}
 		case T_Agg:
-			{
-				const Agg *a = (const Agg *) plan;
-
-				return !cols_may_raise(plan->lefttree, a->numCols, a->grpColIdx, a->grpOperators) &&
-					plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
-			}
 		case T_Sort:
-			{
-				const Sort *s = (const Sort *) plan;
-
-				return !cols_may_raise(plan->lefttree, s->numCols, s->sortColIdx, s->sortOperators) &&
-					plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
-			}
 		case T_IncrementalSort:
-			{
-				const IncrementalSort *is = (const IncrementalSort *) plan;
-
-				return !cols_may_raise(plan->lefttree, is->sort.numCols, is->sort.sortColIdx, is->sort.sortOperators) &&
-					plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
-			}
 		case T_Unique:
-			{
-				const Unique *u = (const Unique *) plan;
-
-				return !cols_may_raise(plan->lefttree, u->numCols, u->uniqColIdx, u->uniqOperators) &&
-					plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
-			}
+		case T_GatherMerge:
+		case T_Memoize:
+			return !single_child_may_raise(w, plan, target_raise_mask) &&
+				plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
 		case T_Material:
 		case T_Hash:
 			return plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
@@ -868,8 +879,9 @@ sift_agg_fuse_cursor_exec(const EState *estate, int eflags)
 		(estate != NULL && agg_eflags_rescannable(estate->es_top_eflags)))
 		return true;
 	return PortalIsValid(ActivePortal) &&
+		(estate == NULL || (ActivePortal->queryDesc != NULL && ActivePortal->queryDesc->estate == estate)) &&
 		(ActivePortal->commandTag == CMDTAG_DECLARE_CURSOR ||
-		 (ActivePortal->cursorOptions & (CURSOR_OPT_SCROLL | CURSOR_OPT_HOLD |
+		 (ActivePortal->cursorOptions & (CURSOR_OPT_SCROLL | CURSOR_OPT_NO_SCROLL | CURSOR_OPT_HOLD |
 										 CURSOR_OPT_FAST_PLAN | CURSOR_OPT_BINARY)) != 0);
 }
 

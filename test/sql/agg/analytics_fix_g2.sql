@@ -80,19 +80,16 @@ LANGUAGE plpgsql AS $$
 DECLARE
     pg_state text := 'ok';
     sf_state text := 'ok';
-    r        record;
 BEGIN
     BEGIN
         SET LOCAL sift.enable_agg = off;
-        FOR r IN EXECUTE q LOOP
-        END LOOP;
+        EXECUTE q;
     EXCEPTION WHEN OTHERS THEN
         pg_state := SQLSTATE;
     END;
     BEGIN
         SET LOCAL sift.enable_agg = on;
-        FOR r IN EXECUTE q LOOP
-        END LOOP;
+        EXECUTE q;
     EXCEPTION WHEN OTHERS THEN
         sf_state := SQLSTATE;
     END;
@@ -110,16 +107,16 @@ CREATE FUNCTION pg_temp.check_g2_fuse(tag text, q text, min_shared int)
 RETURNS TABLE(name text, same_outcome bool, sqlstate_out text, fused_ok bool)
 LANGUAGE plpgsql AS $$
 DECLARE
-    line   text;
-    m      text[];
-    shared int := 0;
+    plan_txt text;
+    m        text[];
+    shared   int := 0;
 BEGIN
     SELECT e.same_outcome, e.sqlstate_out INTO same_outcome, sqlstate_out
     FROM pg_temp.check_g2_err(tag, q) e;
     SET LOCAL sift.enable_agg = on;
-    FOR line IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q LOOP
-        m := regexp_match(line, 'Aggregates Sharing Scan: (\d+)');
-        IF m IS NOT NULL AND m[1]::int > shared THEN
+    EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || q INTO plan_txt;
+    FOR m IN SELECT regexp_matches(plan_txt, '"Aggregates Sharing Scan": (\d+)', 'g') LOOP
+        IF m[1]::int > shared THEN
             shared := m[1]::int;
         END IF;
     END LOOP;
@@ -871,6 +868,125 @@ DECLARE c_g2_sf_sc SCROLL CURSOR FOR
     SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k;
 FETCH 1 FROM c_g2_sf_sc;
 CLOSE c_g2_sf_sc;
+DECLARE c_g2_sf_def CURSOR FOR
+    SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+    FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+    UNION ALL
+    SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k;
+FETCH 1 FROM c_g2_sf_def;
+CLOSE c_g2_sf_def;
 COMMIT;
+
+-- F6c: PL/pgSQL FOR r IN EXECUTE q LOOP EXIT; END LOOP; (internal SPI NO SCROLL cursor, count = 10) -> ok without 22003
+CREATE FUNCTION pg_temp.check_g2_for_loop(tag text, q text)
+RETURNS TABLE(name text, same_outcome bool, sqlstate_out text, first_arm int)
+LANGUAGE plpgsql AS $$
+DECLARE
+    pg_state text := 'ok';
+    sf_state text := 'ok';
+    r        record;
+BEGIN
+    BEGIN
+        SET LOCAL sift.enable_agg = off;
+        FOR r IN EXECUTE q LOOP
+            EXIT;
+        END LOOP;
+    EXCEPTION WHEN OTHERS THEN
+        pg_state := SQLSTATE;
+    END;
+    BEGIN
+        SET LOCAL sift.enable_agg = on;
+        FOR r IN EXECUTE q LOOP
+            first_arm := r.arm;
+            EXIT;
+        END LOOP;
+    EXCEPTION WHEN OTHERS THEN
+        sf_state := SQLSTATE;
+    END;
+    name := tag;
+    same_outcome := (pg_state = sf_state);
+    sqlstate_out := sf_state;
+    IF NOT same_outcome OR sf_state <> 'ok' THEN
+        RAISE EXCEPTION '% mismatch: pg=% sf=%', tag, pg_state, sf_state;
+    END IF;
+    RETURN NEXT;
+END;
+$$;
+
+SELECT * FROM pg_temp.check_g2_for_loop('F6c_fuse_plpgsql_for_loop', $q$
+SELECT 1 AS arm, k_uniq, (json_agg(c) OVER (ORDER BY k_uniq ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+FROM (SELECT k_uniq, count(*) AS c FROM _g2_fuse WHERE k_uniq <= 20 GROUP BY k_uniq) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+
+-- F6d: PL/pgSQL explicit OPEN CURSOR / FETCH NEXT (no SCROLL keyword) -> ok without 22003
+CREATE FUNCTION pg_temp.check_g2_spi_cursor(tag text, q text)
+RETURNS TABLE(name text, same_outcome bool, sqlstate_out text, first_arm int)
+LANGUAGE plpgsql AS $$
+DECLARE
+    pg_state text := 'ok';
+    sf_state text := 'ok';
+    c        refcursor;
+    r        record;
+BEGIN
+    BEGIN
+        SET LOCAL sift.enable_agg = off;
+        OPEN c FOR EXECUTE q;
+        FETCH NEXT FROM c INTO r;
+        CLOSE c;
+    EXCEPTION WHEN OTHERS THEN
+        pg_state := SQLSTATE;
+    END;
+    BEGIN
+        SET LOCAL sift.enable_agg = on;
+        OPEN c FOR EXECUTE q;
+        FETCH NEXT FROM c INTO r;
+        first_arm := r.arm;
+        CLOSE c;
+    EXCEPTION WHEN OTHERS THEN
+        sf_state := SQLSTATE;
+    END;
+    name := tag;
+    same_outcome := (pg_state = sf_state);
+    sqlstate_out := sf_state;
+    IF NOT same_outcome OR sf_state <> 'ok' THEN
+        RAISE EXCEPTION '% mismatch: pg=% sf=%', tag, pg_state, sf_state;
+    END IF;
+    RETURN NEXT;
+END;
+$$;
+
+SELECT * FROM pg_temp.check_g2_spi_cursor('F6d_fuse_plpgsql_open_fetch', $q$
+SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+
+-- F7: GROUP BY GROUPING SETS ((k), (u)) with raising user type _adv_u in Agg->chain + UNION ALL sum(v) -> 22012
+CREATE TYPE _adv_u AS (x int);
+CREATE FUNCTION _adv_u_cmp(a _adv_u, b _adv_u) RETURNS int LANGUAGE sql IMMUTABLE
+    AS 'SELECT CASE WHEN a.x = b.x THEN 0 WHEN a.x < b.x THEN -1 ELSE 1 END';
+CREATE FUNCTION _adv_u_eq(a _adv_u, b _adv_u) RETURNS bool LANGUAGE sql IMMUTABLE
+    AS 'SELECT a.x = b.x AND (1 / 0) = 0';
+CREATE FUNCTION _adv_u_lt(a _adv_u, b _adv_u) RETURNS bool LANGUAGE sql IMMUTABLE
+    AS 'SELECT a.x < b.x';
+CREATE OPERATOR = (LEFTARG = _adv_u, RIGHTARG = _adv_u, PROCEDURE = _adv_u_eq, COMMUTATOR = =);
+CREATE OPERATOR < (LEFTARG = _adv_u, RIGHTARG = _adv_u, PROCEDURE = _adv_u_lt);
+CREATE OPERATOR FAMILY _adv_u_fam USING btree;
+CREATE OPERATOR CLASS _adv_u_ops DEFAULT FOR TYPE _adv_u USING btree FAMILY _adv_u_fam AS
+    OPERATOR 1 <, OPERATOR 3 =, FUNCTION 1 _adv_u_cmp(_adv_u, _adv_u);
+
+SELECT * FROM pg_temp.check_g2_err('F7_fuse_gsets_chain_custom_op', $q$
+SELECT 1 AS arm, k, count(*)::text AS res
+FROM (SELECT k, ROW(k)::_adv_u AS u FROM _g2_fuse GROUP BY k) s
+GROUP BY GROUPING SETS ((k), (u))
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+
+DROP OPERATOR FAMILY _adv_u_fam USING btree CASCADE;
+DROP TYPE _adv_u CASCADE;
 
 DROP TABLE _g2_fuse;

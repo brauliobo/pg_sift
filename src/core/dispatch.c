@@ -21,6 +21,7 @@
 #include "utils/syscache.h"
 
 #include "agg/agg.h"
+#include "agg/fuse/fuse.h"
 #include "agg/refuse.h"
 #include "core/catalog.h"
 #include "core/compat.h"
@@ -341,7 +342,25 @@ static void
 entry_run(SIFT_RUN_PARAMS)
 {
 	if (sift_db_has_extension())
-		sift.run(SIFT_RUN_ARGS);
+	{
+		if (count != 0 || sift_agg_fuse_run_active())
+		{
+			SiftAggFuseRunScope fuse_run;
+
+			sift_agg_fuse_run_enter(&fuse_run, qd != NULL ? qd->estate : NULL, count != 0);
+			PG_TRY();
+			{
+				sift.run(SIFT_RUN_ARGS);
+			}
+			PG_FINALLY();
+			{
+				sift_agg_fuse_run_leave(&fuse_run);
+			}
+			PG_END_TRY();
+		}
+		else
+			sift.run(SIFT_RUN_ARGS);
+	}
 	else if (before.run)
 		before.run(SIFT_RUN_ARGS);
 	else

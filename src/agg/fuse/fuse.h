@@ -83,6 +83,19 @@ typedef struct SiftAggFuseReg
 extern uint64 sift_agg_fuse_parts_sig(const struct SiftAggSpec *spec, int nsources);
 extern bool sift_agg_fuse_same_parts(const struct SiftAggSpec *a, int na, const struct SiftAggSpec *b, int nb);
 
+typedef struct SiftAggFuseRunScope
+{
+	struct SiftAggFuseRunScope *prev;
+	const EState *estate;
+	bool		bounded;
+} SiftAggFuseRunScope;
+
+/* Track active bounded ExecutorRun (count != 0) per active EState */
+extern bool sift_agg_fuse_run_active(void);
+extern void sift_agg_fuse_run_enter(SiftAggFuseRunScope *scope, const EState *estate, bool bounded);
+extern void sift_agg_fuse_run_leave(const SiftAggFuseRunScope *scope);
+extern bool sift_agg_fuse_run_bounded(const EState *estate);
+
 /* The registry of the estate (made on first use, gone with the memory of the query) */
 extern SiftAggFuseReg *sift_agg_fuse_reg(EState *estate);
 
