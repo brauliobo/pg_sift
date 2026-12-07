@@ -786,3 +786,125 @@ RESET random_page_cost;
 RESET seq_page_cost;
 DROP TABLE _g2_facts;
 DROP DOMAIN g2_dom;
+-- =========================================================================
+-- SiftAggFuse + WindowAgg hazard parity checks (default cost GUCs)
+-- =========================================================================
+CREATE TABLE _g2_fuse (
+    id     int PRIMARY KEY,
+    k      int NOT NULL,
+    k_uniq int NOT NULL,
+    v      float8 NOT NULL,
+    pad    text NOT NULL
+) WITH (autovacuum_enabled = false);
+INSERT INTO _g2_fuse
+SELECT g,
+       ((g - 1) % 10) + 1,
+       g,
+       CASE WHEN g = 5000 OR ((g - 1) % 10) + 1 = 10 THEN 1e308::float8 ELSE 1.0::float8 END,
+       repeat('x', 200)
+FROM generate_series(1, 5000) g;
+CREATE INDEX _g2_fuse_ku ON _g2_fuse (k_uniq);
+CREATE INDEX _g2_fuse_col ON _g2_fuse USING sift_col (id, k, k_uniq, v) WITH (key_order = 'k_uniq');
+VACUUM (FREEZE, ANALYZE) _g2_fuse;
+-- F0: Safe WindowAgg + non-overflowing sum(v) control (must match PG)
+SELECT * FROM pg_temp.check_g2_err('F0_fuse_win_safe_ctrl', $q$
+SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING))::text AS res
+FROM (SELECT k, count(*) AS c FROM _g2_fuse WHERE k < 10 GROUP BY k) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse WHERE k < 10 GROUP BY k
+$q$);
+         name          | same_outcome | sqlstate_out 
+-----------------------+--------------+--------------
+ F0_fuse_win_safe_ctrl | t            | ok
+(1 row)
+
+-- F1: Negative RANGE offset sibling arm + overflowing sum(v) arm -> 22013
+SELECT * FROM pg_temp.check_g2_err('F1_fuse_win_range_neg_sibling', $q$
+SELECT 1 AS arm, k, (json_agg(c) OVER (ORDER BY k RANGE BETWEEN -1 PRECEDING AND CURRENT ROW))::text AS res
+FROM (SELECT k, count(*) AS c FROM _g2_fuse GROUP BY k) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+             name              | same_outcome | sqlstate_out 
+-------------------------------+--------------+--------------
+ F1_fuse_win_range_neg_sibling | t            | 22013
+(1 row)
+
+-- F2a: Negative ROWS offset above sum(v) arm + sibling arm -> 22013
+SELECT * FROM pg_temp.check_g2_err('F2a_fuse_win_rows_neg_above_sum', $q$
+SELECT 1 AS arm, k, count(*)::text AS res FROM _g2_fuse GROUP BY k
+UNION ALL
+SELECT 2 AS arm, k, (json_agg(s) OVER (ORDER BY k ROWS BETWEEN -1 PRECEDING AND CURRENT ROW))::text AS res
+FROM (SELECT k, sum(v) AS s FROM _g2_fuse GROUP BY k) sub
+$q$);
+              name               | same_outcome | sqlstate_out 
+---------------------------------+--------------+--------------
+ F2a_fuse_win_rows_neg_above_sum | t            | 22013
+(1 row)
+
+-- F2b: Raising ROWS offset (1/0) above sum(v) arm + sibling arm -> 22012
+SELECT * FROM pg_temp.check_g2_err('F2b_fuse_win_rows_div0_above_sum', $q$
+SELECT 1 AS arm, k, count(*)::text AS res FROM _g2_fuse GROUP BY k
+UNION ALL
+SELECT 2 AS arm, k, (json_agg(s) OVER (ORDER BY k ROWS BETWEEN (1 / 0) PRECEDING AND CURRENT ROW))::text AS res
+FROM (SELECT k, sum(v) AS s FROM _g2_fuse GROUP BY k) sub
+$q$);
+               name               | same_outcome | sqlstate_out 
+----------------------------------+--------------+--------------
+ F2b_fuse_win_rows_div0_above_sum | t            | 22012
+(1 row)
+
+-- F3a: WindowAgg runCondition sibling arm + overflowing sum(v) arm -> 22012
+SELECT * FROM pg_temp.check_g2_err('F3a_fuse_win_runcond_sibling', $q$
+SELECT 1 AS arm, k, res::text
+FROM (
+    SELECT k, json_agg(c) OVER (ORDER BY k) AS res, row_number() OVER (ORDER BY k) AS rn
+    FROM (SELECT k, count(*) AS c FROM _g2_fuse GROUP BY k) sub
+) w WHERE rn <= 1 / (SELECT count(*)::int FROM _g2_fuse WHERE false)
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+             name             | same_outcome | sqlstate_out 
+------------------------------+--------------+--------------
+ F3a_fuse_win_runcond_sibling | t            | 22012
+(1 row)
+
+-- F3b: WindowAgg runCondition (rn <= 1) above streaming sum(v) + sibling arm -> ok
+SELECT * FROM pg_temp.check_g2_err('F3b_fuse_win_runcond_above_sum', $q$
+SELECT 1 AS arm, k_uniq, res::text
+FROM (
+    SELECT k_uniq, json_agg(s) OVER (ORDER BY k_uniq) AS res, row_number() OVER (ORDER BY k_uniq) AS rn
+    FROM (SELECT k_uniq, sum(v) AS s FROM _g2_fuse GROUP BY k_uniq) sub
+) w WHERE rn <= 1
+UNION ALL
+SELECT 2 AS arm, k, count(*)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+              name              | same_outcome | sqlstate_out 
+--------------------------------+--------------+--------------
+ F3b_fuse_win_runcond_above_sum | t            | ok
+(1 row)
+
+-- F4: WindowAgg partOperators user equality raising sibling arm + sum(v) -> 22012
+CREATE TYPE _g2_u AS (x int);
+CREATE FUNCTION _g2_u_cmp(a _g2_u, b _g2_u) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT CASE WHEN a.x = b.x THEN 0 WHEN a.x < b.x THEN -1 ELSE 1 END';
+CREATE FUNCTION _g2_u_eq(a _g2_u, b _g2_u) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT a.x = b.x AND (1 / 0) = 0';
+CREATE FUNCTION _g2_u_lt(a _g2_u, b _g2_u) RETURNS bool LANGUAGE sql IMMUTABLE AS 'SELECT a.x < b.x';
+CREATE OPERATOR = (LEFTARG = _g2_u, RIGHTARG = _g2_u, PROCEDURE = _g2_u_eq, COMMUTATOR = =);
+CREATE OPERATOR < (LEFTARG = _g2_u, RIGHTARG = _g2_u, PROCEDURE = _g2_u_lt);
+CREATE OPERATOR FAMILY _g2_u_fam USING btree;
+CREATE OPERATOR CLASS _g2_u_ops DEFAULT FOR TYPE _g2_u USING btree FAMILY _g2_u_fam AS
+    OPERATOR 1 <, OPERATOR 3 =, FUNCTION 1 _g2_u_cmp(_g2_u, _g2_u);
+SELECT * FROM pg_temp.check_g2_err('F4_fuse_win_partop_sibling', $q$
+SELECT 1 AS arm, k, (json_agg(c) OVER (PARTITION BY ROW(k)::_g2_u))::text AS res
+FROM (SELECT k, count(*) AS c FROM _g2_fuse GROUP BY k) s
+UNION ALL
+SELECT 2 AS arm, k, sum(v)::text AS res FROM _g2_fuse GROUP BY k
+$q$);
+            name            | same_outcome | sqlstate_out 
+----------------------------+--------------+--------------
+ F4_fuse_win_partop_sibling | t            | 22012
+(1 row)
+
+DROP OPERATOR FAMILY _g2_u_fam USING btree CASCADE;
+DROP TYPE _g2_u CASCADE;
+DROP TABLE _g2_fuse;

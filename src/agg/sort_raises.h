@@ -20,6 +20,8 @@ extern bool agg_aggref_raises(const Aggref *a);
 extern bool agg_aggref_trans_raises(const Aggref *a);
 /* The window function may raise for its input: json_agg on a safe JSON value type, or agg_fn_raises(winfnoid) */
 extern bool agg_winfunc_raises(const WindowFunc *w);
+/* A window frame offset may raise: any but a constant ROWS or GROUPS count of 0 or more (a NULL, a negative count, a RANGE offset NaN or negative) */
+extern bool agg_window_frame_raises(int frameOptions, const Node *startOffset, const Node *endOffset);
 /* A window, grouping, DISTINCT, ORDER BY or set operation of the query may raise: by its comparison, or a frame offset out of range */
 extern bool agg_query_sorts_raise(const Query *q);
 

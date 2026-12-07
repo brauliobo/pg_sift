@@ -9,10 +9,14 @@
 #include "catalog/pg_aggregate_d.h"
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
 #include "nodes/plannodes.h"
 #include "optimizer/clauses.h"
+#include "parser/parsetree.h"
 #include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
 
+#include "agg/call_raises.h"
 #include "agg/ext.h"
 #include "agg/expr/pg.h"
 #include "agg/fuse/keys.h"
@@ -397,6 +401,43 @@ two_level_priv_may_raise(const CustomScan *cs, uint8 target_raise_mask)
 }
 
 static bool
+win_op_raises(Oid op)
+{
+	Oid			fn;
+
+	return !OidIsValid(op) || op >= FirstNormalObjectId ||
+		!OidIsValid(fn = get_opcode(op)) || fn >= FirstNormalObjectId;
+}
+
+static bool
+win_cols_may_raise(const Plan *child, int ncols, const AttrNumber *col_idx, const Oid *ops)
+{
+	if (ncols <= 0)
+		return false;
+	if (child == NULL || col_idx == NULL || ops == NULL)
+		return true;
+	for (int i = 0; i < ncols; i++)
+	{
+		const TargetEntry *tle = get_tle_by_resno(child->targetlist, col_idx[i]);
+
+		if (tle == NULL || win_op_raises(ops[i]) ||
+			agg_type_user_compared(exprType((const Node *) tle->expr)))
+			return true;
+	}
+	return false;
+}
+
+static bool
+window_agg_may_raise(const WindowAgg *wa)
+{
+	return agg_window_frame_raises(wa->frameOptions, wa->startOffset, wa->endOffset) ||
+		OidIsValid(wa->startInRangeFunc) || OidIsValid(wa->endInRangeFunc) ||
+		wa->runCondition != NIL ||
+		win_cols_may_raise(wa->plan.lefttree, wa->partNumCols, wa->partColIdx, wa->partOperators) ||
+		win_cols_may_raise(wa->plan.lefttree, wa->ordNumCols, wa->ordColIdx, wa->ordOperators);
+}
+
+static bool
 plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 {
 	EState	   *estate = w->estate;
@@ -459,6 +500,10 @@ plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask)
 					return true;
 				break;
 			}
+		case T_WindowAgg:
+			if (window_agg_may_raise((const WindowAgg *) plan))
+				return true;
+			break;
 		case T_SubqueryScan:
 			if (plan_may_raise(w, ((const SubqueryScan *) plan)->subplan, target_raise_mask))
 				return true;
@@ -550,8 +595,14 @@ plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 		case T_SubqueryScan:
 			return plan_exec_unconditional(w, ((const SubqueryScan *) plan)->subplan, target,
 										   target_raise_mask, check_siblings);
-		case T_Agg:
 		case T_WindowAgg:
+			{
+				const WindowAgg *wa = (const WindowAgg *) plan;
+
+				return !window_agg_may_raise(wa) && wa->runCondition == NIL &&
+					plan_exec_unconditional(w, plan->lefttree, target, target_raise_mask, check_siblings);
+			}
+		case T_Agg:
 		case T_Sort:
 		case T_Unique:
 		case T_Material:

@@ -17,11 +17,11 @@
 #include "agg/sort_raises.h"
 
 /* a frame offset of a window that may raise: any but a constant ROWS or GROUPS count of 0 or more (a NULL, a negative count, a RANGE offset NaN or negative) */
-static bool
-frame_raises(const WindowClause *wc)
+bool
+agg_window_frame_raises(int frameOptions, const Node *startOffset, const Node *endOffset)
 {
-	return (wc->startOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->startOffset, 0, PG_INT64_MAX, false))) ||
-		(wc->endOffset != NULL && ((wc->frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(wc->endOffset, 0, PG_INT64_MAX, false)));
+	return (startOffset != NULL && ((frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(unconstify(Node *, startOffset), 0, PG_INT64_MAX, false))) ||
+		(endOffset != NULL && ((frameOptions & FRAMEOPTION_RANGE) || !agg_int_const_in(unconstify(Node *, endOffset), 0, PG_INT64_MAX, false)));
 }
 
 /* a builtin scalar type (of a domain too), or a builtin range of one: not a user's, a record or an array, whose functions run those of its members */
@@ -79,7 +79,8 @@ bool
 agg_query_sorts_raise(const Query *q)
 {
 	foreach_node(WindowClause, wc, q->windowClause)
-		if (frame_raises(wc) || agg_sort_raises(wc->partitionClause, q->targetList) || agg_sort_raises(wc->orderClause, q->targetList))
+		if (agg_window_frame_raises(wc->frameOptions, wc->startOffset, wc->endOffset) ||
+			agg_sort_raises(wc->partitionClause, q->targetList) || agg_sort_raises(wc->orderClause, q->targetList))
 			return true;
 	return agg_sort_raises(q->groupClause, q->targetList) || agg_sort_raises(q->distinctClause, q->targetList) || agg_sort_raises(q->sortClause, q->targetList) ||
 		set_op_sorts_raise(q->setOperations);
