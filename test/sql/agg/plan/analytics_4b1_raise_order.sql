@@ -216,6 +216,86 @@ SELECT * FROM check_case('4B-1B_agg_cast_left_lat', $$
   GROUP BY f.id, f.entity_id, e.kind
 $$);
 
+-- 4B-1A superset + mixed paths: PG keeps both Parallel Seq Scan (sorted) and parameterized Bitmap Heap Scan (total),
+-- and sf_rels {entities, entity_clusters} is a superset of req {entities}.
+SAVEPOINT sp_superset;
+SET LOCAL max_parallel_workers_per_gather = 2;
+SET LOCAL parallel_setup_cost = 0;
+SET LOCAL min_parallel_table_scan_size = 0;
+SET LOCAL parallel_tuple_cost = 150;
+SET LOCAL random_page_cost = 6;
+SET LOCAL enable_indexscan = off;
+
+SELECT * FROM check_case('4B-1A_superset_mixed_paths', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES
+      ('cur',  daterange('2025-07-01', '2026-06-30', '[]')),
+      ('prev', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, range)
+  )
+  SELECT p.period, e.kind, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val,
+         count(DISTINCT f.id) AS n
+  FROM facts f
+  JOIN entities e ON e.id = f.entity_id
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, e.kind, split_part(r.key, '_', 1)
+  ORDER BY p.period, e.kind, cat
+$$);
+
+UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 14;
+SELECT * FROM check_case('4B-1A_superset_outside_cut', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES ('cur', daterange('2025-07-01', '2026-06-30', '[]'))) AS p(period, range)
+  )
+  SELECT p.period, e.kind, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val,
+         count(DISTINCT f.id) AS n
+  FROM facts f
+  JOIN entities e ON e.id = f.entity_id
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, e.kind, split_part(r.key, '_', 1)
+$$);
+
+-- Soundness: when PG's cheapest total path is unparameterized Parallel Seq Scan (alongside parameterized sorted),
+-- Sift MUST refuse single:join so outside-cut 22P02 matches PG instead of being suppressed by star filter.
+SET LOCAL parallel_tuple_cost = 0.01;
+SET LOCAL random_page_cost = 4;
+SET LOCAL enable_indexscan = on;
+SELECT id, parity_ok, why_used, why_slug, outcome FROM check_case('4B-1A_unparam_total_sound', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES
+      ('cur',  daterange('2025-07-01', '2026-06-30', '[]')),
+      ('prev', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, range)
+  )
+  SELECT p.period, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val,
+         count(DISTINCT f.id) AS n
+  FROM facts f
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, split_part(r.key, '_', 1)
+$$);
+ROLLBACK TO SAVEPOINT sp_superset;
+
 -- Soundness 1: malformed JSONB float8 OUTSIDE cluster 99 MUST NOT raise (matches PG) and uses facts_col
 UPDATE facts SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;
 SELECT * FROM check_case('4B-1_sound_outside_cut', $$
@@ -285,6 +365,36 @@ SELECT * FROM check_case('4B-1_sound_inside_cut_err', $$
     AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (99))
     AND ((f.doc ->> 'overall')::float8 = 10)
 $$);
+
+SAVEPOINT sp_inside;
+SET LOCAL max_parallel_workers_per_gather = 2;
+SET LOCAL parallel_setup_cost = 0;
+SET LOCAL min_parallel_table_scan_size = 0;
+SET LOCAL parallel_tuple_cost = 150;
+SET LOCAL random_page_cost = 6;
+SET LOCAL enable_indexscan = off;
+SELECT * FROM check_case('4B-1A_superset_inside_err', $$
+  WITH periods AS (
+    SELECT * FROM (VALUES
+      ('cur',  daterange('2025-07-01', '2026-06-30', '[]')),
+      ('prev', daterange('2024-07-01', '2025-06-30', '[]'))
+    ) AS p(period, range)
+  )
+  SELECT p.period, e.kind, split_part(r.key, '_', 1) AS cat,
+         round(avg((r.value #>> '{}')::float8)::numeric, 4) AS val,
+         count(DISTINCT f.id) AS n
+  FROM facts f
+  JOIN entities e ON e.id = f.entity_id
+  JOIN periods p ON f.event_date <@ p.range
+  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
+  WHERE f.deleted_at IS NULL
+    AND ((f.event_date >= '2025-07-01' AND f.event_date <= '2026-06-30')
+      OR (f.event_date >= '2024-07-01' AND f.event_date <= '2025-06-30'))
+    AND f.entity_id IN (SELECT entity_id FROM entity_clusters WHERE deleted_at IS NULL AND cluster_id IN (1))
+    AND ((f.doc ->> 'overall')::float8 = 10)
+  GROUP BY p.period, e.kind, split_part(r.key, '_', 1)
+$$);
+ROLLBACK TO SAVEPOINT sp_inside;
 
 -- Format 1 parity (outside cut, inside cut, and aggregate cast)
 UPDATE facts_f1 SET doc = '{"overall":"bad_num","metric_a":8}'::jsonb WHERE id = 4;

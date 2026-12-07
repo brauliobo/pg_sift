@@ -214,32 +214,19 @@ whole_input(Path *p)
 		return ((SiftSortedUniquePath *) p)->subpath;
 	switch (nodeTag(p))
 	{
-		case T_AggPath:
-			return ((AggPath *) p)->subpath;
-		case T_GroupPath:
-			return ((GroupPath *) p)->subpath;
-		case T_GroupingSetsPath:
-			return ((GroupingSetsPath *) p)->subpath;
-		case T_WindowAggPath:
-			return ((WindowAggPath *) p)->subpath;
-		case T_SortPath:
-			return ((SortPath *) p)->subpath;
-		case T_IncrementalSortPath:
-			return ((IncrementalSortPath *) p)->spath.subpath;
-		case T_ProjectionPath:
-			return ((ProjectionPath *) p)->subpath;
-		case T_ProjectSetPath:
-			return ((ProjectSetPath *) p)->subpath;
-		case T_MaterialPath:
-			return ((MaterialPath *) p)->subpath;
-		case T_UniquePath:
-			return ((UniquePath *) p)->subpath;
-		case T_GatherPath:
-			return ((GatherPath *) p)->subpath;
-		case T_GatherMergePath:
-			return ((GatherMergePath *) p)->subpath;
-		default:
-			return NULL;
+		case T_AggPath: return ((AggPath *) p)->subpath;
+		case T_GroupPath: return ((GroupPath *) p)->subpath;
+		case T_GroupingSetsPath: return ((GroupingSetsPath *) p)->subpath;
+		case T_WindowAggPath: return ((WindowAggPath *) p)->subpath;
+		case T_SortPath: return ((SortPath *) p)->subpath;
+		case T_IncrementalSortPath: return ((IncrementalSortPath *) p)->spath.subpath;
+		case T_ProjectionPath: return ((ProjectionPath *) p)->subpath;
+		case T_ProjectSetPath: return ((ProjectSetPath *) p)->subpath;
+		case T_MaterialPath: return ((MaterialPath *) p)->subpath;
+		case T_UniquePath: return ((UniquePath *) p)->subpath;
+		case T_GatherPath: return ((GatherPath *) p)->subpath;
+		case T_GatherMergePath: return ((GatherMergePath *) p)->subpath;
+		default: return NULL;
 	}
 }
 
@@ -267,11 +254,17 @@ merge_sorts_outer(const MergePath *m)
 	return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0;
 }
 
-/* a side of a join read in full, or one the join stops reading early or rescans for each row of the other side */
-static Relids
-side_cut(PlannerInfo *root, Path *side, bool whole)
+/* true when join p reads all rows of its outer (or inner) side */
+static bool
+join_side_whole(const Path *p, bool outer)
 {
-	return whole ? cut_rels(root, side) : rels_of(side);
+	const JoinPath *jp = (const JoinPath *) p;
+	const JoinType jt = jp->jointype;
+
+	if (outer)
+		return !IsA(p, MergePath) || merge_sorts_outer((const MergePath *) p) || jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI;
+	return IsA(p, HashPath) || (IsA(p, MergePath) ? ((const MergePath *) p)->innersortkeys != NIL || jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI :
+								!jp->inner_unique && jt != JOIN_SEMI && jt != JOIN_ANTI);
 }
 
 /*
@@ -300,13 +293,9 @@ cut_rels(PlannerInfo *root, Path *p)
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
 		const JoinPath *jp = (JoinPath *) p;
-		const JoinType jt = jp->jointype;
-		const bool	merge = IsA(p, MergePath);
-		const bool	outer_whole = !merge || merge_sorts_outer((MergePath *) p) || jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI;
-		const bool	inner_whole = IsA(p, HashPath) || (merge ? ((MergePath *) p)->innersortkeys != NIL || jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI :
-														!jp->inner_unique && jt != JOIN_SEMI && jt != JOIN_ANTI);
 
-		return bms_join(side_cut(root, jp->outerjoinpath, outer_whole), side_cut(root, jp->innerjoinpath, inner_whole));
+		return bms_join(join_side_whole(p, true) ? cut_rels(root, jp->outerjoinpath) : rels_of(jp->outerjoinpath),
+						join_side_whole(p, false) ? cut_rels(root, jp->innerjoinpath) : rels_of(jp->innerjoinpath));
 	}
 	return IS_UPPER_REL(p->parent) ? bms_copy(root->all_baserels) : rels_of(p);
 }
@@ -318,9 +307,7 @@ cut_rels(PlannerInfo *root, Path *p)
 static List *
 own_paths(PlannerInfo *root, RelOptInfo *out)
 {
-	Path	   *total = NULL,
-			   *startup = NULL,
-			   *part = NULL;
+	Path	   *total = NULL, *startup = NULL, *part = NULL;
 	List	   *sorted = NIL;
 	double		fraction = root->tuple_fraction;
 
@@ -536,9 +523,9 @@ star_filter_covers_cut(const AggPlan *p, const SiftAggJoinShape *sh, Relids *sf_
 	return true;
 }
 
-/* True if path p only places fact_relid in cut via a parameterized single-rel scan, with identical ppi_req_outer across all occurrences. */
+/* True if path p only places fact_relid in cut via parameterized single-rel scans whose outer relids are a non-empty subset of sf_rels. */
 static bool
-fact_cut_params(PlannerInfo *root, Path *p, Index fact_relid, Relids *req, bool *seen_param, bool *seen_unparam)
+fact_cut_params(PlannerInfo *root, Path *p, Index fact_relid, Relids sf_rels, bool *seen_param, bool *seen_unparam)
 {
 	Path	   *in = whole_input(p);
 
@@ -548,16 +535,14 @@ fact_cut_params(PlannerInfo *root, Path *p, Index fact_relid, Relids *req, bool 
 	{
 		if (!bms_is_member(fact_relid, rels_of(p)))
 			return true;
-		if (bms_membership(rels_of(p)) != BMS_SINGLETON)
+		if (bms_membership(rels_of(p)) != BMS_SINGLETON || bms_is_empty(p->param_info->ppi_req_outer) ||
+			!bms_is_subset(p->param_info->ppi_req_outer, sf_rels))
 			return false;
-		if (*seen_param && !bms_equal(*req, p->param_info->ppi_req_outer))
-			return false;
-		*req = p->param_info->ppi_req_outer;
 		*seen_param = true;
 		return true;
 	}
 	if (in != NULL)
-		return fact_cut_params(root, in, fact_relid, req, seen_param, seen_unparam);
+		return fact_cut_params(root, in, fact_relid, sf_rels, seen_param, seen_unparam);
 	if (scan_path(p))
 	{
 		if (bms_is_member(fact_relid, rels_of(p)))
@@ -567,42 +552,62 @@ fact_cut_params(PlannerInfo *root, Path *p, Index fact_relid, Relids *req, bool 
 	if (IsA(p, AppendPath) || IsA(p, MergeAppendPath))
 	{
 		foreach_ptr(Path, sub, IsA(p, AppendPath) ? ((AppendPath *) p)->subpaths : ((MergeAppendPath *) p)->subpaths)
-			if (!fact_cut_params(root, sub, fact_relid, req, seen_param, seen_unparam))
+			if (!fact_cut_params(root, sub, fact_relid, sf_rels, seen_param, seen_unparam))
 				return false;
 		return true;
 	}
 	if (IsA(p, NestPath) || IsA(p, HashPath) || IsA(p, MergePath))
 	{
 		const JoinPath *jp = (JoinPath *) p;
-		const JoinType jt = jp->jointype;
-		const bool	merge = IsA(p, MergePath);
-		const bool	outer_whole = !merge || merge_sorts_outer((MergePath *) p) || jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI;
-		const bool	inner_whole = IsA(p, HashPath) || (merge ? ((MergePath *) p)->innersortkeys != NIL || jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI :
-														!jp->inner_unique && jt != JOIN_SEMI && jt != JOIN_ANTI);
 
-		if ((!outer_whole && bms_is_member(fact_relid, rels_of(jp->outerjoinpath))) ||
-			(!inner_whole && bms_is_member(fact_relid, rels_of(jp->innerjoinpath))))
+		if ((!join_side_whole(p, true) && bms_is_member(fact_relid, rels_of(jp->outerjoinpath))) ||
+			(!join_side_whole(p, false) && bms_is_member(fact_relid, rels_of(jp->innerjoinpath))))
 			return false;
-		return fact_cut_params(root, jp->outerjoinpath, fact_relid, req, seen_param, seen_unparam) &&
-			fact_cut_params(root, jp->innerjoinpath, fact_relid, req, seen_param, seen_unparam);
+		return fact_cut_params(root, jp->outerjoinpath, fact_relid, sf_rels, seen_param, seen_unparam) &&
+			fact_cut_params(root, jp->innerjoinpath, fact_relid, sf_rels, seen_param, seen_unparam);
 	}
 	return !IS_UPPER_REL(p->parent) && !bms_is_member(fact_relid, rels_of(p));
 }
 
 static bool
+sorted_beaten(PlannerInfo *root, RelOptInfo *out, const Path *s, List *param)
+{
+	foreach_ptr(Path, q, param)
+		if (q->total_cost * 1.02 <= s->total_cost && (q->parallel_safe || !s->parallel_safe || !out->consider_parallel) &&
+			(pathkeys_contained_in(s->pathkeys, q->pathkeys) ||
+			 ((root->window_pathkeys == NIL || pathkeys_contained_in(root->window_pathkeys, q->pathkeys)) &&
+			  (root->distinct_pathkeys == NIL || pathkeys_contained_in(root->distinct_pathkeys, q->pathkeys)) &&
+			  (root->sort_pathkeys == NIL || pathkeys_contained_in(root->sort_pathkeys, q->pathkeys)) &&
+			  (root->query_pathkeys == NIL || pathkeys_contained_in(root->query_pathkeys, q->pathkeys)))))
+			return true;
+	return false;
+}
+
+static bool
 cut_param_rels_match(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids sf_rels)
 {
-	List	   *paths = own_paths(root, out);
-	Relids		req = NULL;
-	bool		seen_param = false,
-				seen_unparam = false;
+	List	   *paths = own_paths(root, out), *param = NIL, *unparam = NIL;
 
 	if (paths == NIL || bms_is_empty(sf_rels))
 		return false;
 	foreach_ptr(Path, path, paths)
-		if (!fact_cut_params(root, path, fact_relid, &req, &seen_param, &seen_unparam))
+	{
+		bool		p = false, u = false;
+
+		if (!fact_cut_params(root, path, fact_relid, sf_rels, &p, &u) || (p && u) || (path == (Path *) linitial(paths) && (!p || u)))
 			return false;
-	return seen_param && !seen_unparam && bms_equal(req, sf_rels);
+		if (u)
+			unparam = lappend(unparam, path);
+		else if (p)
+			param = lappend(param, path);
+	}
+	if (unparam != NIL && (root->parse->limitCount != NULL || root->tuple_fraction > 0.0))
+		return false;
+	if (root->window_pathkeys != NIL || root->distinct_pathkeys != NIL || root->sort_pathkeys != NIL || root->query_pathkeys != NIL)
+		foreach_ptr(Path, s, unparam)
+			if (!sorted_beaten(root, out, s, param))
+				return false;
+	return param != NIL;
 }
 
 static bool
@@ -611,9 +616,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	PlannerInfo *root = p->root;
 	RelOptInfo *out = p->out;
 	const RelOptInfo *fact = sh->fact;
-	bool		nontest = false,
-				tests = false,
-				where_test = false;
+	bool		nontest = false, tests = false, where_test = false;
 	SiftAggEmptyReads reads = SAGG_EMPTY_NONE;
 
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
@@ -681,14 +684,10 @@ scanned_exprs(RangeTblEntry *rte)
 {
 	switch (rte->rtekind)
 	{
-		case RTE_VALUES:
-			return (Node *) rte->values_lists;
-		case RTE_FUNCTION:
-			return (Node *) rte->functions;
-		case RTE_CTE:
-			return (Node *) rte;
-		default:
-			return NULL;
+		case RTE_VALUES: return (Node *) rte->values_lists;
+		case RTE_FUNCTION: return (Node *) rte->functions;
+		case RTE_CTE: return (Node *) rte;
+		default: return NULL;
 	}
 }
 
@@ -723,8 +722,7 @@ user_btree_pair(Oid opf, Oid lt, Oid rt)
 	HeapTuple	tup = SearchSysCache1(OPFAMILYOID, ObjectIdGetDatum(opf));
 	const bool	btree = HeapTupleIsValid(tup) && ((Form_pg_opfamily) GETSTRUCT(tup))->opfmethod == BTREE_AM_OID;
 	const Oid	eq = btree ? get_opfamily_member(opf, lt, rt, BTEqualStrategyNumber) : InvalidOid;
-	Oid			lhash = InvalidOid,
-				rhash = InvalidOid;
+	Oid			lhash = InvalidOid, rhash = InvalidOid;
 
 	if (HeapTupleIsValid(tup))
 		ReleaseSysCache(tup);
