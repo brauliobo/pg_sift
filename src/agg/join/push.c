@@ -8,10 +8,13 @@
 #include "access/table.h"
 #include "access/stratnum.h"
 #include "access/transam.h"
+#include "access/xact.h"
 #include "catalog/pg_am_d.h"
 #include "catalog/pg_opfamily_d.h"
 #include "catalog/pg_type_d.h"
 #include "commands/explain.h"
+#include "common/int.h"
+#include "datatype/timestamp.h"
 #include "executor/executor.h"
 #include "executor/nodeIndexscan.h"
 #include "miscadmin.h"
@@ -25,12 +28,15 @@
 #include "parser/parsetree.h"
 #include "utils/selfuncs.h"
 #include "utils/array.h"
+#include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/spccache.h"
+#include "utils/timestamp.h"
 #include "utils/typcache.h"
 
 #include "agg/plan_id.h"
+#include "agg/int_bounds.h"
 #include "agg/safety.h"
 #include "agg/agg.h"
 #include "agg/plan/int.h"
@@ -451,6 +457,93 @@ price_probes(PlannerInfo *root, const PushJoin *j, RelOptInfo *input_rel, RelOpt
 	sift_agg_charge_probes(j->fact, sift_agg_skew_charge(root, j->fact, j->fact_attno, j->dim, input_rel->rows), &charged, out);
 }
 
+/* True when n is now()/current_timestamp +/- bounded interval that stays strictly inside valid timestamptz range. */
+static bool
+safe_now_ts_op(PlannerInfo *root, const Node *n, TimestampTz *out)
+{
+	Oid			fid = InvalidOid;
+	List	   *args = NIL;
+	const Node *ts_arg = NULL;
+	Node	   *iv_arg = NULL;
+	TimestampTz now_ts;
+	int64		iv_lo,
+				iv_hi,
+				lo,
+				hi;
+	const int64 margin = INT64CONST(3650) * USECS_PER_DAY;
+	bool		ok = false,
+				ts_ok = false;
+
+	if (IsA(n, OpExpr))
+		fid = get_opcode(((const OpExpr *) n)->opno), args = ((const OpExpr *) n)->args;
+	else if (IsA(n, FuncExpr))
+		fid = ((const FuncExpr *) n)->funcid, args = ((const FuncExpr *) n)->args;
+	if (list_length(args) == 2 &&
+		(fid == F_TIMESTAMPTZ_PL_INTERVAL || fid == F_TIMESTAMPTZ_MI_INTERVAL || fid == F_INTERVAL_PL_TIMESTAMPTZ))
+	{
+		ts_arg = fid == F_INTERVAL_PL_TIMESTAMPTZ ? lsecond(args) : linitial(args);
+		iv_arg = fid == F_INTERVAL_PL_TIMESTAMPTZ ? linitial(args) : lsecond(args);
+		while (ts_arg != NULL && IsA(ts_arg, RelabelType))
+			ts_arg = (const Node *) ((const RelabelType *) ts_arg)->arg;
+		if (ts_arg != NULL && IsA(ts_arg, FuncExpr))
+		{
+			const FuncExpr *f = (const FuncExpr *) ts_arg;
+
+			ts_ok = f->args == NIL && (f->funcid == F_NOW || f->funcid == F_TRANSACTION_TIMESTAMP || f->funcid == F_STATEMENT_TIMESTAMP);
+		}
+		else if (ts_arg != NULL && IsA(ts_arg, SQLValueFunction))
+			ts_ok = ((const SQLValueFunction *) ts_arg)->op == SVFOP_CURRENT_TIMESTAMP;
+	}
+	if (ts_ok && IsTransactionState() && !TIMESTAMP_NOT_FINITE((now_ts = GetCurrentTransactionStartTimestamp())) &&
+		agg_interval_day_bounds(iv_arg, root->parse->rtable, list_make1(root->parse), &iv_lo, &iv_hi))
+	{
+		if (fid == F_TIMESTAMPTZ_MI_INTERVAL)
+		{
+			const int64 t = -iv_hi;
+
+			iv_hi = -iv_lo;
+			iv_lo = t;
+		}
+		ok = iv_lo >= -365000 && iv_hi <= 365000 &&
+			!pg_add_s64_overflow(now_ts, iv_lo * USECS_PER_DAY, &lo) && !pg_sub_s64_overflow(lo, margin, &lo) &&
+			!pg_add_s64_overflow(now_ts, iv_hi * USECS_PER_DAY, &hi) && !pg_add_s64_overflow(hi, margin, &hi) &&
+			lo >= MIN_TIMESTAMP && hi < END_TIMESTAMP;
+		if (ok)
+			*out = now_ts;
+	}
+	return ok;
+}
+
+static Node *
+strip_safe_now_mutator(Node *n, PlannerInfo *root)
+{
+	TimestampTz ts;
+
+	if (n == NULL)
+		return NULL;
+	if (safe_now_ts_op(root, n, &ts))
+	{
+		int16		typlen;
+		bool		typbyval;
+
+		get_typlenbyval(TIMESTAMPTZOID, &typlen, &typbyval);
+		return (Node *) makeConst(TIMESTAMPTZOID, -1, InvalidOid, typlen, TimestampTzGetDatum(ts), false, typbyval);
+	}
+	return expression_tree_mutator(n, strip_safe_now_mutator, root);
+}
+
+static bool
+fact_rinfos_may_raise(PlannerInfo *root, const List *rinfos)
+{
+	bool		raises = false;
+
+	foreach_node(RestrictInfo, ri, rinfos)
+		if (!raises && !ri->pseudoconstant && agg_planned_expr_may_raise(root, (Node *) ri->clause) &&
+			agg_planned_expr_may_raise(root, strip_safe_now_mutator((Node *) ri->clause, root)))
+			raises = true;
+	return raises;
+}
+
 void
 sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out, void *extra)
 {
@@ -466,7 +559,7 @@ sift_agg_join_push_paths(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *o
 	{
 		PushJoin	j = {.fact = root->simple_rel_array[swap ? b : a],.dim = root->simple_rel_array[swap ? a : b],.rows = input_rel->rows};
 
-		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || sift_agg_reads_other_score(root, j.fact->relid) || agg_rinfos_may_raise(j.fact->baserestrictinfo) || !sift_agg_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
+		if (j.fact == NULL || j.dim == NULL || !plain_table(root, j.fact) || sift_agg_reads_other_score(root, j.fact->relid) || fact_rinfos_may_raise(root, j.fact->baserestrictinfo) || !sift_agg_push_small_side(root, j.dim) || !find_join(root, &j) || !(j.semi ? semi_inner(&j) : dim_unique(&j)))
 			continue;
 		j.dim_path = sift_agg_dim_path(root, j.fact, j.dim, j.semi ? SAGG_J_SEMI_EQUI : SAGG_J_INNER_EQUI, 1, &j.fact_attno, (const Var *const *) &j.dim_var);
 		price_probes(root, &j, input_rel, out);

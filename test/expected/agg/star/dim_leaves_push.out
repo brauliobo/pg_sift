@@ -250,7 +250,7 @@ FROM (VALUES
    label    | same | star | leaves_used | bypassed 
 ------------+------+------+-------------+----------
  proj_safe  | t    | t    | t           | t
- where_safe | t    | t    | f           | f
+ where_safe | t    | t    | t           | t
 (2 rows)
 
 DO $$
