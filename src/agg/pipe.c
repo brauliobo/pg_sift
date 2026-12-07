@@ -100,14 +100,23 @@ cond_dims(const SiftAggExt *x, const Expr *e)
 	return n;
 }
 
+/* main dimensions traversed by stage()/finish(): test_dims (>= nmain) are probed per element in unnest/test.c, not by the pipe */
+static inline int
+pipe_stop_dim(const SiftAggPipe *p)
+{
+	return p->spec->ext != NULL && !p->spec->ext->elem.semi ? p->spec->ext->nmain : p->ndims;
+}
+
 /* SiftAggPipe.resid_below: the conditions of the join run in the order of the joins PostgreSQL tests them at (sift_agg_join_seed_resid) */
 static void
 resid_levels(SiftAggPipe *p, const SiftAggExt *x)
 {
-	for (int d = 0; d < p->ndims; d++)
+	const int	nd = pipe_stop_dim(p);
+
+	for (int d = 0; d < nd; d++)
 		if (sift_star_preserves_dim(x->dim[d].mode))
 			return;
-	for (int d = 0; d < p->ndims; d++)
+	for (int d = 0; d < nd; d++)
 		foreach_ptr(Expr, e, x->resid)
 		{
 			if (cond_dims(x, e) > d)
@@ -185,12 +194,14 @@ sift_agg_pipe_new(MemoryContext cx, const SiftAggSpec *spec, SiftAggGroup *group
 	p->argvec = MemoryContextAlloc(cx, Max(sift_agg_spec_nvec(spec), 1) * sizeof(SiftVec *));
 	p->resid = sift_agg_resid_new(cx, x);
 	resid_levels(p, x);
-	for (int d = 0; d < p->ndims; d++)
+	const int	stop_dim = pipe_stop_dim(p);
+
+	for (int d = 0; d < stop_dim; d++)
 		for (int k = 0; k < x->dim[d].nkeys; k++)
 			if (x->dim[d].kx[k] > 0)
 				p->kexpr[d][k] = sift_agg_key_expr_new(cx, NULL, x, list_nth(x->kexpr, x->dim[d].kx[k] - 1));
 	p->semi_slot = -1;
-	p->pass_dim = p->ndims;
+	p->pass_dim = stop_dim;
 	p->pre_dim = -1;
 	p->gate = &no_gate;
 	p->match = MemoryContextAlloc(cx, SIFT_VEC_LEN * sizeof(uint32));
@@ -764,7 +775,7 @@ stage(SiftAggPipe *p, int d, SiftAggPipeBatch *b)
 	SiftBatchSel *bs = b->bs;
 	const SiftStarDim *dim;
 	const uint32 *match;
-	const int	stop_dim = p->spec->ext != NULL && !p->spec->ext->elem.semi ? p->spec->ext->nmain : p->ndims;
+	const int	stop_dim = pipe_stop_dim(p);
 
 	if (bs->n_active == 0)
 		return;
@@ -977,7 +988,9 @@ sift_agg_pipe_unmatched(SiftAggPipe *p, int d, const SiftStarDim *dim)
 void
 sift_agg_pipe_finish(SiftAggPipe *p)
 {
-	for (int d = 0; d < p->ndims; d++)
+	const int	stop_dim = pipe_stop_dim(p);
+
+	for (int d = 0; d < stop_dim; d++)
 		if (p->dim[d]->matched != NULL && !((p->held >> d) & 1))
 			sift_agg_pipe_unmatched(p, d, p->dim[d]);
 	sift_agg_resid_free(p->resid);
