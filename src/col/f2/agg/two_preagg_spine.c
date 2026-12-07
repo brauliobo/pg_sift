@@ -23,6 +23,7 @@
 static SiftVecType
 outer_key_vec_type(Oid typid)
 {
+	typid = getBaseType(typid);
 	if (!sift_agg_type_native(typid))
 		return SVEC_DATUM;
 	switch (sift_agg_class(typid))
@@ -43,19 +44,20 @@ outer_key_vec_type(Oid typid)
 void
 two_preagg_alloc_key_vec(TwoPreaggCtx *ctx, int i, Oid typid)
 {
-	const SiftVecType vt = outer_key_vec_type(typid);
+	const Oid	base = getBaseType(typid);
+	const SiftVecType vt = outer_key_vec_type(base);
 	const bool	datum = vt == SVEC_DATUM;
 	int16		typlen = 0;
 	bool		typbyval = false;
 
 	if (datum)
-		get_typlenbyval(typid, &typlen, &typbyval);
+		get_typlenbyval(base, &typlen, &typbyval);
 	ctx->kv_buf[i] = (SiftVec) {
 		.data = MemoryContextAllocAligned(CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
 		.valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
 		.dense = true,
 		.type = vt,
-		.typid = datum ? typid : InvalidOid,
+		.typid = datum ? base : InvalidOid,
 		.typlen = datum ? typlen : 0,
 		.typbyval = datum && typbyval
 	};
@@ -356,14 +358,15 @@ put_i_vec(SiftVec *v, uint32 n, int64 x)
 }
 
 static void
-put_datum_to_vec(SiftVec *v, uint32 n, Datum d)
+put_datum_to_vec(SiftVec *v, uint32 n, Oid typid, Datum d)
 {
+	typid = getBaseType(typid);
 	if (v->type == SVEC_STRVIEW)
 		sift_agg_result_put(TEXTOID, v->data, n, datumCopy(d, false, -1));
 	else if (v->type == SVEC_I32)
-		((int32 *) v->data)[n] = DatumGetInt32(d);
+		((int32 *) v->data)[n] = typid == INT2OID ? (int32) DatumGetInt16(d) : DatumGetInt32(d);
 	else if (v->type == SVEC_F64)
-		((double *) v->data)[n] = DatumGetFloat8(d);
+		((double *) v->data)[n] = typid == FLOAT4OID ? (double) DatumGetFloat4(d) : DatumGetFloat8(d);
 	else if (v->type == SVEC_BOOL)
 		((uint8 *) v->data)[n] = DatumGetBool(d);
 	else if (v->type == SVEC_DATUM)
@@ -486,7 +489,7 @@ two_preagg_put_ext_keys(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftP
 					ctx->sp.spine_cx->ecxt_outertuple = sp_slot;
 					d = ExecEvalExpr(ctx->sp.spine_expr[i], ctx->sp.spine_cx, &isnull);
 					if (!isnull)
-						put_datum_to_vec(v, n, d);
+						put_datum_to_vec(v, n, ctx->outer_spec->key[i].typid, d);
 					ResetExprContext(ctx->sp.spine_cx);
 					MemoryContextSwitchTo(old);
 				}

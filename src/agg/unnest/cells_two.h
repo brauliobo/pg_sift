@@ -66,6 +66,7 @@ extern bool sift_agg_two_ext_plan_f2(const SiftAggSpec *outer, const List *outer
 									 const SiftAggSpec *inner, const List *sub_tlist,
 									 const List *inner_tlist, int id_attno,
 									 bool allow_vqual, bool allow_month,
-									 const List *spine_cell_keys, SiftTwoExtPlan *out);
+									 const List *spine_cell_keys, const List *spine_join_keys,
+									 SiftTwoExtPlan *out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_TWO_H */

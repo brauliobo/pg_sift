@@ -590,6 +590,225 @@ DROP TABLE cluster_names_nd;
 
 DROP TABLE facts_10c2_mp;
 
+-- Adversarial bug regression table (bugs 1..5 on F2 and F1)
+CREATE TABLE facts_10c2_bugs (
+    id bigint PRIMARY KEY,
+    entity_id bigint NOT NULL,
+    event_date date NOT NULL,
+    deleted_at timestamptz,
+    items jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO facts_10c2_bugs
+SELECT
+    g,
+    1 + ((g - 1) % 20) AS entity_id,
+    CASE WHEN g % 2 = 0
+         THEN DATE '2025-07-01' + ((g * 7) % 360)
+         ELSE DATE '2024-07-01' + ((g * 7) % 360)
+    END AS event_date,
+    CASE WHEN g % 100 = 0 THEN TIMESTAMPTZ '2026-01-15 00:00:00Z' ELSE NULL END AS deleted_at,
+    CASE
+        WHEN g % 2 = 1 THEN format(
+            '{"entries":[{"cat":"cat_b","code":%s,"score":%s,"weight":%s},{"cat":"cat_b","code":%s,"score":%s,"weight":%s}]}',
+            (ARRAY[-2, 1, 2])[1 + (g % 3)],
+            (ARRAY['4.0', '7.0', '8.5'])[1 + (g % 3)],
+            (ARRAY['3.0', '5.0'])[1 + (g % 2)],
+            (ARRAY[1, 2, -2])[1 + (g % 3)],
+            (ARRAY['5.0', '8.0', '9.0'])[1 + ((g + 1) % 3)],
+            (ARRAY['2.0', '6.0'])[1 + ((g + 1) % 2)]
+        )::jsonb
+        WHEN 1 + ((g - 1) % 20) >= 15 AND g % 6 = 0 THEN '{"entries":[{"cat":"cat_a","code":-2,"score":5.0,"weight":1.0},{"cat":"cat_a","code":1,"score":null,"weight":99.0}]}'::jsonb
+        WHEN 1 + ((g - 1) % 20) >= 15 AND g % 6 = 2 THEN '{"entries":[{"cat":"cat_a","code":-2,"score":7.5,"weight":null},{"cat":"cat_a","code":2,"score":null,"weight":88.0}]}'::jsonb
+        ELSE '{"entries":[{"cat":"cat_a","code":-2,"score":8.5,"weight":2.0},{"cat":"cat_a","code":1,"score":9.0,"weight":4.0}]}'::jsonb
+    END AS items
+FROM generate_series(1, 12288) g;
+
+VACUUM (FREEZE, ANALYZE) facts_10c2_bugs;
+
+CREATE INDEX facts_10c2_bugs_col ON facts_10c2_bugs USING sift_col (
+    id, entity_id, event_date, deleted_at, items
+) WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'items.entries[]{cat astext, code int8, score float8, weight float8}',
+    buckets = 'items.entries[].score: [6.0, 8.0]'
+);
+
+CREATE TABLE facts_10c2_code (
+    id bigint PRIMARY KEY,
+    entity_id bigint NOT NULL,
+    event_date date NOT NULL,
+    deleted_at timestamptz,
+    items jsonb NOT NULL
+) WITH (autovacuum_enabled = false);
+
+INSERT INTO facts_10c2_code
+SELECT
+    g,
+    1 + ((g - 1) % 20) AS entity_id,
+    CASE WHEN g % 2 = 0
+         THEN DATE '2025-07-01' + ((g * 7) % 360)
+         ELSE DATE '2024-07-01' + ((g * 7) % 360)
+    END AS event_date,
+    CASE WHEN g % 100 = 0 THEN TIMESTAMPTZ '2026-01-15 00:00:00Z' ELSE NULL END AS deleted_at,
+    format(
+        '{"entries":[{"code":%s,"score":%s},{"code":%s,"score":%s}]}',
+        (ARRAY[-2, 1, 2])[1 + (g % 3)],
+        (ARRAY['5.0', '7.0', '8.5'])[1 + (g % 3)],
+        (ARRAY[1, -2, 2])[1 + ((g + 1) % 3)],
+        (ARRAY['4.0', '8.0', '9.0'])[1 + ((g + 1) % 3)]
+    )::jsonb AS items
+FROM generate_series(1, 12288) g;
+
+VACUUM (FREEZE, ANALYZE) facts_10c2_code;
+
+CREATE INDEX facts_10c2_code_col ON facts_10c2_code USING sift_col (
+    id, entity_id, event_date, deleted_at, items
+) WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'items.entries[]{code int8, score float8}',
+    buckets = 'items.entries[].score: [6.0, 8.0]'
+);
+
+CREATE FUNCTION c10c2_bug_suite(prefix text)
+RETURNS TABLE(test_name text, parity_ok bool, two_preagg int)
+LANGUAGE plpgsql AS $$
+BEGIN
+    -- Bug 1: elem_where filters out all cells for spine row 'only_b' -> LEFT JOIN must keep 'only_b'
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug1_elem_where_spine_only_b', $q$
+WITH periods(period, rng) AS (
+    VALUES ('only_a', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('only_b', daterange('2024-07-01', '2025-06-30', '[]'))
+),
+all_dates(period) AS (SELECT period FROM periods),
+mapped AS (
+    SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.score) AS score, count(f.id) AS total_cnt
+    FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(cat text, score float8)
+    WHERE f.deleted_at IS NULL AND e.cat = 'cat_a' AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, p.period
+)
+SELECT d.period, round(avg(m.score)::numeric, 6), coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.period
+$q$);
+
+    -- Bug 2a: duplicate spine join keys must not over-count COUNT(DISTINCT m.id)
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug2a_dup_spine_keys', $q$
+WITH periods(period, rng) AS (
+    VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('prev',    daterange('2024-07-01', '2025-06-30', '[]'))
+),
+all_dates(period) AS (VALUES ('current'), ('current'), ('prev'), ('empty')),
+mapped AS (
+    SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.score) AS score, count(f.id) AS total_cnt
+    FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(score float8)
+    WHERE f.deleted_at IS NULL AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, p.period
+)
+SELECT d.period, round(avg(m.score)::numeric, 6), coalesce(sum(m.total_cnt), 0),
+       count(DISTINCT m.id), count(DISTINCT m.id) FILTER (WHERE m.score >= 8.0)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.period
+$q$);
+
+    -- Bug 2b: overlapping periods with spine join key omitted from outer GROUP BY
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug2b_overlap_no_outer_period', $q$
+WITH periods(period, rng) AS (
+    VALUES ('p1', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('p2', daterange('2025-10-01', '2026-06-30', '[]'))
+),
+all_dates(period, tag) AS (SELECT period, 'all'::text FROM periods),
+mapped AS (
+    SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.score) AS score, count(f.id) AS total_cnt
+    FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(score float8)
+    WHERE f.deleted_at IS NULL AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, p.period
+)
+SELECT d.tag, coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id), count(DISTINCT m.id) FILTER (WHERE m.score >= 8.0)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.tag
+$q$);
+
+    -- Bug 2c: lookup_dim multiplicity omitted from outer GROUP BY
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug2c_lookup_omitted', $q$
+WITH periods(period, rng) AS (
+    VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('prev',    daterange('2024-07-01', '2025-06-30', '[]'))
+),
+all_dates(period, cid) AS (SELECT period, c FROM periods, (VALUES (1::bigint), (2::bigint)) AS cs(c)),
+mapped AS (
+    SELECT f.id, f.entity_id, ec.cluster_id, p.period AS bucket_period, avg(e.score) AS score, count(f.id) AS total_cnt
+    FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng
+    JOIN entity_clusters ec ON ec.entity_id = f.entity_id AND ec.deleted_at IS NULL
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(score float8)
+    WHERE f.deleted_at IS NULL AND ec.cluster_id IN (1, 2) AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, ec.cluster_id, p.period
+)
+SELECT d.period, coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id), count(DISTINCT m.id) FILTER (WHERE m.score >= 8.0)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period AND m.cluster_id = d.cid GROUP BY d.period
+$q$);
+
+    -- Bug 3: mixed-element WHERE e.score IS NOT NULL over weight + count(m.avg_w) (STWO_AGG_FACT_NONNULL)
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug3_mixed_nn_weight', $q$
+WITH periods(period, rng) AS (
+    VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('prev',    daterange('2024-07-01', '2025-06-30', '[]'))
+),
+all_dates(period) AS (SELECT period FROM periods),
+mapped AS (
+    SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.weight) AS avg_w, avg(e.score) AS score, count(f.id) AS total_cnt
+    FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(score float8, weight float8)
+    WHERE f.deleted_at IS NULL AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, p.period
+)
+SELECT d.period, round(avg(m.avg_w)::numeric, 6), count(m.avg_w),
+       round(avg(m.score)::numeric, 6), coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.period
+$q$);
+
+    -- Bug 4: companion cube int8 filter WHERE e.code = -2 (not conflated with -2 dict-miss sentinel)
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug4_comp_int8_neg2', $q$
+WITH periods(period, rng) AS (
+    VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('prev',    daterange('2024-07-01', '2025-06-30', '[]'))
+),
+all_dates(period) AS (SELECT period FROM periods),
+mapped AS (
+    SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.score) AS score,
+           count(f.id) FILTER (WHERE e.code = -2) AS neg2_cnt, count(f.id) AS total_cnt
+    FROM facts_10c2_code f JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(code int8, score float8)
+    WHERE f.deleted_at IS NULL AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, p.period
+)
+SELECT d.period, round(avg(m.score)::numeric, 6), coalesce(sum(m.neg2_cnt), 0), coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.period
+$q$);
+
+    -- Bug 5: FLOAT4OID (1.5::real) and INT2OID ((-3)::int2) spine keys
+    RETURN QUERY SELECT * FROM c10c2_check(prefix || '_bug5_float4_int2_spine', $q$
+WITH periods(period, rng) AS (
+    VALUES ('current', daterange('2025-07-01', '2026-06-30', '[]')),
+           ('prev',    daterange('2024-07-01', '2025-06-30', '[]'))
+),
+all_dates(period, rkey, skey) AS (
+    VALUES ('current', 1.5::real, (-3)::int2), ('prev', 2.25::real, 7::int2), ('empty', (-0.5)::real, (-1)::int2)
+),
+mapped AS (
+    SELECT f.id, f.entity_id, p.period AS bucket_period, avg(e.score) AS score, count(f.id) AS total_cnt
+    FROM facts_10c2_bugs f JOIN periods p ON f.event_date <@ p.rng
+    CROSS JOIN LATERAL jsonb_to_recordset(f.items -> 'entries') AS e(score float8)
+    WHERE f.deleted_at IS NULL AND e.score IS NOT NULL
+    GROUP BY f.id, f.entity_id, p.period
+)
+SELECT d.rkey, d.skey, d.period, round(avg(m.score)::numeric, 6), coalesce(sum(m.total_cnt), 0), count(DISTINCT m.id)
+FROM all_dates d LEFT JOIN mapped m ON m.bucket_period = d.period GROUP BY d.rkey, d.skey, d.period
+$q$);
+END $$;
+
+SELECT * FROM c10c2_bug_suite('T2');
+
 -- Exact PG parity on Format 1 index as well
 DROP INDEX facts_10c2_col;
 SET sift.test_create_format1 = on;
@@ -712,8 +931,26 @@ LEFT JOIN mapped m ON m.bucket_period = d.period
 GROUP BY d.period
 $q$);
 
-DROP TABLE facts_10c2, entity_clusters;
-DROP FUNCTION c10c2_check(text, text);
+DROP INDEX facts_10c2_bugs_col, facts_10c2_code_col;
+CREATE INDEX facts_10c2_bugs_col_f1 ON facts_10c2_bugs USING sift_col (
+    id, entity_id, event_date, deleted_at, items
+) WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'items.entries[]{cat astext, code int8, score float8, weight float8}',
+    buckets = 'items.entries[].score: [6.0, 8.0]'
+);
+CREATE INDEX facts_10c2_code_col_f1 ON facts_10c2_code USING sift_col (
+    id, entity_id, event_date, deleted_at, items
+) WITH (
+    key_order = 'entity_id, event_date',
+    paths = 'items.entries[]{code int8, score float8}',
+    buckets = 'items.entries[].score: [6.0, 8.0]'
+);
+
+SELECT * FROM c10c2_bug_suite('F1');
+
+DROP TABLE facts_10c2, facts_10c2_bugs, facts_10c2_code, entity_clusters;
+DROP FUNCTION c10c2_check(text, text), c10c2_bug_suite(text);
 DROP EXTENSION pg_sift_test;
 RESET sift.async_maintenance;
 RESET sift.test_create_format1;

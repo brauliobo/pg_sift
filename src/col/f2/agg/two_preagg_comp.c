@@ -139,9 +139,13 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 		pb->comp_is_str = is_str;
 		for (int j = 0; j < ctx->outer_spec->naggs; j++)
 			if (ext->agg_fclause[j] > 0)
+			{
+				if (ctx->sp.filter_is_str[j] != is_str)
+					return false;
 				pb->filter_code[j] = is_str
 					? find_dict_code(pd, ctx->sp.filter_str[j], ctx->sp.filter_len[j])
 					: ctx->sp.filter_int[j];
+			}
 	}
 	return true;
 }
@@ -233,28 +237,24 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 		return false;
 	if (pb->nn_meas >= 0)
 	{
-		bool		need_nn_facts = false,
-					need_nn_elems = false;
+		bool		need_nn_elems = false;
 
 		for (int j = 0; j < ctx->plan->naggs; j++)
 		{
 			const uint8 src = ctx->plan->agg[j].src;
 
-			need_nn_facts |= (src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && ctx->plan->agg[j].has_bin)) &&
+			need_nn_elems |= (src == STWO_AGG_BIN_COUNT || (src == STWO_AGG_DIST_ATTR && ctx->plan->agg[j].has_bin)) &&
 				cd->bin_meas != pb->nn_meas + 1;
-			need_nn_facts |= src == STWO_AGG_FACT_AVG && pb->meas[j] != pb->nn_meas;
-			need_nn_elems |= (src == STWO_AGG_ELEM_SUM || src == STWO_AGG_ELEM_SUM_AVG ||
+			need_nn_elems |= (src == STWO_AGG_FACT_AVG || src == STWO_AGG_FACT_NONNULL ||
+							  src == STWO_AGG_ELEM_SUM || src == STWO_AGG_ELEM_SUM_AVG ||
 							  src == STWO_AGG_ELEM_MINMAX || src == STWO_AGG_ELEM_CNT_COL) && pb->meas[j] != pb->nn_meas;
 			need_nn_elems |= src == STWO_AGG_DIST_ATTR && pb->dist_mode[j] == DIST_SRC_LIST && cd->bin_meas != pb->nn_meas + 1;
 		}
-		for (uint32 c = 0; (need_nn_facts || need_nn_elems) && c < gran->ncells; c++)
+		for (uint32 c = 0; need_nn_elems && c < gran->ncells; c++)
 		{
 			const SiftPreaggGroupHdr *grp = sift_pag_group(cd, gran->cells, c);
 
-			if (grp->row_count == 0)
-				continue;
-			if ((need_nn_facts && sift_pag_fact_meas(cd, grp, pb->nn_meas)->count_nonnull != *sift_pag_fact_count(cd, grp)) ||
-				(need_nn_elems && sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count))
+			if (grp->row_count > 0 && sift_pag_measure(cd, grp, pb->nn_meas)->count_nonnull != grp->row_count)
 				return false;
 		}
 	}
@@ -285,10 +285,14 @@ two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 			{
 				uint32		nm = nmatch;
 
-				if (ctx->use_month_cells &&
-					!sift_agg_preagg_month_cell_matches(rdim, (int32) grp->keys[pb->eb.range_month_dim],
-														true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
-					return false;
+				if (ctx->use_month_cells)
+				{
+					if (pb->eb.range_month_dim >= 0 && ((grp->dim_null_mask >> pb->eb.range_month_dim) & 1))
+						continue;
+					if (!sift_agg_preagg_month_cell_matches(rdim, (int32) grp->keys[pb->eb.range_month_dim],
+															true, ctx->rpay, ctx->outer_spec->nkeys, ctx->match_rows, &nm))
+						return false;
+				}
 				for (uint32 p = 0; p < nm; p++)
 				{
 					bool		isnull = false;
@@ -361,7 +365,7 @@ two_preagg_comp_count(const TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp, in
 	const int64 fval = pb->filter_code[agg];
 	uint32		at;
 
-	if (fval == -2 || ctx->comp_ix.slots == NULL)
+	if ((pb->comp_is_str && fval == -2) || ctx->comp_ix.slots == NULL)
 		return 0;
 	at = (uint32) comp_hash(cd, grp->dim_null_mask, grp->keys, fval) & ctx->comp_ix.mask;
 	for (; ctx->comp_ix.slots[at] >= 0; at = (at + 1) & ctx->comp_ix.mask)

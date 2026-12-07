@@ -18,6 +18,7 @@ extern TwoHash *sift_two_hash_new(List *dim, PlanState *ps, ExprContext *econtex
 extern void sift_two_hash_close(TwoHash *h);
 extern bool sift_two_hash_left(const TwoHash *h);
 extern bool sift_two_hash_spilled(const TwoHash *h);
+extern bool sift_two_hash_unique_keys(const TwoHash *h);
 extern void sift_two_hash_put_cell(TwoHash *h, TupleTableSlot *cell);
 extern void sift_two_hash_join_spilled(TwoHash *h, TupleDesc cell_desc, SiftTwoPairFn emit, void *arg);
 /* the rows the cell equals and the other conditions of the join hold for, one at a time into the spine's slot (NULL after the last) */

@@ -344,6 +344,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 	SubqueryScanState *sub = NULL;
 	List	   *sub_tlist = NIL;
 	List	   *spine_cell_keys = NIL;
+	List	   *spine_join_keys = NIL;
 	CustomScanState *css;
 	SiftAggState *ist;
 	SiftTwoExtPlan plan;
@@ -365,6 +366,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		if (lfourth(ops_list) != NIL)
 			return false;
 		spine_cell_keys = (List *) lsecond(dm);
+		spine_join_keys = (List *) lthird(dm);
 	}
 	arm = linitial(st->arms);
 	if (IsA(arm, SubqueryScanState))
@@ -389,7 +391,7 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 		if (ist->sources[k].ops == NULL || ist->sources[k].ops->jsonb == NULL || ist->sources[k].ops->jsonb->unnest_two_level == NULL)
 			return false;
 	if (!sift_agg_two_ext_plan_f2(st->spec, st->inputs, ist->spec, sub_tlist, css->ss.ps.plan->targetlist,
-								  st->id_attno, true, true, spine_cell_keys, &plan))
+								  st->id_attno, true, true, spine_cell_keys, spine_join_keys, &plan))
 		return false;
 	for (int j = 0; j < plan.base.naggs; j++)
 		if (plan.base.agg[j].src == STWO_AGG_DIST_ATTR && st->spec->agg[j].arg.typid == NUMERICOID)
@@ -413,13 +415,22 @@ two_run_preagg(TwoState *st, EState *estate, TwoFold **fold_out)
 			*fold_out = fold;
 			return true;
 		}
+		if (plan.base.rewrite_dist_id != 0 && !sift_two_hash_unique_keys(hash))
+		{
+			sift_two_hash_close(hash);
+			ExecReScan(linitial(st->css.custom_ps));
+			return false;
+		}
 		plan.spine_hash = hash;
 		plan.arm_desc = ExecGetResultType(arm);
 	}
 	if (!arm_star_open(ist))
 	{
 		if (hash != NULL)
+		{
 			sift_two_hash_close(hash);
+			ExecReScan(linitial(st->css.custom_ps));
+		}
 		return false;
 	}
 	outer_spec = MemoryContextAlloc(st->gcx, sizeof(SiftAggSpec));

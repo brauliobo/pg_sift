@@ -38,6 +38,7 @@ struct TwoHash
 	ExprState **cell_key;
 	ExprState **spine_key;
 	FmgrInfo   *eq;
+	FmgrInfo   *spine_eq;
 	FmgrInfo   *cell_hash;
 	FmgrInfo   *spine_hash;
 	Oid		   *coll;
@@ -48,6 +49,7 @@ struct TwoHash
 	bool	   *cell_byval;
 	bool		left;
 	bool		allow_spill;
+	bool		unique_keys;
 	ExprState  *match;			/* the other conditions of the join (NULL: none) */
 	ExprContext *econtext;
 	TupleTableSlot *slot;		/* the spine's tuple */
@@ -113,6 +115,7 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 	h->cell_key = palloc(h->nkeys * sizeof(ExprState *));
 	h->spine_key = palloc(h->nkeys * sizeof(ExprState *));
 	h->eq = palloc(h->nkeys * sizeof(FmgrInfo));
+	h->spine_eq = palloc(h->nkeys * sizeof(FmgrInfo));
 	h->cell_hash = palloc(h->nkeys * sizeof(FmgrInfo));
 	h->spine_hash = palloc(h->nkeys * sizeof(FmgrInfo));
 	h->coll = palloc(h->nkeys * sizeof(Oid));
@@ -127,13 +130,18 @@ init_keys(TwoHash *h, List *cell_keys, List *spine_keys, List *ops, List *colls,
 	{
 		const Oid	op = list_nth_oid(ops, k);
 		Oid			lhs,
-					rhs;
+					rhs,
+					rhs_eq = InvalidOid;
 
 		h->cell_key[k] = ExecInitExpr(list_nth(cell_keys, k), NULL);
 		h->spine_key[k] = ExecInitExpr(list_nth(spine_keys, k), NULL);
 		get_typlenbyval(exprType(list_nth(spine_keys, k)), &h->key_len[k], &h->key_byval[k]);
 		get_typlenbyval(exprType(list_nth(cell_keys, k)), &h->cell_len[k], &h->cell_byval[k]);
 		fmgr_info(get_opcode(op), &h->eq[k]);
+		if (get_compatible_hash_operators(op, NULL, &rhs_eq))
+			fmgr_info(get_opcode(rhs_eq), &h->spine_eq[k]);
+		else
+			h->spine_eq[k].fn_oid = InvalidOid;
 		SIFT_INVARIANT(get_op_hash_functions(op, &lhs, &rhs), "an equality of the spine of a two-level aggregate has no hash function");
 		fmgr_info(lhs, &h->cell_hash[k]);
 		fmgr_info(rhs, &h->spine_hash[k]);
@@ -244,19 +252,46 @@ add_row(TwoHash *h, TupleTableSlot *s, int64 *cap, uint64 budget, const PlanStat
 	ResetExprContext(h->econtext);
 }
 
+static bool
+spine_rows_eq(const TwoHash *h, const HashRow *r0, const HashRow *r1)
+{
+	if (r0->hash != r1->hash)
+		return false;
+	for (int k = 0; k < h->nkeys; k++)
+	{
+		if (r0->isnull[k] || r1->isnull[k])
+		{
+			if (!(h->null_safe[k] && r0->isnull[k] && r1->isnull[k]))
+				return false;
+			continue;
+		}
+		if (!OidIsValid(h->spine_eq[k].fn_oid))
+			return true;
+		if (!DatumGetBool(FunctionCall2Coll(&h->spine_eq[k], h->coll[k], r0->key[k], r1->key[k])))
+			return false;
+	}
+	return true;
+}
+
 static void
 build_buckets(TwoHash *h)
 {
 	const uint64 nb = pg_nextpower2_64((uint64) Max(h->nrows, (int64) 1) * 2);
 
 	h->mask = nb - 1;
+	h->unique_keys = true;
 	/* check-memory: allow bounded by work_mem budget */
 	h->bucket = MemoryContextAllocHuge(h->rows_cx, (Size) nb * sizeof(*h->bucket));
 	memset(h->bucket, -1, (Size) nb * sizeof(*h->bucket));
 	for (int64 i = 0; i < h->nrows; i++)
 	{
-		h->row[i].next = h->bucket[h->row[i].hash & h->mask];
-		h->bucket[h->row[i].hash & h->mask] = i;
+		const uint64 b = h->row[i].hash & h->mask;
+
+		for (int64 j = h->bucket[b]; h->unique_keys && j >= 0; j = h->row[j].next)
+			if (spine_rows_eq(h, &h->row[i], &h->row[j]))
+				h->unique_keys = false;
+		h->row[i].next = h->bucket[b];
+		h->bucket[b] = i;
 	}
 	h->at = -1;
 }
@@ -309,6 +344,12 @@ bool
 sift_two_hash_spilled(const TwoHash *h)
 {
 	return h->spill != NULL;
+}
+
+bool
+sift_two_hash_unique_keys(const TwoHash *h)
+{
+	return h->spill == NULL && h->unique_keys;
 }
 
 void

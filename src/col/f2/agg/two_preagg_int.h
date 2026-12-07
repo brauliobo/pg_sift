@@ -46,7 +46,7 @@ typedef struct TwoPartBind
 	int			comp_nn_meas;
 	int			comp_dim_map[SIFT_PREAGG_MAX_DIMS];
 	bool		comp_is_str;
-	int64		filter_code[SIFT_TWO_CELLS_MAX_AGGS];	/* -1: unused, -2: absent from dict */
+	int64		filter_code[SIFT_TWO_CELLS_MAX_AGGS];	/* -1: unused, -2: absent from dict when comp_is_str */
 	int			meas[SIFT_TWO_CELLS_MAX_AGGS];
 	uint8		dist_mode[SIFT_TWO_CELLS_MAX_AGGS];
 	int			dist[SIFT_TWO_CELLS_MAX_AGGS];

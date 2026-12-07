@@ -453,20 +453,13 @@ cell_acc(const TwoPreaggCtx *ctx, const SiftPreaggCubeDesc *cd, const SiftPreagg
 static void
 prep_batch_sel(TwoPreaggCtx *ctx, uint32 n, SiftBatchSel *bs)
 {
-	memset(ctx->keep, 0, sizeof(ctx->keep));
-	if (ctx->eev != NULL)
-		sift_agg_elem_eval(ctx->eev, ctx->ev, 0, n, NULL, ctx->keep);
-	else
-		for (uint32 i = 0; i < n; i++)
-			ctx->keep[i >> 6] |= UINT64CONST(1) << (i & 63);
 	for (int c = 0; c < ctx->u->nel; c++)
 		ctx->ev[c].len = (uint16) n;
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		ctx->keyvec[i]->len = (uint16) n;
-	*bs = (SiftBatchSel) {.n_raw = (uint16) n};
+	*bs = (SiftBatchSel) {.n_raw = (uint16) n,.n_active = (uint16) n,.all_active = true};
 	for (uint32 w = 0; w < (n + 63) / 64; w++)
-		bs->n_active += (uint16) sift_pc64(bs->mask[w] = ctx->keep[w]);
-	bs->all_active = bs->n_active == n;
+		bs->mask[w] = w + 1 < (n + 63) / 64 || (n & 63) == 0 ? ~UINT64CONST(0) : (UINT64CONST(1) << (n & 63)) - 1;
 }
 
 static void
@@ -493,13 +486,39 @@ emit_dist(TwoPreaggCtx *ctx, int agg, uint32 n)
 }
 
 static bool
-cell_passes(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
+elem_where_passes(TwoPreaggCtx *ctx, const SiftPreaggGroupHdr *grp)
+{
+	SiftVec		ev1[SIFT_AGG_XELEM_COLS] = {0};
+	SiftStrView buf1[SIFT_AGG_XELEM_COLS] = {0};
+	uint64		valid1[SIFT_AGG_XELEM_COLS] = {0};
+	uint64		keep[SIFT_VEC_WORDS] = {0};
+
+	for (uint64 m = ctx->eev_cols; m != 0; m &= m - 1)
+	{
+		const int	c = pg_rightmost_one_pos64(m);
+		const int	d = ctx->pb.cdim[c];
+
+		ev1[c] = (SiftVec) {.data = &buf1[c],.valid = &valid1[c],.len = 1,.dense = true,.type = ctx->ev[c].type};
+		if (!((grp->dim_null_mask >> d) & 1))
+		{
+			sift_agg_preagg_dict_str_vec(&ev1[c], &ctx->pb.dict[d], grp->keys[d], 0);
+			valid1[c] = 1;
+		}
+	}
+	sift_agg_elem_eval(ctx->eev, ev1, 0, 1, NULL, keep);
+	return (keep[0] & 1) != 0;
+}
+
+static bool
+cell_passes(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, const SiftPreaggGroupHdr *grp)
 {
 	if (!sift_agg_preagg_elem_cell_passes(o, ctx->u->ps.pred, ctx->u->ps.npred, cd, ctx->pb.dict, grp,
 										  &ctx->pb.pbind, &ctx->pb.eb, ctx->psets, ctx->pb.key_dim,
 										  ctx->pb.is_list, ctx->use_vq_cells))
 		return false;
-	return ctx->pb.nn_meas < 0 || sift_pag_fact_meas(cd, grp, ctx->pb.nn_meas)->count_nonnull > 0;
+	if (ctx->pb.nn_meas >= 0 && sift_pag_fact_meas(cd, grp, ctx->pb.nn_meas)->count_nonnull == 0)
+		return false;
+	return ctx->eev == NULL || elem_where_passes(ctx, grp);
 }
 
 static bool
