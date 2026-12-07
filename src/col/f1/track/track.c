@@ -726,7 +726,7 @@ trackable(Relation heap, Relation index)
 	{
 		AttrNumber	hatt = index->rd_index->indkey.values[r->rowkey_attno - 1];
 
-		if (hatt <= 0 || !TupleDescAttr(RelationGetDescr(heap), hatt - 1)->attnotnull || !OidIsValid(sift_col_row_key_unique(heap, hatt)))
+		if (!sift_col_row_key_notnull(heap, hatt) || !OidIsValid(sift_col_row_key_unique(heap, hatt)))
 			return false;
 	}
 	return sift_col_track_deaf(heap) == NULL;

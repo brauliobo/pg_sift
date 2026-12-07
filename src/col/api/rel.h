@@ -60,6 +60,7 @@ extern bool sift_col_track_on(Relation index);
 extern Oid	sift_col_repack_origin(Relation rel);
 extern void sift_col_row_key_check(Relation index);
 extern void sift_col_row_key_prepare(Relation heap, Relation index);
+extern bool sift_col_row_key_notnull(Relation heap, AttrNumber att);
 extern Oid sift_col_row_key_unique(Relation heap, AttrNumber att);
 extern AttrNumber sift_col_row_key_attno(Relation index, Relation rel);
 extern AttrNumber sift_col_index_attno_in(Relation index, int att, Relation rel);

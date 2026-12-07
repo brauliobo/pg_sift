@@ -108,6 +108,38 @@ SELECT * FROM report('after null update', 2);
 DELETE FROM dim_ref WHERE ref_id IS NULL;
 SELECT * FROM report('after null delete', 2);
 
+\pset format unaligned
+ALTER TABLE dim_ref ALTER COLUMN ref_id SET NOT NULL;
+SELECT heap_free FROM sift.col_tracking('dim_ref_col');
+SET sift.agg_force = on;
+SELECT engaged('SELECT count(*) FROM dim_ref') AS sift_scan,
+       sift_helpers.answer('SELECT count(*) FROM dim_ref', true) =
+       sift_helpers.answer('SELECT count(*) FROM dim_ref', false) AS same_count;
+RESET sift.agg_force;
+SELECT * FROM report('not null restored', 2);
+
+REINDEX INDEX dim_ref_col;
+ALTER TABLE dim_ref ALTER COLUMN ref_id DROP NOT NULL;
+INSERT INTO dim_ref VALUES (NULL, 700, 12);
+DO $$ BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
+    EXECUTE 'ALTER TABLE dim_ref ADD CONSTRAINT dim_ref_nn NOT NULL ref_id NOT VALID';
+  END IF;
+END $$;
+SELECT heap_free FROM sift.col_tracking('dim_ref_col');
+ALTER INDEX dim_ref_col SET (track_changes = 'ref_id');
+SELECT * FROM report('before validation', 2);
+DELETE FROM dim_ref WHERE ref_id IS NULL;
+DO $$ BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
+    EXECUTE 'ALTER TABLE dim_ref VALIDATE CONSTRAINT dim_ref_nn';
+  ELSE
+    ALTER TABLE dim_ref ALTER COLUMN ref_id SET NOT NULL;
+  END IF;
+END $$;
+SELECT heap_free FROM sift.col_tracking('dim_ref_col');
+SELECT * FROM report('after validation', 2);
+
 DROP FUNCTION report(text, int), engaged(text), cache(text);
 DROP TABLE shapes, ev, kid, dim, ev_f1, ev_f1_tbl, dim_ref;
 DROP EXTENSION pg_sift_helpers;

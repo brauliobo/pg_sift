@@ -74,6 +74,15 @@ unique_on(Relation heap, AttrNumber att, bool primary_only, AttrNumber *pk)
 	return found;
 }
 
+bool
+sift_col_row_key_notnull(Relation heap, AttrNumber att)
+{
+	TupleDesc	desc = RelationGetDescr(heap);
+
+	return att > 0 && att <= desc->natts && !TupleDescAttr(desc, att - 1)->attisdropped &&
+		TupleDescAttr(desc, att - 1)->attnotnull && sift_att_notnull_validated(RelationGetRelid(heap), att);
+}
+
 /* The unique index the key is found by: InvalidOid when the table has none now (a constraint dropped after the index was built) */
 Oid
 sift_col_row_key_unique(Relation heap, AttrNumber att)
@@ -147,7 +156,7 @@ check_column(Relation heap, Relation index, const char *name, bool build)
 						errhint("Name a column the index holds, or add it to the column list of the index.")));
 	if (repack_copy(heap))
 		return;
-	if (!TupleDescAttr(RelationGetDescr(heap), att - 1)->attnotnull)
+	if (!sift_col_row_key_notnull(heap, att))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE), errmsg("track_changes: column \"%s\" can be NULL", name),
 						errhint("A row is found by its key: declare the column NOT NULL, or use its primary key.")));
 	if (build && !OidIsValid(unique_on(heap, att, false, NULL)))
@@ -413,15 +422,14 @@ dead_keys_write(void *arg)
 	bool		more = true;
 	bool		keep;
 
-	if (!dk->tombstone && !journal)
-		return;
-	if (dk->tombstone && !OidIsValid(uoid))
+	if (!sift_col_row_key_notnull(heap, hatt) || (dk->tombstone && !OidIsValid(uoid)))
 	{
-		/* no unique index to find the rows by (not made yet, dropped, being built): what this statement removed is not heard, so the log is no longer complete */
 		if ((log = sift_col_log(index)) != NULL && log->chan.flags != 0)
 			sift_tomb_set_chan(index, log, &(SiftTombChan) {0});
 		return;
 	}
+	if (!dk->tombstone && !journal)
+		return;
 	if ((log = sift_col_log(index)) == NULL)
 	{
 		sift_col_log_create(index);

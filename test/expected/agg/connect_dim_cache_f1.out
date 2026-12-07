@@ -221,6 +221,62 @@ SELECT * FROM report('after null delete', 2);
  after null delete |     2 | none            | t            | none
 (2 rows)
 
+\pset format unaligned
+ALTER TABLE dim_ref ALTER COLUMN ref_id SET NOT NULL;
+SELECT heap_free FROM sift.col_tracking('dim_ref_col');
+heap_free
+f
+(1 row)
+SET sift.agg_force = on;
+SELECT engaged('SELECT count(*) FROM dim_ref') AS sift_scan,
+       sift_helpers.answer('SELECT count(*) FROM dim_ref', true) =
+       sift_helpers.answer('SELECT count(*) FROM dim_ref', false) AS same_count;
+sift_scan|same_count
+t|t
+(1 row)
+RESET sift.agg_force;
+SELECT * FROM report('not null restored', 2);
+stage|shape|first_statement|same_answers|next_statement
+not null restored|1|none|t|none
+not null restored|2|none|t|none
+(2 rows)
+REINDEX INDEX dim_ref_col;
+ALTER TABLE dim_ref ALTER COLUMN ref_id DROP NOT NULL;
+INSERT INTO dim_ref VALUES (NULL, 700, 12);
+DO $$ BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
+    EXECUTE 'ALTER TABLE dim_ref ADD CONSTRAINT dim_ref_nn NOT NULL ref_id NOT VALID';
+  END IF;
+END $$;
+SELECT heap_free FROM sift.col_tracking('dim_ref_col');
+heap_free
+f
+(1 row)
+ALTER INDEX dim_ref_col SET (track_changes = 'ref_id');
+ERROR:  track_changes: column "ref_id" can be NULL
+HINT:  A row is found by its key: declare the column NOT NULL, or use its primary key.
+SELECT * FROM report('before validation', 2);
+stage|shape|first_statement|same_answers|next_statement
+before validation|1|none|t|none
+before validation|2|none|t|none
+(2 rows)
+DELETE FROM dim_ref WHERE ref_id IS NULL;
+DO $$ BEGIN
+  IF current_setting('server_version_num')::int >= 180000 THEN
+    EXECUTE 'ALTER TABLE dim_ref VALIDATE CONSTRAINT dim_ref_nn';
+  ELSE
+    ALTER TABLE dim_ref ALTER COLUMN ref_id SET NOT NULL;
+  END IF;
+END $$;
+SELECT heap_free FROM sift.col_tracking('dim_ref_col');
+heap_free
+f
+(1 row)
+SELECT * FROM report('after validation', 2);
+stage|shape|first_statement|same_answers|next_statement
+after validation|1|none|t|none
+after validation|2|none|t|none
+(2 rows)
 DROP FUNCTION report(text, int), engaged(text), cache(text);
 DROP TABLE shapes, ev, kid, dim, ev_f1, ev_f1_tbl, dim_ref;
 DROP EXTENSION pg_sift_helpers;
