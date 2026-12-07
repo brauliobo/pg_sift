@@ -6,7 +6,7 @@
 bounds.c: bound_operand ranges_of range_add range_set_of ranges_of_any sift_agg_param_value agg_range_empty # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/card.c: compare_pred in_pred leaf_value ndistinct_stats op_pred real_pred sift_agg_card_rel # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 cost/card_est.c: mcv_find vals_ordered zone_decides # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
-cost/cost.c: cheap_native_path row_search sift_agg_proj_plan_price subpath_has_gather # predicates for the cached scan open cost, projection plan pricing, and distinct sort check
+cost/cost.c: cheap_native_path row_search sift_agg_proj_plan_price # predicates for the cached scan open cost and projection plan pricing
 cost/price.c: clause_indexed match_walker zone_answers # a qual walker and a zone capability test for pricing: false gives up no arm of the planner
 cost/read.c: whole_index_only # a shape test of the dimension price: false keeps PostgreSQL's price, no arm of the planner is given up
 cost/range_join.c: const_range_qual dim_range_consts interval_from_const list_column_vals merge_const_ranges range_conds # shape tests of range-join selectivity and pruning estimates: false keeps the fallback estimate, no arm of the planner is given up
@@ -182,7 +182,7 @@ unnest/plan.c: sift_agg_unnest_matches_native table_rows_ok # shape and cost pre
 unnest/table_elems.c: seed_declared sift_agg_table_elems_seed # shape and cost predicates and walkers of the planner: false is not this shape and the caller that gives the arm up names the refusal
 unnest/unnest.c: sift_unnest_float_int # a cell of a leaf the cast cannot give: false sends its row to the heap, no arm of the planner is given up
 vexpr.c: sift_agg_cmp_op_of sift_agg_vec_type text_const # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
-plan/path_build.c: renumber_aggs_walker sift_agg_collect_params # expression walkers always visit the rest of the tree
+plan/path_build.c: renumber_aggs_walker sift_agg_collect_params subpath_has_gather # expression walkers and distinct-sort Gather predicate (caller prices AggPaths without Gather)
 win/carry.c: sift_win_carry_take sift_win_carry_type_ok # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 win/datebin.c: sift_numavg_exact vec_i64 winx_flush winx_row # helpers and iterators of the aggregate planner and executor (shape tests, walkers, next and batch functions): false is not this shape or the end of rows, and the path entry points name the refusal
 win/frame.c: row_excluded sift_win_frame_next sift_win_needs_frame_buf # frame buffer predicates and iterator: false is not excluded, EOF, or streaming frame

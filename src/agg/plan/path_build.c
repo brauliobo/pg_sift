@@ -11,9 +11,11 @@
 #include "optimizer/tlist.h"
 #include "utils/lsyscache.h"
 
+#include "agg/cost/cost.h"
 #include "agg/engine.h"
 #include "agg/ext.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/int.h"
 #include "agg/scope/route.h"
 #include "agg/vexpr.h"
 #include "core/explain.h"
@@ -194,4 +196,68 @@ sift_agg_postgres_path(PlannerInfo *root, RelOptInfo *input_rel, RelOptInfo *out
 	get_agg_clause_costs(root, AGGSPLIT_SIMPLE, &costs);
 	set_pathtarget_cost_width(root, agg_target);
 	return (Path *) create_agg_path(root, out, in, agg_target, strategy, AGGSPLIT_SIMPLE, root->processed_groupClause, agg_having, &costs, groups);
+}
+
+static int
+total_cost_order(const ListCell *a, const ListCell *b)
+{
+	return compare_path_costs(lfirst(a), lfirst(b), TOTAL_COST);
+}
+
+static bool
+subpath_has_gather(const Path *p)
+{
+	while (p != NULL)
+	{
+		if (IsA(p, GatherPath) || IsA(p, GatherMergePath))
+			return true;
+		if (IsA(p, SortPath))
+			p = ((const SortPath *) p)->subpath;
+		else if (IsA(p, ProjectionPath))
+			p = ((const ProjectionPath *) p)->subpath;
+		else if (IsA(p, MaterialPath))
+			p = ((const MaterialPath *) p)->subpath;
+		else if (IsA(p, SubqueryScanPath))
+			p = ((const SubqueryScanPath *) p)->subpath;
+		else if (IsA(p, AppendPath))
+		{
+			foreach_ptr(Path, child, ((const AppendPath *) p)->subpaths)
+				if (subpath_has_gather(child))
+					return true;
+			return false;
+		}
+		else if (IsA(p, MergeAppendPath))
+		{
+			foreach_ptr(Path, child, ((const MergeAppendPath *) p)->subpaths)
+				if (subpath_has_gather(child))
+					return true;
+			return false;
+		}
+		else
+			return false;
+	}
+	return false;
+}
+
+void
+sift_agg_price_distinct_sorts(PlannerInfo *root, RelOptInfo *out)
+{
+	bool		priced = false;
+
+	foreach_ptr(Path, path, out->pathlist)
+		if (IsA(path, AggPath))
+		{
+			const AggPath *agg = (const AggPath *) path;
+			const double groups = Max(agg->numGroups, 1.0);
+			Cost		cost;
+
+			if (subpath_has_gather(agg->subpath))
+				continue;
+			cost = sift_agg_distinct_sort_cost(root, agg->subpath->rows / groups);
+			path->startup_cost += cost;
+			path->total_cost += groups * cost;
+			priced |= cost > 0;
+		}
+	if (priced)
+		list_sort(out->pathlist, total_cost_order);
 }

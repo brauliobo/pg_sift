@@ -702,6 +702,7 @@ sift_cddir_io_add(Relation rel, uint32 part_id, BlockNumber dir_head, const Bloc
 	fit = Min(n, SIFT_CDDIR_MAX_ENTRIES - (int) old_h.nentries);
 	if (fit > 0)
 	{
+		/* check-memory: allow old_h.nentries + fit <= SIFT_CDDIR_MAX_ENTRIES (at most one directory page) */
 		cow_ents = palloc((Size) (old_h.nentries + fit) * sizeof(SiftColDeltaDirEntry));
 		memcpy(cow_ents, sift_cddir_page_entries(pg), (Size) old_h.nentries * sizeof(SiftColDeltaDirEntry));
 	}

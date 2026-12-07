@@ -156,7 +156,7 @@ selftest() {
 		&& $(<"$t/config/systemd/user/sift-tmpfs-prune.timer") == *'OnUnitActiveSec=15min'* && $(<"$t/systemctl.log") == *'--user enable --now sift-tmpfs-prune.timer'* ]] \
 		|| die "selftest: timer does not install and start a 15 minute timer that prunes with the main checkout"
 	[[ ! -e $t/pg/gone && ! -e $t/build/gone-89abcdef && -d $t/pg/a && -d $t/pg/b && -d $t/build/a-0123abcd ]] || die "selftest: prune removed what a checkout still has, or left what none has"
-	[[ $(unset SIFT_MAKE_JOBS; bash -c '. "$1"; sift_cores() { echo 32; }; sift_make_jobs "" "$2"' _ "$HERE/ccache-env.sh" "$REPO") == '6' ]] \
+	[[ $(unset SIFT_MAKE_JOBS; bash -c '. "$1"; sift_cores() { echo 32; }; sift_make_jobs "" "$2"' _ "$HERE/ccache-env.sh" "$t/repo") == '6' ]] \
 		|| die "selftest: sift_make_jobs did not cap multi-worktree default at 6"
 	"$0" clean a
 	[[ ! -e $t/wt/a && ! -e $t/pg/a && ! -e $t/build/a-0123abcd && -d $t/wt/b && -d $t/pg/b && -d $t/build/b-0123abcd ]] \

@@ -103,6 +103,8 @@ extern bool sift_agg_index_usable(const IndexOptInfo *ix);
 extern void sift_agg_order_paths(PlannerInfo *root, RelOptInfo *out);
 /* The push path of a join in the orders the statement and the GroupAggregate of its own plan sort the groups by */
 extern void sift_agg_order_push_paths(PlannerInfo *root, RelOptInfo *out, const CustomPath *cp);
+/* Adds the distinct-aggregate per-group sort cost to PostgreSQL's own AggPaths on the grouping relation */
+extern void sift_agg_price_distinct_sorts(PlannerInfo *root, RelOptInfo *out);
 
 /* Compiles the keys, aggregates and quals of the statement against p->index; false when the index does not hold what they read */
 extern bool sift_agg_compile_on(AggPlan *p, GroupPathExtraData *extra, List *group_exprs);

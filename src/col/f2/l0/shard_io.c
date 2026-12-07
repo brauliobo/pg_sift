@@ -482,13 +482,13 @@ static void
 flush_unshared(HotFlush *hf, const SiftPartSpec *spec, BlockNumber anchor)
 {
 	SiftHrefIo	h;
-	/* check-memory: allow bounded to one micro-slab: the rows the directory holds */
 	SiftRowBuf * volatile rb = NULL;
 	MemoryContext old_cx = CurrentMemoryContext;
 
 	sift_href_io_init(&h, hf->rel, (uint32) hf->part_id);
 	PG_TRY();
 	{
+		/* check-memory: allow bounded to one micro-slab: the rows the directory holds */
 		rb = sift_rowbuf_new(spec);
 		sift_l0_slab_read(hf->rel, hf->part_id, anchor, rb, spec, NULL, NULL, NULL);
 		hf->has_part = sift_l0_slab_write_part(hf->rel, hf->part_id, spec, rb, &hf->part);

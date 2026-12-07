@@ -45,7 +45,6 @@ extern Cost sift_agg_topk_offset_cost(double n, double k, double page);
  * and the distinct values; the same whichever relation the scan reads */
 extern Cost sift_agg_aggs_row_cost(PlannerInfo *root, const SiftAggSpec *spec);
 extern Cost sift_agg_distinct_sort_cost(PlannerInfo *root, double group_rows);
-extern void sift_agg_price_distinct_sorts(PlannerInfo *root, RelOptInfo *out);
 extern Cost sift_agg_two_shared_savings(const List *arm_paths);
 
 /* The number of attributes of the host the spec reads: the keys, the arguments of the aggregates, the columns of the FILTER clauses and of the quals */
