@@ -219,47 +219,54 @@ weight_entry(const SiftScopeWeights *w, Datum value)
 
 static int
 member_weight_cmp(const void *a, const void *b, void *arg)
+{ return scope_cmp(&((const SiftScopeMemberWeight *) a)->member, &((const SiftScopeMemberWeight *) b)->member, arg); }
+
+static int32
+dedup_find(const int32 *slots, uint32 mask, const SiftScopeMemberWeight *acc, FmgrInfo *cmp, FmgrInfo *hash, Datum value, uint32 *slot_out)
 {
-	return scope_cmp(&((const SiftScopeMemberWeight *) a)->member, &((const SiftScopeMemberWeight *) b)->member, arg);
+	const uint32 h = hash == NULL ? (uint32) sift_fmix64(value) : DatumGetUInt32(FunctionCall1Coll(hash, C_COLLATION_OID, value));
+	uint32		s = h & mask;
+
+	while (slots[s] >= 0 && (hash == NULL ? acc[slots[s]].member != value : scope_cmp(&acc[slots[s]].member, &value, cmp) != 0))
+		s = (s + 1) & mask;
+	*slot_out = s;
+	return slots[s];
 }
 
 static void
-dedup_grow(SiftScopeWeights *ht, uint64 cap, MemoryContext cx)
+dedup_rehash(int32 *slots, uint64 slot_cap, const SiftScopeMemberWeight *acc, uint32 nacc, FmgrInfo *cmp, FmgrInfo *hash)
 {
-	SiftScopeMemberWeight *old = ht->entries;
-	const uint64 old_cap = old != NULL ? (uint64) ht->mask + 1 : 0;
+	uint32		s;
 
-	ht->entries = MemoryContextAllocExtended(cx, (Size) cap * sizeof(*ht->entries), MCXT_ALLOC_HUGE | MCXT_ALLOC_ZERO);
-	ht->mask = (uint32) (cap - 1);
-	for (uint64 i = 0; i < old_cap; i++)
-		if (old[i].count != 0)
-			*weight_entry(ht, old[i].member) = old[i];
-	if (old != NULL)
-		pfree(old);
+	memset(slots, 0xFF, (Size) slot_cap * sizeof(int32));
+	for (uint32 i = 0; i < nacc; i++)
+	{ dedup_find(slots, (uint32) (slot_cap - 1), acc, cmp, hash, acc[i].member, &s); slots[s] = (int32) i; }
 }
 
 /*
  * Multi-key raw pair probing caps total raw pairs at work_mem, which can trip even when overlapping
- * keys deduplicate well within work_mem. Probe one key at a time into a bounded hash table and reset
- * the per-key scratch context each round so temporary pair memory stays O(1) across keys.
+ * keys deduplicate well within work_mem. Probe one key at a time into a compact dense-array + int32
+ * slot index hash table and reset the per-key scratch context each round so temporary pair memory stays O(1).
  */
 static void
 key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate, const Datum *keys, int nkeys)
 {
 	const Form_pg_attribute att = TupleDescAttr(RelationGetDescr(src->rel), src->spec->member_col - 1);
 	const uint64 max_members = Max(((uint64) work_mem * 1024) / (sizeof(Datum) + sizeof(uint32)), 1);
-	SiftScopeWeights ht = {.col = {.attno = src->spec->member_col,.typid = att->atttypid},.byval = att->attbyval};
-	FmgrInfo   *cmp = scope_comparator(att->atttypid);
+	FmgrInfo   *cmp = scope_comparator(att->atttypid), *hash = NULL;
 	SiftMemTracker mt;
 	MemoryContext val_cx, key_cx, old;
+	int32	   *slots = NULL;
+	SiftScopeMemberWeight *acc = NULL;
+	uint64		slot_cap = 0, acc_cap = 0;
 	uint32		nacc = 0;
 	bool		ok = true;
 
 	if (!att->attbyval)
 	{
 		TypeCacheEntry *type = lookup_type_cache(att->atttypid, TYPECACHE_CMP_PROC_FINFO | TYPECACHE_HASH_PROC_FINFO);
-		ht.cmp = &type->cmp_proc_finfo;
-		ht.hash = &type->hash_proc_finfo;
+		cmp = &type->cmp_proc_finfo;
+		hash = &type->hash_proc_finfo;
 	}
 	sift_mem_init(&mt, "agg_scope_dedup", CurrentMemoryContext, true, SIFT_BUDGET_WORK_MEM, 1, 1);
 	val_cx = !att->attbyval ? sift_mem_allocset_create(mt.root_cx, "sift scope key dedup vals") : NULL;
@@ -272,51 +279,64 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 
 		MemoryContextReset(key_cx);
 		src->ops->scope->key_members(src->heap, src->rel, src->spec->ord, estate->es_snapshot, st->key_type, &keys[k], 1, att->atttypid, src->keys, src->nkeys, key_cx, &one, &dummy);
-		if (one.n == 0)
-			continue;
+		if (one.n == 0) continue;
 		if (one.member == NULL || one.n > max_members || sift_mem_pressure(&mt, true) == SIFT_MEM_HARD)
 		{ ok = false; break; }
-		if (ht.entries == NULL)
+		if (slots == NULL)
 		{
-			const uint64 cap = pg_nextpower2_64(Max(((uint64) one.n * 10) / 7 + 1, UINT64CONST(64)));
-			if (cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) cap * sizeof(*ht.entries)))
+			slot_cap = pg_nextpower2_64(Max(((uint64) one.n * 10) / 7 + 1, UINT64CONST(64)));
+			acc_cap = Min(Max((uint64) one.n, UINT64CONST(64)), max_members);
+			if (slot_cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) slot_cap * sizeof(int32) + (Size) acc_cap * sizeof(*acc)))
 			{ ok = false; break; }
-			dedup_grow(&ht, cap, mt.root_cx);
+			slots = MemoryContextAllocExtended(mt.root_cx, (Size) slot_cap * sizeof(int32), MCXT_ALLOC_HUGE);
+			acc = MemoryContextAllocExtended(mt.root_cx, (Size) acc_cap * sizeof(*acc), MCXT_ALLOC_HUGE);
+			memset(slots, 0xFF, (Size) slot_cap * sizeof(int32));
 		}
 		for (uint32 i = 0; i < one.n; i++)
 		{
-			SiftScopeMemberWeight *slot;
+			uint32		s;
+			int32		idx;
 
-			if (one.nkeys[i] == 0)
-				continue;
-			slot = weight_entry(&ht, one.member[i]);
-			if (slot->count != 0)
-			{ slot->count += one.nkeys[i]; continue; }
-			if (nacc >= max_members)
-			{ ok = false; break; }
-			if (((uint64) nacc + 1) * 10 > ((uint64) ht.mask + 1) * 7)
+			if (one.nkeys[i] == 0) continue;
+			idx = dedup_find(slots, (uint32) (slot_cap - 1), acc, cmp, hash, one.member[i], &s);
+			if (idx >= 0) { acc[idx].count += one.nkeys[i]; continue; }
+			if (nacc >= max_members) { ok = false; break; }
+			if (nacc == acc_cap)
 			{
-				const uint64 cap = ((uint64) ht.mask + 1) * 2;
-				if (cap > (UINT64CONST(1) << 30) || sift_mem_would_exceed(&mt, (Size) cap * sizeof(*ht.entries)))
-				{ ok = false; break; }
-				dedup_grow(&ht, cap, mt.root_cx);
-				slot = weight_entry(&ht, one.member[i]);
+				const uint64 new_cap = Min(Max(acc_cap + acc_cap / 2, (uint64) nacc + 1), max_members);
+				const Size	new_sz = (Size) new_cap * sizeof(*acc), old_sz = (Size) acc_cap * sizeof(*acc);
+				const Size	extra = new_sz - (old_sz > SIFT_MEM_INIT_BLOCK ? old_sz : 0);
+
+				if (new_sz > MaxAllocSize || sift_mem_would_exceed(&mt, extra)) { ok = false; break; }
+				acc = repalloc(acc, new_sz);
+				acc_cap = new_cap;
+			}
+			if (((uint64) nacc + 1) * 10 > slot_cap * 7)
+			{
+				const uint64 new_scap = slot_cap * 2;
+
+				if (new_scap > (UINT64CONST(1) << 30)) { ok = false; break; }
+				pfree(slots);
+				slots = NULL;
+				if (sift_mem_would_exceed(&mt, (Size) new_scap * sizeof(int32))) { ok = false; break; }
+				slots = MemoryContextAllocExtended(mt.root_cx, (Size) new_scap * sizeof(int32), MCXT_ALLOC_HUGE);
+				slot_cap = new_scap;
+				dedup_rehash(slots, slot_cap, acc, nacc, cmp, hash);
+				(void) dedup_find(slots, (uint32) (slot_cap - 1), acc, cmp, hash, one.member[i], &s);
 			}
 			if (att->attbyval)
-				slot->member = one.member[i];
+				acc[nacc].member = one.member[i];
 			else
 			{
 				MemoryContext prev = MemoryContextSwitchTo(val_cx);
-				slot->member = datumCopy(one.member[i], false, att->attlen);
+				acc[nacc].member = datumCopy(one.member[i], false, att->attlen);
 				MemoryContextSwitchTo(prev);
-				if (sift_mem_pressure(&mt, false) == SIFT_MEM_HARD)
-				{ ok = false; break; }
+				if (sift_mem_pressure(&mt, false) == SIFT_MEM_HARD) { ok = false; break; }
 			}
-			slot->count = one.nkeys[i];
-			nacc++;
+			acc[nacc].count = one.nkeys[i];
+			slots[s] = (int32) nacc++;
 		}
-		if (sift_mem_pressure(&mt, true) == SIFT_MEM_HARD)
-			ok = false;
+		if (sift_mem_pressure(&mt, true) == SIFT_MEM_HARD) ok = false;
 	}
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(key_cx);
@@ -325,20 +345,12 @@ key_members_retry_dedup(ScopeScanState *st, ScopeScanSource *src, EState *estate
 		src->members.n = nacc;
 		if (nacc > 0)
 		{
-			const uint64 cap = (uint64) ht.mask + 1;
-			uint32		pos = 0;
-
-			for (uint64 i = 0; i < cap; i++)
-				if (ht.entries[i].count != 0)
-					ht.entries[pos++] = ht.entries[i];
-			if (nacc > 1)
-				qsort_arg(ht.entries, nacc, sizeof(*ht.entries), member_weight_cmp, cmp);
+			if (nacc > 1) qsort_arg(acc, nacc, sizeof(*acc), member_weight_cmp, cmp);
 			src->members.member = MemoryContextAlloc(st->gcx, nacc * sizeof(Datum));
 			src->members.nkeys = MemoryContextAlloc(st->gcx, nacc * sizeof(uint32));
-			if (!att->attbyval)
-				MemoryContextSetParent(val_cx, st->gcx);
+			if (!att->attbyval) MemoryContextSetParent(val_cx, st->gcx);
 			for (uint32 i = 0; i < nacc; i++)
-			{ src->members.member[i] = ht.entries[i].member; src->members.nkeys[i] = ht.entries[i].count; }
+			{ src->members.member[i] = acc[i].member; src->members.nkeys[i] = acc[i].count; }
 		}
 	}
 	sift_mem_end(&mt);
@@ -883,17 +895,13 @@ scan_next(ScanState *ss)
 }
 
 static bool
-scan_recheck(ScanState *ss, TupleTableSlot *slot)
-{
-	return true;
-}
+scan_recheck(ScanState *ss, TupleTableSlot *slot) { return true; }
 
 /* The rows of the join are the node's own: the slot the child leaves its rows in is not the kind of slot the parents of this node were compiled against */
 static TupleTableSlot *
 join_next(ScanState *ss)
 {
 	TupleTableSlot *row = ExecProcNode((PlanState *) linitial(((CustomScanState *) ss)->custom_ps));
-
 	return TupIsNull(row) ? NULL : ExecCopySlot(ss->ss_ScanTupleSlot, row);
 }
 
@@ -904,10 +912,8 @@ scan_exec(CustomScanState *node)
 	MemoryContext old = CurrentMemoryContext;
 	TupleTableSlot *slot;
 
-	if (!st->started)
-		scan_run(st, node->ss.ps.state);
+	if (!st->started) scan_run(st, node->ss.ps.state);
 	slot = ExecScan(&node->ss, st->fallback != NULL ? join_next : scan_next, scan_recheck);
-
 	MemoryContextSwitchTo(old);
 	return slot;
 }
@@ -916,12 +922,9 @@ static void
 scan_reset(ScopeScanState *st)
 {
 	for (int k = 0; st->groups != NULL && k < st->nscope_keys; k++)
-		if (st->groups[k] != NULL)
-			sift_agg_group_free(st->groups[k]);
-	if (st->groups == NULL && st->group != NULL)
-		sift_agg_group_free(st->group);
-	if (st->gcx != NULL)
-		MemoryContextDelete(st->gcx);
+		if (st->groups[k] != NULL) sift_agg_group_free(st->groups[k]);
+	if (st->groups == NULL && st->group != NULL) sift_agg_group_free(st->group);
+	if (st->gcx != NULL) MemoryContextDelete(st->gcx);
 	st->gcx = NULL;
 	st->group = NULL; st->groups = NULL; st->scope_keys = NULL; st->key_at = 0;
 	st->stats = (SiftAggScanStats) {0};
@@ -938,24 +941,17 @@ scan_end(CustomScanState *node)
 	ScopeScanState *st = (ScopeScanState *) node;
 
 	scan_reset(st);
-	foreach_ptr(PlanState, child, node->custom_ps)
-		ExecEndNode(child);
+	foreach_ptr(PlanState, child, node->custom_ps) ExecEndNode(child);
 	for (int i = 0; i < st->nsources; i++)
 	{
 		ScopeScanSource *src = &st->sources[i];
-
-		if (!src->spec->is_table)
-			table_close(src->heap, NoLock);
+		if (!src->spec->is_table) table_close(src->heap, NoLock);
 		sift_agg_source_close(src->rel, src->spec->is_table, NoLock);
 	}
 }
 
 static void
-scan_rescan(CustomScanState *node)
-{
-	scan_reset((ScopeScanState *) node);
-	sift_cscan_rescan(node);
-}
+scan_rescan(CustomScanState *node) { scan_reset((ScopeScanState *) node); sift_cscan_rescan(node); }
 
 static void
 scan_explain(CustomScanState *node, List *ancestors, ExplainState *es)

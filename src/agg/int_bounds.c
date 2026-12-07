@@ -8,6 +8,7 @@
 
 #include "access/nbtree.h"
 #include "access/transam.h"
+#include "access/xact.h"
 #include "catalog/pg_type_d.h"
 #include "common/int.h"
 #include "datatype/timestamp.h"
@@ -586,6 +587,11 @@ agg_date_in_range(Node *n, int32 lo, int32 hi, bool allow_inf, Node *quals, List
 		d = DatumGetDateADT(c->constvalue);
 		return DATE_NOT_FINITE(d) ? allow_inf : d >= lo && d <= hi;
 	}
+	if (IsA(n, SQLValueFunction) && ((const SQLValueFunction *) n)->op == SVFOP_CURRENT_DATE && IsTransactionState())
+	{
+		const DateADT today = GetSQLCurrentDate();
+		return !DATE_NOT_FINITE(today) && (int64) today - 3650 >= lo && (int64) today + 3650 <= hi;
+	}
 	if (!IsA(n, Var) || exprType(n) != DATEOID)
 		return false;
 	if (rtable != NIL)
@@ -973,24 +979,18 @@ agg_extract_date_range(List *args, int64 *lo, int64 *hi)
 	char	   *s;
 	bool		ok = false;
 
-	while (arg != NULL && IsA(arg, RelabelType))
-		arg = (const Node *) ((const RelabelType *) arg)->arg;
-	if (arg == NULL || !IsA(arg, FuncExpr))
-		return false;
+	while (arg != NULL && IsA(arg, RelabelType)) arg = (const Node *) ((const RelabelType *) arg)->arg;
+	if (arg == NULL || !IsA(arg, FuncExpr)) return false;
 	f = (const FuncExpr *) arg;
-	if (f->funcid != F_EXTRACT_TEXT_DATE || list_length(f->args) != 2)
-		return false;
+	if (f->funcid != F_EXTRACT_TEXT_DATE || list_length(f->args) != 2) return false;
 	u = linitial(f->args);
-	if (!IsA(u, Const) || u->constisnull || u->consttype != TEXTOID)
-		return false;
+	if (!IsA(u, Const) || u->constisnull || u->consttype != TEXTOID) return false;
 	s = TextDatumGetCString(u->constvalue);
 	for (int i = 0; i < lengthof(fields) && !ok; i++)
 		if (pg_strcasecmp(s, fields[i].name) == 0)
 		{
-			if (lo != NULL)
-				*lo = fields[i].lo;
-			if (hi != NULL)
-				*hi = fields[i].hi;
+			if (lo != NULL) *lo = fields[i].lo;
+			if (hi != NULL) *hi = fields[i].hi;
 			ok = true;
 		}
 	pfree(s);

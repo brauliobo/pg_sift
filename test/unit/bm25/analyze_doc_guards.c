@@ -9,12 +9,29 @@
 #undef snprintf
 #undef qsort
 
-#include <time.h>
-
 #include "test/common/check.h"
 #include "test/common/pgshim.h"
 
+static uint64_t g_qsort_cmps;
+static int (*g_qsort_real_cmp) (const void *, const void *);
+
+static int
+counted_cmp(const void *a, const void *b)
+{
+	g_qsort_cmps++;
+	return g_qsort_real_cmp(a, b);
+}
+
+static void
+counted_qsort(void *base, size_t nmemb, size_t size, int (*compar) (const void *, const void *))
+{
+	g_qsort_real_cmp = compar;
+	qsort(base, nmemb, size, counted_cmp);
+}
+
+#define qsort counted_qsort
 #include "bm25/analyze/analyze.c"
+#undef qsort
 #include "core/cpu.h"
 
 int64_t		sift_limit_eff[SIFT_LIM_COUNT];
@@ -25,15 +42,6 @@ void
 ProcessInterrupts(void)
 {
 	InterruptPending = false;
-}
-
-static double
-now_sec(void)
-{
-	struct timespec ts;
-
-	clock_gettime(CLOCK_MONOTONIC, &ts);
-	return (double) ts.tv_sec + (double) ts.tv_nsec * 1e-9;
 }
 
 static char *
@@ -60,27 +68,29 @@ test_scaling_nlogn(void)
 	char	   *doc4 = make_distinct_doc(16000, &len4);
 	SiftTermFreq *terms = NULL;
 	uint32		dl = 0;
-	double		t1,
-				t4,
-				ratio;
+	uint64_t	cmp1,
+				cmp4;
+	double		ratio;
 
-	/* warm up buffers and check sorted order outside timed region */
+	/* warm up buffers and check sorted order outside measured calls */
 	SIFT_CHECK(sift_analyze_doc(an, doc4, len4, &terms, &dl) == 16000);
 	for (int i = 1; i < 16000; i++)
 		SIFT_CHECK(term_cmp(&terms[i - 1], &terms[i]) < 0);
 
-	t1 = now_sec();
-	for (int r = 0; r < 8; r++)
-		SIFT_CHECK(sift_analyze_doc(an, doc1, len1, &terms, &dl) == 4000);
-	t1 = now_sec() - t1;
+	g_qsort_cmps = 0;
+	SIFT_CHECK(sift_analyze_doc(an, doc1, len1, &terms, &dl) == 4000);
+	cmp1 = g_qsort_cmps;
 
-	t4 = now_sec();
-	for (int r = 0; r < 8; r++)
-		SIFT_CHECK(sift_analyze_doc(an, doc4, len4, &terms, &dl) == 16000);
-	t4 = now_sec() - t4;
+	g_qsort_cmps = 0;
+	SIFT_CHECK(sift_analyze_doc(an, doc4, len4, &terms, &dl) == 16000);
+	cmp4 = g_qsort_cmps;
 
-	ratio = t4 / (t1 > 1e-4 ? t1 : 1e-4);
-	SIFT_CHECKF(ratio <= 5.5, "analyze_doc 4N/N time ratio too high: %.2f (t1=%.4fs, t4=%.4fs)", ratio, t1, t4);
+	SIFT_CHECK(cmp1 > 0 && cmp4 > 0);
+	ratio = (double) cmp4 / (double) cmp1;
+	SIFT_CHECKF(ratio <= 5.5, "analyze_doc 4N/N qsort comparison ratio too high: %.2f (cmp1=%llu, cmp4=%llu)",
+				ratio, (unsigned long long) cmp1, (unsigned long long) cmp4);
+	SIFT_CHECKF(cmp4 <= 16000ULL * 20, "analyze_doc N=16000 qsort comparisons exceed O(N log N) bound: %llu",
+				(unsigned long long) cmp4);
 	free(doc1);
 	free(doc4);
 	pgshim_reset();
