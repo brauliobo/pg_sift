@@ -13,30 +13,81 @@
 #include "col/f2/lookup/decl.h"
 #include "col/f2/part/pin_scan.h"
 
-static Index
-base_column(PlanState *ps, AttrNumber slot, Oid relid, AttrNumber attnum)
+static const Var *
+base_var(List *targetlist, AttrNumber slot)
 {
-	const TargetEntry *te = get_tle_by_resno(ps->plan->targetlist, slot);
+	const TargetEntry *te = get_tle_by_resno(targetlist, slot);
 	const Var *v;
 
 	if (te == NULL || !IsA(te->expr, Var))
-		return 0;
+		return NULL;
 	v = (const Var *) te->expr;
-	if (v->varlevelsup != 0 || !bms_is_empty(v->varnullingrels))
-		return 0;
-	if (v->varno == OUTER_VAR && outerPlanState(ps))
-		return base_column(outerPlanState(ps), v->varattno, relid, attnum);
-	if (v->varno == INNER_VAR && innerPlanState(ps))
-		return base_column(innerPlanState(ps), v->varattno, relid, attnum);
-	if (IsA(ps, SubqueryScanState) && v->varno == ((SubqueryScan *) ps->plan)->scan.scanrelid)
-		return base_column(((SubqueryScanState *) ps)->subplan, v->varattno, relid, attnum);
-	if (v->varattno == attnum && v->varno > 0 && v->varno <= list_length(ps->state->es_range_table))
-	{
-		const RangeTblEntry *rte = exec_rt_fetch(v->varno, ps->state);
+	return v->varlevelsup == 0 && bms_is_empty(v->varnullingrels) ? v : NULL;
+}
 
-		return rte->rtekind == RTE_RELATION && rte->relid == relid && !rte->inh ? v->varno : 0;
+static bool base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h);
+
+static bool
+append_pair_matches(PlanState **plans, int nplans, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h)
+{
+	/* Append and MergeAppend return child slots without projecting. */
+	for (int i = 0; i < nplans; i++)
+		if (!base_pair_matches(plans[i], kslot, pslot, h))
+			return false;
+	return nplans > 0;
+}
+
+static bool
+base_pair_matches(PlanState *ps, AttrNumber kslot, AttrNumber pslot, const SiftDerivedListHdr *h)
+{
+	const Var *k, *p;
+	const RangeTblEntry *rte;
+	PlanState *child = NULL;
+
+	if (IsA(ps, AppendState))
+	{
+		const AppendState *as = (AppendState *) ps;
+
+		return append_pair_matches(as->appendplans, as->as_nplans, kslot, pslot, h);
 	}
-	return 0;
+	if (IsA(ps, MergeAppendState))
+	{
+		const MergeAppendState *ms = (MergeAppendState *) ps;
+
+		return append_pair_matches(ms->mergeplans, ms->ms_nplans, kslot, pslot, h);
+	}
+	k = base_var(ps->plan->targetlist, kslot);
+	p = base_var(ps->plan->targetlist, pslot);
+	if (k == NULL || p == NULL || k->varno != p->varno)
+		return false;
+	if (IsA(ps, SubqueryScanState))
+	{
+		const SubqueryScanState *s = (SubqueryScanState *) ps;
+
+		return k->varno == ((SubqueryScan *) ps->plan)->scan.scanrelid &&
+			base_pair_matches(s->subplan, k->varattno, p->varattno, h);
+	}
+	if (k->varno == OUTER_VAR)
+		child = outerPlanState(ps);
+	else if (k->varno == INNER_VAR)
+		child = innerPlanState(ps);
+	if (child != NULL)
+		return base_pair_matches(child, k->varattno, p->varattno, h);
+
+	if (IsA(ps, IndexOnlyScanState) && k->varno == INDEX_VAR)
+	{
+		const IndexOnlyScan *scan = (IndexOnlyScan *) ps->plan;
+
+		k = base_var(scan->indextlist, k->varattno);
+		p = base_var(scan->indextlist, p->varattno);
+		if (k == NULL || p == NULL || k->varno != scan->scan.scanrelid || p->varno != k->varno)
+			return false;
+	}
+	if (k->varattno != h->entity_pk_attnum || p->varattno != h->entity_attr_attnum ||
+		k->varno <= 0 || k->varno > list_length(ps->state->es_range_table))
+		return false;
+	rte = exec_rt_fetch(k->varno, ps->state);
+	return rte->rtekind == RTE_RELATION && rte->relid == h->entity_relid && !rte->inh;
 }
 
 static bool
@@ -45,7 +96,6 @@ entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	const SiftAggXDim *dim;
 	PlanState *ps;
 	const UnCol *fk;
-	Index origin;
 	const uint32 entity_dims = ctx->ext->mapping_entity_dim >= 0
 		? UINT32_C(1) << ctx->ext->mapping_entity_dim : ctx->ext->lookup_dims;
 
@@ -54,10 +104,9 @@ entity_key_matches(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	dim = &ctx->u->x->dim[key->dim];
 	fk = &ctx->u->cols[ctx->u->pipe->fslot[key->dim][0]];
 	ps = list_nth(ctx->ext->dead_lookup.dim_states, key->dim);
-	origin = base_column(ps, dim->kcol[0], h->entity_relid, h->entity_pk_attnum);
 	return dim->mode == SAGG_J_INNER_EQUI && dim->nkeys == 1 && dim->null_safe == 0 && dim->kres[0] == 0 &&
 		fk->leaf >= 0 && sift_f2_offer_leaf(o, fk->leaf) == h->fk_leaf &&
-		origin != 0 && origin == base_column(ps, dim->pcol[key->slot], h->entity_relid, h->entity_attr_attnum);
+		base_pair_matches(ps, dim->kcol[0], dim->pcol[key->slot], h);
 }
 
 static bool

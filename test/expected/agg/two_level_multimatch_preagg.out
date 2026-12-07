@@ -9,7 +9,7 @@ SET jit = off;
 SET timezone = 'UTC';
 SET sift.test_limits = 'f2_granule_rows=128';
 SELECT current_setting('sift.test_create_format1') = 'off' AS format2 \gset
-CREATE TABLE t_entities (entity_id int PRIMARY KEY, etype text NOT NULL);
+CREATE TABLE t_entities (entity_id int PRIMARY KEY, etype text NOT NULL, alt_etype text NOT NULL DEFAULT 'other');
 CREATE TABLE t_groups (entity_id int NOT NULL, grp_id int);
 CREATE TABLE t_lmap (id int PRIMARY KEY, etype text, cat text, sub text, mapped_cat text, mapped_sub text);
 CREATE TABLE t_facts (id int PRIMARY KEY, entity_id int NOT NULL, event_date date NOT NULL, doc jsonb);
@@ -36,7 +36,8 @@ CREATE INDEX t_facts_col ON t_facts USING sift_col (id, entity_id, event_date, d
   WITH (key_order = 'entity_id, event_date',
         paths = 'doc.mapped astext, doc.items[]{cat astext, sub astext, kind astext, score float8}',
         buckets = 'doc.items[].score: [6, 8]' :lookup);
-CREATE FUNCTION pg_temp.rollup(dim text, dim_join text, month_key text DEFAULT '') RETURNS text LANGUAGE sql AS $body$
+CREATE FUNCTION pg_temp.rollup(dim text, dim_join text, month_key text DEFAULT '', entities text DEFAULT 't_entities')
+RETURNS text LANGUAGE sql AS $body$
 SELECT format($query$
 WITH periods AS (
   SELECT * FROM (VALUES ('cur', daterange('2025-02-01', '2025-02-28', '[]')),
@@ -47,7 +48,7 @@ base_facts AS NOT MATERIALIZED (
   SELECT f.id, f.entity_id, p.period AS bperiod, e.etype, f.doc%1$s, date_trunc('month', f.event_date::timestamptz)::date AS month
   FROM t_facts f
   JOIN periods p ON f.event_date <@ p.rng
-  JOIN t_entities e USING (entity_id)
+  JOIN %4$s e USING (entity_id)
   %2$s
   WHERE f.event_date BETWEEN '2025-01-01' AND '2025-02-28'
 ),
@@ -120,9 +121,9 @@ SELECT a.cat, a.sub, ad.period%1$s%3$s,
 FROM all_dates ad
 LEFT JOIN arms a ON ad.period = a.bperiod
 GROUP BY a.cat, a.sub, ad.period%1$s%3$s
-$query$, dim, dim_join, month_key);
+$query$, dim, dim_join, month_key, entities);
 $body$;
-CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_cubes bool)
+CREATE FUNCTION pg_temp.check_rollup(label text, q text, preagg_arms int)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   plan jsonb;
@@ -142,19 +143,16 @@ BEGIN
   EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON, COSTS OFF, TIMING OFF, SUMMARY OFF) ' || q INTO plan;
   node := jsonb_path_query_first(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate")');
   SELECT seq_scan + coalesce(idx_scan, 0) INTO after_scans FROM pg_stat_xact_user_tables WHERE relid = 't_lmap'::regclass;
-  IF want_cubes AND (node IS NULL OR (node->>'Input Aggregate Count')::int IS DISTINCT FROM 3
-      OR coalesce((node->>'Pre-Aggregated Granules')::int, 0) = 0
-      OR (node->>'Pre-Aggregated Granules')::int IS DISTINCT FROM 3 * total_granules
-      OR coalesce((node->>'Streamed Arms')::int, 0) <> 0 OR before_scans <> after_scans) THEN
-    RAISE EXCEPTION '% did not pre-aggregate all arms: %', label, plan;
-  END IF;
-  IF NOT want_cubes AND coalesce((node->>'Pre-Aggregated Granules')::int, 0) <> 0 THEN
-    RAISE EXCEPTION '% pre-aggregated a duplicate join: %', label, plan;
+  IF coalesce((node->>'Pre-Aggregated Granules')::int, 0) IS DISTINCT FROM preagg_arms * total_granules
+      OR (preagg_arms > 0 AND ((node->>'Input Aggregate Count')::int IS DISTINCT FROM 3
+          OR coalesce((node->>'Streamed Arms')::int, 0) <> 3 - preagg_arms
+          OR (before_scans = after_scans) IS DISTINCT FROM (preagg_arms = 3))) THEN
+    RAISE EXCEPTION '% expected % pre-aggregated arms: %', label, preagg_arms, plan;
   END IF;
   RETURN label || ': ok';
 END $$;
 SELECT pg_temp.check_rollup('multiple groups by month',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), true);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 3);
 check_rollup
 multiple groups by month: ok
 (1 row)
@@ -163,34 +161,79 @@ SELECT $$JOIN (
   UNION ALL
   SELECT entity_id, 'peer'::text AS set_name FROM t_entities WHERE entity_id >= 2
 ) AS sets USING (entity_id)$$ AS sets_join \gset
-SELECT pg_temp.check_rollup('overlapping sets', pg_temp.rollup(', set_name', :'sets_join'), true);
+SELECT pg_temp.check_rollup('overlapping sets', pg_temp.rollup(', set_name', :'sets_join'), 3);
 check_rollup
 overlapping sets: ok
 (1 row)
+SELECT $$(
+  SELECT 'base'::text AS set_name, etype, entity_id FROM t_entities WHERE entity_id <= 2
+  UNION ALL
+  SELECT 'peer'::text, etype, entity_id FROM t_entities WHERE entity_id >= 2
+)$$ AS entity_sets \gset
+SELECT pg_temp.check_rollup('overlapping entity sets',
+  pg_temp.rollup(', set_name', '', entities => :'entity_sets'), 3);
+check_rollup
+overlapping entity sets: ok
+(1 row)
+SELECT pg_temp.check_rollup(label, pg_temp.rollup(', set_name', '', entities => replace(:'entity_sets',
+    'etype, entity_id FROM t_entities WHERE entity_id >= 2', peer)), 1)
+FROM (VALUES
+  (1, 'constant type in peer set', '''other''::text, entity_id FROM t_entities WHERE entity_id >= 2'),
+  (2, 'different column in peer set', 'alt_etype, entity_id FROM t_entities WHERE entity_id >= 2'),
+  (3, 'expression in peer set', 'coalesce(nullif(etype, ''a''), ''other''), entity_id FROM t_entities WHERE entity_id >= 2'),
+  (4, 'different relation in peer set', 'etype, id FROM t_lmap WHERE id >= 2'),
+  (5, 'nullable entity in peer set', 'e.etype, e.entity_id FROM (VALUES (2), (3)) ids(id)
+      LEFT JOIN t_entities e ON e.entity_id = ids.id AND ids.id = 3')
+) cases(n, label, peer)
+ORDER BY n;
+check_rollup
+constant type in peer set: ok
+different column in peer set: ok
+expression in peer set: ok
+different relation in peer set: ok
+nullable entity in peer set: ok
+(5 rows)
+BEGIN;
+SET LOCAL enable_sort = off;
+SET LOCAL enable_seqscan = off;
+CREATE INDEX t_entities_cover ON t_entities (entity_id, etype);
+SELECT $$(
+  SELECT * FROM (
+    (SELECT 'base'::text AS set_name, etype, entity_id FROM t_entities WHERE entity_id <= 2 ORDER BY entity_id)
+    UNION ALL
+    (SELECT 'peer'::text, etype, entity_id FROM t_entities WHERE entity_id >= 2 ORDER BY entity_id)
+  ) s ORDER BY entity_id
+)$$ AS ordered_sets \gset
+SELECT pg_temp.check_rollup('ordered entity sets',
+  pg_temp.rollup(', set_name', '', entities => :'ordered_sets'), 3);
+check_rollup
+ordered entity sets: ok
+(1 row)
+ROLLBACK;
 BEGIN;
 INSERT INTO t_groups SELECT 2, g FROM generate_series(30, 96) g;
 SELECT pg_temp.check_rollup('groups and sets',
-  pg_temp.rollup(', grp_id, set_name', 'JOIN t_groups USING (entity_id) ' || :'sets_join'), true);
+  pg_temp.rollup(', grp_id, set_name', 'JOIN t_groups USING (entity_id) ' || :'sets_join'), 3);
 check_rollup
 groups and sets: ok
 (1 row)
 ROLLBACK;
 SELECT pg_temp.check_rollup('ungrouped dimension',
-  pg_temp.rollup('', 'JOIN t_groups USING (entity_id)'), false);
+  pg_temp.rollup('', 'JOIN t_groups USING (entity_id)'), 0);
 check_rollup
 ungrouped dimension: ok
 (1 row)
 BEGIN;
 INSERT INTO t_groups VALUES (3, NULL);
 SELECT pg_temp.check_rollup('duplicate null group membership',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), false);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 0);
 check_rollup
 duplicate null group membership: ok
 (1 row)
 ROLLBACK;
 INSERT INTO t_groups VALUES (1, 10);
 SELECT pg_temp.check_rollup('duplicate group membership',
-  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), false);
+  pg_temp.rollup(', grp_id', 'JOIN t_groups USING (entity_id)', ', month'), 0);
 check_rollup
 duplicate group membership: ok
 (1 row)
