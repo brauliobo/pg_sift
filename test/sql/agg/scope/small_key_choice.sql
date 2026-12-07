@@ -65,7 +65,7 @@ CREATE TABLE fb_facts (id int PRIMARY KEY, member_id int NOT NULL, v int NOT NUL
 	WITH (autovacuum_enabled = false);
 INSERT INTO fb_facts
 SELECT i, 1 + (i % 50000), ((i / 50000) * 5) % 20, (i % 7)::int2, 'n' || (i % 5)
-FROM generate_series(1, 400000) i;
+FROM generate_series(1, 400000) i; -- large fact table makes single-key join fallback cheaper than scope scan
 CREATE INDEX fb_bt ON fb_facts (member_id);
 CREATE INDEX fb_idx ON fb_facts USING sift_col (id, member_id, v, s2, note)
 	WITH (key_order = 'off', scope = 'key_id: member_id -> fb_pairs(member_id, key_id)');
