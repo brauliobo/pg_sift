@@ -621,7 +621,7 @@ sift_agg_star_joins_none(const SiftAggStarRun *r)
 	for (int d = 0; d < r->x->nmain && !sift_star_preserves_dim(r->x->dim[d].mode); d++)
 		if ((d < n || ((r->x->td_empty_none >> d) & 1)) &&
 			r->found[d] == NULL && r->dim[d].nrows == 0 &&
-			(d < n || ((r->x->td_empty_any_row >> d) & 1) == 0 || r->dim[d].nnull == 0) &&
+			((d >= n && ((r->x->td_empty_any_row >> d) & 1) == 0) || r->dim[d].nnull == 0) &&
 			sift_star_emptied_by_dim(r->x->dim[d].mode))
 			return true;
 	return false;

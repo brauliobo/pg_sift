@@ -827,4 +827,22 @@ SELECT left(runq(:'empty_q', false), 9) AS empty_bad_prefix, runq(:'empty_q', fa
 ROLLBACK;
 
 DROP TABLE pref_facts, pref_members;
+BEGIN;
+SET LOCAL sift.agg_force = on;
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_nestloop = off;
+CREATE TABLE null_facts (dim_id int, x float8);
+INSERT INTO null_facts SELECT i, 0.0 FROM generate_series(1, 50) i;
+CREATE INDEX null_facts_sift ON null_facts USING sift_col (dim_id, x);
+CREATE TABLE dim_null (id int);
+INSERT INTO dim_null SELECT NULL FROM generate_series(1, 5000);
+ANALYZE null_facts, dim_null;
+
+SELECT $q$SELECT count(*) FROM null_facts f JOIN dim_null m ON m.id = f.dim_id WHERE 1.0 / f.x = 0.5$q$ AS q \gset
+SELECT pushed(:'q') AS pushed, left(runq(:'q', false), 9) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
+DELETE FROM dim_null;
+SELECT runq(:'q', false) AS postgres, runq(:'q', true) = runq(:'q', false) AS same;
+ROLLBACK;
+
 DROP FUNCTION outcome(text, bool), runs_in_scan(text), runq(text, bool), pushed(text);
