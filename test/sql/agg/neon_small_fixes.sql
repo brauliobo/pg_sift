@@ -937,6 +937,19 @@ FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
   $q$SELECT count(*) FROM %s f JOIN dim_probe_one d ON d.id = (1000 / f.denom) AND d.k2 = f.k1 WHERE f.id <= 5$q$)) v(name, q),
   check_q(t || ': ' || v.name, format(v.q, t)) c;
 
+-- strip_covered_arms_mutator: Param placeholder prevents false safety on covered-arm post-join expressions (4 flavors, default GUCs)
+SELECT t || ': ' || v.name AS label,
+  runs_in_scan(format(v.q, t)) AS scan,
+  runq(format(v.q, t), true) = runq(format(v.q, t), false) AS same,
+  runq(format(v.q, t), true) AS outcome
+FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
+ ('F23 min(1/u.x) 22012',
+  $q$SELECT min(1 / u.x) FROM %s f CROSS JOIN LATERAL (SELECT f.id - 4 AS x UNION SELECT f.txt::int AS x) u WHERE f.id >= 4$q$),
+ ('F23 min(split_part(..., u.x)) 22023',
+  $q$SELECT min(split_part(f.txt, ',', u.x)) FROM %s f CROSS JOIN LATERAL (SELECT f.id - 4 AS x UNION SELECT 100 / f.denom AS x) u WHERE f.id >= 4$q$),
+ ('F23 min(date_trunc(u.x, ...)) 22023',
+  $q$SELECT min(date_trunc(u.x, TIMESTAMP '2025-01-01')) FROM %s f CROSS JOIN LATERAL (SELECT CASE WHEN f.id = 4 THEN 'bad' ELSE 'day' END AS x UNION SELECT (100 / f.denom)::text AS x) u WHERE f.id >= 4$q$)) v(name, q);
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

@@ -1429,6 +1429,34 @@ FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
  probe_c1: F22 unindexed 1-row dim NestLoop order_qual_clauses        | f    | t    | [{"count": 0}]
 (16 rows)
 
+-- strip_covered_arms_mutator: Param placeholder prevents false safety on covered-arm post-join expressions (4 flavors, default GUCs)
+SELECT t || ': ' || v.name AS label,
+  runs_in_scan(format(v.q, t)) AS scan,
+  runq(format(v.q, t), true) = runq(format(v.q, t), false) AS same,
+  runq(format(v.q, t), true) AS outcome
+FROM unnest(ARRAY['probe_t2', 'probe_t1', 'probe_c2', 'probe_c1']) t, (VALUES
+ ('F23 min(1/u.x) 22012',
+  $q$SELECT min(1 / u.x) FROM %s f CROSS JOIN LATERAL (SELECT f.id - 4 AS x UNION SELECT f.txt::int AS x) u WHERE f.id >= 4$q$),
+ ('F23 min(split_part(..., u.x)) 22023',
+  $q$SELECT min(split_part(f.txt, ',', u.x)) FROM %s f CROSS JOIN LATERAL (SELECT f.id - 4 AS x UNION SELECT 100 / f.denom AS x) u WHERE f.id >= 4$q$),
+ ('F23 min(date_trunc(u.x, ...)) 22023',
+  $q$SELECT min(date_trunc(u.x, TIMESTAMP '2025-01-01')) FROM %s f CROSS JOIN LATERAL (SELECT CASE WHEN f.id = 4 THEN 'bad' ELSE 'day' END AS x UNION SELECT (100 / f.denom)::text AS x) u WHERE f.id >= 4$q$)) v(name, q);
+                     label                     | scan | same |                                 outcome                                  
+-----------------------------------------------+------+------+--------------------------------------------------------------------------
+ probe_t2: F23 min(1/u.x) 22012                | f    | t    | ERR 22012 division by zero
+ probe_t2: F23 min(split_part(..., u.x)) 22023 | f    | t    | ERR 22023 field position must not be zero
+ probe_t2: F23 min(date_trunc(u.x, ...)) 22023 | f    | t    | ERR 22023 unit "100" not recognized for type timestamp without time zone
+ probe_t1: F23 min(1/u.x) 22012                | f    | t    | ERR 22012 division by zero
+ probe_t1: F23 min(split_part(..., u.x)) 22023 | f    | t    | ERR 22023 field position must not be zero
+ probe_t1: F23 min(date_trunc(u.x, ...)) 22023 | f    | t    | ERR 22023 unit "100" not recognized for type timestamp without time zone
+ probe_c2: F23 min(1/u.x) 22012                | f    | t    | ERR 22012 division by zero
+ probe_c2: F23 min(split_part(..., u.x)) 22023 | f    | t    | ERR 22023 field position must not be zero
+ probe_c2: F23 min(date_trunc(u.x, ...)) 22023 | f    | t    | ERR 22023 unit "100" not recognized for type timestamp without time zone
+ probe_c1: F23 min(1/u.x) 22012                | f    | t    | ERR 22012 division by zero
+ probe_c1: F23 min(split_part(..., u.x)) 22023 | f    | t    | ERR 22023 field position must not be zero
+ probe_c1: F23 min(date_trunc(u.x, ...)) 22023 | f    | t    | ERR 22023 unit "100" not recognized for type timestamp without time zone
+(12 rows)
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

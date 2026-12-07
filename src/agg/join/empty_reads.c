@@ -4,7 +4,6 @@
 #include "postgres.h"
 
 #include "miscadmin.h"
-#include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/cost.h"
@@ -474,7 +473,18 @@ strip_covered_arms_mutator(Node *n, const CoveredArmCtx *ctx)
 	if (n == NULL)
 		return NULL;
 	if (IsA(n, CaseExpr) && arm_case_covered(ctx->root, (const CaseExpr *) n, ctx->rcx))
-		return (Node *) makeNullConst(((const CaseExpr *) n)->casetype, -1, ((const CaseExpr *) n)->casecollid);
+	{
+		const CaseExpr *cx = (const CaseExpr *) n;
+		Param	   *pa = makeNode(Param);
+
+		pa->paramkind = PARAM_EXTERN;
+		pa->paramid = 1;
+		pa->paramtype = cx->casetype;
+		pa->paramtypmod = exprTypmod((const Node *) cx);
+		pa->paramcollid = cx->casecollid;
+		pa->location = -1;
+		return (Node *) pa;
+	}
 	return expression_tree_mutator(n, strip_covered_arms_mutator, unconstify(CoveredArmCtx *, ctx));
 }
 
