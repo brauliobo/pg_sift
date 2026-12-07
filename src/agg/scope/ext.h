@@ -30,11 +30,20 @@ typedef enum ScopeTimeGrain
 	SCOPE_GRAIN_MONTH = 0,
 	SCOPE_GRAIN_YEAR = 1,
 	SCOPE_GRAIN_DAY = 2,
-	SCOPE_GRAIN_QUARTER = 3
+	SCOPE_GRAIN_QUARTER = 3,
+	SCOPE_GRAIN_WEEK = 4
 } ScopeTimeGrain;
+
+/* ISO Monday-start week floor day_id (PG day_id 0 = 2000-01-01 = Saturday) */
+static inline int32
+sift_scope_week_day(int32 d)
+{
+	return d - (((d % 7) + 12) % 7);
+}
 
 /* window.c */
 extern ScopeTimeGrain sift_agg_scope_expr_grain(const Node *e);
+extern int	sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out);
 
 /* path.c */
 extern int	sift_agg_scope_measure_col(ScopePlan *p, const Expr *arg, bool *is_f8_leaf);

@@ -7,6 +7,7 @@
 #include "access/stratnum.h"
 #include "catalog/pg_namespace_d.h"
 #include "catalog/pg_type_d.h"
+#include "common/int.h"
 #include "datatype/timestamp.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -45,6 +46,8 @@ parse_grain(const Node *unit, ScopeTimeGrain *out)
 		*out = SCOPE_GRAIN_YEAR;
 	else if (pg_strcasecmp(s, "day") == 0)
 		*out = SCOPE_GRAIN_DAY;
+	else if (pg_strcasecmp(s, "week") == 0)
+		*out = SCOPE_GRAIN_WEEK;
 	else
 		return false;
 	return true;
@@ -190,6 +193,18 @@ ts_unit_bounds(Timestamp ts, ScopeTimeGrain grain, Timestamp *floor_out, Timesta
 
 		*floor_out = q * USECS_PER_DAY;
 		*next_out = (q + 1) * USECS_PER_DAY;
+		return true;
+	}
+	if (grain == SCOPE_GRAIN_WEEK)
+	{
+		const int64 q = ts / USECS_PER_DAY - (ts % USECS_PER_DAY < 0);
+		const int64 off = ((q % 7) + 12) % 7;
+		const int64 w0 = q - off;
+
+		if (w0 < MIN_TIMESTAMP / USECS_PER_DAY || w0 + 7 > PG_INT64_MAX / USECS_PER_DAY)
+			return false;
+		*floor_out = w0 * USECS_PER_DAY;
+		*next_out = (w0 + 7) * USECS_PER_DAY;
 		return true;
 	}
 	{
@@ -640,8 +655,6 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 		return false;
 	if (!parse_grain(linitial(fe->args), &grain))
 		return false;
-	if (grain == SCOPE_GRAIN_DAY && shifted && iv.month != 0)
-		return false;
 	arg = lsecond(fe->args);
 	zone = nargs == 3 ? lthird(fe->args) : NULL;
 	if (nargs == 3 && (!IsA(zone, Const) || zone->constisnull || pg_strcasecmp(TextDatumGetCString(zone->constvalue), "UTC") != 0))
@@ -667,4 +680,46 @@ sift_agg_scope_month_group(ScopePlan *p, Node *g)
 	p->spec.shift_days = iv.day;
 	p->spec.shift_time = iv.time;
 	return true;
+}
+
+int
+sift_agg_shift_ts_safe(int64 ts, Interval iv, int64 *out)
+{
+	struct pg_tm tm;
+	fsec_t		fsec = 0;
+	int64		du;
+
+	if (ts < MIN_TIMESTAMP || ts >= END_TIMESTAMP || timestamp2tm(ts, NULL, &tm, &fsec, NULL, NULL) != 0)
+		return 0;
+	if (iv.month != 0)
+	{
+		static const int mdays[2][12] = {
+			{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31},
+			{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
+		};
+		const int64 total_mon = (int64) tm.tm_mon - 1 + iv.month;
+		const int64 yr_delta = total_mon >= 0 ? total_mon / 12 : -((-total_mon + 11) / 12);
+
+		if (tm.tm_year + yr_delta < -4713 || tm.tm_year + yr_delta > 294277)
+			return 0;
+		tm.tm_mon = (int) (total_mon - yr_delta * 12) + 1;
+		tm.tm_year += (int) yr_delta;
+		if (tm.tm_mday > 28)
+		{
+			const int	leap = (tm.tm_year % 4 == 0 && (tm.tm_year % 100 != 0 || tm.tm_year % 400 == 0));
+			const int	maxd = mdays[leap][tm.tm_mon - 1];
+
+			if (tm.tm_mday > maxd)
+				tm.tm_mday = maxd;
+		}
+	}
+	if (tm2timestamp(&tm, fsec, NULL, &ts) != 0)
+		return 0;
+	if (pg_mul_s64_overflow(iv.day, USECS_PER_DAY, &du) ||
+		pg_add_s64_overflow(ts, du, &ts) ||
+		pg_add_s64_overflow(ts, iv.time, &ts) ||
+		ts < MIN_TIMESTAMP || ts >= END_TIMESTAMP)
+		return 0;
+	*out = ts;
+	return 1;
 }

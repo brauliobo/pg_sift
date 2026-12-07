@@ -611,10 +611,16 @@ sift_f2_scope_read_cube(SiftF2Scope *sc, const SiftScopeL2Root *root, int64 key,
 	return any;
 }
 
-bool
-sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
-						SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
-						SiftScopeEmitBucket emit, void *arg, bool *inexact)
+static inline bool
+bucket_datum_eq(Oid month_type, Datum a, Datum b)
+{
+	return month_type == DATEOID ? DatumGetDateADT(a) == DatumGetDateADT(b) : DatumGetInt64(a) == DatumGetInt64(b);
+}
+
+static bool
+read_days_or_weeks(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+				   SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, ScopeTimeGrain grain,
+				   SiftScopeEmitBucket emit, void *arg, bool *inexact)
 {
 	SiftF2ScopeParts *p = sc->entity.arg;
 	const SiftScopeMeta *m = &sc->meta;
@@ -630,6 +636,7 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	uint64		in_days = 0;
 	uint64		all_rows = 0;
 	bool		have_all = false;
+	const bool	group_emit = (grain == SCOPE_GRAIN_WEEK || sp->month_shifted);
 
 	if (w->empty)
 		return true;
@@ -669,12 +676,24 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	if ((int64) d_hi - d_lo > SIFT_SCOPE_DAY_GROUP_MAX)
 		return false;
 	if (sp->time_type == DATEOID && sp->month_utc)
-		for (int32 d = d_lo; d <= d_hi; d++)
-			if (!sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_DAY, d))
-			{
-				*inexact = true;
-				return false;
-			}
+	{
+		if (grain == SCOPE_GRAIN_WEEK)
+		{
+			for (int32 wk = sift_scope_week_day(d_lo); wk <= sift_scope_week_day(d_hi); wk += 7)
+				if (!sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_WEEK, wk))
+				{
+					*inexact = true;
+					return false;
+				}
+		}
+		else
+			for (int32 d = d_lo; d <= d_hi; d++)
+				if (!sift_f2_scope_date_utc_bucket_safe(SCOPE_GRAIN_DAY, d))
+				{
+					*inexact = true;
+					return false;
+				}
+	}
 	key_ord = root != NULL ? sift_scope_root_ordinal(m, root) : UINT32_MAX;
 	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, inexact);
 	if (*inexact)
@@ -687,6 +706,10 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 		SiftScopeCubeAcc *day = palloc(2 * 31 * sizeof(SiftScopeCubeAcc));
 		bool	   *has = palloc0(2 * 31 * sizeof(bool));
 		bool		ok = !p->any_dirty || sift_f2s_gone_sink(p, key, span, &gone) != SIFT_GONE_ABORT;
+		bool		has_pend = false;
+		Datum		pend_datum = (Datum) 0;
+		int32		pend_bucket = 0;
+		SiftScopeCubeAcc pend_acc = {0};
 
 		if (ok && sc->entity.added_cube != NULL)
 			sift_f2s_rowset_sink(p, p->added, key, span, &added);
@@ -721,7 +744,43 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 				if (ok && have && acc.row_count > 0)
 				{
 					in_days += acc.row_count;
-					emit(arg, &acc, key, d);
+					if (group_emit)
+					{
+						const int32 bk = grain == SCOPE_GRAIN_WEEK ? sift_scope_week_day(d) : d;
+
+						if (!sift_f2_scope_bucket_ok(sp, grain, bk))
+						{
+							*inexact = true;
+							ok = false;
+						}
+						else
+						{
+							const Datum out_datum = sp->month_shifted ? sift_f2_scope_bucket_datum(sp, grain, bk) : (Datum) 0;
+							const bool	same = has_pend && (sp->month_shifted ? bucket_datum_eq(sp->month_type, out_datum, pend_datum) : bk == pend_bucket);
+
+							if (same)
+							{
+								sift_scube_flatten_leaves(&acc);
+								sift_scube_merge(&pend_acc, &acc, NULL);
+							}
+							else
+							{
+								if (has_pend)
+								{
+									emit(arg, &pend_acc, key, pend_bucket);
+									sift_scube_free(&pend_acc);
+								}
+								sift_scube_flatten_leaves(&acc);
+								pend_acc = acc;
+								pend_datum = out_datum;
+								pend_bucket = bk;
+								has_pend = true;
+								have = false;
+							}
+						}
+					}
+					else
+						emit(arg, &acc, key, d);
 				}
 				if (have)
 					sift_scube_free(&acc);
@@ -730,6 +789,12 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 				if (has[d])
 					sift_scube_free(&day[d]);
 			memset(has, 0, 2 * 31 * sizeof(bool));
+		}
+		if (has_pend)
+		{
+			if (ok)
+				emit(arg, &pend_acc, key, pend_bucket);
+			sift_scube_free(&pend_acc);
 		}
 		sift_f2s_sink_free(&gone);
 		sift_f2s_sink_free(&added);
@@ -743,4 +808,24 @@ sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2R
 	if (!w->ranged && have_all)
 		return in_days == all_rows;
 	return true;
+}
+
+bool
+sift_f2_scope_read_days(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+						SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+						SiftScopeEmitBucket emit, void *arg, bool *inexact)
+{
+	return read_days_or_weeks(sc, sp, root, key, q, w, SCOPE_GRAIN_DAY, emit, arg, inexact);
+}
+
+extern bool sift_f2_scope_read_weeks(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+									 SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+									 SiftScopeEmitBucket emit, void *arg, bool *inexact);
+
+bool
+sift_f2_scope_read_weeks(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key,
+						 SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w,
+						 SiftScopeEmitBucket emit, void *arg, bool *inexact)
+{
+	return read_days_or_weeks(sc, sp, root, key, q, w, SCOPE_GRAIN_WEEK, emit, arg, inexact);
 }

@@ -239,7 +239,7 @@ bucket_start(ScopeTimeGrain grain, int32 bucket)
 		return sift_scope_year_start(bucket);
 	if (grain == SCOPE_GRAIN_QUARTER)
 		return sift_scope_quarter_start(bucket);
-	if (grain == SCOPE_GRAIN_DAY)
+	if (grain == SCOPE_GRAIN_DAY || grain == SCOPE_GRAIN_WEEK)
 		return sift_scope_day_start(bucket);
 	return sift_scope_month_start(bucket);
 }
@@ -370,6 +370,18 @@ sift_f2_scope_date_utc_bucket_safe(ScopeTimeGrain grain, int32 bucket)
 			return true;
 		t0 = date_to_tz_ovf((DateADT) bucket, &ovf0);
 		return ovf0 == 0 && sift_scope_day_of(t0) == bucket;
+	}
+	if (grain == SCOPE_GRAIN_WEEK)
+	{
+		if (bucket <= sift_scope_day_of(PG_INT64_MIN) || bucket > sift_scope_day_of(PG_INT64_MAX) - 7)
+			return true;
+		d0 = (DateADT) bucket;
+		d1 = (DateADT) (bucket + 6);
+		t0 = date_to_tz_ovf(d0, &ovf0);
+		t1 = date_to_tz_ovf(d1, &ovf1);
+		return ovf0 == 0 && ovf1 == 0 &&
+			sift_scope_week_day(sift_scope_day_of(t0)) == bucket &&
+			sift_scope_week_day(sift_scope_day_of(t1)) == bucket;
 	}
 	start = bucket_start(grain, bucket);
 	end = grain == SCOPE_GRAIN_YEAR ? sift_scope_year_end(bucket) :

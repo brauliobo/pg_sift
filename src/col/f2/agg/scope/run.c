@@ -372,12 +372,16 @@ read_months(ScopeState *st, SiftF2Scope *sc, const SiftScopeL2Root *root, int64 
 	if (w->empty)
 		return true;
 	st->keys_read++;
-	if (st->time_grain == SCOPE_GRAIN_YEAR)
-		return sift_f2_scope_read_years(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
-	if (st->time_grain == SCOPE_GRAIN_QUARTER)
-		return sift_f2_scope_read_quarters(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
-	if (st->time_grain == SCOPE_GRAIN_DAY)
-		return sift_f2_scope_read_days(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
+	if (st->time_grain != SCOPE_GRAIN_MONTH)
+	{
+		typedef bool (*ReadGrainFn)(SiftF2Scope *, const ScopeSpec *, const SiftScopeL2Root *, int64, SiftScopeQueryNeeds, const SiftScopeMonthWindow *, SiftScopeEmitBucket, void *, bool *);
+		extern bool sift_f2_scope_read_weeks(SiftF2Scope *sc, const ScopeSpec *sp, const SiftScopeL2Root *root, int64 key, SiftScopeQueryNeeds q, const SiftScopeMonthWindow *w, SiftScopeEmitBucket emit, void *arg, bool *inexact);
+		const ReadGrainFn fn = st->time_grain == SCOPE_GRAIN_YEAR ? sift_f2_scope_read_years : st->time_grain == SCOPE_GRAIN_QUARTER ? sift_f2_scope_read_quarters : st->time_grain == SCOPE_GRAIN_WEEK ? sift_f2_scope_read_weeks : sift_f2_scope_read_days;
+
+		if (st->time_grain == SCOPE_GRAIN_DAY && st->merge != NULL && st->spec->month_shifted && st->spec->shift_months != 0)
+			return false;
+		return fn(sc, st->spec, root, key, q, w, emit_bucket_cb, st, &st->inexact);
+	}
 	nm = sift_f2_scope_key_months(sc, root, key, &q, w, &months, &st->inexact);
 	if (st->inexact)
 		return false;
@@ -908,21 +912,9 @@ scope_exec(CustomScanState *node)
 static void
 scope_reset(ScopeState *st)
 {
-	if (st->ts_slot != NULL)
-	{
-		ExecDropSingleTupleTableSlot(st->ts_slot);
-		st->ts_slot = NULL;
-	}
-	if (st->ts != NULL)
-	{
-		tuplestore_end(st->ts);
-		st->ts = NULL;
-	}
-	if (st->mt_init)
-	{
-		sift_mem_end(&st->mt);
-		st->mt_init = false;
-	}
+	if (st->ts_slot != NULL) { ExecDropSingleTupleTableSlot(st->ts_slot); st->ts_slot = NULL; }
+	if (st->ts != NULL) { tuplestore_end(st->ts); st->ts = NULL; }
+	if (st->mt_init) { sift_mem_end(&st->mt); st->mt_init = false; }
 	MemoryContextReset(st->rcx);
 	st->row_cx = NULL;
 	if (st->km != NULL)
