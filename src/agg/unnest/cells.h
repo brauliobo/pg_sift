@@ -9,6 +9,8 @@
 
 #include "postgres.h"
 
+#include "datatype/timestamp.h"
+
 #include "agg/engine.h"
 #include "agg/unnest/test.h"
 
@@ -101,5 +103,13 @@ extern bool sift_agg_two_cells_plan_f2(const SiftAggSpec *outer, const List *out
 									   const List *sub_tlist, const List *inner_tlist, int id_attno,
 									   bool allow_vqual, bool allow_month, int *month_key_idx_out,
 									   SiftTwoCellsPlan *out);
+
+/*
+ * True when derive_idx in spec->derive is an SVD_PG_EXPR representing a shifted month key:
+ *   (date_trunc('month', date_col::timestamptz)::date + rdim.iv)::date    (*iv_pay_out >= 0), or
+ *   (date_trunc('month', date_col::timestamptz)::date + CONST_INTERVAL)::date (*iv_pay_out = -1, *const_iv_out set).
+ */
+extern bool sift_agg_shifted_month_derive(const SiftAggSpec *spec, int derive_idx, int rdim,
+										  SiftAggCol *date_col_out, int *iv_pay_out, Interval *const_iv_out);
 
 #endif							/* SIFT_AGG_UNNEST_CELLS_H */
