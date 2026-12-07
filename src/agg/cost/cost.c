@@ -164,6 +164,8 @@ cheap_native_path(const RelOptInfo *rel, const Path *path, bool is_table)
 
 	if (!sift_store_ops_may_own(ip->indexinfo->relam, false))
 		return true;
+	if (path->total_cost >= SIFT_OPEN_OPS * cpu_operator_cost)
+		return false;
 	foreach_node(IndexClause, ic, ip->indexclauses)
 	{
 		const Node *clause = (const Node *) ic->rinfo->clause;

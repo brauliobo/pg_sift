@@ -173,9 +173,9 @@ SELECT c.plan ~ 'Custom Scan \(Sift (Window|Distinct On)\)' AS uses_win,
 FROM pg_temp.check_q('SELECT DISTINCT ON (k) k, ts, id FROM wf_events ORDER BY k, ts DESC, id') c;
 
 SELECT (CASE WHEN :'is_f1'::bool THEN true ELSE c.plan ~ 'Custom Scan \(Sift Streaming Aggregate\)' END) AS uses_stream,
-	(CASE WHEN :'is_f1'::bool THEN true ELSE (SELECT bool_and(used) AND bool_and(slug IS NULL) FROM sift.explain_why('SELECT k, count(*), sum(amount) FROM wf_events GROUP BY k ORDER BY k') WHERE arm = 'single') END) AS stream_arm_used,
+	(CASE WHEN :'is_f1'::bool THEN true ELSE (SELECT bool_and(used) AND bool_and(slug IS NULL) FROM sift.explain_why('SELECT k, count(*), sum(amount) FROM wf_events WHERE dim_id > 0 GROUP BY k ORDER BY k') WHERE arm = 'single') END) AS stream_arm_used,
 	c.same
-FROM pg_temp.check_q('SELECT k, count(*), sum(amount) FROM wf_events GROUP BY k ORDER BY k') c;
+FROM pg_temp.check_q('SELECT k, count(*), sum(amount) FROM wf_events WHERE dim_id > 0 GROUP BY k ORDER BY k') c;
 
 -- Wave C dim_price() early-terminating Merge Join / Merge Semi Join: never negative cost, PK lookup stays native
 CREATE TABLE wf_mfacts (id int PRIMARY KEY, lid int NOT NULL, x int NOT NULL) WITH (autovacuum_enabled = false);

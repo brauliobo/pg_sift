@@ -377,26 +377,30 @@ sift_agg_arms_restore(void *saved, const char *cost_arm, unsigned propagate_mask
 	trial_refusals = state != NULL ? state->deferred : NIL;
 	if (state != NULL && trial_depth > 0)
 		trial_depth--;
-	if (propagate_mask != 0)
-		foreach_ptr(ArmPrice, t, trial)
-			if (!t->used && !isinf(t->scan) && arm_why(t) == AGG_REFUSE_COST &&
-				(((propagate_mask & 1U) && strcmp(t->name, "single") == 0) ||
-				 ((propagate_mask & 2U) && strcmp(t->name, "scope") == 0)))
-			{
-				ArmPrice   *sa = NULL;
-				foreach_ptr(ArmPrice, x, arms)
-					if (x->level == t->level && strcmp(x->name, t->name) == 0)
-					{ sa = x; break; }
-				if (sa == NULL || (!sa->used && arm_why(sa) != AGG_REFUSE_COST))
-				{
-					const int prev = sift_agg_refuse_enter_level(t->level);
-					MemoryContext old = MemoryContextSwitchTo(arms_cx);
-					a = sa != NULL ? sa : arm_of(t->name);
-					*a = *t;
-					MemoryContextSwitchTo(old);
-					sift_agg_refuse_leave_level(prev);
-				}
-			}
+	foreach_ptr(ArmPrice, t, trial)
+	{
+		const bool scope = strcmp(t->name, "scope") == 0;
+		const AggRefusal why = arm_why(t);
+		const bool cost = !isinf(t->scan) && why == AGG_REFUSE_COST &&
+			(scope ? propagate_mask & 2U : (propagate_mask & 1U) && strcmp(t->name, "single") == 0);
+		const bool shape = cost_arm == NULL && scope && !t->of_shape && why != AGG_REFUSE_NONE;
+		ArmPrice   *sa = NULL;
+
+		if (!cost && !shape)
+			continue;
+		foreach_ptr(ArmPrice, x, arms)
+			if (x->level == t->level && strcmp(x->name, t->name) == 0)
+			{ sa = x; break; }
+		if (sa == NULL && cost)
+		{
+			const int prev = sift_agg_refuse_enter_level(t->level);
+			sa = arm_of(t->name);
+			sift_agg_refuse_leave_level(prev);
+			*sa = *t;
+		}
+		else if (sa != NULL && ((cost && !sa->used && arm_why(sa) != AGG_REFUSE_COST) || (shape && sa->of_shape)))
+			*sa = *t;
+	}
 	if (cost_arm == NULL)
 		return;
 	a = arm_of(cost_arm);

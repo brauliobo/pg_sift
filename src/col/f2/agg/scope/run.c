@@ -204,7 +204,8 @@ push_row(void *arg, Datum *v, bool *n)
 
 	if (st->ts == NULL)
 	{
-		const int	max_kb = list_length(st->scopes) > 1 ? Max(work_mem / 2, 64) : work_mem;
+		/* Share work_mem with the open scope reader (sift scope reader + summary) inside st->rcx. */
+		const int	max_kb = Max(work_mem / 2, 64);
 
 		st->ts = tuplestore_begin_heap(false, false, max_kb);
 		st->ts_slot = MakeSingleTupleTableSlot(st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor, &TTSOpsMinimalTuple);

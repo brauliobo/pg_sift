@@ -851,7 +851,7 @@ leaf_agg_price(const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, co
 static void
 leaf_scan_price(const AggPlan *p, RelOptInfo *leaf, const SiftAggRelSource *s, const SiftAggSpec *spec, double groups, LeafPrice *out)
 {
-	sift_agg_source_scan_price(p->root, leaf, s, 0, &out->open, &out->run);
+	sift_agg_rows_source_scan_price(p->root, leaf, s, spec, &out->open, &out->run);
 	out->fixed = out->open;
 	out->emit = 0;
 	out->alone = SIFT_OPEN_OPS * cpu_operator_cost;
@@ -889,7 +889,7 @@ sift_agg_plan_scan_price(const AggPlan *p, Cost *open, Cost *total)
 	if (p->part_leaves != NIL)
 		sum_leaves(p, leaf_scan_price, 0, open, total);
 	else
-		sift_agg_source_scan_price(p->root, p->rel, &s, 0, open, total);
+		sift_agg_rows_source_scan_price(p->root, p->rel, &s, &p->spec, open, total);
 }
 
 double

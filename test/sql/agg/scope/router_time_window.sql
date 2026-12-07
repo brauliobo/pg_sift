@@ -1,5 +1,6 @@
 CREATE EXTENSION pg_sift_test;
 SET client_min_messages = warning;
+SET sift.test_create_format1 = off;
 SET sift.test_limits = 'f2_granule_rows=1024';
 SET sift.agg_force = on;
 SET work_mem = '64MB';
@@ -41,7 +42,7 @@ BEGIN
 	scanned := counters[4];
 	strides := counters[13];
 	SELECT (node ->> 'Scope Granules Kept')::bigint INTO kept
-	FROM jsonb_path_query(plan, 'lax $.** ? (@."Custom Plan Provider" == "Sift Scope Scan")') node
+	FROM jsonb_path_query(plan, 'lax $.** ? (exists(@."Scope Granules Kept"))') node
 	LIMIT 1;
 	EXECUTE query INTO fast;
 	SET LOCAL sift.enable_agg = off;
@@ -73,6 +74,7 @@ FROM pg_temp.measure(' AND (f.ts IS NULL OR f.ts >= date ''2025-12-01'')');
 DROP TABLE fact, grp;
 DROP EXTENSION pg_sift_test;
 RESET sift.test_limits;
+RESET sift.test_create_format1;
 RESET sift.agg_force;
 RESET work_mem;
 RESET max_parallel_workers_per_gather;

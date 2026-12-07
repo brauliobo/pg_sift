@@ -7,6 +7,7 @@
 #include <math.h>
 
 #include "access/genam.h"
+#include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -23,6 +24,8 @@
 
 #include "agg/star/cost.h"
 #include "agg/budget.h"
+#include "agg/expr/pg.h"
+#include "agg/ext.h"
 #include "agg/plan/int.h"
 #include "agg/plan/join.h"
 #include "agg/plan/part.h"
@@ -469,6 +472,78 @@ rows_table_scan(AggPlan *p, Oid relid, uint32 k, Cost *scan)
 	return true;
 }
 
+static void
+rows_target_add(const RelOptInfo *rel, const IndexOptInfo *ix, SiftAggCol col, PathTarget *target)
+{
+	const AttrNumber heap_att = col.src == SAGG_SRC_ATTR && col.attno > 0 ?
+		(ix != NULL ? (col.attno <= ix->ncolumns ? ix->indexkeys[col.attno - 1] : 0) : col.attno) : 0;
+
+	if (heap_att <= 0)
+		return;
+	foreach_ptr(Expr, e, target->exprs)
+		if (IsA(e, Var) && ((const Var *) e)->varattno == heap_att)
+			return;
+	target->exprs = lappend(target->exprs, makeVar(rel->relid, heap_att, INT4OID, -1, InvalidOid, 0));
+}
+
+/*
+ * Target expressions of a row Top-N scan: only columns the columnar scan decodes (sort keys,
+ * join FKs, window aggregates, derived sort inputs); SAGG_OUT_HEAP payload columns pay fetch_cost
+ * on the winners alone.
+ */
+static PathTarget *
+rows_scan_target(const RelOptInfo *rel, const IndexOptInfo *ix, const SiftAggSpec *spec, PathTarget *target)
+{
+	if (!sift_agg_spec_rows_fetch(spec))
+		return rel->reltarget;
+	for (int i = 0; i < spec->nkeys; i++)
+		rows_target_add(rel, ix, spec->key[i], target);
+	for (int j = 0; j < spec->naggs; j++)
+		if (sift_agg_kind_reads_column(spec->agg[j].kind))
+		{
+			rows_target_add(rel, ix, spec->agg[j].arg, target);
+			rows_target_add(rel, ix, spec->agg[j].arg2, target);
+			for (int c = 0; c < spec->agg[j].nxcols; c++)
+				rows_target_add(rel, ix, spec->agg[j].xcol[c], target);
+		}
+	for (int i = 0; i < spec->nderive; i++)
+		if (spec->derive[i].kind == SVD_PG_EXPR)
+		{
+			SiftAggPgItem it;
+
+			sift_agg_pgexpr_item(spec, &spec->derive[i], &it);
+			for (int k = 0; k < it.nin; k++)
+				rows_target_add(rel, ix, it.col[k], target);
+		}
+		else
+		{
+			rows_target_add(rel, ix, spec->derive[i].src, target);
+			for (int c = 0; c < spec->derive[i].ncond; c++)
+				rows_target_add(rel, ix, spec->derive[i].cond[c], target);
+		}
+	if (spec->ext != NULL)
+	{
+		for (int d = 0; d < spec->ext->ndims; d++)
+			for (int k = 0; k < spec->ext->dim[d].nkeys; k++)
+				if (spec->ext->dim[d].fsrc[k] == SAGG_SRC_ATTR && spec->ext->dim[d].fatt[k] > 0)
+					rows_target_add(rel, ix, (SiftAggCol) {.src = SAGG_SRC_ATTR,.attno = spec->ext->dim[d].fatt[k]}, target);
+		for (int i = 0; i < spec->ext->nrcol; i++)
+			rows_target_add(rel, ix, spec->ext->rcol[i], target);
+	}
+	return target;
+}
+
+void
+sift_agg_rows_source_scan_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *s, const SiftAggSpec *spec, Cost *open, Cost *total)
+{
+	PathTarget	target = {.exprs = NIL};
+	RelOptInfo	scan_rel = *rel;
+
+	if (spec->rows)
+		scan_rel.reltarget = rows_scan_target(rel, s->ix, spec, &target);
+	sift_agg_source_scan_price(root, &scan_rel, s, 0, open, total);
+}
+
 /* the price of the scan of index ix of rel for the best rows of spec, and the rows that reach the heap of the winners: those of the order its format walks, each confirmed on the heap, else every
  * row; walks: the scan walks the order, and emits no groups */
 double
@@ -477,8 +552,11 @@ sift_agg_rows_index_price(PlannerInfo *root, RelOptInfo *rel, IndexOptInfo *ix, 
 	const SiftOrderOps *order = sift_store_order_ops(ix->indexoid, false);
 	const double walked = order != NULL && order->walk_rows != NULL ? order->walk_rows(spec, Max(rel->rows / Max(rel->tuples, 1.0), 1e-9)) : -1,
 				fed = walked >= 0 ? Min(walked, rel->tuples) : rel->rows;
+	PathTarget	target = {.exprs = NIL};
+	RelOptInfo	scan_rel = *rel;
 
-	sift_agg_scan_price(root, rel, ix, 0, spec->vqual, open, scan);
+	scan_rel.reltarget = rows_scan_target(rel, ix, spec, &target);
+	sift_agg_scan_price(root, &scan_rel, ix, 0, spec->vqual, open, scan);
 	*walks = walked >= 0;
 	if (*walks)
 		*scan = *open + heap_fetch_cost(rel, fed);

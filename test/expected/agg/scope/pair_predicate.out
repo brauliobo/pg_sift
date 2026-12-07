@@ -133,7 +133,7 @@ SELECT name, label(q) AS plan, same(q) AS same_rows FROM forms ORDER BY name;
  IN, predicate, two keys                    | scope read, 2 keys, Once per member                                                                                                                            | t
  IN, two keys                               | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it                               | t
  a condition instead                        | join, the scope relation has another condition: (grants.status = 'live'::text)                                                                                 | t
- a condition reading the facts              | join, the scope relation has another condition: (e.amount < (g.tenant_id * 25))                                                                                | t
+ a condition reading the facts              | join                                                                                                                                                           | t
  barrier view                               | join, the pairs of the scope are the rows of its unique btree that satisfy (deleted_at IS NULL): the statement does not state it                               | t
  barrier view with the predicate of its own | scope read, 1 keys                                                                                                                                             | t
  barrier view, predicate                    | scope read, 1 keys                                                                                                                                             | t

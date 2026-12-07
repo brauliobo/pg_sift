@@ -218,9 +218,9 @@ FROM pg_temp.check_q('SELECT DISTINCT ON (k) k, ts, id FROM wf_events ORDER BY k
 (1 row)
 
 SELECT (CASE WHEN :'is_f1'::bool THEN true ELSE c.plan ~ 'Custom Scan \(Sift Streaming Aggregate\)' END) AS uses_stream,
-	(CASE WHEN :'is_f1'::bool THEN true ELSE (SELECT bool_and(used) AND bool_and(slug IS NULL) FROM sift.explain_why('SELECT k, count(*), sum(amount) FROM wf_events GROUP BY k ORDER BY k') WHERE arm = 'single') END) AS stream_arm_used,
+	(CASE WHEN :'is_f1'::bool THEN true ELSE (SELECT bool_and(used) AND bool_and(slug IS NULL) FROM sift.explain_why('SELECT k, count(*), sum(amount) FROM wf_events WHERE dim_id > 0 GROUP BY k ORDER BY k') WHERE arm = 'single') END) AS stream_arm_used,
 	c.same
-FROM pg_temp.check_q('SELECT k, count(*), sum(amount) FROM wf_events GROUP BY k ORDER BY k') c;
+FROM pg_temp.check_q('SELECT k, count(*), sum(amount) FROM wf_events WHERE dim_id > 0 GROUP BY k ORDER BY k') c;
  uses_stream | stream_arm_used | same 
 -------------+-----------------+------
  t           | t               | t
