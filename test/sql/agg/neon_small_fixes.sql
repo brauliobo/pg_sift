@@ -403,6 +403,55 @@ SELECT c.label, c.same, c.outcome FROM unnest(ARRAY['gen_pipe_t2', 'gen_pipe_t1'
 
 RESET sift.agg_force;
 
+-- Finding 14 (48d8af9319): MemoizePath->param_exprs must be checked in out_param_rels under default GUCs (22012 parity across F2/F1 sift_table and sift_col)
+CREATE TABLE dim_memoize (id int NOT NULL, unidx int NOT NULL, pad text NOT NULL) WITH (autovacuum_enabled = false);
+INSERT INTO dim_memoize SELECT g, g % 10, repeat('p', 120) FROM generate_series(1, 5000) g;
+CREATE INDEX dim_memoize_id_idx ON dim_memoize (id);
+
+CREATE TABLE mem_t2 (
+  id int PRIMARY KEY, dim_id int NOT NULL, denom int NOT NULL, grp text NOT NULL
+) USING sift_table WITH (autovacuum_enabled = false);
+INSERT INTO mem_t2
+SELECT g, CASE WHEN g = 1 THEN 999999 ELSE 1 + (g % 3) END, CASE WHEN g = 1 THEN 0 ELSE 1 + (g % 2) END, 'g' || (g % 4)
+FROM generate_series(1, 200) g;
+
+SET sift.test_create_format1 = on;
+CREATE TABLE mem_t1 (LIKE mem_t2 INCLUDING ALL) USING sift_table WITH (autovacuum_enabled = false);
+SET sift.test_create_format1 = off;
+INSERT INTO mem_t1 SELECT * FROM mem_t2;
+
+CREATE TABLE mem_c2 (LIKE mem_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO mem_c2 SELECT * FROM mem_t2;
+CREATE INDEX mem_c2_col ON mem_c2 USING sift_col (id, dim_id, denom, grp);
+
+CREATE TABLE mem_c1 (LIKE mem_t2 INCLUDING ALL) WITH (autovacuum_enabled = false);
+INSERT INTO mem_c1 SELECT * FROM mem_t2;
+SET sift.test_create_format1 = on;
+CREATE INDEX mem_c1_col ON mem_c1 USING sift_col (id, dim_id, denom, grp);
+SET sift.test_create_format1 = off;
+
+VACUUM (FREEZE, ANALYZE) dim_memoize, mem_t2, mem_t1, mem_c2, mem_c1;
+
+CREATE FUNCTION has_memoize(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE l text; found bool := false;
+BEGIN
+  PERFORM set_config('sift.enable_agg', 'off', true);
+  FOR l IN EXECUTE 'EXPLAIN (COSTS OFF) ' || q LOOP
+    IF l LIKE '%Memoize%' THEN found := true; END IF;
+  END LOOP;
+  RETURN found;
+END $$;
+
+SELECT has_memoize($q$SELECT f.grp, count(*), count(d.id) FROM mem_t2 f LEFT JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$) AS pg_uses_memoize_left,
+       has_memoize($q$SELECT f.grp, count(*) FROM mem_t2 f JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$) AS pg_uses_memoize_inner;
+
+SELECT c.label, c.scan, c.same, c.outcome FROM unnest(ARRAY['mem_t2', 'mem_t1', 'mem_c2', 'mem_c1']) t, (VALUES
+ ('F14 MemoizePath LEFT JOIN unidx < 1000 / f.denom 22012',
+  $q$SELECT f.grp, count(*), count(d.id) FROM %s f LEFT JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$),
+ ('F14 MemoizePath INNER JOIN unidx < 1000 / f.denom 22012',
+  $q$SELECT f.grp, count(*) FROM %s f JOIN dim_memoize d ON d.id = f.dim_id AND d.unidx < 1000 / f.denom GROUP BY 1$q$)) v(name, q),
+ check_q(t || ': ' || v.name, format(v.q, t)) c;
+
 SET client_min_messages = warning;
 DROP SCHEMA neon_fixes CASCADE;
 RESET ALL;

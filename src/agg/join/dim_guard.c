@@ -251,13 +251,24 @@ values_src_of(PlannerInfo *root, Relids rels, bool need_any_row, ValuesSrc *src)
 	return false;
 }
 
-/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
+/* True if rels is an unfiltered VALUES list (or CTE/subquery over one) or non-empty generate_series guaranteed to produce >= 1 row (with non-NULL join keys when !need_any_row). */
 bool
 sift_agg_dim_provably_non_empty(PlannerInfo *root, Relids rels, bool need_any_row)
 {
 	ValuesSrc	src;
+	bool		ok = values_src_of(root, rels, need_any_row, &src);
 
-	return values_src_of(root, rels, need_any_row, &src);
+	if (!ok && bms_membership(rels) == BMS_SINGLETON)
+	{
+		const Index rti = bms_singleton_member(rels);
+		const RelOptInfo *rel = rti < root->simple_rel_array_size ? root->simple_rel_array[rti] : NULL;
+		const RangeTblEntry *rte = rel != NULL ? planner_rt_fetch(rti, root) : NULL;
+
+		ok = rel != NULL && rel->baserestrictinfo == NIL && rte->rtekind == RTE_FUNCTION &&
+			!rte->lateral && rte->securityQuals == NIL && list_length(rte->functions) == 1 &&
+			sift_cte_func_series_nonempty(linitial_node(RangeTblFunction, rte->functions));
+	}
+	return ok;
 }
 
 static Node *

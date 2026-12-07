@@ -397,6 +397,25 @@ sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need
 }
 
 bool
+sift_cte_func_series_nonempty(const RangeTblFunction *rtf)
+{
+	Node	   *fexpr = NULL;
+	bool		ok = false;
+
+	if (rtf != NULL && sift_cte_fold_consts(rtf->funcexpr, &fexpr) && fexpr != NULL && IsA(fexpr, FuncExpr))
+	{
+		const FuncExpr *fn = (const FuncExpr *) fexpr;
+		char	   *name = get_func_name(fn->funcid);
+
+		ok = get_func_namespace(fn->funcid) == PG_CATALOG_NAMESPACE && name != NULL && strcmp(name, "generate_series") == 0 &&
+			series_args_nonempty(fn, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+		if (name != NULL)
+			pfree(name);
+	}
+	return ok;
+}
+
+bool
 sift_cte_series_nonempty(const Query *q, const List *outer_queries)
 {
 	return sift_cte_series_nonempty_ex(q, outer_queries, false, NULL);

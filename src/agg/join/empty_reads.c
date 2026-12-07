@@ -186,7 +186,8 @@ join_empty_reads(PlannerInfo *root, const JoinPath *jp, Index fact, Relids elem_
 		if (non_empty)
 			return in_s;
 		if (any_row)
-			return IsA(jp, MergePath) ? SAGG_EMPTY_UNKNOWN : same_reads(in_s, SAGG_EMPTY_ALL);
+			return (IsA(jp, MergePath) && ((const MergePath *) jp)->innersortkeys == NIL) ?
+				SAGG_EMPTY_UNKNOWN : same_reads(in_s, SAGG_EMPTY_ALL);
 	}
 	if (outer && outer_first)
 		return same_reads(in_s, IsA(jp, NestPath) || (IsA(jp, MergePath) && sift_agg_join_merge_sorts_outer((const MergePath *) jp)) ? SAGG_EMPTY_ALL :

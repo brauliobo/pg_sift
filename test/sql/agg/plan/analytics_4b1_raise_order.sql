@@ -247,7 +247,7 @@ SET LOCAL max_parallel_workers_per_gather = 2;
 SET LOCAL parallel_setup_cost = 0;
 SET LOCAL min_parallel_table_scan_size = 0;
 SET LOCAL parallel_tuple_cost = 150;
-SET LOCAL random_page_cost = 6;
+SET LOCAL random_page_cost = 4;
 SET LOCAL enable_indexscan = off;
 
 SELECT * FROM check_case('4B-1A_superset_mixed_paths', $$
@@ -779,7 +779,7 @@ SET LOCAL max_parallel_workers_per_gather = 2;
 SET LOCAL parallel_setup_cost = 0;
 SET LOCAL min_parallel_table_scan_size = 0;
 SET LOCAL parallel_tuple_cost = 150;
-SET LOCAL random_page_cost = 6;
+SET LOCAL random_page_cost = 4;
 SET LOCAL enable_indexscan = off;
 SELECT * FROM check_case('4B-1A_superset_inside_err', $$
   WITH periods AS (

@@ -57,6 +57,7 @@ extern bool sift_cte_series_nonempty(const Query *q, const List *outer_queries);
 extern bool sift_cte_series_nonempty_ex(const Query *q, const List *outer_queries, bool need_multi, const Bitmapset *tracked);
 extern bool sift_cte_col_reaches_rel(const Query *q, const List *stack, Index varno, AttrNumber attno,
 									 const Query *owner, const Query *body, const char *name);
+extern bool sift_cte_func_series_nonempty(const RangeTblFunction *rtf);
 extern bool sift_cte_series_query_safe(const Query *q, const List *outer_queries);
 extern bool sift_cte_exists_same_srf(const List *parents_top_first, const Query *body, Node *c,
 									 Index reader_varno, const RangeTblEntry *fn_rte, int depth,
