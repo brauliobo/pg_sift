@@ -161,7 +161,7 @@ extern bool two_preagg_joins_ok(const UnRun *u, const SiftTwoExtPlan *ext);
 extern bool two_preagg_spine_init(TwoPreaggCtx *ctx);
 extern void two_preagg_spine_close(TwoPreaggCtx *ctx);
 extern int	two_preagg_find_month_leaf(const UnRun *u, const SiftTwoExtPlan *ext);
-extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb);
+extern bool two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *score_io);
 extern bool two_preagg_verify_ext_gran(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd,
 									   const SiftPreaggGran *gran, uint32 nmatch);
 extern uint32 two_preagg_lookup_rows(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggGroupHdr *grp,

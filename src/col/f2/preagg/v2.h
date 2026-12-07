@@ -22,7 +22,7 @@
 
 #define SIFT_PREAGG_MAGIC		UINT32_C(0x32474150)	/* "PAG2" */
 #define SIFT_PREAGG_VERSION		2
-#define SIFT_PREAGG_MAX_CUBES	32
+#define SIFT_PREAGG_MAX_CUBES	48
 #define SIFT_PREAGG_MAX_DIMS	4
 #define SIFT_PREAGG_MAX_MEAS	8
 #define SIFT_PREAGG_MAX_DIST	4
@@ -446,7 +446,7 @@ typedef struct SiftPreaggPlan
 {
 	int			ncubes;
 	int			ncols;			/* of the rows */
-	uint32		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */
+	uint64		exempt;			/* bit k: cube k is one the option preagg or buckets declared, which uses the explicit budget (sift_preagg_cube_declared) */
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
 } SiftPreaggPlan;
 
@@ -462,7 +462,7 @@ typedef struct SiftPreaggBuild SiftPreaggBuild;
 #define SIFT_PAG_BUDGET_PERCENT	4
 #define SIFT_PAG_BUDGET_SLACK	65536
 #define SIFT_PAG_EXPLICIT_PCT	50
-#define SIFT_PAG_EXPLICIT_SLACK	(UINT64_C(8) << 20)
+#define SIFT_PAG_EXPLICIT_SLACK	(UINT64_C(12) << 20)
 #define SIFT_PAG_AGG_CAP		(UINT64_C(64) << 20)
 
 typedef struct SiftPreaggBudget

@@ -20,7 +20,7 @@
 
 static bool
 bind_attr_key(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_leaf, Oid typid,
-			  int *dim_out, int *zleaf_out)
+			  int *dim_out, int *zleaf_out, int *score_io)
 {
 	const int	phys = sift_f2_offer_leaf(o, raw_leaf);
 	const bool	is_str = sift_agg_class(typid) == SAGG_C_TEXT;
@@ -31,7 +31,11 @@ bind_attr_key(const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, int raw_le
 	if (d >= 0)
 		return (*dim_out = d), true;
 	if (!is_str && sift_agg_preagg_zone_const_col_ok(o, raw_leaf, phys))
+	{
+		if (score_io != NULL)
+			*score_io += 50;
 		return (*zleaf_out = phys), true;
+	}
 	return false;
 }
 
@@ -86,7 +90,7 @@ match_companion_cube(const TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Si
 }
 
 bool
-two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb)
+two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const SiftPreaggCubeDesc *cd, TwoPartBind *pb, int *score_io)
 {
 	const SiftTwoExtPlan *ext = ctx->ext;
 
@@ -110,16 +114,16 @@ two_preagg_bind_ext_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o, const Sift
 	for (int i = 0; i < ctx->outer_spec->nkeys; i++)
 		if (ext->keys[i].kind == STWO_KEY_ATTR &&
 			!bind_attr_key(o, cd, ctx->sp.attr_raw_leaf[i], ctx->outer_spec->key[i].typid,
-						   &pb->attr_dim[i], &pb->attr_zleaf[i]))
+						   &pb->attr_dim[i], &pb->attr_zleaf[i], score_io))
 			return false;
 	for (int s = 0; s < ext->n_spine_keys; s++)
 		if (ext->spine_keys[s].kind == STWO_KEY_ATTR &&
 			!bind_attr_key(o, cd, ctx->sp.spine_attr_raw_leaf[s],
 						   exprType(list_nth((List *) ext->spine_cell_keys, s)),
-						   &pb->spine_attr_dim[s], &pb->spine_attr_zleaf[s]))
+						   &pb->spine_attr_dim[s], &pb->spine_attr_zleaf[s], score_io))
 			return false;
 	if (ext->lookup_dim >= 0 &&
-		!bind_attr_key(o, cd, ctx->sp.lookup_raw_leaf, INT8OID, &pb->lookup_dim, &pb->lookup_zleaf))
+		!bind_attr_key(o, cd, ctx->sp.lookup_raw_leaf, INT8OID, &pb->lookup_dim, &pb->lookup_zleaf, NULL))
 		return false;
 	if (ext->filter_ecol >= 0)
 	{

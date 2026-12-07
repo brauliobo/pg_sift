@@ -28,7 +28,8 @@ sift_agg_preagg_row_dim_leaf(const SiftF2GranOffer *o, uint16 part_leaf)
 	{
 		const SiftColDef *d = &o->schema->cols[c];
 
-		if (d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && sift_f2_offer_leaf(o, c) == part_leaf)
+		if (d->parent < 0 && d->lane == 0 && d->kind == SIFT_COLK_SCALAR && !sift_col_def_is_wide(d) &&
+			sift_f2_offer_leaf(o, c) == part_leaf)
 			return true;
 	}
 	return false;
@@ -184,7 +185,7 @@ sift_agg_preagg_elem_bind_cube(const SiftF2GranOffer *o, const SiftPreaggCubeDes
 				}
 		}
 		if (eb->pred_dim[k] < 0)
-			*score_io += 1000;
+			*score_io += (preds[k].op == SIFT_COLOP_ISNULL || preds[k].op == SIFT_COLOP_NOTNULL) ? 200 : 1000;
 	}
 	eb->range_month_dim = range_leaf >= 0 ?
 		sift_agg_preagg_find_dim_kind(cd, sift_f2_offer_leaf(o, range_leaf), SIFT_PDIM_MONTH) : -1;

@@ -264,7 +264,7 @@ ORACLE_MAX_GROUPS	groups (8192) of the oracle of the cube tests (col/f2/preagg/t
 PAG_AUTO_DIM_MAX_CARD	distinct values (256) up to which a column is made a dimension of an automatic cube (col/f2/preagg/v2.c): a column with more is left out; no count is refused
 PAG_AUTO_DIST_MAX_CARD	distinct values (4096) up to which a column is one whose distinct values an automatic cube counts (col/f2/preagg/v2.c): a column with more is left out; no count is refused
 SIFT_PIN_MAX_LEAVES	size (1024) of the scratch of the leaves of one granule a window reads (col/f2/pin_win.c): the leaves of an index of format major 2, a limit of the registry (SIFT_F2_MAX_COLS) of the same value
-SIFT_PREAGG_MAX_CUBES	cubes (16) a part builds from the columns of an index (col/f2/preagg/v2.c): the cubes past it are not built and the queries they answer read the columns; no count is refused
+SIFT_PREAGG_MAX_CUBES	cubes (48) a part builds from the columns of an index (col/f2/preagg/v2.h): the cubes past it are not built and the queries they answer read the columns; no count is refused
 SIFT_PREAGG_MAX_DIST	distinct-count columns (4) a cube of a part keeps (col/f2/preagg/v2.c): the best ranked are kept and the others are read from the columns; no count is refused
 SIFT_SRC_MAX_BOUNDS	bounds and lists of a scan that a source takes to skip units (col/source_fold.h): the sum of the limits of the program (SIFT_AGG_MAX_BOUNDS and SIFT_AGG_MAX_INSETS, held by a StaticAssert); the rows are the same
 SIFT_SRC_MAX_SETS	the OR conjuncts of a scan that a source takes to skip units (col/source_fold.h): SIFT_AGG_MAX_SETS, held by a StaticAssert; the rows are the same

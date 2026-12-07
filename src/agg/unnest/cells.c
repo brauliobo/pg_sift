@@ -48,7 +48,8 @@ agg_ok(const SiftAggSpec *spec, const SiftAggCall *a, bool allow_f2)
 	{
 		if (a->arg.src == SAGG_SRC_ELEM)
 			return cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT;
-		return a->arg.src == SAGG_SRC_ATTR && a->arg.scale == 0 && a->arg.jleaf == 0 && !a->arg.jtype && !a->arg.jsonb_cast && !a->arg.jmember && !a->arg.jint &&
+		return a->arg.src == SAGG_SRC_ATTR && a->arg.scale == 0 &&
+			(a->arg.jleaf == 0 || cls == SAGG_C_TEXT) && !a->arg.jtype && !a->arg.jsonb_cast && !a->arg.jmember && !a->arg.jint &&
 			(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT);
 	}
 	if (a->arg.src != SAGG_SRC_ELEM)
@@ -268,7 +269,7 @@ attr_key_ok(const SiftAggCol *k)
 	const SiftAggClass cls = sift_agg_class(k->typid);
 
 	return k->derive == 0 && k->src == SAGG_SRC_ATTR && k->attno > 0 && k->scale == 0 &&
-		k->jleaf == 0 && !k->jtype && !k->jsonb_cast && k->jmember == 0 && !k->jint &&
+		(k->jleaf == 0 || cls == SAGG_C_TEXT) && !k->jtype && !k->jsonb_cast && k->jmember == 0 && !k->jint &&
 		!sift_agg_col_is_flag(k) && sift_agg_type_native(k->typid) &&
 		(cls == SAGG_C_I32 || cls == SAGG_C_I64 || cls == SAGG_C_TEXT);
 }

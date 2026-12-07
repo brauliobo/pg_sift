@@ -252,7 +252,7 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 		{
 			hx->pa_plan.cube[k] = pp0->cube[k];
 			if (sift_preagg_cube_declared(hx->spec->preagg_decl, &pp0->cube[k]))
-				hx->pa_plan.exempt |= UINT32_C(1) << k;
+				hx->pa_plan.exempt |= UINT64_C(1) << k;
 		}
 	}
 	return true;

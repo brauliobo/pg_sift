@@ -43,7 +43,7 @@ typedef struct SiftPlanPreagg
 	BlockNumber header_blk;
 	uint32		schema_hash;
 	int			ncubes;
-	uint32		cov_loaded;
+	uint64		cov_loaded;
 	int			nphys;
 	int16	   *phys;
 	SiftPreaggCubeDesc cube[SIFT_PREAGG_MAX_CUBES];
@@ -871,7 +871,7 @@ sift_plan_scope_map_put(const SiftPlanSnapshot *snap, int ord, uint64 meta_gen, 
 bool
 sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
 					 int nphys, int *ncubes, const SiftPreaggCubeDesc **cubes, const int16 **phys,
-					 uint32 *cov_loaded, const double **cov)
+					 uint64 *cov_loaded, const double **cov)
 {
 	const SiftPlanPreagg *pa = snap->preagg;
 
@@ -889,7 +889,7 @@ sift_plan_preagg_get(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber 
 void
 sift_plan_preagg_put(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNumber header_blk, uint32 schema_hash,
 					 int ncubes, const SiftPreaggCubeDesc *cubes, const int16 *phys, int nphys,
-					 uint32 cov_loaded, const double *cov)
+					 uint64 cov_loaded, const double *cov)
 {
 	SiftPlanSnapshot *s = (SiftPlanSnapshot *) snap;
 	SiftPlanPreagg *old = s->preagg;
@@ -942,6 +942,6 @@ sift_plan_preagg_set_cov(const SiftPlanSnapshot *snap, uint64 part_gen, BlockNum
 		cube >= 0 && cube < pa->ncubes)
 	{
 		pa->cov[cube] = cov;
-		pa->cov_loaded |= (uint32) (1U << cube);
+		pa->cov_loaded |= UINT64_C(1) << cube;
 	}
 }

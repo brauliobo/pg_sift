@@ -349,10 +349,27 @@ sift_agg_preagg_dim_passes(const SiftPreaggCubeDesc *cd, const SiftKeyDict *dict
 	}
 }
 
+static bool
+pred_dim_exc_ok(const SiftF2GranOffer *o, const SiftColDef *d, int phys, SiftPreaggDimKind kind, const SiftGranuleHeader **hdr)
+{
+	if (!(d->flags & SIFT_COLD_ASTEXT) || !sift_col_def_has_kinds(d) || kind != SIFT_PDIM_DICT32)
+		return false;
+	if (*hdr == NULL)
+	{
+		SiftLazyGranule lg;
+
+		sift_lazy_granule_open_desc(o->rel, o->part, o->g, o->gd, &lg);
+		*hdr = sift_granule_open_part(o->rel, o->part, lg.rec, lg.gd.data_len, &lg.gd).hdr;
+	}
+	return !((*hdr)->chunks[phys + 1].flags & SIFT_CHUNK_HAS_OVERFLOW);
+}
+
 bool
 sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, const SiftColPred *preds, int npred,
 								SiftPredSet *psets, const int *pred_dim, const SiftPreaggCubeDesc *cd, SiftPreaggPredBind *pb)
 {
+	const SiftGranuleHeader *hdr = NULL;
+
 	if (npred == 0 || o->rows_pass)
 		return true;
 	for (int k = 0; k < npred; k++)
@@ -369,9 +386,11 @@ sift_agg_preagg_preds_pass_dims(const SiftF2GranOffer *o, MemoryContext pcx, con
 		}
 		if (pred_dim != NULL && pred_dim[k] >= 0)
 		{
-			if (exc)
+			const SiftColDef *d = &o->schema->cols[p->col];
+
+			if (exc && (cd == NULL || !pred_dim_exc_ok(o, d, phys, cd->dim_kind[pred_dim[k]], &hdr)))
 				return false;
-			if (cd != NULL && !sift_agg_preagg_pred_on_dim(&o->schema->cols[p->col], p, cd->dim_kind[pred_dim[k]]))
+			if (cd != NULL && !sift_agg_preagg_pred_on_dim(d, p, cd->dim_kind[pred_dim[k]]))
 				return false;
 			continue;
 		}

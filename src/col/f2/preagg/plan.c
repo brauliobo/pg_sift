@@ -16,6 +16,7 @@
 #define PAG_AUTO_CELL_BYTES		65536	/* ... and the most bytes of them: the budget of SIFT_PAG_BUDGET_PERCENT would leave the cube out of most granules otherwise */
 #define PAG_SPARSE_PERCENT		2		/* a column that has a value in at most this share of its rows (a soft-delete stamp) is a dimension of whether it has one, whatever the distinct values a part samples */
 #define PAG_SAMPLE_ROWS			16384
+#define PAG_ROW_CAND_CAP		8		/* top low-cardinality row dims passed to elem.c for map/list row-dim cubes */
 
 /* ---- which cubes ---- */
 
@@ -93,9 +94,11 @@ static void
 col_info(const SiftRows *rows, const SiftDictEnc *const *dicts, int c, ColInfo *ci)
 {
 	const SiftColIn *col = &rows->cols[c];
+	const bool	astext_str = col->group1 == 0 && col->kind == SIFT_CELL_STR && col->astext &&
+		col->hint == SIFT_CHINT_AUTO && col->promo == NULL;
 
 	*ci = (ColInfo) {0};
-	if (!col_plain(col))
+	if (!col_plain(col) && !astext_str)
 		return;
 	if (col->kind == SIFT_CELL_INT && col->hint != SIFT_CHINT_NUM128)
 	{
@@ -406,7 +409,10 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 				ndist,
 				nedist,
 				row_first = 0,
-				row_last = 0;
+				row_last = 0,
+				ncand = 0;
+	int			cand_dims[PAG_ROW_CAND_CAP] = {0};
+	uint8		cand_kinds[PAG_ROW_CAND_CAP] = {0};
 	uint32		map_rank[SIFT_PREAGG_MAX_CUBES];
 
 	*plan = (SiftPreaggPlan) {.ncols = nc};
@@ -415,13 +421,36 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 	nedist = bucket_dist(rows, ci, nc, gstart, ng, edist);
 	sift_pag_add_elem_cubes(rows, dicts, plan, edist, nedist, true);
 	if (rows->preagg_decl != NULL && rows->preagg_decl->ndims > 0)
+	{
 		plan_declared(rows, dicts, ci, dims, gstart, ng, plan, edist, nedist, &row_first, &row_last);
+		for (int k = row_first; k < row_last && ncand < PAG_ROW_CAND_CAP; k++)
+			if (plan->cube[k].ndims == 1 && plan->cube[k].dim_kind[0] != SIFT_PDIM_NULLFLAG)
+			{
+				cand_dims[ncand] = plan->cube[k].dim_leaf[0];
+				cand_kinds[ncand++] = plan->cube[k].dim_kind[0];
+			}
+	}
 	else
 	{
+		const int	ent_col = rows->nsort > 0 && rows->sort_cols != NULL ? rows->sort_cols[0] : -1;
+		const int	mon_col = rows->time_cols[0] - 1;
 		int			kept = 0;
 
 		sift_pag_add_elem_cubes(rows, dicts, plan, edist, nedist, false);
 		nd = ranked(ci, nc, true, nc, dims);
+		for (int i = 0; i < nd && ncand < PAG_ROW_CAND_CAP; i++)
+		{
+			const int	c = dims[i];
+			const SiftColIn *col = &rows->cols[c];
+			const bool	is_key = col->kind == SIFT_CELL_INT && col->hint == SIFT_CHINT_AUTO && !col->astext &&
+				(c == ent_col || c == mon_col);
+
+			if (ci[c].dkind != SIFT_PDIM_NULLFLAG && !is_key)
+			{
+				cand_dims[ncand] = c;
+				cand_kinds[ncand++] = (uint8) ci[c].dkind;
+			}
+		}
 		ndist = ranked(ci, nc, false, SIFT_PREAGG_MAX_DIST, dist);
 
 		for (int i = 0; i < nd && kept < SIFT_PREAGG_MAX_DIMS; i++)
@@ -454,9 +483,9 @@ plan_rows(const SiftRows *rows, const SiftDictEnc *const *dicts, const int *gsta
 
 		map_rank[k] = row->ndims != 1 ? UINT32_MAX : row->dim_kind[0] == SIFT_PDIM_NULLFLAG ? 0 : ci[row->dim_leaf[0]].card + 1;
 	}
-	sift_pag_add_map_row_cubes(rows, dicts, plan, row_first, row_last, map_rank, edist, nedist);
+	sift_pag_add_map_row_cubes(rows, dicts, plan, row_first, row_last, map_rank, cand_dims, cand_kinds, ncand, edist, nedist);
 	for (int k = 0; k < plan->ncubes; k++)
-		plan->exempt |= (uint32) sift_preagg_cube_declared(rows->preagg_decl, &plan->cube[k]) << k;
+		plan->exempt |= (uint64) sift_preagg_cube_declared(rows->preagg_decl, &plan->cube[k]) << k;
 	pfree(ci);
 	pfree(dims);
 	pfree(dist);

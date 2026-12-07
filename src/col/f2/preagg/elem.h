@@ -19,8 +19,9 @@ extern void sift_pag_add_elem_cubes(const SiftRows *rows, const struct SiftDictE
 
 /*
  * Opportunistic 2-dim (row_dim, map_key) cubes pairing each 1-dim map cube with the lowest-cardinality
- * fitting row dimension in [row_first, row_last).
+ * fitting row dimension in [row_first, row_last), plus entity/month/row_dim cubes for primary bucketed
+ * maps and 0-elem-dim per-fact lists.
  */
-extern void sift_pag_add_map_row_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, const int *dist, int ndist);
+extern void sift_pag_add_map_row_cubes(const SiftRows *rows, const struct SiftDictEnc *const *dicts, SiftPreaggPlan *plan, int row_first, int row_last, const uint32 *rank, const int *cand_dims, const uint8 *cand_kinds, int ncand, const int *dist, int ndist);
 
 #endif							/* SIFT_PREAGG_ELEM_H */

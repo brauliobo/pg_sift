@@ -484,8 +484,9 @@ two_inner_ok(const SiftAggSpec *inner, bool allow_vqual, bool allow_month, bool 
 				 k->scale == 0 && sift_agg_type_native(k->typid) && sift_agg_key_bin(inner, i) == NULL &&
 				 !sift_agg_key_generic(inner, k))
 			continue;
-		else if (k->src == SAGG_SRC_ATTR && k->scale == 0 && k->jleaf == 0 && !k->jtype && !k->jsonb_cast &&
-				 !k->jmember && !k->jint && !sift_agg_key_generic(inner, k))
+		else if (k->src == SAGG_SRC_ATTR && k->scale == 0 &&
+				 (k->jleaf == 0 || (allow_ext && sift_agg_class(k->typid) == SAGG_C_TEXT)) &&
+				 !k->jtype && !k->jsonb_cast && !k->jmember && !k->jint && !sift_agg_key_generic(inner, k))
 		{
 			if (sift_agg_key_bin(inner, i) != NULL)
 			{
@@ -821,7 +822,8 @@ two_map_key(const SiftAggSpec *outer, int key_idx, const Node *in_expr, const Si
 		*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_ELEM,.idx = ik->slot,.attno = (AttrNumber) sub_attno};
 		return (*key_ecol_out = ik->slot, cov->elem |= UINT64CONST(1) << ik->slot), true;
 	}
-	if (allow_ext && ik->src == SAGG_SRC_ATTR && ik->derive == 0 && ik->scale == 0 && ik->jleaf == 0 &&
+	if (allow_ext && ik->src == SAGG_SRC_ATTR && ik->derive == 0 && ik->scale == 0 &&
+		(ik->jleaf == 0 || sift_agg_class(ik->typid) == SAGG_C_TEXT) &&
 		!ik->jtype && !ik->jsonb_cast && !ik->jmember && !ik->jint && sift_agg_type_native(ik->typid) && !has_bin)
 		return (*kp = (SiftTwoKeyPlan) {.kind = STWO_KEY_ATTR,.idx = idx,.attno = (AttrNumber) sub_attno}, *key_ecol_out = -1), true;
 	return false;

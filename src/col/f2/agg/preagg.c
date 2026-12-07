@@ -82,12 +82,13 @@ note_miss(SiftAggPreagg *pa, Relation rel, const char *slug, bool fixable)
 
 static bool def_plain(const SiftColDef *d) { return d->parent < 0 && d->lane == 0 && !sift_col_def_is_wide(d) && !(d->flags & SIFT_COLD_LOSSY) && (d->path == NULL || d->path[0] == '\0'); }
 static bool path_scalar(const SiftColDef *d) { return d->kind == SIFT_COLK_SCALAR && sift_col_def_has_kinds(d) && !(d->flags & (SIFT_COLD_LOSSY | SIFT_COLD_ASTEXT)); }
-bool sift_agg_preagg_row_dim(const SiftColDef *d) { return def_plain(d) || (d->parent < 0 && path_scalar(d)); }
+static bool path_astext_scalar(const SiftColDef *d) { return d->kind == SIFT_COLK_SCALAR && d->store == SIFT_COLS_STR && d->type == SIFT_COLT_TEXT && (d->flags & SIFT_COLD_ASTEXT) && sift_col_def_has_kinds(d) && !(d->flags & SIFT_COLD_LOSSY); }
+bool sift_agg_preagg_row_dim(const SiftColDef *d) { return def_plain(d) || (d->parent < 0 && (path_scalar(d) || path_astext_scalar(d))); }
 
 bool
 sift_agg_preagg_path_count(const SiftAggCol *arg, const SiftColDef *d)
 {
-	if (d->parent >= 0 || !path_scalar(d) || arg->jtype)
+	if (d->parent >= 0 || arg->jtype || (!path_scalar(d) && !(path_astext_scalar(d) && arg->typid == TEXTOID && !arg->jsonb_cast && !arg->jint)))
 		return false;
 	if (arg->typid == TEXTOID)
 		return d->type == SIFT_COLT_TEXT;

@@ -5,9 +5,12 @@
 /* check-memory: allow-allocs the keys and predicates follow the quals of one statement */
 #include "postgres.h"
 
+#include "catalog/pg_am_d.h"
+#include "commands/defrem.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/lsyscache.h"
 
+#include "agg/ht/ht.h"
 #include "agg/qual/qual.h"
 #include "agg/unnest/jsonb.h"
 #include "agg/unnest/test.h"
@@ -53,6 +56,41 @@ where_key(Relation index, const Node *q, ScanKeyData *k)
 	return strategy != 0;
 }
 
+static bool
+where_jtext_key(const UnLeaves *r, const Node *q, SiftColPred *p)
+{
+	const OpExpr *op;
+	const Var  *v;
+	const Const *c;
+	const SiftColDef *d;
+	int			leaf;
+	Oid			family;
+	SiftColValue *val;
+
+	if (!IsA(q, OpExpr))
+		return false;
+	op = (const OpExpr *) q;
+	if (list_length(op->args) != 2 || !IsA(linitial(op->args), Var) || !IsA(lsecond(op->args), Const))
+		return false;
+	v = (const Var *) linitial(op->args);
+	c = (const Const *) lsecond(op->args);
+	if (v->varattno < SIFT_AGG_JTEXT_VATT || v->varattno >= SIFT_AGG_JTEXT_VATT + r->schema->ncols ||
+		v->vartype != TEXTOID || c->constisnull || c->consttype != TEXTOID)
+		return false;
+	leaf = v->varattno - SIFT_AGG_JTEXT_VATT;
+	d = &r->schema->cols[leaf];
+	if (d->parent >= 0 || d->lane != 0 || sift_col_def_is_wide(d) || d->kind != SIFT_COLK_SCALAR ||
+		d->store != SIFT_COLS_STR || d->type != SIFT_COLT_TEXT)
+		return false;
+	family = get_opclass_family(GetDefaultOpClass(TEXTOID, BTREE_AM_OID));
+	if (get_op_opfamily_strategy(op->opno, family) != BTEqualStrategyNumber || !sift_text_bytes_equal(op->inputcollid))
+		return false;
+	val = palloc0(sizeof(SiftColValue));
+	key_value(TEXTOID, -1, c->constvalue, val);
+	*p = (SiftColPred) {.col = leaf,.op = SIFT_COLOP_EQ,.nvals = 1,.vals = val,.collid = op->inputcollid};
+	return true;
+}
+
 /*
  * The quals of the table on columns of the index, and the keys of the dimensions of a star join (star), as predicates of their leaves: the pull reads no granule whose zones they leave out (the
  * batches are filtered by the quals, and the pairs by the join, again); true when every qual is one of them
@@ -64,17 +102,28 @@ sift_f2_unnest_where_preds(UnRun *u, const UnLeaves *r, ScanKey star, int nstar,
 	const int	cap = Max(list_length(u->x->where) + nstar, 1);
 	ScanKeyData *keys = palloc(cap * sizeof(ScanKeyData));
 	SiftColPred *preds = palloc(cap * sizeof(SiftColPred));
-	int			n = 0;
+	SiftColPred *jpreds = palloc(Max(list_length(u->x->where), 1) * sizeof(SiftColPred));
+	int			n = 0,
+				nj = 0,
+				kept = 0;
 
 	for (; n < nstar; n++)
 		keys[n] = star[n];
 	foreach_ptr(Node, q, u->x->where)
-		n += where_key(u->host, q, &keys[n]);
-	if (n == 0 || !sift_col_key_preds(keys, n, &ck, preds))
-		return u->x->where == NIL;
-	ps->npred = sift_col_preds_keep(preds, n);
+	{
+		if (where_key(u->host, q, &keys[n]))
+			n++;
+		else if (where_jtext_key(r, q, &jpreds[nj]))
+			nj++;
+	}
+	if (n > 0 && !sift_col_key_preds(keys, n, &ck, preds))
+		return false;
+	kept = n > 0 ? sift_col_preds_keep(preds, n) : 0;
+	for (int i = 0; i < nj; i++)
+		preds[kept + i] = jpreds[i];
+	ps->npred = kept + nj;
 	ps->pred = preds;
-	return !ck.recheck && ps->npred == nstar + list_length(u->x->where);
+	return (n == 0 && nj == 0) ? (u->x->where == NIL) : (!ck.recheck && ps->npred == nstar + list_length(u->x->where));
 }
 
 /* value i of what the keys of column k of the table prove, as a constant of the leaf of the element */

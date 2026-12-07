@@ -226,8 +226,7 @@ cube_matches_unnest(Relation rel, const SiftF2Store *st, const int16 *phys, cons
 		if (a->kind == SAGG_COUNT_DISTINCT)
 		{
 			const bool	is_text = sift_agg_class(a->arg.typid) == SAGG_C_TEXT;
-			const int	raw_leaf = a->arg.src == SAGG_SRC_ELEM ? spec->ext->elem.col_leaf[a->arg.slot] :
-					a->arg.attno >= 1 && a->arg.attno <= st->natts ? st->att_first[a->arg.attno] : -1;
+			const int	raw_leaf = a->arg.src == SAGG_SRC_ELEM ? spec->ext->elem.col_leaf[a->arg.slot] : spec_col_leaf(st, &a->arg);
 			const int	leaf = phys_leaf(st, phys, raw_leaf);
 
 			if (leaf < 0)
@@ -369,7 +368,7 @@ part_preagg_cov(Relation rel, const SiftF2Store *st, const SiftPlanSnapshot *pla
 	int			ncubes = 0;
 	const SiftPreaggCubeDesc *cubes = NULL;
 	const int16 *phys = NULL;
-	uint32		cov_loaded = 0;
+	uint64		cov_loaded = 0;
 	const double *cov_cached = NULL;
 	SiftPart   *part = NULL;
 	SiftPreaggPart *pp = NULL;
@@ -396,7 +395,7 @@ part_preagg_cov(Relation rel, const SiftF2Store *st, const SiftPlanSnapshot *pla
 			if (ok)
 			{
 				cov_buf[k] = cube_granule_coverage(rel, part, pp, cd);
-				cov_loaded |= (uint32) (1U << k);
+				cov_loaded |= UINT64_C(1) << k;
 				if (cov_buf[k] > cov)
 					cov = cov_buf[k];
 			}
@@ -418,7 +417,7 @@ part_preagg_cov(Relation rel, const SiftF2Store *st, const SiftPlanSnapshot *pla
 			{
 				double		c;
 
-				if (cov_loaded & (1U << k))
+				if (cov_loaded & (UINT64_C(1) << k))
 					c = cov_cached[k];
 				else
 				{

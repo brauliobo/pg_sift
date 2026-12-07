@@ -186,7 +186,7 @@ SELECT * FROM r10b1_check('P1c_cost_par_raw',
 	         count(DISTINCT f.id) AS n_rows
 	  FROM facts f
 	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-	  WHERE f.src_id IN (1, 2, 3)
+	  WHERE (f.id % 4) <> 0
 	  GROUP BY 1, 2$$, 2, '50', '0.005')
 UNION ALL
 SELECT * FROM r10b1_check('P1d_par_non_preagg',
@@ -195,7 +195,7 @@ SELECT * FROM r10b1_check('P1d_par_non_preagg',
 	         count(DISTINCT f.id) AS n_rows
 	  FROM facts f
 	  CROSS JOIN LATERAL jsonb_each(f.doc) AS r(key, value)
-	  WHERE f.src_id = 1
+	  WHERE (f.id % 4) = 1
 	  GROUP BY 1, 2$$, 2);
        test_name        | parity_ok | map_preagg_hit | two_preagg_hit | workers_planned 
 ------------------------+-----------+----------------+----------------+-----------------

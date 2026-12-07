@@ -267,7 +267,7 @@ bind_part(TwoPreaggCtx *ctx, const SiftF2GranOffer *o)
 		base_score = (n_nf_preds - nf_covered) * 100 + cd->ndims;
 		sift_agg_preagg_elem_bind_cube(o, cd, ctx->u->ps.pred, ctx->u->ps.npred, &try.pbind,
 									   ctx->range_leaf, ctx->month_leaf, &try.eb, &base_score);
-		if (base_score < best && two_preagg_bind_ext_part(ctx, o, cd, &try) &&
+		if (base_score < best && two_preagg_bind_ext_part(ctx, o, cd, &try, &base_score) &&
 			two_preagg_bind_jexpr_part(ctx, o, cd, &try, &base_score))
 		{
 			if (ctx->ext != NULL && ctx->ext->lookup_dim >= 0 && try.lookup_dim < 0)
