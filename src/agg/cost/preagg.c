@@ -9,6 +9,7 @@
 #include "utils/uuid.h"
 
 #include "agg/cost/card.h"
+#include "agg/ext.h"
 #include "core/store/ops.h"
 
 /* a qual of rel as the scan binds its cubes: over Vars of varno 1, a typed placeholder for a parameter (the cubes bind a test by its leaf, not by its value) */
@@ -56,7 +57,14 @@ sift_agg_preagg_answered(PlannerInfo *root, const RelOptInfo *rel, const IndexOp
 	Index		relid = rel->relid;
 	List	   *quals = NIL;
 
-	if (ops == NULL || ops->preagg == NULL || ops->preagg->answered == NULL || spec->ext != NULL || !bms_equal(root->all_baserels, rel->relids))
+	if (ops == NULL || ops->preagg == NULL || ops->preagg->answered == NULL)
+		return 0;
+	if (spec->ext != NULL)
+	{
+		if (!spec->ext->unnest || ops->jsonb == NULL || ops->jsonb->unnest_two_level == NULL)
+			return 0;
+	}
+	else if (!bms_equal(root->all_baserels, rel->relids))
 		return 0;
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 		quals = lappend(quals, probe_qual((Node *) ri->clause, &relid));

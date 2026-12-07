@@ -18,6 +18,7 @@
 #include "access/parallel.h"
 #include "catalog/pg_index.h"
 #include "catalog/pg_statistic.h"
+#include "parser/parsetree.h"
 #include "utils/syscache.h"
 
 #include "agg/cost/cost.h"
@@ -44,6 +45,7 @@
 #include "core/par/pool.h"
 #include "core/limits.h"
 #include "core/sift.h"
+#include "core/store/ops.h"
 
 #define GRANULE_ROWS	((double) sift_f2_granule_rows())
 #define SIFT_DICT_MAX_VALUES	65536.0
@@ -189,12 +191,15 @@ spec_index(const RelOptInfo *rel, const SiftAggSpec *spec)
 /* the rows of the granules the scan reads: those the zone maps of an index leave to the quals (agg/cost/card.h), the share the quals leave of a table or of partitions; a qual on a text column
  * that is not a key prunes no granule (no zone answers a LIKE) but leaves the pruning of the other quals, and its decode is priced by text_qual_ns; per_granule: the rows of one of them */
 static double
-read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, double *per_granule)
+read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, double *per_granule, bool for_budget, double *answered_out)
 {
 	const IndexOptInfo *ix = spec_index(rel, spec);
 	const SiftAggAggPrice price = ix != NULL ? sift_agg_agg_price(root, rel, ix, spec, groups) : (SiftAggAggPrice) {.granule_rows = GRANULE_ROWS};
+	double		answered = 0.0;
 
 	*per_granule = price.granule_rows;
+	if (answered_out != NULL)
+		*answered_out = 0.0;
 	if (spec->is_table)
 	{
 		const double prune = sift_agg_table_prune(root, rel->relid, rel->baserestrictinfo, sift_agg_table_lead(spec->relid));
@@ -203,6 +208,11 @@ read_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double gr
 	}
 	if (ix == NULL)
 		return Max(rel->rows, rel->tuples * sift_agg_clause_prune(root, rel->baserestrictinfo, 0));
+	answered = sift_agg_preagg_answered(root, rel, ix, spec);
+	if (answered_out != NULL)
+		*answered_out = answered;
+	if (!for_budget && answered > 0.0)
+		return price.rows_in_units;
 	return Max(rel->rows, price.rows_in_units);
 }
 
@@ -211,7 +221,7 @@ sift_agg_granule_rows(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spe
 {
 	double		per_granule;
 
-	return read_rows(root, rel, spec, groups, &per_granule);
+	return read_rows(root, rel, spec, groups, &per_granule, false, NULL);
 }
 
 /*
@@ -222,7 +232,7 @@ static double
 granule_worker_budget(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups)
 {
 	double		per_granule;
-	const double rows = read_rows(root, rel, spec, groups, &per_granule);
+	const double rows = read_rows(root, rel, spec, groups, &per_granule, true, NULL);
 	const bool coarse_pruning = per_granule > GRANULE_ROWS * SIFT_PAR_MIN_GRANULES_PER_W && rows + per_granule <= rel->tuples;
 
 	if (rel->rel_parallel_workers >= 0)
@@ -327,7 +337,7 @@ unnest_reread_rows(const SiftAggSpec *spec, double fact_rows)
 }
 
 static double
-ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows)
+ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows, double reread_scale)
 {
 	const SiftAggExt *x = spec->ext;
 	double		ns = 0.0;
@@ -343,13 +353,13 @@ ext_ms(const SiftAggSpec *spec, double fact_rows, double pair_rows)
 		ns += (double) list_length(x->jexpr) * PAR_JEXPR_NS;
 		for (int d = 0; d < x->ndims; d++)
 			ns += PAR_DIM_PROBE_NS + (double) Max(x->dim[d].nkeys - 1, 0) * PAR_DIM_COMP_KEY_NS;
-		reread_ms = unnest_reread_rows(spec, fact_rows) * PAR_REREAD_NS / 1e6;
+		reread_ms = unnest_reread_rows(spec, fact_rows) * PAR_REREAD_NS / 1e6 * reread_scale;
 	}
 	return pair_rows * ns / 1e6 + reread_ms;
 }
 
 static double
-scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups)
+scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups, double reread_scale)
 {
 	const double text_key_ns = groups <= SIFT_DICT_MAX_VALUES ? PAR_DICT_KEY_NS : PAR_TEXT_KEY_NS;
 	const double pair_rows = unnest_rows(spec, fact_rows);
@@ -364,7 +374,7 @@ scan_ms(const SiftAggSpec *spec, double tuples, double fact_rows, double groups)
 		ns += col_ns(spec, &spec->agg[j].arg, distinct ? PAR_DICT_DISTINCT_NS : PAR_TEXT_AGG_NS, spec->nkeys == 0 ? PAR_VECTOR_AGG_NS : PAR_AGG_NS) +
 			(distinct ? (spec->nkeys == 0 ? PAR_DISTINCT_NS : PAR_GROUP_DISTINCT_NS) : 0.0);
 	}
-	return (tuples * (PAR_TUPLE_NS + text_qual_ns(spec, groups)) + pair_rows * ns) / 1e6 + ext_ms(spec, fact_rows, pair_rows);
+	return (tuples * (PAR_TUPLE_NS + text_qual_ns(spec, groups)) + pair_rows * ns) / 1e6 + ext_ms(spec, fact_rows, pair_rows, reread_scale);
 }
 
 static double
@@ -473,8 +483,12 @@ threads_take(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double
 void
 sift_agg_threads_price(PlannerInfo *root, RelOptInfo *rel, const SiftAggSpec *spec, double groups, Cost once, Path *path)
 {
-	const double scan = scan_ms(spec, sift_agg_granule_rows(root, rel, spec, groups), rel->rows, groups);
-	const double pair_rows = unnest_rows(spec, rel->rows);
+	double		per_granule,
+				answered = 0.0;
+	const double granule_rows = read_rows(root, rel, spec, groups, &per_granule, false, &answered);
+	const double eff_rows = answered > 0.0 ? Min(rel->rows, granule_rows) : rel->rows;
+	const double scan = scan_ms(spec, granule_rows, eff_rows, groups, 1.0 - answered);
+	const double pair_rows = unnest_rows(spec, eff_rows);
 	const double serial = scan + (groups >= PAR_COLD_GROUPS ? pair_rows * cold_ns(root, rel, spec) / 1e6 : 0.0);
 	double		share;
 
@@ -841,6 +855,36 @@ plan_serial_why(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spe
 	return NULL;
 }
 
+static bool
+two_level_preagg_arm(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *spec, double groups)
+{
+	const SiftStoreOps *ops;
+	const FromExpr *fj;
+	const Node *fnode;
+
+	if (root->parent_root == NULL || !root->parent_root->parse->hasAggs ||
+		root->parent_root->append_rel_list != NIL || (fj = root->parent_root->parse->jointree) == NULL ||
+		list_length(fj->fromlist) != 1)
+		return false;
+	fnode = (const Node *) linitial(fj->fromlist);
+	if (!IsA(fnode, RangeTblRef))
+		return false;
+	{
+		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) fnode)->rtindex, root->parent_root->parse->rtable);
+
+		if (rte->rtekind != RTE_SUBQUERY || rte->subquery->setOperations != NULL)
+			return false;
+	}
+	if (spec->ext == NULL || !spec->ext->unnest || root->parse->groupClause == NIL ||
+		root->parse->groupingSets != NIL || root->parse->distinctClause != NIL ||
+		root->parse->hasWindowFuncs || root->parse->hasTargetSRFs ||
+		root->parse->limitCount != NULL || root->parse->limitOffset != NULL || groups < rel->rows * 0.5)
+		return false;
+	ops = sift_store_ops_for_oid(spec->relid, spec->is_table);
+	return ops != NULL && ops->preagg != NULL && ops->preagg->keeps_cubes != NULL &&
+		ops->preagg->keeps_cubes(spec->relid, spec->is_table);
+}
+
 const char *
 sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel, const SiftAggSpec *serial_spec, const CustomPathMethods *methods, List *scan_tlist, List *having, double groups,
 					 Cost serial_total, Cost once_total, List *child_paths, double passes, bool as_written)
@@ -853,18 +897,26 @@ sift_agg_par_add_path(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *output_rel
 	CustomPath *cp;
 	GatherPath *gather;
 	double		total_groups;
+	double		per_granule,
+				answered = 0.0,
+				granule_rows,
+				eff_rows;
 	const char *why;
 
 	if (max_parallel_workers_per_gather <= 0)
 		return NULL;
 	if ((why = plan_serial_why(root, rel, &spec, &child_paths, passes, as_written)) != NULL)
 		return why;
+	if (two_level_preagg_arm(root, rel, &spec, groups))
+		return "a two-level aggregate answers its subquery in one process from stored aggregates";
 	set_topk(root, &spec, scan_tlist, having);
 	if (parallel_setup_cost > 0 && debug_parallel_query == DEBUG_PARALLEL_OFF && threads_take(root, rel, &spec, groups))
 		return "the threads of the backend share its scan";
+	granule_rows = read_rows(root, rel, &spec, groups, &per_granule, false, &answered);
+	eff_rows = answered > 0.0 ? Min(rel->rows, granule_rows) : rel->rows;
 	pick.topk = spec.topk;
-	pick.rows = unnest_rows(&spec, rel->rows);
-	pick.scan_ms = scan_ms(&spec, sift_agg_granule_rows(root, rel, &spec, groups), rel->rows, groups);
+	pick.rows = unnest_rows(&spec, eff_rows);
+	pick.scan_ms = scan_ms(&spec, granule_rows, eff_rows, groups, 1.0 - answered);
 	pick.serial_ms = pick.scan_ms + (groups >= PAR_COLD_GROUPS ? pick.rows * cold_ns(root, rel, &spec) / 1e6 : 0.0);
 	pick.values = false;
 	pick.nkeys = spec.nkeys;

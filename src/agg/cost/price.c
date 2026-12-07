@@ -860,12 +860,16 @@ agg_price(PlannerInfo *root, RelOptInfo *rel, const IndexOptInfo *ix, const Sift
 		b.f_prune = Min(b.f_prune, Min(spec->key_share * sift_agg_off_key_prune(root, rel, ix, join_range_share, &sel) + spec->key_runs / b.granules, 1.0));
 		b.surv = Min(b.surv, Max(spec->key_share * sel * b.table_rows, 1.0));
 	}
-	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	if ((answered = sift_agg_preagg_answered(root, rel, ix, spec)) > 0)
 	{
-		b.f_prune *= 1.0 - answered;
-		b.surv = Max(b.surv * (1.0 - answered), 1.0);
+		const double g_rows = b.table_rows / b.granules;
+		const double cell_share = Min(50.0 / Max(g_rows, 50.0), 1.0);
+		const double scale = 1.0 - answered + answered * cell_share;
+
+		b.f_prune *= scale;
+		b.surv = Max(b.surv * scale, 1.0);
 	}
+	price.rows_in_units = Max(b.f_prune * b.table_rows, b.surv);
 	measure = bms_difference(read, filter);
 	measure_leaves = bms_del_members(measure_leaves, filter_leaves);
 	price.in = fill_scan_price_inputs(root, rel, ix, &b, filter, filter_leaves, read, measure, measure_leaves, keys, keys, true, keep,

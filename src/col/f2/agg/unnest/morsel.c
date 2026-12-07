@@ -16,8 +16,25 @@ typedef struct UnPar
 	Relation	heap;
 	Relation	index;
 	SiftAggMapPreagg *map;
+	bool		map_tried;
 	MemoryContext cx;
 } UnPar;
+
+static bool
+morsel_try_granule(void *arg, const SiftF2GranOffer *o)
+{
+	UnPar	   *p = arg;
+
+	if (!p->map_tried)
+	{
+		MemoryContext old = MemoryContextSwitchTo(p->cx);
+
+		p->map_tried = true;
+		p->map = sift_agg_map_preagg_begin(&p->u);
+		MemoryContextSwitchTo(old);
+	}
+	return p->map != NULL && sift_agg_map_preagg_try_granule(p->map, o);
+}
 
 static struct SiftAggScan *
 par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, int nkeys, const struct SiftStoreQuals *quals, Snapshot snap, SiftAggScanStats *stats,
@@ -33,9 +50,8 @@ par_begin(const SiftAggSpec *spec, Relation heap, Relation index, ScanKey keys, 
 	p->index = index;
 	sift_f2_unnest_open(&p->u, spec, NULL, heap, index, keys, nkeys, snap, stats, star);
 	p->u.star = NULL;
-	p->map = spec->scope_weights == NULL ? sift_agg_map_preagg_begin(&p->u) : NULL;
-	p->u.ps.gran_sink = p->map != NULL ? sift_agg_map_preagg_try_granule : NULL;
-	p->u.ps.gran_arg = p->map;
+	p->u.ps.gran_sink = spec->scope_weights == NULL ? morsel_try_granule : NULL;
+	p->u.ps.gran_arg = spec->scope_weights == NULL ? p : NULL;
 	MemoryContextSwitchTo(old);
 	return (struct SiftAggScan *) p;
 }
