@@ -5,7 +5,7 @@
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
 
 ROWS=$(knob SIFT_VM_ROWS 60000 20000)
-plan 25
+plan 26
 node_init primary 0 "shared_preload_libraries = 'pg_sift'
 wal_level = replica
 max_prepared_transactions = 5
@@ -35,6 +35,7 @@ check "the map fork exists" test "$(vm_bytes t)" -gt 0
 out=$(explain "$SEL")
 check "the planner chooses an index-only scan on its own" grep -q "Index Only Scan using t_k" <<<"$out"
 check "an index-only scan of the btree fetches no row of the table (Heap Fetches: 0)" test "$(fetches "$SEL")" == 0
+check "a serializable index-only scan locks the table before reading the map" test "$(sql primary "BEGIN ISOLATION LEVEL SERIALIZABLE" "SET LOCAL enable_seqscan = off" "SET LOCAL enable_bitmapscan = off" "SET LOCAL max_parallel_workers_per_gather = 0" "DECLARE c CURSOR FOR SELECT k FROM t WHERE k = 100" "SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid() AND mode = 'SIReadLock' AND locktype = 'relation' AND relation = 't'::regclass" "COMMIT" | tail -n 1)" == 1
 check "the answer is the table's" agree "$COUNT"
 
 # a delete clears the bits of the blocks it touches before it is logged

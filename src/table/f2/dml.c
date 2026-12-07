@@ -525,7 +525,6 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 		sift_f2_gbuf_unhold(loc.gb);
 		return TM_Updated;
 	}
-	sift_tbl_f2_conflict_in(rel, packed);
 	published = sift_tbl_check_publication(rel);
 	if (published || sift_spec_int_keys(&store->spec) > 0)
 	{
@@ -537,6 +536,7 @@ delete_row(Relation rel, ItemPointer tid, CommandId cid, Snapshot snapshot, Snap
 		sift_row_key(&store->spec, NULL, packed, key);
 	sift_f2_gbuf_unhold(loc.gb);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(tid));
+	sift_tbl_f2_conflict_in(rel, packed);
 	if (changingPart)
 		sift_stage_delete_update(sift_stage_get(rel, &store->spec), key, packed, SIFT_MOVED_PARTITIONS_TID, sift_stage_by(GetCurrentTransactionId(), cid));
 	else
@@ -644,8 +644,8 @@ update_row(Relation rel, ItemPointer otid, TupleTableSlot *slot, CommandId cid, 
 	sift_tbl_f2_store_locked_row(rel, store, &loc, old);
 	sift_col_delta_plan(rel, store, &loc, old, slot, &patch);
 	sift_f2_gbuf_unhold(loc.gb);
-	sift_tbl_f2_conflict_in(rel, old_packed);
 	sift_tbl_vm_clear(rel, ItemPointerGetBlockNumber(otid));
+	sift_tbl_f2_conflict_in(rel, old_packed);
 	if (patch.reason == SIFT_CD_OK)
 	{
 		sift_col_delta_stage_plan(rel, &patch, cid);

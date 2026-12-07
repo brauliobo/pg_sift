@@ -10,10 +10,12 @@
 #include "postgres.h"
 
 #include "access/parallel.h"
+#include "access/xact.h"
 #include "executor/executor.h"
 #include "lib/ilist.h"
 #include "nodes/execnodes.h"
 #include "nodes/nodeFuncs.h"
+#include "storage/predicate.h"
 #include "utils/memutils.h"
 #include "utils/rel.h"
 
@@ -379,6 +381,15 @@ begin_pruned_scans(PlanState *ps, void *estate)
 		return false;
 	if (IsA(ps, SeqScanState))
 		begin_pruned((SeqScanState *) ps, estate);
+	/* PG's IndexOnlyNext checks VM_ALL_VISIBLE before taking its page predicate lock, so lock the relation before execution starts. */
+	else if (IsA(ps, IndexOnlyScanState) && IsolationIsSerializable())
+	{
+		Relation	rel = ((IndexOnlyScanState *) ps)->ss.ss_currentRelation;
+		Snapshot	snap = ((EState *) estate)->es_snapshot;
+
+		if (snap != NULL && sift_tbl_is_table(rel) && sift_meta_resolve_major(rel) == SIFT_FORMAT2_MAJOR)
+			PredicateLockRelation(rel, snap);
+	}
 	else if ((IsA(ps, GatherState) || IsA(ps, GatherMergeState)) && !IsParallelWorker() && ps->lefttree != NULL)
 		wrap_exec_node(&par_gathers, ps, NULL, par_gather_first);
 	return planstate_tree_walker(ps, begin_pruned_scans, estate);
