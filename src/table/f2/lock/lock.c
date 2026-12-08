@@ -191,6 +191,7 @@ provide(Outside *o)
 	o->wants_horizon = o->wants_chunk = o->wants_answers = false;
 }
 
+/* An entry of the table of its stripe, or of an overflow chunk, whose lock/updater is done and may go (a LAST_LOCKER stays unless evicted one at a time by slot_for_write) */
 static bool
 reclaimable(SiftRowLockEntry *e, void *arg)
 {
@@ -200,14 +201,9 @@ reclaimable(SiftRowLockEntry *e, void *arg)
 		(!MultiXactIdIsValid(o->wants_mx) || MultiXactIdPrecedes(e->overflow_mxid, o->wants_mx)))
 		o->wants_mx = e->overflow_mxid;
 	reap_prepared(e, &o->seen, o->ask);
+	if ((e->flags & SIFT_ROWLOCK_LAST_LOCKER) != 0)
+		return false;
 	return ((e->flags & SIFT_ROWLOCK_COMMITTED_UPD) != 0 && sift_rowlock_unheld(e) && FullTransactionIdPrecedes(e->updater_fxid, o->horizon)) || idle(e);
-}
-
-/* The end of a transaction keeps the xmax its locks left: only a stripe that has no room for an entry gives those up */
-static bool
-reclaimable_keeping_lockers(SiftRowLockEntry *e, void *arg)
-{
-	return (e->flags & SIFT_ROWLOCK_LAST_LOCKER) == 0 && reclaimable(e, arg);
 }
 
 static bool
@@ -233,11 +229,6 @@ slot_for_write(int si, const SiftRowLockKey *k, Outside *o, bool allow_chunk)
 {
 	SiftRowLockEntry *oldest = NULL;
 
-	if (rows->hdr[si].table_n >= SIFT_ROWLOCK_BUCKETS && sift_rowlock_has_room(rows, si) && (oldest = table_idle_slot(si)) != NULL)
-	{
-		sift_rowlock_reset(rows, si, oldest, k);
-		return oldest;
-	}
 	if (!sift_rowlock_has_room(rows, si))
 	{
 		if (!FullTransactionIdIsValid(o->horizon))
@@ -254,6 +245,11 @@ slot_for_write(int si, const SiftRowLockKey *k, Outside *o, bool allow_chunk)
 	{
 		o->wants_answers = true;
 		return NULL;
+	}
+	if (!sift_rowlock_has_room(rows, si) && (oldest = table_idle_slot(si)) != NULL)
+	{
+		sift_rowlock_reset(rows, si, oldest, k);
+		return oldest;
 	}
 	if (!sift_rowlock_has_room(rows, si))
 		sift_rowlock_sweep(rows, si, track_oldest_committed, &oldest);
@@ -291,7 +287,7 @@ reclaim_kept(void)
 		o.horizon = FullTransactionIdIsValid(o.horizon) || !FullTransactionIdIsValid(kept) ? o.horizon : oldest_needed();
 		if (!FullTransactionIdIsValid(kept) || !FullTransactionIdPrecedes(kept, o.horizon) || !LWLockConditionalAcquire(stripe_lock(si), LW_EXCLUSIVE))
 			continue;
-		sift_rowlock_sweep(rows, si, reclaimable_keeping_lockers, &o);
+		sift_rowlock_sweep(rows, si, reclaimable, &o);
 		stripe_unlock(si);
 	}
 }
@@ -352,22 +348,30 @@ settle_locked(const SiftTouched *t, int si, bool commit, bool keep_staged, Multi
 			sift_rowlock_keep(rows, si, e->updater_fxid);
 		if (idle(e) && e->nholders < nholders)
 		{
-			SiftRowLockEntry *dst = in_table(si, e) ? e : table_idle_slot(si);
+			SiftRowLockEntry *dst = e;
 
-			if (dst != NULL)
+			if (!in_table(si, e))
 			{
-				if (dst != e)
-				{
-					SiftRowLockKey k = t->key;
+				SiftRowLockKey k = t->key;
 
+				if (rows->hdr[si].table_n < SIFT_ROWLOCK_BUCKETS)
+				{
+					sift_rowlock_remove_tagged(rows, si, e, tag);
+					dst = sift_rowlock_add(rows, si, &k);
+				}
+				else if (commit && (dst = table_idle_slot(si)) != NULL)
+				{
 					sift_rowlock_remove_tagged(rows, si, e, tag);
 					sift_rowlock_reset(rows, si, dst, &k);
 				}
+				else
+					sift_rowlock_remove_tagged(rows, si, e, tag);
+			}
+			if (dst != NULL)
+			{
 				dst->flags = SIFT_ROWLOCK_LAST_LOCKER;
 				dst->updater_fxid = FullTransactionIdFromU64(t->xid);
 			}
-			else
-				sift_rowlock_remove_tagged(rows, si, e, tag);
 		}
 		else if (idle(e))
 			sift_rowlock_remove_tagged(rows, si, e, tag);

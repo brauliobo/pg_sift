@@ -127,6 +127,7 @@ table/f2/ssi_delvec	0.1
 table/f2/ssi_pk_skew	0.2
 table/f2/ssi_scan_caches	0.6	quiet
 table/f2/subxact_overflow_col_delta_2pc	0.1
+table/f2/sysattr_overflow	0.2	quiet
 table/fetch_past_dir	2.4
 table/maintain	2.0	quiet
 table/par_scan	0.6

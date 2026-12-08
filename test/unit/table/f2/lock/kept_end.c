@@ -64,6 +64,41 @@ LWLockRelease(LWLock *l)
 {
 }
 
+void *
+dsa_get_address(dsa_area *a, dsa_pointer p)
+{
+	return (void *) p;
+}
+
+void
+dsa_free(dsa_area *a, dsa_pointer p)
+{
+	free((void *) p);
+}
+
+dsa_pointer
+dsa_allocate_extended(dsa_area *a, size_t size, int flags)
+{
+	return (dsa_pointer) aligned_alloc(PG_CACHE_LINE_SIZE, size);
+}
+
+void
+sift_spec_end(SiftRowLockEntry *e, TransactionId xid)
+{
+}
+
+bool
+sift_ask_must(const SiftXidAsk *a)
+{
+	return false;
+}
+
+bool
+TransactionIdPrecedes(TransactionId id1, TransactionId id2)
+{
+	return (int32) (id1 - id2) < 0;
+}
+
 bool
 IsTransactionState(void)
 {
@@ -104,11 +139,106 @@ end(XactEvent event, TransactionId xmin, int want)
 	SIFT_CHECKF(horizons == want && sweeps == want, "an end (%d) with xmin %u asks the horizon %d times (%d) and sweeps %d stripes (%d)", event, xmin, horizons, want, sweeps, want);
 }
 
+static SiftRowLockKey
+kof(uint64 id)
+{
+	return (SiftRowLockKey) {.locator = {.spcOid = 1663,.dbOid = 5,.relNumber = 16384},.tid = (id << 16) | 1};
+}
+
+static SiftRowLockEntry *
+find_id(int si, uint64 id)
+{
+	SiftRowLockKey k = kof(id);
+
+	return sift_rowlock_find(rows, si, &k);
+}
+
+static void
+test_last_locker_stripe(void)
+{
+	int			si = 7;
+	SiftRowLockKey k;
+	SiftRowLockEntry *e;
+	Outside		o = OUTSIDE_INIT(NULL);
+	MultiXactId ov = InvalidMultiXactId;
+	uint8	   *tag = NULL;
+
+	o.horizon = FullTransactionIdFromEpochAndXid(0, KEPT + 50);
+	/* 1. Full table of LAST_LOCKERs with overflow room: slot_for_write uses overflow and keeps all 64 */
+	for (uint64 i = 1; i <= SIFT_ROWLOCK_BUCKETS + 1; i++)
+	{
+		k = kof(i);
+		if (i == SIFT_ROWLOCK_BUCKETS + 1)
+			SIFT_CHECK(sift_rowlock_spare_take(rows));
+		e = sift_rowlock_add(rows, si, &k);
+		SIFT_CHECK(e != NULL);
+		if (i <= SIFT_ROWLOCK_BUCKETS)
+		{
+			e->flags = SIFT_ROWLOCK_LAST_LOCKER;
+			e->updater_fxid = FullTransactionIdFromU64(500 + i);
+		}
+		else
+		{
+			e->nholders = 1;
+			e->holders[0] = (SiftRowLockHolder) {900, 1};
+		}
+	}
+	k = kof(999);
+	e = slot_for_write(si, &k, &o, true);
+	SIFT_CHECKF(e != NULL && !in_table(si, e), "overflow with room does not evict primary LAST_LOCKER");
+	e->nholders = 1;
+	e->holders[0] = (SiftRowLockHolder) {901, 1};
+	for (int i = 0; i < SIFT_ROWLOCK_BUCKETS; i++)
+		SIFT_CHECK(rows->stripes[si].entries[i].flags == SIFT_ROWLOCK_LAST_LOCKER);
+
+	/* 2. Aborted overflow lock does not evict primary LAST_LOCKER; committed one evicts only the oldest */
+	{
+		SiftTouched t = {.key = kof(999),.xid = 901};
+
+		settle_locked(&t, si, false, false, &ov);
+		SIFT_CHECK(sift_rowlock_find(rows, si, &t.key) == NULL);
+		SIFT_CHECK(find_id(si, 1) != NULL);
+	}
+	/* 3. table_n < 64 with overflow active: commit promotes chunk entry into primary table without evicting held entries */
+	sift_rowlock_sweep(rows, si, reclaimable, &o);
+	k = kof(SIFT_ROWLOCK_BUCKETS + 1);
+	for (int i = 0; i < SIFT_ROWLOCK_BUCKETS - 1; i++)
+		rows->stripes[si].entries[i].flags = 0, rows->stripes[si].entries[i].nholders = 1, rows->stripes[si].entries[i].holders[0].xid = 902;
+	/* Shrink table_n to 63 while leaving chunk entry active (simulates rollback with area == NULL) */
+	rows->hdr[si].table_n = SIFT_ROWLOCK_BUCKETS - 1;
+	rows->stripes[si].entries[SIFT_ROWLOCK_BUCKETS - 1].flags = 0;
+	{
+		SiftTouched t = {.key = k,.xid = 900};
+
+		settle_locked(&t, si, true, false, &ov);
+		e = sift_rowlock_find_tagged(rows, si, &k, &tag);
+		SIFT_CHECKF(e != NULL && in_table(si, e) && e->flags == SIFT_ROWLOCK_LAST_LOCKER && rows->hdr[si].table_n == SIFT_ROWLOCK_BUCKETS,
+					"settle_locked promotes into open primary slot (table_n < 64) when overflow exists");
+	}
+	/* 4. Full primary table of LAST_LOCKERs with no overflow: slot_for_write evicts only 1 oldest (63 kept) */
+	si = 8;
+	for (uint64 i = 1; i <= SIFT_ROWLOCK_BUCKETS; i++)
+	{
+		k = kof(10000 + i);
+		e = sift_rowlock_add(rows, si, &k);
+		e->flags = SIFT_ROWLOCK_LAST_LOCKER;
+		e->updater_fxid = FullTransactionIdFromU64(500 + i);
+	}
+	k = kof(19999);
+	e = slot_for_write(si, &k, &o, true);
+	SIFT_CHECKF(e != NULL && in_table(si, e) && rows->hdr[si].overflow == InvalidDsaPointer, "full LAST_LOCKER stripe reuses 1 slot without chunk");
+	SIFT_CHECKF(find_id(si, 10001) == NULL && find_id(si, 10002) != NULL,
+				"slot_for_write evicts oldest LAST_LOCKER and keeps remaining 63");
+	sift_rowlock_chunks_release();
+}
+
 int
 main(void)
 {
 	rows = calloc(1, sizeof(SiftRowLockTable));
 	pg_atomic_init_u32(&rows->area_handle, 42);
+	for (int si = 0; si < SIFT_ROWLOCK_PARTITIONS; si++)
+		rows->hdr[si].overflow = InvalidDsaPointer;
 	rows->hdr[9].overflow = 1;
 	sift_rowlock_stripe_acquire(rows, 9, LW_EXCLUSIVE);
 	rows->hdr[9].overflow = InvalidDsaPointer;
@@ -121,6 +251,7 @@ main(void)
 	end(XACT_EVENT_ABORT, KEPT - 10, 1);
 	pg_atomic_write_u64(&rows->kept[9], 0);
 	end(XACT_EVENT_COMMIT, KEPT - 10, 0);
+	test_last_locker_stripe();
 	free(rows);
 	return sift_check_summary();
 }

@@ -1,0 +1,71 @@
+Parsed test spec with 3 sessions
+
+starting permutation: s1_lock s2_pin s1_commit s1_snap s3_lock s1_check s3_rollback s1_check s2_commit
+step s1_lock: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id <= 19500 FOR UPDATE) s;
+count
+-----
+19500
+(1 row)
+
+step s2_pin: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id BETWEEN 19501 AND 22500 FOR UPDATE) s;
+count
+-----
+ 3000
+(1 row)
+
+step s1_commit: COMMIT;
+step s1_snap: INSERT INTO ovf_snap SELECT count(*) FILTER (WHERE xmax::text <> '0') FROM ovf_t WHERE id <= 19500;
+step s3_lock: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id BETWEEN 22501 AND 23500 FOR UPDATE) s;
+count
+-----
+ 1000
+(1 row)
+
+step s1_check: SELECT (SELECT n FROM ovf_snap) - count(*) FILTER (WHERE xmax::text <> '0') <= 32 AS xmax_preserved FROM ovf_t WHERE id <= 19500;
+xmax_preserved
+--------------
+t             
+(1 row)
+
+step s3_rollback: ROLLBACK;
+step s1_check: SELECT (SELECT n FROM ovf_snap) - count(*) FILTER (WHERE xmax::text <> '0') <= 32 AS xmax_preserved FROM ovf_t WHERE id <= 19500;
+xmax_preserved
+--------------
+t             
+(1 row)
+
+step s2_commit: COMMIT;
+
+starting permutation: s1_stage s2_lock20k s3_lock2k s1_rollback s3_commit s3_check_promoted s2_commit
+step s1_stage: 
+	BEGIN;
+	INSERT INTO ovf_t VALUES (30001, 0);
+	INSERT INTO ovf_t VALUES (30002, 0);
+	INSERT INTO ovf_t VALUES (30003, 0);
+	INSERT INTO ovf_t VALUES (30004, 0);
+	INSERT INTO ovf_t VALUES (30005, 0);
+	INSERT INTO ovf_t VALUES (30006, 0);
+	INSERT INTO ovf_t VALUES (30007, 0);
+	INSERT INTO ovf_t VALUES (30008, 0);
+
+step s2_lock20k: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id <= 20000 FOR UPDATE) s;
+count
+-----
+20000
+(1 row)
+
+step s3_lock2k: BEGIN; SELECT count(*) FROM (SELECT 1 FROM ovf_t WHERE id BETWEEN 20001 AND 22000 FOR UPDATE) s;
+count
+-----
+ 2000
+(1 row)
+
+step s1_rollback: ROLLBACK;
+step s3_commit: COMMIT;
+step s3_check_promoted: SELECT count(*) FILTER (WHERE xmax::text <> '0') > 0 AS promoted_into_freed_slots FROM ovf_t WHERE id BETWEEN 20001 AND 22000;
+promoted_into_freed_slots
+-------------------------
+t                        
+(1 row)
+
+step s2_commit: COMMIT;
