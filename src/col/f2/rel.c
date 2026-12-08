@@ -327,6 +327,26 @@ sift_f2_rel(Relation index)
 	return f;
 }
 
+static void *
+copy_spec_option(MemoryContext cx, const void *src, Size len)
+{
+	return src != NULL ? memcpy(MemoryContextAlloc(cx, len), src, len) : NULL;
+}
+
+SiftPartSpec
+sift_part_spec_clone_options(const SiftPartSpec *src, MemoryContext cx)
+{
+	SiftPartSpec spec = *src;
+
+	spec.preagg_decl = copy_spec_option(cx, src->preagg_decl, sizeof(*src->preagg_decl));
+	spec.map_key     = copy_spec_option(cx, src->map_key, src->ncols * sizeof(*src->map_key));
+	spec.kll         = copy_spec_option(cx, src->kll, sizeof(*src->kll));
+	spec.skip_decl   = copy_spec_option(cx, src->skip_decl, src->ncols * sizeof(*src->skip_decl));
+	spec.col_ids     = copy_spec_option(cx, src->col_ids, src->ncol_ids * sizeof(*src->col_ids));
+	spec.defaults    = copy_spec_option(cx, src->defaults, src->defaults_len);
+	return spec;
+}
+
 int
 sift_f2_key_leaf(const SiftF2Rel *f, int attno, const char *key, int len)
 {

@@ -22,6 +22,7 @@ TESTING_REGRESS += col/f2/check_heapallindexed
 TESTING_REGRESS += col/f2/check_payloads
 TESTING_REGRESS += col/f2/cic_lifecycle
 TESTING_REGRESS += col/f2/cic_probe_and_sparse_vac
+TESTING_REGRESS += col/f2/cic_spec_lifetime
 TESTING_REGRESS += col/f2/clustering
 TESTING_REGRESS += col/f2/compact
 TESTING_REGRESS += col/f2/compact_aborted_race

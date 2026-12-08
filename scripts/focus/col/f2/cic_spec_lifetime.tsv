@@ -1,0 +1,1 @@
+col/f2/cic_spec_lifetime	src/col/f2/build/build.c:sift_f2_ambuild src/col/f2/check.c:check_sketches src/col/f2/col_delta/host.c:load_options src/col/f2/l0/stage.c:sift_stage_get src/col/f2/l0/stage_test.c:sift_test_f2_spec_owns_declarations src/col/f2/rel.c:sift_part_spec_clone_options src/col/f2/store/store.c:sift_f2_store_open

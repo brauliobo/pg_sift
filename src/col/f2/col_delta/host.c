@@ -94,7 +94,7 @@ load_options(Relation rel, SiftF2Store *s, MemoryContext cx)
 	s->epoch_mult = f->epoch_mult;
 	define_attributes(r, s, cx);
 	define_keys(f, s, cx);
-	s->spec = f->spec;
+	s->spec = sift_part_spec_clone_options(&f->spec, cx);
 	s->spec.kinds = s->kinds;
 	s->spec.hints = s->hints;
 	s->spec.scales = s->scales;

@@ -9,14 +9,39 @@
 #include "access/relation.h"
 
 #include "col/f2/l0/shard_dir.h"
+#include "col/f2/store/store.h"
 #include "col/f2/test_int.h"
 
+PG_FUNCTION_INFO_V1(sift_test_f2_spec_owns_declarations);
 PG_FUNCTION_INFO_V1(sift_test_f2_stage_spec_abort);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_dirs);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_hold_fatal);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_holders);
 PG_FUNCTION_INFO_V1(sift_test_f2_l0_hot_promote);
 PG_FUNCTION_INFO_V1(sift_test_f2_stage_sub_scans);
+
+static bool
+owns_declarations(const SiftPartSpec *spec, MemoryContext cx)
+{
+	const void *decls[] = {spec->preagg_decl, spec->map_key, spec->kll, spec->skip_decl};
+
+	for (int i = 0; i < lengthof(decls); i++)
+		if (decls[i] == NULL || GetMemoryChunkContext((void *) decls[i]) != cx)
+			return false;
+	return true;
+}
+
+Datum
+sift_test_f2_spec_owns_declarations(PG_FUNCTION_ARGS)
+{
+	Relation rel = f2t_open_index(fcinfo, AccessShareLock);
+	const SiftF2Store *store = sift_f2_store_open(rel);
+	const SiftTxnStage *stage = sift_stage_get(rel, &sift_f2_rel(rel)->spec);
+	bool owned = owns_declarations(&store->spec, store->cx) && owns_declarations(&stage->spec, stage->cx);
+
+	relation_close(rel, AccessShareLock);
+	PG_RETURN_BOOL(owned);
+}
 
 /*
  * (index, n, tid_base): the stage withdraws the speculative insertions of n rows one after the other, and writes what it holds. The result is how many withdrawals left the xmax of a

@@ -427,15 +427,13 @@ sift_stage_get(Relation rel, const SiftPartSpec *spec)
 	st->cx = cx;
 	st->relid = RelationGetRelid(rel);
 	st->locator = rel->rd_locator;
-	st->spec = *spec;
+	st->spec = sift_part_spec_clone_options(spec, cx);
 	st->spec.kinds = spec->ncols > 0 ? memcpy(palloc(spec->ncols * sizeof(SiftCellKind)), spec->kinds, spec->ncols * sizeof(SiftCellKind)) : NULL;
 	st->spec.sort_cols = spec->nsort > 0 ? memcpy(palloc(spec->nsort * sizeof(uint16)), spec->sort_cols, spec->nsort * sizeof(uint16)) : palloc0(sizeof(uint16));
 	st->spec.hints = spec->hints ? memcpy(palloc(spec->ncols), spec->hints, spec->ncols) : NULL;
 	st->spec.scales = spec->scales ? memcpy(palloc(spec->ncols), spec->scales, spec->ncols) : NULL;
 	st->spec.key_leaf = spec->key_leaf ? memcpy(palloc(spec->ncols), spec->key_leaf, spec->ncols) : NULL;
 	st->spec.parent = spec->parent ? memcpy(palloc(spec->ncols * sizeof(int16)), spec->parent, spec->ncols * sizeof(int16)) : NULL;
-	st->spec.col_ids = spec->col_ids ? memcpy(palloc(spec->ncol_ids * sizeof(SiftPartColIdentity)), spec->col_ids, spec->ncol_ids * sizeof(SiftPartColIdentity)) : NULL;
-	st->spec.defaults = spec->defaults ? memcpy(palloc(spec->defaults_len), spec->defaults, spec->defaults_len) : NULL;
 	st->routing = sift_plan_cache_directory(rel);
 	st->tid_min = UINT64_MAX;
 	MemoryContextSwitchTo(TopTransactionContext);
