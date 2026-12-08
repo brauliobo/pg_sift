@@ -87,6 +87,12 @@ sift_sbld_account(SiftScopeBuild *b, KeyAcc *k)
  * 1b. Eviction and level-2 drops
  * ------------------------------------------------------------------------- */
 
+static int
+spill_codec(void)
+{
+	return sift_colz_available(SIFT_CC_ALG_ZSTD) ? SIFT_CC_ALG_ZSTD : SIFT_CC_ALG_LZ4;
+}
+
 typedef struct SpillHead
 {
 	SpillAt		prev;			/* the spill of the key before this one */
@@ -121,8 +127,8 @@ sift_sbld_unspill(SiftScopeBuild *b, KeyAcc *k)
 			char	   *packed = palloc(h.comp_bytes);
 
 			BufFileReadExact(b->spills, packed, h.comp_bytes);
-			SIFT_INVARIANT(sift_colz_decompress(SIFT_CC_ALG_LZ4, packed, h.comp_bytes, cubes, h.raw_bytes),
-						   "scope summary: damaged LZ4 spill frame");
+			SIFT_INVARIANT(sift_colz_decompress(spill_codec(), packed, h.comp_bytes, cubes, h.raw_bytes),
+						   "scope summary: damaged spill frame");
 			pfree(packed);
 		}
 		else
@@ -244,13 +250,15 @@ spill_l2(SiftScopeBuild *b, KeyAcc *k)
 	h.raw_bytes = cubes.len;
 	body = cubes.data;
 	body_len = (uint32) cubes.len;
-	if (cubes.len > 0 && sift_colz_available(SIFT_CC_ALG_LZ4))
+	const int	codec = spill_codec();
+
+	if (cubes.len > 0 && sift_colz_available(codec))
 	{
-		Size		cap = sift_colz_bound(SIFT_CC_ALG_LZ4, cubes.len);
+		Size		cap = sift_colz_bound(codec, cubes.len);
 		Size		clen;
 
 		packed = palloc(cap);
-		clen = sift_colz_compress(SIFT_CC_ALG_LZ4, 0, cubes.data, cubes.len, packed, cap);
+		clen = sift_colz_compress(codec, 1, cubes.data, cubes.len, packed, cap);
 		if (clen > 0 && clen < (Size) cubes.len)
 		{
 			h.comp_bytes = (uint32) clen;
@@ -331,7 +339,6 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 {
 	Size		room = evict_room(b);
 
-	fit_l2(b, room);
 	while (b->open_live > room)
 	{
 		uint32		ord = sift_mheap_top(&b->open);
@@ -345,8 +352,8 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 		sift_sbld_account(b, b->acc[ord]);
 		b->stats.evictions++;
 		room = evict_room(b);
-		fit_l2(b, room);
 	}
+	fit_l2(b, room);
 	b->stats.peak_live = Max(b->stats.peak_live, b->live);
 }
 
