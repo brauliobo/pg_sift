@@ -284,10 +284,10 @@ FROM (VALUES ($q$
 	UNION ALL SELECT count(*) FROM base WHERE false
 $q$)) stmt(q);
 
-CREATE TABLE cte_barrier_rows (id int, grp int, bad text);
+CREATE TABLE cte_barrier_rows (id int, grp int, bad text, dt date);
 INSERT INTO cte_barrier_rows
-SELECT i, i % 5, CASE i WHEN 2 THEN 'bad' ELSE '1' END FROM generate_series(1, 50000) i;
-CREATE INDEX ON cte_barrier_rows USING sift_col (id, grp, bad);
+SELECT i, i % 5, CASE i WHEN 2 THEN 'bad' ELSE '1' END, DATE '2025-01-01' + (i % 3) FROM generate_series(1, 50000) i;
+CREATE INDEX ON cte_barrier_rows USING sift_col (id, grp, bad, dt);
 VACUUM (FREEZE, ANALYZE) cte_barrier_rows;
 
 SELECT label, pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
@@ -306,6 +306,46 @@ CROSS JOIN LATERAL (SELECT format($q$
 	SELECT count(*) FROM wrapped WHERE k = 2
 	UNION ALL SELECT count(*) FROM base WHERE id = 1
 $q$, wrapper) AS q) stmt
+ORDER BY n;
+
+SELECT label, pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES
+	(1, 'LEFT JOIN ON rhs', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (SELECT r.grp AS k FROM barrier b LEFT JOIN barrier r ON b.id = r.id AND r.grp = 1)
+		SELECT count(*) FROM wrapped WHERE k = 2
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(2, 'LEFT JOIN ON false', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (SELECT r.grp AS k FROM barrier b LEFT JOIN barrier r ON false)
+		SELECT count(*) FROM wrapped WHERE k = 2
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(3, 'varchar relabel', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp, bad FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp, bad FROM base),
+		wrapped AS (SELECT bad AS k FROM barrier WHERE bad = '1'::varchar)
+		SELECT count(*) FROM wrapped WHERE k = '2'
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(4, 'stable date=timestamptz', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp, dt FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp, dt FROM base),
+		wrapped AS (SELECT dt AS k FROM barrier WHERE dt = DATE '2025-01-02')
+		SELECT count(*) FROM wrapped WHERE k = TIMESTAMPTZ '2025-01-03 00:00:00+00'
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(5, 'cross-type int4=int8', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (SELECT grp AS k FROM barrier WHERE grp = 1)
+		SELECT count(*) FROM wrapped WHERE k = 2::int8
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$)
+) cases(n, label, q)
 ORDER BY n;
 
 DROP TABLE cte_barrier_rows;
