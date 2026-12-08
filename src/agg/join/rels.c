@@ -8,6 +8,7 @@
 #include "parser/parsetree.h"
 
 #include "agg/join/join.h"
+#include "agg/join/pairs.h"
 #include "agg/plan/int.h"
 #include "agg/vexpr.h"
 #include "core/catalog.h"
@@ -19,6 +20,8 @@ typedef struct PlanRels
 	Relids		decided;
 	Relids		owned;
 	Relids		touched;
+	bool		join_quals_checked;
+	bool		join_quals_raise;
 } PlanRels;
 
 static PlanRels *plan_rels;
@@ -44,6 +47,19 @@ plan_rels_of(PlannerInfo *root)
 		plan_rels = pr;
 	}
 	return pr;
+}
+
+bool
+sift_agg_join_search_quals_raise(PlannerInfo *root)
+{
+	PlanRels   *pr = plan_rels_of(root);
+
+	if (!pr->join_quals_checked)
+	{
+		pr->join_quals_raise = sift_agg_join_dim_quals_raise(root, root->all_baserels);
+		pr->join_quals_checked = true;
+	}
+	return pr->join_quals_raise;
 }
 
 static void

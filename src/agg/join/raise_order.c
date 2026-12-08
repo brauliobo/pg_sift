@@ -719,15 +719,14 @@ user_btree_pair(Oid opf, Oid lt, Oid rt)
 static bool
 derived_raises(const EquivalenceClass *ec, const List *members, int inside)
 {
-	bool		raises = false;
-
+	if (inside < 2 && (inside == 0 || !ec->ec_has_const)) return false;
 	foreach_oid(opf, ec->ec_opfamilies)
 		foreach_node(EquivalenceMember, a, members)
 			foreach_node(EquivalenceMember, b, members)
-				raises |= user_btree_pair(opf, a->em_datatype, b->em_datatype);
+				if (user_btree_pair(opf, a->em_datatype, b->em_datatype)) return true;
 	foreach_node(EquivalenceMember, em, members)
-		raises |= agg_type_user_compared(em->em_datatype);
-	return raises && (inside >= 2 || (inside == 1 && ec->ec_has_const));
+		if (agg_type_user_compared(em->em_datatype)) return true;
+	return false;
 }
 
 /*
@@ -757,12 +756,13 @@ eclasses_raise(PlannerInfo *root, Relids rels)
 bool
 sift_agg_join_dim_quals_raise(PlannerInfo *root, Relids rels)
 {
-	bool		raises = eclasses_raise(root, rels);
 	int			r = -1;
 
+	if (eclasses_raise(root, rels)) return true;
 	while ((r = bms_next_member(rels, r)) >= 0)
-		raises |= root->simple_rel_array[r] != NULL && rel_raises(root, root->simple_rel_array[r], rels);
-	return raises;
+		if (root->simple_rel_array[r] != NULL && rel_raises(root, root->simple_rel_array[r], rels))
+			return true;
+	return false;
 }
 
 /* True iff PG path p unconditionally executes dim_rels strictly first and to completion before any other relation or expression can raise or stop early. */

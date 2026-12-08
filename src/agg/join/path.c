@@ -356,15 +356,12 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 		contain_volatile_functions((Node *) outerrel->baserestrictinfo) ||
 		contain_volatile_functions((Node *) innerrel->baserestrictinfo))
 		return;
-	if (bms_nonempty_difference(root->all_baserels, joinrel->relids) &&
-		sift_agg_join_dim_quals_raise(root, root->all_baserels))
-		return;
-
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;
 	classify(joinrel, outerrel, innerrel, jointype, extra->restrictlist, &shape, &okeys, &ikeys, &resid, &post);
-	if (sift_shape_join(&shape, &type) != SSV_OK || sift_agg_join_path_raises(root, op, extra->restrictlist) ||
-		sift_agg_join_path_raises(root, ip, NIL))
+	if (sift_shape_join(&shape, &type) != SSV_OK ||
+		(bms_nonempty_difference(root->all_baserels, joinrel->relids) && sift_agg_join_search_quals_raise(root)) ||
+		sift_agg_join_path_raises(root, op, extra->restrictlist) || sift_agg_join_path_raises(root, ip, NIL))
 		return;
 
 	build_bytes = (double) sift_shape_build_bytes(ip->rows, ip->pathtarget->width);
