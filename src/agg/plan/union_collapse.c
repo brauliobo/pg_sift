@@ -21,6 +21,7 @@
 
 #include "agg/call_raises.h"
 #include "agg/plan/ast.h"
+#include "agg/plan/qual.h"
 #include "agg/plan/union_collapse.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
@@ -69,7 +70,7 @@ collect_arms(UnionCollapse *u, const Query *set, Node *n, int capacity)
 			q->setOperations != NULL || !plain_select(q) || sift_agg_has_outer_vars((Node *) q, 0) ||
 			contain_volatile_functions((Node *) q))
 			return false;
-		u->arms[u->narms++] = (UnionArm) {.query = q, .quals = make_ands_implicit((Expr *) q->jointree->quals)};
+		u->arms[u->narms++] = (UnionArm) {.query = q, .quals = sift_agg_conjuncts((Expr *) q->jointree->quals)};
 		return true;
 	}
 	if (!IsA(n, SetOperationStmt))

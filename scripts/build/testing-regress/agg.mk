@@ -25,6 +25,7 @@ TESTING_REGRESS += agg/analytics_left_spine_reg
 TESTING_REGRESS += agg/analytics_micro_ef_gsets
 TESTING_REGRESS += agg/analytics_pipe_pass_dim
 TESTING_REGRESS += agg/analytics_r4_preagg_exec
+TESTING_REGRESS += agg/analytics_raising_filters
 TESTING_REGRESS += agg/analytics_t11a_sip_keys
 TESTING_REGRESS += agg/analytics_t11b_val_cache
 TESTING_REGRESS += agg/analytics_t5b_unnest_par

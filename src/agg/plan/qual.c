@@ -6,6 +6,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_operator_d.h"
+#include "miscadmin.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
@@ -538,6 +539,9 @@ sift_agg_conjuncts(Expr *clause)
 {
 	List	   *out = NIL;
 
+	if (clause == NULL)
+		return NIL;
+	check_stack_depth();
 	if (!is_andclause(clause))
 		return list_make1(clause);
 	foreach_ptr(Expr, arg, ((BoolExpr *) clause)->args)
