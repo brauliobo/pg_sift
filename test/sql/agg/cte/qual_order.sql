@@ -284,6 +284,32 @@ FROM (VALUES ($q$
 	UNION ALL SELECT count(*) FROM base WHERE false
 $q$)) stmt(q);
 
+CREATE TABLE cte_barrier_rows (id int, grp int, bad text);
+INSERT INTO cte_barrier_rows
+SELECT i, i % 5, CASE i WHEN 2 THEN 'bad' ELSE '1' END FROM generate_series(1, 50000) i;
+CREATE INDEX ON cte_barrier_rows USING sift_col (id, grp, bad);
+VACUUM (FREEZE, ANALYZE) cte_barrier_rows;
+
+SELECT label, pg_temp.spine_result(q, false, NULL) AS postgres, pg_temp.spine_result(q, true, NULL) AS sift
+FROM (VALUES
+	(1, 'GROUP BY', 'SELECT grp AS k FROM barrier WHERE grp = 1 GROUP BY grp'),
+	(2, 'DISTINCT', 'SELECT DISTINCT grp AS k FROM barrier WHERE grp = 1'),
+	(3, 'WindowAgg', 'SELECT grp AS k, count(*) OVER (PARTITION BY grp) FROM barrier WHERE grp = 1'),
+	(4, 'LEFT JOIN', 'SELECT b.grp AS k FROM barrier b LEFT JOIN barrier r ON b.id = r.id WHERE b.grp = 1'),
+	(5, 'folded CASE', 'SELECT CASE WHEN true THEN grp ELSE 0 END AS k FROM barrier WHERE grp = 1'),
+	(6, '2-hop GROUP BY', 'WITH w1 AS (SELECT grp AS k FROM barrier WHERE grp = 1 GROUP BY grp) SELECT k FROM w1')
+) cases(n, label, wrapper)
+CROSS JOIN LATERAL (SELECT format($q$
+	WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+	barrier AS MATERIALIZED (SELECT id, grp FROM base),
+	wrapped AS (%s)
+	SELECT count(*) FROM wrapped WHERE k = 2
+	UNION ALL SELECT count(*) FROM base WHERE id = 1
+$q$, wrapper) AS q) stmt
+ORDER BY n;
+
+DROP TABLE cte_barrier_rows;
+
 CREATE FUNCTION pg_temp.spine_pushes(q text) RETURNS bool LANGUAGE plpgsql AS $$
 DECLARE line text;
 BEGIN

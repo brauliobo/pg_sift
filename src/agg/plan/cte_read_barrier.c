@@ -61,6 +61,73 @@ barrier_quals_ok(Node *quals)
 	return ok;
 }
 
+static bool
+barrier_post_agg_qual_ok(const Query *q, Node *mapped, List **seen_post)
+{
+	const Node *lhs = NULL;
+
+	if (!q->hasAggs || q->groupingSets != NIL || q->distinctClause != NIL || q->hasWindowFuncs ||
+		agg_node_has_outer_ref(mapped, 0) || agg_node_has_param(mapped) ||
+		sift_cte_planner_replaces(mapped, NULL) || contain_volatile_functions(mapped) || contain_subplans(mapped))
+		return false;
+	if (IsA(mapped, NullTest))
+	{
+		const NullTest *nt = (const NullTest *) mapped;
+
+		if (nt->argisrow)
+			return false;
+		lhs = (const Node *) nt->arg;
+	}
+	else if (IsA(mapped, OpExpr))
+	{
+		const OpExpr *op = (const OpExpr *) mapped;
+		const Node *a, *b;
+		const Const *k;
+
+		if (list_length(op->args) != 2 || op->opno >= FirstNormalObjectId)
+			return false;
+		a = linitial(op->args);
+		b = lsecond(op->args);
+		while (IsA(a, RelabelType))
+			a = (const Node *) ((const RelabelType *) a)->arg;
+		while (IsA(b, RelabelType))
+			b = (const Node *) ((const RelabelType *) b)->arg;
+		lhs = IsA(b, Const) ? a : IsA(a, Const) ? b : NULL;
+		k = IsA(b, Const) ? (const Const *) b : IsA(a, Const) ? (const Const *) a : NULL;
+		if (lhs == NULL || k->constisnull)
+			return false;
+	}
+	else
+		return false;
+	while (lhs != NULL && IsA(lhs, RelabelType))
+		lhs = (const Node *) ((const RelabelType *) lhs)->arg;
+	if (lhs == NULL || !IsA(lhs, Aggref))
+		return false;
+	foreach_ptr(Node, prev, *seen_post)
+		if (equal(lhs, prev))
+			return false;
+	*seen_post = lappend(*seen_post, unconstify(Node *, lhs));
+	return true;
+}
+
+static bool
+from_is_mat_cte_ref(const Query *q, const List *stack, const Node *n)
+{
+	int			rti;
+	const RangeTblEntry *rte;
+
+	if (!IsA(n, RangeTblRef))
+		return false;
+	rti = ((const RangeTblRef *) n)->rtindex;
+	rte = rti >= 1 && rti <= list_length(q->rtable) ? rt_fetch(rti, q->rtable) : NULL;
+	if (rte == NULL || rte->rtekind != RTE_CTE || rte->self_reference || rte->ctelevelsup >= (Index) list_length(stack))
+		return false;
+	foreach_node(CommonTableExpr, c, list_nth_node(Query, stack, rte->ctelevelsup)->cteList)
+		if (strcmp(c->ctename, rte->ctename) == 0)
+			return !sift_cte_inlined(c);
+	return false;
+}
+
 static CommonTableExpr *find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Query *owner,
 												const char *name, CommonTableExpr *want, int depth, const List *filters);
 
@@ -128,6 +195,9 @@ from_uncond_mat_barrier(const Query *q, const List *stack, const Node *n, const 
 	{
 		const JoinExpr *j = (const JoinExpr *) n;
 		CommonTableExpr *lcte;
+		List	   *lfilters = filters,
+				   *rfilters = filters;
+		bool		split = false;
 
 		if (j->jointype != JOIN_LEFT && j->jointype != JOIN_INNER)
 			return NULL;
@@ -135,10 +205,68 @@ from_uncond_mat_barrier(const Query *q, const List *stack, const Node *n, const 
 								 contain_volatile_functions(j->quals) || contain_subplans(j->quals) ||
 								 (j->jointype == JOIN_INNER && agg_node_may_raise(j->quals))))
 			return NULL;
-		lcte = from_uncond_mat_barrier(q, stack, j->larg, owner, name, want, depth + 1, filters);
-		if (lcte == NULL)
-			return NULL;
-		return from_uncond_mat_barrier(q, stack, j->rarg, owner, name, lcte, depth + 1, filters) == lcte ? lcte : NULL;
+		if (filters != NIL)
+		{
+			Relids		lrels,
+						rrels;
+
+			if (j->jointype != JOIN_LEFT)
+				return NULL;
+			lrels = get_relids_in_jointree(j->larg, false, false);
+			rrels = get_relids_in_jointree(j->rarg, false, false);
+			lfilters = rfilters = NIL;
+			split = true;
+			foreach_ptr(Node, c, filters)
+			{
+				List	   *vars = pull_var_clause(c, PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS);
+				Relids		cvars = NULL;
+				bool		bad_var = vars == NIL;
+
+				foreach_node(Var, v, vars)
+				{
+					if (v->varlevelsup != 0 || v->varno <= 0)
+					{
+						bad_var = true;
+						break;
+					}
+					cvars = bms_add_member(cvars, v->varno);
+				}
+				list_free(vars);
+				const bool	in_l = !bad_var && bms_is_subset(cvars, lrels);
+				const bool	in_r = !bad_var && bms_is_subset(cvars, rrels);
+
+				bms_free(cvars);
+				if (bad_var || in_l == in_r)
+				{
+					bms_free(lrels);
+					bms_free(rrels);
+					list_free(lfilters);
+					list_free(rfilters);
+					return NULL;
+				}
+				if (in_l)
+					lfilters = lappend(lfilters, c);
+				else
+					rfilters = lappend(rfilters, c);
+			}
+			bms_free(lrels);
+			bms_free(rrels);
+			if (rfilters != NIL && (lfilters != NIL || !from_is_mat_cte_ref(q, stack, j->larg)))
+			{
+				list_free(lfilters);
+				list_free(rfilters);
+				return NULL;
+			}
+		}
+		lcte = from_uncond_mat_barrier(q, stack, j->larg, owner, name, want, depth + 1, lfilters);
+		if (lcte != NULL)
+			lcte = from_uncond_mat_barrier(q, stack, j->rarg, owner, name, lcte, depth + 1, rfilters) == lcte ? lcte : NULL;
+		if (split)
+		{
+			list_free(lfilters);
+			list_free(rfilters);
+		}
+		return lcte;
 	}
 	return NULL;
 }
@@ -148,7 +276,8 @@ find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Quer
 						CommonTableExpr *want, int depth, const List *inherited)
 {
 	Node	   *quals;
-	List	   *filters;
+	List	   *filters,
+			   *seen_post = NIL;
 	CommonTableExpr *barrier = NULL;
 
 	if (q == NULL || depth > 8 || q->commandType != CMD_SELECT || q->limitCount != NULL || q->limitOffset != NULL ||
@@ -162,27 +291,55 @@ find_uncond_mat_barrier(const Query *q, Index rti, const List *stack, const Quer
 						  agg_node_may_raise(quals) || !barrier_quals_ok(quals)))
 		return NULL;
 	filters = barrier_filters(quals);
-	/* These are the wrappers PostgreSQL can flatten into the same filter. */
-	if (!IsA(linitial(q->jointree->fromlist), RangeTblRef) || q->hasAggs || q->hasWindowFuncs ||
-		q->groupClause != NIL || q->groupingSets != NIL || q->distinctClause != NIL)
-		inherited = NIL;
+	if (inherited != NIL &&
+		((!IsA(linitial(q->jointree->fromlist), RangeTblRef) &&
+		  !(IsA(linitial(q->jointree->fromlist), JoinExpr) &&
+			linitial_node(JoinExpr, q->jointree->fromlist)->jointype == JOIN_LEFT)) ||
+		 q->hasWindowFuncs || q->groupingSets != NIL || q->distinctClause != NIL))
+	{
+		list_free(filters);
+		return NULL;
+	}
 	foreach_ptr(Node, clause, inherited)
 	{
 		Node	   *mapped;
 
-		if (!sift_cte_remap_reader_expr(clause, q, rti, 0, false, &mapped) || !barrier_quals_ok(mapped))
+		if (!sift_cte_remap_reader_expr(clause, q, rti, 0, false, &mapped) ||
+			!sift_cte_fold_consts(mapped, &mapped))
+		{
+			list_free(seen_post);
+			list_free(filters);
+			return NULL;
+		}
+		if (q->hasAggs || q->groupClause != NIL)
+		{
+			if (!barrier_post_agg_qual_ok(q, mapped, &seen_post))
+			{
+				list_free(seen_post);
+				list_free(filters);
+				return NULL;
+			}
 			continue;
+		}
+		if (!barrier_quals_ok(mapped))
+		{
+			list_free(seen_post);
+			list_free(filters);
+			return NULL;
+		}
 		List	   *mapped_filter = list_make1(mapped);
 		const bool	contradiction = predicate_refuted_by(mapped_filter, filters, false);
 
 		list_free(mapped_filter);
 		if (contradiction)
 		{
+			list_free(seen_post);
 			list_free(filters);
 			return NULL;
 		}
 		filters = lappend(filters, mapped);
 	}
+	list_free(seen_post);
 	barrier = from_uncond_mat_barrier(q, stack, linitial(q->jointree->fromlist), owner, name, want, depth, filters);
 	list_free(filters);
 	return barrier;

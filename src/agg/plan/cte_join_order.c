@@ -476,14 +476,15 @@ quiet_nonempty_spine(const Plan *p, JoinOrder *order, JoinInput *input)
 		return quiet_nonempty_spine(p->lefttree, order, input);
 	if (IsA(p, CteScan))
 	{
-		const int	id = record_scan(order, input, scan_relid(p));
-		const int	plan_id = castNode(CteScan, p)->ctePlanId;
+		const Index	rti = scan_relid(p);
+		const int	id = scan_origin(rt_fetch(rti, order->stmt->rtable));
 		const ScanOrigin *origin = id >= 0 ? list_nth(order->origins->scans, id) : NULL;
 
 		if (origin == NULL || origin->cte == NULL ||
 			!bms_is_member(origin->cte_id, order->origins->nonempty_quiet_ctes))
 			return false;
-		input->subplans = bms_add_member(input->subplans, plan_id);
+		record_scan(order, input, rti);
+		input->subplans = bms_add_member(input->subplans, castNode(CteScan, p)->ctePlanId);
 		return true;
 	}
 	return false;
