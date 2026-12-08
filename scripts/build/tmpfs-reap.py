@@ -227,6 +227,9 @@ class Selftest(unittest.TestCase):
             k.stdout.close()
         shutil.rmtree(self.t)
 
+    def procs(self, pids=None, _cls=Procs):
+        return _cls([Path(f'/proc/{k.pid}') for k in self.kids] if pids is None else pids)
+
     def hold(self, code, *args, cwd=None):
         """A child that runs code (with argv) and prints ready: its uses are in the /proc snapshot taken after."""
         k = subprocess.Popen([sys.executable, '-I', '-c', code + '\nprint("ready", flush=True)\nimport time; time.sleep(60)', *map(str, args)],
@@ -253,8 +256,9 @@ class Selftest(unittest.TestCase):
         self.hold('', b / 'arg' / 'flavor')
         self.hold('import mmap, sys; f = open(sys.argv[1], "rb"); m = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ); f.close()', b / 'mapped' / 'flavor' / 'pg_sift.so')
         self.hold('import sys; f = open(sys.argv[1], "rb")', b / 'open' / 'flavor' / 'pg_sift.so')
-        self.assertEqual([d.name for d in builds(b, 60, Procs())], ['gone', 'idle'])
-        self.assertEqual(main(['--builds', str(b)]), 0)
+        self.assertEqual([d.name for d in builds(b, 60, self.procs())], ['gone', 'idle'])
+        with unittest.mock.patch(__name__ + '.Procs', self.procs):
+            self.assertEqual(main(['--builds', str(b)]), 0)
         self.assertEqual(sorted(d.name for d in b.iterdir()), ['arg', 'cwd', 'fresh', 'gone-used', 'mapped', 'open'])
 
     def test_segments(self):
@@ -266,13 +270,14 @@ class Selftest(unittest.TestCase):
         self.make(s / 'PostgreSQL.7', DSM_MAGIC + struct.pack('<I', 6))
         mapper = 'import mmap, sys\nm = []\nfor a in sys.argv[1:]:\n    f = open(a, "r+b"); m.append(mmap.mmap(f.fileno(), 0)); f.close()'
         self.hold(mapper, s / 'PostgreSQL.2', s / 'PostgreSQL.3')
-        procs = Procs()
+        procs = self.procs()
         self.assertEqual([f.name for f in segments(s, procs)], ['PostgreSQL.1', 'PostgreSQL.6', 'PostgreSQL.7'])
         procs.blind = True
         self.assertEqual(segments(s, procs), [])
-        self.assertEqual(main(['--shm', str(s), '--dry-run']), 0)
-        self.assertEqual(len(list(s.iterdir())), 7)
-        self.assertEqual(main(['--shm', str(s)]), 0)
+        with unittest.mock.patch(__name__ + '.Procs', self.procs):
+            self.assertEqual(main(['--shm', str(s), '--dry-run']), 0)
+            self.assertEqual(len(list(s.iterdir())), 7)
+            self.assertEqual(main(['--shm', str(s)]), 0)
         self.assertEqual(sorted(f.name for f in s.iterdir()), ['PostgreSQL.2', 'PostgreSQL.3', 'PostgreSQL.4', 'PostgreSQL.5'])
 
     def test_tmp(self):
@@ -298,14 +303,15 @@ class Selftest(unittest.TestCase):
         self.hold('', cwd=t / 'corpus.used')
         self.hold('', t / 'sift-used')
         self.hold('import sys; f = open(sys.argv[1], "rb")', t / 'tmp.used')
-        procs = Procs()
+        procs = self.procs()
         reaped = ['ci123', 'ci7.log', 'corpus.old', 'sift-adhoc', 'sift-stray.log', 'tmp.empty']
         self.assertEqual(sorted(p.name for p in strays(t, TMP_RULES, procs)), reaped)
         self.assertEqual(strays(t, TMP_RULES, procs, uid=os.getuid() + 1), [])
         before = sorted(p.name for p in t.iterdir())
-        self.assertEqual(main(['--tmp', str(t), '--dry-run']), 0)
-        self.assertEqual(sorted(p.name for p in t.iterdir()), before)
-        self.assertEqual(main(['--tmp', str(t)]), 0)
+        with unittest.mock.patch(__name__ + '.Procs', self.procs):
+            self.assertEqual(main(['--tmp', str(t), '--dry-run']), 0)
+            self.assertEqual(sorted(p.name for p in t.iterdir()), before)
+            self.assertEqual(main(['--tmp', str(t)]), 0)
         self.assertEqual(sorted(p.name for p in t.iterdir()), sorted(set(before) - set(reaped)))
         self.assertTrue((t / 'tmp.full').is_file())
 
@@ -317,8 +323,9 @@ class Selftest(unittest.TestCase):
         self.make(s / 'sift-file')
         self.make(s / 'other' / 'f')
         self.hold('', cwd=s / 'sift-used')
-        self.assertEqual([p.name for p in strays(s, SHM_RULES, Procs())], ['sift-adhoc', 'sift-file'])
-        self.assertEqual(main(['--shm', str(s)]), 0)
+        self.assertEqual([p.name for p in strays(s, SHM_RULES, self.procs())], ['sift-adhoc', 'sift-file'])
+        with unittest.mock.patch(__name__ + '.Procs', self.procs):
+            self.assertEqual(main(['--shm', str(s)]), 0)
         self.assertEqual(sorted(p.name for p in s.iterdir()), sorted(MANAGED | {'other', 'sift-used', 'sift-young'}))
 
     def test_perf(self):
