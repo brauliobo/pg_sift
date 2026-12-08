@@ -279,6 +279,59 @@ static Plan *join_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best
 
 const CustomPathMethods sift_agg_join_path_methods = {"Sift Hash Join", join_plan_path, NULL};
 
+static bool
+gathers_sift_groups(const Path *path)
+{
+	const Path *worker = NULL;
+
+	if (IsA(path, SubqueryScanPath))
+		path = ((const SubqueryScanPath *) path)->subpath;
+	while (IsA(path, ProjectionPath))
+		path = ((const ProjectionPath *) path)->subpath;
+	if (IsA(path, GatherPath))
+		worker = ((const GatherPath *) path)->subpath;
+	else if (IsA(path, GatherMergePath))
+		worker = ((const GatherMergePath *) path)->subpath;
+	return worker != NULL && IsA(worker, CustomPath) && ((const CustomPath *) worker)->methods == &sift_agg_group_path_methods;
+}
+
+/* An independent aggregate has the same groups on every probe. Buffer them even when a one-row estimate makes a worker restart look free. */
+void
+sift_agg_materialize_inner(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
+{
+	List	   *materialized = NIL;
+	ListCell   *lc;
+
+	if (!enable_material)
+		return;
+	foreach(lc, joinrel->pathlist)
+	{
+		Path	   *path = lfirst(lc);
+		NestPath   *nest;
+		Path	   *outer, *inner;
+		JoinCostWorkspace cost;
+
+		if (!IsA(path, NestPath))
+			continue;
+		nest = castNode(NestPath, path);
+		outer = nest->jpath.outerjoinpath;
+		inner = nest->jpath.innerjoinpath;
+		if (nest->jpath.jointype != jointype || nest->jpath.inner_unique != extra->inner_unique ||
+			outer->parent != outerrel || inner->parent != innerrel || inner->param_info != NULL || !gathers_sift_groups(inner))
+			continue;
+		nest = memcpy(palloc(sizeof(*nest)), nest, sizeof(*nest));
+		inner = &create_material_path(innerrel, inner)->path;
+		nest->jpath.innerjoinpath = inner;
+		initial_cost_nestloop(root, &cost, jointype, outer, inner, extra);
+		final_cost_nestloop(root, nest, &cost, extra);
+		materialized = lappend(materialized, nest);
+		joinrel->pathlist = foreach_delete_current(joinrel->pathlist, lc);
+	}
+	foreach_ptr(Path, path, materialized)
+		add_path(joinrel, path);
+	list_free(materialized);
+}
+
 void
 sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel, RelOptInfo *innerrel, JoinType jointype, JoinPathExtraData *extra)
 {

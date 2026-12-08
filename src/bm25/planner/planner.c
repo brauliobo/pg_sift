@@ -275,6 +275,7 @@ sift_set_join_pathlist(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outer
 
 	if (prev_join_hook)
 		prev_join_hook(root, joinrel, outerrel, innerrel, jointype, extra);
+	sift_agg_materialize_inner(root, joinrel, outerrel, innerrel, jointype, extra);
 	sources = join_sources_of(root);
 	if (sources->aggregate && sift_agg_rels_have_index(root, joinrel->relids))
 	{

@@ -623,4 +623,47 @@ DROP SCHEMA s6 CASCADE;
 RESET client_min_messages;
 -- <<< agg_union_partial_agg
 
+-- >>> agg_parallel_decor
+CREATE SCHEMA s7;
+SET search_path = s7, public;
+SET sift.test_create_format1 = off;
+SET sift.enable_agg = on;
+SET sift.test_agg_par_min_rows = 0;
+SET sift.simd = scalar;
+SET max_parallel_workers_per_gather = 3;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SET min_parallel_index_scan_size = 0;
+SET parallel_leader_participation = on;
+SET seq_page_cost = 1000;
+SET random_page_cost = 1000;
+
+CREATE TABLE events (id int, grp int, kind text, amount int) USING sift_table;
+INSERT INTO events SELECT i, i % 12, 'k' || (i / 12) % 5, i % 200 FROM generate_series(1, 3000) i;
+VACUUM (FREEZE, ANALYZE) events;
+
+CREATE FUNCTION aggregates_run_once() RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE p jsonb;
+BEGIN
+	EXECUTE $q$EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, FORMAT JSON)
+	SELECT e.id,
+	       (SELECT sum(f.amount) FILTER (WHERE f.grp > 5) FROM events f WHERE f.grp = e.grp AND f.kind = e.kind),
+	       (SELECT count(DISTINCT f.grp) FROM events f WHERE f.grp = e.grp AND f.kind = e.kind)
+	FROM events e
+	WHERE e.id % 11 = 0 AND
+	      (SELECT sum(f.amount) FILTER (WHERE f.grp > 5) FROM events f WHERE f.grp = e.grp AND f.kind = e.kind) IS NULL$q$ INTO p;
+	RETURN (SELECT count(*) = 2 AND bool_and(n ->> 'Actual Loops' = '1')
+	        FROM jsonb_path_query(p, 'strict $.**.Plans[*] ? (@."Node Type" == "Gather" && @.Plans[0]."Custom Plan Provider" == "Sift Aggregate")') n);
+END $$;
+\pset format unaligned
+SELECT aggregates_run_once();
+\pset format aligned
+
+DROP FUNCTION aggregates_run_once();
+DROP TABLE events;
+RESET ALL;
+DROP SCHEMA s7;
+-- <<< agg_parallel_decor
+
 DROP EXTENSION pg_sift_helpers;
