@@ -354,7 +354,6 @@ blob_reclaim_cb(const SiftGranuleView *v pg_attribute_unused(), int col pg_attri
 	return false;
 }
 
-/* The columns are those the granule was written with: a column dropped since keeps its values' pages until the rows go, and one added since has no chunk */
 void
 sift_tbl_blob_reclaim(Relation rel, const SiftF2Store *store pg_attribute_unused(), const SiftGranuleView *v, const uint64 *dropped_mask, SiftExtVec *release)
 {

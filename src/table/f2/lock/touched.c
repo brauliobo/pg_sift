@@ -19,6 +19,7 @@
 /* a chunk is larger than the chunks an AllocSet carves out of its blocks, so it is a block of its own that holds no slack beside it */
 #define TOUCHED_CHUNK_SHIFT	9
 #define TOUCHED_CHUNK		(1 << TOUCHED_CHUNK_SHIFT)
+#define TOUCHED_SPILL_AT	65536U	/* spill sorted TID run to BufFile before chunk/index RAM exceeds ~2 MB */
 
 StaticAssertDecl(TOUCHED_CHUNK == SIFT_TOUCHED_CHUNK_ROWS, "SIFT_TOUCHED_CHUNK_ROWS is the rows of a chunk of the table");
 
@@ -311,6 +312,23 @@ relink_moved(uint32 i)
 
 /* ---- the table ---- */
 
+/* Spill all in-memory top-level touched rows into a sorted BufFile run and reclaim chunk/index RAM */
+static void
+touched_spill_to_disk(void)
+{
+	/* check-memory: allow temporary array bounded by TOUCHED_SPILL_AT to flush sorted run */
+	SiftTouched *batch = palloc((Size) ntouched * sizeof(SiftTouched));
+
+	for (uint32 i = 0; i < ntouched; i++)
+		batch[i] = sift_touched_at(i);
+	sift_rowlock_spill_write_run(batch, ntouched);
+	pfree(batch);
+	ntouched = 0;
+	if (nsubs > 0)
+		subs[0].head = -1;
+	sift_touched_trim();
+}
+
 /* Everything that can fail comes before the entry is made: an error leaves the table as it was */
 bool
 sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
@@ -321,11 +339,15 @@ sift_touched_add(const SiftRowLockKey *k, uint64 part_id)
 bool
 sift_touched_add_by(const SiftRowLockKey *k, uint64 part_id, TransactionId xid, SubTransactionId sub)
 {
-	uint32		n = ntouched + 1;
+	uint32		n;
 	uint32		owner;
 
 	if (touched_at(k, xid) >= 0)
 		return false;
+	if (ntouched >= TOUCHED_SPILL_AT && nsubs == 1 && subs[0].sub == TopSubTransactionId &&
+		sub == TopSubTransactionId && nstaged == 0 && sift_rowlock_spill_can_write())
+		touched_spill_to_disk();
+	n = ntouched + 1;
 	owner = owner_of(&k->locator, part_id, xid);
 	reserve_row();
 	if ((ixcap == 0 && n >= TOUCHED_INDEXED_AT) || (ixcap != 0 && n * 4 > ixcap * 3))

@@ -71,4 +71,14 @@ extern void sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTrans
 /* The all visible and all frozen vblocks, of the vblocks that hold a row, as of the last VACUUM (as pg_class holds them in blocks, scaled to the size of the file) */
 extern void sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac);
 
+/* Vblock recycling (table/f2/vm/recycle.c): reuses completely empty closed vblocks before bumping Block-0 next_vblock */
+extern void sift_tbl_vm_recycle_init(void);
+extern void sift_tbl_vm_recycle_push(Relation rel, BlockNumber lo, uint32 count);
+extern BlockNumber sift_tbl_vm_recycle_pop(Relation rel, uint64 want, uint64 min_want, uint64 *got, uint64 *resv_token);
+extern void sift_tbl_vm_recycle_confirm(const RelFileLocator *loc, uint64 resv_token);
+extern uint64 sift_tbl_vm_recycle_gen(Relation rel);
+extern void sift_tbl_vm_recycle_drop_rel(const RelFileLocator *loc);
+extern void sift_tbl_vm_recycle_drop_db(Oid db);
+extern void sift_tbl_vm_recycle_sweep(Relation rel, uint64 limit, uint64 pop_gen_start, SiftVmClearRange *occ, int nocc);
+
 #endif							/* SIFT_TBL_F2_VM_H */

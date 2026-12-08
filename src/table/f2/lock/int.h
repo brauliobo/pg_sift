@@ -61,6 +61,18 @@ extern void sift_touched_sub_close(SubTransactionId sub);
 
 extern void sift_touched_reset(void);
 
+/* BufFile sorted-TID spill for large tier-1 transactions (table/f2/lock/spill.c) */
+typedef void (*SiftSpillBatchFn) (const SiftTouched *recs, uint32 n, void *arg);
+extern bool sift_rowlock_spill_can_write(void);
+extern bool sift_rowlock_spill_has_runs(void);
+extern uint64 sift_rowlock_spill_count(void);
+extern void sift_rowlock_spill_write_run(const SiftTouched *recs, uint32 n);
+extern bool sift_rowlock_spill_merge_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
+											 bool aborting, SiftSpillBatchFn fn, void *arg);
+extern void sift_rowlock_spill_consume_batches(const RelFileLocator *loc, uint64 part_id, SubTransactionId subxid,
+											   SiftSpillBatchFn fn, void *arg);
+extern void sift_rowlock_spill_reset(void);
+
 /* The entry of the row with its stripe locked in the mode, or NULL with nothing locked; sift_tbl_rowlock_unlock lets the stripe go */
 extern SiftRowLockEntry *sift_tbl_rowlock_find_locked(Relation rel, uint64 tid, LWLockMode mode, int *si, uint8 **tag);
 extern void sift_tbl_rowlock_unlock(int si);
@@ -68,5 +80,8 @@ extern SiftRowLockTable *sift_tbl_rowlock_map(void);
 
 /* The entry goes where it holds nothing (the stripe locked), and the row is no longer one that xid (of this transaction) touched */
 extern void sift_tbl_rowlock_drop_idle(int si, SiftRowLockEntry *e, uint8 *tag, TransactionId xid);
+
+/* The MultiXactId of the entry of the row names no running holder: it goes, and the entry with it when nothing else keeps it (the entry may have changed since the caller read the members) */
+extern void sift_tbl_rowlock_clear_overflow(const SiftRowLockKey *k, MultiXactId mx);
 
 #endif

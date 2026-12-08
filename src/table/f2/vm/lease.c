@@ -10,6 +10,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/htup_details.h"
 #include "access/xact.h"
 #include "access/xlog.h"
@@ -19,12 +21,14 @@
 #include "utils/rel.h"
 #include "utils/syscache.h"
 
+#include "col/f2/meta.h"
 #include "col/f2/store/store.h"
 #include "lib/ilist.h"
 #include "utils/hsearch.h"
 #include "core/cachebudget.h"
 #include "core/dispatch.h"
 #include "core/f2/vm_xlog.h"
+#include "core/shm/budget.h"
 #include "core/shm/manifest.h"
 #include "table/f2/tbl.h"
 #include "table/f2/vm/vm.h"
@@ -33,6 +37,12 @@ bool
 sift_tbl_vm_active(Relation rel)
 {
 	return sift_vm_rmgr_active() && rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP && !RecoveryInProgress();
+}
+
+static bool
+lease_trackable(Relation rel)
+{
+	return rel->rd_rel->relpersistence != RELPERSISTENCE_TEMP && !RecoveryInProgress();
 }
 
 typedef struct VmLease
@@ -189,17 +199,11 @@ sift_tbl_vm_lease_wake(Relation rel, SiftF2Store *store)
 	{
 		SiftTblTidPool *p = &sift_tbl_extra(store)->pool;
 
-		if (p->next_off > FirstOffsetNumber)
-		{
-			p->next_vblock++;
-			p->next_off = FirstOffsetNumber;
-		}
+		/* Lease was reclaimed (e.g. by VACUUM for VM/vblock recycling): discard unused run so tid_refill re-leases cleanly. */
+		p->next_vblock = p->end_vblock = 0;
+		p->next_off = FirstOffsetNumber;
+		p->refill_vblocks = 0;
 		lease_drop(l);
-		if (p->next_vblock < p->end_vblock)
-		{
-			sift_tbl_vm_lease_open(rel);
-			sift_tbl_vm_lease_set(rel, p->next_vblock);
-		}
 	}
 }
 
@@ -308,7 +312,7 @@ leases_init(void)
 	leases = hash_create("sift cache vm leases", 16, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	if (registered)
 		return;
-	before_shmem_exit(leases_release_all, 0);
+	sift_shm_register_before_exit(leases_release_all, 0);
 	sift_xact_callback(leases_end_xact, NULL);
 	sift_f2_invalidator_register(leases_invalidate);
 	sift_cache_register(&leases_kind);
@@ -337,7 +341,7 @@ sift_tbl_vm_lease_open(Relation rel)
 	VmLease    *l;
 
 	sift_xact_touch();
-	if (!sift_tbl_vm_active(rel) || lease_find(&rel->rd_locator) != NULL)
+	if (!lease_trackable(rel) || lease_find(&rel->rd_locator) != NULL)
 		return;
 	leases_prune();
 	l = lease_add(rel);
@@ -351,7 +355,7 @@ sift_tbl_vm_lease_set(Relation rel, uint64 lo)
 {
 	VmLease    *l = lease_find(&rel->rd_locator);
 
-	if (l != NULL && l->lo == UINT64_MAX)
+	if (l != NULL && (l->lo == UINT64_MAX || lo < l->lo))
 		lease_set_start(l, lo);
 }
 
@@ -362,4 +366,32 @@ sift_tbl_vm_lease_release(Relation rel)
 
 	if (l != NULL)
 		lease_drop(l);
+}
+
+void
+sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac)
+{
+	SiftShmIndexMeta peek;
+	SiftColMetaPageData meta;
+	double		total,
+				visible,
+				frozen;
+
+	*allvisible = *allfrozen = 0;
+	*allvisfrac = 0.0;
+	if (!sift_vm_rmgr_active())
+		return;
+	if (!sift_shm_manifest_peek(&rel->rd_locator, &peek))
+	{
+		meta = sift_col_meta_read(rel);
+		peek = sift_col_meta_shm(rel, &meta);
+	}
+	total = (double) peek.vm_total_vblocks;
+	visible = peek.vm_all_visible_vblocks;
+	frozen = peek.vm_all_frozen_vblocks;
+	if (total <= 0)
+		return;
+	*allvisfrac = Min(visible / total, 1.0);
+	*allvisible = (BlockNumber) rint(nblocks * *allvisfrac);
+	*allfrozen = (BlockNumber) rint(nblocks * Min(frozen / total, *allvisfrac));
 }

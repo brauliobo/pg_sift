@@ -5,6 +5,8 @@
  * candidate. A vblock gets its bits when it is below the floor of the leases, a clean part covers it, no unfit span does and it is full: an address that no row has is one a transaction took
  * and gave up (an abort drops its staged rows, the index entries it made stay) and only a vblock without such a hole is sure to have no index entry for a row that is not there. The same words say
  * it for 32 vblocks at a time (two bits each, the layout of the page of the map), so a page of the map is built by OR-ing spans into arrays of words and combining them.
+ * Recycling an empty vblock (table/f2/vm/recycle.c) needs the same proof: a table with indexes recycles only with the map on, where aborts are counted and swept out of the indexes,
+ * else a new row would take the address of an aborted one whose index entry still names another key.
  */
 #include "postgres.h"
 
@@ -877,11 +879,16 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	uint64		total = 0;
 	const Size	budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
 	uint32		now_orphans;
+	uint64		recycle_gen_start;
 	bool		orphan_flag;
 
-	if (!sift_tbl_vm_active(rel))
+	const bool	vm_on = sift_tbl_vm_active(rel);
+
+	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress())
 		return;
-	(void) sift_ttl_rearm_rocompat(rel);
+	if (vm_on)
+		(void) sift_ttl_rearm_rocompat(rel);
+	recycle_gen_start = sift_tbl_vm_recycle_gen(rel);
 	now_orphans = sift_shm_tid_vm_orphan_read(&rel->rd_locator);
 	if (!vm_plan_start(rel, &plan, &meta))
 	{
@@ -899,44 +906,56 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	MemoryContextSwitchTo(old);
 	if (plan.incomplete)
 	{
-		ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
-						  errhint("Raise maintenance_work_mem.")));
-		if ((now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0) && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
-			sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+		if (vm_on)
+		{
+			ereport(WARNING, (errmsg("the visibility map of \"%s\" is left as it was: the parts take more memory than this VACUUM has", RelationGetRelationName(rel)),
+							  errhint("Raise maintenance_work_mem.")));
+			if ((now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0) && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
+				sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
+		}
 	}
 	else
 	{
-		const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
-		VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
-		bool		need_sweep = !skip_indexes && orphan_flag && !(already_swept && now_orphans == seen_orphans);
-		VmOrphanSweep orphans = {0};
-		VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.orphans = need_sweep ? &orphans : NULL,.skip_partial = skip_indexes && rel->rd_rel->relhasindex};
-		uint32		set_flags = 0, clear_flags = 0;
-		VmSweep		sw = {0};
-
-		plan_prepare(&plan);
-		MemoryContextSwitchTo(cx);
-		if (need_sweep)
-			sift_vm_orphan_gaps(&orphans, &plan.clean, &plan.unfit, Min(plan.floor, plan.limit));
-		if (!(meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM))
-			sift_vm_store_counts(rel, false, 0, 0, 0, 0, 0);
-		for (uint64 base = sweep_next_base(&plan, &sw, 0); base < plan.limit; base = sweep_next_base(&plan, &sw, base + SIFT_VM_BLOCKS_PER_PAGE))
+		if (vm_on)
 		{
-			sift_vacuum_delay_point();
-			if (base < win.base || base >= win.base + win.nvblocks)
-				window_open(&win, (base / win.nvblocks) * win.nvblocks);
-			total += set_page(rel, store, &plan, &sw, base, &win, &partial, &fc, old, NULL);
+			const Size	row_bytes = sizeof(VmPartial) + SIFT_TBL_OFFMASK_WORDS * sizeof(uint64);
+			VmPartials	partial = {.max = Min(Max(budget / 4 / row_bytes, 1), MaxAllocSize / row_bytes)};
+			bool		need_sweep = !skip_indexes && orphan_flag && !(already_swept && now_orphans == seen_orphans);
+			VmOrphanSweep orphans = {0};
+			VmFlushCtx	fc = {.rel = rel,.store = store,.plan = &plan,.partial = &partial,.indexes = indexes,.nindexes = nindexes,.stats = stats,.bstrategy = bstrategy,.orphans = need_sweep ? &orphans : NULL,.skip_partial = skip_indexes && rel->rd_rel->relhasindex};
+			uint32		set_flags = 0, clear_flags = 0;
+			VmSweep		sw = {0};
+
+			plan_prepare(&plan);
+			MemoryContextSwitchTo(cx);
+			if (need_sweep)
+				sift_vm_orphan_gaps(&orphans, &plan.clean, &plan.unfit, Min(plan.floor, plan.limit));
+			if (!(meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM))
+				sift_vm_store_counts(rel, false, 0, 0, 0, 0, 0);
+			for (uint64 base = sweep_next_base(&plan, &sw, 0); base < plan.limit; base = sweep_next_base(&plan, &sw, base + SIFT_VM_BLOCKS_PER_PAGE))
+			{
+				sift_vacuum_delay_point();
+				if (base < win.base || base >= win.base + win.nvblocks)
+					window_open(&win, (base / win.nvblocks) * win.nvblocks);
+				total += set_page(rel, store, &plan, &sw, base, &win, &partial, &fc, old, NULL);
+			}
+			flush_partial(&fc, old);
+			MemoryContextSwitchTo(old);
+			visibilitymap_count(rel, &all_visible, &all_frozen);
+			if (!skip_indexes && all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
+				clear_flags = SIFT_META_FLAG_VM_ORPHANS;
+			else if (now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0)
+				set_flags = SIFT_META_FLAG_VM_ORPHANS;
+			sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
 		}
-		if (sw.active != NULL)
-			pfree(sw.active);
-		flush_partial(&fc, old);
-		MemoryContextSwitchTo(old);
-		visibilitymap_count(rel, &all_visible, &all_frozen);
-		if (!skip_indexes && all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
-			clear_flags = SIFT_META_FLAG_VM_ORPHANS;
-		else if (now_orphans != 0 || sift_shm_tid_vm_orphan_read(&rel->rd_locator) != 0)
-			set_flags = SIFT_META_FLAG_VM_ORPHANS;
-		sift_vm_store_counts(rel, true, all_visible, all_frozen, total, set_flags, clear_flags);
+		if (plan.floor > 0 && !skip_indexes && (nindexes == 0 || (vm_on && (!orphan_flag || already_swept))))
+		{
+			int nocc = plan.clean.n + plan.unfit.n;
+			SiftVmClearRange *occ = MemoryContextAlloc(cx, Max(nocc, 1) * sizeof(SiftVmClearRange));
+			for (int i = 0; i < plan.clean.n; i++) occ[i] = (SiftVmClearRange) {plan.clean.v[i].lo, plan.clean.v[i].hi};
+			for (int i = 0; i < plan.unfit.n; i++) occ[plan.clean.n + i] = (SiftVmClearRange) {plan.unfit.v[i].lo, plan.unfit.v[i].hi};
+			sift_tbl_vm_recycle_sweep(rel, Min(plan.floor, plan.limit), recycle_gen_start, occ, nocc);
+		}
 	}
 	MemoryContextDelete(cx);
 }
@@ -944,29 +963,3 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 void
 sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans)
 { sift_tbl_vm_vacuum_opts(rel, oldest, freeze, indexes, nindexes, stats, bstrategy, already_swept, seen_orphans, false); }
-
-void
-sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac)
-{
-	SiftShmIndexMeta peek;
-	SiftColMetaPageData meta;
-	double		total, visible, frozen;
-
-	*allvisible = *allfrozen = 0;
-	*allvisfrac = 0.0;
-	if (!sift_vm_rmgr_active())
-		return;
-	if (!sift_shm_manifest_peek(&rel->rd_locator, &peek))
-	{
-		meta = sift_col_meta_read(rel);
-		peek = sift_col_meta_shm(rel, &meta);
-	}
-	total = (double) peek.vm_total_vblocks;
-	visible = peek.vm_all_visible_vblocks;
-	frozen = peek.vm_all_frozen_vblocks;
-	if (total <= 0)
-		return;
-	*allvisfrac = Min(visible / total, 1.0);
-	*allvisible = (BlockNumber) rint(nblocks * *allvisfrac);
-	*allfrozen = (BlockNumber) rint(nblocks * Min(frozen / total, *allvisfrac));
-}
