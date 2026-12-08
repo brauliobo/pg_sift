@@ -585,10 +585,11 @@ reads_as(const AggPlan *p, const SiftAggSpec *s, const Bitmapset *leaves, Oid ty
 
 /* the clauses that cast come after the others, and none of them may skip its cast */
 static bool
-casts_last(PlannerInfo *root, const List *clauses, const List *casts)
+casts_last(const AggPlan *p, const List *clauses, const List *casts)
 {
 	foreach_node(RestrictInfo, cast, casts)
-		if (short_circuits((Node *) cast->clause, NULL) || !tested_before(root, clauses, casts, cast))
+		if (short_circuits((Node *) sift_agg_guarded_qual(p->root, p->rel, cast), NULL) ||
+			!tested_before(p->root, clauses, casts, cast))
 			return false;
 	return true;
 }
@@ -769,5 +770,5 @@ sift_agg_json_cast_order_ok(AggPlan *p)
 	if (casts == NIL)
 		return other == NULL || (!filtered && !computed && (s->vqual == NIL || p->ops->jsonb->raise_after_quals));
 	return (list_length(s->vqual) == 1 || (p->ops->jsonb->raise_after_quals && others_quiet(p, s))) && !filtered && !computed && p->text == NULL && one_error(p, other, cast_leaves) &&
-		(list_length(casts) == 1 || reads_as(p, s, cast_leaves, ((const Var *) linitial(cast_vars))->vartype)) && casts_last(p->root, tested_first(p, casts, raise), casts) && (!raise || tests_after_casts(p, casts));
+		(list_length(casts) == 1 || reads_as(p, s, cast_leaves, ((const Var *) linitial(cast_vars))->vartype)) && casts_last(p, tested_first(p, casts, raise), casts) && (!raise || tests_after_casts(p, casts));
 }

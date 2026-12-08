@@ -23,12 +23,12 @@
 #include "agg/join/pairs.h"
 #include "agg/jsonb_check.h"
 #include "agg/plan/join.h"
+#include "agg/plan/qual.h"
 #include "agg/plan/unnest.h"
 #include "agg/safety.h"
 #include "agg/sort_raises.h"
 #include "agg/star/star.h"
 #include "core/compat.h"
-
 /* an equality PostgreSQL may hash or merge a join by (each side reads one side of the join), which it computes for every row of the side it reads */
 static bool
 join_key_equality(const RestrictInfo *ri)
@@ -142,7 +142,6 @@ index_comparison(PlannerInfo *root, Relids param_rels, Node *e)
 			cmp |= index_comparison(root, param_rels, a);
 	return cmp;
 }
-
 static bool post_join_may_raise(const AggPlan *p);
 
 /*
@@ -573,7 +572,6 @@ unparam_cut_safe(PlannerInfo *root, RelOptInfo *out, Index fact_relid, Relids el
 	*reads_out = sift_agg_join_empty_reads_paths_dims(root, unparam, cheapest_par, fact_relid, elem_rels, none_rels_out);
 	return true;
 }
-
 static bool
 has_uncovered_emptying_dim(PlannerInfo *root, const SiftAggExt *x, const SiftAggJoinShape *sh, Relids sf_rels)
 {
@@ -592,16 +590,19 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	const RelOptInfo *fact = sh->fact;
 	SiftAggExt *x = p->xseed;
 	const int	d = ((sh->semi || sh->test_dims != NIL) ? sh->nmain : sh->nd) - 1;
-	bool		nontest = false, tests = false;
+	bool		nontest = false, tests = false, guarded = false;
 	Relids		elem_rels = sh->elem != NULL ? sh->elem->relids : NULL, none_rels = NULL;
 	uint32		dim_none;
 	foreach_node(RestrictInfo, ri, fact->baserestrictinfo)
+	{
+		guarded |= sift_agg_guarded_qual(root, fact, ri) != ri->clause;
 		if (ri->pseudoconstant)
 			continue;
 		else if (sift_agg_unnest_test_ri(p, ri))
 			tests |= contain_subplans((Node *) ri->clause) || agg_planned_qual_may_raise(root, (Node *) ri->clause);
 		else if (agg_planned_qual_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) ri->clause)))
 			nontest = true;
+	}
 	if (x == NULL || sift_agg_unnest_where_order_unsafe(p, fact->baserestrictinfo)) return true;
 	x->cut_equi_only = false, x->dim_empty_none = 0;
 	if (sift_agg_join_preserved_exists(sh))
@@ -619,7 +620,7 @@ fact_probed_raises(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	if (bms_is_member(fact->relid, cut))
 	{
 		Relids		sf_rels = NULL;
-		if (star_filter_covers_cut(p, sh, &sf_rels) &&
+		if (!guarded && star_filter_covers_cut(p, sh, &sf_rels) &&
 			p->ops != NULL && p->ops->jsonb != NULL && p->ops->jsonb->unnest_raise_rows &&
 			(!nontest || p->spec.indexqual == NIL ||
 			 !agg_planned_qual_may_raise(root, sift_agg_strip_safe_json_casts(p, (Node *) p->spec.indexqual))) &&
@@ -988,7 +989,6 @@ sift_agg_join_raise_order_ok(AggPlan *p, const SiftAggJoinShape *sh, Relids cut)
 	bms_free(param_rels);
 	return !raises || (sift_agg_arm_refused_rows("single", AGG_REFUSE_JOIN, NULL, p->rel->tuples), agg_refused_at(p, AGG_REFUSE_JOIN, NULL));
 }
-
 bool
 sift_agg_join_rows_quiet(AggPlan *p, const SiftAggJoinShape *sh)
 {

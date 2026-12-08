@@ -4,9 +4,9 @@ SET sift.async_maintenance = off;
 SET max_parallel_workers_per_gather = 0;
 SET jit = off;
 CREATE TABLE facts_data (id int PRIMARY KEY, metrics jsonb, doc jsonb);
-CREATE TABLE item_mappings (src_cat text, src_sub text, cat text, sub text, divisor int);
+CREATE TABLE item_mappings (src_cat text, src_sub text, cat text, sub text, divisor int, kind text);
 CREATE UNIQUE INDEX item_mappings_key ON item_mappings (src_cat, src_sub);
-INSERT INTO item_mappings VALUES ('r1', 's1', 'c1', 's1', 1), ('r2', 's2', 'c2', 's2', 1);
+INSERT INTO item_mappings VALUES ('r1', 's1', 'c1', 's1', 1, 'b'), ('r2', 's2', 'c2', 's2', 1, 'b');
 INSERT INTO facts_data
 SELECT i, CASE i % 5 WHEN 0 THEN NULL WHEN 1 THEN '{}' WHEN 2 THEN '{"overall":null}'
                      WHEN 3 THEN '{"overall":10}' ELSE '{"overall":9}' END::jsonb,
@@ -25,7 +25,7 @@ CREATE INDEX facts_col ON facts_data USING sift_col (id, metrics, doc)
 WITH (paths = 'metrics.overall float8, doc.mapped astext, doc.items[]{cat astext, sub astext, polarity astext, score float8}');
 CREATE STATISTICS facts_stats ON (((metrics->>'overall')::float8)) FROM facts_data;
 ANALYZE facts_data;
-CREATE FUNCTION pg_temp.items(mapped bool) RETURNS text LANGUAGE sql AS $$
+CREATE FUNCTION pg_temp.items(mapped bool, entity_kind text DEFAULT NULL) RETURNS text LANGUAGE sql AS $$
   SELECT format($q$
     SELECT %s, i.polarity, i.score
     FROM LATERAL (
@@ -38,17 +38,17 @@ CREATE FUNCTION pg_temp.items(mapped bool) RETURNS text LANGUAGE sql AS $$
       CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.cat ELSE m.cat END AS cat,
       CASE WHEN jsonb_exists(f.doc, 'mapped') THEN i.sub ELSE m.sub END AS sub
     $m$ ELSE 'i.cat, i.sub' END,
-    CASE WHEN mapped THEN $m$
+    CASE WHEN mapped THEN format($m$
       LEFT JOIN LATERAL (
         SELECT cat, sub FROM item_mappings
         WHERE src_cat = i.cat AND src_sub = i.sub AND cat IS NOT NULL
-          AND NOT jsonb_exists(f.doc, 'mapped')
+          AND NOT jsonb_exists(f.doc, 'mapped') %s
         LIMIT 1
       ) m ON true
-    $m$ ELSE '' END);
+    $m$, CASE WHEN entity_kind IS NULL THEN '' ELSE 'AND kind = ' || entity_kind END) ELSE '' END);
 $$;
 CREATE FUNCTION pg_temp.rollup(pred text, arg text DEFAULT 'score', raw_arg text DEFAULT 'score',
-  direct_avg bool DEFAULT false) RETURNS text LANGUAGE sql AS $$
+  direct_avg bool DEFAULT false, mapped_agg text DEFAULT 'max') RETURNS text LANGUAGE sql AS $$
   SELECT format($q$
     WITH facts AS (
       SELECT f.id, f.doc FROM facts_data f WHERE %1$s
@@ -56,15 +56,15 @@ CREATE FUNCTION pg_temp.rollup(pred text, arg text DEFAULT 'score', raw_arg text
       SELECT f.id, i.* FROM facts f CROSS JOIN LATERAL (%2$s) i
       WHERE i.cat IS NOT NULL
     ), arms AS (
-      SELECT id, cat, sub, avg(%3$s) score, count(*) n FROM mapped_items GROUP BY 1, 2, 3
+      SELECT id, cat, sub, %7$s(%3$s) score, count(*) n FROM mapped_items GROUP BY 1, 2, 3
       UNION ALL
-      SELECT id, cat, NULL::text, avg(%3$s), count(*) FROM mapped_items GROUP BY 1, 2
+      SELECT id, cat, NULL::text, %7$s(%3$s), count(*) FROM mapped_items GROUP BY 1, 2
       UNION ALL
       SELECT f.id, NULL::text, NULL::text, %4$s(%5$s), count(*) FROM facts f
       CROSS JOIN LATERAL (%6$s) i GROUP BY 1
     )
     SELECT cat, sub, count(DISTINCT id), max(score), sum(n) FROM arms GROUP BY 1, 2
-  $q$, pred, pg_temp.items(true), arg, CASE WHEN direct_avg THEN 'avg' ELSE 'max' END, raw_arg, pg_temp.items(false));
+  $q$, pred, pg_temp.items(true), arg, CASE WHEN direct_avg THEN 'avg' ELSE 'max' END, raw_arg, pg_temp.items(false), mapped_agg);
 $$;
 CREATE FUNCTION pg_temp.predicates() RETURNS TABLE (label text, pred text) LANGUAGE sql AS $$
   VALUES ('cast', $q$CAST(f.metrics->>'overall' AS float8) = 10$q$),
@@ -72,7 +72,8 @@ CREATE FUNCTION pg_temp.predicates() RETURNS TABLE (label text, pred text) LANGU
          ('mapped EXISTS', format($q$EXISTS (SELECT * FROM LATERAL (%s) o WHERE o.cat = 'c1')$q$, pg_temp.items(true)));
 $$;
 CREATE FUNCTION pg_temp.check_rollup(label text, q text, expected_state text DEFAULT '00000',
-  want_plan bool DEFAULT true, kept_cte text DEFAULT NULL, competing_state text DEFAULT NULL)
+  want_plan bool DEFAULT true, kept_cte text DEFAULT NULL, competing_state text DEFAULT NULL,
+  join_filter bool DEFAULT false, inlined_cte text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   trial record;
@@ -82,20 +83,28 @@ DECLARE
   message text;
 BEGIN
   FOR trial IN
-    SELECT * FROM (VALUES ('off', 'on', ARRAY[expected_state]),
-                          ('off', 'off', ARRAY[competing_state]),
-                          ('on', 'on', array_remove(ARRAY[expected_state, competing_state], NULL)))
-      AS modes(sift, hashagg, states) WHERE states[1] IS NOT NULL ORDER BY sift
+    SELECT * FROM (VALUES ('off', 'on', expected_state), ('on', 'on', expected_state),
+                          ('off', 'off', competing_state), ('on', 'off', competing_state))
+      AS modes(sift, hashagg, state) WHERE state IS NOT NULL ORDER BY hashagg DESC, sift
   LOOP
     PERFORM set_config('sift.enable_agg', trial.sift, true);
     PERFORM set_config('sift.enable_col_scan', trial.sift, true);
     PERFORM set_config('enable_hashagg', trial.hashagg, true);
-    IF trial.sift = 'on' AND (want_plan OR kept_cte IS NOT NULL) THEN
+    IF trial.sift = 'off' AND join_filter THEN
+      EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
+      IF NOT jsonb_path_exists(plan, '$.** ? (@."Join Filter" like_regex "EXISTS")') THEN
+        RAISE EXCEPTION '% did not use an EXISTS join filter: %', label, plan;
+      END IF;
+    ELSIF trial.sift = 'on' AND (want_plan OR kept_cte IS NOT NULL OR inlined_cte IS NOT NULL) THEN
       EXECUTE 'EXPLAIN (FORMAT JSON, COSTS OFF) ' || q INTO plan;
       IF want_plan AND (
          NOT jsonb_path_exists(plan, '$.** ? (@."Custom Plan Provider" == "Sift Two-Level Aggregate" && @."Input Aggregate Count" == 3)')
          OR jsonb_path_exists(plan, '$.** ? (@."Node Type" == "CTE Scan" || @."Relation Name" == "facts_data")')) THEN
         RAISE EXCEPTION '% did not inline and fuse: %', label, plan;
+      END IF;
+      IF inlined_cte IS NOT NULL AND jsonb_path_exists(plan,
+          '$.** ? (@."Node Type" == "CTE Scan" && @."CTE Name" == $cte)', jsonb_build_object('cte', inlined_cte)) THEN
+        RAISE EXCEPTION '% kept %: %', label, inlined_cte, plan;
       END IF;
       IF kept_cte IS NOT NULL AND NOT jsonb_path_exists(plan,
           '$.** ? (@."Node Type" == "CTE Scan" && @."CTE Name" == $cte)', jsonb_build_object('cte', kept_cte)) THEN
@@ -108,13 +117,13 @@ BEGIN
     EXCEPTION WHEN data_exception THEN
       GET STACKED DIAGNOSTICS outcome = RETURNED_SQLSTATE, message = MESSAGE_TEXT;
     END;
-    IF outcome <> ALL (trial.states) THEN
+    IF outcome <> trial.state THEN
       RAISE EXCEPTION '% with sift.enable_agg=%, enable_hashagg=%: expected %, got %',
-        label, trial.sift, trial.hashagg, trial.states, outcome;
+        label, trial.sift, trial.hashagg, trial.state, outcome;
     END IF;
     IF trial.sift = 'off' THEN
       pg_message := message;
-    ELSIF competing_state IS NULL AND message IS DISTINCT FROM pg_message THEN
+    ELSIF message IS DISTINCT FROM pg_message THEN
       RAISE EXCEPTION '% error differs: % versus %', label, message, pg_message;
     END IF;
   END LOOP;
@@ -143,7 +152,8 @@ check_rollup
 direct reader: ok
 (1 row)
 SELECT pg_temp.check_rollup(arm || ': ' || arg,
-  pg_temp.rollup(pred, CASE WHEN arm = 'mapped' THEN arg ELSE 'score' END, CASE WHEN arm = 'raw' THEN arg ELSE 'score' END),
+  pg_temp.rollup(pred, CASE WHEN arm = 'mapped' THEN arg ELSE 'score' END, CASE WHEN arm = 'raw' THEN arg ELSE 'score' END,
+    direct_avg => arm = 'raw', mapped_agg => CASE WHEN arm = 'mapped' THEN 'avg' ELSE 'max' END),
   want_plan => false, kept_cte => 'facts')
 FROM pg_temp.predicates() CROSS JOIN (VALUES ('1 / score'), ('score + score')) args(arg)
 CROSS JOIN (VALUES ('mapped'), ('raw')) arms(arm)
@@ -193,7 +203,7 @@ raw EXISTS: non-array items: ok
 ROLLBACK;
 BEGIN;
 UPDATE facts_data SET doc = '{"items":[{"cat":"r1","sub":"s1","score":0}]}' WHERE id = 1;
-SELECT pg_temp.check_rollup('raising division', pg_temp.rollup(pred, '1 / score'), '22012',
+SELECT pg_temp.check_rollup('raising division', pg_temp.rollup(pred, '1 / score', mapped_agg => 'avg'), '22012',
   want_plan => false, kept_cte => 'facts')
 FROM pg_temp.predicates() WHERE label = 'cast';
 check_rollup
@@ -203,14 +213,15 @@ ROLLBACK;
 BEGIN;
 INSERT INTO facts_data VALUES (387, '{"overall":10}',
   '{"mapped":true,"items":[{"cat":"c1","sub":"s1","polarity":"neg","score":1e308},{"cat":"c1","sub":"s1","polarity":"neg","score":1e308}]}');
-SELECT pg_temp.check_rollup(label || ': overflow', pg_temp.rollup(pred), '22003')
+SELECT pg_temp.check_rollup(label || ': overflow', pg_temp.rollup(pred, mapped_agg => 'avg'), '22003',
+  want_plan => false, kept_cte => 'mapped_items')
 FROM pg_temp.predicates() ORDER BY label;
 check_rollup
 cast: overflow: ok
 mapped EXISTS: overflow: ok
 raw EXISTS: overflow: ok
 (3 rows)
-SELECT pg_temp.check_rollup('raising addition', pg_temp.rollup(pred, 'score + score'), '22003',
+SELECT pg_temp.check_rollup('raising addition', pg_temp.rollup(pred, 'score + score', mapped_agg => 'avg'), '22003',
   want_plan => false, kept_cte => 'facts')
 FROM pg_temp.predicates() WHERE label = 'cast';
 check_rollup
@@ -218,8 +229,8 @@ raising addition: ok
 (1 row)
 -- Hash aggregation may overflow before PostgreSQL demands the later CTE row. Sort reads that row first.
 INSERT INTO facts_data VALUES (388, '{"overall":"invalid"}', '{"items":{}}');
-SELECT pg_temp.check_rollup(label || ': competing errors', pg_temp.rollup(pred), '22003',
-  competing_state => CASE WHEN label = 'cast' THEN '22P02' ELSE '22023' END)
+SELECT pg_temp.check_rollup(label || ': competing errors', pg_temp.rollup(pred, mapped_agg => 'avg'), '22003',
+  want_plan => false, kept_cte => 'mapped_items', competing_state => CASE WHEN label = 'cast' THEN '22P02' ELSE '22023' END)
 FROM pg_temp.predicates() ORDER BY label;
 check_rollup
 cast: competing errors: ok
@@ -236,7 +247,260 @@ check_rollup
 raising lookup: ok
 (1 row)
 ROLLBACK;
-DROP TABLE facts_data, item_mappings;
+ALTER TABLE facts_data ADD COLUMN day date, ADD COLUMN deleted_at date, ADD COLUMN entity int;
+UPDATE facts_data SET day = DATE '2025-01-01' + id % 32, entity = CASE WHEN id % 8 = 3 THEN 1 ELSE 1 + id % 2 END;
+CREATE TABLE entities_data (id int PRIMARY KEY, kind text);
+INSERT INTO entities_data VALUES (1, 'a'), (2, 'b');
+CREATE INDEX facts_days_col ON facts_data USING sift_col (id, day, deleted_at, entity, metrics, doc)
+WITH (key_order = 'entity, day',
+      paths = 'metrics.overall float8, doc.mapped astext, doc.items[]{cat astext, sub astext, polarity astext, score float8}');
+DROP INDEX facts_col;
+VACUUM (FREEZE, ANALYZE) facts_data, entities_data;
+CREATE FUNCTION pg_temp.union_rollup(pred text, dimension text DEFAULT 'MATERIALIZED',
+  inner_agg text DEFAULT 'max(score)', outer_agg text DEFAULT 'max(score)') RETURNS text LANGUAGE sql AS $$
+  SELECT format($q$
+    WITH entities AS %3$s (SELECT * FROM entities_data), facts AS (
+      SELECT f.id, f.doc, e.kind, 'first'::text AS period
+      FROM facts_data f JOIN entities e ON e.id = f.entity
+      WHERE f.deleted_at IS NULL AND f.day >= DATE '2025-01-01' AND f.day < DATE '2025-01-17' AND %1$s
+      UNION ALL
+      SELECT f.id, f.doc, e.kind, 'second'::text AS period
+      FROM facts_data f JOIN entities e ON e.id = f.entity
+      WHERE f.deleted_at IS NULL AND f.day >= DATE '2025-01-17' AND f.day < DATE '2025-02-02' AND %1$s
+    ), mapped_items AS MATERIALIZED (
+      SELECT f.id, f.period, f.kind, i.* FROM facts f CROSS JOIN LATERAL (%2$s) i
+    ), arms AS (
+      SELECT id, period, kind, cat, sub, %4$s score, count(*) n
+      FROM mapped_items WHERE cat IS NOT NULL GROUP BY 1, 2, 3, 4, 5
+      UNION ALL
+      SELECT id, period, kind, cat, NULL::text, %4$s, count(*)
+      FROM mapped_items WHERE cat IS NOT NULL GROUP BY 1, 2, 3, 4
+      UNION ALL
+      SELECT id, period, kind, NULL::text, NULL::text, %4$s, count(*) FROM mapped_items GROUP BY 1, 2, 3
+    ), grouped AS (
+      SELECT period, kind, cat, sub, count(DISTINCT id), %5$s, sum(n) FROM arms GROUP BY 1, 2, 3, 4
+    )
+    SELECT * FROM grouped
+  $q$, pred, pg_temp.items(true, 'f.kind'), dimension, inner_agg, outer_agg);
+$$;
+CREATE FUNCTION pg_temp.union_predicates() RETURNS TABLE (label text, pred text, state text) LANGUAGE sql AS $$
+  VALUES ('cast', $q$(f.metrics->>'overall')::float8 = 10$q$, '22P02'),
+         ('raw EXISTS', $q$EXISTS (SELECT FROM jsonb_array_elements(f.doc -> 'items') el
+           WHERE el->>'polarity' = 'neg')$q$, '22023'),
+         ('mapped EXISTS', format($q$EXISTS (SELECT FROM LATERAL (%s) o WHERE o.cat = 'c1')$q$,
+           pg_temp.items(true, 'e.kind')), '22023');
+$$;
+BEGIN;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = off;
+SELECT pg_temp.check_rollup(label || ': ' || dimension, pg_temp.union_rollup(pred, dimension),
+  join_filter => label = 'mapped EXISTS')
+FROM pg_temp.union_predicates() CROSS JOIN (VALUES ('MATERIALIZED'), ('NOT MATERIALIZED')) d(dimension)
+ORDER BY label, dimension;
+check_rollup
+cast: MATERIALIZED: ok
+cast: NOT MATERIALIZED: ok
+mapped EXISTS: MATERIALIZED: ok
+mapped EXISTS: NOT MATERIALIZED: ok
+raw EXISTS: MATERIALIZED: ok
+raw EXISTS: NOT MATERIALIZED: ok
+(6 rows)
+SELECT pg_temp.check_rollup(label || ': bounded float8 avg',
+  pg_temp.union_rollup(pred, inner_agg => 'avg(id::float8)', outer_agg => 'avg(n::float8)'))
+FROM pg_temp.union_predicates() ORDER BY label;
+check_rollup
+cast: bounded float8 avg: ok
+mapped EXISTS: bounded float8 avg: ok
+raw EXISTS: bounded float8 avg: ok
+(3 rows)
+SELECT pg_temp.check_rollup('quiet filter: float8 avg',
+  pg_temp.union_rollup('true', inner_agg => 'avg(score)', outer_agg => 'avg(score)'));
+check_rollup
+quiet filter: float8 avg: ok
+(1 row)
+SELECT pg_temp.check_rollup(label || ': materialized arms',
+  replace(pg_temp.union_rollup(pred), 'arms AS (', 'arms AS MATERIALIZED ('),
+  want_plan => false, inlined_cte => 'mapped_items', kept_cte => 'arms')
+FROM pg_temp.union_predicates() ORDER BY label;
+check_rollup
+cast: materialized arms: ok
+mapped EXISTS: materialized arms: ok
+raw EXISTS: materialized arms: ok
+(3 rows)
+SELECT pg_temp.check_rollup(label || ': overlap',
+  replace(pg_temp.union_rollup(pred), 'day >= DATE ''2025-01-17''', 'day >= DATE ''2025-01-02'''))
+FROM pg_temp.union_predicates() ORDER BY label;
+check_rollup
+cast: overlap: ok
+mapped EXISTS: overlap: ok
+raw EXISTS: overlap: ok
+(3 rows)
+SELECT pg_temp.check_rollup(label || ': empty arm',
+  replace(pg_temp.union_rollup(pred), 'day < DATE ''2025-02-02''', 'day < DATE ''2025-01-10'''))
+FROM pg_temp.union_predicates() ORDER BY label;
+check_rollup
+cast: empty arm: ok
+mapped EXISTS: empty arm: ok
+raw EXISTS: empty arm: ok
+(3 rows)
+CREATE FUNCTION pg_temp.union_error_case(test text, filter text, pred text, state text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE
+  q text := pg_temp.union_rollup(pred);
+  result text;
+BEGIN
+  UPDATE facts_data
+  SET metrics = CASE WHEN filter = 'cast' THEN '{"overall":"invalid"}'::jsonb ELSE metrics END,
+      doc = CASE WHEN filter = 'cast' THEN doc ELSE '{"items":{}}'::jsonb END,
+      day = CASE WHEN test = 'outside' THEN DATE '2020-01-01' ELSE day END,
+      deleted_at = CASE WHEN test = 'deleted' THEN day END,
+      entity = CASE WHEN test IN ('orphan', 'indexed orphan') THEN 99 ELSE entity END
+  WHERE id = 1;
+  IF test = 'gap' THEN
+    q := replace(q, 'day >= DATE ''2025-01-01''', 'day >= DATE ''2025-01-03''');
+  ELSIF test = 'overlap' THEN
+    q := replace(q, 'day >= DATE ''2025-01-17''', 'day >= DATE ''2025-01-02''');
+  ELSIF test = 'indexed orphan' THEN
+    q := pg_temp.union_rollup(pred, 'NOT MATERIALIZED');
+  ELSIF test = 'later overflow' THEN
+    q := pg_temp.union_rollup(pred, inner_agg => 'avg(score)');
+  END IF;
+  IF test = 'indexed orphan' THEN
+    result := pg_temp.check_rollup(filter || ': ' || test, q, '00000', false, 'mapped_items');
+  ELSIF test = 'later overflow' THEN
+    result := pg_temp.check_rollup(filter || ': ' || test, q, state, false, 'mapped_items');
+  ELSE
+    result := pg_temp.check_rollup(filter || ': ' || test, q,
+      CASE WHEN test IN ('outside', 'deleted', 'gap') OR (test = 'orphan' AND filter = 'mapped EXISTS')
+           THEN '00000' ELSE state END);
+  END IF;
+  RAISE SQLSTATE 'P0002' USING MESSAGE = result;
+EXCEPTION WHEN no_data_found THEN
+  RETURN SQLERRM;
+END $$;
+SELECT pg_temp.union_error_case(test, label, pred, state)
+FROM pg_temp.union_predicates()
+CROSS JOIN (VALUES ('inside'), ('outside'), ('deleted'), ('gap'), ('orphan'), ('overlap')) t(test)
+ORDER BY label, test;
+union_error_case
+cast: deleted: ok
+cast: gap: ok
+cast: inside: ok
+cast: orphan: ok
+cast: outside: ok
+cast: overlap: ok
+mapped EXISTS: deleted: ok
+mapped EXISTS: gap: ok
+mapped EXISTS: inside: ok
+mapped EXISTS: orphan: ok
+mapped EXISTS: outside: ok
+mapped EXISTS: overlap: ok
+raw EXISTS: deleted: ok
+raw EXISTS: gap: ok
+raw EXISTS: inside: ok
+raw EXISTS: orphan: ok
+raw EXISTS: outside: ok
+raw EXISTS: overlap: ok
+(18 rows)
+COMMIT;
+BEGIN;
+CREATE INDEX facts_entity_day ON facts_data (entity, day);
+INSERT INTO facts_data (id, day, entity)
+SELECT i, DATE '2025-01-01' + i % 32, i FROM generate_series(401, 6000) s(i);
+ANALYZE facts_data;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_mergejoin = off;
+SET LOCAL enable_memoize = off;
+SELECT pg_temp.union_error_case('indexed orphan', label, pred, state)
+FROM pg_temp.union_predicates() WHERE label = 'raw EXISTS';
+union_error_case
+raw EXISTS: indexed orphan: ok
+(1 row)
+ROLLBACK;
+SELECT pg_temp.check_rollup(label || ': raising ' || level || ' avg argument',
+  pg_temp.union_rollup(pred, inner_agg => inner_agg, outer_agg => outer_agg),
+  want_plan => false, kept_cte => 'mapped_items')
+FROM pg_temp.union_predicates()
+CROSS JOIN (VALUES ('inner', 'avg(score + score)', 'max(score)'),
+                   ('outer', 'max(score)', 'avg(score + score)')) a(level, inner_agg, outer_agg)
+ORDER BY label, level;
+check_rollup
+cast: raising inner avg argument: ok
+cast: raising outer avg argument: ok
+mapped EXISTS: raising inner avg argument: ok
+mapped EXISTS: raising outer avg argument: ok
+raw EXISTS: raising inner avg argument: ok
+raw EXISTS: raising outer avg argument: ok
+(6 rows)
+SELECT pg_temp.check_rollup('ordinary avg beside a two-level rollup',
+  pg_temp.union_rollup(pred) || ' UNION ALL
+    SELECT period, kind, NULL, NULL, count(DISTINCT id), avg(score), count(*)::numeric
+    FROM mapped_items GROUP BY period, kind',
+  want_plan => false, kept_cte => 'mapped_items')
+FROM pg_temp.union_predicates() WHERE label = 'cast';
+check_rollup
+ordinary avg beside a two-level rollup: ok
+(1 row)
+BEGIN;
+SET LOCAL enable_nestloop = off;
+SET LOCAL enable_mergejoin = off;
+SELECT pg_temp.check_rollup('mapped EXISTS: hash join', pg_temp.union_rollup(pred), join_filter => true)
+FROM pg_temp.union_predicates() WHERE label = 'mapped EXISTS';
+check_rollup
+mapped EXISTS: hash join: ok
+(1 row)
+SELECT pg_temp.union_error_case('orphan', label, pred, state)
+FROM pg_temp.union_predicates() WHERE label = 'mapped EXISTS';
+union_error_case
+mapped EXISTS: orphan: ok
+(1 row)
+ROLLBACK;
+BEGIN;
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = off;
+UPDATE facts_data SET metrics = '{"overall":10}', day = DATE '2025-01-20',
+  doc = '{"mapped":true,"items":[{"cat":"c1","sub":"s1","polarity":"neg","score":1e308},{"cat":"c1","sub":"s1","polarity":"neg","score":1e308}]}'
+WHERE id = 2;
+SELECT pg_temp.check_rollup(label || ': union overflow', pg_temp.union_rollup(pred, inner_agg => 'avg(score)'), '22003',
+  want_plan => false, kept_cte => 'mapped_items')
+FROM pg_temp.union_predicates() ORDER BY label;
+check_rollup
+cast: union overflow: ok
+mapped EXISTS: union overflow: ok
+raw EXISTS: union overflow: ok
+(3 rows)
+SELECT pg_temp.union_error_case('later overflow', label, pred, state)
+FROM pg_temp.union_predicates() ORDER BY label;
+union_error_case
+cast: later overflow: ok
+mapped EXISTS: later overflow: ok
+raw EXISTS: later overflow: ok
+(3 rows)
+ROLLBACK;
+BEGIN;
+UPDATE facts_data SET doc = '{"items":{}}' WHERE id = 1;
+UPDATE facts_data SET doc =
+  '{"mapped":true,"items":[{"cat":"c1","sub":"s1","score":1e308},{"cat":"c1","sub":"s1","score":1e308}]}'
+WHERE id = 2;
+SELECT pg_temp.check_rollup('mapped EXISTS: competing errors',
+  pg_temp.union_rollup(pred, inner_agg => 'avg(score)', outer_agg => 'avg(score)'),
+  '22003', want_plan => false, kept_cte => 'mapped_items')
+FROM pg_temp.union_predicates() WHERE label = 'mapped EXISTS';
+check_rollup
+mapped EXISTS: competing errors: ok
+(1 row)
+SET LOCAL enable_hashjoin = off;
+SET LOCAL enable_nestloop = off;
+SELECT pg_temp.check_rollup('mapped EXISTS: competing errors in merge join',
+  pg_temp.union_rollup(pred, inner_agg => 'avg(score)', outer_agg => 'avg(score)'), '22003',
+  want_plan => false, kept_cte => 'mapped_items', join_filter => true)
+FROM pg_temp.union_predicates() WHERE label = 'mapped EXISTS';
+check_rollup
+mapped EXISTS: competing errors in merge join: ok
+(1 row)
+ROLLBACK;
+DROP TABLE facts_data, item_mappings, entities_data;
 RESET sift.async_maintenance;
 RESET max_parallel_workers_per_gather;
 RESET jit;

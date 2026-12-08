@@ -437,9 +437,9 @@ batch_clause(AggPlan *p, Expr *where, bool allow_imply, int *imply_idx)
 }
 
 static bool
-qual_batch(AggPlan *p, RestrictInfo *ri, bool allow_imply, int *imply_idx)
+qual_batch(AggPlan *p, RestrictInfo *ri, Expr *clause, bool allow_imply, int *imply_idx)
 {
-	const bool	batch = !sift_agg_text_clause(p->rel, ri) && batch_clause(p, ri->clause, allow_imply, imply_idx);
+	const bool	batch = !sift_agg_text_clause(p->rel, ri) && batch_clause(p, clause, allow_imply, imply_idx);
 
 	if (batch)
 		p->batch_quals = lappend(p->batch_quals, ri);
@@ -562,16 +562,44 @@ key_column_qual(const AggPlan *p, const Expr *q)
 	return p->index != NULL && arg != NULL && IsA(arg, Var) && ((const Var *) arg)->varattno >= 1 && ((const Var *) arg)->varattno <= p->index->nkeycolumns;
 }
 
+/* A guarded WHERE can use a native test after its identical, quiet scan restrictions. */
+Expr *
+sift_agg_guarded_qual(PlannerInfo *root, const RelOptInfo *rel, const RestrictInfo *ri)
+{
+	const CaseExpr *ce = (const CaseExpr *) ri->clause;
+	const CaseWhen *when;
+
+	if (!IsA(ce, CaseExpr) || ce->arg != NULL || list_length(ce->args) != 1 ||
+		!IsA(ce->defresult, Const) || !((const Const *) ce->defresult)->constisnull)
+		return ri->clause;
+	when = linitial_node(CaseWhen, ce->args);
+	foreach_ptr(Expr, guard, make_ands_implicit(when->expr))
+	{
+		bool		found = false;
+
+		foreach_node(RestrictInfo, g, rel->baserestrictinfo)
+			if (!g->pseudoconstant && g->security_level == ri->security_level && equal(g->clause, guard))
+			{
+				found = !contain_volatile_functions((Node *) guard) && !agg_planned_qual_may_raise(root, (Node *) guard);
+				break;
+			}
+		if (!found)
+			return ri->clause;
+	}
+	return when->result;
+}
+
 /* a clause of the WHERE that is none of the special ones: a scan key, a key of the JSON leaves, a batch qual, tests of the leaves of a document, or one the heap decides */
 static bool
 compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri, bool allow_imply, int *imply_idx)
 {
-	Expr	   *q = ri->pseudoconstant || p->ops == NULL || p->ops->zone == NULL ? NULL : sift_agg_index_qual(p, ri->clause);
+	Expr	   *clause = sift_agg_guarded_qual(p->root, p->rel, ri);
+	Expr	   *q = ri->pseudoconstant || p->ops == NULL || p->ops->zone == NULL ? NULL : sift_agg_index_qual(p, clause);
 
 	if (q == NULL && !ri->pseudoconstant)
-		q = sift_agg_tests_bool_qual(p, ri->clause);
-	List	   *jq = ri->pseudoconstant || q != NULL || heap_decides(p, ri->clause) || (p->is_table && !p->ops->zone->table_json) || sift_agg_plan_unnest_keys(p) ? NIL :
-		sift_agg_json_qual(rel, ri->clause);
+		q = sift_agg_tests_bool_qual(p, clause);
+	List	   *jq = ri->pseudoconstant || q != NULL || heap_decides(p, clause) || (p->is_table && !p->ops->zone->table_json) || sift_agg_plan_unnest_keys(p) ? NIL :
+		sift_agg_json_qual(rel, clause);
 
 	if (q != NULL && key_column_qual(p, q))
 		p->key_quals = lappend(p->key_quals, ri);
@@ -579,12 +607,12 @@ compile_clause(AggPlan *p, const SiftAggRel *rel, RestrictInfo *ri, bool allow_i
 		p->spec.indexqual = list_concat(p->spec.indexqual, sift_agg_conjuncts(q));
 	else if (jq != NIL)
 		p->spec.jsonqual = lappend(p->spec.jsonqual, jq);
-	else if (qual_batch(p, ri, allow_imply, imply_idx))
+	else if (qual_batch(p, ri, clause, allow_imply, imply_idx))
 		return true;
-	else if (heap_decides(p, ri->clause))
+	else if (heap_decides(p, clause))
 		p->heap_rows = true;
 	else
-		return !ri->pseudoconstant && compile_tests(p, rel, ri->clause, allow_imply, imply_idx);
+		return !ri->pseudoconstant && compile_tests(p, rel, clause, allow_imply, imply_idx);
 	return true;
 }
 

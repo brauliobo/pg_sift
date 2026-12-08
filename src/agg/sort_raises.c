@@ -111,6 +111,18 @@ agg_fn_raises(Oid fid)
 	return true;
 }
 
+static bool
+float8_widened_input(const Node *arg)
+{
+	if (IsA(arg, FuncExpr))
+	{
+		const Oid	fn = castNode(FuncExpr, arg)->funcid;
+
+		return fn == F_FLOAT8_INT2 || fn == F_FLOAT8_INT4 || fn == F_FLOAT8_INT8 || fn == F_FLOAT8_FLOAT4;
+	}
+	return false;
+}
+
 /* an aggregate that may raise for its rows: a numeric sum or average overflows but over a column of a bounded precision, which would take more rows than a table holds */
 bool
 agg_aggref_raises(const Aggref *a)
@@ -119,6 +131,10 @@ agg_aggref_raises(const Aggref *a)
 
 	if ((a->aggkind != AGGKIND_NORMAL && a->aggdirectargs != NIL) || agg_sort_raises(a->aggorder, a->args) || agg_sort_raises(a->aggdistinct, a->args))
 		return true;
+	/* Widened inputs fit even after summing their squared deviations in float8. */
+	if (a->aggfnoid == F_AVG_FLOAT4 ||
+		((a->aggfnoid == F_AVG_FLOAT8 || a->aggfnoid == F_SUM_FLOAT8) && float8_widened_input(arg)))
+		return false;
 	if (a->aggfnoid == F_SUM_NUMERIC || a->aggfnoid == F_AVG_NUMERIC)
 		return !IsA(arg, Var) || exprTypmod(arg) < (int32) VARHDRSZ;
 	if ((a->aggfnoid == F_JSON_AGG

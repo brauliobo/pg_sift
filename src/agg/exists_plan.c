@@ -19,6 +19,7 @@
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
 #include "agg/plan/join.h"
+#include "agg/plan/qual.h"
 #include "agg/exists_plan.h"
 #include "agg/jsonb_check.h"
 #include "agg/lateral_keys.h"
@@ -36,10 +37,12 @@ typedef struct Exists
 	bool		ok;
 } Exists;
 
-bool
-sift_agg_exists_clause(const RestrictInfo *ri)
+const SubPlan *
+sift_agg_exists_subplan(const Expr *clause)
 {
-	return IsA(ri->clause, SubPlan) && ((const SubPlan *) ri->clause)->subLinkType == EXISTS_SUBLINK;
+	const SubPlan *sp = (const SubPlan *) clause;
+
+	return IsA(clause, SubPlan) && sp->subLinkType == EXISTS_SUBLINK ? sp : NULL;
 }
 
 bool
@@ -47,7 +50,7 @@ sift_agg_exists_join_clause(const SiftAggJoinShape *sh, const RestrictInfo *ri)
 {
 	const SiftAggJoinDim *d = &sh->dim[1];
 
-	return sift_agg_exists_clause(ri) && ri->is_pushed_down && !ri->is_clone &&
+	return sift_agg_exists_subplan(ri->clause) != NULL && ri->is_pushed_down && !ri->is_clone &&
 		(bms_is_empty(ri->outer_relids) || (sh->nd == 2 && d->closing && d->mode == SAGG_J_RIGHT_EQUI &&
 		 bms_equal(ri->outer_relids, d->rels) && bms_is_subset(ri->required_relids, d->under)));
 }
@@ -328,14 +331,14 @@ sift_agg_exists_join(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 static bool
 extend_test_dim(PlannerInfo *root, SiftAggJoinShape *sh, RestrictInfo *ri)
 {
-	const SubPlan *sp = (const SubPlan *) ri->clause;
+	const SubPlan *sp = sift_agg_exists_subplan(sift_agg_guarded_qual(root, sh->fact, ri));
 	Exists		x = {.root = root,.sp = sp,.ok = true};
 	RelOptInfo *elem = NULL;
 	List	   *lateral = NIL;
 	bool	   *left;
 	SiftAggExistsTestDim *td;
 
-	if (!ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
+	if (sp == NULL || !ri->is_pushed_down || ri->is_clone || !bms_is_empty(ri->outer_relids) ||
 		sh->elem == NULL || sh->semi || sp->useHashTable || sp->testexpr != NULL || list_length(sp->args) != list_length(sp->parParam) || sp->plan_id < 1)
 		return false;
 	for (int d = 0; d < sh->nd; d++)

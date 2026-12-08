@@ -390,12 +390,11 @@ body_reads_cte_unnullable(const List *ancestors, const Query *body, const Common
 }
 
 /*
- * True when dep is an inlined CTE (in owner or an enclosing WITH) whose only raising expressions are hoistable,
- * quiet-testexpr uncorrelated ANY_SUBLINKs in its WHERE, and body reads dep on a non-nullable path.
+ * The dependency runs on a non-nullable path. Treat its raising WHERE as part of the reader proof.
  */
 static bool
-inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExpr *dep, const List *deps,
-				  const List *safe_queries, bool *hoist_raises)
+inlined_where_dep(const List *ancestors, const Query *body, const CommonTableExpr *dep, const List *deps,
+				  const List *safe_queries, bool *where_raises)
 {
 	const Query *dq = IsA(dep->ctequery, Query) ? (const Query *) dep->ctequery : NULL;
 	int			dist = 0;
@@ -403,10 +402,8 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 	List	   *dep_ancestors;
 	List	   *dep_parents;
 	Query	   *chk_dq;
-	List	   *keep = NIL;
-	bool		has_hoist = false;
-	bool		raises = false;
 	bool		rem_raises;
+	FromExpr	from;
 	Query		chk;
 
 	if (dq == NULL || dep_owner == NULL || !sift_cte_inlined(dep) ||
@@ -414,40 +411,23 @@ inlined_hoist_dep(const List *ancestors, const Query *body, const CommonTableExp
 		return false;
 	if (dq->commandType != CMD_SELECT || dq->rowMarks != NIL || dq->hasAggs || dq->groupClause != NIL ||
 		dq->groupingSets != NIL || dq->havingQual != NULL || dq->limitCount != NULL || dq->limitOffset != NULL ||
-		dq->setOperations != NULL || dq->hasWindowFuncs || dq->distinctClause != NIL || dq->cteList != NIL ||
-		dq->jointree == NULL)
+		dq->setOperations != NULL || dq->hasWindowFuncs || dq->hasTargetSRFs || dq->distinctClause != NIL ||
+		dq->cteList != NIL || dq->jointree == NULL)
 		return false;
 	dep_ancestors = list_copy_tail((List *) ancestors, dist);
 	dep_parents = sift_cte_parents_top_first(dep_ancestors);
 	chk_dq = sift_cte_resolve_values_rtes(unconstify(Query *, dq), dep_ancestors);
-	foreach_ptr(Node, qual, make_ands_implicit((Expr *) dq->jointree->quals))
-	{
-		if (hoistable_where_sublink(dep_parents, dep, chk_dq, qual, safe_queries))
-		{
-			has_hoist = true;
-			raises |= agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, qual, safe_queries, false);
-		}
-		else
-			keep = lappend(keep, qual);
-	}
-	if (!has_hoist)
-	{
-		list_free(dep_parents);
-		if (dep_ancestors != ancestors)
-			list_free(dep_ancestors);
-		return false;
-	}
 	chk = *chk_dq;
-	chk.jointree = makeFromExpr(dq->jointree->fromlist, keep == NIL ? NULL : (Node *) make_ands_explicit(keep));
+	from = *chk.jointree;
+	from.quals = NULL;
+	chk.jointree = &from;
 	rem_raises = agg_cte_body_expr_may_raise_stack(dep_parents, &chk, (Node *) &chk, safe_queries, false);
-	list_free(keep);
+	if (!rem_raises)
+		*where_raises = agg_cte_body_expr_may_raise_stack(dep_parents, chk_dq, chk_dq->jointree->quals, safe_queries, false);
 	list_free(dep_parents);
 	if (dep_ancestors != ancestors)
 		list_free(dep_ancestors);
-	if (rem_raises)
-		return false;
-	*hoist_raises = raises;
-	return true;
+	return !rem_raises;
 }
 
 bool
@@ -463,19 +443,19 @@ sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query 
 	{
 		foreach_ptr(CommonTableExpr, dep, deps)
 		{
-			bool		hoist_raises = false;
+			bool		where_raises = false;
 
 			if (list_member_ptr(safe_queries, dep->ctequery) ||
 				!agg_cte_query_may_raise_except(dep->ctequery, safe_queries))
 				continue;
-			if (!inlined_hoist_dep(ancestors, body, dep, deps, safe_queries, &hoist_raises))
+			if (!inlined_where_dep(ancestors, body, dep, deps, safe_queries, &where_raises))
 			{
 				list_free(extra);
 				list_free(ancestors);
 				return false;
 			}
 			extra = lappend(extra, dep->ctequery);
-			force |= hoist_raises;
+			force |= where_raises;
 		}
 	}
 	list_free(ancestors);

@@ -11,6 +11,7 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/planner.h"
+#include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/hsearch.h"
 #include "utils/memutils.h"
@@ -457,6 +458,7 @@ struct CteWalk
 	int			hoisted;
 	bool		serial_append_needed, dual_join_order_needed, union_collapsed;
 	const SiftJoinOrigins *join_origins;
+	List	   *union_raising_rels;
 };
 
 /*
@@ -494,7 +496,6 @@ shared_cte(const CommonTableExpr *cte, const Query *owner, const CteRead *read, 
 	list_free(eval_safe);
 	return ok;
 }
-
 /* Each body is visited after earlier siblings and its own nested WITH dependencies. */
 static void
 mark_cte(Query *q, CommonTableExpr *cte, CteRead *read, CteWalk *w)
@@ -609,48 +610,104 @@ inline_ctes(Query *q, CteWalk *w, bool scope_only, bool mark_dimensions)
 	clear_cte_memo(w->memo);
 }
 
-static bool is_agg_scan_node(const Plan *p) { return IsA(p, CustomScan) && sift_is_agg_scan_excl_join_filter((const CustomScan *) p); }
-static bool is_agg_family_node(const Plan *p) { return IsA(p, CustomScan) && sift_is_agg_family_scan((const CustomScan *) p); }
-static bool is_par_append_node(const Plan *p) { return (IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware; }
+static bool is_agg_scan_node(const Plan *p, const void *arg) { return IsA(p, CustomScan) && sift_is_agg_scan_excl_join_filter((const CustomScan *) p); }
+static bool is_agg_family_node(const Plan *p, const void *arg) { return IsA(p, CustomScan) && sift_is_agg_family_scan((const CustomScan *) p); }
+static bool is_par_append_node(const Plan *p, const void *arg) { return (IsA(p, Append) || IsA(p, MergeAppend)) && p->parallel_aware; }
 
 static bool
-plan_has_node(const Plan *p, bool (*pred) (const Plan *))
+plan_has_node(const Plan *p, bool (*pred) (const Plan *, const void *), const void *arg)
 {
 	if (p == NULL)
 		return false;
-	if (pred(p))
+	if (pred(p, arg))
 		return true;
 	if (IsA(p, CustomScan))
 		foreach_ptr(Plan, c, ((const CustomScan *) p)->custom_plans)
-			if (plan_has_node(c, pred))
+			if (plan_has_node(c, pred, arg))
 				return true;
 	if (IsA(p, Append))
 		foreach_ptr(Plan, c, ((const Append *) p)->appendplans)
-			if (plan_has_node(c, pred))
+			if (plan_has_node(c, pred, arg))
 				return true;
 	if (IsA(p, MergeAppend))
 		foreach_ptr(Plan, c, ((const MergeAppend *) p)->mergeplans)
-			if (plan_has_node(c, pred))
+			if (plan_has_node(c, pred, arg))
 				return true;
-	if (IsA(p, SubqueryScan) && plan_has_node(((const SubqueryScan *) p)->subplan, pred))
+	if (IsA(p, SubqueryScan) && plan_has_node(((const SubqueryScan *) p)->subplan, pred, arg))
 		return true;
-	return plan_has_node(p->lefttree, pred) || plan_has_node(p->righttree, pred);
+	return plan_has_node(p->lefttree, pred, arg) || plan_has_node(p->righttree, pred, arg);
 }
 
 static bool
-stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *))
+stmt_has_node(const PlannedStmt *stmt, bool (*pred) (const Plan *, const void *), const void *arg)
 {
-	if (plan_has_node(stmt->planTree, pred))
+	if (plan_has_node(stmt->planTree, pred, arg))
 		return true;
 	foreach_ptr(Plan, sp, stmt->subplans)
-		if (plan_has_node(sp, pred))
+		if (plan_has_node(sp, pred, arg))
 			return true;
 	return false;
 }
 
-static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_par_append_node); }
-static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node); }
-static bool runs_agg_family(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_family_node); }
+static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_par_append_node, NULL); }
+static bool runs_agg_scan(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_scan_node, NULL); }
+static bool runs_agg_family(const PlannedStmt *stmt) { return stmt_has_node(stmt, is_agg_family_node, NULL); }
+
+typedef struct UnionScanCheck
+{
+	const List *rtable;
+	const List *relations;
+	bool		baseline;
+} UnionScanCheck;
+
+/* A parameterized fact scan may discard an unmatched row before running its raising WHERE. */
+static bool
+qual_raises_last(const List *quals)
+{
+	bool		raises = false;
+
+	foreach_ptr(Node, qual, quals)
+	{
+		if (agg_node_may_raise(qual))
+			raises = true;
+		else if (raises)
+			return false;
+	}
+	return true;
+}
+
+static bool
+unsafe_union_scan(const Plan *plan, const void *arg)
+{
+	const UnionScanCheck *check = arg;
+	const Scan *scan = (const Scan *) plan;
+
+	switch (nodeTag(plan))
+	{
+		case T_SeqScan:
+		case T_SampleScan:
+		case T_IndexScan:
+		case T_IndexOnlyScan:
+		case T_BitmapHeapScan:
+		case T_TidScan:
+		case T_TidRangeScan:
+		case T_ForeignScan:
+		case T_CustomScan:
+			return scan->scanrelid > 0 &&
+				list_member_oid(check->relations, rt_fetch(scan->scanrelid, check->rtable)->relid) &&
+				(!check->baseline || !bms_is_empty(plan->extParam) || !qual_raises_last(plan->qual));
+		default:
+			return false;
+	}
+}
+
+static bool
+union_scans_safe(const PlannedStmt *stmt, const List *relations, bool baseline)
+{
+	const UnionScanCheck check = {stmt->rtable, relations, baseline};
+
+	return relations == NIL || !stmt_has_node(stmt, unsafe_union_scan, &check);
+}
 
 /* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
 static bool
@@ -810,7 +867,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	plain = postgres == NULL ? plan_scope_keys_inline(SIFT_PLANNER_ARGS(parse), w) : plan_postgres(SIFT_PLANNER_ARGS(postgres));
 	if (baseline != NULL)
 		*baseline = plain;
-	if (!rewrites.priced || equal(alt, parse) ||
+	if (!rewrites.priced || equal(alt, parse) || !union_scans_safe(plain, w->union_raising_rels, true) ||
 		(rewrites.scoped && !rewrites.keyed && w->found == 0 && sift_agg_scope_planned(plain)))
 	{
 		MemoryContextDelete(cx);
@@ -825,7 +882,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 									 &rewrites,
 									 &saved, plain->planTree->total_cost);
 		MemoryContextSwitchTo(caller);
-		agg_ok = runs_agg_scan(rewritten) ||
+		agg_ok = (runs_agg_scan(rewritten) && union_scans_safe(rewritten, w->union_raising_rels, false)) ||
 			(!w->union_collapsed && rewrites.left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
 		order_ok = alternative_order_ok(w, plain, rewritten);
 		if (order_ok &&
@@ -863,6 +920,7 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 		!no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ);
 
 	if (alternative_order_ok(w, plain, rewritten) &&
+		union_scans_safe(plain, w->union_raising_rels, true) && union_scans_safe(rewritten, w->union_raising_rels, false) &&
 		(new_scope || ((w->union_collapsed || cheaper_union) && runs_agg_scan(rewritten))) &&
 		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
 		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
@@ -925,7 +983,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 	if (has_cte)
 	{
 		w.keep_materialized = sift_cte_prepare_filters(alt, true);
-		w.union_collapsed = sift_agg_union_cte_collapse(alt);
+		w.union_collapsed = sift_agg_union_cte_collapse(alt, &w.union_raising_rels);
 		inline_ctes(alt, &w, false, false);
 	}
 	if (w.scope_dimensions)
@@ -934,7 +992,7 @@ plan_statement(SIFT_PLANNER_PARAMS)
 		MemoryContextSwitchTo(dcx);
 		dimensions = copyObject(parse);
 		dw.keep_materialized = sift_cte_prepare_filters(dimensions, true);
-		dw.union_collapsed = sift_agg_union_cte_collapse(dimensions);
+		dw.union_collapsed = sift_agg_union_cte_collapse(dimensions, &dw.union_raising_rels);
 		inline_ctes(dimensions, &dw, false, true);
 		MemoryContextSwitchTo(cx);
 	}

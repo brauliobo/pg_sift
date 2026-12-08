@@ -6,6 +6,7 @@
 
 #include "access/stratnum.h"
 #include "catalog/pg_class_d.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_type_d.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
@@ -20,9 +21,11 @@
 #include "agg/ht/ht.h"
 #include "agg/plan/ast.h"
 #include "agg/safety.h"
+#include "agg/unique_key.h"
 #include "agg/unnest/exists.h"
 #include "agg/agg.h"
 #include "agg/unnest/exists_lookup.h"
+#include "core/compat.h"
 
 typedef struct TablesampleWalk
 {
@@ -662,6 +665,101 @@ try_rewrite_in(Query *sub)
 	return changed;
 }
 
+static Node *
+lookup_probe_qual(Node *n, Index *lookup)
+{
+	if (n != NULL && IsA(n, Var))
+	{
+		Var		   *v = copyObject(castNode(Var, n));
+
+		if (v->varlevelsup == 0 && v->varno == *lookup)
+			v->varno = v->varnosyn = 1;
+		else
+			v->varlevelsup++;
+		return (Node *) v;
+	}
+	return expression_tree_mutator(n, lookup_probe_qual, lookup);
+}
+
+static bool
+rewrite_unique_left_lookup(Query *q)
+{
+	JoinExpr   *join;
+	Index		elem, lookup;
+	RangeTblEntry *rte, *inner, *lateral, *fn;
+	List	   *cols = NIL, *names = NIL, *tlist = NIL, *perms = NIL;
+	ListCell   *n, *c;
+	const Node *function;
+	SiftAggKey	keys[SIFT_AGG_UNIQUE_KEYS];
+	int			nkeys = 0;
+
+	if (list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), JoinExpr))
+		return false;
+	join = linitial_node(JoinExpr, q->jointree->fromlist);
+	if (join->jointype != JOIN_LEFT || !IsA(join->larg, RangeTblRef) || !IsA(join->rarg, RangeTblRef))
+		return false;
+	elem = castNode(RangeTblRef, join->larg)->rtindex;
+	lookup = castNode(RangeTblRef, join->rarg)->rtindex;
+	rte = rt_fetch(lookup, q->rtable);
+	fn = rt_fetch(elem, q->rtable);
+	if (fn->rtekind != RTE_FUNCTION || fn->funcordinality || list_length(fn->functions) != 1 ||
+		!lk_rte_ok(q, rte) || agg_query_qual_may_raise(q, q->jointree->quals) ||
+		rte->relkind == RELKIND_PARTITIONED_TABLE || (rte->inh && has_subclass(rte->relid)) ||
+		!agg_node_quiet(join->quals))
+		return false;
+	function = linitial_node(RangeTblFunction, fn->functions)->funcexpr;
+	if (!IsA(function, FuncExpr) || ((const FuncExpr *) function)->funcid != F_JSONB_ARRAY_ELEMENTS)
+		return false;
+	foreach_ptr(Node, n, make_ands_implicit((Expr *) join->quals))
+	{
+		const OpExpr *op = IsA(n, OpExpr) ? (const OpExpr *) n : NULL;
+		const Var  *key;
+		Node	   *probe;
+		Oid			opno;
+
+		if (op == NULL || list_length(op->args) != 2 || checkExprHasSubLink(n))
+			return false;
+		key = lookup_var_of(linitial(op->args));
+		probe = lsecond(op->args);
+		opno = op->opno;
+		if (key == NULL || key->varno != lookup || key->varlevelsup != 0)
+		{
+			key = lookup_var_of(lsecond(op->args));
+			probe = linitial(op->args);
+			opno = get_commutator(opno);
+		}
+		if (key == NULL || key->varno != lookup || key->varlevelsup != 0 || key->varattno <= 0 ||
+			!OidIsValid(opno) || !op_strict(opno) || nkeys == lengthof(keys) ||
+			!bms_equal(pull_varnos_of_level(NULL, probe, 0), bms_make_singleton(elem)))
+			return false;
+		keys[nkeys++] = (SiftAggKey) {.expr = (const Node *) key,.opno = opno,.collid = op->inputcollid};
+	}
+	if (nkeys == 0 || !sift_agg_unique_key(rte->relid, lookup, nkeys, 0, keys))
+		return false;
+	foreach_node(Var, v, pull_var_clause((Node *) list_make2(q->targetList, q->jointree->quals), PVC_RECURSE_PLACEHOLDERS))
+		if (v->varno == lookup && v->varattno <= 0)
+			return false;
+	inner = copyObject(rte);
+	if (rte->perminfoindex != 0)
+	{
+		perms = list_make1(copyObject(getRTEPermissionInfo(q->rteperminfos, rte)));
+		inner->perminfoindex = 1;
+	}
+	sift_expand_rte_dropped(inner, 1, &names, &cols);
+	forboth(n, names, c, cols)
+		tlist = lappend(tlist, makeTargetEntry(lfirst(c), foreach_current_index(n) + 1, strVal(lfirst(n)), false));
+	lateral = makeNode(RangeTblEntry);
+	lateral->rtekind = RTE_SUBQUERY;
+	lateral->alias = rte->alias;
+	lateral->eref = rte->eref;
+	lateral->lateral = lateral->inFromCl = true;
+	lateral->subquery = sift_agg_single_rel_query(inner, perms, lookup_probe_qual(join->quals, &lookup), tlist);
+	lateral->subquery->limitCount = (Node *) makeConst(INT8OID, -1, InvalidOid, sizeof(int64), Int64GetDatum(1), false, FLOAT8PASSBYVAL);
+	lfirst(list_nth_cell(q->rtable, lookup - 1)) = lateral;
+	join->quals = NULL;
+	return true;
+}
+
 static bool
 rewrite_exists_sublink(Query *sub)
 {
@@ -674,7 +772,7 @@ rewrite_exists_sublink(Query *sub)
 		contain_volatile_functions((Node *) sub->targetList) ||
 		agg_query_expr_may_raise(sub, (Node *) sub->targetList))
 		return false;
-	if (try_rewrite_join(sub))
+	if (try_rewrite_join(sub) || rewrite_unique_left_lookup(sub))
 		return true;
 	return try_rewrite_in(sub);
 }

@@ -359,7 +359,7 @@ strip_safe_aggs(Node *n, StripFloatAggCx *cx)
 	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0 &&
 		sift_cte_float_agg_ok((const Aggref *) n, cx->q, cx->quiet_args))
 	{
-		cx->stripped = true;
+		cx->stripped |= agg_aggref_raises((const Aggref *) n);
 		return sift_cte_agg_result_param((const Aggref *) n);
 	}
 	return expression_tree_mutator(n, strip_safe_aggs, cx);

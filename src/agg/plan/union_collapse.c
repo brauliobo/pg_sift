@@ -1,6 +1,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_class_d.h"
+#include "catalog/pg_inherits.h"
 #include "catalog/pg_operator_d.h"
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
@@ -8,6 +9,7 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
+#include "optimizer/prep.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
 #include "utils/date.h"
@@ -80,6 +82,7 @@ matching_inputs(const UnionCollapse *u, const List *parents)
 {
 	Query	   *first = u->arms[0].query;
 	Query		input = *first;
+	FromExpr	sources = *first->jointree;
 
 	foreach_node(RangeTblEntry, rte, first->rtable)
 	{
@@ -97,6 +100,8 @@ matching_inputs(const UnionCollapse *u, const List *parents)
 			return false;
 	}
 	input.targetList = NIL;
+	sources.quals = NULL;
+	input.jointree = &sources;
 	return !agg_cte_body_expr_may_raise_stack(parents, NULL, (Node *) &input, NIL, false);
 }
 
@@ -376,8 +381,81 @@ merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard
 	return branch_case(u, exprs);
 }
 
+static bool
+inner_sources(const Node *n)
+{
+	check_stack_depth();
+	if (IsA(n, RangeTblRef))
+		return true;
+	if (IsA(n, JoinExpr))
+	{
+		const JoinExpr *j = castNode(JoinExpr, n);
+
+		return j->jointype == JOIN_INNER && inner_sources(j->larg) && inner_sources(j->rarg);
+	}
+	return false;
+}
+
+static bool
+raises_at_join(const FromExpr *from, const Relids relids)
+{
+	Relids		sources;
+	bool		match;
+
+	foreach_ptr(Node, n, from->fromlist)
+		if (!inner_sources(n))
+			return false;
+	/* A filter evaluated at an earlier join can raise before other inputs discard the row. */
+	sources = get_relids_in_jointree((Node *) from, false, false);
+	match = bms_equal(relids, sources);
+	bms_free(sources);
+	return match;
+}
+
+static bool
+guarded_quals(const List *parents, Query *arm, List **common, Node *range, Index fact, Oid *raising_rel)
+{
+	List	   *quiet = NIL;
+	Node	   *raising = NULL;
+
+	foreach_ptr(Node, qual, *common)
+	{
+		if (!agg_cte_body_expr_may_raise_stack(parents, arm, qual, NIL, false))
+			quiet = lappend(quiet, qual);
+		else if (raising != NULL)
+			return false;
+		else
+			raising = qual;
+	}
+	if (raising != NULL)
+	{
+		const RangeTblEntry *rte = rt_fetch(fact, arm->rtable);
+		const Relids relids = pull_varnos_of_level(NULL, raising, 0);
+		const bool	at_join = bms_membership(relids) == BMS_MULTIPLE;
+		Node	   *guard;
+
+		if (rte->relkind == RELKIND_PARTITIONED_TABLE || (rte->inh && has_subclass(rte->relid)) ||
+			!bms_is_member(fact, relids) || (at_join && !raises_at_join(arm->jointree, relids)))
+			return false;
+		foreach_ptr(Node, n, quiet)
+		{
+			const NullTest *test = IsA(n, NullTest) ? (const NullTest *) n : NULL;
+			const Node *arg = test != NULL && !test->argisrow ? (const Node *) test->arg : n;
+			const Var  *v = sift_agg_plain_var(arg);
+
+			if (v == NULL || v->varno != fact)
+				return false;
+		}
+		guard = make_and_qual(range, (Node *) make_ands_explicit(quiet));
+		quiet = lappend(quiet, sift_agg_case_when(guard, raising));
+		*raising_rel = rte->relid;
+	}
+	*common = quiet;
+	return true;
+}
+
 static Query *
-collapse_union(Query *q, const List *parents)
+collapse_union(Query *q, const List *parents, Oid *raising_rel)
 {
 	UnionCollapse u = {0};
 	const SetOperationStmt *set;
@@ -390,7 +468,7 @@ collapse_union(Query *q, const List *parents)
 	Query	   *first, *body;
 	FromExpr   *common;
 	bool		has_sublinks = false;
-	bool		has_rows = false, same_inputs;
+	bool		has_rows = false;
 	int			ncols;
 	const int	max_arms = sift_limit(union_collapse_arms, SIFT_UNION_COLLAPSE_MAX_ARMS);
 
@@ -399,9 +477,7 @@ collapse_union(Query *q, const List *parents)
 		u.narms < 2 || u.narms != list_length(q->rtable))
 		return NULL;
 	stack = lappend(list_copy(parents), q);
-	same_inputs = matching_inputs(&u, stack);
-	list_free(stack);
-	if (!same_inputs)
+	if (!matching_inputs(&u, stack))
 		return NULL;
 	set = castNode(SetOperationStmt, q->setOperations);
 	ncols = list_length(set->colTypes);
@@ -431,6 +507,9 @@ collapse_union(Query *q, const List *parents)
 	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
 							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
 	range_qual = (Node *) make_orclause(bounds);
+	if (!guarded_quals(stack, first, &quals, range_qual, u.date->varno, raising_rel))
+		return NULL;
+	list_free(stack);
 	common = makeFromExpr(first->jointree->fromlist, (Node *) make_ands_explicit(quals));
 	guard = make_and_qual(range_qual, agg_inner_quals((Node *) common));
 
@@ -490,13 +569,42 @@ collapse_union(Query *q, const List *parents)
 	return body;
 }
 
+static bool
+query_aggs_may_raise(Node *n, void *context)
+{
+	if (n == NULL)
+		return false;
+	if (IsA(n, Query))
+	{
+		Query	   *q = castNode(Query, n);
+
+		return (q->hasAggs && agg_query_aggs_may_raise(q)) ||
+			query_tree_walker(q, query_aggs_may_raise, context, QTW_IGNORE_JOINALIASES);
+	}
+	return expression_tree_walker(n, query_aggs_may_raise, context);
+}
+
 typedef struct UnionWalk
 {
 	List	   *parents;
 	bool		changed;
+	bool		checked_aggs, aggs_raise;
+	List	   *raising_rels;
 	int			ref_delta;
 	int			ref_depth;
 } UnionWalk;
+
+/* Collapsing branches can interleave rows that originally reached a raising aggregate first. */
+static bool
+raising_filter_safe(UnionWalk *w)
+{
+	if (!w->checked_aggs)
+	{
+		w->aggs_raise = query_aggs_may_raise(linitial(w->parents), NULL);
+		w->checked_aggs = true;
+	}
+	return !w->aggs_raise;
+}
 
 static bool
 walk_union_ctes(Node *n, UnionWalk *w)
@@ -514,11 +622,12 @@ walk_union_ctes(Node *n, UnionWalk *w)
 			foreach_node(CommonTableExpr, cte, q->cteList)
 			{
 				Query	   *body;
+				Oid			raising_rel = InvalidOid;
 
 				if (cte->cterecursive || cte->cterefcount == 0 || !IsA(cte->ctequery, Query))
 					continue;
-				body = collapse_union(castNode(Query, cte->ctequery), w->parents);
-				if (body == NULL)
+				body = collapse_union(castNode(Query, cte->ctequery), w->parents, &raising_rel);
+				if (body == NULL || (OidIsValid(raising_rel) && !raising_filter_safe(w)))
 					continue;
 
 				/* Removing a set-operation level also removes the repeated references to enclosing CTEs. */
@@ -530,6 +639,8 @@ walk_union_ctes(Node *n, UnionWalk *w)
 				w->ref_delta = 0;
 				cte->ctequery = (Node *) body;
 				w->changed = true;
+				if (OidIsValid(raising_rel))
+					w->raising_rels = list_append_unique_oid(w->raising_rels, raising_rel);
 			}
 		}
 		query_tree_walker(q, walk_union_ctes, w, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
@@ -558,10 +669,11 @@ walk_union_ctes(Node *n, UnionWalk *w)
 }
 
 bool
-sift_agg_union_cte_collapse(Query *parse)
+sift_agg_union_cte_collapse(Query *parse, List **raising_rels)
 {
 	UnionWalk	w = {0};
 
 	walk_union_ctes((Node *) parse, &w);
+	*raising_rels = w.raising_rels;
 	return w.changed;
 }

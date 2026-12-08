@@ -9,10 +9,12 @@
 #include "optimizer/clauses.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/pathnode.h"
+#include "optimizer/tlist.h"
 #include "parser/parsetree.h"
 #include "utils/lsyscache.h"
 #include "utils/typcache.h"
 
+#include "agg/cost/card.h"
 #include "agg/exists_plan.h"
 #include "agg/expr/pg.h"
 #include "agg/join/pairs.h"
@@ -43,15 +45,20 @@ res_col(TestResCtx *c, Node *n)
 	for (int i = 0; i < c->ncols; i++)
 		if (equal(c->src[i], n))
 			return i;
-	if (c->ncols == SIFT_AGG_MAX_COLS || !IsA(n, Var) || ((Var *) n)->varlevelsup != 0)
+	if (c->ncols == SIFT_AGG_MAX_COLS)
+		return -1;
+	if (sift_agg_unnest_column(c->p, (const Expr *) n, &col))
+	{
+		c->src[c->ncols] = n;
+		c->cols[c->ncols] = col;
+		return c->ncols++;
+	}
+	if (!IsA(n, Var) || ((Var *) n)->varlevelsup != 0)
 		return -1;
 	v = (Var *) n;
 	if (v->varno == c->td->elem_rel->relid)
-	{
-		if (!sift_agg_unnest_column(c->p, (const Expr *) v, &col))
-			return -1;
-	}
-	else if (v->varno == c->p->rel->relid)
+		return -1;
+	if (v->varno == c->p->rel->relid)
 	{
 		if ((!sift_agg_plan_read_column(c->p, (const Expr *) v, true, &col) &&
 			 !sift_agg_plan_doc_column(c->p, (const Expr *) v, &col)) ||
@@ -97,19 +104,19 @@ res_mutator(Node *n, TestResCtx *c)
 	}
 	if (IsA(n, Var))
 	{
-		Var		   *orig = copyObject((Var *) n);
-		Var		   *nv;
-		int			i;
+		Var		   *v = copyObject(castNode(Var, n));
 
-		orig->varnullingrels = NULL;
-		if ((i = res_col(c, (Node *) orig)) < 0)
-		{
-			c->ok = false;
-			return n;
-		}
-		nv = makeVar(SIFT_AGG_PGX_RELID, (AttrNumber) (i + 1), c->cols[i].typid, exprTypmod(n), exprCollation(n), 0);
-		return (Node *) nv;
+		v->varnullingrels = NULL;
+		n = (Node *) v;
 	}
+	{
+		const int	i = res_col(c, n);
+
+		if (i >= 0)
+			return (Node *) makeVar(SIFT_AGG_PGX_RELID, i + 1, c->cols[i].typid, exprTypmod(n), exprCollation(n), 0);
+	}
+	if (IsA(n, Var))
+		c->ok = false;
 	return expression_tree_mutator(n, res_mutator, c);
 }
 
@@ -155,6 +162,16 @@ semi_chained_key_rel(PlannerInfo *root, Relids relids)
 	return krelid;
 }
 
+static PlannerInfo *
+test_dim_cte_source(PlannerInfo *root, RangeTblEntry *rte)
+{
+	PlannerInfo *source = sift_agg_cte_root(root, rte);
+	const Query *q = source != NULL ? source->parse : NULL;
+
+	return q != NULL && q->setOperations == NULL && !q->hasAggs && q->groupingSets == NIL && !q->hasTargetSRFs &&
+		list_length(q->jointree->fromlist) == 1 && IsA(linitial(q->jointree->fromlist), RangeTblRef) ? source : NULL;
+}
+
 static bool
 test_dim_outer_ok(AggPlan *p, int md)
 {
@@ -163,6 +180,7 @@ test_dim_outer_ok(AggPlan *p, int md)
 	const RelOptInfo *drel,
 			   *brel;
 	const RangeTblEntry *rte;
+	PlannerInfo *source = NULL;
 	SiftAggKey	keys[SIFT_STAR_MAX_KEYS];
 	Index		krelid;
 	int			nk = 0;
@@ -176,27 +194,34 @@ test_dim_outer_ok(AggPlan *p, int md)
 	drel = (const RelOptInfo *) list_nth(p->dim_rels, md);
 	if (drel->relid != 0)
 	{
-		if (drel->rtekind != RTE_RELATION)
-			return false;
-		krelid = drel->relid;
 		brel = drel;
+		krelid = drel->relid;
+		if (drel->rtekind == RTE_CTE)
+		{
+			source = test_dim_cte_source(p->root, planner_rt_fetch(krelid, p->root));
+			if (source == NULL)
+				return false;
+			krelid = linitial_node(RangeTblRef, source->parse->jointree->fromlist)->rtindex;
+			brel = find_base_rel(source, krelid);
+		}
 	}
 	else if (drel->reloptkind == RELOPT_JOINREL)
 	{
 		krelid = semi_chained_key_rel(p->root, drel->relids);
 		brel = krelid != 0 ? find_base_rel(p->root, krelid) : NULL;
-		if (brel == NULL || brel->rtekind != RTE_RELATION)
-			return false;
 	}
 	else
 		return false;
-	rte = planner_rt_fetch(krelid, p->root);
+	if (brel == NULL || brel->rtekind != RTE_RELATION)
+		return false;
+	rte = planner_rt_fetch(krelid, source != NULL ? source : p->root);
 	for (int k = 0; k < mxd->nkeys; k++)
 	{
 		Oid			atttype,
 					coll;
 		int32		typmod;
 		const TypeCacheEntry *tc;
+		AttrNumber	attno = mxd->kcol[k];
 
 		if (mxd->kx[k] != 0 || mxd->kres[k] != 0 || mxd->fsrc[k] != SAGG_SRC_ATTR ||
 			mxd->fatt[k] <= 0 || sift_agg_vatt_is_json(mxd->fatt[k]) || mxd->ftype[k] == JSONBOID ||
@@ -204,11 +229,20 @@ test_dim_outer_ok(AggPlan *p, int md)
 			return false;
 		if (drel->relid == 0 && mxd->kvarno[k] != krelid)
 			continue;
-		get_atttypetypmodcoll(rte->relid, mxd->kcol[k], &atttype, &typmod, &coll);
+		if (source != NULL)
+		{
+			const TargetEntry *te = get_tle_by_resno(source->parse->targetList, attno);
+			const Var  *v = IsA(te->expr, Var) ? castNode(Var, te->expr) : NULL;
+
+			if (v == NULL || v->varlevelsup != 0 || v->varno != krelid || v->varattno <= 0)
+				return false;
+			attno = v->varattno;
+		}
+		get_atttypetypmodcoll(rte->relid, attno, &atttype, &typmod, &coll);
 		tc = lookup_type_cache(mxd->ktype[k], TYPECACHE_EQ_OPR);
 		if (!OidIsValid(tc->eq_opr))
 			return false;
-		keys[nk++] = (SiftAggKey) {.expr = (const Node *) makeVar(krelid, mxd->kcol[k], mxd->ktype[k], -1, coll, 0),
+		keys[nk++] = (SiftAggKey) {.expr = (const Node *) makeVar(krelid, attno, mxd->ktype[k], -1, coll, 0),
 			.opno = tc->eq_opr,.collid = coll,.null_safe = (mxd->null_safe >> k) & 1};
 	}
 	return nk > 0 && sift_agg_rel_unique_on(unconstify(RelOptInfo *, brel), nk, keys);

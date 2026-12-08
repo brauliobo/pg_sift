@@ -554,7 +554,8 @@ place_join_clause(RestrictInfo *ri, void *arg)
 	JoinClauseCtx *ctx = arg;
 
 	ctx->seen = lappend(ctx->seen, ri);
-	if (sift_agg_exists_join_clause(ctx->sh, ri))
+	if (sift_agg_exists_join_clause(ctx->sh, ri) ||
+		(ctx->sh->elem != NULL && sift_agg_exists_subplan(sift_agg_guarded_qual(ctx->root, ctx->sh->fact, ri)) != NULL))
 		return (ctx->exists = lappend(ctx->exists, ri), true);
 	return place_clause(ctx->root, ctx->sh, ri);
 }
@@ -572,22 +573,19 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	foreach_node(RestrictInfo, ri, ctx.exists)
 		if (!(sift_agg_exists_join(root, sh, ri) ||
 			  (sh->elem != NULL && !sh->semi && sift_agg_exists_test_dim(root, sh, ri)) ||
-			  sift_agg_exists_split(root, sh, ri)))
+			  (sift_agg_exists_subplan(ri->clause) != NULL && sift_agg_exists_split(root, sh, ri))))
 			return false;
 	foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 	{
 		SiftAggJoinShape trial = *sh;
 
-		if (sift_agg_exists_clause(ri))
+		if (sh->elem == NULL && sift_agg_exists_join(root, &trial, ri) && sift_agg_exists_main_unique(root, &trial))
 		{
-			if (sh->elem == NULL && sift_agg_exists_join(root, &trial, ri) && sift_agg_exists_main_unique(root, &trial))
-			{
-				*sh = trial;
-				sh->sub_qual = ri;
-			}
-			else if (sh->elem != NULL && !sh->semi && sift_agg_exists_test_dim(root, &trial, ri))
-				*sh = trial;
+			*sh = trial;
+			sh->sub_qual = ri;
 		}
+		else if (sh->elem != NULL && !sh->semi && sift_agg_exists_test_dim(root, &trial, ri))
+			*sh = trial;
 	}
 	if (sh->sub_qual != NULL)
 	{
@@ -608,7 +606,7 @@ join_clauses(PlannerInfo *root, Relids base, SiftAggJoinShape *sh)
 	{
 		foreach_node(RestrictInfo, ri, sh->fact->baserestrictinfo)
 			if (!ri->pseudoconstant && sift_agg_exists_test_dim_of(sh->test_dims, ri) == NULL &&
-				!sift_agg_exists_clause(ri) && agg_planned_qual_may_raise(root, (Node *) ri->clause))
+				sift_agg_exists_subplan(ri->clause) == NULL && agg_planned_qual_may_raise(root, (Node *) ri->clause))
 				return false;
 	}
 	return true;
@@ -939,7 +937,7 @@ static bool
 has_exists_clause(const RelOptInfo *rel)
 {
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
-		if (sift_agg_exists_clause(ri))
+		if (sift_agg_exists_subplan(ri->clause) != NULL)
 			return true;
 	return false;
 }

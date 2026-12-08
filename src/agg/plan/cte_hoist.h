@@ -17,8 +17,8 @@ extern List *sift_cte_ancestors(const Query *top, const Query *target);
 extern List *sift_cte_parents_top_first(const List *ancestors);
 
 /*
- * Check whether the dependencies of a shared CTE body that raise are only inlined CTEs whose raising parts are hoistable uncorrelated ANY_SUBLINKs in WHERE,
- * adding those inlined CTE bodies to *eval_safe and setting *force_where_raises when any hoisted sub-select may raise.
+ * Accept raising WHERE clauses of plain inlined dependencies on non-nullable paths. Add the checked
+ * bodies to *eval_safe and carry their raising predicates into the shared CTE reader proof.
  */
 extern bool sift_cte_prepare_safe_queries(const Query *top, const Query *owner, const Query *body, const List *deps,
 										  bool raises_below, const List *safe_queries,

@@ -299,7 +299,7 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 
 	foreach_node(RestrictInfo, ri, rel->baserestrictinfo)
 	{
-		TestCand   *c = ri->pseudoconstant ? NULL : cand_of(root, (Node *) ri->clause, table, ri, aggrel, test_dims);
+		TestCand   *c = ri->pseudoconstant ? NULL : cand_of(root, (Node *) sift_agg_guarded_qual(root, rel, ri), table, ri, aggrel, test_dims);
 
 		if (c != NULL)
 			cands = lappend(cands, c);
@@ -312,7 +312,7 @@ collect_cands(PlannerInfo *root, RelOptInfo *rel, RelOptInfo *out, GroupPathExtr
 		if (td->ri->is_pushed_down && !td->ri->is_clone && bms_is_empty(td->ri->outer_relids) &&
 			!list_member_ptr(rel->baserestrictinfo, td->ri))
 		{
-			TestCand   *c = cand_of(root, (Node *) td->ri->clause, table, td->ri, aggrel, test_dims);
+			TestCand   *c = cand_of(root, (const Node *) td->sp, table, td->ri, aggrel, test_dims);
 
 			if (c != NULL)
 				cands = lappend(cands, c);
@@ -529,8 +529,7 @@ build_exists(AggPlan *p, SiftAggTestStreams *st, TestBuilt *b)
 
 	if (c->td != NULL)
 	{
-		if (p->ops->jsonb == NULL || (!p->ops->jsonb->exact_values && b->test.joined) ||
-			!sift_agg_unnest_array_ok(p->root, p->rel, c->td->rte.array))
+		if (p->ops->jsonb == NULL || !sift_agg_unnest_array_ok(p->root, p->rel, c->td->rte.array))
 			return false;
 		b->elem_rel = c->td->elem_rel;
 		b->test.dim = c->td->dim;

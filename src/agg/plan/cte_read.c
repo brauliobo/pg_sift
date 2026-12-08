@@ -939,9 +939,10 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 		*full_join_order_needed |= rw.full_join_order_needed;
 	if (ok && mat_barriers_out != NULL && !rw.quiet_body)
 	{
-		foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
-			if (source->ctematerialized == CTEMaterializeDefault)
-				rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
+		if (!rw.only_hoist_where)
+			foreach_ptr(CommonTableExpr, source, rw.fold_inputs)
+				if (source->ctematerialized == CTEMaterializeDefault)
+					rw.mat_barriers = list_append_unique_ptr(rw.mat_barriers, source);
 		*mat_barriers_out = rw.mat_barriers;
 	}
 	else

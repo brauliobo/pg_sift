@@ -17,6 +17,7 @@ extern Expr *sift_agg_implied_qual(PlannerInfo *root, Expr *clause);
 /* a IS DISTINCT FROM a constant as the tests a clause of the scan says (agg/plan/prednorm.c) */
 extern Expr *sift_agg_distinct_tests(const DistinctExpr *d);
 extern bool sift_agg_index_complete(const struct AggPlan *p);
+extern Expr *sift_agg_guarded_qual(PlannerInfo *root, const RelOptInfo *rel, const RestrictInfo *ri);
 extern bool sift_agg_compile_quals(struct AggPlan *p);
 /* plan_tid.c: a WHERE clause that bounds ctid by a constant TID narrows the TID range of the spec; false: not one */
 extern bool sift_agg_tid_qual(struct AggPlan *p, const RestrictInfo *ri);
