@@ -36,43 +36,58 @@ restandby() {
 }
 standby || bail "the standby did not start"
 
-sql lp "CREATE EXTENSION pg_sift; CREATE TABLE replay_col (grp int, v bigint); CREATE INDEX replay_col_ix ON replay_col USING sift_col (grp, v)" || bail "create reindex fixture"
+sql lp "CREATE EXTENSION pg_sift;
+	CREATE TABLE replay_col (grp int, v bigint);
+	CREATE INDEX replay_col_ix ON replay_col USING sift_col (grp, v);
+	INSERT INTO replay_col VALUES (1, 3);
+	CREATE TABLE replay_bm25 (body text, v int);
+	CREATE INDEX replay_bm25_ix ON replay_bm25 USING sift (body);
+	INSERT INTO replay_bm25 VALUES ('sample text', 3);
+	CREATE TABLE replay_table (v int) USING sift_table;
+	CREATE INDEX replay_table_ix ON replay_table (v);
+	INSERT INTO replay_table VALUES (3)" || bail "create index retirement fixtures"
 sql ls "ALTER SYSTEM SET max_standby_streaming_delay = '-1'" "SELECT pg_reload_conf()" >/dev/null
 standby_setting ls max_standby_streaming_delay -1 || bail "set the standby replay delay"
-reindex_replay() {
+retirement_replay() {
 	local state
-	state=$(sql ls "SELECT CASE WHEN EXISTS (SELECT FROM pg_locks WHERE relation = '$reindex_heap'::regclass AND mode = 'AccessExclusiveLock' AND NOT granted)
-		THEN 'waiting' WHEN pg_last_wal_replay_lsn() >= '$reindex_lsn' THEN 'replayed' END")
-	[[ -z $state ]] || { reindex_state=$state; return 0; }
+	state=$(sql ls "SELECT CASE WHEN EXISTS (SELECT FROM pg_locks WHERE relation = '$heap'::regclass AND mode = 'AccessExclusiveLock' AND NOT granted)
+		THEN 'waiting' WHEN pg_last_wal_replay_lsn() >= '$retirement_lsn' THEN 'replayed' END")
+	[[ -z $state ]] || { retirement_state=$state; return 0; }
 	return 1
 }
-reindex_waits_for_heap() {
-	local reindex_heap=$1 index=$2 index_oid reindex_lsn reindex_state
+retirement_waits_for_heap() {
+	local heap=$1 index=$2 command=$3 index_oid retirement_lsn retirement_state
 	index_oid=$(sql lp "SELECT '$index'::regclass::oid") || bail "get the retiring index OID"
-	catchup lp ls || bail "the standby did not replay the reindex fixture"
-	tap_tx_hold ls reindex "BEGIN; LOCK TABLE $reindex_heap IN ACCESS SHARE MODE"
-	sql lp "REINDEX INDEX CONCURRENTLY $index" || bail "reindex on the primary"
-	reindex_lsn=$(sql lp 'SELECT pg_current_wal_insert_lsn()')
-	wait_for reindex_replay 60 || bail "the standby did not reach the reindex"
-	check "$index retirement on the standby waits for readers of the heap" test "$reindex_state" = waiting
-	check "$index retirement locks the heap before the index" test "$(sql ls "
+	catchup lp ls || bail "the standby did not replay the retirement fixture"
+	tap_tx_hold ls retirement "BEGIN; LOCK TABLE $heap IN ACCESS SHARE MODE"
+	sql lp "$command $index" || bail "$command on the primary"
+	retirement_lsn=$(sql lp 'SELECT pg_current_wal_insert_lsn()')
+	wait_for retirement_replay 60 || bail "the standby did not reach the index retirement"
+	check "$command $index waits for readers of the standby heap" test "$retirement_state" = waiting
+	check "$command $index locks the standby heap before the index" test "$(sql ls "
 		SELECT count(*) FROM pg_locks WHERE relation = $index_oid AND mode = 'AccessExclusiveLock'")" = 0
-	tap_tx_release reindex
-	catchup lp ls || bail "the standby did not finish replaying the reindex"
+	tap_tx_release retirement
+	catchup lp ls || bail "the standby did not finish replaying the index retirement"
 }
-reindex_waits_for_heap replay_col replay_col_ix
+for fixture in replay_col replay_bm25 replay_table; do
+	retirement_waits_for_heap "$fixture" "${fixture}_ix" 'REINDEX INDEX CONCURRENTLY'
+	retirement_waits_for_heap "$fixture" "${fixture}_ix" 'DROP INDEX CONCURRENTLY'
+	check "the standby reads $fixture after dropping its index" test "$(sql ls "SELECT sum(v) FROM $fixture")" = 3
+done
 sql lp "CREATE TABLE replay_pairs (member int, tenant int, PRIMARY KEY (member, tenant));
+	CREATE INDEX replay_pairs_tenant_ix ON replay_pairs (tenant);
 	CREATE TABLE replay_facts (id int, member int, at date, amount int);
 	CREATE INDEX replay_scope_ix ON replay_facts USING sift_col (id, member, at, amount)
 		WITH (scope = 'tenant: member -> replay_pairs(member, tenant)');
 	INSERT INTO replay_pairs VALUES (1, 2);
-	INSERT INTO replay_facts VALUES (1, 1, '2026-01-01', 3)" || bail "create scope reindex fixture"
-reindex_waits_for_heap replay_pairs replay_pairs_pkey
+	INSERT INTO replay_facts VALUES (1, 1, '2026-01-01', 3)" || bail "create scope retirement fixture"
+retirement_waits_for_heap replay_pairs replay_pairs_pkey 'REINDEX INDEX CONCURRENTLY'
+retirement_waits_for_heap replay_pairs replay_pairs_tenant_ix 'DROP INDEX CONCURRENTLY'
 check "the scope join reads correctly after standby btree retirement" test "$(sql ls "
 	SELECT sum(amount) FROM replay_facts JOIN replay_pairs USING (member) WHERE tenant = 2")" = 3
 sql ls "ALTER SYSTEM RESET max_standby_streaming_delay" "SELECT pg_reload_conf()" >/dev/null
 standby_setting ls max_standby_streaming_delay 5s || bail "restore the standby replay delay"
-sql lp "DROP TABLE replay_facts, replay_pairs, replay_col" || bail "drop reindex fixture"
+sql lp "DROP TABLE replay_facts, replay_pairs, replay_col, replay_bm25, replay_table" || bail "drop index retirement fixtures"
 
 export -f $(compgen -A function)
 export TAPDIR TAP_SCRIPTS SIFT_PORT LS_LEAKS=$TAPDIR/ls.leaks

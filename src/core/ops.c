@@ -248,7 +248,7 @@ btree_target_has_col_dependents(Oid heapoid, Oid indexoid)
 }
 
 static bool
-reindex_needs_standby_fence(Oid heapoid, Oid indexoid, const SiftCatalog *cat)
+index_needs_standby_fence(Oid heapoid, Oid indexoid, const SiftCatalog *cat)
 {
 	Oid			am = sift_relid_relam(indexoid);
 
@@ -258,7 +258,7 @@ reindex_needs_standby_fence(Oid heapoid, Oid indexoid, const SiftCatalog *cat)
 }
 
 static bool
-reindex_retired_index(Relation indexes, Oid heapoid, TransactionId xid, const SiftCatalog *cat)
+index_retired_in_xact(Relation indexes, Oid heapoid, TransactionId xid, const SiftCatalog *cat)
 {
 	ScanKeyData key;
 	SysScanDesc scan;
@@ -272,7 +272,7 @@ reindex_retired_index(Relation indexes, Oid heapoid, TransactionId xid, const Si
 		Form_pg_index idx = (Form_pg_index) GETSTRUCT(tuple);
 
 		if (!idx->indislive && TransactionIdEquals(HeapTupleHeaderGetXmin(tuple->t_data), xid) &&
-			(found = reindex_needs_standby_fence(heapoid, idx->indexrelid, cat)))
+			(found = index_needs_standby_fence(heapoid, idx->indexrelid, cat)))
 			break;
 	}
 	systable_endscan(scan);
@@ -281,7 +281,7 @@ reindex_retired_index(Relation indexes, Oid heapoid, TransactionId xid, const Si
 
 /* Drain standby readers before the dead-index invalidation, one transaction before PostgreSQL logs the index deletion lock. */
 static void
-reindex_standby_xact(XactEvent event, void *arg)
+index_retirement_xact(XactEvent event, void *arg)
 {
 	TransactionId xid = GetTopTransactionIdIfAny();
 	SharedInvalidationMessage *msgs;
@@ -302,7 +302,7 @@ reindex_standby_xact(XactEvent event, void *arg)
 		cat = sift_catalog();
 		indexes = table_open(IndexRelationId, AccessShareLock);
 		foreach_oid(heapoid, heaps)
-			if (reindex_retired_index(indexes, heapoid, xid, cat))
+			if (index_retired_in_xact(indexes, heapoid, xid, cat))
 				LogAccessExclusiveLock(MyDatabaseId, heapoid);
 		table_close(indexes, AccessShareLock);
 		list_free(heaps);
@@ -312,9 +312,9 @@ reindex_standby_xact(XactEvent event, void *arg)
 }
 
 void
-sift_reindex_standby_begin(void)
+sift_index_retirement_begin(void)
 {
-	sift_xact_keep_for_statement(reindex_standby_xact);
+	sift_xact_keep_for_statement(index_retirement_xact);
 }
 
 typedef struct XactFile
@@ -527,9 +527,9 @@ sift_ops_init(void)
 							PGC_SUSET, GUC_UNIT_MS, NULL, NULL, NULL);
 	prev_object_access_hook = object_access_hook;
 	object_access_hook = sift_object_access;
-	sift_xact_callback(reindex_standby_xact, NULL);
+	sift_xact_callback(index_retirement_xact, NULL);
 	if (IsTransactionState())
-		sift_reindex_standby_begin();
+		sift_index_retirement_begin();
 	sift_xact_callback(forget_deleted_files, NULL);
 	sift_subxact_callback(forget_subxact_files, NULL);
 	sift_col_track_init();

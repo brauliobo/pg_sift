@@ -473,12 +473,13 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	List	   *relids = statement_tables(parse, &lock, &named);
 	int			workers = sift_vacuum_parallel_workers;
 	bool		outer = rewriting;
-	bool		concurrent = reindex_concurrently(parse);
+	bool		reindex = reindex_concurrently(parse);
+	DropStmt   *drop = IsA(parse, DropStmt) ? castNode(DropStmt, parse) : NULL;
 	List	   *formats = formats_of(relids);
-	List	   *rebuilt = named_indexes(concurrent);
+	List	   *rebuilt = named_indexes(reindex);
 
-	if (concurrent)
-		sift_reindex_standby_begin();
+	if (reindex || (drop != NULL && drop->concurrent && drop->removeType == OBJECT_INDEX))
+		sift_index_retirement_begin();
 	check_brin_guard(parse);
 	check_lookup_types(parse, named, lock);
 	each_table(relids, formats, named, parse, call_before);

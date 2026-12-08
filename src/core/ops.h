@@ -59,7 +59,7 @@ extern SiftShrinkBlock sift_f2_shrink_block(uint16 blocked_cuts, uint64 quaranti
 /* What the cut of an index left behind goes to its metapage (sift.col_shrink_history): why blocks stay (none: the blocks that are free but not reusable yet are the snapshot's) and, when shrunk, that the file was cut now */
 extern bool sift_maintain_f2(Oid relid, const char *what, bool force, int32 *promoted, int32 *merged);
 
-extern void sift_reindex_standby_begin(void);
+extern void sift_index_retirement_begin(void);
 extern void sift_ops_init(void);
 
 #endif							/* SIFT_OPS_H */
