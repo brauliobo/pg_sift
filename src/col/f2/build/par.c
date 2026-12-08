@@ -88,6 +88,7 @@ typedef struct F2BuildShared
 #ifdef SIFT_TESTING
 	SiftF2StageStats stage_stats;
 	pg_atomic_uint32 parts_written;
+	int			worker_entity_batches;
 #endif
 } F2BuildShared;
 
@@ -107,6 +108,9 @@ add_counts(F2BuildShared *sh, double reltuples, uint64 indexed, int parts_writte
 	SpinLockAcquire(&sh->mutex);
 	sh->reltuples += reltuples;
 	sh->indexed += indexed;
+#ifdef SIFT_TESTING
+	sh->worker_entity_batches = Max(sh->worker_entity_batches, sift_test_derived_entity_batches);
+#endif
 	SpinLockRelease(&sh->mutex);
 #ifdef SIFT_TESTING
 	if (parts_written > 0)
@@ -398,6 +402,7 @@ lead(F2BuildShared *sh, SiftParLeader *ldr, SiftParMember *phase, Relation heap,
 	res->heap_tuples = reltuples + sh->reltuples;
 	res->index_tuples = sh->indexed;
 #ifdef SIFT_TESTING
+	sift_test_derived_entity_batches = sh->worker_entity_batches;
 	sift_f2_build_set_stats(&sh->stage_stats, sh->range_count,
 							(int32) pg_atomic_read_u32(&sh->parts_written) + sift_f2_build_parts_written(leader), np - 1);
 #endif
@@ -523,6 +528,7 @@ sift_f2_build_worker(dsm_segment *seg, shm_toc *toc)
 	{
 		bs->derived.snapshot = w.snapshot;
 		bs->derived.stamps = sh->derived_stamps;
+		bs->derived.cx = cx;
 	}
 	PG_TRY();
 	{

@@ -2,30 +2,46 @@
 
 #ifdef SIFT_TESTING
 
+#include "col/f2/lookup/build.h"
 #include "col/f2/lookup/sec.h"
 #include "col/f2/test_int.h"
 
 PG_FUNCTION_INFO_V1(sift_test_derived_list);
 PG_FUNCTION_INFO_V1(sift_test_derived_list_cubes);
+PG_FUNCTION_INFO_V1(sift_test_worker_entity_batches);
+
+Datum
+sift_test_worker_entity_batches(PG_FUNCTION_ARGS)
+{
+	PG_RETURN_INT32(sift_test_derived_entity_batches);
+}
 
 static void
-report_part(Relation rel, SiftPart *part, ReturnSetInfo *rsi)
+report_part(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired)
 {
 	SiftDerivedListPart *dl = sift_derived_list_open(rel, part);
 	SiftPreaggPart *pa;
-	const SiftPartDict *dict;
+	const SiftPartDict *dict[2];
+	const int	ndims = paired ? 2 : 1;
 	bool		current;
 
 	if (!dl)
 		return;
+	if (ndims > dl->hdr.n_out)
+	{
+		sift_derived_list_close(dl);
+		return;
+	}
 	pa = dl->preagg;
-	dict = sift_derived_list_dict(dl, 0);
+	for (int i = 0; i < ndims; i++)
+		dict[i] = sift_derived_list_dict(dl, i);
 	current = sift_derived_list_mvcc_ok(dl, GetActiveSnapshot());
 	for (int k = 0; k < pa->hdr.ncubes; k++)
 	{
 		const SiftPreaggCubeDesc *cd = &pa->cube[k];
 
-		if (cd->ndims != 1 || cd->dim_leaf[0] != SIFT_DERIVED_LEAF(0))
+		if (cd->ndims != ndims || cd->dim_leaf[0] != SIFT_DERIVED_LEAF(0) ||
+			(paired && cd->dim_leaf[1] != SIFT_DERIVED_LEAF(1)))
 			continue;
 		for (uint32 g = 0; g < pa->hdr.ngranules; g++)
 		{
@@ -37,14 +53,18 @@ report_part(Relation rel, SiftPart *part, ReturnSetInfo *rsi)
 				const SiftPreaggGroupHdr *gh = (const SiftPreaggGroupHdr *) ((char *) gran.cells + (uint64) i * sift_pag_cell_size(cd));
 				const SiftPreaggMeasure *m = cd->bin_meas ? sift_pag_fact_meas(cd, gh, cd->bin_meas - 1) : NULL;
 				const SiftPreaggBins *bins = cd->bin_meas ? sift_pag_fact_bins(cd, gh) : NULL;
-				Datum		v[6] = {0};
-				bool		n[6] = {gh->dim_null_mask != 0, false, m == NULL, bins == NULL, false, false};
+				Datum		v[7] = {0};
+				bool		n[7] = {false, false, m == NULL, bins == NULL, false, false, true};
 
-				if (!n[0])
+				for (int d = 0; d < ndims; d++)
 				{
-					uint32		code = gh->keys[0];
+					int			col = d == 0 ? 0 : 6;
+					uint32		code = gh->keys[d];
 
-					v[0] = PointerGetDatum(cstring_to_text_with_len(dict->bytes + dict->off[code], dict->off[code + 1] - dict->off[code]));
+					n[col] = (gh->dim_null_mask & (1 << d)) != 0;
+					if (!n[col])
+						v[col] = PointerGetDatum(cstring_to_text_with_len(dict[d]->bytes + dict[d]->off[code],
+																		dict[d]->off[code + 1] - dict[d]->off[code]));
 				}
 				v[1] = Int64GetDatum(*sift_pag_fact_count(cd, gh));
 				if (m)
@@ -68,7 +88,7 @@ report_part(Relation rel, SiftPart *part, ReturnSetInfo *rsi)
 }
 
 static void
-report_cubes(Relation rel, SiftPart *part, ReturnSetInfo *rsi)
+report_cubes(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired)
 {
 	SiftDerivedListPart *dl = sift_derived_list_open(rel, part);
 	const SiftSecDirEntry *sec = sift_part_section(part, SEC_DERIVED_LIST);
@@ -104,7 +124,7 @@ report_cubes(Relation rel, SiftPart *part, ReturnSetInfo *rsi)
 }
 
 static Datum
-report_parts(FunctionCallInfo fcinfo, void (*report)(Relation rel, SiftPart *part, ReturnSetInfo *rsi))
+report_parts(FunctionCallInfo fcinfo, void (*report)(Relation rel, SiftPart *part, ReturnSetInfo *rsi, bool paired), bool paired)
 {
 	Relation	rel = f2t_open_index(fcinfo, AccessShareLock);
 	ReturnSetInfo *rsi = f2t_srf_begin(fcinfo);
@@ -116,7 +136,7 @@ report_parts(FunctionCallInfo fcinfo, void (*report)(Relation rel, SiftPart *par
 		SiftPartDesc *pd = sift_manifest_read_parts(rel, &mr.entries[i], &np);
 
 		for (int k = 0; k < np; k++)
-			report(rel, sift_part_open(rel, pd[k].header_blk, pd[k].part_gen, (uint32) mr.entries[i].part_id), rsi);
+			report(rel, sift_part_open(rel, pd[k].header_blk, pd[k].part_gen, (uint32) mr.entries[i].part_id), rsi, paired);
 	}
 	index_close(rel, NoLock);
 	return (Datum) 0;
@@ -125,13 +145,13 @@ report_parts(FunctionCallInfo fcinfo, void (*report)(Relation rel, SiftPart *par
 Datum
 sift_test_derived_list(PG_FUNCTION_ARGS)
 {
-	return report_parts(fcinfo, report_part);
+	return report_parts(fcinfo, report_part, PG_NARGS() > 1 && PG_GETARG_BOOL(1));
 }
 
 Datum
 sift_test_derived_list_cubes(PG_FUNCTION_ARGS)
 {
-	return report_parts(fcinfo, report_cubes);
+	return report_parts(fcinfo, report_cubes, false);
 }
 
 #endif

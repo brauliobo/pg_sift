@@ -342,3 +342,4 @@ FOLD_WIN_MAX_PATCHES	bounded granule-window patch batch size (2048 in table/f2/c
 STREAM_MAX_AGGS	Inline accumulator slots per streamed arm. Wider arms use the ordinary two-level executor.
 STREAM_MAX_CELLS	Linear scratch slots per arm for one fact. Wider facts use the ordinary two-level executor.
 TWO_SCOPE_MAX_DIM_FILTERS	maximum compiled scope dimension filters (16 in col/f2/agg/two_scope/int.h) for two-level scope summary execution; queries with more fall back to two_preagg with identical results
+DERIVED_LOOKUP_MAX_KEYS	maximum leading B-tree key columns (8 in col/f2/lookup/cache.h) matched into ScanKeys during derived-list lookup probes; trailing keys and WHERE quals still filter every returned tuple

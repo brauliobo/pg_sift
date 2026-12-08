@@ -347,8 +347,8 @@ owner_predicate_cb(void *arg)
 	p->qual = owner_predicate(p->index, p->lookup, p->text, NULL);
 }
 
-static bool
-predicate_err_fall_back(int code)
+bool
+sift_list_lookup_prepare_error(int code)
 {
 	const int	category = ERRCODE_TO_CATEGORY(code);
 
@@ -374,7 +374,7 @@ sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, Li
 		}
 		SIFT_PG_CATCH_QUIET();
 		{
-			if (!predicate_err_fall_back(geterrcode()))
+			if (!sift_list_lookup_prepare_error(geterrcode()))
 				PG_RE_THROW();
 			FlushErrorState();
 			return false;
@@ -388,7 +388,7 @@ sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, Li
 		*qual = p.qual;
 		return true;
 	}
-	if (!predicate_err_fall_back(e->sqlerrcode))
+	if (!sift_list_lookup_prepare_error(e->sqlerrcode))
 		ReThrowError(e);
 	FreeErrorData(e);
 	return false;

@@ -131,6 +131,7 @@ TESTING_REGRESS += col/leaf_stats
 TESTING_REGRESS += col/limits_f1_boundary
 TESTING_REGRESS += col/limits_f2_boundary
 TESTING_REGRESS += col/list_dir
+TESTING_REGRESS += col/list_lookup_scale
 TESTING_REGRESS += col/list_lookup_section
 TESTING_REGRESS += col/list_test_once
 TESTING_REGRESS += col/live_repair

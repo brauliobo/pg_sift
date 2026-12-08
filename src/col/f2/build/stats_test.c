@@ -9,6 +9,7 @@
 
 #include "col/f2/build/par.h"
 #include "col/f2/build/stage.h"
+#include "col/f2/lookup/build.h"
 #include "core/host.h"
 
 typedef struct BuildStats
@@ -32,12 +33,14 @@ typedef struct BuildStats
 static BuildStats last_build_stats;
 
 SiftF2StageStats *sift_f2_stage_stats_cur = NULL;
+int			sift_test_derived_entity_batches = 0;
 
 void
 sift_f2_build_stats_reset(void)
 {
 	memset(&last_build_stats, 0, sizeof(last_build_stats));
 	sift_f2_stage_stats_cur = NULL;
+	sift_test_derived_entity_batches = 0;
 }
 
 void

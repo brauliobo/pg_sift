@@ -748,6 +748,7 @@ sift_f2_build_end(SiftF2Build *bs)
 {
 	Size		freed = bs->budget;
 
+	sift_derived_list_view_end(&bs->derived);
 	sift_f2_build_stage_end(bs);
 	if (bs->rb != NULL)
 	{
@@ -837,6 +838,8 @@ serial_end(SiftF2Build *bs, Oid outer, bool unwind)
 {
 	if (bs != NULL)
 	{
+		if (unwind)
+			sift_derived_list_view_end(&bs->derived);
 		sift_f2_build_abort_ranged(bs);
 		sift_f2_build_drop(bs, unwind);
 	}
@@ -933,8 +936,6 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 	res->index_tuples += bs->rows;
 	tiny = bs->tiny;
 	fused = bs->scopes_fused;
-	if (bs->derived.snapshot)
-		UnregisterSnapshot(bs->derived.snapshot);
 	sift_f2_build_end(bs);
 	if (sift_f2_scoped(index) && !IsBinaryUpgrade && sift_f2_scope_pending(index, fused) &&
 		(!info->ii_Concurrent || sift_f2_scope_prebuildable(index)))
