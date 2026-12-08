@@ -64,7 +64,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
-	bool		evaluate_all, inline_dimension;
+	bool		evaluate_all, inline_dimension, where_float_fold;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
@@ -126,7 +126,7 @@ reader_takes_cols(const Query *q, Index rti, bool all, const Bitmapset *used, co
 	return res;
 }
 
-typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool quiet_args; bool raises; } StripAggCx;
+typedef struct StripAggCx { Query *q; bool rest_only; bool float_fold; bool raises; } StripAggCx;
 
 /* Replace level-0 Aggrefs with NULL constants of their type after checking the Aggref itself and its sort/distinct/args/filter for raising expressions. */
 static Node *
@@ -138,7 +138,7 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 	{
 		const Aggref *a = (const Aggref *) n;
 
-		if (!(cx->float_fold && sift_cte_float_agg_ok(a, cx->q, cx->quiet_args)) &&
+		if (!(cx->float_fold && sift_cte_float_agg_ok(a, cx->q, false)) &&
 			((!cx->rest_only && agg_aggref_raises(a)) ||
 			 agg_query_expr_may_raise(cx->q, (Node *) list_make3(a->aggdirectargs, a->args, a->aggfilter))))
 			cx->raises = true;
@@ -149,13 +149,12 @@ strip_aggs_mutator(Node *n, StripAggCx *cx)
 
 /* True if query level q has a raising expression of its own (other than plain Aggrefs over quiet inputs and child subqueries/CTEs). */
 static bool
-query_own_raises(const Query *q, bool rest_covered, bool uncond, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
+query_own_raises(const Query *q, bool rest_covered, bool skip_tlist, bool *pre_scan_raises, const ReadWalk *rw)
 {
 	Query	   *chk = copyObject(unconstify(Query *, q));
 	Query		no_quals;
 	const bool	rest_only = rw->raising == NULL && rw->rest_raises && !rw->where_raises;
-	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.quiet_args = rw->where_raises,
-		.float_fold = (rest_only || rest_covered) && (!rw->where_raises || (uncond && q->havingQual == NULL))};
+	StripAggCx	cx = {.q = chk,.rest_only = rest_only,.float_fold = !rw->where_raises && (rest_only || rest_covered)};
 	List	   *other;
 
 	sift_agg_strip_checked_jsonb_srfs(chk, list_copy_tail(rw->stack, 1), rw->owner, rw->body, rw->name);
@@ -794,7 +793,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		all_qbar &= !sw.reads;
 		own_raises = !list_member_ptr(rw->safe_queries, q) &&
 			query_own_raises(f, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
-							 uncond, skip_tlist && !sw.reads, &pre_scan_raises, rw);
+							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
 		if (own_raises)
 		{
 			List	   *outer = list_copy_tail(rw->stack, 1);
@@ -812,13 +811,16 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 			const bool	plain_mat_reader = !reads && no_where_conds && list_length(local_mat_deps) == 1 &&
 				list_length(f->jointree->fromlist) == 1 && IsA(linitial(f->jointree->fromlist), RangeTblRef);
 
+			bool		where_float_fold = false;
+
 			if (((reads && (rw->quiet_body || where_only)) || (where_only && plain_mat_reader)) &&
 				sift_cte_quiet_own_raises_ok(q, f, uncond, rw->where_raises, read_reach_rtis,
 													  all_read_rtis, rw->inline_dimension, rw->stack, rw->parents_top_first, rw->owner,
 													  rw->body, rw->name, rw->safe_queries,
-													  &rw->fence_rtes, &rw->deferred_fence_rtes))
+													  &rw->fence_rtes, &rw->deferred_fence_rtes, &where_float_fold))
 			{
-				if (plain_mat_reader)
+				rw->where_float_fold |= where_float_fold;
+				if (plain_mat_reader && where_float_fold)
 					rw->fold_inputs = list_append_unique_ptr(rw->fold_inputs, linitial(local_mat_deps));
 			}
 			else if (rw->quiet_body && reads && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar)))
@@ -903,7 +905,8 @@ try_readers(Query *top, const CommonTableExpr *cte, ReadWalk rw, bool *serial_ap
 
 	rw.visited = hash_create("sift cte visited cache", 64, &vctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
 	walk_level(top, true, NULL, true, true, &rw, &any_raises, &any_reads, &any_bar, &any_qbar, &any_uncond_reach, NULL);
-	ok = !rw.aborted && !rw.other_raises &&
+	/* Ordinary readers must preserve the materialized CTE's streaming error order. */
+	ok = !rw.aborted && !rw.other_raises && (!rw.where_float_fold || rw.fold_inputs != NIL) &&
 		(rw.quiet_body ||
 		 (rw.readers == cte->cterefcount &&
 		  (!rw.where_raises || rw.where_covered) && (!rw.rest_raises || (rw.rest_whole && rw.rest_uncond)) &&

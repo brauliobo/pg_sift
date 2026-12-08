@@ -301,17 +301,19 @@ SELECT c.* FROM cte_queries q, LATERAL check_case(q.id, q.q) c WHERE q.id = '4B-
 COMMIT;
 SELECT c.* FROM cte_queries q, LATERAL check_case(q.id, q.q) c WHERE q.id <> '4B-3A_cte_score_10' ORDER BY c.id;
 
--- 2b. Soundness guardrail: avg(float8) can overflow 22003, so base_facts stays materialized when WHERE raises
+-- 2b. Quiet avg(float8) arguments permit inlining under raising filters. Raising arguments keep the CTE.
 BEGIN;
 SET LOCAL enable_bitmapscan = off;
 SET LOCAL enable_indexscan = off;
-SELECT '4B-3A_f8_guard' AS tc,
-       has_cte_scan((SELECT replace(q, 'max(', 'avg(') FROM cte_queries WHERE id = '4B-3A_cte_score_10'), 'base_facts') AS keeps_cte,
-       (SELECT parity_ok FROM check_case('4B-3A_f8_parity', (SELECT replace(q, 'max(', 'avg(') FROM cte_queries WHERE id = '4B-3A_cte_score_10'))) AS parity_ok;
+SELECT left(id, 5) || '_f8_' || variant AS tc,
+       has_cte_scan(avg_query, 'base_facts') AS keeps_cte,
+       (SELECT parity_ok FROM check_case(id, avg_query)) AS parity_ok
+FROM cte_queries
+CROSS JOIN (VALUES ('inline', 'avg(o.score)'), ('guard', 'avg(o.score + o.score)')) AS args(variant, arg)
+CROSS JOIN LATERAL (SELECT replace(replace(q, 'max(', 'avg('), 'avg(o.score)', arg) AS avg_query) AS avg
+WHERE id IN ('4B-3A_cte_score_10', '4B-3C_cte_mapped_cat')
+ORDER BY tc;
 COMMIT;
-SELECT '4B-3C_f8_guard' AS tc,
-       has_cte_scan((SELECT replace(q, 'max(', 'avg(') FROM cte_queries WHERE id = '4B-3C_cte_mapped_cat'), 'base_facts') AS keeps_cte,
-       (SELECT parity_ok FROM check_case('4B-3C_f8_parity', (SELECT replace(q, 'max(', 'avg(') FROM cte_queries WHERE id = '4B-3C_cte_mapped_cat'))) AS parity_ok;
 
 -- 3. Soundness & error-parity checks
 BEGIN;

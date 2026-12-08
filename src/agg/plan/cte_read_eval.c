@@ -295,7 +295,7 @@ sift_cte_float_agg_ok(const Aggref *a, Query *q, bool quiet_args)
 		(quiet_args ? !agg_query_expr_may_raise(q, args) : float_arith_node_ok(args, q));
 }
 
-typedef struct StripFloatAggCx { Query *q; bool quiet_args; } StripFloatAggCx;
+typedef struct StripFloatAggCx { Query *q; bool quiet_args; bool stripped; } StripFloatAggCx;
 
 static Node *
 strip_safe_aggs(Node *n, StripFloatAggCx *cx)
@@ -304,7 +304,10 @@ strip_safe_aggs(Node *n, StripFloatAggCx *cx)
 		return NULL;
 	if (IsA(n, Aggref) && ((const Aggref *) n)->agglevelsup == 0 &&
 		sift_cte_float_agg_ok((const Aggref *) n, cx->q, cx->quiet_args))
+	{
+		cx->stripped = true;
 		return (Node *) makeNullConst(((const Aggref *) n)->aggtype, -1, InvalidOid);
+	}
 	return expression_tree_mutator(n, strip_safe_aggs, cx);
 }
 
@@ -724,7 +727,7 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 							 const Bitmapset *uncond_reach_rtis, const Bitmapset *all_read_rtis,
 							 bool inline_dimension, const List *stack, const List *parents_top_first, const Query *owner,
 							 const Query *body, const char *name, const List *safe_queries,
-							 List **fence_rtes, List **deferred_fence_rtes)
+							 List **fence_rtes, List **deferred_fence_rtes, bool *where_float_fold)
 {
 	Query	   *chk;
 	Query		no_quals;
@@ -743,10 +746,12 @@ sift_cte_quiet_own_raises_ok(const Query *q, const Query *f, bool uncond, bool w
 	sift_cte_strip_sublinks((Node *) chk, true);
 	if (!where_raises || uncond)
 	{
-		StripFloatAggCx cx = {chk, where_raises};
+		StripFloatAggCx cx = {.q = chk,.quiet_args = where_raises};
 
 		chk->targetList = (List *) strip_safe_aggs((Node *) chk->targetList, &cx);
-		if (!where_raises)
+		if (where_raises)
+			*where_float_fold = cx.stripped;
+		else
 			chk->havingQual = strip_safe_aggs(chk->havingQual, &cx);
 	}
 	no_quals = *chk;
