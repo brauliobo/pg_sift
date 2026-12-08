@@ -1,5 +1,6 @@
 SET client_min_messages = warning;
 SET max_parallel_workers_per_gather = 0;
+SET sift.test_create_format1 = off;
 SET sift.agg_force = on;
 SET seq_page_cost = 1000;
 SET random_page_cost = 1000;
@@ -8,7 +9,7 @@ SET random_page_cost = 1000;
 SELECT format(
   'CREATE TABLE qcap USING sift_table AS SELECT g AS k, g %% 7 AS v, %s FROM generate_series(1, 2000) g',
   string_agg(format('(g %% %s)::int AS c%s', i + 13, i), ', ' ORDER BY i)
-) FROM generate_series(1, 65) i \gexec
+) FROM generate_series(1, 257) i \gexec
 VACUUM (FREEZE, ANALYZE) qcap;
 
 WITH cases AS (
@@ -22,7 +23,7 @@ WITH cases AS (
     string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 14) i
   UNION ALL
   SELECT 'columns', 'SELECT count(*) FROM qcap WHERE ' ||
-    string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 65) i
+    string_agg(format('c%s >= v', i), ' AND ' ORDER BY i) FROM generate_series(1, 257) i
 )
 SELECT name, pushed(q) AS scan, outcome(q, true) = outcome(q, false) AS parity
 FROM cases ORDER BY name;

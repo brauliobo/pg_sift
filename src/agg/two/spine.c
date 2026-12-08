@@ -17,6 +17,7 @@
 #include "utils/lsyscache.h"
 
 #include "agg/budget.h"
+#include "agg/join/join.h"
 #include "agg/plan/join.h"
 #include "agg/safety.h"
 #include "agg/two/plan_int.h"
@@ -136,7 +137,7 @@ dim_pair(TwoPlan *t, int dim_idx, const RestrictInfo *ri)
 
 typedef struct JoinStep
 {
-	const JoinPath *jp;
+	List	   *restrictlist;
 	RelOptInfo *dim;
 	TwoDimKind	kind;
 } JoinStep;
@@ -152,7 +153,9 @@ strip_proj(const Path *p)
 static bool
 decompose_join(const TwoPlan *t, const Path *p, List **steps)
 {
-	const JoinPath *jp;
+	const Path *outer, *inner;
+	List	   *restrictlist;
+	JoinType	jointype;
 	bool		in_outer,
 				in_inner;
 	const Path *arms_child,
@@ -164,36 +167,53 @@ decompose_join(const TwoPlan *t, const Path *p, List **steps)
 	p = strip_proj(p);
 	if (p->parent == t->rel)
 		return true;
-	if (!(IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath)))
+	if (IsA(p, CustomPath))
+	{
+		const CustomPath *cp = (const CustomPath *) p;
+
+		if (!sift_agg_join_path_info(cp, &jointype, &restrictlist))
+			return false;
+		outer = linitial(cp->custom_paths);
+		inner = lsecond(cp->custom_paths);
+	}
+	else if (IsA(p, NestPath) || IsA(p, MergePath) || IsA(p, HashPath))
+	{
+		const JoinPath *jp = (const JoinPath *) p;
+
+		jointype = jp->jointype;
+		restrictlist = jp->joinrestrictinfo;
+		outer = jp->outerjoinpath;
+		inner = jp->innerjoinpath;
+	}
+	else
 		return false;
-	jp = (const JoinPath *) p;
-	in_outer = bms_is_subset(t->rel->relids, jp->outerjoinpath->parent->relids);
-	in_inner = bms_is_subset(t->rel->relids, jp->innerjoinpath->parent->relids);
+	in_outer = bms_is_subset(t->rel->relids, outer->parent->relids);
+	in_inner = bms_is_subset(t->rel->relids, inner->parent->relids);
 	if (in_outer == in_inner)
 		return false;
-	arms_child = in_outer ? jp->outerjoinpath : jp->innerjoinpath;
-	dim_child = in_outer ? jp->innerjoinpath : jp->outerjoinpath;
-	if (jp->jointype == JOIN_INNER)
+	arms_child = in_outer ? outer : inner;
+	dim_child = in_outer ? inner : outer;
+	if (jointype == JOIN_INNER)
 		kind = TWO_DIM_INNER;
-	else if ((jp->jointype == JOIN_LEFT && in_outer) || (jp->jointype == JOIN_RIGHT && in_inner))
+	else if ((jointype == JOIN_LEFT && in_outer) || (jointype == JOIN_RIGHT && in_inner))
 		kind = TWO_DIM_LEFT;
 	else if (strip_proj(arms_child)->parent == t->rel &&
-			 ((jp->jointype == JOIN_LEFT && in_inner) || (jp->jointype == JOIN_RIGHT && in_outer)))
+			 ((jointype == JOIN_LEFT && in_inner) || (jointype == JOIN_RIGHT && in_outer)))
 		kind = TWO_DIM_SPINE_LEFT;
 	else
 		return false;
 	step = palloc(sizeof(*step));
-	*step = (JoinStep) {.jp = jp,.dim = dim_child->parent,.kind = kind};
+	*step = (JoinStep) {.restrictlist = restrictlist,.dim = dim_child->parent,.kind = kind};
 	*steps = lcons(step, *steps);
 	return decompose_join(t, arms_child, steps);
 }
 
 static bool
-dim_join(TwoPlan *t, int dim_idx, const JoinPath *jp)
+dim_join(TwoPlan *t, int dim_idx, const List *restrictlist)
 {
 	TwoDim	   *d = &t->dim[dim_idx];
 
-	foreach_node(RestrictInfo, ri, jp->joinrestrictinfo)
+	foreach_node(RestrictInfo, ri, (List *) restrictlist)
 	{
 		const bool	post = d->kind != TWO_DIM_INNER && ri->is_pushed_down;
 		Node	   *e;
@@ -236,7 +256,7 @@ try_join_path(TwoPlan *t, const Path *p)
 			return false;
 		attrs += list_length(dim->path->pathtarget->exprs);
 		total_bytes += dim->path->rows * (dim->path->pathtarget->width + 64);
-		if (attrs > PG_INT16_MAX || total_bytes > (double) sift_hash_budget() || !dim_join(t, d, step->jp))
+		if (attrs > PG_INT16_MAX || total_bytes > (double) sift_hash_budget() || !dim_join(t, d, step->restrictlist))
 			return false;
 	}
 	return true;

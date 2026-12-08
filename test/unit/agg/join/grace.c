@@ -198,6 +198,72 @@ test_skew_evict_peak_within_budget(void)
 	pgshim_reset();
 }
 
+static bool
+odd_probe_filter(void *ctx, const SiftJoinPair *pair)
+{
+	uint32		pv = 0;
+
+	(void) ctx;
+	memcpy(&pv, pair->probe, sizeof(pv));
+	return (pv & 1u) != 0;
+}
+
+static void
+test_right_full_and_residual_filter(void)
+{
+	/* SGJ_FULL: matched build, unmatched build, NULL-key build, unmatched probe, NULL-key probe */
+	SiftGraceJoin *j = sift_gjoin_create(CurrentMemoryContext, SGJ_FULL, (uint64) 64 << 20, 0);
+	SiftJoinPair pair;
+	int			matched = 0,
+				unmatched_probe = 0,
+				unmatched_build = 0;
+
+	for (uint32 k = 1; k <= 4; k++)
+		sift_gjoin_build(j, &k, sizeof(k), false, &k, sizeof(k));
+	sift_gjoin_build_done(j);
+	for (uint32 k = 3; k <= 6; k++)
+	{
+		sift_gjoin_probe(j, &k, sizeof(k), false, &k, sizeof(k));
+		while (sift_gjoin_probe_next(j, &pair))
+		{
+			matched += (pair.probe != NULL && pair.build != NULL);
+			unmatched_probe += (pair.probe != NULL && pair.build == NULL);
+		}
+	}
+	{
+		const uint32 nk = 88;
+
+		sift_gjoin_probe(j, NULL, 0, true, &nk, sizeof(nk));
+		while (sift_gjoin_probe_next(j, &pair))
+			unmatched_probe += (pair.probe != NULL && pair.build == NULL);
+	}
+	while (sift_gjoin_next(j, &pair))
+		unmatched_build += (pair.probe == NULL && pair.build != NULL);
+	SIFT_CHECKF(matched == 2 && unmatched_probe == 3 && unmatched_build == 2,
+				"SGJ_FULL counts: matched=%d up=%d ub=%d", matched, unmatched_probe, unmatched_build);
+	sift_gjoin_free(j);
+
+	/* SGJ_RIGHT with residual ON filter rejecting even probes -> build row still emits unmatched */
+	j = sift_gjoin_create(CurrentMemoryContext, SGJ_RIGHT, (uint64) 64 << 20, 0);
+	sift_gjoin_set_filter(j, odd_probe_filter, NULL);
+	matched = unmatched_build = 0;
+	for (uint32 k = 1; k <= 2; k++)
+		sift_gjoin_build(j, &k, sizeof(k), false, &k, sizeof(k));
+	sift_gjoin_build_done(j);
+	for (uint32 k = 1; k <= 2; k++)
+	{
+		sift_gjoin_probe(j, &k, sizeof(k), false, &k, sizeof(k));
+		while (sift_gjoin_probe_next(j, &pair))
+			matched += (pair.probe != NULL && pair.build != NULL);
+	}
+	while (sift_gjoin_next(j, &pair))
+		unmatched_build += (pair.probe == NULL && pair.build != NULL);
+	SIFT_CHECKF(matched == 1 && unmatched_build == 1,
+				"SGJ_RIGHT residual filter: matched=%d ub=%d", matched, unmatched_build);
+	sift_gjoin_free(j);
+	pgshim_reset();
+}
+
 int
 main(void)
 {
@@ -207,5 +273,6 @@ main(void)
 	test_row_past_4gb_does_not_wrap();
 	test_large_work_mem_budget_and_huge_tab();
 	test_skew_evict_peak_within_budget();
+	test_right_full_and_residual_filter();
 	return sift_check_summary();
 }

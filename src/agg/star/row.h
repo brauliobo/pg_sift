@@ -32,6 +32,6 @@ extern SiftStarCls sift_star_cls_of_type(Oid typid);
 extern uint8 sift_star_int_width(Oid typid);
 extern void sift_star_shape_of(const SiftAggExt *x, int d, uint64 budget, SiftStarShape *sh);
 extern void sift_star_read_of(const SiftAggExt *x, int d, uint64 budget, StarRead *rd);
-extern bool sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, uint32 nparts, uint32 part, bool nulls, SiftStarRow *row, uint32 *null_count);
+extern bool sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, bool preserve_nulls, SiftStarRow *row);
 
 #endif							/* SIFT_AGG_STAR_ROW_H */

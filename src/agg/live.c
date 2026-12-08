@@ -10,6 +10,7 @@
 #include "agg/engine.h"
 #include "agg/cost/card.h"
 #include "agg/first/node.h"
+#include "agg/join/batch_agg.h"
 #include "agg/live.h"
 #include "agg/order/order.h"
 #include "agg/scope/scope.h"
@@ -35,7 +36,11 @@ void
 sift_agg_live_outer_paths(PlannerInfo *root, UpperRelationKind stage, RelOptInfo *input_rel, RelOptInfo *output_rel, void *extra)
 {
 	if (sift_store_ops_any() && sift_db_has_extension())
+	{
 		sift_agg_two_upper_paths(root, stage, input_rel, output_rel, extra);
+		if (stage == UPPERREL_GROUP_AGG)
+			sift_agg_batch_agg_paths(root, input_rel, output_rel, (GroupPathExtraData *) extra);
+	}
 }
 
 void

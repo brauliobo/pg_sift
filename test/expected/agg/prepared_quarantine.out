@@ -50,9 +50,9 @@ PREPARE agg(int) AS SELECT v, count(*), sum(k) FROM ev_agg WHERE k < $1 GROUP BY
 PREPARE top_n(int) AS SELECT id FROM ev_top ORDER BY k DESC, id LIMIT $1;
 PREPARE win(int) AS SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY v ORDER BY k, id) rn FROM ev_win WHERE k < 3000) s WHERE rn <= $1;
 SELECT engine($$EXECUTE agg(1000)$$) AS agg_plan, engine($$EXECUTE top_n(5)$$) AS top_n_plan, engine($$EXECUTE win(3)$$) AS window_plan;
-    agg_plan    | top_n_plan | window_plan 
-----------------+------------+-------------
- Sift Aggregate | Sift Top-N | Sift Window
+    agg_plan    | top_n_plan |           window_plan            
+----------------+------------+----------------------------------
+ Sift Aggregate | Sift Top-N | Sift Batch Aggregate,Sift Window
 (1 row)
 
 BEGIN;

@@ -23,7 +23,9 @@ typedef enum SiftJoinType
 	SGJ_INNER,
 	SGJ_LEFT,
 	SGJ_SEMI,
-	SGJ_ANTI
+	SGJ_ANTI,
+	SGJ_RIGHT,
+	SGJ_FULL
 } SiftJoinType;
 
 typedef struct SiftGraceStats
@@ -39,7 +41,10 @@ typedef struct SiftGraceStats
 
 typedef struct SiftGraceJoin SiftGraceJoin;
 
-/* build is NULL for the probe row of a left join that matched nothing, and for the rows of an anti join; for a semi join, build is NULL too (the row is emitted once) */
+/*
+ * build is NULL for the probe row of a left/full join that matched nothing, and for anti/semi rows;
+ * probe is NULL for the build row of a right/full join that matched nothing.
+ */
 typedef struct SiftJoinPair
 {
 	const uint8 *probe;
@@ -48,8 +53,12 @@ typedef struct SiftJoinPair
 	uint32		blen;
 } SiftJoinPair;
 
+/* Optional residual join-qual predicate evaluated on key-matched candidate pairs before recording a match */
+typedef bool (*SiftJoinMatchFn) (void *ctx, const SiftJoinPair *pair);
+
 /* The build side takes half of hash_mem_bytes. est_build_bytes is zero when unknown. */
 extern SiftGraceJoin *sift_gjoin_create(MemoryContext cx, SiftJoinType type, uint64 hash_mem_bytes, uint64 est_build_bytes);
+extern void sift_gjoin_set_filter(SiftGraceJoin *j, SiftJoinMatchFn fn, void *ctx);
 extern void sift_gjoin_build(SiftGraceJoin *j, const void *key, uint32 klen, bool key_null, const void *payload, uint32 plen);
 /* Every build row is in: the probe rows may come */
 extern void sift_gjoin_build_done(SiftGraceJoin *j);

@@ -81,6 +81,32 @@ bs_set_all(SiftBatchSel *bs, uint32 m)
 	bs->has_sel = false;
 }
 
+static void
+gather_dict_as_strview(SiftVec *out, uint64 *out_valid, void *out_data, const SiftVec *src, const uint32 *idx, uint32 n)
+{
+	const SiftGranuleDict *d = src->dict;
+	const uint32 *codes = (const uint32 *) src->data;
+	SiftStrView *dst = (SiftStrView *) out_data;
+
+	memset(out_valid, 0, SIFT_VEC_WORDS * sizeof(uint64));
+	for (uint32 i = 0; i < n; i++)
+	{
+		const uint32 r = idx[i];
+		const bool	ok = r != SIFT_GATHER_NONE && (src->all_valid || ((src->valid[r >> 6] >> (r & 63)) & 1));
+
+		if (ok)
+		{
+			const uint32 c = codes[r];
+
+			dst[i] = sift_vstr_make(d->bytes + d->off[c], d->off[c + 1] - d->off[c]);
+			out_valid[i >> 6] |= UINT64CONST(1) << (i & 63);
+		}
+		else
+			dst[i] = (SiftStrView) {0};
+	}
+	*out = (SiftVec) {.data = out_data,.valid = out_valid,.len = (uint16) n,.all_valid = false,.dense = true,.type = SVEC_STRVIEW};
+}
+
 void
 sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, uint32 m)
 {
@@ -90,7 +116,12 @@ sift_un_pairs_emit(SiftUnPairs *p, const SiftVec *fact, const SiftVec *elems, ui
 		sift_vec_gather(p->out[i], p->out_valid[i], p->out_data[i], &fact[i], p->pidx, m);
 	for (int c = 0; c < p->nel; c++)
 		if ((p->eused >> c) & 1)
-			sift_vec_gather(p->out[p->ncols + c], p->out_valid[p->ncols + c], p->out_data[p->ncols + c], &elems[c], p->eidx, m);
+		{
+			if (elems[c].type == SVEC_DICT32 && elems[c].dict != NULL && p->pipe->type[p->ncols + c] == SVEC_STRVIEW)
+				gather_dict_as_strview(p->out[p->ncols + c], p->out_valid[p->ncols + c], p->out_data[p->ncols + c], &elems[c], p->eidx, m);
+			else
+				sift_vec_gather(p->out[p->ncols + c], p->out_valid[p->ncols + c], p->out_data[p->ncols + c], &elems[c], p->eidx, m);
+		}
 	bs_set_all(bs, m);
 	sift_agg_pipe_run(p->pipe, p->out, bs);
 }

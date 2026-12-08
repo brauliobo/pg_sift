@@ -30,6 +30,7 @@ extern bool sift_agg_join_fact_ok(PlannerInfo *root, RelOptInfo *fact);
 extern void sift_agg_fact_paths(PlannerInfo *root, RelOptInfo *fact, RelOptInfo *out, SiftAggCompileFn compile, SiftAggAddFn add, const void *stmt);
 
 /* The paths for a partitioned table: one Sift Aggregate over the live partitions, whose indexes all lay the statement out alike */
+extern double sift_agg_partition_rows_cost(const struct AggPlan *p, Cost *total);
 extern void sift_agg_partition_cost(const struct AggPlan *p, double groups, Cost *startup, Cost *total);
 /* the share of the granules a scan reads: those the key the parts are sorted by first keeps of a join of join_rows rows (spec.key_share), and those the scope route keeps */
 extern double sift_agg_plan_read_share(const struct AggPlan *p, double join_rows);

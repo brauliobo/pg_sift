@@ -99,7 +99,7 @@ pred_array_contains	-	single:f:cost
 pred_or_mix	Sift Aggregate	single:t
 pred_correlated_scalar	Sift Aggregate	single:t
 pred_union_all_arms	-	single:f:cost
-pred_cte_inlined	Sift Aggregate	single:t
+pred_cte_inlined	Sift Aggregate,Sift Batch Aggregate	single:t
 acc_point_pk	-	index:f:where
 acc_point_in_small	-	index:f:where
 acc_entity_list	-	topn:f:cost
@@ -138,7 +138,7 @@ s2_group_lower_text	Sift Aggregate	single:t
 s2_group_date_bin	~	cost-borderline across majors
 s2_group_substr	Sift Aggregate	single:t
 s2_group_jsonb_key	Sift Aggregate	single:t
-s2_nested_group	Sift Aggregate	single:t,two_level:f:two_arms
+s2_nested_group	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 s2_count_over_all	Sift Aggregate	single:t
 s2_having_filter_count	Sift Aggregate	single:t
 s2_group_1M_like	Sift Aggregate	single:t
@@ -161,7 +161,7 @@ s2_unnest_array_group	Sift Aggregate	single:t
 s2_join_self_entities	-	single:f:join
 s2_exists_two_levels	Sift Aggregate	single:t
 s2_in_subselect_agg	Sift Aggregate	single:t
-s2_cte_two_aggs_join	Sift Aggregate	single:t
+s2_cte_two_aggs_join	Sift Aggregate,Sift Batch Aggregate	single:t
 s2_cross_join_gs	Sift Aggregate	single:t
 s2_union_all_groups	Sift Aggregate	single:t
 s2_orders_items_nested	Sift Aggregate	single:t,two_level:f:two_arms
@@ -197,7 +197,7 @@ c2_pct_total_status	Sift Aggregate	single:t
 c2_pct_total_region_kind	Sift Aggregate	single:t
 c2_ratio_paid_share	Sift Aggregate	single:t
 c2_ratio_avg_over_avg	Sift Aggregate	single:t
-c2_pct_of_grand_total_cte	Sift Aggregate	single:t
+c2_pct_of_grand_total_cte	Sift Aggregate,Sift Batch Aggregate	single:t
 c2_cd_filter_status	Sift Aggregate	single:t
 c2_cd_filter_month_active	Sift Aggregate	single:t
 c2_having_cd_kind	Sift Aggregate	single:t
@@ -213,16 +213,16 @@ c2_cal_month_gapfill_sum	Sift Aggregate	single:t
 c2_cal_quarter_kind	Sift Aggregate	single:t
 c2_cal_dow_hour	Sift Aggregate	single:t
 c2_cal_cross_join_days	-	single:f:cost
-c2_cohort_first_month	Sift Aggregate	single:t,two_level:f:two_arms
+c2_cohort_first_month	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 c2_retention_cohort_activity	Sift Aggregate,Sift Sort	single:t,two_level:f:two_arms
-c2_returning_two_months	Sift Aggregate,Sift Sort	single:t
+c2_returning_two_months	Sift Aggregate,Sift Batch Aggregate	single:t
 c2_anti_orders_no_items	Sift Aggregate	single:t
 c2_semi_exists_set	Sift Join Key Aggregate	index:t
 c2_semi_in_country	Sift Aggregate	single:t
 c2_union_arms_filters	Sift Aggregate	single:t
-c2_union_all_sources_daily	Sift Aggregate	single:t,two_level:f:two_arms
+c2_union_all_sources_daily	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 c2_cte_twice_selfjoin	Sift Aggregate	single:t
-c2_cte_two_levels	Sift Aggregate	single:t,two_level:f:two_arms
+c2_cte_two_levels	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 c2_scalar_total_in_select	Sift Aggregate	single:t
 c2_lateral_top3_amount	Sift Aggregate	single:t
 c2_coalesce_measures	Sift Aggregate	single:t
@@ -288,8 +288,8 @@ c3_having_avg_region	Sift Aggregate	single:t
 c3_having_corr_count	Sift Aggregate	single:f:no_source,single:t
 c3_having_not_exists_deleted	Sift Aggregate	single:t
 c3_having_select_scalar	Sift Aggregate	single:t
-c3_having_avg_of_groups	Sift Aggregate	single:t,two_level:f:two_arms
-c3_having_two_sub	Sift Aggregate	single:t,two_level:f:two_arms,two_level:f:two_arms
+c3_having_avg_of_groups	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
+c3_having_two_sub	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms,two_level:f:two_arms
 c3_wide_sum_all_float	Sift Aggregate	single:t
 c3_wide_sum_all_int	Sift Aggregate	single:t
 c3_wide_avg_mixed	Sift Aggregate	single:t
@@ -380,7 +380,7 @@ having_cube_sum	Sift Aggregate	single:t
 having_join_lookup	Sift Aggregate	single:t
 having_window_over_groups	Sift Aggregate	single:t
 having_count_whole_row	Sift Aggregate	single:t
-having_in_cte	Sift Aggregate	single:t,two_level:f:two_arms
+having_in_cte	Sift Aggregate,Sift Batch Aggregate	single:t,two_level:f:two_arms
 c3_case_else_count	Sift Aggregate	single:t
 c3_case_else_avg_min	Sift Aggregate	single:t
 c3_case_else_value	Sift Aggregate	single:t

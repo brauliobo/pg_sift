@@ -32,6 +32,7 @@
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/lineage.h"
 #include "agg/plan/union_collapse.h"
+#include "agg/join/batch_agg.h"
 #include "agg/order/order.h"
 #include "agg/refuse.h"
 #include "agg/safety.h"
@@ -826,6 +827,7 @@ agg_planner(SIFT_PLANNER_PARAMS)
 void
 sift_agg_cte_init(void)
 {
+	RegisterCustomScanMethods(&sift_agg_batch_agg_plan_methods);
 	prev_planner_hook = planner_hook;
 	planner_hook = agg_planner;
 }

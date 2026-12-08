@@ -34,6 +34,7 @@
 #include "agg/cost/card.h"
 #include "agg/datum.h"
 #include "agg/sip_int.h"
+#include "agg/cost/model.h"
 #include "agg/settings.h"
 #include "core/memtrack.h"
 #include "core/compat.h"
@@ -474,7 +475,7 @@ sip_path(PlannerInfo *root, RelOptInfo *rel, const SiftAggRelSource *src, const 
 		{
 			double		div = 1.0 + 0.5 * (nworkers + Max(1.0 - 0.3 * nworkers, 0.0) * parallel_leader_participation - 1.0);
 
-			add_partial_path(rel, sift_agg_make_parallel_path(rel, &sift_agg_sip_path_methods, open,
+			add_partial_path(rel, sift_agg_make_parallel_path(rel, &sift_agg_sip_path_methods, open + dim_cost,
 				open + dim_cost + (total - dim_cost - open) / div, rows / div, nworkers, NIL, priv, NIL));
 		}
 	}

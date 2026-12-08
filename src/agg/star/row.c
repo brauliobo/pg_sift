@@ -190,7 +190,7 @@ take_period(const SiftAggXDim *xd, TypeCacheEntry *tc, Datum v, bool isnull, Sif
 }
 
 bool
-sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, uint32 nparts, uint32 part, bool nulls, SiftStarRow *row, uint32 *null_count)
+sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlot *slot, bool preserve_nulls, SiftStarRow *row)
 {
 	const SiftAggXDim *xd = &x->dim[d];
 	bool		anynull = false;
@@ -207,11 +207,8 @@ sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlo
 					 &row->key_i[k], &row->key_p[k], &row->key_len[k], &row->key_null[k]);
 		anynull |= isnull && (sift_star_period(xd->mode) || !((xd->null_safe >> k) & 1));
 	}
-	*null_count += anynull && !nulls;
-	if (anynull != nulls)
-		return false;
-	if (!nulls && nparts > 1 && sift_star_row_part(&rd->shape, row, nparts) != part)
-		return false;
+	if (anynull && !preserve_nulls)
+		return true;
 	for (int c = 0; c < xd->npay; c++)
 	{
 		bool		isnull;
@@ -219,5 +216,5 @@ sift_star_take_row(const SiftAggExt *x, int d, const StarRead *rd, TupleTableSlo
 
 		put_cell(&rd->pay[c], v, isnull, false, false, &row->pay_i[c], &row->pay_p[c], &row->pay_len[c], &row->pay_null[c]);
 	}
-	return true;
+	return anynull;
 }
