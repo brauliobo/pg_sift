@@ -613,6 +613,22 @@ ExceptionalCondition(const char *conditionName, const char *fileName, int lineNu
 }
 #endif
 
+#ifdef USE_INJECTION_POINTS
+#include "utils/injection_point.h"
+void
+#if PG_VERSION_NUM >= 180000
+InjectionPointRun(const char *name, void *arg)
+#else
+InjectionPointRun(const char *name)
+#endif
+{
+	(void) name;
+#if PG_VERSION_NUM >= 180000
+	(void) arg;
+#endif
+}
+#endif
+
 int			pgshim_encoding = PG_UTF8;
 
 void

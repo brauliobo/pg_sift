@@ -44,6 +44,7 @@ SIFT_EPOCH_MAX_MULT	syntax multiplier bound on time_slice ('[N] unit'), rejected
 SIFT_FOLD_MAX_EXPAND	characters one character expands to in case folding: a property of the Unicode tables
 SIFT_FSM_SMALL_SLAB_LIMIT	metadata slab count through which the allocator keeps the smaller free-page reserve
 SIFT_FSM_SWEEP_MAX_PCT	the share of the index the orphan sweep may free (core/f2/fsm/sweep.c): over it the sweep names a reference it missed and frees nothing; no setting names it
+SIFT_FSM_WINDOW_MAX_PAGES	free list pages inspected per small class in a coalescing pass
 SIFT_MAX_EXTENTS	derived from the page layout (extents of a segment header)
 SIFT_MAX_OFF	width of a page bitmap: the layout of the postings
 SIFT_MAX_OFFSET	MaxHeapTuplesPerPage, a PostgreSQL bound

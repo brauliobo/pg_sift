@@ -235,7 +235,7 @@ CONST = {
 }
 SIZEOF = {
     'uint32': 4, 'int32': 4, 'int64': 8, 'SiftI128': 16, 'SiftPageOpaqueData': 16,
-    'SiftFsmMetaPageData': 136, 'SiftFsmSlab': 40,
+    'SiftFsmMetaPageData': 136, 'SiftFsmSlab': 40, 'SiftFsmRootV2': 24, 'uint64': 8,
 }
 OFFSETOF = {('SiftFsmSlabTable', 'slab'): 8, ('SiftFsmChainPageData', 'slabs.slab'): 24}
 LIMIT_NAME = re.compile(r'_MAX_|_LIMIT|_ENTRIES$|_SLOTS$|_QUEUE$|_WORKERS$')
