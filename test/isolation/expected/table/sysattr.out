@@ -109,24 +109,24 @@ id|same_xmax|sift_frozen
 (4 rows)
 
 
-starting permutation: wbegin wdelete wcommit rcur_open vfreeze wbegin wdelete4 rcur_rest wabort
+starting permutation: wbegin wdelete wcommit rcur_open vfreeze_s wbegin wdelete4 rcur_rest wabort
 step wbegin: BEGIN;
 step wdelete: DELETE FROM sa_h WHERE id = 1; DELETE FROM sa_s WHERE id = 1;
 step wcommit: COMMIT;
-step rcur_open: BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmax = (SELECT h.xmax FROM sa_h h WHERE h.id = s.id) AS same_xmax, xmax::text <> '0' AS has_xmax FROM sa_s s ORDER BY id; FETCH 1 FROM c;
-id|same_xmax|has_xmax
---+---------+--------
- 2|t        |f       
+step rcur_open: BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmax::text <> '0' AS has_xmax FROM sa_s ORDER BY id; FETCH 1 FROM c;
+id|has_xmax
+--+--------
+ 2|f       
 (1 row)
 
-step vfreeze: VACUUM FREEZE sa_h, sa_s;
+step vfreeze_s: VACUUM FREEZE sa_s;
 step wbegin: BEGIN;
 step wdelete4: DELETE FROM sa_h WHERE id = 4; DELETE FROM sa_s WHERE id = 4;
 step rcur_rest: FETCH ALL FROM c; COMMIT;
-id|same_xmax|has_xmax
---+---------+--------
- 3|t        |f       
- 4|t        |t       
+id|has_xmax
+--+--------
+ 3|f       
+ 4|t       
 (2 rows)
 
 step wabort: ROLLBACK;

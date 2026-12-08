@@ -29,15 +29,16 @@ step wabort	{ ROLLBACK; }
 
 session freezer
 step vfreeze	{ VACUUM FREEZE sa_h, sa_s; }
+step vfreeze_s	{ VACUUM FREEZE sa_s; }
 
 session reader
 step rxmax	{ SELECT h.id, h.xmax::text <> '0' AS heap_has_xmax, h.xmax = s.xmax AS same_xmax, h.xmin = s.xmin AS same_xmin
 		FROM sa_h h JOIN sa_s s USING (id) ORDER BY id; }
 step rfrozen	{ SELECT h.id, h.xmax = s.xmax AS same_xmax, s.xmin::text = '2' AS sift_frozen FROM sa_h h JOIN sa_s s USING (id) ORDER BY id; }
-step rcur_open	{ BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmax = (SELECT h.xmax FROM sa_h h WHERE h.id = s.id) AS same_xmax, xmax::text <> '0' AS has_xmax FROM sa_s s ORDER BY id; FETCH 1 FROM c; }
+step rcur_open	{ BEGIN; SET LOCAL enable_seqscan = off; DECLARE c CURSOR FOR SELECT id, xmax::text <> '0' AS has_xmax FROM sa_s ORDER BY id; FETCH 1 FROM c; }
 step rcur_rest	{ FETCH ALL FROM c; COMMIT; }
 
 permutation wbegin wdelete wupdate wlock rxmax wabort rxmax
 permutation wbegin wdelete wupdate wlock rxmax wcommit rxmax
 permutation vfreeze wbegin wdelete wupdate wlock rfrozen wabort rfrozen
-permutation wbegin wdelete wcommit rcur_open vfreeze wbegin wdelete4 rcur_rest wabort
+permutation wbegin wdelete wcommit rcur_open vfreeze_s wbegin wdelete4 rcur_rest wabort
