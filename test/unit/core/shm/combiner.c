@@ -788,21 +788,18 @@ test_partial_applied_round(void)
 				t2;
 	TestSlot	lead_req = {.who = T0};
 	const SiftCombOps ops = {.same_group = same_group,.apply = apply_partial_fail,.max_batch = 8};
+	uint32		first_head;
 	bool		lead_threw = false;
 
 	reset(13);
 	pg_atomic_init_u32(&partial_applies, 0);
 	SIFT_CHECK(sift_shm_lock_try(&queue.lock));
 	SIFT_CHECK(pthread_create(&t1, NULL, partial_follower_main, &a1) == 0);
-	while (pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE)
+	while ((first_head = pg_atomic_read_u32(&queue.wait_head)) == SIFT_COMB_NONE)
 		sched_yield();
 	SIFT_CHECK(pthread_create(&t2, NULL, partial_follower_main, &a2) == 0);
-	{
-		uint32		first_head = pg_atomic_read_u32(&queue.wait_head);
-
-		while (pg_atomic_read_u32(&queue.wait_head) == first_head)
-			sched_yield();
-	}
+	while (pg_atomic_read_u32(&queue.wait_head) == first_head)
+		sched_yield();
 	sift_shm_procno = T0;
 	SIFT_SHM_TRY();
 	{
