@@ -19,7 +19,7 @@ SELECT count(*) AS partitions FROM sift._test_f2_partitions('fact_idx');
 (1 row)
 
 SELECT sift._test_segments('fact_idx');
-ERROR:  sift index "fact_idx" uses on-disk format 2.0, newer than this pg_sift supports (up to 1.9)
+ERROR:  sift index "fact_idx" uses on-disk format 2.1, newer than this pg_sift supports (up to 1.10)
 SELECT count(*) AS quarantined FROM sift.quarantine;
  quarantined 
 -------------
