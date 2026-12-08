@@ -721,7 +721,7 @@ sift_f2_vacuum_run(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, SiftF2Va
 			sift_f2_trace_phase(&tr, "seal");
 			sift_f2_vac_seal_parts(rel, horizon, NULL);
 			if (rel->rd_index->indisvalid && sift_col_track_on(rel))
-				(void) sift_f2_track_seal_step(rel, false, 0);
+				(void) sift_f2_track_seal_step(rel, false, true, 0);
 			sift_f2_tier_maintain(rel, sift_f2_store_open(rel), horizon, false);
 			here = full || !hand_off(rel, f, &mr, horizon, cut);
 			sift_horizon_vacuum_read_end(rel);

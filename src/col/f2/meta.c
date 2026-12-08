@@ -104,10 +104,26 @@ sift_col_meta_read(Relation rel)
 	return copy;
 }
 
-void
-sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId xid)
+bool
+sift_col_meta_read_now(Relation rel, SiftColMetaPageData *meta)
 {
-	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	Buffer		buf;
+
+	sift_standby_recycled_attach();
+	buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
+	if (!sift_blk_share_now(buf))
+	{
+		ReleaseBuffer(buf);
+		return false;
+	}
+	*meta = *sift_col_meta_validate(rel, BufferGetPage(buf), false);
+	UnlockReleaseBuffer(buf);
+	return true;
+}
+
+static void
+meta_set_heard(Relation rel, Buffer buf, bool heard, uint32 witness, TransactionId xid)
+{
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		page = sift_xlog_register(&x, buf, 0);
 	SiftColMetaPageData *m = SIFT_COL_META(page);
@@ -120,10 +136,64 @@ sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId 
 	sift_xlog_done(&x);
 }
 
+void
+sift_col_meta_set_heard(Relation rel, bool heard, uint32 witness, TransactionId xid)
+{
+	meta_set_heard(rel, sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE), heard, witness, xid);
+}
+
+bool
+sift_col_meta_try_heard(Relation rel, uint32 witness, TransactionId xid)
+{
+	Buffer		buf = ReadBuffer(rel, SIFT_METAPAGE_BLKNO);
+	const SiftColMetaPageData *m;
+
+	if (!ConditionalLockBuffer(buf))
+	{
+		ReleaseBuffer(buf);
+		return false;
+	}
+	m = sift_col_meta_validate(rel, BufferGetPage(buf), true);
+	if ((m->state_flags & (SIFT_META_FLAG_TRACK_PROBED | SIFT_META_FLAG_QUARANTINED)) != SIFT_META_FLAG_TRACK_PROBED ||
+		m->track_witness != witness || m->track_xid != xid)
+	{
+		UnlockReleaseBuffer(buf);
+		return false;
+	}
+	meta_set_heard(rel, buf, true, witness, xid);
+	return true;
+}
+
+void
+sift_col_meta_set_probed(Relation rel, uint32 witness, TransactionId xid)
+{
+	Buffer		buf = sift_col_meta_lock(rel, BUFFER_LOCK_EXCLUSIVE);
+	const SiftColMetaPageData *cur = SIFT_COL_META(BufferGetPage(buf));
+
+	if ((cur->state_flags & SIFT_META_FLAG_TRACK_PROBED) != 0 && cur->track_witness == witness && cur->track_xid == xid &&
+		(cur->state_flags & SIFT_META_FLAG_DELETES_HEARD) == 0)
+	{
+		UnlockReleaseBuffer(buf);
+		return;
+	}
+	{
+		SiftXlog	x = sift_xlog_start(rel);
+		Page		page = sift_xlog_register(&x, buf, 0);
+		SiftColMetaPageData *m = SIFT_COL_META(page);
+
+		m->state_flags = (m->state_flags | SIFT_META_FLAG_TRACK_PROBED) & ~SIFT_META_FLAG_DELETES_HEARD;
+		m->track_witness = witness;
+		m->track_xid = xid;
+		sift_meta_seal(page, m->common.struct_size);
+		sift_xlog_done(&x);
+	}
+}
+
 typedef struct PendingTrackSeal
 {
 	Oid			index;
 	uint32		witness;
+	bool		reindex;
 } PendingTrackSeal;
 
 static List *pending_track_seals;
@@ -153,8 +223,11 @@ concurrent_seal_xact(XactEvent event, void *arg)
 					continue;
 				heap = table_open(heap_oid, AccessShareLock);
 				index = index_open(proof->index, AccessShareLock);
-				if (sift_f2_track_trigger_witness(heap, index, &witness) && witness == proof->witness)
+				if (sift_f2_track_trigger_witness(heap, index, &witness) && witness == proof->witness &&
+					(!proof->reindex || TransactionIdPrecedes(witness, GetOldestNonRemovableTransactionId(heap))))
 					sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+				else
+					(void) sift_f2_maint_request(index, SIFT_MK_TRACK_SEAL, 0);
 				index_close(index, AccessShareLock);
 				table_close(heap, AccessShareLock);
 			}
@@ -172,7 +245,7 @@ concurrent_seal_xact(XactEvent event, void *arg)
 }
 
 void
-sift_f2_track_defer_seal(Relation index, uint32 witness)
+sift_f2_track_defer_seal(Relation index, uint32 witness, bool reindex)
 {
 	MemoryContext old;
 	PendingTrackSeal *proof;
@@ -184,7 +257,7 @@ sift_f2_track_defer_seal(Relation index, uint32 witness)
 	}
 	old = MemoryContextSwitchTo(pending_track_cx);
 	proof = palloc(sizeof(*proof));
-	*proof = (PendingTrackSeal) {RelationGetRelid(index), witness};
+	*proof = (PendingTrackSeal) {RelationGetRelid(index), witness, reindex};
 	pending_track_seals = lappend(pending_track_seals, proof);
 	MemoryContextSwitchTo(old);
 }

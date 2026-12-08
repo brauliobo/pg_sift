@@ -50,6 +50,7 @@
 #include "core/f2/manifest/manifest.h"
 #include "core/f2/progress.h"
 #include "core/memtrack.h"
+#include "core/maint/sched.h"
 #include "core/page_io.h"
 #include "core/shm/manifest.h"
 #include "core/tempfile.h"
@@ -884,7 +885,6 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			sift_f2_progress_phase(SIFT_F2_PHASE_SAMPLE);
 		pending = resolve_auto(heap, index);
 		SiftListLookupSource lookup = sift_list_lookup_source(index);
-
 		sift_list_lookup_ddl(&lookup);
 		bs = sift_f2_build_begin(heap, index, info->ii_ParallelWorkers + 1);
 		bs->derived = sift_derived_list_prepare(index);
@@ -899,12 +899,11 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 			{
 				bool		direct_spill = sift_f2_stage_direct_spill(bs->est_comp_bytes, sift_f2_stage_pool_cap(bs->budget));
 
-				sift_f2_build_stage_begin(bs, false, direct_spill, (Size) bs->est_comp_bytes,
-										  0, 1, NULL, NULL, NULL, NULL
+				sift_f2_build_stage_begin(bs, false, direct_spill, (Size) bs->est_comp_bytes, 0, 1, NULL, NULL, NULL, NULL
 #ifdef SIFT_TESTING
 										  ,&bs->stage_stats
 #endif
-					);
+				);
 			}
 			SIFT_F2_GATE(SIFT_F2_GATE_BUILD_SCAN);
 			res->heap_tuples = sift_f2_build_scan(bs, info, NULL, true, NULL);
@@ -983,6 +982,7 @@ sift_f2_ambuild(Relation heap, Relation index, IndexInfo *info)
 		sift_f2_connect_build(heap, index);
 		sift_derived_request_for_base(index);
 	}
+	sift_maint_record_build(RelationGetRelid(index));
 	return res;
 }
 

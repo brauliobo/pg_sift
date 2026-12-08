@@ -23,6 +23,7 @@
 
 #include "col/compress.h"
 #include "core/shm/dsmreg.h"
+#include "core/maint/sched.h"
 #include "core/par/pool.h"
 #include "core/shm/budget.h"
 #include "core/sift.h"
@@ -359,6 +360,7 @@ pool_wait(bool check_interrupts)
 	pool.leased = 0;
 	pthread_mutex_unlock(&pool.mu);
 	lease_give(pool.lease_shard, leased);
+	sift_maint_aux_workers(-leased);
 	if (check_interrupts)
 		CHECK_FOR_INTERRUPTS();
 }
@@ -499,7 +501,13 @@ sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx
 	pthread_mutex_lock(&pool.mu);
 	pool_init_cv_done();
 	pool.lease_shard = sh;
+#ifdef SIFT_TESTING
+	const int	before = pool.live;
+#endif
 	pool.leased = helpers > 0 ? pool_create(helpers) : 0;
+#ifdef SIFT_TESTING
+	const int	spawned = pool.live - before;
+#endif
 	lease_give(sh, helpers - pool.leased);
 	pool.fn = fn;
 	pool.stop = stop;
@@ -511,6 +519,11 @@ sift_par_pool_start(int nthreads, SiftParJobFn fn, SiftParStopFn stop, void *ctx
 	for (int i = 0; i < pool.leased; i++)
 		pthread_cond_signal(&pool.worker[i].work);
 	pthread_mutex_unlock(&pool.mu);
+	sift_maint_aux_workers(pool.leased);
+#ifdef SIFT_TESTING
+	if (spawned > 0)
+		elog(DEBUG1, "sift test: spawned %d pthread helpers", spawned);
+#endif
 }
 
 void

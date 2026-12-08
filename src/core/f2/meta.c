@@ -103,9 +103,11 @@ sift_blk_cover(Relation rel, const BlockNumber *blks, int n)
 }
 
 /* Block 0 locked in share mode when that is free now; the content lock of a buffer is no LWLock in PostgreSQL 19, whose bufmgr.h tries only an exclusive one (ConditionalLockBuffer), which stands in for it */
-static bool
-meta_share_now(Buffer buf)
+bool
+sift_blk_share_now(Buffer buf)
 {
+	if (BufferIsLocal(buf))
+		return true;
 #if PG_VERSION_NUM >= 190000
 	return ConditionalLockBuffer(buf);
 #else
@@ -118,7 +120,7 @@ static bool
 meta_version_now(Relation rel, uint64 *version)
 {
 	Buffer		buf = ReadBufferExtended(rel, MAIN_FORKNUM, SIFT_METAPAGE_BLKNO, RBM_NORMAL, NULL);
-	bool		got = meta_share_now(buf);
+	bool		got = sift_blk_share_now(buf);
 
 	if (got)
 	{

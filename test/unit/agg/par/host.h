@@ -10,5 +10,6 @@ extern void par_host_proc_exit(void);
 
 /* The cancels ProcessInterrupts took: a statement that is cancelled is unwound to its PG_TRY once each */
 extern volatile int par_host_cancels_taken;
+extern int par_host_aux_workers;
 
 #endif

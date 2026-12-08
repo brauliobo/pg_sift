@@ -90,7 +90,7 @@ extern void sift_f2_track_install(Relation heap, Relation index, bool concurrent
 
 /* The build, which holds the writers out and left the trigger in place, tells the index that every delete from now on reaches it; a concurrent build never does */
 extern void sift_f2_track_seal(Relation heap, Relation index);
-extern SiftMaintStep sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_at);
+extern SiftMaintStep sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, TimestampTz enqueued_at);
 extern void sift_f2_track_probe_heap(Relation rel, Relation heap);
 extern void sift_f2_track_state(Relation index, bool *triggers, bool *heard);
 
@@ -192,6 +192,7 @@ extern struct SiftPendDelIndex *sift_f2_pending_index_head(Relation index, uint6
 extern struct SiftPendDelIndex *sift_f2_pending_index(Relation index, const SiftPartitionEntry *e, Snapshot snap, const struct SiftPendDelIndex *staged_px);
 
 /* The manifest with the slabs of the partitions written out as parts and the delta tails of their deletion vectors folded into the vectors */
+extern bool sift_f2_try_settled_manifest(Relation rel, const SiftPartSpec *spec, uint64 budget, SiftManifestRead *out);
 extern SiftManifestRead sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec);
 
 /* The SQL functions of the file of the index (f2_maint.c) */

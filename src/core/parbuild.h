@@ -26,6 +26,7 @@ typedef struct SiftParCommon
 typedef struct SiftParLeader
 {
 	ParallelContext *pcxt;
+	int			aux_workers;
 	Snapshot	snapshot;
 	void	   *shared;			/* shared_size bytes, for the build to initialize before sift_par_launch */
 	void	   *parts;			/* parts_size bytes */
@@ -46,6 +47,7 @@ extern bool sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers,
 extern PGDLLIMPORT int sift_test_par_workers;
 
 /* Starts the workers; false, with the context left, when none could be started (the leader then builds alone). what: "sift", "sift_col" */
+extern int sift_par_launch_workers(SiftParLeader *ldr);
 extern bool sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers);
 
 /* Waits for the workers and adds their WAL and buffer usage to the leader's */

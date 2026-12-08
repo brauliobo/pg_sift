@@ -11,6 +11,7 @@
 
 #include <sys/mman.h>
 
+#include "core/maint/sched.h"
 #include "core/shm/dsmreg.h"
 
 #include "host.h"
@@ -23,6 +24,7 @@ int			max_parallel_workers_per_gather = 3;
 int			max_parallel_workers = 64;
 bool		sift_parallel_scan = true;
 volatile int par_host_cancels_taken;
+int			par_host_aux_workers;
 volatile sig_atomic_t InterruptPending = false;
 volatile sig_atomic_t QueryCancelPending = false;
 volatile sig_atomic_t ProcDiePending = false;
@@ -85,6 +87,12 @@ par_host_proc_exit(void)
 {
 	for (int i = nproc; i-- > 0;)
 		proc_exit_cb[i].fn(0, proc_exit_cb[i].arg);
+}
+
+void
+sift_maint_aux_workers(int change)
+{
+	par_host_aux_workers += change;
 }
 
 void

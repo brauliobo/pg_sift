@@ -607,7 +607,7 @@ cic_lock_held(Oid relid)
  * the heap. Caller already holds ShareUpdateExclusiveLock on heap and index (never AccessExclusiveLock).
  */
 SiftMaintStep
-sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_at)
+sift_f2_track_seal_step(Relation index, bool allow_rearm, bool allow_probe, TimestampTz enqueued_at)
 {
 	Relation	heap;
 	SiftColMetaPageData m;
@@ -679,9 +679,18 @@ sift_f2_track_seal_step(Relation index, bool allow_rearm, TimestampTz enqueued_a
 		table_close(heap, NoLock);
 		return SIFT_MSTEP_BUSY;
 	}
-	/* Older CIC validation set TRACK_PROBED after skipping slabs and all-visible heap pages. */
-	sift_f2_track_probe_heap(index, heap);
-	sift_col_meta_set_heard(index, true, witness, GetTopTransactionId());
+	if (!(m.state_flags & SIFT_META_FLAG_TRACK_PROBED) || !TransactionIdIsNormal(m.track_xid) || witness == 0 || m.track_witness != witness)
+	{
+		if (!allow_probe)
+		{
+			(void) sift_f2_maint_request(index, SIFT_MK_TRACK_PROBE, 0);
+			table_close(heap, NoLock);
+			return SIFT_MSTEP_DONE;
+		}
+		sift_f2_track_probe_heap(index, heap);
+		m.track_xid = InvalidTransactionId;
+	}
+	sift_col_meta_set_heard(index, true, witness, TransactionIdIsValid(m.track_xid) ? m.track_xid : GetTopTransactionId());
 	CacheInvalidateRelcache(heap);
 	table_close(heap, NoLock);
 	return SIFT_MSTEP_DONE;
@@ -764,19 +773,37 @@ sift_f2_track_readiness(Relation index, Relation heap, Snapshot snap)
 {
 	SiftColMetaPageData m;
 	uint32		witness;
+	bool		inline_seal = sift_maint_workers_disabled();
 
 	if (IsolationIsSerializable())
 		return SIFT_SCOPE_SERIALIZABLE;
 	if (snap == NULL || snap->snapshot_type != SNAPSHOT_MVCC)
 		return SIFT_SCOPE_SNAPSHOT;
-	m = sift_col_meta_read(index);
-	if (!index->rd_index->indisvalid || !(m.state_flags & SIFT_META_FLAG_DELETES_HEARD) || !trigger_state(heap, index, &witness) ||
-		witness != m.track_witness)
+	if (inline_seal)
+	{
+		if (!sift_col_meta_read_now(index, &m))
+			return SIFT_SCOPE_TRACKING_UNSEALED;
+	}
+	else
+		m = sift_col_meta_read(index);
+	if (!index->rd_index->indisvalid || !trigger_state(heap, index, &witness) || witness != m.track_witness)
 	{
 		track_seal_ask(index, heap);
 		return SIFT_SCOPE_TRACKING_UNSEALED;
 	}
-	if (sift_quarantine_skips(index, SIFT_SKIP_WRITE))
+	if (!(m.state_flags & SIFT_META_FLAG_DELETES_HEARD))
+	{
+		if (inline_seal && (m.state_flags & SIFT_META_FLAG_TRACK_PROBED) && TransactionIdIsNormal(m.track_xid) &&
+			!XactReadOnly && !RecoveryInProgress() && !IsParallelWorker() && !IsInParallelMode() &&
+			track_xid_ended_before(m.track_xid, snap) && !AfterTriggerPendingOnRel(RelationGetRelid(heap)) &&
+			!sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags) && trigger_state(heap, index, &witness) &&
+			witness == m.track_witness && TransactionIdIsNormal(witness) &&
+			GlobalVisCheckRemovableXid(heap, witness))
+			return sift_col_meta_try_heard(index, witness, m.track_xid) ? SIFT_SCOPE_READY : SIFT_SCOPE_TRACKING_UNSEALED;
+		track_seal_ask(index, heap);
+		return SIFT_SCOPE_TRACKING_UNSEALED;
+	}
+	if (sift_quarantine_skips_meta(index, SIFT_SKIP_WRITE, m.state_flags))
 		return SIFT_SCOPE_STALE;
 	if (!track_xid_ended_before(m.track_xid, snap))
 		return SIFT_SCOPE_SNAPSHOT;
@@ -864,7 +891,7 @@ sift_test_f2_track_seal_step(PG_FUNCTION_ARGS)
 	int64		age_sec = PG_GETARG_INT64(1);
 	Relation	index = index_open(sift_rel_must_exist(idxoid), AccessShareLock);
 	TimestampTz enqueued_at = age_sec >= 0 ? GetCurrentTimestamp() - age_sec * USECS_PER_SEC : 0;
-	SiftMaintStep step = sift_f2_track_seal_step(index, false, enqueued_at);
+	SiftMaintStep step = sift_f2_track_seal_step(index, false, true, enqueued_at);
 
 	index_close(index, AccessShareLock);
 	PG_RETURN_TEXT_P(cstring_to_text(track_seal_step_name(step)));
@@ -887,7 +914,7 @@ sift_test_f2_track_seal_step_at(PG_FUNCTION_ARGS)
 	if (OidIsValid(heapid))
 		heap = try_table_open(heapid, AccessShareLock);
 	index = index_open(idxoid, AccessShareLock);
-	step = sift_f2_track_seal_step(index, PG_GETARG_BOOL(1), PG_ARGISNULL(2) ? 0 : PG_GETARG_TIMESTAMPTZ(2));
+	step = sift_f2_track_seal_step(index, PG_GETARG_BOOL(1), true, PG_ARGISNULL(2) ? 0 : PG_GETARG_TIMESTAMPTZ(2));
 	index_close(index, AccessShareLock);
 	if (heap != NULL)
 		table_close(heap, AccessShareLock);

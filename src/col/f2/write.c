@@ -5,6 +5,7 @@
 #include "postgres.h"
 
 #include "access/htup_details.h"
+#include "access/relation.h"
 #include "access/table.h"
 #include "access/transam.h"
 #include "access/xact.h"
@@ -44,6 +45,7 @@
 #include "col/f2/l0/slab.h"
 #include "col/f2/l0/stage.h"
 #include "col/f2/part/vis.h"
+#include "core/cachebudget.h"
 #include "core/cmp.h"
 #include "core/compat.h"
 #include "core/dispatch.h"
@@ -172,8 +174,8 @@ sift_f2_aminsert(Relation index, Datum *values, bool *isnull, ItemPointer heap_t
 static bool cic_scope_validating = false;
 static bool cic_scope_deferred_slabs = false;
 
-SiftManifestRead
-sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
+bool
+sift_f2_try_settled_manifest(Relation rel, const SiftPartSpec *spec, uint64 budget, SiftManifestRead *out)
 {
 	SiftManifestRead mr = sift_manifest_read_range(rel, NULL, NULL);
 	bool		changed = false;
@@ -200,13 +202,39 @@ sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
 	}
 	for (int i = 0; i < mr.n; i++)
 	{
+		if (sift_maint_step_spent(budget))
+			break;
 		if (!defer_slabs && sift_part_l0_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 			changed |= sift_l0_slab_flush(rel, mr.entries[i].part_id, mr.entries[i].key_lo, spec);
+		if (sift_maint_step_spent(budget))
+			break;
 		if (!defer_slabs && sift_part_pd_head(rel, &mr.entries[i]) != InvalidBlockNumber)
 			changed |= sift_del_bulk(rel, mr.entries[i].part_id, mr.entries[i].key_lo, NULL, 0, true, spec) > 0;
+		if (sift_maint_step_spent(budget))
+			break;
 		changed |= sift_dv_consolidate(rel, mr.entries[i].part_id, mr.entries[i].key_lo) > 0;
 	}
-	return changed ? sift_manifest_read_range(rel, NULL, NULL) : mr;
+	if (sift_maint_step_spent(budget))
+	{
+		pfree(mr.entries);
+		return false;
+	}
+	if (changed)
+	{
+		pfree(mr.entries);
+		mr = sift_manifest_read_range(rel, NULL, NULL);
+	}
+	*out = mr;
+	return true;
+}
+
+SiftManifestRead
+sift_f2_settled_manifest(Relation rel, const SiftPartSpec *spec)
+{
+	SiftManifestRead mr;
+
+	(void) sift_f2_try_settled_manifest(rel, spec, UINT64_MAX, &mr);
+	return mr;
 }
 
 static uint16 *
@@ -804,14 +832,20 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 
 	if (stats == NULL)
 		stats = palloc0(sizeof(IndexBulkDeleteResult));
+	sift_f2_pace_begin();
 	sift_f2_trace_begin(&tr, rel, SIFT_JOB_VACUUM, false);
 	sift_errctx_push(&ctx, RelationGetRelid(rel));
 	sift_horizon_vacuum_read_begin(rel);
 	PG_TRY();
 	{
-		sift_stage_flush(rel);
+		Oid			origin = info->report_progress ? sift_col_swap_origin(info->heaprel, rel, false) : InvalidOid;
+		Relation	tracked = OidIsValid(origin) ? relation_open(origin, AccessShareLock) : rel;
 		uint32		witness = 0;
-		bool		seal = info->report_progress && sift_f2_track_trigger_witness(info->heaprel, rel, &witness);
+		bool		seal = info->report_progress && sift_f2_track_trigger_witness(info->heaprel, tracked, &witness);
+
+		if (tracked != rel)
+			relation_close(tracked, AccessShareLock);
+		sift_stage_flush(rel);
 
 		sift_f2_trace_phase(&tr, "bulkdelete");
 		/* CIC and RIC hold ShareUpdateExclusiveLock, so VACUUM cannot mark pages
@@ -827,7 +861,10 @@ sift_f2_ambulkdelete(IndexVacuumInfo *info, IndexBulkDeleteResult *stats, IndexB
 			if (sift_col_track_on(rel))
 			{
 				if (seal)
-					sift_f2_track_defer_seal(rel, witness);
+				{
+					sift_col_meta_set_probed(rel, witness, GetTopTransactionId());
+					sift_f2_track_defer_seal(rel, witness, OidIsValid(origin));
+				}
 				if (sift_f2_journal_on(rel))
 					sift_f2_journal_raise_trim(rel, ReadNextTransactionId());
 				if (!seal)

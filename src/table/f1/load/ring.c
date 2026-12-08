@@ -309,11 +309,7 @@ load_ring_start(Load *ld, Relation rel, SiftTblRel *st)
 		pg_atomic_init_u64(&rg->slots[i].claim, 0);
 		pg_atomic_init_u32(&rg->slots[i].done, 0);
 	}
-	LaunchParallelWorkers(ldr->pcxt);
-#ifdef SIFT_TESTING
-	sift_test_par_workers = ldr->pcxt->nworkers_launched;
-#endif
-	if (ldr->pcxt->nworkers_launched == 0)
+	if (sift_par_launch_workers(ldr) == 0)
 	{
 		sift_par_end(ldr);
 		MemoryContextSwitchTo(old);

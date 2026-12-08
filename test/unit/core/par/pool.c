@@ -559,8 +559,10 @@ test_pool_jobs(void)
 		memset(&j, 0, sizeof(j));
 		sift_par_pool_start(n, job_count, job_stop, &j);
 		SIFT_CHECK(sift_par_pool_busy());
+		SIFT_CHECK(par_host_aux_workers == n - 1);
 		sift_par_pool_wait();
 		SIFT_CHECK(!sift_par_pool_busy());
+		SIFT_CHECK(par_host_aux_workers == 0);
 		SIFT_CHECK(atomic_load(&j.ran[0]) == 0);
 		for (int w = 1; w < SIFT_PAR_MAX_THREADS; w++)
 			SIFT_CHECK(atomic_load(&j.ran[w]) == (w < n ? 1 : 0));

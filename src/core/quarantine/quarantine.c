@@ -987,3 +987,12 @@ sift_quarantine_net(Relation index, uint32 meta_flags)
 			 errmsg("sift index \"%s\" is out of service; the statement must be planned again", RelationGetRelationName(index)),
 			 errhint("Run the statement again: it is planned without the index. REINDEX INDEX %s puts it back in service.", sift_index_ident(index))));
 }
+
+bool
+sift_quarantine_skips_meta(Relation index, SiftQuarSkip kind, uint32 meta_flags)
+{
+	if (!guarded(index) || !sift_index_out(index, meta_flags))
+		return false;
+	sift_quarantine_stopped(index, kind);
+	return true;
+}

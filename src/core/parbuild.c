@@ -16,6 +16,7 @@
 #include "utils/snapmgr.h"
 
 #include "core/parbuild.h"
+#include "core/maint/sched.h"
 
 #define KEY_SHARED		UINT64CONST(0x5100000000000001)
 #define KEY_PARTS		UINT64CONST(0x5100000000000002)
@@ -85,16 +86,26 @@ sift_par_setup(SiftParLeader *ldr, const char *worker, int nworkers, Size shared
 	return true;
 }
 
+int
+sift_par_launch_workers(SiftParLeader *ldr)
+{
+	LaunchParallelWorkers(ldr->pcxt);
+#ifdef SIFT_TESTING
+	sift_test_par_workers = ldr->pcxt->nworkers_launched;
+	if (sift_test_par_workers > 0)
+		elog(DEBUG1, "sift test: launched %d PG parallel helpers", sift_test_par_workers);
+#endif
+	ldr->aux_workers = ldr->pcxt->nworkers_launched;
+	sift_maint_aux_workers(ldr->aux_workers);
+	return ldr->pcxt->nworkers_launched;
+}
+
 bool
 sift_par_launch(SiftParLeader *ldr, const char *what, Relation index, int nworkers)
 {
 	ParallelContext *pcxt = ldr->pcxt;
 
-	LaunchParallelWorkers(pcxt);
-#ifdef SIFT_TESTING
-	sift_test_par_workers = pcxt->nworkers_launched;
-#endif
-	if (pcxt->nworkers_launched == 0)
+	if (sift_par_launch_workers(ldr) == 0)
 	{
 		ereport(DEBUG1, errmsg("building %s index \"%s\" without parallel workers: none could be launched", what,
 							   RelationGetRelationName(index)));
@@ -114,6 +125,8 @@ void
 sift_par_wait(SiftParLeader *ldr)
 {
 	WaitForParallelWorkersToFinish(ldr->pcxt);
+	sift_maint_aux_workers(-ldr->aux_workers);
+	ldr->aux_workers = 0;
 	for (int w = 0; w < ldr->pcxt->nworkers_launched; w++)
 		InstrAccumParallelQuery(&ldr->bufferusage[w], &ldr->walusage[w]);
 }
@@ -141,6 +154,7 @@ sift_par_end(SiftParLeader *ldr)
 	ConditionVariableCancelSleep();
 	if (ldr->pcxt != NULL)
 		DestroyParallelContext(ldr->pcxt);
+	sift_maint_aux_workers(-ldr->aux_workers);
 	ExitParallelMode();
 	if (IsMVCCSnapshot(ldr->snapshot))
 		UnregisterSnapshot(ldr->snapshot);

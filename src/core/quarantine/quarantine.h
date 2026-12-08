@@ -68,6 +68,7 @@ extern bool sift_damage_caught(const ErrorData *e);
 extern void sift_quarantine_stopped(Relation index, SiftQuarSkip kind);
 /* The entry of a write or a VACUUM into an index of any format: true, after the work was counted and said as stopped, when the index is out of service (a plain index or a table never is) */
 extern bool sift_quarantine_skips(Relation index, SiftQuarSkip kind);
+extern bool sift_quarantine_skips_meta(Relation index, SiftQuarSkip kind, uint32 meta_flags);
 /* The step of the queue (SIFT_MK_QUARANTINE_MARK): flags the metapage of an index the registry holds out of service, the work of the worker of core/quarantine/quarantine.c, in the transaction of the caller */
 extern void sift_quarantine_mark(Relation index);
 /* Whether a quarantined index still needs SIFT_MK_QUARANTINE_MARK (confirmed in QuarShm/spill, !persisted, !unflaggable, and metapage not yet flagged) */

@@ -558,7 +558,7 @@ sift_f2_maint_step(Relation rel, const SiftMaintClaim *claim)
 				}
 				break;
 			case SIFT_MK_TRACK_SEAL:
-				r = sift_f2_track_seal_step(rel, true, claim->enqueued_at);
+				r = sift_f2_track_seal_step(rel, true, true, claim->enqueued_at);
 				break;
 			default:
 				break;
