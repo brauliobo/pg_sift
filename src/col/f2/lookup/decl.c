@@ -239,8 +239,11 @@ where_value_atts_walker(Node *node, void *context)
 	if (IsA(node, NullTest))
 	{
 		NullTest   *test = castNode(NullTest, node);
+		Node	   *arg = (Node *) test->arg;
 
-		if (!test->argisrow && IsA(test->arg, Var))
+		while (IsA(arg, RelabelType))
+			arg = (Node *) castNode(RelabelType, arg)->arg;
+		if (!test->argisrow && IsA(arg, Var))
 			return false;
 	}
 	if (IsA(node, Var))

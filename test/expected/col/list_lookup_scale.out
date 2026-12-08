@@ -529,9 +529,22 @@ pg_stat_clear_snapshot
 
 (1 row)
 SELECT pg_stat_get_blocks_fetched(:rules_toast) AS before_payload_toast \gset
+SELECT pg_stat_get_numscans('wide_rule_probe'::regclass) AS before_payload_probe \gset
 CREATE INDEX wide_facts_col ON wide_facts USING sift_col (id, entity_id, doc)
   WITH (key_order = 'entity_id, id', paths = 'doc.items[]{raw astext, score float8}',
-        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub) where payload IS NOT NULL');
+        list_lookup = 'doc.items: entity_id -> wide_entities(id, kind) | wide_rules(kind, raw=raw) -> (mapped_cat, mapped_sub) where (payload COLLATE "C") IS NOT NULL');
+SELECT pg_stat_force_next_flush();
+pg_stat_force_next_flush
+
+(1 row)
+SELECT pg_stat_clear_snapshot();
+pg_stat_clear_snapshot
+
+(1 row)
+SELECT pg_stat_get_numscans('wide_rule_probe'::regclass) > :before_payload_probe AS null_test_rule_index_scanned;
+null_test_rule_index_scanned
+t
+(1 row)
 SELECT coalesce(sum(facts), 0) = 4 AS indexed_null_test_preserved
 FROM pg_temp.derived('wide_facts_col', true) WHERE cat = 'a' AND sub = 'short';
 indexed_null_test_preserved
