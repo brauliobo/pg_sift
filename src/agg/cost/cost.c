@@ -211,7 +211,11 @@ sift_agg_open_cost(PlannerInfo *root, const RelOptInfo *rel, const SiftAggSpec *
 		!cheap_native_lookup(root, rel, is_table);
 	const SiftStoreOps *ops = direct ? sift_store_ops_for_oid(relid, is_table) : NULL;
 
-	return (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid) ? SIFT_CACHED_OPEN_OPS : SIFT_OPEN_OPS) * cpu_operator_cost;
+	if (ops != NULL && ops->cached_open != NULL && ops->cached_open(relid))
+		return SIFT_CACHED_OPEN_OPS * cpu_operator_cost;
+	if (spec->ext != NULL && spec->ext->unnest && spec->ext->elem.fn == SAGG_E_EACH && spec->ext->elem.group_leaf >= 0)
+		return SIFT_OPEN_MAP_OPS * cpu_operator_cost;
+	return SIFT_OPEN_OPS * cpu_operator_cost;
 }
 
 /* Single-key NDV from pg_statistic when F2 column stats lack NDV (small parts or Format 1). */

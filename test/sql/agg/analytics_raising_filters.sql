@@ -148,6 +148,17 @@ FROM (VALUES ('metrics'), ('items'), ('both')) shapes(shape)
 CROSS JOIN (VALUES ('true'), ('cast'), ('raw'), ('mapped'), ('mapped pol'), ('lang'), ('composition')) preds(pred)
 ORDER BY shape, pred;
 
+RESET sift.agg_force;
+RESET enable_memoize;
+RESET enable_nestloop;
+RESET max_parallel_workers_per_gather;
+SELECT shape, pg_temp.check_rollup(pg_temp.rollup(shape, 'lang'), shape, true) AS state
+FROM (VALUES ('both'), ('metrics')) shapes(shape) ORDER BY shape;
+SET sift.agg_force = on;
+SET enable_memoize = off;
+SET enable_nestloop = off;
+SET max_parallel_workers_per_gather = 0;
+
 CREATE FUNCTION pg_temp.check_error(shape text, pred text, input text, pos text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   state text;
@@ -192,6 +203,18 @@ BEGIN;
 UPDATE t_facts SET metrics = '{"j":"bad"}' WHERE id = 10;
 UPDATE t_facts SET doc = '{"items":{}}' WHERE id = 16;
 SELECT pg_temp.check_rollup(pg_temp.rollup('metrics', 'raw'), 'metrics', false) AS first_state;
+ROLLBACK;
+
+BEGIN;
+UPDATE t_facts SET metrics = '{"j":"bad"}' WHERE id = 1;
+UPDATE t_facts SET doc = '{"items":{}}' WHERE id = 18;
+SELECT pg_temp.check_rollup(pg_temp.rollup('metrics', 'mapped'), 'metrics', false) AS first_state;
+ROLLBACK;
+
+BEGIN;
+UPDATE t_facts SET metrics = '{"j":"bad"}' WHERE id = 15;
+UPDATE t_facts SET doc = '{"items":{}}' WHERE id = 16;
+SELECT pg_temp.check_rollup(pg_temp.rollup('metrics', 'mapped pol'), 'metrics', false) AS first_state;
 ROLLBACK;
 
 DROP TABLE t_facts, t_entities, t_group_members, t_locales, t_lmap;

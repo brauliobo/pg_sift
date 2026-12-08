@@ -22,6 +22,8 @@
 #define SIFT_PAR_MIN_GAIN		0.15
 /* the operators the scan spends before its first row: the source opened and its first unit decoded (0.1 ms measured warm), and for each partition it reads, the open of its own index (40 us) */
 #define SIFT_OPEN_OPS			40000.0
+/* A stored map expansion opens the element lanes directly, without preparing parent tuples for the function scan. */
+#define SIFT_OPEN_MAP_OPS		20000.0
 /* 0.6M warm instructions out of 4.6M on the dirty-pages scan, including its first part. */
 #define SIFT_CACHED_OPEN_OPS	7000.0
 #define SIFT_OPEN_PART_OPS		7000.0
