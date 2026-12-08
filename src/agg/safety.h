@@ -64,6 +64,7 @@ extern bool agg_node_has_param(const Node *node);
 
 /* The expression calls a function that raises for some values of its input (a zero divisor, a negative root, a text that is no number): a plan that evaluates it for rows PostgreSQL's plan never reaches may raise where it does not */
 extern bool agg_node_may_raise(Node *n);
+extern bool agg_unplanned_node_may_raise(Node *n);
 /* Non-volatile, no sub-plans, and cannot raise */
 extern bool agg_node_quiet(Node *n);
 extern bool agg_plan_skip_unsafe(const struct Plan *plan);

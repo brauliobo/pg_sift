@@ -6,6 +6,8 @@
 #include "access/relation.h"
 #include "access/reloptions.h"
 #include "access/genam.h"
+#include "access/transam.h"
+#include "access/xact.h"
 #include "catalog/pg_depend.h"
 #include "catalog/index.h"
 #include "commands/defrem.h"
@@ -35,6 +37,7 @@
 #include "core/meta_peek.h"
 #include "core/quarantine/quarantine.h"
 #include "core/compat.h"
+#include "core/subxact.h"
 #include "core/catname.h"
 #include "core/f2/meta.h"
 #include "col/api/ident.h"
@@ -226,6 +229,51 @@ unsafe_predicate(Node *node, void *context)
 	return IsA(node, Param) || IsA(node, SubLink) || expression_tree_walker(node, unsafe_predicate, context);
 }
 
+static bool
+unverified_const_call(Node *node, void *context)
+{
+	Oid			fid = InvalidOid;
+	List	   *args = NIL;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, FuncExpr))
+	{
+		fid = ((const FuncExpr *) node)->funcid;
+		args = ((const FuncExpr *) node)->args;
+	}
+	else if (IsA(node, OpExpr) || IsA(node, DistinctExpr) || IsA(node, NullIfExpr))
+	{
+		OpExpr	   *o = (OpExpr *) node;
+
+		set_opfuncid(o);
+		fid = o->opfuncid;
+		args = o->args;
+	}
+	else if (IsA(node, ScalarArrayOpExpr))
+	{
+		ScalarArrayOpExpr *sa = (ScalarArrayOpExpr *) node;
+
+		set_sa_opfuncid(sa);
+		fid = sa->opfuncid;
+		args = sa->args;
+	}
+	if (OidIsValid(fid) && fid >= FirstNormalObjectId)
+	{
+		bool		all_const = true;
+
+		foreach_ptr(Node, a, args)
+			if (!IsA(a, Const))
+			{
+				all_const = false;
+				break;
+			}
+		if (all_const)
+			return true;
+	}
+	return expression_tree_walker(node, unverified_const_call, context);
+}
+
 static List *
 parse_predicate(Relation rel, const char *text, List **columns)
 {
@@ -247,7 +295,7 @@ parse_predicate(Relation rel, const char *text, List **columns)
 	assign_expr_collations(ps, expr);
 	if (unsafe_predicate(expr, NULL) || contain_mutable_functions(expr))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup WHERE must be immutable and reference only lookup columns")));
-	if (!agg_node_quiet(expr))
+	if (agg_unplanned_node_may_raise(expr) || ((IsInParallelMode() || !IsTransactionState()) && unverified_const_call(expr, NULL)))
 		ereport(ERROR, (errcode(ERRCODE_INVALID_OBJECT_DEFINITION), errmsg("list_lookup WHERE must not raise errors")));
 	if (columns)
 		*columns = pull_var_clause(expr, 0);
@@ -283,27 +331,67 @@ owner_predicate(Relation index, Relation lookup, const char *text, List **column
 	return qual;
 }
 
+typedef struct LookupPredicate
+{
+	Relation	index;
+	Relation	lookup;
+	const char *text;
+	List	   *qual;
+} LookupPredicate;
+
+static void
+owner_predicate_cb(void *arg)
+{
+	LookupPredicate *p = arg;
+
+	p->qual = owner_predicate(p->index, p->lookup, p->text, NULL);
+}
+
+static bool
+predicate_err_fall_back(int code)
+{
+	const int	category = ERRCODE_TO_CATEGORY(code);
+
+	return category == ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION || category == ERRCODE_DATA_EXCEPTION ||
+		category == ERRCODE_FEATURE_NOT_SUPPORTED || category == ERRCODE_INVALID_SCHEMA_NAME ||
+		category == ERRCODE_INVALID_CATALOG_NAME || code == ERRCODE_RAISE_EXCEPTION;
+}
+
 bool
 sift_list_lookup_predicate(Relation index, Relation lookup, const char *text, List **qual)
 {
-	*qual = NIL;
-	SIFT_PG_TRY_QUIET();
-	{
-		*qual = owner_predicate(index, lookup, text, NULL);
-	}
-	SIFT_PG_CATCH_QUIET();
-	{
-		int			category = ERRCODE_TO_CATEGORY(geterrcode());
+	LookupPredicate p = {.index = index,.lookup = lookup,.text = text};
+	ErrorData  *e;
 
-		if (category != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION && category != ERRCODE_DATA_EXCEPTION &&
-			category != ERRCODE_FEATURE_NOT_SUPPORTED && category != ERRCODE_INVALID_SCHEMA_NAME &&
-			category != ERRCODE_INVALID_CATALOG_NAME)
-			PG_RE_THROW();
-		FlushErrorState();
-		return false;
+	*qual = NIL;
+	if (text == NULL)
+		return true;
+	if (IsInParallelMode() || !IsTransactionState())
+	{
+		SIFT_PG_TRY_QUIET();
+		{
+			*qual = owner_predicate(index, lookup, text, NULL);
+		}
+		SIFT_PG_CATCH_QUIET();
+		{
+			if (!predicate_err_fall_back(geterrcode()))
+				PG_RE_THROW();
+			FlushErrorState();
+			return false;
+		}
+		SIFT_PG_END_TRY_QUIET();
+		return true;
 	}
-	SIFT_PG_END_TRY_QUIET();
-	return true;
+	e = sift_run_in_subxact(owner_predicate_cb, &p, NULL, NULL, 0);
+	if (e == NULL)
+	{
+		*qual = p.qual;
+		return true;
+	}
+	if (!predicate_err_fall_back(e->sqlerrcode))
+		ReThrowError(e);
+	FreeErrorData(e);
+	return false;
 }
 
 static bool

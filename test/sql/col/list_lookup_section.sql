@@ -36,6 +36,13 @@ SELECT replace(:'lookup', 'COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[]', 
 CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
   WITH (paths = :'paths', list_lookup = :'raising_lookup');
 
+SELECT replace(:'lookup', ' AND mapped_cat IS NOT NULL', ' AND 1 / 0 = 0') AS constant_division \gset
+CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'constant_division');
+SELECT replace(:'lookup', ' AND mapped_cat IS NOT NULL', ' AND ''bad''::int = 0') AS constant_cast \gset
+CREATE INDEX t_bad ON t_facts USING sift_col (id, entity_id, event_date, doc)
+  WITH (paths = :'paths', list_lookup = :'constant_cast');
+
 CREATE FUNCTION pg_temp.derived(regclass)
   RETURNS TABLE(cat text, facts bigint, sum_of_avgs double precision, bins int[], current boolean, has_enum boolean)
   AS '$libdir/pg_sift', 'sift_test_derived_list' LANGUAGE C STRICT;
@@ -101,7 +108,7 @@ SELECT replace(:'lookup', 'COALESCE(scope_ids, ''{}''::int[]) = ''{}''::int[]',
   's_fn.ok_scope(scope_ids)') AS schema_lookup \gset
 ALTER INDEX t_facts_col SET (list_lookup = :'schema_lookup');
 REINDEX INDEX t_facts_col;
-DROP SCHEMA s_fn CASCADE;
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
 
 SELECT $query$
 SELECT cat, count(DISTINCT id) AS facts, sum(score) AS score
@@ -119,15 +126,47 @@ FROM (
 ) per_fact
 GROUP BY cat ORDER BY cat
 $query$ AS rollup \gset
+SELECT $compact$
+SELECT done FROM sift._test_f2_compact('t_facts_col', 1, NULL,
+  (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('t_facts_col', 1, NULL)), false, true)
+$compact$ AS compact \gset
 SET sift.agg_force = on;
 SET sift.enable_agg = on;
+CREATE FUNCTION s_fn.ok_const(int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT $1 $$;
+SELECT replace(:'lookup', ' AND mapped_cat IS NOT NULL',
+  ' AND mapped_cat IS NOT NULL AND s_fn.ok_const(0) = 0') AS const_lookup \gset
+ALTER INDEX t_facts_col SET (list_lookup = :'const_lookup');
+REINDEX INDEX t_facts_col;
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+BEGIN;
+CREATE OR REPLACE FUNCTION s_fn.ok_const(int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT 1 / $1 $$;
+:rollup;
+:compact;
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+ROLLBACK;
+REINDEX INDEX t_facts_col;
+BEGIN;
+CREATE OR REPLACE FUNCTION s_fn.ok_const(int) RETURNS int LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RAISE EXCEPTION 'boom'; END $$;
+:rollup;
+:compact;
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+ROLLBACK;
+REINDEX INDEX t_facts_col;
+BEGIN;
+CREATE OR REPLACE FUNCTION s_fn.ok_const(int) RETURNS int LANGUAGE sql IMMUTABLE AS $$ SELECT ('bad' || $1)::int $$;
+:rollup;
+:compact;
+SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
+ROLLBACK;
+ALTER INDEX t_facts_col SET (list_lookup = :'schema_lookup');
+REINDEX INDEX t_facts_col;
+DROP SCHEMA s_fn CASCADE;
 :rollup;
 SET sift.enable_agg = off;
 :rollup;
 RESET sift.enable_agg;
 RESET sift.agg_force;
-SELECT done FROM sift._test_f2_compact('t_facts_col', 1, NULL,
-  (SELECT array_agg(part_gen ORDER BY part_gen) FROM sift._test_f2_parts('t_facts_col', 1, NULL)), false, true);
+:compact;
 SELECT count(*) AS cells FROM pg_temp.derived('t_facts_col');
 ALTER INDEX t_facts_col SET (list_lookup = :'lookup');
 REINDEX INDEX t_facts_col;

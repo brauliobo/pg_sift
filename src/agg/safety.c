@@ -884,13 +884,9 @@ bool
 agg_query_aggs_may_raise(Query *q)
 { return aggs_raise_walker((Node *) q->targetList, q) || aggs_raise_walker(q->havingQual, q); }
 
-bool
-agg_node_may_raise(Node *n)
-{ RaiseWalk w = {0}; return raising_walker(n, &w); }
-
-bool
-agg_node_quiet(Node *n)
-{ return !contain_volatile_functions(n) && !contain_subplans(n) && !agg_node_may_raise(n); }
+bool agg_node_may_raise(Node *n) { RaiseWalk w = {0}; return raising_walker(n, &w); }
+bool agg_unplanned_node_may_raise(Node *n) { RaiseWalk w = {.unplanned = true}; return raising_walker(n, &w); }
+bool agg_node_quiet(Node *n) { return !contain_volatile_functions(n) && !contain_subplans(n) && !agg_node_may_raise(n); }
 
 bool
 agg_cte_query_may_raise_except(Node *n, const List *quiet_ctes)
