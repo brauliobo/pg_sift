@@ -52,6 +52,7 @@
 #include "col/f2/tier/host.h"
 #include "col/f2/vacuum/run.h"
 #include "table/f2/tbl.h"
+#include "table/f2/vacuum_index.h"
 #include "table/f2/vm/vm.h"
 
 #define SIFT_VAC_L0_FLUSH_ROWS 2048
@@ -64,7 +65,7 @@
 
 typedef struct VacCtx
 {
-	MemoryContext cx;			/* what outlives a partition: the addresses of a batch and the results of the indexes */
+	MemoryContext cx;
 	Relation	rel;
 	Relation   *indexes;
 	int			nindexes;
@@ -75,26 +76,25 @@ typedef struct VacCtx
 	uint32		cap;
 	uint64		total_dead;
 	int			batches;
-	int			parts_done;		/* the parts the first pass has been through, of parts_total: the position of heap_blks_scanned */
+	int			parts_done;
 	int			parts_total;
-	BlockNumber nblocks;		/* the file when the VACUUM began: heap_blks_vacuumed counts against it */
-	SiftVmOrphanPrep *orphan_prep;
+	BlockNumber nblocks;
 } VacCtx;
-
-/* ---- the indexes ---- */
 
 typedef struct VacReapCtx
 {
 	TidStore   *ts;
 	const SiftVmOrphanPrep *prep;
+	SiftVacOrphanBatch orphans;
 } VacReapCtx;
 
 static bool
 tid_reaped(ItemPointer itemptr, void *state)
 {
-	const VacReapCtx *r = state;
+	VacReapCtx *reap = state;
 
-	return TidStoreIsMember(r->ts, itemptr) || (r->prep != NULL && sift_tbl_vm_orphan_prep_reaped(itemptr, r->prep));
+	return TidStoreIsMember(reap->ts, itemptr) ||
+		(sift_tbl_vm_orphan_prep_reaped(itemptr, reap->prep) && sift_tbl_vacuum_orphan_batch_take(&reap->orphans, itemptr));
 }
 
 static uint64
@@ -103,11 +103,14 @@ vc_max_bytes(void)
 	return sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1);
 }
 
-/* Half the budget, in one array palloc can make */
 static uint32
-vc_max_tids(void)
+vc_max_tids(int nindexes)
 {
-	return (uint32) Max(1024, Min(vc_max_bytes() / 2, MaxAllocSize) / sizeof(uint64));
+	const uint64 mem_limit = Max(1024, Min(vc_max_bytes() / 2, MaxAllocSize) / sizeof(uint64));
+
+	const uint64 step_limit = sift_tbl_vacuum_tid_limit(sift_f2_step_budget(), nindexes);
+
+	return (uint32) Min(mem_limit, step_limit);
 }
 
 static TidStore *
@@ -131,19 +134,21 @@ batch_store(const VacCtx *vc)
 	return ts;
 }
 
-static void
-flush_batch(VacCtx *vc)
+static bool
+flush_batch(VacCtx *vc, const SiftVmOrphanPrep *prep)
 {
+	const uint64 cap = sift_f2_step_budget();
+	const uint64 limit = sift_tbl_vacuum_tid_limit(cap, vc->nindexes);
 	MemoryContext old;
-	TidStore   *ts;
-	VacReapCtx	reap;
+	VacReapCtx	reap = {.prep = prep};
 
-	if (vc->ntids == 0)
-		return;
+	if (!sift_maint_step_can_write_est(cap, vc->ntids * sift_tbl_vacuum_tid_cost(vc->nindexes), false))
+		return false;
 	old = MemoryContextSwitchTo(vc->cx);
 	pg_qsort(vc->tids, vc->ntids, sizeof(uint64), sift_cmp_u64);
-	ts = batch_store(vc);
-	reap = (VacReapCtx) {.ts = ts,.prep = vc->orphan_prep};
+	reap.ts = batch_store(vc);
+	if (prep != NULL)
+		sift_tbl_vacuum_orphan_batch_init(&reap.orphans, limit == UINT64_MAX ? limit : limit - vc->ntids);
 	sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_INDEX);
 	sift_f2_vacuum_progress_indexes(vc->nindexes, 0);
 	for (int i = 0; i < vc->nindexes; i++)
@@ -153,42 +158,50 @@ flush_batch(VacCtx *vc)
 		vc->stats[i] = index_bulk_delete(&ivinfo, vc->stats[i], tid_reaped, &reap);
 		sift_f2_vacuum_progress_indexes(vc->nindexes, i + 1);
 	}
-	TidStoreDestroy(ts);
+	if (prep != NULL)
+		sift_tbl_vacuum_orphan_batch_free(&reap.orphans);
+	TidStoreDestroy(reap.ts);
 	vc->total_dead += vc->ntids;
 	vc->ntids = 0;
 	vc->batches++;
 	sift_f2_vacuum_progress_dead(vc->total_dead, 0, vc_max_bytes(), vc->batches);
 	MemoryContextSwitchTo(old);
+	sift_f2_pace_pay();
+	return !reap.orphans.deferred;
 }
 
 static void
 grow_tids(VacCtx *vc, uint32 max)
 {
-	vc->cap = Min(Max(1024, vc->cap * 2), max);
-	vc->tids = vc->tids == NULL ? MemoryContextAlloc(vc->cx, sizeof(uint64) * vc->cap) : repalloc(vc->tids, sizeof(uint64) * vc->cap);
-}
+	const uint32 cap = Min(Max(1024, vc->cap * 2), max);
 
-static void
-drop_tids(VacCtx *vc)
-{
-	pfree(vc->tids);
-	vc->tids = NULL;
-	vc->cap = 0;
+	vc->tids = vc->tids == NULL ? MemoryContextAlloc(vc->cx, sizeof(uint64) * cap) : repalloc(vc->tids, sizeof(uint64) * cap);
+	vc->cap = cap;
 }
 
 void
 sift_tbl_f2_vacuum_dead_tids(void *vac_ctx, const uint64 *tids, uint32 ntids)
 {
-	VacCtx	   *vc = vac_ctx;
-	uint32		max = vc_max_tids();
+	VacCtx *vc = vac_ctx;
+	uint32		max = vc_max_tids(vc->nindexes);
 
-	for (uint32 i = 0; i < ntids; i++)
+	for (uint32 i = 0; i < ntids;)
 	{
-		if (vc->ntids == max)
-			flush_batch(vc);
+		if (max == 0)
+		{
+			(void) sift_maint_step_can_write_est(sift_f2_step_budget(), sift_tbl_vacuum_tid_cost(vc->nindexes), false);
+			return;
+		}
+		if (vc->ntids >= max)
+		{
+			if (!flush_batch(vc, NULL))
+				return;
+			max = vc_max_tids(vc->nindexes);
+			continue;
+		}
 		if (vc->ntids == vc->cap)
 			grow_tids(vc, max);
-		vc->tids[vc->ntids++] = tids[i];
+		vc->tids[vc->ntids++] = tids[i++];
 	}
 	sift_f2_vacuum_progress_dead(vc->total_dead + vc->ntids, (uint64) vc->ntids * sizeof(uint64), vc_max_bytes(), vc->batches);
 }
@@ -260,9 +273,10 @@ collect_part(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *e, const 
 	uint64	   *tids = palloc(sizeof(uint64) * SIFT_GRANULE_ROWS);
 	uint16	   *rows = palloc(sizeof(uint16) * SIFT_GRANULE_ROWS);
 	SiftXidHorizonCache hc;
+	const uint64 budget = sift_f2_step_budget();
 
 	sift_xid_horizon_init(&hc, sift_xid_fxid_at(ReadNextFullTransactionId(), oldest));
-	for (uint32 g = 0; g < pin->part->hdr.ngranules; g++)
+	for (uint32 g = 0; g < pin->part->hdr.ngranules && !sift_maint_step_spent(budget); g++)
 	{
 		MemoryContext old = MemoryContextSwitchTo(gcx);
 		uint32		n = granule_dead(vc->rel, pin, g, oldest, &hc, rows, tids);
@@ -318,21 +332,22 @@ collect_partition(VacCtx *vc, SiftF2Store *store, const SiftPartitionEntry *cand
 	SiftPartTailView tv;
 	int			np;
 	SiftPartDesc *parts;
+	const uint64 budget = sift_f2_step_budget();
 
 	sift_part_tail_read(rel, cand, &tv);
 	/* STOR[STOR-TBL-03]: L0 slab + pend_del vacuum horizon (40B+96B+raw rows / 16B/del; oldest_fx vs freeze_fx) */
 	if (slab_flush_due(rel, cand, &tv, oldest_fx, raw_oldest_fx, aggressive))
 		sift_l0_slab_flush(rel, cand->part_id, cand->key_lo, &store->spec);
-	if (tv.pd_head != InvalidBlockNumber &&
+	if (!sift_maint_step_spent(budget) && tv.pd_head != InvalidBlockNumber &&
 		(aggressive || FullTransactionIdPrecedes(chain_oldest(rel, cand->part_id, tv.pd_head, SIFT_PT_PEND_DEL, oldest_fx), oldest_fx)))
 		sift_del_bulk(rel, cand->part_id, cand->key_lo, NULL, 0, true, &store->spec);
 	(void) sift_dv_consolidate(rel, cand->part_id, cand->key_lo);
-	if (tv.has_col_delta)
+	if (!sift_maint_step_spent(budget) && tv.has_col_delta)
 		(void) sift_col_delta_gc(rel, cand->part_id, cand->key_lo, oldest_fx);
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
 	parts = sift_manifest_read_parts(rel, &e, &np);
-	for (int i = 0; i < np; i++)
+	for (int i = 0; i < np && !sift_maint_step_spent(budget); i++)
 	{
 		if (vc->nindexes > 0 && (parts[i].ndead > 0 || (parts[i].flags & SIFT_PART_FLAG_UNFROZEN) != 0))
 			collect_part(vc, store, &e, &parts[i], XidFromFullTransactionId(oldest_fx));
@@ -345,8 +360,9 @@ collect_all(VacCtx *vc, SiftF2Store *store, const SiftManifestRead *mr, FullTran
 {
 	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift table vacuum partition");
 	MemoryContext old = MemoryContextSwitchTo(cx);
+	const uint64 budget = sift_f2_step_budget();
 
-	for (int i = 0; i < mr->n; i++)
+	for (int i = 0; i < mr->n && !sift_maint_step_spent(budget); i++)
 	{
 		sift_vacuum_delay_point();
 		collect_partition(vc, store, &mr->entries[i], oldest_fx, raw_oldest_fx, aggressive);
@@ -396,6 +412,7 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 	bool	   *attached = palloc(sizeof(bool) * ngens);
 	uint64	   *group = palloc(sizeof(uint64) * ngens);
 	const uint64 budget = sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 2);
+	const uint64 output_budget = sift_f2_vac_output_budget();
 	SiftU64Set	want;
 	int			n = 0;
 
@@ -408,19 +425,25 @@ compact_chunks(Relation rel, SiftF2Store *store, const SiftPartitionEntry *e, co
 	sift_u64set_free(&want);
 	qsort(chosen, n, sizeof(SiftPartDesc *), by_age);
 	sift_vac_order_chunks(chosen, n, attached);
-	for (int i = 0; i < n && *rewrite_left > 0;)
+	for (int i = 0; i < n && *rewrite_left > 0 && !sift_maint_step_spent(sift_f2_step_budget());)
 	{
 		uint64		mem = 0,
+					output = 0,
 					written;
 		int			k = 0;
 
 		CHECK_FOR_INTERRUPTS();
 
-		for (; i < n && (k == 0 || attached[i] || mem + part_mem(chosen[i]) <= budget); i++, k++)
+		for (; i < n; i++, k++)
 		{
+			if (k > 0 && (output + chosen[i]->nbytes > output_budget || (!attached[i] && mem + part_mem(chosen[i]) > budget)))
+				break;
 			group[k] = chosen[i]->part_gen;
 			mem += part_mem(chosen[i]);
+			output += chosen[i]->nbytes;
 		}
+		if (!sift_f2_vac_can_rewrite(output, k))
+			break;
 		written = compact_group(rel, store, e, group, k, false, false, keep_dead, oldest_fx);
 		*rewrite_left -= Min(written, *rewrite_left);
 	}
@@ -439,13 +462,18 @@ compact_planned(Relation rel, SiftF2Store *store, const SiftPartitionEntry *cand
 	SiftPartDesc *parts;
 	SiftCompactGroup *groups;
 	SiftCompactCut cut = sift_f2_store_cut(store);
+	const uint64 budget = Min(sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), sift_f2_vac_output_budget());
 
 	if (!sift_manifest_find_entry(rel, cand->part_id, cand->key_lo, &e))
 		return;
 	parts = sift_manifest_read_parts(rel, &e, &np);
-	groups = sift_compact_plan_rewrites_cut(parts, np, before, nbefore, sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 4, 1), &cut, &ngroups);
+
+	groups = sift_compact_plan_rewrites_cut(parts, np, before, nbefore, budget, &cut, &ngroups);
 	for (int k = 0; k < ngroups && *rewrite_left > 0; k++) {
 		uint64		written;
+
+		if (!sift_f2_vac_can_rewrite(groups[k].output_bytes, groups[k].n))
+			break;
 
 		CHECK_FOR_INTERRUPTS();
 		written = compact_group(rel, store, &e, groups[k].gens, groups[k].n, groups[k].join, groups[k].keep_level, keep_dead, oldest_fx);
@@ -721,7 +749,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 	qsort(order, mr->n, sizeof(Held), by_held);
 	if (mr->n > 0)
 		published = order[0].oldest;
-	for (int k = 0; k < mr->n; k++)
+	for (int k = 0; k < mr->n && !sift_maint_step_spent(sift_f2_step_budget()); k++)
 	{
 		const SiftPartitionEntry *cand = &mr->entries[order[k].part];
 		FullTransactionId rest = k + 1 < mr->n ? order[k + 1].oldest : oldest_fx;
@@ -747,7 +775,7 @@ settle_all(Relation rel, SiftF2Store *store, const SiftManifestRead *mr, const s
 	MemoryContextSwitchTo(old);
 	MemoryContextDelete(cx);
 	pfree(order);
-	return rewrite_left == 0;
+	return rewrite_left == 0 || sift_maint_step_spent(sift_f2_step_budget());
 }
 
 /* A VACUUM that is not aggressive leaves the rows a hot standby may still read for the grace of sift_standby_safe_horizon */
@@ -851,8 +879,8 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		VacuumCostActive = false;
 	else if (!sift_worker_paced())
 		VacuumUpdateCosts();
-	if (AmAutoVacuumWorkerProcess())
-		sift_f2_pace_begin();
+	const bool budget_owner = AmAutoVacuumWorkerProcess() && sift_maint_step_begin();
+
 	PG_TRY();
 	{
 		bool		rewrite_deferred;
@@ -870,7 +898,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		PG_TRY(2);
 		{
 			uint32		seen_orphans = 0;
-			bool		already_swept;
+			bool		already_swept = false, index_deferred = false;
 
 			sift_stage_flush(rel);
 			mr = sift_manifest_read_range(rel, NULL, NULL);
@@ -880,14 +908,16 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 				vc.parts_total += (int) mr.entries[i].nparts;
 			collect_all(&vc, store, &mr, oldest_fx, raw_oldest_fx, aggressive);
 			sift_f2_vacuum_progress_scanned(1, 1);
-			if (vc.ntids > 0 && vc.nindexes > 0)
-				vc.orphan_prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen_orphans);
-			flush_batch(&vc);
-			already_swept = sift_tbl_vm_orphan_prep_complete(vc.orphan_prep);
-			sift_tbl_vm_orphan_prep_free(vc.orphan_prep);
-			vc.orphan_prep = NULL;
+			if (vc.ntids > 0 && !sift_maint_step_spent(sift_f2_step_budget()))
+			{
+				SiftVmOrphanPrep *prep = sift_tbl_vm_orphan_prep(rel, raw_oldest_fx, &seen_orphans);
+
+				index_deferred = !flush_batch(&vc, prep);
+				already_swept = !index_deferred && sift_tbl_vm_orphan_prep_complete(prep);
+				sift_tbl_vm_orphan_prep_free(prep);
+			}
 			if (vc.tids != NULL)
-				drop_tids(&vc);
+				pfree(vc.tids);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_VACUUM_HEAP);
 			if (aggressive)
 				sift_tbl_rowlock_clear_lockers(rel);
@@ -896,7 +926,7 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 				(void) vacuum_reclaim_exclusive(rel, true);
 			rewrite_deferred = settle_all(rel, store, &mr, &cutoffs, oldest_fx, raw_oldest_fx, target_fx, aggressive, keep_dead, vc.nblocks, elevel);
 			sift_f2_tier_maintain(rel, store, oldest_fx, keep_dead);
-			sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans, skip_indexes);
+			rewrite_deferred |= index_deferred || !sift_tbl_vm_vacuum_opts(rel, raw_oldest_fx, freeze_fx, vc.indexes, vc.nindexes, vc.stats, bstrategy, already_swept, seen_orphans, skip_indexes);
 			sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_INDEX_CLEANUP);
 			sift_f2_vacuum_progress_indexes(vc.nindexes, 0);
 			for (int i = 0; i < vc.nindexes; i++)
@@ -924,26 +954,30 @@ sift_tbl_f2_relation_vacuum(Relation rel, SIFT_TAM_VACUUM_PARAMS, BufferAccessSt
 		sift_f2_vacuum_progress_phase(PROGRESS_VACUUM_PHASE_TRUNCATE);
 		if (!(truncate && sift_fsm_stats_fast(rel).quarantine_blocks > 0 && vacuum_reclaim_exclusive(rel, false)))
 			(void) sift_fsm_reclaim(rel);
-		if (truncate)
+		if (truncate && !sift_maint_step_spent(sift_f2_step_budget()))
 		{
 			sift_colz_thread_fini();
 			sift_mem_trim_os();
 			sift_f2_tail_relocate_ex(rel, sift_f2_store_open(rel), oldest_fx, PG_INT64_MIN, false, keep_dead);
 			(void) sift_fsm_tail_shrink(rel, false);
 		}
-		vac_succeeded = !skip_indexes && !rewrite_deferred;
+		vac_succeeded = !skip_indexes && !rewrite_deferred && !sift_maint_step_spent(sift_f2_step_budget());
 		meta = sift_col_meta_read(rel);
 		if (vc.total_dead > 0 || meta.manifest_version != manifest_before)
 			sift_col_meta_note_ok(rel, SIFT_JOB_VACUUM, start, false);
 		sift_f2_say_table_vacuum(&trace, rel, elevel, vc.total_dead, vc.batches, (double) (meta.total_rows - meta.total_dead), (double) meta.total_dead);
 		sift_f2_vacuum_progress_end();
+		sift_f2_pace_pay();
 	}
 	PG_FINALLY();
 	{
 		if (vac_hold)
 			sift_maint_rel_vacuum_end(RelationGetRelid(rel), vac_succeeded, false);
-		if (AmAutoVacuumWorkerProcess())
+		if (budget_owner)
+		{
+			sift_maint_step_end();
 			sift_f2_pace_reset();
+		}
 	}
 	PG_END_TRY();
 	sift_derived_request_for_base(rel);

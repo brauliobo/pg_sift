@@ -64,9 +64,8 @@ extern bool sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrph
 extern bool sift_tbl_vm_orphan_prep_complete(const SiftVmOrphanPrep *prep);
 extern void sift_tbl_vm_orphan_prep_free(SiftVmOrphanPrep *prep);
 
-/* Sweeps orphan index entries (when needed and not already swept) before marking clean, closed vblocks visible and frozen. */
-extern void sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans, bool skip_indexes);
-extern void sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans);
+/* Sweeps orphans before marking clean, closed vblocks visible and frozen. False leaves budgeted work for another pass. */
+extern bool sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans, bool skip_indexes);
 
 /* The all visible and all frozen vblocks, of the vblocks that hold a row, as of the last VACUUM (as pg_class holds them in blocks, scaled to the size of the file) */
 extern void sift_tbl_vm_fractions(Relation rel, BlockNumber nblocks, BlockNumber *allvisible, BlockNumber *allfrozen, double *allvisfrac);

@@ -171,7 +171,7 @@ LEAK_IDLE_LOCKS="SELECT format('session %s %s holds %s on %s', a.pid, a.state, l
 # The maintenance launcher of a preloaded server (a child of the postmaster in DATA) maps the tables of its scheduler for as long as it lives: that is its mapping, not a session's
 # A maintenance worker maps the tables of its work while it naps between runs: the check ends the workers first, and their exit gives back what they mapped
 LEAK_LAUNCHER_TABLES='{sift_maint,sift_workers_2,sift_pacer_2,sift_shm_ledger_2}'
-LEAK_DSM_FN="CREATE FUNCTION pg_temp.leak_dsm_entries(others_only bool, OUT name text, OUT build text, OUT size int8, OUT handle int8, OUT users int4) RETURNS SETOF record
+LEAK_DSM_FN="CREATE FUNCTION pg_temp.leak_dsm_entries(others_only bool DEFAULT true, OUT name text, OUT build text, OUT size int8, OUT handle int8, OUT users int4) RETURNS SETOF record
 	AS 'pg_sift', 'sift_test_dsm_entries' LANGUAGE C"
 # leak_children DATA: the process titles of the children of the postmaster of DATA, one a line (read from /proc: pgrep scans every process of the host)
 leak_children() {

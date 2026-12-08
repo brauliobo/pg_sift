@@ -34,12 +34,15 @@
 #include "col/f2/rowbuf/rowbuf.h"
 #include "core/compat.h"
 #include "core/f2/vm_xlog.h"
+#include "core/maint/pace.h"
+#include "core/maint/sched.h"
 #include "core/memtrack.h"
 #include "core/part_lock.h"
 #include "core/shm/lease.h"
 #include "core/shm/manifest.h"
 #include "table/f2/col_delta/col_delta.h"
 #include "table/f2/tbl.h"
+#include "table/f2/vacuum_index.h"
 #include "table/f2/vm/int.h"
 
 #define EVEN_BITS	UINT64CONST(0x5555555555555555)
@@ -495,9 +498,10 @@ typedef struct VmFlushCtx
 	BufferAccessStrategy bstrategy;
 	VmOrphanSweep *orphans;
 	bool		skip_partial;
+	bool		deferred;
 } VmFlushCtx;
 
-static void sweep_orphans(VmOrphanSweep *sw, Relation rel, SiftF2Store *store, const VmPlan *plan, const VmPartials *partial, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy);
+static bool sweep_orphans(VmFlushCtx *fc);
 static void publish_partial(Relation rel, const VmPlan *plan, const VmPartials *partial);
 
 static void
@@ -505,12 +509,13 @@ flush_partial(VmFlushCtx *fc, MemoryContext old)
 {
 	MemoryContext cur;
 
-	if (fc->partial->n == 0 && (fc->orphans == NULL || fc->orphans->ngaps == 0))
+	if (fc->deferred || (fc->partial->n == 0 && (fc->orphans == NULL || fc->orphans->ngaps == 0)))
 		return;
 	cur = MemoryContextSwitchTo(old);
 	if (fc->orphans != NULL)
-		sweep_orphans(fc->orphans, fc->rel, fc->store, fc->plan, fc->partial, fc->indexes, fc->nindexes, fc->stats, fc->bstrategy);
-	publish_partial(fc->rel, fc->plan, fc->partial);
+		fc->deferred = !sweep_orphans(fc);
+	if (!fc->deferred)
+		publish_partial(fc->rel, fc->plan, fc->partial);
 	MemoryContextSwitchTo(cur);
 	fc->partial->n = 0;
 }
@@ -528,6 +533,8 @@ partial_add(VmPartials *p, VmFlushCtx *fc, MemoryContext old, BlockNumber vblock
 		}
 		flush_partial(fc, old);
 	}
+	if (fc != NULL && fc->deferred)
+		return;
 	if (p->n == p->cap)
 	{
 		p->cap = Min(Max(2 * p->cap, 64), p->max);
@@ -557,9 +564,8 @@ swept_find(const VmPartial *entries, uint32 n, BlockNumber blk)
 }
 
 static bool
-vm_orphan_reaped(ItemPointer itemptr, void *state)
+vm_orphan_reaped(ItemPointer itemptr, const VmOrphanSweep *sw)
 {
-	const VmOrphanSweep *sw = state;
 	BlockNumber blk = ItemPointerGetBlockNumber(itemptr);
 	OffsetNumber off = ItemPointerGetOffsetNumber(itemptr);
 	int32		idx = swept_find(sw->entries, sw->n, blk);
@@ -741,22 +747,48 @@ orphan_live(VmOrphanSweep *sw, Relation rel, SiftF2Store *store, const Spans *cl
 	pfree(tids);
 }
 
-static void
-sweep_orphans(VmOrphanSweep *sw, Relation rel, SiftF2Store *store, const VmPlan *plan, const VmPartials *partial, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy)
+typedef struct VmOrphanReap
 {
-	if (nindexes == 0)
-		return;
-	orphan_live(sw, rel, store, &plan->clean, partial);
-	for (int i = 0; i < nindexes; i++)
-	{
-		IndexVacuumInfo ivinfo = {.index = indexes[i],.heaprel = rel,.estimated_count = true,.message_level = DEBUG2,.strategy = bstrategy};
+	VmOrphanSweep *sw;
+	SiftVacOrphanBatch batch;
+} VmOrphanReap;
 
-		stats[i] = index_bulk_delete(&ivinfo, stats[i], vm_orphan_reaped, sw);
+static bool
+vm_orphan_batch_reaped(ItemPointer itemptr, void *state)
+{
+	VmOrphanReap *reap = state;
+
+	return vm_orphan_reaped(itemptr, reap->sw) && sift_tbl_vacuum_orphan_batch_take(&reap->batch, itemptr);
+}
+
+static bool
+sweep_orphans(VmFlushCtx *fc)
+{
+	VmOrphanSweep *sw = fc->orphans;
+	VmOrphanReap reap = {.sw = sw};
+	int			i = 0;
+
+	if (fc->nindexes == 0)
+		return true;
+	const uint64 cap = sift_f2_step_budget();
+	const uint64 limit = sift_tbl_vacuum_tid_limit(cap, fc->nindexes);
+	if (limit == 0)
+		return false;
+	orphan_live(sw, fc->rel, fc->store, &fc->plan->clean, fc->partial);
+	sift_tbl_vacuum_orphan_batch_init(&reap.batch, limit);
+	for (; i < fc->nindexes && !sift_maint_step_spent(cap); i++)
+	{
+		IndexVacuumInfo ivinfo = {.index = fc->indexes[i],.heaprel = fc->rel,.estimated_count = true,.message_level = DEBUG2,.strategy = fc->bstrategy};
+
+		fc->stats[i] = index_bulk_delete(&ivinfo, fc->stats[i], vm_orphan_batch_reaped, &reap);
 	}
+	sift_tbl_vacuum_orphan_batch_free(&reap.batch);
 	if (sw->live != NULL)
 		pfree(sw->live);
 	sw->live = NULL;
 	sw->ngaps = 0;
+	sift_f2_pace_pay();
+	return i == fc->nindexes && !reap.batch.deferred;
 }
 
 static void
@@ -854,7 +886,7 @@ sift_tbl_vm_orphan_prep(Relation rel, FullTransactionId oldest, uint32 *seen_orp
 bool
 sift_tbl_vm_orphan_prep_reaped(ItemPointer itemptr, const SiftVmOrphanPrep *prep)
 {
-	return prep != NULL && vm_orphan_reaped(itemptr, (void *) &prep->sw);
+	return prep != NULL && vm_orphan_reaped(itemptr, &prep->sw);
 }
 
 bool
@@ -870,7 +902,7 @@ sift_tbl_vm_orphan_prep_free(SiftVmOrphanPrep *prep)
 		MemoryContextDelete(prep->cx);
 }
 
-void
+bool
 sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans, bool skip_indexes)
 {
 	SiftColMetaPageData meta;
@@ -884,11 +916,12 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	uint32		now_orphans;
 	uint64		recycle_gen_start;
 	bool		orphan_flag;
-
 	const bool	vm_on = sift_tbl_vm_active(rel);
 
 	if (rel->rd_rel->relpersistence == RELPERSISTENCE_TEMP || RecoveryInProgress())
-		return;
+		return true;
+	if (sift_maint_step_spent(sift_f2_step_budget()))
+		return false;
 	if (vm_on)
 		(void) sift_ttl_rearm_rocompat(rel);
 	recycle_gen_start = sift_tbl_vm_recycle_gen(rel);
@@ -897,7 +930,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 	{
 		if (now_orphans != 0 && !(meta.state_flags & SIFT_META_FLAG_VM_ORPHANS))
 			sift_vm_store_counts(rel, false, 0, 0, 0, SIFT_META_FLAG_VM_ORPHANS, 0);
-		return;
+		return true;
 	}
 	orphan_flag = now_orphans != 0 || (meta.state_flags & SIFT_META_FLAG_VM_ORPHANS) != 0;
 	store = sift_f2_store_open(rel);
@@ -935,7 +968,7 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 				sift_vm_orphan_gaps(&orphans, &plan.clean, &plan.unfit, Min(plan.floor, plan.limit));
 			if (!(meta.common.ro_compat_flags & SIFT_ROCOMPAT_TABLE_VM))
 				sift_vm_store_counts(rel, false, 0, 0, 0, 0, 0);
-			for (uint64 base = sweep_next_base(&plan, &sw, 0); base < plan.limit; base = sweep_next_base(&plan, &sw, base + SIFT_VM_BLOCKS_PER_PAGE))
+			for (uint64 base = sweep_next_base(&plan, &sw, 0); base < plan.limit && !fc.deferred; base = sweep_next_base(&plan, &sw, base + SIFT_VM_BLOCKS_PER_PAGE))
 			{
 				sift_vacuum_delay_point();
 				if (base < win.base || base >= win.base + win.nvblocks)
@@ -944,6 +977,11 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 			}
 			flush_partial(&fc, old);
 			MemoryContextSwitchTo(old);
+			if (fc.deferred)
+			{
+				MemoryContextDelete(cx);
+				return false;
+			}
 			visibilitymap_count(rel, &all_visible, &all_frozen);
 			if (!skip_indexes && all_vblocks_swept(rel, &plan) && sift_shm_tid_vm_orphan_clear(&rel->rd_locator, now_orphans))
 				clear_flags = SIFT_META_FLAG_VM_ORPHANS;
@@ -961,8 +999,5 @@ sift_tbl_vm_vacuum_opts(Relation rel, FullTransactionId oldest, FullTransactionI
 		}
 	}
 	MemoryContextDelete(cx);
+	return true;
 }
-
-void
-sift_tbl_vm_vacuum(Relation rel, FullTransactionId oldest, FullTransactionId freeze, Relation *indexes, int nindexes, IndexBulkDeleteResult **stats, BufferAccessStrategy bstrategy, bool already_swept, uint32 seen_orphans)
-{ sift_tbl_vm_vacuum_opts(rel, oldest, freeze, indexes, nindexes, stats, bstrategy, already_swept, seen_orphans, false); }

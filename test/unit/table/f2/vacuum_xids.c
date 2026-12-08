@@ -79,6 +79,12 @@ sift_f2_vacuum_progress_scanned(int done, int nunits)
 {
 }
 
+bool
+sift_maint_step_spent(uint64 budget)
+{
+	return false;
+}
+
 static SiftF2PartPin *the_pin;
 
 SiftF2PartPin *

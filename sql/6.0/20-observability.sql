@@ -213,11 +213,21 @@ DO $$ BEGIN
 		DROP FUNCTION sift.activity();
 	END IF;
 END $$;
-CREATE OR REPLACE FUNCTION sift.activity()
+CREATE OR REPLACE FUNCTION sift_internal.maint_queue_progress(OUT pid int4, OUT relation oid, OUT part_id int8, OUT job text, OUT phase text, OUT priority int4,
+						 OUT done int8, OUT total int8, OUT bytes_written int8, OUT started_at timestamptz, OUT queued bool, OUT last_skip text, OUT last_sqlstate text,
+						 OUT wal_bytes int8, OUT object_bytes int8, OUT pool text, OUT aux_workers int4)
+	RETURNS SETOF record
+	AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;
+
+CREATE OR REPLACE FUNCTION sift_internal.maint_blocker() RETURNS text
+	AS 'MODULE_PATHNAME', 'sift_maint_blocker' LANGUAGE C STABLE;
+
+CREATE OR REPLACE FUNCTION sift.activity(include_jobs boolean)
 RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
 			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
 			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
-			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text)
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text,
+			   wal_bytes int8, object_bytes int8, pool text, aux_workers int4)
 	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
 	WITH pc AS (
 		SELECT * FROM sift_internal.maint_pacer()
@@ -227,25 +237,43 @@ RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, p
 		FROM sift_internal.shared_memory_pools_visible() p
 	), q AS (
 		SELECT j.*, greatest(extract(epoch FROM clock_timestamp() - j.started_at), 0) AS elapsed_s, a.wait_event
-		FROM sift_internal.maint_queue() j
+		FROM sift_internal.maint_queue_progress() j
 		LEFT JOIN pg_index i ON i.indexrelid = j.relation
 		LEFT JOIN pg_stat_activity a ON a.pid = j.pid
-		WHERE sift._may_inspect(coalesce(i.indrelid, j.relation)::regclass)
+		WHERE include_jobs AND sift._may_inspect(coalesce(i.indrelid, j.relation)::regclass)
 	)
-	SELECT CASE WHEN q.queued THEN 'queued' ELSE 'worker' END, q.pid, q.relation::regclass, q.part_id, q.job, q.phase, q.priority, q.done, q.total,
+	SELECT CASE WHEN q.queued THEN 'queued' WHEN q.pid IS NULL THEN 'completed' ELSE 'worker' END, q.pid, q.relation::regclass, q.part_id, q.job, q.phase, q.priority, q.done, q.total,
 		   round(100.0 * q.done / NULLIF(q.total, 0), 2),
-		   q.bytes_written, CASE WHEN NOT q.queued THEN (q.elapsed_s * 1000)::int8 END,
-		   CASE WHEN NOT q.queued THEN round(q.bytes_written / 1048576.0 / NULLIF(q.elapsed_s, 0), 2) END,
-		   CASE WHEN NOT q.queued AND q.done > 0 THEN round((q.elapsed_s * greatest(q.total - q.done, 0) / q.done)::numeric, 1) END,
+		   q.bytes_written, CASE WHEN q.pid IS NOT NULL THEN (q.elapsed_s * 1000)::int8 END,
+		   CASE WHEN q.pid IS NOT NULL THEN round(q.bytes_written / 1048576.0 / NULLIF(q.elapsed_s, 0), 2) END,
+		   CASE WHEN q.pid IS NOT NULL AND q.done > 0 THEN round((q.elapsed_s * greatest(q.total - q.done, 0) / q.done)::numeric, 1) END,
 		   q.started_at, q.wait_event,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
-		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, q.last_skip, q.last_sqlstate
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, q.last_skip, q.last_sqlstate,
+		   q.wal_bytes, q.object_bytes, q.pool, q.aux_workers
 	FROM q CROSS JOIN pc CROSS JOIN shm
 	UNION ALL
 	SELECT 'summary', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 		   pc.workers_active, pc.workers_max, pc.pacer_mode, pc.pacer_delay_ms, pc.oltp_active_backends,
-		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, NULL, NULL
+		   shm.used, shm.lim, round(100.0 * shm.used / NULLIF(shm.lim, 0), 2), shm.refusals, sift_internal.maint_blocker(), NULL,
+		   NULL, NULL, NULL, NULL
 	FROM pc CROSS JOIN shm
+$fn$;
+
+COMMENT ON FUNCTION sift.activity(boolean) IS 'Live maintenance progress with WAL bytes, object bytes, worker pool and auxiliary workers. Pass false for the cluster summary.';
+
+CREATE OR REPLACE FUNCTION sift.activity()
+RETURNS TABLE (kind text, pid int4, relation regclass, part_id int8, job text, phase text, priority int4, done int8, total int8, progress_pct numeric,
+			   bytes_written int8, elapsed_ms int8, throughput_mb_s numeric, eta_s numeric, started_at timestamptz, wait_event text,
+			   workers_active int4, workers_max int4, pacer_mode text, pacer_delay_ms int4, oltp_active_backends int4,
+			   shm_used_bytes int8, shm_limit_bytes int8, shm_util_pct numeric, shm_refusals int8, last_skip text, last_sqlstate text)
+	LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path = pg_catalog, sift, pg_temp AS $fn$
+	SELECT a.kind, a.pid, a.relation, a.part_id, a.job, a.phase, a.priority, a.done, a.total, a.progress_pct,
+		   a.bytes_written, a.elapsed_ms, a.throughput_mb_s, a.eta_s, a.started_at, a.wait_event,
+		   a.workers_active, a.workers_max, a.pacer_mode, a.pacer_delay_ms, a.oltp_active_backends,
+		   a.shm_used_bytes, a.shm_limit_bytes, a.shm_util_pct, a.shm_refusals, a.last_skip, a.last_sqlstate
+	FROM sift.activity(true) a
+	WHERE a.kind <> 'completed'
 $fn$;
 COMMENT ON FUNCTION sift.activity() IS 'The maintenance jobs that run and wait now (kind worker and queued: relation, job, phase, priority, progress, bytes written, elapsed time, throughput, the time left, the wait event, why its last step did not end well and its SQLSTATE) and one summary row (the workers, the pace of the maintenance, the shared memory). The summary columns are on every row. Times are in ms and s, sizes in bytes.';
 
