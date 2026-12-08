@@ -287,7 +287,7 @@ static void
 init_quals(HybridState *st, CustomScan *cs)
 {
 	List	   *qinfo = lsecond(cs->custom_private),
-			   *quals = list_delete_first(list_copy(cs->custom_exprs)),
+			   *quals = list_copy_tail(cs->custom_exprs, st->nqueries),
 			   *heap_forms = NIL,
 			   *residual_forms = NIL,
 			   *exists_forms = NIL,
@@ -557,9 +557,12 @@ sift_hybrid_open(HybridState *st, CustomScan *cs, EState *estate, Relation heap)
 	st->ties = list_nth_int(ints, SIFT_HYBP_TIES) != 0;
 	st->residual = list_nth_int(ints, SIFT_HYBP_RESIDUAL) != 0;
 	st->covered = list_nth_int(ints, SIFT_HYBP_COVERED) != 0;
+	st->nqueries = list_length(ints) > SIFT_HYBP_NQUERIES ? list_nth_int(ints, SIFT_HYBP_NQUERIES) : 1;
 	for (int i = 0; i < SIFT_NHYBE; i++)
 		st->est[i] = DatumGetFloat8(castNode(Const, list_nth(estc, i))->constvalue);
-	st->query = ExecInitExpr((Expr *) linitial(cs->custom_exprs), ps);
+	st->queries = palloc(Max(st->nqueries, 1) * sizeof(ExprState *));
+	for (int i = 0; i < st->nqueries; i++)
+		st->queries[i] = ExecInitExpr((Expr *) list_nth(cs->custom_exprs, i), ps);
 	st->heap = heap;
 	st->heap_decide = true;
 	st->scan_tlist = cs->custom_scan_tlist;
@@ -602,31 +605,49 @@ sift_hybrid_bind(HybridState *st)
 {
 	EState	   *estate = st->css.ss.ps.state;
 	MemoryContext old = MemoryContextSwitchTo(st->cxt);
-	bool		isnull;
-	Datum		d;
-	text	   *q;
+	text	  **qtexts;
 
 	st->started = true;
 	PredicateLockRelation(st->heap, estate->es_snapshot);
 	st->or_col_empty = !eval_quals(st);
 	st->empty = st->or_col_empty && st->dir != SIFT_HYB_OR;
-	d = ExecEvalExprSwitchContext(st->query, st->rt_econtext, &isnull);
-	if (st->empty || isnull)
+	qtexts = palloc(Max(st->nqueries, 1) * sizeof(text *));
+	for (int i = 0; i < st->nqueries; i++)
 	{
-		st->empty = true;
-		MemoryContextSwitchTo(old);
-		return false;
+		bool		isnull;
+		Datum		d = ExecEvalExprSwitchContext(st->queries[i], st->rt_econtext, &isnull);
+
+		if (st->empty || isnull)
+		{
+			st->empty = true;
+			MemoryContextSwitchTo(old);
+			return false;
+		}
+		qtexts[i] = DatumGetTextPP(d);
 	}
-	q = DatumGetTextPP(d);
 	st->chunk_cxt = sift_mem_allocset_create(st->cxt, "sift hybrid chunk");
-	st->ist = st->shared_dir != NULL ? sift_state_open_shared(st->text_index, st->cxt, st->shared_dir) : sift_state_open(st->text_index, st->cxt);
-	st->bound_query = sift_state_query(st->ist, VARDATA_ANY(q), VARSIZE_ANY_EXHDR(q));
-	if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25 || st->par_b_only)
-		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
+	if (st->par.sh != NULL)
+	{
+		Size		blen = 0;
+		const void *blob = sift_par_get_bind(&st->par, &blen);
+
+		st->ist = sift_state_open_dir(st->text_index, st->cxt, sift_shared_dir(blob));
+	}
+	else if (st->shared_dir != NULL)
+		st->ist = sift_state_open_shared(st->text_index, st->cxt, st->shared_dir);
+	else
+		st->ist = sift_state_open(st->text_index, st->cxt);
+	st->bound_queries = MemoryContextAlloc(st->cxt, Max(st->nqueries, 1) * sizeof(SiftQuery *));
+	for (int i = 0; i < st->nqueries; i++)
+		st->bound_queries[i] = sift_state_query(st->ist, VARDATA_ANY(qtexts[i]), VARSIZE_ANY_EXHDR(qtexts[i]));
+	if (st->par.sh != NULL)
+		st->plan = sift_plan_bind(st->ist, st->bound_queries, st->nqueries, 0);
+	else if (st->adaptive || st->dir != SIFT_HYB_COL_TO_BM25 || st->par_b_only)
+		st->plan = sift_plan_bind(st->ist, st->bound_queries, st->nqueries, SIFT_BIND_SCORE);
 	if (!st->or_col_empty)
 		take_hints(st);
 	if (st->plan == NULL && !sift_hybrid_has_store_quals(st))
-		st->plan = sift_plan_bind(st->ist, &st->bound_query, 1, SIFT_BIND_SCORE);
+		st->plan = sift_plan_bind(st->ist, st->bound_queries, st->nqueries, SIFT_BIND_SCORE);
 	MemoryContextSwitchTo(old);
 	return true;
 }
@@ -635,7 +656,7 @@ void
 sift_hybrid_bind_candidates(HybridState *st, const SiftTidBridge *bridge, bool scored)
 {
 	if (st->plan == NULL)
-		st->plan = sift_plan_bind_bridge(st->ist, &st->bound_query, 1, scored ? SIFT_BIND_SCORE : 0, bridge);
+		st->plan = sift_plan_bind_bridge(st->ist, st->bound_queries, st->nqueries, scored ? SIFT_BIND_SCORE : 0, bridge);
 	else
 		sift_plan_set_tidbridge(st->plan, bridge);
 	if (!scored)

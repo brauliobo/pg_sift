@@ -119,6 +119,18 @@ vetted_later(void *arg, SiftKey key, bool quals)
 	return true;
 }
 
+static bool
+iter_page(void *arg, BlockNumber *blk, uint64 *offmask)
+{
+	HybridAggState *st = arg;
+
+	if (!sift_iter_next(st->it, &st->pm))
+		return false;
+	*blk = st->pm.blk;
+	memcpy(offmask, st->pm.offmask, sizeof(st->pm.offmask));
+	return true;
+}
+
 static void
 fold_b(HybridAggState *st)
 {
@@ -131,9 +143,7 @@ fold_b(HybridAggState *st)
 		return;
 	}
 	st->it = sift_iter_begin(h->plan);
-	st->pm_word = SIFT_OFFMASK_WORDS - 1;
-	st->pm_bits = 0;
-	sift_hybrid_agg_b(h->run, iter_hit, st, false, fold_sink, st);
+	sift_hybrid_agg_b_pages(h->run, iter_page, st, fold_sink, st);
 	sift_iter_end(st->it);
 	st->it = NULL;
 }
