@@ -47,13 +47,16 @@ reindex_replay() {
 	return 1
 }
 reindex_waits_for_heap() {
-	local reindex_heap=$1 index=$2 reindex_lsn reindex_state
+	local reindex_heap=$1 index=$2 index_oid reindex_lsn reindex_state
+	index_oid=$(sql lp "SELECT '$index'::regclass::oid") || bail "get the retiring index OID"
 	catchup lp ls || bail "the standby did not replay the reindex fixture"
 	tap_tx_hold ls reindex "BEGIN; LOCK TABLE $reindex_heap IN ACCESS SHARE MODE"
 	sql lp "REINDEX INDEX CONCURRENTLY $index" || bail "reindex on the primary"
 	reindex_lsn=$(sql lp 'SELECT pg_current_wal_insert_lsn()')
 	wait_for reindex_replay 60 || bail "the standby did not reach the reindex"
 	check "$index retirement on the standby waits for readers of the heap" test "$reindex_state" = waiting
+	check "$index retirement locks the heap before the index" test "$(sql ls "
+		SELECT count(*) FROM pg_locks WHERE relation = $index_oid AND mode = 'AccessExclusiveLock'")" = 0
 	tap_tx_release reindex
 	catchup lp ls || bail "the standby did not finish replaying the reindex"
 }

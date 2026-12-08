@@ -348,9 +348,9 @@ read_rebuilt(void *arg)
  * the event triggers of a DROP, so only the name and the table tie the two
  */
 static List *
-named_indexes(Node *parse)
+named_indexes(bool concurrent)
 {
-	Oid			catalog = reindex_concurrently(parse) ? rebind_catalog() : InvalidOid;
+	Oid			catalog = concurrent ? rebind_catalog() : InvalidOid;
 	RebuiltRead r = {CurrentMemoryContext, NIL};
 
 	if (OidIsValid(catalog))
@@ -473,9 +473,12 @@ tbl_utility(PlannedStmt *pstmt, const char *query, bool readonly, ProcessUtility
 	List	   *relids = statement_tables(parse, &lock, &named);
 	int			workers = sift_vacuum_parallel_workers;
 	bool		outer = rewriting;
+	bool		concurrent = reindex_concurrently(parse);
 	List	   *formats = formats_of(relids);
-	List	   *rebuilt = named_indexes(parse);
+	List	   *rebuilt = named_indexes(concurrent);
 
+	if (concurrent)
+		sift_reindex_standby_begin();
 	check_brin_guard(parse);
 	check_lookup_types(parse, named, lock);
 	each_table(relids, formats, named, parse, call_before);

@@ -9,7 +9,6 @@
 #include "access/table.h"
 #include "access/xact.h"
 #include "access/xlog.h"
-#include "catalog/dependency.h"
 #include "catalog/index.h"
 #include "catalog/objectaccess.h"
 #include "catalog/pg_am_d.h"
@@ -20,6 +19,7 @@
 #include "commands/defrem.h"
 #include "access/reloptions.h"
 #include "miscadmin.h"
+#include "storage/sinval.h"
 #include "storage/standby.h"
 #include "utils/acl.h"
 #include "utils/array.h"
@@ -27,6 +27,7 @@
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/snapmgr.h"
 #include "utils/syscache.h"
 #include "utils/timestamp.h"
 
@@ -245,17 +246,74 @@ btree_target_has_col_dependents(Oid heapoid, Oid indexoid)
 	return found;
 }
 
-/* REINDEX CONCURRENTLY waits out the primary's table readers before dropping the old index. Replay must also wait out
- * standby readers that may have fetched its OID from the table's relcache without locking the index yet. */
-static void
-lock_reindex_heap_on_standby(Oid indexoid, bool sift_index, const SiftCatalog *cat)
+static bool
+reindex_needs_standby_fence(Oid heapoid, Oid indexoid, const SiftCatalog *cat)
 {
-	Oid			heapoid = IndexGetRelation(indexoid, false);
+	Oid			am = sift_relid_relam(indexoid);
 
-	if (sift_index || sift_relid_relam(heapoid) == cat->tbl_am ||
-		(sift_relid_relam(indexoid) == BTREE_AM_OID && btree_target_has_col_dependents(heapoid, indexoid)) ||
-		has_index_am(heapoid, cat->col_am) || has_index_am(heapoid, cat->am))
-		LogAccessExclusiveLock(MyDatabaseId, heapoid);
+	return am == cat->col_am || am == cat->am || sift_relid_relam(heapoid) == cat->tbl_am ||
+		(am == BTREE_AM_OID && btree_target_has_col_dependents(heapoid, indexoid)) ||
+		has_index_am(heapoid, cat->col_am) || has_index_am(heapoid, cat->am);
+}
+
+static bool
+reindex_retired_index(Relation indexes, Oid heapoid, TransactionId xid, const SiftCatalog *cat)
+{
+	ScanKeyData key;
+	SysScanDesc scan;
+	HeapTuple	tuple;
+	bool		found = false;
+
+	ScanKeyInit(&key, Anum_pg_index_indrelid, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(heapoid));
+	scan = systable_beginscan(indexes, IndexIndrelidIndexId, true, SnapshotSelf, 1, &key);
+	while (HeapTupleIsValid(tuple = systable_getnext(scan)))
+	{
+		Form_pg_index idx = (Form_pg_index) GETSTRUCT(tuple);
+
+		if (!idx->indislive && TransactionIdEquals(HeapTupleHeaderGetXmin(tuple->t_data), xid) &&
+			(found = reindex_needs_standby_fence(heapoid, idx->indexrelid, cat)))
+			break;
+	}
+	systable_endscan(scan);
+	return found;
+}
+
+/* Drain standby readers before the dead-index invalidation, one transaction before PostgreSQL logs the index deletion lock. */
+static void
+reindex_standby_xact(XactEvent event, void *arg)
+{
+	TransactionId xid = GetTopTransactionIdIfAny();
+	SharedInvalidationMessage *msgs;
+	bool		init_file;
+	int			nmsgs;
+	List	   *heaps = NIL;
+	Relation	indexes;
+	const SiftCatalog *cat;
+
+	if (event != XACT_EVENT_PRE_COMMIT || !TransactionIdIsValid(xid) || !XLogStandbyInfoActive() || !sift_db_has_extension())
+		return;
+	nmsgs = xactGetCommittedInvalidationMessages(&msgs, &init_file);
+	for (int i = 0; i < nmsgs; i++)
+		if (msgs[i].id == SHAREDINVALRELCACHE_ID && msgs[i].rc.dbId == MyDatabaseId && OidIsValid(msgs[i].rc.relId))
+			heaps = list_append_unique_oid(heaps, msgs[i].rc.relId);
+	if (heaps != NIL)
+	{
+		cat = sift_catalog();
+		indexes = table_open(IndexRelationId, AccessShareLock);
+		foreach_oid(heapoid, heaps)
+			if (reindex_retired_index(indexes, heapoid, xid, cat))
+				LogAccessExclusiveLock(MyDatabaseId, heapoid);
+		table_close(indexes, AccessShareLock);
+		list_free(heaps);
+	}
+	if (msgs != NULL)
+		pfree(msgs);
+}
+
+void
+sift_reindex_standby_begin(void)
+{
+	sift_xact_keep_for_statement(reindex_standby_xact);
 }
 
 typedef struct XactFile
@@ -425,8 +483,6 @@ sift_object_access(ObjectAccessType access, Oid classId, Oid objectId, int subId
 		sift_xact_touch();
 	if (access == OAT_DROP)
 	{
-		if (is_index && (((ObjectAccessDrop *) arg)->dropflags & PERFORM_DELETION_CONCURRENT_LOCK) && XLogStandbyInfoActive())
-			lock_reindex_heap_on_standby(objectId, ours, cat);
 		if (col)
 			sift_col_track_dropping(objectId), sift_keystore_note_drop(objectId);
 		if (stored)
@@ -470,6 +526,9 @@ sift_ops_init(void)
 							PGC_SUSET, GUC_UNIT_MS, NULL, NULL, NULL);
 	prev_object_access_hook = object_access_hook;
 	object_access_hook = sift_object_access;
+	sift_xact_callback(reindex_standby_xact, NULL);
+	if (IsTransactionState())
+		sift_reindex_standby_begin();
 	sift_xact_callback(forget_deleted_files, NULL);
 	sift_subxact_callback(forget_subxact_files, NULL);
 	sift_col_track_init();
