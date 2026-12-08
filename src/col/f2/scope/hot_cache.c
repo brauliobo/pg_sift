@@ -606,7 +606,10 @@ sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactio
 	const SiftDvDeltaEntry *shm = sift_scope_dv_shm_get(key, snap_xmin, pin);
 
 	if (shm != NULL)
+	{
+		SIFT_XS_CACHE(dv_delta, true);
 		return shm;
+	}
 #endif
 	DvSlot	   *hit = NULL;
 
@@ -719,7 +722,10 @@ sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransa
 	const SiftSlabCacheEntry *shm = sift_scope_slab_shm_get(key, snap_xmin, pin);
 
 	if (shm != NULL)
+	{
+		SIFT_XS_CACHE(slab, true);
 		return shm;
+	}
 #endif
 	SlabSlot   *hit = NULL;
 
