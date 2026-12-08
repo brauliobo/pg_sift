@@ -120,15 +120,18 @@ seasons
 ok
 (1 row)
 SELECT arms, union_check(format(
-    'WITH events AS (%s) SELECT period, e.key, count(*) AS n FROM events, LATERAL jsonb_each_text(doc) e GROUP BY 1, 2',
-    string_agg(format('SELECT doc, %s AS period FROM union_events WHERE day = %L::date', i, DATE '2025-02-01' + i), ' UNION ALL ' ORDER BY i)
-), arms = 16, 1) AS parity
-FROM unnest(ARRAY[16, 17]) arms CROSS JOIN LATERAL generate_series(0, arms - 1) i
+    'WITH u AS (%s) SELECT k, e.key, count(*) AS n FROM u, LATERAL jsonb_each_text(doc) e GROUP BY 1, 2',
+    string_agg(format('SELECT doc, %s AS k FROM union_events WHERE day >= %L::date AND day < %L::date',
+                      i, d, d + 1), ' UNION ALL ' ORDER BY i)
+), true, 3) AS parity
+FROM unnest(ARRAY[20, 32, 70]) arms CROSS JOIN LATERAL generate_series(0, arms - 1) i
+CROSS JOIN LATERAL (SELECT CASE WHEN i = 0 THEN DATE '2024-02-29' ELSE DATE '2025-02-01' + 2 * (arms - 1 - i) END AS d) r
 GROUP BY arms ORDER BY arms;
 arms|parity
-16|ok
-17|ok
-(2 rows)
+20|ok
+32|ok
+70|ok
+(3 rows)
 SELECT name, union_check(
     'WITH events AS (' || arms || ') SELECT e.key, count(*) AS n FROM events, LATERAL jsonb_each_text(doc) e GROUP BY 1',
     false

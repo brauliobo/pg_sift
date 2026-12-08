@@ -47,8 +47,6 @@ In testing builds (`SIFT_TESTING=1`), `SET sift.test_limits = 'id=value,...'` lo
 | serialized member array passed to a scope scan | `1,073,741,799 (~1024 MiB) bytes` | falls back to the join | — | `agg/scope/scan.c` |
 | query-level visits while checking whether readers of a shared CTE raise alike | `4,096 steps` | the CTE stays materialized (normal plan) | — | `agg/plan/cte_read.h` `SIFT_CTE_READ_MAX_STEPS` |
 | elements of a constant IN list compiled into a batch filter expression | `4,096 elements` | larger IN lists are evaluated by PostgreSQL's expression evaluator | — | `agg/vexpr/vexpr.h` `SIFT_VEXPR_MAX_IN_ELEMS` |
-| same-relation UNION ALL range arms collapsed into a VALUES join | `16 arms` | larger unions keep their original query shape | — | `agg/plan/union_collapse.h` `SIFT_UNION_COLLAPSE_MAX_ARMS` |
-| UNION ALL arms rewritten into partial per-arm aggregates | `64 arms` | queries with more arms use the normal plan | — | `agg/plan/union_partial.h` `SIFT_UNION_PARTIAL_MAX_ARMS` |
 | host staging memory ceiling per GPU aggregate job | `67,108,864 (64 MiB) bytes` | jobs exceeding the budget fall back to CPU execution | `work_mem` | `agg/vk/vk.h` `SIFT_VK_HOST_MAX_BYTES` |
 | arms of a LATERAL UNION [ALL] or elements of a LATERAL unnest(ARRAY[...]) rewritten to a numbered sub-select | `64 arms` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_ARMS` |
 | DistinctExpr nodes (arms * (arms - 1) / 2 * columns) generated for a deduplicated LATERAL UNION, and CaseWhen cells (arms * columns) for a LATERAL UNION [ALL] | `512 comparisons` | normal plan | — | `agg/plan/lateral_union.h` `SIFT_LATERAL_UNION_MAX_DISTINCT` |

@@ -1,6 +1,6 @@
 -- Wave L-2 planner guards:
 --   1. Large IN (1..N) constant list skipping in query walkers + vexpr_in_elems at_limit vs over_limit
---   2. union_partial_arms O(A^2) arm cap (at_limit vs over_limit)
+--   2. per-arm aggregates for large UNION ALL queries
 --   3. filter_cnf() AND_EXPR PATH_CNF_CLAUSES enforcement (32 vs 33) + pattern_scalars dedup
 CREATE EXTENSION pg_sift_test CASCADE;
 NOTICE:  installing required extension "pg_sift"
@@ -90,45 +90,25 @@ FROM (SELECT l2_plan_ms(1000, 15) AS t1, l2_plan_ms(4000, 15) AS t4) s;
  t
 (1 row)
 
--- 2. union_partial_arms cap (at_limit = 4 rewrites vs over_limit = 5 falls back cleanly)
-CREATE FUNCTION l2_union_q(arms int) RETURNS text LANGUAGE plpgsql AS $$
-DECLARE
-	parts text[];
-	i int;
-BEGIN
-	FOR i IN 1..arms LOOP
-		parts := array_append(parts, format('SELECT %s::int AS tag, k, v FROM l2p WHERE v = %s', i, i % 50));
-	END LOOP;
-	RETURN format('SELECT k, count(*), sum(v) FROM (%s) u GROUP BY k', array_to_string(parts, ' UNION ALL '));
-END $$;
-CREATE FUNCTION l2_union_pushed(arms int) RETURNS bool LANGUAGE plpgsql AS $$
-DECLARE
-	ln text;
-	pushed bool := false;
-BEGIN
-	FOR ln IN EXECUTE 'EXPLAIN (COSTS OFF) ' || l2_union_q(arms) LOOP
-		IF ln ~ 'Custom Scan \(Sift ' THEN
-			pushed := true;
-		END IF;
-	END LOOP;
-	RETURN pushed;
-END $$;
-SET sift.test_limits = 'union_partial_arms=4';
-SELECT l2_union_pushed(4) AS arms_at_limit_pushed,
-	   l2_union_pushed(5) AS arms_over_limit_normal;
- arms_at_limit_pushed | arms_over_limit_normal 
-----------------------+------------------------
- t                    | f
-(1 row)
-
-SELECT sift_helpers.agg_check_outcome(l2_union_q(4)) AS arms_4_parity,
-	   sift_helpers.agg_check_outcome(l2_union_q(5)) AS arms_5_parity;
- arms_4_parity | arms_5_parity 
----------------+---------------
- scan same     | plain same
-(1 row)
-
-RESET sift.test_limits;
+-- 2. Partial aggregates across 70 arms with distinct keys or a repeated key
+\pset format unaligned
+WITH queries AS (
+    SELECT repeated, format('SELECT tag, count(DISTINCT v), sum(v) FROM (%s) u GROUP BY tag',
+        string_agg(format('SELECT %s AS tag, v FROM l2p WHERE v = %s',
+            CASE WHEN repeated THEN format('%L::text', CASE WHEN i = 70 THEN 20 ELSE i END)
+                 ELSE i::text END,
+            i % 50), ' UNION ALL ' ORDER BY i)) AS q
+    FROM (VALUES (false), (true)) cases(repeated) CROSS JOIN generate_series(1, 70) i
+    GROUP BY repeated
+)
+SELECT repeated, sift_helpers.plan_siftagg_nodes(q) = 70 AS all_arms_pushed,
+       sift_helpers.agg_check_outcome(q) AS parity
+FROM queries ORDER BY repeated;
+repeated|all_arms_pushed|parity
+f|t|scan same
+t|t|scan same
+(2 rows)
+\pset format aligned
 -- 3a. filter_cnf() AND_EXPR PATH_CNF_CLAUSES enforcement: 32 AND clauses vs 33 AND clauses
 CREATE FUNCTION l2_cnf_q(nclauses int) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
@@ -158,6 +138,6 @@ SELECT count(*) FROM l2p WHERE doc -> 'tags' @> '["t1", "t1", "t2", "t2"]';
 (1 row)
 
 RESET sift.agg_force;
-DROP FUNCTION l2_cnf_q(int), l2_union_pushed(int), l2_union_q(int), l2_plan_ms(int, int);
+DROP FUNCTION l2_cnf_q(int), l2_plan_ms(int, int);
 DROP TABLE l2p;
 DROP EXTENSION pg_sift_helpers, pg_sift_test, pg_sift;

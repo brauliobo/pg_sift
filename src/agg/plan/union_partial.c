@@ -16,17 +16,16 @@
 #include "parser/parse_oper.h"
 #include "parser/parsetree.h"
 #include "rewrite/rewriteManip.h"
+#include "utils/datum.h"
 #include "utils/fmgroids.h"
+#include "utils/hsearch.h"
 #include "utils/lsyscache.h"
-#include "utils/varlena.h"
-#include "varatt.h"
 
 #include "agg/agg.h"
 #include "agg/ht/ht.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/flat_rewrite.h"
 #include "agg/plan/union_partial.h"
-#include "core/limits.h"
 
 typedef struct Partial
 {
@@ -56,22 +55,23 @@ plain_arm(const Query *a)
 
 /* the arms of the tree n under UNION ALL alone, each a plain sub-select */
 static bool
-collect_arms(Partial *p, const Node *n, int max_arms)
+collect_arms(Partial *p, const Node *n)
 {
 	const SetOperationStmt *op = (const SetOperationStmt *) n;
 
+	check_stack_depth();
 	CHECK_FOR_INTERRUPTS();
 	if (IsA(n, RangeTblRef))
 	{
 		const RangeTblEntry *rte = rt_fetch(((const RangeTblRef *) n)->rtindex, p->setop->rtable);
 
-		if (list_length(p->arms) >= max_arms || rte->rtekind != RTE_SUBQUERY || !plain_arm(rte->subquery))
+		if (rte->rtekind != RTE_SUBQUERY || !plain_arm(rte->subquery))
 			return false;
 		p->arms = lappend(p->arms, (Node *) n);
 		return true;
 	}
 	return IsA(n, SetOperationStmt) && op->op == SETOP_UNION && op->all &&
-		collect_arms(p, op->larg, max_arms) && collect_arms(p, op->rarg, max_arms);
+		collect_arms(p, op->larg) && collect_arms(p, op->rarg);
 }
 
 typedef enum PartialKind
@@ -207,31 +207,37 @@ columns_alike(const Partial *p)
 	return true;
 }
 
-/* two strings that differ in their bytes */
-static bool
-texts_differ(Datum a, Datum b)
+static uint32
+const_hash(const void *key, Size keysize)
 {
-	struct varlena *x = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(a));
-	struct varlena *y = pg_detoast_datum_packed((struct varlena *) DatumGetPointer(b));
+	const Const *c = *(const Const *const *) key;
 
-	return VARSIZE_ANY_EXHDR(x) != VARSIZE_ANY_EXHDR(y) || memcmp(VARDATA_ANY(x), VARDATA_ANY(y), VARSIZE_ANY_EXHDR(x)) != 0;
+	return datum_image_hash(c->constvalue, c->constbyval, c->constlen);
 }
 
-/* two constants of a type whose equality is that of their bytes (a deterministic collation of a string) that are not equal */
-static bool
-consts_differ(const Const *a, const Const *b, Oid collid)
+static int
+const_match(const void *key1, const void *key2, Size keysize)
 {
-	switch (a->consttype)
+	const Const *a = *(const Const *const *) key1;
+	const Const *b = *(const Const *const *) key2;
+
+	return !datum_image_eq(a->constvalue, b->constvalue, a->constbyval, a->constlen);
+}
+
+static bool
+const_key_type(Oid type, Oid collid)
+{
+	switch (type)
 	{
 		case INT2OID:
 		case INT4OID:
 		case INT8OID:
 		case BOOLOID:
 		case DATEOID:
-			return a->constvalue != b->constvalue;
+			return true;
 		case TEXTOID:
 		case VARCHAROID:
-			return sift_text_bytes_equal(collid) && texts_differ(a->constvalue, b->constvalue);
+			return sift_text_bytes_equal(collid);
 		default:
 			return false;
 	}
@@ -241,23 +247,38 @@ consts_differ(const Const *a, const Const *b, Oid collid)
 static bool
 discriminates(const Partial *p, AttrNumber attno)
 {
-	const Oid	collid = list_nth_oid(castNode(SetOperationStmt, p->setop->setOperations)->colCollations, attno - 1);
-	List	   *seen = NIL;
+	const SetOperationStmt *top = castNode(SetOperationStmt, p->setop->setOperations);
+	const Oid	type = list_nth_oid(top->colTypes, attno - 1);
+	const Oid	collid = list_nth_oid(top->colCollations, attno - 1);
+	HASHCTL		ctl = {.keysize = sizeof(Const *), .entrysize = sizeof(Const *), .hash = const_hash, .match = const_match};
+	HTAB	   *seen;
+	bool		unique = true;
 
+	if (!const_key_type(type, collid))
+		return false;
+	seen = hash_create("sift union arm keys", list_length(p->arms), &ctl, HASH_ELEM | HASH_FUNCTION | HASH_COMPARE);
 	foreach_node(RangeTblRef, ref, p->arms)
 	{
 		List	   *cols = arm_columns(p, ref);
 		const Const *k = attno <= list_length(cols) ? list_nth(cols, attno - 1) : NULL;
+		bool		found;
 
 		CHECK_FOR_INTERRUPTS();
-		if (k == NULL || !IsA(k, Const) || k->constisnull)
-			return false;
-		foreach_node(Const, other, seen)
-			if (other->consttype != k->consttype || !consts_differ(other, k, collid))
-				return false;
-		seen = lappend(seen, (Node *) k);
+		list_free(cols);
+		if (k == NULL || !IsA(k, Const) || k->constisnull || k->consttype != type)
+		{
+			unique = false;
+			break;
+		}
+		hash_search(seen, &k, HASH_ENTER, &found);
+		if (found)
+		{
+			unique = false;
+			break;
+		}
 	}
-	return true;
+	hash_destroy(seen);
+	return unique;
 }
 
 /* key's sortgroupref appears in every expanded grouping set when groupingSets != NIL */
@@ -356,7 +377,7 @@ partial_of(Partial *p)
 	rte = rt_fetch(p->rti, q->rtable);
 	if (rte->rtekind != RTE_SUBQUERY || rte->lateral || rte->security_barrier || (p->setop = rte->subquery)->setOperations == NULL || p->setop->sortClause != NIL ||
 		p->setop->limitCount != NULL || p->setop->limitOffset != NULL || p->setop->rowMarks != NIL || p->setop->cteList != NIL ||
-		!collect_arms(p, p->setop->setOperations, (int) sift_limit(union_partial_arms, SIFT_UNION_PARTIAL_MAX_ARMS)))
+		!collect_arms(p, p->setop->setOperations))
 		return false;
 	clauses = p->distinct ? q->distinctClause : q->groupClause;
 	foreach_node(SortGroupClause, sgc, clauses)
@@ -437,16 +458,17 @@ arm_groups(const Partial *p, const RangeTblRef *ref)
 }
 
 /* the set operation n over the grouped arms, its columns of the types of cols */
-static Node *
-setop_of(Node *n, const List *cols)
+static void
+set_grouped_columns(Node *n, const List *cols)
 {
 	SetOperationStmt *op;
 
+	check_stack_depth();
 	if (IsA(n, RangeTblRef))
-		return copyObject(n);
-	op = copyObject((SetOperationStmt *) n);
-	op->larg = setop_of(op->larg, cols);
-	op->rarg = setop_of(op->rarg, cols);
+		return;
+	op = castNode(SetOperationStmt, n);
+	set_grouped_columns(op->larg, cols);
+	set_grouped_columns(op->rarg, cols);
 	op->colTypes = op->colTypmods = op->colCollations = NIL;
 	foreach_ptr(Node, c, cols)
 	{
@@ -454,7 +476,6 @@ setop_of(Node *n, const List *cols)
 		op->colTypmods = lappend_int(op->colTypmods, exprTypmod(c));
 		op->colCollations = lappend_oid(op->colCollations, exprCollation(c));
 	}
-	return (Node *) op;
 }
 
 /* the UNION ALL of the grouped arms: its columns the keys, optional distinct col, then the parts of the aggregates of each arm's rows */
@@ -469,7 +490,7 @@ group_arms(Partial *p, RangeTblEntry *rte)
 	if (p->dist_expr != NULL)
 		cols = lappend(cols, p->dist_expr);
 	cols = list_concat(cols, list_copy(p->parts));
-	p->setop->setOperations = setop_of(p->setop->setOperations, cols);
+	set_grouped_columns(p->setop->setOperations, cols);
 	p->setop->targetList = NIL;
 	foreach_ptr(Node, c, cols)
 	{

@@ -9,8 +9,6 @@
 
 #include "nodes/parsenodes.h"
 
-#define SIFT_UNION_PARTIAL_MAX_ARMS	64
-
 /* rewrite each level of q (at any depth) that is such an aggregate into the aggregate of the groups of its arms */
 extern bool sift_agg_union_partials(Query *q);
 

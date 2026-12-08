@@ -24,7 +24,6 @@
 #include "agg/plan/union_collapse.h"
 #include "agg/safety.h"
 #include "agg/source_rel.h"
-#include "core/limits.h"
 
 typedef struct UnionArm
 {
@@ -35,7 +34,9 @@ typedef struct UnionArm
 
 typedef struct UnionCollapse
 {
-	UnionArm	arms[SIFT_UNION_COLLAPSE_MAX_ARMS];
+	UnionArm   *arms;
+	Expr	  **exprs;
+	Expr	  **column;
 	int			narms;
 	Var		   *date;
 	Var		   *branch;
@@ -54,7 +55,7 @@ plain_select(const Query *q)
 }
 
 static bool
-collect_arms(UnionCollapse *u, const Query *set, Node *n, int max_arms)
+collect_arms(UnionCollapse *u, const Query *set, Node *n, int capacity)
 {
 	const SetOperationStmt *op;
 
@@ -64,7 +65,7 @@ collect_arms(UnionCollapse *u, const Query *set, Node *n, int max_arms)
 		const RangeTblEntry *rte = rt_fetch(castNode(RangeTblRef, n)->rtindex, set->rtable);
 		Query	   *q = rte->subquery;
 
-		if (u->narms == max_arms || rte->rtekind != RTE_SUBQUERY || rte->security_barrier ||
+		if (u->narms == capacity || rte->rtekind != RTE_SUBQUERY || rte->security_barrier ||
 			q->setOperations != NULL || !plain_select(q) || sift_agg_has_outer_vars((Node *) q, 0) ||
 			contain_volatile_functions((Node *) q))
 			return false;
@@ -74,7 +75,7 @@ collect_arms(UnionCollapse *u, const Query *set, Node *n, int max_arms)
 	if (!IsA(n, SetOperationStmt))
 		return false;
 	op = castNode(SetOperationStmt, n);
-	return op->op == SETOP_UNION && op->all && collect_arms(u, set, op->larg, max_arms) && collect_arms(u, set, op->rarg, max_arms);
+	return op->op == SETOP_UNION && op->all && collect_arms(u, set, op->larg, capacity) && collect_arms(u, set, op->rarg, capacity);
 }
 
 static bool
@@ -236,13 +237,12 @@ static Expr *
 branch_case(UnionCollapse *u, Expr **exprs)
 {
 	CaseExpr   *c = makeNode(CaseExpr);
-	Expr	   *ids[SIFT_UNION_COLLAPSE_MAX_ARMS];
 
 	if (u->branch == NULL)
 	{
 		for (int i = 0; i < u->narms; i++)
-			ids[i] = (Expr *) branch_number(i);
-		u->branch = values_column(u, "_bid", ids);
+			u->column[i] = (Expr *) branch_number(i);
+		u->branch = values_column(u, "_bid", u->column);
 	}
 	c->casetype = exprType((Node *) exprs[0]);
 	c->casecollid = exprCollation((Node *) exprs[0]);
@@ -293,7 +293,7 @@ shifted_column(UnionCollapse *u, Expr **exprs, const char *name)
 {
 	Expr	   *wrapper = NULL;
 	Expr	   *base = NULL;
-	Expr	   *shifts[SIFT_UNION_COLLAPSE_MAX_ARMS];
+	Expr	  **shifts = u->column;
 
 	for (int i = 0; i < u->narms && wrapper == NULL; i++)
 	{
@@ -339,8 +339,8 @@ column_type(const Expr *e, const SetOperationStmt *set, int col)
 static Expr *
 merge_column(UnionCollapse *u, const SetOperationStmt *set, int col, Node *guard)
 {
-	Expr	   *exprs[SIFT_UNION_COLLAPSE_MAX_ARMS] = {0};
-	Expr	   *constants[SIFT_UNION_COLLAPSE_MAX_ARMS];
+	Expr	  **exprs = u->exprs;
+	Expr	  **constants = u->column;
 	bool		identical = true, uniform_values = true;
 	char		name[32];
 
@@ -461,7 +461,6 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	const SetOperationStmt *set;
 	TypeCacheEntry *tc;
 	List	   *stack, *quals, *bounds = NIL, *outputs = NIL, *from;
-	Expr	   *ranges[SIFT_UNION_COLLAPSE_MAX_ARMS];
 	Var		   *range_col;
 	Expr	   *contains;
 	Node	   *guard, *range_qual;
@@ -470,11 +469,13 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	bool		has_sublinks = false;
 	bool		has_rows = false;
 	int			ncols;
-	const int	max_arms = sift_limit(union_collapse_arms, SIFT_UNION_COLLAPSE_MAX_ARMS);
+	const int	nrtes = list_length(q->rtable);
 
 	if (q->setOperations == NULL || !plain_select(q) || q->rteperminfos != NIL ||
-		q->jointree->fromlist != NIL || q->jointree->quals != NULL || !collect_arms(&u, q, q->setOperations, max_arms) ||
-		u.narms < 2 || u.narms != list_length(q->rtable))
+		q->jointree->fromlist != NIL || q->jointree->quals != NULL || nrtes < 2)
+		return NULL;
+	u.arms = palloc_array(UnionArm, nrtes);
+	if (!collect_arms(&u, q, q->setOperations, nrtes) || u.narms != nrtes)
 		return NULL;
 	stack = lappend(list_copy(parents), q);
 	if (!matching_inputs(&u, stack))
@@ -483,6 +484,8 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	ncols = list_length(set->colTypes);
 	quals = common_quals(&u);
 	tc = lookup_type_cache(DATERANGEOID, TYPECACHE_RANGE_INFO);
+	u.exprs = palloc_array(Expr *, u.narms);
+	u.column = palloc_array(Expr *, u.narms);
 	for (int i = 0; i < u.narms; i++)
 	{
 		UnionArm   *arm = &u.arms[i];
@@ -491,7 +494,7 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 		if (range == NULL || list_length(arm->query->targetList) != ncols)
 			return NULL;
 		has_rows |= !RangeIsEmpty(DatumGetRangeTypeP(range->constvalue));
-		ranges[i] = (Expr *) range;
+		u.column[i] = (Expr *) range;
 		bounds = lappend(bounds, make_ands_explicit(arm->quals));
 		has_sublinks |= arm->query->hasSubLinks;
 	}
@@ -503,7 +506,7 @@ collapse_union(Query *q, const List *parents, Oid *raising_rel)
 	u.values->eref = makeAlias("_sift_ub", NIL);
 	u.values->inFromCl = true;
 	u.values_rti = list_length(first->rtable) + 1;
-	range_col = values_column(&u, "_rng", ranges);
+	range_col = values_column(&u, "_rng", u.column);
 	contains = make_opclause(OID_RANGE_ELEM_CONTAINED_OP, BOOLOID, false,
 							 (Expr *) copyObject(u.date), (Expr *) range_col, InvalidOid, InvalidOid);
 	range_qual = (Node *) make_orclause(bounds);
