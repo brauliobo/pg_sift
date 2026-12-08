@@ -17,9 +17,9 @@
 #include "utils/memutils.h"
 #include "utils/rls.h"
 
-#include "agg/plan_id.h"
 #include "agg/agg.h"
 #include "agg/hybrid/hybrid.h"
+#include "agg/plan_id.h"
 #include "agg/plan/ast.h"
 #include "agg/plan/cte_hoist.h"
 #include "agg/plan/cte_join_order.h"
@@ -464,7 +464,6 @@ static bool is_par_append_node(const Plan *p, const void *arg) { return (IsA(p, 
 static bool has_parallel_append_stmt(const PlannedStmt *stmt) { return sift_agg_stmt_has_node(stmt, is_par_append_node, NULL); }
 static bool runs_agg_scan(const PlannedStmt *stmt) { return sift_agg_stmt_has_node(stmt, is_agg_scan_node, NULL); }
 static bool runs_agg_family(const PlannedStmt *stmt) { return sift_agg_stmt_has_node(stmt, is_agg_family_node, NULL); }
-
 /* a ranks with or before b as PostgreSQL ranks paths: fewer nodes an enable_ setting disabled, then a cost no higher within the given fuzz */
 static bool
 no_costlier(const Plan *a, const Plan *b, double fuzz)

@@ -62,7 +62,7 @@ typedef struct ReadWalk
 	uint64		max_steps;
 	Bitmapset  *covered;		/* raising columns covered by at least one unconditional reader */
 	int			readers;
-	bool		evaluate_all, inline_dimension, union_body, full_join_order_needed;
+	bool		evaluate_all, inline_dimension, union_body, check_join_order, full_join_order_needed;
 	bool		all_covered;	/* every reader individually covered all raising columns */
 	bool		all_uncond;		/* every reader runs unconditionally */
 	bool		other_raises;	/* a reader not covering all raising columns has a raising expression of its own */
@@ -411,6 +411,7 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 	Query	   *f;
 	const int	nrtable = list_length(q->rtable);
 	uint8	   *rt_flags, q_flags = 0;
+	bool		post_join_filter = false;
 	bool		uncovered = false, sub_raises = false, own_raises, union_sib_raises = false, sub_unexcused = false;
 	bool		reads = false, rtable_reads = false, all_bar = true, has_bar = false, all_qbar = true, has_qbar = false;
 	bool		uncond_reach = false, sub_excused = false;
@@ -479,7 +480,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		full_join_leaves = sift_cte_full_join_leaves(f, full_join);
 		if (f->jointree->quals == NULL)
 			from_props(f, rw->stack, (const Node *) f->jointree, q_flags, rt_flags, nrtable, rw);
-		else if (uncond && !sift_cte_window_subquery_props(q, f, rw->stack, whole, rt_flags, nrtable, rw->folded_cache))
+		else if (uncond && !sift_cte_window_subquery_props(q, f, rw->stack, whole, rt_flags, nrtable, rw->folded_cache,
+														rw->check_join_order ? &post_join_filter : NULL))
 		{
 			full_join_merged_nonnull_props(q, f, rw->stack, full_join, full_join_leaves, whole, rt_flags, nrtable, rw);
 			sift_cte_mat_barrier_props(q, f, rw->stack, rw->owner, rw->name, whole, rt_flags, nrtable, &rw->mat_barriers);
@@ -722,7 +724,8 @@ walk_level(Query *q, bool all, const Bitmapset *used, bool whole, bool uncond, R
 		all_bar &= !sw.reads;
 		all_qbar &= !sw.reads;
 		quiet_barrier = rw->quiet_body && ((!rtable_reads && !sw.reads) || (!direct && all_qbar && has_qbar));
-		own_raises = !list_member_ptr(rw->safe_queries, q) &&
+		rw->full_join_order_needed |= reads && post_join_filter;
+		own_raises = !(reads && post_join_filter) && !list_member_ptr(rw->safe_queries, q) &&
 			query_own_raises(f, direct, (direct && !uncovered && rw->rest_raises) || rw->quiet_body,
 							 skip_tlist && !sw.reads, &pre_scan_raises, rw);
 		if (own_raises)
@@ -919,6 +922,7 @@ sift_cte_readers_raise_alike(Query *top, const Query *owner, const CommonTableEx
 	{
 		rw.raising = raises.raising;
 		rw.folded = raises.folded;
+		rw.check_join_order = full_join_order_needed != NULL && !raises.where;
 		rw.rest_raises = raises.rest;
 		rw.where_raises = raises.where;
 		rw.quiet_body = raises.raising == NULL && !raises.where && !raises.rest;

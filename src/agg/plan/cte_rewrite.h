@@ -1,7 +1,7 @@
 #ifndef SIFT_AGG_PLAN_CTE_REWRITE_H
 #define SIFT_AGG_PLAN_CTE_REWRITE_H
 
-#include "nodes/parsenodes.h"
+#include "nodes/plannodes.h"
 
 typedef struct CteRewrites
 {

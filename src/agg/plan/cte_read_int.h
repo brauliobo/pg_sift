@@ -83,8 +83,6 @@ extern bool sift_cte_target_series_nonempty(const Query *q, const List *outer_qu
 extern bool sift_cte_target_series_nonempty_ex(const Query *q, const List *outer_queries, SiftCteSpineProof proof, const Bitmapset *tracked);
 extern bool sift_cte_values_query_quiet(const Query *q, const List *outer_queries);
 extern bool sift_cte_float_agg_ok(const Aggref *a, Query *q, bool quiet_args);
-extern bool sift_cte_window_quals_status(Node *quals, Index rti, const Query *const *wraps, const Index *wrap_rtis,
-										 int from_wrap, int nwrap, const Query *win_sub, bool *any_pushable);
 extern bool sift_cte_from_has_full_join(const Node *n);
 extern Bitmapset *sift_cte_full_join_leaves(const Query *q, const JoinExpr *j);
 extern bool sift_cte_full_join_merged_nonnull_ok(Query *q, const Bitmapset *leaves);
@@ -136,7 +134,8 @@ sift_cte_independent_agg_branch(const Query *q, const List *stack, const RangeTb
 extern bool sift_cte_quals_ec_safe(Node *quals, uint8 flags);
 extern bool sift_cte_quals_ec_safe_seen(Node *quals, uint8 flags, List **seen_lhs_io);
 extern bool sift_cte_no_sql_func(const Node *n);
-extern bool sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable, struct HTAB *folded_cache);
+extern bool sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable,
+										 struct HTAB *folded_cache, bool *post_join_filter);
 typedef struct SeriesVarCtx
 {
 	Index		varno;

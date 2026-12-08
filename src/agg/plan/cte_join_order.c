@@ -587,9 +587,9 @@ inspect_root(const Plan *p, JoinOrder *order, bool needs_sort)
 	if (IsA(p, Sort) && quiet_sort(castNode(Sort, p)))
 		return inspect_root(p->lefttree, order, false);
 	if (IsA(p, SubqueryScan))
-		return inspect_root(castNode(SubqueryScan, p)->subplan, order, needs_sort || !quiet_plan(p));
+		return inspect_root(castNode(SubqueryScan, p)->subplan, order, needs_sort || p->qual != NIL || !quiet_plan(p));
 	if (IsA(p, Result) && castNode(Result, p)->resconstantqual == NULL)
-		return inspect_root(p->lefttree, order, needs_sort || !quiet_plan(p));
+		return inspect_root(p->lefttree, order, needs_sort || p->qual != NIL || !quiet_plan(p));
 	if (IsA(p, WindowAgg))
 	{
 		const WindowAgg *win = castNode(WindowAgg, p);

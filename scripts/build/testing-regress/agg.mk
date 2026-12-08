@@ -23,6 +23,7 @@ TESTING_REGRESS += agg/analytics_fix_g2
 TESTING_REGRESS += agg/analytics_fix_gh
 TESTING_REGRESS += agg/analytics_left_spine_reg
 TESTING_REGRESS += agg/analytics_micro_ef_gsets
+TESTING_REGRESS += agg/analytics_outer_where_top
 TESTING_REGRESS += agg/analytics_pipe_pass_dim
 TESTING_REGRESS += agg/analytics_r4_preagg_exec
 TESTING_REGRESS += agg/analytics_raising_filters

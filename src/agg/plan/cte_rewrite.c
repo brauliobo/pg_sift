@@ -2,9 +2,11 @@
 
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
+#include "parser/parsetree.h"
 
 #include "agg/agg.h"
 #include "agg/order/order.h"
+#include "agg/plan_id.h"
 #include "agg/plan/cte_rewrite.h"
 #include "agg/plan/distinct_scope.h"
 #include "agg/plan/flat_rewrite.h"
@@ -12,6 +14,7 @@
 #include "agg/plan/lateral_union.h"
 #include "agg/plan/pk_strip.h"
 #include "agg/plan/union_partial.h"
+#include "agg/safety.h"
 #include "agg/scope/scope.h"
 #include "agg/settings.h"
 #include "agg/unnest/exists_lookup.h"

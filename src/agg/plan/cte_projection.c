@@ -456,14 +456,8 @@ prune_unused_subquery_outputs(Query *q)
 }
 
 static CommonTableExpr *
-materialized_filter(const ProjectionScope *scope)
+materialized_filter(const ProjectionScope *scope, const RangeTblEntry *rte)
 {
-	const Query *q = scope->query;
-	const RangeTblEntry *rte;
-
-	if (q->jointree == NULL || list_length(q->jointree->fromlist) != 1 || !IsA(linitial(q->jointree->fromlist), RangeTblRef))
-		return NULL;
-	rte = rt_fetch(linitial_node(RangeTblRef, q->jointree->fromlist)->rtindex, q->rtable);
 	if (rte->rtekind != RTE_CTE || rte->self_reference || (scope = ancestor(scope, rte->ctelevelsup)) == NULL)
 		return NULL;
 	foreach_node(CommonTableExpr, cte, scope->query->cteList)
@@ -480,6 +474,35 @@ typedef struct FilterProjectionWalk
 	bool		prune_outputs;
 } FilterProjectionWalk;
 
+static void
+keep_materialized_filter(FilterProjectionWalk *w, CommonTableExpr *cte)
+{
+	if (!list_member_ptr(w->materialized, cte))
+	{
+		if (w->prune_outputs)
+			prune_unused_subquery_outputs(castNode(Query, cte->ctequery));
+		w->materialized = lappend(w->materialized, cte);
+	}
+}
+
+static void
+keep_bounded_join_inputs(FilterProjectionWalk *w, const JoinExpr *join)
+{
+	if (join->jointype != JOIN_INNER || join->quals == NULL)
+		return;
+	const Node *sides[] = {join->larg, join->rarg};
+
+	for (int i = 0; i < lengthof(sides); i++)
+		if (IsA(sides[i], RangeTblRef))
+		{
+			const Index rti = castNode(RangeTblRef, sides[i])->rtindex;
+			CommonTableExpr *cte = materialized_filter(w->scope, rt_fetch(rti, w->scope->query->rtable));
+
+			if (cte != NULL && castNode(Query, cte->ctequery)->limitCount != NULL)
+				keep_materialized_filter(w, cte);
+		}
+}
+
 static bool
 filter_projection_walk(Node *n, FilterProjectionWalk *w)
 {
@@ -491,17 +514,17 @@ filter_projection_walk(Node *n, FilterProjectionWalk *w)
 	{
 		Query	   *sub = castNode(Query, ((SubLink *) n)->subselect);
 		ProjectionScope scope = {.query = sub,.parent = w->scope};
-		CommonTableExpr *cte = materialized_filter(&scope);
+		const FromExpr *from = sub->jointree;
+		CommonTableExpr *cte = from != NULL && list_length(from->fromlist) == 1 && IsA(linitial(from->fromlist), RangeTblRef)
+			? materialized_filter(&scope, rt_fetch(linitial_node(RangeTblRef, from->fromlist)->rtindex, sub->rtable)) : NULL;
 
-		if (cte != NULL && !list_member_ptr(w->materialized, cte))
-		{
-			if (w->prune_outputs)
-				prune_unused_subquery_outputs(castNode(Query, cte->ctequery));
-			w->materialized = lappend(w->materialized, cte);
-		}
-		else if (w->prune_outputs && cte == NULL && sift_cte_has_agg_or_window(sub))
+		if (cte != NULL)
+			keep_materialized_filter(w, cte);
+		else if (w->prune_outputs && sift_cte_has_agg_or_window(sub))
 			prune_unused_subquery_outputs(sub);
 	}
+	if (IsA(n, JoinExpr))
+		keep_bounded_join_inputs(w, castNode(JoinExpr, n));
 	if (IsA(n, Query))
 	{
 		ProjectionScope scope = {.query = (Query *) n,.parent = w->scope};
