@@ -73,7 +73,7 @@ INSERT INTO entity_parents VALUES (1, 4), (2, 4), (4, 4), (500, 4);
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Current SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Current SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -91,7 +91,7 @@ DELETE FROM entity_parents WHERE parent_id = 4 AND entity_id IN (9, 10, 11, 12, 
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Current SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Current SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -110,7 +110,7 @@ INSERT INTO entity_parents VALUES (30, 12), (31, 12);
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Current SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -128,7 +128,7 @@ INSERT INTO events VALUES (20001, 1, DATE '2024-06-10', 10.5, 1.5, 1), (20002, 3
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Current SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -146,7 +146,7 @@ UPDATE events SET amount = amount + 1, event_date = event_date + 3 WHERE id % 19
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -165,7 +165,7 @@ INSERT INTO entity_parents VALUES (42, 5), (43, 5);
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -182,7 +182,7 @@ ROLLBACK;
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)
@@ -219,7 +219,7 @@ INSERT INTO events SELECT 30000 + i, 1 + (i * 31) % 400, DATE '2024-05-20' + i %
  same scope Stored summary Corrected with changes SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.status) FROM even ... ep.entity_id = e.entity_id WHERE ep.parent_id = 12
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
- same scope Join - SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary Corrected with changes SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored summary Corrected with changes SELECT ep.parent_id, date_trunc('month', ... = e.entity_id WHERE ep.parent_id = 4 GROUP BY 1, 2
  same scope Stored summary Corrected with changes SELECT count(*) FROM events e JOIN entit ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
  same scope Stored summary Corrected with changes SELECT count(*), sum(e.amount), min(e.sc ... _id = e.entity_id WHERE ep.parent_id IN (4, 5, 12)

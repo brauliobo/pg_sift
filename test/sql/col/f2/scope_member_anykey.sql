@@ -177,7 +177,9 @@ SELECT result, count(*) FROM after_dml() WHERE member_type = 'text' GROUP BY 1;
 \pset format aligned
 REINDEX INDEX CONCURRENTLY ev_varchar_i;
 SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('ev_varchar_i');
+\pset format unaligned
 SELECT result, count(*) FROM after_dml() WHERE member_type = 'varchar' GROUP BY 1;
+\pset format aligned
 
 -- 6. UNIQUE and INCLUDE compose with a text or uuid member in format major 2
 CREATE TABLE accounts (id int NOT NULL, email text NOT NULL, plan int NOT NULL, spent int NOT NULL, tag uuid NOT NULL);

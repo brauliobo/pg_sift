@@ -209,7 +209,7 @@ SELECT * FROM pg_temp.run_suite('pair_edit', true);
 ----------------------------------+-----------+-------------
  pair_edit_B0_ctrl_scope_summary  | t         | t
  pair_edit_T1_shape_b_dist_entity | t         | t
- pair_edit_by_key_dist_entity     | t         | f
+ pair_edit_by_key_dist_entity     | t         | t
  pair_edit_multi_key_merge        | t         | t
  pair_edit_by_month_dist_entity   | t         | t
  pair_edit_empty_scope            | t         | t
@@ -235,7 +235,7 @@ SELECT * FROM pg_temp.run_suite('settled_pair_add', true);
 -----------------------------------------+-----------+-------------
  settled_pair_add_B0_ctrl_scope_summary  | t         | t
  settled_pair_add_T1_shape_b_dist_entity | t         | t
- settled_pair_add_by_key_dist_entity     | t         | f
+ settled_pair_add_by_key_dist_entity     | t         | t
  settled_pair_add_multi_key_merge        | t         | t
  settled_pair_add_by_month_dist_entity   | t         | t
  settled_pair_add_empty_scope            | t         | t
@@ -249,7 +249,7 @@ SELECT * FROM pg_temp.run_suite('settled_pair_softdel', true);
 ---------------------------------------------+-----------+-------------
  settled_pair_softdel_B0_ctrl_scope_summary  | t         | t
  settled_pair_softdel_T1_shape_b_dist_entity | t         | t
- settled_pair_softdel_by_key_dist_entity     | t         | f
+ settled_pair_softdel_by_key_dist_entity     | t         | t
  settled_pair_softdel_multi_key_merge        | t         | t
  settled_pair_softdel_by_month_dist_entity   | t         | t
  settled_pair_softdel_empty_scope            | t         | t
@@ -262,7 +262,7 @@ SELECT * FROM pg_temp.run_suite('settled_pair_delete', true);
 --------------------------------------------+-----------+-------------
  settled_pair_delete_B0_ctrl_scope_summary  | t         | t
  settled_pair_delete_T1_shape_b_dist_entity | t         | t
- settled_pair_delete_by_key_dist_entity     | t         | f
+ settled_pair_delete_by_key_dist_entity     | t         | t
  settled_pair_delete_multi_key_merge        | t         | t
  settled_pair_delete_by_month_dist_entity   | t         | t
  settled_pair_delete_empty_scope            | t         | t

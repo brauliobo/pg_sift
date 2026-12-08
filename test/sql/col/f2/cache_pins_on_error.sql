@@ -127,7 +127,7 @@ CREATE TABLE cy (v int);
 CREATE INDEX cy_idx ON cy USING sift_store_test (v);
 SELECT sift._test_f2_init('cy_idx');
 SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 50, 50 * i, 1 + 50 * i, 0, 1)) AS l1 FROM generate_series(0, 7) i;
-SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 20, 1000 + 20 * i, 5000 + 20 * i)) AS l0 FROM generate_series(0, 6) i;
+SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 50, 1000 + 50 * i, 5000 + 50 * i, 0, 2)) AS l2 FROM generate_series(0, 7) i;
 SELECT sift._test_pacer_starve(1, (extract(epoch FROM clock_timestamp() - '2000-01-01 UTC'::timestamptz) * 1e6)::int8);
 SELECT sift._test_f2_compact_step('cy_idx', 1, 2) AS step;
 SELECT sift._test_pacer_reset();

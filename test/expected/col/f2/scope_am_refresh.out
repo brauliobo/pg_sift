@@ -5,6 +5,9 @@ parallel|t|t|t|t|t|t
 flushed|t
 small flush I/O|t|t|t
 small flush|parts|t|t|t|t
+scope deferred|t|t
+scope unchanged|t
+scope admitted|t|t
 pair edits|dirty|t|t|t|t|t
 delete overlay|none|t
 compacted|t

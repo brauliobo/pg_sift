@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Format 2.0 parallel full scope refresh, concurrent DDL-queue deadlock gate, and
-# async bgworker parallel-execution + compute-pool test (< 8s):
+# serial async bgworker refresh test (< 8s):
 #   1. Multi-part scoped sift_col index undergoing full scope rebuild via both
 #      sift._test_f2_scope_refresh() and VACUUM with max_parallel_maintenance_workers = 2:
 #      asserts parallel >= 1 and workers >= 1 via sift._test_f2_scope_info(), exact 0
@@ -13,8 +13,8 @@
 #      under statement_timeout = '5s': asserts zero deadlocks/timeouts, pg_ls_tmpdir() = 0,
 #      sift.check('facts_idx', true) = 0, and 0 EXCEPT ALL diffs.
 #   2. Async background maintenance worker (sift.async_maintenance = on) executing a
-#      multi-part full scope refresh with log_min_messages = debug1: asserts observable
-#      parallel execution ("building sift_col scope index \"facts_idx\" with ... parallel workers")
+#      multi-part full scope refresh with log_min_messages = debug1: asserts that
+#      no PG parallel workers are launched
 #      in postgres.log alongside sift.col_scope_verify(..., 12) = 0 and clean 0s
 #      pg_ctl -m fast stop (zero hanging pthreads, zero leaks, zero log errors/warnings/crashes).
 ((BASH_VERSINFO[0] >= 4)) || { echo 'needs bash 4+ (brew install bash)' >&2; exit 1; }
@@ -23,7 +23,7 @@
 if [[ ${SIFT_FORMAT:-2} == 1 ]]; then echo '1..0 # SKIP Format 2 only'; exit 0; fi
 [[ -n ${SIFT_TESTING:-} ]] || { echo '1..0 # SKIP needs pg_sift_test'; exit 0; }
 
-plan 26
+plan 27
 node_init srp 1 "shared_preload_libraries = 'pg_sift'
 autovacuum = off
 sift.async_maintenance = off
@@ -185,12 +185,15 @@ SQL
 # ============================================================================
 # Part 1a: Full scope rebuild via sift._test_f2_scope_refresh() in parallel
 # ============================================================================
-# Add 3 promoted batches (9,000 rows > 4,000 kept) + 1 pair edit (so sift_f2s_due
-# is DUE instead of overlay-skipped) -> >= 4 parts & rebuild_smaller() = true.
+# Replacing the membership table's rows invalidates the old journal stamp.
 insert_batch 10000 3000
 insert_batch 20000 3000
 insert_batch 30000 3000
-sql srp "INSERT INTO entity_groups VALUES (258, 1) ON CONFLICT DO NOTHING" >/dev/null || bail "part 1a pair edit failed"
+reset_pairs() {
+	sql srp "CREATE TEMP TABLE saved_pairs AS TABLE entity_groups; TRUNCATE entity_groups;
+		INSERT INTO entity_groups SELECT * FROM saved_pairs" >/dev/null
+}
+reset_pairs || bail "part 1a pair journal reset failed"
 
 info_refresh=$(psql_fresh <<'SQL'
 SET max_parallel_maintenance_workers = 2;
@@ -220,9 +223,7 @@ check "Part 1a: sift.col_scope_verify('facts_idx', 12) = 0" \
 # ============================================================================
 # Part 1b: Full scope rebuild via VACUUM in parallel
 # ============================================================================
-# Insert 20,000 rows (> 13,000 kept) without calling sift.promote() so the rows
-# stay in the L0 slab until VACUUM flushes them and runs rebuild_full() itself
-# across the resulting multi-part index.
+# VACUUM flushes the slab and rebuilds after the membership journal reset.
 psql_fresh <<'SQL' >/dev/null || bail "part 1b insert failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
@@ -234,8 +235,8 @@ SELECT
 	((40000 + i) % 4)::int2,
 	(((40000 + i) % 32) + 1) * 0.5
 FROM generate_series(1, 20000) i;
-INSERT INTO entity_groups VALUES (259, 2) ON CONFLICT DO NOTHING;
 SQL
+reset_pairs || bail "part 1b pair journal reset failed"
 
 info_vac=$(psql_fresh <<'SQL'
 SET max_parallel_maintenance_workers = 2;
@@ -385,12 +386,7 @@ check "Part 1c: sift.col_scope_verify('facts_idx', 12) = 0 after concurrent DDL 
 # ============================================================================
 # Part 2: Async bgworker (sift.async_maintenance = on) scope refresh + shutdown
 # ============================================================================
-# Insert 36,000 rows (> 33,000 kept) without calling sift.promote() so the rows
-# stay unrefreshed until the async bgworker settles them into new part(s) (giving
-# >= 2 parts and added_rows > kept_rows -> rebuild_smaller() = true -> rebuild_full()).
-# Add 260 pair edits (> SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS = 256) so the trigger
-# query hits SIFT_CONN_OVERFLOW in cur.c:sift_f2s_pair_edits() and enqueues
-# SIFT_MK_SCOPE_REFRESH for the async bgworker.
+# Invalidate the journal stamp so the worker rebuilds from every eligible part.
 psql_fresh <<'SQL' >/dev/null || bail "part 2 seed failed"
 SET sift.test_limits = 'f2_granule_rows=512';
 INSERT INTO facts
@@ -401,10 +397,12 @@ SELECT
 	CASE WHEN (100000 + i) % 23 = 0 THEN timestamptz '2026-01-01 00:00:00+00' ELSE NULL END,
 	((100000 + i) % 4)::int2,
 	(((100000 + i) % 32) + 1) * 0.5
-FROM generate_series(1, 36000) i;
-INSERT INTO entity_groups
-SELECT 1000 + i, 1 FROM generate_series(1, 260) i;
+FROM generate_series(1, 3000) i;
 SQL
+force_full_refresh_stale
+
+full_builds() { grep -c 'sift test: rebuilt scope 0 in index "facts_idx"' "$D/postgres.log" || true; }
+full_before=$(full_builds)
 
 # Snapshot debug1 parallel-build log line count right before enabling Part 2 bgworker.
 log_before=$(grep -c 'building sift_col scope index "facts_idx" with [1-9][0-9]* parallel workers' "$D/postgres.log" || true)
@@ -412,19 +410,20 @@ log_before=$(grep -c 'building sift_col scope index "facts_idx" with [1-9][0-9]*
 sql srp "ALTER SYSTEM SET sift.async_maintenance = on" "SELECT pg_reload_conf()" >/dev/null || bail "enable async_maintenance failed"
 wait_for "[[ \$(sql srp 'SHOW sift.async_maintenance') == on ]]" 15 || bail "async_maintenance reload timed out"
 
-# Trigger SIFT_MK_SCOPE_REFRESH via a scope-reading query (cur.c:refresh_for_edits).
-sql srp "SET sift.enable_agg = on; SELECT count(*) FROM facts f JOIN entity_groups g ON g.entity_id = f.entity_id WHERE g.group_id = 1" >/dev/null || bail "trigger query failed"
+sql srp "SELECT sift._test_maint_enqueue('facts_idx'::regclass::oid, 4)" >/dev/null || bail "scope enqueue failed"
 
 wait_for "[[ \$(sql srp \"SELECT sift._test_f2_scope_current('facts_idx', 0)\") == t ]]" 30
 bg_cur=$(sql srp "SELECT sift._test_f2_scope_current('facts_idx', 0)")
 bg_info=$(sql srp "SELECT sift._test_f2_scope_info('facts_idx', 0)")
+full_rebuilds=$(($(full_builds) - full_before))
 log_after=$(grep -c 'building sift_col scope index "facts_idx" with [1-9][0-9]* parallel workers' "$D/postgres.log" || true)
 bg_par_launches=$((log_after - log_before))
-diag "Part 2 (bgworker): current=$bg_cur bg_par_launches=$bg_par_launches (log $log_before -> $log_after) info=$bg_info"
+diag "Part 2 (bgworker): current=$bg_cur full_rebuilds=$full_rebuilds bg_par_launches=$bg_par_launches (log $log_before -> $log_after) info=$bg_info"
 
 check "Part 2: async maintenance bgworker refreshed scope to current" test "$bg_cur" = "t"
-check "Part 2: async bgworker ran observable parallel scope build (launches=${bg_par_launches:-0} >= 1)" \
-	test "${bg_par_launches:-0}" -ge 1
+check "Part 2: async bgworker performed a full scope rebuild" test "$full_rebuilds" -eq 1
+check "Part 2: async bgworker launches no parallel scope workers (launches=$bg_par_launches)" \
+	test "$bg_par_launches" -eq 0
 verify_parity "Part 2"
 check "Part 2: sift.check('facts_idx', true) = 0 after bgworker refresh" \
 	test "$(sql srp "SELECT count(*) FROM sift.check('facts_idx', true)")" = "0"

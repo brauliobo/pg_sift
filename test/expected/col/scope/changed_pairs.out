@@ -231,15 +231,15 @@ SELECT sift.col_merge('events_col', true)
 (1 row)
 
 SELECT * FROM probe('events', 'tenant_scope')
- n |                label                | verdict |     route      |          cube          
----+-------------------------------------+---------+----------------+------------------------
- 1 | every key, count and sum            | same    | Stored summary | Corrected with changes
- 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Corrected with changes
- 3 | every key, min and max              | same    | Stored summary | Corrected with changes
- 4 | one key, count and sum              | same    | Stored summary | Corrected with changes
- 5 | one key, min and max                | same    | Stored summary | Corrected with changes
+ n |                label                | verdict |     route      |  cube   
+---+-------------------------------------+---------+----------------+---------
+ 1 | every key, count and sum            | same    | Stored summary | Current
+ 2 | every key, count(DISTINCT dim_a_id) | same    | Stored summary | Current
+ 3 | every key, min and max              | same    | Stored summary | Current
+ 4 | one key, count and sum              | same    | Stored summary | Current
+ 5 | one key, min and max                | same    | Stored summary | Current
  6 | a list of keys, a row once          | same    | Member scan    | 
- 7 | four keys, a row for each pair      | same    | Stored summary | Corrected with changes
+ 7 | four keys, a row for each pair      | same    | Stored summary | Current
 (7 rows)
 
 SELECT 9 AS n, 'rebuilt (nothing changed since the summary)' AS state

@@ -1,10 +1,7 @@
 #!/usr/bin/env bash
 # tap: pooled
-# sift.maintenance_cost_delay throttles the merges of the maintenance worker, like vacuum_cost_delay: 24 promoted segments are merged
-# by the worker with no delay (the default: as fast as ever) and with 30 ms for every 16 pages (128 kB) of I/O, which
-# cannot take less than the number of pages the merge reads and writes allows. The throttle is counted where it acts: a testing build logs each
-# nap of a throttled writer (src/core/writer.c), and the naps follow from the pages written, not from the clock or from a sample of the worker's waits, which
-# a loaded runner moves. Both leave the same, intact index, and a VACUUM (not the worker) is not throttled.
+# The paced merges of 24 promoted segments charge the same amount of I/O under the default
+# 2 ms delay and with a configured 30 ms delay. The testing build logs each charged delay.
 # A worker whose table another session holds with a conflicting lock (SHARE, as CREATE INDEX does, conflicting with RowExclusiveLock of a partition compaction) does not wait for it with a snapshot: it gives the step back and
 # takes it again once the table is free.
 . "${SIFT_REPO:?}/test/t/lib/common.bash"
@@ -44,7 +41,7 @@ merged() {
 	NAPS=$(($(naps) - before))
 }
 
-check "no delay by default" test "$(sql delay "SELECT sift.version() IS NOT NULL" "SHOW sift.maintenance_cost_delay" | tail -1)" == 0
+check "no user-configured delay by default" test "$(sql delay "SELECT sift.version() IS NOT NULL" "SHOW sift.maintenance_cost_delay" | tail -1)" == 0
 load fast
 merged fast
 FAST=$NAPS
@@ -53,10 +50,10 @@ sql delay "ALTER DATABASE $(node_db delay) SET sift.maintenance_cost_delay = $DE
 merged slow
 SLOW=$NAPS
 MB=$(sql delay "SELECT sum(bytes) / 1048576 FROM sift.segments('slow_idx')")
-diag "worker merge: $FAST naps with no delay, $SLOW naps at ${DELAY_MS} ms per 128 kB ($MB MB of segments after)"
+diag "worker merge: $FAST naps with the default delay, $SLOW naps at ${DELAY_MS} ms per 128 kB ($MB MB of segments after)"
 
 # the merges read and write the whole index at least once: 8 naps for each MB (16 pages of 8 kB are 128 kB)
-check "the free worker does not nap" test "$FAST" -eq 0
+check "the default worker pays the pacing floor" test "$FAST" -gt 0
 check "the throttled worker naps once for every 128 kB it writes, at least" test "$SLOW" -ge "$((${MB%%.*} * 8))"
 check "both merged the backlog" test "$(sql delay "SELECT count(*) <= 12 FROM sift.segments('fast_idx') UNION SELECT count(*) <= 12 FROM sift.segments('slow_idx')")" == t
 check "both are intact and find every row" test "$(sql delay "SELECT sift.verify('fast_idx', true)" "SELECT sift.verify('slow_idx', true)" "SELECT sift._test_check('fast_idx') + sift._test_check('slow_idx')" | tail -1)" == 0

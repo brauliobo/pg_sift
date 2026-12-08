@@ -73,8 +73,14 @@ FROM sift._test_f2_scope_build_stats(false) s;
 
 UPDATE scope_members SET grp = 1 WHERE member = 6;
 DELETE FROM scope_members WHERE member = 2 AND grp = 1;
+CREATE FUNCTION pg_temp.budgeted_step(regclass, int, int, OUT more bool, OUT step_bytes bigint, OUT wal_bytes bigint)
+	LANGUAGE C STRICT AS 'pg_sift', 'sift_test_maint_budgeted_step';
+SELECT manifest_version AS before_scope FROM sift._test_f2_meta('scope_parallel') \gset
+SELECT 'scope deferred', more, step_bytes - wal_bytes = (64 << 20) - 32768
+FROM pg_temp.budgeted_step('scope_parallel', 10, (64 << 20) - 32768);
+SELECT 'scope unchanged', manifest_version = :before_scope FROM sift._test_f2_meta('scope_parallel');
 SELECT last_mode FROM sift._test_f2_scope_build_stats(true) \gset
-SELECT * FROM sift.maintain('scope_parallel') \gset
+SELECT 'scope admitted', NOT more, step_bytes > wal_bytes FROM pg_temp.budgeted_step('scope_parallel', 10, 0);
 SELECT 'pair edits', last_mode, s.full = 0, row_decodes * 4 < :full_decodes,
 	pg_temp.derived_same(:'q'), pg_temp.derived_same(:'top_q', true),
 	pg_temp.derived_uses(pg_temp.derived_plan(:'q'), 'scope_parallel')

@@ -61,7 +61,17 @@ pair_edit
 t
 (1 row)
 INSERT INTO fact SELECT i, 2, DATE '2025-02-02', 5, '{"a0":0.5}'::jsonb FROM generate_series(4001, 4300) i;
-SELECT sift._test_f2_scope_refresh('fact_scope') = 1 AS refreshed;
+SELECT sift._test_f2_slab_flush('fact_scope', part_id, key_lo) AS flushed
+FROM sift._test_f2_partitions('fact_scope') WHERE has_slab;
+flushed
+t
+(1 row)
+WITH gens AS (SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('fact_scope', 1, NULL))
+SELECT done AS compacted FROM gens, sift._test_f2_compact('fact_scope', 1, NULL, gens.ids);
+compacted
+t
+(1 row)
+SELECT sift._test_f2_scope_refresh('fact_scope', true) = 1 AS refreshed;
 refreshed
 t
 (1 row)

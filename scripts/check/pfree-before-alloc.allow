@@ -156,7 +156,6 @@ src/col/f2/pin_win.c	slab_for	sl->slab_cap
 src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_replacements	set->cap
 src/col/f2/scope/bridge.c	sift_f2s_bridge_mark_unnamed	set->unnamed_cap
 src/col/f2/scope/slot.c	granule_excl_mode	x->rows
-src/col/f2/tail.c	tail_add	t->cap
 src/col/f2/tier/curl.c	grow_append	a->x->grow_cap
 src/col/f2/tier/sigv4.c	buf_add	b->cap
 src/col/f2/tier/tier.c	keylist_add	l->cap
@@ -196,7 +195,6 @@ src/table/f2/col_delta/overlay.c	collect_slot	c->cap
 src/table/f2/fetch.c	snap_key_set	k->cap
 src/table/f2/fetch.c	snap_key_set	k->xids
 src/table/f2/scan.c	page_cb	pg->cap
-src/table/f2/vacuum.c	grow_tids	vc->cap
 src/table/f2/vm/vm.c	partial_add	p->cap
 src/table/f2/vm/vm.c	sift_tbl_vm_orphan_prep	sw.active
 src/table/f2/vm/vm.c	sweep_clean	sw->cap

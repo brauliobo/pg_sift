@@ -52,7 +52,11 @@ SELECT check_scope(:'whole', 'overlay') AS added_and_deleted;
 UPDATE grp SET grp_id = 1 WHERE item_id = 3;
 SELECT check_scope(:'whole', 'overlay') AS pair_edit;
 INSERT INTO fact SELECT i, 2, DATE '2025-02-02', 5, '{"a0":0.5}'::jsonb FROM generate_series(4001, 4300) i;
-SELECT sift._test_f2_scope_refresh('fact_scope') = 1 AS refreshed;
+SELECT sift._test_f2_slab_flush('fact_scope', part_id, key_lo) AS flushed
+FROM sift._test_f2_partitions('fact_scope') WHERE has_slab;
+WITH gens AS (SELECT array_agg(part_gen) AS ids FROM sift._test_f2_parts('fact_scope', 1, NULL))
+SELECT done AS compacted FROM gens, sift._test_f2_compact('fact_scope', 1, NULL, gens.ids);
+SELECT sift._test_f2_scope_refresh('fact_scope', true) = 1 AS refreshed;
 SELECT sift._test_f2_scope_info('fact_scope', 0) ~ 'refreshes=0/0/0 combined=1 ' AS incremental;
 SELECT check_scope(:'whole', 'stored') AS refreshed_whole, check_scope(:'monthly', 'stored') AS refreshed_monthly;
 SELECT check_scope('SELECT sum((meta->>''a0'')::float8)' || :'from', 'scan') AS bindings_preserved;

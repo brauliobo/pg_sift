@@ -306,7 +306,7 @@ ROLLBACK;
  same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
--- the pairs change: the heap answers until VACUUM builds the summary again
+-- small pair changes are applied while reading the stored summary
 INSERT INTO entity_parents SELECT e, 4 FROM generate_series(1, 400) e WHERE e % 40 = 1 ON CONFLICT DO NOTHING;
 DELETE FROM entity_parents WHERE parent_id = 4 AND entity_id % 45 = 4;
 :check;
@@ -314,7 +314,7 @@ DELETE FROM entity_parents WHERE parent_id = 4 AND entity_id % 45 = 4;
 ---------------------------------------------------------------------------------------------------------------------------
  same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Stored summary SELECT count(*), sum(e.amount), avg(e.sc ...  '2024-06-01' AND e.event_date < DATE '2024-07-01'
- same scope Join SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
+ same scope Stored summary SELECT ep.parent_id, count(*), sum(e.amo ... N ep.entity_id = e.entity_id GROUP BY ep.parent_id
  same scope Stored Top-N SELECT e.id, e.entity_id, e.event_date,  ... = 4 ORDER BY e.event_date DESC, e.id DESC LIMIT 20
  same scope Stored summary SELECT count(*), min(e.amount), max(e.sc ...  ep.entity_id = e.entity_id WHERE ep.parent_id = 4
  same scope Join SELECT ep.parent_id, date_trunc('month', ... tity_id WHERE ep.parent_id IN (4, 5) GROUP BY 1, 2
@@ -334,9 +334,11 @@ VACUUM events;
  same scope Stored summary SELECT count(*), sum(e.amount) FROM even ... p.entity_id = e.entity_id WHERE ep.parent_id = 999
 (7 rows)
 
--- more rows leave than a read keeps for the keys to share: each key reads the granules of its own
+-- Settle the appended rows before testing the stored routes across a large live delete.
 INSERT INTO events SELECT 100000 + i, 1 + (i * 13) % 400, DATE '2024-02-01' + i % 200, i % 61, (i % 23) * 0.5, i % 5 FROM generate_series(1, 40000) i;
 VACUUM events;
+SELECT sift.merge('events_s', force => true) AS merged \gset
+SELECT sift._test_f2_scope_refresh('events_s', true) AS refreshed \gset
 DELETE FROM events WHERE id % 4 <> 1;
 :check;
                                                         scope_same                                                         

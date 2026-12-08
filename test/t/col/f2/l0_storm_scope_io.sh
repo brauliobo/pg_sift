@@ -39,7 +39,7 @@ compaction_pass() {
 }
 flush_slabs="SELECT count(sift._test_f2_slab_flush('facts_col', part_id, key_lo)) FROM sift._test_f2_partitions('facts_col') WHERE has_slab"
 l0="SELECT sum(l0_parts) || '|' || max(l0_parts) || '|' || count(*) FROM sift._test_f2_partitions('facts_col')"
-compaction_pass && sql l0s "SELECT sift._test_f2_scope_refresh('facts_col')" >/dev/null || bail "settling failed"
+compaction_pass && for _ in $(seq 1 80); do step=$(sql l0s "SELECT sift._test_f2_compact_step('facts_col', 0, 2)") || bail "L2 settling failed"; [[ $step == done ]] && break; done && sql l0s "SELECT sift._test_f2_scope_refresh('facts_col', true)" >/dev/null || bail "settling failed"
 
 # the storm: five rounds of one row in each partition, each round's slabs flushed as a worker does after the first row of a slab
 for r in 1 2 3 4 5; do

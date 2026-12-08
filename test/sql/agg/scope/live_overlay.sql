@@ -133,16 +133,18 @@ WITH f AS MATERIALIZED (SELECT * FROM fetch_cursor()) SELECT count(*) AS cursor_
 ROLLBACK;
 :check;
 
--- the pairs change: the heap answers until VACUUM builds the summary again
+-- small pair changes are applied while reading the stored summary
 INSERT INTO entity_parents SELECT e, 4 FROM generate_series(1, 400) e WHERE e % 40 = 1 ON CONFLICT DO NOTHING;
 DELETE FROM entity_parents WHERE parent_id = 4 AND entity_id % 45 = 4;
 :check;
 VACUUM events;
 :check;
 
--- more rows leave than a read keeps for the keys to share: each key reads the granules of its own
+-- Settle the appended rows before testing the stored routes across a large live delete.
 INSERT INTO events SELECT 100000 + i, 1 + (i * 13) % 400, DATE '2024-02-01' + i % 200, i % 61, (i % 23) * 0.5, i % 5 FROM generate_series(1, 40000) i;
 VACUUM events;
+SELECT sift.merge('events_s', force => true) AS merged \gset
+SELECT sift._test_f2_scope_refresh('events_s', true) AS refreshed \gset
 DELETE FROM events WHERE id % 4 <> 1;
 :check;
 

@@ -312,10 +312,10 @@ SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 50, 50 * i, 1 + 50 * i, 0
   8
 (1 row)
 
-SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 20, 1000 + 20 * i, 5000 + 20 * i)) AS l0 FROM generate_series(0, 6) i;
- l0 
+SELECT count(sift._test_f2_add_part('cy_idx', 1, NULL, 50, 1000 + 50 * i, 5000 + 50 * i, 0, 2)) AS l2 FROM generate_series(0, 7) i;
+ l2 
 ----
-  7
+  8
 (1 row)
 
 SELECT sift._test_pacer_starve(1, (extract(epoch FROM clock_timestamp() - '2000-01-01 UTC'::timestamptz) * 1e6)::int8);
@@ -339,7 +339,7 @@ SELECT sift._test_pacer_reset();
 SELECT level, count(*) FROM sift._test_f2_parts('cy_idx', 1, NULL) GROUP BY level ORDER BY level;
  level | count 
 -------+-------
-     1 |     9
+     2 |     9
 (1 row)
 
 -- A sift.check whose read of the wide values of a part fails: the pin of the part is given back, and a backend that drops all it keeps keeps no more than before

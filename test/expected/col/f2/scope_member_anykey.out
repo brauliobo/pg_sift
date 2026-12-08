@@ -310,12 +310,12 @@ SELECT relation::text, format_major, scopes > 0 AS summarized FROM sift.status('
  ev_varchar_i |            2 | t
 (1 row)
 
+\pset format unaligned
 SELECT result, count(*) FROM after_dml() WHERE member_type = 'varchar' GROUP BY 1;
-  result   | count 
------------+-------
- same join |     5
+result|count
+same summary|5
 (1 row)
-
+\pset format aligned
 -- 6. UNIQUE and INCLUDE compose with a text or uuid member in format major 2
 CREATE TABLE accounts (id int NOT NULL, email text NOT NULL, plan int NOT NULL, spent int NOT NULL, tag uuid NOT NULL);
 INSERT INTO accounts SELECT i, name, i % 5, i % 90, u FROM generate_series(1, 500) i JOIN names ON n = 1 + i % 44;

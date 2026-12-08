@@ -233,10 +233,10 @@ INSERT INTO pairs2 SELECT m, k2 FROM generate_series(1, 30) m, tenants WHERE n =
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           8 |        8
- 4 |   13 |           8 |        8
- 8 |   13 |           8 |        8
- c |   13 |           8 |        8
+ 2 |   13 |           8 |        0
+ 4 |   13 |           8 |        0
+ 8 |   13 |           8 |        0
+ c |   13 |           8 |        0
 (4 rows)
 
 SELECT 3 AS n, 'buffered events of dim_b whose pairs changed' AS state
@@ -249,10 +249,10 @@ INSERT INTO events SELECT 6200 + i, 1 + (i * 11) % 60, timestamptz '2026-02-02',
 SELECT k, count(*) FILTER (WHERE same) AS same, count(*) FILTER (WHERE planned ~ 'Group Key') AS read_by_key, count(*) FILTER (WHERE planned ~ 'Fallback') AS join_run FROM unnest(ARRAY['2', '4', '8', 'c']) k, LATERAL probe(k) GROUP BY k ORDER BY k
  k | same | read_by_key | join_run 
 ---+------+-------------+----------
- 2 |   13 |           8 |        8
- 4 |   13 |           8 |        8
- 8 |   13 |           8 |        8
- c |   13 |           8 |        8
+ 2 |   13 |           8 |        0
+ 4 |   13 |           8 |        0
+ 8 |   13 |           8 |        0
+ c |   13 |           8 |        0
 (4 rows)
 
 SELECT 4 AS n, 'promoted' AS state

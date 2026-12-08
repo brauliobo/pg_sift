@@ -615,6 +615,8 @@ src/col/f2/store/scan_views.c	src/col/f2/f2_store_scan_views.c
 src/col/f2/store/schema.c	src/col/f2/f2_store_schema.c	
 src/col/f2/store/schema.h	src/col/f2/f2_store_schema.h	
 src/col/f2/tail.c	src/col/f2/f2_tail.c	
+src/col/f2/tail_collect.c	src/col/f2/tail.c	sift_tail_
+src/col/f2/scope/cow.c	src/col/f2/scope/storage.c	sift_
 src/col/f2/tail_plan.h	src/col/f2/f2_tail_plan.h	
 src/col/f2/tid/dir.c	src/col/f2/f2_tid_dir.c	
 src/col/f2/tid/dir.h	src/col/f2/f2_tid_dir.h	

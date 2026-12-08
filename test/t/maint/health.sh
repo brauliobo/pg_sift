@@ -16,7 +16,7 @@ D=$(dir mh)
 sql mh "CREATE EXTENSION pg_sift" "CREATE EXTENSION pg_sift_test" >/dev/null || bail "setup failed"
 
 setting() { sql mh "LOAD 'pg_sift'" "SHOW $1"; }
-check "sift.max_maint_workers is 4 by default" test "$(setting sift.max_maint_workers)" == 4
+check "sift.max_maint_workers is 2 by default" test "$(setting sift.max_maint_workers)" == 2
 check "sift.dead_rewrite_pct is 10 by default" test "$(setting sift.dead_rewrite_pct)" == 10
 
 sql mh "ALTER SYSTEM SET sift.max_maint_workers = 16" >/dev/null 2>&1

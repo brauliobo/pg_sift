@@ -40,10 +40,11 @@ SQL
 		!skip
 	' "$INSTALL"
 	echo 'DROP FUNCTION sift.activity();'
+	echo 'DROP FUNCTION IF EXISTS sift.activity(boolean);'
 	echo 'DROP FUNCTION sift_internal.maint_queue();'
 	echo "CREATE FUNCTION sift_internal.maint_queue() RETURNS TABLE (pid int4, relation oid, part_id int8, job text, phase text, priority int4, done int8, total int8,
 	bytes_written int8, started_at timestamptz, queued bool) AS 'MODULE_PATHNAME', 'sift_maint_queue' LANGUAGE C STABLE;"
-	awk '/^CREATE OR REPLACE FUNCTION sift\.activity\(\)/ { body = ""; on = 1 } on { body = body $0 "\n" } on && /^\$fn\$;/ { on = 0; last = body } END { printf "%s", last }' "$INSTALL" |
+	awk '/^CREATE OR REPLACE FUNCTION sift\.activity\(\)/ { body = ""; on = 1 } on { body = body $0 "\n" } on && /^\$fn\$;/ { on = 0; if (!first) first = body } END { printf "%s", first }' "$INSTALL" |
 		sed -e 's/, last_skip text, last_sqlstate text)/)/' -e 's/, q\.last_skip, q\.last_sqlstate$//' -e 's/shm\.refusals, NULL, NULL$/shm.refusals/'
 	echo 'DROP FUNCTION sift.index_size_breakdown(regclass, bool);'
 	echo "CREATE FUNCTION sift.index_size_breakdown(idx regclass) RETURNS TABLE (category text, bytes bigint, pct_of_total numeric, bytes_per_row numeric)

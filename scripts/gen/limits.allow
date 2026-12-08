@@ -266,6 +266,7 @@ SIFT_UNIQ_SHM_SLOTS	the entries of the shared registry of the staged keys of uni
 SLAB_SLOTS	the hashes of the rows of a slab a probe of a unique key keeps (col/f2/uniq/slab.c): a slab with more distinct hashes than half of it is not filtered and is probed as it is; the rows are the same
 RC_SLOTS	the granules a pin of the rescan cache keeps (col/f2/scan/rescan_cache.c): a full pin evicts the oldest; the rows are the same
 SIFT_KJ_SLOTS	the record pages a block of the connect journal names (col/f2/journal.h): a layout bound of the page, no count is refused
+SIFT_MAINT_RECENT	recent build and maintenance completion timestamps in shared memory, subject to replacement by a later event
 LOCK_YIELD_SLOTS	fixed direct-mapped table of recent maintenance contention; collisions leave the per-request lock backoff in place
 SIFT_MAINT_CONNECT_BACKOFF_MAX_US	the pause after a worker could not connect to its database: 60 s at most, a state of the queue that no setting names
 SIFT_PAR_MAX_THREADS	the threads of the pool of a statement, the backend included (core/par/pool.h): the use is capped at max_parallel_workers_per_gather + 1; the rows are the same
