@@ -344,6 +344,48 @@ FROM (VALUES
 		wrapped AS (SELECT grp AS k FROM barrier WHERE grp = 1)
 		SELECT count(*) FROM wrapped WHERE k = 2::int8
 		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(6, 'LEFT JOIN ON transitivity', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (SELECT r.id AS k1, r.grp AS k2 FROM barrier b LEFT JOIN barrier r ON b.id = r.id AND b.id = r.grp)
+		SELECT count(*) FROM wrapped WHERE k1 = 1 AND k2 = 2
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(7, 'LEFT JOIN subquery ON transitivity', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (
+			SELECT r.grp AS k2
+			FROM barrier b LEFT JOIN (SELECT id, grp FROM barrier WHERE id = 1) r
+			ON b.id = r.id AND b.id = r.grp
+		)
+		SELECT count(*) FROM wrapped WHERE k2 = 2
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(8, 'LEFT JOIN nested ON transitivity', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (
+			SELECT s.k1, s.k2
+			FROM barrier b LEFT JOIN (
+				SELECT r2.id AS k1, r2.grp AS k2
+				FROM barrier r1 LEFT JOIN barrier r2 ON r1.id = r2.id AND r1.id = r2.grp
+			) s ON b.id = s.k1
+		)
+		SELECT count(*) FROM wrapped WHERE k1 = 1 AND k2 = 2
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
+	$q$),
+	(9, 'LEFT JOIN ON cross-type', $q$
+		WITH base AS MATERIALIZED (SELECT id, grp FROM cte_barrier_rows WHERE bad::int > 0),
+		barrier AS MATERIALIZED (SELECT id, grp FROM base),
+		wrapped AS (
+			SELECT r.id AS k1, r.grp8 AS k2
+			FROM barrier b LEFT JOIN (SELECT id, grp::int8 AS grp8 FROM barrier) r
+			ON b.id = r.id AND b.id = r.grp8
+		)
+		SELECT count(*) FROM wrapped WHERE k1 = 1 AND k2 = 2::int8
+		UNION ALL SELECT count(*) FROM base WHERE id = 1
 	$q$)
 ) cases(n, label, q)
 ORDER BY n;

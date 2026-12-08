@@ -18,11 +18,25 @@
 #include "agg/plan/cte_read_int.h"
 #include "agg/safety.h"
 
+static void
+collect_and_clauses(const Node *quals, List **out)
+{
+	if (quals == NULL)
+		return;
+	if (is_andclause(unconstify(Node *, quals)))
+		foreach_ptr(Node, arg, ((const BoolExpr *) quals)->args)
+			collect_and_clauses(arg, out);
+	else
+		*out = lappend(*out, unconstify(Node *, quals));
+}
+
 static List *
 barrier_filters(Node *quals)
 {
-	return quals != NULL && is_andclause((Expr *) quals) ? list_copy(castNode(BoolExpr, quals)->args) :
-		make_ands_implicit((Expr *) quals);
+	List	   *out = NIL;
+
+	collect_and_clauses(quals, &out);
+	return out;
 }
 
 static bool
@@ -184,10 +198,11 @@ cte_uncond_mat_barrier(CommonTableExpr *cte, Index rti, const List *stack, int r
 }
 
 static bool
-join_on_pure_equijoin(Node *quals, Relids lrels, Relids rrels)
+join_on_pure_equijoin(const Query *q, const List *stack, const Node *rarg, Node *quals, Relids lrels, Relids rrels)
 {
 	Node	   *folded = quals;
-	List	   *clauses;
+	List	   *clauses,
+			   *seen_vars = NIL;
 	bool		ok = true;
 
 	if (quals == NULL)
@@ -195,6 +210,11 @@ join_on_pure_equijoin(Node *quals, Relids lrels, Relids rrels)
 	if (!sift_cte_fold_consts(quals, &folded))
 		return false;
 	clauses = barrier_filters(folded);
+	if (list_length(clauses) > 1 && !from_is_mat_cte_ref(q, stack, rarg))
+	{
+		list_free(clauses);
+		return false;
+	}
 	foreach_ptr(Node, c, clauses)
 	{
 		const OpExpr *op;
@@ -209,7 +229,7 @@ join_on_pure_equijoin(Node *quals, Relids lrels, Relids rrels)
 		lhs = linitial(op->args);
 		rhs = lsecond(op->args);
 		ltype = exprType(lhs);
-		if (!barrier_op_args_ok(op->opno, lhs, rhs, ltype) ||
+		if (!barrier_op_args_ok(op->opno, lhs, rhs, exprType(rhs)) ||
 			!op_hashjoinable(op->opno, ltype))
 		{ ok = false; break; }
 		while (IsA(lhs, RelabelType))
@@ -227,7 +247,14 @@ join_on_pure_equijoin(Node *quals, Relids lrels, Relids rrels)
 
 		if (lr == rl)
 		{ ok = false; break; }
+		foreach_ptr(Node, prev, seen_vars)
+			if (equal(lhs, prev) || equal(rhs, prev))
+			{ ok = false; break; }
+		if (!ok)
+			break;
+		seen_vars = lappend(lappend(seen_vars, unconstify(Node *, lhs)), unconstify(Node *, rhs));
 	}
+	list_free(seen_vars);
 	list_free(clauses);
 	return ok;
 }
@@ -284,7 +311,7 @@ from_uncond_mat_barrier(const Query *q, const List *stack, const Node *n, const 
 		{
 			Relids		lrels = get_relids_in_jointree(j->larg, false, false),
 						rrels = get_relids_in_jointree(j->rarg, false, false);
-			const bool	on_ok = join_on_pure_equijoin(j->quals, lrels, rrels);
+			const bool	on_ok = join_on_pure_equijoin(q, stack, j->rarg, j->quals, lrels, rrels);
 
 			bms_free(lrels);
 			bms_free(rrels);
@@ -338,7 +365,7 @@ from_uncond_mat_barrier(const Query *q, const List *stack, const Node *n, const 
 			}
 			if (rfilters != NIL)
 				on_ok = !lfilters && from_is_mat_cte_ref(q, stack, j->larg) &&
-					join_on_pure_equijoin(j->quals, lrels, rrels);
+					join_on_pure_equijoin(q, stack, j->rarg, j->quals, lrels, rrels);
 			bms_free(lrels);
 			bms_free(rrels);
 			if (!on_ok)
