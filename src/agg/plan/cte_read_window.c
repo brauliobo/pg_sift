@@ -172,23 +172,40 @@ window_input(const Query *q, Index rti, List **stack)
 	return sub;
 }
 
-static bool
-window_over_full_join(const Query *q, List **stack)
-{
-	check_stack_depth();
-	if (q == NULL || q->jointree == NULL || q->jointree->quals != NULL ||
-		list_length(q->jointree->fromlist) != 1 || q->setOperations != NULL)
-		return false;
-	Node	   *from = linitial(q->jointree->fromlist);
+static bool window_subquery_props_ex(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags,
+									   int nrtable, struct HTAB *folded_cache, bool *post_join_filter);
 
+static bool
+window_over_full_join(const Query *q, List **stack, struct HTAB *folded_cache)
+{
+	const Query *fq;
+	Node	   *from;
+
+	check_stack_depth();
+	if (q == NULL || q->commandType != CMD_SELECT || q->rowMarks != NIL || q->setOperations != NULL ||
+		q->limitCount != NULL || q->limitOffset != NULL || q->hasAggs || q->groupClause != NIL ||
+		q->groupingSets != NIL || q->distinctClause != NIL || q->hasTargetSRFs || q->hasSubLinks ||
+		contain_volatile_functions((Node *) q) ||
+		(fq = sift_cte_folded_query_cached(folded_cache, q)) == NULL ||
+		fq->havingQual != NULL || fq->jointree == NULL || list_length(fq->jointree->fromlist) != 1)
+		return false;
+	if (fq->jointree->quals != NULL)
+	{
+		bool		sub_post = false;
+
+		return !q->hasWindowFuncs &&
+			window_subquery_props_ex(q, fq, *stack, false, NULL, 0, folded_cache, &sub_post);
+	}
+	from = linitial(fq->jointree->fromlist);
 	if (IsA(from, JoinExpr))
 		return castNode(JoinExpr, from)->jointype == JOIN_FULL;
-	return IsA(from, RangeTblRef) && window_over_full_join(window_input(q, castNode(RangeTblRef, from)->rtindex, stack), stack);
+	return IsA(from, RangeTblRef) &&
+		window_over_full_join(window_input(q, castNode(RangeTblRef, from)->rtindex, stack), stack, folded_cache);
 }
 
-bool
-sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable,
-							  struct HTAB *folded_cache, bool *post_join_filter)
+static bool
+window_subquery_props_ex(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags,
+						 int nrtable, struct HTAB *folded_cache, bool *post_join_filter)
 {
 	const Query *cur_q = f;
 	WindowQuals check = {.simple = true};
@@ -217,7 +234,7 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 		if (sub->hasWindowFuncs && sub->windowClause != NIL)
 		{
 			check.window = sub;
-			full_join = post_join_filter != NULL && window_over_full_join(sub, &cur_stack);
+			full_join = post_join_filter != NULL && window_over_full_join(sub, &cur_stack, folded_cache);
 			break;
 		}
 		if (sub->hasAggs || sub->groupClause != NIL || sub->groupingSets != NIL ||
@@ -238,7 +255,7 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 		cur_q = fsub;
 	}
 	list_free(cur_stack);
-	if (check.window == NULL || rti < 1 || rti > nrtable)
+	if (check.window == NULL || (rt_flags != NULL && (rti < 1 || rti > nrtable)))
 	{
 		if (check.wrappers != NULL)
 		{
@@ -262,8 +279,16 @@ sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack
 		return false;
 	if (post_join_filter != NULL)
 		*post_join_filter = !check.simple;
-	rt_flags[rti] = RT_UNCOND | (whole ? RT_WHOLE : 0) |
-		(q->rowMarks == NIL && q->setOperations == NULL && !sift_cte_planner_replaces((Node *) q->targetList, NULL) &&
-		 !sift_cte_planner_replaces(q->havingQual, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0);
+	if (rt_flags != NULL)
+		rt_flags[rti] = RT_UNCOND | (whole ? RT_WHOLE : 0) |
+			(q->rowMarks == NIL && q->setOperations == NULL && !sift_cte_planner_replaces((Node *) q->targetList, NULL) &&
+			 !sift_cte_planner_replaces(q->havingQual, NULL) ? (RT_UNCOND_W | RT_LOCAL_UNCOND_W) : 0);
 	return true;
+}
+
+bool
+sift_cte_window_subquery_props(const Query *q, const Query *f, const List *stack, bool whole, uint8 *rt_flags, int nrtable,
+							   struct HTAB *folded_cache, bool *post_join_filter)
+{
+	return window_subquery_props_ex(q, f, stack, whole, rt_flags, nrtable, folded_cache, post_join_filter);
 }
