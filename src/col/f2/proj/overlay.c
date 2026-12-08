@@ -90,7 +90,7 @@ sift_proj_serve_part(const SiftProjServeIn *in)
 		return verdict(SPS_BASE, SPW_NO_LINK, in->link);
 	if (columns_patched(in))
 		return verdict(SPS_BASE, SPW_COL_DELTA, in->link);
-	if (!(in->base->flags & SIFT_PART_FLAG_ALL_VISIBLE) || in->vis == SPV_UNSETTLED)
+	if (in->vis == SPV_UNSETTLED || (!(in->base->flags & SIFT_PART_FLAG_ALL_VISIBLE) && in->ref->kind != SIFT_PROJ_AGG))
 		return verdict(SPS_BASE, SPW_NOT_SETTLED, in->link);
 	if (in->link->flags & SIFT_PROJLINK_HAS_WHERE_EXC)
 		return verdict(SPS_BASE, SPW_WHERE_EXC, in->link);

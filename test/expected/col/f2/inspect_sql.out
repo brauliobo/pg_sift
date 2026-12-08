@@ -11,7 +11,7 @@ CREATE INDEX ev_idx ON ev USING sift_col (id, grp, amount, tag) WITH (key_order 
 SELECT major, minor FROM sift.index_format('ev_idx');
  major | minor 
 -------+-------
-     2 |     0
+     2 |     1
 (1 row)
 
 SELECT relation_blocks > 0 AS has_blocks, high_water > 0 AS has_high_water, used_blocks > 0 AS has_used FROM sift.col_space('ev_idx');

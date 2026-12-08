@@ -68,8 +68,20 @@ rebuild_needed(const SiftManifestProjRef *ref, const SiftPartDesc *b, const Sift
 	return !((l->flags & SIFT_PROJLINK_INVERTIBLE) && l->src_ndead == 0 && sift_proj_agg_sparse(b));
 }
 
-SiftProjRefreshPlan
-sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p)
+static bool
+part_inline_projectable(const SiftPartDesc *base, bool allow_single_xid)
+{
+	if (sift_proj_part_projectable(base))
+		return true;
+	if (!allow_single_xid || (base->flags & (SIFT_PART_FLAG_SCOPE | SIFT_PART_FLAG_PACKED_SLOT)))
+		return false;
+	return base->dv_blk == InvalidBlockNumber &&
+		FullTransactionIdIsValid(base->min_xid) &&
+		FullTransactionIdEquals(base->min_xid, base->max_xid);
+}
+
+static SiftProjRefreshPlan
+refresh_plan_common(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p, bool inline_mode, bool allow_single_xid)
 {
 	SiftProjRefreshPlan plan = {0};
 	const SiftProjLink *end = p->links + p->nlinks;
@@ -80,8 +92,9 @@ sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base,
 	for (int i = 0; i < nbase; i++)
 	{
 		const SiftProjLink *l = sift_proj_link_of(p, base[i].part_gen);
+		bool		ok = inline_mode ? part_inline_projectable(&base[i], allow_single_xid) : sift_proj_part_projectable(&base[i]);
 
-		if (!sift_proj_part_projectable(&base[i]) || (l != NULL && !rebuild_needed(ref, &base[i], l)))
+		if (!ok || (l != NULL && !rebuild_needed(ref, &base[i], l)))
 			continue;
 		plan.build_gens[plan.nbuild++] = base[i].part_gen;
 		for (; l != NULL && l < end && l->src_gen == base[i].part_gen; l++)
@@ -91,6 +104,18 @@ sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base,
 		}
 	}
 	return plan;
+}
+
+SiftProjRefreshPlan
+sift_proj_refresh_plan(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p)
+{
+	return refresh_plan_common(ref, base, nbase, p, false, false);
+}
+
+SiftProjRefreshPlan
+sift_proj_refresh_plan_inline(const SiftManifestProjRef *ref, const SiftPartDesc *base, int nbase, const SiftProjParts *p, bool allow_single_xid)
+{
+	return refresh_plan_common(ref, base, nbase, p, true, allow_single_xid);
 }
 
 void

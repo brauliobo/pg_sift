@@ -15,6 +15,7 @@
 #include "col/f2/f2.h"
 #include "col/f2/key_sig.h"
 #include "col/f2/batch.h"
+#include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "col/f2/vacuum/run.h"
 #include "col/f2/l0/shard_dir.h"
@@ -534,7 +535,7 @@ write_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, const uint8 *key_hi
 
 /*
  * Writes the rows of one partition as references or a slab batch when they are few, else as a part; SIFT_L0_MOVED, with none of them written, when a split or a merge changed the partition.
- * The extents the wide values spill to and those of the part are named by nothing until the commit: an error before it leaves them to the orphan sweep
+ * The extents the wide values spill to and those of the part are named by nothing until the commit: an error before it gives back the wide values and leaves the part to the orphan sweep
  */
 static SiftL0Append
 flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const uint8 *key_hi)
@@ -571,11 +572,16 @@ flush_part(Relation rel, SiftTxnStage *st, SiftStagePart *p, DelRun *run, const 
 		}
 		PG_CATCH();
 		{
+			ErrorData *err;
+
 			MemoryContextSwitchTo(old_cx);
 			if (committed)
 				disarm_rb_wide_blobs(p->rb, 0, p->rb->n);
+			err = CopyErrorData();
+			FlushErrorState();
+			release_rb_wide_blobs(rel, p->rb);
 			sift_fsm_note_orphans(&rel->rd_locator);
-			PG_RE_THROW();
+			ReThrowError(err);
 		}
 		PG_END_TRY();
 	}
@@ -897,6 +903,9 @@ write_stage(Relation rel, SiftTxnStage *st, bool at_end)
 			if (at_end)
 				drop_done_deletes(st, runs, nruns);
 		}
+		if (at_end && sift_proj_relation_has(rel))
+			for (int i = 0; i < nflushed; i++)
+				sift_proj_refresh_agg_inline(rel, flushed[i].part_id, flushed[i].key_lo, rel->rd_rel->relkind == RELKIND_RELATION);
 	}
 	PG_CATCH();
 	{

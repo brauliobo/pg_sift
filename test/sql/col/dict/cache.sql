@@ -4,6 +4,8 @@
 CREATE EXTENSION pg_sift_test;
 -- Format 1: the dictionary segments are Format 1.
 SET sift.test_create_format1 = on;
+-- Test per-backend dictcache.c LRU/budget isolation without shared dictshm absorbing small dicts.
+SET sift.shared_cache_kb = 0;
 
 CREATE TABLE dc (id int, c0 text, c1 text, c2 text, c3 text, c4 text, c5 text);
 INSERT INTO dc SELECT g, v, v, v, v, v, v FROM (SELECT g, 'label ' || (g % 500) AS v FROM generate_series(1, 20000) g) s;

@@ -12,6 +12,7 @@
 #include "core/cmp.h"
 #include "col/f2/cube/emit_stream.h"
 #include "col/f2/cube/int.h"
+#include "col/f2/cube/l1_meas.h"
 #include "col/f2/cube/wire.h"
 
 #define NO_ORD	UINT32_MAX
@@ -304,19 +305,19 @@ node_loaded_free(NodeLoaded *nl)
 }
 
 static void
-merge_excl_into(const SiftScopeBuildSpec *spec, SiftKeyExcl **dstp,
+merge_excl_into(SiftScopeShape shape, SiftKeyExcl **dstp,
 				const SiftScopeCubeAcc *ea, const SiftScopeMonthTable *em, const SiftScopeDayTable *ed)
 {
 	if (*dstp == NULL)
 	{
 		*dstp = palloc0(sizeof(SiftKeyExcl));
-		sift_scube_init(&(*dstp)->all, spec->shape);
+		sift_scube_init(&(*dstp)->all, shape);
 		sift_smonth_init(&(*dstp)->months);
 		sift_sday_init(&(*dstp)->days);
 	}
 	sift_scube_merge(&(*dstp)->all, ea, NULL);
-	sift_smonth_merge(&(*dstp)->months, spec->shape, em, NULL);
-	sift_sday_merge(&(*dstp)->days, spec->shape, ed, NULL);
+	sift_smonth_merge(&(*dstp)->months, shape, em, NULL);
+	sift_sday_merge(&(*dstp)->days, shape, ed, NULL);
 }
 
 /*
@@ -326,7 +327,7 @@ merge_excl_into(const SiftScopeBuildSpec *spec, SiftKeyExcl **dstp,
 static void
 decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, const char *blk, uint32 blk_len,
 				  SiftScopeCubeAcc *all, SiftScopeMonthTable *months, SiftScopeDayTable *days, SiftKeyExcl **excl,
-				  SiftScopeCubeAcc *c_all, SiftScopeMonthTable *c_months, SiftScopeDayTable *c_days, SiftKeyExcl **c_excl)
+				  SiftScopeShape c_shape, SiftScopeCubeAcc *c_all, SiftScopeMonthTable *c_months, SiftScopeDayTable *c_days, SiftKeyExcl **c_excl)
 {
 	const uint32 base = (nd->flags & SIFT_L1_REL_OFF) != 0 ? 0 : nd->ref_off;
 	const uint32 cbase = (nd->flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 ? 0 : base;
@@ -335,12 +336,13 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 	SIFT_INVARIANT(block_fits(base, blk_len, nd->all_cube_off, nd->all_cube_len) &&
 				   sift_scube_read(blk + (nd->all_cube_off - base), nd->all_cube_len, &c),
 				   "scope join: a node whose cube does not read");
-	sift_scube_merge(all, &c, NULL);
+	if (all != NULL)
+		sift_scube_merge(all, &c, NULL);
 	if (c_all != NULL)
 		sift_scube_merge(c_all, &c, NULL);
 	sift_scube_free(&c);
 
-	if (nd->nmonths > 0)
+	if (nd->nmonths > 0 && (months != NULL || c_months != NULL))
 	{
 		const uint32 dir_bytes = (uint32) nd->nmonths * (uint32) sizeof(SiftScopeMonthCell);
 		const char *dir;
@@ -356,9 +358,10 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 			SIFT_INVARIANT(block_fits(cbase, blk_len, cell.cube_off, cell.cube_len) &&
 						   sift_scube_read(blk + (cell.cube_off - cbase), cell.cube_len, &c),
 						   "scope join: a month cube of a node that does not read");
-			sift_smonth_merge_cube(months, spec->shape, cell.month_id, &c, NULL);
+			if (months != NULL)
+				sift_smonth_merge_cube(months, spec->shape, cell.month_id, &c, NULL);
 			if (c_months != NULL)
-				sift_smonth_merge_cube(c_months, spec->shape, cell.month_id, &c, NULL);
+				sift_smonth_merge_cube(c_months, c_shape, cell.month_id, &c, NULL);
 			sift_scube_free(&c);
 		}
 	}
@@ -381,12 +384,12 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 			sift_sday_init(&td);
 			SIFT_INVARIANT(sift_l1_days_read(dbytes, nd->day_len, &td), "scope join: damaged L1 day block");
 			sift_sday_merge(days, spec->shape, &td, NULL);
-			sift_sday_merge(c_days, spec->shape, &td, NULL);
+			sift_sday_merge(c_days, c_shape, &td, NULL);
 			sift_sday_free(&td);
 		}
 	}
 
-	if ((spec->flags & SIFT_SMETA_DUAL_EXCL) && nd->excl_len > 0)
+	if ((spec->flags & SIFT_SMETA_DUAL_EXCL) && nd->excl_len > 0 && (excl != NULL || c_excl != NULL))
 	{
 		SiftScopeCubeAcc ea;
 		SiftScopeMonthTable em;
@@ -395,9 +398,10 @@ decode_node_block(const SiftScopeBuildSpec *spec, const SiftScopeL1Node *nd, con
 		SIFT_INVARIANT(block_fits(base, blk_len, nd->excl_off, nd->excl_len) &&
 					   sift_l1_excl_read(blk + (nd->excl_off - base), nd->excl_len, &ea, &em, &ed),
 					   "scope join: damaged L1 excl block");
-		merge_excl_into(spec, excl, &ea, &em, &ed);
+		if (excl != NULL)
+			merge_excl_into(spec->shape, excl, &ea, &em, &ed);
 		if (c_excl != NULL)
-			merge_excl_into(spec, c_excl, &ea, &em, &ed);
+			merge_excl_into(c_shape, c_excl, &ea, &em, &ed);
 		sift_scube_free(&ea);
 		sift_smonth_free(&em);
 		sift_sday_free(&ed);
@@ -593,11 +597,13 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 	SiftScopeMonthTable c_months;
 	SiftScopeDayTable c_days;
 	SiftKeyExcl *c_excl = NULL;
+	const bool	l1_meas = (spec->flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
+	const SiftScopeShape l1_sh = l1_meas ? sift_scope_meas_only_shape(spec->shape) : spec->shape;
 	StringInfoData blk;
 	SiftScopeL1Node *d = &out->node;
 
 	memset(out, 0, sizeof(*out));
-	sift_scube_init(&c_all, spec->shape);
+	sift_scube_init(&c_all, l1_sh);
 	sift_smonth_init(&c_months);
 	sift_sday_init(&c_days);
 	d->flags = SIFT_L1_ALL_PURE;
@@ -619,8 +625,9 @@ coalesce_run(const SiftScopeBuildSpec *spec, const NodeSrc *ns, uint32 n, uint32
 									&cmembers, &ncmembers, &cmembers_cap,
 									&cbloom, &cbloom_len, &cbloom_members);
 		decode_node_block(spec, nd, cur->blk, cur->blk_len,
-						  all, months, l2_days, &rec->excl,
-						  &c_all, &c_months, &c_days, &c_excl);
+						  l1_meas ? NULL : all, l1_meas ? NULL : months,
+						  l1_meas ? NULL : l2_days, l1_meas ? NULL : &rec->excl,
+						  l1_sh, &c_all, &c_months, &c_days, &c_excl);
 
 		if (k == start)
 		{
@@ -697,6 +704,7 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 	NodeLoaded	cur = {0},
 				next = {0};
 	SiftKeyRec	rec = {0};
+	const bool	l1_meas = (spec->flags & SIFT_SMETA_L1_MEAS_ONLY) != 0;
 
 	for (uint32 s = 0; s < nsrc; s++)
 		cap += src[s].root == NULL ? 0 : src[s].root->l1_count;
@@ -719,6 +727,8 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 		rec.l2_days = palloc(sizeof(SiftScopeDayTable));
 		sift_sday_init(rec.l2_days);
 	}
+	if (l1_meas)
+		sift_join_merge_l2_sources(spec, src, nsrc, &all, &months, rec.l2_days, &rec.excl);
 
 	/* Stream L1 nodes directly to st->out one node at a time (O(1) L1 RAM per key) */
 	sift_emit_stream_key_begin(st);
@@ -757,9 +767,10 @@ sift_join_key_stream(SiftEmitStream *st, const SiftScopeBuildSpec *spec, int64 k
 				ensure_refs(&cur, &ns[i], s, ref_fn, ref_arg);
 				rewrite_node_refs_buf(&nr, cur.blk, cur.blk_len, cur.refs);
 			}
-			decode_node_block(spec, &ns[i].nd, cur.blk, cur.blk_len,
-							  &all, &months, rec.l2_days, &rec.excl,
-							  NULL, NULL, NULL, NULL);
+			if (!l1_meas)
+				decode_node_block(spec, &ns[i].nd, cur.blk, cur.blk_len,
+								  &all, &months, rec.l2_days, &rec.excl,
+								  spec->shape, NULL, NULL, NULL, NULL);
 			i++;
 		}
 		sift_emit_stream_l1_node(st, &nr);

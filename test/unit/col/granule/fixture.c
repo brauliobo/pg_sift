@@ -611,7 +611,7 @@ part_zstd(GranuleFixture *fx, PartCodecs *pc, int c, const SiftColIn *col, int r
 	dlen = sift_colz_zstd_train_dict(dict, ZDICT_BYTES, samples, sizes, ns);
 	if (dlen == 0)
 		return;
-	pc->cdict[c] = sift_colz_zstd_create_cdict(dict, dlen, 3);
+	pc->cdict[c] = sift_colz_zstd_create_cdict(dict, dlen);
 	add_dict(fx, (SiftPartDict) {.col = c,.kind = SIFT_DICT_KIND_ZSTD,.n = dlen,.bytes = (char *) dict,.zstd_ddict = sift_colz_zstd_create_ddict(CurrentMemoryContext, dict, dlen)});
 }
 

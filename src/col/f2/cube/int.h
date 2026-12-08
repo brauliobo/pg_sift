@@ -433,6 +433,7 @@ typedef struct SiftJoinSrc
 {
 	const SiftScopeMeta *meta;
 	const SiftScopeL2Root *root;	/* the key in meta, NULL: the key is not there */
+	uint32		root_ord;		/* ordinal of root in meta, or UINT32_MAX to resolve via sift_scope_root_ordinal */
 	const bool *dirty_node;		/* for each node of root: it goes (NULL: none goes) */
 	const uint32 *drop;			/* ascending: the granules whose ring entries go */
 	uint32		ndrop;
@@ -543,6 +544,11 @@ extern bool sift_l1_excl_read(const char *bytes, uint32 len, SiftScopeCubeAcc *a
 extern void sift_emit_years(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
 extern void sift_emit_dayblocks(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
 extern void sift_emit_excl(SiftScopeWrite *out, SiftKeyRec *recs, uint32 nrecs);
+extern void sift_scope_dayblocks_unpack_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeDayTable *dst);
+extern void sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape shape, SiftKeyExcl **dstp);
+extern void sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *src, uint32 nsrc,
+									   SiftScopeCubeAcc *all, SiftScopeMonthTable *months,
+									   SiftScopeDayTable *days, SiftKeyExcl **excl);
 
 /* ent_month.c */
 typedef struct SiftEntityMonthAcc SiftEntityMonthAcc;

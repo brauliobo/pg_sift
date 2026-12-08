@@ -284,7 +284,7 @@ tid_index_drop(TidIndex *ix)
 }
 
 static TidIndex *
-tid_index_victim(void)
+tid_index_victim(bool force)
 {
 	dlist_iter	it;
 
@@ -294,8 +294,17 @@ tid_index_victim(void)
 	{
 		TidIndex   *ix = dlist_container(TidIndex, lru_node, it.cur);
 
-		if (ix->visits == 0)
-			return ix;
+		if (ix->visits > 0)
+			continue;
+		if (!force
+#ifdef SIFT_TESTING
+			&& !sift_cache_stress
+#endif
+			&& !dlist_has_next(&tids.lru, &ix->lru_node) &&
+			sift_cache_used_in_xact(ix->tick) &&
+			MemoryContextMemAllocated(ix->cx, true) <= sift_cache_limit_bytes() / 4)
+			return NULL;
+		return ix;
 	}
 	return NULL;
 }
@@ -303,7 +312,7 @@ tid_index_victim(void)
 static uint64
 tid_index_oldest(void *ctx pg_attribute_unused())
 {
-	TidIndex   *victim = tid_index_victim();
+	TidIndex   *victim = tid_index_victim(false);
 
 	return victim != NULL ? victim->tick : UINT64_MAX;
 }
@@ -311,7 +320,7 @@ tid_index_oldest(void *ctx pg_attribute_unused())
 static bool
 tid_index_evict_one(void *ctx pg_attribute_unused())
 {
-	TidIndex   *victim = tid_index_victim();
+	TidIndex   *victim = tid_index_victim(false);
 
 	if (victim == NULL)
 		return false;

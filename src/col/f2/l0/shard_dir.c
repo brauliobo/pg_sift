@@ -544,18 +544,21 @@ count_successors(const SiftL0ShardCtx *c, SiftL0GcSlot *const *items, uint32 n, 
 }
 
 static void
-note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm)
+note_flush(const SiftL0ShardDirData *d, SiftL0ShardShm *shm, uint32 limit)
 {
 	uint64		rows = 0;
-	uint32		pages = 0, want, cur;
+	uint32		pages = 0;
+	uint32		flush_now = limit != 0 ? limit : SIFT_L0_SLAB_WATCHDOG_PAGES;
+	uint32		want,
+				cur;
 
 	for (uint32 s = 0; s < d->nshards; s++)
 	{
 		rows += d->slab_rows[s];
 		pages += d->slab_pages[s];
 	}
-	want = pages >= 2 * SIFT_L0_SLAB_MAX_PAGES ? SIFT_L0_FLUSH_NOW :
-		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_MAX_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
+	want = pages >= flush_now ? SIFT_L0_FLUSH_NOW :
+		(rows >= 2 * sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS) || pages >= SIFT_L0_SLAB_WATCHDOG_PAGES) ? SIFT_L0_FLUSH_ASYNC : SIFT_L0_FLUSH_NONE;
 	cur = pg_atomic_read_u32(&shm->flush_wanted);
 	while (cur < SIFT_L0_FLUSH_RUNNING && want > cur && !pg_atomic_compare_exchange_u32(&shm->flush_wanted, &cur, want))
 		;
@@ -594,7 +597,7 @@ rotate_slab(const SiftL0ShardCtx *c, uint32 s, bool href, BlockNumber nb)
 	dir->slab_tail[s] = nb;
 	dir->slab_pages[s] = osl->chain_pages + 1;
 	dir->slab_rows[s] = osl->chain_rows;
-	note_flush(dir, c->shm);
+	note_flush(dir, c->shm, c->flush_now_pages);
 	io->record_done(io->ctx);
 	pg_atomic_write_u32(&c->shm->tail[s], nb);
 }
@@ -952,7 +955,7 @@ sift_l0_flush_publish(SiftL0Flush *f, SiftL0AnchorFn publish, void *pctx)
 	pg_atomic_write_u32(&f->shm->flush_wanted, SIFT_L0_FLUSH_NONE);
 	if (!cold)
 	{
-		note_flush(&live, f->shm);
+		note_flush(&live, f->shm, f->flush_now_pages);
 		shm_install(f->shm, v2, &live);
 	}
 	sift_l0_dir_release(f->io, f->old_dir, true);

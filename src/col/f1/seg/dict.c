@@ -459,7 +459,7 @@ look_match_blocks(const SiftCDictLook *look, SiftColOp op, const SiftColValue *c
 static DictLook *
 seg_look_alloc(SiftColSegment *seg)
 {
-	DictLook   *l = MemoryContextAlloc(seg->mcxt, sizeof(DictLook));
+	DictLook   *l = MemoryContextAllocAligned(seg->mcxt, sizeof(DictLook), 128, 0);
 
 	memset(l, 0, offsetof(DictLook, blkoff));
 	return l;

@@ -55,6 +55,8 @@ typedef struct SiftDvDeltaEntry
 /* The entry stays pinned to the current context until sift_pin_cache_unpin(*pin): no eviction or invalidation frees it under the reader */
 extern const SiftDvDeltaEntry *sift_scope_dv_delta_get(const SiftDvDeltaKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
 extern void sift_scope_dv_delta_put(const SiftDvDeltaKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftDvDeltaEntry *val);
+extern const SiftDvDeltaEntry *sift_scope_dv_shm_get(const SiftDvDeltaKey *key, FullTransactionId snap_xmin);
+extern bool sift_scope_dv_shm_put(const SiftDvDeltaKey *key, FullTransactionId settled_after, const SiftDvDeltaEntry *v, Size dbytes);
 
 /* MVCC-safe per-L0-slab live-row + extra-ring mini-delta cache */
 typedef struct SiftSlabCacheKey
@@ -110,6 +112,8 @@ typedef struct SiftSlabCacheEntry
 /* Pinned like sift_scope_dv_delta_get */
 extern const SiftSlabCacheEntry *sift_scope_slab_cache_get(const SiftSlabCacheKey *key, Snapshot snap, FullTransactionId snap_xmin, SiftCachePin **pin);
 extern void sift_scope_slab_cache_put(const SiftSlabCacheKey *key, Snapshot snap, bool settled, FullTransactionId settled_after, const SiftSlabCacheEntry *val);
+extern const SiftSlabCacheEntry *sift_scope_slab_shm_get(const SiftSlabCacheKey *key, FullTransactionId snap_xmin);
+extern bool sift_scope_slab_shm_put(const SiftSlabCacheKey *key, FullTransactionId settled_after, const SiftSlabCacheEntry *v, Size dbytes);
 
 /* MVCC-safe rebuilt object-live cube cache (for min/max/float/heavy-DV granule rebuilds) */
 typedef struct SiftLiveCubeKey
@@ -122,6 +126,7 @@ typedef struct SiftLiveCubeKey
 	int			ord;
 	int			excl_leaf;
 	bool		unfiltered_excl;
+	bool		distinct;
 	int64		scope_key;
 	int32		month_id;
 	SiftScopeNeedMask need;

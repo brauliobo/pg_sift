@@ -267,7 +267,7 @@ zstd_for(MemoryContext cx, const SiftColIn *col, int n, const StrSample *sm, uin
 	}
 	if (zlen < SIFT_ZSTD_DICT_MIN_BYTES)
 		return NULL;
-	cdict = sift_colz_zstd_create_cdict(dict, zlen, SIFT_ZSTD_L2_LEVEL);
+	cdict = sift_colz_zstd_create_cdict(dict, zlen);
 	if (cdict == NULL)
 		return NULL;
 	cb = MemoryContextAlloc(cx, sizeof(ZstdCb));

@@ -26,9 +26,12 @@ extern PGDLLIMPORT int sift_test_compact_delete;
 #define SIFT_COMPACT_FLOOR_BYTES	(256 * 1024)
 /* A part above level 0 under this is a stray (a row an UPDATE moved in the key): the VACUUM of a table merges it with the last-level parts it overlaps */
 #define SIFT_COMPACT_STRAY_BYTES	(SIFT_COMPACT_FLOOR_BYTES / 16)
-/* Last-level subrange target and per-partition count target (Invariants I1-I2). */
+/* Last-level subrange target, max part cap, and ClickHouse-style size-ratio tiered compaction parameters. */
 #define SIFT_HYBRID_PART_TARGET_BYTES	(UINT64_C(128) << 20)
+#define SIFT_HYBRID_PART_MAX_BYTES		(UINT64_C(512) << 20)
 #define SIFT_L2_TARGET_PARTS			2
+#define SIFT_TIERED_SIZE_RATIO			4
+#define SIFT_TIERED_MIN_PARTS			6
 
 /*
  * The parts of level 0 wait for this many of them or this many bytes before they are merged (a part written once is not rewritten at once), and no part is of a level above SIFT_MAX_PART_LEVEL.
@@ -219,6 +222,9 @@ extern bool sift_compact_should_reorder(const SiftPartDesc *const *at, int n);
 
 /* Some key both parts may hold */
 extern bool sift_compact_parts_overlap(const SiftPartDesc *a, const SiftPartDesc *b);
+
+/* The size-ratio tiered selector of L2 parts (tiered.c) */
+extern int	sift_compact_pick_tiered(const SiftPartDesc *const *cands, const int *cand_idx, int ncands, uint64 budget, bool *taken, const SiftPartDesc **out_at);
 
 /*
  * What a host folds into the parts a compaction rewrites besides their rows: a table, the column deltas of the partition (table/f2/col_delta/col_delta.h). The host installs it once; with none,

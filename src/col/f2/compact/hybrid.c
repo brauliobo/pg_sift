@@ -161,7 +161,8 @@ input_section(Relation rel, const SiftPart *p, uint16 tag, uint64 need)
 static bool
 init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *parts_in, const SiftCompactDead *deads)
 {
-	static const uint16 forbid[] = {SEC_PREAGG_SUPER, SEC_PREAGG_ROLLUP, SEC_PREAGG_EXCEPT, SEC_SETS, SEC_HLL, SEC_KTAB, SEC_RUNS, SEC_ROW_PACK};
+	/* Only SEC_ROW_PACK requires full row-pack rebuild; optional legacy aux sections do not block hybrid. */
+	static const uint16 forbid[] = {SEC_ROW_PACK};
 	Relation	rel = hx->rel;
 	int			nc = hx->spec->ncols;
 	int			dom = -1;
@@ -220,15 +221,12 @@ init_inputs(SiftHybridCtx *hx, const SiftPartDesc *const *at, SiftPart *const *p
 			SIFT_SEG_CORRUPT(rel, in->part->hdr.part_gen, "The time stride index of the part does not hold its granules: %s.", wrong);
 		hx->has_tstride |= in->tstride_sec != NULL;
 		hx->any_tid_hash |= sift_part_section(in->part, SEC_TID_HASH) != NULL;
-		if (at[i]->level >= SIFT_MAX_PART_LEVEL && at[i]->nrows > best_l2)
+		if (!in->force_rewrite && (!hx->spec->preagg || in->pp != NULL))
 		{
-			best_l2 = at[i]->nrows;
-			dom = i;
-		}
-		if (at[i]->nrows > best_any && best_l2 == 0)
-		{
-			best_any = at[i]->nrows;
-			dom = i;
+			if (at[i]->level >= SIFT_MAX_PART_LEVEL && at[i]->nrows > best_l2)
+				best_l2 = at[i]->nrows, dom = i;
+			if (at[i]->nrows > best_any && best_l2 == 0)
+				best_any = at[i]->nrows, dom = i;
 		}
 	}
 	hx->dp.dominant = dom >= 0 ? dom : 0;
@@ -309,7 +307,7 @@ classify_granules(SiftHybridCtx *hx, SiftHybClassItem **out_items, uint32 *out_t
 		{
 			bool		ep_ok = true;
 			bool		rew = in->force_rewrite || !in->km_ok || !preagg_ok ||
-				!(in->dir[g].flags & SIFT_GDESC_ALL_FROZEN) ||
+				!sift_hybrid_granule_xid_passable(hx, &in->dir[g]) ||
 				granule_row_dead(&in->dead, g) ||
 				in->tix == NULL || in->tid_end == NULL || in->zones == NULL ||
 				(hx->has_tstride && in->tstride_sec == NULL);
@@ -545,6 +543,7 @@ interleave_side(SiftHybridCtx *hx, const SiftHybClassItem *items, uint32 total, 
 			og->src_g = it->g;
 			og->epoch_id = epoch_id;
 			og->gd = in->dir[it->g];
+			sift_hybrid_pass_freeze_gd(hx, &og->gd, res);
 			og->tix = in->tix[it->g];
 			memcpy(og->key_lo, it->lo, kb);
 			memcpy(og->key_hi, it->hi, kb);
@@ -588,8 +587,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 	uint32		total_g = 0,
 				n_pass;
 	SiftHybEpochs he;
-	SiftPartDesc *outs;
-	volatile int out_cnt = 0;
+	struct { SiftPartDesc *parts; int n; } *made = palloc0(sizeof(*made));
 
 	bool	   *part_has_pass;
 	bool		dom_has_pass = false;
@@ -644,7 +642,9 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		MemoryContextDelete(hcx);
 		return false;
 	}
-	outs = MemoryContextAlloc(old, (Size) Max(he.nbuckets, 1) * 2 * sizeof(SiftPartDesc));
+	hx.out_cx = old;
+	hx.out_cap = Max(he.nbuckets, 1) * 4;
+	made->parts = MemoryContextAlloc(old, (Size) hx.out_cap * sizeof(SiftPartDesc));
 	PG_TRY();
 	{
 		for (int e = 0; e < he.nbuckets; e++)
@@ -653,7 +653,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 			SiftHybridOutGran *grans = interleave_side(&hx, items, total_g, he.items[e].rb, he.items[e].epoch_id, &hres, &ng_s);
 
 			if (ng_s > 0)
-				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &outs, (int *) &out_cnt);
+				sift_hybrid_emit_side(&hx, grans, ng_s, he.items[e].epoch_id, &hres, &made->parts, &made->n);
 			if (he.items[e].rb != NULL)
 				sift_rowbuf_free(he.items[e].rb);
 			he.items[e].rb = NULL;
@@ -667,7 +667,7 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		edata = CopyErrorData();
 		FlushErrorState();
 		HOLD_INTERRUPTS();
-		sift_compact_release_outputs_quiet(rel, part_id, outs, out_cnt);
+		sift_compact_release_outputs_quiet(rel, part_id, made->parts, made->n);
 		RESUME_INTERRUPTS();
 		ReThrowError(edata);
 	}
@@ -690,7 +690,8 @@ sift_compact_hybrid_write(Relation rel, uint64 part_id, const SiftPartDesc *cons
 		sift_mem_release_os(freed);
 	}
 	*res = hres;
-	*out = outs;
-	*nout = out_cnt;
+	*out = made->parts;
+	*nout = made->n;
+	pfree(made);
 	return true;
 }

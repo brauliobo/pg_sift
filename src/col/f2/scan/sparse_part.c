@@ -322,7 +322,7 @@ sparse_prefetch_granules(Relation rel, F2Scan *s, const SiftPart *part, const Si
 	uint64		pages[SPARSE_PART_MAX_GRANULES * 16];
 	uint32		np = 0;
 
-	if (s->survey || gs == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || part->remote != NULL || nsurv == 0)
+	if (s->survey || gs == NULL || (part->hdr.flags & SIFT_PART_FLAG_INLINE_STREAM) || part->remote != NULL || part->wide != NULL || nsurv == 0)
 		return;
 	for (int i = 0; i < nsurv && np < lengthof(pages); i++)
 	{
@@ -492,7 +492,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 						{
 							if (!exc_loaded)
 								ensure_exc(rel, s, schema, e, part, snap, &exc_loaded, &exc, &nexc);
-							exceptions[i * np + k] = sift_f2_exc_has(exc, nexc, g, col);
+							exceptions[i * np + k] = patched ? sift_f2_exc_has(exc, nexc, g, col)
+								: sift_f2_exc_blocks_pred(rel, NULL, part, &schema->cols[col], &s->preds[k], exc, nexc, g, col);
 							if (!exceptions[i * np + k])
 							{
 								skip = zv == Z_NONE;
@@ -540,7 +541,8 @@ sift_f2_sparse_part_scan(Relation rel, F2Scan *s, const SiftF2Rel *f, const Sift
 
 			for (int k = 0; k < s->npreds; k++)
 			{
-				exceptions[i * np + k] = sift_f2_exc_has(exc, nexc, g, s->preds[k].col);
+				exceptions[i * np + k] = patched ? sift_f2_exc_has(exc, nexc, g, s->preds[k].col)
+					: sift_f2_exc_blocks_pred(rel, NULL, part, &schema->cols[s->preds[k].col], &s->preds[k], exc, nexc, g, s->preds[k].col);
 				if (exceptions[i * np + k])
 					decided[i * np + k] = false;
 			}

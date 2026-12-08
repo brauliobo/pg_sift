@@ -124,6 +124,7 @@ typedef struct SiftL0ShardCtx
 	SiftL0ShardShm *shm;
 	volatile bool *committed;
 	int32		leader_procno;
+	uint32		flush_now_pages;	/* 0: default SIFT_L0_SLAB_WATCHDOG_PAGES (128); async maint raises to SIFT_L0_SLAB_ADAPT_MAX_PAGES */
 } SiftL0ShardCtx;
 
 /* page and the payload callbacks run under the shared page lock. after_page runs after unlocking. */
@@ -176,6 +177,7 @@ typedef struct SiftL0Flush
 	BlockNumber old_dir;
 	BlockNumber active_dir;
 	FullTransactionId floor;
+	uint32 flush_now_pages;
 } SiftL0Flush;
 
 /*
@@ -245,7 +247,7 @@ extern void sift_l0_dir_pages_frozen(Relation rel, uint64 part_id, BlockNumber a
 /* Holds the entry of the partition (claimed when it has none) and exits as a FATAL error does; the backends that hold the entry of the partition */
 extern void sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id);
 extern uint32 sift_l0_hot_test_holders(Relation rel, uint64 part_id);
-extern bool sift_l0_hot_test_promote(Relation rel, bool href);
+extern bool sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href);
 #endif
 
 /* The flushes of the slabs of this backend, counted by a testing build only (l0/stats_test.c): a cond of SIFT_L0_NOTE_IF is not evaluated in a release build */

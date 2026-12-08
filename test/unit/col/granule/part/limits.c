@@ -135,6 +135,13 @@ sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uin
 		memset(dst, 0x5A, Min(len, 64));
 }
 
+/* The parts are read from the file, not the shared block cache */
+bool
+sift_shm_block_cache_enabled(void)
+{
+	return false;
+}
+
 static SiftPart *
 make_part(uint32 ngranules, uint64 stream_bytes, bool remote)
 {

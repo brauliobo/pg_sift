@@ -312,6 +312,8 @@ decide_one(SiftF2ScopeFuse *fz, SiftF2Store *store, const SiftF2sShapes *shapes,
 	fs->excl_leaf = sift_f2s_decide(shapes, &cfg, store, fuse_clustering(store, &cfg, &pm, codecs->total_rows), &fs->spec);
 	if (!sift_f2s_dims_from_p1(store, codecs, &cfg, fs->excl_leaf, &fs->spec, &dim_plan) || !pack_dim_plan(fs, &dim_plan))
 		return false;
+	if (sift_f2s_use_l1_meas_only(fz->index, &fs->spec.shape))
+		fs->spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 	fs->spec.map_meas = NULL;
 	fs->spec.list_meas = NULL;
 	fs->spec.output = fs->spec.scratch = NULL;
@@ -737,6 +739,8 @@ holds(SiftF2ScopeFuse *fz, SiftF2Store *store, int s, SiftF2ScopeParts *p, SiftS
 	/* Keep the fused clustering decision if legal for pm; avoid discarding fused work on heuristic granule-count drift. */
 	excl = sift_f2s_decide(&shapes, &cfg, store, fcl, &spec);
 	p->excl_leaf = excl;
+	if (sift_f2s_use_l1_meas_only(fz->index, &fs->spec.shape))
+		spec.flags |= SIFT_SMETA_L1_MEAS_ONLY;
 	if (excl != fs->excl_leaf || spec.flags != fs->spec.flags || spec.ntopk_rings != fs->spec.ntopk_rings ||
 		spec.shape.ndsets != fs->spec.shape.ndsets || spec.dset_filter_meas != fs->spec.dset_filter_meas ||
 		memcmp(spec.extra_leaf, fs->spec.extra_leaf, sizeof(spec.extra_leaf)) != 0 ||
@@ -830,7 +834,7 @@ merge_scope(SiftF2ScopeFuse *fz, int s, SiftF2ScopeParts *p, SiftScopePairMap *p
 		merge_objects(fz, s, parts, (uint32) p->n, pm, &srcs, &spec);
 		sift_f2s_fuse_srcs_close(&srcs, sift_buffile_close);
 		objs_drop(fz, s);
-		ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, NULL, NULL, prebuilt);
+		ref = sift_f2s_write_object(fz->index, fs->ord, &out, output.len, fs->gen, pm->nkeys, fs->spec.flags, NULL, NULL, prebuilt);
 	}
 	PG_CATCH();
 	{

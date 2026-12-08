@@ -188,7 +188,7 @@ typedef struct JoinFill
 	const SiftGranuleDesc *dir;
 	uint32		ng;
 	uint32		at;				/* the granule whose record is held */
-	int			part_idx;		/* the part it is in: the granules are asked for in ascending order, so this only moves forward */
+	int			part_idx;		/* the part it is in: readers ask in ascending order and rewind to granule 0 */
 	char	   *rec;
 	uint64		held_max;		/* the greatest record held at once */
 } JoinFill;
@@ -198,6 +198,14 @@ join_fill(void *arg, uint64 off, uint64 n, char *out)
 {
 	JoinFill   *f = arg;
 
+	if (off < f->dir[f->at].data_off)
+	{
+		if (f->rec != NULL)
+			pfree(f->rec);
+		f->rec = NULL;
+		f->at = 0;
+		f->part_idx = 0;
+	}
 	while (n > 0)
 	{
 		uint64		end;

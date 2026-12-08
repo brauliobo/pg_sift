@@ -48,21 +48,68 @@ sift_colz_bound(int alg, Size n)
 }
 
 #ifdef SIFT_HAVE_ZSTD
-/* The contexts of the thread, made once for a transaction (a backend frees them at its end, core/cachebudget.c: a context keeps the workspace of the largest frame it compressed): ZSTD_compress and ZSTD_decompress make and free one for each call, which a dictionary of 200,000 strings in blocks of 64 does 3,000 times (the bytes are the same) */
+/*
+ * The contexts of the thread, made once for a transaction (a backend frees its compression context at the end of each, and the rest at its idle trim, core/cachebudget.c): ZSTD_compress and ZSTD_decompress make and free one for each call,
+ * which a dictionary of 200,000 strings in blocks of 64 does 3,000 times. The compression context of the backend is static, in a workspace of sift_host_codec_context() that only
+ * grows to what the largest frame of the transaction needs: one that zstd sizes itself frees and allocates its workspace again whenever the frames alternate between small and large, which
+ * fragments the heap in proportion to the frames compressed. A thread of a pool has no memory context and keeps the one zstd sizes.
+ */
+static _Thread_local bool zstd_pool_thread;
 static _Thread_local ZSTD_CCtx *zstd_cctx;
+static _Thread_local void *zstd_cctx_work;
+static _Thread_local size_t zstd_cctx_size;
 static _Thread_local ZSTD_DCtx *zstd_dctx;
 #endif
 
 void
-sift_colz_thread_fini(void)
+sift_colz_thread_init(void)
 {
 #ifdef SIFT_HAVE_ZSTD
-	ZSTD_freeCCtx(zstd_cctx);
+	zstd_pool_thread = true;
+#endif
+}
+
+void
+sift_colz_cctx_release(void)
+{
+#ifdef SIFT_HAVE_ZSTD
+	if (zstd_pool_thread)
+		ZSTD_freeCCtx(zstd_cctx);
+	else if (zstd_cctx_work != NULL)
+		pfree(zstd_cctx_work);
 	zstd_cctx = NULL;
+	zstd_cctx_work = NULL;
+	zstd_cctx_size = 0;
+#endif
+}
+
+void
+sift_colz_thread_fini(void)
+{
+	sift_colz_cctx_release();
+#ifdef SIFT_HAVE_ZSTD
 	ZSTD_freeDCtx(zstd_dctx);
 	zstd_dctx = NULL;
 #endif
 }
+
+#ifdef SIFT_HAVE_ZSTD
+/* The compression context of the thread; on the backend its workspace holds at least need bytes (ZSTD_estimateCCtxSize*: enough for a one-shot compression). NULL when it cannot be made */
+static ZSTD_CCtx *
+zstd_cctx_for(size_t need)
+{
+	if (zstd_pool_thread)
+		return zstd_cctx != NULL ? zstd_cctx : (zstd_cctx = ZSTD_createCCtx());
+	if (need <= zstd_cctx_size)
+		return zstd_cctx;
+	if (zstd_cctx_work != NULL)
+		pfree(zstd_cctx_work);
+	zstd_cctx_work = MemoryContextAllocExtended(sift_host_codec_context(), need, MCXT_ALLOC_HUGE | MCXT_ALLOC_NO_OOM);
+	zstd_cctx = zstd_cctx_work != NULL ? ZSTD_initStaticCCtx(zstd_cctx_work, need) : NULL;
+	zstd_cctx_size = zstd_cctx != NULL ? need : 0;
+	return zstd_cctx;
+}
+#endif
 
 Size
 sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size cap)
@@ -82,11 +129,9 @@ sift_colz_compress(int alg, int level, const void *src, Size n, void *dst, Size 
 #ifdef SIFT_HAVE_ZSTD
 	if (alg == SIFT_CC_ALG_ZSTD)
 	{
-		size_t		r;
-
-		if (zstd_cctx == NULL)
-			zstd_cctx = ZSTD_createCCtx();
-		r = zstd_cctx != NULL ? ZSTD_compressCCtx(zstd_cctx, dst, cap, src, n, level ? level : 3) : ZSTD_compress(dst, cap, src, n, level ? level : 3);
+		const int	zl = level ? level : 3;
+		ZSTD_CCtx  *cx = zstd_cctx_for(ZSTD_estimateCCtxSize_usingCParams(ZSTD_getCParams(zl, n, 0)));
+		size_t		r = cx != NULL ? ZSTD_compressCCtx(cx, dst, cap, src, n, zl) : ZSTD_compress(dst, cap, src, n, zl);
 
 		return ZSTD_isError(r) ? 0 : r;
 	}
@@ -128,10 +173,10 @@ sift_colz_zstd_train_dict(void *dst, Size cap, const void *samples_buf, const Si
 }
 
 void *
-sift_colz_zstd_create_cdict(const void *dict, Size dict_len, int level)
+sift_colz_zstd_create_cdict(const void *dict, Size dict_len)
 {
 #ifdef SIFT_HAVE_ZSTD
-	return ZSTD_createCDict(dict, dict_len, level);
+	return ZSTD_createCDict(dict, dict_len, SIFT_ZSTD_L2_LEVEL);
 #else
 	return NULL;
 #endif
@@ -162,13 +207,12 @@ Size
 sift_colz_compress_zdict(const void *cdict, const void *src, Size slen, void *dst, Size dcap)
 {
 #ifdef SIFT_HAVE_ZSTD
+	ZSTD_CCtx  *cx = zstd_cctx_for(ZSTD_estimateCCtxSize(SIFT_ZSTD_L2_LEVEL));
 	size_t		r;
 
-	if (zstd_cctx == NULL)
-		zstd_cctx = ZSTD_createCCtx();
-	if (zstd_cctx == NULL)
+	if (cx == NULL)
 		return 0;
-	r = ZSTD_compress_usingCDict(zstd_cctx, dst, dcap, src, slen, cdict);
+	r = ZSTD_compress_usingCDict(cx, dst, dcap, src, slen, cdict);
 	return ZSTD_isError(r) ? 0 : r;
 #else
 	return 0;

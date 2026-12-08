@@ -1,6 +1,6 @@
 /*
  * col/granule/stubs.c - the symbols of the storage layer that the granule writer and reader reach and a unit test does not run: the checksum of the header, the identity of an index (for the
- * text of a damage error), the part's dictionaries (the fixture builds its own), the transaction counter. Everything else is test/common/pgshim.c.
+ * text of a damage error), the format of its metapage (a new index's, 2.1), the shared block cache (off: parts are read from their file), the part's dictionaries (the fixture builds its own), the transaction counter. Everything else is test/common/pgshim.c.
  */
 #include "postgres.h"
 
@@ -10,6 +10,8 @@
 #include "utils/rel.h"
 
 #include "col/granule/granule.h"
+#include "core/meta_peek.h"
+#include "core/shm/block_cache.h"
 #include "fixture.h"
 #include "test/common/pgshim.h"
 
@@ -26,6 +28,18 @@ const char *
 sift_index_ident(Relation index)
 {
 	return "granule_fixture_idx";
+}
+
+uint16
+sift_meta_resolve_minor(Relation rel)
+{
+	return SIFT_F2_FMT_2_1;
+}
+
+bool
+sift_shm_block_cache_enabled(void)
+{
+	return false;
 }
 
 uint32

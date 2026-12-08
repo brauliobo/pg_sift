@@ -370,7 +370,7 @@ cdict_in(MemoryContext cx, const void *raw, size_t len, MemoryContextCallback **
 	void	   *cdict;
 
 	*cb = MemoryContextAllocZero(cx, sizeof(MemoryContextCallback));
-	cdict = sift_colz_zstd_create_cdict(raw, len, SIFT_ZSTD_L2_LEVEL);
+	cdict = sift_colz_zstd_create_cdict(raw, len);
 	if (cdict == NULL)
 		return NULL;
 	(*cb)->func = zstd_cdict_free_cb;

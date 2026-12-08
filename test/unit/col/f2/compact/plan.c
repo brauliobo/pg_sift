@@ -16,6 +16,7 @@
 
 #include "col/f2/compact/epoch.c"
 #include "col/f2/compact/plan.c"
+#include "col/f2/compact/tiered.c"
 
 #define MB			(UINT64_C(1) << 20)
 #define BUDGET		(UINT64_C(4) << 30)

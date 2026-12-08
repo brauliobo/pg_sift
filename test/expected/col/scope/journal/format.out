@@ -8,7 +8,7 @@ INSERT INTO pairs SELECT m, 1 + m % 10 FROM generate_series(1, 200) m;
 CREATE TABLE facts (id int PRIMARY KEY, member int, at timestamp, v int);
 INSERT INTO facts SELECT i, 1 + i % 200, timestamp '2024-01-01' + i * interval '1 minute', i FROM generate_series(1, 5000) i;
 CREATE INDEX facts_scope ON facts USING sift_col (id, member, at, v) WITH (scope = 'tenant: member -> pairs(member, tenant)');
-SELECT count(*) FILTER (WHERE relation::text = 'facts_scope' AND format = '2.0') AS scope_f2, count(*) FILTER (WHERE relation::text ~ 'journal' AND format ~ '^1\.') AS journal_f1 FROM sift.indexes;
+SELECT count(*) FILTER (WHERE relation::text = 'facts_scope' AND format ~ '^2\.') AS scope_f2, count(*) FILTER (WHERE relation::text ~ 'journal' AND format ~ '^1\.') AS journal_f1 FROM sift.indexes;
  scope_f2 | journal_f1 
 ----------+------------
         1 |          1
@@ -23,7 +23,7 @@ SELECT count(*) AS offered FROM sift.health() WHERE check_name = 'format_upgrade
 SELECT relation::regclass::text AS journal FROM sift.indexes WHERE relation::text ~ 'journal' \gset
 REINDEX INDEX CONCURRENTLY :journal;
 REINDEX INDEX :journal;
-SELECT count(*) FILTER (WHERE relation::text = 'facts_scope' AND format = '2.0') AS scope_f2, count(*) FILTER (WHERE relation::text ~ 'journal' AND format ~ '^1\.') AS journal_f1 FROM sift.indexes;
+SELECT count(*) FILTER (WHERE relation::text = 'facts_scope' AND format ~ '^2\.') AS scope_f2, count(*) FILTER (WHERE relation::text ~ 'journal' AND format ~ '^1\.') AS journal_f1 FROM sift.indexes;
  scope_f2 | journal_f1 
 ----------+------------
         1 |          1

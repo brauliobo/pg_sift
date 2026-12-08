@@ -23,6 +23,7 @@
 #include "col/f2/key_sig.h"
 #include "col/f2/kll/kll.h"
 #include "col/f2/preagg/v2.h"
+#include "col/f2/proj/proj.h"
 #include "col/f2/store/store.h"
 #include "core/cmp.h"
 #include "core/compat.h"
@@ -307,10 +308,7 @@ sink_take(Sink *sink, SiftRowBuf *one)
 	sift_rowbuf_free(one);
 }
 
-/*
- * A granule whose rows take no more than the flush share (as the last slice measured a row) is read whole, so that the parts are written in whole granules of the inputs; a larger one is
- * read in slices that each fill the room sink_flush_due leaves before it writes, so that it is never in memory whole
- */
+/* A granule whose rows take no more than the flush share (as the last slice measured a row) is read whole, so that the parts are written in whole granules of the inputs; a larger one is */
 static bool
 granule_sliced(const Sink *s, int nrows)
 {
@@ -984,6 +982,8 @@ sift_partition_compact_opts(Relation rel, uint64 part_id, const uint8 *key_lo, c
 	SIFT_COMPACT_NOTE(res, join_only, done);
 	MemoryContextSwitchTo(old);
 	sift_mem_end(&mem);
+	if (done && res->nparts_out > 0 && sift_proj_relation_has(rel))
+		sift_proj_refresh_agg_inline(rel, part_id, key_lo, false);
 	return done;
 }
 

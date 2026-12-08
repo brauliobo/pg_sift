@@ -18,6 +18,7 @@
 #include "col/f2/l0/shard_dir.h"
 #include "core/f2/gate.h"
 #include "core/f2/manifest/manifest.h"
+#include "core/maint/maint.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/page_io.h"
 #include "core/part_lock.h"
@@ -219,7 +220,8 @@ hot_refs(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, const
 	if (shm == NULL)
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
 	sift_href_io_init(h, rel, (uint32) part_id);
-	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.leader_procno = sift_shm_my_procno()};
+	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.leader_procno = sift_shm_my_procno(),
+		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
 	PG_TRY();
 	{
 		uint32		part;
@@ -259,7 +261,8 @@ hot_batches(SiftHrefIo *h, Relation rel, uint64 part_id, const uint8 *key_lo, co
 	if (shm == NULL)
 		return other ? SIFT_L0_OTHER_KIND : SIFT_L0_NOT_HOT;
 	sift_href_io_init(h, rel, (uint32) part_id);
-	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno()};
+	c = (SiftL0ShardCtx) {.io = &h->io,.shm = shm,.committed = committed,.leader_procno = sift_shm_my_procno(),
+		.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES};
 	PG_TRY();
 	{
 #ifdef SIFT_TESTING
@@ -636,6 +639,7 @@ flush_shared(HotFlush *hf, const SiftPartSpec *spec, SiftL0Table *t, SiftL0Shard
 			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: the part of a hot flush was written and its publication failed (l0_hot_flush)")));	/* check-errors: allow */
 #endif
 		LockPage(hf->rel, lock, ExclusiveLock);
+		f.flush_now_pages = sift_maint_here_available() ? SIFT_L0_SLAB_ADAPT_MAX_PAGES : SIFT_L0_SLAB_WATCHDOG_PAGES;
 		sift_l0_flush_publish(&f, flush_publish, hf);
 		sift_rowbuf_free(rb);
 		rb = NULL;
@@ -782,15 +786,14 @@ sift_l0_hot_test_hold_fatal(Relation rel, uint64 part_id)
 	ereport(FATAL, (errcode(ERRCODE_ADMIN_SHUTDOWN), errmsg("sift: the backend exits holding the entry of partition %llu (test)", (unsigned long long) part_id)));
 }
 
-/* The only partition of the relation is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */
+/* The partition is hot as though its writers fought for its lock: its micro-slab is a directory of shards (of references when href) from here on */
 bool
-sift_l0_hot_test_promote(Relation rel, bool href)
+sift_l0_hot_test_promote(Relation rel, const SiftPartitionEntry *part, bool href)
 {
 	SiftPartitionEntry e;
 	SiftL0Route route = SIFT_L0_COLD;
 
-	sift_manifest_find_key(rel, NULL, &e);
-	if (!sift_l0_lock_range(rel, e.part_id, e.key_lo, NULL, &e))
+	if (!sift_l0_lock_range(rel, part->part_id, part->key_lo, NULL, &e))
 		return false;
 	for (int i = 0; i < SIFT_COMB_HOT_STREAK && route != SIFT_L0_HOT; i++)
 		route = sift_l0_settle(rel, e.part_id, e.key_lo, &e, href, true);

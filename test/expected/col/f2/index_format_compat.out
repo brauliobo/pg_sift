@@ -10,7 +10,7 @@ CREATE INDEX dbm ON d USING sift (body);
 SELECT 'bm25' AS what, major, minor, long_words IS NOT NULL AS has_long_words FROM sift.index_format('dbm');
  what | major | minor | has_long_words 
 ------+-------+-------+----------------
- bm25 |     1 |     4 | t
+ bm25 |     1 |    10 | t
 (1 row)
 
 SELECT 'heap' AS what, count(*) FROM sift.index_format('d');
@@ -58,14 +58,14 @@ CREATE TABLE t2 (id int PRIMARY KEY, v int, s text) USING sift_table;
 SELECT 'f2 empty sift_table' AS what, major, minor FROM sift.index_format('t2');
         what         | major | minor 
 ---------------------+-------+-------
- f2 empty sift_table |     2 |     0
+ f2 empty sift_table |     2 |     1
 (1 row)
 
 INSERT INTO t2 SELECT g, g, 'x' || g FROM generate_series(1, 1000) g;
 SELECT 'f2 sift_table' AS what, major, minor FROM sift.index_format('t2');
      what      | major | minor 
 ---------------+-------+-------
- f2 sift_table |     2 |     0
+ f2 sift_table |     2 |     1
 (1 row)
 
 SELECT 'f2 table_segments' AS what, count(*) > 0 AS listed FROM sift.table_segments('t2');
@@ -80,7 +80,7 @@ CREATE INDEX hc2 ON h2 USING sift_col (id, g, v);
 SELECT 'f2 sift_col' AS what, major, minor FROM sift.index_format('hc2');
     what     | major | minor 
 -------------+-------+-------
- f2 sift_col |     2 |     0
+ f2 sift_col |     2 |     1
 (1 row)
 
 SELECT 'f2 col_segments' AS what, count(*) > 0 AS listed FROM sift.col_segments('hc2');

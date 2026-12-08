@@ -269,3 +269,189 @@ sift_join_coal_fold_members(const SiftScopeL1Node *nd, const char *blk, uint32 b
 			*mode = SIFT_COAL_MEM_RANGE;
 	}
 }
+
+static void
+dayblocks_unpack_sec(const SiftScopeSection *sec, uint64 entries_off, uint32 cnt, uint32 key_ord, SiftScopeDayTable *dst)
+{
+	uint32		lo = 0,
+				hi = cnt;
+
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+		SiftScopeDayBlockEntry e;
+
+		sift_scope_bytes_read(sec, entries_off + (uint64) mid * sizeof(e), sizeof(e), &e);
+		if (e.key_ord < key_ord)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	for (uint32 i = lo; i < cnt; i++)
+	{
+		SiftScopeDayBlockEntry e;
+		char	   *owned;
+		const char *bytes;
+
+		sift_scope_bytes_read(sec, entries_off + (uint64) i * sizeof(e), sizeof(e), &e);
+		if (e.key_ord != key_ord)
+			break;
+		SIFT_INVARIANT(sift_scope_bytes_fit(sec, e.off, e.len), "scope dayblock: entry outside section");
+		bytes = sift_scope_bytes_view(sec, e.off, e.len, &owned);
+		SIFT_INVARIANT(sift_dayblock_unpack_to_table(bytes, &e, dst), "scope dayblock: damaged dayblock");
+		if (owned != NULL)
+			pfree(owned);
+	}
+}
+
+static bool
+merge_cube_at(const SiftScopeSection *s, uint64 off, uint32 len, SiftScopeCubeAcc *out)
+{
+	char	   *owned;
+	bool		ok;
+
+	if (!sift_scope_bytes_fit(s, off, len))
+		return false;
+	ok = sift_scube_read(sift_scope_bytes_view(s, off, len, &owned), len, out);
+	if (owned != NULL)
+		pfree(owned);
+	return ok;
+}
+
+void
+sift_scope_dayblocks_unpack_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeDayTable *dst)
+{
+	uint32		f[2];
+	uint64		pool,
+				off;
+
+	if (m->dayblocks.len < 16)
+		return;
+	sift_scope_bytes_read(&m->dayblocks, m->dayblocks.len - 16, 8, f);
+	sift_scope_bytes_read(&m->dayblocks, m->dayblocks.len - 8, 8, &pool);
+	if (f[0] == 0 || (uint64) f[0] * sizeof(SiftScopeDayBlockEntry) + 16 > m->dayblocks.len || pool > m->dayblocks.len)
+		return;
+	off = m->dayblocks.len - 16 - (uint64) f[0] * sizeof(SiftScopeDayBlockEntry);
+	if (off < pool)
+		return;
+	dayblocks_unpack_sec(&m->dayblocks, off, f[0], key_ord, dst);
+}
+
+void
+sift_scope_excl_merge_key(const SiftScopeMeta *m, uint32 key_ord, SiftScopeShape shape, SiftKeyExcl **dstp)
+{
+	SiftScopeExclFooter ft;
+	SiftScopeExclKey ek;
+	SiftScopeCubeAcc c;
+	uint32		lo = 0,
+				hi;
+	bool		found = false;
+
+	if (m->excl.len < sizeof(ft))
+		return;
+	sift_scope_bytes_read(&m->excl, m->excl.len - sizeof(ft), sizeof(ft), &ft);
+	if (ft.nkeys == 0 || ft.keys_off > m->excl.len || ft.months_off > m->excl.len || ft.dayblocks_off > m->excl.len)
+		return;
+	hi = ft.nkeys;
+	while (lo < hi)
+	{
+		uint32		mid = lo + (hi - lo) / 2;
+
+		sift_scope_bytes_read(&m->excl, ft.keys_off + (uint64) mid * sizeof(ek), sizeof(ek), &ek);
+		if (ek.key_ord == key_ord)
+		{
+			found = true;
+			break;
+		}
+		if (ek.key_ord < key_ord)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	if (!found)
+		return;
+	if (*dstp == NULL)
+	{
+		*dstp = palloc0(sizeof(SiftKeyExcl));
+		sift_scube_init(&(*dstp)->all, shape);
+		sift_smonth_init(&(*dstp)->months);
+		sift_sday_init(&(*dstp)->days);
+	}
+	SIFT_INVARIANT(merge_cube_at(&m->excl, ek.all_off, ek.all_len, &c), "scope excl merge: damaged all cube");
+	sift_scube_merge(&(*dstp)->all, &c, NULL);
+	sift_scube_free(&c);
+	for (uint32 i = 0; i < ek.nmonths; i++)
+	{
+		SiftScopeExclMonthCell mc;
+
+		sift_scope_bytes_read(&m->excl, ft.months_off + (uint64) (ek.month_dir_off + i) * sizeof(mc), sizeof(mc), &mc);
+		SIFT_INVARIANT(merge_cube_at(&m->excl, mc.cube_off, mc.cube_len, &c), "scope excl merge: damaged month cube");
+		sift_smonth_merge_cube(&(*dstp)->months, shape, mc.month_id, &c, NULL);
+		sift_scube_free(&c);
+	}
+	if (ft.ndayblocks > 0)
+		dayblocks_unpack_sec(&m->excl, ft.dayblocks_off, ft.ndayblocks, key_ord, &(*dstp)->days);
+}
+
+void
+sift_join_merge_l2_sources(const SiftScopeBuildSpec *spec, const SiftJoinSrc *src, uint32 nsrc,
+						   SiftScopeCubeAcc *all, SiftScopeMonthTable *months,
+						   SiftScopeDayTable *days, SiftKeyExcl **excl)
+{
+	for (uint32 s = 0; s < nsrc; s++)
+	{
+		const SiftScopeMeta *m = src[s].meta;
+		const SiftScopeL2Root *r = src[s].root;
+		SiftScopeCubeAcc c;
+		uint32		ord;
+
+		if (r == NULL)
+			continue;
+		if (src[s].dirty_node != NULL)
+		{
+			uint32		ndirty = 0;
+
+			for (uint32 i = 0; i < r->l1_count; i++)
+				ndirty += src[s].dirty_node[i] ? 1 : 0;
+			if (ndirty > 0)
+			{
+				SIFT_INVARIANT(ndirty == r->l1_count,
+							   "scope join L2 merge: partial dirty nodes (%u of %u) under L1_MEAS_ONLY",
+							   ndirty, r->l1_count);
+				continue;
+			}
+		}
+		SIFT_INVARIANT(sift_scope_key_cube(m, r, SIFT_SCOPE_NO_MONTH, &c),
+					   "scope join L2 merge: damaged L2 all cube");
+		sift_scube_merge(all, &c, NULL);
+		sift_scube_free(&c);
+		if (r->nmonths > 0)
+		{
+			const uint64 dir_off = sift_scope_l2_month_dir_off(r);
+			const uint64 cbase = (r->flags & (SIFT_L2_REL_OFF | SIFT_L2_CELL_REL)) != 0 ? sift_scope_l2_base(r) : 0;
+
+			for (uint32 j = 0; j < r->nmonths; j++)
+			{
+				SiftScopeMonthCell cell;
+				char	   *owned;
+				const char *bytes;
+
+				sift_scope_bytes_read(&m->l2, dir_off + (uint64) j * sizeof(cell), sizeof(cell), &cell);
+				SIFT_INVARIANT(sift_scope_bytes_fit(&m->l2, cbase + cell.cube_off, cell.cube_len),
+							   "scope join L2 merge: L2 month cube outside section");
+				bytes = sift_scope_bytes_view(&m->l2, cbase + cell.cube_off, cell.cube_len, &owned);
+				SIFT_INVARIANT(sift_scube_read(bytes, cell.cube_len, &c),
+							   "scope join L2 merge: damaged L2 month cube");
+				if (owned != NULL)
+					pfree(owned);
+				sift_smonth_merge_cube(months, spec->shape, cell.month_id, &c, NULL);
+				sift_scube_free(&c);
+			}
+		}
+		ord = src[s].root_ord != UINT32_MAX ? src[s].root_ord : sift_scope_root_ordinal(m, r);
+		if (days != NULL && m->dayblocks.len > 0 && ord != UINT32_MAX)
+			sift_scope_dayblocks_unpack_key(m, ord, days);
+		if ((spec->flags & SIFT_SMETA_DUAL_EXCL) && m->excl.len > 0 && ord != UINT32_MAX)
+			sift_scope_excl_merge_key(m, ord, spec->shape, excl);
+	}
+}

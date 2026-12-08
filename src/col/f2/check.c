@@ -21,6 +21,7 @@
 #include "col/f2/del/delvec.h"
 #include "col/f2/f2.h"
 #include "col/f2/marks.h"
+#include "col/f2/part/wide.h"
 #include "col/f2/point_dir.h"
 #include "col/f2/preagg/v2.h"
 #include "col/f2/sink/sink.h"
@@ -28,6 +29,7 @@
 #include "col/f2/tid/hash.h"
 #include "col/granule/part/int.h"
 #include "core/memtrack.h"
+#include "col/shred/dyn.h"
 #include "col/skip/skip.h"
 #include "core/page_io.h"
 #include "table/f2/row/pack.h"
@@ -107,6 +109,26 @@ part_spec(Relation rel, const SiftPartSpec *spec, const SiftPart *part, uint16 *
 	return own;
 }
 
+/* The dynamic JSONB subcolumns: the section decodes and covers exactly the rows and granules of the part */
+static void
+check_dyn_jsonb(Relation rel, const SiftPart *part)
+{
+	uint64		len;
+	char	   *buf = sift_part_read_section(rel, part, SEC_DYN_JSONB, &len);
+	SiftDynPart *dp = sift_dyn_deserialize(buf, len);
+	SiftDynStats st;
+
+	pfree(buf);
+	if (dp == NULL)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Its dynamic JSONB section of %llu bytes does not decode.", (unsigned long long) len);
+	st = sift_dyn_part_stats(dp);
+	sift_dyn_part_free(dp);
+	if (st.nrows != part->hdr.nrows || st.ngranules != part->hdr.ngranules)
+		SIFT_SEG_CORRUPT(rel, part->hdr.part_gen, "Its dynamic JSONB section holds %u rows in %u granules and the part %llu in %u.", st.nrows, st.ngranules,
+						 (unsigned long long) part->hdr.nrows, (unsigned) part->hdr.ngranules);
+}
+
+
 /*
  * The auxiliary sections a reader trusts once their checksum matches, checked whole (col/f2/check_aux.h) and the row versions its granules need, then the skipping indexes, the delete vector and
  * the address sections. The key marks are of the sort order of the part (spec), which its writer kept them in.
@@ -143,6 +165,9 @@ check_sections(Relation rel, const SiftPartSpec *spec, const SiftPartDesc *d, co
 		sift_tid_hash_check(rel, part, part->hdr.nrows);
 	if (sift_part_section(part, SEC_ROW_PACK) != NULL)
 		sift_row_pack_check(rel, part, part->hdr.nrows);
+	if (sift_part_section(part, SEC_DYN_JSONB) != NULL)
+		check_dyn_jsonb(rel, part);
+	sift_wide_check(rel, part);
 }
 
 /* A section of the part read whole when it is size bytes (a section of another size is the damage check_sections names), else NULL */

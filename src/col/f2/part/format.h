@@ -17,7 +17,15 @@
 #include "core/span.h"
 
 #define SIFT_PARTHDR_MAGIC		0x50484432U		/* "PHD2" */
-#define SIFT_PARTHDR_VERSION	1
+#define SIFT_PARTHDR_VERSION_2_0 1
+#define SIFT_PARTHDR_VERSION_2_1 2
+#define SIFT_PARTHDR_VERSION	SIFT_PARTHDR_VERSION_2_0
+
+/* Format 2.1 per-part feature capability bits stored in SiftPartHeaderData.fmt21_flags (0 on Format 2.0 parts) */
+#define SIFT_PART_F21_WIDE			(UINT32_C(1) << 0)
+#define SIFT_PART_F21_DYN_JSONB		(UINT32_C(1) << 1)
+#define SIFT_PART_F21_COPART_HYBRID	(UINT32_C(1) << 2)
+#define SIFT_PART_F21_KNOWN_MASK	(SIFT_PART_F21_WIDE | SIFT_PART_F21_DYN_JSONB | SIFT_PART_F21_COPART_HYBRID)
 
 typedef struct SiftSecDirEntry
 {
@@ -90,7 +98,7 @@ typedef struct SiftPartHeaderData
 	uint32		inline_meta_len;
 	uint32		secdir_off;
 	uint32		extents_off;
-	uint32		pad;
+	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 in Format 2.0 parts */
 } SiftPartHeaderData;
 
 StaticAssertDecl(sizeof(SiftPartHeaderData) == 104, "SiftPartHeaderData must be 104 bytes");
@@ -130,7 +138,13 @@ typedef struct SiftPartIn
 	int			inline_extent_cap;	/* the extents kept in the header page; < 0: as many as fit */
 	uint32		max_extent_blocks;	/* the most blocks one extent of the stream takes; 0: the largest class */
 	bool		bulk_tail;		/* the pages of the stream past the end of the file are written with smgr_bulk_write (core/extlock.h): a part that is written once, whole, by one backend */
+	uint32		fmt21_flags;	/* Format 2.1 per-part capability bits (SIFT_PART_F21_*); 0 for default */
 } SiftPartIn;
+
+/* Part header version (SIFT_PARTHDR_VERSION_2_0 or _2_1) to write for rel: preserves 2.0 on existing 2.0 relations unless upgraded or fmt21_flags != 0 */
+extern uint16 sift_part_write_version(Relation rel, uint32 fmt21_flags);
+/* Maps SIFT_PART_F21_* + header version to SiftPartDesc.section_flags Format 2.1 bits */
+extern uint32 sift_part_desc_f21_flags(uint16 hdr_version, uint32 fmt21_flags);
 
 /*
  * The next parts this backend writes take the blocks of their streams from these extents first (the allocator gives the rest): what moves a part to blocks below its own, which it asked
@@ -207,6 +221,7 @@ typedef struct SiftPart
 	bool		is_packed;
 	uint8		pack_slot;
 	struct SiftTierRemote *remote;	/* a part in object storage (SIFT_PART_EXT_REMOTE): the stream is read from the object; there are no extents */
+	struct SiftWidePart *wide;		/* Format 2.1 wide column-stream direct part (SIFT_PART_F21_WIDE): per-column files, zero data extents */
 	struct SiftPartDicts *dicts;	/* SEC_DICTS directory and loaded entries */
 	void	   *key_marks;		/* SEC_KEY_MARKS opened (col/f2/marks.c), once key_marks_read; NULL: the part has none */
 	bool		key_marks_read;
@@ -228,8 +243,10 @@ extern SiftPart *sift_part_open_desc(Relation rel, const SiftPartDesc *d, uint32
 extern char *sift_part_inline_image(Relation rel, const SiftPartDesc *d, uint32 part_id, uint32 *len);
 
 /* A part in object storage (col/f2/tier/host.c): the image of its header page and the reader of its stream; ERROR when the object cannot be had; the bytes [off, off + len) of the stream */
+struct SiftByteRange;
 extern void sift_tier_host_open(Relation rel, const SiftPartDesc *d, char **image, uint32 *image_len, struct SiftTierRemote **remote);
 extern void sift_tier_host_read(Relation rel, struct SiftTierRemote *remote, uint64 off, uint64 len, void *dst);
+extern void sift_tier_host_read_ranges(Relation rel, struct SiftTierRemote *remote, const struct SiftByteRange *ranges, int n, char *dst_base);
 
 typedef struct SiftPartRef
 {
@@ -288,6 +305,7 @@ extern void sift_part_write_header_page(Relation rel, BlockNumber hdr_blk, const
 
 /* The block of page p of the stream of an opened part */
 extern BlockNumber sift_part_page_block(const SiftPart *part, uint64 page);
+extern void sift_part_read_phys_bytes(Relation rel, const SiftPart *part, uint64 phys_off, uint64 len, void *dst);
 extern const SiftSecDirEntry *sift_part_section(const SiftPart *part, uint16 tag);
 
 /* The payload of a section (a copy; its checksum is verified unless NO_CRC); NULL when the part has none */

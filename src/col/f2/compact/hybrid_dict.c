@@ -45,8 +45,60 @@ str_ref_cmp(const void *a, const void *b)
 	return c != 0 ? c : (x->len > y->len) - (x->len < y->len);
 }
 
+uint32
+sift_hybrid_dict_find(const SiftDictEnc *d, const char *s, uint32 len)
+{
+	uint32		lo = 0,
+				hi = d->n;
+
+	while (lo < hi)
+	{
+		uint32		mid = (lo + hi) / 2;
+		int			c = memcmp(d->p[mid], s, Min(d->len[mid], len));
+
+		if (c == 0)
+			c = (d->len[mid] > len) - (d->len[mid] < len);
+		if (c == 0)
+			return mid;
+		if (c < 0)
+			lo = mid + 1;
+		else
+			hi = mid;
+	}
+	return PG_UINT32_MAX;
+}
+
+uint32 *
+sift_hybrid_encode_col_dcodes(const SiftDictEnc *d, const SiftColIn *sl, int nv)
+{
+	uint32	   *dc = palloc(Max(nv, 1) * sizeof(uint32));
+
+	for (int r = 0; r < nv; r++)
+	{
+		if (sl->isnull != NULL && sl->isnull[r])
+			dc[r] = 0;
+		else
+		{
+			uint32		code = sift_hybrid_dict_find(d, sl->s[r], sl->slen[r]);
+
+			if (code == PG_UINT32_MAX)
+			{
+				pfree(dc);
+				return NULL;
+			}
+			dc[r] = code;
+		}
+	}
+	return dc;
+}
+
+/*
+ * The union dictionary of string column c. need_pass_dict: pass-through granules keep codes of it, so a rewritten string may stay out (its granule encodes
+ * without codes); need_codes: a cube of the pre-aggregates reads the codes of every row, so each rewritten string must be in it, or the plan gives up.
+ */
 static bool
-build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est_nn, bool need_pass_dict)
+build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est_nn,
+				   bool need_pass_dict, bool need_codes, const bool *part_has_pass)
 {
 	SiftHybridDictPlan *dp = &hx->dp;
 	const SiftPartDict **in_dicts = palloc0(hx->ngens * sizeof(SiftPartDict *));
@@ -56,6 +108,7 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 				nd = 0;
 	SiftDictEnc *enc;
 	bool		any_in = false;
+	uint32		dmax = sift_part_dict_max(Max(est_nn, 1));
 
 	for (int p = 0; p < hx->ngens; p++)
 	{
@@ -94,15 +147,13 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 			continue;
 		nv = sift_rowbuf_values(rb, c);
 		for (uint32 i = 0; i < nv; i++)
-			if (!rb->isnull[c][i])
-			{
-				if (rb->slen[c][i] > 1024)
-				{
-					pfree(all);
-					pfree(in_dicts);
-					return !need_pass_dict;
-				}
+			if (!rb->isnull[c][i] && rb->slen[c][i] <= 1024)
 				all[nall++] = (HybStrRef) {rb->s[c][i], rb->slen[c][i]};
+			else if (!rb->isnull[c][i] && need_codes)
+			{
+				pfree(all);
+				pfree(in_dicts);
+				return false;
 			}
 	}
 	if (nall == 0)
@@ -115,7 +166,28 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 	for (uint32 i = 0; i < nall; i++)
 		if (i == 0 || str_ref_cmp(&all[nd - 1], &all[i]) != 0)
 			all[nd++] = all[i];
-	if (nd > sift_part_dict_max(Max(est_nn, 1)))
+	/*
+	 * If rewritten strings pushed union cardinality over the part-dict cap while pass-through
+	 * granules need a STR dict, fall back to the union of pass-through parts' dicts only;
+	 * rewritten granules with unseen strings will encode without part-dict instead of aborting hybrid.
+	 */
+	if (nd > dmax && need_pass_dict && !need_codes)
+	{
+		nall = 0;
+		nd = 0;
+		for (int p = 0; p < hx->ngens; p++)
+			if (part_has_pass[p] && in_dicts[p] != NULL)
+				for (uint32 i = 0; i < in_dicts[p]->n; i++)
+					all[nall++] = (HybStrRef) {in_dicts[p]->bytes + in_dicts[p]->off[i], in_dicts[p]->off[i + 1] - in_dicts[p]->off[i]};
+		if (nall > 0)
+		{
+			qsort(all, nall, sizeof(HybStrRef), str_ref_cmp);
+			for (uint32 i = 0; i < nall; i++)
+				if (i == 0 || str_ref_cmp(&all[nd - 1], &all[i]) != 0)
+					all[nd++] = all[i];
+		}
+	}
+	if (nd > dmax)
 	{
 		pfree(all);
 		pfree(in_dicts);
@@ -151,7 +223,7 @@ build_dict_for_col(SiftHybridCtx *hx, int c, const SiftHybEpochs *he, uint64 est
 		bool		ident = true;
 		uint32		j = 0;
 
-		if (d == NULL)
+		if (d == NULL || !part_has_pass[p])
 			continue;
 		map = palloc(Max(d->n, 1) * sizeof(uint32));
 		for (uint32 i = 0; i < d->n; i++)
@@ -265,12 +337,13 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 	}
 	for (int c = 0; c < nc; c++)
 	{
-		bool		need_pass_dict;
+		bool		need_codes,
+					need_pass_dict;
 		bool		dom_has_str;
 
 		if (hx->spec->kinds[c] != SIFT_CELL_STR)
 			continue;
-		need_pass_dict = preagg_reads_codes(hx, c);
+		need_pass_dict = need_codes = preagg_reads_codes(hx, c);
 		dom_has_str = sift_part_dict_load(hx->rel, hx->in[dom].part, c, SIFT_DICT_KIND_STR) != NULL;
 		/* Never emit a STR dict when dominant uses FSST/ZSTD/raw with pass-through granules */
 		if (!dom_has_str && any_part_has_pass)
@@ -282,7 +355,7 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 		for (int p = 0; p < hx->ngens && !need_pass_dict; p++)
 			if (part_has_pass[p] && sift_part_dict_load(hx->rel, hx->in[p].part, c, SIFT_DICT_KIND_STR) != NULL)
 				need_pass_dict = true;
-		if (!build_dict_for_col(hx, c, he, total_rows, need_pass_dict))
+		if (!build_dict_for_col(hx, c, he, total_rows, need_pass_dict, need_codes, part_has_pass))
 			return false;
 	}
 	for (int k = 0; hx->has_preagg && k < hx->pa_plan.ncubes; k++)
@@ -330,7 +403,7 @@ sift_hybrid_build_dict_plan(SiftHybridCtx *hx, const SiftHybEpochs *he, bool dom
 				}
 				else if (ds->d[i].kind == SIFT_DICT_KIND_ZSTD && ds->d[i].bytes != NULL)
 				{
-					pc->cdict[col] = sift_colz_zstd_create_cdict(ds->d[i].bytes, (Size) e->len, SIFT_ZSTD_L2_LEVEL);
+					pc->cdict[col] = sift_colz_zstd_create_cdict(ds->d[i].bytes, (Size) e->len);
 					if (pc->cdict[col] != NULL)
 					{
 						HybCdictCb *cb = MemoryContextAlloc(pc->cx, sizeof(HybCdictCb));

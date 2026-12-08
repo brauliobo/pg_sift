@@ -17,8 +17,12 @@
 #include "col/f2/l0/href_fetch.h"
 #include "col/f2/l0/shard_dir.h"
 #include "col/f2/l0/slab.h"
+#include "col/f2/proj/proj.h"
 #include "core/damage.h"
 #include "core/f2/gate.h"
+#include "core/maint/pacer.h"
+#include "core/maint/sched.h"
+#include "core/f2/vm_xlog.h"
 #include "core/f2/walk.h"
 #include "core/f2/fsm/fsm.h"
 #include "core/f2/fsm/release_guard.h"
@@ -184,14 +188,50 @@ batch_fits(Page page, const char *rec)
 	return SiftPageGetUsed(page) + ((const SiftL0BatchHeader *) rec)->bytes <= SIFT_PAGE_PAYLOAD;
 }
 
+/*
+ * Adaptive L0 slab limits: honors explicit sift.test_limits overrides strictly; in normal
+ * operation scales slab headroom from 4 MB (512 pages) up to 32 MB (4096 pages) when async
+ * maintenance is active so foreground writers absorb ingest bursts without synchronous stalls,
+ * while the early watchdog triggers async P0 flush at 1 MB / 4096 rows.
+ */
+void
+sift_l0_slab_eff_limits(uint32 *max_pages, uint32 *flush_rows)
+{
+	uint32		lim_rows = (uint32) sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS);
+
+	if (lim_rows < SIFT_L0_SLAB_FLUSH_ROWS)
+	{
+		*max_pages = SIFT_L0_SLAB_MAX_PAGES;
+		*flush_rows = lim_rows;
+		return;
+	}
+	if (sift_maint_here_available())
+	{
+		int			active = sift_maint_active_workers();
+		uint32		scale = active >= 2 ? 8 : (active >= 1 ? 4 : 2);
+
+		*max_pages = Min((uint32) SIFT_L0_SLAB_MAX_PAGES * scale, (uint32) SIFT_L0_SLAB_ADAPT_MAX_PAGES);
+		*flush_rows = SIFT_L0_SLAB_FLUSH_ROWS * scale * 2;
+	}
+	else
+	{
+		*max_pages = 64;
+		*flush_rows = SIFT_L0_SLAB_FLUSH_ROWS;
+	}
+}
+
 /* Adds the batch to the tail page of the chain (pages, nrows: what the chain holds before it), which is sealed when the chain has reached its limits */
 static void
 place_batch(Page pg, const char *rec, int pages, uint32 nrows)
 {
+	uint32		max_pages,
+				flush_rows;
+
+	sift_l0_slab_eff_limits(&max_pages, &flush_rows);
 	add_batch(pg, rec);
 	if ((SL(pg)->flags & SIFT_L0_SLAB_REV) != 0)
 		SL(pg)->chain_rows = nrows + ((const SiftL0BatchHeader *) rec)->nrows;
-	if (pages >= SIFT_L0_SLAB_MAX_PAGES || nrows + ((const SiftL0BatchHeader *) rec)->nrows >= sift_limit(l0_slab_flush_rows, SIFT_L0_SLAB_FLUSH_ROWS))
+	if ((uint32) pages >= max_pages || nrows + ((const SiftL0BatchHeader *) rec)->nrows >= flush_rows)
 		SL(pg)->flags |= SIFT_L0_SLAB_SEALED;
 	slab_seal(pg, SiftPageGetUsed(pg));
 }
@@ -217,11 +257,15 @@ chain_of(Relation rel, uint32 part_id, BlockNumber head)
 	return c;
 }
 
-/* The chain is not sealed and nbatches more pages keep it within SIFT_L0_SLAB_MAX_PAGES */
+/* The chain is not sealed and nbatches more pages keep it within the adaptive slab page limit */
 static bool
 chain_has_room(const SlabChain *c, int nbatches)
 {
-	return !c->sealed && c->pages + nbatches <= SIFT_L0_SLAB_MAX_PAGES;
+	uint32		max_pages,
+				flush_rows;
+
+	sift_l0_slab_eff_limits(&max_pages, &flush_rows);
+	return !c->sealed && (uint32) (c->pages + nbatches) <= max_pages;
 }
 
 static SlabChain
@@ -277,37 +321,58 @@ add_page(SiftXlog *x, SiftUncommittedGuard *guard, Relation rel, uint64 part_id,
 {
 	SiftMetaNew page = slab_new_page(rel, guard);
 	BlockNumber blk = page.blk;
-	Page		pg;
+	uint32		max_pages,
+				flush_rows;
+	uint32		new_rows = c->rows + ((const SiftL0BatchHeader *) rec)->nrows;
+	bool		seal;
 
-	*x = sift_xlog_start(rel);
-	pg = sift_xlog_register(x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
-	slab_init(pg, page.gen, (uint32) part_id, c->reverse ? c->tail : InvalidBlockNumber);
-	if (c->reverse)
-	{
-		SL(pg)->flags = SIFT_L0_SLAB_REV;
-		SL(pg)->chain_pages = c->pages + 1;
-	}
-	slab_seal(pg, sizeof(SiftL0SlabPageData));
-	place_batch(pg, rec, c->pages + 1, c->rows);
-	if (!c->reverse)
-	{
-		Page prev = sift_xlog_register(x, lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+	sift_l0_slab_eff_limits(&max_pages, &flush_rows);
+	seal = (uint32) (c->pages + 1) >= max_pages || new_rows >= flush_rows;
 
-		SL(prev)->next_blk = blk;
-		SL(prev)->flags |= SIFT_L0_SLAB_SEALED;
-		slab_seal(prev, SiftPageGetUsed(prev));
-	}
-	sift_xlog_finish(x);
-	if (!c->reverse)
+	if (c->reverse && sift_vm_rmgr_active())
 	{
-		sift_uncommitted_guard_disarm(guard);
-		sift_uncommitted_guard_init(guard, rel);
-		if (committed != NULL)
-			*committed = true;
+		Buffer		buf = sift_blk_new(rel, blk);
+
+		sift_l0_xlog_append(rel, buf, page.gen, (uint32) part_id, c->tail, (uint16) (c->pages + 1), new_rows, SIFT_L0_SLAB_REV, true, seal, rec);
+		UnlockReleaseBuffer(buf);
+		c->tail = blk;
+		c->pages++;
+		return;
 	}
-	sift_xlog_release(x);
-	c->tail = blk;
-	c->pages++;
+	{
+		Page pg;
+
+		*x = sift_xlog_start(rel);
+		pg = sift_xlog_register(x, sift_blk_new(rel, blk), GENERIC_XLOG_FULL_IMAGE);
+
+		slab_init(pg, page.gen, (uint32) part_id, c->reverse ? c->tail : InvalidBlockNumber);
+		if (c->reverse)
+		{
+			SL(pg)->flags = SIFT_L0_SLAB_REV;
+			SL(pg)->chain_pages = c->pages + 1;
+		}
+		slab_seal(pg, sizeof(SiftL0SlabPageData));
+		place_batch(pg, rec, c->pages + 1, c->rows);
+		if (!c->reverse)
+		{
+			Page		prev = sift_xlog_register(x, lock_slab(rel, c->tail, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+
+			SL(prev)->next_blk = blk;
+			SL(prev)->flags |= SIFT_L0_SLAB_SEALED;
+			slab_seal(prev, SiftPageGetUsed(prev));
+		}
+		sift_xlog_finish(x);
+		if (!c->reverse)
+		{
+			sift_uncommitted_guard_disarm(guard);
+			sift_uncommitted_guard_init(guard, rel);
+			if (committed != NULL)
+				*committed = true;
+		}
+		sift_xlog_release(x);
+		c->tail = blk;
+		c->pages++;
+	}
 }
 
 /* The batch at the end of the tail page when it fits there, else in a page of its own; c follows the chain */
@@ -324,8 +389,25 @@ place_or_add(SiftXlog *x, SiftUncommittedGuard *guard, Relation rel, uint64 part
 	}
 	if (BufferIsValid(buf) && batch_fits(BufferGetPage(buf), rec))
 	{
-		place_batch(sift_xlog_register(x, buf, 0), rec, c->pages, c->rows);
-		sift_xlog_done(x);
+		uint32		max_pages,
+					flush_rows;
+		uint32		new_rows = c->rows + ((const SiftL0BatchHeader *) rec)->nrows;
+		bool		seal;
+
+		sift_l0_slab_eff_limits(&max_pages, &flush_rows);
+		seal = (uint32) c->pages >= max_pages || new_rows >= flush_rows;
+
+		if (sift_vm_rmgr_active())
+		{
+			sift_xlog_abort(x);
+			sift_l0_xlog_append(rel, buf, 0, (uint32) part_id, InvalidBlockNumber, (uint16) c->pages, new_rows, 0, false, seal, rec);
+			UnlockReleaseBuffer(buf);
+		}
+		else
+		{
+			place_batch(sift_xlog_register(x, buf, 0), rec, c->pages, c->rows);
+			sift_xlog_done(x);
+		}
 		if ((!c->reverse || c->tail == anchor) && committed != NULL)
 			*committed = true;
 	}
@@ -427,8 +509,15 @@ append_recs(Relation rel, uint64 part_id, const uint8 *key_lo, const uint8 *key_
 	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
+		uint64		appended_bytes = 0;
+
 		for (int i = 0; i < nrecs; i++)
+		{
 			place_or_add(x, guard, rel, part_id, &c, recs[i]->data, anchor, committed);
+			appended_bytes += (uint64) recs[i]->len;
+		}
+		if (appended_bytes > 0)
+			sift_pacer_note_rel_write(RelationGetRelid(rel), appended_bytes);
 		if (c.reverse && c.tail != anchor)
 			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_l0_slab = true,.new_l0_slab_blk = c.tail,.committed = &published});
 	}
@@ -887,85 +976,4 @@ sift_l0_slab_publish(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 	}
 	PG_END_TRY();
 	pfree(rel_ext);
-}
-
-void
-sift_l0_slab_flush_cold(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber head)
-{
-	MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift l0 slab flush");
-	MemoryContext old = MemoryContextSwitchTo(cx);
-	/* check-memory: allow bounded to one micro-slab: SIFT_L0_SLAB_MAX_PAGES pages */
-	SiftRowBuf *rb = sift_rowbuf_new(spec);
-	BlockNumber *pages;
-	int			npages;
-	Size		freed;
-
-	sift_l0_slab_read(rel, part_id, head, rb, spec, NULL, &pages, &npages);
-	sift_l0_slab_publish(rel, part_id, key_lo, spec, rb, pages, npages);
-	sift_rowbuf_free(rb);
-	freed = MemoryContextMemAllocated(cx, true);
-	MemoryContextSwitchTo(old);
-	MemoryContextDelete(cx);
-	sift_mem_release_os(freed);
-}
-
-bool
-sift_l0_slab_flush_at(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber expect_head)
-{
-	SiftPartitionEntry entry;
-	BlockNumber head;
-	BlockNumber first_seen = expect_head;
-	BlockNumber flush_lock;
-	LOCKTAG		tag;
-	bool		nested;
-	const uint8 *start = key_lo;
-	const uint64 requested = part_id;
-
-	SIFT_INVARIANT(!RecoveryInProgress(), "sift: a micro-slab is flushed on a primary, a standby reads it in memory (col/f2/f2_slab_view.h)");
-	SIFT_F2_GATE(SIFT_F2_GATE_SLAB_FLUSH);
-	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
-	nested = LockHeldByMe(&tag, ExclusiveLock, false);
-	if (nested)
-		return false;
-	for (;;)
-	{
-		sift_manifest_lock_part(rel, &part_id, &key_lo, &entry);
-		head = entry.l0_slab_blk;
-		flush_lock = SIFT_SLAB_FLUSH_LOCK_BLKNO(part_id);
-		if (head != InvalidBlockNumber && (first_seen == InvalidBlockNumber || head == first_seen) &&
-			ConditionalLockPage(rel, flush_lock, ExclusiveLock))
-			break;
-		UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		if (head == InvalidBlockNumber || (first_seen != InvalidBlockNumber && head != first_seen))
-			return false;
-		first_seen = head;
-		LockPage(rel, flush_lock, ExclusiveLock);
-		UnlockPage(rel, flush_lock, ExclusiveLock);
-		key_lo = start;
-		part_id = requested;
-	}
-	SET_LOCKTAG_PAGE(tag, rel->rd_lockInfo.lockRelId.dbId, rel->rd_lockInfo.lockRelId.relId, SIFT_PART_LOCK_BLKNO(part_id));
-	PG_TRY();
-	{
-		SIFT_L0_NOTE(SIFT_L0_EV_SLAB_FLUSH);
-		SIFT_L0_NOTE_IF(sift_l0_slab_is_href(rel, part_id, head), SIFT_L0_EV_HREF_FLUSH);
-		if (!sift_l0_hot_flush(rel, part_id, key_lo, spec, head))
-			sift_l0_slab_flush_cold(rel, part_id, key_lo, spec, head);
-		sift_manifest_find_key(rel, key_lo, &entry);
-	}
-	PG_FINALLY();
-	{
-		if (LockHeldByMe(&tag, ExclusiveLock, false))
-			UnlockPage(rel, SIFT_PART_LOCK_BLKNO(part_id), ExclusiveLock);
-		UnlockPage(rel, flush_lock, ExclusiveLock);
-	}
-	PG_END_TRY();
-	sift_f2_maint_note_flushes(rel, &entry, 1);
-	return true;
-}
-
-bool
-sift_l0_slab_flush(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec)
-{
-	return sift_l0_slab_flush_at(rel, part_id, key_lo, spec, InvalidBlockNumber);
 }

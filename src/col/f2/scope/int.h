@@ -16,6 +16,7 @@
 #include "col/f2/part/vis.h"
 #include "col/scope/scope.h"
 #include "core/cache_slot.h"
+#include "core/meta_peek.h"
 
 /* What the leaves of the relation make of one declared scope: the member, the time, and the cube of the other leaves (measures: the numbers; dimensions: the booleans) */
 typedef struct SiftF2ScopeCfg
@@ -264,6 +265,14 @@ sift_f2s_is_table(const SiftF2Store *store)
 	return store->host->host_kind == SIFT_F2_HOST_TABLE;
 }
 
+/* Format 2.1: keep L1 node cubes measure-only when the scope carries dims, rollups, or dsets */
+static inline bool
+sift_f2s_use_l1_meas_only(Relation rel, const SiftScopeShape *shape)
+{
+	return sift_meta_resolve_minor(rel) >= SIFT_F2_FMT_2_1 &&
+		(shape->ndims > 0 || shape->nrollups > 0 || shape->ndsets > 0);
+}
+
 extern bool sift_f2s_plain_leaf(const SiftColDef *d);
 extern int	sift_f2s_ring_kind(const SiftColDef *d);
 typedef struct SiftF2LeafShape
@@ -442,8 +451,8 @@ extern bool sift_f2s_added_slab_cached(struct SiftF2ScopeRowSet **a, SiftF2Scope
 extern void sift_f2s_cached_slab_cells(SiftF2ScopeParts *p, const SiftF2CachedSlabRef *ref, const SiftF2ScopeAdded *const *order, int count, const SiftF2ScopeAdded *base,
 									   const int *leaves, int nleaves, SiftF2ScopeCell *cells, MemoryContext out);
 extern bool sift_f2s_dv_delta_sink(SiftF2ScopeParts *p, int64 scope_key, SiftScopeSpan span, SiftF2sSink *k);
-extern bool sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, SiftScopeCubeAcc *out, bool *have);
-extern void sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, const SiftScopeCubeAcc *cube);
+extern bool sift_f2s_live_cube_lookup(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, SiftScopeCubeAcc *out, bool *have);
+extern void sift_f2s_live_cube_store(SiftF2ScopeParts *p, int64 scope_key, int32 month, bool unfiltered_excl, bool distinct, const SiftScopeCubeAcc *cube);
 
 /* The part of a slot, opened in the context of the parts when first asked: it outlives every context of a read */
 static inline SiftPart *

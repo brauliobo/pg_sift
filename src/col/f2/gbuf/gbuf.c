@@ -157,7 +157,7 @@ pin_trim(void)
 {
 	const Size	cache = sift_cache_limit_bytes();
 	const Size	scan = sift_cache_scan_bytes();
-	const Size	cap[PIN_LRU_COUNT] = {cache / 2, scan / 2, cache / 8, scan / 8};
+	const Size	cap[PIN_LRU_COUNT] = {(cache * 7) / 8, scan / 2, cache / 8, scan / 8};
 	const Size	before = pin_total_bytes();
 
 	for (int i = PIN_LRU_COUNT - 1; i >= 1; i--)

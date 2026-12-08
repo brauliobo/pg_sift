@@ -526,6 +526,31 @@ attach_l2_overlaps(const SiftPartDesc *parts, int nparts, bool cold, bool *taken
 	qsort(at, *n, sizeof(SiftPartDesc *), by_size);
 }
 
+static void
+plan_l2_tiered(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts,
+			   bool *taken, bool cold, const SiftPartDesc **at, uint64 budget, const EpochFilter *ef)
+{
+	const SiftPartDesc **cands = palloc(Max(nparts, 1) * sizeof(*cands));
+	int		   *cand_idx = palloc(Max(nparts, 1) * sizeof(*cand_idx));
+	int			nc = 0,
+				picked;
+
+	for (int i = 0; i < nparts; i++)
+		if (!taken[i] && plannable(&parts[i], SIFT_MAX_PART_LEVEL, cold) &&
+			!(parts[i].flags & SIFT_PART_FLAG_UNFROZEN) && ef_match(ef, parts, &parts[i]) &&
+			parts[i].nbytes < SIFT_HYBRID_PART_MAX_BYTES)
+		{
+			cands[nc] = &parts[i];
+			cand_idx[nc] = i;
+			nc++;
+		}
+	picked = sift_compact_pick_tiered(cands, cand_idx, nc, budget, taken, at);
+	if (picked >= 2)
+		add_group(out, ngroups, cap, at, picked, false, NULL);
+	pfree(cands);
+	pfree(cand_idx);
+}
+
 /* Level-2 parts past the target that together stay under the floor: one small rewrite makes them one part, which the next plan leaves alone */
 static void
 plan_l2_small(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *parts, int nparts, const bool *taken, bool cold, const SiftPartDesc **at, const EpochFilter *ef)
@@ -611,6 +636,8 @@ plan_bucket(SiftCompactGroup **out, int *ngroups, int *cap, const SiftPartDesc *
 		plan_join(out, ngroups, cap, parts, nparts, taken, level, cold, sx, budget, ef);
 		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
 			plan_l2_small(out, ngroups, cap, parts, nparts, taken, cold, at, ef);
+		if (!rewrites && level == SIFT_MAX_PART_LEVEL && *ngroups == before_join)
+			plan_l2_tiered(out, ngroups, cap, parts, nparts, taken, cold, at, budget, ef);
 	}
 }
 

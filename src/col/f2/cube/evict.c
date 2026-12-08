@@ -75,8 +75,8 @@ sift_sbld_account(SiftScopeBuild *b, KeyAcc *k)
 		sift_mheap_remove(&b->open_small, k->ord);
 	}
 	b->l2m_size[k->ord] = l2m;
-	if (k->l2_months.n > 0 || k->l2_days.n > 0 ||
-		(k->excl != NULL && (k->excl->months.n > 0 || k->excl->days.n > 0)))
+	if (!sift_sbld_l1_meas_only(b) && (k->l2_months.n > 0 || k->l2_days.n > 0 ||
+		(k->excl != NULL && (k->excl->months.n > 0 || k->excl->days.n > 0))))
 		sift_mheap_set(&b->l2m_heap, k->ord);
 	else
 		sift_mheap_remove(&b->l2m_heap, k->ord);
@@ -173,11 +173,107 @@ sift_sbld_evict_if_over(SiftScopeBuild *b)
 #define SIFT_L1_ROWBUF_KEEP			(64 * 1024)
 
 void
+sift_sbld_ensure_excl(const SiftScopeBuild *b, KeyAcc *k)
+{
+	if (k->excl == NULL)
+	{
+		k->excl = palloc0(sizeof(KeyExclAcc));
+		sift_scube_init(&k->excl->all, b->spec.shape);
+		sift_smonth_init(&k->excl->months);
+		sift_sday_init(&k->excl->days);
+	}
+}
+
+static void
+fold_months_leaves(SiftScopeMonthTable *dst, SiftScopeShape l1_sh, const SiftScopeMonthTable *src, bool only_oob)
+{
+	for (uint32 mi = 0; mi < src->n; mi++)
+	{
+		int32		mo = src->e[mi].month_id;
+		int64		ms = mo <= sift_scope_month_of(PG_INT64_MIN) ? PG_INT64_MIN : sift_scope_month_start(mo);
+
+		if (!only_oob || !sift_day_time_ok(ms))
+			sift_scube_merge_leaves(sift_smonth_get(dst, mo, l1_sh), &src->e[mi].cube);
+	}
+}
+
+void
+sift_sbld_fold_gran_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeGranCube *gc, bool all_excl)
+{
+	const SiftScopeShape sh = b->spec.shape;
+	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
+	const bool	ht = b->spec.time_leaf >= 0;
+	SiftScopeCubeAcc *l1_all;
+	SiftScopeMonthTable *l1_mo;
+	SiftScopeDayTable *l1_dy;
+	SiftScopeCubeAcc *l2_all;
+	SiftScopeMonthTable *l2_mo;
+
+	if (all_excl)
+	{
+		sift_sbld_ensure_excl(b, k);
+		l1_all = &k->l1_excl->all;
+		l1_mo = &k->l1_excl->months;
+		l1_dy = &k->l1_excl->days;
+		l2_all = &k->excl->all;
+		l2_mo = &k->excl->months;
+	}
+	else
+	{
+		l1_all = &k->l1_all;
+		l1_mo = &k->l1_months;
+		l1_dy = &k->l1_days;
+		l2_all = &k->l2_all;
+		l2_mo = &k->l2_months;
+	}
+	sift_scube_merge(l2_all, gc->all, gc->map);
+	sift_scube_merge_leaves(l1_all, gc->all);
+	if (ht && gc->days != NULL)
+		sift_sday_merge(l1_dy, l1_sh, gc->days, gc->map);
+	if (ht && gc->months != NULL)
+	{
+		sift_smonth_merge(l2_mo, sh, gc->months, gc->map);
+		if (gc->days == NULL)
+			fold_months_leaves(l1_mo, l1_sh, gc->months, false);
+		else if (gc->all != NULL && gc->all->has_time &&
+				 (!sift_day_time_ok(gc->all->time_min) || !sift_day_time_ok(gc->all->time_max)))
+			fold_months_leaves(l1_mo, l1_sh, gc->months, true);
+	}
+}
+
+void
+sift_sbld_cut_excl_l1_meas(const SiftScopeBuild *b, KeyAcc *k, const SiftScopeRows *rows,
+						   const uint32 *sel, uint32 nsel, const SiftScopeDictMap *map)
+{
+	const SiftScopeShape sh = b->spec.shape;
+	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
+
+	sift_sbld_ensure_excl(b, k);
+	sift_scube_add_rows(&k->excl->all, rows, sel, nsel, map, b->spec.bin_cut);
+	sift_scube_add_rows(&k->l1_excl->all, rows, sel, nsel, NULL, b->spec.bin_cut);
+	if (b->spec.time_leaf >= 0)
+	{
+		sift_smonth_add_rows(&k->excl->months, sh, rows, sel, nsel, map, b->spec.bin_cut);
+		sift_sday_add_rows(&k->l1_excl->days, l1_sh, rows, sel, nsel, NULL, b->spec.bin_cut);
+		if (rows->time != NULL)
+			for (uint32 i = 0; i < nsel; i++)
+			{
+				uint32		er = sel[i];
+
+				if ((rows->time_null == NULL || !rows->time_null[er]) && !sift_day_time_ok(rows->time[er]))
+					sift_smonth_add_rows(&k->l1_excl->months, l1_sh, rows, &er, 1, NULL, b->spec.bin_cut);
+			}
+	}
+}
+
+void
 sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 {
 	const SiftScopeShape sh = b->spec.shape;
+	const SiftScopeShape l1_sh = sift_sbld_l1_shape(b);
+	const bool	l1_meas = sift_sbld_l1_meas_only(b);
 	const bool	ht = b->spec.time_leaf >= 0;
-	const bool	rdm = ht && sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0;
+	const bool	rdm = ht && (l1_meas || (sh.ndims == 0 && sh.nrollups == 0 && sh.ndsets == 0));
 	WireCur		c;
 	int64		ts = 0;
 	int64		dim_v[SIFT_SCOPE_DIMS_CAP];
@@ -242,11 +338,15 @@ sift_sbld_l1_materialize(SiftScopeBuild *b, KeyAcc *k)
 		SIFT_INVARIANT(!c.bad, "scope build: truncated L1 row buffer");
 		sr.n = 1;
 		sift_scube_add_row(&k->l1_all, &sr, 0, NULL, b->spec.bin_cut);
+		if (l1_meas)
+			sift_scube_add_row(&k->l2_all, &sr, 0, NULL, b->spec.bin_cut);
 		if (ht && has_t)
 		{
+			if (l1_meas)
+				sift_smonth_add_rows(&k->l2_months, sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
 			if (!rdm || !sift_day_time_ok(ts))
-				sift_smonth_add_rows(&k->l1_months, sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
-			sift_sday_add_rows(&k->l1_days, sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
+				sift_smonth_add_rows(&k->l1_months, l1_sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
+			sift_sday_add_rows(&k->l1_days, l1_sh, &sr, NULL, 1, NULL, b->spec.bin_cut);
 		}
 	}
 	if (k->l1_rows.maxlen > SIFT_L1_ROWBUF_KEEP)

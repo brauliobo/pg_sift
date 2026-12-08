@@ -83,13 +83,14 @@ sift_hybrid_encode_slice(SiftHybridCtx *hx, SiftRowBuf *rb, int from, int to, in
 		if (hx->dp.dicts[c] != NULL && sl.dcode == NULL)
 		{
 			int			nv = sl.group1 > 0 ? (int) (rows.cols[sl.group1 - 1].eoff[to] - rows.cols[sl.group1 - 1].eoff[from]) : cnt;
-			uint32	   *dc = palloc(Max(nv, 1) * sizeof(uint32));
+			uint32	   *dc = sift_hybrid_encode_col_dcodes(hx->dp.dicts[c], &sl, nv);
 
-			for (int r = 0; r < nv; r++)
-				dc[r] = (sl.isnull != NULL && sl.isnull[r]) ? 0 : sift_dict_code(hx->dp.dicts[c], sl.s[r], sl.slen[r]);
-			dcodes[c] = dc;
-			sl.dcode = dc;
-			sl.pdict = hx->dp.dicts[c];
+			if (dc != NULL)
+			{
+				dcodes[c] = dc;
+				sl.dcode = dc;
+				sl.pdict = hx->dp.dicts[c];
+			}
 		}
 		gcols[c] = sl;
 	}
