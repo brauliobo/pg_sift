@@ -48,6 +48,27 @@ rec_state(SiftAggGroup *g, const int64 *key, const SiftAggStrIn *str, uint64 key
 	if (set->nk == 0)
 		return (uint8 *) set->plain;
 	group_table_only(g, set);
+	if (set->tlht != NULL)
+	{
+		if (set->packed)
+		{
+			int64		x[SIFT_PACK_MAX_KEYS];
+
+			for (int i = 0; i < set->nk; i++)
+				x[i] = key[set->kidx[i]];
+			g->hash[0] = sift_pack_key(&set->pack, x, key_nulls, &g->ikey[0]);
+		}
+		else
+		{
+			const int64 x = (key_nulls & 1) ? 0 : key[set->kidx[0]];
+
+			g->ikey[0].i64[0] = x;
+			g->ikey[0].i64[1] = key_nulls & 1;
+			g->hash[0] = sift_aggk_hash1((uint64) x);
+		}
+		sift_tlht_upsert_batch(set->tlht, g->hash, g->ikey, 1, g->slots);
+		return sift_tlht_ext(set->tlht, g->slots[0]);
+	}
 	sift_ht_reserve(&set->ht, 1);
 	if (set->packed)
 	{
@@ -192,7 +213,7 @@ group_bulk_settle(SiftAggGroup *g)
 {
 	const AggSet *set = &g->set[0];
 
-	if (g->bulk != NULL && (set->ht.count != 0 || (set->cmp != NULL && set->cmp->count != 0) || g->spilled))
+	if (g->bulk != NULL && (agg_set_count(set) != 0 || (set->cmp != NULL && set->cmp->count != 0) || g->spilled))
 		bulk_flush(g);
 }
 
@@ -285,7 +306,7 @@ absorb_table(SiftAggGroup *into, AggSet *is, const SiftAggGroup *from, const Agg
 			continue;
 		group_slot_keys(from, fs, ht, s, key, str, &nulls);
 		acc = (const AggAcc *) sift_ht_ext(ht, s);
-		dst = (AggAcc *) sift_ht_ext(&is->ht, group_slot_of(into, is, &is->ht, key, str, nulls));
+		dst = (AggAcc *) (is->tlht != NULL ? rec_state(into, key, str, nulls) : sift_ht_ext(&is->ht, group_slot_of(into, is, &is->ht, key, str, nulls)));
 		for (int j = 0; j < into->spec->naggs; j++)
 			group_merge_acc(into, &into->spec->agg[j], &dst[j], &acc[j]);
 	}
@@ -315,6 +336,12 @@ sift_agg_group_absorb(SiftAggGroup *into, SiftAggGroup *from)
 		group_table_only(into, is);
 		if (fs->cmp != NULL)
 			group_compact_absorb(is, fs);
+		else if (fs->tlht != NULL)
+		{
+			for (uint32 b = 0; b < SIFT_TWOLEVEL_BUCKETS; b++)
+				if (fs->tlht->bucket_init[b])
+					absorb_table(into, is, from, fs, &fs->tlht->buckets[b]);
+		}
 		else
 			for (const SiftSaltedHT *ht = fs->it != NULL ? group_spill_next(fs) : &fs->ht; ht != NULL; ht = fs->it != NULL ? group_spill_next(fs) : NULL)
 				absorb_table(into, is, from, fs, ht);

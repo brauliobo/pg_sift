@@ -25,8 +25,6 @@ extern void sift_win_frame_finish(SiftWinFrameBuf *fb);
 /* Populate next row (0-based in partition) into out_row; returns false once all partition rows emitted. */
 extern bool sift_win_frame_next(SiftWinFrameBuf *fb, SiftWinRow *out_row);
 
-extern bool sift_win_frame_has_rows(const SiftWinFrameBuf *fb);
 extern bool sift_win_frame_draining(const SiftWinFrameBuf *fb);
-extern uint64 sift_win_frame_pending(const SiftWinFrameBuf *fb);
 
 #endif							/* SIFT_AGG_WIN_FRAME_H */

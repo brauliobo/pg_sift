@@ -7,7 +7,7 @@
 #include "catalog/pg_type_d.h"
 #include "miscadmin.h"
 #include "utils/memutils.h"
-#include "utils/tuplesort.h"
+#include "agg/order/bsort.h"
 
 #include "agg/distinct/cache.h"
 #include "agg/distinct/distinct.h"
@@ -792,22 +792,21 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 {
 	MemoryContext pcx = sift_mem_allocset_create(d->cx, "sift distinct sort");
 	MemoryContext old = MemoryContextSwitchTo(pcx);
-	Tuplesortstate *sort = tuplesort_begin_datum(BYTEAOID, ByteaLessOperator, InvalidOid, false, (int) Max(budget / 1024, 64), NULL, TUPLESORT_NONE);
+	SiftBlockSort *sort = sift_bsort_begin_raw(pcx, budget, -1, false, true, sift_bsort_bytes_cmp, NULL);
 	SortBlock	b = {.group = palloc(8 * sizeof(SortGroup)),.cap = 8,.cx = sift_mem_allocset_create(pcx, "sift distinct sort block")};
 	SiftBytes	value,
 				key;
-	uint32		len;
+	uint32		len,
+				n;
 	uint64		tag,
 				run = 0;
-	Datum		out;
-	bool		isnull;
+	const uint8 *r;
 
 	sift_bytes_init(&value, pcx);
 	sift_bytes_init(&key, pcx);
 	while (sift_spill_get(d->spill, p, &tag, buf, bufcap, &len))
 	{
 		uint8		unpacked[DIST_PACK_MAX];
-		uint32		n;
 		const uint8 *k = dist_unpack(*buf, len, unpacked, &n);
 		const uint8 *g = k + sizeof(uint32);
 		const uint32 glen = d->emit != NULL ? dist_group_bytes(g) : 0;
@@ -816,23 +815,19 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 		uint8	   *rec;
 
 		CHECK_FOR_INTERRUPTS();
-		dist_scratch(d, n + DIST_SORT_EXTRA);
-		rec = d->scratch + VARHDRSZ;
+		dist_scratch(d, n + sizeof(gh) + sizeof(vlen));
+		rec = d->scratch;
 		memcpy(rec, k, sizeof(uint32));
 		memcpy(rec + sizeof(uint32), &gh, sizeof(gh));
 		memcpy(rec + SORT_HEAD, &vlen, sizeof(vlen));
 		memcpy(rec + SORT_HEAD + sizeof(vlen), g + glen, vlen);
 		memcpy(rec + SORT_HEAD + sizeof(vlen) + vlen, g, glen);
-		SET_VARSIZE(d->scratch, n + DIST_SORT_EXTRA);
-		tuplesort_putdatum(sort, PointerGetDatum(d->scratch), false);
+		sift_bsort_put_bytes(sort, rec, n + sizeof(gh) + sizeof(vlen));
 	}
 	sift_spill_drop(d->spill, p);
-	tuplesort_performsort(sort);
-	while (tuplesort_getdatum(sort, true, false, &out, &isnull, NULL))
+	sift_bsort_finish(sort);
+	while (sift_bsort_next_raw(sort, &r, &n))
 	{
-		const bytea *rb = DatumGetByteaPP(out);
-		const uint8 *r = (const uint8 *) VARDATA_ANY(rb);
-		const uint32 n = VARSIZE_ANY_EXHDR(rb);
 		uint32		vlen;
 		SortGroup  *grp;
 
@@ -866,7 +861,7 @@ dist_sorted_partition(SiftDistinct *d, uint32 p, uint64 budget, uint8 **buf, uin
 	}
 	dist_emit_sorted(d, &b, old);
 	MemoryContextSwitchTo(old);
-	tuplesort_end(sort);
+	sift_bsort_end(sort);
 	MemoryContextDelete(pcx);
 	d->st.passes++;
 }

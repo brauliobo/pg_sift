@@ -181,8 +181,25 @@ final_state(SiftAggParRun *r)
 	for (uint32 i = 0; i < r->hdr->nworkers_planned + 1U; i++)
 	{
 		const uint8 *slot = (const uint8 *) r->hdr + r->hdr->plain_off + (Size) i * r->hdr->plain_slot_bytes;
+		const uint32 slen = ((const SiftAggRecHdr *) slot)->len;
 
-		if (((const SiftAggRecHdr *) slot)->len != 0)
+		if (slen == UINT32_MAX)
+		{
+			char		name[64];
+			BufFile    *bf;
+			uint32		rlen;
+			uint8	   *buf;
+
+			snprintf(name, sizeof(name), "pl%u_w%u", r->coord->rescan_gen, i);
+			bf = BufFileOpenFileSet(&r->coord->spill_files.fs, name, O_RDONLY, false);
+			BufFileReadExact(bf, &rlen, sizeof(rlen));
+			buf = palloc(rlen);
+			BufFileReadExact(bf, buf, rlen);
+			BufFileClose(bf);
+			r->eng->local_merge(r->local, buf);
+			pfree(buf);
+		}
+		else if (slen != 0)
 			r->eng->local_merge(r->local, slot);
 	}
 	for (uint32 s = 0; s < r->hdr->n_dist; s++)

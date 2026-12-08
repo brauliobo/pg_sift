@@ -17,13 +17,13 @@
 #include "utils/datum.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
-#include "utils/tuplesort.h"
 #include "utils/typcache.h"
 #include "utils/varlena.h"
 
 #include "agg/batch.h"
 #include "agg/datum.h"
 #include "agg/scalar.h"
+#include "agg/order/bsort.h"
 #include "agg/win/spill.h"
 #include "core/compat.h"
 #include "core/memtrack.h"
@@ -55,7 +55,8 @@ struct SiftWinSpill
 	MemoryContext prev_cx;
 	SiftWinPsSpec spec;
 	TupleDesc	desc;
-	Tuplesortstate *ts;
+	SiftBlockSort *ts;
+	bool		raw_keys;
 	TupleTableSlot *in;
 	TupleTableSlot *out;
 	int64		seq;
@@ -113,6 +114,33 @@ state_code(const SiftWinPsKey *key, uint8 state)
 	if (state == SIFT_CELL_STATE_NULL)
 		return key->nulls_first ? CODE_NULL_FIRST : CODE_NULL_LAST;
 	return (state == SIFT_CELL_STATE_NAN) != key->desc ? 1 : 0;
+}
+
+static int
+compare_fixed_row(const uint8 *a, uint32 alen, uint64 ak0, const uint8 *b, uint32 blen, uint64 bk0, void *arg)
+{
+	const SiftWinSpill *sp = arg;
+
+	for (int k = 0; k < sp->spec.n_ord; k++)
+	{
+		Datum x[2], y[2];
+		int cmp;
+
+		memcpy(x, a + k * sizeof(x), sizeof(x));
+		memcpy(y, b + k * sizeof(y), sizeof(y));
+		cmp = DatumGetInt16(x[0]) - DatumGetInt16(y[0]);
+		if (cmp != 0)
+			return cmp;
+		if (DatumGetInt16(x[0]) != value_code(&sp->spec.ord[k]))
+			continue;
+		if (ord_kind(sp, k) == KEY_FLOAT8)
+			cmp = sift_f8_cmp(DatumGetFloat8(x[1]), DatumGetFloat8(y[1]));
+		else
+			cmp = (DatumGetInt64(x[1]) > DatumGetInt64(y[1])) - (DatumGetInt64(x[1]) < DatumGetInt64(y[1]));
+		if (cmp != 0)
+			return sp->spec.ord[k].desc ? -cmp : cmp;
+	}
+	return (ak0 > bk0) - (ak0 < bk0);
 }
 
 static Datum
@@ -297,6 +325,9 @@ sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 byt
 
 	sp->cx = cx;
 	sp->spec = *spec;
+	sp->raw_keys = sizeof(Datum) == sizeof(int64) && FLOAT8PASSBYVAL;
+	for (int k = 0; k < spec->n_ord && sp->raw_keys; k++)
+		sp->raw_keys = ord_kind(sp, k) == KEY_INT8 || ord_kind(sp, k) == KEY_FLOAT8;
 	sp->keq = palloc0_array(FmgrInfo, spec->n_ord);
 	sp->kgt = palloc0_array(Oid, spec->n_ord);
 	sp->klt = palloc0_array(Oid, spec->n_ord);
@@ -341,12 +372,13 @@ sift_win_spill_begin(MemoryContext parent, const SiftWinPsSpec *spec, uint64 byt
 	att[nkeys - 1] = 2 * spec->n_ord + 1;
 	op[nkeys - 1] = Int8LessOperator;
 	coll[nkeys - 1] = InvalidOid;
-	sp->ts = tuplesort_begin_heap(sp->desc, nkeys, att, op, coll, nulls_first, (int) Max(1, bytes / 1024), NULL,
-								  spec->keep > 0 ? TUPLESORT_ALLOWBOUNDED : TUPLESORT_NONE);
-	if (spec->keep > 0)
-		tuplesort_set_bound(sp->ts, (int64) spec->keep);
+	if (sp->raw_keys)
+		sp->ts = sift_bsort_begin_raw(cx, bytes, spec->keep > 0 ? (int64) spec->keep : -1, false, true, compare_fixed_row, sp);
+	else
+		sp->ts = sift_bsort_begin_tuple(cx, sp->desc, nkeys, att, op, coll, nulls_first, bytes,
+										 spec->keep > 0 ? (int64) spec->keep : -1, false);
 	sp->in = MakeSingleTupleTableSlot(sp->desc, &TTSOpsVirtual);
-	sp->out = MakeSingleTupleTableSlot(sp->desc, &TTSOpsMinimalTuple);
+	sp->out = MakeSingleTupleTableSlot(sp->desc, sp->raw_keys ? &TTSOpsVirtual : &TTSOpsMinimalTuple);
 	MemoryContextSwitchTo(old);
 	return sp;
 }
@@ -447,8 +479,19 @@ sift_win_spill_put(SiftWinSpill *sp, uint64 tag, const uint8 *state, const char 
 	}
 	sp->in->tts_values[2 * n] = Int64GetDatum(sp->seq++);
 	sp->in->tts_values[2 * n + 1] = payload_datum(sp, tag, state, cell);
-	ExecStoreVirtualTuple(sp->in);
-	tuplesort_puttupleslot(sp->ts, sp->in);
+	if (sp->raw_keys)
+	{
+		const Size key_bytes = 2 * n * sizeof(Datum);
+		const bytea *payload = (const bytea *) DatumGetPointer(sp->in->tts_values[2 * n + 1]);
+		const Size len = key_bytes + VARSIZE(payload);
+		char *row = palloc(sift_alloc_grow(0, len, "a row of a window that spills"));
+
+		memcpy(row, sp->in->tts_values, key_bytes);
+		memcpy(row + key_bytes, payload, VARSIZE(payload));
+		sift_bsort_put_raw(sp->ts, sp->seq - 1, row, (uint32) len);
+	}
+	else
+		sift_bsort_put_slot(sp->ts, ExecStoreVirtualTuple(sp->in));
 	MemoryContextSwitchTo(old);
 	MemoryContextReset(sp->row_cx);
 }
@@ -456,14 +499,12 @@ sift_win_spill_put(SiftWinSpill *sp, uint64 tag, const uint8 *state, const char 
 void
 sift_win_spill_sort(SiftWinSpill *sp)
 {
-	tuplesort_performsort(sp->ts);
+	sift_bsort_finish(sp->ts);
 }
 
 static void
-decode_row(const SiftWinSpill *sp, const bytea *payload, uint16 i, SiftWinSpillOut *out)
+decode_row(const SiftWinSpill *sp, const char *p, uint16 i, SiftWinSpillOut *out)
 {
-	const char *p = VARDATA_ANY(payload);
-
 	memcpy(&out->tag[i], p, sizeof(uint64));
 	p += sizeof(uint64);
 	for (int c = 0; c < sp->spec.ncols; c++)
@@ -546,16 +587,39 @@ count_changes(SiftWinSpill *sp, uint16 i, SiftWinSpillOut *out)
 	sp->have_prev = true;
 }
 
+static const char *
+next_payload(SiftWinSpill *sp)
+{
+	const int keys = 2 * sp->spec.n_ord;
+
+	if (sp->raw_keys)
+	{
+		const uint8 *row;
+		uint32 len;
+		const Size key_bytes = keys * sizeof(Datum);
+
+		if (!sift_bsort_next_raw(sp->ts, &row, &len))
+			return NULL;
+		memcpy(sp->out->tts_values, row, key_bytes);
+		memset(sp->out->tts_isnull, 0, keys * sizeof(bool));
+		return (const char *) row + key_bytes + VARHDRSZ;
+	}
+	if (!sift_bsort_get_slot(sp->ts, true, sp->out))
+		return NULL;
+	slot_getallattrs(sp->out);
+	return VARDATA_ANY(DatumGetByteaPP(sp->out->tts_values[keys + 1]));
+}
+
 uint16
 sift_win_spill_read(SiftWinSpill *sp, uint16 m, SiftWinSpillOut *out)
 {
 	uint16		i = 0;
+	const char *payload;
 
-	while (i < m && tuplesort_gettupleslot(sp->ts, true, false, sp->out, NULL))
+	while (i < m && (payload = next_payload(sp)) != NULL)
 	{
-		slot_getallattrs(sp->out);
 		count_changes(sp, i, out);
-		decode_row(sp, DatumGetByteaPP(sp->out->tts_values[2 * sp->spec.n_ord + 1]), i, out);
+		decode_row(sp, payload, i, out);
 		i++;
 	}
 	return i;
@@ -566,6 +630,6 @@ sift_win_spill_end(SiftWinSpill *sp)
 {
 	ExecDropSingleTupleTableSlot(sp->in);
 	ExecDropSingleTupleTableSlot(sp->out);
-	tuplesort_end(sp->ts);
+	sift_bsort_end(sp->ts);
 	MemoryContextDelete(sp->cx);
 }

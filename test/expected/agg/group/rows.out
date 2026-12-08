@@ -27,7 +27,7 @@ BEGIN
 	n := jsonb_path_query_first(j, '$.** ? (@."Custom Plan Provider" like_regex "^Sift (Aggregate|Ordered Scan|Streaming Aggregate|Two-Level Aggregate|Top-N|Window|Distinct On|Join Filter|Hash Join|As-Of Join|Join Key Aggregate|Scope Scan|Scope Summary)$")');
 	scan := CASE WHEN n IS NULL THEN 'normal' ELSE 'SiftAgg' END;
 	groups_within_factor := (n ->> 'Actual Rows')::numeric BETWEEN (n ->> 'Plan Rows')::numeric / 64 AND 64 * (n ->> 'Plan Rows')::numeric;
-	aggregate_runs := (SELECT max((x ->> 'Actual Loops')::numeric) FROM jsonb_path_query(j, '$.** ? (@."Node Type" == "Aggregate")') x);
+	aggregate_runs := (SELECT max((x ->> 'Actual Loops')::numeric) FROM jsonb_path_query(j, '$.** ? (@."Node Type" == "Aggregate" || @."Custom Plan Provider" == "Sift Batch Aggregate")') x);
 	plan_above := CASE WHEN j::text LIKE '%"Node Type": "Materialize"%' THEN 'materialized' ELSE 'rescanned' END;
 	RETURN NEXT;
 END $$;

@@ -206,6 +206,7 @@ sift_agg_par_shape_fill(SiftAggParShape *sh, const SiftAggSpec *spec, SiftAggPar
 		.radix_nparts = radix_nparts,
 		.plain_slot_bytes = (uint32) (sizeof(SiftAggRecHdr) + (Size) Max(spec->naggs, 1) * sizeof(AggAcc)),
 		.lookup_bytes = lookup_bytes,
+		.mem_budget = get_hash_memory_limit(),
 	};
 }
 
@@ -235,7 +236,7 @@ chunk_budget(const SiftAggParNode *pn, int nparticipants, uint32 radix_nparts)
 	else
 		bytes = rows * (sizeof(SiftAggDistRec) + 8 * (spec->nkeys + 2)) + group_recs * rec_size;
 	bytes = bytes * (groups >= SIFT_PAR_POOL_BIG_GROUPS ? SIFT_PAR_POOL_BIG : SIFT_PAR_POOL_SAFETY) + (double) radix_nparts * SIFT_RADIX_CHUNK_SIZE;
-	return Min(Min((double) get_hash_memory_limit(), (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
+	return Min(Min((double) get_hash_memory_limit() * 0.50, (double) SIFT_RADIX_DSM_POOL_MAX_BYTES), bytes);
 }
 
 static void
@@ -321,9 +322,10 @@ estimate_shape(SiftAggParNode *pn, ParallelContext *pcxt, Size lookup_bytes)
 	}
 	const SiftAggParStrategy strategy = (SiftAggParStrategy) spec->par_strategy;
 	const uint32 radix_nparts = sift_agg_par_radix_parts(strategy, pcxt->nworkers);
+	const int	npart = Max(pcxt->nworkers + (parallel_leader_participation ? 1 : 0), 1);
 
 	sift_agg_par_shape_fill(&pn->shape, spec, strategy, pcxt->nworkers, pn->plan.nrefs, pn->plan.ref_bytes,
-							pn->nsources, pn->plan.nstaged, chunk_budget(pn, pcxt->nworkers + 1, radix_nparts), lookup_bytes);
+							pn->nsources, pn->plan.nstaged, chunk_budget(pn, npart, radix_nparts), lookup_bytes);
 	return sift_agg_par_dsm_size(&pn->shape);
 }
 

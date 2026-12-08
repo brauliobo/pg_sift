@@ -241,7 +241,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 				memset(cnt, 0, ng * sizeof(int64));
 				sift_aggk->count_gid(cnt, gid_by_row, g->sel, n);
 				for (uint32 bg = 0; bg < ng; bg++)
-					((AggAcc *) (sift_ht_ext(&set->ht, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt[bg];
+					((AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt[bg];
 				continue;
 			}
 			for (uint16 k = 0; k < n; k++)
@@ -258,7 +258,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 			if (a->kind == SAGG_COUNT_STAR || a->kind == SAGG_COUNT)
 			{
 				for (uint32 bg = 0; bg < ng; bg++)
-					((AggAcc *) (sift_ht_ext(&set->ht, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt[bg];
+					((AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off))->n += cnt[bg];
 			}
 			else if (a->kind == SAGG_SUM || a->kind == SAGG_AVG)
 			{
@@ -271,7 +271,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 					for (uint32 bg = 0; bg < ng; bg++)
 						if (cnt[bg] > 0)
 						{
-							AggAcc	   *acc = (AggAcc *) (sift_ht_ext(&set->ht, (SiftAggSlot64 *) uniq[bg]) + off);
+							AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 							SiftI128	s = acc_i128(acc);
 
 							sift_i128_add(&s, sift_i128_of_i64(sum64[bg]));
@@ -288,7 +288,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 					for (uint32 bg = 0; bg < ng; bg++)
 						if (cnt[bg] > 0)
 						{
-							AggAcc	   *acc = (AggAcc *) (sift_ht_ext(&set->ht, (SiftAggSlot64 *) uniq[bg]) + off);
+							AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 							SiftI128	s = acc_i128(acc);
 
 							sift_i128_add(&s, sum128[bg]);
@@ -312,7 +312,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 				for (uint32 bg = 0; bg < ng; bg++)
 					if (cnt[bg] > 0)
 					{
-						AggAcc	   *acc = (AggAcc *) (sift_ht_ext(&set->ht, (SiftAggSlot64 *) uniq[bg]) + off);
+						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 						const double cand = is_min ? fmn[bg] : fmx[bg];
 
 						if (acc->n == 0 || (is_min ? sift_f8_cmp(cand, acc_f64(acc)) < 0 : sift_f8_cmp(cand, acc_f64(acc)) > 0))
@@ -335,7 +335,7 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 				for (uint32 bg = 0; bg < ng; bg++)
 					if (cnt[bg] > 0)
 					{
-						AggAcc	   *acc = (AggAcc *) (sift_ht_ext(&set->ht, (SiftAggSlot64 *) uniq[bg]) + off);
+						AggAcc	   *acc = (AggAcc *) (agg_set_ext(set, (SiftAggSlot64 *) uniq[bg]) + off);
 						const int64 cand = is_min ? imn[bg] : imx[bg];
 
 						if (acc->n == 0 || (is_min ? cand < (int64) acc->v0 : cand > (int64) acc->v0))
@@ -348,18 +348,18 @@ group_gid_fold_slice(SiftAggGroup *g, AggSet *set, uint16 n, SiftVec *const *arg
 		if (a->kind == SAGG_COUNT_STAR && a->fclause == 0)
 		{
 			for (uint16 k = 0; k < n; k++)
-				((AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + off))->n++;
+				((AggAcc *) (agg_set_ext(set, g->slots[k]) + off))->n++;
 			continue;
 		}
 		if (group_is_gen(a))
 		{
 			for (uint16 k = 0; k < n; k++)
 				if (group_row_takes(g, a, g->sel[k]))
-					agg_gen_fold(g->gen, j, (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + off), argvec, g->sel[k]);
+					agg_gen_fold(g->gen, j, (AggAcc *) (agg_set_ext(set, g->slots[k]) + off), argvec, g->sel[k]);
 			continue;
 		}
 		for (uint16 k = 0; k < n; k++)
 			if (group_row_takes(g, a, g->sel[k]))
-				fold_row(g, a, (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + off), v, argvec[g->spec->naggs + j], g->sel[k]);
+				fold_row(g, a, (AggAcc *) (agg_set_ext(set, g->slots[k]) + off), v, argvec[g->spec->naggs + j], g->sel[k]);
 	}
 }

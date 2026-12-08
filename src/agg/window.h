@@ -33,6 +33,7 @@
 
 #define SIFT_WIN_MAX_OFFSET		4096
 #define SIFT_WIN_NO_LIMIT		UINT64_MAX
+#define SIFT_WIN_FRAME_UNBOUNDED	INT32_MIN
 
 typedef enum SiftWinFuncKind
 {
@@ -131,6 +132,9 @@ typedef struct SiftWinFuncSpec
 	SiftWinFuncKind kind;
 	SiftVecType arg_type;		/* vector type of the argument column; unused by ranks, COUNT(*), PERCENT_RANK, CUME_DIST */
 	bool		range_frame;	/* COUNT .. MAX: RANGE (the default with an ORDER BY) and not ROWS; needs n_ord > 0 */
+	bool		rows_frame;		/* FIRST_VALUE, COUNT .. MAX: bounded/custom ROWS BETWEEN frame_start AND frame_end */
+	int32		frame_start;	/* SIFT_WIN_FRAME_UNBOUNDED or signed offset (-N PRECEDING, 0 CURRENT ROW, +N FOLLOWING) */
+	int32		frame_end;		/* signed offset (-M PRECEDING, 0 CURRENT ROW, +M FOLLOWING) */
 	uint32		offset;			/* LAG, LEAD: the offset (1 where the SQL has none), 0 .. SIFT_WIN_MAX_OFFSET */
 	bool		has_default;	/* LAG, LEAD: default_val is the value of a row outside the partition, NULL otherwise */
 	SiftWinVal	default_val;

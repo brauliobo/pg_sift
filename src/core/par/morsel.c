@@ -180,18 +180,24 @@ enum
 	RING_FAILED
 };
 
-/* The items made by the leader and taken by the threads: all counters and states are under mu (an item is a granule of 8192 rows: a few thousand a second, not a hot lock) */
+/*
+ * Lock-free MorselRing: leader publishes via atomic release, helpers claim via lock-free CAS
+ * and mark completion via atomic release; mutex/condvar are only entered when actually sleeping
+ * on an empty or full ring, eliminating thread-0 per-item mutex contention.
+ */
 typedef struct MorselRing
 {
 	pthread_mutex_t mu;
 	pthread_cond_t cv_work;
 	pthread_cond_t cv_reclaim;
 	uint32		slots;
-	uint32		published;		/* the items made */
-	uint32		claimed;		/* the items a thread has taken */
-	uint32		released;		/* the items whose slot is free again */
-	bool		eof;
-	uint8		state[SIFT_PAR_RING_MAX];
+	atomic_uint published pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	atomic_uint claimed pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	atomic_uint released pg_attribute_aligned(PG_CACHE_LINE_SIZE);
+	atomic_bool eof;
+	atomic_uint helpers_waiting;
+	atomic_bool leader_waiting;
+	atomic_uchar state[SIFT_PAR_RING_MAX];
 } MorselRing;
 
 typedef struct SiftParRun
@@ -288,144 +294,177 @@ ring_settle_item(SiftParRun *r, uint32 item, bool replay)
 	r->ops->release_slot(r->ctx, item);
 }
 
-/* A helper thread: takes the items as they are made, until the leader says there are no more */
+/* Lock-free claim of the next published ring item; returns false if none currently available */
+static inline bool
+ring_try_claim(MorselRing *g, uint32 *item_out)
+{
+	uint32		c = atomic_load_explicit(&g->claimed, memory_order_relaxed);
+
+	for (;;)
+	{
+		const uint32 pub = atomic_load_explicit(&g->published, memory_order_acquire);
+
+		if (c >= pub)
+			return false;
+		if (atomic_compare_exchange_weak_explicit(&g->claimed, &c, c + 1,
+												  memory_order_acq_rel, memory_order_relaxed))
+		{
+			*item_out = c;
+			return true;
+		}
+	}
+}
+
+/* A helper thread: claims items lock-free until EOF, sleeping on cv_work only when ring is empty */
 static void
 ring_helper(SiftParRun *r, int t)
 {
 	MorselRing *g = &r->ring;
 
-	pthread_mutex_lock(&g->mu);
 	while (!halted(r))
 	{
-		if (g->claimed < g->published)
+		const bool eof = atomic_load_explicit(&g->eof, memory_order_acquire);
+		uint32 item;
+
+		if (ring_try_claim(g, &item))
 		{
-			const uint32 item = g->claimed++;
-			uint8		st;
+			const uint8 st = ring_item(r, t, item);
 
-			pthread_mutex_unlock(&g->mu);
-			st = ring_item(r, t, item);
-			pthread_mutex_lock(&g->mu);
-			g->state[item % g->slots] = st;
-			pthread_cond_signal(&g->cv_reclaim);
+			atomic_store_explicit(&g->state[item % g->slots], st, memory_order_seq_cst);
+			if (atomic_load_explicit(&g->leader_waiting, memory_order_seq_cst))
+			{
+				pthread_mutex_lock(&g->mu);
+				pthread_cond_signal(&g->cv_reclaim);
+				pthread_mutex_unlock(&g->mu);
+			}
+			continue;
 		}
-		else if (g->eof)
+		if (eof)
 			break;
-		else
+		pthread_mutex_lock(&g->mu);
+		atomic_fetch_add_explicit(&g->helpers_waiting, 1, memory_order_seq_cst);
+		while (!halted(r) && !atomic_load_explicit(&g->eof, memory_order_acquire) &&
+			   atomic_load_explicit(&g->claimed, memory_order_acquire) >= atomic_load_explicit(&g->published, memory_order_seq_cst))
 			pthread_cond_wait(&g->cv_work, &g->mu);
+		atomic_fetch_sub_explicit(&g->helpers_waiting, 1, memory_order_seq_cst);
+		pthread_mutex_unlock(&g->mu);
 	}
-	pthread_mutex_unlock(&g->mu);
 }
 
-/* Whether the item at the head of the ring is settled by its thread, so that its slot can be passed on (the lock is held) */
-static bool
-ring_head_settled(const MorselRing *g)
-{
-	return g->released < g->published && g->state[g->released % g->slots] != RING_RUN && g->state[g->released % g->slots] != RING_FAILED;
-}
-
-/* The slots at the head of the ring whose items are done, passed on in the order of the items (the lock is held on entry and on return) */
+/* Reclaim completed items at the head of the ring lock-free (called only by thread 0) */
 static void
 ring_reclaim(SiftParRun *r)
 {
-	MorselRing *g = &r->ring;
+	MorselRing   *g = &r->ring;
+	uint32		rel = atomic_load_explicit(&g->released, memory_order_relaxed);
+	const uint32 pub = atomic_load_explicit(&g->published, memory_order_relaxed);
 
-	while (ring_head_settled(g))
+	while (rel < pub)
 	{
-		const uint32 item = g->released;
-		const uint8 st = g->state[item % g->slots];
+		const uint8 st = atomic_load_explicit(&g->state[rel % g->slots], memory_order_acquire);
 
-		pthread_mutex_unlock(&g->mu);
-		ring_settle_item(r, item, st == RING_REPLAY);
-		pthread_mutex_lock(&g->mu);
-		g->released++;
+		if (st == RING_RUN || st == RING_FAILED)
+			break;
+		ring_settle_item(r, rel, st == RING_REPLAY);
+		rel++;
+		atomic_store_explicit(&g->released, rel, memory_order_release);
 	}
 }
 
-/* The operator's say on making another item, asked without the lock of the ring: what it does may leave by an error, and the threads are stopped through that lock then (the lock is held on entry and on return) */
 static bool
 ring_may_feed(SiftParRun *r)
 {
-	MorselRing *g = &r->ring;
-	bool		may;
-
-	if (r->ops->may_feed == NULL)
-		return true;
-	pthread_mutex_unlock(&g->mu);
-	may = r->ops->may_feed(r->ctx);
-	pthread_mutex_lock(&g->mu);
-	return may;
+	return r->ops->may_feed == NULL || r->ops->may_feed(r->ctx);
 }
 
-/* The leader waits for a thread to settle an item, and takes the interrupts meanwhile: a cancel is a flag the backend sets, it wakes nobody (the lock is held on entry and on return) */
+/* Leader waits only when ring is full or draining; checks interrupts periodically */
 static void
-ring_wait(MorselRing *g)
+ring_wait(SiftParRun *r)
 {
-	#ifdef __APPLE__
-	struct timespec delay = {.tv_nsec = RING_POLL_NS};
+	MorselRing   *g = &r->ring;
 
-	pthread_cond_timedwait_relative_np(&g->cv_reclaim, &g->mu, &delay);
-#else
-	struct timespec until;
-
-	clock_gettime(CLOCK_MONOTONIC, &until);
-	until.tv_nsec += RING_POLL_NS;
-	until.tv_sec += until.tv_nsec / 1000000000;
-	until.tv_nsec %= 1000000000;
-	pthread_cond_timedwait(&g->cv_reclaim, &g->mu, &until);
-#endif
-	if (InterruptPending)
+	pthread_mutex_lock(&g->mu);
+	atomic_store_explicit(&g->leader_waiting, true, memory_order_seq_cst);
 	{
-		pthread_mutex_unlock(&g->mu);
-		CHECK_FOR_INTERRUPTS();
-		pthread_mutex_lock(&g->mu);
+		const uint32 rel = atomic_load_explicit(&g->released, memory_order_relaxed);
+		const uint32 pub = atomic_load_explicit(&g->published, memory_order_relaxed);
+		const bool	ready = rel < pub && atomic_load_explicit(&g->state[rel % g->slots], memory_order_seq_cst) != RING_RUN;
+
+		if (!halted(r) && !ready)
+		{
+#ifdef __APPLE__
+			struct timespec delay = {.tv_nsec = RING_POLL_NS};
+
+			pthread_cond_timedwait_relative_np(&g->cv_reclaim, &g->mu, &delay);
+#else
+			struct timespec until;
+
+			clock_gettime(CLOCK_MONOTONIC, &until);
+			until.tv_nsec += RING_POLL_NS;
+			until.tv_sec += until.tv_nsec / 1000000000;
+			until.tv_nsec %= 1000000000;
+			pthread_cond_timedwait(&g->cv_reclaim, &g->mu, &until);
+#endif
+		}
 	}
+	atomic_store_explicit(&g->leader_waiting, false, memory_order_relaxed);
+	pthread_mutex_unlock(&g->mu);
+	if (InterruptPending)
+		CHECK_FOR_INTERRUPTS();
 }
 
-/*
- * Thread 0: makes the items while there is room, takes one when the ring is full, passes the slots on; never waits while it has something to do. may_feed and feed_slot run without the lock, so
- * a helper may settle the head and signal meanwhile: the leader waits only when the head is still unsettled under the lock it waits with.
- */
+/* Thread 0: feeds lock-free, helps lock-free when full, reclaims lock-free */
 static void
 ring_leader(SiftParRun *r)
 {
 	MorselRing *g = &r->ring;
 
-	pthread_mutex_lock(&g->mu);
 	while (!halted(r))
 	{
+		uint32		pub,
+					rel,
+					item;
+
 		ring_reclaim(r);
-		if (!g->eof && g->published - g->released < g->slots && ring_may_feed(r))
+		pub = atomic_load_explicit(&g->published, memory_order_relaxed);
+		rel = atomic_load_explicit(&g->released, memory_order_relaxed);
+		if (!atomic_load_explicit(&g->eof, memory_order_relaxed) && pub - rel < g->slots && ring_may_feed(r))
 		{
 			bool		made;
 
-			pthread_mutex_unlock(&g->mu);
 			CHECK_FOR_INTERRUPTS();
-			made = r->ops->feed_slot(r->ctx, g->published);
-			pthread_mutex_lock(&g->mu);
-			g->state[g->published % g->slots] = RING_RUN;
-			g->published += made;
-			g->eof = !made;
+			made = r->ops->feed_slot(r->ctx, pub);
 			if (made)
-				pthread_cond_signal(&g->cv_work);
+			{
+				atomic_store_explicit(&g->state[pub % g->slots], RING_RUN, memory_order_relaxed);
+				/* Publishing and entering the wait must see one another even without a mutex on the fast path. */
+				atomic_store_explicit(&g->published, pub + 1, memory_order_seq_cst);
+				if (atomic_load_explicit(&g->helpers_waiting, memory_order_seq_cst) > 0)
+				{
+					pthread_mutex_lock(&g->mu);
+					pthread_cond_signal(&g->cv_work);
+					pthread_mutex_unlock(&g->mu);
+				}
+			}
 			else
+			{
+				atomic_store_explicit(&g->eof, true, memory_order_release);
+				pthread_mutex_lock(&g->mu);
 				pthread_cond_broadcast(&g->cv_work);
+				pthread_mutex_unlock(&g->mu);
+			}
 		}
-		else if (g->claimed < g->published)
+		else if (ring_try_claim(g, &item))
 		{
-			const uint32 item = g->claimed++;
-			uint8		st;
+			const uint8 st = ring_item(r, 0, item);
 
-			pthread_mutex_unlock(&g->mu);
-			st = ring_item(r, 0, item);
-			pthread_mutex_lock(&g->mu);
-			g->state[item % g->slots] = st;
+			atomic_store_explicit(&g->state[item % g->slots], st, memory_order_release);
 		}
-		else if (g->eof && g->released == g->published)
+		else if (atomic_load_explicit(&g->eof, memory_order_relaxed) && rel == pub)
 			break;
-		else if (!ring_head_settled(g) && !halted(r))
-			ring_wait(g);
+		else
+			ring_wait(r);
 	}
-	pthread_mutex_unlock(&g->mu);
 }
 
 /* One thread: the leader makes an item, runs it, passes its slot on */
@@ -440,12 +479,12 @@ ring_inline(SiftParRun *r)
 		if (!r->ops->feed_slot(r->ctx, item))
 			break;
 		st = ring_item(r, 0, item);
-		r->ring.published = item + 1;
-		r->ring.state[item % r->ring.slots] = st;
+		atomic_store_explicit(&r->ring.published, item + 1, memory_order_relaxed);
+		atomic_store_explicit(&r->ring.state[item % r->ring.slots], st, memory_order_relaxed);
 		if (st == RING_FAILED)
 			break;
 		ring_settle_item(r, item, st == RING_REPLAY);
-		r->ring.released = item + 1;
+		atomic_store_explicit(&r->ring.released, item + 1, memory_order_relaxed);
 	}
 }
 
@@ -464,12 +503,15 @@ phase1_ring(SiftParRun *r, int t)
 static void
 ring_close(SiftParRun *r, bool replay)
 {
-	MorselRing *g = &r->ring;
+	MorselRing   *g = &r->ring;
+	uint32		rel = atomic_load_explicit(&g->released, memory_order_relaxed);
+	const uint32 pub = atomic_load_explicit(&g->published, memory_order_relaxed);
 
 	if (r->ops->release_emits && (!r->completed || sift_errlatch_peek(&r->lt)))
 		return;
-	for (; g->released < g->published; g->released++)
-		ring_settle_item(r, g->released, replay && g->state[g->released % g->slots] != RING_DONE);
+	for (; rel < pub; rel++)
+		ring_settle_item(r, rel, replay && atomic_load_explicit(&g->state[rel % g->slots], memory_order_relaxed) != RING_DONE);
+	atomic_store_explicit(&g->released, rel, memory_order_relaxed);
 }
 
 static void
@@ -609,6 +651,14 @@ sift_par_run(const SiftParCfg *cfg, const SiftParOps *ops, void *ctx, SiftParAre
 		Assert(ops->feed_slot != NULL && ops->release_slot != NULL && cfg->ring_slots <= SIFT_PAR_RING_MAX);
 		r.ring.slots = cfg->ring_slots > 0 ? cfg->ring_slots : Min(2 * cfg->nthreads, SIFT_PAR_RING_MAX);
 		pthread_mutex_init(&r.ring.mu, NULL);
+		atomic_init(&r.ring.published, 0);
+		atomic_init(&r.ring.claimed, 0);
+		atomic_init(&r.ring.released, 0);
+		atomic_init(&r.ring.eof, false);
+		atomic_init(&r.ring.helpers_waiting, 0);
+		atomic_init(&r.ring.leader_waiting, false);
+		for (uint32 item = 0; item < r.ring.slots; item++)
+			atomic_init(&r.ring.state[item], RING_RUN);
 		pthread_cond_init(&r.ring.cv_work, NULL);
 #ifdef __APPLE__
 		pthread_cond_init(&r.ring.cv_reclaim, NULL);

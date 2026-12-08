@@ -54,7 +54,7 @@ group_table_only(SiftAggGroup *g, AggSet *set)
 	set->ht.lock_at = 0;
 	group_compact_flush(g, set);
 	set->cmp_off = true;
-	if (set->ht.count == 0 && !g->spilled)
+	if (set->tlht == NULL && set->ht.count == 0 && !g->spilled)
 		group_presize_set(g, set);
 }
 
@@ -104,7 +104,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 	for (uint16 off = 0; off < n;)
 	{
 		const uint16 chunk = Min(row_cap, (uint16) (n - off));
-		const uint64 ht_bytes = sift_ht_bytes(&set->ht);
+		const uint64 ht_bytes = agg_set_bytes(set);
 		const bool	was_near = set->ht.count + row_cap > set->ht.grow_at;
 
 		if (g->spilled && set->ht.count + chunk > set->ht.grow_at)
@@ -126,7 +126,7 @@ cells_into_set(SiftAggGroup *g, AggSet *set, const SiftBatchSel *bs, SiftVec *co
 				const uint16 r = g->sel[k];
 
 				if ((take[r >> 6] >> (r & 63)) & 1)
-					group_merge_acc(g, a, (AggAcc *) (sift_ht_ext(&set->ht, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
+					group_merge_acc(g, a, (AggAcc *) (agg_set_ext(set, g->slots[k]) + g->off[j]), &acc[r * naggs + j]);
 			}
 		}
 		off += chunk;
@@ -250,7 +250,7 @@ sift_agg_group_update_dist_cells(SiftAggGroup *g, int agg, const SiftBatchSel *b
 			for (uint16 off = 0; off < n;)
 			{
 				const uint16 chunk = Min(row_cap, (uint16) (n - off));
-				const uint64 ht_bytes = sift_ht_bytes(&set->ht);
+				const uint64 ht_bytes = agg_set_bytes(set);
 				const bool	was_near = set->ht.count + row_cap > set->ht.grow_at;
 
 				if (g->spilled && set->ht.count + chunk > set->ht.grow_at)

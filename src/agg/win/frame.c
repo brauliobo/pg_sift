@@ -170,21 +170,9 @@ sift_win_frame_free(SiftWinFrameBuf *fb)
 }
 
 bool
-sift_win_frame_has_rows(const SiftWinFrameBuf *fb)
-{
-	return fb != NULL && fb->nrows > 0;
-}
-
-bool
 sift_win_frame_draining(const SiftWinFrameBuf *fb)
 {
 	return fb != NULL && fb->finished && fb->emit_pos < fb->nrows;
-}
-
-uint64
-sift_win_frame_pending(const SiftWinFrameBuf *fb)
-{
-	return fb == NULL ? 0 : fb->nrows;
 }
 
 static inline int64
@@ -516,6 +504,14 @@ effective_frame(const SiftWindowSpec *spec, const SiftWinFuncSpec *fn)
 {
 	if (spec->has_frame)
 		return spec->frame;
+	if (fn->rows_frame)
+		return (SiftWinFrame) {
+			.mode = SWIN_FRAME_ROWS,
+			.start_kind = fn->frame_start < 0 ? SWIN_BND_OFFSET_PRECEDING : SWIN_BND_OFFSET_FOLLOWING,
+			.end_kind = fn->frame_end < 0 ? SWIN_BND_OFFSET_PRECEDING : SWIN_BND_OFFSET_FOLLOWING,
+			.start_off = abs(fn->frame_start),
+			.end_off = abs(fn->frame_end),
+		};
 	return (SiftWinFrame) {
 		.mode = fn->range_frame ? SWIN_FRAME_RANGE : SWIN_FRAME_ROWS,
 		.start_kind = SWIN_BND_UNBOUNDED_PRECEDING,

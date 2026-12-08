@@ -76,6 +76,7 @@ typedef struct AggGenAgg
 	bool		hyp;			/* hypothetical-set: the arguments are the sort columns and every row counts, NULLs included */
 	bool		distinct;
 	bool		sorted;			/* the inputs of a group go through the tuplesort first: DISTINCT, ORDER BY, WITHIN GROUP */
+	bool		hll_vec;		/* vectorized sift.approx_count_distinct fast path (agg/approx.c) */
 	ExprContext *cx;			/* the states live in its per-tuple memory */
 	AggStatePerTransData pertrans;
 	AggStatePerAggData peragg;
@@ -171,5 +172,10 @@ extern void agg_gen_call_context(AggGen *gen, AggGenAgg *ga, bool final);
 extern void agg_gen_advance(AggGen *gen, AggGenAgg *ga, AggAcc *acc, const Datum *args, const bool *nulls);
 extern void agg_gen_keep_result(AggGen *gen, AggGenAgg *ga, AggAcc *acc, Datum value, bool isnull);
 extern void agg_gen_final(AggGen *gen, AggGenAgg *ga, AggAcc *acc);
+
+/* vectorized HLL fast path (agg/approx.c) */
+extern bool sift_approx_vec_ok(const AggGenAgg *ga);
+extern void sift_approx_fold_vec_row(AggGenAgg *ga, AggAcc *acc, const SiftVec *v, uint16 r);
+extern void sift_approx_fold_vec_plain(AggGenAgg *ga, AggAcc *acc, const SiftVec *v, const uint64 *mk, uint16 n);
 
 #endif							/* SIFT_AGG_GEN_GEN_H */

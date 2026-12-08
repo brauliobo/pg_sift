@@ -41,7 +41,7 @@ sift_agg_par_choose_strategy(const SiftAggParInput *in, int *nworkers, const cha
 		*why = workers < 1 ? "it reads too few granules to share with workers" : "the cost model expects the workers to take longer than one process";
 		return SAGG_P_SERIAL;
 	}
-	*nworkers = Min(w, workers);
+	*nworkers = Min(Min(w, workers), SIFT_RADIX_MAX_WORKERS - 1);
 	if (in->has_distinct)
 		return in->nkeys == 0 ? SAGG_P_RADIX_UNGROUPED_DIST : SAGG_P_RADIX_GROUPED;
 	ring_bytes = in->est_groups * (double) *nworkers * in->state_bytes;

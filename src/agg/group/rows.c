@@ -405,7 +405,7 @@ rows_only(const SiftAggSpec *spec, bool row_order)
 bool
 group_rows_cheaper(const SiftAggGroup *g)
 {
-	bool		slots = g->gen == NULL && g->gkeys == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0;
+	bool		slots = g->gen == NULL && g->gkeys == NULL && !(g->may_overflow && group_states_spill(g)) && g->ndist == 0 && !g->spilled && g->fold < 0 && g->set[0].tlht == NULL;
 	bool		row_order = false;
 
 	for (int j = 0; slots && j < g->spec->naggs; j++)

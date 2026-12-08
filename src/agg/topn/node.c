@@ -15,7 +15,6 @@
 #include "optimizer/optimizer.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
-#include "utils/tuplesort.h"
 #include "agg/test_gucs.h"
 
 #include "agg/agg.h"
@@ -25,6 +24,7 @@
 #include "agg/gpu.h"
 #include "agg/explain.h"
 #include "agg/topn/rows.h"
+#include "agg/order/bsort.h"
 #include "agg/topn/topn.h"
 #include "core/errctx.h"
 #include "core/explain.h"
@@ -86,7 +86,7 @@ typedef struct TopNState
 	ExprState  *offset;			/* the OFFSET the node skips itself (skips_offset), evaluated at each run */
 	SiftAggGpu	gpu;
 	bool		ran;
-	Tuplesortstate *sort;		/* the run that sorted its rows */
+	SiftBlockSort *sort;		/* the run that sorted its rows */
 	TupleTableSlot *sorted;
 	int64		ties_at;		/* WITH TIES: offset + limit, the rows given before only ties of the last follow (-1: no ties) */
 	int64		given;
@@ -130,7 +130,7 @@ topn_release(TopNState *st)
 	}
 	if (st->sort != NULL)
 	{
-		tuplesort_end(st->sort);
+		sift_bsort_end(st->sort);
 		ExecDropSingleTupleTableSlot(st->sort_in);
 		ExecDropSingleTupleTableSlot(st->sorted);
 		ExecDropSingleTupleTableSlot(st->last);
@@ -306,8 +306,8 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 	if (st->npayload > 0)
 		TupleDescInitEntry(desc, spec->nkeys + 1, NULL, INT8OID, -1, 0);
 	sift_tupdesc_finalize(desc);
-	st->sort = tuplesort_begin_heap(desc, spec->nkeys, keys, (Oid *) spec->sortop, (Oid *) spec->collation, nullsfirst,
-									work_mem, NULL, TUPLESORT_ALLOWBOUNDED | TUPLESORT_RANDOMACCESS);
+	st->sort = sift_bsort_begin_tuple(st->cx, desc, spec->nkeys, keys, (Oid *) spec->sortop, (Oid *) spec->collation, nullsfirst,
+                                            (uint64) work_mem * 1024, -1, false);
 	st->sort_in = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	st->sorted = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
 	st->last = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
@@ -319,7 +319,7 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 		if (spec->with_ties)
 			st->ties_at = limit == 0 ? 0 : bound;
 		else if (bound >= 0 && bound <= INT_MAX)
-			tuplesort_set_bound(st->sort, bound);
+			sift_bsort_set_bound(st->sort, bound);
 	}
 	while (st->sort_src->next(st->sort_src, &b))
 	{
@@ -341,10 +341,10 @@ topn_sort_rows(TopNState *st, EState *estate, const SiftAggInput *in, const Sift
 					input->tts_values[spec->nkeys] = Int64GetDatum((int64) b.tag[r]);
 					input->tts_isnull[spec->nkeys] = false;
 				}
-				tuplesort_puttupleslot(st->sort, ExecStoreVirtualTuple(input));
+				sift_bsort_put_slot(st->sort, ExecStoreVirtualTuple(input));
 			}
 	}
-	tuplesort_performsort(st->sort);
+	sift_bsort_finish(st->sort);
 }
 
 /* the row of the sort ties with the last row given: equal in every sort key, NULL equal to NULL */
@@ -373,7 +373,7 @@ topn_sorted_next(TopNState *st, TupleTableSlot *slot)
 	const int	nkeys = st->spec->nkeys;
 	bool		isnull;
 
-	if (st->ties_at == 0 || !tuplesort_gettupleslot(st->sort, true, false, st->sorted, NULL) ||
+	if (st->ties_at == 0 || !sift_bsort_get_slot(st->sort, true, st->sorted) ||
 		(st->ties_at >= 0 && st->given >= st->ties_at && !topn_tie(st)))
 		return NULL;
 	if (++st->given == st->ties_at)
@@ -420,7 +420,7 @@ topn_rewind(TopNState *st)
 {
 	st->given = st->skip;
 	if (st->sort != NULL)
-		tuplesort_skiptuples(st->sort, st->skip, true);
+		sift_bsort_skip(st->sort, st->skip);
 	else
 		sift_tourn_rewind(st->tourn, (uint64) st->skip);
 }
@@ -512,7 +512,7 @@ topn_rescan(CustomScanState *node)
 	if (node->ss.ps.chgParam != NULL)
 		topn_release(st);
 	if (st->sort != NULL)
-		tuplesort_rescan(st->sort);
+		sift_bsort_rescan(st->sort);
 	if (st->ran)
 		topn_rewind(st);
 	sift_cscan_rescan(node);

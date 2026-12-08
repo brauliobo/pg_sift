@@ -3,6 +3,8 @@
  */
 #include "postgres.h"
 
+#include <math.h>
+
 #include "access/htup_details.h"
 #include "catalog/pg_operator.h"
 #include "catalog/pg_type.h"
@@ -11,24 +13,47 @@
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
 #include "parser/parse_agg.h"
+#include "storage/buffile.h"
 #include "utils/datum.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
-#include "utils/tuplesort.h"
 
 #include "core/compat.h"
 #include "agg/gen/sort.h"
+#include "agg/order/bsort.h"
 #include "agg/order/cut.h"
+#include "agg/osa/tdigest.h"
 #include "agg/pct.h"
+
+typedef struct PctF8Rec
+{
+	uint32		sid;
+	uint32		pad;
+	double		val;
+} PctF8Rec;
 
 struct AggGenSort
 {
 	AggGenAgg   *ga;
 	bool		weighted;
-	bool		pct;
+	bool		pct_cont;
+	bool		pct_disc;
+	bool		pct_desc;
+	bool		raw_f8;			/* parallel raw columnar block sort over PctF8Rec (zero tuple boxing) */
+	bool		td_active;		/* T-Digest bracketed exact selection for raw_f8 quantiles */
 	double		fraction;
 	int			base;
-	Tuplesortstate *ts;
+	uint64		mem_bytes;
+	uint32		td_cap;
+	uint32		td_max;
+	SiftTDigest *td;
+	bool	   *td_init;
+	PctF8Rec   *raw_buf;
+	uint32		raw_n;
+	uint32		raw_cap;
+	BufFile    *raw_file;
+	uint64		raw_file_n;
+	SiftBlockSort *ts;
 	TupleTableSlot *put;
 	TupleTableSlot *get;
 	int		   *vcol;			/* the column of the tuple, after the group number, that holds argument k; -1: a constant */
@@ -45,6 +70,45 @@ struct AggGenSort
 	MemoryContext pcx;
 	MemoryContext tcx;
 };
+
+static inline int
+f8_cmp_pure(double a, double b)
+{
+	if (isnan(a))
+		return isnan(b) ? 0 : 1;
+	if (isnan(b))
+		return -1;
+	return a > b ? 1 : (a < b ? -1 : 0);
+}
+
+static int
+cmp_pct_rec_asc(const void *a, const void *b)
+{
+	const PctF8Rec *ra = (const PctF8Rec *) a;
+	const PctF8Rec *rb = (const PctF8Rec *) b;
+
+	if (ra->sid != rb->sid)
+		return ra->sid < rb->sid ? -1 : 1;
+	return f8_cmp_pure(ra->val, rb->val);
+}
+
+static int
+cmp_pct_f8(const uint8 *pa, uint32 la, uint64 ak0, const uint8 *pb, uint32 lb, uint64 bk0, void *arg)
+{
+	const bool	desc = *(const bool *) arg;
+	double		va,
+				vb;
+	int			c;
+
+	(void) la;
+	(void) lb;
+	if (ak0 != bk0)
+		return ak0 < bk0 ? -1 : 1;
+	memcpy(&va, pa + offsetof(PctF8Rec, val), sizeof(va));
+	memcpy(&vb, pb + offsetof(PctF8Rec, val), sizeof(vb));
+	c = f8_cmp_pure(va, vb);
+	return desc ? -c : c;
+}
 
 static int
 argument_index(const Aggref *ref, const TargetEntry *te)
@@ -79,21 +143,39 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	AggGenSort  *s = palloc0(sizeof(AggGenSort));
 	const Aggref *ref = ga->ref;
 	const bool weighted = ref->aggfnoid == F_MODE && ga->arg[0].varies;
-	List	   *sl = ga->ordered && !weighted && !sift_agg_pct_cont_of(ref) ? NIL : ref->aggdistinct != NIL ? ref->aggdistinct : ref->aggorder;	/* WITHIN GROUP: the transition function sorts */
+	bool		pct_desc = false;
+	const bool	pct_cont = ga->arg[0].varies && sift_agg_pct_cont_of(ref, &pct_desc);
+	const bool	pct_disc = !pct_cont && ga->arg[0].varies && sift_agg_pct_disc_of(ref, &pct_desc);
+	List	   *sl = ga->ordered && !weighted && !pct_cont && !pct_disc ? NIL : ref->aggdistinct != NIL ? ref->aggdistinct : ref->aggorder;
 	int			nk = 1,
 				nv;
-	AttrNumber *att = palloc0((list_length(sl) + 1) * sizeof(AttrNumber));
-	Oid		   *ops = palloc0((list_length(sl) + 1) * sizeof(Oid)),
-			   *coll = palloc0((list_length(sl) + 1) * sizeof(Oid));
-	bool	   *nf = palloc0((list_length(sl) + 1) * sizeof(bool));
+	AttrNumber *att;
+	Oid		   *ops,
+			   *coll;
+	bool	   *nf;
 	TupleDesc	desc;
 
 	s->cx = scx;
 	s->ga = ga;
+	s->mem_bytes = (uint64) Max(mem_kb, 64) * 1024;
 	s->weighted = weighted;
-	s->pct = ga->arg[0].varies && sift_agg_pct_cont_of(ref);
-	s->fraction = s->pct ? DatumGetFloat8(linitial_node(Const, ref->aggdirectargs)->constvalue) : 0;
+	s->pct_cont = pct_cont;
+	s->pct_disc = pct_disc;
+	s->pct_desc = pct_desc;
+	s->fraction = (pct_cont || pct_disc) ? DatumGetFloat8(linitial_node(Const, ref->aggdirectargs)->constvalue) : 0;
 	s->base = 1 + weighted;
+	s->raw_f8 = (pct_cont || pct_disc) && ga->arg[0].typid == FLOAT8OID;
+	if (s->raw_f8)
+	{
+		s->td_max = (uint32) Min(Max(s->mem_bytes / (32 * 1024), (uint64) 1), (uint64) 128);
+		s->td_active = true;
+		MemoryContextSwitchTo(old);
+		return s;
+	}
+	att = palloc0((list_length(sl) + 1) * sizeof(AttrNumber));
+	ops = palloc0((list_length(sl) + 1) * sizeof(Oid));
+	coll = palloc0((list_length(sl) + 1) * sizeof(Oid));
+	nf = palloc0((list_length(sl) + 1) * sizeof(bool));
 	s->cut = ga->distinct ? (SiftCut) {SIFT_CUT_NONE, 0} : sift_agg_cut_of(ref);
 	s->vcol = palloc(Max(ga->nargs, 1) * sizeof(int));
 	nv = number_columns(ga, s->vcol);
@@ -140,14 +222,151 @@ agg_gen_sort_begin(AggGenAgg *ga, MemoryContext cx, int mem_kb)
 	s->tcx = AllocSetContextCreate(scx, "sift agg sort cmp", ALLOCSET_SMALL_SIZES);
 	s->put = MakeSingleTupleTableSlot(desc, &TTSOpsVirtual);
 	s->get = MakeSingleTupleTableSlot(desc, &TTSOpsMinimalTuple);
-	s->ts = tuplesort_begin_heap(desc, nk, att, ops, coll, nf, mem_kb, NULL, TUPLESORT_NONE);
+	s->ts = sift_bsort_begin_tuple(scx, desc, nk, att, ops, coll, nf, (uint64) Max(mem_kb, 64) * 1024, -1, false);
 	MemoryContextSwitchTo(old);
 	return s;
+}
+
+static void
+raw_f8_free_td(AggGenSort *s)
+{
+	for (uint32 i = 0; i < s->td_cap; i++)
+		if (s->td_init[i])
+			sift_tdigest_free(&s->td[i]);
+	if (s->td != NULL)
+		pfree(s->td);
+	if (s->td_init != NULL)
+		pfree(s->td_init);
+	if (s->raw_buf != NULL)
+		pfree(s->raw_buf);
+	if (s->raw_file != NULL)
+		BufFileClose(s->raw_file);
+	s->td = NULL;
+	s->td_init = NULL;
+	s->td_cap = 0;
+	s->raw_buf = NULL;
+	s->raw_n = 0;
+	s->raw_cap = 0;
+	s->raw_file = NULL;
+	s->raw_file_n = 0;
+	s->td_active = false;
+}
+
+static void
+raw_f8_flush_to_file(AggGenSort *s)
+{
+	if (s->raw_n == 0)
+		return;
+	if (s->raw_file == NULL)
+	{
+		MemoryContext old = MemoryContextSwitchTo(s->cx);
+
+		s->raw_file = BufFileCreateTemp(false);
+		MemoryContextSwitchTo(old);
+	}
+	BufFileWrite(s->raw_file, s->raw_buf, (size_t) s->raw_n * sizeof(PctF8Rec));
+	s->raw_file_n += s->raw_n;
+	s->raw_n = 0;
+}
+
+static void
+raw_f8_fallback_to_bsort(AggGenSort *s, const bool *skip_sid, uint32 nskip)
+{
+	s->ts = sift_bsort_begin_raw(s->cx, s->mem_bytes, -1, false, true, cmp_pct_f8, &s->pct_desc);
+	if (s->raw_file != NULL && s->raw_file_n > 0)
+	{
+		PctF8Rec	chunk[256];
+		uint64		rem = s->raw_file_n;
+
+		if (BufFileSeek(s->raw_file, 0, 0, SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind percentile spill file")));
+		while (rem > 0)
+		{
+			const uint32 take = (uint32) Min(rem, (uint64) lengthof(chunk));
+
+			BufFileReadExact(s->raw_file, chunk, (size_t) take * sizeof(PctF8Rec));
+			for (uint32 i = 0; i < take; i++)
+				if (skip_sid == NULL || chunk[i].sid >= nskip || !skip_sid[chunk[i].sid])
+					sift_bsort_put_raw(s->ts, (uint64) chunk[i].sid, &chunk[i], sizeof(PctF8Rec));
+			rem -= take;
+			CHECK_FOR_INTERRUPTS();
+		}
+	}
+	for (uint32 i = 0; i < s->raw_n; i++)
+		if (skip_sid == NULL || s->raw_buf[i].sid >= nskip || !skip_sid[s->raw_buf[i].sid])
+			sift_bsort_put_raw(s->ts, (uint64) s->raw_buf[i].sid, &s->raw_buf[i], sizeof(PctF8Rec));
+	raw_f8_free_td(s);
+}
+
+static void
+raw_f8_put_td(AggGenSort *s, uint32 sid, double val)
+{
+	const uint32 max_buf = Max((uint32) ((s->mem_bytes / 2) / sizeof(PctF8Rec)), 1024U);
+
+	if (sid >= s->td_max)
+	{
+		const PctF8Rec rec = {.sid = sid,.pad = 0,.val = val};
+
+		raw_f8_fallback_to_bsort(s, NULL, 0);
+		sift_bsort_put_raw(s->ts, (uint64) sid, &rec, sizeof(rec));
+		return;
+	}
+	if (sid >= s->td_cap)
+	{
+		const uint32 ncap = Min(Max(s->td_cap ? s->td_cap * 2 : 8U, sid + 1), s->td_max);
+		MemoryContext old = MemoryContextSwitchTo(s->cx);
+
+		/* check-memory: allow capped at td_max <= 128 groups within mem_bytes / 4 */
+		s->td = s->td != NULL ? repalloc(s->td, ncap * sizeof(SiftTDigest)) : palloc(ncap * sizeof(SiftTDigest));
+		s->td_init = s->td_init != NULL ? repalloc(s->td_init, ncap * sizeof(bool)) : palloc(ncap * sizeof(bool));
+		memset(s->td_init + s->td_cap, 0, (ncap - s->td_cap) * sizeof(bool));
+		s->td_cap = ncap;
+		MemoryContextSwitchTo(old);
+	}
+	if (!s->td_init[sid])
+	{
+		sift_tdigest_init(&s->td[sid], s->cx, 100.0);
+		s->td_init[sid] = true;
+	}
+	sift_tdigest_add(&s->td[sid], val);
+	if (s->raw_n == s->raw_cap)
+	{
+		if (s->raw_cap < max_buf)
+		{
+			const uint32 ncap = Min(Max(s->raw_cap * 2, 1024U), max_buf);
+			MemoryContext old = MemoryContextSwitchTo(s->cx);
+
+			/* check-memory: allow capped at max_buf <= mem_bytes / 2 */
+			s->raw_buf = s->raw_buf != NULL ? repalloc(s->raw_buf, (size_t) ncap * sizeof(PctF8Rec)) : palloc((size_t) ncap * sizeof(PctF8Rec));
+			s->raw_cap = ncap;
+			MemoryContextSwitchTo(old);
+		}
+		else
+			raw_f8_flush_to_file(s);
+	}
+	s->raw_buf[s->raw_n++] = (PctF8Rec) {.sid = sid,.pad = 0,.val = val};
 }
 
 void
 agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bool *nulls, int64 count)
 {
+	if (s->raw_f8)
+	{
+		const double val = DatumGetFloat8(args[0]);
+
+		Assert(count == 1 && !nulls[0]);
+		if (s->td_active)
+		{
+			raw_f8_put_td(s, sid, val);
+			return;
+		}
+		{
+			const PctF8Rec rec = {.sid = sid,.pad = 0,.val = val};
+
+			sift_bsort_put_raw(s->ts, (uint64) sid, &rec, sizeof(rec));
+		}
+		return;
+	}
 	ExecClearTuple(s->put);
 	s->put->tts_values[0] = Int32GetDatum((int32) sid);
 	s->put->tts_isnull[0] = false;
@@ -165,7 +384,7 @@ agg_gen_sort_put_weighted(AggGenSort *s, uint32 sid, const Datum *args, const bo
 			s->put->tts_isnull[s->base + s->vcol[k]] = nulls[k];
 		}
 	ExecStoreVirtualTuple(s->put);
-	tuplesort_puttupleslot(s->ts, s->put);
+	sift_bsort_put_slot(s->ts, s->put);
 }
 
 void
@@ -280,7 +499,7 @@ drain_mode(AggGen *gen, AggGenSort *s, AggAcc **accs)
 	ModeRun		run = {0};
 	bool		isnull;
 
-	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
+	while (sift_bsort_get_slot(s->ts, true, s->get))
 	{
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
 		const int64 count = DatumGetInt64(slot_getattr(s->get, 2, &isnull));
@@ -317,37 +536,278 @@ drain_mode(AggGen *gen, AggGenSort *s, AggAcc **accs)
 }
 
 static void
-drain_pct(AggGen *gen, AggGenSort *s, AggAcc **accs)
+drain_pct_raw(AggGen *gen, AggGenSort *s, AggAcc **accs)
+{
+	const uint8 *raw;
+	uint32		len;
+
+	while (sift_bsort_next_raw(s->ts, &raw, &len))
+	{
+		PctF8Rec	rec;
+		uint32		sid;
+		int64		n;
+
+		memcpy(&rec, raw, sizeof(rec));
+		sid = rec.sid;
+		n = accs[sid]->aux;
+		CHECK_FOR_INTERRUPTS();
+		if (s->pct_disc)
+		{
+			const int64 pos = sift_agg_pct_disc_pos(s->fraction, n);
+
+			if (pos > 0)
+			{
+				sift_bsort_skip(s->ts, pos - 1);
+				sift_bsort_next_raw(s->ts, &raw, &len);
+				memcpy(&rec, raw, sizeof(rec));
+			}
+			agg_gen_keep_result(gen, s->ga, accs[sid], Float8GetDatum(rec.val), false);
+			if (pos + 1 < n)
+				sift_bsort_skip(s->ts, n - pos - 1);
+		}
+		else
+		{
+			int64		lo,
+						hi;
+			double		first,
+						second;
+
+			sift_agg_pct_positions(s->fraction, n, &lo, &hi);
+			if (lo > 0)
+			{
+				sift_bsort_skip(s->ts, lo - 1);
+				sift_bsort_next_raw(s->ts, &raw, &len);
+				memcpy(&rec, raw, sizeof(rec));
+			}
+			first = second = rec.val;
+			if (lo != hi)
+			{
+				sift_bsort_next_raw(s->ts, &raw, &len);
+				memcpy(&rec, raw, sizeof(rec));
+				second = rec.val;
+			}
+			agg_gen_keep_result(gen, s->ga, accs[sid],
+								Float8GetDatum(sift_agg_pct_interpolate(s->fraction, n, lo, hi, first, second)), false);
+			if (hi + 1 < n)
+				sift_bsort_skip(s->ts, n - hi - 1);
+		}
+	}
+}
+
+static void
+drain_pct_disc_tuple(AggGen *gen, AggGenSort *s, AggAcc **accs)
 {
 	bool		isnull;
 
-	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
+	while (sift_bsort_get_slot(s->ts, true, s->get))
 	{
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
 		const int64 n = accs[sid]->aux;
-		int64		lo,
-					hi;
-		double		first,
-					second;
+		const int64 pos = sift_agg_pct_disc_pos(s->fraction, n);
+		Datum		val;
 
 		CHECK_FOR_INTERRUPTS();
-		sift_agg_pct_positions(s->fraction, n, &lo, &hi);
-		if (lo > 0)
+		if (pos > 0)
 		{
-			tuplesort_skiptuples(s->ts, lo - 1, true);
-			tuplesort_gettupleslot(s->ts, true, false, s->get, NULL);
+			sift_bsort_skip(s->ts, pos - 1);
+			sift_bsort_get_slot(s->ts, true, s->get);
 		}
-		first = second = DatumGetFloat8(slot_getattr(s->get, 2, &isnull));
-		if (lo != hi)
-		{
-			tuplesort_gettupleslot(s->ts, true, false, s->get, NULL);
-			second = DatumGetFloat8(slot_getattr(s->get, 2, &isnull));
-		}
-		agg_gen_keep_result(gen, s->ga, accs[sid],
-							Float8GetDatum(sift_agg_pct_interpolate(s->fraction, n, lo, hi, first, second)), false);
-		if (hi + 1 < n)
-			tuplesort_skiptuples(s->ts, n - hi - 1, true);
+		val = slot_getattr(s->get, s->base + 1, &isnull);
+		agg_gen_keep_result(gen, s->ga, accs[sid], val, isnull);
+		if (pos + 1 < n)
+			sift_bsort_skip(s->ts, n - pos - 1);
 	}
+}
+
+typedef struct TdBandGroup
+{
+	bool		active;
+	bool		overflow;
+	double		v_lo;
+	double		v_hi;
+	int64		t_lo;
+	int64		t_hi;
+	int64		below;
+	uint32		nvals;
+} TdBandGroup;
+
+typedef struct TdBandBuf
+{
+	PctF8Rec   *recs;
+	uint32		n;
+	uint32		cap;
+	uint32		max_cap;
+	MemoryContext cx;
+} TdBandBuf;
+
+static void
+td_scan_chunk(TdBandGroup *bg, uint32 ng, const PctF8Rec *recs, uint32 n, TdBandBuf *bb)
+{
+	for (uint32 i = 0; i < n; i++)
+	{
+		const uint32 sid = recs[i].sid;
+		const double v = recs[i].val;
+		TdBandGroup *g;
+
+		if (sid >= ng)
+			continue;
+		g = &bg[sid];
+		if (!g->active || g->overflow)
+			continue;
+		if (f8_cmp_pure(v, g->v_lo) < 0)
+		{
+			g->below++;
+			continue;
+		}
+		if (f8_cmp_pure(v, g->v_hi) > 0)
+			continue;
+		if (bb->n >= bb->max_cap)
+		{
+			g->overflow = true;
+			continue;
+		}
+		if (bb->n == bb->cap)
+		{
+			const uint32 ncap = Min(Max(bb->cap * 2, 256U), bb->max_cap);
+			MemoryContext old = MemoryContextSwitchTo(bb->cx);
+
+			/* check-memory: allow single flat bracket buffer capped at max_cap within mem_bytes / 4 */
+			bb->recs = bb->recs != NULL ? repalloc(bb->recs, (size_t) ncap * sizeof(PctF8Rec)) : palloc((size_t) ncap * sizeof(PctF8Rec));
+			bb->cap = ncap;
+			MemoryContextSwitchTo(old);
+		}
+		bb->recs[bb->n++] = recs[i];
+		g->nvals++;
+	}
+}
+
+/*
+ * T-Digest bracketed exact quantile selection: query each group's T-Digest for a tight
+ * value bracket [v_lo, v_hi] around the target rank, collect only values inside that bracket
+ * in one linear pass into a single flat buffer, and sort once outside any loop. Any group
+ * whose bracket misses or overflows falls back seamlessly to SiftBlockSort so results are
+ * 100% bit-exact in all cases.
+ */
+static void
+drain_pct_tdigest(AggGen *gen, AggGenSort *s, AggAcc **accs, uint32 nsid)
+{
+	const uint32 ng = Min(s->td_cap, nsid);
+	const double q_center = s->pct_desc ? (1.0 - s->fraction) : s->fraction;
+	const double q_lo = Max(0.0, q_center - 0.015);
+	const double q_hi = Min(1.0, q_center + 0.015);
+	MemoryContext tmp_cx;
+	TdBandGroup *bg;
+	TdBandBuf	bb = {0};
+	bool	   *solved;
+	uint32		pos = 0;
+	bool		need_fallback = false;
+
+	if (ng == 0 || (s->raw_n == 0 && s->raw_file_n == 0))
+	{
+		raw_f8_free_td(s);
+		return;
+	}
+	tmp_cx = AllocSetContextCreate(s->cx, "sift pct tdigest band", ALLOCSET_SMALL_SIZES);
+	bg = MemoryContextAllocZero(tmp_cx, ng * sizeof(TdBandGroup));
+	solved = MemoryContextAllocZero(tmp_cx, ng * sizeof(bool));
+	bb.cx = tmp_cx;
+	bb.max_cap = Max((uint32) ((s->mem_bytes / 4) / sizeof(PctF8Rec)), 2048U);
+	for (uint32 sid = 0; sid < ng; sid++)
+	{
+		int64		n;
+
+		if (!s->td_init[sid] || accs[sid] == NULL || accs[sid]->aux <= 0)
+			continue;
+		n = accs[sid]->aux;
+		bg[sid].active = true;
+		bg[sid].v_lo = sift_tdigest_quantile(&s->td[sid], q_lo);
+		bg[sid].v_hi = sift_tdigest_quantile(&s->td[sid], q_hi);
+		if (f8_cmp_pure(bg[sid].v_lo, bg[sid].v_hi) > 0)
+		{
+			const double t = bg[sid].v_lo;
+
+			bg[sid].v_lo = bg[sid].v_hi;
+			bg[sid].v_hi = t;
+		}
+		if (s->pct_disc)
+		{
+			const int64 dpos = sift_agg_pct_disc_pos(s->fraction, n);
+
+			bg[sid].t_lo = bg[sid].t_hi = s->pct_desc ? (n - 1 - dpos) : dpos;
+		}
+		else
+		{
+			int64		lo,
+						hi;
+
+			sift_agg_pct_positions(s->fraction, n, &lo, &hi);
+			bg[sid].t_lo = s->pct_desc ? (n - 1 - hi) : lo;
+			bg[sid].t_hi = s->pct_desc ? (n - 1 - lo) : hi;
+		}
+	}
+	if (s->raw_file != NULL && s->raw_file_n > 0)
+	{
+		PctF8Rec	chunk[256];
+		uint64		rem = s->raw_file_n;
+
+		if (BufFileSeek(s->raw_file, 0, 0, SEEK_SET) != 0)
+			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not rewind percentile spill file")));
+		while (rem > 0)
+		{
+			const uint32 take = (uint32) Min(rem, (uint64) lengthof(chunk));
+
+			BufFileReadExact(s->raw_file, chunk, (size_t) take * sizeof(PctF8Rec));
+			td_scan_chunk(bg, ng, chunk, take, &bb);
+			rem -= take;
+			CHECK_FOR_INTERRUPTS();
+		}
+	}
+	td_scan_chunk(bg, ng, s->raw_buf, s->raw_n, &bb);
+	if (bb.n > 1)
+		qsort(bb.recs, bb.n, sizeof(PctF8Rec), cmp_pct_rec_asc);
+
+	for (uint32 sid = 0; sid < ng; sid++)
+	{
+		TdBandGroup *g = &bg[sid];
+		const uint32 start = pos;
+
+		while (pos < bb.n && bb.recs[pos].sid == sid)
+			pos++;
+		if (!g->active)
+			continue;
+		if (!g->overflow && g->below <= g->t_lo && g->t_hi < g->below + (int64) (pos - start))
+		{
+			const PctF8Rec *slice = bb.recs + start;
+			double		res;
+
+			if (s->pct_disc)
+				res = slice[g->t_lo - g->below].val;
+			else
+			{
+				int64		lo,
+							hi;
+				const double first = slice[(s->pct_desc ? g->t_hi : g->t_lo) - g->below].val;
+				const double second = slice[(s->pct_desc ? g->t_lo : g->t_hi) - g->below].val;
+
+				sift_agg_pct_positions(s->fraction, accs[sid]->aux, &lo, &hi);
+				res = sift_agg_pct_interpolate(s->fraction, accs[sid]->aux, lo, hi, first, second);
+			}
+			agg_gen_keep_result(gen, s->ga, accs[sid], Float8GetDatum(res), false);
+			solved[sid] = true;
+		}
+		else
+			need_fallback = true;
+	}
+	if (need_fallback)
+	{
+		raw_f8_fallback_to_bsort(s, solved, ng);
+		MemoryContextDelete(tmp_cx);
+		sift_bsort_finish(s->ts);
+		drain_pct_raw(gen, s, accs);
+		return;
+	}
+	MemoryContextDelete(tmp_cx);
+	raw_f8_free_td(s);
 }
 
 void
@@ -360,15 +820,25 @@ agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 	bool		nulls[FUNC_MAX_ARGS];
 	bool		isnull;
 
-	tuplesort_performsort(s->ts);
+	if (s->raw_f8 && s->td_active)
+	{
+		drain_pct_tdigest(gen, s, accs, nsid);
+		return;
+	}
+	sift_bsort_finish(s->ts);
 	if (s->weighted)
 	{
 		drain_mode(gen, s, accs);
 		return;
 	}
-	if (s->pct)
+	if (s->raw_f8)
 	{
-		drain_pct(gen, s, accs);
+		drain_pct_raw(gen, s, accs);
+		return;
+	}
+	if (s->pct_disc)
+	{
+		drain_pct_disc_tuple(gen, s, accs);
 		return;
 	}
 	for (int k = 0; k < ga->nargs; k++)
@@ -376,7 +846,7 @@ agg_gen_sort_drain(AggGen *gen, AggGenAgg *ga, AggAcc **accs, uint32 nsid)
 		args[k] = ga->arg[k].k;
 		nulls[k] = ga->arg[k].knull;
 	}
-	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
+	while (sift_bsort_get_slot(s->ts, true, s->get))
 	{
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
 
@@ -407,8 +877,25 @@ agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 	bool		isnull;
 
 	Assert(s->ga->nargs == 1);
-	tuplesort_performsort(s->ts);
-	while (tuplesort_gettupleslot(s->ts, true, false, s->get, NULL))
+	if (s->raw_f8 && s->td_active)
+		raw_f8_fallback_to_bsort(s, NULL, 0);
+	sift_bsort_finish(s->ts);
+	if (s->raw_f8)
+	{
+		const uint8 *raw;
+		uint32		len;
+
+		while (sift_bsort_next_raw(s->ts, &raw, &len))
+		{
+			PctF8Rec	rec;
+
+			memcpy(&rec, raw, sizeof(rec));
+			CHECK_FOR_INTERRUPTS();
+			fn(arg, rec.sid, Float8GetDatum(rec.val), 1);
+		}
+		return;
+	}
+	while (sift_bsort_get_slot(s->ts, true, s->get))
 	{
 		const uint32 sid = (uint32) DatumGetInt32(slot_getattr(s->get, 1, &isnull));
 		const int64 count = s->weighted ? DatumGetInt64(slot_getattr(s->get, 2, &isnull)) : 1;
@@ -423,10 +910,13 @@ agg_gen_sort_each(AggGenSort *s, AggPairFn fn, void *arg)
 void
 agg_gen_sort_end(AggGenSort *s)
 {
-	MemoryContext cx = s->cx;
-
-	tuplesort_end(s->ts);
-	ExecDropSingleTupleTableSlot(s->put);
-	ExecDropSingleTupleTableSlot(s->get);
-	MemoryContextDelete(cx);
+	if (s->td_active)
+		raw_f8_free_td(s);
+	if (s->ts != NULL)
+		sift_bsort_end(s->ts);
+	if (s->put != NULL)
+		ExecDropSingleTupleTableSlot(s->put);
+	if (s->get != NULL)
+		ExecDropSingleTupleTableSlot(s->get);
+	MemoryContextDelete(s->cx);
 }

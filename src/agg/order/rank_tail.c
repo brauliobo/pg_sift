@@ -1,7 +1,7 @@
 /*
  * agg/order/rank_tail.c - direct scalar encoding, key demotion, 128-bit LSD radix sort, and Phase 2 tie-group tail sort
  */
-/* check-memory: allow-allocs rank_fill bounds nrows <= RANK_MAX_ROWS and bytes + key_bytes <= work_mem */
+/* check-memory: allow-allocs rank_fill bounds nrows by the maximum allocation size and bytes + key_bytes <= work_mem */
 #include "postgres.h"
 
 #include "access/detoast.h"
