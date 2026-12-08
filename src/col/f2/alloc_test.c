@@ -12,6 +12,8 @@
 #include "col/f2/pin_win.h"
 #include "col/f2/store/store.h"
 #include "core/catname.h"
+#include "core/f2/fsm/int.h"
+#include "core/f2/fsm/release_guard.h"
 #include "core/horizon.h"
 
 PG_FUNCTION_INFO_V1(sift_test_f2_alloc);
@@ -23,7 +25,10 @@ PG_FUNCTION_INFO_V1(sift_test_f2_pack_info);
 PG_FUNCTION_INFO_V1(sift_test_f2_alloc_stream);
 PG_FUNCTION_INFO_V1(sift_test_f2_alloc_below);
 PG_FUNCTION_INFO_V1(sift_test_f2_release);
+PG_FUNCTION_INFO_V1(sift_test_f2_release_retry);
+PG_FUNCTION_INFO_V1(sift_test_f2_legacy_root_full);
 PG_FUNCTION_INFO_V1(sift_test_f2_reclaim);
+PG_FUNCTION_INFO_V1(sift_test_f2_reclaim_batch);
 PG_FUNCTION_INFO_V1(sift_test_f2_sweep);
 PG_FUNCTION_INFO_V1(sift_test_f2_extend_file);
 PG_FUNCTION_INFO_V1(sift_test_f2_bulk_extent);
@@ -134,6 +139,78 @@ sift_test_f2_release(PG_FUNCTION_ARGS)
 }
 
 Datum
+sift_test_f2_release_retry(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
+	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
+	SiftExtent	ext[2] = {{PG_GETARG_INT64(1), 31}, {PG_GETARG_INT64(2), 1}};
+
+	sift_uncommitted_guard_init(guard, rel);
+	sift_uncommitted_guard_track_extents(guard, ext, lengthof(ext));
+	SIFT_PG_TRY_QUIET();
+	{
+		sift_fsm_release_unpublished(rel, guard->ext, &guard->next);
+	}
+	SIFT_PG_CATCH_QUIET();
+	{
+		FlushErrorState();
+		SIFT_INVARIANT(guard->next == 1 && guard->ext[0].nblocks < 31, "the interrupted release must have one partial extent left");
+		SIFT_POINT("sift-test-fsm-release-retry");
+		sift_fsm_release_unpublished(rel, guard->ext, &guard->next);
+	}
+	SIFT_PG_END_TRY_QUIET();
+	sift_uncommitted_guard_disarm(guard);
+	index_close(rel, NoLock);
+	PG_RETURN_VOID();
+}
+
+static void
+make_full_legacy_root(Relation rel)
+{
+	FsmCtx		c = sift_fsm_ctx_open(rel);
+	SiftXlog	x = sift_xlog_start(rel);
+	Page		meta = sift_xlog_register(&x, c.buf0, 0);
+	Page		root = sift_xlog_register(&x, sift_fsm_lock_root(rel), 0);
+	BlockNumber start = sift_fsm_high_water(&c);
+	uint32		blocks = (SIFT_FSM_ROOT_SLABS_LEGACY - SLABS(root)->nslabs) * SIFT_FSM_SLAB_FIRST;
+	BlockNumber last = start + blocks - 1;
+	SiftFsmSlab *slab;
+	Page		queue;
+
+	sift_fsm_high_water_check(rel, start, blocks);
+	sift_fsm_set_high_water(&c, &x, last + 1);
+	for (uint32 k = 0; k < blocks; k += SIFT_FSM_SLAB_FIRST)
+		sift_fsm_slab_add(root, start + k, SIFT_FSM_SLAB_FIRST);
+	slab = &SLABS(root)->slab[SLABS(root)->nslabs - 1];
+	slab->free[0] &= ~UINT64CONST(1);
+	FSMM(root)->meta_free_count--;
+	FSMM(root)->quarantine_head = FSMM(root)->quarantine_tail = slab->start;
+	queue = sift_xlog_register(&x, sift_blk_new(rel, slab->start), GENERIC_XLOG_FULL_IMAGE);
+	sift_fsm_init_list_page(queue, SIFT_FSM_CLASS_QUEUE, SIFT_FSM_PAGE_DEFERRED, InvalidBlockNumber);
+	sift_fsm_list_seal(queue);
+	FSMM(root)->version = SIFT_FSM_VERSION_LEGACY;
+	SIFT_COL_META(meta)->common.ro_compat_flags &= ~SIFT_ROCOMPAT_FSM_ROOT_V2;
+	sift_meta_seal(meta, SIFT_COL_META(meta)->common.struct_size);
+	sift_fsm_root_seal(root);
+	sift_fsm_xlog_done(&c, &x);
+	sift_fsm_ctx_close(&c);
+	sift_blk_cover(rel, &last, 1);
+}
+
+Datum
+sift_test_f2_legacy_root_full(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, AccessExclusiveLock);
+
+	if (PG_GETARG_BOOL(1))
+		sift_fsm_ensure_root_v2(rel);
+	else
+		make_full_legacy_root(rel);
+	index_close(rel, NoLock);
+	PG_RETURN_VOID();
+}
+
+Datum
 sift_test_f2_reclaim(PG_FUNCTION_ARGS)
 {
 	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
@@ -141,6 +218,27 @@ sift_test_f2_reclaim(PG_FUNCTION_ARGS)
 
 	index_close(rel, NoLock);
 	PG_RETURN_INT64(n);
+}
+
+static void
+test_reclaim_batch(FsmCtx *c, void *arg)
+{
+	sift_fsm_reclaim_batch(c);
+}
+
+Datum
+sift_test_f2_reclaim_batch(PG_FUNCTION_ARGS)
+{
+	Relation	rel = f2t_open_index(fcinfo, RowExclusiveLock);
+	uint32		holdoff = InterruptHoldoffCount;
+	FsmCtx		c = {.rel = rel};
+
+	sift_fsm_ctx_horizon(&c);
+	c.buf0 = sift_fsm_ctx_open(rel).buf0;
+	sift_fsm_ctx_try(&c, test_reclaim_batch, NULL, holdoff);
+	sift_fsm_ctx_close(&c);
+	index_close(rel, NoLock);
+	PG_RETURN_VOID();
 }
 
 /* (index or sift_table): the blocks the orphan sweep frees; 0 when it does not run */

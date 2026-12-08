@@ -17,7 +17,6 @@
 #include "core/wal_conflict.h"
 
 #define PD(p)	((SiftPendDelPageData *) SiftPageGetData(p))
-#define PD_MAX_RECS	(PG_UINT16_MAX - 1)
 
 /* The records the page holds, runs as one pair each */
 static int
@@ -31,54 +30,6 @@ pd_seal(Page page, int held)
 {
 	SiftPageSetUsed(page, offsetof(SiftPendDelPageData, recs) + held * sizeof(SiftPendDelRec));
 	sift_page_seal(page);
-}
-
-static bool
-is_pair(const SiftPendDelRec *recs, int n)
-{
-	return n > 1 && (recs[0].tid & SIFT_PD_TID_UPDATED) != 0 && (recs[1].tid & SIFT_PD_TID_SUCC) != 0;
-}
-
-/* The pairs from recs on, at most max, whose old and new addresses follow those of the first by one each, of its deleter and command */
-static int
-run_pairs(const SiftPendDelRec *recs, int n, int max)
-{
-	int			k = 1;
-
-	while (k < max && is_pair(recs + 2 * k, n - 2 * k) && recs[2 * k].xmax == recs[0].xmax && recs[2 * k].cmax == recs[0].cmax &&
-		   recs[2 * k].tid == recs[0].tid + k && recs[2 * k + 1].tid == recs[1].tid + k)
-		k++;
-	return k;
-}
-
-/* The records of recs that fit room held records and the most a page stands for past have, whole pairs, runs made of the pairs that follow by one: how many (out, when not NULL, gets */
-static int
-pd_encode(const SiftPendDelRec *recs, int n, int room, int have, SiftPendDelRec *out, int *held)
-{
-	int			done = 0;
-
-	*held = 0;
-	while (done < n && *held < room)
-	{
-		bool		pair = is_pair(recs + done, n - done);
-		int			pairs = pair ? run_pairs(recs + done, n - done, (PD_MAX_RECS - have - done) / 2) : 0;
-		int			width = pair ? 2 : 1;
-
-		if (*held + width > room || have + done + Max(2 * pairs, 1) > PD_MAX_RECS)
-			break;
-		if (out != NULL)
-		{
-			memcpy(out + *held, recs + done, width * sizeof(SiftPendDelRec));
-			if (pairs > 1)
-			{
-				out[*held].tid |= SIFT_PD_TID_RUN;
-				out[*held + 1].xmax = (TransactionId) pairs;
-			}
-		}
-		*held += width;
-		done += Max(2 * pairs, 1);
-	}
-	return done;
 }
 
 /* The records the page holds, runs made pairs again, into out (room for cap): -1 when they are more than cap, or a run has no second half */
@@ -110,60 +61,32 @@ pd_decode(Page page, SiftPendDelRec *out, int cap)
 	return n;
 }
 
-static void
-pd_widen(Page page, const SiftPendDelRec *recs, int n)
+static int
+pd_put(Page page, const SiftPendDelRec *recs, int n, SiftXlPdAppend *rec, SiftPendDelRec *enc)
 {
-	for (int i = 0; i < n; i++)
-	{
-		FullTransactionId f = sift_xid_to_fxid(recs[i].xmax);
+	int			held;
+	int			have = rec->is_new ? 0 : pd_held(page);
+	int			count = rec->is_new ? 0 : PD(page)->nrecs;
 
-		if ((recs[i].tid & SIFT_PD_TID_SUCC) != 0)
-			continue;
-		if ((recs[i].tid & SIFT_PD_TID_UPDATED) == 0)
-			PD(page)->flags |= SIFT_PEND_DEL_PLAIN;
-		if (!FullTransactionIdIsValid(PD(page)->min_xid) || FullTransactionIdPrecedes(f, PD(page)->min_xid))
-			PD(page)->min_xid = f;
-		if (!FullTransactionIdIsValid(PD(page)->max_xid) || FullTransactionIdFollows(f, PD(page)->max_xid))
-			PD(page)->max_xid = f;
-	}
+	rec->take = sift_pd_encode(recs, n, SIFT_PEND_DEL_CAP - have, count, enc, &held);
+	rec->held = held;
+	sift_pd_range_meta(recs, rec);
+	return rec->take;
 }
 
-/* As many of the records as the page has room for, after those it holds: how many */
 static int
-pd_put(Page page, const SiftPendDelRec *recs, int n)
-{
-	int			have = pd_held(page),
-				held;
-	int			take = pd_encode(recs, n, (int) SIFT_PEND_DEL_CAP - have, PD(page)->nrecs, PD(page)->recs + have, &held);
-
-	PD(page)->nrecs += take;
-	pd_widen(page, recs, take);
-	pd_seal(page, have + held);
-	return take;
-}
-
-/* How many of the records the page has room for */
-static int
-pd_room(Page page, const SiftPendDelRec *recs, int n)
+pd_room(Page page, const SiftPendDelRec *recs, int n, uint16 waiting)
 {
 	int			held;
 
-	return (PD(page)->flags & SIFT_PEND_DEL_SETTLED) != 0 ? 0 : pd_encode(recs, n, (int) SIFT_PEND_DEL_CAP - pd_held(page), PD(page)->nrecs, NULL, &held);
-}
-
-static void
-pd_init(Page page, uint64 gen, uint32 part_id, BlockNumber next)
-{
-	sift_page_init_part(page, SIFT_PT_PEND_DEL, gen, part_id);
-	PD(page)->magic = SIFT_PEND_DEL_MAGIC;
-	PD(page)->next_blk = next;
-	PD(page)->min_xid = PD(page)->max_xid = InvalidFullTransactionId;
-	SiftPageSetUsed(page, offsetof(SiftPendDelPageData, recs));
+	if ((PD(page)->flags & SIFT_PEND_DEL_SETTLED) != 0 || (PD(page)->flags & SIFT_PEND_DEL_WAIT_MASK) != waiting)
+		return 0;
+	return sift_pd_encode(recs, n, SIFT_PEND_DEL_CAP - pd_held(page), PD(page)->nrecs, NULL, &held);
 }
 
 /* The page of a chain, checked: share-locked to read it, exclusively to change it */
-static Buffer
-lock_pd(Relation rel, BlockNumber blk, uint32 part_id, int lockmode)
+Buffer
+sift_pd_lock_page(Relation rel, BlockNumber blk, uint32 part_id, int lockmode)
 {
 	Buffer		buf = sift_blk_read(rel, blk, lockmode);
 	Page		page = BufferGetPage(buf);
@@ -295,7 +218,7 @@ read_chain(Relation rel, uint64 part_id, BlockNumber head, BlockNumber *settled,
 		Buffer		buf;
 		Page		page;
 
-		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
+		buf = sift_pd_lock_page(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		page = BufferGetPage(buf);
 		if (settled != NULL && (PD(page)->flags & SIFT_PEND_DEL_SETTLED) != 0)
 		{
@@ -380,7 +303,7 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 
 	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
 	{
-		Buffer		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
+		Buffer		buf = sift_pd_lock_page(rel, blk, part_id, BUFFER_LOCK_SHARE);
 		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));
 
 		blocks[n++] = blk;
@@ -408,7 +331,7 @@ trim_settled(Relation rel, uint32 part_id, BlockNumber head, BlockNumber **relea
 		return InvalidBlockNumber;
 
 	SiftXlog	x = sift_xlog_start(rel);
-	Page		pg = sift_xlog_register(&x, lock_pd(rel, blocks[keep - 1], part_id, BUFFER_LOCK_EXCLUSIVE), 0);
+	Page		pg = sift_xlog_register(&x, sift_pd_lock_page(rel, blocks[keep - 1], part_id, BUFFER_LOCK_EXCLUSIVE), 0);
 
 	PD(pg)->prev_blk = InvalidBlockNumber;
 	pd_seal(pg, pd_held(pg));
@@ -438,7 +361,7 @@ sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head, SiftPendDelS
 		Buffer		buf;
 		const SiftPendDelPageData *pd;
 
-		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
+		buf = sift_pd_lock_page(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 		pd = PD(BufferGetPage(buf));
 		if (scope == SIFT_PD_CHAIN_UNSETTLED && (pd->flags & SIFT_PEND_DEL_SETTLED) != 0)
 		{
@@ -457,9 +380,9 @@ sift_pend_del_stamp(Relation rel, uint64 part_id, BlockNumber head, SiftPendDelS
 }
 
 SiftMetaNew
-sift_meta_new(Relation rel)
+sift_meta_new(Relation rel, SiftUncommittedGuard *guard)
 {
-	BlockNumber blk = sift_fsm_alloc_meta_page(rel);
+	BlockNumber blk = sift_uncommitted_guard_alloc_meta(guard, rel);
 
 	return (SiftMetaNew) {blk, sift_manifest_new_gen(rel, 1)};
 }
@@ -467,115 +390,37 @@ sift_meta_new(Relation rel)
 void
 sift_meta_new_release(Relation rel, SiftMetaNew page)
 {
-	SiftExtent	ext = {page.blk, 1};
+	int			n = 1;
 
-	sift_fsm_release(rel, &ext, 1, InvalidFullTransactionId);
-}
-
-/* A page that is the newest of a chain of chain_pages (SIFT_PEND_DEL_REV, and flags), linked to the one it follows (prev), holding as many of recs as fit: how many */
-static int
-pd_new_page(Page pg, SiftMetaNew page, uint32 part_id, BlockNumber prev, int chain_pages, uint16 flags, const SiftPendDelRec *recs, int n)
-{
-	pd_init(pg, page.gen, part_id, prev);
-	PD(pg)->flags = SIFT_PEND_DEL_REV | flags | sift_pd_set_chain_pages(0, chain_pages);
-	return pd_put(pg, recs, n);
+	sift_fsm_release_unpublished_blocks(rel, &page.blk, &n);
 }
 
 BlockNumber
 sift_pend_del_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const SiftPendDelRec *recs, int n)
 {
-	int			took = pd_new_page(sift_xlog_register(x, sift_blk_new(rel, page.blk), GENERIC_XLOG_FULL_IMAGE), page, (uint32) part_id, InvalidBlockNumber, 1, 0, recs, n);
+	SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+	Page		pg = sift_xlog_register(x, sift_blk_new(rel, page.blk), GENERIC_XLOG_FULL_IMAGE);
+	SiftXlPdAppend rec = {.gen = page.gen,.part_id = (uint32) part_id,.prev_blk = InvalidBlockNumber,
+		.add_flags = sift_pd_set_chain_pages(SIFT_PEND_DEL_REV, 1),.is_new = 1};
+	int			took = pd_put(pg, recs, n, &rec, enc);
 
+	sift_pd_apply(pg, &rec, enc);
 	SIFT_INVARIANT(took == n, "the first page of pending deletes holds all of its records");
 	return page.blk;
 }
 
-static void
-pd_range_meta(const SiftPendDelRec *recs, int n, uint16 *add_flags, FullTransactionId *min_xid, FullTransactionId *max_xid)
-{
-	*min_xid = *max_xid = InvalidFullTransactionId;
-	for (int i = 0; i < n; i++)
-	{
-		FullTransactionId f = sift_xid_to_fxid(recs[i].xmax);
-
-		if ((recs[i].tid & SIFT_PD_TID_SUCC) != 0)
-			continue;
-		if ((recs[i].tid & SIFT_PD_TID_UPDATED) == 0)
-			*add_flags |= SIFT_PEND_DEL_PLAIN;
-		if (!FullTransactionIdIsValid(*min_xid) || FullTransactionIdPrecedes(f, *min_xid))
-			*min_xid = f;
-		if (!FullTransactionIdIsValid(*max_xid) || FullTransactionIdFollows(f, *max_xid))
-			*max_xid = f;
-	}
-}
-
-/* Write new reverse-chain pages in batches of up to MAX_GENERIC_XLOG_PAGES per compact custom-RMGR WAL record. */
-static void
-write_new_pages_rmgr(Relation rel, uint32 part_id, BlockNumber *head, int *pages, bool inc_pages, uint16 flags, const SiftPendDelRec *recs, int n, SiftUncommittedGuard *guard, Buffer *locked, int *nlocked)
-{
-	SiftPendDelRec *enc_pool = palloc((Size) MAX_GENERIC_XLOG_PAGES * SIFT_PEND_DEL_CAP * sizeof(SiftPendDelRec));
-
-	for (int done = 0; done < n;)
-	{
-		SiftPdBatchPage batch[MAX_GENERIC_XLOG_PAGES];
-		SiftMetaNew meta[MAX_GENERIC_XLOG_PAGES];
-		int			nb = 0;
-
-		while (nb < MAX_GENERIC_XLOG_PAGES && done < n)
-		{
-			SiftPendDelRec *enc = enc_pool + (Size) nb * SIFT_PEND_DEL_CAP;
-			int			held = 0;
-			int			took = pd_encode(recs + done, n - done, (int) SIFT_PEND_DEL_CAP, 0, enc, &held);
-			int			cpages = inc_pages ? ++*pages : 1;
-			uint16		add_flags = SIFT_PEND_DEL_REV | flags | sift_pd_set_chain_pages(0, cpages);
-			FullTransactionId min_xid,
-						max_xid;
-
-			pd_range_meta(recs + done, took, &add_flags, &min_xid, &max_xid);
-			batch[nb] = (SiftPdBatchPage) {
-				.part_id = part_id,
-				.take = (uint16) took,
-				.held = (uint16) held,
-				.add_flags = add_flags,
-				.min_xid = min_xid,
-				.max_xid = max_xid,
-				.enc = enc,
-			};
-			done += took;
-			nb++;
-		}
-		/* Allocate all metadata blocks before locking any new page buffer (preserves Block 0 / FSM lock order). */
-		for (int i = 0; i < nb; i++)
-		{
-			meta[i].blk = sift_uncommitted_guard_alloc_meta(guard, rel);
-			meta[i].gen = sift_manifest_new_gen(rel, 1);
-			batch[i].gen = meta[i].gen;
-			batch[i].prev_blk = *head;
-			*head = meta[i].blk;
-		}
-		for (int i = 0; i < nb; i++)
-		{
-			batch[i].buf = sift_blk_new(rel, meta[i].blk);
-			locked[(*nlocked)++] = batch[i].buf;
-		}
-		sift_pd_xlog_append_batch(rel, batch, nb);
-		while (*nlocked > 0)
-			UnlockReleaseBuffer(locked[--*nlocked]);
-	}
-	pfree(enc_pool);
-}
-
-/* The page that continues a forward chain, as the chains of earlier versions are: the last page links to it, it carries no length; how many of recs it holds */
+/* Forward chains link the new page in a second record, after initializing it. */
 static int
-write_forward_page(Relation rel, uint32 part_id, BlockNumber *blk, const SiftPendDelRec *recs, int n)
+write_forward_page(Relation rel, uint32 part_id, BlockNumber *blk, const SiftPendDelRec *recs, int n, uint16 waiting)
 {
-	SiftMetaNew page = sift_meta_new(rel);
+	SiftMetaNew page = sift_meta_new(rel, NULL);
 	SiftXlog	x = sift_xlog_start(rel);
 	Page		pg = sift_xlog_register(&x, sift_blk_new(rel, page.blk), GENERIC_XLOG_FULL_IMAGE);
-	int			took;
+	SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+	SiftXlPdAppend rec = {.gen = page.gen,.part_id = part_id,.prev_blk = InvalidBlockNumber,.add_flags = waiting,.is_new = 1};
+	int			took = pd_put(pg, recs, n, &rec, enc);
 
-	pd_init(pg, page.gen, part_id, InvalidBlockNumber);
-	took = pd_put(pg, recs, n);
+	sift_pd_apply(pg, &rec, enc);
 	sift_xlog_done(&x);
 	*blk = page.blk;
 	return took;
@@ -594,7 +439,7 @@ tail_of(Relation rel, uint32 part_id, BlockNumber head, int *pages)
 		BlockNumber next;
 
 		sift_walk_step(&w, blk);
-		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
+		buf = sift_pd_lock_page(rel, blk, part_id, BUFFER_LOCK_SHARE);
 		next = PD(BufferGetPage(buf))->next_blk;
 		UnlockReleaseBuffer(buf);
 		(*pages)++;
@@ -608,7 +453,7 @@ tail_of(Relation rel, uint32 part_id, BlockNumber head, int *pages)
 static Buffer
 append_target(Relation rel, uint32 part_id, BlockNumber head, int *pages)
 {
-	Buffer		buf = lock_pd(rel, head, part_id, BUFFER_LOCK_EXCLUSIVE);
+	Buffer		buf = sift_pd_lock_page(rel, head, part_id, BUFFER_LOCK_EXCLUSIVE);
 
 	if (PD(BufferGetPage(buf))->flags & SIFT_PEND_DEL_REV)
 	{
@@ -616,80 +461,64 @@ append_target(Relation rel, uint32 part_id, BlockNumber head, int *pages)
 		return buf;
 	}
 	UnlockReleaseBuffer(buf);
-	return lock_pd(rel, tail_of(rel, part_id, head, pages), part_id, BUFFER_LOCK_EXCLUSIVE);
+	return sift_pd_lock_page(rel, tail_of(rel, part_id, head, pages), part_id, BUFFER_LOCK_EXCLUSIVE);
 }
 
-static bool chain_foldable(Relation rel, uint32 part_id, BlockNumber head);
-
-/* A chain that a fold is due for takes no record in place: the statement that appends them goes to the fold */
-static Buffer
-place_target(Relation rel, uint32 part_id, BlockNumber head, int *pages)
+static bool
+place_target(Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n)
 {
-	Buffer		buf = append_target(rel, part_id, head, pages);
+	int			pages;
+	Buffer		buf;
+	Page		pg;
+	bool		room;
 
-	if (*pages < SIFT_PEND_DEL_FOLD_PAGES)
-		return buf;
+	buf = append_target(rel, (uint32) e->part_id, e->pend_del_blk, &pages);
+	pg = BufferGetPage(buf);
+	room = pd_room(pg, recs, n, 0) == n;
 	UnlockReleaseBuffer(buf);
-	if (*pages >= 4 * SIFT_PEND_DEL_FOLD_PAGES || chain_foldable(rel, part_id, head))
-		return InvalidBuffer;
-	return append_target(rel, part_id, head, pages);
+	return room && !sift_pend_del_chain_ready(rel, e, SIFT_PEND_DEL_FOLD_PAGES, 0, false);
 }
 
 bool
-sift_pend_del_place(SiftXlog *x, Relation rel, uint64 part_id, BlockNumber head, const SiftPendDelRec *recs, int n)
+sift_pend_del_can_place(Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n)
 {
-	int			pages;
-	Buffer		buf = place_target(rel, (uint32) part_id, head, &pages);
-	Page		pg;
+	int			held;
 
-	if (buf == InvalidBuffer)
-		return false;
-	pg = BufferGetPage(buf);
-	if (pd_room(pg, recs, n) < n)
-	{
-		UnlockReleaseBuffer(buf);
-		return false;
-	}
-	(void) pd_put(sift_xlog_register(x, buf, 0), recs, n);
-	return true;
+	return e->pend_del_blk == InvalidBlockNumber ? sift_pd_encode(recs, n, SIFT_PEND_DEL_CAP, 0, NULL, &held) == n :
+		place_target(rel, e, recs, n);
 }
 
-static BlockNumber
-alloc_next_page(SiftNewPageLog *log, uint32 part_id, BlockNumber *head, int chain_pages, uint16 flags, const SiftPendDelRec *recs, int n, SiftUncommittedGuard *guard, int *took)
+void
+sift_pend_del_place(SiftXlog *x, Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n)
 {
-	SiftMetaNew page = sift_meta_new(log->index);
-	Page		pg;
+	int			pages;
+	Buffer		buf = append_target(rel, (uint32) e->part_id, e->pend_del_blk, &pages);
+	SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+	SiftXlPdAppend rec = {0};
+	Page		pg = sift_xlog_register(x, buf, 0);
+	int			took = pd_put(pg, recs, n, &rec, enc);
 
-	sift_uncommitted_guard_track_blocks(guard, &page.blk, 1);
-	pg = sift_newlog_page(log, page.blk);
-	*took = pd_new_page(pg, page, part_id, *head, chain_pages, flags, recs, n);
-	*head = page.blk;
-	return page.blk;
+	sift_pd_apply(pg, &rec, enc);
+
+	SIFT_INVARIANT(took == n, "pending deletes fit after the preflight under the partition lock");
 }
 
 static BlockNumber
 write_chain_pages(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber head, int *pages, bool count_pages, uint16 flags, const SiftPendDelRec *recs, int n, bool commit)
 {
 	MemoryContext old_cx = CurrentMemoryContext;
-	uint32		holdoff = InterruptHoldoffCount;
-	SiftNewPageLog *log = palloc(sizeof(*log));
 	SiftUncommittedGuard *guard = palloc(sizeof(*guard));
-	struct { Buffer v[MAX_GENERIC_XLOG_PAGES]; int n; } *locked = palloc0(sizeof(*locked));
 	volatile bool committed = false;
 	BlockNumber volatile cur = head;
 
-	*log = SIFT_NEWLOG_BEGIN(rel);
+	if ((flags & SIFT_PEND_DEL_WAITING) != 0)
+		sift_fsm_ensure_root_v2(rel);
 	sift_uncommitted_guard_init(guard, rel);
 	PG_TRY();
 	{
 		BlockNumber b = head;
 
-		if (sift_vm_rmgr_active())
-			write_new_pages_rmgr(rel, (uint32) part_id, &b, pages, count_pages, flags, recs, n, guard, locked->v, &locked->n);
-		else
-			for (int done = 0, took = 0; done < n; done += took)
-				(void) alloc_next_page(log, (uint32) part_id, &b, count_pages ? ++*pages : 1, flags, recs + done, n - done, guard, &took);
-		sift_newlog_end(log);
+		sift_pd_write_new_pages(rel, (uint32) part_id, &b, pages, count_pages, flags, recs, n, guard);
 		if (commit)
 			sift_manifest_commit(rel, &(SiftManifestEdit) {.part_id = part_id,.key_lo = key_lo,.set_pend_del = true,.new_pend_del_blk = b,.committed = &committed});
 		sift_uncommitted_guard_disarm(guard);
@@ -699,9 +528,6 @@ write_chain_pages(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber
 	{
 		ErrorData  *edata;
 
-		sift_xlog_catch_release(&log->x, holdoff, InvalidBuffer);
-		while (locked->n > 0)
-			UnlockReleaseBuffer(locked->v[--locked->n]);
 		MemoryContextSwitchTo(old_cx);
 		edata = CopyErrorData();
 		FlushErrorState();
@@ -711,26 +537,23 @@ write_chain_pages(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber
 		else
 			sift_uncommitted_guard_abort_quiet(guard);
 		RESUME_INTERRUPTS();
-		pfree(log);
 		ReThrowError(edata);
 	}
 	PG_END_TRY();
-	pfree(log);
 	pfree(guard);
-	pfree(locked);
 	return cur;
 }
 
 /* The records past the end of a chain made new, as new pages that each name the one before: MAX_GENERIC_XLOG_PAGES of them to a record of the log, and one commit of the manifest for the newest */
 static void
-grow_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *head, int *pages, const SiftPendDelRec *recs, int n)
+grow_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *head, int *pages, const SiftPendDelRec *recs, int n, uint16 waiting)
 {
-	*head = write_chain_pages(rel, part_id, key_lo, *head, pages, true, 0, recs, n, true);
+	*head = write_chain_pages(rel, part_id, key_lo, *head, pages, true, waiting, recs, n, true);
 }
 
 /* The records after the last page of the chain, which is full, are all placed (a chain made new) or one page of them is (a forward one: the last page links to it); how many */
 static int
-extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *head, Buffer buf, int *pages, const SiftPendDelRec *recs, int n)
+extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *head, Buffer buf, int *pages, const SiftPendDelRec *recs, int n, uint16 waiting)
 {
 	BlockNumber old = BufferGetBlockNumber(buf);
 	bool		rev = (PD(BufferGetPage(buf))->flags & SIFT_PEND_DEL_REV) != 0;
@@ -745,15 +568,17 @@ extend_chain(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber *hea
 	UnlockReleaseBuffer(buf);
 	if (rev)
 	{
-		grow_chain(rel, part_id, key_lo, head, pages, recs, n);
+		grow_chain(rel, part_id, key_lo, head, pages, recs, n, waiting);
 		return n;
 	}
-	take = write_forward_page(rel, (uint32) part_id, (BlockNumber *) &blk, recs, n);
+	if (waiting != 0)
+		sift_fsm_ensure_root_v2(rel);
+	take = write_forward_page(rel, (uint32) part_id, (BlockNumber *) &blk, recs, n, waiting);
 	holdoff = InterruptHoldoffCount;
 	x = palloc0(sizeof(*x));
 	PG_TRY();
 	{
-		locked_buf = lock_pd(rel, old, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
+		locked_buf = sift_pd_lock_page(rel, old, (uint32) part_id, BUFFER_LOCK_EXCLUSIVE);
 		*x = sift_xlog_start(rel);
 		pg = sift_xlog_register(x, locked_buf, 0);
 		locked_buf = InvalidBuffer;
@@ -793,11 +618,11 @@ sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const Si
 }
 
 BlockNumber
-sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n)
+sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n, uint16 waiting)
 {
 	int			pages = 0;
 
-	return write_chain_pages(rel, part_id, NULL, below, &pages, true, 0, recs, n, false);
+	return write_chain_pages(rel, part_id, NULL, below, &pages, true, waiting, recs, n, false);
 }
 
 typedef struct PendAllocVec
@@ -824,7 +649,7 @@ sift_pend_del_release_until(Relation rel, uint64 part_id, BlockNumber head, Bloc
 
 		for (BlockNumber blk = head; blk != stop && sift_walk_on(&w, blk);)
 		{
-			Buffer		buf = lock_pd(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
+			Buffer		buf = sift_pd_lock_page(rel, blk, (uint32) part_id, BUFFER_LOCK_SHARE);
 			BlockNumber next_blk = PD(BufferGetPage(buf))->next_blk;
 
 			UnlockReleaseBuffer(buf);
@@ -883,35 +708,6 @@ sift_pend_del_release_trimmed(Relation rel, uint64 part_id, const uint8 *key_lo,
 		RESUME_INTERRUPTS();
 }
 
-/* A page above the settled ones has a delete a fold takes: the settled pages below, which only a fold drops (sift_pend_del_read_unsettled), are not walked by every statement that appends */
-static bool
-chain_foldable(Relation rel, uint32 part_id, BlockNumber head)
-{
-	SiftWalk	w = SIFT_WALK_INIT(rel, "the pending deletes");
-
-	for (BlockNumber blk = head; sift_walk_on(&w, blk);)
-	{
-		Buffer		buf = lock_pd(rel, blk, part_id, BUFFER_LOCK_SHARE);
-		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));
-		bool		settled = (pd->flags & SIFT_PEND_DEL_SETTLED) != 0,
-					due = !settled && ((pd->flags & SIFT_PEND_DEL_PLAIN) != 0 || GlobalVisCheckRemovableFullXid(NULL, pd->min_xid));
-
-		blk = settled ? InvalidBlockNumber : pd->next_blk;
-		UnlockReleaseBuffer(buf);
-		if (due)
-			return true;
-	}
-	return false;
-}
-
-bool
-sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo)
-{
-	SiftPartitionEntry e;
-
-	return sift_manifest_find_entry(rel, part_id, key_lo, &e) && chain_foldable(rel, (uint32) part_id, e.pend_del_blk);
-}
-
 static bool
 pairs_all_kept(const SiftPendDelRec *recs, int n)
 {
@@ -929,9 +725,9 @@ sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages,
 	*nrecs = 0;
 	for (; k < npages; k++)
 	{
-		Buffer		buf = lock_pd(rel, pages[k], (uint32) part_id, BUFFER_LOCK_SHARE);
+		Buffer		buf = sift_pd_lock_page(rel, pages[k], (uint32) part_id, BUFFER_LOCK_SHARE);
 		const SiftPendDelPageData *pd = PD(BufferGetPage(buf));
-		bool		ok = (pd->flags & SIFT_PEND_DEL_REV) != 0 && *nrecs + pd->nrecs < nsettle && pairs_all_kept(pd->recs, pd_held(BufferGetPage(buf)));
+		bool		ok = (pd->flags & (SIFT_PEND_DEL_REV | SIFT_PEND_DEL_WAITING)) == SIFT_PEND_DEL_REV && *nrecs + pd->nrecs < nsettle && pairs_all_kept(pd->recs, pd_held(BufferGetPage(buf)));
 
 		*nrecs += ok ? pd->nrecs : 0;
 		UnlockReleaseBuffer(buf);
@@ -942,7 +738,7 @@ sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNumber *pages,
 }
 
 int
-sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n)
+sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, uint16 waiting)
 {
 	SiftPartitionEntry entry;
 	BlockNumber head;
@@ -956,40 +752,34 @@ sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const Si
 
 		if (head == InvalidBlockNumber)
 		{
-			grow_chain(rel, part_id, key_lo, &head, &pages, recs, n);
+			grow_chain(rel, part_id, key_lo, &head, &pages, recs, n, waiting);
 			take = n;
 		}
 		else
 		{
 			Buffer		buf = append_target(rel, (uint32) part_id, head, &pages);
 
-			if (pd_room(BufferGetPage(buf), recs, n) > 0)
+			if (pd_room(BufferGetPage(buf), recs, n, waiting) > 0)
 			{
+				SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
+				SiftXlPdAppend rec = {.part_id = (uint32) part_id,.add_flags = waiting,.prev_blk = InvalidBlockNumber};
+
+				take = pd_put(BufferGetPage(buf), recs, n, &rec, enc);
 				if (sift_vm_rmgr_active())
 				{
-					Page		pg = BufferGetPage(buf);
-					int			have = pd_held(pg),
-								held = 0;
-					SiftPendDelRec enc[SIFT_PEND_DEL_CAP];
-					uint16		add_flags = 0;
-					FullTransactionId min_xid,
-								max_xid;
-
-					take = pd_encode(recs, n, (int) SIFT_PEND_DEL_CAP - have, PD(pg)->nrecs, enc, &held);
-					pd_range_meta(recs, take, &add_flags, &min_xid, &max_xid);
-					sift_pd_xlog_append(rel, buf, 0, (uint32) part_id, InvalidBlockNumber, (uint16) take, (uint16) held, add_flags, false, min_xid, max_xid, enc);
+					sift_pd_xlog_append(rel, buf, &rec, enc);
 					UnlockReleaseBuffer(buf);
 				}
 				else
 				{
 					SiftXlog	x = sift_xlog_start(rel);
 
-					take = pd_put(sift_xlog_register(&x, buf, 0), recs, n);
+					sift_pd_apply(sift_xlog_register(&x, buf, 0), &rec, enc);
 					sift_xlog_done(&x);
 				}
 			}
 			else
-				take = extend_chain(rel, part_id, key_lo, &head, buf, &pages, recs, n);
+				take = extend_chain(rel, part_id, key_lo, &head, buf, &pages, recs, n, waiting);
 		}
 		recs += take;
 		n -= take;

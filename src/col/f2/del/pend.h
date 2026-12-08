@@ -18,9 +18,15 @@
 #define SIFT_PEND_DEL_REV		(UINT16_C(1) << 2)	/* prev_blk links the page to the older one and the entry names the newest: an append touches that page alone; without it next_blk links the head to the newer */
 #define SIFT_PEND_DEL_SETTLED	(UINT16_C(1) << 3)	/* the page holds pairs a fold kept: no fold resolves them again, only drops them once their deleter is past every horizon; no record is appended to it */
 #define SIFT_PEND_DEL_PLAIN		(UINT16_C(1) << 4)	/* the page holds a delete that is no update's: a fold has something to resolve in it */
+#define SIFT_PEND_DEL_WAITING	(UINT16_C(1) << 5)
+#define SIFT_PEND_DEL_WAIT_INDEX	(UINT16_C(1) << 6)
+#define SIFT_PEND_DEL_WAIT_SLAB	(UINT16_C(1) << 7)
+#define SIFT_PEND_DEL_WAIT_MASK	(SIFT_PEND_DEL_WAITING | SIFT_PEND_DEL_WAIT_INDEX | SIFT_PEND_DEL_WAIT_SLAB)
 #define SIFT_PEND_DEL_FOLD_PAGES 4
 #define SIFT_PEND_DEL_PAGES_SHIFT	8
 #define SIFT_PEND_DEL_PAGES_MASK	UINT16_C(0xFF00)
+
+StaticAssertDecl((SIFT_PEND_DEL_WAIT_MASK & SIFT_PEND_DEL_PAGES_MASK) == 0, "waiting flags must preserve the reverse-chain count");
 
 typedef struct SiftPendDelRec
 {
@@ -81,27 +87,27 @@ sift_pd_set_chain_pages(uint16 flags, uint16 pages)
 	return (flags & ~SIFT_PEND_DEL_PAGES_MASK) | ((uint16) Min(pages, 255) << SIFT_PEND_DEL_PAGES_SHIFT);
 }
 
-/* One new pending-delete page to be written in a batched SIFT_XLOG_PD_APPEND WAL record (up to MAX_GENERIC_XLOG_PAGES pages). */
-typedef struct SiftPdBatchPage
+typedef struct SiftXlPdAppend
 {
-	Buffer		buf;
 	uint64		gen;
-	uint32		part_id;
+	FullTransactionId min_xid;
+	FullTransactionId max_xid;
 	BlockNumber prev_blk;
+	uint32		part_id;
 	uint16		take;
 	uint16		held;
 	uint16		add_flags;
-	FullTransactionId min_xid;
-	FullTransactionId max_xid;
-	const SiftPendDelRec *enc;
-} SiftPdBatchPage;
+	uint16		is_new;
+} SiftXlPdAppend;
 
-/* Appends the records to the chain of the partition (created on the first); returns the pages the chain has now */
-extern int	sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n);
-extern void sift_pd_xlog_append(Relation rel, Buffer buf, uint64 gen, uint32 part_id, BlockNumber prev_blk,
-								uint16 take, uint16 held, uint16 add_flags, bool is_new,
-								FullTransactionId min_xid, FullTransactionId max_xid, const SiftPendDelRec *enc);
-extern void sift_pd_xlog_append_batch(Relation rel, const SiftPdBatchPage *pages, int npages);
+StaticAssertDecl(sizeof(SiftXlPdAppend) == 40, "SiftXlPdAppend must be 40 bytes");
+
+extern int sift_pd_encode(const SiftPendDelRec *recs, int n, int room, int have, SiftPendDelRec *out, int *held);
+extern void sift_pd_range_meta(const SiftPendDelRec *recs, SiftXlPdAppend *rec);
+extern void sift_pd_apply(Page page, const SiftXlPdAppend *rec, const SiftPendDelRec *enc);
+extern Buffer sift_pd_lock_page(Relation rel, BlockNumber blk, uint32 part_id, int lockmode);
+extern void sift_pd_xlog_append(Relation rel, Buffer buf, const SiftXlPdAppend *rec, const SiftPendDelRec *enc);
+extern int sift_pend_del_append(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, uint16 waiting);
 
 /* The records as the last of the tail page of the chain at head, registered in x with its buffer locked; false, with nothing registered, when they do not fit it or the chain has the pages that fold it */
 /*
@@ -114,12 +120,16 @@ typedef struct SiftMetaNew
 	uint64		gen;
 } SiftMetaNew;
 
-extern SiftMetaNew sift_meta_new(Relation rel);
+struct SiftUncommittedGuard;
+extern void sift_pd_write_new_pages(Relation rel, uint32 part_id, BlockNumber *head, int *pages, bool count_pages, uint16 flags,
+								   const SiftPendDelRec *recs, int n, struct SiftUncommittedGuard *guard);
+extern SiftMetaNew sift_meta_new(Relation rel, struct SiftUncommittedGuard *guard);
 extern void sift_meta_new_release(Relation rel, SiftMetaNew page);
 
 /* A first page of pending deletes holding recs (at most SIFT_PEND_DEL_CAP), written to the page, registered in x: its block, for the manifest entry of the partition */
 extern BlockNumber sift_pend_del_first(SiftXlog *x, Relation rel, SiftMetaNew page, uint64 part_id, const SiftPendDelRec *recs, int n);
-extern bool sift_pend_del_place(SiftXlog *x, Relation rel, uint64 part_id, BlockNumber head, const SiftPendDelRec *recs, int n);
+extern bool sift_pend_del_can_place(Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n);
+extern void sift_pend_del_place(SiftXlog *x, Relation rel, const SiftPartitionEntry *e, const SiftPendDelRec *recs, int n);
 
 /*
  * The records as plain deletes, in place: the successors go and the flags of the others (the number left). The pairs whose deleter some snapshot may still wait for are copied to keep
@@ -146,7 +156,9 @@ extern SiftPendDelRec *sift_pend_del_read_unsettled(Relation rel, uint64 part_id
 														BlockNumber **released, int *nreleased);
 
 /* Whether a fold of the chain of the partition would resolve a plain delete or drop a pair: false while every record is a pair whose deleter some snapshot may still wait for */
-extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo);
+extern uint16 sift_pend_del_wait_reason(Relation rel, bool slab_busy);
+extern bool sift_pend_del_chain_ready(Relation rel, const SiftPartitionEntry *e, int min_normal, int growing, bool may_flush_slab);
+extern bool sift_pend_del_foldable(Relation rel, uint64 part_id, const uint8 *key_lo, int growing, bool may_flush_slab, BlockNumber *blocked_slab);
 
 /*
  * How many of the pages, oldest first, hold nothing but pairs a fold keeps (nrecs: their records, of the nsettle it keeps); they stay as they are below a settled page the fold writes
@@ -158,7 +170,7 @@ extern int	sift_pend_del_settleable(Relation rel, uint64 part_id, const BlockNum
 extern BlockNumber sift_pend_del_settle(Relation rel, uint64 part_id, BlockNumber settled, const SiftPendDelRec *recs, int n);
 
 /* Unsettled records chained above below before committing the manifest, avoiding a crash window between clearing old pending deletes and re-appending waiting ones */
-extern BlockNumber sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n);
+extern BlockNumber sift_pend_del_chain(Relation rel, uint64 part_id, BlockNumber below, const SiftPendDelRec *recs, int n, uint16 waiting);
 extern void sift_pend_del_release_until(Relation rel, uint64 part_id, BlockNumber head, BlockNumber stop);
 extern void sift_pend_del_release_trimmed(Relation rel, uint64 part_id, const uint8 *key_lo, BlockNumber settled, const BlockNumber *pages, int n, bool quiet);
 #ifdef SIFT_TESTING

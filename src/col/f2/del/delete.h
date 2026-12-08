@@ -22,6 +22,7 @@ extern int	sift_del_locate(Relation rel, const SiftPart *part, const SiftGranule
 extern int	sift_del_bulk(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, bool fold, const SiftPartSpec *spec);
 
 /* The path of a delete of n rows of a partition: the buffer below SIFT_BULK_DEL_MIN rows (folded when it has SIFT_PEND_DEL_FOLD_PAGES pages), the bulk path above */
-extern void sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, const SiftPartSpec *spec);
+extern BlockNumber sift_del_route(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPendDelRec *recs, int n, const SiftPartSpec *spec);
+extern void sift_del_route_finish(Relation rel, uint64 part_id, const uint8 *key_lo, const SiftPartSpec *spec, BlockNumber blocked_slab);
 
 #endif							/* SIFT_DELETE_H */
