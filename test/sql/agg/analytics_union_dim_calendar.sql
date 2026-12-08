@@ -139,7 +139,8 @@ CREATE FUNCTION pg_temp.periodic_rollup(
   perset text DEFAULT 'none',
   yoy boolean DEFAULT true,
   bounded boolean DEFAULT true,
-  shift_iv text DEFAULT '0 day'
+  shift_iv text DEFAULT '0 day',
+  branch_order boolean DEFAULT true
 ) RETURNS text LANGUAGE sql AS $body$
 SELECT format($q$
 WITH _props AS MATERIALIZED (SELECT id, 'p'::text AS set, etype FROM t_entities),
@@ -173,7 +174,7 @@ branch_a AS (
          jsonb_build_array(d.period, d.date, d.bucket_label, %s p.dimension, p.cat) AS join_key
   FROM all_dates d LEFT JOIN perset_a p ON p.period = d.period AND p.bucket_date = d.date AND p.bucket_label IS NOT DISTINCT FROM d.bucket_label
   GROUP BY %s
-  ORDER BY join_key
+  %s
 ),
 agg_b AS (
   SELECT period, bucket_date, bucket_label, %s dimension, k, min(score) AS score
@@ -184,7 +185,7 @@ branch_b AS (
   SELECT d.period, d.date AS bucket_date, d.bucket_label, %s p.dimension, p.k, p.score,
          jsonb_build_array(d.period, d.date, d.bucket_label, %s p.dimension, p.k) AS join_key
   FROM all_dates d LEFT JOIN agg_b p ON p.period = d.period AND p.bucket_date = d.date AND p.bucket_label IS NOT DISTINCT FROM d.bucket_label
-  ORDER BY join_key
+  %s
 )
 SELECT a.period, a.bucket_date, %s a.dimension, a.cat, a.n, a.score,
        b.period AS period_b, b.bucket_date AS bucket_date_b, %s b.dimension AS dimension_b, b.k, b.score AS score_b
@@ -260,6 +261,7 @@ CASE perset
   WHEN 'group' THEN 'GROUPING SETS ((d.period, d.date, d.bucket_label, p.group_id, p.set, p.etype, p.dimension, p.cat), (d.period, d.date, d.bucket_label, p.set, p.dimension, p.cat))'
   WHEN 'property' THEN 'GROUPING SETS ((d.period, d.date, d.bucket_label, p.entity_id, p.set, p.etype, p.dimension, p.cat), (d.period, d.date, d.bucket_label, p.set, p.dimension, p.cat))'
   ELSE 'd.period, d.date, d.bucket_label, p.dimension, p.cat' END,
+CASE WHEN branch_order THEN 'ORDER BY join_key' ELSE '' END,
 CASE perset WHEN 'group' THEN 'group_id, set, etype,' WHEN 'property' THEN 'entity_id, set, etype,' ELSE '' END,
 CASE perset
   WHEN 'group' THEN 'GROUPING SETS ((period, bucket_date, bucket_label, group_id, set, etype, dimension, k), (period, bucket_date, bucket_label, set, dimension, k))'
@@ -267,6 +269,7 @@ CASE perset
   ELSE 'period, bucket_date, bucket_label, dimension, k' END,
 CASE perset WHEN 'group' THEN 'p.group_id, p.set, p.etype,' WHEN 'property' THEN 'p.entity_id, p.set, p.etype,' ELSE '' END,
 CASE perset WHEN 'group' THEN 'p.group_id, p.set, p.etype,' WHEN 'property' THEN 'p.entity_id, p.set, p.etype,' ELSE '' END,
+CASE WHEN branch_order THEN 'ORDER BY join_key' ELSE '' END,
 CASE perset WHEN 'group' THEN 'a.group_id, a.set,' WHEN 'property' THEN 'a.entity_id, a.set,' ELSE '' END,
 CASE perset WHEN 'group' THEN 'b.group_id AS group_id_b, b.set AS set_b,' WHEN 'property' THEN 'b.entity_id AS entity_id_b, b.set AS set_b,' ELSE '' END
 );
@@ -292,6 +295,13 @@ FROM (VALUES
 ) v(label, q) CROSS JOIN LATERAL pg_temp.check_rollup(q) c
 ORDER BY label;
 SET timezone = 'UTC';
+
+SELECT label, c.*
+FROM (VALUES
+  ('unsorted_branch_day', pg_temp.periodic_rollup('day', true, 'target_srf', 'none', true, true, '0 day', false)),
+  ('unsorted_branch_perset_group', pg_temp.periodic_rollup('month', true, 'target_srf', 'group', true, true, '0 day', false))
+) v(label, q) CROSS JOIN LATERAL pg_temp.check_rollup(q) c
+ORDER BY label;
 
 CREATE FUNCTION pg_temp.query_state(q text, enabled bool) RETURNS text LANGUAGE plpgsql AS $$
 BEGIN

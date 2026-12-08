@@ -9,6 +9,7 @@
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/clauses.h"
+#include "optimizer/cost.h"
 #include "optimizer/optimizer.h"
 #include "optimizer/planner.h"
 #include "parser/parsetree.h"
@@ -630,6 +631,7 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 	}
 	{
 		void	   *saved = sift_agg_arms_save();
+		Query	   *alt_retry = w->full_join_order_needed && w->hoisted == 0 && enable_hashjoin ? copyObject(alt) : NULL;
 		bool		agg_ok, order_ok;
 
 		MemoryContextSwitchTo(cx);
@@ -640,6 +642,32 @@ plan_cte_alternative(SIFT_PLANNER_PARAMS, Query *alt_orig, CteWalk *w, MemoryCon
 		agg_ok = (runs_agg_scan(rewritten) && sift_agg_union_scans_safe(rewritten, w->union_raising_rels, false)) ||
 			(!w->union_collapsed && rewrites.left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
 		order_ok = alternative_order_ok(w, plain, rewritten);
+		if (agg_ok && !order_ok && alt_retry != NULL &&
+			sift_cte_swapped_join_order(plain, rewritten, w->join_origins))
+		{
+			const bool	save_hj = enable_hashjoin;
+			PlannedStmt *merge_rewritten;
+
+			sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, plain->planTree->total_cost);
+			saved = sift_agg_arms_save();
+			MemoryContextSwitchTo(cx);
+			enable_hashjoin = false;
+			PG_TRY();
+			{
+				merge_rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt_retry), alt_orig, fences, w,
+												   &rewrites, &saved, plain->planTree->total_cost);
+			}
+			PG_FINALLY();
+			{
+				enable_hashjoin = save_hj;
+			}
+			PG_END_TRY();
+			MemoryContextSwitchTo(caller);
+			rewritten = merge_rewritten;
+			agg_ok = (runs_agg_scan(rewritten) && sift_agg_union_scans_safe(rewritten, w->union_raising_rels, false)) ||
+				(!w->union_collapsed && rewrites.left_partials && runs_agg_family(rewritten) && !runs_agg_family(plain));
+			order_ok = alternative_order_ok(w, plain, rewritten);
+		}
 		if (order_ok &&
 			(agg_ok ? (!rewrites.scoped || sift_agg_scope_planned(rewritten)) &&
 			 ((!w->union_collapsed && (!rewrites.priced || sift_agg_force)) ||

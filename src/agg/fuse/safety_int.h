@@ -19,6 +19,7 @@ typedef struct PlanRaiseWalk
 	const PlannedStmt *planned;
 	uint8		target_mask;
 	bool		reject_volatile;
+	bool		allow_cte_subplan;
 	Bitmapset  *visiting;
 	uint8	   *sub_memo;		/* per subplan: 0x10/0x20 = valid/raises for mask 0; 0x01/0x02 = valid/raises for target_mask */
 } PlanRaiseWalk;
@@ -42,6 +43,7 @@ extern bool sift_agg_fuse_session_dependent(PlanState *arm);
 extern bool sift_agg_fuse_spec_may_raise(const SiftAggSpec *spec, uint8 target_raise_mask, bool *skip_kids);
 extern bool sift_agg_fuse_probe_spec_may_raise(const SiftAggSpec *spec, const struct SiftAggScanSrc *fact);
 extern bool sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_mask);
+extern bool sift_agg_subplan_is_quiet(const PlannedStmt *planned, const Plan *plan);
 extern bool sift_agg_fuse_plan_exec_unconditional(PlanRaiseWalk *w, const Plan *plan, const Plan *target,
 												  uint8 target_raise_mask, bool check_siblings);
 

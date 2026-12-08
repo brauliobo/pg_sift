@@ -408,6 +408,10 @@ SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape3', '(cnt >= 5) AND (CAS
 nested_top_gsets_props_where
 t
 (1 row)
+SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape3', $expr$, avg((metrics->>'k')::int) AS score$expr$), true) AS nested_top_unused_raising;
+nested_top_unused_raising
+t
+(1 row)
 DO $$
 DECLARE
   q text;

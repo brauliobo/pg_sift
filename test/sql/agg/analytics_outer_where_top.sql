@@ -382,6 +382,7 @@ SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape1c', '(CAST(cat_score AS
 SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape2', NULL), false) AS nested_outer_top_n;
 SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape3', NULL), true) AS nested_top_gsets_props;
 SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape3', '(cnt >= 5) AND (CAST(value AS float) >= 6.0)'), true) AS nested_top_gsets_props_where;
+SELECT pg_temp.check_rollup(pg_temp.nested_rollup('shape3', $expr$, avg((metrics->>'k')::int) AS score$expr$), true) AS nested_top_unused_raising;
 
 DO $$
 DECLARE

@@ -28,6 +28,7 @@
 #include "agg/session.h"
 #include "agg/sort_raises.h"
 #include "agg/two/two.h"
+#include "agg/vexpr.h"
 #include "core/compat.h"
 
 static bool
@@ -250,7 +251,7 @@ win_op_raises(Oid op)
 }
 
 static bool
-index_oid_may_raise(Oid indexid)
+index_oid_may_raise(Oid indexid, bool allow_sift_col)
 {
 	HeapTuple	clstup;
 	HeapTuple	ixtup;
@@ -258,14 +259,17 @@ index_oid_may_raise(Oid indexid)
 	Form_pg_index idx;
 	oidvector  *indclass;
 	Datum		d;
+	bool		is_sift_col;
+	bool		isnull;
 
 	if (!OidIsValid(indexid))
 		return true;
+	is_sift_col = allow_sift_col && sift_agg_rel_owned(indexid, false);
 	clstup = SearchSysCache1(RELOID, ObjectIdGetDatum(indexid));
 	if (!HeapTupleIsValid(clstup))
 		return true;
 	cls = (Form_pg_class) GETSTRUCT(clstup);
-	if (!OidIsValid(cls->relam) || cls->relam >= FirstNormalObjectId)
+	if (!OidIsValid(cls->relam) || (cls->relam >= FirstNormalObjectId && !is_sift_col))
 	{
 		ReleaseSysCache(clstup);
 		return true;
@@ -276,6 +280,21 @@ index_oid_may_raise(Oid indexid)
 	if (!HeapTupleIsValid(ixtup))
 		return true;
 	idx = (Form_pg_index) GETSTRUCT(ixtup);
+	if (is_sift_col)
+	{
+		(void) SysCacheGetAttr(INDEXRELID, ixtup, Anum_pg_index_indexprs, &isnull);
+		if (!isnull)
+		{
+			ReleaseSysCache(ixtup);
+			return true;
+		}
+		(void) SysCacheGetAttr(INDEXRELID, ixtup, Anum_pg_index_indpred, &isnull);
+		if (!isnull)
+		{
+			ReleaseSysCache(ixtup);
+			return true;
+		}
+	}
 	d = SysCacheGetAttrNotNull(INDEXRELID, ixtup, Anum_pg_index_indclass);
 	indclass = (oidvector *) DatumGetPointer(d);
 	if (indclass == NULL || idx->indnkeyatts <= 0 || idx->indnatts < idx->indnkeyatts ||
@@ -286,7 +305,7 @@ index_oid_may_raise(Oid indexid)
 	}
 	for (int i = 0; i < indclass->dim1; i++)
 	{
-		if (!OidIsValid(indclass->values[i]) || indclass->values[i] >= FirstNormalObjectId)
+		if (!OidIsValid(indclass->values[i]) || (indclass->values[i] >= FirstNormalObjectId && !is_sift_col))
 		{
 			ReleaseSysCache(ixtup);
 			return true;
@@ -348,11 +367,12 @@ merge_append_cols_may_raise(const MergeAppend *ma)
 }
 
 static bool
-window_agg_may_raise(const WindowAgg *wa)
+window_agg_may_raise(const PlanRaiseWalk *w, const WindowAgg *wa)
 {
 	return agg_window_frame_raises(wa->frameOptions, wa->startOffset, wa->endOffset) ||
 		OidIsValid(wa->startInRangeFunc) || OidIsValid(wa->endInRangeFunc) ||
-		wa->runCondition != NIL ||
+		(w->allow_cte_subplan ? (!agg_node_quiet((Node *) wa->runCondition) || agg_node_has_param((Node *) wa->runCondition)) :
+		 wa->runCondition != NIL) ||
 		cols_may_raise(wa->plan.lefttree, wa->partNumCols, wa->partColIdx, wa->partOperators) ||
 		cols_may_raise(wa->plan.lefttree, wa->ordNumCols, wa->ordColIdx, wa->ordOperators);
 }
@@ -428,7 +448,7 @@ single_child_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_raise_ma
 	switch (nodeTag(plan))
 	{
 		case T_WindowAgg:
-			return window_agg_may_raise((const WindowAgg *) plan);
+			return window_agg_may_raise(w, (const WindowAgg *) plan);
 		case T_Agg:
 			return agg_may_raise(w, (const Agg *) plan, target_raise_mask);
 		case T_Sort:
@@ -455,7 +475,7 @@ scan_relation_unsafe(const PlanRaiseWalk *w, Index rel)
 	{
 		const RangeTblEntry *rte = rt_fetch(rel, w->planned->rtable);
 
-		if (rte->relkind == RELKIND_FOREIGN_TABLE || (rte->inh && has_subclass(rte->relid)))
+		if (agg_rte_raises_itself(rte) || rte->relkind == RELKIND_FOREIGN_TABLE || (rte->inh && has_subclass(rte->relid)))
 			return true;
 		foreach_node(AppendRelInfo, app, w->planned->appendRelations)
 			if (app->child_relid == rel && OidIsValid(app->parent_reloid))
@@ -496,7 +516,7 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			{
 				const IndexScan *is = (const IndexScan *) plan;
 
-				raises = scan_relation_unsafe(w, is->scan.scanrelid) || index_oid_may_raise(is->indexid) ||
+				raises = scan_relation_unsafe(w, is->scan.scanrelid) || index_oid_may_raise(is->indexid, w->allow_cte_subplan) ||
 					plan_expr_unsafe(w, (const Node *) is->indexqual) ||
 					plan_expr_unsafe(w, (const Node *) is->indexqualorig) ||
 					plan_expr_unsafe(w, (const Node *) is->indexorderby) ||
@@ -511,7 +531,7 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			{
 				const IndexOnlyScan *ios = (const IndexOnlyScan *) plan;
 
-				raises = scan_relation_unsafe(w, ios->scan.scanrelid) || index_oid_may_raise(ios->indexid) ||
+				raises = scan_relation_unsafe(w, ios->scan.scanrelid) || index_oid_may_raise(ios->indexid, w->allow_cte_subplan) ||
 					plan_expr_unsafe(w, (const Node *) ios->indexqual) ||
 					plan_expr_unsafe(w, (const Node *) ios->recheckqual) ||
 					plan_expr_unsafe(w, (const Node *) ios->indexorderby);
@@ -521,7 +541,7 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 			{
 				const BitmapIndexScan *bis = (const BitmapIndexScan *) plan;
 
-				raises = scan_relation_unsafe(w, bis->scan.scanrelid) || index_oid_may_raise(bis->indexid) ||
+				raises = scan_relation_unsafe(w, bis->scan.scanrelid) || index_oid_may_raise(bis->indexid, w->allow_cte_subplan) ||
 					plan_expr_unsafe(w, (const Node *) bis->indexqual) ||
 					plan_expr_unsafe(w, (const Node *) bis->indexqualorig);
 				break;
@@ -619,7 +639,11 @@ sift_agg_fuse_plan_may_raise(PlanRaiseWalk *w, const Plan *plan, uint8 target_ra
 				const SiftAggFuseArm *arm = find_fuse_arm(w->estate, plan);
 				bool		skip_kids = false;
 
-				if (w->reject_volatile)
+				if (w->reject_volatile &&
+					(!w->allow_cte_subplan ||
+					 (cs->scan.scanrelid > 0 && scan_relation_unsafe(w, cs->scan.scanrelid)) ||
+					 plan_expr_unsafe(w, (const Node *) cs->custom_exprs) ||
+					 sift_agg_packed_has_volatile((Node *) cs->custom_private)))
 					return true;
 				if (arm != NULL)
 					return (arm->raise_mask & ~target_raise_mask) != 0;
@@ -719,6 +743,20 @@ agg_lookup_skip_unsafe(const PlanState *state, bool probed, const struct SiftAgg
 
 	bms_free(w.visiting);
 	return unsafe;
+}
+
+bool
+sift_agg_subplan_is_quiet(const PlannedStmt *planned, const Plan *plan)
+{
+	PlanRaiseWalk w = {.planned = planned,.reject_volatile = true,.allow_cte_subplan = true,
+		.sub_memo = planned != NULL && planned->subplans != NIL ? palloc0(list_length(planned->subplans)) : NULL};
+	const bool	quiet = planned != NULL && plan != NULL && bms_is_empty(plan->extParam) &&
+		!sift_agg_fuse_plan_may_raise(&w, plan, 0);
+
+	if (w.sub_memo != NULL)
+		pfree(w.sub_memo);
+	bms_free(w.visiting);
+	return quiet;
 }
 
 bool

@@ -476,6 +476,18 @@ CROSS JOIN (VALUES ('doc'), ('metrics'), ('both')) kinds(kind)
 CROSS JOIN (VALUES (1, 'match'), (2, 'outside'), (3, 'deleted'), (4, 'unselected'), (5, 'nonmatch')) positions(n, pos)
 GROUP BY mode, kind ORDER BY mode, kind;
 
+SET max_parallel_workers_per_gather = 2;
+SET parallel_setup_cost = 0;
+SET parallel_tuple_cost = 0;
+SET min_parallel_table_scan_size = 0;
+SELECT mode, pg_temp.check_full_rollup(pg_temp.full_rollup(mode, 'month'), true) AS parallel_quiet_state
+FROM (VALUES ('locale'), ('composition')) modes(mode)
+ORDER BY mode;
+RESET parallel_setup_cost;
+RESET parallel_tuple_cost;
+RESET min_parallel_table_scan_size;
+RESET max_parallel_workers_per_gather;
+
 DROP TABLE t_full_facts, t_rmap, t_entities, t_group_members, t_locales, t_lmap;
 RESET sift.agg_force;
 RESET enable_memoize;

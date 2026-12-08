@@ -10,5 +10,6 @@ extern SiftJoinOrigins *sift_cte_mark_join_origins(Query *query);
 extern void sift_cte_tag_join_inputs(Query *query, const SiftJoinOrigins *origins);
 extern void sift_cte_restore_join_origins(PlannedStmt *stmt, const SiftJoinOrigins *origins);
 extern bool sift_cte_same_join_order(const PlannedStmt *plain, const PlannedStmt *rewritten, const SiftJoinOrigins *origins);
+extern bool sift_cte_swapped_join_order(const PlannedStmt *plain, const PlannedStmt *rewritten, const SiftJoinOrigins *origins);
 
 #endif

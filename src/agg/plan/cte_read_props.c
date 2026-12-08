@@ -881,7 +881,8 @@ from_uncond_mat_barrier(const Query *q, const List *stack, const Node *n, const 
 		if (j->jointype != JOIN_LEFT && j->jointype != JOIN_INNER)
 			return NULL;
 		if (j->quals != NULL && (agg_node_has_outer_ref(j->quals, 0) || sift_cte_planner_replaces(j->quals, NULL) ||
-								 contain_volatile_functions(j->quals) || agg_node_may_raise(j->quals)))
+								 contain_volatile_functions(j->quals) || contain_subplans(j->quals) ||
+								 (j->jointype == JOIN_INNER && agg_node_may_raise(j->quals))))
 			return NULL;
 		lcte = from_uncond_mat_barrier(q, stack, j->larg, owner, name, want, depth + 1);
 		if (lcte == NULL)
