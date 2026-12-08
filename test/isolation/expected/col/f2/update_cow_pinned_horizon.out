@@ -1,0 +1,87 @@
+Parsed test spec with 3 sessions
+
+starting permutation: w_freeze w_baseline u_begin r_begin w_churn w_check r_read r_commit u_commit w_vacuum w_reclaimed
+step w_freeze: VACUUM (FREEZE, ANALYZE) cow_rows;
+step w_baseline: 
+	CREATE TEMP TABLE cow_before AS SELECT relation_blocks FROM sift.space('cow_idx');
+
+step u_begin: 
+	BEGIN ISOLATION LEVEL REPEATABLE READ;
+	SELECT id FROM cow_unrelated;
+
+id
+--
+ 1
+(1 row)
+
+step r_begin: 
+	BEGIN ISOLATION LEVEL REPEATABLE READ;
+	EXPLAIN (COSTS OFF) SELECT count(*), sum(v), length(max(payload)) AS max_length FROM cow_rows;
+	SELECT count(*), sum(v), length(max(payload)) AS max_length FROM cow_rows;
+
+QUERY PLAN                                                    
+--------------------------------------------------------------
+Custom Scan (Sift Aggregate)                                  
+  Index: cow_idx                                              
+  Strategy: Plain                                             
+  Aggregates: count(*), sum(cow_rows.v), max(cow_rows.payload)
+(4 rows)
+
+count|   sum|max_length
+-----+------+----------
+20000|990000|        32
+(1 row)
+
+step w_churn: CALL cow_churn();
+step w_check: 
+	SELECT a.relation_blocks <= b.relation_blocks * 2.5 + 256 AS growth_bounded,
+	       st.util_pct >= 40.0 AS utilization_ok,
+	       (SELECT count(*) FROM sift.check('cow_idx', true)) AS check_errors
+	FROM sift.space('cow_idx') a CROSS JOIN cow_before b CROSS JOIN sift.status('cow_idx') st;
+
+	SET enable_seqscan = off;
+	SET enable_indexscan = off;
+	SET enable_indexonlyscan = off;
+	EXPLAIN (COSTS OFF) SELECT * FROM cow_rows WHERE v >= 0;
+	CREATE TEMP TABLE cow_sift AS SELECT * FROM cow_rows WHERE v >= 0;
+	SET enable_seqscan = on;
+	SET enable_bitmapscan = off;
+	CREATE TEMP TABLE cow_heap AS SELECT * FROM cow_rows WHERE v >= 0;
+	SELECT count(*) AS row_diff
+	FROM ((TABLE cow_sift EXCEPT ALL TABLE cow_heap)
+	      UNION ALL
+	      (TABLE cow_heap EXCEPT ALL TABLE cow_sift)) d;
+
+growth_bounded|utilization_ok|check_errors
+--------------+--------------+------------
+t             |t             |           0
+(1 row)
+
+QUERY PLAN                        
+----------------------------------
+Bitmap Heap Scan on cow_rows      
+  Recheck Cond: (v >= 0)          
+  ->  Bitmap Index Scan on cow_idx
+        Index Cond: (v >= 0)      
+(4 rows)
+
+row_diff
+--------
+       0
+(1 row)
+
+step r_read: SELECT count(*), sum(v), length(max(payload)) AS max_length FROM cow_rows;
+count|   sum|max_length
+-----+------+----------
+20000|990000|        32
+(1 row)
+
+step r_commit: COMMIT;
+step u_commit: COMMIT;
+step w_vacuum: VACUUM cow_rows;
+step w_reclaimed: SELECT pending_blocks = 0 AS drained FROM sift.space('cow_idx');
+drained
+-------
+t      
+(1 row)
+

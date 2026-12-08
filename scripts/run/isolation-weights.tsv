@@ -57,6 +57,7 @@ col/f2/ssi_proj_dv	0.3	quiet
 col/f2/ssi_scans	0.8
 col/f2/ssi_table_agg	0.1
 col/f2/stage_rollback_commit	0.0
+col/f2/update_cow_pinned_horizon	0.8	quiet
 col/f2/vacuum_vm_agg_snapshot	0.1
 col/fold_marks	0.3	quiet
 col/key_cut_merge_lock	2.2

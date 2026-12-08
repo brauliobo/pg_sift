@@ -1,0 +1,88 @@
+\set ON_ERROR_STOP on
+\pset format unaligned
+\pset tuples_only on
+CREATE EXTENSION pg_sift;
+SELECT current_setting('sift.test_create_format1', true) IS NOT NULL AS testing \gset
+\if :testing
+SET sift.test_create_format1 = off;
+\endif
+SET sift.async_maintenance = off;
+\ir test/common/sql/col/f2/cow_workload.sql
+SET client_min_messages = warning;
+SET max_parallel_maintenance_workers = 0;
+SET max_parallel_workers_per_gather = 0;
+CREATE TABLE cow_rows (id int PRIMARY KEY, v int NOT NULL, a int[] NOT NULL, payload text NOT NULL)
+WITH (fillfactor = 50, autovacuum_enabled = false);
+INSERT INTO cow_rows SELECT i, i % 100, ARRAY[i, i + 1], repeat('a', 32) FROM generate_series(1, 20000) i;
+CREATE INDEX cow_idx ON cow_rows USING sift_col (id, v, a, payload) WITH (key_order = 'id', track_changes = 'id', paths = 'a[] int4');
+VACUUM (FREEZE, ANALYZE) cow_rows;
+CREATE PROCEDURE pg_temp.cow_churn(nscalar int, narray int, ndelete int, first_id int DEFAULT 1) LANGUAGE plpgsql AS $$
+BEGIN
+	FOR i IN first_id..first_id + nscalar - 1 LOOP
+		UPDATE cow_rows SET payload = repeat('b', 432) WHERE id = i;
+		COMMIT;
+	END LOOP;
+	FOR i IN first_id + nscalar..first_id + nscalar + narray - 1 LOOP
+		UPDATE cow_rows SET a = ARRAY[0, id] WHERE id = i;
+		COMMIT;
+	END LOOP;
+	FOR i IN first_id + nscalar + narray..first_id + nscalar + narray + ndelete - 1 LOOP
+		DELETE FROM cow_rows WHERE id = i;
+		COMMIT;
+	END LOOP;
+END $$;
+CREATE VIEW pg_temp.cow_space AS
+SELECT s.relation_blocks AS total_blocks, s.pending_blocks, st.util_pct,
+       (SELECT sum(nblocks) FROM sift.col_extents('cow_idx')
+        WHERE what IN ('meta', 'partdir', 'partlist', 'tier_dir', 'fsm_list', 'meta_pool')) AS meta_blocks,
+       (SELECT max(part_gen) FROM sift.parts('cow_idx')) AS max_gen
+FROM sift.space('cow_idx') s CROSS JOIN sift.status('cow_idx') st;
+CREATE TEMP TABLE cow_before AS TABLE pg_temp.cow_space;
+\ir test/common/sql/col/f2/cow_parity.sql
+CREATE FUNCTION pg_temp.cow_scan_check(OUT sift_scan bool, OUT row_diff bigint) LANGUAGE plpgsql AS $$
+DECLARE
+	line text;
+BEGIN
+	PERFORM set_config('enable_seqscan', 'off', true);
+	PERFORM set_config('enable_indexscan', 'off', true);
+	PERFORM set_config('enable_indexonlyscan', 'off', true);
+	PERFORM set_config('enable_bitmapscan', 'on', true);
+	sift_scan := false;
+	FOR line IN EXECUTE 'EXPLAIN (COSTS OFF) SELECT * FROM cow_rows WHERE v >= 0' LOOP
+		sift_scan := sift_scan OR line LIKE '%Bitmap Index Scan on cow_idx%';
+	END LOOP;
+	EXECUTE 'CREATE TEMP TABLE cow_sift ON COMMIT DROP AS SELECT * FROM cow_rows WHERE v >= 0';
+
+	PERFORM set_config('enable_seqscan', 'on', true);
+	PERFORM set_config('enable_bitmapscan', 'off', true);
+	EXECUTE 'CREATE TEMP TABLE cow_heap ON COMMIT DROP AS SELECT * FROM cow_rows WHERE v >= 0';
+
+	SELECT count(*) INTO row_diff
+	FROM ((TABLE cow_sift EXCEPT ALL TABLE cow_heap)
+	      UNION ALL
+	      (TABLE cow_heap EXCEPT ALL TABLE cow_sift)) d;
+END $$;
+-- A wider scalar delta crosses hundreds of tail pages with 4,000 transactions.
+CALL pg_temp.cow_churn(1, 0, 0);
+SELECT EXISTS (SELECT FROM sift.col_extents('cow_idx') WHERE what = 'col_delta') AS scalar_delta;
+t
+CALL pg_temp.cow_churn(3999, 0, 0, 2);
+CALL pg_temp.cow_churn(0, 1, 0, 4001);
+SELECT dirty_rows > 0 AS array_fallback FROM sift.status('cow_idx');
+t
+CALL pg_temp.cow_churn(0, 1999, 1000, 4002);
+-- Commit 2 adds struct_pending_blocks <= 32.
+SELECT a.total_blocks <= b.total_blocks * 2 + 256 AS growth_bounded,
+       a.pending_blocks <= 512 AS pending_bounded,
+       a.meta_blocks <= b.meta_blocks + 512 AS metadata_bounded,
+       a.util_pct >= 50.0 AS utilization_ok,
+       a.max_gen <= b.max_gen + 32 AS generations_bounded
+FROM pg_temp.cow_space a CROSS JOIN cow_before b;
+t|t|t|t|t
+SELECT count(*) FROM sift.check('cow_idx', true);
+0
+SELECT * FROM pg_temp.cow_scan_check();
+t|0
+DROP VIEW pg_temp.cow_space;
+DROP TABLE cow_rows;
+DROP EXTENSION pg_sift;

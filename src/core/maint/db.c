@@ -425,3 +425,81 @@ sift_maint_db_rescan_next(const SiftMaintShmem *m, TimestampTz now, Oid skip)
 	}
 	return InvalidOid;
 }
+
+bool
+sift_maint_has_work(SiftMaintShmem *m, const SiftMaintHost *host, Oid db, bool allow_cold)
+{
+	TimestampTz now = host->now();
+	bool		found;
+
+	sift_shm_lock(&m->lock);
+	found = sift_maint_pick(m, db, allow_cold, now, PICK_BEST, NULL) >= 0;
+	sift_shm_unlock(&m->lock);
+	return found;
+}
+
+/* A request of the database is queued to run within SIFT_MAINT_DEFER_US (a step that found its lock busy or deferred itself): a dynamic worker that left now would leave it to no one */
+bool
+sift_maint_due_soon(SiftMaintShmem *m, const SiftMaintHost *host, Oid db)
+{
+	TimestampTz horizon = host->now() + SIFT_MAINT_DEFER_US;
+	bool		found;
+
+	sift_shm_lock(&m->lock);
+	found = sift_maint_due_soon_idx(m, db, horizon);
+	sift_shm_unlock(&m->lock);
+	return found;
+}
+
+int
+sift_maint_effective_max(int configured, int max_worker_processes, int bgworkers_other)
+{
+	int			reserve = max_worker_processes <= 3 ? 1 : Max(2, max_worker_processes / 4);
+
+	return Max(0, Min(Min(sift_maint_workers_cap(configured, max_worker_processes), SIFT_MAINT_MAX_WORKERS), max_worker_processes - reserve - bgworkers_other));
+}
+
+SiftMaintMode
+sift_maint_mode(bool async_maintenance, bool preloaded, bool table_ok, int effective_max)
+{
+	if (!async_maintenance || effective_max <= 0)
+		return SIFT_MAINT_MODE_OFF;
+	if (!table_ok)
+		return SIFT_MAINT_MODE_LOCAL;
+	return preloaded ? SIFT_MAINT_MODE_LAUNCHER : SIFT_MAINT_MODE_DYNAMIC;
+}
+
+bool
+sift_maint_rel_has_other(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint64 skip_part_id)
+{
+	uint32		rb;
+	bool		found = false;
+
+	if (m == NULL)
+		return false;
+	rb = sift_maint_rel_bucket(db, rel);
+	sift_shm_lock(&m->lock);
+	for (int i = m->rel_head[rb]; i >= 0; i = m->slot[i].rel_next)
+	{
+		const SiftMaintSlot *s = &m->slot[i];
+
+		if (s->db == db && s->rel == rel && s->state == SIFT_SLOT_QUEUED &&
+			(s->kind == kind || s->kind == SIFT_MK_SLAB_FLUSH) &&
+			(skip_part_id == 0 || s->part_id != skip_part_id))
+		{
+			found = true;
+			break;
+		}
+	}
+	for (uint32 k = 0; !found && k < m->nclaimed; k++)
+	{
+		const SiftMaintSlot *s = &m->slot[m->claimed[k]];
+
+		if (s->db == db && s->rel == rel &&
+			(s->kind == kind || s->kind == SIFT_MK_SLAB_FLUSH) &&
+			s->part_id != skip_part_id)
+			found = true;
+	}
+	sift_shm_unlock(&m->lock);
+	return found;
+}

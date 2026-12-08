@@ -305,10 +305,44 @@ test_rel_hold_bounds(void)
 	SIFT_CHECK(m->rel_holds_active == SIFT_MAINT_REL_HOLDS);
 }
 
+static void
+test_upgrade(void)
+{
+	SiftMaintReq r = {.db = 5,.rel = 1,.kind = SIFT_MK_TAIL_SHRINK,.tier = SIFT_MAINT_TIER_DEFAULT};
+
+	fresh(4);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+	r.tier = SIFT_TIER_P0;
+	SIFT_CHECKF(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED, "a raised tier is an upgrade");
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
+}
+
+static void
+test_rel_has_other(void)
+{
+	SiftMaintClaim c = {0};
+	SiftMaintReq r1 = {.db = 5, .rel = 200, .kind = SIFT_MK_COMPACT_PART, .tier = SIFT_TIER_P1, .part_id = 1};
+	SiftMaintReq r2 = {.db = 5, .rel = 200, .kind = SIFT_MK_COMPACT_PART, .tier = SIFT_TIER_P1, .part_id = 2};
+
+	fresh(4);
+	SIFT_CHECK(!sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, 1));
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r1) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_enqueue(m, &host, &r2) == SIFT_ENQ_QUEUED);
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, c.part_id));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
+	SIFT_CHECK(!sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, c.part_id));
+	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
+}
+
 int
 main(void)
 {
 	sift_limit_eff[SIFT_LIM_maint_workers] = SIFT_MAINT_MAX_WORKERS;
+	test_upgrade();
+	test_rel_has_other();
 	test_p0_signals_yield_when_db_busy();
 	test_fast_lane_reserved_for_p0_p1();
 	test_per_db_defer_cold_isolation();

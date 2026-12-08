@@ -960,38 +960,3 @@ sift_maint_needs_worker(const SiftMaintShmem *m, Oid db, bool allow_cold, Timest
 	}
 	return runnable > workers;
 }
-
-bool
-sift_maint_rel_has_other(SiftMaintShmem *m, Oid db, Oid rel, SiftMaintKind kind, uint64 skip_part_id)
-{
-	uint32		rb;
-	bool		found = false;
-
-	if (m == NULL)
-		return false;
-	rb = sift_maint_rel_bucket(db, rel);
-	sift_shm_lock(&m->lock);
-	for (int i = m->rel_head[rb]; i >= 0; i = m->slot[i].rel_next)
-	{
-		const SiftMaintSlot *s = &m->slot[i];
-
-		if (s->db == db && s->rel == rel && s->state == SIFT_SLOT_QUEUED &&
-			(s->kind == kind || s->kind == SIFT_MK_SLAB_FLUSH) &&
-			(skip_part_id == 0 || s->part_id != skip_part_id))
-		{
-			found = true;
-			break;
-		}
-	}
-	for (uint32 k = 0; !found && k < m->nclaimed; k++)
-	{
-		const SiftMaintSlot *s = &m->slot[m->claimed[k]];
-
-		if (s->db == db && s->rel == rel &&
-			(s->kind == kind || s->kind == SIFT_MK_SLAB_FLUSH) &&
-			s->part_id != skip_part_id)
-			found = true;
-	}
-	sift_shm_unlock(&m->lock);
-	return found;
-}

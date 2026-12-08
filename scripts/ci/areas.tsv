@@ -46,6 +46,7 @@
 ^(test/common/sql/core/roles\.sql)$	^installcheck-(core/roles/.*)|{ci}
 ^(test/common/sql/core/ext_recreate\.sql)$	^installcheck-(core/ext_recreate)$|{ci}
 ^test/common/sql/col/f2/derived\.sql$	^installcheck-col/f2/(derived_.*|scope_am_refresh)$|{ci}
+^test/common/sql/col/f2/cow_(parity|workload)\.sql$	^installcheck-col/f2/(async_maint_workers_zero|update_delete_cow_growth)$|^tap-shell-col/f2/async_maint_cow$|{ci}
 ^test/(sql|expected)/(.+)\.(sql|out)$	^installcheck-\2$|{ci}
 ^test/expected/(.+)_[0-9]+\.out$	^installcheck-\1$|{ci}
 ^test/t/(.+)\.(pl|sh)$	^tap(-shell)?-\1$|{ci}

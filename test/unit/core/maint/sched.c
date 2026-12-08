@@ -247,19 +247,6 @@ test_partition_claims(void)
 }
 
 /* A queued tail shrink (P3) asked for again at P0 is an upgrade the launcher is woken for */
-static void
-test_upgrade(void)
-{
-	SiftMaintReq r = req(5, 1, SIFT_MK_TAIL_SHRINK);
-
-	fresh(4);
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
-	r.tier = SIFT_TIER_P0;
-	SIFT_CHECKF(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_UPGRADED, "a raised tier is an upgrade");
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r) == SIFT_ENQ_COALESCED);
-}
-
 /* 1000 partitions times three kinds fit; the request refused when the queue is full is queued again when a dropped table gives its slots back */
 static void
 test_capacity_and_drop(void)
@@ -942,25 +929,6 @@ test_rel_hold(void)
 	SIFT_CHECK(m->rel_holds_active == 0);
 }
 
-static void
-test_rel_has_other(void)
-{
-	SiftMaintClaim c = {0};
-	SiftMaintReq r1 = {.db = 5, .rel = 200, .kind = SIFT_MK_COMPACT_PART, .tier = SIFT_TIER_P1, .part_id = 1};
-	SiftMaintReq r2 = {.db = 5, .rel = 200, .kind = SIFT_MK_COMPACT_PART, .tier = SIFT_TIER_P1, .part_id = 2};
-
-	fresh(4);
-	SIFT_CHECK(!sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, 1));
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r1) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_enqueue(m, &host, &r2) == SIFT_ENQ_QUEUED);
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
-	SIFT_CHECK(sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, c.part_id));
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
-	SIFT_CHECK(sift_maint_claim(m, &host, 5, true, &c));
-	SIFT_CHECK(!sift_maint_rel_has_other(m, 5, 200, SIFT_MK_COMPACT_PART, c.part_id));
-	SIFT_CHECK(sift_maint_complete(m, &host, &c, SIFT_MSTEP_DONE));
-}
-
 int
 main(void)
 {
@@ -976,7 +944,6 @@ main(void)
 	test_busy_keeps_worker();
 	test_stepping_rel_waits();
 	test_partition_claims();
-	test_upgrade();
 	test_capacity_and_drop();
 	test_slots_65536_and_coalesce_75pct();
 	test_late_worker_keeps_db();
@@ -990,7 +957,6 @@ main(void)
 	test_l0_backoff_and_watchdog();
 	test_defer_wake_and_covered();
 	test_rel_hold();
-	test_rel_has_other();
 #ifndef __SANITIZE_THREAD__
 	/* the read of covered() races the writer by design (a seqlock): ThreadSanitizer reports every one */
 	test_probe_while_freed();
