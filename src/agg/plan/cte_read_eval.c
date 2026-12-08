@@ -115,6 +115,7 @@ sift_cte_union_all(const Node *n)
 {
 	const SetOperationStmt *s = (const SetOperationStmt *) n;
 
+	check_stack_depth();
 	return IsA(n, RangeTblRef) || (s->op == SETOP_UNION && s->all && sift_cte_union_all(s->larg) && sift_cte_union_all(s->rarg));
 }
 

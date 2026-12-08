@@ -31,7 +31,7 @@ scope_body_shape(const Query *body)
 	return body->commandType == CMD_SELECT && !body->hasModifyingCTE && body->rowMarks == NIL && !body->hasRowSecurity &&
 		body->limitCount == NULL && body->limitOffset == NULL && !body->hasTargetSRFs && !body->hasWindowFuncs &&
 		!body->hasDistinctOn && !body->hasAggs && body->groupClause == NIL && body->groupingSets == NIL &&
-		body->havingQual == NULL && body->setOperations == NULL && body->cteList == NIL &&
+		body->havingQual == NULL && body->cteList == NIL &&
 		body->jointree != NULL && body->rtable != NIL;
 }
 
@@ -128,7 +128,7 @@ sift_cte_scope_key(const CommonTableExpr *cte, const Query *owner, Query *top, c
 
 	if (cte->cterecursive || cte->ctematerialized != CTEMaterializeDefault || cte->cterefcount <= 1 || cte->cterefcount > CTE_MAX_COPIES)
 		return false;
-	if (body->hasSubLinks || !scope_body_shape(body))
+	if (body->hasSubLinks || body->setOperations != NULL || !scope_body_shape(body))
 		return false;
 	if (agg_query_has_outer_refs(body) || contain_volatile_functions((Node *) body) ||
 		agg_query_expr_may_raise(unconstify(Query *, owner), (Node *) body))
@@ -144,6 +144,17 @@ static bool
 leader_only_call(Oid funcid, void *context)
 { return func_parallel(funcid) != PROPARALLEL_SAFE; }
 
+static bool unsafe_scope_node(Node *n, List **relids);
+
+static bool
+unsafe_scope_query(Query *q, List **relids, bool scope_filter)
+{
+	check_stack_depth();
+	return !scope_body_shape(q) || agg_query_has_outer_refs(q) ||
+		(q->setOperations != NULL && !scope_filter) ||
+		query_tree_walker(q, unsafe_scope_node, relids, QTW_EXAMINE_RTES_BEFORE);
+}
+
 static bool
 unsafe_scope_node(Node *n, List **relids)
 {
@@ -151,12 +162,9 @@ unsafe_scope_node(Node *n, List **relids)
 		return false;
 	SIFT_SKIP_CONST_LIST(n, false);
 	if (IsA(n, Query))
-	{
-		Query	   *q = castNode(Query, n);
-
-		return !scope_body_shape(q) || agg_query_has_outer_refs(q) ||
-			query_tree_walker(q, unsafe_scope_node, relids, QTW_EXAMINE_RTES_BEFORE);
-	}
+		return unsafe_scope_query(castNode(Query, n), relids, false);
+	if (IsA(n, SetOperationStmt) && castNode(SetOperationStmt, n)->op != SETOP_UNION)
+		return true;
 	if (IsA(n, RangeTblEntry))
 	{
 		const RangeTblEntry *rte = castNode(RangeTblEntry, n);
@@ -172,8 +180,8 @@ unsafe_scope_node(Node *n, List **relids)
 	{
 		const SubLink *sub = castNode(SubLink, n);
 
-		if (sub->subLinkType != ANY_SUBLINK && sub->subLinkType != EXISTS_SUBLINK)
-			return true;
+		return (sub->subLinkType != ANY_SUBLINK && sub->subLinkType != EXISTS_SUBLINK) ||
+			unsafe_scope_query(castNode(Query, sub->subselect), relids, true) || unsafe_scope_node(sub->testexpr, relids);
 	}
 	return check_functions_in_node(n, leader_only_call, NULL) || expression_tree_walker(n, unsafe_scope_node, relids);
 }
@@ -183,6 +191,7 @@ typedef struct ScopeUse
 	int			copies;
 	bool		dimension;		/* a dimension reference visible at the query boundary */
 	bool		fact;			/* a fact scan visible at the query boundary */
+	bool		has_fact;		/* a fact scan anywhere below the boundary */
 	bool		paired;			/* a query reads both */
 } ScopeUse;
 
@@ -208,6 +217,7 @@ add_scope_use(ScopeUse *use, ScopeUse child)
 	use->copies = Min(use->copies + child.copies, CTE_MAX_COPIES + 1);
 	use->dimension |= child.dimension;
 	use->fact |= child.fact;
+	use->has_fact |= child.has_fact;
 	use->paired |= child.paired;
 }
 
@@ -215,8 +225,11 @@ static ScopeUse
 scope_rte_use(const RangeTblEntry *rte, ScopeReaders *w)
 {
 	if (rte->rtekind == RTE_RELATION)
-		return (ScopeUse) {.fact = !list_member_oid(w->dimension_relids, rte->relid) &&
-			sift_agg_rel_scannable(rte->relid)};
+	{
+		const bool	fact = !list_member_oid(w->dimension_relids, rte->relid) && sift_agg_rel_scannable(rte->relid);
+
+		return (ScopeUse) {.fact = fact, .has_fact = fact};
+	}
 	if (rte->rtekind == RTE_SUBQUERY)
 		return scope_query_use(rte->subquery, w);
 	if (rte->rtekind != RTE_CTE || rte->self_reference)
@@ -294,7 +307,10 @@ scope_query_use(Query *q, ScopeReaders *w)
 	query_tree_walker(q, scope_expr_use, &expr, QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES);
 	w->stack = list_delete_first(w->stack);
 	if (q->setOperations != NULL)
-		use.dimension = use.fact = false;
+	{
+		use.dimension &= !use.has_fact && sift_cte_union_all(q->setOperations);
+		use.fact = false;
+	}
 	use.paired |= use.dimension && use.fact;
 	return use;
 }
@@ -303,6 +319,7 @@ typedef struct ReaderScope
 {
 	List	   *queries;
 	const CommonTableExpr *dimension;
+	List	   *independent;
 } ReaderScope;
 
 static bool reader_dimension_input(Node *n, ReaderScope *scope);
@@ -389,10 +406,14 @@ static bool reader_dimension_raises(Node *n, ReaderScope *scope);
 static bool
 reader_query_dimension_raises(Query *q, ReaderScope *scope)
 {
-	return agg_query_sorts_raise(q) || agg_query_derives_raising(q) ||
+	const bool	raises = agg_query_sorts_raise(q) || agg_query_derives_raising(q) ||
 		(agg_limit_raises(q->limitCount) && reader_dimension_input(q->limitCount, scope)) ||
 		(agg_limit_raises(q->limitOffset) && reader_dimension_input(q->limitOffset, scope)) ||
 		query_tree_walker(q, reader_dimension_raises, scope, QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES);
+
+	if (!raises)
+		scope->independent = lappend(scope->independent, q);
+	return raises;
 }
 
 static bool
@@ -416,7 +437,7 @@ reader_dimension_raises(Node *n, ReaderScope *scope)
 		return raises;
 	}
 	if (IsA(n, RangeTblEntry))
-		return castNode(RangeTblEntry, n)->rtekind == RTE_TABLEFUNC;
+		return agg_rte_raises_itself(castNode(RangeTblEntry, n));
 	/* Check individual expressions without assuming a reader's quals run before them. */
 	if (IsA(n, FromExpr) || IsA(n, JoinExpr) || IsA(n, List) || IsA(n, BoolExpr) ||
 		IsA(n, TargetEntry) || IsA(n, CommonTableExpr) || IsA(n, RangeTblFunction))
@@ -438,7 +459,8 @@ quiet_dimension_readers(Query *top, const Query *owner, const CommonTableExpr *c
 		ReaderScope scope = {.queries = sift_cte_ancestors(top, q), .dimension = cte};
 
 		if (!reader_query_dimension_raises(q, &scope))
-			independent = lappend(independent, q);
+			independent = list_concat_unique_ptr(independent, scope.independent);
+		list_free(scope.independent);
 		list_free(scope.queries);
 	}
 	ok = sift_cte_readers_raise_alike(top, owner, cte, SIFT_CTE_READERS_DIMENSION, independent, false,

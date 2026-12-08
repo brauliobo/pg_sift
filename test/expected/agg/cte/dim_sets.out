@@ -118,7 +118,8 @@ BEGIN
       END IF;
       EXECUTE format('SELECT array_agg(r::text ORDER BY r::text) FROM (%s) r', q) INTO result_rows;
       states := array_append(states, '00000');
-    EXCEPTION WHEN division_by_zero OR cardinality_violation OR datetime_field_overflow OR invalid_text_representation THEN
+    EXCEPTION WHEN division_by_zero OR cardinality_violation OR datetime_field_overflow
+                OR invalid_text_representation OR invalid_parameter_value THEN
       states := array_append(states, SQLSTATE);
       errors := array_append(errors, SQLERRM);
       result_rows := NULL;
@@ -290,6 +291,69 @@ name|same_result|result_state
 group by expr dim CTE|t|00000
 group by expr shared_cte|t|00000
 (2 rows)
+CREATE TABLE direct_scopes (dim_id int);
+INSERT INTO direct_scopes VALUES (1), (1), (3), (5), (NULL);
+ANALYZE direct_scopes;
+\set scope_union 'SELECT s.dim_id FROM direct_scopes s WHERE s.dim_id IS NOT NULL UNION SELECT dim_id FROM direct_scopes WHERE dim_id < 4'
+CREATE TABLE item_maps (item text PRIMARY KEY, category text NOT NULL);
+INSERT INTO item_maps VALUES ('a', 'group a'), ('b', 'group b');
+CREATE TABLE item_facts (id int, dim_id int, day date, doc jsonb);
+INSERT INTO item_facts
+SELECT id, dim_id, date '2025-01-01' + id / 8193,
+  CASE WHEN dim_id = 2 THEN '{"items": {}}'::jsonb ELSE jsonb_build_object('items', jsonb_build_array(
+    jsonb_build_object('name', 'a', 'score', score), jsonb_build_object('name', 'unmapped', 'score', score % 10))) END
+FROM facts;
+CREATE INDEX item_facts_col ON item_facts USING sift_col (id, dim_id, day, doc)
+  WITH (paths = 'doc.items[]{name astext, score int4}',
+        scope = 'group_id: dim_id -> grp_dims(dim_id, group_id) using grp_dims_active max_multiplicity(3)');
+VACUUM (FREEZE, ANALYZE) item_facts, item_maps;
+\set fact_reader 'SELECT f.doc, d.info, %L::text AS period FROM item_facts f JOIN dim_scope d ON d.id = f.dim_id WHERE f.day = %L::date'
+SELECT 'WITH dim_scope AS MATERIALIZED (' || :'body' || '), fact_rows AS (' ||
+  format(:'fact_reader', 'a', '2025-01-01') || ' UNION ALL ' || format(:'fact_reader', 'b', '2025-01-02') || $sql$),
+  mapped_items AS MATERIALIZED (
+    SELECT period, mi.category, mi.name, mi.score FROM fact_rows f
+    JOIN LATERAL (
+      SELECT m.category, it.name, it.score
+      FROM LATERAL (
+        SELECT name, score FROM jsonb_to_recordset(f.doc -> 'items') AS i(name text, score int)
+        WHERE score IS NOT NULL
+      ) it
+      LEFT JOIN LATERAL (SELECT category FROM item_maps WHERE item = it.name LIMIT 1) m ON true
+    ) mi ON true
+  )
+  SELECT period, category, name, count(*), sum(score) FROM mapped_items GROUP BY 1, 2, 3
+  UNION ALL SELECT period, category, NULL, count(*), sum(score) FROM mapped_items GROUP BY 1, 2
+  UNION ALL SELECT period, NULL, NULL, count(*), sum(score) FROM mapped_items GROUP BY 1$sql$ AS item_query \gset
+SELECT format($sql$dim_scope AS (%s AND d.id IN (%s)),
+  peers AS (SELECT id, info FROM dim_scope WHERE id > 1),
+  entities AS NOT MATERIALIZED (SELECT id, info FROM dim_scope UNION ALL SELECT id, info FROM peers)$sql$,
+  :'body', :'scope_union') AS shared_dimension \gset
+WITH cases(name, q, keep_dimension, routes) AS (VALUES
+  ('fact-only nested lateral', :'item_query', false, 3),
+  ('dimension-dependent nested lateral', replace(:'item_query', 'WHERE score IS NOT NULL',
+    'WHERE score IS NOT NULL AND 1 / ((f.info ->> ''id'')::int - 1) > 0'), true, 0),
+  ('shared dimension through UNION ALL', replace(replace(:'item_query',
+    'dim_scope AS MATERIALIZED (' || :'body' || ')', :'shared_dimension'), 'JOIN dim_scope', 'JOIN entities'), false, 0)
+)
+SELECT name, cte_scan = keep_dimension AND (keep_dimension OR aggregate_scan) AND
+       scope_routes = CASE WHEN current_setting('sift.test_create_format1', true) = 'on' THEN 0 ELSE routes END AS plan_ok,
+       same_result, result_state
+FROM cases, LATERAL pg_temp.checked(q) ORDER BY name;
+name|plan_ok|same_result|result_state
+dimension-dependent nested lateral|t|t|22012
+fact-only nested lateral|t|t|00000
+shared dimension through UNION ALL|t|t|00000
+(3 rows)
+UPDATE item_facts SET doc = '{"items": [{"name": "a", "score": "bad"}]}' WHERE id = 40;
+SELECT name, same_result, result_state
+FROM (VALUES ('selected invalid item', :'item_query'),
+             ('no selected dimensions', replace(:'item_query', 'group_id IN (1)', 'group_id IN (99)'))) v(name, q),
+     LATERAL pg_temp.checked(q) ORDER BY name;
+name|same_result|result_state
+no selected dimensions|t|00000
+selected invalid item|t|22P02
+(2 rows)
+DROP TABLE item_facts, item_maps;
 DROP INDEX dims_journal;
 INSERT INTO dims VALUES (1000, 'outer match', 1);
 \set correlated_cte 'WITH dim_scope AS (SELECT d.id FROM dims d WHERE d.id = t0.id AND d.id > 999) '
@@ -309,4 +373,52 @@ lateral CTE, one level|t|t|00000
 nested lateral CTE, three levels|t|t|00000
 scalar subquery, two levels|t|t|00000
 (3 rows)
-DROP TABLE facts, grp_dims, dims;
+DELETE FROM dims WHERE id = 1000;
+INSERT INTO dims SELECT g, 'label ' || g, 1 FROM generate_series(41, 2000) g;
+INSERT INTO direct_scopes SELECT generate_series(6, 2000);
+CREATE TABLE restricted_scopes (dim_id int);
+ALTER TABLE restricted_scopes ENABLE ROW LEVEL SECURITY;
+CREATE POLICY restricted_scopes_select ON restricted_scopes FOR SELECT USING (dim_id = 1);
+VACUUM (FREEZE, ANALYZE) dims, direct_scopes, restricted_scopes;
+\set scoped_query 'WITH dim_scope AS MATERIALIZED (SELECT d.*, jsonb_build_object(''id'', d.id, ''name'', d.name) AS info FROM dims d WHERE d.id IN (%s)) ' :join_query
+WITH cases(name, members, keep_dimension) AS (VALUES
+  ('UNION', :'scope_union', false),
+  ('UNION ALL', replace(:'scope_union', 'UNION', 'UNION ALL'), false),
+  ('INTERSECT', replace(:'scope_union', 'UNION', 'INTERSECT'), true),
+  ('correlated UNION arm', :'scope_union' || ' AND dim_id = d.id', true),
+  ('raising UNION arm', replace(:'scope_union', 'SELECT s.dim_id', 'SELECT 1 / (s.dim_id - 1)'), true),
+  ('volatile UNION arm', :'scope_union' || ' AND random() < 2', true),
+  ('parallel-restricted UNION arm', :'scope_union' || ' AND pg_backend_pid() > 0', true),
+  ('RLS UNION arm', replace(:'scope_union', 'direct_scopes s', 'restricted_scopes s'), true)
+)
+SELECT name, cte_scan = keep_dimension AND (keep_dimension OR aggregate_scan) AND scope_routes = 0 AS plan_ok,
+       same_result, result_state
+FROM cases, LATERAL pg_temp.checked(format(:'scoped_query', members)) ORDER BY name;
+name|plan_ok|same_result|result_state
+INTERSECT|t|t|00000
+RLS UNION arm|t|t|00000
+UNION|t|t|00000
+UNION ALL|t|t|00000
+correlated UNION arm|t|t|00000
+parallel-restricted UNION arm|t|t|00000
+raising UNION arm|t|t|22012
+volatile UNION arm|t|t|00000
+(8 rows)
+CREATE FUNCTION pg_temp.foreign_scope(q text) RETURNS bool LANGUAGE plpgsql AS $$
+DECLARE
+  kept bool;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_available_extensions WHERE name = 'file_fdw') THEN RETURN true; END IF;
+  CREATE EXTENSION file_fdw;
+  CREATE SERVER scope_files FOREIGN DATA WRAPPER file_fdw;
+  CREATE FOREIGN TABLE foreign_scopes (dim_id int) SERVER scope_files OPTIONS (filename '/dev/null');
+  SELECT cte_scan AND same_result INTO kept FROM pg_temp.checked(q);
+  DROP EXTENSION file_fdw CASCADE;
+  RETURN kept;
+END $$;
+SELECT pg_temp.foreign_scope(format(:'scoped_query', replace(:'scope_union', 'direct_scopes s', 'foreign_scopes s')))
+       AS foreign_arm_keeps_dimension;
+foreign_arm_keeps_dimension
+t
+(1 row)
+DROP TABLE facts, grp_dims, dims, direct_scopes, restricted_scopes;

@@ -806,11 +806,14 @@ plan_dimension_alternative(SIFT_PLANNER_PARAMS, CteWalk *w, MemoryContext cx, Pl
 	rewritten = plan_with_fences(SIFT_PLANNER_ARGS(alt), parse, fences, w, &rewrites,
 								 &saved, plain->planTree->total_cost);
 	MemoryContextSwitchTo(caller);
+	const bool	new_scope = sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best);
+
 	if ((!w->serial_append_needed || !has_parallel_append_stmt(rewritten)) &&
-		((sift_agg_scope_planned(rewritten) && !sift_agg_scope_planned(best)) ||
-		 (w->union_collapsed && runs_agg_scan(rewritten))) &&
+		(new_scope ||
+		 (runs_agg_scan(rewritten) && (w->union_collapsed ||
+		   (!sift_agg_force && !no_costlier(best->planTree, rewritten->planTree, CTE_COST_FUZZ))))) &&
 		no_costlier(rewritten->planTree, plain->planTree, w->union_collapsed ? 1.0 : CTE_COST_FUZZ) &&
-		no_costlier(rewritten->planTree, best->planTree, CTE_COST_FUZZ))
+		no_costlier(rewritten->planTree, best->planTree, new_scope ? 1.05 : CTE_COST_FUZZ))
 		return rewritten;
 	sift_agg_arms_restore(saved, NULL, 0, rewritten->planTree->total_cost, best->planTree->total_cost);
 	MemoryContextDelete(cx);

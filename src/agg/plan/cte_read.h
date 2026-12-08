@@ -32,6 +32,7 @@ extern bool sift_cte_body_may_raise(Query *chk);
  * anywhere below, read once or without an outer self-reference, and calls no volatile function
  */
 extern bool sift_cte_inlined(const CommonTableExpr *cte);
+extern bool sift_cte_union_all(const Node *n);
 
 /* Prune unread rank inputs and return the materialized CTE filters the inliner must keep. */
 extern List *sift_cte_prepare_filters(Query *q, bool prune_outputs);

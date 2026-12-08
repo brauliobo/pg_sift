@@ -44,7 +44,7 @@ typedef struct ReadWalk
 	const char *name;
 	const Bitmapset *raising;
 	const Bitmapset *folded;	/* the raising columns that are aggregates of the body over inputs that raise nothing */
-	const List *safe_queries;	/* CTE bodies already proven safe to inline (ignored for other_raises) */
+	const List *safe_queries;	/* query levels with their raises already checked */
 	const List *parents_top_first;
 	List	   *stack;			/* the query levels from the one walked up to the top */
 	List	   *seen;			/* the references of the CTE counted: an inlined CTE read twice walks its body twice */

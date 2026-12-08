@@ -198,7 +198,7 @@ $blend$ ELSE '' END;
 $body$;
 
 CREATE FUNCTION pg_temp.check_rollup(label text, q text, want_lookup bool, min_preagg int DEFAULT 0, min_loops int DEFAULT 1,
-                                     want_metrics bool DEFAULT false)
+                                     want_metrics bool DEFAULT false, inlined_cte text DEFAULT NULL)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
   plan jsonb;
@@ -237,12 +237,23 @@ BEGIN
       OR jsonb_path_exists(plan, '$.** ? (@."CTE Name" == "mapped_items" || @."CTE Name" == "base_facts")')) THEN
     RAISE EXCEPTION '% did not aggregate the sibling metrics on inlined facts: %', label, plan;
   END IF;
+  IF inlined_cte IS NOT NULL AND (two_level IS NULL OR
+      jsonb_path_exists(plan, '$.** ? (@."CTE Name" == $name)', jsonb_build_object('name', inlined_cte))) THEN
+    RAISE EXCEPTION '% did not use a two-level aggregate with an inlined dimension: %', label, plan;
+  END IF;
   RETURN label || ': ok';
 END $$;
 
 -- Each arm can serve at most the 4 granules occupied by the two selected entities.
 SELECT pg_temp.check_rollup('unmapped', pg_temp.rollup(), false, 12);
 SELECT pg_temp.check_rollup('shared mapped arms', pg_temp.rollup(true), false, 12);
+SELECT pg_temp.check_rollup('membership dimension supplies the scope',
+  replace(replace(replace(pg_temp.rollup(true), 'WITH periods AS', $q$WITH dim_scope AS MATERIALIZED (
+    SELECT e.* FROM t_entities e WHERE e.entity_id IN (
+      SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)
+  ), periods AS$q$), 'JOIN t_entities e', 'JOIN dim_scope e'),
+  'AND f.entity_id IN (SELECT entity_id FROM t_group_members WHERE deleted_at IS NULL AND group_id = 10)', ''),
+  NULL, inlined_cte => 'dim_scope');
 SELECT pg_temp.check_rollup('shared facts with metrics', pg_temp.rollup(true, true), false, 12, want_metrics => true);
 SELECT pg_temp.check_rollup('shared facts with ratings spine', pg_temp.rollup(true, true, rating_spine => true),
                             false, 12, want_metrics => true);
