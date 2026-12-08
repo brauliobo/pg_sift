@@ -374,6 +374,7 @@ run_leader(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, voi
 	bool		key_local = key_idx == SIFT_COMB_NONE;
 
 	Assert(ops->max_batch >= 1 && ops->max_batch <= SIFT_COMB_BATCH_MAX);
+	Assert(q->appliers == 0);
 	ld->n = 0;
 	ld->handoff = -1;
 	ld->arena = *a;
@@ -448,9 +449,9 @@ leader_parked(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, 
 			requeue(a, q, ld);
 			sift_shm_unlock(&q->lock);
 			resolve(a, ld, idx);
-			return;
 		}
-		sift_shm_unlock(&q->lock);
+		else
+			sift_shm_unlock(&q->lock);
 	}
 	/* an earlier lock holder may have detached this slot and not resolved it yet (it does so without the lock), or a batch is applied: its leader hands the stack on when it ends */
 	wait_slot(slot, true);
@@ -539,6 +540,23 @@ lead_now(SiftCombQueue *q)
 	return false;
 }
 
+/* Acquire the queue lock once no apply_unlocked batch is running on the queue (release before backing off so end_apply can decrement appliers) */
+static void
+lock_for_lead(SiftCombQueue *q)
+{
+	uint32		spins = 0;
+
+	for (;;)
+	{
+		sift_shm_lock(&q->lock);
+		if (q->appliers == 0)
+			return;
+		sift_shm_unlock(&q->lock);
+		sift_shm_check_interrupts();
+		sift_spin_backoff(&spins);
+	}
+}
+
 void
 sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *ops, void *ctx, SiftCombHdr *req,
 				 Size used)
@@ -562,7 +580,7 @@ sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *op
 	note_contention(q);
 	if ((idx = pool_claim(a->pool)) < 0)
 	{
-		sift_shm_lock(&q->lock);
+		lock_for_lead(q);
 		leader_locked(a, q, ops, ctx, req);
 		return;
 	}
@@ -575,14 +593,14 @@ sift_comb_submit(const SiftCombArena *a, SiftCombQueue *q, const SiftCombOps *op
 		{
 			pool_release(a->pool, idx);
 			sift_shm_check_interrupts();
-			sift_shm_lock(&q->lock);
+			lock_for_lead(q);
 			leader_locked(a, q, ops, ctx, req);
 			return;
 		}
 		if (retries >= SIFT_COMB_MAX_RETRIES)
 		{
 			pool_release(a->pool, idx);
-			sift_shm_lock(&q->lock);
+			lock_for_lead(q);
 			leader_locked(a, q, ops, ctx, req);
 			return;
 		}

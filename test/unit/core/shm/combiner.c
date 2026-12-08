@@ -286,7 +286,8 @@ test_detached_parked_leader(void)
 	pg_atomic_write_u32(&slots[f_idx].hdr.state, SIFT_COMB_WAITING);
 	push_manual();
 	SIFT_CHECK(pthread_create(&f_thread, NULL, f_parked_main, NULL) == 0);
-	for (int i = 0; i < HOLD_MS && pg_atomic_read_u32(&slots[manual[0]].hdr.state) != SIFT_COMB_LEAD; i++)
+	for (int i = 0; i < HOLD_MS &&
+		 (pg_atomic_read_u32(&slots[manual[0]].hdr.state) != SIFT_COMB_LEAD || pg_atomic_read_u32(&wakes[0]) != 1); i++)
 		sleep_ms(1);
 	SIFT_CHECKF(pg_atomic_read_u32(&slots[manual[0]].hdr.state) == SIFT_COMB_LEAD && pg_atomic_read_u32(&wakes[0]) == 1,
 				"the request on the stack goes back to its writer to lead (state %u)", pg_atomic_read_u32(&slots[manual[0]].hdr.state));
@@ -819,6 +820,151 @@ test_partial_applied_round(void)
 	SIFT_CHECK(queue_lock_free());
 }
 
+static pg_atomic_uint32 ul_active;
+static pg_atomic_uint32 ul_calls;
+static pg_atomic_uint32 ul_entered;
+static sem_t ul_gate;
+
+static void
+apply_unlocked_gated(void *ctx, SiftCombHdr *const *batch, uint32 n)
+{
+	uint32		call = pg_atomic_fetch_add_u32(&ul_calls, 1);
+
+	SIFT_CHECKF(pg_atomic_fetch_add_u32(&ul_active, 1) == 0, "apply_unlocked entered concurrently");
+	if (call == 0)
+	{
+		pg_atomic_write_u32(&ul_entered, 1);
+		while (sem_wait(&ul_gate) != 0)
+			;
+	}
+	for (uint32 i = 0; i < n; i++)
+		batch[i]->out = 77;
+	pg_atomic_fetch_sub_u32(&ul_active, 1);
+}
+
+typedef struct FallbackArg { int32 proc; bool intr_nonthrow; uint32 out; bool threw; pg_atomic_uint32 done; } FallbackArg;
+
+static void *
+ul_leader_main(void *arg)
+{
+	FallbackArg *fa = arg;
+	TestSlot	req = {.who = (uint32) fa->proc};
+	const SiftCombOps ops = {.same_group = same_group,.apply = apply_unlocked_gated,.max_batch = 8,.apply_unlocked = true};
+
+	sift_shm_procno = fa->proc;
+	if (fa->intr_nonthrow) { test_intr_throw = false; test_intr_pending = true; }
+	SIFT_SHM_TRY(); { sift_comb_submit(&arena, &queue, &ops, NULL, &req.hdr, sizeof(req)); }
+	SIFT_SHM_CATCH(); { fa->threw = true; }
+	SIFT_SHM_END_TRY();
+	test_intr_throw = true;
+	test_intr_pending = false;
+	fa->out = (uint32) req.hdr.out;
+	pg_atomic_write_u32(&fa->done, 1);
+	return NULL;
+}
+
+static void
+init_ul_test(int id, FallbackArg *lead, FallbackArg *w)
+{
+	reset(id);
+	pg_atomic_init_u32(&ul_active, 0);
+	pg_atomic_init_u32(&ul_calls, 0);
+	pg_atomic_init_u32(&ul_entered, 0);
+	pg_atomic_init_u32(&lead->done, 0);
+	pg_atomic_init_u32(&w->done, 0);
+	SIFT_CHECK(sem_init(&ul_gate, 0, 0) == 0);
+}
+
+static void
+finish_ul_test(pthread_t tl, pthread_t tw, FallbackArg *lead, FallbackArg *w, const char *msg)
+{
+	sem_post(&ul_gate);
+	SIFT_CHECK(pthread_join(tl, NULL) == 0);
+	SIFT_CHECK(pthread_join(tw, NULL) == 0);
+	sem_destroy(&ul_gate);
+	SIFT_CHECKF(!lead->threw && lead->out == 77 && !w->threw && w->out == 77 &&
+				pg_atomic_read_u32(&ul_calls) == 2 && queue_lock_free(), "%s", msg);
+}
+
+static void
+test_apply_unlocked_fallback_exclusion(void)
+{
+	/* Case 1: pool_claim < 0 while apply_unlocked is active waits for q->appliers == 0 without deadlocking end_apply */
+	{
+		FallbackArg lead = {.proc = 1}, w = {.proc = 2};
+		pthread_t	tl, tw;
+		int32		held[SIFT_COMB_MAX_SLOTS], s;
+		int			nheld = 0;
+
+		init_ul_test(14, &lead, &w);
+		SIFT_CHECK(pthread_create(&tl, NULL, ul_leader_main, &lead) == 0);
+		while (pg_atomic_read_u32(&ul_entered) == 0)
+			sched_yield();
+		while ((s = pool_claim(&pool)) >= 0)
+			held[nheld++] = s;
+		SIFT_CHECK(nheld == SIFT_COMB_MAX_SLOTS);
+		SIFT_CHECK(pthread_create(&tw, NULL, ul_leader_main, &w) == 0);
+		sleep_ms(5);
+		SIFT_CHECKF(pg_atomic_read_u32(&ul_calls) == 1 && pg_atomic_read_u32(&w.done) == 0,
+					"pool_claim < 0 fallback must wait while apply_unlocked is active");
+		finish_ul_test(tl, tw, &lead, &w, "pool_claim < 0 fallback must complete cleanly once applier ends");
+		for (int i = 0; i < nheld; i++)
+			pool_release(&pool, (uint32) held[i]);
+	}
+
+	/* Case 2 (retries >= SIFT_COMB_MAX_RETRIES) & Case 3 (non-throwing interrupt after RETRY) while apply_unlocked is active */
+	for (int pass = 0; pass < 2; pass++)
+	{
+		FallbackArg lead = {.proc = 1}, w = {.proc = 3,.intr_nonthrow = (pass == 1)};
+		pthread_t	tl, tw;
+		int			rounds = pass == 0 ? SIFT_COMB_MAX_RETRIES : 0;
+		int32		kept, got = -1;
+
+		init_ul_test(15 + pass, &lead, &w);
+		SIFT_CHECK(pthread_create(&tl, NULL, ul_leader_main, &lead) == 0);
+		while (pg_atomic_read_u32(&ul_entered) == 0)
+			sched_yield();
+		SIFT_CHECK(sift_shm_lock_try(&queue.lock));
+		push_manual();
+		kept = manual[0];
+		SIFT_CHECK(pthread_create(&tw, NULL, ul_leader_main, &w) == 0);
+		for (int r = 0; r <= rounds; r++)
+		{
+			CombLead	ld = {.n = 0,.handoff = -1};
+
+			got = -1;
+			while (pg_atomic_read_u32(&queue.wait_head) == (uint32) kept)
+				sched_yield();
+			detach(&arena, &queue, &ld);
+			for (uint32 i = 0; i < ld.n; i++)
+				if ((int32) ld.idx[i] != kept)
+					got = (int32) ld.idx[i];
+			SIFT_CHECK(got >= 0);
+			if (r < rounds)
+			{
+				pg_atomic_write_u32(&slots[kept].hdr.state, SIFT_COMB_WAITING);
+				(void) push(&queue, &slots[kept].hdr, (uint32) kept);
+			}
+			else
+				sift_shm_unlock(&queue.lock);
+			ld.idx[0] = (uint32) got;
+			ld.fin[0] = pass == 1 ? SIFT_COMB_CANCELLED : SIFT_COMB_RETRY;
+			ld.n = 1;
+			resolve(&arena, &ld, SIFT_COMB_NONE);
+		}
+		while (!slot_free(got))
+			sched_yield();
+		sleep_ms(5);
+		SIFT_CHECKF(pg_atomic_read_u32(&ul_calls) == 1 && pg_atomic_read_u32(&w.done) == 0,
+					"fallback pass %d must wait while apply_unlocked is active", pass);
+		finish_ul_test(tl, tw, &lead, &w, "fallback must complete cleanly once applier ends");
+		pool_release(&pool, (uint32) kept);
+		for (int i = 0; i < SIFT_COMB_MAX_SLOTS; i++)
+			SIFT_CHECK(slot_free(i));
+		SIFT_CHECK(pg_atomic_read_u32(&queue.wait_head) == SIFT_COMB_NONE);
+	}
+}
+
 int
 main(void)
 {
@@ -834,6 +980,7 @@ main(void)
 	test_leftover_groups();
 	test_two_groups_stress();
 	test_apply_unlocked_frees_queue();
+	test_apply_unlocked_fallback_exclusion();
 	test_pool_lines();
 	test_manifest_queue_routing();
 	test_parked_leader_exits();
