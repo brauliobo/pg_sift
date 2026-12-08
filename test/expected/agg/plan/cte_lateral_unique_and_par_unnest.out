@@ -66,13 +66,15 @@ SELECT cl_plan($$WITH scope_keys AS (SELECT entity_id FROM tenant_entities WHERE
      ->  Custom Scan (Sift Join Key Aggregate)
            Lookup Joins: tenant_entities (semi)
    InitPlan
+     ->  Custom Scan (Sift Batch Aggregate)
            ->  CTE Scan on a
    InitPlan
+     ->  Custom Scan (Sift Batch Aggregate)
            ->  CTE Scan on a a_1
    InitPlan
      ->  Custom Scan (Sift Join Key Aggregate)
            Lookup Joins: tenant_entities (semi)
-(10 rows)
+(12 rows)
 
 SELECT cl_same($$WITH scope_keys AS (SELECT entity_id FROM tenant_entities WHERE tenant_id = 3 AND deleted_at IS NULL),
 	a AS (SELECT entity_id, sum(amount) s FROM %1$s WHERE entity_id IN (SELECT entity_id FROM scope_keys) GROUP BY 1)
@@ -94,13 +96,15 @@ SELECT cl_plan($$WITH scope_keys AS MATERIALIZED (SELECT entity_id FROM tenant_e
            Strategy: Hashed
            ->  CTE Scan on scope_keys
    InitPlan
+     ->  Custom Scan (Sift Batch Aggregate)
            ->  CTE Scan on a
    InitPlan
+     ->  Custom Scan (Sift Batch Aggregate)
            ->  CTE Scan on a a_1
    InitPlan
      ->  Custom Scan (Sift Aggregate)
            ->  CTE Scan on scope_keys scope_keys_1
-(12 rows)
+(14 rows)
 
 -- the latest version of each key, NULL for the keys the table does not have
 SELECT cl_plan($$SELECT lm.label, count(*) FROM events e LEFT JOIN LATERAL (SELECT h.label FROM lookup_hist h WHERE h.k = e.k ORDER BY h.ver DESC LIMIT 1) lm ON true

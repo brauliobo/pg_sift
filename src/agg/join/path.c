@@ -356,6 +356,9 @@ sift_agg_join_paths(PlannerInfo *root, RelOptInfo *joinrel, RelOptInfo *outerrel
 		contain_volatile_functions((Node *) outerrel->baserestrictinfo) ||
 		contain_volatile_functions((Node *) innerrel->baserestrictinfo))
 		return;
+	if (bms_nonempty_difference(root->all_baserels, joinrel->relids) &&
+		sift_agg_join_dim_quals_raise(root, root->all_baserels))
+		return;
 
 	shape.build_rows = ip->rows;
 	shape.build_width = ip->pathtarget->width;

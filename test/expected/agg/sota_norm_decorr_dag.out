@@ -71,7 +71,7 @@ SELECT id, pushed(q) FROM cases ORDER BY id;
  S09b | f
  S10a | f
  S10b | f
- S10c | f
+ S10c | t
  S11a | f
  S11b | f
  S11c | f

@@ -52,6 +52,7 @@ TESTING_REGRESS += agg/correlated/fanout
 TESTING_REGRESS += agg/cost/groups_spill_route
 TESTING_REGRESS += agg/cost/losers_f1
 TESTING_REGRESS += agg/cost_unlocks
+TESTING_REGRESS += agg/cscan_rescan
 TESTING_REGRESS += agg/cte/diamond_hang
 TESTING_REGRESS += agg/cte/flat_f2
 TESTING_REGRESS += agg/cte/hoist

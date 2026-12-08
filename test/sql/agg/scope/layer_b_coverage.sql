@@ -73,7 +73,7 @@ $$;
 SELECT pg_temp.check('SELECT f.dim_id, count(*), sum(f.amount) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id)) ORDER BY 1') AS one_set;
 SELECT pg_temp.check('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id, f.dim_id)) ORDER BY 1') AS one_set_twice;
 SELECT pg_temp.check('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY DISTINCT GROUPING SETS ((f.dim_id), (f.dim_id)) ORDER BY 1') AS distinct_sets_alike;
-SELECT pg_temp.same('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id), ()) ORDER BY 1 NULLS FIRST') AS two_sets;
+SELECT pg_temp.same('SELECT f.dim_id, count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id), ()) ORDER BY 1 NULLS FIRST, GROUPING(f.dim_id)') AS two_sets;
 SELECT pg_temp.same('SELECT count(*), sum(f.amount) ' || :'b' || ' GROUP BY GROUPING SETS (())') AS empty_set;
 SELECT pg_temp.same('SELECT count(*) ' || :'b' || ' AND f.id < 0 GROUP BY GROUPING SETS (())') AS empty_set_no_rows;
 SELECT pg_temp.same('SELECT f.dim_id, GROUPING(f.dim_id), count(*) ' || :'b' || ' GROUP BY GROUPING SETS ((f.dim_id)) ORDER BY 1') AS grouping_func;

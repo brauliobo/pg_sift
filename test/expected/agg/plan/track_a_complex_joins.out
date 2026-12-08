@@ -456,7 +456,7 @@ BEGIN;
 SET LOCAL work_mem = '64kB';
 SELECT f.k, count(*) AS c, count(p.label) AS cl, sum(f.v) FROM ta_f f LEFT JOIN ta_pb p ON f.d <@ p.r WHERE f.id <= 2000 GROUP BY 1 ORDER BY 1;
 ERROR:  a dimension of a star join does not fit work_mem and no chunks of it answer the join
-DETAIL:  A range semi, anti or left join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks.
+DETAIL:  A range semi or anti join, or an outer, semi or anti join with a condition on its pairs, is not read in chunks.
 HINT:  Increase work_mem.
 ROLLBACK;
 SET sift.enable_agg = off;

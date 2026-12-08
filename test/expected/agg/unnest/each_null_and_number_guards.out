@@ -202,24 +202,24 @@ INSERT INTO cases VALUES
 	WHERE t.tenant_id = 1 AND t.deleted_at IS NULL
 	GROUP BY 1 $q$);
 SELECT r.* FROM cases, LATERAL pg_temp.check_route(cases.name, cases.q) r ORDER BY 1;
-           case_name           |     provider     | routed | pruned | parity 
--------------------------------+------------------+--------+--------+--------
- jnull_only                    | Sift Aggregate   | t      | t      | t
- left_filter_distinct          | Sift Aggregate   | t      | t      | t
- left_where_distinct           | Sift Join Filter | f      |        | t
- null_guard_avg                | Sift Aggregate   | t      | t      | t
- null_guard_count              | Sift Aggregate   | t      | t      | t
- null_guard_distinct           | Sift Aggregate   | t      | t      | t
- null_guard_flipped            | Sift Aggregate   | t      | t      | t
- null_guard_left_on            | Sift Aggregate   | t      | t      | t
- null_guard_or_key             | Sift Aggregate   | t      | t      | t
- number_guard_aggs             | Sift Aggregate   | t      | t      | t
- number_guard_compacted_tenant | Sift Aggregate   | t      | t      | t
- number_guard_else_zero        | Sift Join Filter | f      |        | t
- number_guard_simple_case      | Sift Aggregate   | t      | t      | t
- number_guard_two_whens        | Sift Join Filter | f      |        | t
- number_guard_with_null_guard  | Sift Aggregate   | t      | t      | t
- value_is_null                 | Sift Aggregate   | t      | t      | t
+           case_name           |       provider       | routed | pruned | parity 
+-------------------------------+----------------------+--------+--------+--------
+ jnull_only                    | Sift Aggregate       | t      | t      | t
+ left_filter_distinct          | Sift Aggregate       | t      | t      | t
+ left_where_distinct           | Sift Batch Aggregate | f      |        | t
+ null_guard_avg                | Sift Aggregate       | t      | t      | t
+ null_guard_count              | Sift Aggregate       | t      | t      | t
+ null_guard_distinct           | Sift Aggregate       | t      | t      | t
+ null_guard_flipped            | Sift Aggregate       | t      | t      | t
+ null_guard_left_on            | Sift Aggregate       | t      | t      | t
+ null_guard_or_key             | Sift Aggregate       | t      | t      | t
+ number_guard_aggs             | Sift Aggregate       | t      | t      | t
+ number_guard_compacted_tenant | Sift Aggregate       | t      | t      | t
+ number_guard_else_zero        | Sift Batch Aggregate | f      |        | t
+ number_guard_simple_case      | Sift Aggregate       | t      | t      | t
+ number_guard_two_whens        | Sift Batch Aggregate | f      |        | t
+ number_guard_with_null_guard  | Sift Aggregate       | t      | t      | t
+ value_is_null                 | Sift Aggregate       | t      | t      | t
 (16 rows)
 
 -- the answers themselves: every value a multiple of a power of two, exact whatever the order of the sums
