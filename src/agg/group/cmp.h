@@ -10,6 +10,8 @@
 #ifndef SIFT_AGG_GROUP_CMP_H
 #define SIFT_AGG_GROUP_CMP_H
 
+#include "port/pg_bitutils.h"
+
 #include "agg/kern/kern.h"
 #include "agg/group/compact.h"
 #include "agg/group/fast.h"
@@ -118,15 +120,15 @@ cmp_free(const SiftCompact *c, void *p)
 static inline int
 cmp_slot_words(int need)
 {
-	return need <= 2 ? 2 : need <= 4 ? 4 : need <= 8 ? 8 : need <= 16 ? 16 : 32;
+	return pg_nextpower2_32(Max(need, 2));
 }
 
 /*
  * The layout of the slots of the table of c->kw key words (strk: the text key's place, or -1) and c->nsum sums: c->sw and the words of the parts of a slot. cnt_hi: the
  * count takes the upper half of key word 1, when the keys are two words with a text in neither and word 1 has no bit above 31 (a packed key whose null flags are clear, key1_u32). false when the
- * slot would pass CMP_MAX_WORDS.
+ * slot would pass max_words.
  */
-extern bool cmp_layout(SiftCompact *c, bool key1_u32);
+extern bool cmp_layout(SiftCompact *c, bool key1_u32, int max_words);
 /* The table of cap slots (a power of 2), empty; false when the arena has no room */
 extern bool cmp_init(SiftCompact *c, uint64 cap);
 /* The memory the table holds: slots, strings and their numbers */

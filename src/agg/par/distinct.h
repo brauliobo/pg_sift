@@ -40,7 +40,7 @@ typedef struct SiftParDistinctSpec
 typedef struct SiftParDistinctBatch
 {
 	uint32		n;
-	const uint64 *key[SIFT_PAR_GROUP_MAX_KEYS];
+	const uint64 *key[SIFT_PAR_GROUP_KEY_WORDS];
 	const SiftStrRef *kstr;
 	const uint64 *sum[SIFT_PAR_GROUP_MAX_SUM];
 	const uint64 *val;			/* a word value: vnull[i] says it is NULL (vnull may be NULL: none is) */
@@ -69,7 +69,7 @@ extern const SiftParOps sift_par_distinct_ops;
 /* A group of the answer: its key, its rows (a row with a NULL value is one), the sums of them, and the distinct values of its rows (NULL not counted) */
 typedef struct SiftParDistinctRow
 {
-	uint64		key[SIFT_PAR_GROUP_MAX_KEYS];
+	uint64		key[SIFT_PAR_GROUP_KEY_WORDS];
 	const uint8 *str;
 	uint32		len;
 	uint64		rows;

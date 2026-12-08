@@ -183,7 +183,7 @@ compact_plan(const SiftAggGroup *g, const AggSet *set, SiftCompact *c)
 		c->nsum += words;
 		c->sum32 |= words == 2 && (a->kind == SAGG_SUM || a->kind == SAGG_AVG);
 	}
-	if (!key_plan(spec, set, c) || !cmp_layout(c, false))
+	if (!key_plan(spec, set, c) || !cmp_layout(c, false, CMP_MAX_WORDS))
 		return false;
 	const uint64 avail = g->budget > g->dist_budget ? g->budget - g->dist_budget : 0;
 

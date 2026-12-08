@@ -11,7 +11,7 @@
 #include "agg/par/run_int.h"
 #include "agg/expr/str.h"
 #include "agg/fsum.h"
-#include "agg/group/cmp.h"
+#include "agg/par/group_key.h"
 #include "agg/kern/int.h"
 #include "core/granule_rows.h"
 #include "core/compat.h"
@@ -19,7 +19,6 @@
 #include "core/popcount.h"
 
 #define STATE_MIN		(1u << 20)
-#define PAR_GROUP_AGGS_MAX	(SIFT_AGG_MAX_KEYS + 16)
 
 static bool
 is_int_minmax_type(Oid typid)
@@ -37,11 +36,10 @@ keys_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 		return false;
 	for (int i = 0; i < sh->nk; i++)
 	{
-		sh->gs.strs |= sh->ktext[i] << i;
+		sh->gs.strs |= (uint32) sh->ktext[i] << i;
 		has_int |= !sh->ktext[i];
 	}
-	/* Append one hidden key_nulls bitmask word when any integer key is present and fits within max keys. */
-	sh->gs.has_knulls = has_int && sh->nk < sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS);
+	sh->gs.has_knulls = has_int;
 	sh->gs.nk = sh->gs.has_knulls ? sh->nk + 1 : sh->nk;
 	sh->gs.str_nulls_last = true;
 	return true;
@@ -107,12 +105,9 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 			if (!par_src_of(sh, sp, first, &a->arg, &sh->sum_src[m]))
 				return false;
 			if (floating)
-				sh->gs.float_sums |= (uint16) (1u << m);
+				sh->gs.float_sums |= UINT64CONST(1) << m;
 			else if (bigint)
-			{
-				sh->wide_sums |= (unsigned) (1u << m);
-				sh->gs.wide_sums |= (uint16) (1u << m);
-			}
+				sh->gs.wide_sums |= UINT64CONST(1) << m;
 			sh->nsum += w;
 			continue;
 		}
@@ -124,14 +119,14 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 		if (a->arg.typid == FLOAT8OID)
 		{
 			if (a->kind == SAGG_MIN)
-				sh->gs.min_f64 |= (uint16) (1u << m);
+				sh->gs.min_f64 |= UINT64CONST(1) << m;
 			else
-				sh->gs.max_f64 |= (uint16) (1u << m);
+				sh->gs.max_f64 |= UINT64CONST(1) << m;
 		}
 		else if (a->kind == SAGG_MIN)
-			sh->gs.min_i64 |= (uint16) (1u << m);
+			sh->gs.min_i64 |= UINT64CONST(1) << m;
 		else
-			sh->gs.max_i64 |= (uint16) (1u << m);
+			sh->gs.max_i64 |= UINT64CONST(1) << m;
 		sh->nsum += w;
 	}
 	return true;
@@ -218,7 +213,7 @@ order_of(const SiftAggSpec *sp, ParShape *sh)
 static bool
 group_shape(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
-	if (sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->naggs < 1 || sp->naggs > PAR_GROUP_AGGS_MAX)
+	if (sp->rows || sp->nsets != 0 || sp->nbins != 0 || sp->nfcols != 0 || sp->nfilters != 0 || sp->lock_k != 0 || sp->naggs < 1)
 		return false;
 	if (!keys_of(sp, first, sh) || !aggs_of(sp, first, sh) || !order_of(sp, sh))
 		return false;
@@ -231,13 +226,14 @@ group_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads, Pa
 {
 	const uint32 words = sh->gs.nk + sh->nsum;
 	const uint32 texts = sift_pc64(sh->gs.strs);
-	const uint64 rec = texts > 0 ? 8 * words + 56 * texts : 8 * (words <= 1 ? 1 : pg_nextpower2_32(words));
+	const uint64 rec = texts > 0 ? 8 * words + 56 * texts : pgk_word_rec_size(&sh->gs, false);
 
 	const uint64 each = sift_par_thread_hash_bytes(nthreads);
 	const uint64 slot = 8 * cmp_slot_words(words + 1);
+	const size_t scratch = (size_t) SIFT_GRANULE_ROWS * (8 * (words + texts) + 16 * sh->nleaves);
 	const uint64 batch_state = groups_est <= SIFT_PAR_GROUP_LOW ? 6 * Max(rec, slot) * (SIFT_GRANULE_ROWS + SIFT_PAR_GROUP_LOW) : 0;
 
-	sz->scratch = Min(4u << 20, each / 6);
+	sz->scratch = scratch > (4u << 20) ? scratch : Min(4u << 20, each / 6);
 	sz->work = Min(4u << 20, each / 6);
 	sz->state_min = STATE_MIN;
 	sz->state_want = STATE_MIN + batch_state + 4 * rec * (groups_est > SIFT_PAR_GROUP_LOW ? rows / nthreads : Min(rows / nthreads, (uint64) groups_est)) +
@@ -268,14 +264,11 @@ fill_key(const ParShape *sh, int j, const ParLoad *ld, SiftArena *scratch, uint6
 	else
 	{
 		uint64	   *key = scratch_array(scratch, ld->nact, sizeof(uint64), err);
-		bool		saw_null = false;
 
 		if (key == NULL)
 			return false;
-		if (!par_fill_int_src(&sh->key_src[j], ld, PAR_SIGN_FLIP, key, knulls, j, NULL, &saw_null))
+		if (!par_fill_int_src(&sh->key_src[j], ld, PAR_SIGN_FLIP, key, knulls, j, NULL, NULL))
 			return par_serial(err, "a key with no value");
-		if (saw_null && knulls == NULL)
-			return par_serial(err, "a NULL integer key when max key slots are full");
 		out->key[j] = key;
 	}
 	return true;
@@ -368,7 +361,7 @@ fill_agg_args(const SiftAggSpec *sp, const ParShape *sh, const ParLoad *ld, Sift
 				if (!par_fill_int_src(&sh->sum_src[m], ld, 0, sum, NULL, 0, cnt, NULL))
 					return par_serial(err, "an argument with no value");
 				out->arg[m] = sum;
-				if ((sh->wide_sums >> m) & 1)
+				if ((sh->gs.wide_sums >> m) & 1)
 				{
 					uint64	   *high = scratch_array(scratch, ld->nact, sizeof(uint64), err);
 
@@ -431,7 +424,7 @@ group_fill(void *arg, int worker, uint32 lo, uint32 hi, SiftArena *scratch, Sift
 {
 	SiftAggParScan *p = arg;
 	const ParShape *sh = &p->sh;
-	const bool	has_knulls = sh->gs.nk > sh->nk;
+	const bool	has_knulls = sh->gs.has_knulls;
 	uint64	   *knulls = NULL;
 	ParLoad		ld;
 
@@ -467,14 +460,13 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 	SiftAggParScan *p = arg;
 	const SiftAggSpec *sp = p->spec;
 	const ParShape *sh = &p->sh;
-	const uint64 knulls = sh->gs.nk > sh->nk ? row->key[sh->nk] : 0;
+	const uint64 knulls = sh->gs.has_knulls ? row->key[sh->nk] : 0;
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
 	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
-	SiftAggAccIn acc[PAR_GROUP_AGGS_MAX];
+	SiftAggAccIn *acc = p->acc;
 	uint64		nulls = 0;
 	int			m = 0;
 
-	Assert(sp->naggs <= lengthof(acc));
 	for (int i = 0; i < sh->nk; i++)
 		if (sift_par_group_is_str(&sh->gs, i))
 		{
@@ -504,7 +496,7 @@ group_emit(void *arg, int worker, const SiftParGroupRow *row)
 				acc[j].aux = (int64) row->sum[m++];
 				acc[j].fsum = true;
 			}
-			else if ((sh->wide_sums >> m) & 1)
+			else if ((sh->gs.wide_sums >> m) & 1)
 			{
 				acc[j].v0 = row->sum[m++];
 				acc[j].v1 = (int64) row->sum[m++];

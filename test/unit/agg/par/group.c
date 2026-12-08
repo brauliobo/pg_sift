@@ -181,7 +181,7 @@ test_null_keys_and_minmax_semantics(void)
 	SIFT_CHECK(got_val.count == 2 && got_val.sum[0] == 0);
 	SIFT_CHECK(got_val.sum[1] == 0 && got_val.sum[3] == 0 && got_val.sum[5] == 0 && got_val.sum[7] == 0);
 	/* Verify str_nulls_last ordering: non-NULL string sorts before SIFT_STR_NULL */
-	SIFT_CHECK(pgk_cmp(&sp, &got_val, &got_null) < 0 || got_val.key[0] == got_null.key[0]);
+	SIFT_CHECK(pgk_cmp(&sp, (SiftParGroupKey) {got_val.key, got_val.str}, (SiftParGroupKey) {got_null.key, got_null.str}) < 0 || got_val.key[0] == got_null.key[0]);
 	{
 		SiftParGroupSpec sp_str = {.nk = 1,.strs = 1,.str_nulls_last = true};
 		SiftParGroupRow a = {0},
@@ -189,9 +189,9 @@ test_null_keys_and_minmax_semantics(void)
 
 		a.str[0] = (SiftStrRef) {(const uint8 *) "z", 1};
 		b.str[0] = (SiftStrRef) {NULL, SIFT_STR_NULL};
-		SIFT_CHECK(pgk_cmp(&sp_str, &a, &b) < 0);
-		SIFT_CHECK(pgk_cmp(&sp_str, &b, &a) > 0);
-		SIFT_CHECK(pgk_cmp(&sp_str, &b, &b) == 0);
+		SIFT_CHECK(pgk_cmp(&sp_str, (SiftParGroupKey) {a.key, a.str}, (SiftParGroupKey) {b.key, b.str}) < 0);
+		SIFT_CHECK(pgk_cmp(&sp_str, (SiftParGroupKey) {b.key, b.str}, (SiftParGroupKey) {a.key, a.str}) > 0);
+		SIFT_CHECK(pgk_cmp(&sp_str, (SiftParGroupKey) {b.key, b.str}, (SiftParGroupKey) {b.key, b.str}) == 0);
 	}
 	pgshim_reset();
 }
@@ -208,15 +208,15 @@ test_topk_int64_max_vs_null_nonfinal_key(void)
 	SiftParGroupRow r_null_hi = {.key = {UINT64_MAX, 2000, 1}};
 
 	/* ASC NULLS LAST: (INT64_MAX, 1000) < (NULL, 1) < (NULL, 2000) */
-	SIFT_CHECK(pgk_cmp(&sp_last, &r_max, &r_null) < 0);
-	SIFT_CHECK(pgk_cmp(&sp_last, &r_null, &r_max) > 0);
-	SIFT_CHECK(pgk_cmp(&sp_last, &r_null, &r_null_hi) < 0);
-	SIFT_CHECK(pgk_cmp(&sp_last, &r_null, &r_null) == 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, (SiftParGroupKey) {r_max.key, r_max.str}, (SiftParGroupKey) {r_null.key, r_null.str}) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, (SiftParGroupKey) {r_null.key, r_null.str}, (SiftParGroupKey) {r_max.key, r_max.str}) > 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, (SiftParGroupKey) {r_null.key, r_null.str}, (SiftParGroupKey) {r_null_hi.key, r_null_hi.str}) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_last, (SiftParGroupKey) {r_null.key, r_null.str}, (SiftParGroupKey) {r_null.key, r_null.str}) == 0);
 
 	/* ASC NULLS FIRST: (NULL, 1) < (NULL, 2000) < (INT64_MAX, 1000) */
-	SIFT_CHECK(pgk_cmp(&sp_first, &r_null, &r_max) < 0);
-	SIFT_CHECK(pgk_cmp(&sp_first, &r_max, &r_null) > 0);
-	SIFT_CHECK(pgk_cmp(&sp_first, &r_null, &r_null_hi) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_first, (SiftParGroupKey) {r_null.key, r_null.str}, (SiftParGroupKey) {r_max.key, r_max.str}) < 0);
+	SIFT_CHECK(pgk_cmp(&sp_first, (SiftParGroupKey) {r_max.key, r_max.str}, (SiftParGroupKey) {r_null.key, r_null.str}) > 0);
+	SIFT_CHECK(pgk_cmp(&sp_first, (SiftParGroupKey) {r_null.key, r_null.str}, (SiftParGroupKey) {r_null_hi.key, r_null_hi.str}) < 0);
 }
 
 #define WHOLE_GROUPS	16384
@@ -326,6 +326,76 @@ test_radix_fits_is_an_upper_bound(void)
 	pgshim_reset();
 }
 
+static void
+test_full_width_radix(void)
+{
+	const SiftParGroupHooks hooks = {.fill = noop_fill,.emit = noop_emit};
+
+	for (int mixed = 0; mixed <= 1; mixed++)
+	{
+		const SiftParGroupSpec sp = {.nk = SIFT_PAR_GROUP_KEY_WORDS,.has_knulls = true,
+			.strs = (uint32) mixed << 31,.nsum = SIFT_PAR_GROUP_MAX_SUM,.wide_sums = UINT64CONST(1) << 62};
+		SiftParArenas *ar = sift_par_arenas_create(CurrentMemoryContext, 1, 64 << 10, 8 << 20, 8 << 20);
+		SiftErr		err = {0};
+		SiftParGroup *g = sift_par_group_create(ar, &sp, true, 3, &hooks, &err);
+		SiftParGroupRow row = {.count = 2};
+		SiftParGroupRow got = {0};
+		SiftCompact tab;
+		uint32		part = 0;
+		const uint64 nulls = UINT64CONST(1) << (31 - mixed);
+		const uint8 *text = (const uint8 *) "a";
+
+		SIFT_CHECK(g != NULL);
+		SIFT_CHECK(g->proto.sw == 128);
+		for (int j = 0; j < SIFT_PAR_GROUP_MAX_KEYS; j++)
+			row.key[j] = j + 1;
+		row.key[sp.nk - 1] = nulls;
+		row.str[31] = (SiftStrRef) {text, 1};
+		row.sum[0] = 5;
+		row.sum[62] = UINT64_MAX;
+		SIFT_CHECK(pgk_put(&g->proto, &sp, &g->w[0].raw, false, &row));
+		row.sum[62] = 1;
+		SIFT_CHECK(pgk_put(&g->proto, &sp, &g->w[0].pa, true, &row));
+		while (part < SIFT_RADIX_PARTS && sift_radix_nrec(&g->w[0].raw, part) == 0)
+			part++;
+		SIFT_CHECK(part < SIFT_RADIX_PARTS);
+		SIFT_CHECK(fold_partition(g, part, &tab, &ar->w[0].work));
+		SIFT_CHECK(tab.count == 1);
+		for (uint64 i = 0; i < tab.cap; i++)
+		{
+			const uint64 *slot = tab.tab + i * tab.sw;
+
+			if (cmp_count(&tab, slot) > 0)
+			{
+				pgk_slot_row(&tab, &sp, slot, &got);
+				break;
+			}
+		}
+		SIFT_CHECK(got.count == 3 && got.key[sp.nk - 1] == nulls);
+		SIFT_CHECK(got.sum[0] == 10 && got.sum[62] == 0 && got.sum[63] == 1);
+		if (mixed)
+			SIFT_CHECK(got.str[31].len == 1 && got.str[31].p[0] == text[0]);
+		else
+			SIFT_CHECK(got.key[31] == 32);
+		pgshim_reset();
+	}
+}
+
+static void
+test_mixed_record_size_does_not_wrap(void)
+{
+	const SiftParGroupSpec sp = {.nk = 4,.strs = 15};
+	SiftParGroupRow row = {0};
+	SiftRadixOut out;
+	SiftArena  *a = sift_arena_create(CurrentMemoryContext, 64 << 10);
+
+	sift_radix_init(&out, a);
+	for (int j = 0; j < sp.nk; j++)
+		row.str[j].len = (1u << 30) - 1;
+	SIFT_CHECK(!pgk_put_to(&sp, &out, 0, false, &row));
+	pgshim_reset();
+}
+
 /* A text key whose buffer would pass 32 bits, and a heap of more bytes than a size holds, are refused, not wrapped */
 static void
 test_topk_sizes_never_wrap(void)
@@ -334,19 +404,21 @@ test_topk_sizes_never_wrap(void)
 	SiftArena	a;
 	SiftParTopK tk;
 	const SiftParGroupSpec sp = {.nk = 1,.strs = 1};
-	SiftTopEnt	e = {0};
-	SiftTopEnt	cand = {.row = {.str = {{(const uint8 *) "", UINT32_C(0x80000001)}}}};
+	const SiftParGroupRow r = {.str = {{(const uint8 *) "", UINT32_C(0x80000001)}}};
+	const SiftTopEnt cand = {.candidate = &r};
 
 	sift_arena_init(&a, slab, sizeof(slab));
 	SIFT_CHECK(!sift_par_topk_init(&tk, &a, 4, SIZE_MAX / 2, 0, NULL, NULL, NULL) && a.used == 0);
-	SIFT_CHECK(sift_par_topk_init(&tk, &a, 1, sizeof(SiftTopEnt), 1024, NULL, ent_store, &sp));
-	SIFT_CHECK(!ent_store(&e, &cand, &tk) && e.buf[0] == NULL);
+	SIFT_CHECK(sift_par_topk_init(&tk, &a, 1, top_ent_bytes(&sp), 1024, ent_better, ent_store, &sp));
+	SIFT_CHECK(!sift_par_topk_offer(&tk, &cand) && tk.n == 0);
 }
 
 int
 main(void)
 {
 	pgshim_keep();
+	test_full_width_radix();
+	test_mixed_record_size_does_not_wrap();
 	test_topk_sizes_never_wrap();
 	test_deliver_whole_or_nothing();
 	test_radix_fits_is_an_upper_bound();

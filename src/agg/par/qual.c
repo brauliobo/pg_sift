@@ -85,14 +85,13 @@ int_qual(const Var *v, const Const *c, ParQualOp op, ParQual *q)
 }
 
 static bool
-int_clause(Node *clause, const int *first, ParShape *sh)
+int_clause(Node *clause, const int *first, ParShape *sh, ParQual *q)
 {
 	const OpExpr *op;
 	Node	   *l,
 			   *r;
 	const char *name;
 	ParQualOp	cmp = PQO_EQ;
-	ParQual	   *q = &sh->q[sh->nq];
 	bool		swapped = false;
 
 	if (!IsA(clause, OpExpr) || list_length((op = (const OpExpr *) clause)->args) != 2 || get_func_namespace(get_opcode(op->opno)) != PG_CATALOG_NAMESPACE ||
@@ -115,40 +114,38 @@ int_clause(Node *clause, const int *first, ParShape *sh)
 		!int_qual((const Var *) l, (const Const *) r, swapped ? commuted(cmp) : cmp, q))
 		return false;
 	q->at = par_add_leaf(sh, first != NULL ? first[((const Var *) l)->varattno] : 0, false);
-	if (q->at < 0)
-		return false;
-	sh->nq++;
-	return true;
+	return q->at >= 0;
 }
 
 static bool
-one_qual(Node *clause, const int *first, ParShape *sh)
+one_qual(Node *clause, const int *first, ParShape *sh, ParQual *q)
 {
-	ParQual    *q = &sh->q[sh->nq];
 	const Var  *v;
 
 	if (!sift_text_qual_of(clause, SIFT_AGG_BQ_RELID, &q->text, &v))
-		return int_clause(clause, first, sh);
+		return int_clause(clause, first, sh, q);
 	if (v->varattno <= 0 || v->varattno >= SIFT_AGG_IXPR_VATT)
 		return false;
 	q->kind = PQK_TEXT;
 	q->at = par_add_leaf(sh, first != NULL ? first[v->varattno] : 0, true);
-	if (q->at < 0)
-		return false;
-	sh->nq++;
-	return true;
+	return q->at >= 0;
 }
 
 bool
-par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
+par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh, ParQual *quals)
 {
-	if (sp->vqual == NIL)
+	const int	nq = list_length(sp->vqual);
+	ParQual		qual;
+
+	if (nq == 0)
 		return true;
-	if (!sp->is_table || sp->vqual_prune_n != list_length(sp->vqual) || sp->vqual_prune_n > PAR_QUALS_MAX)
+	if (!sp->is_table || sp->vqual_prune_n != nq)
 		return false;
 	foreach_ptr(Node, clause, sp->vqual)
-		if (sh->nleaves >= PAR_LEAVES_MAX || !one_qual(clause, first, sh))
+		if (!one_qual(clause, first, sh, quals != NULL ? &quals[foreach_current_index(clause)] : &qual))
 			return false;
+	sh->q = quals;
+	sh->nq = nq;
 	return true;
 }
 
@@ -204,6 +201,8 @@ row_holds(const ParQual *q, const ParLoad *ld, const ColView *cv, uint32 r, uint
 bool
 par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err)
 {
+	const SiftArenaMark mark = sift_arena_mark(scratch);
+
 	for (int k = 0; k < sh->nq && ld->nact > 0; k++)
 	{
 		const ParQual *q = &sh->q[k];
@@ -230,6 +229,7 @@ par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *er
 			}
 			ld->nact += pg_popcount64(ld->active[w]);
 		}
+		sift_arena_rewind(scratch, mark);
 	}
 	return true;
 }

@@ -9,8 +9,6 @@
 
 #include "agg/text_qual.h"
 
-#define PAR_QUALS_MAX	8
-
 typedef enum ParQualKind
 {
 	PQK_INT,

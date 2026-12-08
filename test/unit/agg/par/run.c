@@ -68,7 +68,7 @@ test_arenas_follow_hash_mem_multiplier(void)
 static void
 test_wide_sums_past_int32_max(void)
 {
-	const ParShape sh = {.kind = &par_kind_group,.nk = 1,.nsum = 2,.wide_sums = 1,.gs = {.nk = 1,.nsum = 2}};
+	const ParShape sh = {.kind = &par_kind_group,.nk = 1,.nsum = 2,.gs = {.nk = 1,.nsum = 2,.wide_sums = 1}};
 	ParSizes	sz = {0};
 	size_t		state = 0;
 	const int	saved_work_mem = work_mem;

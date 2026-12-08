@@ -15,7 +15,7 @@
 #include "agg/par/group.h"
 #include "core/par/morsel.h"
 
-#define SIFT_PAR_ROWS_MAX_KEYS	3
+#define SIFT_PAR_ROWS_MAX_KEYS	SIFT_AGG_MAX_TOPK_ITEMS
 #define SIFT_PAR_ROWS_K_MAX		1024
 
 typedef struct SiftParRowsSpec

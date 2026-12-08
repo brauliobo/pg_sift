@@ -44,7 +44,7 @@ sift_par_word_shape(const SiftAggSpec *sp, SiftAggSrc via, bool attr_text, SiftP
 		if (!plain_col(c, via))
 			return false;
 		if (sift_agg_class(c->typid) == SAGG_C_TEXT && (c->src == via || attr_text))
-			sh->gs.strs |= 1 << i;
+			sh->gs.strs |= UINT32_C(1) << i;
 		else if (!int_class(c->typid))
 			return false;
 	}

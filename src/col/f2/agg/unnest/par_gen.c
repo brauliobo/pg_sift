@@ -144,7 +144,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 		if (sift_agg_key_generic(sp, c) || !slot_to_src(u, p->key_slot[i], c->typid, &plan->key[i]))
 			return false;
 		if (cls == SAGG_C_TEXT)
-			sh->gs.strs |= 1 << i;
+			sh->gs.strs |= UINT32_C(1) << i;
 		else if (!src_type_int_class(c->typid))
 			return false;
 	}
@@ -180,7 +180,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 					return false;
 				pa->is_float = true;
 				pa->v_slot = sh->v_slot[j] = sh->nsum;
-				sh->gs.float_sums |= (uint16) (1u << sh->nsum);
+				sh->gs.float_sums |= UINT64CONST(1) << sh->nsum;
 				sh->nsum += 4;
 			}
 			else if (a->arg.typid == INT8OID)
@@ -190,7 +190,7 @@ sift_f2_unnest_par_build_plan(const UnRun *u, SiftParWordShape *sh, UnParPlan *p
 				pa->is_wide = true;
 				pa->n_slot = sh->n_slot[j] = sh->nsum++;
 				pa->v_slot = sh->v_slot[j] = sh->nsum;
-				sh->gs.wide_sums |= (uint16) (1u << sh->nsum);
+				sh->gs.wide_sums |= UINT64CONST(1) << sh->nsum;
 				sh->nsum += 2;
 			}
 			else if (a->arg.typid == INT2OID || a->arg.typid == INT4OID)

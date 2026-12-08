@@ -13,7 +13,7 @@
 #include "agg/group/cmp.h"
 #include "core/par/radix.h"
 
-/* The layout of the slots of the tables of the spec in proto; false when a slot would pass CMP_MAX_WORDS */
+/* The layout of the slots of the tables of the spec in proto */
 extern bool pgk_layout(SiftCompact *proto, const SiftParGroupSpec *sp, uint64 rows_bound);
 
 /* The group of a slot of the table, with the bytes of its texts in the table */
@@ -37,7 +37,13 @@ extern bool pgk_put_to(const SiftParGroupSpec *sp, SiftRadixOut *o, uint32 part,
 /* The record at b into r (a row has the count 1) and the hash of each of its texts into h32, and the bytes it takes. Only the keys of the spec are set in r */
 extern uint32 pgk_parse(const SiftParGroupSpec *sp, bool partial, const uint8 *b, SiftParGroupRow *r, uint32 *h32);
 
-/* The order of the keys: words as unsigned, texts as bytes with the NULL one first */
-extern int	pgk_cmp(const SiftParGroupSpec *sp, const SiftParGroupRow *a, const SiftParGroupRow *b);
+typedef struct SiftParGroupKey
+{
+	const uint64 *word;
+	const SiftStrRef *str;
+} SiftParGroupKey;
+
+/* The order of the keys: words as unsigned and texts as bytes */
+extern int	pgk_cmp(const SiftParGroupSpec *sp, SiftParGroupKey a, SiftParGroupKey b);
 
 #endif							/* SIFT_AGG_PAR_GROUP_KEY_H */

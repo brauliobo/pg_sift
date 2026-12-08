@@ -17,7 +17,6 @@
 #include "core/par/pin.h"
 
 #define PAR_SIGN_FLIP	(UINT64CONST(1) << 63)
-#define PAR_LEAVES_MAX	(SIFT_PAR_GROUP_MAX_KEYS * (1 + SIFT_AGG_MAX_CASE) + SIFT_PAR_GROUP_MAX_SUM + SIFT_AGG_MAX_KEYS)
 
 struct ParKind;
 
@@ -27,13 +26,13 @@ typedef struct ParShape
 	const struct ParKind *kind;
 	bool		table;			/* the leaves are those of a sift_table: a text is the datum of its cell */
 	int			nleaves;
-	int			leaf[PAR_LEAVES_MAX];
-	bool		codes[PAR_LEAVES_MAX];	/* the leaf is a text read as the codes of the dictionary of the granule when it has one */
+	int			leaf_cap;
+	int		   *leaf;
+	bool	   *codes;	/* the leaf is a text read as the codes of the dictionary of the granule when it has one */
 	int			nk;
 	ParSrc		key_src[SIFT_PAR_GROUP_MAX_KEYS];
 	int			nsum;
 	ParSrc		sum_src[SIFT_PAR_GROUP_MAX_SUM];
-	unsigned	wide_sums;	/* first word of each bigint sum */
 	SiftParGroupSpec gs;
 	SiftParDistinctSpec ds;		/* distinct: the keys (words, then the text), the sums and the counted value */
 	int			val_at;			/* distinct: the leaf of the counted value */
@@ -41,7 +40,7 @@ typedef struct ParShape
 	bool		ktext[SIFT_PAR_GROUP_MAX_KEYS];	/* the key is a text, else an integer */
 	bool		dist_knulls;	/* distinct: trailing key word holds per-key integer NULL bitmask */
 	int			nq;
-	ParQual		q[PAR_QUALS_MAX];	/* the quals no scan key says, which a thread runs on the leaves it decoded */
+	const ParQual *q;	/* the quals no scan key says, which a thread runs on the leaves it decoded */
 	SiftParRowsSpec rs;			/* rows */
 	int			rkey_at[SIFT_PAR_ROWS_MAX_KEYS];
 } ParShape;
@@ -57,8 +56,10 @@ typedef struct ParSizes
 
 struct SiftAggParScan
 {
+	MemoryContext cx;
 	const SiftAggSpec *spec;
 	SiftAggGroup *g;
+	SiftAggAccIn *acc;
 	SiftAggRows *rows;
 	SiftAggScanStats *stats;
 	Relation	index;
@@ -125,14 +126,14 @@ typedef struct ParLoad
 	uint32		nact;			/* the rows that pass */
 	bool		table;			/* the leaves are those of a sift_table (ParShape) */
 	uint64	   *active;			/* the bitmap of the rows that pass */
-	ColView		cv[PAR_LEAVES_MAX];
+	ColView    *cv;
 } ParLoad;
 
 /* false, with err filled, when the granule is not for this thread (SIFT_ERR_ARENA_FULL, SIFT_ERR_SERIAL) or cannot be decoded; ld->nact is 0 when no row passes (no leaf is decoded) */
 extern bool par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scratch, SiftErr *err, ParLoad *ld);
 
 /* qual.c: whether the quals of the spec that no scan key says are ones a thread runs (added to sh, with their leaves), and the rows of ld they leave */
-extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh);
+extern bool par_quals_of(const SiftAggSpec *sp, const int *first, ParShape *sh, ParQual *quals);
 extern bool par_quals_apply(const ParShape *sh, ParLoad *ld, SiftArena *scratch, SiftErr *err);
 extern bool par_arena_full(SiftArena *a, SiftErr *err);
 extern bool par_serial(SiftErr *err, const char *why);

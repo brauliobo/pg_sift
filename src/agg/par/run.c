@@ -24,14 +24,15 @@ par_add_leaf(ParShape *sh, int leaf, bool codes)
 {
 	if (leaf < 0)
 		return -1;
+	if (sh->leaf == NULL)
+		return 0;
 	for (int i = 0; i < sh->nleaves; i++)
 		if (sh->leaf[i] == leaf)
 		{
 			sh->codes[i] &= codes;
 			return i;
 		}
-	if (sh->nleaves >= PAR_LEAVES_MAX)
-		return -1;
+	SIFT_INVARIANT(sh->nleaves < sh->leaf_cap, "parallel scan: more leaves than relation columns");
 	sh->leaf[sh->nleaves] = leaf;
 	sh->codes[sh->nleaves] = codes;
 	return sh->nleaves++;
@@ -96,14 +97,15 @@ par_src_of(ParShape *sh, const SiftAggSpec *sp, const int *first, const SiftAggC
 }
 
 static bool
-shape_of(const SiftAggSpec *spec, const int *first, ParShape *sh)
+shape_of(const SiftAggSpec *spec, const int *first, ParShape *sh, const ParShape *base, ParQual *quals)
 {
 	if (spec->nparts != 0 || spec->ext != NULL || spec->jsonqual != NIL || spec->jmembers != NIL || OidIsValid(spec->text_indexoid) || spec->pgexpr != NIL)
 		return false;
 	for (int k = 0; k < lengthof(kinds); k++)
 	{
-		*sh = (ParShape) {.kind = kinds[k],.table = spec->is_table};
-		if (kinds[k]->shape(spec, first, sh) && par_quals_of(spec, first, sh))
+		*sh = *base;
+		sh->kind = kinds[k];
+		if (sh->kind->shape(spec, first, sh) && par_quals_of(spec, first, sh, quals))
 			return true;
 	}
 	return false;
@@ -135,11 +137,12 @@ fit_threads(const ParShape *sh, uint32 groups_est, uint64 rows, int max_threads,
 bool
 sift_agg_par_wanted(const SiftAggSpec *spec)
 {
+	const ParShape base = {.table = spec->is_table};
 	ParShape	sh;
 	ParSizes	sz;
 	size_t		state;
 
-	return shape_of(spec, NULL, &sh) && fit_threads(&sh, spec->groups_est, 0, sift_par_pool_threads(), &sz, &state) >= 2;
+	return shape_of(spec, NULL, &sh, &base, NULL) && fit_threads(&sh, spec->groups_est, 0, sift_par_pool_threads(), &sz, &state) >= 2;
 }
 
 bool
@@ -180,6 +183,9 @@ par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scratch, SiftErr 
 			rows[i] = r;
 		nrows = ld->nact;
 	}
+	ld->cv = sift_arena_alloc(scratch, sh->nleaves * sizeof(*ld->cv), _Alignof(ColView));
+	if (ld->cv == NULL)
+		return par_arena_full(scratch, err);
 	for (int i = 0; i < sh->nleaves; i++)
 		if (!sift_pin_slot_view_a(sl, scratch, err, memo, sh->leaf[i], sh->codes[i], rows, nrows, &ld->cv[i]))
 			return false;
@@ -294,25 +300,38 @@ static const SiftParOps run_ops = {.feed_slot = op_feed,.release_slot = op_relea
 SiftAggParScan *
 sift_agg_par_begin(const SiftAggSpec *spec, SiftAggGroup *g, SiftAggRows *rows, SiftAggScanStats *stats, const int *first, Relation index, Snapshot snap, SiftPinPartOk part_ok, void *part_arg)
 {
+	const int	pool = sift_par_pool_threads();
+	const int	nq = list_length(spec->vqual);
+	const int	natts = RelationGetNumberOfAttributes(index);
+	MemoryContext cx;
 	SiftAggParScan *p;
-	ParShape	sh;
+	ParShape	base;
+	ParQual    *quals;
 	ParSizes	sz;
 	size_t		state;
-	const int	pool = sift_par_pool_threads();
 
-	if (!shape_of(spec, first, &sh) || (sh.kind == &par_kind_rows) != (rows != NULL) || (g == NULL) == (rows == NULL) ||
-		fit_threads(&sh, spec->groups_est, 0, pool, &sz, &state) < 2)
+	if (pool < 2 || spec->rows != (rows != NULL) || (g == NULL) == (rows == NULL))
 		return NULL;
-	p = palloc0(sizeof(SiftAggParScan));
+	cx = sift_mem_allocset_create(CurrentMemoryContext, "sift agg par scan");
+	p = MemoryContextAllocZero(cx, sizeof(*p));
+	base = (ParShape) {.table = spec->is_table,.leaf_cap = natts,
+		.leaf = MemoryContextAlloc(cx, natts * sizeof(int)),.codes = MemoryContextAlloc(cx, natts * sizeof(bool))};
+	quals = nq > 0 ? MemoryContextAlloc(cx, nq * sizeof(*quals)) : NULL;
+	if (!shape_of(spec, first, &p->sh, &base, quals) || fit_threads(&p->sh, spec->groups_est, 0, pool, &sz, &state) < 2)
+	{
+		MemoryContextDelete(cx);
+		return NULL;
+	}
+	p->cx = cx;
+	p->acc = spec->naggs > 0 ? MemoryContextAlloc(cx, spec->naggs * sizeof(*p->acc)) : NULL;
 	p->spec = spec;
 	p->g = g;
 	p->rows = rows;
 	p->stats = stats;
 	p->index = index;
-	p->sh = sh;
-	p->win = sift_pin_win_new(index, snap, sh.leaf, sh.nleaves, 2 * pool, part_ok, part_arg);
-	if (sh.kind->setup != NULL)
-		sh.kind->setup(p);
+	p->win = sift_pin_win_new(index, snap, p->sh.leaf, p->sh.nleaves, 2 * pool, part_ok, part_arg);
+	if (p->sh.kind->setup != NULL)
+		p->sh.kind->setup(p);
 	return p;
 }
 
@@ -411,7 +430,7 @@ sift_agg_par_end(SiftAggParScan *p)
 	PG_FINALLY();
 	{
 		sift_pin_win_end(p->win);
+		MemoryContextDelete(p->cx);
 	}
 	PG_END_TRY();
-	pfree(p);
 }

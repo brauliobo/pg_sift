@@ -78,7 +78,7 @@ row_key(const SiftParDistinct *d, const SiftParDistinctBatch *b, uint32 i, uint6
 static void
 hash_keys(const SiftParDistinct *d, const SiftParDistinctBatch *b, uint64 *hs)
 {
-	uint64		words[SIFT_PAR_GROUP_MAX_KEYS];
+	uint64		words[SIFT_PAR_GROUP_KEY_WORDS];
 
 	for (uint32 i = 0; i < b->n; i++)
 	{
@@ -117,7 +117,7 @@ key_ids_direct(DistWorker *w, const SiftParDistinctBatch *b, uint32 *kids)
 static bool
 key_ids_hashed(const SiftParDistinct *d, DistWorker *w, const SiftParDistinctBatch *b, const uint64 *hs, uint32 *kids)
 {
-	uint64		words[SIFT_PAR_GROUP_MAX_KEYS];
+	uint64		words[SIFT_PAR_GROUP_KEY_WORDS];
 
 	for (uint32 i = 0; i < b->n; i++)
 	{

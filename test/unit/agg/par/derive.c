@@ -297,8 +297,9 @@ run_case(SiftAggDerive *d, bool coded, const uint64 *mask, int nthreads)
 {
 	Case	   *c = calloc(1, sizeof(Case));
 	SiftVxOut	so;
+	ColView		cv[1 + NCOND];
 
-	c->ld = (ParLoad) {.n = ROWS,.active = (uint64 *) mask};
+	c->ld = (ParLoad) {.n = ROWS,.active = (uint64 *) mask,.cv = cv};
 	for (int w = 0; w < (ROWS + 63) / 64; w++)
 		c->ld.nact += __builtin_popcountll(mask[w]);
 	c->ld.cv[0] = d->kind == SVD_EXTRACT ? (ColView) {.kind = SIFT_CELL_INT,.i = D->ts,.isnull = D->isnull} : text_view(coded);

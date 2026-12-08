@@ -340,13 +340,13 @@
 	X(par_dist, "SIFT_PAR_MAX_DIST", "agg/par/par.h", PG_UINT16_MAX, "aggregates", \
 	  "count(DISTINCT), sum(DISTINCT) and avg(DISTINCT) aggregates of one scan a parallel plan runs", \
 	  "the scan runs without parallel workers", "-", 1) \
-	X(par_group_keys, "SIFT_PAR_GROUP_MAX_KEYS", "agg/par/group.h", 5, "keys", \
+	X(par_group_keys, "SIFT_PAR_GROUP_MAX_KEYS", "agg/par/group.h", SIFT_PAR_GROUP_MAX_KEYS, "keys", \
 	  "GROUP BY keys of a scan that a parallel plan groups", \
 	  "the scan runs without parallel workers", "-", 1) \
-	X(par_group_sums, "SIFT_PAR_GROUP_MAX_SUM", "agg/par/group.h", 16, "aggregates", \
-	  "sum and avg aggregates of int2, int4, int8 and float8 columns of one scan that a parallel plan groups", \
+	X(par_group_sums, "SIFT_PAR_GROUP_MAX_SUM", "agg/par/group.h", SIFT_PAR_GROUP_MAX_SUM, "words", \
+	  "64-bit accumulator words after the row count, for the aggregates of one grouped scan on compute threads", \
 	  "the scan runs without parallel workers", "-", 1) \
-	X(par_rows_keys, "SIFT_PAR_ROWS_MAX_KEYS", "agg/par/rows.h", 3, "columns", \
+	X(par_rows_keys, "SIFT_PAR_ROWS_MAX_KEYS", "agg/par/rows.h", SIFT_PAR_ROWS_MAX_KEYS, "columns", \
 	  "ORDER BY columns of a Top-N of rows that a parallel plan sorts", \
 	  "the scan runs without parallel workers", "-", 1) \
 	X(preagg_dims, "SIFT_PREAGG_MAX_DIMS", "col/f2/preagg/v2.h", 4, "dimensions", \

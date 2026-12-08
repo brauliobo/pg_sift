@@ -23,10 +23,12 @@
 
 #include "miscadmin.h"
 
+#include "agg/engine.h"
 #include "core/par/morsel.h"
 
-#define SIFT_PAR_GROUP_MAX_KEYS	5
-#define SIFT_PAR_GROUP_MAX_SUM	16
+#define SIFT_PAR_GROUP_MAX_KEYS	SIFT_AGG_MAX_KEYS
+#define SIFT_PAR_GROUP_KEY_WORDS	(SIFT_PAR_GROUP_MAX_KEYS + 1)
+#define SIFT_PAR_GROUP_MAX_SUM	64
 #define SIFT_PAR_GROUP_LOW		4096
 #define SIFT_PAR_GROUP_TOPK_MAX	1024
 #define SIFT_PAR_GROUP_BY_KEY	UINT8_MAX
@@ -35,15 +37,15 @@
 
 typedef struct SiftParGroupSpec
 {
-	uint8		nk;				/* the key columns */
-	uint8		strs;			/* bit j: key j is a text, else a word */
+	uint8		nk;				/* the key columns plus the NULL bitmask word, if present */
+	uint32		strs;			/* bit j: key j is a text, else a word */
 	uint8		nsum;			/* the accumulator words after the count */
-	uint16		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
-	uint16		wide_sums;		/* bit m: a 128-bit integer sum (lo, hi) starts at word m */
-	uint16		min_i64;		/* bit m: 2-word (has_val, int64) MIN starts at word m */
-	uint16		max_i64;		/* bit m: 2-word (has_val, int64) MAX starts at word m */
-	uint16		min_f64;		/* bit m: 2-word (has_val, f64 bits) MIN starts at word m */
-	uint16		max_f64;		/* bit m: 2-word (has_val, f64 bits) MAX starts at word m */
+	uint64		float_sums;		/* bit m: an AggAcc for a float sum starts at word m */
+	uint64		wide_sums;		/* bit m: a 128-bit integer sum (lo, hi) starts at word m */
+	uint64		min_i64;		/* bit m: 2-word (has_val, int64) MIN starts at word m */
+	uint64		max_i64;		/* bit m: 2-word (has_val, int64) MAX starts at word m */
+	uint64		min_f64;		/* bit m: 2-word (has_val, f64 bits) MIN starts at word m */
+	uint64		max_f64;		/* bit m: 2-word (has_val, f64 bits) MAX starts at word m */
 	bool		key1_u32;		/* two words, and the second has no bit above 31 (a text is one): the count takes its upper half (16 or 32 byte slots) */
 	bool		str_nulls_last;	/* SIFT_STR_NULL (and knulls integer NULLs) sort after non-NULL keys (SQL ASC NULLS LAST) */
 	bool		has_knulls;		/* trailing word key[nk - 1] is the per-key integer NULL bitmask */
@@ -59,7 +61,7 @@ sift_par_thread_hash_bytes(int nthreads)
 	return (uint64) (get_hash_memory_limit() / 4) * 3 / nthreads;
 }
 
-static inline uint16
+static inline uint64
 sift_par_group_minmax_mask(const SiftParGroupSpec *sp)
 {
 	return sp->min_i64 | sp->max_i64 | sp->min_f64 | sp->max_f64;
@@ -68,7 +70,7 @@ sift_par_group_minmax_mask(const SiftParGroupSpec *sp)
 static inline bool
 sift_par_group_is_str(const SiftParGroupSpec *sp, int j)
 {
-	return (sp->strs >> j) & 1;
+	return ((uint64) sp->strs >> j) & 1;
 }
 
 typedef struct SiftStrRef
@@ -80,7 +82,7 @@ typedef struct SiftStrRef
 /* A group, or a partial aggregate of one: key[j] of a word key j, str[j] of a text key j */
 typedef struct SiftParGroupRow
 {
-	uint64		key[SIFT_PAR_GROUP_MAX_KEYS];
+	uint64		key[SIFT_PAR_GROUP_KEY_WORDS];
 	SiftStrRef	str[SIFT_PAR_GROUP_MAX_KEYS];
 	uint64		count;
 	uint64		sum[SIFT_PAR_GROUP_MAX_SUM];
@@ -90,7 +92,7 @@ typedef struct SiftParGroupRow
 typedef struct SiftParGroupBatch
 {
 	uint32		n;
-	const uint64 *key[SIFT_PAR_GROUP_MAX_KEYS];
+	const uint64 *key[SIFT_PAR_GROUP_KEY_WORDS];
 	const SiftStrRef *str[SIFT_PAR_GROUP_MAX_KEYS];
 	const uint64 *arg[SIFT_PAR_GROUP_MAX_SUM];
 } SiftParGroupBatch;
@@ -108,7 +110,7 @@ typedef struct SiftParGroupHooks
 
 typedef struct SiftParGroup SiftParGroup;
 
-/* Whether the spec is one a run can have: its columns, sums and K, and a slot of its table that fits CMP_MAX_WORDS */
+/* Whether the spec is one a run can have: its columns, sums and K, and its accumulator masks */
 extern bool sift_par_group_spec_holds(const SiftParGroupSpec *spec);
 
 /*

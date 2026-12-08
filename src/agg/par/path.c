@@ -433,7 +433,7 @@ unnest_threads_wanted(const SiftAggSpec *spec)
 	if (spec->rows || spec->nsets != 0 || spec->nfilters != 0 || spec->lock_k != 0 || spec->affine ||
 		spec->jsonqual != NIL || spec->vqual != NIL || OidIsValid(spec->text_indexoid) ||
 		spec->naggs < 0 || (spec->naggs == 0 && spec->nkeys == 0) || spec->naggs > SIFT_PAR_WORD_AGGS ||
-		spec->topk != 0 || spec->nkeys > SIFT_PAR_GROUP_MAX_KEYS || spec->scope_weights != NULL ||
+		spec->topk != 0 || spec->nkeys > sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) || spec->scope_weights != NULL ||
 		sift_agg_elem_ord_slot(&x->elem) >= 0 || x->ntests > 0 || x->elem.semi ||
 		x->elem_where != NIL || x->series.lo > 0 || x->resid != NIL || x->jexpr != NIL ||
 		x->ndims > SIFT_STAR_MAX_DIMS)

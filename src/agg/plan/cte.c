@@ -455,7 +455,7 @@ struct CteWalk
 	int			found;
 	int			scope_keys;		/* of found, the scope-key CTEs: inline, they plan no worse */
 	int			hoisted;
-	bool		serial_append_needed, dual_join_order_needed, union_collapsed;
+	bool		serial_append_needed, full_join_order_needed, union_collapsed;
 	const SiftJoinOrigins *join_origins;
 	List	   *union_raising_rels;
 };

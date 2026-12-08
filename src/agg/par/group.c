@@ -17,9 +17,9 @@
 
 typedef struct SiftTopEnt
 {
-	SiftParGroupRow row;
-	uint8	   *buf[SIFT_PAR_GROUP_MAX_KEYS];	/* the bytes of its texts, scap of them */
-	uint32		scap[SIFT_PAR_GROUP_MAX_KEYS];
+	const SiftParGroupRow *candidate;
+	uint64		count;
+	uint64		words[FLEXIBLE_ARRAY_MEMBER];
 } SiftTopEnt;
 
 typedef struct GroupWorker
@@ -188,7 +188,7 @@ scatter_n(SiftParGroup *g, GroupWorker *w, const SiftParGroupBatch *b, const uin
 
 		for (uint32 i = 0; i < m; i++)
 		{
-			uint64		k[SIFT_PAR_GROUP_MAX_KEYS];
+			uint64		k[SIFT_PAR_GROUP_KEY_WORDS];
 
 			for (uint32 j = 0; j < nk; j++)
 				k[j] = b->key[j][base + i];
@@ -276,10 +276,22 @@ group_phase1(void *vg, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *
 	return ok;
 }
 
-static inline int64
-metric_of(const SiftParGroupSpec *sp, const SiftParGroupRow *r)
+static SiftParGroupKey
+top_ent_key(const SiftParGroupSpec *sp, const SiftTopEnt *e)
 {
-	return sp->order == SIFT_PAR_GROUP_BY_KEY ? 0 : (int64) (sp->order == 0 ? r->count : r->sum[sp->order - 1]);
+	const SiftParGroupRow *r = e->candidate;
+
+	if (r != NULL)
+		return (SiftParGroupKey) {r->key, r->str};
+	return (SiftParGroupKey) {e->words, (const SiftStrRef *) (e->words + sp->nk + sp->nsum)};
+}
+
+static inline int64
+metric_of(const SiftParGroupSpec *sp, const SiftTopEnt *e)
+{
+	const uint64 *sum = e->candidate != NULL ? e->candidate->sum : e->words + sp->nk;
+
+	return sp->order == SIFT_PAR_GROUP_BY_KEY ? 0 : (int64) (sp->order == 0 ? e->count : sum[sp->order - 1]);
 }
 
 /* whether a ranks before b: the metric, then the key (a total order, so the K best do not depend on the threads) */
@@ -287,48 +299,62 @@ static bool
 ent_better(const void *a, const void *b, const void *ctx)
 {
 	const SiftParGroupSpec *sp = ctx;
-	const SiftParGroupRow *x = &((const SiftTopEnt *) a)->row,
-			   *y = &((const SiftTopEnt *) b)->row;
+	const SiftTopEnt *x = a,
+			   *y = b;
 	const int64 mx = metric_of(sp, x),
 				my = metric_of(sp, y);
 
 	if (mx != my)
 		return sp->desc ? mx > my : mx < my;
-	return pgk_cmp(sp, x, y) < 0;
+	return pgk_cmp(sp, top_ent_key(sp, x), top_ent_key(sp, y)) < 0;
 }
 
-/* the group into entry dst, whose bytes of its texts are copied here, once the group is among the K best */
+static size_t
+top_ent_bytes(const SiftParGroupSpec *sp)
+{
+	const size_t bytes = offsetof(SiftTopEnt, words) + (sp->nk + sp->nsum) * sizeof(uint64);
+
+	return sp->strs ? MAXALIGN(bytes + sp->nk * (sizeof(SiftStrRef) + sizeof(uint32))) : bytes;
+}
+
 static bool
 ent_store(void *dst, const void *cand, SiftParTopK *tk)
 {
-	SiftArena  *str = &tk->str;
 	const SiftParGroupSpec *sp = tk->ctx;
-	const SiftParGroupRow *r = &((const SiftTopEnt *) cand)->row;
+	const SiftParGroupRow *r = ((const SiftTopEnt *) cand)->candidate;
 	SiftTopEnt *e = dst;
+	uint64	   *sum = e->words + sp->nk;
+	SiftStrRef *str = (SiftStrRef *) (sum + sp->nsum);
 
-	for (int j = 0; j < sp->nk; j++)
+	if (sp->strs)
 	{
-		const uint32 len = r->str[j].len;
+		uint32	   *cap = (uint32 *) (str + sp->nk);
 
-		if (sift_par_group_is_str(sp, j) && len != SIFT_STR_NULL && (e->buf[j] == NULL || len > e->scap[j]))
+		for (int j = 0; j < sp->nk; j++)
 		{
-			const uint64 cap = pg_nextpower2_64(Max(64, len));
-			uint8	   *buf = cap <= PG_UINT32_MAX ? sift_arena_alloc(str, cap, 8) : NULL;
+			if (!sift_par_group_is_str(sp, j))
+				continue;
+			str[j].len = r->str[j].len;
+			if (str[j].len == SIFT_STR_NULL)
+				continue;
+			if (str[j].p == NULL || str[j].len > cap[j])
+			{
+				const uint64 bytes = pg_nextpower2_64(Max(64, str[j].len));
+				uint8	   *p = bytes <= PG_UINT32_MAX ? sift_arena_alloc(&tk->str, bytes, 8) : NULL;
 
-			if (buf == NULL)
-				return false;
-			e->buf[j] = buf;
-			e->scap[j] = (uint32) cap;
+				if (p == NULL)
+					return false;
+				str[j].p = p;
+				cap[j] = (uint32) bytes;
+			}
+			if (str[j].len > 0)
+				memcpy((void *) str[j].p, r->str[j].p, str[j].len);
 		}
 	}
-	e->row = *r;
-	for (int j = 0; j < sp->nk; j++)
-		if (sift_par_group_is_str(sp, j) && r->str[j].len != SIFT_STR_NULL)
-		{
-			if (r->str[j].len > 0)
-				memcpy(e->buf[j], r->str[j].p, r->str[j].len);
-			e->row.str[j].p = e->buf[j];
-		}
+	memcpy(e->words, r->key, sp->nk * sizeof(uint64));
+	memcpy(sum, r->sum, sp->nsum * sizeof(uint64));
+	e->candidate = NULL;
+	e->count = r->count;
 	return true;
 }
 
@@ -339,7 +365,7 @@ deliver_row(const Walk *wk, const SiftParGroupRow *r)
 
 	if (g->sp.topk == 0)
 		return pgk_put(wk->from, &g->sp, &g->w[wk->t].fin, true, r);
-	return sift_par_topk_offer(&g->w[wk->t].tk, &(SiftTopEnt) {.row = *r});
+	return sift_par_topk_offer(&g->w[wk->t].tk, &(SiftTopEnt) {.candidate = r,.count = r->count});
 }
 
 static bool
@@ -600,7 +626,17 @@ group_finish(void *vg)
 	merged = sift_par_topk_merge(heap, g->nw, &g->merge, &sorted, &n);
 	SIFT_INVARIANT(merged, "parallel aggregation: the arena of the K best was made too small");
 	for (uint32 i = 0; i < n; i++)
-		g->hooks.emit(g->hooks.arg, 0, &((const SiftTopEnt *) sorted[i])->row);
+	{
+		const SiftTopEnt *e = sorted[i];
+		const SiftParGroupKey key = top_ent_key(&g->sp, e);
+		SiftParGroupRow row = {.count = e->count};
+
+		memcpy(row.key, key.word, g->sp.nk * sizeof(uint64));
+		memcpy(row.sum, e->words + g->sp.nk, g->sp.nsum * sizeof(uint64));
+		if (g->sp.strs)
+			memcpy(row.str, key.str, (g->sp.nk - g->sp.has_knulls) * sizeof(SiftStrRef));
+		g->hooks.emit(g->hooks.arg, 0, &row);
+	}
 }
 
 uint64
@@ -705,7 +741,7 @@ worker_open(SiftParGroup *g, int t, bool high_card, SiftErr *err)
 	sift_radix_init(&w->raw, state);
 	sift_radix_init(&w->pa, state);
 	sift_radix_init(&w->fin, state);
-	if (g->sp.topk > 0 && !sift_par_topk_init(&w->tk, work, g->sp.topk, sizeof(SiftTopEnt), g->sp.strs ? (work->cap - work->used) / 8 : 0, ent_better, ent_store, &g->sp))
+	if (g->sp.topk > 0 && !sift_par_topk_init(&w->tk, work, g->sp.topk, top_ent_bytes(&g->sp), g->sp.strs ? (work->cap - work->used) / 8 : 0, ent_better, ent_store, &g->sp))
 		return fail_mem(err, "parallel aggregation: an arena is too small for its K best");
 	if (!high_card && !cmp_init(&w->local, TAB_FIRST))
 		return fail_mem(err, "parallel aggregation: an arena is too small for its first table");
@@ -719,7 +755,7 @@ sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high
 	SiftParGroup *g;
 
 	if (!sift_par_group_spec_holds(spec))
-		return sift_err_fill(err, SIFT_ERR_INVALID_PARAM, spec->nk, spec->nsum, "parallel aggregation: the keys, the sums, K or a slot of more than 32 words"), NULL;
+		return sift_err_fill(err, SIFT_ERR_INVALID_PARAM, spec->nk, spec->nsum, "parallel aggregation: invalid keys, sums, or K"), NULL;
 	g = sift_arena_alloc0(boot, sizeof(SiftParGroup), PG_CACHE_LINE_SIZE);
 	if (g != NULL)
 		g->w = sift_arena_alloc0(boot, sizeof(GroupWorker) * ar->n, PG_CACHE_LINE_SIZE);
@@ -730,7 +766,7 @@ sift_par_group_create(SiftParArenas *ar, const SiftParGroupSpec *spec, bool high
 	g->ar = ar;
 	g->nw = ar->n;
 	if (!pgk_layout(&g->proto, spec, rows_bound))
-		return sift_err_fill(err, SIFT_ERR_UNSUPPORTED, spec->nk, spec->nsum, "parallel aggregation: a slot of more than 32 words"), NULL;
+		return sift_err_fill(err, SIFT_ERR_UNSUPPORTED, spec->nk, spec->nsum, "parallel aggregation: no compact slot layout"), NULL;
 	atomic_init(&g->radix, high_card);
 	for (int p = 0; p < SIFT_RADIX_PARTS; p++)
 		atomic_init(&g->done[p].v, false);

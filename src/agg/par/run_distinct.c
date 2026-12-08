@@ -12,7 +12,6 @@
 #include "agg/par/run_int.h"
 #include "core/limits.h"
 
-#define AGGS_MAX		16
 #define STATE_MIN		(1u << 20)
 #define DIRECT_MAX		(1u << 16)
 
@@ -73,8 +72,6 @@ aggs_of(const SiftAggSpec *sp, const int *first, ParShape *sh)
 {
 	int			ndistinct = 0;
 
-	if (sp->naggs > AGGS_MAX)
-		return false;
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		const SiftAggCall *a = &sp->agg[j];
@@ -131,7 +128,7 @@ distinct_sizes(const ParShape *sh, uint32 groups_est, uint64 rows, int nthreads,
 	const uint64 keys = grouped ? Min(per_hi, groups_est > 0 ? groups_est : per_hi / 8) : 0;
 	const uint64 texts = sh->ds.vstr ? per_hi / 8 : 0;
 	const bool	direct = sh->ds.kw == 1 && !sh->ds.kstr;
-	const uint32 kw = sh->ds.kw + (sh->ds.kw > 0 && sh->ds.kw < SIFT_PAR_GROUP_MAX_KEYS);
+	const uint32 kw = sh->ds.kw + (sh->ds.kw > 0);
 	const uint32 pay = 2 + sh->ds.nsum + 3 * sh->ds.nmm;
 	const uint64 key_bytes = (uint64) (5 * (SIFT_KEY_HEAD + kw + pay) + 8 + pay) * sizeof(uint64) + (sh->ds.kstr ? 64 : 0);
 	const uint64 each = sift_par_thread_hash_bytes(nthreads);
@@ -184,13 +181,13 @@ fill_keys(const ParShape *sh, const ParLoad *ld, SiftArena *scratch, SiftParDist
 				return par_serial(err, "a timestamp with no field to extract");
 			if (saw_null && knulls == NULL)
 				return par_serial(err, "a NULL integer key when max key slots are full");
-			SIFT_INVARIANT(word < SIFT_PAR_GROUP_MAX_KEYS, "parallel distinct: more keys than the batch holds");
+			SIFT_INVARIANT(word < SIFT_PAR_GROUP_KEY_WORDS, "parallel distinct: more keys than the batch holds");
 			b->key[word++] = out;
 		}
 	}
 	if (sh->dist_knulls)
 	{
-		SIFT_INVARIANT(word < SIFT_PAR_GROUP_MAX_KEYS, "parallel distinct: no slot for key nulls word");
+		SIFT_INVARIANT(word < SIFT_PAR_GROUP_KEY_WORDS, "parallel distinct: no slot for key nulls word");
 		b->key[word++] = knulls;
 	}
 	return true;
@@ -350,7 +347,7 @@ distinct_create(SiftAggParScan *p, SiftParArenas *ar, uint64 rows, SiftErr *err)
 		ds->direct_lo = lo;
 		ds->direct_n = (uint32) ((uint64) hi - (uint64) lo + 1);
 	}
-	else if (!p->sh.dist_knulls && ds->kw > 0 && ds->kw < SIFT_PAR_GROUP_MAX_KEYS)
+	else if (ds->kw > 0)
 	{
 		p->sh.dist_knulls = true;
 		ds->kw++;
@@ -396,11 +393,12 @@ distinct_emit(void *arg, const SiftParDistinctRow *row)
 	const SiftAggSpec *sp = p->spec;
 	int64		key[SIFT_AGG_MAX_KEYS] = {0};
 	SiftAggStrIn str[SIFT_AGG_MAX_KEYS] = {{0}};
-	SiftAggAccIn acc[AGGS_MAX] = {{0}};
+	SiftAggAccIn *acc = p->acc;
 	const uint64 nulls = decode_keys(&p->sh, row->key, row->str, row->len, key, str);
 	int			m = 0,
 				mm = 0;
 
+	memset(acc, 0, sp->naggs * sizeof(*acc));
 	for (int j = 0; j < sp->naggs; j++)
 	{
 		const SiftAggCall *a = &sp->agg[j];

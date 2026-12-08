@@ -23,21 +23,21 @@ pgk_layout(SiftCompact *proto, const SiftParGroupSpec *sp, uint64 rows_bound)
 	const bool	key1_u32 = sp->key1_u32 || (sp->nk == 2 && sift_par_group_is_str(sp, 1));
 
 	*proto = (SiftCompact) {.kw = sp->nk,.strk = alone ? 0 : -1,.nsum = sp->nsum};
-	return cmp_layout(proto, key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX);
+	return cmp_layout(proto, key1_u32 && rows_bound < ROWS_HALF_SLOT_MAX, 1 + SIFT_PAR_GROUP_KEY_WORDS + SIFT_PAR_GROUP_MAX_SUM);
 }
 
 bool
 sift_par_group_spec_holds(const SiftParGroupSpec *sp)
 {
-	SiftCompact proto;
-	const uint16 mm = sift_par_group_minmax_mask(sp);
+	const int	nkeys = sp->nk - sp->has_knulls;
+	const uint64 mm = sift_par_group_minmax_mask(sp);
 
-	return sp->nk >= 1 && sp->nk <= sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) && (sp->strs >> sp->nk) == 0 && sp->nsum <= sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM) &&
-		(!sp->has_knulls || (sp->nk >= 2 && !sift_par_group_is_str(sp, sp->nk - 1))) &&
+	return nkeys >= 1 && nkeys <= sift_limit(par_group_keys, SIFT_PAR_GROUP_MAX_KEYS) && ((uint64) sp->strs >> nkeys) == 0 &&
+		sp->nsum <= sift_limit(par_group_sums, SIFT_PAR_GROUP_MAX_SUM) &&
 		(sp->float_sums & sp->wide_sums) == 0 && ((sp->float_sums | sp->wide_sums) & mm) == 0 &&
 		(sp->min_i64 & sp->max_i64) == 0 && ((sp->min_i64 | sp->max_i64) & (sp->min_f64 | sp->max_f64)) == 0 &&
 		(sp->min_f64 & sp->max_f64) == 0 && sp->topk <= SIFT_PAR_GROUP_TOPK_MAX &&
-		(sp->order <= sp->nsum || sp->order == SIFT_PAR_GROUP_BY_KEY) && pgk_layout(&proto, sp, 0);
+		(sp->order <= sp->nsum || sp->order == SIFT_PAR_GROUP_BY_KEY);
 }
 
 void
@@ -97,7 +97,7 @@ static uint64 *
 slot_of(SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow *r, const uint32 *h32)
 {
 	const SiftStrRef *t = &r->str[0];
-	uint64		w[SIFT_PAR_GROUP_MAX_KEYS];
+	uint64		w[SIFT_PAR_GROUP_KEY_WORDS];
 
 	if (c->strm && t->len == SIFT_STR_NULL)
 		return c->null_group;
@@ -193,13 +193,11 @@ pgk_word_rec_size(const SiftParGroupSpec *sp, bool partial)
 	return 8 * (partial ? n + 1 : n <= 1 ? 1 : cmp_slot_words(n));
 }
 
-static uint32
-pgk_rec_size(const SiftParGroupSpec *sp, bool partial, const SiftParGroupRow *r)
+static uint64
+mixed_rec_size(const SiftParGroupSpec *sp, bool partial, const SiftParGroupRow *r)
 {
-	uint32		size = 8 * (sp->nk + sp->nsum + partial);
+	uint64		size = 8 * (sp->nk + sp->nsum + partial);
 
-	if (!sp->strs)
-		return pgk_word_rec_size(sp, partial);
 	for (int j = 0; j < sp->nk; j++)
 		size += sift_par_group_is_str(sp, j) ? pad8(r->str[j].len) : 0;
 	return size;
@@ -233,7 +231,8 @@ row_hash(const SiftCompact *c, const SiftParGroupSpec *sp, const SiftParGroupRow
 		const bool	text = sift_par_group_is_str(sp, j);
 		const uint64 x = !text ? r->key[j] : r->str[j].len == SIFT_STR_NULL ? 0 : cmp_str_hash((const char *) r->str[j].p, r->str[j].len);
 
-		h32[j] = cmp_h32(x);
+		if (text)
+			h32[j] = cmp_h32(x);
 		h = sp->nk == 1 ? x : sift_aggk_hash1(x ^ h);
 	}
 	return h;
@@ -261,22 +260,20 @@ put_words(SiftRadixOut *o, uint32 part, const SiftParGroupSpec *sp, bool partial
 static bool
 put_mixed(SiftRadixOut *o, uint32 part, const SiftParGroupSpec *sp, bool partial, const SiftParGroupRow *r, const uint32 *h32)
 {
-	uint8	   *b = sift_radix_reserve(o, part, pgk_rec_size(sp, partial, r));
-	uint8	   *q = b;
+	const uint64 bytes = mixed_rec_size(sp, partial, r);
+	uint8	   *q;
 
-	if (b == NULL)
+	if (bytes > UINT32_MAX || (q = sift_radix_reserve(o, part, (uint32) bytes)) == NULL)
 		return false;
 	for (int j = 0; j < sp->nk; j++)
 	{
 		const SiftStrRef *t = &r->str[j];
-		const uint32 body = pad8(t->len);
-		uint64		hdr = r->key[j];
-
-		if (sift_par_group_is_str(sp, j))
-			hdr = ((uint64) t->len << 32) | h32[j];
+		const bool	text = sift_par_group_is_str(sp, j);
+		const uint32 body = text ? pad8(t->len) : 0;
+		const uint64 hdr = text ? ((uint64) t->len << 32) | h32[j] : r->key[j];
 		memcpy(q, &hdr, 8);
 		q += 8;
-		if (sift_par_group_is_str(sp, j) && body > 0)
+		if (body > 0)
 		{
 			memcpy(q, t->p, t->len);
 			memset(q + t->len, 0, body - t->len);
@@ -333,20 +330,18 @@ pgk_parse(const SiftParGroupSpec *sp, bool partial, const uint8 *b, SiftParGroup
 	if (partial)
 		memcpy(&r->count, q, 8);
 	memcpy(r->sum, q + 8 * partial, sp->nsum * sizeof(uint64));
-	return pgk_rec_size(sp, partial, r);
+	return sp->strs ? (uint32) (q - b) + 8 * (partial + sp->nsum) : pgk_word_rec_size(sp, partial);
 }
 
 int
-pgk_cmp(const SiftParGroupSpec *sp, const SiftParGroupRow *a, const SiftParGroupRow *b)
+pgk_cmp(const SiftParGroupSpec *sp, SiftParGroupKey a, SiftParGroupKey b)
 {
-	const int	nkeys = sp->has_knulls ? sp->nk - 1 : sp->nk;
-	const uint64 anulls = sp->has_knulls ? a->key[nkeys] : 0;
-	const uint64 bnulls = sp->has_knulls ? b->key[nkeys] : 0;
+	const int	nkeys = sp->nk - sp->has_knulls;
+	const uint64 anulls = sp->has_knulls ? a.word[nkeys] : 0;
+	const uint64 bnulls = sp->has_knulls ? b.word[nkeys] : 0;
 
 	for (int j = 0; j < nkeys; j++)
 	{
-		const SiftStrRef *x = &a->str[j],
-				   *y = &b->str[j];
 		int			c;
 
 		if (!sift_par_group_is_str(sp, j))
@@ -357,12 +352,18 @@ pgk_cmp(const SiftParGroupSpec *sp, const SiftParGroupRow *a, const SiftParGroup
 			if (na || nb)
 				c = na == nb ? 0 : (na == sp->str_nulls_last ? 1 : -1);
 			else
-				c = a->key[j] == b->key[j] ? 0 : a->key[j] < b->key[j] ? -1 : 1;
+				c = a.word[j] == b.word[j] ? 0 : a.word[j] < b.word[j] ? -1 : 1;
 		}
-		else if (x->len == SIFT_STR_NULL || y->len == SIFT_STR_NULL)
-			c = x->len == y->len ? 0 : (x->len == SIFT_STR_NULL) == sp->str_nulls_last ? 1 : -1;
-		else if ((c = memcmp(x->p, y->p, Min(x->len, y->len))) == 0)
-			c = x->len == y->len ? 0 : x->len < y->len ? -1 : 1;
+		else
+		{
+			const SiftStrRef *x = &a.str[j],
+					   *y = &b.str[j];
+
+			if (x->len == SIFT_STR_NULL || y->len == SIFT_STR_NULL)
+				c = x->len == y->len ? 0 : (x->len == SIFT_STR_NULL) == sp->str_nulls_last ? 1 : -1;
+			else if ((c = memcmp(x->p, y->p, Min(x->len, y->len))) == 0)
+				c = x->len == y->len ? 0 : x->len < y->len ? -1 : 1;
+		}
 		if (c != 0)
 			return c;
 	}

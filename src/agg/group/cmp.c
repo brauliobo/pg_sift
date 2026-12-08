@@ -10,7 +10,7 @@
 #define CMP_ARRAY_ALIGN	8
 
 bool
-cmp_layout(SiftCompact *c, bool key1_u32)
+cmp_layout(SiftCompact *c, bool key1_u32, int max_words)
 {
 	int			need = c->kw + 1 + c->nsum;
 
@@ -19,7 +19,7 @@ cmp_layout(SiftCompact *c, bool key1_u32)
 	c->strm = c->strk == 0 && c->kw == 1 && c->nsum == 0;
 	c->cnt_hi = c->strm || (key1_u32 && c->kw == 2 && c->strk < 0 && cmp_slot_words(need - 1) < cmp_slot_words(need));
 	need -= c->cnt_hi;
-	if (need > CMP_MAX_WORDS)
+	if (need > max_words)
 		return false;
 	c->sw = cmp_slot_words(need);
 	c->sum0 = c->cnt_hi ? c->kw : c->kw + 1;

@@ -1,5 +1,5 @@
 /*
- * agg/par/keytab.h - the keys of a thread, in pure C: a table that gives each distinct key (up to SIFT_PAR_GROUP_MAX_KEYS words and at most one text) a number, 0, 1, 2 ... in the order the keys came,
+ * agg/par/keytab.h - the keys of a thread, in pure C: a table that gives each distinct key (up to SIFT_PAR_GROUP_KEY_WORDS words and at most one text) a number, 0, 1, 2 ... in the order the keys came,
  * in the arena of the thread. No server call: an arena with no room is SIFT_KEYTAB_NONE.
  *
  * A key is equal to another when its hash, its words and its bytes are: the hash alone never says that two keys are the same. The entry of a key is ew words of 8 bytes, the hash, the place of the

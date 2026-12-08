@@ -8,12 +8,24 @@
 
 #define STR_BYTES_MAX	(64 << 10)
 
+typedef struct RowKey
+{
+	union
+	{
+		int64		word;
+		SiftStrRef	str;
+	};
+	bool		isnull;
+} RowKey;
+
 typedef struct RowEnt
 {
-	SiftParRowsRow row;
+	uint64		tid;
+	const RowKey *candidate;
 	uint8	   *buf;
 	size_t		cap;
 	size_t		len;
+	RowKey		keys[FLEXIBLE_ARRAY_MEMBER];
 } RowEnt;
 
 struct SiftParRows
@@ -41,18 +53,22 @@ static bool
 row_better(const void *va, const void *vb, const void *ctx)
 {
 	const SiftParRowsSpec *sp = ctx;
-	const SiftParRowsRow *a = &((const RowEnt *) va)->row,
-			   *b = &((const RowEnt *) vb)->row;
+	const RowEnt *a = va,
+			   *b = vb;
+	const RowKey *ak = a->candidate != NULL ? a->candidate : a->keys;
+	const RowKey *bk = b->candidate != NULL ? b->candidate : b->keys;
 
 	for (int j = 0; j < sp->nkeys; j++)
 	{
+		const RowKey *x = &ak[j],
+				   *y = &bk[j];
 		int			c;
 
-		if (a->isnull[j] != b->isnull[j])
-			return a->isnull[j] == sp->nulls_first[j];
-		if (a->isnull[j])
+		if (x->isnull != y->isnull)
+			return x->isnull == sp->nulls_first[j];
+		if (x->isnull)
 			continue;
-		c = sp->str[j] ? cmp_str(&a->str[j], &b->str[j]) : a->key[j] == b->key[j] ? 0 : a->key[j] < b->key[j] ? -1 : 1;
+		c = sp->str[j] ? cmp_str(&x->str, &y->str) : x->word == y->word ? 0 : x->word < y->word ? -1 : 1;
 		if (c != 0)
 			return sp->desc[j] ? c > 0 : c < 0;
 	}
@@ -73,11 +89,11 @@ rebase_text(const SiftParRowsSpec *sp, RowEnt *e, uint8 *buf)
 {
 	e->buf = buf;
 	for (int j = 0; j < sp->nkeys; j++)
-		if (sp->str[j] && !e->row.isnull[j])
+		if (sp->str[j] && !e->keys[j].isnull)
 		{
-			const uint32 len = e->row.str[j].len;
+			const uint32 len = e->keys[j].str.len;
 
-			e->row.str[j].p = len > 0 ? buf : (const uint8 *) "";
+			e->keys[j].str.p = len > 0 ? buf : (const uint8 *) "";
 			if (len > 0)
 				buf += len;
 		}
@@ -129,14 +145,14 @@ static bool
 row_store(void *dst, const void *cand, SiftParTopK *tk)
 {
 	const SiftParRowsSpec *sp = tk->ctx;
-	const SiftParRowsRow *r = &((const RowEnt *) cand)->row;
+	const RowEnt *r = cand;
 	RowEnt	   *e = dst;
 	size_t		len = 0;
 	uint8	   *buf;
 
 	for (int j = 0; j < sp->nkeys; j++)
-		if (sp->str[j] && !r->isnull[j])
-			len += r->str[j].len;
+		if (sp->str[j] && !r->candidate[j].isnull)
+			len += r->candidate[j].str.len;
 	if (len > e->cap)
 	{
 		buf = sift_arena_alloc(&tk->str, len, 1);
@@ -145,12 +161,14 @@ row_store(void *dst, const void *cand, SiftParTopK *tk)
 		e->buf = buf;
 		e->cap = len;
 	}
-	e->row = *r;
+	e->tid = r->tid;
+	e->candidate = NULL;
+	memcpy(e->keys, r->candidate, sp->nkeys * sizeof(RowKey));
 	e->len = len;
 	rebase_text(sp, e, e->buf);
 	for (int j = 0; j < sp->nkeys; j++)
-		if (sp->str[j] && !r->isnull[j] && r->str[j].len > 0)
-			memcpy((void *) e->row.str[j].p, r->str[j].p, r->str[j].len);
+		if (sp->str[j] && !r->candidate[j].isnull && r->candidate[j].str.len > 0)
+			memcpy((void *) e->keys[j].str.p, r->candidate[j].str.p, r->candidate[j].str.len);
 	return true;
 }
 
@@ -172,23 +190,14 @@ beaten(const SiftParRowsSpec *sp, uint64 bound, const SiftParRowsBatch *b, uint3
 	return sift_bound_key_i64(b->key[0][i], sp->desc[0]) < bound;
 }
 
-static SiftParRowsRow
-row_at(const SiftParRowsSpec *sp, const SiftParRowsBatch *b, uint32 i)
+static void
+row_at(const SiftParRowsSpec *sp, const SiftParRowsBatch *b, uint32 i, RowKey *key)
 {
-	SiftParRowsRow r = {.tid = b->tid[i]};
-
 	for (int j = 0; j < sp->nkeys; j++)
 		if (sp->str[j])
-		{
-			r.str[j] = b->str[j][i];
-			r.isnull[j] = r.str[j].len == SIFT_STR_NULL;
-		}
+			key[j] = (RowKey) {.str = b->str[j][i],.isnull = b->str[j][i].len == SIFT_STR_NULL};
 		else
-		{
-			r.key[j] = b->key[j][i];
-			r.isnull[j] = b->isnull[j] != NULL && b->isnull[j][i];
-		}
-	return r;
+			key[j] = (RowKey) {.word = b->key[j][i],.isnull = b->isnull[j] != NULL && b->isnull[j][i]};
 }
 
 static bool
@@ -199,6 +208,7 @@ rows_phase1(void *vr, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *d
 	const SiftParRowsSpec *sp = &r->sp;
 	SiftParRowsBatch b = {0};
 	uint64		bound;
+	const RowEnt *worst;
 
 	*done = 0;
 	if (!r->hooks.fill(r->hooks.arg, t, lo, hi, scratch, &b, err))
@@ -206,15 +216,19 @@ rows_phase1(void *vr, int t, uint32 lo, uint32 hi, SiftArena *scratch, uint32 *d
 	bound = sift_bound_load(&r->bound);
 	for (uint32 i = 0; i < b.n; i++)
 	{
-		RowEnt		cand = {.row = row_at(sp, &b, i)};
+		RowKey		key[SIFT_PAR_ROWS_MAX_KEYS];
+		RowEnt		cand = {.tid = b.tid[i],.candidate = key};
 
 		if (beaten(sp, bound, &b, i))
 			continue;
+		row_at(sp, &b, i, key);
 		if (!sift_par_topk_offer(tk, &cand))
 			return fail(err, SIFT_ERR_WORK_MEM, "parallel Top-N: the arena of the K best has no room for the text keys");
 	}
-	if (!sp->str[0] && sift_par_topk_worst(tk) != NULL && !((const RowEnt *) sift_par_topk_worst(tk))->row.isnull[0])
-		sift_bound_raise(&r->bound, sift_bound_key_i64(((const RowEnt *) sift_par_topk_worst(tk))->row.key[0], sp->desc[0]));
+	worst = sift_par_topk_worst(tk);
+
+	if (!sp->str[0] && worst != NULL && !worst->keys[0].isnull)
+		sift_bound_raise(&r->bound, sift_bound_key_i64(worst->keys[0].word, sp->desc[0]));
 	return true;
 }
 
@@ -232,7 +246,20 @@ rows_finish(void *vr)
 	merged = sift_par_topk_merge(heap, r->nw, &r->merge, &sorted, &n);
 	SIFT_INVARIANT(merged, "parallel Top-N: the arena of the merge was made too small");
 	for (uint32 i = 0; i < n; i++)
-		r->hooks.emit(r->hooks.arg, &((const RowEnt *) sorted[i])->row);
+	{
+		const RowEnt *e = sorted[i];
+		SiftParRowsRow row = {.tid = e->tid};
+
+		for (int j = 0; j < r->sp.nkeys; j++)
+		{
+			row.isnull[j] = e->keys[j].isnull;
+			if (r->sp.str[j])
+				row.str[j] = e->keys[j].str;
+			else
+				row.key[j] = e->keys[j].word;
+		}
+		r->hooks.emit(r->hooks.arg, &row);
+	}
 }
 
 const SiftParOps sift_par_rows_ops = {.phase1 = rows_phase1,.finish = rows_finish};
@@ -255,6 +282,7 @@ sift_par_rows_create(SiftParArenas *ar, const SiftParRowsSpec *spec, const SiftP
 	SiftParRows *r;
 	size_t		merge_bytes;
 	uint8	   *merge;
+	const size_t ent_bytes = offsetof(RowEnt, keys) + spec->nkeys * sizeof(RowKey);
 
 	if (spec->nkeys < 1 || spec->nkeys > sift_limit(par_rows_keys, SIFT_PAR_ROWS_MAX_KEYS) ||
 		spec->k < 1 || spec->k > (uint32) sift_limit(par_rows_k, SIFT_PAR_ROWS_K_MAX))
@@ -279,7 +307,7 @@ sift_par_rows_create(SiftParArenas *ar, const SiftParRowsSpec *spec, const SiftP
 
 		for (int j = 0; j < spec->nkeys; j++)
 			text |= spec->str[j];
-		if (!sift_par_topk_init(&r->tk[t], work, spec->k, sizeof(RowEnt), text ? Min(STR_BYTES_MAX * (size_t) spec->k, work->cap / 2) : 0, row_better, row_store, &r->sp))
+		if (!sift_par_topk_init(&r->tk[t], work, spec->k, ent_bytes, text ? Min(STR_BYTES_MAX * (size_t) spec->k, work->cap / 2) : 0, row_better, row_store, &r->sp))
 			return fail(err, SIFT_ERR_WORK_MEM, "parallel Top-N: an arena is too small for its K best"), NULL;
 	}
 	return r;

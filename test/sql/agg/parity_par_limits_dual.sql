@@ -49,7 +49,7 @@ BEGIN
 	RETURN QUERY SELECT got IS NOT DISTINCT FROM want, want IS NOT NULL AND want <> '';
 END $$;
 
--- 49 count(*) (> PAR_GROUP_AGGS_MAX = 48) and 48 count(*) at the limit.
+-- Repeated count(*) projections of the same aggregate.
 SELECT format(
 	'SELECT k, %s FROM items_tbl GROUP BY k',
 	string_agg(format('count(*) AS c%s', g), ', ' ORDER BY g)
@@ -59,7 +59,7 @@ SELECT format(
 	string_agg(format('count(*) AS c%s', g), ', ' ORDER BY g)
 ) AS q49 FROM generate_series(1, 49) g \gset
 
--- 66 count(c1..c66) (> PAR_LEAVES_MAX = 63).
+-- 66 count arguments need more than 64 accumulator words.
 SELECT format(
 	'SELECT k, %s FROM items_tbl GROUP BY k',
 	string_agg(format('count(c%s) AS c%s', g, g), ', ' ORDER BY g)

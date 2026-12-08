@@ -71,10 +71,13 @@ par_arena_full(SiftArena *a, SiftErr *err)
 bool
 par_load(const ParShape *sh, const SiftPinSlot *sl, SiftArena *scratch, SiftErr *err, ParLoad *ld)
 {
+	static ColView cv[SIFT_PAR_ROWS_MAX_KEYS];
+
 	memset(ld, 0, sizeof(*ld));
 	ld->n = fake_nact;
 	ld->nact = fake_nact;
 	ld->active = fake_active;
+	ld->cv = cv;
 	for (int i = 0; i < SIFT_PAR_ROWS_MAX_KEYS; i++)
 	{
 		ld->cv[i].i = fake_i;
