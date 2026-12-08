@@ -115,3 +115,63 @@ on_shift
        1
 (1 row)
 
+
+starting permutation: s3d0 s2idx s2dec s3vac s1idx s1off s1c s2rest s2del s2c s3n
+step s3d0: DELETE FROM p1 WHERE shift = 0 AND doc = 1;
+step s2idx: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off;
+step s2dec: DECLARE c CURSOR FOR SELECT o.s, p.doc FROM (VALUES (-1), (7)) o(s) LEFT JOIN p1 p ON p.shift = o.s; FETCH 1 FROM c;
+ s|doc
+--+---
+-1|   
+(1 row)
+
+step s3vac: VACUUM p1;
+step s1idx: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off;
+step s1off: DELETE FROM p1 WHERE shift = 7 AND doc = 1 AND (SELECT count(*) FROM p1 WHERE shift = 7) >= 2;
+step s1c: COMMIT;
+step s2rest: FETCH ALL FROM c;
+s|doc
+-+---
+7|  1
+7|  2
+(2 rows)
+
+step s2del: DELETE FROM p1 WHERE shift = 7 AND doc = 2;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step s2c: COMMIT;
+step s3n: SELECT count(*) AS on_shift FROM p1 WHERE shift = 7;
+on_shift
+--------
+       1
+(1 row)
+
+
+starting permutation: s3d0 s2ios s2dec s3vac s1idx s1off s1c s2rest s2del s2c s3n
+step s3d0: DELETE FROM p1 WHERE shift = 0 AND doc = 1;
+step s2ios: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_bitmapscan = off;
+step s2dec: DECLARE c CURSOR FOR SELECT o.s, p.doc FROM (VALUES (-1), (7)) o(s) LEFT JOIN p1 p ON p.shift = o.s; FETCH 1 FROM c;
+ s|doc
+--+---
+-1|   
+(1 row)
+
+step s3vac: VACUUM p1;
+step s1idx: BEGIN ISOLATION LEVEL SERIALIZABLE; SET LOCAL enable_seqscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off;
+step s1off: DELETE FROM p1 WHERE shift = 7 AND doc = 1 AND (SELECT count(*) FROM p1 WHERE shift = 7) >= 2;
+step s1c: COMMIT;
+step s2rest: FETCH ALL FROM c;
+s|doc
+-+---
+7|  1
+7|  2
+(2 rows)
+
+step s2del: DELETE FROM p1 WHERE shift = 7 AND doc = 2;
+ERROR:  could not serialize access due to read/write dependencies among transactions
+step s2c: COMMIT;
+step s3n: SELECT count(*) AS on_shift FROM p1 WHERE shift = 7;
+on_shift
+--------
+       1
+(1 row)
+

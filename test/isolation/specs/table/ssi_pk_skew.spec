@@ -44,6 +44,8 @@ step s2del	{ DELETE FROM p1 WHERE shift = 7 AND doc = 2; }
 step s2c	{ COMMIT; }
 
 session s3
+step s3d0	{ DELETE FROM p1 WHERE shift = 0 AND doc = 1; }
+step s3vac	{ VACUUM p1; }
 step s3n	{ SELECT count(*) AS on_shift FROM p1 WHERE shift = 7; }
 
 permutation s1seq s2seq s1off s2off s1c s2c s3n
@@ -52,3 +54,5 @@ permutation s1ios s2ios s1off s2off s1c s2c s3n
 permutation s1bmp s2bmp s1off s2off s1c s2c s3n
 permutation s2idx s2dec s1idx s1off s1c s2rest s2del s2c s3n
 permutation s2ios s2dec s1idx s1off s1c s2rest s2del s2c s3n
+permutation s3d0 s2idx s2dec s3vac s1idx s1off s1c s2rest s2del s2c s3n
+permutation s3d0 s2ios s2dec s3vac s1idx s1off s1c s2rest s2del s2c s3n

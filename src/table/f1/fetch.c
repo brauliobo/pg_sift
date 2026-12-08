@@ -54,6 +54,11 @@ sift_tbl_index_fetch_begin(Relation rel SIFT_TAM_FLAGS_PARAM)
 void
 sift_tbl_index_fetch_reset(IndexFetchTableData *data)
 {
+	SiftTblFetch *f = (SiftTblFetch *) data;
+
+	sift_tbl_refresh(data->rel, f->st);
+	sift_tomb_sync(data->rel, &f->st->tomb);
+	f->fresh = true;
 }
 
 void
@@ -71,6 +76,7 @@ static void
 lock_then_sync(Relation rel, SiftTblRel *st, Snapshot snapshot)
 {
 	PredicateLockRelation(rel, snapshot);
+	sift_tbl_refresh(rel, st);
 	sift_tomb_sync(rel, &st->tomb);
 }
 
@@ -130,7 +136,10 @@ fetch_visible(Relation rel, SiftTblRel *st, ItemPointer tid, Snapshot snapshot, 
 		uint64		succ;
 
 		if (sync && (snapshot->snapshot_type == SNAPSHOT_DIRTY || snapshot->snapshot_type == SNAPSHOT_SELF))
+		{
+			sift_tbl_refresh(rel, st);
 			sift_tomb_sync(rel, &st->tomb);
+		}
 		if (chain)
 			sift_key_to_tid(sift_tbl_chain_skip(rel, st, snapshot, sift_key_from_tid(&cur), &dead), &cur);
 		if (fetch_version(rel, st, &cur, snapshot, slot, &this_dead))
@@ -327,6 +336,7 @@ sift_tbl_chains(Relation rel)
 {
 	SiftTblRel *st = sift_tbl_rel(rel);
 
+	sift_tbl_refresh(rel, st);
 	sift_tomb_sync(rel, &st->tomb);
 	return sift_tomb_has_hot(&st->tomb) ? &st->tomb : NULL;
 }
