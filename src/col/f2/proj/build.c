@@ -799,11 +799,17 @@ sift_proj_refresh_agg_inline(Relation rel, uint64 part_id, const uint8 *key_lo, 
 bool
 sift_proj_relation_has(Relation rel)
 {
-	SiftMetaPeek pk = sift_meta_peek_format(rel);
+	SiftShmIndexMeta meta;
 
-	if (pk.status != SIFT_FMT_KNOWN || pk.major != 2 || (pk.flags & SIFT_META_QUARANTINED))
-		return false;
-	return (sift_f2_manifest_meta(rel).ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) != 0;
+	if (!sift_shm_manifest_peek(&rel->rd_locator, &meta))
+	{
+		SiftMetaPeek pk = sift_meta_peek_format(rel);
+
+		if (pk.status != SIFT_FMT_KNOWN || pk.major != SIFT_FORMAT2_MAJOR || (pk.flags & SIFT_META_QUARANTINED))
+			return false;
+		meta = sift_f2_manifest_meta(rel);
+	}
+	return !(meta.meta_flags & SIFT_META_FLAG_QUARANTINED) && (meta.ro_compat_flags & SIFT_ROCOMPAT_PROJECTIONS) != 0;
 }
 
 SiftExtent *
