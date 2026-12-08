@@ -256,20 +256,18 @@ BEGIN
 	SET LOCAL work_mem = '64kB';
 	SET LOCAL sift.enable_agg = on;
 	plan_txt := '';
-	FOR h_on IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF) ' || q_shape_a LOOP
+	FOR h_on IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF) ' || q_shape_b LOOP
 		plan_txt := plan_txt || h_on || E'\n';
 	END LOOP;
-	IF plan_txt NOT LIKE '%Sort Method: PostgreSQL sort%' OR
+	IF plan_txt NOT LIKE '%Sort Method: External block sort%' OR
 	   plan_txt NOT LIKE '%Sort Fallback: memory%' OR
-	   plan_txt NOT LIKE '%Sort Algorithm:%' OR
-	   plan_txt NOT LIKE '%Sort Space Type:%' OR
-	   plan_txt NOT LIKE '%Sort Space Used:%' THEN
-		RAISE EXCEPTION 'Tight work_mem fallback did not report tuplesort stats:%', E'\n' || plan_txt;
+	   plan_txt !~ 'Sort Spill Bytes: [1-9][0-9]*' THEN
+		RAISE EXCEPTION 'Tight work_mem fallback did not report a block sort spill:%', E'\n' || plan_txt;
 	END IF;
 
-	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_shape_a || ') r' INTO h_on;
+	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_shape_b || ') r' INTO h_on;
 	SET LOCAL sift.enable_agg = off;
-	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_shape_a || ') r' INTO h_off;
+	EXECUTE 'SELECT md5(string_agg(r::text, E''\n'')) FROM (' || q_shape_b || ') r' INTO h_off;
 	IF h_on IS DISTINCT FROM h_off THEN
 		RAISE EXCEPTION 'Tight work_mem spill output mismatch: sift=% pg=%', h_on, h_off;
 	END IF;
